@@ -30,7 +30,7 @@
     {"name": "wifi", "owner": "wifi/system.c", "size": 31792, "align": 16, "when": ["wifi"], "dma": true,
      "symbols": ["s3shell-svc-0-system.c.o:.bss.buffer"],
      "why": "the radio's DMA and the calibration use it from s3_wifi_lend until s3_wifi_close has returned true (wifi/system.c, settle)"},
-    {"name": "ble", "owner": "ble/board.c", "size": 11808, "align": 16, "when": ["ble"], "dma": true, "at": "0x3FCA8F00",
+    {"name": "ble", "owner": "ble/system.c", "size": 11920, "align": 16, "when": ["ble"], "dma": true, "at": "0x3FCA8F00",
      "symbols": [],
      "why": "the Bluetooth host and link layer, what the core reads and writes, and the stack of its interrupt, from the switch in Settings until s3_ble_close has returned true (ble/system.c). An image without S3_BLE_ON has only the address"},
     {"name": "wifi-sbox", "owner": "wifi/crypto.c", "size": 256, "align": 4, "when": ["always"], "dma": false,

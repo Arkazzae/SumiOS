@@ -258,7 +258,7 @@ def product():
     for name in ("ll.h", "peripheral.h"):
         assert '#include "on.h"\n' in CORE.with_name(name).read_text(), f"{name} does not ask on.h"
     # A line that the preprocessor leaves must not name Bluetooth.
-    for name in ("idle.S", "flash.c", "boot/mapper.h"):
+    for name in ("idle.S", "flash.c", "boot/mapper.h", "runtime.c", "home.c", "arena.c", "app_host.c", "usb/hid.c"):
         text = re.sub(r"^\s*#\s*include.*$", "", (ROOT / "targets/s3" / name).read_text(), flags=re.M)
         for on in (0, 1):
             left = subprocess.run([cc, "-E", "-P", "-x", "assembler-with-cpp", "-DS3_GUARD", f"-D{PRODUCT}={on}",
@@ -290,6 +290,11 @@ def image(path, on):
     held = {n for n in names if n.startswith(("ble_", "s3_ble_"))}
     if on == "0":
         assert not held, f"{path} holds {sorted(held)}"
+    else:
+        # The whole way, from the task down to the driver, or 0 above sees nothing.
+        missing = {"s3_ble_system_run", "s3_ble_use", "s3_ble_interrupt", "s3_ble_radio_start", "ble_on",
+                   "ble_ll_done", "ble_peripheral_start", "ble_peripheral_interrupt"} - held
+        assert not missing, f"{path} lacks {sorted(missing)}"
     print(f"{path}: {len(held)} names of Bluetooth")
 
 

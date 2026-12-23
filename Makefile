@@ -75,7 +75,8 @@ TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_ble_core
-TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board
+TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_system
+TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
@@ -671,13 +672,14 @@ $(BUILD)/test_s3_ram_start: targets/s3/tests/test_ram_start.c targets/s3/ram_sta
 	    targets/s3/crash.c targets/s3/store.c
 
 # The arena with a stand-in for every owner of the memory it lies over.
-$(BUILD)/test_s3_arena: targets/s3/tests/test_arena.c targets/s3/tests/arena_block.h targets/s3/arena.c \
+$(BUILD)/test_s3_arena_ble: S3_WITH := -DS3_BLE
+$(BUILD)/test_s3_arena $(BUILD)/test_s3_arena_ble: targets/s3/tests/test_arena.c targets/s3/ble/system.h targets/s3/tests/arena_block.h targets/s3/arena.c \
                         targets/s3/arena.h targets/s3/app.h \
                         targets/s3/playback.h $(wildcard targets/s3/svc/*.h targets/s3/wifi/*.h) targets/s3/fiber.h \
                         sdk/package.h \
                         $(BUILD)/ram/ram_plan.h $(HEADERS) tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -I$(BUILD)/ram -Isdk -o $@ $< targets/s3/arena.c
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -I$(BUILD)/ram -Isdk $(S3_WITH) -o $@ $< targets/s3/arena.c
 
 $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
                           targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \
@@ -716,12 +718,13 @@ $(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h 
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $<
 
-$(BUILD)/test_s3_hid: targets/s3/tests/test_hid.c targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h \
+$(BUILD)/test_s3_hid_ble: S3_WITH := -DS3_BLE -Icomponents/shell/include
+$(BUILD)/test_s3_hid $(BUILD)/test_s3_hid_ble: targets/s3/tests/test_hid.c targets/s3/ble/system.h targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h \
                       targets/s3/usb/hid.c targets/s3/usb/otg.c targets/s3/usb/turn.c targets/s3/usb/hid.h \
                       targets/s3/usb/otg.h targets/s3/app.h sdk/include/sumios/devices.h \
                       components/board/src/bmi270.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS $(S3_WITH) -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_engine.c \
                         targets/s3/tests/vault_random.c targets/s3/vault.c targets/s3/vault_gcm.c \
@@ -881,7 +884,7 @@ $(BUILD)/test_s3_ble_p256: targets/s3/tests/test_ble_p256.c targets/s3/tests/ble
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter-out %/ble_p256_openssl.c,$(filter %.c,$^)) -lcrypto
 
 # Without what only the board has: the store, the interrupt and the radio's start.
-S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c board.c txdata.c)
+S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c board.c txdata.c system.c words.c)
 S3_BLE := $(filter-out $(S3_BLE_BOARD),$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
           $(addprefix targets/s3/crypto/,ec.c bn.c bn_soft.c)
 $(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_HEADERS) tests/test.h
@@ -943,6 +946,14 @@ $(BUILD)/test_s3_ble_board: targets/s3/tests/test_ble_board.c targets/s3/ble/boa
                             targets/s3/radio/phy/phy.h targets/s3/fiber.h $(S3_BLE_HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(S3_BLE_TX) -o $@ $(filter %.c,$^) -lpthread
+
+# Bluetooth's task (ble/system.c) with the real host and link layer. The board,
+# Wi-Fi and the store are stand-ins.
+$(BUILD)/test_s3_ble_system: targets/s3/tests/test_ble_system.c targets/s3/ble/system.c $(S3_BLE) \
+                             $(addprefix targets/s3/,radio/owner.c radio/owner.h scheduler.c scheduler.h store.h wifi/system.h) \
+                             $(S3_BLE_HEADERS) components/shell/include/shell/link.h sdk/include/sumios/devices.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DS3_BLE -DWIFI_SCAN_MAX=4 -o $@ $(filter %.c,$^)
 
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer, and

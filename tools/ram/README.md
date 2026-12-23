@@ -94,7 +94,7 @@ functions named here has to keep the rule.
 | `transfer`, `music` | `dispatch_event` calls `s3_play_stop` when it opens the card view. `s3_home_usb` calls it before it opens a transfer from Settings. Only that and `card_key`, the key handler of the card view, call `s3_transfer_open`. While the view or the transfer is open, `dispatch_event` returns from their handlers, so no key reaches a player. |
 | `drive`, `music` | `drive.c` calls `s3_play_stop` just before it lends the card. From then on `request` in `playback.c` refuses every list (`blocks_lent`). |
 | `game`, `wifi` | `s3_arena_take` (`targets/s3/arena.c`) hands the arena out only after `s3_wifi_close(S3_WIFI_FOR_ARENA)` has returned true. `s3_arena_give` calls `s3_wifi_open` after it has zeroed it. |
-| `game`, `ble` | Nothing yet. No code uses the buffer. |
+| `game`, `ble` | `s3_arena_take` hands the arena out only after `s3_ble_close(S3_BLE_FOR_ARENA)` (`targets/s3/ble/system.c`) has returned true, and `s3_arena_give` calls `s3_ble_open`. Only a build with `S3_BLE_ON` has either, and no other code uses the buffer. |
 | `game`, `music` | `s3_arena_take` calls `s3_play_refuse(true)` and `s3_play_stop`, and waits until `s3_play_open` is false. |
 | `game`, `job-1` | `s3_arena_take` calls `svc_tasks_hold`, `svc_vpn_pause`, `svc_tasks_end` until no task lives and `svc_stack_drop`, and waits until the heap blocks, the connections, the leases and the TCP handles are free. |
 | `game`, `job-2` | The same. |

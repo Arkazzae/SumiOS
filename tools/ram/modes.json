@@ -11,7 +11,7 @@
     "job-1": "Any service task slot is not idle, a room connection is taken, a heap block is taken or a TCP handle is not FREE (lingers 5 s after close)",
     "job-2": "The same with both task slots in use",
     "wifi": "Wi-Fi is switched on: from s3_wifi_lend until s3_wifi_close has returned true, also while the radio itself is off. A dark screen takes the memory back and lends it again at once, so the flag stays",
-    "ble": "BLE on (not linked in this image)"
+    "ble": "Bluetooth is switched on: until s3_ble_close has returned true, also while the radio itself is off. Only in a build with S3_BLE_ON"
   },
   "one-of": [["shell", "app", "game", "install", "transfer", "drive"]],
   "never": [

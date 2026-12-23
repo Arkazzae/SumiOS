@@ -51,6 +51,7 @@ TABLE = "s3_ram_buffers"
 COPROCESSORS = 1 << 0 | 1 << 3  # The FPU and the vector unit, start.S.
 # idle.S's way to the handler, and that handler. The start is before any interrupt.
 ENTRY, HANDLER, UNINTERRUPTED = "ble_interrupt", "s3_ble_interrupt", "s3_ram_start"
+TASK_ONLY = {"s3_ble_line", "s3_ble_cover"}  # a text for the log, and a picture
 UNKEPT = re.compile(r"(ee\.|[a-z]+\.s$|lsi|ssi|lsx|ssx|wfr|rfr|mula|muls|umul|mul\.|ld(inc|dec))")
 OBJECT, FUNCTION = 1, 2
 TABLE_LIMIT = 1024
@@ -344,8 +345,10 @@ def interruptible(roots, functions, word, scan, reached, closure, disassemble):
                 wrong.append(f"{f.name}: {mnemonic} at 0x{at:08X} loses a register of what it interrupts")
         return reached(f, scan(f)[0], [])
 
-    # It calls through pointers, so all of Bluetooth counts.
-    closure([f for f in functions.values() if f.name.startswith(("ble_", "s3_ble_")) and f.size], kept)
+    # It calls through pointers, so all of Bluetooth counts, but for what the task
+    # alone calls by name. Called from anything else here, that counts again.
+    closure([f for f in functions.values() if f.name.startswith(("ble_", "s3_ble_")) and f.size and
+             f.name not in TASK_ONLY], kept)
     return wrong
 
 

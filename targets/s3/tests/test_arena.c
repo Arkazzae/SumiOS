@@ -18,6 +18,9 @@
 #include "../svc/tasks.h"
 #include "../svc/vpn.h"
 #include "../wifi/system.h"
+#ifdef S3_BLE
+#include "../ble/system.h"
+#endif
 #include "package.h"
 #include "arena_block.h"
 
@@ -174,8 +177,32 @@ unsigned svc_stack_busy(void)
     return busy(STACK);
 }
 
+#ifdef S3_BLE
+/* Built twice: this one is asked right before Wi-Fi, and is not in the log. */
+static struct {
+    bool busy, closed;
+} ble;
+
+bool s3_ble_close(unsigned who)
+{
+    CHECK_EQ(who, S3_BLE_FOR_ARENA);
+    ble.closed = !ble.busy;
+    return ble.closed;
+}
+
+void s3_ble_open(unsigned who)
+{
+    CHECK_EQ(who, S3_BLE_FOR_ARENA);
+    ble.closed = false;
+}
+
+#endif
+
 bool s3_wifi_close(unsigned who)
 {
+#ifdef S3_BLE
+    CHECK(ble.closed);
+#endif
     note('w');
     CHECK_EQ(who, S3_WIFI_FOR_ARENA);
     return !busy(WIFI);
@@ -529,6 +556,23 @@ static void rounds(void)
     }
 }
 
+#ifdef S3_BLE
+static void bluetooth(void)
+{
+    all_free();
+    fill();
+    ble.busy = true;
+    CHECK_EQ(s3_arena_take(0, 0), S3_ARENA_WAIT);
+    CHECK_EQ(s3_arena_take(999, 0), S3_ARENA_WAIT);
+    CHECK_EQ(s3_arena_take(1000, 0), S3_ARENA_REFUSED);
+    ble.busy = false;
+    ready(1001, 0);
+    CHECK(ble.closed);
+    give();
+    CHECK(!ble.closed);
+}
+#endif
+
 int main(void)
 {
     at_once();
@@ -543,5 +587,8 @@ int main(void)
     back();
     given_up();
     rounds();
+#ifdef S3_BLE
+    bluetooth();
+#endif
     TEST_END();
 }

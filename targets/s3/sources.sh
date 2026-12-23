@@ -301,7 +301,8 @@ case $ble_on in
     1)
         ble_flags="-DS3_BLE_ON=1 -include ble/on.h"
         ble_files="ble/peripheral.c ble/ll.c ble/channel.c ble/ccm.c ble/host.c ble/l2cap.c ble/att.c ble/gatt.c
-                   ble/smp.c ble/crypto.c ble/p256.c ble/native.c ble/interrupt.c ble/board.c ble/txdata.c"
+                   ble/smp.c ble/crypto.c ble/p256.c ble/native.c ble/interrupt.c ble/board.c ble/txdata.c
+                   ble/system.c ble/words.c"
         # Of the interactive objects, those that differ with Bluetooth.
         ble_again="idle.S flash.c boot/catalog/xip.c usb/hid.c" ;;
     *) echo "S3_BLE_ON is 0 or 1, not \"$ble_on\"" >&2; exit 1 ;;

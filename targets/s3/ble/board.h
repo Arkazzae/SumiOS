@@ -56,6 +56,12 @@ typedef struct {
     s3_fiber_t fiber;
     ble_ll_t ll;
     ble_host_t host;
+    /* system.c's. */
+    ble_controller_t controller;
+    ble_radio_t radio;
+    uint32_t again, due, until; /* next look for the radio, next poll, end of a linger or a goodbye */
+    uint8_t breaks;
+    bool lingers, unsaved;
 } s3_ble_memory_t;
 
 /* The hooks. Touches no register. */

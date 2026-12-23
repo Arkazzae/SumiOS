@@ -23,8 +23,13 @@ enum {
 };
 static const uint32_t RX_ON = 1u << 31; /* in RX_CONTROL */
 
+#ifdef __XTENSA__
+static const s3_ble_port_t port; /* The chip itself: no room for hooks that nobody sets. */
+#else
+static s3_ble_port_t port;
+#endif
+
 static struct {
-    s3_ble_port_t port;
     s3_ble_memory_t *lent;      /* NULL while off */
     ble_radio_t *radio;
     uint32_t turn, polled;      /* as in wifi/radio.c */
@@ -38,13 +43,13 @@ static struct {
 
 static uint32_t rd(uint32_t a)
 {
-    return s.port.read ? s.port.read(s.port.context, a) : *(volatile uint32_t *)(uintptr_t)a;
+    return port.read ? port.read(port.context, a) : *(volatile uint32_t *)(uintptr_t)a;
 }
 
 static void wr(uint32_t a, uint32_t v)
 {
-    if (s.port.write)
-        s.port.write(s.port.context, a, v);
+    if (port.write)
+        port.write(port.context, a, v);
     else
         *(volatile uint32_t *)(uintptr_t)a = v;
 }
@@ -52,13 +57,13 @@ static void wr(uint32_t a, uint32_t v)
 static uint32_t cycles(void)
 {
 #ifdef __XTENSA__
-    if (!s.port.cycles) {
+    if (!port.cycles) {
         uint32_t v;
         __asm__ volatile ("rsr.ccount %0" : "=a"(v) :: "memory");
         return v;
     }
 #endif
-    return s.port.cycles(s.port.context);
+    return port.cycles(port.context);
 }
 
 /* ---- The start, in slices ------------------------------------------------------- */
@@ -119,7 +124,7 @@ static void phy_delay(void *context, unsigned us)
 
 static const ble_tx_data_t *data(void)
 {
-    return s.port.data ? s.port.data : &ble_tx_data;
+    return port.data ? port.data : &ble_tx_data;
 }
 
 static uint32_t core_read(void *context, uint32_t a)
@@ -137,7 +142,7 @@ static void core_write(void *context, uint32_t a, uint32_t v)
 static uint32_t address(void *context, const volatile void *p)
 {
     (void)context;
-    return s.port.address ? s.port.address(s.port.context, p) : (uint32_t)(uintptr_t)p;
+    return port.address ? port.address(port.context, p) : (uint32_t)(uintptr_t)p;
 }
 
 static uint32_t hold(void *context)
@@ -220,11 +225,14 @@ static int failed(s3_ble_error_t error)
     return -1;
 }
 
-void s3_ble_radio_init(const s3_ble_port_t *port)
+void s3_ble_radio_init(const s3_ble_port_t *hooks)
 {
     memset(&s, 0, sizeof s);
-    if (port)
-        s.port = *port;
+#ifdef __XTENSA__
+    (void)hooks;
+#else
+    port = hooks ? *hooks : (s3_ble_port_t){0};
+#endif
 }
 
 int s3_ble_radio_start(s3_ble_memory_t *m, ble_radio_t *radio, uint32_t now)
