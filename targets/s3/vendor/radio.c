@@ -47,7 +47,7 @@ void phy_xpd_tsens(void);
 void phy_wait_freq_hw_hop_done(void);
 void esp_rom_delay_us(uint32_t us);
 
-bool vr_receive_only;
+bool vr_receive_only, vr_bluetooth;
 vr_facts_t vr_facts;
 static vk_mutex_t lock;
 static vk_timer_t track;
@@ -127,7 +127,7 @@ static void follow(void *unused)
     (void)unused;
     vk_lock(&lock, VK_FOREVER);
     if (active)
-        phy_param_track_tot(true, false);
+        phy_param_track_tot(!vr_bluetooth, vr_bluetooth);
     vk_unlock(&lock);
 }
 
@@ -174,11 +174,13 @@ void vo_port_phy(bool on)
             vr_hold();
             vr_facts.held = true;
         }
-        phy_wifi_enable_set(1);
+        if (!vr_bluetooth)
+            phy_wifi_enable_set(1);
     } else if (!on && active) {
         vr_facts.held = false;          /* before the clocks go */
         vk_timer_stop(&track);
-        phy_wifi_enable_set(0);
+        if (!vr_bluetooth)
+            phy_wifi_enable_set(0);
         phy_dig_reg_backup(true, kept);
         phy_close_rf();
         phy_xpd_tsens();

@@ -8,6 +8,9 @@
 /* From a task, before the library starts and after it has stopped. */
 void vr_supply(bool on);
 
+/* Set before the PHY starts: it serves Bluetooth and not Wi-Fi. */
+extern bool vr_bluetooth;
+
 /* Set before the first start of the PHY: once it has calibrated, the
  * transmitter is forced off in the front end and its amplifier kept closed,
  * and so again after every start, every reset of the MAC and every change of
