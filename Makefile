@@ -947,9 +947,12 @@ $(BUILD)/test_s3_vendor_hci: targets/s3/tests/test_vendor_hci.c $(S3_VENDOR_HCI)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 # Breaks one rule at a time in a copy and expects the tests to fail.
-.PHONY: test-s3-vendor-mutants
+.PHONY: test-s3-vendor-mutants test-s3-vendor-ble-mutants
 test-s3-vendor-mutants:
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_mutants.py
+
+test-s3-vendor-ble-mutants:
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_ble_mutants.py
 
 # The task switch on CPU1 as the compiler made it, in a model of the CPU, with
 # interrupts after every few instructions. Needs the Xtensa toolchain. The

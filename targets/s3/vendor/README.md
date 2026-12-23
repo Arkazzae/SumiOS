@@ -74,6 +74,7 @@ among its notices.
 | `make test` | the kernel, the heap and both tables of functions on the host, the Bluetooth start and stop, the rings and the adapter against a controller written from the specification, and that the product holds nothing of this folder |
 | `make test-s3-ble` | our host with pairing and the keyboard, also through the adapter and that controller |
 | `make test-s3-vendor-mutants` | that these tests fail when a rule is broken |
+| `make test-s3-vendor-ble-mutants` | the same for the Bluetooth parts, with the order of memory accesses between the CPUs |
 | `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions |
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
 | `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash |
