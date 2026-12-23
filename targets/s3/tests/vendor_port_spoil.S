@@ -132,3 +132,30 @@ vendor_loop:
     nop
 2:  mov a2, a3
     retw
+
+/* vendor_grows by the other two calls, with something in every register that
+ * it has to leave alone. */
+    .global vendor_grows4
+    .align 4
+vendor_grows4:
+    entry a1, 32
+    movi a3, 0x1357
+    mov a6, a2
+    call4 vendor_grows
+    add a2, a6, a3
+    addi a2, a2, -0x57
+    retw
+    .global vendor_grows12
+    .align 4
+vendor_grows12:
+    entry a1, 48
+    .irp n, 3, 4, 5, 6, 7, 8, 9, 10, 11
+    movi a\n, 0x100 << (\n - 3)
+    .endr
+    mov a14, a2
+    call12 vendor_grows
+    mov a2, a14
+    .irp n, 3, 4, 5, 6, 7, 8, 9, 10, 11
+    add a2, a2, a\n
+    .endr
+    retw

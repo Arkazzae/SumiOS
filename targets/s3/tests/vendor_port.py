@@ -494,6 +494,8 @@ def run(image, seed, when, most=30000000):
     cpu = boot(image, seed)
     for _ in range(most):
         cpu.interrupt()
+        if cpu.pc == s["restore"] and cpu.ws != 1 << cpu.wb:
+            raise Stop("a window of whoever ran before is left")
         if cpu.step() and cpu.open() and cpu.sr["intenable"] & 1 and not cpu.request and when(cpu):
             cpu.request = True
         if cpu.pc == s["vk_port_idle"] and cpu.load(s["finished"]):
@@ -516,9 +518,12 @@ def deep(n, a, b, c):
 
 
 def expected():
-    grown = deep(3, 40, 5, 7)
-    for i in range(40):
-        grown = (grown * 33 + (i * 7 & 255)) & M
+    grown = 0
+    for n, more in ((40, 0), (24, 0x1300), (56, 0x1ff00)):
+        one = deep(8, n, 1, 2) ^ deep(3, n, 5, 7)
+        for i in range(n):
+            one = (one * 33 + (i * 7 & 255)) & M
+        grown = (grown * 31 + one + more) & M
     items = given = 0
     for i in range(6):
         items = (items * 31 + deep(5, i * 1000, i, 1)) & M
@@ -583,8 +588,8 @@ ALL = RUNS + [(n, f"after every {n}. instruction", every(n)) for n in (1, 2, 3, 
     [(100 + i, f"at random, up to {n} apart", sometimes(i, n)) for i, n in enumerate((10, 50, 50, 300, 300, 1000))]
 # No model of the pipeline or of other masters of the bus, and nothing reads why it stopped.
 # The first of the five: the calls below vp_dispatch reach the same registers, as
-# it is compiled today.
-KNOWN = {("and a12, a12, a12", 1)}
+# it is compiled today. The RSIL: vk_run comes from vp_entry, which has done it.
+KNOWN = {("and a12, a12, a12", 1), ("rsil a3, 3", 1)}
 UNSEEN = re.compile(r"\s*(rsync|isync|memw|\.|#|/?\*|\w+:|$)")
 
 
