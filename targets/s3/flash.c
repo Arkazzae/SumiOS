@@ -10,6 +10,13 @@ extern int rom_erase_sector(uint32_t sector);
 extern uint32_t disable_i(void), disable_d(void);
 extern void enable_i(uint32_t autoload), enable_d(uint32_t autoload);
 
+#ifdef S3_BLE
+/* The Bluetooth interrupt runs from flash, so it waits while the caches are
+ * off. ramcheck.py looks for this in every function that turns one off. */
+static uint32_t level;
+#define disable_i() ({ __asm__ volatile ("rsil %0, 5" : "=a"(level) :: "memory"); disable_i(); })
+#endif
+
 static bool transfer_allowed(unsigned offset, const void *data, unsigned size)
 {
     /* Only data RAM: the ROM reads and writes it with the caches off. */
@@ -24,6 +31,9 @@ static void restore(uint32_t i, uint32_t d)
     enable_d(d);
 #ifdef __XTENSA__ /* The host test calls the transfers with a ROM of its own. */
     __asm__ volatile ("memw; isync" ::: "memory");
+#endif
+#ifdef S3_BLE
+    __asm__ volatile ("wsr.ps %0; rsync" :: "a"(level) : "memory");
 #endif
 }
 

@@ -1236,9 +1236,9 @@ class Shipped(unittest.TestCase):
         self.assertIn("extern unsigned char ram_arena_end[];\n", header)
         # What ram.ld places has a fixed entry that the linker checks, with no gap between data and stack.
         linked = {b.name: b for b in model.buffers if not b.symbols and not b.grow}
-        self.assertEqual(sorted(linked), ["portal-net", "resident-code", "resident-sram0", "small-state", "stack"])
+        self.assertEqual(sorted(linked), ["ble", "portal-net", "resident-code", "resident-sram0", "small-state", "stack"])
         self.assertTrue(all(b.at is not None for b in linked.values()))
-        self.assertEqual([n for n, b in linked.items() if not b.check], ["portal-net"])
+        self.assertEqual([n for n, b in linked.items() if not b.check], ["ble", "portal-net"])
         # The data begins where the resident code ends and leaves no gap above the window.
         self.assertEqual(placed["small-state"][0], sum(placed["resident-code"]))
         self.assertEqual(placed["small-state"][0], 0x3FC92000)

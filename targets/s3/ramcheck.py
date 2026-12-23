@@ -15,7 +15,11 @@ Each function is read along its branches. Between a jump and the next label
 lies filler, which a listing from start to end takes for instructions.
 
 The start also has to turn on both coprocessors before its first call. The
-emulator runs a vector instruction without that, the chip faults."""
+emulator runs a vector instruction without that, the chip faults.
+
+With Bluetooth in the image one interrupt handler runs from flash. Then every
+function that turns a cache off has to go to interrupt level 5 first, and the
+handler must have no instruction whose registers idle.S does not keep."""
 import argparse
 import bisect
 import re
@@ -45,6 +49,9 @@ OFF = {0x4000186C: "disable_i", 0x40001884: "disable_d"}
 VECTORS, VECTOR, VECTORS_SIZE = "idle_vectors", 0x40, 0x400  # idle.S
 TABLE = "s3_ram_buffers"
 COPROCESSORS = 1 << 0 | 1 << 3  # The FPU and the vector unit, start.S.
+# idle.S's way to the handler, and that handler. The start is before any interrupt.
+ENTRY, HANDLER, UNINTERRUPTED = "ble_interrupt", "s3_ble_interrupt", "s3_ram_start"
+UNKEPT = re.compile(r"(ee\.|[a-z]+\.s$|lsi|ssi|lsx|ssx|wfr|rfr|mula|muls|umul|mul\.|ld(inc|dec))")
 OBJECT, FUNCTION = 1, 2
 TABLE_LIMIT = 1024
 LINE = re.compile(r"^([0-9a-f]+):\t([0-9a-f]+) *\t([a-z0-9.]+)(?:\t(.*))?$")
@@ -198,6 +205,7 @@ def check(elf, disassemble, planned=True):
                 return struct.unpack_from("<I", program.contents(s), at - s.address)[0]
         return None
 
+    handler = named.get(HANDLER)
     objects = [s for s in symbols if s.kind == OBJECT]
     roots, wrong = switching(program, functions, objects, word, disassemble)
     table = named.get(TABLE)
@@ -232,6 +240,8 @@ def check(elf, disassemble, planned=True):
                     continue
                 # A constant of what runs before the copy is not there either.
                 targets.append((at, literal, None))
+                if f.name == ENTRY and handler and value == handler.value:
+                    continue
                 if any(within(value, span) for span in FLASH):
                     wrong.append((at, FLASHED, f"{f.name}: loads 0x{value:08X}, an address in flash"))
                 elif resident(value) and value in functions and value not in bounds:
@@ -240,7 +250,7 @@ def check(elf, disassemble, planned=True):
                 value = None if operands[0] in kept else loaded.get(operands[0])
                 if value is None:
                     wrong.append((at, LOST, f"{f.name}: calls through a pointer at 0x{at:08X}"))
-                elif not within(value, ROM):
+                elif not (within(value, ROM) or f.name == ENTRY and handler and value == handler.value):
                     targets.append((at, None, value))
             elif mnemonic.startswith("call") or BRANCH.match(mnemonic) and LABEL.fullmatch(operands[-1]):
                 target = int(operands[-1], 16)
@@ -306,7 +316,37 @@ def check(elf, disassemble, planned=True):
         return found
 
     closure(queue, held)
+    if handler:
+        wrong += interruptible(roots, functions, word, scan, reached, closure, disassemble)
     return wrong + too_early(program, symbols, named, functions, vectors, scan, reached, closure, wrong)
+
+
+def interruptible(roots, functions, word, scan, reached, closure, disassemble):
+    """What is wrong with the handler that runs from flash."""
+    wrong = []
+    for f in roots:
+        if f.name == UNINTERRUPTED:
+            continue
+        body = follow(f.value, f.value + f.size, disassemble)[0]
+        # The literal may be loaded early: the call is what counts.
+        level = [at for at, mnemonic, operands in body if mnemonic == "rsil" and operands[-1] == "5"]
+        held = {}
+        for at, mnemonic, operands in body:
+            if mnemonic == "l32r":
+                held[operands[0]] = word(int(operands[1], 16))
+            elif mnemonic.startswith("callx") and held.get(operands[0]) in OFF:
+                if not level or min(level) > at:
+                    wrong.append(f"{f.name} turns a cache off at 0x{at:08X} without holding the interrupt")
+
+    def kept(f):
+        for at, mnemonic, _ in follow(f.value, f.value + f.size, disassemble)[0]:
+            if UNKEPT.match(mnemonic):
+                wrong.append(f"{f.name}: {mnemonic} at 0x{at:08X} loses a register of what it interrupts")
+        return reached(f, scan(f)[0], [])
+
+    # It calls through pointers, so all of Bluetooth counts.
+    closure([f for f in functions.values() if f.name.startswith(("ble_", "s3_ble_")) and f.size], kept)
+    return wrong
 
 
 def too_early(program, symbols, named, functions, vectors, scan, reached, closure, said):

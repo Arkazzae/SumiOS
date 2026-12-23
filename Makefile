@@ -880,7 +880,9 @@ $(BUILD)/test_s3_ble_p256: targets/s3/tests/test_ble_p256.c targets/s3/tests/ble
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter-out %/ble_p256_openssl.c,$(filter %.c,$^)) -lcrypto
 
-S3_BLE := $(filter-out targets/s3/ble/native.c,$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
+# Without what only the board has: the store, the interrupt and the radio's start.
+S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c)
+S3_BLE := $(filter-out $(S3_BLE_BOARD),$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
           $(addprefix targets/s3/crypto/,ec.c bn.c bn_soft.c)
 $(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_HEADERS) tests/test.h
 	@mkdir -p $(@D)
@@ -944,6 +946,7 @@ test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251 $(BUILD)/ble_bridge_tx 
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx_251 Link
 	CC="$(CC)" $(PYTHON) -BS targets/s3/tests/ble_quiet.py
+	$(PYTHON) -BS targets/s3/tests/test_ble_entry.py
 
 # The host's files compiled for the board with the native flags, and
 # their sizes. Nothing links them into an image yet.

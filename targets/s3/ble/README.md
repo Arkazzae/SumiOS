@@ -36,6 +36,7 @@ Bluetooth stack.
 | [scan.h](scan.h), [scan.c](scan.c) | A [passive scan](#passive-receiver) over the three channels, with what the front end needs |
 | [peripheral.h](peripheral.h), [peripheral.c](peripheral.c) | The [driver](#peripheral-driver) for advertising and connections, off at compile time |
 | [on.h](on.h) | The product's switch |
+| [interrupt.h](interrupt.h), [interrupt.c](interrupt.c) | The core's interrupt, with [idle.S](../idle.S) |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).

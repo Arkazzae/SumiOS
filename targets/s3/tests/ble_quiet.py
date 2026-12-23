@@ -265,7 +265,8 @@ def product():
     for path in sorted(p for p in ROOT.rglob("*") if p.is_file() and not p.is_symlink()):
         name = path.relative_to(ROOT).as_posix()
         if name.startswith((".git/", "build/")) or name.endswith(".md") or \
-                name in ("targets/s3/sources.sh", "targets/s3/ble/on.h", "targets/s3/tests/ble_quiet.py"):
+                name in ("targets/s3/sources.sh", "targets/s3/ble/on.h", "targets/s3/tests/ble_quiet.py",
+                         "targets/s3/tests/test_ble_entry.py"):
             continue
         assert f"{PRODUCT}=1".encode() not in path.read_bytes(), f"{name} switches {PRODUCT} on"
     print("switch: off, and all or nothing")
