@@ -64,7 +64,7 @@ TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
 TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx
-TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx $(BUILD)/test_s3_wifi_radio
+TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx $(BUILD)/test_s3_phy_txdata $(BUILD)/test_s3_wifi_radio
 TESTS   += $(BUILD)/test_s3_wifi_radio_tx $(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden
 ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
@@ -780,6 +780,11 @@ $(BUILD)/test_s3_phy: targets/s3/tests/test_phy.c $(S3_PHY) $(wildcard targets/s
 $(BUILD)/test_s3_phy_tx: targets/s3/tests/test_phy_tx.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 $(SAN) -o $@ $(filter %.c,$^)
+
+# The measured data of the product, empty or complete.
+$(BUILD)/test_s3_phy_txdata: targets/s3/tests/test_phy_tx.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 -DPHY_TX_DATA -Wno-unused-function -Wno-unused-variable $(SAN) -o $@ $(filter %.c,$^)
 
 # The joint between the two transmit sides, once the tree holds both.
 $(BUILD)/test_s3_wifi_power: targets/s3/tests/test_wifi_power.c targets/s3/radio/wifi_power.h $(S3_PHY) \

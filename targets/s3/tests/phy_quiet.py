@@ -1,6 +1,6 @@
 """Checks that a build without PHY_TRANSMIT holds no transmit code.
 
-1. txpower.c compiles to nothing, for the host and, if the Xtensa
+1. txpower.c and txdata.c compile to nothing, for the host and, if the Xtensa
    toolchain is installed, for the device. The same check must fail on a
    build with the switch on.
 2. Nothing in the tree names the switch except the code, its notes and its
@@ -20,6 +20,7 @@ import tempfile
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[3])
 SWITCH = "PHY_TRANSMIT"
 MAY_NAME = {"targets/s3/radio/phy/txpower.c", "targets/s3/radio/phy/txpower.h",
+            "targets/s3/radio/phy/txdata.c", "targets/s3/radio/phy/txdata.h",
             "targets/s3/radio/notes/phy.md", "targets/s3/tests/phy_quiet.py",
             "targets/s3/tests/phy_tx_mutants.py", "targets/s3/tests/test_phy_tx.c",
             "targets/s3/tests/wifi_quiet.py", "Makefile"}
@@ -45,12 +46,14 @@ def xtensa(tool):
 def check(name, cc, nm, flags, tmp):
     held = {}
     for on in (0, 1):
-        out = tmp / f"{name}{on}.o"
-        run(cc, "-std=c17", "-O0", *flags, *([f"-D{SWITCH}=1"] if on else []), "-c",
-            ROOT / "targets/s3/radio/phy/txpower.c", "-o", out)
-        held[on] = symbols(nm, out)
-    assert {"phy_tx_open", "phy_tx_release", "hold"} <= held[1], "the control lost its symbols"
-    assert not held[0], f"{name}: without the switch txpower.c holds {sorted(held[0])}"
+        held[on] = set()
+        for source in ("txpower", "txdata"):
+            out = tmp / f"{name}{on}-{source}.o"
+            run(cc, "-std=c17", "-O0", *flags, *([f"-D{SWITCH}=1"] if on else []), "-c",
+                ROOT / f"targets/s3/radio/phy/{source}.c", "-o", out)
+            held[on] |= symbols(nm, out)
+    assert {"phy_tx_open", "phy_tx_release", "hold", "phy_tx_data"} <= held[1], "the control lost its symbols"
+    assert not held[0], f"{name}: without the switch there is still {sorted(held[0])}"
     print(f"{name}: no trace of {len(held[1])} transmit symbols")
 
 

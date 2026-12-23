@@ -1575,7 +1575,7 @@ without hooks [measured: `20261221-014046-nohooks` against
 | PA capacitors | less power, a few dB [hypothesis] | not needed, but evidence is valid only for the setting it was measured with |
 | Filter trims | wider or narrower spectrum | done by the receive calibration, which sets the same RC trims |
 | Detector, power control | power not known absolutely | needed as evidence, or a second receiver instead |
-| Temperature tracking | power drifts | not needed; the hook refuses 15 °C away from the evidence |
+| Temperature tracking | power drifts | not needed; the hook adds to its bound beyond 15 °C from the evidence |
 
 Weak analog gain is better than strong digital attenuation: attenuating
 the signal by x dB in front of a fixed carrier leak raises the relative
@@ -1631,11 +1631,18 @@ unless all of this holds:
   - On-chip detector: 6 dB.
   - A second receiver in a known geometry: 15 dB.
   - Substitution: 6 dB. See below.
+- Another 6 dB are added for the spread between boards. The data that ships is
+  measured on one board and serves every Cardputer ADV. **The 6 dB are our
+  assumption.** Nobody has compared two boards. Only a lab build that runs on
+  the measured board itself may leave them out, with `this_board`.
 - PA code, digital gain, sequencer words and PA capacitors are those of the
   measurement. `phy_tx_setting()` gives a sum over the last two. The channel
   is one it covers.
-- The temperature sensor answered both times, and the last reading is within
-  15 °C. A raw value of 0 counts as no answer and refuses.
+- The temperature sensor answered both times. A raw value of 0 counts as no
+  answer and refuses. Within 15 °C of the evidence the bound stays as it is.
+  Beyond that it grows by 1 dB for every 10 °C begun, warmer or colder. **The
+  slope is an assumption** that a device has to check, at two temperatures at
+  least. With `this_board` more than 15 °C is refused.
 - The PA code is the one the build names with `PHY_TX_PA`, 0 by default. A
   higher code thus takes a new build and new evidence.
 - The bound is at most 8 dBm.
@@ -1661,10 +1668,12 @@ reference. The evidence counts only if:
 ### Inputs that are not in the repository
 
 `phy_tx_cal_t` takes the sequencer words and the two PA capacitor
-registers (`blk 0x6B` regs 1 and 2). A product build passes NULL and the
-set-up refuses. The product will get programs of our own, written from the
+registers (`blk 0x6B` regs 1 and 2). Their place is
+[../phy/txdata.c](../phy/txdata.c), with the gain and the evidence. It is
+empty, so the set-up refuses. It will get programs of our own, written from the
 word format with line values measured on the lines, and a capacitor pair
-that our own sweep supports. The capacitor values were equal in all 13 full reference
+that our own sweep supports. With a margin of 6 dB and 6 dB for the spread, the
+measured power may be at most -4 dBm. The capacitor values were equal in all 13 full reference
 runs from `20261221-013512-full` to `20261221-154328-snap` [measured], but a
 search found them, so they are unsettled. `phy_tx_open()` checks what the
 words do: only the PA-on program may raise a transmit line, the PA code
@@ -1677,7 +1686,7 @@ outside the listed registers, on a pbus command other than "transmit line
 to zero", and on any change of the path while the transmitter is not held.
 It hangs every handshake from each poll on. `phy_quiet.py` checks that a
 build without the switch holds none of it. `phy_tx_mutants.py` breaks the
-code in 63 ways and expects a failure each time.
+code in 103 ways and expects a failure each time.
 
 ## Open questions
 

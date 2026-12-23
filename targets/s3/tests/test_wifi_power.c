@@ -14,7 +14,7 @@ int main(void)
     static phy_tx_t tx = {
         .phy = &phy, .channel = 6, .released = true,
         .evidence = {.basis = PHY_TX_BY_RECEIVER, .channels = 1u << 6, .measured = -50, .margin = 60,
-                     .tsens_raw = 115},
+                     .tsens_raw = 115, .this_board = true},
     };
     phy.tx = &tx;
     firmware_t firmware = {.radio.tx = &tx, .other = 1};
