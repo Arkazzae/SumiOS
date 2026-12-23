@@ -76,7 +76,7 @@ TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_ble_core
 TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_system
-TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble
+TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble $(BUILD)/test_s3_home_ble
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
@@ -1029,12 +1029,20 @@ $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c t
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 # The time and the bars that Wi-Fi brings to the home screen.
-$(BUILD)/test_s3_home_wifi: targets/s3/tests/test_home_wifi.c targets/s3/home.c \
+$(BUILD)/test_s3_home_wifi: targets/s3/tests/test_home_wifi.c targets/s3/tests/home_stands.h targets/s3/home.c \
                             $(wildcard targets/s3/*.h targets/s3/wifi/*.h targets/s3/card/*.h) $(S3_PREFS) \
                             $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 \
 	    -Wno-missing-prototypes -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
+
+# Bluetooth's rows, pages and messages, in a build that has it.
+$(BUILD)/test_s3_home_ble: targets/s3/tests/test_home_ble.c targets/s3/tests/home_stands.h targets/s3/home.c \
+                           targets/s3/ble/words.c $(wildcard targets/s3/*.h targets/s3/ble/*.h targets/s3/wifi/*.h targets/s3/card/*.h) \
+                           tests/screen.h $(S3_PREFS) $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BLE -DS3_BLE_SHOWN -DS3_BOOT_APPS \
+	    -DWIFI_SCAN_MAX=4 -Wno-missing-prototypes -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
 
 # Who may connect, with everyone who answers that: the app host, os_http, the
 # page and the Portal's forms, over the real store and account files.
