@@ -3,6 +3,7 @@
     python3 targets/s3/tests/vendor_quiet.py                       the tree
     python3 targets/s3/tests/vendor_quiet.py --image primary.elf 0|1
     python3 targets/s3/tests/vendor_quiet.py --alone driver.elf driver.elf.map
+    python3 targets/s3/tests/vendor_quiet.py --joins driver.elf driver.elf.map
 
 The tree: the switch in vendor/on.h is off, nothing sets it, and it excludes
 the switches of our own radio. sources.sh compiles no file of vendor/. No
@@ -14,9 +15,12 @@ the libraries' own.
 The driver's own link (vendor/build.sh) may use the radio code in the boot ROM,
 which rom_radio.py forbids everything else. The exception goes by the file that
 the address comes from: only an object of the four pinned libraries may hold one.
-This stage of the driver only listens. So the library's one function that
-starts a transmission must be gone, and with it every way to join a network, to
-open one, to send a frame by hand or to write to the flash.
+Unless it was built to join, the driver only listens. So the library's one
+function that starts a transmission must be gone, and with it every way to join
+a network, to open one, to send a frame by hand or to write to the flash.
+
+The one that --joins looks at sends, joins and keeps a network's settings in
+RAM. All the rest stays forbidden.
 """
 import bisect
 import json
@@ -35,12 +39,14 @@ OURS = re.compile(r"^(vk|vo|vp|vr|vs)_[a-z]")
 # Names that no other code has, one or more from each library.
 THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", "ppTask", "wDev_ProcessFiq",
           "wdev_funcs_init", "lmacInit", "register_chipv7_phy", "phy_init_data", "bb_init", "btdm_controller_init",
-          "coex_core_init"}
+          "coex_core_init", "esp_supplicant_init", "wpa_sm_rx_eapol", "wpa_register"}
 STARTS = "hal_mac_txq_enable"
 NEVER = re.compile(r"^(hal_mac_txq_enable|__real_\w+|esp_now_\w+|esp_wifi_(connect|set_config|80211_tx|internal_tx\w*|"
                    r"set_promiscuous|deauth_sta|ap_get_sta_list|ftm_\w+|wps_\w+)|wifi_softap_start|"
                    r"esp_(rom_spi)?flash_\w*(write|erase)\w*|spi_flash_\w+|esp_partition_\w+|nvs_(set|open|commit)\w*|"
                    r"esp_efuse_write\w*|ets_efuse_\w+)$")
+# What joining needs of it. The last one sends the supplicant's key frames.
+JOINS = {STARTS, "esp_wifi_set_config", "esp_wifi_internal_tx"}
 SECTION = re.compile(r"^ (\.[^\s]+)?\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S.*)$")
 
 
@@ -90,9 +96,11 @@ def rom(found, sections):
     return wrong
 
 
-def alone(names, found, sections):
-    wrong = [f"{n} is linked, and this driver only listens" for n in sorted(names) if NEVER.match(n)]
-    for need in ("__wrap_" + STARTS, "vr_transmitter_off", "esp_wifi_scan_start"):
+def alone(names, found, sections, joins=False):
+    wrong = [f"{n} is linked, and this driver only {'joins' if joins else 'listens'}" for n in sorted(names)
+             if NEVER.match(n) and not (joins and n in JOINS)]
+    needs = JOINS | {"esp_wifi_connect_internal", "wpa_sm_rx_eapol"} if joins else {"__wrap_" + STARTS}
+    for need in sorted(needs | {"vr_transmitter_off", "esp_wifi_scan_start"}):
         if need not in names:
             wrong.append(f"{need} is missing: this check looks at something else")
     if not found:
@@ -138,12 +146,13 @@ def tree():
 def main(args):
     if args[:1] == ["--image"] and len(args) == 3 and args[2] in ("0", "1"):
         wrong = product(symbols(args[1]), args[2] == "1")
-    elif args[:1] == ["--alone"] and len(args) == 3:
+    elif args[:1] in (["--alone"], ["--joins"]) and len(args) == 3:
         elf = Path(args[1])
         found = rom_radio.in_image(elf.read_bytes())
-        wrong = alone(symbols(elf, "TDBRVW"), found, places(Path(args[2]).read_text()))
+        joins = args[0] == "--joins"
+        wrong = alone(symbols(elf, "TDBRVW"), found, places(Path(args[2]).read_text()), joins)
         if not wrong:
-            print(f"{elf.name} only listens; {len(found)} uses of the ROM's radio code, all in the pinned libraries")
+            print(f"{elf.name} {'joins networks' if joins else 'only listens'}; {len(found)} uses of the ROM's radio code, all in the pinned libraries")
     elif not args:
         wrong = tree()
         if not wrong:

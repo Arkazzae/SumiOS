@@ -1,5 +1,6 @@
 /* The closed Wi-Fi driver as a station. So far it can start, look for
- * networks once without sending, and stop. All of it runs in a task on CPU1.
+ * networks once without sending, and stop. Joining is in wpa/join.h and in
+ * builds with S3_VENDOR_JOIN. All of it runs in a task on CPU1.
  *
  * Names and addresses never leave this file: a network is a channel and a
  * level. */

@@ -3,6 +3,10 @@
 #include "kernel.h"
 #include "osi.h"
 #include "radio.h"
+#ifdef S3_VENDOR_JOIN
+#include "wpa/join.h"
+#include "wpa/port.h"
+#endif
 #include <string.h>
 
 /* libnet80211.a */
@@ -32,6 +36,7 @@ static bool step(int which, int error)
     return error == WA_OK;
 }
 
+#ifndef S3_VENDOR_JOIN
 /* Scanning needs none of it: the keys of a connection do. */
 static int no_crypto(void)
 {
@@ -46,11 +51,15 @@ static void *no_frame(void)
 }
 
 static bool yes(void) { return true; }
+#endif
 
 static void heard(int32_t id, const void *data, size_t size)
 {
     (void)data;
     (void)size;
+#ifdef S3_VENDOR_JOIN
+    vs_link_event(id, data, size);
+#endif
     if (id >= 0 && id < 32)
         vk_events_set(&came, 1u << id);
 }
@@ -76,20 +85,32 @@ static int init(void)
         .stack = 6144,
         .magic = WA_INIT_MAGIC,
     };
+#ifdef S3_VENDOR_JOIN
+    /* Without the flag the library leaves the hooks for WPA3 alone. */
+    config.features = WA_FEATURE_WPA3;
+    memcpy(config.crypto, &wpa_crypto, sizeof config.crypto);
+#else
     config.crypto[0] = sizeof config.crypto;
     config.crypto[1] = 1;               /* ESP_WIFI_CRYPTO_VERSION */
     for (unsigned i = 2; i < 13; ++i)   /* CCMP's two return a frame */
         config.crypto[i] = i == 7 || i == 8 ? (uint32_t)(uintptr_t)no_frame : (uint32_t)(uintptr_t)no_crypto;
+#endif
     return esp_wifi_init_internal(&config);
 }
 
+/* The supplicant puts its own hooks in. */
 static int hook(void)
 {
+#ifdef S3_VENDOR_JOIN
+    vs_link_reset();
+    return wpa_begin();
+#else
     wa_hooks_t *hooks = vk_calloc(1, sizeof *hooks);
     if (!hooks)
         return WA_NO_MEMORY;
     hooks->sta_start = hooks->sta_stop = yes;
     return esp_wifi_register_wpa_cb_internal(hooks);
+#endif
 }
 
 bool vs_start(void)
@@ -150,7 +171,11 @@ bool vs_stop(void)
             ok = step(VS_STOP, wait(WA_EVENT_STA_STOP, 1000) ? WA_OK : WA_FAIL);
     }
     if (begun) {
+#ifdef S3_VENDOR_JOIN
+        wpa_end();
+#else
         esp_wifi_unregister_wpa_cb_internal();
+#endif
         ok = step(VS_DEINIT, esp_wifi_deinit_internal()) && ok;
         vr_supply(false);
     }

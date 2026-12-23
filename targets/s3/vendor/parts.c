@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #define EMPTY(name) void name(void); void name(void) {}
 #define ZERO(name) int name(void); int name(void) { return 0; }
@@ -100,4 +101,17 @@ char *strncpy(char *to, const char *from, size_t n)
             ++from;
     }
     return to;
+}
+
+/* For the supplicant of wpa/. Its assertions are about lengths of its own. */
+void bzero(void *p, size_t n);
+void bzero(void *p, size_t n) { memset(p, 0, n); }
+_Noreturn void __assert_func(const char *file, int line, const char *function, const char *what);
+_Noreturn void __assert_func(const char *file, int line, const char *function, const char *what)
+{
+    (void)file;
+    (void)line;
+    (void)function;
+    (void)what;
+    __builtin_trap();
 }

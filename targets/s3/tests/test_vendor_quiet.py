@@ -20,6 +20,8 @@ Linker script and memory map
 """
 CLOSED = "../../build/vendor/espressif/lib/libpp.a(lmac.o)"
 OWN = "../../build/vendor/obj/kernel.c.o"
+JOINS = {"hal_mac_txq_enable", "vr_transmitter_off", "esp_wifi_scan_start", "esp_wifi_set_config",
+         "esp_wifi_internal_tx", "esp_wifi_connect_internal", "wpa_sm_rx_eapol"}
 LISTENS = {"__wrap_hal_mac_txq_enable", "vr_transmitter_off", "esp_wifi_scan_start"}
 
 
@@ -56,8 +58,20 @@ class Check(unittest.TestCase):
             self.assertEqual(len(quiet.alone(LISTENS - {name}, found, sections)), 1, name)
         self.assertEqual(len(quiet.alone(LISTENS, [], sections)), 1)
 
+    def test_joins(self):
+        found, sections = linked(CLOSED, CLOSED)
+        self.assertEqual(quiet.alone(JOINS, found, sections, joins=True), [])
+        for name in ("esp_wifi_80211_tx", "esp_wifi_connect", "esp_wifi_set_promiscuous", "esp_now_init",
+                     "wifi_softap_start", "esp_flash_write", "nvs_set_blob", "esp_efuse_write_field_blob"):
+            self.assertEqual(len(quiet.alone(JOINS | {name}, found, sections, joins=True)), 1, name)
+        for name in JOINS:
+            self.assertEqual(len(quiet.alone(JOINS - {name}, found, sections, joins=True)), 1, name)
+        self.assertTrue(quiet.alone(LISTENS, found, sections, joins=True))
+        self.assertTrue(quiet.alone(JOINS, found, sections))
+
     def test_product(self):
-        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "ppTask", "esp_wifi_init_internal"):
+        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "ppTask", "esp_wifi_init_internal",
+                     "esp_supplicant_init"):
             self.assertEqual(len(quiet.product({"wifi_mac_start", name}, False)), 1, name)
         self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, False), [])
         self.assertEqual(len(quiet.product({"wifi_mac_start"}, True)), 1)

@@ -200,6 +200,7 @@ PLACE(wa_init_t, mac_reset_hours, wifi_init_config_t, rmac_auto_reset_int);
 PLACE(wa_init_t, stack, wifi_init_config_t, wifi_task_stack_size);
 PLACE(wa_init_t, magic, wifi_init_config_t, magic);
 SAME(WA_INIT_MAGIC == WIFI_INIT_CONFIG_MAGIC);
+SAME(WA_FEATURE_WPA3 == CONFIG_FEATURE_WPA3_SAE_BIT);
 
 SAME(WA_MODE_NULL == WIFI_MODE_NULL && WA_MODE_STA == WIFI_MODE_STA);
 SAME(WA_STORAGE_RAM == WIFI_STORAGE_RAM);

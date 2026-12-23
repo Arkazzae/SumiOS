@@ -17,6 +17,7 @@ enum {
     WA_OK = 0, WA_FAIL = -1,
     WA_NO_MEMORY = 0x101, WA_BAD_ARGUMENT = 0x102,
     WA_NVS_CLOSED = 0x1101,
+    WA_FEATURE_WPA3 = 1,
 };
 #define WA_OSI_MAGIC ((int32_t)0xdeadbeaf)
 
