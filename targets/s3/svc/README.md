@@ -1391,8 +1391,9 @@ compile unchanged; only the session underneath is new.
   on the task's stack, then wiped. Keys are decoded only for
   `wg_start`, which copies them; every other copy is wiped before the
   task ends. The app never sees the file or a key.
-* **Start.** A service task waits for the link and the SNTP clock
-  (TAI64N needs the date), resolves the endpoint through the port's
+* **Start.** A service task holds Wi-Fi until the attempt or the session
+  ends, waits for the link and the SNTP clock (TAI64N needs the date),
+  resolves the endpoint through the port's
   resolver, refuses AllowedIPs that overlap the service link's network,
   an interface address on it and an endpoint inside AllowedIPs
   (`wg_route_ok`, as the release),

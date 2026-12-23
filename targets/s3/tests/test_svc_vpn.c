@@ -29,6 +29,7 @@
 #include "../svc/vpn.h"
 #include "../wifi/system.h"
 #include "freertos/task.h"
+#include "radio/radio.h"
 
 _Static_assert(SVC_TASKS == 2 && SVC_ROOM_STACKS == 1, "the test expects the board's room");
 
@@ -98,6 +99,19 @@ static void set_time(void *context, int64_t utc_us)
     (void)context;
     utc_offset = utc_us / 1000000 - now / 1000;
     clock_set = true;
+}
+
+/* The session holds Wi-Fi: once, while it runs, and never after it. */
+static int radio;
+
+void wifi_hold(void)
+{
+    ++radio;
+}
+
+void wifi_release(void)
+{
+    --radio;
 }
 
 /* The room's connections are not used: the request speaks plain TCP. */
@@ -254,6 +268,8 @@ static void turn(void)
     uint8_t f[1600];
     now += 5;
     svc_net_run(NULL, now);
+    REQUIRE(radio == 0 || (radio == 1 && vpn_busy()));
+    REQUIRE(radio == 1 || state() != VPN_CONNECTED);
     for (unsigned n; (n = wire_take(&wire[0], f));) {
         watch(f, n);
         wire_put(&wire[1], f, n);
@@ -506,7 +522,7 @@ static void plain(void)
     world(true);
     connect();
     svc_tasks_hold(true, NULL);
-    REQUIRE(vpn_disconnect() && !pool_free());
+    REQUIRE(vpn_disconnect() && !pool_free() && !radio);
     svc_tasks_hold(false, NULL);
 
     world(true);

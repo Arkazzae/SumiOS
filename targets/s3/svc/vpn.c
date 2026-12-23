@@ -36,6 +36,7 @@
 #include "../wg/wg.h"
 #include "../../../components/vpn/wg.h"
 #include "freertos/task.h"
+#include "radio/radio.h"
 
 #ifndef SVC_VPN_BUDGET
 #define SVC_VPN_BUDGET 32 /* X25519 ladder steps per scheduler turn, 510 a multiplication */
@@ -62,6 +63,7 @@ static struct {
     uint8_t state, mode;         /* vpn_state_t xor VPN_OFF, so zero is off; vpn_mode_t */
     bool busy, stop, portal, running;
     uint8_t paused;              /* 0, or 1 + what to start again: 0 nothing, else the mode + 1 */
+    bool radio;                  /* Wi-Fi is held for the session */
     bool holding;                /* the task pool is held by svc_vpn_resume */
 } v;
 
@@ -82,6 +84,16 @@ static void release(void)
     if (v.holding) {
         v.holding = false;
         svc_tasks_hold(false, NULL);
+    }
+}
+
+/* The start or the session is over: Wi-Fi may go off again. */
+static void idle(void)
+{
+    v.busy = false;
+    if (v.radio) {
+        v.radio = false;
+        wifi_release();
     }
 }
 
@@ -301,6 +313,9 @@ static bool dotted(const char *s, uint32_t *out)
 /* From the parsed profile to a running client. */
 static vpn_state_t start(wg_config_t *c)
 {
+    /* Until the session ends, as in the release: nobody else may be online. */
+    v.radio = true;
+    wifi_hold();
     if (!wait_for(vpn_online))
         return v.stop ? VPN_OFF : VPN_NO_WIFI;
     /* TAI64N needs the wall clock, which SNTP sets once online. */
@@ -396,7 +411,7 @@ static void worker(void *arg)
     }
     set_state(r);
     if (!v.running) {
-        v.busy = false;
+        idle();
         release();
     }
     v.task = NULL;
@@ -432,7 +447,7 @@ static void halt(void)
         vTaskDelete(v.task); /* its waits fail at once; it ends at its next step */
     teardown();
     if (!v.task)
-        v.busy = false;
+        idle();
     set_state(v.task ? VPN_STOPPING : VPN_OFF);
 }
 
@@ -498,7 +513,7 @@ static void step(uint32_t now)
     v.now = now;
     if (!svc_net_online()) {
         teardown();
-        v.busy = false;
+        idle();
         set_state(VPN_NO_WIFI);
         release();
         return;
@@ -509,7 +524,7 @@ static void step(uint32_t now)
     if (s == VPN_TIMEOUT || (!v.wg.ready && v.wg.work == 0)) {
         /* No session in 30 s, or a static key that gives no secret. */
         teardown();
-        v.busy = false;
+        idle();
         set_state(s == VPN_TIMEOUT ? VPN_TIMEOUT : VPN_INVALID_PROFILE);
         release();
         return;
