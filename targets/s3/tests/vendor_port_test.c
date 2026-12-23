@@ -7,6 +7,7 @@
 #include "../vendor/port_s3.h"
 
 volatile uint32_t result[8], kept[56], finished, spoiled, spoiling;
+vp_shot_t shot;
 static vk_task_t *spoils;
 static uint32_t memory[8000];
 static vk_queue_t ready, items;

@@ -73,8 +73,19 @@ void vk_init(uint32_t cycles_per_us, void *(*take)(size_t), void (*give)(void *)
 /* Runs the tasks created so far. Never returns. */
 void vk_run(void);
 void vk_facts(vk_facts_t *out);
-/* The name of a task and the bytes its stack never touched, by number. */
-const char *vk_task_look(unsigned i, uint32_t *free, uint8_t *priority);
+
+typedef struct {
+    const char *name;
+    const char *does;           /* "runs", "ready", or what it waits for */
+    const void *object;         /* the queue, mutex or events that it waits for */
+    const char *owner;          /* of that mutex */
+    const uint32_t *sp;         /* its frame, unless it runs */
+    uint32_t free;              /* bytes that its stack never touched */
+    uint8_t priority;           /* without what it inherits */
+    bool timed;                 /* it waits for a time at most */
+} vk_look_t;
+/* Task number i, false behind the last one. */
+bool vk_look(unsigned i, vk_look_t *out);
 
 void vk_enter(void);                                                      /* any */
 void vk_leave(void);                                                      /* any */

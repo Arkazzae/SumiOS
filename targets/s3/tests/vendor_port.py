@@ -3,6 +3,8 @@ lets an interrupt come after every instruction where one can.
 
     . env.sh; python3 targets/s3/tests/vendor_port.py [--mutants]
 
+It also asks CPU1 for its registers (vp_ask) at places all over the run.
+
 The model reads the disassembly, so it knows the instructions by name. It has the
 register windows, the exceptions, the zero-overhead loop, the FPU's registers and
 the interrupts of one CPU, and stops at whatever it does not know. It knows nothing
@@ -90,7 +92,7 @@ class Cpu:
         self.ws = 1
         self.pc = 0
         self.sr = dict.fromkeys(("sar lbeg lend lcount br scompare1 epc1 epc6 depc excsave1 excsave2 exccause excvaddr "
-                                 "vecbase intenable cpenable ccompare0 debugcause").split(), 0)
+                                 "vecbase intenable cpenable ccompare0 debugcause epc5 eps5 excsave4 excsave5").split(), 0)
         self.fcr = self.fsr = 0
         self.woe, self.um, self.excm, self.level, self.owb, self.inc = 1, 1, 0, 0, 0, 0
         self.cycles = self.rng.getrandbits(32)
@@ -388,7 +390,7 @@ class Cpu:
             return size, used, rsil
         if base.startswith("rsr."):
             what = base[4:]
-            read = {"ps": self.ps, "windowbase": lambda: self.wb, "ccount": lambda: self.cycles,
+            read = {"ps": self.ps, "windowbase": lambda: self.wb, "windowstart": lambda: self.ws, "ccount": lambda: self.cycles,
                     "interrupt": self.pending}.get(what, lambda: sr[what])
             return size, used, lambda: put(r[0], read())
         if base.startswith("wsr."):
@@ -478,7 +480,8 @@ def boot(image, seed):
             break
     else:
         raise Stop("vp_start does not return")
-    want = {0x60008000: 0, 0x600080bc: 5, 0x600c0004: s["vp_entry"], 0x600c0000: 2, 0x600c2800: 16}
+    want = {0x60008000: 0, 0x600080bc: 5, 0x600c0004: s["vp_entry"], 0x600c0000: 2, 0x600c2800: 16,
+            0x600c2800 + 4 * 82: 26}
     for at, v in want.items():
         if cpu.port.get(at) != v:
             raise Stop(f"vp_start leaves {cpu.port.get(at)} in {at:#x}")
@@ -556,6 +559,38 @@ def check(image, runs):
     return None
 
 
+def asked(image):
+    """None, or what is wrong with the registers that CPU0 gets (vp_ask), at forty places in the
+    run. Its interrupt has level 5: it comes behind the mask and into every other handler too."""
+    s, rng = image.symbol, random.Random(5)
+    try:
+        for seed in range(40):
+            cpu, when = boot(image, seed), sometimes(seed, 50)
+            for _ in range(rng.randint(2000, 60000)):
+                cpu.interrupt()
+                if cpu.step() and cpu.open() and cpu.sr["intenable"] & 1 and not cpu.request and when(cpu):
+                    cpu.request = True
+            if not cpu.sr["intenable"] >> 26 & 1:
+                return "CPU1 does not listen"
+            want = [cpu.a(n) for n in range(64)] + [cpu.wb, cpu.ws, cpu.pc, cpu.ps(), cpu.sr["epc1"], 1]
+            cpu.store(s["vp_shot"], s["shot"])
+            cpu.sr["epc5"], cpu.sr["eps5"] = cpu.pc, cpu.ps()
+            cpu.level, cpu.excm, cpu.pc = 5, 1, cpu.sr["vecbase"] + 0x240
+            try:
+                for _ in range(1000):
+                    cpu.step()
+                return "vp_ask: CPU1 goes on"
+            except Stop as e:
+                if str(e) != "halt":
+                    raise
+            got = [cpu.load(s["shot"] + 4 * n) for n in range(70)]
+            if got != want:
+                return f"vp_ask: {[hex(v) for v in got]}, not {[hex(v) for v in want]}"
+    except (Stop, LookupError, subprocess.SubprocessError) as e:
+        return f"vp_ask: {type(e).__name__} {e}"
+    return None
+
+
 def every(n):
     """In the tasks that compute. The one that spoils would never let go of the CPU."""
     count = [0]
@@ -602,8 +637,12 @@ def mutants(folder):
     moved = next(i for i, x in enumerate(lines) if i > move and x.startswith("2:"))
     begin = next(i for i, x in enumerate(lines) if x.startswith("vk_port_begin:"))
     started = next(i for i, x in enumerate(lines) if i > begin and "j restore" in x)
+    macro = next(i for i, x in enumerate(lines) if ".macro shot" in x)
+    shoot = next(i for i, x in enumerate(lines) if x.startswith("shoot:"))
+    shot = next(i for i, x in enumerate(lines) if i > shoot and "j vp_halt" in x)
+    asks = {*range(macro + 1, shot)}
     alive, seen = 0, {}
-    for i in [*range(start + 1, end), *range(move + 1, moved), *range(begin + 1, started)]:
+    for i in [*sorted(asks), *range(start + 1, end), *range(move + 1, moved), *range(begin + 1, started)]:
         text = lines[i].split("/*")[0].strip()
         if UNSEEN.match(lines[i]) or not text:
             continue
@@ -615,7 +654,7 @@ def mutants(folder):
         port = folder / "mutant.S"
         port.write_text("\n".join(changed))
         runs = [(0, "none", lambda cpu: False), (1, "every 1", every(1)), (102, "random", sometimes(1, 50))]
-        how = check(Image(folder, port), runs)
+        how = asked(Image(folder, port)) if i in asks else check(Image(folder, port), runs)
         print(f"{'ok   ' if how else 'ALIVE'} without line {i + 1}: {text}", flush=True)
         alive += not how
     return alive
@@ -626,8 +665,8 @@ def main():
         if sys.argv[1:] == ["--mutants"]:
             alive = mutants(Path(tmp))
             sys.exit(f"{alive} not noticed" if alive else 0)
-        wrong = check(Image(Path(tmp), ROOT / "targets/s3/vendor/port_s3.S"), ALL)
-        sys.exit(wrong)
+        image = Image(Path(tmp), ROOT / "targets/s3/vendor/port_s3.S")
+        sys.exit(asked(image) or check(image, ALL))
 
 
 if __name__ == "__main__":

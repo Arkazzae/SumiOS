@@ -5,15 +5,18 @@
 
 #define REG(address) (*(volatile uint32_t *)(address))
 #define GET(name) ({ uint32_t v; __asm__ volatile ("rsr." #name " %0" : "=a"(v)); v; })
+#define ROUTE(source) (0x600c2800 + 4 * (source))    /* on CPU1 */
 #define SET(name, value) __asm__ volatile ("wsr." #name " %0\n\trsync" :: "a"((uint32_t)(value)) : "memory")
 
 enum { TICK = 6, SOFT = 7, HANDLERS = 19 };
+enum { ASKED = 26, ASKING = 82 };       /* level 5, and the source that CPU0 raises */
 /* A match closer than this could pass before CCOMPARE0 is written. */
 enum { SOONEST = 200 };
 
 vp_fault_t vp_fault;
-uint32_t vp_unheard;
-static bool inside;
+uint32_t vp_unheard, vp_counts[HANDLERS];
+const uint32_t *vp_under;               /* not NULL inside an interrupt */
+vp_shot_t *vp_shot;                     /* port_s3.S: where to write */
 static struct {
     void (*fn)(void *arg);
     void *arg;
@@ -33,7 +36,7 @@ uint32_t vk_port_mask(void)
 }
 
 void vk_port_unmask(uint32_t old) { SET(ps, old); }
-bool vk_port_inside(void) { return inside; }
+bool vk_port_inside(void) { return vp_under; }
 void vk_port_pend(void) { SET(intset, 1u << SOFT); }
 uint32_t vk_port_cycles(void) { return GET(ccount); }
 void vk_port_idle(void) { __asm__ volatile ("waiti 0" ::: "memory"); }
@@ -69,14 +72,16 @@ void vk_port_broken(const vk_task_t *t)
 /* From port_s3.S on the handlers' stack. Returns the frame to go on with. */
 void *vp_dispatch(void *sp)
 {
-    inside = true;
+    vp_under = sp;
     for (;;) {
         uint32_t now = GET(interrupt) & GET(intenable);
         if (now & 1u << TICK) {
+            ++vp_counts[TICK];
             SET(ccompare0, GET(ccompare0));     /* takes the request back */
             vk_alarm();
         } else if (now & VP_LINES) {
             unsigned n = (unsigned)__builtin_ctz(now & VP_LINES);
+            ++vp_counts[n];
             if (handler[n].fn) {
                 handler[n].fn(handler[n].arg);
             } else {                            /* It would come for ever. */
@@ -84,13 +89,14 @@ void *vp_dispatch(void *sp)
                 ++vp_unheard;
             }
         } else if (now & 1u << SOFT) {
+            ++vp_counts[SOFT];
             SET(intclear, 1u << SOFT);
             sp = vk_switch(sp);
         } else {
             break;
         }
     }
-    inside = false;
+    vp_under = NULL;
     return sp;
 }
 
@@ -100,7 +106,7 @@ bool vo_port_route(uint32_t source, uint32_t number)
 {
     if (number >= HANDLERS || !(VP_LINES >> number & 1) || source > 98)
         return false;
-    REG(0x600c2800 + 4 * source) = number;
+    REG(ROUTE(source)) = number;
     return true;
 }
 
@@ -126,7 +132,7 @@ void vp_main(void)
 {
     SET(intclear, ~0u);
     SET(ccompare0, GET(ccount) - 1);
-    SET(intenable, 1u << TICK | 1u << SOFT);
+    SET(intenable, 1u << TICK | 1u << SOFT | 1u << ASKED);
     begin();
 }
 
@@ -134,6 +140,7 @@ void vp_main(void)
 
 #define CORE1 0x600c0000        /* SYSTEM_CORE_1_CONTROL_0 */
 #define CORE1_ADDRESS 0x600c0004
+#define ASK 0x600c003c          /* SYSTEM_CPU_INTR_FROM_CPU_3 */
 enum { STALL = 1, CLOCK = 2, RESET = 4 };
 
 void vp_stop(void)
@@ -143,7 +150,20 @@ void vp_stop(void)
     REG(CORE1_ADDRESS) = 0;
     /* Its interrupts lead nowhere: 16 is an internal one. */
     for (uint32_t source = 0; source < 99; ++source)
-        REG(0x600c2800 + 4 * source) = 16;
+        REG(ROUTE(source)) = 16;
+    REG(ASK) = 0;
+}
+
+bool vp_ask(vp_shot_t *to)
+{
+    to->done = 0;
+    vp_shot = to;
+    __asm__ volatile ("memw");
+    REG(ASK) = 1;
+    for (uint32_t from = GET(ccount); !to->done;)
+        if (GET(ccount) - from > 240000)        /* 1 ms at 240 MHz */
+            return false;
+    return true;
 }
 
 void vp_start(void (*main)(void))
@@ -151,9 +171,11 @@ void vp_start(void (*main)(void))
     vp_stop();
     memset(&vp_fault, 0, sizeof vp_fault);
     memset(handler, 0, sizeof handler);
+    memset(vp_counts, 0, sizeof vp_counts);
     vp_unheard = 0;
-    inside = false;
+    vp_under = NULL;
     begin = main;
+    REG(ROUTE(ASKING)) = ASKED;
     /* A stall that software asked for outlasts a reset. */
     REG(0x60008000) &= ~3u;
     REG(0x600080bc) &= ~(0x3fu << 20);
