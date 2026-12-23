@@ -619,7 +619,8 @@ left open [code]:
 Now all of bits 13:9 and 4:0 are held for 10 us with the clocks running, the
 clocks are closed as a chip reset leaves them, and the resets are released.
 Software takes the channel before the clocks open again, and keeps it through
-every search. The Bluetooth core gets it back after the PLL check.
+every search. The first write after the clocks open holds the transmitter, which
+the reset may have let go ([ble.md](ble.md#holding-and-releasing-the-transmitter)). The Bluetooth core gets it back after the PLL check.
 
 If a start still ends in `PHY_TIMEOUT`, `PHY_NO_LOCK`, `PHY_NO_HOP` or
 `PHY_CAL_FAILED`, `phy_start` takes the bias and the modem's power domain away

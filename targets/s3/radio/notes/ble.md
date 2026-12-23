@@ -1621,7 +1621,14 @@ Bluetooth. What the code takes for granted, and the observation that is missing:
 | TXPWR in CS `+24` only picks one of the 16 | `[hypothesis]`, a name in public headers | The level with every TXPWR and equal entries: it must stay the same |
 | `bt_bb_v2_tx_set`'s words may stay as a reset leaves them | We left them out on purpose, `0x60011008` bits 22:17, `0x6001100C`, `0x60011018` | Whether a second receiver decodes a packet without them, and their reset values |
 | A reset by bits 3 and 9 to 13 of `0x60026018` ends a packet in flight | The bits `[header]`, the effect `[hypothesis]` | A long packet, the reset in its middle, and a receiver that sees the carrier end |
+| The same reset puts FE `0x110` and `0x10C` back, so it **lifts the hold** | Known from the model only: tests/test_phy.c gives them their reset values, `0x50` and `0x7fff9fff`, at bits 0, 1, 3, 4, 9, 11 and 13 `[hypothesis]` | Hold, pulse one bit at a time, read both words |
 | Wi-Fi's MAC stays silent while the transmitter is on automatic | `phy_start` closes its address filters and board.c its receiver, both read back | A probe request to our address while only Bluetooth runs: no acknowledgement |
+
+Until that is read, the code takes the worse case. `phy_start` is the only place that ends
+the reset, and it writes the hold first, as soon as the clocks are open again. It writes it once
+more, and reads it back, before the baseband runs. `s3_ble_silence()` sets the reset and leaves it
+set, so there the lifted hold does not matter: the core cannot send. Whoever ends this reset anywhere
+else has to hold first as well.
 
 Power needs evidence of its own. Wi-Fi's does not count: another modulation with a
 constant envelope, another baseband, and channels that reach 2402 and 2480 MHz, past Wi-Fi's.
