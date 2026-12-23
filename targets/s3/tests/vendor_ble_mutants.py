@@ -187,6 +187,14 @@ MUTANTS = [
      "        if (!vr_bluetooth)\n            phy_wifi_enable_set(0);", "        phy_wifi_enable_set(0);"),
     ("the temperature is followed for Wi-Fi", "radio.c", "phy_param_track_tot(!vr_bluetooth, vr_bluetooth);",
      "phy_param_track_tot(true, false);"),
+    # CPU0 takes the modem away
+    ("the modem keeps its supply", "radio.c", "    set(DIG_ISO, MODEM_ISOLATED);\n    set(DIG_PWC, MODEM_OFF);\n", ""),
+    ("the lock on the transmitter outlives the PHY", "radio.c", "    vr_facts.held = false;\n    set(DIG_ISO", "    set(DIG_ISO"),
+    ("the temperature sensor stays on", "radio.c", "    no_supply();\n    sensor(false);\n", "    no_supply();\n"),
+    ("the converter keeps its supply", "radio.c", "    if (adc_on)\n        sar_power(false);\n", ""),
+    ("the detector keeps its supply", "radio.c", "    if (detector_on)\n        sar_power(false);\n", ""),
+    ("the converter's users are forgotten", "radio.c", "    adc_on = detector_on = false;\n", ""),
+    ("Bluetooth's turn does not end", "radio.c", "    vr_bluetooth = false;\n    vr_facts.at", "    vr_facts.at"),
     # Start and stop
     ("too little heap is tried", "bluetooth.c", "vk_heap_free() < VB_HEAP ? VB_NO_HEAP : 0", "0"),
     ("the parts are started as they were left", "bluetooth.c", "    reset();\n", ""),

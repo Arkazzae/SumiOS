@@ -40,6 +40,8 @@ const uint8_t phy_init_data[128];
 static unsigned calibrated_with_all, enabled_with_all, waked_with_all, closed, wifi_calls;
 static unsigned tracked[2];
 
+static bool hangs;
+
 static bool all_open(uint32_t bits) { return (*cell(CLOCKS) & bits) == bits; }
 
 void phy_init_param_set(uint8_t combo) { CHECK_EQ(combo, 1); }
@@ -51,6 +53,15 @@ int register_chipv7_phy(const void *init, void *calibration, int mode)
     CHECK(!memcmp(mac + 4, "\x02\x11\x22\x33\x44\x55", 6));
     CHECK(!(*cell(DIG_PWC) & 1u << 17) && !(*cell(DIG_ISO) & 1u << 28));
     calibrated_with_all += all_open(FOR_THE_PHY) && all_open(ESP_IDF);
+    if (hangs) {                /* in the middle, with all that it has switched on */
+        set_xpd_sar(true);
+        phy_set_pwdet_power(true);
+        phy_set_tsens_power(true);
+        CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 3);
+        CHECK(*cell(0x6000e048) & 1u << 16);
+        CHECK(*cell(0x60008850) & 1u << 22);
+        vendor_host_end();
+    }
     *cell(TX_FORCE) = 0;        /* it leaves the transmitter on automatic */
     *cell(TX_STEPS) = 1u << 2 | 1u << 4;
     return 1;                   /* the data were empty */
@@ -148,14 +159,65 @@ static void test(void *unused)
     vendor_host_end();
 }
 
-int main(void)
+static void hanging(void *unused)
+{
+    (void)unused;
+    vr_supply(true);
+    vr_bluetooth = true;
+    vr_facts.held = true;               /* as a stop that hangs leaves it */
+    hangs = true;
+    vo_port_phy(true);
+    CHECK(false);
+}
+
+static void after_a_hang(void *unused)
+{
+    (void)unused;
+    uint32_t before = vr_facts.calibrations;
+    vr_supply(true);
+    CHECK(!(*cell(DIG_PWC) & 1u << 17) && !(*cell(DIG_ISO) & 1u << 28));
+    vo_port_phy(true);                  /* its lock was held by a task that is gone */
+    CHECK_EQ(vr_facts.calibrations, before + 1);
+    CHECK_EQ(vr_facts.at, VR_ON);
+    CHECK(vr_facts.held && vr_transmitter_off());
+    set_xpd_sar(true);                  /* and this is the first to ask for it again */
+    CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 3);
+    set_xpd_sar(false);
+    CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 0);
+    vo_port_phy(false);
+    vr_supply(false);
+    vendor_host_end();
+}
+
+static void run(void (*task)(void *))
 {
     static uint32_t room[4000];
     vendor_host_start(0);
     vk_heap_init();
     vk_heap_add(room, sizeof room);
     vk_init(VENDOR_MHZ, vk_malloc, vk_free);
-    vk_task_start(test, "test", 4096, NULL, 5);
+    vk_task_start(task, "test", 4096, NULL, 5);
     vendor_host_run();
+}
+
+int main(void)
+{
+    run(test);
+
+    /* CPU1 stops for good in the middle of a calibration. */
+    run(hanging);
+    hangs = false;
+    CHECK_EQ(vr_facts.at, VR_CALIBRATING);
+    vr_cut();
+    CHECK(*cell(DIG_PWC) & 1u << 17 && *cell(DIG_ISO) & 1u << 28);
+    CHECK_EQ(*cell(CLOCKS) & 0x31fcf, 0);
+    CHECK(all_open(1u << 15));          /* the random numbers' */
+    CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 0);           /* the converter's supply */
+    CHECK_EQ(*cell(0x6000e048) & 1u << 16, 0);          /* its bus */
+    CHECK_EQ(*cell(0x60008850) & 3u << 22, 0);          /* the temperature sensor */
+    CHECK_EQ(*cell(0x60008904) & 1u << 29, 0);
+    CHECK(!vr_facts.held && !vr_bluetooth);
+    CHECK_EQ(vr_facts.at, VR_OFF);
+    run(after_a_hang);
     TEST_END();
 }

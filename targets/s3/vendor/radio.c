@@ -66,6 +66,14 @@ static void clear(uint32_t at, uint32_t bits) { REG(at) &= ~bits; }
 
 /* ---- Supply */
 
+static void no_supply(void)
+{
+    vr_facts.held = false;
+    set(DIG_ISO, MODEM_ISOLATED);
+    set(DIG_PWC, MODEM_OFF);
+    clear(CLOCKS, CLOSED_BY_RESET);
+}
+
 void vr_supply(bool on)
 {
     vk_enter();
@@ -81,10 +89,7 @@ void vr_supply(bool on)
         vk_mutex_init(&lock);
         active = calibrated = false;
     } else {
-        vr_facts.held = false;
-        set(DIG_ISO, MODEM_ISOLATED);
-        set(DIG_PWC, MODEM_OFF);
-        clear(CLOCKS, CLOSED_BY_RESET);
+        no_supply();
     }
     vk_leave();
 }
@@ -288,10 +293,8 @@ void set_xpd_sar(bool on) { sar_user(&adc_on, on); }
 void phy_set_pwdet_power(bool on);
 void phy_set_pwdet_power(bool on) { sar_user(&detector_on, on); }
 
-void phy_set_tsens_power(bool on);
-void phy_set_tsens_power(bool on)
+static void sensor(bool on)
 {
-    vk_enter();
     if (on && !sensor_on) {
         sar_bus(true);
         set(0x600c0018, 1u << 28);
@@ -309,7 +312,28 @@ void phy_set_tsens_power(bool on)
         sar_bus(false);
     }
     sensor_on = on;
+}
+
+void phy_set_tsens_power(bool on);
+void phy_set_tsens_power(bool on)
+{
+    vk_enter();
+    sensor(on);
     vk_leave();
+}
+
+/* Without the kernel, whose locks and masks are the other CPU's. */
+void vr_cut(void)
+{
+    no_supply();
+    sensor(false);
+    if (detector_on)
+        sar_power(false);
+    if (adc_on)
+        sar_power(false);
+    adc_on = detector_on = false;
+    vr_bluetooth = false;
+    vr_facts.at = VR_OFF;
 }
 
 /* esp_efuse's order: the lowest byte of the first word is the last. */
