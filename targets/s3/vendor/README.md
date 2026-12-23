@@ -1,8 +1,9 @@
 # Espressif's closed radio drivers
 
-The parts that let Espressif's own Wi-Fi library run in this system, without
-ESP-IDF and without FreeRTOS. So far the driver starts, looks for networks once
-without sending and stops. Nothing of it is in the product: `S3_VENDOR_ON` in
+The parts that let Espressif's own Wi-Fi and Bluetooth libraries run in this
+system, without ESP-IDF and without FreeRTOS. So far the Wi-Fi driver starts,
+looks for networks once without sending and stops. The Bluetooth controller has
+run in a CPU model only. Nothing of it is in the product: `S3_VENDOR_ON` in
 `on.h` is 0, and the system's own radio code has other switches.
 
 ## How it works
@@ -28,24 +29,55 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 What the library logs is dropped unread, and it gets no storage. `station.h`
 gives a channel and a level for each network, never a name or an address.
 
+## Bluetooth
+
+Espressif's library is the controller, the part below HCI. Above it stays our
+own host in `ble/`, on CPU0, so keys and pairing never leave it.
+
+| File | What it does |
+|---|---|
+| `bluetooth.c` | start and stop of the controller on CPU1, and its end of the rings |
+| `ble_osi.c`, `ble_abi.h` | the table of functions that this library calls |
+| `ring.c` | whole packets from one CPU to the other, without a lock |
+| `hci.c` | turns what the host calls into HCI, and events and data into its callbacks |
+| `ble_parts.c` | what the library prints, dropped |
+| `ble_mute.c` | a build that keeps off the air: the call that hands an event to the radio ends here |
+| `ble_abi_check.c` | stops the build if Espressif's files say something else than `ble_abi.h` |
+
+It runs Bluetooth LE with one link and one advertiser, without modem sleep and
+without scanning. Wi-Fi and Bluetooth share the modem, so one runs at a time.
+
+`hci.c` sends one command at a time and keeps to the controller's buffers, as
+the controller keeps to ours. A command without an answer within a second, a
+refusal that must not be, a packet of a wrong length or a lost one ends in
+`VH_BROKEN` with its reason. The library itself waits for hardware without any
+limit. If it hangs, CPU0 has to stop CPU1 with `vp_stop()` and take the modem's
+supply away.
+
+In the CPU model the controller takes 20.6 KB of heap, 1.9 KB more while the PHY
+calibrates, and gives all of it back. Linked by itself it is 247 KB of code and
+constants in flash and 18 KB of RAM, with the kernel, the PHY and the adapter.
+
 ## The libraries
 
-They are not in this repository. `make s3-vendor` fetches them from Espressif's
-public repositories into `build/vendor`, takes only files with the right
-SHA-256, and links the driver by itself. `S3_VENDOR_FROM=folder` copies them
-from an ESP-IDF 6.1.1 checkout instead. They come under Apache 2.0, and its
-text is fetched with them. An image that holds them needs that text among its
-notices.
+They are not in this repository. `make s3-vendor` and `make s3-vendor-ble` fetch
+them from Espressif's public repositories into `build/vendor`, take only files
+with the right SHA-256, and link each driver by itself. `S3_VENDOR_FROM=folder`
+copies them from an ESP-IDF 6.1.1 checkout instead. They come under Apache 2.0,
+and its text is fetched with them. An image that holds them needs that text
+among its notices.
 
 ## Tests
 
 | Command | What it shows |
 |---|---|
-| `make test` | the kernel, the heap and the table of functions on the host, and that the product holds nothing of this folder |
+| `make test` | the kernel, the heap and both tables of functions on the host, the Bluetooth start and stop, the rings and the adapter against a controller written from the specification, and that the product holds nothing of this folder |
+| `make test-s3-ble` | our host with pairing and the keyboard, also through the adapter and that controller |
 | `make test-s3-vendor-mutants` | that these tests fail when a rule is broken |
 | `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions |
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
 | `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash |
+| `make s3-vendor-ble` | that the controller links, and that this image cannot advertise or write to the flash |
 
 `tests/vendor_quiet.py` guards the switch. The boot ROM's radio code stays
 forbidden to all of our own code. In the driver's link only an object of the
@@ -53,6 +85,9 @@ pinned libraries may use it.
 
 ## Still missing
 
+- Bluetooth on the board. What answers on the air, a link and the time limits of
+  the radio have not been tried at all.
+- A signal from CPU1 to CPU0 that something came. CPU0 looks by itself.
 - Joining a network, and the frames between the driver and `ip/`.
 - The keys: WPA2 and WPA3 behind the library's hooks (`wa_hooks_t`).
 - The handshake that parks CPU1 while CPU0 writes to the flash.

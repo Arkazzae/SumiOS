@@ -72,7 +72,8 @@ TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi
-TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_hci
+TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_hci $(BUILD)/test_s3_vendor_ble_osi
+TESTS   += $(BUILD)/test_s3_vendor_bluetooth
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -924,11 +925,19 @@ $(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendo
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
 
-# The rings between the CPUs and our Bluetooth host's way into them, against a
-# controller written from the HCI specification (tests/hci_model.c).
-# test-s3-ble puts the whole host on it.
+# The same for the Bluetooth controller: its table, the rings between the CPUs
+# and our host's way into them, against a controller written from the HCI
+# specification (tests/hci_model.c). test-s3-ble puts the whole host on it.
 S3_VENDOR_HCI := targets/s3/vendor/hci.c targets/s3/vendor/ring.c targets/s3/tests/hci_model.c \
                  targets/s3/vendor/hci.h targets/s3/vendor/ring.h targets/s3/ble/controller.h targets/s3/tests/hci_model.h
+$(BUILD)/test_s3_vendor_ble_osi: targets/s3/tests/test_vendor_ble_osi.c targets/s3/vendor/ble_osi.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+$(BUILD)/test_s3_vendor_bluetooth: targets/s3/tests/test_vendor_bluetooth.c targets/s3/vendor/bluetooth.c targets/s3/vendor/ring.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/bluetooth.c,$(filter %.c,$^)) -lpthread
+
 $(BUILD)/test_s3_vendor_ring: targets/s3/tests/test_vendor_ring.c targets/s3/vendor/ring.c targets/s3/vendor/ring.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
@@ -956,6 +965,11 @@ test-s3-vendor-port-mutants:
 .PHONY: s3-vendor
 s3-vendor:
 	PYTHON="$(PYTHON)" sh targets/s3/vendor/build.sh
+
+# The closed Bluetooth controller likewise.
+.PHONY: s3-vendor-ble
+s3-vendor-ble:
+	PYTHON="$(PYTHON)" sh targets/s3/vendor/build_ble.sh
 
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that

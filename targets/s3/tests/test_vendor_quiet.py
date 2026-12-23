@@ -21,6 +21,8 @@ Linker script and memory map
 CLOSED = "../../build/vendor/espressif/lib/libpp.a(lmac.o)"
 OWN = "../../build/vendor/obj/kernel.c.o"
 LISTENS = {"__wrap_hal_mac_txq_enable", "vr_transmitter_off", "esp_wifi_scan_start"}
+SILENT = {"__wrap_r_sch_prog_push", "btdm_controller_enable", "vb_task"}
+SPEAKS = {"r_sch_prog_push", "btdm_controller_enable", "vb_task"}
 
 
 def linked(first, second, words=(RADIO, RADIO)):
@@ -56,8 +58,35 @@ class Check(unittest.TestCase):
             self.assertEqual(len(quiet.alone(LISTENS - {name}, found, sections)), 1, name)
         self.assertEqual(len(quiet.alone(LISTENS, [], sections)), 1)
 
+    def test_bluetooth(self):
+        found, sections = linked(CLOSED, CLOSED)
+        self.assertEqual(quiet.alone_ble(SILENT, found, sections, False), [])
+        self.assertEqual(quiet.alone_ble(SPEAKS | {"r_sch_prog_ble_push_hack", "nvds_put"}, found, sections, True), [])
+        for name in ("r_sch_prog_push", "r_sch_prog_ble_push_hack", "r_sch_prog_ble_push", "__real_r_sch_prog_push"):
+            self.assertEqual(len(quiet.alone_ble(SILENT | {name}, found, sections, False)), 1, name)
+        for names, speaks in ((SILENT, False), (SPEAKS, True)):
+            for name in ("esp_flash_write", "ets_efuse_program", "nvs_set_blob"):
+                self.assertEqual(len(quiet.alone_ble(names | {name}, found, sections, speaks)), 1, name)
+            for name in names:
+                self.assertEqual(len(quiet.alone_ble(names - {name}, found, sections, speaks)), 1, name)
+            self.assertEqual(len(quiet.alone_ble(names, [], sections, speaks)), 1)
+            self.assertIn("kernel.c.o", quiet.alone_ble(names, *linked(OWN, CLOSED), speaks)[0])
+        self.assertTrue(quiet.alone_ble(SPEAKS, found, sections, False))
+        self.assertTrue(quiet.alone_ble(SILENT, found, sections, True))
+
+    def test_stores(self):
+        # Reads of eFuses, a log code that looks like a register, an address between two entries.
+        good = (RADIO, 0x60007044, 0x60007048, 0x60007050, 0x60002232, 0x600029E5, 0x400008E0, 0x400011F4)
+        self.assertEqual(quiet.stores(test_ramcheck.image(good)), [])
+        for word in (0x60002000, 0x60003FFC, 0x60007000, 0x600071CC, 0x40000870, 0x40000A14, 0x40000A50, 0x40000D38,
+                     0x400011C4, 0x40001E9C, 0x40001EB4, 0x400020A0, 0x40002778):
+            self.assertEqual(len(quiet.stores(test_ramcheck.image((RADIO, word)))), 2, hex(word))    # in two sections
+            wrong = quiet.stores(test_ramcheck.image((RADIO,), data=(1, word)))     # a table counts as well
+            self.assertEqual(wrong, [f"0x{test_ramcheck.DROM + 4:08x} holds 0x{word:08x}, of the flash or the eFuses"])
+
     def test_product(self):
-        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "ppTask", "esp_wifi_init_internal"):
+        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vb_task", "vh_poll", "ppTask",
+                     "esp_wifi_init_internal", "btdm_controller_enable", "r_sch_prog_push"):
             self.assertEqual(len(quiet.product({"wifi_mac_start", name}, False)), 1, name)
         self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, False), [])
         self.assertEqual(len(quiet.product({"wifi_mac_start"}, True)), 1)

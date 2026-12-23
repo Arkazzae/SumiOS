@@ -3,6 +3,7 @@
     python3 targets/s3/tests/vendor_quiet.py                       the tree
     python3 targets/s3/tests/vendor_quiet.py --image primary.elf 0|1
     python3 targets/s3/tests/vendor_quiet.py --alone driver.elf driver.elf.map
+    python3 targets/s3/tests/vendor_quiet.py --alone-ble driver.elf driver.elf.map [speaks]
 
 The tree: the switch in vendor/on.h is off, nothing sets it, and it excludes
 the switches of our own radio. sources.sh compiles no file of vendor/. No
@@ -13,34 +14,54 @@ the libraries' own.
 
 The driver's own link (vendor/build.sh) may use the radio code in the boot ROM,
 which rom_radio.py forbids everything else. The exception goes by the file that
-the address comes from: only an object of the four pinned libraries may hold one.
+the address comes from: only an object of the pinned libraries may hold one.
 This stage of the driver only listens. So the library's one function that
 starts a transmission must be gone, and with it every way to join a network, to
 open one, to send a frame by hand or to write to the flash.
+
+The Bluetooth controller (vendor/build_ble.sh) has one such function too. All
+that it does on the air, reception as well, is an event which that function
+hands to the radio. It must be gone unless the image was built to advertise,
+which the word "speaks" says. The controller keeps its settings in RAM, under
+names like nvds_put and r_flash_write, so there it is the addresses that count.
+
+Neither driver may hold a register of the flash controllers, a routine of the
+boot ROM for the flash or the eFuses, or an eFuse register beyond the three that
+the PHY reads.
 """
 import bisect
 import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 
 import rom_radio
+import xtensa_elf
 
 ROOT = Path(__file__).resolve().parents[3]
 VENDOR = ROOT / "targets/s3/vendor"
 SWITCH = "S3_VENDOR_ON"
-OURS = re.compile(r"^(vk|vo|vp|vr|vs)_[a-z]")
+OURS = re.compile(r"^(vb|vh|vk|vo|vp|vr|vs)_[a-z]")
 # Names that no other code has, one or more from each library.
 THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", "ppTask", "wDev_ProcessFiq",
           "wdev_funcs_init", "lmacInit", "register_chipv7_phy", "phy_init_data", "bb_init", "btdm_controller_init",
-          "coex_core_init"}
-STARTS = "hal_mac_txq_enable"
+          "btdm_controller_enable", "r_sch_prog_push", "bt_bb_v2_init_cmplx", "coex_core_init"}
+STARTS, STARTS_BLE = "hal_mac_txq_enable", "r_sch_prog_push"
+STORES = (r"esp_(rom_spi)?flash_\w*(write|erase)\w*|spi_flash_\w+|esp_partition_\w+|nvs_(set|open|commit)\w*|"
+          r"esp_efuse_write\w*|ets_efuse_\w+")
 NEVER = re.compile(r"^(hal_mac_txq_enable|__real_\w+|esp_now_\w+|esp_wifi_(connect|set_config|80211_tx|internal_tx\w*|"
-                   r"set_promiscuous|deauth_sta|ap_get_sta_list|ftm_\w+|wps_\w+)|wifi_softap_start|"
-                   r"esp_(rom_spi)?flash_\w*(write|erase)\w*|spi_flash_\w+|esp_partition_\w+|nvs_(set|open|commit)\w*|"
-                   r"esp_efuse_write\w*|ets_efuse_\w+)$")
+                   r"set_promiscuous|deauth_sta|ap_get_sta_list|ftm_\w+|wps_\w+)|wifi_softap_start|" + STORES + ")$")
+# The second one is what the first calls to start the radio.
+NEVER_BLE = re.compile(r"^(r_sch_prog_push|r_sch_prog_ble_push\w*|__real_\w+)$")
+STORES = re.compile(f"^({STORES})$")
+# The boot ROM's entries, 12 bytes apart: SPI flash with its caches' helpers, eFuses, and the flash behind DFU.
+ROM_STORES = [range(*r, 12) for r in ((0x40000870, 0x400009D8), (0x400009FC, 0x40000A2C), (0x40000A50, 0x40000C6C),
+                                      (0x40000D38, 0x400011D0), (0x40001E90, 0x400020AC), (0x40002760, 0x40002808))]
+FLASH, FUSES = range(0x60002000, 0x60004000, 4), range(0x60007000, 0x60008000, 4)
+FUSES_READ = {0x60007044, 0x60007048, 0x60007050}
 SECTION = re.compile(r"^ (\.[^\s]+)?\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S.*)$")
 
 
@@ -88,6 +109,31 @@ def rom(found, sections):
         if not closed(file):
             wrong.append(f"0x{at:08x} in {file} holds {what}")
     return wrong
+
+
+def stores(data):
+    """Words of a linked image with which it could write to the flash or to eFuses."""
+    program, wrong = xtensa_elf.Elf(data), []
+    for s in program.sections:
+        if s.kind != xtensa_elf.PROGBITS or not s.flags & 2:
+            continue
+        skip = -s.address % 4
+        body = program.contents(s)[skip:]
+        for i, (word,) in enumerate(struct.iter_unpack("<I", body[:len(body) & ~3])):
+            if any(word in r for r in ROM_STORES) or word in FLASH or word in FUSES and word not in FUSES_READ:
+                wrong.append(f"0x{s.address + skip + 4 * i:08x} holds 0x{word:08x}, of the flash or the eFuses")
+    return wrong
+
+
+def alone_ble(names, found, sections, speaks):
+    wrong = [f"{n} is linked, and this image does not write to the flash" for n in sorted(names) if STORES.match(n)]
+    needs = {"vb_task", "btdm_controller_enable", STARTS_BLE if speaks else "__wrap_" + STARTS_BLE}
+    if not speaks:
+        wrong += [f"{n} is linked, and this image keeps off the air" for n in sorted(names) if NEVER_BLE.match(n)]
+    wrong += [f"{n} is missing: this check looks at something else" for n in sorted(needs - names)]
+    if not found:
+        wrong.append("no radio address at all: this check is blind")
+    return wrong + rom(found, sections)
 
 
 def alone(names, found, sections):
@@ -141,9 +187,17 @@ def main(args):
     elif args[:1] == ["--alone"] and len(args) == 3:
         elf = Path(args[1])
         found = rom_radio.in_image(elf.read_bytes())
-        wrong = alone(symbols(elf, "TDBRVW"), found, places(Path(args[2]).read_text()))
+        wrong = alone(symbols(elf, "TDBRVW"), found, places(Path(args[2]).read_text())) + stores(elf.read_bytes())
         if not wrong:
             print(f"{elf.name} only listens; {len(found)} uses of the ROM's radio code, all in the pinned libraries")
+    elif args[:1] == ["--alone-ble"] and len(args) in (3, 4) and args[3:] in ([], ["speaks"]):
+        elf = Path(args[1])
+        found = rom_radio.in_image(elf.read_bytes())
+        wrong = alone_ble(symbols(elf, "TDBRVW"), found, places(Path(args[2]).read_text()), len(args) == 4)
+        wrong += stores(elf.read_bytes())
+        if not wrong:
+            print(f"{elf.name} {'may advertise' if args[3:] else 'keeps off the air'} and stores nothing; "
+                  f"{len(found)} uses of the ROM's radio code, all in the pinned libraries")
     elif not args:
         wrong = tree()
         if not wrong:
