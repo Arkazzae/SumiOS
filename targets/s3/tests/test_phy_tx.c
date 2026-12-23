@@ -4,9 +4,12 @@
  * The model fails on a write outside the listed registers, on any command
  * to a pbus line other than "transmit block to zero", and on any access to
  * the front end after its power was cut. It can hang every handshake from
- * any poll on. Sequencer words and tuning values here are made up. */
+ * any poll on. Sequencer words and tuning values here are made up.
+ *
+ * Built again without -DPHY_TX_PA and with PHY_TX_DATA, it checks the data
+ * of the product instead, empty or complete. */
 #include "test.h"
-#include "../radio/phy/txpower.h"
+#include "../radio/phy/txdata.h"
 #include "../radio/phy/analog.h"
 #include <string.h>
 
@@ -191,6 +194,7 @@ static const phy_tx_gain_t GAIN = {.pa = 0x09, .digital = -6};
 static phy_tx_evidence_t EVIDENCE = { /* main() adds the setting */
     .basis = PHY_TX_BY_RECEIVER, .gain = {.pa = 0x09, .digital = -6},
     .channels = 1u << 6 | 1u << 11, .measured = -50, .margin = 60, .tsens_raw = 115,
+    .this_board = true,
 };
 static phy_t phy;
 static phy_tx_t tx;
@@ -387,6 +391,44 @@ static void test_evidence(void)
     CHECK_EQ(open_with(&e), PHY_OK);
     CHECK_EQ(phy_tx_release(&tx), PHY_OK);
     CHECK_EQ(phy_tx_power(&tx, 6, 0), PHY_TX_CEILING);
+}
+
+/* The bound for a board that is not the measured one, over the temperature. */
+static void test_other_board(void)
+{
+    static const struct { int raw, grown; } AT[] = {
+        {115, 0}, {115 + 34, 0}, {115 - 34, 0},            /* 14.9 degrees C */
+        {115 + 35, 4}, {115 - 35, 4},                      /* 15.3 */
+        {115 + 57, 4}, {115 + 58, 8}, {115 - 57, 4}, {115 - 58, 8}, /* 25.0 and 25.4 */
+        {115 + 79, 8}, {115 + 80, 8}, {115 + 81, 12},      /* 34.6, 35.0, 35.5 */
+        {255, 20}, {1, 16},                                /* 61.4 and 50.0 */
+    };
+    phy_tx_evidence_t e = EVIDENCE;
+    e.this_board = false;
+    e.measured = -80;
+    for (unsigned i = 0; i < sizeof AT / sizeof *AT; i++) {
+        CHECK_EQ(open_with(&e), PHY_OK);
+        CHECK_EQ(phy_tx_release(&tx), PHY_OK);
+        phy.tsens_raw = (uint8_t)AT[i].raw;
+        CHECK_EQ(phy_tx_power(&tx, 6, 0), -80 + 60 + 24 + AT[i].grown);
+    }
+    /* Up to the ceiling, spread and slope included, and no further. */
+    e.measured = PHY_TX_CEILING - 60 - 24 - 8;
+    for (unsigned i = 0; i < sizeof AT / sizeof *AT; i++) {
+        CHECK_EQ(open_with(&e), PHY_OK);
+        CHECK_EQ(phy_tx_release(&tx), PHY_OK);
+        phy.tsens_raw = (uint8_t)AT[i].raw;
+        CHECK_EQ(phy_tx_power(&tx, 6, 0),
+                 AT[i].grown > 8 ? PHY_TX_NO_POWER : PHY_TX_CEILING - 8 + AT[i].grown);
+    }
+    e.measured += 8;
+    CHECK_EQ(open_with(&e), PHY_OK);
+    CHECK_EQ(phy_tx_release(&tx), PHY_OK);
+    CHECK_EQ(phy_tx_power(&tx, 6, 0), PHY_TX_CEILING);
+    phy.tsens_raw = 0;                     /* no reading */
+    CHECK_EQ(phy_tx_power(&tx, 6, 0), PHY_TX_NO_POWER);
+    e.measured++;
+    refuse_evidence(&e, __LINE__);
 }
 
 static void released(void)
@@ -594,12 +636,46 @@ static void test_tune(void)
     CLEAN();
 }
 
+#ifdef PHY_TX_DATA
+/* All empty and refused, or complete and within the ceiling at a board of
+ * unknown spread. Half filled in is neither. */
+int main(void)
+{
+    const phy_tx_data_t *d = &phy_tx_data;
+    fresh();
+    phy.tsens_raw = d->evidence.tsens_raw;
+    phy_status_t opened = phy_tx_open(&tx, &phy, &d->cal, d->gain, &d->evidence);
+    if (d->evidence.basis == PHY_TX_UNPROVEN) {
+        static const phy_tx_cal_t none;
+        CHECK_EQ(opened, PHY_TX_REFUSED);
+        CHECK_EQ(phy_tx_setting(&d->cal), phy_tx_setting(&none));
+        CHECK_EQ(d->evidence.channels, 0);
+        CHECK_EQ(d->evidence.setting, 0);
+    } else {
+        CHECK_EQ(opened, PHY_OK);
+        CHECK_EQ(d->evidence.setting, phy_tx_setting(&d->cal));
+        CHECK(!d->evidence.this_board);
+        CHECK_EQ(d->evidence.channels, 0x3ffe); /* a search and a join use all 13 */
+    }
+    for (unsigned c = 1; c <= PHY_CHANNELS; c++) {
+        phy.channel = c;
+        bool may = d->evidence.basis != PHY_TX_UNPROVEN;
+        CHECK_EQ(phy_tx_release(&tx) == PHY_OK, may);
+        CHECK_EQ(phy_tx_power(&tx, c, 0) != PHY_TX_NO_POWER, may);
+        CHECK(phy_tx_power(&tx, c, 0) <= PHY_TX_CEILING);
+        CHECK_EQ(phy_tx_off(&tx), PHY_OK);
+    }
+    CLEAN();
+    TEST_END();
+}
+#else
 int main(void)
 {
     EVIDENCE.setting = phy_tx_setting(&CAL);
     test_open();
     test_inputs();
     test_evidence();
+    test_other_board();
     test_hook();
     test_release_checks();
     test_off();
@@ -607,3 +683,4 @@ int main(void)
     test_tune();
     TEST_END();
 }
+#endif

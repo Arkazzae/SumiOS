@@ -27,7 +27,7 @@ It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 | [mac.c](mac.c), [mac.h](mac.h) | Receive side of the ESP32-S3 MAC: RX ring, sniffer mode, polling |
 | [mac_tx.c](mac_tx.c), [mac_tx.h](mac_tx.h) | Transmit side: one queue, retries, automatic ACK. Empty without `WIFI_MAC_TRANSMIT` |
 | [on.h](on.h) | The product's one switch, `S3_WIFI_ON` |
-| [radio.c](radio.c), [radio.h](radio.h) | The radio for the manager: PHY and receive driver, started in slices |
+| [radio.c](radio.c), [radio.h](radio.h) | The radio for the manager: PHY and both drivers, started in slices, and the runs of the product |
 | [system.c](system.c), [system.h](system.h) | Wi-Fi in the running system: memory, clock, random source, address, one task |
 | [mac_io.h](mac_io.h) | Register access for both halves |
 
@@ -300,13 +300,19 @@ Three things must happen before a frame leaves:
    hook, so by default every frame is refused. A cap left at zero means
    0 dBm.
 
-| Limit | Ceiling |
-| --- | --- |
-| Attempts per run, repeats included | 2,000 |
-| Attempts in any 1,000 ms, across runs too | 50 |
-| Length of a run | 10 minutes |
-| Power cap | 8 dBm |
-| Channels | 1 to 13 |
+| Limit | Lab build | Product (`-DWIFI_TX_PRODUCT=1`) |
+| --- | --- | --- |
+| Attempts per run, repeats included | 2,000 | 4,000 |
+| Attempts in any 1,000 ms, across runs too | 50 | 400 |
+| Time on the air in any 1,000 ms | not limited | 200 ms |
+| Length of a run | 10 minutes | 10 seconds |
+| Power cap | 8 dBm | 8 dBm |
+| Channels | 1 to 13 | 1 to 13 |
+
+The product needs a run for as long as Wi-Fi is on, so it renews a short one
+with `wifi_tx_renew`. When nobody renews it, sending ends within 10 seconds.
+The time on the air is worked out from the size and the rate of each attempt:
+at 1 Mbit/s the 200 ms are 16 frames of 1,500 bytes, at 6 Mbit/s 98.
 
 These limits do not count acknowledgements, because the hardware sends
 those by itself. They are bounded in time only: automatic ACK is on
@@ -341,7 +347,7 @@ that was acknowledged and then found no buffer is not sent again.
 
 Size with the Xtensa toolchain at `-Os`: 3,314 bytes of code and constants,
 no data. `wifi_tx_t` takes 364 bytes, of which 200 are the times of the
-last 50 attempts. Each buffer takes 1,560 bytes and a 12-byte descriptor,
+last 50 attempts, and 256 with the limits of the product. Each buffer takes 1,560 bytes and a 12-byte descriptor,
 all from the caller. A build without the switch grows by 0 bytes.
 
 ## Manager

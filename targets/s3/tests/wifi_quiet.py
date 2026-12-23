@@ -37,7 +37,7 @@ SWITCH = "WIFI_MAC_TRANSMIT"
 RADIO_SWITCH = "S3_WIFI_TX"
 PHY_SWITCH = "PHY_TRANSMIT"
 PRODUCT = "S3_WIFI_ON"
-PARTS = ("S3_WIFI", "S3_WIFI_SHOWN", RADIO_SWITCH, SWITCH, PHY_SWITCH)
+PARTS = ("S3_WIFI", "S3_WIFI_SHOWN", RADIO_SWITCH, SWITCH, PHY_SWITCH, "WIFI_TX_PRODUCT")
 # The driver itself, its papers and its host tests.
 MAY_NAME = {"targets/s3/wifi/mac_tx.c", "targets/s3/wifi/mac_tx.h", "targets/s3/wifi/README.md",
             "targets/s3/wifi/on.h",
@@ -166,9 +166,9 @@ def product():
             assert switched(cc, chip, f"-D{part}=0") == set()
     script = (ROOT / "targets/s3/sources.sh").read_text()
     flags = f"-D{PRODUCT}=$wifi_on -include wifi/on.h"
-    guard = 'if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c"; fi'
+    guard = 'if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c radio/phy/txdata.c"; fi'
     assert script.count(flags) == 1 and script.count(guard) == 1
-    for name in ("mac_tx.c", "txpower.c"):
+    for name in ("mac_tx.c", "txpower.c", "txdata.c"):
         assert script.count(name) == 1, f"sources.sh compiles {name} without the switch"
     print("switch: off, and all or nothing")
 
@@ -180,6 +180,18 @@ def image(path, on):
     held = {n for n in names if n.startswith(("wifi_tx_", "phy_tx_", "wifi_radio_power"))}
     assert bool(held) == (on == "1"), f"{path} with {PRODUCT}={on} holds {sorted(held)}"
     print(f"{path}: {len(held)} functions that send")
+
+
+def for_tests(lines, i):
+    """The line belongs to a rule or a variable of a host test."""
+    if lines[i].startswith(("S3_WIFI_PRODUCT := $(S3_WIFI_TX) ", "S3_WIFI_PATH := $(S3_WIFI_PRODUCT) ")):
+        return True  # Its users are looked at as well.
+    while lines[i].startswith("\t"):
+        i -= 1
+    while lines[i - 1].endswith("\\"):
+        i -= 1
+    return lines[i].startswith(("$(BUILD)/test_s3_wifi_", "$(BUILD)/wifi_tx_bridge:",
+                                "$(BUILD)/wifi_path_bridge:"))
 
 
 def tree():
@@ -200,8 +212,9 @@ def tree():
         lines = (ROOT / "Makefile").read_text().splitlines()
         assert [x for x in lines if SWITCH in x] == \
             [f"S3_WIFI_TX := $(CFLAGS) $(SAN) -D{SWITCH}=1"], "Makefile uses the switch elsewhere"
-        users = [i for i, x in enumerate(lines) if "$(S3_WIFI_TX)" in x]
-        assert users and all("tests/" in lines[i - 2] + lines[i - 3] for i in users)
+        users = [i for i, x in enumerate(lines)
+                 if any(f"$({v})" in x for v in ("S3_WIFI_TX", "S3_WIFI_PRODUCT", "S3_WIFI_PATH"))]
+        assert users and all(for_tests(lines, i) for i in users), "Makefile: not only in tests"
     assert not extra, f"the transmit switch is named in {sorted(extra)}"
     header = (WIFI / "radio.h").read_text()
     assert header.count(f"#define {RADIO_SWITCH} ") == 1 and f"#define {RADIO_SWITCH} 0\n" in header
@@ -214,7 +227,7 @@ def tree():
         assert flag.encode() not in path.read_bytes(), f"{name} switches {RADIO_SWITCH} on"
     lines = (ROOT / "Makefile").read_text().splitlines()
     used = [i for i, x in enumerate(lines) if flag in x]
-    assert len(used) == 1 and "tests/" in lines[used[0] - 2], "Makefile: not only in a test"
+    assert used and all(for_tests(lines, i) for i in used), "Makefile: not only in tests"
     # The product's switch: no script, workflow or makefile sets it.
     for path in sorted(p for p in ROOT.rglob("*") if p.is_file() and not p.is_symlink()):
         name = path.relative_to(ROOT).as_posix()

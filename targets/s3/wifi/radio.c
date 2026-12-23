@@ -33,6 +33,7 @@ struct s3_radio_memory {
     wifi_driver_t inner;       /* the MAC driver's own calls */
     wifi_mac_desc_t desc[S3_WIFI_BUFFERS];
 #if S3_WIFI_TX
+    phy_tx_t path;
     wifi_tx_t tx;
     wifi_mac_desc_t tx_desc[TX_SLOTS];
     uint8_t tx_buffers[WIFI_TX_BUFFERS(TX_SLOTS)] __attribute__((aligned(4)));
@@ -41,6 +42,9 @@ struct s3_radio_memory {
     uint8_t buffers[WIFI_MAC_BUFFERS(S3_WIFI_BUFFERS, WIFI_MAC_BUFFER)] __attribute__((aligned(16)));
 };
 _Static_assert(sizeof ((s3_radio_memory_t *)0)->buffers >= S3_RADIO_STACK, "room for the stack");
+#ifdef __XTENSA__
+_Static_assert(sizeof(s3_radio_memory_t) <= 26288, "its part of the memory in system.c");
+#endif
 
 /* ---- The chip, or a model of it --------------------------------------------- */
 
@@ -78,6 +82,23 @@ static void wait_us(const s3_radio_t *r, unsigned us)
 {
     uint32_t from = cycles(r);
     while (cycles(r) - from < us * r->mhz) {}
+}
+
+#if S3_WIFI_TX
+bool s3_radio_is_cut(const s3_radio_t *r)
+{
+    return r->lent && r->lent->path.cut;
+}
+#endif
+
+static bool cut(const s3_radio_t *r)
+{
+#if S3_WIFI_TX
+    return s3_radio_is_cut(r);
+#else
+    (void)r;
+    return false;
+#endif
 }
 
 static void longest(uint32_t *us, const s3_radio_t *r, uint32_t from)
@@ -145,6 +166,24 @@ static void phy_delay(void *context, unsigned us)
     } while (us);
 }
 
+#if S3_WIFI_TX
+static phy_status_t open_path(s3_radio_t *r)
+{
+    static const phy_tx_gain_t none;
+    const phy_tx_data_t *d = r->port.data;
+    return phy_tx_open(&r->lent->path, &r->lent->phy, d ? &d->cal : NULL, d ? d->gain : none,
+                       d ? &d->evidence : NULL);
+}
+
+/* Let the MAC send on the channel now tuned, if the evidence covers it. Its
+ * queue must be idle. */
+static void release(s3_radio_t *r)
+{
+    if (!cut(r))
+        r->facts.release = (uint8_t)phy_tx_release(&r->lent->path);
+}
+#endif
+
 static int calibrate(void *context)
 {
     static const phy_io_t io = {phy_read, phy_write, phy_delay};
@@ -153,18 +192,31 @@ static int calibrate(void *context)
         return PHY_TIMEOUT;
     r->powered = true;
     const phy_config_t config = {.io = &io, .context = r};
+#if S3_WIFI_TX
+    phy_status_t s = phy_start(&r->lent->phy, &config, FIRST_CHANNEL);
+    if (s != PHY_OK && s != PHY_UNMEASURED)
+        return s;
+    /* Before the MAC, whose queue is idle now. Refused, the radio listens. */
+    r->facts.path = (uint8_t)open_path(r);
+    return cut(r) ? PHY_TX_NOT_OFF : s;
+#else
     return phy_start(&r->lent->phy, &config, FIRST_CHANNEL);
+#endif
 }
 
 /* ---- What the MAC driver asks for ------------------------------------------------ */
 
 static uint32_t mac_read(void *context, unsigned offset)
 {
+    if (cut(context))
+        return 0;
     return rd(context, WIFI_MAC_BASE + offset);
 }
 
 static void mac_write(void *context, unsigned offset, uint32_t v)
 {
+    if (cut(context))
+        return;
     wr(context, WIFI_MAC_BASE + offset, v);
 }
 
@@ -187,7 +239,23 @@ static void mac_tune(void *context, unsigned channel)
 {
     s3_radio_t *r = context;
     uint32_t from = cycles(r);
+#if S3_WIFI_TX
+    s3_radio_memory_t *m = r->lent;
+    /* A line that had to be cleared by hand ends the set-up. */
+    bool set_up = m->phy.tx == &m->path;
+    phy_status_t s = phy_tx_tune(&m->path, channel);
+    if (s == PHY_TX_REFUSED || s == PHY_CAL_FAILED)
+        s = PHY_OK; /* It tuned, and stays held off. */
+    if (s == PHY_OK || s == PHY_UNMEASURED) {
+        if (set_up && m->phy.tx != &m->path)
+            r->facts.path = (uint8_t)open_path(r);
+        /* phy_tx_tune releases only what was released on the channel before. */
+        if (!m->path.released)
+            release(r);
+    }
+#else
     phy_status_t s = phy_tune(&r->lent->phy, channel);
+#endif
     /* The next retune starts afresh. Until then this channel stays silent. */
     r->facts.failed_tunes += s != PHY_OK && s != PHY_UNMEASURED;
     longest(&r->facts.tune, r, from);
@@ -210,6 +278,19 @@ static bool mac_random(void *context, uint8_t *out, unsigned size)
     const s3_radio_t *r = context;
     return r->port.random && r->port.random(r->port.context, out, size);
 }
+
+#if S3_WIFI_TX
+static void mac_delay(void *context, unsigned us)
+{
+    wait_us(context, us);
+}
+
+/* Both rates are the slowest of their kind: the power is low. */
+static const wifi_tx_config_t own = {
+    .power = wifi_radio_power, .power_cap = WIFI_TX_POWER_CEILING, .delay_us = mac_delay,
+    .basic = WIFI_RATE_1M, .data = WIFI_RATE_6M, .tries = WIFI_TX_TRIES,
+};
+#endif
 
 static bool listen(s3_radio_t *r)
 {
@@ -234,13 +315,23 @@ static bool listen(s3_radio_t *r)
     }
     m->mac.channel = FIRST_CHANNEL;
 #if S3_WIFI_TX
-    if (!r->port.tx || !wifi_tx_start(&m->tx, &m->mac, r->port.tx, m->tx_desc, m->tx_buffers, TX_SLOTS)) {
+    if (!wifi_tx_start(&m->tx, &m->mac, r->port.tx ? r->port.tx : &own, m->tx_desc, m->tx_buffers,
+                       TX_SLOTS)) {
         r->facts.error = S3_RADIO_MAC;
         return false;
     }
     wifi_tx_driver(&m->tx, &m->inner);
+    r->power.tx = &m->path;
+    r->warmed = mac_milliseconds(r); /* phy_start has read it */
+    release(r);
+    if (cut(r)) {
+        r->facts.error = S3_RADIO_PHY;
+        return false;
+    }
+#if !WIFI_TX_PRODUCT
     if (r->port.run)
         wifi_tx_arm(&m->tx, r->port.run);
+#endif
 #else
     wifi_mac_driver(&m->mac, &m->inner);
 #endif
@@ -255,7 +346,7 @@ static void off(s3_radio_t *r)
     if (!m)
         return;
 #if S3_WIFI_TX
-    if (r->listening && m->tx.mac) {
+    if (r->listening && m->tx.mac && !cut(r)) {
         /* A goodbye may be on its way. */
         for (unsigned us = 0; us < GOODBYE_US && m->tx.used; us += 20) {
             wait_us(r, 20);
@@ -263,6 +354,10 @@ static void off(s3_radio_t *r)
         }
         wifi_tx_disarm(&m->tx);
     }
+    /* With the MAC's queue idle, and before the PHY goes. */
+    if (m->path.phy && !cut(r))
+        phy_tx_off(&m->path);
+    r->power.tx = NULL;
 #endif
     wr(r, BB_CFG, rd(r, BB_CFG) & ~(uint32_t)BB_ON);
     if (r->listening)
@@ -270,7 +365,7 @@ static void off(s3_radio_t *r)
     /* A frame may be on its way to memory, and the end of reset turns
      * receiving on. So the MAC stays in reset; the next PHY start ends it. */
     field(r, WIFI_RST, MAC_RST, MAC_RST);
-    if (r->powered)
+    if (r->powered && !cut(r))
         phy_stop(&m->phy);
     r->powered = r->listening = false;
     r->lent = NULL;
@@ -280,7 +375,7 @@ static void off(s3_radio_t *r)
 
 static bool on(const s3_radio_t *r)
 {
-    return r->lent && r->listening;
+    return r->lent && r->listening && !cut(r);
 }
 
 static int failed(s3_radio_t *r, s3_radio_error_t error)
@@ -368,6 +463,49 @@ static unsigned poll(void *context, unsigned budget)
     return wifi_mac_poll(&r->lent->mac, budget);
 #endif
 }
+
+#if S3_WIFI_TX
+bool s3_radio_turn(s3_radio_t *r)
+{
+    if (!r->lent || !r->listening)
+        return true;
+    s3_radio_memory_t *m = r->lent;
+    if (cut(r) || m->tx.broken)
+        return false;
+    uint32_t now = mac_milliseconds(r);
+    if (!m->tx.flying &&
+        now - r->warmed >= (m->phy.tsens_raw ? S3_RADIO_WARM : S3_RADIO_WARM_AGAIN)) {
+        r->warmed = now;
+        phy_temperature(&m->phy);
+        /* Refused before at another temperature, and nothing answers. */
+        if (!m->path.released && !m->tx.responding)
+            release(r);
+        if (cut(r))
+            return false;
+    }
+    if (now - r->warmed >= 2 * S3_RADIO_WARM)
+        m->phy.tsens_raw = 0;
+#if WIFI_TX_PRODUCT
+    static const wifi_tx_run_t RUN = {WIFI_TX_PER_RUN, WIFI_TX_PER_SECOND, WIFI_TX_RUN_MS};
+    if (!r->port.guarded || !r->port.guarded(r->port.context)) {
+        wifi_tx_disarm(&m->tx);
+        return true;
+    }
+    if (m->tx.armed && now - m->tx.opened < S3_RADIO_RENEW)
+        return true;
+    /* Without a vouched power the open run ends by itself. */
+    int power = m->tx.config.power(r, m->mac.channel, m->tx.config.basic);
+    if (power == WIFI_TX_NO_POWER || power > m->tx.config.power_cap)
+        return true;
+    if (!wifi_tx_renew(&m->tx)) {
+        wifi_tx_disarm(&m->tx);
+        wifi_tx_arm(&m->tx, &RUN);
+    }
+    r->facts.runs++;
+#endif
+    return true; /* what broke just now is told on the next turn */
+}
+#endif
 
 static bool ready(void *context)
 {

@@ -311,6 +311,12 @@ services_objects() (
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
     "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
     "$cc" $flags -c home.c -o "$dir/obj/home.o"
+    # The fault handler silences the radio first, which only these flags tell it.
+    guard=
+    if [ "$wifi_on" = 1 ]; then
+        guard='-guard\.c\.o$'
+        "$cc" $flags -c guard.c -o "$dir/obj/guard.o"
+    fi
     n=0
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
     # formats are already in the interactive objects. arena.c is here as it
@@ -353,14 +359,15 @@ services_objects() (
     # their owner. analog.c is in the interactive objects. What sends comes
     # with the switch only, and compiles to nothing without it.
     sends=
-    if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c"; fi
+    if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c radio/phy/txdata.c"; fi
     for file in wifi/system.c wifi/manager.c wifi/station.c wifi/frame.c wifi/crypto.c wifi/ccmp.c wifi/eapol.c \
                 wifi/sae.c wifi/wpa3.c wifi/radio.c wifi/mac.c radio/owner.c radio/phy/phy.c radio/phy/rxcal.c \
                 radio/phy/measured.c radio/phy/ladder.c crypto/ec_map.c $sends; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
-    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-offline\.c\.o$' "$shared/objects" > "$dir/objects"
+    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-offline\.c\.o$' ${guard:+-e "$guard"} \
+        "$shared/objects" > "$dir/objects"
     ls "$dir"/obj/*.o >> "$dir/objects"
 )
 

@@ -63,9 +63,10 @@ TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
-TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx
-TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx $(BUILD)/test_s3_wifi_radio
-TESTS   += $(BUILD)/test_s3_wifi_radio_tx $(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden
+TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx $(BUILD)/test_s3_wifi_air
+TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx $(BUILD)/test_s3_phy_txdata $(BUILD)/test_s3_wifi_radio
+TESTS   += $(BUILD)/test_s3_wifi_radio_tx $(BUILD)/test_s3_wifi_radio_on $(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden
+TESTS   += $(BUILD)/test_s3_wifi_system_on
 ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
 endif
@@ -765,6 +766,12 @@ $(BUILD)/test_s3_wifi_tx: targets/s3/tests/test_wifi_tx.c targets/s3/wifi/mac.c 
 	@mkdir -p $(@D)
 	$(CC) $(S3_WIFI_TX) -o $@ $(filter %.c,$^)
 
+# The same model with the limits of the product.
+$(BUILD)/test_s3_wifi_air: targets/s3/tests/test_wifi_air.c targets/s3/wifi/mac.c targets/s3/wifi/mac_tx.c \
+                           targets/s3/tests/wifi_tx_model.h $(S3_WIFI_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_WIFI_TX) -DWIFI_TX_PRODUCT=1 -o $@ $(filter %.c,$^)
+
 $(BUILD)/wifi_tx_bridge: targets/s3/tests/wifi_tx_bridge.c $(S3_WIFI) $(S3_WIFI_SAE) targets/s3/tests/wifi_tx_model.h \
                          $(S3_WIFI_HEADERS)
 	@mkdir -p $(@D)
@@ -780,6 +787,11 @@ $(BUILD)/test_s3_phy: targets/s3/tests/test_phy.c $(S3_PHY) $(wildcard targets/s
 $(BUILD)/test_s3_phy_tx: targets/s3/tests/test_phy_tx.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 $(SAN) -o $@ $(filter %.c,$^)
+
+# The measured data of the product, empty or complete.
+$(BUILD)/test_s3_phy_txdata: targets/s3/tests/test_phy_tx.c $(S3_PHY) $(wildcard targets/s3/radio/phy/*.h) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -DPHY_TRANSMIT=1 -DPHY_TX_DATA -Wno-unused-function -Wno-unused-variable $(SAN) -o $@ $(filter %.c,$^)
 
 # The joint between the two transmit sides, once the tree holds both.
 $(BUILD)/test_s3_wifi_power: targets/s3/tests/test_wifi_power.c targets/s3/radio/wifi_power.h $(S3_PHY) \
@@ -809,11 +821,22 @@ $(BUILD)/test_s3_wifi_radio_tx: targets/s3/tests/test_wifi_radio.c $(S3_RADIO) $
 	$(CC) $(S3_WIFI_TX) -DS3_WIFI_TX=1 -DPHY_TRANSMIT=1 -o $@ $< $(S3_RADIO) $(S3_PHY) \
 	    targets/s3/wifi/mac_tx.c -lpthread
 
+# And as the product would be, with its own limits and runs.
+S3_WIFI_PRODUCT := $(S3_WIFI_TX) -DS3_WIFI_TX=1 -DPHY_TRANSMIT=1 -DWIFI_TX_PRODUCT=1
+$(BUILD)/test_s3_wifi_radio_on: targets/s3/tests/test_wifi_radio.c $(S3_RADIO) $(S3_PHY) targets/s3/wifi/mac_tx.c \
+                                targets/s3/tests/test_phy.c targets/s3/radio/wifi_power.h targets/s3/radio/silence.h \
+                                targets/s3/fiber.h targets/s3/clock.h $(wildcard targets/s3/radio/phy/*.h) \
+                                $(S3_WIFI_HEADERS) $(HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_WIFI_PRODUCT) -o $@ $< $(S3_RADIO) $(S3_PHY) targets/s3/wifi/mac_tx.c -lpthread
+
 # Wi-Fi as the runtime sees it: the owner, the memory and every stop, with the
 # real manager and driver on the same models. Once as a lab build that shows
 # the rows for Wi-Fi, and once as the product, where the radio stays off.
+# And as a product that may send, still without the measured data.
 $(BUILD)/test_s3_wifi_system: S3_WIFI_ROWS := -DS3_WIFI_SHOWN
-$(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden: \
+$(BUILD)/test_s3_wifi_system_on: S3_WIFI_ROWS := -DS3_WIFI_SHOWN -DS3_GUARD $(S3_WIFI_PRODUCT)
+$(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden $(BUILD)/test_s3_wifi_system_on: \
                               targets/s3/tests/test_wifi_system.c targets/s3/tests/test_wifi_radio.c \
                               targets/s3/tests/test_phy.c $(S3_RADIO) $(S3_PHY) $(S3_WIFI) $(S3_WIFI_SAE) \
                               $(addprefix targets/s3/,wifi/system.c wifi/manager.c radio/owner.c radio/owner.h \
@@ -848,21 +871,37 @@ $(BUILD)/wifi_manager_bridge: targets/s3/tests/wifi_manager_bridge.c $(S3_WIFI_M
 	$(CC) $(CFLAGS) $(SAN) -DS3_WIFI -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 -Itargets/s3/tls -Itargets/s3/svc/compat \
 	    -Icomponents/system/src/direct -o $@ $< $(sort $(S3_WIFI_MANAGER) $(S3_TLS)) $(@D)/wifi_manager_system.o -lpthread
 
+# The whole path as the product would run it: the same bridge over the system's
+# part, both drivers and the PHY code, on a model of the chip.
+S3_WIFI_PATH := $(S3_WIFI_PRODUCT) -DS3_GUARD -DS3_WIFI_SHOWN -DWIFI_PATH -DS3_WIFI -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 \
+                -Itargets/s3/tls -Itargets/s3/svc/compat -Icomponents/system/src/direct
+S3_WIFI_CHIP := $(addprefix targets/s3/tests/,wifi_path_chip.c wifi_path_phy.c)
+$(BUILD)/wifi_path_bridge: targets/s3/tests/wifi_manager_bridge.c $(BUILD)/wifi_manager_bridge $(S3_WIFI_CHIP) \
+                           targets/s3/tests/wifi_path.h targets/s3/tests/test_phy.c targets/s3/tests/wifi_tx_model.h \
+                           $(S3_PHY) $(wildcard targets/s3/radio/*.h targets/s3/radio/phy/*.h) \
+                           $(addprefix targets/s3/,wifi/system.c wifi/radio.c radio/owner.c)
+	@mkdir -p $(@D)
+	$(CC) $(S3_WIFI_PATH) -Wno-unused-function -Wno-unused-variable -o $@ $< $(S3_WIFI_CHIP) \
+	    $(sort $(S3_WIFI_MANAGER) $(S3_WIFI) $(S3_TLS) $(S3_PHY)) \
+	    $(addprefix targets/s3/,wifi/system.c wifi/radio.c radio/owner.c) $(@D)/wifi_manager_system.o -lpthread
+
 # The station against an access point and authenticator written in Python.
 # Then the same through the transmit driver, a check that a build without
 # the switch holds no transmit code, and the manager against several access
 # points and the servers behind them.
-test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge $(BUILD)/wifi_manager_bridge
+test-s3-wifi: $(BUILD)/wifi_bridge $(BUILD)/wifi_tx_bridge $(BUILD)/wifi_manager_bridge $(BUILD)/wifi_path_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi.py $(BUILD)/wifi_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi_wpa3.py $(BUILD)/wifi_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi_tx.py $(BUILD)/wifi_tx_bridge
 	$(PYTHON) -BS targets/s3/tests/wifi_quiet.py
 	$(PYTHON) -BS targets/s3/tests/test_wifi_manager.py $(BUILD)/wifi_manager_bridge
 	$(PYTHON) -BS targets/s3/tests/test_wifi_apps.py $(BUILD)/wifi_manager_bridge
+	$(PYTHON) -BS targets/s3/tests/test_wifi_path.py $(BUILD)/wifi_path_bridge
 
 # Breaks the manager in a copy and expects its tests to fail.
 test-s3-wifi-mutants:
 	$(PYTHON) -B targets/s3/tests/wifi_manager_mutants.py
+	$(PYTHON) -B targets/s3/tests/wifi_path_mutants.py
 	$(PYTHON) -B targets/s3/tests/wifi_wpa3_mutants.py
 
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared

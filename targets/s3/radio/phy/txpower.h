@@ -16,7 +16,8 @@
 #endif
 #if PHY_TRANSMIT
 /* The one PA gain code this build may use. Codes are two fields and not in
- * order of power, so a build names one instead of a maximum. */
+ * order of power, so a build names one instead of a maximum. The product's is
+ * the default here and belongs to the data in txdata.c. */
 #ifndef PHY_TX_PA
 #define PHY_TX_PA 0
 #endif
@@ -26,7 +27,16 @@ enum {
     PHY_TX_NO_POWER = -1000,   /* the MAC driver's value for "not vouched for" */
     PHY_TX_CEILING = 32,       /* quarter dBm EIRP: 8 dBm */
     PHY_TX_FLOOR = -200,       /* quarter dBm: a lower reading saw no transmission */
-    PHY_TX_DRIFT = 150,        /* 0.1 degrees C the chip may move from the evidence */
+    /* The bound counts as measured up to so far from the evidence, in 0.1
+     * degrees C. Beyond, it grows by PHY_TX_SLOPE quarter dB for every
+     * PHY_TX_SLOPE_STEP begun, colder or warmer. The slope is an assumption
+     * that a device has to check. */
+    PHY_TX_DRIFT = 150,
+    PHY_TX_SLOPE = 4,
+    PHY_TX_SLOPE_STEP = 100,
+    /* What another board of the same model may send above the one that was
+     * measured, in quarter dB. 6 dB is our assumption: nobody has measured it. */
+    PHY_TX_SPREAD = 24,
     PHY_TX_ON_WORDS = 8,
     PHY_TX_OFF_WORDS = 3,
     PHY_TX_PA_ON_WORDS = 3,
@@ -42,7 +52,7 @@ enum {
 };
 
 /* What the path needs and cannot find out itself. The repository holds no
- * such data: a lab build passes its own, product builds pass NULL. */
+ * such data yet: a lab build passes its own, the product that of txdata.c. */
 typedef struct {
     /* Programs of the power-line sequencer: TX on, TX off, PA on, PA off.
      * phy_tx_open() checks what they do before it writes them. */
@@ -65,8 +75,13 @@ typedef enum {
     PHY_TX_BY_SUBSTITUTION,    /* a second receiver, against a reference firmware */
 } phy_tx_basis_t;
 
-/* A measurement of this board at exactly this gain. It must hold for every
+/* A measurement of one board at exactly this gain. It must hold for every
  * rate, because the hardware picks the rate of an acknowledgement.
+ *
+ * What ships was measured on one Cardputer ADV and serves all of them, so the
+ * bound has PHY_TX_SPREAD on top of the margin. `this_board` leaves it out. It
+ * is for a lab build that runs on the very board that was measured. There a
+ * chip further than PHY_TX_DRIFT from the evidence is refused.
  *
  * By substitution, the board first sends with a firmware whose power is
  * known, then with this code. `measured` is the reference power plus the
@@ -89,6 +104,7 @@ typedef struct {
     uint8_t references;        /* reference power settings that agreed */
     uint8_t positions;
     uint16_t frames;           /* of this code, all positions together */
+    bool this_board;           /* lab builds only, see above */
 } phy_tx_evidence_t;
 
 typedef struct {

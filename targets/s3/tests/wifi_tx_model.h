@@ -4,13 +4,20 @@
  * ../radio/notes/wifi-mac.md, not from the driver. It proves that the
  * driver follows the notes, not that the notes are right.
  *
- * A broken rule is counted in hw.broken and printed. */
+ * A broken rule is counted in hw.broken and printed.
+ *
+ * With WIFI_MODEL_MEMORY, an array, the driver lays out its own memory there
+ * and sets its own channel (wifi_path_chip.c). */
 #pragma once
 #include "../wifi/mac_tx.h"
 #include <stdio.h>
 #include <string.h>
 
+#ifdef WIFI_MODEL_MEMORY
+enum { RX_COUNT = 1, RX_SIZE = WIFI_MAC_BUFFER, TX_COUNT = 1, DEVICE = 0x3fca0000 };
+#else
 enum { RX_COUNT = 4, RX_SIZE = 1700, TX_COUNT = 3, DEVICE = 0x3fca0000 };
+#endif
 
 /* What happens to an attempt. */
 typedef enum {
@@ -44,7 +51,7 @@ static struct {
 static struct {
     uint32_t regs[0x1400 / 4];
     uint64_t us;
-    uint32_t cur;               /* next RX descriptor */
+    uint32_t cur, last;         /* next RX descriptor, and the one filled last */
     unsigned channel, broken, writes, tx_writes, dropped, acks;
     bool may_send;              /* the test has opened a run */
     enum { IDLE, WAITING, COLLIDED, ON_AIR, REPORTED, TAKEN } state;
@@ -74,15 +81,22 @@ static wifi_driver_t driver;
     fprintf(stderr, "model: %s (line %d, %llu us)\n", text, __LINE__, (unsigned long long)hw.us); } } while (0)
 #define REG(offset) hw.regs[(offset) / 4]
 
+#ifndef WIFI_MODEL_MEMORY
+#define WIFI_MODEL_MEMORY ((uint8_t *)&arena)
+#define OWN_CHANNEL 0
+#else
+#define OWN_CHANNEL 1
+#endif
+
 static void *pointer(uint32_t device)
 {
-    return (uint8_t *)&arena + (device - DEVICE);
+    return WIFI_MODEL_MEMORY + (device - DEVICE);
 }
 
 static uint32_t to_device(void *context, const void *p)
 {
     (void)context;
-    return DEVICE + (uint32_t)((const uint8_t *)p - (const uint8_t *)&arena);
+    return DEVICE + (uint32_t)((const uint8_t *)p - WIFI_MODEL_MEMORY);
 }
 
 static unsigned airtime(unsigned rate, unsigned length)
@@ -182,9 +196,9 @@ static void commit(uint32_t value)
     RULE(!(REG(0xc50) >> 30), "start with the medium held");
     RULE(value >> 30 == 3 && value & 1u << 21 && !(value & 1u << 22), "PLCP0 fixed bits");
     RULE(hw.channel >= 1 && hw.channel <= 13, "channel");
-    RULE(hw.asked == hw.channel, "power checked for another channel");
+    RULE(OWN_CHANNEL || hw.asked == hw.channel, "power checked for another channel");
     const wifi_mac_desc_t *d = pointer(0x3fc00000u | (value & 0xfffff));
-    RULE(d >= arena.tx && d < arena.tx + TX_COUNT, "descriptor address");
+    RULE(OWN_CHANNEL || (d >= arena.tx && d < arena.tx + TX_COUNT), "descriptor address");
     unsigned length = REG(0x12f8) & 0xfff, rate = REG(0x12f8) >> 12 & 31;
     const uint8_t *f = pointer(d->buffer);
     RULE(d->word >> 30 == 3 && !(d->word & 1u << 29) && !d->next, "descriptor flags");
@@ -312,8 +326,11 @@ static void reg_write(void *context, unsigned offset, uint32_t value)
         hw.cur = value;
     if (offset == 0xd14 && value & 2)
         value |= 1;
-    if (offset == 0x084)
+    if (offset == 0x084 && value & 1) {
         value &= ~1u;
+        if (!hw.cur && hw.last)             /* the list went on after its end */
+            hw.cur = ((wifi_mac_desc_t *)pointer(hw.last))->next;
+    }
     REG(offset) = value;
 }
 
@@ -338,6 +355,7 @@ static bool arrive(const uint8_t *frame, unsigned size, int rssi)
     memcpy(b + 44, &info, 4);
     memcpy(b + WIFI_MAC_META, frame, size);
     d->word = 3u << 30 | (WIFI_MAC_META + size + 4) << 12 | RX_SIZE;
+    hw.last = hw.cur;
     hw.cur = d->next;
     return ack;
 }

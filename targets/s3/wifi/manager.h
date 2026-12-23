@@ -78,6 +78,13 @@ void s3_wifi_lend(void *base, size_t size);
  * memory is wiped. Never from a fiber or a driver call. */
 void s3_wifi_recall(void);
 
+#if S3_WIFI_TX
+/* The radio stopped working while it was on. It is turned off and that counts as
+ * a start that failed: a service that waits gets another one after 2 seconds,
+ * then 4 and up to 64. Never from a fiber or a driver call. */
+void s3_wifi_broken(void);
+#endif
+
 /* One scheduler turn, when it is due (UINT32_MAX for never), and a task
  * armed for it. Arm after every pass of the loop, like svc_net_arm. */
 void s3_wifi_run(uint32_t now);

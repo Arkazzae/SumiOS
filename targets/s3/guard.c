@@ -16,6 +16,9 @@
 #ifdef __XTENSA__
 #include "clock.h"
 #include "update/ota.h"
+#if S3_WIFI_TX
+#include "radio/silence.h"
+#endif
 
 #define REG(a) (*(volatile uint32_t *)(a))
 #define RTC_OPTIONS REG(0x60008000)
@@ -108,8 +111,17 @@ __attribute__((noreturn)) static void reset_core(void)
     for (;;) {}
 }
 
+/* First of all, whatever comes next. */
+static inline __attribute__((always_inline)) void off_the_air(void)
+{
+#if S3_WIFI_TX
+    s3_wifi_silence(S3_SYSCON);
+#endif
+}
+
 void s3_restart(void)
 {
+    off_the_air();
     *S3_STOPS = s3_stops_word(S3_WANTED);
     reset_core();
 }
@@ -119,6 +131,7 @@ __attribute__((noreturn)) void s3_fault(unsigned kind, uint32_t pc, uint32_t cal
                                         uint32_t address);
 void s3_fault(unsigned kind, uint32_t pc, uint32_t caller, uint32_t cause, uint32_t address)
 {
+    off_the_air();
     s3_fault_record(s3_fault_kind(kind, cause), pc, caller, cause, address);
     reset_core();
 }

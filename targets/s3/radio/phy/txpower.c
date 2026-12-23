@@ -356,9 +356,15 @@ static int vouched(const phy_tx_t *tx, unsigned channel)
     if (!phy->tsens_raw || !e->tsens_raw)
         return PHY_TX_NO_POWER; /* a sensor that failed says nothing */
     int moved = (phy->tsens_raw - e->tsens_raw) * 4386 / 1000; /* 0.1 degrees C */
-    if (moved > PHY_TX_DRIFT || moved < -PHY_TX_DRIFT)
-        return PHY_TX_NO_POWER;
+    int beyond = (moved < 0 ? -moved : moved) - PHY_TX_DRIFT;
     int bound = e->measured + e->margin;
+    if (!e->this_board)
+        bound += PHY_TX_SPREAD;
+    if (beyond > 0) {
+        if (e->this_board)
+            return PHY_TX_NO_POWER;
+        bound += (beyond + PHY_TX_SLOPE_STEP - 1) / PHY_TX_SLOPE_STEP * PHY_TX_SLOPE;
+    }
     return bound <= PHY_TX_CEILING ? bound : PHY_TX_NO_POWER;
 }
 

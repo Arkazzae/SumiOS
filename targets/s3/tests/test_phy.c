@@ -43,6 +43,8 @@ static struct {
     unsigned loud_from, loud_count; /* estimates with a signal on the air */
     uint32_t gain[256][2];
     uint32_t tx_line;          /* what block 4 reads back, whatever resets do */
+    bool tx_clears;            /* until it is set to zero by hand */
+    uint8_t tsens;             /* reading of the sensor at any time, if not 0 */
     uint32_t noise;            /* random state; 0 means exact means */
     uint32_t hop_memory[256];  /* power-on contents are junk */
     bool store_dead;           /* writes to it do not land */
@@ -199,6 +201,13 @@ static void pbus_command(uint32_t v)
 {
     unsigned block = v >> 2 & 7, reg = v >> 15 & 3, value = v >> 6 & 0x1ff;
     m.lines_set++;
+#if PHY_TRANSMIT
+    if (m.manual && block > 3 && !value) { /* phy_tx_off by hand */
+        if (m.tx_clears)
+            m.tx_line = 0;
+        return;
+    }
+#endif
     if (!m.manual || block > 3 || (reg != 1 && reg != 2)) {
         m.forbidden++;
         return;
@@ -242,7 +251,7 @@ static uint32_t reg_read(void *context, uint32_t a)
     if (a == 0x60008850u) {
         if (m.tsens_never || !(*p & 1u << 24) || !sensor_runs())
             return *p & ~0x1ffu;
-        return (*p & ~0x1ffu) | 1u << 8 | (m.delays - m.sensor_from < 300 ? 0x20u : 0x57u);
+        return (*p & ~0x1ffu) | 1u << 8 | (m.tsens ? m.tsens : m.delays - m.sensor_from < 300 ? 0x20u : 0x57u);
     }
     return *p;
 }

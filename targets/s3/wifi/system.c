@@ -2,6 +2,9 @@
 #include "system.h"
 #include "station.h"
 #include "../fiber.h"
+#if S3_WIFI_TX
+#include "../guard.h"
+#endif
 #include "../radio/owner.h"
 #include "../vault.h"
 #include <stdio.h>
@@ -15,7 +18,7 @@ enum {
      * block 1 at reset. No eFuse command is involved. */
     EFUSE_MAC_LOW = 0x60007044,  /* the last four octets */
     EFUSE_MAC_HIGH = 0x60007048, /* 15:0 the first two */
-    /* The driver with 16 receive buffers, and the manager with a table of
+    /* The driver with 16 receive buffers, or 13 and what sending needs, and the manager with a table of
      * four access points for one network. */
 #ifdef __XTENSA__
     MEMORY = 31792,
@@ -29,7 +32,7 @@ enum {
 
 #ifdef __XTENSA__
 static uint8_t buffer[MEMORY] __attribute__((aligned(16)));
-_Static_assert(WIFI_SCAN_MAX == 4 && S3_WIFI_BUFFERS == 16, "build every Wi-Fi file for this memory");
+_Static_assert(WIFI_SCAN_MAX == 4 && S3_WIFI_BUFFERS == (S3_WIFI_TX ? 13 : 16), "build every Wi-Fi file for this memory");
 #ifdef RAM_WIFI_SIZE
 _Static_assert(RAM_WIFI_SIZE == MEMORY, "tools/ram/buffers.json");
 #endif
@@ -68,6 +71,25 @@ static bool random_bytes(void *context, uint8_t *out, unsigned size)
     (void)context;
     return vault_random(out, size);
 }
+
+#if S3_WIFI_TX
+#if WIFI_TX_PRODUCT && !defined S3_GUARD
+#error "the product may send only under the watchdog"
+#endif
+#if S3_WIFI_ON && !WIFI_TX_PRODUCT
+#error "S3_WIFI_ON needs WIFI_TX_PRODUCT: only the product opens its own runs"
+#endif
+/* Acknowledgements leave without the CPU, so a hang must end in a reset. */
+static bool guarded(void *context)
+{
+    (void)context;
+#ifdef S3_GUARD
+    return s3_guard_on();
+#else
+    return false;
+#endif
+}
+#endif
 
 static uint32_t word(const s3_radio_port_t *port, uint32_t address)
 {
@@ -166,6 +188,12 @@ void s3_wifi_system_start(const s3_radio_port_t *port, link_t *links, uint32_t n
     s.address = own_address(&p, p.mac);
     p.milliseconds = milliseconds;
     p.random = random_bytes;
+#if S3_WIFI_TX
+    if (!p.data)
+        p.data = &phy_tx_data;
+    if (!p.guarded)
+        p.guarded = guarded;
+#endif
     s3_radio_init(&s.radio, &p, &s.inner);
     s.outer = s.inner;
     s.outer.start = start;
@@ -183,6 +211,12 @@ void s3_wifi_system_run(void *context, uint32_t now)
     s.now = now;
     s.poke = false;
     settle();
+#if S3_WIFI_TX
+    if (!s3_radio_turn(&s.radio)) {
+        s.tell = s.failed = true;
+        s3_wifi_broken();
+    }
+#endif
     s3_wifi_run(now);
     if (s.dark && s.lent && !s3_wifi_holds() && s3_wifi_state() != LINK_CONNECTING &&
         s3_phy_owner() == S3_PHY_WIFI) {

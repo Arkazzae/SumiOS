@@ -1,6 +1,6 @@
 """Checks that a build without PHY_TRANSMIT holds no transmit code.
 
-1. txpower.c compiles to nothing, for the host and, if the Xtensa
+1. txpower.c and txdata.c compile to nothing, for the host and, if the Xtensa
    toolchain is installed, for the device. The same check must fail on a
    build with the switch on, also through wifi/on.h, the product's switch.
 2. Nothing in the tree names the switch except the code, its notes and its
@@ -20,8 +20,10 @@ import tempfile
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[3])
 SWITCH = "PHY_TRANSMIT"
 MAY_NAME = {"targets/s3/radio/phy/txpower.c", "targets/s3/radio/phy/txpower.h",
+            "targets/s3/radio/phy/txdata.c", "targets/s3/radio/phy/txdata.h",
             "targets/s3/radio/notes/phy.md", "targets/s3/tests/phy_quiet.py",
-            "targets/s3/tests/phy_tx_mutants.py", "targets/s3/tests/test_phy_tx.c",
+            "targets/s3/tests/phy_tx_mutants.py", "targets/s3/tests/test_phy.c",
+            "targets/s3/tests/test_phy_tx.c",
             "targets/s3/tests/wifi_quiet.py", "targets/s3/wifi/on.h", "Makefile"}
 ON = ROOT / "targets/s3/wifi/on.h"
 
@@ -50,12 +52,14 @@ def check(name, cc, nm, flags, tmp):
     for way, switches in ways.items():
         held = {}
         for on in (0, 1):
-            out = tmp / f"{name}{on}.o"
-            run(cc, "-std=c17", "-O0", *flags, *switches[on], "-c",
-                ROOT / "targets/s3/radio/phy/txpower.c", "-o", out)
-            held[on] = symbols(nm, out)
-        assert {"phy_tx_open", "phy_tx_release", "hold"} <= held[1], "the control lost its symbols"
-        assert not held[0], f"{way}{name}: without the switch txpower.c holds {sorted(held[0])}"
+            held[on] = set()
+            for source in ("txpower", "txdata"):
+                out = tmp / f"{name}{on}-{source}.o"
+                run(cc, "-std=c17", "-O0", *flags, *switches[on], "-c",
+                    ROOT / f"targets/s3/radio/phy/{source}.c", "-o", out)
+                held[on] |= symbols(nm, out)
+        assert {"phy_tx_open", "phy_tx_release", "hold", "phy_tx_data"} <= held[1], "the control lost its symbols"
+        assert not held[0], f"{way}{name}: without the switch there is still {sorted(held[0])}"
     print(f"{name}: no trace of {len(held[1])} transmit symbols")
 
 
@@ -72,7 +76,10 @@ def main():
         assert named <= MAY_NAME, f"named outside its place: {sorted(named - MAY_NAME)}"
         rules = (ROOT / "Makefile").read_text().splitlines()
         used = [i for i, line in enumerate(rules) if SWITCH in line]
-        assert used and all("tests/" in rules[i - 2] for i in used), "Makefile: not only in tests"
+        # wifi_quiet.py looks at the users of S3_WIFI_PRODUCT.
+        assert used and all("tests/" in rules[i - 2] or "tests/" in rules[i - 3] or
+                            rules[i].startswith("S3_WIFI_PRODUCT := ") for i in used), \
+            "Makefile: not only in tests"
         print("tree: the switch is on in on.h and the host test only")
 
 

@@ -26,6 +26,14 @@ MUTANTS = [
     ("estimate accepted", "txpower.c", "if (!least || e->margin", "if (e->margin"),
     ("margin ignored", "txpower.c", "e->margin < least || ", ""),
     ("margin left out", "txpower.c", "e->measured + e->margin", "e->measured"),
+    ("spread between boards left out", "txpower.c", "        bound += PHY_TX_SPREAD;\n", "        (void)0;\n"),
+    ("other temperature left out", "txpower.c", "    if (beyond > 0) {", "    if (false) {"),
+    ("cold not counted", "txpower.c", "(moved < 0 ? -moved : moved)", "moved"),
+    ("slope by tens ended", "txpower.c", "(beyond + PHY_TX_SLOPE_STEP - 1)", "beyond"),
+    ("measured board refused nowhere", "txpower.c",
+     "        if (e->this_board)\n            return PHY_TX_NO_POWER;\n", ""),
+    ("evidence without its data", "txdata.c", ".basis = PHY_TX_UNPROVEN", ".basis = PHY_TX_BY_RECEIVER"),
+    ("data without its evidence", "txdata.c", "    .gain =", "    .cal = {.cap = {1}},\n    .gain ="),
     ("failed sensor accepted", "txpower.c", "!phy->tsens_raw || ", ""),
     ("evidence without a temperature", "txpower.c", " || !e->tsens_raw", ""),
     ("sensor without power", "phy.c", "TSENS_POWER, TSENS_POWER);", "TSENS_POWER, 0);"),
@@ -112,8 +120,7 @@ MUTANTS = [
     ("other digital gain", "txpower.c", "e->gain.digital != tx->gain.digital", "false"),
     ("channel without evidence", "txpower.c", "||\n        !(e->channels >> channel & 1u)", ""),
     ("retune unnoticed", "txpower.c", "channel != tx->channel || ", ""),
-    ("warmer", "txpower.c", "moved > PHY_TX_DRIFT || ", ""),
-    ("colder", "txpower.c", " || moved < -PHY_TX_DRIFT", ""),
+    ("warmer", "txpower.c", "(moved < 0 ? -moved : moved)", "-moved"),
     ("restart unnoticed", "txpower.c", "phy->tx != tx || !phy->started)", "!phy->started)"),
     ("stop unnoticed", "txpower.c", "phy->tx != tx || !phy->started)", "phy->tx != tx)"),
     ("unknown rate", "txpower.c", "||\n        (rate > 3 && rate < 8)", ""),
@@ -165,6 +172,11 @@ def fails(tree):
                        check=True)
         if subprocess.run([exe], capture_output=True, timeout=60).returncode:
             return name
+    data = ["-DPHY_TRANSMIT=1", "-DPHY_TX_DATA"]
+    subprocess.run([CC, *(f for f in FLAGS if "PHY_T" not in f), *data, "-o", exe,
+                    tests / "test_phy_tx.c", *sorted(phy.glob("*.c"))], check=True)
+    if subprocess.run([exe], capture_output=True, timeout=60).returncode:
+        return "test_phy_txdata"
     quiet = [sys.executable, ROOT / "targets/s3/tests/phy_quiet.py", tree]
     return "phy_quiet" if subprocess.run(quiet, capture_output=True).returncode else ""
 

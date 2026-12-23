@@ -6,6 +6,7 @@
  *   S3_WIFI_TX         sending in radio.c
  *   WIFI_MAC_TRANSMIT  the transmit driver, mac_tx.c
  *   PHY_TRANSMIT       the transmit set-up of the PHY, txpower.c
+ *   WIFI_TX_PRODUCT    the limits of the product, and runs that it renews
  *
  * Off, an image holds no transmit code and the radio stays off.
  * sources.sh takes the value from the line below, or from S3_WIFI_ON in its
@@ -33,23 +34,30 @@
 #else
 #define ON_PHY 2
 #endif
+#ifdef WIFI_TX_PRODUCT
+#define ON_LIMITS WIFI_TX_PRODUCT
+#else
+#define ON_LIMITS 2
+#endif
 
 #if S3_WIFI_ON
-#if !ON_RADIO || !ON_MAC || !ON_PHY
-#error "S3_WIFI_ON needs S3_WIFI_TX, WIFI_MAC_TRANSMIT and PHY_TRANSMIT: do not turn one off"
+#if !ON_RADIO || !ON_MAC || !ON_PHY || !ON_LIMITS
+#error "S3_WIFI_ON needs S3_WIFI_TX, WIFI_MAC_TRANSMIT, PHY_TRANSMIT and WIFI_TX_PRODUCT: do not turn one off"
 #endif
 #undef S3_WIFI
 #undef S3_WIFI_SHOWN
 #undef S3_WIFI_TX
 #undef WIFI_MAC_TRANSMIT
 #undef PHY_TRANSMIT
+#undef WIFI_TX_PRODUCT
 #define S3_WIFI 1
 #define S3_WIFI_SHOWN 1
 #define S3_WIFI_TX 1
 #define WIFI_MAC_TRANSMIT 1
 #define PHY_TRANSMIT 1
+#define WIFI_TX_PRODUCT 1
 #elif defined __XTENSA__
-#if ON_RADIO == 1 || ON_MAC == 1 || ON_PHY == 1 || defined S3_WIFI_SHOWN
+#if ON_RADIO == 1 || ON_MAC == 1 || ON_PHY == 1 || ON_LIMITS == 1 || defined S3_WIFI_SHOWN
 #error "only a part of Wi-Fi is on: build with S3_WIFI_ON=1 instead"
 #endif
 #endif
@@ -57,3 +65,4 @@
 #undef ON_RADIO
 #undef ON_MAC
 #undef ON_PHY
+#undef ON_LIMITS

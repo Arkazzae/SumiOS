@@ -116,6 +116,21 @@ and 8 frames taken every 2 ms in the other half
 | 1,000 | 13 ms | 29.1 | 5.3 | 0.0 |
 | 1,000 | 33 ms | 41.7 | 29.6 | 6.7 |
 
+A build that sends has 13 buffers. A second calculation with the same
+assumptions comes within 1.1 points of the table and gives for 13 buffers:
+
+| Frames a second | Held | 13 buffers |
+| --- | --- | --- |
+| 240 | 33 ms | 0.6 |
+| 500 | 13 ms | 0.3 |
+| 500 | 26 ms | 7.8 |
+| 500 | 33 ms | 14.6 |
+| 1,000 | 13 ms | 10.8 |
+| 1,000 | 33 ms | 33.8 |
+
+A sender behind a window of 2,920 bytes has two segments on the way, so a
+download alone cannot fill the ring.
+
 Earlier runs heard 8 to 60 frames a second on a channel, with at most two
 waiting [measured, 20261221-233743-nab-1]. 16 buffers lose nothing there. An interrupt would only
 move frames from the ring to a second buffer, so it needs the memory of the
@@ -135,6 +150,18 @@ Sizes from the Xtensa toolchain [static].
 | `s3_wifi_need()`: the manager's 5,504 bytes and the radio's | 31,792 |
 | `s3_radio_t`, static | 80 |
 | `radio.c`, code | 1,931 |
+
+With `S3_WIFI_TX` the driver needs 3,472 bytes more: two buffers of 1,560, their
+descriptors, `wifi_tx_t` with 256 and `phy_tx_t` with 56. Receive buffers make
+room, so the memory stays at 31,792 bytes:
+
+| Receive buffers | `radio.memory` | With the manager's 5,504 |
+| --- | --- | --- |
+| 16 | 29,744 | 35,248 |
+| 14 | 26,528 | 32,032 |
+| 13, used | 24,912 | 30,416 |
+
+The static data grow by 32 bytes and the flash image by 7,440.
 
 The descriptors and buffers must be in internal RAM that DMA reaches,
 0x3FC00000 to 0x3FCFFFFF, for the descriptor link is 20 bits wide. The other
@@ -171,4 +198,48 @@ The descriptors and buffers must be in internal RAM that DMA reaches,
 
 Without `S3_WIFI_TX`, `send()` returns false and `radio.o` names no function
 of the transmit driver, which [../../tests/wifi_quiet.py](../../tests/wifi_quiet.py)
-checks. With the switch the driver runs against a model only.
+checks. Everything below has run against models only
+[hypothesis]: [../../tests/test_wifi_radio.c](../../tests/test_wifi_radio.c),
+[../../tests/test_wifi_system.c](../../tests/test_wifi_system.c) and
+[../../tests/test_wifi_path.py](../../tests/test_wifi_path.py), which goes from
+a service down to the registers.
+
+**What must hold before a frame or an acknowledgement leaves.**
+
+1. The build sets `S3_WIFI_TX` with the switches of the two drivers
+   (`mac_tx.h`, `phy/txpower.h`) and, for the product, `WIFI_TX_PRODUCT`. All
+   files need the same ones, `guard.c` too.
+2. The measured data are in [../phy/txdata.c](../phy/txdata.c). They are empty
+   today, so the PHY refuses and the radio only listens.
+3. The PHY vouches for the power on this channel at the last temperature.
+4. The watchdog runs, and a run is open.
+
+**One turn.** `s3_radio_turn` runs on each turn of the scheduler, never on a
+fiber. It opens a run of 10 s and renews it after 1 s. When the scheduler hangs,
+nobody polls: at most the frame already in the hardware leaves. The hardware
+still acknowledges until the watchdog's first stage after 15 s, or up to 120 s
+while a long step reports progress. That stage puts the MAC into reset and turns
+the baseband off, two plain writes to SYSCON that cannot wait
+([../silence.h](../silence.h)). If the CPU cannot run it, the second stage resets
+the chip 0.5 s later.
+
+**Temperature.** It is read once a minute, only with no frame in the hardware.
+After two minutes without such a moment the old reading no longer counts, and
+the refused frames make one. A sensor that fails is asked every 10 s, for it is
+polled for 100,000 reads.
+
+**A lost radio.** If the PHY had to cut the power, or the MAC kept a frame, the
+manager turns the radio off and tries again after 2 s, then 4 and up to 64, like
+after a start that failed. After a cut nothing touches the PHY or the MAC. So its
+analog part stays as it was until the next start.
+
+**Download.** The IP stack acknowledges every segment of 1,460 bytes with a
+frame of 98 bytes, FCS included.
+
+| Rate of the acknowledgement | On the air | Limit | Most a second | Download |
+| --- | --- | --- | --- | --- |
+| 1 Mbit/s | 976 us | 200 ms on the air | 204 | 298 KB/s |
+| 6 Mbit/s | 162 us | 400 attempts | 400 | 584 KB/s |
+
+These are ceilings [calculated]. The receive window of 2,920 bytes sets a lower
+one: 2,920 bytes for each round trip, 97 KB/s at 30 ms.
