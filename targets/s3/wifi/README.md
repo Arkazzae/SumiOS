@@ -26,6 +26,7 @@ It is written from IEEE 802.11-2020, FIPS 180-4, FIPS 197 and RFCs
 | [driver.h](driver.h) | The interface a MAC/PHY driver implements |
 | [mac.c](mac.c), [mac.h](mac.h) | Receive side of the ESP32-S3 MAC: RX ring, sniffer mode, polling |
 | [mac_tx.c](mac_tx.c), [mac_tx.h](mac_tx.h) | Transmit side: one queue, retries, automatic ACK. Empty without `WIFI_MAC_TRANSMIT` |
+| [on.h](on.h) | The product's one switch, `S3_WIFI_ON` |
 | [radio.c](radio.c), [radio.h](radio.h) | The radio for the manager: PHY and receive driver, started in slices |
 | [system.c](system.c), [system.h](system.h) | Wi-Fi in the running system: memory, clock, random source, address, one task |
 | [mac_io.h](mac_io.h) | Register access for both halves |
@@ -418,11 +419,16 @@ measurements and choices are in
 [system.c](system.c) is what the runtime and the shell call. It owns the
 driver, runs the manager as one task and gives both what they need. The
 runtime arms the task, tells it when the display goes dark and logs its
-lines. The shell's requests go through it. The rows for Wi-Fi stay hidden:
-`-DS3_WIFI_SHOWN` shows them in a lab build, together with those of the
-store, Bluetooth and the Portal, which nothing answers. While they are
-hidden the radio stays off, also if settings converted from 0.1.0-alpha.6 have Wi-Fi on, for
+lines. The shell's requests go through it. The rows for Wi-Fi stay hidden
+without `S3_WIFI_ON`. While they are hidden the radio stays off, also if settings converted from 0.1.0-alpha.6 have Wi-Fi on, for
 nobody could switch it off. The stored switches and networks are not changed.
+
+**The switch.** `S3_WIFI_ON` in [on.h](on.h) is the one switch of the
+product, and it is off. `S3_WIFI_ON=1 sh build.sh --apps` turns on the
+manager, the rows, sending in `radio.c`, `mac_tx.c` and `txpower.c` together. It
+shows Wi-Fi alone: Bluetooth, the store and the Portal over Wi-Fi have flags of
+their own in the shell and stay hidden. A build for the chip with only some
+of the parts stops with an error, and `wifi_quiet.py` checks the linked image.
 
 **Memory.** A buffer of its own, 31,792 bytes, that the radio's DMA reaches.
 The app page is not touched: an app, the card, a file transfer or the Portal
@@ -523,9 +529,9 @@ of the ladder, 3,328 multiply-adds, is the least a tick can do.
   model, and its PHY power hook does not exist yet.
 * HT rates, A-MPDU, RTS/CTS, more than one queue, rate control and
   hardware CCMP in the transmit driver.
-* The CPU on the PLL ([notes](../radio/notes/wifi-driver.md)), and a switch
-  for the rows of Wi-Fi alone. While the build only listens, the shell must
-  not offer Wi-Fi: every join would end with "The network is out of reach".
+* The CPU on the PLL ([notes](../radio/notes/wifi-driver.md)). While the
+  product's switch is off the build only listens, and the shell must not offer
+  Wi-Fi: every join would end with "The network is out of reach".
 * WPA3 on a device or against a real access point. Only the simulated one
   has seen it.
 * SAE with other groups than 19, password identifiers, SAE-PK, the 192-bit

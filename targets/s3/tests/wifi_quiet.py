@@ -7,13 +7,21 @@
    linked without that file.
 3. radio.c, which joins the PHY, the receive driver and the manager, names
    no transmit function without its own switch, S3_WIFI_TX.
-4. Nothing in the tree turns a switch on except the host tests.
+4. on.h, the product's one switch, is off. It turns on all the parts or
+   none, and refuses a target build with only some of them.
+5. Nothing in the tree turns a switch on except on.h and the host tests,
+   and sources.sh compiles what sends only with the switch.
 
 Each check is also run on a build with the switch on, where it must
 fail. test_wifi_mac.c checks the other half: which registers the
 receive driver writes.
 
     python3 targets/s3/tests/wifi_quiet.py [tree]
+
+build.sh checks the linked product as well. Without the switch, the 0, the
+image holds no function that sends:
+
+    python3 targets/s3/tests/wifi_quiet.py --image primary.elf 0|1
 """
 import os
 from pathlib import Path
@@ -22,12 +30,17 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[3])
+IMAGE = sys.argv[2:] if sys.argv[1:2] == ["--image"] else None
+ROOT = Path(sys.argv[1] if len(sys.argv) > 1 and not IMAGE else Path(__file__).resolve().parents[3])
 WIFI = ROOT / "targets/s3/wifi"
 SWITCH = "WIFI_MAC_TRANSMIT"
 RADIO_SWITCH = "S3_WIFI_TX"
+PHY_SWITCH = "PHY_TRANSMIT"
+PRODUCT = "S3_WIFI_ON"
+PARTS = ("S3_WIFI", "S3_WIFI_SHOWN", RADIO_SWITCH, SWITCH, PHY_SWITCH)
 # The driver itself, its papers and its host tests.
 MAY_NAME = {"targets/s3/wifi/mac_tx.c", "targets/s3/wifi/mac_tx.h", "targets/s3/wifi/README.md",
+            "targets/s3/wifi/on.h",
             "targets/s3/radio/notes/wifi-mac.md", "targets/s3/tests/wifi_quiet.py",
             "targets/s3/tests/wifi_tx_mutants.py"}
 
@@ -109,7 +122,7 @@ def radio(tmp):
     """radio.o refers to nothing that sends, for the host and the device."""
     include = [f"-I{ROOT / d}" for d in ("components/shell/include", "components/ui/include",
                                          "sdk/include", "components/gfx/include")]
-    on = [f"-D{x}=1" for x in (RADIO_SWITCH, SWITCH, "PHY_TRANSMIT")]
+    on = [f"-D{x}=1" for x in (RADIO_SWITCH, SWITCH, PHY_SWITCH)]
     tools = [(os.environ.get("CC", "cc"), os.environ.get("NM", "nm"), [])]
     if xtensa("gcc"):
         tools.append((xtensa("gcc"), xtensa("nm"), ["-ffreestanding", "-mlongcalls"]))
@@ -121,6 +134,52 @@ def radio(tmp):
             sends = {w for w in words if w.lstrip("_").startswith(("wifi_tx_", "phy_tx_"))}
             assert bool(sends) == bool(extra), sends
     print("radio: names no transmit function without its switch")
+
+
+def switched(cc, *flags):
+    """The parts that on.h leaves on, or None where it refuses."""
+    done = subprocess.run([cc, "-E", "-dM", "-x", "c", *flags, str(WIFI / "on.h")],
+                          capture_output=True, text=True)
+    if done.returncode:
+        assert "#error" in done.stderr or "error:" in done.stderr, done.stderr
+        return None
+    lines = (line.split(None, 2) for line in done.stdout.splitlines())
+    values = {x[1]: x[2] if len(x) > 2 else "" for x in lines}
+    return {p for p in PARTS if values.get(p, "0") != "0"}
+
+
+def product():
+    """The switch in on.h, and what sources.sh compiles with it."""
+    cc = os.environ.get("CC", "cc")
+    header = (WIFI / "on.h").read_text()
+    assert header.count(f"#define {PRODUCT} ") == 1 and f"#define {PRODUCT} 0\n" in header, \
+        f"on.h must leave {PRODUCT} off"
+    chip = "-D__XTENSA__=1"
+    board = [chip, "-DS3_WIFI"]  # as sources.sh does
+    assert switched(cc) == set() and switched(cc, *board) == {"S3_WIFI"}
+    assert switched(cc, *board, f"-D{PRODUCT}=0") == {"S3_WIFI"}
+    assert switched(cc, *board, f"-D{PRODUCT}=1") == set(PARTS)
+    for part in PARTS[1:]:
+        assert switched(cc, chip, f"-D{part}") is None, f"{part} alone passes in a target build"
+        if part != "S3_WIFI_SHOWN":
+            assert switched(cc, *board, f"-D{PRODUCT}=1", f"-D{part}=0") is None, f"{part} may be off"
+            assert switched(cc, chip, f"-D{part}=0") == set()
+    script = (ROOT / "targets/s3/sources.sh").read_text()
+    flags = f"-D{PRODUCT}=$wifi_on -include wifi/on.h"
+    guard = 'if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c"; fi'
+    assert script.count(flags) == 1 and script.count(guard) == 1
+    for name in ("mac_tx.c", "txpower.c"):
+        assert script.count(name) == 1, f"sources.sh compiles {name} without the switch"
+    print("switch: off, and all or nothing")
+
+
+def image(path, on):
+    """The linked product. Every function that sends starts with one of these."""
+    names = symbols(xtensa("nm"), path)
+    assert {"s3_wifi_run", "wifi_mac_start"} <= names, f"{path} holds no Wi-Fi at all"
+    held = {n for n in names if n.startswith(("wifi_tx_", "phy_tx_", "wifi_radio_power"))}
+    assert bool(held) == (on == "1"), f"{path} with {PRODUCT}={on} holds {sorted(held)}"
+    print(f"{path}: {len(held)} functions that send")
 
 
 def tree():
@@ -156,7 +215,15 @@ def tree():
     lines = (ROOT / "Makefile").read_text().splitlines()
     used = [i for i, x in enumerate(lines) if flag in x]
     assert len(used) == 1 and "tests/" in lines[used[0] - 2], "Makefile: not only in a test"
-    print("tree: the switch is used by host tests only")
+    # The product's switch: no script, workflow or makefile sets it.
+    for path in sorted(p for p in ROOT.rglob("*") if p.is_file() and not p.is_symlink()):
+        name = path.relative_to(ROOT).as_posix()
+        if name.startswith((".git/", "build/")) or name.endswith(".md") or \
+                name in ("targets/s3/wifi/on.h", "targets/s3/tests/wifi_quiet.py",
+                         "targets/s3/tests/phy_quiet.py"):
+            continue
+        assert f"{PRODUCT}=1".encode() not in path.read_bytes(), f"{name} switches {PRODUCT} on"
+    print("tree: the switches are used by host tests only")
 
 
 def main():
@@ -164,8 +231,9 @@ def main():
         host(Path(tmp))
         device(Path(tmp))
         radio(Path(tmp))
+    product()
     tree()
 
 
 if __name__ == "__main__":
-    main()
+    image(*IMAGE) if IMAGE else main()

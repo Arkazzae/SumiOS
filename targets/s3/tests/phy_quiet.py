@@ -2,7 +2,7 @@
 
 1. txpower.c compiles to nothing, for the host and, if the Xtensa
    toolchain is installed, for the device. The same check must fail on a
-   build with the switch on.
+   build with the switch on, also through wifi/on.h, the product's switch.
 2. Nothing in the tree names the switch except the code, its notes and its
    tests.
 
@@ -22,7 +22,8 @@ SWITCH = "PHY_TRANSMIT"
 MAY_NAME = {"targets/s3/radio/phy/txpower.c", "targets/s3/radio/phy/txpower.h",
             "targets/s3/radio/notes/phy.md", "targets/s3/tests/phy_quiet.py",
             "targets/s3/tests/phy_tx_mutants.py", "targets/s3/tests/test_phy_tx.c",
-            "targets/s3/tests/wifi_quiet.py", "Makefile"}
+            "targets/s3/tests/wifi_quiet.py", "targets/s3/wifi/on.h", "Makefile"}
+ON = ROOT / "targets/s3/wifi/on.h"
 
 
 def run(*cmd):
@@ -43,14 +44,18 @@ def xtensa(tool):
 
 
 def check(name, cc, nm, flags, tmp):
-    held = {}
-    for on in (0, 1):
-        out = tmp / f"{name}{on}.o"
-        run(cc, "-std=c17", "-O0", *flags, *([f"-D{SWITCH}=1"] if on else []), "-c",
-            ROOT / "targets/s3/radio/phy/txpower.c", "-o", out)
-        held[on] = symbols(nm, out)
-    assert {"phy_tx_open", "phy_tx_release", "hold"} <= held[1], "the control lost its symbols"
-    assert not held[0], f"{name}: without the switch txpower.c holds {sorted(held[0])}"
+    ways = {"": ([], [f"-D{SWITCH}=1"])}
+    if ON.exists():
+        ways["product "] = tuple(["-include", ON, f"-DS3_WIFI_ON={v}"] for v in (0, 1))
+    for way, switches in ways.items():
+        held = {}
+        for on in (0, 1):
+            out = tmp / f"{name}{on}.o"
+            run(cc, "-std=c17", "-O0", *flags, *switches[on], "-c",
+                ROOT / "targets/s3/radio/phy/txpower.c", "-o", out)
+            held[on] = symbols(nm, out)
+        assert {"phy_tx_open", "phy_tx_release", "hold"} <= held[1], "the control lost its symbols"
+        assert not held[0], f"{way}{name}: without the switch txpower.c holds {sorted(held[0])}"
     print(f"{name}: no trace of {len(held[1])} transmit symbols")
 
 
@@ -68,7 +73,7 @@ def main():
         rules = (ROOT / "Makefile").read_text().splitlines()
         used = [i for i, line in enumerate(rules) if SWITCH in line]
         assert used and all("tests/" in rules[i - 2] for i in used), "Makefile: not only in tests"
-        print("tree: the switch is on in the host test only")
+        print("tree: the switch is on in on.h and the host test only")
 
 
 main()

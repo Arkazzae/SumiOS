@@ -86,8 +86,8 @@ if [ "$#" -eq 1 ]; then
         "$out/start-apps-pl.rgb565" "$out/start-apps.rgb565" > "$out/frames-apps.rgb565"
     "$python" -B check.py --card
     interactive_objects
-    # The packaged board runs the service network (S3_SERVICES). With no
-    # service link every request reports offline.
+    # The packaged board runs the service network (S3_SERVICES). Without
+    # S3_WIFI_ON there is no service link, and every request reports offline.
     services_objects "$out/services"
     board_objects="$out/services/objects"
     dir="$dir/with-apps"
@@ -95,6 +95,9 @@ if [ "$#" -eq 1 ]; then
 fi
 rescue_boot
 board_boot "$dir" "${1:-}" keys.c $keymap
+if [ "$#" -eq 1 ]; then
+    "$python" -B tests/wifi_quiet.py --image "$dir/primary.elf" "$wifi_on"
+fi
 ram_plan=
 board_objects=
 if [ "$#" -eq 1 ]; then

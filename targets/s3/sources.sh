@@ -283,13 +283,20 @@ board_boot() (
     fi
 )
 
+# The product's switch for Wi-Fi, 0 or 1: wifi/on.h says what it turns on.
+wifi_on=${S3_WIFI_ON:-$(sed -n 's/^#define S3_WIFI_ON //p' wifi/on.h)}
+case $wifi_on in
+    0|1) ;;
+    *) echo "S3_WIFI_ON is 0 or 1, not \"$wifi_on\"" >&2; exit 1 ;;
+esac
+
 # The service layer (S3_SERVICES) for the interactive board: the shared
 # interactive objects with runtime.c and app_host.c rebuilt (the hook, the
 # page lent to the service room and the app's jobs ended at exit) and
 # offline.c replaced by the services, listed in $dir/objects: the job
 # layer, Weather, News, Nami, Mail, FTP, SSH and Chat with the network under
-# them. The packaged board links them. The Cardputer has no link with a
-# default route yet, so every service reports offline.
+# them. The packaged board links them. Without S3_WIFI_ON the Cardputer has
+# no link with a default route, so every service reports offline.
 services_objects() (
     dir=$1
     mkdir -p "$dir/obj"
@@ -299,7 +306,7 @@ services_objects() (
            -I../../components/portal/include -I../../components/portal/src -I../../components/audio/include
            -I../../components/player/include -I../../components/radio/include -Isvc/compat -Itls
            -DS3_SERVICES -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod
-           -DS3_WIFI -DWIFI_SCAN_MAX=4 ${wifi_shown:-}"
+           -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include wifi/on.h"
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
     "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
@@ -342,12 +349,14 @@ services_objects() (
         "$cc" $flags -I../../components/vpn -I../../components/vpn/include \
             -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
-    # Wi-Fi: the manager and what it needs, the receive-only driver, the PHY
-    # and their owner. mac_tx.c compiles to nothing and is left out, and
-    # analog.c is in the interactive objects.
+    # Wi-Fi: the manager and what it needs, the receive driver, the PHY and
+    # their owner. analog.c is in the interactive objects. What sends comes
+    # with the switch only, and compiles to nothing without it.
+    sends=
+    if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c"; fi
     for file in wifi/system.c wifi/manager.c wifi/station.c wifi/frame.c wifi/crypto.c wifi/ccmp.c wifi/eapol.c \
                 wifi/sae.c wifi/wpa3.c wifi/radio.c wifi/mac.c radio/owner.c radio/phy/phy.c radio/phy/rxcal.c \
-                radio/phy/measured.c radio/phy/ladder.c crypto/ec_map.c; do
+                radio/phy/measured.c radio/phy/ladder.c crypto/ec_map.c $sends; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
