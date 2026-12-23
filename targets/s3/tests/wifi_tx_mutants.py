@@ -36,6 +36,22 @@ MUTANTS = [
     ("frames per second ignored", "mac_tx.c", "return now(t) - oldest < 1000;", "return false;"),
     ("frames per second off by one", "mac_tx.c", "t->stamp[(all - t->run.per_second) %",
      "t->stamp[(all - t->run.per_second - 1) %"),
+    # The product's limits and runs that are renewed.
+    ("product ceiling for attempts", "mac_tx.h", "WIFI_TX_PER_SECOND = 400", "WIFI_TX_PER_SECOND = 500"),
+    ("product attempts not counted", "mac_tx.c", "attempts >= t->run.per_second || ", ""),
+    ("time on the air ignored", "mac_tx.c", " || air > WIFI_TX_AIR_US / WIFI_TX_AIR_UNIT", ""),
+    ("time of this frame ignored", "mac_tx.c", "unsigned attempts = 0, air = air_units(rate, length);",
+     "unsigned attempts = 0, air = 0;"),
+    ("a second one span short", "mac_tx.h", "1000 / WIFI_TX_SPAN_MS + 1", "1000 / WIFI_TX_SPAN_MS"),
+    ("old spans kept", "mac_tx.c", "        t->span[t->span_at] = (wifi_tx_span_t){0};\n", ""),
+    ("long pause wraps", "mac_tx.c", "    t->span_began += passed * WIFI_TX_SPAN_MS;\n", ""),
+    ("every rate as 1 Mbit/s", "mac_tx.c", "    if (!ofdm(rate)) /*", "    rate = 0;\n    if (!ofdm(rate)) /*"),
+    ("part of a symbol left out", "mac_tx.c", "8 * length + bits - 1) / bits", "8 * length) / bits"),
+    ("used-up run renewed", "mac_tx.c", "    if (!t->armed || run_over(t))", "    if (!t->armed)"),
+    ("closed run renewed", "mac_tx.c", "    if (!t->armed || run_over(t))", "    if (run_over(t) && t->armed)"),
+    ("time not renewed", "mac_tx.c", "        return false;\n    t->opened = now(t);\n    t->used_frames = 0;\n    return true;",
+     "        return false;\n    t->used_frames = 0;\n    return true;"),
+    ("attempts not renewed", "mac_tx.c", "    t->used_frames = 0;\n    return true;", "    return true;"),
     ("power cap ignored", "mac_tx.c", "&& power <= t->config.power_cap", ""),
     ("unknown power accepted", "mac_tx.c", "power != WIFI_TX_NO_POWER &&", ""),
     ("power not asked for a repeat", "mac_tx.c", "if (!power_ok(t, s->channel, rate)) {",
@@ -116,16 +132,22 @@ MUTANTS = [
 def killed(tree):
     """The first test that notices, or None."""
     wifi, tests = tree / "targets/s3/wifi", tree / "targets/s3/tests"
-    every = sorted(str(p) for p in wifi.glob("*.c"))
+    # As S3_WIFI and S3_WIFI_SAE in the Makefile.
+    s3 = tree / "targets/s3"
+    every = sorted(str(p) for p in wifi.glob("*.c") if p.stem not in ("manager", "radio", "system"))
+    every += [str(s3 / "crypto" / f"{x}.c") for x in ("bn", "bn_soft", "ec", "ec_map")]
+    every += [str(s3 / "boot/loader/sha256.c")]
     mac = [str(wifi / "mac.c")]
     on = ["-DWIFI_MAC_TRANSMIT=1"]
     programs = (("test_wifi_mac", mac, []), ("test_wifi_tx", mac + [str(wifi / "mac_tx.c")], on),
+                ("test_wifi_air", mac + [str(wifi / "mac_tx.c")], on + ["-DWIFI_TX_PRODUCT=1"]),
                 ("wifi_tx_bridge", every, on))
     for name, sources, extra in programs:
         subprocess.run([CC, *FLAGS, *extra, "-o", str(tree / name), str(tests / f"{name}.c"),
                         *sources], check=True, capture_output=True)
     commands = (("receive model", [tree / "test_wifi_mac"]),
                 ("transmit model", [tree / "test_wifi_tx"]),
+                ("product limits", [tree / "test_wifi_air"]),
                 ("switch check", [sys.executable, "-BS", tests / "wifi_quiet.py", tree]),
                 ("access point", [sys.executable, "-BS", tests / "test_wifi_tx.py",
                                   tree / "wifi_tx_bridge"]))
@@ -147,6 +169,13 @@ def main():
             tree = Path(tmp) / f"m{i}"
             for part in ("wifi", "tests"):
                 (tree / "targets/s3" / part).mkdir(parents=True)
+            for part in ("crypto", "boot/loader", "radio"):
+                shutil.copytree(ROOT / "targets/s3" / part, tree / "targets/s3" / part)
+            for p in (ROOT / "targets/s3").glob("*.h"):
+                shutil.copy(p, tree / "targets/s3")
+            shutil.copy(ROOT / "Makefile", tree)
+            for part in ("components", "sdk"): # for wifi_quiet.py
+                (tree / part).symlink_to(ROOT / part)
             for p in (ROOT / "targets/s3/wifi").glob("*.[ch]"):
                 shutil.copy(p, tree / "targets/s3/wifi")
             for p in (ROOT / "targets/s3/tests").glob("*wifi*"):

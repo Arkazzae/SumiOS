@@ -63,7 +63,7 @@ TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
 TESTS   += $(BUILD)/test_s3_wifi_frames
-TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx
+TESTS   += $(BUILD)/test_s3_wifi_station $(BUILD)/test_s3_wifi_mac $(BUILD)/test_s3_wifi_tx $(BUILD)/test_s3_wifi_air
 TESTS   += $(BUILD)/test_s3_phy $(BUILD)/test_s3_phy_tx $(BUILD)/test_s3_phy_txdata $(BUILD)/test_s3_wifi_radio
 TESTS   += $(BUILD)/test_s3_wifi_radio_tx $(BUILD)/test_s3_wifi_system $(BUILD)/test_s3_wifi_hidden
 ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
@@ -764,6 +764,12 @@ $(BUILD)/test_s3_wifi_tx: targets/s3/tests/test_wifi_tx.c targets/s3/wifi/mac.c 
                           targets/s3/tests/wifi_tx_model.h $(S3_WIFI_HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(S3_WIFI_TX) -o $@ $(filter %.c,$^)
+
+# The same model with the limits of the product.
+$(BUILD)/test_s3_wifi_air: targets/s3/tests/test_wifi_air.c targets/s3/wifi/mac.c targets/s3/wifi/mac_tx.c \
+                           targets/s3/tests/wifi_tx_model.h $(S3_WIFI_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_WIFI_TX) -DWIFI_TX_PRODUCT=1 -o $@ $(filter %.c,$^)
 
 $(BUILD)/wifi_tx_bridge: targets/s3/tests/wifi_tx_bridge.c $(S3_WIFI) $(S3_WIFI_SAE) targets/s3/tests/wifi_tx_model.h \
                          $(S3_WIFI_HEADERS)

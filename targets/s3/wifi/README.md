@@ -299,13 +299,19 @@ Three things must happen before a frame leaves:
    hook, so by default every frame is refused. A cap left at zero means
    0 dBm.
 
-| Limit | Ceiling |
-| --- | --- |
-| Attempts per run, repeats included | 2,000 |
-| Attempts in any 1,000 ms, across runs too | 50 |
-| Length of a run | 10 minutes |
-| Power cap | 8 dBm |
-| Channels | 1 to 13 |
+| Limit | Lab build | Product (`-DWIFI_TX_PRODUCT=1`) |
+| --- | --- | --- |
+| Attempts per run, repeats included | 2,000 | 4,000 |
+| Attempts in any 1,000 ms, across runs too | 50 | 400 |
+| Time on the air in any 1,000 ms | not limited | 200 ms |
+| Length of a run | 10 minutes | 10 seconds |
+| Power cap | 8 dBm | 8 dBm |
+| Channels | 1 to 13 | 1 to 13 |
+
+The product needs a run for as long as Wi-Fi is on, so it renews a short one
+with `wifi_tx_renew`. When nobody renews it, sending ends within 10 seconds.
+The time on the air is worked out from the size and the rate of each attempt:
+at 1 Mbit/s the 200 ms are 16 frames of 1,500 bytes, at 6 Mbit/s 98.
 
 These limits do not count acknowledgements, because the hardware sends
 those by itself. They are bounded in time only: automatic ACK is on

@@ -191,16 +191,75 @@ static bool run_over(const wifi_tx_t *t)
     return t->used_frames >= t->run.frames || now(t) - t->opened >= t->run.milliseconds;
 }
 
+unsigned wifi_tx_airtime(unsigned rate, unsigned length)
+{
+    /* Bits in a symbol of 4 us, by the rate code less 8. */
+    static const uint8_t symbol[8] = {192, 96, 48, 24, 216, 144, 72, 36};
+    if (!ofdm(rate)) /* 192 us of long preamble and header */
+        return 192 + (rate == WIFI_RATE_1M ? 8 * length : rate == WIFI_RATE_2M ? 4 * length :
+                      (length * (rate == WIFI_RATE_5M5 ? 16 : 8) + 10) / 11);
+    /* 20 us of preamble and SIGNAL, 6 us of extension; 22 bits of service and tail. */
+    unsigned bits = symbol[rate & 7];
+    return 26 + (22 + 8 * length + bits - 1) / bits * 4;
+}
+
+#if WIFI_TX_PRODUCT
+/* Bring the spans up to now. */
+static void slide(wifi_tx_t *t)
+{
+    uint32_t passed = (now(t) - t->span_began) / WIFI_TX_SPAN_MS;
+    t->span_began += passed * WIFI_TX_SPAN_MS;
+    for (unsigned i = 0; i < passed && i < WIFI_TX_SPANS; i++) {
+        t->span_at = (t->span_at + 1) % WIFI_TX_SPANS;
+        t->span[t->span_at] = (wifi_tx_span_t){0};
+    }
+}
+
+static unsigned air_units(unsigned rate, unsigned length)
+{
+    return (wifi_tx_airtime(rate, length) + WIFI_TX_AIR_UNIT - 1) / WIFI_TX_AIR_UNIT;
+}
+
+/* No more than run.per_second attempts and WIFI_TX_AIR_US on the air in any
+ * 1000 ms, also across the end of one run and the start of the next. */
+static bool too_fast(wifi_tx_t *t, unsigned rate, unsigned length)
+{
+    slide(t);
+    unsigned attempts = 0, air = air_units(rate, length);
+    for (unsigned i = 0; i < WIFI_TX_SPANS; i++) {
+        attempts += t->span[i].attempts;
+        air += t->span[i].air;
+    }
+    return attempts >= t->run.per_second || air > WIFI_TX_AIR_US / WIFI_TX_AIR_UNIT;
+}
+
+static void note(wifi_tx_t *t, unsigned rate, unsigned length)
+{
+    t->stats.attempts++;
+    t->span[t->span_at].attempts++;
+    t->span[t->span_at].air = (uint16_t)(t->span[t->span_at].air + air_units(rate, length));
+}
+#else
 /* No more than run.per_second attempts in any 1000 ms, also across the
  * end of one run and the start of the next. */
-static bool too_fast(const wifi_tx_t *t)
+static bool too_fast(const wifi_tx_t *t, unsigned rate, unsigned length)
 {
+    (void)rate;
+    (void)length;
     uint32_t all = t->stats.attempts;
     if (all < t->run.per_second)
         return false;
     uint32_t oldest = t->stamp[(all - t->run.per_second) % WIFI_TX_PER_SECOND];
     return now(t) - oldest < 1000;
 }
+
+static void note(wifi_tx_t *t, unsigned rate, unsigned length)
+{
+    (void)rate;
+    (void)length;
+    t->stamp[t->stats.attempts++ % WIFI_TX_PER_SECOND] = now(t);
+}
+#endif
 
 static bool to_group(const uint8_t *frame)
 {
@@ -258,7 +317,7 @@ static void launch(wifi_tx_t *t, unsigned rate)
     t->flying = true;
     t->late = false;
     t->started = now(t);
-    t->stamp[t->stats.attempts++ % WIFI_TX_PER_SECOND] = t->started;
+    note(t, rate, length);
     t->used_frames++;
     s->tries++;
 }
@@ -372,11 +431,11 @@ static void kick(wifi_tx_t *t)
             drop(t, &t->stats.expired);
             continue;
         }
-        if (too_fast(t))
+        unsigned rate = pick_rate(t, s, buffer(t, t->head));
+        if (too_fast(t, rate, s->size + FCS))
             return;
         tune(t, s->channel);
         respond(t, s->respond);
-        unsigned rate = pick_rate(t, s, buffer(t, t->head));
         if (!power_ok(t, s->channel, rate)) {
             drop(t, &t->stats.refused);
             continue;
@@ -411,6 +470,9 @@ bool wifi_tx_start(wifi_tx_t *t, wifi_mac_t *mac, const wifi_tx_config_t *config
         return false;
     *t = (wifi_tx_t){.mac = mac, .config = *config, .desc = desc, .buffers = buffers,
                      .slots = slots, .channel = mac->channel, .window = WINDOW_MIN};
+#if WIFI_TX_PRODUCT
+    t->span_began = now(t);
+#endif
     return true;
 }
 
@@ -426,6 +488,15 @@ bool wifi_tx_arm(wifi_tx_t *t, const wifi_tx_run_t *run)
     t->window = WINDOW_MIN;
     t->armed = true;
     kick(t);
+    return true;
+}
+
+bool wifi_tx_renew(wifi_tx_t *t)
+{
+    if (!t->armed || run_over(t))
+        return false;
+    t->opened = now(t);
+    t->used_frames = 0;
     return true;
 }
 

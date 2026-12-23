@@ -16,6 +16,11 @@
 #ifndef WIFI_MAC_TRANSMIT
 #define WIFI_MAC_TRANSMIT 0
 #endif
+/* A lab build keeps low ceilings. -DWIFI_TX_PRODUCT=1 gives a run those of the
+ * product: more attempts, shorter runs, and a limit on the time on the air. */
+#ifndef WIFI_TX_PRODUCT
+#define WIFI_TX_PRODUCT 0
+#endif
 #if WIFI_MAC_TRANSMIT
 #include "frame.h"
 #include "mac.h"
@@ -29,9 +34,23 @@ enum {
     WIFI_TX_DEADLINE = 60,      /* ms for the hardware to report one attempt */
 
     /* Ceilings for a run. An attempt that is repeated counts again. */
+#if WIFI_TX_PRODUCT
+    WIFI_TX_PER_SECOND = 400,
+    WIFI_TX_PER_RUN = 4000,
+    WIFI_TX_RUN_MS = 10000,
+    /* What the attempts begun in any 1000 ms may take on the air together, also
+     * across runs. Acknowledgements are not in it: the hardware sends them. */
+    WIFI_TX_AIR_US = 200000,
+    /* Both limits for a second are kept in spans of time. The last 21 cover any
+     * 1000 ms, and at most 50 ms more. */
+    WIFI_TX_SPAN_MS = 50,
+    WIFI_TX_SPANS = 1000 / WIFI_TX_SPAN_MS + 1,
+    WIFI_TX_AIR_UNIT = 4,       /* us in one count of wifi_tx_span_t.air */
+#else
     WIFI_TX_PER_SECOND = 50,
     WIFI_TX_PER_RUN = 2000,
     WIFI_TX_RUN_MS = 600000,
+#endif
     WIFI_TX_POWER_CEILING = 32, /* quarter dBm: 8 dBm */
     WIFI_TX_NO_POWER = -1000,   /* the PHY does not vouch for its power */
 };
@@ -86,6 +105,12 @@ typedef struct {
     bool respond;       /* automatic ACK while this frame is sent */
 } wifi_tx_slot_t;
 
+#if WIFI_TX_PRODUCT
+typedef struct {
+    uint16_t attempts, air;
+} wifi_tx_span_t;
+#endif
+
 typedef struct {
     wifi_mac_t *mac;
     wifi_tx_config_t config;
@@ -103,7 +128,13 @@ typedef struct {
     uint32_t started;       /* ms of the attempt in the hardware */
     wifi_tx_run_t run;
     uint32_t opened, used_frames;
+#if WIFI_TX_PRODUCT
+    uint32_t span_began;    /* ms, of the current span */
+    uint8_t span_at;
+    wifi_tx_span_t span[WIFI_TX_SPANS];
+#else
     uint32_t stamp[WIFI_TX_PER_SECOND]; /* times of the last attempts */
+#endif
     wifi_tx_stats_t stats;
 } wifi_tx_t;
 
@@ -118,6 +149,13 @@ bool wifi_tx_start(wifi_tx_t *t, wifi_mac_t *mac, const wifi_tx_config_t *config
 /* Open a run. False if a limit is zero or above its ceiling, a run is
  * open, there is no power hook, or the hardware is stuck. */
 bool wifi_tx_arm(wifi_tx_t *t, const wifi_tx_run_t *run);
+/* Count the attempts and the time of an open run from zero again, so that it
+ * goes on. Frames that wait stay, and so do the limits for a second. False if
+ * no run is open or the open one is used up. */
+bool wifi_tx_renew(wifi_tx_t *t);
+/* What one attempt takes on the air in us, preamble included, `length` with
+ * the FCS. */
+unsigned wifi_tx_airtime(unsigned rate, unsigned length);
 /* Close the run now: take back or wait out the frame in the hardware,
  * drop the rest, turn automatic ACK off. Blocks for one frame at most,
  * about 20 ms. Call it before wifi_mac_stop or wifi_mac_start. */
