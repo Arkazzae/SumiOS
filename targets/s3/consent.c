@@ -233,7 +233,7 @@ bool s3_consent_render(const desktop_t *d)
                                .value = s3_text(l->allowed[i] ? TEXT_CARD_NET_ON : TEXT_CARD_NET_OFF)};
     ui_status_t status = {.battery = d->battery < 0 ? UINT8_MAX : (uint8_t)d->battery};
 #ifdef S3_WIFI
-    status.wifi = s3_wifi_bars();
+    status.wifi = s3_home_bars();
 #endif
     ui_list(&s, &(ui_list_t){.status = status, .title = s3_text(TEXT_CARD_NET), .rows = rows,
                              .count = n, .selected = l->selected - l->top});

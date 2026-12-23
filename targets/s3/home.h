@@ -33,7 +33,8 @@ bool s3_home_change(const shell_settings_t *next); /* Those four. */
 /* Start Wi-Fi on the shell's lists, once the store and the services run. */
 void s3_home_wifi(uint32_t now);
 /* After its turn: pass on what changed. True if the shell has to be drawn. */
-bool s3_home_wifi_step(void);
+bool s3_home_wifi_step(int64_t now);
+uint8_t s3_home_bars(void); /* For the status bar: 1 to 3, or 0. */
 #endif
 /* Tells the shell what the drive says. True when that changed. */
 bool s3_home_drive(void);

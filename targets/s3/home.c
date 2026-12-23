@@ -31,6 +31,7 @@ static link_t links;
 static bool resume;
 #ifdef S3_WIFI
 static bool wifi_runs;
+static uint8_t bars; /* What the status bar shows, 1 to 3, 0 without a network. */
 #endif
 static shell_config_t config = {
     .app = s3_home_app, .version = S3_VERSION, .link = &links, .cover = s3_home_cover,
@@ -210,18 +211,33 @@ void s3_home_wifi(uint32_t now)
     shell.settings.wifi = links.wifi.on;
 }
 
-bool s3_home_wifi_step(void)
+/* The signal of this moment, with the steps of the search's list. A step down
+ * takes 3 dB more, so that a signal on an edge does not redraw the screen. */
+static uint8_t strength(void)
 {
-    static uint8_t bars;
+    s3_wifi_net_t net;
+    if (!s3_wifi_joined(&net))
+        return 0;
+    return net.rssi >= (bars == 3 ? -63 : -60) ? 3 : net.rssi >= (bars >= 2 ? -78 : -75) ? 2 : 1;
+}
+
+uint8_t s3_home_bars(void)
+{
+    return bars;
+}
+
+bool s3_home_wifi_step(int64_t now)
+{
     bool draw = s3_wifi_changed(), refused = s3_wifi_refused(), unsaved = s3_wifi_unsaved();
     if (!shell.config) /* The small launcher runs without the shell. */
         return false;
-    if (draw)
+    if (draw) {
         shell_link(&shell);
-    if (bars != s3_wifi_bars()) {
-        bars = s3_wifi_bars();
-        draw = true;
+        shell_time(&shell, s3_wall_utc(), now); /* The network may have said it. */
     }
+    uint8_t was = bars;
+    bars = strength();
+    draw |= bars != was;
     if (refused)
         s3_home_tell("Wi-Fi", TEXT_NETWORK_REFUSED);
     else if (unsaved)
@@ -640,7 +656,7 @@ void s3_home_render(desktop_t *d)
     restore(d);
     s3_home_facts(d);
 #ifdef S3_WIFI
-    shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, s3_wifi_bars());
+    shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, bars);
 #else
     shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, 0);
 #endif

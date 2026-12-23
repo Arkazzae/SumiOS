@@ -729,7 +729,7 @@ static void wifi(void *context, uint32_t now)
     s3_wifi_system_run(NULL, now);
     if (s3_wifi_line(line))
         send(line);
-    if (s3_home_wifi_step() && s->desktop->view == HOME)
+    if (s3_home_wifi_step(s->desktop->now) && s->desktop->view == HOME)
         redraw(s, now);
 }
 #endif
