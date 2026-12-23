@@ -766,6 +766,7 @@ static void runs(void)
         CHECK(sending());
     }
     CHECK(hw.warmed - warmed >= 58 && hw.warmed - warmed <= 61);
+    CHECK(r.facts.runs >= 3200 && r.facts.runs <= 3700);
 
     /* The system stops turning. Its own polls let the run end, 10 s on. */
     for (unsigned i = 0; i < 85; i++) {
@@ -838,8 +839,10 @@ static void temperature(void)
     CHECK(live(61000));
     CHECK(!sending());
     CHECK(!open());
-    CHECK(live(61000));                    /* the run is over, too */
+    uint32_t runs = r.facts.runs;
+    CHECK(live(61000));                    /* the run is over, too, */
     CHECK(!open());
+    CHECK_EQ(r.facts.runs, runs);          /* and none is opened */
     m.tsens = USUAL - 79;
     CHECK(live(61000));
     CHECK(sending());

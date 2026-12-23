@@ -489,7 +489,7 @@ bool s3_radio_turn(s3_radio_t *r)
     static const wifi_tx_run_t RUN = {WIFI_TX_PER_RUN, WIFI_TX_PER_SECOND, WIFI_TX_RUN_MS};
     if (!r->port.guarded || !r->port.guarded(r->port.context)) {
         wifi_tx_disarm(&m->tx);
-        return !m->tx.broken;
+        return true;
     }
     if (m->tx.armed && now - m->tx.opened < S3_RADIO_RENEW)
         return true;
@@ -501,8 +501,9 @@ bool s3_radio_turn(s3_radio_t *r)
         wifi_tx_disarm(&m->tx);
         wifi_tx_arm(&m->tx, &RUN);
     }
+    r->facts.runs++;
 #endif
-    return !m->tx.broken;
+    return true; /* what broke just now is told on the next turn */
 }
 #endif
 

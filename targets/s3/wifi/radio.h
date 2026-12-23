@@ -111,6 +111,7 @@ typedef struct {
 #if S3_WIFI_TX
     uint8_t path;               /* phy_status_t of the transmit set-up */
     uint8_t release;            /* and of the last release */
+    uint32_t runs;              /* opened or renewed */
 #endif
 } s3_radio_facts_t;
 
