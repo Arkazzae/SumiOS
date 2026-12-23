@@ -63,8 +63,10 @@ typedef struct {
     /* Fills in app `i` of `count`. The strings and the icon stay valid until shell_apps. */
     void (*app)(int i, const char *language, shell_app_t *out);
     uint8_t count; /* At most SHELL_APPS_MAX. */
-    bool radios;   /* Without them the store, and the rows and steps for Wi-Fi and Bluetooth, do not
-                    * appear. */
+    /* What the build can do. Without them their rows, steps and tiles do not appear. */
+    bool wifi, bluetooth;
+    bool store;  /* The store of apps on the network. */
+    bool portal; /* The portal over Wi-Fi. link_t has the one over USB. */
     const char *version;
     const link_t *link;
     const live_play_t *play; /* Or NULL. */

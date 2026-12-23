@@ -264,8 +264,8 @@ static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
     switch (i) {
     case 0:
         return switch_row(it, ROW_AUTOMATIC, say(sh, TEXT_AUTOMATIC), sh->settings.automatic);
-    case 1: /* Without radios only a cable brings the time, so it can always be typed in. */
-        if (sh->config->radios && sh->settings.automatic) {
+    case 1: /* Without Wi-Fi only a cable brings the time, so it can always be typed in. */
+        if (sh->config->wifi && sh->settings.automatic) {
             fill(it, KIND_ACTION, ROW_SYNC, 0, say(sh, TEXT_SYNC_NOW));
             it->row.value = synced(sh, it->value, sizeof it->value, at);
         } else {
@@ -498,14 +498,15 @@ static bool main_row(const shell_t *sh, int what)
     const link_t *link = sh->config->link;
     switch (what) {
     case ROW_WIFI:
+        return sh->config->wifi;
     case ROW_BLUETOOTH:
-        return sh->config->radios;
+        return sh->config->bluetooth;
     case ROW_INTERNET:
         return link->internet;
     case ROW_UPDATE:
         return !link->fixed_firmware || link->card_update;
     case ROW_PORTAL:
-        return (sh->config->radios && !link->fixed_firmware) || link->usb_portal;
+        return (sh->config->portal && !link->fixed_firmware) || link->usb_portal;
     case ROW_DRIVE:
         return link->drive.available;
     }

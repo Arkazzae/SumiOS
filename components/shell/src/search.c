@@ -16,18 +16,18 @@ static int main_rows(const shell_t *sh)
 int item_count(const shell_t *sh)
 {
     return sh->cities ? CITY_COUNT
-                      : sh->apps + (sh->games > 0) + sh->config->radios + 1 + main_rows(sh);
+                      : sh->apps + (sh->games > 0) + sh->config->store + 1 + main_rows(sh);
 }
 
 /* The item found at place `i` of everything there is to find: the apps in the order of the
  * launcher with the games after their tile, Store, Settings and the rows of settings. */
 static int item_at(const shell_t *sh, int i)
 {
-    int tiles = sh->apps + (sh->games > 0) + sh->config->radios;
+    int tiles = sh->apps + (sh->games > 0) + sh->config->store;
     if (sh->cities)
         return i;
     if (i < tiles) {
-        if (sh->config->radios && i == tiles - 1)
+        if (sh->config->store && i == tiles - 1)
             return SHELL_TILE_STORE;
         if (sh->games && i >= sh->games_at && i-- == sh->games_at)
             return SHELL_TILE_GAMES;

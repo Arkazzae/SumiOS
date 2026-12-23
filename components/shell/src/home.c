@@ -224,7 +224,7 @@ bool home_key(shell_t *sh, os_key_t key, int64_t now)
                 return true;
             }
         }
-        if (sh->config->radios)
+        if (sh->config->store)
             choose_entry(sh, SHELL_TILE_STORE);
         return true;
     }

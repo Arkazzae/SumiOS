@@ -28,7 +28,7 @@ static bool last_error(char id[LIVE_ID], char report[SHELL_REPORT])
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 4, false, "0.1.0", &link, &playing, NULL, NULL, last_error};
+static shell_config_t config = {app, 4, false, false, false, false, "0.1.0", &link, &playing, NULL, NULL, last_error};
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 
 static void press(shell_t *sh, uint16_t code)
@@ -223,8 +223,84 @@ static void device_rows(const char *language)
     CHECK_EQ(items(&sh, PAGE_DEVICE), 6);
 }
 
+/* Each of the four stands alone: its rows, steps and tiles come with it and with nothing else. */
+static void flags(void)
+{
+    static const shell_settings_t set_up = {
+        "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
+    for (int i = 0; i < 32; i++) {
+        bool wifi = i & 1, bluetooth = i & 2, store = i & 4, portal = i & 8, cable = i & 16;
+        shell_t sh;
+        link = (link_t){.flash_free = 2112, .card_free = LINK_NO_CARD};
+        link.wifi.on = link.bluetooth.on = true;
+        link.wifi.connected = link.bluetooth.connected = -1;
+        config.wifi = wifi;
+        config.bluetooth = bluetooth;
+        config.store = store;
+        config.portal = portal;
+        link.fixed_firmware = link.card_update = link.usb_portal = cable;
+        shell_start(&sh, &config, &set_up);
+        press(&sh, OS_KEY_RIGHT);
+        press(&sh, OS_KEY_LEFT);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(sh.screen, SHELL_SETTINGS); /* Still the last tile. */
+        unsigned there = 0;
+        item_t it;
+        for (int k = 0; item(&sh, PAGE_MAIN, k, &it, 0); k++)
+            there |= 1u << it.what;
+        CHECK_EQ(there >> ROW_WIFI & 1, wifi);
+        CHECK_EQ(there >> ROW_BLUETOOTH & 1, bluetooth);
+        CHECK_EQ(there >> ROW_PORTAL & 1, portal || cable);
+        CHECK(there >> ROW_UPDATE & 1 && there >> ROW_TIME & 1);
+        press(&sh, OS_KEY_ESC);
+        press(&sh, OS_KEY_LEFT);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(sh.screen == SHELL_STORE, store);
+        CHECK_EQ(asked(&sh), store ? (int)LINK_STORE_LOOK : -1);
+
+        /* The search finds each by its name, and Wi-Fi opens on its page. */
+        static const struct {
+            const char *word;
+            int bit;
+        } words[] = {{"bluetooth", 2}, {"store", 4}, {"wi-fi", 1}};
+        for (int k = 0; k < 3; k++) {
+            shell_start(&sh, &config, &set_up);
+            for (const char *c = words[k].word; *c; c++)
+                press(&sh, (uint16_t)*c);
+            CHECK_EQ(sh.found_count > 0, (i & words[k].bit) != 0);
+        }
+        if (wifi) {
+            press(&sh, OS_KEY_ENTER);
+            CHECK_EQ(page(&sh), PAGE_WIFI);
+            press(&sh, OS_KEY_ENTER);
+            CHECK_EQ(asked(&sh), LINK_WIFI);
+        }
+
+        /* The network brings the time only over Wi-Fi. */
+        shell_start(&sh, &config, &set_up);
+        for (const char *c = "time"; *c; c++)
+            press(&sh, (uint16_t)*c);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(page(&sh), PAGE_TIME);
+        press(&sh, OS_KEY_DOWN);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(asked(&sh), wifi ? (int)LINK_SYNC : -1);
+        CHECK_EQ(sh.edit, wifi ? EDIT_NONE : EDIT_CLOCK);
+
+        /* So does the step of the first start. */
+        shell_settings_t s = set_up;
+        s.done = false;
+        shell_start(&sh, &config, &s);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(sh.step, wifi ? STEP_NETWORKS : STEP_CLOCK);
+        CHECK_EQ(asked(&sh), wifi ? (int)LINK_SCAN : -1);
+    }
+    config.wifi = config.bluetooth = config.store = config.portal = false;
+}
+
 int main(void)
 {
+    flags();
     device_rows("en");
     device_rows("pl");
     TEST_END();

@@ -33,7 +33,7 @@ static void app(int i, const char *language, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 11, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
+static shell_config_t config = {app, 11, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
 static const shell_settings_t set_up = {
     "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
@@ -104,7 +104,7 @@ static void radios(bool on)
     link = (link_t){.flash_free = 2112, .card_free = LINK_NO_CARD};
     link.wifi.on = link.bluetooth.on = on;
     link.wifi.connected = link.bluetooth.connected = -1;
-    config.radios = on;
+    config.wifi = config.bluetooth = config.store = config.portal = on;
 }
 
 static void start_with(shell_t *sh, const shell_settings_t *settings)
@@ -1814,7 +1814,10 @@ static void random_keys(void)
             shell_settings_t again = sh.settings;
             again.done = rnd(2);
             setups += !again.done;
-            config.radios = rnd(4);
+            config.wifi = rnd(4);
+            config.bluetooth = rnd(4);
+            config.store = rnd(4);
+            config.portal = rnd(4);
             link.fixed_firmware = rnd(2);
             link.card_update = link.usb_portal = link.fixed_firmware && rnd(4);
             start_with(&sh, &again);
@@ -1870,7 +1873,7 @@ static void random_keys(void)
     playing = (live_play_t){0};
     printf("%d random frames, %d first starts\n", frames, setups);
     CHECK(frames > 3000);
-    config.radios = true;
+    config.wifi = config.bluetooth = config.store = config.portal = true;
     config.error = NULL;
     failed = link.fixed_firmware = link.card_update = link.usb_portal = false;
     link.update = (link_update_t){0};
@@ -2242,7 +2245,7 @@ static void drive_rows(void)
             CHECK_EQ(sh.screen, SHELL_LAUNCHER);
         }
     }
-    config.radios = true;
+    config.wifi = config.bluetooth = config.store = config.portal = true;
 }
 
 /* The row after the radios asks the system for its view and stays selected. Only where the system
@@ -2275,7 +2278,7 @@ static void internet_row(void)
         CHECK(!there || (sh.screen == SHELL_SETTINGS && row(&sh) == 2 * radio));
     }
     link.internet = false;
-    config.radios = true;
+    config.wifi = config.bluetooth = config.store = config.portal = true;
 }
 
 /* Cards of views the system no longer has do no harm: down opens nothing, and they can go. */

@@ -16,7 +16,7 @@ static int language_row(const shell_t *sh)
 static int guess(const shell_t *sh)
 {
     const char *country = sh->config->link->wifi.country;
-    int city = sh->config->radios && country[0] ? city_of_country(country) : -1;
+    int city = sh->config->wifi && country[0] ? city_of_country(country) : -1;
     if (city < 0)
         city = city_of_country(say(sh, TEXT_COUNTRY));
     return city < 0 ? sh->settings.city : city;
@@ -60,7 +60,7 @@ void setup_next(shell_t *sh)
     case STEP_LANGUAGE:
         /* A time typed before the zone is asked is in the zone of the language. */
         sh->settings.city = (uint8_t)guess(sh);
-        enter(sh, sh->config->radios ? STEP_NETWORKS : STEP_CLOCK);
+        enter(sh, sh->config->wifi ? STEP_NETWORKS : STEP_CLOCK);
         break;
     case STEP_NETWORKS:
         enter(sh, STEP_CLOCK);
@@ -90,7 +90,7 @@ void setup_back(shell_t *sh)
         enter(sh, STEP_NETWORKS);
         break;
     case STEP_CLOCK:
-        enter(sh, sh->config->radios ? STEP_NETWORKS : STEP_LANGUAGE);
+        enter(sh, sh->config->wifi ? STEP_NETWORKS : STEP_LANGUAGE);
         break;
     case STEP_ZONE:
         enter(sh, sh->clock_typed ? STEP_CLOCK : STEP_NETWORKS);

@@ -54,8 +54,8 @@ ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon, const char *
 
 int row_count(const shell_t *sh)
 {
-    return sh->group ? sh->games + sh->config->radios
-                     : sh->apps - (sh->games ? sh->games - 1 : 0) + 1 + sh->config->radios;
+    return sh->group ? sh->games + sh->config->store
+                     : sh->apps - (sh->games ? sh->games - 1 : 0) + 1 + sh->config->store;
 }
 
 int row_entry(const shell_t *sh, int place)
@@ -64,7 +64,7 @@ int row_entry(const shell_t *sh, int place)
         return place < sh->games ? sh->order[sh->games_at + place] : SHELL_TILE_STORE;
     if (place == row_count(sh) - 1)
         return SHELL_TILE_SETTINGS;
-    if (place == row_count(sh) - 2 && sh->config->radios)
+    if (place == row_count(sh) - 2 && sh->config->store)
         return SHELL_TILE_STORE;
     if (sh->games && place >= sh->games_at) {
         if (place == sh->games_at)

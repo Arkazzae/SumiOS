@@ -45,7 +45,7 @@ enum {
     ROW_LANGUAGE,
     ROW_DEVICE,
     ROW_UPDATE,
-    ROW_PORTAL, /* Hides with the radios as the first two do. */
+    ROW_PORTAL, /* Hides without a portal, as the first two do without their radio. */
     ROW_DRIVE,  /* Only where the card can be given away. */
     ROWS_MAIN,
     ROW_WIFI_SWITCH = ROWS_MAIN,

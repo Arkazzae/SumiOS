@@ -30,7 +30,7 @@ static void app(int i, const char *language, shell_app_t *out)
 }
 
 static link_t link;
-static shell_config_t config = {app, 0, true, "0.1.0", &link, NULL, NULL, NULL, NULL};
+static shell_config_t config = {app, 0, true, true, true, true, "0.1.0", &link, NULL, NULL, NULL, NULL};
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 static uint32_t seed = 1;
 
@@ -142,7 +142,7 @@ static int compare(const void *pa, const void *pb)
 typedef struct {
     int sorted[SHELL_APPS_MAX];
     int row[SHELL_APPS_MAX + 2], n;   /* The main row. */
-    int games[SHELL_APPS_MAX + 1], g; /* The games of the tile, none without it, then Store. */
+    int games[SHELL_APPS_MAX + 1], g; /* The games of the tile, none without it, then Store if there is one. */
     int tile;                         /* The place of the tile in the row. */
 } rows_t;
 
@@ -165,7 +165,8 @@ static void model_rows(rows_t *m)
             m->row[m->n++] = i;
         }
     }
-    m->row[m->n++] = SHELL_TILE_STORE;
+    if (config.store)
+        m->row[m->n++] = SHELL_TILE_STORE;
     m->row[m->n++] = SHELL_TILE_SETTINGS;
     m->games[m->g] = SHELL_TILE_STORE;
 }
@@ -468,7 +469,7 @@ typedef struct {
 
 static const int *view(const model_t *s, int *n)
 {
-    *n = s->group ? s->m.g + 1 : s->m.n;
+    *n = s->group ? s->m.g + config.store : s->m.n;
     return s->group ? s->m.games : s->m.row;
 }
 
@@ -621,7 +622,7 @@ static void random_steps(const char *language)
     lang = language;
     listed = 0;
     start(&sh, 0);
-    model_t s = {.screen = SHELL_HOME, .held = "#store"};
+    model_t s = {.screen = SHELL_HOME, .held = config.store ? "#store" : "#settings"};
     model_rows(&s.m);
     int failures = test_failures, under[3] = {0}, found = 0;
     for (int i = 0; i < 20000 && test_failures == failures; i++) {
@@ -822,5 +823,7 @@ int main(void)
     moving();
     random_steps("en");
     random_steps("pl");
+    config.store = false; /* Settings right after the apps, and only games in the group. */
+    random_steps("en");
     TEST_END();
 }

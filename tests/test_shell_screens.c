@@ -76,7 +76,7 @@ static void app(int i, const char *l, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 7, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
+static shell_config_t config = {app, 7, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
 static uint8_t face; /* The look of home for start. */
 
 static void press(shell_t *sh, uint16_t code, int64_t now)
@@ -347,6 +347,93 @@ static void own_device(void)
     shell_link(&sh);
     moment("device-motion-failed", &sh);
     config.version = "0.1.0";
+}
+
+/* A device whose only radio is Wi-Fi, without the store and with the portal over USB alone: every
+ * screen that Wi-Fi brings, from the first start to a network that is forgotten. */
+static void wifi_alone(void)
+{
+    shell_t sh;
+    config.bluetooth = config.store = config.portal = false;
+    list = games;
+    config.count = 8;
+    start(&sh, false);
+    link.fixed_firmware = link.card_update = link.usb_portal = link.no_weather = true;
+    link.internet = link.drive.available = true;
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("wifi-first-looking", &sh);
+    link.wifi.near_count = 3;
+    link.wifi.near[0] = (link_network_t){name(say("Home", "Dom")), 3, true};
+    link.wifi.near[1] = (link_network_t){name(say("Neighbours", "Sąsiedzi")), 2, true};
+    link.wifi.near[2] = (link_network_t){name(say("Café", "Kawiarnia")), 1, false};
+    shell_link(&sh);
+    moment("wifi-first-networks", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    type(&sh, say("colorful fish", "kolorowe rybki"));
+    press(&sh, OS_KEY_ENTER, 0);
+    link.wifi.state = LINK_CONNECTING;
+    shell_link(&sh);
+    moment("wifi-first-joining", &sh);
+    link.wifi.state = LINK_ONLINE;
+    link.wifi.known_count = 1;
+    link.wifi.known[0] = link.wifi.near[0].name;
+    link.wifi.connected = 0;
+    shell_link(&sh);
+    shell_status(&sh, 78, 2);
+    moment("wifi-first-zone", &sh);
+    shell_time(&sh, NOW_UTC, walk); /* The network has answered. */
+    moment("wifi-first-zone-synced", &sh);
+    times(&sh, OS_KEY_ENTER, 2);
+    moment("wifi-home", &sh);
+
+    /* The launcher ends with Settings: no store before it. */
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    moment("wifi-launcher", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("wifi-settings", &sh);
+    times(&sh, OS_KEY_DOWN, 30);
+    moment("wifi-settings-end", &sh);
+    times(&sh, OS_KEY_UP, 30);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("wifi-page", &sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("wifi-forget", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    shell_link(&sh);
+    moment("wifi-add", &sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    type(&sh, say("not this one", "inne haslo"));
+    press(&sh, OS_KEY_ENTER, 0);
+    link.wifi.state = LINK_FAILED;
+    link.wifi.reason = LINK_WRONG_PASSWORD;
+    link.wifi.connected = -1;
+    shell_link(&sh);
+    shell_status(&sh, 78, 0);
+    moment("wifi-wrong-password", &sh);
+    times(&sh, OS_KEY_ESC, 2);
+    times(&sh, OS_KEY_UP, 30);
+    press(&sh, OS_KEY_ENTER, 0);
+    link.wifi.on = false;
+    link.wifi.state = LINK_OFF;
+    shell_link(&sh);
+    moment("wifi-off", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    moment("wifi-settings-off", &sh);
+
+    /* The time page, with the clock the network has set. */
+    shell_go_home(&sh);
+    link.synced = (NOW_UTC / MINUTE - 2) * 60;
+    type(&sh, say("time", "czas"));
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("wifi-time", &sh);
+    list = apps;
+    config.count = 7;
+    config.bluetooth = config.store = config.portal = true;
 }
 
 /* Names from the air as they come: cut with an ellipsis, a zero shown as a box, broken UTF-8. */
@@ -1051,7 +1138,7 @@ static void drive(void)
     link_request_t r;
     char full[48];
     /* Without radios it follows what is left of the page, as on a build with one firmware. */
-    config.radios = false;
+    config.wifi = config.bluetooth = config.store = config.portal = false;
     start(&sh, true);
     link.fixed_firmware = link.drive.available = true;
     shell_status(&sh, 78, 0);
@@ -1061,7 +1148,7 @@ static void drive(void)
     CHECK_EQ(sh.edit, 7);
     press(&sh, OS_KEY_ESC, 0);
     moment("drive-row-alone", &sh);
-    config.radios = true;
+    config.wifi = config.bluetooth = config.store = config.portal = true;
 
     start(&sh, true);
     link.drive.available = true;
@@ -1301,6 +1388,7 @@ int main(void)
         settings();
         update_page();
         own_device();
+        wifi_alone();
         portal();
         usb_portal();
         drive();

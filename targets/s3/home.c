@@ -35,8 +35,8 @@ static bool wifi_runs;
 static shell_config_t config = {
     .app = s3_home_app, .version = S3_VERSION, .link = &links, .cover = s3_home_cover,
     .played = s3_home_time, .error = s3_home_crash,
-#ifdef S3_WIFI_SHOWN /* Also shows the store, Bluetooth and the Portal: for the lab. */
-    .radios = true,
+#ifdef S3_WIFI_SHOWN
+    .wifi = true, /* Alone: nothing answers for Bluetooth, the store and the Portal over Wi-Fi. */
 #endif
 };
 _Static_assert(SHELL_COVER_BYTES <= sizeof ((s3_home_frame_t *)0)->pictures,
