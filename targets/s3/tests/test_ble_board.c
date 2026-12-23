@@ -3,6 +3,7 @@
 #include "test.h"
 #include "../ble/board.h"
 #include <string.h>
+#include <unistd.h>
 
 enum { BB_CFG = 0x6002600Cu, RX_CONTROL = 0x60033084u, SYSCLK = 0x600C0060u, CPU_PERIOD = 0x600C0010u };
 
@@ -335,6 +336,7 @@ static void test_stop_in_a_start(void)
 
 int main(void)
 {
+    alarm(60); /* a fiber that nobody ends must fail the test, not hang it */
     test_empty();
     test_data();
     test_start();
