@@ -115,7 +115,8 @@ MUTANTS = [
     ("a name with an end in it", "join.c", " || memchr(name, 0, size) ||", " ||"),
     ("joining twice", "join.c", "    if (vs_link.state != VS_APART || !size", "    if (!size"),
     ("leaving looks like being sent away", "join.c", "    leaving = true;\n", ""),
-    ("leaving is remembered", "join.c", "        vs_link.reason = e->reason;\n        leaving = false;\n", "        vs_link.reason = e->reason;\n"),
+    ("leaving is remembered", "join.c", "            vs_link.rssi = e->rssi;\n        leaving = false;\n",
+     "            vs_link.rssi = e->rssi;\n"),
     ("a wrong password is bad luck", "join.c", "    case WIFI_REASON_HANDSHAKE_TIMEOUT:\n", ""),
     ("TKIP is bad luck", "join.c", "    if (wpa_facts.weak != weak)\n        return VS_SECURITY;\n", ""),
 ]
