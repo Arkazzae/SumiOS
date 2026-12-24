@@ -1,12 +1,12 @@
 name: Apps list
 
-# Devices install only the packages that updates/sumios-apps.list names. When sumios.json changes on
-# main, the list is signed again with the next number and committed. With the same packages nothing
-# is signed. If that fails, the usual mail about a failed run says so.
+# Devices install only the packages that updates/sumios-apps.list names. When sumios.json or
+# updates/withdrawn.txt changes on main, the list is signed again with the next number and committed.
+# If its lines stay the same, nothing is signed. If that fails, the usual mail about a failed run says so.
 on:
   push:
     branches: [main]
-    paths: [sumios.json]
+    paths: [sumios.json, updates/withdrawn.txt]
   workflow_dispatch:
 
 permissions:
@@ -31,28 +31,48 @@ jobs:
           filter: blob:none
       - name: Check the packages and the list that is there
         id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
           python3 tools/apps/publish.py --check
           "$RUNNER_TEMP/py/bin/python" tools/release/apps_list.py --published
-          if test -e updates/sumios-apps.list && python3 tools/release/apps_list.py --check updates/sumios-apps.list; then
-            echo "sign=no" >> "$GITHUB_OUTPUT"
-          else
-            echo "sign=yes" >> "$GITHUB_OUTPUT"
+          # The first list keeps the versions of the newest release that has a sumios.json. One with
+          # the sumios.json of today adds nothing, so then it is the release before that one.
+          since=
+          if ! test -e updates/sumios-apps.list; then
+            tags=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName')
+            for tag in $tags; do
+              git cat-file -e "refs/tags/$tag:sumios.json" || continue
+              since=${since:-$tag}
+              if ! git diff --quiet "refs/tags/$tag" HEAD -- sumios.json; then since=$tag; break; fi
+            done
           fi
+          echo "since=$since" >> "$GITHUB_OUTPUT"
+          # Without the key this only looks: 0 is a right list, 3 one to sign, the rest a mistake.
+          status=0
+          "$RUNNER_TEMP/py/bin/python" tools/release/apps_list.py --update updates/sumios-apps.list \
+            ${since:+--since "$since"} || status=$?
+          case $status in
+            0) echo "sign=no" >> "$GITHUB_OUTPUT" ;;
+            3) echo "sign=yes" >> "$GITHUB_OUTPUT" ;;
+            *) exit $status ;;
+          esac
       - name: Sign the list
         if: steps.before.outputs.sign == 'yes'
         env:
           KEY: ${{ secrets.SUMIOS_SIGNING_KEY }}
           SUMIOS_KEY_PASSPHRASE: ${{ secrets.SUMIOS_SIGNING_PASSPHRASE }}
+          SINCE: ${{ steps.before.outputs.since }}
         run: |
           umask 077
           trap 'rm -f "$RUNNER_TEMP/daily.pem"' EXIT
           printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
           "$RUNNER_TEMP/py/bin/python" tools/release/apps_list.py --update updates/sumios-apps.list \
-            --key "$RUNNER_TEMP/daily.pem"
-      # If main moved meanwhile, the list goes on top and is checked again there. If sumios.json
-      # moved, this list is old already, and the push that changed it has a run of its own.
+            --key "$RUNNER_TEMP/daily.pem" ${SINCE:+--since "$SINCE"}
+      # If main moved meanwhile, the list goes on top and is checked again there. If what
+      # it is made from moved, it is old already, and the push that changed that has its own run.
       - name: Check and commit it
         if: steps.before.outputs.sign == 'yes'
         run: |
@@ -68,8 +88,8 @@ jobs:
             "$RUNNER_TEMP/py/bin/python" tools/release/apps_list.py --published
             if git push origin HEAD:main; then exit 0; fi
             git fetch origin main
-            if ! git diff --quiet "$base" FETCH_HEAD -- sumios.json; then
-              echo "::notice::sumios.json changed meanwhile. The run for that change signs the list."
+            if ! git diff --quiet "$base" FETCH_HEAD -- sumios.json updates/withdrawn.txt; then
+              echo "::notice::The packages changed meanwhile. The run for that change signs the list."
               exit 0
             fi
             git rebase FETCH_HEAD

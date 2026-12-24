@@ -9,7 +9,9 @@ import importlib.util
 import io
 import json
 import os
+import random
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -43,8 +45,10 @@ class Format(unittest.TestCase):
 
     def test_every_published_version(self):
         index = json.loads((ROOT / "sumios.json").read_text())
-        versions = sum(len(app["versions"]) for app in index["apps"])
-        windows = sum("portal" in version for app in index["apps"] for version in app["versions"])
+        every = [version for app in index["apps"] for version in app["versions"]]
+        versions = sum(version["api"] >= 4 for version in every)
+        windows = sum("portal" in version for version in every if version["api"] >= 4)
+        self.assertLess(versions, len(every))
         self.assertEqual(len(self.entries), versions + windows)
         self.assertTrue(self.data.startswith(b"sumios-apps 1 5\napp calculator "))
         self.assertEqual(self.data.count(b"\n"), versions + windows + 1)
@@ -93,6 +97,98 @@ class Format(unittest.TestCase):
                 apps_list.render(self.entries + [twin], 5)
 
 
+class Order(unittest.TestCase):
+    """compare() against the device's catalog_compare, built from its source."""
+
+    def test_as_the_device(self):
+        versions = ["1.0.0-alpha.2", "1.0.0-alpha.9", "1.0.0-alpha.10", "1.0.0-alpha", "1.0.0-beta.1",
+                    "1.0.0-rc.1", "1.0.0", "1.0", "1", "1.0.1", "1.00.1", "1.9.2", "1.10.0", "10.0.0",
+                    "1.0.0-alpha.02", "1.0.0-", "1.0.0-a1b", "1.0.0-a1", "x", "-1", "1..0", "2.0.0-rc.1"]
+        chance = random.Random(8)
+        versions += ["".join(chance.choice("0019.-aZ") for _ in range(chance.randint(1, 15)))
+                     for _ in range(150)]
+        pairs = [(a, b) for a in versions for b in versions]
+        with tempfile.TemporaryDirectory() as work:
+            main = Path(work) / "main.c"
+            main.write_text('#include <stdio.h>\n#include "system/catalog.h"\n'
+                            "int main(void) { char a[16], b[16];\n"
+                            'while (scanf("%15s %15s", a, b) == 2)'
+                            ' printf("%d\\n", catalog_compare(a, b));\nreturn 0; }\n')
+            subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=c17", "-Isdk",
+                            "-Isdk/include", "-Icomponents/system/include", "-Icomponents/gfx/include",
+                            "-o", Path(work) / "main", main, "components/system/src/catalog.c"],
+                           cwd=ROOT, check=True)
+            said = subprocess.run([Path(work) / "main"], input="".join(f"{a} {b}\n" for a, b in pairs),
+                                  capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(len(said), len(pairs))
+        for (a, b), order in zip(pairs, map(int, said)):
+            self.assertEqual(apps_list.compare(a, b), (order > 0) - (order < 0), (a, b))
+
+
+class Lineup(unittest.TestCase):
+    """Which superseded versions stay."""
+
+    @staticmethod
+    def app(ident, version, kind="app"):
+        sha = hashlib.sha256(f"{kind} {ident} {version}".encode()).hexdigest()
+        return (kind, ident, version, 1000, sha)
+
+    def names(self, entries, kind="app"):
+        return [" ".join(e[1:3]) for e in entries if e[0] == kind]
+
+    def test_newest_two_stay(self):
+        before = [self.app("level", v) for v in ("1.9.0", "1.10.0", "1.10.0-rc.1", "1.2.0")]
+        now = [self.app("level", "2.0.0")]
+        found = apps_list.lineup(now, before)
+        self.assertEqual(self.names(found), ["level 1.10.0", "level 1.10.0-rc.1", "level 2.0.0"])
+        self.assertEqual(apps_list.lineup(now, found), found)
+        # One that sumios.json no longer has at all, too.
+        self.assertEqual(self.names(apps_list.lineup([], [self.app("level", "1.0.0")])),
+                         ["level 1.0.0"])
+
+    def test_windows_go_with_their_version(self):
+        before = [self.app("radio", v, kind) for v in ("1.0.0", "1.1.0", "1.2.0")
+                  for kind in ("app", "portal")]
+        found = apps_list.lineup([self.app("radio", "1.3.0")], before)
+        self.assertEqual(self.names(found), ["radio 1.1.0", "radio 1.2.0", "radio 1.3.0"])
+        self.assertEqual(self.names(found, "portal"), ["radio 1.1.0", "radio 1.2.0"])
+        found = apps_list.lineup([], before, {("radio", "1.2.0")})
+        self.assertEqual(self.names(found, "portal"), ["radio 1.0.0", "radio 1.1.0"])
+
+    def test_a_published_version_never_changes(self):
+        now = [self.app("level", "1.0.0")]
+        for before in ([now[0][:4] + ("ab" * 32,)], now + [self.app("level", "1.0.0", "portal")]):
+            with self.subTest(before), self.assertRaisesRegex(ValueError, "never changes"):
+                apps_list.lineup(now, before)
+
+    def test_size(self):
+        def ids(n):
+            return [f"app-{i:03d}-abcdefg" for i in range(n)]
+
+        def count(n, *versions):
+            now = [self.app(i, "3.0.0") for i in ids(n)]
+            found = apps_list.lineup(now, [self.app(i, v) for i in ids(n) for v in versions])
+            self.assertEqual(apps_list.lineup(now, found), found)
+            size = len(apps_list.text_of(found, 0xffffffff))
+            self.assertTrue(set(now) <= set(found))
+            return size, [sum(e[2] == v for e in found) for v in versions]
+        line = len("app app-000-abcdefg 3.0.0 1000 ") + 65
+        room = (apps_list.MAX - len("sumios-apps 1 4294967295\n")) // line
+        # Every second one goes before a first one does, and no more than has to.
+        self.assertEqual(count(30, "1.0.0", "2.0.0")[1], [room - 60, 30])
+        self.assertEqual(count(room // 2, "1.0.0", "2.0.0")[1], [room % 2, room // 2])
+        self.assertEqual(count(room - 5, "1.0.0", "2.0.0")[1], [0, 5])
+        self.assertEqual(count(room, "1.0.0", "2.0.0")[1], [0, 0])
+        with self.assertRaisesRegex(ValueError, "a device keeps"):
+            apps_list.render(apps_list.lineup([self.app(i, "3.0.0") for i in ids(room + 1)], []), 1)
+        # These have exactly the most bytes with a number of one digit. The last line goes at once,
+        # not when the number gets longer.
+        now = [self.app(i, "3.0.0") for i in ids(room)]
+        full = now + [("app", "zz", "3.0.0", 1, "ab" * 32)]
+        self.assertEqual(len(apps_list.render(full, 9)), apps_list.MAX)
+        self.assertEqual(apps_list.lineup(now, full), now)
+
+
 class Files(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp(prefix="apps-list-"))
@@ -110,9 +206,16 @@ class Files(unittest.TestCase):
         self.out.write_bytes(b"\n".join(lines[:1] + lines[2:]))
         self.assertEqual(quiet(["--check", str(self.out)]), 1)
         self.assertEqual(apps_list.check(self.out)[0][:9], "missing: ")
-        self.out.write_bytes(apps_list.render(apps_list.from_index() + [
-            ("app", "zzz", "1.0.0", 1, "ef" * 32)], 3))
-        self.assertTrue(apps_list.check(self.out)[0].startswith("not in sumios.json"))
+        old = [("app", "zzz", f"1.0.{i}", 1, f"{i}" * 64) for i in range(3)]
+        for extra, problem in ((old[:2], None), (old, "more than 2 superseded: zzz"),
+                               ([("portal", "zzz", "1.0.0", 1, "ef" * 32)], "not in sumios.json"),
+                               ([("portal", *apps_list.from_index()[0][1:3], 1, "ef" * 32)],
+                                "not in sumios.json")):
+            self.out.write_bytes(apps_list.render(apps_list.from_index() + extra, 3))
+            with self.subTest(problem):
+                found = apps_list.check(self.out)
+                self.assertEqual(len(found), int(problem is not None), found)
+                self.assertTrue(not problem or found[0].startswith(problem), found)
         self.out.write_bytes(b"{}")
         self.assertEqual(quiet(["--check", str(self.out)]), 1)
 
@@ -139,7 +242,7 @@ class Files(unittest.TestCase):
         store.mkdir(parents=True)
         (store / "1.0.0.app").write_bytes(b"x" * 10)
         index = {"format": 1, "apps": [{"id": "level", "versions": [
-            {"version": "1.0.0", "size": 10, "sha256": "00" * 32,
+            {"version": "1.0.0", "api": 4, "size": 10, "sha256": "00" * 32,
              "file": "store/level/1.0.0.app"}]}]}
         (self.folder / "sumios.json").write_text(json.dumps(index))
         with self.assertRaises(ValueError):
@@ -222,6 +325,8 @@ class Repository(unittest.TestCase):
     def publish(self, ident, version, window=False, at=None):
         """Writes a package and sumios.json, which has one version of each app."""
         root = at or self.root
+        for old in (root / f"store/{ident}").glob("*"):  # As publish.py does.
+            old.unlink()
 
         def file(name):
             data = f"{ident} {version} {name}".encode()
@@ -230,10 +335,18 @@ class Repository(unittest.TestCase):
             path.write_bytes(data)
             return {"file": str(path.relative_to(root)), "size": len(data),
                     "sha256": hashlib.sha256(data).hexdigest()}
-        self.versions[ident] = {"version": version, **file("app"),
+        self.versions[ident] = {"version": version, "api": 4, **file("app"),
                                 **({"portal": file("portal")} if window else {})}
-        (root / "sumios.json").write_text(json.dumps({"format": 1, "apps": [
+        self.write_index(root)
+
+    def write_index(self, root=None):
+        ((root or self.root) / "sumios.json").write_text(json.dumps({"format": 1, "apps": [
             {"id": i, "versions": [v]} for i, v in sorted(self.versions.items())]}))
+
+    def withdraw(self, text):
+        path = self.root / apps_list.WITHDRAWN
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
 
     def entries(self):
         return apps_list.from_index(self.root / "sumios.json", self.root)
@@ -332,9 +445,20 @@ class Signed(Repository):
 
 
 class Update(Signed):
-    def update(self):
-        return apps_list.update(self.list, self.key, self.root / "sumios.json", self.root,
-                                [self.point])
+    def setUp(self):
+        super().setUp()
+        self.git("tag", "v1")
+
+    def update(self, since="v1"):
+        with contextlib.redirect_stdout(io.StringIO()) as self.said:
+            return apps_list.update(self.list, self.key, self.root / "sumios.json", self.root,
+                                    [self.point], since)
+
+    def names(self):
+        """What the signed list has: its number, and each version of an app or a window."""
+        sequence, entries = apps_list.current(self.list, [self.point])
+        self.assertEqual(apps_list.check(self.list, self.root / "sumios.json", self.root), [])
+        return sequence, [" ".join(e[:3]) for e in entries]
 
     def refused(self, reason):
         before = self.files()
@@ -351,12 +475,106 @@ class Update(Signed):
         self.assertEqual(self.files(), before)
         self.publish("level", "1.1.0")
         self.assertEqual(self.update(), [self.list, sig])
-        self.assertEqual(apps_list.current(self.list, [self.point]), (2, self.entries()))
-        del self.versions["radio"]  # Withdrawn.
-        self.publish("level", "1.1.0")
+        radio = ["app radio 1.0.0", "portal radio 1.0.0"]
+        self.assertEqual(self.names(), (2, ["app level 1.0.0", "app level 1.1.0"] + radio))
+        self.assertEqual(self.update(), [])
+        self.publish("level", "1.2.0")
         self.update()
-        sequence, entries = apps_list.current(self.list, [self.point])
-        self.assertEqual((sequence, len(entries)), (3, 1))
+        self.publish("level", "1.3.0")
+        self.publish("radio", "1.1.0")
+        self.update()
+        self.assertEqual(self.update(), [])
+        self.assertEqual(self.names(), (4, [
+            "app level 1.1.0", "app level 1.2.0", "app level 1.3.0", "app radio 1.0.0",
+            "app radio 1.1.0", "portal radio 1.0.0"]))
+        self.versions["radio"]["api"] = 3
+        self.write_index()
+        self.update()
+        self.assertEqual(self.names()[1][3:], [
+            "app radio 1.0.0", "app radio 1.1.0", "portal radio 1.0.0"])
+
+    def test_an_older_interface_is_left_out(self):
+        self.versions["level"]["api"] = 3
+        self.write_index()
+        (self.root / "store/level/1.0.0.app").unlink()  # Nor does the list want its file.
+        self.commit("An old app")
+        self.git("tag", "old")
+        self.publish("level", "1.1.0")
+        self.update("old")
+        self.assertEqual(self.names()[1][0], "app level 1.1.0")
+
+    def test_superseded_only_from_the_signed_list(self):
+        self.put(1, self.entries() + [("app", "evil", "1.0.0", 1, "ab" * 32)])
+        self.refused("not both there")
+        apps_list.signature_of(self.list).write_bytes(b"\1\0" + bytes(64))
+        self.refused("is not by a key in the source")
+        self.commit("An unsigned list")
+        self.list.unlink()
+        apps_list.signature_of(self.list).unlink()
+        self.refused("was removed")
+
+    def test_first_list(self):
+        self.publish("level", "1.1.0")
+        self.publish("radio", "1.1.0", window=True)
+        self.commit("Newer apps")
+        self.refused_since(None, "needs --since")
+        self.refused_since("v2", "no sumios.json at the tag")
+        self.refused_since("main", "no sumios.json at the tag")
+        self.update()
+        self.assertIn("from v1: level 1.0.0, radio 1.0.0", self.said.getvalue())
+        self.assertEqual(self.names(), (1, [
+            "app level 1.0.0", "app level 1.1.0", "app radio 1.0.0", "app radio 1.1.0",
+            "portal radio 1.0.0", "portal radio 1.1.0"]))
+        self.assertEqual(self.update(None), [])  # From here on the list says it.
+
+    def test_files_at_the_tag(self):
+        window = self.root / "store/radio/1.0.0.portal"
+        right = window.read_bytes()
+        window.write_bytes(right[:-1] + b"?")
+        self.commit("Another file")
+        self.git("tag", "changed")
+        window.unlink()
+        self.commit("No file")
+        self.git("tag", "gone")
+        self.publish("radio", "1.1.0", window=True)
+        self.commit("Newer app")
+        self.refused_since("changed", "is not the file sumios.json describes")
+        self.refused_since("gone", "is missing")
+
+    def refused_since(self, tag, reason):
+        with self.assertRaisesRegex(ValueError, reason):
+            self.update(tag)
+        self.assertFalse(self.list.exists())
+
+    def test_withdrawn(self):
+        self.update()
+        self.commit("List 1")
+        self.publish("level", "1.1.0")
+        self.publish("radio", "1.1.0")
+        self.update()
+        self.commit("List 2")
+        self.withdraw("# None yet\n\n")
+        self.assertEqual(self.update(), [])
+        for text, reason in (("radio 1.1.0\n", "still in sumios.json: radio 1.1.0"),
+                             ("radio 1.0.1\n", "no list ever named radio 1.0.1"),
+                             ("radio\n", "not an id and a version"),
+                             ("radio 1.0.0 now\n", "not an id and a version"),
+                             ("Radio 1.0.0\n", "not an id and a version")):
+            self.withdraw(text)
+            with self.subTest(text):
+                self.refused(reason)
+        self.withdraw("# Broken\nradio 1.0.0  # It hangs\n")
+        self.assertTrue(apps_list.check(self.list, self.root / "sumios.json", self.root))
+        self.assertEqual(len(self.update()), 2)
+        self.assertEqual(self.names(), (3, [
+            "app level 1.0.0", "app level 1.1.0", "app radio 1.1.0"]))
+        self.commit("List 3")
+        # The list before does not have it any more, an earlier one does.
+        self.assertEqual(self.update(), [])
+        self.assertEqual(apps_list.published(self.root, [self.point]), 3)
+        self.withdraw("radio 0.9.0\n")
+        with self.assertRaisesRegex(ValueError, "no list ever named"):
+            apps_list.published(self.root, [self.point])
 
     def test_every_file_must_be_there_and_right(self):
         self.update()
@@ -378,8 +596,7 @@ class Update(Signed):
         for name in ("level.app", "store/../level.app", str(path), "https://example.com/level.app",
                      None):
             self.versions["level"]["file"] = name
-            (self.root / "sumios.json").write_text(json.dumps({"format": 1, "apps": [
-                {"id": "level", "versions": [self.versions["level"]]}]}))
+            self.write_index()
             with self.subTest(name):
                 self.refused("is not in store/")
 
@@ -416,8 +633,7 @@ class Update(Signed):
 
     def test_options(self):
         index = ["--index", str(self.root / "sumios.json")]
-        for bad in (["--update", str(self.list)],
-                    ["--update", str(self.list), "--key", str(self.key), "--sequence", "4"], []):
+        for bad in (["--update", str(self.list), "--key", str(self.key), "--sequence", "4"], []):
             with self.subTest(bad), self.assertRaises(SystemExit):
                 quiet(index + bad)
         # Signing by hand wants every file too. Making a list without a key does not.
@@ -428,6 +644,14 @@ class Update(Signed):
             self.assertEqual(quiet(index + out + ["--key", str(self.key)]), 1)
             self.publish("level", "1.0.0")
             self.assertEqual(quiet(index + out + ["--key", str(self.key)]), 0)
+            # Not over the one in updates/. And --update without a key only looks.
+            self.assertEqual(quiet(index + ["--sequence", "4", "--out", str(self.list), "--key",
+                                            str(self.key)]), 1)
+            look = index + ["--update", str(self.list), "--since", "v1"]
+            self.assertEqual(quiet(look), apps_list.SIGN)
+            self.assertFalse(self.list.exists())
+            self.assertEqual(quiet(look + ["--key", str(self.key)]), 0)
+            self.assertEqual(quiet(look), 0)
 
     def test_published(self):
         def number(root=self.root):
@@ -493,10 +717,17 @@ class Workflow(Signed):
         self.program("python3", 'if [ "$1 $2" = "-m venv" ]; then mkdir -p "$3" && '
                      f'cp -R "{self.bin}" "$3/bin"; else exec "{sys.executable}" -B "$@"; fi')
         self.runs = 0
+        self.releases("v1", "v0")
+        self.git("tag", "v0", "HEAD~1")
+        self.git("tag", "v1")
+        self.git("push", "-q", "--tags", "origin")
 
     def program(self, name, text):
         (self.bin / name).write_text(f"#!/bin/sh\n{text}\n")
         (self.bin / name).chmod(0o755)
+
+    def releases(self, *tags):
+        self.program("gh", f"printf '%s\\n' {' '.join(tags)}")
 
     def start(self):
         """A runner with a fresh checkout of the newest main."""
@@ -512,7 +743,8 @@ class Workflow(Signed):
                "RUNNER_TEMP": str(runner / "temp"), "GITHUB_OUTPUT": str(runner / "output")}
         env.pop("SUMIOS_KEY_PASSPHRASE", None)
         if secret:
-            env.update(KEY=self.pem, SUMIOS_KEY_PASSPHRASE=self.PASSPHRASE)
+            output = dict(line.split("=") for line in (runner / "output").read_text().split())
+            env.update(KEY=self.pem, SUMIOS_KEY_PASSPHRASE=self.PASSPHRASE, SINCE=output["since"])
         run = subprocess.run(["bash", "-e", "-c", script], cwd=runner / "main", env=env,
                              capture_output=True, text=True)
         self.assertEqual(run.returncode, code, run.stdout + run.stderr)
@@ -522,7 +754,7 @@ class Workflow(Signed):
     def signs(self, runner):
         """The first step. Says whether it wants the other two."""
         self.step(runner, self.CHECK)
-        return (runner / "output").read_text() == "sign=yes\n"
+        return (runner / "output").read_text().endswith("\nsign=yes\n")
 
     def run_all(self):
         runner = self.start()
@@ -550,7 +782,7 @@ class Workflow(Signed):
                          {self.CHECK: False, self.SIGN: True, self.COMMIT: False})
         self.assertEqual(text.count("if: steps.before.outputs.sign == 'yes'"), 2)
         self.assertRegex(text, r"(?m)^concurrency:\n  group: apps-list\n  cancel-in-progress: false$")
-        self.assertRegex(text, r"branches: \[main\]\n    paths: \[sumios.json\]\n  workflow_dispatch:")
+        self.assertRegex(text, r"branches: \[main\]\n    paths: \[sumios.json, updates/withdrawn.txt\]\n  workflow_dispatch:")
         self.assertRegex(text, r"ref: main\n +fetch-depth: 0\n")
 
     def test_first_next_and_none(self):
@@ -583,7 +815,7 @@ class Workflow(Signed):
         self.step(runner, self.SIGN)
         self.publish("level", "1.1.0")
         self.push("Publish an app")
-        self.assertIn("sumios.json changed meanwhile", self.step(runner, self.COMMIT))
+        self.assertIn("The packages changed meanwhile", self.step(runner, self.COMMIT))
         self.git("pull", "-q", "--rebase", "origin", "main")
         self.assertFalse(self.list.exists())
         self.run_all()  # The run of that push.
@@ -606,14 +838,65 @@ class Workflow(Signed):
         self.publish("level", "1.1.0")
         (self.root / "store/level/1.1.0.app").unlink()
         self.push("Forget the package")
-        runner = self.start()
-        self.assertTrue(self.signs(runner))
-        self.assertIn("is missing", self.step(runner, self.SIGN, code=1))
+        self.assertIn("is missing", self.step(self.start(), self.CHECK, code=1))
         self.publish("level", "1.1.0")
         self.list.unlink()
         apps_list.signature_of(self.list).unlink()
         self.push("Remove the list")
         self.assertIn("was removed", self.step(self.start(), self.CHECK, code=1))
+
+    def test_first_list_keeps_the_newest_release(self):
+        # v2 has the sumios.json of today, so v1 is what counts, and not v0 before it.
+        self.git("checkout", "-q", "--detach")
+        self.publish("level", "0.9.0")
+        self.commit("An older app")
+        self.git("tag", "-f", "v0")
+        self.git("checkout", "-q", "main")
+        self.publish("level", "1.1.0")
+        self.push("Publish an app")
+        self.git("tag", "v2")
+        self.git("push", "-q", "-f", "--tags", "origin")
+        self.releases("unknown", "v2", "v1", "v0")
+        self.run_all()
+        self.assertEqual(self.on_server(), 1)
+        self.assertIn(b"app level 1.0.0 ", self.list.read_bytes())
+        self.assertNotIn(b"app level 0.9.0 ", self.list.read_bytes())
+
+    def test_first_list_with_nothing_new(self):
+        runner = self.run_all()
+        self.assertIn("since=v1\n", (runner / "output").read_text())
+        self.assertEqual(self.on_server(), 1)
+
+    def test_withdrawn(self):
+        self.run_all()
+        self.on_server()
+        self.publish("level", "1.1.0")
+        self.push("Publish an app")
+        self.run_all()
+        self.assertEqual(self.on_server(), 2)
+        self.withdraw("level 1.0.0\n")
+        self.push("Withdraw a version")
+        self.run_all()
+        self.assertEqual(self.on_server(), 3)
+        self.assertNotIn(b"level 1.0.0", self.list.read_bytes())
+        self.assertFalse(self.signs(self.start()))
+        self.withdraw("level 1.0.7\n")
+        self.push("Withdraw one that never was")
+        self.assertIn("no list ever named", self.step(self.start(), self.CHECK, code=1))
+
+    def test_withdrawn_meanwhile(self):
+        self.run_all()
+        self.on_server()
+        self.publish("level", "1.1.0")
+        self.push("Publish an app")
+        runner = self.start()
+        self.assertTrue(self.signs(runner))
+        self.step(runner, self.SIGN)
+        self.withdraw("level 1.0.0\n")
+        self.push("Withdraw a version")
+        self.assertIn("The packages changed meanwhile", self.step(runner, self.COMMIT))
+        self.run_all()
+        self.assertEqual(self.on_server(), 2)
 
     def test_an_unchecked_result_is_not_pushed(self):
         runner = self.start()
@@ -637,6 +920,9 @@ class InTheRepository(unittest.TestCase):
             self.assertEqual(len(apps_list.signature_of(path).read_bytes()), 66)
             if CRYPTOGRAPHY:
                 apps_list.current(path, apps_list.source_keys())
+
+    def test_withdrawn(self):
+        apps_list.withdrawals(ROOT / "sumios.json", ROOT)
 
     @unittest.skipUnless((ROOT / ".git").exists() and shutil.which("git"), "needs git")
     def test_number(self):

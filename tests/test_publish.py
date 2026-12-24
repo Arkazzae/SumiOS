@@ -217,7 +217,8 @@ class Publish(unittest.TestCase):
         self.assertEqual(self.check(tag=True), [])
         sys.path.insert(0, str(ROOT / "tools" / "release"))
         import apps_list
-        entries = apps_list.from_index(self.root / publish.INDEX, self.root)
+        with patch.object(apps_list, "API_MIN", 3):  # The interface of these apps.
+            entries = apps_list.from_index(self.root / publish.INDEX, self.root)
         self.assertIn(("portal", "snake", "1.1.0", len(data),
                        publish.hashlib.sha256(data).hexdigest()), entries)
         self.assertEqual([e[0] for e in entries].count("portal"), 1)
