@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Tests of tools/release/apps_list.py, and of the list in updates/ when there is one. The signing
-tests make a key in a temporary folder and need the Python package `cryptography`; without it they
-are skipped."""
+"""Tests of tools/release/apps_list.py, of the workflow that signs the list on GitHub, and of the
+list in updates/ when there is one. The signing tests make a key in a temporary folder and need the
+Python package `cryptography`; without it they are skipped. GitHub runs them all, in firmware.yml."""
 
 import contextlib
 import hashlib
@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,7 @@ sys.path.insert(0, str(ROOT / "tools" / "release"))
 import apps_list  # noqa: E402
 
 CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
+WORKFLOW = ROOT / ".github/workflows/apps-list.yml"
 LIST = apps_list.PUBLISHED
 # Git without the settings of this computer, and without the repository of a hook that runs this.
 CLEAN = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -451,6 +453,177 @@ class Update(Signed):
             (self.list.parent / name).write_bytes(data)
         with self.assertRaisesRegex(ValueError, "a list 2 before"):
             number()
+
+
+def steps():
+    """The `run` of each step of the workflow by its name, and whether it is given the key."""
+    found = {}
+    for part in WORKFLOW.read_text().split("\n      - ")[1:]:
+        name = re.match(r"name: (.*)", part)
+        if name:
+            head, _, body = part.partition("        run: |\n")
+            found[name[1]] = ("secrets." in head, re.sub(r"^ {10}", "", body, flags=re.M))
+    return found
+
+
+class Workflow(Signed):
+    """Runs the steps of apps-list.yml as GitHub does, on the small repository."""
+
+    CHECK, SIGN, COMMIT = "Check the packages and the list that is there", "Sign the list", \
+        "Check and commit it"
+
+    def setUp(self):
+        super().setUp()
+        for name in ("tools/release/apps_list.py", "tools/release/public_keys.py"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / name, self.root / name)
+        # The published apps have tests of their own, tests/test_publish.py.
+        (self.root / "tools/apps").mkdir()
+        (self.root / "tools/apps/publish.py").write_text("")
+        header = self.root / apps_list.SOURCE.relative_to(ROOT)
+        header.parent.mkdir(parents=True)
+        header.write_text("KEYS[][65] = {\n    {" + ", ".join(map(str, self.point)) + "},\n};\n")
+        self.commit("Add the tools")
+        self.git("push", "-q", "origin", "main")
+        # Python with this test's packages, also as the environment that the workflow makes.
+        self.bin = self.work / "bin"
+        self.bin.mkdir()
+        self.program("python", f'exec "{sys.executable}" -B "$@"')
+        self.program("pip", "exit 0")
+        self.program("python3", 'if [ "$1 $2" = "-m venv" ]; then mkdir -p "$3" && '
+                     f'cp -R "{self.bin}" "$3/bin"; else exec "{sys.executable}" -B "$@"; fi')
+        self.runs = 0
+
+    def program(self, name, text):
+        (self.bin / name).write_text(f"#!/bin/sh\n{text}\n")
+        (self.bin / name).chmod(0o755)
+
+    def start(self):
+        """A runner with a fresh checkout of the newest main."""
+        self.runs += 1
+        folder = self.work / f"runner-{self.runs}"
+        (folder / "temp").mkdir(parents=True)
+        self.git("clone", "-q", self.server.as_uri(), folder / "main", at=self.work)
+        return folder
+
+    def step(self, runner, name, code=0):
+        secret, script = steps()[name]
+        env = {**CLEAN, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+               "RUNNER_TEMP": str(runner / "temp"), "GITHUB_OUTPUT": str(runner / "output")}
+        env.pop("SUMIOS_KEY_PASSPHRASE", None)
+        if secret:
+            env.update(KEY=self.pem, SUMIOS_KEY_PASSPHRASE=self.PASSPHRASE)
+        run = subprocess.run(["bash", "-e", "-c", script], cwd=runner / "main", env=env,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+        self.assertFalse((runner / "temp/daily.pem").exists())
+        return run.stdout + run.stderr
+
+    def signs(self, runner):
+        """The first step. Says whether it wants the other two."""
+        self.step(runner, self.CHECK)
+        return (runner / "output").read_text() == "sign=yes\n"
+
+    def run_all(self):
+        runner = self.start()
+        if self.signs(runner):
+            self.step(runner, self.SIGN)
+            self.step(runner, self.COMMIT)
+        return runner
+
+    def push(self, message):
+        """Another commit of somebody on main."""
+        self.commit(message)
+        self.git("pull", "-q", "--rebase", "origin", "main")
+        self.git("push", "-q", "origin", "main")
+
+    def on_server(self):
+        """The number of the list on main, after checking everything about it."""
+        self.git("pull", "-q", "--rebase", "origin", "main")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(apps_list.check(self.list, self.root / "sumios.json", self.root), [])
+        return apps_list.published(self.root, [self.point])
+
+    def test_shape(self):
+        text = WORKFLOW.read_text()
+        self.assertEqual({name: secret for name, (secret, _) in steps().items()},
+                         {self.CHECK: False, self.SIGN: True, self.COMMIT: False})
+        self.assertEqual(text.count("if: steps.before.outputs.sign == 'yes'"), 2)
+        self.assertRegex(text, r"(?m)^concurrency:\n  group: apps-list\n  cancel-in-progress: false$")
+        self.assertRegex(text, r"branches: \[main\]\n    paths: \[sumios.json\]\n  workflow_dispatch:")
+        self.assertRegex(text, r"ref: main\n +fetch-depth: 0\n")
+
+    def test_first_next_and_none(self):
+        self.run_all()
+        self.assertEqual(self.on_server(), 1)
+        self.assertEqual(self.git("show", "--format=", "--name-only", "HEAD").split(),
+                         [LIST, LIST + ".sig"])
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "Sign list 1 of the official apps")
+        tip = self.git("rev-parse", "HEAD")
+        self.assertFalse(self.signs(self.start()))
+        self.publish("level", "1.1.0")
+        self.push("Publish an app")
+        self.run_all()
+        self.assertEqual(self.on_server(), 2)
+        self.assertNotEqual(self.git("rev-parse", "HEAD"), tip)
+
+    def test_main_moved(self):
+        runner = self.start()
+        self.assertTrue(self.signs(runner))
+        self.step(runner, self.SIGN)
+        (self.root / "README.md").write_text("Something else\n")
+        self.push("Change something else")
+        self.step(runner, self.COMMIT)
+        self.assertEqual(self.on_server(), 1)
+        self.assertTrue((self.root / "README.md").exists())
+
+    def test_the_index_moved(self):
+        runner = self.start()
+        self.assertTrue(self.signs(runner))
+        self.step(runner, self.SIGN)
+        self.publish("level", "1.1.0")
+        self.push("Publish an app")
+        self.assertIn("sumios.json changed meanwhile", self.step(runner, self.COMMIT))
+        self.git("pull", "-q", "--rebase", "origin", "main")
+        self.assertFalse(self.list.exists())
+        self.run_all()  # The run of that push.
+        self.assertEqual(self.on_server(), 1)
+
+    def test_two_runs_at_once(self):
+        """Even without `concurrency`, only one list gets the number."""
+        runners = [self.start(), self.start()]
+        for runner in runners:
+            self.assertTrue(self.signs(runner))
+            self.step(runner, self.SIGN)
+        self.step(runners[0], self.COMMIT)
+        self.step(runners[1], self.COMMIT, code=1)
+        self.assertEqual(self.on_server(), 1)
+        self.assertEqual(len(apps_list.committed(self.root)), 1)
+
+    def test_bad_list_or_package(self):
+        self.run_all()
+        self.assertEqual(self.on_server(), 1)
+        self.publish("level", "1.1.0")
+        (self.root / "store/level/1.1.0.app").unlink()
+        self.push("Forget the package")
+        runner = self.start()
+        self.assertTrue(self.signs(runner))
+        self.assertIn("is missing", self.step(runner, self.SIGN, code=1))
+        self.publish("level", "1.1.0")
+        self.list.unlink()
+        apps_list.signature_of(self.list).unlink()
+        self.push("Remove the list")
+        self.assertIn("was removed", self.step(self.start(), self.CHECK, code=1))
+
+    def test_an_unchecked_result_is_not_pushed(self):
+        runner = self.start()
+        self.assertTrue(self.signs(runner))
+        self.step(runner, self.SIGN)
+        sig = runner / "main" / (LIST + ".sig")
+        sig.write_bytes(sig.read_bytes()[:-1] + b"?")
+        self.assertIn("not by a key", self.step(runner, self.COMMIT, code=1))
+        self.git("fetch", "-q", "origin")
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.git("rev-parse", "HEAD"))
 
 
 class InTheRepository(unittest.TestCase):

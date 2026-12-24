@@ -1,0 +1,78 @@
+name: Apps list
+
+# Devices install only the packages that updates/sumios-apps.list names. When sumios.json changes on
+# main, the list is signed again with the next number and committed. With the same packages nothing
+# is signed. If that fails, the usual mail about a failed run says so.
+on:
+  push:
+    branches: [main]
+    paths: [sumios.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One run at a time, so that no two lists get the same number. A second run waits.
+concurrency:
+  group: apps-list
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      # The newest main, not the commit that started the run: a run that waited must not sign an
+      # index that is no longer there. The tools, the keys, sumios.json and store/ are of that one
+      # commit, the one the list lands on. The history has the numbers of the lists before.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+      - name: Check the packages and the list that is there
+        id: before
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
+          python3 tools/apps/publish.py --check
+          "$RUNNER_TEMP/py/bin/python" tools/release/apps_list.py --published
+          if test -e updates/sumios-apps.list && python3 tools/release/apps_list.py --check updates/sumios-apps.list; then
+            echo "sign=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "sign=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign the list
+        if: steps.before.outputs.sign == 'yes'
+        env:
+          KEY: ${{ secrets.SUMIOS_SIGNING_KEY }}
+          SUMIOS_KEY_PASSPHRASE: ${{ secrets.SUMIOS_SIGNING_PASSPHRASE }}
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/daily.pem"' EXIT
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/daily.pem"
+          "$RUNNER_TEMP/py/bin/python" tools/release/apps_list.py --update updates/sumios-apps.list \
+            --key "$RUNNER_TEMP/daily.pem"
+      # If main moved meanwhile, the list goes on top and is checked again there. If sumios.json
+      # moved, this list is old already, and the push that changed it has a run of its own.
+      - name: Check and commit it
+        if: steps.before.outputs.sign == 'yes'
+        run: |
+          list=updates/sumios-apps.list
+          read -r _ _ number < "$list"
+          base=$(git rev-parse HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$list" "$list.sig"
+          git commit -m "Sign list $number of the official apps" -- "$list" "$list.sig"
+          for attempt in 1 2 3 4 5; do
+            python3 tools/release/apps_list.py --check "$list"
+            "$RUNNER_TEMP/py/bin/python" tools/release/apps_list.py --published
+            if git push origin HEAD:main; then exit 0; fi
+            git fetch origin main
+            if ! git diff --quiet "$base" FETCH_HEAD -- sumios.json; then
+              echo "::notice::sumios.json changed meanwhile. The run for that change signs the list."
+              exit 0
+            fi
+            git rebase FETCH_HEAD
+          done
+          echo "::error::The list could not be pushed to main. Run this again."
+          exit 1
