@@ -3,12 +3,12 @@
   <img src="brand/banner.webp" width="100%" alt="SumiOS. The letter O turns over like a card and becomes a timer, a sky, an album cover, a spirit level and a snake.">
 </picture>
 
-**An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own loader, scheduler, drivers, renderer and interface, with assembly in the loops that touch every pixel. Only the Wi-Fi driver is Espressif's, which is closed. It builds with a plain cross compiler.
+**An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own loader, scheduler, drivers, renderer and interface, with assembly in the loops that touch every pixel. Only the drivers of Wi-Fi and Bluetooth are Espressif's, which are closed. It builds with a plain cross compiler.
 
 > [!NOTE]
 > **An early system.** It installs and starts on a Cardputer ADV, where little of it has been used yet. [What works](docs/owner/README.md#what-works) says what has run where.
 
-The [build](targets/s3/README.md#build-and-preview) includes all 32 packages. Its tour opens 30 of them, all but Radio and VPN. They include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. [Wi-Fi](docs/owner/wifi.md) brings the time and what Weather, News, Mail and other apps ask for. There is no Bluetooth yet. It speaks English and Polish.
+The [build](targets/s3/README.md#build-and-preview) includes all 32 packages. Its tour opens 30 of them, all but Radio and VPN. They include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB or [Bluetooth](docs/owner/bluetooth.md) and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. [Wi-Fi](docs/owner/wifi.md) brings the time and what Weather, News, Mail and other apps ask for. It speaks English and Polish.
 
 ## Screens
 

@@ -38,7 +38,7 @@ else
     way=--joins name=join obj=$dir/obj-join
     uses=-Wl,-u,vs_rejoin,-u,vn_open,-u,vn_kick,-u,vn_close,-u,vn_task,-u,vd_load,-u,vr_cut
     mute=
-    files="$files vendor/network.c vendor/ring.c vendor/data.c vendor/cut.c crypto/bn.c crypto/bn_soft.c crypto/ec.c
+    files="$files vendor/network.c vendor/ring.c vendor/data.c crypto/bn.c crypto/bn_soft.c crypto/ec.c
            wifi/crypto.c wifi/wpa3.c wifi/frame.c boot/loader/sha256.c"
     ours="$ours -DS3_VENDOR_JOIN"
 fi

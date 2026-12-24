@@ -1,16 +1,23 @@
 /* See system.h. */
 #include "system.h"
 #ifdef S3_BLE
+#include "../fiber.h"
 #include "../radio/owner.h"
 #include "../store.h"
 #include "../wifi/system.h"
+#if S3_VENDOR_BLE
+#include "../boot/catalog/xip.h"
+#include "../vendor/ble_radio.h"
+#else
 #include "board.h"
+#endif
 #include "native.h"
 #include <stdio.h>
 #include <string.h>
 #ifdef __XTENSA__
 #include "ram_plan.h"
 #define lent ((s3_ble_memory_t *)(void *)ram_ble)
+_Static_assert(sizeof(s3_ble_memory_t) <= RAM_BLE_SIZE, "the RAM plan's ble");
 #else
 extern s3_ble_memory_t s3_ble_model_memory;
 #define lent (&s3_ble_model_memory)
@@ -20,6 +27,9 @@ extern s3_ble_memory_t s3_ble_model_memory;
 enum { WIFI_FOR_BLUETOOTH = 4 };
 _Static_assert(!(WIFI_FOR_BLUETOOTH & (S3_WIFI_FOR_ARENA | S3_WIFI_FOR_SLEEP)), "a bit of its own");
 _Static_assert((int)LINK_DEVICES_MAX == (int)BLE_BONDS, "a row for every bond");
+#if !S3_VENDOR_BLE
+enum { S3_BLE_LOOK = 0 };   /* our radio starts on this CPU, in a slice on every turn */
+#endif
 
 /* What must outlive the lent memory. */
 static struct {
@@ -118,8 +128,10 @@ static void off(void)
     s3_ble_radio_stop();
     s3_phy_give(S3_PHY_BLUETOOTH);
     s.phase = OFF;
+#if !S3_VENDOR_BLE
     memset(&lent->ll, 0, sizeof lent->ll);  /* the key of the session */
     memset(&lent->radio, 0, sizeof lent->radio);
+#endif
     load();
 }
 
@@ -153,19 +165,23 @@ static bool wifi_wanted(void)
            (s3_wifi_holds() || s3_wifi_searching() || s3_wifi_state() == LINK_CONNECTING);
 }
 
-static bool take(void)
+/* 1: the radio is ours. 0: Wi-Fi has yet to say goodbye, ask again. -1: it is
+ * in use. */
+static int take(void)
 {
     if (wifi_wanted())
-        return false;
+        return -1;
+    bool gone = true, ours;
     if (s3_phy_owner() == S3_PHY_WIFI) {
         /* It only lingers. It may start again as soon as somebody wants it,
          * and then finds the radio taken. */
-        s3_wifi_close(WIFI_FOR_BLUETOOTH);
-        bool ours = s3_phy_take(S3_PHY_BLUETOOTH);
+        gone = s3_wifi_close(WIFI_FOR_BLUETOOTH);
+        ours = s3_phy_take(S3_PHY_BLUETOOTH);
         s3_wifi_open(WIFI_FOR_BLUETOOTH);
-        return ours;
+    } else {
+        ours = s3_phy_take(S3_PHY_BLUETOOTH);
     }
-    return s3_phy_take(S3_PHY_BLUETOOTH);
+    return ours ? 1 : gone ? -1 : 0;
 }
 
 /* No radio now. The app goes on waiting for it, a pairing window does not. */
@@ -191,21 +207,34 @@ static void start(void)
         failed(); /* no random numbers, or no room for our identity */
         return;
     }
-    if (!take()) {
+    int ours = take();
+    if (ours < 0)
         refused(S3_BLE_SAYS_WIFI);
+    else if (!ours)
+        lent->again = s.now + S3_BLE_LOOK;
+    if (ours <= 0)
         return;
-    }
+    lent->lingers = false;
+    lent->due = s.now;
     s.phase = STARTING;
 }
 
 static void starting(void)
 {
+#if S3_VENDOR_BLE
+    int up = s3_ble_radio_start(lent, s.now);
+#else
     int up = s3_ble_radio_start(lent, &lent->radio, s.now);
-    if (!up)
+#endif
+    if (!up) {
+        lent->due = s.now + S3_BLE_LOOK;
         return;
+    }
     if (up > 0) {
         s.phase = ON;
+#if !S3_VENDOR_BLE
         ble_ll_init(&lent->ll, &lent->radio, &services, &lent->host, &lent->controller);
+#endif
         if (s.battery >= 0)
             ble_battery(&lent->host, (unsigned)s.battery);
         if (ble_on(&lent->host) && (!s.pairing || ble_pair(&lent->host))) {
@@ -222,14 +251,34 @@ static void starting(void)
 
 static void poll(void)
 {
+#if S3_VENDOR_BLE
+    uint32_t radio = s3_ble_radio_poll(s.now);
+#else
+    uint32_t radio = S3_BLE_LINGER;
     ble_ll_poll(&lent->ll);
+#endif
     uint32_t wait = ble_poll(&lent->host);
+    if (wait > radio)
+        wait = radio;
     lent->due = s.now + (wait < S3_BLE_LINGER ? wait : S3_BLE_LINGER);
+}
+
+/* Once the host is off. The closed controller stops in order, which takes a
+ * moment, but only when nobody waits for its place: else off() cuts it. */
+static bool ended(void)
+{
+#if S3_VENDOR_BLE
+    return s3_ble_radio_end(s.now);
+#else
+    return true;
+#endif
 }
 
 static void running(void)
 {
+#if !S3_VENDOR_BLE
     s3_ble_radio_warm(s.now);
+#endif
     if (s3_ble_radio_broken()) {
         off();
         if (++lent->breaks > S3_BLE_BREAKS)
@@ -259,7 +308,7 @@ static void running(void)
     }
     if (s.dark || past(lent->until)) {
         ble_off(&lent->host);
-        if (!lent->host.link.up) {
+        if (!lent->host.link.up && ended()) {
             off();
             return;
         }
@@ -277,7 +326,11 @@ void s3_ble_system_start(link_t *links)
     memset(&s, 0, sizeof s);
     s.links = links;
     s.battery = -1;
+#if S3_VENDOR_BLE
+    s3_library_rest = s3_ble_radio_rest;
+#else
     s3_ble_radio_init(NULL);
+#endif
     s.on = s3_app_load(S3_SYSTEM_ID, S3_BLE_SWITCH, &on, 1) == 1 && on == 1;
     settle();
     publish();
@@ -308,7 +361,7 @@ void s3_ble_system_run(void *context, uint32_t now)
             break;
         case CLOSING:
             poll();
-            if (past(lent->until) || !lent->host.link.up)
+            if (past(lent->until) || (!lent->host.link.up && ended()))
                 off();
             s.poke = s.phase == OFF && wanted();
             break;
@@ -329,7 +382,7 @@ void s3_ble_system_arm(s3_task_t *task, uint32_t now)
         }
         if (waits)
             at = lent->again;
-        else if (s.phase != STARTING && !s3_ble_radio_broken()) {
+        else if (!s3_ble_radio_broken()) {
             if (s3_ble_radio_told())
                 lent->due = now;
             at = lent->due;
@@ -490,6 +543,10 @@ bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size)
 
 bool s3_ble_line(char line[S3_BLE_LOG])
 {
+#if S3_VENDOR_BLE
+    (void)line;
+    return false;
+#else
     if (!s.tell)
         return false;
     s.tell = false;
@@ -497,5 +554,6 @@ bool s3_ble_line(char line[S3_BLE_LOG])
     snprintf(line, S3_BLE_LOG, "@bluetooth error %u phy %u core %d slices %u longest %u\n", (unsigned)f->error,
              (unsigned)f->phy, (int)f->core, (unsigned)f->slices, (unsigned)f->longest);
     return true;
+#endif
 }
 #endif

@@ -11,11 +11,11 @@ static char line[VL_LINE];
 static size_t word(const char *p) { return strspn(p, "abcdefghijklmnopqrstuvwxyz"); }
 
 /* "@wifi 12 word( word -3)*" and the end of the line. */
-static bool plain(const char *p, unsigned *numbers)
+static bool plain(const char *p, const char *who, unsigned *numbers)
 {
-    if (strncmp(p, "@wifi ", 6))
+    if (strncmp(p, who, strlen(who)))
         return false;
-    p += 6;
+    p += strlen(who);
     size_t n = strspn(p, "0123456789");
     if (!n || p[n] != ' ' || !word(p + n + 1))
         return false;
@@ -41,15 +41,16 @@ int main(void)
 {
     static const int32_t ENDS[] = {INT32_MIN, -9999, -1, 0, 999999, 1000000, INT32_MAX};
     CHECK(!vl_next(line) && !vl_waits());
-    for (unsigned step = 0; step < VL_STEPS; ++step)
+    for (unsigned step = 0; step < 2 * VL_STEPS; ++step)
         for (unsigned i = 0; i < sizeof ENDS / sizeof *ENDS; ++i) {
+            bool ble = step >= VL_STEPS;
             unsigned numbers;
             memset(line, 'x', sizeof line);
-            vl_add(UINT32_MAX, step, ENDS[i], ENDS[i], ENDS[i]);
+            vl_add(UINT32_MAX, ble ? VL_BLE | (step - VL_STEPS) : step, ENDS[i], ENDS[i], ENDS[i]);
             CHECK(vl_waits());
             CHECK(vl_next(line));
             CHECK(memchr(line, 0, sizeof line) != NULL);
-            CHECK(plain(line, &numbers) && numbers >= 1 && numbers <= 3);
+            CHECK(plain(line, ble ? "@ble " : "@wifi ", &numbers) && numbers >= 1 && numbers <= 3);
             CHECK(!vl_next(line) && !vl_waits());
         }
     vl_add(1234, VL_LINK, 2, 204, 7);
@@ -60,6 +61,10 @@ int main(void)
     CHECK(says("@wifi 1240 answer code 1110 sae 77\n"));
     CHECK(says("@wifi 1250 heap free -9999 least 78123 refused 999999\n"));
     CHECK(says("@wifi 1251 fault kind 1 cause 28 pc 4207abcd\n"));
+    vl_add(1252, VL_BLE | VL_FAULT, 1, 28, (int32_t)0x4207abcd);
+    vl_add(1253, VL_BLE | VL_HCI, 3, 0x200a, 0x12);
+    CHECK(says("@ble 1252 fault kind 1 cause 28 pc 4207abcd\n"));
+    CHECK(says("@ble 1253 hci why 3 code 200a status 12\n"));
 
     /* The newest are kept, and how many went before them is told once. */
     for (unsigned i = 0; i < 100; ++i)
@@ -71,5 +76,8 @@ int main(void)
         CHECK(says(want));
     }
     CHECK(!vl_next(line));
+    for (unsigned i = 0; i < 41; ++i)
+        vl_add(i, VL_BLE | VL_ENDED, 0x13, 0, 0);
+    CHECK(says("@ble 1 missed lines 1\n") && says("@ble 1 ended reason 13 seconds 0\n"));
     TEST_END();
 }

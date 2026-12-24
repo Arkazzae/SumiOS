@@ -1,12 +1,19 @@
 /* The modem under Espressif's closed libraries: its supply, clocks and
  * resets, and the start of the PHY library. All of it runs on CPU1, in the
- * tasks of the driver. */
+ * tasks of the driver, but for vr_cut(). */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
 /* From a task, before the library starts and after it has stopped. */
 void vr_supply(bool on);
+/* From CPU0, once CPU1 is in its reset and wherever it was: takes the supply
+ * away, and what the PHY had switched on outside the modem. The next
+ * vr_supply(true) starts as if nothing had been. */
+void vr_cut(void);
+
+/* Set before the PHY starts: it serves Bluetooth and not Wi-Fi. */
+extern bool vr_bluetooth;
 
 /* Set before the first start of the PHY: once it has calibrated, the
  * transmitter is forced off in the front end and its amplifier kept closed,

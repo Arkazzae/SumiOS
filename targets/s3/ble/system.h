@@ -1,7 +1,8 @@
 /* Bluetooth in the running system: the radio (board.h) under the link layer
- * and the host, with memory, a clock, a random source and the store, as one
- * task of the scheduler. The runtime, the shell and the Keyboard app's calls
- * (usb/hid.c) use this.
+ * and the host, or Espressif's controller (vendor/ble_radio.h) under the host,
+ * with memory, a clock, a random source and the store, as one task of the
+ * scheduler. The runtime, the shell and the Keyboard app's calls (usb/hid.c)
+ * use this.
  *
  * The switch in Settings only lends the memory, ram_ble, and reads the bonds.
  * The radio runs on demand: while the Keyboard app sends over Bluetooth or a
@@ -86,6 +87,7 @@ bool s3_ble_use(bool on);
 void s3_ble_use_state(os_hid_t *out);
 bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size);
 
-/* True once after a start of the radio that failed, with a line for the log. */
+/* True once after a start of the radio that failed, with a line for the log.
+ * The closed controller has a log of its own, vendor/log.h. */
 bool s3_ble_line(char line[S3_BLE_LOG]);
 #endif

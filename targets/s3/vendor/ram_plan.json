@@ -1,5 +1,4 @@
 {
-  "never": [["ble", "wifi"]],
   "change": {
     "wifi": {"size": 90112, "why": "10,176 bytes for the rings and the frames on their way out, the rest is the driver's heap; from s3_wifi_lend until s3_wifi_close has returned true (vendor/network.h, vendor/air.c)"},
     "resident-code": {"size": 20864, "why": "resident code before the @sram0 line of targets/s3/boot/resident.list, vendor/ram.list and the libraries' own code for RAM"},

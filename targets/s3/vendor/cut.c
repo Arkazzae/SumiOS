@@ -1,5 +1,5 @@
-/* The modem's supply, taken away by CPU0. radio.c's own vr_cut() takes this
- * file's place where Bluetooth is joined: then leave this one out. */
+/* The modem's supply, taken away by CPU0: for the host's bridge, which has no
+ * radio.c. Every image has the vr_cut() of radio.c. */
 #include "cut.h"
 #include <stdint.h>
 

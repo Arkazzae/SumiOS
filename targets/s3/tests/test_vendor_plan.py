@@ -1,4 +1,4 @@
-"""The RAM plan of an image with the closed driver, vendor/ram_plan.json."""
+"""The RAM plans of an image with the closed driver, without Bluetooth and with it."""
 import json
 from pathlib import Path
 import sys
@@ -15,9 +15,13 @@ ROM_STACK = 0x3FCEB710, 0x3FCED710
 
 
 class Plan(unittest.TestCase):
+    bluetooth = False
+
     @classmethod
     def setUpClass(cls):
-        cls.model = ram_plan.load()
+        cls.model = ram_plan.load(cls.bluetooth)
+        cls.when = {b["name"]: set(b["when"]) for b in ram_plan.merged(cls.bluetooth)["buffers.json"]["buffers"]}
+        cls.radios = {"ble", "wifi"} if cls.bluetooth else {"wifi"}
         cls.placed = plan.place(cls.model)
         cls.ours = plan.load(ram_plan.RAM)
 
@@ -25,21 +29,23 @@ class Plan(unittest.TestCase):
         self.assertEqual(plan.check(self.model, self.placed), [])
 
     def test_modes(self):
-        """Every mode of the system but the two radios together."""
+        """Every mode of the system. The switch of the one radio may stay on beside
+        the other, so both hosts have their memory; the PHY's owner has the rest."""
         modes = {frozenset(m) for m in self.model.modes}
-        self.assertEqual(modes, {frozenset(m) for m in self.ours.modes if not {"ble", "wifi"} <= set(m)})
-        self.assertTrue(any({"wifi", "portal", "app", "job-1"} <= m for m in modes))
+        self.assertEqual(modes, {frozenset(m) for m in self.ours.modes if self.bluetooth or not {"ble", "wifi"} <= set(m)})
+        self.assertTrue(any(self.radios | {"portal", "app", "job-1"} <= m for m in modes))
+        for name in ("wifi", "vendor-static", "vendor-stack"):
+            self.assertEqual(self.when[name], self.radios, name)
 
     def test_stack_of_the_rom(self):
-        """Beside Wi-Fi only what CPU1 itself fills after its start lies there."""
+        """Beside a closed driver only what CPU1 itself fills after its start lies there."""
         start, size = self.placed["vendor-static"]
         self.assertLessEqual(start, ROM_STACK[0])
         self.assertGreaterEqual(start + size, ROM_STACK[1])
-        when = {b["name"]: set(b["when"]) for b in ram_plan.merged()["buffers.json"]["buffers"]}
         for name, (at, size) in self.placed.items():
             if name != "vendor-static" and at < ROM_STACK[1] and ROM_STACK[0] < at + size:
-                self.assertFalse({"wifi", "always"} & when[name], name)
-                alone = [m for m in self.model.modes if when[name] & set(m) and "wifi" in m]
+                self.assertFalse((self.radios | {"always"}) & self.when[name], name)
+                alone = [m for m in self.model.modes if self.when[name] & set(m) and self.radios & set(m)]
                 self.assertEqual(alone, [], name)
 
     def test_in_one_piece(self):
@@ -49,7 +55,14 @@ class Plan(unittest.TestCase):
         self.assertEqual(sum(placed["small-state"]), placed["stack"][0])
         self.assertEqual(sum(placed["arena"]), placed["pixels"][0])
 
-    def test_names_must_exist(self):
+
+
+class Bluetooth(Plan):
+    bluetooth = True
+
+
+class Names(unittest.TestCase):
+    def test_must_exist(self):
         text = (VENDOR / "ram_plan.json").read_text()
         for old, new in (('"home-shell"', '"home-shall"'), ('{"size": 2464}', '{"bytes": 2464}')):
             self.assertIn(old, text)

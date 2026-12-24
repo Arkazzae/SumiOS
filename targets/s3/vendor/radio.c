@@ -55,7 +55,7 @@ void phy_xpd_tsens(void);
 void phy_wait_freq_hw_hop_done(void);
 void esp_rom_delay_us(uint32_t us);
 
-bool vr_receive_only;
+bool vr_receive_only, vr_bluetooth;
 vr_facts_t vr_facts;
 static vk_mutex_t lock;
 static vk_timer_t track;
@@ -68,6 +68,14 @@ static void set(uint32_t at, uint32_t bits) { REG(at) |= bits; }
 static void clear(uint32_t at, uint32_t bits) { REG(at) &= ~bits; }
 
 /* ---- Supply */
+
+static void no_supply(void)
+{
+    vr_facts.held = false;
+    set(DIG_ISO, MODEM_ISOLATED);
+    set(DIG_PWC, MODEM_OFF);
+    clear(CLOCKS, CLOSED_BY_RESET);
+}
 
 /* The random source on CPU0 uses the word of the clocks too, hence the lock. */
 void vr_supply(bool on)
@@ -87,10 +95,7 @@ void vr_supply(bool on)
         sar_bus_users = sar_users = 0;  /* The last driver may have been cut off. */
         adc_on = detector_on = sensor_on = false;
     } else {
-        vr_facts.held = false;
-        set(DIG_ISO, MODEM_ISOLATED);
-        set(DIG_PWC, MODEM_OFF);
-        clear(CLOCKS, CLOSED_BY_RESET);
+        no_supply();
     }
     vx_bus_leave();
 }
@@ -142,7 +147,7 @@ static void follow(void *unused)
     (void)unused;
     vk_lock(&lock, VK_FOREVER);
     if (active)
-        phy_param_track_tot(true, false);
+        phy_param_track_tot(!vr_bluetooth, vr_bluetooth);
     vk_unlock(&lock);
 }
 
@@ -190,7 +195,8 @@ void vo_port_phy(bool on)
             vr_facts.held = true;
         }
         vr_facts.at = VR_ENABLING;
-        phy_wifi_enable_set(1);
+        if (!vr_bluetooth)
+            phy_wifi_enable_set(1);
         vr_facts.at = VR_ON;
         vx_radio(active ? VX_RADIO_ON : VX_RADIO_OFF);
     } else if (!on && active) {
@@ -198,7 +204,8 @@ void vo_port_phy(bool on)
         vr_facts.at = VR_STOPPING;
         vx_radio(VX_RADIO_TURNS);
         vk_timer_stop(&track);
-        phy_wifi_enable_set(0);
+        if (!vr_bluetooth)
+            phy_wifi_enable_set(0);
         phy_dig_reg_backup(true, kept);
         phy_close_rf();
         phy_xpd_tsens();
@@ -293,10 +300,8 @@ void set_xpd_sar(bool on) { sar_user(&adc_on, on); }
 void phy_set_pwdet_power(bool on);
 void phy_set_pwdet_power(bool on) { sar_user(&detector_on, on); }
 
-void phy_set_tsens_power(bool on);
-void phy_set_tsens_power(bool on)
+static void sensor(bool on)
 {
-    vx_bus_enter();                     /* vx_cpu1() has opened its bus clock */
     if (on && !sensor_on) {
         sar_bus(true);
         set(0x60008904, 1u << 29);
@@ -312,7 +317,29 @@ void phy_set_tsens_power(bool on)
         sar_bus(false);
     }
     sensor_on = on;
+}
+
+void phy_set_tsens_power(bool on);
+void phy_set_tsens_power(bool on)
+{
+    vx_bus_enter();                     /* vx_cpu1() has opened its bus clock */
+    sensor(on);
     vx_bus_leave();
+}
+
+/* On CPU0 after vp_stop(). CPU1 is in its reset, which has freed the bus, and
+ * nothing else on CPU0 is between a take and a give of the bus when this
+ * runs. So it needs no lock, and those of the kernel are CPU1's. */
+void vr_cut(void)
+{
+    no_supply();
+    sensor(false);
+    if (detector_on)
+        sar_power(false);
+    if (adc_on)
+        sar_power(false);
+    vr_bluetooth = false;
+    vr_facts.at = VR_OFF;
 }
 
 /* esp_efuse's order: the lowest byte of the first word is the last. */

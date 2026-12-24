@@ -70,18 +70,12 @@ bool ble_smp_busy(const ble_host_t *host)
     return host->smp.state != S_IDLE && host->smp.state != S_DONE;
 }
 
-/* Fails the procedure: tells the peer unless reason is 0. Failures after
- * the procedure started count towards the repeated attempts wait. */
-static void fail(ble_host_t *host, uint8_t reason)
+/* For a report. */
+static void note(ble_host_t *host, uint8_t reason, bool theirs)
 {
-    bool started = ble_smp_busy(host);
-    if (reason) {
-        uint8_t pdu[2] = {PAIRING_FAILED, reason};
-        ble_l2cap_send(host, CID_SMP, pdu, 2);
-    }
-    ble_smp_reset(host);
-    if (started)
-        ble_pairing_failed(host);
+    host->refusal = reason;
+    host->theirs = theirs;
+    ++host->refusals;
 }
 
 /* Refuses a request without starting anything. */
@@ -89,6 +83,19 @@ static void refuse(ble_host_t *host, uint8_t reason)
 {
     uint8_t pdu[2] = {PAIRING_FAILED, reason};
     ble_l2cap_send(host, CID_SMP, pdu, 2);
+    note(host, reason, false);
+}
+
+/* Fails the procedure: tells the peer unless reason is 0. Failures after
+ * the procedure started count towards the repeated attempts wait. */
+static void fail(ble_host_t *host, uint8_t reason)
+{
+    bool started = ble_smp_busy(host);
+    if (reason)
+        refuse(host, reason);
+    ble_smp_reset(host);
+    if (started)
+        ble_pairing_failed(host);
 }
 
 void ble_smp_security_request(ble_host_t *host)
@@ -479,6 +486,7 @@ void ble_smp_receive(ble_host_t *host, const uint8_t *p, uint16_t size)
         return;
     }
     if (code == PAIRING_FAILED) {
+        note(host, p[1], true);
         if (ble_smp_busy(host))
             fail(host, 0);
         return;
@@ -535,6 +543,7 @@ uint32_t ble_smp_poll(ble_host_t *host)
     if (left <= 0) {
         /* Part H 3.4: after a timeout no SMP command is sent on this
          * link. The reset also clears any P-256 work. */
+        note(host, 0, false);
         ble_smp_reset(host);
         ble_pairing_failed(host);
         ble_disconnect(host, 0x13);

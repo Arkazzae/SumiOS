@@ -74,15 +74,17 @@ def notice_of(file):
 
 
 def driver_notices(elf):
-    """What Espressif's closed Wi-Fi driver obliges an image that holds it to
-    carry: whose it is and the licence, of the libraries and of wpa_supplicant."""
-    if "esp_wifi_init_internal" not in names(elf):
-        return []
-    texts = []
+    """What Espressif's closed drivers oblige an image that holds them to carry:
+    whose they are and the licence, of the libraries and of wpa_supplicant. An
+    entry's symbol says whether the image holds it, the Wi-Fi driver's if it
+    names none."""
+    held, texts = names(elf), []
     for n in VENDOR["notices"]:
+        if n.get("symbol", "esp_wifi_init_internal") not in held:
+            continue
         path = ESPRESSIF / n["text"]
         if not path.is_file():
-            raise ValueError(f"The image holds the closed Wi-Fi driver, and {n['text']} is missing")
+            raise ValueError(f"The image holds {n['title']}, and {n['text']} is missing")
         text = path.read_text(errors="replace").rstrip()
         texts.append((n["title"], "\n".join(n["notice"]) + f"\n\n{text}\n"))
     return texts
@@ -96,10 +98,11 @@ def check_linked(elf, link_map):
     for path in sorted(set(re.findall(r"(\S+\.a)\([^()\s]+\)", used))):
         name = path.rpartition(ours)[2]
         if ours in path and notice_of(name):
-            theirs.add(name)
+            theirs.add(notice_of(name)["title"])
         elif ours in path or path.rpartition("/")[2] not in COMPILER:
             raise ValueError(f"{name} is linked, and vendor/libs.json has no notice for it")
-    if bool(theirs) != bool(driver_notices(elf)):
+    held = {title for title, _ in driver_notices(elf)}
+    if not theirs <= held or bool(theirs) != bool(held):
         raise ValueError("The link map is not the one of this image")
 
 

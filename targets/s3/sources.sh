@@ -22,6 +22,13 @@ freestanding="-ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls -mte
 # The product's switch for Espressif's closed Wi-Fi driver, 0 or 1: vendor/on.h
 # has it on. An image with the driver has a RAM plan of its own.
 vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_PRODUCT //p' vendor/on.h)}
+# The one for his Bluetooth controller, which has no use without the driver.
+vendor_ble=${S3_VENDOR_BLE:-$(sed -n 's/^#define S3_VENDOR_BLE_PRODUCT //p' vendor/on.h)}
+case $vendor_on$vendor_ble in
+    ?0|11) ;;
+    01) vendor_ble=0 ;;
+    *) echo "S3_VENDOR_BLE is 0 or 1, not \"$vendor_ble\"" >&2; exit 1 ;;
+esac
 ram_data=
 case $vendor_on in
     0) ;;
@@ -30,7 +37,7 @@ case $vendor_on in
         . vendor/objects.sh
         "$python" -B vendor/fetch.py "$vendor_from" ${S3_VENDOR_FROM:+--from "$S3_VENDOR_FROM"} || return 1
         ram_data="--data $out/ram-vendor"
-        "$python" -B vendor/ram_plan.py "$out/ram-vendor" || return 1 ;;
+        "$python" -B vendor/ram_plan.py "$out/ram-vendor" "$vendor_ble" || return 1 ;;
     *) echo "S3_VENDOR_ON is 0 or 1, not \"$vendor_on\"" >&2; exit 1 ;;
 esac
 # The addresses of the large static buffers (tools/ram). Every image takes the
@@ -317,7 +324,8 @@ case $wifi_on in
 esac
 
 # The product's switch for Bluetooth, likewise: ble/on.h. Without it nothing
-# below is any different: no flag, no file.
+# below is any different: no flag, no file. The closed controller brings its own
+# radio and takes the rest, and what holds our radio's interrupt stays out.
 ble_on=${S3_BLE_ON:-$(sed -n 's/^#define S3_BLE_ON //p' ble/on.h)}
 ble_flags=
 ble_files=
@@ -335,6 +343,12 @@ case $ble_on in
         ble_again="idle.S flash.c boot/catalog/xip.c usb/hid.c" ;;
     *) echo "S3_BLE_ON is 0 or 1, not \"$ble_on\"" >&2; exit 1 ;;
 esac
+if [ "$vendor_ble" = 1 ]; then
+    ble_flags="-DS3_VENDOR_BLE=1 -include ble/on.h"
+    ble_files="ble/host.c ble/l2cap.c ble/att.c ble/gatt.c ble/smp.c ble/crypto.c ble/p256.c ble/native.c
+               ble/system.c ble/words.c"
+    ble_again="boot/catalog/xip.c usb/hid.c"
+fi
 
 # The service layer (S3_SERVICES) for the interactive board: the shared
 # interactive objects with runtime.c and app_host.c rebuilt (the hook, the
@@ -413,7 +427,7 @@ services_objects() (
            radio/phy/measured.c radio/phy/ladder.c crypto/ec_map.c $sends $ble_files"
     # The closed driver has the station, the MAC and the PHY in it.
     if [ "$vendor_on" = 1 ]; then
-        radio="wifi/system.c wifi/manager.c wifi/frame.c wifi/crypto.c wifi/wpa3.c radio/owner.c"
+        radio="wifi/system.c wifi/manager.c wifi/frame.c wifi/crypto.c wifi/wpa3.c radio/owner.c $ble_files"
     fi
     for file in $radio; do
         n=$((n + 1))
@@ -428,10 +442,14 @@ services_objects() (
     done
     ls "$dir"/obj/*.o >> "$dir/objects"
     if [ "$vendor_on" = 1 ]; then
+        bluetooth=
+        if [ "$vendor_ble" = 1 ]; then
+            bluetooth="vendor/ble_osi.c vendor/ble_parts.c vendor/bluetooth.c vendor/hci.c vendor/watch.c vendor/ble_radio.c"
+        fi
         vendor_objects "$dir/vendor" 1 "$flags" vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c \
             vendor/port_s3.S vendor/across.c vendor/radio.c vendor/parts.c vendor/station.c vendor/network.c \
-            vendor/ring.c vendor/data.c vendor/cut.c vendor/air.c vendor/log.c >> "$dir/objects"
-        printf '%s\n' "$vendor_link" >> "$dir/objects"
+            vendor/ring.c vendor/data.c vendor/air.c vendor/log.c vendor/tell.c $bluetooth >> "$dir/objects"
+        printf '%s\n' "$vendor_link" ${bluetooth:+"$vendor_link_ble"} >> "$dir/objects"
     fi
 )
 

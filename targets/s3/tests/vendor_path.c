@@ -101,6 +101,10 @@ bool model_supplied(void) { return !(power >> 17 & 1) && !(iso >> 28 & 1) && (cl
 
 static void spoil(void);
 
+static uint32_t us;                     /* the ROM's microsecond, in cycles */
+void esp_rom_set_cpu_ticks_per_us(uint32_t cycles);
+void esp_rom_set_cpu_ticks_per_us(uint32_t cycles) { us = cycles; }
+
 void vp_start(void (*fn)(void))
 {
     if (chip.runs)
@@ -116,8 +120,11 @@ void vp_start(void (*fn)(void))
     vendor_host_start(vk_port_cycles());
     spoil();
     chip.begins = true;
+    us = 20;                            /* as the ROM leaves it */
     fn();
     chip.begins = false;
+    if (us != s3_ticks_us)
+        model_wrong("the ROM's delays have the wrong length");
 }
 
 void vp_stop(void)

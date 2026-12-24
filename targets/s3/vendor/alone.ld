@@ -1,6 +1,7 @@
 /* The closed driver by itself, to see that it links and what it takes. The
  * addresses are those of the flash window and of internal RAM, but nothing
- * places the parts there: this image never runs. */
+ * places the parts there: this image never runs. The libraries' own data lie
+ * apart, under the names that data.c looks for. */
 ENTRY(vp_entry)
 MEMORY {
     iram (rx) : ORIGIN = 0x40380000, LENGTH = 0x10000

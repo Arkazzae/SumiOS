@@ -59,6 +59,7 @@ int main(void)
     CHECK_EQ(now(0x3fcef170), OTHERS);
     CHECK_EQ(now(0x3fcef66c), OTHERS);
     CHECK_EQ(now(0x3fcef818), OTHERS);
+    CHECK_EQ(now(0x3fcef758), OTHERS);      /* s_ticks_per_us: who starts a driver sets it */
     CHECK_EQ(now(0x3fceffac), OTHERS);
     unsigned touched = 0;
     for (unsigned i = 0; i < 1024; ++i)

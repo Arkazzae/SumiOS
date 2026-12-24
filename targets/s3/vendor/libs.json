@@ -22,6 +22,20 @@
       "text": "LICENSE.txt"
     },
     {
+      "title": "Espressif's Bluetooth controller",
+      "symbol": "btdm_controller_init",
+      "covers": [
+        "lib/libbtdm_app_flash.a",
+        "lib/libbtbb.a"
+      ],
+      "notice": [
+        "Copyright (C) 2021 Espressif Systems",
+        "",
+        "The closed libraries libbtdm_app_flash.a and libbtbb.a, from github.com/espressif. Both are used unchanged, under the Apache License, Version 2.0:"
+      ],
+      "text": "LICENSE.txt"
+    },
+    {
       "title": "wpa_supplicant",
       "covers": [
         "wpa/"
@@ -114,6 +128,14 @@
         "components/wpa_supplicant/esp_supplicant/src/esp_wifi_driver.h": [
           "include/esp_wifi_driver.h",
           "fc7de509a50ef7b97e36976d4e062867830fb84e8f0cf082e9dd239f422cf333"
+        ],
+        "components/bt/include/esp32c3/include/esp_bt.h": [
+          "include/esp_bt.h",
+          "b3f8714d7d34422591530b52b21354c01c4aefd3864a39dc30df4537a0032141"
+        ],
+        "components/bt/controller/esp32c3/bt.c": [
+          "src/bt.c",
+          "e73359a2155964e762b1df78b38d6efff0aeebb625cf3881f4154e969959ad0b"
         ],
         "components/wpa_supplicant/COPYING": [
           "wpa/COPYING.txt",
@@ -492,6 +514,21 @@
         "esp32s3/libphy.a": [
           "lib/libphy.a",
           "038ac2bc37dc297e295811bc095d2b360a49aa0dddaa51ccb4b60ce2d1b2b73f"
+        ],
+        "esp32s3/libbtbb.a": [
+          "lib/libbtbb.a",
+          "4d60de87cad0fa9519d68e0e40778a68dc61af040853fd0b5c45efa2a010ee94"
+        ]
+      }
+    },
+    {
+      "repository": "espressif/esp32c3-bt-lib",
+      "commit": "0a08c4b32f3666003080b662a1a61794da24ff0f",
+      "folder": "components/bt/controller/lib_esp32c3_family",
+      "files": {
+        "esp32s3/libbtdm_app_flash.a": [
+          "lib/libbtdm_app_flash.a",
+          "871abb1796687e85d01abd10a8d9672d901ce3beae09665b992d644dc5687181"
         ]
       }
     }

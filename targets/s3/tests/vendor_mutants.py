@@ -157,7 +157,7 @@ MUTANTS = [
     ("only the clocks that the drivers name", "radio.c", "MODEM_CLOCKS_ALL = 0xfb9fcf", "MODEM_CLOCKS_ALL = 0xf88f8f"),
     ("the PHY's clock goes after its start", "radio.c", "        active = calibrated;\n",
      "        clear(CLOCKS, 1 << 22);\n        active = calibrated;\n"),
-    ("the clocks stay on", "radio.c", "        clear(CLOCKS, CLOSED_BY_RESET);\n", ""),
+    ("the clocks stay on", "radio.c", "    clear(CLOCKS, CLOSED_BY_RESET);\n", ""),
     ("the transmitter is free after the PHY's start", "radio.c",
      "            vr_hold();\n            vr_facts.held = true;", "            vr_facts.held = true;"),
     ("a reset of the MAC frees it", "radio.c", "    if (vr_receive_only)\n        vr_hold();\n    vk_leave();",

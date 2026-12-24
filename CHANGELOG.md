@@ -2,14 +2,15 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
-## 0.1.0-alpha.7 (2026-12-23)
+## 0.1.0-alpha.7 (2026-12-24)
 
-SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. Wi-Fi uses Espressif's closed driver, everything else is open source. There is no Bluetooth yet.
+SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. Wi-Fi and Bluetooth use Espressif's closed drivers, everything else is open source.
 
 ### Added
 
 - Wi-Fi: 2.4 GHz networks, open or with a WPA2 or WPA3 password. It remembers eight.
 - Wi-Fi turns on when something needs it and off 30 seconds later.
+- Bluetooth: the Cardputer as a keyboard and mouse for a computer, phone or tablet. It remembers four. Bluetooth and Wi-Fi take turns.
 - Weather, News, Mail, AI Chat, Nami, FTP, GitHub, Docker, SSH, VPN and the stations of Radio, all over Wi-Fi.
 - The time comes from the internet, for the city you pick.
 - Home with seven clock faces, a launcher, search, games and settings.
@@ -23,11 +24,11 @@ SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that o
 - Synth: two octaves on the keyboard, up to eight notes at once, with the names of chords. Metronome and Tuner go with it.
 - Analyser: the sound around you as bars, a wave or a waterfall.
 - Passwords and 2FA: an encrypted vault on the card with one-time codes.
-- IR Remote for a television, and Keyboard and mouse, which types and points on a computer over USB.
+- IR Remote for a television, and Keyboard and mouse, which types and points on a computer over Bluetooth or USB.
 - Calculator, Paint, QR codes, Level, and two games: Snake and Fishing.
 - Terminal: look through the card with commands, pipes, history and Tab completion.
 - The clock goes on over a restart, and a computer that opens the USB Portal sets it. After the power was off it shows no time until Wi-Fi, such a computer or you set it.
 - Apps are added from the folder `apps` on the card and removed in the Store of the USB Portal. Only the project's own apps open.
-- Settings, Display: a dim clock that stays on after the screen turns off, and dark or light colour icons.
+- Settings, Display: a dim clock that stays on after the screen turns off, and dark or light colour icons. Every app has one.
 - Press Fn + − or Fn + = for volume and Fn + M for silence, on the home screen, in the launcher and in Settings.
 - Settings, This device, Last error: what stopped and where, to copy into a bug report. After three stops in a row a small rescue system starts.

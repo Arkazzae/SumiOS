@@ -10,6 +10,10 @@ layer refuses to advertise without `BLE_TRANSMIT=1`. Host tests set either.
 A product gets both from one switch, `S3_BLE_ON` in [on.h](on.h), which is
 off. Without it no file of this folder is in an image.
 
+With Espressif's closed controller, `S3_VENDOR_BLE` in
+[vendor/on.h](../vendor/on.h), an image takes the host, the task and its
+messages from here, and nothing that drives a radio.
+
 It is written from the Bluetooth Core Specification 5.4 (Vol 3 Parts A,
 C, F, G and H, Vol 4 Part E, Vol 6 Part B), HOGP 1.0, HIDS 1.0, DIS 1.1,
 BAS 1.0 and RFC 4493. It uses no Espressif library, ROM routine or other

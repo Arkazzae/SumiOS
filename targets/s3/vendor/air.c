@@ -1,5 +1,4 @@
 #include "air.h"
-#include "across.h"
 #include "cut.h"
 #include "data.h"
 #include "heap.h"
@@ -9,11 +8,14 @@
 #include "port_s3.h"
 #include "power.h"
 #include "station.h"
+#include "tell.h"
 #include "wpa/port.h"
 #include "../clock.h"
 #include "../vault.h"
 #include "../wifi/crypto.h"
 #include <string.h>
+
+void esp_rom_set_cpu_ticks_per_us(uint32_t cycles);
 
 enum {
     PRIORITY = 5,               /* of vn_task. The library's task has 23. */
@@ -49,28 +51,13 @@ static uint32_t now(void) { return a.radio->driver.milliseconds(a.radio->driver.
 
 static void note(vl_step_t step, int32_t x, int32_t y, int32_t z) { vl_add(now(), step, x, y, z); }
 
-/* Addresses after a fault, if they are some. A damaged one may be four letters
- * of anything. */
-static int32_t place(uint32_t at)
-{
-    static const struct {
-        uint32_t from, size;
-    } known[] = {{0, 0x1000}, {0x3c000000, 0x2000000}, {0x3fc88000, 0x78000}, {0x40000000, 0x60000},
-                 {0x40370000, 0x70000}, {0x42000000, 0x2000000}, {0x60000000, 0x110000}};
-    for (unsigned i = 0; i < sizeof known / sizeof *known; ++i)
-        if (at - known[i].from < known[i].size)
-            return (int32_t)at;
-    return 0;
-}
-
 static void report(void)
 {
     a.reported = now();
     note(VL_HEAP, (int32_t)vn_facts.free, (int32_t)vn_facts.least, (int32_t)vn_facts.refused);
     note(VL_STACK, (int32_t)vn_facts.stack, (int32_t)vp_unheard, (int32_t)vn_facts.task);
     note(VL_FRAMES, (int32_t)vn_facts.dropped, (int32_t)vn_facts.unsent, 0);
-    note(VL_FLASH, (int32_t)vx_facts.holds, (int32_t)vx_facts.answer, (int32_t)vx_facts.still);
-    note(VL_BUS, (int32_t)vx_facts.bus, (int32_t)vx_facts.held, (int32_t)vx_facts.missed);
+    vt_across(now(), 0);
 }
 
 /* How far a try came, from what CPU1 has written down. */
@@ -403,6 +390,7 @@ static unsigned poll(void *context, unsigned budget)
 static void island(void)
 {
     vd_load();                      /* not earlier: the ROM's start of CPU1 had its stack there */
+    esp_rom_set_cpu_ticks_per_us(s3_ticks_us);  /* the libraries wait by the ROM's scale */
     vk_heap_init();
     vk_heap_add(a.memory + a.taken, a.size - a.taken);
     vk_init(s3_ticks_us, vk_malloc, vk_free);
@@ -427,10 +415,7 @@ static void tell_end(va_reason_t why)
     }
     note(VL_CUT, why, va_facts.during, va_facts.step);
     note(VL_ERROR, va_facts.error, (int32_t)va_facts.cuts, 0);
-    if (vp_fault.kind) {
-        note(VL_FAULT, (int32_t)vp_fault.kind, (int32_t)vp_fault.cause, place(vp_fault.pc));
-        note(VL_PLACE, place(vp_fault.address), place(vp_fault.double_pc ? vp_fault.double_pc : vp_fault.break_pc), 0);
-    }
+    vt_fault(now(), 0);
     if (vs_link.state != VS_APART)
         tell_try(VS_NOTHING_WRONG, 0);
     report();

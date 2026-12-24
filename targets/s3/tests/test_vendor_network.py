@@ -206,8 +206,8 @@ class NetworkTest(m.ManagerTest):
             sent = m.ROUTER_MAC + t.STA + b"\x08\0\x45"
             keys = [PASS.encode(), m.pmk(PASS, b"Home") if type(ap) is AP else ap.sae.pmk, ap.tk, sent]
             # The library needs them, wherever it is, and has the password twice. Ours have forgotten it.
-            self.assertTrue(all(map(air.secret, keys)))
             if air.counts().renews:  # else this compiler hides the static data
+                self.assertTrue(all(map(air.secret, keys)))
                 self.assertEqual(air.secret(keys[0]), 2)
             air.hold(False)
             air.reach(m.OFF, 45000)
@@ -586,6 +586,8 @@ class NetworkTest(m.ManagerTest):
     def test_fault_at_letters(self):
         """The address of a fault may be a piece of anything. The log has those of the memory map alone."""
         air = self.home()
+        if not air.counts().renews:
+            self.skipTest("this compiler cannot renew the library's data")
         self.online(air)
         air.trouble("free", FAULTS)
         air.call("G")
@@ -616,6 +618,8 @@ class NetworkTest(m.ManagerTest):
         for point in POINTS[1:]:
             with self.subTest(point=point):
                 air = self.home()
+                if point in ("stop", "deinit") and not air.counts().renews:
+                    self.skipTest("this compiler cannot renew the library's data")
                 air.trouble(point, FAILS)
                 air.hold()
                 air.run(60000, lambda f: f.state == m.ONLINE)
