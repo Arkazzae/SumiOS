@@ -2,16 +2,19 @@
 #include "heap.h"
 #include "kernel.h"
 #include "osi.h"
+#include "port_s3.h"
 
 void esp_rom_delay_us(uint32_t us);
 
 vb_osi_facts_t vb_osi_facts;
 
 /* ---- Interrupts: lines of CPU1 that nobody else asks for. The core has one,
- * the baseband a second when the library wants it. */
+ * the baseband a second when the library wants it. Both have level 1: their
+ * handlers lie in flash, and CPU1 stands at that level while it changes. */
 
 static const uint8_t LINE[] = {8, 9};
 enum { LINES = sizeof LINE };
+_Static_assert((VP_LINES & (1u << 8 | 1u << 9)) == (1u << 8 | 1u << 9), "the port has a use for one of them");
 static bool taken[LINES];
 
 static uint32_t bit(const void *handle) { return 1u << *(const uint8_t *)handle; }

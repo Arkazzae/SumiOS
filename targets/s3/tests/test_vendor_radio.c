@@ -9,6 +9,8 @@
 
 static volatile uint32_t *cell(uint32_t at);
 #define REG(address) (*cell(address))
+#define BARRIER() ((void)0)
+#include "../vendor/across.c"
 #include "../vendor/radio.c"
 
 enum {
@@ -36,6 +38,18 @@ static volatile uint32_t *cell(uint32_t at)
     abort();
 }
 
+vp_fault_t vp_fault;
+void vp_stop(void) { abort(); }
+
+/* The words that CPU0 changes at any time, without a lock. */
+static bool touched(uint32_t at)
+{
+    for (unsigned i = 0; i < 64; ++i)
+        if (cells[i].at == at)
+            return true;
+    return false;
+}
+
 const uint8_t phy_init_data[128];
 static unsigned calibrated_with_all, enabled_with_all, waked_with_all, closed, wifi_calls;
 static unsigned tracked[2];
@@ -43,6 +57,42 @@ static unsigned tracked[2];
 static bool hangs;
 
 static bool all_open(uint32_t bits) { return (*cell(CLOCKS) & bits) == bits; }
+
+/* The library takes the lock for each command on the analog bus, and nests
+ * it. Its converters share their power with the battery's on CPU0. */
+static void sensors(void)
+{
+    CHECK_EQ(x.bus, NOBODY);
+    phy_i2c_enter_critical();
+    CHECK(x.bus == CPU1 && vendor_host_masked());
+    phy_i2c_enter_critical();
+    phy_i2c_exit_critical();
+    CHECK(x.bus == CPU1 && vendor_host_masked());
+    phy_i2c_exit_critical();
+    CHECK(x.bus == NOBODY && !vendor_host_masked());
+
+    const uint32_t power = 3u << 29;
+    CHECK_EQ(*cell(POWER) & power, 0);
+    CHECK(vx_bus_try(0));               /* CPU0 begins a burst */
+    vx_converters(VX_BATTERY, true);
+    vx_bus_give();
+    set_xpd_sar(true);
+    phy_set_pwdet_power(true);
+    phy_set_tsens_power(true);
+    CHECK_EQ(*cell(POWER) & power, power);
+    set_xpd_sar(false);
+    phy_set_pwdet_power(false);
+    phy_set_tsens_power(false);
+    CHECK_EQ(*cell(POWER) & power, power);
+    set_xpd_sar(true);
+    CHECK(vx_bus_try(0));
+    vx_converters(VX_BATTERY, false);
+    vx_bus_give();
+    CHECK_EQ(*cell(POWER) & power, power);
+    set_xpd_sar(false);
+    CHECK_EQ(*cell(POWER) & power, 0);
+    CHECK_EQ(x.bus, NOBODY);
+}
 
 void phy_init_param_set(uint8_t combo) { CHECK_EQ(combo, 1); }
 void phy_bbpll_en_usb(bool on) { CHECK(on); }
@@ -53,6 +103,7 @@ int register_chipv7_phy(const void *init, void *calibration, int mode)
     CHECK(!memcmp(mac + 4, "\x02\x11\x22\x33\x44\x55", 6));
     CHECK(!(*cell(DIG_PWC) & 1u << 17) && !(*cell(DIG_ISO) & 1u << 28));
     calibrated_with_all += all_open(FOR_THE_PHY) && all_open(ESP_IDF);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_TURNS);
     if (hangs) {                /* in the middle, with all that it has switched on */
         set_xpd_sar(true);
         phy_set_pwdet_power(true);
@@ -62,6 +113,7 @@ int register_chipv7_phy(const void *init, void *calibration, int mode)
         CHECK(*cell(0x60008850) & 1u << 22);
         vendor_host_end();
     }
+    sensors();
     *cell(TX_FORCE) = 0;        /* it leaves the transmitter on automatic */
     *cell(TX_STEPS) = 1u << 2 | 1u << 4;
     return 1;                   /* the data were empty */
@@ -70,6 +122,7 @@ void phy_wifi_enable_set(uint8_t on)
 {
     ++wifi_calls;
     enabled_with_all += on && all_open(ESP_IDF);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_TURNS);
 }
 void phy_param_track_tot(bool wifi, bool bluetooth)
 {
@@ -78,7 +131,11 @@ void phy_param_track_tot(bool wifi, bool bluetooth)
 }
 void phy_wakeup_init(void) { waked_with_all += all_open(ESP_IDF); }
 uint8_t phy_dig_reg_backup(bool store, uint32_t *to) { (void)store, (void)to; return 0; }
-void phy_close_rf(void) { closed += all_open(COMMON); }
+void phy_close_rf(void)
+{
+    closed += all_open(COMMON);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_TURNS);
+}
 void phy_xpd_tsens(void) {}
 void phy_wait_freq_hw_hop_done(void) {}
 void esp_rom_delay_us(uint32_t us) { (void)us; }
@@ -102,6 +159,7 @@ static void test(void *unused)
     CHECK(all_open(ESP_IDF));           /* and so they stay for the MAC */
     CHECK(vr_facts.held && vr_transmitter_off());
     CHECK_EQ(vr_facts.at, VR_ON);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_ON);
     CHECK_EQ(vr_facts.result, 1);
     vo_port_phy(true);                  /* twice is once */
     CHECK_EQ(vr_facts.starts, 1);
@@ -115,6 +173,7 @@ static void test(void *unused)
     CHECK(vr_transmitter_off());
 
     vo_port_phy(false);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_OFF);
     CHECK_EQ(closed, 1);
     CHECK_EQ(*cell(CLOCKS) & COMMON, 0);
     CHECK(all_open(1u << 15));          /* the random numbers' */
@@ -141,6 +200,7 @@ static void test(void *unused)
     CHECK_EQ(wifi_calls, 6);
     *cell(CLOCKS) = AFTER_RESET;
     vr_supply(true);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_OFF);
     CHECK(all_open(FOR_BLUETOOTH));     /* the controller starts first */
     CHECK_EQ(*cell(CLOCKS) & COMMON, 0);
     vr_bluetooth = true;
@@ -149,13 +209,17 @@ static void test(void *unused)
     CHECK(all_open(ESP_IDF));
     CHECK_EQ(vr_facts.at, VR_ON);
     CHECK(vr_facts.held && vr_transmitter_off());
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_ON);
     vk_sleep(1001);
     CHECK_EQ(tracked[1], 1);
     vo_port_phy(false);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_OFF);
     vr_supply(false);
     CHECK_EQ(*cell(CLOCKS) & 0x31fcf, 0);
     CHECK_EQ(wifi_calls, 6);            /* Wi-Fi's part of the PHY is left alone */
     CHECK_EQ(tracked[0], 1);
+    CHECK_EQ(x.bus, NOBODY);
+    CHECK(!touched(0x600c0018) && !touched(0x600c0020));
     vendor_host_end();
 }
 
@@ -208,7 +272,14 @@ int main(void)
     run(hanging);
     hangs = false;
     CHECK_EQ(vr_facts.at, VR_CALIBRATING);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_TURNS);
+    vx_converters(VX_BATTERY, true);    /* a burst of the battery's goes on */
+    vx_cpu1(false);                     /* vp_stop() */
     vr_cut();
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_OFF);
+    CHECK_EQ(x.bus, NOBODY);
+    CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 3);
+    vx_converters(VX_BATTERY, false);
     CHECK(*cell(DIG_PWC) & 1u << 17 && *cell(DIG_ISO) & 1u << 28);
     CHECK_EQ(*cell(CLOCKS) & 0x31fcf, 0);
     CHECK(all_open(1u << 15));          /* the random numbers' */

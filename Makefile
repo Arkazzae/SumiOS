@@ -72,6 +72,7 @@ TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
+TESTS   += $(BUILD)/test_s3_vendor_across $(BUILD)/test_s3_vendor_adc
 TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_hci $(BUILD)/test_s3_vendor_ble_osi
 TESTS   += $(BUILD)/test_s3_vendor_bluetooth $(BUILD)/test_s3_vendor_watch $(BUILD)/test_s3_vendor_data
 TESTS   += $(BUILD)/test_s3_ble_crypto
@@ -925,10 +926,26 @@ $(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendo
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
 
-# This one includes vendor/radio.c, to give it registers.
-$(BUILD)/test_s3_vendor_radio: targets/s3/tests/test_vendor_radio.c targets/s3/vendor/radio.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+# This one includes vendor/radio.c and across.c, to give them registers.
+$(BUILD)/test_s3_vendor_radio: targets/s3/tests/test_vendor_radio.c targets/s3/vendor/radio.c targets/s3/vendor/across.c \
+                               $(S3_VENDOR) $(S3_VENDOR_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/radio.c,$(filter %.c,$^)) -lpthread
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/radio.c %/across.c,$(filter %.c,$^)) -lpthread
+
+# Two real threads, one for each CPU, with the flash and the analog bus between.
+$(BUILD)/test_s3_vendor_across: targets/s3/tests/test_vendor_across.c targets/s3/vendor/across.c \
+                                targets/s3/flash.c targets/s3/flash.h targets/s3/ram_data.h $(BUILD)/ram/ram_plan.h $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -I$(BUILD)/ram -o $@ $< -lpthread
+
+# The battery and the random source beside it.
+$(BUILD)/test_s3_vendor_adc: targets/s3/tests/test_vendor_adc.c targets/s3/tests/adc_model.h targets/s3/vendor/across.c \
+                             targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c targets/s3/vault.h \
+                             targets/s3/clock.h targets/s3/boot/loader/sha256.h targets/s3/boot/loader/sha256.c \
+                             targets/s3/radio/phy/analog.c targets/s3/radio/phy/analog.h targets/s3/radio/phy/phy.h \
+                             components/board/src/lipo.h components/board/include/board/pins.h $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $< targets/s3/boot/loader/sha256.c targets/s3/radio/phy/analog.c -lpthread
 
 # The same for the Bluetooth controller: its table, the rings between the CPUs
 # and our host's way into them, against a controller written from the HCI

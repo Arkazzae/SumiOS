@@ -1,5 +1,6 @@
-/* CPU0 in IRAM, CPU1 stopped, interrupts masked. Both the caller's data
- * and the stack must be in internal RAM. No application callbacks here. */
+/* CPU0 in IRAM, interrupts masked, CPU1 in reset or standing still
+ * (vendor/across.h). Both the caller's data and the stack must be in internal
+ * RAM. No application callbacks here. */
 #include "flash.h"
 #include "ram_data.h"
 
@@ -14,13 +15,21 @@ extern void enable_i(uint32_t autoload), enable_d(uint32_t autoload);
 #include "ble/interrupt.h"
 static uint32_t held;
 #endif
+#include "vendor/on.h"
+#if S3_VENDOR_ON
+#include "vendor/across.h"
+#endif
 
 /* The Bluetooth interrupt runs from flash, so it waits while the caches are
- * off, here and in boot/mapper.h. ramcheck.py holds the product to that. */
+ * off, here and in boot/mapper.h. So does the closed radio driver on CPU1.
+ * ramcheck.py holds the product to that. */
 static inline __attribute__((always_inline)) uint32_t alone_i(void)
 {
 #ifdef S3_BLE
     held = s3_ble_hold();
+#endif
+#if S3_VENDOR_ON
+    vx_hold();
 #endif
     return disable_i();
 }
@@ -39,6 +48,9 @@ static void restore(uint32_t i, uint32_t d)
     enable_d(d);
 #ifdef __XTENSA__ /* The host test calls the transfers with a ROM of its own. */
     __asm__ volatile ("memw; isync" ::: "memory");
+#endif
+#if S3_VENDOR_ON
+    vx_release();
 #endif
 #ifdef S3_BLE
     s3_ble_release(held);

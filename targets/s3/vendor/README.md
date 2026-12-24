@@ -18,6 +18,8 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 | `kernel.c` | tasks, queues, semaphores, mutexes, event groups, timers |
 | `heap.c` | the driver's memory, which cannot grow |
 | `port_s3.S`, `port_s3.c` | CPU1: start, stop, vectors, task switch, interrupts, faults, and its registers when CPU0 asks where it is |
+| `across.c` | what the two CPUs must not do at once: the flash and the analog bus |
+| `ram.list` | what of this folder stays in internal RAM |
 | `osi.c`, `wifi_abi.h` | the table of functions that the library calls |
 | `radio.c` | the modem's supply and clocks, the start of the PHY, the lock on the transmitter |
 | `parts.c` | empty functions in place of the parts left out: access point, Wi-Fi Aware, distance measurement |
@@ -74,8 +76,39 @@ hangs while nobody asks it for anything is noticed within 11 seconds.
 
 In the CPU model the controller takes 20.1 KB of heap, 1.9 KB more while the PHY
 calibrates and 0.1 KB more with a link, and gives all of it back. Linked by
-itself it is 246 KB of code and constants in flash and 18 KB of RAM, with the
-kernel, the PHY and the adapter.
+itself, with the kernel, the PHY and the adapter, it is 245 KB of code and
+constants in flash, 11.3 KB of code in RAM and 9.7 KB of data. Its handlers run
+from flash, so its interrupts have level 1, like all of CPU1's.
+
+## Beside the system
+
+The driver runs from flash, through the caches that both CPUs share. They are
+off while CPU0 erases, writes or reads the flash directly and while it changes
+the flash map. All of that goes through `flash.c` and `boot/mapper.h`, and with
+the switch on both call `vx_hold` first. It asks CPU1 by an interrupt of level
+1, so never inside a critical section or a handler of the driver. CPU1 answers
+from RAM and stands there until `vx_release`. A CPU1 in reset is not asked, one
+that a fault has halted counts as standing. One that does not answer for 20 ms
+is given up: it and the modem go into reset, the write goes on, and
+`vp_fault.kind` is `VP_DEAF`.
+
+The PHY library, the battery and the random source share the analog bus and the
+SAR converters behind it. `vx_bus_*` is one lock for all of them. CPU1 holds it
+for one command of the library at a time, CPU0 for the settings of a battery
+reading, and for up to 2.3 ms for random numbers while the radio is off. A
+reading that does not get it within 50 us is left out, and the last one stays.
+While the radio is on, random numbers come from its noise and the converters
+are not touched. CPU0 must not change the flash while it holds the bus. If it
+did, CPU1 would still answer while it waits.
+
+Some registers have no lock, so only one CPU writes them: `0x600c0018` and
+`0x600c0020` belong to CPU0. A new writer of the modem's clocks, `0x60026014`,
+has to hold the bus.
+
+`ramcheck.py` looks at the linked image. It fails when a function turns a cache
+off before `vx_hold`, or when CPU1's vectors or anything of `ram.list` reach
+flash. The library's own `.iram1`, `.phyiram` and `.coexiram` stay in RAM as
+well. The rest of the driver can wait for the caches.
 
 ## The libraries
 
@@ -90,14 +123,14 @@ among its notices.
 
 | Command | What it shows |
 |---|---|
-| `make test` | the kernel, the heap, both tables of functions and the modem's clocks on the host, the Bluetooth start and stop, the rings and the adapter against a controller written from the specification, and that the product holds nothing of this folder |
+| `make test` | the kernel, the heap, both tables of functions and the modem's clocks on the host, the flash and the analog bus between two real threads, the Bluetooth start and stop, the rings and the adapter against a controller written from the specification, and that the product holds nothing of this folder |
 | `make test-s3-ble` | our host with pairing and the keyboard, also through the adapter and that controller |
 | `make test-s3-vendor-mutants` | that these tests fail when a rule is broken |
 | `make test-s3-vendor-ble-mutants` | the same for the Bluetooth parts, with the order of memory accesses between the CPUs |
-| `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions |
+| `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions, and what CPU1 executes while it stands still |
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
-| `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash |
-| `make s3-vendor-ble` | that the controller links, and that this image cannot advertise or write to the flash |
+| `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash. Also that what must stay in RAM does, and that `flash.c` turns no cache off under CPU1 |
+| `make s3-vendor-ble` | that the controller links, that this image cannot advertise or write to the flash, and that what must stay in RAM does |
 
 `tests/vendor_quiet.py` guards the switch. The boot ROM's radio code stays
 forbidden to all of our own code. In the driver's link only an object of the
@@ -113,6 +146,8 @@ pinned libraries may use it.
 - A signal from CPU1 to CPU0 that something came. CPU0 looks by itself.
 - Joining a network, and the frames between the driver and `ip/`.
 - The keys: WPA2 and WPA3 behind the library's hooks (`wa_hooks_t`).
-- The handshake that parks CPU1 while CPU0 writes to the flash.
-- A lock on the analog bus between CPU1 and the battery's converter.
-- Its place in the RAM plan.
+- A run of the handshake and the lock on a board.
+- Its place in the RAM plan. With the switch on, the build has to join
+  `ram.list` to `boot/resident.list`.
+- A restart or a fault of CPU0 has to silence this radio too, as `guard.c` does
+  with the system's own.

@@ -3,6 +3,7 @@
 #include "heap.h"
 #include "kernel.h"
 #include "osi.h"
+#include "port_s3.h"
 #include "radio.h"
 #include <string.h>
 
@@ -19,6 +20,8 @@ enum {
     CRYSTAL_MHZ = 40,
     BELL_SOURCE = 81, BELL_LINE = 12,
 };
+
+_Static_assert(VP_LINES >> BELL_LINE & 1, "the port has a use for it");
 
 vb_facts_t vb_facts;
 vh_ring_t vb_to, vb_from;

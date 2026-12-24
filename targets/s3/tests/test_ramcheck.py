@@ -303,6 +303,53 @@ class Check(unittest.TestCase):
         # Without Bluetooth no function has to hold anything.
         self.wrong(None, words, helper=off)
 
+    def test_closed_driver_on_the_other_cpu(self):
+        hold, release, stand, send = (AT["helper"] + 0x40 * i for i in range(1, 5))
+        piece = TEXT + 0x800
+        names = {**AT, "vp_start": FAR, "vx_hold": hold, "vx_release": release, "vx_stand": stand,
+                 "vk_send": send, "vp_vectors": piece}
+        elf = dict(functions=names, sizes={"vp_vectors": 0x480})
+        words = [DISABLE_I, IROM]
+        held, let_go = ("call8", f"{hold:x} <vx_hold>"), ("call8", f"{release:x} <vx_release>")
+        off = [l32r("a8", 0), ("callx8", "a8")]
+        good = dict(elf=elf, helper=[held, *off, let_go], s3_ram_start=off)  # CPU1 is in reset at the start.
+        rest = {hold: [], release: [], stand: [], send: [],
+                piece + 0x440: [("waiti", "15"), ("j", f"{piece + 0x440:x} <vp_vectors+0x440>")]}
+        self.wrong(None, words, flash=rest, **good)
+        self.wrong(None, words, elf=elf, flash=rest, s3_fault=[let_go],
+                   helper=[held, *off, ("call8", f"{AT['s3_fault']:x} <s3_fault>")])
+        for body, part in ((off + [let_go], "without vx_hold"), (off + [held, let_go], "without vx_hold"),
+                           ([held, *off], "never calls vx_release")):
+            self.assertEqual(len(self.wrong(part, words, elf=elf, flash=rest, helper=body)), 1)
+        # Without the driver nobody asks.
+        self.wrong(None, words, helper=off)
+        for name in ("vx_hold", "vx_release", "vx_stand", "vp_vectors"):
+            with self.subTest(name=name):
+                less = {n: at for n, at in names.items() if n != name}
+                self.wrong(f"{name} is not linked", words, flash=rest, elf={**elf, "functions": less})
+                moved = {**names, name: FAR + 0x40}
+                self.wrong(f"{name} is at 0x{FAR + 0x40:08X}", words, flash=rest, elf={**elf, "functions": moved})
+        # Where it stands, a function that the list keeps in RAM, and the vectors by their slot.
+        for at, name in ((stand, "vx_stand"), (send, "vk_send"), (piece + 0x240, "vp_vectors")):
+            with self.subTest(at=at):
+                self.wrong(f"{name}: loads 0x{IROM:08X}", words, flash={**rest, at: [l32r("a2", 1)]}, **good)
+                self.wrong(f"{name}: calls through a pointer", words, flash={**rest, at: [("callx8", "a3")]}, **good)
+        # A function inside the vectors' piece is part of it, and a way to its label is no way out.
+        inside = {**elf, "functions": {**names, "vp_entry": piece + 0x460}}
+        self.wrong("vp_vectors: loads", words, **{**good, "elf": inside}, flash={**rest, piece + 0x460: [l32r("a2", 1)]})
+        self.wrong(None, words, flash={**rest, send: [("j", f"{piece + 0x443:x} <vp_vectors+0x443>")]}, **good)
+        # In flash itself it may do as it likes, and what calls the driver may use a pointer.
+        far = {**elf, "functions": {**names, "vk_send": FAR + 0x40}}
+        self.wrong(None, words, **{**good, "elf": far}, flash={**rest, FAR + 0x40: [l32r("a2", 1), ("callx8", "a2")]})
+        calls = {**elf, "functions": {"vp_dispatch" if n == "vk_send" else n: at for n, at in names.items()}}
+        self.wrong(None, words, **{**good, "elf": calls}, flash={**rest, send: [("callx8", "a3")]})
+
+    def test_the_driver_alone(self):
+        few = {name: at for name, at in AT.items() if name == "helper"}
+        for alone, faults in ((True, 1), (False, 0)):
+            found = ramcheck.check(image(functions=few, table=None), objdump({}, {})[0], False, alone)
+            self.assertEqual(len(found), faults, found)
+
     def test_coprocessors(self):
         on = [("movi.n", "a2, 9"), ("wsr.cpenable", "a2")]
         call = ("call8", f"{AT['s3_ram_start']:x} <s3_ram_start>")

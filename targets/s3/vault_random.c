@@ -8,7 +8,11 @@
 #include "boot/loader/sha256.h"
 #include "clock.h"
 #include "radio/phy/analog.h"
+#include "vendor/on.h"
 #include <string.h>
+#if S3_VENDOR_ON
+#include "vendor/across.h"
+#endif
 
 #ifndef S3_RANDOM_MODEL
 #define RNG_REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
@@ -50,6 +54,11 @@ static bool set_inputs(analog_t *bus, uint8_t want)
     return analog_read(bus, BLOCK_SAR, INPUTS) == want && !bus->timed_out;
 }
 
+#if S3_VENDOR_ON
+static uint32_t noise;  /* the radio's state if that is the source, not the converters below */
+#define LIVES (noise ? vx_radio_state() == noise : ADC(0x04) == TRIGGER && ADC(0x70) == CLOCKS)
+#endif
+
 static bool collect(uint8_t *out, size_t size)
 {
     /* Space the reads by 100 us. Condition 512 bits per output block.
@@ -63,7 +72,11 @@ static bool collect(uint8_t *out, size_t size)
         for (unsigned i = 0; i < 16; ++i) {
             settle(100);
             uint32_t word = RNG_REG(0x6003507c);
+#if S3_VENDOR_ON
+            if (previous == word || !LIVES) {
+#else
             if (previous == word || ADC(0x04) != TRIGGER || ADC(0x70) != CLOCKS) {
+#endif
                 vault_wipe(&h, sizeof h);
                 return false;
             }
@@ -81,7 +94,11 @@ static bool collect(uint8_t *out, size_t size)
     return true;
 }
 
+#if S3_VENDOR_ON
+static bool by_converters(uint8_t *out, size_t size)
+#else
 bool vault_random(uint8_t *out, size_t size)
+#endif
 {
     s3_battery_yield();
     /* The scheduler cannot dispatch another ADC user during this call.
@@ -94,6 +111,9 @@ bool vault_random(uint8_t *out, size_t size)
         0x60040000, 0x60040018, 0x60040028, 0x60040038, 0x6004003c, 0x60040004,
     };
     uint32_t saved[LENGTH(gates)], before[LENGTH(config)];
+    /* The first is the modem's clocks. A closed driver on CPU1 opens others of
+     * them, so the generator's stays open then. */
+    enum { RESTORED = S3_VENDOR_ON ? 1 : 0 };
     for (unsigned i = 0; i < LENGTH(gates); ++i)
         saved[i] = RNG_REG(gates[i]);
     RNG_REG(0x60026014) |= BIT(15);
@@ -127,7 +147,45 @@ bool vault_random(uint8_t *out, size_t size)
         for (unsigned i = LENGTH(config); i; --i)
             RNG_REG(config[i - 1]) = before[i - 1];
     }
-    for (unsigned i = LENGTH(gates); i; --i)
+    for (unsigned i = LENGTH(gates); i > RESTORED; --i)
         RNG_REG(gates[i - 1]) = saved[i - 1];
     return ok;
 }
+
+#if S3_VENDOR_ON
+/* The closed radio driver on CPU1. While its radio is on, the noise of that
+ * feeds the generator, and the converters are the PHY's. While it is off, they
+ * are taken as above and CPU1 waits for the bus, 2.3 ms at most: hence only 32
+ * bytes at a time. While the PHY starts or stops there is no sure source, so
+ * this waits, for 50 ms at most. */
+enum { PIECE = 32, TRIES = 16 };
+
+bool vault_random(uint8_t *out, size_t size)
+{
+    for (unsigned failed = 0; size;) {
+        size_t n = size > PIECE ? PIECE : size;
+        bool ok = false;
+        uint32_t radio = vx_radio_state();
+        noise = 0;
+        if ((radio & VX_RADIO) == VX_RADIO_ON) {
+            noise = radio;
+            ok = collect(out, n);
+        } else if ((radio & VX_RADIO) == VX_RADIO_OFF && vx_bus_try(1000 * s3_ticks_us)) {
+            /* CPU1 has to take the bus to start the radio. */
+            if (vx_radio_state() == radio)
+                ok = by_converters(out, n);
+            vx_bus_give();
+            settle(1);                  /* so that CPU1 gets it before the next piece */
+        }
+        if (ok) {
+            out += n;
+            size -= n;
+        } else if (++failed == TRIES) {
+            return false;
+        } else {
+            settle(1000);
+        }
+    }
+    return true;
+}
+#endif
