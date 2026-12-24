@@ -4,7 +4,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## 0.1.0-alpha.7 (2026-12-23)
 
-SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. Wi-Fi uses Espressif's closed driver, everything else is our own. There is no Bluetooth yet.
+SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. Wi-Fi uses Espressif's closed driver, everything else is open source. There is no Bluetooth yet.
 
 ### Added
 

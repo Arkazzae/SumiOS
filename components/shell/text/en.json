@@ -141,7 +141,7 @@
   "card_app_gone": "{{name}} is gone",
   "card_app_gone_body": "Its file on the card was removed or is damaged.",
   "card_app_full": "No room for {{name}}",
-  "card_app_full_body": "No app on the device can make room for it. Remove one in the store.",
+  "card_app_full_body": "No app on the device can make room for it. Remove one in the USB Portal.",
   "card_app_wait": "Wait a moment",
   "card_app_wait_body": "The system is busy. Open {{name}} in a moment.",
   "ok": "OK",
