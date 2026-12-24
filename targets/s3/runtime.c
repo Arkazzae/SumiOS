@@ -569,6 +569,8 @@ static void take_input(session_t *s, uint32_t now)
 #ifdef S3_BOOT_APPS
     if (d->view == HOME && d->shell)
         s->keys.typing = s3_home_typing();
+    if (d->view == FILLING)
+        s->keys.typing = s3_account_typing();
 #endif
     os_key_t event = {0};
     bool input_ready = d->keyboard && s3_key_event(&s->keys, d->now, &event);

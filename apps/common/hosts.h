@@ -12,6 +12,7 @@ enum {
 };
 typedef struct {
     int screen, total, host, status;
+    bool listed, only; /* The first list had one host, which opens by itself. */
     char data[1024], *profiles[16];
 } hosts_t;
 static inline const char *hostname_of(hosts_t *h)
@@ -44,6 +45,8 @@ static inline void hosts_view(hosts_t *h, gfx_surface_t *s, const char *app)
             split(h->data, h->profiles, h->total, 2);
             if (h->host >= h->total)
                 h->host = 0;
+            h->only = !h->listed && h->total == 1;
+            h->listed = true;
         }
     }
     clear(s, BG);
@@ -60,6 +63,15 @@ static inline void hosts_view(hosts_t *h, gfx_surface_t *s, const char *app)
         if (h->status)
             toast(s, reason(h->status));
     }
+}
+/* After hosts_view: true once, for the only host. */
+static inline bool only_host(hosts_t *h)
+{
+    bool only = h->only;
+    h->only = false;
+    if (only)
+        h->screen = HOME;
+    return only;
 }
 static inline bool hosts_key(hosts_t *h, int c)
 {

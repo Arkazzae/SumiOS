@@ -107,41 +107,60 @@ static bool https_url(const char *s)
     }
     return host(authority);
 }
-static bool valid(const char *id, profile_t *p)
+/* The first field that the service cannot use, or NULL. The form on the
+ * device goes back to it. */
+const char *direct_fault(const char *id, const profile_t *p)
 {
     const char *name = get_field(p, "name"), *user = get_field(p, "user"),
                *secret = get_field(p, "password"), *url = get_field(p, "url"),
                *port = get_field(p, "port");
-    if (!*name || strlen(name) > 48 || strlen(user) > 120 || strlen(secret) > 256 ||
-        (*port && number(port, 65535) < 1))
-        return false;
+    if (!*name || strlen(name) > 48)
+        return "name";
+    if (strlen(user) > 120)
+        return "user";
+    if (strlen(secret) > 256)
+        return "password";
+    if (*port && number(port, 65535) < 1)
+        return "port";
     if (eq(id, "github")) {
         char repo[104];
         const char *path = get_field(p, "repo");
-        if (strlen(path) >= sizeof repo || strlen(get_field(p, "token")) > 256)
-            return false;
+        if (strlen(get_field(p, "token")) > 256)
+            return "token";
+        if (strlen(path) >= sizeof repo)
+            return "repo";
         strcpy(repo, path);
         char *rest = repo, *owner = strsep(&rest, "/");
-        return host(owner) && rest && *rest &&
-               !rest[strspn(rest,
-                            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._")] &&
-               !eq(rest, ".") && !eq(rest, "..") && !eq(owner, ".") && !eq(owner, "..");
+        bool good =
+            host(owner) && rest && *rest &&
+            !rest[strspn(rest,
+                         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._")] &&
+            !eq(rest, ".") && !eq(rest, "..") && !eq(owner, ".") && !eq(owner, "..");
+        return good ? NULL : "repo";
     }
     if (eq(id, "news"))
-        return https_url(url);
-    if (eq(id, "nami"))
-        return https_url(url) && !strchr(url, '?') && *user && *secret;
-    if (!host(get_field(p, "host")))
-        return false;
+        return https_url(url) ? NULL : "url";
+    if (eq(id, "nami") && (!https_url(url) || strchr(url, '?')))
+        return "url";
+    if (!eq(id, "nami") && !host(get_field(p, "host")))
+        return "host";
     if (eq(id, "docker"))
-        return true;
-    if (!*user || !*secret)
-        return false;
-    if (eq(id, "ssh"))
-        return !strncmp(get_field(p, "pin"), "SHA256:", 7) && strlen(get_field(p, "pin")) == 50;
+        return NULL;
+    if (!*user)
+        return "user";
+    if (!*secret)
+        return "password";
+    if (eq(id, "ssh")) {
+        const char *pin = get_field(p, "pin");
+        return !strncmp(pin, "SHA256:", 7) && strlen(pin) == 50 ? NULL : "pin";
+    }
     if (eq(id, "mail"))
-        return !eq(get_field(p, "send"), "1") || host(get_field(p, "smtp"));
-    return strlen(get_field(p, "root")) <= 150;
+        return !eq(get_field(p, "send"), "1") || host(get_field(p, "smtp")) ? NULL : "smtp";
+    return strlen(get_field(p, "root")) <= 150 ? NULL : "root";
+}
+static bool valid(const char *id, const profile_t *p)
+{
+    return !direct_fault(id, p);
 }
 
 static bool known_key(const char *key)

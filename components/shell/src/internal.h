@@ -38,6 +38,7 @@ enum {
     ROW_WIFI,
     ROW_BLUETOOTH,
     ROW_INTERNET, /* Only where the system can show what apps may contact. */
+    ROW_ACCOUNTS, /* And where it can ask for their accounts. */
     ROW_BRIGHTNESS,
     ROW_VOLUME,
     ROW_DISPLAY,

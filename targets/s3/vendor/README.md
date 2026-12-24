@@ -13,8 +13,9 @@ nothing. The images for the emulator are built so. Our own radio code has other
 switches, which need this one at 0: an image has one radio or the other.
 
 The second is the Bluetooth controller. `S3_VENDOR_BLE=0 make s3-apps` builds a
-system with Wi-Fi alone, and then nothing of the controller is linked. It has
-started on a board, where nothing was sent.
+system with Wi-Fi alone, and then nothing of the controller is linked. On a board
+it ran 75 ms after its start. A Mac paired with it by the six digits, came back by
+itself 0.3 s after the Keyboard app opened, and took what was typed.
 
 `make s3-vendor` builds the Wi-Fi driver alone. That image starts it, looks for
 networks once without sending and stops. `make s3-vendor-ble` builds the
@@ -294,7 +295,7 @@ of `watch.h` and `bluetooth.h`. Besides:
 | `refused` | why a pairing failed (Bluetooth 5.4, Vol 3 Part H 3.5.5), 1 if the computer said it |
 | `secured` | octets of the key, 1 for a new pairing |
 | `bonds` | bonds now, before |
-| `ended` | in hexadecimal, the reason (Vol 1 Part F): `13` the computer closed it, `16` we did, `8` silence. Seconds that it lasted |
+| `ended` | in hexadecimal, the reason (Vol 1 Part F): `13` the computer closed it, `16` we did, `15` we did because the radio stops, `8` silence. Seconds that it lasted |
 | `packets` | HCI packets in, out, and the commands among them |
 
 How far a try came: 0 nothing found, 1 found, 2 authentication asked, 3 and 4
@@ -414,6 +415,5 @@ Bluetooth, in an image that starts the controller and sends nothing:
   has shown it.
 - The time limits of `air.h` on a slow start or stop.
 - Hours without a stop, and a system update from the card with Wi-Fi on.
-- Bluetooth on the air: advertising, pairing and typing. The model has shown them
-  with the real library, from Settings to a key press. It takes a packet that is
-  due for one that arrives, so reception, the radio's timing and its power are open.
+- Bluetooth with anything but a Mac, the mouse, four devices in turn, and a link
+  at the edge of its range.

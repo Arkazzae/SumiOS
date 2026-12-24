@@ -92,6 +92,7 @@ void stage_chat_profile(unsigned profile, const char *url, const char *model, bo
 void stage_reply(const void *data, int length);
 void stage_services(bool connected); /* Wait for the next fixture if none is queued. */
 void stage_reply_text(const char *data);
+void stage_account_form(bool there); /* As a system that has one, or none at first. */
 const char *stage_request(const char **action, size_t *length);
 
 /* os_http, for an app that declares `network` in app.json. The checks are the device's own, but

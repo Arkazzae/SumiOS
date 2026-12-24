@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "test.h"
+#include "../app_account.h"
 #include "../svc/net.h"
 #include "../svc/room.h"
 #include "../svc/system.h"
@@ -105,10 +106,27 @@ void erase_bytes(void *memory, size_t count)
         *p++ = 0;
 }
 
+/* What the open app is told of its account (app_host.c). */
+static int says;
+static bool may_ask;
+static unsigned forms;
+
+void s3_app_account(int what)
+{
+    says = what;
+}
+
+bool s3_app_account_ask(void)
+{
+    forms += may_ask;
+    return may_ask;
+}
+
 /* What the stand-in service does: echo the input, write `size` bytes,
- * wait until interrupted, or ask for the network. */
-enum { ECHO, WRITE, WAIT, NETWORK };
+ * wait until interrupted, ask for the network, or fail with `code`. */
+enum { ECHO, WRITE, WAIT, NETWORK, REFUSE };
 static int mode;
+static int code;
 static size_t size;
 static uint32_t waited;
 static char seen[64];
@@ -118,6 +136,8 @@ int direct_run(direct_t *d)
     ++runs;
     snprintf(seen, sizeof seen, "%s %s %s", d->app, d->action, d->input);
     switch (mode) {
+    case REFUSE:
+        return code;
     case ECHO:
         snprintf(d->out, d->limit, "%s", d->input);
         return (int)strlen(d->out);
@@ -493,6 +513,55 @@ static void toolkit(void)
     settled();
 }
 
+/* The system hears what a service said of the account, once the app has
+ * its answer, and only that asks for the form. */
+static void account(void)
+{
+    static const struct { int code, says; } answers[] = {
+        {OS_UNCONFIGURED, S3_APP_ACCOUNT_MISSING}, {OS_DENIED, S3_APP_ACCOUNT_REFUSED},
+        {OS_OFFLINE, S3_APP_ACCOUNT_FINE},         {OS_FAILED_REQUEST, S3_APP_ACCOUNT_FINE},
+        {OS_CHANGED, S3_APP_ACCOUNT_FINE},
+    };
+    char out[64];
+    caller = "news";
+    mode = REFUSE;
+    for (unsigned i = 0; i < sizeof answers / sizeof *answers; ++i) {
+        code = answers[i].code;
+        says = -1;
+        CHECK_EQ(os_request("list", "", 0, 64), OS_PENDING);
+        CHECK_EQ(os_response(out, sizeof out), OS_PENDING);
+        CHECK_EQ(says, -1);
+        CHECK_EQ(wait_response(out, sizeof out), code);
+        CHECK_EQ(says, answers[i].says);
+        settled();
+    }
+    mode = ECHO;
+    says = -1;
+    CHECK_EQ(os_request("list", "a", 1, 64), OS_PENDING);
+    CHECK_EQ(wait_response(out, sizeof out), 1);
+    CHECK_EQ(says, S3_APP_ACCOUNT_FINE);
+    /* A question without an answer says nothing. */
+    says = -1;
+    CHECK_EQ(os_response(out, sizeof out), OS_FAILED_REQUEST);
+    CHECK_EQ(says, -1);
+    /* The app asks for the form: no job, no lease, no word of the values. */
+    unsigned before = runs, had = forms;
+    may_ask = true;
+    CHECK_EQ(os_request("settings", "", 0, 1), OS_PENDING);
+    CHECK_EQ(forms, had + 1);
+    CHECK_EQ(os_response(out, sizeof out), OS_FAILED_REQUEST);
+    may_ask = false;
+    CHECK_EQ(os_request("settings", "", 0, 1), OS_DENIED);
+    caller = NULL;
+    may_ask = true;
+    CHECK_EQ(os_request("settings", "", 0, 1), OS_DENIED);
+    may_ask = false;
+    CHECK_EQ(forms, had + 1);
+    CHECK_EQ(runs, before);
+    caller = "news";
+    settled();
+}
+
 int main(void)
 {
     svc_room_lend(page, sizeof page);
@@ -502,6 +571,7 @@ int main(void)
     network();
     lent_out();
     toolkit();
+    account();
     largest();
     CHECK_EQ(svc_room_stats().leases, 0);
     if (!test_failures)

@@ -15,6 +15,7 @@
 #include "direct.h"
 #include "jobs.h"
 #include "svc.h"
+#include "../app_account.h"
 #include "../vault.h"
 #include "sumios/http.h"
 #include "system/services.h"
@@ -167,6 +168,8 @@ int os_http(const os_http_t *r)
         e = rules_request(section, q->area, r, &s);
     if (e) {
         svc_job_finish();
+        if (e == OS_UNCONFIGURED)
+            s3_app_account(S3_APP_ACCOUNT_MISSING);
         return e;
     }
     q->section = section;
@@ -190,6 +193,10 @@ int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
     int r = svc_job_read(fetch, out, capacity, &job);
     if (r >= 0 && meta)
         *meta = ((request_t *)job)->meta;
+    if (job && r >= 0) {
+        const request_t *q = (const request_t *)job;
+        s3_app_account(q->account && q->meta.status == 401 ? S3_APP_ACCOUNT_REFUSED : S3_APP_ACCOUNT_FINE);
+    }
     if (job)
         svc_job_finish();
     return r;

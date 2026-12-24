@@ -59,6 +59,16 @@ const os_package_t *s3_apps_next(unsigned *at)
 }
 
 void s3_home_leave(void) {}
+
+/* The form of the account comes instead of the app (test_accounts.c). */
+static int forms;
+void s3_account_first(desktop_t *desktop, const os_package_t *package)
+{
+    CHECK(desktop == &d && package == &pack.package);
+    ++forms;
+    d.view = FILLING;
+}
+
 void s3_prepare_scene(const gfx_scene_t *scene) { (void)scene; }
 
 bool os_time(os_time_t *time)
@@ -123,6 +133,13 @@ static bool started(void)
     bool ran = d.view == APPS && runs == 1;
     runs = 0;
     return ran;
+}
+
+static bool formed(void)
+{
+    bool did = d.view == FILLING && forms == 1 && !runs;
+    forms = 0;
+    return did;
 }
 
 static int account(char *text)
@@ -257,7 +274,9 @@ static void changed(bool wide)
     CHECK(!opened() && shown()->state == CHANGED && shown()->hosts == 1 && host(0, "H{server}", 0) &&
           shown()->account);
     draw(0);
-    CHECK(press(S3_KEY_ENTER) && started());
+    /* Without the word the app starts, with it the account comes first. */
+    CHECK(press(S3_KEY_ESC) && started() && !opened());
+    CHECK(press(S3_KEY_ENTER) && formed() && agreed());
     /* Without the copy nobody can tell what is new. It still says changed. */
     CHECK(access_keep("prices", "", 0));
     DECLARE(PLAIN);
@@ -352,7 +371,7 @@ static void words(void)
     for (int i = 0; i < TEXT_LANGUAGES; ++i) {
         files_fixture(true);
         DECLARE("fserver\0hcdn.example.com\0");
-        CHECK(!opened() && press(S3_KEY_ENTER) && started());
+        CHECK(!opened() && press(S3_KEY_ENTER) && formed());
         DECLARE("fserver\0ftoken*\0H{server}\0hcdn.example.com\0aX-Key: {token}\0");
         CHECK(!opened() && host(0, "H{server}", NEW_HOST | NEW_ACCOUNT) && !begin(shown(), 0));
         const char *text = name(shown()->host[0]);

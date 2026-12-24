@@ -27,6 +27,7 @@
 #include "radio/radio.h"
 #include "system/services.h"
 #include "system/settings.h"
+#include "../app_account.h"
 
 /* app_host.c: whether the gate found the open app's package official. */
 const char *app_network(size_t *room, bool *official);
@@ -228,7 +229,9 @@ static int start(const char *id, const char *action, const void *input, size_t l
         svc_job_finish();
         return OS_DENIED;
     }
-    if ((!tools && !direct_app(id)) || eq(action, "save") || eq(action, "settings") || eq(action, "play"))
+    if (id && eq(action, "settings")) /* The system's own form, for its owner. */
+        return s3_app_account_ask() ? OS_PENDING : OS_DENIED;
+    if ((!tools && !direct_app(id)) || eq(action, "save") || eq(action, "play"))
         return OS_DENIED;
     if (!action || !action[0] || strlen(action) >= 24 ||
         action[strspn(action, "abcdefghijklmnopqrstuvwxyz")] || !limit || limit > OS_RESPONSE_MAX ||
@@ -268,8 +271,14 @@ int os_response(void *out, size_t capacity)
     if (!id)
         return OS_DENIED;
     job_t *job;
-    int r = svc_job_read(eq(id, SVC_TOOLKIT) ? svc_toolkit_run : direct, out, capacity, &job);
+    bool tools = eq(id, SVC_TOOLKIT);
+    int r = svc_job_read(tools ? svc_toolkit_run : direct, out, capacity, &job);
     if (job)
         svc_job_finish();
+    /* The system says so over the app, and offers the form (account.h). */
+    if (job && !tools)
+        s3_app_account(r == OS_UNCONFIGURED ? S3_APP_ACCOUNT_MISSING
+                       : r == OS_DENIED     ? S3_APP_ACCOUNT_REFUSED
+                                            : S3_APP_ACCOUNT_FINE);
     return r;
 }

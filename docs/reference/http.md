@@ -110,12 +110,14 @@ if (!os_account("server", a->server, sizeof a->server))
     a->server[0] = 0;
 ```
 
+The owner types the account in a form of the system. The system offers it after `OS_UNCONFIGURED` and after a 401 to a request with the account, and your app can [ask for it](connect.md#the-account).
+
 ## Errors
 
 | Value | From `os_http` | From `os_http_read` |
 | --- | --- | --- |
 | `OS_PENDING` (-1) | It has started | On its way |
-| `OS_UNCONFIGURED` (-2) | `OS_HTTP_ACCOUNT` without `auth` in `app.json`, with a required field empty, or with a value that cannot be in a header | |
+| `OS_UNCONFIGURED` (-2) | `OS_HTTP_ACCOUNT` without `auth` in `app.json`, with a required field empty, or with a value that cannot be in a header. The system [offers the form](connect.md#the-account) | |
 | `OS_OFFLINE` (-3) | | Wi-Fi is off or did not connect |
 | `OS_DENIED` (-4) | The host is not declared, the owner has not agreed, or the URL, the method or a header breaks a rule above | A redirect led where the app may not go |
 | `OS_FAILED_REQUEST` (-5) | The system has no room to start it, or cannot read the account | No connection, a certificate that is not valid, 60 s are over, or there is no request to read |

@@ -575,6 +575,7 @@ OWNER = {"en": DOCS / "owner", "pl": DOCS / "pl"}
 SHELL = "components/shell/src/"
 LIVE, HOME, LAUNCHER = SHELL + "live.c", SHELL + "home.c", SHELL + "launcher.c"
 SEARCH, SETTINGS = SHELL + "search.c", SHELL + "settings.c"
+ACCOUNT = "targets/s3/account.c"
 LETTER = "a letter or digit"
 G0 = ("targets/s3/runtime.c", "event = (os_key_t){.code = GO_HOME, .kind = OS_PRESS}")
 # The tables of docs/owner/keys.md in their order, up to the one about typing, which
@@ -583,7 +584,8 @@ KEYS = [
     [("G0", {"G0": G0}), ("Esc", {"Esc": SETTINGS}),
      ("Fn - Fn =", {"Fn": (LIVE, "(key.held & OS_FN) && (volume_step(key.code)"),
                     "-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
-     ("Fn M", {"Fn": LIVE, "M": (LIVE, "key.code == 'M'")})],
+     ("Fn M", {"Fn": LIVE, "M": (LIVE, "key.code == 'M'")}),
+     ("Fn A", {"Fn": (ACCOUNT, "event->held & OS_FN"), "A": (ACCOUNT, "event->code == 'A'")})],
     [("Enter →", {"Enter": HOME, "→": HOME}), ("", {LETTER: (HOME, "start_search(")}),
      ("- =", {"-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
      ("← →", {"←": LIVE, "→": LIVE}), ("↓", {"↓": LIVE}), ("Space", {"Space": (LIVE, "case ' ':")})],

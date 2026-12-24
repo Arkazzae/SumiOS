@@ -4,6 +4,7 @@
 #include "apps.h"
 #include <string.h>
 #include "app.h"
+#include "app_account.h"
 #include "../../../sdk/package.h"
 #include "svc/access.h"
 #include "svc/rules.h"
@@ -25,6 +26,17 @@ const char *app_network(size_t *room, bool *official)
         return NULL;
     *room = p->code - at;
     return (const char *)file + at;
+}
+
+/* Nothing is drawn over this app. */
+void s3_app_account(int says)
+{
+    (void)says;
+}
+
+bool s3_app_account_ask(void)
+{
+    return false;
 }
 
 bool app_asker_account(void)

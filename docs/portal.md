@@ -229,7 +229,7 @@ When you open the page it offers the Cardputer the computer's time. The Cardpute
 
 **Settings** has the brightness, the volume, when the screen turns off, the time zone and the language. With the home screen it also has the clock's look and format, the always-on clock and the icons.
 
-**Settings → App accounts** holds the accounts of Mail, Nami, News, GitHub, Docker, FTP and SSH and of apps that [declare their hosts](reference/app-json.md#network). The account editor never returns stored secrets. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Passwords, tokens and keys on the microSD are readable to anyone with the card. Pair only trusted clients.
+**Settings → App accounts** holds the accounts of Mail, Nami, News, GitHub, Docker, FTP and SSH and of apps that [declare their hosts](reference/app-json.md#network). The account editor never returns stored secrets. The Cardputer has the same accounts under **Settings → App accounts**, and `Fn` + `A` opens the one of the app you are in. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Passwords, tokens and keys on the microSD are readable to anyone with the card. Pair only trusted clients.
 
 Nothing in the Portal shows or changes `/accounts`, `/vpn`, `/chat.txt` or `/link.txt`.
 
