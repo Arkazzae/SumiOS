@@ -68,6 +68,8 @@ class Cpu(port.Cpu):
         at &= port.M
         if self.inside(at, "writes"):
             self.room.update((at + i, v >> 8 * i & 255) for i in range(n))
+        elif n != 4 or at % 4:
+            raise port.Stop(f"writes {n} bytes to {at:#x}, and a register takes whole words, pc {self.pc:#x}")
         else:
             self.port[at] = v
             self.log.append((at, v))

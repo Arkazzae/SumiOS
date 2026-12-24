@@ -228,6 +228,7 @@ needs no network. `make clean` leaves it alone.
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
 | `make test-s3-vendor-network` | the driver under the whole system, from a request of Settings to a download under TLS, with a model of the library |
 | a build with `S3_VENDOR_ON=1` | that a fault, the hang guard and a restart stop CPU1 and then the modem before anything else, by running those paths of the linked system in the model of the CPU |
+| the same build | that a connection's keys arrive in the MAC's registers in whole words, by running the library's own function in that model |
 | `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash. Also that what must stay in RAM does, and that `flash.c` turns no cache off under CPU1 |
 | `make s3-vendor S3_VENDOR_JOIN=1` | the same with joining, and that this image cannot open a network, send a frame by hand or write to the flash |
 
