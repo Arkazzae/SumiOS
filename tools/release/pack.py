@@ -126,6 +126,8 @@ def release(version):
     if encode(elf, cold=True) != primary or len(full) != FLASH:
         raise ValueError("The symbols are not from the system in the full image")
     said_version(primary, version)
+    if "esp_wifi_init_internal" not in bundle.names(elf):
+        raise ValueError("The system has no Wi-Fi: it was built without Espressif's driver, as for the emulator")
     bundle.check_notices(elf, licences)
     title = f"SumiOS {version}: the licences of everything in its files.\n\n".encode()
     return {f"sumios-{version}-full.bin": full, f"sumios-{version}-install.pyz": packed,
