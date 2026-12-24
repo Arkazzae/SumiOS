@@ -21,10 +21,13 @@ typedef enum {
     HANGS,              /* its task computes for ever */
     FAULTS,             /* CPU1 stops */
     SLEEPS,             /* its task waits for what never comes */
+    LATE,               /* it does what it should, 50 ms later */
+    UNSAID,             /* and never tells that a link has ended */
     EVERY_TIME = 16,    /* and not only once */
 } model_how_t;
 /* True where the point has to fail. For the others it does not return. */
 bool model_trouble(unsigned point);
+extern bool model_unsaid;
 
 typedef struct {
     uint8_t data[1600];
