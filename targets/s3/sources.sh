@@ -428,7 +428,7 @@ services_objects() (
     if [ "$vendor_on" = 1 ]; then
         vendor_objects "$dir/vendor" 1 "$flags" vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c \
             vendor/port_s3.S vendor/across.c vendor/radio.c vendor/parts.c vendor/station.c vendor/network.c \
-            vendor/ring.c vendor/data.c vendor/cut.c vendor/air.c >> "$dir/objects"
+            vendor/ring.c vendor/data.c vendor/cut.c vendor/air.c vendor/log.c >> "$dir/objects"
         printf '%s\n' "$vendor_link" >> "$dir/objects"
     fi
 )

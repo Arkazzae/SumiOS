@@ -111,9 +111,19 @@ static void leave(uint8_t kind, unsigned reason)
         library_sent(f, sizeof f);
 }
 
-static void finish(unsigned reason)
+/* The state in the words of the library's log, and the frame behind it. */
+static void moves(const char *to, unsigned code)
 {
-    wifi_event_sta_disconnected_t e = {.reason = (uint8_t)reason, .rssi = -40, .ssid_len = (uint8_t)ssid.len};
+    static const char *now = "init";
+    library_state(now, to, code);
+    now = to;
+}
+
+/* `code`: the status or the reason in the frame that ended it, and its kind. */
+static void finish_for(unsigned reason, unsigned code)
+{
+    moves("init", code);
+    wifi_event_sta_disconnected_t e = {.reason = (uint8_t)reason, .rssi = network ? network->rssi : -128, .ssid_len = (uint8_t)ssid.len};
     memcpy(e.ssid, ssid.ssid, (size_t)ssid.len);
     if (network)
         memcpy(e.bssid, network->bssid, 6);
@@ -128,6 +138,8 @@ static void finish(unsigned reason)
     hooks->wpa_sta_disconnected_cb((uint8_t)reason);
     library_event(WIFI_EVENT_STA_DISCONNECTED, &e, sizeof e);
 }
+
+static void finish(unsigned reason) { finish_for(reason, reason < 64 ? reason << 8 : 0); }
 
 /* What ieee80211_parse_rsn() keeps of an RSN element. */
 static uint8_t cipher(const uint8_t *s)
@@ -200,6 +212,8 @@ static void authenticate(unsigned transaction)
     if (body)
         memcpy(f + n, body, size);
     library_sent(f, n + size);
+    if (transaction == COMMIT)
+        moves("auth", AUTH);
     state = transaction == COMMIT ? AUTHENTICATING : CONFIRMING;
     arm(transaction == COMMIT ? ANSWER : CONFIRM);
 }
@@ -222,6 +236,7 @@ static void associate(void)
     memcpy(f + n, extra[WIFI_APPIE_ASSOC_REQ].copy, extra[WIFI_APPIE_ASSOC_REQ].size);
     n += extra[WIFI_APPIE_ASSOC_REQ].size;
     library_sent(f, n);
+    moves("assoc", 0);
     state = ASSOCIATING;
     arm(ANSWER);
 }
@@ -288,7 +303,7 @@ static void on_auth(const uint8_t *b, size_t size)
     if (alg == OPEN) {
         if (state == AUTHENTICATING && transaction == 2) {
             if (status)
-                finish(WIFI_REASON_AUTH_FAIL);
+                finish_for(WIFI_REASON_AUTH_FAIL, status << 8 | AUTH);
             else
                 associate();
         }
@@ -297,7 +312,7 @@ static void on_auth(const uint8_t *b, size_t size)
     if (alg != SAE)
         return;
     if (status && status != 76 && status != 126 && status != 127) {
-        finish(WIFI_REASON_AUTH_FAIL);
+        finish_for(WIFI_REASON_AUTH_FAIL, status << 8 | AUTH);
         return;
     }
     /* As large as it is, so that reading on is seen. */
@@ -414,24 +429,29 @@ void library_receive(const uint8_t *f, size_t size, int8_t rssi)
                 return;
             b = open ? open : b;
         }
-        if (registered >> (kind >> 4) & 1) {
-            uint8_t from[6];
+        /* Without its header. An answer to association only when it is a yes. */
+        if (registered >> (kind >> 4) & 1 && (kind != ASSOC_RESP || (state == ASSOCIATING && size >= 6 && !(b[2] | b[3])))) {
+            uint8_t from[6], *body = malloc(size ? size : 1);
+            const uint8_t *channel = element(network, WLAN_EID_DS_PARAMS);
             memcpy(from, f + 10, 6);
-            hooks->wpa_sta_rx_mgmt(kind >> 4, (uint8_t *)(uintptr_t)f, size + 24, from, rssi, 6, vk_now());
+            memcpy(body, b, size);
+            hooks->wpa_sta_rx_mgmt(kind >> 4, body, size, from, rssi, channel ? channel[2] : 6, vk_now());
+            free(body);
         }
         if (kind == AUTH) {
             on_auth(b, size);
         } else if (kind == ASSOC_RESP && state == ASSOCIATING && size >= 6) {
             if (b[2] | b[3]) {
-                finish(WIFI_REASON_ASSOC_FAIL);
+                finish_for(WIFI_REASON_ASSOC_FAIL, (unsigned)(b[2] | b[3] << 8) << 8 | ASSOC_RESP);
             } else {
+                moves("run", ASSOC_RESP);
                 state = SHAKING;
                 arm(HANDSHAKE);
                 if (authmode == NONE_AUTH)
                     esp_wifi_auth_done_internal();
             }
         } else if ((kind == DEAUTH || kind == DISASSOC) && size >= 2) {
-            finish(b[0]);
+            finish_for(b[0], (unsigned)(b[0] | b[1] << 8) << 8 | kind);
         }
         vk_free(open);
     } else if (network && (f[0] & 0x0c) == 0x08 && (ours || everybody)) {

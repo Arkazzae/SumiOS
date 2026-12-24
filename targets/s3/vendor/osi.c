@@ -5,11 +5,14 @@
 
 vo_facts_t vo_facts;
 static void (*heard)(int32_t id, const void *data, size_t size);
+static void (*moved)(const char *to, unsigned code);
 
 void vo_on_event(void (*fn)(int32_t id, const void *data, size_t size))
 {
     heard = fn;
 }
+
+void vo_on_state(void (*fn)(const char *to, unsigned code)) { moved = fn; }
 
 static void nothing(void) {}
 static int zero(void) { return 0; }
@@ -282,10 +285,15 @@ static void log_line(unsigned level, const char *tag, const char *format, ...)
     ++vo_facts.log_lines;
 }
 
+/* The pinned library has this line, see vendor/libs.json. */
 static void log_list(unsigned level, const char *tag, const char *format, va_list args)
 {
-    (void)args;
     log_line(level, tag, format);
+    if (moved && !strcmp(format, "state: %s -> %s (0x%x)")) {
+        va_arg(args, const char *);
+        const char *to = va_arg(args, const char *);
+        moved(to, va_arg(args, unsigned));
+    }
 }
 
 static int nvs_open(const char *name, unsigned mode, uint32_t *h)

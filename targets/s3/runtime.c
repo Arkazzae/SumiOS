@@ -737,6 +737,19 @@ static void services(void *context, uint32_t now)
 #endif
 
 #ifdef S3_WIFI
+#if S3_VENDOR_ON
+/* The driver's log goes over USB, a line on each turn that somebody reads, and
+ * not while anything else uses the cable. */
+static bool log_free(void)
+{
+#ifdef S3_CARD
+    if (s3_hid_pending() || s3_portal_pending() || s3_drive_pending() || s3_transfer()->state != LINK_CLOSED)
+        return false;
+#endif
+    return usb_free();
+}
+#endif
+
 /* Before the task of the services in time, and never on their fibers. */
 static void wifi(void *context, uint32_t now)
 {
@@ -746,8 +759,13 @@ static void wifi(void *context, uint32_t now)
     s3_ble_give_way();
 #endif
     s3_wifi_system_run(NULL, now);
+#if S3_VENDOR_ON
+    if (log_free() && s3_wifi_line(line))
+        usb_send(line);
+#else
     if (s3_wifi_line(line))
         send(line);
+#endif
     if (s3_home_wifi_step(s->desktop->now) && s->desktop->view == HOME)
         redraw(s, now);
 }

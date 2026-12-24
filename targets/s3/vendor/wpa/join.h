@@ -30,6 +30,20 @@ enum {
     VS_NO_LUCK,         /* anything else */
 };
 
+/* vs_link.reached: how far the last try came. */
+enum {
+    VS_SEARCHED,
+    VS_FOUND,           /* an access point that will do */
+    VS_AUTH,            /* it was asked to authenticate, */
+    VS_COMMIT,          /* and answered with a good first message of SAE, */
+    VS_CONFIRM,         /* and a good second one: it knows the password */
+    VS_ASSOC,           /* it was asked to associate, */
+    VS_ADMITTED,        /* and agreed */
+    VS_KEY_1,           /* the first message of the key handshake came, */
+    VS_KEY_3,           /* and the third: it knows the key */
+    VS_KEYED,           /* joined */
+};
+
 /* The weakest security that will do. */
 enum { VS_OPEN, VS_WPA2, VS_WPA3 };
 
@@ -39,8 +53,13 @@ typedef struct {
     uint8_t reason;     /* Espressif's wifi_err_reason_t, 0 for none */
     bool wpa3;          /* the connection uses SAE */
     bool only;          /* and the access point takes no WPA2 any more */
-    uint8_t channel, bssid[6];          /* of the last connection */
+    uint8_t channel, bssid[6];          /* the second of the last connection */
     int32_t error;      /* the library's, where vs_join() or vs_leave() is false */
+    /* Of the last try, for the log. */
+    uint8_t reached;
+    int8_t rssi;        /* dBm, and the channel above: 0 until an access point has answered */
+    uint16_t code;      /* why the library went back: vo_on_state() */
+    uint16_t sae;       /* the last status in SAE that was not 0 */
     uint16_t joined, ended;
 } vs_link_t;
 extern vs_link_t vs_link;
@@ -64,4 +83,8 @@ unsigned vs_settled(uint32_t ms);
 
 /* station.c: an event of the library, and the end of it all. */
 void vs_link_event(int32_t id, const void *data, size_t size);
+void vs_link_state(const char *to, unsigned code);
+/* hooks.c: a step of the try, and who answers. */
+void vs_link_reached(unsigned step);
+void vs_link_heard(unsigned channel, int rssi);
 void vs_link_reset(void);

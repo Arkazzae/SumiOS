@@ -11,6 +11,8 @@
 void library_sent(const uint8_t *frame, size_t size);
 void library_key(bool pairwise, unsigned alg, unsigned id, const uint8_t *key, size_t size, const uint8_t *seq);
 void library_event(int32_t id, const void *data, size_t size);
+/* Its log line on a new state of the link: "init", "auth", "assoc", "run". */
+void library_state(const char *from, const char *to, unsigned code);
 void library_delivered(const uint8_t *ether, size_t size);
 
 /* After the supplicant has registered, and before it goes. */

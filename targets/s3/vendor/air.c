@@ -1,10 +1,13 @@
 #include "air.h"
+#include "across.h"
 #include "cut.h"
 #include "data.h"
 #include "heap.h"
 #include "kernel.h"
+#include "log.h"
 #include "network.h"
 #include "port_s3.h"
+#include "power.h"
 #include "station.h"
 #include "wpa/port.h"
 #include "../clock.h"
@@ -16,6 +19,7 @@ enum {
     PRIORITY = 5,               /* of vn_task. The library's task has 23. */
     DOUBTS = 2,                 /* refused keys before the password is in question */
     UNKNOWN = -70,              /* dBm, until the library has measured */
+    REPORT_MS = 60000,          /* between two of a link that works */
 };
 /* The library's reasons (wifi_err_reason_t) for an access point that is there
  * and does not answer, and for the last one that was left to try. */
@@ -32,13 +36,50 @@ static struct {
     wifi_station_t *station;    /* the manager's, while it has the radio on */
     vn_frame_t held;            /* what the stack reads now, `buffer` NULL for none */
     uint32_t now, clock, since; /* since: when this state or the last beat came */
-    uint32_t beat;
+    uint32_t beat, starts;
+    uint32_t reported;
     uint8_t turn, look;         /* what CPU1's words belong to. look: 0 without a search */
     uint8_t given;              /* the slot that ip/ writes into, plus one */
     bool begun, lost;           /* the start that the manager waits for has begun */
 } a;
 
 static uint32_t now(void) { return a.radio->driver.milliseconds(a.radio->driver.context); }
+
+/* ---- The log */
+
+static void note(vl_step_t step, int32_t x, int32_t y, int32_t z) { vl_add(now(), step, x, y, z); }
+
+/* Addresses after a fault, if they are some. A damaged one may be four letters
+ * of anything. */
+static int32_t place(uint32_t at)
+{
+    static const struct {
+        uint32_t from, size;
+    } known[] = {{0, 0x1000}, {0x3c000000, 0x2000000}, {0x3fc88000, 0x78000}, {0x40000000, 0x60000},
+                 {0x40370000, 0x70000}, {0x42000000, 0x2000000}, {0x60000000, 0x110000}};
+    for (unsigned i = 0; i < sizeof known / sizeof *known; ++i)
+        if (at - known[i].from < known[i].size)
+            return (int32_t)at;
+    return 0;
+}
+
+static void report(void)
+{
+    a.reported = now();
+    note(VL_HEAP, (int32_t)vn_facts.free, (int32_t)vn_facts.least, (int32_t)vn_facts.refused);
+    note(VL_STACK, (int32_t)vn_facts.stack, (int32_t)vp_unheard, 0);
+    note(VL_FRAMES, (int32_t)vn_facts.dropped, (int32_t)vn_facts.unsent, 0);
+    note(VL_FLASH, (int32_t)vx_facts.holds, (int32_t)vx_facts.answer, (int32_t)vx_facts.still);
+    note(VL_BUS, (int32_t)vx_facts.bus, (int32_t)vx_facts.held, (int32_t)vx_facts.missed);
+}
+
+/* How far a try came, from what CPU1 has written down. */
+static void tell_try(unsigned why, unsigned reason)
+{
+    note(VL_LINK, (int32_t)why, (int32_t)reason, vs_link.reached);
+    note(VL_ANSWER, vs_link.code, vs_link.sae, 0);
+    note(VL_SIGNAL, vs_link.channel, vs_link.rssi, 0);
+}
 
 /* ---- To CPU1 */
 
@@ -82,6 +123,7 @@ static void join(wifi_station_t *s)
     memcpy(j.name, s->ssid, s->ssid_size);
     memcpy(j.password, s->password, sizeof s->password);
     s->state = WIFI_SCANNING;
+    note(VL_JOIN, j.channel, j.least, s->attempts + 1);
     ask(&j, sizeof j);
     vault_wipe(&j, sizeof j);
 }
@@ -177,8 +219,10 @@ void wifi_tick(wifi_station_t *s)
     if (s->state != WIFI_WAITING && s->state != WIFI_SCANNING)
         return;
     if ((int32_t)(now() - s->limit) >= 0) {
-        if (s->state == WIFI_SCANNING)
+        if (s->state == WIFI_SCANNING) {
+            tell_try(VS_NOTHING_WRONG, 0);
             leave();
+        }
         end(s, WIFI_EVENT_FAILED, 0);
     } else if (s->state == WIFI_WAITING && (int32_t)(now() - s->deadline) >= 0) {
         join(s);
@@ -240,7 +284,9 @@ static void on_link(const vn_link_t *l)
     if (!s || l->turn != a.turn || (s->state != WIFI_SCANNING && s->state != WIFI_CONNECTED))
         return;
     if (!l->up) {
+        tell_try(l->why, l->reason);
         if (s->state == WIFI_CONNECTED) {
+            report();
             s->why = l->why;
             s->reason = l->reason;
             end(s, WIFI_EVENT_DISCONNECTED, l->reason);
@@ -261,6 +307,8 @@ static void on_link(const vn_link_t *l)
     s->signal = s->target.rssi = UNKNOWN;
     vault_wipe(s->password, sizeof s->password);
     s->state = WIFI_CONNECTED;
+    note(VL_UP, l->channel, vs_link.rssi, l->wpa3 ? 3 : b->has_rsn ? 2 : 0);
+    report();
     s->upper.notify(s->upper.context, WIFI_EVENT_CONNECTED, 0);
 }
 
@@ -369,6 +417,25 @@ static void enter(va_state_t state)
     a.since = a.clock;
 }
 
+/* CPU1 stands still, and its data are still there. */
+static void tell_end(va_reason_t why)
+{
+    if (why == VA_FINE) {
+        note(VL_OFF, (int32_t)(a.clock - a.since), 0, 0);
+        report();
+        return;
+    }
+    note(VL_CUT, why, va_facts.during, va_facts.step);
+    note(VL_ERROR, va_facts.error, (int32_t)va_facts.cuts, 0);
+    if (vp_fault.kind) {
+        note(VL_FAULT, (int32_t)vp_fault.kind, (int32_t)vp_fault.cause, place(vp_fault.pc));
+        note(VL_PLACE, place(vp_fault.address), place(vp_fault.double_pc ? vp_fault.double_pc : vp_fault.break_pc), 0);
+    }
+    if (vs_link.state != VS_APART)
+        tell_try(VS_NOTHING_WRONG, 0);
+    report();
+}
+
 static void finish(va_reason_t why)
 {
     va_facts.reason = (uint8_t)why;
@@ -378,6 +445,7 @@ static void finish(va_reason_t why)
     va_facts.cuts += why != VA_FINE;
     vp_stop();
     vr_cut();                       /* the MAC writes into the memory until then */
+    tell_end(why);
     memset(a.memory, 0, a.size);
     vd_load();                      /* the supplicant's keys, wherever it was */
     a.held = (vn_frame_t){0};
@@ -394,6 +462,7 @@ static void begin(void)
     wifi_aes_key(&first, (const uint8_t[16]){0});
     a.taken = vn_open(a.memory);
     enter(VA_STARTING);
+    note(VL_STARTS, (int32_t)++a.starts, 0, 0);
     vp_start(island);
 }
 
@@ -421,6 +490,7 @@ static void stop(void *context)
     a.given = a.look = 0;
     if (va_facts.state != VA_STARTING && va_facts.state != VA_ON)
         return;
+    note(VL_STOPS, va_facts.state, 0, 0);
     enter(VA_STOPPING);
     vn_close();
 }
@@ -463,6 +533,13 @@ static void drain(void)
         while (poll(NULL, 1)) {}
 }
 
+static void runs(void)
+{
+    note(VL_RUNS, (int32_t)(a.clock - a.since), 0, 0);
+    note(VL_POWER, vs_facts.power, 4 * VENDOR_DBM, 0);
+    enter(VA_ON);
+}
+
 bool va_turn(uint32_t now)
 {
     uint32_t passed = now - a.now;
@@ -488,8 +565,10 @@ bool va_turn(uint32_t now)
     else if (since >= (state == VA_STARTING ? VA_START_MS : state == VA_ON ? VA_SILENT_MS : VA_STOP_MS))
         finish(VA_LATE);
     else if (state == VA_STARTING && vn_facts.state == VN_ON)
-        enter(VA_ON);
+        runs();
     else
         drain();
+    if (a.station && a.station->state == WIFI_CONNECTED && now - a.reported >= REPORT_MS)
+        report();
     return state != VA_ON || va_facts.state != VA_OFF;
 }

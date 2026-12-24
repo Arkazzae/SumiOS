@@ -93,6 +93,9 @@ typedef struct {
     /* Since the start. */
     volatile uint32_t dropped;  /* received frames that found no room */
     volatile uint32_t unsent;   /* frames that the library did not take */
+    /* Bytes of the driver's heap that are free, the fewest so far, and requests
+     * that did not fit. Then the part of the fullest stack that nobody used. */
+    volatile uint32_t free, least, refused, stack;
 } vn_facts_t;
 extern vn_facts_t vn_facts;
 

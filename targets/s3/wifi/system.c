@@ -9,7 +9,7 @@
 #include "../vault.h"
 #if S3_VENDOR_ON
 #include "../vendor/air.h"
-#include "../vendor/port_s3.h"
+#include "../vendor/log.h"
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -37,6 +37,10 @@ enum {
     LENT = MANAGER,              /* to the manager. The driver has the rest from va_init(). */
 #else
     LENT = MEMORY,
+#endif
+#if S3_VENDOR_ON
+    LINE_MS = 50,                /* between two lines of the log */
+    LOOK_MS = 2000,              /* between two looks whether somebody reads them */
 #endif
     /* Where the DMA has been seen to work. The last 32 KB are the data cache
      * unless that has 32 KB, as in the product (ram_start.c). */
@@ -73,6 +77,7 @@ static struct {
     uint32_t now;
 #if S3_VENDOR_ON
     uint32_t ran;                 /* the last turn */
+    bool read;                    /* and one line of the log went out in it */
 #endif
     uint8_t closed;               /* S3_WIFI_FOR_ bits */
     bool lent, dark, poke, tell, failed, busy, address;
@@ -147,9 +152,7 @@ static int start(void *context, void *memory, size_t size)
     if (up < 0)
         s3_phy_give(S3_PHY_WIFI);
     s.failed = up < 0;
-#if S3_VENDOR_ON
-    s.tell |= up < 0;
-#else
+#if !S3_VENDOR_ON
     if (up)
         s.tell |= up < 0 || s.radio.facts.restarts || s.radio.facts.pll_retries || s.radio.facts.hop_repeats;
 #endif
@@ -262,11 +265,9 @@ void s3_wifi_system_run(void *context, uint32_t now)
     s.poke = false;
 #if S3_VENDOR_ON
     s.ran = now;
-    uint32_t cuts = va_facts.cuts;
+    s.read = false;
     if (!va_turn(now))
         s3_wifi_broken();
-    s.tell |= cuts != va_facts.cuts;
-    s.failed |= cuts != va_facts.cuts;
     if (off())
         s3_phy_give(S3_PHY_WIFI);
 #endif
@@ -293,9 +294,14 @@ void s3_wifi_system_arm(s3_task_t *task, uint32_t now)
     if (s.poke)
         s3_arm(task, now, 0, 0);
 #if S3_VENDOR_ON
-    else if (va_facts.state == VA_STARTING || va_facts.state == VA_STOPPING) {
+    uint32_t wait = 0;
+    if (va_facts.state == VA_STARTING || va_facts.state == VA_STOPPING)
+        wait = VA_LOOK_MS;
+    else if (vl_waits() && (s.read || !s.dark))
+        wait = s.read ? LINE_MS : LOOK_MS;
+    if (wait && !s.poke) {
         /* Since the last turn, not from now on: every pass of the loop is here. */
-        uint32_t passed = now - s.ran, due = passed < VA_LOOK_MS ? VA_LOOK_MS - passed : 0;
+        uint32_t passed = now - s.ran, due = passed < wait ? wait - passed : 0;
         if (!task->armed || (int32_t)(task->due - (now + due)) > 0)
             s3_arm(task, now, due, 0);
     }
@@ -357,18 +363,17 @@ const s3_radio_facts_t *s3_wifi_radio_facts(void)
 
 bool s3_wifi_line(char line[S3_WIFI_LINE])
 {
+#if S3_VENDOR_ON
+    bool more = vl_next(line);
+    s.read |= more;
+    return more;
+#else
     if (!s.tell)
         return false;
     s.tell = false;
-#if S3_VENDOR_ON
-    const va_facts_t *f = &va_facts;
-    snprintf(line, S3_WIFI_LINE, "@wifi why %u end %u during %u step %u error %d fault %u pc %x\n",
-             s.failed ? why(NULL) + 1u : 0, f->reason, f->during, f->step, (int)f->error,
-             (unsigned)vp_fault.kind, (unsigned)vp_fault.pc);
-#else
     const s3_radio_facts_t *f = &s.radio.facts;
     snprintf(line, S3_WIFI_LINE, "@wifi why %u error %u phy %u mac %d restarts %u searches %u hops %u\n",
              s.failed ? why(NULL) + 1u : 0, f->error, f->phy, f->mac, f->restarts, f->pll_retries, f->hop_repeats);
-#endif
     return true;
+#endif
 }

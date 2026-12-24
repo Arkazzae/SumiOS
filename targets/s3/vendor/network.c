@@ -1,4 +1,5 @@
 #include "network.h"
+#include "heap.h"
 #include "kernel.h"
 #include "osi.h"
 #include "station.h"
@@ -25,6 +26,7 @@ enum {
     TAKEN_MS = 100,                     /* a frame waits so long for the library's buffers */
     HEARD_MS = 5,                       /* between two looks for room in the ring */
     MEASURE_MS = 1000,
+    COUNT_MS = 2000,
 };
 
 vn_facts_t vn_facts;
@@ -69,6 +71,7 @@ static struct {
     bool leave, join;           /* what to do with the link, the last wish alone */
     uint16_t joined, ended;     /* of vs_link, as last told */
     uint64_t since, looked, measured;   /* when leaving and looking began, and the strength was read, us */
+    uint64_t counted;           /* and the memory */
     vn_join_t wish;
 } n;
 
@@ -279,16 +282,33 @@ static void strength(void)
         vn_facts.rssi = (int8_t)(rssi < -127 ? -127 : rssi > -1 ? -1 : rssi);
 }
 
+/* The heap and the kernel answer on this CPU only. */
+static void count(void)
+{
+    vk_heap_facts_t h;
+    vk_facts_t k;
+    n.counted = vk_now();
+    vk_heap_facts(&h);
+    vk_facts(&k);
+    vn_facts.free = h.size - h.used;
+    vn_facts.least = h.size - h.peak;
+    vn_facts.refused = h.refused;
+    vn_facts.stack = k.least_free;
+}
+
 static void serve(void)
 {
     vo_port_handler(BELL_LINE, bell, NULL);
     vo_port_route(BELL_SOURCE, BELL_LINE);
     vo_port_interrupts(1u << BELL_LINE, 0);
+    count();
     vn_facts.state = VN_ON;
     while (!closing) {
         take();
         act();
         strength();
+        if (passed(n.counted, COUNT_MS))
+            count();
         vk_receive(&work, NULL, VN_BEAT_MS);
         ++vn_facts.beat;
     }

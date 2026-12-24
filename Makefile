@@ -73,7 +73,7 @@ endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
 TESTS   += $(BUILD)/test_s3_vendor_across $(BUILD)/test_s3_vendor_adc
-TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_texts
+TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_log $(BUILD)/test_s3_vendor_texts
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -955,6 +955,10 @@ $(BUILD)/test_s3_vendor_ring: targets/s3/tests/test_vendor_ring.c targets/s3/ven
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
 
+$(BUILD)/test_s3_vendor_log: targets/s3/tests/test_vendor_log.c targets/s3/vendor/log.c targets/s3/vendor/log.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
 .PHONY: test-s3-vendor-mutants
 test-s3-vendor-mutants:
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_mutants.py
@@ -1031,7 +1035,7 @@ $(S3_AIR_CPU1): $(BUILD)/vendor_air/cpu1/%.o: targets/s3/vendor/%.c $(wildcard t
 	@mkdir -p $(@D)
 	$(CC) $(S3_AIR_FLAGS) $(S3_AIR_REGION) -c -o $@ $<
 S3_AIR_BRIDGE := $(addprefix targets/s3/tests/,wifi_manager_bridge.c vendor_path.c vendor_host.c vendor_tls.c tls_chain.c) \
-                 $(addprefix targets/s3/vendor/,air.c network.c ring.c kernel.c cut.c) \
+                 $(addprefix targets/s3/vendor/,air.c network.c ring.c kernel.c cut.c log.c) \
                  $(addprefix targets/s3/,wifi/system.c radio/owner.c) \
                  $(filter-out $(addprefix targets/s3/wifi/,station.c eapol.c sae.c ccmp.c aes.c),$(S3_WIFI_MANAGER)) \
                  $(addprefix targets/s3/wifi/,crypto.c wpa3.c frame.c) $(S3_TLS)

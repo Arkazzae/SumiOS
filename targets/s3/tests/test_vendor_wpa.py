@@ -19,7 +19,7 @@ from test_wifi_wpa3 import protect, reveal, igtk_kde, mic, EVERYONE, RSNX
 w.element_direct = functools.lru_cache(None)(w.element_direct)
 w.element_hunted = functools.lru_cache(None)(w.element_hunted)
 
-Link = collections.namedtuple("Link", "state why reason wpa3 joined ended only")
+Link = collections.namedtuple("Link", "state why reason wpa3 joined ended only reached channel rssi low high sae")
 Facts = collections.namedtuple("Facts", "used peak blocks refused weak stuck wpa3_only fails_left")
 APART, JOINING, JOINED, LEAVING = range(4)
 FINE, ABSENT, PASSWORD, SECURITY, GONE, SENT_AWAY, LEFT, NO_LUCK = range(8)
@@ -807,7 +807,7 @@ class Exchange(Joining):
                 ap.scan()
                 out = ap.give(ap.auth(1, w.STATUS_TOKEN, b"\x13\0\xff\x20\x5d\0\0"[:size]))
                 if size < 5 or ap.h2e:
-                    self.assertApart(PASSWORD, 202, out)
+                    self.assertApart(NO_LUCK, 202, out)
                 else:
                     self.leave()
 
@@ -822,7 +822,7 @@ class Exchange(Joining):
             self.leave()
         else:
             self.assertEqual(t.frames(out), [])
-            self.assertApart(PASSWORD, 202, out)
+            self.assertApart(NO_LUCK, 202, out)
 
     def test_bad_commits(self):
         P, N = w.P, w.N
@@ -864,7 +864,7 @@ class Exchange(Joining):
             ap.sae = w.Sae(ap.password, t.SSID, ap.bssid, t.STA, True)
             ap.sae.process(ap.commit_of(body))
             out = ap.give(ap.auth(1, 126, (b"\x13\0" + ap.sae.commit)[:size]))
-            self.assertApart(PASSWORD, 202, out)
+            self.assertApart(NO_LUCK, 202, out)
         for size in range(0, 34, 3):
             ap = self.point(**HASH)
             ap.answer(ap.scan())

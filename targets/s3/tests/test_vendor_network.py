@@ -6,6 +6,7 @@ implementation for both radios. Below the manager are vendor/air.c, the rings,
 and on a second CPU network.c, station.c, the supplicant and a model of the
 library (vendor_path.c). Nothing here opens a network or a device.
 """
+import re
 import struct
 import unittest
 
@@ -16,21 +17,31 @@ POINT, AFTER, HOW, JAM = range(4)
 FAILS, HANGS, FAULTS, SLEEPS = range(1, 5)
 ALWAYS = 16
 POINTS = """none init mode start scan scanning record config connect auth assoc key joined send receive free signal
-leave stop deinit""".split()
+leave stop deinit power""".split()
+LAST = "leave", "stop", "deinit"
 WEAK, REFUSED, DOUBT = 9, 10, 11  # link_reason_t
 SLEEP, ARENA = 0, 1
 COUNTS = "starts searches joins delivered freed no_buffer taken full most_held heap heap_most troubles runs renews".split()
 STOP_MS = 700  # VA_STOP_MS and a turn or two
+# A line of the log: milliseconds, a word, and up to three more with a number each.
+LINE = re.compile(rb"@wifi \d+ [a-z]+(?: [a-z]+ (?:-?\d{1,6}|[0-9a-f]{1,8})){1,3}\n")
 
 
 class Air(m.Air):
-    longest, lines = 0, b""
+    longest = 0
+
+    def __init__(self, *a, **k):
+        self.lines = []
+        super().__init__(*a, **k)
 
     def take(self, out):
         """The library leaves with a disassociation, the access points here know a deauthentication."""
         for kind, d in out:
             if kind == "P":
                 self.longest = max(self.longest, len(d))
+            elif kind == "L":
+                assert LINE.fullmatch(d) and len(d) < 64, d
+                self.lines.append(d.decode())
         super().take([(k, b"\xC0" + d[1:]) if k == "F" and d[0] == 0xA0 else (k, d) for k, d in out])
 
     def call(self, kind, payload=b""):
@@ -59,15 +70,21 @@ class Air(m.Air):
             if kind == "y":
                 for name, value in zip(COUNTS, struct.unpack("<14I", d)):
                     setattr(c, name, value)
-            elif kind == "L":
-                self.lines += d
         return c
 
+    def log_lines(self):
+        """The steps of the log since the last question, each with its numbers."""
+        lines, self.lines = self.lines, []
+        out = []
+        for line in lines:
+            words = line.split()[2:]
+            out.append((words[0], *words[2::2]))
+        return out
+
     def told(self):
-        """What went over USB since the last question."""
-        self.counts()
-        lines, self.lines = self.lines, b""
-        return lines
+        """And of those the ends that were not orderly."""
+        self.run(200)
+        return [step for step in self.log_lines() if step[0] in ("cut", "fault")]
 
     def sleep(self, closed):
         self.take(self.call("s", bytes([closed])))
@@ -89,7 +106,7 @@ PAGE, SECURE_PAGE = (200, 6000, 1), (200, 40000, 1)
 
 
 class NetworkTest(m.ManagerTest):
-    PROBES, AWAY = 11, 200  # it does not ask on channels 12 and 13
+    PROBES, AWAY = 13, 200
     HIDES = False
 
     def home(self, *aps, **k):
@@ -189,11 +206,11 @@ class NetworkTest(m.ManagerTest):
             air.reach(m.ONLINE)
 
     def test_wpa3_broken(self):
-        """No fall back to WPA2."""
+        """No fall back to WPA2, and no doubt about a password that nobody has asked for yet."""
         air = self.air(SafeAP("Home", mixed=True, broken=77))
         air.ask(m.JOIN, "Home", PASS)
-        f = air.reach(m.FAILED)
-        self.assertEqual((f.reason, f.known), (DOUBT, []))
+        f = air.reach(m.FAILED, 40000)
+        self.assertEqual((f.reason, f.known), (REFUSED, []))
         self.assertEqual((set(air.aps[0].algorithms), air.aps[0].associations), ({3}, 0))
 
     def test_changed_password_alone(self):
@@ -224,7 +241,7 @@ class NetworkTest(m.ManagerTest):
             self.assertEqual((c.runs, c.delivered - c.freed), (0, 0), ms)
             self.assertFalse(air.radio)
             self.assertEqual(air.facts().link, 0)
-            self.assertEqual(air.told(), b"", ms)
+            self.assertEqual(air.told(), [], ms)
             air.run(25000, lambda f: air.service)
             if air.service[0][0] == 200:
                 self.assertEqual(air.service[0], PAGE)
@@ -243,10 +260,33 @@ class NetworkTest(m.ManagerTest):
             self.assertEqual(air.fetch(True), SECURE_PAGE)
             self.assertEqual(air.fetch(), PAGE)
             c = air.counts()
-            self.assertEqual((c.joins, ap.associations, air.told()), (1, 1, b""))
+            self.assertEqual((c.joins, ap.associations, air.told()), (1, 1, []))
             self.assertGreater(c.delivered, 30)
             self.assertLessEqual(c.most_held, 6)
             self.assertEqual(air.longest, 1514)  # all of an Ethernet frame
+
+    def test_from_settings(self):
+        """The owner's way: switch on, look at the list, pick, type a wrong password and then the right one."""
+        home, other = SafeAP("Home", mixed=True, channel=11, rssi=-58), AP("Cafe", password="", number=2, channel=3)
+        air = self.air(home, other, before=m.QUIET)
+        air.ask(m.WIFI)
+        air.run(1000)
+        air.ask(m.WIFI, on=True)
+        air.ask(m.SCAN)
+        air.run(6000, lambda f: air.networks().searched)
+        self.assertEqual([(n[0], n[3]) for n in air.networks().near], [(b"Cafe", "open"), (b"Home", "wpa3")])
+        air.ask(m.JOIN, "Home", "wrong password")
+        self.assertEqual((air.reach(m.FAILED).reason, air.facts().known), (DOUBT, []))
+        air.ask(m.JOIN, "Home", PASS)
+        air.reach(m.ONLINE)
+        self.assertEqual((air.known()[0][:3], home.associations, other.associations), ((b"Home", PASS, 11), 1, 0))
+        self.assertGreater(air.leases, 1)
+        before = air.lookups
+        self.assertEqual(air.fetch(True), SECURE_PAGE)
+        self.assertGreater(air.lookups, before)
+        steps = air.log_lines()
+        self.assertEqual([s[0] for s in steps if s[0] in ("search", "link", "up", "address", "server", "cut")],
+                         ["search", "link", "link", "up", "address", "server"])
 
     def test_everybody(self):
         """A broadcast under the group key, as ARP needs it, and an answer."""
@@ -362,7 +402,7 @@ class NetworkTest(m.ManagerTest):
             starting = not air.radio and air.counts().starts
             self.off(air, 3200 if starting else STOP_MS)
             c = air.counts()
-            self.assertEqual((c.delivered - c.freed, c.troubles, air.told()), (0, 0, b""), ms)
+            self.assertEqual((c.delivered - c.freed, c.troubles, air.told()), (0, 0, []), ms)
             self.assertLessEqual(c.starts, 1)
             air.run(1000)
             self.assertEqual(air.counts().runs, 0)
@@ -378,11 +418,11 @@ class NetworkTest(m.ManagerTest):
         air.ask(m.WIFI)
         self.off(air)
         self.assertEqual((air.goodbyes, air.aps[0].up), (1, False))
-        self.assertEqual(air.told(), b"")
+        self.assertEqual(air.told(), [])
 
     # The driver dies.
     def test_death_at_every_point(self):
-        for point in POINTS[1:-3]:
+        for point in [p for p in POINTS[1:] if p not in LAST]:
             for how in HANGS, FAULTS, SLEEPS:
                 with self.subTest(point=point, how=how):
                     air = self.home()
@@ -401,15 +441,15 @@ class NetworkTest(m.ManagerTest):
                     self.assertFalse(air.radio)
                     f = air.facts()
                     self.assertEqual((f.state, f.reason, f.link), (m.FAILED, m.NOT_STARTED, 0))
-                    line, starting = air.told(), point in ("init", "mode", "start")
-                    self.assertIn(b"@wifi why 7 end %d during %d " % (2 if how == FAULTS else 1, 2 - starting), line)
-                    self.assertIn(b" fault %d " % (how == FAULTS), line)
+                    told, starting = air.told(), point in ("init", "mode", "start", "power")
+                    self.assertEqual(told[0][:3], ("cut", str(2 if how == FAULTS else 1), str(2 - starting)))
+                    self.assertEqual(told[1:], [("fault", "1", "0", "42001234")] if how == FAULTS else [])
                     air.reach(m.ONLINE, 40000)
                     self.assertEqual(air.fetch(True), SECURE_PAGE)
-                    self.assertEqual(air.told(), b"")
+                    self.assertEqual(air.told(), [])
 
     def test_death_during_the_stop(self):
-        for point in POINTS[-3:]:
+        for point in LAST:
             for how in HANGS, FAULTS, SLEEPS:
                 with self.subTest(point=point, how=how):
                     air = self.home()
@@ -420,7 +460,7 @@ class NetworkTest(m.ManagerTest):
                     air.recall()  # in less than the second that the arena has
                     c = air.counts()
                     self.assertEqual((c.runs, c.troubles), (0, 1))
-                    self.assertIn(b"during 3 ", air.told())
+                    self.assertEqual(air.told()[0][2], "3")
                     air.call("c")
                     air.lend()
                     air.reach(m.ONLINE)
@@ -456,6 +496,105 @@ class NetworkTest(m.ManagerTest):
         air.reach(m.ONLINE, 70000)
         self.assertEqual(air.fetch(), PAGE)
 
+    # The log.
+    def steps(self, air):
+        air.run(1500)
+        return [s for s in air.log_lines() if s[0] not in ("heap", "stack", "frames", "flash", "bus")]
+
+    def test_log_of_a_join(self):
+        """What it did can be read afterwards, from the start of the driver to the first download."""
+        air = self.air(AP("Home", channel=9, rssi=-61))
+        air.ask(m.JOIN, "Home", PASS)
+        air.reach(m.ONLINE)
+        air.fetch(True)
+        self.assertEqual([s[:3] for s in self.steps(air)], [
+            ("starts", "1"), ("runs", "102"), ("power", "66", "68"), ("join", "0", "1"), ("up", "9", "-61"),
+            ("address", "3", "0"), ("clock", "1"), ("server", "3", "0")])
+        air.hold()
+        air.run(125000)
+        heap = [s for s in air.log_lines() if s[0] == "heap"]
+        self.assertEqual(len(heap), 2)  # once a minute
+        self.assertGreater(int(heap[1][2]), 20000)
+        air.dns = False
+        self.assertLess(air.fetch(ms=40000)[0], 0)
+        self.assertEqual(self.steps(air)[-1][:3], ("server", "2", "-2"))
+        air.hold(False)
+        air.ask(m.WIFI)
+        self.assertEqual([s[0] for s in self.steps(air)], ["stops", "off"])
+
+    def test_log_of_a_refusal(self):
+        """Why, the library's reason, how far it came, and what the access point answered."""
+        class No(AP):
+            def __init__(self, kind, status, **k):
+                super().__init__("Home", **k)
+                self.kind, self.status = kind, status
+
+            def heard(self, frame):
+                if frame[0] == self.kind and frame[4:10] == self.bssid:
+                    body = struct.pack("<HHH", 0, 2, self.status) if frame[0] == 0xB0 else struct.pack("<HHH", 0x11, self.status, 0)
+                    return [self.mgmt(frame[0] | 0x10, body)]
+                return super().heard(frame)
+
+        def last(ap, password=PASS, name="Home"):
+            air = self.air(ap)
+            air.ask(m.JOIN, name, password)
+            air.reach(m.FAILED, 30000)
+            steps = self.steps(air)
+            i = max(i for i, s in enumerate(steps) if s[0] == "link")
+            self.assertEqual([s[0] for s in steps[i:i + 4]], ["link", "answer", "signal", "failed"])
+            return steps[i], steps[i + 1], steps[i + 2]
+
+        self.assertEqual(last(No(0xB0, 13, rssi=-70)), (("link", "7", "202", "2"), ("answer", "db0", "0"), ("signal", "6", "-70")))
+        self.assertEqual(last(No(0, 17))[:2], (("link", "7", "203", "5"), ("answer", "1110", "0")))
+        self.assertEqual(last(AP("Home", silent=True))[0], ("link", "7", "2", "2"))
+        self.assertEqual(last(AP("Home"), "wrong password")[0], ("link", "2", "204", "7"))
+        self.assertEqual(last(SafeAP("Home", broken=77))[:2], (("link", "7", "202", "2"), ("answer", "4db0", "0")))
+        self.assertEqual(last(AP("Home"), PASS, "Gone"), (("link", "1", "201", "0"), ("answer", "0", "0"), ("signal", "0", "0")))
+
+    def test_log_waits(self):
+        """Without a reader the newest lines stay, and nothing keeps the device awake in the dark."""
+        air = self.home()
+        air.call("e", b"\0")
+        for _ in range(4):
+            self.online(air)
+            air.ask(m.WIFI)
+            self.off(air)
+            air.ask(m.WIFI, on=True)
+            air.hold()
+        air.ask(m.WIFI)
+        self.off(air)
+        air.turns()
+        air.run(20000)
+        self.assertIn(air.turns(), range(9, 12))  # a look every 2 s
+        air.call("a", b"\0")
+        air.run(100)
+        air.turns()
+        air.run(20000)
+        self.assertEqual((air.turns(), air.lines), (0, []))
+        air.call("a", b"\1")
+        air.call("e", b"\1")
+        air.run(3000 + 45 * 55)
+        self.assertEqual(len(air.lines), 41)
+        self.assertIn("missed lines", air.lines[0])
+        self.assertIn(" bus ", air.lines[-1])
+        air.turns()
+        air.run(20000)
+        self.assertEqual(air.turns(), 0)
+
+    def test_address_repeats(self):
+        """DHCP asks again after about 1, 2, 4 and 8 s, for 20 s in all."""
+        air = self.air(AP("Home"))
+        air.dhcp, asked, serve = False, [], air.dhcp_server
+        air.dhcp_server = lambda packet: (asked.append(air.ms), serve(packet))[1]
+        air.ask(m.JOIN, "Home", PASS)
+        self.assertEqual(air.reach(m.FAILED, 40000).reason, m.NO_ADDRESS)
+        gaps = [b - a for a, b in zip(asked, asked[1:])]
+        self.assertEqual(len(gaps), 4)
+        for gap, about in zip(gaps, (1000, 2000, 4000, 8000)):
+            self.assertAlmostEqual(gap, about, delta=about / 4 + 20)
+        self.assertAlmostEqual(air.ms - asked[0], 20000, delta=150)
+        self.assertEqual(next(s for s in self.steps(air) if s[0] == "address"), ("address", "1", "4", "0"))
+
     # The rings and the slots.
     def test_full_transmitter(self):
         """The library takes nothing for a while: frames wait or are lost, and no slot is."""
@@ -469,7 +608,7 @@ class NetworkTest(m.ManagerTest):
             air.turn(JAM, 0)
             air.run(30000, lambda f: air.service)
             self.assertEqual(air.fetch(True), SECURE_PAGE)
-        self.assertEqual(air.told(), b"")
+        self.assertEqual(air.told(), [])
 
     def test_flood(self):
         """More than the library and the ring can hold is lost, and the keys' frames are not."""
@@ -490,7 +629,7 @@ class NetworkTest(m.ManagerTest):
             self.assertGreaterEqual(len([1 for _, _, d in air.sent if d[0] == 8]), 2)  # both answers
         self.assertLessEqual(c.most_held, 6)
         self.assertEqual(air.fetch(True), SECURE_PAGE)
-        self.assertEqual((ap.associations, air.told()), (1, b""))
+        self.assertEqual((ap.associations, air.told()), (1, []))
 
 
 # Those of a radio that the manager sees frame by frame.

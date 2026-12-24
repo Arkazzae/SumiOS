@@ -114,9 +114,71 @@ The library does not tell a wrong password from a router that falls silent
 during the key exchange. So nothing here claims a wrong password after a
 refusal: it is a wrong password or a weak signal.
 
+A router that says no before it has asked for the password is told apart from
+that. DHCP asks after 0, 1, 3, 7 and 15 s, and gives up after 20 s.
+
 A name that is typed without a search before it is joined through the strongest
 access point that has it. After a search the manager knows whether one of them
 has WPA3, and then takes nothing less.
+
+## What it sends
+
+| When | What |
+|---|---|
+| a search in Settings, or for a known network | probe requests to everybody, 120 ms on each of the channels 1 to 13 |
+| before a join | probe requests with the network's name, on the channel of last time or on all |
+| the join | authentication (open system, or SAE's commit and confirm), an association request, the second and fourth message of the key handshake |
+| while joined | data, block acknowledgements, answers to a new group key and to SA queries, and null frames that keep the link (not yet seen on the air) |
+| at the end | a disassociation |
+
+The hardware acknowledges what comes for the device. Nothing is sent while Wi-Fi
+is off, and nothing but searches before a network is picked or known. Power
+saving is off. The image cannot open an access point, send a raw frame, or end somebody
+else's connection: `tests/vendor_quiet.py` looks for the functions.
+
+`VENDOR_DBM` in `power.h` is the only place for the power, 17 dBm. It goes into
+the PHY's table, the country and the library's limit, and the driver does not
+start when the PHY then says that it would send with more. The channels 1 to 13
+are set in `station.c`, as they are allowed in Europe. The United States allow
+12 and 13 only with less power.
+
+## The log
+
+What the driver did goes over the USB port, a line for each step, for whoever
+looks for a fault afterwards. `log.h` takes numbers only, so no name, address or
+key can get into it. The last 40 steps wait for a reader, also after the driver
+has stopped, and `missed lines` counts what went before them. The line starts
+with milliseconds since the start of the system.
+
+| Step | Numbers |
+|---|---|
+| `starts` `runs` | starts so far. ms until the driver ran |
+| `power` | what the PHY sends with at most, and what it may, in quarter dBm |
+| `search` | networks, 1 if a known one is among them, channels with a hidden one |
+| `join` | channel or 0 for all, 0 open 1 WPA2 2 WPA3 at least, which try |
+| `link` | why it ended (`VS_` in `wpa/join.h`), the library's reason (`wifi_err_reason_t`), how far it came |
+| `answer` | in hexadecimal, the first octet of the last frame of the router (`b0` authentication, `10` association, `c0` and `a0` an end) and before it its status or reason. The last status of SAE |
+| `signal` | channel and dBm of the router, 0 if it never answered |
+| `up` | channel, dBm, and WPA 2 or 3 or 0 |
+| `address` | `dhcp_state_t`, repeats, name servers |
+| `clock` | 1 set, 0 not in time |
+| `server` | 1 not asked, 2 connecting, 3 TLS. 0 or the error of `svc/transport.h`, or that of `svc/svc.h` less 10. ms |
+| `failed` | `link_reason_t`, the library's reason if the router refused, seconds until the next round |
+| `stops` `off` | the state it had. ms that it took |
+| `cut` `error` | why, the state (`air.h`), the step (`station.h`). The library's error, cuts so far |
+| `fault` `place` | `vp_fault`: kind, cause, program counter. Address, and the counter before |
+| `heap` | bytes free now, at least, and requests refused |
+| `stack` | bytes that the fullest stack never used, interrupts nobody asked for |
+| `frames` | received ones dropped, ones to send that the library did not take |
+| `flash` `bus` | `vx_facts` of `across.h`, in CPU cycles |
+
+How far a try came: 0 nothing found, 1 found, 2 authentication asked, 3 and 4
+SAE's two answers, 5 association asked, 6 admitted, 7 the first and 8 the third
+message of the key handshake, 9 joined. So a wrong password ends at 7 with WPA2
+and at 3 with WPA3.
+
+The heap and what follows it come with every start and end of a link, every
+minute between them, and when the driver stops.
 
 ## Memory
 

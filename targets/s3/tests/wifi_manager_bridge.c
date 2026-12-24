@@ -365,6 +365,9 @@ bool s3_wifi_system_ask(link_request_t *request)
 enum { WIFI, SERVICES, TASKS };
 static s3_task_t tasks[TASKS];
 static unsigned turns;
+#if S3_VENDOR_ON
+static bool reader = true;
+#endif
 
 static void wifi_task(void *c, uint32_t now)
 {
@@ -372,6 +375,12 @@ static void wifi_task(void *c, uint32_t now)
     ++turns;
 #ifdef WIFI_PATH
     s3_wifi_system_run(NULL, now);
+#if S3_VENDOR_ON
+    /* As runtime.c does it. */
+    char line[S3_WIFI_LINE];
+    if (reader && s3_wifi_line(line))
+        put('L', line, strlen(line));
+#endif
 #else
     s3_wifi_run(now);
 #endif
@@ -661,11 +670,18 @@ int main(void)
         case 'Y': {
             path_counts_t c = path_counts();
             put('y', &c, sizeof c);
+#if !S3_VENDOR_ON
             char line[S3_WIFI_LINE];
             if (s3_wifi_line(line))
                 put('L', line, strlen(line));
+#endif
             break;
         }
+#if S3_VENDOR_ON
+        case 'e': /* somebody reads the USB port */
+            reader = in[0];
+            break;
+#endif
         case 's': /* closed for sleep, or open again */
             in[0] ? (void)s3_wifi_close(S3_WIFI_FOR_SLEEP) : s3_wifi_open(S3_WIFI_FOR_SLEEP);
             break;

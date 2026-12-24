@@ -9,6 +9,9 @@
 #include "../store.h"
 #include "../svc/net.h"
 #include "../svc/svc.h"
+#if S3_VENDOR_ON
+#include "../vendor/log.h"
+#endif
 #include <string.h>
 
 /* ---- What the release stores ---------------------------------------------- */
@@ -115,6 +118,12 @@ static struct {
     uint8_t code, looked; /* For LINK_REFUSED, and the driver's word on a search: 1 cut short, 2 whole. */
 #endif
 } w;
+
+#if S3_VENDOR_ON
+#define LOG(step, a, b, c) vl_add(w.now, step, (int32_t)(a), (int32_t)(b), (int32_t)(c))
+#else
+#define LOG(step, a, b, c) ((void)0)
+#endif
 
 static bool past(uint32_t at)
 {
@@ -469,6 +478,7 @@ static void fail(link_reason_t reason, bool retry)
             ++w.failures;
         w.again = w.now + wait;
     }
+    LOG(VL_FAILED, reason, reason == LINK_REFUSED ? w.code : 0, w.again_on ? (w.again - w.now) / 1000 : 0);
 }
 
 /* A new round: every network may be tried again. */
@@ -776,6 +786,7 @@ static void searched(void)
         heard[at] = rssi;
         w.block->about[at] = about;
     }
+    LOG(VL_SEARCH, count, w.best >= 0, __builtin_popcount(w.hidden));
     w.links->wifi.near_count = count;
     w.block->complete = true;
 #if S3_VENDOR_ON
@@ -865,6 +876,7 @@ static void clock_step(void)
         w.dirty = true;
         if (!s3_app_save(RADIO_ID, SYNCED_KEY, &utc, sizeof utc))
             w.unsaved = true;
+        LOG(VL_CLOCK, 1, 0, 0);
         w.synced = true;
         w.synced_at = w.now;
         w.asked = w.syncing = false;
@@ -872,6 +884,7 @@ static void clock_step(void)
         stay();
     } else if (w.syncing && past(w.sync_deadline)) {
         /* The network layer goes on asking while the link is up. */
+        LOG(VL_CLOCK, 0, 0, 0);
         w.syncing = false;
         w.jobs &= ~JOB_SYNC;
         w.tried = w.now;
@@ -884,8 +897,17 @@ static void clock_step(void)
 
 /* ---- One turn --------------------------------------------------------------- */
 
+static void tell_address(void)
+{
+#if S3_VENDOR_ON
+    const dhcp_t *d = svc_net_lease();
+    LOG(VL_ADDRESS, d->state, d->tries, (d->dns[0] != 0) + (d->dns[1] != 0));
+#endif
+}
+
 static void joined(void)
 {
+    tell_address();
     network_t *n = &w.block->target;
     const wifi_bss_t *b = &station()->target.bss;
     n->channel = b->channel;
@@ -949,6 +971,7 @@ static void connected_step(void)
     if (w.event || station()->state != WIFI_CONNECTED) {
         bool online = w.phase == PHASE_ONLINE;
         if (!online) {
+            tell_address();
             missed(LINK_NO_ADDRESS);
             return;
         }
@@ -969,6 +992,7 @@ static void connected_step(void)
         w.deadline = w.now + S3_WIFI_STEP;
         clock_step();
     } else if (past(w.deadline)) {
+        tell_address();
         if (w.phase == PHASE_ADDRESS) {
             missed(LINK_NO_ADDRESS);
         } else {

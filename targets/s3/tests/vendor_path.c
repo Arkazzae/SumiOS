@@ -9,6 +9,7 @@
 #include "wifi_path.h"
 #include "vendor_host.h"
 #include "vendor_model.h"
+#include "../vendor/across.h"
 #include "../vendor/cut.h"
 #include "../vendor/data.h"
 #include "../vendor/heap.h"
@@ -31,6 +32,8 @@ unsigned s3_ticks_us = VENDOR_MHZ;
 model_counts_t model_counts;
 bool model_jam;
 vp_fault_t vp_fault;
+uint32_t vp_unheard;
+vx_facts_t vx_facts;
 
 static uint32_t iso, power, clocks, bell;
 static struct {
@@ -273,6 +276,11 @@ void *vk_realloc(void *p, size_t size)
         vk_free(p);
     }
     return q;
+}
+
+void vk_heap_facts(vk_heap_facts_t *out)
+{
+    *out = (vk_heap_facts_t){.size = (uint32_t)(heap_end - heap), .used = chip.counts.heap, .peak = chip.counts.heap_most};
 }
 
 uint32_t vk_heap_free(void) { return (uint32_t)(heap_end - heap) - chip.counts.heap; }

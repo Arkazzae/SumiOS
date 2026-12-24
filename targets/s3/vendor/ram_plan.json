@@ -17,6 +17,9 @@
      "why": "CPU1's stack at its start and in interrupts. CPU1 runs only while Wi-Fi is on"},
     {"name": "vendor-packet", "owner": "vendor/network.c", "size": 260, "align": 8, "when": ["wifi"], "dma": false,
      "symbols": ["vendor-network.c.o:.bss.packet"],
-     "why": "one packet of a ring, taken apart on CPU1 (vendor/network.c, take)"}
+     "why": "one packet of a ring, taken apart on CPU1 (vendor/network.c, take)"},
+    {"name": "vendor-log", "owner": "vendor/log.c", "size": 812, "align": 4, "when": ["always"], "dma": false,
+     "symbols": ["vendor-log.c.o:.bss.vendor_log"],
+     "why": "40 steps for the USB log. They outlive the driver, or nobody could read why it stopped"}
   ]
 }

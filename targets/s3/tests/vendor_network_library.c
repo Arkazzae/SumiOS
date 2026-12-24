@@ -15,6 +15,7 @@
 #define esp_wifi_disconnect_internal plain_disconnect
 #define esp_wifi_set_config plain_set_config
 #define esp_wifi_internal_tx plain_tx
+#define esp_wifi_get_max_tx_power plain_power
 #define esp_wifi_init_internal their_init
 #define esp_wifi_set_country their_country
 #define esp_wifi_scan_start their_scan
@@ -24,11 +25,13 @@
 #undef esp_wifi_disconnect_internal
 #undef esp_wifi_set_config
 #undef esp_wifi_internal_tx
+#undef esp_wifi_get_max_tx_power
 #undef esp_wifi_init_internal
 #undef esp_wifi_set_country
 #undef esp_wifi_scan_start
 #undef esp_wifi_scan_get_ap_record
 #include "../vendor/osi.h"
+#include "../vendor/power.h"
 
 enum {
     CHANNELS = 13, HOME = 30 * 1000, BEACONS = 6000 * 1000, /* us */
@@ -141,11 +144,41 @@ void library_key(bool two, unsigned alg, unsigned id, const uint8_t *key, size_t
     model_trouble(AT_KEY);
 }
 
+/* Silent until it is asked to say something, as the library is. */
+static int log_level;
+int esp_wifi_internal_set_log_level(int level);
+int esp_wifi_internal_set_log_level(int level)
+{
+    log_level = level;
+    return ESP_OK;
+}
+
+static void says(unsigned level, const char *format, ...)
+{
+    va_list args;
+    if ((int)level > log_level)
+        return;
+    vo_osi.log_write(level, "wifi", "%c (%d) %s:", 'I', vo_osi.log_timestamp(), "wifi");
+    va_start(args, format);
+    vo_osi.log_writev(level, "wifi", format, args);
+    va_end(args);
+    vo_osi.log_write(level, "wifi", "\n");
+}
+
+void library_state(const char *from, const char *to, unsigned code)
+{
+    says(3, "new:<%d,0>, old:<1,0>, ap:<255,255>, sta:<%d,0>, prof:%d", m.channel, m.channel, 1);
+    says(3, "state: %s -> %s (0x%x)", from, to, code);
+}
+
 void library_event(int32_t id, const void *data, size_t size)
 {
     if (id == WIFI_EVENT_STA_CONNECTED) {
         model_trouble(AT_JOINED);
         ++model_counts.joins;
+        says(3, "connected with %s, aid = %d, channel %d, bssid = %02x:%02x:%02x:%02x:%02x:%02x", (const char *)ssid.ssid, 1,
+             m.channel, network->bssid[0], network->bssid[1], network->bssid[2], network->bssid[3], network->bssid[4],
+             network->bssid[5]);
     }
     vo_osi.event_post("WIFI_EVENT", id, (void *)(uintptr_t)data, size, VK_FOREVER);
 }
@@ -188,7 +221,8 @@ void esp_wifi_internal_free_rx_buffer(void *buffer)
 static void probe(void)
 {
     uint8_t f[24 + 2 + 32 + 6];
-    if (!scan.ask || m.channel > 11)            /* it only listens on the last two */
+    /* With the channels of station.c, which are set by hand, on 12 and 13 too. */
+    if (!scan.ask)
         return;
     memset(f, 0, 24);
     f[0] = 0x40;
@@ -461,13 +495,39 @@ int esp_wifi_deinit_internal(void)
 }
 
 int esp_wifi_set_country(const wa_country_t *c);
-int esp_wifi_set_country(const wa_country_t *c) { return c->n == CHANNELS && c->manual == 1 ? ESP_OK : ESP_FAIL; }
+int esp_wifi_set_country(const wa_country_t *c)
+{
+    return c->n == CHANNELS && c->manual == 1 && c->most_dbm == VENDOR_DBM ? ESP_OK : ESP_FAIL;
+}
 esp_err_t esp_wifi_set_storage(wifi_storage_t where) { return where == WIFI_STORAGE_RAM ? ESP_OK : ESP_FAIL; }
 esp_err_t esp_wifi_set_mode(wifi_mode_t mode)
 {
     return model_trouble(AT_MODE) || mode != WIFI_MODE_STA ? ESP_FAIL : ESP_OK;
 }
 esp_err_t esp_wifi_set_ps(wifi_ps_type_t type) { return type == WIFI_PS_NONE ? ESP_OK : ESP_FAIL; }
+
+/* The PHY has steps, and answers with what it really takes. What goes wrong is
+ * that it takes nothing of it. */
+static int8_t strongest = 80;
+esp_err_t esp_wifi_set_max_tx_power(int8_t quarters)
+{
+    static const int8_t steps[] = {80, 72, 66, 60, 56, 52, 44, 34, 28, 20, 8};
+    unsigned i = 0;
+    if (!m.on || quarters < 8 || quarters > 84)
+        return ESP_ERR_INVALID_ARG;
+    if (model_trouble(AT_POWER))
+        return ESP_OK;
+    while (steps[i] > quarters)
+        ++i;
+    strongest = steps[i];
+    return ESP_OK;
+}
+esp_err_t esp_wifi_get_max_tx_power(int8_t *quarters);
+esp_err_t esp_wifi_get_max_tx_power(int8_t *quarters)
+{
+    *quarters = strongest;
+    return m.on ? ESP_OK : ESP_FAIL;
+}
 
 static int start(void *unused)
 {

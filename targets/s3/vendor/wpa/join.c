@@ -34,14 +34,37 @@ static unsigned explain(unsigned reason, bool was_joined)
     case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
     case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
         return VS_SECURITY;
+    case WIFI_REASON_AUTH_FAIL:         /* before SAE nobody has asked for the password */
+        return vs_link.reached < VS_COMMIT ? VS_NO_LUCK : VS_PASSWORD;
     case WIFI_REASON_MIC_FAILURE:
     case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
-    case WIFI_REASON_AUTH_FAIL:
     case WIFI_REASON_HANDSHAKE_TIMEOUT:
         return VS_PASSWORD;
     default:
         return VS_NO_LUCK;
     }
+}
+
+void vs_link_reached(unsigned step)
+{
+    if (step > vs_link.reached)
+        vs_link.reached = (uint8_t)step;
+}
+
+void vs_link_heard(unsigned channel, int rssi)
+{
+    vs_link.channel = (uint8_t)channel;
+    vs_link.rssi = (int8_t)(rssi < -127 ? -127 : rssi > -1 ? -1 : rssi);
+}
+
+void vs_link_state(const char *to, unsigned code)
+{
+    if (code >> 8)
+        vs_link.code = (uint16_t)code;
+    if (*to == 'r')
+        vs_link_reached(VS_ADMITTED);
+    else if (*to == 'a')
+        vs_link_reached(to[1] == 's' ? VS_ASSOC : VS_AUTH);
 }
 
 void vs_link_event(int32_t id, const void *data, size_t size)
@@ -56,12 +79,15 @@ void vs_link_event(int32_t id, const void *data, size_t size)
             vs_link.channel = e->channel;
             memcpy(vs_link.bssid, e->bssid, sizeof vs_link.bssid);
         }
+        vs_link_reached(VS_KEYED);
         enter(VS_JOINED);
     } else if (id == WIFI_EVENT_STA_DISCONNECTED && size >= sizeof(wifi_event_sta_disconnected_t)) {
         const wifi_event_sta_disconnected_t *e = data;
         ++vs_link.ended;
         vs_link.why = (uint8_t)explain(e->reason, vs_link.state == VS_JOINED);
         vs_link.reason = e->reason;
+        if (e->rssi < 0 && e->rssi > -127)
+            vs_link.rssi = e->rssi;
         leaving = false;
         enter(VS_APART);
     }
@@ -77,6 +103,9 @@ static bool begin(void)
 {
     vs_link.why = vs_link.reason = 0;
     vs_link.wpa3 = vs_link.only = false;
+    vs_link.channel = vs_link.reached = 0;
+    vs_link.rssi = 0;
+    vs_link.code = vs_link.sae = 0;
     weak = wpa_facts.weak;
     vk_events_clear(&moved, 1);
     enter(VS_JOINING);              /* before the library's task can answer */

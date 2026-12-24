@@ -36,6 +36,12 @@ void library_key(bool pairwise, unsigned alg, unsigned id, const uint8_t *key, s
     put('K', record, 9 + size);
 }
 
+void library_state(const char *from, const char *to, unsigned code)
+{
+    (void)from;
+    vs_link_state(to, code);
+}
+
 void library_event(int32_t id, const void *data, size_t size)
 {
     vs_link_event(id, data, size);
@@ -103,7 +109,9 @@ int main(void)
             break;
         case 'Q': {
             uint8_t q[] = {vs_link.state, vs_link.why, vs_link.reason, vs_link.wpa3,
-                           (uint8_t)vs_link.joined, (uint8_t)vs_link.ended, vs_link.only};
+                           (uint8_t)vs_link.joined, (uint8_t)vs_link.ended, vs_link.only, vs_link.reached,
+                           vs_link.channel, (uint8_t)vs_link.rssi, (uint8_t)vs_link.code, (uint8_t)(vs_link.code >> 8),
+                           (uint8_t)vs_link.sae};
             put('Q', q, sizeof q);
             break;
         }

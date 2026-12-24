@@ -1,5 +1,5 @@
-/* Between the closed library and the supplicant: two of its hooks go through
- * here first, and one call the other way. */
+/* Between the closed library and the supplicant: four of its hooks go through
+ * here first, two of them for the log alone, and one call the other way. */
 #include "utils/includes.h"
 #include "utils/common.h"
 #include "utils/eloop.h"
@@ -25,6 +25,8 @@ _Static_assert(BIT(TKIP) == WPA_CIPHER_TKIP && BIT(CCMP) == WPA_CIPHER_CCMP, "wp
 
 static int (*join)(uint8_t *bssid);
 static int (*parse)(uint8_t *buf, size_t len, uint32_t type, uint16_t status);
+static int (*manage)(uint8_t type, uint8_t *frame, size_t len, uint8_t *sender, int8_t rssi, uint8_t channel, uint64_t tsf);
+static int (*keys)(uint8_t *from, uint8_t *buf, uint32_t len);
 uint8_t wpa_least = VS_WPA3;
 static bool only_sae;
 
@@ -60,6 +62,7 @@ static int choose(uint8_t *bssid)
         return -1;
     }
     only_sae = without_wpa2(bssid);
+    vs_link_reached(VS_FOUND);
     return join(bssid);
 }
 
@@ -75,15 +78,44 @@ static int answer(uint8_t *buf, size_t len, uint32_t type, uint16_t status)
 {
     if (type == 1 && status == WLAN_STATUS_ANTI_CLOGGING_TOKEN_REQ && len < 5)
         return -1;
-    return parse(buf, len, type, status);
+    if (status && status != WLAN_STATUS_SAE_HASH_TO_ELEMENT)
+        vs_link.sae = status;
+    int error = parse(buf, len, type, status);
+    if (!error)
+        vs_link_reached(type == 1 ? VS_COMMIT : VS_CONFIRM);
+    return error;
+}
+
+/* An answer to authentication, whatever its status, or to association. The
+ * frame begins behind its header. */
+static int managed(uint8_t type, uint8_t *frame, size_t len, uint8_t *sender, int8_t rssi, uint8_t channel, uint64_t tsf)
+{
+    vs_link_heard(channel, rssi);
+    return manage(type, frame, len, sender, rssi, channel, tsf);
+}
+
+/* Bits of the key information, IEEE 802.11 12.7.2. */
+static int keyed(uint8_t *from, uint8_t *buf, uint32_t len)
+{
+    enum { PAIRWISE = 0x08, ACK = 0x80, MIC = 0x100 };
+    unsigned info = len > 6 && buf[1] == 3 ? (buf[5] << 8 | buf[6]) & (PAIRWISE | ACK | MIC) : 0;
+    if (info == (PAIRWISE | ACK))
+        vs_link_reached(VS_KEY_1);
+    else if (info == (PAIRWISE | ACK | MIC))
+        vs_link_reached(VS_KEY_3);
+    return keys(from, buf, len);
 }
 
 int wpa_register(struct wpa_funcs *hooks)
 {
     join = hooks->wpa_sta_connect;
     parse = hooks->wpa3_parse_sae_msg;
+    manage = hooks->wpa_sta_rx_mgmt;
+    keys = hooks->wpa_sta_rx_eapol;
     hooks->wpa_sta_connect = choose;
     hooks->wpa3_parse_sae_msg = answer;
+    hooks->wpa_sta_rx_mgmt = managed;
+    hooks->wpa_sta_rx_eapol = keyed;
     return esp_wifi_register_wpa_cb_internal(hooks);
 }
 

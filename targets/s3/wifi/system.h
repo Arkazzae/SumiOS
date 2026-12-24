@@ -24,7 +24,11 @@ enum {
     S3_WIFI_FOR_SLEEP = 2, /* a sleep in which the radio loses its clock */
 };
 
+#if S3_VENDOR_ON
+enum { S3_WIFI_LINE = 64 }; /* one packet of the USB port, and its end */
+#else
 enum { S3_WIFI_LINE = 80 }; /* bytes for s3_wifi_line */
+#endif
 
 /* Read the switches and the known networks. The radio stays off. `port` is
  * NULL for the chip itself. Of a model's port the hooks for registers,
@@ -61,5 +65,6 @@ const s3_radio_facts_t *s3_wifi_radio_facts(void);
 #endif
 /* True once after a start that failed or was not clean, with a line for
  * the log: the link_reason_t plus one, 0 if it runs, then the numbers of
- * s3_radio_facts_t or va_facts_t. It holds no name and no address. */
+ * s3_radio_facts_t. It holds no name and no address. With the closed driver
+ * the next line of vendor/log.h, whenever one waits. */
 bool s3_wifi_line(char line[S3_WIFI_LINE]);

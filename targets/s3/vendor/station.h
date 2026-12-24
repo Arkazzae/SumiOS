@@ -17,12 +17,13 @@ typedef struct {
 /* Where it is, or where it went wrong. */
 enum {
     VS_OFF, VS_SUPPLY, VS_INIT, VS_HOOKS, VS_STORAGE, VS_MODE, VS_COUNTRY, VS_START, VS_AWAKE,
-    VS_ON, VS_SCAN, VS_WAIT, VS_LIST, VS_STOP, VS_DEINIT,
+    VS_ON, VS_SCAN, VS_WAIT, VS_LIST, VS_STOP, VS_DEINIT, VS_POWER,
 };
 typedef struct {
     volatile uint8_t step;
     int32_t error;              /* the library's, of that step */
     uint32_t crypto;            /* calls for cryptography, which is not there yet */
+    volatile int8_t power;      /* the most it sends with, as the library says it, quarter dBm */
 } vs_facts_t;
 extern vs_facts_t vs_facts;
 

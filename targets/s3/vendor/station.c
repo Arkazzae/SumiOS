@@ -2,6 +2,7 @@
 #include "heap.h"
 #include "kernel.h"
 #include "osi.h"
+#include "power.h"
 #include "radio.h"
 #ifdef S3_VENDOR_JOIN
 #include "wpa/join.h"
@@ -18,6 +19,9 @@ int esp_wifi_set_storage(int where);
 int esp_wifi_set_mode(int mode);
 int esp_wifi_set_country(const wa_country_t *country);
 int esp_wifi_set_ps(int saving);
+int esp_wifi_set_max_tx_power(int8_t quarters);
+int esp_wifi_get_max_tx_power(int8_t *quarters);
+int esp_wifi_internal_set_log_level(int level);
 int esp_wifi_start(void);
 int esp_wifi_stop(void);
 int esp_wifi_scan_start(const wa_scan_t *what, bool wait);
@@ -106,6 +110,8 @@ static int hook(void)
 {
 #ifdef S3_VENDOR_JOIN
     vs_link_reset();
+    vo_on_state(vs_link_state);
+    esp_wifi_internal_set_log_level(3);     /* ESP_LOG_INFO: it says nothing by itself */
     return wpa_begin();
 #else
     wa_hooks_t *hooks = vk_calloc(1, sizeof *hooks);
@@ -116,9 +122,21 @@ static int hook(void)
 #endif
 }
 
+/* Not on the air with more than power.h allows, whatever the library makes of
+ * the number. */
+static int limit(void)
+{
+    int8_t now = 0;
+    int error = esp_wifi_set_max_tx_power(4 * VENDOR_DBM);
+    if (error == WA_OK)
+        error = esp_wifi_get_max_tx_power(&now);
+    vs_facts.power = now;
+    return error == WA_OK && now > 4 * VENDOR_DBM ? WA_FAIL : error;
+}
+
 bool vs_start(void)
 {
-    static const wa_country_t everywhere = {.code = "01", .first = 1, .n = VS_CHANNELS, .most_dbm = 20, .manual = 1};
+    static const wa_country_t everywhere = {.code = "01", .first = 1, .n = VS_CHANNELS, .most_dbm = VENDOR_DBM, .manual = 1};
     came.bits = 0;
     vo_on_event(heard);
     step(VS_SUPPLY, WA_OK);
@@ -129,7 +147,7 @@ bool vs_start(void)
         return false;
     started = true;
     vs_facts.step = VS_START;           /* The PHY calibrates in here. */
-    if (!step(VS_START, esp_wifi_start()) || !step(VS_AWAKE, esp_wifi_set_ps(0)))
+    if (!step(VS_START, esp_wifi_start()) || !step(VS_POWER, limit()) || !step(VS_AWAKE, esp_wifi_set_ps(0)))
         return false;
     return step(VS_ON, wait(WA_EVENT_STA_START, 1000) ? WA_OK : WA_FAIL);
 }
