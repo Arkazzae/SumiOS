@@ -1,4 +1,5 @@
 #include "port_s3.h"
+#include "across.h"
 #include "kernel.h"
 #include "osi.h"
 #include <string.h>
@@ -10,6 +11,7 @@
 
 enum { TICK = 6, SOFT = 7, HANDLERS = 19 };
 enum { ASKED = 26, ASKING = 82 };       /* level 5, and the source that CPU0 raises */
+enum { STILL = 18, STILLING = 80 };     /* level 1, likewise */
 /* A match closer than this could pass before CCOMPARE0 is written. */
 enum { SOONEST = 200 };
 
@@ -92,6 +94,9 @@ void *vp_dispatch(void *sp)
             ++vp_counts[SOFT];
             SET(intclear, 1u << SOFT);
             sp = vk_switch(sp);
+        } else if (now & 1u << STILL) {         /* Last: what else is due goes first. */
+            ++vp_counts[STILL];
+            vx_stand();
         } else {
             break;
         }
@@ -132,7 +137,7 @@ void vp_main(void)
 {
     SET(intclear, ~0u);
     SET(ccompare0, GET(ccount) - 1);
-    SET(intenable, 1u << TICK | 1u << SOFT | 1u << ASKED);
+    SET(intenable, 1u << TICK | 1u << SOFT | 1u << STILL | 1u << ASKED);
     begin();
 }
 
@@ -152,6 +157,8 @@ void vp_stop(void)
     for (uint32_t source = 0; source < 99; ++source)
         REG(ROUTE(source)) = 16;
     REG(ASK) = 0;
+    REG(VP_STILL) = 0;
+    vx_cpu1(false);
 }
 
 bool vp_ask(vp_shot_t *to)
@@ -163,6 +170,7 @@ bool vp_ask(vp_shot_t *to)
     for (uint32_t from = GET(ccount); !to->done;)
         if (GET(ccount) - from > 240000)        /* 1 ms at 240 MHz */
             return false;
+    vx_cpu1(false);                             /* It halts in RAM. */
     return true;
 }
 
@@ -176,6 +184,12 @@ void vp_start(void (*main)(void))
     vp_under = NULL;
     begin = main;
     REG(ROUTE(ASKING)) = ASKED;
+    REG(ROUTE(STILLING)) = STILL;
+    vx_cpu1(true);
+    /* Its two ways to the caches, for code and for constants. The system opens
+     * only those of CPU0. */
+    REG(0x600c4004) &= ~2u;                     /* EXTMEM_DCACHE_SHUT_CORE1_BUS */
+    REG(0x600c4064) &= ~2u;                     /* EXTMEM_ICACHE_SHUT_CORE1_BUS */
     /* A stall that software asked for outlasts a reset. */
     REG(0x60008000) &= ~3u;
     REG(0x600080bc) &= ~(0x3fu << 20);

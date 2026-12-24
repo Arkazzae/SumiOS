@@ -31,11 +31,13 @@ import rom_radio
 ROOT = Path(__file__).resolve().parents[3]
 VENDOR = ROOT / "targets/s3/vendor"
 SWITCH = "S3_VENDOR_ON"
-OURS = re.compile(r"^(vk|vo|vp|vr|vs)_[a-z]")
+OURS = re.compile(r"^(vk|vo|vp|vr|vs|vx)_[a-z]")
 # Names that no other code has, one or more from each library.
 THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", "ppTask", "wDev_ProcessFiq",
           "wdev_funcs_init", "lmacInit", "register_chipv7_phy", "phy_init_data", "bb_init", "btdm_controller_init",
           "coex_core_init"}
+# These look at the switch, or test on the host what the system does with it on.
+MAY_SET = {f"targets/s3/tests/{n}" for n in ("vendor_quiet.py", "test_vendor_quiet.py", "test_vendor_across.c")}
 STARTS = "hal_mac_txq_enable"
 NEVER = re.compile(r"^(hal_mac_txq_enable|__real_\w+|esp_now_\w+|esp_wifi_(connect|set_config|80211_tx|internal_tx\w*|"
                    r"set_promiscuous|deauth_sta|ap_get_sta_list|ftm_\w+|wps_\w+)|wifi_softap_start|"
@@ -129,8 +131,7 @@ def tree():
         data = path.read_bytes()
         if data.startswith((b"!<arch>\n", b"\x7fELF")):
             wrong.append(f"{name} is a library or an object: they are fetched, never stored")
-        if name not in ("targets/s3/tests/vendor_quiet.py", "targets/s3/tests/test_vendor_quiet.py") and \
-                re.search(rb"S3_VENDOR_ON[ =]+1\b", data):
+        if name not in MAY_SET and re.search(rb"S3_VENDOR_ON[ =]+1\b", data):
             wrong.append(f"{name} sets the switch")
     return wrong
 

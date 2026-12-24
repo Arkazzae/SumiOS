@@ -27,8 +27,8 @@ theirs="$freestanding -std=c17 -Os -Wall -Wno-enum-compare -ffunction-sections -
 
 ours="$freestanding $common -std=c17 -DS3_BOOT_APPS ${S3_VENDOR_FLAGS:-}"
 objects="$dir/obj/phy_init_data.o $dir/obj/regulatory.o"
-for src in vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c vendor/port_s3.S vendor/radio.c \
-           vendor/parts.c vendor/station.c vendor/mute.c memory.c app_string.c; do
+for src in vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c vendor/port_s3.S vendor/across.c \
+           vendor/radio.c vendor/parts.c vendor/station.c vendor/mute.c memory.c app_string.c; do
     obj="$dir/obj/${src##*/}.o"
     "$cc" $ours -c "$src" -o "$obj"
     objects="$objects $obj"

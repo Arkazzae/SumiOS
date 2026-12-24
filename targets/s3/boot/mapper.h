@@ -3,6 +3,10 @@
 #ifdef S3_BLE
 #include "../ble/interrupt.h" /* It runs from flash. */
 #endif
+#include "../vendor/on.h"
+#if S3_VENDOR_ON
+#include "../vendor/across.h" /* So does CPU1. */
+#endif
 
 /* Shared instruction and data aliases. This routine, its literals, the
  * stack and the interrupt vectors must remain internal to the chip. */
@@ -15,6 +19,9 @@ static __attribute__((noinline, unused)) void map_flash_pages(unsigned page, uns
 #ifdef S3_BLE
     uint32_t held = s3_ble_hold();
 #endif
+#if S3_VENDOR_ON
+    vx_hold();
+#endif
     disable_i();
     disable_d();
     for (unsigned i = 0; i < count; ++i)
@@ -24,6 +31,9 @@ static __attribute__((noinline, unused)) void map_flash_pages(unsigned page, uns
     enable_i(0);
     enable_d(0);
     __asm__ volatile ("memw; isync" ::: "memory");
+#if S3_VENDOR_ON
+    vx_release();
+#endif
 #ifdef S3_BLE
     s3_ble_release(held);
 #endif
@@ -42,6 +52,9 @@ static __attribute__((noinline, unused)) void map_app_window(unsigned page, unsi
 #ifdef S3_BLE
     uint32_t held = s3_ble_hold();
 #endif
+#if S3_VENDOR_ON
+    vx_hold();
+#endif
     disable_i();
     disable_d();
     for (unsigned i = 0; i < window; ++i)
@@ -51,6 +64,9 @@ static __attribute__((noinline, unused)) void map_app_window(unsigned page, unsi
     enable_i(0);
     enable_d(0);
     __asm__ volatile ("memw; isync" ::: "memory");
+#if S3_VENDOR_ON
+    vx_release();
+#endif
 #ifdef S3_BLE
     s3_ble_release(held);
 #endif

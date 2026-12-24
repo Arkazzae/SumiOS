@@ -9,6 +9,9 @@
 /* The host test includes this file and brings these instead. */
 #ifdef __XTENSA__
 #include "pins.h"
+#include "../../vendor/on.h"
+#undef S3_VENDOR_ON
+#define S3_VENDOR_ON 0          /* Whatever the system has: CPU1 is in reset here. */
 #include "../mapper.h"
 #define REG(addr) (*(volatile uint32_t *)(addr))
 #define STAGE ((uint32_t *)RAM_DATA)

@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "across.h"
 #include "heap.h"
 #include "kernel.h"
 #include "osi.h"
@@ -60,15 +61,18 @@ static vk_mutex_t lock;
 static vk_timer_t track;
 static uint32_t kept[KEPT];
 static bool active, calibrated;
+static uint8_t sar_bus_users, sar_users;
+static bool adc_on, detector_on, sensor_on;
 
 static void set(uint32_t at, uint32_t bits) { REG(at) |= bits; }
 static void clear(uint32_t at, uint32_t bits) { REG(at) &= ~bits; }
 
 /* ---- Supply */
 
+/* The random source on CPU0 uses the word of the clocks too, hence the lock. */
 void vr_supply(bool on)
 {
-    vk_enter();
+    vx_bus_enter();
     if (on) {
         set(CLOCKS, MODEM_CLOCKS_ALL);
         clear(DIG_PWC, MODEM_OFF);
@@ -80,13 +84,15 @@ void vr_supply(bool on)
         clear(CLOCKS, MODEM_CLOCKS_COMMON);
         vk_mutex_init(&lock);
         active = calibrated = false;
+        sar_bus_users = sar_users = 0;  /* The last driver may have been cut off. */
+        adc_on = detector_on = sensor_on = false;
     } else {
         vr_facts.held = false;
         set(DIG_ISO, MODEM_ISOLATED);
         set(DIG_PWC, MODEM_OFF);
         clear(CLOCKS, CLOSED_BY_RESET);
     }
-    vk_leave();
+    vx_bus_leave();
 }
 
 void vr_hold(void)
@@ -163,9 +169,10 @@ void vo_port_phy(bool on)
     vk_lock(&lock, VK_FOREVER);
     if (on && !active) {
         vr_facts.at = VR_CLOCKS;
-        vk_enter();
+        vx_radio(VX_RADIO_TURNS);
+        vx_bus_enter();
         set(CLOCKS, MODEM_CLOCKS_COMMON | CLOCK_RANDOM);
-        vk_leave();
+        vx_bus_leave();
         vr_facts.at = VR_CALIBRATING;
         if (calibrated) {
             phy_wakeup_init();
@@ -185,18 +192,21 @@ void vo_port_phy(bool on)
         vr_facts.at = VR_ENABLING;
         phy_wifi_enable_set(1);
         vr_facts.at = VR_ON;
+        vx_radio(active ? VX_RADIO_ON : VX_RADIO_OFF);
     } else if (!on && active) {
         vr_facts.held = false;          /* before the clocks go */
         vr_facts.at = VR_STOPPING;
+        vx_radio(VX_RADIO_TURNS);
         vk_timer_stop(&track);
         phy_wifi_enable_set(0);
         phy_dig_reg_backup(true, kept);
         phy_close_rf();
         phy_xpd_tsens();
         phy_wait_freq_hw_hop_done();
-        vk_enter();
+        vx_bus_enter();
         clear(CLOCKS, MODEM_CLOCKS_COMMON);
-        vk_leave();
+        vx_bus_leave();
+        vx_radio(VX_RADIO_OFF);
         active = false;
         vr_facts.at = VR_OFF;
         ++vr_facts.stops;
@@ -236,14 +246,11 @@ void phy_exit_critical(uint32_t old)
 }
 
 void phy_i2c_enter_critical(void);
-void phy_i2c_enter_critical(void) { vk_enter(); }
+void phy_i2c_enter_critical(void) { vx_bus_enter(); }
 void phy_i2c_exit_critical(void);
-void phy_i2c_exit_critical(void) { vk_leave(); }
+void phy_i2c_exit_critical(void) { vx_bus_leave(); }
 
 /* The analog bus reaches the SAR converter's block only when told to. */
-static uint8_t sar_bus_users, sar_users;
-static bool adc_on, detector_on, sensor_on;
-
 static void sar_bus(bool on)
 {
     if (on && !sar_bus_users++) {
@@ -260,12 +267,12 @@ static void sar_power(bool on)
         sar_bus(true);
         if (!sar_users++) {
             set(0x60008904, 1u << 30);
-            set(0x6000883c, 3u << 29);
+            vx_converters(VX_PHY, true);
         }
     } else if (sar_users) {
         if (!--sar_users) {
             set(0x60008904, 1u << 30);
-            clear(0x6000883c, 3u << 29);
+            vx_converters(VX_PHY, false);
         }
         sar_bus(false);
     }
@@ -273,12 +280,12 @@ static void sar_power(bool on)
 
 static void sar_user(bool *mine, bool on)
 {
-    vk_enter();
+    vx_bus_enter();
     if (*mine != on) {
         *mine = on;
         sar_power(on);
     }
-    vk_leave();
+    vx_bus_leave();
 }
 
 void set_xpd_sar(bool on);
@@ -289,11 +296,9 @@ void phy_set_pwdet_power(bool on) { sar_user(&detector_on, on); }
 void phy_set_tsens_power(bool on);
 void phy_set_tsens_power(bool on)
 {
-    vk_enter();
+    vx_bus_enter();                     /* vx_cpu1() has opened its bus clock */
     if (on && !sensor_on) {
         sar_bus(true);
-        set(0x600c0018, 1u << 28);
-        clear(0x600c0020, 1u << 28);
         set(0x60008904, 1u << 29);
         set(0x60008908, 1u << 29);
         clear(0x60008908, 1u << 29);
@@ -307,7 +312,7 @@ void phy_set_tsens_power(bool on)
         sar_bus(false);
     }
     sensor_on = on;
-    vk_leave();
+    vx_bus_leave();
 }
 
 /* esp_efuse's order: the lowest byte of the first word is the last. */

@@ -57,7 +57,7 @@ class Check(unittest.TestCase):
         self.assertEqual(len(quiet.alone(LISTENS, [], sections)), 1)
 
     def test_product(self):
-        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "ppTask", "esp_wifi_init_internal"):
+        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vx_hold", "ppTask", "esp_wifi_init_internal"):
             self.assertEqual(len(quiet.product({"wifi_mac_start", name}, False)), 1, name)
         self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, False), [])
         self.assertEqual(len(quiet.product({"wifi_mac_start"}, True)), 1)

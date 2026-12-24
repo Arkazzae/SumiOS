@@ -72,6 +72,7 @@ TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
+TESTS   += $(BUILD)/test_s3_vendor_across
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -923,10 +924,17 @@ $(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendo
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
 
-# This one includes vendor/radio.c, to give it registers.
-$(BUILD)/test_s3_vendor_radio: targets/s3/tests/test_vendor_radio.c targets/s3/vendor/radio.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+# This one includes vendor/radio.c and across.c, to give them registers.
+$(BUILD)/test_s3_vendor_radio: targets/s3/tests/test_vendor_radio.c targets/s3/vendor/radio.c targets/s3/vendor/across.c \
+                               $(S3_VENDOR) $(S3_VENDOR_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/radio.c,$(filter %.c,$^)) -lpthread
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/radio.c %/across.c,$(filter %.c,$^)) -lpthread
+
+# Two real threads, one for each CPU, with the flash and the analog bus between.
+$(BUILD)/test_s3_vendor_across: targets/s3/tests/test_vendor_across.c targets/s3/vendor/across.c \
+                                targets/s3/flash.c targets/s3/flash.h targets/s3/ram_data.h $(BUILD)/ram/ram_plan.h $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -I$(BUILD)/ram -o $@ $< -lpthread
 
 # Breaks one rule at a time in a copy and expects the tests to fail.
 .PHONY: test-s3-vendor-mutants
