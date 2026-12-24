@@ -223,7 +223,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/net.c` | 1,313 | 2,352 |
 | `svc/system.c` | 774 | 2,352 |
 | `svc/board.c` | 180 | 0 |
-| `svc/app_store.c` | 4,233 | 768 |
+| `svc/app_store.c` | 8,238 | 57 |
 | `svc/system_update.c` | 3,396 | 718 |
 | `svc/glue.c` | 429 | 36 |
 | `svc/chat.c` | 2,136 | 371 |
@@ -264,21 +264,22 @@ Measured with `s3_fiber_peak` in the QEMU service test, the whole
 Weather fiber peaks at 3,808 bytes, below its static 4,416.
 
 The Store and the system update run on the same 10,240-byte task slots.
-Their peaks in the [QEMU store test](../../../tests/device/store_qemu/run.py):
+The Store's figures are its frames from `-fstack-usage` along the deepest
+path in the product's code. The update's are peaks in the
+[QEMU store test](../../../tests/device/store_qemu/run.py):
 
 | Job | Deepest part | Peak |
 |---|---|---:|
-| Store look | `download` of the index into the JSON reader (`look` 1,136) | 4,880 |
-| Store install | the index again, then the package (`fetch` 1,936) | 5,680 |
+| Store look and install | `work` 464, `download` and the handshake | about 4,600 |
+| Store removal | `work` 464, `take_away` 144, then the access file on the card | about 4,500 |
 | Update look | description and signature on the stack (`look` 3,168), then `update_trust` | 6,672 |
 | Update install | the slot writer on the stack (`install` 1,216), `download` and `ota_feed` | 4,720 |
 
-`app_store.c` keeps one offer of 17 bytes for each of up to 32
-packages of the board (544), the source address (161) and the facts. `system_update.c`
+`app_store.c` keeps the facts and the place of its room, 57 bytes.
+Everything else is in the [room](#store) that it borrows. `system_update.c`
 keeps what was found (324: version, size, SHA-256, address) and the
 `link_update_t` facts (359). Everything else lives on the task's stack
-while a job runs. The package itself goes into the page the board lends
-(`s3_app_buffer`), never into a buffer of its own.
+while a job runs.
 
 ## Weather
 
@@ -571,7 +572,7 @@ and going Home leaves no lease, task or lent page.
 ## Store and system updates
 
 [`app_store.c`](app_store.c) and [`system_update.c`](system_update.c) are
-the network parts of the release's `store.c` and `update.c`, each with one
+the Store on the device and the release's `update.c`, each with one
 job at a time on a task from [`tasks.c`](tasks.c). A stop cancels the task,
 so a stalled download ends at its next wait. The store waits while an
 update job runs, and the daily update look skips a turn while the store is
@@ -579,26 +580,43 @@ busy, as in the release.
 
 ### Store
 
-* A look downloads the source's `sumios.json` (the official one by
-  default, any `https://` folder otherwise) through components/update's
-  JSON reader with `listing.c`'s rules. Each of the board's pinned
-  packages gets an offer: the version this system runs, and `NEW`,
-  `INSTALLED` or `TOO_NEW`.
-* The board pins its packages by size and SHA-256. An offer whose kept
-  version is not exactly the pinned package is `TOO_NEW` and is never
-  installed. An id offered twice is never installed.
-* The interactive board does not link this Store yet. Its [library](../card/README.md#apps)
-  knows apps by id, while this Store still numbers them, so only the
-  tests have a board for it.
-* An install reads the index again for that one id, as `store.c` does for
-  the Portal, borrows the board's app page and downloads the package from
-  the relative or https address. Then the same checks as the release: the
-  length, the SHA-256 against the offer and the pin, and the header's
-  magic, size, id and version against the offer. Only then the board
-  writes it to flash.
-* The index has no signature in the release either. TLS to the source,
-  the offer's hash and the firmware's pin are what make a package
-  trusted.
+[`app_store.h`](app_store.h) has the calls, [`home.c`](../home.c) makes them
+for the shell. Only a build with Wi-Fi has the tile.
+
+* **What may run** is on the [signed list](../update/README.md#the-list-of-official-packages)
+  alone. A look downloads `updates/sumios-apps.list` and its `.sig` from the
+  source and hands them to `s3_official_offer`, which keeps a newer one. With
+  the same or an older one the Store goes on with the list in flash. With no
+  list, or a check that failed, it says that the source cannot be reached.
+* **The index**, `sumios.json`, adds the name, the summary, the icon, the
+  interface and the file. A version is an offer only if a line of the list has
+  the same id, version, size and SHA-256. Otherwise that app is not shown and
+  the others are.
+* **The offer** of an app is its newest version for the interface of this
+  system. An app that has none is `TOO_NEW`, and nothing installs. An app that
+  is there is `INSTALLED`, or `UPDATE` if the offer is newer, whether the list
+  still names the version that is there or not. Nothing goes back.
+* **Addresses** are the source and a relative path. A `file` with a scheme,
+  a leading `/`, `..` or other characters than `A-Z a-z 0-9 . _ / -` is no offer.
+* **Pages** have 16 apps, updates first. The index goes past as a stream and is
+  never kept. It passes a second time only if the place of the page could not
+  be known before its end.
+* **Installing and removing** is the Portal's [installer](../card/install.h).
+  The app goes to the card if there is one, then into flash. A removal takes
+  the account first, and saved values stay. home.c refuses both while the
+  Portal, the USB drive or a card update has the card. An app that needs your
+  consent still asks when it opens.
+* **Leaving** the Store cancels the job, steps it to its end and gives the
+  memory back. A download that ends early leaves no app and the version before.
+
+It works in 35,328 bytes that home.c lends, `SVC_STORE_ROOM`: the pictures'
+part of the shell's frame, where the Store's screen shows none. The 16 offers
+take 13,824 of them.
+
+[`summaries.py`](summaries.py) puts the Polish summaries into the build. They
+are the Portal's and those in [`summaries.json`](summaries.json), each found
+by its app and the checksum of the English text. An app whose text has changed
+since shows it in English.
 
 ### System updates
 
@@ -630,15 +648,19 @@ busy, as in the release.
 The two P-256 checks (description and header) do not park. In QEMU each
 takes about 6 ms of guest time. These are not chip timings.
 
-[`test_svc_store.c`](../tests/test_svc_store.c) runs both under
-AddressSanitizer and UBSan against a local OpenSSL server: the good paths,
-a bad signature on the description and on the header, truncated and
+[`test_svc_store.c`](../tests/test_svc_store.c) runs the Store under
+AddressSanitizer and UBSan against a local OpenSSL server, with the real list,
+installer, library and file system: every rule above, two versions of the same
+size, a list that no longer names what is installed, a full card and flash, a
+card pulled out, a stop and a close at any moment, and power cuts at every
+change of flash and of the card. [`test_home_store.c`](../tests/test_home_store.c)
+runs home.c with the real shell. [`test_svc_update.c`](../tests/test_svc_update.c)
+does the same for the system update: the good paths, a bad signature on the description and on the header, truncated and
 altered downloads, an image that matches its description but not its
 signed header, 404, 500 and 503, cancellation while bytes arrive and
-during a stall, no room (an image larger than a slot, no app page, a slot
-that refuses), another board, an expired list, low battery, offline, a
-pending and a failed trial, flash that cannot be written, a changed index
-between look and install, an id offered twice and the daily look. The
+during a stall, no room (an image larger than a slot, a slot that refuses),
+another board, an expired list, low battery, offline, a pending and a failed
+trial, flash that cannot be written and the daily look. The
 update key is made for each build into `build/*/svc_store` by
 [`keys.py`](../../../tests/device/svc_store/keys.py) and trusted only by
 this test as `SUMIOS_TEST_KEY`.
@@ -649,13 +671,14 @@ The [store test](../../../tests/device/store_qemu/run.py) builds a native
 image with both services, the network of the Weather test and an A/B
 loader. `make test-s3` and `make test-s3-apps` run it after the Weather
 test. It takes about 7 s. guestfwd starts a [relay](../../../tests/device/store_qemu/relay.py)
-for each connection, so one forward address serves all six requests. The
+for each connection, so one forward address serves all eight requests. The
 CA, the update key, the test package and the signed files are made for
 each build, and only this image and its loader trust the key. Disks
 persist between boots:
 
-1. Level installs into the apps partition and the runner compares the
-   flash bytes. The update is found, written into B and checked: B's
+1. The signed list comes in, and only the apps that it and the index agree
+   on are offered. Clock installs into the apps partition with no card, goes
+   and installs again, and the runner compares the flash bytes. The update is found, written into B and checked: B's
    metadata holds the header, B the image, and nothing is marked tried.
    The next boot starts B on trial (`S3:slot-b`), the image reports the new
    version from its signed header and confirms it. The boot after that
@@ -1559,7 +1582,7 @@ chip before fixing a size.
 | `chat.c` | chat, 9,216 | `esp_http_client` POST with a body, Content-Type and Authorization, plain `http://` for local servers, short read timeouts, `esp_timer`, atomics, calloc 5,608 | 784 + 3,400 = 4,200; 3,648 in QEMU | Ported as [`chat.c`](chat.c) on `svc_http_open` (see above). |
 | `play.c` | stream, 7,168 | non-blocking lwIP sockets, `select`, async DNS through `tcpip_api_call`, `esp_tls` on an fd, static queues, `heap_caps` for 22,448 plus a 16 or 32 KiB ring | 1,776 own, about 4,700 with a stream; 2,432 in QEMU | Done: [`play.c`](#radio-and-nami-streams) with the sound task's part in `../playback.c`. |
 | `album_fetch.c` | album, 9,216 | `esp_http_client` with a header callback for Location, manual redirects, `radio_room`, image buffer of 32 KiB | 976 + 4,080 = 5,060; about 3,700 native | Done: [`album_fetch.c`](#radio-and-nami-streams) on `svc_http_open` and `svc_http_redirect`. |
-| `web_store.c` and `store.c` | portal 3,072, store 8,192 | `download`, FatFs in `store.c` | 2,144 own, 224 + 4,080 at `download` | Done: [`app_store.c`](#store-and-system-updates), 5,680 measured. `web_store.c` has no network. Card installs and removal are not ported. |
+| `web_store.c` and `store.c` | portal 3,072, store 8,192 | `download`, FatFs in `store.c` | 2,144 own, 224 + 4,080 at `download` | Done: [`app_store.c`](#store) and the [installer](../card/install.h) that it shares with the Portal. |
 | `update.c` | update, 8,192 | `download` three times, NVS, `esp_ota_*`, `esp_partition_*`, `esp_app_get_description`, PSA SHA-256 and P-256, `heap_caps` 9,504, `vTaskDelay`, battery, `play_stop` | 944 + 4,080 + 160, about 5,200; verification about 3,600 | Done online: [`system_update.c`](#store-and-system-updates), 6,672 measured. Card updates stay in the [native update](../update/README.md) reader. |
 | `download.c` (radio) | caller's task | `esp_http_client`, certificate bundle, `radio_room` | 4,080 | Replaced by [`download.c`](download.c). |
 

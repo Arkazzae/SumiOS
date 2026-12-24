@@ -457,6 +457,8 @@ static void disagreement(void)
         uint8_t *a = make("snake", "1.0.0", PACKAGE, SUMIOS_API), *b = make("snake", "1.0.0", PACKAGE, SUMIOS_API);
         b[PACKAGE - 1] ^= 1;
         on_list(kind == ID ? "snakes" : "snake", "1.0.0", PACKAGE, a);
+        if (kind == ID) /* The list knows the app too, but not with these bytes. */
+            on_list("snake", "0.9.0", PACKAGE, b);
         in_index("snake", "", says(kind == VERSION ? "1.0.1" : "1.0.0", SUMIOS_API,
                                    kind == SIZE ? PACKAGE - 1 : PACKAGE, kind == SHA ? b : a,
                                    kind >= FILES ? bad_files[kind - FILES] : "store/snake/1.0.0.app"));
@@ -791,6 +793,18 @@ static void failures(bool card)
     CHECK_EQ((long)wrote, changes); /* Known from its first bytes. */
     memcpy(shared->bodies + level_at->at, bytes_of[1], PACKAGE);
     still(card);
+
+    /* The list and the index have the bytes of another app under this id. */
+    nothing();
+    device(card);
+    uint8_t *snake = make("snake", "1.0.0", PACKAGE, SUMIOS_API);
+    on_list("level", "1.0.0", PACKAGE, snake);
+    in_index("level", "", says("1.0.0", SUMIOS_API, PACKAGE, snake, "store/level/1.0.0.app"));
+    publish();
+    package("level", "1.0.0", snake);
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    FAILED(install("level", NULL), LINK_STORE_DAMAGED);
+    CHECK(!in_flash("snake")[0] && !in_flash("level")[0]);
 
     before_update(card);
     level_at->cut = PACKAGE / 2;
