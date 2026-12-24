@@ -6,6 +6,7 @@
 #include "network.h"
 #include "port_s3.h"
 #include "station.h"
+#include "wpa/port.h"
 #include "../clock.h"
 #include "../vault.h"
 #include <string.h>
@@ -290,8 +291,9 @@ static void on_heard(const vn_heard_t *h)
             b.rsn.akm[b.rsn.akm_count++] = WIFI_SUITE_PSK;
         if (kinds[h->auth].akms & 2)
             b.rsn.akm[b.rsn.akm_count++] = WIFI_SUITE_SAE;
-        /* TKIP for anything, and the driver refuses it (WPA_GROUP_TKIP). */
-        bool ccmp = (h->pairwise == WA_CIPHER_CCMP || h->pairwise == WA_CIPHER_TKIP_CCMP) && h->group == WA_CIPHER_CCMP;
+        /* As the driver will see it when it joins (hooks.c). */
+        bool ccmp = (h->pairwise == WA_CIPHER_CCMP || h->pairwise == WA_CIPHER_TKIP_CCMP) &&
+                    (h->group == WA_CIPHER_CCMP || (WPA_GROUP_TKIP && h->group == WA_CIPHER_TKIP));
         if (!b.has_rsn || ccmp)
             b.security = kinds[h->auth].security;
     }
