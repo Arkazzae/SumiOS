@@ -624,6 +624,29 @@ class Map(Base):
                      ranges=[span("ram", BASE, 9000)])
         self.assertIn("others: 291 bytes", self.run_tool(files, "--map", str(path))[1])
 
+    def test_checked_place(self):
+        """What another linker script puts into the place that it is checked for needs no name."""
+        path = self.folder({"primary.map": MAP}) / "primary.map"
+
+        def compared(size, **more):
+            files = case([buf("driver", size, at="0x3FCA1580", **{"assert": "1", **more})],
+                         ranges=[span("ram", 0x3FCA0000, 0x4000)])
+            code, out, err = self.run_tool(files, "--map", str(path))
+            self.assertEqual((code, err), (0, ""))
+            return out, out.split("\n\n")[3].splitlines()[1:]
+
+        stray = "      256  stray.c.o:.bss.stray"
+        out, unnamed = compared(0x180)
+        self.assertIn("driver: 384 bytes, budget 384\n", out)
+        self.assertNotIn(stray, unnamed)
+        self.assertIn("     4096  playback.c.o:.bss.p", unnamed)
+        # A section that ends behind the place is not in it.
+        self.assertIn("driver: 256 bytes, budget 383\n", compared(0x17F)[0])
+        self.assertIn(stray, compared(0xFF)[1])
+        # Without the linker's check nothing says that it stays inside.
+        out, unnamed = compared(0x180, **{"assert": ""})
+        self.assertIn(stray, unnamed)
+
     def test_strict(self):
         path = str(self.folder({"primary.map": MAP}) / "primary.map")
         named = [buf("player", 4096, symbols=["playback.c.o:.bss.p"]), buf("stray", 256, symbols=["*:.bss.stray"]),
