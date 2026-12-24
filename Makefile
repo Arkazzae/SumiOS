@@ -1070,7 +1070,7 @@ $(S3_AIR_CPU1): $(BUILD)/vendor_air/cpu1/%.o: targets/s3/vendor/%.c $(wildcard t
 	@mkdir -p $(@D)
 	$(CC) $(S3_AIR_FLAGS) $(S3_AIR_REGION) -c -o $@ $<
 S3_AIR_BRIDGE := $(addprefix targets/s3/tests/,wifi_manager_bridge.c vendor_path.c vendor_host.c vendor_tls.c tls_chain.c) \
-                 $(addprefix targets/s3/vendor/,air.c network.c ring.c kernel.c cut.c log.c) \
+                 $(addprefix targets/s3/vendor/,air.c network.c ring.c kernel.c cut.c log.c tell.c) \
                  $(addprefix targets/s3/,wifi/system.c radio/owner.c) \
                  $(filter-out $(addprefix targets/s3/wifi/,station.c eapol.c sae.c ccmp.c aes.c),$(S3_WIFI_MANAGER)) \
                  $(addprefix targets/s3/wifi/,crypto.c wpa3.c frame.c) $(S3_TLS)

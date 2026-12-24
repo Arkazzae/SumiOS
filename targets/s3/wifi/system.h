@@ -39,6 +39,13 @@ void s3_wifi_system_start(const s3_radio_port_t *port, link_t *links, uint32_t n
 void s3_wifi_system_run(void *context, uint32_t now);
 void s3_wifi_system_arm(s3_task_t *task, uint32_t now);
 
+#if S3_VENDOR_ON
+/* The part of the memory that a closed driver has, lent to Bluetooth's
+ * controller while Bluetooth owns the PHY (radio/owner.h). NULL at any other
+ * time. The controller leaves it empty, before the PHY goes back. */
+uint8_t *s3_wifi_driver_memory(size_t *size);
+#endif
+
 /* Forward every request of the shell. False for one that is not about
  * Wi-Fi, on a fiber, and while the rows are hidden. The password is wiped
  * in any case. */

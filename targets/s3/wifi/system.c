@@ -209,6 +209,24 @@ static bool usable(void)
     return s3_wifi_need() <= LENT;
 }
 
+#if S3_VENDOR_ON
+uint8_t *s3_wifi_driver_memory(size_t *size)
+{
+    *size = MEMORY - MANAGER;
+    return s3_phy_owner() == S3_PHY_BLUETOOTH ? buffer + MANAGER : NULL;
+}
+
+/* Of the whole buffer what nobody uses once the manager's part is back. */
+static size_t left(void)
+{
+    /* The closed driver still says goodbye, on the other CPU, and clears its
+     * part at its end. So does Bluetooth's controller, which may run in it. */
+    return off() && s3_phy_owner() != S3_PHY_BLUETOOTH ? MEMORY : LENT;
+}
+#else
+static size_t left(void) { return MEMORY; }
+#endif
+
 /* Bring the memory to where the switch and the closers want it. */
 static void settle(void)
 {
@@ -222,9 +240,7 @@ static void settle(void)
         return;
     }
     s3_wifi_recall();
-    /* The closed driver still says goodbye, on the other CPU, and clears its
-     * part at its end. */
-    memset(buffer, 0, off() ? MEMORY : LENT);
+    memset(buffer, 0, left());
 }
 
 /* ---- The system's side ------------------------------------------------------ */

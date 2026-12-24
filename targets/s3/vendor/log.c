@@ -29,6 +29,15 @@ static const char *const WORDS[VL_STEPS] = {
     [VL_CLOCK] = "clock set",
     [VL_SERVER] = "server step result ms",
     [VL_FAILED] = "failed reason code again",
+    [VL_HCI] = "hci why code# status#",
+    [VL_PACKETS] = "packets in out commands",
+    [VL_ADVERTISES] = "advertises window bonds",
+    [VL_LINKED] = "linked count known",
+    [VL_TIMING] = "timing every skips limit",
+    [VL_REFUSED] = "refused reason theirs",
+    [VL_SECURED] = "secured size new",
+    [VL_BONDS] = "bonds now before",
+    [VL_ENDED] = "ended reason# seconds",
 };
 enum { LEAST = -9999, MOST = 999999 };  /* so that every line fits */
 
@@ -43,7 +52,7 @@ static struct {
     uint32_t first, count, missed;
 } vendor_log;
 
-void vl_add(uint32_t now, vl_step_t step, int32_t a, int32_t b, int32_t c)
+void vl_add(uint32_t now, unsigned step, int32_t a, int32_t b, int32_t c)
 {
     if (vendor_log.count == VL_ROOM) {
         vendor_log.first = (vendor_log.first + 1) % VL_ROOM;
@@ -62,15 +71,15 @@ bool vl_next(char line[VL_LINE])
     entry_t e = vendor_log.entry[vendor_log.first];
     if (vendor_log.missed) {
         /* Before the first one left. */
-        e.step = VL_MISSED;
+        e.step = VL_MISSED | (e.step & VL_BLE);
         e.value[0] = vendor_log.missed < MOST ? (int32_t)vendor_log.missed : MOST;
         vendor_log.missed = 0;
     } else {
         vendor_log.first = (vendor_log.first + 1) % VL_ROOM;
         --vendor_log.count;
     }
-    int at = snprintf(line, VL_LINE, "@wifi %lu ", (unsigned long)e.at);
-    const char *w = WORDS[e.step];
+    int at = snprintf(line, VL_LINE, "@%s %lu ", e.step & VL_BLE ? "ble" : "wifi", (unsigned long)e.at);
+    const char *w = WORDS[e.step & (VL_BLE - 1)];
     for (unsigned i = 0;; ++i) {
         char last = 0;
         while (*w && *w != ' ') {
