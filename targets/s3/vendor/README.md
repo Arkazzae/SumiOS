@@ -228,9 +228,10 @@ start when the PHY then says that it would send with more. The channels 1 to 13
 are set in `station.c`, as they are allowed in Europe. The United States allow
 12 and 13 only with less power.
 
-Bluetooth sends nothing while its switch is off, and with the switch on only in
-two cases: on the pairing page, and while the Keyboard app is open, up to 30 s
-longer. Each start sends the test tones of the PHY's calibration.
+Bluetooth sends nothing while its switch is off. With the switch on it sends on
+the pairing page, while the Keyboard app is open and for up to 30 s after either.
+A dark display ends that at once, unless the app has a link. Each start sends the
+test tones of the PHY's calibration.
 
 | When | What |
 |---|---|
