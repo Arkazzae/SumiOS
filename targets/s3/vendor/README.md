@@ -120,10 +120,10 @@ link can be there: an app opened from the card, and one that the Portal installs
 A bond takes three sectors.
 
 The controller takes 20,620 bytes of heap, 22,528 while the PHY calibrates and
-20,716 with a link, and gives all of it back. In the system it gets the memory of
-the Wi-Fi driver, 82 KB, so `VB_HEAP`, 28 KB, is only the least with which a start
-is tried. In the whole way from pairing to typing it used 29,008 at most, as the
-packets that wait lie there too. Linked by itself, with the kernel, the PHY and the adapter, it is 245 KB of code and
+20,716 with a link, and gives all of it back. The kernel and its stacks take
+8,284 more. In the system it has the memory of the Wi-Fi driver, 82,752 bytes, so
+some 51,900 stay free at the worst moment. `VB_HEAP`, 28 KB, is the least with
+which a start is tried: 6 KB over the calibration's peak. Linked by itself, with the kernel, the PHY and the adapter, it is 245 KB of code and
 constants in flash, 11.3 KB of code in RAM and 9.7 KB of data. Its handlers run
 from flash, so its interrupts have level 1, like all of CPU1's.
 
