@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 92">
+  <g fill="#075a55"><rect x="4" y="50" width="18" height="38" rx="5"/><rect x="26" y="50" width="18" height="38" rx="5"/><rect x="48" y="58" width="18" height="30" rx="5"/><rect x="70" y="50" width="18" height="38" rx="5"/></g>
+  <g fill="#0caa8b"><rect x="4" y="48" width="18" height="35" rx="5"/><rect x="26" y="48" width="18" height="35" rx="5"/><rect x="48" y="58" width="18" height="25" rx="5"/><rect x="70" y="48" width="18" height="35" rx="5"/></g>
+  <path d="M26 57V29q0-5 5-5h8q5 0 5 5v28ZM70 57V43q0-5 5-5h8q5 0 5 5v14Z" fill="#ffb72b"/>
+  <g fill="#bd362b"><rect x="4" y="33" width="18" height="11" rx="4"/><rect x="26" y="7" width="18" height="11" rx="4"/><rect x="48" y="38" width="18" height="11" rx="4"/><rect x="70" y="21" width="18" height="11" rx="4"/></g>
+  <g fill="#ff5146"><rect x="4" y="33" width="18" height="8" rx="4"/><rect x="26" y="7" width="18" height="8" rx="4"/><rect x="48" y="38" width="18" height="8" rx="4"/><rect x="70" y="21" width="18" height="8" rx="4"/></g>
+</svg>
