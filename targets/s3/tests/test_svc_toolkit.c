@@ -75,6 +75,19 @@ void erase_bytes(void *memory, size_t count)
         *p++ = 0;
 }
 
+void s3_app_account(int says);
+void s3_app_account(int says)
+{
+    (void)says;
+    CHECK(false); /* Its tools have no account. */
+}
+
+bool s3_app_account_ask(void);
+bool s3_app_account_ask(void)
+{
+    return false;
+}
+
 const char *app_network(size_t *room, bool *official);
 const char *app_network(size_t *room, bool *official)
 {

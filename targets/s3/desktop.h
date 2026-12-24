@@ -19,6 +19,7 @@ enum {
     APPS = VIEW_END,
     ASKING,  /* The page before an app that declares hosts, see consent.h. */
     OPENING, /* A large app waits for its memory, see s3_launch_step. */
+    FILLING, /* The form for an app's account, see account.h. */
 };
 enum motion_view { MOTION_OFF, MOTION_IDLE, MOTION_LOADING, MOTION_READING, MOTION_FAILED };
 typedef struct {

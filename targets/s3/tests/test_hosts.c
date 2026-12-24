@@ -98,6 +98,8 @@ bool s3_launched(desktop_t *desktop, int answer)
     return true;
 }
 void s3_prepare_scene(const gfx_scene_t *scene) { (void)scene; }
+void s3_account_first(desktop_t *desktop, const os_package_t *package) { (void)desktop, (void)package; abort(); }
+void s3_account_cover(gfx_surface_t *s) { (void)s; }
 void s3_notice_focus(const char *id) { (void)id; }
 void s3_ir_close(void) {}
 void s3_hid_close(void) {}

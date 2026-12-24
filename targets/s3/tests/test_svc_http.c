@@ -24,6 +24,7 @@
 #include "lockstep.h"
 #include "tls_chain.h"
 #include "svc_posix.h"
+#include "../app_account.h"
 #include "../svc/access.h"
 #include "../svc/net.h"
 #include "../svc/room.h"
@@ -236,6 +237,18 @@ static const char *declares = section;
 static size_t declares_size = sizeof section;
 static char file[RULES_ACCOUNT];
 static bool missing, unreadable;
+static int says; /* What the open app is told of its account. */
+
+void s3_app_account(int what)
+{
+    says = what;
+}
+
+bool s3_app_account_ask(void)
+{
+    return false;
+}
+
 static settings_t settings = {.wifi = true};
 static unsigned held;
 static uint32_t ms = 1000;
@@ -557,6 +570,17 @@ static void answers(void)
     answer(0, "GET a.example.test/", "404 Not Found", "{\"error\":1}");
     CHECK_EQ(get(A, 0), 11);
     CHECK_EQ(meta.status, 404);
+    /* 401 is the account's fault only when the account was sent. */
+    static const struct { const char *status; uint32_t flags; int says; } said[] = {
+        {"401 No", OS_HTTP_ACCOUNT, S3_APP_ACCOUNT_REFUSED}, {"401 No", 0, S3_APP_ACCOUNT_FINE},
+        {"403 No", OS_HTTP_ACCOUNT, S3_APP_ACCOUNT_FINE},    {"200 OK", OS_HTTP_ACCOUNT, S3_APP_ACCOUNT_FINE},
+    };
+    for (unsigned i = 0; i < sizeof said / sizeof *said; ++i) {
+        says = -1;
+        answer(0, "GET a.example.test/", said[i].status, "x");
+        CHECK_EQ(get(A, said[i].flags), 1);
+        CHECK_EQ(says, said[i].says);
+    }
     answer(0, "GET a.example.test/", "503 Busy", "");
     CHECK_EQ(get(A, 0), 0);
     CHECK_EQ(meta.status, 503);
@@ -647,6 +671,8 @@ static void refusals(void)
     type_account("user=ann\n");
     REFUSED(OS_UNCONFIGURED, GET(A), .flags = OS_HTTP_ACCOUNT);
     REFUSED(OS_DENIED, GET("https://own.example.test/"));
+    CHECK_EQ(says, S3_APP_ACCOUNT_MISSING);
+    says = -1;
     type_account("token*=a\rX: b\n");
     REFUSED(OS_UNCONFIGURED, GET(A), .flags = OS_HTTP_ACCOUNT);
     type_account(ACCOUNT);

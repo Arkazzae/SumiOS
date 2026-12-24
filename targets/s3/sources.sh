@@ -354,6 +354,7 @@ services_objects() (
            -DS3_SERVICES -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod
            -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include vendor/on.h -include wifi/on.h $ble_flags"
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
+    "$python" -B ../../tools/apps/accounts.py "$dir/account_fields.h"
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
     "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
     "$cc" $flags -c home.c -o "$dir/obj/home.o"
@@ -385,11 +386,12 @@ services_objects() (
     # with the job layer, the private account files and FTP's card files.
     for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
                 "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c \
-                svc/app_http.c svc/toolkit.c svc/access.c svc/accounts.c svc/settings.c svc/card.c svc/music.c svc/ssh.c; do
+                svc/app_http.c svc/toolkit.c svc/access.c svc/accounts.c svc/settings.c svc/card.c svc/music.c svc/ssh.c \
+                account.c; do
         n=$((n + 1))
         heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
         case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac
-        "$cc" $flags -I$system/direct -Dvsnprintf=s3_vsnprintf -Dstrtol=s3_strtol $heap \
+        "$cc" $flags -I$system/direct -I"$dir" -Dvsnprintf=s3_vsnprintf -Dstrtol=s3_strtol $heap \
             -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
     # The VPN: the release os_vpn_* calls, profile parsers and route checks

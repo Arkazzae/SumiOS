@@ -3,6 +3,7 @@
  * the shell. Return all drawing buffers to the next app on launch. */
 #include "home.h"
 #include "app.h"
+#include "account.h"
 #include "consent.h"
 #include "card/files.h"
 #include "civil.h"
@@ -147,6 +148,7 @@ void s3_home_start(desktop_t *d, bool requested)
     links.no_weather = true;
     s3_home_list(false);
     links.internet = s3_consent_listed();
+    links.accounts = s3_account_listed();
 #ifdef S3_CARD
     links.drive.available = links.card_update = links.usb_portal = true;
     config.play = s3_play;
@@ -421,16 +423,16 @@ void s3_home_leave(void)
         shell_go_home(&shell);
 }
 
-/* What each app may contact. The view borrows the page of the shell's
- * frame, and the shell stays on its row. */
-static void s3_home_internet(desktop_t *d)
+/* What each app may contact, or its account. The view borrows the page of
+ * the shell's frame, and the shell stays on its row. */
+static void s3_home_view(desktop_t *d, bool (*list)(desktop_t *))
 {
 #ifdef S3_CARD
     if (s3_drive_pending())
         return;
 #endif
     shell_lend(&shell, NULL, 0);
-    s3_consent_list(d);
+    list(d);
     resume = true;
 }
 
@@ -626,7 +628,9 @@ bool s3_home_key(desktop_t *d, os_key_t key)
         else if (request.ask == LINK_ERASE)
             d->erase = true;
         else if (request.ask == LINK_INTERNET)
-            s3_home_internet(d);
+            s3_home_view(d, s3_consent_list);
+        else if (request.ask == LINK_ACCOUNTS)
+            s3_home_view(d, s3_account_list);
 #ifdef S3_CARD
         else if (request.ask == LINK_DRIVE && request.on && s3_portal_on())
             shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(TEXT_CARD_NET_FIRST),

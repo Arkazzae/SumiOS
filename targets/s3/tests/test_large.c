@@ -89,6 +89,23 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app, const os
     return S3_APPS_READY;
 }
 
+bool direct_app(const char *id)
+{
+    (void)id;
+    return false;
+}
+
+size_t rules_section(const char *section, size_t room)
+{
+    (void)section, (void)room;
+    return 0;
+}
+
+void s3_account_cover(gfx_surface_t *s)
+{
+    (void)s;
+}
+
 bool s3_consent_due(const os_app_t *app, const os_package_t *p, bool *verdict, int64_t now)
 {
     (void)app, (void)p, (void)now;

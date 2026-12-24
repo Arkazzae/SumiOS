@@ -10,6 +10,7 @@
 #include "app.h"
 #ifdef S3_LIBRARY
 #include "card/apps.h"
+#include "account.h"
 #include "consent.h"
 #endif
 #ifdef S3_BOOT_APPS
@@ -857,6 +858,10 @@ void render(desktop_t *d, int offset)
 #ifdef S3_LIBRARY
     if (d->view == ASKING && s3_consent_render(d))
         return;
+    if (d->view == FILLING) {
+        s3_account_render(d);
+        return;
+    }
 #endif
 #ifdef S3_BOOT_APPS
     /* The library may take the page back and read its shelf again. */
@@ -1097,6 +1102,8 @@ static bool take(desktop_t *d, const os_key_t *event)
 #ifdef S3_LIBRARY
     if (d->view == ASKING)
         return s3_consent_key(d, event);
+    if (d->view == FILLING)
+        return s3_account_key(d, event);
     if (running(d->view) && d->held) {
         if (event->kind != OS_PRESS)
             return false;
@@ -1110,7 +1117,16 @@ static bool take(desktop_t *d, const os_key_t *event)
         if (event->kind == OS_PRESS)
             d->told = false;
 #endif
+#ifdef S3_LIBRARY
+        int over = s3_account_over(d, event);
+        if (over != S3_ACCOUNT_PASS)
+            return over == S3_ACCOUNT_DID;
+#endif
         bool handled = s3_app_event(event, d->now, sample);
+#ifdef S3_LIBRARY
+        if (s3_account_asked(d))
+            return true;
+#endif
         sense(d);
 #ifdef S3_CARD
         deny(d);
@@ -1362,6 +1378,7 @@ static void note(const char *line)
 #include "tests/transfer_preview.h"
 #include "tests/recovery_preview.h"
 #include "tests/large_preview.h"
+#include "tests/account_preview.h"
 #include "tests/portal_preview.h"
 #include "tests/settings_preview.h"
 #include "tests/start_preview.h"
@@ -1466,9 +1483,9 @@ int main(int argc, char **argv)
         return 1;
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
-        !consent_preview(&d) || !large_preview(&d) || !portal_preview(&d) || !settings_preview(&d) ||
-        !start_preview(&d, argv[15]) || !s3_adjust(PREF_LANGUAGE, -1) || !start_preview(&d, argv[16]) ||
-        !recovery_preview(&d) || !consent_preview(&d) || !large_preview(&d) ||
+        !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) || !portal_preview(&d) ||
+        !settings_preview(&d) || !start_preview(&d, argv[15]) || !s3_adjust(PREF_LANGUAGE, -1) || !start_preview(&d, argv[16]) ||
+        !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
         !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d))
         return 1;
 #else

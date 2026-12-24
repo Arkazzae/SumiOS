@@ -313,6 +313,11 @@ static void service(void *arg)
 static bool hidden; /* As a build in which the rows are not shown. */
 static _Alignas(16) uint8_t app_page[16384];
 
+void s3_app_account(int says);
+void s3_app_account(int says) { (void)says; }
+bool s3_app_account_ask(void);
+bool s3_app_account_ask(void) { return false; }
+
 const char *app_caller(void);
 const char *app_caller(void)
 {

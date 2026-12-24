@@ -54,6 +54,7 @@ TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_hosts
+TESTS   += $(BUILD)/test_s3_accounts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_files_large
@@ -1294,6 +1295,25 @@ $(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c targets/s3/consent.c targe
 	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
 	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -I$(TEXT)/targets/s3 -o $@ $< \
 	    $(filter-out $< %/consent.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) \
+	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+# The form for an app's account on the device, against the Portal's own calls:
+# settings.c, direct.c and the room as in net_bridge.
+$(BUILD)/accounts/account_fields.h: tools/apps/accounts.py components/portal/extensions.json $(wildcard apps/*/app.json)
+	$(PYTHON) -BS $< $@
+
+$(BUILD)/test_s3_accounts: targets/s3/tests/test_accounts.c targets/s3/account.c targets/s3/account.h targets/s3/app_host.c \
+                           $(BUILD)/accounts/account_fields.h components/system/src/direct/direct.c \
+                           $(addprefix targets/s3/svc/,accounts.c access.c rules.c settings.c room.c glue.c) \
+                           targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/net/portal.h \
+                           $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h) $(S3_FILES) \
+                           targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \
+                           targets/s3/tests/arena_model.h sdk/large.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
+	    -c components/system/src/direct/direct.c -o $@_direct.o
+	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
+	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -I$(<D) -I$(BUILD)/accounts -I$(TEXT)/targets/s3 -o $@ $< \
+	    $(filter-out $< %/account.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) $@_direct.o \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi270.c \
