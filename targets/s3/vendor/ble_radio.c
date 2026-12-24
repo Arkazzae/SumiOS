@@ -37,7 +37,7 @@ static void report(void)
     r.reported = r.now;
     note(VL_PACKETS, (int32_t)f->packets_in, (int32_t)f->packets_out, (int32_t)f->commands);
     note(VL_HEAP, (int32_t)vb_facts.free, (int32_t)vb_facts.least, (int32_t)vb_facts.refused);
-    note(VL_STACK, (int32_t)vb_facts.stack, (int32_t)vp_unheard, 0);
+    note(VL_STACK, (int32_t)vb_facts.stack, (int32_t)vp_unheard, (int32_t)vb_facts.task);
     vt_across(r.now, VL_BLE);
 }
 

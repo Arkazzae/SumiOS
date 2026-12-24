@@ -73,13 +73,16 @@ static int receive(uint8_t *data, uint16_t size)
 static void count(void)
 {
     vk_heap_facts_t h;
-    vk_facts_t k;
+    vk_look_t t, fullest = {.free = UINT32_MAX};
     vk_heap_facts(&h);
-    vk_facts(&k);
+    for (unsigned i = 0; vk_look(i, &t); ++i)
+        if (t.priority && t.free < fullest.free)
+            fullest = t;                /* Priority 0 only waits, always as deep. */
     vb_facts.free = h.size - h.used;
     vb_facts.least = h.size - h.peak;
     vb_facts.refused = h.refused;
-    vb_facts.stack = k.least_free;
+    vb_facts.stack = fullest.free;
+    vb_facts.task = fullest.priority;
 }
 
 static void run(void)

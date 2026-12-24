@@ -32,7 +32,7 @@ typedef struct {
     int32_t error;                      /* what the library returned at that step, or VB_NO_HEAP */
     /* Bytes of the heap that are free, the fewest so far, and requests that did
      * not fit. Then the part of the fullest stack that nobody used. */
-    volatile uint32_t free, least, refused, stack;
+    volatile uint32_t free, least, refused, stack, task;
 } vb_facts_t;
 extern vb_facts_t vb_facts;
 

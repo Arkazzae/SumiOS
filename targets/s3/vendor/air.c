@@ -53,7 +53,7 @@ static void report(void)
 {
     a.reported = now();
     note(VL_HEAP, (int32_t)vn_facts.free, (int32_t)vn_facts.least, (int32_t)vn_facts.refused);
-    note(VL_STACK, (int32_t)vn_facts.stack, (int32_t)vp_unheard, 0);
+    note(VL_STACK, (int32_t)vn_facts.stack, (int32_t)vp_unheard, (int32_t)vn_facts.task);
     note(VL_FRAMES, (int32_t)vn_facts.dropped, (int32_t)vn_facts.unsent, 0);
     vt_across(now(), 0);
 }

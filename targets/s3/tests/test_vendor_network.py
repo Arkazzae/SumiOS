@@ -632,8 +632,11 @@ class NetworkTest(m.ManagerTest):
             ("address", "3", "0"), ("clock", "1"), ("server", "3", "0")])
         air.hold()
         air.run(125000)
-        heap = [s for s in air.log_lines() if s[0] == "heap"]
+        lines = air.log_lines()
+        heap = [s for s in lines if s[0] == "heap"]
         self.assertEqual(len(heap), 2)  # once a minute
+        # The timers have the smallest stack but for the task that only waits. The host's own stacks are elsewhere.
+        self.assertEqual({s for s in lines if s[0] == "stack"}, {("stack", "3040", "0", "22")})
         self.assertGreater(int(heap[1][2]), 20000)
         air.dns = False
         self.assertLess(air.fetch(ms=40000)[0], 0)
@@ -729,6 +732,31 @@ class NetworkTest(m.ManagerTest):
             air.run(30000, lambda f: air.service)
             self.assertEqual(air.fetch(True), SECURE_PAGE)
         self.assertEqual(air.told(), [])
+
+    def test_slots_in_turn(self):
+        """While the library is full each frame keeps its slot: what goes out later is whole, once and in order."""
+        air = self.home()
+        self.online(air)
+        ap, heard = air.aps[0], []
+        air.ethernet = lambda ap, frame: heard.append(frame[34:]) if frame[12:14] == b"\x08\0" and frame[23] == 1 else None
+
+        def ping(number):
+            body = struct.pack(">BBHHH", 8, 0, 0, 7, number) + bytes([number]) * 600
+            body = body[:2] + struct.pack(">H", m.checksum(body)) + body[4:]
+            head = struct.pack(">BBHHHBBH4s4s", 0x45, 0, 20 + len(body), 1, 0, 64, 1, 0, m.ROUTER, m.CLIENT)
+            return head[:10] + struct.pack(">H", m.checksum(head)) + head[12:] + body
+
+        air.turn(JAM, 1)
+        for number in range(1, 15):
+            air.give(ap, ap.data(t.SNAP + b"\x08\0" + ping(number), m.ROUTER_MAC, True))
+            air.run(5)
+        air.turn(JAM, 0)
+        air.run(200)
+        numbers = [struct.unpack(">H", h[6:8])[0] for h in heard]
+        self.assertEqual(numbers, sorted(set(numbers)))
+        self.assertGreater(len(numbers), 6)  # so many the library holds itself
+        for number, h in zip(numbers, heard):
+            self.assertEqual((h[0], m.checksum(h), h[8:]), (0, 0, bytes([number]) * 600))
 
     def test_flood(self):
         """More than the library and the ring can hold is lost, and the keys' frames are not."""

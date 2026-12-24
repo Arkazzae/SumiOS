@@ -286,14 +286,17 @@ static void strength(void)
 static void count(void)
 {
     vk_heap_facts_t h;
-    vk_facts_t k;
+    vk_look_t t, fullest = {.free = UINT32_MAX};
     n.counted = vk_now();
     vk_heap_facts(&h);
-    vk_facts(&k);
+    for (unsigned i = 0; vk_look(i, &t); ++i)
+        if (t.priority && t.free < fullest.free)
+            fullest = t;                /* Priority 0 only waits, always as deep. */
     vn_facts.free = h.size - h.used;
     vn_facts.least = h.size - h.peak;
     vn_facts.refused = h.refused;
-    vn_facts.stack = k.least_free;
+    vn_facts.stack = fullest.free;
+    vn_facts.task = fullest.priority;
 }
 
 static void serve(void)
