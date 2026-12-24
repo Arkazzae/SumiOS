@@ -733,7 +733,11 @@ static void services(void *context, uint32_t now)
 {
     session_t *s = context;
     svc_net_run(NULL, now);
-    if (svc_woken())
+    bool draw = svc_woken();
+#ifdef S3_BOOT_APPS
+    draw |= s3_home_store(s->desktop) && s->desktop->view == HOME;
+#endif
+    if (draw)
         redraw(s, now);
 }
 #endif

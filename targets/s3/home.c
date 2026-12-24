@@ -25,6 +25,11 @@
 #ifdef S3_BLE
 #include "ble/words.h"
 #endif
+/* The Store needs a radio that sends, and the card's code. */
+#if defined S3_WIFI_SHOWN && defined S3_CARD
+#define HOME_STORE
+#include "svc/app_store.h"
+#endif
 #include <string.h>
 
 static uint32_t s3_home_time(int index);
@@ -41,7 +46,10 @@ static shell_config_t config = {
     .app = s3_home_app, .version = S3_VERSION, .link = &links, .cover = s3_home_cover,
     .played = s3_home_time, .error = s3_home_crash,
 #ifdef S3_WIFI_SHOWN
-    .wifi = true, /* Alone: nothing answers for Bluetooth, the store and the Portal over Wi-Fi. */
+    .wifi = true, /* Nothing answers for the Portal over Wi-Fi. */
+#endif
+#ifdef HOME_STORE
+    .store = true,
 #endif
 #ifdef S3_BLE_SHOWN
     .bluetooth = true,
@@ -49,6 +57,22 @@ static shell_config_t config = {
 };
 _Static_assert(SHELL_COVER_BYTES <= sizeof ((s3_home_frame_t *)0)->pictures,
                "game cover exceeds shell picture memory");
+#ifdef HOME_STORE
+_Static_assert((int)SVC_STORE_ROOM <= (int)sizeof ((s3_home_frame_t *)0)->pictures,
+               "the Store works where the shell's pictures are");
+#endif
+
+/* The page is about to go to something else. False while a job of the Store
+ * is still in it, which is not longer than its last piece takes. */
+static bool s3_home_give(void)
+{
+#ifdef HOME_STORE
+    if (!svc_store_close())
+        return false;
+#endif
+    shell_lend(&shell, NULL, 0);
+    return true;
+}
 
 static uint32_t listed; /* The library's generation the shell lists. */
 static int64_t looked;  /* When the card was last read, 0 for never. */
@@ -78,7 +102,8 @@ static void s3_home_look(desktop_t *d)
     if (s3_drive_pending() || s3_portal_writes())
         return;
 #endif
-    shell_lend(&shell, NULL, 0);
+    if (!s3_home_give())
+        return;
     uint8_t *work = s3_app_buffer(S3_APPS_WORK);
     if (!work)
         return;
@@ -431,7 +456,8 @@ static void s3_home_view(desktop_t *d, bool (*list)(desktop_t *))
     if (s3_drive_pending())
         return;
 #endif
-    shell_lend(&shell, NULL, 0);
+    if (!s3_home_give())
+        return;
     list(d);
     resume = true;
 }
@@ -468,11 +494,10 @@ static bool s3_home_wait(void)
  * on their row, see dispatch_event. */
 static void s3_home_usb(desktop_t *d, bool portal)
 {
-    if (s3_drive_pending() || (!portal && s3_home_wait()))
+    if (s3_drive_pending() || (!portal && s3_home_wait()) || !s3_home_give())
         return;
     s3_play_stop();
     s3_files_release();
-    shell_lend(&shell, NULL, 0);
     resume = true;
     d->row = 0;
     d->view = SYSTEM;
@@ -512,6 +537,44 @@ static void s3_home_update(desktop_t *d, link_ask_t what)
         shell_link(&shell);
         break;
     default:
+        break;
+    }
+}
+#endif
+
+#ifdef HOME_STORE
+/* Its screen shows no pictures, so it works in their part of the frame. An
+ * install or a removal does not begin beside anything else that writes to the
+ * card or the apps' flash. */
+static void s3_home_shop(const desktop_t *d, const link_request_t *q)
+{
+    s3_home_frame_t *frame;
+    bool busy = false;
+    switch (q->ask) {
+    case LINK_STORE_LOOK:
+    case LINK_STORE_PAGE:
+        frame = s3_home_frame();
+        if (!frame || shell.screen != SHELL_STORE)
+            break;
+        shell_lend(&shell, NULL, 0);
+        svc_store_look(frame->pictures, shell.settings.language, q->ask == LINK_STORE_PAGE ? q->store.page : 0,
+                       q->ask == LINK_STORE_LOOK);
+        break;
+    case LINK_STORE_INSTALL:
+    case LINK_STORE_REMOVE:
+        busy = s3_drive_pending() || d->card != CARD_CLOSED || s3_home_wait();
+        if (busy)
+            svc_store_refuse();
+        else if (q->ask == LINK_STORE_INSTALL)
+            svc_store_install(q->app, q->store.token);
+        else
+            svc_store_remove(q->app, q->store.token);
+        break;
+    case LINK_STORE_STOP:
+        svc_store_stop();
+        break;
+    default:
+        svc_store_close();
         break;
     }
 }
@@ -597,30 +660,8 @@ bool s3_home_editing(void)
     return shell.screen == SHELL_SETUP || shell.screen == SHELL_SETTINGS;
 }
 
-/* Return true only when the caller should transfer control to a tool
- * or package. Release any borrowed memory before that handoff. */
-bool s3_home_key(desktop_t *d, os_key_t key)
+static void s3_home_asked(desktop_t *d)
 {
-    restore(d);
-    bool device = shell_device_shown(&shell);
-    if (key.code == GO_HOME && key.kind == OS_PRESS) {
-        if (!d->no_launcher &&
-            ((shell.screen == SHELL_HOME && !shell.dialog_open && !shell.controls) ||
-             shell.screen == SHELL_SETUP)) {
-            shell_lend(&shell, NULL, 0);
-            d->shell = false;
-            if (shell.settings.done)
-                save(d);
-            return false;
-        }
-        shell_go_home(&shell);
-    } else {
-        uint8_t before = shell.screen;
-        shell_key(&shell, key, d->now);
-        if (shell.screen != before && (shell.screen == SHELL_LAUNCHER || shell.screen == SHELL_SEARCH))
-            s3_home_look(d);
-    }
-    dismissed();
     link_request_t request;
     while (shell_request(&shell, &request))
         if (request.ask == LINK_CLOCK)
@@ -646,6 +687,10 @@ bool s3_home_key(desktop_t *d, os_key_t key)
         else if (request.ask >= LINK_UPDATE_LOOK && request.ask <= LINK_UPDATE_STOP)
             s3_home_update(d, request.ask);
 #endif
+#ifdef HOME_STORE
+        else if (request.ask >= LINK_STORE_LOOK && request.ask <= LINK_STORE_CLOSE)
+            s3_home_shop(d, &request);
+#endif
 #ifdef S3_WIFI
         else if (s3_wifi_system_ask(&request)) {
             /* The shell reads the failure before this, or the new state. */
@@ -657,6 +702,60 @@ bool s3_home_key(desktop_t *d, os_key_t key)
         else if (s3_ble_system_ask(&request))
             shell_link(&shell);
 #endif
+}
+
+bool s3_home_store(desktop_t *d)
+{
+#ifdef HOME_STORE
+    if (!shell.config)
+        return false;
+    /* However the shell left it. */
+    if (shell.screen != SHELL_STORE && svc_store_open())
+        svc_store_close();
+    bool draw = false;
+    while (svc_store_facts(&links.store)) {
+        /* An app that is new has to be in the launcher before Open. */
+        if (s3_apps_generation() != listed)
+            s3_home_list(true);
+        shell_link(&shell);
+        /* The next of all updates, or the first page again. */
+        s3_home_asked(d);
+        draw = true;
+    }
+    return draw;
+#else
+    (void)d;
+    return false;
+#endif
+}
+
+/* Return true only when the caller should transfer control to a tool
+ * or package. Release any borrowed memory before that handoff. */
+bool s3_home_key(desktop_t *d, os_key_t key)
+{
+    restore(d);
+    bool device = shell_device_shown(&shell);
+    if (key.code == GO_HOME && key.kind == OS_PRESS) {
+        if (!d->no_launcher &&
+            ((shell.screen == SHELL_HOME && !shell.dialog_open && !shell.controls) ||
+             shell.screen == SHELL_SETUP)) {
+            if (!s3_home_give())
+                return false;
+            d->shell = false;
+            if (shell.settings.done)
+                save(d);
+            return false;
+        }
+        shell_go_home(&shell);
+    } else {
+        uint8_t before = shell.screen;
+        shell_key(&shell, key, d->now);
+        if (shell.screen != before && (shell.screen == SHELL_LAUNCHER || shell.screen == SHELL_SEARCH))
+            s3_home_look(d);
+    }
+    dismissed();
+    s3_home_asked(d);
+    s3_home_store(d);
     s3_home_left(d);
     s3_home_facts(d);
     s3_home_drive();
@@ -677,9 +776,10 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     int open = shell_open(&shell);
     if (open < 0 || open >= config.count)
         return false;
+    if (!s3_home_give())
+        return false;
     s3_select(d, APPS + (unsigned)open);
     shell_go_home(&shell);
-    shell_lend(&shell, NULL, 0);
     resume = true;
     return true;
 }
@@ -710,6 +810,10 @@ void s3_home_render(desktop_t *d)
         d->lost = false;
     }
     size_t want = shell_wants(&shell);
+#ifdef HOME_STORE
+    if (svc_store_open())
+        want = 0;
+#endif
     if (want != shell.lent_size) {
         size_t capacity = sizeof frame->pictures / sizeof *frame->pictures;
         shell_lend(&shell, want && want <= capacity ? frame->pictures : NULL, want);

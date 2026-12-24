@@ -42,6 +42,9 @@ uint8_t s3_home_bars(void); /* For the status bar: 1 to 3, or 0. */
 #endif
 /* Tells the shell what the drive says. True when that changed. */
 bool s3_home_drive(void);
+/* After a turn of the services: passes on what the Store has done and answers
+ * what the shell asks for next. True if the shell has to be drawn. */
+bool s3_home_store(desktop_t *d);
 /* The shell on its first screen, after a view that Settings opened. */
 void s3_home_leave(void);
 /* The page of the last error is open in Settings. */

@@ -30,12 +30,13 @@ done
 # .su files give the stack figures in svc/README.md. The QEMU service test
 # and services_boot (sources.sh, from boot/build.sh) link them.
 mkdir -p "$out/svc"
+"$python" -B svc/summaries.py "$out/svc/store_summaries.h"
 for src in fiber.c fiber_s3.S svc/*.c ../../components/system/src/weather.c \
            ../../components/system/src/forecast.c ../../components/system/src/city_api.c; do
     "$cc" $common $freestanding -I. -Isvc/compat -I../../components/system/src/direct \
         -I../../components/radio/include -I../../components/update/include -I../../components/player/include \
         -I../../components/audio/include -I../../components/vpn/include -I../../components/portal/include -I../../sdk \
-        -DS3_BOOT_APPS -fstack-usage \
+        -I"$out/svc" -DS3_BOOT_APPS -fstack-usage \
         -c "$src" -o "$out/svc/${src##*/}.o"
 done
 "$python" -B tests/test_image.py

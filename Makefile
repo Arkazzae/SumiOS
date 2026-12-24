@@ -53,7 +53,7 @@ TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
-TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_hosts
+TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts
 TESTS   += $(BUILD)/test_s3_accounts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
@@ -1338,6 +1338,14 @@ $(BUILD)/test_s3_home_wifi: targets/s3/tests/test_home_wifi.c targets/s3/tests/h
                             $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 \
+	    -Wno-missing-prototypes -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
+
+# The Store as the home screen runs it.
+$(BUILD)/test_s3_home_store: targets/s3/tests/test_home_store.c targets/s3/tests/home_stands.h targets/s3/home.c \
+                             $(wildcard targets/s3/*.h targets/s3/net/*.h targets/s3/svc/*.h targets/s3/wifi/*.h targets/s3/card/*.h) \
+                             $(S3_PREFS) $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_WIFI -DS3_WIFI_SHOWN -DS3_CARD -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 \
 	    -Wno-missing-prototypes -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
 
 # Bluetooth's rows, pages and messages, in a build that has it.
