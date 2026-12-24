@@ -16,17 +16,16 @@ ROOT = Path(__file__).resolve().parents[3]
 BUILD = "build/host"
 BRIDGE = f"{BUILD}/vendor_network_bridge"
 
-# The last word is the test that should see it. It runs first, the others only
-# when it passes.
+# The last word is the test that has to see it.
 MUTANTS = [
     # CPU0
     ("a slot is free while it is sent", "air.c", "    vn_busy[q.slot] = 1;            /* before CPU1 can clear it */\n", "",
      "test_slots_in_turn"),
     ("a frame is never given back", "air.c", "    ask(&a.held, sizeof a.held);\n", "", "test_download_under_tls"),
-    ("the word of an old link counts", "air.c", "if (!s || l->turn != a.turn || (", "if (!s || (", "test_recall_in_every_phase"),
+    ("the word of an old link counts", "air.c", "if (!s || l->turn != a.turn || (", "if (!s || (", "test_end_of_the_old_link"),
     ("the end of an old search counts", "air.c",
      "        if (a.look && packet[1] == a.look) {\n            a.look = 0;", "        if (a.look) {\n            a.look = 0;",
-     "test_stop_in_every_phase"),
+     "test_end_of_the_old_search"),
     ("the password stays after the join", "air.c",
      "    vault_wipe(s->password, sizeof s->password);\n    s->state = WIFI_CONNECTED;", "    s->state = WIFI_CONNECTED;",
      "test_password_leaves_memory"),
@@ -37,7 +36,7 @@ MUTANTS = [
     ("a wrong password is tried for ever", "air.c", "DOUBTS = 2,", "DOUBTS = 200,", "test_wrong_password_or_absent"),
     ("no rest between two attempts", "air.c", "s->deadline = now() + s->backoff;", "s->deadline = now();",
      "test_the_library_says_no"),
-    ("a cipher we do not have", "air.c", "if (!b.has_rsn || ccmp)\n", "if (true || ccmp)\n", "test_security_words"),
+    ("a cipher we do not have", "air.c", "if (!b.has_rsn || ccmp)\n", "if (true || ccmp)\n", "test_cipher_we_do_not_have"),
     ("the signal of the join stays", "air.c", "if (s->state == WIFI_CONNECTED && vn_facts.rssi)", "if (false)",
      "test_joined_signal"),
     ("a silent CPU1 is waited for", "air.c", "state == VA_ON ? VA_SILENT_MS", "state == VA_ON ? UINT32_MAX",
@@ -53,7 +52,7 @@ MUTANTS = [
     ("the supplicant's keys stay", "air.c", "    vd_load();                      /* the supplicant's keys, wherever it was */\n", "",
      "test_password_leaves_memory"),
     ("letters in the log", "air.c", "            return (int32_t)at;\n    return 0;", "            return (int32_t)at;\n    return (int32_t)at;",
-     "test_death_at_every_point"),
+     "test_fault_at_letters"),
     # CPU1
     ("more frames than the heap can hold", "network.c", "n.open && n.held < VN_HELD && size", "n.open && size", "test_flood"),
     ("a refused frame is lost", "network.c", "    if (!ok)\n        esp_wifi_internal_free_rx_buffer(buffer);\n", "", "test_flood"),
@@ -63,12 +62,12 @@ MUTANTS = [
     ("a slot is never free again", "network.c", "    __atomic_store_n(&vn_busy[s->slot], 0, __ATOMIC_RELEASE);\n", "",
      "test_download_under_tls"),
     ("a full transmitter loses the frame", "network.c", "        if (error != WA_NO_MEMORY)\n            break;", "        break;",
-     "test_full_transmitter"),
+     "test_slots_in_turn"),
     ("the ring overflows in a search", "network.c", "while (room() < VN_ROOM + sizeof h && !closing)", "while (false)",
-     "test_everybody"),
+     "test_many_networks"),
     ("a join in the middle of a search", "network.c",
      "        if (n.join && n.looking)\n            looked(false);              /* it does not join while it looks */\n", "",
-     "test_from_settings"),
+     "test_join_in_a_search"),
     ("the password stays in the packet", "network.c", "        wipe(packet, size);\n", "", "test_password_leaves_memory"),
     ("the password stays in the wish", "network.c",
      "            wipe(&n.wish, sizeof n.wish);\n            link = vs_link.state;", "            link = vs_link.state;",
@@ -77,26 +76,26 @@ MUTANTS = [
     ("frames that CPU0 reads are not waited for", "network.c", "n.held && ms < VN_GOODBYE_MS", "n.held && ms > VN_GOODBYE_MS",
      "test_stop_in_every_phase"),
     ("a link that does not end", "network.c", "if (link == VS_LEAVING && passed(n.since, LEAVE_MS))", "if (false)",
-     "test_ends_in_the_middle"),
+     "test_link_that_does_not_end"),
 ]
 
 
-def failure(tree, first=None):
+def failure(tree, test=None):
     """The first test that fails, or None."""
     (tree / BRIDGE).unlink(missing_ok=True)
     built = subprocess.run(["make", "-j2", "WARN=-w", BRIDGE], cwd=tree, capture_output=True, text=True)
     if built.returncode:
         sys.exit(f"it does not compile:\n{built.stderr[-2000:]}")
-    test = [sys.executable, "-BS", "targets/s3/tests/test_vendor_network.py", BRIDGE, "-f"]
-    for more in ([f"NetworkTest.{first}"], []) if first else ([],):
-        try:
-            run = subprocess.run(test + more, cwd=tree, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=900)
-        except subprocess.TimeoutExpired:
-            return f"{first if more else 'the tests'} did not end"
-        if run.returncode:
-            which = [line.split()[1] for line in run.stderr.splitlines() if line.startswith(("FAIL:", "ERROR:"))]
-            return which[0] if which else "the bridge"
-    return None
+    command = [sys.executable, "-BS", "targets/s3/tests/test_vendor_network.py", BRIDGE, "-f"]
+    command += [f"NetworkTest.{test}"] if test else []
+    try:
+        run = subprocess.run(command, cwd=tree, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=900)
+    except subprocess.TimeoutExpired:
+        return f"{test or 'the tests'} did not end"
+    if not run.returncode:
+        return None
+    which = [line.split()[1] for line in run.stderr.splitlines() if line.startswith(("FAIL:", "ERROR:"))]
+    return which[0] if which else "the bridge"
 
 
 def main():
@@ -113,7 +112,7 @@ def main():
         bad = failure(tree)
         if bad:
             sys.exit(f"without a change: {bad}")
-        for what, name, old, new, first in MUTANTS:
+        for what, name, old, new, test in MUTANTS:
             if word and word not in what and word != name:
                 continue
             path = tree / "targets/s3/vendor" / name
@@ -121,7 +120,7 @@ def main():
             if text.count(old) != 1:
                 sys.exit(f"{what}: {text.count(old)} places in {name}")
             path.write_text(text.replace(old, new))
-            how = failure(tree, first)
+            how = failure(tree, test)
             path.write_text(text)
             print(f"{'ok   ' if how else 'ALIVE'} {name}: {what}{f' ({how})' if how else ''}", flush=True)
             alive += not how

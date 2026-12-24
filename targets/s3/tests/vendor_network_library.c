@@ -173,6 +173,10 @@ void library_state(const char *from, const char *to, unsigned code)
 
 void library_event(int32_t id, const void *data, size_t size)
 {
+    if (id == WIFI_EVENT_STA_DISCONNECTED && model_unsaid) {
+        model_unsaid = false;
+        return;
+    }
     if (id == WIFI_EVENT_STA_CONNECTED) {
         model_trouble(AT_JOINED);
         ++model_counts.joins;

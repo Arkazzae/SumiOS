@@ -14,7 +14,7 @@ import test_wifi_manager as m
 
 t = m.t
 POINT, AFTER, HOW, JAM = range(4)
-FAILS, HANGS, FAULTS, SLEEPS = range(1, 5)
+FAILS, HANGS, FAULTS, SLEEPS, LATE, UNSAID = range(1, 7)
 ALWAYS = 16
 POINTS = """none init mode start scan scanning record config connect auth assoc key joined send receive free signal
 leave stop deinit power""".split()
@@ -203,13 +203,16 @@ class NetworkTest(m.ManagerTest):
         for ap in AP("Home"), SafeAP("Home"):
             air = self.home(ap)
             self.online(air)
-            keys = [PASS.encode(), m.pmk(PASS, b"Home") if type(ap) is AP else ap.sae.pmk, ap.tk]
-            # The library needs them, wherever it is. Ours have forgotten the password.
+            sent = m.ROUTER_MAC + t.STA + b"\x08\0\x45"
+            keys = [PASS.encode(), m.pmk(PASS, b"Home") if type(ap) is AP else ap.sae.pmk, ap.tk, sent]
+            # The library needs them, wherever it is, and has the password twice. Ours have forgotten it.
             self.assertTrue(all(map(air.secret, keys)))
+            if air.counts().renews:  # else this compiler hides the static data
+                self.assertEqual(air.secret(keys[0]), 2)
             air.hold(False)
             air.reach(m.OFF, 45000)
             self.off(air)
-            self.assertEqual([air.secret(k) for k in keys], [0, 0, 0])
+            self.assertEqual([air.secret(k) for k in keys], [0, 0, 0, 0])
 
     def test_security_words(self):
         kinds = [("Open", b"", False, "open"), ("Wep", b"", True, "wep"), ("Wpa", m.WPA1, True, "wpa"),
@@ -222,6 +225,15 @@ class NetworkTest(m.ManagerTest):
         air.ask(m.SCAN)
         air.run(5000, lambda f: not air.networks().searching)
         self.assertEqual(air.networks().near, [(ap.name, ap.channel, ap.rssi, k[3]) for ap, k in zip(aps, kinds)])
+
+    def test_cipher_we_do_not_have(self):
+        """A known network with TKIP alone is on the list, and nobody asks to be let in there."""
+        ccmp, tkip = b"\0\x0f\xac\4", b"\0\x0f\xac\2"
+        air = self.home(AP("Home", rsn=t.RSN_WPA2.replace(ccmp, tkip)))
+        air.hold()
+        self.assertEqual(air.reach(m.FAILED).reason, m.OUT_OF_REACH)
+        self.assertEqual([n[0] for n in air.networks().near], [b"Home"])
+        self.assertNotIn("join", [s[0] for s in self.steps(air)])
 
     def test_joined_signal(self):
         home = AP("Home", rssi=-47)
@@ -486,6 +498,9 @@ class NetworkTest(m.ManagerTest):
             air = self.air(ap)
             air.ask(m.JOIN, "Home", PASS)
             self.assertEqual(air.reach(m.FAILED).reason, reason)
+            tries = [ms for ms, _, d in air.sent if d[0] == 0xB0]
+            if reason == REFUSED:  # and it rests longer each time
+                self.assertAlmostEqual(tries[2] - tries[1] - (tries[1] - tries[0]), 500, delta=20)
 
     def test_ends_in_the_middle(self):
         """Thrown out, or lost, during a download. The service hears of it, and the next one works."""
@@ -567,6 +582,16 @@ class NetworkTest(m.ManagerTest):
                     air.reach(m.ONLINE, 40000)
                     self.assertEqual(air.fetch(True), SECURE_PAGE)
                     self.assertEqual(air.told(), [])
+
+    def test_fault_at_letters(self):
+        """The address of a fault may be a piece of anything. The log has those of the memory map alone."""
+        air = self.home()
+        self.online(air)
+        air.trouble("free", FAULTS)
+        air.call("G")
+        air.run(2500)
+        self.assertEqual([s for s in air.log_lines() if s[0] in ("fault", "place")],
+                         [("fault", "1", "0", "42001234"), ("place", "0", "0")])
 
     def test_death_during_the_stop(self):
         for point in LAST:
@@ -674,6 +699,64 @@ class NetworkTest(m.ManagerTest):
         self.assertEqual(last(SafeAP("Home", broken=77))[:2], (("link", "7", "202", "2"), ("answer", "4db0", "0")))
         self.assertEqual(last(AP("Home"), PASS, "Gone"), (("link", "1", "201", "0"), ("answer", "0", "0"), ("signal", "0", "0")))
 
+    def test_end_of_the_old_link(self):
+        """From one network straight to another, joined or half way: the first one's end is none of the second."""
+        for silent in False, True:
+            air = self.air(AP("First", silent=silent), AP("Second", number=2, channel=11))
+            air.ask(m.JOIN, "First", PASS)
+            if silent:
+                air.run(1500)
+            else:
+                air.reach(m.ONLINE)
+            self.steps(air)
+            air.trouble("leave", LATE)  # the end comes when the second join has been asked for
+            air.ask(m.JOIN, "Second", PASS)
+            air.reach(m.ONLINE)
+            self.assertEqual([s[0] for s in self.steps(air)][:2], ["join", "up"])
+
+    def test_link_that_does_not_end(self):
+        """The library never says that the first one is over. After a second it counts as gone."""
+        air = self.air(AP("First"), AP("Second", number=2, channel=11))
+        air.ask(m.JOIN, "First", PASS)
+        air.reach(m.ONLINE)
+        air.trouble("leave", UNSAID)
+        air.ask(m.JOIN, "Second", PASS)
+        air.reach(m.ONLINE, 5000)
+        self.assertEqual((air.networks().joined[0], air.told()), (b"Second", []))
+
+    def test_end_of_the_old_search(self):
+        """A search that is left for a new one goes on in the library, and its end is not that of the new one."""
+        air = self.home(AP("Home"), AP("Other", number=2, channel=11))
+        self.online(air)
+        air.ask(m.SCAN)
+        air.run(300)
+        air.ask(m.FORGET, "Home")
+        air.ask(m.SCAN)
+        air.run(50)
+        self.assertTrue(air.networks().searching)
+        air.run(10000, lambda f: not air.networks().searching)
+        found = air.networks()
+        self.assertTrue(found.searched)
+        self.assertEqual({n[0] for n in found.near}, {b"Home", b"Other"})
+
+    def test_join_in_a_search(self):
+        """The library does one of them at a time. The search ends for the join, which needs one try."""
+        for wait in 100, 700, 1400:
+            air = self.air(AP("Home"), AP("Other", number=2, channel=11))
+            air.ask(m.SCAN)
+            air.run(wait)
+            air.ask(m.JOIN, "Other", PASS)
+            air.reach(m.ONLINE)
+            self.assertEqual([s[0] for s in self.steps(air) if s[0] in ("join", "link", "up")], ["join", "up"])
+
+    def test_many_networks(self):
+        """More than the ring to CPU0 holds at once, and than the list has room for."""
+        air = self.air(*(AP(f"Net{i:02}", number=i, channel=1 + i % 13, rssi=-30 - i) for i in range(60)))
+        air.ask(m.SCAN)
+        air.run(5000, lambda f: air.networks().searched)
+        self.assertEqual([n[0] for n in air.networks().near], [b"Net%02d" % i for i in range(32)])
+        self.assertEqual(air.told(), [])
+
     def test_log_waits(self):
         """Without a reader the newest lines stay, and nothing keeps the device awake in the dark."""
         air = self.home()
@@ -775,7 +858,7 @@ class NetworkTest(m.ManagerTest):
             self.assertEqual((c.delivered, c.runs), (c.freed, 1))
             self.assertGreater(c.freed, before.freed)
             self.assertGreaterEqual(len([1 for _, _, d in air.sent if d[0] == 8]), 2)  # both answers
-        self.assertLessEqual(c.most_held, 6)
+        self.assertEqual(c.most_held, 5)  # of 6: four at CPU0 and one of the keys'
         self.assertEqual(air.fetch(True), SECURE_PAGE)
         self.assertEqual((ap.associations, air.told()), (1, []))
 

@@ -1027,7 +1027,8 @@ S3_AIR_REGION := -include targets/s3/tests/vendor_region.h
 S3_AIR_FLAGS := $(CFLAGS) $(SAN) -DS3_VENDOR_JOIN -DS3_CLOCK_SWITCH -include targets/s3/tests/vendor_path_reg.h
 S3_AIR_THEIRS := $(S3_WPA_THEIRS:%.c=$(BUILD)/vendor_air/%.o) $(BUILD)/vendor_air/loop.o
 S3_AIR_WPA := $(addprefix $(BUILD)/vendor_air/ours/,join.o hooks.o ec.o crypto.o port.o vendor_network_library.o)
-S3_AIR_CPU1 := $(addprefix $(BUILD)/vendor_air/cpu1/,station.o osi.o)
+S3_AIR_CPU1 := $(addprefix $(BUILD)/vendor_air/cpu1/,station.o osi.o network.o)
+$(BUILD)/vendor_air/cpu1/network.o: S3_AIR_REGION := -include targets/s3/tests/vendor_rest.h
 $(S3_AIR_THEIRS): $(BUILD)/vendor_air/%.o: $(S3_WPA_SOURCES) $(S3_WPA_HEADERS) $(S3_WPA)/loop.c targets/s3/tests/vendor_region.h
 	@mkdir -p $(@D)
 	$(CC) $(S3_WPA_FLAGS) $(S3_AIR_REGION) -w -fwrapv $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ \
@@ -1037,11 +1038,12 @@ $(S3_AIR_WPA): $(BUILD)/vendor_air/ours/%.o: $(wildcard $(S3_WPA)/*.c targets/s3
 	@mkdir -p $(@D)
 	$(CC) $(S3_WPA_FLAGS) $(WARN) $(S3_AIR_REGION) $(addprefix -isystem ,$(S3_WPA_FOLDERS)) -c -o $@ \
 	    $(firstword $(wildcard $(S3_WPA)/$*.c targets/s3/tests/$*.c))
-$(S3_AIR_CPU1): $(BUILD)/vendor_air/cpu1/%.o: targets/s3/vendor/%.c $(wildcard targets/s3/vendor/*.h $(S3_WPA)/*.h) targets/s3/tests/vendor_region.h
+$(S3_AIR_CPU1): $(BUILD)/vendor_air/cpu1/%.o: targets/s3/vendor/%.c $(wildcard targets/s3/vendor/*.h $(S3_WPA)/*.h) targets/s3/tests/vendor_region.h \
+                                              targets/s3/tests/vendor_rest.h
 	@mkdir -p $(@D)
 	$(CC) $(S3_AIR_FLAGS) $(S3_AIR_REGION) -c -o $@ $<
 S3_AIR_BRIDGE := $(addprefix targets/s3/tests/,wifi_manager_bridge.c vendor_path.c vendor_host.c vendor_tls.c tls_chain.c) \
-                 $(addprefix targets/s3/vendor/,air.c network.c ring.c kernel.c cut.c log.c) \
+                 $(addprefix targets/s3/vendor/,air.c ring.c kernel.c cut.c log.c) \
                  $(addprefix targets/s3/,wifi/system.c radio/owner.c) \
                  $(filter-out $(addprefix targets/s3/wifi/,station.c eapol.c sae.c ccmp.c aes.c),$(S3_WIFI_MANAGER)) \
                  $(addprefix targets/s3/wifi/,crypto.c wpa3.c frame.c) $(S3_TLS)
