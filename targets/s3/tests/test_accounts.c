@@ -734,6 +734,16 @@ static void meanwhile(void)
     CHECK(press(S3_KEY_ENTER) && state()->dialog == TELL && state()->body == TEXT_CARD_ACC_MOVED_BODY);
     CHECK(press(S3_KEY_ENTER) && d.view == APPS && portal_shows("nami",
           "[profile]\nstored=1\nurl=https://three.example.com\nuser=ola\nname=three\n"));
+
+    /* Without a secret in it only the form itself notices. */
+    opened("news", 0);
+    CHECK(portal("news\nsave\n[profile]\nname=one\nurl=https://one.example.com/feed\n"));
+    CHECK(press('3') && state()->shows == EDIT && state()->fresh && state()->account == 1);
+    fill_in("two.example.com/feed");
+    fill_in("");
+    CHECK(portal("news\nsave\n[profile]\nname=three\nurl=https://three.example.com/feed\n"));
+    CHECK(press(S3_KEY_ENTER) && state()->dialog == TELL && state()->body == TEXT_CARD_ACC_MOVED_BODY);
+    CHECK(press(S3_KEY_ENTER) && portal_shows("news", "[profile]\nname=three\nurl=https://three.example.com/feed\n"));
 }
 
 static void type_nami(void)

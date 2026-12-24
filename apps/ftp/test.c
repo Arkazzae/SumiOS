@@ -42,6 +42,9 @@ int main(void)
     stage_services(true);
     stage_reply_text("Dom\tFTPS");
     stage_open(&app_ftp);
+    /* The only server opens by itself. */
+    const char *op;
+    CHECK(!strcmp(stage_request(&op, NULL), "0\n") && !strcmp(op, "list"));
     list();
     press(OS_KEY_ENTER);
     CHECK(stage_picture("folder"));
@@ -49,7 +52,6 @@ int main(void)
     press(OS_KEY_ENTER);
     CHECK(stage_picture("get"));
     press(OS_KEY_ENTER);
-    const char *op;
     const char *args = stage_request(&op, NULL);
     CHECK(!strcmp(op, "get") && !strcmp(args, "0\nnotatki.txt\n3"));
     /* File IO now belongs to the service, just as on a Portal transfer. */
