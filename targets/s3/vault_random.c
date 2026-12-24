@@ -65,6 +65,10 @@ static bool collect(uint8_t *out, size_t size)
      * A stuck source or a lost conversion clock aborts the whole request. */
     settle(500);
     uint32_t previous = RNG_REG(0x6003507c);
+#if S3_VENDOR_ON
+    if (!LIVES)     /* the radio turned while this waited */
+        return false;
+#endif
     while (size) {
         s3_sha256_t h;
         uint8_t digest[32];

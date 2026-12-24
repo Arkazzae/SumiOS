@@ -229,6 +229,7 @@ MUTANTS = [
     ("the battery's power stays on", "../battery.c", "        vx_converters(VX_BATTERY, false);\n", ""),
     ("the end of a burst does not lock the bus", "../battery.c", "    if (vx_bus_try(PATIENCE)) {", "    {"),
     ("a source that nobody has checked", "../vault_random.c", "if (previous == word || !LIVES) {", "if (previous == word) {"),
+    ("the first word of a turning radio", "../vault_random.c", "    if (!LIVES)     /* the radio turned while this waited */\n        return false;\n", ""),
     ("the radio may have started meanwhile", "../vault_random.c", "            if (vx_radio_state() == radio)\n", ""),
     ("the converters beside a radio", "../vault_random.c", "if ((radio & VX_RADIO) == VX_RADIO_ON) {", "if (0) {"),
     ("random bytes do not lock the bus", "../vault_random.c", "} else if (vx_bus_try(1000 * s3_ticks_us)) {", "} else {"),

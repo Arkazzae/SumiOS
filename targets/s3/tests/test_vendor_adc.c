@@ -322,6 +322,11 @@ static void random_bytes(void)
     CHECK(!request());                  /* it stays there */
     CHECK_EQ(reads, 0);
     CHECK_EQ(waited, 100000);
+    turn_at = 1;                        /* before the first word: no second one */
+    turn_to = VX_RADIO_TURNS;
+    put(&x.radio, VX_RADIO_ON);
+    CHECK(!request());
+    CHECK_EQ(reads, 1);
     meanwhile = turns_twice;            /* one limit for the whole request */
     put(&x.radio, VX_RADIO_TURNS);
     CHECK(!request());
