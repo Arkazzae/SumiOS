@@ -1,7 +1,7 @@
 {
   "language": "English",
   "loading": "Connecting…",
-  "needs_setup": "Set up in Portal",
+  "needs_setup": "No account yet",
   "offline": "Check Wi-Fi",
   "denied": "Access denied",
   "link_fail": "Request failed",

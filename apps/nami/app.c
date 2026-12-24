@@ -7,6 +7,7 @@ typedef struct {
     player_t p;
     char data[4096], servers[640], *rows[20 * 4], *profiles[8 * 2];
     int op, status, server, pick, total, page, tracks_page, requested;
+    bool listed;
     const char *notice;
 } nami_t;
 static void ask_for(nami_t *a, int op)
@@ -27,6 +28,12 @@ static void ask_for(nami_t *a, int op)
                            : op == ALBUMS   ? sizeof a->data - 1
                            : op == PROFILES ? sizeof a->servers - 1
                                             : sizeof m->buffer - 1);
+}
+static void albums(nami_t *a, int server)
+{
+    a->server = server;
+    a->page = 0;
+    ask_for(a, ALBUMS);
 }
 static void choose(nami_t *a, int album)
 {
@@ -79,6 +86,9 @@ static void finish(nami_t *a)
         a->total = total;
         if (a->pick >= total)
             a->pick = 0;
+        if (total == 1 && !a->listed)
+            albums(a, 0); /* The only server opens by itself. */
+        a->listed = true;
     } else if (a->op == ALBUMS) {
         int total = records(m->buffer, 4, 20);
         if (total < 0 || n >= (int)sizeof a->data) {
@@ -154,13 +164,10 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         else if (c == 'r')
             ask_for(a, PROFILES);
         else if (c == OS_KEY_ENTER) {
-            if (a->pick == a->total)
-                m->screen = INFO;
-            else {
-                a->server = a->pick;
-                a->page = 0;
-                ask_for(a, ALBUMS);
-            }
+            if (a->pick < a->total)
+                albums(a, a->pick);
+            else if (os_request("settings", "", 0, 1) != OS_PENDING)
+                m->screen = INFO; /* An older system has no form for it. */
         } else
             return false;
     } else if (c == 's' || c == OS_KEY_TAB)

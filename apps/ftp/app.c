@@ -57,6 +57,12 @@ static void listing(ftp_t *a)
     }
     os_folder_close(d);
 }
+static void open_host(ftp_t *a)
+{
+    a->card = false;
+    a->dir[0] = 0;
+    listing(a);
+}
 static void failed(ftp_t *a, int result)
 {
     a->h.screen = QUEUE;
@@ -199,11 +205,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (h->screen == HOSTS) {
         if (!hosts_key(h, c))
             return false;
-        if (h->screen == HOME) {
-            a->card = false;
-            a->dir[0] = 0;
-            listing(a);
-        }
+        if (h->screen == HOME)
+            open_host(a);
     } else if (h->screen == CONFIRM) {
         if (c == OS_KEY_ESC)
             h->screen = HOME;
@@ -259,7 +262,9 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     hosts_t *h = &a->h;
     if (h->screen == HOSTS)
         hosts_view(h, s, "FTP");
-    else {
+    if (only_host(h))
+        open_host(a);
+    if (h->screen != HOSTS) {
         if (h->status == OS_PENDING)
             finish(a);
         clear(s, BG);
