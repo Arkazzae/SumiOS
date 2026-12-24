@@ -29,6 +29,6 @@ SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that o
 - Terminal: look through the card with commands, pipes, history and Tab completion.
 - The clock goes on over a restart, and a computer that opens the USB Portal sets it. After the power was off it shows no time until Wi-Fi, such a computer or you set it.
 - Apps are added from the folder `apps` on the card and removed in the Store of the USB Portal. Only the project's own apps open.
-- Settings, Display: a dim clock that stays on after the screen turns off, and dark or light colour icons.
+- Settings, Display: a dim clock that stays on after the screen turns off, and dark or light colour icons. Every app has one.
 - Press Fn + − or Fn + = for volume and Fn + M for silence, on the home screen, in the launcher and in Settings.
 - Settings, This device, Last error: what stopped and where, to copy into a bug report. After three stops in a row a small rescue system starts.
