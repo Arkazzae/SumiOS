@@ -107,7 +107,10 @@ if [ "$#" -eq 1 ]; then
         "$python" -B tests/ble_quiet.py --image "$dir/primary.elf" "$ble_on"
     fi
     "$python" -B tests/vendor_quiet.py --image "$dir/primary.elf" "$vendor_on"
-    if [ "$vendor_on" = 1 ]; then "$python" -B tests/vendor_silence.py "$dir/primary.elf"; fi
+    if [ "$vendor_on" = 1 ]; then
+        "$python" -B tests/vendor_silence.py "$dir/primary.elf"
+        "$python" -B tests/vendor_keys.py "$dir/primary.elf"
+    fi
 fi
 ram_plan=
 board_objects=
