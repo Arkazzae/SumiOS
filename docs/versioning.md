@@ -114,20 +114,39 @@ A device refuses a list that breaks any of these rules. A list never parses as a
 
 `<list>.sig` signs the exact bytes the same way as the update lists: the format byte `1`, the number of the key, and 64 bytes of ECDSA P-256 over SHA-256. The same two keys sign both.
 
-The list has no expiry. An installed official app keeps launching offline for ever. A version is withdrawn by a list with a higher number that leaves it out. A device never takes a list with a lower number, and takes one with the same number only if its bytes are the same.
+The list has no expiry. A device never takes a list with a lower number, and takes one with the same number only if its bytes are the same.
 
-`tools/release/apps_list.py` makes the list from `sumios.json`, so the same index and number always give the same bytes. With `--key` it signs it, if every file the list names is in `store/`. `--check` says whether a list names exactly the packages of `sumios.json`. On the card, the list is `/apps/sumios-apps.list` with `/apps/sumios-apps.list.sig`.
+`tools/release/apps_list.py` makes the list. On the card, the list is `/apps/sumios-apps.list` with `/apps/sumios-apps.list.sig`.
 
 The system keeps the newest valid list in two copies of 8 KB at 0xb000 and 0xd000, between the start choice and the settings. Each copy has a header with the signature, a commit word and the list. A new list goes into the older copy and is read back before its commit word is written, so a lost battery leaves either list valid.
 
+### Which versions it names
+
+- Every version in `sumios.json` for interface 4 or higher. No system that reads the list runs an app for an older interface.
+- Superseded versions, those that `sumios.json` has no more, so that a new list does not stop an app that is not updated yet. The newest two of each app stay, in the order that the device compares versions in. A version's `portal` line stays and goes with it.
+
+An installed official app opens offline as long as the list on the device, or the system's own table, names its version. A third update of an app therefore ends the version from before the first one, on devices that take the new list.
+
+Superseded versions come from the list before, after its signature was checked, and need no file in `store/`. If the list would have more than 7680 bytes, some of them go: the second one of each app first, by id, then the only one left. If it still does not fit, it is not signed.
+
+**Withdrawing a version.** Take it out of `sumios.json` if it is there, and add a line to `updates/withdrawn.txt`. The file need not exist until then:
+
+```text
+# <id> <version>
+radio 1.0.0  # why
+```
+
+The next list leaves the version out, and it stays out while the line is there. A system that has the version in its own table still opens it. A line for a version that is still in `sumios.json`, or that no list ever named, is a mistake, and nothing is signed. Being absent from `sumios.json` does not withdraw a version.
+
 ### Where it is published
 
-The list belongs in `updates/sumios-apps.list` on `main`, with `updates/sumios-apps.list.sig` next to it. The Apps list workflow makes both on GitHub, first for 0.1.0-alpha.8. It runs when `sumios.json` changes on `main`, and by hand from the Actions tab.
+The list belongs in `updates/sumios-apps.list` on `main`, with `updates/sumios-apps.list.sig` next to it. The Apps list workflow makes both on GitHub, first for 0.1.0-alpha.8. It runs when `sumios.json` or `updates/withdrawn.txt` changes on `main`, and by hand from the Actions tab.
 
-- The number is that of the list before plus 1, or 1 for the first. When the packages are the same, nothing is signed or committed.
-- Nothing is signed if a file that the list would name is missing from `store/` or differs, or if the list before does not parse or has a wrong signature.
+- The number is that of the list before plus 1, or 1 for the first. When the lines stay the same, nothing is signed or committed.
+- Nothing is signed if a package or window of `sumios.json` is missing from `store/` or differs, or if the list before does not parse or has a wrong signature.
+- The first list has no list before it. It takes the superseded versions from `sumios.json` at the tag of the newest release with other packages than today, and checks their files in `store/` at that tag.
 - The list is checked against `sumios.json` and with the public keys in the source before it goes to `main`.
 
 For a few minutes after a change to `sumios.json`, `main` still has the list before. A new version is not official until the new list is there. If the run fails, the old list stays until someone runs it again.
 
-A pull request that changes `sumios.json` does not bring a list, because only `main` signs. The tests check a list that is in the repository by itself: it parses, a key in the source signed it, and its number is not lower than that of any list committed before. `apps_list.py --published` does the same.
+A pull request that changes `sumios.json` does not bring a list, because only `main` signs. The tests check a list that is in the repository by itself: it parses, a key in the source signed it, and its number is not lower than that of any list committed before. `apps_list.py --published` does the same and also checks `updates/withdrawn.txt`. `--check` compares a list with `sumios.json`, and `--update` without a key says whether a new list is needed.

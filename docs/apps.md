@@ -92,7 +92,7 @@ The packages of the official apps are in `store/`, one file for each version, an
 - When a new version is built for the same interface, the older one leaves `store/` and the index. One built for an older interface stays, for devices that do not have the new one.
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
 
-When `sumios.json` changes on `main`, GitHub signs the [list of official apps](versioning.md#where-it-is-published) again. A device takes a package as official only from that list, so a new version counts a few minutes after the merge. Do not make or change the list in a pull request.
+When `sumios.json` changes on `main`, GitHub signs the [list of official apps](versioning.md#where-it-is-published) again. A version that leaves the index [stays on the list](versioning.md#which-versions-it-names) for two more, so that devices with it keep opening the app. A device takes a package as official only from that list, so a new version counts a few minutes after the merge. Do not make or change the list in a pull request.
 
 GitHub checks every push and pull request: the index is exactly what the tool writes, the packages match their sizes, checksums and headers, and changed sources have a higher version. A pull request does not have to publish.
 

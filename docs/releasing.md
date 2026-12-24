@@ -149,11 +149,7 @@ or app data.
 
 GitHub signs with the daily key, from two secrets of the repository: `SUMIOS_SIGNING_KEY`, the key file as keys.py writes it, and `SUMIOS_SIGNING_PASSPHRASE`. The spare is never given to GitHub: if the daily key leaks, a release signed with the spare can carry a new daily key. To sign by hand, `python tools/release/sign.py` asks for the passphrase, or takes it from `SUMIOS_KEY_PASSPHRASE`. The Offer, Update lists and Apps list workflows push to `main` with the workflow's own token, so if `main` is ever protected, they need a token that may push past the protection.
 
-The [list of official apps](versioning.md#where-it-is-published) does not expire, but its signature has to be by a key in the source. When a key leaves `KEYS`, sign the list again by hand in the same commit, with the next number:
-
-```sh
-python tools/release/apps_list.py --sequence <number> --out updates/sumios-apps.list --key <key>
-```
+The [list of official apps](versioning.md#where-it-is-published) does not expire, but its signature has to be by a key in the source. Take a key out of `KEYS` only when the list on `main` is signed by another one. With a new key in the secrets, the next change of the packages does that.
 
 ## Renewing the lists
 
