@@ -72,7 +72,7 @@ TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
-TESTS   += $(BUILD)/test_s3_vendor_across
+TESTS   += $(BUILD)/test_s3_vendor_across $(BUILD)/test_s3_vendor_adc
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -935,6 +935,15 @@ $(BUILD)/test_s3_vendor_across: targets/s3/tests/test_vendor_across.c targets/s3
                                 targets/s3/flash.c targets/s3/flash.h targets/s3/ram_data.h $(BUILD)/ram/ram_plan.h $(S3_VENDOR_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -I$(BUILD)/ram -o $@ $< -lpthread
+
+# The battery and the random source beside it.
+$(BUILD)/test_s3_vendor_adc: targets/s3/tests/test_vendor_adc.c targets/s3/tests/adc_model.h targets/s3/vendor/across.c \
+                             targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c targets/s3/vault.h \
+                             targets/s3/clock.h targets/s3/boot/loader/sha256.h targets/s3/boot/loader/sha256.c \
+                             targets/s3/radio/phy/analog.c targets/s3/radio/phy/analog.h targets/s3/radio/phy/phy.h \
+                             components/board/src/lipo.h components/board/include/board/pins.h $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $< targets/s3/boot/loader/sha256.c targets/s3/radio/phy/analog.c -lpthread
 
 # Breaks one rule at a time in a copy and expects the tests to fail.
 .PHONY: test-s3-vendor-mutants

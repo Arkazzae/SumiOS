@@ -4,8 +4,13 @@
 #include "board/pins.h"
 #include "lipo.h"
 #include "radio/phy/analog.h"
+#include "vendor/on.h"
 #include <stdbool.h>
 #include <stddef.h>
+#if S3_VENDOR_ON
+#include "clock.h"
+#include "vendor/across.h"
+#endif
 
 _Static_assert(PIN_BATTERY == 10, "check ADC1 channel and RTC pad");
 enum { CHANNEL = 9, SAMPLES = 16, POLLS = 4, SETTLE = POLLS + 1 };
@@ -42,6 +47,24 @@ static bool trim(analog_t *bus, uint8_t reg, uint8_t high, uint8_t low, uint8_t 
 
 static s3_battery_t *active;
 
+#if S3_VENDOR_ON
+/* The closed radio driver on CPU1 uses the same bus, power and clocks. One of
+ * its commands on the bus takes some microseconds. */
+#define PATIENCE (50 * s3_ticks_us)
+
+/* The clocks stay open, the PHY may need them. So does the power if the PHY
+ * keeps the bus now: the next burst ends that. */
+static void stop(s3_battery_t *b)
+{
+    SAR(0x0c) = DISCONNECTED;
+    if (vx_bus_try(PATIENCE)) {
+        vx_converters(VX_BATTERY, false);
+        vx_bus_give();
+    }
+    b->pending = 0;
+    active = NULL;
+}
+#else
 static void stop(s3_battery_t *b)
 {
     SAR(0x0c) = DISCONNECTED;
@@ -53,6 +76,7 @@ static void stop(s3_battery_t *b)
     b->pending = 0;
     active = NULL;
 }
+#endif
 
 void s3_battery_yield(void)
 {
@@ -78,11 +102,19 @@ static bool begin(s3_battery_t *b)
     APB_CLOCK |= ADC_CLOCK;
     APB_RESET &= ~ADC_CLOCK;
     b->gates = SAR(0x104) & SAR_CLOCKS;
+#if S3_VENDOR_ON
+    /* CPU1 changes this word without the lock, but opens these before. */
+    if (b->gates != SAR_CLOCKS)
+#endif
     SAR(0x104) |= SAR_CLOCKS;
     RTC_OE_CLEAR = 1u << (10 + PIN_BATTERY);
     RTC_PAD10 = (RTC_PAD10 & ~((3u << 27) | (3u << 17) | (1u << 13))) | (1u << 19);
+#if S3_VENDOR_ON
+    vx_converters(VX_BATTERY, true);
+#else
     b->power = SAR(0x3c) & SAR_POWER;
     SAR(0x3c) |= SAR_POWER;
+#endif
     SAR(0) = (SAR(0) & ~((1u << 28) | (255u << 19) | 255u)) | (1u << 18) | 1;
     SAR(0x10) &= ~(1u << 31); /* RTC single shot. */
     SAR(0x0c) = DISCONNECTED;
@@ -123,9 +155,20 @@ unsigned s3_battery_delay(const s3_battery_t *b)
 int s3_battery_step(s3_battery_t *b, int shown)
 {
     if (!b->pending) {
+#if S3_VENDOR_ON
+        /* No bus, no reading: what is shown stays until the next one. */
+        if (!vx_bus_try(PATIENCE))
+            return shown < 0 ? S3_ADC_PENDING : shown;
+        b->millivolts = 0;
+        bool ok = begin(b);
+        vx_bus_give();
+        if (!ok)
+            return S3_NO_BATTERY;
+#else
         b->millivolts = 0;
         if (!begin(b))
             return S3_NO_BATTERY;
+#endif
         active = b;
     } else if (b->pending == SETTLE) {
         SAR(0x0c) = CONTROL;
