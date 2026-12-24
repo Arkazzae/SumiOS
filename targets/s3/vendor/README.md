@@ -193,6 +193,12 @@ with variables that only the chip's start sets: `vd_load()` in `data.c` sets the
 too. Without that, a start after a cut faults or hangs. The user reads that Wi-Fi did not start,
 and the manager tries again with growing pauses.
 
+The libraries wait with the ROM's `esp_rom_delay_us()`, which counts cycles of the
+clock that the ROM started with, 20 MHz. So CPU1 tells it the real clock right
+after `vd_load()`. At 240 MHz every wait was a twelfth of what it should be:
+Bluetooth's controller found no phase between its core and the baseband, and its
+first event never began.
+
 The library does not tell a wrong password from a router that falls silent
 during the key exchange. So nothing here claims a wrong password after a
 refusal: it is a wrong password or a weak signal.

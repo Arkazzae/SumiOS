@@ -15,6 +15,8 @@
 #include "../wifi/crypto.h"
 #include <string.h>
 
+void esp_rom_set_cpu_ticks_per_us(uint32_t cycles);
+
 enum {
     PRIORITY = 5,               /* of vn_task. The library's task has 23. */
     DOUBTS = 2,                 /* refused keys before the password is in question */
@@ -388,6 +390,7 @@ static unsigned poll(void *context, unsigned budget)
 static void island(void)
 {
     vd_load();                      /* not earlier: the ROM's start of CPU1 had its stack there */
+    esp_rom_set_cpu_ticks_per_us(s3_ticks_us);  /* the libraries wait by the ROM's scale */
     vk_heap_init();
     vk_heap_add(a.memory + a.taken, a.size - a.taken);
     vk_init(s3_ticks_us, vk_malloc, vk_free);

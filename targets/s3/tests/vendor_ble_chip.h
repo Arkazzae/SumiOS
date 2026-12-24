@@ -31,12 +31,15 @@ static struct {
     unsigned looks, begun;
     uint8_t *lent;                      /* with the rings in front */
     size_t heap;
+    uint32_t us;                        /* the ROM's microsecond, in cycles */
 } chip = {.in_reset = true, .spoilt = true};
 
 vb_facts_t vb_facts;
 vh_ring_t vb_to, vb_from;
 vp_fault_t vp_fault;
 
+void esp_rom_set_cpu_ticks_per_us(uint32_t cycles);
+void esp_rom_set_cpu_ticks_per_us(uint32_t cycles) { chip.us = cycles; }
 void vk_heap_init(void)
 {
     CHECK(!chip.spoilt);                /* CPU1 renews them before all else */
@@ -52,6 +55,7 @@ void *vk_malloc(size_t size) { (void)size; return NULL; }
 void vk_free(void *p) { (void)p; }
 void vk_init(uint32_t mhz, void *(*take)(size_t), void (*give)(void *))
 {
+    CHECK_EQ(chip.us, mhz);             /* or every delay of the libraries is too short */
     CHECK(mhz && take == vk_malloc && give == vk_free);
 }
 vk_task_t *vk_task_start(void (*fn)(void *), const char *name, uint32_t size, void *arg, unsigned priority)
@@ -86,6 +90,7 @@ void vp_start(void (*main)(void))
     CHECK(chip.in_reset && !chip.supplied);
     memset(&vp_fault, 0, sizeof vp_fault);
     chip.in_reset = false;
+    chip.us = 20;                       /* as the ROM leaves it */
     chip.supplied = chip.spoilt = true;         /* the ROM has its stack there */
     chip.since = now;
     ++chip.begun;

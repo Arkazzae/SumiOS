@@ -101,7 +101,7 @@ there. Field meanings from the headers still need confirmation on the S3.
 | `+0x0E4` | 10 ms timer target | — | `[static]` `rwip_driver.o:r_rwip_timer_10ms_set` | FINETIMTGT (5.x) |
 | `+0x0E8` | Half-slot timer target | — | `[static]` `r_rwip_timer_hs_set` | CLKNTGT1 (5.x) |
 | `+0x0EC`, `+0x0F0` | Half-µs timer: half-slot target and `624 - hus` | Then ack and enable bit 11 | `[static]` `r_rwip_timer_hus_set` | Partial: 5.x has HMICROSECTGT1 at `+0xEC` and CLKNTGT2/HMICROSECTGT2 at `+0xF0/+0xF4`, so the S3 pair is 4 bytes lower than timer 2 |
-| `+0x0F8` | Phase calibration | Test mode | `[static]` `bt_rw_v9.o:r_cali_phase_match_p` | none (5.x SLOTCLK) |
+| `+0x0F8` | Phase between the core and the baseband, bits 10:8 and 6:4. Bit 0 starts a comparison, bit 12 = they match | `0x211` in reset `[measured]`. The library tries 16 and waits 1 µs for each. With the ROM's delay on the wrong scale, about 1/12 µs `[static]`, none matched, `0x331` stayed, and the first event never began `[measured]` | `[static]` `bt_rw_v9.o:r_cali_phase_match_p` | none (5.x SLOTCLK) |
 | `+0x100` | Event program kick | Written last when an event is pushed: bits 3:0 = exchange-table index (asserted < 16), bit 31 = start | `[static]` `sch_prog.o:r_sch_prog_ble_push_hack` | ACTSCHCNTL (5.x: START_ACT bit 31, ENTRY_IDX 3:0). Exact |
 | `+0x120` | Advertising timing | Init `0xFFFF02D9` | `[static]` `r_lld_core_init` | ADVTIM (5.x: TX_AUXPTR_THR 31:24, RX_AUXPTR_THR 23:16, ADVINT 13:0) |
 | `+0x130`, `+0x134` | White list control and current pointer | Init `0x000C0C00` and `0xC00`: 12 entries at EM `0xC00` | `[static]` `r_lld_core_init` | WPALCNTL (5.x: count 23:16, base 13:0), WPALCURRENTPTR. The init value decodes to the 12 × 8 B list in segment `+0x20C` |

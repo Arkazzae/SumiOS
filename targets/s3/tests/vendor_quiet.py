@@ -37,7 +37,7 @@ names like nvds_put and r_flash_write, so there it is the addresses that count.
 
 Neither driver may hold a register of the flash controllers, a routine of the
 boot ROM for the flash or the eFuses, or an eFuse register beyond the three that
-the PHY reads.
+the PHY reads. And each tells the ROM's delay the CPU's clock before it waits.
 """
 import bisect
 import json
@@ -100,6 +100,7 @@ STORES = re.compile(f"^({STORES})$")
 # The boot ROM's entries, 12 bytes apart: SPI flash with its caches' helpers, eFuses, and the flash behind DFU.
 ROM_STORES = [range(*r, 12) for r in ((0x40000870, 0x400009D8), (0x400009FC, 0x40000A2C), (0x40000A50, 0x40000C6C),
                                       (0x40000D38, 0x400011D0), (0x40001E90, 0x400020AC), (0x40002760, 0x40002808))]
+SCALE = 0x40001A4C      # ets_update_cpu_frequency() of the boot ROM
 FLASH, FUSES = range(0x60002000, 0x60004000, 4), range(0x60007000, 0x60008000, 4)
 FUSES_READ = {0x60007044, 0x60007048, 0x60007050}
 # What joining needs of it. The last one sends the supplicant's key frames.
@@ -173,6 +174,37 @@ def stores(data):
             if any(word in r for r in ROM_STORES) or word in FLASH or word in FUSES and word not in FUSES_READ:
                 wrong.append(f"0x{s.address + skip + 4 * i:08x} holds 0x{word:08x}, of the flash or the eFuses")
     return wrong
+
+
+def begins(elf):
+    """What CPU1 calls, in order, in each of the functions that a driver starts with."""
+    lines = subprocess.run([tool("nm"), "-S", str(elf)], check=True, capture_output=True, text=True).stdout.splitlines()
+    for at, size in (p[:2] for p in map(str.split, lines) if len(p) == 4 and p[3] == "island"):
+        at = int(at, 16)
+        yield calls(subprocess.run([tool("objdump"), "-d", f"--start-address={at}", f"--stop-address={at + int(size, 16)}",
+                                    str(elf)], check=True, capture_output=True, text=True).stdout)
+
+
+def calls(text):
+    """A name for a call within the image, a number for one that goes through a literal."""
+    held, found = {}, []
+    for line in text.splitlines():
+        if m := re.search(r"\tl32r\t(a\d+), .*\(([0-9a-f]+)\b", line):
+            held[m[1]] = int(m[2], 16)
+        elif m := re.search(r"\tcall\d+\t[0-9a-f]+ <([^>]+)>", line):
+            found.append(m[1])
+        elif m := re.search(r"\tcallx\d+\t(a\d+)", line):
+            found.append(held.get(m[1]))
+    return found
+
+
+def scaled(starts, drivers):
+    """The libraries wait by the ROM's delay. It counts cycles of the 20 MHz that the
+    ROM itself ran at until somebody tells it another clock, so that comes before
+    all else, only behind the variables that a start renews."""
+    wrong = [f"a driver begins with {' '.join(map(str, s[:2]))}, not with its data and the ROM's delay"
+             for s in starts if s[:2] != ["vd_load", SCALE]]
+    return wrong if len(starts) == drivers else [f"{len(starts)} drivers begin here, not {drivers}"]
 
 
 def alone_ble(names, found, sections, speaks):
@@ -285,8 +317,9 @@ def main(args):
         wrong = product(symbols(args[1]), args[2])
     elif args[:1] == ["--system"] and len(args) == 3:
         elf = Path(args[1])
-        wrong = system(symbols(elf, "TDBRVW"), rom_radio.in_image(elf.read_bytes()),
-                       places(Path(args[2]).read_text()), addresses(elf))
+        names = symbols(elf, "TDBRVW")
+        wrong = system(names, rom_radio.in_image(elf.read_bytes()), places(Path(args[2]).read_text()), addresses(elf))
+        wrong += scaled(list(begins(elf)), 2 if "vb_task" in names else 1)
     elif args[:1] in (["--alone"], ["--joins"]) and len(args) == 3:
         elf = Path(args[1])
         found = rom_radio.in_image(elf.read_bytes())
@@ -300,7 +333,7 @@ def main(args):
         elf = Path(args[1])
         found = rom_radio.in_image(elf.read_bytes())
         wrong = alone_ble(symbols(elf, "TDBRVW"), found, places(Path(args[2]).read_text()), len(args) == 4)
-        wrong += stores(elf.read_bytes())
+        wrong += stores(elf.read_bytes()) + scaled(list(begins(elf)), 1)
         if not wrong:
             print(f"{elf.name} {'may advertise' if args[3:] else 'keeps off the air'} and stores nothing; "
                   f"{len(found)} uses of the ROM's radio code, all in the pinned libraries")

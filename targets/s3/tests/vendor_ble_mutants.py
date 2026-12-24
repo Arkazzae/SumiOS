@@ -235,6 +235,7 @@ MUTANTS = [
     ("the adapter keeps its keys", "watch.c", "    vh_end(s.adapter);\n", "    s.adapter->facts.state = VH_OFF;\n"),
     ("the library's data stay as they were", "watch.c", "    vd_load();\n    vw_facts.state = VW_OFF;", "    vw_facts.state = VW_OFF;"),
     ("a start takes the data as they are", "watch.c", "    vd_load();                  /* not", "    /* not"),
+    ("the ROM's delays stay too short", "watch.c", "    esp_rom_set_cpu_ticks_per_us(s.mhz); ", "    "),
     ("the heap begins in the rings", "watch.c", "s.memory + s.taken, s.size - s.taken", "s.memory, s.size"),
     ("a second start takes over", "watch.c", "    if (vw_facts.state != VW_OFF)\n        return;\n    vh_end", "    vh_end"),
     ("asking again gives more time", "watch.c", "    if (vw_facts.state != VW_STARTING && vw_facts.state != VW_ON)\n        return;\n", ""),

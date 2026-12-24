@@ -46,6 +46,8 @@ MUTANTS = [
     ("a stop without an end", "air.c", "VA_SILENT_MS : VA_STOP_MS", "VA_SILENT_MS : UINT32_MAX", "test_death_during_the_stop"),
     ("a fault looks like silence", "air.c", "    if (vp_fault.kind)\n        finish(VA_FAULT);\n    else if (vn_facts",
      "    if (vn_facts", "test_death_at_every_point"),
+    ("the ROM's delays stay too short", "air.c", "    esp_rom_set_cpu_ticks_per_us(s3_ticks_us); ", "    ",
+     "test_download_under_tls"),
     ("the radio is not cut", "air.c", "    vr_cut();                       /* the MAC writes into the memory until then */\n", "",
      "test_death_at_every_point"),
     ("the memory goes back as it is", "air.c", "    memset(a.memory, 0, a.size);\n", "", "test_password_leaves_memory"),

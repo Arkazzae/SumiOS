@@ -60,6 +60,25 @@ class Check(unittest.TestCase):
             self.assertEqual(len(quiet.alone(LISTENS - {name}, found, sections)), 1, name)
         self.assertEqual(len(quiet.alone(LISTENS, [], sections)), 1)
 
+    def test_scaled(self):
+        good = """
+4037e77f:	002125        	call8	40382bb4 <vd_load>
+4037e782:	fff871        	l32r	a7, 4037e764 <vh_end+0x24> (3fc99590 <s>)
+4037e785:	57a8      	l32i.n	a10, a7, 20
+4037e787:	fffc81        	l32r	a8, 4037e778 <vh_end+0x38> (40001a4c <esp_rom_set_cpu_ticks_per_us>)
+4037e78a:	0008e0        	callx8	a8
+4037e78d:	fdc4a5        	call8	403805fc <vk_heap_init>
+"""
+        start = quiet.calls(good)
+        self.assertEqual(start, ["vd_load", quiet.SCALE, "vk_heap_init"])
+        self.assertEqual(quiet.scaled([start], 1), [])
+        self.assertEqual(quiet.scaled([start, start], 2), [])
+        without, late = [start[0], start[2]], [start[0], start[2], start[1]]
+        for bad in (without, late, [start[1], start[0]], [start[0], 0x40000600], []):
+            self.assertEqual(len(quiet.scaled([start, bad], 2)), 1, bad)
+        self.assertEqual(len(quiet.scaled([start], 2)), 1)
+        self.assertEqual(len(quiet.scaled([], 1)), 1)
+
     def test_bluetooth(self):
         found, sections = linked(CLOSED, CLOSED)
         self.assertEqual(quiet.alone_ble(SILENT, found, sections, False), [])

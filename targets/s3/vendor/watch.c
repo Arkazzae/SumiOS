@@ -7,6 +7,8 @@
 #include "radio.h"
 #include <string.h>
 
+void esp_rom_set_cpu_ticks_per_us(uint32_t cycles);
+
 vw_facts_t vw_facts;
 void (*vw_last_look)(void);
 static struct {
@@ -21,6 +23,7 @@ static struct {
 static void island(void)
 {
     vd_load();                  /* not earlier: the ROM's start of CPU1 had its stack there */
+    esp_rom_set_cpu_ticks_per_us(s.mhz);        /* the libraries wait by the ROM's scale */
     vk_heap_init();
     vk_heap_add(s.memory + s.taken, s.size - s.taken);
     vk_init(s.mhz, vk_malloc, vk_free);
