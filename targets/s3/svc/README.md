@@ -417,7 +417,7 @@ The largest BSS users of the board with Weather linked, from
 | `notices` | `civil.c` | 4,256 | a notice per app | |
 | `slots` | `card/files.c` | 3,664 | open files | |
 | `update` | `runtime.c` | 3,104 | the SD card update | |
-| `shell` | `home.c` | 2,456 | the shell's state | |
+| `shell` | `home.c` | 2,464 | the shell's state | |
 | `net` | `svc/net.c` | 2,352 | stack, resolver, DHCP, SNTP | |
 | `small`, `large` | `svc/system.c` | 2,304 | the Weather heap | Weather and Chat |
 | `pcm` | `pcm.c` | 2,060 | an app's own audio | |
