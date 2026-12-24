@@ -19,11 +19,17 @@
 #include <stdint.h>
 #include "driver.h"
 #include "../scheduler.h"
+#include "../vendor/on.h"
 #include "shell/link.h"
 
 enum {
     S3_WIFI_LINGER = 30000,     /* ms the radio stays on after the last user */
     S3_WIFI_STEP = 10000,       /* ms for an address or the time */
+#if S3_VENDOR_ON
+    S3_WIFI_ADDRESS = 20000,    /* ms for an address: DHCP asks after 0, 1, 3, 7 and 15 s */
+#else
+    S3_WIFI_ADDRESS = S3_WIFI_STEP,
+#endif
     S3_WIFI_DWELL = 120,        /* ms a search listens on each channel */
     S3_WIFI_DAY = 86400000,     /* ms between two settings of the clock */
     S3_WIFI_HOUR = 3600000,     /* ms before a failed daily attempt repeats */
@@ -78,7 +84,7 @@ void s3_wifi_lend(void *base, size_t size);
  * memory is wiped. Never from a fiber or a driver call. */
 void s3_wifi_recall(void);
 
-#if S3_WIFI_TX
+#if S3_WIFI_TX || S3_VENDOR_ON
 /* The radio stopped working while it was on. It is turned off and that counts as
  * a start that failed: a service that waits gets another one after 2 seconds,
  * then 4 and up to 64. Never from a fiber or a driver call. */

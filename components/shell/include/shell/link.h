@@ -37,6 +37,12 @@ typedef enum {
     LINK_NOT_STARTED, /* The radio did not turn on. */
     LINK_RADIO_BUSY,  /* Bluetooth has the radio. */
     LINK_SLOW_CLOCK,  /* The CPU runs from the crystal, too slowly for the radio. */
+#if S3_VENDOR_ON
+    /* What Espressif's driver knows of a router that does not let us in. */
+    LINK_WEAK,    /* It is there and does not answer. */
+    LINK_REFUSED, /* It said no, with `code`. */
+    LINK_DOUBT,   /* It fell silent over the keys: another password, or the signal. */
+#endif
 } link_reason_t;
 
 typedef struct {
@@ -244,6 +250,9 @@ typedef struct {
         bool on;        /* The switch in Settings. */
         uint8_t state;  /* link_state_t. */
         uint8_t reason; /* link_reason_t, in LINK_FAILED. */
+#if S3_VENDOR_ON
+        uint8_t code;   /* The driver's number for LINK_REFUSED. */
+#endif
         uint8_t near_count, known_count;
         int8_t connected;                   /* The known network in LINK_ONLINE, -1 for none. */
         link_network_t near[LINK_NEAR_MAX]; /* In reach, strongest first. */

@@ -7,6 +7,7 @@
 #include "eapol.h"
 #include "frame.h"
 #include "sae.h"
+#include "../vendor/on.h"
 
 /* Access points a scan keeps. 192 bytes each. A build whose only scans are
  * for one named network, as from manager.c, needs a few. The same value
@@ -72,6 +73,27 @@ typedef struct {
     int8_t rssi;
 } wifi_seen_t;
 
+#if S3_VENDOR_ON
+/* Espressif's library is the station, on CPU1. This is what the manager sees of
+ * it. The functions below are in vendor/air.c, and take what they need of the
+ * configuration: `attempts`, `backoff` and a single channel. */
+struct wifi_station {
+    const wifi_driver_t *driver;
+    wifi_upper_t upper;
+    wifi_config_t config;
+    wifi_state_t state;       /* IDLE, SCANNING for all of a join, WAITING, CONNECTED */
+    uint8_t mac[6];
+    uint8_t ssid[WIFI_SSID_MAX], ssid_size;
+    char password[64];        /* until connected */
+    bool strict;              /* WPA3 or nothing, for the next wifi_connect */
+    bool only;                /* the network takes nothing but WPA3, once connected */
+    uint8_t channel, attempts, handshakes;
+    uint8_t why, reason;      /* of the last attempt: VS_ of vendor/wpa/join.h, and the library's */
+    int8_t signal;
+    uint32_t deadline, limit, backoff;
+    wifi_seen_t target;
+};
+#else
 struct wifi_station {
     const wifi_driver_t *driver;
     wifi_upper_t upper;
@@ -104,6 +126,7 @@ struct wifi_station {
     };
 };
 _Static_assert(sizeof(wifi_sae_t) <= (WIFI_ETHER_MAX + 7) / 8 * 8, "SAE fits the Ethernet buffer");
+#endif
 
 void wifi_init(wifi_station_t *s, const wifi_driver_t *driver, const wifi_upper_t *upper,
                const wifi_config_t *config, const uint8_t mac[6]);
@@ -128,7 +151,17 @@ bool wifi_send(wifi_station_t *s, const uint8_t *ether, unsigned size);
  * no buffer of its own: fill it and pass it to wifi_send, which builds the
  * 802.11 frame around the payload in place. wifi_receive, wifi_tick and
  * every other call into the station overwrite it. */
+#if S3_VENDOR_ON
+/* Here it is a slot of vendor/network.h, or NULL without a free one. */
+uint8_t *wifi_buffer(wifi_station_t *s);
+/* The link_reason_t of an attempt or a connection that ended. It says no more
+ * than the library knows. For LINK_REFUSED `reason` is the number to show. */
+uint8_t wifi_why(const wifi_station_t *s);
+/* An access point that wifi_scan heard, from inside poll(). In manager.c. */
+void s3_wifi_heard(const wifi_bss_t *b, const char country[2], int rssi);
+#else
 static inline uint8_t *wifi_buffer(wifi_station_t *s)
 {
     return s->frame + WIFI_HEADER + 8 - 14;
 }
+#endif

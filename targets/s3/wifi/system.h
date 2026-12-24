@@ -48,15 +48,18 @@ void s3_wifi_dark(bool dark);
 
 /* Turn the radio off and give its memory away until s3_wifi_open. True
  * when that is done: the radio is off, the memory is zero and free. False
- * on a fiber: ask again after a turn. */
+ * on a fiber, and for the 0.6 seconds that the closed driver has to say
+ * goodbye: ask again after a turn. */
 bool s3_wifi_close(unsigned who);
 void s3_wifi_open(unsigned who);
 
 /* The station's own address, for a page on the device that tells it. */
 const uint8_t *s3_wifi_address(void);
+#if !S3_VENDOR_ON
 /* The last start in numbers, for a status page. */
 const s3_radio_facts_t *s3_wifi_radio_facts(void);
+#endif
 /* True once after a start that failed or was not clean, with a line for
  * the log: the link_reason_t plus one, 0 if it runs, then the numbers of
- * s3_radio_facts_t. It holds no name and no address. */
+ * s3_radio_facts_t or va_facts_t. It holds no name and no address. */
 bool s3_wifi_line(char line[S3_WIFI_LINE]);
