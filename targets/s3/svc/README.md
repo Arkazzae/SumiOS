@@ -227,11 +227,12 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/system_update.c` | 3,396 | 718 |
 | `svc/glue.c` | 429 | 36 |
 | `svc/chat.c` | 2,136 | 371 |
-| `svc/jobs.c` | 1,524 | 20 |
-| `svc/app_http.c` | 1,166 | 0 |
+| `svc/jobs.c` | 1,738 | 20 |
+| `svc/app_http.c` | 1,294 | 0 |
 | `svc/access.c` | 1,498 | 0 |
 | `svc/accounts.c` | 2,418 | 4 |
-| `svc/settings.c` | 2,461 | 0 |
+| `svc/settings.c` | 3,719 | 0 |
+| `account.c` | 10,965 | 0 |
 | `svc/card.c` | 534 | 140 |
 
 `room.c` holds the one connection, 24,272 bytes and mostly the TLS
