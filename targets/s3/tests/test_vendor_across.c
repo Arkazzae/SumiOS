@@ -38,12 +38,15 @@ static _Atomic uint32_t *cell(uint32_t at)
 
 /* ---- CPU1 */
 
-enum { WORKS, DEAF, LATE, FAULTS, FAULTS_STANDING, WANTS_THE_BUS };
+enum { WORKS, DEAF, LATE, FAULTS, FAULTS_STANDING, WANTS_THE_BUS,
+       CALIBRATES, HANGS_THERE, DEAF_THERE, FAULTS_THERE, WANTS_THE_BUS_THERE };    /* there: as its radio turns on */
 static pthread_t cpu1;
 static sigjmp_buf boot;
 static _Atomic int does, in_reset, go, asked_level_5, halted, standing;
 static _Atomic bool off_i, off_d, fetching;
 static atomic_uint wrong, fetches, stood, slow = 200;
+static _Atomic bool tone, next_tone, heard;    /* the last by CPU0 */
+static atomic_uint longer;                     /* tones in which CPU1 stood */
 static unsigned masked, handler, shared;       /* CPU1's; the last is under the bus */
 static __thread bool is_cpu1;
 vp_fault_t vp_fault;
@@ -81,6 +84,7 @@ static void interrupts(void)
     if (does == FAULTS_STANDING)        /* a fault below vx_stand() */
         standing = 1;
     ++stood;
+    longer += tone;
     vx_stand();
     standing = 0;
     handler = 0;
@@ -126,6 +130,38 @@ static void work(unsigned n)
     }
 }
 
+/* As vo_port_phy() does it (radio.c). */
+static void turn_on(void)
+{
+    while (!next_tone)
+        interrupts();
+    next_tone = false;
+    vx_radio(VX_RADIO_TURNS);
+    if (does == WANTS_THE_BUS_THERE) {
+        tone = true;
+        while (get(&x.bus) != CPU0)
+            sched_yield();
+    }
+    vx_bus_enter();
+    vx_bus_leave();
+    tone = true;
+    if (does == DEAF_THERE)
+        vk_enter();
+    if (does == FAULTS_THERE) {
+        vp_fault.kind = VP_EXCEPTION;
+        halt();
+    }
+    for (unsigned left = 200; left || does == HANGS_THERE || does == DEAF_THERE; left -= heard && left) {
+        fetch();
+        vx_bus_enter();
+        fetch();
+        vx_bus_leave();
+        interrupts();
+    }
+    tone = false;
+    vx_radio(VX_RADIO_ON);
+}
+
 static void *body(void *unused)
 {
     (void)unused;
@@ -157,6 +193,8 @@ static void *body(void *unused)
             vx_bus_enter();
             fetch();
             vx_bus_leave();
+        } else if (does >= CALIBRATES) {
+            turn_on();
         }
         work(n);
     }
@@ -197,6 +235,8 @@ static void start(int what)
     memset(&vx_facts, 0, sizeof vx_facts);
     slow = 200;
     does = what;
+    tone = next_tone = heard = false;
+    longer = 0;
     vx_cpu1(true);
     go = 1;
     while (in_reset)
@@ -452,6 +492,91 @@ static void bus(void)
     }
 }
 
+/* The next calibration begins, and CPU0 comes in the middle of it. */
+static void calibration(int what)
+{
+    if (does != what || in_reset)
+        start(what);
+    heard = false;
+    next_tone = true;
+    while (!tone)
+        sched_yield();
+    heard = true;
+}
+
+static void turns(void)
+{
+    /* It hangs, and would still answer: the flash waits once, not each time. */
+    calibration(HANGS_THERE);
+    slow = 20;
+    uint32_t from = vk_port_cycles();
+    vx_hold();
+    CHECK(vk_port_cycles() - from >= TURN);
+    CHECK_EQ(x.stands, x.asked);
+    vx_release();
+    slow = 200;
+    from = vk_port_cycles();
+    transfers(0);
+    transfers(1);
+    CHECK(vk_port_cycles() - from < TURN);
+    CHECK_EQ(vx_facts.holds, 7);
+    CHECK_EQ(vx_facts.lost, 0);
+
+    /* Every other one is waited for, also after that. */
+    for (unsigned n = 0; n < 500; ++n) {
+        calibration(CALIBRATES);
+        transfers(n);
+        CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_ON);
+    }
+    CHECK_EQ(longer, 0);
+    CHECK_EQ(vx_facts.holds, 1500);
+    CHECK_EQ(vx_facts.lost, 0);
+
+    /* CPU1 was asked before its radio turned, and stands: who has it already
+     * does not wait for it. */
+    start(WORKS);
+    vx_hold();
+    uint32_t radio = x.radio;
+    x.radio = (radio | VX_RADIO) + 1 + VX_RADIO_TURNS;
+    from = vk_port_cycles();
+    transfers(0);
+    CHECK(vk_port_cycles() - from < TURN);
+    x.radio = radio;
+    vx_release();
+
+    /* A fault in the calibration, or CPU1 back in its reset. */
+    calibration(FAULTS_THERE);
+    from = vk_port_cycles();
+    transfers(0);
+    CHECK(vk_port_cycles() - from < TURN);
+    CHECK_EQ(vx_facts.lost, 0);
+    vp_stop();
+    transfers(1);
+    CHECK(vk_port_cycles() - from < TURN);
+
+    /* CPU1 waits for a bus that CPU0 keeps, against the rule. Both go on. */
+    calibration(WANTS_THE_BUS_THERE);
+    CHECK(vx_bus_try(0));
+    slow = 20;
+    transfers(2);
+    CHECK_EQ(vx_facts.lost, 0);
+    vx_bus_give();
+    while ((vx_radio_state() & VX_RADIO) != VX_RADIO_ON)
+        sched_yield();
+
+    /* It hangs behind its mask: given up after both times, and the radio with it. */
+    calibration(DEAF_THERE);
+    slow = 2;
+    CHECK(s3_flash_erase(S3_SECTOR));
+    CHECK_EQ(vx_facts.lost, 1);
+    CHECK_EQ(vp_fault.kind, VP_DEAF);
+    CHECK_EQ(vx_radio_state() & VX_RADIO, VX_RADIO_OFF);
+    slow = 200;
+    from = vk_port_cycles();
+    transfers(3);
+    CHECK(vk_port_cycles() - from < TURN);
+}
+
 static void clocks(void)
 {
     vp_stop();
@@ -488,6 +613,7 @@ int main(void)
     in_reset_or_gone();
     faults();
     bus();
+    turns();
     clocks();
     vp_stop();
     CHECK_EQ(wrong, 0);

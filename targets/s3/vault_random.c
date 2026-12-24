@@ -157,20 +157,27 @@ bool vault_random(uint8_t *out, size_t size)
  * feeds the generator, and the converters are the PHY's. While it is off, they
  * are taken as above and CPU1 waits for the bus, 2.3 ms at most: hence only 32
  * bytes at a time. While the PHY starts or stops there is no sure source, so
- * this waits, for 50 ms at most. */
-enum { PIECE = 32, TRIES = 16 };
+ * this waits by the clock, 100 ms at most for the whole request. The start
+ * takes 35 ms. */
+enum { PIECE = 32, TRIES = 16, TURNING_MS = 100 };
 
 bool vault_random(uint8_t *out, size_t size)
 {
-    for (unsigned failed = 0; size;) {
+    for (unsigned failed = 0, turning = 0; size;) {
         size_t n = size > PIECE ? PIECE : size;
         bool ok = false;
         uint32_t radio = vx_radio_state();
+        if ((radio & VX_RADIO) == VX_RADIO_TURNS) {
+            if (++turning > TURNING_MS)
+                return false;
+            settle(1000);
+            continue;
+        }
         noise = 0;
         if ((radio & VX_RADIO) == VX_RADIO_ON) {
             noise = radio;
             ok = collect(out, n);
-        } else if ((radio & VX_RADIO) == VX_RADIO_OFF && vx_bus_try(1000 * s3_ticks_us)) {
+        } else if (vx_bus_try(1000 * s3_ticks_us)) {
             /* CPU1 has to take the bus to start the radio. */
             if (vx_radio_state() == radio)
                 ok = by_converters(out, n);
