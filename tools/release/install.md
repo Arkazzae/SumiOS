@@ -4,7 +4,7 @@ It is for the M5Stack Cardputer ADV only. So far it runs on one, so use a device
 
 Installing replaces everything on the device: the system, the apps, what they saved and the settings. The microSD card is left alone, but take it out first.
 
-This version has no Wi-Fi and no Bluetooth yet, so apps that need the internet cannot fetch anything. You set the clock by hand, or open the USB Portal on a computer.
+Wi-Fi joins 2.4 GHz networks. Its driver is Espressif's and closed, everything else is ours and open. There is no Bluetooth yet.
 
 ### Install with a backup
 

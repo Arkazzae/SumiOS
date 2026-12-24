@@ -14,9 +14,8 @@ uses the same [adapter](app_host.c) with callbacks from verified
 `ftp.app`, `github.app`, `docker.app` and `ssh.app` files. The last nine reach the network
 through the [service layer](svc/README.md#the-job-layer-and-accounts):
 Weather's forecast, Chat's calls and the job layer behind News, Nami,
-Mail, FTP, GitHub, Docker and [SSH](svc/README.md#ssh). With no Wi-Fi
-link yet they show their offline or setup screens, and the tour opens
-each of them.
+Mail, FTP, GitHub, Docker and [SSH](svc/README.md#ssh). The tour opens
+each of them without a network, on its offline or setup screen.
 Nothing in the system names them. The launcher, search, transfers and
 launches take every app by its id from the library, which reads the apps
 partition and `/apps` on the card. An app opens if it is official, see
@@ -95,8 +94,8 @@ timer and shortcuts. See `keyboard.png`, `usb-connect.png`, `usb-key.png`,
 Use a spare card and test credentials. The [package](../../apps/passwords/app.c)
 reads and writes `/passwords/vault.bin` in the same SV01 format as the
 release. A new vault needs a passphrase of at least 12 characters entered
-twice. Press Ctrl+N to add an entry. Set the date, time and city before
-using one-time codes. The port has no network time synchronization.
+twice. Press Ctrl+N to add an entry. One-time codes need the right time
+and city. The time comes over Wi-Fi, from the Portal or by hand.
 
 The [key derivation job](vault.c) performs 600,000 iterations of
 [PBKDF2-HMAC-SHA256](https://www.rfc-editor.org/rfc/rfc8018#section-5.2).

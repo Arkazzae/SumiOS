@@ -47,7 +47,7 @@ bool os_time(os_time_t *out);
 
 Gives the local time in the city chosen in Settings.
 
-**Returns** `false` while the device does not know the time, and leaves `out` alone. That is so after every restart, until the user sets the clock. Always handle it.
+**Returns** `false` while the device does not know the time, and leaves `out` alone. That is so after the power was off, until Wi-Fi, the USB Portal or the user sets the clock. Always handle it.
 
 ```c
 os_time_t t;

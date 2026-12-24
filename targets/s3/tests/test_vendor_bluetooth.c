@@ -212,7 +212,7 @@ static void good(void)
     CHECK_EQ(vb_facts.error, 0);
     uint32_t stood = vb_facts.free;
     CHECK(stood && vb_facts.least && vb_facts.least <= stood && vb_facts.stack && !vb_facts.refused);
-    /* This model has no stacks to measure but its own; the waiting task's never counts. */
+    /* The waiting task's stack, of priority 0, never counts. */
     CHECK(vb_facts.task);
     CHECK_EQ(resets_then & BLUETOOTH_RESETS, 0);
     CHECK_EQ(resets_then | BLUETOOTH_RESETS, 0xffffffff);       /* and nobody else's */

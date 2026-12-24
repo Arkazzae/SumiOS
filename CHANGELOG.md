@@ -4,10 +4,14 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## 0.1.0-alpha.7 (2026-12-23)
 
-SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. This version has no Wi-Fi and no Bluetooth yet, so apps that need the internet cannot fetch anything.
+SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. Wi-Fi uses Espressif's closed driver, everything else is our own. There is no Bluetooth yet.
 
 ### Added
 
+- Wi-Fi: 2.4 GHz networks, open or with a WPA2 or WPA3 password. It remembers eight.
+- Wi-Fi turns on when something needs it and off 30 seconds later.
+- Weather, News, Mail, AI Chat, Nami, FTP, GitHub, Docker, SSH, VPN and the stations of Radio, all over Wi-Fi.
+- The time comes from the internet, for the city you pick.
 - Home with seven clock faces, a launcher, search, games and settings.
 - USB Portal: your files, notes and settings in a browser over the cable.
 - USB drive: the memory card shows up as a disk on the computer.
@@ -22,8 +26,7 @@ SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that o
 - IR Remote for a television, and Keyboard and mouse, which types and points on a computer over USB.
 - Calculator, Paint, QR codes, Level, and two games: Snake and Fishing.
 - Terminal: look through the card with commands, pipes, history and Tab completion.
-- Weather, News, Mail, AI Chat, Nami, FTP, GitHub, Docker, SSH, VPN and the stations of Radio are there and wait for Wi-Fi.
-- The clock goes on over a restart, and a computer that opens the USB Portal sets it. After the power was off it shows no time until you set it again.
+- The clock goes on over a restart, and a computer that opens the USB Portal sets it. After the power was off it shows no time until Wi-Fi, such a computer or you set it.
 - Apps are added from the folder `apps` on the card and removed in the Store of the USB Portal. Only the project's own apps open.
 - Settings, Display: a dim clock that stays on after the screen turns off, and dark or light colour icons.
 - Press Fn + − or Fn + = for volume and Fn + M for silence, on the home screen, in the launcher and in Settings.

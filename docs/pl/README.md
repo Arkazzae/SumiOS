@@ -8,9 +8,9 @@ SumiOS to system dla M5Stack Cardputer ADV. Nie nadaje się jeszcze do codzienne
 
 | Gdzie działało | Co |
 | --- | --- |
-| Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, start, ekran główny i Ustawienia, klawisze, apki i ich dźwięk, [Portal USB](usb.md#pliki-z-przeglądarki) na Macu, zegar po restarcie |
+| Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, start, ekran główny i Ustawienia, klawisze, apki i ich dźwięk, [Portal USB](usb.md#pliki-z-przeglądarki) na Macu, zegar po restarcie, [Wi-Fi](wifi.md) z hasłem WPA2, godzina z internetu, Pogoda |
 | Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Odczyt baterii i czujnika ruchu, wykrycie karty pamięci, karta jako [pendrive](usb.md#pendrive) na Macu |
-| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, aktualizacje, [Wi-Fi](wifi.md) i apki, które z niego korzystają |
+| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, aktualizacje, Wi-Fi w sieciach otwartych i WPA3, pozostałe apki, które z niego korzystają |
 | Tego jeszcze nie ma | Bluetooth, instalowanie apek z internetu na urządzeniu, Portal przez Wi-Fi |
 
 ## Instalacja

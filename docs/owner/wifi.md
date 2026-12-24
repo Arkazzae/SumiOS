@@ -4,6 +4,8 @@
 
 SumiOS joins 2.4 GHz networks that are open or use WPA2 or WPA3 with a password. It does not join 5 GHz networks, networks that ask for a user name, or the old WEP and WPA. A page that asks you to sign in, as in hotels, cannot be opened.
 
+The Wi-Fi driver is made by Espressif, the maker of the chip, and its source is closed. Everything else in SumiOS is open.
+
 ## Join a network
 
 The first start asks for a network after the language. **Continue without Wi-Fi** skips it. Later:

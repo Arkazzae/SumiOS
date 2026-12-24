@@ -23,8 +23,8 @@ body below 768 bytes. Both LF and CRLF work. The sample names are editable examp
 `os_chat_send` copies up to 11 messages and 2048 bytes of UTF-8. Poll `os_chat_read` for the
 answer, up to 2047 bytes. Switching profiles, cancelling and closing discard the answer.
 A new send may return `OS_CHAT_BUSY` while the old connection closes. A request already
-sent can still be processed by the provider. The device
-[cannot connect yet](owner/README.md#what-works), so a request ends offline.
+sent can still be processed by the provider. Without [Wi-Fi](owner/wifi.md) a request
+ends offline.
 
 Cloud profiles use the system's HTTPS roots and hostname checks. Redirects are rejected.
 Only Ollama accepts plain HTTP, with no key and a private IPv4 literal. Anyone able to observe

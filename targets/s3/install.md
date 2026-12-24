@@ -4,8 +4,8 @@
 Cardputer ADV. Restoring a backup has only run on a simulated chip. Use a
 [Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv)
 with the ESP32-S3FN8 and 8 MiB of flash that you can afford to lose for a
-while. The native system works
-offline and includes an experimental [USB file Portal](net/README.md).
+while. The system has [Wi-Fi](../../docs/owner/wifi.md) but no Bluetooth yet,
+and includes an experimental [USB file Portal](net/README.md).
 Keep a second copy of any important data. Remove the microSD
 card and close other serial tools.
 
