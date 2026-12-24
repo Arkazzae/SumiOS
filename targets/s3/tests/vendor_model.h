@@ -36,6 +36,9 @@ typedef struct {
 } model_frame_t;
 /* The oldest frame of the air, NULL without one. CPU1. */
 const model_frame_t *model_hears(void);
+/* A copy as large as the frame, so that reading on is seen, until the next call. CPU1 may be cut
+ * off while it has one, and forgets it then. */
+uint8_t *model_copy(const uint8_t *frame, unsigned size);
 /* A frame leaves the antenna on the channel that model_tunes() gave. CPU1. */
 void model_sends(const uint8_t *frame, size_t size);
 void model_tunes(unsigned channel);             /* 0: the receiver is off */

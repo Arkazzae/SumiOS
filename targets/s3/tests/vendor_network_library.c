@@ -397,11 +397,8 @@ static void frames(void)
         }
         if (scan.what == LOOKS && !scan.home && beacon)
             record(f);
-        /* As large as it is, so that reading on is seen. */
-        uint8_t *copy = malloc(f->size);
-        memcpy(copy, f->data, f->size);
-        library_receive(copy, f->size, (int8_t)f->rssi);
-        free(copy);
+        library_receive(model_copy(f->data, f->size), f->size, (int8_t)f->rssi);
+        model_copy(NULL, 0);
     }
 }
 

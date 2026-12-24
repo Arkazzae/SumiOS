@@ -434,6 +434,16 @@ const model_frame_t *model_hears(void)
     return &chip.air[(chip.head + AIR - 1) % AIR];
 }
 
+uint8_t *model_copy(const uint8_t *frame, unsigned size)
+{
+    static uint8_t *copy;
+    free(copy);
+    copy = size ? malloc(size) : NULL;
+    if (copy)
+        memcpy(copy, frame, size);
+    return copy;
+}
+
 void path_arrives(const uint8_t *frame, unsigned size, int rssi, unsigned channel)
 {
     if (!path_on() || chip.count == AIR || size > sizeof chip.air[0].data)
