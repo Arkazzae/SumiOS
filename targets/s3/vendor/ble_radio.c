@@ -117,7 +117,7 @@ int s3_ble_radio_start(s3_ble_memory_t *m, uint32_t now)
         memset(&r, 0, sizeof r);
         r.m = m;
         r.adapter = (vh_t *)(void *)memory;
-        memset(r.adapter, 0, sizeof *r.adapter);
+        memset(memory, 0, head);        /* the gap behind it too: the end wipes the rest */
         r.now = r.since = now;
         r.starts = starts;
         r.bonds = m->host.count;

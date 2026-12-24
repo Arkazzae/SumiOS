@@ -399,8 +399,11 @@ static void test_arena(void)
         memset(memory, 0, sizeof memory);
         s3_ble_open(S3_BLE_FOR_ARENA);
     }
+    memset(memory, 0x5a, sizeof memory);    /* whatever the game left */
     turns(TAKES + 60);
     CHECK(m.advertising);               /* and back by itself */
+    CHECK(s3_ble_close(S3_BLE_FOR_ARENA) && holds(memory, sizeof memory, 0));
+    s3_ble_open(S3_BLE_FOR_ARENA);
 }
 
 static void test_broken(void)
