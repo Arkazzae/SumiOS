@@ -109,7 +109,7 @@ drivers="runtime.c clock.c scheduler.c idle.S bus.c panel.c $awake -I$board -I..
          $board/bmi270.c $board/bmi270_config.c"
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
-                card/apps.c boot/catalog/gate.c ../../components/system/src/library.c
+                card/apps.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
                 ../../components/system/src/catalog.c flash.c format.c decimal.c"
 interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
              -Wl,--wrap=blocks_read,--wrap=blocks_write -DS3_VENDOR_ON=$vendor_on"
@@ -145,6 +145,9 @@ interactive_objects() (
             # apps. Their writes go through flash.c.
             card/apps.c|boot/catalog/gate.c|*/library.c|*/catalog.c|update/official.c)
                 obj="$shared/s3shell-lib-$n-${src##*/}.o" ;;
+            card/install.c)
+                obj="$shared/s3shell-lib-$n-${src##*/}.o"
+                extra=-Dsnprintf=s3_snprintf ;;
             # No filler in this code: ramcheck.py reads its listing, and objdump
             # takes filler for instructions. The assembler aligns with it, and
             # the linker leaves some where it shortens a long call. All calls

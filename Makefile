@@ -405,7 +405,7 @@ $(BUILD)/portal_web.c: tools/portal/pack.py components/portal/extensions.json \
 # The Portal with the real account files, forms and direct.c. Its heap goes
 # to the room as on the board.
 S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) \
-               targets/s3/card/apps.c targets/s3/boot/catalog/gate.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
+               targets/s3/card/apps.c targets/s3/card/install.c targets/s3/boot/catalog/gate.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
                components/system/src/library.c components/system/src/catalog.c
 $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c $(S3_SETTINGS) components/system/src/direct/direct.c \
                      $(wildcard targets/s3/svc/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_version.h \

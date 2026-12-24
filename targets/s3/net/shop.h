@@ -11,6 +11,7 @@
 #pragma once
 #include "../card/apps.h"
 #include "../card/files.h"
+#include "../card/install.h"
 #include "../svc/settings.h"
 
 typedef enum {
@@ -28,20 +29,13 @@ enum {
     SHOP_WAITS = 30000,  /* ms without a piece. */
 };
 
-/* A package on its way from the browser. Until the last byte is there and the
- * SHA-256 is right, its bytes are in a file without a name on the card, or in
- * free pages of flash where nothing takes them for an app. */
+/* A package on its way from the browser. */
 typedef struct {
-    s3_apps_add_t add;   /* The SHA-256 so far, and the place in flash. */
-    os_file_t *file;     /* Or the file on the card. */
+    s3_install_t in;
+    os_file_t *file;     /* On the card, see s3_install_begin. */
     const char *why;     /* It failed. */
     uint8_t session[32]; /* Only this browser goes on or stops it. */
-    uint8_t sha256[32];  /* These three as the signed list has them. */
-    char version[16];
-    uint32_t size;
-    char id[16];
-    uint32_t token, done, since; /* since: when the last piece came. */
-    uint32_t old;                /* The file it replaces, or 0. */
+    uint32_t token, since; /* since: when the last piece came. */
     enum { SEND_NONE, SEND_COMES, SEND_DONE, SEND_FAILED } state;
 } shop_send_t;
 
