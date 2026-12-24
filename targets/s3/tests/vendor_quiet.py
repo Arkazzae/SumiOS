@@ -44,7 +44,7 @@ THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", 
           "coex_core_init", "esp_supplicant_init", "wpa_sm_rx_eapol", "wpa_register"}
 # These look at the switch, or test on the host what the system does with it on.
 MAY_SET = {f"targets/s3/tests/{n}" for n in ("vendor_quiet.py", "test_vendor_quiet.py", "test_vendor_across.c",
-                                             "test_vendor_adc.c")} | {"targets/s3/vendor/build.sh"}
+                                             "test_vendor_adc.c", "vendor_path_reg.h")} | {"targets/s3/vendor/build.sh"}
 STARTS = "hal_mac_txq_enable"
 NEVER = re.compile(r"^(hal_mac_txq_enable|__real_\w+|esp_now_\w+|esp_wifi_(connect|set_config|80211_tx|internal_tx\w*|"
                    r"set_promiscuous|deauth_sta|ap_get_sta_list|ftm_\w+|wps_\w+)|wifi_softap_start|"

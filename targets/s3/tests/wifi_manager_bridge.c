@@ -6,7 +6,8 @@
  *
  * With WIFI_PATH the radio is not simulated here: below the manager are
  * wifi/system.c, both drivers and the PHY code, on the chip of wifi_path.h.
- * test_wifi_path.py runs that one. */
+ * test_wifi_path.py runs that one. With S3_VENDOR_ON as well it is the closed
+ * driver with its own CPU, and test_vendor_network.py. */
 #include "ip_wire.h"
 #include "../../../components/radio/src/machine.h"
 #include "../scheduler.h"
@@ -21,6 +22,9 @@
 #ifdef WIFI_PATH
 #include "../wifi/system.h"
 #include "wifi_path.h"
+#endif
+#if S3_VENDOR_ON
+#include "vendor_tls.h"
 #endif
 #include "freertos/task.h"
 #include "sumios/connect.h"
@@ -280,12 +284,12 @@ static bool online(void)
 
 static void service(void *arg)
 {
-    (void)arg;
+    const char *url = arg ? "https://weather.test/now" : "http://weather.test/now";
     int32_t result[3] = {-100, 0, 1};
     static svc_http_t h;
     wifi_hold();
     if (online()) {
-        const svc_request_t r = {.url = "http://weather.test/now", .timeout = 9000};
+        const svc_request_t r = {.url = url, .timeout = 9000};
         result[0] = svc_http_open(&h, &r);
         if (!result[0]) {
             uint8_t b[512];
@@ -394,6 +398,9 @@ static void step(void)
         s3_run(tasks, TASKS, NULL, clock_ms);
     ip_input(&router, clock_ms);
     serve();
+#if S3_VENDOR_ON
+    tls_server_turn();
+#endif
     ip_output(&router, clock_ms);
     uint8_t frame[WIRE_SIZE];
     unsigned size;
@@ -416,6 +423,9 @@ static void begin(const uint8_t *mac)
     for (unsigned i = 0; i < 2; ++i)
         ip_tcp_init(&peers[i], peer_rx[i], sizeof peer_rx[i], peer_tx[i], sizeof peer_tx[i]);
     ip_tcp_listen(&router, &listener, NULL, 80, pool, 2);
+#if S3_VENDOR_ON
+    tls_server_begin(&router, "weather.test", 1798000000); /* NOW of test_wifi_manager.py */
+#endif
     tasks[WIFI].run = wifi_task;
     tasks[SERVICES].run = services_task;
 #ifdef WIFI_PATH
@@ -552,7 +562,7 @@ int main(void)
             wifi_release();
             break;
         case 'G': {
-            uint8_t ok = xTaskCreatePinnedToCore(service, "service", 8192, NULL, 3, NULL, 0) == pdPASS;
+            uint8_t ok = xTaskCreatePinnedToCore(service, "service", 8192, size ? &clock_ms : NULL, 3, NULL, 0) == pdPASS;
             put('B', &ok, 1);
             break;
         }
@@ -566,8 +576,11 @@ int main(void)
             break;
         case 'r':
 #ifdef WIFI_PATH
-            if (!s3_wifi_close(S3_WIFI_FOR_ARENA))
-                die("the memory was not given back");
+            for (unsigned ms = 0; !s3_wifi_close(S3_WIFI_FOR_ARENA); ++ms) {
+                if (!S3_VENDOR_ON || ms == 1000) /* what arena.c waits */
+                    die("the memory was not given back");
+                step();
+            }
 #else
             s3_wifi_recall();
 #endif
@@ -583,6 +596,9 @@ int main(void)
             uint8_t n = 0;
             for (unsigned i = 0; i + size <= sizeof page; ++i)
                 n += !memcmp(page + i, in, size);
+#if S3_VENDOR_ON
+            n += path_holds(in, size);
+#endif
             put('B', &n, 1);
             break;
         }

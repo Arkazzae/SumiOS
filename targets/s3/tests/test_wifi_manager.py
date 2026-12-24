@@ -424,6 +424,8 @@ QUIET = (("synced", struct.pack("<q", NOW - 10)),)  # with the time known, no da
 
 
 class ManagerTest(unittest.TestCase):
+    PROBES, AWAY = 0, 300  # of a search: probe requests, and ms until it is on another channel
+
     def air(self, *aps, utc=NOW, **k):
         k.setdefault("before", QUIET)
         air = Air(*aps, **{**k, "lend": False})
@@ -573,7 +575,7 @@ class ManagerTest(unittest.TestCase):
         self.assertNotIn(b"Net 09", names)
         self.assertNotIn(b"", names)
         self.assertEqual(f.country, "PL")
-        self.assertEqual(air.probes, 0)
+        self.assertEqual(air.probes, self.PROBES)
         # Networks that went away leave the list with the next search.
         air.aps = air.aps[38:41]
         air.ask(SCAN)
@@ -592,7 +594,7 @@ class ManagerTest(unittest.TestCase):
         # A service that starts during a search waits for its end.
         air.sent.clear()
         air.ask(SCAN)
-        air.run(300)
+        air.run(self.AWAY)
         self.assertNotEqual(air.channel, 6)
         air.call("G")
         air.run(20000, lambda f: len(air.service) == 2)

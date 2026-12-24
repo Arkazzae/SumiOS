@@ -90,8 +90,8 @@ TESTS   += $(BUILD)/test_s3_vendor_wpa_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa
-test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa
+.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
+test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -1006,6 +1006,43 @@ $(BUILD)/vendor_wpa_bridge: $(addprefix targets/s3/tests/,vendor_wpa_bridge.c ve
                             $(S3_WPA)/join.c $(S3_WPA)/hooks.c $(S3_WPA_OURS) $(S3_WPA_OBJECTS) $(S3_WPA_HEADERS) $(wildcard targets/s3/tests/vendor_wpa_*.h)
 	$(CC) $(S3_WPA_FLAGS) $(WARN) $(addprefix -isystem ,$(S3_WPA_FOLDERS)) -o $@ $(filter %.c %.o,$^)
 
+# The closed driver under the system, both CPUs in turns: wifi/system.c, the
+# manager, the network stack and air.c on one, the kernel, station.c, network.c,
+# the supplicant and the model of the library in tasks on the other. The static
+# data of the second half lie in a section of their own, which every start
+# renews.
+S3_AIR_REGION := -include targets/s3/tests/vendor_region.h
+S3_AIR_FLAGS := $(CFLAGS) $(SAN) -DS3_VENDOR_JOIN -DS3_CLOCK_SWITCH -include targets/s3/tests/vendor_path_reg.h
+S3_AIR_THEIRS := $(S3_WPA_THEIRS:%.c=$(BUILD)/vendor_air/%.o) $(BUILD)/vendor_air/loop.o
+S3_AIR_WPA := $(addprefix $(BUILD)/vendor_air/ours/,join.o hooks.o ec.o crypto.o port.o vendor_network_library.o)
+S3_AIR_CPU1 := $(addprefix $(BUILD)/vendor_air/cpu1/,station.o osi.o)
+$(S3_AIR_THEIRS): $(BUILD)/vendor_air/%.o: $(S3_WPA_SOURCES) $(S3_WPA_HEADERS) $(S3_WPA)/loop.c targets/s3/tests/vendor_region.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) $(S3_AIR_REGION) -w -fwrapv $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ \
+	    $(if $(filter loop,$*),$(S3_WPA)/loop.c,$(S3_ESPRESSIF)/wpa/$*.c)
+$(S3_AIR_WPA): $(BUILD)/vendor_air/ours/%.o: $(wildcard $(S3_WPA)/*.c targets/s3/tests/vendor_*.c targets/s3/tests/vendor_*.h) \
+                                            $(S3_WPA_SOURCES) $(S3_WPA_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) $(WARN) $(S3_AIR_REGION) $(addprefix -isystem ,$(S3_WPA_FOLDERS)) -c -o $@ \
+	    $(firstword $(wildcard $(S3_WPA)/$*.c targets/s3/tests/$*.c))
+$(S3_AIR_CPU1): $(BUILD)/vendor_air/cpu1/%.o: targets/s3/vendor/%.c $(wildcard targets/s3/vendor/*.h $(S3_WPA)/*.h) targets/s3/tests/vendor_region.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_AIR_FLAGS) $(S3_AIR_REGION) -c -o $@ $<
+S3_AIR_BRIDGE := $(addprefix targets/s3/tests/,wifi_manager_bridge.c vendor_path.c vendor_host.c vendor_tls.c tls_chain.c) \
+                 $(addprefix targets/s3/vendor/,air.c network.c ring.c kernel.c cut.c) \
+                 $(addprefix targets/s3/,wifi/system.c radio/owner.c) \
+                 $(filter-out $(addprefix targets/s3/wifi/,station.c eapol.c sae.c ccmp.c aes.c),$(S3_WIFI_MANAGER)) \
+                 $(addprefix targets/s3/wifi/,crypto.c wpa3.c frame.c) $(S3_TLS)
+$(BUILD)/vendor_network_bridge: $(S3_AIR_BRIDGE) $(S3_AIR_THEIRS) $(S3_AIR_WPA) $(S3_AIR_CPU1) targets/s3/svc/system.c \
+                                $(wildcard targets/s3/vendor/*.h targets/s3/tests/vendor_*.h) targets/s3/tests/wifi_path.h \
+                                targets/s3/tests/tls_chain.h $(S3_TLS_HEADERS) $(S3_WIFI_HEADERS) $(S3_IP_HEADERS) $(HEADERS)
+	$(CC) $(S3_AIR_FLAGS) -DWIFI_PATH -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BOOT_APPS -DSVC_TEST_TRUST -Itargets/s3/tls \
+	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -Dmalloc=svc_test_malloc -Dfree=svc_test_free \
+	    -Wno-missing-prototypes -c -o $(@D)/vendor_air/system.o targets/s3/svc/system.c
+	$(CC) $(S3_AIR_FLAGS) $(OPENSSL_FLAGS) -DWIFI_PATH -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BOOT_APPS -DSVC_TEST_TRUST -Itargets/s3/tls \
+	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -o $@ $(sort $(S3_AIR_BRIDGE)) $(S3_AIR_THEIRS) $(S3_AIR_WPA) \
+	    $(S3_AIR_CPU1) $(@D)/vendor_air/system.o -lssl -lcrypto -lpthread
+
 # Published vectors, and the supplicant's own tests of SAE.
 S3_WPA_TESTS := $(addprefix $(BUILD)/vendor_wpa/test_apps/main/,test_sae.o test_sae_h2e.o)
 $(S3_WPA_TESTS): S3_WPA_FLAGS += -Itargets/s3/tests/vendor_wpa_theirs
@@ -1025,6 +1062,9 @@ $(BUILD)/test_s3_vendor_wpa_crypto: targets/s3/tests/test_vendor_wpa_crypto.c $(
 
 test-s3-vendor-wpa: $(BUILD)/vendor_wpa_bridge
 	$(PYTHON) -BS targets/s3/tests/test_vendor_wpa.py $(BUILD)/vendor_wpa_bridge
+
+test-s3-vendor-network: $(BUILD)/vendor_network_bridge
+	$(PYTHON) -BS targets/s3/tests/test_vendor_network.py $(BUILD)/vendor_network_bridge
 
 .PHONY: test-s3-vendor-wpa-mutants
 test-s3-vendor-wpa-mutants: $(S3_WPA_SOURCES)
