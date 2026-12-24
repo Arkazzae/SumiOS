@@ -671,6 +671,46 @@ static void from_one_to_the_next(bool card)
     CHECK(!strcmp(in_flash("level"), "1.1.0"));
 }
 
+static s3_apps_open_t opens(const char *id)
+{
+    static _Alignas(16) uint8_t work[S3_APPS_WORK];
+    const os_app_t *app;
+    const os_package_t *p;
+    return s3_apps_open(s3_apps_find(id), work, &app, &p);
+}
+
+/* A newer list comes, and the app that is installed has the size of the one
+ * that follows it. `named`: the list still has the old version. */
+static void superseded(bool card, bool named)
+{
+    nothing();
+    device(card);
+    uint8_t *old = simple("level", "1.1.0");
+    publish();
+    package("level", "1.1.0", old);
+    look();
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    CHECK_EQ(opens("level"), S3_APPS_READY);
+
+    nothing();
+    old = make("level", "1.1.0", PACKAGE, SUMIOS_API);
+    if (named)
+        on_list("level", "1.1.0", PACKAGE, old);
+    uint8_t *next = simple("level", "1.2.0");
+    publish();
+    package("level", "1.2.0", next);
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    CHECK_EQ(opens("level"), named ? S3_APPS_READY : S3_APPS_FOREIGN);
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+    /* The update is there either way, also after that open. */
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    const link_app_t *a = offer("level");
+    CHECK(a && a->state == LINK_APP_UPDATE && !strcmp(a->have, "1.1.0") && !strcmp(a->version, "1.2.0"));
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    CHECK_EQ(opens("level"), S3_APPS_READY);
+    CHECK(!strcmp(in_flash("level"), "1.2.0"));
+}
+
 static resource_t *level_at;
 static long untouched; /* `changes` before an install. */
 
@@ -1165,6 +1205,8 @@ int main(void)
     lists();
     from_one_to_the_next(false);
     from_one_to_the_next(true);
+    for (int i = 0; i < 4; ++i)
+        superseded(i & 1, i & 2);
     failures(false);
     failures(true);
     cards();

@@ -123,6 +123,7 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -BS tests/test_s3_settings.py $(BUILD)/settings_image
 	$(PYTHON) -BS targets/s3/tests/test_transfer.py $(BUILD)/transfer_bridge
 	$(PYTHON) -B targets/s3/tests/test_image.py
+	$(PYTHON) -B targets/s3/tests/test_known.py
 	$(PYTHON) -B targets/s3/tests/test_ramcheck.py
 	$(PYTHON) -B targets/s3/tests/test_resident.py
 	$(PYTHON) -B targets/s3/tests/test_rom.py

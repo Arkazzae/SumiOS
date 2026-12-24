@@ -369,8 +369,32 @@ const char *s3_apps_network(const os_package_t *p, size_t *room)
     return (const char *)p + at;
 }
 
-/* App `f` of the catalog through the gate and into the app window. */
-static s3_apps_open_t launch(int f, const os_app_t **app, const os_package_t **package)
+typedef struct {
+    const os_package_t *package;
+    bool found;
+} lookup_t;
+
+static void same_version(void *context, const official_entry_t *e)
+{
+    lookup_t *l = context;
+    l->found |= e->kind == OFFICIAL_APP && e->size == l->package->size && !strcmp(e->id, l->package->id) &&
+                !strcmp(e->version, l->package->version);
+}
+
+/* Whether bytes that are not official only stand in the way of the right ones:
+ * they are damaged, or the list names this version with others. A whole version
+ * that a list has dropped stays until another one is there. The build's table
+ * has no versions, so it cannot tell. */
+static bool wrong(const os_package_t *p)
+{
+    lookup_t l = {.package = p};
+    return catalog_crc(0, (const uint8_t *)p + 16, p->size - 16) != p->crc ||
+           (board->each && board->each(same_version, &l) && l.found);
+}
+
+/* App `f` of the catalog through the gate and into the app window. `copied`:
+ * it came from the card just now, so nothing is lost with it. */
+static s3_apps_open_t launch(int f, bool copied, const os_app_t **app, const os_package_t **package)
 {
     if (f < 0 || f >= s->library.catalog.count)
         return S3_APPS_GONE;
@@ -379,9 +403,8 @@ static s3_apps_open_t launch(int f, const os_app_t **app, const os_package_t **p
     uint8_t sha[32];
     digest((const uint8_t *)p, size, sha);
     if (!official(sha, size, p->id)) {
-        /* An official app has this id and size, so these are not its bytes.
-         * The copy goes, and the next open copies the card's file again. */
-        if (named(p->id, size)) {
+        /* The copy goes, and the next open copies the card's file again. */
+        if (copied || wrong(p)) {
             writable = true;
             catalog_forget(&s->library.catalog, f);
             writable = false;
@@ -417,7 +440,7 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
         uint32_t size = library_cover_file(&s->library, k, &f) ? f.size : 0;
         if (!named(id, size)) {
             int installed = a.installed ? catalog_find(&s->library.catalog, id) : -1;
-            return installed < 0 ? S3_APPS_FOREIGN : launch(installed, app, package);
+            return installed < 0 ? S3_APPS_FOREIGN : launch(installed, false, app, package);
         }
     }
     int f = -1;
@@ -435,7 +458,7 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
     };
     if (why != LIBRARY_READY)
         return (unsigned)why < sizeof reasons / sizeof *reasons ? reasons[why] : S3_APPS_GONE;
-    return launch(f, app, package);
+    return launch(f, !a.flash, app, package);
 }
 
 s3_apps_open_t s3_apps_install(const uint8_t *bytes, uint32_t size)

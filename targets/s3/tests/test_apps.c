@@ -675,6 +675,100 @@ static void replaced(void)
     CHECK(maps == 2 && pin_of(alpha, SMALL));
 }
 
+static void row(s3_known_t *to, const char *id, const uint8_t *data, uint32_t size)
+{
+    uint8_t d[32];
+    sha(data, size, d);
+    *to = (s3_known_t){.pin.size = size};
+    strcpy(to->id, id);
+    for (unsigned i = 0; i < 8; ++i)
+        to->pin.digest[i] = (uint32_t)d[4 * i] << 24 | (uint32_t)d[4 * i + 1] << 16 |
+                            (uint32_t)d[4 * i + 2] << 8 | d[4 * i + 3];
+}
+
+static void version(uint8_t *out, const char *id, const char *v, uint8_t fill)
+{
+    make(out, id, SMALL, fill);
+    strcpy(((os_package_t *)(void *)out)->version, v);
+    ((os_package_t *)(void *)out)->crc = catalog_crc(0, out + 16, SMALL - 16);
+}
+
+/* An app that is installed, when a new list or a new system comes. Both
+ * versions have the same size, so only the bytes tell them apart. */
+static void superseded(void)
+{
+    static _Alignas(4) uint8_t old[SMALL], next[SMALL], older[SMALL];
+    const os_app_t *app;
+    version(older, "alpha", "1.0.0", 0x10);
+    version(old, "alpha", "1.1.0", 0x11);
+    version(next, "alpha", "1.2.0", 0x12);
+    list[0] = (listed_t){old, SMALL, "alpha"};
+    list_count = 1;
+    only_alpha(old);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+
+    for (int card = 1; card >= 0; --card) {
+        card_in = card;
+        ++lent;
+        s3_apps_start(&board, 50);
+        /* The next list still names it: it opens, and nothing is written. */
+        list[0] = (listed_t){next, SMALL, "alpha"};
+        list[1] = (listed_t){old, SMALL, "alpha"};
+        list_count = 2;
+        long before = programs + erases;
+        CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+        CHECK(pin_of(old, SMALL));
+        /* A list without it is a withdrawal: it does not open. Its bytes
+         * stay until the other version is there. */
+        list_count = 1;
+        for (int i = 0; i < 2; ++i) {
+            CHECK_EQ(open_app("alpha", &app), S3_APPS_FOREIGN);
+            CHECK(s3_apps_app(find("alpha"), "en").flash);
+        }
+        CHECK_EQ(programs + erases, before);
+        /* Taken back, it opens again. */
+        list_count = 2;
+        CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+        CHECK(pin_of(old, SMALL));
+    }
+
+    /* A version of nobody's from the card, of a size that is named, is copied
+     * to be checked. It does not stay. */
+    static _Alignas(4) uint8_t foreign[SMALL];
+    version(foreign, "alpha", "1.3.0", 0x13);
+    only_alpha(foreign);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_FOREIGN);
+    CHECK(!s3_apps_app(find("alpha"), "en").installed);
+    only_alpha(old);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    card_in = false;
+
+    /* A new system with no stored list and no card. Its table has the version
+     * that is installed between two others. */
+    static s3_known_t rows[3];
+    row(&rows[0], "alpha", next, SMALL);
+    row(&rows[1], "alpha", old, SMALL);
+    row(&rows[2], "alpha", older, SMALL);
+    s3_apps_board_t system = board;
+    system.known = rows;
+    system.known_count = 3;
+    list_count = 0;
+    ++lent;
+    s3_apps_start(&system, 50);
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(pin_of(old, SMALL));
+    /* With the newest alone it does not open, and stays all the same. */
+    system.known_count = 1;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_FOREIGN);
+    CHECK(s3_apps_app(find("alpha"), "en").flash);
+    /* But a copy that went bad goes. */
+    part[mapped_at - S3_APPS + CATALOG_SECTOR + 9] ^= 1;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_FOREIGN);
+    CHECK(find("alpha") < 0 || !s3_apps_app(find("alpha"), "en").installed);
+    ++lent;
+    s3_apps_start(&board, 50);
+}
+
 /* Bytes that came over USB, with no card. */
 static void installing(void)
 {
@@ -944,10 +1038,11 @@ int main(void)
     gate();
     opening();
     replaced();
+    superseded();
     installing();
     newest();
     portal();
     if (!test_failures)
-        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, installs and the Portal's changes\n");
+        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, superseded versions, installs and the Portal's changes\n");
     TEST_END();
 }

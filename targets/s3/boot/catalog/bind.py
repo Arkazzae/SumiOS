@@ -7,9 +7,11 @@ from pathlib import Path
 import struct
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "tools/apps"))
+sys.path[:0] = [str(Path(__file__).resolve().parents[4] / "tools" / name) for name in ("apps", "release")]
 from build import API, CODE, DATA, EXPORTS, HEADER, PAGE, ROOT, image, read_elf
+from apps_list import parse
 
+LIST = ROOT / "updates/sumios-apps.list"
 PAGES_MAX = 4  # Of one app, CATALOG_PAGES_MAX.
 # Names that two apps use for their own. Only a host program links them together.
 CLASHES = {"fishing": ("kinds",), "paint": ("kinds", "say"), "vpn": ("qr_bits", "qr_encode", "qr_room")}
@@ -45,15 +47,20 @@ def released(folder):
     return apps
 
 
-def known(apps, wanted=os.environ.get("S3_KNOWN", "1") != "0"):
-    """The rows of the gate's second source (gate.h). They name official
-    packages for as long as no signed list of them is published. Build with
-    S3_KNOWN=0 to leave them out: then only the signed list counts."""
+def known(apps, wanted=os.environ.get("S3_KNOWN", "1") != "0", published=LIST):
+    """The rows of the gate's second source (gate.h): the packages of this
+    build, and the app versions of the published list in the tree, so a new
+    system runs what devices installed before it. An id may have many rows.
+    A list that does not parse stops the build. Build with S3_KNOWN=0 to
+    leave them all out: then only the stored signed list counts."""
     if not wanted:
         return b""
-    return b"".join(struct.pack("<16s9I", name.encode(), len(raw),
-                                *struct.unpack(">8I", hashlib.sha256(raw).digest()))
-                    for name, raw in sorted(apps.items()))
+    rows = {(name, len(raw), hashlib.sha256(raw).hexdigest()) for name, raw in apps.items()}
+    if published.is_file():
+        rows |= {(name, size, sha) for kind, name, _, size, sha in parse(published.read_bytes())[1]
+                 if kind == "app"}
+    return b"".join(struct.pack("<16s9I", name.encode(), size, *struct.unpack(">8I", bytes.fromhex(sha)))
+                    for name, size, sha in sorted(rows))
 
 
 def table(rows):
