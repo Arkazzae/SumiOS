@@ -61,8 +61,9 @@ THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", 
           "btdm_controller_enable", "r_sch_prog_push", "bt_bb_v2_init_cmplx", "coex_core_init", "esp_supplicant_init",
           "wpa_sm_rx_eapol", "wpa_register"}
 # Espressif's Bluetooth controller, and what of ours starts it. The PHY library
-# has bt_ functions of its own: it tunes one transmitter for both.
-CONTROLLER = re.compile(r"^((btdm|r_btdm|esp_bt|esp_ble|esp_vhci|API_vhci|r_lld|r_llc|r_llm|r_sch|bt_bb_v2)_|(vb|vh|vw)_[a-z])")
+# has bt_ functions of its own: it tunes one transmitter for both. The rings, vh_
+# as well, serve either driver.
+CONTROLLER = re.compile(r"^((btdm|r_btdm|esp_bt|esp_ble|esp_vhci|API_vhci|r_lld|r_llc|r_llm|r_sch|bt_bb_v2)_|(vb|vw)_[a-z])")
 # These look at the switches, or test on the host what the system does with them on.
 MAY_SET = {f"targets/s3/tests/{n}" for n in ("vendor_quiet.py", "test_vendor_quiet.py", "test_vendor_across.c",
                                              "test_vendor_adc.c", "vendor_path_reg.h", "wifi_quiet.py", "ble_quiet.py")} | {

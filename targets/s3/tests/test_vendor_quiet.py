@@ -131,13 +131,13 @@ class Check(unittest.TestCase):
                      "btdm_controller_enable", "r_sch_prog_push"):
             self.assertEqual(len(quiet.product({"wifi_mac_start", name}, "0")), 1, name)
         self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, "0"), [])
-        wifi = quiet.HOLDS | {"s3_wifi_run", "bt_tx_gain_init", "bt_txpwr_freq", "ble_text"}
+        wifi = quiet.HOLDS | {"s3_wifi_run", "vh_push", "bt_tx_gain_init", "bt_txpwr_freq", "ble_text"}
         both = wifi | quiet.HOLDS_BLE | {"vh_poll", "vw_start", "r_lld_init"}
-        # The PHY library's own bt_ functions are no Bluetooth.
+        # The rings and the PHY library's own bt_ functions are no Bluetooth.
         self.assertEqual(quiet.product(wifi, "1"), [])
         self.assertEqual(quiet.product(both, "ble"), [])
         for name in ("btdm_controller_init", "esp_bt_controller_enable", "r_lld_init", "API_vhci_host_send_packet",
-                     "r_sch_prog_push", "bt_bb_v2_init_cmplx", "vb_task", "vh_poll", "vw_start"):
+                     "r_sch_prog_push", "bt_bb_v2_init_cmplx", "vb_task", "vw_start"):
             self.assertEqual(len(quiet.product(wifi | {name}, "1")), 1, name)
         for held, kinds in ((quiet.HOLDS, ("1", "ble")), (quiet.HOLDS_BLE, ("ble",))):
             for name in held:
