@@ -4,6 +4,8 @@
     python tools/release/apps_list.py --sequence 7
     python tools/release/apps_list.py --sequence 7 --key ~/keys/daily.pem
     python tools/release/apps_list.py --check build/apps/sumios-apps.list
+    python tools/release/apps_list.py --update updates/sumios-apps.list --key ~/keys/daily.pem
+    python tools/release/apps_list.py --published
 
 The list names every package version in sumios.json by its kind, id, version, size and SHA-256,
 one line each, sorted, under a header with a number that only grows. A device launches only the
@@ -13,8 +15,17 @@ docs/versioning.md. The same sumios.json and number always give the same bytes.
 With --key it also writes the signature, <list>.sig, as sign.py signs the update lists, and checks
 it with the public key in the source before it writes anything. The passphrase comes from
 SUMIOS_KEY_PASSPHRASE when it is set, or is asked for. Signing needs the Python package
-`cryptography`; making and checking the list needs Python alone. --check confirms that a list
-holds exactly the packages of sumios.json, whatever its number.
+`cryptography`; making and checking the list needs Python alone. A list is signed only if every
+file it names is in store/. --check confirms that a list holds exactly the packages of sumios.json,
+whatever its number.
+
+--update brings a signed list up to sumios.json, as the Apps list workflow does. The number is the
+one before plus 1, or 1 for the first list. If the packages are the same, it writes nothing. It
+refuses to replace a list that does not parse or whose signature is wrong.
+
+--published checks the list in updates/, with its signature, against every list committed there
+before: a number never goes down or names two lists. It does not compare the list with
+sumios.json, because only `main` signs. It needs `cryptography` and the whole git history.
 """
 
 import argparse
@@ -23,6 +34,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,6 +44,7 @@ from public_keys import SOURCE, source_keys  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 INDEX = ROOT / "sumios.json"
 OUT = ROOT / "build/apps/sumios-apps.list"
+PUBLISHED = "updates/sumios-apps.list"  # In the repository, where devices read it.
 TAG = "sumios-apps"
 FORMAT = 1
 SIGNATURE = 1  # The format byte of the signature, as in the update lists.
@@ -68,30 +81,33 @@ def checked(entries):
     return entries
 
 
-def from_index(path=INDEX, root=ROOT):
-    """Every package version in sumios.json. A package file that is there must match."""
+def confirm(root, file, size, sha, whole):
+    """Stops if a file of sumios.json is another one, or with `whole` if it is not in store/."""
+    path = root / file if file else None
+    if whole and not (file and re.fullmatch(r"store(/[A-Za-z0-9-][A-Za-z0-9.-]*)+", file)):
+        raise ValueError(f"{file} is not in store/")
+    if path and path.is_file():
+        data = path.read_bytes()
+        if len(data) != size or hashlib.sha256(data).hexdigest() != sha:
+            raise ValueError(f"{file} is not the file sumios.json describes")
+    elif whole:
+        raise ValueError(f"{file} is missing")
+
+
+def from_index(path=INDEX, root=ROOT, whole=False):
+    """Every package version in sumios.json. A package file that is there must match. With
+    `whole`, as for signing, every file must be there."""
     index = json.loads(Path(path).read_text())
     if index.get("format") != 1:
         raise ValueError(f"{path} is not of format 1")
     entries = []
     for app in index["apps"]:
         for v in app["versions"]:
-            entry = ("app", app["id"], v["version"], v["size"], v["sha256"])
-            package = root / v["file"] if v.get("file") else None
-            if package and package.is_file():
-                data = package.read_bytes()
-                if len(data) != v["size"] or hashlib.sha256(data).hexdigest() != v["sha256"]:
-                    raise ValueError(f"{v['file']} is not the package sumios.json describes")
-            entries.append(entry)
+            confirm(root, v.get("file"), v["size"], v["sha256"], whole)
+            entries.append(("app", app["id"], v["version"], v["size"], v["sha256"]))
             window = v.get("portal")
             if window:
-                extension = root / window["file"]
-                if extension.is_file():
-                    data = extension.read_bytes()
-                    if (len(data) != window["size"] or
-                            hashlib.sha256(data).hexdigest() != window["sha256"]):
-                        raise ValueError(f"{window['file']} is not the extension sumios.json "
-                                         "describes")
+                confirm(root, window["file"], window["size"], window["sha256"], whole)
                 entries.append(("portal", app["id"], v["version"], window["size"],
                                 window["sha256"]))
     return checked(entries)
@@ -190,7 +206,7 @@ def write(out, data, key=None, keys=None):
         if previous is not None and (previous > sequence or
                                      (previous == sequence and out.read_bytes() != data)):
             raise ValueError(f"{out} has number {previous}; use a higher one than that")
-    sig_path = out.with_name(out.name + ".sig")
+    sig_path = signature_of(out)
     sig = None
     if key is not None:
         keys = source_keys() if keys is None else keys
@@ -206,6 +222,85 @@ def write(out, data, key=None, keys=None):
     if sig_path.exists():
         sig_path.unlink()  # It signed other bytes or another number.
     return [out]
+
+
+def signature_of(path):
+    return path.with_name(path.name + ".sig")
+
+
+def current(path, keys):
+    """The number and entries of the signed list at `path`, or 0 and None if there is none yet.
+    Raises ValueError unless both files are there and right."""
+    sig = signature_of(path)
+    if not path.exists() and not sig.exists():
+        return 0, None
+    if not path.is_file() or not sig.is_file():
+        raise ValueError(f"{path} and its .sig are not both there")
+    data = path.read_bytes()
+    sequence, entries = parse(data)
+    if not verify(keys, data, sig.read_bytes()):
+        raise ValueError(f"the signature of {path} is not by a key in the source")
+    return sequence, entries
+
+
+def update(path, key, index=INDEX, root=ROOT, keys=None):
+    """Signs a list with the next number if sumios.json names other packages than the list at
+    `path`. Returns the files it wrote."""
+    path = Path(path)
+    keys = source_keys() if keys is None else keys
+    sequence, entries = current(path, keys)
+    wanted = from_index(index, root, whole=True)
+    if entries == wanted:
+        return []
+    return write(path, render(wanted, sequence + 1), key, keys)
+
+
+def git(root, *args):
+    run = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
+    if run.returncode:
+        raise ValueError(f"git {args[0]}: {run.stderr.decode(errors='replace').strip()}")
+    return run.stdout
+
+
+def committed(root, name=PUBLISHED):
+    """Every content that `name` had in the history of HEAD, merged branches included."""
+    found = set()
+    for commit in git(root, "rev-list", "--full-history", "HEAD", "--", name).decode().split():
+        if git(root, "ls-tree", commit, "--", name):  # Nothing where the commit removed it.
+            found.add(git(root, "show", f"{commit}:{name}"))
+    return found
+
+
+def numbers(root, name=PUBLISHED):
+    """Problems of the number of the list in the repository at `root` against those before it."""
+    path = root / name
+    earlier = committed(root, name)
+    if not path.exists():
+        return [f"{name} was removed, so the next list would start at 1 again"] if earlier else []
+    data = path.read_bytes()
+    sequence, _ = parse(data)
+    problems = []
+    for old in earlier - {data}:
+        try:
+            before, _ = parse(old)
+        except ValueError:
+            continue  # No device took it.
+        if before > sequence:
+            problems.append(f"the number is {sequence}, but there was a list {before} before")
+        elif before == sequence:
+            problems.append(f"another list had the number {sequence} before")
+    return sorted(problems)
+
+
+def published(root=ROOT, keys=None):
+    """Checks the list in the repository at `root`. Returns its number, 0 without a list."""
+    sequence, _ = current(root / PUBLISHED, source_keys() if keys is None else keys)
+    if git(root, "rev-parse", "--is-shallow-repository").strip() != b"false":
+        raise ValueError("this needs the whole history: git fetch --unshallow")
+    problems = numbers(root)
+    if problems:
+        raise ValueError("; ".join(problems))
+    return sequence
 
 
 def check(path, index=INDEX, root=ROOT):
@@ -228,6 +323,10 @@ def main(argv=None):
     parser.add_argument("--out", type=Path, default=OUT, help="where the list goes")
     parser.add_argument("--key", type=Path, help="the private key, from keys.py")
     parser.add_argument("--check", type=Path, metavar="LIST", help="compare a list with the index")
+    parser.add_argument("--update", type=Path, metavar="LIST",
+                        help="sign LIST again with the next number if the index changed")
+    parser.add_argument("--published", action="store_true",
+                        help=f"check {PUBLISHED} and its number against the git history")
     args = parser.parse_args(argv)
     root = args.index.resolve().parent
     try:
@@ -240,9 +339,22 @@ def main(argv=None):
             print(f"{args.check} names the {len(from_index(args.index, root))} packages of "
                   f"{args.index.name}.")
             return 0
+        if args.published:
+            sequence = published(root)
+            print(f"{PUBLISHED} is list {sequence}." if sequence else "No list is published yet.")
+            return 0
+        if args.update:
+            if args.key is None or args.sequence is not None:
+                parser.error("--update takes --key, and finds the number itself")
+            paths = update(args.update, args.key, args.index, root)
+            for path in paths:
+                print(path)
+            if not paths:
+                print(f"{args.update} names the packages of {args.index.name} already.")
+            return 0
         if args.sequence is None:
-            parser.error("give --sequence, or --check")
-        data = render(from_index(args.index, root), args.sequence)
+            parser.error("give --sequence, --update, --check or --published")
+        data = render(from_index(args.index, root, whole=args.key is not None), args.sequence)
         for path in write(args.out, data, args.key):
             print(path)
     except ValueError as error:

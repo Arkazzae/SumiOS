@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Tests of tools/release/apps_list.py. The signing tests make a key in a temporary folder and
-need the Python package `cryptography`; without it they are skipped."""
+"""Tests of tools/release/apps_list.py, and of the list in updates/ when there is one. The signing
+tests make a key in a temporary folder and need the Python package `cryptography`; without it they
+are skipped."""
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +22,10 @@ sys.path.insert(0, str(ROOT / "tools" / "release"))
 import apps_list  # noqa: E402
 
 CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
+LIST = apps_list.PUBLISHED
+# Git without the settings of this computer, and without the repository of a hook that runs this.
+CLEAN = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+CLEAN.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
 
 
 def quiet(argv):
@@ -177,6 +187,288 @@ class Signature(unittest.TestCase):
         self.assertEqual(quiet(["--sequence", "8", "--out", str(self.out), "--key", str(self.key)]),
                          1)
         self.assertFalse(self.out.exists())
+
+
+class Repository(unittest.TestCase):
+    """A small repository with two packages and `main` on a server, which is a folder."""
+
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.work = Path(work.name)
+        self.server, self.root = self.work / "server.git", self.work / "main"
+        self.git("init", "-q", "--bare", "-b", "main", self.server, at=self.work)
+        self.git("clone", "-q", self.server, self.root, at=self.work)
+        self.git("checkout", "-q", "-B", "main")
+        self.versions = {}
+        self.publish("level", "1.0.0")
+        self.publish("radio", "1.0.0", window=True)
+        self.commit("Publish two apps")
+        self.list = self.root / LIST
+
+    def git(self, *args, at=None):
+        run = subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                              *map(str, args)], cwd=at or self.root, env=CLEAN,
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout.strip()
+
+    def commit(self, message, at=None):
+        self.git("add", "-A", at=at)
+        self.git("commit", "-q", "--allow-empty", "-m", message, at=at)
+
+    def publish(self, ident, version, window=False, at=None):
+        """Writes a package and sumios.json, which has one version of each app."""
+        root = at or self.root
+
+        def file(name):
+            data = f"{ident} {version} {name}".encode()
+            path = root / f"store/{ident}/{version}.{name}"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            return {"file": str(path.relative_to(root)), "size": len(data),
+                    "sha256": hashlib.sha256(data).hexdigest()}
+        self.versions[ident] = {"version": version, **file("app"),
+                                **({"portal": file("portal")} if window else {})}
+        (root / "sumios.json").write_text(json.dumps({"format": 1, "apps": [
+            {"id": i, "versions": [v]} for i, v in sorted(self.versions.items())]}))
+
+    def entries(self):
+        return apps_list.from_index(self.root / "sumios.json", self.root)
+
+    def put(self, sequence, entries=None):
+        """An unsigned list, for the tests of the numbers."""
+        self.list.parent.mkdir(exist_ok=True)
+        self.list.write_bytes(apps_list.render(self.entries() if entries is None else entries,
+                                               sequence))
+
+
+class Numbers(Repository):
+    def problems(self):
+        return apps_list.numbers(self.root)
+
+    def test_none_and_first(self):
+        self.assertEqual(self.problems(), [])
+        self.put(1)
+        self.assertEqual(self.problems(), [])
+        self.commit("List 1")
+        self.assertEqual(self.problems(), [])
+
+    def test_never_lower_or_twice(self):
+        self.put(7)
+        self.commit("List 7")
+        for number, problem in ((6, "there was a list 7 before"), (7, "had the number 7"), (8, None)):
+            self.put(number, self.entries()[1:])
+            with self.subTest(number):
+                found = self.problems()
+                self.assertEqual(len(found), int(problem is not None), found)
+                if problem:
+                    self.assertIn(problem, found[0])
+        # Not only the list just before counts.
+        self.commit("List 8")
+        self.put(9)
+        self.commit("List 9")
+        self.put(8, self.entries()[1:])
+        self.assertEqual(len(self.problems()), 1)
+
+    def test_removed(self):
+        self.put(3)
+        self.commit("List 3")
+        self.list.unlink()
+        self.assertIn("was removed", self.problems()[0])
+        self.commit("Remove it")
+        self.assertIn("was removed", self.problems()[0])
+        self.put(1)
+        self.assertIn("a list 3 before", self.problems()[0])
+
+    def test_merge_that_takes_the_older_side(self):
+        self.put(5)
+        self.commit("List 5")
+        self.git("branch", "old")
+        self.put(6, self.entries()[1:])
+        self.commit("List 6")
+        self.git("checkout", "-q", "old")
+        self.commit("Something else")
+        # The result is the same as `old`, so plain `git log` would not look at `main` at all.
+        self.git("merge", "-q", "-s", "ours", "-m", "Merge main", "main")
+        self.assertIn("a list 6 before", self.problems()[0])
+
+    def test_an_earlier_list_that_does_not_parse(self):
+        self.list.parent.mkdir()
+        self.list.write_bytes(b"{}")
+        self.commit("Broken")
+        with self.assertRaises(ValueError):
+            self.problems()
+        self.put(1)
+        self.assertEqual(self.problems(), [])
+
+
+@unittest.skipUnless(CRYPTOGRAPHY, "needs the Python package cryptography")
+class Signed(Repository):
+    PASSPHRASE = "of this test"
+
+    def setUp(self):
+        super().setUp()
+        self.pem, self.point = self.make_key()
+        self.key = self.work / "test.pem"
+        self.key.write_text(self.pem)
+        os.environ["SUMIOS_KEY_PASSPHRASE"] = self.PASSPHRASE
+        self.addCleanup(os.environ.pop, "SUMIOS_KEY_PASSPHRASE", None)
+
+    def make_key(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        private = ec.generate_private_key(ec.SECP256R1())
+        pem = private.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.BestAvailableEncryption(self.PASSPHRASE.encode()))
+        return pem.decode(), private.public_key().public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+
+    def files(self):
+        return {p.name: p.read_bytes() for p in self.list.parent.glob("*")}
+
+
+class Update(Signed):
+    def update(self):
+        return apps_list.update(self.list, self.key, self.root / "sumios.json", self.root,
+                                [self.point])
+
+    def refused(self, reason):
+        before = self.files()
+        with self.assertRaisesRegex(ValueError, reason):
+            self.update()
+        self.assertEqual(self.files(), before)
+
+    def test_next_number_only_for_other_packages(self):
+        sig = apps_list.signature_of(self.list)
+        self.assertEqual(self.update(), [self.list, sig])
+        self.assertEqual(apps_list.current(self.list, [self.point]), (1, self.entries()))
+        before = self.files()
+        self.assertEqual(self.update(), [])
+        self.assertEqual(self.files(), before)
+        self.publish("level", "1.1.0")
+        self.assertEqual(self.update(), [self.list, sig])
+        self.assertEqual(apps_list.current(self.list, [self.point]), (2, self.entries()))
+        del self.versions["radio"]  # Withdrawn.
+        self.publish("level", "1.1.0")
+        self.update()
+        sequence, entries = apps_list.current(self.list, [self.point])
+        self.assertEqual((sequence, len(entries)), (3, 1))
+
+    def test_every_file_must_be_there_and_right(self):
+        self.update()
+        self.publish("level", "1.1.0")
+        for name in ("store/level/1.1.0.app", "store/radio/1.0.0.portal"):
+            path = self.root / name
+            data = path.read_bytes()
+            path.unlink()
+            with self.subTest(name):
+                self.refused("is missing")
+                path.write_bytes(data[:-1] + b"?")
+                self.refused("is not the file sumios.json describes")
+            path.write_bytes(data)
+        self.assertEqual(len(self.update()), 2)
+
+    def test_only_files_in_store(self):
+        path = self.root / "store/level/1.0.0.app"
+        shutil.copy(path, self.root / "level.app")
+        for name in ("level.app", "store/../level.app", str(path), "https://example.com/level.app",
+                     None):
+            self.versions["level"]["file"] = name
+            (self.root / "sumios.json").write_text(json.dumps({"format": 1, "apps": [
+                {"id": "level", "versions": [self.versions["level"]]}]}))
+            with self.subTest(name):
+                self.refused("is not in store/")
+
+    def test_a_list_that_is_not_right_stays(self):
+        self.update()
+        self.publish("level", "1.1.0")
+        sig = apps_list.signature_of(self.list)
+        text, signature = self.list.read_bytes(), sig.read_bytes()
+        self.list.write_bytes(b"{}")
+        self.refused("does not start with")
+        self.list.write_bytes(text.replace(b" 1 1\n", b" 1 9\n", 1))
+        self.refused("is not by a key in the source")
+        self.list.write_bytes(text)
+        sig.write_bytes(signature[:-1] + bytes([signature[-1] ^ 1]))
+        self.refused("is not by a key in the source")
+        sig.unlink()
+        self.refused("not both there")
+        sig.write_bytes(signature)
+        self.list.unlink()
+        self.refused("not both there")
+        self.list.write_bytes(text)
+        self.assertEqual(len(self.update()), 2)
+
+    def test_a_wrong_signature_counts_without_a_change(self):
+        self.update()
+        sig = apps_list.signature_of(self.list)
+        sig.write_bytes(sig.read_bytes()[:-1])
+        self.refused("is not by a key in the source")
+
+    def test_foreign_key(self):
+        self.key.write_text(self.make_key()[0])
+        self.refused("devices would refuse it")
+        self.assertFalse(self.list.exists())
+
+    def test_options(self):
+        index = ["--index", str(self.root / "sumios.json")]
+        for bad in (["--update", str(self.list)],
+                    ["--update", str(self.list), "--key", str(self.key), "--sequence", "4"], []):
+            with self.subTest(bad), self.assertRaises(SystemExit):
+                quiet(index + bad)
+        # Signing by hand wants every file too. Making a list without a key does not.
+        (self.root / "store/level/1.0.0.app").unlink()
+        out = ["--sequence", "4", "--out", str(self.work / "x.list")]
+        self.assertEqual(quiet(index + out), 0)
+        with unittest.mock.patch.object(apps_list, "source_keys", lambda: [self.point]):
+            self.assertEqual(quiet(index + out + ["--key", str(self.key)]), 1)
+            self.publish("level", "1.0.0")
+            self.assertEqual(quiet(index + out + ["--key", str(self.key)]), 0)
+
+    def test_published(self):
+        def number(root=self.root):
+            return apps_list.published(root, [self.point])
+        self.assertEqual(number(), 0)
+        self.update()
+        self.commit("List 1")
+        self.assertEqual(number(), 1)
+        self.publish("level", "1.1.0")  # A pull request does not have to bring a new list.
+        self.commit("Publish an app")
+        self.assertEqual(number(), 1)
+        first = self.files()
+        self.update()
+        self.commit("List 2")
+        self.assertEqual(number(), 2)
+        self.git("push", "-q", "origin", "main")
+        self.git("clone", "-q", "--depth", "1", self.server.as_uri(), self.work / "shallow")
+        with self.assertRaisesRegex(ValueError, "whole history"):
+            number(self.work / "shallow")
+        with self.assertRaisesRegex(ValueError, "not by a key"):
+            apps_list.published(self.root, [self.make_key()[1]])
+        for name, data in first.items():  # An old list with its good signature.
+            (self.list.parent / name).write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "a list 2 before"):
+            number()
+
+
+class InTheRepository(unittest.TestCase):
+    """The list in updates/, if there is one. That it names the newest packages is not demanded:
+    only `main` signs, after the change to sumios.json is there."""
+
+    def test_list(self):
+        path = ROOT / LIST
+        if path.exists() or apps_list.signature_of(path).exists():
+            apps_list.parse(path.read_bytes())
+            self.assertEqual(len(apps_list.signature_of(path).read_bytes()), 66)
+            if CRYPTOGRAPHY:
+                apps_list.current(path, apps_list.source_keys())
+
+    @unittest.skipUnless((ROOT / ".git").exists() and shutil.which("git"), "needs git")
+    def test_number(self):
+        # A shallow copy has fewer lists to compare with. firmware.yml has them all.
+        self.assertEqual(apps_list.numbers(ROOT), [])
 
 
 if __name__ == "__main__":
