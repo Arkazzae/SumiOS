@@ -1,4 +1,4 @@
-/* The ROM's Bluetooth variables before a start (vendor/data.c), in a model of
+/* The ROM's radio variables before a start (vendor/data.c), in a model of
  * its last 4 KB of RAM. The libraries' own part needs a linker script: the
  * lab's CPU model runs it. */
 #include <stdint.h>
@@ -15,7 +15,7 @@ const uint8_t vendor_data_load[4];
 
 enum { RAM = 0x3fcef000 };
 /* Where the ROM has the first values: behind its code, with nothing but data. */
-enum { OPTIONS = 0x400577a8, OLDER = 0x40057d28, END = 0x40060000 };
+enum { OPTIONS = 0x400577a8, OLDER = 0x40057d28, COEXIST = 0x40057d34, PHY = 0x40057e98, END = 0x40060000 };
 static const uint32_t OTHERS = 0xa5a5a5a5;
 static uint32_t ram[1024], source;
 
@@ -47,14 +47,22 @@ int main(void)
     CHECK_EQ(now(0x3fcefa10), OPTIONS + 184);
     CHECK_EQ(now(0x3fcef174), OLDER);
     CHECK_EQ(now(0x3fcef17c), OLDER + 8);
-    /* Next to them: the UART's, coexistence's, Wi-Fi's and USB's. */
+    CHECK_EQ(now(0x3fcef1a4), COEXIST);     /* and those of Wi-Fi and the PHY */
+    CHECK_EQ(now(0x3fcef304), COEXIST + 0x160);
+    CHECK_EQ(now(0x3fcef308), 0);           /* our_instances_ptr */
+    CHECK_EQ(now(0x3fcef3d0), 0);
+    CHECK_EQ(now(0x3fcef3d4), PHY);         /* rom_phyFuns */
+    CHECK_EQ(now(0x3fcef668), PHY + 0x294);
+    CHECK_EQ(now(0x3fcef81c), 0);           /* phy_param_rom */
+    CHECK_EQ(now(0x3fcef954), 0);
+    /* Next to them: the UART's, the flash's and newlib's, and USB's. */
     CHECK_EQ(now(0x3fcef170), OTHERS);
-    CHECK_EQ(now(0x3fcef1a4), OTHERS);
-    CHECK_EQ(now(0x3fcef954), OTHERS);
+    CHECK_EQ(now(0x3fcef66c), OTHERS);
+    CHECK_EQ(now(0x3fcef818), OTHERS);
     CHECK_EQ(now(0x3fceffac), OTHERS);
     unsigned touched = 0;
     for (unsigned i = 0; i < 1024; ++i)
         touched += ram[i] != OTHERS;
-    CHECK_EQ(4 * touched, 12 + 36 + 188 + 1432);
+    CHECK_EQ(4 * touched, 12 + 36 + 356 + 204 + 664 + 316 + 188 + 1432);
     TEST_END();
 }
