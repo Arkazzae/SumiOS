@@ -1,6 +1,7 @@
 /* The launcher with 0 to 200 apps, the Games and Store tiles, and lists that change under the
  * launcher, the group and search, against a slow model of what they should show. */
 #include <ctype.h>
+#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -773,9 +774,11 @@ static void styles(void)
 static void slide(void)
 {
     static const char *const ids[] = {
-        "calculator", "calendar", "clock", "files", "fishing", "level",
-        "metronome", "notes", "paint", "qr", "radio", "reader",
-        "snake", "terminal", "weather", "@games", "@store", "@settings",
+        "calculator", "calendar", "chat", "clock", "docker", "files", "fishing",
+        "ftp", "github", "keyboard", "level", "mail", "metronome", "music",
+        "nami", "news", "notes", "paint", "passwords", "qr", "radio", "reader",
+        "recorder", "remote", "snake", "spectrum", "ssh", "synth", "terminal",
+        "tuner", "vpn", "weather", "@games", "@store", "@settings",
     };
     gfx_surface_t s;
     gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
@@ -797,6 +800,43 @@ static void slide(void)
     }
 }
 
+/* Every app in apps/ has colour artwork under the ID in its app.json. */
+static void catalog(void)
+{
+    DIR *apps = opendir("apps");
+    CHECK(apps);
+    if (!apps)
+        return;
+    gfx_surface_t s;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    int count = 0;
+    for (struct dirent *e; (e = readdir(apps));) {
+        char path[300], text[256], id[32];
+        snprintf(path, sizeof path, "apps/%s/app.json", e->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            continue;
+        size_t n = fread(text, 1, sizeof text - 1, f);
+        fclose(f);
+        text[n] = 0;
+        const char *at = strstr(text, "\"id\"");
+        bool named = at && sscanf(at, "\"id\" : \"%31[^\"]", id) == 1;
+        CHECK(named);
+        if (!named)
+            continue;
+        count++;
+        ui_launcher_t row = {.tiles = {[3] = {"App", &gfx_icon_clock}}, .color_ids = {[3] = id}};
+        gfx_scene_t scene = {.white = layer};
+        gfx_clear(&s, 0);
+        ui_launcher_scene(&s, &row, &scene);
+        if (scene.sprite_count != 1)
+            printf("%s: no components/ui/icons/%s.svg in sprites.h\n", path, id);
+        CHECK_EQ(scene.sprite_count, 1);
+    }
+    closedir(apps);
+    CHECK(count >= 32);
+}
+
 static void leave_light(void)
 {
     shell_t sh;
@@ -816,6 +856,7 @@ int main(void)
 {
     styles();
     slide();
+    catalog();
     leave_light();
     rows();
     games();
