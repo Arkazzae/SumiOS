@@ -1,7 +1,8 @@
-/* The accounts of apps for the Portal: the seven services of
- * components/system/src/direct and every installed official app with a
- * `network` section. net/http.c calls this for a paired session. A build
- * without services has the refusals of offline.c.
+/* The accounts of apps for the Portal and the form on the device: the seven
+ * services of components/system/src/direct and every installed official app
+ * with a `network` section. net/http.c calls this for a paired session and
+ * account.c for its form. A build without services has the refusals of
+ * offline.c.
  *
  * Both calls work only in the caller's memory, never park and leave
  * nothing there but the answer. A secret never is in an answer. The
@@ -33,11 +34,20 @@ int settings_apps(uint8_t *memory, size_t room, size_t at);
  *                         "agreed", "changed", "new" or "broken"
  *   agree\ndigest\nlines  the owner's word on the section with this
  *                         digest, and what was typed: "name=value"
+ *   fields                what the device's form needs of `access`, as
+ *                         lines: the digest, "broken" or nothing, then
+ *                         "name=value", or "name*" for a value kept
+ *   fill\ndigest\nlines   what was typed, as with `agree` but without the
+ *                         owner's word on the servers
  *   withdraw              takes the permission back from an official app or
  *                         an agreed one. What was typed stays
  *   forget                removes the app's account and the owner's word.
  *                         What was taken back stays so */
 int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *json);
+
+/* The name of the first of these fields that the service would refuse, or
+ * NULL: also for an app that is no service. */
+const char *settings_fault(const char *id, const char *const names[], const char *const values[], unsigned count);
 
 /* For the app with this id, when it is about to go. Whether the card has
  * an account of it, read in RULES_ACCOUNT bytes that come back clear. The

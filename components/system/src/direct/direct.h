@@ -30,6 +30,7 @@ typedef struct channel stream_t;
 bool direct_app(const char *id);
 int direct_run(direct_t *d);
 const char *get_field(const profile_t *p, const char *name);
+const char *direct_fault(const char *id, const profile_t *p);
 static inline bool eq(const char *a, const char *b)
 {
     return a && b && !strcmp(a, b);
