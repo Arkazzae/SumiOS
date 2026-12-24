@@ -21,6 +21,9 @@
 #include "svc/vpn.h"
 #include "sumios/app.h"
 #include "wifi/system.h"
+#ifdef S3_BLE
+#include "ble/system.h"
+#endif
 
 _Static_assert(S3_ARENA_STATE <= UINT16_MAX, "the size of the state is kept in 16 bits");
 _Static_assert((int)S3_ARENA_STATE == (int)OS_STATE_MAX, "the state that an app may ask for");
@@ -42,11 +45,24 @@ static size_t whole(void)
     return (size_t)((uintptr_t)ram_arena_end - (uintptr_t)ram_arena);
 }
 
+/* Off the air at once, and their memory free. */
+static bool radios_close(void)
+{
+#ifdef S3_BLE
+    if (!s3_ble_close(S3_BLE_FOR_ARENA))
+        return false;
+#endif
+    return s3_wifi_close(S3_WIFI_FOR_ARENA);
+}
+
 /* The others may start again. */
 static void let_go(void)
 {
     a.step = NOT_TAKEN;
     s3_wifi_open(S3_WIFI_FOR_ARENA);
+#ifdef S3_BLE
+    s3_ble_open(S3_BLE_FOR_ARENA);
+#endif
     svc_vpn_resume(); /* also ends the hold on the tasks */
     s3_play_refuse(false);
 }
@@ -58,7 +74,7 @@ static bool quiet(void)
         return false;
     svc_room_stats_t room = svc_room_stats();
     return !room.used && !room.waiting && !room.leases && !room.lent && !svc_stack_busy() &&
-           s3_wifi_close(S3_WIFI_FOR_ARENA);
+           radios_close();
 }
 
 s3_arena_t s3_arena_take(uint32_t now, size_t state)
@@ -83,7 +99,7 @@ s3_arena_t s3_arena_take(uint32_t now, size_t state)
         svc_stack_drop();
         a.step = WIFI;
     }
-    if (a.step == WIFI && s3_wifi_close(S3_WIFI_FOR_ARENA))
+    if (a.step == WIFI && radios_close())
         a.step = PAGE;
     /* The recall, and the library and the home frame read their data again. */
     if (a.step == PAGE && s3_app_buffer(OS_APP_PAGE))

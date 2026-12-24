@@ -4,6 +4,8 @@
 
 SumiOS łączy się z sieciami 2,4 GHz: otwartymi oraz z hasłem WPA2 lub WPA3. Nie łączy się z sieciami 5 GHz, z sieciami, które pytają o nazwę użytkownika, ani ze starymi WEP i WPA. Nie otworzy też strony logowania, jaką mają na przykład hotele.
 
+Sterownik Wi-Fi pochodzi od firmy Espressif, producenta układu, i ma zamknięty kod. Poza nim i sterownikiem [Bluetooth](bluetooth.md) cały SumiOS jest otwarty.
+
 ## Połącz się z siecią
 
 Przy pierwszym uruchomieniu wybór sieci jest zaraz po języku. **Dalej bez Wi-Fi** go pomija. Później:
@@ -28,4 +30,4 @@ Gdy **Ustawienia → Czas → Ustaw automatycznie** jest włączone, godzina prz
 
 ## Czego jeszcze nie ma
 
-Bluetooth, instalowania apek z internetu na urządzeniu i Portalu przez Wi-Fi. [Portal USB](usb.md#pliki-z-przeglądarki) działa bez Wi-Fi.
+Instalowania apek z internetu na urządzeniu i Portalu przez Wi-Fi. [Portal USB](usb.md#pliki-z-przeglądarki) działa bez Wi-Fi.

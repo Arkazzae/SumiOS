@@ -61,6 +61,11 @@ static void finish(docker_t *a)
     memcpy(a->data, a->reply, n + 1);
     split(a->data, a->rows, count, 4);
 }
+static void open_host(docker_t *a)
+{
+    a->count = a->selected = 0;
+    request(a, LIST);
+}
 static void open_app(void *app, int64_t now)
 {
     (void)now;
@@ -90,10 +95,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (h->screen == HOSTS) {
         if (!hosts_key(h, c))
             return false;
-        if (h->screen == HOME) {
-            a->count = a->selected = 0;
-            request(a, LIST);
-        }
+        if (h->screen == HOME)
+            open_host(a);
     } else if (c == OS_KEY_ESC)
         h->screen = h->screen == HOME ? HOSTS : h->screen == ACTIONS ? HOME : ACTIONS;
     else if (h->screen == HOME) {
@@ -131,7 +134,9 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     hosts_t *h = &a->h;
     if (h->screen == HOSTS)
         hosts_view(h, s, "Docker");
-    else {
+    if (only_host(h))
+        open_host(a);
+    if (h->screen != HOSTS) {
         if (h->status == OS_PENDING)
             finish(a);
         clear(s, BG);

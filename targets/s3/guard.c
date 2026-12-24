@@ -19,6 +19,13 @@
 #if S3_WIFI_TX
 #include "radio/silence.h"
 #endif
+#include "vendor/on.h"
+#if S3_VENDOR_ON
+#include "vendor/port_s3.h"
+#endif
+#if S3_BLE_TX
+#include "ble/silence.h"
+#endif
 
 #define REG(a) (*(volatile uint32_t *)(a))
 #define RTC_OPTIONS REG(0x60008000)
@@ -116,6 +123,14 @@ static inline __attribute__((always_inline)) void off_the_air(void)
 {
 #if S3_WIFI_TX
     s3_wifi_silence(S3_SYSCON);
+#endif
+#if S3_VENDOR_ON
+    /* CPU1 first: its driver would take the modem out of its reset again. */
+    vp_stop();
+    REG(0x60026018) |= 0x2a1f; /* SYSCON_WIFI_RST_EN, as in vendor/across.c */
+#endif
+#if S3_BLE_TX
+    s3_ble_silence(S3_SYSCON);
 #endif
 }
 

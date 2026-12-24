@@ -239,6 +239,9 @@ void editor_link(shell_t *sh)
             done(sh);
         } else if (link->wifi.state == LINK_FAILED) {
             sh->joining = (uint8_t)(JOIN_FAILED + link->wifi.reason);
+#if S3_VENDOR_ON
+            sh->refused = link->wifi.code;
+#endif
         }
     } else if (sh->edit == EDIT_PAIRING) {
         /* Pairing ends with a device or with Esc on the other one. A failure stays to be read. */
@@ -258,6 +261,15 @@ text_t wifi_why(uint8_t reason)
         [LINK_NOT_STARTED] = TEXT_NOT_STARTED,   [LINK_RADIO_BUSY] = TEXT_RADIO_BUSY,
         [LINK_SLOW_CLOCK] = TEXT_SLOW_CLOCK,
     };
+#if S3_VENDOR_ON
+    /* Texts past the 255th do not fit the table. */
+    if (reason == LINK_WEAK)
+        return TEXT_WEAK_SIGNAL;
+    if (reason == LINK_DOUBT)
+        return TEXT_WRONG_OR_WEAK;
+    if (reason == LINK_REFUSED)
+        return TEXT_OUT_OF_REACH; /* With its number in lines(). */
+#endif
     return (text_t)reasons[reason < sizeof reasons ? reason : LINK_NOT_STARTED];
 }
 
@@ -270,6 +282,16 @@ static void lines(const shell_t *sh, ui_field_t *f)
         f->note = say(sh, TEXT_ESC_STOPS);
     } else if (sh->joining) {
         f->line = say(sh, wifi_why((uint8_t)reason));
+#if S3_VENDOR_ON
+        static char why[64]; /* Until the field is drawn. */
+        if (reason == LINK_REFUSED) {
+            /* IEEE 802.11, table 9-49: 5 is that it has as many stations as it can take. */
+            f->line = (sh->refused == 5 ? text_router_busy : text_router_refused)(
+                sh->settings.language, why, sizeof why, sh->refused);
+        }
+        if (reason == LINK_DOUBT)
+            reason = LINK_WRONG_PASSWORD; /* The next step is the same. */
+#endif
         f->note = say(sh, reason == LINK_WRONG_PASSWORD ? TEXT_FIX_IT :
                           reason == LINK_SLOW_CLOCK ? TEXT_ESC_TO_LIST : TEXT_TRY_AGAIN);
         f->alert = true;

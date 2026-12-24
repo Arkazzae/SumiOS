@@ -1,5 +1,6 @@
 #pragma once
 #include "clock.h"
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifndef S3_COLD_BOOT
@@ -18,6 +19,14 @@ static inline void s3_ram_progress(void)
         rtc[0xb4 / 4] = swd | (1u << 29);
         rtc[0xb8 / 4] = 0;
     }
+}
+#endif
+
+#if S3_VENDOR_ON
+/* False while the host has not read the last packet, or there is none. */
+static inline bool usb_free(void)
+{
+    return *(volatile uint32_t *)0x60038004 & 2;
 }
 #endif
 

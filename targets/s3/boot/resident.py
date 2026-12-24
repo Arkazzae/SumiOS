@@ -42,6 +42,8 @@ def objects(file):
     for a source that a link names."""
     if file.startswith("libgcc:"):
         return ["*libgcc.a:" + file.partition(":")[2]]
+    if file.endswith(".a"):
+        return [f"*/{file}:"]
     named = [f"*-{file}.o", f"*/{file.removesuffix('.c')}.o"]
     return named + ["*cc??????.o"] if file in BY_NAME else named
 
@@ -101,8 +103,9 @@ def missing(listed, text, place=None):
         if file.startswith("libgcc:"):
             hits = [at for _, at, obj in found if obj.endswith(f"libgcc.a({file.partition(':')[2]})")]
         else:
+            # The map has the member of a library behind its name.
             hits = [at for section, at, obj in found
-                    if any(fnmatch.fnmatchcase(obj, p) for p in objects(file)) and
+                    if any(fnmatch.fnmatchcase(obj, p.replace(".a:", ".a(*)")) for p in objects(file)) and
                     any(fnmatch.fnmatchcase(section, p) for p in sections(name))]
         what = f"{file}: {name or 'the member'}"
         if not hits:

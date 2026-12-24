@@ -24,7 +24,11 @@ enum {
     S3_WIFI_FOR_SLEEP = 2, /* a sleep in which the radio loses its clock */
 };
 
+#if S3_VENDOR_ON
+enum { S3_WIFI_LINE = 64 }; /* one packet of the USB port, and its end */
+#else
 enum { S3_WIFI_LINE = 80 }; /* bytes for s3_wifi_line */
+#endif
 
 /* Read the switches and the known networks. The radio stays off. `port` is
  * NULL for the chip itself. Of a model's port the hooks for registers,
@@ -34,6 +38,13 @@ void s3_wifi_system_start(const s3_radio_port_t *port, link_t *links, uint32_t n
 /* One turn, as s3_task_t wants it, and its arming after every pass. */
 void s3_wifi_system_run(void *context, uint32_t now);
 void s3_wifi_system_arm(s3_task_t *task, uint32_t now);
+
+#if S3_VENDOR_BLE
+/* The part of the memory that a closed driver has, lent to Bluetooth's
+ * controller while Bluetooth owns the PHY (radio/owner.h). NULL at any other
+ * time. The controller leaves it empty, before the PHY goes back. */
+uint8_t *s3_wifi_driver_memory(size_t *size);
+#endif
 
 /* Forward every request of the shell. False for one that is not about
  * Wi-Fi, on a fiber, and while the rows are hidden. The password is wiped
@@ -48,15 +59,19 @@ void s3_wifi_dark(bool dark);
 
 /* Turn the radio off and give its memory away until s3_wifi_open. True
  * when that is done: the radio is off, the memory is zero and free. False
- * on a fiber: ask again after a turn. */
+ * on a fiber, and for the 0.6 seconds that the closed driver has to say
+ * goodbye: ask again after a turn. */
 bool s3_wifi_close(unsigned who);
 void s3_wifi_open(unsigned who);
 
 /* The station's own address, for a page on the device that tells it. */
 const uint8_t *s3_wifi_address(void);
+#if !S3_VENDOR_ON
 /* The last start in numbers, for a status page. */
 const s3_radio_facts_t *s3_wifi_radio_facts(void);
+#endif
 /* True once after a start that failed or was not clean, with a line for
  * the log: the link_reason_t plus one, 0 if it runs, then the numbers of
- * s3_radio_facts_t. It holds no name and no address. */
+ * s3_radio_facts_t. It holds no name and no address. With the closed driver
+ * the next line of vendor/log.h, whenever one waits. */
 bool s3_wifi_line(char line[S3_WIFI_LINE]);

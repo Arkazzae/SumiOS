@@ -44,7 +44,39 @@ int main(void)
     stage_reply_text("");
     press(OS_KEY_ENTER);
     CHECK(!strcmp(stage_request(NULL, NULL), "1\t0"));
+    /* The row below the servers opens the system's form, and says where
+     * else it is on a system without one. */
+    const char *action;
+    press(OS_KEY_DOWN);
+    stage_reply_text("Dom\tNavidrome");
+    press(OS_KEY_ENTER);
+    stage_request(&action, NULL);
+    CHECK(!strcmp(action, "settings"));
+    press(OS_KEY_ENTER);
+    stage_request(&action, NULL);
+    CHECK(!strcmp(action, "servers"));
+    press('x');
+    stage_account_form(true);
+    press(OS_KEY_DOWN);
+    press(OS_KEY_ENTER);
+    press('r');
+    stage_request(&action, NULL);
+    CHECK(!strcmp(action, "servers"));
     stage_close();
+    /* The only server opens at once, but not again after Esc. */
+    stage_services(true);
+    stage_reply_text("Dom\tNavidrome");
+    stage_open(&app_nami);
+    CHECK(!strcmp(stage_request(&action, NULL), "0\t0") && !strcmp(action, "albums"));
+    stage_reply(NULL, OS_DENIED);
+    stage_wait(200);
+    press('r');
+    stage_reply_text("Dom\tNavidrome");
+    stage_wait(200);
+    stage_request(&action, NULL);
+    CHECK(!strcmp(action, "servers"));
+    stage_close();
+    stage_services(false);
     stage_open(&app_nami);
     press(OS_KEY_ESC);
     CHECK(!stage_is_open());

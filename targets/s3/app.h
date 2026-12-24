@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app_account.h"
 #include "gfx/surface.h"
 #include "sumios/system.h"
 #include "sumios/key.h"
@@ -57,5 +58,6 @@ uint8_t *s3_app_buffer(unsigned size);
 /* Room for a package to install, clear of the library's state, or NULL. */
 uint8_t *s3_app_staging(unsigned size);
 const char *s3_app_id(void);
+const char *s3_app_name(void); /* In the owner's language. */
 bool s3_app_game(void); /* The open app is a game, by its package. */
 #endif

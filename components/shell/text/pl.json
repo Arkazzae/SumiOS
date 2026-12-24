@@ -143,7 +143,7 @@
   "card_app_gone": "{{name}}: brak pliku",
   "card_app_gone_body": "Plik na karcie usunięto albo jest uszkodzony.",
   "card_app_full": "{{name}}: brak miejsca",
-  "card_app_full_body": "Żadna apka w urządzeniu nie zwolni dla niej miejsca. Usuń którąś w sklepie.",
+  "card_app_full_body": "Żadna apka w urządzeniu nie zwolni dla niej miejsca. Usuń którąś w Portalu USB.",
   "card_app_wait": "Chwileczkę",
   "card_app_wait_body": "System jest zajęty. Otwórz {{name}} za chwilę.",
   "ok": "OK",
@@ -446,5 +446,6 @@
   "city_vladivostok": "Władywostok",
   "city_noumea": "Numea",
   "city_kiritimati": "Kiritimati",
-  "city_samoa": "Samoa"
+  "city_samoa": "Samoa",
+  "accounts": "Konta aplikacji"
 }

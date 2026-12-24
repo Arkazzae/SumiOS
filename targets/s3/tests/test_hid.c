@@ -14,6 +14,26 @@ static bool tilt;
 const char *s3_app_id(void) { return app; }
 static unsigned denied;
 void s3_app_deny(void) { ++denied; }
+#ifdef S3_BLE
+/* Built twice: here Bluetooth answers for OS_HID_BLE, ble/system.c. */
+#include "../ble/system.h"
+static struct {
+    bool allowed, used, online;
+    unsigned sent;
+} ble;
+bool s3_ble_use(bool on) { return ble.used = on && ble.allowed; }
+void s3_ble_use_state(os_hid_t *out)
+{
+    *out = (os_hid_t){.online = ble.used && ble.online, .failed = !ble.used, .code = -1};
+}
+bool s3_ble_use_send(unsigned report, const uint8_t *data, size_t size)
+{
+    bool sent = ble.used && ble.online && size == (report == 1 ? 8 : 4);
+    CHECK(data);
+    ble.sent += sent;
+    return sent;
+}
+#endif
 bool os_tilt(os_tilt_t *sample) { *sample = (os_tilt_t){0}; return tilt; }
 
 static void tick(void)
@@ -259,12 +279,45 @@ static void rotation(void)
     CHECK(os_turn(v) && v[0] == 1100 && v[1] == 0 && v[2] == -550);
 }
 
-static void finish(void)
+static void finish_usb(void)
 {
     for (unsigned i = 0; i < 65 && s3_hid_pending(); ++i)
         tick();
-    CHECK(!s3_hid_pending() && !online() && usb_model_restored());
+    CHECK(!s3_hid_pending() && usb_model_restored());
 }
+
+static void finish(void)
+{
+    finish_usb();
+    CHECK(!online());
+}
+
+#ifdef S3_BLE
+/* One way at a time, and only for the Keyboard app. */
+static void bluetooth(void)
+{
+    static const uint8_t keys[8] = {0, 0, 4};
+    usb_model_init();
+    CHECK(!os_hid(OS_HID_BLE)); /* switched off in Settings */
+    ble.allowed = ble.online = true;
+    CHECK(!online());
+    CHECK(os_hid(OS_HID_BLE) && online() && !s3_hid_pending());
+    CHECK(os_hid_send(1, keys, 8) && os_hid_send(2, keys, 4) && ble.sent == 2);
+    CHECK(!os_hid_send(3, keys, 2) && !os_hid_send(1, NULL, 8));
+    app = "notes";
+    CHECK(!online() && !os_hid_send(1, keys, 8) && !os_hid(OS_HID_BLE) && ble.sent == 2);
+    app = "keyboard";
+    CHECK(os_hid(OS_HID_USB) && !ble.used && s3_hid_pending() && !online());
+    CHECK(!os_hid_send(1, keys, 8) && ble.sent == 2);
+    CHECK(os_hid(OS_HID_BLE) && ble.used && online());
+    finish_usb();
+    CHECK(online()); /* the port's end is not Bluetooth's */
+    s3_hid_close();
+    CHECK(!ble.used && !online());
+    os_hid(OS_HID_BLE);
+    CHECK(os_hid(OS_HID_OFF) && !ble.used);
+}
+#endif
 
 int main(void)
 {
@@ -306,5 +359,8 @@ int main(void)
     usb_model_event(1 << 12);
     tick();
     finish();
+#ifdef S3_BLE
+    bluetooth();
+#endif
     TEST_END();
 }

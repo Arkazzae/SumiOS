@@ -1,0 +1,30 @@
+# What of this folder stays in internal RAM. The rest runs from flash. The form
+# is that of boot/resident.list, and boot/resident.py reads both.
+#
+# ramcheck.py fails when anything of ours here reaches flash.
+
+# What Espressif's libraries say has to be there, their interrupt handler among
+# it. They have sections .phyiram and .coexiram too, of functions that are not
+# linked here.
+lib*.a: .iram1 .iram1.*
+
+# CPU1's vectors, the way into an interrupt and out of it, the faults, and the
+# answer to vp_ask(). A fault or that question may come while the flash is off.
+port_s3.S: .vendor_vectors
+port_s3.c: vp_dispatch vp_main vk_port_broken
+kernel.c: vk_alarm vk_switch settle best next_alarm wake put release forget
+
+# CPU1 stands here while the flash changes.
+across.c: vx_stand
+
+# CPU0 calls these around a change of the flash. What it calls there must not
+# lie in flash, although the caches are still on.
+across.c: vx_hold vx_release vx_cpu1 vx_converters most
+port_s3.c: vp_stop
+
+# The kernel, but for what runs only at a start, an end or when CPU0 looks. All
+# of the driver's work goes through it, much of it with interrupts masked.
+kernel.c: vk_enter vk_leave vk_now vk_send vk_receive vk_lock vk_unlock vk_sleep vk_yield
+kernel.c: vk_events_set vk_events_clear vk_events_wait vk_timer_arm vk_timer_stop
+kernel.c: may_wait wait waiter copy changed now retime link_timer unlink_timer before
+port_s3.c: vk_port_mask vk_port_unmask vk_port_inside vk_port_pend vk_port_cycles vk_port_alarm vk_port_idle

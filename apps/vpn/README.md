@@ -1,7 +1,7 @@
 # VPN 1.1.0 on Cardputer
 
-Search for **VPN** in the launcher. The device [has no network yet](../../docs/owner/README.md#what-works),
-so the app cannot connect. WireGuard runs in tests, on the [service layer](../../targets/s3/svc/README.md#vpn).
+Search for **VPN** in the launcher. It needs [Wi-Fi](../../docs/owner/wifi.md). WireGuard has
+run in tests only, on the [service layer](../../targets/s3/svc/README.md#vpn).
 Tailscale is not ported. Close Portal before starting a session. The app opens on
 Tailscale by default. **Tab** or **Left/Right** switches tabs while idle. Opening a tab does
 not connect or read credentials.
@@ -23,8 +23,8 @@ For WireGuard or OpenVPN, manage the files directly on the card.
 
 ## Obsługa
 
-Wyszukaj **VPN**. Urządzenie [nie ma jeszcze sieci](../../docs/pl/README.md#co-działa), więc
-aplikacja się nie połączy. Wyłącz Portal. Domyślna karta to **Tailscale**. Gdy połączenie jest
+Wyszukaj **VPN**. Aplikacja potrzebuje [Wi-Fi](../../docs/pl/wifi.md). WireGuard działał dotąd
+tylko w testach. Wyłącz Portal. Domyślna karta to **Tailscale**. Gdy połączenie jest
 wyłączone, zmieniaj karty klawiszem **Tab** lub strzałkami w lewo i w prawo. Naciśnij **Enter**
 na wybranej karcie.
 

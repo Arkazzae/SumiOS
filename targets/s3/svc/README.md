@@ -17,8 +17,8 @@ a board image with it and Weather (`build/s3/services`) to check that it
 fits in the [room](#room-on-the-cardputer). The packaged firmware
 (`build/s3/cardputer/with-apps`) runs the service network too, and lends
 the room the app page above the open app. The Cardputer's link with a
-default route is Wi-Fi, which is off in a build without
-[`S3_WIFI_ON`](../wifi/README.md): there every service reports offline.
+default route is Wi-Fi, over [Espressif's driver](../vendor/README.md). In a
+build without it, such as those for the emulator, every service reports offline.
 The host tests run the seam against a local server.
 
 ## Fibers
@@ -227,11 +227,12 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/system_update.c` | 3,396 | 718 |
 | `svc/glue.c` | 429 | 36 |
 | `svc/chat.c` | 2,136 | 371 |
-| `svc/jobs.c` | 1,524 | 20 |
-| `svc/app_http.c` | 1,166 | 0 |
+| `svc/jobs.c` | 1,738 | 20 |
+| `svc/app_http.c` | 1,294 | 0 |
 | `svc/access.c` | 1,498 | 0 |
 | `svc/accounts.c` | 2,418 | 4 |
-| `svc/settings.c` | 2,461 | 0 |
+| `svc/settings.c` | 3,719 | 0 |
+| `account.c` | 10,965 | 0 |
 | `svc/card.c` | 534 | 140 |
 
 `room.c` holds the one connection, 24,272 bytes and mostly the TLS
@@ -416,7 +417,7 @@ The largest BSS users of the board with Weather linked, from
 | `notices` | `civil.c` | 4,256 | a notice per app | |
 | `slots` | `card/files.c` | 3,664 | open files | |
 | `update` | `runtime.c` | 3,104 | the SD card update | |
-| `shell` | `home.c` | 2,456 | the shell's state | |
+| `shell` | `home.c` | 2,464 | the shell's state | |
 | `net` | `svc/net.c` | 2,352 | stack, resolver, DHCP, SNTP | |
 | `small`, `large` | `svc/system.c` | 2,304 | the Weather heap | Weather and Chat |
 | `pcm` | `pcm.c` | 2,060 | an app's own audio | |
@@ -808,7 +809,12 @@ app: `os_request`, `os_response`, `os_cancel`, `interrupted` and
 
 Not ported: the paired browser's jobs (`connect_service`), as the native
 Portal asks only for [accounts](#accounts-in-the-usb-portal). `play` stays refused to apps, as in the
-release.
+release. `settings` opens the [form of the account](#the-form-on-the-device).
+
+`os_response` also tells [`app_host.c`](../app_host.c) what the service
+said of the account: missing, refused or fine. `app_http.c` does the same
+for `OS_UNCONFIGURED` and for a 401 to a request with the account. The
+system then draws its page over the app.
 
 [`accounts.c`](accounts.c) keeps the release's private files on the
 card: `/accounts/<app>.ini` (and Docker's `dockN.*`) through
@@ -971,6 +977,30 @@ Portal's Store calls it once the app is gone, and forgets first.
 [`test_net.py`](../tests/test_net.py) runs all of it over the simulated
 cable with the FAT fixture, and [`test_files.c`](../tests/test_files.c)
 the texts and the files.
+
+## The form on the device
+
+[`account.c`](../account.c) is the same form on the screen. It calls
+`settings_call` like the Portal and has no checks or files of its own. Two
+requests are only for it: `fields` gives what an app's own fields hold, and
+`fill` saves them without the owner's word on the servers, which
+[`consent.c`](../consent.c) asks for.
+`settings_fault` names the field that a service would refuse, by the check
+of `direct.c`. The fields of the seven services come from their `app.json`
+([`accounts.py`](../../../tools/apps/accounts.py)), as in the Portal.
+
+* **The app is closed** before the form opens and starts again after it.
+  The form's state is in the page that the app had, and is wiped before
+  the page goes back, with the picture.
+* **A stored secret** is not read into the form, which knows only that it
+  is there. Leaving it out of the save keeps it.
+* **A change meanwhile**, in the Portal, is found before the save, which
+  compares what is on the card with what the form opened.
+* **The card has the accounts as plain text**, and the form says so.
+
+[`test_accounts.c`](../tests/test_accounts.c) runs the form over the FAT
+fixture and the real `settings.c`, `direct.c`, `access.c` and `accounts.c`,
+in both languages.
 
 ## Mail and FTP
 

@@ -4,6 +4,9 @@
 #include "otg.h"
 #include "../app.h"
 #include "sumios/devices.h"
+#ifdef S3_BLE
+#include "../ble/system.h"
+#endif
 #include <string.h>
 
 /* Retain the development USB identity of the SumiOS USB-HID build. */
@@ -257,6 +260,9 @@ static void stop(void)
 void s3_hid_close(void)
 {
     s3_turn_reset();
+#ifdef S3_BLE
+    s3_ble_use(false);
+#endif
     if (h.phase == OFF || h.phase > ATTACHED)
         return;
     if (h.phase == ATTACHED && online()) {
@@ -273,8 +279,15 @@ bool os_hid(int transport)
         return false;
     if (transport != OS_HID_USB) {
         s3_hid_close();
+#ifdef S3_BLE
+        if (transport == OS_HID_BLE)
+            return s3_ble_use(true);
+#endif
         return transport == OS_HID_OFF;
     }
+#ifdef S3_BLE
+    s3_ble_use(false);
+#endif
     if (h.phase != OFF)
         return h.phase <= ATTACHED;
     static const otg_function_t device_class = {hid_setup, hid_output, hid_reset, hid_suspend, NULL};
@@ -291,12 +304,22 @@ void os_hid_state(os_hid_t *out)
 {
     if (out) {
         bool enabled = caller() && h.phase >= STARTING && h.phase <= ATTACHED;
+#ifdef S3_BLE
+        if (caller() && !enabled) {
+            s3_ble_use_state(out);
+            return;
+        }
+#endif
         *out = (os_hid_t){.failed = !enabled, .online = enabled && online(), .code = -1};
     }
 }
 
 bool os_hid_send(unsigned id, const uint8_t *data, size_t size)
 {
+#ifdef S3_BLE
+    if (caller() && data && (id == 1 || id == 2) && s3_ble_use_send(id, data, size))
+        return true;
+#endif
     if (!caller() || !data || h.phase != ATTACHED || !online() ||
         !((id == 1 && size == 8) || (id == 2 && size == 4)))
         return false;

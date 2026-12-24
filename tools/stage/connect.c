@@ -7,12 +7,17 @@ static struct {
     char action[24], body[OS_REQUEST_MAX + 1], data[OS_RESPONSE_MAX];
     size_t length, limit;
     int result;
-    bool pending, ready, connected;
+    bool pending, ready, connected, form;
 } link;
 
 void stage_services(bool connected)
 {
     link.connected = connected;
+}
+
+void stage_account_form(bool there)
+{
+    link.form = there;
 }
 
 void stage_reply(const void *data, int length)
@@ -60,6 +65,8 @@ int os_request(const char *action, const void *input, size_t length, size_t limi
     if (stage_large())
         return OS_OFFLINE;
     strcpy(link.action, action);
+    if (!strcmp(action, "settings")) /* The system closes the app for it. */
+        return link.form ? OS_PENDING : OS_DENIED;
     link.length = length;
     if (length)
         memcpy(link.body, input, length);

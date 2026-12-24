@@ -3,7 +3,8 @@
 The system boots a five-tool desktop from flash or temporarily over USB.
 The loader, startup, scheduler, flash store, keyboard and display drivers
 live here. It reuses the SumiOS renderer, fonts, icons and QR app.
-It runs on one core with static memory. The interactive
+It runs on one core with static memory. The other core has
+[Espressif's closed Wi-Fi driver](vendor/README.md) and nothing else. The interactive
 flash build keeps notes, a timer preset, QR records, volume and display preferences
 across boots. The package build has a [read/write microSD driver](card/README.md)
 and supports [signed native A/B updates](update/README.md) on a disposable
@@ -22,7 +23,9 @@ Use [Xtensa GCC 15.2](https://github.com/espressif/crosstool-NG/releases/tag/esp
 compiler and Python 3.9 or later. Put the tools on PATH. The build also
 looks for the compiler under `~/esp/tools/tools` and `~/.espressif/tools`.
 No SDK setup script, ESP-IDF, FreeRTOS, esptool or Python packages are
-needed for either build. They use compiler headers, arithmetic helpers
+needed for either build. The package build fetches Espressif's Wi-Fi libraries
+once, by their SHA-256. `S3_VENDOR_ON=0` in its environment leaves them and
+Wi-Fi out. Both builds use compiler headers, arithmetic helpers
 from libgcc and the chip's mask ROM. The package build also uses the
 standalone compiler's libm for Level and Calculator. Our [image tool](image.py) converts
 linked ELF files into the ROM's two-segment format and validates the RAM
@@ -41,6 +44,7 @@ python3 targets/s3/run.py
 | `make s3-factory` | Package build, `sumios-s3-factory.zip` and [portable installer](install.md) `sumios-s3-install.pyz` | Same as `make s3-bundle` |
 | `make s3-release` | The above and the [files of a release](../../docs/releasing.md#the-files) that need no key, in `build/release` | Same as `make s3-bundle` |
 | `make test-s3-release` | The release tools on this build, with keys made for the run, and what they must refuse | Same as `make s3-bundle`, and the openssl command |
+| `make test-s3-product` | The product with its Wi-Fi driver, started in the emulator to the first picture | Same as `make s3-bundle`, and Espressif QEMU |
 | `make test-s3` | Board startup, scheduled input and drawing, persistent edits across reboots, 12 diagnostic frames and fallback tests | Espressif QEMU with its ESP32-S3 ROM |
 | `make test-s3-apps` | Those tests plus package execution, signed A/B updates, rollback and boot of the development archive | Bundle prerequisites, QEMU and the openssl command |
 
@@ -51,16 +55,15 @@ Paint, Reader, Music, IR Remote, Recorder, Tuner, [Passwords](app.md#passwords-a
 [Keyboard and Mouse](usb/README.md), Weather, News, Nami, Chat, Mail, FTP,
 GitHub, Docker, Radio, SSH and VPN from packages. The system has no list
 of them: it shows the apps it [finds in flash and on the card](card/README.md#apps).
-The last eleven use the [network services](svc/README.md) and stay offline
-until the Wi-Fi link exists. The tour does not open Radio and VPN yet. Use only
+The last eleven use the [network services](svc/README.md) over Wi-Fi. The tour
+runs without a network and does not open Radio and VPN yet. Use only
 disposable test credentials in the native vault.
 
 Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
 between serial and wired HID. Tab cycles through typing, mouse, slides
 and shortcuts. Tests use a simulated USB host. Physical USB HID still
-needs a board check. This build has no Bluetooth support yet: the
-[Bluetooth LE host and link layer](ble/README.md) run only in tests until a
-radio driver exists.
+needs a board check. Over Bluetooth it uses our own [host](ble/README.md)
+above [Espressif's controller](vendor/README.md#bluetooth).
 
 In this build, Settings → Update installs a [signed update from the card](update/README.md).
 Settings → Portal has the [USB Portal](net/README.md) and a row to
@@ -71,7 +74,7 @@ A trusted computer with an NCM
 driver can pair at `http://192.168.77.1` and transfer files. G0 keeps it
 running behind the launcher and small apps. Esc on its page closes
 all Portal sessions and restores the serial port. Tests use a simulated
-cable. Wi-Fi and Internet access remain unavailable.
+cable. The Portal is not reachable over Wi-Fi.
 The app partition, `cardputer/with-apps/apps.bin`, holds every app of the repository. Use a spare card with
 backed-up data. File operations are experimental and can modify the card.
 
@@ -183,8 +186,8 @@ G0 on quiet home or in the setup goes back.
 The shared [shell](../../components/shell/src) has seven clock faces,
 Agenda, reminder cards, icon styles and a dim idle clock on the system
 screens. This device reports the space available for app records and
-checks the memory card when the page opens. The offline build omits
-network services, Weather and update channels. Look under `build/s3` for
+checks the memory card when the page opens. The build without packages
+omits network services, Weather and update channels. Look under `build/s3` for
 `language.png`, `quiet.png`, `search.png`, `games.png`, `settings.png`
 and `icons.png`.
 
@@ -362,8 +365,9 @@ sample order, volume and shutdown on hardware before relying on playback.
 
 ### The arena
 
-A large game gets one block of about 270 KiB (`arena` in the plan,
-[arena.c](arena.c); `python3 tools/ram/plan.py` prints its size). It lies over
+A large game gets one block of about 257 KiB (`arena` in the plan,
+[arena.c](arena.c)), or 270 KiB in a build without Wi-Fi, whose size
+`python3 tools/ram/plan.py` prints. It lies over
 the memory of the music player, the service tasks, Wi-Fi and the app page. A
 take, called once a scheduler turn, asks each owner to let go and hands the
 block out only when all of them say that they have. After a second it gives up
@@ -452,7 +456,7 @@ leaves four file slots per foreground app. The shell can keep the title
 after an app closes. Pictures belonging to an unmapped app are dropped.
 The queue uses static RAM, including 24 KiB for input (16 KiB in use
 for the compact list) and 3072 mono output samples before the DMA ring.
-Streaming, album lookup and Radio remain unavailable. A slow SD operation
+Radio's streams come through the [network services](svc/README.md). A slow SD operation
 can still stall the whole scheduler. Use a disposable test card.
 
 ### Temporary hardware checks

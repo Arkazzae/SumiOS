@@ -4,7 +4,7 @@ How the system is put together. [targets/s3](../targets/s3/README.md) has the de
 
 ## Foundation
 
-SumiOS is written in C and runs on one core of the ESP32-S3, with no operating system underneath. The loader, the scheduler, the drivers, the file system, the flash store, the renderer, the interface and the apps are our own. It is built with a plain cross compiler, which also brings the compiler's arithmetic helpers and maths library. The low-level flash calls are in the chip's mask ROM.
+SumiOS is written in C and runs on one core of the ESP32-S3, with no operating system underneath. The loader, the scheduler, the drivers, the file system, the flash store, the network stack, the renderer, the interface and the apps are our own. The Wi-Fi driver is not: it is [Espressif's](../targets/s3/vendor/README.md), closed, and has the second core to itself. The system is built with a plain cross compiler, which also brings the compiler's arithmetic helpers and maths library. The low-level flash calls are in the chip's mask ROM.
 
 ## Layout
 
@@ -26,7 +26,7 @@ SumiOS is written in C and runs on one core of the ESP32-S3, with no operating s
 
 ## One scheduler
 
-The [scheduler](../targets/s3/scheduler.c) runs callbacks one after another on one stack of 12 KB. It polls the keyboard every 4 ms, and one-shot tasks handle drawing, saves, the sensor and the backlight. **There is no preemption.** A long callback delays everything else, so long work is split over many passes: reading a file, decoding sound, deriving a key. Network code that has to wait runs on [fibers](../targets/s3/fiber.h) with stacks of their own, which park at a wait.
+The [scheduler](../targets/s3/scheduler.c) runs callbacks one after another on one stack of 12 KB. It polls the keyboard every 4 ms, and one-shot tasks handle drawing, saves, the sensor and the backlight. **There is no preemption.** A long callback delays everything else, so long work is split over many passes: reading a file, decoding sound, deriving a key. Network code that has to wait runs on [fibers](../targets/s3/fiber.h) with stacks of their own, which park at a wait. The tasks of the Wi-Fi driver do preempt each other, on the second core, and never the system.
 
 When nothing is due the CPU sleeps until the next deadline.
 
@@ -59,7 +59,7 @@ Before an app starts, its pages are hashed and checked against the [list of offi
 
 RAM is the scarcest thing on this device: 512 KB, with no way to add more. There is no general heap. Every large buffer has a place in the [RAM plan](../tools/ram/README.md), and two buffers share memory only if no mode has both alive. The build stops when the linked image differs from the plan.
 
-System screens are black and white, so they keep 4 bits per pixel. Pictures go to the panel in strips of 16 columns while the next strip is composed, see [rendering.md](rendering.md). Only an open app uses a whole frame of 65,280 bytes. A large game can ask for [one block of about 214 KB](../targets/s3/README.md#the-arena), and music and the network are off while it has it.
+System screens are black and white, so they keep 4 bits per pixel. Pictures go to the panel in strips of 16 columns while the next strip is composed, see [rendering.md](rendering.md). Only an open app uses a whole frame of 65,280 bytes. A large game can ask for [one block of about 257 KB](../targets/s3/README.md#the-arena), and music and the network are off while it has it.
 
 ## Sound
 
@@ -93,9 +93,11 @@ A system that was accepted and then stops three times in a row opens the rescue.
 
 ## Time and radios
 
-The clock is set by hand, to one of the cities in [`components/shell/src/cities.c`](../components/shell/src/cities.c), each with its offset and summer time rule. A paired page of the Portal sets it as well, unless the owner turned that off. A restart keeps it, a power cut does not. The city always stays.
+The time comes from the internet when Wi-Fi joins a network, at most once a day, or from a paired page of the Portal. The owner can turn that off and set the clock by hand. It is shown for one of the cities in [`components/shell/src/cities.c`](../components/shell/src/cities.c), each with its offset and summer time rule. A restart keeps the time, a power cut does not. The city always stays.
 
-The radios are not used. The [Wi-Fi](../targets/s3/wifi/README.md) and [Bluetooth LE](../targets/s3/ble/README.md) drivers of our own are in the tree and run only in tests.
+Wi-Fi is on only while something needs it, and goes off 30 seconds after the last user is done. The radio code is Espressif's closed library, with the [parts around it](../targets/s3/vendor/README.md) that let it run without ESP-IDF. Saved networks, choosing one, DHCP, TCP, DNS and TLS are ours. The keys of a network are agreed by wpa_supplicant, on our cryptography.
+
+Bluetooth LE makes the device a keyboard and mouse. Its controller is a closed library of Espressif too, and the host with pairing and the keys is [ours](../targets/s3/ble/README.md). The two radios share the modem and a part of the memory, so one runs at a time. [Wi-Fi](../targets/s3/wifi/README.md) and [Bluetooth LE](../targets/s3/ble/README.md) drivers of our own are in the tree and run only in tests.
 
 ## Simulator
 

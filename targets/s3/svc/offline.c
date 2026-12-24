@@ -9,6 +9,7 @@
 #include "sumios/weather.h"
 #include "settings.h"
 #include "../arena.h"
+#include "../account.h"
 #include "../consent.h"
 #include <string.h>
 
@@ -166,6 +167,61 @@ void settings_gone(const char *id)
 {
     (void)id;
 }
+
+#ifndef HOST /* The preview has a stand-in, see tests/account_preview.h. */
+/* No service, no account. */
+bool s3_account_listed(void)
+{
+    return false;
+}
+
+bool s3_account_list(desktop_t *d)
+{
+    (void)d;
+    return false;
+}
+
+void s3_account_first(desktop_t *d, const os_package_t *package)
+{
+    (void)d;
+    (void)package;
+}
+
+void s3_account_render(const desktop_t *d)
+{
+    (void)d;
+}
+
+bool s3_account_key(desktop_t *d, const os_key_t *event)
+{
+    (void)d;
+    (void)event;
+    return false;
+}
+
+bool s3_account_typing(void)
+{
+    return false;
+}
+
+int s3_account_over(desktop_t *d, const os_key_t *event)
+{
+    (void)d;
+    (void)event;
+    return S3_ACCOUNT_PASS;
+}
+
+bool s3_account_asked(desktop_t *d)
+{
+    (void)d;
+    return false;
+}
+
+void s3_account_cover(gfx_surface_t *s)
+{
+    (void)s;
+}
+#endif
 
 static os_weather_state_t weather = OS_WEATHER_IDLE;
 

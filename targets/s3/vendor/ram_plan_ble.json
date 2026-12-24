@@ -1,0 +1,12 @@
+{
+  "change": {
+    "wifi": {"when": ["ble", "wifi"], "why": "2,048 bytes are the Wi-Fi manager's from s3_wifi_lend on. The rest is the closed driver's that owns the PHY (radio/owner.h), until s3_wifi_close or s3_ble_close has returned true. For Wi-Fi 10,176 of them are rings and frames on their way out, for Bluetooth 5,296 its adapter and rings, and what is left is the library's heap (vendor/network.h, vendor/ble_radio.c)"},
+    "ble": {"size": 3120, "at": "0x3FCEE200", "dma": false, "why": "Bluetooth's host with the bonds, from the switch in Settings until s3_ble_close has returned true (ble/system.c). The controller lies in wifi"},
+    "resident-code": {"size": 21504},
+    "small-state": {"at": "0x3FC95400"},
+    "stack": {"at": "0x3FC96600"},
+    "vendor-static": {"size": 17920, "when": ["ble", "wifi"], "why": "the static data of the libraries, the supplicant and what serves them, new at every start (vendor/data.c). Most of the rom-stack range: the ROM starts CPU1 with a stack at 0x3FCEB710-0x3FCED710, so nothing else that lives beside a driver may lie there, and CPU1 fills it only after that"},
+    "vendor-stack": {"when": ["ble", "wifi"], "why": "CPU1's stack at its start and in interrupts. CPU1 runs only while a closed driver does"}
+  },
+  "add": []
+}

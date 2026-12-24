@@ -13,9 +13,18 @@
  * delivers a packet, 'D' ends the event, 'M' misses it, 'Y' stops or
  * resumes the host's task. Built with S3_BLE_TX, the driver in
  * ble/peripheral.c runs in between, on a model of the core's registers.
- * 'X' is a packet sent, 'N' the programmed event. */
+ * 'X' is a packet sent, 'N' the programmed event.
+ *
+ * Built with VENDOR_HCI, the packets are real ones: the host stands on
+ * vendor/hci.c, and between its rings and the test tests/hci_model.c gives the
+ * answers that the test leaves out. What the adapter asks for itself is not
+ * written out. */
 #include "../ble/host.h"
 #include "ble_core.h"
+#ifdef VENDOR_HCI
+#include "../vendor/hci.h"
+#include "hci_model.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +45,13 @@ static ble_radio_t radio;
 static ble_controller_t inner; /* The link layer's own commands. */
 static uint32_t air_last;
 static uint64_t air_us;
+
+#ifdef VENDOR_HCI
+static vh_t adapter;
+static vh_ring_t to, from;
+static uint8_t to_data[2048], from_data[2048];
+static hci_model_t model;
+#endif
 
 static void put(int type, const void *data, unsigned size)
 {
@@ -206,6 +222,51 @@ static bool set_data_length(void *c, uint16_t handle, uint16_t octets, uint16_t 
     command(0x2022, p, 6);
     return true;
 }
+
+#ifdef VENDOR_HCI
+static void kick(void) {}
+
+static void seen(const uint8_t *packet, unsigned size)
+{
+    static const uint16_t own[] = {0x0c01, 0x0c03, 0x0c31, 0x0c33, 0x0c35, 0x1001, 0x1002, 0x2001, 0x2002};
+    if (packet[0] == 1)
+        for (unsigned i = 0; i < sizeof own / sizeof own[0]; ++i)
+            if (get16(packet + 1) == own[i])
+                return;
+    put('H', packet, size);
+}
+
+/* Both CPUs until neither has anything left. The adapter has its own time: the
+ * test's jumps are the host's alone. */
+static void settle(void)
+{
+    static uint32_t ms;
+    do {
+        model_run(&model);
+        vh_poll(&adapter, ++ms);
+    } while (to.head != to.tail || from.head != from.tail);
+    if (adapter.facts.state == VH_BROKEN || model.wrongs) {
+        fprintf(stderr, "reason %u, command 0x%04x, status %u, %s\n", adapter.facts.reason,
+                adapter.facts.opcode, adapter.facts.status, model.wrong);
+        exit(3);
+    }
+}
+
+static void vendor_begin(void)
+{
+    if (!to.size) {
+        vh_ring_init(&to, to_data, sizeof to_data);
+        vh_ring_init(&from, from_data, sizeof from_data);
+    }
+    vh_start(&adapter, &host, &to, &from, kick, 0);
+    settle();
+}
+
+static void bit(unsigned octet, unsigned n, bool on)
+{
+    model.commands[octet] = (uint8_t)((model.commands[octet] & ~(1u << n)) | (unsigned)on << n);
+}
+#endif
 
 static uint32_t milliseconds(void *c)
 {
@@ -383,7 +444,12 @@ static void call(const uint8_t *p, unsigned size)
             controller.address_resolution = inner.address_resolution;
             controller.set_data_length = inner.set_data_length;
         }
+#ifdef VENDOR_HCI
+        vendor_begin();
+        r = ble_init(&host, &adapter.controller, &system_);
+#else
         r = ble_init(&host, &controller, &system_);
+#endif
         break;
     case 'n':
         r = ble_on(&host);
@@ -417,6 +483,10 @@ static void call(const uint8_t *p, unsigned size)
         if (size >= 4 && !air) {
             controller.acl_size = get16(p + 1);
             controller.acl_count = p[3];
+#ifdef VENDOR_HCI
+            model.acl_size = get16(p + 1);
+            model.acl_count = p[3];
+#endif
         }
         break;
     case 'O': /* Optional commands present: bit 0 update, 1 resolving list, 2 data length. */
@@ -426,6 +496,13 @@ static void call(const uint8_t *p, unsigned size)
             controller.resolving_list_clear = p[1] & 2 ? resolving_list_clear : NULL;
             controller.address_resolution = p[1] & 2 ? address_resolution : NULL;
             controller.set_data_length = p[1] & 4 ? set_data_length : NULL;
+#ifdef VENDOR_HCI
+            bit(27, 2, p[1] & 1);
+            bit(34, 3, p[1] & 2);
+            bit(34, 5, p[1] & 2);
+            bit(35, 1, p[1] & 2);
+            bit(33, 6, p[1] & 4);
+#endif
         }
         break;
     }
@@ -533,6 +610,11 @@ int main(int argc, char **argv)
     };
     system_ = (ble_system_t){.milliseconds = milliseconds, .random = random_bytes,
                              .load = load, .save = save};
+#ifdef VENDOR_HCI
+    model_init(&model, &to, &from);
+    model.played = true;
+    model.seen = seen;
+#endif
     uint8_t buffer[70000];
     for (;;) {
         int type = getchar();
@@ -548,6 +630,11 @@ int main(int argc, char **argv)
         case 'H':
             if (air)
                 break;
+#ifdef VENDOR_HCI
+            model_raw(&model, buffer, size);
+            settle();
+            break;
+#endif
             if (size >= 1 && buffer[0] == 0x04) {
                 event(buffer + 1, size - 1);
             } else if (size >= 5 && buffer[0] == 0x02) {
@@ -584,6 +671,10 @@ int main(int argc, char **argv)
             if (air && ll.radio)
                 ble_ll_poll(&ll);
             wait = ble_poll(&host);
+#ifdef VENDOR_HCI
+            if (to.size)
+                settle();
+#endif
         }
         if (air) {
             if (ll.radio && !stalled)

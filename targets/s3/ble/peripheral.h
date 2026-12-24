@@ -1,7 +1,7 @@
 /* The driver behind radio.h: advertising events and the peripheral's side
  * of a connection on the ESP32-S3's Bluetooth LE core.
  *
- * It exists only in a build with -DS3_BLE_TX=1. Without it this header
+ * It exists only with S3_BLE_TX, which a product gets from on.h. Without it this header
  * declares nothing and peripheral.c is empty. With it, nothing is sent
  * unless the PHY vouches for the output power: start() asks for all 40
  * channels, and every event asks again for its own.
@@ -9,6 +9,7 @@
  * It has run against a model only, never on a board. Register facts and
  * their evidence are in ../radio/notes/ble.md, section "Peripheral driver". */
 #pragma once
+#include "on.h"
 #ifndef S3_BLE_TX
 #define S3_BLE_TX 0
 #endif

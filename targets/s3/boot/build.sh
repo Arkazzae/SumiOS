@@ -6,6 +6,10 @@ if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --apps ]; }; then
     exit 2
 fi
 cd "$(dirname "$0")/.."
+# The emulator has no modem, and the sessions' test data need the room that the
+# closed Wi-Fi driver takes in the RAM plan. So all of these images are built
+# without it, the board's too. test-s3-product starts the one with it.
+export S3_VENDOR_ON=0
 sh build.sh "$@"
 . ./sources.sh
 if [ "$#" -eq 1 ]; then

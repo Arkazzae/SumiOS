@@ -3,12 +3,12 @@
   <img src="brand/banner.webp" width="100%" alt="SumiOS. The letter O turns over like a card and becomes a timer, a sky, an album cover, a spirit level and a snake.">
 </picture>
 
-**An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own loader, scheduler, drivers, renderer and interface, with assembly in the loops that touch every pixel. It builds with a plain cross compiler.
+**An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own loader, scheduler, drivers, renderer and interface, with assembly in the loops that touch every pixel. Only the drivers of Wi-Fi and Bluetooth are Espressif's, which are closed. It builds with a plain cross compiler.
 
 > [!NOTE]
 > **An early system.** It installs and starts on a Cardputer ADV, where little of it has been used yet. [What works](docs/owner/README.md#what-works) says what has run where.
 
-The [build](targets/s3/README.md#build-and-preview) includes all 32 packages. Its tour opens 30 of them, all but Radio and VPN. They include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. It speaks English and Polish.
+The [build](targets/s3/README.md#build-and-preview) includes all 32 packages. Its tour opens 30 of them, all but Radio and VPN. They include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB or [Bluetooth](docs/owner/bluetooth.md) and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. [Wi-Fi](docs/owner/wifi.md) brings the time and what Weather, News, Mail and other apps ask for. It speaks English and Polish.
 
 ## Screens
 
@@ -71,6 +71,8 @@ make s3         # the desktop with the built-in tools
 make s3-apps    # with microSD storage and all 32 packages
 ```
 
+The first build fetches Espressif's Wi-Fi libraries, which are [not in this repository](targets/s3/vendor/README.md#the-libraries).
+
 [The installer](targets/s3/install.md) writes it to a Cardputer and replaces everything on it, after saving a backup. So far it has done so on one Cardputer ADV. A ready one is in the [releases](../../releases).
 
 **Write an app** in C: [from the clone to an app that runs](docs/first-app.md). Want to help? [Start here](CONTRIBUTING.md).
@@ -81,4 +83,4 @@ make s3-apps    # with microSD storage and all 32 packages
 
 ## Licence
 
-[MIT](LICENSE). If you publish your own version, please give it its own name. The interface is set in [Inter](https://rsms.me/inter/) by Rasmus Andersson, the terminal in [Atkinson Hyperlegible Mono](https://www.brailleinstitute.org/freefont/) by the Braille Institute, both under the SIL Open Font License. The program the motion sensor needs at start is Bosch Sensortec's, under BSD-3-Clause. The certificate roots are Mozilla's, under the [MPL 2.0](LICENSES/Mozilla-CA-MPL-2.0.txt). `make s3-bundle` collects these notices and the compiler's in `licences.txt`. No connection with M5Stack.
+[MIT](LICENSE). If you publish your own version, please give it its own name. The interface is set in [Inter](https://rsms.me/inter/) by Rasmus Andersson, the terminal in [Atkinson Hyperlegible Mono](https://www.brailleinstitute.org/freefont/) by the Braille Institute, both under the SIL Open Font License. The program the motion sensor needs at start is Bosch Sensortec's, under BSD-3-Clause. The certificate roots are Mozilla's, under the [MPL 2.0](LICENSES/Mozilla-CA-MPL-2.0.txt). A built system also holds Espressif's Wi-Fi libraries, published without their source under the Apache License 2.0, and wpa_supplicant, under a BSD licence. `make s3-bundle` collects these notices and the compiler's in `licences.txt`. No connection with M5Stack.

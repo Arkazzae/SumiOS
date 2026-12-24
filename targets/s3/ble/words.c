@@ -1,0 +1,38 @@
+/* See words.h. */
+#include "words.h"
+#ifdef S3_BLE
+#include "../preferences.h"
+#include "gfx/assets.h"
+#include "gfx/text.h"
+#include <string.h>
+
+enum { WHITE = 0xffff, DIM = 0xbdf7 };
+
+const char *s3_ble_words(s3_ble_says_t what)
+{
+    static const char *const words[][2] = {
+        [S3_BLE_SAYS_NOTHING] = {"", ""},
+        [S3_BLE_SAYS_WIFI] = {"Wi-Fi is using the radio", "Radia używa teraz Wi-Fi"},
+        [S3_BLE_SAYS_GAVE_WAY] = {"Stopped, an app needs Wi-Fi", "Przerwany, aplikacja używa Wi-Fi"},
+        [S3_BLE_SAYS_NOT_STARTED] = {"The radio did not start", "Radio się nie uruchomiło"},
+        [S3_BLE_SAYS_UNSAVED] = {"This was not saved", "Nie udało się tego zapisać"},
+    };
+    _Static_assert(sizeof words / sizeof *words == S3_BLE_SAYINGS, "a line for each");
+    return words[what < S3_BLE_SAYINGS ? what : 0][!strcmp(s3_preferences()->language, "pl")];
+}
+
+static void line(gfx_surface_t *s, int y, const char *text, const gfx_font_t *font, unsigned color)
+{
+    gfx_text(s, 120, y, text, strlen(text), &(gfx_style_t){font, GFX_CENTER, 0, {(uint16_t)color, 255}});
+}
+
+void s3_ble_cover(gfx_surface_t *s)
+{
+    if (s3_ble_says() == S3_BLE_SAYS_NOTHING)
+        return;
+    gfx_clear(s, 0);
+    line(s, 56, "Bluetooth", &gfx_font_inter_15_600, WHITE);
+    line(s, 78, s3_ble_words(s3_ble_says()), &gfx_font_inter_12_600, WHITE);
+    line(s, 111, s3_text(TEXT_BACK), &gfx_font_inter_12_600, DIM);
+}
+#endif

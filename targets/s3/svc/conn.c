@@ -6,6 +6,9 @@
 #include "transport.h"
 #include "../fiber.h"
 #include "../vault.h"
+#if S3_VENDOR_ON
+#include "../vendor/log.h"
+#endif
 
 /* svc_conn_take and svc_conn_give are in room.c, with the pool. */
 
@@ -172,7 +175,11 @@ static int handshake(svc_conn_t *c)
     }
 }
 
+#if S3_VENDOR_ON
+static int open_steps(svc_conn_t *c, const char *host, uint16_t port, bool tls)
+#else
 int svc_conn_open(svc_conn_t *c, const char *host, uint16_t port, bool tls)
+#endif
 {
     size_t n = strlen(host);
     if (c->tcp >= 0 || !n || n > SVC_HOST_MAX)
@@ -200,6 +207,23 @@ int svc_conn_open(svc_conn_t *c, const char *host, uint16_t port, bool tls)
         return SVC_FAILED;
     return tls ? handshake(c) : 0;
 }
+
+#if S3_VENDOR_ON
+/* With a word for the log, in numbers alone: how far it came, how it ended,
+ * and how long that took. */
+int svc_conn_open(svc_conn_t *c, const char *host, uint16_t port, bool tls)
+{
+    enum { NOT_ASKED = 1, CONNECTING, SECURING, OURS = 10 };
+    uint32_t from = s3_fiber_now();
+    int e = open_steps(c, host, port, tls), status = c->tcp < 0 ? 0 : svc_tcp_status(c->tcp);
+    int step = c->tcp < 0 ? NOT_ASKED : c->secure ? SECURING : CONNECTING;
+    /* What the stack says is more exact: no such name, or refused. */
+    int how = e == SVC_FAILED && status < 0 ? status : e ? e - OURS : 0;
+    uint32_t now = s3_fiber_now();
+    vl_add(now, VL_SERVER, step, how, (int32_t)(now - from));
+    return e;
+}
+#endif
 
 int svc_conn_secure(svc_conn_t *c)
 {

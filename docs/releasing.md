@@ -24,7 +24,7 @@ The system is installed on one Cardputer ADV: [what works](owner/README.md#what-
 ## Make a release on GitHub
 
 1. Write the number in `version.txt` and its section in the changelog, publish the apps as in step 1 [below](#make-a-release-by-hand), and commit.
-2. Push the tag `vV`. The Release workflow runs the tests, builds, packs, signs with the daily key and makes a draft with all the files. It stops before the draft if anything fails.
+2. Push the tag `vV`. The Release workflow runs the tests, fetches Espressif's Wi-Fi libraries by their SHA-256, builds, packs, signs with the daily key and makes a draft with all the files. It stops before the draft if anything fails.
 3. Try the files of the draft on a device: install, restore the backup, install again and update from the version before. Nothing here replaces this step.
 4. Publish the draft. The Offer workflow then signs the `s3-` lists and commits them to `main`, and the Pages workflow makes the installer page again.
 
@@ -69,6 +69,7 @@ You need the [tools for the build](../targets/s3/README.md#build-and-preview), t
 
 - `pack.py` compares the tag, `version.txt`, the changelog, the loader and the version the system shows. It takes the files of one build only: it makes the system's image from its symbols again and compares every part of the full image.
 - `pack.py` refuses a system or a loader that trusts any key but the ones in [`keys.h`](../components/update/include/update/keys.h). `sign.py` refuses a key that is not there. A key added to `keys.h` itself is only caught by whoever reads the change.
+- `pack.py` refuses a system without Wi-Fi, such as the one that `make test-s3-apps` leaves in `build/s3`, and one with a library in it whose licence is not in `licences.txt`. [`libs.json`](../targets/s3/vendor/libs.json) says whose each fetched file is.
 - With a tag, every app in the image has to be the package published under its version.
 - `sign.py` runs the device's own update code and loader over the files before it writes them ([`check_release.c`](../tools/release/check_release.c)), and reads `SHA256SUMS` before it signs or offers.
 

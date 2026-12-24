@@ -158,29 +158,73 @@ static int show(const account_t *a, uint8_t *memory, size_t room, size_t at)
     return size ? (int)size : OS_TOO_LARGE;
 }
 
-static int agree(const account_t *a, const char *rest, uint8_t *memory, size_t room)
+/* The values that a form may show and the names of the others, as lines for
+ * the form on the device. */
+static int fields(const account_t *a, uint8_t *memory, size_t room, size_t at)
 {
-    char *file = (char *)memory + room - RULES_ACCOUNT, *text = file - RULES_ACCOUNT;
+    char *file = (char *)memory + room - RULES_ACCOUNT, *out = (char *)memory + at;
+    int n = a->word == ACCESS_ORDINARY ? access_load(a->package->id, file, RULES_ACCOUNT) : -1;
+    if (n < 0)
+        file[0] = 0;
+    if ((size_t)(file - out) < RULES_DIGEST + 8 + RULES_ACCOUNT)
+        return OS_TOO_LARGE;
+    size_t used = (size_t)snprintf(out, RULES_DIGEST + 9, "%s\n%s\n", a->digest, n == ACCESS_BROKEN ? "broken" : "");
+    for (const char *p = a->section; *p == 'f'; p += strlen(p) + 1) {
+        size_t length = strcspn(p + 1, "?!*"), size;
+        bool secret;
+        const char *value = rules_value(file, p + 1, length, &size, &secret);
+        if (!value)
+            continue;
+        secret |= (rules_field(a->section, p + 1, length) & RULES_SECRET) != 0;
+        memcpy(out + used, p + 1, length);
+        used += length;
+        out[used++] = secret ? '*' : '=';
+        if (!secret) {
+            memcpy(out + used, value, size);
+            used += size;
+        }
+        out[used++] = '\n';
+    }
+    return (int)used;
+}
+
+/* The owner read a section with this digest, and no other counts. */
+static bool read_it(const account_t *a, const char **rest)
+{
+    size_t n = strcspn(*rest, "\n");
+    if (n != RULES_DIGEST || memcmp(*rest, a->digest, n))
+        return false;
+    *rest += n + ((*rest)[n] == '\n');
+    return true;
+}
+
+/* What was typed goes into the account. `file` then has what was there. */
+static int fill(const account_t *a, const char *lines, char *file, char *text)
+{
     const char *id = a->package->id;
-    /* The owner read a section with this digest, and no other counts. */
-    size_t n = strcspn(rest, "\n");
-    if (n != RULES_DIGEST || memcmp(rest, a->digest, n))
-        return OS_CHANGED;
-    rest += n + (rest[n] == '\n');
-    if (a->word != ACCESS_ORDINARY) /* It has no fields, and needs no card. */
-        return *rest ? OS_DENIED : access_allow(id) ? 0 : OS_FAILED_REQUEST;
     int have = access_load(id, file, RULES_ACCOUNT);
     if (have < -1)
         return OS_FAILED_REQUEST;
     if (have < 0)
         file[0] = 0;
-    bool agreed = rules_agreed(file, a->digest);
-    int e = access_form(a->section, file, rest, text);
+    int e = access_form(a->section, file, lines, text);
     if (e)
         return e;
-    if (strcmp(file, text) && !access_store(id, text))
-        return OS_FAILED_REQUEST;
-    return agreed || access_agree(id, a->section, a->size, file) ? 0 : OS_FAILED_REQUEST;
+    return !strcmp(file, text) || access_store(id, text) ? 0 : OS_FAILED_REQUEST;
+}
+
+static int agree(const account_t *a, const char *rest, uint8_t *memory, size_t room)
+{
+    char *file = (char *)memory + room - RULES_ACCOUNT, *text = file - RULES_ACCOUNT;
+    const char *id = a->package->id;
+    if (!read_it(a, &rest))
+        return OS_CHANGED;
+    if (a->word != ACCESS_ORDINARY) /* It has no fields, and needs no card. */
+        return *rest ? OS_DENIED : access_allow(id) ? 0 : OS_FAILED_REQUEST;
+    int e = fill(a, rest, file, text);
+    if (e)
+        return e;
+    return rules_agreed(file, a->digest) || access_agree(id, a->section, a->size, file) ? 0 : OS_FAILED_REQUEST;
 }
 
 /* A service's own dispatcher. It takes its accounts from the room, so the
@@ -230,6 +274,14 @@ static int act(const account_t *a, const char *action, char *rest, uint8_t *memo
     }
     if (eq(action, "agree"))
         return agree(a, rest, memory, room);
+    if (eq(action, "fields"))
+        return fields(a, memory, room, at);
+    if (eq(action, "fill")) {
+        char *file = (char *)memory + room - RULES_ACCOUNT;
+        const char *lines = rest;
+        return !read_it(a, &lines) ? OS_CHANGED : a->word != ACCESS_ORDINARY ? OS_DENIED
+             : fill(a, lines, file, file - RULES_ACCOUNT);
+    }
     if (eq(action, "forget"))
         return access_forget(id) ? 0 : OS_FAILED_REQUEST;
     if (eq(action, "withdraw")) {
@@ -265,6 +317,18 @@ int settings_call(uint8_t *memory, size_t room, size_t size, size_t at, bool *js
     vault_wipe(memory, at);
     vault_wipe(memory + end, room - end);
     return n;
+}
+
+const char *settings_fault(const char *id, const char *const names[], const char *const values[], unsigned count)
+{
+    profile_t p = {.count = count};
+    if (!direct_app(id) || count > ATTRS)
+        return NULL;
+    for (unsigned i = 0; i < count; ++i) {
+        p.key[i] = (char *)(uintptr_t)names[i];
+        p.value[i] = (char *)(uintptr_t)values[i];
+    }
+    return direct_fault(id, &p);
 }
 
 bool settings_account(const char *id, uint8_t *memory)

@@ -32,7 +32,7 @@ export default {
     writeFailed: 'Writing stopped partway, so the device will not start until it is installed again. Hold G0 while you plug it in, then press Install again.',
     log: 'What the device said',
     screen: 'The home screen of SumiOS: the date and the time, white on black.',
-    footer: 'SumiOS and this USB installer are open source. View the [source code] and [licence].',
+    footer: 'SumiOS and this USB installer are open source, except Espressif’s Wi-Fi driver. View the [source code] and [licences].',
   },
   pl: {
     name: 'Polski',
@@ -65,6 +65,6 @@ export default {
     writeFailed: 'Zapis przerwał się w połowie, więc urządzenie nie uruchomi się, dopóki nie zainstalujesz go ponownie. Przytrzymaj G0, gdy je podłączasz, i naciśnij Zainstaluj jeszcze raz.',
     log: 'Co odpowiedziało urządzenie',
     screen: 'Ekran główny SumiOS: data i godzina, biało na czarnym.',
-    footer: 'SumiOS i instalator USB mają otwarty kod. Zobacz [źródła] i [licencję].',
+    footer: 'SumiOS i instalator USB mają otwarty kod, oprócz sterownika Wi-Fi firmy Espressif. Zobacz [źródła] i [licencje].',
   },
 }

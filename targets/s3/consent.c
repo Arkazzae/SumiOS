@@ -3,6 +3,7 @@
  * the copy of the section last agreed to are read into the app page, which
  * is free until an app starts, and the account is cleared from it before
  * the page shows. */
+#include "account.h"
 #include "consent.h"
 #include "app.h"
 #include "card/blocks.h"
@@ -444,7 +445,9 @@ bool s3_consent_key(desktop_t *d, const os_key_t *event)
     look(c);
     c->failed = take ? c->state == AGREED : ask && (c->state == FIRST || c->state == CHANGED);
     c->since = d->now;
-    if (c->state == AGREED && !l)
+    if (c->state == AGREED && !l && c->account)
+        s3_account_first(d, c->package); /* It could do nothing yet. */
+    else if (c->state == AGREED && !l)
         start(d, c);
     return true;
 }

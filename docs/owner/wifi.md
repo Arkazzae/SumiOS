@@ -4,6 +4,8 @@
 
 SumiOS joins 2.4 GHz networks that are open or use WPA2 or WPA3 with a password. It does not join 5 GHz networks, networks that ask for a user name, or the old WEP and WPA. A page that asks you to sign in, as in hotels, cannot be opened.
 
+The Wi-Fi driver is made by Espressif, the maker of the chip, and its source is closed. That and the driver for [Bluetooth](bluetooth.md) are the only closed parts of SumiOS.
+
 ## Join a network
 
 The first start asks for a network after the language. **Continue without Wi-Fi** skips it. Later:
@@ -28,4 +30,4 @@ With **Settings → Time → Set automatically** on, the time comes from the int
 
 ## Not there yet
 
-Bluetooth, installing apps on the device from the internet, and the Portal over Wi-Fi. The [USB Portal](usb.md#files-from-a-browser) works without Wi-Fi.
+Installing apps on the device from the internet, and the Portal over Wi-Fi. The [USB Portal](usb.md#files-from-a-browser) works without Wi-Fi.

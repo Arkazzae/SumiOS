@@ -15,7 +15,16 @@ Each function is read along its branches. Between a jump and the next label
 lies filler, which a listing from start to end takes for instructions.
 
 The start also has to turn on both coprocessors before its first call. The
-emulator runs a vector instruction without that, the chip faults."""
+emulator runs a vector instruction without that, the chip faults.
+
+With Bluetooth in the image one interrupt handler runs from flash. Then every
+function that turns a cache off has to go to interrupt level 5 first, and the
+handler must have no instruction whose registers idle.S does not keep.
+
+With a closed radio driver in the image CPU1 runs from flash. Then every such
+function has to call vx_hold first, and vx_release after (vendor/across.h).
+CPU1's vectors, and all of vendor/ that vendor/ram.list keeps in internal RAM,
+must not reach flash either: CPU1 stands there while the caches are off."""
 import argparse
 import bisect
 import re
@@ -45,6 +54,18 @@ OFF = {0x4000186C: "disable_i", 0x40001884: "disable_d"}
 VECTORS, VECTOR, VECTORS_SIZE = "idle_vectors", 0x40, 0x400  # idle.S
 TABLE = "s3_ram_buffers"
 COPROCESSORS = 1 << 0 | 1 << 3  # The FPU and the vector unit, start.S.
+# idle.S's way to the handler, and that handler. The start is before any interrupt.
+ENTRY, HANDLER, UNINTERRUPTED = "ble_interrupt", "s3_ble_interrupt", "s3_ram_start"
+TASK_ONLY = {"s3_ble_line", "s3_ble_cover"}  # a text for the log, and a picture
+UNKEPT = re.compile(r"(ee\.|[a-z]+\.s$|lsi|ssi|lsx|ssx|wfr|rfr|u?mul[as]?\.|ld(inc|dec))")
+# CPU1 with a closed radio driver: its start, where it stands, its vectors
+# (vendor/port_s3.S), and the calls around a change of the flash.
+DRIVER, STAND, VECTORS_1, HOLD, RELEASE = "vp_start", "vx_stand", "vp_vectors", "vx_hold", "vx_release"
+# The functions of vendor/ go by these names. Four of them call through a
+# pointer, by design: the driver's start, an interrupt's handler, a task's
+# function, and the heap for the memory of a task that has ended. Those run
+# from flash. CPU1 never stands below them.
+OF_VENDOR, POINTS = ("vk_", "vp_", "vx_"), {"vp_main", "vp_dispatch", "vk_task_main", "forget"}
 OBJECT, FUNCTION = 1, 2
 TABLE_LIMIT = 1024
 LINE = re.compile(r"^([0-9a-f]+):\t([0-9a-f]+) *\t([a-z0-9.]+)(?:\t(.*))?$")
@@ -180,10 +201,11 @@ def coprocessors(elf, disassemble):
     return [f"the start does not set CPENABLE to {COPROCESSORS} before its first call"]
 
 
-def check(elf, disassemble, planned=True):
+def check(elf, disassemble, planned=True, alone=False):
     """What is wrong, as lines. elf is the image's bytes, disassemble(start, stop)
     gives objdump's listing of that part, decoded from start. An image without
-    a RAM plan has no table and need not link every named root."""
+    a RAM plan has no table and need not link every named root. alone is the
+    link of vendor/ by itself, with nothing of the system."""
     program = xtensa_elf.Elf(elf)
     symbols = list(program.symbols())
     functions, named = {}, {}
@@ -198,6 +220,10 @@ def check(elf, disassemble, planned=True):
                 return struct.unpack_from("<I", program.contents(s), at - s.address)[0]
         return None
 
+    handler = named.get(HANDLER)
+    # Its functions and labels all lie in one piece.
+    piece = named.get(VECTORS_1) if DRIVER in named else None
+    inside = [at for at in functions if piece and piece.value < at < piece.value + piece.size]
     objects = [s for s in symbols if s.kind == OBJECT]
     roots, wrong = switching(program, functions, objects, word, disassemble)
     table = named.get(TABLE)
@@ -210,8 +236,9 @@ def check(elf, disassemble, planned=True):
         """What a function reaches, as (instruction, literal, target), and what
         is wrong with it, as (instruction, kind, text)."""
         wrong, targets = [], []
-        handlers = f.name == VECTORS
-        entries = range(f.value + VECTOR, f.value + f.size, VECTOR) if handlers else ()
+        handlers = f.name in (VECTORS, VECTORS_1)
+        entries = [*range(f.value + VECTOR, f.value + VECTORS_SIZE, VECTOR)] if handlers else []
+        entries += inside if f is piece else []
         body, unread = follow(f.value, f.value + f.size, disassemble, entries)
         # A slot that nothing fills holds zeroes.
         wrong += [(at, LOST, f"{f.name} {what}") for at, what in unread
@@ -232,15 +259,19 @@ def check(elf, disassemble, planned=True):
                     continue
                 # A constant of what runs before the copy is not there either.
                 targets.append((at, literal, None))
+                if f.name == ENTRY and handler and value == handler.value:
+                    continue
                 if any(within(value, span) for span in FLASH):
                     wrong.append((at, FLASHED, f"{f.name}: loads 0x{value:08X}, an address in flash"))
                 elif resident(value) and value in functions and value not in bounds:
                     targets.append((at, None, value))
             elif mnemonic.startswith("callx"):
                 value = None if operands[0] in kept else loaded.get(operands[0])
-                if value is None:
+                if value is None and f.name in POINTS:
+                    pass
+                elif value is None:
                     wrong.append((at, LOST, f"{f.name}: calls through a pointer at 0x{at:08X}"))
-                elif not within(value, ROM):
+                elif not (within(value, ROM) or f.name == ENTRY and handler and value == handler.value):
                     targets.append((at, None, value))
             elif mnemonic.startswith("call") or BRANCH.match(mnemonic) and LABEL.fullmatch(operands[-1]):
                 target = int(operands[-1], 16)
@@ -272,7 +303,9 @@ def check(elf, disassemble, planned=True):
         for at, _, target in targets:
             if target is None:
                 continue
-            if target in functions:
+            if piece and within(target, (piece.value, piece.value + piece.size)):
+                found.append(piece)
+            elif target in functions:
                 found.append(functions[target])
             else:
                 problems.append((at, LOST, f"{f.name}: goes to 0x{target:08X}, where no function starts"))
@@ -292,6 +325,16 @@ def check(elf, disassemble, planned=True):
         queue.append(vectors)
     elif planned:
         wrong.append(f"{VECTORS} is not linked")
+    if DRIVER in named:
+        for name in (VECTORS_1, STAND, HOLD, RELEASE):
+            if name in named:
+                queue.append(named[name])
+            else:
+                wrong.append(f"{name} is not linked")
+        queue += [f for f in functions.values() if f.name.startswith(OF_VENDOR) and f.size and
+                  resident(f.value) and f.value not in inside]
+    elif alone:
+        wrong.append(f"{DRIVER} is not linked")
 
     def held(f):
         if not resident(f.value, f.size):
@@ -306,7 +349,65 @@ def check(elf, disassemble, planned=True):
         return found
 
     closure(queue, held)
+    if handler:
+        wrong += interruptible(roots, functions, word, scan, reached, closure, disassemble)
+    if DRIVER in named and HOLD in named and RELEASE in named:
+        wrong += parked(roots, named, word, scan, reached, closure, disassemble)
     return wrong + too_early(program, symbols, named, functions, vectors, scan, reached, closure, wrong)
+
+
+def switches(f, word, disassemble):
+    """Where a function turns a cache off."""
+    held, found = {}, []
+    for at, mnemonic, operands in follow(f.value, f.value + f.size, disassemble)[0]:
+        if mnemonic == "l32r":
+            held[operands[0]] = word(int(operands[1], 16))
+        elif mnemonic.startswith("callx") and held.get(operands[0]) in OFF:
+            found.append(at)
+    return found
+
+
+def parked(roots, named, word, scan, reached, closure, disassemble):
+    """The functions that turn a cache off while CPU1 may read flash."""
+    wrong = []
+    for f in roots:
+        if f.name == UNINTERRUPTED:  # CPU1 is in reset.
+            continue
+        held = [at for at, _, target in scan(f)[0] if target == named[HOLD].value]
+        for at in switches(f, word, disassemble):
+            if not held or min(held) > at:
+                wrong.append(f"{f.name} turns a cache off at 0x{at:08X} without {HOLD}")
+        below = set()
+        closure([f], lambda g: below.add(g.value) or reached(g, scan(g)[0], []))
+        if named[RELEASE].value not in below:
+            wrong.append(f"{f.name} turns a cache off and never calls {RELEASE}")
+    return wrong
+
+
+def interruptible(roots, functions, word, scan, reached, closure, disassemble):
+    """What is wrong with the handler that runs from flash."""
+    wrong = []
+    for f in roots:
+        if f.name == UNINTERRUPTED:
+            continue
+        body = follow(f.value, f.value + f.size, disassemble)[0]
+        # The literal may be loaded early: the call is what counts.
+        level = [at for at, mnemonic, operands in body if mnemonic == "rsil" and operands[-1] == "5"]
+        for at in switches(f, word, disassemble):
+            if not level or min(level) > at:
+                wrong.append(f"{f.name} turns a cache off at 0x{at:08X} without holding the interrupt")
+
+    def kept(f):
+        for at, mnemonic, _ in follow(f.value, f.value + f.size, disassemble)[0]:
+            if UNKEPT.match(mnemonic):
+                wrong.append(f"{f.name}: {mnemonic} at 0x{at:08X} loses a register of what it interrupts")
+        return reached(f, scan(f)[0], [])
+
+    # It calls through pointers, so all of Bluetooth counts, but for what the task
+    # alone calls by name. Called from anything else here, that counts again.
+    closure([f for f in functions.values() if f.name.startswith(("ble_", "s3_ble_")) and f.size and
+             f.name not in TASK_ONLY], kept)
+    return wrong
 
 
 def too_early(program, symbols, named, functions, vectors, scan, reached, closure, said):
@@ -359,6 +460,7 @@ def too_early(program, symbols, named, functions, vectors, scan, reached, closur
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-plan", action="store_true", help="an image without a RAM plan")
+    parser.add_argument("--driver", action="store_true", help="the link of vendor/ by itself")
     parser.add_argument("elf", type=Path)
     args = parser.parse_args()
 
@@ -367,7 +469,8 @@ def main():
                                str(args.elf)], check=True, capture_output=True, text=True).stdout
 
     elf = args.elf.read_bytes()
-    wrong = coprocessors(elf, disassemble) + check(elf, disassemble, not args.no_plan)
+    wrong = [] if args.driver else coprocessors(elf, disassemble)
+    wrong += check(elf, disassemble, not (args.no_plan or args.driver), args.driver)
     for line in wrong:
         print(f"ramcheck: {line}", file=sys.stderr)
     return 1 if wrong else 0

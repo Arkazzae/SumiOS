@@ -1,5 +1,6 @@
-/* CPU0 in IRAM, CPU1 stopped, interrupts masked. Both the caller's data
- * and the stack must be in internal RAM. No application callbacks here. */
+/* CPU0 in IRAM, interrupts masked, CPU1 in reset or standing still
+ * (vendor/across.h). Both the caller's data and the stack must be in internal
+ * RAM. No application callbacks here. */
 #include "flash.h"
 #include "ram_data.h"
 
@@ -9,6 +10,29 @@ extern int rom_write(uint32_t address, const uint32_t *data, int32_t size);
 extern int rom_erase_sector(uint32_t sector);
 extern uint32_t disable_i(void), disable_d(void);
 extern void enable_i(uint32_t autoload), enable_d(uint32_t autoload);
+
+#ifdef S3_BLE
+#include "ble/interrupt.h"
+static uint32_t held;
+#endif
+#include "vendor/on.h"
+#if S3_VENDOR_ON
+#include "vendor/across.h"
+#endif
+
+/* The Bluetooth interrupt runs from flash, so it waits while the caches are
+ * off, here and in boot/mapper.h. So does the closed radio driver on CPU1.
+ * ramcheck.py holds the product to that. */
+static inline __attribute__((always_inline)) uint32_t alone_i(void)
+{
+#ifdef S3_BLE
+    held = s3_ble_hold();
+#endif
+#if S3_VENDOR_ON
+    vx_hold();
+#endif
+    return disable_i();
+}
 
 static bool transfer_allowed(unsigned offset, const void *data, unsigned size)
 {
@@ -25,13 +49,19 @@ static void restore(uint32_t i, uint32_t d)
 #ifdef __XTENSA__ /* The host test calls the transfers with a ROM of its own. */
     __asm__ volatile ("memw; isync" ::: "memory");
 #endif
+#if S3_VENDOR_ON
+    vx_release();
+#endif
+#ifdef S3_BLE
+    s3_ble_release(held);
+#endif
 }
 
 bool s3_flash_read(unsigned offset, void *data, unsigned size)
 {
     if (!transfer_allowed(offset, data, size))
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_read(BASE + offset, data, size);
     restore(i, d);
     return result == 0;
@@ -42,7 +72,7 @@ bool s3_flash_program(unsigned offset, const void *data, unsigned size)
     if (!transfer_allowed(offset, data, size) || size > S3_PAGE - offset % S3_PAGE ||
         (offset < S3_SECTOR && (offset || size != 16)))
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_write(BASE + offset, data, size);
     restore(i, d);
     return result == 0;
@@ -52,7 +82,7 @@ bool s3_flash_erase(unsigned offset)
 {
     if (offset < S3_SECTOR || offset >= S3_VOLUME || offset % S3_SECTOR)
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_erase_sector((BASE + offset) / S3_SECTOR);
     restore(i, d);
     return result == 0;
@@ -72,7 +102,7 @@ static bool official_read(uint32_t at, void *out, unsigned n)
 {
     if (!official_range(at, out, n))
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_read(at, out, n);
     restore(i, d);
     return result == 0;
@@ -82,7 +112,7 @@ static bool official_program(uint32_t at, const void *bytes, unsigned n)
 {
     if (!official_range(at, bytes, n) || n > S3_PAGE - at % S3_PAGE)
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_write(at, bytes, n);
     restore(i, d);
     return result == 0;
@@ -92,7 +122,7 @@ static bool official_erase(uint32_t at)
 {
     if (at % S3_SECTOR || at < OFFICIAL_AREA || at >= OFFICIAL_AREA + 2 * OFFICIAL_COPY)
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_erase_sector(at / S3_SECTOR);
     restore(i, d);
     return result == 0;
@@ -127,7 +157,7 @@ static bool slot_read(uint32_t at, void *out, unsigned n)
 {
     if (n > OTA_PAGE || !transfer_allowed(0, out, n) || !slot_range(at, n, false) || at % 4)
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_read(at, out, n);
     restore(i, d);
     return result == 0;
@@ -138,7 +168,7 @@ static bool slot_program(uint32_t at, const void *bytes, unsigned n)
     if (at % OTA_PAGE || n > OTA_PAGE || !transfer_allowed(0, bytes, n) ||
         !slot_range(at, n, true))
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_write(at, bytes, n);
     restore(i, d);
     return result == 0;
@@ -148,7 +178,7 @@ static bool slot_erase(uint32_t at)
 {
     if (at % OTA_SECTOR || !slot_range(at, OTA_PAGE, true))
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_erase_sector(at / OTA_SECTOR);
     restore(i, d);
     return result == 0;
@@ -214,7 +244,7 @@ bool s3_library_read(uint32_t at, void *out, unsigned n)
 {
     if (!library_range(at, out, n))
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_read(S3_APPS + at, out, n);
     restore(i, d);
     return result == 0;
@@ -224,7 +254,7 @@ bool s3_library_program(uint32_t at, const void *bytes, unsigned n)
 {
     if (!library_range(at, bytes, n) || n > S3_PAGE - at % S3_PAGE)
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_write(S3_APPS + at, bytes, n);
     library_unmap(at);
     restore(i, d);
@@ -236,7 +266,7 @@ bool s3_library_erase(uint32_t at)
 {
     if (at % S3_SECTOR || at >= S3_LIBRARY_BYTES)
         return false;
-    uint32_t i = disable_i(), d = disable_d();
+    uint32_t i = alone_i(), d = disable_d();
     int result = rom_erase_sector((S3_APPS + at) / S3_SECTOR);
     library_unmap(at);
     restore(i, d);

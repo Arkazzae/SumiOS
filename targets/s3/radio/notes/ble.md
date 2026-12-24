@@ -101,7 +101,7 @@ there. Field meanings from the headers still need confirmation on the S3.
 | `+0x0E4` | 10 ms timer target | — | `[static]` `rwip_driver.o:r_rwip_timer_10ms_set` | FINETIMTGT (5.x) |
 | `+0x0E8` | Half-slot timer target | — | `[static]` `r_rwip_timer_hs_set` | CLKNTGT1 (5.x) |
 | `+0x0EC`, `+0x0F0` | Half-µs timer: half-slot target and `624 - hus` | Then ack and enable bit 11 | `[static]` `r_rwip_timer_hus_set` | Partial: 5.x has HMICROSECTGT1 at `+0xEC` and CLKNTGT2/HMICROSECTGT2 at `+0xF0/+0xF4`, so the S3 pair is 4 bytes lower than timer 2 |
-| `+0x0F8` | Phase calibration | Test mode | `[static]` `bt_rw_v9.o:r_cali_phase_match_p` | none (5.x SLOTCLK) |
+| `+0x0F8` | Phase between the core and the baseband, bits 10:8 and 6:4. Bit 0 starts a comparison, bit 12 = they match | `0x211` in reset `[measured]`. The library tries 16 and waits 1 µs for each. With the ROM's delay on the wrong scale, about 1/12 µs `[static]`, none matched, `0x331` stayed, and the first event never began `[measured]` | `[static]` `bt_rw_v9.o:r_cali_phase_match_p` | none (5.x SLOTCLK) |
 | `+0x100` | Event program kick | Written last when an event is pushed: bits 3:0 = exchange-table index (asserted < 16), bit 31 = start | `[static]` `sch_prog.o:r_sch_prog_ble_push_hack` | ACTSCHCNTL (5.x: START_ACT bit 31, ENTRY_IDX 3:0). Exact |
 | `+0x120` | Advertising timing | Init `0xFFFF02D9` | `[static]` `r_lld_core_init` | ADVTIM (5.x: TX_AUXPTR_THR 31:24, RX_AUXPTR_THR 23:16, ADVINT 13:0) |
 | `+0x130`, `+0x134` | White list control and current pointer | Init `0x000C0C00` and `0xC00`: 12 entries at EM `0xC00` | `[static]` `r_lld_core_init` | WPALCNTL (5.x: count 23:16, base 13:0), WPALCURRENTPTR. The init value decodes to the 12 × 8 B list in segment `+0x20C` |
@@ -1596,15 +1596,42 @@ Each is a switch in the model unless the last column says otherwise.
 
 ### What is missing before step 5
 
-- **The PHY's word.** [txpower.h](../phy/txpower.h) states power for Wi-Fi rates only. The driver needs a
-  statement for Bluetooth: quarter dBm at a frequency and a gain, ended by
-  `phy_hop_fill`. That belongs to step 4. The driver asks right before the kick. If the
-  statement ends in the 175 µs until the start, only the PHY's own hold on the
-  transmitter stops the packet.
+- **The PHY's word.** [txpath.c](../../ble/txpath.c) can give it, but has no data. See
+  [below](#holding-and-releasing-the-transmitter). The driver asks right before the kick. If
+  the power ends in the 175 µs until the start, only the hold on the transmitter stops the packet.
 - **The transmit half of the timing**, `+0x080` to `+0x09C`, and the gain in CS `+24`. The
   library's tables are not copied. T_IFS of 150 ± 2 µs depends on them.
 - The delay of the receive path. Until it is known every anchor is late by it.
 - The longest time that the system holds interrupts off. `latency` is the caller's.
+
+### Holding and releasing the transmitter
+
+Bluetooth uses the path that [phy.md](phy.md#transmit-path) describes for Wi-Fi: the same
+gain memory, sequencer and output stage. `phy_tx_open()` fills all 32 transmit
+entries with one gain, so it covers Bluetooth's 16 as well. The hold is the same two
+fields, FE `0x110` bits 11:10 and `0x10C` bits 2 and 4. None of this has been seen to work for
+Bluetooth. What the code takes for granted, and the observation that is missing:
+
+| Taken for granted | Evidence today | Missing observation |
+| --- | --- | --- |
+| The hold also stops what the Bluetooth core sends | The bits belong to the front end that both share `[static]`; that Bluetooth's packets pass it `[hypothesis]` | An advertising event with the hold on: a second receiver hears nothing, and the power detector and the transmit lines stay at zero |
+| Its packets run through the programs of FE `0x0E4` and `0x0E8` | Known for Wi-Fi `[static]`. `0x0E0` to `0x0F4` hold more ranges, and none is known to be Bluetooth's | The transmit lines during one advertising packet, first with a program that sets the PA line to 0, then with the real one |
+| The lines can be read at FE `0x120` 8:0 and `0x124` 17:0 | Known for Wi-Fi `[static]`. The receive lines have one 9-bit part for each side and one for the result `[measured]` | All of `0x120` and `0x124` during a packet of each side |
+| Its entries are 16 from `0xB0`, digital gain at `0x014` to `0x020` | `[static]` | Change one entry and one byte at a time: only the packets with that TXPWR may change |
+| TXPWR in CS `+24` only picks one of the 16 | `[hypothesis]`, a name in public headers | The level with every TXPWR and equal entries: it must stay the same |
+| `bt_bb_v2_tx_set`'s words may stay as a reset leaves them | We left them out on purpose, `0x60011008` bits 22:17, `0x6001100C`, `0x60011018` | Whether a second receiver decodes a packet without them, and their reset values |
+| A reset by bits 3 and 9 to 13 of `0x60026018` ends a packet in flight | The bits `[header]`, the effect `[hypothesis]` | A long packet, the reset in its middle, and a receiver that sees the carrier end |
+| The same reset puts FE `0x110` and `0x10C` back, so it **lifts the hold** | Known from the model only: tests/test_phy.c gives them their reset values, `0x50` and `0x7fff9fff`, at bits 0, 1, 3, 4, 9, 11 and 13 `[hypothesis]` | Hold, pulse one bit at a time, read both words |
+| Wi-Fi's MAC stays silent while the transmitter is on automatic | `phy_start` closes its address filters and board.c its receiver, both read back | A probe request to our address while only Bluetooth runs: no acknowledgement |
+
+Until that is read, the code takes the worse case. `phy_start` is the only place that ends
+the reset, and it writes the hold first, as soon as the clocks are open again. It writes it once
+more, and reads it back, before the baseband runs. `s3_ble_silence()` sets the reset and leaves it
+set, so there the lifted hold does not matter: the core cannot send. Whoever ends this reset anywhere
+else has to hold first as well.
+
+Power needs evidence of its own. Wi-Fi's does not count: another modulation with a
+constant envelope, another baseband, and channels that reach 2402 and 2480 MHz, past Wi-Fi's.
 
 ## Open questions
 

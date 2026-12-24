@@ -290,7 +290,7 @@ static void own_device(void)
     start(&sh, true);
     link.wifi.on = link.bluetooth.on = false;
     link.fixed_firmware = link.card_update = link.usb_portal = true;
-    link.internet = link.drive.available = true;
+    link.internet = link.accounts = link.drive.available = true;
     link.device = (link_device_t){240, true, true, LINK_MOTION_STARTING, {0}};
     config.version = "0.1.0-alpha.6";
     config.error = last_error;
@@ -359,7 +359,7 @@ static void wifi_alone(void)
     config.count = 8;
     start(&sh, false);
     link.fixed_firmware = link.card_update = link.usb_portal = link.no_weather = true;
-    link.internet = link.drive.available = true;
+    link.internet = link.accounts = link.drive.available = true;
     press(&sh, OS_KEY_ENTER, 0);
     moment("wifi-first-looking", &sh);
     link.wifi.near_count = 3;

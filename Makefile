@@ -54,6 +54,7 @@ TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_hosts
+TESTS   += $(BUILD)/test_s3_accounts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_files_large
@@ -71,22 +72,29 @@ ifneq ($(wildcard targets/s3/wifi/mac_tx.h),)
 TESTS   += $(BUILD)/test_s3_wifi_power
 endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
+TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
+TESTS   += $(BUILD)/test_s3_vendor_across $(BUILD)/test_s3_vendor_adc
+TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_hci $(BUILD)/test_s3_vendor_ble_osi
+TESTS   += $(BUILD)/test_s3_vendor_bluetooth $(BUILD)/test_s3_vendor_watch $(BUILD)/test_s3_vendor_data
+TESTS   += $(BUILD)/test_s3_vendor_log $(BUILD)/test_s3_vendor_texts $(BUILD)/test_s3_vendor_ble
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
 TESTS   += $(BUILD)/test_s3_ble_ll $(BUILD)/test_s3_ble_ll_251 $(BUILD)/test_s3_ble_ll_silent
 TESTS   += $(BUILD)/test_s3_ble_core
-TESTS   += $(BUILD)/test_s3_ble_peripheral
+TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_txpath $(BUILD)/test_s3_ble_system
+TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble $(BUILD)/test_s3_home_ble $(BUILD)/test_s3_keyboard_ble $(BUILD)/test_s3_large_ble
 TESTS   += $(BUILD)/test_s3_tls_ec
 TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
 TESTS   += $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn
 TESTS   += $(BUILD)/test_s3_ram_map $(BUILD)/test_s3_ram_map_results
+TESTS   += $(BUILD)/test_s3_vendor_wpa_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors
-test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors
+.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
+test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -119,6 +127,10 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -B targets/s3/tests/test_resident.py
 	$(PYTHON) -B targets/s3/tests/test_rom.py
 	$(PYTHON) -B targets/s3/tests/test_rom_radio.py
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/test_vendor_quiet.py
+	$(PYTHON) -B targets/s3/tests/test_vendor_plan.py
+	$(PYTHON) -B targets/s3/tests/test_vendor_fetch.py
+	$(PYTHON) -B targets/s3/tests/test_notices.py
 
 test-s3-ota: $(BUILD)/loader_vectors.h
 	$(PYTHON) -BS tests/device/update/ota_vectors.py $(BUILD)/ota
@@ -672,13 +684,14 @@ $(BUILD)/test_s3_ram_start: targets/s3/tests/test_ram_start.c targets/s3/ram_sta
 	    targets/s3/crash.c targets/s3/store.c
 
 # The arena with a stand-in for every owner of the memory it lies over.
-$(BUILD)/test_s3_arena: targets/s3/tests/test_arena.c targets/s3/tests/arena_block.h targets/s3/arena.c \
+$(BUILD)/test_s3_arena_ble: S3_WITH := -DS3_BLE
+$(BUILD)/test_s3_arena $(BUILD)/test_s3_arena_ble: targets/s3/tests/test_arena.c targets/s3/ble/system.h targets/s3/tests/arena_block.h targets/s3/arena.c \
                         targets/s3/arena.h targets/s3/app.h \
                         targets/s3/playback.h $(wildcard targets/s3/svc/*.h targets/s3/wifi/*.h) targets/s3/fiber.h \
                         sdk/package.h \
                         $(BUILD)/ram/ram_plan.h $(HEADERS) tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -I$(BUILD)/ram -Isdk -o $@ $< targets/s3/arena.c
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -I$(BUILD)/ram -Isdk $(S3_WITH) -o $@ $< targets/s3/arena.c
 
 $(BUILD)/test_s3_speaker: targets/s3/tests/test_speaker.c targets/s3/tests/i2s_model.h \
                           targets/s3/i2s.c targets/s3/i2s.h targets/s3/speaker.c targets/s3/speaker.h \
@@ -717,12 +730,13 @@ $(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h 
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $<
 
-$(BUILD)/test_s3_hid: targets/s3/tests/test_hid.c targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h \
+$(BUILD)/test_s3_hid_ble: S3_WITH := -DS3_BLE -Icomponents/shell/include
+$(BUILD)/test_s3_hid $(BUILD)/test_s3_hid_ble: targets/s3/tests/test_hid.c targets/s3/ble/system.h targets/s3/tests/usb_model.c targets/s3/tests/usb_model.h \
                       targets/s3/usb/hid.c targets/s3/usb/otg.c targets/s3/usb/turn.c targets/s3/usb/hid.h \
                       targets/s3/usb/otg.h targets/s3/app.h sdk/include/sumios/devices.h \
                       components/board/src/bmi270.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS $(S3_WITH) -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_vault: targets/s3/tests/test_vault.c targets/s3/tests/vault_engine.c \
                         targets/s3/tests/vault_random.c targets/s3/vault.c targets/s3/vault_gcm.c \
@@ -904,6 +918,217 @@ test-s3-wifi-mutants:
 	$(PYTHON) -B targets/s3/tests/wifi_path_mutants.py
 	$(PYTHON) -B targets/s3/tests/wifi_wpa3_mutants.py
 
+# What a closed radio driver needs of an operating system (targets/s3/vendor).
+# No library is linked here: tests/vendor_host.c models the CPU below, and the
+# tests use the driver's own table above.
+S3_VENDOR := $(addprefix targets/s3/vendor/,kernel.c heap.c) targets/s3/tests/vendor_host.c
+S3_VENDOR_HEADERS := $(wildcard targets/s3/vendor/*.h) targets/s3/tests/vendor_host.h tests/test.h
+
+$(BUILD)/test_s3_vendor_kernel: targets/s3/tests/test_vendor_kernel.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+$(BUILD)/test_s3_vendor_osi: targets/s3/tests/test_vendor_osi.c targets/s3/vendor/osi.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+# This one includes vendor/radio.c and across.c, to give them registers.
+$(BUILD)/test_s3_vendor_radio: targets/s3/tests/test_vendor_radio.c targets/s3/vendor/radio.c targets/s3/vendor/across.c \
+                               $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/radio.c %/across.c,$(filter %.c,$^)) -lpthread
+
+# Two real threads, one for each CPU, with the flash and the analog bus between.
+$(BUILD)/test_s3_vendor_across: targets/s3/tests/test_vendor_across.c targets/s3/vendor/across.c \
+                                targets/s3/flash.c targets/s3/flash.h targets/s3/ram_data.h $(BUILD)/ram/ram_plan.h $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -I$(BUILD)/ram -o $@ $< -lpthread
+
+# The battery and the random source beside it.
+$(BUILD)/test_s3_vendor_adc: targets/s3/tests/test_vendor_adc.c targets/s3/tests/adc_model.h targets/s3/vendor/across.c \
+                             targets/s3/battery.c targets/s3/battery.h targets/s3/vault_random.c targets/s3/vault.h \
+                             targets/s3/clock.h targets/s3/boot/loader/sha256.h targets/s3/boot/loader/sha256.c \
+                             targets/s3/radio/phy/analog.c targets/s3/radio/phy/analog.h targets/s3/radio/phy/phy.h \
+                             components/board/src/lipo.h components/board/include/board/pins.h $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $< targets/s3/boot/loader/sha256.c targets/s3/radio/phy/analog.c -lpthread
+
+# The same for the Bluetooth controller: its table, the rings between the CPUs
+# and our host's way into them, against a controller written from the HCI
+# specification (tests/hci_model.c). test-s3-ble puts the whole host on it.
+S3_VENDOR_HCI := targets/s3/vendor/hci.c targets/s3/vendor/ring.c targets/s3/tests/hci_model.c \
+                 targets/s3/vendor/hci.h targets/s3/vendor/ring.h targets/s3/ble/controller.h targets/s3/tests/hci_model.h
+$(BUILD)/test_s3_vendor_ble_osi: targets/s3/tests/test_vendor_ble_osi.c targets/s3/vendor/ble_osi.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+$(BUILD)/test_s3_vendor_bluetooth: targets/s3/tests/test_vendor_bluetooth.c targets/s3/vendor/bluetooth.c targets/s3/vendor/ring.c $(S3_VENDOR) $(S3_VENDOR_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter-out %/bluetooth.c,$(filter %.c,$^)) -lpthread
+
+$(BUILD)/test_s3_vendor_ring: targets/s3/tests/test_vendor_ring.c targets/s3/vendor/ring.c targets/s3/vendor/ring.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+$(BUILD)/test_s3_vendor_hci: targets/s3/tests/test_vendor_hci.c $(S3_VENDOR_HCI) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_vendor_watch: targets/s3/tests/test_vendor_watch.c targets/s3/vendor/watch.c $(S3_VENDOR_HCI) $(S3_VENDOR_HEADERS) targets/s3/tests/vendor_ble_chip.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# This one includes vendor/data.c, to give it the ROM's memory.
+$(BUILD)/test_s3_vendor_data: targets/s3/tests/test_vendor_data.c targets/s3/vendor/data.c targets/s3/vendor/data.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $<
+
+$(BUILD)/test_s3_vendor_log: targets/s3/tests/test_vendor_log.c targets/s3/vendor/log.c targets/s3/vendor/log.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# Breaks one rule at a time in a copy and expects the tests to fail.
+.PHONY: test-s3-vendor-mutants test-s3-vendor-ble-mutants
+test-s3-vendor-mutants:
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_mutants.py
+
+test-s3-vendor-ble-mutants:
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_ble_mutants.py
+
+# The task switch on CPU1 as the compiler made it, in a model of the CPU, with
+# interrupts after every few instructions. Needs the Xtensa toolchain. The
+# mutants leave out one line of port_s3.S at a time.
+.PHONY: test-s3-vendor-port test-s3-vendor-port-mutants
+test-s3-vendor-port:
+	$(PYTHON) -B targets/s3/tests/vendor_port.py
+test-s3-vendor-port-mutants:
+	$(PYTHON) -B targets/s3/tests/vendor_port.py --mutants
+
+# The closed Wi-Fi driver compiled and linked apart from the system. The first
+# run fetches Espressif's libraries by the hashes in vendor/libs.json.
+.PHONY: s3-vendor
+s3-vendor:
+	PYTHON="$(PYTHON)" sh targets/s3/vendor/build.sh
+
+# The closed Bluetooth controller likewise.
+.PHONY: s3-vendor-ble
+s3-vendor-ble:
+	PYTHON="$(PYTHON)" sh targets/s3/vendor/build_ble.sh
+
+# Espressif's wpa_supplicant with our cryptography (targets/s3/vendor/wpa),
+# between a model of the closed library and access points written in Python.
+# Its sources are fetched by the hashes in vendor/libs.json and kept in
+# .cache/vendor, which `make clean` leaves alone.
+S3_ESPRESSIF := build/vendor/espressif
+S3_WPA_SOURCES := $(S3_ESPRESSIF)/wpa.fetched
+$(S3_WPA_SOURCES): targets/s3/vendor/fetch.py targets/s3/vendor/libs.json
+	$(PYTHON) -B targets/s3/vendor/fetch.py --open $(if $(S3_VENDOR_FROM),--from "$(S3_VENDOR_FROM)") $(S3_ESPRESSIF)
+	@touch $@
+
+S3_WPA := targets/s3/vendor/wpa
+S3_WPA_THEIRS := $(shell cat $(S3_WPA)/sources.txt)
+S3_WPA_OBJECTS := $(S3_WPA_THEIRS:%.c=$(BUILD)/vendor_wpa/%.o) $(BUILD)/vendor_wpa/loop.o
+S3_WPA_FOLDERS := $(S3_ESPRESSIF)/include $(S3_ESPRESSIF)/wpa $(addprefix $(S3_ESPRESSIF)/wpa/,port/include \
+                  include src src/utils esp_supplicant/include esp_supplicant/src)
+S3_WPA_FLAGS := -std=gnu17 -D_DEFAULT_SOURCE -O2 -g $(SAN) -include supplicant_opt.h -I$(S3_WPA)/port \
+                -Itargets/s3/vendor/idf
+S3_WPA_HEADERS := $(wildcard $(S3_WPA)/*.h $(S3_WPA)/port/*.h $(S3_WPA)/port/*/*.h $(S3_WPA)/port/*/*/*.h) \
+                  $(wildcard targets/s3/vendor/*.h targets/s3/vendor/idf/*.h) $(S3_WIFI_HEADERS)
+S3_WPA_OURS := $(addprefix $(S3_WPA)/,ec.c crypto.c port.c) targets/s3/tests/vendor_wpa_host.c \
+               $(addprefix targets/s3/crypto/,bn.c bn_soft.c ec.c) $(addprefix targets/s3/wifi/,crypto.c wpa3.c frame.c) \
+               targets/s3/boot/loader/sha256.c
+
+# Theirs as they come, without our warnings. loop.c includes one of them, and
+# pmksa_cache.c adds 1 to the largest int.
+$(S3_WPA_OBJECTS): $(BUILD)/vendor_wpa/%.o: $(S3_WPA_SOURCES) $(S3_WPA_HEADERS) $(S3_WPA)/loop.c
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) -w -fwrapv $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ \
+	    $(if $(filter loop,$*),$(S3_WPA)/loop.c,$(S3_ESPRESSIF)/wpa/$*.c)
+
+$(BUILD)/vendor_wpa_bridge: $(addprefix targets/s3/tests/,vendor_wpa_bridge.c vendor_wpa_library.c vendor_wpa_numbers.c) \
+                            $(S3_WPA)/join.c $(S3_WPA)/hooks.c $(S3_WPA_OURS) $(S3_WPA_OBJECTS) $(S3_WPA_HEADERS) $(wildcard targets/s3/tests/vendor_wpa_*.h)
+	$(CC) $(S3_WPA_FLAGS) $(WARN) $(addprefix -isystem ,$(S3_WPA_FOLDERS)) -o $@ $(filter %.c %.o,$^)
+
+# The closed driver under the system, both CPUs in turns: wifi/system.c, the
+# manager, the network stack and air.c on one, the kernel, station.c, network.c,
+# the supplicant and the model of the library in tasks on the other. The static
+# data of the second half lie in a section of their own, which every start
+# renews.
+S3_AIR_REGION := -include targets/s3/tests/vendor_region.h
+S3_AIR_FLAGS := $(CFLAGS) $(SAN) -DS3_VENDOR_JOIN -DS3_CLOCK_SWITCH -include targets/s3/tests/vendor_path_reg.h
+S3_AIR_THEIRS := $(S3_WPA_THEIRS:%.c=$(BUILD)/vendor_air/%.o) $(BUILD)/vendor_air/loop.o
+S3_AIR_WPA := $(addprefix $(BUILD)/vendor_air/ours/,join.o hooks.o ec.o crypto.o port.o vendor_network_library.o)
+S3_AIR_CPU1 := $(addprefix $(BUILD)/vendor_air/cpu1/,station.o osi.o network.o)
+$(BUILD)/vendor_air/cpu1/network.o: S3_AIR_REGION := -include targets/s3/tests/vendor_rest.h
+$(S3_AIR_THEIRS): $(BUILD)/vendor_air/%.o: $(S3_WPA_SOURCES) $(S3_WPA_HEADERS) $(S3_WPA)/loop.c targets/s3/tests/vendor_region.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) $(S3_AIR_REGION) -w -fwrapv $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ \
+	    $(if $(filter loop,$*),$(S3_WPA)/loop.c,$(S3_ESPRESSIF)/wpa/$*.c)
+$(S3_AIR_WPA): $(BUILD)/vendor_air/ours/%.o: $(wildcard $(S3_WPA)/*.c targets/s3/tests/vendor_*.c targets/s3/tests/vendor_*.h) \
+                                            $(S3_WPA_SOURCES) $(S3_WPA_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) $(WARN) $(S3_AIR_REGION) $(addprefix -isystem ,$(S3_WPA_FOLDERS)) -c -o $@ \
+	    $(firstword $(wildcard $(S3_WPA)/$*.c targets/s3/tests/$*.c))
+$(S3_AIR_CPU1): $(BUILD)/vendor_air/cpu1/%.o: targets/s3/vendor/%.c $(wildcard targets/s3/vendor/*.h $(S3_WPA)/*.h) targets/s3/tests/vendor_region.h \
+                                              targets/s3/tests/vendor_rest.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_AIR_FLAGS) $(S3_AIR_REGION) -c -o $@ $<
+S3_AIR_BRIDGE := $(addprefix targets/s3/tests/,wifi_manager_bridge.c vendor_path.c vendor_host.c vendor_tls.c tls_chain.c) \
+                 $(addprefix targets/s3/vendor/,air.c ring.c kernel.c cut.c log.c tell.c) \
+                 $(addprefix targets/s3/,wifi/system.c radio/owner.c) \
+                 $(filter-out $(addprefix targets/s3/wifi/,station.c eapol.c sae.c ccmp.c aes.c),$(S3_WIFI_MANAGER)) \
+                 $(addprefix targets/s3/wifi/,crypto.c wpa3.c frame.c) $(S3_TLS)
+$(BUILD)/vendor_network_bridge: $(S3_AIR_BRIDGE) $(S3_AIR_THEIRS) $(S3_AIR_WPA) $(S3_AIR_CPU1) targets/s3/svc/system.c \
+                                $(wildcard targets/s3/vendor/*.h targets/s3/tests/vendor_*.h) targets/s3/tests/wifi_path.h \
+                                targets/s3/tests/tls_chain.h $(S3_TLS_HEADERS) $(S3_WIFI_HEADERS) $(S3_IP_HEADERS) $(HEADERS)
+	$(CC) $(S3_AIR_FLAGS) -DWIFI_PATH -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BOOT_APPS -DSVC_TEST_TRUST -Itargets/s3/tls \
+	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -Dmalloc=svc_test_malloc -Dfree=svc_test_free \
+	    -Wno-missing-prototypes -c -o $(@D)/vendor_air/system.o targets/s3/svc/system.c
+	$(CC) $(S3_AIR_FLAGS) $(OPENSSL_FLAGS) -DWIFI_PATH -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BOOT_APPS -DSVC_TEST_TRUST -Itargets/s3/tls \
+	    -Itargets/s3/svc/compat -Icomponents/system/src/direct -o $@ $(sort $(S3_AIR_BRIDGE)) $(S3_AIR_THEIRS) $(S3_AIR_WPA) \
+	    $(S3_AIR_CPU1) $(@D)/vendor_air/system.o -lssl -lcrypto -lpthread
+
+# Published vectors, and the supplicant's own tests of SAE.
+S3_WPA_TESTS := $(addprefix $(BUILD)/vendor_wpa/test_apps/main/,test_sae.o test_sae_h2e.o)
+$(S3_WPA_TESTS): S3_WPA_FLAGS += -Itargets/s3/tests/vendor_wpa_theirs
+$(S3_WPA_TESTS): $(BUILD)/vendor_wpa/%.o: $(S3_WPA_SOURCES) $(S3_WPA_HEADERS) $(wildcard targets/s3/tests/vendor_wpa_theirs/*.h)
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) -w -fwrapv $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ $(S3_ESPRESSIF)/wpa/$*.c
+
+$(BUILD)/vendor_wpa/sswu.o: targets/s3/tests/vendor_wpa_theirs/sswu.c $(S3_WPA_SOURCES) $(S3_WPA_HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(S3_WPA_FLAGS) -w $(addprefix -I,$(S3_WPA_FOLDERS)) -c -o $@ $<
+
+$(BUILD)/test_s3_vendor_wpa_crypto: targets/s3/tests/test_vendor_wpa_crypto.c $(S3_WPA_OURS) $(S3_WPA_TESTS) $(BUILD)/vendor_wpa/sswu.o \
+                                    $(addprefix $(BUILD)/vendor_wpa/src/,common/dragonfly.o crypto/ccmp.o crypto/sha256-prf.o \
+                                    crypto/sha256-kdf.o utils/common.o utils/wpabuf.o common/ieee802_11_common.o common/wpa_common.o) \
+                                    $(S3_WPA_HEADERS) targets/s3/tests/vendor_wpa_host.h tests/test.h
+	$(CC) $(S3_WPA_FLAGS) $(WARN) -Itests $(addprefix -isystem ,$(S3_WPA_FOLDERS)) -o $@ $(filter %.c %.o,$^)
+
+test-s3-vendor-wpa: $(BUILD)/vendor_wpa_bridge
+	$(PYTHON) -BS targets/s3/tests/test_vendor_wpa.py $(BUILD)/vendor_wpa_bridge
+
+test-s3-vendor-network: $(BUILD)/vendor_network_bridge
+	$(PYTHON) -BS targets/s3/tests/test_vendor_network.py $(BUILD)/vendor_network_bridge
+
+.PHONY: test-s3-vendor-wpa-mutants
+test-s3-vendor-wpa-mutants: $(S3_WPA_SOURCES)
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_wpa_mutants.py
+
+.PHONY: test-s3-vendor-network-mutants
+test-s3-vendor-network-mutants: $(S3_WPA_SOURCES)
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_network_mutants.py
+
+# The shell with the driver's switch on, and its texts with those of vendor/text.
+$(BUILD)/vendor_texts/text.h: targets/s3/vendor/texts.py $(wildcard targets/s3/vendor/text/*.json components/shell/text/*.json) tools/text/make.py
+	$(PYTHON) -B targets/s3/vendor/texts.py $(@D)/merged
+	$(PYTHON) -B tools/text/make.py $(@D)/merged $(@D)
+	@touch $@
+$(BUILD)/test_s3_vendor_texts: targets/s3/tests/test_vendor_texts.c $(BUILD)/vendor_texts/text.h $(OBJECTS) $(HEADERS) \
+                               $(wildcard components/shell/src/*.c)
+	$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -I$(BUILD)/vendor_texts -Itests -Icomponents/shell/src -o $@ $< $(BUILD)/vendor_texts/text.c \
+	    $(filter-out %/editors.c,$(wildcard components/shell/src/*.c)) $(filter-out $(BUILD)/components/shell/% $(SHELL_TEXT)/%,$(OBJECTS)) $(LDLIBS)
+
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that
 # test_s3_ble_p256 compares the adapter with; firmware never links
@@ -919,7 +1144,9 @@ $(BUILD)/test_s3_ble_p256: targets/s3/tests/test_ble_p256.c targets/s3/tests/ble
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $(filter-out %/ble_p256_openssl.c,$(filter %.c,$^)) -lcrypto
 
-S3_BLE := $(filter-out targets/s3/ble/native.c,$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
+# Without what only the board has: the store, the interrupt and the radio's start.
+S3_BLE_BOARD := $(addprefix targets/s3/ble/,native.c interrupt.c board.c txdata.c txpath.c system.c words.c)
+S3_BLE := $(filter-out $(S3_BLE_BOARD),$(wildcard targets/s3/ble/*.c)) targets/s3/wifi/crypto.c \
           $(addprefix targets/s3/crypto/,ec.c bn.c bn_soft.c)
 $(BUILD)/test_s3_ble_host: targets/s3/tests/test_ble_host.c $(S3_BLE) $(S3_BLE_HEADERS) tests/test.h
 	@mkdir -p $(@D)
@@ -968,21 +1195,60 @@ $(BUILD)/test_s3_ble_peripheral: targets/s3/tests/test_ble_peripheral.c targets/
 	@mkdir -p $(@D)
 	$(CC) $(S3_BLE_TX) -o $@ $(filter %.c,$^)
 
+# The host on the adapter for a closed controller.
+$(BUILD)/ble_bridge_vendor: targets/s3/tests/ble_bridge.c $(S3_BLE_AIR) $(S3_VENDOR_HCI)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DVENDOR_HCI -o $@ $(filter %.c,$^)
+
 # The passive receiver against a model of the real core's registers.
 $(BUILD)/test_s3_ble_core: targets/s3/tests/test_ble_core.c targets/s3/ble/core.c targets/s3/ble/scan.c targets/s3/ble/core.h targets/s3/ble/scan.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
+# What holds and releases the transmitter, with the PHY's real set-up.
+S3_BLE_PATH := $(addprefix targets/s3/,ble/txdata.c ble/txpath.c ble/txdata.h ble/txpath.h radio/phy/txpower.c \
+                 radio/phy/txpower.h radio/phy/analog.c radio/phy/analog.h radio/phy/phy.h)
+$(BUILD)/test_s3_ble_txpath: targets/s3/tests/test_ble_txpath.c $(S3_BLE_PATH) targets/s3/ble/silence.h $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 -o $@ $(filter %.c,$^)
+
+# The start of the radio and its data block, on a PHY and a driver that only
+# keep a record.
+$(BUILD)/test_s3_ble_board: targets/s3/tests/test_ble_board.c $(filter-out %txpath.c,$(S3_BLE_PATH)) targets/s3/ble/board.c targets/s3/fiber.c \
+                            targets/s3/tests/fiber_host.c targets/s3/ble/board.h targets/s3/ble/interrupt.h \
+                            targets/s3/radio/phy/phy.h targets/s3/fiber.h $(S3_BLE_HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DPHY_TX_PA=9 -o $@ $(filter %.c,$^) -lpthread
+
+# Bluetooth's task (ble/system.c) with the real host and link layer. The board,
+# Wi-Fi and the store are stand-ins.
+$(BUILD)/test_s3_ble_system: targets/s3/tests/test_ble_system.c targets/s3/ble/system.c $(S3_BLE) \
+                             $(addprefix targets/s3/,radio/owner.c radio/owner.h scheduler.c scheduler.h store.h wifi/system.h) \
+                             $(S3_BLE_HEADERS) components/shell/include/shell/link.h sdk/include/sumios/devices.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DS3_BLE -DWIFI_SCAN_MAX=4 -o $@ $(filter %.c,$^)
+
+# The same task on the closed controller, down to the rings.
+S3_VENDOR_BLE := $(addprefix targets/s3/vendor/,ble_radio.c watch.c log.c tell.c) $(S3_VENDOR_HCI) \
+                 $(addprefix targets/s3/ble/,system.c host.c l2cap.c att.c gatt.c smp.c) $(S3_BLE_CRYPTO)
+$(BUILD)/test_s3_vendor_ble: targets/s3/tests/test_vendor_ble.c $(S3_VENDOR_BLE) targets/s3/tests/vendor_ble_chip.h \
+                             $(addprefix targets/s3/,radio/owner.c radio/owner.h scheduler.c scheduler.h store.h wifi/system.h) \
+                             $(S3_BLE_HEADERS) $(S3_VENDOR_HEADERS) components/shell/include/shell/link.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -DS3_VENDOR_BLE=1 -DWIFI_SCAN_MAX=4 -include targets/s3/ble/on.h -o $@ $(filter %.c,$^)
+
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer, and
 # the same with the register driver below it.
-test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251 $(BUILD)/ble_bridge_tx $(BUILD)/ble_bridge_tx_251
+test-s3-ble: $(BUILD)/ble_bridge $(BUILD)/ble_bridge_251 $(BUILD)/ble_bridge_tx $(BUILD)/ble_bridge_tx_251 $(BUILD)/ble_bridge_vendor
 	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge
+	$(PYTHON) -BS targets/s3/tests/test_ble.py $(BUILD)/ble_bridge_vendor
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_251 Link
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx
 	$(PYTHON) -BS targets/s3/tests/test_ble_air.py $(BUILD)/ble_bridge_tx_251 Link
 	CC="$(CC)" $(PYTHON) -BS targets/s3/tests/ble_quiet.py
+	$(PYTHON) -BS targets/s3/tests/test_ble_entry.py
 
 # The host's files compiled for the board with the native flags, and
 # their sizes. Nothing links them into an image yet.
@@ -1027,12 +1293,13 @@ $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c tar
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 # How a large app starts and ends: app_host.c over a model of the arena.
-$(BUILD)/test_s3_large: targets/s3/tests/test_large.c targets/s3/tests/arena_model.h targets/s3/app_host.c \
+$(BUILD)/test_s3_large_ble: S3_WITH := -DS3_BLE
+$(BUILD)/test_s3_large $(BUILD)/test_s3_large_ble: targets/s3/tests/test_large.c targets/s3/ble/words.h targets/s3/tests/arena_model.h targets/s3/app_host.c \
                         targets/s3/arena.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
                         $(wildcard targets/s3/card/*.h targets/s3/svc/*.h targets/s3/net/*.h) $(S3_PREFS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -Wno-missing-prototypes \
-	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 -o $@ $<
+	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 $(S3_WITH) -o $@ $<
 
 # The page before an app that declares hosts, with the real account files.
 $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c targets/s3/consent.h \
@@ -1046,12 +1313,20 @@ $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c t
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 # The time and the bars that Wi-Fi brings to the home screen.
-$(BUILD)/test_s3_home_wifi: targets/s3/tests/test_home_wifi.c targets/s3/home.c \
+$(BUILD)/test_s3_home_wifi: targets/s3/tests/test_home_wifi.c targets/s3/tests/home_stands.h targets/s3/home.c \
                             $(wildcard targets/s3/*.h targets/s3/wifi/*.h targets/s3/card/*.h) $(S3_PREFS) \
                             $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BOOT_APPS -DWIFI_SCAN_MAX=4 \
 	    -Wno-missing-prototypes -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
+
+# Bluetooth's rows, pages and messages, in a build that has it.
+$(BUILD)/test_s3_home_ble: targets/s3/tests/test_home_ble.c targets/s3/tests/home_stands.h targets/s3/home.c \
+                           targets/s3/ble/words.c $(wildcard targets/s3/*.h targets/s3/ble/*.h targets/s3/wifi/*.h targets/s3/card/*.h) \
+                           tests/screen.h $(S3_PREFS) $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_WIFI -DS3_WIFI_SHOWN -DS3_BLE -DS3_BLE_SHOWN -DS3_BOOT_APPS \
+	    -DWIFI_SCAN_MAX=4 -Wno-missing-prototypes -I$(TEXT)/targets/s3 -o $@ $< targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
 
 # Who may connect, with everyone who answers that: the app host, os_http, the
 # page and the Portal's forms, over the real store and account files.
@@ -1065,6 +1340,25 @@ $(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c targets/s3/consent.c targe
 	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
 	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -I$(TEXT)/targets/s3 -o $@ $< \
 	    $(filter-out $< %/consent.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) \
+	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+# The form for an app's account on the device, against the Portal's own calls:
+# settings.c, direct.c and the room as in net_bridge.
+$(BUILD)/accounts/account_fields.h: tools/apps/accounts.py components/portal/extensions.json $(wildcard apps/*/app.json)
+	$(PYTHON) -BS $< $@
+
+$(BUILD)/test_s3_accounts: targets/s3/tests/test_accounts.c targets/s3/account.c targets/s3/account.h targets/s3/app_host.c \
+                           $(BUILD)/accounts/account_fields.h components/system/src/direct/direct.c \
+                           $(addprefix targets/s3/svc/,accounts.c access.c rules.c settings.c room.c glue.c) \
+                           targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/net/portal.h \
+                           $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h) $(S3_FILES) \
+                           targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \
+                           targets/s3/tests/arena_model.h sdk/large.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
+	    -c components/system/src/direct/direct.c -o $@_direct.o
+	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
+	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -I$(<D) -I$(BUILD)/accounts -I$(TEXT)/targets/s3 -o $@ $< \
+	    $(filter-out $< %/account.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) $@_direct.o \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi270.c \
@@ -1202,6 +1496,18 @@ $(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
 $(BUILD)/app_%: $$(wildcard apps/$$*/*.[ch]) $$(call texts,apps/$$*) $(wildcard apps/common/*.h) $(STAGE) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) -I$(TEXT)/apps/$*/text $(SAN) -DAPP_FOLDER='"apps/$*"' -o $@ \
 	  $(filter %.c $(BUILD)/stage/cities.o,$(filter-out $(INCLUDED),$^)) $(APP_OBJECTS) $(LDLIBS)
+
+# The Keyboard app over Bluetooth, with the board's fonts and its usb/hid.c.
+$(BUILD)/test_s3_keyboard_ble: targets/s3/tests/test_keyboard_ble.c apps/keyboard/app.c targets/s3/ble/words.c \
+                               targets/s3/tests/usb_model.c $(addprefix targets/s3/usb/,hid.c otg.c turn.c) \
+                               $(wildcard targets/s3/usb/*.h targets/s3/ble/*.h apps/common/*.h) $(S3_PREFS) \
+                               $(TEXT)/apps/keyboard/text/text.c $(TEXT)/apps/keyboard/text/text.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/apps/keyboard/text -c -o $(@D)/keyboard_ble_app.o apps/keyboard/app.c
+	$(CC) $(CFLAGS) $(SAN) -c -o $(@D)/keyboard_ble_text.o $(TEXT)/apps/keyboard/text/text.c
+	$(CC) $(CFLAGS) $(SAN) -DS3_BLE -DS3_BOOT_APPS -I$(TEXT)/targets/s3 -o $@ $< targets/s3/tests/usb_model.c \
+	    $(addprefix targets/s3/usb/,hid.c otg.c turn.c) targets/s3/preferences.c \
+	    $(@D)/keyboard_ble_app.o $(@D)/keyboard_ble_text.o $(APP_OBJECTS) $(LDLIBS)
 
 # Exercise the full Calculator suite with the same conversions as the S3 ABI.
 $(BUILD)/s3/calculator.o: apps/calculator/app.c apps/calculator/units.h $(TEXT)/apps/calculator/text/text.h $(HEADERS)
@@ -1342,7 +1648,7 @@ test-site:
 	node --test site/test_site.mjs site/test_rom.mjs
 
 # Standalone Cardputer ADV builds. These targets never open a device.
-.PHONY: s3 s3-apps s3-bundle s3-factory s3-release test-s3 test-s3-apps test-s3-release
+.PHONY: s3 s3-apps s3-bundle s3-factory s3-release test-s3 test-s3-apps test-s3-product test-s3-release
 s3:
 	PYTHON="$(PYTHON)" sh targets/s3/build.sh
 
@@ -1355,6 +1661,11 @@ s3-bundle: s3-apps
 s3-factory: s3-apps
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS boot/bundle.py --factory
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS ../../tools/release/installer.py
+
+# Starts the product itself in the emulator, to its first picture. The images of
+# test-s3 and test-s3-apps are built without Espressif's Wi-Fi driver.
+test-s3-product: s3-bundle
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS tests/test_bundle.py Bundle.test_exact_inputs
 
 # The release tools on this build, and what they must refuse.
 test-s3-release: s3-factory

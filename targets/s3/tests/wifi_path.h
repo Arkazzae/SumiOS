@@ -1,10 +1,27 @@
 /* The chip under the whole path of Wi-Fi as the product would run it: the
  * system's part, the manager, the station, both drivers and the PHY code, with
  * made-up transmit data. wifi_manager_bridge.c is above it, built with
- * WIFI_PATH, and test_wifi_path.py around both. */
+ * WIFI_PATH, and test_wifi_path.py around both. With S3_VENDOR_ON the chip is
+ * vendor_path.c, the closed driver's, and the test test_vendor_network.py. */
 #pragma once
 #include "../wifi/radio.h"
+#include "../vendor/on.h"
 
+#if S3_VENDOR_ON
+typedef enum {
+    PATH_POINT, PATH_AFTER, PATH_HOW,   /* vendor_model.h: where, after how many times, and what */
+    PATH_JAM,                           /* the library's transmit buffers do not empty */
+} path_knob_t;
+
+typedef struct {
+    uint32_t starts, searches, joins, delivered, freed, no_buffer, taken, full, most_held;
+    uint32_t heap, heap_most, troubles, runs, renews;
+} path_counts_t;
+
+extern uint8_t s3_wifi_model_memory[90112];
+/* How often the bytes are in the driver's static data. */
+unsigned path_holds(const uint8_t *bytes, unsigned size);
+#else
 typedef enum {
     PATH_LOSS,      /* of so many attempts the last one is lost; 0: none */
     PATH_DEAF,      /* nobody acknowledges */
@@ -24,6 +41,7 @@ typedef struct {
 } path_counts_t;
 
 extern uint8_t s3_wifi_model_memory[65536];
+#endif
 
 void path_reset(void);
 s3_radio_port_t path_port(const uint8_t mac[6]);

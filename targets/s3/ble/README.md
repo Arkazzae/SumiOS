@@ -6,8 +6,13 @@ a keyboard, a mouse and media keys over HID over GATT.
 On a board only the [passive receiver](#passive-receiver) has run. The
 [driver for the link](#peripheral-driver) has run against a model of the
 registers. It is empty unless it is built with `S3_BLE_TX=1`, and the link
-layer refuses to advertise without `BLE_TRANSMIT=1`. Only host tests set
-either. The code is not linked into any firmware image.
+layer refuses to advertise without `BLE_TRANSMIT=1`. Host tests set either.
+A product gets both from one switch, `S3_BLE_ON` in [on.h](on.h), which is
+off. Without it no file of this folder is in an image.
+
+With Espressif's closed controller, `S3_VENDOR_BLE` in
+[vendor/on.h](../vendor/on.h), an image takes the host, the task and its
+messages from here, and nothing that drives a radio.
 
 It is written from the Bluetooth Core Specification 5.4 (Vol 3 Parts A,
 C, F, G and H, Vol 4 Part E, Vol 6 Part B), HOGP 1.0, HIDS 1.0, DIS 1.1,
@@ -34,6 +39,14 @@ Bluetooth stack.
 | [core.h](core.h), [core.c](core.c) | The [passive receiver](#passive-receiver) on the real core's registers |
 | [scan.h](scan.h), [scan.c](scan.c) | A [passive scan](#passive-receiver) over the three channels, with what the front end needs |
 | [peripheral.h](peripheral.h), [peripheral.c](peripheral.c) | The [driver](#peripheral-driver) for advertising and connections, off at compile time |
+| [on.h](on.h) | The product's switch |
+| [interrupt.h](interrupt.h), [interrupt.c](interrupt.c) | The core's interrupt, with [idle.S](../idle.S) |
+| [system.h](system.h), [system.c](system.c) | [The task](#the-task): the switch, who has the radio, the shell's requests, the Keyboard app |
+| [words.h](words.h), [words.c](words.c) | Its four messages, in English and Polish |
+| [board.h](board.h), [board.c](board.c) | [The radio on the board](#on-the-board): the PHY's start in slices, then the driver |
+| [txdata.h](txdata.h), [txdata.c](txdata.c) | What has to be measured before anything may be sent. It is empty |
+| [txpath.h](txpath.h), [txpath.c](txpath.c) | [Holds and releases the transmitter](#the-transmitter), and says how much leaves |
+| [silence.h](silence.h) | Takes the core off the air in a fault. [guard.c](../guard.c) does not call it yet |
 | [native.c](native.c) | The bond record in the native store and the board's random source |
 
 AES-128 is the software cipher in [../wifi/crypto.c](../wifi/crypto.c).
@@ -381,7 +394,7 @@ air. Two things must come together before it sends:
   transmitter off, has the channels stored, asks for a new statement and then
   for the power at each of the 40 channels. Every event asks again for its own. The
   order is the driver's, because storing the channels ends any earlier
-  statement. The Bluetooth half of the PHY does not exist yet, so nobody can vouch.
+  statement. [txpath.c](txpath.c) answers, and without data it always says no.
 
 The transmit timing words are not known either, and it refuses to start
 without them.
@@ -400,6 +413,89 @@ Tests: [test_ble_peripheral.c](../tests/test_ble_peripheral.c) and the
 central of [test_ble_air.py](../tests/test_ble_air.py), both on a
 [model of the registers](../tests/ble_registers.h). [ble_tx_mutants.py](../tests/ble_tx_mutants.py)
 breaks the driver in one place at a time and expects a failure.
+
+## On the board
+
+[board.c](board.c) starts the PHY on a fiber, in turns of about 2 ms, and then
+the driver. It refuses before the first register while [txdata.c](txdata.c) is
+empty, and that is its state today.
+
+### The transmitter
+
+[txdata.c](txdata.c) wants, all from one of our own runs:
+
+* the transmit half of the timing words;
+* the PHY's sequencer programs, output tuning and gain;
+* the power measured with exactly these on 2402, 2426 and 2480 MHz and on at least
+  one data channel, how it was measured, and the chip's temperature then.
+
+[txpath.c](txpath.c) follows the rules of Wi-Fi's [txpower.c](../radio/phy/txpower.c) and
+lets that file do the set-up, so an image with Bluetooth needs `S3_WIFI_ON` as well.
+The transmitter is held from the first write on. It is released only if the data is
+complete and belongs together, all 40 channels stay below 8 dBm with margin,
+6 dB for another board and the drift of the temperature on top, and what can
+be read back is as it was written. Every fault holds it. Every 30 s, on a turn that the
+task takes anyway, the temperature is read again. Out of bounds, the radio
+stops and starts anew, three times at most.
+
+It has run against a model only. The [notes](../radio/notes/ble.md#holding-and-releasing-the-transmitter)
+list what nobody has seen yet. [test_ble_txpath.c](../tests/test_ble_txpath.c) runs it with
+the real set-up, and `ble_tx_mutants.py` breaks it too. As soon as the data block is not
+empty, [ble_quiet.py](../tests/ble_quiet.py) fails until `guard.c` calls `s3_ble_silence()`
+first in a fault and in a restart.
+
+### Memory and the interrupt
+
+Everything lies in the 11,984 bytes of `ram_ble` in the [RAM plan](../../../tools/ram/README.md),
+beside Wi-Fi's memory:
+
+| Bytes | What |
+| --- | --- |
+| 96 | Registers of the interrupted code |
+| 4,096 | Stack of the calibration, then of the interrupt |
+| 3,404 | What the core reads and writes |
+| 2,880 | Host |
+| 864 | Link layer |
+| 628 | Driver, PHY, transmitter, fiber, the task's timers and padding |
+
+The interrupt runs from flash. It is 7.6 KB of code, and internal RAM has no
+room for that. Resident are the entry in [idle.S](../idle.S) and the holds
+around the code that switches the caches off, 380 bytes together. That is
+possible because nothing in the driver has to answer within an event: it sets the
+next one up ahead of time, by `BLE_TX_LATENCY`, 1 ms. With none of the code in the
+cache and the highest price of a miss measured, 973 cycles, all 7.6 KB take
+0.97 ms, and no event runs all of it. While a flash sector is
+erased the interrupt waits, and the events of that time are missed. How long it really takes
+has not been measured.
+
+[test_ble_entry.py](../tests/test_ble_entry.py) interrupts a program at each of its
+instructions on a model of the register windows, and [ramcheck.py](../ramcheck.py)
+holds every function that turns a cache off to the rule.
+
+## The task
+
+[system.c](system.c) runs the stack in the product. The switch in Settings lends
+it `ram_ble` and reads the bonds, and that is all: the radio runs on demand, while
+the Keyboard app sends over Bluetooth or a pairing window is open, and 30 s
+longer. With the switch off nothing runs. In the dark only a connection that
+somebody types over stays, and that one keeps the display on, as USB does.
+
+Wi-Fi and Bluetooth share one PHY, and one of them has it at a time:
+
+| Who has it | Who wants it | What happens |
+| --- | --- | --- |
+| Wi-Fi, held by a service, searching or joining | Bluetooth | Refused. The app looks again every second, a pairing window closes |
+| Wi-Fi, lingering | Bluetooth | Wi-Fi goes off the air, Bluetooth starts |
+| Bluetooth, with a connection in use or a pairing under way | Wi-Fi | Refused with `LINK_RADIO_BUSY`. Wi-Fi tries again later |
+| Bluetooth, advertising or lingering | Wi-Fi | Bluetooth goes off the air, and is back when Wi-Fi lets go |
+
+The owner reads about it in the shell's dialog, or over the app that is open.
+The shell's dictionary has no such lines, so [words.c](words.c) has them.
+Only one PHY setting is live at a time. Both at once would need the core's
+arbiter and a schedule that retunes between them.
+
+An app that takes the arena gets the memory at once, from any state. The bonds
+are in the store, so nothing is lost. Every start of the radio reads them again.
 
 ## Passive receiver
 
@@ -504,14 +600,13 @@ The AES key schedule and encryption it shares with Wi-Fi in
   the link layer only run in tests.
 * P-256 on the chip. The emulator runs it, but its time on the S3 is
   not measured yet. The RSA accelerator could take over `bn_mont`.
-* Wiring into the shell's `bt_*` calls and the app's `os_hid` and
-  `os_hid_send`, and the LED bits in the report map.
+* The LED bits in the report map.
 * Numeric Comparison, OOB, signed writes, prepared writes, the central
   role, LE Audio, extended advertising and more than one connection.
 
 ## Tests
 
-`make test` runs eight suites under ASan and UBSan:
+`make test` runs nine suites under ASan and UBSan:
 
 * [test_ble_crypto.c](../tests/test_ble_crypto.c): RFC 4493 for AES-CMAC,
   the c1 and s1 examples of Core Vol 3 Part H 2.2.3 and 2.2.4, Appendix
@@ -575,6 +670,9 @@ The AES key schedule and encryption it shares with Wi-Fi in
   anything that could transmit. It shares the notes' mistakes, if any.
   The scan runs on the same model, which hears only 2 MHz above the channel
   and only while the coexistence, the receive path and the ladder are set.
+* [test_ble_system.c](../tests/test_ble_system.c): the task on the real host and
+  link layer, with stand-ins for the board and Wi-Fi: the switch, pairing,
+  every case of the table above, the dark, failed starts and the arena.
 * [ble_quiet.py](../tests/ble_quiet.py): core.c needs no function from
   outside and scan.c only core.c. 39 copies of the two, broken on
   purpose, fail the test above.

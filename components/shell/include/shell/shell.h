@@ -22,7 +22,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 215, /* Apps, the three tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 216, /* Apps, the three tiles and the rows of the main page of settings. */
     SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
     SHELL_ASKED_MAX = 4,   /* Requests waiting for shell_request. One key makes two at most. */
@@ -194,6 +194,9 @@ typedef struct {
     uint8_t keep;     /* or how else it keeps its selection. */
     bool unlocked;    /* The network needs no password. */
     uint8_t joining;  /* 0, asked, or failed: 2 + a link_reason_t. */
+#if S3_VENDOR_ON
+    uint8_t refused;  /* The number with LINK_REFUSED. */
+#endif
     bool pairing;     /* Pairing has begun while the code is shown. */
     bool clock_typed; /* The first start took the time by hand. */
     uint8_t guess;    /* The city the list of time zones starts with. */

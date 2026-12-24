@@ -24,6 +24,9 @@ FILTERS = ("    for (unsigned i = 0; i < FILTER_SLOTS; i++) {\n"
            "        wr(m, ADDR_MASK_HIGH + 8 * i, rd(m, ADDR_MASK_HIGH + 8 * i) & ~FILTER_ON);\n"
            "        wr(m, BSSID_MASK_HIGH + 8 * i, rd(m, BSSID_MASK_HIGH + 8 * i) & ~FILTER_ON);\n"
            "    }\n")
+OPEN = "    field(phy, SYSCON_WIFI_CLK_EN, WIFI_CLOCKS, WIFI_CLOCKS);\n"
+HELD = "    hold_transmitter(phy);\n"
+HOP = "    field(phy, HOP_RESETN, HOP_RESETN_BIT, 0);\n"
 POWER = "    /* Leave MAC sleep"
 POLLED = "    /* Polled: no MAC interrupt"
 
@@ -32,6 +35,9 @@ MUTANTS = [
     ("start without the hold", PHY, (QUIET, "")),
     ("hold after the calibration", PHY, (QUIET, ""),
      ("    phy_temperature(phy);\n    s =", QUIET + "    phy_temperature(phy);\n    s =")),
+    ("no hold after the modem's reset", PHY, (OPEN + HELD, OPEN)),
+    ("hold before the clocks", PHY, (OPEN + HELD, HELD + OPEN)),
+    ("hold after the hop module's reset", PHY, (OPEN + HELD + HOP, OPEN + HOP + HELD)),
     ("PA steps left open", PHY, (HOLD, HOLD.splitlines(True)[0])),
     ("transmitter left on automatic", PHY, (HOLD, HOLD.splitlines(True)[1])),
     ("filter closed before the hold", PHY,

@@ -93,7 +93,7 @@ bool os_hid(int transport);
 
 Makes the Cardputer a keyboard and mouse for a computer, over `OS_HID_BLE` (1) or `OS_HID_USB` (2). `OS_HID_OFF` (0) lets all keys go and disconnects.
 
-**Returns** `true` when that way is now in use. The device has no Bluetooth yet, so `OS_HID_BLE` gives `false`.
+**Returns** `true` when that way is now in use. `OS_HID_BLE` gives `false` when Bluetooth is off in Settings.
 
 ## os_hid_t
 

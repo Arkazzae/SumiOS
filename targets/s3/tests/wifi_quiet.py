@@ -19,9 +19,11 @@ receive driver writes.
     python3 targets/s3/tests/wifi_quiet.py [tree]
 
 build.sh checks the linked product as well. Without the switch, the 0, the
-image holds no function that sends:
+image holds no function that sends. With Espressif's driver in place of ours,
+the word closed, it holds nothing of our MAC, our PHY or our radio, sending or
+not:
 
-    python3 targets/s3/tests/wifi_quiet.py --image primary.elf 0|1
+    python3 targets/s3/tests/wifi_quiet.py --image primary.elf 0|1|closed
 """
 import os
 from pathlib import Path
@@ -38,6 +40,8 @@ RADIO_SWITCH = "S3_WIFI_TX"
 PHY_SWITCH = "PHY_TRANSMIT"
 PRODUCT = "S3_WIFI_ON"
 PARTS = ("S3_WIFI", "S3_WIFI_SHOWN", RADIO_SWITCH, SWITCH, PHY_SWITCH, "WIFI_TX_PRODUCT")
+# Of our receiver, where a prefix would also catch Espressif's names.
+OWN = {"phy_start", "phy_stop", "phy_tune", "rxcal_dc", "s3_radio_init"}
 # The driver itself, its papers and its host tests.
 MAY_NAME = {"targets/s3/wifi/mac_tx.c", "targets/s3/wifi/mac_tx.h", "targets/s3/wifi/README.md",
             "targets/s3/wifi/on.h",
@@ -148,6 +152,14 @@ def switched(cc, *flags):
     return {p for p in PARTS if values.get(p, "0") != "0"}
 
 
+def guarded(script):
+    """sources.sh gives every file the switch, and compiles what sends only with it."""
+    flags = f" -D{PRODUCT}=$wifi_on -include vendor/on.h -include wifi/on.h "
+    guard = 'if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c radio/phy/txdata.c"; fi'
+    return script.count(flags) == script.count(f"-D{PRODUCT}") == script.count(guard) == 1 and \
+        all(script.count(name) == 1 for name in ("wifi/mac_tx.c", "phy/txpower.c", "phy/txdata.c"))
+
+
 def product():
     """The switch in on.h, and what sources.sh compiles with it."""
     cc = os.environ.get("CC", "cc")
@@ -165,17 +177,26 @@ def product():
             assert switched(cc, *board, f"-D{PRODUCT}=1", f"-D{part}=0") is None, f"{part} may be off"
             assert switched(cc, chip, f"-D{part}=0") == set()
     script = (ROOT / "targets/s3/sources.sh").read_text()
-    flags = f"-D{PRODUCT}=$wifi_on -include wifi/on.h"
-    guard = 'if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c radio/phy/txdata.c"; fi'
-    assert script.count(flags) == 1 and script.count(guard) == 1
-    for name in ("mac_tx.c", "txpower.c", "txdata.c"):
-        assert script.count(name) == 1, f"sources.sh compiles {name} without the switch"
+    assert guarded(script), "sources.sh compiles what sends without the switch"
+    for old, new in (("=$wifi_on -include", "=1 -include"), ("-include wifi/on.h ", ""),
+                     ('if [ "$wifi_on" = 1 ]; then sends=', "if true; then sends="),
+                     ("wifi/mac.c", "wifi/mac.c wifi/mac_tx.c")):
+        assert old in script and not guarded(script.replace(old, new, 1)), f"nobody sees {new}"
+    for radio in ("0", "1"):  # the closed driver's switch goes with ours off only
+        both = switched(cc, *board, f"-D{PRODUCT}={radio}", "-DS3_VENDOR_ON=1", "-include", str(WIFI / "../vendor/on.h"))
+        assert both == (None if radio == "1" else {"S3_WIFI", "S3_WIFI_SHOWN"})
     print("switch: off, and all or nothing")
 
 
 def image(path, on):
     """The linked product. Every function that sends starts with one of these."""
     names = symbols(xtensa("nm"), path)
+    if on == "closed":
+        assert {"s3_wifi_run", "esp_wifi_init_internal"} <= names, f"{path} holds no Wi-Fi at all"
+        held = {n for n in names if n.startswith(("wifi_mac_", "wifi_tx_", "wifi_radio_", "phy_tx_")) or n in OWN}
+        assert not held, f"{path} holds {sorted(held)} of our own radio"
+        print(f"{path}: nothing of our own radio")
+        return
     assert {"s3_wifi_run", "wifi_mac_start"} <= names, f"{path} holds no Wi-Fi at all"
     held = {n for n in names if n.startswith(("wifi_tx_", "phy_tx_", "wifi_radio_power"))}
     assert bool(held) == (on == "1"), f"{path} with {PRODUCT}={on} holds {sorted(held)}"

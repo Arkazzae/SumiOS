@@ -165,6 +165,47 @@ class Sram0(unittest.TestCase):
         image.encode(planned([], symbols={"sram0_start": 0x40374000, "sram0_end": 0x40374000}), cold=True)
 
 
+class Driver(unittest.TestCase):
+    """The first values of the closed driver's data go behind SRAM0's code. Its RAM stays as it is."""
+    AT = 0x3FCE9C00
+    VALUES = bytes(range(1, 23))
+
+    def elf(self, at=AT, values=VALUES, flags=3, mapped=True, **said):
+        names = {"vendor_data": at, "vendor_data_end": at + len(values), "vendor_data_load": 0x3C100000 + 48, **said}
+        return planned([(at, values)], name=".vendor_data", flags=flags, kind=1, mapped=mapped,
+                       symbols={n: v for n, v in names.items() if v is not None})
+
+    def test_in_the_payload(self):
+        raw = image.encode(self.elf(), cold=True)
+        self.assertEqual(raw[image.MAPPED_OFFSET:], bytes(48) + self.VALUES + bytes(10))
+        # The loader copies nothing to that address.
+        self.assertFalse(any(s.addr == self.AT for s in image.decode(raw, cold=True).segments))
+
+    def test_refused(self):
+        for part, args in (
+                ("differently", dict(vendor_data_load=0x3C100000 + 64)),
+                ("differently", dict(vendor_data=self.AT + 4)),
+                ("differently", dict(vendor_data_end=self.AT + 24)),
+                ("differently", dict(vendor_data_load=None)),
+                ("Invalid planned", dict(at=0x3FCE9700)),
+                ("Invalid planned", dict(flags=2)),
+                ("overlaps", dict(at=0x3FCA0030)),
+                ("outside a mapped primary", dict(mapped=False))):
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, part):
+                image.encode(self.elf(**args), cold=True)
+        with self.assertRaises(ValueError):
+            image.encode(self.elf(), cold=False)
+
+    def test_its_plan(self):
+        """Its image has another plan: the resident code reaches further up."""
+        below = 0x3FC92000
+        self.assertTrue(any(a <= below < b for a, b in image.data_ranges()))
+        self.assertFalse(any(a <= below < b for a, b in image.data_ranges(driver=True)))
+        image.encode(planned([(below, 16)], at=0x3FCA0000), cold=True)
+        with self.assertRaisesRegex(ValueError, "Invalid planned"):
+            image.encode(self.elf(at=below), cold=True)
+
+
 class Images(unittest.TestCase):
     def test_exact_bytes(self):
         for loader, expected in ((False, RAM), (True, LOADER)):

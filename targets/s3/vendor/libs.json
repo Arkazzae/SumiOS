@@ -1,0 +1,536 @@
+{
+  "about": "Espressif's closed libraries and the public files that belong to them, ESP-IDF 6.1.1. The libraries and ESP-IDF's own files are Apache-2.0, stated for the object form in the README of each library repository. wpa_supplicant is under the 3-clause BSD licence, whose text is in wpa/README.txt; Espressif's files in it, in esp_supplicant and port, are Apache-2.0.",
+  "notices": [
+    {
+      "title": "Espressif's Wi-Fi driver",
+      "covers": [
+        "lib/libcore.a",
+        "lib/libnet80211.a",
+        "lib/libpp.a",
+        "lib/libphy.a",
+        "src/",
+        "include/",
+        "ld/",
+        "wpa/esp_supplicant/",
+        "wpa/port/eloop.c"
+      ],
+      "notice": [
+        "Copyright 2015-2026 Espressif Systems (Shanghai) CO LTD",
+        "",
+        "The closed libraries libcore.a, libnet80211.a, libpp.a and libphy.a, and some files of ESP-IDF 6.1.1 with their source, from github.com/espressif. All are used unchanged, under the Apache License, Version 2.0:"
+      ],
+      "text": "LICENSE.txt"
+    },
+    {
+      "title": "Espressif's Bluetooth controller",
+      "symbol": "btdm_controller_init",
+      "covers": [
+        "lib/libbtdm_app_flash.a",
+        "lib/libbtbb.a"
+      ],
+      "notice": [
+        "Copyright (C) 2021 Espressif Systems",
+        "",
+        "The closed libraries libbtdm_app_flash.a and libbtbb.a, from github.com/espressif. Both are used unchanged, under the Apache License, Version 2.0:"
+      ],
+      "text": "LICENSE.txt"
+    },
+    {
+      "title": "wpa_supplicant",
+      "covers": [
+        "wpa/"
+      ],
+      "notice": [
+        "Copyright (c) 2002-2022 Jouni Malinen and contributors",
+        "Copyright (c) 2011-2012, 2017 Qualcomm Atheros, Inc.",
+        "Copyright (c) 2018-2019 The Linux Foundation",
+        "Copyright (c) 2007-2008 Intel Corporation",
+        "",
+        "The part of it that ESP-IDF 6.1.1 has for a station, used unchanged under the BSD licence:"
+      ],
+      "text": "wpa/README.txt"
+    }
+  ],
+  "sources": [
+    {
+      "repository": "espressif/esp-idf",
+      "commit": "051e4c4eb20346e043cdd47bc388fde75ff8af63",
+      "folder": ".",
+      "files": {
+        "LICENSE": [
+          "LICENSE.txt",
+          "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        ],
+        "components/esp_rom/esp32s3/ld/esp32s3.rom.ld": [
+          "ld/esp32s3.rom.ld",
+          "3abed7ef1f85a810335b8f639ddee19f18fa9f7083253601548c25a17af62dc9"
+        ],
+        "components/esp_rom/esp32s3/ld/esp32s3.rom.api.ld": [
+          "ld/esp32s3.rom.api.ld",
+          "073eff064f4e6b679267f14e1bd379e06e2a15010667c41978316a9de8ec80eb"
+        ],
+        "components/esp_rom/esp32s3/ld/esp32s3.rom.libgcc.ld": [
+          "ld/esp32s3.rom.libgcc.ld",
+          "12f69326e7449fe102b7df3d1d6582c4d7220daed6e852b129dc2c3ed77d7685"
+        ],
+        "components/esp_phy/esp32s3/phy_init_data.c": [
+          "src/phy_init_data.c",
+          "a5a0d463ce9b68598aca672472a53778d4d774a72b383bf5e02b259ef81fd7ab"
+        ],
+        "components/esp_wifi/regulatory/esp_wifi_regulatory.c": [
+          "src/esp_wifi_regulatory.c",
+          "54a664aa696e583352c3865bc441a837828b8b0ce26f09015583f43d2f24ff51"
+        ],
+        "components/esp_phy/esp32s3/include/phy_init_data.h": [
+          "include/phy_init_data.h",
+          "2032128f2909691abc316aa52bbe8c60ae7c6e2f35095bfbcbfd468156d7f7be"
+        ],
+        "components/esp_phy/include/esp_phy_init.h": [
+          "include/esp_phy_init.h",
+          "700bf7b3865705b6d858e63a55fd5a880ebf298f700927cd642bee7536e4dc58"
+        ],
+        "components/esp_common/include/esp_err.h": [
+          "include/esp_err.h",
+          "dcea6a47531d34026f988052a143fd3a9a9af4b176dbc86931dc3c519275afad"
+        ],
+        "components/esp_common/include/esp_compiler.h": [
+          "include/esp_compiler.h",
+          "b1ab8253896b57ea893601de4922b9eeb6a5338a5d89fb36a9d04f1e8893de48"
+        ],
+        "components/esp_event/include/esp_event_base.h": [
+          "include/esp_event_base.h",
+          "1d72ccd5a4a6a91f3d68dbee3a03e32e8626e040faea5d6cb67080f6705983d3"
+        ],
+        "components/esp_wifi/include/esp_wifi.h": [
+          "include/esp_wifi.h",
+          "4933086af7fa4d2ed10df9982b26077ed96c579e6096c1ae984a08bf97bf92e5"
+        ],
+        "components/esp_wifi/include/esp_wifi_types.h": [
+          "include/esp_wifi_types.h",
+          "90f1fb9ccaa74cce13f7b622e412d0b4094b88ad39632ee7602010023e4462ff"
+        ],
+        "components/esp_wifi/include/esp_wifi_types_generic.h": [
+          "include/esp_wifi_types_generic.h",
+          "ddf587d50656f757974d132992f72751a9353e721944aad2c6d3b1a2fcdb1d01"
+        ],
+        "components/esp_wifi/include/local/esp_wifi_types_native.h": [
+          "include/esp_wifi_types_native.h",
+          "34fcf851e638abb5fee7ac2535dbb9d2f191b944e8570b266ba8f583ca5a3c8d"
+        ],
+        "components/esp_wifi/include/esp_wifi_crypto_types.h": [
+          "include/esp_wifi_crypto_types.h",
+          "a8e8349febe80b2e21614f67db9c57ab42c7564a0bf9a1c9a1455c89a73bc14b"
+        ],
+        "components/esp_wifi/include/esp_private/wifi_os_adapter.h": [
+          "include/esp_private/wifi_os_adapter.h",
+          "08fb73f76da7e6800c42dbff2fb724dff5205e1c8262e969da0f391be21f1eae"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_wifi_driver.h": [
+          "include/esp_wifi_driver.h",
+          "fc7de509a50ef7b97e36976d4e062867830fb84e8f0cf082e9dd239f422cf333"
+        ],
+        "components/bt/include/esp32c3/include/esp_bt.h": [
+          "include/esp_bt.h",
+          "b3f8714d7d34422591530b52b21354c01c4aefd3864a39dc30df4537a0032141"
+        ],
+        "components/bt/controller/esp32c3/bt.c": [
+          "src/bt.c",
+          "e73359a2155964e762b1df78b38d6efff0aeebb625cf3881f4154e969959ad0b"
+        ],
+        "components/wpa_supplicant/COPYING": [
+          "wpa/COPYING.txt",
+          "a87ac4e333d0f120408a9d814e40c3672cd27f365af89b4f2f6631f7a9338953"
+        ],
+        "components/wpa_supplicant/README": [
+          "wpa/README.txt",
+          "17ccbcf4b17a910795292fb4a95f4742d2ecda37d06fcf20d60ffbd70cfbc609"
+        ],
+        "components/wpa_supplicant/esp_supplicant/include/esp_dpp.h": [
+          "wpa/esp_supplicant/include/esp_dpp.h",
+          "375c8b6bf1ac409d7c313875d316da68d655d5c6fee4822ff9b8ef71611e41b3"
+        ],
+        "components/wpa_supplicant/esp_supplicant/include/esp_eap_client.h": [
+          "wpa/esp_supplicant/include/esp_eap_client.h",
+          "7a512a1dc9e388a5ecef95fc347befb5361e342b66c96a93904a8d41fd0bc6a0"
+        ],
+        "components/wpa_supplicant/esp_supplicant/include/esp_rrm.h": [
+          "wpa/esp_supplicant/include/esp_rrm.h",
+          "0b9e53a1172131046a7696a69682813fd53a9daa01ae9a5c96a9f2228dc7861f"
+        ],
+        "components/wpa_supplicant/esp_supplicant/include/esp_wnm.h": [
+          "wpa/esp_supplicant/include/esp_wnm.h",
+          "d80de3a6bbc00e46164f3e75171824f24411ffdd5441aee2c18fd9d08513efa8"
+        ],
+        "components/wpa_supplicant/esp_supplicant/include/esp_wps.h": [
+          "wpa/esp_supplicant/include/esp_wps.h",
+          "49fc70afc627383a359024b1085c6ede2a3857672e5cda549fc91b50f06db91d"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_common.c": [
+          "wpa/esp_supplicant/src/esp_common.c",
+          "89438799fa9f87d2e1eb3aec4acb6fdf6743f1354d3ac35fe0561109a5a505c7"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_common_i.h": [
+          "wpa/esp_supplicant/src/esp_common_i.h",
+          "6ca9585a6f78e5f33e6f230748f609ecba8f0a5a8120c7c4577739104e7ea924"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_dpp_i.h": [
+          "wpa/esp_supplicant/src/esp_dpp_i.h",
+          "91eaba7b7567082ef893ffa2afb3e646cee8d1a3e927763e8876300303ea2f47"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_eap_client_i.h": [
+          "wpa/esp_supplicant/src/esp_eap_client_i.h",
+          "baeb8363a79b812ae53358e13092f168be07de78f458e69958d420b936ce805f"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_hostap.h": [
+          "wpa/esp_supplicant/src/esp_hostap.h",
+          "31cd177268e806b07fd052855f5084a09a7b36a8ebb0ed16e9dc581e3e2bf4ff"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_owe_i.h": [
+          "wpa/esp_supplicant/src/esp_owe_i.h",
+          "0502ae838f374f1ba4702e55309ef76918ef8c17a75d532af553107e6e5962d7"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_scan_i.h": [
+          "wpa/esp_supplicant/src/esp_scan_i.h",
+          "706b2af0445ddb84d4825f347960b2cb1421b5960d9d00089ab3fdf730d9ad3a"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_wpa3.c": [
+          "wpa/esp_supplicant/src/esp_wpa3.c",
+          "2f331f980947e6ba375d1085882d6892a52b2cf120e91eed1e8e04449b4d23fe"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_wpa3_i.h": [
+          "wpa/esp_supplicant/src/esp_wpa3_i.h",
+          "1281954d1ae892347b406c364b834834eb9c3da24b9599b9e21db211790ac849"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_wpa_main.c": [
+          "wpa/esp_supplicant/src/esp_wpa_main.c",
+          "38c5a2433c6dcc334c565ff7350bbc167b12e9544e2fc4e732edb5f55fa7b8cf"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_wpas_glue.c": [
+          "wpa/esp_supplicant/src/esp_wpas_glue.c",
+          "e672d977d7a3106181892feacfd38d3ee9a9d6d915498b173c569e6e825d6c06"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_wpas_glue.h": [
+          "wpa/esp_supplicant/src/esp_wpas_glue.h",
+          "ad2dfe338fb0e41b86c252eb4103b272f9a9bb3f182bf0748b91d97ac635ea6f"
+        ],
+        "components/wpa_supplicant/esp_supplicant/src/esp_wps_i.h": [
+          "wpa/esp_supplicant/src/esp_wps_i.h",
+          "05d8b856332d9076a347e044c1b558958423ea63290546f4fd84710ff5b2d398"
+        ],
+        "components/wpa_supplicant/include/utils/wpa_debug.h": [
+          "wpa/include/utils/wpa_debug.h",
+          "e67a4a3d2973e4062d1511cf7e364ed272831e58de3cf5df52811bf1df7bd489"
+        ],
+        "components/wpa_supplicant/include/utils/wpabuf.h": [
+          "wpa/include/utils/wpabuf.h",
+          "a50ae98509d1bfe3ee384063064823f2c44e0350cd25521780870a53db3b9874"
+        ],
+        "components/wpa_supplicant/port/eloop.c": [
+          "wpa/port/eloop.c",
+          "2decdfef8e932070a791d7fd4dfa85251fedbfd6ad06f5a0da22f4b1c6eab9ac"
+        ],
+        "components/wpa_supplicant/port/include/os.h": [
+          "wpa/port/include/os.h",
+          "0d79eb5a6f84354317b9b871500ca4869b2056797cec2b16867da009ffb43665"
+        ],
+        "components/wpa_supplicant/src/ap/ap_config.h": [
+          "wpa/src/ap/ap_config.h",
+          "daf473bf66de36072dfccb33af83317ba5a48be16da9c3a6aca2b0a842a2d40a"
+        ],
+        "components/wpa_supplicant/src/ap/hostapd.h": [
+          "wpa/src/ap/hostapd.h",
+          "8174bef9b4855009c73b74ae14ce65659c2539a803a96e0c97799c2a44ac06dd"
+        ],
+        "components/wpa_supplicant/src/ap/ieee802_11.h": [
+          "wpa/src/ap/ieee802_11.h",
+          "307b88735d5c9f6d6b20695c7c38e3a24ecb6f31f7715e6c18805fb08f6d0e57"
+        ],
+        "components/wpa_supplicant/src/ap/ieee802_1x.h": [
+          "wpa/src/ap/ieee802_1x.h",
+          "887b3ccb32ed567d05f2169f4aaf4876265e1421097eac17cf94bada8f92be1e"
+        ],
+        "components/wpa_supplicant/src/ap/sta_info.h": [
+          "wpa/src/ap/sta_info.h",
+          "32329efc7f96e7821da6f4d78da3a9213bf0d5b27843cf72bffe0534dc689c3f"
+        ],
+        "components/wpa_supplicant/src/ap/wpa_auth.h": [
+          "wpa/src/ap/wpa_auth.h",
+          "5ad667bb5119e6c6f0b7365d9b39f318bedabf3e08eb96725e6e4039df61cb0c"
+        ],
+        "components/wpa_supplicant/src/ap/wpa_auth_i.h": [
+          "wpa/src/ap/wpa_auth_i.h",
+          "8e3f4f699d48efd0ab857d017a4399c4c714089c66284d4cdb36e9adc8d7c13c"
+        ],
+        "components/wpa_supplicant/src/common/bss.h": [
+          "wpa/src/common/bss.h",
+          "66d94d8fc8f6f5b3706042e5914077a5ab0652fe52813d65f7bf281ef1a99fb5"
+        ],
+        "components/wpa_supplicant/src/common/defs.h": [
+          "wpa/src/common/defs.h",
+          "55a4fe59e95b22e39d52733269e59bc02916cad1489a217fe21e3f9b4bce3996"
+        ],
+        "components/wpa_supplicant/src/common/dpp.h": [
+          "wpa/src/common/dpp.h",
+          "c82b471e4481ca15746d66d7bb68c23e1f3b64e09fa72c42ec8e839fdc41e9df"
+        ],
+        "components/wpa_supplicant/src/common/dragonfly.c": [
+          "wpa/src/common/dragonfly.c",
+          "0cbe072f7f1694a414fb79d768431e37f2399947858f314cdec68282d5538ab2"
+        ],
+        "components/wpa_supplicant/src/common/dragonfly.h": [
+          "wpa/src/common/dragonfly.h",
+          "83608a7cc2d14db1a69d55a207c54815eeb84d8ec00f99fcfcacbf9194703745"
+        ],
+        "components/wpa_supplicant/src/common/eapol_common.h": [
+          "wpa/src/common/eapol_common.h",
+          "3d9a004efb010dde1b87da4c019ad4c05370afb8a054616d637828d1d7f169b3"
+        ],
+        "components/wpa_supplicant/src/common/ieee802_11_common.c": [
+          "wpa/src/common/ieee802_11_common.c",
+          "70a9a35d3e936dcf64c4a0af37b204f4ec0e03779bcba031d8747955468b5745"
+        ],
+        "components/wpa_supplicant/src/common/ieee802_11_common.h": [
+          "wpa/src/common/ieee802_11_common.h",
+          "e4a6b133ab49e37615f63241843dbf83ca2fb7e17d7ad9872e4749fe53ef5b8a"
+        ],
+        "components/wpa_supplicant/src/common/ieee802_11_defs.h": [
+          "wpa/src/common/ieee802_11_defs.h",
+          "25ca88c2ea41b975c380d535c4b1ce33272691878b24c20c52f9c73dccc0f5eb"
+        ],
+        "components/wpa_supplicant/src/common/rrm.h": [
+          "wpa/src/common/rrm.h",
+          "d2a1f829f98c56ab59206cb3bf554e55cd9d33c8798355013846b197f063bbeb"
+        ],
+        "components/wpa_supplicant/src/common/sae.c": [
+          "wpa/src/common/sae.c",
+          "b64f7dfca0a0987e96f4d9fc78162fa20b38f43d90eb6e6889ac5aba11bcfc1a"
+        ],
+        "components/wpa_supplicant/src/common/sae.h": [
+          "wpa/src/common/sae.h",
+          "54728804794fd5d56e59a445c88b5b4ff801984a33b810262534cfe135d4706b"
+        ],
+        "components/wpa_supplicant/src/common/wnm_sta.h": [
+          "wpa/src/common/wnm_sta.h",
+          "73595094475898a7a94ff119cca312fa637ce16aa62da66f0a4233d0aaa3f84b"
+        ],
+        "components/wpa_supplicant/src/common/wpa_common.c": [
+          "wpa/src/common/wpa_common.c",
+          "ec9773f243b79fefd6e5021b8669e43ab9e754f7fa739dbf1268c04c9d1db080"
+        ],
+        "components/wpa_supplicant/src/common/wpa_common.h": [
+          "wpa/src/common/wpa_common.h",
+          "08315dd3ec311e4722fb843362d33d6cc5ee4907b29c502d5a9d41a70e4bc549"
+        ],
+        "components/wpa_supplicant/src/common/wpa_supplicant_i.h": [
+          "wpa/src/common/wpa_supplicant_i.h",
+          "80036a44e4f994d07e539bb64ef5374840c6368fb0db55d926e1c32cb6131acf"
+        ],
+        "components/wpa_supplicant/src/crypto/aes.h": [
+          "wpa/src/crypto/aes.h",
+          "710da4b2754b07e970e11947f6b59a9737fc2c4d675009e5ac8c96ce79d5c491"
+        ],
+        "components/wpa_supplicant/src/crypto/aes_wrap.h": [
+          "wpa/src/crypto/aes_wrap.h",
+          "b8db43cb468039b0fe8dc25fa4c82473eeb490a5f87257c57fabb0a17641ea8e"
+        ],
+        "components/wpa_supplicant/src/crypto/ccmp.c": [
+          "wpa/src/crypto/ccmp.c",
+          "01296aa4c5b571fb003949b6da84d233b4c88b1b0c7beb2a896e860a6a680222"
+        ],
+        "components/wpa_supplicant/src/crypto/ccmp.h": [
+          "wpa/src/crypto/ccmp.h",
+          "630e51074dfcc9ae24d36823292fb76af7f063d89e9c9d08d08465d4d4c60a35"
+        ],
+        "components/wpa_supplicant/src/crypto/crypto.h": [
+          "wpa/src/crypto/crypto.h",
+          "23e9f3a230ce86f3284400b83ab3cdf7698a0bfa0cee8f736f11945cfcc2b0ab"
+        ],
+        "components/wpa_supplicant/src/crypto/dh_groups.h": [
+          "wpa/src/crypto/dh_groups.h",
+          "e08a1e8190636bf938a8b53e1a252c709bd17d32d465fd295c4a08972cb4827f"
+        ],
+        "components/wpa_supplicant/src/crypto/md5.h": [
+          "wpa/src/crypto/md5.h",
+          "be69fe50179b8a19ff2f9215e1fa19779c5e5cafd670ce0c16ffc7480f66cce8"
+        ],
+        "components/wpa_supplicant/src/crypto/random.h": [
+          "wpa/src/crypto/random.h",
+          "dc1637594b3f59112cd196825b750a14803b9d28eca466c9747b6aca6351d42f"
+        ],
+        "components/wpa_supplicant/src/crypto/sha1.h": [
+          "wpa/src/crypto/sha1.h",
+          "f09d331edebc87573d1324f6be49b1df178f2883eef47d9545cb5e9d4db8983d"
+        ],
+        "components/wpa_supplicant/src/crypto/sha256-kdf.c": [
+          "wpa/src/crypto/sha256-kdf.c",
+          "6959cfad78bbfa30eae333f760ddfa2ac99d3819815ae1ca856579a52a9a77d8"
+        ],
+        "components/wpa_supplicant/src/crypto/sha256-prf.c": [
+          "wpa/src/crypto/sha256-prf.c",
+          "c2bbbe03affc84c598c379121b4ecf02d790fe8662bd568706049aadaa5de64d"
+        ],
+        "components/wpa_supplicant/src/crypto/sha256.h": [
+          "wpa/src/crypto/sha256.h",
+          "53c0a20570af8763ff0ba362ae85219e1a05c608d22f8802b56c1dd940966863"
+        ],
+        "components/wpa_supplicant/src/crypto/sha384.h": [
+          "wpa/src/crypto/sha384.h",
+          "2204a2234d4928adb73f5fa6fee2a1ad83d89e8b26b3ff2327fc89ea14f4848a"
+        ],
+        "components/wpa_supplicant/src/drivers/driver.h": [
+          "wpa/src/drivers/driver.h",
+          "b78f589172e3f591dea07fb61750ba66a06649a8b0c445de460bfcbc92947140"
+        ],
+        "components/wpa_supplicant/src/eap_peer/eap.h": [
+          "wpa/src/eap_peer/eap.h",
+          "c64d8c0f5b3a9ad8cffb45461c4db28853399d27e0139d04412bec0ff5efa078"
+        ],
+        "components/wpa_supplicant/src/eap_peer/eap_defs.h": [
+          "wpa/src/eap_peer/eap_defs.h",
+          "2e443fcf92aaeadb5ca81dfc4f475c375fe68d83974ae62f6c352f61a94944e1"
+        ],
+        "components/wpa_supplicant/src/eap_server/eap.h": [
+          "wpa/src/eap_server/eap.h",
+          "c66c548a9041fc28ac3051a32bdfaae952b0650d7db014f4e9240c0277745f0a"
+        ],
+        "components/wpa_supplicant/src/eap_server/eap_methods.h": [
+          "wpa/src/eap_server/eap_methods.h",
+          "c8961dd97a9ec5e1a5db54eb2c99380e6d46b64f0cdad0912d702655d90742b5"
+        ],
+        "components/wpa_supplicant/src/eapol_auth/eapol_auth_sm.h": [
+          "wpa/src/eapol_auth/eapol_auth_sm.h",
+          "2e44902b9a6f66e5246644d23e88a3665776dbf3e9d30286361d3272ba6fba69"
+        ],
+        "components/wpa_supplicant/src/rsn_supp/pmksa_cache.c": [
+          "wpa/src/rsn_supp/pmksa_cache.c",
+          "0d0101ee16d3c0317fb3c0cb75a9db8d767bb8b2afa190f72fc63748973538c5"
+        ],
+        "components/wpa_supplicant/src/rsn_supp/pmksa_cache.h": [
+          "wpa/src/rsn_supp/pmksa_cache.h",
+          "4b21b79b4669f393f9ec8428e0f54cdee2014592a6b7d74ccb97ec375f5defa6"
+        ],
+        "components/wpa_supplicant/src/rsn_supp/wpa.c": [
+          "wpa/src/rsn_supp/wpa.c",
+          "0d4becbdebceccfdcc887af6b5609aff8f91d7ca8617cb6cde14b223a171e324"
+        ],
+        "components/wpa_supplicant/src/rsn_supp/wpa.h": [
+          "wpa/src/rsn_supp/wpa.h",
+          "a239a05c36a9a2be084abb616bdda23119ea1078638b9745cbe409fd4eff105c"
+        ],
+        "components/wpa_supplicant/src/rsn_supp/wpa_i.h": [
+          "wpa/src/rsn_supp/wpa_i.h",
+          "ee266e224f7f85ad481eec95de91c32635ffd049ebd176e24d2447bf1e40dff1"
+        ],
+        "components/wpa_supplicant/src/rsn_supp/wpa_ie.c": [
+          "wpa/src/rsn_supp/wpa_ie.c",
+          "f7b1faad98a1e5e43c8da57958a3c7ba3aa5834d1b2618ef974031e7f819b9b3"
+        ],
+        "components/wpa_supplicant/src/rsn_supp/wpa_ie.h": [
+          "wpa/src/rsn_supp/wpa_ie.h",
+          "5e8124e15ce566f5772628816913c453b608ae4c111ce3d7e7ed27be7978a558"
+        ],
+        "components/wpa_supplicant/src/utils/bitfield.c": [
+          "wpa/src/utils/bitfield.c",
+          "0dea2d23e40f0ce484b000961c70117f0b58bc5361359797657df21b3cece0f0"
+        ],
+        "components/wpa_supplicant/src/utils/bitfield.h": [
+          "wpa/src/utils/bitfield.h",
+          "2f2ea338321a43a39e7d091caff785e0599fa3189c0f998c84f7d021be8fb0ce"
+        ],
+        "components/wpa_supplicant/src/utils/common.c": [
+          "wpa/src/utils/common.c",
+          "b99ef519c251d958c937fbf67f6df39721ee2f1e2cc9ed008300f59b6050961f"
+        ],
+        "components/wpa_supplicant/src/utils/common.h": [
+          "wpa/src/utils/common.h",
+          "e6189127158eeff0eba38d027d42f52fb9aa7925a0b1db0f51e2391910e5ae89"
+        ],
+        "components/wpa_supplicant/src/utils/const_time.h": [
+          "wpa/src/utils/const_time.h",
+          "0902bc663f991f48deb787bcc2adf56238248637f6e5bc8ce6acde04a00b3cf1"
+        ],
+        "components/wpa_supplicant/src/utils/eloop.h": [
+          "wpa/src/utils/eloop.h",
+          "6ae5824fffc1afd3ab8afae0c9a6f948543828cec0b2ce323dee0fb88c8d6033"
+        ],
+        "components/wpa_supplicant/src/utils/includes.h": [
+          "wpa/src/utils/includes.h",
+          "3c5774d8a24c8c63ed50ec0ad54acc356d034ec9a88a09f09606569e8446efbf"
+        ],
+        "components/wpa_supplicant/src/utils/list.h": [
+          "wpa/src/utils/list.h",
+          "9f81d0f91a32e35742cf7745ad78f1ef575f4f3893cd7f1f130954ddd51db085"
+        ],
+        "components/wpa_supplicant/src/utils/wpabuf.c": [
+          "wpa/src/utils/wpabuf.c",
+          "a0e993857735bf33e6c9fada3b048dab797d7804da409ffb73623d890d803a24"
+        ],
+        "components/wpa_supplicant/src/wps/wps.h": [
+          "wpa/src/wps/wps.h",
+          "e072d60051ff1a08a47bf37f5fe5713bba2f4a484a9214bc3c80a6eaa7e9b371"
+        ],
+        "components/wpa_supplicant/src/wps/wps_attr_parse.h": [
+          "wpa/src/wps/wps_attr_parse.h",
+          "aff168ca05b5916b095615c57285a14d37624d121a412787b1683bd2a87fd235"
+        ],
+        "components/wpa_supplicant/src/wps/wps_defs.h": [
+          "wpa/src/wps/wps_defs.h",
+          "a0bf4157baadeaf809b242661bcdaa4cb3e546d523f754dcefe49725795f6746"
+        ],
+        "components/wpa_supplicant/test_apps/main/test_sae.c": [
+          "wpa/test_apps/main/test_sae.c",
+          "c64fc9089296ac1ef6e1af7b866e56a828dcd811f84bb179ff8524497ffdaa9e"
+        ],
+        "components/wpa_supplicant/test_apps/main/test_sae_h2e.c": [
+          "wpa/test_apps/main/test_sae_h2e.c",
+          "36b77053d2222767e360738730716f3cbe30e7d1b66bf1cf1c8e72c8e9fc9722"
+        ]
+      }
+    },
+    {
+      "repository": "espressif/esp32-wifi-lib",
+      "commit": "ec08f0cee472c46e9e9c2c5f8180f74653e8c2dd",
+      "folder": "components/esp_wifi/lib",
+      "files": {
+        "esp32s3/libcore.a": [
+          "lib/libcore.a",
+          "9d0b54be0f26b9ff96d9723220f2b6212c5fd58ca10928d5b1d1ca215f1b2431"
+        ],
+        "esp32s3/libnet80211.a": [
+          "lib/libnet80211.a",
+          "04b3b2179877d3fe496c1371758d99b0bb0ea4e4a47369b8ba79160b2a1150c4"
+        ],
+        "esp32s3/libpp.a": [
+          "lib/libpp.a",
+          "4408e504e4c0721d59f4fa733ed4cf0219c718ef787fea00fd8adfdc45fcebe6"
+        ]
+      }
+    },
+    {
+      "repository": "espressif/esp-phy-lib",
+      "commit": "20f1db053a0e6cb9f1c09d255c43bf42483041d0",
+      "folder": "components/esp_phy/lib",
+      "files": {
+        "esp32s3/libphy.a": [
+          "lib/libphy.a",
+          "038ac2bc37dc297e295811bc095d2b360a49aa0dddaa51ccb4b60ce2d1b2b73f"
+        ],
+        "esp32s3/libbtbb.a": [
+          "lib/libbtbb.a",
+          "4d60de87cad0fa9519d68e0e40778a68dc61af040853fd0b5c45efa2a010ee94"
+        ]
+      }
+    },
+    {
+      "repository": "espressif/esp32c3-bt-lib",
+      "commit": "0a08c4b32f3666003080b662a1a61794da24ff0f",
+      "folder": "components/bt/controller/lib_esp32c3_family",
+      "files": {
+        "esp32s3/libbtdm_app_flash.a": [
+          "lib/libbtdm_app_flash.a",
+          "871abb1796687e85d01abd10a8d9672d901ce3beae09665b992d644dc5687181"
+        ]
+      }
+    }
+  ]
+}

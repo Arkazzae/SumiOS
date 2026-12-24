@@ -37,6 +37,12 @@ typedef enum {
     LINK_NOT_STARTED, /* The radio did not turn on. */
     LINK_RADIO_BUSY,  /* Bluetooth has the radio. */
     LINK_SLOW_CLOCK,  /* The CPU runs from the crystal, too slowly for the radio. */
+#if S3_VENDOR_ON
+    /* What Espressif's driver knows of a router that does not let us in. */
+    LINK_WEAK,    /* It is there and does not answer. */
+    LINK_REFUSED, /* It said no, with `code`. */
+    LINK_DOUBT,   /* It fell silent over the keys: another password, or the signal. */
+#endif
 } link_reason_t;
 
 typedef struct {
@@ -244,6 +250,9 @@ typedef struct {
         bool on;        /* The switch in Settings. */
         uint8_t state;  /* link_state_t. */
         uint8_t reason; /* link_reason_t, in LINK_FAILED. */
+#if S3_VENDOR_ON
+        uint8_t code;   /* The driver's number for LINK_REFUSED. */
+#endif
         uint8_t near_count, known_count;
         int8_t connected;                   /* The known network in LINK_ONLINE, -1 for none. */
         link_network_t near[LINK_NEAR_MAX]; /* In reach, strongest first. */
@@ -274,6 +283,7 @@ typedef struct {
     bool usb_portal;     /* The portal over USB is a view of the system's own, which starts it. */
     bool no_weather;     /* No provider for the Weather face. */
     bool internet;       /* The system has a list of what its apps may contact. */
+    bool accounts;       /* And one of the accounts they use. */
 } link_t;
 
 typedef enum {
@@ -306,6 +316,7 @@ typedef enum {
     LINK_DRIVE,        /* Give the card to the computer, or with `on` false take it back. */
     LINK_DRIVE_CLOSE,  /* BACK or FAILED has been read. */
     LINK_INTERNET,     /* Show the list of what apps may contact, a view of the system's own. */
+    LINK_ACCOUNTS,     /* The same for the accounts of apps. */
     LINK_PORTAL_VIEW,  /* Open the portal over USB, one too. */
     LINK_SCRIPT,       /* Wait for one file over the serial port, one too. */
 } link_ask_t;

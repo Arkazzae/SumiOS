@@ -10,6 +10,7 @@
 | `Esc` | One step back |
 | `Fn` + `-`, `Fn` + `=` | Quieter, louder. On the home screen, the launcher and Settings, not inside an app |
 | `Fn` + `M` | Sound off and on, in the same places |
+| `Fn` + `A` | The account of the app that is open, if it uses one |
 
 The first key on a dark screen only lights it.
 

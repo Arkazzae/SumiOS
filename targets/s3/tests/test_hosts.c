@@ -98,6 +98,8 @@ bool s3_launched(desktop_t *desktop, int answer)
     return true;
 }
 void s3_prepare_scene(const gfx_scene_t *scene) { (void)scene; }
+void s3_account_first(desktop_t *desktop, const os_package_t *package) { (void)desktop, (void)package; abort(); }
+void s3_account_cover(gfx_surface_t *s) { (void)s; }
 void s3_notice_focus(const char *id) { (void)id; }
 void s3_ir_close(void) {}
 void s3_hid_close(void) {}
@@ -112,6 +114,7 @@ void svc_room_lend(void *base, size_t size) { (void)base, (void)size; }
 bool svc_room_recall(void) { return true; }
 svc_room_stats_t svc_room_stats(void) { return (svc_room_stats_t){0}; }
 bool direct_app(const char *id) { (void)id; return false; }
+const char *direct_fault(const char *id, const profile_t *p) { (void)id, (void)p; abort(); }
 int direct_run(direct_t *job) { (void)job; abort(); }
 int network_ready(void) { abort(); }
 int svc_http_open(svc_http_t *h, const svc_request_t *r) { (void)h, (void)r; abort(); }

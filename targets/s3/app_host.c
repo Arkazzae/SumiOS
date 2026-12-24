@@ -26,9 +26,14 @@
 #include "net/portal.h"
 #endif
 #endif
+#ifdef S3_BLE
+#include "ble/words.h"
+#endif
 #ifdef S3_SERVICES
 #include "svc/play.h"
 #include "svc/room.h"
+#include "svc/rules.h"
+#include "../../components/system/src/direct/direct.h"
 #include "system/services.h"
 #endif
 
@@ -37,6 +42,7 @@
 #endif
 #ifdef S3_LIBRARY
 #include "card/apps.h"
+#include "account.h"
 #include "consent.h"
 #include "system/catalog.h"
 #else
@@ -75,6 +81,7 @@ static bool typing, tilted, keyed;
 #ifdef S3_BOOT_APPS
 static struct {
     bool closing : 1, lost : 1, denied : 1;
+    uint8_t account : 2; /* An S3_APP_ACCOUNT. */
 } flags;
 #endif
 const os_tilt_t *(*s3_tilt_now)(void);
@@ -123,6 +130,42 @@ static void page_lend(uint32_t memory)
 const char *s3_app_id(void)
 {
     return active ? package->id : "";
+}
+
+const char *s3_app_name(void)
+{
+    return active ? catalog_name(package, s3_preferences()->language) : "";
+}
+
+void s3_app_account(int says)
+{
+    flags.account = (uint8_t)(active ? says : S3_APP_ACCOUNT_FINE) & 3;
+}
+
+int s3_app_account_says(void)
+{
+    return flags.account;
+}
+
+bool s3_app_account_has(void)
+{
+#ifdef S3_SERVICES
+    size_t room;
+    const char *section = active ? s3_apps_network(package, &room) : NULL;
+    return active && (direct_app(package->id) || (section && rules_section(section, room) && *section == 'f'));
+#else
+    return false;
+#endif
+}
+
+/* An app may ask for the form of its account only as it handles a key, so
+ * that the form never comes by itself. */
+bool s3_app_account_ask(void)
+{
+    if (!keyed || !s3_app_account_has())
+        return false;
+    flags.account = S3_APP_ACCOUNT_ASKED;
+    return true;
 }
 
 bool s3_app_game(void)
@@ -485,11 +528,18 @@ void s3_app_close(void)
     typing = tilted = false;
 #ifdef S3_BOOT_APPS
     flags.denied = false;
+    flags.account = S3_APP_ACCOUNT_FINE;
 #endif
 }
 
 bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
 {
+#ifdef S3_BLE
+    if (active && key->kind == OS_PRESS && s3_ble_says()) {
+        s3_ble_read(); /* The message goes, the app stays as it was. */
+        return true;
+    }
+#endif
     reading = sample;
     keyed = true;
     bool handled = active && active->key(state, key, now);
@@ -511,6 +561,12 @@ int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample
     reading = sample;
     int64_t next = active->draw(state, surface, now);
     reading = NULL;
+#ifdef S3_LIBRARY
+    s3_account_cover(surface);
+#endif
+#ifdef S3_BLE
+    s3_ble_cover(surface);
+#endif
     return next;
 }
 

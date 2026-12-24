@@ -14,7 +14,7 @@
 #define NOON_UTC ((int64_t)(city_days(2026, 12, 17) * 1440 + 13 * 60 + 5) * MINUTE)
 
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
-enum { ROW_FOUND = SHELL_ROWS + 1 }; /* The same in a search, which counts the hidden Internet access. */
+enum { ROW_FOUND = SHELL_ROWS + 2 }; /* The same in a search, which counts the two hidden rows. */
 enum { EDIT_DRIVE = 7 }; /* The screen of the USB drive in sh->edit. */
 
 /* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
@@ -1744,7 +1744,7 @@ static void random_keys(void)
     shell_t sh;
     shell_settings_t s = fresh();
     radios(true);
-    link.drive.available = link.internet = true;
+    link.drive.available = link.internet = link.accounts = true;
     config.error = last_error;
     start_with(&sh, &s);
     int failures = test_failures;
@@ -2281,6 +2281,40 @@ static void internet_row(void)
     config.wifi = config.bluetooth = config.store = config.portal = true;
 }
 
+/* The same for the accounts of the apps, one row below when both are there. */
+static void accounts_row(void)
+{
+    for (int i = 0; i < 8; i++) {
+        bool radio = i & 1, there = i & 2;
+        int at = 2 * radio + !!(i & 4);
+        shell_t sh;
+        radios(radio);
+        link.internet = i & 4;
+        link.accounts = there;
+        start_with(&sh, &set_up);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_LEFT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        for (int k = 0; k < at; k++)
+            press(&sh, OS_KEY_DOWN, 0);
+        draw(&sh, 0);
+        CHECK_EQ(asked(&sh, NULL), -1);
+        if (there) {
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK_EQ(asked(&sh, NULL), LINK_ACCOUNTS);
+            CHECK(sh.screen == SHELL_SETTINGS && sh.depth == 1 && row(&sh) == at && !sh.edit);
+        }
+        shell_go_home(&sh);
+        type(&sh, "app acc", 0);
+        CHECK_EQ(sh.found_count > 0, there);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), there ? (int)LINK_ACCOUNTS : -1);
+        CHECK(!there || (sh.screen == SHELL_SETTINGS && row(&sh) == at));
+    }
+    link.internet = link.accounts = false;
+    config.wifi = config.bluetooth = config.store = config.portal = true;
+}
+
 /* Cards of views the system no longer has do no harm: down opens nothing, and they can go. */
 static void old_cards(void)
 {
@@ -2779,6 +2813,7 @@ int main(void)
     strip();
     drive_rows();
     internet_row();
+    accounts_row();
     old_cards();
     drive_keys();
     drive_asks();

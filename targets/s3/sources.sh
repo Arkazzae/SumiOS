@@ -19,9 +19,30 @@ if ! command -v "$cc" >/dev/null 2>&1; then
     }
 fi
 freestanding="-ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls -mtext-section-literals -nostdlib"
+# The product's switch for Espressif's closed Wi-Fi driver, 0 or 1: vendor/on.h
+# has it on. An image with the driver has a RAM plan of its own.
+vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_PRODUCT //p' vendor/on.h)}
+# The one for his Bluetooth controller, which has no use without the driver.
+vendor_ble=${S3_VENDOR_BLE:-$(sed -n 's/^#define S3_VENDOR_BLE_PRODUCT //p' vendor/on.h)}
+case $vendor_on$vendor_ble in
+    ?0|11) ;;
+    01) vendor_ble=0 ;;
+    *) echo "S3_VENDOR_BLE is 0 or 1, not \"$vendor_ble\"" >&2; exit 1 ;;
+esac
+ram_data=
+case $vendor_on in
+    0) ;;
+    1)
+        if [ "${S3_WIFI_ON:-0}${S3_BLE_ON:-0}" != 00 ]; then echo "S3_VENDOR_ON excludes S3_WIFI_ON and S3_BLE_ON" >&2; exit 1; fi
+        . vendor/objects.sh
+        "$python" -B vendor/fetch.py "$vendor_from" ${S3_VENDOR_FROM:+--from "$S3_VENDOR_FROM"} || return 1
+        ram_data="--data $out/ram-vendor"
+        "$python" -B vendor/ram_plan.py "$out/ram-vendor" "$vendor_ble" || return 1 ;;
+    *) echo "S3_VENDOR_ON is 0 or 1, not \"$vendor_on\"" >&2; exit 1 ;;
+esac
 # The addresses of the large static buffers (tools/ram). Every image takes the
 # chip's data ranges from ram_plan.h, so it is written before any compile.
-"$python" -B ../../tools/ram/plan.py --write "$out/ram" >/dev/null || return 1
+"$python" -B ../../tools/ram/plan.py $ram_data --write "$out/ram" >/dev/null || return 1
 common="-I../../components/shell/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -I$out/ram -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
 # Host and board use the release shell and the same generated strings.
 # The names keep their functions apart from those of boot/resident.list.
@@ -91,7 +112,7 @@ mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $
                 card/apps.c boot/catalog/gate.c ../../components/system/src/library.c
                 ../../components/system/src/catalog.c flash.c format.c decimal.c"
 interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
-             -Wl,--wrap=blocks_read,--wrap=blocks_write"
+             -Wl,--wrap=blocks_read,--wrap=blocks_write -DS3_VENDOR_ON=$vendor_on"
 shared="$out/interactive"
 
 # Compile the exact same interactive code once for the board and all
@@ -142,6 +163,8 @@ program() {
     image_mode=
     compact=
     resident=
+    listed=boot/resident.list
+    driver=
     if [ "$1" = --cold ]; then
         shift
         layout="-DS3_COLD_BOOT -Wl,--defsym=cold_boot=1"
@@ -150,9 +173,15 @@ program() {
             shift
             # What stays in internal RAM is claimed first, the rest goes to flash.
             resident="$base.resident.ld"
+            if [ -n "${ram_dir:-}" ] && [ "$vendor_on" = 1 ]; then
+                # Its part first: @sram0 stands in the system's.
+                listed="$base.resident.list"
+                cat vendor/ram.list boot/resident.list >"$listed"
+                driver="-T vendor/system.ld"
+            fi
             # A planned image has SRAM0 too, and says where its bytes are.
-            "$python" -B boot/resident.py boot/resident.list ${ram_dir:+--sram0} >"$resident"
-            layout="$layout -DS3_MAPPED -T $resident -T boot/mapped.ld ${ram_dir:+-T boot/sram0.ld}"
+            "$python" -B boot/resident.py "$listed" ${ram_dir:+--sram0} >"$resident"
+            layout="$layout -DS3_MAPPED -T $resident $driver -T boot/mapped.ld ${ram_dir:+-T boot/sram0.ld}"
         fi
     else
         compact="-I$out/compact"
@@ -169,15 +198,19 @@ program() {
     $cc $compact $plan_header $common $freestanding -I. -T memory.ld $layout $plan_places -T ram.ld \
         -Wl,--gc-sections,-Map="$base.map" start.S "$@" -lgcc -o "$base.elf"
     xtensa-esp32s3-elf-size "$base.elf"
-    "$python" -B tests/rom_radio.py "$base.elf"
+    if [ -n "${driver:-}" ]; then
+        "$python" -B tests/vendor_quiet.py --system "$base.elf" "$base.map"
+    else
+        "$python" -B tests/rom_radio.py "$base.elf"
+    fi
     if [ -n "${ram_dir:-}" ]; then
         # buffers.json still says what was linked, and the cache change can
         # run with the caches off.
-        "$python" -B ../../tools/ram/plan.py $ram_room --map "$base.map" --strict >"$base.ram.txt" ||
+        "$python" -B ../../tools/ram/plan.py $ram_data $ram_room --map "$base.map" --strict >"$base.ram.txt" ||
             { cat "$base.ram.txt" >&2; exit 1; }
         # Every planned image links all that the board has, so all of the
         # list has to be there.
-        "$python" -B boot/resident.py boot/resident.list --sram0 --map "$base.map"
+        "$python" -B boot/resident.py "$listed" --sram0 --map "$base.map"
         "$python" -B ramcheck.py "$base.elf"
     elif [ "$image_mode" = --cold ] && [ -n "${resident:-}" ]; then
         "$python" -B ramcheck.py --no-plan "$base.elf"
@@ -211,7 +244,7 @@ ram_places() {
     ram_dir="$1/ram"
     ram_room=
     if [ "$ram_plan" != 0 ]; then ram_room="--room $ram_plan"; fi
-    "$python" -B ../../tools/ram/plan.py $ram_room --write "$ram_dir"
+    "$python" -B ../../tools/ram/plan.py $ram_data $ram_room --write "$ram_dir"
 }
 
 # The interactive board and the diagnostic primary use the same boot path.
@@ -290,6 +323,33 @@ case $wifi_on in
     *) echo "S3_WIFI_ON is 0 or 1, not \"$wifi_on\"" >&2; exit 1 ;;
 esac
 
+# The product's switch for Bluetooth, likewise: ble/on.h. Without it nothing
+# below is any different: no flag, no file. The closed controller brings its own
+# radio and takes the rest, and what holds our radio's interrupt stays out.
+ble_on=${S3_BLE_ON:-$(sed -n 's/^#define S3_BLE_ON //p' ble/on.h)}
+ble_flags=
+ble_files=
+ble_again=
+case $ble_on in
+    0) ;;
+    1)
+        # They share the PHY's transmit set-up, which comes with Wi-Fi's switch.
+        if [ "$wifi_on" != 1 ]; then echo "S3_BLE_ON needs S3_WIFI_ON as well" >&2; exit 1; fi
+        ble_flags="-DS3_BLE_ON=1 -include ble/on.h"
+        ble_files="ble/peripheral.c ble/ll.c ble/channel.c ble/ccm.c ble/host.c ble/l2cap.c ble/att.c ble/gatt.c
+                   ble/smp.c ble/crypto.c ble/p256.c ble/native.c ble/interrupt.c ble/board.c ble/txdata.c ble/txpath.c
+                   ble/system.c ble/words.c"
+        # Of the interactive objects, those that differ with Bluetooth.
+        ble_again="idle.S flash.c boot/catalog/xip.c usb/hid.c" ;;
+    *) echo "S3_BLE_ON is 0 or 1, not \"$ble_on\"" >&2; exit 1 ;;
+esac
+if [ "$vendor_ble" = 1 ]; then
+    ble_flags="-DS3_VENDOR_BLE=1 -include ble/on.h"
+    ble_files="ble/host.c ble/l2cap.c ble/att.c ble/gatt.c ble/smp.c ble/crypto.c ble/p256.c ble/native.c
+               ble/system.c ble/words.c"
+    ble_again="boot/catalog/xip.c usb/hid.c"
+fi
+
 # The service layer (S3_SERVICES) for the interactive board: the shared
 # interactive objects with runtime.c and app_host.c rebuilt (the hook, the
 # page lent to the service room and the app's jobs ended at exit) and
@@ -306,14 +366,15 @@ services_objects() (
            -I../../components/portal/include -I../../components/portal/src -I../../components/audio/include
            -I../../components/player/include -I../../components/radio/include -Isvc/compat -Itls
            -DS3_SERVICES -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod
-           -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include wifi/on.h"
+           -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include vendor/on.h -include wifi/on.h $ble_flags"
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
+    "$python" -B ../../tools/apps/accounts.py "$dir/account_fields.h"
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
     "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
     "$cc" $flags -c home.c -o "$dir/obj/home.o"
     # The fault handler silences the radio first, which only these flags tell it.
     guard=
-    if [ "$wifi_on" = 1 ]; then
+    if [ "$wifi_on$vendor_on" != 00 ]; then
         guard='-guard\.c\.o$'
         "$cc" $flags -c guard.c -o "$dir/obj/guard.o"
     fi
@@ -339,11 +400,12 @@ services_objects() (
     # with the job layer, the private account files and FTP's card files.
     for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
                 "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c \
-                svc/app_http.c svc/toolkit.c svc/access.c svc/accounts.c svc/settings.c svc/card.c svc/music.c svc/ssh.c; do
+                svc/app_http.c svc/toolkit.c svc/access.c svc/accounts.c svc/settings.c svc/card.c svc/music.c svc/ssh.c \
+                account.c; do
         n=$((n + 1))
         heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
         case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac
-        "$cc" $flags -I$system/direct -Dvsnprintf=s3_vsnprintf -Dstrtol=s3_strtol $heap \
+        "$cc" $flags -I$system/direct -I"$dir" -Dvsnprintf=s3_vsnprintf -Dstrtol=s3_strtol $heap \
             -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
     # The VPN: the release os_vpn_* calls, profile parsers and route checks
@@ -360,15 +422,35 @@ services_objects() (
     # with the switch only, and compiles to nothing without it.
     sends=
     if [ "$wifi_on" = 1 ]; then sends="wifi/mac_tx.c radio/phy/txpower.c radio/phy/txdata.c"; fi
-    for file in wifi/system.c wifi/manager.c wifi/station.c wifi/frame.c wifi/crypto.c wifi/ccmp.c wifi/eapol.c \
-                wifi/sae.c wifi/wpa3.c wifi/radio.c wifi/mac.c radio/owner.c radio/phy/phy.c radio/phy/rxcal.c \
-                radio/phy/measured.c radio/phy/ladder.c crypto/ec_map.c $sends; do
+    radio="wifi/system.c wifi/manager.c wifi/station.c wifi/frame.c wifi/crypto.c wifi/ccmp.c wifi/eapol.c
+           wifi/sae.c wifi/wpa3.c wifi/radio.c wifi/mac.c radio/owner.c radio/phy/phy.c radio/phy/rxcal.c
+           radio/phy/measured.c radio/phy/ladder.c crypto/ec_map.c $sends $ble_files"
+    # The closed driver has the station, the MAC and the PHY in it.
+    if [ "$vendor_on" = 1 ]; then
+        radio="wifi/system.c wifi/manager.c wifi/frame.c wifi/crypto.c wifi/wpa3.c radio/owner.c $ble_files"
+    fi
+    for file in $radio; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
     grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-offline\.c\.o$' ${guard:+-e "$guard"} \
         "$shared/objects" > "$dir/objects"
+    for file in $ble_again; do
+        "$cc" $flags -c "$file" -o "$dir/obj/0-${file##*/}.o"
+        grep -v -e "-${file##*/}\.o\$" "$dir/objects" > "$dir/others"
+        mv "$dir/others" "$dir/objects"
+    done
     ls "$dir"/obj/*.o >> "$dir/objects"
+    if [ "$vendor_on" = 1 ]; then
+        bluetooth=
+        if [ "$vendor_ble" = 1 ]; then
+            bluetooth="vendor/ble_osi.c vendor/ble_parts.c vendor/bluetooth.c vendor/hci.c vendor/watch.c vendor/ble_radio.c"
+        fi
+        vendor_objects "$dir/vendor" 1 "$flags" vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c \
+            vendor/port_s3.S vendor/across.c vendor/radio.c vendor/parts.c vendor/station.c vendor/network.c \
+            vendor/ring.c vendor/data.c vendor/air.c vendor/log.c vendor/tell.c $bluetooth >> "$dir/objects"
+        printf '%s\n' "$vendor_link" ${bluetooth:+"$vendor_link_ble"} >> "$dir/objects"
+    fi
 )
 
 # The same board with every network call the pinned apps import linked

@@ -2,7 +2,7 @@
 
 An app can ask a web service over HTTPS. You write down which hosts it asks, the owner may refuse them, and the system makes the request.
 
-> The device has no network yet, so every request from it ends as offline: write and test the app on the computer. An official app that names only fixed hosts connects without a question. Any other app, such as one with an `account`, waits for the owner's consent: the device asks when it is opened for the first time, and again after an update that changes `network`. The owner can take the permission back from every app, and then a device answers every request with `OS_DENIED`. [HTTPS requests](../reference/http.md) has the details.
+> The device turns [Wi-Fi](../owner/wifi.md) on for a request, and off about half a minute after the last one, so the first request takes a few seconds longer. Without a network it ends as offline. An official app that names only fixed hosts connects without a question. Any other app, such as one with an `account`, waits for the owner's consent: the device asks when it is opened for the first time, and again after an update that changes `network`. The owner can take the permission back from every app, and then a device answers every request with `OS_DENIED`. [HTTPS requests](../reference/http.md) has the details.
 
 <!-- frame
 typedef struct { int status; char answer[2048]; os_http_meta_t meta; char server[64]; } state_t;
@@ -138,7 +138,9 @@ if (!os_account("server", a->server, sizeof a->server)) {
 
 `OS_HTTP_ACCOUNT` adds the header. Ask for it only where the service needs it.
 
-The owner opens your app once, so that it is in flash. The device asks about the hosts of an app with an account, but the account is typed in the [USB Portal](../../targets/s3/net/README.md), under **App accounts**. The Portal shows a field for each word of `account`, and has a button to agree to the hosts too. The words `server`, `host`, `user`, `password`, `token`, `key`, `url` and `port` get a name in the owner's language there. Any other field shows as you wrote it.
+The owner opens your app once, so that it is in flash. The device asks about the hosts, and then for the account. Later the owner changes it under **App accounts** in Settings, with `Fn` + `A` in your app, or in the [USB Portal](../../targets/s3/net/README.md). Each form shows a field for each word of `account`. The words `server`, `host`, `user`, `password`, `token`, `key`, `url` and `port` get a name in the owner's language. Any other field shows as you wrote it.
+
+Your app needs no screen for this. When a request ends as `OS_UNCONFIGURED`, or the server answers 401 to one with the account, the system says so over your app and offers the form.
 
 ## Try it in the simulator
 
