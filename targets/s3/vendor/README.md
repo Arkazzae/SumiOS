@@ -46,6 +46,7 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 | `air.c` | CPU0's side: a driver for `wifi/manager.c`, and the time limits on CPU1 |
 | `ring.c` | the two rings between them |
 | `data.c` | the drivers' static data as the link made them, and the ROM's half of the libraries as the chip's start leaves it, before every start |
+| `cut.c` | `vr_cut()` of `radio.c` for the host's tests, which have no `radio.c` |
 | `mute.c` | this stage only listens: the call that starts a transmission ends here |
 | `wpa/` | the keys of WPA2 and WPA3: Espressif's wpa_supplicant on our cryptography |
 | `ram_plan.json`, `ram_plan.py` | what the RAM plan of an image with the driver has different |
@@ -384,9 +385,10 @@ Wi-Fi:
 - Registers take whole words. With a `memcpy` that goes byte by byte a wrong key
   came to the MAC, and no address after the join. With the one in `memory.c`
   both keys read back right from the MAC's table.
-- Of 150 frames in 30 s none was lost. The driver's heap had 37,388 bytes free at
-  least.
-- CPU1 leaves the flash to CPU0 within 24 us.
+- Of 60 frames sent none was lost. The driver's heap had 35,680 bytes free at
+  least, after three TLS connections in a row.
+- CPU1 leaves the flash to CPU0 within 37 us.
+- After a restart it joins again without asking for the password.
 - The radio goes off by itself when nobody needs it.
 
 Bluetooth, in an image that starts the controller and sends nothing:
@@ -398,12 +400,13 @@ Bluetooth, in an image that starts the controller and sends nothing:
 
 ## Not yet seen on a board
 
-- WPA3 and open networks, a new group key, a lease renewed, a router that goes
-  away and comes back, a search while joined, and hours without a stop.
-- A system update from the card while the driver is on.
+- WPA3 and open networks.
+- A new group key, a lease renewed, a router that goes away and comes back, and
+  a search while joined.
 - A start after CPU1 was cut off in the middle of its work. The model of the CPU
   has shown it.
 - The time limits of `air.h` on a slow start or stop.
+- Hours without a stop, and a system update from the card with Wi-Fi on.
 - Bluetooth on the air: advertising, pairing and typing. The model has shown them
   with the real library, from Settings to a key press. It takes a packet that is
   due for one that arrives, so reception, the radio's timing and its power are open.
