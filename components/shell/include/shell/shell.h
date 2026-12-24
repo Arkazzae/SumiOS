@@ -194,6 +194,9 @@ typedef struct {
     uint8_t keep;     /* or how else it keeps its selection. */
     bool unlocked;    /* The network needs no password. */
     uint8_t joining;  /* 0, asked, or failed: 2 + a link_reason_t. */
+#if S3_VENDOR_ON
+    uint8_t refused;  /* The number with LINK_REFUSED. */
+#endif
     bool pairing;     /* Pairing has begun while the code is shown. */
     bool clock_typed; /* The first start took the time by hand. */
     uint8_t guess;    /* The city the list of time zones starts with. */
