@@ -1,1008 +1,1186 @@
-/* The native Store and system update over the network, on host fibers,
- * against a local OpenSSL server. Under AddressSanitizer and UBSan.
+/* The Store on the device over the network, on host fibers, against a local
+ * OpenSSL server. Under AddressSanitizer and UBSan. The signed list, the
+ * installer, the library and the file system are the board's own. The card and
+ * the flash are in memory.
  *
- * The update signing key is made for each build into the build folder
- * (tests/device/svc_store/keys.py). Only this test build trusts it, as
- * SUMIOS_TEST_KEY after the release keys. The server's CA is made here for
- * each run and trusted through SVC_TEST_TRUST. */
-#include <netinet/in.h>
-#include <openssl/bn.h>
-#include <openssl/ec.h>
-#include <openssl/evp.h>
-#include <openssl/pem.h>
-#include <openssl/rand.h>
-#include <openssl/ssl.h>
-#include <poll.h>
-#include <signal.h>
-#include <string.h>
-#include <sys/mman.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
-/* glibc's <netinet/in.h> defines the IP_MTU socket option, which this test
- * does not use and which would replace the stack's IP_MTU in ip.h. */
-#undef IP_MTU
+ * The list is signed with the key that is made for each build
+ * (tests/device/svc_store/keys.py) and that only test builds trust. */
 #include "test.h"
-#include "tls_chain.h"
-#include "svc_posix.h"
-#include "../fiber.h"
+#include "svc_server.h"
+#include "../card/apps.h"
+#include "../card/files.h"
+#include "../card/install.h"
+#include "../card/volume.h"
+#include "../drive.h"
+#include "../flash.h"
 #include "../svc/app_store.h"
-#include "../svc/net.h"
-#include "../svc/svc.h"
-#include "../svc/system_update.h"
-#include "../svc/tasks.h"
-#include "../../../sdk/package.h"
-#include "board/keyboard.h"
-#include "radio/radio.h"
-#include "system/settings.h"
-#include "update/keys.h"
-#include "update/update.h"
+#include "../svc/settings.h"
+#include "../update/official.h"
+#include "files_disk.h"
+#include "../../../components/system/src/fat.h"
+#include "gfx/path.h"
+#include "shell/shell.h"
 
-#ifndef SVC_TEST_KEY_FILE
-#error "the build passes the per-build signing key"
-#endif
+#define SOURCE "/Arkazzae/SumiOS/HEAD/"
 
-enum { DAY = 86400 };
+/* ---- The board ------------------------------------------------------------- */
 
-#define REQUIRE(cond)                                                  \
-    do {                                                               \
-        if (!(cond)) {                                                 \
-            printf("%s:%d: required %s\n", __FILE__, __LINE__, #cond); \
-            exit(EXIT_FAILURE);                                        \
-        }                                                              \
+const char *os_language(void) { return "pl"; }
+bool os_time(os_time_t *t) { *t = (os_time_t){.year = 2026, .month = 1, .day = 2}; return true; }
+bool s3_drive_pending(void) { return false; }
+
+/* As on the board while the network is up. */
+int network_ready(void);
+int network_ready(void)
+{
+    for (unsigned i = 0; i < 20 && !s3_fiber_cancelled() && settings.wifi; ++i) {
+        if (link_online)
+            return 0;
+        s3_fiber_sleep(100);
+    }
+    return OS_OFFLINE;
+}
+
+/* The account files, which test_accounts.c has. */
+static char forgotten[64], gone[64];
+static bool may_forget = true, has_files;
+bool settings_forget(const char *id, const os_package_t *p)
+{
+    (void)p;
+    snprintf(forgotten, sizeof forgotten, "%s", id);
+    return may_forget;
+}
+void settings_gone(const char *id) { snprintf(gone, sizeof gone, "%s", id); }
+bool settings_files(const char *id, const os_package_t *p) { (void)id; (void)p; return has_files; }
+
+enum { PAGES = 44 };
+static _Alignas(16) uint8_t part[PAGES * OS_APP_PAGE];
+static uint8_t area[S3_SECTOR * 5]; /* Of the signed list. */
+static bool flash_full;
+static long power = -1; /* Changes until it goes in the middle of one, or -1. */
+static long changes;
+
+static unsigned powered(unsigned n)
+{
+    ++changes;
+    if (power < 0)
+        return n;
+    if (!power)
+        return 0;
+    return --power ? n : n / 2;
+}
+
+static bool part_read(uint32_t at, void *to, unsigned n)
+{
+    REQUIRE(at % 4 == 0 && n % 4 == 0 && n <= S3_PAGE && at + n <= sizeof part);
+    memcpy(to, part + at, n);
+    return true;
+}
+
+static bool part_program(uint32_t at, const void *bytes, unsigned n)
+{
+    REQUIRE(at % 4 == 0 && n % 4 == 0 && n && n <= S3_PAGE - at % S3_PAGE && at + n <= sizeof part);
+    unsigned written = flash_full ? 0 : powered(n);
+    for (unsigned i = 0; i < written; ++i)
+        part[at + i] &= ((const uint8_t *)bytes)[i];
+    return written == n;
+}
+
+static bool part_erase(uint32_t at)
+{
+    REQUIRE(at % S3_SECTOR == 0 && at < sizeof part);
+    unsigned erased = flash_full ? 0 : powered(S3_SECTOR);
+    memset(part + at, 0xff, erased);
+    return erased == S3_SECTOR;
+}
+
+static uint32_t in_area(uint32_t at, unsigned n)
+{
+    REQUIRE(at >= OFFICIAL_AREA && at + n <= OFFICIAL_AREA + sizeof area);
+    return at - OFFICIAL_AREA;
+}
+static bool area_read(uint32_t at, void *to, unsigned n) { memcpy(to, area + in_area(at, n), n); return true; }
+static bool area_program(uint32_t at, const void *bytes, unsigned n)
+{
+    for (unsigned i = 0; i < n; ++i)
+        area[in_area(at, n) + i] &= ((const uint8_t *)bytes)[i];
+    return true;
+}
+static bool area_erase(uint32_t at) { memset(area + in_area(at, S3_SECTOR), 0xff, S3_SECTOR); return true; }
+const official_io_t s3_official_io = {area_read, area_program, area_erase};
+
+/* A fiber never gets the board's own memory for the library, see page_free in
+ * app_host.c. */
+static _Alignas(16) uint8_t library_memory[S3_APPS_STATE];
+static void *memory(void) { return s3_fiber_self() ? NULL : library_memory; }
+
+static const os_app_t running = {.api = SUMIOS_API};
+static const os_app_t *map(const image_t *pin, uint32_t at) { (void)pin; (void)at; return &running; }
+
+static const s3_apps_board_t board = {
+    .flash = {part, PAGES, part_read, part_program, part_erase}, .map = map,
+    .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .memory = memory,
+};
+
+/* ---- Packages and what the source says of them ----------------------------- */
+
+enum { PACKAGE = 20000 };
+static uint8_t bytes_of[70][PACKAGE];
+static unsigned made;
+
+/* A package that the library takes. */
+static uint8_t *make(const char *id, const char *v, uint32_t size, unsigned api)
+{
+    REQUIRE(made < 70 && size <= PACKAGE);
+    uint8_t *to = bytes_of[made++];
+    static const uint8_t icon[] = {
+        GFX_PATH_MOVE << 6 | 1, 10, 10, GFX_PATH_LINE << 6 | 2, 200, 10, 100, 200, GFX_PATH_END};
+    os_package_t p = {
+        .magic = OS_PACKAGE_MAGIC, .format = OS_PACKAGE_FORMAT, .header = sizeof p, .size = size,
+        .api = (uint16_t)api, .needs = 3, .app = OS_APP_DATA + 160, .icon = sizeof p, .code = 192, .code_end = size,
+    };
+    snprintf(p.id, sizeof p.id, "%s", id);
+    snprintf(p.name, sizeof p.name, "%s", id);
+    snprintf(p.version, sizeof p.version, "%s", v);
+    memset(to, 0x40 + (v[0] * 7 + v[2] * 3 + v[strlen(v) - 1]) % 128, size);
+    memcpy(to, &p, sizeof p);
+    memcpy(to + sizeof p, icon, sizeof icon);
+    ((os_package_t *)(void *)to)->crc = catalog_crc(0, to + 16, size - 16);
+    return to;
+}
+
+/* The base64 of that icon. */
+#define ICON "\"QQoKgsgKZMgA\""
+
+static char index_text[64 * 1024], list_text[OFFICIAL_MAX + 1], (*list_lines)[128];
+static unsigned line_count;
+static uint32_t number = 1;
+static char index_apps[60 * 1024];
+
+static void nothing(void)
+{
+    index_apps[0] = 0;
+    line_count = made = 0;
+}
+
+static int by_text(const void *a, const void *b) { return strcmp(a, b); }
+
+static void on_list(const char *id, const char *v, uint32_t size, const uint8_t *data)
+{
+    uint8_t d[32];
+    char sha[65];
+    sha256(data, size, d);
+    hex(sha, d, 32);
+    snprintf(list_lines[line_count++], sizeof *list_lines, "app %s %s %u %s\n", id, v, (unsigned)size, sha);
+}
+
+/* A version as sumios.json has it. */
+static const char *says(const char *v, unsigned api, uint32_t size, const uint8_t *data, const char *file)
+{
+    static char text[8][512];
+    static unsigned next;
+    char *to = text[next++ % 8], sha[65];
+    uint8_t d[32];
+    sha256(data, size, d);
+    hex(sha, d, 32);
+    snprintf(to, sizeof *text,
+             "{\"version\":\"%s\",\"api\":%u,\"size\":%u,\"sha256\":\"%s\",\"file\":\"%s\",\"icon\":[" ICON "],"
+             "\"network\":{\"hosts\":[\"a.example.com\"]},\"sources\":\"00\"}",
+             v, api, (unsigned)size, sha, file);
+    return to;
+}
+
+static void in_index(const char *id, const char *more, const char *versions)
+{
+    size_t n = strlen(index_apps);
+    n += snprintf(index_apps + n, sizeof index_apps - n,
+                  "%s{\"id\":\"%s\",\"name\":\"The %s\",\"group\":\"none\",%s\"versions\":[%s]}", n ? "," : "", id, id,
+                  more, versions);
+    REQUIRE(n < sizeof index_apps);
+}
+
+static uint8_t list_signature[OFFICIAL_SIGNATURE];
+
+static void sign_list(void)
+{
+    qsort(list_lines, line_count, sizeof *list_lines, by_text);
+    size_t n = snprintf(list_text, sizeof list_text, "sumios-apps 1 %u\n", (unsigned)number);
+    for (unsigned i = 0; i < line_count; ++i)
+        n += snprintf(list_text + n, sizeof list_text - n, "%s", list_lines[i]);
+    REQUIRE(n <= OFFICIAL_MAX);
+    uint8_t digest[32];
+    sha256(list_text, n, digest);
+    list_signature[0] = 1;
+    list_signature[1] = (uint8_t)key_index;
+    sign(digest, list_signature + 2);
+}
+
+static resource_t *index_at, *list_at, *signature_at;
+
+/* The three files as they are now, under a new number of the list. */
+static void publish(void)
+{
+    ++number;
+    sign_list();
+    snprintf(index_text, sizeof index_text, "{\"format\":1,\"name\":\"Test\",\"apps\":[%s]}", index_apps);
+    serve_clear();
+    index_at = serve(SOURCE "sumios.json", 200, index_text, strlen(index_text));
+    list_at = serve(SOURCE "updates/sumios-apps.list", 200, list_text, strlen(list_text));
+    signature_at = serve(SOURCE "updates/sumios-apps.list.sig", 200, list_signature, sizeof list_signature);
+}
+
+/* One app with one version, everywhere the same. */
+static uint8_t *simple(const char *id, const char *v)
+{
+    uint8_t *data = make(id, v, PACKAGE, SUMIOS_API);
+    char file[64];
+    snprintf(file, sizeof file, "store/%s/%s.app", id, v);
+    on_list(id, v, PACKAGE, data);
+    in_index(id, "", says(v, SUMIOS_API, PACKAGE, data, file));
+    return data;
+}
+
+static resource_t *package(const char *id, const char *v, const uint8_t *data)
+{
+    char path[128];
+    snprintf(path, sizeof path, SOURCE "store/%s/%s.app", id, v);
+    return serve(path, 200, data, PACKAGE);
+}
+
+/* ---- The device ------------------------------------------------------------- */
+
+static void *room;
+static link_store_t seen;
+
+static link_store_t now_(void)
+{
+    svc_store_facts(&seen);
+    return seen;
+}
+
+/* As after a start, with this card or none. */
+static void device(bool card)
+{
+    if (room)
+        REQUIRE(svc_store_close());
+    volume_release();
+    memset(part, 0xff, sizeof part);
+    files_fixture(true);
+    model.disconnected = !card;
+    s3_apps_start(&board, 200);
+    /* The room ends exactly where its size says. */
+    free(room);
+    REQUIRE(!posix_memalign(&room, 16, SVC_STORE_ROOM));
+    memset(room, 0xa5, SVC_STORE_ROOM);
+}
+
+static link_store_t show(uint32_t page, bool fetch)
+{
+    svc_store_look(room, "pl", page, fetch);
+    CHECK_EQ(now_().state, LINK_STORE_CONNECTING);
+    drive(NULL);
+    return now_();
+}
+
+static link_store_t look(void) { return show(0, true); }
+
+static const link_app_t *offer(const char *id)
+{
+    link_store_t f = now_();
+    for (unsigned i = 0; f.apps && i < f.count; ++i)
+        if (!strcmp(f.apps[i].id, id))
+            return &f.apps[i];
+    return NULL;
+}
+
+static int state_of(const char *id)
+{
+    const link_app_t *a = offer(id);
+    return a ? a->state : -1;
+}
+
+static link_store_t install(const char *id, void (*poke)(void))
+{
+    const link_app_t *a = offer(id);
+    REQUIRE(a);
+    svc_store_install((unsigned)(a - now_().apps), now_().token);
+    drive(poke);
+    return now_();
+}
+
+static link_store_t take(const char *id)
+{
+    const link_app_t *a = offer(id);
+    REQUIRE(a);
+    svc_store_remove((unsigned)(a - now_().apps), now_().token);
+    drive(NULL);
+    return now_();
+}
+
+/* The version in flash, with every byte of it right. */
+static const char *in_flash(const char *id)
+{
+    const os_package_t *p;
+    for (unsigned page = 0; (p = s3_apps_next(&page));)
+        if (!strcmp(p->id, id)) {
+            for (unsigned i = 0; i < made; ++i)
+                if (!memcmp(p, bytes_of[i], p->size))
+                    return p->version;
+            return "damaged";
+        }
+    return "";
+}
+
+/* The files of the app on the card, all of them whole. */
+static unsigned on_card(const char *id, char version[16])
+{
+    static uint8_t data[PACKAGE + 1];
+    char path[80];
+    os_entry_t e;
+    unsigned n = 0;
+    version[0] = 0;
+    os_folder_t *f = os_folder_open("/apps");
+    while (f && os_folder_next(f, &e)) {
+        snprintf(path, sizeof path, "/apps/%s", e.name);
+        os_file_t *file = os_open(path, OS_READ);
+        size_t size = file ? os_read(file, data, sizeof data) : 0;
+        if (file)
+            os_close(file);
+        const os_package_t *p = (const void *)data;
+        if (size < sizeof *p || strcmp(p->id, id))
+            continue;
+        bool whole = false;
+        for (unsigned i = 0; i < made; ++i)
+            whole |= size == p->size && !memcmp(data, bytes_of[i], size);
+        CHECK(whole);
+        ++n;
+        memcpy(version, p->version, 16);
+    }
+    if (f)
+        os_folder_close(f);
+    return n;
+}
+
+/* All the open files are there again. */
+static void all_closed(void)
+{
+    os_file_t *f[FILES_OPEN];
+    if (model.disconnected)
+        return;
+    for (unsigned i = 0; i < FILES_OPEN; ++i)
+        CHECK((f[i] = s3_temp_open()) != NULL);
+    for (unsigned i = 0; i < FILES_OPEN; ++i)
+        if (f[i])
+            os_close(f[i]);
+    s3_files_release();
+}
+
+#define FAILED(facts, reason)                   \
+    do {                                        \
+        link_store_t f_ = facts;                \
+        CHECK_EQ(f_.state, LINK_STORE_FAILED);  \
+        CHECK_EQ(f_.why, reason);               \
     } while (0)
 
-/* ---- Server ------------------------------------------------------------ */
+/* ---- Who says what may run --------------------------------------------------- */
 
-enum { RESOURCES = 8, BODY_MAX = 600 * 1024 };
-
-typedef struct {
-    char path[200];
-    int status;
-    size_t at, size;
-    size_t cut;      /* close after this many body bytes, without close_notify */
-    int stall_ms;    /* wait this long before the body */
-} resource_t;
-
-typedef struct {
-    resource_t r[RESOURCES];
-    volatile unsigned count, requests;
-    size_t used;
-    uint8_t bodies[BODY_MAX];
-} shared_t;
-
-static shared_t *shared;
-static pid_t server_pid;
-static uint16_t server_port;
-
-static void serve_clear(void)
+static void offers(void)
 {
-    shared->count = 0;
-    shared->used = 0;
-    shared->requests = 0;
-}
-
-static resource_t *serve(const char *path, int status, const void *body, size_t size)
-{
-    REQUIRE(shared->count < RESOURCES && size <= BODY_MAX - shared->used);
-    resource_t *r = &shared->r[shared->count++];
-    *r = (resource_t){.status = status, .at = shared->used, .size = size};
-    snprintf(r->path, sizeof r->path, "%s", path);
-    if (size)
-        memcpy(shared->bodies + shared->used, body, size);
-    shared->used += size;
-    return r;
-}
-
-static void out(SSL *ssl, const void *s, size_t n)
-{
-    const uint8_t *p = s;
-    while (n) {
-        int w = SSL_write(ssl, p, n > 16384 ? 16384 : (int)n);
-        if (w <= 0)
-            return;
-        p += w;
-        n -= (size_t)w;
-    }
-}
-
-static void handle(SSL_CTX *ctx, int fd)
-{
-    SSL *ssl = SSL_new(ctx);
-    SSL_set_fd(ssl, fd);
-    if (SSL_accept(ssl) != 1) {
-        SSL_free(ssl);
-        return;
-    }
-    char head[2048];
-    size_t n = 0;
-    while (n < sizeof head - 1 && (n < 4 || memcmp(head + n - 4, "\r\n\r\n", 4))) {
-        if (SSL_read(ssl, head + n, 1) <= 0)
-            break;
-        head[++n] = 0;
-    }
-    head[n] = 0;
-    shared->requests++;
-    char path[200] = "";
-    sscanf(head, "GET %199s ", path);
-    const resource_t *found = NULL;
-    for (unsigned i = 0; i < shared->count; ++i)
-        if (!strcmp(shared->r[i].path, path))
-            found = &shared->r[i];
-    char line[256];
-    if (!found || found->status != 200) {
-        int status = found ? found->status : 404;
-        snprintf(line, sizeof line, "HTTP/1.1 %d X\r\nContent-Length: 0\r\n\r\n", status);
-        out(ssl, line, strlen(line));
-    } else {
-        snprintf(line, sizeof line, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\n\r\n", found->size);
-        out(ssl, line, strlen(line));
-        if (found->stall_ms)
-            usleep((useconds_t)found->stall_ms * 1000);
-        size_t send = found->cut ? found->cut : found->size;
-        out(ssl, shared->bodies + found->at, send);
-        if (found->cut) {
-            SSL_free(ssl);
-            return;
-        }
-    }
-    SSL_shutdown(ssl);
-    SSL_free(ssl);
-}
-
-static void serve_forever(int listener, SSL_CTX *ctx)
-{
-    signal(SIGPIPE, SIG_IGN);
-    for (;;) {
-        int fd = accept(listener, NULL, NULL);
-        if (fd < 0)
-            continue;
-        handle(ctx, fd);
-        close(fd);
-    }
-}
-
-/* A failed REQUIRE must not leave the server holding the output open. */
-static void stop_server(void)
-{
-    if (server_pid > 0) {
-        kill(server_pid, SIGTERM);
-        waitpid(server_pid, NULL, 0);
-        server_pid = 0;
-    }
-}
-
-static void start_server(const char *cert, const char *key)
-{
-    SSL_CTX *ctx = SSL_CTX_new(TLS_server_method());
-    REQUIRE(ctx);
-    SSL_CTX_set_min_proto_version(ctx, TLS1_3_VERSION);
-    REQUIRE(SSL_CTX_set_ciphersuites(ctx, "TLS_CHACHA20_POLY1305_SHA256"));
-    REQUIRE(SSL_CTX_set1_groups_list(ctx, "X25519"));
-    REQUIRE(SSL_CTX_use_certificate_file(ctx, cert, SSL_FILETYPE_PEM) == 1);
-    REQUIRE(SSL_CTX_use_PrivateKey_file(ctx, key, SSL_FILETYPE_PEM) == 1);
-    int listener = socket(AF_INET, SOCK_STREAM, 0);
-    struct sockaddr_in a = {.sin_family = AF_INET};
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    socklen_t size = sizeof a;
-    REQUIRE(listener >= 0 && !bind(listener, (struct sockaddr *)&a, sizeof a) && !listen(listener, 8));
-    REQUIRE(!getsockname(listener, (struct sockaddr *)&a, &size));
-    server_port = ntohs(a.sin_port);
-    fflush(stdout);
-    server_pid = fork();
-    REQUIRE(server_pid >= 0);
-    if (!server_pid) {
-        serve_forever(listener, ctx);
-        _exit(0);
-    }
-    close(listener);
-    SSL_CTX_free(ctx);
-    atexit(stop_server);
-}
-
-/* ---- Platform hooks ------------------------------------------------------ */
-
-static bool link_online = true, clock_set = true;
-static int64_t clock_offset;
-static unsigned holds, wakes;
-static settings_t settings = {.wifi = true};
-
-void svc_random(void *bytes, size_t size)
-{
-    REQUIRE(RAND_bytes(bytes, (int)size) == 1);
-}
-
-int64_t svc_utc(void)
-{
-    return clock_set ? time(NULL) + clock_offset : 0;
-}
-
-bool svc_net_online(void)
-{
-    return link_online;
-}
-
-bool svc_net_clock_set(void)
-{
-    return clock_set;
-}
-
-void wifi_hold(void)
-{
-    ++holds;
-}
-
-void wifi_release(void)
-{
-    REQUIRE(holds);
-    --holds;
-}
-
-const settings_t *settings_current(void)
-{
-    return &settings;
-}
-
-void keyboard_wake(void)
-{
-    ++wakes;
-}
-
-/* ---- Running the tasks -------------------------------------------------- */
-
-static uint32_t virtual_ms;
-
-static uint32_t real_ms(void)
-{
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (uint32_t)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
-}
-
-/* Step the pool until no task is alive. poke runs between steps. */
-static void drive(void (*poke)(void))
-{
-    uint32_t start = real_ms(), base = virtual_ms;
-    for (;;) {
-        virtual_ms = base + (real_ms() - start) * 10;
-        if (poke)
-            poke();
-        if (!svc_tasks_step(virtual_ms))
-            break;
-        REQUIRE(real_ms() - start < 60000);
-        if (svc_tasks_due(virtual_ms))
-            usleep(300);
-    }
-    CHECK_EQ(svc_posix_open_count(), 0);
-    CHECK_EQ(holds, 0);
-}
-
-/* ---- Signing with the per-build key ------------------------------------- */
-
-static EVP_PKEY *signer;
-static int key_index;
-
-static void sha256(const void *data, size_t n, uint8_t out[32])
-{
-    unsigned size = 32;
-    REQUIRE(EVP_Digest(data, n, out, &size, EVP_sha256(), NULL) == 1);
-}
-
-static void sign(const uint8_t digest[32], uint8_t rs[64])
-{
-    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new(signer, NULL);
-    uint8_t der[80];
-    size_t n = sizeof der;
-    REQUIRE(ctx && EVP_PKEY_sign_init(ctx) == 1 && EVP_PKEY_sign(ctx, der, &n, digest, 32) == 1);
-    EVP_PKEY_CTX_free(ctx);
-    const uint8_t *p = der;
-    ECDSA_SIG *s = d2i_ECDSA_SIG(NULL, &p, (long)n);
-    REQUIRE(s);
-    REQUIRE(BN_bn2binpad(ECDSA_SIG_get0_r(s), rs, 32) == 32);
-    REQUIRE(BN_bn2binpad(ECDSA_SIG_get0_s(s), rs + 32, 32) == 32);
-    ECDSA_SIG_free(s);
-}
-
-static void hex(char *out, const uint8_t *bytes, size_t n)
-{
-    for (size_t i = 0; i < n; ++i)
-        snprintf(out + 2 * i, 3, "%02x", bytes[i]);
-}
-
-/* ---- Flash and the running system for the update ------------------------ */
-
-enum { FLASH = 8 << 20 };
-static uint8_t *flash;
-static bool flash_broken;
-
-static bool flash_read(uint32_t at, void *out_bytes, unsigned n)
-{
-    if (at > FLASH || n > FLASH - at)
-        return false;
-    memcpy(out_bytes, flash + at, n);
-    return true;
-}
-
-static bool flash_program(uint32_t at, const void *bytes, unsigned n)
-{
-    if (flash_broken || at > FLASH || n > FLASH - at || n > OTA_PAGE || at % OTA_PAGE + n > OTA_PAGE)
-        return false;
-    for (unsigned i = 0; i < n; ++i)
-        flash[at + i] &= ((const uint8_t *)bytes)[i];
-    return true;
-}
-
-static bool flash_erase(uint32_t at)
-{
-    if (flash_broken || at % OTA_SECTOR || at >= FLASH)
-        return false;
-    memset(flash + at, 0xff, OTA_SECTOR);
-    return true;
-}
-
-static const ota_io_t flash_io = {flash_read, flash_program, flash_erase};
-static ota_running_t running;
-static int battery = 80;
-
-static int battery_percent(void)
-{
-    return battery;
-}
-
-static const svc_update_board_t update_board = {
-    .io = &flash_io, .running = &running, .built = 1700000000, .battery = battery_percent,
-};
-
-/* ---- Fixtures for the update --------------------------------------------- */
-
-enum { IMAGE = IMAGE_LIMIT + 4096, FILE_SIZE = OTA_PAGE + IMAGE };
-static uint8_t file[FILE_SIZE];
-static char offer_text[UPDATE_TEXT_MAX];
-static size_t offer_size;
-static uint8_t offer_sig[UPDATE_SIGNATURE];
-
-#define NEXT "0.1.0-alpha.7"
-#define IMAGE_URL "https://updates.example.test/s3/next.s3u"
-
-/* A native update for the running catalog. sign_header false leaves a
- * signature from another key. */
-static void make_file(const char *v, bool sign_header)
-{
-    uint8_t *image = file + OTA_PAGE;
-    for (unsigned i = 0; i < IMAGE; ++i)
-        image[i] = (uint8_t)(i * 31 + 7);
-    memset(image, 0, 48);
-    image[0] = 0xe9;
-    image[1] = 2;
-    image[12] = 9;
-    image[13] = 0;
-    memcpy(image + 32, "S3MAP001", 8);
-    uint32_t length = IMAGE - IMAGE_LIMIT;
-    memcpy(image + 40, &length, 4);
-    ota_header_t h = {0};
-    memcpy(h.magic, "SumiOS S3 OTA 01", 16);
-    memcpy(h.board, "cardputer-adv", 13);
-    snprintf(h.version, sizeof h.version, "%s", v);
-    h.key = (uint32_t)key_index;
-    h.layout = 1;
-    h.size = IMAGE;
-    h.resident.size = 4096;
-    s3_sha256_t r;
-    s3_sha256_begin(&r);
-    s3_sha256_add(&r, image, 4096);
-    uint8_t ignored[32];
-    s3_sha256_end(&r, ignored);
-    memcpy(h.resident.digest, r.state, 32);
-    sha256(image, IMAGE, h.digest);
-    memcpy(h.apps, running.apps, 32);
-    uint8_t digest[32];
-    sha256(&h, offsetof(ota_header_t, signature), digest);
-    sign(digest, h.signature);
-    if (!sign_header)
-        h.signature[10] ^= 1;
-    memcpy(file, &h, sizeof h);
-}
-
-/* The channel's description of `file`, signed. */
-static void make_offer(const char *v, uint32_t size, const char *board, int64_t expires)
-{
-    uint8_t digest[32];
-    char sha[65];
-    sha256(file, FILE_SIZE, digest);
-    hex(sha, digest, 32);
-    int n = snprintf(offer_text, sizeof offer_text,
-                     "{\"format\":1,\"version\":\"%s\",\"board\":\"%s\",\"api_min\":1,\"api_max\":4,"
-                     "\"size\":%u,\"sha256\":\"%s\",\"url\":\"%s\",\"notes\":[\"Faster.\"],"
-                     "\"expires\":%lld}",
-                     v, board, (unsigned)size, sha, IMAGE_URL, (long long)expires);
-    REQUIRE(n > 0 && (size_t)n < sizeof offer_text);
-    offer_size = (size_t)n;
-    sha256(offer_text, offer_size, digest);
-    offer_sig[0] = 1;
-    offer_sig[1] = (uint8_t)key_index;
-    sign(digest, offer_sig + 2);
-}
-
-static resource_t *image_resource;
-
-static void serve_update(void)
-{
-    serve_clear();
-    serve("/Arkazzae/SumiOS/HEAD/updates/s3-test.json", 200, offer_text, offer_size);
-    serve("/Arkazzae/SumiOS/HEAD/updates/s3-test.json.sig", 200, offer_sig, sizeof offer_sig);
-    image_resource = serve("/s3/next.s3u", 200, file, FILE_SIZE);
-}
-
-static void reset_flash(void)
-{
-    memset(flash, 0xff, FLASH);
-    flash_broken = false;
-}
-
-static bool meta_blank(void)
-{
-    for (unsigned i = 0; i < OTA_SECTOR; ++i)
-        if (flash[OTA_META_B + i] != 0xff)
-            return false;
-    return true;
-}
-
-static link_update_t update_seen;
-
-static link_update_t update_facts_now(void)
-{
-    svc_update_facts(&update_seen);
-    return update_seen;
-}
-
-static link_update_t look(void)
-{
-    REQUIRE(svc_update_look());
-    drive(NULL);
-    return update_facts_now();
-}
-
-static link_update_t install(void (*poke)(void))
-{
-    REQUIRE(svc_update_install());
-    drive(poke);
-    return update_facts_now();
-}
-
-static void stop_when_writing(void)
-{
-    if (update_facts_now().percent >= 1)
-        svc_update_stop();
-}
-
-static void updates(void)
-{
-    int64_t later = time(NULL) + 30 * DAY;
-    make_file(NEXT, true);
-    make_offer(NEXT, FILE_SIZE, SVC_UPDATE_BOARD, later);
-
-    /* Good path: offered, written, checked, then chosen. */
-    reset_flash();
-    serve_update();
-    link_update_t f = look();
-    CHECK_EQ(f.state, LINK_UPDATE_FOUND);
-    CHECK(!strcmp(f.version, NEXT) && f.notes == 1 && !strcmp(f.note[0], "Faster.") && !f.failed);
-    CHECK(meta_blank());
-    f = install(NULL);
-    CHECK_EQ(f.state, LINK_UPDATE_RESTARTING);
-    CHECK_EQ(f.percent, 100);
-    CHECK(!memcmp(flash + OTA_META_B, file, OTA_PAGE));
-    CHECK(!memcmp(flash + OTA_B, file + OTA_PAGE, IMAGE));
-    /* Written and chosen, not tried: another install must wait for the reset. */
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    f = install(NULL);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_NOT_NOW);
-    /* Tried and never confirmed: only offered when asked, and marked. */
-    uint32_t mark = OTA_MARK;
-    memcpy(flash + OTA_META_B + OTA_TRIED, &mark, 4);
-    f = look();
-    CHECK(f.state == LINK_UPDATE_FOUND && f.failed);
-    /* On trial itself: nothing installs until the runtime confirms it. */
-    running.state = OTA_TRIAL;
-    f = look();
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_NOT_NOW);
-    running.state = OTA_FACTORY;
-
-    /* A bad signature on the description: nothing is written. */
-    reset_flash();
-    offer_sig[20] ^= 1;
-    serve_update();
-    f = look();
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_UNTRUSTED);
-    offer_sig[20] ^= 1;
-
-    /* An image header signed by nobody this build trusts. */
-    make_file(NEXT, false);
-    make_offer(NEXT, FILE_SIZE, SVC_UPDATE_BOARD, later);
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    f = install(NULL);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_UNTRUSTED);
-    CHECK(meta_blank());
-    make_file(NEXT, true);
-    make_offer(NEXT, FILE_SIZE, SVC_UPDATE_BOARD, later);
-
-    /* A truncated download: the slot is never chosen. */
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    image_resource->cut = FILE_SIZE / 2;
-    f = install(NULL);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_DOWNLOAD);
-    CHECK(meta_blank());
-
-    /* A byte of the image changed on the way: wrong hash, not chosen. */
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    shared->bodies[image_resource->at + OTA_PAGE + 70000] ^= 1;
-    f = install(NULL);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_DAMAGED);
-    CHECK(meta_blank());
-
-    /* The description matches the file but the image is not the one its
-     * signed header names: the native verifier refuses at the end. */
-    file[OTA_PAGE + 70000] ^= 1;
-    make_offer(NEXT, FILE_SIZE, SVC_UPDATE_BOARD, later);
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    f = install(NULL);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_DAMAGED);
-    CHECK(meta_blank());
-    file[OTA_PAGE + 70000] ^= 1;
-    make_offer(NEXT, FILE_SIZE, SVC_UPDATE_BOARD, later);
-
-    /* Server errors. */
-    serve_clear();
-    f = look();
-    CHECK_EQ(f.state, LINK_UPDATE_NEWEST); /* nothing published */
-    serve_clear();
-    serve("/Arkazzae/SumiOS/HEAD/updates/s3-test.json", 500, NULL, 0);
-    f = look();
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_DOWNLOAD);
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    image_resource->status = 503;
-    f = install(NULL);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_DOWNLOAD);
-    CHECK(meta_blank());
-
-    /* Cancellation in the middle of the image. */
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    f = install(stop_when_writing);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_STOPPED);
-    CHECK(meta_blank());
-    /* And during a stall, before any byte of the body. */
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    image_resource->stall_ms = 1500;
-    REQUIRE(svc_update_install());
-    for (int i = 0; i < 40; ++i) {
-        virtual_ms += 10;
-        svc_tasks_step(virtual_ms);
-        usleep(2000);
-    }
-    svc_update_stop();
-    drive(NULL);
-    f = update_facts_now();
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_STOPPED);
-    CHECK(meta_blank());
-
-    /* No space: an image larger than a slot is refused at the look. */
-    make_offer(NEXT, OTA_PAGE + OTA_LIMIT + 16, SVC_UPDATE_BOARD, later);
-    serve_update();
-    f = look();
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_TOO_LARGE);
-    /* Another board, an expired list, no clock, no battery, offline. */
-    make_offer(NEXT, FILE_SIZE, "cardputer-adv", later);
-    serve_update();
-    f = look();
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_OTHER_BOARD);
-    make_offer(NEXT, FILE_SIZE, SVC_UPDATE_BOARD, time(NULL) - DAY);
-    serve_update();
-    f = look();
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_STALE);
-    make_offer(NEXT, FILE_SIZE, SVC_UPDATE_BOARD, later);
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    battery = 10;
-    f = install(NULL);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_BATTERY);
-    battery = 80;
-    link_online = false;
-    f = look();
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_OFFLINE);
-    link_online = true;
-    /* The same version as the running one is never offered. */
-    make_file("0.1.0-alpha.6", true);
-    make_offer("0.1.0-alpha.6", FILE_SIZE, SVC_UPDATE_BOARD, later);
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_NEWEST);
-    /* A flash that cannot be written: the header page fails. */
-    make_file(NEXT, true);
-    make_offer(NEXT, FILE_SIZE, SVC_UPDATE_BOARD, later);
-    serve_update();
-    CHECK_EQ(look().state, LINK_UPDATE_FOUND);
-    flash_broken = true;
-    f = install(NULL);
-    CHECK(f.state == LINK_UPDATE_FAILED && f.why == LINK_UPDATE_FLASH);
-    flash_broken = false;
-    /* The daily look offers quietly and never starts an install. */
-    reset_flash();
-    serve_update();
-    update_facts_now();
-    svc_update_daily(1000);
-    drive(NULL);
-    CHECK(svc_update_facts(&f) && f.state == LINK_UPDATE_FOUND);
-    svc_update_daily(2000); /* not a day later */
-    CHECK(!svc_update_busy());
-    CHECK(meta_blank());
-}
-
-/* ---- The Store ------------------------------------------------------------ */
-
-static const char *const names[] = {"qr", "level", "snake"};
-enum { PACKAGES = 3, PACKAGE = 6000 };
-static uint8_t packages[PACKAGES][PACKAGE];
-static image_t pins[PACKAGES];
-static uint8_t staged[PACKAGES][PACKAGE];
-static bool present[PACKAGES], lend = true, stage_fails;
-static uint8_t page[OS_APP_PAGE];
-static unsigned stages;
-
-static const image_t *pin(unsigned i)
-{
-    return i < PACKAGES ? &pins[i] : NULL;
-}
-
-static bool is_present(unsigned i)
-{
-    return i < PACKAGES && present[i];
-}
-
-static uint8_t *buffer(unsigned size)
-{
-    return lend && size <= sizeof page ? page : NULL;
-}
-
-static bool stage(unsigned i, const uint8_t *bytes)
-{
-    ++stages;
-    if (stage_fails || i >= PACKAGES)
-        return false;
-    memcpy(staged[i], bytes, pins[i].size);
-    present[i] = true;
-    return true;
-}
-
-static const svc_store_board_t store_board = {
-    .names = names, .count = PACKAGES, .pin = pin, .present = is_present,
-    .buffer = buffer, .stage = stage,
-};
-
-static void make_package(unsigned i, const char *v)
-{
-    uint8_t *p = packages[i];
-    for (unsigned k = 0; k < PACKAGE; ++k)
-        p[k] = (uint8_t)(k * 13 + i);
-    os_package_t h = {.magic = OS_PACKAGE_MAGIC, .format = 1, .header = sizeof h, .size = PACKAGE,
-                      .api = 4};
-    snprintf(h.id, sizeof h.id, "%s", names[i]);
-    snprintf(h.version, sizeof h.version, "%s", v);
-    memcpy(p, &h, sizeof h);
-    uint8_t d[32];
-    sha256(p, PACKAGE, d);
-    pins[i].size = PACKAGE;
-    for (unsigned w = 0; w < 8; ++w)
-        pins[i].digest[w] = (uint32_t)d[4 * w] << 24 | (uint32_t)d[4 * w + 1] << 16 |
-                            (uint32_t)d[4 * w + 2] << 8 | d[4 * w + 3];
-}
-
-static char index_text[8192];
-static size_t index_size;
-
-static void version_json(char *out, size_t room, const char *v, unsigned api, unsigned size,
-                         const uint8_t *bytes, const char *file_name)
-{
-    uint8_t d[32];
-    char sha[65];
-    sha256(bytes, size, d);
-    hex(sha, d, 32);
-    snprintf(out, room,
-             "{\"version\":\"%s\",\"api\":%u,\"size\":%u,\"sha256\":\"%s\",\"file\":\"%s\","
-             "\"network\":{\"hosts\":[\"a.example.com\",\"{server}\"],\"account\":\"server token*\"},"
-             "\"icon\":[]}",
-             v, api, size, sha, file_name);
-}
-
-/* level: a version for a newer interface first, then the pinned one,
- * relative. qr: pinned, at another host. snake: not the pinned bytes.
- * other: not pinned at all. Two broken apps that do not count. */
-static void make_index(bool twice)
-{
-    static uint8_t other[PACKAGE];
-    char a[500], b[500], c[500], d[500], e[500];
-    version_json(a, sizeof a, "2.0.0", 9, PACKAGE, other, "store/level/2.0.0.app");
-    version_json(b, sizeof b, "1.1.0", 4, PACKAGE, packages[1], "store/level/1.1.0.app");
-    version_json(c, sizeof c, "1.0.0", 4, PACKAGE, packages[0], "https://mirror.example.test/qr.app");
-    version_json(d, sizeof d, "3.0.0", 4, PACKAGE, other, "store/snake/3.0.0.app");
-    version_json(e, sizeof e, "1.0.0", 3, PACKAGE, other, "store/other/1.0.0.app");
-    int n = snprintf(index_text, sizeof index_text,
-                     "{\"format\":1,\"name\":\"Test\",\"apps\":["
-                     "{\"id\":\"level\",\"name\":\"Level\",\"names\":{\"pl\":\"Poziom\"},"
-                     "\"summary\":\"x\",\"group\":\"none\",\"versions\":[%s,%s]},"
-                     "{\"id\":\"qr\",\"name\":\"QR\",\"versions\":[%s]},"
-                     "{\"id\":\"snake\",\"name\":\"Snake\",\"versions\":[%s]},"
-                     "{\"id\":\"other\",\"name\":\"Other\",\"versions\":[%s]},"
-                     "{\"id\":\"Bad!\",\"name\":\"Bad\",\"versions\":[%s]},"
-                     "{\"id\":\"noname\",\"versions\":[%s]}%s%s%s]}",
-                     a, b, c, d, e, e, e, twice ? ",{\"id\":\"qr\",\"name\":\"QR\",\"versions\":[" : "",
-                     twice ? c : "", twice ? "]}" : "");
-    REQUIRE(n > 0 && (size_t)n < sizeof index_text);
-    index_size = (size_t)n;
-}
-
-static resource_t *level_resource;
-
-static void serve_store(void)
-{
-    serve_clear();
-    serve("/Arkazzae/SumiOS/HEAD/sumios.json", 200, index_text, index_size);
-    level_resource = serve("/Arkazzae/SumiOS/HEAD/store/level/1.1.0.app", 200, packages[1], PACKAGE);
-    serve("/qr.app", 200, packages[0], PACKAGE);
-}
-
-static link_store_t store_seen;
-
-static link_store_t store_now(void)
-{
-    svc_store_facts(&store_seen);
-    return store_seen;
-}
-
-static link_store_t store_look(void)
-{
-    REQUIRE(svc_store_look(NULL));
-    drive(NULL);
-    return store_now();
-}
-
-static link_store_t store_install(unsigned i, void (*poke)(void))
-{
-    link_store_t f = store_now();
-    REQUIRE(svc_store_install(i, f.token));
-    drive(poke);
-    return store_now();
-}
-
-/* While it reads the list again for the address. */
-static unsigned pokes;
-
-static void stop_store_when_downloading(void)
-{
-    if (++pokes == 20)
-        svc_store_stop();
-}
-
-static void forget(void)
-{
-    memset(present, 0, sizeof present);
-    memset(staged, 0, sizeof staged);
-    stages = 0;
-}
-
-static void store(void)
-{
-    make_package(0, "1.0.0");
-    make_package(1, "1.1.0");
-    make_package(2, "3.0.0");
-    make_index(false);
-    serve_store();
-
-    /* The list: only the pinned packages are installable. */
-    link_store_t f = store_look();
+    nothing();
+    device(false);
+    simple("level", "1.1.0");
+    /* Newest for this system, though the index has it last and a newer one
+     * needs a newer system. */
+    uint8_t *a = make("clock", "1.2.0", PACKAGE, SUMIOS_API), *b = make("clock", "1.10.0", PACKAGE, SUMIOS_API),
+            *c = make("clock", "2.0.0", PACKAGE, SUMIOS_API + 1), *d = make("clock", "1.0.0", PACKAGE, SUMIOS_API - 1);
+    on_list("clock", "1.2.0", PACKAGE, a);
+    on_list("clock", "1.10.0", PACKAGE, b);
+    on_list("clock", "2.0.0", PACKAGE, c);
+    on_list("clock", "1.0.0", PACKAGE, d);
+    char versions[2100];
+    snprintf(versions, sizeof versions, "%s,%s,%s,%s",
+             says("2.0.0", SUMIOS_API + 1, PACKAGE, c, "store/clock/2.0.0.app"),
+             says("1.2.0", SUMIOS_API, PACKAGE, a, "store/clock/1.2.0.app"),
+             says("1.0.0", SUMIOS_API - 1, PACKAGE, d, "store/clock/1.0.0.app"),
+             says("1.10.0", SUMIOS_API, PACKAGE, b, "store/clock/1.10.0.app"));
+    in_index("clock",
+             "\"names\":{\"pl\":\"Zegar\",\"de\":\"Uhr\"},"
+             "\"summary\":\"The time in other cities, a timer, a stopwatch and Pomodoro\",", versions);
+    /* None for this system. */
+    uint8_t *e = make("radio", "3.0.0", PACKAGE, SUMIOS_API + 1), *g = make("radio", "2.0.0", PACKAGE, SUMIOS_API - 1);
+    on_list("radio", "3.0.0", PACKAGE, e);
+    on_list("radio", "2.0.0", PACKAGE, g);
+    snprintf(versions, sizeof versions, "%s,%s", says("2.0.0", SUMIOS_API - 1, PACKAGE, g, "store/radio/2.0.0.app"),
+             says("3.0.0", SUMIOS_API + 1, PACKAGE, e, "store/radio/3.0.0.app"));
+    in_index("radio", "\"summary\":\"My own words\",", versions);
+    publish();
+
+    link_store_t f = look();
     CHECK_EQ(f.state, LINK_STORE_READY);
-    CHECK_EQ(f.total, 4);
+    CHECK_EQ(f.total, 3);
     CHECK_EQ(f.count, 3);
-    CHECK(f.token && !f.apps);
-    const svc_store_offer_t *o = svc_store_offer(1);
-    CHECK(o && o->state == LINK_APP_NEW && !strcmp(o->version, "1.1.0"));
-    CHECK(svc_store_offer(0)->state == LINK_APP_NEW);
-    CHECK(svc_store_offer(2)->state == LINK_APP_TOO_NEW);
-    CHECK(!svc_store_install(2, f.token));
-    CHECK(!svc_store_install(1, f.token + 1));
+    CHECK(f.token && f.apps);
+    const link_app_t *o = offer("clock");
+    REQUIRE(o);
+    CHECK_EQ(o->state, LINK_APP_NEW);
+    CHECK(!strcmp(o->version, "1.10.0") && !o->have[0] && !o->card && o->api == SUMIOS_API && o->size == PACKAGE);
+    CHECK(!strcmp(o->name, "Zegar") && !strncmp(o->summary, "Czas w innych miastach", 22));
+    CHECK(o->icon_size == 9 && !memcmp(o->icon, a + sizeof(os_package_t), 9));
+    o = offer("radio");
+    REQUIRE(o);
+    CHECK(o->state == LINK_APP_TOO_NEW && !strcmp(o->version, "3.0.0") && !strcmp(o->summary, "My own words"));
+    CHECK(!strcmp(offer("level")->name, "The level"));
+    /* What does not run here does not install, whatever asks. */
+    unsigned before = shared->requests;
+    f = install("radio", NULL);
+    FAILED(f, LINK_STORE_STOPPED);
+    CHECK_EQ(shared->requests, before);
 
-    /* Good path, relative to the source and at another host. */
-    f = store_install(1, NULL);
+    /* English stays as the index has it. */
+    svc_store_look(room, "en", 0, false);
+    drive(NULL);
+    CHECK(!strcmp(offer("clock")->name, "The clock") && !strncmp(offer("clock")->summary, "The time", 8));
+}
+
+/* One of the four differs, so there is no such offer. The others stay. */
+static void disagreement(void)
+{
+    static const char *const bad_files[] = {
+        "https://example.com/snake.app", "http://example.com/a", "/store/snake.app", "../other/HEAD/store/snake.app",
+        "store/../../../x.app", "//example.com/a.app", "store/snake.app?x", "", "store/sn%61ke.app",
+    };
+    enum { ID, VERSION, SIZE, SHA, FILES, KINDS = FILES + sizeof bad_files / sizeof *bad_files };
+    for (unsigned kind = 0; kind < KINDS; ++kind) {
+        nothing();
+        device(false);
+        simple("level", "1.1.0");
+        uint8_t *a = make("snake", "1.0.0", PACKAGE, SUMIOS_API), *b = make("snake", "1.0.0", PACKAGE, SUMIOS_API);
+        b[PACKAGE - 1] ^= 1;
+        on_list(kind == ID ? "snakes" : "snake", "1.0.0", PACKAGE, a);
+        in_index("snake", "", says(kind == VERSION ? "1.0.1" : "1.0.0", SUMIOS_API,
+                                   kind == SIZE ? PACKAGE - 1 : PACKAGE, kind == SHA ? b : a,
+                                   kind >= FILES ? bad_files[kind - FILES] : "store/snake/1.0.0.app"));
+        if (kind == SIZE) { /* With the checksum of the list, so only the size differs. */
+            char *at = strstr(index_apps, "\"id\":\"snake\"");
+            uint8_t digest[32];
+            char sha[65];
+            sha256(a, PACKAGE, digest);
+            hex(sha, digest, 32);
+            memcpy(strstr(at, "\"sha256\":\"") + 10, sha, 64);
+        }
+        simple("tuner", "1.0.0");
+        publish();
+        link_store_t f = look();
+        CHECK_EQ(f.state, LINK_STORE_READY);
+        CHECK_EQ(f.total, 2);
+        CHECK_EQ(f.count, 2);
+        CHECK(!offer("snake") && !offer("snakes") && state_of("level") == LINK_APP_NEW && state_of("tuner") == LINK_APP_NEW);
+        if (test_failures)
+            printf("disagreement %u\n", kind);
+    }
+
+    /* The same id twice: which one is meant is not known. */
+    for (unsigned times = 2; times <= 3; ++times) {
+        nothing();
+        device(false);
+        simple("level", "1.1.0");
+        uint8_t *a = simple("snake", "1.0.0");
+        for (unsigned i = 1; i < times; ++i)
+            in_index("snake", "", says("1.0.0", SUMIOS_API, PACKAGE, a, "store/snake/1.0.0.app"));
+        /* And some that are broken, or that the list does not know. */
+        in_index("Bad!", "", says("1.0.0", SUMIOS_API, PACKAGE, a, "store/snake/1.0.0.app"));
+        in_index("nobody", "", says("1.0.0", SUMIOS_API, PACKAGE, a, "store/snake/1.0.0.app"));
+        publish();
+        link_store_t f = look();
+        CHECK_EQ(f.state, LINK_STORE_READY);
+        CHECK_EQ(f.total, 1);
+        CHECK(offer("level") && !offer("snake"));
+    }
+
+    /* An app without a name, and one whose icon is no picture. */
+    nothing();
+    device(false);
+    simple("level", "1.1.0");
+    simple("snake", "1.0.0");
+    char *name = strstr(index_apps, "\"name\":\"The level\"");
+    memcpy(name, "\"none\"", 6);
+    memcpy(strstr(name, "QQoKgsgK"), "AAAAAAAA", 8);
+    memcpy(strstr(strstr(index_apps, "\"id\":\"snake\""), "QQoKgsgK"), "AAAAAAAA", 8);
+    publish();
+    CHECK_EQ(look().total, 1);
+    CHECK(offer("snake") && !offer("snake")->icon_size);
+}
+
+/* The list alone says it, and only with its signature. */
+static void lists(void)
+{
+    nothing();
+    device(false);
+    uint8_t *a = simple("level", "1.1.0");
+    memset(area, 0xff, sizeof area);
+    s3_official_forget();
+
+    /* None yet, and one that does not come. */
+    publish();
+    list_at->status = 404;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    publish();
+    signature_at->status = 404;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    CHECK_EQ(s3_official_sequence(), 0);
+    /* Signed by nobody, cut, and changed. */
+    publish();
+    shared->bodies[signature_at->at + 40] ^= 1;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    publish();
+    list_at->size -= 1;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    publish();
+    shared->bodies[list_at->at + 30] ^= 1;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    /* Signed, but no list. */
+    list_lines[line_count++][0] = '\n', list_lines[line_count - 1][1] = 0;
+    publish();
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    memmove(list_lines, list_lines + 1, sizeof *list_lines);
+    --line_count;
+    CHECK_EQ(s3_official_sequence(), 0);
+
+    publish();
+    package("level", "1.1.0", a);
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    CHECK_EQ(s3_official_sequence(), number);
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    /* The same again, then one from before, as from a cache on the way. */
+    --number;
+    publish();
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    uint32_t kept = number;
+    number -= 2;
+    nothing();
+    simple("level", "1.1.0");
+    simple("snake", "1.0.0");
+    publish();
+    link_store_t f = look();
+    CHECK_EQ(f.state, LINK_STORE_READY);
+    CHECK_EQ(s3_official_sequence(), kept);
+    CHECK(state_of("level") == LINK_APP_INSTALLED && !offer("snake"));
+    /* The same number with other lines is no list to go by. */
+    number = kept - 1;
+    publish();
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    CHECK_EQ(s3_official_sequence(), kept);
+    /* What is installed is as it was, whatever the source said. */
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+
+    /* The index: missing, no JSON, another format, cut. The signed list is
+     * newer each time and counts. */
+    number = kept;
+    publish();
+    index_at->status = 404;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    publish();
+    index_at->size -= 1;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    publish();
+    shared->bodies[index_at->at + 10] = '2';
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    publish();
+    index_at->cut = index_at->size / 2;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    CHECK(!now_().apps && !now_().count);
+    link_online = false;
+    CHECK_EQ(look().state, LINK_STORE_OFFLINE);
+    link_online = true;
+    settings.wifi = false;
+    CHECK_EQ(look().state, LINK_STORE_OFFLINE);
+    settings.wifi = true;
+    publish();
+    CHECK_EQ(look().state, LINK_STORE_READY);
+}
+
+/* ---- Installing --------------------------------------------------------------- */
+
+static void from_one_to_the_next(bool card)
+{
+    char v[16];
+    nothing();
+    device(card);
+    uint8_t *old = simple("level", "1.1.0");
+    publish();
+    package("level", "1.1.0", old);
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    CHECK(offer("level")->card == card);
+    link_store_t f = install("level", NULL);
     CHECK_EQ(f.state, LINK_STORE_DONE);
     CHECK_EQ(f.done, PACKAGE);
-    CHECK(!memcmp(staged[1], packages[1], PACKAGE));
-    CHECK(svc_store_offer(1)->state == LINK_APP_INSTALLED);
-    CHECK(!svc_store_install(1, f.token)); /* installed already */
-    f = store_install(0, NULL);
-    CHECK_EQ(f.state, LINK_STORE_DONE);
-    CHECK(!memcmp(staged[0], packages[0], PACKAGE));
-    /* A new look sees both installed. */
-    f = store_look();
-    CHECK(svc_store_offer(0)->state == LINK_APP_INSTALLED &&
-          svc_store_offer(1)->state == LINK_APP_INSTALLED);
-    forget();
+    CHECK(state_of("level") == LINK_APP_INSTALLED && !strcmp(offer("level")->have, "1.1.0"));
+    CHECK(offer("level")->card == card);
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+    CHECK_EQ(on_card("level", v), card);
+    CHECK(s3_apps_find("level") >= 0); /* The launcher has it. */
+    all_closed();
+    /* There already. */
+    unsigned before = shared->requests;
+    FAILED(install("level", NULL), LINK_STORE_STOPPED);
+    CHECK_EQ(shared->requests, before);
 
-    /* A wrong hash: the bytes are not the pinned package. */
-    f = store_look();
-    shared->bodies[level_resource->at + 3000] ^= 1;
-    f = store_install(1, NULL);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_DAMAGED);
-    CHECK_EQ(stages, 0);
+    /* An update, and the file before it goes. */
+    nothing();
+    make("level", "1.1.0", PACKAGE, SUMIOS_API);
+    uint8_t *next = simple("level", "1.2.0");
+    publish();
+    package("level", "1.2.0", next);
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    const link_app_t *a = offer("level");
+    CHECK(a->state == LINK_APP_UPDATE && !strcmp(a->have, "1.1.0") && !strcmp(a->version, "1.2.0") && a->card == card);
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    CHECK(!strcmp(in_flash("level"), "1.2.0"));
+    CHECK_EQ(on_card("level", v), card);
+    CHECK(!card || !strcmp(v, "1.2.0"));
 
-    /* A truncated download. */
-    serve_store();
-    f = store_look();
-    level_resource->cut = PACKAGE / 2;
-    f = store_install(1, NULL);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_CUT);
-    CHECK_EQ(stages, 0);
+    /* A list with older versions never takes it back. */
+    nothing();
+    make("level", "1.2.0", PACKAGE, SUMIOS_API);
+    old = simple("level", "1.1.0");
+    publish();
+    package("level", "1.1.0", old);
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    a = offer("level");
+    CHECK(a && a->state == LINK_APP_INSTALLED && !strcmp(a->have, "1.2.0"));
+    before = shared->requests;
+    FAILED(install("level", NULL), LINK_STORE_STOPPED);
+    CHECK_EQ(shared->requests, before);
+    CHECK(!strcmp(in_flash("level"), "1.2.0"));
 
-    /* Server errors: the list, then the package. */
-    serve_clear();
-    f = store_look();
-    CHECK_EQ(f.state, LINK_STORE_UNREACHABLE);
-    serve_store();
-    f = store_look();
-    level_resource->status = 500;
-    f = store_install(1, NULL);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_CUT);
-    serve_store();
-    f = store_look();
-    level_resource->status = 404;
-    f = store_install(1, NULL);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_DAMAGED);
-    /* The list changed between the look and the install. */
-    serve_store();
-    f = store_look();
-    make_package(1, "1.1.1");
-    make_index(false);
-    serve_store();
-    f = store_install(1, NULL);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_DAMAGED);
-    make_package(1, "1.1.0");
-    make_index(false);
-    CHECK_EQ(stages, 0);
+    /* Gone, with its account first. */
+    forgotten[0] = gone[0] = 0;
+    may_forget = false;
+    FAILED(take("level"), LINK_STORE_CARD_ERROR);
+    CHECK(!strcmp(in_flash("level"), "1.2.0") && on_card("level", v) == card && !gone[0]);
+    may_forget = true;
+    CHECK_EQ(take("level").state, LINK_STORE_DONE);
+    CHECK(!strcmp(forgotten, "level") && !strcmp(gone, "level"));
+    CHECK(!in_flash("level")[0] && !on_card("level", v));
+    a = offer("level");
+    CHECK(a->state == LINK_APP_NEW && !a->have[0] && a->card == card);
+    CHECK(s3_apps_find("level") < 0);
+    all_closed();
+    /* And back, from the same page. */
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+}
 
-    /* A header that does not name the offer, although its bytes are pinned. */
-    make_package(1, "9.9.9");
-    {
-        char a[500];
-        version_json(a, sizeof a, "1.1.0", 4, PACKAGE, packages[1], "store/level/1.1.0.app");
-        int n = snprintf(index_text, sizeof index_text,
-                         "{\"format\":1,\"apps\":[{\"id\":\"level\",\"name\":\"Level\",\"versions\":[%s]}]}", a);
-        index_size = (size_t)n;
+static resource_t *level_at;
+static long untouched; /* `changes` before an install. */
+
+static void stop_midway(void)
+{
+    if (now_().done >= PACKAGE / 2)
+        svc_store_stop();
+}
+static void close_midway(void)
+{
+    if (now_().done >= PACKAGE / 2 && svc_store_open()) {
+        CHECK(svc_store_close());
+        CHECK(!svc_store_open() && !svc_store_busy() && now_().state == LINK_STORE_CLOSED && !now_().apps);
+        memset(room, 0x5a, SVC_STORE_ROOM); /* Somebody else has it now. */
     }
-    serve_store();
-    f = store_look();
-    CHECK(svc_store_offer(1)->state == LINK_APP_NEW);
-    f = store_install(1, NULL);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_DAMAGED);
-    make_package(1, "1.1.0");
-    make_index(false);
+}
+static void stop_while_writing(void)
+{
+    if (now_().state == LINK_STORE_WRITING)
+        svc_store_stop();
+}
+static void pull_midway(void) { model.disconnected |= now_().done >= PACKAGE / 2; }
+static void close_while_copying(void)
+{
+    if (now_().state == LINK_STORE_WRITING && changes > untouched)
+        CHECK(svc_store_close());
+}
 
-    /* Cancellation on the way, and during a stall. */
-    serve_store();
-    f = store_look();
-    level_resource->stall_ms = 0;
-    f = store_install(1, stop_store_when_downloading);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_STOPPED);
-    serve_store();
-    f = store_look();
-    level_resource->stall_ms = 1500;
-    REQUIRE(svc_store_install(1, f.token));
+/* 1.1.0 is there and 1.2.0 is offered. */
+static void before_update(bool card)
+{
+    nothing();
+    device(card);
+    uint8_t *old = simple("level", "1.1.0");
+    publish();
+    package("level", "1.1.0", old);
+    REQUIRE(look().state == LINK_STORE_READY && install("level", NULL).state == LINK_STORE_DONE);
+    index_apps[0] = 0;
+    uint8_t *next = simple("level", "1.2.0");
+    publish();
+    level_at = package("level", "1.2.0", next);
+    REQUIRE(look().state == LINK_STORE_READY && state_of("level") == LINK_APP_UPDATE);
+}
+
+/* Nothing half: the version before is there, and the next try works. */
+static void still(bool card)
+{
+    char v[16];
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+    if (card) {
+        CHECK_EQ(on_card("level", v), 1);
+        CHECK(!strcmp(v, "1.1.0"));
+    }
+    all_closed();
+    level_at->cut = 0;
+    level_at->status = 200;
+    level_at->stall_ms = 0;
+    if (!svc_store_open() || now_().state < LINK_STORE_READY)
+        REQUIRE(look().state == LINK_STORE_READY);
+    CHECK_EQ(state_of("level"), LINK_APP_UPDATE);
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    CHECK(!strcmp(in_flash("level"), "1.2.0"));
+    CHECK_EQ(on_card("level", v), card);
+}
+
+static void failures(bool card)
+{
+    before_update(card);
+    shared->bodies[level_at->at + 15000] ^= 1;
+    FAILED(install("level", NULL), LINK_STORE_DAMAGED);
+    shared->bodies[level_at->at + 15000] ^= 1;
+    still(card);
+    /* Another version under that address, which is on the list as well. */
+    before_update(card);
+    memcpy(shared->bodies + level_at->at, bytes_of[0], PACKAGE);
+    unsigned long wrote = (unsigned long)changes;
+    FAILED(install("level", NULL), LINK_STORE_DAMAGED);
+    CHECK_EQ((long)wrote, changes); /* Known from its first bytes. */
+    memcpy(shared->bodies + level_at->at, bytes_of[1], PACKAGE);
+    still(card);
+
+    before_update(card);
+    level_at->cut = PACKAGE / 2;
+    FAILED(install("level", NULL), LINK_STORE_CUT);
+    still(card);
+    before_update(card);
+    level_at->size = PACKAGE - 4096; /* An end, but too early. */
+    FAILED(install("level", NULL), LINK_STORE_CUT);
+    level_at->size = PACKAGE;
+    still(card);
+    before_update(card);
+    level_at->size = PACKAGE + 1;
+    FAILED(install("level", NULL), LINK_STORE_DAMAGED);
+    level_at->size = PACKAGE;
+    still(card);
+    before_update(card);
+    level_at->status = 404;
+    FAILED(install("level", NULL), LINK_STORE_DAMAGED);
+    still(card);
+    before_update(card);
+    level_at->status = 500;
+    FAILED(install("level", NULL), LINK_STORE_CUT);
+    still(card);
+    before_update(card);
+    link_online = false;
+    FAILED(install("level", NULL), LINK_STORE_CUT);
+    link_online = true;
+    still(card);
+
+    before_update(card);
+    FAILED(install("level", stop_midway), LINK_STORE_STOPPED);
+    still(card);
+    before_update(card);
+    FAILED(install("level", stop_while_writing), LINK_STORE_STOPPED);
+    still(card);
+    before_update(card);
+    install("level", close_midway);
+    CHECK_EQ(now_().state, LINK_STORE_CLOSED);
+    still(card);
+    /* During a wait for the first byte. */
+    before_update(card);
+    level_at->stall_ms = 1500;
+    svc_store_install(0, now_().token);
     for (int i = 0; i < 40; ++i) {
-        virtual_ms += 10;
-        svc_tasks_step(virtual_ms);
+        svc_tasks_step(virtual_ms += 10);
         usleep(2000);
     }
+    CHECK(svc_store_busy());
     svc_store_stop();
+    CHECK(!svc_store_busy());
+    FAILED(now_(), LINK_STORE_STOPPED);
     drive(NULL);
-    f = store_now();
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_STOPPED);
-    CHECK_EQ(stages, 0);
+    still(card);
 
-    /* No room: the page is lent elsewhere, or the provisioned slot refuses. */
-    serve_store();
-    f = store_look();
-    lend = false;
-    f = store_install(1, NULL);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_NO_ROOM);
+    /* A choice from a page that no longer shows, and one of nothing. */
+    before_update(card);
+    unsigned before = shared->requests;
+    svc_store_install(0, now_().token + 1);
+    FAILED(now_(), LINK_STORE_STOPPED);
+    svc_store_install(1, now_().token);
+    svc_store_remove(0, now_().token + 1);
+    CHECK(!svc_store_busy());
+    CHECK_EQ(shared->requests, before);
+    still(card);
+}
+
+/* Leaves about `kb` free. */
+static void fill_card(uint32_t kb)
+{
+    static const uint8_t block[1024];
+    uint32_t left = 0, total;
+    CHECK(os_space(&left, &total));
+    os_file_t *f = os_open("/fill", OS_WRITE);
+    for (; left > kb; --left)
+        REQUIRE(os_write(f, block, sizeof block));
+    CHECK(os_close(f));
+    s3_files_release();
+}
+
+static void cards(void)
+{
+    char v[16];
+    /* Pulled out on the way, and at the end. */
+    before_update(true);
+    FAILED(install("level", pull_midway), LINK_STORE_CARD_ERROR);
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+    model.disconnected = false;
+    volume_release();
+    still(true);
+    /* Closed while the copy in flash is made: the card has it, whole. */
+    before_update(true);
+    untouched = changes;
+    install("level", close_while_copying);
+    CHECK_EQ(on_card("level", v), 1);
+    CHECK(!strcmp(v, "1.2.0"));
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+    all_closed();
+    REQUIRE(look().state == LINK_STORE_READY);
+    CHECK_EQ(state_of("level"), LINK_APP_INSTALLED);
+
+    /* Full. */
+    before_update(true);
+    fill_card(10);
+    link_store_t f = install("level", NULL);
+    FAILED(f, LINK_STORE_NO_ROOM);
     CHECK_EQ(f.need_kb, (PACKAGE + 1023) / 1024);
-    lend = true;
-    stage_fails = true;
-    f = store_install(1, NULL);
-    CHECK(f.state == LINK_STORE_FAILED && f.why == LINK_STORE_NO_ROOM);
-    stage_fails = false;
+    CHECK(f.most_kb > 5 && f.most_kb <= 10);
+    CHECK(os_remove("/fill"));
+    still(true);
 
-    /* Offline, and an index that offers one package twice. */
-    link_online = false;
-    f = store_look();
-    CHECK_EQ(f.state, LINK_STORE_OFFLINE);
-    link_online = true;
-    make_index(true);
-    serve_store();
-    f = store_look();
-    CHECK_EQ(f.state, LINK_STORE_READY);
-    CHECK(svc_store_offer(0)->state == LINK_APP_TOO_NEW && !svc_store_install(0, f.token));
-    /* Other sources: only https and a folder. */
-    CHECK(!svc_store_look("http://example.test/"));
-    CHECK(!svc_store_look("https://example.test"));
-    svc_store_close();
-    f = store_now();
-    CHECK_EQ(f.state, LINK_STORE_CLOSED);
-    CHECK(!svc_store_offer(0));
+    /* A file that is not the Store's stays what it is. */
+    before_update(true);
+    os_folder_t *folder = os_folder_open("/apps");
+    os_entry_t e;
+    char from[80] = "";
+    while (folder && os_folder_next(folder, &e))
+        if (strstr(e.name, "level"))
+            snprintf(from, sizeof from, "/apps/%s", e.name);
+    os_folder_close(folder);
+    CHECK(from[0] && os_rename(from, "/apps/mine.app"));
+    REQUIRE(look().state == LINK_STORE_READY);
+    CHECK(offer("level")->card_foreign && offer("level")->card);
+    FAILED(install("level", NULL), LINK_STORE_STOPPED);
+    FAILED(take("level"), LINK_STORE_STOPPED);
+    CHECK_EQ(on_card("level", v), 1);
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+
+    /* It becomes that after the page was made. */
+    before_update(true);
+    os_file_t *other = os_open(from, OS_WRITE);
+    CHECK(other && os_write(other, bytes_of[1], 1024) && os_close(other));
+    FAILED(install("level", NULL), LINK_STORE_CARD_FOREIGN);
+    FAILED(take("level"), LINK_STORE_CARD_FOREIGN);
+    /* Without its card an app may have an account there, so it stays. */
+    before_update(true);
+    model.disconnected = true;
+    volume_release();
+    has_files = true;
+    FAILED(take("level"), LINK_STORE_CARD_ERROR);
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
+    has_files = false;
+}
+
+static void rooms(void)
+{
+    /* No free pages in flash. */
+    nothing();
+    device(false);
+    uint8_t *a = simple("level", "1.1.0");
+    publish();
+    package("level", "1.1.0", a);
+    REQUIRE(look().state == LINK_STORE_READY);
+    unsigned kept = made;
+    for (unsigned i = 0; i < PAGES - 1; ++i) {
+        char id[16];
+        snprintf(id, sizeof id, "full-%u", i);
+        made = kept;
+        memcpy(part + i * OS_APP_PAGE, make(id, "1.0.0", 1024, SUMIOS_API), 1024);
+    }
+    s3_apps_start(&board, 200);
+    link_store_t f = install("level", NULL);
+    FAILED(f, LINK_STORE_NO_ROOM);
+    CHECK_EQ(f.need_kb, (PACKAGE + 1023) / 1024);
+    CHECK_EQ(f.most_kb, 0);
+    /* Flash that takes no more writes. */
+    device(false);
+    REQUIRE(look().state == LINK_STORE_READY);
+    flash_full = true;
+    FAILED(install("level", NULL), LINK_STORE_DAMAGED);
+    CHECK(!in_flash("level")[0]);
+    flash_full = false;
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+
+    /* As many apps as the launcher takes. Another version of one still goes. */
+    nothing();
+    device(true);
+    a = simple("level", "1.1.0");
+    uint8_t *b = simple("s-007", "2.0.0");
+    publish();
+    package("level", "1.1.0", a);
+    package("s-007", "2.0.0", b);
+    kept = made;
+    CHECK(os_make_folder("/apps"));
+    for (unsigned i = 0; i < SHELL_APPS_MAX; ++i) {
+        char id[16], path[64];
+        snprintf(id, sizeof id, "s-%03u", i);
+        made = kept;
+        const os_package_t *p = (const void *)make(id, "1.0.0", 1024, SUMIOS_API);
+        snprintf(path, sizeof path, "/apps/sumi-%s-%08x.app", id, (unsigned)p->crc);
+        os_file_t *file = os_open(path, OS_WRITE);
+        REQUIRE(file && os_write(file, p, 1024) && os_close(file));
+    }
+    REQUIRE(look().state == LINK_STORE_READY);
+    CHECK_EQ(s3_apps_count(), SHELL_APPS_MAX);
+    FAILED(install("level", NULL), LINK_STORE_LIBRARY_FULL);
+    CHECK_EQ(state_of("s-007"), LINK_APP_UPDATE);
+    CHECK_EQ(install("s-007", NULL).state, LINK_STORE_DONE);
+    CHECK_EQ(take("s-007").state, LINK_STORE_DONE);
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+
+    /* The package calls more than this system has. */
+    nothing();
+    device(false);
+    a = make("level", "1.1.0", PACKAGE, SUMIOS_API);
+    ((os_package_t *)(void *)a)->needs = 201;
+    ((os_package_t *)(void *)a)->crc = catalog_crc(0, a + 16, PACKAGE - 16);
+    on_list("level", "1.1.0", PACKAGE, a);
+    in_index("level", "", says("1.1.0", SUMIOS_API, PACKAGE, a, "store/level/1.1.0.app"));
+    publish();
+    package("level", "1.1.0", a);
+    REQUIRE(look().state == LINK_STORE_READY);
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_FAILED);
+    CHECK_EQ(state_of("level"), LINK_APP_TOO_NEW);
+    CHECK(!in_flash("level")[0]);
+
+    /* The Portal installed it after the page was made. */
+    nothing();
+    device(false);
+    a = simple("level", "1.1.0");
+    publish();
+    package("level", "1.1.0", a);
+    REQUIRE(look().state == LINK_STORE_READY);
+    CHECK_EQ(s3_apps_install(a, PACKAGE), S3_APPS_READY);
+    unsigned before = shared->requests;
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    CHECK_EQ(shared->requests, before);
+    CHECK_EQ(state_of("level"), LINK_APP_INSTALLED);
+}
+
+/* The power goes at every change of flash. After it the version before is
+ * there or the new one, whole. */
+static void power_cuts(bool card)
+{
+    before_update(card);
+    static uint8_t flash_then[sizeof part];
+    static files_disk_t card_then;
+    memcpy(flash_then, part, sizeof part);
+    card_then = files_disk;
+    long from = changes;
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    long all = changes - from;
+    CHECK(all > 80);
+    unsigned old = 0, new = 0;
+    for (long k = 0; k < all; k += 1) {
+        REQUIRE(svc_store_close());
+        volume_release();
+        memcpy(part, flash_then, sizeof part);
+        files_disk = card_then;
+        s3_apps_start(&board, 200);
+        REQUIRE(show(0, false).state == LINK_STORE_READY && state_of("level") == LINK_APP_UPDATE);
+        power = k + 1;
+        install("level", NULL);
+        power = -1;
+        volume_release();
+        s3_apps_start(&board, 200); /* The next start. */
+        const char *v = in_flash("level");
+        char on[16] = "";
+        if (card)
+            CHECK_EQ(on_card("level", on), 1);
+        if (!strcmp(v, "1.1.0"))
+            ++old;
+        else if (!strcmp(v, "1.2.0"))
+            ++new;
+        else if (!card || strcmp(on, "1.2.0")) /* The card's copy opens then. */
+            CHECK(!"a version in flash after a power cut");
+    }
+    CHECK(old && new);
+    printf("%ld power cuts: %u before, %u after\n", all, old, new);
+}
+
+/* The card stops at every one of its writes, and is as it was then after the
+ * next start. */
+static unsigned last_write;
+static void stops(void) { model.disconnected |= model.writes >= last_write; }
+
+static void card_cuts(void)
+{
+    before_update(true);
+    static uint8_t flash_then[sizeof part];
+    static files_disk_t card_then;
+    memcpy(flash_then, part, sizeof part);
+    card_then = files_disk;
+    unsigned from = model.writes, old = 0, new = 0, both = 0;
+    CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+    unsigned all = model.writes - from;
+    CHECK(all > 40);
+    for (unsigned k = 1; k <= all; ++k) {
+        REQUIRE(svc_store_close());
+        volume_release();
+        memcpy(part, flash_then, sizeof part);
+        files_disk = card_then;
+        s3_apps_start(&board, 200);
+        REQUIRE(show(0, false).state == LINK_STORE_READY && state_of("level") == LINK_APP_UPDATE);
+        last_write = model.fail_write = model.writes + k;
+        install("level", stops);
+        model.fail_write = 0;
+        model.disconnected = false;
+        volume_release();
+        s3_apps_start(&board, 200);
+        char v[16];
+        unsigned n = on_card("level", v); /* Every one of them is whole. */
+        CHECK(n == 1 || n == 2);
+        both += n == 2;
+        old += n == 1 && !strcmp(v, "1.1.0");
+        new += n == 1 && !strcmp(v, "1.2.0");
+    }
+    CHECK(old && old + new + both == all);
+    printf("%u card cuts: %u before, %u after, %u with both\n", all, old, new, both);
+}
+
+/* ---- Pages ------------------------------------------------------------------- */
+
+static void put_in_flash(unsigned page, const uint8_t *data)
+{
+    memcpy(part + page * OS_APP_PAGE, data, ((const os_package_t *)(const void *)data)->size);
+}
+
+static void pages(void)
+{
+    enum { APPS = 20 };
+    static uint8_t *data[APPS];
+    nothing();
+    device(false);
+    for (unsigned i = 0; i < APPS; ++i) {
+        char id[16];
+        snprintf(id, sizeof id, "app-%02u", i);
+        data[i] = simple(id, "1.0.0");
+    }
+    publish();
+    link_store_t f = look();
+    CHECK(f.state == LINK_STORE_READY && f.total == APPS && f.count == 16 && !f.page);
+    CHECK(offer("app-00") && offer("app-15") && !offer("app-16"));
+    uint32_t token = f.token;
+    unsigned before = shared->requests;
+    f = show(1, false);
+    CHECK(f.state == LINK_STORE_READY && f.total == APPS && f.count == 4 && f.page == 1 && f.token != token);
+    CHECK_EQ(shared->requests, before + 1); /* The index alone. */
+    CHECK(offer("app-16") && offer("app-19") && !offer("app-15"));
+    f = show(2, false);
+    CHECK(f.state == LINK_STORE_READY && !f.count && f.total == APPS);
+
+    /* The updates come first, wherever they are on the list, and what is there
+     * last. The signed list alone tells the whole order here. */
+    nothing();
+    for (unsigned i = 0; i < APPS; ++i) {
+        char id[16];
+        snprintf(id, sizeof id, "app-%02u", i);
+        simple(id, i >= 18 ? "1.1.0" : "1.0.0");
+    }
+    for (unsigned i = 0; i < 2; ++i)
+        put_in_flash(i, data[18 + i] = make(i ? "app-19" : "app-18", "1.0.0", 1024, SUMIOS_API));
+    put_in_flash(2, make("app-00", "1.0.0", 1024, SUMIOS_API));
+    s3_apps_start(&board, 200);
+    publish();
+    before = shared->requests;
+    f = look();
+    CHECK(f.total == APPS && f.count == 16 && state_of("app-18") == LINK_APP_UPDATE && state_of("app-19") == LINK_APP_UPDATE);
+    CHECK_EQ(shared->requests, before + 3);
+    CHECK(!offer("app-00") && offer("app-14") && !offer("app-15"));
+    f = show(1, false);
+    CHECK(f.count == 4 && state_of("app-00") == LINK_APP_INSTALLED && offer("app-15") && !offer("app-18"));
+
+    /* Two of the newer versions need a newer system, and one is hidden. So the
+     * page is another one than the list says, and no app is on none or both. */
+    nothing();
+    for (unsigned i = 0; i < APPS; ++i) {
+        char id[16], file[64];
+        snprintf(id, sizeof id, "app-%02u", i);
+        if (i == 3) {
+            on_list(id, "1.0.0", PACKAGE, make(id, "1.0.0", PACKAGE, SUMIOS_API));
+        } else if (i < 18) {
+            simple(id, "1.0.0");
+        } else {
+            uint8_t *newer = make(id, "1.1.0", PACKAGE, SUMIOS_API + 1);
+            on_list(id, "1.1.0", PACKAGE, newer);
+            snprintf(file, sizeof file, "store/%s/1.1.0.app", id);
+            in_index(id, "", says("1.1.0", SUMIOS_API + 1, PACKAGE, newer, file));
+        }
+    }
+    publish();
+    before = shared->requests;
+    f = look();
+    CHECK(f.total == APPS - 1 && f.count == 16);
+    CHECK_EQ(shared->requests, before + 4); /* The index twice. */
+    char all[2][16][16];
+    memset(all, 0, sizeof all);
+    unsigned n = 0;
+    for (unsigned page = 0; page < 2; ++page) {
+        f = show(page, false);
+        CHECK_EQ(f.count, page ? 3 : 16);
+        for (unsigned i = 0; i < f.count; ++i) {
+            CHECK(strcmp(f.apps[i].id, "app-03"));
+            for (unsigned p = 0; p <= page; ++p)
+                for (unsigned k = 0; k < 16; ++k)
+                    CHECK(strcmp(all[p][k], f.apps[i].id));
+            memcpy(all[page][i], f.apps[i].id, 16);
+            ++n;
+        }
+    }
+    CHECK_EQ(n, APPS - 1);
+    CHECK(state_of("app-18") == LINK_APP_INSTALLED && state_of("app-00") == LINK_APP_INSTALLED);
 }
 
 int main(void)
 {
-    signal(SIGPIPE, SIG_IGN);
-    shared = mmap(NULL, sizeof *shared, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
-    REQUIRE(shared != MAP_FAILED);
-    flash = malloc(FLASH);
-    REQUIRE(flash);
-    FILE *k = fopen(SVC_TEST_KEY_FILE, "r");
-    REQUIRE(k && (signer = PEM_read_PrivateKey(k, NULL, NULL, NULL)));
-    fclose(k);
-    key_index = (int)(sizeof KEYS / sizeof *KEYS) - 1;
-    REQUIRE(key_index >= 2);
-
-    int64_t now = time(NULL);
-    chain_spec_t authority = {
-        .name = "SumiOS store test CA", .basic = "critical,CA:TRUE,pathlen:0",
-        .usage = "critical,digitalSignature,keyCertSign,cRLSign", .purpose = "serverAuth",
-        .from = now - 30 * DAY, .until = now + 365 * DAY,
-    };
-    chain_spec_t service = {
-        .name = "raw.githubusercontent.com",
-        .san = "DNS:raw.githubusercontent.com,DNS:updates.example.test,DNS:mirror.example.test",
-        .basic = "critical,CA:FALSE", .usage = "critical,digitalSignature",
-        .purpose = "serverAuth", .from = now - DAY, .until = now + 90 * DAY,
-    };
-    chain_cert_t ca, leaf;
-    REQUIRE(chain_make(&ca, &authority, NULL) && chain_make(&leaf, &service, &ca));
-    svc_trust_test_ca(ca.der, ca.size);
-    /* The server's files go next to the signing key, in the build folder. */
-    char dir[200], cert[sizeof dir + 16], key[sizeof dir + 16];
-    snprintf(dir, sizeof dir, "%s", SVC_TEST_KEY_FILE);
-    char *slash = strrchr(dir, '/');
-    REQUIRE(slash);
-    *slash = 0;
-    snprintf(cert, sizeof cert, "%s/leaf.pem", dir);
-    snprintf(key, sizeof key, "%s/leaf.key", dir);
-    REQUIRE(chain_write(&leaf, cert, key));
-    start_server(cert, key);
-    unlink(cert);
-    unlink(key);
-    static const char *const hosts[] = {"raw.githubusercontent.com", "updates.example.test",
-                                        "mirror.example.test"};
-    for (size_t i = 0; i < 3; ++i)
-        svc_posix_route(hosts[i], 443, server_port);
-
-    running = (ota_running_t){.state = OTA_FACTORY, .slot = OTA_A, .version = "0.1.0-alpha.6"};
-    memset(running.apps, 0x5a, sizeof running.apps);
-    svc_update_bind(&update_board);
-    svc_store_bind(&store_board);
-    updates();
-    store();
+    begin_server();
+    list_lines = calloc(110, sizeof *list_lines);
+    REQUIRE(list_lines);
+    memset(area, 0xff, sizeof area);
+    offers();
+    disagreement();
+    lists();
+    from_one_to_the_next(false);
+    from_one_to_the_next(true);
+    failures(false);
+    failures(true);
+    cards();
+    rooms();
+    pages();
+    power_cuts(false);
+    power_cuts(true);
+    card_cuts();
+    REQUIRE(svc_store_close());
+    CHECK(!svc_store_open() && now_().state == LINK_STORE_CLOSED);
     printf("connections made %u, wakes %u\n", svc_posix_connections(), wakes);
 
-    stop_server();
-    EVP_PKEY_free(signer);
-    chain_free(&ca);
-    chain_free(&leaf);
-    free(flash);
+    end_server();
+    free(room);
+    free(list_lines);
     if (!test_failures)
-        puts("store and update over the network pass");
+        puts("the store over the network passes");
     TEST_END();
 }

@@ -1,0 +1,20 @@
+{
+  "clock": ["The time in other cities, a timer, a stopwatch and Pomodoro", "Czas w innych miastach, minutnik, stoper i Pomodoro."],
+  "docker": ["Inspect containers and logs and control their state", "Przeglądaj kontenery i logi, uruchamiaj je i zatrzymuj."],
+  "files": ["What is on the microSD card, what fills it, and an editor for text files", "Zawartość karty microSD, zajęte miejsce i edytor plików tekstowych."],
+  "ftp": ["Browse a remote folder and transfer files to and from the card", "Przeglądaj zdalny folder i przesyłaj pliki na kartę i z karty."],
+  "github": ["Follow repository activity, read issues and review changes", "Śledź repozytoria, czytaj zgłoszenia i przeglądaj zmiany."],
+  "keyboard": ["Type, move the pointer and change slides", "Pisz, przesuwaj wskaźnik i zmieniaj slajdy."],
+  "mail": ["Read mail, write replies and send messages", "Czytaj pocztę, odpisuj i wysyłaj wiadomości."],
+  "music": ["Browse albums and play MP3 files on your card", "Przeglądaj albumy i odtwarzaj pliki MP3 z karty."],
+  "nami": ["Browse and stream your music from Subsonic servers", "Przeglądaj i odtwarzaj muzykę z serwerów Subsonic."],
+  "news": ["Read RSS and Atom feeds offline", "Czytaj kanały RSS i Atom bez internetu."],
+  "passwords": ["Unlock an encrypted vault and read one-time codes", "Otwórz zaszyfrowany sejf i odczytaj kody jednorazowe."],
+  "recorder": ["Record voice notes to the card and listen to them", "Nagrywaj notatki głosowe na kartę i odsłuchuj je."],
+  "remote": ["Control appliances with the infrared LED", "Steruj urządzeniami za pomocą podczerwieni."],
+  "spectrum": ["See the sound around you as bars, a wave or a waterfall", "Zobacz dźwięk wokół jako słupki, falę lub wodospad."],
+  "ssh": ["Run commands on a configured SSH host", "Uruchamiaj polecenia na ustawionym serwerze SSH."],
+  "synth": ["Two octaves on the keyboard, with the names of chords", "Dwie oktawy na klawiaturze, z nazwami akordów."],
+  "tuner": ["Tune a guitar using the microphone", "Nastrój gitarę przez mikrofon."],
+  "weather": ["Hours, seven days and the air of up to 8 places, saved for offline use", "Godziny, siedem dni i powietrze do 8 miejsc, także bez internetu."]
+}

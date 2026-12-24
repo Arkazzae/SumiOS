@@ -481,6 +481,14 @@ s3_apps_open_t s3_apps_runs(const os_package_t *head)
            head->api < SUMIOS_API ? S3_APPS_TOO_OLD : S3_APPS_READY;
 }
 
+uint32_t s3_apps_room(void)
+{
+    uint32_t most = 0;
+    if (ready())
+        catalog_room(&s->library.catalog, LIBRARY_PAGES_MAX + 1, &most);
+    return most * OS_APP_PAGE;
+}
+
 s3_apps_open_t s3_apps_add_begin(s3_apps_add_t *a, const char *id, uint32_t size)
 {
     if (!ready() || !size || size > CATALOG_PAGES_MAX * OS_APP_PAGE)

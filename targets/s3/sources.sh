@@ -372,6 +372,7 @@ services_objects() (
            -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include vendor/on.h -include wifi/on.h $ble_flags"
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
     "$python" -B ../../tools/apps/accounts.py "$dir/account_fields.h"
+    "$python" -B svc/summaries.py "$dir/store_summaries.h"
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
     "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
     "$cc" $flags -c home.c -o "$dir/obj/home.o"
@@ -404,7 +405,7 @@ services_objects() (
     for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
                 "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c \
                 svc/app_http.c svc/toolkit.c svc/access.c svc/accounts.c svc/settings.c svc/card.c svc/music.c svc/ssh.c \
-                account.c; do
+                svc/app_store.c account.c; do
         n=$((n + 1))
         heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
         case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac

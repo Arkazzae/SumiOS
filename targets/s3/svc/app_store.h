@@ -1,66 +1,49 @@
-/* The Store over the network on the native build: the release Store's worker on a
- * fiber. It reads a source's sumios.json (docs/apps.md) and installs a
- * package where the board keeps it.
+/* The Store on the device: the apps of the official source over the network,
+ * installed and removed with the installer that the Portal has too
+ * (../card/install.h).
  *
- * The board pins each package it takes by size and SHA-256. An offer is
- * installable only when the version this system runs is exactly the pinned
- * package. The interactive board does not link this Store yet: its library
- * (../card/apps.h) knows apps by id, and this one by a number. The same checks as the release follow on the downloaded
- * bytes: length, SHA-256 against the offer, and the package header's
- * magic, size, id and version against the offer.
+ * What may run is on the signed list alone: id, version, size and SHA-256.
+ * The Store fetches it from the source, and ../update/official.h checks its
+ * signature and keeps it. sumios.json (docs/apps.md) only adds the names, the
+ * summary, the icon, the interface and the file, and only to a version that is on
+ * the list with the same four. Where the two do not agree, there is no offer.
  *
- * Calls return at once. One job runs at a time on a task from the pool in
- * tasks.c. Nothing installs by itself. */
+ * All of it works in SVC_STORE_ROOM bytes that the caller lends from the first
+ * look to svc_store_close, and `apps` in the facts points there. Calls return
+ * at once. One job runs at a time on a task from the pool in tasks.c, with
+ * Wi-Fi held if it needs the network. Nothing installs by itself, and the
+ * caller asks only while no app is open and nothing else writes to the card or
+ * to flash. */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 #include "shell/link.h"
-#include "../boot/loader/image.h"
 
-/* The official source, as the release has it. Packages are relative to it. */
+/* The official source. Every address is this and a path. */
 #ifndef SVC_STORE_SOURCE
 #define SVC_STORE_SOURCE "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
 #endif
 
-enum {
-    SVC_STORE_PACKAGES = 32, /* pinned packages a board may name */
-    SVC_STORE_SOURCE_MAX = 160,
-};
+enum { SVC_STORE_ROOM = 35328 };
 
-/* What only the board has. Index i is the board's package number. */
-typedef struct {
-    const char *const *names;    /* package ids in pin order */
-    unsigned count;
-    const image_t *(*pin)(unsigned i);
-    /* A copy that matches the pin is in flash already. NULL: unknown. */
-    bool (*present)(unsigned i);
-    /* Room for one whole package in RAM, NULL while it is lent elsewhere. */
-    uint8_t *(*buffer)(unsigned size);
-    /* Writes a checked package to flash. */
-    bool (*stage)(unsigned i, const uint8_t *bytes);
-} svc_store_board_t;
-
-/* One pinned package as the index offers it. */
-typedef struct {
-    char version[16];  /* offered, or "" when the index has none */
-    uint8_t state;     /* link_app_state_t: TOO_NEW when it is not the pinned package */
-} svc_store_offer_t;
-
-void svc_store_bind(const svc_store_board_t *board);
-
-/* Copies the facts if they changed since the last call. `apps` stays
- * NULL: svc_store_offer has the offers. `count` is the pinned packages the
- * index offers, `total` every valid offer, `app` the package an install is
- * about. */
+/* Copies the facts if they changed since the last call. */
 bool svc_store_facts(link_store_t *out);
-const svc_store_offer_t *svc_store_offer(unsigned i);
-
-/* Reads the index of `source`, an https:// address ending in /, or the
- * official one for NULL. */
-bool svc_store_look(const char *source);
-/* Installs package i from the source of the last look. */
-bool svc_store_install(unsigned i, uint32_t token);
+/* Shows this page of the source's apps, updates first. With `fetch` it gets the
+ * signed list before that, otherwise the one here counts. `room` is aligned
+ * to 16. */
+void svc_store_look(void *room, const char *language, uint32_t page, bool fetch);
+/* App `i` of the page with this token: takes the version offered, or takes the
+ * app away. Removing one that is only in flash is over when this returns. */
+void svc_store_install(unsigned i, uint32_t token);
+void svc_store_remove(unsigned i, uint32_t token);
+/* The answer to such a request that cannot begin now. */
+void svc_store_refuse(void);
+/* Ends an install. What was there before still is. */
 void svc_store_stop(void);
-void svc_store_close(void);
+/* Ends everything and lets go of the room. False while a job has not come to
+ * its end: the room is still in use then, so ask again. */
+bool svc_store_close(void);
+/* From a look to the end of close. */
+bool svc_store_open(void);
 /* A job runs, so the daily look for system updates waits. */
 bool svc_store_busy(void);

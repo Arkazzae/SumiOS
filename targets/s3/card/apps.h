@@ -168,6 +168,8 @@ typedef struct {
 s3_apps_open_t s3_apps_add_start(s3_apps_add_t *a, const os_package_t *head, uint32_t have, uint32_t size);
 /* The same before any byte of it is there. */
 s3_apps_open_t s3_apps_add_begin(s3_apps_add_t *a, const char *id, uint32_t size);
+/* The most bytes a package can have in flash now. */
+uint32_t s3_apps_room(void);
 /* Whether this system runs what the first bytes of a package say: READY,
  * TOO_NEW or TOO_OLD. */
 s3_apps_open_t s3_apps_runs(const os_package_t *head);

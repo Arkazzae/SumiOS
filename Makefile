@@ -44,7 +44,7 @@ TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
-TESTS   += $(BUILD)/test_s3_svc_store
+TESTS   += $(BUILD)/test_s3_svc_store $(BUILD)/test_s3_svc_update
 TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
 TESTS   += $(BUILD)/test_s3_svc_toolkit $(BUILD)/test_s3_svc_toolkit_wired
 TESTS   += $(BUILD)/test_s3_svc_github
@@ -484,16 +484,35 @@ $(BUILD)/svc_store/key.h: tests/device/svc_store/keys.py tools/release/public_ke
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $(@D)
 
-S3_SVC_STORE := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c download.c trust.c tasks.c app_store.c system_update.c) \
+S3_SVC_FETCH := $(addprefix targets/s3/svc/,room.c conn.c http.c rules.c download.c trust.c tasks.c) \
                 targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/tests/svc_posix.c targets/s3/tls/client.c \
-                targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c \
-                components/update/src/json.c components/update/src/update.c
-$(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(S3_TLS_CHAIN) $(S3_TLS) \
-                            $(S3_TLS_HEADERS) $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h \
-                            targets/s3/svc/compat/*/*.h targets/s3/update/*.h) $(BUILD)/svc_store/key.h $(HEADERS)
+                targets/s3/update/auth.c targets/s3/update/p256.c components/update/src/json.c \
+                components/update/src/update.c
+S3_SVC_FETCH_HEADERS := targets/s3/tests/svc_server.h $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS) \
+                        $(wildcard targets/s3/svc/*.h targets/s3/svc/compat/*.h targets/s3/svc/compat/*/*.h \
+                        targets/s3/update/*.h targets/s3/card/*.h) $(BUILD)/svc_store/key.h $(HEADERS)
+S3_SVC_FETCH_FLAGS = $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat -Itargets/s3/tests \
+                     -include $(BUILD)/svc_store/key.h -DSVC_TEST_KEY_FILE='"$(BUILD)/svc_store/key.pem"'
+$(BUILD)/test_s3_svc_update: targets/s3/tests/test_svc_update.c targets/s3/svc/system_update.c targets/s3/update/ota.c \
+                             $(S3_SVC_FETCH) $(S3_SVC_FETCH_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
-	    -Itargets/s3/tests -include $(BUILD)/svc_store/key.h -DSVC_TEST_KEY_FILE='"$(BUILD)/svc_store/key.pem"' \
+	$(CC) $(CFLAGS) $(SAN) $(S3_SVC_FETCH_FLAGS) -o $@ $< targets/s3/svc/system_update.c targets/s3/update/ota.c \
+	    $(S3_SVC_FETCH) targets/s3/tests/tls_chain.c $(S3_TLS) $(LDLIBS) -lssl -lcrypto -lpthread
+
+# The Store with the installer, the library, the signed list and the file
+# system as on the board. Its card and its flash are in memory.
+$(BUILD)/svc_store/store_summaries.h: targets/s3/svc/summaries.py targets/s3/svc/summaries.json \
+                                      components/portal/text/en.json components/portal/text/pl.json
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< $@
+S3_SVC_STORE := targets/s3/svc/app_store.c targets/s3/card/install.c targets/s3/card/apps.c targets/s3/update/official.c \
+                targets/s3/boot/catalog/gate.c components/system/src/library.c components/system/src/catalog.c \
+                $(filter %.c,$(S3_FILES)) $(S3_SVC_FETCH)
+$(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(S3_SVC_FETCH_HEADERS) \
+                            targets/s3/boot/catalog/gate.h targets/s3/tests/files_disk.h targets/s3/tests/card_model.h \
+                            components/system/include/system/library.h $(BUILD)/svc_store/store_summaries.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(S3_SVC_FETCH_FLAGS) -I$(BUILD)/svc_store -DS3_FILE_TEST -DS3_LARGE_DISK -Icomponents/portal/src \
 	    -o $@ $< $(S3_SVC_STORE) targets/s3/tests/tls_chain.c $(S3_TLS) $(LDLIBS) -lssl -lcrypto -lpthread
 
 # News, Nami and the chat service on the same seam. The release direct
