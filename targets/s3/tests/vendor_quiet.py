@@ -78,8 +78,8 @@ MAY_SAY = {"Makefile": ("\t$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -I$(BUILD)/ve
            "targets/s3/sources.sh": ('    ble_flags="-DS3_VENDOR_BLE=1 -include ble/on.h"\n',),
            "targets/s3/boot/build.sh": ("export S3_VENDOR_ON=0\n",),
            "targets/s3/boot/loader/boot.c": ("#define S3_VENDOR_ON 0 ",)}
-# A release has the Wi-Fi driver, and no Bluetooth until that has worked on a board.
-PRODUCT = ("#define S3_VENDOR_PRODUCT 1\n", "#define S3_VENDOR_BLE_PRODUCT 0\n")
+# A release has both drivers.
+PRODUCT = ("#define S3_VENDOR_PRODUCT 1\n", "#define S3_VENDOR_BLE_PRODUCT 1\n")
 TAKEN = ("vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_PRODUCT //p' vendor/on.h)}\n",
          "vendor_ble=${S3_VENDOR_BLE:-$(sed -n 's/^#define S3_VENDOR_BLE_PRODUCT //p' vendor/on.h)}\n")
 STARTS, STARTS_BLE = "hal_mac_txq_enable", "r_sch_prog_push"

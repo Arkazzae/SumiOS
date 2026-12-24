@@ -10,8 +10,8 @@ SumiOS is a system for the M5Stack Cardputer ADV. It is not ready for daily use:
 | --- | --- |
 | On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, starting, the home screen and Settings, the keys, apps and their sound, the [USB Portal](usb.md#files-from-a-browser) on a Mac, the clock over a restart, [Wi-Fi](wifi.md) with a WPA2 password, the time from the internet, Weather |
 | On a Cardputer ADV, started over USB into memory, with the installed system left alone | Reading the battery and the motion sensor, detecting the memory card, the card as a [USB drive](usb.md#usb-drive) on a Mac |
-| Only in tests on a computer or an emulator | Restoring a backup, the microphone, the infrared light, the USB keyboard and mouse, updates, Wi-Fi in open and WPA3 networks, the other apps that use it |
-| Not there yet | Bluetooth, installing apps from the internet on the device, the Portal over Wi-Fi |
+| Only in tests on a computer or an emulator | Restoring a backup, the microphone, the infrared light, the USB keyboard and mouse, updates, Wi-Fi in open and WPA3 networks, the other apps that use it, [Bluetooth](bluetooth.md) |
+| Not there yet | Installing apps from the internet on the device, the Portal over Wi-Fi |
 
 ## Install
 
@@ -57,5 +57,6 @@ With **Settings → Time → Set automatically** on, the computer also corrects 
 | [Apps and the card](apps.md) | Preparing a card, adding and removing apps |
 | [USB](usb.md) | The card as a drive, files from a browser, keyboard and mouse |
 | [Wi-Fi](wifi.md) | Joining a network, when it is on, the time |
+| [Bluetooth](bluetooth.md) | The Cardputer as a keyboard and mouse without a cable |
 | [Updates and going back](updates.md) | A new version, a version that does not start, a backup |
 | [When something does not work](troubleshooting.md) | What a message means and what to do |

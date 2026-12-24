@@ -97,7 +97,7 @@ The time comes from the internet when Wi-Fi joins a network, at most once a day,
 
 Wi-Fi is on only while something needs it, and goes off 30 seconds after the last user is done. The radio code is Espressif's closed library, with the [parts around it](../targets/s3/vendor/README.md) that let it run without ESP-IDF. Saved networks, choosing one, DHCP, TCP, DNS and TLS are ours. The keys of a network are agreed by wpa_supplicant, on our cryptography.
 
-There is no Bluetooth yet. [Wi-Fi](../targets/s3/wifi/README.md) and [Bluetooth LE](../targets/s3/ble/README.md) drivers of our own are in the tree and run only in tests.
+Bluetooth LE makes the device a keyboard and mouse. Its controller is a closed library of Espressif too, and the host with pairing and the keys is [ours](../targets/s3/ble/README.md). The two radios share the modem and a part of the memory, so one runs at a time. [Wi-Fi](../targets/s3/wifi/README.md) and [Bluetooth LE](../targets/s3/ble/README.md) drivers of our own are in the tree and run only in tests.
 
 ## Simulator
 

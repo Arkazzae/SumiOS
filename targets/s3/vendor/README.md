@@ -12,9 +12,9 @@ builds a system without Wi-Fi, which holds nothing of this folder and fetches
 nothing. The images for the emulator are built so. Our own radio code has other
 switches, which need this one at 0: an image has one radio or the other.
 
-The second is the Bluetooth controller, `S3_VENDOR_BLE=1 make s3-apps`. A product
-does not have it yet, and then nothing of it is linked. The controller has started
-on a board, where nothing was sent.
+The second is the Bluetooth controller. `S3_VENDOR_BLE=0 make s3-apps` builds a
+system with Wi-Fi alone, and then nothing of the controller is linked. It has
+started on a board, where nothing was sent.
 
 `make s3-vendor` builds the Wi-Fi driver alone. That image starts it, looks for
 networks once without sending and stops. `make s3-vendor-ble` builds the

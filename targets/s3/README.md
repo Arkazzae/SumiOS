@@ -62,9 +62,8 @@ disposable test credentials in the native vault.
 Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
 between serial and wired HID. Tab cycles through typing, mouse, slides
 and shortcuts. Tests use a simulated USB host. Physical USB HID still
-needs a board check. This build has no Bluetooth support yet: the
-[Bluetooth LE host and link layer](ble/README.md) run only in tests until a
-radio driver exists.
+needs a board check. Over Bluetooth it uses our own [host](ble/README.md)
+above [Espressif's controller](vendor/README.md#bluetooth).
 
 In this build, Settings → Update installs a [signed update from the card](update/README.md).
 Settings → Portal has the [USB Portal](net/README.md) and a row to

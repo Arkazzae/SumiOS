@@ -4,7 +4,7 @@ It is for the M5Stack Cardputer ADV only. So far it runs on one, so use a device
 
 Installing replaces everything on the device: the system, the apps, what they saved and the settings. The microSD card is left alone, but take it out first.
 
-Wi-Fi joins 2.4 GHz networks. Its driver is Espressif's and closed, everything else is open source. There is no Bluetooth yet.
+Wi-Fi joins 2.4 GHz networks. The drivers of Wi-Fi and Bluetooth are Espressif's and closed, everything else is open source.
 
 ### Install with a backup
 

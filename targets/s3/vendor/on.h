@@ -10,11 +10,10 @@
  * (boot/build.sh). build.sh here compiles and links the driver alone.
  *
  * S3_VENDOR_BLE_PRODUCT says the same of the Bluetooth controller, which comes
- * only beside the Wi-Fi driver, as S3_VENDOR_BLE. It stays 0 until a keyboard
- * has worked over it on a Cardputer. */
+ * only beside the Wi-Fi driver, as S3_VENDOR_BLE. */
 #pragma once
 #define S3_VENDOR_PRODUCT 1
-#define S3_VENDOR_BLE_PRODUCT 0
+#define S3_VENDOR_BLE_PRODUCT 1
 
 /* A file that is compiled for anything else, such as a probe or a host test,
  * has no driver beside it. */
