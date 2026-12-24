@@ -32,13 +32,12 @@ extern vb_facts_t vb_facts;
 /* ---- CPU0 */
 
 extern vh_ring_t vb_to, vb_from;        /* to the controller and from it */
-/* Empties the rings. Before vp_start(). */
+/* Empties the rings, and wipes them: keys go through. Before vp_start(). */
 void vb_open(void);
 /* Tells CPU1 that vb_to has something. */
 void vb_kick(void);
 /* Asks for the stop. It has happened when the state is VB_OFF. A controller
- * that hangs never gets there: after a time limit take CPU1 off with
- * vp_stop(), and the modem with it. */
+ * that hangs never gets there, see watch.h. */
 void vb_close(void);
 
 /* ---- CPU1 */

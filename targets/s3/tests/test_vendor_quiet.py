@@ -85,8 +85,8 @@ class Check(unittest.TestCase):
             self.assertEqual(wrong, [f"0x{test_ramcheck.DROM + 4:08x} holds 0x{word:08x}, of the flash or the eFuses"])
 
     def test_product(self):
-        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vb_task", "vh_poll", "ppTask",
-                     "esp_wifi_init_internal", "btdm_controller_enable", "r_sch_prog_push"):
+        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vb_task", "vh_poll",
+                     "vw_poll", "vd_load", "ppTask", "esp_wifi_init_internal", "btdm_controller_enable", "r_sch_prog_push"):
             self.assertEqual(len(quiet.product({"wifi_mac_start", name}, False)), 1, name)
         self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, False), [])
         self.assertEqual(len(quiet.product({"wifi_mac_start"}, True)), 1)

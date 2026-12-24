@@ -4,6 +4,7 @@
 #include "kernel.h"
 #include "osi.h"
 #include "radio.h"
+#include <string.h>
 
 #ifndef REG                         /* tests/test_vendor_bluetooth.c has its own */
 #define REG(address) (*(volatile uint32_t *)(address))
@@ -29,6 +30,8 @@ static volatile bool closing;
 
 void vb_open(void)
 {
+    memset(to_data, 0, sizeof to_data);
+    memset(from_data, 0, sizeof from_data);
     vh_ring_init(&vb_to, to_data, sizeof to_data);
     vh_ring_init(&vb_from, from_data, sizeof from_data);
     vk_queue_init(&work, NULL, 0, 1, 0);
@@ -126,6 +129,7 @@ static bool start(void)
 {
     static const ba_hci_t calls = {room, receive};
     ba_config_t config = CONFIG;        /* the library takes what it needs out of it */
+    vb_osi_clear();                     /* the last one may have been cut off */
     if (!step(VB_SUPPLY, vk_heap_free() < VB_HEAP ? VB_NO_HEAP : 0))
         return false;
     vr_supply(true);

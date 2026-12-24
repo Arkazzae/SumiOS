@@ -205,7 +205,7 @@ static void good(void)
     vb_kick();
     begin();
     vk_sleep(10);
-    TRACE("supply rom table crystal init phy enable pti calls ");
+    TRACE("clear supply rom table crystal init phy enable pti calls ");
     CHECK_EQ(vb_facts.state, VB_ON);
     CHECK_EQ(vb_facts.step, VB_RUNS);
     CHECK_EQ(vb_facts.error, 0);
@@ -249,7 +249,7 @@ static void closed_early(void)
     vb_close();
     begin();
     vk_sleep(10);
-    TRACE("supply rom table crystal init phy enable pti calls disable phy-off deinit slow off clear ");
+    TRACE("clear supply rom table crystal init phy enable pti calls disable phy-off deinit slow off clear ");
     CHECK_EQ(vb_facts.state, VB_OFF);
 }
 
@@ -285,7 +285,7 @@ static void fails_without_calibration(void)
     no_memory = true;
     want_error = 1;
     want_step = VB_PHY;
-    want_trace = "supply rom table crystal init phy phy-off deinit slow off clear ";
+    want_trace = "clear supply rom table crystal init phy phy-off deinit slow off clear ";
     fails();
 }
 
@@ -296,20 +296,34 @@ static void without_heap(void)
     CHECK(p && vk_heap_free() < VB_HEAP);
     want_error = VB_NO_HEAP;
     want_step = VB_SUPPLY;
-    want_trace = "slow off clear ";
+    want_trace = "clear slow off clear ";
     check_failure();
     vk_free(p);
 }
 
+static bool wiped(void)
+{
+    uint8_t any = 0;
+    for (unsigned i = 0; i < VB_RING; ++i)
+        any |= to_data[i] | from_data[i];
+    return !any;
+}
+
 int main(void)
 {
+    vb_open();                          /* what a controller that hung left behind */
+    CHECK(vh_push(&vb_to, "key", 3, NULL, 0) && vh_push(&vb_from, "key", 3, NULL, 0));
+    CHECK(!wiped());
+    vb_open();
+    CHECK(wiped());
+
     run_test(good, 0);
     run_test(good, 0);                  /* and again: nothing is left from the first */
     run_test(closed_early, 0);
-    failure(1, VB_SUPPLY, "supply rom table slow off clear ");
-    failure(2, VB_INIT, "supply rom table crystal init slow off clear ");
-    failure(3, VB_ENABLE, "supply rom table crystal init phy enable phy-off deinit slow off clear ");
-    failure(4, VB_CALLS, "supply rom table crystal init phy enable pti calls disable phy-off deinit slow off clear ");
+    failure(1, VB_SUPPLY, "clear supply rom table slow off clear ");
+    failure(2, VB_INIT, "clear supply rom table crystal init slow off clear ");
+    failure(3, VB_ENABLE, "clear supply rom table crystal init phy enable phy-off deinit slow off clear ");
+    failure(4, VB_CALLS, "clear supply rom table crystal init phy enable pti calls disable phy-off deinit slow off clear ");
     run_test(fails_without_calibration, 0);
     run_test(without_heap, 0);
     TEST_END();

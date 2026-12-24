@@ -44,7 +44,7 @@ import xtensa_elf
 ROOT = Path(__file__).resolve().parents[3]
 VENDOR = ROOT / "targets/s3/vendor"
 SWITCH = "S3_VENDOR_ON"
-OURS = re.compile(r"^(vb|vh|vk|vo|vp|vr|vs)_[a-z]")
+OURS = re.compile(r"^(vb|vd|vh|vk|vo|vp|vr|vs|vw)_[a-z]")
 # Names that no other code has, one or more from each library.
 THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", "ppTask", "wDev_ProcessFiq",
           "wdev_funcs_init", "lmacInit", "register_chipv7_phy", "phy_init_data", "bb_init", "btdm_controller_init",

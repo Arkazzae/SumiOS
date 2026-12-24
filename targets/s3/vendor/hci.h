@@ -77,3 +77,5 @@ void vh_start(vh_t *h, ble_host_t *host, vh_ring_t *to, vh_ring_t *from, void (*
  * it whenever the other CPU has pushed something, and after as many ms as it
  * returned. */
 uint32_t vh_poll(vh_t *h, uint32_t now);
+/* The controller is gone. Its reason stays in the facts, no packet and no key. */
+void vh_end(vh_t *h);

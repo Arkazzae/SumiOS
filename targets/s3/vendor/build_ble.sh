@@ -29,7 +29,8 @@ objects="$dir/ble/phy_init_data.o"
 mute=vendor/ble_mute.c wrap=,--wrap=r_sch_prog_push speaks=
 [ "${S3_VENDOR_SPEAKS:-0}" = 0 ] || mute='' wrap='' speaks=speaks
 for src in vendor/kernel.c vendor/heap.c vendor/port_s3.c vendor/port_s3.S vendor/radio.c vendor/ble_osi.c \
-           vendor/ble_parts.c vendor/bluetooth.c vendor/ring.c vendor/hci.c $mute memory.c app_string.c; do
+           vendor/ble_parts.c vendor/bluetooth.c vendor/ring.c vendor/hci.c vendor/watch.c vendor/data.c $mute \
+           memory.c app_string.c; do
     obj="$dir/ble/${src##*/}.o"
     "$cc" $ours -c "$src" -o "$obj"
     objects="$objects $obj"
@@ -37,7 +38,9 @@ done
 
 if [ -z "$elf" ]; then
     elf=$dir/alone_ble.elf
-    set -- -T vendor/alone.ld -Wl,-u,vp_start,-u,vp_stop,-u,vb_open,-u,vb_task,-u,vb_close
+    # Our host above it is not in this link, so its two callbacks lead anywhere.
+    set -- -T vendor/alone.ld -Wl,-u,vw_start,-u,vw_poll,-u,vw_stop \
+        -Wl,--defsym,ble_controller_event=vw_cut,--defsym,ble_controller_acl=vw_cut
 fi
 "$cc" $ours "$@" $objects -T "$from/ld/esp32s3.rom.ld" -T "$from/ld/esp32s3.rom.api.ld" \
     -T "$from/ld/esp32s3.rom.libgcc.ld" -Wl,--gc-sections,--no-warn-rwx-segments \

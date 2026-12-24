@@ -690,3 +690,11 @@ uint32_t vh_poll(vh_t *h, uint32_t now)
     give(h);
     return watch(h);
 }
+
+void vh_end(vh_t *h)
+{
+    h->facts.state = VH_OFF;
+    h->queued = 0;
+    h->asked = h->up = false;
+    memset(h->queue, 0, sizeof h->queue);
+}

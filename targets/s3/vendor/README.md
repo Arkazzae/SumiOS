@@ -50,6 +50,8 @@ own host in `ble/`, on CPU0, so keys and pairing never leave it.
 | `ring.c` | whole packets from one CPU to the other, without a lock |
 | `hci.c` | turns what the host calls into HCI, and events and data into its callbacks |
 | `ble_parts.c` | what the library prints, dropped |
+| `watch.c` | the only way in for the rest of the system: start, stop, and CPU0's time limits on both |
+| `data.c` | the library's static data as the link made it, before every start |
 | `ble_mute.c` | a build that keeps off the air: the call that hands an event to the radio ends here |
 | `ble_abi_check.c` | stops the build if Espressif's files say something else than `ble_abi.h` |
 
@@ -59,9 +61,13 @@ without scanning. Wi-Fi and Bluetooth share the modem, so one runs at a time.
 `hci.c` sends one command at a time and keeps to the controller's buffers, as
 the controller keeps to ours. A command without an answer within a second, a
 refusal that must not be, a packet of a wrong length or a lost one ends in
-`VH_BROKEN` with its reason. The library itself waits for hardware without any
-limit. If it hangs, CPU0 has to stop CPU1 with `vp_stop()` and take the modem's
-supply away.
+`VH_BROKEN` with its reason.
+
+The library itself waits for its hardware without any limit. So `watch.c` gives
+the start and the stop two seconds each, and the adapter one to every command.
+Then CPU0 puts CPU1 into its reset, takes the modem's supply away and wipes the
+memory. The next start loads the library's data anew and finds nothing of the
+one before.
 
 In the CPU model the controller takes 20.6 KB of heap, 1.9 KB more while the PHY
 calibrates, and gives all of it back. Linked by itself it is 247 KB of code and
