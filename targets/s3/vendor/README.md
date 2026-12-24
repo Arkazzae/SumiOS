@@ -107,7 +107,9 @@ stops the library in order. CPU0 cuts it off when a start takes over 3 s, when
 CPU1 has faulted, when nothing was heard from it for 3 s, or when a stop takes
 too long: CPU1 into reset, the modem without supply, the lent memory and the
 driver's static data cleared. That can happen at any instruction, so the next
-start trusts nothing of the last one. The user reads that Wi-Fi did not start,
+start trusts nothing of the last one. Half of the library is in the boot ROM,
+with variables that only the chip's start sets: `vd_load()` in `data.c` sets them
+too. Without that, a start after a cut faults or hangs. The user reads that Wi-Fi did not start,
 and the manager tries again with growing pauses.
 
 The library does not tell a wrong password from a router that falls silent

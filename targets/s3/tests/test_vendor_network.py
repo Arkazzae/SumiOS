@@ -82,8 +82,8 @@ class Air(m.Air):
         return out
 
     def told(self):
-        """And of those the ends that were not orderly."""
-        self.run(200)
+        """And of those the ends that were not orderly. A line goes every 50 ms, forty wait at most."""
+        self.run(2200)
         return [step for step in self.log_lines() if step[0] in ("cut", "fault")]
 
     def sleep(self, closed):

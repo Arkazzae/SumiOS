@@ -73,7 +73,7 @@ endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
 TESTS   += $(BUILD)/test_s3_vendor_across $(BUILD)/test_s3_vendor_adc
-TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_log $(BUILD)/test_s3_vendor_texts
+TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_log $(BUILD)/test_s3_vendor_texts $(BUILD)/test_s3_vendor_data
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -954,6 +954,11 @@ $(BUILD)/test_s3_vendor_adc: targets/s3/tests/test_vendor_adc.c targets/s3/tests
 $(BUILD)/test_s3_vendor_ring: targets/s3/tests/test_vendor_ring.c targets/s3/vendor/ring.c targets/s3/vendor/ring.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
+# This one includes vendor/data.c, to give it the ROM's memory.
+$(BUILD)/test_s3_vendor_data: targets/s3/tests/test_vendor_data.c targets/s3/vendor/data.c targets/s3/vendor/data.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $<
 
 $(BUILD)/test_s3_vendor_log: targets/s3/tests/test_vendor_log.c targets/s3/vendor/log.c targets/s3/vendor/log.h tests/test.h
 	@mkdir -p $(@D)
