@@ -69,8 +69,22 @@ class Check(unittest.TestCase):
         self.assertTrue(quiet.alone(LISTENS, found, sections, joins=True))
         self.assertTrue(quiet.alone(JOINS, found, sections))
 
+    def test_renewed(self):
+        at = {"vendor_data": 0x3fc98000, "vendor_data_end": 0x3fc98100, "vendor_bss": 0x3fc98200, "vendor_bss_end": 0x3fc98300}
+        obj = "../../build/vendor/obj-join/"
+        inside = [(0x3fc98000, 0x80, CLOSED), (0x3fc98080, 0x80, obj + "wpa-wpa.c.o"), (0x3fc98200, 0x40, obj + "vendor-osi.c.o"),
+                  (0x3fc98240, 0xc0, obj + "wpa-ours-join.o")]
+        outside = [(0x3fc98100, 0x40, obj + "vendor-network.c.o"), (0x3fc98300, 4, obj + "vendor-air.c.o"),
+                   (0x42000000, 4, CLOSED), (0x3fc98140, 4, "*fill*")]
+        self.assertEqual(quiet.renewed(at, inside + outside), [])
+        self.assertTrue(quiet.renewed(at, outside[1:]))
+        for bad in ((0x3fc98300, 4, CLOSED), (0x3fc982fe, 4, CLOSED), (0x3fc98100, 4, obj + "wpa-sae.c.o"),
+                    (0x3fc98000, 4, obj + "vendor-network.c.o"), (0x3fc98200, 4, "../../build/s3/app.o")):
+            self.assertEqual(len(quiet.renewed(at, inside + [bad])), 1, bad)
+
     def test_product(self):
-        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vx_hold", "ppTask", "esp_wifi_init_internal",
+        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vx_hold", "va_turn", "vn_task",
+                     "vh_push", "vd_load", "ppTask", "esp_wifi_init_internal",
                      "esp_supplicant_init"):
             self.assertEqual(len(quiet.product({"wifi_mac_start", name}, False)), 1, name)
         self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, False), [])

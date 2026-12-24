@@ -20,7 +20,9 @@ function that starts a transmission must be gone, and with it every way to join
 a network, to open one, to send a frame by hand or to write to the flash.
 
 The one that --joins looks at sends, joins and keeps a network's settings in
-RAM. All the rest stays forbidden.
+RAM. All the rest stays forbidden. CPU0 may cut it off anywhere, so the static
+data that vd_load() renews has to hold all of the library's and the supplicant's
+and nothing of the bridge between the CPUs.
 """
 import bisect
 import json
@@ -35,7 +37,7 @@ import rom_radio
 ROOT = Path(__file__).resolve().parents[3]
 VENDOR = ROOT / "targets/s3/vendor"
 SWITCH = "S3_VENDOR_ON"
-OURS = re.compile(r"^(vk|vo|vp|vr|vs|vx)_[a-z]")
+OURS = re.compile(r"^(va|vd|vh|vk|vn|vo|vp|vr|vs|vx)_[a-z]")
 # Names that no other code has, one or more from each library.
 THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", "ppTask", "wDev_ProcessFiq",
           "wdev_funcs_init", "lmacInit", "register_chipv7_phy", "phy_init_data", "bb_init", "btdm_controller_init",
@@ -50,6 +52,9 @@ NEVER = re.compile(r"^(hal_mac_txq_enable|__real_\w+|esp_now_\w+|esp_wifi_(conne
                    r"esp_efuse_write\w*|ets_efuse_\w+)$")
 # What joining needs of it. The last one sends the supplicant's key frames.
 JOINS = {STARTS, "esp_wifi_set_config", "esp_wifi_internal_tx"}
+# Their objects by the names that build.sh gives them.
+RENEWED = re.compile(r"(/espressif/lib/lib\w+\.a\(.*\)|/wpa-[\w.-]+\.o|/vendor-(station|osi|parts)\.c\.o)$")
+DATA = 0x3fc88000, 0x3fd00000    # internal RAM as data
 SECTION = re.compile(r"^ (\.[^\s]+)?\s+0x([0-9a-f]+)\s+0x([0-9a-f]+)\s+(\S.*)$")
 
 
@@ -97,6 +102,26 @@ def rom(found, sections):
         if not closed(file):
             wrong.append(f"0x{at:08x} in {file} holds {what}")
     return wrong
+
+
+def addresses(elf):
+    lines = subprocess.run([tool("nm"), str(elf)], check=True, capture_output=True, text=True).stdout.splitlines()
+    return {p[2]: int(p[0], 16) for p in map(str.split, lines) if len(p) == 3}
+
+
+def renewed(at, sections):
+    """Static data on the wrong side of the border that vd_load() goes by. The
+    linker's own padding belongs to nobody."""
+    parts = [(at[f"vendor_{n}"], at[f"vendor_{n}_end"]) for n in ("data", "bss")]
+    wrong, seen = [], 0
+    for a, size, file in sections:
+        if not DATA[0] <= a < DATA[1] or "/" not in file:
+            continue
+        inside = any(low <= a and a + size <= high for low, high in parts)
+        seen += inside
+        if inside != bool(RENEWED.search(file)):
+            wrong.append(f"0x{a:08x} of {file} is {'' if inside else 'not '}renewed at a start")
+    return wrong if seen else ["nothing is renewed at a start"]
 
 
 def alone(names, found, sections, joins=False):
@@ -153,6 +178,8 @@ def main(args):
         found = rom_radio.in_image(elf.read_bytes())
         joins = args[0] == "--joins"
         wrong = alone(symbols(elf, "TDBRVW"), found, places(Path(args[2]).read_text()), joins)
+        if joins:
+            wrong += renewed(addresses(elf), places(Path(args[2]).read_text()))
         if not wrong:
             print(f"{elf.name} {'joins networks' if joins else 'only listens'}; {len(found)} uses of the ROM's radio code, all in the pinned libraries")
     elif not args:

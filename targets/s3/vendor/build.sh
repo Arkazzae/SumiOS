@@ -43,9 +43,9 @@ if [ "$join" = 0 ]; then
     mute="-Wl,--wrap=hal_mac_txq_enable"
     more=vendor/mute.c
 else
-    way=--joins name=join uses=-Wl,-u,vs_join,-u,vs_rejoin,-u,vs_leave,-u,vs_settled
+    way=--joins name=join uses=-Wl,-u,vs_rejoin,-u,vn_open,-u,vn_kick,-u,vn_close,-u,vn_task,-u,vd_load,-u,vr_cut
     mute=
-    more="crypto/bn.c crypto/bn_soft.c crypto/ec.c wifi/crypto.c wifi/wpa3.c wifi/frame.c boot/loader/sha256.c"
+    more="vendor/network.c vendor/ring.c vendor/data.c vendor/cut.c crypto/bn.c crypto/bn_soft.c crypto/ec.c wifi/crypto.c wifi/wpa3.c wifi/frame.c boot/loader/sha256.c"
     # Theirs as they come: another dialect of C, and none of our warnings.
     # pmksa_cache.c counts on whole numbers that wrap.
     wpa="$freestanding -std=gnu17 -Os -ffunction-sections -fdata-sections -include supplicant_opt.h

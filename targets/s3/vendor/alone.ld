@@ -20,7 +20,28 @@ SECTIONS {
     .flash.rodata : { *(.rodata .rodata.* .srodata*) } >flash
     /* The library's log lines. Nothing reads them, see osi.h. */
     .log (NOLOAD) : { *(.rodata_wlog*) } >flash
-    .data : { *(.data .data.* .dram1 .dram1.* .sdata .sdata.*) } >dram
-    .bss (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* COMMON) } >dram
+    /* What a cut leaves anywhere lies together, under the names of data.c: the
+     * data of the libraries, of the supplicant and of ours that serve them. */
+    .data : {
+        vendor_data = .;
+        *espressif/lib/lib*.a:(.data .data.* .dram1 .dram1.* .sdata .sdata.*)
+        */wpa-*.o(.data .data.* .sdata .sdata.*)
+        *vendor-station.c.o(.data .data.* .sdata .sdata.*)
+        *vendor-osi.c.o(.data .data.* .sdata .sdata.*)
+        *vendor-parts.c.o(.data .data.* .sdata .sdata.*)
+        vendor_data_end = .;
+        *(.data .data.* .dram1 .dram1.* .sdata .sdata.*)
+    } >dram
+    vendor_data_load = LOADADDR(.data);
+    .bss (NOLOAD) : {
+        vendor_bss = .;
+        *espressif/lib/lib*.a:(.bss .bss.* .sbss .sbss.* COMMON)
+        */wpa-*.o(.bss .bss.* .sbss .sbss.* COMMON)
+        *vendor-station.c.o(.bss .bss.* .sbss .sbss.* COMMON)
+        *vendor-osi.c.o(.bss .bss.* .sbss .sbss.* COMMON)
+        *vendor-parts.c.o(.bss .bss.* .sbss .sbss.* COMMON)
+        vendor_bss_end = .;
+        *(.bss .bss.* .sbss .sbss.* COMMON)
+    } >dram
     /DISCARD/ : { *(.comment) *(.xtensa.info) }
 }
