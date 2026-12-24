@@ -130,6 +130,8 @@ static void takes(void *name)
     mark(*(const char *)name);
 }
 
+static void gives_inside(void *s) { CHECK_EQ(o->semphr_give(s), 1); }
+
 static void semaphores(void)
 {
     CHECK(!o->semphr_create(0, 0));
@@ -150,7 +152,7 @@ static void semaphores(void)
     CHECK_EQ(o->task_create(takes, "a", 2048, "a", 12, &task), 1);
     CHECK(task);
     CHECK_EQ(o->task_create(takes, "b", 2048, "b", 13, NULL), 1);
-    vendor_host_raise((void (*)(void *))(uintptr_t)o->semphr_give, sem);
+    vendor_host_raise(gives_inside, sem);
     TRACE("b");
     o->semphr_give(sem);
     TRACE("a");
