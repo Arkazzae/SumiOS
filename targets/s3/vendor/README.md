@@ -65,6 +65,12 @@ that a fault has halted counts as standing. One that does not answer for 20 ms
 is given up: it and the modem go into reset, the write goes on, and
 `vp_fault.kind` is `VP_DEAF`.
 
+The PHY calibrates as its radio turns on, 31 to 35 ms on the board, with test
+tones. A CPU1 that stands in the middle of one could stretch it. So `vx_hold`
+first waits until the radio has turned on or off, for 60 ms at most. A
+calibration that takes longer is waited for once, not at every hold. Nothing
+here ends it: that is for whoever started the driver, with a limit of its own.
+
 The PHY library, the battery and the random source share the analog bus and the
 SAR converters behind it. `vx_bus_*` is one lock for all of them. CPU1 holds it
 for one command of the library at a time, CPU0 for the settings of a battery

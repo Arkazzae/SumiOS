@@ -235,12 +235,21 @@ static void blinks(void)
     vx_radio(VX_RADIO_ON);
 }
 
+/* The radio turns for 60 ms, and again in the second half of the request. */
+static void turns_twice(void)
+{
+    if (get(&x.radio) == VX_RADIO_TURNS && waited >= 60000)
+        put(&x.radio, VX_RADIO_ON);
+    else if (get(&x.radio) == VX_RADIO_ON && reads == 18 && elapsed)
+        put(&x.radio, 4 + VX_RADIO_TURNS);
+}
+
 static void leaves_the_bus(void)
 {
     if (++steps == 5) {                 /* CPU1 had it to start its radio */
         put(&x.radio, VX_RADIO_TURNS);
         put(&x.bus, NOBODY);
-    } else if (steps == 1000) {
+    } else if (steps == 40) {
         put(&x.radio, VX_RADIO_ON);
     }
 }
@@ -304,18 +313,27 @@ static void random_bytes(void)
     put(&x.radio, VX_RADIO_TURNS);
     CHECK(request());
     CHECK_EQ(x.radio & VX_RADIO, VX_RADIO_ON);
+    turn_at = 90;                       /* the longest calibration on the board had 35 ms */
+    put(&x.radio, VX_RADIO_TURNS);
+    CHECK(request());
+    CHECK(waited >= 90000);
     turn_at = 0;
     put(&x.radio, VX_RADIO_TURNS);
     CHECK(!request());                  /* it stays there */
     CHECK_EQ(reads, 0);
-    CHECK(waited >= 10000 && waited <= 50000);
+    CHECK_EQ(waited, 100000);
+    meanwhile = turns_twice;            /* one limit for the whole request */
+    put(&x.radio, VX_RADIO_TURNS);
+    CHECK(!request());
+    CHECK_EQ(reads, 19);
+    CHECK(waited > 100000 && waited < 110000);
 
     /* It starts while CPU0 waits for the bus. */
     put(&x.radio, VX_RADIO_OFF);
     x.bus = CPU1;
     meanwhile = leaves_the_bus;
-    CHECK(!request());
-    CHECK_EQ(reads, 0);
+    CHECK(request());
+    CHECK_EQ(reads, 34);                /* none of them while it turned */
 
     chip.bus_stuck = true;
     meanwhile = NULL;

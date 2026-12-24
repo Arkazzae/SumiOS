@@ -14,6 +14,7 @@
 #define APB_RESETS 0x600c0020u
 
 enum { NOBODY, CPU0, CPU1 };
+enum { TURN = 14400000 };               /* cycles of CPU0: 60 ms at 240 MHz */
 
 static struct {
     uint32_t asked;             /* odd: CPU1 is to stand still. Another number each time */
@@ -24,6 +25,7 @@ static struct {
     uint32_t again;             /* CPU0's takes inside the first */
     uint32_t depth, from;       /* CPU1's likewise, and when it got it */
     uint32_t radio;
+    uint32_t late;              /* the turn of the radio that CPU0 no longer waits for */
     uint8_t converters;
 } x;
 
@@ -59,10 +61,30 @@ static void give_up(void)
     ++vx_facts.lost;
 }
 
+/* The PHY calibrates as its radio turns on, with test tones. If CPU1 stood in
+ * the middle of one, it could go on for as long as the flash takes. So the
+ * flash waits, about 35 ms. A calibration that hangs costs TURN once and not at
+ * every hold. To end it is up to whoever started the driver.
+ *
+ * A turn that begins right after this look does no harm: the request comes
+ * within a microsecond, and CPU1 stands before its first tone. */
+INLINE void let_it_turn(void)
+{
+    uint32_t turn = get(&x.radio), from = vk_port_cycles();
+    if ((turn & VX_RADIO) != VX_RADIO_TURNS || turn == x.late)
+        return;
+    while (get(&x.radio) == turn && !vp_fault.kind)
+        if (vk_port_cycles() - from > TURN) {
+            x.late = turn;
+            return;
+        }
+}
+
 void vx_hold(void)
 {
     if (x.holds++ || !x.runs)
         return;
+    let_it_turn();
     uint32_t n = x.asked + 1, from = vk_port_cycles();
     put(&x.asked, n);
     REG(CALL) = 1;
