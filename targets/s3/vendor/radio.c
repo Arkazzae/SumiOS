@@ -338,7 +338,6 @@ void vr_cut(void)
         sar_power(false);
     if (adc_on)
         sar_power(false);
-    adc_on = detector_on = false;
     vr_bluetooth = false;
     vr_facts.at = VR_OFF;
 }

@@ -74,6 +74,14 @@ one before. That includes variables that the ROM's functions keep between
 every start after a cut. No other code may put anything there. A controller that
 hangs while nobody asks it for anything is noticed within 11 seconds.
 
+While CPU0 erases a sector of the flash CPU1 stands still, and a link misses its
+events. In the CPU model the library goes on after a stand of 400 ms. What ends
+a link is one sector after another for longer than its supervision timeout, as
+the library hands each event to the radio shortly before it is due: 30 sectors of
+45 ms were too many for a link with 1 s. With 35 ms between them, longer than its
+interval, it stayed. Our host asks for 4 s, but the other side decides. So whoever
+erases more than a few sectors has to leave such pauses while a link is there.
+
 In the CPU model the controller takes 20.1 KB of heap, 1.9 KB more while the PHY
 calibrates and 0.1 KB more with a link, and gives all of it back. Linked by
 itself, with the kernel, the PHY and the adapter, it is 245 KB of code and

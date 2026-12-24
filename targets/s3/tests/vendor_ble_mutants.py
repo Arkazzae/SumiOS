@@ -193,7 +193,7 @@ MUTANTS = [
     ("the temperature sensor stays on", "radio.c", "    no_supply();\n    sensor(false);\n", "    no_supply();\n"),
     ("the converter keeps its supply", "radio.c", "    if (adc_on)\n        sar_power(false);\n", ""),
     ("the detector keeps its supply", "radio.c", "    if (detector_on)\n        sar_power(false);\n", ""),
-    ("the converter's users are forgotten", "radio.c", "    adc_on = detector_on = false;\n", ""),
+    ("the converter's users are forgotten", "radio.c", "        adc_on = detector_on = sensor_on = false;\n", ""),
     ("Bluetooth's turn does not end", "radio.c", "    vr_bluetooth = false;\n    vr_facts.at", "    vr_facts.at"),
     # Start and stop
     ("too little heap is tried", "bluetooth.c", "vk_heap_free() < VB_HEAP ? VB_NO_HEAP : 0", "0"),

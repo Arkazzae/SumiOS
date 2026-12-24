@@ -240,14 +240,14 @@ static void after_a_hang(void *unused)
     uint32_t before = vr_facts.calibrations;
     vr_supply(true);
     CHECK(!(*cell(DIG_PWC) & 1u << 17) && !(*cell(DIG_ISO) & 1u << 28));
+    set_xpd_sar(true);                  /* the last driver had it on when it stopped */
+    CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 3);
+    set_xpd_sar(false);
+    CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 0);
     vo_port_phy(true);                  /* its lock was held by a task that is gone */
     CHECK_EQ(vr_facts.calibrations, before + 1);
     CHECK_EQ(vr_facts.at, VR_ON);
     CHECK(vr_facts.held && vr_transmitter_off());
-    set_xpd_sar(true);                  /* and this is the first to ask for it again */
-    CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 3);
-    set_xpd_sar(false);
-    CHECK_EQ(*cell(0x6000883c) >> 29 & 3, 0);
     vo_port_phy(false);
     vr_supply(false);
     vendor_host_end();
