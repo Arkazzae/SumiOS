@@ -49,12 +49,17 @@ if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/apps/build.py --out "$out/boot/apps"
     "$python" -BS tests/transfer_vectors.py "$out/boot/apps/level.app" > "$out/transfer_vectors.h"
     "$python" -B boot/catalog/bind.py --host-table "$out/boot/apps" > "$out/host_apps.h"
-    "$python" -B ../../tools/text/make.py ../../components/shell/text "$out/shell"
+    texts=../../components/shell/text
+    if [ "$vendor_on" = 1 ]; then
+        texts="$out/shell-vendor"
+        "$python" -B vendor/texts.py "$texts"
+    fi
+    "$python" -B ../../tools/text/make.py "$texts" "$out/shell"
     sanitize="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
     shell_objects host cc $sanitize
     sh version.sh > "$out/s3_version.h"
     "$python" -BS ../../tools/portal/pack.py "$out/portal_web.c"
-    shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf
+    shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf -DS3_VENDOR_ON=$vendor_on
     # Compile each app with its own dictionary. Do not pick up tests or stale objects.
     panel_objects "$out/panel-apps" $sanitize
     native=$("$python" -B boot/catalog/bind.py --host "$out/boot/apps")
@@ -96,7 +101,8 @@ fi
 rescue_boot
 board_boot "$dir" "${1:-}" keys.c $keymap
 if [ "$#" -eq 1 ]; then
-    "$python" -B tests/wifi_quiet.py --image "$dir/primary.elf" "$wifi_on"
+    # The closed driver stands in place of the radio that this one looks for.
+    if [ "$vendor_on" = 0 ]; then "$python" -B tests/wifi_quiet.py --image "$dir/primary.elf" "$wifi_on"; fi
     "$python" -B tests/ble_quiet.py --image "$dir/primary.elf" "$ble_on"
     "$python" -B tests/vendor_quiet.py --image "$dir/primary.elf" "$vendor_on"
 fi

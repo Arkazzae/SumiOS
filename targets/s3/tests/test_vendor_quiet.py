@@ -82,6 +82,21 @@ class Check(unittest.TestCase):
                     (0x3fc98000, 4, obj + "vendor-network.c.o"), (0x3fc98200, 4, "../../build/s3/app.o")):
             self.assertEqual(len(quiet.renewed(at, inside + [bad])), 1, bad)
 
+    def test_system(self):
+        found, sections = linked(CLOSED, CLOSED)
+        at = {"vendor_data": 0x3fce9c00, "vendor_data_end": 0x3fce9d00, "vendor_bss": 0x3fce9d00, "vendor_bss_end": 0x3fce9e00}
+        driver = [(0x3fce9c00, 0x100, CLOSED), (0x3fce9d00, 0x100, CLOSED)] + sections
+        # Nothing in a product asks for the transmitter's switch, and the services have an nvs_ of their own.
+        names = JOINS - {"vr_transmitter_off"} | {"nvs_set_blob", "nvs_open", "s3_wifi_run"}
+        self.assertEqual(quiet.system(names, found, driver, at), [])
+        self.assertEqual(len(quiet.system(names, found, [(0x3fcb0000, 4, CLOSED)] + driver, at)), 1)
+        for name in quiet.RADIO | {"esp_now_init", "esp_wifi_80211_tx", "wifi_softap_start"}:
+            self.assertEqual(len(quiet.system(names | {name}, found, driver, at)), 1, name)
+        for name in JOINS & names:
+            self.assertEqual(len(quiet.system(names - {name}, found, driver, at)), 1, name)
+        found, sections = linked(OWN, CLOSED)
+        self.assertEqual(len(quiet.system(names, found, driver[:2] + sections, at)), 1)
+
     def test_product(self):
         for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vx_hold", "va_turn", "vn_task",
                      "vh_push", "vd_load", "ppTask", "esp_wifi_init_internal",

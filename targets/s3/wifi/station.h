@@ -156,7 +156,7 @@ bool wifi_send(wifi_station_t *s, const uint8_t *ether, unsigned size);
 uint8_t *wifi_buffer(wifi_station_t *s);
 /* The link_reason_t of an attempt or a connection that ended. It says no more
  * than the library knows. For LINK_REFUSED `reason` is the number to show. */
-uint8_t wifi_why(const wifi_station_t *s);
+uint8_t wifi_cause(const wifi_station_t *s);
 /* An access point that wifi_scan heard, from inside poll(). In manager.c. */
 void s3_wifi_heard(const wifi_bss_t *b, const char country[2], int rssi);
 #else

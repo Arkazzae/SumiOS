@@ -66,8 +66,10 @@ const char *const WIFI_EVENT = "WIFI_EVENT";
 /* ESP-NOW's, which nothing here starts. */
 const uint8_t g_espnow_user_oui[3] = {0x18, 0xfe, 0x34};
 
+#ifndef S3_SERVICES     /* the system has this name, and an ear for the driver's: svc/system.c */
 void free(void *p);
 void free(void *p) { vk_free(p); }
+#endif
 
 /* Names of stored settings, and there is no storage. */
 int sprintf(char *to, const char *format, ...);

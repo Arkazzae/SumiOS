@@ -908,7 +908,7 @@ static link_reason_t verdict(void)
 {
 #if S3_VENDOR_ON
     w.code = station()->reason;
-    return wifi_why(station());
+    return wifi_cause(station());
 #else
     return LINK_OUT_OF_REACH;
 #endif

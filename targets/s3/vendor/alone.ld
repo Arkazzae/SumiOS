@@ -12,7 +12,6 @@ INCLUDE vendor_ram.ld
 SECTIONS {
     /* The system keeps memcpy there (boot/resident.list). */
     .iram.memory : { *vendor-memory.c.o(.literal.memcpy .text.memcpy) } >iram
-    .iram.library : { *(.iram1 .iram1.* .phyiram .phyiram.* .coexiram .coexiram.*) } >iram
     .flash.text : { *(.literal .literal.* .text .text.*) } >flash
     /* ESP-IDF can keep these in RAM too, for speed. */
     .flash.fast : { *(.wifi0iram .wifi0iram.* .wifirxiram .wifirxiram.* .wifiextrairam .wifiextrairam.*) } >flash

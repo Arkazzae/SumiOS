@@ -84,6 +84,17 @@ class Resident(unittest.TestCase):
                 # What the linker discarded has no place to be wrong.
                 self.assertEqual(wrong(GOOD[:i] + [(section, 0, obj)] + GOOD[i + 1:]), [])
 
+    def test_library(self):
+        """The closed libraries mark their code for RAM themselves, so the list names no function."""
+        window, _ = resident.split((HERE / "vendor/ram.list").read_text())
+        self.assertIn(("lib*.a", ".iram1"), window)
+        text = resident.statement([("lib*.a", ".iram1"), ("lib*.a", ".iram1.*")])
+        self.assertRegex(text, r"\*/lib\*\.a:\(.* \.iram1 \.iram1\.\*\)")
+        for obj, at, faults in (("espressif/lib/libpp.a(pp.o)", 0x40380400, 0), ("espressif/lib/libpp.a(pp.o)", 0x42100000, 1),
+                                ("build/libpp.o", 0x40380400, 1)):
+            wrong = resident.missing([("lib*.a", ".iram1.*")], linked((".iram1.3", at, obj)), resident.WINDOW)
+            self.assertEqual(len(wrong), faults, (obj, wrong))
+
 
 if __name__ == "__main__":
     unittest.main()

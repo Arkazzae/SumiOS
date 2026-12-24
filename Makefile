@@ -73,7 +73,7 @@ endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
 TESTS   += $(BUILD)/test_s3_vendor_across $(BUILD)/test_s3_vendor_adc
-TESTS   += $(BUILD)/test_s3_vendor_ring
+TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_texts
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -125,6 +125,8 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -B targets/s3/tests/test_rom.py
 	$(PYTHON) -B targets/s3/tests/test_rom_radio.py
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/test_vendor_quiet.py
+	$(PYTHON) -B targets/s3/tests/test_vendor_plan.py
+	$(PYTHON) -B targets/s3/tests/test_notices.py
 
 test-s3-ota: $(BUILD)/loader_vectors.h
 	$(PYTHON) -BS tests/device/update/ota_vectors.py $(BUILD)/ota
@@ -1069,6 +1071,16 @@ test-s3-vendor-network: $(BUILD)/vendor_network_bridge
 .PHONY: test-s3-vendor-wpa-mutants
 test-s3-vendor-wpa-mutants: $(S3_WPA_SOURCES)
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_wpa_mutants.py
+
+# The shell with the driver's switch on, and its texts with those of vendor/text.
+$(BUILD)/vendor_texts/text.h: targets/s3/vendor/texts.py $(wildcard targets/s3/vendor/text/*.json components/shell/text/*.json) tools/text/make.py
+	$(PYTHON) -B targets/s3/vendor/texts.py $(@D)/merged
+	$(PYTHON) -B tools/text/make.py $(@D)/merged $(@D)
+	@touch $@
+$(BUILD)/test_s3_vendor_texts: targets/s3/tests/test_vendor_texts.c $(BUILD)/vendor_texts/text.h $(OBJECTS) $(HEADERS) \
+                               $(wildcard components/shell/src/*.c)
+	$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -I$(BUILD)/vendor_texts -Itests -Icomponents/shell/src -o $@ $< $(BUILD)/vendor_texts/text.c \
+	    $(filter-out %/editors.c,$(wildcard components/shell/src/*.c)) $(filter-out $(BUILD)/components/shell/% $(SHELL_TEXT)/%,$(OBJECTS)) $(LDLIBS)
 
 # Native Bluetooth LE host: host-only. Its P-256 runs on the shared
 # curve code, as in firmware. OpenSSL is only the oracle that

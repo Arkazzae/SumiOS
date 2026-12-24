@@ -156,7 +156,7 @@ static void failed(wifi_station_t *s, const vn_link_t *l)
         return;
     }
     if (l->why == VS_PASSWORD && ++s->handshakes >= DOUBTS) {
-        end(s, WIFI_EVENT_FAILED, 0);      /* or the signal: wifi_why() */
+        end(s, WIFI_EVENT_FAILED, 0);      /* or the signal: wifi_cause() */
         return;
     }
     /* To find nothing takes the longest, and rarely changes. */
@@ -185,7 +185,7 @@ void wifi_tick(wifi_station_t *s)
     }
 }
 
-uint8_t wifi_why(const wifi_station_t *s)
+uint8_t wifi_cause(const wifi_station_t *s)
 {
     switch (s->why) {
     case VS_NOTHING_WRONG:

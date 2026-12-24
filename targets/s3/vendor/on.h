@@ -3,8 +3,8 @@
  * image has one radio or the other, never both.
  *
  * Off, an image holds nothing of this folder and nothing of the libraries,
- * and its build needs neither the network nor ESP-IDF. On is not joined with
- * the system yet, so sources.sh refuses it. build.sh here compiles and links
+ * and its build needs neither the network nor ESP-IDF. On, `make s3-apps`
+ * builds the system with the driver in it. build.sh here compiles and links
  * the driver alone. */
 #pragma once
 #ifndef S3_VENDOR_ON

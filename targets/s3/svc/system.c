@@ -19,6 +19,9 @@
 #ifdef S3_WIFI
 #include "../wifi/manager.h"
 #endif
+#if S3_VENDOR_ON
+#include "../vendor/heap.h"
+#endif
 #include "board/keyboard.h"
 #include "radio/radio.h"
 #include "system/services.h"
@@ -52,6 +55,11 @@ void free(void *p)
     for (unsigned i = 0; i < SVC_HEAP_BLOCKS; ++i)
         if (p == blocks[i])
             taken[i] = false;
+#if S3_VENDOR_ON
+    /* libpp frees its keys by this name, on CPU1, in the driver's own heap. */
+    if (p && p != small && p != large)
+        vk_free(p);
+#endif
 }
 
 unsigned svc_heap_used(void)

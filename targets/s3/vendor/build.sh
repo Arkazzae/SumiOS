@@ -22,52 +22,28 @@ alone=
 [ "$#" = 0 ] || shift
 cd "$here"
 . ./sources.sh
+. vendor/objects.sh
 dir=../../build/vendor
-from=$dir/espressif
 join=${S3_VENDOR_JOIN:-0}
-obj=$dir/obj
-[ "$join" = 0 ] || obj=$dir/obj-join
-mkdir -p "$obj"
-"$python" -B vendor/fetch.py "$from" ${S3_VENDOR_FROM:+--from "$S3_VENDOR_FROM"}
-
-# Espressif's own few files, and the check of our picture of their interface.
-theirs="$freestanding -std=c17 -Os -Wall -Wno-enum-compare -ffunction-sections -fdata-sections -Ivendor/idf -I$from/include"
-"$cc" $theirs -Wextra -Werror -c vendor/abi_check.c -o "$obj/abi_check.o"
-"$cc" $theirs -c "$from/src/phy_init_data.c" -o "$obj/phy_init_data.o"
-"$cc" $theirs -c "$from/src/esp_wifi_regulatory.c" -o "$obj/regulatory.o"
+"$python" -B vendor/fetch.py "$vendor_from" ${S3_VENDOR_FROM:+--from "$S3_VENDOR_FROM"}
 
 ours="$freestanding $common -std=c17 -DS3_BOOT_APPS ${S3_VENDOR_FLAGS:-}"
-objects="$obj/phy_init_data.o $obj/regulatory.o"
+files="vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c vendor/port_s3.S vendor/across.c vendor/radio.c
+       vendor/parts.c vendor/station.c memory.c app_string.c"
 if [ "$join" = 0 ]; then
-    way=--alone name=alone uses=
+    way=--alone name=alone uses= obj=$dir/obj
     mute="-Wl,--wrap=hal_mac_txq_enable"
-    more=vendor/mute.c
+    files="$files vendor/mute.c"
 else
-    way=--joins name=join uses=-Wl,-u,vs_rejoin,-u,vn_open,-u,vn_kick,-u,vn_close,-u,vn_task,-u,vd_load,-u,vr_cut
+    way=--joins name=join obj=$dir/obj-join
+    uses=-Wl,-u,vs_rejoin,-u,vn_open,-u,vn_kick,-u,vn_close,-u,vn_task,-u,vd_load,-u,vr_cut
     mute=
-    more="vendor/network.c vendor/ring.c vendor/data.c vendor/cut.c crypto/bn.c crypto/bn_soft.c crypto/ec.c wifi/crypto.c wifi/wpa3.c wifi/frame.c boot/loader/sha256.c"
-    # Theirs as they come: another dialect of C, and none of our warnings.
-    # pmksa_cache.c counts on whole numbers that wrap.
-    wpa="$freestanding -std=gnu17 -Os -ffunction-sections -fdata-sections -include supplicant_opt.h
-         -Ivendor/wpa/port -Ivendor/idf"
-    folders="$from/include $from/wpa $from/wpa/port/include $from/wpa/include $from/wpa/src $from/wpa/src/utils
-             $from/wpa/esp_supplicant/include $from/wpa/esp_supplicant/src"
-    for src in $(sed "s,^,$from/wpa/," vendor/wpa/sources.txt) vendor/wpa/loop.c; do
-        "$cc" $wpa -w -fwrapv $(printf ' -I%s' $folders) -c "$src" -o "$obj/wpa-${src##*/}.o"
-        objects="$objects $obj/wpa-${src##*/}.o"
-    done
-    for src in ec crypto port hooks join; do
-        "$cc" $wpa -Wall -Wextra -Werror $(printf ' -isystem %s' $folders) -c "vendor/wpa/$src.c" -o "$obj/wpa-ours-$src.o"
-        objects="$objects $obj/wpa-ours-$src.o"
-    done
+    files="$files vendor/network.c vendor/ring.c vendor/data.c vendor/cut.c crypto/bn.c crypto/bn_soft.c crypto/ec.c
+           wifi/crypto.c wifi/wpa3.c wifi/frame.c boot/loader/sha256.c"
     ours="$ours -DS3_VENDOR_JOIN"
 fi
-for src in vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c vendor/port_s3.S vendor/across.c \
-           vendor/radio.c vendor/parts.c vendor/station.c memory.c app_string.c $more; do
-    to="$obj/vendor-${src##*/}.o"               # the name that ram.list goes by
-    "$cc" $ours -c "$src" -o "$to"
-    objects="$objects $to"
-done
+vendor_objects "$obj" "$join" "$ours" $files >"$obj.list"
+objects=$(cat "$obj.list")
 
 if [ -z "$elf" ]; then
     elf=$dir/$name.elf
@@ -75,10 +51,8 @@ if [ -z "$elf" ]; then
     "$python" -B boot/resident.py vendor/ram.list >"$dir/vendor_ram.ld"
     set -- -L"$dir" -T vendor/alone.ld -Wl,-u,vp_start,-u,vp_stop,-u,vp_ask,-u,vx_hold,-u,vx_release,-u,vx_bus_try,-u,vr_transmitter_off,-u,vs_start,-u,vs_scan,-u,vs_stop $uses
 fi
-"$cc" $ours "$@" $objects -T "$from/ld/esp32s3.rom.ld" -T "$from/ld/esp32s3.rom.api.ld" \
-    -T "$from/ld/esp32s3.rom.libgcc.ld" -Wl,--gc-sections,--no-warn-rwx-segments \
-    -Wl,--wrap=force_txrx_off $mute \
-    -Wl,-Map="$elf.map" -L"$from/lib" -Wl,--start-group -lnet80211 -lpp -lcore -lphy -lgcc -Wl,--end-group -o "$elf"
+"$cc" $ours "$@" $objects -T "$vendor_from/ld/esp32s3.rom.libgcc.ld" -Wl,--gc-sections,--no-warn-rwx-segments $mute \
+    -Wl,-Map="$elf.map" $vendor_link -o "$elf"
 "$python" -B tests/vendor_quiet.py $way "$elf" "$elf.map"
 if [ -n "$alone" ]; then
     "$python" -B boot/resident.py vendor/ram.list --sram0 --map "$elf.map"

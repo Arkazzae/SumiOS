@@ -4,10 +4,10 @@
     python3 targets/s3/tests/vendor_quiet.py --image primary.elf 0|1
     python3 targets/s3/tests/vendor_quiet.py --alone driver.elf driver.elf.map
     python3 targets/s3/tests/vendor_quiet.py --joins driver.elf driver.elf.map
+    python3 targets/s3/tests/vendor_quiet.py --system primary.elf primary.map
 
 The tree: the switch in vendor/on.h is off, nothing sets it, and it excludes
-the switches of our own radio. sources.sh compiles no file of vendor/. No
-library is stored here.
+the switches of our own radio. No library is stored here.
 
 A product with the switch off, the 0, holds no function of vendor/ and none of
 the libraries' own.
@@ -22,7 +22,8 @@ a network, to open one, to send a frame by hand or to write to the flash.
 The one that --joins looks at sends, joins and keeps a network's settings in
 RAM. All the rest stays forbidden. CPU0 may cut it off anywhere, so the static
 data that vd_load() renews has to hold all of the library's and the supplicant's
-and nothing of the bridge between the CPUs.
+and nothing of the bridge between the CPUs. --system asks the same of a product
+with the switch on, and that nothing of our own radio is in it.
 """
 import bisect
 import json
@@ -45,6 +46,8 @@ THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", 
 # These look at the switch, or test on the host what the system does with it on.
 MAY_SET = {f"targets/s3/tests/{n}" for n in ("vendor_quiet.py", "test_vendor_quiet.py", "test_vendor_across.c",
                                              "test_vendor_adc.c", "vendor_path_reg.h")} | {"targets/s3/vendor/build.sh"}
+# Ours: the MAC, the PHY, what joins them, and sending.
+RADIO = {"wifi_mac_start", "phy_tune", "rxcal_dc", "s3_radio_init", "wifi_tx_start"}
 STARTS = "hal_mac_txq_enable"
 NEVER = re.compile(r"^(hal_mac_txq_enable|__real_\w+|esp_now_\w+|esp_wifi_(connect|set_config|80211_tx|internal_tx\w*|"
                    r"set_promiscuous|deauth_sta|ap_get_sta_list|ftm_\w+|wps_\w+)|wifi_softap_start|"
@@ -124,16 +127,26 @@ def renewed(at, sections):
     return wrong if seen else ["nothing is renewed at a start"]
 
 
-def alone(names, found, sections, joins=False):
+def alone(names, found, sections, joins=False, whole=False):
     wrong = [f"{n} is linked, and this driver only {'joins' if joins else 'listens'}" for n in sorted(names)
              if NEVER.match(n) and not (joins and n in JOINS)]
     needs = JOINS | {"esp_wifi_connect_internal", "wpa_sm_rx_eapol"} if joins else {"__wrap_" + STARTS}
-    for need in sorted(needs | {"vr_transmitter_off", "esp_wifi_scan_start"}):
+    if not whole:                   # only a test of listening asks it
+        needs = needs | {"vr_transmitter_off"}
+    for need in sorted(needs | {"esp_wifi_scan_start"}):
         if need not in names:
             wrong.append(f"{need} is missing: this check looks at something else")
     if not found:
         wrong.append("no radio address at all: this check is blind")
     return wrong + rom(found, sections)
+
+
+def system(names, found, sections, at):
+    """Faults of a product with the switch on."""
+    own = [f"{n} belongs to our own radio" for n in sorted(names & RADIO)]
+    # svc/system.c has nvs_ functions for the services. The library's go through
+    # osi.c, and it names none of these.
+    return own + alone({n for n in names if not n.startswith("nvs_")}, found, sections, True, True) + renewed(at, sections)
 
 
 def switched(*flags):
@@ -153,9 +166,6 @@ def tree():
     for other in ("S3_WIFI_ON", "S3_BLE_ON"):
         if switched(f"-D{SWITCH}=1", f"-D{other}=1") is not None:
             wrong.append(f"vendor/on.h lets {other} stand beside it")
-    script = (ROOT / "targets/s3/sources.sh").read_text()
-    if re.search(r"(?<!\w)vendor/(?!on\.h)", script):
-        wrong.append("sources.sh compiles a file of vendor/")
     names = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-co", "--exclude-standard"], check=True,
                            capture_output=True, text=True).stdout.splitlines()
     for name in names:
@@ -173,6 +183,10 @@ def tree():
 def main(args):
     if args[:1] == ["--image"] and len(args) == 3 and args[2] in ("0", "1"):
         wrong = product(symbols(args[1]), args[2] == "1")
+    elif args[:1] == ["--system"] and len(args) == 3:
+        elf = Path(args[1])
+        wrong = system(symbols(elf, "TDBRVW"), rom_radio.in_image(elf.read_bytes()),
+                       places(Path(args[2]).read_text()), addresses(elf))
     elif args[:1] in (["--alone"], ["--joins"]) and len(args) == 3:
         elf = Path(args[1])
         found = rom_radio.in_image(elf.read_bytes())

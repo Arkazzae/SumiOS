@@ -1,12 +1,16 @@
 # Espressif's closed radio drivers
 
 The parts that let Espressif's own Wi-Fi library run in this system, without
-ESP-IDF and without FreeRTOS. So far the driver starts, looks for networks once
-without sending and stops. A build with `S3_VENDOR_JOIN=1` also has what
-joins a WPA2, WPA3 or open network, see [wpa/README.md](wpa/README.md), and what
-connects it to the system. Both are tested on the host alone. Nothing of it is
-in the product: `S3_VENDOR_ON` in `on.h` is 0, and the system's own radio code
-has other switches.
+ESP-IDF and without FreeRTOS. It joins WPA2, WPA3 and open networks, see
+[wpa/README.md](wpa/README.md), and stands under the system's one Wi-Fi manager.
+
+`S3_VENDOR_ON=1 make s3-apps` builds the system with it. The switch in `on.h` is
+0, so a build that says nothing holds nothing of this folder. The system's own
+radio code has other switches, and an image has one radio or the other.
+
+`make s3-vendor` builds the driver alone. That image starts it, looks for
+networks once without sending and stops. It has run on a board. The system with
+the driver has run on the host only.
 
 ## How it works
 
@@ -32,6 +36,9 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 | `cut.c`, `data.c` | the modem without supply, and the driver's static data as new, after CPU1 has stopped anywhere |
 | `mute.c` | this stage only listens: the call that starts a transmission ends here |
 | `wpa/` | the keys of WPA2 and WPA3: Espressif's wpa_supplicant on our cryptography |
+| `ram_plan.json`, `ram_plan.py` | what the RAM plan of an image with the driver has different |
+| `objects.sh`, `system.ld` | how the driver gets into the system's image |
+| `text/`, `texts.py` | the sentences of Settings that only this driver needs |
 | `abi_check.c` | stops the build if Espressif's headers say something else than `wifi_abi.h` |
 | `libs.json`, `fetch.py` | the libraries by commit and SHA-256 |
 
@@ -111,17 +118,38 @@ A name that is typed without a search before it is joined through the strongest
 access point that has it. After a search the manager knows whether one of them
 has WPA3, and then takes nothing less.
 
+## Memory
+
+An image with the driver has a RAM plan of its own, the system's with the
+changes of `ram_plan.json`. In numbers:
+
+| Bytes | For |
+|---:|---|
+| 90,112 | the driver's heap, with 10,176 of it for the rings and four frames to send |
+| 21,040 | the driver's static data |
+| 12,672 | more code in RAM |
+| 2,560 | CPU1's stack at its start and in interrupts |
+
+The first two and the last are taken only while Wi-Fi is on. Bluetooth cannot be
+on beside it, and the arena of games and large apps is 13,760 bytes smaller.
+With Wi-Fi, the USB Portal, an app and a job at once, 4,435 bytes stay free.
+
+The ROM starts CPU1 with a stack in the middle of what the plan gives to the
+driver's static data. So CPU1 itself fills that memory, as the first thing after
+its start. The values come from the flash, behind the code of SRAM0.
+
 ## The libraries
 
 They are not in this repository. `make s3-vendor` fetches them from Espressif's
 public repositories into `build/vendor`, takes only files with the right
 SHA-256, and links the driver by itself. `S3_VENDOR_FROM=folder` copies them
 from an ESP-IDF 6.1.1 checkout instead. They come under Apache 2.0, and its
-text is fetched with them. An image that holds them needs that text among its
-notices.
+text is fetched with them.
 
 The sources of wpa_supplicant are fetched the same way, under the BSD licence in
-their `README.txt`. An image that can join needs that text too.
+their `README.txt`. `make s3-bundle` and the release put both texts into
+`licences.txt` when the image holds the driver, and refuse to pack it without
+them.
 
 What came from the network stays in `.cache/vendor`, by hash, so the next build
 needs no network. `make clean` leaves it alone.
@@ -145,5 +173,3 @@ pinned libraries may use it.
 ## Still missing
 
 - A run on a board with the system above it, of the handshake and the lock too.
-- Its place in the RAM plan. With the switch on, the build has to join
-  `ram.list` to `boot/resident.list`.
