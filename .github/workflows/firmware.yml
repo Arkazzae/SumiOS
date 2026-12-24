@@ -15,8 +15,12 @@ jobs:
   signature:
     runs-on: ubuntu-24.04
     steps:
+      # With the history, to compare the number of the list of apps with those before.
       - uses: actions/checkout@v4
-      - name: Verify the public update signature
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Verify the public signatures
         run: |
           make build/host/check_update
           build/host/check_update tests/data/signed_list.json tests/data/signed_list.json.sig
@@ -24,3 +28,5 @@ jobs:
           "$RUNNER_TEMP/py/bin/pip" install --quiet cryptography==48.0.1
           "$RUNNER_TEMP/py/bin/python" -B tools/release/test_sign.py
           "$RUNNER_TEMP/py/bin/python" -B tests/test_release.py
+          "$RUNNER_TEMP/py/bin/python" -B tests/test_apps_list.py
+          "$RUNNER_TEMP/py/bin/python" -B tools/release/apps_list.py --published
