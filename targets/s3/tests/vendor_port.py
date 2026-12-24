@@ -52,7 +52,7 @@ class Image:
         v, t = vendor, ROOT / "targets/s3/tests"
         subprocess.run([TOOL + "gcc", "-std=gnu17", "-Os", "-mlongcalls", "-mtext-section-literals", "-Wall",
                         "-Wextra", "-Werror", "-ffreestanding", "-nostdlib", "-ffunction-sections",
-                        "-Wl,--wrap=vk_switch",
+                        "-Wl,--wrap=vk_switch", "-I", str(v),
                         "-T", str(folder / "port.ld"), "-o", str(elf), str(port),
                         str(v / "port_s3.c"), str(v / "across.c"), str(v / "kernel.c"), str(v / "heap.c"),
                         str(t / "vendor_port_test.c"), str(t / "vendor_port_spoil.S"), "-lgcc", "-lc"], check=True)
