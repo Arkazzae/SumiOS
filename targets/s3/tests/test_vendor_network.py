@@ -105,6 +105,62 @@ AP, SafeAP, HOME, NOWHERE, PASS = m.AP, m.SafeAP, m.HOME, m.NOWHERE, m.PASS
 PAGE, SECURE_PAGE = (200, 6000, 1), (200, 40000, 1)
 
 
+class Renewing(AP):
+    """Changes the group's key while the station is there. It sends to everybody with the newest."""
+    gtk, gtk_id = bytes(range(0x30, 0x40)), 1
+    keys = answered = shouted = 0
+
+    def key(self, message):
+        if not message["info"] & t.PAIRWISE:
+            assert t.mic_ok(self.keys[:16], message["raw"])
+            self.answered += message["replay"] == self.replay
+            return []
+        self.keys = self.waiting or self.keys
+        return super().key(message)
+
+    def renew(self):
+        self.gtk, self.gtk_id = bytes(b + 16 for b in self.gtk), 3 - self.gtk_id
+        self.replay += 1
+        self.shouted = 0
+        wrapped = t.key_wrap(self.keys[16:32], t.pad_key_data(t.gtk_kde(self.gtk_id, self.gtk)))
+        info = t.INFO_V2 | t.ACK | t.MIC | t.SECURE | t.ENCRYPTED
+        frame = t.eapol_key(info, self.replay, bytes(32), wrapped, kck=self.keys[:16])
+        return self.data(t.SNAP + b"\x88\x8e" + frame, self.bssid, True)
+
+    def shout(self, ether):
+        self.shouted += 1
+        head = bytes([8, 2, 0, 0]) + b"\xff" * 6 + self.bssid + ether[6:12] + b"\0\0"
+        return t.ccmp_encrypt(self.gtk, head, t.SNAP + ether[12:], self.shouted, self.gtk_id)
+
+
+class Lending(Air):
+    """Its DHCP server lends for `lease` seconds, and may answer to everybody, as some do unasked."""
+    lease, loud = 86400, False
+
+    def __init__(self, *a, **k):
+        self.asked = []  # the kind, the address the station has, and where it sent this
+        super().__init__(*a, **k)
+
+    def ethernet(self, ap, frame):
+        if frame[12:14] == b"\x08\x00" and frame[23] == 17 and frame[36:38] == b"\0\x43":
+            m_ = frame[42:]
+            assert m_[10:12] == b"\0\0", "it can hear an answer to itself alone"
+            self.asked.append((m_[242], m_[12:16], frame[30:34]))
+        super().ethernet(ap, frame)
+
+    def dhcp_server(self, m_):
+        answer = super().dhcp_server(m_)
+        return answer and answer.replace(b"\x33\4" + struct.pack(">I", 86400), b"\x33\4" + struct.pack(">I", self.lease))
+
+    def to_station(self, ether):
+        if not self.loud or ether[34:36] != b"\0\x43":
+            return super().to_station(ether)
+        everybody = m.udp(m.ROUTER, 67, b"\xff" * 4, 68, ether[42:], mac=b"\xff" * 6)
+        for ap in self.aps:
+            if ap.up and ap.channel == self.channel:
+                self.give(ap, ap.shout(everybody))
+
+
 class NetworkTest(m.ManagerTest):
     PROBES, AWAY = 13, 200
     HIDES = False
@@ -302,6 +358,70 @@ class NetworkTest(m.ManagerTest):
             air.run(50)
         arp = [f for f in answers if f[12:14] == b"\x08\x06" and f[21] == 2]
         self.assertEqual(arp[0][:12] + arp[0][22:32], m.ROUTER_MAC + t.STA + t.STA + m.CLIENT)
+
+    def lending(self, **k):
+        air = Lending(Renewing("Home"), stored=m.stored(HOME))
+        self.addCleanup(air.close)
+        for name, value in k.items():
+            setattr(air, name, value)
+        air.hold()
+        air.reach(m.ONLINE)
+        return air
+
+    def test_address_to_us_or_to_everybody(self):
+        """The answers come under the pairwise key or under the group's, whatever we ask for."""
+        nowhere, everywhere = bytes(4), b"\xff" * 4
+        for loud in False, True:
+            air = self.lending(loud=loud)
+            self.assertEqual(air.asked, [(1, nowhere, everywhere), (3, nowhere, everywhere)])
+            self.assertEqual(air.aps[0].shouted, 2 * loud)
+            self.assertEqual(air.fetch(True), SECURE_PAGE)
+
+    def test_address_renewed(self):
+        """After half of the lease, from its server, and nobody notices."""
+        for loud in False, True:
+            air = self.lending(lease=130, loud=loud)
+            air.asked.clear()
+            before = air.ms
+            air.run(75000, lambda f: air.asked)
+            self.assertAlmostEqual(air.ms - before, 65000, delta=3000)
+            air.run(140000)
+            # Every time the lease begins again. Without the answer it would have ended by now.
+            self.assertGreaterEqual(len(air.asked), 3)
+            self.assertEqual(set(air.asked), {(3, m.CLIENT, m.ROUTER)})
+            self.assertEqual((air.facts().state, air.aps[0].associations), (m.ONLINE, 1))
+            self.assertEqual(air.fetch(), PAGE)
+            # A server that is gone: the address goes with the lease, and not before.
+            air.dhcp = False
+            air.run(60000)
+            self.assertEqual(air.facts().state, m.ONLINE)
+            air.reach(m.FAILED, 150000)
+
+    def test_group_key_renewed(self):
+        """Twice in the middle of a download, which goes on. What comes under the new key is heard."""
+        air = self.lending(loud=True)
+        ap = air.aps[0]
+        air.service.clear()
+        air.call("G", b"s")
+        for turn in 1, 2:
+            air.run(150)
+            self.assertEqual(air.service, [])
+            air.give(ap, ap.renew())
+            air.run(50)
+            self.assertEqual(ap.answered, turn)
+        air.run(30000, lambda f: air.service)
+        self.assertEqual(air.service[0], SECURE_PAGE)
+        question = (b"\xff" * 6 + m.ROUTER_MAC + b"\x08\x06" + struct.pack(">HHBBH", 1, 0x800, 6, 4, 1)
+                    + m.ROUTER_MAC + m.ROUTER + bytes(6) + m.CLIENT)
+        answers = []
+        air.ethernet = lambda ap, frame: answers.append(frame[12:14] == b"\x08\x06" and frame[21] == 2)
+        air.give(ap, ap.shout(question))
+        air.run(50)
+        self.assertEqual(sum(answers), 1)
+        ap.gtk = bytes(16)
+        air.give(ap, ap.shout(question))
+        air.run(50)
+        self.assertEqual((sum(answers), ap.associations, air.told()), (1, 1, []))
 
     def test_never_with_less(self):
         """An access point with our network's name and less than it had, alone and louder."""

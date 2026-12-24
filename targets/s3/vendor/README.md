@@ -118,6 +118,9 @@ refusal: it is a wrong password or a weak signal.
 
 A router that says no before it has asked for the password is told apart from
 that. DHCP asks after 0, 1, 3, 7 and 15 s, and gives up after 20 s.
+ESP-IDF tells the library about the address with
+`esp_wifi_internal_set_sta_ip()`. That sets a flag which nothing in the linked
+image was found to read, so it is left out here.
 
 A name that is typed without a search before it is joined through the strongest
 access point that has it. After a search the manager knows whether one of them
@@ -191,12 +194,12 @@ changes of `ram_plan.json`. In numbers:
 |---:|---|
 | 90,112 | the driver's heap, with 10,176 of it for the rings and four frames to send |
 | 21,040 | the driver's static data |
-| 12,672 | more code in RAM |
+| 13,696 | more code in RAM |
 | 2,560 | CPU1's stack at its start and in interrupts |
 
 The first two and the last are taken only while Wi-Fi is on. Bluetooth cannot be
 on beside it, and the arena of games and large apps is 13,760 bytes smaller.
-With Wi-Fi, the USB Portal, an app and a job at once, 4,435 bytes stay free.
+With Wi-Fi, the USB Portal, an app and a job at once, 3,623 bytes stay free.
 
 The ROM starts CPU1 with a stack in the middle of what the plan gives to the
 driver's static data. So CPU1 itself fills that memory, as the first thing after
