@@ -9,6 +9,7 @@
 #include "wpa/port.h"
 #include "../clock.h"
 #include "../vault.h"
+#include "../wifi/crypto.h"
 #include <string.h>
 
 enum {
@@ -353,6 +354,7 @@ static unsigned poll(void *context, unsigned budget)
 /* On CPU1. */
 static void island(void)
 {
+    vd_load();                      /* not earlier: the ROM's start of CPU1 had its stack there */
     vk_heap_init();
     vk_heap_add(a.memory + a.taken, a.size - a.taken);
     vk_init(s3_ticks_us, vk_malloc, vk_free);
@@ -386,8 +388,11 @@ static void finish(va_reason_t why)
 
 static void begin(void)
 {
+    /* The tables of AES are made with the first key and kept, for both CPUs. On
+     * CPU1 a cut could leave half of them, which nobody would make again. */
+    wifi_aes_t first;
+    wifi_aes_key(&first, (const uint8_t[16]){0});
     a.taken = vn_open(a.memory);
-    vd_load();
     enter(VA_STARTING);
     vp_start(island);
 }

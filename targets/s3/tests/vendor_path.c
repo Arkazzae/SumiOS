@@ -36,6 +36,7 @@ static uint32_t iso, power, clocks, bell;
 static struct {
     uint32_t low, high, ms;
     bool runs;                          /* CPU1 is out of its reset */
+    bool begins;                        /* it is in the function of vp_start() */
     bool rung, heard;                   /* interrupts that wait for it */
     unsigned channel, wrong;
     struct { void (*fn)(void *); void *arg; uint32_t source; } line[32];
@@ -95,6 +96,8 @@ bool model_supplied(void) { return !(power >> 17 & 1) && !(iso >> 28 & 1) && (cl
 
 /* ---- CPU1's port */
 
+static void spoil(void);
+
 void vp_start(void (*fn)(void))
 {
     if (chip.runs)
@@ -108,7 +111,10 @@ void vp_start(void (*fn)(void))
     chip.runs = true;
     chip.rung = chip.heard = false;
     vendor_host_start(vk_port_cycles());
+    spoil();
+    chip.begins = true;
     fn();
+    chip.begins = false;
 }
 
 void vp_stop(void)
@@ -306,6 +312,15 @@ __attribute__((no_sanitize("address"))) static void renew(bool keep)
         *p = 0;
 }
 
+/* What the ROM does with them while CPU1 starts, or whoever had the memory. */
+__attribute__((no_sanitize("address"))) static void spoil(void)
+{
+    for (volatile uint8_t *p = data_from; p < (volatile uint8_t *)data_to; ++p)
+        *p = 0xa5;
+    for (volatile uint8_t *p = bss_from; p < (volatile uint8_t *)bss_to; ++p)
+        *p = 0xa5;
+}
+
 __attribute__((no_sanitize("address"))) unsigned path_holds(const uint8_t *bytes, unsigned size)
 {
     unsigned n = 0;
@@ -320,12 +335,13 @@ __attribute__((no_sanitize("address"))) unsigned path_holds(const uint8_t *bytes
 #else
 static const bool renews = false;
 static void renew(bool keep) { (void)keep; }
+static void spoil(void) {}
 unsigned path_holds(const uint8_t *bytes, unsigned size) { (void)bytes, (void)size; return 0; }
 #endif
 
 void vd_load(void)
 {
-    if (chip.runs)
+    if (chip.runs && !chip.begins)
         model_wrong("CPU1 runs while its data are renewed");
     renew(false);
 }

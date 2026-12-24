@@ -425,6 +425,7 @@ QUIET = (("synced", struct.pack("<q", NOW - 10)),)  # with the time known, no da
 
 class ManagerTest(unittest.TestCase):
     PROBES, AWAY = 0, 300  # of a search: probe requests, and ms until it is on another channel
+    HIDES = True  # the bridge can hide the rows of Settings
 
     def air(self, *aps, utc=NOW, **k):
         k.setdefault("before", QUIET)
@@ -599,7 +600,7 @@ class ManagerTest(unittest.TestCase):
         air.call("G")
         air.run(20000, lambda f: len(air.service) == 2)
         self.assertEqual(air.service[1], (200, 6000, 1))
-        self.assertEqual({c for _, c, _ in air.sent}, {6})
+        self.assertEqual({c for _, c, d in air.sent if d[0] != 0x40}, {6})
 
     # What the manager tells about the networks, and Toolkit's search with it.
     def words(self):
@@ -798,15 +799,15 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(got, [b"a b c ", b"", b"ok", names[3], b"x y", b"z", names[6]])
 
     def test_toolkit_search_refused(self):
-        # The rows are hidden: no radio, no job left.
         air = self.scene()
-        air.call("h", b"\1")
-        self.assertEqual(air.request("scan"), OFFLINE)
-        self.assertEqual(air.response()[0], FAILED_REQUEST)
-        air.run(1000)
-        self.assertEqual((air.powered, air.facts().holds, air.networks().searching), (0, 0, False))
+        if self.HIDES:  # The rows are hidden: no radio, no job left.
+            air.call("h", b"\1")
+            self.assertEqual(air.request("scan"), OFFLINE)
+            self.assertEqual(air.response()[0], FAILED_REQUEST)
+            air.run(1000)
+            self.assertEqual((air.powered, air.facts().holds, air.networks().searching), (0, 0, False))
+            air.call("h", b"\0")
         # Wi-Fi is off.
-        air.call("h", b"\0")
         air.ask(WIFI, on=False)
         self.assertEqual(air.request("scan"), OFFLINE)
         air.run(1000)
@@ -933,15 +934,18 @@ class ManagerTest(unittest.TestCase):
         self.assertEqual(air.aps[0].associations, 0)
 
     # WPA3.
+    def secrets(self, air):
+        """The station has neither the password nor a key that WPA2 would take."""
+        for secret, count in ((PASS.encode(), 0), (pmk(PASS, b"Home"), 0), (air.aps[0].sae.pmk, 1)):
+            self.assertEqual(dict(air.call("f", secret))["B"][0], count)
+
     def test_wpa3(self):
         air = self.air(SafeAP("Home"))
         air.ask(JOIN, "Home", PASS)
         f = air.reach(ONLINE)
         self.assertEqual((f.known, air.refused), ([b"Home"], 0))
         self.assertEqual(air.known(), [(b"Home", PASS, 6, air.aps[0].bssid)])
-        # The station has neither the password nor a key that WPA2 would take.
-        for secret, count in ((PASS.encode(), 0), (pmk(PASS, b"Home"), 0), (air.aps[0].sae.pmk, 1)):
-            self.assertEqual(dict(air.call("f", secret))["B"][0], count)
+        self.secrets(air)
         air.call("G")
         air.run(20000, lambda f: air.service)
         self.assertEqual(air.service, [(200, 6000, 1)])

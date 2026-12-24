@@ -147,9 +147,10 @@ static void send(const vn_send_t *s)
     __atomic_store_n(&vn_busy[s->slot], 0, __ATOMIC_RELEASE);
 }
 
+static _Alignas(8) uint8_t packet[VH_PACKET];   /* too large for the task's stack */
+
 static void take(void)
 {
-    static _Alignas(8) uint8_t packet[VH_PACKET];
     for (unsigned size; (size = vh_pop(&vn_to, packet));) {
         const vn_ask_t *ask = (const void *)packet;
         switch (ask->kind) {

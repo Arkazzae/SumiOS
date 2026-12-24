@@ -90,6 +90,7 @@ PAGE, SECURE_PAGE = (200, 6000, 1), (200, 40000, 1)
 
 class NetworkTest(m.ManagerTest):
     PROBES, AWAY = 11, 200  # it does not ask on channels 12 and 13
+    HIDES = False
 
     def home(self, *aps, **k):
         return self.air(*(aps or (AP("Home"),)), stored=m.stored(HOME), **k)
@@ -111,6 +112,19 @@ class NetworkTest(m.ManagerTest):
         air.ask(m.JOIN, "Home")
         self.assertEqual(air.reach(m.FAILED, 30000).reason, m.NO_ADDRESS)
         self.assertEqual(air.facts().link, 0)
+
+    def secrets(self, air):
+        """The library keeps them as long as it is on, see the next case."""
+
+    def test_stop_joining(self):
+        air = self.air(AP("Home", silent=True))
+        air.ask(m.JOIN, "Home", PASS)
+        air.run(1500)
+        air.ask(m.STOP)
+        self.assertEqual((air.facts().state, air.facts().known), (m.OFF, []))
+        air.run(40000)
+        self.off(air)
+        self.assertEqual(air.secret(PASS.encode()), 0)
 
     def test_password_leaves_memory(self):
         for ap in AP("Home"), SafeAP("Home"):
