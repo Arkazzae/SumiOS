@@ -303,7 +303,7 @@
   "store_card_error_body": "Check the card and free space, then reopen the store.",
   "store_card_foreign": "File on microSD",
   "store_card_foreign_body": "The store cannot replace or remove this file.",
-  "remove_card_body": "From microSD and flash. Saved data stays, a saved account goes.",
+  "remove_card_body": "From SD and flash. Data stays, a saved account goes.",
   "removing_card": "Removing from microSD…",
   "update_app": "Update",
   "remove": "Remove",

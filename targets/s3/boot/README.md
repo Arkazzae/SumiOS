@@ -158,7 +158,9 @@ manifests.
 
 The package primaries omit all app sources. The [binding tool](catalog/bind.py)
 checks each package against its ELF and generates the table of services and
-the [gate](catalog/gate.h)'s table of official packages. The library finds
+the [gate](catalog/gate.h)'s table of official packages, with the older versions
+from `updates/sumios-apps.list` if the tree has it. A list that does not parse
+stops the build. The library finds
 an app by its id and the gate checks the SHA-256 of its bytes in flash. The
 [launch checks](catalog/map.c) take the page count from the size that passed:
 up to four contiguous 64 KiB pages that end inside the app partition. They

@@ -61,13 +61,18 @@ back from the card, over [USB](../transfer.md) or with an update.
   `/apps/sumios-apps.list` and its `.sig` to the stored
   [list of official packages](../update/README.md#the-list-of-official-packages).
 - An app runs if its SHA-256 and size are on the stored list under the id
-  in its header. Until that list is published, the build adds a table with
-  the id, size and SHA-256 of each of its own packages, 52 bytes a row in
-  mapped flash. Only the [gate](../boot/catalog/gate.h) reads it. Build
+  in its header, or in the table that the build adds: the id, size and SHA-256
+  of each of its own packages and of every app version in
+  `updates/sumios-apps.list`, 52 bytes a row in mapped flash. So a new system
+  opens the versions that were installed before it, also with no list and no
+  card. Only the [gate](../boot/catalog/gate.h) reads the table. Build
   with `S3_KNOWN=0` to leave it out. Any other app is listed but
   says "Not from an official source". A file whose id and size the list
   does not name is never copied. A copy that has them but other bytes is
-  taken away again, so the right file can still be copied later.
+  taken away again, so the right file can still be copied later. An app in
+  flash goes that way only if it is damaged, or if the list names its very
+  version with other bytes. One that a newer list has withdrawn does not open,
+  but stays until its update is there.
 - Opening copies the file to flash, verifies every write and commits the
   header last, then maps up to four pages. The
   window is hashed again as it is mapped. Without the card, copied apps
@@ -89,7 +94,9 @@ back from the card, over [USB](../transfer.md) or with an update.
   Until the last byte is in flash and the SHA-256 is on the official list,
   the new pages are no app, whatever is in them, and the old version stays.
   `s3_apps_newest` gives the version that the stored list offers. Unlike opening, adding
-  makes no room by taking other apps away.
+  makes no room by taking other apps away. [install.c](install.c) puts these
+  calls and the file on the card together, for the Portal and for the
+  [Store on the device](../svc/README.md#store).
 - Apps share four notices on the launcher, by package id.
 - An app may import any function of
   [exports.h](../../../sdk/exports.h), so the board's table has a slot

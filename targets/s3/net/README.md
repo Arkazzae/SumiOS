@@ -281,6 +281,8 @@ changed since, the answer is `409 conflict` and nothing happens.
   app that needs your consent connects elsewhere after an update, the
   [device asks](../svc/README.md#https-for-apps) before it runs, and
   Settings shows the change. The Portal never agrees for the owner.
+* What an install or a removal does is in [`install.c`](../card/install.c), which
+  the Store on the device uses too. Here are its requests, tokens and answers.
 * The work is in the room, 14,112 bytes. [`shop.c`](shop.c) keeps 264 bytes
   between two requests, for a package that is on its way.
 
