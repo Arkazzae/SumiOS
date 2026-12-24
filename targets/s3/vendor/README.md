@@ -72,7 +72,7 @@ one before. That includes variables that the ROM's functions keep between
 every start after a cut. No other code may put anything there. A controller that
 hangs while nobody asks it for anything is noticed within 11 seconds.
 
-In the CPU model the controller takes 20.6 KB of heap, 1.9 KB more while the PHY
+In the CPU model the controller takes 20.1 KB of heap, 1.9 KB more while the PHY
 calibrates and 0.1 KB more with a link, and gives all of it back. Linked by
 itself it is 246 KB of code and constants in flash and 18 KB of RAM, with the
 kernel, the PHY and the adapter.

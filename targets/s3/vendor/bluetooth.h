@@ -8,7 +8,7 @@
 
 enum {
     VB_RING = 2048,             /* bytes each way */
-    /* In the CPU model it takes 20.6 KB at the start, 1.9 KB more while the PHY
+    /* In the CPU model it takes 20.1 KB at the start, 1.9 KB more while the PHY
      * calibrates, and 0.1 KB more with a link that carries packets of 251 bytes.
      * With less than the start needs it would fail in the middle, and some of
      * its functions then use what they did not get. */
