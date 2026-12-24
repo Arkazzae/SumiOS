@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "version": "0.1.0-alpha.7",
+  "board": "cardputer-adv-s3",
+  "api_min": 4,
+  "api_max": 4,
+  "size": 1556384,
+  "sha256": "490844783cc85a30f5e57ffc415b49056c2cc03a43cd673b09c633a4fb1cab0d",
+  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v0.1.0-alpha.7/sumios-0.1.0-alpha.7.s3u",
+  "notes": [
+    "Wi-Fi: 2.4 GHz networks, open or with a WPA2 or WPA3 password. It remembers…",
+    "Wi-Fi turns on when something needs it and off 30 seconds later.",
+    "Bluetooth: the Cardputer as a keyboard and mouse for a computer, phone or…",
+    "Weather, News, Mail, AI Chat, Nami, FTP, GitHub, Docker, SSH, VPN and the…"
+  ],
+  "expires": 1813701159
+}
