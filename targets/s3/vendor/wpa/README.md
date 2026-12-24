@@ -21,10 +21,12 @@ cryptography. It is built only with `S3_VENDOR_JOIN=1`.
 
 After `vs_start()`, from a task on CPU1:
 
-    if (vs_join(name, size, password) && vs_settled(20000) == VS_JOINED)
+    if (vs_join(name, size, password, VS_WPA2, 0) && vs_settled(20000) == VS_JOINED)
         ...
 
-`vs_link` holds the result. `vs_link.why` is one of the reasons in `join.h`:
+The fourth argument is the least that it takes: `VS_OPEN` with no password,
+`VS_WPA2`, or `VS_WPA3` for a network that must not be joined as a WPA2 one.
+The last one is a channel, or 0 for all. `vs_link` holds the result. `vs_link.why` is one of the reasons in `join.h`:
 not found, password, security, sent away. `vs_link.reason` is the library's own
 number. Nothing tries again by itself; `vs_rejoin()` does, and WPA3 then uses
 the key it still has.
@@ -37,11 +39,16 @@ the key it still has.
 - Networks that offer both. It takes WPA3 there, and stays with WPA3 once the
   access point says that all of the network has it.
 
-Not here: open networks, WEP, WPA, TKIP, enterprise login, WPS, DPP, fast
+- Open networks, only with `VS_OPEN`. A network that has a password is never
+  joined as an open one of the same name, and none that takes WPA3 alone as a
+  WPA2 one.
+
+Not here: WEP, WPA, TKIP, enterprise login, WPS, DPP, fast
 transition, an access point.
 
 Some routers set to "WPA/WPA2 mixed" encrypt their broadcasts with TKIP for old
-devices. They are refused with `VS_SECURITY`. `WPA_GROUP_TKIP` in `port.h` set
+devices. They are refused with `VS_SECURITY`, and the user reads that this
+security is not supported. It is one switch: `WPA_GROUP_TKIP` in `port.h` set
 to 1 would take them, for the broadcasts alone. It costs no flash, because the
 library has TKIP anyway. It costs trust in every broadcast of such a network,
 ARP and DHCP among them.

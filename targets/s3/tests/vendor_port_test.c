@@ -1,6 +1,7 @@
 /* Runs in tests/vendor_port.py, a model of CPU1, never on a device. Tasks
  * compute with everything a switch has to keep. The model raises line 0 after
  * any instruction it likes, and each time a higher task spoils every register. */
+#include "../vendor/across.h"
 #include "../vendor/heap.h"
 #include "../vendor/kernel.h"
 #include "../vendor/osi.h"
@@ -128,8 +129,15 @@ static void worker(void *unused)
         uint32_t item = i * 1000;
         vk_lock(&mutex, VK_FOREVER);
         vk_send(&items, &item, VK_BACK, VK_FOREVER);
+        vx_bus_enter();                 /* CPU0 may have it, and ask meanwhile */
         result[4] += deep(2, i, i, i);
+        vx_bus_leave();
         vk_unlock(&mutex);
+    }
+    for (uint32_t i = 0; i < 60; ++i) {
+        vx_bus_enter();
+        line_wrong |= deep(1, i, i, i) != deep(1, i, i, i);
+        vx_bus_leave();
     }
     vk_yield();
     uint64_t t = vk_now();

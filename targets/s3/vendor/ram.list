@@ -15,7 +15,7 @@ across.c: vx_stand
 
 # CPU0 calls these around a change of the flash. What it calls there must not
 # lie in flash, although the caches are still on.
-across.c: vx_hold vx_release vx_cpu1 vx_converters most put
+across.c: vx_hold vx_release vx_cpu1 vx_converters most
 port_s3.c: vp_stop
 
 # The kernel, but for what runs only at a start, an end or when CPU0 looks. All

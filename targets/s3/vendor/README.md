@@ -3,9 +3,10 @@
 The parts that let Espressif's own Wi-Fi library run in this system, without
 ESP-IDF and without FreeRTOS. So far the driver starts, looks for networks once
 without sending and stops. A build with `S3_VENDOR_JOIN=1` also has what
-joins a WPA2 or WPA3 network, tested on the host alone: see
-[wpa/README.md](wpa/README.md). Nothing of it is in the product: `S3_VENDOR_ON`
-in `on.h` is 0, and the system's own radio code has other switches.
+joins a WPA2, WPA3 or open network, see [wpa/README.md](wpa/README.md), and what
+connects it to the system. Both are tested on the host alone. Nothing of it is
+in the product: `S3_VENDOR_ON` in `on.h` is 0, and the system's own radio code
+has other switches.
 
 ## How it works
 
@@ -19,10 +20,16 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 | `kernel.c` | tasks, queues, semaphores, mutexes, event groups, timers |
 | `heap.c` | the driver's memory, which cannot grow |
 | `port_s3.S`, `port_s3.c` | CPU1: start, stop, vectors, task switch, interrupts, faults, and its registers when CPU0 asks where it is |
+| `across.c` | what the two CPUs must not do at once: the flash and the analog bus |
+| `ram.list` | what of this folder stays in internal RAM |
 | `osi.c`, `wifi_abi.h` | the table of functions that the library calls |
 | `radio.c` | the modem's supply and clocks, the start of the PHY, the lock on the transmitter |
 | `parts.c` | empty functions in place of the parts left out: access point, Wi-Fi Aware, distance measurement |
 | `station.c` | start, one passive scan, stop |
+| `network.c` | CPU1's side of the system: one task that takes requests and hands back results and frames |
+| `air.c` | CPU0's side: a driver for `wifi/manager.c`, and the time limits on CPU1 |
+| `ring.c` | the two rings between them |
+| `cut.c`, `data.c` | the modem without supply, and the driver's static data as new, after CPU1 has stopped anywhere |
 | `mute.c` | this stage only listens: the call that starts a transmission ends here |
 | `wpa/` | the keys of WPA2 and WPA3: Espressif's wpa_supplicant on our cryptography |
 | `abi_check.c` | stops the build if Espressif's headers say something else than `wifi_abi.h` |
@@ -38,6 +45,71 @@ ESP-IDF opens every clock of the modem as it starts the chip, in
 chip leaves some of them closed. Then the MAC takes no write, and the library
 waits for it in `hal_init` for ever, with no time limit and no message. So
 `vr_supply` opens them all before anything else touches the modem.
+
+## Beside the system
+
+The driver runs from flash, through the caches that both CPUs share. They are
+off while CPU0 erases, writes or reads the flash directly and while it changes
+the flash map. All of that goes through `flash.c` and `boot/mapper.h`, and with
+the switch on both call `vx_hold` first. It asks CPU1 by an interrupt of level
+1, so never inside a critical section or a handler of the driver. CPU1 answers
+from RAM and stands there until `vx_release`. A CPU1 in reset is not asked, one
+that a fault has halted counts as standing. One that does not answer for 20 ms
+is given up: it and the modem go into reset, the write goes on, and
+`vp_fault.kind` is `VP_DEAF`.
+
+The PHY library, the battery and the random source share the analog bus and the
+SAR converters behind it. `vx_bus_*` is one lock for all of them. CPU1 holds it
+for one command of the library at a time, CPU0 for the settings of a battery
+reading, and for up to 2.3 ms for random numbers while the radio is off. A
+reading that does not get it within 50 us is left out, and the last one stays.
+While the radio is on, random numbers come from its noise and the converters
+are not touched. CPU0 must not change the flash while it holds the bus. If it
+did, CPU1 would still answer while it waits.
+
+Some registers have no lock, so only one CPU writes them: `0x600c0018` and
+`0x600c0020` belong to CPU0. A new writer of the modem's clocks, `0x60026014`,
+has to hold the bus.
+
+`ramcheck.py` looks at the linked image. It fails when a function turns a cache
+off before `vx_hold`, or when CPU1's vectors or anything of `ram.list` reach
+flash. The library's own `.iram1`, `.phyiram` and `.coexiram` stay in RAM as
+well. The rest of the driver can wait for the caches.
+
+## Under the system
+
+Known networks, choosing, waiting, DHCP, the clock and what Settings shows are
+`wifi/manager.c`, one implementation for this driver and for our own radio.
+`air.c` stands in for `wifi/station.c`. CPU0 never waits for CPU1, and no lock
+is shared: requests and answers go through two rings of 2 KB, each with one
+writer.
+
+The library copies each frame once, and nobody else does:
+
+| Way | Copied | Freed |
+|---|---|---|
+| received | by the library, from its DMA buffer into a buffer of its heap | CPU0 reads it there and sends the pointer back, CPU1 frees it |
+| sent | by the library, from the place where `ip/` built it | CPU1 frees the place, one of four |
+
+CPU0 holds at most four received frames. More of them are dropped on CPU1, so a
+busy system costs the library nothing. With all four places for sending full,
+`ip/` waits, and so does what it receives.
+
+A stop has 600 ms. CPU1 takes back every frame, says goodbye to the router and
+stops the library in order. CPU0 cuts it off when a start takes over 3 s, when
+CPU1 has faulted, when nothing was heard from it for 3 s, or when a stop takes
+too long: CPU1 into reset, the modem without supply, the lent memory and the
+driver's static data cleared. That can happen at any instruction, so the next
+start trusts nothing of the last one. The user reads that Wi-Fi did not start,
+and the manager tries again with growing pauses.
+
+The library does not tell a wrong password from a router that falls silent
+during the key exchange. So nothing here claims a wrong password after a
+refusal: it is a wrong password or a weak signal.
+
+A name that is typed without a search before it is joined through the strongest
+access point that has it. After a search the manager knows whether one of them
+has WPA3, and then takes nothing less.
 
 ## The libraries
 
@@ -58,11 +130,12 @@ needs no network. `make clean` leaves it alone.
 
 | Command | What it shows |
 |---|---|
-| `make test` | the kernel, the heap, the table of functions and the modem's clocks on the host, and that the product holds nothing of this folder |
+| `make test` | the kernel, the heap, the table of functions and the modem's clocks on the host, the flash and the analog bus between two real threads, and that the product holds nothing of this folder |
 | `make test-s3-vendor-mutants` | that these tests fail when a rule is broken |
-| `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions |
+| `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions, and what CPU1 executes while it stands still |
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
-| `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash |
+| `make test-s3-vendor-network` | the driver under the whole system, from a request of Settings to a download under TLS, with a model of the library |
+| `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash. Also that what must stay in RAM does, and that `flash.c` turns no cache off under CPU1 |
 | `make s3-vendor S3_VENDOR_JOIN=1` | the same with joining, and that this image cannot open a network, send a frame by hand or write to the flash |
 
 `tests/vendor_quiet.py` guards the switch. The boot ROM's radio code stays
@@ -71,7 +144,6 @@ pinned libraries may use it.
 
 ## Still missing
 
-- The frames between the driver and `ip/`.
-- The handshake that parks CPU1 while CPU0 writes to the flash.
-- A lock on the analog bus between CPU1 and the battery's converter.
-- Its place in the RAM plan.
+- A run on a board with the system above it, of the handshake and the lock too.
+- Its place in the RAM plan. With the switch on, the build has to join
+  `ram.list` to `boot/resident.list`.

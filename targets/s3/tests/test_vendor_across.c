@@ -300,6 +300,7 @@ static void while_it_works(void)
     CHECK_EQ(vx_facts.holds, 12000);
     CHECK_EQ(vx_facts.lost, 0);
     CHECK(vx_facts.answer > 0);
+    CHECK_EQ(REG(VP_STILL), 0);         /* else CPU1 would never leave its interrupt */
 
     vx_hold();                          /* one inside the other */
     transfers(0);
@@ -340,9 +341,8 @@ static void in_reset_or_gone(void)
 
     /* It masks them for long, but not for that long. */
     start(LATE);
-    slow = 10;
-    for (unsigned n = 0; n < 3; ++n)
-        transfers(n);
+    slow = 40;
+    CHECK(s3_flash_erase(S3_SECTOR) && s3_flash_erase(S3_SECTOR));
     CHECK_EQ(vx_facts.lost, 0);
     CHECK(!vp_fault.kind);
 }
@@ -414,12 +414,14 @@ static void bus(void)
     /* CPU1 keeps it: CPU0 gives up after the time it gave. */
     memset(&vx_facts, 0, sizeof vx_facts);
     x.bus = CPU1;
+    x.depth = 2;
     slow = 1;
     uint32_t from = vk_port_cycles();
     CHECK(!vx_bus_try(24000));
     CHECK(vk_port_cycles() - from >= 24000);
     CHECK_EQ(vx_facts.missed, 1);
     vx_cpu1(false);                     /* a reset takes it from CPU1 */
+    CHECK_EQ(x.depth, 0);               /* or the next driver would not take it */
     CHECK(vx_bus_try(0));
     vx_cpu1(false);                     /* and not from CPU0 */
     CHECK_EQ(x.bus, CPU0);

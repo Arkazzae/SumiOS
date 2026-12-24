@@ -225,6 +225,16 @@ static void turns(void)
         put(&x.radio, turn_to);
 }
 
+static void blinks(void)
+{
+    if (++steps != 9)
+        return;
+    vx_radio(VX_RADIO_TURNS);
+    vx_radio(VX_RADIO_OFF);
+    vx_radio(VX_RADIO_TURNS);
+    vx_radio(VX_RADIO_ON);
+}
+
 static void leaves_the_bus(void)
 {
     if (++steps == 5) {                 /* CPU1 had it to start its radio */
@@ -284,6 +294,11 @@ static void random_bytes(void)
     turn_to = VX_RADIO_OFF;
     CHECK(request());
     CHECK_EQ(x.radio & VX_RADIO, VX_RADIO_OFF);
+    vx_radio(VX_RADIO_ON);
+    meanwhile = blinks;
+    CHECK(request());
+    CHECK(reads > 34);                  /* off for a moment: that piece again */
+    meanwhile = turns;
     turn_to = VX_RADIO_ON;
     turn_at = 3;
     put(&x.radio, VX_RADIO_TURNS);

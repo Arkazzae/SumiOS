@@ -29,8 +29,10 @@ static struct {
 
 vx_facts_t vx_facts;
 
-static inline uint32_t get(const uint32_t *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
-static inline void put(uint32_t *p, uint32_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+/* Inlined even for size: CPU1 calls nothing while it stands still. */
+#define INLINE static inline __attribute__((always_inline))
+INLINE uint32_t get(const uint32_t *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+INLINE void put(uint32_t *p, uint32_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
 
 static inline bool take(uint32_t who)
 {
@@ -90,10 +92,8 @@ void vx_release(void)
 void vx_stand(void)
 {
     uint32_t n;
-    while ((n = get(&x.asked)) & 1) {
+    while ((n = get(&x.asked)) & 1)
         put(&x.stands, n);
-        while (get(&x.asked) == n) {}
-    }
     BARRIER();                          /* what was fetched before is old */
 }
 
