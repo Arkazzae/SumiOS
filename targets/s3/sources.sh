@@ -19,9 +19,9 @@ if ! command -v "$cc" >/dev/null 2>&1; then
     }
 fi
 freestanding="-ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls -mtext-section-literals -nostdlib"
-# The product's switch for Espressif's closed radio driver in place of our own,
-# 0 or 1: vendor/on.h. It has a RAM plan of its own.
-vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_ON //p' vendor/on.h)}
+# The product's switch for Espressif's closed Wi-Fi driver, 0 or 1: vendor/on.h
+# has it on. An image with the driver has a RAM plan of its own.
+vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_PRODUCT //p' vendor/on.h)}
 ram_data=
 case $vendor_on in
     0) ;;

@@ -6,11 +6,13 @@
     python3 targets/s3/tests/vendor_quiet.py --joins driver.elf driver.elf.map
     python3 targets/s3/tests/vendor_quiet.py --system primary.elf primary.map
 
-The tree: the switch in vendor/on.h is off, nothing sets it, and it excludes
-the switches of our own radio. No library is stored here.
+The tree: vendor/on.h gives a product the driver, sources.sh takes it from there,
+and no other place says so. Only the images for the emulator turn it off. The
+switch excludes those of our own radio. No library is stored here.
 
 A product with the switch off, the 0, holds no function of vendor/ and none of
-the libraries' own.
+the libraries' own. One with it on, the 1, holds the Wi-Fi driver and nothing of
+Espressif's Bluetooth controller.
 
 The driver's own link (vendor/build.sh) may use the radio code in the boot ROM,
 which rom_radio.py forbids everything else. The exception goes by the file that
@@ -43,12 +45,21 @@ OURS = re.compile(r"^(va|vd|vh|vk|vn|vo|vp|vr|vs|vx)_[a-z]")
 THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", "ppTask", "wDev_ProcessFiq",
           "wdev_funcs_init", "lmacInit", "register_chipv7_phy", "phy_init_data", "bb_init", "btdm_controller_init",
           "coex_core_init", "esp_supplicant_init", "wpa_sm_rx_eapol", "wpa_register"}
+# Espressif's Bluetooth controller and what starts it. The PHY library has bt_
+# functions of its own: it tunes one transmitter for both.
+CONTROLLER = re.compile(r"^(btdm|r_btdm|esp_bt|esp_ble|esp_vhci|API_vhci|r_lld|r_llc|r_llm)_")
 # These look at the switch, or test on the host what the system does with it on.
 MAY_SET = {f"targets/s3/tests/{n}" for n in ("vendor_quiet.py", "test_vendor_quiet.py", "test_vendor_across.c",
                                              "test_vendor_adc.c", "vendor_path_reg.h", "wifi_quiet.py")} | {
-    "targets/s3/vendor/build.sh", "targets/s3/vendor/README.md"}
-# The Makefile builds a host test with it. Each of these once, and nowhere else.
-HOST_TESTS = ("\t$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -I$(BUILD)/vendor_texts ",)
+    "targets/s3/vendor/build.sh"}
+# Who else may say it, each of these lines once: a host test in the Makefile, the
+# images for the emulator, which has no modem, and the loader, which has no radio.
+MAY_SAY = {"Makefile": "\t$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -I$(BUILD)/vendor_texts ",
+           "targets/s3/vendor/on.h": "#define S3_VENDOR_ON 0\n",
+           "targets/s3/boot/build.sh": "export S3_VENDOR_ON=0\n",
+           "targets/s3/boot/loader/boot.c": "#define S3_VENDOR_ON 0 "}
+PRODUCT = "#define S3_VENDOR_PRODUCT 1\n"
+TAKEN = "vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_PRODUCT //p' vendor/on.h)}\n"
 # Ours: the MAC, the PHY, what joins them, and sending.
 RADIO = {"wifi_mac_start", "phy_tune", "rxcal_dc", "s3_radio_init", "wifi_tx_start"}
 STARTS = "hal_mac_txq_enable"
@@ -78,7 +89,8 @@ def product(names, on):
     """Faults of the names in a linked product."""
     held = sorted(n for n in names if OURS.match(n) or n in THEIRS)
     if on:
-        return [] if {"vp_start", "esp_wifi_init_internal"} <= set(held) else ["the closed driver is missing"]
+        missing = [] if {"vp_start", "esp_wifi_init_internal"} <= set(held) else ["the closed driver is missing"]
+        return missing + [f"{n} belongs to Espressif's Bluetooth" for n in sorted(names) if CONTROLLER.match(n)]
     return [f"{n} belongs to the closed driver, whose switch is off" for n in held]
 
 
@@ -161,21 +173,24 @@ def switched(*flags):
 
 
 def sets(name, data):
-    """The file turns the switch on for a build."""
-    if name in MAY_SET:
+    """The file says what the switch is, either way, and has no business to."""
+    if name in MAY_SET or name.endswith(".md"):
         return False
-    if name == "Makefile":
-        for line in HOST_TESTS:
-            data = data.replace(line.encode(), b"", 1)
-    return bool(re.search(rb"S3_VENDOR_ON( *[:?+]?= *| +|:-)1\b", data))
+    data = data.replace(MAY_SAY.get(name, "\0").encode(), b"", 1)
+    return bool(re.search(rb"S3_VENDOR_ON( *[:?+]?= *| +|:-)[01]\b", data))
 
 
 def tree():
     wrong = []
-    if switched() != 0 or f"#define {SWITCH} 0\n" not in (VENDOR / "on.h").read_text():
-        wrong.append("vendor/on.h must leave the switch off")
-    if switched(f"-D{SWITCH}=1") != 1:
-        wrong.append("vendor/on.h does not take the switch")
+    if (VENDOR / "on.h").read_text().count(PRODUCT) != 1:
+        wrong.append("vendor/on.h does not give a product the driver")
+    if (VENDOR.parent / "sources.sh").read_text().count(TAKEN) != 1:
+        wrong.append("sources.sh does not take the product's switch from vendor/on.h")
+    if switched() != 0 or switched(f"-D{SWITCH}=1") != 1:
+        wrong.append("vendor/on.h does not take the switch, or turns it on for a file of its own")
+    for name, line in MAY_SAY.items():
+        if line not in (ROOT / name).read_text():
+            wrong.append(f"{name} no longer says {line.strip()!r}: this check looks at something else")
     for other in ("S3_WIFI_ON", "S3_BLE_ON"):
         if switched(f"-D{SWITCH}=1", f"-D{other}=1") is not None:
             wrong.append(f"vendor/on.h lets {other} stand beside it")
@@ -212,7 +227,7 @@ def main(args):
     elif not args:
         wrong = tree()
         if not wrong:
-            print("the closed driver is off and no part of it is stored")
+            print("one place gives a product the closed driver, and no part of it is stored")
     else:
         sys.exit(__doc__)
     for line in wrong:

@@ -1576,7 +1576,7 @@ test-site:
 	node --test site/test_site.mjs site/test_rom.mjs
 
 # Standalone Cardputer ADV builds. These targets never open a device.
-.PHONY: s3 s3-apps s3-bundle s3-factory s3-release test-s3 test-s3-apps test-s3-release
+.PHONY: s3 s3-apps s3-bundle s3-factory s3-release test-s3 test-s3-apps test-s3-product test-s3-release
 s3:
 	PYTHON="$(PYTHON)" sh targets/s3/build.sh
 
@@ -1589,6 +1589,11 @@ s3-bundle: s3-apps
 s3-factory: s3-apps
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS boot/bundle.py --factory
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS ../../tools/release/installer.py
+
+# Starts the product itself in the emulator, to its first picture. The images of
+# test-s3 and test-s3-apps are built without Espressif's Wi-Fi driver.
+test-s3-product: s3-bundle
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS tests/test_bundle.py Bundle.test_exact_inputs
 
 # The release tools on this build, and what they must refuse.
 test-s3-release: s3-factory

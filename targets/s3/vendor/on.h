@@ -2,11 +2,17 @@
  * stands apart from those of our own radio, S3_WIFI_ON and S3_BLE_ON: an
  * image has one radio or the other, never both.
  *
- * Off, an image holds nothing of this folder and nothing of the libraries,
- * and its build needs neither the network nor ESP-IDF. On, `make s3-apps`
- * builds the system with the driver in it. build.sh here compiles and links
- * the driver alone. */
+ * S3_VENDOR_PRODUCT below is what a release has, and the only place that says
+ * so. sources.sh gives it to every file of the product as S3_VENDOR_ON.
+ * With S3_VENDOR_ON set to 0 in its environment a build has no Wi-Fi. The image
+ * holds nothing of this folder and of the libraries, and its build needs neither
+ * the network nor ESP-IDF. The images for the emulator are built so
+ * (boot/build.sh). build.sh here compiles and links the driver alone. */
 #pragma once
+#define S3_VENDOR_PRODUCT 1
+
+/* A file that is compiled for anything else, such as a probe or a host test,
+ * has no driver beside it. */
 #ifndef S3_VENDOR_ON
 #define S3_VENDOR_ON 0
 #endif

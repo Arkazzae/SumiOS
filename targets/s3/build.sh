@@ -101,8 +101,9 @@ fi
 rescue_boot
 board_boot "$dir" "${1:-}" keys.c $keymap
 if [ "$#" -eq 1 ]; then
-    # The closed driver stands in place of the radio that this one looks for.
-    if [ "$vendor_on" = 0 ]; then "$python" -B tests/wifi_quiet.py --image "$dir/primary.elf" "$wifi_on"; fi
+    # An image has the closed driver or our own radio, never both.
+    if [ "$vendor_on" = 1 ]; then own=closed; else own=$wifi_on; fi
+    "$python" -B tests/wifi_quiet.py --image "$dir/primary.elf" "$own"
     "$python" -B tests/ble_quiet.py --image "$dir/primary.elf" "$ble_on"
     "$python" -B tests/vendor_quiet.py --image "$dir/primary.elf" "$vendor_on"
     if [ "$vendor_on" = 1 ]; then

@@ -26,7 +26,7 @@
     python3 targets/s3/tests/ble_quiet.py
 
 build.sh checks the linked product as well. Without the switch, the 0, the
-image holds nothing of Bluetooth:
+image holds nothing of our Bluetooth. vendor_quiet.py looks for Espressif's:
 
     python3 targets/s3/tests/ble_quiet.py --image primary.elf 0|1
 """
@@ -316,7 +316,7 @@ def image(path, on):
         missing = {"s3_ble_system_run", "s3_ble_use", "s3_ble_interrupt", "s3_ble_radio_start", "ble_on",
                    "ble_ll_done", "ble_peripheral_start", "ble_peripheral_interrupt"} - held
         assert not missing, f"{path} lacks {sorted(missing)}"
-    print(f"{path}: {len(held)} names of Bluetooth")
+    print(f"{path}: {len(held)} names of our Bluetooth")
 
 
 def includes():

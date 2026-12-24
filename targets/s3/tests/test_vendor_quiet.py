@@ -104,20 +104,25 @@ class Check(unittest.TestCase):
             self.assertEqual(len(quiet.product({"wifi_mac_start", name}, False)), 1, name)
         self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, False), [])
         self.assertEqual(len(quiet.product({"wifi_mac_start"}, True)), 1)
-        self.assertEqual(quiet.product({"vp_start", "esp_wifi_init_internal"}, True), [])
+        # The PHY library's own bt_ functions are no Bluetooth.
+        wifi = {"vp_start", "esp_wifi_init_internal", "bt_tx_gain_init", "bt_txpwr_freq", "ble_text"}
+        self.assertEqual(quiet.product(wifi, True), [])
+        for name in ("btdm_controller_init", "esp_bt_controller_enable", "r_lld_init", "API_vhci_host_send_packet"):
+            self.assertEqual(len(quiet.product(wifi | {name}, True)), 1, name)
 
     def test_switch(self):
-        """Wherever a build would find it on, and in the Makefile beside its host test too."""
-        test = quiet.HOST_TESTS[0].encode()
-        for name in ("Makefile", "targets/s3/sources.sh", "targets/s3/vendor/on.h", ".github/workflows/ci.yml"):
-            for line in (b"S3_VENDOR_ON=1 sh build.sh", b"export S3_VENDOR_ON := 1", b"S3_VENDOR_ON ?= 1", b"-DS3_VENDOR_ON=1",
-                         b"#define S3_VENDOR_ON 1", b"vendor_on=${S3_VENDOR_ON:-1}"):
-                self.assertTrue(quiet.sets(name, line), (name, line))
-                self.assertTrue(quiet.sets(name, test + b"x.c\n" + line), (name, line))
-            self.assertFalse(quiet.sets(name, b"#define S3_VENDOR_ON 0\nS3_VENDOR_ON=$(on) sh build.sh"))
-        self.assertFalse(quiet.sets("Makefile", test + b"x.c"))
-        self.assertTrue(quiet.sets("Makefile", test + b"x.c\n" + test + b"y.c"))
-        self.assertTrue(quiet.sets("targets/s3/sources.sh", test))
+        """Wherever a build would find it, on or off, and in the files that may say it once too."""
+        lines = [line.replace(b"1", value) for value in (b"0", b"1") for line in (
+            b"S3_VENDOR_ON=1 sh build.sh", b"export S3_VENDOR_ON := 1", b"S3_VENDOR_ON ?= 1", b"-DS3_VENDOR_ON=1",
+            b"#define S3_VENDOR_ON 1", b"vendor_on=${S3_VENDOR_ON:-1}")]
+        for name in ("targets/s3/sources.sh", ".github/workflows/native.yml", *quiet.MAY_SAY):
+            may = quiet.MAY_SAY.get(name, "").encode()
+            self.assertFalse(quiet.sets(name, may + b"x.c\nS3_VENDOR_ON=$(on) sh build.sh"), name)
+            for line in lines:
+                self.assertTrue(quiet.sets(name, may + b"x.c\n" + line), (name, line))
+            if may:
+                self.assertTrue(quiet.sets(name, may + b"x.c\n" + may), name)
+                self.assertTrue(quiet.sets("targets/s3/sources.sh", may), name)
 
     def test_tree(self):
         self.assertEqual(quiet.main([]), 0)
