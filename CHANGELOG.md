@@ -12,6 +12,7 @@ SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that o
 - Wi-Fi turns on when something needs it and off 30 seconds later.
 - Bluetooth: the Cardputer as a keyboard and mouse for a computer, phone or tablet. It remembers four. Bluetooth and Wi-Fi take turns.
 - Weather, News, Mail, AI Chat, Nami, FTP, GitHub, Docker, SSH, VPN and the stations of Radio, all over Wi-Fi.
+- Accounts for Mail, Nami, News, GitHub, Docker, FTP and SSH, typed on the Cardputer itself or in the USB Portal: an app without an account offers the form, `Fn` + `A` changes it, and Settings → App accounts lists them all. A saved password is never shown again. Accounts are kept on the microSD card without encryption.
 - The time comes from the internet, for the city you pick.
 - Home with seven clock faces, a launcher, search, games and settings.
 - USB Portal: your files, notes and settings in a browser over the cable.
