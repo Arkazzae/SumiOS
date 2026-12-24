@@ -116,6 +116,18 @@ A device refuses a list that breaks any of these rules. A list never parses as a
 
 The list has no expiry. An installed official app keeps launching offline for ever. A version is withdrawn by a list with a higher number that leaves it out. A device never takes a list with a lower number, and takes one with the same number only if its bytes are the same.
 
-`tools/release/apps_list.py` makes the list from `sumios.json`, so the same index and number always give the same bytes. With `--key` it signs it. `--check` says whether a list names exactly the packages of `sumios.json`. On the card, the list is `/apps/sumios-apps.list` with `/apps/sumios-apps.list.sig`.
+`tools/release/apps_list.py` makes the list from `sumios.json`, so the same index and number always give the same bytes. With `--key` it signs it, if every file the list names is in `store/`. `--check` says whether a list names exactly the packages of `sumios.json`. On the card, the list is `/apps/sumios-apps.list` with `/apps/sumios-apps.list.sig`.
 
 The system keeps the newest valid list in two copies of 8 KB at 0xb000 and 0xd000, between the start choice and the settings. Each copy has a header with the signature, a commit word and the list. A new list goes into the older copy and is read back before its commit word is written, so a lost battery leaves either list valid.
+
+### Where it is published
+
+The list belongs in `updates/sumios-apps.list` on `main`, with `updates/sumios-apps.list.sig` next to it. The Apps list workflow makes both on GitHub, first for 0.1.0-alpha.8. It runs when `sumios.json` changes on `main`, and by hand from the Actions tab.
+
+- The number is that of the list before plus 1, or 1 for the first. When the packages are the same, nothing is signed or committed.
+- Nothing is signed if a file that the list would name is missing from `store/` or differs, or if the list before does not parse or has a wrong signature.
+- The list is checked against `sumios.json` and with the public keys in the source before it goes to `main`.
+
+For a few minutes after a change to `sumios.json`, `main` still has the list before. A new version is not official until the new list is there. If the run fails, the old list stays until someone runs it again.
+
+A pull request that changes `sumios.json` does not bring a list, because only `main` signs. The tests check a list that is in the repository by itself: it parses, a key in the source signed it, and its number is not lower than that of any list committed before. `apps_list.py --published` does the same.
