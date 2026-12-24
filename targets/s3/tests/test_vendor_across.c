@@ -414,12 +414,14 @@ static void bus(void)
     /* CPU1 keeps it: CPU0 gives up after the time it gave. */
     memset(&vx_facts, 0, sizeof vx_facts);
     x.bus = CPU1;
+    x.depth = 2;
     slow = 1;
     uint32_t from = vk_port_cycles();
     CHECK(!vx_bus_try(24000));
     CHECK(vk_port_cycles() - from >= 24000);
     CHECK_EQ(vx_facts.missed, 1);
     vx_cpu1(false);                     /* a reset takes it from CPU1 */
+    CHECK_EQ(x.depth, 0);               /* or the next driver would not take it */
     CHECK(vx_bus_try(0));
     vx_cpu1(false);                     /* and not from CPU0 */
     CHECK_EQ(x.bus, CPU0);
