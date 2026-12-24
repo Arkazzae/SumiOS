@@ -1,6 +1,6 @@
 """Breaks one rule at a time in the parts around the closed Bluetooth controller:
 the rings between the CPUs, the adapter from our host to HCI, the table of
-functions and the start. A test has to fail for each. The rings also run under
+functions, the start, and what the system's task does with it. A test has to fail for each. The rings also run under
 the thread sanitizer, which sees an order of memory accesses that is missing
 even where this computer's CPU keeps it by itself.
 
@@ -107,6 +107,8 @@ MUTANTS = [
     ("packets from before the start", "hci.c", "    while (vh_pop(from, h->packet)) {}\n", ""),
     ("events from before the reset", "hci.c",
      "    if (!h->step && h->facts.state == VH_STARTING)\n        return true;            /* from before the reset */\n", ""),
+    ("too much power goes unseen", "hci.c", "if (h->facts.power > VENDOR_BLE_DBM)", "if (0)"),
+    ("another power is asked for", "bluetooth.c", "BA_POWER_0_DBM + VENDOR_BLE_DBM / BA_POWER_STEP", "BA_POWER_0_DBM + 3"),
     # Links
     ("a link that failed", "hci.c", "if (e->status || h->up ||", "if (h->up ||"),
     ("a link that we would lead", "hci.c", " || e->connected.role != 1)", ")"),
@@ -217,8 +219,7 @@ MUTANTS = [
     ("the bell wakes nobody", "bluetooth.c", "    vk_send(&work, NULL, VK_BACK, 0);\n", ""),
     ("the bell stays on after the end", "bluetooth.c", "    vo_port_interrupts(0, 1u << BELL_LINE);\n", ""),
     ("the last start's interrupts are still taken", "bluetooth.c", "    vb_osi_clear();                     /* the", "    /* the"),
-    ("keys stay in the ring to the controller", "bluetooth.c", "    memset(to_data, 0, sizeof to_data);\n", ""),
-    ("keys stay in the ring from the controller", "bluetooth.c", "    memset(from_data, 0, sizeof from_data);\n", ""),
+    ("the waiting task's stack counts", "bluetooth.c", "if (t.priority && t.free", "if (t.free"),
     # CPU0's limits
     ("no limit for the start and the stop", "watch.c", "    } else if (now - s.since > VW_LIMIT_MS) {\n        end(VW_LATE);\n", "    }\n    if (0) {\n"),
     ("the time counts before the state", "watch.c", "    if (vp_fault.kind) {", "    if (vw_facts.state != VW_ON && now - s.since > VW_LIMIT_MS) {\n        end(VW_LATE);\n    } else if (vp_fault.kind) {"),
@@ -232,8 +233,9 @@ MUTANTS = [
     ("the memory is wiped while the core writes", "watch.c", "    vp_stop();\n", "    vp_stop();\n    memset(s.memory, 0, s.size);\n    s.size = 0;\n"),
     ("the memory comes back with its keys", "watch.c", "    memset(s.memory, 0, s.size);\n", ""),
     ("the adapter keeps its keys", "watch.c", "    vh_end(s.adapter);\n", "    s.adapter->facts.state = VH_OFF;\n"),
-    ("the rings keep their keys", "watch.c", "    vb_open();                  /* wipes the rings */\n", ""),
-    ("the library's data stay as they were", "watch.c", "    vd_load();", "    ;"),
+    ("the library's data stay as they were", "watch.c", "    vd_load();\n    vw_facts.state = VW_OFF;", "    vw_facts.state = VW_OFF;"),
+    ("a start takes the data as they are", "watch.c", "    vd_load();                  /* not", "    /* not"),
+    ("the heap begins in the rings", "watch.c", "s.memory + s.taken, s.size - s.taken", "s.memory, s.size"),
     ("a second start takes over", "watch.c", "    if (vw_facts.state != VW_OFF)\n        return;\n    vh_end", "    vh_end"),
     ("asking again gives more time", "watch.c", "    if (vw_facts.state != VW_STARTING && vw_facts.state != VW_ON)\n        return;\n", ""),
     ("the time counts from the start", "watch.c", "    vw_facts.state = VW_STOPPING;\n    s.since = now;\n", "    vw_facts.state = VW_STOPPING;\n"),
@@ -243,16 +245,36 @@ MUTANTS = [
     ("nobody looks for what came", "watch.c", "return wait < VW_LOOK_MS ? wait : VW_LOOK_MS;", "return wait;"),
     ("a key stays in the adapter's queue", "hci.c", "    h->asked = h->up = false;\n    memset(h->queue, 0, sizeof h->queue);\n", "    h->asked = h->up = false;\n"),
     ("the closed adapter still takes calls", "hci.c", "    h->facts.state = VH_OFF;\n    h->queued = 0;", "    h->queued = 0;"),
-    ("the ROM's pointers stay", "data.c", "    {0x3fcefa14, 0x3fceffac, 0},\n", ""),
-    ("the ROM's older variables stay", "data.c", "    {0x3fcef180, 0x3fcef1a4, 0},\n", ""),
-    ("the ROM's options stay", "data.c", "    {0x3fcef958, 0x3fcefa14, 0x400577a8},\n", ""),
+    ("the ROM's pointers stay", "data.c", "    {0x3fcefa14, 0x3fceffac, 0},            /* .bss.interface.bluetooth */\n", ""),
+    ("the ROM's older variables stay", "data.c", "    {0x3fcef180, 0x3fcef1a4, 0},            /* .bss_btdm */\n", ""),
+    ("the ROM's options stay", "data.c", "    {0x3fcef958, 0x3fcefa14, 0x400577a8},   /* .data.interface.bluetooth */\n", ""),
     ("the ROM's options become zeros", "data.c", "rom[i].from ? WORD(rom[i].from + at) : 0", "0"),
     ("the ROM's last variable stays", "data.c", "at < rom[i].end - rom[i].to;", "at + 4 < rom[i].end - rom[i].to;"),
     ("the ROM's variables go into USB's", "data.c", "0x3fceffac, 0}", "0x3fceffb8, 0}"),
     ("closing waits for a packet", "bluetooth.c", "    closing = true;\n    vb_kick();", "    closing = true;"),
+    # Under the system's task
+    ("a gap of old bytes behind the adapter", "ble_radio.c", "memset(memory, 0, head);  ", "memset(memory, 0, sizeof *r.adapter);  "),
+    ("the adapter's keys come back with the memory", "ble_radio.c", "    vault_wipe(r.adapter, sizeof *r.adapter);\n", ""),
+    ("a failed start is asked again for ever", "ble_radio.c", "        ended();\n        return -1;\n", "        ended();\n        return 0;\n"),
+    ("no word about a cut", "ble_radio.c", "        note(VL_CUT, vw_facts.reason, vw_facts.during, vw_facts.step);\n", ""),
+    ("a broken controller goes unseen", "ble_radio.c", "return r.m && r.running && vw_facts.state == VW_OFF;", "return false;"),
+    ("nobody asks for the orderly stop", "ble_radio.c", "        vw_stop(now);\n", ""),
+    ("the cut is left out", "ble_radio.c", "        vw_cut();\n", ""),
+    ("what came waits for the next look", "ble_radio.c", "return r.m && vw_waits();", "return false;"),
+    ("the rest ends before the event", "ble_radio.c", ".interval * 5u / 4 + S3_BLE_REST", ".interval"),
+    ("a rest without a link", "ble_radio.c", " || !r.m->host.link.up)", ")"),
+    ("a rest as long as the other side likes", "ble_radio.c", "    if (ms > S3_BLE_REST_MOST)\n        ms = S3_BLE_REST_MOST;\n", ""),
+    ("nobody rests between two sectors", "../ble/system.c", "    s3_library_rest = s3_ble_radio_rest;\n", ""),
+    ("every end is a cut", "../ble/system.c", "    return s3_ble_radio_end(s.now);", "    return true;"),
+    ("the PHY is not given back", "../ble/system.c", "    s3_phy_give(S3_PHY_BLUETOOTH);\n", ""),
+    ("Wi-Fi in use is pushed out", "../ble/system.c", "    if (wifi_wanted())\n        return -1;\n", ""),
 ]
 
 KERNEL = ["kernel.c", "heap.c"]
+# The system's task over all of it, but for CPU1, as the Makefile builds it.
+SYSTEM = ["ble_radio.c", "watch.c", "log.c", "tell.c", "hci.c", "ring.c", "../radio/owner.c", "../scheduler.c", "../wifi/crypto.c",
+          *(f"../ble/{n}.c" for n in ("system", "host", "l2cap", "att", "gatt", "smp", "crypto", "p256")),
+          *(f"../crypto/{n}.c" for n in ("ec", "bn", "bn_soft"))]
 HOST = ["vendor_host.c"]
 # The test, the sources beside it, those it includes itself, and other files of the tests.
 TESTS = [("test_vendor_ring.c", ["ring.c"], [], [], MEMORY),
@@ -262,7 +284,15 @@ TESTS = [("test_vendor_ring.c", ["ring.c"], [], [], MEMORY),
          ("test_vendor_watch.c", ["watch.c", "hci.c", "ring.c"], [], ["hci_model.c"], MEMORY),
          ("test_vendor_radio.c", KERNEL, ["radio.c"], HOST, MEMORY),
          ("test_vendor_data.c", [], ["data.c"], [], MEMORY),
-         ("test_vendor_bluetooth.c", ["ring.c", *KERNEL], ["bluetooth.c"], HOST, MEMORY)]
+         ("test_vendor_bluetooth.c", ["ring.c", *KERNEL], ["bluetooth.c"], HOST, MEMORY),
+         ("test_vendor_ble.c", SYSTEM, [], ["hci_model.c"], MEMORY)]
+
+
+def switches(tree):
+    """What sources.sh gives the files of a product with Bluetooth."""
+    return ["-DS3_VENDOR_ON=1", "-DS3_VENDOR_BLE=1", "-DWIFI_SCAN_MAX=4", "-include", str(tree / "targets/s3/ble/on.h"),
+            *(f"-I{ROOT / p}" for p in ("sdk/include", "components/shell/include", "components/gfx/include",
+                                        "components/ui/include", "components/board/include"))]
 
 
 def failure(tree, changed=None):
@@ -273,7 +303,7 @@ def failure(tree, changed=None):
         name = test + (" with threads" if sanitizer is THREADS else "")
         out = tree / f"t{i}"
         built = subprocess.run(
-            [CC, *FLAGS, *sanitizer, "-I", str(tree), "-o", str(out),
+            [CC, *FLAGS, *sanitizer, "-I", str(tree), *(switches(tree) if sources is SYSTEM else []), "-o", str(out),
              *(str(tree / "targets/s3/tests" / s) for s in [test, *others]),
              *(str(tree / "targets/s3/vendor" / s) for s in sources), "-lpthread"],
             capture_output=True, text=True)
@@ -293,11 +323,12 @@ def copy(tree):
     (tree / "tests").mkdir(parents=True)
     shutil.copy(ROOT / "tests/test.h", tree / "tests")
     (tree / "bytes.h").write_text(BYTES)
-    for folder in ("vendor", "tests", "ble"):
-        (tree / "targets/s3" / folder).mkdir(parents=True)
+    whole = ("vendor", "ble", "radio", "crypto")
+    for folder in (".", "tests", "wifi", "usb", "radio/phy", "boot/catalog", *whole):
+        (tree / "targets/s3" / folder).mkdir(parents=True, exist_ok=True)
         for path in (ROOT / "targets/s3" / folder).glob("*"):
-            if path.suffix == ".h" or path.suffix == ".c" and (folder == "vendor" or "vendor" in path.name
-                                                              or path.name == "hci_model.c"):
+            if path.suffix == ".h" or path.suffix == ".c" and (folder in whole or "vendor" in path.name or path.name in
+                                                              ("hci_model.c", "scheduler.c", "crypto.c")):
                 shutil.copy(path, tree / "targets/s3" / folder)
 
 
