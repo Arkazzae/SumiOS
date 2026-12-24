@@ -71,6 +71,9 @@ static struct {
 #endif
     s3_wifi_radio_t inner, outer; /* the driver's calls, and with the owner around them */
     uint32_t now;
+#if S3_VENDOR_ON
+    uint32_t ran;                 /* the last turn */
+#endif
     uint8_t closed;               /* S3_WIFI_FOR_ bits */
     bool lent, dark, poke, tell, failed, busy, address;
 } s;
@@ -258,6 +261,7 @@ void s3_wifi_system_run(void *context, uint32_t now)
     s.now = now;
     s.poke = false;
 #if S3_VENDOR_ON
+    s.ran = now;
     uint32_t cuts = va_facts.cuts;
     if (!va_turn(now))
         s3_wifi_broken();
@@ -289,9 +293,12 @@ void s3_wifi_system_arm(s3_task_t *task, uint32_t now)
     if (s.poke)
         s3_arm(task, now, 0, 0);
 #if S3_VENDOR_ON
-    else if ((va_facts.state == VA_STARTING || va_facts.state == VA_STOPPING) &&
-             (!task->armed || (int32_t)(task->due - (now + VA_LOOK_MS)) > 0))
-        s3_arm(task, now, VA_LOOK_MS, 0);
+    else if (va_facts.state == VA_STARTING || va_facts.state == VA_STOPPING) {
+        /* Since the last turn, not from now on: every pass of the loop is here. */
+        uint32_t passed = now - s.ran, due = passed < VA_LOOK_MS ? VA_LOOK_MS - passed : 0;
+        if (!task->armed || (int32_t)(task->due - (now + due)) > 0)
+            s3_arm(task, now, due, 0);
+    }
 #endif
 }
 
