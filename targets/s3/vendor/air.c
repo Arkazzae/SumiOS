@@ -20,6 +20,8 @@ enum {
 enum { AUTH_EXPIRED = 2, ASSOC_EXPIRED = 4, TIMED_OUT = 39, NO_BEACON = 200, NONE_LEFT = 205 };
 
 va_facts_t va_facts;
+/* The rest of it is the library's own. */
+const wifi_config_t wifi_default_config = {.channels = 0x1fff, .backoff = 1000, .backoff_max = 32000, .attempts = 6};
 
 static struct {
     s3_wifi_radio_t *radio;

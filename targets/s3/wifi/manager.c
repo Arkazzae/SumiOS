@@ -65,7 +65,7 @@ enum {
 typedef struct {
     uint8_t channel : 4, security : 3;
 #if S3_VENDOR_ON
-    uint8_t strict : 1; /* It takes nothing but WPA3. */
+    uint8_t safe : 1; /* One of its access points has WPA3, not only the strongest. */
 #endif
 } about_t;
 
@@ -82,7 +82,9 @@ typedef struct {
     uint8_t loudest_security[WIFI_CHANNELS];
     bool complete; /* What the last search heard, to its end. */
 #if S3_VENDOR_ON
-    bool strict; /* `target` is joined with WPA3 or not at all. */
+    /* `target` is joined with WPA3 or not at all. As in our own station, WPA3
+     * goes before WPA2 at any strength, and is never given up for it. */
+    bool strict;
 #endif
 } block_t;
 enum { BLOCK = (sizeof(block_t) + ALIGN - 1) & ~(ALIGN - 1) };
@@ -108,7 +110,8 @@ static struct {
     bool joining, attached, asked, syncing, synced, was_tried, mixed, poke;
     bool dirty, changed, refused, unsaved;
 #if S3_VENDOR_ON
-    uint8_t strict;      /* Known networks that take nothing but WPA3. */
+    uint8_t safe;        /* Known networks that had WPA3 the last time, */
+    uint8_t strict;      /* and took nothing else. */
     uint8_t code, looked; /* For LINK_REFUSED, and the driver's word on a search: 1 cut short, 2 whole. */
 #endif
 } w;
@@ -168,13 +171,12 @@ static void load(known_t *k)
 }
 
 #if S3_VENDOR_ON
-/* The known networks that took nothing but WPA3 when they were joined last.
- * They are never tried with less, or anybody could offer less in their name.
- * The list itself keeps the release's bytes, so this lies beside it. */
-#define STRICT_KEY "wpa3"
+/* What WPA3 the known networks had when they were joined last. The list itself
+ * keeps the release's bytes, so this lies beside it. */
+#define SAFE_KEY "wpa3"
 typedef struct {
-    uint32_t mark[LINK_KNOWN_MAX]; /* 0 for a free place */
-} strict_t;
+    uint32_t mark[LINK_KNOWN_MAX]; /* 0 for a free place, the lowest bit: and took nothing else */
+} safe_t;
 
 /* FNV-1a. The names are the owner's, so nobody is there to make two alike. */
 static uint32_t mark(const link_name_t *name)
@@ -182,40 +184,43 @@ static uint32_t mark(const link_name_t *name)
     uint32_t h = 2166136261u;
     for (unsigned i = 0; i < name->len; ++i)
         h = (h ^ (uint8_t)name->bytes[i]) * 16777619u;
-    return h ? h : 1;
+    return h > 1 ? h & ~1u : 2;
 }
 
-static void strict_load(strict_t *s)
+static void safe_load(safe_t *s)
 {
-    if (s3_app_load(RADIO_ID, STRICT_KEY, s, sizeof *s) != sizeof *s)
+    if (s3_app_load(RADIO_ID, SAFE_KEY, s, sizeof *s) != sizeof *s)
         memset(s, 0, sizeof *s);
-    w.strict = 0;
+    w.safe = w.strict = 0;
     for (unsigned i = 0; i < LINK_KNOWN_MAX; ++i)
         for (unsigned j = 0; j < w.links->wifi.known_count; ++j)
-            w.strict |= (s->mark[i] == mark(&w.links->wifi.known[j])) << j;
+            if ((s->mark[i] & ~1u) == mark(&w.links->wifi.known[j])) {
+                w.safe |= 1u << j;
+                w.strict |= (s->mark[i] & 1) << j;
+            }
 }
 
 /* For the first of the known networks. Among as many places as networks there
  * is one for it: that of a network which has left the list is free. */
-static void strict_put(bool on)
+static void safe_put(bool safe, bool strict)
 {
-    strict_t s;
-    strict_load(&s);
-    if ((w.strict & 1) == on)
+    safe_t s;
+    safe_load(&s);
+    if ((w.safe & 1) == safe && (w.strict & 1) == strict)
         return;
     uint32_t first = mark(&w.links->wifi.known[0]);
+    int at = -1;
     for (unsigned i = 0; i < LINK_KNOWN_MAX; ++i) {
         bool used = false;
-        for (unsigned j = 0; j < w.links->wifi.known_count; ++j)
-            used |= s.mark[i] == mark(&w.links->wifi.known[j]);
-        if (on ? !used : s.mark[i] == first) {
-            s.mark[i] = on ? first : 0;
-            break;
-        }
+        for (unsigned j = 1; j < w.links->wifi.known_count; ++j)
+            used |= (s.mark[i] & ~1u) == mark(&w.links->wifi.known[j]);
+        if ((s.mark[i] & ~1u) == first || (at < 0 && !used))
+            at = (int)i;
     }
-    if (!s3_app_save(RADIO_ID, STRICT_KEY, &s, sizeof s))
+    s.mark[at] = safe ? first | strict : 0;
+    if (!s3_app_save(RADIO_ID, SAFE_KEY, &s, sizeof s))
         w.unsaved = true;
-    strict_load(&s);
+    safe_load(&s);
 }
 #endif
 
@@ -231,8 +236,10 @@ static void adopt(const known_t *k)
             w.secured |= 1u << i;
     }
 #if S3_VENDOR_ON
-    strict_t strict;
-    strict_load(&strict);
+    safe_t safe;
+    safe_load(&safe);
+    if (w.block)
+        w.block->sae = 0;
 #endif
     /* The places have moved. */
     w.skip = w.wrong = 0;
@@ -538,7 +545,9 @@ static bool try_known(unsigned i, uint16_t channels, unsigned attempts)
         return false;
     }
 #if S3_VENDOR_ON
-    w.block->strict = w.strict >> i & 1;
+    /* Never with less than it takes, or anybody could offer less in its name.
+     * Nor where a search has just heard WPA3, or before one has listened. */
+    w.block->strict = (w.strict | w.block->sae | (w.best < 0 && !w.probing ? w.safe : 0)) >> i & 1;
 #endif
     try(channels, attempts);
     return true;
@@ -622,13 +631,6 @@ static uint8_t security(const wifi_bss_t *b)
     return word;
 }
 
-#if S3_VENDOR_ON
-static bool strict(const wifi_bss_t *b)
-{
-    return b->rsn.akm_count == 1 && b->rsn.akm[0] == WIFI_SUITE_SAE;
-}
-#endif
-
 static uint8_t bars(int rssi)
 {
     return rssi >= -60 ? 3 : rssi >= -75 ? 2 : 1;
@@ -700,14 +702,18 @@ static void note(const wifi_bss_t *b, int rssi, unsigned channel)
                     i = j;
         }
     }
+#if S3_VENDOR_ON
+    bool safe = word == S3_WIFI_WPA3 || (heard[i] != STALE && same(&near[i].name, &n.name) && w.block->about[i].safe);
+#endif
     if (rssi > heard[i]) {
         near[i] = n;
         heard[i] = rssi;
         w.block->about[i] = (about_t){.channel = channel & 15, .security = word & 7};
-#if S3_VENDOR_ON
-        w.block->about[i].strict = strict(b);
-#endif
     }
+#if S3_VENDOR_ON
+    if (same(&near[i].name, &n.name))
+        w.block->about[i].safe = safe;
+#endif
 }
 
 #if S3_VENDOR_ON
@@ -886,7 +892,7 @@ static void joined(void)
     memcpy(n->bssid, b->bssid, 6);
     known_put(n, &n->name);
 #if S3_VENDOR_ON
-    strict_put(station()->only);
+    safe_put(station()->target.bss.security == WIFI_WPA3_SAE, station()->only);
 #endif
     drop_target();
     w.phase = PHASE_ONLINE;
@@ -1285,7 +1291,7 @@ static void ask_join(link_request_t *r)
     int i = place(&r->name);
     w.block->strict = !r->password[0] && i >= 0 && w.strict >> i & 1;
     for (i = 0; w.block->complete && i < w.links->wifi.near_count; ++i)
-        w.block->strict |= w.block->about[i].strict && same(&w.links->wifi.near[i].name, &r->name);
+        w.block->strict |= w.block->about[i].safe && same(&w.links->wifi.near[i].name, &r->name);
 #endif
     if (!r->password[0] && place(&r->name) >= 0 && known_get(&r->name, n))
         return;
