@@ -22,7 +22,9 @@ fi
 cc -std=c17 -O2 -Wall -Wextra -Werror $ssl -Itests "$src/chain.c" tests/tls_chain.c -lcrypto -o "$dest/chain"
 "$dest/chain" "$dest"
 "$python" -BS ../../tests/device/svc_store/keys.py "$dest"
+"$python" -B ../../tools/apps/build.py ../../apps/clock --out "$dest/apps"
 "$python" -BS "$src/fixtures.py" package "$dest"
+"$python" -B svc/summaries.py "$dest/store_summaries.h"
 "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dest/roots.c"
 flags="$common $freestanding -I. -Itls -Isvc/compat -I$dest -I../../sdk -I../../components/radio/include
        -I../../components/update/include -DS3_COLD_BOOT -DS3_MAPPED -DS3_BOOT_APPS -DSVC_TEST_TRUST
@@ -34,7 +36,8 @@ mkdir -p "$dest/obj"
 rm -f "$dest"/obj/*
 n=0
 for file in svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c svc/rules.c svc/download.c svc/trust.c \
-           svc/tasks.c svc/app_store.c svc/system_update.c fiber.c fiber_s3.S ip/core.c ip/tcp.c \
+           svc/tasks.c svc/app_store.c svc/system_update.c card/install.c card/apps.c boot/catalog/gate.c \
+           ../../components/system/src/library.c ../../components/system/src/catalog.c update/official.c fiber.c fiber_s3.S ip/core.c ip/tcp.c \
            ip/dhcp.c ip/dns.c ip/sntp.c ip/opencores.c tls/client.c tls/aead.c tls/cert.c tls/curve.c \
            tls/hash.c tls/rsa.c crypto/*.c "$dest/roots.c" boot/loader/sha256.c update/ota.c \
            update/auth.c update/p256.c ../../components/update/src/json.c \
@@ -42,7 +45,8 @@ for file in svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c 
     n=$((n + 1))
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
-program "$dest/primary" --cold --mapped $flags "$src/probe.c" flash.c scheduler.c idle.S memory.c \
+# The slot of the card is empty: the model of the emulator's sessions, pulled.
+program "$dest/primary" --cold --mapped $flags $files tests/card_model.c "$src/probe.c" flash.c scheduler.c idle.S memory.c \
     app_string.c "$dest"/obj/*.o -lm -T boot/rom.ld
 cp "$out/rescue/rescue.bin" "$dest/rescue.bin"
 sh boot/loader/build.sh "$dest/primary.bin" "$dest/rescue.bin" "$dest" --ota "$dest/key.h"

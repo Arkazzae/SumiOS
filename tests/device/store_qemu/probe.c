@@ -7,28 +7,32 @@
  * build too. This image and its loader trust it as SUMIOS_TEST_KEY, and no
  * other build does.
  *
- * On A, the factory slot, it installs Level from the runner's index into
- * the apps partition, then looks for an update and installs it
+ * On A, the factory slot, it takes the runner's signed list, installs Clock
+ * from the index into the apps partition, removes it and installs it again.
+ * No card is in. Then it looks for an update and installs it
  * into B. The runner resets the emulated flash and checks what the loader
  * starts next. On B, on trial, it reports and confirms itself. */
 #include <string.h>
 #include "boot/uart.h"
 #include "boot/loader/trial.h"
 #include "card/apps.h"
+#include "tests/card_model.h"
+#include "boot/mapper.h"
 #include "flash.h"
 #include "clock.h"
 #include "fiber.h"
 #include "scheduler.h"
 #include "ip/opencores.h"
 #include "svc/app_store.h"
+#include "svc/settings.h"
 #include "svc/net.h"
 #include "svc/svc.h"
 #include "svc/system.h"
 #include "svc/system_update.h"
 #include "svc/tasks.h"
+#include "update/official.h"
 #include "update/ota.h"
 #include "ca.h"
-#include "pins.h"
 
 #define REG(a) (*(volatile uint32_t *)(uintptr_t)(a))
 #define ROUTER (10u << 24 | 2u << 8 | 2u)
@@ -119,52 +123,31 @@ static bool fail(const char *why)
 
 /* ---- The board's part of the Store ---------------------------------------- */
 
-enum { LEVEL, SNAKE, APPS };
-static const char *const names[APPS] = {[LEVEL] = "level", [SNAKE] = "snake"};
-static const image_t images[APPS] = {[LEVEL] = TEST_PIN};
-static _Alignas(4) uint8_t page[8192];
+static _Alignas(16) uint8_t state_of_library[S3_APPS_STATE], room[SVC_STORE_ROOM];
 
-/* Each app has a page of the apps partition here. */
-static uint32_t place(unsigned i)
+/* As app_host.c: never the board's own memory on a fiber. */
+static void *memory(void)
 {
-    return i * OS_APP_PAGE;
+    return s3_fiber_self() ? NULL : state_of_library;
 }
 
-static const image_t *pin(unsigned i)
-{
-    return i < APPS && images[i].size ? &images[i] : NULL;
-}
-
-static bool present(unsigned i)
-{
-    uint32_t word;
-    return i < APPS && s3_library_read(place(i), &word, 4) && word != UINT32_MAX;
-}
-
-static uint8_t *buffer(unsigned size)
-{
-    return size <= sizeof page ? page : NULL;
-}
-
-static bool stage(unsigned i, const uint8_t *bytes)
-{
-    if (!pin(i))
-        return false;
-    for (uint32_t at = 0; at < images[i].size; at += S3_PAGE) {
-        uint32_t back[S3_PAGE / 4], n = images[i].size - at;
-        n = n < S3_PAGE ? n : S3_PAGE;
-        if ((!(at % S3_SECTOR) && !s3_library_erase(place(i) + at)) ||
-            !s3_library_program(place(i) + at, bytes + at, n) ||
-            !s3_library_read(place(i) + at, back, n) || memcmp(back, bytes + at, n))
-            return false;
-    }
-    return true;
-}
-
-static const svc_store_board_t store_board = {
-    .names = names, .count = APPS, .pin = pin, .present = present,
-    .buffer = buffer, .stage = stage,
+static const s3_apps_board_t library = {
+    .flash = {(const uint8_t *)S3_LIBRARY_VIEW, S3_LIBRARY_PAGES, s3_library_read, s3_library_program,
+              s3_library_erase},
+    .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .memory = memory,
 };
+
+/* The card's timeouts follow the ROM's clock. */
+unsigned s3_ticks_us;
+bool model_sector(uint32_t lba, uint8_t out[512]) { (void)lba, (void)out; return false; }
+
+int network_ready(void);
+int network_ready(void) { return svc_net_online() ? 0 : OS_OFFLINE; }
+bool os_time(os_time_t *t) { (void)t; return false; }
+const char *os_language(void) { return "en"; }
+bool settings_forget(const char *id, const os_package_t *p) { (void)id, (void)p; return true; }
+void settings_gone(const char *id) { (void)id; }
+bool settings_files(const char *id, const os_package_t *p) { (void)id, (void)p; return false; }
 
 static const svc_update_board_t update_board = {
     .io = &s3_slot_io, .running = OTA_RUNNING, .built = STORE_QEMU_BUILT,
@@ -217,39 +200,80 @@ static bool network(void)
     return true;
 }
 
+/* The app's place on the page. */
+static int offer(const link_store_t *f, const char *id)
+{
+    for (unsigned i = 0; f->apps && i < f->count; ++i)
+        if (!strcmp(f->apps[i].id, id))
+            return (int)i;
+    return -1;
+}
+
+static bool installed(void)
+{
+    unsigned page = 0;
+    const os_package_t *p = s3_apps_next(&page);
+    return p && !strcmp(p->id, "clock") && s3_apps_genuine(p) && s3_apps_find("clock") >= 0;
+}
+
+static bool install(link_store_t *f)
+{
+    uint32_t start = now();
+    int i = offer(f, "clock");
+    if (i < 0)
+        return fail("!store-offer\n");
+    svc_store_install((unsigned)i, f->token);
+    if (!until(svc_store_busy, true, WAIT))
+        return fail("!store-install\n");
+    svc_store_facts(f);
+    line_t l = {0};
+    put(&l, "@store-done");
+    number(&l, f->state);
+    number(&l, f->why);
+    number(&l, f->done);
+    number(&l, installed());
+    number(&l, now() - start);
+    peak(&l);
+    say(&l);
+    return f->state == LINK_STORE_DONE;
+}
+
 static bool store(void)
 {
     link_store_t f = {0};
     uint32_t start = now();
-    if (!svc_store_look(NULL) || !until(svc_store_busy, true, WAIT))
+    svc_store_look(room, "en", 0, true);
+    if (!until(svc_store_busy, true, WAIT))
         return fail("!store-look\n");
     svc_store_facts(&f);
     line_t l = {0};
+    int clock = offer(&f, "clock"), later = offer(&f, "later");
     put(&l, "@store-ready");
     number(&l, f.state);
     number(&l, f.total);
     number(&l, f.count);
-    const svc_store_offer_t *o = svc_store_offer(LEVEL);
-    number(&l, o ? o->state : -1);
-    o = svc_store_offer(SNAKE);
-    number(&l, o ? o->state : -1);
+    number(&l, clock < 0 ? -1 : f.apps[clock].state);
+    number(&l, later < 0 ? -1 : f.apps[later].state);
     number(&l, now() - start);
     peak(&l);
     say(&l);
-    start = now();
-    if (!svc_store_install(LEVEL, f.token) || !until(svc_store_busy, true, WAIT))
-        return fail("!store-install\n");
+    if (!install(&f))
+        return false;
+    clock = offer(&f, "clock");
+    if (clock < 0)
+        return fail("!store-offer\n");
+    svc_store_remove((unsigned)clock, f.token);
+    if (!until(svc_store_busy, true, WAIT))
+        return fail("!store-remove\n");
     svc_store_facts(&f);
     l = (line_t){0};
-    put(&l, "@store-done");
+    put(&l, "@store-removed");
     number(&l, f.state);
-    number(&l, f.why);
-    number(&l, f.done);
-    number(&l, present(LEVEL));
-    number(&l, now() - start);
-    peak(&l);
+    number(&l, installed());
     say(&l);
-    return f.state == LINK_STORE_DONE;
+    if (!install(&f))
+        return false;
+    return svc_store_close() || fail("!store-close\n");
 }
 
 static bool update(void)
@@ -334,7 +358,9 @@ void probe(void)
     static const uint8_t seed[32] = "SumiOS QEMU store test seed";
     svc_net_start(seed, set_time, now());
     svc_trust_test_ca(test_ca, sizeof test_ca);
-    svc_store_bind(&store_board);
+    model.disconnected = true;
+    map_flash_pages(S3_LIBRARY_ENTRY, S3_APPS, S3_LIBRARY_PAGES);
+    s3_apps_start(&library, 1000);
     svc_update_bind(&update_board);
     if (network() && store() && update())
         emit("@probe-done\n");

@@ -1,6 +1,6 @@
 """Fixtures for the QEMU store and update test, signed with the per-build key.
 
-    fixtures.py package DIR   a test package for Level and its pin, pins.h
+    fixtures.py package DIR   the source's index and signed list for DIR/apps
     fixtures.py update DIR    the signed update files for DIR/primary.bin
 
 The key is DIR/key.pem from tests/device/svc_store/keys.py. Only the test
@@ -10,7 +10,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import struct
 import subprocess
 import sys
 import time
@@ -18,11 +17,13 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools/release"))
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tools/apps"))
+from apps_list import render
+from build import HEADER
 from native import describe
 from public_keys import source_keys
 
-PACKAGE_SIZE = 8192
-PACKAGE_VERSION = "1.0.0"
+APP = "clock"
 BOARD = "cardputer-adv-s3"
 HOST = "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
 
@@ -42,25 +43,33 @@ def sign(key, message):
     return result
 
 
+def listed(ident, version, data):
+    return ("app", ident, version, len(data), hashlib.sha256(data).hexdigest())
+
+
 def package(out):
-    body = bytearray((i * 13 + 5) & 255 for i in range(PACKAGE_SIZE))
-    # os_package_t: magic, format, header, size, crc, api, needs, app, icon,
-    # code, code_end, id, name, version.
-    head = struct.pack("<IHHIIHHIIII16s32s16s", 0x50504143, 1, 100, PACKAGE_SIZE, 0, 4, 0, 0, 0,
-                       0, 0, b"level", b"Level", PACKAGE_VERSION.encode())
-    body[:len(head)] = head
-    (out / "level.app").write_bytes(body)
-    digest = hashlib.sha256(body).digest()
-    words = ", ".join(f"0x{v:08x}" for v in struct.unpack(">8I", digest))
-    (out / "pins.h").write_text(f"#define TEST_PIN {{{PACKAGE_SIZE}, {{{words}}}}}\n")
-    version = {"version": PACKAGE_VERSION, "api": 4, "size": PACKAGE_SIZE,
-               "sha256": digest.hex(), "file": f"store/level/{PACKAGE_VERSION}.app", "icon": []}
+    """What the source has: the app, one for a newer system, and two that the
+    signed list and the index do not agree on."""
+    raw = (out / f"apps/{APP}.app").read_bytes()
+    version = HEADER.unpack_from(raw)[13].rstrip(b"\0").decode()
+    later = bytearray(raw)
+    later[-1] ^= 1
+    entry = {"version": version, "api": 4, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
+             "file": f"store/{APP}/{version}.app", "icon": []}
+    newer = dict(entry, api=5, sha256=hashlib.sha256(later).hexdigest(), file="store/later/1.0.0.app")
     index = {"format": 1, "name": "QEMU test", "apps": [
-        {"id": "level", "name": "Level", "versions": [version]},
-        {"id": "snake", "name": "Snake", "versions": [dict(version, sha256="0" * 64)]},
-        {"id": "other", "name": "Other", "versions": [version]},
+        {"id": APP, "name": APP.title(), "versions": [entry]},
+        {"id": "later", "name": "Later", "versions": [newer]},
+        {"id": "other", "name": "Other", "versions": [dict(entry, sha256="0" * 64)]},
+        {"id": "unlisted", "name": "Unlisted", "versions": [entry]},
     ]}
     (out / "sumios.json").write_bytes(json.dumps(index).encode())
+    names = render([listed(APP, version, raw), listed("later", version, bytes(later)),
+                    listed("other", version, b"other")], 7)
+    (out / "sumios-apps.list").write_bytes(names)
+    (out / "sumios-apps.list.sig").write_bytes(
+        bytes([1, len(source_keys())]) + sign(out / "key.pem", names))
+    (out / "app.txt").write_text(f"{APP} {version}\n")
 
 
 def newer(version):

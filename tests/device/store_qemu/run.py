@@ -9,7 +9,9 @@ is made for each build too. Nothing leaves the machine.
 
 Disks persist between boots, so the loader sees what the services wrote:
 
-1. A fresh disk: Level installs into the apps partition, the update
+1. A fresh disk: the signed list comes in, and only what it and the index
+   agree on is offered. Clock installs into the apps partition, goes and
+   installs again. The update
    is found, written into B and chosen. Boot it again: the loader starts B
    on trial and the image confirms itself. Once more: B is stable.
 2. The same written disk, but the trial is cut off before the image
@@ -50,7 +52,7 @@ OTA_A, OTA_B = 0x20000, 0x2c0000
 META_B = 0xa000
 TRIED, ACCEPTED = 256, 512
 MARK = b"MOCS"
-LEVEL = 0x530000  # The first page of the apps partition, see probe.c.
+APPS = 0x530000  # The first page of the apps partition, where the only app goes.
 PAGE = 0x10000
 
 
@@ -69,9 +71,12 @@ class Https(threading.Thread):
         self.server.listen(4)
         self.port = self.server.getsockname()[1]
         version = "test" if "-" in (ROOT / "version.txt").read_text() else "stable"
+        app, number = (BUILD / "app.txt").read_text().split()
         self.routes = {
+            SOURCE + "updates/sumios-apps.list": (BUILD / "sumios-apps.list").read_bytes(),
+            SOURCE + "updates/sumios-apps.list.sig": (BUILD / "sumios-apps.list.sig").read_bytes(),
             SOURCE + "sumios.json": (BUILD / "sumios.json").read_bytes(),
-            SOURCE + "store/level/1.0.0.app": (BUILD / "level.app").read_bytes(),
+            SOURCE + f"store/{app}/{number}.app": (BUILD / f"apps/{app}.app").read_bytes(),
             SOURCE + f"updates/s3-{version}.json": (BUILD / f"{image}.json").read_bytes(),
             SOURCE + f"updates/s3-{version}.json.sig": (BUILD / f"{image}.json.sig").read_bytes(),
             SOURCE + "updates/next.s3u": (BUILD / f"{image}.s3u").read_bytes(),
@@ -213,11 +218,13 @@ def main():
     timeout = int(os.environ.get("S3_QEMU_TIMEOUT", "60"))
     running = (ROOT / "version.txt").read_text().strip()
     next_version = (BUILD / "next.txt").read_text().strip()
-    package = (BUILD / "level.app").read_bytes()
+    package = (BUILD / "apps/clock.app").read_bytes()
+    if len(package) > PAGE:
+        raise RuntimeError("Expected an app of one page")
     good = (BUILD / "good.s3u").read_bytes()
     fresh = compose(LAYOUT, *programs(BUILD))
-    if fresh[LEVEL:LEVEL + PAGE] != b"\xff" * PAGE or fresh[META_B:META_B + 4096] != b"\xff" * 4096:
-        raise RuntimeError("Expected a blank page for Level and B metadata")
+    if fresh[APPS:APPS + PAGE] != b"\xff" * PAGE or fresh[META_B:META_B + 4096] != b"\xff" * 4096:
+        raise RuntimeError("Expected a blank page for the app and B metadata")
 
     with tempfile.TemporaryDirectory(prefix="sumi-store-") as work:
         root = Path(work)
@@ -229,7 +236,7 @@ def main():
             done = "@update-done"
             found, times = boot(qemu, disk, [
                 "S3:primary", f"@ota-running a factory {running}", "@svc-online", "@store-ready",
-                "@store-done", "@update-found", done, *(["@p256", "@probe-done"] if image == "good" else [])],
+                "@store-done", "@store-removed", "@store-done", "@update-found", done, *(["@p256", "@probe-done"] if image == "good" else [])],
                 net, timeout)
             net.check()
             return disk, found, net
@@ -237,20 +244,23 @@ def main():
         # 1. Store and a good update, then the loader's view of them.
         disk, found, net = online("good", "good")
         ready, done = fields(found[4]), fields(found[5])
-        if ready[:5] != ["5", "3", "2", "0", "3"]:
+        if ready[:5] != ["5", "2", "2", "0", "3"]:
             raise RuntimeError(f"Unexpected store list {found[4]}")
-        if done[:4] != ["8", "0", str(len(package)), "1"]:
-            raise RuntimeError(f"Unexpected store install {found[5]}")
-        offered, written = fields(found[6]), fields(found[7])
+        for line in (found[5], found[7]):
+            if fields(line)[:4] != ["8", "0", str(len(package)), "1"]:
+                raise RuntimeError(f"Unexpected store install {line}")
+        if fields(found[6]) != ["8", "0"]:
+            raise RuntimeError(f"Unexpected store removal {found[6]}")
+        offered, written = fields(found[8]), fields(found[9])
         if offered[:2] != ["3", next_version]:
-            raise RuntimeError(f"Unexpected update look {found[6]}")
+            raise RuntimeError(f"Unexpected update look {found[8]}")
         if written[:3] != ["5", "0", "100"]:
-            raise RuntimeError(f"Unexpected update install {found[7]}")
-        if fields(found[8])[0] != "1":
+            raise RuntimeError(f"Unexpected update install {found[9]}")
+        if fields(found[10])[0] != "1":
             raise RuntimeError("The written header does not authorize")
         flash = disk.read_bytes()
-        if flash[LEVEL:LEVEL + PAGE] != package.ljust(PAGE, b"\xff"):
-            raise RuntimeError("Level is not alone in its page")
+        if flash[APPS:APPS + PAGE] != package.ljust(PAGE, b"\xff"):
+            raise RuntimeError("Clock is not alone in its page")
         if flash[META_B:META_B + 256] != good[:256] or flash[OTA_B:OTA_B + len(good) - 256] != good[256:]:
             raise RuntimeError("Slot B does not hold the update")
         if flash[META_B + TRIED:META_B + TRIED + 4] != b"\xff" * 4:
@@ -258,10 +268,10 @@ def main():
         if net.https.notified < len(net.https.asked):
             raise RuntimeError("A request ended without close_notify")
         written_disk = flash
-        print(f"store_qemu Level {len(package)} bytes into flash in {ready[5]} + {done[4]} guest ms; "
+        print(f"store_qemu Clock {len(package)} bytes into flash in {ready[5]} + {done[4]} guest ms; "
               f"requests {', '.join(net.https.asked)}")
         print(f"store_qemu update {running} -> {next_version}: {len(good)} bytes into B in {written[3]} guest ms, "
-              f"header P-256 check {fields(found[8])[1]} guest ms without a park")
+              f"header P-256 check {fields(found[10])[1]} guest ms without a park")
         print(f"store_qemu fiber peaks: store look {ready[6]}, install {done[5]}, update look {offered[3]}, "
               f"install {written[4]} of {written[5]} bytes")
 
@@ -285,9 +295,9 @@ def main():
 
         # 3. A bad image under a valid header: refused, A keeps booting.
         disk, found, net = online("bad", "bad")
-        refused = fields(found[7])
+        refused = fields(found[9])
         if refused[:2] != ["6", "3"]:
-            raise RuntimeError(f"Expected a damaged update, got {found[7]}")
+            raise RuntimeError(f"Expected a damaged update, got {found[9]}")
         flash = disk.read_bytes()
         if flash[META_B:META_B + 4096] != b"\xff" * 4096:
             raise RuntimeError("A refused image left slot metadata")
