@@ -106,6 +106,19 @@ class Check(unittest.TestCase):
         self.assertEqual(len(quiet.product({"wifi_mac_start"}, True)), 1)
         self.assertEqual(quiet.product({"vp_start", "esp_wifi_init_internal"}, True), [])
 
+    def test_switch(self):
+        """Wherever a build would find it on, and in the Makefile beside its host test too."""
+        test = quiet.HOST_TESTS[0].encode()
+        for name in ("Makefile", "targets/s3/sources.sh", "targets/s3/vendor/on.h", ".github/workflows/ci.yml"):
+            for line in (b"S3_VENDOR_ON=1 sh build.sh", b"export S3_VENDOR_ON := 1", b"S3_VENDOR_ON ?= 1", b"-DS3_VENDOR_ON=1",
+                         b"#define S3_VENDOR_ON 1", b"vendor_on=${S3_VENDOR_ON:-1}"):
+                self.assertTrue(quiet.sets(name, line), (name, line))
+                self.assertTrue(quiet.sets(name, test + b"x.c\n" + line), (name, line))
+            self.assertFalse(quiet.sets(name, b"#define S3_VENDOR_ON 0\nS3_VENDOR_ON=$(on) sh build.sh"))
+        self.assertFalse(quiet.sets("Makefile", test + b"x.c"))
+        self.assertTrue(quiet.sets("Makefile", test + b"x.c\n" + test + b"y.c"))
+        self.assertTrue(quiet.sets("targets/s3/sources.sh", test))
+
     def test_tree(self):
         self.assertEqual(quiet.main([]), 0)
 

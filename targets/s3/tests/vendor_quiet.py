@@ -45,7 +45,10 @@ THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", 
           "coex_core_init", "esp_supplicant_init", "wpa_sm_rx_eapol", "wpa_register"}
 # These look at the switch, or test on the host what the system does with it on.
 MAY_SET = {f"targets/s3/tests/{n}" for n in ("vendor_quiet.py", "test_vendor_quiet.py", "test_vendor_across.c",
-                                             "test_vendor_adc.c", "vendor_path_reg.h")} | {"targets/s3/vendor/build.sh"}
+                                             "test_vendor_adc.c", "vendor_path_reg.h", "wifi_quiet.py")} | {
+    "targets/s3/vendor/build.sh", "targets/s3/vendor/README.md"}
+# The Makefile builds a host test with it. Each of these once, and nowhere else.
+HOST_TESTS = ("\t$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -I$(BUILD)/vendor_texts ",)
 # Ours: the MAC, the PHY, what joins them, and sending.
 RADIO = {"wifi_mac_start", "phy_tune", "rxcal_dc", "s3_radio_init", "wifi_tx_start"}
 STARTS = "hal_mac_txq_enable"
@@ -157,6 +160,16 @@ def switched(*flags):
     return None if done.returncode else int(m[1])
 
 
+def sets(name, data):
+    """The file turns the switch on for a build."""
+    if name in MAY_SET:
+        return False
+    if name == "Makefile":
+        for line in HOST_TESTS:
+            data = data.replace(line.encode(), b"", 1)
+    return bool(re.search(rb"S3_VENDOR_ON( *[:?+]?= *| +|:-)1\b", data))
+
+
 def tree():
     wrong = []
     if switched() != 0 or f"#define {SWITCH} 0\n" not in (VENDOR / "on.h").read_text():
@@ -175,7 +188,7 @@ def tree():
         data = path.read_bytes()
         if data.startswith((b"!<arch>\n", b"\x7fELF")):
             wrong.append(f"{name} is a library or an object: they are fetched, never stored")
-        if name not in MAY_SET and re.search(rb"S3_VENDOR_ON[ =]+1\b", data):
+        if sets(name, data):
             wrong.append(f"{name} sets the switch")
     return wrong
 
