@@ -25,7 +25,7 @@ theirs="$freestanding -std=c17 -Os -Wall -Wno-enum-compare -ffunction-sections -
 "$cc" $theirs -Wextra -Werror -I"$dir/ble" -c vendor/ble_abi_check.c -o "$dir/ble/abi_check.o"
 "$cc" $theirs -c "$from/src/phy_init_data.c" -o "$dir/ble/phy_init_data.o"
 
-ours="$freestanding $common -std=c17 -DS3_BOOT_APPS ${S3_VENDOR_FLAGS:-}"
+ours="$freestanding $common -std=c17 -DS3_BOOT_APPS -DS3_VENDOR_BLE ${S3_VENDOR_FLAGS:-}"
 objects="$dir/ble/phy_init_data.o"
 mute=vendor/ble_mute.c wrap=,--wrap=r_sch_prog_push speaks=
 [ "${S3_VENDOR_SPEAKS:-0}" = 0 ] || mute='' wrap='' speaks=speaks
