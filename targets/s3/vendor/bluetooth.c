@@ -4,6 +4,7 @@
 #include "kernel.h"
 #include "osi.h"
 #include "port_s3.h"
+#include "power.h"
 #include "radio.h"
 #include <string.h>
 
@@ -22,24 +23,23 @@ enum {
 };
 
 _Static_assert(VP_LINES >> BELL_LINE & 1, "the port has a use for it");
+_Static_assert(VENDOR_BLE_DBM % BA_POWER_STEP == 0 && VENDOR_BLE_DBM >= 0 && VENDOR_BLE_DBM <= 9, "a level that is allowed");
 
 vb_facts_t vb_facts;
 vh_ring_t vb_to, vb_from;
-static uint8_t to_data[VB_RING], from_data[VB_RING];
 static vk_queue_t work;
 static volatile bool closing;
 
 /* ---- CPU0 */
 
-void vb_open(void)
+size_t vb_open(uint8_t *memory)
 {
-    memset(to_data, 0, sizeof to_data);
-    memset(from_data, 0, sizeof from_data);
-    vh_ring_init(&vb_to, to_data, sizeof to_data);
-    vh_ring_init(&vb_from, from_data, sizeof from_data);
+    vh_ring_init(&vb_to, memory, VB_RING);
+    vh_ring_init(&vb_from, memory + VB_RING, VB_RING);
     vk_queue_init(&work, NULL, 0, 1, 0);
     closing = false;
     vb_facts = (vb_facts_t){.state = VB_STARTING};
+    return 2 * VB_RING;
 }
 
 void vb_kick(void) { REG(BELL) = 1; }
@@ -69,16 +69,30 @@ static int receive(uint8_t *data, uint16_t size)
     return 0;
 }
 
+/* The heap and the kernel answer on this CPU only. */
+static void count(void)
+{
+    vk_heap_facts_t h;
+    vk_facts_t k;
+    vk_heap_facts(&h);
+    vk_facts(&k);
+    vb_facts.free = h.size - h.used;
+    vb_facts.least = h.size - h.peak;
+    vb_facts.refused = h.refused;
+    vb_facts.stack = k.least_free;
+}
+
 static void run(void)
 {
-    static uint8_t packet[VH_PACKET];   /* the library copies it */
+    uint8_t packet[VH_PACKET];          /* the library copies it */
     vo_port_handler(BELL_LINE, bell, NULL);
     vo_port_route(BELL_SOURCE, BELL_LINE);
     vo_port_interrupts(1u << BELL_LINE, 0);
     while (!closing) {
         for (unsigned n; !closing && (n = vh_pop(&vb_to, packet));)
             API_vhci_host_send_packet(packet, (uint16_t)n);
-        vk_receive(&work, NULL, VK_FOREVER);
+        if (!vk_receive(&work, NULL, VB_COUNT_MS))
+            count();
     }
     vo_port_interrupts(0, 1u << BELL_LINE);
 }
@@ -103,7 +117,7 @@ static const ba_config_t CONFIG = {
     .bluetooth_mode = BA_MODE_BLE,
     .ble_max_act = 2,                   /* 6: we have one link and one advertiser */
     .hci_tl_type = BA_HCI_CALLS,
-    .txpwr_dft = BA_POWER_9_DBM,
+    .txpwr_dft = BA_POWER_0_DBM + VENDOR_BLE_DBM / BA_POWER_STEP,
     .cfg_mask = 1,
     .ble_adv_dup_filt_max = 1,          /* 30, and the next two 100: for scanning */
     .normal_adv_size = 10,
@@ -181,6 +195,7 @@ void vb_task(void *unused)
 {
     (void)unused;
     bool good = start();
+    count();
     if (good) {
         vb_facts.state = VB_ON;
         run();

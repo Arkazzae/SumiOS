@@ -16,6 +16,7 @@ typedef struct {
     uint8_t credits;            /* Num_HCI_Command_Packets in every answer (1) */
     uint16_t acl_size;          /* (251) */
     uint8_t acl_count;          /* (4) */
+    int8_t power;               /* dBm, of the advertiser (6) */
     uint8_t commands[64];       /* Supported_Commands (all that it knows) */
     bool played;                /* the test keeps the state itself: nothing is refused for it */
     /* Faults. */

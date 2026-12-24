@@ -32,4 +32,6 @@ bool vh_push(vh_ring_t *r, const void *a, unsigned na, const void *b, unsigned n
 /* The size of the next packet, 0 without one. Its bytes in the ring are
  * cleared: some of them are keys. */
 unsigned vh_pop(vh_ring_t *r, uint8_t to[VH_PACKET]);
-uint32_t vh_refused(const vh_ring_t *r);                /* for the side that pops */
+/* For the side that pops. */
+bool vh_waiting(const vh_ring_t *r);
+uint32_t vh_refused(const vh_ring_t *r);

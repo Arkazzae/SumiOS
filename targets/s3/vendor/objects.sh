@@ -36,6 +36,8 @@ vendor_objects() (
 )
 
 # The ROM's names that the libraries use, and the libraries. radio.c wraps the
-# one function that opens and closes the transmitter.
+# one function that opens and closes the transmitter, ble_parts.c the messages.
 vendor_link="-T $vendor_from/ld/esp32s3.rom.ld -T $vendor_from/ld/esp32s3.rom.api.ld -Wl,--wrap=force_txrx_off
  -L$vendor_from/lib -Wl,--start-group -lnet80211 -lpp -lcore -lphy -lgcc -Wl,--end-group"
+# Bluetooth's behind them.
+vendor_link_ble="-Wl,--wrap=ets_printf,--start-group -lbtdm_app_flash -lbtbb -lphy -lgcc -Wl,--end-group"

@@ -17,7 +17,8 @@
 6. Nothing in the tree turns the switch on except on.h and host tests, and
    the driver's receive side is set up word for word as in scan.c.
 7. on.h, the product's one switch, is off. It turns on all the parts or
-   none, and refuses a build for the chip with only some of them. Without
+   none, and refuses a build for the chip with only some of them. The closed
+   drivers' switch, vendor/on.h, gets the host and none of our radio. Without
    it sources.sh compiles no file of this folder and adds no flag, and the
    files of the system that know the interrupt have no word of it left.
 8. guard.c takes Bluetooth off the air first in both s3_fault and
@@ -55,6 +56,8 @@ MAY_NAME = {"targets/s3/ble/on.h", "targets/s3/ble/board.c", "targets/s3/ble/boa
             "targets/s3/tests/ble_tx_mutants.py", "targets/s3/tests/ble_core.h", "targets/s3/tests/ble_core.c",
             "targets/s3/tests/ble_registers.c", "targets/s3/tests/ble_registers.h", "targets/s3/tests/ble_bridge.c"}
 TEST = ROOT / "targets/s3/tests/test_ble_core.c"
+# What works on any controller.
+HOST = {"host", "l2cap", "att", "gatt", "smp", "crypto", "p256", "native", "system", "words"}
 # A compiler may turn plain C into a call of any of these.
 MAY_NEED = {"memcmp", "memcpy", "memmove", "memset"}
 CORE_CALLS = {f"ble_core_{x}" for x in ("start", "listen", "poll", "stop")}
@@ -271,6 +274,10 @@ def product():
     for flags in ([], [chip], [chip, f"-D{PRODUCT}=0"]):
         assert switched(cc, *flags) == set(), flags
     assert switched(cc, chip, f"-D{PRODUCT}=1") == PARTS
+    # The closed drivers have the task and the rows, and nothing that transmits.
+    assert switched(cc, chip, "-DS3_VENDOR_ON=1") == {"S3_BLE", "S3_BLE_SHOWN"}
+    for part in (SWITCH, "BLE_TRANSMIT"):
+        assert switched(cc, chip, "-DS3_VENDOR_ON=1", f"-D{part}=1") is None, f"{part} passes beside the closed drivers"
     for part in PARTS:
         assert switched(cc, chip, f"-D{part}=1") is None, f"{part} alone passes in a build for the chip"
     for part in (SWITCH, "BLE_TRANSMIT"):
@@ -291,7 +298,11 @@ def product():
     choice = re.search(r"^ble_flags=\nble_files=\nble_again=\ncase \$ble_on in\n    0\) ;;\n    1\)\n(.*?);;\n",
                        script, re.S | re.M)
     assert choice, "sources.sh: Bluetooth is not empty without the switch"
-    rest = script.replace(choice[0], "")
+    # The closed controller has a radio of its own, and none of ours comes with it.
+    closed = re.search(r'^if \[ "\$vendor_on" = 1 \]; then\n    ble_flags="-include ble/on.h"\n.*?^fi\n', script,
+                       re.S | re.M)
+    assert closed and set(re.findall(r"ble/(\w+)\.c", closed[0])) == HOST, "sources.sh: more than the host"
+    rest = script.replace(choice[0], "").replace(closed[0], "")
     # Only the line that reads the switch names this folder elsewhere.
     assert re.findall(r"ble/[a-z0-9_]+\.[chS]", rest) == ["ble/on.h", "ble/on.h"], "sources.sh compiles without the switch"
     for path in sorted(p for p in ROOT.rglob("*") if p.is_file() and not p.is_symlink()):

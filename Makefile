@@ -75,7 +75,7 @@ TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/t
 TESTS   += $(BUILD)/test_s3_vendor_across $(BUILD)/test_s3_vendor_adc
 TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_hci $(BUILD)/test_s3_vendor_ble_osi
 TESTS   += $(BUILD)/test_s3_vendor_bluetooth $(BUILD)/test_s3_vendor_watch $(BUILD)/test_s3_vendor_data
-TESTS   += $(BUILD)/test_s3_vendor_log $(BUILD)/test_s3_vendor_texts
+TESTS   += $(BUILD)/test_s3_vendor_log $(BUILD)/test_s3_vendor_texts $(BUILD)/test_s3_vendor_ble
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -972,7 +972,7 @@ $(BUILD)/test_s3_vendor_hci: targets/s3/tests/test_vendor_hci.c $(S3_VENDOR_HCI)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
-$(BUILD)/test_s3_vendor_watch: targets/s3/tests/test_vendor_watch.c targets/s3/vendor/watch.c $(S3_VENDOR_HCI) $(S3_VENDOR_HEADERS)
+$(BUILD)/test_s3_vendor_watch: targets/s3/tests/test_vendor_watch.c targets/s3/vendor/watch.c $(S3_VENDOR_HCI) $(S3_VENDOR_HEADERS) targets/s3/tests/vendor_ble_chip.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
@@ -1219,6 +1219,15 @@ $(BUILD)/test_s3_ble_system: targets/s3/tests/test_ble_system.c targets/s3/ble/s
                              $(S3_BLE_HEADERS) components/shell/include/shell/link.h sdk/include/sumios/devices.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(S3_BLE_TX) -DPHY_TRANSMIT=1 -DS3_BLE -DWIFI_SCAN_MAX=4 -o $@ $(filter %.c,$^)
+
+# The same task on the closed controller, down to the rings.
+S3_VENDOR_BLE := $(addprefix targets/s3/vendor/,ble_radio.c watch.c log.c tell.c) $(S3_VENDOR_HCI) \
+                 $(addprefix targets/s3/ble/,system.c host.c l2cap.c att.c gatt.c smp.c) $(S3_BLE_CRYPTO)
+$(BUILD)/test_s3_vendor_ble: targets/s3/tests/test_vendor_ble.c $(S3_VENDOR_BLE) targets/s3/tests/vendor_ble_chip.h \
+                             $(addprefix targets/s3/,radio/owner.c radio/owner.h scheduler.c scheduler.h store.h wifi/system.h) \
+                             $(S3_BLE_HEADERS) $(S3_VENDOR_HEADERS) components/shell/include/shell/link.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -DWIFI_SCAN_MAX=4 -include targets/s3/ble/on.h -o $@ $(filter %.c,$^)
 
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer, and

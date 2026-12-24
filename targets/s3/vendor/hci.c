@@ -1,4 +1,5 @@
 #include "hci.h"
+#include "power.h"
 #include <string.h>
 
 enum {
@@ -16,6 +17,7 @@ enum {
     LE_READ_BUFFERS = 0x2002,
     LE_SET_ADDRESS = 0x2005,
     LE_ADVERTISING = 0x2006,
+    LE_READ_POWER = 0x2007,
     LE_ADVERTISING_DATA = 0x2008,
     LE_SCAN_RESPONSE = 0x2009,
     LE_ADVERTISE = 0x200a,
@@ -240,7 +242,7 @@ static const struct {
     uint8_t answer;             /* bytes, with the status */
 } START[] = {
     {RESET, 1}, {READ_VERSION, 9}, {READ_COMMANDS, 65}, {SET_EVENT_MASK, 1},
-    {LE_SET_EVENT_MASK, 1}, {LE_READ_BUFFERS, 4}, {HOST_BUFFERS, 1}, {SET_HOST_FLOW, 1},
+    {LE_SET_EVENT_MASK, 1}, {LE_READ_BUFFERS, 4}, {LE_READ_POWER, 2}, {HOST_BUFFERS, 1}, {SET_HOST_FLOW, 1},
 };
 enum { STEPS = sizeof START / sizeof START[0] };
 
@@ -322,6 +324,13 @@ static void answered(vh_t *h, const uint8_t *p, unsigned n)
         c->acl_count = (uint8_t)(count < room ? count : room);
         break;
     }
+    case LE_READ_POWER:
+        h->facts.power = (int8_t)p[1];
+        if (h->facts.power > VENDOR_BLE_DBM) {
+            broken(h, VH_UNSUITABLE, opcode, 0);
+            return;
+        }
+        break;
     case HOST_BUFFERS:
         if (p[0]) {
             h->facts.state = VH_READY;
@@ -423,6 +432,7 @@ static void link_up(vh_t *h, const ble_event_t *e)
 {
     if (e->status || h->up || e->connected.role != 1)
         return;                 /* the host sends such a one away */
+    ++h->facts.links;
     h->up = true;
     h->closing = false;
     h->handle = e->handle;
@@ -560,6 +570,8 @@ static bool event(vh_t *h, uint8_t code, const uint8_t *p, unsigned n)
                 broken(h, VH_REFUSED, DISCONNECT, e.status);
                 return true;
             }
+            ++h->facts.ends;
+            h->facts.end = p[3];
             /* All that was under way has gone with the link, 4.3. */
             h->up = h->closing = false;
             h->in_flight = h->owed = 0;

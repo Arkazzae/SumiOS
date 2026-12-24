@@ -12,16 +12,17 @@ void (*vw_last_look)(void);
 static struct {
     vh_t *adapter;
     ble_host_t *host;
-    void *memory;
-    size_t size;
+    uint8_t *memory;
+    size_t size, taken;         /* and what of it vb_open() took */
     uint32_t mhz, since;
 } s;
 
 /* On CPU1. */
 static void island(void)
 {
+    vd_load();                  /* not earlier: the ROM's start of CPU1 had its stack there */
     vk_heap_init();
-    vk_heap_add(s.memory, s.size);
+    vk_heap_add(s.memory + s.taken, s.size - s.taken);
     vk_init(s.mhz, vk_malloc, vk_free);
     if (!vk_task_start(vb_task, "bluetooth", 4096, NULL, 2)) {
         vb_facts.error = VB_NO_HEAP;
@@ -33,6 +34,7 @@ static void island(void)
 static void end(vw_reason_t why)
 {
     vw_facts.reason = (uint8_t)why;
+    vw_facts.during = vw_facts.state;
     vw_facts.step = vb_facts.step;
     vw_facts.error = vb_facts.error;
     vw_facts.cuts += why != VW_FINE;
@@ -41,8 +43,8 @@ static void end(vw_reason_t why)
     vp_stop();
     vr_cut();                   /* the core writes into the memory until then */
     vh_end(s.adapter);
-    vb_open();                  /* wipes the rings */
     memset(s.memory, 0, s.size);
+    vd_load();
     vw_facts.state = VW_OFF;
 }
 
@@ -58,8 +60,7 @@ void vw_start(vh_t *adapter, ble_host_t *host, void *memory, size_t size, uint32
     s.mhz = cycles_per_us;
     s.since = now;
     vw_facts.state = VW_STARTING;
-    vb_open();
-    vd_load();                  /* the library may have been cut off anywhere */
+    s.taken = vb_open(memory);
     vp_start(island);
 }
 
@@ -89,6 +90,11 @@ static uint32_t talk(uint32_t now)
     else if (s.adapter->facts.state == VH_READY)
         vw_facts.state = VW_ON;
     return wait;
+}
+
+bool vw_waits(void)
+{
+    return vw_facts.state != VW_OFF && (vp_fault.kind || vh_waiting(&vb_from));
 }
 
 uint32_t vw_poll(uint32_t now)

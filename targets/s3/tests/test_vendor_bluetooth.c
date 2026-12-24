@@ -10,7 +10,7 @@ static volatile uint32_t *reg(uint32_t address);
 #include "../../../tests/test.h"
 #include <string.h>
 
-static uint8_t memory[90000];
+static uint8_t memory[90000], rings[2 * VB_RING];
 static char trace[256];
 
 static void mark(const char *s)
@@ -124,6 +124,7 @@ int btdm_controller_init(ba_config_t *config)
     CHECK_EQ(config->sleep_mode, 0);
     CHECK_EQ(config->ble_max_act, 2);
     CHECK_EQ(config->controller_task_prio, 23);
+    CHECK_EQ(-24 + 3 * config->txpwr_dft, VENDOR_BLE_DBM);      /* ESP_PWR_LVL_N24 is 0 */
     resets_then = REG(RESETS);
     int error = answer("init");         /* which leaves nothing behind when it fails */
     if (!error)
@@ -187,7 +188,7 @@ static void run_test(void (*test)(void), int fails)
     handler = NULL;
     trace[0] = 0;
     subject = test;
-    vb_open();
+    CHECK_EQ(vb_open(rings), sizeof rings);
     CHECK_EQ(vb_facts.state, VB_STARTING);
     CHECK(vk_task_start(main_task, "test", 4096, NULL, 10));
     vendor_host_run();
@@ -209,6 +210,8 @@ static void good(void)
     CHECK_EQ(vb_facts.state, VB_ON);
     CHECK_EQ(vb_facts.step, VB_RUNS);
     CHECK_EQ(vb_facts.error, 0);
+    uint32_t stood = vb_facts.free;
+    CHECK(stood && vb_facts.least && vb_facts.least <= stood && vb_facts.stack && !vb_facts.refused);
     CHECK_EQ(resets_then & BLUETOOTH_RESETS, 0);
     CHECK_EQ(resets_then | BLUETOOTH_RESETS, 0xffffffff);       /* and nobody else's */
     CHECK_EQ(sent_count, 1);
@@ -233,6 +236,13 @@ static void good(void)
     for (unsigned i = 0; i < 20; ++i)
         calls->notify_host_recv(much, sizeof much);
     CHECK(vh_refused(&vb_from) > 0);
+
+    CHECK(!vk_malloc(sizeof memory));   /* what the heap does is told once a second */
+    void *more = vk_malloc(1000);
+    vk_sleep(VB_COUNT_MS + 10);
+    CHECK(vb_facts.free <= stood - 1000 && vb_facts.least <= vb_facts.free);
+    CHECK_EQ(vb_facts.refused, 1);
+    vk_free(more);
 
     vb_close();
     vendor_host_raise(came, NULL);
@@ -301,22 +311,8 @@ static void without_heap(void)
     vk_free(p);
 }
 
-static bool wiped(void)
-{
-    uint8_t any = 0;
-    for (unsigned i = 0; i < VB_RING; ++i)
-        any |= to_data[i] | from_data[i];
-    return !any;
-}
-
 int main(void)
 {
-    vb_open();                          /* what a controller that hung left behind */
-    CHECK(vh_push(&vb_to, "key", 3, NULL, 0) && vh_push(&vb_from, "key", 3, NULL, 0));
-    CHECK(!wiped());
-    vb_open();
-    CHECK(wiped());
-
     run_test(good, 0);
     run_test(good, 0);                  /* and again: nothing is left from the first */
     run_test(closed_early, 0);

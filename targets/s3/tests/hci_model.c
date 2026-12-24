@@ -38,7 +38,7 @@ static uint64_t get64(const uint8_t *p)
 /* 6.27, by octet and bit. */
 static const uint8_t KNOWN[][2] = {
     {0, 5}, {5, 6}, {5, 7}, {10, 5}, {10, 6}, {10, 7}, {14, 3}, {14, 5}, {15, 1},
-    {25, 0}, {25, 1}, {25, 2}, {25, 4}, {25, 5}, {25, 7}, {26, 0}, {26, 1}, {27, 2}, {28, 1}, {28, 2},
+    {25, 0}, {25, 1}, {25, 2}, {25, 4}, {25, 5}, {25, 6}, {25, 7}, {26, 0}, {26, 1}, {27, 2}, {28, 1}, {28, 2},
     {33, 6}, {34, 3}, {34, 5}, {35, 1},
 };
 
@@ -63,6 +63,7 @@ void model_init(hci_model_t *m, vh_ring_t *to, vh_ring_t *from)
     m->allowed = 1;                     /* 4.4: one after power-on */
     m->acl_size = 251;
     m->acl_count = 4;
+    m->power = 6;
     for (unsigned i = 0; i < sizeof KNOWN / sizeof KNOWN[0]; ++i)
         m->commands[KNOWN[i][0]] |= (uint8_t)(1u << KNOWN[i][1]);
     reset(m);
@@ -168,6 +169,9 @@ static unsigned carry_out(hci_model_t *m, uint16_t opcode, const uint8_t *p, uin
         put16(out + 1, m->acl_size);
         out[3] = m->acl_count;
         return 4;
+    case 0x2007:                        /* LE Read Advertising Physical Channel Tx Power, 7.8.6 */
+        out[1] = (uint8_t)m->power;
+        return 2;
     case 0x2005:                        /* LE Set Random Address */
         if (m->advertising && !m->played)
             out[0] = DISALLOWED;
@@ -257,7 +261,7 @@ static const struct {
 } COMMANDS[] = {
     {0x0406, 3, true}, {0x0c01, 8, false}, {0x0c03, 0, false}, {0x0c31, 1, false}, {0x0c33, 7, false},
     {0x1001, 0, false}, {0x1002, 0, false}, {0x2001, 8, false}, {0x2002, 0, false}, {0x2005, 6, false},
-    {0x2006, 15, false}, {0x2008, 32, false}, {0x2009, 32, false}, {0x200a, 1, false}, {0x2013, 14, true},
+    {0x2006, 15, false}, {0x2007, 0, false}, {0x2008, 32, false}, {0x2009, 32, false}, {0x200a, 1, false}, {0x2013, 14, true},
     {0x201a, 18, false}, {0x201b, 2, false}, {0x2022, 6, false}, {0x2027, 39, false}, {0x2029, 0, false},
     {0x202d, 1, false},
 };

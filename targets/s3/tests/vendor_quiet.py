@@ -51,7 +51,7 @@ import xtensa_elf
 ROOT = Path(__file__).resolve().parents[3]
 VENDOR = ROOT / "targets/s3/vendor"
 SWITCH = "S3_VENDOR_ON"
-OURS = re.compile(r"^(va|vb|vd|vh|vk|vn|vo|vp|vr|vs|vw|vx)_[a-z]")
+OURS = re.compile(r"^(va|vb|vd|vh|vk|vl|vn|vo|vp|vr|vs|vt|vw|vx)_[a-z]")
 # Names that no other code has, one or more from each library.
 THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", "ppTask", "wDev_ProcessFiq",
           "wdev_funcs_init", "lmacInit", "register_chipv7_phy", "phy_init_data", "bb_init", "btdm_controller_init",
@@ -59,13 +59,18 @@ THEIRS = {"esp_wifi_init_internal", "g_osi_funcs_p", "ieee80211_sta_new_state", 
           "wpa_sm_rx_eapol", "wpa_register"}
 # These look at the switch, tell how to set it, or test on the host what the system does with it on.
 MAY_SET = {f"targets/s3/tests/{n}" for n in ("vendor_quiet.py", "test_vendor_quiet.py", "test_vendor_across.c",
-                                             "test_vendor_adc.c", "vendor_path_reg.h", "wifi_quiet.py")} | {
+                                             "test_vendor_adc.c", "vendor_path_reg.h", "wifi_quiet.py", "ble_quiet.py")} | {
     "targets/s3/vendor/build.sh", "targets/s3/vendor/README.md"}
 # The Makefile builds a host test with it. Each of these once, and nowhere else.
-HOST_TESTS = ("\t$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -I$(BUILD)/vendor_texts ",)
-# Ours: the MAC, the PHY, what joins them, and sending.
-RADIO = {"wifi_mac_start", "phy_tune", "rxcal_dc", "s3_radio_init", "wifi_tx_start"}
+HOST_TESTS = tuple("\t$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 " + more for more in (
+    "-I$(BUILD)/vendor_texts ", "-DWIFI_SCAN_MAX=4 "))
 STARTS, STARTS_BLE = "hal_mac_txq_enable", "r_sch_prog_push"
+# Ours: the MAC, the PHY, what joins them, and sending. Then the same of Bluetooth.
+RADIO = {"wifi_mac_start", "phy_tune", "rxcal_dc", "s3_radio_init", "wifi_tx_start",
+         "ble_core_start", "ble_ll_done", "ble_peripheral_start", "s3_ble_interrupt"}
+# A product with the switch on has both drivers, from the system's side down.
+HOLDS = {"vp_start", "va_turn", "esp_wifi_init_internal", "s3_ble_system_run", "s3_ble_radio_start", "vb_task",
+         "btdm_controller_enable", STARTS_BLE}
 STORES = (r"esp_(rom_spi)?flash_\w*(write|erase)\w*|spi_flash_\w+|esp_partition_\w+|nvs_(set|open|commit)\w*|"
           r"esp_efuse_write\w*|ets_efuse_\w+")
 NEVER = re.compile(r"^(hal_mac_txq_enable|__real_\w+|esp_now_\w+|esp_wifi_(connect|set_config|80211_tx|internal_tx\w*|"
@@ -100,7 +105,7 @@ def product(names, on):
     """Faults of the names in a linked product."""
     held = sorted(n for n in names if OURS.match(n) or n in THEIRS)
     if on:
-        return [] if {"vp_start", "esp_wifi_init_internal"} <= set(held) else ["the closed driver is missing"]
+        return [f"{n} is missing: a closed driver is not linked" for n in sorted(HOLDS - names)]
     return [f"{n} belongs to the closed driver, whose switch is off" for n in held]
 
 

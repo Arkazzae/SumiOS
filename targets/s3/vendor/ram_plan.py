@@ -19,7 +19,6 @@ def merged():
     """modes.json and buffers.json as this image has them."""
     ours = json.loads((HERE / "ram_plan.json").read_text())
     modes, buffers = (json.loads((RAM / f"{n}.json").read_text()) for n in ("modes", "buffers"))
-    modes["never"] += ours["never"]
     named = {b["name"]: b for b in buffers["buffers"]}
     for name, change in ours["change"].items():
         if not named.keys() & {name} or not change.keys() <= named[name].keys():

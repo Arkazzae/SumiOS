@@ -64,4 +64,5 @@ unsigned vh_pop(vh_ring_t *r, uint8_t to[VH_PACKET])
     return n;
 }
 
+bool vh_waiting(const vh_ring_t *r) { return LOAD(&r->head) != r->tail; }
 uint32_t vh_refused(const vh_ring_t *r) { return LOAD(&r->refused); }

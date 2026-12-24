@@ -135,14 +135,15 @@ static void starts(void)
     settle();
     FINE();
     CHECK_EQ(m.resets, 1);
-    CHECK_EQ(m.taken, 8);
-    CHECK_EQ(kicks, 8);
+    CHECK_EQ(m.taken, 9);
+    CHECK_EQ(kicks, 9);
     CHECK_EQ(got, 0);
     CHECK_EQ(h.facts.hci, 0x0a);
     CHECK_EQ(h.facts.revision, 0x1234);
     CHECK_EQ(h.facts.lmp, 0x0a);
     CHECK_EQ(h.facts.maker, 0xffff);
     CHECK_EQ(h.facts.subversion, 0x5678);
+    CHECK_EQ(h.facts.power, 6);
     CHECK(h.facts.paced);
     CHECK_EQ(c->acl_size, 251);
     CHECK_EQ(c->acl_count, 4);
@@ -180,6 +181,18 @@ static void variants(void)
     FINE();
     CHECK_EQ(c->acl_size, 255);
     CHECK_EQ(c->acl_count, 4);
+
+    for (int dbm = -24; dbm <= 9; dbm += 3) {   /* never stronger than power.h allows */
+        begin();
+        m.power = (int8_t)dbm;
+        start();
+        settle();
+        CHECK_EQ(h.facts.power, dbm);
+        if (dbm <= 6)
+            FINE();
+        else
+            BROKEN(VH_UNSUITABLE, 0x2007, 0);
+    }
 
     static const uint16_t pacing[] = {0x0c33, 0x0c31};
     for (unsigned i = 0; i < 2; ++i) {
@@ -291,11 +304,11 @@ static void commands(void)
     CHECK(c->set_advertising_data(c->context, (const uint8_t *)"\2\1\6", 3));
     CHECK(advertise(true));
     /* All of them were given at once, and one goes at a time. */
-    CHECK_EQ(m.taken, 8);
-    CHECK_EQ(h.facts.commands, 9);
+    CHECK_EQ(m.taken, 9);
+    CHECK_EQ(h.facts.commands, 10);
     settle();
     FINE();
-    CHECK_EQ(m.taken, 16);
+    CHECK_EQ(m.taken, 17);
     CHECK(!memcmp(m.parameters, "\x30\0\x40\0\2\1\0\0\0\0\0\0\0\5\3", 15));
     CHECK(!memcmp(m.data, "\3\2\1\6\0", 5));
     CHECK_EQ(m.response[0], 0);
@@ -397,7 +410,7 @@ static void credits(void)
     CHECK(advertise(false));
     CHECK(advertise(false));
     poll();
-    CHECK_EQ(h.facts.commands, 9);
+    CHECK_EQ(h.facts.commands, 10);
 }
 
 static void refusals(void)
@@ -673,6 +686,7 @@ static void ends(void)
     CHECK_EQ(events[0].disconnected.reason, 0x08);
     CHECK_EQ(events[0].status, 0);
     CHECK_EQ(events[1].type, BLE_EVENT_CONNECTED);
+    CHECK(h.facts.links == 2 && h.facts.ends == 1 && h.facts.end == 0x08);
     CHECK_EQ(h.in_flight, 0);
     for (uint8_t i = 1; i <= 4; ++i)
         CHECK(send(10, i));             /* all buffers are there again */
@@ -694,7 +708,7 @@ static void ends(void)
     connect();
     model_event(&m, 0x05, (const uint8_t *)"\0\x41\0\x13", 4);
     settle();
-    CHECK(h.up && send(3, 1));
+    CHECK(h.up && !h.facts.ends && send(3, 1));
     model_event(&m, 0x05, (const uint8_t *)"\x0c\x40\0\x13", 4);
     settle();
     BROKEN(VH_REFUSED, 0x0406, 0x0c);

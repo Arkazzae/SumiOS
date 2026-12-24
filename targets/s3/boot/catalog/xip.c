@@ -84,9 +84,20 @@ static void offer(void *work, size_t size)
 }
 #endif
 
+#if S3_VENDOR_ON
+void (*s3_library_rest)(void);
+static bool erase(uint32_t at)
+{
+    if (s3_library_rest)
+        s3_library_rest();
+    return s3_library_erase(at);
+}
+#else
+#define erase s3_library_erase
+#endif
+
 static const s3_apps_board_t board = {
-    .flash = {(const uint8_t *)S3_LIBRARY_VIEW, S3_LIBRARY_PAGES, s3_library_read,
-              s3_library_program, s3_library_erase},
+    .flash = {(const uint8_t *)S3_LIBRARY_VIEW, S3_LIBRARY_PAGES, s3_library_read, s3_library_program, erase},
     .known = known_apps, .known_count = S3_KNOWN, .map = map,
 #ifdef S3_FLASH_STORE /* Otherwise a test image with the table alone. */
     .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .offer = offer,

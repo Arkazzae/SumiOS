@@ -26,7 +26,7 @@ typedef enum {
     VH_BAD_PACKET,      /* one that says another length than it has */
     VH_LOST,            /* packets were lost on the way, in either direction */
     VH_FULL,            /* more commands than the queue holds */
-    VH_UNSUITABLE,      /* the controller has no buffers for us */
+    VH_UNSUITABLE,      /* the controller has no buffers for us, or would send too strongly */
 } vh_reason_t;
 
 enum {
@@ -43,12 +43,15 @@ typedef struct {
     /* Read Local Version Information */
     uint8_t hci, lmp;
     uint16_t revision, maker, subversion;
+    int8_t power;               /* dBm that it advertises with, as it says itself */
     bool paced;                 /* the controller keeps to our buffers */
     uint32_t commands, events, packets_in, packets_out;
     uint32_t forgiven;          /* refusals that change nothing */
     uint32_t unknown;           /* events nobody asked for */
     uint32_t excess;            /* packets reported as sent that never were */
     uint32_t stuck;             /* links closed because nobody took their packets */
+    uint32_t links, ends;       /* that began and that ended */
+    uint8_t end;                /* why the last one did, Vol 1 Part F */
 } vh_facts_t;
 
 typedef struct {

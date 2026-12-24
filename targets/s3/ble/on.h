@@ -8,6 +8,9 @@
  *
  * It needs S3_WIFI_ON as well, whose switch brings the PHY's transmit set-up.
  *
+ * With Espressif's closed drivers (vendor/on.h) the task, the rows and the host
+ * are the same, and vendor/ble_radio.h stands in the place of our radio.
+ *
  * Off, an image holds no Bluetooth code at all. sources.sh takes the value
  * from the line below, or from S3_BLE_ON in its environment. With 1 it
  * includes this file before every file of the board and compiles this
@@ -42,6 +45,14 @@
 #define S3_BLE_SHOWN 1
 #define S3_BLE_TX 1
 #define BLE_TRANSMIT 1
+#elif defined S3_VENDOR_ON && S3_VENDOR_ON
+#if ON_DRIVER != 2 || ON_LINK != 2
+#error "S3_VENDOR_ON takes no part of our own radio"
+#endif
+#undef S3_BLE
+#undef S3_BLE_SHOWN
+#define S3_BLE 1
+#define S3_BLE_SHOWN 1
 #elif defined __XTENSA__
 #if ON_DRIVER == 1 || ON_LINK == 1 || defined S3_BLE || defined S3_BLE_SHOWN
 #error "only a part of Bluetooth is on: build with S3_BLE_ON=1 instead"

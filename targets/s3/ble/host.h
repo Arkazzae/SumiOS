@@ -126,6 +126,9 @@ struct ble_host {
     uint8_t count;
     ble_bond_t bonds[BLE_BONDS];
     uint8_t failures; /* Consecutive failed pairing attempts. */
+    uint32_t refusals; /* Pairings refused or broken off, and the last one: */
+    uint8_t refusal;   /* the reason of Vol 3 Part H 3.5.5, or 0 for none in time, */
+    bool theirs;       /* and whether the other device gave it. */
     uint32_t retry_at;
     uint8_t reports[3][8];
     ble_link_t link;

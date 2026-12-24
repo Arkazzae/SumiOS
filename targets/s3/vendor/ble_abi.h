@@ -112,7 +112,7 @@ typedef struct {
 enum {
     BA_MODE_BLE = 1,
     BA_HCI_CALLS = 1,                   /* packets by function calls, not by a UART */
-    BA_POWER_9_DBM = 11,
+    BA_POWER_0_DBM = 8, BA_POWER_STEP = 3,      /* a level more for that many dBm */
     BA_TARGET_S3 = 0x02010000,
     BA_CLOCK_XTAL = 0, BA_CLOCK_SLOW = 2,       /* of the sleep timer */
 };
