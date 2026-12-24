@@ -21,11 +21,12 @@ int esp_wifi_set_ps(int saving);
 int esp_wifi_start(void);
 int esp_wifi_stop(void);
 int esp_wifi_scan_start(const wa_scan_t *what, bool wait);
-int esp_wifi_scan_get_ap_num(uint16_t *n);
+int esp_wifi_scan_stop(void);
 int esp_wifi_scan_get_ap_record(wa_ap_t *ap);
 int esp_wifi_clear_ap_list(void);
 
 vs_facts_t vs_facts;
+void (*vs_told)(void);
 static vk_events_t came;
 static bool begun, started;            /* the library: it has to be put away again */
 
@@ -62,6 +63,8 @@ static void heard(int32_t id, const void *data, size_t size)
 #endif
     if (id >= 0 && id < 32)
         vk_events_set(&came, 1u << id);
+    if (vs_told)
+        vs_told();
 }
 
 static bool wait(int32_t id, uint32_t ms)
@@ -131,32 +134,51 @@ bool vs_start(void)
     return step(VS_ON, wait(WA_EVENT_STA_START, 1000) ? WA_OK : WA_FAIL);
 }
 
-bool vs_scan(uint32_t ms, vs_scan_t *out)
+bool vs_look(uint32_t ms, bool ask)
 {
-    memset(out, 0, sizeof *out);
     vk_events_clear(&came, 1u << WA_EVENT_SCAN_DONE);
     const wa_scan_t what = {
         .show_hidden = true,
-        .type = WA_SCAN_PASSIVE,        /* No probe requests. */
-        .time.passive = ms,
+        .type = ask ? WA_SCAN_ACTIVE : WA_SCAN_PASSIVE,
+        .time = {.active_min = ms, .active_max = ms, .passive = ms},
         .most = VS_MOST,
     };
-    if (!step(VS_SCAN, esp_wifi_scan_start(&what, false)) ||
+    return step(VS_SCAN, esp_wifi_scan_start(&what, false));
+}
+
+bool vs_looked(void) { return came.bits >> WA_EVENT_SCAN_DONE & 1; }
+
+/* One at a time: the library frees each as it hands it over. */
+bool vs_next(wa_ap_t *ap)
+{
+    if (esp_wifi_scan_get_ap_record(ap) == WA_OK)
+        return true;
+    memset(ap, 0, sizeof *ap);
+    __asm__ volatile ("" :: "r"(ap) : "memory");
+    return false;
+}
+
+void vs_look_stop(void)
+{
+    if (!vs_looked())
+        esp_wifi_scan_stop();
+    esp_wifi_clear_ap_list();
+}
+
+bool vs_scan(uint32_t ms, vs_scan_t *out)
+{
+    memset(out, 0, sizeof *out);
+    if (!vs_look(ms, false) ||
         !step(VS_WAIT, wait(WA_EVENT_SCAN_DONE, (ms + 100) * 14 + 1000) ? WA_OK : WA_FAIL))
         return false;
-    uint16_t n = 0;
-    if (!step(VS_LIST, esp_wifi_scan_get_ap_num(&n)))
-        return false;
-    /* One at a time: the library frees each as it hands it over. */
+    vs_facts.step = VS_LIST;
     wa_ap_t ap;
-    while (n-- && esp_wifi_scan_get_ap_record(&ap) == WA_OK) {
+    while (vs_next(&ap)) {
         unsigned c = ap.channel <= VS_CHANNELS ? ap.channel : 0;
         if (!out->found[c]++ || ap.rssi > out->best[c])
             out->best[c] = ap.rssi;
         ++out->total;
     }
-    memset(&ap, 0, sizeof ap);
-    __asm__ volatile ("" :: "r"(&ap) : "memory");
     esp_wifi_clear_ap_list();
     vs_facts.step = VS_ON;
     return true;

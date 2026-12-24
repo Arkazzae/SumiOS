@@ -168,6 +168,11 @@ PLACE(wa_ap_t, rssi, wifi_ap_record_t, rssi);
 PLACE(wa_ap_t, auth, wifi_ap_record_t, authmode);
 PLACE(wa_ap_t, pairwise, wifi_ap_record_t, pairwise_cipher);
 PLACE(wa_ap_t, group, wifi_ap_record_t, group_cipher);
+PLACE(wa_ap_t, country, wifi_ap_record_t, country.cc);
+SAME(WA_AUTH_OPEN == WIFI_AUTH_OPEN && WA_AUTH_WEP == WIFI_AUTH_WEP && WA_AUTH_WPA == WIFI_AUTH_WPA_PSK);
+SAME(WA_AUTH_WPA2 == WIFI_AUTH_WPA2_PSK && WA_AUTH_WPA_WPA2 == WIFI_AUTH_WPA_WPA2_PSK);
+SAME(WA_AUTH_WPA3 == WIFI_AUTH_WPA3_PSK && WA_AUTH_WPA2_WPA3 == WIFI_AUTH_WPA2_WPA3_PSK);
+SAME(WA_CIPHER_CCMP == WIFI_CIPHER_TYPE_CCMP && WA_CIPHER_TKIP_CCMP == WIFI_CIPHER_TYPE_TKIP_CCMP);
 
 SAME(sizeof(wa_init_t) == sizeof(wifi_init_config_t));
 PLACE(wa_init_t, osi, wifi_init_config_t, osi_funcs);

@@ -15,7 +15,7 @@
 
 typedef struct {
     uint32_t refused;       /* calls for a cipher that is not here */
-    uint32_t weak;          /* networks not joined because they use TKIP */
+    uint32_t weak;          /* networks not joined because their security is below what was asked for */
     uint32_t stuck;         /* times the random generator repeated itself */
 } wpa_facts_t;
 extern wpa_facts_t wpa_facts;
@@ -28,8 +28,12 @@ extern const struct wpa_crypto_funcs_t wpa_crypto;
  * the library the supplicant's hooks, the second takes them and all memory back. */
 int wpa_begin(void);
 void wpa_end(void);
-/* Whether the network that was chosen last is joined with SAE. */
+/* The weakest security that the next network may have: VS_ of join.h. */
+extern uint8_t wpa_least;
+/* Whether the network that was chosen last is joined with SAE, and whether it
+ * has said that it takes nothing else any more. */
 bool wpa_by_sae(void);
+bool wpa_only_sae(void);
 
 /* Between port.c and the supplicant. */
 void wpa_loop_end(void);

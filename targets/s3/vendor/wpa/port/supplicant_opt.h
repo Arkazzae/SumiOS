@@ -31,5 +31,7 @@
 
 /* parts.c has one of this name, which the library calls. */
 #define hexstr2bin wpa_hexstr2bin
-/* port.c looks at the table of hooks before the library gets it. */
+/* hooks.c looks at the table of hooks before the library gets it, and takes
+ * note when the access point is done with WPA2. */
 #define esp_wifi_register_wpa_cb_internal wpa_register
+#define esp_wifi_sta_disable_wpa2_authmode_internal wpa_no_more_wpa2

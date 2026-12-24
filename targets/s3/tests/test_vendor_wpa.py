@@ -19,11 +19,12 @@ from test_wifi_wpa3 import protect, reveal, igtk_kde, mic, EVERYONE, RSNX
 w.element_direct = functools.lru_cache(None)(w.element_direct)
 w.element_hunted = functools.lru_cache(None)(w.element_hunted)
 
-Link = collections.namedtuple("Link", "state why reason wpa3 joined ended")
+Link = collections.namedtuple("Link", "state why reason wpa3 joined ended only")
 Facts = collections.namedtuple("Facts", "used peak blocks refused weak stuck wpa3_only fails_left")
 APART, JOINING, JOINED, LEAVING = range(4)
 FINE, ABSENT, PASSWORD, SECURITY, GONE, SENT_AWAY, LEFT, NO_LUCK = range(8)
 CONNECTED, DISCONNECTED = 4, 5
+OPEN, WPA2_LEAST, WPA3_LEAST = range(3)
 CCMP, IGTK = 3, 7                      # the library's numbers for key kinds
 PSK, PSK_SHA256, SAE = 2, 6, 8
 AUTH, ASSOC, DEAUTH, DISASSOC = 0xB0, 0x00, 0xC0, 0xA0
@@ -53,8 +54,11 @@ class Bridge(t.Bridge):
     def link(self):
         return Link(*self.call("Q")[0][1])
 
-    def spoil(self, unheard=False, stuck=False, fails=0):
-        self.call("X", bytes([unheard, stuck]) + struct.pack("<I", fails))
+    def connect(self, name, password, least=WPA2_LEAST):
+        return self.call("C", bytes([least, len(name)]) + name + password.encode())
+
+    def spoil(self, unheard=False, stuck=False, fails=0, careless=False):
+        self.call("X", bytes([unheard, stuck]) + struct.pack("<IB", fails, careless))
 
 
 def keys(out):
@@ -390,6 +394,8 @@ class Kinds(Joining):
             self.assertEqual(self.bridge.connect(t.SSID, password), [("B", b"\0")])
         for name in (b"", b"x" * 33, b"a\0b"):
             self.assertEqual(self.bridge.connect(name, t.PASS), [("B", b"\0")])
+        for password, least in ((t.PASS, OPEN), ("", WPA2_LEAST), ("", WPA3_LEAST), (t.PASS, 3)):
+            self.assertEqual(self.bridge.connect(t.SSID, password, least), [("B", b"\0")])
         self.assertEqual(self.bridge.link().state, APART)
 
     def test_one_at_a_time(self):
@@ -448,6 +454,68 @@ class Refusals(Joining):
         far.associate()
         far.handshake()
         self.assertEqual(self.bridge.link().state, JOINED)
+
+
+class Least(Joining):
+    """What an access point must have at least. The library compares, and so do we."""
+
+    def offered(self, password, least, beacon, careless):
+        self.bridge.spoil(careless=careless)
+        self.assertEqual(self.bridge.connect(t.SSID, password, least), [("B", b"\1")])
+        self.bridge.receive(beacon)
+        return self.bridge.tick(1500)
+
+    def refused(self, password, least, beacon):
+        for careless in (False, True):
+            before = self.bridge.facts().weak
+            out = self.offered(password, least, beacon, careless)
+            self.assertEqual(t.frames(out), [])
+            self.assertApart(SECURITY, 205 if careless else 210, out)
+            self.assertEqual(self.bridge.facts().weak - before, careless)
+
+    def test_an_open_one_only_where_it_is_asked_for(self):
+        open_one = t.beacon(b"", bssid=t.AP, privacy=False)
+        for least in (WPA2_LEAST, WPA3_LEAST):
+            self.refused(t.PASS, least, open_one)
+        for kind in KINDS.values():
+            self.refused_by_open(Point(self.bridge, **kind))
+        self.assertApart(SECURITY, 210, self.offered("", OPEN, t.beacon(b"", bssid=t.AP), False))  # WEP
+
+    def refused_by_open(self, ap):
+        out = self.offered("", OPEN, ap.beacon(), False)
+        self.assertEqual(t.frames(out), [])
+        self.assertApart(SECURITY, 205, out)
+
+    def test_open(self):
+        out = self.offered("", OPEN, t.beacon(b"", bssid=t.AP, privacy=False), False)
+        auth, = t.frames(out)
+        self.assertEqual((auth[0], auth[24:30]), (AUTH, b"\0\0\1\0\0\0"))
+        out = self.bridge.receive(t.mgmt(AUTH, b"\0\0\2\0\0\0", sa=t.AP, bssid=t.AP))
+        assoc, = t.frames(out)
+        self.assertNotIn(48, t.elements(assoc[28:]))
+        out = self.bridge.receive(t.mgmt(0x10, struct.pack("<HHH", 1, 0, 0xC001), sa=t.AP, bssid=t.AP))
+        self.assertEqual([e for e, _ in events(out)], [CONNECTED])
+        link = self.bridge.link()
+        self.assertEqual((link.state, link.wpa3, link.only), (JOINED, 0, 0))
+        self.assertEqual(self.bridge.call("E", t.AP + t.STA + b"\x08\0" + bytes(40))[0][1][1], 1)
+        out = self.bridge.receive(bytes([8, 2, 0, 0]) + t.STA + t.AP + OTHER + b"\0\0" + t.SNAP + b"\x08\0" + b"data")
+        self.assertEqual([d for k, d in out if k == "P"], [t.STA + OTHER + b"\x08\0data"])
+        self.leave()
+
+    def test_wpa3_and_nothing_less(self):
+        for akms in ((PSK,), (PSK_SHA256,), (PSK, PSK_SHA256)):
+            self.refused(t.PASS, WPA3_LEAST, Point(self.bridge, akms, CAPABLE).beacon())
+        known = {}
+        for name in ("WPA3, loop", "WPA3, hash to element", "both, loop"):
+            ap = Point(self.bridge, **KINDS[name])
+            ap.known = known
+            self.bridge.spoil()
+            self.bridge.connect(t.SSID, t.PASS, WPA3_LEAST)
+            ap.associate()
+            ap.handshake()
+            link = self.bridge.link()
+            self.assertEqual((link.state, link.wpa3, link.only), (JOINED, 1, name[0] == "W"))
+            self.leave()
 
 
 class WrongPassword(Joining):
@@ -703,6 +771,7 @@ class Again(Joining):
         data = ap.key_data() + bytes([0xDD, 5, 0x50, 0x6F, 0x9A, 0x20, 1])
         ap.fourth(ap.give(ap.eapol(ap.third(data))))
         self.assertTrue(self.bridge.facts().wpa3_only)
+        self.assertTrue(self.bridge.link().only)
         self.leave()
         self.bridge.call("J")
         false = Point(self.bridge, bssid=OTHER)

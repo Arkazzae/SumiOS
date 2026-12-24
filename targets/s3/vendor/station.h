@@ -1,10 +1,8 @@
-/* The closed Wi-Fi driver as a station. So far it can start, look for
- * networks once without sending, and stop. Joining is in wpa/join.h and in
- * builds with S3_VENDOR_JOIN. All of it runs in a task on CPU1.
- *
- * Names and addresses never leave this file: a network is a channel and a
- * level. */
+/* The closed Wi-Fi driver as a station: its start, its search for networks and
+ * its stop. Joining is in wpa/join.h and in builds with S3_VENDOR_JOIN. All of
+ * it runs in a task on CPU1. */
 #pragma once
+#include "wifi_abi.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -31,6 +29,18 @@ extern vs_facts_t vs_facts;
 /* After vk_run and with a heap. False: vs_facts has the reason, and vs_stop()
  * may still be called. */
 bool vs_start(void);
-/* Listens `ms` on every channel from 1 to 13. */
+/* Listens `ms` on every channel from 1 to 13, without sending, and counts.
+ * Names and addresses stay behind. */
 bool vs_scan(uint32_t ms, vs_scan_t *out);
 bool vs_stop(void);
+
+/* The same search in steps, for a task that has other work. It may ask on each
+ * channel who is there, and keeps a link that is up. */
+bool vs_look(uint32_t ms, bool ask);
+bool vs_looked(void);           /* it is over */
+/* The access points it heard, one after the other. The library forgets each. */
+bool vs_next(wa_ap_t *ap);
+void vs_look_stop(void);        /* or the end of the list */
+
+/* Called after every event of the library, in its task. May be NULL. */
+extern void (*vs_told)(void);

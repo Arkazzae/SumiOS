@@ -24,5 +24,7 @@ bool library_send(const uint8_t *ether, size_t size);
 
 /* Message 4 is never acknowledged. */
 extern bool library_unheard;
+/* It does not look at the security that was asked for. */
+extern bool library_careless;
 /* The access point said that it needs no WPA2 any more. */
 extern bool library_wpa3_only;

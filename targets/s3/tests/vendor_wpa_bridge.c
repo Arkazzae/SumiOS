@@ -78,8 +78,8 @@ int main(void)
             wpa_end();
             figures();
             break;
-        case 'C':                       /* size of the name, name, password */
-            answer(vs_join(in + 1, in[0], (const char *)in + 1 + in[0]));
+        case 'C':                       /* the least security, size of the name, name, password */
+            answer(vs_join(in + 2, in[1], (const char *)in + 2 + in[1], in[0], 0));
             break;
         case 'J':
             answer(vs_rejoin());
@@ -103,17 +103,19 @@ int main(void)
             break;
         case 'Q': {
             uint8_t q[] = {vs_link.state, vs_link.why, vs_link.reason, vs_link.wpa3,
-                           (uint8_t)vs_link.joined, (uint8_t)vs_link.ended};
+                           (uint8_t)vs_link.joined, (uint8_t)vs_link.ended, vs_link.only};
             put('Q', q, sizeof q);
             break;
         }
         case 'M':
             figures();
             break;
-        case 'X':                       /* message 4 lost, random numbers stuck, a request for memory that fails */
+        case 'X':                       /* message 4 lost, random numbers stuck, a request for memory that
+                                         * fails, a library that takes any security */
             library_unheard = in[0];
             wpa_random_stuck = in[1];
             wpa_heap_fails = word(in + 2);
+            library_careless = in[6];
             break;
         case 'N': {
             uint8_t out[128];

@@ -25,7 +25,7 @@ typedef struct {
     uint8_t bssid[6], ie[ELEMENTS];
     size_t size;
     int8_t rssi;
-    bool heard, tried;
+    bool heard, tried, privacy;
 } network_t;
 
 typedef struct {
@@ -52,7 +52,7 @@ static uint64_t sent_pn, heard_pn, heard_group[4], heard_mgmt;
 static unsigned ending;                         /* a reason, once the hook is back */
 static bool go;                                 /* the supplicant agreed */
 static struct { uint8_t data[512]; size_t size; } eapol;
-bool library_unheard, library_wpa3_only;
+bool library_unheard, library_wpa3_only, library_careless;
 
 static void arm(uint32_t ms) { deadline = vk_now() + (uint64_t)ms * 1000; }
 
@@ -140,6 +140,13 @@ static bool fits(network_t *n)
 {
     const uint8_t *e = element(n, WLAN_EID_RSN), *x = element(n, WLAN_EID_RSNX);
     wifi_wpa_ie_t ie;
+    unsigned least = library_careless ? WIFI_AUTH_OPEN : config.sta.threshold.authmode;
+    if (!e && !n->privacy) {
+        authmode = NONE_AUTH;
+        pmf = h2e = false;
+        group = pairwise = 0;
+        return least == WIFI_AUTH_OPEN;
+    }
     if (!e || e[1] < 18 || hooks->wpa_parse_wpa_ie(e, e[1] + 2u, &ie))
         return false;
     group = cipher(e + 4);
@@ -160,7 +167,7 @@ static bool fits(network_t *n)
         authmode = WPA2_AUTH_PSK;
     else
         return false;
-    if (ie.capabilities & WPA_CAPABILITY_MFPR && !pmf)
+    if ((ie.capabilities & WPA_CAPABILITY_MFPR && !pmf) || (least >= WIFI_AUTH_WPA3_PSK && authmode != WPA3_AUTH_PSK))
         return false;
     h2e = authmode == WPA3_AUTH_PSK && x && x[1] && x[2] >> 5 & 1 && config.sta.sae_pwe_h2e != WPA3_SAE_PWE_HUNT_AND_PECK;
     return true;
@@ -368,7 +375,7 @@ static void on_data(const uint8_t *f, size_t size)
         copy = realloc(copy, size - 8 ? size - 8 : 1);
         hooks->wpa_sta_rx_eapol(from, copy, (u32)(size - 8));
         free(copy);
-    } else if (size >= 8 && open) {
+    } else if (size >= 8 && (open || authmode == NONE_AUTH)) {
         uint8_t e[2400];
         memcpy(e, f + 4, 6);
         memcpy(e + 6, f + 16, 6);
@@ -387,8 +394,10 @@ void library_receive(const uint8_t *f, size_t size, int8_t rssi)
         network_t *n = networks;
         while (n < networks + NETWORKS && n->heard && memcmp(n->bssid, f + 16, 6))
             ++n;
-        if (state != SCANNING || n == networks + NETWORKS || size < 36 || size - 36 > ELEMENTS)
+        if (state != SCANNING || n == networks + NETWORKS || size < 36 || size - 36 > ELEMENTS ||
+            f[36] || f[37] != ssid.len || size < 38u + f[37] || memcmp(f + 38, ssid.ssid, f[37]))
             return;
+        n->privacy = f[34] & 0x10;
         memcpy(n->bssid, f + 16, 6);
         memcpy(n->ie, f + 36, size - 36);
         n->size = size - 36;
@@ -418,6 +427,8 @@ void library_receive(const uint8_t *f, size_t size, int8_t rssi)
             } else {
                 state = SHAKING;
                 arm(HANDSHAKE);
+                if (authmode == NONE_AUTH)
+                    esp_wifi_auth_done_internal();
             }
         } else if ((kind == DEAUTH || kind == DISASSOC) && size >= 2) {
             finish(b[0]);
@@ -529,8 +540,9 @@ bool esp_wifi_auth_done_internal(void)
         return state == JOINED;
     state = JOINED;
     hooks->wpa_sta_connected_cb(network->bssid);
-    wifi_event_sta_connected_t e = {.ssid_len = (uint8_t)ssid.len, .channel = 6,
-        .authmode = authmode == WPA3_AUTH_PSK ? WIFI_AUTH_WPA3_PSK : WIFI_AUTH_WPA2_PSK};
+    const uint8_t *channel = element(network, WLAN_EID_DS_PARAMS);
+    wifi_event_sta_connected_t e = {.ssid_len = (uint8_t)ssid.len, .channel = channel ? channel[2] : 6,
+        .authmode = authmode == WPA3_AUTH_PSK ? WIFI_AUTH_WPA3_PSK : authmode ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN};
     memcpy(e.ssid, ssid.ssid, (size_t)ssid.len);
     memcpy(e.bssid, network->bssid, 6);
     library_event(WIFI_EVENT_STA_CONNECTED, &e, sizeof e);
@@ -672,7 +684,7 @@ uint8_t esp_wifi_sta_get_reset_nvs_pmk_internal(void) { return renew_pmk; }
 uint8_t esp_wifi_sta_set_reset_nvs_pmk_internal(uint8_t flag) { return renew_pmk = flag; }
 uint16_t esp_wifi_sta_pmf_enabled(void) { return pmf; }
 uint16_t esp_wifi_get_spp_attrubute_internal(uint8_t ifx) { (void)ifx; return 0; }
-bool esp_wifi_sta_prof_is_rsn_internal(void) { return true; }
+bool esp_wifi_sta_prof_is_rsn_internal(void) { return authmode != NONE_AUTH; }
 bool esp_wifi_sta_prof_is_wpa_internal(void) { return false; }
 bool esp_wifi_sta_prof_is_wapi_internal(void) { return false; }
 bool esp_wifi_sta_is_ap_notify_completed_rsne_internal(void) { return true; }
@@ -683,6 +695,8 @@ void *esp_wifi_get_hostap_private_internal(void) { return NULL; }
 void esp_wifi_sta_disable_sae_pk_internal(void) {}
 void esp_wifi_sta_disable_owe_trans_internal(void) {}
 void esp_wifi_enable_sae_pk_only_mode_internal(void) {}
+#undef esp_wifi_sta_disable_wpa2_authmode_internal
+void esp_wifi_sta_disable_wpa2_authmode_internal(void);
 void esp_wifi_sta_disable_wpa2_authmode_internal(void) { library_wpa3_only = config.sta.transition_disable; }
 esp_err_t esp_wifi_get_max_tx_power(int8_t *power) { *power = 80; return ESP_OK; }
 esp_err_t esp_wifi_send_mgmt_frm_internal(const wifi_mgmt_frm_req_t *req) { (void)req; return ESP_FAIL; }
