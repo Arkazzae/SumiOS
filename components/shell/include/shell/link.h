@@ -283,6 +283,7 @@ typedef struct {
     bool usb_portal;     /* The portal over USB is a view of the system's own, which starts it. */
     bool no_weather;     /* No provider for the Weather face. */
     bool internet;       /* The system has a list of what its apps may contact. */
+    bool accounts;       /* And one of the accounts they use. */
 } link_t;
 
 typedef enum {
@@ -315,6 +316,7 @@ typedef enum {
     LINK_DRIVE,        /* Give the card to the computer, or with `on` false take it back. */
     LINK_DRIVE_CLOSE,  /* BACK or FAILED has been read. */
     LINK_INTERNET,     /* Show the list of what apps may contact, a view of the system's own. */
+    LINK_ACCOUNTS,     /* The same for the accounts of apps. */
     LINK_PORTAL_VIEW,  /* Open the portal over USB, one too. */
     LINK_SCRIPT,       /* Wait for one file over the serial port, one too. */
 } link_ask_t;
