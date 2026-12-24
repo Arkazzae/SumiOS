@@ -43,7 +43,8 @@ class Bundle(unittest.TestCase):
 
     def test_notices_cover_the_compiled_roots(self):
         # The Mozilla roots are compiled into the services image.
-        text = bundle.notices().decode()
+        elf = (bundle.BOARD / "primary.elf").read_bytes()
+        text = bundle.notices(elf).decode()
         notice = (bundle.ROOT / "LICENSES/Mozilla-CA-MPL-2.0.txt").read_text().rstrip()
         self.assertIn(f"===== LICENSES/Mozilla-CA-MPL-2.0.txt =====\n\n{notice}\n", text)
 
