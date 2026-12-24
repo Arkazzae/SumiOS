@@ -73,7 +73,7 @@ endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
 TESTS   += $(BUILD)/test_s3_vendor_ring $(BUILD)/test_s3_vendor_hci $(BUILD)/test_s3_vendor_ble_osi
-TESTS   += $(BUILD)/test_s3_vendor_bluetooth $(BUILD)/test_s3_vendor_watch
+TESTS   += $(BUILD)/test_s3_vendor_bluetooth $(BUILD)/test_s3_vendor_watch $(BUILD)/test_s3_vendor_data
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -954,6 +954,11 @@ $(BUILD)/test_s3_vendor_hci: targets/s3/tests/test_vendor_hci.c $(S3_VENDOR_HCI)
 $(BUILD)/test_s3_vendor_watch: targets/s3/tests/test_vendor_watch.c targets/s3/vendor/watch.c $(S3_VENDOR_HCI) $(S3_VENDOR_HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# This one includes vendor/data.c, to give it the ROM's memory.
+$(BUILD)/test_s3_vendor_data: targets/s3/tests/test_vendor_data.c targets/s3/vendor/data.c targets/s3/vendor/data.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $<
 
 # Breaks one rule at a time in a copy and expects the tests to fail.
 .PHONY: test-s3-vendor-mutants test-s3-vendor-ble-mutants

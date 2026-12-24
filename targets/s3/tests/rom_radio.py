@@ -26,6 +26,7 @@ KNOWN = {
     0x40001650, 0x400016B0, 0x400016D4, 0x400016E0, 0x4000174C, 0x40001758, 0x40001764,
     0x4000186C, 0x40001878, 0x40001884, 0x40001890, 0x400018B4, 0x400018C0,
     0x40001974, 0x40001998, 0x400019B0, 0x40001A1C, 0x40001A28,                                         # caches
+    0x400577A8, 0x40057D28,     # no code: the first values of Bluetooth's variables (vendor/data.c)
 }
 NUMBER = re.compile(r"\b0[xX]([0-9a-fA-F]{8})[uUlL]*\b")
 SOURCES = {".c", ".h", ".S", ".ld", ".inc", ".sh"}

@@ -243,6 +243,12 @@ MUTANTS = [
     ("nobody looks for what came", "watch.c", "return wait < VW_LOOK_MS ? wait : VW_LOOK_MS;", "return wait;"),
     ("a key stays in the adapter's queue", "hci.c", "    h->asked = h->up = false;\n    memset(h->queue, 0, sizeof h->queue);\n", "    h->asked = h->up = false;\n"),
     ("the closed adapter still takes calls", "hci.c", "    h->facts.state = VH_OFF;\n    h->queued = 0;", "    h->queued = 0;"),
+    ("the ROM's pointers stay", "data.c", "    {0x3fcefa14, 0x3fceffac, 0},\n", ""),
+    ("the ROM's older variables stay", "data.c", "    {0x3fcef180, 0x3fcef1a4, 0},\n", ""),
+    ("the ROM's options stay", "data.c", "    {0x3fcef958, 0x3fcefa14, 0x400577a8},\n", ""),
+    ("the ROM's options become zeros", "data.c", "rom[i].from ? WORD(rom[i].from + at) : 0", "0"),
+    ("the ROM's last variable stays", "data.c", "at < rom[i].end - rom[i].to;", "at + 4 < rom[i].end - rom[i].to;"),
+    ("the ROM's variables go into USB's", "data.c", "0x3fceffac, 0}", "0x3fceffb8, 0}"),
     ("closing waits for a packet", "bluetooth.c", "    closing = true;\n    vb_kick();", "    closing = true;"),
 ]
 
@@ -255,6 +261,7 @@ TESTS = [("test_vendor_ring.c", ["ring.c"], [], [], MEMORY),
          ("test_vendor_ble_osi.c", ["ble_osi.c", *KERNEL], [], HOST, MEMORY),
          ("test_vendor_watch.c", ["watch.c", "hci.c", "ring.c"], [], ["hci_model.c"], MEMORY),
          ("test_vendor_radio.c", KERNEL, ["radio.c"], HOST, MEMORY),
+         ("test_vendor_data.c", [], ["data.c"], [], MEMORY),
          ("test_vendor_bluetooth.c", ["ring.c", *KERNEL], ["bluetooth.c"], HOST, MEMORY)]
 
 

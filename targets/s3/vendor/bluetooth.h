@@ -8,9 +8,10 @@
 
 enum {
     VB_RING = 2048,             /* bytes each way */
-    /* It takes 20.6 KB in the CPU model, all of it at the start, and 1.9 KB
-     * more while the PHY calibrates. A link has not been tried. With less it would fail in the middle of
-     * its start, and some of its functions then use what they did not get. */
+    /* In the CPU model it takes 20.6 KB at the start, 1.9 KB more while the PHY
+     * calibrates, and 0.1 KB more with a link that carries packets of 251 bytes.
+     * With less than the start needs it would fail in the middle, and some of
+     * its functions then use what they did not get. */
     VB_HEAP = 24 * 1024,
     VB_NO_HEAP = -1000,         /* no error of the library's */
 };

@@ -12,7 +12,7 @@
 
 enum {
     /* For the start until the controller takes commands, and for the stop. In
-     * the CPU model they take 41 and 1 ms, 32 of them the calibration as the
+     * the CPU model they take 36 and 1 ms, 32 of them the calibration as the
      * board has timed it. The library's own stop gives up after 10 s at best. */
     VW_LIMIT_MS = 2000,
     VW_LOOK_MS = 10,            /* CPU1 has no way to say that something came */
