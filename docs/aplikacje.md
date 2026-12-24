@@ -1,6 +1,6 @@
 # 13 aplikacji: obsługa, konta i klucze
 
-Muzyka, Dyktafon, Pilot IR, Klawiatura i mysz, Hasła i 2FA oraz Stroik działają bez sieci. Poczta, GitHub, Nami, Wiadomości RSS, Docker, FTP i SSH potrzebują sieci, której urządzenie [jeszcze nie ma](pl/README.md#co-działa). Jak zbudować system z aplikacjami, opisuje [targets/s3](../targets/s3/README.md).
+Muzyka, Dyktafon, Pilot IR, Klawiatura i mysz, Hasła i 2FA oraz Stroik działają bez sieci. Poczta, GitHub, Nami, Wiadomości RSS, Docker, FTP i SSH potrzebują [Wi-Fi](pl/wifi.md). Jak zbudować system z aplikacjami, opisuje [targets/s3](../targets/s3/README.md).
 
 ## Sześć aplikacji działających lokalnie
 

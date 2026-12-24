@@ -17,8 +17,8 @@ a board image with it and Weather (`build/s3/services`) to check that it
 fits in the [room](#room-on-the-cardputer). The packaged firmware
 (`build/s3/cardputer/with-apps`) runs the service network too, and lends
 the room the app page above the open app. The Cardputer's link with a
-default route is Wi-Fi, which is off in a build without
-[`S3_WIFI_ON`](../wifi/README.md): there every service reports offline.
+default route is Wi-Fi, over [Espressif's driver](../vendor/README.md). In a
+build without it, such as those for the emulator, every service reports offline.
 The host tests run the seam against a local server.
 
 ## Fibers

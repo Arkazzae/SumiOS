@@ -4,6 +4,9 @@ This is a boot test for an emulated CPU and a disposable virtual disk.
 The tests write only virtual flash. They never connect to a Cardputer.
 It runs the [interactive Cardputer firmware](../README.md), a second build
 with scripted key events and a diagnostic that checks display pixels.
+The emulator has no radio, so [build.sh](build.sh) here builds all of its images
+without [Espressif's Wi-Fi driver](../vendor/README.md). The sessions' test data
+need the RAM that the driver takes.
 
 ## Run
 
@@ -15,6 +18,10 @@ Run from the root of the repository.
 ```sh
 make test-s3
 ```
+
+`make test-s3-product` packs the system as a release has it, with the driver,
+and starts it here to the first picture and a few seconds of its clock.
+Wi-Fi is never switched on there.
 
 The [buffer probes](../../../tests/device/bare_ram/README.md) run the
 same fill and copy comparison at entry and from a scheduler callback.

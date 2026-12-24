@@ -4,13 +4,18 @@ The parts that let Espressif's own Wi-Fi library run in this system, without
 ESP-IDF and without FreeRTOS. It joins WPA2, WPA3 and open networks, see
 [wpa/README.md](wpa/README.md), and stands under the system's one Wi-Fi manager.
 
-`S3_VENDOR_ON=1 make s3-apps` builds the system with it. The switch in `on.h` is
-0, so a build that says nothing holds nothing of this folder. The system's own
-radio code has other switches, and an image has one radio or the other.
+`make s3-apps` builds the system with it, as `S3_VENDOR_PRODUCT` in `on.h` says
+and nothing else does. `S3_VENDOR_ON=0 make s3-apps` builds one without Wi-Fi,
+which holds nothing of this folder and fetches nothing. The images for the
+emulator are built so. Our own radio code has other switches, which need this
+one at 0: an image has one radio or the other.
 
 `make s3-vendor` builds the driver alone. That image starts it, looks for
-networks once without sending and stops. It has run on a board. The system with
-the driver has run on the host only.
+networks once without sending and stops.
+
+Both have run on a board. The system joined a WPA2 network in 2.0 s, and in 0.5 s
+on the channel of last time. It had an address 0.1 s later, set its clock and
+opened TLS connections in 0.8 to 1.0 s each.
 
 ## How it works
 
@@ -202,7 +207,7 @@ changes of `ram_plan.json`. In numbers:
 
 The first two and the last are taken only while Wi-Fi is on. Bluetooth cannot be
 on beside it, and the arena of games and large apps is 13,760 bytes smaller.
-With Wi-Fi, the USB Portal, an app and a job at once, 4,435 bytes stay free.
+With Wi-Fi, the USB Portal, an app and a job at once, 3,623 bytes stay free.
 
 The ROM starts CPU1 with a stack in the middle of what the plan gives to the
 driver's static data. So CPU1 itself fills that memory, as the first thing after
@@ -210,16 +215,18 @@ its start. The values come from the flash, behind the code of SRAM0.
 
 ## The libraries
 
-They are not in this repository. `make s3-vendor` fetches them from Espressif's
+They are not in this repository. The first build fetches them from Espressif's
 public repositories into `build/vendor`, takes only files with the right
-SHA-256, and links the driver by itself. `S3_VENDOR_FROM=folder` copies them
+SHA-256. `make s3-vendor` links the driver by itself. `S3_VENDOR_FROM=folder` copies them
 from an ESP-IDF 6.1.1 checkout instead. They come under Apache 2.0, and its
 text is fetched with them.
 
 The sources of wpa_supplicant are fetched the same way, under the BSD licence in
 their `README.txt`. `make s3-bundle` and the release put both texts into
 `licences.txt` when the image holds the driver, and refuse to pack it without
-them.
+them. `notices` in `libs.json` says whose each file is and which text covers it.
+A new library needs its line there: an image with one that no notice names is
+not packed.
 
 What came from the network stays in `.cache/vendor`, by hash, so the next build
 needs no network. `make clean` leaves it alone.
@@ -228,12 +235,12 @@ needs no network. `make clean` leaves it alone.
 
 | Command | What it shows |
 |---|---|
-| `make test` | the kernel, the heap, the table of functions and the modem's clocks on the host, the flash and the analog bus between two real threads, and that the product holds nothing of this folder |
+| `make test` | the kernel, the heap, the table of functions and the modem's clocks on the host, the flash and the analog bus between two real threads, and that one place turns the driver on. Also what `fetch.py` does when a server fails or a file differs |
 | `make test-s3-vendor-mutants` | that these tests fail when a rule is broken |
 | `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions, and what CPU1 executes while it stands still |
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
 | `make test-s3-vendor-network` | the driver under the whole system, from a request of Settings to a download under TLS, with a model of the library |
-| a build with `S3_VENDOR_ON=1` | that a fault, the hang guard and a restart stop CPU1 and then the modem before anything else, by running those paths of the linked system in the model of the CPU |
+| `make s3-apps` | that a fault, the hang guard and a restart stop CPU1 and then the modem before anything else, by running those paths of the linked system in the model of the CPU. Also that the image has nothing of our own radio and nothing of Bluetooth |
 | the same build | that a connection's keys arrive in the MAC's registers in whole words, by running the library's own function in that model |
 | `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash. Also that what must stay in RAM does, and that `flash.c` turns no cache off under CPU1 |
 | `make s3-vendor S3_VENDOR_JOIN=1` | the same with joining, and that this image cannot open a network, send a frame by hand or write to the flash |
@@ -244,4 +251,5 @@ pinned libraries may use it.
 
 ## Still missing
 
-- A run on a board with the system above it, of the handshake and the lock too.
+- On a board: WPA3 and open networks, a router that goes away, hours without a stop, and a system update from the card while the driver is on.
+- Bluetooth.

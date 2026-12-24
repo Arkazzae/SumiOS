@@ -21,14 +21,14 @@ Drawing code, apps and their tests run on a computer. You need `make`, a C compi
 make test
 ```
 
-The system itself needs [Xtensa GCC 15.2](targets/s3/README.md#build-and-preview). No SDK is needed.
+The system itself needs [Xtensa GCC 15.2](targets/s3/README.md#build-and-preview). No SDK is needed. The first build fetches Espressif's Wi-Fi libraries by their SHA-256 and keeps them in `.cache/vendor`. `S3_VENDOR_ON=0 make s3-apps` builds a system without Wi-Fi and without them.
 
 ```sh
 make s3         # the desktop with the built-in tools
 make s3-apps    # with microSD storage and all the apps
 ```
 
-With Espressif QEMU, `make test-s3` checks the cold boot and `make test-s3-apps` the apps, updates and recovery. None of these targets touches a device or the network.
+With Espressif QEMU, `make test-s3` checks the cold boot and `make test-s3-apps` the apps, updates and recovery. None of these targets touches a device, and once the libraries are there none needs the network. The emulator has no radio, so its images are built without the Wi-Fi driver. `make test-s3-product` starts the system with it, up to the first picture.
 
 `make s3-factory` builds the [installer](targets/s3/install.md), which backs up the whole flash and replaces it. Check it without a device:
 

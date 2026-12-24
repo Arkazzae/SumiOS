@@ -52,7 +52,7 @@ Plays a list from track `first`, and replaces what played before, also another a
 
 The system copies the list and its texts, so both may be on the stack. All texts together take at most `OS_TRACKS_TEXT` (4096) bytes, with one more for the end of each.
 
-**Returns** `true` when the list is accepted. It has not started yet: watch [`os_playing`](#os_playing). `false`: the list breaks one of these limits, or there is no memory. What played before goes on then. A stream needs a network, which the device does not have yet.
+**Returns** `true` when the list is accepted. It has not started yet: watch [`os_playing`](#os_playing). `false`: the list breaks one of these limits, or there is no memory. What played before goes on then. A stream needs [Wi-Fi](../owner/wifi.md).
 
 ```c
 const os_track_t tracks[] = {
