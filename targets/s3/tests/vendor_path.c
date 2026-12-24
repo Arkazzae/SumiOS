@@ -30,7 +30,7 @@ enum {
 _Alignas(16) uint8_t s3_wifi_model_memory[90112];
 unsigned s3_ticks_us = VENDOR_MHZ;
 model_counts_t model_counts;
-bool model_jam;
+bool model_jam, model_unsaid;
 vp_fault_t vp_fault;
 uint32_t vp_unheard;
 vx_facts_t vx_facts;
@@ -294,12 +294,16 @@ EDGE(bss_from, "start$__VENDOR$__bss");
 EDGE(bss_to, "end$__VENDOR$__bss");
 EDGE(data_from, "start$__VENDOR$__data");
 EDGE(data_to, "end$__VENDOR$__data");
+EDGE(rest_from, "start$__VENDOR_REST$__bss");
+EDGE(rest_to, "end$__VENDOR_REST$__bss");
 #else
 #define bss_from __start_vendor_bss
 #define bss_to __stop_vendor_bss
 #define data_from __start_vendor_data
 #define data_to __stop_vendor_data
-extern uint8_t bss_from[], bss_to[], data_from[], data_to[];
+#define rest_from __start_vendor_rest
+#define rest_to __stop_vendor_rest
+extern uint8_t bss_from[], bss_to[], data_from[], data_to[], rest_from[], rest_to[];
 #endif
 static const bool renews = true;
 
@@ -329,16 +333,21 @@ __attribute__((no_sanitize("address"))) static void spoil(void)
         *p = 0xa5;
 }
 
-__attribute__((no_sanitize("address"))) unsigned path_holds(const uint8_t *bytes, unsigned size)
+__attribute__((no_sanitize("address"))) static unsigned holds(const uint8_t *from, const uint8_t *to, const uint8_t *bytes, unsigned size)
 {
     unsigned n = 0;
-    for (volatile uint8_t *p = bss_from; p + size <= (volatile uint8_t *)bss_to; ++p) {
+    for (const volatile uint8_t *p = from; p + size <= to; ++p) {
         unsigned same = 0;
         while (same < size && p[same] == bytes[same])
             ++same;
         n += same == size;
     }
     return n;
+}
+/* vendor_region.h and vendor_rest.h */
+unsigned path_holds(const uint8_t *bytes, unsigned size)
+{
+    return holds(bss_from, bss_to, bytes, size) + holds(rest_from, rest_to, bytes, size);
 }
 #else
 static const bool renews = false;
@@ -366,9 +375,18 @@ bool model_trouble(unsigned point)
     ++chip.counts.troubles;
     if (how == FAILS)
         return true;
+    if (how == UNSAID) {
+        model_unsaid = true;
+        return false;
+    }
+    if (how == LATE) {
+        vk_sleep(50);
+        return false;
+    }
     if (how == FAULTS) {
         vk_port_mask();
         vp_fault.pc = 0x42001234;
+        vp_fault.address = 0x656d6f48;      /* "Home" */
         vp_fault.kind = VP_EXCEPTION;
     }
     for (;;)
