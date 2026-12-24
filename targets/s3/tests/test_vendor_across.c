@@ -198,6 +198,7 @@ static void *body(void *unused)
         }
         work(n);
     }
+    return NULL;                        /* never: gcc asks for it */
 }
 
 /* The reset, and an interrupt of level 5: above every mask, and it does not
