@@ -39,14 +39,16 @@
 #define VP_BREAK 4
 #define VP_LEVEL 5              /* an interrupt that is never enabled */
 #define VP_STACK 6              /* a task left its stack */
+#define VP_DEAF 7               /* it did not stand still for the flash (across.h) */
 
 #ifndef __ASSEMBLER__
 #include <stdbool.h>
 #include <stdint.h>
 
 /* The interrupts of CPU1 that a peripheral can have: level 1, and as long as
- * the source asks. */
-#define VP_LINES 0x0006333fu
+ * the source asks. Of these the port keeps 18 for itself (across.h). */
+#define VP_LINES 0x0002333fu
+#define VP_STILL 0x600c0034u    /* SYSTEM_CPU_INTR_FROM_CPU_1: CPU0 asks for it here */
 
 typedef struct {
     volatile uint32_t kind;     /* 0 while all is well */
@@ -72,7 +74,8 @@ bool vp_ask(vp_shot_t *to);
 
 extern uint32_t vp_unheard;     /* interrupts that came without a handler */
 /* How often each interrupt of CPU1 was served: 6 is the kernel's clock, 7 its
- * switch. And the frame of the task under the one that is served now. */
+ * switch, 18 that CPU0 changes the flash. And the frame of the task under the
+ * one that is served now. */
 extern uint32_t vp_counts[19];
 extern const uint32_t *vp_under;
 #endif

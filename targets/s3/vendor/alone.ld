@@ -2,19 +2,25 @@
  * addresses are those of the flash window and of internal RAM, but nothing
  * places the parts there: this image never runs. */
 ENTRY(vp_entry)
+MEMORY {
+    iram (rx) : ORIGIN = 0x40380000, LENGTH = 0x10000
+    flash (rx) : ORIGIN = 0x42000000, LENGTH = 0x200000
+    dram (rw) : ORIGIN = 0x3fc98000, LENGTH = 0x40000
+}
+/* What boot/resident.py makes of ram.list. It claims its part of the code. */
+INCLUDE vendor_ram.ld
 SECTIONS {
-    . = 0x42000000;
-    .flash.text : { *(.literal .literal.* .text .text.*) }
-    .flash.rodata : { *(.rodata .rodata.* .srodata*) }
+    /* The system keeps memcpy there (boot/resident.list). */
+    .iram.memory : { *vendor-memory.c.o(.literal.memcpy .text.memcpy) } >iram
+    .iram.library : { *(.iram1 .iram1.* .phyiram .phyiram.* .coexiram .coexiram.*) } >iram
+    .flash.text : { *(.literal .literal.* .text .text.*) } >flash
+    /* ESP-IDF can keep these in RAM too, for speed. */
+    .flash.fast : { *(.wifi0iram .wifi0iram.* .wifirxiram .wifirxiram.* .wifiextrairam .wifiextrairam.*) } >flash
+    .flash.sleep : { *(.wifislpiram .wifislpiram.* .wifislprxiram .wifislprxiram.* .wifiorslpiram .wifiorslpiram.*) } >flash
+    .flash.rodata : { *(.rodata .rodata.* .srodata*) } >flash
     /* The library's log lines. Nothing reads them, see osi.h. */
-    .log (NOLOAD) : { *(.rodata_wlog*) }
-    . = 0x40378000;
-    .vendor_vectors : { KEEP(*(.vendor_vectors)) }
-    .iram.must : { *(.iram1 .iram1.* .phyiram .phyiram.* .coexiram .coexiram.*) }
-    .iram.fast : { *(.wifi0iram .wifi0iram.* .wifirxiram .wifirxiram.* .wifiextrairam .wifiextrairam.*) }
-    .iram.sleep : { *(.wifislpiram .wifislpiram.* .wifislprxiram .wifislprxiram.* .wifiorslpiram .wifiorslpiram.*) }
-    . = 0x3fc98000;
-    .data : { *(.data .data.* .dram1 .dram1.* .sdata .sdata.*) }
-    .bss (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* COMMON) }
+    .log (NOLOAD) : { *(.rodata_wlog*) } >flash
+    .data : { *(.data .data.* .dram1 .dram1.* .sdata .sdata.*) } >dram
+    .bss (NOLOAD) : { *(.bss .bss.* .sbss .sbss.* COMMON) } >dram
     /DISCARD/ : { *(.comment) *(.xtensa.info) }
 }

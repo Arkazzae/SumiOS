@@ -8,6 +8,7 @@
     .section .vendor_vectors,"ax"
     .align 1024
     .global vp_vectors
+    .type vp_vectors, @function /* all of this section, for ramcheck.py */
 vp_vectors:
     .org 0x000                  /* WindowOverflow4 */
     s32e a0, a5, -16
@@ -389,6 +390,7 @@ vp_entry:
     callx8 a8
     j vp_halt
     .size vp_entry, .-vp_entry
+    .size vp_vectors, .-vp_vectors
 
     .section .bss.vp_isr_stack,"aw",@nobits
     .align 16
