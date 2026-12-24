@@ -1,20 +1,26 @@
-"""Brings Espressif's closed radio libraries for the vendor build.
+"""Brings Espressif's closed radio libraries and wpa_supplicant for the vendor build.
 
-    python3 targets/s3/vendor/fetch.py OUT [--from ESP_IDF_FOLDER]
+    python3 targets/s3/vendor/fetch.py OUT [--open] [--from ESP_IDF_FOLDER]
     python3 targets/s3/vendor/fetch.py --pin ESP_IDF_FOLDER
 
 They are not in this repository. libs.json names each file, the public repository
 and commit it comes from and its SHA-256. A file with another hash is never
-written. --from copies from an ESP-IDF checkout instead of the network and checks
-the same hashes. --pin writes the hashes of a checkout into libs.json."""
+written. --open leaves out the libraries themselves: the sources are all that the
+host tests need. --from copies from an ESP-IDF checkout instead of the network and
+checks the same hashes. --pin writes the hashes of a checkout into libs.json.
+
+What came from the network is kept in .cache/vendor by its hash, which `make
+clean` leaves alone. Once it is there, nothing here needs the network."""
+import argparse
 import hashlib
 import json
 from pathlib import Path
-import sys
+import urllib.error
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
 LIST = HERE / "libs.json"
+CACHE = HERE.parents[2] / ".cache/vendor"
 
 
 def digest(data):
@@ -25,23 +31,40 @@ def read(source, name, folder):
     if folder:
         return (folder / source["folder"] / name).read_bytes()
     url = f"https://raw.githubusercontent.com/{source['repository']}/{source['commit']}/{name}"
-    with urllib.request.urlopen(url, timeout=60) as answer:
-        return answer.read()
+    for again in (True, True, False):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as answer:
+                return answer.read()
+        except urllib.error.HTTPError as error:
+            raise SystemExit(f"{url}: {error}")
+        except OSError as error:
+            if not again:
+                raise SystemExit(f"{url}: {error}. The file is neither in {CACHE} nor within reach.")
 
 
-def fetch(out, folder=None, sources=None):
+def put(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+def fetch(out, folder=None, sources=None, cache=CACHE, closed=True):
     """The number of files that were not there yet."""
     new = 0
     for source in sources or json.loads(LIST.read_text())["sources"]:
         for name, (where, want) in source["files"].items():
+            if where.startswith("lib/") and not closed:
+                continue
             path = out / where
             if path.is_file() and digest(path.read_bytes()) == want:
                 continue
-            data = read(source, name, folder)
+            kept = cache / want
+            known = kept.is_file() and digest(kept.read_bytes()) == want
+            data = kept.read_bytes() if known else read(source, name, folder)
             if digest(data) != want:
                 raise SystemExit(f"{name}: SHA-256 {digest(data)}, pinned is {want}")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(data)
+            if not known and not folder:
+                put(kept, data)
+            put(path, data)
             new += 1
     return new
 
@@ -55,14 +78,19 @@ def pin(folder):
 
 
 def main():
-    args = sys.argv[1:]
-    if len(args) == 2 and args[0] == "--pin":
-        pin(Path(args[1]))
-    elif len(args) in (1, 3) and args[1:2] in ([], ["--from"]):
-        new = fetch(Path(args[0]), Path(args[2]) if len(args) == 3 else None)
-        print(f"Espressif's libraries: {new} new files, all hashes right")
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("out", type=Path, nargs="?")
+    parser.add_argument("--open", action="store_true")
+    parser.add_argument("--from", dest="folder", type=Path)
+    parser.add_argument("--pin", type=Path)
+    args = parser.parse_args()
+    if bool(args.pin) == bool(args.out):
+        parser.error("either OUT or --pin")
+    if args.pin:
+        pin(args.pin)
     else:
-        sys.exit(__doc__)
+        new = fetch(args.out, args.folder, closed=not args.open)
+        print(f"Espressif's files: {new} new, all hashes right")
 
 
 if __name__ == "__main__":

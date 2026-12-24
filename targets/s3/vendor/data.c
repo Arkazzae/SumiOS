@@ -10,12 +10,13 @@ extern uint8_t vendor_data[], vendor_data_end[], vendor_bss[], vendor_bss_end[];
 extern const uint8_t vendor_data_load[];
 
 /* Half of the controller is in the ROM, and its variables lie outside every
- * image: only a reset of the chip sets them. After a cut they still lead into
- * the old heap, and then the library refuses to start. Its own function for
- * this, btdm_controller_rom_data_init(), is empty. The addresses are those of
- * the ROM's own list of what its start copies and clears, in Espressif's
- * esp32s3_rev0_rom.elf at 40057348 and 40057394: sections .data_btdm, .bss_btdm,
- * .data.interface.bluetooth and .bss.interface.bluetooth. */
+ * image. After a cut they still lead into the old heap, and then the library
+ * refuses to start. The last two of these ranges are set by a reset of the chip
+ * alone, from the ROM's lists at 40057354 and 400575c4. It leaves the first two
+ * out: the ROM has a function for them, btdm_controller_rom_data_init() at
+ * 40006f10, but the library brings an empty one of that name and the linker
+ * takes it. The addresses are in Espressif's esp32s3_rev0_rom.elf: sections
+ * .data_btdm, .bss_btdm, .data.interface.bluetooth, .bss.interface.bluetooth. */
 static const struct {
     uint32_t to, end, from;         /* from 0: zeros */
 } rom[] = {

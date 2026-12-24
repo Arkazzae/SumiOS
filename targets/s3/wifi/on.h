@@ -56,6 +56,14 @@
 #define WIFI_MAC_TRANSMIT 1
 #define PHY_TRANSMIT 1
 #define WIFI_TX_PRODUCT 1
+#elif defined S3_VENDOR_ON && S3_VENDOR_ON
+/* Espressif's driver sends, and none of the parts of ours is here. The rows
+ * are the same (vendor/on.h). */
+#if ON_RADIO != 2 || ON_MAC != 2 || ON_PHY != 2 || ON_LIMITS != 2
+#error "S3_VENDOR_ON takes no part of our own radio"
+#endif
+#undef S3_WIFI_SHOWN
+#define S3_WIFI_SHOWN 1
 #elif defined __XTENSA__
 #if ON_RADIO == 1 || ON_MAC == 1 || ON_PHY == 1 || ON_LIMITS == 1 || defined S3_WIFI_SHOWN
 #error "only a part of Wi-Fi is on: build with S3_WIFI_ON=1 instead"

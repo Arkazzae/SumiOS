@@ -1,8 +1,12 @@
 # What of this folder stays in internal RAM. The rest runs from flash. The form
 # is that of boot/resident.list, and boot/resident.py reads both.
 #
-# The library's own sections .iram1, .phyiram and .coexiram stay too, see
-# alone.ld. ramcheck.py fails when anything here reaches flash.
+# ramcheck.py fails when anything of ours here reaches flash.
+
+# What Espressif's libraries say has to be there, their interrupt handler among
+# it. They have sections .phyiram and .coexiram too, of functions that are not
+# linked here.
+lib*.a: .iram1 .iram1.*
 
 # CPU1's vectors, the way into an interrupt and out of it, the faults, and the
 # answer to vp_ask(). A fault or that question may come while the flash is off.

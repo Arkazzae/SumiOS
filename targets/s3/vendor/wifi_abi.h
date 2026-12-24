@@ -17,6 +17,7 @@ enum {
     WA_OK = 0, WA_FAIL = -1,
     WA_NO_MEMORY = 0x101, WA_BAD_ARGUMENT = 0x102,
     WA_NVS_CLOSED = 0x1101,
+    WA_FEATURE_WPA3 = 1,
 };
 #define WA_OSI_MAGIC ((int32_t)0xdeadbeaf)
 
@@ -150,6 +151,8 @@ enum { WA_MODE_NULL, WA_MODE_STA };
 enum { WA_STORAGE_FLASH, WA_STORAGE_RAM };
 enum { WA_EVENT_READY, WA_EVENT_SCAN_DONE, WA_EVENT_STA_START, WA_EVENT_STA_STOP };
 enum { WA_SCAN_ACTIVE, WA_SCAN_PASSIVE };
+enum { WA_AUTH_OPEN, WA_AUTH_WEP, WA_AUTH_WPA, WA_AUTH_WPA2, WA_AUTH_WPA_WPA2, WA_AUTH_WPA3 = 6, WA_AUTH_WPA2_WPA3 };
+enum { WA_CIPHER_TKIP = 3, WA_CIPHER_CCMP, WA_CIPHER_TKIP_CCMP };
 
 typedef struct {
     uint8_t *ssid, *bssid;
@@ -175,7 +178,8 @@ typedef struct {
     uint32_t second;
     int8_t rssi;
     uint32_t auth, pairwise, group, antenna, phy;
-    uint32_t rest[6];
+    char country[3];                    /* zeros where it does not say */
+    uint8_t rest[21];
 } wa_ap_t;
 
 typedef struct {

@@ -1,9 +1,9 @@
 /* What the closed Wi-Fi library asks of an operating system, on the kernel
  * and the heap of this folder. One tick is one millisecond.
  *
- * The library's log lines are thrown away unread: they may hold the names of
- * networks and addresses. It gets no storage either, so it keeps nothing
- * about them. */
+ * The library's log lines are thrown away: they may hold the names of networks
+ * and addresses. Of a single one, about the state of the link, two words of
+ * its own are read. It gets no storage either, so it keeps nothing about them. */
 #pragma once
 #include "wifi_abi.h"
 
@@ -12,6 +12,13 @@ extern wa_osi_t vo_osi;
 /* The library's events (WA_EVENT_...), in the task that sends them. Short,
  * and without a call back into the library. */
 void vo_on_event(void (*fn)(int32_t id, const void *data, size_t size));
+
+/* A new state of the link, "init", "auth", "assoc" or "run", and why: in the
+ * lowest octet the first one of the frame that led to it (0xb0 authentication,
+ * 0x10 association, 0xc0 and 0xa0 an end), or zero without one, and above it
+ * the status or the reason in that frame. The library tells nobody else about
+ * a refused association. In its task, and it may hold a lock there. */
+void vo_on_state(void (*fn)(const char *to, unsigned code));
 
 typedef struct {
     uint32_t interrupts;        /* requests for one that the CPU cannot give */

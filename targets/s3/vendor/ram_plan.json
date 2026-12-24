@@ -1,0 +1,25 @@
+{
+  "never": [["ble", "wifi"]],
+  "change": {
+    "wifi": {"size": 90112, "why": "10,176 bytes for the rings and the frames on their way out, the rest is the driver's heap; from s3_wifi_lend until s3_wifi_close has returned true (vendor/network.h, vendor/air.c)"},
+    "resident-code": {"size": 20864, "why": "resident code before the @sram0 line of targets/s3/boot/resident.list, vendor/ram.list and the libraries' own code for RAM"},
+    "home-shell": {"size": 2464},
+    "small-state": {"size": 4608, "at": "0x3FC95180"},
+    "stack": {"at": "0x3FC96380"}
+  },
+  "add": [
+    {"name": "vendor-static", "owner": "vendor/system.ld", "size": 21040, "align": 16, "when": ["wifi"], "dma": false, "at": "0x3FCE9C00",
+     "assert": "ADDR(.vendor_data) >= {at} && ADDR(.ram.vendor_bss) + SIZEOF(.ram.vendor_bss) <= {end}",
+     "symbols": [],
+     "why": "the static data of the libraries, the supplicant and what serves them, new at every start (vendor/data.c). All of the rom-stack range: the ROM starts CPU1 with a stack at 0x3FCEB710-0x3FCED710, so nothing else that lives beside Wi-Fi may lie here, and CPU1 fills it only after that"},
+    {"name": "vendor-stack", "owner": "vendor/port_s3.S", "size": 2560, "align": 16, "when": ["wifi"], "dma": false,
+     "symbols": ["vendor-port_s3.S.o:.bss.vp_isr_stack"],
+     "why": "CPU1's stack at its start and in interrupts. CPU1 runs only while Wi-Fi is on"},
+    {"name": "vendor-packet", "owner": "vendor/network.c", "size": 260, "align": 8, "when": ["wifi"], "dma": false,
+     "symbols": ["vendor-network.c.o:.bss.packet"],
+     "why": "one packet of a ring, taken apart on CPU1 (vendor/network.c, take)"},
+    {"name": "vendor-log", "owner": "vendor/log.c", "size": 812, "align": 4, "when": ["always"], "dma": false,
+     "symbols": ["vendor-log.c.o:.bss.vendor_log"],
+     "why": "40 steps for the USB log. They outlive the driver, or nobody could read why it stopped"}
+  ]
+}

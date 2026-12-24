@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
-sys.path[:0] = [str(TOOLS), str(TOOLS / "ram")]
+sys.path[:0] = [str(TOOLS), str(TOOLS / "ram"), str(Path(__file__).resolve().parent / "vendor")]
 import plan
+import ram_plan
 import xtensa_elf
 
 DRAM, IRAM = 0x3FCA0000, 0x40380000
@@ -115,13 +116,16 @@ def decode(raw, *, loader=False, cold=False):
     return Image(entry, tuple(segments), resident)
 
 
+def symbols(program, *names):
+    if not any(s.name == ".symtab" for s in program.sections):
+        return {}
+    return {s.name: s.value for s in program.symbols() if s.name in names}
+
+
 def carried(program, sram0, source):
     """What the payload carries for SRAM0, from the data-bus address source on.
     The linker says where the start looks (boot/sram0.ld), and that must be it."""
-    named = ()
-    if any(s.name == ".symtab" for s in program.sections):
-        named = program.symbols()
-    said = {s.name: s.value for s in named if s.name in ("sram0_source", "sram0_start", "sram0_end")}
+    said = symbols(program, "sram0_source", "sram0_start", "sram0_end")
     if not sram0:
         if said and said.get("sram0_start") != said.get("sram0_end"):
             raise ValueError("The linker has SRAM0 code that the image lacks")
@@ -131,15 +135,27 @@ def carried(program, sram0, source):
     return sram0.data.ljust(len(sram0.data) + 15 & ~15, b"\0")
 
 
-def data_ranges():
-    model = plan.load(TOOLS / "ram")
+def driver_data(program, section, source):
+    """The first values of the closed driver's data, which it takes from there
+    at each of its starts (vendor/data.c)."""
+    if not section:
+        return b""
+    said = symbols(program, "vendor_data", "vendor_data_end", "vendor_data_load")
+    if said != {"vendor_data": section.address, "vendor_data_end": section.address + section.size,
+                "vendor_data_load": source}:
+        raise ValueError("The linker and the packer place the driver's data differently")
+    return program.contents(section).ljust(section.size + 15 & ~15, b"\0")
+
+
+def data_ranges(driver=False):
+    model = ram_plan.load() if driver else plan.load(TOOLS / "ram")
     return plan.data_ranges(model, plan.place(model))
 
 
-def check_planned(sections, taken):
+def check_planned(sections, taken, driver=False):
     """The planned buffers (tools/ram) are empty sections of their own. Each
     lies in data RAM and over nothing else that the image uses."""
-    ranges = data_ranges() if sections else []
+    ranges = data_ranges(driver) if sections else []
     for section in sections:
         start, end = section.address, section.address + section.size
         if section.flags != 3 or start % 4 or not any(low <= start and end <= high for low, high in ranges):
@@ -157,7 +173,7 @@ def encode(elf, *, cold=False):
     if entry not in (IRAM + 12, LOADER_CODE + 4):
         raise ValueError("Expected a known entry")
     segments, bss, planned, occupied, mapped = [], [], [], [], {}
-    sram0 = None
+    sram0 = driver = None
     for section in program.sections:
         if not (section.flags & 2) or not section.size:  # SHF_ALLOC
             continue
@@ -189,6 +205,12 @@ def encode(elf, *, cold=False):
                 raise ValueError("SRAM0 takes whole words only")
             sram0 = Segment(addr, program.contents(section))
             continue
+        if section.name == ".vendor_data":
+            if not cold or entry != IRAM + 12 or driver:
+                raise ValueError("Invalid data of the closed driver")
+            driver = section
+            planned.append(section)
+            continue
         if size > 65536 or bool(section.flags & 4) != (addr in (IRAM, LOADER_CODE)):
             raise ValueError("Invalid executable section")
         segments.append(Segment(addr, program.contents(section)))
@@ -201,6 +223,7 @@ def encode(elf, *, cold=False):
             raise ValueError("Incomplete mapping")
         text, constants = mapped[".irom"], mapped[".drom"]
         payload = text.data + constants.data + carried(program, sram0, DROM + len(text.data) + len(constants.data))
+        payload += driver_data(program, driver, DROM + len(payload))
         pin = mapped_pin(payload)
         if (text.addr != IROM or constants.addr != DROM + len(text.data) or
                 len(payload) > SLOT_SIZE - MAPPED_OFFSET or
@@ -227,7 +250,7 @@ def encode(elf, *, cold=False):
         if not (cold and mapped and not loader):
             raise ValueError("Planned sections outside a mapped primary")
         data = segments[0]
-        check_planned(planned, [(data.addr, data.addr + len(data.data))] + bss)
+        check_planned(planned, [(data.addr, data.addr + len(data.data))] + bss, bool(driver))
     return raw
 
 

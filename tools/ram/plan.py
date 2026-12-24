@@ -670,6 +670,13 @@ def compare(model, path, room=None):
             lines.append(f"  {b.name}: {used} bytes of code, budget {b.size}")
             if used > b.size:
                 differ.append(f"  {b.name}: budget {b.size}, map {used}, {used - b.size:+}")
+    # What another linker script puts into the place that it is checked for belongs there.
+    for b in model.buffers:
+        if b.use == "data" and b.check and not b.rest:
+            held = [i for i, p in enumerate(parts) if i not in claimed and b.at <= p[1] and p[1] + p[2] <= b.at + b.size]
+            claimed.update(dict.fromkeys(held, b.name))
+            if held:
+                lines.append(f"  {b.name}: {sum(parts[i][2] + parts[i][4] for i in held)} bytes, budget {b.size}")
     loose = [p for i, p in enumerate(parts) if i not in claimed and in_data(p[1])]
     for b in model.buffers:
         if b.rest:

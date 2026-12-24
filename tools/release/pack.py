@@ -126,8 +126,7 @@ def release(version):
     if encode(elf, cold=True) != primary or len(full) != FLASH:
         raise ValueError("The symbols are not from the system in the full image")
     said_version(primary, version)
-    if b"Mozilla-CA-MPL-2.0" not in licences:
-        raise ValueError("The licence of the Mozilla roots is missing")
+    bundle.check_notices(elf, licences)
     title = f"SumiOS {version}: the licences of everything in its files.\n\n".encode()
     return {f"sumios-{version}-full.bin": full, f"sumios-{version}-install.pyz": packed,
             f"sumios-{version}.elf": elf, f"sumios-{version}-licences.txt": title + licences}, manifest

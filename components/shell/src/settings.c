@@ -482,6 +482,9 @@ static bool network_item(const shell_t *sh, int i, item_t *it)
     } else if (!count) {
         /* A radio that does not run finds nothing, however long one waits. */
         bool dead = link->wifi.state == LINK_FAILED && link->wifi.reason >= LINK_NO_MEMORY;
+#if S3_VENDOR_ON
+        dead = dead && link->wifi.reason < LINK_WEAK; /* That is said of a router. */
+#endif
         fill(it, KIND_VALUE, ROW_LOOKING, 0, say(sh, dead ? wifi_why(link->wifi.reason) : TEXT_LOOKING));
     } else {
         const link_network_t *n = &link->wifi.near[i];

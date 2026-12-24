@@ -137,7 +137,15 @@ static uint32_t jitter(dhcp_t *d, uint32_t ms)
 {
     uint16_t r;
     ip_random(d->stack, &r, sizeof r);
+#if S3_VENDOR_ON
+    /* RFC 2131 4.1 starts at 4 s, for networks with slow servers. Here it is
+     * mostly one router, and a radio that loses frames: 1, 2, 4 s and so on,
+     * each a quarter more or less. */
+    ms /= 4;
+    return ms - ms / 4 + r % (ms / 2 + 1);
+#else
     return ms - 1000 + r % 2001; /* Plus or minus one second. */
+#endif
 }
 
 static bool send(dhcp_t *d)

@@ -6,6 +6,9 @@
 #   sh targets/s3/vendor/build.sh OUT.elf ARGUMENTS  with other compiler
 #                                                    arguments: a layout, files
 #
+# It only looks for networks. With S3_VENDOR_JOIN=1 it can join them too: then
+# Espressif's wpa_supplicant is in it, and it sends.
+#
 # Alone it also links what the system does beside the driver, the writes to the
 # flash and the users of the converters, with the switch on, and lets
 # ramcheck.py see that no cache goes off under CPU1. That image never runs.
@@ -19,37 +22,38 @@ alone=
 [ "$#" = 0 ] || shift
 cd "$here"
 . ./sources.sh
+. vendor/objects.sh
 dir=../../build/vendor
-from=$dir/espressif
-mkdir -p "$dir/obj"
-"$python" -B vendor/fetch.py "$from" ${S3_VENDOR_FROM:+--from "$S3_VENDOR_FROM"}
-
-# Espressif's own few files, and the check of our picture of their interface.
-theirs="$freestanding -std=c17 -Os -Wall -Wno-enum-compare -ffunction-sections -fdata-sections -Ivendor/idf -I$from/include"
-"$cc" $theirs -Wextra -Werror -c vendor/abi_check.c -o "$dir/obj/abi_check.o"
-"$cc" $theirs -c "$from/src/phy_init_data.c" -o "$dir/obj/phy_init_data.o"
-"$cc" $theirs -c "$from/src/esp_wifi_regulatory.c" -o "$dir/obj/regulatory.o"
+join=${S3_VENDOR_JOIN:-0}
+"$python" -B vendor/fetch.py "$vendor_from" ${S3_VENDOR_FROM:+--from "$S3_VENDOR_FROM"}
 
 ours="$freestanding $common -std=c17 -DS3_BOOT_APPS ${S3_VENDOR_FLAGS:-}"
-objects="$dir/obj/phy_init_data.o $dir/obj/regulatory.o"
-for src in vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c vendor/port_s3.S vendor/across.c \
-           vendor/radio.c vendor/parts.c vendor/station.c vendor/mute.c memory.c app_string.c; do
-    obj="$dir/obj/vendor-${src##*/}.o"          # the name that ram.list goes by
-    "$cc" $ours -c "$src" -o "$obj"
-    objects="$objects $obj"
-done
+files="vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c vendor/port_s3.S vendor/across.c vendor/radio.c
+       vendor/parts.c vendor/station.c memory.c app_string.c"
+if [ "$join" = 0 ]; then
+    way=--alone name=alone uses= obj=$dir/obj
+    mute="-Wl,--wrap=hal_mac_txq_enable"
+    files="$files vendor/mute.c"
+else
+    way=--joins name=join obj=$dir/obj-join
+    uses=-Wl,-u,vs_rejoin,-u,vn_open,-u,vn_kick,-u,vn_close,-u,vn_task,-u,vd_load,-u,vr_cut
+    mute=
+    files="$files vendor/network.c vendor/ring.c vendor/data.c crypto/bn.c crypto/bn_soft.c crypto/ec.c
+           wifi/crypto.c wifi/wpa3.c wifi/frame.c boot/loader/sha256.c"
+    ours="$ours -DS3_VENDOR_JOIN"
+fi
+vendor_objects "$obj" "$join" "$ours" $files >"$obj.list"
+objects=$(cat "$obj.list")
 
 if [ -z "$elf" ]; then
-    elf=$dir/alone.elf
+    elf=$dir/$name.elf
     alone=1
     "$python" -B boot/resident.py vendor/ram.list >"$dir/vendor_ram.ld"
-    set -- -L"$dir" -T vendor/alone.ld -Wl,-u,vp_start,-u,vp_stop,-u,vp_ask,-u,vx_hold,-u,vx_release,-u,vx_bus_try,-u,vr_transmitter_off,-u,vs_start,-u,vs_scan,-u,vs_stop
+    set -- -L"$dir" -T vendor/alone.ld -Wl,-u,vp_start,-u,vp_stop,-u,vp_ask,-u,vx_hold,-u,vx_release,-u,vx_bus_try,-u,vr_transmitter_off,-u,vs_start,-u,vs_scan,-u,vs_stop $uses
 fi
-"$cc" $ours "$@" $objects -T "$from/ld/esp32s3.rom.ld" -T "$from/ld/esp32s3.rom.api.ld" \
-    -T "$from/ld/esp32s3.rom.libgcc.ld" -Wl,--gc-sections,--no-warn-rwx-segments \
-    -Wl,--wrap=hal_mac_txq_enable,--wrap=force_txrx_off \
-    -Wl,-Map="$elf.map" -L"$from/lib" -Wl,--start-group -lnet80211 -lpp -lcore -lphy -lgcc -Wl,--end-group -o "$elf"
-"$python" -B tests/vendor_quiet.py --alone "$elf" "$elf.map"
+"$cc" $ours "$@" $objects -T "$vendor_from/ld/esp32s3.rom.libgcc.ld" -Wl,--gc-sections,--no-warn-rwx-segments $mute \
+    -Wl,-Map="$elf.map" $vendor_link -o "$elf"
+"$python" -B tests/vendor_quiet.py $way "$elf" "$elf.map"
 if [ -n "$alone" ]; then
     "$python" -B boot/resident.py vendor/ram.list --sram0 --map "$elf.map"
     "$python" -B ramcheck.py --driver "$elf"

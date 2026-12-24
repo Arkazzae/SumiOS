@@ -20,6 +20,8 @@ Linker script and memory map
 """
 CLOSED = "../../build/vendor/espressif/lib/libpp.a(lmac.o)"
 OWN = "../../build/vendor/obj/kernel.c.o"
+JOINS = {"hal_mac_txq_enable", "vr_transmitter_off", "esp_wifi_scan_start", "esp_wifi_set_config",
+         "esp_wifi_internal_tx", "esp_wifi_connect_internal", "wpa_sm_rx_eapol"}
 LISTENS = {"__wrap_hal_mac_txq_enable", "vr_transmitter_off", "esp_wifi_scan_start"}
 SILENT = {"__wrap_r_sch_prog_push", "btdm_controller_enable", "vb_task"}
 SPEAKS = {"r_sch_prog_push", "btdm_controller_enable", "vb_task"}
@@ -84,9 +86,49 @@ class Check(unittest.TestCase):
             wrong = quiet.stores(test_ramcheck.image((RADIO,), data=(1, word)))     # a table counts as well
             self.assertEqual(wrong, [f"0x{test_ramcheck.DROM + 4:08x} holds 0x{word:08x}, of the flash or the eFuses"])
 
+    def test_joins(self):
+        found, sections = linked(CLOSED, CLOSED)
+        self.assertEqual(quiet.alone(JOINS, found, sections, joins=True), [])
+        for name in ("esp_wifi_80211_tx", "esp_wifi_connect", "esp_wifi_set_promiscuous", "esp_now_init",
+                     "wifi_softap_start", "esp_flash_write", "nvs_set_blob", "esp_efuse_write_field_blob"):
+            self.assertEqual(len(quiet.alone(JOINS | {name}, found, sections, joins=True)), 1, name)
+        for name in JOINS:
+            self.assertEqual(len(quiet.alone(JOINS - {name}, found, sections, joins=True)), 1, name)
+        self.assertTrue(quiet.alone(LISTENS, found, sections, joins=True))
+        self.assertTrue(quiet.alone(JOINS, found, sections))
+
+    def test_renewed(self):
+        at = {"vendor_data": 0x3fc98000, "vendor_data_end": 0x3fc98100, "vendor_bss": 0x3fc98200, "vendor_bss_end": 0x3fc98300}
+        obj = "../../build/vendor/obj-join/"
+        inside = [(0x3fc98000, 0x80, CLOSED), (0x3fc98080, 0x80, obj + "wpa-wpa.c.o"), (0x3fc98200, 0x40, obj + "vendor-osi.c.o"),
+                  (0x3fc98240, 0xc0, obj + "wpa-ours-join.o")]
+        outside = [(0x3fc98100, 0x40, obj + "vendor-network.c.o"), (0x3fc98300, 4, obj + "vendor-air.c.o"),
+                   (0x42000000, 4, CLOSED), (0x3fc98140, 4, "*fill*")]
+        self.assertEqual(quiet.renewed(at, inside + outside), [])
+        self.assertTrue(quiet.renewed(at, outside[1:]))
+        for bad in ((0x3fc98300, 4, CLOSED), (0x3fc982fe, 4, CLOSED), (0x3fc98100, 4, obj + "wpa-sae.c.o"),
+                    (0x3fc98000, 4, obj + "vendor-network.c.o"), (0x3fc98200, 4, "../../build/s3/app.o")):
+            self.assertEqual(len(quiet.renewed(at, inside + [bad])), 1, bad)
+
+    def test_system(self):
+        found, sections = linked(CLOSED, CLOSED)
+        at = {"vendor_data": 0x3fce9c00, "vendor_data_end": 0x3fce9d00, "vendor_bss": 0x3fce9d00, "vendor_bss_end": 0x3fce9e00}
+        driver = [(0x3fce9c00, 0x100, CLOSED), (0x3fce9d00, 0x100, CLOSED)] + sections
+        # Nothing in a product asks for the transmitter's switch, and the services have an nvs_ of their own.
+        names = JOINS - {"vr_transmitter_off"} | {"nvs_set_blob", "nvs_open", "s3_wifi_run"}
+        self.assertEqual(quiet.system(names, found, driver, at), [])
+        self.assertEqual(len(quiet.system(names, found, [(0x3fcb0000, 4, CLOSED)] + driver, at)), 1)
+        for name in quiet.RADIO | {"esp_now_init", "esp_wifi_80211_tx", "wifi_softap_start"}:
+            self.assertEqual(len(quiet.system(names | {name}, found, driver, at)), 1, name)
+        for name in JOINS & names:
+            self.assertEqual(len(quiet.system(names - {name}, found, driver, at)), 1, name)
+        found, sections = linked(OWN, CLOSED)
+        self.assertEqual(len(quiet.system(names, found, driver[:2] + sections, at)), 1)
+
     def test_product(self):
-        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vx_hold", "vb_task", "vh_poll",
-                     "vw_poll", "vd_load", "ppTask", "esp_wifi_init_internal", "btdm_controller_enable", "r_sch_prog_push"):
+        for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vx_hold", "va_turn", "vn_task", "vb_task",
+                     "vh_push", "vw_poll", "vd_load", "ppTask", "esp_wifi_init_internal", "esp_supplicant_init",
+                     "btdm_controller_enable", "r_sch_prog_push"):
             self.assertEqual(len(quiet.product({"wifi_mac_start", name}, False)), 1, name)
         self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, False), [])
         self.assertEqual(len(quiet.product({"wifi_mac_start"}, True)), 1)

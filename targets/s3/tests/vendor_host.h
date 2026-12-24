@@ -12,6 +12,12 @@ void vendor_host_start(uint32_t cycles);
 /* vk_run in the caller's thread until a task calls the second. */
 void vendor_host_run(void);
 void vendor_host_end(void);
+/* Or this CPU beside the caller's: vk_run() returns at once, and the tasks run
+ * for that long while the caller waits. One of the two runs at a time. */
+void vendor_host_beside(void);
+void vendor_host_pass(uint32_t us);
+/* Into its reset, wherever it is. */
+void vendor_host_off(void);
 /* The running task computes for that long. Interrupts and higher tasks come
  * in between. */
 void vendor_host_spend(uint32_t us);

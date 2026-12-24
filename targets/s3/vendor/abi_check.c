@@ -168,6 +168,11 @@ PLACE(wa_ap_t, rssi, wifi_ap_record_t, rssi);
 PLACE(wa_ap_t, auth, wifi_ap_record_t, authmode);
 PLACE(wa_ap_t, pairwise, wifi_ap_record_t, pairwise_cipher);
 PLACE(wa_ap_t, group, wifi_ap_record_t, group_cipher);
+PLACE(wa_ap_t, country, wifi_ap_record_t, country.cc);
+SAME(WA_AUTH_OPEN == WIFI_AUTH_OPEN && WA_AUTH_WEP == WIFI_AUTH_WEP && WA_AUTH_WPA == WIFI_AUTH_WPA_PSK);
+SAME(WA_AUTH_WPA2 == WIFI_AUTH_WPA2_PSK && WA_AUTH_WPA_WPA2 == WIFI_AUTH_WPA_WPA2_PSK);
+SAME(WA_AUTH_WPA3 == WIFI_AUTH_WPA3_PSK && WA_AUTH_WPA2_WPA3 == WIFI_AUTH_WPA2_WPA3_PSK);
+SAME(WA_CIPHER_CCMP == WIFI_CIPHER_TYPE_CCMP && WA_CIPHER_TKIP_CCMP == WIFI_CIPHER_TYPE_TKIP_CCMP);
 
 SAME(sizeof(wa_init_t) == sizeof(wifi_init_config_t));
 PLACE(wa_init_t, osi, wifi_init_config_t, osi_funcs);
@@ -200,6 +205,7 @@ PLACE(wa_init_t, mac_reset_hours, wifi_init_config_t, rmac_auto_reset_int);
 PLACE(wa_init_t, stack, wifi_init_config_t, wifi_task_stack_size);
 PLACE(wa_init_t, magic, wifi_init_config_t, magic);
 SAME(WA_INIT_MAGIC == WIFI_INIT_CONFIG_MAGIC);
+SAME(WA_FEATURE_WPA3 == CONFIG_FEATURE_WPA3_SAE_BIT);
 
 SAME(WA_MODE_NULL == WIFI_MODE_NULL && WA_MODE_STA == WIFI_MODE_STA);
 SAME(WA_STORAGE_RAM == WIFI_STORAGE_RAM);

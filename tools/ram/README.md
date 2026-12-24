@@ -67,7 +67,10 @@ Addresses are strings such as `"0x3FC88000"`, sizes are bytes. Unknown keys are 
   data's address from `small-state` through `ram_link.opts`, so change them here only. `--map`
   also holds the code sections in each place against its `size`. If small static data outgrows its
   budget the link stops; raise the `size` of `small-state` and move `at` of `stack` by the same
-  amount.
+  amount. Large data that such a script puts inside the entry needs no name of its own.
+
+An image with Espressif's closed radio driver has its own plan: `targets/s3/vendor/ram_plan.py`
+writes these three files with the changes of `ram_plan.json` beside it, for `--data`.
 
 A shared address is only safe if the code treats the buffer as lost once its flags are off.
 

@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #define EMPTY(name) void name(void); void name(void) {}
 #define ZERO(name) int name(void); int name(void) { return 0; }
@@ -65,8 +66,10 @@ const char *const WIFI_EVENT = "WIFI_EVENT";
 /* ESP-NOW's, which nothing here starts. */
 const uint8_t g_espnow_user_oui[3] = {0x18, 0xfe, 0x34};
 
+#ifndef S3_SERVICES     /* the system has this name, and an ear for the driver's: svc/system.c */
 void free(void *p);
 void free(void *p) { vk_free(p); }
+#endif
 
 /* Names of stored settings, and there is no storage. */
 int sprintf(char *to, const char *format, ...);
@@ -100,4 +103,17 @@ char *strncpy(char *to, const char *from, size_t n)
             ++from;
     }
     return to;
+}
+
+/* For the supplicant of wpa/. Its assertions are about lengths of its own. */
+void bzero(void *p, size_t n);
+void bzero(void *p, size_t n) { memset(p, 0, n); }
+_Noreturn void __assert_func(const char *file, int line, const char *function, const char *what);
+_Noreturn void __assert_func(const char *file, int line, const char *function, const char *what)
+{
+    (void)file;
+    (void)line;
+    (void)function;
+    (void)what;
+    __builtin_trap();
 }

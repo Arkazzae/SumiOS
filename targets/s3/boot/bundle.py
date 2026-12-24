@@ -23,6 +23,8 @@ from public_keys import source_keys
 
 DEST = OUT.parent / "sumios-s3-qemu.zip"
 BOARD = OUT.parent / "cardputer/with-apps"
+# vendor/fetch.py puts them there for a build with the closed driver.
+ESPRESSIF = ROOT / "build/vendor/espressif"
 DISK = "sumios-s3.raw"
 FACTORY = DEST.with_name("sumios-s3-factory.zip")
 FACTORY_IMAGE = "sumios-s3-factory.bin"
@@ -56,7 +58,31 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def notices():
+def names(elf):
+    return {symbol.name for symbol in Elf(elf).symbols()}
+
+
+def driver_notices(elf):
+    """What Espressif's closed Wi-Fi driver obliges an image that holds it to
+    carry: the licence of the libraries and that of wpa_supplicant."""
+    if "esp_wifi_init_internal" not in names(elf):
+        return []
+    files = [ESPRESSIF / name for name in ("LICENSE.txt", "wpa/README.txt")]
+    for path in files:
+        if not path.is_file():
+            raise ValueError(f"The image holds the closed Wi-Fi driver, and {path.relative_to(ROOT)} is missing")
+    return files
+
+
+def check_notices(elf, text):
+    """Refuses licences.txt when it lacks one that this image needs."""
+    needed = [ROOT / "LICENSES/Mozilla-CA-MPL-2.0.txt", *driver_notices(elf)]
+    for path in needed:
+        if path.read_text(errors="replace").rstrip().encode() not in text:
+            raise ValueError(f"licences.txt lacks {path.name}, and the image holds what it covers")
+
+
+def notices(elf):
     compiler = shutil.which("xtensa-esp32s3-elf-gcc")
     if not compiler:
         raise ValueError("Put the standalone Xtensa compiler on PATH")
@@ -66,9 +92,10 @@ def notices():
         "Mozilla-CA-MPL-2.0.txt"))]
     files += [licenses / name for name in ("gcc/COPYING3", "gcc/COPYING.RUNTIME",
                                            "newlib/COPYING.NEWLIB", "picolibc/COPYING.picolibc")]
+    files += driver_notices(elf)
     text = []
     for path in files:
-        title = path.relative_to(licenses if licenses in path.parents else ROOT)
+        title = path.relative_to(next(p for p in (licenses, ESPRESSIF.parent, ROOT) if p in path.parents))
         text.append(f"===== {title} =====\n\n{path.read_text(errors='replace').rstrip()}\n")
     return "\n".join(text).encode()
 
@@ -80,7 +107,7 @@ def verify_primary(elf, primary, apps):
     keys = source_keys()
     if not keys or program.constant("KEYS") != b"".join(k or bytes(65) for k in keys):
         raise ValueError("Native build contains a test or unknown update key")
-    symbols = {symbol.name for symbol in program.symbols()}
+    symbols = names(elf)
     if "usb_model_setup" in symbols:
         raise ValueError("Test USB host in board firmware")
     if "__wrap_vault_random" in symbols:
@@ -151,8 +178,9 @@ def entries(*, factory=False):
     if factory:
         table = partition_table(LAYOUT)
         manifest["regions"]["table"] = {"offset": TABLE, "bytes": len(table), "sha256": digest(table)}
-    files = {disk: raw, "README.txt": (FACTORY_README if factory else README).encode(), "licences.txt": notices(),
+    files = {disk: raw, "README.txt": (FACTORY_README if factory else README).encode(), "licences.txt": notices(elf),
              "manifest.json": (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()}
+    check_notices(elf, files["licences.txt"])
     files["SHA256SUMS"] = "".join(f"{digest(blob)}  {name}\n" for name, blob in files.items()).encode()
     return files
 

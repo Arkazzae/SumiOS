@@ -1,10 +1,18 @@
 # Espressif's closed radio drivers
 
 The parts that let Espressif's own Wi-Fi and Bluetooth libraries run in this
-system, without ESP-IDF and without FreeRTOS. So far the Wi-Fi driver starts,
-looks for networks once without sending and stops. The Bluetooth controller has
-run in a CPU model only. Nothing of it is in the product: `S3_VENDOR_ON` in
-`on.h` is 0, and the system's own radio code has other switches.
+system, without ESP-IDF and without FreeRTOS. The Wi-Fi driver joins WPA2, WPA3
+and open networks, see [wpa/README.md](wpa/README.md), and stands under the
+system's one Wi-Fi manager. The Bluetooth controller has run in a CPU model only.
+
+`S3_VENDOR_ON=1 make s3-apps` builds the system with it. The switch in `on.h` is
+0, so a build that says nothing holds nothing of this folder. The system's own
+radio code has other switches, and an image has one radio or the other.
+
+`make s3-vendor` builds the Wi-Fi driver alone. That image starts it, looks for
+networks once without sending and stops. It has run on a board. The system with
+the driver has run on the host only. `make s3-vendor-ble` builds the controller
+alone.
 
 ## How it works
 
@@ -24,7 +32,15 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 | `radio.c` | the modem's supply and clocks, the start of the PHY, the lock on the transmitter |
 | `parts.c` | empty functions in place of the parts left out: access point, Wi-Fi Aware, distance measurement |
 | `station.c` | start, one passive scan, stop |
+| `network.c` | CPU1's side of the system: one task that takes requests and hands back results and frames |
+| `air.c` | CPU0's side: a driver for `wifi/manager.c`, and the time limits on CPU1 |
+| `ring.c` | the two rings between them |
+| `data.c` | the drivers' static data as the link made them, and the ROM's half of the libraries as the chip's start leaves it, before every start |
 | `mute.c` | this stage only listens: the call that starts a transmission ends here |
+| `wpa/` | the keys of WPA2 and WPA3: Espressif's wpa_supplicant on our cryptography |
+| `ram_plan.json`, `ram_plan.py` | what the RAM plan of an image with the driver has different |
+| `objects.sh`, `system.ld` | how the driver gets into the system's image |
+| `text/`, `texts.py` | the sentences of Settings that only this driver needs |
 | `abi_check.c` | stops the build if Espressif's headers say something else than `wifi_abi.h` |
 | `libs.json`, `fetch.py` | the libraries by commit and SHA-256 |
 
@@ -53,7 +69,6 @@ own host in `ble/`, on CPU0, so keys and pairing never leave it.
 | `hci.c` | turns what the host calls into HCI, and events and data into its callbacks |
 | `ble_parts.c` | what the library prints, dropped |
 | `watch.c` | the only way in for the rest of the system: start, stop, and CPU0's time limits on both |
-| `data.c` | the library's static data as the link made it, and the ROM's half of the controller as the chip's start leaves it, before every start |
 | `ble_mute.c` | a build that keeps off the air: the call that hands an event to the radio ends here |
 | `ble_abi_check.c` | stops the build if Espressif's files say something else than `ble_abi.h` |
 
@@ -118,14 +133,138 @@ off before `vx_hold`, or when CPU1's vectors or anything of `ram.list` reach
 flash. The library's own `.iram1`, `.phyiram` and `.coexiram` stay in RAM as
 well. The rest of the driver can wait for the caches.
 
+## Under the system
+
+Known networks, choosing, waiting, DHCP, the clock and what Settings shows are
+`wifi/manager.c`, one implementation for this driver and for our own radio.
+`air.c` stands in for `wifi/station.c`. CPU0 never waits for CPU1, and no lock
+is shared: requests and answers go through two rings of 2 KB, each with one
+writer.
+
+The library copies each frame once, and nobody else does:
+
+| Way | Copied | Freed |
+|---|---|---|
+| received | by the library, from its DMA buffer into a buffer of its heap | CPU0 reads it there and sends the pointer back, CPU1 frees it |
+| sent | by the library, from the place where `ip/` built it | CPU1 frees the place, one of four |
+
+CPU0 holds at most four received frames. More of them are dropped on CPU1, so a
+busy system costs the library nothing. With all four places for sending full,
+`ip/` waits, and so does what it receives.
+
+A stop has 600 ms. CPU1 takes back every frame, says goodbye to the router and
+stops the library in order. CPU0 cuts it off when a start takes over 3 s, when
+CPU1 has faulted, when nothing was heard from it for 3 s, or when a stop takes
+too long: CPU1 into reset, the modem without supply, the lent memory and the
+driver's static data cleared. That can happen at any instruction, so the next
+start trusts nothing of the last one. The user reads that Wi-Fi did not start,
+and the manager tries again with growing pauses.
+
+The library does not tell a wrong password from a router that falls silent
+during the key exchange. So nothing here claims a wrong password after a
+refusal: it is a wrong password or a weak signal.
+
+A router that says no before it has asked for the password is told apart from
+that. DHCP asks after 0, 1, 3, 7 and 15 s, and gives up after 20 s.
+
+A name that is typed without a search before it is joined through the strongest
+access point that has it. After a search the manager knows whether one of them
+has WPA3, and then takes nothing less.
+
+## What it sends
+
+| When | What |
+|---|---|
+| a search in Settings, or for a known network | probe requests to everybody, 120 ms on each of the channels 1 to 13 |
+| before a join | probe requests with the network's name, on the channel of last time or on all |
+| the join | authentication (open system, or SAE's commit and confirm), an association request, the second and fourth message of the key handshake |
+| while joined | data, block acknowledgements, answers to a new group key and to SA queries, and null frames that keep the link (not yet seen on the air) |
+| at the end | a disassociation |
+
+The hardware acknowledges what comes for the device. Nothing is sent while Wi-Fi
+is off, and nothing but searches before a network is picked or known. Power
+saving is off. The image cannot open an access point, send a raw frame, or end somebody
+else's connection: `tests/vendor_quiet.py` looks for the functions.
+
+`VENDOR_DBM` in `power.h` is the only place for the power, 17 dBm. It goes into
+the PHY's table, the country and the library's limit, and the driver does not
+start when the PHY then says that it would send with more. The channels 1 to 13
+are set in `station.c`, as they are allowed in Europe. The United States allow
+12 and 13 only with less power.
+
+## The log
+
+What the driver did goes over the USB port, a line for each step, for whoever
+looks for a fault afterwards. `log.h` takes numbers only, so no name, address or
+key can get into it. The last 40 steps wait for a reader, also after the driver
+has stopped, and `missed lines` counts what went before them. The line starts
+with milliseconds since the start of the system.
+
+| Step | Numbers |
+|---|---|
+| `starts` `runs` | starts so far. ms until the driver ran |
+| `power` | what the PHY sends with at most, and what it may, in quarter dBm |
+| `search` | networks, 1 if a known one is among them, channels with a hidden one |
+| `join` | channel or 0 for all, 0 open 1 WPA2 2 WPA3 at least, which try |
+| `link` | why it ended (`VS_` in `wpa/join.h`), the library's reason (`wifi_err_reason_t`), how far it came |
+| `answer` | in hexadecimal, the first octet of the last frame of the router (`b0` authentication, `10` association, `c0` and `a0` an end) and before it its status or reason. The last status of SAE |
+| `signal` | channel and dBm of the router, 0 if it never answered |
+| `up` | channel, dBm, and WPA 2 or 3 or 0 |
+| `address` | `dhcp_state_t`, repeats, name servers |
+| `clock` | 1 set, 0 not in time |
+| `server` | 1 not asked, 2 connecting, 3 TLS. 0 or the error of `svc/transport.h`, or that of `svc/svc.h` less 10. ms |
+| `failed` | `link_reason_t`, the library's reason if the router refused, seconds until the next round |
+| `stops` `off` | the state it had. ms that it took |
+| `cut` `error` | why, the state (`air.h`), the step (`station.h`). The library's error, cuts so far |
+| `fault` `place` | `vp_fault`: kind, cause, program counter. Address, and the counter before |
+| `heap` | bytes free now, at least, and requests refused |
+| `stack` | bytes that the fullest stack never used, interrupts nobody asked for |
+| `frames` | received ones dropped, ones to send that the library did not take |
+| `flash` `bus` | `vx_facts` of `across.h`, in CPU cycles |
+
+How far a try came: 0 nothing found, 1 found, 2 authentication asked, 3 and 4
+SAE's two answers, 5 association asked, 6 admitted, 7 the first and 8 the third
+message of the key handshake, 9 joined. So a wrong password ends at 7 with WPA2
+and at 3 with WPA3.
+
+The heap and what follows it come with every start and end of a link, every
+minute between them, and when the driver stops.
+
+## Memory
+
+An image with the driver has a RAM plan of its own, the system's with the
+changes of `ram_plan.json`. In numbers:
+
+| Bytes | For |
+|---:|---|
+| 90,112 | the driver's heap, with 10,176 of it for the rings and four frames to send |
+| 21,040 | the driver's static data |
+| 12,672 | more code in RAM |
+| 2,560 | CPU1's stack at its start and in interrupts |
+
+The first two and the last are taken only while Wi-Fi is on. Bluetooth cannot be
+on beside it, and the arena of games and large apps is 13,760 bytes smaller.
+With Wi-Fi, the USB Portal, an app and a job at once, 4,435 bytes stay free.
+
+The ROM starts CPU1 with a stack in the middle of what the plan gives to the
+driver's static data. So CPU1 itself fills that memory, as the first thing after
+its start. The values come from the flash, behind the code of SRAM0.
+
 ## The libraries
 
 They are not in this repository. `make s3-vendor` and `make s3-vendor-ble` fetch
 them from Espressif's public repositories into `build/vendor`, take only files
 with the right SHA-256, and link each driver by itself. `S3_VENDOR_FROM=folder`
 copies them from an ESP-IDF 6.1.1 checkout instead. They come under Apache 2.0,
-and its text is fetched with them. An image that holds them needs that text
-among its notices.
+and its text is fetched with them.
+
+The sources of wpa_supplicant are fetched the same way, under the BSD licence in
+their `README.txt`. `make s3-bundle` and the release put both texts into
+`licences.txt` when the image holds the driver, and refuse to pack it without
+them.
+
+What came from the network stays in `.cache/vendor`, by hash, so the next build
+needs no network. `make clean` leaves it alone.
 
 ## Tests
 
@@ -137,7 +276,10 @@ among its notices.
 | `make test-s3-vendor-ble-mutants` | the same for the Bluetooth parts, with the order of memory accesses between the CPUs |
 | `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions, and what CPU1 executes while it stands still |
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
+| `make test-s3-vendor-network` | the driver under the whole system, from a request of Settings to a download under TLS, with a model of the library |
+| a build with `S3_VENDOR_ON=1` | that a fault, the hang guard and a restart stop CPU1 and then the modem before anything else, by running those paths of the linked system in the model of the CPU |
 | `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash. Also that what must stay in RAM does, and that `flash.c` turns no cache off under CPU1 |
+| `make s3-vendor S3_VENDOR_JOIN=1` | the same with joining, and that this image cannot open a network, send a frame by hand or write to the flash |
 | `make s3-vendor-ble` | that the controller links, that this image cannot advertise or write to the flash, and that what must stay in RAM does |
 
 `tests/vendor_quiet.py` guards the switch. The boot ROM's radio code stays
@@ -152,10 +294,4 @@ pinned libraries may use it.
   The model takes a packet that is due for one that arrives, so reception, the
   radio's timing and its power are open.
 - A signal from CPU1 to CPU0 that something came. CPU0 looks by itself.
-- Joining a network, and the frames between the driver and `ip/`.
-- The keys: WPA2 and WPA3 behind the library's hooks (`wa_hooks_t`).
-- A run of the handshake and the lock on a board.
-- Its place in the RAM plan. With the switch on, the build has to join
-  `ram.list` to `boot/resident.list`.
-- A restart or a fault of CPU0 has to silence this radio too, as `guard.c` does
-  with the system's own.
+- A run on a board with the system above it, of the handshake and the lock too.
