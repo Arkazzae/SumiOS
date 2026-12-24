@@ -28,6 +28,15 @@ jobs:
           mkdir compiler emulator
           tar -xJf gcc.tar.xz --strip-components=1 -C compiler
           tar -xJf qemu.tar.xz --strip-components=1 -C emulator
+      # They are not in this repository. libs.json pins every file by its SHA-256, which is checked
+      # again on each run. tests.yml keeps the sources alone, so its key is another one.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/vendor
+          key: vendor-libraries-${{ hashFiles('targets/s3/vendor/libs.json') }}
+      - name: Espressif's Wi-Fi driver
+        run: python3 -BS targets/s3/vendor/fetch.py build/vendor/espressif
+      # These images are built without that driver: the emulator has no modem.
       - name: Boot both native builds and rebuild the app partition
         run: |
           env -i HOME="$RUNNER_TEMP" PATH="$RUNNER_TEMP/compiler/bin:$RUNNER_TEMP/emulator/bin:/usr/bin:/bin" \
@@ -55,6 +64,11 @@ jobs:
           path: build/s3/sumios-s3-qemu.zip
           if-no-files-found: error
           retention-days: 7
+      # Now with the driver, as every step below.
+      - name: Start the product in the emulator
+        run: |
+          env -i HOME="$RUNNER_TEMP" PATH="$RUNNER_TEMP/compiler/bin:$RUNNER_TEMP/emulator/bin:/usr/bin:/bin" \
+            PYTHONNOUSERSITE=1 make test-s3-product
       # From a tag this stops unless the tag, the version, the changelog and the published apps agree.
       # /usr/local/bin has node, for the installer page's own check of the image.
       - name: Make the files of a release and try the release tools on them

@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -25,6 +26,9 @@ DEST = OUT.parent / "sumios-s3-qemu.zip"
 BOARD = OUT.parent / "cardputer/with-apps"
 # vendor/fetch.py puts them there for a build with the closed driver.
 ESPRESSIF = ROOT / "build/vendor/espressif"
+VENDOR = json.loads((ROOT / "targets/s3/vendor/libs.json").read_text())
+# The compiler's own libraries, whose notices come with it.
+COMPILER = {"libgcc.a", "libm.a"}
 DISK = "sumios-s3.raw"
 FACTORY = DEST.with_name("sumios-s3-factory.zip")
 FACTORY_IMAGE = "sumios-s3-factory.bin"
@@ -62,24 +66,52 @@ def names(elf):
     return {symbol.name for symbol in Elf(elf).symbols()}
 
 
+def notice_of(file):
+    """The entry of libs.json's notices for a fetched file, None for none."""
+    found = [(len(start), i) for i, n in enumerate(VENDOR["notices"]) for start in n["covers"]
+             if file == start or start.endswith("/") and file.startswith(start)]
+    return VENDOR["notices"][max(found)[1]] if found else None
+
+
 def driver_notices(elf):
-    """What Espressif's closed Wi-Fi driver obliges an image that holds it to
-    carry: the licence of the libraries and that of wpa_supplicant."""
-    if "esp_wifi_init_internal" not in names(elf):
-        return []
-    files = [ESPRESSIF / name for name in ("LICENSE.txt", "wpa/README.txt")]
-    for path in files:
+    """What Espressif's closed drivers oblige an image that holds them to carry:
+    whose they are and the licence, of the libraries and of wpa_supplicant. An
+    entry's symbol says whether the image holds it, the Wi-Fi driver's if it
+    names none."""
+    held, texts = names(elf), []
+    for n in VENDOR["notices"]:
+        if n.get("symbol", "esp_wifi_init_internal") not in held:
+            continue
+        path = ESPRESSIF / n["text"]
         if not path.is_file():
-            raise ValueError(f"The image holds the closed Wi-Fi driver, and {path.relative_to(ROOT)} is missing")
-    return files
+            raise ValueError(f"The image holds {n['title']}, and {n['text']} is missing")
+        text = path.read_text(errors="replace").rstrip()
+        texts.append((n["title"], "\n".join(n["notice"]) + f"\n\n{text}\n"))
+    return texts
+
+
+def check_linked(elf, link_map):
+    """Refuses an image with a library in it that no notice speaks of."""
+    used = link_map[link_map.index("Linker script and memory map"):]
+    ours = "vendor/espressif/"
+    theirs = set()
+    for path in sorted(set(re.findall(r"(\S+\.a)\([^()\s]+\)", used))):
+        name = path.rpartition(ours)[2]
+        if ours in path and notice_of(name):
+            theirs.add(notice_of(name)["title"])
+        elif ours in path or path.rpartition("/")[2] not in COMPILER:
+            raise ValueError(f"{name} is linked, and vendor/libs.json has no notice for it")
+    held = {title for title, _ in driver_notices(elf)}
+    if not theirs <= held or bool(theirs) != bool(held):
+        raise ValueError("The link map is not the one of this image")
 
 
 def check_notices(elf, text):
     """Refuses licences.txt when it lacks one that this image needs."""
-    needed = [ROOT / "LICENSES/Mozilla-CA-MPL-2.0.txt", *driver_notices(elf)]
-    for path in needed:
-        if path.read_text(errors="replace").rstrip().encode() not in text:
-            raise ValueError(f"licences.txt lacks {path.name}, and the image holds what it covers")
+    mozilla = ROOT / "LICENSES/Mozilla-CA-MPL-2.0.txt"
+    for title, needed in ((mozilla.name, mozilla.read_text()), *driver_notices(elf)):
+        if needed.rstrip().encode() not in text:
+            raise ValueError(f"licences.txt lacks {title}, and the image holds what it covers")
 
 
 def notices(elf):
@@ -92,12 +124,9 @@ def notices(elf):
         "Mozilla-CA-MPL-2.0.txt"))]
     files += [licenses / name for name in ("gcc/COPYING3", "gcc/COPYING.RUNTIME",
                                            "newlib/COPYING.NEWLIB", "picolibc/COPYING.picolibc")]
-    files += driver_notices(elf)
-    text = []
-    for path in files:
-        title = path.relative_to(next(p for p in (licenses, ESPRESSIF.parent, ROOT) if p in path.parents))
-        text.append(f"===== {title} =====\n\n{path.read_text(errors='replace').rstrip()}\n")
-    return "\n".join(text).encode()
+    parts = [(path.relative_to(next(p for p in (licenses, ROOT) if p in path.parents)),
+              path.read_text(errors="replace").rstrip() + "\n") for path in files]
+    return "\n".join(f"===== {title} =====\n\n{text}" for title, text in parts + driver_notices(elf)).encode()
 
 
 def verify_primary(elf, primary, apps):
@@ -158,6 +187,7 @@ def entries(*, factory=False):
     apps = catalog()
     elf = (BOARD / "primary.elf").read_bytes()
     verify_primary(elf, slots["system_a"], apps)
+    check_linked(elf, (BOARD / "primary.map").read_text(errors="replace"))
     version = (ROOT / "version.txt").read_text().strip()
     verify_loader((BOARD / "loader.elf").read_bytes(), loader, version)
     slots["apps"] = app_image(apps)

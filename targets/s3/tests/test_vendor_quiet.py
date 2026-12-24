@@ -129,24 +129,34 @@ class Check(unittest.TestCase):
         for name in ("vk_run", "vo_osi", "vp_start", "vr_supply", "vs_scan", "vx_hold", "va_turn", "vn_task", "vb_task",
                      "vh_push", "vw_poll", "vd_load", "vl_add", "vt_fault", "ppTask", "esp_wifi_init_internal", "esp_supplicant_init",
                      "btdm_controller_enable", "r_sch_prog_push"):
-            self.assertEqual(len(quiet.product({"wifi_mac_start", name}, False)), 1, name)
-        self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, False), [])
-        self.assertEqual(quiet.product(quiet.HOLDS | {"s3_wifi_run"}, True), [])
-        for name in quiet.HOLDS:
-            self.assertEqual(len(quiet.product(quiet.HOLDS - {name}, True)), 1, name)
+            self.assertEqual(len(quiet.product({"wifi_mac_start", name}, "0")), 1, name)
+        self.assertEqual(quiet.product({"wifi_mac_start", "vault_open", "volume"}, "0"), [])
+        wifi = quiet.HOLDS | {"s3_wifi_run", "bt_tx_gain_init", "bt_txpwr_freq", "ble_text"}
+        both = wifi | quiet.HOLDS_BLE | {"vh_poll", "vw_start", "r_lld_init"}
+        # The PHY library's own bt_ functions are no Bluetooth.
+        self.assertEqual(quiet.product(wifi, "1"), [])
+        self.assertEqual(quiet.product(both, "ble"), [])
+        for name in ("btdm_controller_init", "esp_bt_controller_enable", "r_lld_init", "API_vhci_host_send_packet",
+                     "r_sch_prog_push", "bt_bb_v2_init_cmplx", "vb_task", "vh_poll", "vw_start"):
+            self.assertEqual(len(quiet.product(wifi | {name}, "1")), 1, name)
+        for held, kinds in ((quiet.HOLDS, ("1", "ble")), (quiet.HOLDS_BLE, ("ble",))):
+            for name in held:
+                for kind in kinds:
+                    self.assertEqual(len(quiet.product((wifi if kind == "1" else both) - {name}, kind)), 1, (name, kind))
 
     def test_switch(self):
-        """Wherever a build would find it on, and in the Makefile beside its host test too."""
-        test, other = (line.encode() for line in quiet.HOST_TESTS)
-        for name in ("Makefile", "targets/s3/sources.sh", "targets/s3/vendor/on.h", ".github/workflows/ci.yml"):
-            for line in (b"S3_VENDOR_ON=1 sh build.sh", b"export S3_VENDOR_ON := 1", b"S3_VENDOR_ON ?= 1", b"-DS3_VENDOR_ON=1",
-                         b"#define S3_VENDOR_ON 1", b"vendor_on=${S3_VENDOR_ON:-1}"):
-                self.assertTrue(quiet.sets(name, line), (name, line))
-                self.assertTrue(quiet.sets(name, test + b"x.c\n" + line), (name, line))
-            self.assertFalse(quiet.sets(name, b"#define S3_VENDOR_ON 0\nS3_VENDOR_ON=$(on) sh build.sh"))
-        self.assertFalse(quiet.sets("Makefile", test + b"x.c\n" + other + b"y.c"))
-        self.assertTrue(quiet.sets("Makefile", test + b"x.c\n" + test + b"y.c"))
-        self.assertTrue(quiet.sets("targets/s3/sources.sh", test))
+        """Wherever a build would find it, on or off, and in the files that may say it once too."""
+        lines = [line.replace(b"1", value).replace(b"_ON", switch) for value in (b"0", b"1") for switch in (b"_ON", b"_BLE")
+                 for line in (b"S3_VENDOR_ON=1 sh build.sh", b"export S3_VENDOR_ON := 1", b"S3_VENDOR_ON ?= 1",
+                              b"-DS3_VENDOR_ON=1", b"#define S3_VENDOR_ON 1", b"vendor_on=${S3_VENDOR_ON:-1}")]
+        for name in ("targets/s3/vendor/objects.sh", ".github/workflows/native.yml", *quiet.MAY_SAY):
+            may = "x.c\n".join(quiet.MAY_SAY.get(name, ())).encode()
+            self.assertFalse(quiet.sets(name, may + b"x.c\nS3_VENDOR_ON=$(on) S3_VENDOR_BLE=$(ble) sh build.sh"), name)
+            for line in lines:
+                self.assertTrue(quiet.sets(name, may + b"x.c\n" + line), (name, line))
+            if may:
+                self.assertTrue(quiet.sets(name, may + b"x.c\n" + may), name)
+                self.assertTrue(quiet.sets("targets/s3/vendor/objects.sh", may), name)
 
     def test_tree(self):
         self.assertEqual(quiet.main([]), 0)

@@ -84,7 +84,7 @@ static void offer(void *work, size_t size)
 }
 #endif
 
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
 void (*s3_library_rest)(void);
 static bool erase(uint32_t at)
 {

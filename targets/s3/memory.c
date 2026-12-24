@@ -22,7 +22,7 @@ void *memcpy(void *dst, const void *src, size_t n)
 {
     unsigned char *p = dst;
     const unsigned char *q = src;
-#if S3_VENDOR_ON || defined S3_VENDOR_JOIN || defined S3_VENDOR_BLE
+#if S3_VENDOR_ON || defined S3_VENDOR_JOIN || S3_VENDOR_BLE
     /* The closed library puts the keys of a connection into the MAC's registers
      * with this. Those take whole words only: byte by byte a wrong key arrives,
      * without an error. The ROM's memcpy, which the library is made for, copies

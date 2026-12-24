@@ -39,7 +39,7 @@ void s3_wifi_system_start(const s3_radio_port_t *port, link_t *links, uint32_t n
 void s3_wifi_system_run(void *context, uint32_t now);
 void s3_wifi_system_arm(s3_task_t *task, uint32_t now);
 
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
 /* The part of the memory that a closed driver has, lent to Bluetooth's
  * controller while Bluetooth owns the PHY (radio/owner.h). NULL at any other
  * time. The controller leaves it empty, before the PHY goes back. */

@@ -19,9 +19,11 @@ receive driver writes.
     python3 targets/s3/tests/wifi_quiet.py [tree]
 
 build.sh checks the linked product as well. Without the switch, the 0, the
-image holds no function that sends:
+image holds no function that sends. With Espressif's driver in place of ours,
+the word closed, it holds nothing of our MAC, our PHY or our radio, sending or
+not:
 
-    python3 targets/s3/tests/wifi_quiet.py --image primary.elf 0|1
+    python3 targets/s3/tests/wifi_quiet.py --image primary.elf 0|1|closed
 """
 import os
 from pathlib import Path
@@ -38,6 +40,8 @@ RADIO_SWITCH = "S3_WIFI_TX"
 PHY_SWITCH = "PHY_TRANSMIT"
 PRODUCT = "S3_WIFI_ON"
 PARTS = ("S3_WIFI", "S3_WIFI_SHOWN", RADIO_SWITCH, SWITCH, PHY_SWITCH, "WIFI_TX_PRODUCT")
+# Of our receiver, where a prefix would also catch Espressif's names.
+OWN = {"phy_start", "phy_stop", "phy_tune", "rxcal_dc", "s3_radio_init"}
 # The driver itself, its papers and its host tests.
 MAY_NAME = {"targets/s3/wifi/mac_tx.c", "targets/s3/wifi/mac_tx.h", "targets/s3/wifi/README.md",
             "targets/s3/wifi/on.h",
@@ -187,6 +191,12 @@ def product():
 def image(path, on):
     """The linked product. Every function that sends starts with one of these."""
     names = symbols(xtensa("nm"), path)
+    if on == "closed":
+        assert {"s3_wifi_run", "esp_wifi_init_internal"} <= names, f"{path} holds no Wi-Fi at all"
+        held = {n for n in names if n.startswith(("wifi_mac_", "wifi_tx_", "wifi_radio_", "phy_tx_")) or n in OWN}
+        assert not held, f"{path} holds {sorted(held)} of our own radio"
+        print(f"{path}: nothing of our own radio")
+        return
     assert {"s3_wifi_run", "wifi_mac_start"} <= names, f"{path} holds no Wi-Fi at all"
     held = {n for n in names if n.startswith(("wifi_tx_", "phy_tx_", "wifi_radio_power"))}
     assert bool(held) == (on == "1"), f"{path} with {PRODUCT}={on} holds {sorted(held)}"

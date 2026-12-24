@@ -18,8 +18,8 @@
    the driver's receive side is set up word for word as in scan.c.
 7. on.h, the product's one switch, is off. It turns on all the parts or
    none, and refuses a build for the chip with only some of them. The closed
-   drivers' switch, vendor/on.h, gets the host and none of our radio. Without
-   it sources.sh compiles no file of this folder and adds no flag, and the
+   controller's switch, S3_VENDOR_BLE of vendor/on.h, gets the host and none of
+   our radio. Without either sources.sh compiles no file of this folder and adds no flag, and the
    files of the system that know the interrupt have no word of it left.
 8. guard.c takes Bluetooth off the air first in both s3_fault and
    s3_restart.
@@ -27,7 +27,7 @@
     python3 targets/s3/tests/ble_quiet.py
 
 build.sh checks the linked product as well. Without the switch, the 0, the
-image holds nothing of Bluetooth:
+image holds nothing of our Bluetooth. vendor_quiet.py looks for Espressif's:
 
     python3 targets/s3/tests/ble_quiet.py --image primary.elf 0|1
 """
@@ -274,10 +274,13 @@ def product():
     for flags in ([], [chip], [chip, f"-D{PRODUCT}=0"]):
         assert switched(cc, *flags) == set(), flags
     assert switched(cc, chip, f"-D{PRODUCT}=1") == PARTS
-    # The closed drivers have the task and the rows, and nothing that transmits.
-    assert switched(cc, chip, "-DS3_VENDOR_ON=1") == {"S3_BLE", "S3_BLE_SHOWN"}
+    # The closed Wi-Fi driver has nothing of it, the closed controller the task
+    # and the rows, and nothing that transmits.
+    closed = ("-DS3_VENDOR_ON=1", "-DS3_VENDOR_BLE=1")
+    assert switched(cc, chip, closed[0]) == set()
+    assert switched(cc, chip, *closed) == {"S3_BLE", "S3_BLE_SHOWN"}
     for part in (SWITCH, "BLE_TRANSMIT"):
-        assert switched(cc, chip, "-DS3_VENDOR_ON=1", f"-D{part}=1") is None, f"{part} passes beside the closed drivers"
+        assert switched(cc, chip, *closed, f"-D{part}=1") is None, f"{part} passes beside the closed controller"
     for part in PARTS:
         assert switched(cc, chip, f"-D{part}=1") is None, f"{part} alone passes in a build for the chip"
     for part in (SWITCH, "BLE_TRANSMIT"):
@@ -299,7 +302,7 @@ def product():
                        script, re.S | re.M)
     assert choice, "sources.sh: Bluetooth is not empty without the switch"
     # The closed controller has a radio of its own, and none of ours comes with it.
-    closed = re.search(r'^if \[ "\$vendor_on" = 1 \]; then\n    ble_flags="-include ble/on.h"\n.*?^fi\n', script,
+    closed = re.search(r'^if \[ "\$vendor_ble" = 1 \]; then\n    ble_flags="-DS3_VENDOR_BLE=1 -include ble/on.h"\n.*?^fi\n', script,
                        re.S | re.M)
     assert closed and set(re.findall(r"ble/(\w+)\.c", closed[0])) == HOST, "sources.sh: more than the host"
     rest = script.replace(choice[0], "").replace(closed[0], "")
@@ -327,7 +330,7 @@ def image(path, on):
         missing = {"s3_ble_system_run", "s3_ble_use", "s3_ble_interrupt", "s3_ble_radio_start", "ble_on",
                    "ble_ll_done", "ble_peripheral_start", "ble_peripheral_interrupt"} - held
         assert not missing, f"{path} lacks {sorted(missing)}"
-    print(f"{path}: {len(held)} names of Bluetooth")
+    print(f"{path}: {len(held)} names of our Bluetooth")
 
 
 def includes():

@@ -13,8 +13,10 @@ What came from the network is kept in .cache/vendor by its hash, which `make
 clean` leaves alone. Once it is there, nothing here needs the network."""
 import argparse
 import hashlib
+import http.client
 import json
 from pathlib import Path
+import time
 import urllib.error
 import urllib.request
 
@@ -31,15 +33,18 @@ def read(source, name, folder):
     if folder:
         return (folder / source["folder"] / name).read_bytes()
     url = f"https://raw.githubusercontent.com/{source['repository']}/{source['commit']}/{name}"
-    for again in (True, True, False):
+    for pause in (2, 8, None):
         try:
             with urllib.request.urlopen(url, timeout=60) as answer:
                 return answer.read()
-        except urllib.error.HTTPError as error:
-            raise SystemExit(f"{url}: {error}")
-        except OSError as error:
-            if not again:
-                raise SystemExit(f"{url}: {error}. The file is neither in {CACHE} nor within reach.")
+        except (OSError, http.client.HTTPException) as error:
+            # A missing file stays missing. A busy server may answer later.
+            lasting = isinstance(error, urllib.error.HTTPError) and error.code < 500 and error.code not in (408, 429)
+            if lasting or not pause:
+                raise SystemExit(f"Could not fetch a file of Espressif's Wi-Fi driver, which the system is built with.\n"
+                                 f"{url}: {error or type(error).__name__}\nOnce the files are in {CACHE}, "
+                                 "a build needs no network.")
+            time.sleep(pause)
 
 
 def put(path, data):

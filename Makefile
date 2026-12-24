@@ -128,6 +128,7 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -B targets/s3/tests/test_rom_radio.py
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/test_vendor_quiet.py
 	$(PYTHON) -B targets/s3/tests/test_vendor_plan.py
+	$(PYTHON) -B targets/s3/tests/test_vendor_fetch.py
 	$(PYTHON) -B targets/s3/tests/test_notices.py
 
 test-s3-ota: $(BUILD)/loader_vectors.h
@@ -1227,7 +1228,7 @@ $(BUILD)/test_s3_vendor_ble: targets/s3/tests/test_vendor_ble.c $(S3_VENDOR_BLE)
                              $(addprefix targets/s3/,radio/owner.c radio/owner.h scheduler.c scheduler.h store.h wifi/system.h) \
                              $(S3_BLE_HEADERS) $(S3_VENDOR_HEADERS) components/shell/include/shell/link.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -DWIFI_SCAN_MAX=4 -include targets/s3/ble/on.h -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -DS3_VENDOR_BLE=1 -DWIFI_SCAN_MAX=4 -include targets/s3/ble/on.h -o $@ $(filter %.c,$^)
 
 # The host against a central written in Python from the specifications,
 # first over HCI, then packet by packet through the link layer, and
@@ -1621,7 +1622,7 @@ test-site:
 	node --test site/test_site.mjs site/test_rom.mjs
 
 # Standalone Cardputer ADV builds. These targets never open a device.
-.PHONY: s3 s3-apps s3-bundle s3-factory s3-release test-s3 test-s3-apps test-s3-release
+.PHONY: s3 s3-apps s3-bundle s3-factory s3-release test-s3 test-s3-apps test-s3-product test-s3-release
 s3:
 	PYTHON="$(PYTHON)" sh targets/s3/build.sh
 
@@ -1634,6 +1635,11 @@ s3-bundle: s3-apps
 s3-factory: s3-apps
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS boot/bundle.py --factory
 	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS ../../tools/release/installer.py
+
+# Starts the product itself in the emulator, to its first picture. The images of
+# test-s3 and test-s3-apps are built without Espressif's Wi-Fi driver.
+test-s3-product: s3-bundle
+	cd targets/s3 && . ./sources.sh && "$(PYTHON)" -BS tests/test_bundle.py Bundle.test_exact_inputs
 
 # The release tools on this build, and what they must refuse.
 test-s3-release: s3-factory

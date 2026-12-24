@@ -70,7 +70,10 @@ class Pack(Build):
         primary = (self.board / "primary.bin").read_bytes()
         at = bundle.LAYOUT["system_a"].offset
         self.assertEqual(full[at:at + len(primary)], primary)
-        self.assertIn(b"Mozilla Public License", files[f"sumios-{VERSION}-licences.txt"])
+        licences = files[f"sumios-{VERSION}-licences.txt"]
+        for words in ("Mozilla Public License", "Espressif Systems", "Version 2.0, January 2004", "Jouni Malinen",
+                      "Redistributions in binary form must reproduce"):
+            self.assertIn(words.encode(), licences)
         path = self.root / "install.pyz"
         path.write_bytes(files[f"sumios-{VERSION}-install.pyz"])
         said = subprocess.run([sys.executable, "-IBS", path, "check"], check=True, capture_output=True, text=True)
@@ -89,6 +92,18 @@ class Pack(Build):
                 self.refused(reason)
             path.write_bytes(good)
         pack.release(VERSION)
+
+    def test_no_system_without_wifi(self):
+        """As make test-s3-apps leaves one behind, for the emulator."""
+        elf = self.board / "primary.elf"
+        name = b"\0esp_wifi_init_internal\0"
+        raw = elf.read_bytes()
+        self.assertEqual(raw.count(name), 1)
+        elf.write_bytes(raw.replace(name, name.replace(b"init", b"none")))
+        self.refused("The link map is not the one")
+        self.replace(bundle, "check_linked", lambda elf, link_map: None)
+        self.factory()
+        self.refused("The system has no Wi-Fi")
 
     def test_archive_of_another_build(self):
         old = self.root / "old.zip"

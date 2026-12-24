@@ -4,7 +4,7 @@
  * shelf, after the store has started. Tells how many there are. */
 void s3_library_start(void (*send)(const char *));
 
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
 /* Called before every sector of the partition that is erased, for a radio which
  * needs time between two (vendor/ble_radio.h). NULL for none. */
 extern void (*s3_library_rest)(void);

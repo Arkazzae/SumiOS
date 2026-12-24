@@ -19,9 +19,16 @@ if ! command -v "$cc" >/dev/null 2>&1; then
     }
 fi
 freestanding="-ffreestanding -fno-tree-loop-distribute-patterns -mlongcalls -mtext-section-literals -nostdlib"
-# The product's switch for Espressif's closed radio driver in place of our own,
-# 0 or 1: vendor/on.h. It has a RAM plan of its own.
-vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_ON //p' vendor/on.h)}
+# The product's switch for Espressif's closed Wi-Fi driver, 0 or 1: vendor/on.h
+# has it on. An image with the driver has a RAM plan of its own.
+vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_PRODUCT //p' vendor/on.h)}
+# The one for his Bluetooth controller, which has no use without the driver.
+vendor_ble=${S3_VENDOR_BLE:-$(sed -n 's/^#define S3_VENDOR_BLE_PRODUCT //p' vendor/on.h)}
+case $vendor_on$vendor_ble in
+    ?0|11) ;;
+    01) vendor_ble=0 ;;
+    *) echo "S3_VENDOR_BLE is 0 or 1, not \"$vendor_ble\"" >&2; exit 1 ;;
+esac
 ram_data=
 case $vendor_on in
     0) ;;
@@ -30,7 +37,7 @@ case $vendor_on in
         . vendor/objects.sh
         "$python" -B vendor/fetch.py "$vendor_from" ${S3_VENDOR_FROM:+--from "$S3_VENDOR_FROM"} || return 1
         ram_data="--data $out/ram-vendor"
-        "$python" -B vendor/ram_plan.py "$out/ram-vendor" || return 1 ;;
+        "$python" -B vendor/ram_plan.py "$out/ram-vendor" "$vendor_ble" || return 1 ;;
     *) echo "S3_VENDOR_ON is 0 or 1, not \"$vendor_on\"" >&2; exit 1 ;;
 esac
 # The addresses of the large static buffers (tools/ram). Every image takes the
@@ -336,11 +343,11 @@ case $ble_on in
         ble_again="idle.S flash.c boot/catalog/xip.c usb/hid.c" ;;
     *) echo "S3_BLE_ON is 0 or 1, not \"$ble_on\"" >&2; exit 1 ;;
 esac
-if [ "$vendor_on" = 1 ]; then
-    ble_flags="-include ble/on.h"
+if [ "$vendor_ble" = 1 ]; then
+    ble_flags="-DS3_VENDOR_BLE=1 -include ble/on.h"
     ble_files="ble/host.c ble/l2cap.c ble/att.c ble/gatt.c ble/smp.c ble/crypto.c ble/p256.c ble/native.c
                ble/system.c ble/words.c"
-    ble_again=usb/hid.c
+    ble_again="boot/catalog/xip.c usb/hid.c"
 fi
 
 # The service layer (S3_SERVICES) for the interactive board: the shared
@@ -433,11 +440,14 @@ services_objects() (
     done
     ls "$dir"/obj/*.o >> "$dir/objects"
     if [ "$vendor_on" = 1 ]; then
+        bluetooth=
+        if [ "$vendor_ble" = 1 ]; then
+            bluetooth="vendor/ble_osi.c vendor/ble_parts.c vendor/bluetooth.c vendor/hci.c vendor/watch.c vendor/ble_radio.c"
+        fi
         vendor_objects "$dir/vendor" 1 "$flags" vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c \
             vendor/port_s3.S vendor/across.c vendor/radio.c vendor/parts.c vendor/station.c vendor/network.c \
-            vendor/ring.c vendor/data.c vendor/air.c vendor/log.c vendor/tell.c vendor/ble_osi.c vendor/ble_parts.c \
-            vendor/bluetooth.c vendor/hci.c vendor/watch.c vendor/ble_radio.c >> "$dir/objects"
-        printf '%s\n' "$vendor_link" "$vendor_link_ble" >> "$dir/objects"
+            vendor/ring.c vendor/data.c vendor/air.c vendor/log.c vendor/tell.c $bluetooth >> "$dir/objects"
+        printf '%s\n' "$vendor_link" ${bluetooth:+"$vendor_link_ble"} >> "$dir/objects"
     fi
 )
 

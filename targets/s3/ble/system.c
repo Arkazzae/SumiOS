@@ -5,7 +5,7 @@
 #include "../radio/owner.h"
 #include "../store.h"
 #include "../wifi/system.h"
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
 #include "../boot/catalog/xip.h"
 #include "../vendor/ble_radio.h"
 #else
@@ -27,7 +27,7 @@ extern s3_ble_memory_t s3_ble_model_memory;
 enum { WIFI_FOR_BLUETOOTH = 4 };
 _Static_assert(!(WIFI_FOR_BLUETOOTH & (S3_WIFI_FOR_ARENA | S3_WIFI_FOR_SLEEP)), "a bit of its own");
 _Static_assert((int)LINK_DEVICES_MAX == (int)BLE_BONDS, "a row for every bond");
-#if !S3_VENDOR_ON
+#if !S3_VENDOR_BLE
 enum { S3_BLE_LOOK = 0 };   /* our radio starts on this CPU, in a slice on every turn */
 #endif
 
@@ -128,7 +128,7 @@ static void off(void)
     s3_ble_radio_stop();
     s3_phy_give(S3_PHY_BLUETOOTH);
     s.phase = OFF;
-#if !S3_VENDOR_ON
+#if !S3_VENDOR_BLE
     memset(&lent->ll, 0, sizeof lent->ll);  /* the key of the session */
     memset(&lent->radio, 0, sizeof lent->radio);
 #endif
@@ -221,7 +221,7 @@ static void start(void)
 
 static void starting(void)
 {
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
     int up = s3_ble_radio_start(lent, s.now);
 #else
     int up = s3_ble_radio_start(lent, &lent->radio, s.now);
@@ -232,7 +232,7 @@ static void starting(void)
     }
     if (up > 0) {
         s.phase = ON;
-#if !S3_VENDOR_ON
+#if !S3_VENDOR_BLE
         ble_ll_init(&lent->ll, &lent->radio, &services, &lent->host, &lent->controller);
 #endif
         if (s.battery >= 0)
@@ -251,7 +251,7 @@ static void starting(void)
 
 static void poll(void)
 {
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
     uint32_t radio = s3_ble_radio_poll(s.now);
 #else
     uint32_t radio = S3_BLE_LINGER;
@@ -267,7 +267,7 @@ static void poll(void)
  * moment, but only when nobody waits for its place: else off() cuts it. */
 static bool ended(void)
 {
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
     return s3_ble_radio_end(s.now);
 #else
     return true;
@@ -276,7 +276,7 @@ static bool ended(void)
 
 static void running(void)
 {
-#if !S3_VENDOR_ON
+#if !S3_VENDOR_BLE
     s3_ble_radio_warm(s.now);
 #endif
     if (s3_ble_radio_broken()) {
@@ -326,7 +326,7 @@ void s3_ble_system_start(link_t *links)
     memset(&s, 0, sizeof s);
     s.links = links;
     s.battery = -1;
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
     s3_library_rest = s3_ble_radio_rest;
 #else
     s3_ble_radio_init(NULL);
@@ -543,7 +543,7 @@ bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size)
 
 bool s3_ble_line(char line[S3_BLE_LOG])
 {
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
     (void)line;
     return false;
 #else

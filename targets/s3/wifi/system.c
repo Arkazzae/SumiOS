@@ -209,13 +209,15 @@ static bool usable(void)
     return s3_wifi_need() <= LENT;
 }
 
-#if S3_VENDOR_ON
+#if S3_VENDOR_BLE
 uint8_t *s3_wifi_driver_memory(size_t *size)
 {
     *size = MEMORY - MANAGER;
     return s3_phy_owner() == S3_PHY_BLUETOOTH ? buffer + MANAGER : NULL;
 }
+#endif
 
+#if S3_VENDOR_ON
 /* Of the whole buffer what nobody uses once the manager's part is back. */
 static size_t left(void)
 {
