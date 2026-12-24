@@ -138,7 +138,9 @@ if (!os_account("server", a->server, sizeof a->server)) {
 
 `OS_HTTP_ACCOUNT` adds the header. Ask for it only where the service needs it.
 
-The owner opens your app once, so that it is in flash. The device asks about the hosts of an app with an account, but the account is typed in the [USB Portal](../../targets/s3/net/README.md), under **App accounts**. The Portal shows a field for each word of `account`, and has a button to agree to the hosts too. The words `server`, `host`, `user`, `password`, `token`, `key`, `url` and `port` get a name in the owner's language there. Any other field shows as you wrote it.
+The owner opens your app once, so that it is in flash. The device asks about the hosts, and then for the account. Later the owner changes it under **App accounts** in Settings, with `Fn` + `A` in your app, or in the [USB Portal](../../targets/s3/net/README.md). Each form shows a field for each word of `account`. The words `server`, `host`, `user`, `password`, `token`, `key`, `url` and `port` get a name in the owner's language. Any other field shows as you wrote it.
+
+Your app needs no screen for this. When a request ends as `OS_UNCONFIGURED`, or the server answers 401 to one with the account, the system says so over your app and offers the form.
 
 ## Try it in the simulator
 

@@ -16,7 +16,7 @@ int os_request(const char *action, const void *input, size_t length, size_t limi
 
 Starts a request.
 
-- `action`: 1 to 23 letters `a` to `z`. Each app has its own, in [`components/system/src/direct`](../../components/system/src/direct). `save`, `settings` and `play` are refused.
+- `action`: 1 to 23 letters `a` to `z`. Each app has its own, in [`components/system/src/direct`](../../components/system/src/direct). `save` and `play` are refused, and `settings` [opens the form of the account](#the-account).
 - `input`: text, copied. `length` is at most `OS_REQUEST_MAX` (9216), and there may be no zero byte in it. `NULL` when `length` is 0.
 - `limit`: the longest answer you can take, 1 to `OS_RESPONSE_MAX` (20480).
 
@@ -25,13 +25,26 @@ Starts a request.
 | Value | Meaning |
 | --- | --- |
 | `OS_PENDING` (-1) | On its way |
-| `OS_UNCONFIGURED` (-2) | The user has not set up the service. In the simulator, always |
+| `OS_UNCONFIGURED` (-2) | The user has not set up the service, and the system [offers the form](#the-account). In the simulator, always |
 | `OS_OFFLINE` (-3) | Wi-Fi is off or did not connect |
 | `OS_DENIED` (-4) | This app or this action may not, or the service refused the password |
 | `OS_FAILED_REQUEST` (-5) | Failed, or there is no request to read |
 | `OS_TOO_LARGE` (-6) | An argument or the answer breaks a limit |
 | `OS_IN_USE` (-7) | Another request is running, or its answer has not been read, also one of [`os_http`](http.md) |
 | `OS_CHANGED` (-8) | What it asked about has changed meanwhile |
+
+## The account
+
+The system asks the user for the account, and your app needs no screen for it. When an answer is `OS_UNCONFIGURED` or `OS_DENIED`, the system says so over your app: `Enter` opens the form and `Esc` returns to the app. `Fn` + `A` opens the form at any time.
+
+For a row such as **Add server**, ask for the form as you handle a key:
+
+```c
+if (os_request("settings", "", 0, 1) != OS_PENDING)
+    a->status = OS_UNCONFIGURED;
+```
+
+`OS_PENDING` means that the form opens. The system closes your app first and starts it again afterwards, so `close` has to save what must not be lost. There is no answer to read. You get `OS_DENIED` outside of `key`, in the simulator, and on a system older than the form. An app with its own `account` in [`app.json`](app-json.md#network) can call it too.
 
 ## os_response
 

@@ -30,9 +30,13 @@ Kod natywnych aplikacji współdzieli pamięć z systemem. Instaluj zaufane paki
 
 ## Siedem aplikacji sieciowych
 
-Bez sieci każda pokazuje ekran offline, a Wiadomości RSS także zapisane wcześniej artykuły. Profile możesz przygotować zawczasu: uzupełnij [przykładowe pliki INI](../examples/accounts/) i skopiuj wybrane do `/accounts` na karcie przy wyłączonym urządzeniu. Konta zapiszesz też w [Portalu](portal.md#settings-and-accounts) przez USB.
+Bez sieci każda pokazuje ekran offline, a Wiadomości RSS także zapisane wcześniej artykuły.
 
-**Chroń kartę i jej kopie.** Profile w `/accounts` są zapisane jawnie, oddzielnie od sejfu aplikacji Hasła. Portal ukrywa katalog i nie zwraca zapisanych haseł ani tokenów w formularzach. Edytując samą nazwę profilu, możesz zachować sekret. Po zmianie serwera lub tożsamości podaj go ponownie. Osoba z dostępem do karty może odczytać te pliki. Używaj kont o ograniczonym dostępie. Nie udostępniaj katalogu `accounts`.
+Konto wpiszesz na urządzeniu. Aplikacja bez konta sama je proponuje, `Fn` + `A` otwiera konto aplikacji, z której korzystasz, a wszystkie są w Ustawieniach w wierszu **Konta aplikacji**. Góra i dół zmieniają pole, Enter otwiera je i przechodzi dalej, Tab pokazuje wpisywane hasło, Esc wraca. Po zapisaniu aplikacja od razu próbuje się połączyć. SSH łączy się dopiero przy pierwszym poleceniu, a Wiadomości RSS z zapisanymi artykułami po naciśnięciu R.
+
+Profile możesz też przygotować zawczasu: uzupełnij [przykładowe pliki INI](../examples/accounts/) i skopiuj wybrane do `/accounts` na karcie przy wyłączonym urządzeniu. Konta zapiszesz też w [Portalu](portal.md#settings-and-accounts) przez USB.
+
+**Chroń kartę i jej kopie.** Profile w `/accounts` są zapisane jawnie, oddzielnie od sejfu aplikacji Hasła. Portal ukrywa katalog, a formularze nie pokazują zapisanych haseł ani tokenów. Edytując samą nazwę profilu, możesz zachować sekret. Po zmianie serwera lub tożsamości podaj go ponownie. Osoba z dostępem do karty może odczytać te pliki. Używaj kont o ograniczonym dostępie. Nie udostępniaj katalogu `accounts`.
 
 ### Profile i skróty
 
