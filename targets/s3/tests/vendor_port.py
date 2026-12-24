@@ -3,7 +3,9 @@ lets an interrupt come after every instruction where one can.
 
     . env.sh; python3 targets/s3/tests/vendor_port.py [--mutants]
 
-It also asks CPU1 for its registers (vp_ask) at places all over the run.
+It also asks CPU1 for its registers (vp_ask) at places all over the run, and has
+it stand still for a change of the flash (vendor/across.c): what CPU1 executes from
+its answer until it is let go lies in vx_stand and the vectors.
 
 The model reads the disassembly, so it knows the instructions by name. It has the
 register windows, the exceptions, the zero-overhead loop, the FPU's registers and
@@ -13,6 +15,7 @@ switch at a time and expects a wrong result."""
 from pathlib import Path
 import random
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -22,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[3]
 TOOL = "xtensa-esp32s3-elf-"
 M = 0xffffffff
 CODE, DATA, SIZE = 0x40378000, 0x3fcb0000, 0x20000
+ROUTES, CALL = 0x600c2800, 0x600c0034  # of CPU1's interrupts, and how CPU0 asks it to stand still
 SCRIPT = f"""ENTRY(vendor_test_start)
 SECTIONS {{
   . = {CODE};
@@ -42,22 +46,23 @@ def signed(v):
 
 
 class Image:
-    def __init__(self, folder, port):
+    def __init__(self, folder, port, vendor=ROOT / "targets/s3/vendor"):
         elf = folder / "port.elf"
         (folder / "port.ld").write_text(SCRIPT)
-        v, t = ROOT / "targets/s3/vendor", ROOT / "targets/s3/tests"
+        v, t = vendor, ROOT / "targets/s3/tests"
         subprocess.run([TOOL + "gcc", "-std=gnu17", "-Os", "-mlongcalls", "-mtext-section-literals", "-Wall",
                         "-Wextra", "-Werror", "-ffreestanding", "-nostdlib", "-ffunction-sections",
                         "-Wl,--wrap=vk_switch",
-                        f"-I{v}", "-T", str(folder / "port.ld"), "-o", str(elf), str(port),
-                        str(v / "port_s3.c"), str(v / "kernel.c"), str(v / "heap.c"),
+                        "-T", str(folder / "port.ld"), "-o", str(elf), str(port),
+                        str(v / "port_s3.c"), str(v / "across.c"), str(v / "kernel.c"), str(v / "heap.c"),
                         str(t / "vendor_port_test.c"), str(t / "vendor_port_spoil.S"), "-lgcc", "-lc"], check=True)
         self.elf = elf
-        self.symbol = {}
-        for line in subprocess.run([TOOL + "nm", str(elf)], capture_output=True, text=True,
+        self.symbol, self.size = {}, {}
+        for line in subprocess.run([TOOL + "nm", "-S", str(elf)], capture_output=True, text=True,
                                    check=True).stdout.splitlines():
-            where, _, name = line.split()
+            where, *size, _, name = line.split()
             self.symbol[name] = int(where, 16)
+            self.size[name] = int(size[0], 16) if size else 0
         self.text, self.data = bytearray(SIZE), bytearray(SIZE)
         for name, at, to in ((".text", CODE, self.text), (".data", DATA, self.data)):
             out = folder / "section"
@@ -100,6 +105,7 @@ class Cpu:
         self.port = {}
         self.ran = {}
         self.taken = 0
+        self.stood = ""
 
     # Registers and memory
     def a(self, n):
@@ -144,7 +150,8 @@ class Cpu:
             room[i:i + n] = (v & ((1 << 8 * n) - 1)).to_bytes(n, "little")
 
     def pending(self):
-        return self.request | self.tick << 6 | self.soft << 7
+        still = self.port.get(CALL, 0) & 1 and self.port.get(ROUTES + 4 * 80, 16)
+        return self.request | self.tick << 6 | self.soft << 7 | (1 << still if still else 0)
 
     # Exceptions
     def vector(self, offset):
@@ -289,6 +296,16 @@ class Cpu:
         if base in ("s32i", "s32e", "s16i", "s8i"):
             v, n = number(2), {"s32i": 4, "s32e": 4, "s16i": 2, "s8i": 1}[base]
             return size, used, lambda: self.store(a(r[1]) + v, a(r[0]), n)
+        if base == "s32c1i":
+            v = number(2)
+
+            def swap():
+                at, new = a(r[1]) + v, a(r[0])
+                old = self.load(at)
+                if old == sr["scompare1"]:
+                    self.store(at, new)
+                put(r[0], old)
+            return size, used, swap
         if base == "l32r":
             v = target(1)
             return size, used, lambda: put(r[0], self.load(v))
@@ -470,7 +487,7 @@ def boot(image, seed):
     s = image.symbol
     sp = DATA + SIZE - 256
     cpu = Cpu(image, seed)
-    cpu.port = {0x60008000: 0x2, 0x600080bc: 0x21 << 20 | 5, 0x600c0000: 4}
+    cpu.port = {0x60008000: 0x2, 0x600080bc: 0x21 << 20 | 5, 0x600c0000: 4, 0x600c4004: 2, 0x600c4064: 6}
     cpu.level = 5
     cpu.sr["vecbase"] = s["vp_vectors"]
     cpu.call(s["vendor_test_start"], sp)
@@ -481,7 +498,7 @@ def boot(image, seed):
     else:
         raise Stop("vp_start does not return")
     want = {0x60008000: 0, 0x600080bc: 5, 0x600c0004: s["vp_entry"], 0x600c0000: 2, 0x600c2800: 16,
-            0x600c2800 + 4 * 82: 26}
+            0x600c2800 + 4 * 82: 26, 0x600c2800 + 4 * 80: 18, 0x600c4004: 0, 0x600c4064: 4}
     for at, v in want.items():
         if cpu.port.get(at) != v:
             raise Stop(f"vp_start leaves {cpu.port.get(at)} in {at:#x}")
@@ -491,11 +508,69 @@ def boot(image, seed):
     return one
 
 
-def run(image, seed, when, most=30000000):
+class Flash:
+    """CPU0 changes the flash now and then (vx_hold, vx_release), sometimes with the analog bus
+    in its hands, sometimes twice before CPU1 can look."""
+
+    def __init__(self, cpu, seed):
+        s = cpu.image.symbol
+        self.cpu, self.rng, self.x = cpu, random.Random(seed), s["x"]
+        self.places = [(s[n], s[n] + cpu.image.size[n]) for n in ("vx_stand", "vp_vectors")]
+        self.counts = s["vk_facts"], s["vk_facts"] + cpu.image.size["vk_facts"]
+        self.asked, self.left, self.state = 0, 200, "off"
+        self.stood = self.longest = self.since = 0
+        self.bus = s["x"] + 5 * 4
+
+    def ask(self):
+        self.asked += 1
+        self.cpu.store(self.x, self.asked)
+        self.cpu.port[CALL] = 1
+        self.state, self.since, self.counted = "asks", 0, False
+
+    def step(self):
+        """Before each instruction of CPU1."""
+        cpu = self.cpu
+        if self.state == "stands" and not any(a <= cpu.pc < b for a, b in self.places):
+            raise Stop(f"CPU1 stands and goes on at {cpu.pc:#x}")
+        if self.state == "asks":
+            self.since += 1
+            if self.since > 200000:
+                raise Stop("CPU1 does not answer")
+            # That one looks at every stack with interrupts masked, 0.2 ms long.
+            self.counted = self.counted or self.counts[0] <= cpu.pc < self.counts[1]
+            if cpu.load(self.x + 4) == self.asked:
+                self.stood += 1
+                if not self.counted:
+                    self.longest = max(self.longest, self.since)
+                self.state, self.left = "stands", self.rng.randint(1, 60)
+            return
+        self.left -= 1
+        if self.left > 0:
+            return
+        if self.state == "stands":
+            cpu.port[CALL] = 0
+            self.asked += 1
+            cpu.store(self.x, self.asked)
+            self.state, self.left = "off", self.rng.randint(1, 4000)
+            if self.rng.random() < 0.3:
+                self.ask()
+            elif cpu.load(self.bus) == 1:
+                cpu.store(self.bus, 0)
+        elif self.state == "off" and not cpu.load(self.bus) and self.rng.random() < 0.5:
+            cpu.store(self.bus, 1)
+            self.state, self.left = "has the bus", self.rng.randint(1, 3000)
+        else:
+            self.ask()
+
+
+def run(image, seed, when, most=30000000, flash=False):
     """All results, after an interrupt wherever `when` says so."""
     s = image.symbol
     cpu = boot(image, seed)
+    beside = Flash(cpu, seed) if flash else None
     for _ in range(most):
+        if beside and cpu.sr["intenable"]:
+            beside.step()
         cpu.interrupt()
         if cpu.pc == s["restore"] and cpu.ws != 1 << cpu.wb:
             raise Stop("a window of whoever ran before is left")
@@ -509,7 +584,11 @@ def run(image, seed, when, most=30000000):
         raise Stop("does not end")
     words = [cpu.load(s["result"] + 4 * i) for i in range(8)]
     kept = [cpu.load(s["kept"] + 4 * i) for i in range(38)]
-    return words, kept, cpu.load(s["spoiled"]), cpu.taken
+    if beside:
+        if beside.stood < 20:
+            raise Stop(f"CPU1 stood still only {beside.stood} times")
+        cpu.stood = f", stood still {beside.stood} times, at most {beside.longest} instructions after it was asked"
+    return words, kept, cpu.load(s["spoiled"]), f"{cpu.taken} interrupts{cpu.stood}"
 
 
 def deep(n, a, b, c):
@@ -541,9 +620,9 @@ def check(image, runs):
     """None, or what is wrong."""
     want, keep = expected()
     first = None
-    for seed, what, when in runs:
+    for seed, what, when, *flash in runs:
         try:
-            words, kept, spoiled, taken = run(image, seed, when)
+            words, kept, spoiled, taken = run(image, seed, when, flash=bool(flash))
         except Stop as e:
             return f"{what}: {e}"
         except (ArithmeticError, LookupError, ValueError, RecursionError, subprocess.SubprocessError) as e:
@@ -553,7 +632,7 @@ def check(image, runs):
         kept[1] = 0
         if words != want or kept != keep:
             return f"{what}: {[hex(w) for w in words]} {[hex(w) for w in kept]}"
-        yield_line = f"{what}: {taken} interrupts, {spoiled} switches to the task that spoils registers"
+        yield_line = f"{what}: {taken}, {spoiled} switches to the task that spoils registers"
         if len(runs) > 3:
             print("ok   ", yield_line, flush=True)
     return None
@@ -591,6 +670,43 @@ def asked(image):
     return None
 
 
+def asked_while_it_stands(image):
+    """None, or what is wrong when that interrupt of level 5 comes while the caches are off."""
+    s, rng = image.symbol, random.Random(6)
+    first, last = s["vp_vectors"], s["vp_vectors"] + image.size["vp_vectors"]
+    try:
+        for seed in range(20):
+            cpu, when = boot(image, seed), sometimes(seed, 50)
+            beside, wait = Flash(cpu, seed), rng.randint(1, 40)
+            while wait:
+                if cpu.sr["intenable"]:
+                    beside.step()
+                if beside.state == "stands":
+                    beside.left = 100
+                    wait -= 1
+                cpu.interrupt()
+                if cpu.step() and cpu.open() and cpu.sr["intenable"] & 1 and not cpu.request and when(cpu):
+                    cpu.request = True
+            where = cpu.pc
+            cpu.store(s["vp_shot"], s["shot"])
+            cpu.sr["epc5"], cpu.sr["eps5"] = cpu.pc, cpu.ps()
+            cpu.level, cpu.excm, cpu.pc = 5, 1, cpu.sr["vecbase"] + 0x240
+            try:
+                for _ in range(1000):
+                    if not first <= cpu.pc < last:
+                        return f"vp_ask while it stands: goes to {cpu.pc:#x}"
+                    cpu.step()
+                return "vp_ask while it stands: CPU1 goes on"
+            except Stop as e:
+                if str(e) != "halt":
+                    raise
+            if [cpu.load(s["shot"] + 4 * n) for n in (66, 69)] != [where, 1]:
+                return "vp_ask while it stands: not where it stood"
+    except (Stop, LookupError, subprocess.SubprocessError) as e:
+        return f"vp_ask while it stands: {type(e).__name__} {e}"
+    return None
+
+
 def every(n):
     """In the tasks that compute. The one that spoils would never let go of the CPU."""
     count = [0]
@@ -620,12 +736,46 @@ def sometimes(seed, most):
 
 RUNS = [(0, "no interrupt", lambda cpu: False)]
 ALL = RUNS + [(n, f"after every {n}. instruction", every(n)) for n in (1, 2, 3, 5, 7, 16, 61)] + \
-    [(100 + i, f"at random, up to {n} apart", sometimes(i, n)) for i, n in enumerate((10, 50, 50, 300, 300, 1000))]
+    [(100 + i, f"at random, up to {n} apart", sometimes(i, n)) for i, n in enumerate((10, 50, 50, 300, 300, 1000))] + \
+    [(200 + i, f"at random, up to {n} apart, beside the flash", sometimes(i, n), True)
+     for i, n in enumerate((50, 300, 1000, 1000))]
 # No model of the pipeline or of other masters of the bus, and nothing reads why it stopped.
 # The first of the five: the calls below vp_dispatch reach the same registers, as
 # it is compiled today. The RSIL: vk_run comes from vp_entry, which has done it.
 KNOWN = {("and a12, a12, a12", 1), ("rsil a3, 3", 1)}
 UNSEEN = re.compile(r"\s*(rsync|isync|memw|\.|#|/?\*|\w+:|$)")
+
+
+# What only this model sees of the request to stand still. The rest is in vendor_mutants.py.
+OF_THE_PORT = [
+    ("the request's line is not enabled", "port_s3.c", "1u << SOFT | 1u << STILL |", "1u << SOFT |"),
+    ("the request leads nowhere", "port_s3.c", "    REG(ROUTE(STILLING)) = STILL;\n", ""),
+    ("the request is taken and not followed", "port_s3.c", "            vx_stand();\n",
+     "            SET(intenable, GET(intenable) & ~(1u << STILL));\n"),
+    ("CPU1's way to the caches stays shut", "port_s3.c", "    REG(0x600c4064) &= ~2u;", "    ;"),
+    ("no answer while it waits for the bus", "across.c", "        if (get(&x.asked) & 1)\n            vx_stand();", "        ;"),
+    ("CPU1 goes on by the caller's code", "across.c", "        put(&x.stands, n);\n", "        put(&x.stands, n), vk_now();\n"),
+]
+
+
+def mutants_of_the_port(folder):
+    alive = 0
+    for name, file, old, new in OF_THE_PORT:
+        vendor = folder / "vendor"
+        shutil.copytree(ROOT / "targets/s3/vendor", vendor, dirs_exist_ok=True)
+        text = (vendor / file).read_text()
+        if text.count(old) != 1:
+            sys.exit(f"{name}: {file} has changed")
+        (vendor / file).write_text(text.replace(old, new))
+        how = None
+        try:
+            image = Image(folder, vendor / "port_s3.S", vendor)
+        except subprocess.CalledProcessError:
+            sys.exit(f"{name}: does not compile")
+        how = check(image, ALL[-3:]) or asked_while_it_stands(image)
+        print(f"{'ok   ' if how else 'ALIVE'} {name}: {how}", flush=True)
+        alive += not how
+    return alive
 
 
 def mutants(folder):
@@ -663,10 +813,10 @@ def mutants(folder):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         if sys.argv[1:] == ["--mutants"]:
-            alive = mutants(Path(tmp))
+            alive = mutants_of_the_port(Path(tmp)) + mutants(Path(tmp))
             sys.exit(f"{alive} not noticed" if alive else 0)
         image = Image(Path(tmp), ROOT / "targets/s3/vendor/port_s3.S")
-        sys.exit(asked(image) or check(image, ALL))
+        sys.exit(asked(image) or asked_while_it_stands(image) or check(image, ALL))
 
 
 if __name__ == "__main__":

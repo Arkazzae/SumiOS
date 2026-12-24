@@ -300,6 +300,7 @@ static void while_it_works(void)
     CHECK_EQ(vx_facts.holds, 12000);
     CHECK_EQ(vx_facts.lost, 0);
     CHECK(vx_facts.answer > 0);
+    CHECK_EQ(REG(VP_STILL), 0);         /* else CPU1 would never leave its interrupt */
 
     vx_hold();                          /* one inside the other */
     transfers(0);
@@ -340,9 +341,8 @@ static void in_reset_or_gone(void)
 
     /* It masks them for long, but not for that long. */
     start(LATE);
-    slow = 10;
-    for (unsigned n = 0; n < 3; ++n)
-        transfers(n);
+    slow = 40;
+    CHECK(s3_flash_erase(S3_SECTOR) && s3_flash_erase(S3_SECTOR));
     CHECK_EQ(vx_facts.lost, 0);
     CHECK(!vp_fault.kind);
 }

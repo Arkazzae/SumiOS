@@ -90,10 +90,8 @@ void vx_release(void)
 void vx_stand(void)
 {
     uint32_t n;
-    while ((n = get(&x.asked)) & 1) {
+    while ((n = get(&x.asked)) & 1)
         put(&x.stands, n);
-        while (get(&x.asked) == n) {}
-    }
     BARRIER();                          /* what was fetched before is old */
 }
 

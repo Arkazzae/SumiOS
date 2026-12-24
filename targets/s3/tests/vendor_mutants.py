@@ -1,5 +1,5 @@
-"""Breaks one rule at a time in the kernel, the heap and the table under the closed
-Wi-Fi library, and expects a test to fail for each. The sources are copied to a
+"""Breaks one rule at a time in what the closed Wi-Fi library runs on, and in what
+the system does beside it, and expects a test to fail for each. The sources are copied to a
 temporary folder, so the working tree is never changed.
 
     python3 targets/s3/tests/vendor_mutants.py [text in the mutant's name or file]
@@ -163,21 +163,93 @@ MUTANTS = [
     ("a reset of the MAC frees it", "radio.c", "    if (vr_receive_only)\n        vr_hold();\n    vk_leave();",
      "    vk_leave();"),
     ("a change of the channel frees it", "radio.c", "    if (off || !vr_facts.held) {", "    if (1) {"),
+    ("the library's commands on the bus have no lock", "radio.c",
+     "void phy_i2c_enter_critical(void) { vx_bus_enter(); }", "void phy_i2c_enter_critical(void) { vk_enter(); }"),
+    ("nobody hears that the radio is on", "radio.c",
+     "        vx_radio(active ? VX_RADIO_ON : VX_RADIO_OFF);\n", ""),
+    ("the radio counts as on while it stops", "radio.c",
+     "        vr_facts.at = VR_STOPPING;\n        vx_radio(VX_RADIO_TURNS);\n", "        vr_facts.at = VR_STOPPING;\n"),
+    # The two CPUs and the flash
+    ("the write does not wait for CPU1", "across.c", "while (get(&x.stands) != n) {", "while (0) {"),
+    ("every request has the same number", "across.c", "    put(&x.asked, x.asked + 1);\n}", "    put(&x.asked, x.asked - 1);\n}"),
+    ("the inner release lets CPU1 go", "across.c", "if (--x.holds || !(x.asked & 1))", "if (--x.holds, !(x.asked & 1))"),
+    ("the inner hold asks again", "across.c", "if (x.holds++ || !x.runs)", "if (x.holds++, !x.runs)"),
+    ("CPU1 is asked in reset", "across.c", "if (x.holds++ || !x.runs)", "if (x.holds++)"),
+    ("a fault on CPU1 counts as no answer", "across.c", "if (vp_fault.kind)  ", "if (0)  "),
+    ("the write waits for ever", "across.c", "if (vk_port_cycles() - from > VX_PATIENCE) {", "if (0) {"),
+    ("the write has no patience", "across.c", "if (vk_port_cycles() - from > VX_PATIENCE) {",
+     "if (vk_port_cycles() - from > VX_PATIENCE / 5) {"),
+    ("CPU1 goes on after it was given up", "across.c", "    vp_stop();\n    REG(", "    REG("),
+    ("its modem goes on", "across.c", "    REG(MODEM_RESET) |= 0x2a1f;\n", ""),
+    ("nobody hears that it was given up", "across.c", "    vp_fault.kind = VP_DEAF;\n", ""),
+    ("the request stays up", "across.c", "    REG(CALL) = 0;  ", "    ;  "),
+    ("CPU1 answers and goes on", "across.c", "    while ((n = get(&x.asked)) & 1)", "    if ((n = get(&x.asked)) & 1)"),
+    ("the caches come back after CPU1", "../flash.c", "    enable_i(i);\n    enable_d(d);\n",
+     "    vx_release();\n    enable_i(i);\n    enable_d(d);\n    vx_hold();\n"),
+    ("a write does not ask", "../flash.c", "#if S3_VENDOR_ON\n    vx_hold();\n#endif\n    return disable_i();",
+     "    return disable_i();"),
+    # and the analog bus
+    ("both have the bus", "across.c", "return __atomic_compare_exchange_n(&x.bus, &nobody, who, false, "
+     "__ATOMIC_ACQUIRE, __ATOMIC_RELAXED);", "x.bus = who; return true;"),
+    ("CPU0 waits for ever", "across.c", "if (vk_port_cycles() - from > cycles) {", "if (0) {"),
+    ("CPU0 takes what it does not get", "across.c", "            return false;\n        }\n    return true;",
+     "            return true;\n        }\n    return true;"),
+    ("the inner give frees the bus", "across.c", "    if (x.again)\n        --x.again;\n    else\n", ""),
+    ("CPU1 does not answer while it waits for the bus", "across.c",
+     "        if (get(&x.asked) & 1)\n            vx_stand();", "        ;"),
+    ("the inner leave frees the bus", "across.c", "    if (!--x.depth) {", "    if (--x.depth, 1) {"),
+    ("CPU1 takes the bus and stays open to interrupts", "across.c", "    vk_enter();\n    if (x.depth++)",
+     "    if (x.depth++)"),
+    ("the bus stays with a CPU1 in reset", "across.c", "    if (get(&x.bus) == CPU1)\n        put(&x.bus, NOBODY);\n", ""),
+    ("CPU1's reset takes the bus from CPU0", "across.c", "    if (get(&x.bus) == CPU1)\n", ""),
+    ("a new driver believes it has the bus", "across.c", "    x.depth = 0;\n", ""),
+    ("one user turns the converters off for both", "across.c", "x.converters & ~who);", "0);"),
+    ("the converters' clocks stay shut", "across.c", "        REG(GATES) |= 7u << 29;\n", ""),
+    ("the radio starts while CPU0 has the bus", "across.c",
+     "    vx_bus_enter();\n    put(&x.radio, (x.radio | VX_RADIO) + 1 + state);\n    vx_bus_leave();",
+     "    put(&x.radio, (x.radio | VX_RADIO) + 1 + state);"),
+    ("a short off and on goes unseen", "across.c", "    put(&x.radio, (x.radio | VX_RADIO) + 1 + state);",
+     "    put(&x.radio, state);"),
+    ("the battery does not lock the bus", "../battery.c", "        if (!vx_bus_try(PATIENCE))\n            return",
+     "        if (0)\n            return"),
+    ("no bus is no battery", "../battery.c", "return shown < 0 ? S3_ADC_PENDING : shown;", "return S3_NO_BATTERY;"),
+    ("a reading left out loses the voltage", "../battery.c", "        if (!vx_bus_try(PATIENCE))\n            return",
+     "        b->millivolts = 0;\n        if (!vx_bus_try(PATIENCE))\n            return"),
+    ("the battery's power stays on", "../battery.c", "        vx_converters(VX_BATTERY, false);\n", ""),
+    ("the end of a burst does not lock the bus", "../battery.c", "    if (vx_bus_try(PATIENCE)) {", "    {"),
+    ("a source that nobody has checked", "../vault_random.c", "if (previous == word || !LIVES) {", "if (previous == word) {"),
+    ("the radio may have started meanwhile", "../vault_random.c", "            if (vx_radio_state() == radio)\n", ""),
+    ("the converters beside a radio", "../vault_random.c", "if ((radio & VX_RADIO) == VX_RADIO_ON) {", "if (0) {"),
+    ("random bytes do not lock the bus", "../vault_random.c", "VX_RADIO_OFF && vx_bus_try(1000 * s3_ticks_us)) {",
+     "VX_RADIO_OFF) {"),
+    ("the modem's clocks go back to what they were", "../vault_random.c", "RESTORED = S3_VENDOR_ON ? 1 : 0", "RESTORED = 0"),
+    ("random bytes are tried for ever", "../vault_random.c", "} else if (++failed == TRIES) {", "} else if (0) {"),
+    ("one try for random bytes", "../vault_random.c", "TRIES = 16", "TRIES = 1"),
 ]
 
-TESTS = [("test_vendor_kernel.c", ["kernel.c", "heap.c"]),
-         ("test_vendor_osi.c", ["osi.c", "kernel.c", "heap.c"]),
-         ("test_vendor_radio.c", ["kernel.c", "heap.c"])]         # it includes radio.c
+HOST = ["vendor/kernel.c", "vendor/heap.c", "tests/vendor_host.c"]
+# What each test compiles, and what it includes besides: only those that have
+# the changed file run.
+TESTS = [("test_vendor_kernel.c", HOST, []),
+         ("test_vendor_osi.c", ["vendor/osi.c", *HOST], []),
+         ("test_vendor_radio.c", HOST, ["vendor/radio.c", "vendor/across.c"]),
+         ("test_vendor_across.c", [], ["vendor/across.c", "flash.c"]),
+         ("test_vendor_adc.c", ["boot/loader/sha256.c", "radio/phy/analog.c"],
+          ["vendor/across.c", "battery.c", "vault_random.c"])]
+INCLUDES = ["sdk", "sdk/include"] + [f"components/{c}/include" for c in ("board", "gfx", "shell", "system", "ui", "update")] + \
+    ["components/board/src"]
 
 
-def failure(tree):
+def failure(tree, changed=None):
     """The first test that fails, or None."""
-    for i, (test, sources) in enumerate(TESTS):
+    for i, (test, sources, included) in enumerate(TESTS):
+        if changed and changed not in sources + included:
+            continue
         out = tree / f"t{i}"
         built = subprocess.run(
-            [CC, *FLAGS, "-o", str(out), str(tree / "targets/s3/tests" / test),
-             str(tree / "targets/s3/tests/vendor_host.c"),
-             *(str(tree / "targets/s3/vendor" / s) for s in sources), "-lpthread"],
+            [CC, *FLAGS, "-DS3_FLASH_STORE", f"-I{tree / 'tests'}", f"-I{tree / 'ram'}", *(f"-I{ROOT / p}" for p in INCLUDES),
+             "-o", str(out), str(tree / "targets/s3/tests" / test),
+             *(str(tree / "targets/s3" / s) for s in sources), "-lpthread"],
             capture_output=True, text=True)
         if built.returncode:
             sys.exit(f"{test} does not compile:\n{built.stderr[:2000]}")
@@ -199,23 +271,23 @@ def main():
         (tree / "targets/s3").mkdir(parents=True)
         (tree / "tests").mkdir()
         shutil.copy(ROOT / "tests/test.h", tree / "tests")
-        for folder in ("vendor", "tests"):
-            (tree / "targets/s3" / folder).mkdir()
-            for path in (ROOT / "targets/s3" / folder).glob("*vendor*" if folder == "tests" else "*"):
-                if path.suffix in (".c", ".h"):
-                    shutil.copy(path, tree / "targets/s3" / folder)
+        shutil.copytree(ROOT / "targets/s3", tree / "targets/s3", dirs_exist_ok=True,
+                        ignore=lambda folder, names: [n for n in names if not (Path(folder) / n).is_dir() and
+                                                      Path(n).suffix not in (".c", ".h", ".inc")])
+        subprocess.run([sys.executable, "-B", str(ROOT / "tools/ram/plan.py"), "--write", str(tree / "ram")],
+                       check=True, stdout=subprocess.DEVNULL)
         bad = failure(tree)
         if bad:
             sys.exit(f"without a change: {bad}")
         for what, name, old, new in MUTANTS:
             if word and word not in what and word != name:
                 continue
-            path = tree / "targets/s3/vendor" / name
+            path = (tree / "targets/s3/vendor" / name).resolve()
             text = path.read_text()
             if text.count(old) != 1:
                 sys.exit(f"{what}: {text.count(old)} places in {name}")
             path.write_text(text.replace(old, new))
-            how = failure(tree)
+            how = failure(tree, str(path.relative_to((tree / "targets/s3").resolve())))
             path.write_text(text)
             print(f"{'ok   ' if how else 'ALIVE'} {name}: {what}{f' ({how})' if how else ''}", flush=True)
             alive += not how
