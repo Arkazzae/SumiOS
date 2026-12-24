@@ -94,10 +94,12 @@ MUTANTS = [
     ("the supplicant stays", "hooks.c", "    esp_supplicant_deinit();\n    wpa_loop_end();", "    wpa_loop_end();"),
     ("WPA3 is not told", "hooks.c", "return wpa_least != VS_OPEN && gWpaSm.key_mgmt == WPA_KEY_MGMT_SAE;", "return false;"),
     # The least that will do
-    ("a secured network for an open one", "hooks.c", "return auth == NONE_AUTH && !esp", "return !esp"),
-    ("WPA for an open one", "hooks.c", " && !esp_wifi_sta_prof_is_wpa_internal()", ""),
-    ("RSN for an open one", "hooks.c", " && !esp_wifi_sta_prof_is_rsn_internal();", ";"),
-    ("an open one for WPA2", "hooks.c", "return esp_wifi_sta_prof_is_rsn_internal() && auth != NONE_AUTH && ", "return "),
+    # The library's answers agree about an open network, so one of them missing changes nothing. All of them do.
+    ("a secured network for an open one", "hooks.c",
+     "return auth == NONE_AUTH && !esp_wifi_sta_prof_is_wpa_internal() && !esp_wifi_sta_prof_is_rsn_internal();", "return true;"),
+    ("an open one for WPA2", "hooks.c", """return esp_wifi_sta_prof_is_rsn_internal() && auth != NONE_AUTH && (wpa_least < VS_WPA3 || auth == WPA3_AUTH_PSK) &&
+           pairwise == CCMP && (group == CCMP || (WPA_GROUP_TKIP && group == TKIP));""",
+     "return wpa_least < VS_WPA3 || auth == WPA3_AUTH_PSK;"),
     ("WPA2 for WPA3", "hooks.c", "(wpa_least < VS_WPA3 || auth == WPA3_AUTH_PSK) &&", ""),
     ("the library's own threshold", "join.c", "WIFI_AUTH_WPA2_PSK, WIFI_AUTH_WPA3_PSK}", "WIFI_AUTH_OPEN, WIFI_AUTH_OPEN}"),
     ("a password for an open one", "join.c", "(least == VS_OPEN ? *password != 0 : !usable(password))",
@@ -115,7 +117,8 @@ MUTANTS = [
     ("a name with an end in it", "join.c", " || memchr(name, 0, size) ||", " ||"),
     ("joining twice", "join.c", "    if (vs_link.state != VS_APART || !size", "    if (!size"),
     ("leaving looks like being sent away", "join.c", "    leaving = true;\n", ""),
-    ("leaving is remembered", "join.c", "        vs_link.reason = e->reason;\n        leaving = false;\n", "        vs_link.reason = e->reason;\n"),
+    ("leaving is remembered", "join.c", "            vs_link.rssi = e->rssi;\n        leaving = false;\n",
+     "            vs_link.rssi = e->rssi;\n"),
     ("a wrong password is bad luck", "join.c", "    case WIFI_REASON_HANDSHAKE_TIMEOUT:\n", ""),
     ("TKIP is bad luck", "join.c", "    if (wpa_facts.weak != weak)\n        return VS_SECURITY;\n", ""),
 ]

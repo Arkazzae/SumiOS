@@ -91,7 +91,7 @@ library made from its calls: it can be wrong where the library is not understood
 `make test-s3-vendor-wpa-mutants` breaks one rule at a time and expects these
 tests to fail.
 
-None of it has run on a device yet.
+On a board it has joined a network, see [the driver's README](../README.md).
 
 ## Size
 
@@ -103,7 +103,7 @@ Of the driver linked by itself, with joining and without:
 | code in RAM | 72 bytes more |
 | static data | 2.1 KB more, 1.2 KB of it the supplicant's state |
 | heap during a WPA3 join | 5 KB at most, besides the library's own |
-| stack of the driver's task | about 4.0 KB of 6 KB |
+| stack of the driver's task | 4.6 KB of 6 KB at the most |
 
 The heap comes from the host's list of blocks with the sizes of the chip, the
 stack from the frames of the linked code. The deepest path is the answer to an

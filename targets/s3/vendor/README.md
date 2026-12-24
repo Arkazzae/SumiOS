@@ -34,7 +34,7 @@ system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
 | `osi.c`, `wifi_abi.h` | the table of functions that the library calls |
 | `radio.c` | the modem's supply and clocks, the start of the PHY, the lock on the transmitter |
 | `parts.c` | empty functions in place of the parts left out: access point, Wi-Fi Aware, distance measurement |
-| `station.c` | start, one passive scan, stop |
+| `station.c` | start, a search with or without sending, stop |
 | `network.c` | CPU1's side of the system: one task that takes requests and hands back results and frames |
 | `air.c` | CPU0's side: a driver for `wifi/manager.c`, and the time limits on CPU1 |
 | `ring.c` | the two rings between them |
@@ -129,6 +129,9 @@ refusal: it is a wrong password or a weak signal.
 
 A router that says no before it has asked for the password is told apart from
 that. DHCP asks after 0, 1, 3, 7 and 15 s, and gives up after 20 s.
+ESP-IDF tells the library about the address with
+`esp_wifi_internal_set_sta_ip()`. That sets a flag which nothing in the linked
+image was found to read, so it is left out here.
 
 A name that is typed without a search before it is joined through the strongest
 access point that has it. After a search the manager knows whether one of them
@@ -181,7 +184,7 @@ with milliseconds since the start of the system.
 | `cut` `error` | why, the state (`air.h`), the step (`station.h`). The library's error, cuts so far |
 | `fault` `place` | `vp_fault`: kind, cause, program counter. Address, and the counter before |
 | `heap` | bytes free now, at least, and requests refused |
-| `stack` | bytes that the fullest stack never used, interrupts nobody asked for |
+| `stack` | bytes that the fullest stack never used, interrupts nobody asked for, the priority of the task with that stack: 23 the library's, 22 the timers', 5 `network.c`'s |
 | `frames` | received ones dropped, ones to send that the library did not take |
 | `flash` `bus` | `vx_facts` of `across.h`, in CPU cycles |
 
@@ -202,12 +205,27 @@ changes of `ram_plan.json`. In numbers:
 |---:|---|
 | 90,112 | the driver's heap, with 10,176 of it for the rings and four frames to send |
 | 21,040 | the driver's static data |
-| 12,672 | more code in RAM |
+| 13,696 | more code in RAM |
 | 2,560 | CPU1's stack at its start and in interrupts |
 
 The first two and the last are taken only while Wi-Fi is on. Bluetooth cannot be
 on beside it, and the arena of games and large apps is 13,760 bytes smaller.
 With Wi-Fi, the USB Portal, an app and a job at once, 3,623 bytes stay free.
+
+The stacks do not grow. This is the deepest path in the linked code, with a task
+switch on top and 32 bytes that must stay as they are:
+
+| Stack of | Bytes | Deepest | Where |
+|---|---:|---:|---|
+| the library's task | 6,144 | 4,624 | SAE's confirm. A new group key takes less |
+| `network.c` | 5,120 | 1,328 | the start of the supplicant |
+| the timers | 3,072 | 1,216 | a change of the channel |
+| the task that waits when nothing is due | 768 | 352 | always there |
+| the interrupts | 2,560 | 448 | the MAC's |
+
+The library also calls through pointers. A few of them could not be followed,
+and the library's task has 3,808 bytes or more left where it uses them. The
+start calibrates the PHY in that task, 1,536 bytes deep.
 
 The ROM starts CPU1 with a stack in the middle of what the plan gives to the
 driver's static data. So CPU1 itself fills that memory, as the first thing after
@@ -240,6 +258,7 @@ needs no network. `make clean` leaves it alone.
 | `make test-s3-vendor-port` | the task switch as compiled, in a model of the CPU, with interrupts after every few instructions, and what CPU1 executes while it stands still |
 | `make test-s3-vendor-port-mutants` | that this test fails when a line of the switch is missing |
 | `make test-s3-vendor-network` | the driver under the whole system, from a request of Settings to a download under TLS, with a model of the library |
+| `make test-s3-vendor-network-mutants` | that this test fails when a rule between the two CPUs is broken |
 | `make s3-apps` | that a fault, the hang guard and a restart stop CPU1 and then the modem before anything else, by running those paths of the linked system in the model of the CPU. Also that the image has nothing of our own radio and nothing of Bluetooth |
 | the same build | that a connection's keys arrive in the MAC's registers in whole words, by running the library's own function in that model |
 | `make s3-vendor` | that the driver links, and that this image cannot send, join a network or write to the flash. Also that what must stay in RAM does, and that `flash.c` turns no cache off under CPU1 |
@@ -249,7 +268,24 @@ needs no network. `make clean` leaves it alone.
 forbidden to all of our own code. In the driver's link only an object of the
 pinned libraries may use it.
 
-## Still missing
+## Seen on a board
 
-- On a board: WPA3 and open networks, a router that goes away, hours without a stop, and a system update from the card while the driver is on.
+- Registers take whole words. With a `memcpy` that goes byte by byte a wrong key
+  came to the MAC, and no address after the join. With the one in `memory.c`
+  both keys read back right from the MAC's table.
+- Of 60 frames sent none was lost. The driver's heap had 35,680 bytes free at
+  least, after three TLS connections in a row.
+- CPU1 leaves the flash to CPU0 within 37 us.
+- After a restart it joins again without asking for the password.
+- The radio goes off by itself when nobody needs it.
+
+## Not yet seen on a board
+
+- WPA3 and open networks.
+- A new group key, a lease renewed, a router that goes away and comes back, and
+  a search while joined.
+- A start after CPU1 was cut off in the middle of its work. The model of the CPU
+  has shown it.
+- The time limits of `air.h` on a slow start or stop.
+- Hours without a stop, and a system update from the card with Wi-Fi on.
 - Bluetooth.

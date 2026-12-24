@@ -67,7 +67,7 @@ static void report(void)
 {
     a.reported = now();
     note(VL_HEAP, (int32_t)vn_facts.free, (int32_t)vn_facts.least, (int32_t)vn_facts.refused);
-    note(VL_STACK, (int32_t)vn_facts.stack, (int32_t)vp_unheard, 0);
+    note(VL_STACK, (int32_t)vn_facts.stack, (int32_t)vp_unheard, (int32_t)vn_facts.task);
     note(VL_FRAMES, (int32_t)vn_facts.dropped, (int32_t)vn_facts.unsent, 0);
     note(VL_FLASH, (int32_t)vx_facts.holds, (int32_t)vx_facts.answer, (int32_t)vx_facts.still);
     note(VL_BUS, (int32_t)vx_facts.bus, (int32_t)vx_facts.held, (int32_t)vx_facts.missed);

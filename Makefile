@@ -1082,6 +1082,10 @@ test-s3-vendor-network: $(BUILD)/vendor_network_bridge
 test-s3-vendor-wpa-mutants: $(S3_WPA_SOURCES)
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_wpa_mutants.py
 
+.PHONY: test-s3-vendor-network-mutants
+test-s3-vendor-network-mutants: $(S3_WPA_SOURCES)
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_network_mutants.py
+
 # The shell with the driver's switch on, and its texts with those of vendor/text.
 $(BUILD)/vendor_texts/text.h: targets/s3/vendor/texts.py $(wildcard targets/s3/vendor/text/*.json components/shell/text/*.json) tools/text/make.py
 	$(PYTHON) -B targets/s3/vendor/texts.py $(@D)/merged
