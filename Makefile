@@ -73,6 +73,7 @@ endif
 TESTS   += $(patsubst targets/s3/tests/test_ip_%.c,$(BUILD)/test_s3_ip_%,$(wildcard targets/s3/tests/test_ip_*.c))
 TESTS   += $(BUILD)/test_s3_vendor_kernel $(BUILD)/test_s3_vendor_osi $(BUILD)/test_s3_vendor_radio
 TESTS   += $(BUILD)/test_s3_vendor_across $(BUILD)/test_s3_vendor_adc
+TESTS   += $(BUILD)/test_s3_vendor_ring
 TESTS   += $(BUILD)/test_s3_ble_crypto
 TESTS   += $(BUILD)/test_s3_ble_host
 TESTS   += $(BUILD)/test_s3_ble_p256
@@ -947,6 +948,11 @@ $(BUILD)/test_s3_vendor_adc: targets/s3/tests/test_vendor_adc.c targets/s3/tests
 	$(CC) $(CFLAGS) $(SAN) -Icomponents/board/src -o $@ $< targets/s3/boot/loader/sha256.c targets/s3/radio/phy/analog.c -lpthread
 
 # Breaks one rule at a time in a copy and expects the tests to fail.
+# The rings between the CPUs, on two threads.
+$(BUILD)/test_s3_vendor_ring: targets/s3/tests/test_vendor_ring.c targets/s3/vendor/ring.c targets/s3/vendor/ring.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) -lpthread
+
 .PHONY: test-s3-vendor-mutants
 test-s3-vendor-mutants:
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/vendor_mutants.py
