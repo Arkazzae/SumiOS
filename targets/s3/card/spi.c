@@ -37,7 +37,7 @@ void card_spi_start(void)
     RESET_ENABLE &= ~SPI3;
     SPI(0xe8) = 3; /* XTAL, clock enabled */
     SPI(0x08) = 0;
-    SPI(0x0c) = (49u << 18) | BIT(12) | 1; /* 40 MHz / 50 / 2 */
+    SPI(0x0c) = (4u << 18) | (19u << 12) | (9u << 6) | 19u; /* 40 MHz / 5 / 20 = 400 kHz */
     SPI(0x10) = BIT(28) | BIT(27) | BIT(0); /* Full duplex */
     SPI(0x20) = 0x3f;
     GPIO(0x34) = BIT(MISO - 32);

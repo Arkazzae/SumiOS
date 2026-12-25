@@ -76,6 +76,13 @@ static void identities(void)
 {
     uint8_t cid[16], other[16];
     for (unsigned n = 0; n < 2; ++n) {
+        CHECK(start((card_model_t){.standard = n, .zero_csd_crc = true, .zero_cid_crc = true}));
+        CHECK_EQ(card.sectors, n ? 16384 : 67108864);
+        CHECK(identity(cid) && (cid[15] & 1));
+        sd_stop(&card);
+        stopped();
+    }
+    for (unsigned n = 0; n < 2; ++n) {
         CHECK(start((card_model_t){.standard = n, .serial = 0x12345678}));
         now = UINT32_MAX;
         CHECK(identity(cid));

@@ -118,14 +118,14 @@ static bool request(const uint8_t *p, unsigned n)
             csd[0] = 0x40;
             csd[8] = csd[9] = 255;
         }
-        csd[15] = 2 * crc(csd, 15, 7, 9) + 1 + model.bad_csd;
+        csd[15] = model.zero_csd_crc ? 1 : 2 * crc(csd, 15, 7, 9) + 1 + model.bad_csd;
         block(csd, sizeof csd);
         return !arg && model.fast;
     }
     case 10: {
         uint8_t cid[16] = {3, 'S', 'D', 'M', 'O', 'D', 'E', 'L', 0x10, model.serial >> 24,
                            model.serial >> 16, model.serial >> 8, model.serial, 1, 0x4c};
-        cid[15] = (2 * crc(cid, 15, 7, 9) + 1) ^ 2 * model.bad_cid; /* The CRC16 stays good. */
+        cid[15] = model.zero_cid_crc ? 1 : (2 * crc(cid, 15, 7, 9) + 1) ^ model.bad_cid; /* The CRC16 stays good. */
         if (model.no_cid)
             end = 0;
         else

@@ -4,6 +4,7 @@
 
 typedef struct {
     bool standard, disconnected, idle, damaged, bad_echo, bad_voltage, bad_csd, busy, bad_token;
+    bool zero_csd_crc, zero_cid_crc;
     unsigned fail_at, transfers, reads, length, activate, idle_bytes;
     bool started, selected, fast, fault;
     bool reject_write, program_busy, bad_status;
