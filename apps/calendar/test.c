@@ -2145,6 +2145,66 @@ static void large(void)
     stage_close();
 }
 
+/* In Russian a letter starts an event in the views, and the four arrows work in both layouts. */
+static void russian_keys(void)
+{
+    fresh();
+    begin_file();
+    event(17, "15:00", 90, "Стоматолог", "red");
+    end_file("/calendar/calendar.ics");
+    stage_language("ru");
+    stage_open(&with_faults);
+    stage_wait(200);
+    const cal_t *c = opened_app;
+    int32_t day = c->chosen;
+    CHECK(stage_typing());
+    stage_press(0x44e, 0); /* ю is Down, */
+    CHECK_EQ(c->chosen, day + 7);
+    stage_press('.', 0); /* and the key of Right types a dot, */
+    CHECK_EQ(c->chosen, day + 8);
+    stage_press(',', OS_SHIFT); /* with Shift a comma. */
+    CHECK_EQ(c->chosen, day + 9);
+    stage_press(0x431, 0);
+    stage_press(0x411, OS_SHIFT);
+    stage_press(0x436, 0);
+    CHECK_EQ(c->chosen, day);
+    stage_press(';', 0); /* The same keys in Latin. */
+    CHECK_EQ(c->chosen, day - 7);
+    stage_press('.', 0);
+    stage_press('/', 0);
+    CHECK_EQ(c->chosen, day + 1);
+    stage_press(',', 0);
+    CHECK_EQ(c->chosen, day);
+    CHECK_EQ(c->screen, MONTH_VIEW);
+
+    stage_press(0x432, 0); /* в */
+    CHECK_EQ(c->screen, ADD);
+    CHECK(!strcmp(c->line, "в") && stage_typing());
+    stage_press(0x436, 0); /* A letter again. */
+    CHECK(!strcmp(c->line, "вж"));
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(c->screen == MONTH_VIEW && stage_typing());
+
+    stage_press(OS_KEY_ENTER, 0); /* The day, */
+    stage_press(0x44e, 0);        /* its event, */
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(c->screen == DETAILS && !stage_typing());
+    stage_press(OS_KEY_BACKSPACE, 0); /* and the question, with plain arrows. */
+    CHECK(c->asking && !stage_typing());
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1500);
+    CHECK(c->screen != DETAILS && stage_typing());
+    stage_close();
+    open_in("pl");
+    CHECK(!stage_typing());
+    stage_type("w");
+    CHECK(stage_typing());
+    stage_close();
+}
+
 /* --- The parts on their own --- */
 
 /* Today is Thursday 17 December 2026, 14:05. Each line, then what it means: the day, the time and
@@ -2621,6 +2681,7 @@ int main(int argc, char **argv)
     rules();
     approved();
     views();
+    russian_keys();
     changing();
     adding();
     card();

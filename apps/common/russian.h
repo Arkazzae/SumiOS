@@ -37,3 +37,24 @@ static inline os_key_t list_key_of(const os_key_t *key)
     }
     return k;
 }
+
+/* For a list that also needs Right. A dot is Down in Latin and Right in Cyrillic, and a key does
+ * not tell its layout, so the app keeps here what the last letter was. */
+static inline void list_learn(bool *cyrillic, const os_key_t *key)
+{
+    unsigned c = key->code, low = c | 32;
+    if (key->kind != OS_PRESS || key->held & (OS_CTRL | OS_ALT | OS_OPT | OS_FN))
+        return;
+    if (c >= 0x401 && c <= 0x451)
+        *cyrillic = true;
+    else if ((low >= 'a' && low <= 'z') || (!(key->held & OS_SHIFT) && (c == ';' || c == ',')))
+        *cyrillic = false;
+}
+static inline os_key_t list_arrow_of(const os_key_t *key, bool cyrillic)
+{
+    os_key_t k = list_key_of(key);
+    if (k.code != key->code && ((key->code == '.' && cyrillic) ||
+                                (key->code == ',' && key->held & OS_SHIFT)))
+        k.code = OS_KEY_RIGHT;
+    return k;
+}

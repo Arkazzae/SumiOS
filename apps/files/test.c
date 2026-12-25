@@ -617,6 +617,17 @@ static void ctrl(char c)
 }
 
 /* The keys of the Russian layout. */
+static files_t *opened;
+
+static void open_looked_at(void *app, int64_t now)
+{
+    opened = app;
+    open(app, now);
+}
+
+static const os_app_t app_looked_at = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
+                                       draw};
+
 static void type_cyrillic(const char *text)
 {
     const char *end = text + strlen(text);
@@ -638,7 +649,7 @@ static void cyrillic(void)
     }
     stage_language("ru");
     stage_forget();
-    stage_open(&app_files);
+    stage_open(&app_looked_at);
     stage_wait(100);
     stage_type("ru\n");
     stage_wait(1100);
@@ -672,7 +683,7 @@ static void cyrillic(void)
     CHECK(!strcmp(stage_file_text("/Ru/Ёж.txt"), "4Привет, Йцёжик"));
     stage_press(OS_KEY_ESC, 0);
     stage_wait(1100);
-    type_cyrillic("жук");
+    stage_press(OS_KEY_DOWN, 0); /* From Ёж to Жук. */
     stage_press(OS_KEY_TAB, 0);
     stage_press(OS_KEY_ENTER, 0);
     keys(OS_KEY_BACKSPACE, 6);
@@ -681,6 +692,50 @@ static void cyrillic(void)
     type_cyrillic("Щ");
     stage_press(OS_KEY_ENTER, 0);
     CHECK(exists("/Ru/ЖищЩе") && !exists("/Ru/Жук.txt"));
+
+    /* In the list both layouts have letters and the four arrows. */
+    const files_t *f = opened;
+    stage_wait(1100);
+    CHECK(stage_typing());
+    keys(0x436, 9); /* ж is Up. */
+    CHECK_EQ(f->selected, 0);
+    stage_press(0x44e, 0); /* ю is Down. */
+    CHECK_EQ(f->selected, 1);
+    stage_press(0x42e, OS_SHIFT);
+    CHECK_EQ(f->selected, 2);
+    stage_press('.', 0); /* The key of Right, after a Cyrillic letter. */
+    stage_wait(300);
+    CHECK_EQ(f->screen, EDIT);
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(1100);
+    stage_press(0x431, 0); /* б is Left, */
+    CHECK(!strcmp(f->path, "/"));
+    stage_wait(1100);
+    type_cyrillic("ru");
+    stage_press('/', 0);
+    CHECK(!strcmp(f->path, "/Ru"));
+    stage_wait(1100);
+    keys(';', 9);
+    stage_press('.', 0); /* Down in Latin. */
+    CHECK_EQ(f->selected, 1);
+    type_cyrillic("аб"); /* and a letter in the middle of a name. */
+    CHECK_EQ(f->selected, 1);
+    CHECK(!strcmp(f->path, "/Ru"));
+    stage_press(0x44e, 0); /* No name goes on with it: Down. */
+    CHECK_EQ(f->selected, 2);
+    stage_press(OS_KEY_BACKSPACE, 0); /* A question takes plain arrows. */
+    CHECK_EQ(f->screen, ASK);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_typing());
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    stage_close();
+    stage_language("pl");
+    stage_open(&app_files);
+    stage_wait(300);
+    CHECK(!stage_typing());
     stage_close();
     stage_language("en");
 }

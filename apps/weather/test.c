@@ -1752,7 +1752,20 @@ static void test_russian(void)
     begin();
     CHECK_EQ(mind->list.count, 5);
     CHECK(!strcmp(place_name(0), "Москва") && !strcmp(place_name(4), "Токио"));
-    CHECK(!stage_typing());
+    CHECK(stage_typing());
+    type_cyrillic("ююю"); /* The key of Down. */
+    CHECK_EQ(mind->view, VIEW_PLACES);
+    stage_press('.', 0); /* The key of Right. */
+    CHECK_EQ(mind->cursor, 1);
+    type_cyrillic("Б");
+    CHECK_EQ(mind->cursor, 0);
+    stage_press('/', 0); /* The same four in Latin. */
+    stage_press(',', 0);
+    CHECK_EQ(mind->cursor, 0);
+    stage_press(';', 0);
+    CHECK_EQ(mind->view, VIEW_AIR);
+    stage_press('.', 0);
+    CHECK_EQ(mind->view, VIEW_PLACES);
     for (unsigned i = 0; i < sizeof searches / sizeof *searches; i++) {
         type_cyrillic(searches[i].typed);
         CHECK(stage_typing()); /* The Cyrillic layout is there only then. */
@@ -1762,7 +1775,6 @@ static void test_russian(void)
         CHECK_EQ(fitting_cities(mind->query, fits), 1);
         CHECK(!strcmp(cities[fits[0]].place.name, searches[i].found));
         stage_press(OS_KEY_ESC, 0);
-        CHECK(!stage_typing());
     }
 
     /* Without a query all are there, the Russian ones first. */
@@ -1778,7 +1790,6 @@ static void test_russian(void)
 
     type_cyrillic("сочи");
     stage_press(OS_KEY_ENTER, 0);
-    CHECK(!stage_typing());
     CHECK(!strcmp(place_name(0), "Сочи"));
     CHECK_EQ(mind->list.entry[0].place.land, SEA);
     CHECK(asked("latitude=43.600&longitude=39.730"));
@@ -1805,6 +1816,11 @@ static void test_russian(void)
 
     /* In the other languages the Russian names stay away. */
     stage_language("en");
+    begin();
+    CHECK(!stage_typing());
+    stage_type("x");
+    CHECK(mind->view == VIEW_SEARCH && !stage_typing());
+    stage_close();
     CHECK_EQ(fitting_cities("", fits), LATIN);
     CHECK_EQ(fitting_cities("Москва", fits), 0);
     stage_language("ru");

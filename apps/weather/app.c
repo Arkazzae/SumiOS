@@ -4,6 +4,7 @@
  * glides over a copy of what is under it, and in the week only the days that change width are
  * painted while they do. */
 #include "../common/ui.h"
+#include "../common/russian.h"
 #include "cities.h"
 #include "coast.h"
 #include "reader.h"
@@ -80,6 +81,7 @@ typedef struct {
 
     char query[64]; /* See query_room. */
     int pick;
+    bool cyrillic; /* See list_learn. */
     bool answered; /* The rows are the answer of the internet, or the wait for it. */
     int found_count;
     found_t found[FOUND];
@@ -95,11 +97,6 @@ typedef struct {
 
     char answer[ANSWER + 1];
 } weather_t;
-
-static bool in_russian(void)
-{
-    return !strcmp(os_language(), "ru");
-}
 
 /* --- Time --- */
 
@@ -1372,6 +1369,7 @@ static void open(void *app, int64_t now)
 {
     weather_t *w = app;
     (void)now;
+    list_typing(); /* In the search too, where the arrows then need Fn. */
     if (!load_places(w)) {
         memset(&w->list, 0, sizeof w->list);
         w->list.version = VERSION;
@@ -1411,8 +1409,6 @@ static void close(void *app)
 static void show_view(weather_t *w, view_t view)
 {
     w->view = view;
-    /* Cyrillic letters come only while typing is on. The arrows then need Fn. */
-    os_typing(view == VIEW_SEARCH && in_russian());
     w->cursor = w->shown;
     glide_set(&w->hour, w->hour.to);
     glide_set(&w->day, w->day.to);
@@ -1561,6 +1557,9 @@ static void move(weather_t *w, glide_t *g, int to, int last, int64_t now)
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
     weather_t *w = app;
+    list_learn(&w->cyrillic, k);
+    os_key_t meant = w->view == VIEW_SEARCH ? *k : list_arrow_of(k, w->cyrillic);
+    k = &meant;
     if (k->kind == OS_RELEASE)
         return false;
     bool press = k->kind == OS_PRESS;

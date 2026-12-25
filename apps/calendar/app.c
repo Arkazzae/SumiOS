@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../common/russian.h"
 #include "calendar.h"
 #include "sumios.h"
 #include "text.h"
@@ -123,6 +124,7 @@ typedef struct {
     /* Screens. */
     uint8_t screen, view, focus, colour;
     bool from_month, asking, full, top_changed;
+    bool cyrillic; /* See list_learn. */
     bool yes; /* Delete is chosen in the question. */
     int32_t chosen;
     int16_t selected, scroll, first_row;
@@ -886,6 +888,16 @@ static void again(cal_t *c)
     c->pending = c->job.kind;
 }
 
+/* What the screen wants of the keyboard: letters, arrows, or both where a letter starts an
+ * event. */
+static void ask_letters(const cal_t *c)
+{
+    if (c->screen <= NEXT_VIEW)
+        list_typing();
+    else
+        os_typing(c->screen == ADD && c->focus == TYPING);
+}
+
 static void end_job(cal_t *c, bool ok)
 {
     job_t *j = &c->job;
@@ -905,7 +917,7 @@ static void end_job(cal_t *c, bool ok)
     c->selected = -1;
     if (j->kind != DELETE && c->parsed.day != NO_DAY)
         c->chosen = c->parsed.day;
-    os_typing(false);
+    ask_letters(c);
     c->full = true;
     read_own_again(c);
 }
@@ -1135,7 +1147,7 @@ static void start_line(cal_t *c, const char *start)
     c->editing = false;
     c->failed = OS_OK;
     c->full = true;
-    os_typing(true);
+    ask_letters(c);
     parse(c);
 }
 
@@ -1262,7 +1274,6 @@ static void save(cal_t *c)
     if (c->editing && !changes(c)) {
         c->screen = c->view;
         c->full = true;
-        os_typing(false);
         return;
     }
     request(c, c->editing ? CHANGE : NEW);
@@ -1476,14 +1487,12 @@ static void add_key(cal_t *c, const os_key_t *key)
     if (code == OS_KEY_ESC) {
         c->screen = c->editing && !c->check_edit ? DETAILS : c->view;
         c->full = true;
-        os_typing(false);
         return;
     }
     if (code == OS_KEY_ENTER)
         return save(c);
     if (code == OS_KEY_TAB && key->kind == OS_PRESS) {
         c->focus = (uint8_t)((c->focus + 1) % 3);
-        os_typing(c->focus == TYPING);
         c->full = true;
     } else if (c->focus == COLOURS_ROW && (code == OS_KEY_LEFT || code == OS_KEY_RIGHT)) {
         c->colour = (uint8_t)((c->colour + (code == OS_KEY_LEFT ? COLOURS - 1 : 1)) % COLOURS);
@@ -1539,6 +1548,7 @@ static void open(void *app, int64_t now)
         place.chosen > cal_day(4000, 1, 1))
         memset(&place, 0, sizeof place);
     c->view = c->screen = place.view;
+    ask_letters(c);
     c->chosen = place.version ? place.chosen : cal_day(2026, 1, 1);
     if (c->clock && (!place.version || place.today != c->today))
         c->chosen = c->today;
@@ -1632,15 +1642,17 @@ static bool key(void *app, const os_key_t *key, int64_t now)
         c->notice_away = true;
         c->full = true;
     }
-    if (c->screen == ADD) {
+    list_learn(&c->cyrillic, key);
+    os_key_t meant = list_arrow_of(key, c->cyrillic);
+    bool used = true;
+    if (c->screen == ADD)
         add_key(c, key);
-        return true;
-    }
-    if (c->screen == DETAILS) {
+    else if (c->screen == DETAILS)
         details_key(c, key);
-        return true;
-    }
-    return view_key(c, key);
+    else
+        used = view_key(c, &meant);
+    ask_letters(c);
+    return used;
 }
 
 /* --- Drawing --- */

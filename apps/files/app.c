@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../common/russian.h"
 #include "sumios.h"
 #include "text.h"
 
@@ -230,6 +231,7 @@ typedef struct {
 
     uint32_t shown[ROWS]; /* What each row showed. */
 
+    bool cyrillic;         /* See list_learn. */
     bool stale;            /* The key that is down belongs to the last screen: no repeats. */
     mark_t marks[MARKS];   /* The newest first. */
     uint8_t ascii[EDIT_FONTS][95]; /* Widths of the printable ASCII characters. */
@@ -630,6 +632,36 @@ static void go_up(files_t *f)
     relist(f, from);
 }
 
+/* The first name that starts with `start`, or -1. */
+static int name_with(const files_t *f, const char *start)
+{
+    for (int i = 0; i < f->count; i++) {
+        const char *p = entry(f, i)->name, *q = start, *q_end = q + strlen(q);
+        const char *p_end = p + strlen(p);
+        bool same = true;
+        while (same && q < q_end)
+            same = p < p_end && fold(gfx_utf8(&p, p_end)) == fold(gfx_utf8(&q, q_end));
+        if (same)
+            return i;
+    }
+    return -1;
+}
+
+/* The letters ж, б and ю are on arrows. Right after others they are letters when a name goes on
+ * with them. */
+static bool goes_on(const files_t *f, const os_key_t *key, int64_t now)
+{
+    char typed[3], start[sizeof f->typed];
+    size_t size = os_key_text(key, typed);
+    if (key->code < 0x400 || !size || !f->typed_length || now - f->typed_at > TYPE_PAUSE ||
+        !f->listed || f->typed_length + size >= sizeof start)
+        return false;
+    memcpy(start, f->typed, f->typed_length);
+    memcpy(start + f->typed_length, typed, size);
+    start[f->typed_length + size] = 0;
+    return name_with(f, start) >= 0;
+}
+
 /* Selects the first name that starts with the letters typed so far. */
 static void jump(files_t *f, const char *typed, size_t size, int64_t now)
 {
@@ -641,17 +673,10 @@ static void jump(files_t *f, const char *typed, size_t size, int64_t now)
     memcpy(f->typed + f->typed_length, typed, size);
     f->typed_length = (uint8_t)(f->typed_length + size);
     f->typed[f->typed_length] = 0;
-    for (int i = 0; i < f->count; i++) {
-        const char *p = entry(f, i)->name, *q = f->typed, *q_end = q + f->typed_length;
-        const char *p_end = p + strlen(p);
-        bool same = true;
-        while (same && q < q_end)
-            same = p < p_end && fold(gfx_utf8(&p, p_end)) == fold(gfx_utf8(&q, q_end));
-        if (same) {
-            f->selected = (int16_t)i;
-            show_selected(f);
-            return;
-        }
+    int i = name_with(f, f->typed);
+    if (i >= 0) {
+        f->selected = (int16_t)i;
+        show_selected(f);
     }
 }
 
@@ -803,7 +828,6 @@ static void start_field(files_t *f, int action, const char *name)
     f->field_problem = NULL;
     f->action = (uint8_t)action;
     f->screen = FIELD;
-    os_typing(true);
 }
 
 static void back(files_t *f)
@@ -922,8 +946,6 @@ static void finish_field(files_t *f)
     } else {
         f->field_problem = failure();
     }
-    if (f->screen != FIELD)
-        os_typing(false);
 }
 
 static void field_key(files_t *f, int code, const char *typed, size_t size)
@@ -933,7 +955,6 @@ static void field_key(files_t *f, int code, const char *typed, size_t size)
     uint16_t c = f->field_cursor;
     if (code == OS_KEY_ESC) {
         f->screen = BROWSE;
-        os_typing(false);
     } else if (code == OS_KEY_ENTER) {
         finish_field(f);
     } else if (code == OS_KEY_BACKSPACE && c) {
@@ -1611,7 +1632,6 @@ static void go(files_t *f, int screen)
 {
     f->screen = (uint8_t)screen;
     f->full = f->stale = true;
-    os_typing(screen == LOAD || screen == EDIT);
 }
 
 /* Back from the text to the folder, which is read again. */
@@ -1965,9 +1985,17 @@ static bool browse_key(files_t *f, int code, const char *typed, size_t size, int
     return true;
 }
 
-static bool key(void *app, const os_key_t *key, int64_t now)
+/* What the screen wants of the keyboard: letters, arrows, or both in the list. */
+static void ask_letters(const files_t *f)
 {
-    files_t *f = app;
+    if (f->screen == BROWSE)
+        list_typing();
+    else
+        os_typing(f->screen == FIELD || f->screen == LOAD || f->screen == EDIT);
+}
+
+static bool take_key(files_t *f, const os_key_t *key, int64_t now)
+{
     char typed[3];
     size_t size = os_key_text(key, typed);
     int code = key->code;
@@ -2043,6 +2071,18 @@ static bool key(void *app, const os_key_t *key, int64_t now)
     }
 }
 
+static bool key(void *app, const os_key_t *key, int64_t now)
+{
+    files_t *f = app;
+    list_learn(&f->cyrillic, key);
+    os_key_t meant = *key;
+    if (f->screen == BROWSE && !goes_on(f, key, now))
+        meant = list_arrow_of(key, f->cyrillic);
+    bool used = take_key(f, &meant, now);
+    ask_letters(f);
+    return used;
+}
+
 /* --- Opening and closing --- */
 
 static void open(void *app, int64_t now)
@@ -2064,6 +2104,7 @@ static void open(void *app, int64_t now)
     f->view_again = place.screen == VIEW;
     f->view_top = place.view_top;
     memcpy(f->marks, place.marks, sizeof f->marks);
+    ask_letters(f);
 }
 
 static void close(void *app)
@@ -2757,6 +2798,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         f->full = true;
     }
     int64_t next = step(f, now);
+    ask_letters(f);
     if (*f->notice && f->notice_until < next)
         next = f->notice_until;
     switch (f->screen) {
