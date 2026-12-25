@@ -97,7 +97,9 @@ void sd_start(sd_t *card, uint32_t now)
 
 static uint64_t capacity(const uint8_t csd[16], bool block)
 {
-    if (crc7(csd, 15) != csd[15])
+    /* Some cards leave the CRC7 field of the CSD zero. Its block CRC16
+     * has already been checked; only the end bit must be set. */
+    if (!(csd[15] & 1))
         return 0;
     if (block && (csd[0] >> 6) == 1) {
         unsigned n = (csd[7] & 63) << 16 | csd[8] << 8 | csd[9];
@@ -196,7 +198,7 @@ enum sd_result sd_identity(sd_t *card, uint32_t now, uint8_t cid[16])
         return error(card);
     }
     enum sd_result result = data(card, now, cid, 16);
-    return result == SD_READY && crc7(cid, 15) != cid[15] ? error(card) : result;
+    return result == SD_READY && !(cid[15] & 1) ? error(card) : result;
 }
 
 enum sd_result sd_read(sd_t *card, uint32_t now, uint32_t lba, uint8_t out[SD_BYTES])

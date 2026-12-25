@@ -28,7 +28,8 @@ removed during a write or an interrupted power supply can leak clusters.
    at 400 kHz and switches to 20 MHz for reads.
 2. [SD](sd.c) supports SD v2 byte and block addressing and reads capacity
    from the CSD. It sends CRC7 on commands and verifies CRC16 for each
-   block. The scheduler retries activation and data tokens separately.
+   block; the CRC7 fields inside the CSD and CID themselves are not
+   required to be populated, only their end bits. The scheduler retries activation and data tokens separately.
    Card startup times out in 1.5 s, the data token in 100 ms and a stalled
    controller transaction in 2 ms. The driver asks the card before it
    counts the time, so a pause in the system does not fail a card that has
