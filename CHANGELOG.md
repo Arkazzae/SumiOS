@@ -13,6 +13,11 @@ The Store is on the Cardputer. To come from alpha.7 with your settings, put the 
 - `Esc` stops a download, and the version you had stays.
 - The Store of the USB Portal installs and updates apps too, through the computer's internet.
 
+### Fixed
+
+- Memory cards that need a slow start, or that leave a checksum field empty, are read. Thanks to [silentst0rm](https://github.com/silentst0rm).
+- The USB Portal opens on a computer with Linux. Thanks to [silentst0rm](https://github.com/silentst0rm).
+
 ## 0.1.0-alpha.7 (2026-12-24)
 
 SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. Wi-Fi and Bluetooth use Espressif's closed drivers, everything else is open source.
