@@ -1,6 +1,7 @@
 /* Exercise the parser and the card with the same state and size the real app uses, then the
  * keyboard and pictures through the stand-in system. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "stage/stage.h"
@@ -277,6 +278,16 @@ static void russian(void)
     run("cat Мои\\ записи/ёлка.txt | grep -i ДВА", 0, "два");
     run("cat Мои\\ записи/ёлка.txt | grep ДВА", 1, NULL);
     run("echo Р | grep -i с", 1, NULL);
+    /* The text ends before the pattern, with nothing after its zero. */
+    static const char *const ends[][2] = {{"ab", "abc"}, {"щ", "щи"}, {"", "a"}, {"я\xd0", "яб"}};
+    for (unsigned i = 0; i < sizeof ends / sizeof *ends; i++) {
+        size_t size = strlen(ends[i][0]) + 1;
+        char *text = malloc(size);
+        memcpy(text, ends[i][0], size);
+        CHECK(!term_contains(text, ends[i][1], true));
+        CHECK(term_contains(text, ends[i][0], true));
+        free(text);
+    }
     complete("cat Мо", "cat Мои\\ записи/");
     complete("cat Мои\\ записи/ё", "cat Мои\\ записи/ёлка.txt ");
     press('u', OS_CTRL);

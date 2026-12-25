@@ -40,7 +40,7 @@ static void io_error(terminal_t *t, const char *path)
 /* The next letter without its case, for ASCII and Russian, with ё as е. Other bytes stay. */
 static unsigned lower(const char **p)
 {
-    unsigned c = (unsigned char)*(*p)++, next = (unsigned char)**p;
+    unsigned c = (unsigned char)*(*p)++, next = c ? (unsigned char)**p : 0;
     if ((c == 0xd0 || c == 0xd1) && (next & 0xc0) == 0x80) {
         ++*p;
         c = (c & 31) << 6 | (next & 63);
@@ -49,13 +49,13 @@ static unsigned lower(const char **p)
     return c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c;
 }
 
-static bool contains(const char *text, const char *pattern, bool insensitive)
+bool term_contains(const char *text, const char *pattern, bool insensitive)
 {
     if (!insensitive)
         return strstr(text, pattern) != NULL;
     for (; *text; text++) {
         const char *a = text, *b = pattern;
-        while (*b && lower(&b) == lower(&a))
+        while (*a && *b && lower(&b) == lower(&a))
             if (!*b)
                 return true;
     }
@@ -73,7 +73,7 @@ static void emit(terminal_t *t, colour_t colour, const char *line, bool newline)
         filter_t *f = &t->pipe[i];
         if (f->kind == MATCH) {
             f->seen++;
-            if (contains(line, f->pattern, f->insensitive) == f->invert)
+            if (term_contains(line, f->pattern, f->insensitive) == f->invert)
                 return;
             f->selected++;
             newline = true;
