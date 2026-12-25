@@ -255,7 +255,7 @@ static void draw_tone(gfx_surface_t *s, spectrum_t *a)
     fill(s, 0, 0, a->tone_end, HEAD, BACK);
     if (hz) {
         int x = 11 + label(s, 11, 21, note, Title, LIGHT, GFX_LEFT, 60) + 8;
-        snprintf(text, sizeof text, "%d Hz", hz);
+        snprintf(text, sizeof text, "%d %s", hz, T(HZ));
         a->tone_end = x + label(s, x, 21, text, Small, LIGHT, GFX_LEFT, 70) + 2;
     } else {
         faint(s, 11, 21, T(QUIET), Title, 153, GFX_LEFT);

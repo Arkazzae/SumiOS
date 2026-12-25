@@ -2,6 +2,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "text.h"
 
 extern const os_app_t app_clock;
 
@@ -495,8 +496,42 @@ static void polish(void)
     stage_close();
 }
 
+/* Every line fits its place in every language, also the longest difference of time. */
+static void texts(void)
+{
+    static const text_t lines[] = {
+        TEXT_SILENCE, TEXT_TAKE_LAP,      TEXT_RESET,      TEXT_START,    TEXT_PAUSE,
+        TEXT_RESUME,  TEXT_START_OR_SKIP, TEXT_TYPE_TIMER, TEXT_PLAN_DONE,
+    };
+    const gfx_font_t *small = os_font(OS_FONT_12), *bold = os_font(OS_FONT_12_BOLD),
+                     *name = os_font(OS_FONT_17_BOLD), *middle = os_font(OS_FONT_15_BOLD);
+    for (int k = 0; k < TEXT_LANGUAGES; k++) {
+        const char *lang = text_codes[k], *t;
+        for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
+            t = text_in(lang, lines[i]);
+            CHECK(gfx_text_width(bold, t, strlen(t), 0) <= 216);
+        }
+        t = text_in(lang, TEXT_SET_TIME);
+        CHECK(gfx_text_width(middle, t, strlen(t), 0) <= 228);
+        char out[64];
+        text_both_behind(lang, out, sizeof out, 12, 45);
+        CHECK(gfx_text_width(small, out, strlen(out), 0) <= 131);
+        t = text_in(lang, TEXT_STOPWATCH);
+        int room = 216 - gfx_text_width(name, t, strlen(t), 0) - 4;
+        t = text_in(lang, TEXT_TAB_POMODORO);
+        CHECK(gfx_text_width(bold, t, strlen(t), 0) <= room);
+        text_lap(lang, out, sizeof out, 99, "9:59.99");
+        CHECK(gfx_text_width(middle, out, strlen(out), 0) <= room);
+        t = text_in(lang, TEXT_LONG_BREAK);
+        room = 216 - gfx_text_width(name, t, strlen(t), 0) - 4;
+        text_total(lang, out, sizeof out, "15:00");
+        CHECK(gfx_text_width(middle, out, strlen(out), 0) <= room);
+    }
+}
+
 int main(void)
 {
+    texts();
     world();
     timer();
     stopwatch();

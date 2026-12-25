@@ -462,6 +462,7 @@ int main(void)
                              *const english_kinds[] = {" ", "m", "7", "m7", "maj7",
                                                        "dim", "aug", "sus4", "sus2", "5"};
     names("pl", polish, polish_kinds);
+    names("ru", english, english_kinds);
     names("en", english, english_kinds);
     keys();
     at_random();

@@ -2,7 +2,8 @@
   "id": "recorder",
   "name": "Recorder",
   "names": {
-    "pl": "Dyktafon"
+    "pl": "Dyktafon",
+    "ru": "Диктофон"
   },
   "version": "1.0.0",
   "summary": "Record voice notes to the card and listen to them",

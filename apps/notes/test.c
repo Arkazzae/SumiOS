@@ -436,6 +436,51 @@ static void polish_date(void)
     stage_language("en");
 }
 
+/* The keys that type `text` in Russian, one letter at a time. */
+static void cyrillic(const char *text)
+{
+    for (const char *end = text + strlen(text); text < end;)
+        stage_press(gfx_utf8(&text, end), 0);
+}
+
+/* The first letter in the list already follows the layout, and ; , . and / are arrows in both. */
+static void russian(void)
+{
+    stage_forget();
+    empty_card();
+    stage_language("ru");
+    day(12, 5);
+    stage_file("/notes/Дача.txt", "Краска, щётка, гвозди, семена укропа и новый замок для калитки");
+    day(19, 5);
+    stage_file("/notes/Дела.txt", "- [ ] Позвонить маме");
+    stage_open(&app_notes);
+    CHECK(stage_typing());
+    stage_press('.', 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(0x436, 0); /* ж is Up, */
+    stage_press(0x44e, 0); /* ю is Down. */
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_typing());
+    size_t size;
+    CHECK(!stage_file_bytes("/notes/Дача.txt", &size));
+    CHECK(stage_file_bytes("/notes/Дела.txt", &size));
+    cyrillic("Ёлкаж");
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    cyrillic("Щучья, №5");
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(3000);
+    const uint8_t *bytes = stage_file_bytes("/notes/Ёлка.txt", &size);
+    CHECK(bytes && size == strlen("Щучья, №5") && !memcmp(bytes, "Щучья, №5", size));
+    stage_close();
+    stage_language("en");
+}
+
 int main(void)
 {
     everyday();
@@ -447,6 +492,7 @@ int main(void)
     large();
     nasty();
     polish_date();
+    russian();
     many();
     stage_forget();
     TEST_END();

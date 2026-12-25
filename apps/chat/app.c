@@ -786,7 +786,7 @@ static void menu(chat_t *c, gfx_surface_t *s, const palette_t *p)
     if (c->screen == LIST) {
         label(s, 228, 25, say(TEXT_NEW), 64, OS_FONT_12, GFX_RIGHT, p->dim);
         if (c->count && c->selected < c->count)
-            label(s, 161, 25, say(TEXT_DELETE), 71, OS_FONT_12, GFX_RIGHT, p->dim);
+            label(s, 161, 25, say(TEXT_DELETE), 84, OS_FONT_12, GFX_RIGHT, p->dim);
         for (unsigned i = 0; i < c->count; i++) {
             const thread_t *t = &c->threads[c->order[i]];
             char date[16];
@@ -826,9 +826,13 @@ static void menu(chat_t *c, gfx_surface_t *s, const palette_t *p)
             c->configured ? c->settings.model : say(TEXT_UNSET),
             say(c->configured && c->settings.key ? TEXT_FROM : TEXT_NONE),
             say(c->light ? TEXT_LIGHT : TEXT_DARK)};
+        const char *model = say(TEXT_MODEL);
+        int narrow = gfx_text_width(os_font(OS_FONT_15_BOLD), model, strlen(model), 0);
+        if (narrow < 55)
+            narrow = 55;
         for (unsigned i = 0; i < 5; i++)
             row(s, p, 29 + 21 * i, say(labels[i]), values[i], i == c->setting, false,
-                i == 0 ? 87 : i == 4 ? 100 : 55, 21);
+                i == 0 ? 87 : i == 4 ? 100 : narrow, 21);
     }
     if (c->notice || c->confirm) {
         gfx_rect(s, 0, 0, GFX_W, 30, ink(p->bg));

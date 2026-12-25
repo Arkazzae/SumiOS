@@ -287,15 +287,17 @@ static void write_mail(mail_t *a, gfx_surface_t *s)
 {
     draft_t *d = &a->draft;
     if (a->field == 0) {
-        L(12, 23, T(TO), SmallB, Blue);
-        field(s, 44, 23, d->to, 184, Text, true);
+        int x = 20 + L(12, 23, T(TO), SmallB, Blue);
+        if (x < 44)
+            x = 44;
+        field(s, x, 23, d->to, 228 - x, Text, true);
     } else {
         line(s, 23, 11, 17, 17, 2, Blue);
         line(s, 17, 17, 23, 23, 2, Blue);
         line(s, 17, 17, 23, 17, 2, Blue);
         line(s, 23, 17, 28, 21, 2, Blue);
-        fit(37, 23, *d->recipient ? d->recipient : d->to, RowB, Text, 86);
-        label(s, 228, 22, T(SEND), CaptionB, Blue, GFX_RIGHT, 101);
+        int room = 183 - label(s, 228, 22, T(SEND), CaptionB, Blue, GFX_RIGHT, 130);
+        fit(37, 23, *d->recipient ? d->recipient : d->to, RowB, Text, room < 86 ? room : 86);
     }
     fill(s, 12, 33, 216, 1, Rule);
     if (a->field == 1)

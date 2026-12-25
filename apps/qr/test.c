@@ -413,6 +413,53 @@ static void broken_values(void)
     }
 }
 
+/* The keys that type `text` in Russian, one letter at a time. */
+static void cyrillic(const char *text)
+{
+    for (const char *end = text + strlen(text); text < end;)
+        stage_press(gfx_utf8(&text, end), 0);
+}
+
+/* Cyrillic goes into the code as UTF-8, and a letter is one character of the limit. */
+static void russian(void)
+{
+    start("ru");
+    cyrillic("Привет, мирр");
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(shows("Привет, мир"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_typing());
+
+    /* The first letter in the list, where ж б ю are arrows. */
+    cyrillic("ж");
+    cyrillic("пример.рф/меню");
+    CHECK(shows("https://пример.рф/меню"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_typing());
+
+    cyrillic("Анна Щукина");
+    keys(OS_KEY_TAB, 3);
+    CHECK(shows("BEGIN:VCARD\nVERSION:3.0\nN:Щукина;Анна\nFN:Анна Щукина\nEND:VCARD"));
+    stage_press(OS_KEY_ESC, 0);
+
+    /* 367 bytes fit, so 183 letters do and the next one is too many. */
+    char text[2 * 183 + 1] = "";
+    for (int i = 0; i < 183; i++) {
+        cyrillic("ы");
+        strcat(text, "ы");
+    }
+    CHECK(shows(text));
+    cyrillic("ы");
+    CHECK(!shows(text));
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(shows(text));
+}
+
 /* Any key on any screen, many times over. */
 static void random_keys(void)
 {
@@ -441,6 +488,7 @@ int main(void)
     not_saved();
     broken_values();
     random_keys();
+    russian();
 
     /* The approved screens, in Polish. */
     start("pl");

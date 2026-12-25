@@ -17,6 +17,7 @@ enum {
     NAME_MAX = 31,  /* Bytes of the name of a timer. */
     DIGITS_MAX = 6, /* Of a timer: hours, minutes and seconds. */
     SEARCH_MAX = 31,
+    RELATIVE = 48, /* Bytes of "5 h 45 min ahead". */
     BAND = 45,
     STEPS = 16 * 240, /* Of the border of a running timer. */
     NAME_WIDTH = 130, /* Of a city, left of its time. */
@@ -808,20 +809,20 @@ static void text(gfx_surface_t *s, int x, int y, const char *line, os_font_t fon
     gfx_text(s, x, y, line, strlen(line), &style);
 }
 
-static const char *relative(char out[32], int difference)
+static const char *relative(char out[RELATIVE], int difference)
 {
     const char *language = os_language();
     int h = abs(difference) / 60, m = abs(difference) % 60;
     if (!difference)
         return text_in(language, TEXT_SAME_TIME);
     if (!m)
-        return difference > 0 ? text_hours_ahead(language, out, 32, h)
-                              : text_hours_behind(language, out, 32, h);
+        return difference > 0 ? text_hours_ahead(language, out, RELATIVE, h)
+                              : text_hours_behind(language, out, RELATIVE, h);
     if (!h)
-        return difference > 0 ? text_minutes_ahead(language, out, 32, m)
-                              : text_minutes_behind(language, out, 32, m);
-    return difference > 0 ? text_both_ahead(language, out, 32, h, m)
-                          : text_both_behind(language, out, 32, h, m);
+        return difference > 0 ? text_minutes_ahead(language, out, RELATIVE, m)
+                              : text_minutes_behind(language, out, RELATIVE, m);
+    return difference > 0 ? text_both_ahead(language, out, RELATIVE, h, m)
+                          : text_both_behind(language, out, RELATIVE, h, m);
 }
 
 /* The name being typed: what matches so far in full colour, the rest of the city dimmed. */
@@ -877,7 +878,7 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
     const sky_t *look = mix < 128 ? from : to;
     sky(s, y, from, to, mix);
 
-    char line[32];
+    char line[RELATIVE];
     const char *caption = "";
     if (editing && city < 0 && c->search[0])
         caption = text_in(os_language(),
@@ -888,7 +889,7 @@ static void band(const state_t *c, gfx_surface_t *s, int index, int y, int32_t u
                 ? text_in(os_language(), c->s.visited & 1 << TIMER ? TEXT_HERE : TEXT_TAB_TIMER)
                 : relative(line, offset - zone);
     gfx_style_t style = {os_font(OS_FONT_17_BOLD), GFX_LEFT, 0, {rgb(look->ink), 255}};
-    char question[48];
+    char question[96];
     const char *name = editing ? "" : os_city_name(city);
     if (asking) {
         text_remove_city(os_language(), question, sizeof question, name);

@@ -9,5 +9,6 @@
   "a_sharp": "Bb",
   "b": "B",
   "error": "Microphone busy",
-  "retry": "Enter to retry"
+  "retry": "Enter to retry",
+  "hz": "Hz"
 }

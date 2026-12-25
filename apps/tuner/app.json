@@ -2,7 +2,8 @@
   "id": "tuner",
   "name": "Tuner",
   "names": {
-    "pl": "Stroik"
+    "pl": "Stroik",
+    "ru": "Тюнер"
   },
   "version": "1.0.0",
   "summary": "Tune a guitar using the microphone",

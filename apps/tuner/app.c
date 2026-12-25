@@ -106,10 +106,13 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     char b[44];
     if (!a->hz) {
         C(120, 58, T(LISTEN), Title, LIGHT);
-        snprintf(b, sizeof b, "A4   %d Hz", a->reference);
+        snprintf(b, sizeof b, "A4   %d %s", a->reference, T(HZ));
         C(120, 84, b, Row, GOOD);
     } else {
-        snprintf(b, sizeof b, ok ? "%d Hz" : T(CENTS), ok ? a->hz : abs(a->cents));
+        if (ok)
+            snprintf(b, sizeof b, "%d %s", a->hz, T(HZ));
+        else
+            snprintf(b, sizeof b, T(CENTS), abs(a->cents));
         const char *name = ok ? T(TUNED) : a->cents < 0 ? T(LOW) : T(HIGH);
         char ch = "CCDDEFFGGAAB"[a->note % 12];
         bool sharp = " # #  # # # "[a->note % 12] == '#';

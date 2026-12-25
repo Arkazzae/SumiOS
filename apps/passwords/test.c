@@ -1,6 +1,7 @@
 #include "test.h"
 #include "otp.h"
 #include "stage/stage.h"
+#include "../common/ui.h"
 extern const os_app_t app_passwords;
 static const char seed[] = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 static const char phrase[] = "sample passphrase";
@@ -15,8 +16,16 @@ static bool contains_bytes(const uint8_t *bytes, size_t n, const char *pattern)
             return true;
     return false;
 }
+/* The search takes Cyrillic as it takes Latin, without case, and ё as е. */
+static void searching(void)
+{
+    CHECK(contains("Почта Ёлки", "ПОЧ") && contains("Почта Ёлки", "елк"));
+    CHECK(contains("Мой Счет", "счёт") && contains("Mail", "AI") && contains("x", ""));
+    CHECK(!contains("Почта", "почты") && !contains("", "а") && !contains("Р", "Рр"));
+}
 int main(void)
 {
+    searching();
     CHECK(totp(seed, 59) == 287082);
     CHECK(totp(seed, 1111111109) == 81804);
     CHECK(totp(seed, 20000000000LL) == 353130);
