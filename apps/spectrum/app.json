@@ -2,7 +2,8 @@
   "id": "spectrum",
   "name": "Analyser",
   "names": {
-    "pl": "Analizator"
+    "pl": "Analizator",
+    "ru": "Анализатор"
   },
   "version": "1.0.0",
   "summary": "See the sound around you as bars, a wave or a waterfall",

@@ -9,5 +9,6 @@
   "a_sharp": "B",
   "b": "H",
   "error": "Mikrofon zajęty",
-  "retry": "Enter ponawia"
+  "retry": "Enter ponawia",
+  "hz": "Hz"
 }
