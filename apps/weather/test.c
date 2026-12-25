@@ -1755,11 +1755,11 @@ static void test_russian(void)
     CHECK(stage_typing());
     type_cyrillic("ююю"); /* The key of Down. */
     CHECK_EQ(mind->view, VIEW_PLACES);
-    stage_press('.', 0); /* The key of Right. */
+    stage_press('.', OS_CYRILLIC); /* The key of Right. */
     CHECK_EQ(mind->cursor, 1);
     type_cyrillic("Б");
     CHECK_EQ(mind->cursor, 0);
-    stage_press('/', 0); /* The same four in Latin. */
+    stage_press('/', 0); /* The same four in Latin, right away. */
     stage_press(',', 0);
     CHECK_EQ(mind->cursor, 0);
     stage_press(';', 0);

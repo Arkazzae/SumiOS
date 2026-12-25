@@ -19,13 +19,15 @@ enum {
     OS_KEY_RIGHT,
 };
 
-enum { OS_SHIFT = 1, OS_CTRL = 2, OS_ALT = 4, OS_OPT = 8, OS_FN = 16 };
+/* OS_CYRILLIC is no key: the character is from the Cyrillic layout, and in the Latin one its key
+ * has another. */
+enum { OS_SHIFT = 1, OS_CTRL = 2, OS_ALT = 4, OS_OPT = 8, OS_FN = 16, OS_CYRILLIC = 32 };
 
 typedef enum { OS_PRESS, OS_REPEAT, OS_RELEASE } os_key_kind_t;
 
 typedef struct {
     uint16_t code;
-    uint8_t held;       /* OS_SHIFT and the others that are down as well. */
+    uint8_t held;       /* OS_SHIFT and the others. */
     os_key_kind_t kind; /* A key that stays down repeats after 350 ms, then every 90 ms. */
 } os_key_t;
 

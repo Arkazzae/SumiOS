@@ -124,7 +124,6 @@ typedef struct {
     /* Screens. */
     uint8_t screen, view, focus, colour;
     bool from_month, asking, full, top_changed;
-    bool cyrillic; /* See list_learn. */
     bool yes; /* Delete is chosen in the question. */
     int32_t chosen;
     int16_t selected, scroll, first_row;
@@ -1642,8 +1641,7 @@ static bool key(void *app, const os_key_t *key, int64_t now)
         c->notice_away = true;
         c->full = true;
     }
-    list_learn(&c->cyrillic, key);
-    os_key_t meant = list_arrow_of(key, c->cyrillic);
+    os_key_t meant = list_key_of(key);
     bool used = true;
     if (c->screen == ADD)
         add_key(c, key);

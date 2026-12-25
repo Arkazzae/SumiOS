@@ -703,7 +703,7 @@ static void cyrillic(void)
     CHECK_EQ(f->selected, 1);
     stage_press(0x42e, OS_SHIFT);
     CHECK_EQ(f->selected, 2);
-    stage_press('.', 0); /* The key of Right, after a Cyrillic letter. */
+    stage_press('.', OS_CYRILLIC); /* The key of Right. */
     stage_wait(300);
     CHECK_EQ(f->screen, EDIT);
     stage_press(OS_KEY_ESC, 0);

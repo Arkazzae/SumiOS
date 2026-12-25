@@ -231,7 +231,6 @@ typedef struct {
 
     uint32_t shown[ROWS]; /* What each row showed. */
 
-    bool cyrillic;         /* See list_learn. */
     bool stale;            /* The key that is down belongs to the last screen: no repeats. */
     mark_t marks[MARKS];   /* The newest first. */
     uint8_t ascii[EDIT_FONTS][95]; /* Widths of the printable ASCII characters. */
@@ -2074,10 +2073,9 @@ static bool take_key(files_t *f, const os_key_t *key, int64_t now)
 static bool key(void *app, const os_key_t *key, int64_t now)
 {
     files_t *f = app;
-    list_learn(&f->cyrillic, key);
     os_key_t meant = *key;
     if (f->screen == BROWSE && !goes_on(f, key, now))
-        meant = list_arrow_of(key, f->cyrillic);
+        meant = list_key_of(key);
     bool used = take_key(f, &meant, now);
     ask_letters(f);
     return used;

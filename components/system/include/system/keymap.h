@@ -14,6 +14,7 @@ typedef struct {
     uint8_t chord; /* Two such keys that are down with nothing else pressed since, or 0. */
     uint8_t held;
     uint16_t codes[KEY_COUNT]; /* What each key meant when it went down, 0 while it is up. */
+    uint64_t others;           /* A bit for each of them: it has OS_CYRILLIC. */
     uint8_t repeating;         /* 1 + the key that repeats, or 0. */
     int64_t repeat_at;
 } keymap_t;

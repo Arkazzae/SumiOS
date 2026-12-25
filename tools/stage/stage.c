@@ -207,6 +207,8 @@ void stage_key(unsigned code, unsigned held, os_key_kind_t kind)
         return;
     if (typing && code >= OS_KEY_UP)
         held |= OS_FN;
+    if ((code > 0x400 && code < 0x452) || code == 0x2116)
+        held |= OS_CYRILLIC;
     os_key_t event = {(uint16_t)code, (uint8_t)held, kind};
     bool used = app->key(memory, &event, now);
     if (!used && code == OS_KEY_ESC && kind == OS_PRESS)

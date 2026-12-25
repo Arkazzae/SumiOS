@@ -32,33 +32,25 @@ static void russian(void)
         key_sends(gfx_utf8(&l, large + strlen(large)), OS_SHIFT, 2, places[i]);
     }
     /* Signs of the Russian layout, on keys of their own. */
-    key_sends('.', 0, 0, 56);
-    key_sends(',', OS_SHIFT, 2, 56);
-    key_sends('"', OS_SHIFT, 2, 31);
-    key_sends(0x2116, OS_SHIFT, 2, 32);
-    key_sends(';', OS_SHIFT, 2, 33);
-    key_sends(':', OS_SHIFT, 2, 35);
-    key_sends('?', OS_SHIFT, 2, 36);
-    key_sends('/', OS_SHIFT, 2, 49);
+    const unsigned both = OS_SHIFT | OS_CYRILLIC;
+    key_sends('.', OS_CYRILLIC, 0, 56);
+    key_sends(',', both, 2, 56);
+    key_sends('"', both, 2, 31);
+    key_sends(0x2116, both, 2, 32);
+    key_sends(';', both, 2, 33);
+    key_sends('%', both, 2, 34);
+    key_sends(':', both, 2, 35);
+    key_sends('?', both, 2, 36);
+    key_sends('/', both, 2, 49);
     key_sends('5', 0, 0, 34);
     key_sends('c', OS_CTRL, 1, 6);
     key_sends('.', OS_CTRL, 1, 55);
-    key_sends('.', 0, 0, 56);
-    /* A Latin letter, and they are Latin again. */
-    key_sends('a', 0, 0, 4);
+    /* The same signs from the Latin layout. */
     key_sends('.', 0, 0, 55);
     key_sends(',', 0, 0, 54);
     key_sends('"', OS_SHIFT, 2, 52);
     key_sends(':', OS_SHIFT, 2, 51);
     key_sends('?', OS_SHIFT, 2, 56);
-    /* The layout becomes known while the dot is down. It goes up all the same. */
-    uint8_t bytes[8];
-    stage_key('.', 0, OS_PRESS);
-    stage_key(0x430, 0, OS_PRESS);
-    stage_key('.', 0, OS_RELEASE);
-    CHECK(stage_report(bytes) == 1 && !bytes[2] && bytes[3] == 9);
-    stage_key(0x430, 0, OS_RELEASE);
-    CHECK(stage_report(bytes) == 1 && !bytes[3]);
     stage_close();
 }
 int main(void)

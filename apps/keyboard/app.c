@@ -7,7 +7,6 @@ typedef struct {
     int screen, transport, minutes, slot, dx, dy;
     int64_t started, elapsed, last, until;
     bool running, gyro, wired_only;
-    bool cyrillic; /* The layout the last key was typed in. */
     uint8_t bytes[8], buttons;
     unsigned modifiers;
     char key[12];
@@ -77,20 +76,6 @@ static int latin(int c, bool cyrillic, bool *shift)
     *shift = c != '.';
     return there[at - here];
 }
-/* Some characters are in both layouts, on different keys. The others say which one is on, and so
- * does Shift with ; , and /. After a change of the layout . : " and ? wait for such a key. */
-static bool is_cyrillic(int c, int mods, bool before)
-{
-    if (mods & (OS_CTRL | OS_ALT | OS_OPT) || c <= ' ' || c == OS_KEY_DELETE || c >= OS_KEY_UP)
-        return before;
-    if (c >= 128)
-        return (c >= 0x400 && c < 0x460) || c == 0x2116;
-    if (c == ';' || c == ',' || c == '/')
-        return mods & OS_SHIFT;
-    if ((c | 32) >= 'a' && (c | 32) <= 'z')
-        return false;
-    return before && !strchr("`~@#$^&[]{}'|<>", c);
-}
 static void release(keys_t *a)
 {
     memset(a->bytes, 0, sizeof a->bytes);
@@ -126,19 +111,14 @@ static void send_key(keys_t *a, const os_key_t *k, int code, int mods, int64_t n
                 break;
             }
     }
-    if (k->kind == OS_PRESS)
-        a->cyrillic = is_cyrillic(code, mods, a->cyrillic);
-    bool any = false, cyrillic = a->cyrillic && !(mods & (OS_CTRL | OS_ALT | OS_OPT));
-    int other = usage(latin(code, !cyrillic, &any), &any);
-    int id = usage(latin(code, cyrillic, &shift), &shift);
+    int id = usage(latin(code, mods & OS_CYRILLIC, &shift), &shift);
     if (!id)
         return;
     if (k->kind == OS_REPEAT)
         return; /* Host key repeat. */
     bool down = k->kind == OS_PRESS;
     for (int i = 2; i < 8; i++) {
-        /* The layout may have become known while the key was down. */
-        if (a->bytes[i] == id || (!down && a->bytes[i] == other)) {
+        if (a->bytes[i] == id) {
             if (!down)
                 a->bytes[i] = 0;
             break;

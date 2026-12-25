@@ -81,7 +81,6 @@ typedef struct {
 
     char query[64]; /* See query_room. */
     int pick;
-    bool cyrillic; /* See list_learn. */
     bool answered; /* The rows are the answer of the internet, or the wait for it. */
     int found_count;
     found_t found[FOUND];
@@ -1557,8 +1556,7 @@ static void move(weather_t *w, glide_t *g, int to, int last, int64_t now)
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
     weather_t *w = app;
-    list_learn(&w->cyrillic, k);
-    os_key_t meant = w->view == VIEW_SEARCH ? *k : list_arrow_of(k, w->cyrillic);
+    os_key_t meant = w->view == VIEW_SEARCH ? *k : list_key_of(k);
     k = &meant;
     if (k->kind == OS_RELEASE)
         return false;

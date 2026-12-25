@@ -223,6 +223,7 @@ static void cyrillic(void)
     CHECK_EQ(last.held, OS_FN);
     CHECK_EQ(tap(&m, 0, 13), OS_KEY_DELETE);
     CHECK_EQ(tap(&m, 3, 9), 'm'); /* Fn and M mute. */
+    CHECK_EQ(last.held, OS_FN);
     m.caps = true;
     CHECK_EQ(tap(&m, 0, 0), u'Ё');
     event(&m, 2, 1, true, 0);
@@ -237,6 +238,45 @@ static void cyrillic(void)
     CHECK_EQ(tap(&m, 2, 11), OS_KEY_UP);
     CHECK_EQ(tap(&m, 3, 12), OS_KEY_RIGHT);
     CHECK_EQ(tap(&m, 2, 12), u'э');
+}
+
+/* A sign that both layouts have on different keys tells which one it is from, from its press to its
+ * release. */
+static void marks(void)
+{
+    keymap_t m = {.typing = true, .second = true, .cyrillic = true};
+    static const struct {
+        int row, column;
+        bool shift;
+        unsigned code, held;
+    } keys[] = {{3, 12, false, '.', OS_CYRILLIC}, {3, 12, true, ',', OS_SHIFT | OS_CYRILLIC},
+                {0, 7, true, '?', OS_SHIFT | OS_CYRILLIC}, {1, 13, true, '/', OS_SHIFT | OS_CYRILLIC},
+                {2, 11, false, u'ж', OS_CYRILLIC}, {0, 3, true, u'№', OS_SHIFT | OS_CYRILLIC},
+                {0, 3, false, '3', 0}, {0, 8, true, '*', OS_SHIFT}, {3, 13, false, ' ', 0},
+                {2, 13, false, OS_KEY_ENTER, 0}, {0, 0, false, OS_KEY_ESC, 0}};
+    for (unsigned i = 0; i < sizeof keys / sizeof *keys; i++) {
+        if (keys[i].shift)
+            event(&m, 2, 1, true, 0);
+        CHECK(event(&m, keys[i].row, keys[i].column, true, 0));
+        CHECK(last.code == keys[i].code && last.held == keys[i].held);
+        m.cyrillic = false; /* It was switched while the key was down. */
+        CHECK(keymap_repeat(&m, 350000, &last));
+        CHECK(last.code == keys[i].code && last.held == keys[i].held);
+        CHECK(event(&m, keys[i].row, keys[i].column, false, 360000));
+        CHECK(last.code == keys[i].code && last.held == keys[i].held);
+        m.cyrillic = true;
+        if (keys[i].shift)
+            event(&m, 2, 1, false, 0);
+    }
+    event(&m, 2, 0, true, 0);
+    CHECK_EQ(tap(&m, 0, 0), u'ё');
+    CHECK_EQ(last.held, OS_FN | OS_CYRILLIC);
+    event(&m, 2, 0, false, 0);
+    m.cyrillic = false;
+    CHECK_EQ(tap(&m, 3, 11), '.');
+    CHECK_EQ(last.held, 0);
+    CHECK_EQ(tap(&m, 0, 0), OS_KEY_ESC); /* No mark stays on a key. */
+    CHECK_EQ(last.held, 0);
 }
 
 /* Ctrl, Opt and Alt with a key mean the same in both layouts. */
@@ -351,6 +391,7 @@ static void utf8(void)
 int main(void)
 {
     cyrillic();
+    marks();
     shortcuts();
     chord();
     utf8();

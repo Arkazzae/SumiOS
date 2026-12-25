@@ -2160,15 +2160,15 @@ static void russian_keys(void)
     CHECK(stage_typing());
     stage_press(0x44e, 0); /* ю is Down, */
     CHECK_EQ(c->chosen, day + 7);
-    stage_press('.', 0); /* and the key of Right types a dot, */
+    stage_press('.', OS_CYRILLIC); /* and the key of Right types a dot, */
     CHECK_EQ(c->chosen, day + 8);
-    stage_press(',', OS_SHIFT); /* with Shift a comma. */
+    stage_press(',', OS_SHIFT | OS_CYRILLIC); /* with Shift a comma. */
     CHECK_EQ(c->chosen, day + 9);
     stage_press(0x431, 0);
     stage_press(0x411, OS_SHIFT);
     stage_press(0x436, 0);
     CHECK_EQ(c->chosen, day);
-    stage_press(';', 0); /* The same keys in Latin. */
+    stage_press(';', 0); /* The same keys in Latin, right away. */
     CHECK_EQ(c->chosen, day - 7);
     stage_press('.', 0);
     stage_press('/', 0);

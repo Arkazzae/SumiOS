@@ -99,7 +99,7 @@ static uint16_t russian(unsigned key, bool shift, bool caps)
     return c ? (uint16_t)c : 0x2116;
 }
 
-static uint16_t meaning(const keymap_t *m, unsigned key)
+static uint16_t meaning(const keymap_t *m, unsigned key, bool *in_russian)
 {
     bool fn = m->held & OS_FN, shift = m->held & OS_SHIFT;
     /* Shortcuts are Latin. Fn is one for every key but ё. */
@@ -108,6 +108,7 @@ static uint16_t meaning(const keymap_t *m, unsigned key)
     uint16_t other = second ? russian(key, shift, m->caps) : 0;
     switch (key) {
     case ESC_KEY:
+        *in_russian = fn && other;
         return !fn ? OS_KEY_ESC : other ? other : (uint16_t)c;
     case BACKSPACE_KEY:
         return fn ? OS_KEY_DELETE : OS_KEY_BACKSPACE;
@@ -118,6 +119,7 @@ static uint16_t meaning(const keymap_t *m, unsigned key)
     }
     if (arrow(key) && (fn || !m->typing))
         return arrow(key);
+    *in_russian = other;
     if (other)
         return other;
     if (c >= 'a' && c <= 'z' && m->caps)
@@ -129,6 +131,11 @@ static uint16_t meaning(const keymap_t *m, unsigned key)
         return (uint16_t)c;
     uint16_t small = accents[accent - accented];
     return c >= 'a' ? small : small == 0xf3 ? 0xd3 : (uint16_t)(small - 1);
+}
+
+static os_key_t key_of(const keymap_t *m, unsigned key, uint16_t code, os_key_kind_t kind)
+{
+    return (os_key_t){code, (uint8_t)(m->held | (m->others >> key & 1 ? OS_CYRILLIC : 0)), kind};
 }
 
 bool keymap_event(keymap_t *m, key_event_t e, int64_t now, os_key_t *out)
@@ -147,8 +154,11 @@ bool keymap_event(keymap_t *m, key_event_t e, int64_t now, os_key_t *out)
         return false;
     }
     m->chord = 0;
-    uint16_t code = e.down ? meaning(m, key) : m->codes[key];
+    bool other = false;
+    uint16_t code = e.down ? meaning(m, key, &other) : m->codes[key];
     m->codes[key] = e.down ? code : 0;
+    if (e.down)
+        m->others = (m->others & ~(1ull << key)) | (uint64_t)other << key;
     if (!code)
         return false;
     if (e.down) {
@@ -157,7 +167,7 @@ bool keymap_event(keymap_t *m, key_event_t e, int64_t now, os_key_t *out)
     } else if (m->repeating == key + 1) {
         m->repeating = 0;
     }
-    *out = (os_key_t){code, m->held, e.down ? OS_PRESS : OS_RELEASE};
+    *out = key_of(m, key, code, e.down ? OS_PRESS : OS_RELEASE);
     return true;
 }
 
@@ -168,7 +178,8 @@ bool keymap_repeat(keymap_t *m, int64_t now, os_key_t *out)
     m->repeat_at += INTERVAL_US;
     if (m->repeat_at <= now)
         m->repeat_at = now + INTERVAL_US;
-    *out = (os_key_t){m->codes[m->repeating - 1], m->held, OS_REPEAT};
+    unsigned key = m->repeating - 1u;
+    *out = key_of(m, key, m->codes[key], OS_REPEAT);
     return true;
 }
 
