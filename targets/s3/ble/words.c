@@ -8,17 +8,26 @@
 
 enum { WHITE = 0xffff, DIM = 0xbdf7 };
 
+/* The columns below. Any other language gets the first. */
+enum { LANGUAGES = 3 };
+static const char codes[LANGUAGES][3] = {"en", "pl", "ru"};
+
 const char *s3_ble_words(s3_ble_says_t what)
 {
-    static const char *const words[][2] = {
-        [S3_BLE_SAYS_NOTHING] = {"", ""},
-        [S3_BLE_SAYS_WIFI] = {"Wi-Fi is using the radio", "Radia używa teraz Wi-Fi"},
-        [S3_BLE_SAYS_GAVE_WAY] = {"Stopped, an app needs Wi-Fi", "Przerwany, aplikacja używa Wi-Fi"},
-        [S3_BLE_SAYS_NOT_STARTED] = {"The radio did not start", "Radio się nie uruchomiło"},
-        [S3_BLE_SAYS_UNSAVED] = {"This was not saved", "Nie udało się tego zapisać"},
+    static const char *const words[][LANGUAGES] = {
+        [S3_BLE_SAYS_NOTHING] = {"", "", ""},
+        [S3_BLE_SAYS_WIFI] = {"Wi-Fi is using the radio", "Radia używa teraz Wi-Fi", "Радиомодуль занят Wi-Fi"},
+        [S3_BLE_SAYS_GAVE_WAY] = {"Stopped, an app needs Wi-Fi", "Przerwany, aplikacja używa Wi-Fi",
+                                  "Прерван, приложению нужен Wi-Fi"},
+        [S3_BLE_SAYS_NOT_STARTED] = {"The radio did not start", "Radio się nie uruchomiło",
+                                     "Радиомодуль не запустился"},
+        [S3_BLE_SAYS_UNSAVED] = {"This was not saved", "Nie udało się tego zapisać", "Не удалось сохранить"},
     };
     _Static_assert(sizeof words / sizeof *words == S3_BLE_SAYINGS, "a line for each");
-    return words[what < S3_BLE_SAYINGS ? what : 0][!strcmp(s3_preferences()->language, "pl")];
+    unsigned language = LANGUAGES - 1;
+    while (language && strcmp(s3_preferences()->language, codes[language]))
+        --language;
+    return words[what < S3_BLE_SAYINGS ? what : 0][language];
 }
 
 static void line(gfx_surface_t *s, int y, const char *text, const gfx_font_t *font, unsigned color)

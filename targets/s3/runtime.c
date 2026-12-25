@@ -32,6 +32,7 @@
 #include "civil.h"
 #include "ir.h"
 #include "home.h"
+#include "layout.h"
 #endif
 #ifdef S3_GUARD
 #include "guard.h"
@@ -562,18 +563,53 @@ static void card_request(session_t *s, uint32_t now)
 }
 #endif
 
+#ifdef S3_BOOT_APPS
+/* Not in internal RAM, where the rest of the input is. */
+static __attribute__((noinline)) void lay_out(session_t *s)
+{
+    desktop_t *d = s->desktop;
+    bool home = d->view == HOME && d->shell;
+    unsigned place = S3_PLACE_NONE, field = d->view == FILLING ? s3_account_typing() : 0;
+    if (s3_layout_second(s3_preferences()->language))
+        place = home ? s3_home_place() : field ? S3_PLACE_ACCOUNT + field :
+                d->view == APPS && s3_app_typing() ? s3_layout_app(s3_app_id()) : S3_PLACE_NONE;
+    s3_layout_place(&s->keys, place);
+    if (home)
+        s->keys.typing = s3_home_typing(s->keys.cyrillic);
+    if (d->view == FILLING)
+        s->keys.typing = field != 0;
+}
+
+/* Alt and Shift have switched it. In the dark they only wake the screen. */
+static __attribute__((noinline)) void switched(session_t *s, uint32_t now)
+{
+    desktop_t *d = s->desktop;
+    if (awake_touch(&s->awake, d->now)) {
+        s->keys.cyrillic = !s->keys.cyrillic;
+    } else {
+        s3_layout_keep(&s->keys);
+        d->cyrillic = s->keys.cyrillic;
+        d->layout_until = d->now + 1000000;
+    }
+    s3_arm(&s->tasks[LIGHT], now, 0, 0);
+    redraw(s, now);
+}
+#endif
+
 static void take_input(session_t *s, uint32_t now)
 {
     desktop_t *d = s->desktop;
     s->keys.typing = s3_app_typing() || s3_tool_typing(d->view);
 #ifdef S3_BOOT_APPS
-    if (d->view == HOME && d->shell)
-        s->keys.typing = s3_home_typing();
-    if (d->view == FILLING)
-        s->keys.typing = s3_account_typing();
+    lay_out(s);
+    bool cyrillic = s->keys.cyrillic;
 #endif
     os_key_t event = {0};
     bool input_ready = d->keyboard && s3_key_event(&s->keys, d->now, &event);
+#ifdef S3_BOOT_APPS
+    if (s->keys.cyrillic != cyrillic)
+        switched(s, now);
+#endif
     bool sample = s3_button();
     if (sample != s->raw) {
         s->button_since = now;

@@ -308,8 +308,8 @@ static void version_end(reader_t *in)
     }
 }
 
-/* The published index has English summaries. A Polish one is known for each
- * that has not changed since this system was built. */
+/* The published index has English summaries. Those of the other languages are
+ * known for each that has not changed since this system was built. */
 static uint32_t hash_of(const char *text)
 {
     uint32_t h = 2166136261u;
@@ -320,12 +320,19 @@ static uint32_t hash_of(const char *text)
 
 static void translate(reader_t *in)
 {
-    if (in->localized || strcmp(r->language, "pl"))
+    unsigned l = 0;
+    while (l < STORE_LANGUAGES && strcmp(r->language, store_languages[l]))
+        ++l;
+    if (in->localized || l == STORE_LANGUAGES)
         return;
     uint32_t h = hash_of(in->app.summary);
-    for (unsigned i = 0; i < sizeof store_summaries / sizeof *store_summaries; ++i)
-        if (store_summaries[i].english == h && !strcmp(store_summaries[i].id, in->app.id))
-            copy(in->app.summary, sizeof in->app.summary, store_summaries[i].pl, strlen(store_summaries[i].pl));
+    for (unsigned i = 0; i < sizeof store_summaries / sizeof *store_summaries; ++i) {
+        const char *text = store_summaries[i].text[l];
+        if (text && store_summaries[i].english == h && !strcmp(store_summaries[i].id, in->app.id)) {
+            copy(in->app.summary, sizeof in->app.summary, text, strlen(text));
+            return;
+        }
+    }
 }
 
 static void app_end(reader_t *in)

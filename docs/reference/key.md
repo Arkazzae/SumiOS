@@ -16,7 +16,7 @@ typedef struct {
 } os_key_t;
 ```
 
-- `code`: a character in Unicode, with Shift and Caps applied, or one of the constants below. The release of a key has the code of its press, even if Shift changed in between.
+- `code`: a character in Unicode, with Shift and Caps applied, or one of the constants below. The release of a key has the code of its press, even if Shift or the layout changed in between.
 - `held`: `OS_SHIFT` (1), `OS_CTRL` (2), `OS_ALT` (4), `OS_OPT` (8) and `OS_FN` (16), added up. These keys send nothing on their own.
 - `kind`: `OS_PRESS` once, `OS_REPEAT` after 350 ms and then every 90 ms while the key is down, `OS_RELEASE` when it goes up. Only the key pressed last repeats.
 
@@ -32,6 +32,8 @@ typedef struct {
 | Ctrl + c | `'c'`, with `OS_CTRL` in `held` |
 
 Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app.
+
+When the device speaks Russian, Alt + Shift, pressed and let go, switches text fields between Latin and the ЙЦУКЕН layout, and the screen shows `РУС` or `LAT` for a second. The system remembers the choice for each app until it restarts, and every app starts in Latin. With [`os_typing`](#os_typing) on, Cyrillic comes as `code` U+0410 to U+044F, and Ё and ё as U+0401 and U+0451. `№` is U+2116. With Ctrl, Opt or Alt held a key means its Latin character, so shortcuts need no change.
 
 Compare letters in both cases, because Caps may be on:
 
@@ -56,7 +58,7 @@ Says whether the user is typing text. It is off when an app opens.
 | `;` `.` `,` `/` | Arrows | Characters |
 | Fn + `;` `.` `,` `/` | Arrows | Arrows, with `OS_FN` in `held` |
 | Top left corner | Esc | Esc |
-| Fn + top left corner | `` ` `` | `` ` `` |
+| Fn + top left corner | `` ` `` | `` ` ``, in Cyrillic ё |
 
 Turn it on while a text field has the focus and off when it loses it.
 

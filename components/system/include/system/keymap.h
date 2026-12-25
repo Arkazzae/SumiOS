@@ -7,9 +7,11 @@
 #include "sumios/key.h"
 
 typedef struct {
-    bool typing; /* See os_typing. */
-    bool caps;   /* Fn and Shift without another key switch it. */
-    bool chord;  /* Both are down and nothing else was pressed since. */
+    bool typing;   /* See os_typing. */
+    bool caps;     /* Fn and Shift without another key switch it. */
+    bool second;   /* There is a second layout, which Alt and Shift switch in the same way. */
+    bool cyrillic; /* It is on. Only for a place that takes text, see targets/s3/layout.h. */
+    uint8_t chord; /* Two such keys that are down with nothing else pressed since, or 0. */
     uint8_t held;
     uint16_t codes[KEY_COUNT]; /* What each key meant when it went down, 0 while it is up. */
     uint8_t repeating;         /* 1 + the key that repeats, or 0. */

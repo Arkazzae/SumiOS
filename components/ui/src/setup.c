@@ -104,12 +104,15 @@ void ui_keys(gfx_surface_t *s, const ui_keys_t *k)
     title(s, &k->status, k->title);
     gfx_style_t cap = ui_style(UI_FONT_STATUS, UI_FOCUS, GFX_CENTER);
     gfx_style_t meaning = ui_style(UI_FONT_VALUE, UI_STATUS, GFX_LEFT);
-    for (int i = 0; i < 3; i++) {
-        int y = 32 + 23 * i;
+    bool four = k->keys[3] != NULL;
+    int h = four ? 16 : 20;
+    for (int i = 0; i < 3 + four; i++) {
+        int y = four ? 30 + 18 * i : 32 + 23 * i;
         int w = max(gfx_text_width(UI_FONT_STATUS, k->keys[i], strlen(k->keys[i]), 0) + 14, 34);
-        box(s, GFX_FX(12), GFX_FX(y), GFX_FX(w), GFX_FX(20), GFX_FX(6), UI_SHEET);
-        label(s, 12 + w / 2, y + 14, k->keys[i], w, &cap);
-        label(s, 64, y + 15, k->meanings[i], 164, &meaning);
+        int x = max(64, 12 + w + 10);
+        box(s, GFX_FX(12), GFX_FX(y), GFX_FX(w), GFX_FX(h), GFX_FX(6), UI_SHEET);
+        label(s, 12 + w / 2, y + h / 2 + 4, k->keys[i], w, &cap);
+        label(s, x, y + h / 2 + 5, k->meanings[i], 228 - x, &meaning);
     }
     gfx_style_t button = ui_style(UI_FONT_ROW_FOCUS, UI_BACKGROUND, GFX_CENTER);
     box(s, GFX_FX(8), GFX_FX(104), GFX_FX(224), GFX_FX(27), GFX_FX(10), UI_FOCUS);

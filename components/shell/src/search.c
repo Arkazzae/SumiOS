@@ -119,7 +119,10 @@ void search_again(shell_t *sh)
 
 static bool type(shell_t *sh, os_key_t key)
 {
-    if (!type_into(sh->typed, &sh->typed_len, SHELL_TYPED_MAX, key))
+    int max = SHELL_TYPED_MAX + (key.code >= 0x400 && key.code < 0x500);
+    for (const char *p = sh->typed; *p; p++)
+        max += (*p & 0xfc) == 0xd0; /* The first byte of U+0400 to U+04FF. */
+    if (!type_into(sh->typed, &sh->typed_len, max, key))
         return false;
     search(sh);
     select_found(sh, 0);
