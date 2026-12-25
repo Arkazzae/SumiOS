@@ -23,7 +23,8 @@ enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
     SHELL_FOUND_MAX = 216, /* Apps, the three tiles and the rows of the main page of settings. */
-    SHELL_TYPED_MAX = 20,  /* Bytes of typed text. More do not fit the field. */
+    /* Bytes of typed text, where a letter of Cyrillic counts as one. More do not fit the field. */
+    SHELL_TYPED_MAX = 20,
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
     SHELL_ASKED_MAX = 4,   /* Requests waiting for shell_request. One key makes two at most. */
     SHELL_CARDS = 4,       /* Apps with a card on home. A fifth takes the place of the oldest. */
@@ -225,7 +226,7 @@ typedef struct {
     link_store_request_t store;
     bool store_back;
 
-    char typed[SHELL_TYPED_MAX + 1];
+    char typed[2 * SHELL_TYPED_MAX + 1];
     uint8_t typed_len;
     uint8_t found[SHELL_FOUND_MAX]; /* See SHELL_ROWS, or cities. */
     uint8_t found_count, found_selected;
@@ -340,6 +341,11 @@ void shell_lend(shell_t *sh, uint16_t *pixels, size_t size);
  * picture memory only while the same game is chosen. */
 int shell_cover_wanted(const shell_t *sh);
 void shell_cover_ready(shell_t *sh, int i, const uint8_t *cover);
+
+/* Where the keys of the shell type: nowhere, on a screen where a letter begins a search, in search,
+ * or in a field, each with a number of its own from SHELL_TEXT_FIELD on. */
+enum { SHELL_TEXT_NONE, SHELL_TEXT_BEGINS, SHELL_TEXT_SEARCH, SHELL_TEXT_FIELD };
+unsigned shell_text(const shell_t *sh);
 
 /* The shell wants characters from the keys that are arrows too, as an app does with os_typing. */
 bool shell_typing(const shell_t *sh);

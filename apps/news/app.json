@@ -2,7 +2,8 @@
   "id": "news",
   "name": "RSS News",
   "names": {
-    "pl": "Wiadomości RSS"
+    "pl": "Wiadomości RSS",
+    "ru": "RSS-новости"
   },
   "version": "1.0.1",
   "summary": "Read RSS and Atom feeds offline",

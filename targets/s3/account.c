@@ -932,10 +932,10 @@ void s3_account_cover(gfx_surface_t *s)
 
 /* ---- The keys ---- */
 
-bool s3_account_typing(void)
+unsigned s3_account_typing(void)
 {
     const account_t *a = state();
-    return a && a->shows == EDIT && !a->dialog;
+    return a && a->shows == EDIT && !a->dialog ? a->selected + 1u : 0;
 }
 
 static size_t most(const account_t *a, const field_t *f)

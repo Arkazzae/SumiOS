@@ -578,8 +578,14 @@ static void typing(void)
     CHECK(press(S3_KEY_RIGHT) && !press(S3_KEY_RIGHT) && press(S3_KEY_BACKSPACE) && !strcmp(v, "abc"));
     times(S3_KEY_LEFT, 3);
     CHECK(!press(S3_KEY_LEFT) && !press(S3_KEY_BACKSPACE) && press(OS_KEY_DELETE) && !strcmp(v, "bc"));
-    /* Fn and Up or Down are other fields. */
+    /* Two bytes a letter, before the cursor and after it. */
+    CHECK(press(u'Ж') && press(u'ё') && !strcmp(v, "Жёbc") && a->cursor == 4);
+    CHECK(press(S3_KEY_LEFT) && a->cursor == 2 && press(OS_KEY_DELETE) && !strcmp(v, "Жbc"));
+    CHECK(press(S3_KEY_BACKSPACE) && !strcmp(v, "bc") && !a->cursor);
+    /* Fn and Up or Down are other fields, each with its number for the keyboard. */
+    CHECK_EQ(s3_account_typing(), 1);
     CHECK(!press(S3_KEY_UP) && press(S3_KEY_DOWN) && a->selected == 1 && a->shows == EDIT);
+    CHECK_EQ(s3_account_typing(), 2);
     CHECK(press(S3_KEY_UP) && a->selected == 0 && a->cursor == 2);
     /* Tab is for secrets only, and shows one until the field is left. */
     CHECK(!press(S3_KEY_TAB));

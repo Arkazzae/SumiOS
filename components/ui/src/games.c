@@ -100,12 +100,14 @@ void ui_games(gfx_surface_t *s, const ui_games_t *g)
     label(s, MARGIN, 59, g->name, name_width, &name);
     if (g->play) {
         gfx_style_t word = ui_style(UI_FONT_VALUE_STRONG, UI_BACKGROUND, GFX_LEFT);
-        box(s, GFX_FX(MARGIN), GFX_FX(66), GFX_FX(62), GFX_FX(22), GFX_FX(11), UI_FOCUS);
+        int wider = gfx_text_width(UI_FONT_VALUE_STRONG, g->play, strlen(g->play), 0) - 32;
+        wider = wider < 0 ? 0 : wider > 32 ? 32 : wider;
+        box(s, GFX_FX(MARGIN), GFX_FX(66), GFX_FX(62 + wider), GFX_FX(22), GFX_FX(11), UI_FOCUS);
         gfx_point_t triangle[3] = {
             {GFX_FX(25), GFX_FX(72)}, {GFX_FX(25), GFX_FX(82)}, {GFX_FX(33), GFX_FX(77)}};
         gfx_polygon(s, triangle, 3, level(UI_BACKGROUND));
-        label(s, 38, 82, g->play, 32, &word);
-        label(s, 84, 82, g->played, GFX_W - MARGIN - 84, &small);
+        label(s, 38, 82, g->play, 32 + wider, &word);
+        label(s, 84 + wider, 82, g->played, GFX_W - MARGIN - 84 - wider, &small);
     }
 
     /* The ring first: its inside is cleared, and the place is drawn into it. */

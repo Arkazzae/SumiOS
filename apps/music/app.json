@@ -2,7 +2,8 @@
   "id": "music",
   "name": "Music",
   "names": {
-    "pl": "Muzyka"
+    "pl": "Muzyka",
+    "ru": "Музыка"
   },
   "version": "1.0.0",
   "summary": "Browse albums and play MP3 files on your card",

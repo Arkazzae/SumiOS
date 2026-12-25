@@ -1,5 +1,6 @@
 /* Comparing typed text with names, both UTF-8. Case and the marks of Polish letters and of
- * Latin-1 do not count, so `zolty` finds `Żółty` and `sao` finds `São Paulo`. */
+ * Latin-1 do not count, so `zolty` finds `Żółty` and `sao` finds `São Paulo`. Nor does the case of
+ * Cyrillic, where ё is е, and й is a letter of its own. */
 #pragma once
 
 #include <stdbool.h>
@@ -13,7 +14,7 @@ int find_match(const char *name, const char *typed);
 /* True when `typed` is the start of `name`. */
 bool find_starts(const char *name, const char *typed);
 
-/* Below 0, 0 or above 0 as `a` sorts before, with or after `b`. */
+/* Below 0, 0 or above 0 as `a` sorts before, with or after `b`. Cyrillic comes after Latin. */
 int find_order(const char *a, const char *b);
 
 /* The fewest edits that turn `typed` into the start of `name`: a character added, removed, changed,

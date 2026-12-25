@@ -2,7 +2,8 @@
   "id": "keyboard",
   "name": "Keyboard and mouse",
   "names": {
-    "pl": "Klawiatura i mysz"
+    "pl": "Klawiatura i mysz",
+    "ru": "Клавиатура и мышь"
   },
   "version": "1.0.0",
   "summary": "Type, move the pointer and change slides",

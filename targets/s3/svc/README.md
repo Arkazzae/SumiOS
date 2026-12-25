@@ -612,10 +612,11 @@ It works in 35,328 bytes that home.c lends, `SVC_STORE_ROOM`: the pictures'
 part of the shell's frame, where the Store's screen shows none. The 16 offers
 take 13,824 of them.
 
-[`summaries.py`](summaries.py) puts the Polish summaries into the build. They
-are the Portal's and those in [`summaries.json`](summaries.json), each found
-by its app and the checksum of the English text. An app whose text has changed
-since shows it in English.
+[`summaries.py`](summaries.py) puts the summaries in Polish and Russian into
+the build. They are the Portal's and those in
+[`summaries.json`](summaries.json), each found by its app and the checksum of
+the English text. An app whose text has changed since shows it in English, and
+so does one without a translation.
 
 ### System updates
 

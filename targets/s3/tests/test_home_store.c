@@ -194,6 +194,28 @@ static void row(int place)
     CHECK_EQ(shell.store_row, place);
 }
 
+/* What the keyboard is told, from the launcher to a field. */
+static void keyboard(void)
+{
+    home();
+    CHECK(s3_home_place() == S3_PLACE_SEARCH && !s3_home_typing(false) && !s3_home_typing(true));
+    key('a');
+    CHECK_EQ(shell.screen, SHELL_SEARCH);
+    CHECK(s3_home_place() == S3_PLACE_SEARCH && !s3_home_typing(false) && s3_home_typing(true));
+    home();
+    shell.screen = SHELL_SETTINGS;
+    CHECK(s3_home_place() == S3_PLACE_NONE && !s3_home_typing(true));
+    unsigned places[2];
+    for (uint8_t i = 0; i < 2; ++i) { /* A password, and the name of a network before it. */
+        shell.edit = (uint8_t)(1 + i);
+        places[i] = s3_home_place();
+        CHECK(places[i] >= S3_PLACE_FIELDS && places[i] < S3_PLACE_ACCOUNT && s3_home_typing(false));
+    }
+    CHECK(places[0] != places[1]);
+    shell.edit = 0;
+    home();
+}
+
 int main(void)
 {
     d.now = 1000000;
@@ -201,6 +223,7 @@ int main(void)
     s3_home_wifi(0);
     CHECK(config.store);
     s3_home_render(&d);
+    keyboard();
 
     /* Opening it lends the room and gets the first page with a new list. */
     enter();

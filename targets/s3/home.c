@@ -16,6 +16,7 @@
 #include "transfer.h"
 #endif
 #include "crash.h"
+#include "layout.h"
 #include "s3_version.h"
 #include "store.h"
 #include "card/apps.h"
@@ -650,9 +651,18 @@ static void s3_home_left(desktop_t *d)
 #endif
 }
 
-bool s3_home_typing(void)
+unsigned s3_home_place(void)
 {
-    return shell_typing(&shell);
+    unsigned text = shell_text(&shell);
+    return text >= SHELL_TEXT_FIELD ? S3_PLACE_FIELDS + text - SHELL_TEXT_FIELD :
+           text != SHELL_TEXT_NONE ? S3_PLACE_SEARCH : S3_PLACE_NONE;
+}
+
+/* In search the arrows are keys of their own, but in Cyrillic they are letters
+ * that a name can need. Fn gives the arrows then, as in a field. */
+bool s3_home_typing(bool cyrillic)
+{
+    return shell_typing(&shell) || (cyrillic && shell_text(&shell) == SHELL_TEXT_SEARCH);
 }
 
 bool s3_home_editing(void)

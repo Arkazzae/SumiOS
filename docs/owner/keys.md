@@ -75,4 +75,6 @@ The arrows share their keys with `;` `.` `,` `/`. In a text field those keys typ
 | `Fn` + `Shift` together, then let go | Capitals on and off |
 | `Alt` + `a` `c` `e` `l` `n` `o` `s` `x` `z` | ą ć ę ł ń ó ś ź ż |
 
+In Russian, `Alt` + `Shift` together, then let go, switches between Latin and Cyrillic, and `РУС` or `LAT` shows for a second. The letters lie as on a Russian keyboard, with `ё` on `Fn` + `` ` ``. `Fn` + `;` `.` `,` `/` stay arrows. Each app remembers its layout until the Cardputer restarts. Passwords and addresses in the system's own fields start in Latin, and so does the app Passwords and 2FA.
+
 Hold a key to repeat it. Apps have their own keys as well.

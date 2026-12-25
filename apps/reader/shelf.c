@@ -13,7 +13,8 @@ enum { SCAN_PER_STEP = 32, NAME_RECORD = OS_NAME_MAX + 1, SHELF_VERSION = 1, UNS
 
 static const char shelf_path[] = "/books/.reader/shelf", names_path[] = "/books/.reader/names";
 
-/* For sorting: lower case, Polish letters as their plain ones, nothing but letters and digits. */
+/* For sorting: lower case, Polish letters as their plain ones, nothing but letters and digits.
+ * Cyrillic takes the bytes from 128, with ё as е. */
 void sort_key(char *key, const char *title)
 {
     static const char from[] = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ", to[] = "acelnoszzacelnoszz";
@@ -23,6 +24,12 @@ void sort_key(char *key, const char *title)
     for (uint32_t c; n < sizeof((shelf_entry_t *)0)->key && (c = gfx_utf8(&p, end));) {
         if (c >= 'A' && c <= 'Z')
             c += 32;
+        if (c == 0x401 || c == 0x451)
+            c = 0x435;
+        if (c >= 0x410 && c <= 0x44F) {
+            key[n++] = (char)(0x80 + (c - 0x410) % 32);
+            continue;
+        }
         if (c >= 0x80) {
             const char *f = from;
             for (int i = 0; i < 18; i++) {
@@ -161,6 +168,13 @@ static void add(app_t *a, const os_entry_t *e)
         title_from_name(title, sizeof title, e->name);
         sort_key(s->key, title);
         a->shelf_dirty = true;
+    } else if (!s->recent && memchr(s->key, '~', sizeof s->key)) {
+        /* An older list has this for every letter that is not Latin. */
+        char title[TITLE_MAX], key[sizeof s->key];
+        title_from_name(title, sizeof title, e->name);
+        sort_key(key, title);
+        a->shelf_dirty |= memcmp(s->key, key, sizeof key) != 0;
+        memcpy(s->key, key, sizeof key);
     }
     memset(record, 0, sizeof record);
     strcpy(record, e->name);

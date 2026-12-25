@@ -303,10 +303,32 @@ bool shell_key(shell_t *sh, os_key_t key, int64_t now)
     return taken;
 }
 
-bool shell_typing(const shell_t *sh)
+unsigned shell_text(const shell_t *sh)
 {
     bool field = sh->edit == EDIT_NAME || (sh->edit == EDIT_PASSWORD && !sh->unlocked);
-    return !sh->dialog_open && field && (sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP);
+    if (sh->dialog_open)
+        return SHELL_TEXT_NONE;
+    switch (sh->screen) {
+    case SHELL_HOME:
+    case SHELL_LAUNCHER:
+        return SHELL_TEXT_BEGINS;
+    case SHELL_SEARCH:
+        return SHELL_TEXT_SEARCH;
+    case SHELL_SETTINGS:
+    case SHELL_SETUP:
+        if (sh->edit)
+            return field ? SHELL_TEXT_FIELD + sh->edit : SHELL_TEXT_NONE;
+        /* The keys of the last step can be tried there. */
+        if ((sh->screen == SHELL_SETUP && sh->step == STEP_KEYS) ||
+            (sh->depth && sh->pages[sh->depth - 1] == PAGE_ZONES))
+            return SHELL_TEXT_BEGINS;
+    }
+    return SHELL_TEXT_NONE;
+}
+
+bool shell_typing(const shell_t *sh)
+{
+    return shell_text(sh) >= SHELL_TEXT_FIELD;
 }
 
 void shell_go_home(shell_t *sh)

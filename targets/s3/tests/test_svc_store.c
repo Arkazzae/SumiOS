@@ -436,7 +436,16 @@ static void offers(void)
     FAILED(f, LINK_STORE_STOPPED);
     CHECK_EQ(shared->requests, before);
 
-    /* English stays as the index has it. */
+    svc_store_look(room, "ru", 0, false);
+    drive(NULL);
+    CHECK(!strcmp(offer("clock")->name, "The clock") &&
+          !strcmp(offer("clock")->summary, "Мировое время, таймер, секундомер и Pomodoro."));
+    CHECK(!strcmp(offer("radio")->summary, "My own words"));
+
+    /* A language without translations, and English stays as the index has it. */
+    svc_store_look(room, "de", 0, false);
+    drive(NULL);
+    CHECK(!strcmp(offer("clock")->name, "Uhr") && !strncmp(offer("clock")->summary, "The time", 8));
     svc_store_look(room, "en", 0, false);
     drive(NULL);
     CHECK(!strcmp(offer("clock")->name, "The clock") && !strncmp(offer("clock")->summary, "The time", 8));

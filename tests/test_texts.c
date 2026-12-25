@@ -23,6 +23,7 @@ typedef enum {
     NOTICE, /* home.c, the line below the clock. */
     HINT,   /* setup.c, in an empty field. */
     KEY,    /* setup.c, what a key does. */
+    LAYOUT, /* setup.c, the same beside two keys. */
     BUTTON, /* setup.c, the button at the bottom. */
     CHOICE, /* dialog.c, a button of a dialog with two. */
     MONTH,  /* setup.c, the month in the row of the date. */
@@ -122,6 +123,7 @@ static const struct {
     {TEXT_KEY_HOME, KEY, NONE},
     {TEXT_KEY_BACK, KEY, NONE},
     {TEXT_KEY_SEARCH, KEY, NONE},
+    {TEXT_KEY_LAYOUT, LAYOUT, NONE},
     {TEXT_START, BUTTON, NONE},
     {TEXT_ENTER, VALUE, NONE},
     {TEXT_PAIR_DEVICE, TITLE, NONE},
@@ -499,6 +501,9 @@ static void fit(const char *l, int i)
     case KEY:
         fits(l, s, UI_FONT_VALUE, 164);
         break;
+    case LAYOUT:
+        fits(l, s, UI_FONT_VALUE, 228 - (12 + width(UI_FONT_STATUS, "Alt + Shift") + 14 + 10));
+        break;
     case BUTTON:
         fits(l, s, UI_FONT_ROW_FOCUS, 208);
         break;
@@ -516,8 +521,10 @@ static void fit(const char *l, int i)
         fits(l, s, UI_FONT_STATUS, 172);
         fits(l, s, UI_FONT_ROW_FOCUS, 173 - width(UI_FONT_VALUE, text_in(l, TEXT_APP)));
         break;
-    case DAY: /* Right of the widest hour and minute of the Big look. */
-        fits(l, s, UI_FONT_APP, 228 - 8 - big_edge());
+    case DAY: /* Right of the widest hour and minute of the Big look, and in the Hands look. Both
+                 take a smaller font for a long name. */
+        fits(l, s, UI_FONT_ROW_FOCUS, 228 - 8 - big_edge());
+        fits(l, s, UI_FONT_VALUE_STRONG, 96);
         break;
     case CARD: /* The narrowest is the strip with keys. */
         fits(l, s, UI_FONT_VALUE, 98);
@@ -563,11 +570,17 @@ static int dialog_lines(const char *title, const char *body)
     return lines;
 }
 
+/* The longest name of an app that is one word. */
+static const char *calculator(const char *l)
+{
+    return strcmp(l, "ru") ? "Calculator" : "Калькулятор";
+}
+
 /* The system's dialogs with the longest name of an app in the repository. A title with a longer
  * name is cut with an ellipsis. */
 static void test_dialogs(const char *l)
 {
-    static const char app[] = "Calculator";
+    const char *app = calculator(l);
     char title[64], body[128];
     fits(l, text_not_answering(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_in(l, TEXT_NOT_ANSWERING_BODY)) <= 3);
@@ -646,7 +659,7 @@ static void test_store(const char *l)
     fits(l, text_downloading(l, line, sizeof line, 999, 999), UI_FONT_VALUE, 216);
     fits(l, text_of_count(l, line, sizeof line, 32, 32), UI_FONT_VALUE, 216);
     /* The dialogs. */
-    static const char app[] = "Calculator";
+    const char *app = calculator(l);
     fits(l, text_remove_title(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_BODY)) <= 3);
     CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_CARD_BODY)) <= 3);
@@ -680,16 +693,18 @@ static void test_drive(const char *l)
     CHECK(dialog_lines(text_in(l, TEXT_DRIVE_ASK), text_in(l, TEXT_DRIVE_ASK_BODY)) <= 2);
 }
 
-/* The Games screen, in components/ui/src/games.c: the word on the button and the time played
- * beside it, as long as it gets. */
+/* The Games screen, in components/ui/src/games.c: the word on the button, which grows with it,
+ * and the time played beside it, as long as it gets. */
 static void test_games(const char *l)
 {
     char line[64];
-    fits(l, text_in(l, TEXT_PLAY), UI_FONT_VALUE_STRONG, 32);
+    int wider = width(UI_FONT_VALUE_STRONG, text_in(l, TEXT_PLAY)) - 32;
+    wider = wider < 0 ? 0 : wider;
+    CHECK(wider <= 32);
     fits(l, text_in(l, TEXT_GAMES), &gfx_font_inter_12_500, 150);
     fits(l, text_in(l, TEXT_STORE), &gfx_font_inter_12_500, 53);
     fits(l, shell_played_text(l, line, sizeof line, 9999 * 3600 + 59 * 60), &gfx_font_inter_12_500,
-         144);
+         144 - wider);
     CHECK(!shell_played_text(l, line, sizeof line, 0));
 }
 
@@ -812,6 +827,12 @@ static void test_fill(void)
     CHECK(!strcmp(text_devices("pl", out, sizeof out, 0), "0 urządzeń"));
     CHECK(!strcmp(text_size_mb("pl", out, sizeof out, 3, 5), "3,5 MB"));
     CHECK(!strcmp(text_size_mb("en", out, sizeof out, 3, 5), "3.5 MB"));
+
+    /* Russian counts 21 as one and 11 as many. */
+    CHECK(!strcmp(text_synced_days("ru", out, sizeof out, 21), "21 день назад"));
+    CHECK(!strcmp(text_synced_days("ru", out, sizeof out, 3), "3 дня назад"));
+    CHECK(!strcmp(text_synced_days("ru", out, sizeof out, 11), "11 дней назад"));
+    CHECK(!strcmp(text_size_mb("ru", out, sizeof out, 3, 5), "3,5 МБ"));
 }
 
 int main(void)

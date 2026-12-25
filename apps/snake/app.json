@@ -1,7 +1,7 @@
 {
   "id": "snake",
   "name": "Snake",
-  "names": {"pl": "Wąż"},
+  "names": {"pl": "Wąż", "ru": "Змейка"},
   "version": "1.2.0",
   "summary": "The classic, with a snake that glides",
   "icon": "snake.svg",

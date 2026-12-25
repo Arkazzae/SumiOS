@@ -24,5 +24,6 @@
   "collision": "File already exists",
   "transfer": "Transfer",
   "next": "Next",
-  "queue": "Queue"
+  "queue": "Queue",
+  "kb": "KB"
 }

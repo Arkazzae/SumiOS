@@ -51,7 +51,7 @@ bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
         /* Do not repeat a stuck key after a disconnect. */
         map->repeating = 0;
         map->held = 0;
-        map->chord = false;
+        map->chord = 0;
         return false;
     }
     if (!code)

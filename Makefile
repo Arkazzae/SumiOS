@@ -39,7 +39,7 @@ TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c))
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish xtensa_elf flash_layout ram_plan s3_flash apps_list portal_pack network app_memory release)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
-TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
+TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
@@ -126,6 +126,7 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(PYTHON) -B targets/s3/tests/test_known.py
 	$(PYTHON) -B targets/s3/tests/test_ramcheck.py
 	$(PYTHON) -B targets/s3/tests/test_resident.py
+	$(PYTHON) -B targets/s3/tests/test_summaries.py
 	$(PYTHON) -B targets/s3/tests/test_rom.py
 	$(PYTHON) -B targets/s3/tests/test_rom_radio.py
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/test_vendor_quiet.py
@@ -503,7 +504,7 @@ $(BUILD)/test_s3_svc_update: targets/s3/tests/test_svc_update.c targets/s3/svc/s
 # The Store with the installer, the library, the signed list and the file
 # system as on the board. Its card and its flash are in memory.
 $(BUILD)/svc_store/store_summaries.h: targets/s3/svc/summaries.py targets/s3/svc/summaries.json \
-                                      components/portal/text/en.json components/portal/text/pl.json
+                                      $(wildcard components/portal/text/*.json)
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $@
 S3_SVC_STORE := targets/s3/svc/app_store.c targets/s3/card/install.c targets/s3/card/apps.c targets/s3/update/official.c \
@@ -1396,10 +1397,15 @@ $(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi
 
 # Run the ADV driver and the shared keymap over a simulated GPIO bus.
 $(BUILD)/test_s3_keys: targets/s3/tests/test_keys.c components/system/src/keymap.c \
-                       targets/s3/keys.c targets/s3/keys.h targets/s3/clock.h components/board/src/key.h \
+                       targets/s3/keys.c targets/s3/keys.h targets/s3/layout.c targets/s3/layout.h targets/s3/clock.h components/board/src/key.h \
                        targets/s3/bus.c targets/s3/bus.h $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(wordlist 1,2,$^)
+
+# The word that shows over any picture for a moment.
+$(BUILD)/test_s3_badge: targets/s3/tests/test_badge.c targets/s3/badge.c targets/s3/badge.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
 
 # Draw the standalone carousel and the system launcher with the same host renderer.
 $(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.c \
