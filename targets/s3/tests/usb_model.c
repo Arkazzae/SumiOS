@@ -108,10 +108,19 @@ uint32_t otg_read(uint32_t address)
     return REG(off);
 }
 
+/* A reset of the whole controller, by its own register or by the clock's. */
+static void empty(void)
+{
+    bus.pops = 0;
+    REG(GINT) &= ~(16u | 128u);
+}
+
 void otg_write(uint32_t address, uint32_t value)
 {
     if (address < BASE || address >= BASE + 0x4000) {
         *pin(address) = value;
+        if (address == external[1] && value & (1u << 23))
+            empty();
         return;
     }
     unsigned off = address - BASE;
@@ -132,6 +141,10 @@ void otg_write(uint32_t address, uint32_t value)
     switch (off) {
     case RESET:
         REG(off) = ENABLE | (((value & 1) ? bus.stuck : bus.flush) ? value : 0);
+        if (value & 1)
+            empty();
+        if (value & 16 && bus.pops)
+            bus.invalid = true; /* The real one takes no SETUP after that. */
         if (value & 32) {
             unsigned n = (value >> 6) & 31;
             for (unsigned i = 0; i < 3; ++i)
@@ -189,9 +202,8 @@ void otg_write(uint32_t address, uint32_t value)
 void usb_model_event(uint32_t bits)
 {
     REG(GINT) |= bits;
+    /* What nobody has read stays in the receive FIFO, as on a real board. */
     if (bits & (1u << 12)) {
-        bus.pops = 0;
-        REG(GINT) &= ~16u;
         REG(IN0) = REG(IN0 + 32) = REG(OUT0) = 0;
         /* A stall is the driver's to end. */
         REG(IN0 + 64) &= STALL;
@@ -201,7 +213,8 @@ void usb_model_event(uint32_t bits)
 
 static void push(unsigned ep, bool setup, const uint8_t *data, unsigned size)
 {
-    if (bus.pops || size > 64 || !(REG(OUT0 + ep * 32) & ENABLE)) {
+    /* A SETUP needs no enabled endpoint. */
+    if (bus.pops || size > 64 || !(setup || REG(OUT0 + ep * 32) & ENABLE)) {
         bus.invalid = true;
         return;
     }

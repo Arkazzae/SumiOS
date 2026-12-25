@@ -20,6 +20,7 @@ enum {
     CLEAR_NAK = BIT(26), SET_NAK = BIT(27), DATA0 = BIT(28), STALL = BIT(21),
     ACTIVE = BIT(15), DISABLE = BIT(30), ONE_PACKET = BIT(19), COMPLETE = 1,
     DETACH = BIT(1), FLUSH_RX = BIT(4), FLUSH_TX = BIT(5),
+    WORDS = 128, /* The receive FIFO. */
 };
 #define ENABLE BIT(31)
 #define RESUME BIT(31)
@@ -49,6 +50,37 @@ static bool flush(unsigned direction, unsigned fifo)
         return false;
     otg_delay(1);
     return true;
+}
+
+/* Before the pull-up, when nothing can arrive. A flush of the receiver with a
+ * packet in it puts its pointers out of step for good: on a real board no
+ * SETUP ended after that, whatever the computer tried. So a bus reset does not
+ * flush the receiver, see drain(). */
+static bool fifos(void)
+{
+    /* Share the last 64 words between notifications and bulk IN. */
+    W(RX, WORDS);
+    W(TX0, WORDS | (64u << 16));
+    W(TX1, 192 | ((owner->receive ? 32u : 64u) << 16));
+    if (owner->receive)
+        W(TX2, 224 | (32u << 16));
+    return flush(FLUSH_TX, 16) && flush(FLUSH_RX, 0);
+}
+
+/* Reads and drops what came before a bus reset, or after one that is only
+ * noticed now. The computer asks again. Each entry takes a word or more. */
+static bool drain(void)
+{
+    for (unsigned i = 0; i < WORDS; ++i) {
+        if (!(R(STATUS) & DATA))
+            return true;
+        unsigned bytes = R(POP) >> 4 & 2047;
+        if (bytes > 64)
+            return false;
+        for (unsigned at = 0; at < bytes; at += 4)
+            (void)R(FIFO(0));
+    }
+    return false;
 }
 
 static void restore(uint32_t address, uint32_t mask, uint32_t saved)
@@ -134,6 +166,8 @@ bool otg_start(const otg_function_t *function)
     W(USB, BIT(30) | BIT(6) | (6u << 10)); /* Force device, FS PHY, TRDT. */
     W(CONTROL, DETACH);
     W(CONFIG, 3 | BIT(2)); /* 48 MHz full speed, reject nonempty OUT status. */
+    if (!fifos())
+        goto fail;
     W(MASK, EVENTS);
     W(STATUS, ~0u);
     return true;
@@ -159,13 +193,7 @@ static bool reset(void)
     memset(&ep, 0, sizeof ep);
     owner->reset();
     otg_address(0);
-    /* Share the last 64 words between notifications and bulk IN. */
-    W(RX, 128);
-    W(TX0, 128 | (64u << 16));
-    W(TX1, 192 | ((owner->receive ? 32u : 64u) << 16));
-    if (owner->receive)
-        W(TX2, 224 | (32u << 16));
-    if (!flush(FLUSH_TX, 16) || !flush(FLUSH_RX, 0))
+    if (!drain() || !flush(FLUSH_TX, 16))
         return false;
     W(IN(1), SET_NAK);
     W(IN(0), ACTIVE | SET_NAK);

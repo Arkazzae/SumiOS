@@ -5,7 +5,7 @@
 #include "../usb/otg.h"
 #include <string.h>
 
-static unsigned got, last;
+static unsigned got, last, asked;
 static uint8_t bytes[64];
 static usb_wire_t host;
 
@@ -13,6 +13,7 @@ static int setup(const uint8_t command[8], uint8_t reply[USB_CONTROL])
 {
     (void)command;
     (void)reply;
+    ++asked;
     return 0;
 }
 
@@ -66,6 +67,44 @@ static void in(unsigned size)
     otg_bulk_send(bytes, size);
     CHECK_EQ(usb_model_wire_in(&host, bytes), size);
     tick();
+}
+
+/* The computer has reset the bus and asked its first question before the next
+ * poll: a system that was busy for a quarter of a second. The question is lost,
+ * and the next ones are answered. */
+static void late(void)
+{
+    static const otg_function_t function = {setup, output, reset, suspend, receive};
+    uint8_t reply[64];
+    CHECK(otg_start(&function));
+    otg_connect(true);
+    usb_model_event(7u << 11);
+    usb_model_setup(0x80, 6, 0x100, 0, 8);
+    asked = got = 0;
+    tick();
+    CHECK_EQ(asked, 0);
+    CHECK_EQ(usb_model_take(0, reply), -1);
+    for (unsigned i = 0; i < 3; ++i) {
+        usb_model_event(3u << 12);
+        tick();
+        usb_model_setup(0, 5, 7, 0, 0);
+        tick();
+        CHECK_EQ(asked, i + 1);
+        CHECK_EQ(usb_model_take(0, reply), 0);
+        tick();
+    }
+    /* The same with a block of the computer's in the FIFO. */
+    CHECK(otg_bulk(true));
+    otg_bulk_listen();
+    CHECK(usb_model_bulk(bytes, 64));
+    usb_model_event(3u << 12);
+    tick();
+    CHECK_EQ(got, 0);
+    CHECK(otg_bulk(true));
+    host = (usb_wire_t){0};
+    out(31);
+    otg_release();
+    CHECK(usb_model_restored());
 }
 
 /* One clear, in each state and with either toggle in the other direction. */
@@ -162,5 +201,6 @@ int main(void)
     ends();
     otg_release();
     CHECK(usb_model_restored());
+    late();
     TEST_END();
 }

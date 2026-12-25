@@ -30,6 +30,11 @@ The board supplies [register access and delays](mmio.c). The driver saves
 the pin routing, selects the internal PHY and waits 25 ms before attaching.
 The [scheduler](../runtime.c) requests another poll after 1 ms while the
 port is active. Drawing and other cooperative tasks can delay that poll.
+When it comes too late, the computer has reset the bus and asked its first
+question already. The driver then reads the receive FIFO empty and drops
+what was in it, and the computer asks again. It must not flush that FIFO
+while a packet is in it: measured on a board with a delay of 260 ms, the
+controller took no request after that until its own reset.
 The [USB Portal](../net/README.md) uses the same controller with a separate
 [CDC-NCM function](ncm.c). Only one function can own the port at a time.
 
@@ -166,7 +171,8 @@ the card or the cable.
 [drive.c](../drive.c) lends the memory card to a computer and takes it back.
 The person at the device starts it from Settings. The computer cannot. It
 then sees every file on the card, also those the system hides from apps:
-accounts, the chat and the keys of the VPN. On a real board it has run from memory, not from flash.
+accounts, the chat and the keys of the VPN. It has run in the installed
+system on a real board, with macOS.
 
 The card has one owner at a time. From `blocks_lend(true)` to
 `blocks_lend(false)` every file call of the system ends as without a card
