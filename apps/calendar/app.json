@@ -1,7 +1,7 @@
 {
   "id": "calendar",
   "name": "Calendar",
-  "names": {"pl": "Kalendarz"},
+  "names": {"pl": "Kalendarz", "ru": "Календарь"},
   "version": "1.0.2",
   "summary": "Events typed in one line, kept as iCalendar files on the card",
   "icon": "icon.svg"

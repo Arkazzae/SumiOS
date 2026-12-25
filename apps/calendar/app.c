@@ -434,11 +434,15 @@ static void short_date(const cal_t *c, int32_t day, char *out, size_t size)
                   say((text_t)(TEXT_SHORT_MONTH_1 + m - 1)));
 }
 
+/* An interval of 1 has a text of its own: in Russian the form for 1 also counts 21. */
 static void repeat_text(int freq, int interval, char *out, size_t size)
 {
+    static const text_t each[] = {TEXT_EACH_DAY, TEXT_EACH_WEEK, TEXT_EACH_MONTH, TEXT_EACH_YEAR};
     const char *l = os_language();
     *out = 0;
-    if (freq == DAILY)
+    if (freq != ONCE && interval == 1)
+        snprintf(out, size, "%s", say(each[freq - DAILY]));
+    else if (freq == DAILY)
         text_every_day(l, out, size, interval);
     else if (freq == WEEKLY)
         text_every_week(l, out, size, interval);
@@ -2117,7 +2121,7 @@ static void choices(gfx_surface_t *s, int y, bool yes)
 static void draw_details(cal_t *c, gfx_surface_t *s)
 {
     const cal_event_t *e = &c->opened;
-    char line[96], day[48];
+    char line[96], day[64];
     gfx_clear(s, ink(white).value);
     round_rect(s, 12, 14, 11, 11, 3, palette[e->colour]);
     int y = wrap(s, c->title, 25) + 21;
@@ -2252,11 +2256,13 @@ static void draw_bottom(cal_t *c, gfx_surface_t *s)
             circle(s, x, 115, 7.5f, palette[i]);
         }
     }
+    int w = width_of(say(TEXT_SAVE), OS_FONT_14_BOLD) + 6;
+    w = w < 70 ? 70 : w;
     if (c->focus == SAVE_BUTTON)
-        ring(s, 158, 101, 70, 27);
-    round_rect(s, 158, 101, 70, 27, 9, colour);
-    text(s, 193, 119, say(c->saving ? TEXT_SAVING : TEXT_SAVE), OS_FONT_14_BOLD,
-         colour == line_grey ? grey : ink_on(c->colour), GFX_CENTER, 66);
+        ring(s, 228 - w, 101, w, 27);
+    round_rect(s, 228 - (float)w, 101, (float)w, 27, 9, colour);
+    text(s, 228 - w / 2, 119, say(c->saving ? TEXT_SAVING : TEXT_SAVE), OS_FONT_14_BOLD,
+         colour == line_grey ? grey : ink_on(c->colour), GFX_CENTER, w - 4);
 }
 
 static void draw_add(cal_t *c, gfx_surface_t *s)
