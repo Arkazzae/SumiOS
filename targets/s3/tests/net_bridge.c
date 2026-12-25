@@ -454,6 +454,33 @@ static void stop(void)
         assert(!((uint8_t *)&memory)[i]);
 }
 
+/* A host that chose the interface without data has 30 seconds to come back. One that reset the bus
+ * has left. */
+static void leave(void)
+{
+    open_link();
+    control(1, 11, 0, 1);
+    now += 29000;
+    pump();
+    assert(s3_portal()->state == USB_LISTEN);
+    control(1, 11, 1, 1);
+    pump();
+    control(1, 11, 0, 1);
+    now += 29000;
+    pump();
+    assert(s3_portal()->state == USB_LISTEN);
+    now += 1001;
+    pump();
+    assert(s3_portal()->state == USB_FAILED);
+    stop();
+    open_link();
+    control(1, 11, 0, 1);
+    usb_model_event(1 << 12);
+    pump();
+    assert(s3_portal()->state == USB_FAILED);
+    stop();
+}
+
 int main(int argc, char **argv)
 {
     if (argc > 1)
@@ -566,6 +593,10 @@ int main(int argc, char **argv)
             continue;
         } else if (size == 2009) {
             wall = INT64_MIN;
+        } else if (size == 2010) {
+            stop(); /* Two hosts that leave the link, and one that stays. */
+            leave();
+            open_link();
         } else if (size == 2000) {
             /* The owner copied two files for Docker there, on a computer. */
             volume_private = true;

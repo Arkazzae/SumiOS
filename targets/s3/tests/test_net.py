@@ -125,6 +125,11 @@ class Cable:
         self.streams.clear()
         self.meet(self.command(2002)[0])
 
+    def leave(self):
+        """Two hosts leave the link, as net_bridge checks, and the last frame is for the next one."""
+        self.streams.clear()
+        self.meet(self.command(2010)[-1])
+
     def close(self):
         self.p.stdin.close()
         self.p.stdout.close()
@@ -336,6 +341,12 @@ class Portal(unittest.TestCase):
         self.assertIn("HttpOnly; SameSite=Strict", answer.getheader("Set-Cookie"))
         self.cookie = f"Cookie: sumi={token}\r\n"
         self.auth = f"Authorization: Bearer {token}\r\n"
+
+    def test_host_leaves(self):
+        """After a host that left the link, and one that reset the bus, the Portal opens again."""
+        self.w.leave()
+        self.login()
+        self.assertEqual(self.w.request("/api/settings", headers=self.auth).status, 200)
 
     def test_addressing(self):
         w = self.w
