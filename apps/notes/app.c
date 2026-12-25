@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "sumios.h"
+#include "../common/russian.h"
 #include "text.h"
 
 static const text_t months[] = {
@@ -33,7 +34,7 @@ enum {
     ROW_BYTES = 200,
     POOL = 28 * 1024, /* Names and dates of the list. */
     NOTES_MAX = 1024,
-    PREVIEW = 64,
+    PREVIEW = 100, /* A row of Cyrillic takes two bytes a letter. */
     CHUNK = 4096, /* Bytes read or written per frame. */
     SCAN = 32,    /* Folder entries read per frame. */
     SAVE_AFTER = 2000000,
@@ -104,7 +105,7 @@ typedef struct {
     uint8_t notice, shown_strip, repairs;
     int64_t edited, retry_at, key_at, notice_until;
     int16_t title_width;
-    char date[20];
+    char date[32];
     uint8_t ascii[2][95]; /* Widths of the printable ASCII characters, title and text. */
     union {
         list_t list;
@@ -957,7 +958,7 @@ static void start_list(notes_t *n)
     n->full = true;
     n->read_only = n->cut_short = false;
     n->problem = OS_OK;
-    os_typing(false);
+    list_typing();
 }
 
 /* The folder is read, or could not be. The picture changes only with the reason. */
@@ -1028,6 +1029,8 @@ static void read_preview(list_t *l, int row, int i)
             p++;
         if (p < end) {
             size_t n = end - p < PREVIEW - 1 ? end - p : PREVIEW - 1;
+            while (n < end - p && n && (head[p + n] & 0xC0) == 0x80)
+                n--;
             memcpy(out, head + p, n);
             out[n] = 0;
             return;
@@ -1083,6 +1086,7 @@ static void list_key(notes_t *n, const os_key_t *key, const char typed[3], size_
         if (key->code == OS_KEY_ENTER && l->yes)
             delete_selected(n);
         l->confirm = false;
+        list_typing();
         return;
     }
     if (l->state != READY)
@@ -1094,6 +1098,7 @@ static void list_key(notes_t *n, const os_key_t *key, const char typed[3], size_
     else if (key->code == OS_KEY_BACKSPACE && l->count && key->kind == OS_PRESS) {
         l->confirm = true;
         l->yes = false;
+        os_typing(false);
     } else if (key->code == OS_KEY_ENTER && l->count && key->kind == OS_PRESS) {
         char name[OS_NAME_MAX + 1];
         snprintf(name, sizeof name, "%s", name_of(l, l->selected));
@@ -1212,6 +1217,10 @@ static void edit_key(notes_t *n, const os_key_t *key, const char typed[3], size_
 static bool key(void *app, const os_key_t *key, int64_t now)
 {
     notes_t *n = app;
+    os_key_t meant = *key;
+    if (n->screen == LIST && !n->list.confirm)
+        meant = list_key_of(key);
+    key = &meant;
     char typed[3];
     size_t size = os_key_text(key, typed);
     if (key->kind == OS_RELEASE)
@@ -1241,7 +1250,7 @@ static void strip(const notes_t *n, gfx_surface_t *s)
 /* The date next to the title. True when it changed, and with it the room for the title. */
 static bool set_date(notes_t *n)
 {
-    char date[20] = "", day[16];
+    char date[sizeof n->date] = "", day[20];
     uint32_t seconds = n->changed ? n->changed : clock_seconds();
     if (seconds) {
         day_month(seconds, day, sizeof day, this_year());
@@ -1444,7 +1453,7 @@ static void draw_row(const list_t *l, gfx_surface_t *s, int row)
 static void draw_list(notes_t *n, gfx_surface_t *s)
 {
     list_t *l = &n->list;
-    char count[32] = "";
+    char count[40] = "";
     unsigned total = (unsigned)l->count + l->hidden;
     bool drew = n->full || strip_id(n) != n->shown_strip;
     if (l->hidden)
