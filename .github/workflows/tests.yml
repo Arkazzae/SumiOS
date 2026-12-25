@@ -12,6 +12,7 @@ permissions:
 jobs:
   host:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       # wpa_supplicant's sources, which `make test` fetches where they are missing.
