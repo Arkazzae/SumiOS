@@ -284,6 +284,11 @@ bool ncm_online(void)
     return n && n->active && !n->asleep;
 }
 
+bool ncm_attached(void)
+{
+    return n && n->configured && !n->asleep;
+}
+
 bool ncm_step(void)
 {
     if (!n || !otg_poll())

@@ -154,13 +154,17 @@ static bool work(uint32_t now, int battery, bool app)
         return true;
     }
     if (!ncm_online()) {
-        if (view.state == USB_LISTEN || now - since >= 30000) {
+        /* Linux cdc_ncm briefly selects data altsetting 0 while it reads
+         * the NCM parameters before selecting 1 again. Only a host that no
+         * longer owns the interface, or a start that has timed out, fails. */
+        if ((view.state == USB_LISTEN && !ncm_attached()) || now - since >= 30000) {
             fail();
             return true;
         }
         net->eager = false;
         return false;
     }
+    since = now;
     s3_portal_view_t before;
     memcpy(&before, &view, sizeof view);
     if (view.state == USB_START) {
