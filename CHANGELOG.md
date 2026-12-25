@@ -2,6 +2,17 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
+## 0.1.0-alpha.8 (2026-12-25)
+
+The Store is on the Cardputer. To come from alpha.7 with your settings, put the update file on the card.
+
+### Added
+
+- Store: the project's apps over Wi-Fi, those with an update first. Install, update or remove one, or take all updates of a page at once.
+- With a card in, an app from the Store goes to the card and is copied to flash. Without one it goes straight to flash.
+- `Esc` stops a download, and the version you had stays.
+- The Store of the USB Portal installs and updates apps too, through the computer's internet.
+
 ## 0.1.0-alpha.7 (2026-12-24)
 
 SumiOS for the M5Stack Cardputer ADV, in English and Polish, with 32 apps that open from the device's own memory. Installing replaces everything on the device, so save a backup first with the installer. The microSD card is left alone. Wi-Fi and Bluetooth use Espressif's closed drivers, everything else is open source.

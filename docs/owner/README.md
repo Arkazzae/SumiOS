@@ -8,7 +8,7 @@ SumiOS is a system for the M5Stack Cardputer ADV. It is not ready for daily use:
 
 | Where it has run | What |
 | --- | --- |
-| On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, starting, the home screen and Settings, the keys, apps and their sound, the [USB Portal](usb.md#files-from-a-browser) on a Mac, the clock over a restart, [Wi-Fi](wifi.md) with a WPA2 password, the time from the internet, Weather, [Bluetooth](bluetooth.md) as a keyboard for a Mac |
+| On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, starting, the home screen and Settings, the keys, apps and their sound, the [USB Portal](usb.md#files-from-a-browser) on a Mac, the clock over a restart, [Wi-Fi](wifi.md) with a WPA2 password, the time from the internet, Weather, the [Store](apps.md#the-store) with a card in, [Bluetooth](bluetooth.md) as a keyboard for a Mac |
 | On a Cardputer ADV, started over USB into memory, with the installed system left alone | Reading the battery and the motion sensor, detecting the memory card, the card as a [USB drive](usb.md#usb-drive) on a Mac |
 | Only in tests on a computer or an emulator | Restoring a backup, the microphone, the infrared light, the USB keyboard and mouse, updates, Wi-Fi in open and WPA3 networks, the other apps that use it, Bluetooth with other devices and as a mouse |
 | Not there yet | System updates and the Portal over Wi-Fi |
