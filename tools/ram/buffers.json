@@ -63,7 +63,7 @@
     {"name": "card-update", "owner": "runtime.c", "size": 3104, "align": 8, "when": ["install"], "dma": false,
      "symbols": ["runtime.o:.bss.update"],
      "why": "used only from card_update_begin to card_stop (runtime.c:341, 406, 418)"},
-    {"name": "home-shell", "owner": "home.c", "size": 2464, "align": 8, "when": ["always"], "dma": false,
+    {"name": "home-shell", "owner": "home.c", "size": 2488, "align": 8, "when": ["always"], "dma": false,
      "symbols": ["home.o:.bss.shell"],
      "why": "the whole shell state persists (home.c:16)"},
     {"name": "svc-ip", "owner": "svc/net.c", "size": 2352, "align": 8, "when": ["always"], "dma": false,
