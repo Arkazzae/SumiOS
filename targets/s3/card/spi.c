@@ -14,12 +14,20 @@
 #define RESET_ENABLE REG(0x600c0020u)
 #define SPI(off) REG(0x60025000u + (off))
 #define WORD(i) SPI(0x98u + 4u * (i))
+/* The 40 MHz crystal over `pre` times `n`, high for half of it. */
+#define DIVIDED(pre, n) (((pre) - 1u) << 18 | ((n) - 1u) << 12 | ((n) / 2u - 1u) << 6 | ((n) - 1u))
 
 enum {
     CS = PIN_CARD_SELECT, MOSI = PIN_CARD_OUT, MISO = PIN_CARD_IN, SCK = PIN_CARD_CLOCK,
     GPIO_OUT = 256, GPIO_OE = BIT(10), FUNCTION = BIT(12) | (2u << 10),
     SPI3_CLOCK = 66, SPI3_Q, SPI3_D, SPI3 = BIT(16), UPDATE = BIT(23), START = BIT(24)
 };
+
+/* A card takes 100 to 400 kHz until it is ready. `pre` has 4 bits and `n` has 6: a larger number
+ * is cut off without a word, and the clock is too fast for some cards. */
+enum { START_PRE = 5, START_N = 20 };
+_Static_assert(START_PRE <= 16 && START_N <= 64, "the dividers fit their fields");
+_Static_assert(40000 / (START_PRE * START_N) == 400, "a card starts at 400 kHz");
 
 void card_spi_select(bool active)
 {
@@ -37,7 +45,7 @@ void card_spi_start(void)
     RESET_ENABLE &= ~SPI3;
     SPI(0xe8) = 3; /* XTAL, clock enabled */
     SPI(0x08) = 0;
-    SPI(0x0c) = (4u << 18) | (19u << 12) | (9u << 6) | 19u; /* 40 MHz / 5 / 20 = 400 kHz */
+    SPI(0x0c) = DIVIDED(START_PRE, START_N);
     SPI(0x10) = BIT(28) | BIT(27) | BIT(0); /* Full duplex */
     SPI(0x20) = 0x3f;
     GPIO(0x34) = BIT(MISO - 32);
@@ -53,7 +61,7 @@ void card_spi_start(void)
 
 void card_spi_fast(void)
 {
-    SPI(0x0c) = (1u << 12) | 1; /* 20 MHz */
+    SPI(0x0c) = DIVIDED(1, 2); /* 20 MHz */
 }
 
 static uint32_t cycles(void)
