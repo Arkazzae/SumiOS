@@ -28,7 +28,8 @@ static const gfx_font_t *day_font(const char *day)
     for (size_t i = 0; i < sizeof fonts / sizeof *fonts; i++)
         if (gfx_text_width(fonts[i], day, strlen(day), 0) <= 92)
             return fonts[i];
-    return UI_FONT_ROW_FOCUS;
+    return gfx_text_width(UI_FONT_ROW_FOCUS, day, strlen(day), 0) <= 96 ? UI_FONT_ROW_FOCUS
+                                                                        : UI_FONT_VALUE_STRONG;
 }
 
 void home_hands(gfx_surface_t *s, const ui_home_t *home, const ui_face_t *f)

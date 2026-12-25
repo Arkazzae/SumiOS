@@ -516,8 +516,10 @@ static void fit(const char *l, int i)
         fits(l, s, UI_FONT_STATUS, 172);
         fits(l, s, UI_FONT_ROW_FOCUS, 173 - width(UI_FONT_VALUE, text_in(l, TEXT_APP)));
         break;
-    case DAY: /* Right of the widest hour and minute of the Big look. */
-        fits(l, s, UI_FONT_APP, 228 - 8 - big_edge());
+    case DAY: /* Right of the widest hour and minute of the Big look, and in the Hands look. Both
+                 take a smaller font for a long name. */
+        fits(l, s, UI_FONT_ROW_FOCUS, 228 - 8 - big_edge());
+        fits(l, s, UI_FONT_VALUE_STRONG, 96);
         break;
     case CARD: /* The narrowest is the strip with keys. */
         fits(l, s, UI_FONT_VALUE, 98);
@@ -686,16 +688,18 @@ static void test_drive(const char *l)
     CHECK(dialog_lines(text_in(l, TEXT_DRIVE_ASK), text_in(l, TEXT_DRIVE_ASK_BODY)) <= 2);
 }
 
-/* The Games screen, in components/ui/src/games.c: the word on the button and the time played
- * beside it, as long as it gets. */
+/* The Games screen, in components/ui/src/games.c: the word on the button, which grows with it,
+ * and the time played beside it, as long as it gets. */
 static void test_games(const char *l)
 {
     char line[64];
-    fits(l, text_in(l, TEXT_PLAY), UI_FONT_VALUE_STRONG, 32);
+    int wider = width(UI_FONT_VALUE_STRONG, text_in(l, TEXT_PLAY)) - 32;
+    wider = wider < 0 ? 0 : wider;
+    CHECK(wider <= 32);
     fits(l, text_in(l, TEXT_GAMES), &gfx_font_inter_12_500, 150);
     fits(l, text_in(l, TEXT_STORE), &gfx_font_inter_12_500, 53);
     fits(l, shell_played_text(l, line, sizeof line, 9999 * 3600 + 59 * 60), &gfx_font_inter_12_500,
-         144);
+         144 - wider);
     CHECK(!shell_played_text(l, line, sizeof line, 0));
 }
 

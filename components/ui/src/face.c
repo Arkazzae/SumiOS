@@ -73,7 +73,8 @@ static void big(gfx_surface_t *s, const ui_home_t *home, const ui_face_t *f)
     int edge = max(digits(s, 11, 65, ui_hour(f->hour, f->twelve), false, UI_FOCUS),
                    digits(s, 11, 131, f->minute, true, UI_SECONDARY));
     int width = RIGHT - edge - GAP;
-    gfx_style_t day = ui_style(UI_FONT_APP, UI_FOCUS, GFX_RIGHT);
+    bool small = gfx_text_width(UI_FONT_APP, f->day, strlen(f->day), 0) > width;
+    gfx_style_t day = ui_style(small ? UI_FONT_ROW_FOCUS : UI_FONT_APP, UI_FOCUS, GFX_RIGHT);
     gfx_style_t date = ui_style(UI_FONT_VALUE, UI_STATUS, GFX_RIGHT);
     label(s, RIGHT, 110, f->day, width, &day);
     label(s, RIGHT, 129, f->day_month, width, &date);
