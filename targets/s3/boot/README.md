@@ -260,9 +260,9 @@ the ROM banner and ordered UART0 output.
 | card.raw, only with `--apps` | Signed test file | Verify the file, reject a changed byte, recover from removal, keep every app and every byte of flash |
 | transfer.raw, only with `--apps` | USB requests and Level missing from flash | Decline, accept, install, check all flash bytes outside the settings and launch after reboot |
 | bad-app.raw, only with `--apps` | One bit changed in the final QR package byte | The launch is refused, QR leaves the list and the home frame matches |
-| changed-app.raw, only with `--apps` | Same change with recomputed CRC | The same: the CRC decides nothing |
+| changed-app.raw, only with `--apps` | Same change with recomputed CRC | The launch is refused too, but QR stays in the list: nothing says that it is damaged |
 | mapped-error.raw and mapped-tail.raw, only with `--apps` | First or last byte of mapped firmware changed | Rescue starts |
-| changed-level.raw, only with `--apps` | Last Level byte changed with recomputed CRC | QR runs, Level is refused and leaves the list |
+| changed-level.raw, only with `--apps` | Last Level byte changed with recomputed CRC | QR runs, Level is refused and stays in the list |
 | fallback.raw | One bit changed in primary data | Rescue reaches the RAM desktop and leaves a writable disk byte-for-byte unchanged |
 | trial.raw | Two software resets, the second after a watchdog interrupt | Confirmed primary restarts, then the unconfirmed primary is skipped and rescue starts |
 | stops.raw | A [confirmed primary that resets itself](stops_test.c) on every start | Three starts, then the loader's `S3:stopped three times` and the rescue with its message |

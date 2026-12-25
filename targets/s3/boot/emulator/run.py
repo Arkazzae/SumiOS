@@ -107,18 +107,19 @@ def catalog(apps):
     return [] if apps is None else [f"@apps {len(apps)}"]
 
 
-def desktop(apps=None, refused=False, level_refused=False):
+def desktop(apps=None, refused=None, level=None):
+    """`refused` and `level`: what the board says of QR or Level when it does not open."""
     crcs = frame_crcs(apps is not None)
     markers = ["S3:primary", "@desktop", *catalog(apps)]
     if apps is not None:
-        markers.append("@qr-refused" if refused else "@qr-mapped")
+        markers.append(refused or "@qr-mapped")
     if refused:
         crcs = [crcs[0], *crcs[12:15]]
-    if level_refused:
+    if level:
         crcs = crcs[:13]
     markers.extend(f"@frame {crc:08x}" for crc in crcs)
-    if level_refused:
-        markers.append("@level-refused")
+    if level:
+        markers.append(level)
     elif apps is not None and not refused:
         markers.extend(("@qr-reopened 100", "@level-reopened 100"))
     return [*markers, "@desktop-ok"]
@@ -587,10 +588,11 @@ def main():
         usb_install(qemu, directory, apps, startup)
         card_apps(qemu, directory)
         # A changed package still counts as an app. The gate refuses it when
-        # it opens, whether its CRC was repaired or not.
-        boot(qemu, directory, "changed-level.raw", desktop(apps, level_refused=True))
-        for name in ("changed-app", "bad-app"):
-            boot(qemu, directory, f"{name}.raw", desktop(apps, refused=True))
+        # it opens, whether its CRC was repaired or not. Only with a wrong CRC
+        # is it surely damaged, and then it goes.
+        boot(qemu, directory, "changed-level.raw", desktop(apps, level="@level-kept"))
+        boot(qemu, directory, "changed-app.raw", desktop(apps, refused="@qr-kept"))
+        boot(qemu, directory, "bad-app.raw", desktop(apps, refused="@qr-refused"))
     rescue = FRAMES.with_name("rescue.rgb565").read_bytes()
     if len(rescue) != FRAME_SIZE or rescue == flash:
         raise ValueError("Invalid rescue launcher reference")

@@ -58,12 +58,16 @@ void probe(void)
 #ifdef S3_BOOT_APPS
     s3_library_start(emit);
     if (!launch(&d, "qr")) {
-        /* Refused, and as an official app with other bytes taken away. */
-        if (d.view != HOME || d.refused != S3_APPS_FOREIGN || s3_apps_find("qr") >= 0) {
+        if (d.view != HOME || d.refused != S3_APPS_FOREIGN) {
             emit("!unexpected-launch\n");
             return;
         }
-        emit("@qr-refused\n");
+        /* Damaged bytes are taken away. A whole package that nothing here
+         * knows stays, but never opens. */
+        bool gone = s3_apps_find("qr") < 0;
+        emit(gone ? "@qr-refused\n" : "@qr-kept\n");
+        if (!gone)
+            s3_select(&d, START);
         render(&d, 0);
         if (!frame_crc(&d))
             return;
@@ -90,9 +94,9 @@ void probe(void)
     for (unsigned step = 0; step < FRAME_COUNT; ++step) {
 #ifdef S3_BOOT_APPS
         bool open = exercise(&d, step);
-        if (step == 13 && !open && d.view == HOME && d.refused == S3_APPS_FOREIGN &&
-            s3_apps_find("level") < 0) {
-            emit("@level-refused\n@desktop-ok\n");
+        if (step == 13 && !open && d.view == HOME && d.refused == S3_APPS_FOREIGN) {
+            emit(s3_apps_find("level") < 0 ? "@level-refused\n" : "@level-kept\n");
+            emit("@desktop-ok\n");
             return;
         }
         if (!open) {
