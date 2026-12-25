@@ -91,7 +91,8 @@ extern const backdrop_t radio_grey;
 extern const uint16_t radio_letters[LETTERS];
 extern const char radio_starting[]; /* The starting list, the same bytes as stations.m3u. */
 
-/* The cover of a station by its name, ignoring case, spaces and the marks of Polish letters. */
+/* The cover of a station by its name, ignoring case, spaces, the marks of Polish letters and the
+ * dots of ё. */
 uint8_t radio_look(const char *title);
 
 /* Takes in the next `size` bytes of the file, into a list that starts as zeros. Returns false
