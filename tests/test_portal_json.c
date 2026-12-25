@@ -408,6 +408,7 @@ static void settings(void)
     CHECK(!READ("{\"version\":1,\"wifi\":false}"));
     CHECK(!READ("{\"version\":1,\"done\":true}"));
     CHECK(!READ("{\"version\":1,\"language\":\"xx\"}"));
+    CHECK(!READ("{\"version\":1,\"language\":1}"));
     CHECK(!READ("{\"version\":1,\"automatic\":1}"));
     CHECK(!READ("{\"version\":1,\"face\":{}}"));
     CHECK(READ("{\"version\":2,\"volume\":0,\"language\":\"pl\",\"always_on\":true}"));
@@ -419,6 +420,16 @@ static void settings(void)
     size_t n = portal_settings_json(out, sizeof out, &p, test_city);
     CHECK(n && valid(out, n, last) && !strcmp(last, "Warszawa"));
     CHECK(!portal_settings_json(out, 10, &p, test_city));
+    /* Every language is read and written back. */
+    for (int i = 0; i < PORTAL_LANGUAGES; i++) {
+        char text[64];
+        snprintf(text, sizeof text, "{\"version\":1,\"language\":\"%s\"}", portal_languages[i]);
+        CHECK(portal_language(portal_languages[i]) == i && READ(text) && (int)p.value[PS_LANGUAGE] == i);
+        CHECK(portal_settings_json(out, sizeof out, &p, test_city));
+        snprintf(text, sizeof text, "\"language\":\"%s\"", portal_languages[i]);
+        CHECK(strstr(out, text));
+    }
+    CHECK(portal_language("xx") == -1);
     /* Only what the device has. */
     p = (portal_settings_t){.value = {7, 0, 8, 9}, .lacks = ~0u << PS_VOLUME, .accounts = true};
     n = portal_settings_json(out, sizeof out, &p, test_city);

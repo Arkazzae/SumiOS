@@ -1,31 +1,49 @@
-// The device chooses the language. Both dictionaries ship in this module.
-import { PL, EN } from '../text/load.mjs'
-export { PL, EN }
+// The device chooses the language. This module ships with the English texts, which stand in for a
+// missing one, and setLanguage() fetches the others.
+import { EN, LANGUAGES } from '../text/load.mjs'
+export { EN, LANGUAGES }
 
-let lang = 'pl'
+let lang = 'en', texts = EN
 export const language = () => lang
-export function setLanguage(l) {
-  lang = l === 'en' ? 'en' : 'pl'
-  document.documentElement.lang = lang
+export const locale = () => LANGUAGES[lang].locale
+
+async function fetchTexts(l) {
+  for (let left = 3; ; left--) {
+    try {
+      const res = await fetch(`/text/${l}.json`)
+      if (res.ok) return await res.json()
+    } catch {}
+    if (left === 1) return null
+    await new Promise(done => setTimeout(done, 300))
+  }
 }
-export const locale = () => (lang === 'en' ? 'en-GB' : 'pl-PL')
-// Searches in all the desktop apps accept input without Polish accents.
-export const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '')
+
+// Tests in Node give the texts themselves.
+export async function setLanguage(l, given) {
+  const known = Object.hasOwn(LANGUAGES, l) && l !== 'en'
+  const got = known ? given ?? await fetchTexts(l) : null
+  lang = got ? l : 'en'
+  texts = got ?? EN
+}
+
+// Searches in all the desktop apps ignore case and accents, so ё is е. й is a letter of its own.
+export const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD')
+  .replace(/(и\u0306)|\p{M}/gu, '$1').normalize('NFC')
 
 // Names and account hints of the apps that bring their own Portal window, by language. An app
 // never takes a key the dictionaries already have.
 const apps = new Map()
 export function nameApp(id, { name, names = {}, help = {} }) {
   const keys = [id, 'net_' + id]
-  if (keys.some(key => Object.hasOwn(PL, key) || Object.hasOwn(EN, key))) return false
-  apps.set(id, { en: names.en || name, pl: names.pl || name })
-  apps.set('net_' + id, { en: help.en || help.pl || '', pl: help.pl || help.en || '' })
+  if (keys.some(key => Object.hasOwn(EN, key))) return false
+  apps.set(id, l => names[l] || names.en || name)
+  apps.set('net_' + id, l => help[l] || help.en || Object.values(help).find(Boolean) || '')
   return true
 }
 
 export function t(key, vars = {}) {
-  if (apps.has(key)) return apps.get(key)[lang]
-  let s = (lang === 'en' ? EN : PL)[key] ?? PL[key] ?? key
+  if (apps.has(key)) return apps.get(key)(lang)
+  let s = texts[key] ?? EN[key] ?? key
   if (typeof s === 'object' && !Array.isArray(s) && 'n' in vars)
     s = s[new Intl.PluralRules(locale()).select(vars.n)] ?? s.other
   if (typeof s !== 'string') return s
@@ -36,13 +54,13 @@ export function t(key, vars = {}) {
 export function errorText(e) {
   if (e.word === 'path' && e.status === 403) return t('e_path403')
   const key = 'e_' + e.word
-  return (lang === 'en' ? EN : PL)[key] ? t(key) : t('e_other', { word: e.word })
+  return EN[key] ? t(key) : t('e_other', { word: e.word })
 }
 
 // --- Numbers and times ---
 
 export function size(bytes) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const units = t('sizeUnits')
   let i = 0, n = bytes
   while (n >= 1024 && i < units.length - 1) {
     n /= 1024
