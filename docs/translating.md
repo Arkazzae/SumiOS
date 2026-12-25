@@ -47,7 +47,7 @@ A text that depends on a number has a form for each case, named with `_one`, `_f
 
 `{{count}}` is the number. A form may leave it out, as in "One song". The tests say which forms your language needs and give numbers for each.
 
-A number that can be a fraction is written `{{count, fraction}}`. A fraction takes the form `other`, so Polish has four forms there: `"hours_other": "{{count, fraction}} godziny"` is for "1,5 godziny". Languages in Latin script used in Europe are known. For another one the rule goes into `RULES` in [`tools/text/make.py`](../tools/text/make.py).
+A number that can be a fraction is written `{{count, fraction}}`. A fraction takes the form `other`, so Polish has four forms there: `"hours_other": "{{count, fraction}} godziny"` is for "1,5 godziny". Languages in Latin script used in Europe are known, and Russian, Ukrainian and Belarusian. For another one the rule goes into `RULES` in [`tools/text/make.py`](../tools/text/make.py).
 
 ## What the checks say
 
@@ -62,5 +62,5 @@ A number that can be a fraction is written `{{count, fraction}}`. A fraction tak
 
 ## What is not automatic
 
-- The fonts cover Latin script: Western and Central Europe, Turkish, Romanian and the Baltic languages. Greek, Cyrillic and others need new fonts first.
+- The fonts cover Latin script (Western and Central Europe, Turkish, Romanian and the Baltic languages) and the Cyrillic of Russian, Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian. Greek and others need new fonts first.
 - Search ignores case and the marks of Polish letters only, so `zolty` finds `Żółty`. Marks of other languages have to be typed. The rule is in [`components/shell/src/find.c`](../components/shell/src/find.c).

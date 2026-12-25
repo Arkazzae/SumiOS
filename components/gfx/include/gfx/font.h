@@ -35,5 +35,5 @@ struct gfx_font {
 };
 
 /* The characters of every text font: ASCII, Latin-1, Latin Extended-A, the Romanian letters with a
- * comma below, and common punctuation. They share one table. */
+ * comma below, Cyrillic, and common punctuation. They share one table. */
 extern const gfx_range_t gfx_latin_ranges[];

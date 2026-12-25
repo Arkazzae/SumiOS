@@ -19,7 +19,8 @@ extern const gfx_font_t gfx_font_inter_19_700;
 extern const gfx_font_t gfx_font_clock_44;
 extern const gfx_font_t gfx_font_clock_62;
 
-/* Atkinson Hyperlegible Mono 500 at 13 px for the terminal, 8 px per character. */
+/* Atkinson Hyperlegible Mono 500 at 13 px for the terminal, 8 px per character, with the Cyrillic
+ * of JetBrains Mono. */
 extern const gfx_font_t gfx_font_mono_13;
 
 /* Inter 600 at 29 px with the lower case letters of every language the fonts cover, for the time
