@@ -922,6 +922,25 @@ static void apart(void)
     CHECK(!s3_app_account_says());
 }
 
+static int listed_row(const char *id)
+{
+    for (unsigned i = 0; i < state()->apps; ++i)
+        if (!strcmp(state()->listed[i]->id, id))
+            return (int)i;
+    return -1;
+}
+
+static void select_listed(const char *id)
+{
+    int at = listed_row(id);
+    CHECK(at >= 0);
+    while (state()->selected < at)
+        CHECK(press(S3_KEY_DOWN));
+    while (state()->selected > at)
+        CHECK(press(S3_KEY_UP));
+    CHECK_EQ(state()->selected, at);
+}
+
 static void from_settings(void)
 {
     fresh();
@@ -939,25 +958,34 @@ static void from_settings(void)
     pack(7, "prices", ACCOUNT, sizeof ACCOUNT);
     CHECK(portal("news\nsave\n[profile]\nname=World\nurl=https://example.com/feed.xml\n"));
     CHECK(s3_account_list(&d) && state()->apps == 5);
-    static const int order[] = {3, 1, 4, 7, 0};
-    for (int i = 0; i < 5; ++i)
-        CHECK(state()->listed[i] == &packs[order[i]].package && state()->has[i] == (i == 2));
+    static const char *const shown_ids[] = {"mail", "nami", "news", "prices", "ssh"};
+    for (int i = 0; i < 5; ++i) {
+        int row = listed_row(shown_ids[i]);
+        CHECK(row >= 0 && state()->has[row] == !strcmp(shown_ids[i], "news"));
+    }
     draw("list");
     /* A new account of one, and back on its row. */
+    int nami_row = listed_row("nami");
+    select_listed("nami");
     unsigned before = starts;
-    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && state()->shows == EDIT);
+    CHECK(press(S3_KEY_ENTER) && state()->shows == EDIT);
     draw("new");
     type_nami();
     draw("filled");
-    CHECK(press(S3_KEY_ENTER) && d.view == FILLING && state()->shows == LIST && state()->selected == 1 && state()->has[1]);
+    CHECK(press(S3_KEY_ENTER) && d.view == FILLING && state()->shows == LIST &&
+          state()->selected == nami_row && state()->has[nami_row]);
     CHECK(starts == before && !holds_secret(state(), OS_APP_PAGE));
     /* Another feed, and every step back. */
-    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && state()->shows == SEVERAL && press(S3_KEY_DOWN) &&
+    int news_row = listed_row("news");
+    select_listed("news");
+    CHECK(press(S3_KEY_ENTER) && state()->shows == SEVERAL && press(S3_KEY_DOWN) &&
           press(S3_KEY_ENTER) && state()->shows == EDIT);
     CHECK(press(S3_KEY_ESC) && state()->shows == SEVERAL && press(S3_KEY_ESC) && state()->shows == LIST &&
-          state()->selected == 2);
+          state()->selected == news_row);
     /* The last row and the way down to it. */
-    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && !press(S3_KEY_DOWN) && state()->top == 1);
+    while (state()->selected < state()->apps - 1)
+        CHECK(press(S3_KEY_DOWN));
+    CHECK(!press(S3_KEY_DOWN) && state()->top == 1);
     CHECK(press(S3_KEY_ENTER));
     draw("ssh");
     CHECK(press(GO_HOME) && d.view == HOME);

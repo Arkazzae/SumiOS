@@ -2,7 +2,7 @@
   "id": "paint",
   "name": "Paint",
   "names": {"pl": "Rysowanie"},
-  "version": "1.0.2",
+  "version": "1.0.3",
   "summary": "Draw with the arrows, keep every picture as a BMP",
   "icon": "icon.svg"
 }

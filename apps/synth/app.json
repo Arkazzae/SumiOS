@@ -1,7 +1,7 @@
 {
   "id": "synth",
   "name": "Synth",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "Two octaves on the keyboard, with the names of chords",
   "icon": "icon.svg"
 }

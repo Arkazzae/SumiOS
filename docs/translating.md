@@ -1,6 +1,6 @@
 # Translating
 
-SumiOS speaks English and Polish. Adding a language is one file, and you can do it in the browser.
+SumiOS speaks English, Polish and Russian. Adding a language is one file, and you can do it in the browser.
 
 ## Where the texts are
 
@@ -14,7 +14,7 @@ The format is i18next JSON v4, flat, which translation sites such as Weblate and
 
 ### Web Portal
 
-The [Portal dictionaries](../components/portal/text) support English and Polish. They use single braces such as `{name}`, ordered arrays for choices, and objects for plural forms. Keep both files complete. See [Translating the Portal](portal.md#translating-the-portal) for details. The instructions below apply to the system and apps.
+The [Portal dictionaries](../components/portal/text) support English, Polish and Russian. They use single braces such as `{name}`, ordered arrays for choices, and objects for plural forms. Keep both files complete. See [Translating the Portal](portal.md#translating-the-portal) for details. The instructions below apply to the system and apps.
 
 ## Adding a language in the browser
 
@@ -23,7 +23,7 @@ The [Portal dictionaries](../components/portal/text) support English and Polish.
 3. Paste and translate the text after each colon. Keep the keys before it as they are. Put the name of the language in its own language under `language`.
 4. Save it with **Commit changes** or **Propose changes**, and open a pull request.
 
-The tests check the file and say exactly what is wrong. The build finds the new file, and only the greeting below may need one more step. A text that is missing or empty is shown in English, so a translation can be done in parts.
+The tests check the file and say exactly what is wrong. The build finds the new file, and only the greeting below may need one more step. A text that is missing or empty is shown in English, so a translation can be done in parts. Russian uses the `one`, `few`, `many` and `other` plural forms.
 
 The first start and Settings offer every language that has a file. The first screen shows `hello` in large type. Its letters come from a font of their own, so a new greeting needs [`tools/font/make.py`](../tools/font/make.py) run once. The tests say when.
 
@@ -47,7 +47,7 @@ A text that depends on a number has a form for each case, named with `_one`, `_f
 
 `{{count}}` is the number. A form may leave it out, as in "One song". The tests say which forms your language needs and give numbers for each.
 
-A number that can be a fraction is written `{{count, fraction}}`. A fraction takes the form `other`, so Polish has four forms there: `"hours_other": "{{count, fraction}} godziny"` is for "1,5 godziny". Languages in Latin script used in Europe are known. For another one the rule goes into `RULES` in [`tools/text/make.py`](../tools/text/make.py).
+A number that can be a fraction is written `{{count, fraction}}`. A fraction takes the form `other`, so Polish has four forms there: `"hours_other": "{{count, fraction}} godziny"` is for "1,5 godziny". Languages in Latin and Cyrillic scripts used in Europe are known. For another one the rule goes into `RULES` in [`tools/text/make.py`](../tools/text/make.py).
 
 ## What the checks say
 
@@ -62,5 +62,5 @@ A number that can be a fraction is written `{{count, fraction}}`. A fraction tak
 
 ## What is not automatic
 
-- The fonts cover Latin script: Western and Central Europe, Turkish, Romanian and the Baltic languages. Greek, Cyrillic and others need new fonts first.
+- The fonts cover Latin and Cyrillic scripts, including Russian. Other scripts need new fonts first.
 - Search ignores case and the marks of Polish letters only, so `zolty` finds `Żółty`. Marks of other languages have to be typed. The rule is in [`components/shell/src/find.c`](../components/shell/src/find.c).

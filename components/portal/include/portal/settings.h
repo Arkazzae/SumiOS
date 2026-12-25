@@ -10,7 +10,7 @@ enum {
 };
 
 /* A patch has a bit per supplied field. In a snapshot all fields are filled.
- * Language is 0 for English and 1 for Polish. Wi-Fi is read-only. A device
+ * Language is 0 for English, 1 for Polish and 2 for Russian. Wi-Fi is read-only. A device
  * without some of them sets their bits in `lacks`, and the browser gets and
  * shows only the others. */
 typedef struct {

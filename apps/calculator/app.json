@@ -2,7 +2,7 @@
   "id": "calculator",
   "name": "Calculator",
   "names": {"pl": "Kalkulator"},
-  "version": "1.1.1",
+  "version": "1.1.2",
   "summary": "A calculator that works like a paper tape",
   "icon": "calculator.svg"
 }

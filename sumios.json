@@ -12,15 +12,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.2",
           "api": 4,
-          "size": 22564,
-          "sha256": "530c798864fadebc4f127bdb5c8aaee925a55fe856310fe253a8981b36903dfe",
-          "file": "store/calculator/1.1.1.app",
+          "size": 24404,
+          "sha256": "913c01c182274e03df8437cc5950aec7e216f287606cd285285cf7582210cd6a",
+          "file": "store/calculator/1.1.2.app",
           "icon": [
             "QShEwigqMyA+FVcVgakVwsIVzSDYKthEgdi8wtjWzeDC66nrgVfrwj7rM+Ao1ii8QU9gg7FgsTpPOkFPloN0lnR4T3hBT82DdM10rk+uQYyWg7GWsXiMeEGMzYOxzbGujK4A"
           ],
-          "sources": "07dc3f3a698c4a148453accd622cc18f628f15ab79a080593814aee2a762dc18"
+          "sources": "6b8ac6ede4783cff7c63ec2042124b7aa79461046c73ae50369c0e5347fa70dc"
         },
         {
           "version": "1.1.0",
@@ -45,15 +45,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.2",
+          "version": "1.0.3",
           "api": 4,
-          "size": 51624,
-          "sha256": "c8bd4cc42a963e09c23aac8d75099d99feeaef46f492fe63ae9a91bd7db297a0",
-          "file": "store/calendar/1.0.2.app",
+          "size": 54220,
+          "sha256": "ef95964254447b4c34384ec7303da62c6f1c168508a8c573e49b94577ec9d92d",
+          "file": "store/calendar/1.0.3.app",
           "icon": [
             "QRtEwhs1Ii4oKDcogckowtgo3i7lNeVEguVgG2BBG3WC5XXlwsLl1tze1ObA5oFA5sIs5iTeG9YbwkFFEINiEGI4RThBnhCDuxC7OJ44QUW2g2i2aJNFkwA="
           ],
-          "sources": "e238fb8ddc10c40790862d1467deb9fb16e9e0b1374b075b2f91336d9df8c71e"
+          "sources": "0719654246e58f7f4429ba5ef68504d56d94c5a4de23644210feb4f811e4d5ae"
         },
         {
           "version": "1.0.1",
@@ -78,15 +78,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 12616,
-          "sha256": "c893ec436c67d717cfa2afb35b4f6402bfb049ceaa53d85368e931b1c6bbfc57",
-          "file": "store/chat/1.0.0.app",
+          "size": 14284,
+          "sha256": "2358de187d26c05c6a732c0e1a366e7ad2fe7648be788d2dbbaf71f2740f8abd",
+          "file": "store/chat/1.0.1.app",
           "icon": [
             "QRZTwhY3IiwuIEoggbYgwtIg3izqN+pTgeqIwuqk3q/Su7a7gUq7wi67Iq8WpBaIQTumwTugQqCBeqDBgKB8pYE/68E78DvqQUNlg71lvU1DTUFDkoOTkpN6Q3oA"
           ],
-          "sources": "7825957b0753e5ec8a9d319c64f5dfa25a7a274e8954a5690279bf058dc36b52"
+          "sources": "b451398f451b9267956c037e78e8fe9ab60322fe6a745442db45a7394f13d244"
         }
       ]
     },
@@ -100,15 +100,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.2.0",
+          "version": "1.2.1",
           "api": 4,
-          "size": 21280,
-          "sha256": "ce18f1c512c013b23bb86b9a7a31f647b4f301040525f0b8f9ab49a5c56a5646",
-          "file": "store/clock/1.2.0.app",
+          "size": 22440,
+          "sha256": "a7595158238791c0ec6e5e4f83bed3df9b52593ce7bf348bced38c9b9a09bb3e",
+          "file": "store/clock/1.2.1.app",
           "icon": [
             "QYAYyKsYyjboVeiA6KvKyqvogOhV6DbKGKsYgBhVNjZVGIAYQXQ+hXSUupS6fIx8jD4A"
           ],
-          "sources": "eb1d3bca4572e8d466b16f21e3a93ea2d4c1dc89b8137e0a3b927ca9e477bcbc"
+          "sources": "123cd29df115551f073613d5f856aa0ba7895585196b22cf2cc9b4fd4e2a14cf"
         },
         {
           "version": "1.0.2",
@@ -133,19 +133,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 8920,
-          "sha256": "a1cfe98a036c960e85551610b061300d8a43f7b55ea67bfd87cd932adfcaf89e",
-          "file": "store/docker/1.0.1.app",
+          "size": 9748,
+          "sha256": "e22a1fd4d53fb600cb25677bd2538550c60d7962458b70296c6a4972bea810b4",
+          "file": "store/docker/1.0.2.app",
           "icon": [
             "QQ16gb56wc962WiB9GjD74XSkrfUb9Qb1A16QShKg01KTXAocEFXSoN8SnxwV3BBhkqDq0qrcIZwQVccg3wcfEJXQgA="
           ],
-          "sources": "43a5c8772a9ae9ef2d72de7c64bd36aabd8802220d99a99e217b9f0d605f0016",
+          "sources": "2706d37be68aec50eedb04c354e611ce04646ffe6014d456f817546b5ca2eabc",
           "portal": {
-            "file": "store/docker/1.0.1.portal",
+            "file": "store/docker/1.0.2.portal",
             "size": 11269,
-            "sha256": "086bcfe2e36d64ee0b11edf9b2599e68d686299e32c8728dea13693abb0577be"
+            "sha256": "66fd8153cf6aa0966b599832e630756ebe58ef588552935d64e05dbb6f2ca7e2"
           }
         }
       ]
@@ -160,15 +160,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.2.0",
+          "version": "1.2.1",
           "api": 4,
-          "size": 40028,
-          "sha256": "535de552d679a37764f37839fdd4394d3bcc4143c43d0aecc3dd55b213840747",
-          "file": "store/files/1.2.0.app",
+          "size": 42176,
+          "sha256": "042a5b150c37eeec2a3cd1f9b6aa1ea1238924ad41b529057d5873352ca30872",
+          "file": "store/files/1.2.1.app",
           "icon": [
             "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
           ],
-          "sources": "c8516daed3e73a36c894c0c85b42009d13b833fddbb19ff35ba2176934d90bcd"
+          "sources": "8ff2245517776aeda8a24c76c63d3dcc2b81dfc5e16105f3c205544afcc7f552"
         },
         {
           "version": "1.0.2",
@@ -193,15 +193,15 @@
       "group": "games",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.2",
           "api": 4,
-          "size": 51876,
-          "sha256": "c4637c150318d7d40882f3d9b9535eea92257ea41f0a8b4bcd1967f562c4ae8a",
-          "file": "store/fishing/1.1.1.app",
+          "size": 53380,
+          "sha256": "068ab1e88a46c7f82ba0df9873c54f3a8daa68ed33e3c623ae47f731cec4d83e",
+          "file": "store/fishing/1.1.2.app",
           "icon": [
             "QRqHwROAGnmBMWLBOFtBWIFfTMFoSHFKgY9RwZhTn1qBuXLBwHjHcYHmU8HtTetWgeV3weOA5YmB66rB7bPmrYHHj8HAiLmOgZ+mwZitj6+BcbbBaLhftIFBqME4pTGeQWBRwVhQXUqBcDLBdSt9LIGNLsGVLpQ2gZRQwZNYi1dBQ2jIPmg6bDZvNnU2ejp+PoJDgkmCTH5QelB1UG9MbEloQ2hBY12DY6Nzo3NdAA=="
           ],
-          "sources": "8a2a4f76c22570e68680bb09db6a56b48436e35a2081b29f6bc945e2ede394f8"
+          "sources": "71f578f325286760bb8357ad37652d6308113ad28744d5000307847810c6ea80"
         },
         {
           "version": "1.1.0",
@@ -226,19 +226,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 9672,
-          "sha256": "f664b1e4af92cfefa469deac2546e9428c59242aa6db6123c493ffe47693e270",
-          "file": "store/ftp/1.0.1.app",
+          "size": 10548,
+          "sha256": "db03af7e5cb374e03835f64a4aac4492e360caaa2ff0ea80b387c3b574251455",
+          "file": "store/ftp/1.0.2.app",
           "icon": [
             "QRI4hWQ4ekzuTO7QEtBBKIKGWVtZdMZ0xopZilmiQdOnhqeKp5c3lzeup66nwQA="
           ],
-          "sources": "8376adfba902fe2f4eb636d2c19382258e0d91f75f0257bd11986a8a1a407726",
+          "sources": "70d7a3e533707f1eb88b7bd41f4e79ce42835358df09f0f1a679e1c08db496f5",
           "portal": {
-            "file": "store/ftp/1.0.1.portal",
+            "file": "store/ftp/1.0.2.portal",
             "size": 11562,
-            "sha256": "e7debd038a39566463626ca6bc39426a882c82138399bf6ee94e2c403b8eb63e"
+            "sha256": "941a1bb9ee14171f0e400325012c8d276e3dab301fdcecee633642173b0da1d3"
           }
         }
       ]
@@ -253,19 +253,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 8792,
-          "sha256": "ff6852a1fff69c6eceeb00c272c3d596675578cafdbc42647d6dbc04a44ee95c",
-          "file": "store/github/1.0.1.app",
+          "size": 9444,
+          "sha256": "6d9e1a4197f0a1202c2a3124ecf96cef93f14f2125ad75c48895f93c1858f15b",
+          "file": "store/github/1.0.2.app",
           "icon": [
             "QT0kwSckJzqBJ7zBJ9I90odT0lOlPaU9UFBQUIx9jMGkjKRlg6RQuFC4ZcG4oH2gg2egZ9LC0sHa0tq6gdo6wdokwyRBNjuDVjtWUzZTQZ47g747vlOeUwA="
           ],
-          "sources": "7efb842bd79c72d45d048ef14940cb701bc1bff664032a847c3ed2e66dae6c82",
+          "sources": "bb43b5bf1fabae57eea5b2988dda6a7ad802e03e16f205dc6141fad05bc7f29e",
           "portal": {
-            "file": "store/github/1.0.1.portal",
-            "size": 11395,
-            "sha256": "c6a00a2015a847e5c2d0c2d9903dc4985a1badf2737d6041a25ab8938a017adf"
+            "file": "store/github/1.0.2.portal",
+            "size": 11396,
+            "sha256": "7281e32e10de372d42efa76a98ae6443f3926f815706789629db5ad18f4fd812"
           }
         }
       ]
@@ -280,15 +280,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 8352,
-          "sha256": "49ca4cc78c95b274c3e4a80a84663fc032de3a093913409295a0dd324ee90587",
-          "file": "store/keyboard/1.0.0.app",
+          "size": 9452,
+          "sha256": "953d2b6cf8d08512c174456d4a84e7cb80a1a6775a75ac8a8eafccac36b84725",
+          "file": "store/keyboard/1.0.1.app",
           "icon": [
             "QRNgwhNIHj4oM0AzgcAzwtgz4j7tSO1gge2gwu244sLYzcDNgUDNwijNHsITuBOgQTNwg05wTlUzVUFecIN5cHlVXlVBiHCDo3CjVYhVQbJwg81wzVWyVUFIq4O4q7iQSJAA"
           ],
-          "sources": "4898f5893e4b3e18ef00bf54e7d80ad6880a9f202bf09d389c542b70c32d8a74"
+          "sources": "8f3aaa76ec73bf89ffd039504d377ce7a13a7888430eb550eccfee10617389e9"
         }
       ]
     },
@@ -302,15 +302,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "api": 4,
-          "size": 2020,
-          "sha256": "77784ca79cff4f2253d1d0bcd75a2b1a4e7dffba9e1b3544523abc368e039ff0",
-          "file": "store/level/1.1.0.app",
+          "size": 2136,
+          "sha256": "695986a30aad7ea9f50d506e0ba47d4ec0b1eff208bdd67add4d4a5582923833",
+          "file": "store/level/1.1.1.app",
           "icon": [
             "QUBQgcBQxNRQ4l7wbPCA8JTiotSwwLCBQLDELLAeohCUEIAQbB5eLFBAUEFOZINOnFucW2RBpWSDpZyynLJkQYBoyHZob29odmiAaIpvkXaYgJiKmJGRmIqYgJh2kW+KaIBoAA=="
           ],
-          "sources": "4556ada01b9a8802599b14819cfd3c43e384d82a6cd01c2cc93e655c1cc33758"
+          "sources": "8085f8f251dd8c715b07f502dfdb00bb10843d35ba055872ebe7a367bc27d124"
         },
         {
           "version": "1.0.1",
@@ -335,19 +335,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 11324,
-          "sha256": "54c236f3835bd657539464f16a5dc81e2fa3f8968fa54646dc71c0b410f92b26",
-          "file": "store/mail/1.0.1.app",
+          "size": 12400,
+          "sha256": "f35ae44aa85eb695d8c4dcf2e302aff000763721c04cfd7e29e1e18283dbb92d",
+          "file": "store/mail/1.0.2.app",
           "icon": [
             "QQ5EwQ4sJiyB2izB8izyRIHyvMHy1NrUgSbUwQ7UDrxBHEWFgJTkReRegK0cXgA="
           ],
-          "sources": "52ff39b6a38fc2c99b4ff5cabe09b5976c29746a77c01a0ff2a65676ebb5a7a8",
+          "sources": "9957fad9538065c5acba8bff1273063d7f73322dee27d3a47cd9bbc939c0106b",
           "portal": {
-            "file": "store/mail/1.0.1.portal",
-            "size": 12102,
-            "sha256": "415fa1f771d82a802491fe30691239e346c8cc08fe5906a79b34421617aef52b"
+            "file": "store/mail/1.0.2.portal",
+            "size": 12103,
+            "sha256": "44d6de92342a6b645c8e6142082e681616f1e848d93f9efaf42d58ba53ac99ba"
           }
         }
       ]
@@ -362,15 +362,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 4732,
-          "sha256": "5718fab607a1cb896bfa72db1870c4db39f09bd8e951165848364f92fd68f455",
-          "file": "store/metronome/1.0.1.app",
+          "size": 5024,
+          "sha256": "c9ebb1204e2a6146b635a3925fa7eb621d772f6a874870c9e68d906bc7f7af38",
+          "file": "store/metronome/1.0.2.app",
           "icon": [
             "QVkhwVsVaBWBmBXBpRWnIYG/mMHCpbWlgUulwT6lQZhBN8jBOr1FvYG7vcHGvcnIgc7gwdDrxeuBO+vBMOsy4EGFp4OfNocxbqIA"
           ],
-          "sources": "d46dc64153a42fcb9d35c155b01ab993bc6fd8af6d4681e5a9acf487f5594a20"
+          "sources": "a0dbc9fd7b8c45b7b8e5219ac69767952effc77dfdf9a61574148ee0cad24798"
         },
         {
           "version": "1.0.0",
@@ -395,15 +395,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 17640,
-          "sha256": "75a186089281d9670c1fa66e46f40e87acf03a72c3cb8fa8e5eec3a56e7e1e20",
-          "file": "store/music/1.0.0.app",
+          "size": 18032,
+          "sha256": "cc0c68f232d90db79e57e84ba103825a67be5b926864c1444cae2c4aad4c783d",
+          "file": "store/music/1.0.1.app",
           "icon": [
             "QVBCwVA7VjqB2h3B4BvgIoHgSMHgTtpQgVZtwVBuUGhBUEiDbUhtw1DDQcMwg+Aw4KjDqEFGm8hWm2KmbbJtwm3SYt1W6EboNugr3SDSIMIgsiumNptGm0G6gMjKgNWL4JbgpuC21cLKzbrNqs2ewpO2k6aTlp6LqoC6gAA="
           ],
-          "sources": "d7742e9cbe901a097df822787ecdd32766122e9b8396f3173d4846ac9ceffeb2"
+          "sources": "5d6af8844baae96ff329b40af6577e397c687b7c8378ce7bc990faf63dc21908"
         }
       ]
     },
@@ -417,19 +417,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 20100,
-          "sha256": "20ee807a4e012d58ab10dfce505f549990f0a79fa67f584ac042a12e7c38255c",
-          "file": "store/nami/1.0.1.app",
+          "size": 20952,
+          "sha256": "bf90852c75a736b3593a7d9357d3c67499d82ec5725fabfc1cbf8ba46bc2ea57",
+          "file": "store/nami/1.0.2.app",
           "icon": [
             "QRJpwSFOMGmBMKjBIcESqEFBQsFQJ19CgV++wVDaQb5BcCLBfweOIoGO3sF/+XDeQZ9bwa5AvVuBvaTBrr+fpEHOQMHdJexAgey9wd3Yzr0A"
           ],
-          "sources": "38e6bf30217a556275bb1f36ad85c7466ceb6affd1d0d767388ab94975ddc9d9",
+          "sources": "10eea43c34a57f6fb919e267015f2d8efbd625b1e6b74be923e9b13dec8f9fce",
           "portal": {
-            "file": "store/nami/1.0.1.portal",
+            "file": "store/nami/1.0.2.portal",
             "size": 16148,
-            "sha256": "fb86f08306cac0b9c8c4a26b81d94df1e3990d3fce1dfd3ea9c146e4112ac147"
+            "sha256": "c7d65cca6d0d1972ab0d2f22d8da8260474d6b2637d36cef720c10cf3020af56"
           }
         }
       ]
@@ -444,19 +444,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 7224,
-          "sha256": "1df32913df3b27fc4fd134656151543f96566441077ab35cc5cabf6ffd761b3a",
-          "file": "store/news/1.0.1.app",
+          "size": 7772,
+          "sha256": "073967bf4d4cac4f79d54daf7dfbad8c0e48fc824d7bef996974ae50f759c976",
+          "file": "store/news/1.0.2.app",
           "icon": [
             "QRhKwhg2IC0pJT0lgcMlwtcl4C3oNuhKgei2wujK4NPX28PbgT3bwinbINMYyhi2QThjg8hjyEg4SEE4uIN1uHV9OH1BjZWDyJXIfY19QY26g8i6yKONowA="
           ],
-          "sources": "d01826bc76db186ba565a8077635ef34181dcba5dc051005c654773ccde13541",
+          "sources": "fecb4bf89ed9b1d269669943303337afc6a47c82d70bbcb6daaf9abb11205540",
           "portal": {
-            "file": "store/news/1.0.1.portal",
-            "size": 10218,
-            "sha256": "361988a570bcf597d5219884241d1848e9a309951bbad82481320852d046a070"
+            "file": "store/news/1.0.2.portal",
+            "size": 10219,
+            "sha256": "4e00c26d264d5ecb65c43a61e37655534655c435a94222c0117bbdd5cdc6012b"
           }
         }
       ]
@@ -471,15 +471,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "api": 4,
-          "size": 19596,
-          "sha256": "1294a5dc241696a26f723f9b7cdaa62791fd4448cd1b7dc13c8af37569e8314b",
-          "file": "store/notes/1.1.0.app",
+          "size": 21052,
+          "sha256": "ad9ba4a71a0c9d111559198e515e4b94169d57e073a1dc877c4a9ceea9e69cdb",
+          "file": "store/notes/1.1.1.app",
           "icon": [
             "QcQRwcoL0BGB7zDB9TbvPIHoQ8HjSN1Dgb0jwbgdvRhBqC2D01h/rFSBQUWVwUeOS5OBbbXBcrlru4E+xsE4yDrCQYjNg+jN6OqI6gA="
           ],
-          "sources": "270f55ffbf72e6e93e0b06bd6ba3e5b3a948202cf20337fc26fdd6a4af7bdc03"
+          "sources": "571b35110ebf8d0b97caac42b929c0c7856721256e3aacc0a38432685a0650a5"
         },
         {
           "version": "1.0.2",
@@ -504,16 +504,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.2",
+          "version": "1.0.3",
           "api": 4,
-          "size": 26820,
-          "sha256": "1c71e78c1678c771b179c2c52fc66bd33a2e2118aad4ebedff32a85883bef552",
-          "file": "store/paint/1.0.2.app",
+          "size": 28532,
+          "sha256": "c7aa365c8fed8b7efedbf61d2331e413d45ca024e5303829912a61829dd53ace",
+          "file": "store/paint/1.0.3.app",
           "icon": [
             "QYAVyKwVzDTrVOuA66zMzKzrgOtU6zTMFawVgBVUNDRUFYAVQUuWyEOWPZw4oTipOLE9t0O9S71TvVm3XrFeqV6hWZxTlkuWQT9dyDddMWIsaCxwLHgxfTeDP4NHg0x9UnhScFJoTGJHXT9dQWUvyF0vVzVRO1FDUUtXUF1WZVZtVnJQeEt4Q3g7cjVtL2UvQaAxyJgxkjeMPYxFjE2SUphYoFioWK1Ss02zRbM9rTeoMaAxQcJhyLphtWev",
             "bK90r3y1grqIwojKiNCC1XzVdNVs0GfKYcJhQZuVyI+Vh51+pn6yfr6Hxo/Om86nzrDGuL64srimsJ2nlZuVAA=="
           ],
-          "sources": "e4116421003291f3ad0fee01c0f5671a16576d34eb63c0197e0760fd6afbcc01"
+          "sources": "5ab33abde7aa92f292caf598842a333b41fd5c69f8f0385bec052ff03fd9705d"
         },
         {
           "version": "1.0.1",
@@ -539,15 +539,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 12980,
-          "sha256": "a99c1cbd8ba8b796c3e016fa5662a544dd83851e4419ba20ca10be633acbe53d",
-          "file": "store/passwords/1.0.0.app",
+          "size": 14392,
+          "sha256": "25ef7690a97b47ae47284715e0e935172a36b20a4ebee63ac777d6f724bf7267",
+          "file": "store/passwords/1.0.1.app",
           "icon": [
             "QVU+yHA+g1KWZZaAlpuDrnDCVcI6wiauE5sTgBNlJlI6PlU+QYBwg/Bw8JKAkkHFgIPmgOa9xb1BVWXISmVCbTp1OoA6i0KTSptVm2CbaJNwi3CAcHVobWBlVWUA"
           ],
-          "sources": "3267a19b4bf5ac5ca0e5ef94b2361b8fde6531f512b28e4bbb2a62afbb3e7a3b"
+          "sources": "a336fc449350999369129b7f472a7d32b1638f5555a4b6e80c1979b26a40f747"
         }
       ]
     },
@@ -561,16 +561,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.2",
+          "version": "1.0.3",
           "api": 4,
-          "size": 14840,
-          "sha256": "dc24b85f7551176afadea324dce567a898633cdf0aebee2e29e796bc7e407587",
-          "file": "store/qr/1.0.2.app",
+          "size": 15612,
+          "sha256": "e6f792638321a8e696fa38919be08b347c54576169d2e8ac08f42bf6cbccedc1",
+          "file": "store/qr/1.0.3.app",
           "icon": [
             "QRs0whsmISEmGzQbgV8bwm0bciF4Jng0gXhfwnhtcnJteF94gTR4wiZ4IXIbbRtfQTVeg15eXjU1NUGINMKIJo4hkxuhG4HMG8LaG98h5SblNIHlX8Llbd9y2njMeIGheMKTeI5yiG2IX0GiXoPLXss1ojVBG6HCG5MhjiaINIiBX4jCbYhyjniTeKGBeMzCeNpy323lX+WBNOXCJuUh3xvaG8xBNcuDXsteojWiQYiIg62Ira2IrUHAiIPl",
             "iOWtwK1BiMCDrcCt5YjlQcDAg+XA5eXA5QA="
           ],
-          "sources": "2c2dcb265bdcc5cb532580afc840a0e7ab4e19242d4e4d658b765622092470a7"
+          "sources": "8c6fce7e0fa4acf36c2e6fb5ae0945c256b5797fa38417d927a2927d65d179d5"
         },
         {
           "version": "1.0.1",
@@ -596,15 +596,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "api": 4,
-          "size": 168128,
-          "sha256": "f3063508d2848a4f77544f6d70f7e9f8736cba3f04ffe92b050be44c6f240ade",
-          "file": "store/radio/1.1.0.app",
+          "size": 169360,
+          "sha256": "f291db34e6e058f3b2608ce8cd1ebd423ed440e79a9fd2c4f30f09005f436b20",
+          "file": "store/radio/1.1.1.app",
           "icon": [
             "QR19wh1pJWAuWEJYgb5YwtJY22DjaeN9geO2wuPK29PS277bgULbwi7bJdMdyh22QUpbwUBbSFeBsR7Buhq+IoHCKcHGMr42gX1XwXVba1tBW3XITHVBgDaKNpo2qUG0TL5bvmq+dbSAqYCagIp1gGp1W3VBmo6Dyo7Kdpp2QZq+g8q+yqaapgA="
           ],
-          "sources": "117848d94ca04cac79ee1b50d0fc72b636b215baf7af0a4f3a427e327098120d"
+          "sources": "8f80bc8afc0b6b2e45bc65a9bfcb25d9ae1433f050bd6968608265d526f4592c"
         },
         {
           "version": "1.0.0",
@@ -629,15 +629,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 46404,
-          "sha256": "29543cd6f4253e01161d97d5aacae31a0855c837f44418954ac0185a34821fc5",
-          "file": "store/reader/1.0.1.app",
+          "size": 47380,
+          "sha256": "5961b44f7d85c4e84f9e3e0c115bd9c90f3416e83da7e9ca9d9e3232ead8c182",
+          "file": "store/reader/1.0.2.app",
           "icon": [
             "QRg9wRgwJTCBVjDBYzBsOIFsOMF0QHRNgXTOwXTba9SBa9TBYs1VzYElzcEYzRjAQejAwejN282Bq83Bns2V1IGV1MGM24zOgYxNwYxAlDiBlDjBnTCqMIHbMMHoMOg9QaNwg8twy1ijWEGjoIPLoMuIo4gA"
           ],
-          "sources": "712f6e8c8495f34975d8316db70d62d8988f9cdf3812db997c86007be296e81b"
+          "sources": "62dedc8b4e485c48681d655446284970eb2a11652e5c06dd1591dd6ecedae973"
         },
         {
           "version": "1.0.0",
@@ -662,15 +662,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 6772,
-          "sha256": "c1002451ba4d793e91ddd58273ab8ca19695512aacc364973babfe362d7ed6d9",
-          "file": "store/recorder/1.0.0.app",
+          "size": 7392,
+          "sha256": "5b740a7c4a81a0414331d6128a024f31d47ed71e9f9b56ca76df10ce195d3a06",
+          "file": "store/recorder/1.0.1.app",
           "icon": [
             "QVo6wlolYhxrE4ATgYATwpUTnhymJaY6gaZtwqaCnoqVk4CTgYCTwmuTYopaglptQdZtxNaRvaqkw4DDXMNDqiqRKm2BQ23EQ4ZVmGeqgKqZqquYvYa9bUFyuIOOuI7tcu0A"
           ],
-          "sources": "bdb717160356ac77495ecd9677b5d64dc991cd24792d8aa2fab1bf96e3c1cd1d"
+          "sources": "2faf8c765a0b75edb9252ffc8f763ba7c353e68463c46347e55f8f07a0873598"
         }
       ]
     },
@@ -684,15 +684,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 8964,
-          "sha256": "a2f3fbb04308019b2b9cedd692e6460e2d114a54d85f90b33b6901d0cf34b81e",
-          "file": "store/remote/1.0.0.app",
+          "size": 9528,
+          "sha256": "69804fffcad44a16872d504eba8c2aaed4d4e8db49f63adcf407ee1a4662f6cb",
+          "file": "store/remote/1.0.1.app",
           "icon": [
             "QTpEwjoqRR5QE2sTgZUTwrATux7GKsZEgca8wsbWu+Kw7ZXtgWvtwlDtReI61jq8QYAxyHYxcDhpPmlIaVJwWHZfgF+KX5BYl1KXSJc+kDiKMYAxQVqVg3OVc3tae0FaxoNzxnOtWq1BjZWDppWme417QY3Gg6bGpq2NrQA="
           ],
-          "sources": "e25679f71652c460fe80c279a4e604e23ed25d49655bc2cf7671f2b7a81d2f8c"
+          "sources": "3be590bdca095f3f3fc3cd58cb2f4cd2a21d44dea38b19ee064c8e4debd257be"
         }
       ]
     },
@@ -706,16 +706,16 @@
       "group": "games",
       "versions": [
         {
-          "version": "1.2.0",
+          "version": "1.2.1",
           "api": 4,
-          "size": 29792,
-          "sha256": "13bf71d70cb165fe28b385cebb6351f668bb35d7ae59ed0dd23bb9f5f766ef8f",
-          "file": "store/snake/1.2.0.app",
+          "size": 30148,
+          "sha256": "975d2064ded8e2beca3adc1024ef3315eb18639d922e283c8efce79bbb2d001e",
+          "file": "store/snake/1.2.1.app",
           "icon": [
             "QRa3gaa3wqu3rrSxsbGtgbGjwrGfrpyrmaaZgVqZwkGZL4cedh5dgR5Wwh4+LyxBGloag4gaiExaTMJVTFJPT1JPVoFPXcJPYVJkVWdaZ4GmZ8K/Z9F54orio4HircLixtHXv+mm6YEW6UGLDsiaDqUZsCSwM7BCpU2aWItYfFhxTWZCZjNmJHEZfA6LDkHbHsjkHuok8SrxM/E86kLkSdtJ0knMQsY8xjPGKswk0h7bHkGTHsiOHoshhyWH",
             "KocvizKONpM2mDacMp8vnyqfJZwhmB6THgA="
           ],
-          "sources": "50270faa637f28b04d0e5cee478d40d1939ddfa785fb695a2db40245d73a8c9c"
+          "sources": "1be2eaafbfae9044e5f0adf93775b8fc09c7d90e198f8a645e0668a04db34e61"
         },
         {
           "version": "1.1.0",
@@ -741,16 +741,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 8620,
-          "sha256": "dbdaf825eb5073d14f21a064343b611e12185e0382c7d9704fe94927f37136c8",
-          "file": "store/spectrum/1.0.0.app",
+          "size": 8924,
+          "sha256": "9a7989d1b781ecbcf1b363a2dcaeba723771291299b912b7f634f00915a73cdb",
+          "file": "store/spectrum/1.0.1.app",
           "icon": [
             "QRRowhRiF18aXCBcgSVcwitcLl8xYjFogTGYwjGeLqErpCWkgSCkwhqkF6EUnhSYQUREwkQ+RztKOFA4gVU4wls4XjthPmFEgWG8wmHCXsVbyFXIgVDIwkrIR8VEwkS8QXQownQidx96HIAcgYUcwoscjh+RIpEogZHYwpHejuGL5IXkgYDkwnrkd+F03nTYQaRUwqROp0uqSLBIgbVIwrtIvkvBTsFUgcGswsGyvrW7uLW4gbC4wqq4p7Wk",
             "sqSsQdRwwtRq12faZOBkgeVkwutk7mfxavFwgfGQwvGW7pnrnOWcgeCcwtqc15nUltSQAA=="
           ],
-          "sources": "4982470638971d0b32cf6ab0782bad0db818ea01f00c7de95946308db4d291b5"
+          "sources": "6521c6e5438403e18ce0140b298edd6e3af6098ed44ea12d16c4f303120f6071"
         }
       ]
     },
@@ -764,19 +764,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 6604,
-          "sha256": "3e0a6f6d1732b0161d107075769b5275aea5f4c0f501a41869f330020f7a6bd3",
-          "file": "store/ssh/1.0.1.app",
+          "size": 7384,
+          "sha256": "0956c00e6c2770f55e7218c9e9fc495bb1287a55d3b16d4d834b0100518cafd7",
+          "file": "store/ssh/1.0.2.app",
           "icon": [
             "QRQxg+wx7M8Uz0EuYIVOgC6gPK5rgDxSQXiXg3iqzarNlwA="
           ],
-          "sources": "0b93f029bb24b23b760ee4c573a147eb6d34db5ab23c93992e8c6fb9e22a7659",
+          "sources": "2647b0e45623c95ae1a45ac432f84050ff4ea121ef784a0b7989487750de5caf",
           "portal": {
-            "file": "store/ssh/1.0.1.portal",
-            "size": 10805,
-            "sha256": "0f52491a113bfae79efd1a6fec63c724862530a762d7752beedaa39d843f0493"
+            "file": "store/ssh/1.0.2.portal",
+            "size": 10804,
+            "sha256": "43c74bdd8184e8fbb508894f048ddfce43fbdf67c5b41c5ef01d7f137ed6f4f5"
           }
         }
       ]
@@ -789,15 +789,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 9264,
-          "sha256": "40a92164a931fe5415c4c12847bd46fdd0600aaf86c98535f8aacbd817e14ff2",
-          "file": "store/synth/1.0.0.app",
+          "size": 9704,
+          "sha256": "eafe19b46599ddfc11763ee5b51791d4dbf03079dfa3514ed0c847c1fe94c163",
+          "file": "store/synth/1.0.1.app",
           "icon": [
             "QRhRwhg7ITErKEEohUMoQ41SjVLYQdjCK9ghzxjFGK9BeCiHiCiIjZaNlthq2GqNeI1Bro2DvY29KL8owtUo3zHoO+hRgeivwujF38/V2L/Yga7YAA=="
           ],
-          "sources": "7f8f5ab59a6980204779b7a1b0cb37412a51b1b787b828a2ee29554024634d06"
+          "sources": "344df674ae5b10f1730d63eedb531cc0b81e782a29ec18ab8f60aaf97076b83a"
         }
       ]
     },
@@ -809,15 +809,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.2",
           "api": 4,
-          "size": 16468,
-          "sha256": "fd5e8d64ba3a0dcc4e7a51b9e7959112eaf435968238d5d675e3495b0779c50a",
-          "file": "store/terminal/1.0.1.app",
+          "size": 18888,
+          "sha256": "eb20ff6d600d0ef85edf97586a28f1c941a76aceac993ff9bc2501ae9a85e1ce",
+          "file": "store/terminal/1.0.2.app",
           "icon": [
             "QRZYwhY8IjEuJUolgbYlwtIl3jHqPOpYgeqowurE3s/S27bbgUrbwi7bIs8WxBaoQTtdhV2AO6NMtH+ATExBha6Dvq6+loWWAA=="
           ],
-          "sources": "b4b2b4f6632bc5f01d3af4eac146959157a45bed33abefd643d691152da64f34"
+          "sources": "ef91345c3d0dad01c10834514bf1f86eb9f19fc543fe9c598a6f1db86aa7fb72"
         }
       ]
     },
@@ -831,15 +831,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
-          "size": 5120,
-          "sha256": "b0ebda45761c051f6caf582aa8577d3b0792646572bcc10973fb52e6297ade0e",
-          "file": "store/tuner/1.0.0.app",
+          "size": 5444,
+          "sha256": "23a4ee26e448180fb5d3a2cfec6d7ea6638444c87213a39adc61c40bd83272b6",
+          "file": "store/tuner/1.0.1.app",
           "icon": [
             "QWMVgWNjwmNua3Zzfn5+gYJ+wo1+lXadbp1jg50VwBXAY8LAfa6Pm6KCooF+osJlolKPQH1AY4FAFUFukIOSkJLwbvAA"
           ],
-          "sources": "cc86eefe278c8dfe158c36883aaf58c8a372ce27ba526a97b973e204524b4a55"
+          "sources": "02d093683648090e5e9c9b8f618a41477362ef31fa4378856ab2b4f9c974bd77"
         }
       ]
     },
@@ -851,15 +851,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "api": 4,
-          "size": 11444,
-          "sha256": "7ac189d1351e0c8afff0e6fb82cda254427e42577a051edba42b940d9ca956c1",
-          "file": "store/vpn/1.1.0.app",
+          "size": 13472,
+          "sha256": "19a8af354296b804bdd4b0d6b43f003142a49a95f3c089b115b61d4154738d7c",
+          "file": "store/vpn/1.1.1.app",
           "icon": [
             "QYAIwawk6CyB6HDC6MiA/BjIGHCBGCzBVCSACEGAJMFYPDBAgTBwwjC4gODQuNBwgdBAwag8gCRBWmeFgJOmX7JpgK1OcUFobMhodGJ6XIBUgEyARnpAdEBsQGRGXkxYVFhcWGJeaGRobEGUoMiUqI6uiLSAtHi0cq5sqGygbJhykniMgIyIjI6SlJiUoEHAZMjAbLpytHiseKR4nnKYbJhkmFyeVqRQrFC0ULpWwFzAZAA="
           ],
-          "sources": "d3d5cb152a9967ee30ec404b0b4bae78b93cd3b5fbedbc272b1eb72ea6cb0f42"
+          "sources": "39fc5be60a6dda6bb48697e094bd92632ab7cec2dbbc0128daf01119fdd2c705"
         }
       ]
     },
@@ -873,15 +873,15 @@
       "group": "none",
       "versions": [
         {
-          "version": "2.0.0",
+          "version": "2.0.1",
           "api": 4,
-          "size": 49356,
-          "sha256": "8b45ee0dc7d52ae3484a6826a9d7119994d61f8f99483ca4558698d57e7fe2ab",
-          "file": "store/weather/2.0.0.app",
+          "size": 51800,
+          "sha256": "2eefb56619189715f5e2e3731c297228deb960179e173589e22173e144d5fb47",
+          "file": "store/weather/2.0.1.app",
           "icon": [
             "QU5DyGRDdFODYoN4g450nWStTq05rSmdGo4aeBpiKVM5Q05DQZUTyLETxCfYO9hW2HLEhrGalZp5mmWGUnJSVlI7ZSd5E5UTQb5TyNFT3mDrbeuA65PeoNGtvq2srZ+gkpOSgJJtn2CsU75TQU5gg75gvq1OrUFuxYNY8kLnWLtBocWDi/J154y7QdTFg77yqOe/uwA="
           ],
-          "sources": "416031fa8b36172a63919eca8ffa5176f1aeed6e0468ee41fcc6925fda36ef9e",
+          "sources": "f67cf1cecf3ab49d4814a8aeb46820fd67786df90d87c553490b1b9da3218489",
           "network": {
             "hosts": [
               "api.open-meteo.com",

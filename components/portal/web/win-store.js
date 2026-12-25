@@ -7,7 +7,7 @@ import { download, packageURL } from './store-package.js'
 import { deviceApps, deviceIcon, unpack } from './device-app.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
-import { EN, PL, errorText, fold, language, locale, t } from './i18n.js'
+import { EN, PL, RU, errorText, fold, language, locale, t } from './i18n.js'
 import { hint, moveInList } from './shortcuts.js'
 
 const url = '/api/store'
@@ -22,6 +22,53 @@ const failure = {
 }
 const reason = s => t(s.state === 'failed' ? failure[s.why] ?? 'shopFailed' : 'shopChanged')
 
+
+// The published index and the signed packages carry English/Polish names only.
+// Keep the store readable in Russian without changing published package bytes.
+const RU_NAMES = {
+  calculator: 'Калькулятор', calendar: 'Календарь', chat: 'Чат с ИИ', clock: 'Часы',
+  docker: 'Docker', files: 'Файлы', fishing: 'Рыбалка', ftp: 'FTP', github: 'GitHub',
+  keyboard: 'Клавиатура и мышь', level: 'Уровень', mail: 'Почта', metronome: 'Метроном',
+  music: 'Музыка', nami: 'Нами', news: 'Новости RSS', notes: 'Заметки', paint: 'Рисование',
+  passwords: 'Пароли и 2FA', qr: 'QR-коды', radio: 'Радио', reader: 'Читалка',
+  recorder: 'Диктофон', remote: 'ИК-пульт', snake: 'Змейка', spectrum: 'Анализатор',
+  ssh: 'SSH', synth: 'Синтезатор', terminal: 'Терминал', tuner: 'Тюнер', vpn: 'VPN',
+  weather: 'Погода',
+}
+const RU_SUMMARIES = {
+  calculator: 'Калькулятор, который работает как бумажная лента',
+  calendar: 'События в одну строку, хранятся как файлы iCalendar на карте',
+  chat: 'Спросите своего ИИ-провайдера и храните переписку на карте',
+  clock: 'Время в других городах, таймер, секундомер и Помодоро',
+  docker: 'Просмотр контейнеров и журналов, управление их состоянием',
+  files: 'Что на карте microSD, чем занято место, и редактор текстовых файлов',
+  fishing: 'Забросить взмахом, подсечь в нужный момент, смотать наклоном',
+  ftp: 'Просмотр удалённой папки и передача файлов на карту и с неё',
+  github: 'Активность репозиториев, задачи и проверка изменений',
+  keyboard: 'Ввод текста, управление курсором и смена слайдов',
+  level: 'Строительный уровень на ребре или в горизонтальном положении',
+  mail: 'Чтение почты, ответы и отправка сообщений',
+  metronome: 'Держит ритм с темпом, заданным вручную или нажатиями',
+  music: 'Альбомы и воспроизведение MP3-файлов с вашей карты',
+  nami: 'Прослушивание музыки с серверов Subsonic',
+  news: 'Чтение RSS и Atom-лент без подключения к сети',
+  notes: 'Заметки и списки с пунктами, сохраняются как текстовые файлы',
+  paint: 'Рисование стрелками, каждая картинка сохраняется в BMP',
+  passwords: 'Открытие зашифрованного хранилища и одноразовые коды',
+  qr: 'Ссылка, Wi-Fi-сеть или контакт в виде QR-кода для телефона',
+  radio: 'Интернет-станции на шкале из обложек',
+  reader: 'Книги EPUB и TXT с карты',
+  recorder: 'Голосовые заметки на карту и их прослушивание',
+  remote: 'Управление техникой через инфракрасный светодиод',
+  snake: 'Классическая змейка, которая плавно скользит',
+  spectrum: 'Звук вокруг в виде столбиков, волны или водопада',
+  ssh: 'Команды на настроенном сервере SSH',
+  synth: 'Две октавы на клавиатуре с названиями аккордов',
+  terminal: 'Локальная оболочка для работы с картой и фильтрации через конвейеры',
+  tuner: 'Настройка гитары через микрофон',
+  vpn: 'Подключение через Tailscale или WireGuard и проверка профиля OpenVPN',
+  weather: 'Почасовой прогноз, 7 дней и воздух для 8 мест, сохраняется без сети',
+}
 // The published index currently has English summaries only. Unknown or revised copy stays verbatim.
 
 export function offers(index, api) {
@@ -32,12 +79,12 @@ export function offers(index, api) {
     const versions = a.versions.filter(v => Number.isInteger(v?.api) && v.api > 0 &&
       Number.isInteger(v.size) && v.size > 0 && v.size <= 262144 && typeof v.version === 'string' && v.version)
     const v = versions.find(v => v.api === api) ?? versions[0]
-    const name = a.names?.[language()] || a.name
+    const name = a.names?.[language()] || (language() === 'ru' && RU_NAMES[a.id]) || a.name
     if (!v || typeof name !== 'string' || !name) continue
     seen.add(a.id)
     const key = 'shopSummary_' + a.id
-    const translated = language() === 'pl' && EN[key] === a.summary ? PL[key] : null
-    const summary = String(a.summaries?.[language()] ?? translated ?? a.summary ?? '')
+    const translated = EN[key] === a.summary ? ({ pl: PL, ru: RU }[language()] || {})[key] : null
+    const summary = String(a.summaries?.[language()] ?? translated ?? (language() === 'ru' ? RU_SUMMARIES[a.id] : null) ?? a.summary ?? '')
     apps.push({ id: a.id, name, summary, version: v.version, api: v.api, size: v.size,
       file: v.file, sha256: v.sha256, path: unpack(v.icon), keys: fold([name, a.name, a.id, summary].join(' ')) })
   }

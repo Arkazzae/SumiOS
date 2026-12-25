@@ -1,7 +1,7 @@
 {
   "id": "terminal",
   "name": "Terminal",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "A local shell to browse the card and filter text with pipes",
   "icon": "terminal.svg"
 }

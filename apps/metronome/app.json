@@ -2,7 +2,7 @@
   "id": "metronome",
   "name": "Metronome",
   "names": {"pl": "Metronom"},
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Keeps the beat, with a tempo you type or tap",
   "icon": "icon.svg"
 }

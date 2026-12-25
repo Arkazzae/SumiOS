@@ -2,7 +2,7 @@
   "id": "files",
   "name": "Files",
   "names": {"pl": "Pliki"},
-  "version": "1.2.0",
+  "version": "1.2.1",
   "summary": "What is on the microSD card, what fills it, and an editor for text files",
   "icon": "files.svg"
 }

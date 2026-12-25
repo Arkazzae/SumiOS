@@ -2,7 +2,7 @@
   "id": "radio",
   "name": "Radio",
   "names": {"pl": "Radio"},
-  "version": "1.1.0",
+  "version": "1.1.1",
   "summary": "Stations from the internet on a dial of covers",
   "icon": "radio.svg"
 }

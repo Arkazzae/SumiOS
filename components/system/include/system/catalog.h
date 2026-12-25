@@ -70,6 +70,8 @@ const char *catalog_name_in(const char *names, const char *language);
 
 /* What the app is called in `language`: its own name when the package has none for it. */
 const char *catalog_name(const os_package_t *p, const char *language);
+/* A built-in translation for an app id without a package name in `language`. */
+const char *catalog_name_for(const char *id, const char *name, const char *language);
 
 /* The first of `count` pages in a row that no app uses, or -1 and the most there are in `most`. */
 int catalog_room(const catalog_t *c, uint32_t count, uint32_t *most);

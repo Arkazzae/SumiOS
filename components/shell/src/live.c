@@ -359,6 +359,10 @@ static uint32_t lower(uint32_t c)
     bool odd = (c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17e); /* Capitals are odd. */
     if (c >= 0x100 && c <= 0x17e && c != 0x138 && c != 0x149 && (c & 1) == odd)
         return c + 1;
+    if (c >= 0x410 && c <= 0x42f)
+        return c + 32;
+    if (c == 0x401)
+        return 0x451;
     return c;
 }
 

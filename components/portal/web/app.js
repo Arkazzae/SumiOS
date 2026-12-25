@@ -10,7 +10,7 @@ const root = document.getElementById('root')
 async function start() {
   let hello = null
   try { hello = await get('/api/hello') } catch {}
-  setLanguage(hello?.language ?? (navigator.language.startsWith('pl') ? 'pl' : 'en'))
+  setLanguage(hello?.language ?? (navigator.language.startsWith('pl') ? 'pl' : navigator.language.startsWith('ru') ? 'ru' : 'en'))
   if (hello?.paired) await desk()
   else pair()
 }

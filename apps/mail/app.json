@@ -4,7 +4,7 @@
   "names": {
     "pl": "Poczta"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Read mail, write replies and send messages",
   "icon": "icon.svg",
   "portal": {

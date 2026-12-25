@@ -4,7 +4,7 @@
   "names": {
     "pl": "Nami"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Browse and stream your music from Subsonic servers",
   "icon": "icon.svg",
   "portal": {

@@ -2,7 +2,7 @@
   "id": "notes",
   "name": "Notes",
   "names": {"pl": "Notatki"},
-  "version": "1.1.0",
+  "version": "1.1.1",
   "summary": "Notes and lists to tick off, saved as plain text files",
   "icon": "notes.svg"
 }

@@ -50,6 +50,10 @@ static uint32_t plain_letter(uint32_t c)
     for (unsigned i = 0; i < sizeof marks / sizeof *marks; i++)
         if (c == marks[i].big || c == marks[i].small)
             return (uint32_t)marks[i].plain;
+    if (c == 0x401 || c == 0x451)
+        return 0x435;
+    if (c >= 0x410 && c <= 0x42F)
+        return c + 32;
     return c >= 'A' && c <= 'Z' ? c + 32 : c;
 }
 

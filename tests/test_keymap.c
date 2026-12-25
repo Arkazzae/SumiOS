@@ -168,6 +168,48 @@ static void repeats(void)
     CHECK_EQ(keymap_next(&m), INT64_MAX);
 }
 
+
+/* Russian ЙЦУКЕН on the same keys, Fn + Space switches, Fn + top-left gives ё. */
+static void russian(void)
+{
+    keymap_t m = {.typing = true};
+    keymap_set_layout(&m, KEYMAP_RU);
+    CHECK_EQ(tap(&m, 1, 1), 0x439); /* й */
+    CHECK_EQ(tap(&m, 1, 9), 0x449); /* щ */
+    CHECK_EQ(tap(&m, 2, 2), 0x444); /* ф */
+    CHECK_EQ(tap(&m, 3, 3), 0x44f); /* я */
+    CHECK_EQ(tap(&m, 3, 10), 0x431); /* б */
+    CHECK_EQ(tap(&m, 3, 11), 0x44e); /* ю */
+    CHECK_EQ(tap(&m, 3, 12), '.');   /* . */
+    CHECK_EQ(tap(&m, 0, 0), OS_KEY_ESC);
+    event(&m, 2, 1, true, 0);
+    CHECK_EQ(tap(&m, 1, 1), 0x419); /* Й */
+    event(&m, 2, 1, false, 0);
+    event(&m, 2, 0, true, 0);
+    CHECK_EQ(tap(&m, 0, 0), 0x451); /* ё */
+    event(&m, 2, 1, true, 0);
+    CHECK_EQ(tap(&m, 0, 0), 0x401); /* Ё */
+    event(&m, 2, 1, false, 0);
+    event(&m, 2, 0, false, 0);
+    event(&m, 2, 0, true, 0);
+    CHECK(!event(&m, 3, 13, true, 0)); /* Fn + Space: no character */
+    CHECK_EQ(m.layout, KEYMAP_US);
+    CHECK(!event(&m, 3, 13, false, 0));
+    event(&m, 2, 0, false, 0);
+    CHECK_EQ(tap(&m, 1, 1), 'q');
+    event(&m, 2, 0, true, 0);
+    CHECK(!event(&m, 3, 13, true, 0));
+    CHECK_EQ(m.layout, KEYMAP_RU);
+    event(&m, 3, 13, false, 0);
+    event(&m, 2, 0, false, 0);
+    event(&m, 2, 1, true, 0);
+    CHECK_EQ(tap(&m, 1, 1), 0x419);
+    event(&m, 2, 1, false, 0);
+    m.caps = true;
+    CHECK_EQ(tap(&m, 1, 1), 0x419); /* Caps on Й */
+    m.caps = false;
+}
+
 /* Fn with - and = keeps the characters and says that Fn is down: the volume over an app. */
 static void volume(void)
 {
@@ -188,5 +230,6 @@ int main(void)
     typing();
     releases();
     repeats();
+    russian();
     TEST_END();
 }

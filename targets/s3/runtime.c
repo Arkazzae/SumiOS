@@ -572,6 +572,12 @@ static void take_input(session_t *s, uint32_t now)
     if (d->view == FILLING)
         s->keys.typing = s3_account_typing();
 #endif
+    static char layout_language[3];
+    const char *language = s3_preferences()->language;
+    if (memcmp(layout_language, language, 3)) {
+        memcpy(layout_language, language, 3);
+        keymap_set_layout(&s->keys, !strcmp(language, "ru") ? KEYMAP_RU : KEYMAP_US);
+    }
     os_key_t event = {0};
     bool input_ready = d->keyboard && s3_key_event(&s->keys, d->now, &event);
     bool sample = s3_button();

@@ -24,6 +24,7 @@ SAMPLES = {
     "en de nl sv da nb nn fi et hu it es ca gl eu sq tr": ({"one": "1"}, "other"),
     "fr pt": ({"one": "0, 1"}, "other"),
     "pl": ({"one": "1", "few": ENDS_IN_2_TO_4}, "many"),
+    "ru": ({"one": ENDS_IN_1, "few": ENDS_IN_2_TO_4}, "many"),
     "cs sk": ({"one": "1", "few": "2~4"}, "other"),
     "ro": ({"one": "1", "few": "0, 2~19, 101~119"}, "other"),
     "lt": ({"one": ENDS_IN_1,
@@ -228,7 +229,7 @@ class Output(Tool):
             with self.subTest(app=manifest.parent.name):
                 order, _, missing = make.load(folder)
                 self.assertIn("pl", order)
-                self.assertEqual((missing["en"], missing["pl"]), (0, 0))
+                self.assertEqual((missing["en"], missing["pl"], missing.get("ru", 0)), (0, 0, 0))
 
     def test_shell(self):
         order, texts, missing = make.load(make.ROOT / "components" / "shell" / "text")

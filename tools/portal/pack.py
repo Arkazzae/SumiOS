@@ -24,7 +24,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, "components", "portal", "web")
 OUT = os.path.join(ROOT, "build", "portal", "portal_web.c")
-BUDGET = 184 * 1024  # The desktop. The windows of the services are counted apart, below.
+BUDGET = 192 * 1024  # The desktop, including the Russian dictionary. Windows are counted apart.
 LEVEL = 9
 CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
 # Ids the Portal's own windows use, and the words /api/service takes in the
@@ -93,24 +93,26 @@ def signature(key, value, lang):
 
 def dictionaries():
     texts = {}
-    for lang in ("pl", "en"):
+    for lang in ("pl", "en", "ru"):
         with open(os.path.join(WEB, "..", "text", lang + ".json"), encoding="utf-8") as f:
             texts[lang] = json.load(f, object_pairs_hook=unique)
         if not isinstance(texts[lang], dict) or not texts[lang]:
             raise ValueError(f"{lang}.json: expected a dictionary")
-    pl, en = texts.values()
-    if pl.keys() != en.keys():
-        raise ValueError(f"unmatched keys: {sorted(pl.keys() ^ en.keys())}")
-    for key in en:
-        if signature(key, en[key], "en") != signature(key, pl[key], "pl"):
-            raise ValueError(f"{key}: different types, placeholders or array lengths")
+    en = texts["en"]
+    for lang in ("pl", "ru"):
+        other = texts[lang]
+        if other.keys() != en.keys():
+            raise ValueError(f"{lang}.json: unmatched keys: {sorted(other.keys() ^ en.keys())}")
+        for key in en:
+            if signature(key, en[key], "en") != signature(key, other[key], lang):
+                raise ValueError(f"{lang}.json: {key}: different types, placeholders or array lengths")
     return texts
 
 
 def i18n(template):
     # The source import lets Node tests use the module directly. The browser
-    # receives both dictionaries here, with no further imports or requests.
-    marker = "import { PL, EN } from '../text/load.mjs'"
+    # receives all dictionaries here, with no further imports or requests.
+    marker = "import { PL, EN, RU } from '../text/load.mjs'"
     if template.count(marker) != 1:
         raise ValueError("missing dictionary import in i18n.js")
     texts = dictionaries()

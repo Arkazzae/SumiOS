@@ -7,6 +7,7 @@
 #include "../ssh/ssh.h"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
+#include <signal.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/time.h>
@@ -485,6 +486,7 @@ static void fingerprint(void)
 
 int main(void)
 {
+    signal(SIGPIPE, SIG_IGN); /* the scripted server may write after the client closes */
     server_keys();
     packets();
     fingerprint();

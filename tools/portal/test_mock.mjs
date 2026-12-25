@@ -670,7 +670,7 @@ test('Store takes the catalogue as it is published and only offers what this sys
 })
 
 test('Portal dictionaries match in Node, the firmware and the mock', async () => {
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
+  const { PL, EN, RU } = await import('../../components/portal/web/i18n.js')
   const pack = fileURLToPath(new URL('./pack.py', import.meta.url))
   const firmware = execFileSync(process.env.PYTHON || 'python3', [pack, '--i18n'])
   const response = await call('GET', '/i18n.js')
@@ -680,7 +680,9 @@ test('Portal dictionaries match in Node, the firmware and the mock', async () =>
   const packed = await import('data:text/javascript;base64,' + firmware.toString('base64'))
   assert.deepEqual(packed.PL, PL)
   assert.deepEqual(packed.EN, EN)
+  assert.deepEqual(packed.RU, RU)
   assert.deepEqual(Object.keys(PL).sort(), Object.keys(EN).sort())
+  assert.deepEqual(Object.keys(RU).sort(), Object.keys(EN).sort())
   const params = s => (s.match(/\{\w+\}/g) ?? []).sort()
   for (const key of Object.keys(EN)) {
     const values = (dict, forms) => {
@@ -695,8 +697,14 @@ test('Portal dictionaries match in Node, the firmware and the mock', async () =>
       return [value.other]
     }
     const pl = values(PL, ['few', 'many', 'one', 'other']), en = values(EN, ['one', 'other'])
+    const ru = values(RU, ['few', 'many', 'one', 'other'])
     assert.equal(pl.length, en.length, key)
+    assert.equal(ru.length, en.length, key)
     pl.forEach((v, i) => {
+      assert(v.trim() && en[i].trim(), key)
+      assert.deepEqual(params(v), params(en[i]), key)
+    })
+    ru.forEach((v, i) => {
       assert(v.trim() && en[i].trim(), key)
       assert.deepEqual(params(v), params(en[i]), key)
     })
@@ -706,12 +714,13 @@ test('Portal dictionaries match in Node, the firmware and the mock', async () =>
 
 test('Store translations only fill in known, unchanged English summaries', async () => {
   const { offers } = await import('../../components/portal/web/win-store.js')
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
+  const { PL, RU, EN } = await import('../../components/portal/web/i18n.js')
   const qr = { id: 'qr', name: 'QR', summary: EN.shopSummary_qr, versions: [{ api: 4, size: 12, version: '1' }] }
   const summary = fields => offers({ format: 1, apps: [{ ...qr, ...fields }] }, 4)[0].summary
   assert.equal(summary({}), PL.shopSummary_qr)
   assert.equal(summary({ summary: 'Updated text' }), 'Updated text')
   assert.equal(summary({ summaries: { pl: 'Opis z katalogu' } }), 'Opis z katalogu')
+  assert.equal(summary({ summaries: { ru: 'Описание из каталога' } }), 'Описание из каталога')
 })
 
 test('USB packages use only exact official paths and bounded package metadata', async () => {

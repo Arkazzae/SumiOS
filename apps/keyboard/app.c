@@ -74,9 +74,23 @@ static void close_app(void *app)
     os_hid(OS_HID_OFF);
     os_typing(false);
 }
+/* Russian letters in physical QWERTY order: a host with the Russian layout
+ * turns these US usages into Cyrillic. */
+static const uint16_t ru_lower[33] = {0x0439,0x0446,0x0443,0x043a,0x0435,0x043d,0x0433,0x0448,0x0449,0x0437,0x0445,0x044a,0x0444,0x044b,0x0432,0x0430,0x043f,0x0440,0x043e,0x043b,0x0434,0x0436,0x044d,0x044f,0x0447,0x0441,0x043c,0x0438,0x0442,0x044c,0x0431,0x044e,0x0451};
+static const uint16_t ru_upper[33] = {0x0419,0x0426,0x0423,0x041a,0x0415,0x041d,0x0413,0x0428,0x0429,0x0417,0x0425,0x042a,0x0424,0x042b,0x0412,0x0410,0x041f,0x0420,0x041e,0x041b,0x0414,0x0416,0x042d,0x042f,0x0427,0x0421,0x041c,0x0418,0x0422,0x042c,0x0411,0x042e,0x0401};
+static const char ru_us[] = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+
 static void send_key(keys_t *a, const os_key_t *k, int code, int mods, int64_t now)
 {
     bool shift = false;
+    if (code >= 128 && code < OS_KEY_UP) {
+        for (unsigned i = 0; i < 33; i++)
+            if (ru_lower[i] == code || ru_upper[i] == code) {
+                shift = ru_upper[i] == code;
+                code = ru_us[i];
+                break;
+            }
+    }
     static const char *const accented = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
     if (code >= 128 && code < OS_KEY_UP) {
         const char *at = accented, *end = at + strlen(at);
@@ -124,7 +138,18 @@ static void send_key(keys_t *a, const os_key_t *k, int code, int mods, int64_t n
                                       : NULL;
     if (special)
         copy_text(a->key, sizeof a->key, special);
-    else {
+    else if (code >= 128 && code < OS_KEY_UP) {
+        if (code < 0x800) {
+            a->key[0] = (char)(0xc0 | code >> 6);
+            a->key[1] = (char)(0x80 | (code & 63));
+            a->key[2] = 0;
+        } else {
+            a->key[0] = (char)(0xe0 | code >> 12);
+            a->key[1] = (char)(0x80 | (code >> 6 & 63));
+            a->key[2] = (char)(0x80 | (code & 63));
+            a->key[3] = 0;
+        }
+    } else {
         a->key[0] = (char)(code >= 'a' && code <= 'z' ? code - 32 : code);
         a->key[1] = 0;
     }

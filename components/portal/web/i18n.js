@@ -1,31 +1,33 @@
 // The device chooses the language. Both dictionaries ship in this module.
-import { PL, EN } from '../text/load.mjs'
-export { PL, EN }
+import { PL, EN, RU } from '../text/load.mjs'
+export { PL, EN, RU }
+const TEXTS = { en: EN, pl: PL, ru: RU }
 
 let lang = 'pl'
 export const language = () => lang
 export function setLanguage(l) {
-  lang = l === 'en' ? 'en' : 'pl'
+  lang = l === 'en' ? 'en' : l === 'ru' ? 'ru' : 'pl'
   document.documentElement.lang = lang
 }
-export const locale = () => (lang === 'en' ? 'en-GB' : 'pl-PL')
+export const locale = () => ({ en: 'en-GB', pl: 'pl-PL', ru: 'ru-RU' })[lang]
 // Searches in all the desktop apps accept input without Polish accents.
-export const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '')
+export const fold = s => s.toLowerCase().replaceAll('ł', 'l').replaceAll('ё', 'е').normalize('NFD').replace(/\p{M}/gu, '')
 
 // Names and account hints of the apps that bring their own Portal window, by language. An app
 // never takes a key the dictionaries already have.
 const apps = new Map()
 export function nameApp(id, { name, names = {}, help = {} }) {
   const keys = [id, 'net_' + id]
-  if (keys.some(key => Object.hasOwn(PL, key) || Object.hasOwn(EN, key))) return false
-  apps.set(id, { en: names.en || name, pl: names.pl || name })
-  apps.set('net_' + id, { en: help.en || help.pl || '', pl: help.pl || help.en || '' })
+  if (keys.some(key => Object.hasOwn(PL, key) || Object.hasOwn(EN, key) || Object.hasOwn(RU, key))) return false
+  apps.set(id, { en: names.en || name, pl: names.pl || name, ru: names.ru || names.en || name })
+  apps.set('net_' + id, { en: help.en || help.pl || '', pl: help.pl || help.en || '', ru: help.ru || help.en || help.pl || '' })
   return true
 }
 
 export function t(key, vars = {}) {
   if (apps.has(key)) return apps.get(key)[lang]
-  let s = (lang === 'en' ? EN : PL)[key] ?? PL[key] ?? key
+  const dict = TEXTS[lang] || TEXTS.en
+  let s = dict[key] ?? TEXTS.en[key] ?? PL[key] ?? key
   if (typeof s === 'object' && !Array.isArray(s) && 'n' in vars)
     s = s[new Intl.PluralRules(locale()).select(vars.n)] ?? s.other
   if (typeof s !== 'string') return s
@@ -36,7 +38,7 @@ export function t(key, vars = {}) {
 export function errorText(e) {
   if (e.word === 'path' && e.status === 403) return t('e_path403')
   const key = 'e_' + e.word
-  return (lang === 'en' ? EN : PL)[key] ? t(key) : t('e_other', { word: e.word })
+  return (TEXTS[lang] || TEXTS.en)[key] ? t(key) : t('e_other', { word: e.word })
 }
 
 // --- Numbers and times ---

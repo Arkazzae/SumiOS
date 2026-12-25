@@ -29,6 +29,8 @@ RULES = [
             ("few", "n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 12 or n % 100 > 14)")], "many"),
     ("cs sk", [("one", "n == 1"), ("few", "n >= 2 and n <= 4")], "other"),
     ("ro", [("one", "n == 1"), ("few", "n == 0 or (n % 100 >= 1 and n % 100 <= 19)")], "other"),
+    ("ru", [("one", "n % 10 == 1 and n % 100 != 11"),
+            ("few", "n % 10 >= 2 and n % 10 <= 4 and (n % 100 < 12 or n % 100 > 14)")], "many"),
     ("lt", [("one", "n % 10 == 1 and (n % 100 < 11 or n % 100 > 19)"),
             ("few", "n % 10 >= 2 and (n % 100 < 11 or n % 100 > 19)")], "other"),
     ("lv", [("zero", "n % 10 == 0 or (n % 100 >= 11 and n % 100 <= 19)"),
