@@ -254,7 +254,7 @@ static void places(void)
     static const char *const apps[] = {
         "calculator", "calendar", "chat",  "clock",     "docker",   "files",  "fishing",  "ftp",   "github",
         "keyboard",   "level",    "mail",  "metronome", "music",    "nami",   "news",     "notes", "paint",
-        "passwords",  "qr",       "radio", "reader",    "recorder", "remote", "snake",    "spectrum",
+        "qr",       "radio", "reader",    "recorder", "remote", "snake",    "spectrum",
         "ssh",        "synth",    "terminal", "tuner",  "vpn",      "weather",
     };
     uint64_t taken = 0;
@@ -295,6 +295,13 @@ static void places(void)
     s3_layout_place(&map, S3_PLACE_FIELDS + 1);
     CHECK_EQ(letter(&map), 'a');
     s3_layout_place(&map, S3_PLACE_ACCOUNT + 9);
+    CHECK_EQ(letter(&map), 'a');
+    s3_layout_place(&map, s3_layout_app("passwords"));
+    CHECK_EQ(letter(&map), 'a');
+    CHECK(switches(&map));
+    CHECK_EQ(letter(&map), u'ф');
+    s3_layout_place(&map, S3_PLACE_NONE);
+    s3_layout_place(&map, s3_layout_app("passwords"));
     CHECK_EQ(letter(&map), 'a');
     s3_layout_place(&map, S3_PLACE_FIELDS + 2);
     CHECK_EQ(letter(&map), 'a');

@@ -15,6 +15,9 @@ enum { FACTOR = 36815 };
 
 unsigned s3_layout_app(const char *id)
 {
+    /* It opens with a password that shows as dots, so it begins as a field. */
+    if (!strcmp(id, "passwords"))
+        return S3_PLACE_VAULT;
     unsigned h = 0;
     while (*id)
         h = h * FACTOR + (uint8_t)*id++;

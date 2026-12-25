@@ -33,7 +33,7 @@ typedef struct {
 
 Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app.
 
-When the device speaks Russian, Alt + Shift, pressed and let go, switches text fields between Latin and the ЙЦУКЕН layout, and the screen shows `РУС` or `LAT` for a second. The system remembers the choice for each app until it restarts, and every app starts in Latin. With [`os_typing`](#os_typing) on, Cyrillic comes as `code` U+0410 to U+044F, and Ё and ё as U+0401 and U+0451. `№` is U+2116. With Ctrl, Opt or Alt held a key means its Latin character, so shortcuts need no change.
+When the device speaks Russian, Alt + Shift, pressed and let go, switches text fields between Latin and the ЙЦУКЕН layout, and the screen shows `РУС` or `LAT` for a second. The system remembers the choice for each app until it restarts, and every app starts in Latin. Passwords and 2FA does so each time it opens. With [`os_typing`](#os_typing) on, Cyrillic comes as `code` U+0410 to U+044F, and Ё and ё as U+0401 and U+0451. `№` is U+2116. With Ctrl, Opt or Alt held a key means its Latin character, so shortcuts need no change.
 
 Compare letters in both cases, because Caps may be on:
 

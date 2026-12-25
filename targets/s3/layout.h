@@ -1,7 +1,8 @@
 /* Which of its two layouts the keyboard has in the place that takes text. Only
  * Russian has a second one, which Alt and Shift switch (system/keymap.h). An
  * app and the search of the shell find it as they left it, until a restart. A
- * field of the system, often a password or an address, starts in Latin. */
+ * field of the system, often a password or an address, starts in Latin, and so
+ * does the app with the passwords. */
 #pragma once
 
 #include "system/keymap.h"
@@ -14,6 +15,7 @@ enum {
     S3_PLACE_APPS,
     S3_PLACE_FIELDS = 65,
     S3_PLACE_ACCOUNT = S3_PLACE_FIELDS + 32,
+    S3_PLACE_VAULT = 255,
 };
 
 bool s3_layout_second(const char *language);
