@@ -137,7 +137,7 @@ static const s3_apps_board_t library = {
     .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .memory = memory,
 };
 
-/* The card's timeouts follow the ROM's clock. */
+/* Set at the start. The card's timeouts divide by it. */
 unsigned s3_ticks_us;
 bool model_sector(uint32_t lba, uint8_t out[512]) { (void)lba, (void)out; return false; }
 
@@ -334,6 +334,7 @@ void probe(void)
     if (!mhz)
         return (void)fail("!clock\n");
     g.per_ms = mhz * 1000;
+    s3_ticks_us = mhz;
     g.clock.boundary = cycles();
     ota_running_t *r = OTA_RUNNING;
     line_t l = {0};
