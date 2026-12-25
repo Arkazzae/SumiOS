@@ -16,6 +16,7 @@ static void test_names(void)
 {
     CHECK(!strcmp(city_name(NULL, 0), "Warsaw"));
     CHECK(!strcmp(city_name("pl", 0), "Warszawa"));
+    CHECK(!strcmp(city_name("ru", 0), "Варшава"));
     CHECK(!strcmp(city_name("xx", 0), "Warsaw"));
     CHECK(city_name(NULL, CITY_COUNT - 1));
     CHECK(!city_name(NULL, CITY_COUNT));
@@ -95,6 +96,7 @@ static void test_countries(void)
 {
     CHECK_EQ(city_of_country("PL"), 0);
     CHECK(!strcmp(city_name(NULL, city_of_country("US")), "New York"));
+    CHECK(!strcmp(city_name(NULL, city_of_country("RU")), "Moscow"));
     /* Halifax and the Azores come first in the table, but are not where most people live. */
     CHECK(!strcmp(city_name(NULL, city_of_country("CA")), "Toronto"));
     CHECK(!strcmp(city_name(NULL, city_of_country("PT")), "Lisbon"));

@@ -234,7 +234,15 @@ class Output(Tool):
     def test_shell(self):
         order, texts, missing = make.load(make.ROOT / "components" / "shell" / "text")
         self.assertEqual(order[0], "en")
-        self.assertEqual((missing["en"], missing["pl"]), (0, 0), "pl is complete")
+        self.assertEqual((missing["en"], missing["pl"], missing["ru"]), (0, 0, 0),
+                         "pl and ru are complete")
+
+    def test_built_in(self):
+        for folder in ("targets/s3/text", "targets/s3/vendor/text"):
+            with self.subTest(folder=folder):
+                order, _, missing = make.load(make.ROOT / folder)
+                self.assertEqual(order, ["en", "pl", "ru"])
+                self.assertEqual(set(missing.values()), {0})
 
 
 MAIN = r"""

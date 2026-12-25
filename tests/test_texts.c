@@ -563,11 +563,17 @@ static int dialog_lines(const char *title, const char *body)
     return lines;
 }
 
+/* The longest name of an app that is one word. */
+static const char *calculator(const char *l)
+{
+    return strcmp(l, "ru") ? "Calculator" : "Калькулятор";
+}
+
 /* The system's dialogs with the longest name of an app in the repository. A title with a longer
  * name is cut with an ellipsis. */
 static void test_dialogs(const char *l)
 {
-    static const char app[] = "Calculator";
+    const char *app = calculator(l);
     char title[64], body[128];
     fits(l, text_not_answering(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_in(l, TEXT_NOT_ANSWERING_BODY)) <= 3);
@@ -646,7 +652,7 @@ static void test_store(const char *l)
     fits(l, text_downloading(l, line, sizeof line, 999, 999), UI_FONT_VALUE, 216);
     fits(l, text_of_count(l, line, sizeof line, 32, 32), UI_FONT_VALUE, 216);
     /* The dialogs. */
-    static const char app[] = "Calculator";
+    const char *app = calculator(l);
     fits(l, text_remove_title(l, title, sizeof title, app), UI_FONT_APP, 210);
     CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_BODY)) <= 3);
     CHECK(dialog_lines(title, text_in(l, TEXT_REMOVE_CARD_BODY)) <= 3);
@@ -812,6 +818,12 @@ static void test_fill(void)
     CHECK(!strcmp(text_devices("pl", out, sizeof out, 0), "0 urządzeń"));
     CHECK(!strcmp(text_size_mb("pl", out, sizeof out, 3, 5), "3,5 MB"));
     CHECK(!strcmp(text_size_mb("en", out, sizeof out, 3, 5), "3.5 MB"));
+
+    /* Russian counts 21 as one and 11 as many. */
+    CHECK(!strcmp(text_synced_days("ru", out, sizeof out, 21), "21 день назад"));
+    CHECK(!strcmp(text_synced_days("ru", out, sizeof out, 3), "3 дня назад"));
+    CHECK(!strcmp(text_synced_days("ru", out, sizeof out, 11), "11 дней назад"));
+    CHECK(!strcmp(text_size_mb("ru", out, sizeof out, 3, 5), "3,5 МБ"));
 }
 
 int main(void)

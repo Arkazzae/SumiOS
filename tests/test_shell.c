@@ -896,7 +896,8 @@ static void language_step(shell_t *sh, const char *code)
 {
     CHECK_EQ(sh->screen, SHELL_SETUP);
     CHECK_EQ(sh->step, 0);
-    while (strcmp(sh->settings.language, code) && row(sh) == 0)
+    static const char *const codes[] = {"en", "pl", "ru"}; /* The rows. */
+    while (row(sh) < 2 && strcmp(codes[row(sh)], code))
         press(sh, OS_KEY_DOWN, 0);
     press(sh, OS_KEY_ENTER, 0);
     CHECK(!strcmp(sh->settings.language, code));
@@ -1134,6 +1135,27 @@ static void walk_wrong_password(void)
     press(&sh, OS_KEY_UP, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(wiped(&sh));
+}
+
+/* The language alone says the first zone, when the networks in reach name no country. */
+static void zone_of_language(void)
+{
+    static const char *const known[][2] = {{"en", "GB"}, {"pl", "PL"}, {"ru", "RU"}};
+    for (int i = 0; i < 3; i++) {
+        shell_t sh;
+        shell_settings_t s = fresh();
+        radios(true);
+        near(NEAR, 3);
+        start_with(&sh, &s);
+        language_step(&sh, known[i][0]);
+        for (int k = 0; k < 5; k++)
+            press(&sh, OS_KEY_DOWN, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        type(&sh, "140517122026", 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(sh.step, 4);
+        CHECK_EQ(sh.guess, city_of_country(known[i][1]));
+    }
 }
 
 /* Esc goes one step back from every step and keeps what was chosen. */
@@ -2800,6 +2822,7 @@ int main(void)
     walk_without_wifi();
     walk_dead_radio();
     walk_wrong_password();
+    zone_of_language();
     walk_back();
     walk_changing_list();
     fixed_firmware();

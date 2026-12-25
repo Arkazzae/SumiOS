@@ -25,8 +25,8 @@ static void says(const char *language, int hour, int minute, const char *a, cons
 /* Every five minutes of the day, in every language: one to three lines that fit. */
 static void every_moment_fits(void)
 {
-    static const char *const languages[] = {"en", "pl"};
-    for (int l = 0; l < 2; l++) {
+    static const char *const languages[] = {"en", "pl", "ru"};
+    for (int l = 0; l < 3; l++) {
         for (int m = 0; m < 24 * 60; m += 5) {
             char lines[WORDS_LINES][WORDS_LINE];
             int n = words(languages[l], m / 60, m % 60, lines);
@@ -53,6 +53,16 @@ int main(void)
     says("pl", 1, 30, "pierwsza", "trzydzieści", NULL);
     says("pl", 11, 47, "za kwadrans", "dwunasta", NULL);
     says("pl", 13, 53, "za pięć druga", NULL, NULL);
+    says("ru", 15, 0, "ровно три", NULL, NULL);
+    says("ru", 13, 0, "ровно час", NULL, NULL);
+    says("ru", 15, 5, "пять минут", "четвёртого", NULL);
+    says("ru", 15, 15, "четверть", "четвёртого", NULL);
+    says("ru", 12, 10, "десять минут", "первого", NULL);
+    says("ru", 23, 25, "двадцать пять", "минут", "двенадцатого");
+    says("ru", 0, 30, "двенадцать", "тридцать", NULL);
+    says("ru", 1, 30, "час тридцать", NULL, NULL);
+    says("ru", 15, 45, "без четверти", "четыре", NULL);
+    says("ru", 12, 55, "без пяти час", NULL, NULL);
     says("en", 14, 5, "five past two", NULL, NULL);
     says("en", 7, 35, "twenty-five to", "eight", NULL);
     says("en", 0, 0, "twelve o'clock", NULL, NULL);

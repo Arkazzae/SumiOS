@@ -168,7 +168,7 @@ static void display(void)
     CHECK(!strcmp(s3_preferences()->language, "en"));
     CHECK(!s3_adjust(PREF_COUNT, 1));
     CHECK(!s3_adjust(PREF_LIGHT, 2));
-    CHECK(s3_adjust(PREF_LANGUAGE, -1));
+    CHECK(s3_adjust(PREF_LANGUAGE, 1));
     CHECK(s3_adjust(PREF_LIGHT, -1));
     CHECK(s3_adjust(PREF_OFF, -1));
     CHECK_EQ(s3_off_time(), 30000000);
