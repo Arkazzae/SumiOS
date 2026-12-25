@@ -114,8 +114,9 @@ class Order(unittest.TestCase):
                             "int main(void) { char a[16], b[16];\n"
                             'while (scanf("%15s %15s", a, b) == 2)'
                             ' printf("%d\\n", catalog_compare(a, b));\nreturn 0; }\n')
-            subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=c17", "-Isdk",
-                            "-Isdk/include", "-Icomponents/system/include", "-Icomponents/gfx/include",
+            subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=c17", "-D_DEFAULT_SOURCE",
+                            "-Isdk", "-Isdk/include", "-Icomponents/system/include",
+                            "-Icomponents/gfx/include",
                             "-o", Path(work) / "main", main, "components/system/src/catalog.c"],
                            cwd=ROOT, check=True)
             said = subprocess.run([Path(work) / "main"], input="".join(f"{a} {b}\n" for a, b in pairs),
