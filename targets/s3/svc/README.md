@@ -574,9 +574,8 @@ and going Home leaves no lease, task or lent page.
 [`app_store.c`](app_store.c) and [`system_update.c`](system_update.c) are
 the Store on the device and the release's `update.c`, each with one
 job at a time on a task from [`tasks.c`](tasks.c). A stop cancels the task,
-so a stalled download ends at its next wait. The store waits while an
-update job runs, and the daily update look skips a turn while the store is
-busy, as in the release.
+so a stalled download ends at its next wait. The daily update look skips a
+turn while the Store is busy, as in the release.
 
 ### Store
 
