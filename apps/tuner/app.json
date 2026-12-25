@@ -5,7 +5,7 @@
     "pl": "Stroik",
     "ru": "Тюнер"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "summary": "Tune a guitar using the microphone",
   "icon": "icon.svg"
 }

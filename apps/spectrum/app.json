@@ -5,7 +5,7 @@
     "pl": "Analizator",
     "ru": "Анализатор"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "summary": "See the sound around you as bars, a wave or a waterfall",
   "icon": "icon.svg"
 }

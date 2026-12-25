@@ -5,7 +5,7 @@
     "pl": "Klawiatura i mysz",
     "ru": "Клавиатура и мышь"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "summary": "Type, move the pointer and change slides",
   "icon": "icon.svg"
 }

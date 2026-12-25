@@ -5,7 +5,7 @@
     "pl": "Hasła i 2FA",
     "ru": "Пароли и 2FA"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "summary": "Unlock an encrypted vault and read one-time codes",
   "icon": "icon.svg"
 }
