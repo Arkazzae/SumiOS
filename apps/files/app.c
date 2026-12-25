@@ -214,7 +214,7 @@ typedef struct {
     uint16_t field_cursor;
     const char *field_problem;
     char carry[OS_PATH_MAX + 1];
-    char notice[48];
+    char notice[72];
     int64_t notice_until, retry_at;
 
     os_file_t *file;
@@ -327,7 +327,8 @@ static int kind_of(const char *name, bool folder)
     return OTHER;
 }
 
-/* Letters of Latin-1 and Latin Extended-A without their accents, from U+00C0. */
+/* Letters of Latin-1 and Latin Extended-A without their accents, from U+00C0. In Cyrillic only ё
+ * sorts with another letter, which is е. */
 static const char base_letters[] =
     "aaaaaaaceeeeiiiidnooooo ouuuuytsaaaaaaaceeeeiiiidnooooo ouuuuyty"
     "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllll"
@@ -337,6 +338,10 @@ static uint32_t fold(uint32_t c)
 {
     if (c >= 'A' && c <= 'Z')
         return c | 32;
+    if (c == 0x401 || c == 0x451) /* ё */
+        return 0x435;
+    if (c >= 0x400 && c < 0x430)
+        return c + (c < 0x410 ? 80 : 32);
     if (c >= 0xC0 && c < 0x180 && base_letters[c - 0xC0] != ' ')
         return (uint32_t)base_letters[c - 0xC0];
     return c;
@@ -347,7 +352,8 @@ static bool digit(char c)
     return c >= '0' && c <= '9';
 }
 
-/* Names as a person sorts them: without case and accents, and file2 before file10. */
+/* Names as a person sorts them: without case and accents, and file2 before file10. Cyrillic comes
+ * after Latin. */
 static int natural(const char *a, const char *b)
 {
     const char *p = a, *q = b, *p_end = a + strlen(a), *q_end = b + strlen(b);
@@ -863,12 +869,24 @@ static char lower(char c)
     return c >= 'A' && c <= 'Z' ? (char)(c | 32) : c;
 }
 
+/* A small letter for a capital one, in ASCII and Cyrillic. */
+static uint32_t small(uint32_t c)
+{
+    if (c >= 0x400 && c < 0x430)
+        return c + (c < 0x410 ? 80 : 32);
+    return c < 128 ? (uint32_t)lower((char)c) : c;
+}
+
 /* The card does not tell names apart by case, so "Notes" can become "notes". */
 static bool same_letters(const char *a, const char *b)
 {
-    for (; *a && lower(*a) == lower(*b); a++)
-        b++;
-    return lower(*a) == lower(*b);
+    const char *a_end = a + strlen(a), *b_end = b + strlen(b);
+    while (a < a_end && b < b_end) {
+        uint32_t x = gfx_utf8(&a, a_end), y = gfx_utf8(&b, b_end);
+        if (small(x) != small(y))
+            return false;
+    }
+    return a == a_end && b == b_end;
 }
 
 static const char *name_problem(const char *name)
@@ -2187,8 +2205,13 @@ static void draw_browse(files_t *f, gfx_surface_t *s)
             snprintf(right, sizeof right, "%s", say(TEXT_READING));
         else if (!f->path[1] && !f->error)
             items(f->count, right, sizeof right);
-        else if (f->path[1])
-            snprintf(right, sizeof right, "%s", last_part(up));
+        else if (f->path[1]) {
+            const char *above = last_part(up);
+            size_t n = strlen(above) < sizeof right ? strlen(above) : sizeof right - 1;
+            while (n && (above[n] & 0xC0) == 0x80) /* No half of a letter at the end. */
+                n--;
+            snprintf(right, sizeof right, "%.*s", (int)n, above);
+        }
         heading(s, last_part(f->path), right);
     }
     for (int row = 0; row < ROWS && (f->listed || f->screen == MENU); row++) {
@@ -2413,7 +2436,7 @@ static void draw_card(const files_t *f, gfx_surface_t *s)
 static void draw_deleting(const files_t *f, gfx_surface_t *s)
 {
     gfx_style_t style = {os_font(OS_FONT_15), GFX_LEFT, 0, ink(ink_text)};
-    char line[32];
+    char line[48];
     gfx_clear(s, ink(ground).value);
     heading(s, say(TEXT_DELETING), "");
     middle(s, 12, 57, f->select, GFX_W - 24, &style);
