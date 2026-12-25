@@ -335,8 +335,8 @@ static const char *in_flash(const char *id)
 static unsigned on_card(const char *id, char version[16])
 {
     static uint8_t data[PACKAGE + 1];
-    char path[80];
     os_entry_t e;
+    char path[sizeof "/apps/" + sizeof e.name];
     unsigned n = 0;
     version[0] = 0;
     os_folder_t *f = os_folder_open("/apps");
@@ -919,7 +919,7 @@ static void cards(void)
     before_update(true);
     os_folder_t *folder = os_folder_open("/apps");
     os_entry_t e;
-    char from[80] = "";
+    char from[sizeof "/apps/" + sizeof e.name] = "";
     while (folder && os_folder_next(folder, &e))
         if (strstr(e.name, "level"))
             snprintf(from, sizeof from, "/apps/%s", e.name);
