@@ -6,6 +6,7 @@
 #include "stage/stage.h"
 #include "terminal.h"
 #include "test.h"
+#include "text.h"
 
 static terminal_t t;
 
@@ -246,6 +247,47 @@ static void translations(void)
     stage_press(OS_KEY_ESC, 0);
 }
 
+/* The screen has 28 columns. A line of help that is longer would fold and push the first away. */
+static void russian(void)
+{
+    stage_language("ru");
+    for (int id = TEXT_OVERVIEW_FILES; id <= TEXT_SYNTAX_REDIRECT; id++) {
+        const char *p = text_in("ru", (text_t)id), *end = p + strlen(p);
+        int n = 0;
+        while (p < end) {
+            gfx_utf8(&p, end);
+            n++;
+        }
+        CHECK(n <= 28);
+    }
+    reset();
+    CHECK_EQ(t.used, 2);
+    run("help", 0, "Esc выход. help keys, syntax");
+    CHECK_EQ(t.used, ROWS - 1);
+    run("help keys", 0, "Ctrl+C     прервать");
+    CHECK_EQ(t.used, ROWS - 1);
+    run("help syntax", 0, "Только чтение, без > и <.");
+    CHECK_EQ(t.used, ROWS - 1);
+    run("ls |", 2, "sh: Ошибка синтаксиса");
+    run("cat", 1, "вызов: cat файл");
+
+    stage_file("/Мои записи/ёлка.txt", "Ёлка и ЩИ\nдва\n");
+    run("cat 'Мои записи/ёлка.txt'", 0, "два");
+    run("cat Мои\\ записи/ёлка.txt | grep -i 'елка И щи'", 0, "Ёлка и ЩИ");
+    run("cat Мои\\ записи/ёлка.txt | grep -i ДВА", 0, "два");
+    run("cat Мои\\ записи/ёлка.txt | grep ДВА", 1, NULL);
+    run("echo Р | grep -i с", 1, NULL);
+    complete("cat Мо", "cat Мои\\ записи/");
+    complete("cat Мои\\ записи/ё", "cat Мои\\ записи/ёлка.txt ");
+    press('u', OS_CTRL);
+    press(0x449, 0); /* щ */
+    press(0x438, 0); /* и */
+    press(OS_KEY_LEFT, OS_FN);
+    CHECK_EQ(t.cursor, 2);
+    press(OS_KEY_BACKSPACE, 0);
+    CHECK(!strcmp(t.input, "и"));
+}
+
 static void pictures(bool pl)
 {
     stage_language(pl ? "pl" : "en");
@@ -282,5 +324,6 @@ int main(void)
     translations();
     pictures(true);
     pictures(false);
+    russian();
     TEST_END();
 }

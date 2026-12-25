@@ -1,6 +1,7 @@
 {
   "id": "terminal",
   "name": "Terminal",
+  "names": {"ru": "Терминал"},
   "version": "1.0.1",
   "summary": "A local shell to browse the card and filter text with pipes",
   "icon": "terminal.svg"

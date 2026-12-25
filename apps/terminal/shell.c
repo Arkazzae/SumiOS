@@ -37,9 +37,16 @@ static void io_error(terminal_t *t, const char *path)
                             : TEXT_IO_ERROR);
 }
 
-static char lower(char c)
+/* The next letter without its case, for ASCII and Russian, with ё as е. Other bytes stay. */
+static unsigned lower(const char **p)
 {
-    return c >= 'A' && c <= 'Z' ? (char)(c + 'a' - 'A') : c;
+    unsigned c = (unsigned char)*(*p)++, next = (unsigned char)**p;
+    if ((c == 0xd0 || c == 0xd1) && (next & 0xc0) == 0x80) {
+        ++*p;
+        c = (c & 31) << 6 | (next & 63);
+        return c == 0x401 || c == 0x451 ? 0x435 : c >= 0x410 && c <= 0x42f ? c + 32 : c;
+    }
+    return c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c;
 }
 
 static bool contains(const char *text, const char *pattern, bool insensitive)
@@ -47,11 +54,10 @@ static bool contains(const char *text, const char *pattern, bool insensitive)
     if (!insensitive)
         return strstr(text, pattern) != NULL;
     for (; *text; text++) {
-        int n = 0;
-        while (pattern[n] && lower(pattern[n]) == lower(text[n]))
-            n++;
-        if (!pattern[n])
-            return true;
+        const char *a = text, *b = pattern;
+        while (*b && lower(&b) == lower(&a))
+            if (!*b)
+                return true;
     }
     return !*pattern;
 }
