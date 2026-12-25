@@ -1051,9 +1051,9 @@ static void test_search(void)
     press(OS_KEY_BACKSPACE, 1);
     CHECK_EQ(mind->view, VIEW_SEARCH);
     CHECK(look("search-empty"));
-    CHECK_EQ(search_rows(mind), CITIES);
+    CHECK_EQ(search_rows(mind), LATIN);
     press(OS_KEY_DOWN, 30);
-    CHECK_EQ(mind->pick, CITIES - 1);
+    CHECK_EQ(mind->pick, LATIN - 1);
     CHECK(look("search-end"));
     press(OS_KEY_BACKSPACE, 1);
     CHECK_EQ(mind->view, VIEW_PLACES);
@@ -1725,6 +1725,102 @@ static void test_steps(void)
     CHECK(!stage_is_open());
 }
 
+static void type_cyrillic(const char *text)
+{
+    const char *end = text + strlen(text);
+    while (text < end)
+        stage_press(gfx_utf8(&text, end), 0);
+}
+
+static void test_russian(void)
+{
+    static const struct {
+        const char *typed, *query, *found;
+        int rows; /* With that of the internet. */
+    } searches[] = {{"москва", "Москва", "Москва", 2},
+                    {"МОСКВА", "МОСКВА", "Москва", 2},
+                    {"петер", "Петер", "Санкт-Петербург", 2},
+                    {"санкт-п", "Санкт-п", "Санкт-Петербург", 2},
+                    {"йорк", "Йорк", "Нью-Йорк", 2},
+                    {"кишинев", "Кишинев", "Кишинёв", 2},
+                    {"ёреван", "Ёреван", "Ереван", 2},
+                    {"дону", "Дону", "Ростов-на-Дону", 2},
+                    {"gda", "Gda", "Gdańsk", 2}};
+    stage_language("ru");
+    fresh();
+    clock_at(2026, 12, 22, 1, 14, 5, 60);
+    begin();
+    CHECK_EQ(mind->list.count, 5);
+    CHECK(!strcmp(place_name(0), "Москва") && !strcmp(place_name(4), "Токио"));
+    CHECK(!stage_typing());
+    for (unsigned i = 0; i < sizeof searches / sizeof *searches; i++) {
+        type_cyrillic(searches[i].typed);
+        CHECK(stage_typing()); /* The Cyrillic layout is there only then. */
+        CHECK(!strcmp(mind->query, searches[i].query));
+        CHECK_EQ(search_rows(mind), searches[i].rows);
+        uint8_t fits[CITIES];
+        CHECK_EQ(fitting_cities(mind->query, fits), 1);
+        CHECK(!strcmp(cities[fits[0]].place.name, searches[i].found));
+        stage_press(OS_KEY_ESC, 0);
+        CHECK(!stage_typing());
+    }
+
+    /* Without a query all are there, the Russian ones first. */
+    type_cyrillic("м");
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK_EQ(search_rows(mind), CITIES);
+    press(OS_KEY_DOWN, CITIES + 5);
+    CHECK_EQ(mind->pick, CITIES - 1);
+    uint8_t fits[CITIES];
+    fitting_cities("", fits);
+    CHECK_EQ(fits[0], LATIN);
+    stage_press(OS_KEY_ESC, 0);
+
+    type_cyrillic("сочи");
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!stage_typing());
+    CHECK(!strcmp(place_name(0), "Сочи"));
+    CHECK_EQ(mind->list.entry[0].place.land, SEA);
+    CHECK(asked("latitude=43.600&longitude=39.730"));
+    stage_http(0, NULL, NULL, OS_OFFLINE);
+    stage_wait(150);
+
+    /* The internet gets the name in percents and answers in Russian. */
+    type_cyrillic("тверь");
+    CHECK_EQ(search_rows(mind), 1);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(asked("search?name=%D0%A2%D0%B2%D0%B5%D1%80%D1%8C&count=4&language=ru&format=json"));
+    answer_place("Тверь", 56.858, 35.9);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!strcmp(place_name(0), "Тверь"));
+    stage_http(0, NULL, NULL, OS_OFFLINE);
+    stage_wait(150);
+    for (int i = 0; i < 40; i++)
+        type_cyrillic("щ");
+    CHECK_EQ(strlen(mind->query), 62);
+    stage_press(OS_KEY_ENTER, 0);
+    const os_http_t *r = stage_http_sent(NULL);
+    CHECK(strlen(r->url) < 320 && strstr(r->url, "%89&count=4&language=ru&format=json"));
+    stage_close();
+
+    /* In the other languages the Russian names stay away. */
+    stage_language("en");
+    CHECK_EQ(fitting_cities("", fits), LATIN);
+    CHECK_EQ(fitting_cities("Москва", fits), 0);
+    stage_language("ru");
+
+    /* Every name of a pollen fits its column, and the rows of a trouble the screen. */
+    for (int i = 0; i < POLLEN; i++)
+        CHECK(width(text_in("ru", (text_t)(TEXT_BIRCH + i)), Caption) <= 60);
+    for (int i = 0; i < 7; i++) {
+        CHECK(width(text_in("ru", (text_t)(TEXT_MONDAY_SHORT + i)), CaptionB) <= 24);
+        CHECK(width(text_in("ru", (text_t)(TEXT_MONDAY + i)), SmallB) <= 70);
+    }
+    CHECK(width(T(OFF_SEASON_HINT), Caption) <= 216);
+    CHECK(chosen_place(5, T(NOW)) - width(T(NOW), CaptionB) / 2 >= 0);
+    stage_language("pl");
+}
+
 int main(void)
 {
     stage_declares(app_network, sizeof app_network);
@@ -1749,5 +1845,6 @@ int main(void)
     test_requests();
     test_others();
     test_steps();
+    test_russian();
     TEST_END();
 }
