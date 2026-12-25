@@ -35,7 +35,7 @@ or draft. Closing the app saves its place. The interactive flash build
 The USB builds and diagnostic tour use RAM only. The diagnostic clears
 its QR session before interactive use.
 
-The apps read the current English or Polish language code on open and
+The apps read the code of the current language on open and
 use the [full font table](../../components/system/src/fonts.c) in package
 mode. The built-in QR app shares the launcher's 12 and 15 px Inter fonts. Packages receive a 240 × 136 surface, including the SDK padding row that
 Paint writes directly. The panel and frame CRCs use the 135 visible rows. Keep

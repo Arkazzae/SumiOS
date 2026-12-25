@@ -314,7 +314,7 @@ Both run in the background. The stopwatch wraps at 100 minutes. System shows the
 In System press S for Settings. Select a row with Up or Down and change it
 with Left, Right or Enter. Defaults are English, brightness 7/10 and a
 one-minute screen timeout. The primary desktop also has a volume control
-from 0 (muted) to 10, initially 5. Polish is also available. The [backlight](panel.md)
+from 0 (muted) to 10, initially 5. Polish and Russian are also available. The [backlight](panel.md)
 dims ten seconds before shutdown. The first key wakes a dark screen without
 acting on the current selection. Choose Never to keep the display on.
 See `settings-pl.png`, `flash-pl.png` and `rescue.png` in `build/s3`.

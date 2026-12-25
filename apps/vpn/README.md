@@ -41,5 +41,5 @@ i pozwala usłudze działać w tle. Otwórz VPN ponownie, aby sprawdzić aktywne
 
 Run `make build/host/app_vpn && build/host/app_vpn`. The stage uses fictitious IPs and
 a fictitious login path. It simulates approval after 12 seconds. The QR encoder is compiled
-from ../qr/qr.c for the simulator and device. Tests cover English and Polish, RGB565 and
+from ../qr/qr.c for the simulator and device. Tests cover English and Polish, the widths of the Russian texts, RGB565 and
 GFX_WHITE4, including a pixel comparison of the QR area after compositing.

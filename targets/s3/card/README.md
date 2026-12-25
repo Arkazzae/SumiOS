@@ -48,7 +48,7 @@ removed during a write or an interrupted power supply can leak clusters.
 ## Apps
 
 The launcher and search list every app in the apps partition and every
-`.app` file in `/apps`, with their names in English and Polish, group and
+`.app` file in `/apps`, with their names in every language, group and
 icon. The system has no list of its own: the
 [library](../../../components/system/src/library.c) does this on
 [native callbacks](apps.c). Only views such as Timer, Stopwatch and System

@@ -375,13 +375,13 @@ Three browser tests use the same bridge. They need Playwright and are run
 by hand, like the browser tests of the full Portal:
 
 * [`desktop.test.cjs`](../tests/desktop.test.cjs) pairs, loads the desktop
-  three times and uses Files as a person would, in English and Polish: a
+  three times and uses Files as a person would, in every language: a
   file there and back, replaced, renamed and refused, a folder in pieces,
   the card pulled out during an upload. It fails when one connection was
   not answered at once or one request failed. `BROWSER=webkit` runs it in
   WebKit. Firefox has not been tried.
 * [`settings.test.cjs`](../tests/settings.test.cjs) opens Settings at 360
-  and 1280 pixels in both languages: what is shown and saved, a change on
+  and 1280 pixels in every language: what is shown and saved, a change on
   the device meanwhile, consent, saved secrets, a changed app, forgetting,
   a service's profiles, and that nothing is cut off.
 * [`store.test.cjs`](../tests/store.test.cjs) removes and adds apps at the

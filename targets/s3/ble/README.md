@@ -42,7 +42,7 @@ Bluetooth stack.
 | [on.h](on.h) | The product's switch |
 | [interrupt.h](interrupt.h), [interrupt.c](interrupt.c) | The core's interrupt, with [idle.S](../idle.S) |
 | [system.h](system.h), [system.c](system.c) | [The task](#the-task): the switch, who has the radio, the shell's requests, the Keyboard app |
-| [words.h](words.h), [words.c](words.c) | Its four messages, in English and Polish |
+| [words.h](words.h), [words.c](words.c) | Its four messages, in every language |
 | [board.h](board.h), [board.c](board.c) | [The radio on the board](#on-the-board): the PHY's start in slices, then the driver |
 | [txdata.h](txdata.h), [txdata.c](txdata.c) | What has to be measured before anything may be sent. It is empty |
 | [txpath.h](txpath.h), [txpath.c](txpath.c) | [Holds and releases the transmitter](#the-transmitter), and says how much leaves |
