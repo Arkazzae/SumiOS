@@ -6,7 +6,7 @@ SumiOS nie szuka aktualizacji w sieci. Nowsza wersja trafia na urządzenie jako 
 
 ## Podpisana aktualizacja z karty
 
-Każde [wydanie](https://github.com/Arkazzae/SumiOS/releases) ma podpisany plik `sumios-….s3u`, który system instaluje z karty w drugim miejscu w pamięci flash. Może go przygotować tylko posiadacz klucza projektu. Szczegóły opisuje [format aktualizacji](../../targets/s3/update/README.md) (po angielsku). Działało to wyłącznie na symulowanym układzie.
+Każde [wydanie](https://github.com/Arkazzae/SumiOS/releases) ma podpisany plik `sumios-….s3u`, który system instaluje z karty w drugim miejscu w pamięci flash. Może go przygotować tylko posiadacz klucza projektu. Szczegóły opisuje [format aktualizacji](../../targets/s3/update/README.md) (po angielsku). Jeden Cardputer przeszedł tak z 0.1.0-alpha.7 na alpha.8.
 
 <img src="../../tests/screens/device-update-pl.png" width="240" alt="Strona aktualizacji, zanim zajrzy na kartę">
 

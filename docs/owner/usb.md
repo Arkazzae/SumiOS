@@ -6,7 +6,7 @@ Three things go over the USB cable. They replace the serial port while they run.
 
 ## USB drive
 
-The computer gets the memory card as a disk. This has run on a real Cardputer with a Mac, started from memory. Windows and Linux have not been tried.
+The computer gets the memory card as a disk. This has run on a real Cardputer with a Mac. Windows and Linux have not been tried.
 
 <img src="../../tests/screens/drive-off-en.png" width="240" alt="The card as a USB drive, before Enter">
 

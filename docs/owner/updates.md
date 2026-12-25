@@ -6,7 +6,7 @@ SumiOS does not look for updates over the network. A newer version comes as a fi
 
 ## A signed update on the card
 
-Each [release](https://github.com/Arkazzae/SumiOS/releases) has a signed file `sumios-….s3u`, which the system installs from the card into its second place in flash. Only the holder of the project's key can make one. The details are in [the update format](../../targets/s3/update/README.md). It has run only on a simulated chip.
+Each [release](https://github.com/Arkazzae/SumiOS/releases) has a signed file `sumios-….s3u`, which the system installs from the card into its second place in flash. Only the holder of the project's key can make one. The details are in [the update format](../../targets/s3/update/README.md). One Cardputer has gone from 0.1.0-alpha.7 to alpha.8 this way.
 
 <img src="../../tests/screens/device-update-en.png" width="240" alt="The update page before it looks at the card">
 

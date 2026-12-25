@@ -17,6 +17,7 @@ The Store is on the Cardputer. To come from alpha.7 with your settings, put the 
 
 - Memory cards that need a slow start, or that leave a checksum field empty, are read. Thanks to [silentst0rm](https://github.com/silentst0rm).
 - The USB Portal opens on a computer with Linux. Thanks to [silentst0rm](https://github.com/silentst0rm).
+- The computer finds the USB drive, the Portal and the USB keyboard also when the Cardputer was busy while it connected.
 
 ## 0.1.0-alpha.7 (2026-12-24)
 

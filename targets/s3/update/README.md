@@ -3,7 +3,8 @@
 ## Native A/B updates
 
 The package build accepts `/SUMIOS.S3U` on a FAT16 or FAT32 card.
-It has only run on QEMU disks. This requires an existing native
+On a Cardputer ADV it has installed 0.1.0-alpha.8 over alpha.7. The trial
+that fails has only run on QEMU disks. This requires an existing native
 loader, a newer native version and the apps partition in the same place.
 It cannot replace the loader, update apps or repair the rescue image.
 

@@ -6,7 +6,7 @@ Przez kabel USB działają trzy rzeczy. Na czas ich pracy znika port szeregowy.
 
 ## Pendrive
 
-Komputer dostaje kartę pamięci jako dysk. Działało to na prawdziwym Cardputerze z Makiem, z systemem uruchomionym do pamięci. Windows i Linux nie były sprawdzane.
+Komputer dostaje kartę pamięci jako dysk. Działało to na prawdziwym Cardputerze z Makiem. Windows i Linux nie były sprawdzane.
 
 <img src="../../tests/screens/drive-off-pl.png" width="240" alt="Karta jako pendrive, przed Enterem">
 
