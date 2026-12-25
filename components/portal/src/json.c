@@ -329,9 +329,10 @@ static bool on_setting(void *context, const json_t *j, json_kind_t kind, const c
         return false;
     p->fields |= 1u << i;
     if (i == PS_LANGUAGE) {
-        if (kind != JSON_STRING || size != 2 || (strcmp(text, "pl") && strcmp(text, "en")))
+        if (kind != JSON_STRING || size != 2 ||
+            (strcmp(text, "pl") && strcmp(text, "en") && strcmp(text, "ru")))
             return false;
-        p->value[i] = !strcmp(text, "pl");
+        p->value[i] = !strcmp(text, "pl") ? 1 : !strcmp(text, "ru") ? 2 : 0;
         return true;
     }
     if (i >= PS_CLOCK_24) {
@@ -355,7 +356,8 @@ size_t portal_settings_json(void *out, size_t size, const portal_settings_t *s,
                             const char *(*city_name)(const char *, int))
 {
     portal_json_t w;
-    const char *language = s->value[PS_LANGUAGE] ? "pl" : "en";
+    const char *language = s->value[PS_LANGUAGE] == 1 ? "pl" :
+                           s->value[PS_LANGUAGE] == 2 ? "ru" : "en";
     portal_json_start(&w, out, size);
     portal_json_object(&w);
     for (int i = 0; i < PS_COUNT; i++) {

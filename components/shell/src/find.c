@@ -12,22 +12,28 @@ static const uint16_t polish[16] = {0x104, 0x105, 0x106, 0x107, 0x118, 0x119, 0x
                                     0x143, 0x144, 0x15a, 0x15b, 0x179, 0x17a, 0x17b, 0x17c};
 static const char plain[] = "aacceellnnsszzzz";
 
-/* Anything else outside ASCII becomes DEL, which nobody types. */
-static char fold(uint32_t c)
+/* Anything else outside ASCII/Latin/Cyrillic becomes DEL, which nobody types. */
+static uint16_t fold(uint32_t c)
 {
     if (c >= 'A' && c <= 'Z')
-        return (char)(c + 'a' - 'A');
+        return (uint16_t)(c + 'a' - 'A');
     if (c < 128)
-        return (char)c;
+        return (uint16_t)c;
     if (c >= 0xc0 && c <= 0xff)
-        return latin1[c - 0xc0];
+        return (uint8_t)latin1[c - 0xc0];
     for (int i = 0; i < 16; i++)
         if (polish[i] == c)
-            return plain[i];
+            return (uint8_t)plain[i];
+    if (c == 0x401 || c == 0x451)
+        return 0x435; /* Ё and ё compare as е */
+    if (c >= 0x410 && c <= 0x42f)
+        return (uint16_t)(c + 0x20);
+    if (c >= 0x430 && c <= 0x44f)
+        return (uint16_t)c;
     return 127;
 }
 
-static size_t folded(const char *name, char *out)
+static size_t folded(const char *name, uint16_t *out)
 {
     const char *end = name + strlen(name);
     size_t n = 0;
@@ -36,18 +42,22 @@ static size_t folded(const char *name, char *out)
     return n;
 }
 
-static int letter(char c)
+static int letter(uint16_t c)
 {
-    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == 127;
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c >= 0x400 && c != 0xffff) ||
+           c == 127;
 }
 
 int find_match(const char *name, const char *typed)
 {
-    char f[FIND_NAME_MAX], t[FIND_NAME_MAX];
+    uint16_t f[FIND_NAME_MAX], t[FIND_NAME_MAX];
     size_t n = folded(name, f), len = folded(typed, t);
     int found = -1;
     for (size_t i = 0; len && i + len <= n; i++) {
-        if (memcmp(f + i, t, len))
+        size_t k = 0;
+        while (k < len && f[i + k] == t[k])
+            k++;
+        if (k != len)
             continue;
         if (i == 0 || !letter(f[i - 1]))
             return 0;
@@ -58,9 +68,14 @@ int find_match(const char *name, const char *typed)
 
 bool find_starts(const char *name, const char *typed)
 {
-    char f[FIND_NAME_MAX], t[FIND_NAME_MAX];
+    uint16_t f[FIND_NAME_MAX], t[FIND_NAME_MAX];
     size_t n = folded(name, f), len = folded(typed, t);
-    return len <= n && !memcmp(f, t, len);
+    if (len > n)
+        return false;
+    for (size_t i = 0; i < len; i++)
+        if (f[i] != t[i])
+            return false;
+    return true;
 }
 
 int find_order(const char *a, const char *b)
@@ -82,7 +97,7 @@ static int least(int a, int b)
 int find_distance(const char *name, const char *typed)
 {
     /* Rows for the typed text, columns for the name. Three rows are kept for the swaps. */
-    char f[FIND_NAME_MAX], t[FIND_NAME_MAX];
+    uint16_t f[FIND_NAME_MAX], t[FIND_NAME_MAX];
     size_t n = folded(name, f), len = folded(typed, t);
     unsigned char d[3][FIND_NAME_MAX + 1];
     for (size_t j = 0; j <= n; j++)

@@ -833,7 +833,10 @@ static void pictures(void)
         CHECK(agree_file(2) && access_withdraw("prices", ACCESS_ALLOWED, work));
         CHECK(s3_consent_list(&d));
         draw_list("list");
-        CHECK(press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && list()->page.state == AGREED);
+        for (int n = 0; strcmp(list()->package[list()->selected]->id, "mail") && n < 5; ++n)
+            CHECK(press(S3_KEY_DOWN));
+        CHECK(!strcmp(list()->package[list()->selected]->id, "mail"));
+        CHECK(press(S3_KEY_ENTER) && list()->page.state == AGREED);
         draw_page();
         picture("agreed");
         model.fail_write = model.writes + 1;

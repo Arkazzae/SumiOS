@@ -4,7 +4,7 @@
   "names": {
     "pl": "Docker"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Inspect containers and logs and control their state",
   "icon": "icon.svg",
   "portal": {

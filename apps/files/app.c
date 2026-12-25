@@ -339,6 +339,10 @@ static uint32_t fold(uint32_t c)
         return c | 32;
     if (c >= 0xC0 && c < 0x180 && base_letters[c - 0xC0] != ' ')
         return (uint32_t)base_letters[c - 0xC0];
+    if (c == 0x401 || c == 0x451)
+        return 0x435;
+    if (c >= 0x410 && c <= 0x42F)
+        return c + 0x20;
     return c;
 }
 

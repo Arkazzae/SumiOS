@@ -2,7 +2,7 @@
   "id": "snake",
   "name": "Snake",
   "names": {"pl": "Wąż"},
-  "version": "1.2.0",
+  "version": "1.2.1",
   "summary": "The classic, with a snake that glides",
   "icon": "snake.svg",
   "group": "games",

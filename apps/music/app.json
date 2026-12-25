@@ -4,7 +4,7 @@
   "names": {
     "pl": "Muzyka"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "Browse albums and play MP3 files on your card",
   "icon": "icon.svg"
 }

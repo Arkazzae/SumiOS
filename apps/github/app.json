@@ -4,7 +4,7 @@
   "names": {
     "pl": "GitHub"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Follow repository activity, read issues and review changes",
   "icon": "icon.svg",
   "portal": {

@@ -4,7 +4,7 @@
   "names": {
     "pl": "Stroik"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "Tune a guitar using the microphone",
   "icon": "icon.svg"
 }

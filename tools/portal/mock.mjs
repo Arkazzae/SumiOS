@@ -337,11 +337,11 @@ export function createPortal(options = {}) {
     let data = readFileSync(file)
     if (path === '/i18n.js') {
       // Mirror pack.py. Read on demand so the next refresh sees translation edits.
-      const source = ['pl', 'en'].map(lang => {
+      const source = ['pl', 'en', 'ru'].map(lang => {
         const text = JSON.parse(readFileSync(join(o.web, '..', 'text', lang + '.json'), 'utf8'))
         return 'const ' + lang.toUpperCase() + ' = ' + JSON.stringify(text)
       })
-      data = data.toString().replace("import { PL, EN } from '../text/load.mjs'", () => source.join('\n'))
+      data = data.toString().replace("import { PL, EN, RU } from '../text/load.mjs'", () => source.join('\n'))
     } else if (path === '/services.js') {
       data = data.toString().replace("import { SERVICES } from '../text/services.mjs'",
         () => 'const SERVICES = ' + JSON.stringify(SERVICES))

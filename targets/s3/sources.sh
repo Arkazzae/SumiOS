@@ -162,6 +162,7 @@ interactive_objects() (
 program() {
     base=$1
     shift
+    rescue_inc=${rescue_inc:-}
     layout=
     image_mode=
     compact=
@@ -198,7 +199,7 @@ program() {
         # from the plan too.
         plan_places="-T $ram_dir/ram_plan.ld @$ram_dir/ram_link.opts"
     fi
-    $cc $compact $plan_header $common $freestanding -I. -T memory.ld $layout $plan_places -T ram.ld \
+    $cc $compact $plan_header $rescue_inc $common $freestanding -I. -T memory.ld $layout $plan_places -T ram.ld \
         -Wl,--gc-sections,-Map="$base.map" start.S "$@" -lgcc -o "$base.elf"
     xtensa-esp32s3-elf-size "$base.elf"
     if [ -n "${driver:-}" ]; then
@@ -225,8 +226,15 @@ program() {
 # it once so the diagnostic and the interactive builds test the same bytes.
 rescue_boot() {
     mkdir -p "$out/rescue"
+    # The rescue starts before any saved language is read, so English alone is
+    # enough and its unused dictionaries would overflow the 64K staging budget.
+    mkdir -p "$out/rescue-en"
+    cp text/en.json "$out/rescue-en/en.json"
+    "$python" -B ../../tools/text/make.py "$out/rescue-en" "$out/rescue_text/text"
+    rescue_inc="-I$out/rescue_text"
     program "$out/rescue/rescue" --cold -DDEMO=1 -DS3_RECOVERY boot/rescue.c keys.c $keymap $drivers \
         memory.c "$gfx/src/fill_s3.S" $render $stream_s3
+    rescue_inc=
 }
 
 # The model panel behind the previews, tests/show_panel.c: its objects in $1,

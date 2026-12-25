@@ -288,11 +288,12 @@ enum {
  * since the browser read them. */
 static uint32_t edition(const s3_preferences_t *p, const shell_settings_t *home)
 {
-    uint32_t n = (uint32_t)!strcmp(p->language, "pl") | (uint32_t)p->brightness << 1 | (uint32_t)p->off << 5 |
-                 (uint32_t)p->volume << 8 | (uint32_t)p->city << 12;
+    uint32_t lang = !strcmp(p->language, "pl") ? 1 : !strcmp(p->language, "ru") ? 2 : 0;
+    uint32_t n = lang | (uint32_t)p->brightness << 2 | (uint32_t)p->off << 6 |
+                 (uint32_t)p->volume << 9 | (uint32_t)p->city << 13;
     if (home)
-        n |= 1u << 20 | (uint32_t)home->face << 21 | (uint32_t)home->icon_style << 25 |
-             (uint32_t)home->clock_24 << 27 | (uint32_t)home->always_on << 28;
+        n |= 1u << 21 | (uint32_t)home->face << 22 | (uint32_t)home->icon_style << 26 |
+             (uint32_t)home->clock_24 << 28 | (uint32_t)home->always_on << 29;
     return n;
 }
 
@@ -334,8 +335,10 @@ static void settings(s3_net_t *net, http_t *h, uint8_t *buffer)
             return error(net, h, buffer, BAD_REQUEST, "bad_request");
         if (p.value[PS_VERSION] != edition(&next, home))
             return error(net, h, buffer, CONFLICT, "conflict");
-        if (p.fields & 1 << PS_LANGUAGE)
-            memcpy(next.language, p.value[PS_LANGUAGE] ? "pl" : "en", 3);
+        if (p.fields & 1 << PS_LANGUAGE) {
+            const char *code = p.value[PS_LANGUAGE] == 1 ? "pl" : p.value[PS_LANGUAGE] == 2 ? "ru" : "en";
+            memcpy(next.language, code, 3);
+        }
         const struct { unsigned field; uint8_t *to; } numbers[] = {
             {PS_BRIGHTNESS, &next.brightness}, {PS_VOLUME, &next.volume},
             {PS_SCREEN_OFF, &next.off}, {PS_CITY, &next.city},
@@ -349,7 +352,8 @@ static void settings(s3_net_t *net, http_t *h, uint8_t *buffer)
     }
     portal_settings_t p = {
         .value = {
-            [PS_VERSION] = edition(&next, home), [PS_LANGUAGE] = !strcmp(next.language, "pl"),
+            [PS_VERSION] = edition(&next, home),
+            [PS_LANGUAGE] = !strcmp(next.language, "pl") ? 1 : !strcmp(next.language, "ru") ? 2 : 0,
             [PS_BRIGHTNESS] = next.brightness, [PS_VOLUME] = next.volume,
             [PS_SCREEN_OFF] = next.off, [PS_CITY] = next.city,
         },

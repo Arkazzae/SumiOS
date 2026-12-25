@@ -4,7 +4,7 @@
   "names": {
     "pl": "Pilot IR"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "Control appliances with the infrared LED",
   "icon": "icon.svg"
 }

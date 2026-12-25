@@ -375,7 +375,9 @@ static void words(void)
         DECLARE("fserver\0ftoken*\0H{server}\0hcdn.example.com\0aX-Key: {token}\0");
         CHECK(!opened() && host(0, "H{server}", NEW_HOST | NEW_ACCOUNT) && !begin(shown(), 0));
         const char *text = name(shown()->host[0]);
-        CHECK(!strcmp(text, s3_preferences()->language[0] == 'p' ? "serwer, który ustawisz" : "a server you set"));
+        const char *wanted = s3_preferences()->language[0] == 'p' ? "serwer, który ustawisz"
+                          : s3_preferences()->language[0] == 'r' ? "ваш сервер" : "a server you set";
+        CHECK(!strcmp(text, wanted));
         /* No text is wider than the room for it. */
         for (text_t t = TEXT_CARD_ASK; t <= TEXT_CARD_NET_TAKE; ++t)
             CHECK(width(s3_text(t), strlen(s3_text(t))) <= RIGHT - LEFT);

@@ -75,4 +75,4 @@ The arrows share their keys with `;` `.` `,` `/`. In a text field those keys typ
 | `Fn` + `Shift` together, then let go | Capitals on and off |
 | `Alt` + `a` `c` `e` `l` `n` `o` `s` `x` `z` | ą ć ę ł ń ó ś ź ż |
 
-Hold a key to repeat it. Apps have their own keys as well.
+Hold a key to repeat it. Fn + Space switches between the English and Russian layouts; Russian uses the standard ЙЦУКЕН layout, and Fn + top-left gives ё. Apps have their own keys as well.

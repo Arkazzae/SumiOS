@@ -4,7 +4,7 @@
   "names": {
     "pl": "SSH"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Run commands on a configured SSH host",
   "icon": "icon.svg",
   "portal": {

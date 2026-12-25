@@ -28,7 +28,9 @@ typedef struct {
 | Fn + Backspace | `OS_KEY_DELETE` (127) |
 | Tab | `OS_KEY_TAB` (9) |
 | `;` `.` `,` `/` | `OS_KEY_UP`, `OS_KEY_DOWN`, `OS_KEY_LEFT`, `OS_KEY_RIGHT`, see [`os_typing`](#os_typing) |
-| Alt + a c e l n o s x z | ą ć ę ł ń ó ś ź ż, capitals with Shift |
+| Alt + a c e l n o s x z | ą ć ę ł ń ó ś ź ż, capitals with Shift (US layout) |
+| Fn + Space | Toggles the US and Russian ЙЦУКЕН layouts; Russian uses Unicode codes |
+| Fn + top-left | In Russian layout `ё`, with Shift `Ё` |
 | Ctrl + c | `'c'`, with `OS_CTRL` in `held` |
 
 Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app.

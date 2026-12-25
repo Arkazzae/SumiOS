@@ -2,7 +2,7 @@
   "id": "weather",
   "name": "Weather",
   "names": {"pl": "Pogoda"},
-  "version": "2.0.0",
+  "version": "2.0.1",
   "summary": "Hours, seven days and the air of up to 8 places, saved for offline use",
   "icon": "weather.svg",
   "network": {"hosts": ["api.open-meteo.com", "air-quality-api.open-meteo.com", "geocoding-api.open-meteo.com"]}

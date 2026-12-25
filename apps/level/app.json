@@ -2,7 +2,7 @@
   "id": "level",
   "name": "Level",
   "names": {"pl": "Poziomica"},
-  "version": "1.1.0",
+  "version": "1.1.1",
   "summary": "A spirit level, on an edge or lying down",
   "icon": "icon.svg"
 }

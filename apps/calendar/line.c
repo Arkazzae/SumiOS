@@ -628,6 +628,10 @@ static void capital(char *s)
         up = c - 1;
     else if (((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) && !(c % 2))
         up = c - 1;
+    else if (c >= 0x430 && c <= 0x44F)
+        up = c - 0x20;
+    else if (c == 0x451)
+        up = 0x401;
     if (up == c)
         return;
     if (up < 0x80)

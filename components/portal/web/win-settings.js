@@ -37,7 +37,7 @@ export function makeSettings(body, ctx, first) {
   const group = (...rows) => h('div', { class: 'pref-group' }, rows)
   const limit = hint('prefsLimit')
   const lang = input('language', {}, 'select')
-  lang.append(h('option', { value: 'pl', text: 'Polski' }), h('option', { value: 'en', text: 'English' }))
+  lang.append(h('option', { value: 'pl', text: 'Polski' }), h('option', { value: 'en', text: 'English' }), h('option', { value: 'ru', text: 'Русский' }))
   const wifi = h('span'), vpn = h('span')
   const panels = [
     h('div', {}, group(

@@ -118,11 +118,33 @@ const char *catalog_name_in(const char *names, const char *language)
     return NULL;
 }
 
+static const struct { const char *id, *ru; } names_ru[] = {
+    {"calculator", "Калькулятор"}, {"calendar", "Календарь"}, {"chat", "Чат с ИИ"},
+    {"clock", "Часы"}, {"docker", "Docker"}, {"files", "Файлы"}, {"fishing", "Рыбалка"},
+    {"ftp", "FTP"}, {"github", "GitHub"}, {"keyboard", "Клавиатура и мышь"},
+    {"level", "Уровень"}, {"mail", "Почта"}, {"metronome", "Метроном"}, {"music", "Музыка"},
+    {"nami", "Нами"}, {"news", "Новости RSS"}, {"notes", "Заметки"}, {"paint", "Рисование"},
+    {"passwords", "Пароли и 2FA"}, {"qr", "QR-коды"}, {"radio", "Радио"}, {"reader", "Читалка"},
+    {"recorder", "Диктофон"}, {"remote", "ИК-пульт"}, {"snake", "Змейка"},
+    {"spectrum", "Анализатор"}, {"ssh", "SSH"}, {"synth", "Синтезатор"},
+    {"terminal", "Терминал"}, {"tuner", "Тюнер"}, {"vpn", "VPN"}, {"weather", "Погода"},
+};
+
+const char *catalog_name_for(const char *id, const char *name, const char *language)
+{
+    if (language && language[0] == 'r' && language[1] == 'u' && !language[2]) {
+        for (unsigned i = 0; i < sizeof names_ru / sizeof names_ru[0]; i++)
+            if (!strcmp(id, names_ru[i].id))
+                return names_ru[i].ru;
+    }
+    return name;
+}
+
 const char *catalog_name(const os_package_t *p, const char *language)
 {
     uint32_t names = os_package_names(p);
     const char *name = names ? catalog_name_in((const char *)p + names, language) : NULL;
-    return name ? name : p->name;
+    return catalog_name_for(p->id, name ? name : p->name, language);
 }
 
 uint32_t catalog_crc(uint32_t crc, const void *data, uint32_t size)

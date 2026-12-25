@@ -4,7 +4,7 @@
   "names": {
     "pl": "Wiadomości RSS"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Read RSS and Atom feeds offline",
   "icon": "icon.svg",
   "portal": {

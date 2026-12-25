@@ -4,7 +4,7 @@
   "names": {
     "pl": "Analizator"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "See the sound around you as bars, a wave or a waterfall",
   "icon": "icon.svg"
 }
