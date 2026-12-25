@@ -14,7 +14,8 @@
     "account": "url user password",
     "help": {
       "en": "Enter the HTTPS address of a Subsonic server such as Navidrome. Audio plays on the Cardputer.",
-      "pl": "Podaj adres HTTPS serwera Subsonic, np. Navidrome. Dźwięk odtwarza Cardputer."
+      "pl": "Podaj adres HTTPS serwera Subsonic, np. Navidrome. Dźwięk odtwarza Cardputer.",
+      "ru": "Укажите адрес HTTPS сервера Subsonic, например Navidrome. Звук играет на Cardputer."
     },
     "examples": {"url": "https://music.example.com"},
     "window": [896, 556]

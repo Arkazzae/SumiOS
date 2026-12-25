@@ -13,7 +13,8 @@
     "account": "repo token? actions!",
     "help": {
       "en": "Enter owner/repo. Use a read-only token for a private repository.",
-      "pl": "Podaj repozytorium w formacie właściciel/repo. Do prywatnego repozytorium użyj tokenu z prawem odczytu."
+      "pl": "Podaj repozytorium w formacie właściciel/repo. Do prywatnego repozytorium użyj tokenu z prawem odczytu.",
+      "ru": "Укажите владелец/репозиторий. Для закрытого репозитория нужен токен с правом чтения."
     },
     "examples": {"repo": "owner/repo"},
     "window": [896, 556]

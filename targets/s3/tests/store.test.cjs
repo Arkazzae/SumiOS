@@ -277,7 +277,7 @@ async function test(browser, language, width, pictures) {
 async function main() {
   const browser = await playwright[engine].launch({ executablePath: process.env.CHROME_BIN })
   try {
-    for (const language of ['en', 'pl']) for (const width of [1280, 360]) await test(browser, language, width, process.argv[2])
+    for (const language of ['en', 'pl', 'ru']) for (const width of [1280, 360]) await test(browser, language, width, process.argv[2])
   } finally {
     await browser.close()
   }

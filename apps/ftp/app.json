@@ -14,7 +14,8 @@
     "account": "host port? user password root? implicit! upload!",
     "help": {
       "en": "FTPS in EPSV passive mode. Files are stored in /ftp on the microSD card.",
-      "pl": "FTPS z trybem pasywnym EPSV. Pliki trafiają do /ftp na karcie microSD."
+      "pl": "FTPS z trybem pasywnym EPSV. Pliki trafiają do /ftp na karcie microSD.",
+      "ru": "FTPS в пассивном режиме EPSV. Файлы хранятся в /ftp на карте microSD."
     },
     "examples": {"root": "/", "port": "21"},
     "window": [896, 556]

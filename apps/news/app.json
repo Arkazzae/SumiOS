@@ -13,7 +13,8 @@
     "account": "url",
     "help": {
       "en": "Add one profile per RSS or Atom feed using HTTPS.",
-      "pl": "Dodaj po jednym profilu na kanał RSS lub Atom z adresem HTTPS."
+      "pl": "Dodaj po jednym profilu na kanał RSS lub Atom z adresem HTTPS.",
+      "ru": "Добавьте по профилю на каждую ленту RSS или Atom с адресом HTTPS."
     },
     "examples": {"url": "https://example.com/feed.xml"},
     "window": [896, 556]
