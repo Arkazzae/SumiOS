@@ -164,7 +164,8 @@ program() {
     shift
     layout=
     image_mode=
-    compact=
+    # Only an image with a mapped part shows the texts of the card.
+    compact="-I$out/compact"
     resident=
     listed=boot/resident.list
     driver=
@@ -174,6 +175,7 @@ program() {
         image_mode=--cold
         if [ "$1" = --mapped ]; then
             shift
+            compact=
             # What stays in internal RAM is claimed first, the rest goes to flash.
             resident="$base.resident.ld"
             if [ -n "${ram_dir:-}" ] && [ "$vendor_on" = 1 ]; then
@@ -186,8 +188,6 @@ program() {
             "$python" -B boot/resident.py "$listed" ${ram_dir:+--sram0} >"$resident"
             layout="$layout -DS3_MAPPED -T $resident $driver -T boot/mapped.ld ${ram_dir:+-T boot/sram0.ld}"
         fi
-    else
-        compact="-I$out/compact"
     fi
     # A planned image (cold_boot) takes its own plan's header and places.
     plan_header=
