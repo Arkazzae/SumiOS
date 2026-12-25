@@ -5,7 +5,7 @@ SumiOS speaks English, Polish and Russian. Adding a language is one file, and yo
 ## Where the texts are
 
 - The system: [`components/shell/text/`](../components/shell/text)
-- The [built-in tools and the small carousel](../targets/s3/text) have their own dictionaries. Keep the carousel's labels (`timer`, `stopwatch`, `qr_codes`, `system`, `pad`) in ASCII, in English where the script is not Latin: the builds that run from memory use a subset of Inter 17.
+- The [built-in tools and the small carousel](../targets/s3/text) have their own dictionaries.
 - An app: `apps/<name>/text/`, when it has texts to translate.
 
 Each folder holds one file per language, named by its two letter ISO 639-1 code: `en.json`, `pl.json`, `cs.json`. English is the reference. It has every text, and a translation follows it.
