@@ -49,7 +49,8 @@ bool s3_home_store(desktop_t *d);
 void s3_home_leave(void);
 /* The page of the last error is open in Settings. */
 bool s3_home_error(void);
-bool s3_home_typing(void);
+unsigned s3_home_place(void); /* For the keyboard, see layout.h. */
+bool s3_home_typing(bool cyrillic);
 bool s3_home_editing(void);
 void s3_home_render(desktop_t *d);
 bool s3_home_idle(const desktop_t *d);

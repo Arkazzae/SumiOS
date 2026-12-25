@@ -14,6 +14,7 @@
 #include "consent.h"
 #endif
 #ifdef S3_BOOT_APPS
+#include "badge.h"
 #include "civil.h"
 #include "crash.h"
 #include "home.h"
@@ -783,7 +784,7 @@ static void view(const desktop_t *d)
 unsigned s3_renders; /* For the test: a picture is rendered once. */
 #endif
 
-void render(desktop_t *d, int offset)
+static void prepare(desktop_t *d, int offset)
 {
 #ifdef HOST
     ++s3_renders;
@@ -873,6 +874,17 @@ void render(desktop_t *d, int offset)
 #endif
 }
 
+void render(desktop_t *d, int offset)
+{
+    prepare(d, offset);
+#ifdef S3_BOOT_APPS
+    if (d->now >= d->layout_until)
+        d->layout_until = 0;
+    else if (d->layout_until < d->next_draw)
+        d->next_draw = d->layout_until;
+#endif
+}
+
 void s3_prepare_scene(const gfx_scene_t *scene)
 {
     prepared.scene = scene;
@@ -917,7 +929,12 @@ void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
             for (unsigned y = GFX_H; y < GFX_ROWS; ++y)
                 out[y] = 0;
         }
+        out -= columns * GFX_ROWS;
     }
+#ifdef S3_BOOT_APPS
+    if (d->layout_until)
+        s3_badge(d->cyrillic ? "РУС" : "LAT", x, columns, out);
+#endif
 }
 
 void s3_whole(const desktop_t *d)

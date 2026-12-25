@@ -11,5 +11,5 @@ bool s3_app_account_ask(void); /* For the app, only as it handles a key. */
 bool s3_app_account_has(void); /* The app has fields for an account. */
 
 /* Whether text is being typed in the form (account.c), so that the arrows
- * are characters. */
-bool s3_account_typing(void);
+ * are characters: 0, or the number of the field from 1. */
+unsigned s3_account_typing(void);
