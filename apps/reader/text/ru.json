@@ -1,0 +1,21 @@
+{
+  "language": "Русский",
+  "read": "Читать",
+  "read_on": "Продолжить",
+  "contents": "Оглавление",
+  "chapters_one": "{{count}} глава",
+  "chapters_few": "{{count}} главы",
+  "chapters_many": "{{count}} глав",
+  "chapter_of": "Глава {{at, number}} из {{all, number}}",
+  "preparing": "Подготовка книги",
+  "no_books": "Книг пока нет",
+  "put_books": "Скопируйте файлы EPUB или TXT в папку books на карте.",
+  "no_card": "Нет карты",
+  "put_card": "Вставьте карту с папкой books.",
+  "card_full": "Карта заполнена",
+  "free_space": "Освободите место на карте.",
+  "broken": "Файл не читается",
+  "locked": "Защищено магазином",
+  "no_contents": "В этой книге нет оглавления.",
+  "incomplete": "Часть этой книги прочитать не удалось."
+}

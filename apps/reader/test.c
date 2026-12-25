@@ -1821,10 +1821,63 @@ static void hostile(void)
     CHECK(!strcmp(got.text, "<p>a]b</p>"));
 }
 
+/* Books in Russian stand in the order of the alphabet, after those in Latin letters. */
+static void russian_order(void)
+{
+    static const char *const titles[] = {"Zorro", "Анна Каренина", "Ёлка", "Ель зелёная", "Идиот",
+                                         "ЯМА"};
+    char key[16], last[16] = "";
+    for (int i = 0; i < 6; i++) {
+        sort_key(key, titles[i]);
+        CHECK(memcmp(last, key, sizeof key) < 0);
+        memcpy(last, key, sizeof key);
+    }
+    sort_key(key, "яма");
+    CHECK(!memcmp(last, key, sizeof key));
+
+    /* A list saved before Cyrillic had an order gets it when the folder is read. */
+    fresh("ru");
+    stage_file("/books/Яблоко.txt", "Раз.\n");
+    stage_file("/books/Абрикос.txt", "Два.\n");
+    stage_open(&app_reader);
+    stage_wait(500);
+    stage_close();
+    size_t size;
+    const uint8_t *saved = stage_file_bytes("/books/.reader/shelf", &size);
+    uint8_t good[8 + 2 * sizeof(shelf_entry_t)], old[sizeof good];
+    CHECK(saved && size == sizeof good);
+    if (!saved || size != sizeof good)
+        return;
+    memcpy(good, saved, sizeof good);
+    memcpy(old, good, sizeof old);
+    for (int i = 0; i < 2; i++) {
+        shelf_entry_t e;
+        memcpy(&e, old + 8 + (1 - i) * sizeof e, sizeof e);
+        for (int k = 0; k < 16 && e.key[k]; k++)
+            e.key[k] = '~';
+        memcpy(old + 8 + i * sizeof e, &e, sizeof e);
+    }
+    uint32_t check = sum(old + 8, sizeof old - 8);
+    memcpy(old + 4, &check, 4);
+    stage_bytes("/books/.reader/shelf", old, sizeof old);
+    stage_open(&app_reader);
+    stage_wait(500);
+    stage_close();
+    saved = stage_file_bytes("/books/.reader/shelf", &size);
+    CHECK(saved && size == sizeof good);
+    for (int i = 0; saved && i < 2; i++) {
+        shelf_entry_t was, is;
+        memcpy(&was, good + 8 + i * sizeof was, sizeof was);
+        memcpy(&is, saved + 8 + i * sizeof is, sizeof is);
+        CHECK(was.book == is.book && !memcmp(was.key, is.key, sizeof is.key));
+    }
+}
+
 int main(void)
 {
     make_png(lake_png, 2);
     everyday();
+    russian_order();
     english();
     text_files();
     troubles();
