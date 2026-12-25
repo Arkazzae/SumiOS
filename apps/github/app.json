@@ -2,7 +2,8 @@
   "id": "github",
   "name": "GitHub",
   "names": {
-    "pl": "GitHub"
+    "pl": "GitHub",
+    "ru": "GitHub"
   },
   "version": "1.0.1",
   "summary": "Follow repository activity, read issues and review changes",

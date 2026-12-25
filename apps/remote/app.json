@@ -2,7 +2,8 @@
   "id": "remote",
   "name": "IR Remote",
   "names": {
-    "pl": "Pilot IR"
+    "pl": "Pilot IR",
+    "ru": "ИК-пульт"
   },
   "version": "1.0.0",
   "summary": "Control appliances with the infrared LED",
