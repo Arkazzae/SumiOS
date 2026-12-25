@@ -97,7 +97,7 @@ The build adds [`sumi.js`](../sdk/portal/sumi.js). Leave it out of your folder. 
 
 | Call | What it does |
 |---|---|
-| `await sumi.ready()` | Gives `{ id, version, language }`. The language is `en` or `pl` |
+| `await sumi.ready()` | Gives `{ id, version, language }`. The language is `en`, `pl` or `ru`. Fall back to English for one that you do not have |
 | `await sumi.service(call, argument)` | Makes a declared call. The argument is text, at most 6000 bytes. The answer is text, or a `Uint8Array` for a call in `binary` |
 | `await sumi.confirm(question, { ok, cancel })` | Asks inside your window. True for yes, false for the other button and Esc. Both labels are optional |
 | `sumi.unsaved(true)` | The Portal asks before it closes the window or opens the account form. Send `false` once the text is saved |
@@ -117,7 +117,7 @@ Service calls run one at a time and wait for each other in `sumi.js`. A failed c
 | `failed` | The device could not do it. `code` says why: `-2` no complete account, `-3` no network, `-4` not allowed, `-5` the request failed, `-6` too much data, `-7` busy, `-8` the data changed |
 | `blocked` | FTP's window only: two questions about files were declined in a row |
 
-**4. Use the shared parts, if you like.** [`ui.js`](../sdk/portal/ui.js) and [`ui.css`](../sdk/portal/ui.css) give the bar with the profile menu, one task at a time, errors in both languages, and a list with search and a reader. The build adds them when `index.html` names them. [`apps/news/portal`](../apps/news/portal) is the shortest example and [`apps/docker/portal`](../apps/docker/portal) has questions before its controls.
+**4. Use the shared parts, if you like.** [`ui.js`](../sdk/portal/ui.js) and [`ui.css`](../sdk/portal/ui.css) give the bar with the profile menu, one task at a time, errors in every language of the system, and a list with search and a reader. The build adds them when `index.html` names them. [`apps/news/portal`](../apps/news/portal) is the shortest example and [`apps/docker/portal`](../apps/docker/portal) has questions before its controls.
 
 **What the sandbox forbids.** Each file is sent with a policy that holds even when the file is opened on its own:
 
@@ -260,12 +260,21 @@ The browser runs the parser, shell and translations from [apps/terminal](../apps
 
 ### Translating the Portal
 
-Edit [pl.json](../components/portal/text/pl.json) and [en.json](../components/portal/text/en.json) together. Keep the same keys, named placeholders such as `{version}` and array order. Plurals use `one` and `other` in English and `one`, `few`, `many` and `other` in Polish. The Store takes the Polish summaries from `shopSummary_`. They apply only to matching app IDs with unchanged English summaries and no localized catalogue description. Keep each Polish summary within two lines.
+The texts are in [components/portal/text](../components/portal/text), one file per language. Every file has the same keys as [en.json](../components/portal/text/en.json), the same named placeholders such as `{version}` and the same number of items in each list. A plural has the forms that the language needs and `other`: `one` and `other` in English, `one`, `few`, `many` and `other` in Polish and Russian. The Store takes its summaries from `shopSummary_`. They apply only while the English summary in the catalogue is the one in `en.json` and the catalogue has no translation of its own. Keep each one within two lines.
 
-The firmware packer and the local mock embed both dictionaries in `/i18n.js`. Switching language needs no extra request. Run `make test-portal` to check the translations and compare the two generated modules.
+`/i18n.js` carries the English texts. The page fetches the others as `/text/<language>.json` before it shows anything, so a browser loads one language and not all of them. If that fails, the page is in English. A new language of the device shows after a reload. The budget in `tools/portal/pack.py` counts the page with its largest language.
+
+To add a language:
+
+1. Add it to [languages.json](../components/portal/text/languages.json) with its own name and its locale, and write `<language>.json`.
+2. Add it at the end of `portal_languages` in [json.c](../components/portal/src/json.c). The device needs it [in its own texts](translating.md) too.
+3. Add it to [ui.js](../sdk/portal/ui.js), to the word for Cancel in [sumi.js](../sdk/portal/sumi.js), and to `TEXTS` in `apps/<id>/portal/app.js`. The hints of the account forms are in `portal.help` of each `app.json`.
+4. Translate [apps/terminal](../apps/terminal) and [update Terminal](#updating-terminal). The arrow keys in its help are replaced by `build.sh`, which needs the new words for them.
+
+Run `make test-portal` to check the texts and to compare what the firmware and the mock serve.
 
 ### Testing against the mock
 
-Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in Polish and English. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
 
 By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and Snake package download. Uploads still go only to the loopback mock.
