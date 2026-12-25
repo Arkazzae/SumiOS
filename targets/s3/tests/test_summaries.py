@@ -1,0 +1,46 @@
+"""The translated summaries for the Store (svc/summaries.py), with and without
+the Portal's dictionaries."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE / "svc"))
+import summaries
+
+
+class Summaries(unittest.TestCase):
+    def test_own(self):
+        own = json.loads((HERE / "svc/summaries.json").read_text(encoding="utf-8"))
+        for app, texts in own.items():
+            self.assertEqual(len(texts), 1 + len(summaries.LANGUAGES), app)
+            for text in texts:
+                self.assertTrue(text, app)
+                self.assertLessEqual(len(text.encode()), summaries.MOST, app)
+
+    def made(self, **languages):
+        with tempfile.TemporaryDirectory() as folder:
+            for lang, text in languages.items():
+                (Path(folder) / f"{lang}.json").write_text(json.dumps({"shopSummary_level": text}), encoding="utf-8")
+            with mock.patch.object(summaries, "TEXTS", Path(folder)):
+                return summaries.header()
+
+    def test_portal(self):
+        row = f'{{"level", 0x{summaries.fnv1a("A level"):08x}, '
+        self.assertIn(row + '{"Poziomica", 0}}', self.made(en="A level", pl="Poziomica"))
+        self.assertIn(row + '{"Poziomica", "Uroven"}}', self.made(en="A level", pl="Poziomica", ru="Uroven"))
+        self.assertIn(row + '{0, 0}}', self.made(en="A level"))
+        self.assertIn(summaries.c_string("Уровень"), self.made(en="A level", ru="Уровень"))
+
+    def test_bounds(self):
+        self.made(en="A level", ru="я" * 63)
+        for text in ("я" * 64, "a\nb"):
+            with self.assertRaisesRegex(ValueError, "level, ru"):
+                self.made(en="A level", ru=text)
+
+
+if __name__ == "__main__":
+    unittest.main()

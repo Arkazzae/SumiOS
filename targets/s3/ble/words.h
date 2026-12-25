@@ -1,4 +1,4 @@
-/* What Bluetooth says to the owner, in English and Polish. The shell's
+/* What Bluetooth says to the owner, in each language. The shell's
  * dictionary has no such lines, and an image without Bluetooth does not carry
  * them. The Keyboard app has no words of its own for them either, so the
  * system writes them over its picture, until a key. */
