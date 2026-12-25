@@ -96,7 +96,7 @@ export function makeTerminal(body, { close, openApp, menu }, first = '/') {
           print(text, ['', 'directory', 'prompt', 'error', 'muted', 'accent'][colour])
         ready()
       }
-      worker.postMessage({ cwd, previous, status, history, command, complete, pl: language() === 'pl', now: localNow() })
+      worker.postMessage({ cwd, previous, status, history, command, complete, language: language(), now: localNow() })
     } catch { fail() }
   }
   function recall(delta) {
