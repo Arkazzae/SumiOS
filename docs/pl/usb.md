@@ -26,7 +26,7 @@ Portal USB pokazuje kartę w przeglądarce na podłączonym komputerze. Działa�
 
 <img src="../../tests/screens/device-portal-pl.png" width="240" alt="Dwa wiersze Portalu w Ustawieniach">
 
-Masz okna **Pliki**, **Notatki**, **Rysowanie**, **Terminal** i **Ustawienia**, a w oknie **Sklep** usuniesz apki. Sklep umie też instalować apki przez internet komputera, ale tylko te z podpisanej listy, a takiej jeszcze nie opublikowano. Otwarcie strony ustawia też zegar Cardputera, gdy nie ma on czasu albo ma zły. Po trzech błędnych kodach trzeba odczekać 30 sekund, a po każdym następnym dłużej.
+Masz okna **Pliki**, **Notatki**, **Rysowanie**, **Terminal** i **Ustawienia**, a w oknie **Sklep** instalujesz, aktualizujesz i usuwasz apki przez internet komputera. Otwarcie strony ustawia też zegar Cardputera, gdy nie ma on czasu albo ma zły. Po trzech błędnych kodach trzeba odczekać 30 sekund, a po każdym następnym dłużej.
 
 `G0` zostawia Portal włączony, gdy używasz Cardputera. Ten sam wiersz znów pokazuje jego stronę i kod, a `Esc` na niej kończy wszystkie sesje. Gdy Portal działa, nie uruchomisz dużych apek, muzyki, pendrive'a, klawiatury USB ani aktualizacji z karty. Gdy na Cardputerze jest otwarta apka, strona nie zainstaluje ani nie usunie apek i nie zmieni kont.
 

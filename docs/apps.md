@@ -38,7 +38,7 @@ An app can bring its own window to the Portal, in a file next to its package: [W
 
 A source is a GitHub repository with a file called `sumios.json` in its root. The official source is this repository, with the apps in [`apps/`](../apps/).
 
-A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. Only the official source is read. The device [has no store yet](owner/README.md#what-works).
+A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.json`, the file on the default branch, and downloads packages from the addresses in it. Only the official source is read. The [Store on the device](owner/apps.md#the-store) and the one in the [Portal](portal.md#store) both use it, and install only what the [signed list](versioning.md#the-list-of-official-apps) names too.
 
 ```json
 {
@@ -106,7 +106,7 @@ The system checks the size and the checksum before it installs anything, and an 
 
 Put `.app` files in the folder `apps` at the root of the microSD card. The launcher, search and the Games tile list them with the installed apps, in your language when the app has it. The first time one opens, the system copies it to flash and shows how far it is. After that it opens at once, like an installed app, also without the card.
 
-- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app installed only in flash, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the [Portal](portal.md#store) helps.
+- The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app installed only in flash, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the [Store](owner/apps.md#remove-an-app) helps.
 - A newer version on the card, or another build of the same version, replaces the copy the next time the app opens.
 - Without the card, the apps copied earlier still open. The others say they need the card.
 - Subfolders and files whose names do not end in `.app` are left alone.

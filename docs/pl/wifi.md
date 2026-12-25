@@ -30,4 +30,4 @@ Gdy **Ustawienia → Czas → Ustaw automatycznie** jest włączone, godzina prz
 
 ## Czego jeszcze nie ma
 
-Instalowania apek z internetu na urządzeniu i Portalu przez Wi-Fi. [Portal USB](usb.md#pliki-z-przeglądarki) działa bez Wi-Fi.
+Aktualizacji systemu i Portalu przez Wi-Fi. [Portal USB](usb.md#pliki-z-przeglądarki) działa bez Wi-Fi.

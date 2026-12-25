@@ -13,9 +13,23 @@ If the row says **No card** with a card in, the format is the usual reason.
 
 ## The apps you get
 
-The installer brings every app of the project. The Store of the [USB Portal](usb.md#files-from-a-browser) will bring newer ones once there is a signed list of them. None is published yet.
+The installer brings every app of the project. The Store brings new versions, and any app you removed.
 
 Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need [Wi-Fi](wifi.md).
+
+## The Store
+
+**Store** in the launcher shows the project's apps, those with an update first. It needs [Wi-Fi](wifi.md).
+
+<img src="../../tests/screens/store-list-en.png" width="240" alt="The Store with the updates at the top">
+
+1. Open **Store** and pick an app with `↑` `↓`, then press `Enter`.
+2. Choose **Install on microSD**, **Update**, **Open** or **Remove**. Without a card the first is **Install to flash**. With two or more updates, the first row of the list takes them all, one page at a time.
+3. Wait on that screen. `Esc` stops the download, and the version you had stays.
+
+With a card in, the app goes to the card and is copied to flash. Without one it goes straight to flash. Nothing is updated until you ask for it.
+
+While the [USB Portal](usb.md#files-from-a-browser) runs, use the Store on its page instead.
 
 ## Add an app from the card
 
@@ -29,9 +43,9 @@ The first time, the device copies the app to flash. After that it opens at once,
 
 ## Remove an app
 
-Delete the file from `apps` on the card. A copy in flash stays and still opens: the [USB Portal](usb.md#files-from-a-browser) can remove it under **Store**, and takes the file from the card with it.
+Pick it in the **Store** and choose **Remove**. It leaves the card and flash, and its saved account goes too. What the app saved stays. The Store of the [USB Portal](usb.md#files-from-a-browser) does the same without Wi-Fi.
 
-What the app saved stays.
+If you only delete the file from `apps` on the card, the copy in flash stays and still opens.
 
 ## When flash is full
 

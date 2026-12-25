@@ -13,9 +13,23 @@ Jeśli karta jest w środku, a wiersz pokazuje **Brak karty**, zwykle winny jest
 
 ## Apki, które dostajesz
 
-Instalator wgrywa wszystkie apki projektu. Nowsze wersje przyniesie Sklep w [Portalu USB](usb.md#pliki-z-przeglądarki), gdy powstanie ich podpisana lista. Jeszcze jej nie opublikowano.
+Instalator wgrywa wszystkie apki projektu. Nowe wersje i usunięte apki pobierzesz w Sklepie.
 
 Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje radiowe potrzebują [Wi-Fi](wifi.md).
+
+## Sklep
+
+**Sklep** na liście apek pokazuje apki projektu, na górze te z aktualizacją. Potrzebuje [Wi-Fi](wifi.md).
+
+<img src="../../tests/screens/store-list-pl.png" width="240" alt="Sklep z aktualizacjami na górze">
+
+1. Otwórz **Sklep**, wybierz apkę strzałkami `↑` `↓` i naciśnij `Enter`.
+2. Wybierz **Zainstaluj na microSD**, **Zaktualizuj**, **Otwórz** albo **Usuń**. Bez karty pierwszy przycisk to **Zainstaluj w pamięci flash**. Gdy są co najmniej dwie aktualizacje, pierwszy wiersz listy pobiera je wszystkie, po jednej stronie.
+3. Poczekaj na tym ekranie. `Esc` przerywa pobieranie, a dotychczasowa wersja zostaje.
+
+Gdy w urządzeniu jest karta, apka trafia na nią i kopiuje się do pamięci flash. Bez karty trafia prosto do pamięci flash. Bez twojej zgody nic się nie aktualizuje.
+
+Gdy działa [Portal USB](usb.md#pliki-z-przeglądarki), użyj Sklepu na jego stronie.
 
 ## Apka z karty
 
@@ -29,9 +43,9 @@ Przy pierwszym otwarciu urządzenie kopiuje apkę do pamięci flash. Potem otwie
 
 ## Usuń apkę
 
-Skasuj plik z folderu `apps` na karcie. Kopia w pamięci flash zostaje i nadal się otwiera: [Portal USB](usb.md#pliki-z-przeglądarki) usuwa ją w oknie **Sklep**, razem z plikiem na karcie.
+Otwórz **Sklep**, wybierz apkę, a potem **Usuń**. Zniknie z karty i z pamięci flash, razem z zapisanym kontem. To, co apka zapisała, zostaje. Sklep w [Portalu USB](usb.md#pliki-z-przeglądarki) robi to samo bez Wi-Fi.
 
-To, co apka zapisała, zostaje.
+Gdy skasujesz tylko plik z folderu `apps` na karcie, kopia w pamięci flash zostaje i nadal się otwiera.
 
 ## Gdy w pamięci flash brakuje miejsca
 

@@ -125,8 +125,8 @@ whether a package's SHA-256 and size are on the stored list, and gives
 its id. `s3_official_named` says whether it names an id, and
 `s3_official_each` goes through all of it.
 `s3_official_offer` takes a newer list, and `s3_official_card` reads it
-from the card. [Apps](../card/README.md#apps) open by this list, or by the
-build's own table until the list is published.
+from the card. [Apps](../card/README.md#apps) open by this list or by the
+build's own table.
 
 `make test` checks the grammar, wrong signatures and numbers, and a cut
 at every flash change on the NOR model. `make test-s3` writes lists to

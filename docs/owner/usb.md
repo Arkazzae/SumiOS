@@ -26,7 +26,7 @@ The USB Portal shows the card in a browser on the connected computer. It has run
 
 <img src="../../tests/screens/device-portal-en.png" width="240" alt="The two rows of the Portal in Settings">
 
-You can use **Files**, **Notes**, **Paint**, **Terminal** and **Settings**, and remove apps under **Store**. The Store can also install apps through the computer's internet, but only those on a signed list, and none is published yet. Opening the page also sets the clock of the Cardputer, if it has no time or a wrong one. After three wrong codes you have to wait 30 seconds, then longer each time.
+You can use **Files**, **Notes**, **Paint**, **Terminal** and **Settings**, and install, update and remove apps under **Store**, through the computer's internet. Opening the page also sets the clock of the Cardputer, if it has no time or a wrong one. After three wrong codes you have to wait 30 seconds, then longer each time.
 
 `G0` leaves the Portal running while you use the Cardputer. The same row shows its page and the code again, and `Esc` there ends every session. While it runs, large apps, music, the USB drive, the USB keyboard and updates from the card do not start. While an app is open on the Cardputer, the page cannot install or remove apps or change accounts.
 

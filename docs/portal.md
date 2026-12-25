@@ -219,7 +219,7 @@ The default shortcuts include the following.
 
 **Store** shows the public catalogue and what is installed. The computer needs the internet for it, the Cardputer does not: the browser downloads the package and sends it over the cable. Keep the window open meanwhile. With a card in, the app is saved in `/apps` and copied to flash. Without one it goes straight to flash. If you stop it or pull the cable, the version you had stays.
 
-The Cardputer installs only what its [signed list](versioning.md#the-list-of-official-apps) names, whatever the browser sends. No list is published yet. Until then the Store lists, removes and adds apps from the card.
+The Cardputer installs only what its [signed list](versioning.md#the-list-of-official-apps) names, whatever the browser sends.
 
 It removes an app together with its account. To add or update one from a `.app` file on the card, choose **Install…** in the menu of the file in Files. Only official packages are added. Apps open only with the keys of the Cardputer.
 

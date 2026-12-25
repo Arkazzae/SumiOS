@@ -30,4 +30,4 @@ With **Settings → Time → Set automatically** on, the time comes from the int
 
 ## Not there yet
 
-Installing apps on the device from the internet, and the Portal over Wi-Fi. The [USB Portal](usb.md#files-from-a-browser) works without Wi-Fi.
+System updates and the Portal over Wi-Fi. The [USB Portal](usb.md#files-from-a-browser) works without Wi-Fi.
