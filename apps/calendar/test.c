@@ -2145,6 +2145,66 @@ static void large(void)
     stage_close();
 }
 
+/* In Russian a letter starts an event in the views, and the four arrows work in both layouts. */
+static void russian_keys(void)
+{
+    fresh();
+    begin_file();
+    event(17, "15:00", 90, "Стоматолог", "red");
+    end_file("/calendar/calendar.ics");
+    stage_language("ru");
+    stage_open(&with_faults);
+    stage_wait(200);
+    const cal_t *c = opened_app;
+    int32_t day = c->chosen;
+    CHECK(stage_typing());
+    stage_press(0x44e, 0); /* ю is Down, */
+    CHECK_EQ(c->chosen, day + 7);
+    stage_press('.', 0); /* and the key of Right types a dot, */
+    CHECK_EQ(c->chosen, day + 8);
+    stage_press(',', OS_SHIFT); /* with Shift a comma. */
+    CHECK_EQ(c->chosen, day + 9);
+    stage_press(0x431, 0);
+    stage_press(0x411, OS_SHIFT);
+    stage_press(0x436, 0);
+    CHECK_EQ(c->chosen, day);
+    stage_press(';', 0); /* The same keys in Latin. */
+    CHECK_EQ(c->chosen, day - 7);
+    stage_press('.', 0);
+    stage_press('/', 0);
+    CHECK_EQ(c->chosen, day + 1);
+    stage_press(',', 0);
+    CHECK_EQ(c->chosen, day);
+    CHECK_EQ(c->screen, MONTH_VIEW);
+
+    stage_press(0x432, 0); /* в */
+    CHECK_EQ(c->screen, ADD);
+    CHECK(!strcmp(c->line, "в") && stage_typing());
+    stage_press(0x436, 0); /* A letter again. */
+    CHECK(!strcmp(c->line, "вж"));
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(c->screen == MONTH_VIEW && stage_typing());
+
+    stage_press(OS_KEY_ENTER, 0); /* The day, */
+    stage_press(0x44e, 0);        /* its event, */
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(c->screen == DETAILS && !stage_typing());
+    stage_press(OS_KEY_BACKSPACE, 0); /* and the question, with plain arrows. */
+    CHECK(c->asking && !stage_typing());
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1500);
+    CHECK(c->screen != DETAILS && stage_typing());
+    stage_close();
+    open_in("pl");
+    CHECK(!stage_typing());
+    stage_type("w");
+    CHECK(stage_typing());
+    stage_close();
+}
+
 /* --- The parts on their own --- */
 
 /* Today is Thursday 17 December 2026, 14:05. Each line, then what it means: the day, the time and
@@ -2280,6 +2340,84 @@ static const char *const grammar[][2] = {
     {"18:00 bieg 100 m", "2026-12-17 18:00 60 | Bieg 100 m"},
     {"bieg 18 30 min", "2026-12-17 18:00 30 | Bieg"},
     {"Dinner, Ola, Kasia; 7pm", "2026-12-17 19:00 60 | Dinner, Ola, Kasia"},
+    /* Russian, from the days to what repeats. Case and the dots of ё do not count. */
+    {"сегодня ужин", "2026-12-17 all | Ужин"},
+    {"завтра в 15:00 встреча с Аней", "2026-12-18 15:00 60 | Встреча с Аней"},
+    {"послезавтра", "2026-12-19 all | "},
+    {"ПЯТНИЦА КИНО", "2026-12-18 all | КИНО"},
+    {"кино в пятницу", "2026-12-18 all | Кино"},
+    {"вт 18:30 бассейн", "2026-12-22 18:30 60 | Бассейн"},
+    {"во вторник в 18 бассейн", "2026-12-22 18:00 60 | Бассейн"},
+    {"обед в воскресенье у мамы", "2026-12-20 all | Обед у мамы"},
+    {"ёлка 24 дек", "2026-12-24 all | Ёлка"},
+    {"24 декабря ёлка", "2026-12-24 all | Ёлка"},
+    {"5 мая 2027 г. обед", "2027-05-05 all | Обед"},
+    {"5 мая 2027 года обед", "2027-05-05 all | Обед"},
+    {"поездка 5.05.2027 г.", "2027-05-05 all | Поездка"},
+    {"5-го мая шашлыки", "2027-05-05 all | Шашлыки"},
+    {"8 марта цветы", "2027-03-08 all | Цветы"},
+    {"отпуск с 5 января", "2027-01-05 all | Отпуск"},
+    {"запись к врачу на завтра", "2026-12-18 all | Запись к врачу"},
+    {"встреча в 3 часа", "2026-12-18 03:00 60 | Встреча"},
+    {"встреча в 3 часа дня", "2026-12-17 15:00 60 | Встреча"},
+    {"встреча в 3 часа 20 минут", "2026-12-18 03:20 60 | Встреча"},
+    {"созвон в 15 ч", "2026-12-17 15:00 60 | Созвон"},
+    {"завтра в 2 дня обед", "2026-12-18 14:00 60 | Обед"},
+    {"завтра в 12 дня обед", "2026-12-18 12:00 60 | Обед"},
+    {"ужин в 7 вечера", "2026-12-17 19:00 60 | Ужин"},
+    {"ужин 7:30 вечера", "2026-12-17 19:30 60 | Ужин"},
+    {"поезд завтра в 12 ночи", "2026-12-18 00:00 60 | Поезд"},
+    {"завтра в 10 утра бег", "2026-12-18 10:00 60 | Бег"},
+    {"быть дома к 18:00", "2026-12-17 18:00 60 | Быть дома"},
+    {"завтра с 10 до 12 уборка", "2026-12-18 10:00 120 | Уборка"},
+    {"завтра с 10:30 до 12 уборка", "2026-12-18 10:30 90 | Уборка"},
+    {"завтра с 2 до 4 дня уборка", "2026-12-18 14:00 120 | Уборка"},
+    {"завтра с 10 до 2 дня уборка", "2026-12-18 10:00 240 | Уборка"},
+    {"завтра с 3 часов до 5 часов сон", "2026-12-18 03:00 120 | Сон"},
+    {"вечеринка с 6 до 9 вечера", "2026-12-17 18:00 180 | Вечеринка"},
+    {"завтра 10-12 уборка", "2026-12-18 10:00 120 | Уборка"},
+    {"встреча в 16:00 на 2 часа", "2026-12-17 16:00 120 | Встреча"},
+    {"встреча в 16:00 на час", "2026-12-17 16:00 60 | Встреча"},
+    {"встреча в 16:00 на полчаса", "2026-12-17 16:00 30 | Встреча"},
+    {"встреча в 16:00 на 1,5 часа", "2026-12-17 16:00 90 | Встреча"},
+    {"бег 18 30 мин", "2026-12-17 18:00 30 | Бег"},
+    {"снять зал на 2 часа", "2026-12-17 all | Снять зал на 2 часа"},
+    {"через 2 дня отчёт", "2026-12-19 all | Отчёт"},
+    {"через неделю отчёт", "2026-12-24 all | Отчёт"},
+    {"через час чай", "2026-12-17 15:05 60 | Чай"},
+    {"чай через 20 минут", "2026-12-17 14:25 60 | Чай"},
+    {"чай через полчаса", "2026-12-17 14:35 60 | Чай"},
+    {"каждый день в 21 лекарство", "2026-12-17 21:00 60 D1 | Лекарство"},
+    {"ежедневно в 9:30 планёрка", "2026-12-18 09:30 60 D1 | Планёрка"},
+    {"каждую неделю уборка", "2026-12-17 all W1 | Уборка"},
+    {"каждые 2 недели уборка", "2026-12-17 all W2 | Уборка"},
+    {"каждые 3 дня полив", "2026-12-17 all D3 | Полив"},
+    {"раз в неделю уборка", "2026-12-17 all W1 | Уборка"},
+    {"лекарство раз в 2 дня", "2026-12-17 all D2 | Лекарство"},
+    {"каждый месяц аренда 10.01", "2027-01-10 all M1 | Аренда"},
+    {"каждый год 3 мая день рождения Оли", "2027-05-03 all Y1 | День рождения Оли"},
+    {"каждую пятницу в 17 футбол", "2026-12-18 17:00 60 W1 | Футбол"},
+    {"йога по вторникам в 19:00", "2026-12-22 19:00 60 W1 | Йога"},
+    {"йога по вт", "2026-12-22 all W1 | Йога"},
+    {"работа с пн по пт", "2026-12-21 all | Работа по пт"},
+    /* Small words and numbers that belong to the title. */
+    {"поход в кино", "2026-12-17 all | Поход в кино"},
+    {"собрание в 5 кабинете", "2026-12-17 all | Собрание в 5 кабинете"},
+    {"завтра в 5 кабинете собрание", "2026-12-18 all | В 5 кабинете собрание"},
+    {"собрание в 5-м классе", "2026-12-17 all | Собрание в 5-м классе"},
+    {"собрание в 3 подъезде в 19", "2026-12-17 19:00 60 | Собрание в 3 подъезде"},
+    {"завтра с 3 друзьями в кино", "2026-12-18 all | С 3 друзьями в кино"},
+    {"обед в 13 с Олей", "2026-12-18 13:00 60 | Обед с Олей"},
+    {"в 15 созвон", "2026-12-17 15:00 60 | Созвон"},
+    {"в 2 раза больше воды", "2026-12-17 all | В 2 раза больше воды"},
+    {"купить 2 билета", "2026-12-17 all | Купить 2 билета"},
+    {"купить 2 билета в 18:00", "2026-12-17 18:00 60 | Купить 2 билета"},
+    {"зал на 20 человек", "2026-12-17 all | Зал на 20 человек"},
+    {"по дороге купить хлеб", "2026-12-17 all | По дороге купить хлеб"},
+    {"подарок на день рождения", "2026-12-17 all | Подарок на день рождения"},
+    {"командировка на 2 дня", "2026-12-17 all | Командировка на 2 дня"},
+    {"3 раза в день", "2026-12-17 all | 3 раза в день"},
+    {"раз два три", "2026-12-17 all | Раз два три"},
 };
 
 static void describe(const cal_line_t *l, char *out, size_t size)
@@ -2507,9 +2645,9 @@ static void widths(void)
         {TEXT_NOTHING_PLANNED, OS_FONT_15, GFX_W - 24},
         {TEXT_TYPE_TO_ADD, OS_FONT_14, GFX_W - 24},
     };
-    static const char *const languages[] = {"en", "pl"};
+    static const char *const languages[] = {"en", "pl", "ru"};
     char line[96];
-    for (size_t l = 0; l < 2; l++) {
+    for (size_t l = 0; l < sizeof languages / sizeof *languages; l++) {
         const char *lang = languages[l];
         for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++) {
             const char *t = text_in(lang, fixed[i].id);
@@ -2518,7 +2656,7 @@ static void widths(void)
                 printf("too wide (%d > %d): %s\n", w, fixed[i].room, t);
             CHECK(w <= fixed[i].room);
         }
-        static const int counts[] = {1, 2, 5, 22, 99};
+        static const int counts[] = {1, 2, 5, 21, 22, 99};
         for (size_t i = 0; i < sizeof counts / sizeof counts[0]; i++) {
             const gfx_font_t *font = os_font(OS_FONT_12_BOLD);
             text_broken(lang, line, sizeof line, counts[i]);
@@ -2543,6 +2681,7 @@ int main(int argc, char **argv)
     rules();
     approved();
     views();
+    russian_keys();
     changing();
     adding();
     card();
