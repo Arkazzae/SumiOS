@@ -23,6 +23,7 @@ typedef enum {
     NOTICE, /* home.c, the line below the clock. */
     HINT,   /* setup.c, in an empty field. */
     KEY,    /* setup.c, what a key does. */
+    LAYOUT, /* setup.c, the same beside two keys. */
     BUTTON, /* setup.c, the button at the bottom. */
     CHOICE, /* dialog.c, a button of a dialog with two. */
     MONTH,  /* setup.c, the month in the row of the date. */
@@ -122,6 +123,7 @@ static const struct {
     {TEXT_KEY_HOME, KEY, NONE},
     {TEXT_KEY_BACK, KEY, NONE},
     {TEXT_KEY_SEARCH, KEY, NONE},
+    {TEXT_KEY_LAYOUT, LAYOUT, NONE},
     {TEXT_START, BUTTON, NONE},
     {TEXT_ENTER, VALUE, NONE},
     {TEXT_PAIR_DEVICE, TITLE, NONE},
@@ -498,6 +500,9 @@ static void fit(const char *l, int i)
         break;
     case KEY:
         fits(l, s, UI_FONT_VALUE, 164);
+        break;
+    case LAYOUT:
+        fits(l, s, UI_FONT_VALUE, 228 - (12 + width(UI_FONT_STATUS, "Alt + Shift") + 14 + 10));
         break;
     case BUTTON:
         fits(l, s, UI_FONT_ROW_FOCUS, 208);

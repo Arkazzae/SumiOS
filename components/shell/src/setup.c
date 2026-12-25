@@ -141,11 +141,14 @@ void draw_setup(const shell_t *sh, gfx_surface_t *s, int64_t at)
     if (sh->edit) {
         draw_editor(sh, s);
     } else if (sh->step == STEP_KEYS) {
+        /* The only language with a second layout, see system/keymap.h. */
+        bool second = !strcmp(sh->settings.language, "ru");
         ui_keys(s, &(ui_keys_t){
                        status(sh, NULL),
                        say(sh, TEXT_GOOD_TO_KNOW),
-                       {"G0", "Esc", "A\xe2\x80\x93Z"},
-                       {say(sh, TEXT_KEY_HOME), say(sh, TEXT_KEY_BACK), say(sh, TEXT_KEY_SEARCH)},
+                       {"G0", "Esc", "A\xe2\x80\x93Z", second ? "Alt + Shift" : NULL},
+                       {say(sh, TEXT_KEY_HOME), say(sh, TEXT_KEY_BACK), say(sh, TEXT_KEY_SEARCH),
+                        say(sh, TEXT_KEY_LAYOUT)},
                        say(sh, TEXT_START)});
     } else {
         draw_page(sh, s, at);

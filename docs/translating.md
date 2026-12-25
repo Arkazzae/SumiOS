@@ -63,4 +63,4 @@ A number that can be a fraction is written `{{count, fraction}}`. A fraction tak
 ## What is not automatic
 
 - The fonts cover Latin script (Western and Central Europe, Turkish, Romanian and the Baltic languages) and the Cyrillic of Russian, Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian. Greek and others need new fonts first.
-- Search ignores case and the marks of Polish letters only, so `zolty` finds `Żółty`. Marks of other languages have to be typed. The rule is in [`components/shell/src/find.c`](../components/shell/src/find.c).
+- Search ignores case, also in Cyrillic, the marks of Polish letters and the dots of `ё`, so `zolty` finds `Żółty`. Marks of other languages have to be typed. The rule is in [`components/shell/src/find.c`](../components/shell/src/find.c).
