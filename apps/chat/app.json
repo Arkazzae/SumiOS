@@ -1,7 +1,7 @@
 {
   "id": "chat",
   "name": "AI Chat",
-  "names": {"pl": "Czat AI"},
+  "names": {"pl": "Czat AI", "ru": "ИИ-чат"},
   "version": "1.0.0",
   "summary": "Ask your own AI provider and keep conversations on the card",
   "icon": "chat.svg"
