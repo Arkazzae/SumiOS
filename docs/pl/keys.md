@@ -75,4 +75,6 @@ Strzałki są na tych samych klawiszach co `;` `.` `,` `/`. W polu tekstowym te 
 | `Fn` + `Shift` naciśnięte razem i puszczone | Włącza i wyłącza wielkie litery |
 | `Alt` + `a` `c` `e` `l` `n` `o` `s` `x` `z` | ą ć ę ł ń ó ś ź ż |
 
+Po rosyjsku `Alt` + `Shift` naciśnięte razem i puszczone przełącza alfabet łaciński i cyrylicę, a `РУС` albo `LAT` widać przez sekundę. Litery leżą jak na rosyjskiej klawiaturze, a `ё` jest pod `Fn` + `` ` ``. `Fn` + `;` `.` `,` `/` to dalej strzałki. Każda apka pamięta swój układ do ponownego uruchomienia Cardputera. Hasła i adresy w polach systemu zaczynają się od alfabetu łacińskiego.
+
 Przytrzymany klawisz powtarza znak. Apki mają też własne klawisze.
