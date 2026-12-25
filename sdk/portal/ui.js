@@ -38,10 +38,26 @@
       changed: 'Dane uległy zmianie. Odśwież listę i sprawdź wybór.',
       discard: 'Odrzucić niezapisane zmiany?',
     },
+    ru: {
+      reload: 'Обновить', account: 'Настройки аккаунта', loading: 'Загрузка', back: 'Назад', retry: 'Повторить',
+      profile: 'Активный профиль', setup: 'Заполните профиль, чтобы подключиться.', connect: 'Не удалось подключиться',
+      search: 'Поиск в списке', empty: 'Ничего не найдено', noText: 'Нет текста для просмотра.',
+      https: 'Включите HTTPS в Портале',
+      tls: 'Создайте сертификат с помощью portal-tls.sh из пакета SumiOS. Положите portal.crt и portal.key в /accounts на microSD. Перезапустите Портал и свяжите с ним браузер по адресу ниже.',
+      failure: 'Операция не удалась. Проверьте аккаунт, карту и соединение.',
+      offline: 'Проверьте подключение Cardputer к Wi-Fi.',
+      denied: 'Доступ запрещён. Проверьте данные и разрешения профиля.',
+      limit: 'Слишком много данных. Сократите текст или число профилей.',
+      busy: 'Cardputer заканчивает другую задачу. Повторите чуть позже.',
+      changed: 'Данные изменились. Обновите список и проверьте выбор.',
+      discard: 'Отменить несохранённые изменения?',
+    },
   }
   let texts = COMMON.en
   const t = (key, vars = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')
-  const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD').replace(/\p{M}/gu, '')
+  // As fold() of the Portal's i18n.js.
+  const fold = s => s.toLowerCase().replaceAll('ł', 'l').normalize('NFD')
+    .replace(/(и\u0306)|\p{M}/gu, '$1').normalize('NFC')
   const rows = s => s ? s.replace(/\n$/, '').split('\n').map(line => line.split('\t')) : []
 
   // Elements are built here, so no text from the device goes through innerHTML.
@@ -228,7 +244,7 @@
     home = first
     const { language } = await sumi.ready()
     const lang = own[language] ? language : 'en'
-    texts = { ...COMMON[lang], ...own[lang] }
+    texts = { ...COMMON.en, ...own.en, ...COMMON[lang], ...own[lang] }
     document.documentElement.lang = lang
     bar.append(tool('reload', t('reload'), reload), tool('account', t('account'), () => sumi.account()))
     document.body.append(root)

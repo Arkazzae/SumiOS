@@ -7,14 +7,14 @@ import { download, packageURL } from './store-package.js'
 import { deviceApps, deviceIcon, unpack } from './device-app.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
-import { EN, PL, errorText, fold, language, locale, t } from './i18n.js'
+import { EN, errorText, fold, language, locale, t } from './i18n.js'
 import { hint, moveInList } from './shortcuts.js'
 
 const url = '/api/store'
 const source = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json'
 const pageSize = 16
 const command = async (body, signal) => (await request('POST', url, { body, signal })).json()
-const amount = bytes => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(bytes / 1024) + ' KiB'
+const amount = bytes => t('shopSize', { n: new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(bytes / 1024) })
 const failure = {
   unknown: 'shopUnknown', too_new: 'shopOld', too_old: 'shopOlder', stopped: 'shopUSBStopped', cut: 'shopUSBError',
   no_room: 'shopRoom', damaged: 'shopDamaged', card_error: 'shopCard', no_card: 'shopNoCard',
@@ -36,7 +36,7 @@ export function offers(index, api) {
     if (!v || typeof name !== 'string' || !name) continue
     seen.add(a.id)
     const key = 'shopSummary_' + a.id
-    const translated = language() === 'pl' && EN[key] === a.summary ? PL[key] : null
+    const translated = EN[key] === a.summary ? t(key) : null
     const summary = String(a.summaries?.[language()] ?? translated ?? a.summary ?? '')
     apps.push({ id: a.id, name, summary, version: v.version, api: v.api, size: v.size,
       file: v.file, sha256: v.sha256, path: unpack(v.icon), keys: fold([name, a.name, a.id, summary].join(' ')) })

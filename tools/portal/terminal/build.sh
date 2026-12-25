@@ -7,7 +7,7 @@ out=build/portal/terminal
 mkdir -p "$out"
 "${PYTHON:-python3}" tools/text/make.py apps/terminal/text "$out"
 # Desktop keyboards have dedicated arrows. Only adapt the web help, before filtering in the shell.
-sed -E 's#Fn\+(up/down|góra/dół)#↑/↓#g; s#Fn\+(left/right|lewo/prawo)#←/→#g; s#Fn\+(up|góra)#↑#g' \
+sed -E 's#Fn\+(up/down|góra/dół|вверх/вниз)#↑/↓#g; s#Fn\+(left/right|lewo/prawo|влево/вправо)#←/→#g; s#Fn\+(up|góra|вверх)#↑#g' \
     "$out/text.c" > "$out/web-text.c"
 ld=${WASM_LD:-$(command -v wasm-ld || true)}
 if [ -z "$ld" ] && command -v rustc >/dev/null; then

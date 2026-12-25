@@ -38,6 +38,16 @@ const fixture = {
   ssh: { hosts: [['Pracownia', 'mini.example.test']], exec: 'mini.example.test' },
 }
 
+// What the windows say, from the apps' own texts.
+const WORDS = {
+  en: { mail: /Send this message to ola@example.test\?/, docker: /Stop “navidrome”\?/, ssh: 'Run',
+    done: 'complete', partly: 'did not finish', twice: 'twice in a row' },
+  pl: { mail: /Wysłać wiadomość do ola@example.test\?/, docker: /Zatrzymaj „navidrome”\?/, ssh: 'Wykonaj',
+    done: 'zakończone', partly: 'Nie wysłano wszystkiego', twice: 'Dwie odmowy' },
+  ru: { mail: /Отправить письмо на ola@example.test\?/, docker: /Остановить «navidrome»\?/, ssh: 'Выполнить',
+    done: 'завершена', partly: 'Отправлено не всё', twice: 'Два отказа' },
+}
+
 async function test(browser, language, mobile) {
   const { createPortal } = await import('./mock.mjs')
   const card = mkdtempSync(join(tmpdir(), 'sumi-services-'))
@@ -47,6 +57,7 @@ async function test(browser, language, mobile) {
   writeFileSync(join(card, 'ftp', 'wykres.bmp'), 'bmp')
   writeFileSync(join(card, 'ftp', '.ukryty'), 'x')
   mkdirSync(join(card, 'ftp', 'Folder'))
+  const { TEXTS } = await import('../../components/portal/text/load.mjs')
   const portal = createPortal({ card, language })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const base = 'http://127.0.0.1:' + portal.server.address().port
@@ -82,7 +93,7 @@ async function test(browser, language, mobile) {
     const layout = await get('.svc').evaluate(el => [el.scrollWidth, el.clientWidth])
     assert.equal(layout[0], layout[1], name)
     if (process.env.SUMI_SHOTS) {
-      const file = (mobile ? 'mobile-' : '') + name + '.png'
+      const file = (language === 'ru' ? 'ru-' : '') + (mobile ? 'mobile-' : '') + name + '.png'
       await get('.win:has(.svc)').screenshot({ path: join(process.env.SUMI_SHOTS, file), animations: 'disabled' })
     }
   }
@@ -100,7 +111,7 @@ async function test(browser, language, mobile) {
     const layout = await inside('.svc').evaluate(el => [el.scrollWidth, el.clientWidth])
     assert.equal(layout[0], layout[1], name)
     if (process.env.SUMI_SHOTS) {
-      const file = (mobile ? 'mobile-' : '') + name + '.png'
+      const file = (language === 'ru' ? 'ru-' : '') + (mobile ? 'mobile-' : '') + name + '.png'
       await get('.win:has(.ext)').screenshot({ path: join(process.env.SUMI_SHOTS, file), animations: 'disabled' })
     }
   }
@@ -209,7 +220,7 @@ async function test(browser, language, mobile) {
     assert.equal(await draft.inputValue(), 'Test')
     await inside('.compose button.primary').click()
     await question.waitFor()
-    assert.match(await question.innerText(), language === 'pl' ? /Wysłać wiadomość do ola@example.test\?/ : /Send this message to ola@example.test\?/)
+    assert.match(await question.innerText(), WORDS[language].mail)
     await picture('mail-ask')
     await question.locator('button').first().click()
     assert.equal(mails(), 0)
@@ -227,7 +238,6 @@ async function test(browser, language, mobile) {
     const view = get('.file-ask'), yes = view.locator('button.primary'), no = view.locator('.svc-actions button').first()
     const moves = () => sent.filter(x => /^ftp\n(get|put)\n/.test(x))
     const status = text => inside('.svc-status', { hasText: text }).waitFor()
-    const pl = language === 'pl'
     const own = () => page.frames().find(f => f.url().endsWith('/x/ftp/index.html'))
     // What the window hears for a raw message, which skips sumi.js.
     const raw = message => own().evaluate(m => new Promise(done => {
@@ -249,7 +259,7 @@ async function test(browser, language, mobile) {
     assert.equal(await get('.ext-frame').isVisible(), false)
     assert(await yes.isDisabled())
     const text = await view.innerText()
-    for (const part of ['notatki.txt', '28 B', 'Pracownia, folder: /', '/ftp']) assert(text.includes(part), part)
+    for (const part of ['notatki.txt', '28 ' + TEXTS[language].sizeUnits[0], TEXTS[language].moveWhere.replace('{host}', 'Pracownia').replace('{path}', '/'), '/ftp']) assert(text.includes(part), part)
     await shot('ftp-get')
     assert.deepEqual(moves(), [])
     await no.click()
@@ -260,7 +270,7 @@ async function test(browser, language, mobile) {
     await idle()
     await inside('.ftp-item').nth(1).click()
     await yes.click()
-    await status(pl ? 'zakończone' : 'complete')
+    await status(WORDS[language].done)
     assert.deepEqual(moves(), ['ftp\nget\n0\nPraca/notatki.txt\n28'])
 
     // Upload: the Portal's list of the folder, then every picked file named with its size.
@@ -273,7 +283,8 @@ async function test(browser, language, mobile) {
     await shot('ftp-pick')
     await yes.click()
     await view.locator('input').first().waitFor({ state: 'detached' })
-    assert.deepEqual(await view.locator('label').allTextContents(), ['projekt.md4 B', 'raport  2026.txt2 KB', 'wykres.bmp3 B'])
+    const [b, kb] = TEXTS[language].sizeUnits
+    assert.deepEqual(await view.locator('label').allTextContents(), ['projekt.md4 ' + b, 'raport  2026.txt2 ' + kb, 'wykres.bmp3 ' + b])
     assert.equal(await view.locator('label span').nth(1).evaluate(e => getComputedStyle(e).whiteSpace), 'pre-wrap')
     await shot('ftp-put')
     assert.deepEqual(sent.slice(before).filter(x => /\nput\n/.test(x)), [])
@@ -281,11 +292,9 @@ async function test(browser, language, mobile) {
     taken = 'Praca/raport  2026.txt'
     await yes.click()
     await get('.file-results').waitFor()
-    await status(pl ? 'Nie wysłano wszystkiego' : 'did not finish')
+    await status(WORDS[language].partly)
     assert.deepEqual(moves().slice(1), ['ftp\nput\n0\nPraca/projekt.md\n4', 'ftp\nput\n0\nPraca/raport  2026.txt\n2048'])
-    assert.deepEqual(await get('.file-results small').allTextContents(), pl
-      ? ['Wysłano', 'Nie wysłano: nazwa jest zajęta lub plik się zmienił', 'Nie wysłano']
-      : ['Uploaded', 'Not sent: the name is taken or the file changed', 'Not sent'])
+    assert.deepEqual(await get('.file-results small').allTextContents(), ['moveSent', 'moveTaken', 'moveSkipped'].map(key => TEXTS[language][key]))
     await picture('ftp-results')
     taken = ''
 
@@ -339,7 +348,7 @@ async function test(browser, language, mobile) {
     await get('.svc-ext .svc-top button').click()
     await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
     await inside('.ftp-item').nth(1).click()
-    await status(pl ? 'Dwie odmowy' : 'twice in a row')
+    await status(WORDS[language].twice)
     await leave()
     await enter('ftp')
     await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
@@ -418,7 +427,7 @@ async function test(browser, language, mobile) {
     const controls = () => sent.filter(x => /^docker\n(start|stop|restart)\n/.test(x))
     // A control waits for the answer, and no answer sends nothing.
     await inside('.container-detail .svc-actions button').nth(1).click()
-    assert.match(await question.innerText(), language === 'pl' ? /Zatrzymaj „navidrome”\?/ : /Stop “navidrome”\?/)
+    assert.match(await question.innerText(), WORDS[language].docker)
     await question.locator('button').first().click()
     assert.deepEqual(controls(), [])
     await inside('.container-detail .svc-actions button').nth(1).click()
@@ -440,7 +449,7 @@ async function test(browser, language, mobile) {
     await inside('.ssh-output pre').waitFor()
     await idle()
     assert(sent.includes('ssh\nexec\n0\nhostname'))
-    assert.equal(await inside('.ssh-cmd button').innerText(), language === 'pl' ? 'Wykonaj' : 'Run')
+    assert.equal(await inside('.ssh-cmd button').innerText(), WORDS[language].ssh)
     await picture('ssh')
     await inside('.svc-labelbar button').click()
     assert.equal(await inside('.ssh-output pre').count(), 0)
@@ -497,6 +506,7 @@ async function main() {
   try {
     await test(browser, 'pl', false)
     await test(browser, 'en', true)
+    for (const mobile of [false, true]) await test(browser, 'ru', mobile)
   } finally { await browser.close() }
 }
 main().catch(e => { console.error(e); process.exitCode = 1 })

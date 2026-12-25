@@ -5,9 +5,12 @@ const { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } = require
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 
+let TEXTS
+// The element shows a text of the page, up to its first placeholder.
+const shows = async (element, text) => assert((await element.innerText()).includes(text.split('{')[0].trim()), text)
+
 async function desktop(page, portal, language, shot) {
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
-  const strings = language === 'pl' ? PL : EN
+  const strings = TEXTS[language]
   const dock = id => page.locator(`.dt:has(img[src="/icons/${id}.svg"])`)
   const close = pane => page.locator(`.win:has(.${pane}) .wx`).click()
   const menu = key => page.getByRole('menuitem', { name: strings[key], exact: true })
@@ -129,7 +132,7 @@ async function desktop(page, portal, language, shot) {
   await search.fill('blue')
   await search.press('Enter')
   assert(await page.locator('[name=bluetooth]').evaluate(node => node === document.activeElement))
-  await search.fill(language === 'pl' ? 'glosnosc' : 'volume')
+  await search.fill({ en: 'volume', pl: 'glosnosc', ru: 'ГРОМКОСТЬ' }[language])
   await shot('settings-search')
   await search.press('Enter')
   assert(await volume.evaluate(node => node === document.activeElement))
@@ -271,11 +274,12 @@ async function test(browser, language, storeFlash) {
   const { createPortal, seed } = await import('./mock.mjs')
   const card = mkdtempSync(join(tmpdir(), 'sumi-card-'))
   seed(card, language)
-  const portal = createPortal({ card, language, storeFlash, dev: language === 'pl', screen: process.env.PORTAL_TEST_APP || 'test' })
+  const portal = createPortal({ card, language, storeFlash, dev: language !== 'en', screen: process.env.PORTAL_TEST_APP || 'test' })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(5000)
   const index = published(), real = [...index.apps]
+  for (const v of real.find(a => a.id === 'qr').versions) v.api = 3
   while (index.apps.length < 200) {
     const n = String(index.apps.length - real.length + 1).padStart(3, '0')
     index.apps.push({ ...real[index.apps.length % real.length], name: 'Example ' + n, names: { pl: 'Przykład ' + n },
@@ -369,7 +373,7 @@ async function test(browser, language, storeFlash) {
     await shot('windows')
     await click(store)
     await wait(ready)
-    assert.match(await one('.shop-state').innerText(), /Gotowe|Done/)
+    await shows(one('.shop-state'), TEXTS[language].shopDone)
     await checkRadio(1)
     await click(ready)
     await click('.shop-actions .danger')
@@ -380,12 +384,12 @@ async function test(browser, language, storeFlash) {
     await search('level')
     await click(ready)
     await wait(confirm)
-    assert.match(await one(confirm).innerText(), /Aktualizuj|Update/)
+    await shows(one(confirm), TEXTS[language].shopUpdate)
     await click(confirm)
     await wait('.shop-state progress')
     await click('.shop-state button')
     await wait('.shop-state [role=alert]')
-    assert.match(await one('.shop-state').innerText(), /Przerwano|stopped/)
+    await shows(one('.shop-state'), TEXTS[language].shopUSBStopped)
     await click('.shop-state button')
     await wait(ready)
     await search('level')
@@ -398,7 +402,7 @@ async function test(browser, language, storeFlash) {
     await wait(ready)
     // A catalogue without a version for this system.
     await search('qr')
-    assert.match(await one('.shop-state').innerText(), /older SumiOS|starszego systemu/)
+    await shows(one('.shop-state'), TEXTS[language].shopOlder)
     await search('')
     await one('.shop-search select').selectOption({ index: 0 })
     await click(settings)
@@ -421,7 +425,7 @@ async function test(browser, language, storeFlash) {
     await click(store)
     await wait('.shop-row')
     assert.equal(await page.locator('.shop-row').count(), 3)
-    assert.match(await one('.shop-list').innerText(), /Nie udało się pobrać katalogu|Could not load the catalogue/)
+    await shows(one('.shop-list'), TEXTS[language].shopOffline)
     await shot('mobile-offline')
     assert.deepEqual(errors, [])
     console.log(language, 'install, remove, stop, update, independent window, mobile and offline passed')
@@ -497,9 +501,9 @@ async function testInstall(browser, language, storeFlash) {
   const click = selector => one(selector).click()
   const ready = '.shop-state > button.white', confirm = '.shop-actions button:last-child'
   const search = text => one('.shop-search input').fill(text)
-  const problem = async (re, app) => {
+  const problem = async (key, app) => {
     await one('.shop-state [role=alert]').waitFor()
-    assert.match(await one('.shop-state').innerText(), re)
+    await shows(one('.shop-state'), TEXTS[language][key])
     await click('.shop-state button')
     await one(ready).waitFor()
     await search(app)
@@ -523,10 +527,10 @@ async function testInstall(browser, language, storeFlash) {
     await click(confirm)
     assert.equal((await response).status(), 200)
     await one('progress[value]:not([value="0"])').waitFor()
-    assert.match(await one('.shop-state').innerText(), /Przesyłam przez USB|Sending over USB/)
+    await shows(one('.shop-state'), TEXTS[language].shopSend)
     await shot('transfer')
     await one(ready).waitFor()
-    assert.match(await one('.shop-state').innerText(), /Gotowe|Done/)
+    await shows(one('.shop-state'), TEXTS[language].shopDone)
     assert.equal(attempts, writes.length + 1)
     assert.equal(lost.size, 0)
     assert.deepEqual(Buffer.concat(writes.map(x => x.data)), files.get(upstream + version('snake').file))
@@ -546,18 +550,18 @@ async function testInstall(browser, language, storeFlash) {
     await click(ready)
     await click(confirm)
     await click('.shop-state button')
-    await problem(/Przerwano|stopped/, 'snake')
+    await problem('shopUSBStopped', 'snake')
     scenario = 'bad'
     await click(ready)
     await click(confirm)
-    await problem(/zweryfikować|verify/, 'snake')
+    await problem('shopFetchError', 'snake')
     assert.equal(attempts, before)
     scenario = 'stop'
     await click(ready)
     await click(confirm)
     await one('progress[value]:not([value="0"])').waitFor()
     await click('.shop-state button')
-    await problem(/Przerwano|stopped/, 'level')
+    await problem('shopUSBStopped', 'level')
     assert.equal(await mine(), '3')
     scenario = 'update'
     await click(ready)
@@ -565,11 +569,11 @@ async function testInstall(browser, language, storeFlash) {
     assert((await one('.shop-state').innerText()).includes(version('level').version))
     await click(confirm)
     await one(ready).waitFor()
-    assert.match(await one('.shop-state').innerText(), /Gotowe|Done/)
+    await shows(one('.shop-state'), TEXTS[language].shopDone)
     if (!live) {
       await search('weather')
       await click(ready)
-      await problem(/nie ma tej wersji|does not have this version/, 'weather')
+      await problem('shopUnknown', 'weather')
     }
     assert.deepEqual(errors, [])
     console.log(language, 'lost answers, removal, fetch cancellation, damaged package, transfer cancellation, update passed')
@@ -581,8 +585,7 @@ async function testInstall(browser, language, storeFlash) {
 }
 
 async function fileBrowser(page, card, language, press, shot) {
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
-  const strings = language === 'pl' ? PL : EN
+  const strings = TEXTS[language]
   const pane = page.locator('.files-pane')
   const button = key => pane.getByRole('button', { name: strings[key], exact: true })
   const name = text => pane.locator('.files .name').filter({ hasText: text })
@@ -676,8 +679,7 @@ async function fileBrowser(page, card, language, press, shot) {
 }
 
 async function noteEditor(page, card, language, press, shot) {
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
-  const strings = language === 'pl' ? PL : EN
+  const strings = TEXTS[language]
   const pane = page.locator('.notes-pane')
   const button = key => pane.getByRole('button', { name: strings[key], exact: true })
   const menu = key => page.getByRole('menuitem', { name: strings[key], exact: true })
@@ -829,9 +831,8 @@ async function noteEditor(page, card, language, press, shot) {
 }
 
 async function paintEditor(page, language, press, shot) {
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
   const { decode, PALETTE, W, H } = await import('../../components/portal/web/bmp.js')
-  const strings = language === 'pl' ? PL : EN
+  const strings = TEXTS[language]
   const canvas = page.locator('.paint-canvas')
   const pane = page.locator('.paint-pane')
   const more = pane.getByRole('button', { name: strings.paintMore })
@@ -932,8 +933,7 @@ async function paintEditor(page, language, press, shot) {
 }
 
 async function customizeShortcuts(page, language, press, shot) {
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
-  const strings = language === 'pl' ? PL : EN
+  const strings = TEXTS[language]
   const tab = page.locator('.pref-tabs').getByRole('button', { name: strings.keyTab, exact: true })
   const choices = page.locator('.key-rows')
   const choice = name => choices.locator(`[data-binding="${name}"]`)
@@ -1053,8 +1053,7 @@ async function customizeShortcuts(page, language, press, shot) {
 }
 
 async function desktopInteractions(page, language, press, shot) {
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
-  const strings = language === 'pl' ? PL : EN
+  const strings = TEXTS[language]
   const button = name => page.locator('.tb ' + name)
   const item = key => page.getByRole('menuitem', { name: strings[key], exact: true })
   const settle = () => page.waitForFunction(() => [...document.querySelectorAll('.win')].every(el => !el.getAnimations().length))
@@ -1103,7 +1102,7 @@ async function desktopInteractions(page, language, press, shot) {
   await button('.tb-name').hover()
   await item('files').waitFor()
   await press('ArrowRight')
-  await page.getByRole('menuitem', { name: /^(No|Bez) Wi-Fi/ }).click()
+  await page.getByRole('menuitem', { name: strings.noWifi }).click()
   await page.locator('.prefs [name=bluetooth]').waitFor()
   await press('Alt+w')
   await button('.tb-system').click()
@@ -1339,14 +1338,13 @@ async function shortcuts(browser, language) {
 
 async function main() {
   // Exercise ordinary device HTTP without Web Crypto. All device traffic stays on loopback.
+  ;({ TEXTS } = await import('../../components/portal/text/load.mjs'))
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_BIN, args: ['--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
   try {
-    await shortcuts(browser, 'pl')
-    await shortcuts(browser, 'en')
-    await testInstall(browser, 'pl', false)
-    await testInstall(browser, 'en', true)
-    await test(browser, 'pl', false)
-    await test(browser, 'en', true)
+    const languages = Object.keys(TEXTS)
+    for (const l of languages) await shortcuts(browser, l)
+    for (const l of languages) await testInstall(browser, l, l === 'en')
+    for (const l of languages) await test(browser, l, l === 'en')
   } finally { await browser.close() }
 }
 main().catch(e => { console.error(e); process.exitCode = 1 })

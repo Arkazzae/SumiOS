@@ -108,16 +108,17 @@ async function start() {
 self.onmessage = async ({ data }) => {
   try {
     if (!api) await start()
-    const { cwd, previous, command, history, status, complete, pl, now } = data
+    const { cwd, previous, command, history, status, complete, language, now } = data
     const d = new Date(now * 1000)
     api.clock(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds())
+    write(api.language(), language, 8)
     write(api.cwd(), cwd)
     write(api.previous(), previous)
     write(api.input(), command)
     history.forEach((s, i) => write(api.history(i), s))
     error = OK
     lines = []
-    const clear = api.run(pl, history.length, status, complete)
+    const clear = api.run(history.length, status, complete)
     self.postMessage({ cwd: string(api.cwd()), previous: string(api.previous()), status: api.status(),
       input: string(api.input()), lines, clear })
   } catch (e) {

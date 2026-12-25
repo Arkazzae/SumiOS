@@ -312,6 +312,16 @@ bool portal_read_key(const void *message, size_t size, uint16_t *code, uint8_t *
 
 /* --- Paired system settings --- */
 
+const char portal_languages[PORTAL_LANGUAGES][3] = {"en", "pl", "ru"};
+
+int portal_language(const char *code)
+{
+    int i = PORTAL_LANGUAGES - 1;
+    while (i >= 0 && strcmp(code, portal_languages[i]))
+        i--;
+    return i;
+}
+
 static const char *const fields[PS_COUNT] = {
     "version", "language", "brightness", "volume", "screen_off", "city", "face",
     "icon_style", "clock_24", "automatic", "always_on", "bluetooth", "wifi",
@@ -329,9 +339,10 @@ static bool on_setting(void *context, const json_t *j, json_kind_t kind, const c
         return false;
     p->fields |= 1u << i;
     if (i == PS_LANGUAGE) {
-        if (kind != JSON_STRING || size != 2 || (strcmp(text, "pl") && strcmp(text, "en")))
+        int language = kind == JSON_STRING && size == 2 ? portal_language(text) : -1;
+        if (language < 0)
             return false;
-        p->value[i] = !strcmp(text, "pl");
+        p->value[i] = (uint32_t)language;
         return true;
     }
     if (i >= PS_CLOCK_24) {
@@ -355,7 +366,7 @@ size_t portal_settings_json(void *out, size_t size, const portal_settings_t *s,
                             const char *(*city_name)(const char *, int))
 {
     portal_json_t w;
-    const char *language = s->value[PS_LANGUAGE] ? "pl" : "en";
+    const char *language = portal_languages[s->value[PS_LANGUAGE]];
     portal_json_start(&w, out, size);
     portal_json_object(&w);
     for (int i = 0; i < PS_COUNT; i++) {

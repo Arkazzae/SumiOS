@@ -18,8 +18,8 @@ const engine = process.env.BROWSER || 'chromium'
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
 async function test(browser, language, pictures) {
-  const { PL, EN } = await import('../../../components/portal/web/i18n.js')
-  const w = language === 'pl' ? PL : EN
+  const { TEXTS } = await import('../../../components/portal/text/load.mjs')
+  const w = TEXTS[language]
   const proxy = spawn(process.env.PYTHON || 'python3', ['-BS', join(__dirname, 'net_proxy.py'), join(root, 'build/host/net_bridge'), language],
     { stdio: ['ignore', 'pipe', 'inherit'] })
   try {

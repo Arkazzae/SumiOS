@@ -8,16 +8,24 @@ const TEXTS = {
     help: 'Downloaded files go to /ftp on the card, and uploads come from there. The Portal asks before each transfer.',
     stopped: 'The upload did not finish. The Portal shows below how each file went.',
     exists: 'The file was not downloaded. The name is already taken in /ftp, or the file changed. Refresh the list.',
-    blocked: 'You declined twice in a row. Close this window and open it again to move files.' },
+    blocked: 'You declined twice in a row. Close this window and open it again to move files.',
+    b: 'B', kb: 'KB' },
   pl: { title: 'Serwer plików', get: 'Pobierz na kartę', put: 'Wyślij z karty', done: 'Przesyłanie zakończone.',
     help: 'Pobrane pliki trafiają do /ftp na karcie, stamtąd też są wysyłane. Portal pyta przed każdym przesłaniem.',
     stopped: 'Nie wysłano wszystkiego. Portal pokazuje niżej wynik dla każdego pliku.',
     exists: 'Pliku nie pobrano. Taka nazwa już jest w /ftp lub plik się zmienił. Odśwież listę.',
-    blocked: 'Dwie odmowy z rzędu. Aby przesyłać pliki, zamknij to okno i otwórz je ponownie.' },
+    blocked: 'Dwie odmowy z rzędu. Aby przesyłać pliki, zamknij to okno i otwórz je ponownie.',
+    b: 'B', kb: 'KB' },
+  ru: { title: 'Файловый сервер', get: 'Скачать на карту', put: 'Отправить с карты', done: 'Передача завершена.',
+    help: 'Скачанные файлы попадают в /ftp на карте, оттуда же файлы и отправляются. Портал спрашивает перед каждой передачей.',
+    stopped: 'Отправлено не всё. Портал ниже показывает итог по каждому файлу.',
+    exists: 'Файл не скачан. Такое имя уже есть в /ftp, или файл изменился. Обновите список.',
+    blocked: 'Два отказа подряд. Чтобы передавать файлы, закройте это окно и откройте его снова.',
+    b: 'Б', kb: 'КБ' },
 }
 const FOLDER = 'M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H8L6.5 3h-4a1 1 0 0 0-1 1z'
 const FILE = 'M4 1.5h5.5L12.5 5v9.5h-9V2zM9 2v3.5h3.5'
-const size = n => n < 1024 ? n + ' B' : Math.ceil(n / 1024) + ' KB'
+const size = n => n < 1024 ? n + ' ' + t('b') : Math.ceil(n / 1024) + ' ' + t('kb')
 
 // A row is: name, dir or file, bytes.
 ui.start(TEXTS, async () => {

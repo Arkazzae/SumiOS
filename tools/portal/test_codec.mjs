@@ -143,6 +143,9 @@ test('Notes continues a task unchecked, exits an empty item, and leaves ordinary
 
 test('Notes search ignores case and Polish accents and previews the matching line', () => {
   assert.equal(fold('ŁÓDŹ'), 'lodz')
+  assert.equal(fold('ЁЛКА Ещё'), 'елка еще')
+  assert.equal(fold('Мой'), 'мой')
+  assert(!fold('мой').includes(fold('мои')))
   assert.equal(snippet('\n- [x] Książki\nWycieczka do Łodzi', 'lodzi'), 'Wycieczka do Łodzi')
   assert.equal(snippet('\n- [x] Książki\nWycieczka do Łodzi', ''), 'Książki')
 })

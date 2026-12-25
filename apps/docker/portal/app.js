@@ -8,6 +8,8 @@ const TEXTS = {
     ask: '{action} “{name}”?', running: 'Running', exited: 'Exited', paused: 'Paused', created: 'Created', restarting: 'Restarting' },
   pl: { title: 'Kontenery', hint: 'Wybierz Logi, aby odczytać ostatnie wpisy.', logs: 'Logi', start: 'Uruchom', stop: 'Zatrzymaj', restart: 'Uruchom ponownie',
     ask: '{action} „{name}”?', running: 'Działa', exited: 'Zatrzymany', paused: 'Wstrzymany', created: 'Utworzony', restarting: 'Uruchamia się' },
+  ru: { title: 'Контейнеры', hint: 'Нажмите «Журнал», чтобы увидеть последние записи.', logs: 'Журнал', start: 'Запустить', stop: 'Остановить', restart: 'Перезапустить',
+    ask: '{action} «{name}»?', running: 'Работает', exited: 'Остановлен', paused: 'На паузе', created: 'Создан', restarting: 'Запускается' },
 }
 const STATES = ['running', 'exited', 'paused', 'created', 'restarting']
 

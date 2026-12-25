@@ -101,7 +101,7 @@ export function makeAccounts(panel) {
     // No profile yet.
     try { source = await service(app.id, 'settings') } catch (e) { if (e.body?.code !== -2) throw e }
     const { account, examples, help } = SERVICES[app.id] ?? {}
-    return accountForm({ id: app.id, account, examples, help: help?.[language()] }, source, ini => send('save', ini), back)
+    return accountForm({ id: app.id, account, examples, help: help?.[language()] ?? help?.en }, source, ini => send('save', ini), back)
   }
 
   async function declared(app, send) {

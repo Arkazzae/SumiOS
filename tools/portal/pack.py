@@ -6,8 +6,11 @@
 Every file under components/portal/web/ is gzipped the same way each time (no time, no name, a
 fixed level), so the source changes only when a file does. The table holds the path the browser
 asks for, the content type, the gzipped bytes, their size and their ETag: the first 16 hex digits of
-the SHA-256 of the gzipped bytes, quoted, as section 7 of the contract says. Fails when the bundle
-passes the budget of the contract.
+the SHA-256 of the gzipped bytes, quoted, as section 7 of the contract says.
+
+The English texts are inside i18n.js. The other languages of components/portal/text/languages.json
+are files of their own, /text/<language>.json, and a browser loads the one it shows. Fails when what
+one browser loads passes the budget of the contract.
 
 It also carries the windows of the services the firmware has, which their apps bring: each one an
 extension file made by tools/apps/portal.py from apps/<id>/portal, for the ids in
@@ -23,8 +26,9 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, "components", "portal", "web")
+TEXT = os.path.join(ROOT, "components", "portal", "text")
 OUT = os.path.join(ROOT, "build", "portal", "portal_web.c")
-BUDGET = 184 * 1024  # The desktop. The windows of the services are counted apart, below.
+BUDGET = 184 * 1024  # The desktop in one language. The windows of the services are counted apart, below.
 LEVEL = 9
 CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
 # Ids the Portal's own windows use, and the words /api/service takes in the
@@ -71,6 +75,13 @@ def unique(pairs):
     return result
 
 
+def tool(*path):
+    spec = importlib.util.spec_from_file_location(path[-1], os.path.join(ROOT, "tools", *path) + ".py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def signature(key, value, lang):
     """Match placeholders per array item and in every locale-specific plural form."""
     def params(text):
@@ -82,7 +93,7 @@ def signature(key, value, lang):
         return sorted(re.findall(pattern, text))
 
     if isinstance(value, dict):
-        forms = {"one", "other"} if lang == "en" else {"one", "few", "many", "other"}
+        forms = tool("text", "make").forms_of(lang) | {"other"}  # Those of Intl.PluralRules.
         if value.keys() != forms or any(params(v) != params(value["other"]) for v in value.values()):
             raise ValueError(f"{lang}.{key}: check plural forms and placeholders")
         return "plural", params(value["other"])
@@ -91,31 +102,36 @@ def signature(key, value, lang):
     return "text", params(value)
 
 
+def read(name):
+    with open(os.path.join(TEXT, name + ".json"), encoding="utf-8") as f:
+        value = json.load(f, object_pairs_hook=unique)
+    if not isinstance(value, dict) or not value:
+        raise ValueError(f"{name}.json: expected a dictionary")
+    return value
+
+
+def small(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
 def dictionaries():
-    texts = {}
-    for lang in ("pl", "en"):
-        with open(os.path.join(WEB, "..", "text", lang + ".json"), encoding="utf-8") as f:
-            texts[lang] = json.load(f, object_pairs_hook=unique)
-        if not isinstance(texts[lang], dict) or not texts[lang]:
-            raise ValueError(f"{lang}.json: expected a dictionary")
-    pl, en = texts.values()
-    if pl.keys() != en.keys():
-        raise ValueError(f"unmatched keys: {sorted(pl.keys() ^ en.keys())}")
-    for key in en:
-        if signature(key, en[key], "en") != signature(key, pl[key], "pl"):
-            raise ValueError(f"{key}: different types, placeholders or array lengths")
+    texts = {lang: read(lang) for lang in read("languages")}
+    en = texts["en"]
+    for lang, own in texts.items():
+        if own.keys() != en.keys():
+            raise ValueError(f"{lang}.json: unmatched keys: {sorted(own.keys() ^ en.keys())}")
+        for key in en:
+            if signature(key, en[key], "en") != signature(key, own[key], lang):
+                raise ValueError(f"{lang}.{key}: different type, placeholders or array length")
     return texts
 
 
 def i18n(template):
-    # The source import lets Node tests use the module directly. The browser
-    # receives both dictionaries here, with no further imports or requests.
-    marker = "import { PL, EN } from '../text/load.mjs'"
+    # The source import lets Node tests use the module directly.
+    marker = "import { EN, LANGUAGES } from '../text/load.mjs'"
     if template.count(marker) != 1:
         raise ValueError("missing dictionary import in i18n.js")
-    texts = dictionaries()
-    code = "\n".join(f"const {lang.upper()} = " + json.dumps(t, ensure_ascii=False, separators=(",", ":"))
-                     for lang, t in texts.items())
+    code = f"const EN = {small(dictionaries()['en'])}\nconst LANGUAGES = {small(read('languages'))}"
     return template.replace(marker, code).encode()
 
 
@@ -132,11 +148,17 @@ def services(template):
             portal = json.load(f)["portal"]
         table[ident] = {"account": portal.get("account", ""), "examples": portal.get("examples", {}),
                         "help": portal.get("help", {})}
-    return template.replace(marker, "const SERVICES = " + json.dumps(
-        table, ensure_ascii=False, separators=(",", ":"))).encode()
+    return template.replace(marker, "const SERVICES = " + small(table)).encode()
+
+
+def served():
+    """What the browser can ask for: the files of WEB and the languages but English."""
+    return files() + [f"text/{lang}.json" for lang in sorted(read("languages")) if lang != "en"]
 
 
 def content(rel):
+    if rel.startswith("text/"):
+        return small(dictionaries()[rel[5:-5]]).encode()
     with open(os.path.join(WEB, rel), "rb") as f:
         data = f.read()
     made = {"i18n.js": i18n, "services.js": services}.get(rel)
@@ -145,9 +167,7 @@ def content(rel):
 
 def extensions():
     """Id and gzipped files of each window the firmware carries, checked as the device reads them."""
-    spec = importlib.util.spec_from_file_location("portal", os.path.join(ROOT, "tools", "apps", "portal.py"))
-    tool = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tool)
+    portal = tool("apps", "portal")
     with open(CARRIED, encoding="utf-8") as f:
         ids = json.load(f)
     if not isinstance(ids, list) or len(set(ids)) != len(ids) or len(ids) > 16:
@@ -157,11 +177,11 @@ def extensions():
         if not isinstance(ident, str) or not re.fullmatch("[a-z0-9-]{1,15}", ident) or ident in CORE:
             raise ValueError(f"{ident!r} cannot be the id of a carried window")
         try:
-            data = tool.pack(os.path.join(ROOT, "apps", ident))
-            found = tool.parse(data)
+            data = portal.pack(os.path.join(ROOT, "apps", ident))
+            found = portal.parse(data)
             if found["id"] != ident:
                 raise ValueError(f"the window of {ident} is made for another id")
-        except (OSError, tool.Refused) as why:
+        except (OSError, portal.Refused) as why:
             raise ValueError(f"the window of {ident}: {why}")
         out.append((ident, found["files"]))
     return out
@@ -173,24 +193,29 @@ def array(name, data):
 
 
 def main():
-    if sys.argv[1:] == ["--i18n"]:
-        sys.stdout.buffer.write(content("i18n.js"))
+    if sys.argv[1:2] == ["--show"]:
+        sys.stdout.buffer.write(content(sys.argv[2]))
         return
     out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else OUT
-    table, data, total = [], [], 0
-    for i, rel in enumerate(files()):
+    table, data, total, texts = [], [], 0, [0]
+    for i, rel in enumerate(served()):
         kind = TYPES.get(os.path.splitext(rel)[1].lower())
         if not kind:
             sys.exit(f"pack.py: no content type for {rel}")
         packed = gzip.compress(content(rel), compresslevel=LEVEL, mtime=0)
         etag = '"' + hashlib.sha256(packed).hexdigest()[:16] + '"'
-        total += len(packed)
+        if rel.startswith("text/"):
+            texts.append(len(packed))
+        else:
+            total += len(packed)
         print(f"{len(packed):8d}  {rel}")
         data.append(array(f"file_{i}", packed))
         table.append(f"    {{{c_string('/' + rel)}, {c_string(kind)}, file_{i}, {len(packed)}, {c_string(etag)}}},")
-    print(f"{total:8d}  total, gzipped (budget {BUDGET})")
-    if total > BUDGET:
-        sys.exit(f"pack.py: the bundle is {total} bytes gzipped, over the budget of {BUDGET}")
+    most = total + max(texts)
+    print(f"{total + sum(texts):8d}  total, gzipped")
+    print(f"{most:8d}  the most one browser loads (budget {BUDGET})")
+    if most > BUDGET:
+        sys.exit(f"pack.py: one browser loads {most} bytes gzipped, over the budget of {BUDGET}")
     # The files windows share are the same bytes in each, and are written once.
     carried, lists, known, weight = [], [], {}, 0
     for i, (ident, held) in enumerate(extensions()):

@@ -24,8 +24,8 @@ const words = {
 }
 
 async function test(browser, language, width, pictures) {
-  const { PL, EN } = await import('../../../components/portal/web/i18n.js')
-  const t = language === 'pl' ? PL : EN, w = words[language]
+  const { TEXTS } = await import('../../../components/portal/text/load.mjs')
+  const t = TEXTS[language], w = words[language]
   const proxy = spawn(process.env.PYTHON || 'python3', ['-BS', join(__dirname, 'net_proxy.py'), join(root, 'build/host/net_bridge'), language],
     { stdio: ['ignore', 'pipe', 'inherit'] })
   try {

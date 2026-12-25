@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { after, before, beforeEach, describe, test } from 'node:test'
 import { gunzipSync } from 'node:zlib'
 import { apply, W, H } from '../../components/portal/web/codec.js'
+import { LANGUAGES, TEXTS } from '../../components/portal/text/load.mjs'
 import { createPortal, etagOf, fatTime, SECURITY, sessionName, SLOT } from './mock.mjs'
 import { connect } from './ws.mjs'
 
@@ -655,6 +656,7 @@ test('settings require a session, apply only a valid patch and reject stale edit
 
 test('Store takes the catalogue as it is published and only offers what this system runs', async () => {
   const { offers, results } = await import('../../components/portal/web/win-store.js')
+  const { setLanguage } = await import('../../components/portal/web/i18n.js')
   const index = JSON.parse(readFileSync(new URL('../../sumios.json', import.meta.url)))
   const apps = offers(index, 4)
   assert.equal(apps.length, index.apps.length)
@@ -665,53 +667,123 @@ test('Store takes the catalogue as it is published and only offers what this sys
   assert.equal(offers(snake([v('3', 5), v('1', 3)]), 4)[0].version, '3') // To say that it needs a newer system.
   assert.deepEqual(offers(snake([]), 4), [])
   for (const wrong of [null, {}, { format: 2, apps: [] }, { format: 1, apps: {} }]) assert.throws(() => offers(wrong, 4))
-  assert.equal(results(apps, new Set(), false, 'waz', 0)[0]?.id, 'snake')
+  await setLanguage('pl', TEXTS.pl)
+  assert.equal(results(offers(index, 4), new Set(), false, 'waz', 0)[0]?.id, 'snake')
+  await setLanguage('en')
   assert.equal(results(apps, new Map([['qr', {}]]), true, '', 3)[0].id, 'qr')
 })
 
-test('Portal dictionaries match in Node, the firmware and the mock', async () => {
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
+test('Portal texts match in Node, the firmware and the mock', async () => {
   const pack = fileURLToPath(new URL('./pack.py', import.meta.url))
-  const firmware = execFileSync(process.env.PYTHON || 'python3', [pack, '--i18n'])
-  const response = await call('GET', '/i18n.js')
-  assert.equal(response.status, 200)
-  assert.deepEqual(gunzipSync(response.raw), firmware)
-  // A data URL cannot resolve any relative imports, just like a standalone packed module.
-  const packed = await import('data:text/javascript;base64,' + firmware.toString('base64'))
-  assert.deepEqual(packed.PL, PL)
-  assert.deepEqual(packed.EN, EN)
-  assert.deepEqual(Object.keys(PL).sort(), Object.keys(EN).sort())
-  const params = s => (s.match(/\{\w+\}/g) ?? []).sort()
-  for (const key of Object.keys(EN)) {
-    const values = (dict, forms) => {
-      const value = dict[key]
-      if (typeof value === 'string') return [value]
-      if (Array.isArray(value)) return value
-      assert.deepEqual(Object.keys(value).sort(), forms, key)
-      for (const form of forms) {
-        assert(value[form].trim(), key)
-        assert.deepEqual(params(value[form]), params(value.other), key)
-      }
-      return [value.other]
-    }
-    const pl = values(PL, ['few', 'many', 'one', 'other']), en = values(EN, ['one', 'other'])
-    assert.equal(pl.length, en.length, key)
-    pl.forEach((v, i) => {
-      assert(v.trim() && en[i].trim(), key)
-      assert.deepEqual(params(v), params(en[i]), key)
-    })
+  const python = process.env.PYTHON || 'python3'
+  const firmware = path => execFileSync(python, [pack, '--show', path])
+  const module = firmware('i18n.js')
+  const paths = Object.keys(TEXTS).filter(lang => lang !== 'en').map(lang => `text/${lang}.json`)
+  for (const path of ['i18n.js', ...paths]) {
+    const response = await call('GET', '/' + path)
+    assert.equal(response.status, 200)
+    assert.match(response.headers['content-type'], path === 'i18n.js' ? /javascript/ : /application\/json/)
+    assert.deepEqual(gunzipSync(response.raw), firmware(path), path)
   }
-  assert.equal(packed.t('notesCount', { n: 2 }), '2 notatki')
+  // English is in the module, and languages.json is no language.
+  for (const path of ['en', 'languages']) assert.equal((await call('GET', `/text/${path}.json`)).status, 404)
+  // A data URL cannot resolve any relative imports, just like a standalone packed module.
+  const packed = await import('data:text/javascript;base64,' + module.toString('base64'))
+  assert.deepEqual(packed.EN, TEXTS.en)
+  assert.deepEqual(packed.LANGUAGES, LANGUAGES)
+  assert.equal(packed.language(), 'en')
+
+  // The browser fetches the other languages, and English stands in when that fails.
+  const real = globalThis.fetch
+  let fails = 1, asked = []
+  globalThis.fetch = async url => {
+    asked.push(url)
+    if (fails-- > 0) throw Error('offline')
+    return { ok: true, json: async () => JSON.parse(firmware(url.slice(1))) }
+  }
+  try {
+    await packed.setLanguage('pl')
+    assert.deepEqual([packed.language(), packed.t('notesCount', { n: 2 })], ['pl', '2 notatki'])
+    await packed.setLanguage('ru')
+    assert.deepEqual([packed.language(), packed.locale(), packed.t('settings')], ['ru', 'ru-RU', 'Настройки'])
+    assert.deepEqual([1, 2, 5, 11, 21, 22, 1.5].map(n => packed.t('notesCount', { n })),
+      ['1 заметка', '2 заметки', '5 заметок', '11 заметок', '21 заметка', '22 заметки', '1.5 заметки'])
+    assert.equal(packed.size(1536), '1,5 КБ')
+    assert.deepEqual(asked, ['/text/pl.json', '/text/pl.json', '/text/ru.json'])
+    fails = 3
+    await packed.setLanguage('pl')
+    assert.deepEqual([packed.language(), packed.t('settings')], ['en', 'Settings'])
+    asked = []
+    for (const l of ['en', 'xx', 'toString']) {
+      await packed.setLanguage(l)
+      assert.equal(packed.language(), 'en')
+    }
+    assert.deepEqual(asked, [])
+  } finally { globalThis.fetch = real }
+})
+
+test('Every language has the same texts, placeholders and shapes', () => {
+  const params = s => (s.match(/\{\w+\}/g) ?? []).sort()
+  const { en, ...others } = TEXTS
+  for (const [lang, own] of Object.entries(others)) {
+    assert.deepEqual(Object.keys(own).sort(), Object.keys(en).sort(), lang)
+    for (const key of Object.keys(en)) {
+      const at = lang + '.' + key
+      const values = (dict, lang) => {
+        const value = dict[key]
+        if (typeof value === 'string') return [value]
+        if (Array.isArray(value)) return value
+        assert.deepEqual(Object.keys(value).sort(),
+          new Intl.PluralRules(LANGUAGES[lang].locale).resolvedOptions().pluralCategories.sort(), at)
+        for (const form of Object.values(value)) {
+          assert(form.trim(), at)
+          assert.deepEqual(params(form), params(value.other), at)
+        }
+        return [value.other]
+      }
+      const shape = v => Array.isArray(v) ? 'array' : typeof v
+      assert.equal(shape(own[key]), shape(en[key]), at)
+      const theirs = values(own, lang), english = values(en, 'en')
+      assert.equal(theirs.length, english.length, at)
+      theirs.forEach((v, i) => {
+        assert(v.trim() && english[i].trim(), at)
+        assert.deepEqual(params(v), params(english[i]), at)
+      })
+    }
+  }
+})
+
+test('Every app window has its texts in every language', () => {
+  const root = new URL('../../', import.meta.url)
+  const params = s => (s.match(/\{\w+\}/g) ?? []).sort()
+  const shape = texts => Object.fromEntries(Object.entries(texts).sort().map(([k, s]) => [k, params(s)]))
+  const check = (texts, what) => {
+    for (const lang of Object.keys(LANGUAGES)) {
+      assert(texts[lang], `${what} has no ${lang}`)
+      assert.deepEqual(shape(texts[lang]), shape(texts.en), `${what} ${lang}`)
+    }
+  }
+  const source = readFileSync(new URL('sdk/portal/ui.js', root), 'utf8')
+  check(new Function('return ' + /const COMMON = (\{[^]*?\n  \})\n/.exec(source)[1])(), 'ui.js')
+  for (const id of JSON.parse(readFileSync(new URL('components/portal/extensions.json', root), 'utf8'))) {
+    const app = readFileSync(new URL(`apps/${id}/portal/app.js`, root), 'utf8')
+    check(new Function('return ' + /const TEXTS = (\{[^]*?\n\})\n/.exec(app)[1])(), id)
+  }
 })
 
 test('Store translations only fill in known, unchanged English summaries', async () => {
   const { offers } = await import('../../components/portal/web/win-store.js')
-  const { PL, EN } = await import('../../components/portal/web/i18n.js')
-  const qr = { id: 'qr', name: 'QR', summary: EN.shopSummary_qr, versions: [{ api: 4, size: 12, version: '1' }] }
+  const { setLanguage } = await import('../../components/portal/web/i18n.js')
+  const qr = { id: 'qr', name: 'QR', summary: TEXTS.en.shopSummary_qr, versions: [{ api: 4, size: 12, version: '1' }] }
   const summary = fields => offers({ format: 1, apps: [{ ...qr, ...fields }] }, 4)[0].summary
-  assert.equal(summary({}), PL.shopSummary_qr)
-  assert.equal(summary({ summary: 'Updated text' }), 'Updated text')
-  assert.equal(summary({ summaries: { pl: 'Opis z katalogu' } }), 'Opis z katalogu')
+  try {
+    for (const lang of Object.keys(TEXTS)) {
+      await setLanguage(lang, TEXTS[lang])
+      assert.equal(summary({}), TEXTS[lang].shopSummary_qr)
+      assert.equal(summary({ summary: 'Updated text' }), 'Updated text')
+      assert.equal(summary({ summaries: { [lang]: 'From the catalogue' } }), 'From the catalogue')
+    }
+  } finally { await setLanguage('en') }
 })
 
 test('USB packages use only exact official paths and bounded package metadata', async () => {
