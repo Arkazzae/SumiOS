@@ -104,8 +104,7 @@ static uint32_t plain_letter(uint32_t c)
 /* Whether the name, or a later word of it, starts with what was typed. */
 static bool name_fits(const char *name, const char *typed)
 {
-    for (const char *word = name; word; word = strpbrk(word, " -")) {
-        word += *word == ' ' || *word == '-';
+    for (const char *word = name;; word++) {
         const char *a = word, *a_end = a + strlen(a), *b = typed, *b_end = b + strlen(b);
         while (b < b_end && a < a_end) {
             const char *was = a, *typed_at = b;
@@ -117,6 +116,9 @@ static bool name_fits(const char *name, const char *typed)
         }
         if (b == b_end)
             return true;
+        while (*word && *word != ' ' && *word != '-')
+            word++;
+        if (!*word)
+            return false;
     }
-    return false;
 }
