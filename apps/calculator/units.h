@@ -17,6 +17,7 @@ typedef struct {
     double size;       /* In the unit each kind is counted in, see units.c. */
     double zero;       /* Where its 0 is in that unit. Only temperatures have one. */
     const char *names; /* By spaces. The first is written into the line and shown. */
+    const char *ru;    /* The same in Russian, which knows both. NULL: only the other names. */
     char *(*word)(const char *language, char *out, size_t size, int count); /* NULL: the symbol. */
     uint8_t part; /* A text_t: the name after a fraction, for units with a word. */
     uint8_t kind, group;

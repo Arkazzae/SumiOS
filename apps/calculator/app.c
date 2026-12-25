@@ -26,7 +26,7 @@ enum {
 /* Of the result, from the largest down, without a unit and with one. */
 static const uint8_t SIZES[2][4] = {{48, 40, 34, 30}, {44, 38, 33, 30}};
 
-static const char KEYWORDS[] = "to in na";
+static const char KEYWORDS[] = "to in na в";
 
 typedef struct {
     uint8_t version;
@@ -63,18 +63,20 @@ static bool among(char ch, const char *set)
     return ch && strchr(set, ch);
 }
 
-/* Polish letters count as letters, as all of UTF-8 above ASCII does. */
+/* Polish and Russian letters count as letters, as all of UTF-8 above ASCII does. */
 static bool letter(char ch)
 {
     return (unsigned char)ch >= 0x80 || ((ch | 32) >= 'a' && (ch | 32) <= 'z');
 }
 
-/* For the Latin letters of Europe: capitals in Latin Extended-A come before their small letter,
- * at even code points in some runs and at odd ones in others. */
+/* For Cyrillic and the Latin letters of Europe: capitals in Latin Extended-A come before their
+ * small letter, at even code points in some runs and at odd ones in others. */
 static uint32_t lower(uint32_t ch)
 {
     if ((ch >= 'A' && ch <= 'Z') || (ch >= 0xC0 && ch <= 0xDE && ch != 0xD7))
         return ch + 32;
+    if (ch >= 0x400 && ch < 0x430)
+        return ch + (ch < 0x410 ? 80 : 32);
     bool odd = (ch >= 0x139 && ch <= 0x148) || (ch >= 0x179 && ch <= 0x17E);
     if (ch >= 0x100 && ch <= 0x17E && ch != 0x138 && ch != 0x149 && ch != 0x178 &&
         (ch % 2 == 1) == odd)
@@ -215,6 +217,20 @@ static int compare(const char *word, size_t n, const char *name)
     return at < name_end ? START : same ? SAME : CASE;
 }
 
+static bool russian(void)
+{
+    return !strcmp(os_language(), "ru");
+}
+
+/* The name written into the line, up to a space. `n` gets its length. */
+static const char *symbol_of(int unit, int *n)
+{
+    const unit_t *u = &UNITS[unit];
+    const char *name = u->ru && russian() ? u->ru : u->names;
+    *n = (int)strcspn(name, " ");
+    return name;
+}
+
 /* The unit of `kind` called `word`, or of any kind for -1. A name written the same way wins over
  * one that differs in case, which tells MB from Mb. `start` tells whether a name begins with it. */
 static int find_unit(const char *word, size_t n, int kind, bool *start)
@@ -223,12 +239,15 @@ static int find_unit(const char *word, size_t n, int kind, bool *start)
     for (int u = 0; u < UNIT_COUNT; u++) {
         if (kind >= 0 && UNITS[u].kind != kind)
             continue;
-        for (const char *names = UNITS[u].names; names; names = next_name(names)) {
-            int how = compare(word, n, names);
-            *start |= how == START;
-            if (how > best) {
-                best = how;
-                found = u;
+        for (int ru = 0; ru < 2; ru++) {
+            const char *names = ru ? UNITS[u].ru : UNITS[u].names;
+            for (; names; names = next_name(names)) {
+                int how = compare(word, n, names);
+                *start |= how == START;
+                if (how > best) {
+                    best = how;
+                    found = u;
+                }
             }
         }
     }
@@ -250,7 +269,7 @@ static int read_unit(parser_t *p, int kind)
     return unit;
 }
 
-/* "to km", "in km" or "na km" after a unit. False when no word follows. */
+/* "to km", "in km", "na km" or "в км" after a unit. False when no word follows. */
 static bool target(parser_t *p)
 {
     const char *word = p->at + (*p->at == ' ');
@@ -380,8 +399,10 @@ static void unit_name(char out[NAME_MAX], int unit, double v)
 {
     const unit_t *u = &UNITS[unit];
     v = fabs(v);
+    int n;
+    const char *name = symbol_of(unit, &n);
     if (!u->word)
-        snprintf(out, NAME_MAX, "%.*s", (int)strcspn(u->names, " "), u->names);
+        snprintf(out, NAME_MAX, "%.*s", n, name);
     else if (v != floor(v) || !isfinite(v))
         snprintf(out, NAME_MAX, "%s", text_in(os_language(), (text_t)u->part));
     else /* Plural forms look at the last two digits, and at whether it is 1. */
@@ -496,9 +517,11 @@ static void start_from_answer(calc_t *c, char op)
         return;
     plain(digits, v, 12);
     int n = snprintf(line, sizeof c->saved.line, v < 0 ? "(%s)" : "%s", digits);
-    if (unit >= 0 && (op == '+' || op == '-') && UNITS[unit].kind != TEMPERATURE)
-        snprintf(line + n, sizeof c->saved.line - (size_t)n, " %.*s",
-                 (int)strcspn(UNITS[unit].names, " "), UNITS[unit].names);
+    if (unit >= 0 && (op == '+' || op == '-') && UNITS[unit].kind != TEMPERATURE) {
+        int length;
+        const char *name = symbol_of(unit, &length);
+        snprintf(line + n, sizeof c->saved.line - (size_t)n, " %.*s", length, name);
+    }
 }
 
 /* Writes `text` at `n`, after a space if asked. True if the line can still become complete. */
@@ -571,10 +594,15 @@ static void finish(calc_t *c)
         c->error = text_in(os_language(), TEXT_BELOW_ABSOLUTE_ZERO);
     else {
         /* The tape keeps the unit of the result, so that the line means the same later. */
-        size_t n = strlen(line), length = p.unit < 0 ? 0 : strcspn(UNITS[p.target].names, " ");
-        if (length && !p.to && n + 4 + length <= LINE_MAX)
+        size_t n = strlen(line);
+        int length = 0;
+        const char *name = p.unit < 0 ? NULL : symbol_of(p.target, &length);
+        if (name && !p.to && n + 4 + (size_t)length <= LINE_MAX)
             snprintf(line + n, sizeof c->saved.line - n, " %s %.*s",
-                     strcmp(os_language(), "pl") ? "to" : "na", (int)length, UNITS[p.target].names);
+                     russian()                    ? "в"
+                     : strcmp(os_language(), "pl") ? "to"
+                                                   : "na",
+                     length, name);
         append(c, line);
         line[0] = 0;
     }
@@ -599,7 +627,8 @@ static size_t typed(const os_key_t *key, char out[3])
         out[0] = '.';
         return 1;
     case 'x':
-    case 0xD7: /* × */
+    case 0xD7:  /* × */
+    case 0x445: /* The Cyrillic х, which looks the same. No unit has it. */
         out[0] = '*';
         return 1;
     case 0xF7: /* ÷ */
