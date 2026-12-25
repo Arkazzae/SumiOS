@@ -5,6 +5,7 @@ const { t, h, el, label, rows } = ui
 const TEXTS = {
   en: { title: 'RSS feeds', all: 'All sources' },
   pl: { title: 'Kanały RSS', all: 'Wszystkie źródła' },
+  ru: { title: 'RSS-ленты', all: 'Все источники' },
 }
 
 // A row is: source, title, time, text.
