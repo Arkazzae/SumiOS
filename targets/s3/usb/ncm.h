@@ -17,6 +17,9 @@ bool ncm_open(ncm_t *memory, const uint8_t host[6]);
 void ncm_close(void);
 bool ncm_step(void);
 bool ncm_online(void);
+/* Configured and not asleep: the host still owns the interface, even while
+ * the data altsetting 0 is selected during its initialization. */
+bool ncm_attached(void);
 /* Bulk packets in and out so far. Each step moves at most one of each. */
 uint32_t ncm_packets(void);
 unsigned ncm_receive(const uint8_t **frame);

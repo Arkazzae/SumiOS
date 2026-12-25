@@ -430,6 +430,15 @@ static void open_link(void)
     pump();
     control(0, 5, 6, 0);
     control(0, 9, 1, 0);
+    /* Linux cdc_ncm probes the data interface by selecting alternate 1,
+     * resetting it to alternate 0, then selecting alternate 1 again after
+     * GET_NTB_PARAMETERS. The Portal must survive that toggle. */
+    control(1, 11, 1, 1);
+    pump();
+    assert(s3_portal()->state == USB_LISTEN);
+    control(1, 11, 0, 1);
+    pump();
+    assert(s3_portal()->state == USB_LISTEN);
     control(1, 11, 1, 1);
     drain();
     assert(s3_portal()->state == USB_LISTEN);
