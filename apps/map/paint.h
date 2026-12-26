@@ -5,9 +5,34 @@ static bool city_header(map_t *a, const uint8_t *head, uint32_t size)
     if (size < sizeof *m + 2 || size > MAP_LIMIT)
         return false;
     memcpy(m, head, sizeof *m);
-    if (m->left > GRID - 2 || m->top > GRID - 2 || m->cx >= SIDE || m->cy >= SIDE)
+    paint_t *p = &a->paint;
+    p->indexed = !memcmp(m->magic, "SMV2", 4);
+    if (p->indexed) {
+        grid_t *g = &p->grid;
+        if (os_read(a->file, g, sizeof *g) != sizeof *g || g->reserved ||
+            g->zoom < MIN_ZOOM || g->zoom > ZOOM || !g->cols || !g->rows ||
+            g->cols > MAX_AXIS || g->rows > MAX_AXIS || tile_count(*g) > MAX_TILES)
+            return false;
+        int n = tile_count(*g);
+        uint32_t bytes = (n + 1) * sizeof(uint32_t);
+        if (size <= sizeof(area_t) + bytes || !os_seek(a->file, size - bytes) ||
+            os_read(a->file, p->offsets, bytes) != bytes ||
+            p->offsets[0] != sizeof(area_t) || p->offsets[n] != size - bytes)
+            return false;
+        for (int i = 0; i < n; ++i)
+            if (p->offsets[i] > p->offsets[i + 1])
+                return false;
+    } else {
+        if (memcmp(m->magic, "SMV1", 4))
+            return false;
+        p->grid = (grid_t){2, 2, ZOOM, 0};
+    }
+    int world = 1 << p->grid.zoom;
+    a->width = p->grid.cols * TILE;
+    a->height = p->grid.rows * TILE;
+    if (m->left + p->grid.cols > world || m->top + p->grid.rows > world ||
+        m->cx >= a->width || m->cy >= a->height)
         return false;
-    a->width = a->height = SIDE;
     a->bytes = size;
     a->x = m->cx;
     a->y = m->cy;
@@ -22,14 +47,13 @@ static bool city_header(map_t *a, const uint8_t *head, uint32_t size)
 
 static int latitude(const map_t *a)
 {
-    const double pi = 3.141592653589793;
-    double y = (a->city.top + (double)a->y / TILE) / GRID;
+    double y = (a->city.top + (double)a->y / TILE) / (1 << a->paint.grid.zoom);
     return (int)lround((360 / pi * atan(exp(pi * (1 - 2 * y))) - 90) * 1000000);
 }
 
 static int longitude(const map_t *a)
 {
-    double x = (a->city.left + (double)a->x / TILE) / GRID;
+    double x = (a->city.left + (double)a->x / TILE) / (1 << a->paint.grid.zoom);
     return (int)lround((360 * x - 180) * 1000000);
 }
 
@@ -70,6 +94,26 @@ static void captions(paint_t *p, gfx_surface_t *s)
     }
 }
 
+/* Skip complete offscreen tiles. The extra margin keeps strokes at tile
+ * boundaries visible. Empty tiles have equal start and end offsets. */
+static bool visible_tile(map_t *a, int scale)
+{
+    paint_t *p = &a->paint;
+    while (p->next < tile_count(p->grid)) {
+        int i = p->next++;
+        p->ox = (i % p->grid.cols) * TILE;
+        p->oy = (i / p->grid.cols) * TILE;
+        if (p->offsets[i] == p->offsets[i + 1] ||
+            abs(p->ox + TILE / 2 - a->x) > TILE / 2 + (GFX_W / 2 + 8) * scale ||
+            abs(p->oy + TILE / 2 - a->y) > TILE / 2 + (VIEW / 2 + 8) * scale)
+            continue;
+        p->in.at = p->offsets[i];
+        p->in.size = p->offsets[i + 1];
+        return true;
+    }
+    return false;
+}
+
 static bool paint_city(map_t *a, gfx_surface_t *s)
 {
     paint_t *p = &a->paint;
@@ -77,10 +121,10 @@ static bool paint_city(map_t *a, gfx_surface_t *s)
     const int scale = (8 << a->level) / a->zoom;
     if (!a->row) {
         in->file = a->file;
-        in->size = a->bytes;
+        in->size = p->indexed ? 0 : a->bytes;
         in->start = in->used = 0;
-        in->at = sizeof(city_map_t);
-        p->count = 0;
+        in->at = p->indexed ? 0 : sizeof(city_map_t);
+        p->next = p->ox = p->oy = p->count = 0;
         a->row = 1;
         clear(s, 0xeeeae2);
     }
@@ -88,12 +132,20 @@ static bool paint_city(map_t *a, gfx_surface_t *s)
     static const unsigned colors[] = {0, 0x9bd3a9, 0x74c1ed, 0x65b7ed, 0xd4cabe,
                                       0xffffff, 0xffc15d, 0xed8b46};
     for (unsigned batch = 0; batch < 320 && in->at - start < 12288; ++batch) {
+        if (p->indexed && in->at == in->size) {
+            if (!visible_tile(a, scale)) {
+                captions(p, s);
+                a->row = VIEW;
+                return true;
+            }
+            start = in->at;
+        }
         uint8_t head[2];
         if (!take(in, head, 2))
             return false;
         int kind = head[0], count = head[1];
         if (!kind && !count) {
-            if (in->at != in->size)
+            if (p->indexed || in->at != in->size)
                 return false;
             captions(p, s);
             a->row = VIEW;
@@ -109,10 +161,13 @@ static bool paint_city(map_t *a, gfx_surface_t *s)
                 return false;
             name[count] = 0;
             if (kind == PLACE || scale <= 16)
-                city_label(p, name, 120 + screen(pt.x - a->x, scale), 56 + screen(pt.y - a->y, scale));
+                city_label(p, name, 120 + screen(p->ox + pt.x - a->x, scale),
+                           56 + screen(p->oy + pt.y - a->y, scale));
             continue;
         }
         if (kind == TRACK && scale >= 16) {
+            if (count * sizeof(point_t) > in->size - in->at)
+                return false;
             in->at += count * sizeof(point_t);
             continue;
         }
@@ -122,7 +177,8 @@ static bool paint_city(map_t *a, gfx_surface_t *s)
             if (!take(in, &pt, sizeof pt) || pt.x < -TILE || pt.y < -TILE ||
                 pt.x > SIDE + TILE || pt.y > SIDE + TILE)
                 return false;
-            int x = 120 + screen(pt.x - a->x, scale), y = 56 + screen(pt.y - a->y, scale);
+            int x = 120 + screen(p->ox + pt.x - a->x, scale);
+            int y = 56 + screen(p->oy + pt.y - a->y, scale);
             outside &= (x < -6) | ((x > 246) << 1) | ((y < -6) << 2) | ((y > VIEW + 6) << 3);
             if (!used || p->points[used - 1].x != FX(x) || p->points[used - 1].y != FX(y))
                 p->points[used++] = (gfx_point_t){FX(x), FX(y)};

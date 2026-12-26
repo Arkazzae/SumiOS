@@ -5,8 +5,8 @@
     "pl": "Mapa",
     "ru": "Карта"
   },
-  "version": "1.2.0",
+  "version": "1.3.0",
   "summary": "Download city maps over Wi-Fi to microSD and browse them offline",
   "icon": "icon.svg",
-  "network": {"hosts": ["geocoding-api.open-meteo.com", "tiles.openfreemap.org"]}
+  "network": {"hosts": ["geocoding-api.open-meteo.com", "photon.komoot.io", "tiles.openfreemap.org"]}
 }

@@ -4,14 +4,15 @@
 #include "update/json.h"
 
 #define TILES "https://tiles.openfreemap.org/planet"
-#define AGENT "User-Agent: SumiOS-Map/1.2 (+https://github.com/Arkazzae/SumiOS)\r\n"
+#define AGENT "User-Agent: SumiOS-Map/1.3 (+https://github.com/Arkazzae/SumiOS)\r\n"
 enum { RESULTS = 4, GEO_SIZE = 6144 };
-enum { LIBRARY, TYPING, LOOKUP, CHOOSE, MANIFEST, FETCH, CONVERT, COMPLETE, NOTICE };
+enum { LIBRARY, TYPING, LOOKUP, CHOOSE, SCOPE, BOUNDS, MANIFEST, FETCH, CONVERT, COMPLETE, NOTICE };
 typedef struct {
     char name[64], region[64], country[8];
     double lat, lon;
     bool north, east;
 } city_t;
+#include "area.h"
 
 typedef struct {
     compiler_t compiler;
@@ -19,7 +20,9 @@ typedef struct {
     bool own_temp, own_tile;
     city_t cities[RESULTS];
     int count, pick, error;
-    city_map_t map;
+    area_t center, whole;
+    bool full, back_to_scope;
+    uint32_t offsets[MAX_TILES + 1];
     uint32_t total;
     uint8_t bytes[GEO_SIZE];
     json_t json;
@@ -99,9 +102,16 @@ static void cleanup(download_t *d)
     d->own_temp = d->own_tile = false;
 }
 
+static bool pending_http(int mode)
+{
+    return mode == MANIFEST || mode == FETCH || mode == LOOKUP || mode == BOUNDS;
+}
+
 static void notice(download_t *d, int *mode, int error)
 {
-    if (*mode == MANIFEST || *mode == FETCH || *mode == LOOKUP)
+    d->back_to_scope = *mode == BOUNDS || *mode == SCOPE || *mode == MANIFEST ||
+                       *mode == FETCH || *mode == CONVERT;
+    if (pending_http(*mode))
         os_cancel();
     cleanup(d);
     *mode = NOTICE;
@@ -118,13 +128,10 @@ static int network_error(int r, int status)
     return TEXT_NETWORK;
 }
 
-static void search(download_t *d, int *mode)
+static void encode(char *dst, const char *name)
 {
-    if (!d->query[0])
-        return;
-    char url[320], encoded[3 * sizeof d->query], *dst = encoded;
     static const char digits[] = "0123456789ABCDEF";
-    for (const char *p = d->query; *p; ++p) {
+    for (const char *p = name; *p; ++p) {
         unsigned b = (uint8_t)*p;
         if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9'))
             *dst++ = b;
@@ -135,12 +142,31 @@ static void search(download_t *d, int *mode)
         }
     }
     *dst = 0;
-    snprintf(url, sizeof url, "https://geocoding-api.open-meteo.com/v1/search?name=%s&count=4&language=%.2s&format=json",
-             encoded, os_language());
-    os_typing(false);
+}
+
+static void search(download_t *d, int *mode)
+{
+    char url[360], encoded[3 * sizeof d->cities[0].name];
+    bool bounds = *mode == SCOPE;
+    if (bounds) {
+        const city_t *city = &d->cities[d->pick];
+        char lat[16], lon[16];
+        degrees(lat, lround(city->lat * 1000000), 10);
+        degrees(lon, lround(city->lon * 1000000), 10);
+        encode(encoded, city->name);
+        snprintf(url, sizeof url, "https://photon.komoot.io/api/?q=%s&layer=city&lat=%s&lon=%s&limit=%d",
+                 encoded, lat, lon, MATCHES);
+    } else {
+        if (!d->query[0])
+            return;
+        encode(encoded, d->query);
+        snprintf(url, sizeof url, "https://geocoding-api.open-meteo.com/v1/search?name=%s&count=%d&language=%.2s&format=json",
+                 encoded, RESULTS, os_language());
+        os_typing(false);
+    }
     int r = os_http(&(os_http_t){.method = "GET", .url = url, .headers = AGENT, .limit = GEO_SIZE});
     if (r == OS_PENDING)
-        *mode = LOOKUP;
+        *mode = bounds ? BOUNDS : LOOKUP;
     else
         notice(d, mode, network_error(r, 0));
 }
@@ -158,11 +184,12 @@ static bool paths(download_t *d)
     for (char *p = name; *p; ++p)
         if ((uint8_t)*p < 32 || strchr("\\/:*?\"<>|.", *p))
             *p = '_';
+    const char *suffix = d->full ? T(SUFFIX) : "";
     for (int i = 1; i <= 99; ++i) {
         if (i == 1)
-            snprintf(d->dest, sizeof d->dest, "/maps/%s.smap", name);
+            snprintf(d->dest, sizeof d->dest, "/maps/%s%s.smap", name, suffix);
         else
-            snprintf(d->dest, sizeof d->dest, "/maps/%s-%d.smap", name, i);
+            snprintf(d->dest, sizeof d->dest, "/maps/%s%s-%d.smap", name, suffix, i);
         if (available(d->dest)) {
             unsigned nonce = os_random();
             snprintf(d->temp, sizeof d->temp, "/maps/sm%08x.part", nonce);
@@ -175,18 +202,7 @@ static bool paths(download_t *d)
 
 static void download_city(download_t *d, int *mode)
 {
-    const city_t *place = &d->cities[d->pick];
-    const double pi = 3.141592653589793;
-    double x = (place->lon / 180 + 1) * (GRID / 2);
-    double lat = place->lat * pi / 180;
-    double y = (1 - log(tan(pi / 4 + lat / 2)) / pi) * (GRID / 2);
-    int left = (int)floor(x - .5), top = (int)floor(y - .5);
-    if (left < 0) left = 0;
-    if (left > GRID - 2) left = GRID - 2;
-    if (top < 0) top = 0;
-    if (top > GRID - 2) top = GRID - 2;
-    d->map = (city_map_t){{'S', 'M', 'V', '1'}, left, top, bound((int)lround((x - left) * TILE), SIDE),
-                          bound((int)lround((y - top) * TILE), SIDE)};
+    const area_t *area = d->full ? &d->whole : &d->center;
     uint32_t free_kb, total;
     if (!os_space(&free_kb, &total))
         return notice(d, mode, TEXT_NOCARD);
@@ -205,7 +221,9 @@ static void download_city(download_t *d, int *mode)
     d->own_temp = true;
     d->total = 0;
     d->prefix[0] = 0;
-    append(c, &d->map, sizeof d->map);
+    c->local = d->full;
+    append(c, area, d->full ? sizeof *area : sizeof area->map);
+    d->offsets[0] = c->written;
     json_start(&d->json, atlas, d);
     d->json.clip_strings = true;
     int r = os_http_stream(&(os_http_t){.method = "GET", .url = TILES, .headers = AGENT, .limit = CHUNK},
@@ -226,7 +244,9 @@ static void next_tile(download_t *d, int *mode)
         return notice(d, mode, TEXT_STORAGE);
     d->own_tile = true;
     char url[160];
-    snprintf(url, sizeof url, "%s/13/%d/%d.pbf", d->prefix, d->map.left + c->tile % 2, d->map.top + c->tile / 2);
+    const area_t *area = d->full ? &d->whole : &d->center;
+    snprintf(url, sizeof url, "%s/%d/%d/%d.pbf", d->prefix, area->grid.zoom,
+             area->map.left + c->tile % area->grid.cols, area->map.top + c->tile / area->grid.cols);
     int r = os_http_stream(&(os_http_t){.method = "GET", .url = url, .headers = AGENT, .limit = CHUNK},
                            TILE_LIMIT);
     if (r == OS_PENDING)
@@ -249,9 +269,14 @@ static void advance(download_t *d, int *mode)
         if (!closed || !os_remove(d->tile_path))
             return notice(d, mode, TEXT_STORAGE);
         d->own_tile = false;
-        if (++c->tile < 4)
+        d->offsets[++c->tile] = c->written;
+        if (c->tile < tile_count(d->full ? d->whole.grid : d->center.grid))
             return next_tile(d, mode);
-        if (c->written <= sizeof d->map || !append(c, "\0", 2) || !flush_paths(c))
+        if (c->written <= d->offsets[0])
+            return notice(d, mode, TEXT_FORMAT);
+        bool ended = d->full ? append(c, d->offsets, (c->tile + 1) * sizeof(uint32_t))
+                             : append(c, "\0", 2);
+        if (!ended || !flush_paths(c))
             return notice(d, mode, c->bad_card ? TEXT_STORAGE : TEXT_FORMAT);
         closed = os_close(c->out);
         c->out = NULL;
@@ -273,6 +298,18 @@ static void advance(download_t *d, int *mode)
         if (!d->count)
             return notice(d, mode, TEXT_NOT_FOUND);
         *mode = CHOOSE;
+    } else if (*mode == BOUNDS) {
+        boundaries_t data = {.city = &d->cities[d->pick]};
+        json_start(&d->json, feature_field, &data);
+        d->json.clip_strings = true;
+        if (!json_feed(&d->json, d->bytes, n) || !json_end(&d->json))
+            return notice(d, mode, TEXT_FORMAT);
+        const double *edge = closest(&data);
+        if (!edge)
+            return notice(d, mode, TEXT_MISSING);
+        if (!area_for(data.city, edge, &d->whole))
+            return notice(d, mode, TEXT_LARGE);
+        *mode = SCOPE;
     } else if (*mode == MANIFEST) {
         if (n) {
             if (!json_feed(&d->json, d->bytes, n))
@@ -309,10 +346,22 @@ static void download_key(download_t *d, int *mode, const os_key_t *k)
             *mode = LIBRARY;
         return;
     }
+    if (*mode == NOTICE && d->back_to_scope &&
+        (k->code == OS_KEY_ESC || k->code == OS_KEY_ENTER) && k->kind == OS_PRESS) {
+        *mode = SCOPE;
+        d->full = false;
+        return;
+    }
     if (k->code == OS_KEY_ESC) {
         if (k->kind != OS_PRESS)
             return;
-        if (*mode == CHOOSE || *mode == LOOKUP || *mode == NOTICE) {
+        if (*mode == SCOPE)
+            *mode = CHOOSE;
+        else if (*mode == BOUNDS) {
+            os_cancel();
+            d->full = false;
+            *mode = SCOPE;
+        } else if (*mode == CHOOSE || *mode == LOOKUP || *mode == NOTICE) {
             if (*mode == LOOKUP)
                 os_cancel();
             *mode = TYPING;
@@ -330,19 +379,62 @@ static void download_key(download_t *d, int *mode, const os_key_t *k)
         else
             edit(d->query, sizeof d->query, k, false);
     } else if (*mode == CHOOSE) {
-        if (k->code == OS_KEY_ENTER && k->kind == OS_PRESS)
-            download_city(d, mode);
-        else if (arrow(k->code))
+        if (k->code == OS_KEY_ENTER && k->kind == OS_PRESS) {
+            area_for(&d->cities[d->pick], NULL, &d->center);
+            d->whole = (area_t){0};
+            d->full = false;
+            *mode = SCOPE;
+        } else if (arrow(k->code))
             d->pick = step(d->pick, arrow(k->code), d->count);
+    } else if (*mode == SCOPE && k->kind == OS_PRESS) {
+        if (arrow(k->code))
+            d->full = !d->full;
+        else if (k->code == OS_KEY_ENTER) {
+            if (d->full && !d->whole.grid.cols)
+                search(d, mode);
+            else
+                download_city(d, mode);
+        }
     } else if (*mode == NOTICE && k->code == OS_KEY_ENTER && k->kind == OS_PRESS) {
         *mode = TYPING;
         os_typing(true);
     }
 }
 
+static void scope_draw(const download_t *d, gfx_surface_t *s, bool waiting)
+{
+    const city_t *city = &d->cities[d->pick];
+    fit(10, 20, city->name, Medium, WHITE, 220);
+    for (int i = 0; i < 2; ++i) {
+        bool on = i == d->full;
+        int y = 45 + i * 28;
+        if (on)
+            box(s, 6, y - 18, 228, 25, 6, ACCENT);
+        L(13, y, i ? T(WHOLE) : T(CENTER), RowB, on ? NIGHT : WHITE);
+        grid_t grid = i ? d->whole.grid : d->center.grid;
+        char size[32];
+        if (grid.cols) {
+            int m = tile_width(city, grid);
+            snprintf(size, sizeof size, "~%d × %d km", (m * grid.cols + 500) / 1000,
+                     (m * grid.rows + 500) / 1000);
+        } else
+            strcpy(size, waiting ? "…" : "—");
+        R(226, y, size, CaptionB, on ? NIGHT : SOFT);
+    }
+    grid_t current = d->full ? d->whole.grid : d->center.grid;
+    if (current.cols) {
+        char detail[64];
+        snprintf(detail, sizeof detail, "%d %s  ·  %s", tile_count(current), T(TILES_COUNT),
+                 current.zoom < ZOOM ? T(LESS) : T(DETAIL));
+        C(120, 99, detail, Caption, SOFT);
+    } else
+        C(120, 99, waiting ? T(CHECKING) : "Photon · © OpenStreetMap", Caption, SOFT);
+    C(120, 124, waiting ? T(CANCEL) : current.cols ? T(GET) : T(CHECK), CaptionB, ACCENT);
+}
+
 static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t now)
 {
-    if (*mode == LOOKUP || *mode == MANIFEST || *mode == FETCH || *mode == CONVERT)
+    if (pending_http(*mode) || *mode == CONVERT)
         advance(d, mode);
     clear(s, NIGHT);
     if (*mode == TYPING || *mode == LOOKUP) {
@@ -364,7 +456,9 @@ static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t
             snprintf(row, sizeof row, "%s  %s  %s", city->name, city->country, city->region);
             fit(11, y, row, Small, on ? NIGHT : WHITE, 218);
         }
-        C(120, 124, T(GET), CaptionB, ACCENT);
+        C(120, 124, T(RANGE), CaptionB, ACCENT);
+    } else if (*mode == SCOPE || *mode == BOUNDS) {
+        scope_draw(d, s, *mode == BOUNDS);
     } else if (*mode == NOTICE) {
         C(120, 54, text_in(os_language(), d->error), SmallB, WHITE);
         C(120, 85, T(AGAIN), Caption, ACCENT);
@@ -385,12 +479,14 @@ static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t
             C(120, 23, name, Medium, WHITE);
         C(120, 48, *mode == CONVERT ? T(DRAWING) : T(GETTING), Small, SOFT);
         fill(s, 14, 62, 212, 4, 0x39435b);
-        fill(s, 14, 62, d->compiler.tile * 53 + (*mode == CONVERT ? 43 : 7), 4, ACCENT);
-        snprintf(status, sizeof status, "%d / 4    %u KB", d->compiler.tile + 1, (unsigned)d->total / 1024);
+        int tiles = tile_count(d->full ? d->whole.grid : d->center.grid);
+        int eighths = d->compiler.tile * 8 + (*mode == CONVERT ? 7 : *mode == FETCH ? 1 : 0);
+        fill(s, 14, 62, eighths * 212 / (8 * tiles), 4, ACCENT);
+        snprintf(status, sizeof status, "%d / %d    %u KB", d->compiler.tile + 1, tiles,
+                 (unsigned)d->total / 1024);
         C(120, 88, status, Mono, WHITE);
         L(12, 123, "OpenFreeMap", Caption, SOFT);
         R(228, 123, T(CANCEL), CaptionB, ACCENT);
     }
-    return *mode == CONVERT ? now : *mode == FETCH || *mode == MANIFEST || *mode == LOOKUP
-                                      ? now + 20000 : OS_NEVER;
+    return *mode == CONVERT ? now : pending_http(*mode) ? now + 20000 : OS_NEVER;
 }

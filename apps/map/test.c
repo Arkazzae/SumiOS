@@ -75,7 +75,7 @@ static const uint8_t tile[] = {
 };
 #define PLANET "https://tiles.openfreemap.org/planet"
 
-static void choose(void)
+static void scope(void)
 {
     stage_open(&app_map);
     stage_press('d', 0);
@@ -91,6 +91,14 @@ static void choose(void)
     stage_wait(100);
     stage_press(OS_KEY_DOWN, 0);
     CHECK(stage_picture("choose-city"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("scope"));
+    CHECK(strstr(stage_http_sent(NULL)->url, "geocoding-api.open-meteo.com"));
+}
+
+static void choose(void)
+{
+    scope();
     stage_press(OS_KEY_ENTER, 0);
     CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
 }
@@ -117,7 +125,7 @@ static void clean_card(void)
 
 static void wifi_maps(void)
 {
-    static const char section[] = "hgeocoding-api.open-meteo.com\0htiles.openfreemap.org\0";
+    static const char section[] = "hgeocoding-api.open-meteo.com\0hphoton.komoot.io\0htiles.openfreemap.org\0";
     stage_forget();
     stage_language("pl");
     stage_declares(section, sizeof section);
@@ -188,6 +196,114 @@ static void wifi_maps(void)
     stage_close();
 }
 
+static void bounds(void)
+{
+    scope();
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!strcmp(stage_http_sent(NULL)->url,
+                  "https://photon.komoot.io/api/?q=%C5%81%C3%B3d%C5%BA&layer=city&lat=0.00000&lon=0.00000&limit=5"));
+}
+
+static void whole_city(void)
+{
+    stage_services(true);
+    stage_agrees(true);
+    bounds();
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_picture("scope"));
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_picture("choose-city"));
+    stage_close();
+
+    /* The same name abroad, a point, and bounds that miss the chosen
+     * center are all unusable. The small area is still available. */
+    bounds();
+    stage_http_text(200, "application/json",
+                    "{\"features\":[{\"properties\":{\"name\":\"Łódź\",\"countrycode\":\"PL\","
+                    "\"osm_type\":\"R\",\"extent\":[-1,1,1,-1]},\"geometry\":{\"coordinates\":[0,0]}},"
+                    "{\"properties\":{\"countrycode\":\"XX\",\"osm_type\":\"N\"},"
+                    "\"geometry\":{\"coordinates\":[0,0]}},"
+                    "{\"properties\":{\"countrycode\":\"XX\",\"osm_type\":\"R\","
+                    "\"extent\":[12,15,13,14]},\"geometry\":{\"coordinates\":[12.5,14.5]}}]}");
+    stage_wait(120);
+    CHECK(stage_picture("no-bounds"));
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_picture("scope"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
+    stage_close();
+    clean_card();
+
+    /* 60 tiles at z13 become 24 at z12. Do not fetch any tiles until the
+     * user confirms. Toggle the selection without repeating the lookup. */
+    bounds();
+    stage_http_text(200, "application/json",
+                    "{\"features\":[{\"properties\":{\"countrycode\":\"XX\",\"osm_type\":\"R\","
+                    "\"name\":\"Łódź\",\"extent\":[-0.2,0.12,0.2,-0.12]},"
+                    "\"geometry\":{\"coordinates\":[0,0]}}]}");
+    stage_wait(150);
+    CHECK(stage_picture("whole"));
+    stage_press(OS_KEY_UP, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    CHECK(stage_picture("whole"));
+    CHECK(strstr(stage_http_sent(NULL)->url, "photon.komoot.io"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
+    stage_http_text(200, "application/json",
+                    "{\"tiles\":[\"" PLANET "/20261220_080001_pt/{z}/{x}/{y}.pbf\"]}");
+    stage_wait(150);
+    for (int i = 0; i < 24; ++i) {
+        char suffix[40];
+        snprintf(suffix, sizeof suffix, "/12/%d/%d.pbf", 2045 + i % 6, 2046 + i / 6);
+        CHECK(strstr(stage_http_sent(NULL)->url, suffix));
+        stage_http(200, "application/octet-stream", tile, i == 0 ? 0 : (int)sizeof tile);
+        stage_wait(150);
+    }
+    clean_card();
+    size_t size;
+    const uint8_t *map = stage_file_bytes("/maps/Łódź - miasto.smap", &size);
+    enum { END = 16 + 23 * 10, SIZE = END + 25 * 4 };
+    CHECK(map && size == SIZE && !memcmp(map, "SMV2", 4));
+    if (!map || size != SIZE) {
+        stage_close();
+        return;
+    }
+    CHECK(map[12] == 6 && map[13] == 4 && map[14] == 12);
+    CHECK(map[END] == 16 && map[END + 4] == 16 && map[SIZE - 4] == END);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    CHECK(stage_picture("offline"));
+    stage_press('d', 0);
+    stage_press('i', 0);
+    CHECK(stage_picture("jump-east"));
+    stage_press(OS_KEY_ESC, 0);
+    stage_press('c', 0);
+    stage_wait(300);
+    CHECK(stage_picture("offline"));
+    stage_close();
+
+    stage_services(false);
+    stage_agrees(false);
+    stage_open(&app_map);
+    for (int i = 0; i < 3; ++i)
+        stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    CHECK(stage_picture("offline"));
+    stage_close();
+
+    /* A corrupt tile index must never send the renderer past EOF. */
+    uint8_t bad[SIZE];
+    memcpy(bad, map, SIZE);
+    little(bad + END + 4, SIZE + 10);
+    stage_bytes("/maps/0.smap", bad, SIZE);
+    stage_open(&app_map);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("bad-index"));
+    stage_close();
+}
+
 int main(void)
 {
     for (int y = 0; y < H; y++)
@@ -223,5 +339,6 @@ int main(void)
     stage_close();
     geo_map();
     wifi_maps();
+    whole_city();
     TEST_END();
 }

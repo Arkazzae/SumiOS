@@ -3,11 +3,15 @@
 enum { ACCENT = 0x70e2cc, VIEW = 112 };
 #include "vector.h"
 static int bound(int x, int max);
+static void degrees(char out[16], int64_t value, int divisor);
 #include "download.h"
 
-/* Web Mercator, zoom 13, with four tiles around the selected place. */
 typedef struct {
     input_t in;
+    grid_t grid;
+    uint32_t offsets[MAX_TILES + 1];
+    int next, ox, oy;
+    bool indexed;
     gfx_point_t points[MAX_PATH];
     struct { int x, y, w; char name[64]; } labels[9];
     int count;
@@ -104,7 +108,7 @@ static void finish(void *app)
     map_t *a = app;
     stop_scan(&a->list);
     if (a->mode != LIBRARY) {
-        if (a->mode == FETCH || a->mode == MANIFEST || a->mode == LOOKUP)
+        if (pending_http(a->mode))
             os_cancel();
         cleanup(&a->download);
         a->mode = LIBRARY;
@@ -191,7 +195,7 @@ static bool load_map(map_t *a)
     a->vector = false;
     if (ends(a->list.names[a->list.selected], ".smap")) {
         uint8_t h[sizeof(city_map_t)];
-        if (os_read(a->file, h, sizeof h) != sizeof h || memcmp(h, "SMV1", 4) || !city_header(a, h, size))
+        if (os_read(a->file, h, sizeof h) != sizeof h || !city_header(a, h, size))
             return false;
     } else if (!bitmap(a, size))
         return false;
@@ -272,7 +276,13 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         return true;
     }
     int delta = ((a->vector ? 192 : 24) << a->level) / a->zoom;
-    switch (lower(k->code)) {
+    unsigned code = lower(k->code);
+    if (a->vector && a->paint.indexed && (code == 'w' || code == 'a' || code == 's' || code == 'd')) {
+        delta = TILE;
+        code = code == 'w' ? OS_KEY_UP : code == 's' ? OS_KEY_DOWN :
+               code == 'a' ? OS_KEY_LEFT : OS_KEY_RIGHT;
+    }
+    switch (code) {
     case OS_KEY_ESC:
         finish(a);
         if (a->rescan) {
@@ -395,7 +405,7 @@ static void details(const map_t *a, gfx_surface_t *s)
         C(120, 62, "OpenFreeMap · © OpenMapTiles", Caption, SOFT);
     C(120, 76, "© OpenStreetMap contributors", CaptionB, WHITE);
     C(120, 92, "openstreetmap.org/copyright", Caption, SOFT);
-    C(120, 122, T(BACK), CaptionB, ACCENT);
+    C(120, 122, a->vector && a->paint.indexed ? T(MOVE) : T(BACK), CaptionB, ACCENT);
 }
 
 static void paint_bitmap(map_t *a, gfx_surface_t *s)
