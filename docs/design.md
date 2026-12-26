@@ -69,7 +69,7 @@ Press Left or Right to change the style. Enter cycles through all three.
 | --- | --- |
 | ![Dark launcher](../tests/screens/launcher-color.png) | ![Light launcher](../tests/screens/launcher-light.png) |
 
-A row of tiles with the selected one in the middle. Left and right move it, Enter opens, typing searches.
+The selected tile sits in the middle. In both colour styles, tiles grow smoothly towards the centre and shrink as they leave it. Left and Right move the row, Enter opens the selection and typing starts a search.
 
 - Apps are in the order of their names in the language of the device, without regard to case and accents. Settings is always last.
 - From the second game on, the games share one tile, Games, which stands among the apps by its name. A single game is an ordinary app. Enter opens the Games screen:

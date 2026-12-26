@@ -753,6 +753,19 @@ static void styles(void)
         ui_launcher_scene(&s, &row, &scene);
         CHECK_EQ(scene.sprite_count, 5);
         approve(light ? "launcher-light" : "launcher-color", &scene);
+
+        /* The icon changes size slowly near each end of a one-place move. */
+        ui_launcher_t zoom = {.tiles = {[3] = row.tiles[3]},
+                              .color_ids = {[3] = "@games"}, .light = light};
+        static const int sizes[] = {56, 53, 47, 42, 39};
+        for (int i = 0; i <= 4; i++) {
+            zoom.frac = i * UI_ONE / 4;
+            gfx_clear(&s, 0);
+            scene = (gfx_scene_t){.white = layer};
+            ui_launcher_scene(&s, &zoom, &scene);
+            CHECK_EQ(scene.sprite_count, 1);
+            CHECK_EQ(scene.sprites[0].size, sizes[i]);
+        }
     }
 
     /* A third-party app can have the same title as a system tile. */

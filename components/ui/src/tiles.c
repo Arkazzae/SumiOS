@@ -10,11 +10,14 @@ static const uint8_t offsets[5] = {0, 69, 121, 165, 207};
 enum { MIDDLE_Y = 62, REACH = UI_ONE * 17 / 5 };
 
 /* The table at `away` places, in 1/256 px. */
-static gfx_fx_t along(const uint8_t *table, int32_t away)
+static gfx_fx_t along(const uint8_t *table, int32_t away, bool ease)
 {
     int k = min(away / UI_ONE, 3);
-    int32_t f = min(away - k * UI_ONE, UI_ONE);
-    return GFX_FX(table[k]) + (int32_t)(((int64_t)(table[k + 1] - table[k]) * f) >> 8);
+    int64_t f = min(away - k * UI_ONE, UI_ONE);
+    /* Smoothstep the zoom at each stop, leaving horizontal travel to the spring. */
+    if (ease)
+        f = f * f * (3 * UI_ONE - 2 * f) >> 32;
+    return GFX_FX(table[k]) + (int32_t)(((table[k + 1] - table[k]) * f) >> 8);
 }
 
 /* `d` is the place of the app relative to the middle. */
@@ -23,7 +26,7 @@ static void tile(gfx_surface_t *s, const ui_app_t *app, int32_t d, gfx_scene_t *
 {
     int32_t away = d < 0 ? -d : d;
     int32_t focus = max(UI_ONE - away, 0);
-    gfx_fx_t z = along(sizes, away), dx = along(offsets, away);
+    gfx_fx_t z = along(sizes, away, image || light), dx = along(offsets, away, false);
     gfx_fx_t cx = GFX_FX(120) + (d < 0 ? -dx : dx), cy = GFX_FX(MIDDLE_Y);
     /* From card grey to white, and the icon from status grey to black. */
     unsigned tile_level = (unsigned)((34 * UI_ONE + 221 * focus + 17 * UI_ONE / 2) / (17 * UI_ONE));
@@ -31,11 +34,6 @@ static void tile(gfx_surface_t *s, const ui_app_t *app, int32_t d, gfx_scene_t *
     if (light) {
         tile_level = 12 + ((3 * focus + UI_ONE / 2) >> 16);
         icon_level = 3 * (UI_ONE - focus) >> 16;
-        if (focus) {
-            gfx_fx_t edge = GFX_FX(3) * focus / UI_ONE;
-            box(s, cx - z / 2 - edge, cy - z / 2 - edge, z + 2 * edge, z + 2 * edge,
-                z * 6 / 25 + edge, 0);
-        }
     }
     box(s, cx - z / 2, cy - z / 2, z, z, z * 6 / 25, tile_level);
     if (image && scene && scene->sprite_count < GFX_SPRITES) {
