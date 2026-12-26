@@ -57,7 +57,7 @@ def known(apps, wanted=os.environ.get("S3_KNOWN", "1") != "0", published=LIST, e
         return b""
     rows = {(name, len(raw), hashlib.sha256(raw).hexdigest()) for name, raw in apps.items()}
     rows.update(extra)
-    if published.is_file():
+    if published is not None and published.is_file():
         rows |= {(name, size, sha) for kind, name, _, size, sha in parse(published.read_bytes())[1]
                  if kind == "app"}
     return b"".join(struct.pack("<16s9I", name.encode(), size, *struct.unpack(">8I", bytes.fromhex(sha)))
@@ -74,9 +74,27 @@ def table(rows):
     print("};")
 
 
+def dev_versions(apps, rows):
+    """Match current versions to gate rows, excluding old versions retained for upgrades."""
+    indexes = {rows[i:i+52]: i // 52 for i in range(0, len(rows), 52)}
+    print("#ifdef S3_STORE_DEV")
+    print("static const struct { uint16_t at; char version[16]; } dev_versions[] = {")
+    for name, blob in apps.items():
+        pin = known({name: blob}, True, published=None)
+        if pin not in indexes:
+            print('#error "The dev Store needs the build package table"')
+            break
+        version = HEADER.unpack_from(blob)[13]
+        print("    {%d, {%s}}," % (indexes[pin], ", ".join(map(str, version))))
+    print("};")
+    print("#endif")
+
+
 def bind(folder):
     apps = released(folder)
-    table(known(apps))
+    rows = known(apps)
+    table(rows)
+    dev_versions(apps, rows)
     slots = {slot: name for app, raw in apps.items() for slot, name in imports(folder, app, raw)}
     # Every export, not only these apps' imports: an app from the card may
     # call any of them. Those the board has no service for yet refuse

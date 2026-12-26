@@ -1,9 +1,9 @@
 // The browser has the internet and Cardputer has not. This window reads the public catalogue, downloads
 // the package that the owner chose and sends it over the cable. Cardputer decides what it takes: the
-// version, size and SHA-256 of an offer come from the signed list in its flash. Without the catalogue
+// version, size and SHA-256 of an offer come from its trusted package list. Without the catalogue
 // the window still lists its apps, removes them and adds one from a file on the card.
 import { get, q, request } from './api.js'
-import { download, packageURL } from './store-package.js'
+import { download, packageURL, storeRoot } from './store-package.js'
 import { deviceApps, deviceIcon, unpack } from './device-app.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
@@ -11,7 +11,7 @@ import { EN, errorText, fold, language, locale, t } from './i18n.js'
 import { hint, moveInList } from './shortcuts.js'
 
 const url = '/api/store'
-const source = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/sumios.json'
+const source = storeRoot + 'sumios.json'
 const pageSize = 16
 const command = async (body, signal) => (await request('POST', url, { body, signal })).json()
 const amount = bytes => t('shopSize', { n: new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(bytes / 1024) })

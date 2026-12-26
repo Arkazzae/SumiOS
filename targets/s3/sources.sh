@@ -111,7 +111,21 @@ mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
                 card/apps.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
                 ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c"
-interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
+# A detached checkout, including a release tag, always defaults to the
+# public Store. Allow building either channel explicitly from a source archive.
+if [ -z "${S3_STORE_CHANNEL:-}" ]; then
+    case "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)" in
+        dev) S3_STORE_CHANNEL=dev ;;
+        *) S3_STORE_CHANNEL=release ;;
+    esac
+fi
+case "$S3_STORE_CHANNEL" in
+    dev) store_flag=-DS3_STORE_DEV ;;
+    release) store_flag= ;;
+    *) echo "S3_STORE_CHANNEL must be dev or release" >&2; exit 1 ;;
+esac
+export S3_STORE_CHANNEL
+interactive="$store_flag -DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
              -Wl,--wrap=blocks_read,--wrap=blocks_write -DS3_VENDOR_ON=$vendor_on"
 shared="$out/interactive"
 

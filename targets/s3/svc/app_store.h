@@ -2,7 +2,8 @@
  * installed and removed with the installer that the Portal has too
  * (../card/install.h).
  *
- * What may run is on the signed list alone: id, version, size and SHA-256.
+ * Dev builds use the versions and digests pinned in the firmware.
+ * Release builds use the signed list alone: id, version, size and SHA-256.
  * The Store fetches it from the source, and ../update/official.h checks its
  * signature and keeps it. sumios.json (docs/apps.md) only adds the names, the
  * summary, the icon, the interface and the file, and only to a version that is on
@@ -20,9 +21,7 @@
 #include "shell/link.h"
 
 /* The official source. Every address is this and a path. */
-#ifndef SVC_STORE_SOURCE
-#define SVC_STORE_SOURCE "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
-#endif
+#include "../store_source.h"
 
 enum { SVC_STORE_ROOM = 35328 };
 

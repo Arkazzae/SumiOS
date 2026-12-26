@@ -1,3 +1,5 @@
+export const storeRoot = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
+
 // Rebuild the path from two strict components. Neither endpoint chooses a URL.
 export function packageURL(a) {
   if (typeof a.id !== 'string' || !/^[a-z0-9-]{1,15}$/.test(a.id) ||
@@ -5,7 +7,7 @@ export function packageURL(a) {
       !Number.isInteger(a.size) || a.size < 100 || a.size > 262144 ||
       typeof a.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(a.sha256)) return null
   const path = 'store/' + a.id + '/' + a.version + '.app'
-  return a.file === path ? 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/' + path : null
+  return a.file === path ? storeRoot + path : null
 }
 
 export async function download(a, signal) {

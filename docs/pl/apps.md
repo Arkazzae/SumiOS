@@ -54,6 +54,8 @@ Podczas emulacji muzyka w tle i sieć są wyłączone. Gry wymagające Game Boy 
 
 ## Sklep
 
+Na gałęzi `dev` Sklep i Portal USB pobierają apki z `dev`. Urządzenie przyjmie tylko wersje zgodne z pakietami z czasu budowy systemu. Gdy pojawi się nowa wersja apki, do jej pobrania może być potrzebny nowszy build `dev`. Zwykłe wydania korzystają z publicznego Sklepu.
+
 **Sklep** na liście apek pokazuje apki projektu, na górze te z aktualizacją. Potrzebuje [Wi-Fi](wifi.md).
 
 <img src="../../tests/screens/store-list-pl.png" width="240" alt="Sklep z aktualizacjami na górze">

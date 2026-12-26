@@ -582,7 +582,12 @@ turn while the Store is busy, as in the release.
 [`app_store.h`](app_store.h) has the calls, [`home.c`](../home.c) makes them
 for the shell. Only a build with Wi-Fi has the tile.
 
-* **What may run** is on the [signed list](../update/README.md#the-list-of-official-packages)
+* **Dev builds** fetch `dev/sumios.json` and the selected packages from
+  the same branch. The build records the version for each of its current
+  package pins. Only these versions qualify for offers, including in the USB
+  Portal. The public signed list on flash is left alone. To see a new package
+  version, install the dev build that includes its pin.
+* **Release builds** take offers from the [signed list](../update/README.md#the-list-of-official-packages)
   alone. A look downloads `updates/sumios-apps.list` and its `.sig` from the
   source and hands them to `s3_official_offer`, which keeps a newer one. With
   the same or an older one the Store goes on with the list in flash. With no

@@ -30,12 +30,12 @@ enum {
     FILES = FILES_OPEN - 1, /* Connections with a file. One place stays for the rest. */
 };
 
-#define REPOSITORY "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
+#include "../store_source.h"
 #define COMMON "frame-ancestors 'none'; base-uri 'none'; form-action "
 /* As the release's Portal over USB sends it. */
 static const char DESKTOP[] =
     "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' "
-    REPOSITORY "sumios.json " REPOSITORY "store/; " COMMON "'self'";
+    SVC_STORE_SOURCE "sumios.json " SVC_STORE_SOURCE "store/; " COMMON "'self'";
 /* Only the Terminal's worker compiles WebAssembly. */
 static const char WORKER[] = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
                              "connect-src 'self'; " COMMON "'none'";

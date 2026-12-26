@@ -117,9 +117,19 @@ static void *memory(void) { return s3_fiber_self() ? NULL : library_memory; }
 static const os_app_t running = {.api = SUMIOS_API};
 static const os_app_t *map(const image_t *pin, uint32_t at) { (void)pin; (void)at; return &running; }
 
+#ifdef S3_STORE_DEV
+#include "dev_catalog.h"
+#include "../boot/catalog/dev_store.h"
+#endif
+
 static const s3_apps_board_t board = {
     .flash = {part, PAGES, part_read, part_program, part_erase}, .map = map,
-    .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .memory = memory,
+    .listed = s3_official, .named = s3_official_named, .memory = memory,
+#ifdef S3_STORE_DEV
+    .known = known_apps, .known_count = S3_KNOWN, .each = dev_offers,
+#else
+    .each = s3_official_each,
+#endif
 };
 
 /* ---- Packages and what the source says of them ----------------------------- */
@@ -1217,12 +1227,81 @@ static void pages(void)
     CHECK(state_of("app-18") == LINK_APP_INSTALLED && state_of("app-00") == LINK_APP_INSTALLED);
 }
 
+#ifdef S3_STORE_DEV
+/* The real index, served locally over TLS. Only the files the dev Store
+ * needs are available, with no public list on flash or on the server. */
+static resource_t *serve_dev(const char *file)
+{
+    static uint8_t data[4 * OS_APP_PAGE];
+    char path[256];
+    const char *root = getenv("DEV_STORE_ROOT");
+    snprintf(path, sizeof path, "%s/%s", root ? root : ".", file);
+    FILE *f = fopen(path, "rb");
+    REQUIRE(f);
+    size_t n = fread(data, 1, sizeof data, f);
+    REQUIRE(n && !ferror(f) && fgetc(f) == EOF);
+    fclose(f);
+    snprintf(path, sizeof path, "/Arkazzae/SumiOS/dev/%s", file);
+    return serve(path, 200, data, n);
+}
+
+static void from_dev(bool card)
+{
+    static const char *const names[] = {"pedometer", "video", "map", "wikipedia", "flashcards"};
+    device(card);
+    serve_clear();
+    serve_dev("sumios.json");
+    link_store_t list = look();
+    REQUIRE(list.state == LINK_STORE_READY);
+    CHECK_EQ(list.total, sizeof dev_versions / sizeof *dev_versions);
+    for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
+        const char *id = names[i];
+        official_entry_t newest;
+        REQUIRE(s3_apps_newest(id, &newest)); /* The Portal's offer. */
+        for (unsigned k = 0; k * LINK_APPS_MAX < list.total; ++k) {
+            list = show(k, false);
+            REQUIRE(list.state == LINK_STORE_READY);
+            if (offer(id))
+                break;
+        }
+        const link_app_t *app = offer(id);
+        REQUIRE(app && app->state == LINK_APP_NEW && app->card == card);
+        CHECK(!strcmp(app->version, newest.version));
+        CHECK(!memcmp(app->sha256, newest.sha256, 32));
+        resource_t *file = serve_dev(app->file);
+        if (!i) {
+            shared->bodies[file->at + file->size - 1] ^= 1;
+            FAILED(install(id, NULL), LINK_STORE_DAMAGED);
+            CHECK(s3_apps_find(id) < 0);
+            shared->bodies[file->at + file->size - 1] ^= 1;
+        }
+        CHECK_EQ(install(id, NULL).state, LINK_STORE_DONE);
+        CHECK_EQ(opens(id), S3_APPS_READY);
+        CHECK_EQ(offer(id)->card, card);
+        CHECK_EQ(state_of(id), LINK_APP_INSTALLED);
+        library_cover_file_t copy;
+        CHECK_EQ(s3_apps_file(s3_apps_find(id), &copy), card);
+        CHECK_EQ(s3_official_sequence(), 0);
+        printf("dev Store: %s %s on %s\n", id, newest.version, card ? "SD" : "flash");
+    }
+    REQUIRE(svc_store_close());
+}
+#endif
+
 int main(void)
 {
     begin_server();
     list_lines = calloc(110, sizeof *list_lines);
     REQUIRE(list_lines);
     memset(area, 0xff, sizeof area);
+#ifdef S3_STORE_DEV
+    from_dev(false);
+    from_dev(true);
+    end_server();
+    free(room);
+    free(list_lines);
+    TEST_END();
+#endif
     offers();
     disagreement();
     lists();

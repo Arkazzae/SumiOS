@@ -161,6 +161,11 @@ def content(rel):
         return small(dictionaries()[rel[5:-5]]).encode()
     with open(os.path.join(WEB, rel), "rb") as f:
         data = f.read()
+    if rel == "store-package.js" and os.environ.get("S3_STORE_CHANNEL") == "dev":
+        root = b"https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
+        if data.count(root) != 1:
+            raise ValueError("Missing Store source in store-package.js")
+        return data.replace(root, root.replace(b"/HEAD/", b"/dev/"))
     made = {"i18n.js": i18n, "services.js": services}.get(rel)
     return made(data.decode()) if made else data
 

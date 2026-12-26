@@ -122,6 +122,14 @@ static void failed(link_store_why_t why)
 
 /* ---- The list ---- */
 
+#ifdef S3_STORE_DEV
+/* The build's list is immutable. Never replace the public list on flash
+ * or mix its sequence numbers with branch builds. */
+static bool get_list(void)
+{
+    return true;
+}
+#else
 static bool list_piece(void *context, const uint8_t *bytes, size_t n)
 {
     (void)context;
@@ -146,6 +154,8 @@ static bool get_list(void)
     official_result_t result = s3_official_offer(r->list.bytes, size, r->list.bytes + size, r->list.size - size);
     return result == OFFICIAL_OK || result == OFFICIAL_SAME || result == OFFICIAL_OLDER;
 }
+
+#endif
 
 static void line(void *context, const official_entry_t *e)
 {
@@ -186,7 +196,7 @@ static bool get_known(bool look)
         look_again();
     const bool card = s3_card_here();
     r->index.line_count = r->index.count = 0;
-    if (!s3_official_each(line, NULL))
+    if (!s3_apps_offers(line, NULL))
         return false;
     for (known_t *k = r->index.known; k < r->index.known + r->index.count; ++k) {
         s3_installed_t it;

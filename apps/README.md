@@ -35,6 +35,12 @@ For offline installs, `python3 tools/apps/publish.py --image --tag` makes `build
 
 For a device with this build and no card, [USB transfer](../targets/s3/transfer.md) also accepts individual packages up to 64,144 bytes. For example, run `python3 tools/portal_usb/transfer.py PORT app store/pedometer/1.0.0.app` on the transfer screen. Pedometer requires the system step counter introduced with this build.
 
+## Testing the Store on dev
+
+Building from a local `dev` branch selects the `dev` catalogue in both the Wi-Fi Store and the USB Portal. Other branches and detached checkouts use the public Store. To select a channel explicitly, run `S3_STORE_CHANNEL=dev make s3-factory` or `S3_STORE_CHANNEL=release make s3-factory`. The selection only affects apps.
+
+A dev build offers the exact package versions it was built with. The remote index and download must agree with the firmware's IDs, versions, sizes and SHA-256 digests. Push the updated index and packages together and use the matching firmware. No production signing key or change to the signed release list is needed.
+
 ## Published versions
 
 Each version is built once, by `python tools/apps/publish.py`, and kept in `store/`. A device takes the newest one for an interface it has. [Sources](../docs/apps.md#sources) explains the index, `sumios.json`.

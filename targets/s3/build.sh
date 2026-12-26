@@ -60,6 +60,7 @@ if [ "$#" -eq 1 ]; then
     sanitize="-fsanitize=address,undefined -fno-sanitize-recover=undefined"
     shell_objects host cc $sanitize
     sh version.sh > "$out/s3_version.h"
+    echo "Store channel: $S3_STORE_CHANNEL"
     "$python" -BS ../../tools/portal/pack.py "$out/portal_web.c"
     shell_objects board "$cc" $freestanding -Dsnprintf=s3_snprintf -DS3_VENDOR_ON=$vendor_on
     # Compile each app with its own dictionary. Do not pick up tests or stale objects.

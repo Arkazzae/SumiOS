@@ -229,9 +229,10 @@ something like TLS can go between them.
 
 The Cardputer has no network here, the computer has. The browser reads the
 public catalogue from GitHub, downloads the package that you chose and sends
-it over the cable. The device believes only the
-[signed list in its flash](../update/README.md#the-list-of-official-packages):
-the version, the size and the SHA-256 never come from the browser.
+it over the cable. The device gets the version, size and SHA-256 from the
+[signed list in flash](../update/README.md#the-list-of-official-packages)
+on release builds or from the current firmware's package table on dev builds.
+The Portal and the on-device Store use the same branch and package checks.
 
 | Request | |
 |---|---|

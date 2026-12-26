@@ -314,13 +314,18 @@ static void newer(void *context, const official_entry_t *e)
         *best = *e;
 }
 
+bool s3_apps_offers(void (*entry)(void *, const official_entry_t *), void *context)
+{
+    return board && board->each && board->each(entry, context);
+}
+
 bool s3_apps_newest(const char *id, official_entry_t *newest)
 {
     *newest = (official_entry_t){0};
-    if (!board || !board->each || strlen(id) >= sizeof newest->id)
+    if (strlen(id) >= sizeof newest->id)
         return false;
     memcpy(newest->id, id, strlen(id));
-    return board->each(newer, newest) && newest->size;
+    return s3_apps_offers(newer, newest) && newest->size;
 }
 
 static void digest(const uint8_t *bytes, uint32_t size, uint8_t sha[32])

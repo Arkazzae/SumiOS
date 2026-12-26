@@ -54,6 +54,8 @@ Background music and networking stop during emulation. Games that require a Game
 
 ## The Store
 
+On `dev`, the Store and USB Portal download apps from the `dev` branch. Only versions matching the firmware's package table can be installed from this source. A newer app may require a newer dev build. Regular releases use the public Store.
+
 **Store** in the launcher shows the project's apps, those with an update first. It needs [Wi-Fi](wifi.md).
 
 <img src="../../tests/screens/store-list-en.png" width="240" alt="The Store with the updates at the top">

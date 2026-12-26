@@ -12,7 +12,7 @@
 /* The room. The text comes last and takes what is left. */
 typedef struct {
     portal_store_request_t request;
-    official_entry_t offer; /* From the signed list, */
+    official_entry_t offer; /* From the device, */
     bool newer;             /* when it is newer than what is here. */
     char id[16], name[32], version[16], have[16];
     uint32_t token, api;
@@ -168,7 +168,7 @@ static const char *word(s3_install_why_t why)
 
 /* --- What is there --- */
 
-/* What the signed list has for the app, if that is newer. */
+/* What the device offers for the app, if that is newer. */
 static void look_up(shop_room_t *r, const s3_installed_t *it, bool there)
 {
     r->newer = s3_apps_newest(r->id, &r->offer) && r->offer.size >= sizeof(os_package_t) &&
