@@ -5,9 +5,9 @@ import re
 SOURCE = Path(__file__).resolve().parents[2] / "components/update/include/update/keys.h"
 
 
-def source_keys():
+def source_keys(source=SOURCE):
     """The public keys in the source by their number, None where there is none yet."""
-    table = re.search(r"KEYS\[\]\[65\] = \{(.*?)^(#|\};)", SOURCE.read_text(), re.S | re.M)
+    table = re.search(r"KEYS\[\]\[65\] = \{(.*?)^(#|\};)", source.read_text(), re.S | re.M)
     rows = re.findall(r"\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", table[1], flags=re.S))
     keys = []
     for row in rows:

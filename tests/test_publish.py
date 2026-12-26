@@ -143,7 +143,7 @@ class Publish(unittest.TestCase):
         self.assertEqual(index["apps"][1]["group"], "games")
         data = (self.root / "store" / "fish" / "2.1.0.app").read_bytes()
         self.assertEqual(fish["versions"], [{
-            "version": "2.1.0", "api": 3, "size": len(data),
+            "version": "2.1.0", "api": 3, "needs": 1, "size": len(data),
             "sha256": publish.hashlib.sha256(data).hexdigest(), "file": "store/fish/2.1.0.app",
             "icon": [publish.base64.b64encode(fake_icon(2)).decode()],
             "sources": publish.sources(self.root / "apps" / "fish", self.root)}])

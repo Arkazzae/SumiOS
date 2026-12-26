@@ -135,7 +135,7 @@ def package(data, where):
     if len(data) < build.NAMED.size:
         raise Refused(f"{where} is too short for a package")
     newer = struct.unpack_from("<H", data, 6)[0] >= build.HEADER.size
-    (magic, form, header, size, crc, api, _, _, icon, code, _, ident, name, version, group, names,
+    (magic, form, header, size, crc, api, needs, _, icon, code, _, ident, name, version, group, names,
      *cover) = (build.HEADER if newer else build.NAMED).unpack_from(data)
     if magic != build.MAGIC or form != build.FORMAT or header < build.NAMED.size:
         raise Refused(f"{where} has no header of package format {build.FORMAT}")
@@ -156,7 +156,7 @@ def package(data, where):
         names += len(code) + len(text) + 2
     text = [s.split(b"\0")[0].decode() for s in (ident, name, version)]
     return {"id": text[0], "name": text[1], "names": others, "group": build.GROUPS[group],
-            "version": text[2], "api": api, "size": size, "icon": icon_bytes(data, icon, where),
+            "version": text[2], "api": api, "needs": needs, "size": size, "icon": icon_bytes(data, icon, where),
             "network": hosts_and_account(data, header, where)}
 
 
@@ -248,7 +248,7 @@ def made(root, recorded):
         newest = kept[0]
         out.append({"id": app["id"], "name": newest["name"], "names": newest["names"],
                     "summary": app["summary"], "group": newest["group"],
-                    "versions": [{k: v[k] for k in ("version", "api", "size", "sha256", "file",
+                    "versions": [{k: v[k] for k in ("version", "api", "needs", "size", "sha256", "file",
                                                      "icon", "sources", "network", "portal") if k in v}
                                  for v in kept]})
     return {"format": FORMAT, "name": NAME, "apps": out}
