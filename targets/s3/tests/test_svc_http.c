@@ -623,6 +623,40 @@ static void answers(void)
                 CHECK_EQ(r, over ? OS_TOO_LARGE : limit);
                 settled();
             }
+    /* A stream leases one piece at a time. A partial response is never EOF. */
+    os_http_t stream = {.method = "GET", .url = A, .limit = 2048};
+    CHECK_EQ(os_http_stream(&stream, 0), OS_TOO_LARGE);
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        size_t bytes = OS_RESPONSE_MAX + 1;
+        snprintf(head, sizeof head, "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\n\r\n", bytes);
+        fresh();
+        raw(0, "GET a.example.test/", SEND, head, large, bytes);
+        CHECK_EQ(os_http_stream(&stream, bytes - (pass == 1)), OS_PENDING);
+        if (!pass) {
+            for (size_t i = 0; i < bytes; i += stream.limit) {
+                int n = finish_read();
+                CHECK_EQ(n, i + stream.limit <= bytes ? stream.limit : bytes - i);
+                CHECK_EQ(meta.status, 200);
+                CHECK(n > 0 && !memcmp(out, large + i, (size_t)n));
+            }
+            CHECK_EQ(finish_read(), 0);
+        } else if (pass == 1)
+            CHECK_EQ(finish_read(), OS_TOO_LARGE);
+        else {
+            CHECK_EQ(finish_read(), 2048);
+            os_cancel();
+        }
+        CHECK_EQ(os_http_read(out, sizeof out, NULL), OS_FAILED_REQUEST);
+        settled();
+    }
+    fresh();
+    stream.limit = 3;
+    raw(0, "GET a.example.test/", SEND, "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n", "abc", 3);
+    CHECK_EQ(os_http_stream(&stream, 9), OS_PENDING);
+    CHECK_EQ(finish_read(), 3);
+    CHECK_EQ(finish_read(), OS_FAILED_REQUEST);
+    settled();
+    fresh();
     /* Too large for the caller, which uses the answer up. */
     answer(0, "GET a.example.test/", "200 OK", "12345");
     CHECK_EQ(os_http(&(os_http_t){.method = "GET", .url = A, .limit = 5}), OS_PENDING);

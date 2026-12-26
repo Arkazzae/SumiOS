@@ -34,7 +34,7 @@ def fake_icon(lines):
     return icon + b"\0"
 
 
-def fake_package(folder, api, icon=fake_icon(2)):
+def fake_package(folder, api, icon=fake_icon(2), needs=1):
     """A package as tools/apps/build.py makes one, with a little code that depends on the
     sources."""
     info = json.loads((folder / "app.json").read_text(encoding="utf-8"))
@@ -46,7 +46,7 @@ def fake_package(folder, api, icon=fake_icon(2)):
     head = header.size + len(names)
     image = bytearray(header.size) + names + icon + bytes(-(head + len(icon)) % 4) + section + code
     at = [len(image) - len(code) - len(section)] if section else []
-    head = header.pack(build.MAGIC, build.FORMAT, header.size, len(image), 0, api, 1,
+    head = header.pack(build.MAGIC, build.FORMAT, header.size, len(image), 0, api, needs,
                              0, head if icon else 0, 0, 0, info["id"].encode(),
                              info["name"].encode(),
                              info["version"].encode(),
@@ -410,6 +410,17 @@ class Publish(unittest.TestCase):
         self.assertEqual(self.built, ["snake"])
         self.assertEqual([v["version"] for v in self.index()["apps"][1]["versions"]], ["1.1.0"])
         self.assertFalse((self.root / "store" / "snake" / "1.0.0.app").exists())
+        self.assertEqual(self.check(tag=True), [])
+
+    def test_a_longer_sdk_keeps_the_previous_compatible_package(self):
+        self.publish()
+        def longer(folder, out):
+            (out / f"{folder.name}.app").write_bytes(fake_package(folder, self.api, self.icon, 3))
+        for version in ("1.1.0", "1.2.0"):
+            self.version("snake", version)
+            publish.publish(self.root, longer)
+        versions = self.index()["apps"][1]["versions"]
+        self.assertEqual([(v["version"], v["needs"]) for v in versions], [("1.2.0", 3), ("1.0.0", 1)])
         self.assertEqual(self.check(tag=True), [])
 
     def test_a_new_interface_keeps_the_old_package(self):

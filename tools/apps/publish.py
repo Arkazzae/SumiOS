@@ -112,6 +112,9 @@ def sources(folder, root):
         files["../common/picker.h"] = folder.parent / "common/picker.h"
     files.update((p.name, p) for p in folder.glob("*.m3u"))
     files.update((p.name, p) for p in folder.glob("*.p8"))
+    if folder == root / "apps/map":
+        for src in ("components/update/src/json.c", "components/update/include/update/json.h"):
+            files[src] = root / src
     core = build.emulator_core(folder, root)
     if core:
         files.update((p.relative_to(root).as_posix(), p) for p in core.rglob("*.[ch]"))
@@ -242,7 +245,8 @@ def made(root, recorded):
                       reverse=True)
         kept = []
         for v in versions:
-            if all(v["api"] != k["api"] for k in kept):
+            # Keep the newest usable package for each SDK table length.
+            if all(v["api"] != k["api"] or v["needs"] < k["needs"] for k in kept):
                 kept.append(v)
         if not kept:
             continue

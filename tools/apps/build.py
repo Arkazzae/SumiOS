@@ -320,6 +320,9 @@ def build(folder, out):
     sources = sorted(p for p in folder.glob("*.c") if p.name != "test.c")
     core = emulator_core(folder, ROOT)
     extra = []
+    if folder == ROOT / "apps/map":
+        sources.append(ROOT / "components/update/src/json.c")
+        extra.append(f"-I{ROOT / 'components/update/include'}")
     if core:
         sources.extend(sorted((core / "src").glob("*.c")))
         extra.append(f"-I{core / 'include'}")

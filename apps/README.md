@@ -14,7 +14,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`flashcards`](flashcards) | A practice deck, custom TSV decks and a review of mistakes |
 | [`gameboy`](gameboy) | Play Flux Flip or open .gb files on a microSD card |
 | [`level`](level) | A spirit level, on an edge or lying down |
-| [`map`](map) | Offline OpenStreetMap and BMP maps with pan, zoom and a saved pin |
+| [`map`](map) | Download city maps over Wi-Fi to microSD, open maps offline and mark a place |
 | [`metronome`](metronome) | Beats and accents |
 | [`nes`](nes) | Play Orbit Rush or open .nes files on a microSD card |
 | [`notes`](notes) | Notes and lists to tick off, saved as plain text files |
@@ -50,7 +50,7 @@ New apps and updates work on existing dev firmware with the signed dev Store if 
 
 ## Published versions
 
-Each version is built once, by `python tools/apps/publish.py`, and kept in `store/`. A device takes the newest one for an interface it has. [Sources](../docs/apps.md#sources) explains the index, `sumios.json`.
+Each version is built once, by `python tools/apps/publish.py`, and kept in `store/`. A device takes the newest version supported by its app interface and SDK services. [Sources](../docs/apps.md#sources) explains the index, `sumios.json`.
 
 <!-- versions: made by tools/apps/publish.py -->
 | App | Version | Interface | SumiOS since |

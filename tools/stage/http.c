@@ -14,6 +14,7 @@ static struct {
     char method[8], url[SVC_URL_MAX + 1], lines[OS_REQUEST_MAX + 1], body[OS_REQUEST_MAX + 1];
     char auth[RULES_AUTH];
     bool pending;
+    size_t stream, at;
     /* The answer for the next read. */
     char data[OS_RESPONSE_MAX + 1];
     os_http_meta_t meta;
@@ -110,8 +111,19 @@ int os_http(const os_http_t *r)
     http.sent.url = http.url;
     http.sent.headers = http.lines;
     http.sent.body = http.body;
+    http.stream = http.at = 0;
     http.pending = true;
     return OS_PENDING;
+}
+
+int os_http_stream(const os_http_t *r, size_t max_bytes)
+{
+    if (!max_bytes || max_bytes > INT32_MAX)
+        return OS_TOO_LARGE;
+    int result = os_http(r);
+    if (result == OS_PENDING)
+        http.stream = max_bytes;
+    return result;
 }
 
 int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
@@ -121,9 +133,24 @@ int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
     if (!http.ready && stage_link_waits())
         return OS_PENDING;
     int r = http.ready ? http.result : OS_OFFLINE;
-    http.pending = http.ready = false;
     if (r > 0 && !strcmp(http.method, "HEAD"))
         r = 0;
+    if (http.stream && r >= 0) {
+        size_t n = (size_t)r - http.at;
+        if (n > http.sent.limit)
+            n = http.sent.limit;
+        if ((size_t)r > http.stream || n > capacity || (n && !out))
+            r = OS_TOO_LARGE;
+        else if (n) {
+            memcpy(out, http.data + http.at, n);
+            http.at += n;
+            if (meta)
+                *meta = http.meta;
+            return (int)n;
+        } else
+            r = 0;
+    }
+    http.pending = http.ready = false;
     if (r > 0 && ((size_t)r > http.sent.limit || !out || (size_t)r > capacity))
         return OS_TOO_LARGE;
     if (r > 0)

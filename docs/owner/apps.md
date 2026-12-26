@@ -17,13 +17,13 @@ A fresh install gives you Clock, Calculator, QR codes, Level, Keyboard and mouse
 
 - Pedometer works without a card. `B` toggles background counting, including when the display goes dark. This starts off. Keeping the sensor on uses more power. Space pauses or resumes both modes. `R` then `Enter` clears the count. The count resets daily when the date is known. Distance assumes 75 cm per step. Power loss may cost the last minute of steps.
 - Flashcards includes an example deck. Add UTF-8 files in `/flashcards/*.tsv` with a question and answer separated by a tab on each line. Each deck can have up to 256 cards in 30 KiB. `Enter` reveals the answer. Use `←` to review it later or `→` to mark it learned.
-- Map reads uncompressed 24-bit `/maps/*.bmp` up to 16384 × 16384. Move with arrows and zoom with `+` and `-`. `Enter` saves a pin, `P` returns to it and `C` centers the image. For an [OpenStreetMap extract](../../apps/map/README.md), run `uv run tools/map.py Krakow.bmp --center 50.06170 19.93730 --km 2` on your computer or use a local file with `uv run tools/map.py area.bmp --osm area.osm`. Copy the BMP to `/maps/` on the card. In Map 1.1, press `I` to see the cursor’s latitude and longitude on these maps. Ordinary BMPs show pixel positions. Map does not use GPS.
+- Insert a microSD card, connect to Wi-Fi and open Map 1.2. Press `D`. Type a city and press `Enter`. Pick the place with the arrows and press `Enter` to download the area around the center (about 6.3 × 6.3 km in Kraków). Press `Esc` to cancel. Open the saved `.smap` in `/maps/` offline. Downloads require firmware with streaming HTTPS. [BMP maps](../../apps/map/README.md) still work. Move with arrows and zoom with `+` and `-`. `Enter` saves a pin, `P` returns to it and `C` centers the map. `I` shows cursor coordinates on georeferenced maps. Map does not use GPS.
 - Video reads `/video/*.svi`. With FFmpeg and ffprobe installed, run `python3 tools/video.py film.mp4 film.svi` on your computer. Copy the result to the card. Each minute takes about 16 MB. Space pauses or resumes, arrows skip five seconds and `M` toggles sound.
 - Wikipedia reads local indexes in `/wiki/*.swk`. Run `python3 tools/wiki.py articles local.swk` on a directory of UTF-8 `Title.txt` files or a WikiExtractor JSONL file with `title`, `text` and optionally `url`. Long articles are split into parts. Type a title prefix, select with `Fn` and arrows, press `Enter` and page with arrows. Articles are supplied separately.
 
 These file lists show up to 32 files each. Press `R` to refresh after changing cards.
 
-Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need [Wi-Fi](wifi.md).
+Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need [Wi-Fi](wifi.md). Map needs Wi-Fi only for search and downloads.
 
 For Reader, put EPUB and TXT files in `/books`. Reader tries UTF-8 first. For older TXT files it estimates whether the text uses Windows-1250 or Windows-1251. Very short passages can be ambiguous. If the letters look wrong, save the file as UTF-8 and copy it to the card again.
 

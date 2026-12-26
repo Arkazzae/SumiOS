@@ -1,6 +1,18 @@
 #include "../common/picker.h"
 
 enum { ACCENT = 0x70e2cc, VIEW = 112 };
+#include "vector.h"
+static int bound(int x, int max);
+#include "download.h"
+
+/* Web Mercator, zoom 13, with four tiles around the selected place. */
+typedef struct {
+    input_t in;
+    gfx_point_t points[MAX_PATH];
+    struct { int x, y, w; char name[64]; } labels[9];
+    int count;
+} paint_t;
+
 typedef struct {
     uint32_t hash;
     int x, y;
@@ -19,19 +31,85 @@ typedef struct {
     int width, height, x, y, zoom, row;
     bool topdown, marked, failed;
     pin_t pin;
-    uint8_t view[VIEW][GFX_W];
+    int mode;
+    bool vector, rescan;
+    uint32_t bytes;
+    city_map_t city;
+    union {
+        uint8_t view[VIEW][GFX_W];
+        paint_t paint;
+        download_t download;
+    };
 } map_t;
+_Static_assert(sizeof(map_t) <= OS_MEMORY_MAX, "map state");
+
+#include "paint.h"
+
+/* Keep one list of both map formats, including old desktop exports. */
+static bool ends(const char *name, const char *suffix)
+{
+    size_t n = strlen(name), m = strlen(suffix);
+    if (n <= m)
+        return false;
+    for (size_t i = 0; i < m; ++i)
+        if (lower((uint8_t)name[n - m + i]) != suffix[i])
+            return false;
+    return true;
+}
+
+static int64_t library(picker_t *p, gfx_surface_t *s, int64_t now)
+{
+    for (int i = 0; p->scan && i < 24; ++i) {
+        os_entry_t e;
+        if (!os_folder_next(p->scan, &e)) {
+            stop_scan(p);
+            break;
+        }
+        if (e.folder || e.name[0] == '.' || (!ends(e.name, ".bmp") && !ends(e.name, ".smap")))
+            continue;
+        if (p->count == PICKS) {
+            p->more = true;
+            stop_scan(p);
+            break;
+        }
+        int j = p->count++;
+        while (j && strcmp(e.name, p->names[j - 1]) < 0) {
+            strcpy(p->names[j], p->names[j - 1]);
+            --j;
+        }
+        if (p->selected && j <= p->selected)
+            p->selected++;
+        copy_text(p->names[j], sizeof p->names[j], e.name);
+    }
+    os_folder_t *scan = p->scan;
+    p->scan = NULL;
+    pick_draw(p, s, now, T(TITLE), ACCENT);
+    p->scan = scan;
+    if (!p->count && !p->failed && !p->no_card) {
+        fill(s, 0, 42, GFX_W, 55, NIGHT);
+        C(120, 59, T(EMPTY), RowB, WHITE);
+        C(120, 85, T(NEW), SmallB, ACCENT);
+    }
+    return scan ? now : OS_NEVER;
+}
 
 static void start(void *app, int64_t now)
 {
     (void)now;
     map_t *a = app;
-    browse(&a->list, "/maps", ".bmp", NULL);
+    browse(&a->list, "/maps", ".bmp, *.smap", NULL);
 }
 static void finish(void *app)
 {
     map_t *a = app;
     stop_scan(&a->list);
+    if (a->mode != LIBRARY) {
+        if (a->mode == FETCH || a->mode == MANIFEST || a->mode == LOOKUP)
+            os_cancel();
+        cleanup(&a->download);
+        a->mode = LIBRARY;
+        os_typing(false);
+    }
     if (a->file)
         os_close(a->file);
     a->file = NULL;
@@ -82,12 +160,10 @@ static bool layers(map_t *a, uint32_t size, uint32_t header)
     return true;
 }
 
-static bool load_map(map_t *a)
+static bool bitmap(map_t *a, uint32_t size)
 {
     uint8_t h[54];
-    uint32_t size;
-    a->file = pick_file(&a->list, &size);
-    if (!a->file || os_read(a->file, h, sizeof h) != sizeof h || memcmp(h, "BM", 2) ||
+    if (os_read(a->file, h, sizeof h) != sizeof h || memcmp(h, "BM", 2) ||
         u32(h + 14) < 40 || u32(h + 26) != 0x00180001 || u32(h + 30))
         return false;
     a->offset = u32(h + 10);
@@ -103,6 +179,22 @@ static bool load_map(map_t *a)
         return false;
     a->x = a->width / 2;
     a->y = a->height / 2;
+    return true;
+}
+
+static bool load_map(map_t *a)
+{
+    uint32_t size;
+    a->file = pick_file(&a->list, &size);
+    if (!a->file)
+        return false;
+    a->vector = false;
+    if (ends(a->list.names[a->list.selected], ".smap")) {
+        uint8_t h[sizeof(city_map_t)];
+        if (os_read(a->file, h, sizeof h) != sizeof h || memcmp(h, "SMV1", 4) || !city_header(a, h, size))
+            return false;
+    } else if (!bitmap(a, size))
+        return false;
     a->zoom = 1;
     a->row = 0;
     a->failed = false;
@@ -120,7 +212,41 @@ static bool key(void *app, const os_key_t *k, int64_t now)
 {
     (void)now;
     map_t *a = app;
+    if (a->mode != LIBRARY) {
+        if (a->mode == COMPLETE && k->code == OS_KEY_ENTER && k->kind == OS_PRESS) {
+            copy_text(a->list.names[0], sizeof a->list.names[0], a->download.dest + 6);
+            a->list.selected = 0;
+            a->list.count = 1;
+            a->mode = LIBRARY;
+            a->rescan = true;
+            if (!load_map(a)) {
+                finish(a);
+                a->list.failed = true;
+            }
+        } else {
+            download_key(&a->download, &a->mode, k);
+            if (a->mode == LIBRARY)
+                start(a, now);
+        }
+        return true;
+    }
     if (!a->file) {
+        if (k->kind == OS_PRESS && (lower(k->code) == 'd' ||
+            (k->code == OS_KEY_ENTER && !a->list.count && !a->list.failed))) {
+            if (a->list.scan)
+                return true;
+            memset(&a->download, 0, sizeof a->download);
+            uint32_t free_kb, total;
+            if (!os_space(&free_kb, &total))
+                notice(&a->download, &a->mode, TEXT_NOCARD);
+            else if (a->list.count >= PICKS)
+                notice(&a->download, &a->mode, TEXT_CROWDED);
+            else {
+                a->mode = TYPING;
+                os_typing(true);
+            }
+            return true;
+        }
         if (pick_key(&a->list, k))
             return true;
         if (k->code != OS_KEY_ENTER)
@@ -136,6 +262,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (a->geo && lower(k->code) == 'i') {
         if (k->kind == OS_PRESS)
             a->info = !a->info;
+        if (a->vector)
+            a->row = 0;
         return true;
     }
     if (a->info) {
@@ -143,10 +271,14 @@ static bool key(void *app, const os_key_t *k, int64_t now)
             a->info = false;
         return true;
     }
-    int delta = (24 << a->level) / a->zoom;
+    int delta = ((a->vector ? 192 : 24) << a->level) / a->zoom;
     switch (lower(k->code)) {
     case OS_KEY_ESC:
         finish(a);
+        if (a->rescan) {
+            start(a, now);
+            a->rescan = false;
+        }
         return true;
     case OS_KEY_LEFT:
         a->x -= delta;
@@ -164,7 +296,7 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     case '+':
         if (a->level)
             --a->level;
-        else if (a->zoom < 4)
+        else if (a->zoom < (a->vector ? 8 : 4))
             a->zoom *= 2;
         break;
     case '-':
@@ -174,8 +306,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
             ++a->level;
         break;
     case 'c':
-        a->x = a->width / 2;
-        a->y = a->height / 2;
+        a->x = a->vector ? a->city.cx : a->width / 2;
+        a->y = a->vector ? a->city.cy : a->height / 2;
         break;
     case 'p':
         if (!a->marked)
@@ -188,6 +320,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
             a->pin = (pin_t){a->hash, a->x, a->y};
             a->marked = true;
             a->failed = !os_save("pin", &a->pin, sizeof a->pin);
+            if (a->vector)
+                a->row = 0;
         }
         return true;
     default:
@@ -231,41 +365,41 @@ static bool strip(map_t *a)
 }
 /* Signed millionths of a degree. Round only after interpolation, including
  * at negative longitudes and south of the equator. */
-static void coordinate(char out[16], int first, int last, int position, int extent)
+static void degrees(char out[16], int64_t value, int divisor)
 {
-    int64_t value = (int64_t)first * (extent - 1 - position) + (int64_t)last * position;
-    int divisor = 10 * (extent - 1);
     int units = (int)(((value < 0 ? -value : value) + divisor / 2) / divisor);
     snprintf(out, 16, "%s%d.%05d", value < 0 && units ? "-" : "", units / 100000, units % 100000);
+}
+
+static void coordinate(char out[16], int first, int last, int position, int extent)
+{
+    int64_t sum = (int64_t)first * (extent - 1 - position) + (int64_t)last * position;
+    degrees(out, sum, 10 * (extent - 1));
 }
 
 static void details(const map_t *a, gfx_surface_t *s)
 {
     char lat[16], lon[16], coords[36];
-    coordinate(lat, a->north, a->south, a->y, a->height);
-    coordinate(lon, a->west, a->east, a->x, a->width);
+    if (a->vector) {
+        degrees(lat, latitude(a), 10);
+        degrees(lon, longitude(a), 10);
+    } else {
+        coordinate(lat, a->north, a->south, a->y, a->height);
+        coordinate(lon, a->west, a->east, a->x, a->width);
+    }
     snprintf(coords, sizeof coords, "%s, %s", lat, lon);
     clear(s, NIGHT);
     C(120, 23, T(POSITION), SmallB, ACCENT);
     C(120, 46, coords, Mono, WHITE);
+    if (a->vector)
+        C(120, 62, "OpenFreeMap · © OpenMapTiles", Caption, SOFT);
     C(120, 76, "© OpenStreetMap contributors", CaptionB, WHITE);
     C(120, 92, "openstreetmap.org/copyright", Caption, SOFT);
     C(120, 122, T(BACK), CaptionB, ACCENT);
 }
 
-static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+static void paint_bitmap(map_t *a, gfx_surface_t *s)
 {
-    map_t *a = app;
-    if (a->file && a->info) {
-        details(a, s);
-        return OS_NEVER;
-    }
-    if (a->file && a->row < VIEW && !strip(a)) {
-        finish(a);
-        a->list.failed = true;
-    }
-    if (!a->file)
-        return pick_draw(&a->list, s, now, T(TITLE), ACCENT);
     clear(s, NIGHT);
     uint16_t *dst = s->pixels;
     int z = a->zoom, cx = a->x >> a->level, cy = a->y >> a->level;
@@ -286,8 +420,34 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         }
     }
     gfx_surface_dirty(s, 0, GFX_W);
-    int dx = a->marked ? ((a->pin.x >> a->level) - cx) * z : 0;
-    int dy = a->marked ? ((a->pin.y >> a->level) - cy) * z : 0;
+}
+
+static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    map_t *a = app;
+    if (a->mode != LIBRARY)
+        return download_draw(&a->download, &a->mode, s, now);
+    if (a->file && a->info) {
+        details(a, s);
+        return OS_NEVER;
+    }
+    if (a->file && a->row < VIEW && !(a->vector ? paint_city(a, s) : strip(a))) {
+        finish(a);
+        a->list.failed = true;
+    }
+    if (!a->file)
+        return library(&a->list, s, now);
+    if (!a->vector)
+        paint_bitmap(a, s);
+    else if (a->row < VIEW)
+        return now;
+    fill(s, 0, VIEW, GFX_W, GFX_H - VIEW, NIGHT);
+    int z = a->zoom, scale = (8 << a->level) / z;
+    int dx = 0, dy = 0;
+    if (a->marked) {
+        dx = a->vector ? screen(a->pin.x - a->x, scale) : ((a->pin.x >> a->level) - (a->x >> a->level)) * z;
+        dy = a->vector ? screen(a->pin.y - a->y, scale) : ((a->pin.y >> a->level) - (a->y >> a->level)) * z;
+    }
     if (a->marked && abs(dx) < 114 && abs(dy) < 50) {
         circle(s, 120 + dx, 56 + dy, 6, WHITE);
         circle(s, 120 + dx, 56 + dy, 4, 0xe34958);

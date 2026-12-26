@@ -170,3 +170,6 @@ EXPORT(os_memory)
 
 /* Optional system step counter. */
 EXPORT(os_steps)
+
+/* Bounded HTTPS responses in pieces. */
+EXPORT(os_http_stream)

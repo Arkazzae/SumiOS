@@ -37,6 +37,14 @@ if (key->kind == OS_PRESS && key->code == OS_KEY_ENTER) {
 }
 ```
 
+## os_http_stream
+
+```c
+int os_http_stream(const os_http_t *request, size_t max_bytes);
+```
+
+Starts one request with the same checks, consent, deadline and cancellation as `os_http`. Set `limit` to the size of one piece, at most 20480 bytes, and `max_bytes` to the total allowed response size (1 to 2147483647). Read repeatedly with `os_http_read` and a buffer at least `limit` bytes long. Each positive result is another piece. Check the HTTP status before using the data. A pending result means to try again later. Zero completes the stream. An error can follow successful pieces, so keep downloads in a temporary file until completion.
+
 ## os_http_t
 
 ```c type
@@ -55,7 +63,7 @@ typedef struct {
 - `url`: `https://host[:port]/path?query`, at most 512 bytes, with no spaces or letters beyond ASCII. Write those as `%20` and so on. The host and the port have to be declared, an upper case letter does not matter.
 - `headers`: more lines, each `Name: value\r\n`, or `NULL`. Not `Host`, `Authorization`, `Cookie`, `Connection`, `Keep-Alive`, `Content-Length`, `Transfer-Encoding`, `Accept-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect` or a name that starts with `Proxy-`: the system sets these or leaves them out. Without a `User-Agent` it sends `SumiOS`.
 - `body`, `length`: any bytes. `GET` and `HEAD` have none. The URL, the headers and the body together have at most `OS_REQUEST_MAX` (9216) bytes.
-- `limit`: the longest body you can take, 1 to `OS_RESPONSE_MAX` (20480). A longer one gives `OS_TOO_LARGE` and none of it. To read a large file in parts, send a `Range` header.
+- `limit`: the longest body you can take, 1 to `OS_RESPONSE_MAX` (20480). A longer one gives `OS_TOO_LARGE` and none of it. With `os_http_stream`, this field limits the size of one piece.
 - `flags`: `OS_HTTP_ACCOUNT` (1) adds the header of `auth` in `app.json`, with what the owner typed. The host has to be one that `auth` names. If all fields in the header are optional and empty, it is left out.
 
 The answer needs memory that your app does not use. See [Memory](#memory).
@@ -68,7 +76,7 @@ int os_http_read(void *out, size_t capacity, os_http_meta_t *meta);
 
 Asks for the answer. Call it from `draw` until it is no longer `OS_PENDING`.
 
-**Returns** the number of bytes copied, without a zero at the end, or an error. The answer can be read once. If it is longer than `capacity` the result is `OS_TOO_LARGE` and the answer is lost, so use the `limit` of the request.
+**Returns** the number of bytes copied, without a zero at the end, or an error. For `os_http` you read one answer. For `os_http_stream` keep reading until zero or an error. If it is longer than `capacity` the result is `OS_TOO_LARGE` and the answer is lost, so use the `limit` of the request.
 
 An answer such as 404 or 500 is a result too: look at `meta->status`. `meta` is filled only when the result is 0 or more, and it may be `NULL`.
 

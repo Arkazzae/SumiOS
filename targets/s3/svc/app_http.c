@@ -30,7 +30,7 @@ typedef struct {
     const char *section;
     char method[7];
     bool account;
-    size_t length, limit;
+    size_t length, limit, stream;
     os_http_meta_t meta;
     char *lines, *body, *area; /* in data, after the URL */
     char data[];
@@ -95,20 +95,32 @@ static int ask(request_t *q, svc_http_t *h)
 
 static int body(request_t *q, svc_http_t *h)
 {
-    if (!h->complete && h->length > (int64_t)q->limit)
+    size_t left = q->stream ? q->stream : q->limit;
+    if (!h->complete && h->length > (int64_t)left)
         return OS_TOO_LARGE;
-    for (size_t at = 0;;) {
+    size_t at = 0;
+    for (;;) {
         /* One byte more than wanted tells a longer body from its end. */
         char more;
-        bool full = at == q->limit;
-        int got = svc_http_read(h, full ? &more : q->area + at, full ? 1 : q->limit - at);
+        size_t room = q->limit - at;
+        if (room > left)
+            room = left;
+        int got = svc_http_read(h, room ? q->area + at : &more, room ? room : 1);
         if (got < 0)
             return OS_FAILED_REQUEST;
-        if (!got)
+        if (!got && !q->stream)
             return (int)at;
-        if (full)
+        if (got && !room)
             return OS_TOO_LARGE;
         at += (size_t)got;
+        left -= (size_t)got;
+        if (q->stream && at && (!got || at == q->limit)) {
+            if (!svc_job_part(&q->job, (int)at))
+                return OS_FAILED_REQUEST;
+            at = 0;
+        }
+        if (!got)
+            return 0;
     }
 }
 
@@ -128,7 +140,7 @@ static int fetch(job_t *job)
     return r;
 }
 
-int os_http(const os_http_t *r)
+static int begin(const os_http_t *r, size_t stream)
 {
     size_t size;
     bool official;
@@ -181,8 +193,19 @@ int os_http(const os_http_t *r)
         memcpy(q->body, r->body, r->length);
     q->length = r->length;
     q->limit = r->limit;
+    q->stream = stream;
     q->account = r->flags & OS_HTTP_ACCOUNT;
     return OS_PENDING;
+}
+
+int os_http(const os_http_t *r)
+{
+    return begin(r, 0);
+}
+
+int os_http_stream(const os_http_t *r, size_t max_bytes)
+{
+    return max_bytes && max_bytes <= INT32_MAX ? begin(r, max_bytes) : OS_TOO_LARGE;
 }
 
 int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
@@ -195,6 +218,8 @@ int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
         *meta = ((request_t *)job)->meta;
     if (job && r >= 0) {
         const request_t *q = (const request_t *)job;
+        if (q->stream && r > 0)
+            return r;
         s3_app_account(q->account && q->meta.status == 401 ? S3_APP_ACCOUNT_REFUSED : S3_APP_ACCOUNT_FINE);
     }
     if (job)

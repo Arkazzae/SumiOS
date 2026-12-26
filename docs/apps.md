@@ -75,7 +75,7 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
 ```
 
 - It is a plain file, not the GitHub API, whose limits are low for devices without an account.
-- `versions` come newest first, at most one for each `api`, the number of the app interface it was built for, explained in [versioning.md](versioning.md). The Store selects the latest compatible version.
+- `versions` come newest first. The Store selects the latest compatible version using `api` (the [app interface](versioning.md)) and `needs`.
 - `needs` is the minimum number of SDK service slots required by the app. The publisher reads it from the package header. A device checks both `api` and `needs` before downloading and again before installation. If an older index omits `needs`, the package header still decides.
 - `file` is relative to `sumios.json`, or a full `https` address for packages kept somewhere else.
 - `group` is `none`, `games` or `emulators`. `names` may be empty, and `summary` has at most 127 bytes.
@@ -90,7 +90,7 @@ The packages of the official apps are in `store/`, one file for each version, an
 
 - A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. A window in the Portal is made with it, as `store/<id>/<version>.portal`, and never made again either. An app that wants such a change gets it with a higher version. Publishing and `--check` refuse a file in `store/` whose checksum is not the one in the index.
 - The C files and headers, the texts, `app.json` without its version and the icon are the app's sources. If they differ from what the newest published version was made from, the version has to be higher. Tests and pictures do not count.
-- When a new version is built for the same interface, the older one leaves `store/` and the index. One built for an older interface stays, for devices that do not have the new one.
+- An older version leaves the index and `store/` when a newer version with the same `api` runs with the same or fewer SDK services. A package that still serves older firmware stays available.
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
 
 For [dev builds](../apps/README.md#testing-the-store-on-dev), push the app sources to `dev`. GitHub Actions detects changed package inputs, advances unchanged version numbers, builds the affected packages and signs a separate list. The packages and signed index land together in a bot commit. Refresh the Store after the workflow finishes. A push that changes only tests or documentation leaves the app versions alone.

@@ -185,6 +185,23 @@ int svc_job_start(job_run_t *run, size_t size, uint32_t limit, job_t **out)
     return 0;
 }
 
+static bool received(void *job)
+{
+    return detached(job) || !one.done;
+}
+
+bool svc_job_part(job_t *job, int size)
+{
+    if (interrupted() || one.job != job)
+        return false;
+    job->result = size;
+    one.done = true;
+    keyboard_wake();
+    bool ok = s3_fiber_park(received, job, svc_job_deadline() - s3_fiber_now());
+    one.done = false;
+    return ok && !interrupted();
+}
+
 int svc_job_read(job_run_t *run, void *out, size_t capacity, job_t **job)
 {
     tidy();
@@ -199,6 +216,7 @@ int svc_job_read(job_run_t *run, void *out, size_t capacity, job_t **job)
     if (!out || (size_t)j->result > capacity)
         return OS_TOO_LARGE;
     memcpy(out, j->answer, (size_t)j->result);
+    one.done = false; /* A streaming worker can refill the same space now. */
     return j->result;
 }
 

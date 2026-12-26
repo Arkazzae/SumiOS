@@ -2,9 +2,22 @@
 
 [Instrukcja po polsku](../../docs/pl/apps.md#apki-które-dostajesz)
 
-Make a small offline map on your computer. Copy one BMP into `/maps/` on the microSD card. Open **Map**, select the file and press `Enter`. Press `R` on the file list to look again.
+### Download a city on the Cardputer
 
-### Choose an area
+Map 1.2 needs firmware with streaming HTTPS. Older dev firmware can still use Map 1.1 and BMP files.
+
+1. Insert a writable microSD card, connect to Wi-Fi and open **Map**.
+2. Press `D`, type a place name and press `Enter`. The app sends the search to [Open-Meteo](https://open-meteo.com/en/docs/geocoding-api) (GeoNames data).
+3. Check the country and region. Select a match with the arrows and press `Enter` to download. `Esc` cancels.
+4. Press `Enter` to open the saved map. Later, choose it from the list even without Wi-Fi. Press `R` to refresh the list.
+
+The app downloads four adjacent zoom 13 vector tiles around the selected location from [OpenFreeMap](https://openfreemap.org/). The area varies with latitude, about 6.3 × 6.3 km in Kraków. It covers the central area and can leave out suburbs. There is no GPS or route planning. The app keeps roads, paths, water, green areas and selected labels. Data © [OpenMapTiles](https://openmaptiles.org/) and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+Downloads go to `/maps/<place>.smap`. A duplicate gets a numbered suffix. Only a completed download appears in the list. Allow space for the map and one temporary tile (up to 1 MiB per tile, up to 8 MiB for the saved map). The list holds 32 maps including BMPs.
+
+### Optional BMP export on a computer
+
+Copy your BMP into `/maps/` on the microSD card and open it from the same list.
 
 With [uv](https://docs.astral.sh/uv/) installed, run either command at the root of the repository. The script declares Pillow as a dependency. With Python 3.9+ and Pillow 10+ already installed, you can replace `uv run` with `python3`.
 

@@ -26,6 +26,9 @@ int svc_job_start(job_run_t *run, size_t size, uint32_t limit, job_t **out);
  * returns its size, an error, or OS_PENDING. Unless it is pending or of
  * another kind the caller then ends it with svc_job_finish. */
 int svc_job_read(job_run_t *run, void *out, size_t capacity, job_t **job);
+/* On the worker, lend one part of the answer until svc_job_read copies it.
+ * The caller continues reading until a final zero or error. */
+bool svc_job_part(job_t *job, int size);
 /* Forget the job and end its worker now, which clears the lease. */
 void svc_job_finish(void);
 /* On the worker: when the job's time is over, on fiber time. */

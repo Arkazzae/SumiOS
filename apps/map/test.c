@@ -67,6 +67,127 @@ static void geo_map(void)
     }
 }
 
+/* A single diagonal street per tile. The feature's geometry is MoveTo(0,0),
+ * LineTo(4096,4096) with zigzag-encoded deltas. */
+static const uint8_t tile[] = {
+    26, 35, 10, 14, 't','r','a','n','s','p','o','r','t','a','t','i','o','n',
+    18, 12, 24, 2, 34, 8, 9, 0, 0, 10, 128, 64, 128, 64, 40, 128, 32, 120, 2,
+};
+#define PLANET "https://tiles.openfreemap.org/planet"
+
+static void choose(void)
+{
+    stage_open(&app_map);
+    stage_press('d', 0);
+    CHECK(stage_typing());
+    stage_type("Łódź\n");
+    CHECK(!stage_typing());
+    const os_http_t *req = stage_http_sent(NULL);
+    CHECK(req && strstr(req->url, "name=%C5%81%C3%B3d%C5%BA&count=4&language=pl"));
+    stage_http_text(200, "application/json",
+                    "{\"results\":[{\"name\":\"Łódź\",\"latitude\":51.76,\"longitude\":19.45,"
+                    "\"country_code\":\"PL\",\"admin1\":\"Łódzkie\"},"
+                    "{\"name\":\"Łódź\",\"latitude\":0,\"longitude\":0,\"country_code\":\"XX\"}]}");
+    stage_wait(100);
+    stage_press(OS_KEY_DOWN, 0);
+    CHECK(stage_picture("choose-city"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
+}
+
+static void start_download(void)
+{
+    choose();
+    stage_http_text(200, "application/json",
+                    "{\"tiles\":[\"" PLANET "/20261220_080001_pt/{z}/{x}/{y}.pbf\"]}");
+    stage_wait(150);
+    CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET "/20261220_080001_pt/13/4095/4095.pbf"));
+}
+
+static void clean_card(void)
+{
+    int at = 0;
+    bool folder;
+    size_t size;
+    const void *data;
+    const char *path;
+    while ((path = stage_card_next(&at, &folder, &data, &size)))
+        CHECK(!strstr(path, ".part") && !strstr(path, ".tile"));
+}
+
+static void wifi_maps(void)
+{
+    static const char section[] = "hgeocoding-api.open-meteo.com\0htiles.openfreemap.org\0";
+    stage_forget();
+    stage_language("pl");
+    stage_declares(section, sizeof section);
+    stage_services(true);
+    stage_card_in(false);
+    stage_open(&app_map);
+    stage_press('d', 0);
+    CHECK(!stage_typing() && !stage_http_sent(NULL));
+    stage_card_in(true);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_typing());
+    stage_close();
+
+    choose();
+    stage_http_text(200, "application/json",
+                    "{\"tiles\":[\"" PLANET "/../elsewhere/{z}/{x}/{y}.pbf\"]}");
+    stage_wait(150);
+    CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
+    clean_card();
+    stage_close();
+
+    for (int i = 0; i < 4; i++) {
+        start_download();
+        if (i == 0)
+            stage_press(OS_KEY_ESC, 0);
+        else if (i == 1)
+            stage_close();
+        else {
+            stage_http(200, "application/octet-stream", tile, i == 2 ? (int)sizeof tile - 1 : OS_FAILED_REQUEST);
+            stage_wait(200);
+        }
+        clean_card();
+        size_t size;
+        CHECK(!stage_file_bytes("/maps/Łódź.smap", &size));
+        stage_close();
+    }
+
+    /* A completed download gets a unique name. Reopening from the list
+     * with networking disabled shows exactly the same map. */
+    stage_file("/maps/Łódź.smap", "keep");
+    start_download();
+    for (int i = 0; i < 4; i++) {
+        char suffix[40];
+        snprintf(suffix, sizeof suffix, "/13/%d/%d.pbf", 4095 + i % 2, 4095 + i / 2);
+        CHECK(strstr(stage_http_sent(NULL)->url, suffix));
+        stage_http(200, "application/octet-stream", tile, sizeof tile);
+        stage_wait(200);
+    }
+    clean_card();
+    CHECK(stage_picture("downloaded"));
+    size_t size;
+    const void *file = stage_file_bytes("/maps/Łódź-2.smap", &size);
+    CHECK(file && size == 12 + 4 * 10 + 2 && !memcmp(file, "SMV1", 4));
+    file = stage_file_bytes("/maps/Łódź.smap", &size);
+    CHECK(file && size == 4 && !memcmp(file, "keep", 4));
+    stage_services(false);
+    stage_agrees(false);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    CHECK(stage_picture("offline"));
+    stage_close();
+    stage_open(&app_map);
+    for (int i = 0; i < 3; i++)
+        stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    CHECK(stage_picture("offline"));
+    stage_close();
+}
+
 int main(void)
 {
     for (int y = 0; y < H; y++)
@@ -101,5 +222,6 @@ int main(void)
     CHECK(stage_picture("invalid"));
     stage_close();
     geo_map();
+    wifi_maps();
     TEST_END();
 }

@@ -37,6 +37,12 @@ int os_http(const os_http_t *request)
     return OS_OFFLINE;
 }
 
+int os_http_stream(const os_http_t *request, size_t max_bytes)
+{
+    (void)max_bytes;
+    return os_http(request);
+}
+
 int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
 {
     (void)out;

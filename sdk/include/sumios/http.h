@@ -34,6 +34,11 @@ int os_http(const os_http_t *request);
 /* OS_PENDING, an error, or the number of bytes copied, without a terminator. Reading a result
  * consumes it. A status such as 404 is a result. `meta` may be NULL and is filled with a result. */
 int os_http_read(void *out, size_t capacity, os_http_meta_t *meta);
+/* As os_http, but limit bounds ONE piece. os_http_read gives successive
+ * pieces, OS_PENDING between them, then zero at the end or an error. Only
+ * publish a file after zero. max_bytes bounds the whole response. */
+int os_http_stream(const os_http_t *request, size_t max_bytes);
+
 /* A field of the app's account as text. False when it is empty, unknown or a secret, before the
  * owner has agreed, or when it does not fit. `out` is then "". Reads the card, so not in draw(). */
 bool os_account(const char *field, char *out, size_t capacity);
