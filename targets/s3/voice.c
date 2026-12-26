@@ -260,11 +260,17 @@ static int record(uint32_t now)
     if (!memo.began)
         memo.last = now;
     memo.began = true;
-    const int16_t *samples;
-    int slot = s3_rx_take(&samples);
-    if (slot < 0 || (!slot && now - memo.last > 60))
-        return input_failure();
-    if (slot) {
+    /* Catch up after a package draw without holding the scheduler through
+     * multiple SD writes in the built-in recorder. */
+    unsigned limit = s3_pcm_input() ? S3_BUFFERS : 1;
+    int slot;
+    do {
+        const int16_t *samples;
+        slot = s3_rx_take(&samples);
+        if (slot < 0 || (!slot && now - memo.last > 60))
+            return input_failure();
+        if (!slot)
+            break;
         memo.last = now;
         if (memo.next == WAKE) {
             if (memo.skip) {
@@ -287,7 +293,7 @@ static int record(uint32_t now)
             }
         }
         s3_rx_release();
-    }
+    } while (--limit);
     if (memo.next < WAKE && now - memo.wrote >= memo.wait) {
         unsigned n = memo.next++;
         const es8311_write_t *op = n < ES_CHARGE_COUNT ? &es8311_charge[n]

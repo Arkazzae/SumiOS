@@ -104,8 +104,14 @@ size_t os_record(int16_t *samples, size_t count)
 
 bool os_replay(const int16_t *samples, size_t count)
 {
-    if (pcm.mode != OS_SPEAKER || !samples || count > CHUNK || count > QUEUE - pcm.count ||
-        s3_pcm_wait())
+    if (pcm.mode != OS_SPEAKER || !samples || count > CHUNK || s3_pcm_wait())
+        return false;
+#ifdef S3_CARD
+    /* Even a full queue needs service while the codec is warming up. */
+    if (count)
+        s3_speaker_feed();
+#endif
+    if (count > QUEUE - pcm.count)
         return false;
     unsigned end = (pcm.first + pcm.count) % QUEUE;
     size_t tail = count < QUEUE - end ? count : QUEUE - end;

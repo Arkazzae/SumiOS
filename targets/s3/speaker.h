@@ -5,6 +5,10 @@
 
 enum { S3_SILENT = -1, S3_SPEAKER_ERROR = -2 };
 bool s3_speaker_pending(void);
+#ifdef S3_CARD
+/* Service the TX ring between emulated frames on the foreground task. */
+void s3_speaker_feed(void);
+#endif
 /* Return the number of milliseconds until the next turn or a status above. */
 int s3_speaker_step(uint32_t now, unsigned volume);
 /* On every pass of the main loop. When the screen has been dark for a while without a sound, the

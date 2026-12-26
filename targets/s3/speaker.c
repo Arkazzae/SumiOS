@@ -26,7 +26,7 @@ enum { QUIET = 1000, NOTES_QUIET = 60000, DARK = 30000 };
 static struct {
     unsigned stage, next, level;
     uint32_t wrote, delay, retired, last_sound, dark_from;
-    bool failed, rested, down; /* `down`: power down at the next turn. */
+    bool failed, rested, refilled, down; /* `down`: power down at the next turn. */
 } speaker;
 
 static bool have_audio(void)
@@ -71,6 +71,29 @@ static bool fill(int16_t *samples)
     s3_effect_fill(samples, S3_FRAMES);
     return false;
 }
+
+#ifdef S3_CARD
+/* One draw can emulate two frames, then wait for the display. Between
+ * frames the app hands us PCM on this same core. Give DMA every free
+ * block now. Leave codec writes and fault handling to the sound task. */
+void s3_speaker_feed(void)
+{
+    if (speaker.stage != WAKING && speaker.stage != PLAYING)
+        return;
+    for (unsigned i = 0; i < S3_BUFFERS; ++i) {
+        int16_t *samples;
+        if (s3_tx_take(&samples) <= 0)
+            break;
+        if (speaker.stage == WAKING) {
+            memset(samples, 0, S3_FRAMES * sizeof *samples);
+            s3_tx_publish(true);
+        } else {
+            s3_tx_publish(fill(samples));
+        }
+        speaker.refilled = true;
+    }
+}
+#endif
 
 static void forget(void)
 {
@@ -159,6 +182,10 @@ int s3_speaker_step(uint32_t now, unsigned volume)
         forget();
 #ifdef S3_CARD
     s3_notes_step();
+    if (speaker.refilled) {
+        speaker.refilled = false;
+        speaker.retired = speaker.last_sound = now;
+    }
 #endif
     if (speaker.stage == IDLE) {
         if (!s3_speaker_pending())
@@ -179,8 +206,12 @@ int s3_speaker_step(uint32_t now, unsigned volume)
         speaker.failed = false;
     }
 
-    /* A picture takes the time of several blocks, and the next may follow at once. So a turn
-     * fills all that is free with notes. Other sound is made a block a turn. */
+    /* An app can draw for several block times in a row. Refill all available
+     * slots for its PCM or notes, bounded to one DMA ring per turn. */
+    bool pcm = false;
+#ifdef S3_CARD
+    pcm = s3_pcm_active();
+#endif
     int slot;
     bool notes;
     unsigned filled = 0;
@@ -207,7 +238,7 @@ int s3_speaker_step(uint32_t now, unsigned volume)
             }
             s3_tx_publish(notes);
         }
-    } while (notes && ++filled < S3_BUFFERS);
+    } while (slot > 0 && (notes || pcm) && ++filled < S3_BUFFERS);
 
     if (now - speaker.wrote < speaker.delay)
         return slot > 0 ? 0 : 1;

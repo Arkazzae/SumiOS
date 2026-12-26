@@ -435,10 +435,13 @@ app. Closing an app releases its audio device.
 
 The service averages groups of four input samples and repeats each
 output sample four times. It accepts up to 512 samples per call.
-The microphone and DAC share a DMA ring. The scheduler waits for the
-previous playback chunk to enter that ring before drawing the next one.
-Only Recorder can request output. The [SDK](../../sdk/include/sumios/devices.h)
-and the built-in voice notes use different sample rates and file paths.
+The microphone and DAC share a DMA ring. One block lasts about 5.8 ms,
+so several blocks can finish while the app draws a single frame. Each
+turn of the foreground audio task processes the available blocks, up to
+one full ring. Recorder waits for the previous playback chunk to enter
+that ring before the next draw. Game Boy and NES also refill free DMA
+blocks between emulated frames in a single draw. The [SDK](../../sdk/include/sumios/devices.h) and the
+built-in voice notes use different sample rates and file paths.
 
 ### Local playback
 

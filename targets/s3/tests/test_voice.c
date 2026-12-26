@@ -665,12 +665,54 @@ static void notes(void)
     owner = "player";
 }
 
+/* A foreground frame can occupy several DMA blocks. During a long draw
+ * the emulators can submit PCM twice before the scheduler runs again. */
+static void busy_frames(const char *app, bool input, bool game)
+{
+    enum { SAMPLES = 3 * S3_FRAMES / 4 };
+    int16_t block[SAMPLES];
+    memset(block, 1, sizeof block);
+    setup(true);
+    s3_voice_close();
+    owner = app;
+    CHECK(os_voice(input ? OS_MICROPHONE : OS_SPEAKER));
+    if (!input)
+        CHECK(os_replay(block, SAMPLES));
+    s3_voice_step(now, 5);
+    unsigned samples = 0;
+    for (unsigned frame = 0; frame < 120 && s3_pcm_active(); ++frame) {
+        for (unsigned j = 0; j < (game ? 6u : 3u); ++j) {
+            if (input)
+                capture();
+            else
+                retire();
+        }
+        now += game ? 35 : 18;
+        if (!game || frame % 2)
+            s3_voice_step(now, 5);
+        if (input)
+            samples += os_record(block, SAMPLES);
+        else if (!s3_pcm_wait())
+            os_replay(block, SAMPLES);
+    }
+    CHECK(s3_pcm_active());
+    CHECK(input ? samples > 10000 : audio_model.audible > 200);
+    s3_pcm_close();
+    audio_model.period = 3;
+    drain();
+    owner = "player";
+}
+
 int main(void)
 {
     run(false);
     run(true);
     faults();
     package_audio();
+    busy_frames("recorder", false, false);
+    busy_frames("recorder", true, false);
+    busy_frames("gameboy", false, true);
+    busy_frames("nes", false, true);
     notes();
     music(false);
     music(true);
