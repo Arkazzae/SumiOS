@@ -856,6 +856,16 @@ static void store_catalogue(int locale)
         {"nami", {"Nami", "Nami", "Nami"}, 21},
         {"nes", {"NES", "NES", "NES"}, 69},
     };
+    static const char *const chat[] = {
+        "Ask your own AI provider and keep conversations on the card",
+        "Rozmawiaj z wybranym AI i zapisuj czaty na karcie.",
+        "Разговоры с выбранным ИИ, чаты хранятся на карте.",
+    };
+    static const char *const docker[] = {
+        "Inspect containers and logs and control their state",
+        "Przeglądaj logi, uruchamiaj i zatrzymuj kontenery.",
+        "Просмотр журналов, запуск и остановка контейнеров.",
+    };
     static const char *const description[] = {
         "Stations from the internet on a dial of covers",
         "Wybieraj stacje internetowe, przeglądając okładki.",
@@ -876,14 +886,22 @@ static void store_catalogue(int locale)
         strcpy(a->name, catalog[i].names[locale]);
         strcpy(a->id, catalog[i].id);
         strcpy(a->version, "1.3.0");
-        strcpy(a->summary, description[locale]);
+        if (i == 0)
+            strcpy(a->summary, chat[locale]);
+        if (i == 1)
+            strcpy(a->summary, docker[locale]);
+        if (i == 5)
+            strcpy(a->summary, description[locale]);
     }
-    link.store = (link_store_t){.apps = offers, .total = 39, .count = COUNT, .token = 17};
+    link.store = (link_store_t){.apps = offers, .total = 40, .count = COUNT, .token = 17};
     store_says(&sh, LINK_STORE_READY);
     moment("store-catalogue", &sh);
     if (locale == 1) {
-        times(&sh, OS_KEY_DOWN, 3);
-        show("store-scroll-pl", &sh, walk + 95 * MS);
+        press(&sh, OS_KEY_RIGHT, 0);
+        moment("store-docker", &sh);
+        times(&sh, OS_KEY_RIGHT, 3);
+        show("store-scroll-pl", &sh, walk + 120 * MS);
+        moment("store-gameboy", &sh);
         type(&sh, "xyz");
         moment("store-no-results", &sh);
         press(&sh, OS_KEY_ESC, 0);
@@ -893,11 +911,22 @@ static void store_catalogue(int locale)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(sh.store_app, 5);
     moment("store-radio", &sh);
+    if (locale == 1) {
+        press(&sh, OS_KEY_ESC, 0);
+        press(&sh, OS_KEY_ESC, 0);
+        moment("store-feature-radio", &sh);
+    }
     if (locale == 2) {
         press(&sh, OS_KEY_ENTER, 0);
         link.store.done = 102400;
         store_says(&sh, LINK_STORE_DOWNLOADING);
         moment("store-downloading", &sh);
+        offers[5].state = LINK_APP_INSTALLED;
+        strcpy(offers[5].have, offers[5].version);
+        store_says(&sh, LINK_STORE_DONE);
+        press(&sh, OS_KEY_ESC, 0);
+        press(&sh, OS_KEY_ESC, 0);
+        moment("store-on-device", &sh);
     }
     link.store = (link_store_t){0};
 }
@@ -945,12 +974,15 @@ static void store(void)
     st->count = OFFERED;
     shell_status(&sh, 78, 3);
     store_says(&sh, LINK_STORE_READY);
-    moment("store-list", &sh);
-    times(&sh, OS_KEY_DOWN, 9);
-    moment("store-list-middle", &sh);
+    moment("store-updates", &sh);
+    for (int i = 0; i < OFFERED; i++)
+        if (i != PAINT)
+            shop[i].summary[0] = 0;
+    times(&sh, OS_KEY_RIGHT, 9);
+    moment("store-on-device", &sh);
 
     /* Paint in each of its states. */
-    times(&sh, OS_KEY_UP, 2);
+    times(&sh, OS_KEY_LEFT, 2);
     press(&sh, OS_KEY_ENTER, 0);
     moment("store-install", &sh);
     shop[PAINT].card = true;
@@ -993,7 +1025,7 @@ static void store(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(asks(&sh, &r), LINK_STORE_LOOK);
     store_says(&sh, LINK_STORE_READY);
-    times(&sh, OS_KEY_DOWN, 7);
+    times(&sh, OS_KEY_RIGHT, 7);
     static const struct {
         uint8_t why;
         const char *name;
@@ -1085,7 +1117,7 @@ static void store(void)
     }
 
     /* All updates, one after the other. */
-    times(&sh, OS_KEY_UP, 7);
+    times(&sh, OS_KEY_LEFT, 7);
     press(&sh, OS_KEY_ENTER, 0);
     int first = strcmp(language, "pl") ? CLOCK : NOTES;
     CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == first);

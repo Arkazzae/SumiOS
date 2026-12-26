@@ -17,18 +17,18 @@ static int text(gfx_surface_t *s, int x, int y, const char *t, int width, const 
 
 /* Artwork is part of the listing. Packages without a picture use the supplied vector icon. */
 static void tile(gfx_surface_t *s, gfx_scene_t *scene, const char *id, const gfx_icon_t *icon,
-                 int x, int y, int size, bool on)
+                 int x, int y, int size, unsigned background)
 {
     const gfx_sprite_image_t *image = ui_tile_art(id);
     if (image && scene && scene->sprite_count < GFX_SPRITES) {
         gfx_rect(s, x - size / 2, y - size / 2, size, size, level(0));
         scene->sprites[scene->sprite_count++] =
             (gfx_sprite_t){image, x - size / 2, y - size / 2,
-                           gfx_grey(on ? UI_FOCUS : UI_BACKGROUND), size};
+                           gfx_grey(background), size};
         return;
     }
     box(s, GFX_FX(x - size / 2), GFX_FX(y - size / 2), GFX_FX(size), GFX_FX(size),
-        GFX_FX(size) / 4, on ? UI_BACKGROUND : UI_CARD);
+        GFX_FX(size) / 4, background ? UI_BACKGROUND : UI_CARD);
     gfx_icon(s, icon ? icon : &gfx_icon_store, GFX_FX(x), GFX_FX(y), GFX_FX(size) * 3 / 5,
              level(UI_FOCUS));
 }
@@ -37,7 +37,7 @@ static void row(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_row_t *r, i
 {
     if (on)
         box(s, GFX_FX(4), GFX_FX(cy - 17), GFX_FX(228), GFX_FX(34), GFX_FX(10), UI_FOCUS);
-    tile(s, scene, r->id, r->icon, 24, cy, on ? 28 : 26, on);
+    tile(s, scene, r->id, r->icon, 24, cy, on ? 28 : 26, on ? UI_FOCUS : UI_BACKGROUND);
     unsigned ink = on ? UI_BACKGROUND : UI_FOCUS;
     unsigned quiet = on ? UI_ON_FOCUS_SECONDARY : UI_STATUS;
     int right = 222;
@@ -55,44 +55,145 @@ static void row(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_row_t *r, i
     text(s, 45, cy + 5, r->name, space, font, ink, GFX_LEFT);
 }
 
-/* Indicate the available page keys around the page number. */
-static void chevron(gfx_surface_t *s, int tip, int step)
+/* The selected app has the whole upper part of the screen. The left stays dark
+ * behind the copy, the right carries the artwork in its own colour. */
+static const gfx_backdrop_t skies[] = {
+    [UI_STORE_LAGOON] = {.rgb = {
+        {{5, 23, 35}, {6, 33, 54}, {6, 45, 70}, {0, 62, 90}, {0, 36, 68}},
+        {{7, 26, 42}, {9, 43, 62}, {9, 74, 103}, {23, 179, 179}, {35, 229, 174}},
+        {{1, 5, 11}, {1, 7, 20}, {0, 20, 45}, {14, 54, 105}, {25, 117, 139}}}},
+    [UI_STORE_SUNSET] = {.rgb = {
+        {{41, 12, 36}, {65, 17, 47}, {92, 24, 58}, {107, 31, 69}, {112, 33, 55}},
+        {{45, 15, 42}, {74, 24, 56}, {146, 44, 75}, {254, 117, 74}, {255, 201, 93}},
+        {{13, 6, 28}, {27, 16, 40}, {67, 25, 54}, {168, 37, 65}, {237, 61, 43}}}},
+    [UI_STORE_ORBIT] = {.rgb = {
+        {{14, 10, 40}, {24, 14, 53}, {39, 23, 68}, {51, 30, 101}, {39, 19, 84}},
+        {{22, 14, 57}, {43, 24, 87}, {67, 45, 155}, {146, 83, 255}, {221, 100, 220}},
+        {{5, 7, 24}, {12, 14, 42}, {37, 17, 90}, {88, 31, 169}, {182, 59, 152}}}},
+    [UI_STORE_OCEAN] = {.rgb = {
+        {{6, 16, 43}, {5, 27, 53}, {5, 34, 79}, {0, 48, 96}, {3, 37, 87}},
+        {{7, 22, 47}, {10, 40, 82}, {15, 69, 142}, {39, 151, 231}, {48, 213, 252}},
+        {{3, 4, 17}, {4, 9, 32}, {0, 21, 75}, {20, 59, 163}, {14, 113, 227}}}},
+};
+
+/* Short equalizer bars below the sound apps and glints around the game art. */
+static void accents(gfx_surface_t *s, const char *id)
 {
-    for (int i = 0; i <= 3; ++i) {
-        gfx_rect(s, tip + step * i, 13 - i, 2, 1, level(UI_STATUS));
-        if (i)
-            gfx_rect(s, tip + step * i, 13 + i, 2, 1, level(UI_STATUS));
+    if (!strcmp(id, "radio") || !strcmp(id, "music") || !strcmp(id, "synth") ||
+        !strcmp(id, "spectrum") || !strcmp(id, "nami") || !strcmp(id, "recorder")) {
+        static const uint8_t heights[] = {
+            4, 8, 12, 6, 9, 15, 11, 6, 8, 4, 7, 9, 5, 6, 10, 7, 14, 11, 18, 8, 6, 12,
+        };
+        for (size_t i = 0; i < sizeof heights; i++)
+            gfx_rect(s, 154 + 4 * (int)i, 94 - heights[i], 2, heights[i], level(4));
+    } else if (!strcmp(id, "gameboy") || !strcmp(id, "nes") || !strcmp(id, "p8") ||
+               !strcmp(id, "chat")) {
+        static const uint8_t glints[][3] = {
+            {161, 30, 2}, {173, 23, 1}, {226, 44, 2}, {215, 26, 1},
+            {163, 72, 1}, {181, 82, 2}, {230, 68, 1},
+        };
+        for (size_t i = 0; i < sizeof glints / sizeof *glints; i++) {
+            int x = glints[i][0], y = glints[i][1], r = glints[i][2];
+            gfx_rect(s, x - r, y, 2 * r + 1, 1, level(9));
+            gfx_rect(s, x, y - r, 1, 2 * r + 1, level(9));
+        }
     }
+}
+
+static void artwork(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t *v)
+{
+    _Static_assert(UI_STORE_TILES + 1 <= GFX_SPRITES, "shelf and featured app");
+    static const uint16_t black[GFX_W];
+    static const gfx_picture_t base = {{black, GFX_W, 41, 0}, 0, 94, 0, 0};
+    scene->backdrop = &skies[v->theme];
+    scene->pictures = &base;
+    scene->picture_count = 1;
+    const gfx_sprite_image_t *image = ui_tile_art(v->id);
+    if (image) {
+        accents(s, v->id);
+        scene->sprites[scene->sprite_count++] = (gfx_sprite_t){image, 167, 25, 0, GFX_SPRITE_SIDE};
+    } else
+        gfx_icon(s, v->icon ? v->icon : &gfx_icon_store, GFX_FX(195), GFX_FX(53), GFX_FX(44),
+                 level(UI_FOCUS));
+}
+
+static void shelf_tiles(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t *v)
+{
+    for (int i = 0; i < UI_STORE_TILES && v->tiles[i].id; i++) {
+        int x = 24 + 48 * i - ((48 * v->offset + UI_ONE / 2) >> 16);
+        int distance = UI_FRAC(i) - v->focus;
+        int focus = max(0, UI_ONE - max(distance, -distance));
+        int size = 26 + 2 * ((3 * focus + UI_ONE / 2) / UI_ONE);
+        /* The two end positions shrink out of view as the next tile comes in. */
+        size = min(size, 2 * min(x, GFX_W - x));
+        if (size < 4)
+            continue;
+        unsigned bg = (focus * UI_FOCUS + UI_ONE / 2) / UI_ONE;
+        if (bg)
+            box(s, GFX_FX(x - 18), GFX_FX(96), GFX_FX(36), GFX_FX(36), GFX_FX(9), bg);
+        tile(s, scene, v->tiles[i].id, v->tiles[i].icon, x, 114, size, bg);
+    }
+}
+
+/* Two lines under the app name. */
+static void caption(gfx_surface_t *s, const char *t)
+{
+    const gfx_font_t *font = &gfx_font_inter_12_500;
+    gfx_style_t style = ui_style(font, UI_FOCUS, GFX_LEFT);
+    size_t n = strlen(t), fit = gfx_text_fit(font, t, n, 0, 150);
+    if (fit == n) {
+        gfx_text(s, 11, 58, t, n, &style);
+        return;
+    }
+    size_t k = fit;
+    while (k && t[k] != ' ')
+        k--;
+    fit = k ? k : fit;
+    gfx_text(s, 11, 53, t, fit, &style);
+    while (fit < n && t[fit] == ' ')
+        fit++;
+    gfx_text_ellipsis(s, 11, 66, t + fit, n - fit, 150, &style);
+}
+
+void ui_store_shelf(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t *v)
+{
+    artwork(s, scene, v);
+    ui_status(s, &v->status);
+    int x = 11 + text(s, 11, 17, v->title, 76, UI_FONT_STATUS, UI_FOCUS, GFX_LEFT);
+    gfx_icon(s, &gfx_icon_search, GFX_FX(x + 17), GFX_FX(12), GFX_FX(11), level(UI_ROW_ICON));
+    text(s, x + 27, 17, v->search, 56, UI_FONT_STATUS, UI_ROW_ICON, GFX_LEFT);
+    int w = text(s, 170, 17, v->pages, 32, UI_FONT_STATUS, UI_FOCUS, GFX_RIGHT);
+    if (w) {
+        for (int i = 0; i <= 3; i++) {
+            if (v->previous)
+                gfx_rect(s, 177 - i, 6 + i, 2 * i + 1, 1, level(UI_FOCUS));
+            if (v->next)
+                gfx_rect(s, 177 - i, 17 - i, 2 * i + 1, 1, level(UI_FOCUS));
+        }
+    }
+    const gfx_font_t *font = gfx_text_width(UI_FONT_TITLE, v->name, strlen(v->name), 0) <= 152
+                                 ? UI_FONT_TITLE
+                                 : UI_FONT_VALUE_STRONG;
+    text(s, 10, 38, v->name, 154, font, UI_FOCUS, GFX_LEFT);
+    caption(s, v->summary);
+    int width = min(156, gfx_text_width(UI_FONT_STATUS, v->action, strlen(v->action), 0) + 22);
+    box(s, GFX_FX(10), GFX_FX(72), GFX_FX(width), GFX_FX(19), GFX_FX(9), UI_FOCUS);
+    text(s, 10 + width / 2, 86, v->action, width - 12, UI_FONT_STATUS, UI_BACKGROUND, GFX_CENTER);
+    text(s, 18 + width, 86, v->value, 164 - width, UI_FONT_STATUS, UI_FOCUS, GFX_LEFT);
+    shelf_tiles(s, scene, v);
 }
 
 void ui_store_list(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_list_t *l)
 {
     ui_status(s, &l->status);
-    int x = 12;
-    if (l->title) {
-        bool wide = gfx_text_width(UI_FONT_TITLE, l->title, strlen(l->title), 0) > 68;
-        x += text(s, x, 20, l->title, 90, wide ? UI_FONT_ROW_FOCUS : UI_FONT_TITLE, UI_FOCUS, GFX_LEFT)
-             + (wide ? 8 : 12);
-    }
-    int right = l->next ? 174 : 182;
-    int w = text(s, right, 18, l->position, 55, UI_FONT_STATUS, UI_STATUS, GFX_RIGHT);
-    if (l->next)
-        chevron(s, 181, -1);
-    if (l->previous)
-        chevron(s, right - w - 9, 1);
-    unsigned ink = l->title ? UI_SECONDARY : UI_FOCUS;
-    gfx_icon(s, &gfx_icon_search, GFX_FX(x + 6), GFX_FX(13), GFX_FX(13), level(ink));
-    int width = right - w - x - 21 - (l->previous ? 9 : 0);
-    const char *query = l->search;
-    if (!l->title) {
-        const char *end = query + strlen(query);
-        while (query < end && gfx_text_width(UI_FONT_ROW_FOCUS, query, end - query, 0) > width - 5)
-            gfx_utf8(&query, end);
-    }
-    int used = text(s, x + 17, 18, query, width, l->title ? UI_FONT_STATUS : UI_FONT_ROW_FOCUS,
-                    ink, GFX_LEFT);
-    if (!l->title)
-        gfx_rect(s, x + 19 + used, 6, 2, 15, level(UI_FOCUS));
+    int w = text(s, 182, 18, l->position, 55, UI_FONT_STATUS, UI_STATUS, GFX_RIGHT);
+    gfx_icon(s, &gfx_icon_search, GFX_FX(18), GFX_FX(13), GFX_FX(13), level(UI_FOCUS));
+    int width = 149 - w;
+    const char *query = l->search, *end = query + strlen(query);
+    while (query < end && gfx_text_width(UI_FONT_ROW_FOCUS, query, end - query, 0) > width - 5)
+        gfx_utf8(&query, end);
+    int used = text(s, 29, 18, query, width, UI_FONT_ROW_FOCUS, UI_FOCUS, GFX_LEFT);
+    gfx_rect(s, 31 + used, 6, 2, 15, level(UI_FOCUS));
     if (!l->total) {
         text(s, 120, 80, l->empty, 220, UI_FONT_ROW, UI_STATUS, GFX_CENTER);
         return;
@@ -118,7 +219,7 @@ static void head(gfx_surface_t *s, gfx_scene_t *scene, const ui_status_t *status
                  const gfx_icon_t *icon, const char *name, const char *line)
 {
     ui_status(s, status);
-    tile(s, scene, id, icon, 31, 44, 42, false);
+    tile(s, scene, id, icon, 31, 44, 42, UI_BACKGROUND);
     const gfx_font_t *font = gfx_text_width(UI_FONT_TITLE, name, strlen(name), 0) <= 170
                                  ? UI_FONT_TITLE
                                  : UI_FONT_ROW_FOCUS;
@@ -190,7 +291,7 @@ void ui_store_note(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_note_t *
     if (n->icon)
         gfx_icon(s, n->icon, GFX_FX(120), GFX_FX(49), GFX_FX(33), level(UI_FOCUS));
     else
-        tile(s, scene, "@store", &gfx_icon_store, 120, 51, 42, false);
+        tile(s, scene, "@store", &gfx_icon_store, 120, 51, 42, UI_BACKGROUND);
     text(s, 120, 91, n->line, 224, UI_FONT_ROW_FOCUS, UI_FOCUS, GFX_CENTER);
     if (n->action)
         buttons(s, n->action, NULL, 0);

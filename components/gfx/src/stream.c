@@ -126,15 +126,31 @@ static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column)
 
 /* Blend the palette with the tile once per strip. Interpolate the resulting
  * opaque pixels so that transparent edges stay smooth as a tile moves. */
-static void sprite(const gfx_sprite_t *p, int first, int x, int n, uint16_t *out)
+static void sprite(const gfx_sprite_t *p, int first, int x, int n, uint16_t *out, bool backdrop)
 {
     int left = clamp(p->x, x, x + n), right = clamp(p->x + p->size, x, x + n);
     int top = clamp(p->y, first, GFX_H), bottom = clamp(p->y + p->size, 0, GFX_H);
     if (left >= right || top >= bottom)
         return;
 
-    uint16_t colors[GFX_SPRITE_COLORS];
     const gfx_sprite_image_t *image = p->image;
+    /* A full-size illustration can sit directly on a multicolour backdrop. Keep the
+     * transparent pixels of its palette clear rather than filling a square behind it. */
+    if (backdrop && p->size == GFX_SPRITE_SIDE) {
+        for (int i = left; i < right; ++i) {
+            const uint8_t *src = image->pixels + image->columns[i - p->x];
+            uint16_t *dest = out + (i - x) * GFX_ROWS;
+            for (int y = top; y < bottom; ++y) {
+                unsigned k = src[y - p->y];
+                uint8_t alpha = image->alpha[k];
+                if (alpha)
+                    dest[y] = alpha == 255 ? image->palette[k]
+                                           : gfx_mix565(dest[y], image->palette[k], alpha);
+            }
+        }
+        return;
+    }
+    uint16_t colors[GFX_SPRITE_COLORS];
     for (int i = 0; i < image->colors; i++) {
         uint8_t alpha = image->alpha[i];
         uint16_t color = image->palette[i];
@@ -194,7 +210,7 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
     if (pictures(scene->pictures, scene->picture_count, x, n, out))
         black = false;
     for (int i = 0; i < scene->sprite_count; i++) {
-        sprite(&scene->sprites[i], scene->sprite_top, x, n, out);
+        sprite(&scene->sprites[i], scene->sprite_top, x, n, out, scene->backdrop != NULL);
         black = false;
     }
     /* A group of columns is aligned and whole, including the hidden row. Dim it in one pass

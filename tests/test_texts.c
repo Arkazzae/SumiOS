@@ -263,8 +263,8 @@ static const struct {
     {TEXT_STORE_UNREACHABLE, NOTICE, NONE},
     {TEXT_STORE_TRY_AGAIN, ROW, NONE},
     {TEXT_STORE_EMPTY, ROW, NONE},
-    {TEXT_STORE_PREVIOUS, ROW, NONE},
-    {TEXT_STORE_NEXT, ROW, NONE},
+    {TEXT_STORE_DETAILS, ROW, NONE},
+    {TEXT_STORE_UPDATES, ROW, NONE},
     {TEXT_STORE_UPDATE_PAGE, MAIN, NONE},
     {TEXT_UPDATE_ALL, MAIN, NONE},
     {TEXT_NEW_VERSION, VALUE, NONE},
@@ -649,6 +649,23 @@ static void test_dialogs(const char *l)
 /* The store, in components/ui/src/store.c, with the longest name of an official app. */
 static void test_store(const char *l)
 {
+    /* The action and the install state share the bottom of the banner. */
+    int room = 164 - 22 - width(UI_FONT_STATUS, text_in(l, TEXT_STORE_DETAILS));
+    fits(l, text_in(l, TEXT_APP_INSTALLED), UI_FONT_STATUS, room);
+    fits(l, text_in(l, TEXT_NEW_VERSION), UI_FONT_STATUS, room);
+    fits(l, text_in(l, TEXT_UPDATE_ALL), UI_FONT_STATUS, 144);
+    fits(l, text_in(l, TEXT_STORE_UPDATE_PAGE), UI_FONT_STATUS, 144);
+    /* The featured app has two lines beside its artwork. */
+    for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++) {
+        const char *caption = text_in(l, (text_t)id);
+        size_t n = strlen(caption);
+        size_t k = gfx_text_fit(&gfx_font_inter_12_500, caption, n, 0, 150);
+        if (k == n)
+            continue;
+        while (k && caption[k] != ' ')
+            k--;
+        fits(l, caption + (k ? k + 1 : 0), &gfx_font_inter_12_500, 150);
+    }
     static const char version[] = "10.12.10-alpha.10";
     char line[96], title[64], body[192];
     /* Beside the icon, right of x 58. */
@@ -751,6 +768,8 @@ static void test_fit(void)
         placed[places[i].id] = true;
     /* The cities, as rows of the list of time zones with the time at the right. */
     for (int id = TEXT_CITY_WARSAW; id < TEXT_COUNT; id++)
+        placed[id] = true;
+    for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++)
         placed[id] = true;
     /* The hours in words. test_words.c checks whole lines. */
     for (int id = TEXT_WORDS_HOUR_1; id <= TEXT_WORDS_HOUR_OF_12; id++)

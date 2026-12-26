@@ -89,9 +89,9 @@ The selected tile sits in the middle. In both colour styles, tiles grow smoothly
 | --- | --- | --- |
 | ![Catalogue](../tests/screens/store-catalogue-en.png) | ![Store search](../tests/screens/store-search-en.png) | ![Radio](../tests/screens/store-radio-en.png) |
 
-The native Store shows three apps at a time. Only the selected row has a white background. Each app keeps its colour artwork throughout the Store, including in filtered results. Apps without artwork use their package glyph. A longer name takes priority over the size, which is also on the app page.
+The native Store features the selected app above a horizontal shelf of five icons. The artwork, short caption and size or installation status follow the selection. Left and Right move along the shelf. Up and Down switch catalogue pages. When a page has several updates, its first tile names the apps and offers to update them together.
 
-Use Left and Right for pages or type to search the whole catalogue. Enter on a result opens its details. Esc goes back to the results, then clears the search. Downloads show the amount transferred and a percentage. For a batch, the percentage covers all selected updates.
+Typing searches the entire catalogue. Results use a vertical list with three names at a time. Enter opens an app's details and Esc returns to the results. Press Esc again to clear the search and show that app on the shelf. Downloads show the amount transferred and a percentage. For a batch, the percentage covers all selected updates.
 
 ## First start
 

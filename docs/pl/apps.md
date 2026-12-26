@@ -60,15 +60,15 @@ Podczas emulacji muzyka w tle i sieć są wyłączone. Gry wymagające Game Boy 
 
 Na `dev` Sklep i Portal USB pobierają nowe apki i aktualizacje z GitHuba. Po odświeżeniu Sklepu wybierz apkę i naciśnij **Zaktualizuj**. Możesz zaktualizować ją osobno, bez wgrywania systemu. Jeśli nowa wersja potrzebuje funkcji, których brakuje w Twoim SumiOS, zobaczysz komunikat przy tej apce. Nadal możesz otworzyć zainstalowaną wersję i pobierać inne apki.
 
-**Sklep** na liście apek pokazuje apki projektu, na górze te z aktualizacją. Potrzebuje [Wi-Fi](wifi.md).
+Otwórz **Sklep** po połączeniu z [Wi-Fi](wifi.md). Strzałkami `←` `→` przeglądasz apki na półce, a `↑` `↓` zmieniasz strony. Nad ikonami widać opis wybranej apki i jej rozmiar lub informację o dostępnej aktualizacji.
 
-<img src="../../tests/screens/store-catalogue-pl.png" width="240" alt="Katalog aplikacji w Sklepie">
+<img src="../../tests/screens/store-catalogue-pl.png" width="240" alt="Półka aplikacji w Sklepie">
 <img src="../../tests/screens/store-search-pl.png" width="240" alt="Wyniki wyszukiwania w Sklepie">
 
-Zacznij pisać nazwę apki, aby przeszukać wszystkie strony. Działa też identyfikator pakietu, np. `mail` znajdzie Pocztę. Możesz pominąć polskie znaki. `Backspace` usuwa literę, a `Esc` czyści wyszukiwanie. Po liście poruszasz się strzałkami `↑` `↓`, a strony zmieniasz strzałkami `←` `→`.
+Zacznij pisać nazwę, żeby przeszukać wszystkie strony naraz. Możesz pominąć polskie znaki lub wpisać identyfikator pakietu, np. `mail`, żeby znaleźć Pocztę. Strzałkami `↑` `↓` wybierasz wynik. `Backspace` usuwa literę, a `Esc` czyści wyszukiwanie i przywraca półkę.
 
-1. Wybierz apkę i naciśnij `Enter`, żeby zobaczyć opis i dostępne opcje.
-2. Wybierz **Zainstaluj na microSD**, **Zaktualizuj**, **Otwórz** albo **Usuń**. Bez karty pierwszy przycisk to **Zainstaluj w pamięci flash**. Gdy są co najmniej dwie aktualizacje, pierwszy wiersz listy pobiera je wszystkie, po jednej stronie.
+1. Wybierz apkę i naciśnij `Enter`, żeby zobaczyć szczegóły. Jeśli na stronie są co najmniej dwie aktualizacje, pierwszy kafelek **Aktualizacje** pozwala pobrać je razem.
+2. Wybierz **Zainstaluj na microSD**, **Zaktualizuj**, **Otwórz** albo **Usuń**. Bez karty pierwszy przycisk to **Zainstaluj w pamięci flash**.
 3. Poczekaj na tym ekranie. `Esc` przerywa pobieranie, a dotychczasowa wersja zostaje.
 
 Gdy w urządzeniu jest karta, apka trafia na nią i kopiuje się do pamięci flash. Bez karty trafia prosto do pamięci flash. Bez twojej zgody nic się nie aktualizuje.

@@ -190,7 +190,7 @@ static void enter(void)
 static void row(int place)
 {
     for (int i = 0; i < 20 && shell.store_row != place; ++i)
-        key(shell.store_row < place ? OS_KEY_DOWN : OS_KEY_UP);
+        key(shell.store_row < place ? OS_KEY_RIGHT : OS_KEY_LEFT);
     CHECK_EQ(shell.store_row, place);
 }
 
@@ -233,7 +233,7 @@ int main(void)
     ready();
     CHECK_EQ(links.store.count, 3);
     /* Another page, from the list that is here. */
-    key(OS_KEY_RIGHT);
+    key(OS_KEY_DOWN);
     CHECK(asked_look == 2 && !fetched && page == 1);
     /* It is not there any more: the first one again, with no key. */
     facts = (link_store_t){.page = 1, .token = ++token};

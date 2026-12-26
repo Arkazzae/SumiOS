@@ -60,15 +60,15 @@ Background music and networking stop during emulation. Games that require a Game
 
 On `dev`, the Store and USB Portal download new apps and updates from GitHub. Refresh the Store, select an app and choose **Update**. Each compatible app updates independently of the system. If the latest version needs a newer SumiOS, the app's page tells you. You can still open the installed version and download other apps.
 
-**Store** in the launcher shows the project's apps, those with an update first. It needs [Wi-Fi](wifi.md).
+Connect to [Wi-Fi](wifi.md) and open **Store**. Use `←` and `→` to browse the shelf and `↑` and `↓` to switch pages. The selected app's description and size or update status appear above the icons.
 
-<img src="../../tests/screens/store-catalogue-en.png" width="240" alt="App catalogue in the Store">
+<img src="../../tests/screens/store-catalogue-en.png" width="240" alt="App shelf in the Store">
 <img src="../../tests/screens/store-search-en.png" width="240" alt="Search results in the Store">
 
-Start typing an app name to search all pages. You can also use its package ID, such as `mail`. Press `Backspace` to delete a character or `Esc` to clear the search. Use `↑` and `↓` to move through a list and `←` and `→` to switch pages in the catalogue.
+Type an app name or package ID such as `mail` to search all pages. Use `↑` and `↓` to select a result. Press `Backspace` to delete a character or `Esc` to clear the search and return to the shelf.
 
-1. Pick an app and press `Enter` to see its description and available actions.
-2. Choose **Install on microSD**, **Update**, **Open** or **Remove**. Without a card the first is **Install to flash**. With two or more updates, the first row of the list takes them all, one page at a time.
+1. Pick an app and press `Enter` to see its details. When a page has at least two updates, its first tile, **Updates**, lets you download them together.
+2. Choose **Install on microSD**, **Update**, **Open** or **Remove**. Without a card the first is **Install to flash**.
 3. Wait on that screen. `Esc` stops the download, and the version you had stays.
 
 With a card in, the app goes to the card and is copied to flash. Without one it goes straight to flash. Nothing is updated until you ask for it.

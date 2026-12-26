@@ -56,7 +56,7 @@ static bool all_row(const shell_t *sh)
     return updates(sh) >= 2;
 }
 
-enum { UPDATE_PAGE = -1, PREVIOUS = -2, NEXT = -3, OTHER_PAGE = -4 };
+enum { UPDATE_PAGE = -1, OTHER_PAGE = -2 };
 
 unsigned store_text(const shell_t *sh)
 {
@@ -112,7 +112,7 @@ static int rows(const shell_t *sh)
 {
     if (sh->typed_len)
         return sh->found_count;
-    return sh->store_rows + all_row(sh) + previous(sh) + next(sh);
+    return sh->store_rows + all_row(sh);
 }
 
 /* An offer index, or the action of a row outside the sorted offers. */
@@ -123,17 +123,12 @@ static int row_app(const shell_t *sh, int row)
         int i = sh->found[row];
         return directory(st) ? local_app(st, st->directory[i].id) : i;
     }
-    if (previous(sh)) {
-        if (!row)
-            return PREVIOUS;
-        row--;
-    }
     if (all_row(sh)) {
         if (!row)
             return UPDATE_PAGE;
         row--;
     }
-    return row < sh->store_rows ? sh->store_order[row] : NEXT;
+    return row < sh->store_rows ? sh->store_order[row] : UPDATE_PAGE;
 }
 
 static int app_row(const shell_t *sh, int app)
@@ -156,13 +151,16 @@ static void sort(shell_t *sh)
     }
 }
 
-/* The list moves as little as it has to for the selected row to show. */
+/* Animate the focus along the shelf. Search results scroll vertically instead. */
 static void show_row(shell_t *sh, int row, int64_t now)
 {
     int count = rows(sh);
     sh->store_row = (uint8_t)clamp(row, 0, count ? count - 1 : 0);
-    int top = clamp((int)sh->scroll.target, sh->store_row - UI_STORE_ROWS + 1, sh->store_row);
-    top = clamp(top, 0, count > UI_STORE_ROWS ? count - UI_STORE_ROWS : 0);
+    int top = sh->store_row;
+    if (sh->typed_len) {
+        top = clamp((int)sh->scroll.target, sh->store_row - UI_STORE_ROWS + 1, sh->store_row);
+        top = clamp(top, 0, count > UI_STORE_ROWS ? count - UI_STORE_ROWS : 0);
+    }
     if (now < 0)
         ui_spring_rest(&sh->scroll, (float)top);
     else if (top != (int)sh->scroll.target)
@@ -362,8 +360,7 @@ void store_link(shell_t *sh)
             view(sh, VIEW_APP);
         }
     } else if (!same && sh->store_rows) {
-        int first = previous(sh), last = rows(sh) - 1 - next(sh);
-        show_row(sh, sh->store_back ? last : first, -1);
+        show_row(sh, sh->store_back ? rows(sh) - 1 : 0, -1);
         sh->store_back = false;
     } else if (sh->store_view == VIEW_PROGRESS || sh->store_view == VIEW_REMOVING)
         installed(sh);
@@ -426,7 +423,7 @@ static bool search_key_pressed(shell_t *sh, os_key_t key)
         }
         sh->typed[sh->typed_len] = 0;
         if (!sh->typed_len) {
-            show_row(sh, app >= 0 ? app_row(sh, app) : previous(sh), -1);
+            show_row(sh, app >= 0 ? app_row(sh, app) : 0, -1);
             return true;
         }
     } else if ((!sh->typed_len && key.code == ' ') ||
@@ -441,12 +438,14 @@ static void list_key(shell_t *sh, os_key_t key, int64_t now)
 {
     if (sh->store_rows && search_key_pressed(sh, key))
         return;
-    if (!sh->typed_len && key.kind == OS_PRESS && key.code == OS_KEY_LEFT && previous(sh)) {
-        turn_page(sh, true);
-    } else if (!sh->typed_len && key.kind == OS_PRESS && key.code == OS_KEY_RIGHT && next(sh)) {
-        turn_page(sh, false);
-    } else if ((key.code == OS_KEY_UP || key.code == OS_KEY_DOWN) && rows(sh)) {
-        int to = clamp(sh->store_row + (key.code == OS_KEY_UP ? -1 : 1), 0, rows(sh) - 1);
+    bool vertical = key.code == OS_KEY_UP || key.code == OS_KEY_DOWN;
+    if (!sh->typed_len && vertical) {
+        bool back = key.code == OS_KEY_UP;
+        if (key.kind == OS_PRESS && (back ? previous(sh) : next(sh)))
+            turn_page(sh, back);
+    } else if (rows(sh) && (vertical || key.code == OS_KEY_LEFT || key.code == OS_KEY_RIGHT)) {
+        bool back = key.code == OS_KEY_LEFT || key.code == OS_KEY_UP;
+        int to = clamp(sh->store_row + (back ? -1 : 1), 0, rows(sh) - 1);
         if (to != sh->store_row)
             show_row(sh, to, now);
     } else if (key.code == OS_KEY_ENTER && key.kind == OS_PRESS && rows(sh)) {
@@ -456,10 +455,6 @@ static void list_key(shell_t *sh, os_key_t key, int64_t now)
             memcpy(sh->store_wanted, item->id, sizeof sh->store_wanted);
             sh->store.page = item->page;
             ask(sh, LINK_STORE_PAGE);
-            return;
-        }
-        if (app == PREVIOUS || app == NEXT) {
-            turn_page(sh, app == PREVIOUS);
             return;
         }
         if (app == UPDATE_PAGE) {
@@ -548,7 +543,134 @@ static const char *line_of(const shell_t *sh, const link_app_t *a, char *out, si
     }
 }
 
-static void draw_list(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
+/* Original short captions for the small shelf. The detail page always uses the
+ * publisher's complete description, including for a new app outside this table. */
+typedef struct {
+    const char *id;
+    text_t caption;
+    ui_store_theme_t theme;
+} preview_t;
+
+static const preview_t previews[] = {
+    {"calculator", TEXT_SHELF_CALCULATOR, UI_STORE_OCEAN},
+    {"calendar", TEXT_SHELF_CALENDAR, UI_STORE_SUNSET},
+    {"chat", TEXT_SHELF_CHAT, UI_STORE_LAGOON},
+    {"clock", TEXT_SHELF_CLOCK, UI_STORE_OCEAN},
+    {"docker", TEXT_SHELF_DOCKER, UI_STORE_OCEAN},
+    {"files", TEXT_SHELF_FILES, UI_STORE_OCEAN},
+    {"fishing", TEXT_SHELF_FISHING, UI_STORE_LAGOON},
+    {"flashcards", TEXT_SHELF_FLASHCARDS, UI_STORE_ORBIT},
+    {"ftp", TEXT_SHELF_FTP, UI_STORE_LAGOON},
+    {"gameboy", TEXT_SHELF_GAMEBOY, UI_STORE_ORBIT},
+    {"github", TEXT_SHELF_GITHUB, UI_STORE_ORBIT},
+    {"keyboard", TEXT_SHELF_KEYBOARD, UI_STORE_OCEAN},
+    {"level", TEXT_SHELF_LEVEL, UI_STORE_LAGOON},
+    {"mail", TEXT_SHELF_MAIL, UI_STORE_OCEAN},
+    {"map", TEXT_SHELF_MAP, UI_STORE_LAGOON},
+    {"metronome", TEXT_SHELF_METRONOME, UI_STORE_SUNSET},
+    {"music", TEXT_SHELF_MUSIC, UI_STORE_SUNSET},
+    {"nami", TEXT_SHELF_NAMI, UI_STORE_OCEAN},
+    {"nes", TEXT_SHELF_NES, UI_STORE_ORBIT},
+    {"news", TEXT_SHELF_NEWS, UI_STORE_OCEAN},
+    {"notes", TEXT_SHELF_NOTES, UI_STORE_SUNSET},
+    {"p8", TEXT_SHELF_P8, UI_STORE_ORBIT},
+    {"paint", TEXT_SHELF_PAINT, UI_STORE_SUNSET},
+    {"passwords", TEXT_SHELF_PASSWORDS, UI_STORE_ORBIT},
+    {"pedometer", TEXT_SHELF_PEDOMETER, UI_STORE_LAGOON},
+    {"qr", TEXT_SHELF_QR, UI_STORE_OCEAN},
+    {"radio", TEXT_SHELF_RADIO, UI_STORE_SUNSET},
+    {"reader", TEXT_SHELF_READER, UI_STORE_SUNSET},
+    {"recorder", TEXT_SHELF_RECORDER, UI_STORE_SUNSET},
+    {"remote", TEXT_SHELF_REMOTE, UI_STORE_SUNSET},
+    {"snake", TEXT_SHELF_SNAKE, UI_STORE_LAGOON},
+    {"spectrum", TEXT_SHELF_SPECTRUM, UI_STORE_ORBIT},
+    {"ssh", TEXT_SHELF_SSH, UI_STORE_OCEAN},
+    {"synth", TEXT_SHELF_SYNTH, UI_STORE_ORBIT},
+    {"terminal", TEXT_SHELF_TERMINAL, UI_STORE_ORBIT},
+    {"tuner", TEXT_SHELF_TUNER, UI_STORE_SUNSET},
+    {"video", TEXT_SHELF_VIDEO, UI_STORE_ORBIT},
+    {"vpn", TEXT_SHELF_VPN, UI_STORE_LAGOON},
+    {"weather", TEXT_SHELF_WEATHER, UI_STORE_OCEAN},
+    {"wikipedia", TEXT_SHELF_WIKIPEDIA, UI_STORE_OCEAN},
+};
+
+/* The selected offer always has its full details on this page. Other pages can still
+ * be searched from the directory without fetching another set of offers. */
+static void draw_shelf(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
+{
+    const link_store_t *st = facts(sh);
+    int total = rows(sh), selected = row_app(sh, sh->store_row);
+    char pages[16] = "", value[32], names[128] = "";
+    gfx_icon_t icons[UI_STORE_TILES], icon;
+    if (st->total > LINK_APPS_MAX)
+        snprintf(pages, sizeof pages, "%u/%u", st->page + 1u,
+                 (st->total - 1u) / LINK_APPS_MAX + 1u);
+    ui_store_shelf_t shelf = {.status = status(sh, NULL),
+                              .title = say(sh, TEXT_STORE),
+                              .search = say(sh, TEXT_STORE_SEARCH),
+                              .pages = pages,
+                              .previous = previous(sh),
+                              .next = next(sh)};
+    if (selected == UPDATE_PAGE) {
+        shelf.id = "@store";
+        shelf.theme = UI_STORE_LAGOON;
+        shelf.icon = &gfx_icon_store;
+        shelf.name = say(sh, TEXT_STORE_UPDATES);
+        shelf.action = say(sh, st->total > LINK_APPS_MAX ? TEXT_STORE_UPDATE_PAGE : TEXT_UPDATE_ALL);
+        size_t used = 0;
+        for (int i = 0; i < sh->store_rows && used < sizeof names; i++) {
+            const link_app_t *a = app_at(sh, sh->store_order[i]);
+            if (can_update(a))
+                used += snprintf(names + used, sizeof names - used, "%s%s", used ? ", " : "", a->name);
+        }
+        shelf.summary = names;
+    } else {
+        const link_app_t *a = app_at(sh, selected);
+        shelf.id = a->id;
+        shelf.icon = icon_of(a, &icon);
+        shelf.name = a->name;
+        shelf.summary = a->summary;
+        for (size_t i = 0; i < sizeof previews / sizeof *previews; i++)
+            if (!strcmp(a->id, previews[i].id)) {
+                shelf.summary = say(sh, previews[i].caption);
+                shelf.theme = previews[i].theme;
+                break;
+            }
+        shelf.action = say(sh, TEXT_STORE_DETAILS);
+        if (a->state == LINK_APP_TOO_NEW)
+            shelf.summary = say(sh, TEXT_NEEDS_NEWER);
+        else if (blocked(a))
+            shelf.summary = say(sh, a->card_foreign ? TEXT_STORE_CARD_FOREIGN : TEXT_STORE_CARD_ERROR);
+        else if (a->state == LINK_APP_UPDATE)
+            shelf.value = say(sh, TEXT_NEW_VERSION);
+        else if (a->state == LINK_APP_INSTALLED)
+            shelf.value = say(sh, TEXT_APP_INSTALLED);
+        else
+            shelf.value = text_size_kb(sh->settings.language, value, sizeof value, (int)kb(a->size));
+    }
+    /* Follow the selection through the middle slot, stopping at both ends. */
+    int focus = clamp((int)(ui_spring_at(&sh->scroll, at) * UI_ONE), 0, UI_FRAC(total - 1));
+    int offset = total > UI_STORE_TILES
+                     ? clamp(focus - UI_FRAC(UI_STORE_TILES / 2), 0, UI_FRAC(total - UI_STORE_TILES))
+                     : 0;
+    int first = (offset + UI_ONE / 2) / UI_ONE;
+    shelf.focus = focus - UI_FRAC(first);
+    shelf.offset = offset - UI_FRAC(first);
+    for (int k = 0; k < UI_STORE_TILES && first + k < total; ++k) {
+        int i = row_app(sh, first + k);
+        if (i == UPDATE_PAGE) {
+            shelf.tiles[k].id = "@store";
+            shelf.tiles[k].icon = &gfx_icon_store;
+        } else {
+            const link_app_t *a = app_at(sh, i);
+            shelf.tiles[k].id = a->id;
+            shelf.tiles[k].icon = icon_of(a, &icons[k]);
+        }
+    }
+    ui_store_shelf(s, scene, &shelf);
+}
+
+static void draw_results(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
 {
     enum { SHOWN = UI_STORE_ROWS + 1 };
     const link_store_t *st = facts(sh);
@@ -561,19 +683,6 @@ static void draw_list(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, i
     for (; count < SHOWN && first + count < total; count++) {
         int row = first + count, app = row_app(sh, row);
         ui_store_row_t *r = &shown[count];
-        if (app == PREVIOUS || app == NEXT) {
-            r->name = say(sh, app == PREVIOUS ? TEXT_STORE_PREVIOUS : TEXT_STORE_NEXT);
-            r->icon = app == PREVIOUS ? &gfx_icon_previous : &gfx_icon_next;
-            continue;
-        }
-        if (app == UPDATE_PAGE) {
-            text_t name = st->total > LINK_APPS_MAX ? TEXT_STORE_UPDATE_PAGE : TEXT_UPDATE_ALL;
-            snprintf(values[count], sizeof values[count], "%d", updates(sh));
-            r->name = say(sh, name);
-            r->icon = &gfx_icon_install;
-            r->value = values[count];
-            continue;
-        }
         int state;
         if (app == OTHER_PAGE) {
             const link_store_item_t *item = &st->directory[sh->found[row]];
@@ -608,18 +717,11 @@ static void draw_list(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, i
             r->mark = &gfx_icon_install;
     }
     char position[20] = "";
-    if (sh->typed_len && total)
+    if (total)
         snprintf(position, sizeof position, "%u/%d", sh->store_row + 1u, total);
-    else if (!sh->typed_len && st->total > LINK_APPS_MAX) {
-        unsigned pages = (st->total - 1) / LINK_APPS_MAX + 1;
-        snprintf(position, sizeof position, "%u/%u", (unsigned)st->page + 1, pages);
-    }
     ui_store_list(s, scene, &(ui_store_list_t){
         .status = status(sh, NULL),
-        .title = sh->typed_len ? NULL : say(sh, TEXT_STORE),
-        .search = sh->typed_len ? sh->typed : say(sh, TEXT_STORE_SEARCH),
-        .position = position, .empty = say(sh, TEXT_NO_RESULTS),
-        .previous = !sh->typed_len && previous(sh), .next = !sh->typed_len && next(sh),
+        .search = sh->typed, .position = position, .empty = say(sh, TEXT_NO_RESULTS),
         .rows = shown, .count = count, .first = first, .total = total,
         .selected = sh->store_row, .scroll = (ui_frac_t)((scroll - (float)first) * UI_ONE)});
 }
@@ -735,8 +837,10 @@ void draw_store(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t
             ui_store_note(s, scene, &note);
         } else if (sh->store_view == VIEW_DONE)
             draw_done(sh, s, scene);
+        else if (sh->store_rows && sh->typed_len)
+            draw_results(sh, s, scene, at);
         else if (sh->store_rows)
-            draw_list(sh, s, scene, at);
+            draw_shelf(sh, s, scene, at);
         else {
             note.line = say(sh, TEXT_STORE_EMPTY);
             ui_store_note(s, scene, &note);
