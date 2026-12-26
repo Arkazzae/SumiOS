@@ -80,7 +80,8 @@ if [ "$#" -eq 1 ]; then
             if [ "${src##*/}" = test.c ]; then continue; fi
             obj="$pkg/host-${src##*/}.o"
             case "$src" in ../../components/*) obj="$pkg/host-core-${src##*/}.o" ;; esac
-            cc $sanitize -I"$pkg" ${core:+-I"$core/include"} $common -include "$pkg/host.h" -c "$src" -o "$obj"
+            cc $sanitize -I"$pkg" -I../../components/update/include ${core:+-I"$core/include"} \
+                $common -include "$pkg/host.h" -c "$src" -o "$obj"
             objects="$objects $obj"
         done
     done

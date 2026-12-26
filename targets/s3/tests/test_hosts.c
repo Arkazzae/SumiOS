@@ -38,9 +38,14 @@ static unsigned left;
 
 static int request(void)
 {
-    int e = os_http(&(os_http_t){.method = "GET", .url = "https://api.example.com/", .limit = 64});
+    os_http_t req = {.method = "GET", .url = "https://api.example.com/", .limit = 64};
+    int e = os_http(&req);
     if (e == OS_PENDING)
         svc_job_finish();
+    int stream = os_http_stream(&req, 65536);
+    if (stream == OS_PENDING)
+        svc_job_finish();
+    CHECK_EQ(stream, e);
     return e;
 }
 
@@ -145,6 +150,7 @@ int svc_job_read(job_run_t *run, void *out, size_t capacity, job_t **job)
     *job = NULL;
     return OS_FAILED_REQUEST;
 }
+bool svc_job_part(job_t *job, int size) { (void)job, (void)size; abort(); }
 void svc_job_finish(void) { leased = false; }
 uint32_t svc_job_deadline(void) { return 0; }
 
