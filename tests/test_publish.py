@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "apps"))
 import cover  # noqa: E402
 import publish  # noqa: E402
+import prepare_dev  # noqa: E402
 
 build = publish.build
 README = f"# Apps\n\n{publish.TABLE[0]}\nNothing is published yet.\n{publish.TABLE[1]}\n"
@@ -158,6 +159,52 @@ class Publish(unittest.TestCase):
         self.assertEqual(self.publish(), [])
         self.assertEqual(self.built, [])
         self.assertEqual(self.files(), before)
+
+    def test_dev_builds_only_changed_apps_once(self):
+        self.publish()
+        folder = self.root / "apps" / "fish"
+        original = (folder / "app.json").read_text()
+        (folder / "app.c").write_text("/* changed */")
+        (self.root / "apps/snake/test.c").write_text("/* only a test */")
+        self.assertEqual(prepare_dev.prepare(self.root), ["fish"])
+        self.assertEqual((folder / "app.json").read_text(), original.replace("2.1.0", "2.1.1"))
+        self.publish()
+        self.assertEqual(self.built, ["fish"])
+        before = self.files()
+        self.assertEqual(prepare_dev.prepare(self.root), [])
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.check(tag=True), [])
+
+    def test_dev_new_app_manual_version_and_portal(self):
+        self.publish()
+        self.app("timer", "1.0.0")
+        self.version("fish", "3.0.0")
+        self.window("snake")
+        self.assertEqual(prepare_dev.prepare(self.root), ["fish", "snake", "timer"])
+        self.publish()
+        for name in ("timer/1.0.0.app", "fish/3.0.0.app", "snake/1.0.1.app", "snake/1.0.1.portal"):
+            self.assertTrue((self.root / "store" / name).is_file())
+        self.assertEqual(self.check(tag=True), [])
+
+    def test_dev_shared_inputs_and_refusals(self):
+        self.publish()
+        (self.root / "brand/icons/shared.svg").write_text("<svg/>")
+        self.version("snake", "0.9.9")
+        before = self.files()
+        with self.assertRaisesRegex(publish.Refused, "lower than"):
+            prepare_dev.prepare(self.root)
+        self.assertEqual(self.files(), before)
+        self.version("snake", "1.0.0")
+        self.assertEqual(prepare_dev.prepare(self.root), ["fish", "snake"])
+        self.publish()
+        self.assertEqual(self.built, ["fish", "snake"])
+        self.assertEqual(self.check(tag=True), [])
+
+    def test_dev_does_not_promote_a_prerelease_to_stable(self):
+        for old, new in (("1.2.9", "1.2.10"), ("1.0.0-beta", "1.0.0-beta.1"),
+                         ("1.0.0-rc.9", "1.0.0-rc.10"), ("1.0.0-1", "1.0.0-2")):
+            self.assertEqual(prepare_dev.next_version(old), new)
+            self.assertGreater(publish.compare(new, old), 0)
 
     def test_changed_sources_need_a_higher_version(self):
         self.publish()

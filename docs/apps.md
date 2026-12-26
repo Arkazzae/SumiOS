@@ -86,14 +86,14 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
 
 ### The official source
 
-The packages of the official apps are in `store/`, one file for each version, and [`sumios.json`](../sumios.json) lists them. Only the `version` in an app's `app.json` is written by hand. To publish new versions, a maintainer runs `python tools/apps/publish.py`. It checks GCC and objdump against the [pinned toolchain](https://github.com/espressif/crosstool-NG/releases/tag/esp-15.2.0_20251204). Run `python tools/apps/publish.py --check-toolchain` to check the tools without writing files.
+The packages of the official apps are in `store/`, one file for each version, and [`sumios.json`](../sumios.json) lists them. On `dev`, a push of app sources starts automatic publication. For a manual release, a maintainer increases `version` in the app’s `app.json` and runs `python tools/apps/publish.py`. It checks GCC and objdump against the [pinned toolchain](https://github.com/espressif/crosstool-NG/releases/tag/esp-15.2.0_20251204). Run `python tools/apps/publish.py --check-toolchain` to check the tools without writing files.
 
 - A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. A window in the Portal is made with it, as `store/<id>/<version>.portal`, and never made again either. An app that wants such a change gets it with a higher version. Publishing and `--check` refuse a file in `store/` whose checksum is not the one in the index.
 - The C files and headers, the texts, `app.json` without its version and the icon are the app's sources. If they differ from what the newest published version was made from, the version has to be higher. Tests and pictures do not count.
 - When a new version is built for the same interface, the older one leaves `store/` and the index. One built for an older interface stays, for devices that do not have the new one.
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
 
-For [dev builds](../apps/README.md#testing-the-store-on-dev), push the published packages and index to `dev`. GitHub Actions signs a separate list for that channel. Refresh the Store after the workflow finishes to install just the app you changed.
+For [dev builds](../apps/README.md#testing-the-store-on-dev), push the app sources to `dev`. GitHub Actions detects changed package inputs, advances unchanged version numbers, builds the affected packages and signs a separate list. The packages and signed index land together in a bot commit. Refresh the Store after the workflow finishes. A push that changes only tests or documentation leaves the app versions alone.
 
 When `sumios.json` changes on `main`, GitHub signs the [list of official apps](versioning.md#where-it-is-published) again. A version that leaves the index [stays on the list](versioning.md#which-versions-it-names) for two more, so that devices with it keep opening the app. A device takes a package as official only from that list, so a new version counts a few minutes after the merge. Do not make or change the list in a pull request.
 
