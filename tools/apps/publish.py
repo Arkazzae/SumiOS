@@ -472,6 +472,7 @@ def image(root, out, tag):
                 raise Refused(f"{out / info['id']}.app is not {info['version']}: build it again")
             packages.append(data)
             lines.append(f"{info['id']} {info['version']} built now, not published")
+    out.mkdir(parents=True, exist_ok=True)
     (out / "apps.bin").write_bytes(build.image(packages, build.partition(root)[1]))
     return lines
 

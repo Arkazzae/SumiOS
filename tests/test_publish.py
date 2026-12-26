@@ -475,6 +475,13 @@ class Publish(unittest.TestCase):
         self.assertEqual(publish.listing(self.root)[2:], ["fish 2.1.0 waits to be published",
                                                          "snake 1.0.0 waits to be published"])
 
+    def test_published_image_needs_no_previous_build(self):
+        self.publish()
+        out = self.root / "build" / "apps"
+        self.assertEqual(publish.image(self.root, out, tag=True),
+                         ["fish 2.1.0 from store/", "snake 1.0.0 from store/"])
+        self.assertTrue((out / "apps.bin").is_file())
+
     def test_the_image_takes_published_packages_from_the_store(self):
         self.publish()
         out = self.root / "build"
