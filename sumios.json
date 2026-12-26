@@ -252,6 +252,29 @@
       ]
     },
     {
+      "id": "gameboy",
+      "name": "Game Boy",
+      "names": {
+        "pl": "Game Boy",
+        "ru": "Game Boy"
+      },
+      "summary": "Play your original Game Boy .gb files from /gb on the card, with sound and battery saves",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 49776,
+          "sha256": "6534853708e9afd50a2e2a88365ac58995467a015971364d132c94047546521a",
+          "file": "store/gameboy/1.0.0.app",
+          "icon": [
+            "QUIUgb4UwdIU0iiB0rzB0uyi7IFC7MEu7C7YgS4owS4UQhRBSyzBRCxEM4FEeMFEf0t/gbV/wbx/vHiBvDPBvCy1LEFTkotTokOiQ7NTs1PDZMNks3SzdKJkomSSQZ2zxJ2mkKaDpoOzg8CQwJ3AnbNBvp/EvpKxkqSSpJ+krLGsvqy+n0Fr0cJm0WbWZttr24F828KB24HWgdF80QA="
+          ],
+          "sources": "866a3133bcad06f9c697ce21588b5de37fc69e895d532a89a7f76eec47f494c7"
+        }
+      ]
+    },
+    {
       "id": "github",
       "name": "GitHub",
       "names": {
@@ -347,19 +370,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.2",
           "api": 4,
-          "size": 12960,
-          "sha256": "6bd848e21b68668219daa6f0a506816f6054b65447ab9e697d9dfd8adc91c425",
-          "file": "store/mail/1.1.1.app",
+          "size": 12996,
+          "sha256": "c4fb3a81c0e361b58577d6e431373a8b0a9a9c701436aa98c6416d23c497dd8e",
+          "file": "store/mail/1.1.2.app",
           "icon": [
-            "QQ5EwQ4sJiyB2izB8izyRIHyvMHy1NrUgSbUwQ7UDrxBHEWFgJTkReRegK0cXgA="
+            "QSsrgdUrwfIr8kiB8rjB8tXV1YEr1cEO1Q64gQ5IwQ4rKytBJUnBHlIoWoFtkcGAoJORgdhawuJS20nUQMpIgYZ9wYCCen2BNkjBLEAlSQA="
           ],
-          "sources": "4c7d024dd08e3ba311bafc0d8142ba7368f318db6e5264bea3a69364a0bfd8a1",
+          "sources": "1ef1a39bf5b1b85eb58b461275e9849ba30086112effd99dfbef17031b7b1a86",
           "portal": {
-            "file": "store/mail/1.1.1.portal",
-            "size": 13330,
-            "sha256": "5d08b1720b0bb0c3d79fc81496419de58f7e6a153333377c6b55764516e91cb1"
+            "file": "store/mail/1.1.2.portal",
+            "size": 13378,
+            "sha256": "018f202584da61ff02fc980b5c3385d960b0737d5ba0fa3157b08f7d752fdf18"
           }
         }
       ]

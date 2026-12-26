@@ -45,11 +45,12 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `fishing` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `fishing` | 1.1.0 | 3 | 0.1.0-alpha.3 |
 | `ftp` | 1.1.0 | 4 | 0.1.0-alpha.7 |
+| `gameboy` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `github` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `keyboard` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `level` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `level` | 1.0.1 | 3 | 0.1.0-alpha.3 |
-| `mail` | 1.1.1 | 4 | 0.1.0-alpha.7 |
+| `mail` | 1.1.2 | 4 | 0.1.0-alpha.7 |
 | `metronome` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `metronome` | 1.0.0 | 3 | 0.1.0-alpha.3 |
 | `music` | 1.1.0 | 4 | 0.1.0-alpha.7 |
