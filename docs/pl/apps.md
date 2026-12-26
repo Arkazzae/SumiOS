@@ -38,7 +38,9 @@ Naciśnij `Enter` na pierwszej pozycji listy i ponownie na ekranie tytułowym.
 
 Skopiuj własne rozpakowane pliki do folderu odpowiedniej konsoli. Strzałkami wybierz grę i naciśnij `Enter`, żeby ją uruchomić. Zostaw kartę w urządzeniu do wyjścia z gry.
 
-W grze strzałki działają jak krzyżak. `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku `.gb`.
+W grze strzałki działają jak krzyżak. `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku `.gb` lub `.nes`.
+
+NES obsługuje też gry NES 2.0 i kartridże MMC3 (mapper 4). Przy grach powyżej 160 KiB emulator doczytuje dane z karty w trakcie rozgrywki.
 
 Podczas emulacji muzyka w tle i sieć są wyłączone. Gry wymagające Game Boy Color nie działają.
 

@@ -7,11 +7,16 @@
  * on a card is distinct from this entry when restoring the selection. */
 #define NES_BUILTIN "Orbit Rush"
 
-enum { IMAGE_MAX = 160 * 1024 + 16 + 512, LCD_W = 180, LCD_X = 30 };
+enum {
+    IMAGE_MAX = 768 * 1024 + 16 + 512,
+    CACHE_PAGES = 20, MAX_MISSES = 16,
+    CACHE_SLOTS = CACHE_PAGES * (NES_PAGE / NES_PATTERN),
+    LCD_W = 180, LCD_X = 30
+};
 
 typedef struct {
     nes_t nes;
-    uint8_t image[IMAGE_MAX];
+    uint8_t image[CACHE_PAGES * NES_PAGE + 16 + 512];
 } console_t;
 
 typedef struct {
@@ -20,6 +25,10 @@ typedef struct {
     char save[OS_PATH_MAX + 1];
     const char *error;
     uint32_t size, offset;
+    uint32_t age[CACHE_SLOTS], tick;
+    uint16_t bank[CACHE_SLOTS];
+    uint8_t slot[NES_SLOTS], pins[CACHE_SLOTS];
+    unsigned misses;
     bool reading, writing, sound;
     int16_t pcm[NES_FRAME_SAMPLES];
     gfx_surface_t *surface;

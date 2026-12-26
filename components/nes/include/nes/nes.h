@@ -1,4 +1,4 @@
-/* An NTSC console. The caller owns the console and the uncompressed iNES file.
+/* An NTSC console. The caller owns the console and the iNES or NES 2.0 image.
  * Keep both in place until the last frame. No boot image or allocation. */
 #pragma once
 
@@ -12,7 +12,12 @@ enum {
     NES_A = 1, NES_B = 2, NES_SELECT = 4, NES_START = 8,
     NES_UP = 16, NES_DOWN = 32, NES_LEFT = 64, NES_RIGHT = 128
 };
-typedef enum { NES_OK, NES_BAD_FILE, NES_UNSUPPORTED } nes_result_t;
+typedef enum { NES_OK, NES_BAD_FILE, NES_UNSUPPORTED, NES_NO_PAGE } nes_result_t;
+enum { NES_PAGE = 8192, NES_PATTERN = 1024, NES_SLOTS = 12 };
+/* Byte offsets start after the header and trainer. Slots 0..3 request
+ * NES_PAGE bytes of program, 4..11 request NES_PATTERN bytes of graphics.
+ * Keep the page alive until this slot is remapped. Return NULL on failure. */
+typedef const uint8_t *(*nes_page_t)(void *user, unsigned slot, unsigned offset);
 typedef void (*nes_scanline_t)(void *user, int y, const uint8_t *colours);
 
 typedef struct {
@@ -29,12 +34,18 @@ typedef struct {
     bool strobe, nmi, jam;
     int dot;
     uint32_t cycles;
-    /* Cartridge. PRG in 16 KiB units and CHR in 4 KiB units. */
-    const uint8_t *program, *patterns, *prg[2], *chr[2];
+    /* Four 8 KiB CPU windows and eight 1 KiB pattern windows. */
+    const uint8_t *program, *prg[4], *chr[8];
+    nes_page_t page;
+    void *user;
     uint8_t sram[NES_SRAM], chr_ram[8192];
     uint8_t mapper, mirror, serial, control, chr0, chr1, bank;
-    unsigned programs, pages;
-    bool battery, protect;
+    unsigned programs, pages; /* 16 KiB PRG and 4 KiB CHR ROM counts */
+    bool battery, protect, read_only, page_error;
+    struct {
+        uint8_t reg[8], select, latch, count;
+        bool enabled, pending;
+    } mmc3;
     /* PPU. A line with margins for fine scrolling. */
     uint8_t names[4096], palette[32], sprites[256], line[NES_WIDTH + 8];
     uint8_t ctrl, mask, status, oam, latch, buffer, fine_x;
@@ -51,6 +62,11 @@ typedef struct {
 } nes_t;
 
 nes_result_t nes_init(nes_t *n, const uint8_t *image, size_t size);
+
+/* As above with only the header and optional trainer in memory. size is
+ * the complete file length. A later read failure sets page_error. */
+nes_result_t nes_init_paged(nes_t *n, const uint8_t *header, size_t size, nes_page_t page,
+                            void *user);
 
 /* One frame. The line callback, if given, receives NES_WIDTH indices 0..63.
  * The optional mono buffer holds NES_FRAME_SAMPLES. Returns samples elapsed.

@@ -40,8 +40,16 @@ states.
 
 ## Compatibility
 
-The [core](../../components/nes) accepts NTSC iNES 1.0 cartridges using mappers 0, 1, 2, 3,
-7 and 66. The app holds up to 160 KiB of combined PRG and CHR data, plus the header and
-an optional 512-byte trainer. NES 2.0, PAL, disk images, archives, the second controller,
-sample playback and expansion audio are unsupported. Individual games may rely on hardware
-timing or board features outside these limits.
+The [core](../../components/nes) accepts iNES 1.0 and NES 2.0 files for NTSC, including
+dual-region games. It supports mappers 0, 1, 2, 3, 4 (MMC3), 7 and 66. The largest MMC3
+cartridge holds 512 KiB of program data and 256 KiB of graphics. The header and optional
+512-byte trainer are separate.
+
+Games over 160 KiB load banks from microSD while you play. Keep the card inserted.
+Changing levels may pause the game briefly. A failed read or more than 16 uncached
+bank reads in a frame stops the game.
+
+The emulator supports standard boards with up to 8 KiB each of program and graphics RAM.
+PAL-only games, MMC6, nonzero submappers, extra arcade ROMs, disk images, archives,
+the second controller, sample playback and expansion audio are unsupported. Some games
+depend on more precise timing than the scanline renderer provides.

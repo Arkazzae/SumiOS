@@ -405,7 +405,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
          * at most one frame, never replay a long stall or sleep. */
         for (int i = 0; i < 2 && now >= a->next; i++) {
             if (!nes_machine_frame(m, s, a->held | a->tapped)) {
-                a->error = T(STOPPED);
+                a->error = m->error ? m->error : T(STOPPED);
                 nes_machine_close(m);
                 a->screen = ERROR_SCREEN;
                 return now;

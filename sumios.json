@@ -483,15 +483,15 @@
       "group": "emulators",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.1.0",
           "api": 4,
-          "size": 67904,
-          "sha256": "5be4359f4cae58a814fde4155e7fe2040879f23650805d5381488c638ccea2ce",
-          "file": "store/nes/1.0.0.app",
+          "size": 69784,
+          "sha256": "52749406cd5f1290c9072922d46ae4712110891fcbe99e97bd01f979cd4492f1",
+          "file": "store/nes/1.1.0.app",
           "icon": [
             "QSA2geA2wfg2+E6B+LLB+MrgyoEgysEIygiygQhOwQg2IDZBMmKLMngceByQMpAypkqmSpBgkGB4SnhKYkG4j8S4fqd+ln6Wj5agp6C4oLiPQeSPxOR+037CfsKPwqDToOSg5I9Bc13CbF1sZWxtc22Bh23Cjm2OZY5dh11Bc4nCbIlskWyZc5mBh5nCjpmOkY6Jh4kA"
           ],
-          "sources": "56440ae6366ab0f5a0fabcb53d2d390dd27735d9696138ee393ddabc86adaea5"
+          "sources": "cd392cb446feaf46e800b20515cd348a32431f315890d550b3a869a48e954b8a"
         }
       ]
     },

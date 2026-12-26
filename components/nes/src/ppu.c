@@ -21,7 +21,7 @@ static inline unsigned palette(unsigned addr)
 static uint8_t video(const nes_t *n, unsigned addr)
 {
     if (addr < 0x2000)
-        return n->chr[addr >> 12][addr & 4095];
+        return n->chr[addr >> 10][addr & 1023];
     if (addr < 0x3f00)
         return n->names[table(n, addr) + (addr & 1023)];
     return n->palette[palette(addr)];
@@ -98,9 +98,9 @@ void nes_port_write(nes_t *n, unsigned port, uint8_t value)
             n->palette[palette(addr)] = value & 63;
         else if (addr >= 0x2000)
             n->names[table(n, addr) + (addr & 1023)] = value;
-        else if (n->patterns == n->chr_ram) {
-            const uint8_t *page = n->chr[addr >> 12];
-            n->chr_ram[(page - n->chr_ram) + (addr & 4095)] = value;
+        else if (!n->pages) {
+            const uint8_t *page = n->chr[addr >> 10];
+            n->chr_ram[(page - n->chr_ram) + (addr & 1023)] = value;
         }
         break;
     }
@@ -127,12 +127,13 @@ void nes_scroll(nes_t *n)
 
 static void background(nes_t *n)
 {
-    const uint8_t *patterns = n->chr[(n->ctrl >> 4) & 1];
+    unsigned page = (n->ctrl & 16) >> 2;
     unsigned v = n->v;
     int fine = (v >> 12) & 7;
     const uint8_t *tiles = n->names + table(n, v);
     for (int x = 0; x < NES_WIDTH + 8; x += 8) {
-        const uint8_t *tile = patterns + 16 * tiles[v & 1023] + fine;
+        unsigned index = tiles[v & 1023];
+        const uint8_t *tile = n->chr[page + (index >> 6)] + 16 * (index & 63) + fine;
         uint8_t lo = tile[0], hi = tile[8];
         unsigned attr = tiles[960 + ((v >> 4) & 56) + ((v >> 2) & 7)];
         unsigned base = ((attr >> (((v >> 4) & 4) | (v & 2))) & 3) * 4;
@@ -166,7 +167,7 @@ static void objects(nes_t *n, int y, uint8_t *pixels)
             row = height - 1 - row;
         int tile = height == 16 ? (s[1] & 254) + row / 8 : s[1];
         int page = height == 16 ? s[1] & 1 : (n->ctrl >> 3) & 1;
-        const uint8_t *data = n->chr[page] + tile * 16 + (row & 7);
+        const uint8_t *data = n->chr[page * 4 + (tile >> 6)] + (tile & 63) * 16 + (row & 7);
         for (int j = 0; j < 8; j++) {
             int x = s[3] + j;
             if (x < first || x >= NES_WIDTH || (pixels[x] & 128))

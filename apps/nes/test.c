@@ -63,6 +63,117 @@ static void headers(void)
     CHECK(console.jam);
 }
 
+static void nes2(void)
+{
+    size_t size = image(0, 2, 1);
+    rom[7] = 8;
+    rom[12] = 2; /* dual-region NROM */
+    rom[15] = 1;
+    CHECK_EQ(nes_init(&console, rom, size), NES_OK);
+    rom[12] = 1;
+    CHECK_EQ(nes_init(&console, rom, size), NES_UNSUPPORTED);
+    rom[12] = 0;
+    rom[8] = 1; /* mapper 256 must not alias NROM */
+    CHECK_EQ(nes_init(&console, rom, size), NES_UNSUPPORTED);
+    rom[8] = 0;
+    rom[9] = 255;
+    rom[4] = 15 << 2;
+    rom[5] = 13 << 2;
+    CHECK_EQ(nes_init(&console, rom, size), NES_OK);
+    rom[4] = 255;
+    CHECK_EQ(nes_init(&console, rom, size), NES_UNSUPPORTED);
+
+    size = image(4, 16, 16);
+    rom[7] = 10;
+    rom[10] = rom[11] = 7;
+    rom[13] = 2;
+    CHECK_EQ(nes_init(&console, rom, size), NES_OK);
+    CHECK(!console.battery);
+    CHECK_EQ(nes_init(&console, rom, size - 1), NES_BAD_FILE);
+    rom[8] = 16; /* MMC6 */
+    CHECK_EQ(nes_init(&console, rom, size), NES_UNSUPPORTED);
+    rom[8] = 0;
+    rom[7] = 8;
+    rom[6] |= 2;
+    rom[10] = 0x70;
+    CHECK_EQ(nes_init(&console, rom, size), NES_OK);
+    CHECK(console.battery);
+    rom[10] = 0x80;
+    CHECK_EQ(nes_init(&console, rom, size), NES_UNSUPPORTED);
+}
+
+static void mapper4(void)
+{
+    size_t size = image(4, 4, 2);
+    for (unsigned i = 0; i < 8; i++)
+        rom[16 + i * NES_PAGE] = (uint8_t)i;
+    for (unsigned i = 0; i < 16; i++)
+        rom[16 + 8 * NES_PAGE + i * 1024] = (uint8_t)i;
+    /* Execute in the fixed last bank while changing both mapping modes.
+     * An IRQ acknowledges itself once and returns to the idle loop. */
+    static const uint8_t program[] = {
+        0xa9, 0x40, 0x8d, 0x17, 0x40, /* inhibit APU frame IRQ */
+        0xa9, 6, 0x8d, 0, 0x80, 0xa9, 3, 0x8d, 1, 0x80,
+        0xa9, 7, 0x8d, 0, 0x80, 0xa9, 5, 0x8d, 1, 0x80,
+        0xa9, 0xc0, 0x8d, 0, 0x80, 0xa9, 11, 0x8d, 1, 0x80,
+        0xa9, 0xc2, 0x8d, 0, 0x80, 0xa9, 13, 0x8d, 1, 0x80,
+        0xa9, 0x80, 0x8d, 1, 0xa0, 0x8d, 0, 0x60,
+        0xa9, 0xc0, 0x8d, 1, 0xa0, 0x8d, 0, 0x60,
+        0xad, 0, 0x60, 0x85, 1,
+        0xa9, 0, 0x8d, 1, 0xa0, 0xad, 0, 0x60, 0x85, 2,
+        0xa9, 8, 0x8d, 0, 0x20, 0xa9, 24, 0x8d, 1, 0x20,
+        0xa9, 40, 0x8d, 0, 0xc0, 0x8d, 1, 0xc0, 0x8d, 1, 0xe0,
+        0x58, 0xd0, 0xfe, /* CLI, BNE */
+    };
+    uint8_t *fixed = rom + 16 + 7 * NES_PAGE;
+    memcpy(fixed + 0x100, program, sizeof program);
+    memcpy(fixed + 0x200, (uint8_t[]){0x8d, 0, 0xe0, 0xe6, 0, 0x40}, 6);
+    fixed[0x1ffd] = 0xe1;
+    fixed[0x1fff] = 0xe2;
+    CHECK_EQ(nes_init(&console, rom, size), NES_OK);
+    CHECK_EQ(console.pc, 0xe100);
+    frame();
+    CHECK_EQ(console.prg[0][0], 6);
+    CHECK_EQ(console.prg[1][0], 5);
+    CHECK_EQ(console.prg[2][0], 3);
+    CHECK_EQ(console.prg[3][0], 7);
+    CHECK_EQ(console.chr[0][0], 13);
+    CHECK_EQ(console.chr[4][0], 10);
+    CHECK_EQ(console.chr[5][0], 11);
+    CHECK_EQ(console.ram[0], 1);
+    CHECK_EQ(console.ram[1], 0x80);
+    CHECK_EQ(console.ram[2], 0x60);
+    CHECK(!console.mmc3.enabled && !console.mmc3.pending);
+    frame();
+    CHECK_EQ(console.ram[0], 1);
+}
+
+static void pattern_ram(void)
+{
+    size_t size = image(4, 2, 0);
+    rom[7] = 8;
+    rom[11] = 7;
+    /* Map CHR RAM bank 6 at $1000, write through the PPU, then move the
+     * bank to $0000. A write to $a000 changes only switchable mirroring. */
+    static const uint8_t program[] = {
+        0xa9, 2, 0x8d, 0, 0x80, 0xa9, 6, 0x8d, 1, 0x80,
+        0xa9, 0x10, 0x8d, 6, 0x20, 0xa9, 0, 0x8d, 6, 0x20,
+        0xa9, 0x5a, 0x8d, 7, 0x20, 0xa9, 0x82, 0x8d, 0, 0x80,
+        0xa9, 0, 0x8d, 0, 0xa0, 0x4c, 35, 0x80,
+    };
+    memcpy(rom + 16, program, sizeof program);
+    for (unsigned four = 0; four < 2; four++) {
+        rom[6] = 0x40 | (four << 3);
+        CHECK_EQ(nes_init(&console, rom, size), NES_OK);
+        unsigned mirror = console.mirror;
+        frame();
+        CHECK_EQ(console.chr_ram[6 * NES_PATTERN], 0x5a);
+        CHECK_EQ(console.chr[0][0], 0x5a);
+        CHECK_EQ(console.chr[4][0], 0);
+        CHECK_EQ(console.mirror == mirror, four);
+    }
+}
+
 static void cpu(void)
 {
     size_t size = image(0, 1, 0);
@@ -125,7 +236,7 @@ static void banks(void)
         CHECK_EQ(nes_init(&console, rom, size), NES_OK);
         frame();
         CHECK_EQ(console.prg[0][123], mapper == 3 ? 0 : mapper == 1 || mapper == 2 ? 1 : 2);
-        CHECK_EQ(console.prg[1][123], prg - 1);
+        CHECK_EQ(console.prg[2][123], prg - 1);
         CHECK_EQ(console.chr[0][0], mapper == 3 || mapper == 66 ? 0x56 : 0);
     }
 }
@@ -518,9 +629,65 @@ static void boundaries(void)
     stage_close();
 }
 
+static void paged(void)
+{
+    /* Largest MMC3 image, including a trainer. The fixed bank maps
+     * independent program and graphics pages chosen by the test. */
+    size_t size = image(4, 32, 32) + 512;
+    rom[6] |= 4;
+    rom[7] = 8;
+    rom[16] = 0xa5;
+    uint8_t *prg = rom + 528;
+    for (unsigned i = 0; i < 64; i++)
+        prg[i * NES_PAGE] = (uint8_t)i;
+    for (unsigned i = 0; i < 256; i++)
+        prg[64 * NES_PAGE + i * NES_PATTERN] = (uint8_t)i;
+    static const uint8_t program[] = {
+        0xa9, 6, 0x8d, 0, 0x80, 0xa5, 0, 0x8d, 1, 0x80,
+        0xa9, 2, 0x8d, 0, 0x80, 0xa5, 0, 0x8d, 1, 0x80,
+        0xad, 0, 0x80, 0x85, 1, 0x4c, 0, 0xe1,
+    };
+    uint8_t *fixed = prg + 63 * NES_PAGE;
+    memcpy(fixed + 0x100, program, sizeof program);
+    fixed[0x1ffc] = 0;
+    fixed[0x1ffd] = 0xe1;
+    stage_card_space(2048);
+    stage_bytes("/nes/Banks.nes", rom, size);
+    stage_open(&app_nes);
+    machine_t m;
+    CHECK(!nes_machine_open(&m, "Banks.nes"));
+    CHECK_EQ(nes_machine_transfer(&m), IO_DONE);
+    nes_t *n = &m.console->nes;
+    CHECK_EQ(n->sram[4096], 0xa5);
+    CHECK(n->page != NULL);
+    static uint16_t screen[240 * 135];
+    gfx_surface_t surface;
+    gfx_surface_init(&surface, screen, 240, 135, GFX_RGB565);
+    for (unsigned i = 0; i < 256; i++) {
+        n->ram[0] = (uint8_t)i;
+        CHECK(nes_machine_frame(&m, &surface, 0));
+        CHECK_EQ(n->ram[1], i & 63);
+        CHECK_EQ(n->chr[4][0], i);
+        CHECK_EQ(n->chr[5][0], 5);
+        CHECK_EQ(n->prg[1][0], 1);
+        CHECK_EQ(n->prg[2][0], 62);
+        CHECK(m.misses <= 2);
+    }
+    stage_card_in(false);
+    n->ram[0] = 40;
+    CHECK(!nes_machine_frame(&m, &surface, 0));
+    CHECK(n->page_error && m.error);
+    nes_machine_close(&m);
+    stage_close();
+    stage_card_in(true);
+}
+
 int main(void)
 {
     headers();
+    nes2();
+    mapper4();
+    pattern_ram();
     cpu();
     banks();
     video_and_sound();
@@ -542,5 +709,6 @@ int main(void)
     CHECK(stage_picture("list"));
     stage_close();
     boundaries();
+    paged();
     TEST_END();
 }

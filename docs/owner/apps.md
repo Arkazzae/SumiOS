@@ -38,7 +38,9 @@ Press `Enter` on the first row and again on the title screen.
 
 Copy your own uncompressed files to the folder for each console. Use the arrows to select a game and `Enter` to start it. Leave the card inserted until you exit.
 
-The arrows act as the D-pad. `X` is A, `Z` is B, `Enter` is Start and `Tab` is Select. Press `Esc` to pause. For games that support saving, save in the game first and then choose **Save and return**. The `.sav` file goes next to the `.gb` file.
+The arrows act as the D-pad. `X` is A, `Z` is B, `Enter` is Start and `Tab` is Select. Press `Esc` to pause. For games that support saving, save in the game first and then choose **Save and return**. The `.sav` file goes next to the `.gb` or `.nes` file.
+
+NES also reads NES 2.0 files and supports MMC3 cartridges (mapper 4). Games larger than 160 KiB read data from the card during play.
 
 Background music and networking stop during emulation. Games that require a Game Boy Color are unsupported.
 

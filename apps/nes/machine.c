@@ -2,7 +2,8 @@
 #include "orbit.h"
 #include "../common/ui.h"
 
-_Static_assert(sizeof(console_t) <= OS_BLOCK_MAX, "game and console must fit together");
+_Static_assert(sizeof(console_t) <= OS_BLOCK_MAX, "cache and console must fit together");
+_Static_assert(CACHE_SLOTS <= UINT8_MAX, "one byte per mapping, including the empty slot");
 _Static_assert((int)OS_VOICE_RATE == NES_RATE && NES_FRAME_SAMPLES <= 512,
                "one speaker call per frame");
 
@@ -113,13 +114,17 @@ void nes_machine_close(machine_t *m)
 
 bool nes_machine_frame(machine_t *m, gfx_surface_t *s, uint8_t buttons)
 {
+    m->misses = 0;
     m->surface = s;
     m->row = 0;
     m->next_y = 16 * NES_HEIGHT / 135 - 16;
     size_t count = nes_frame(&m->console->nes, buttons, scanline, m, m->sound ? m->pcm : NULL);
     m->surface = NULL;
-    if (!count)
+    if (!count) {
+        if (m->console->nes.page_error)
+            m->error = T(READ_FAILED);
         return false;
+    }
     if (m->sound && !os_replay(m->pcm, count))
         m->sound = os_voice(OS_SPEAKER);
     gfx_surface_dirty(s, LCD_X, LCD_X + LCD_W);
@@ -138,21 +143,85 @@ bool nes_machine_save(machine_t *m)
     return m->file != NULL;
 }
 
+/* Keep program and graphics in separate LRU pools. Loading a whole 8 KiB
+ * page for each 1 KiB animation bank can evict code used every frame.
+ * Give the program three quarters of the cache. Either pool can use
+ * space left over when the other has fewer banks than its share. */
+static const uint8_t *page(void *user, unsigned slot, unsigned offset)
+{
+    machine_t *m = user;
+    const nes_t *n = &m->console->nes;
+    unsigned programs = (CACHE_PAGES * 3 + 3) / 4;
+    if (programs > n->programs * 2)
+        programs = n->programs * 2;
+    if (programs + n->pages / 2 < CACHE_PAGES)
+        programs = CACHE_PAGES - n->pages / 2;
+    unsigned first = 0, end = programs, bytes = NES_PAGE;
+    if (slot >= 4) {
+        first = programs;
+        end += (CACHE_PAGES - programs) * (NES_PAGE / NES_PATTERN);
+        bytes = NES_PATTERN;
+    }
+    unsigned old = m->slot[slot], pick = CACHE_SLOTS, bank = offset / NES_PATTERN;
+    if (old < CACHE_SLOTS && m->bank[old] == bank)
+        pick = old;
+    else {
+        for (unsigned i = first; i < end; i++) {
+            if (m->age[i] && m->bank[i] == bank) {
+                pick = i;
+                break;
+            }
+            if (!m->pins[i] && (pick == CACHE_SLOTS || m->age[i] < m->age[pick]))
+                pick = i;
+        }
+    }
+    if (pick == CACHE_SLOTS)
+        return NULL;
+    uint8_t *data = m->console->image + first * NES_PAGE + (pick - first) * bytes;
+    if (!m->age[pick] || m->bank[pick] != bank) {
+        if (++m->misses > MAX_MISSES || !os_seek(m->rom, m->offset + offset) ||
+            os_read(m->rom, data, bytes) != bytes)
+            return NULL;
+        m->bank[pick] = (uint16_t)bank;
+    }
+    if (old < CACHE_SLOTS)
+        m->pins[old]--;
+    m->pins[pick]++;
+    m->slot[slot] = (uint8_t)pick;
+    m->age[pick] = ++m->tick;
+    return data;
+}
+
 static transfer_t cartridge(machine_t *m)
 {
-    unsigned left = m->size - m->offset;
-    unsigned amount = left < 8192 ? left : 8192;
-    if (os_read(m->rom, m->console->image + m->offset, amount) != amount) {
-        m->error = T(READ_FAILED);
-        return IO_FAILED;
+    console_t *c = m->console;
+    nes_result_t result;
+    if (m->size > sizeof c->image) {
+        /* Keep the header and trainer beyond the cache during initial mapping. */
+        uint8_t *header = c->image + CACHE_PAGES * NES_PAGE;
+        if (os_read(m->rom, header, 528) != 528) {
+            m->error = T(READ_FAILED);
+            return IO_FAILED;
+        }
+        m->offset = header[6] & 4 ? 528 : 16;
+        memset(m->slot, CACHE_SLOTS, sizeof m->slot);
+        result = nes_init_paged(&c->nes, header, m->size, page, m);
+    } else {
+        unsigned left = m->size - m->offset;
+        unsigned amount = left < NES_PAGE ? left : NES_PAGE;
+        if (os_read(m->rom, c->image + m->offset, amount) != amount) {
+            m->error = T(READ_FAILED);
+            return IO_FAILED;
+        }
+        m->offset += amount;
+        if (m->offset < m->size)
+            return IO_MORE;
+        result = nes_init(&c->nes, c->image, m->size);
     }
-    m->offset += amount;
-    if (m->offset < m->size)
-        return IO_MORE;
     m->reading = false;
-    nes_result_t result = nes_init(&m->console->nes, m->console->image, m->size);
     if (result != NES_OK) {
-        m->error = result == NES_BAD_FILE ? T(BAD_ROM) : T(UNSUPPORTED);
+        m->error = result == NES_NO_PAGE ? T(READ_FAILED)
+                   : result == NES_BAD_FILE ? T(BAD_ROM) : T(UNSUPPORTED);
         return IO_FAILED;
     }
     if (!m->console->nes.battery) {

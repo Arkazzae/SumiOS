@@ -26,7 +26,7 @@ static uint8_t input(nes_t *n, uint16_t addr)
 static inline uint8_t read8(nes_t *n, uint16_t addr)
 {
     if (addr >= 0x8000)
-        return n->prg[addr >> 14 & 1][addr & 0x3fff];
+        return n->prg[addr >> 13 & 3][addr & 0x1fff];
     if (addr < 0x2000)
         return n->ram[addr & 0x7ff];
     return input(n, addr);
@@ -52,7 +52,7 @@ static void write8(nes_t *n, uint16_t addr, uint8_t v)
         nes_sound_write(n, addr, v);
     else if (addr >= 0x8000)
         nes_banks(n, addr, v);
-    else if (addr >= 0x6000 && !n->protect)
+    else if (addr >= 0x6000 && !n->protect && !n->read_only)
         n->sram[addr & 8191] = v;
 }
 
@@ -174,7 +174,7 @@ static const struct { uint8_t op, mode, cost; } instructions[256] = {
 void nes_cpu(nes_t *n, int end)
 {
     while (n->dot < end && !n->jam) {
-        if (n->nmi || (n->irq && !(n->flags & I))) {
+        if (n->nmi || ((n->irq || n->mmc3.pending) && !(n->flags & I))) {
             interrupt(n, n->nmi ? 0xfffa : 0xfffe, false);
             n->nmi = false;
             n->dot += 21;

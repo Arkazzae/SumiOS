@@ -56,7 +56,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `metronome` | 1.0.0 | 3 | 0.1.0-alpha.3 |
 | `music` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `nami` | 1.1.0 | 4 | 0.1.0-alpha.7 |
-| `nes` | 1.0.0 | 4 | 0.1.0-alpha.7 |
+| `nes` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `news` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `notes` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `notes` | 1.0.2 | 3 | 0.1.0-alpha.3 |
