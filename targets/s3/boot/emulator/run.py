@@ -566,7 +566,8 @@ def main():
         # has one more app, the large one (disk.py).
         larger = [f"@apps {len(apps) + 1}" if line.startswith("@apps") else line for line in startup]
         boot(qemu, directory, "arena.raw",
-             [*larger, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20", "@arena-ok"])
+             [*larger, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20",
+              "@arena-gameboy", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",
                      [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-beside", "@portal-ok"])
         loads = re.findall(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M)

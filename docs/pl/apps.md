@@ -19,6 +19,15 @@ Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje 
 
 Książki w formacie EPUB i TXT skopiuj do folderu `/books`. Czytnik najpierw sprawdza UTF-8. W starszych plikach TXT próbuje rozpoznać Windows-1250 lub Windows-1251. Przy bardzo krótkim tekście może się pomylić. Jeśli widzisz niewłaściwe litery, zapisz plik w UTF-8 i ponownie skopiuj go na kartę.
 
+## Emulatory
+
+Natywne gry znajdziesz w **Grach**. W **Emulatorach** wybierz okładkę konsoli i naciśnij **Enter**.
+Dla **Game Boya** skopiuj własne, rozpakowane pliki `.gb` do folderu `/gb` na karcie. Strzałkami wybierasz grę, a **Enter** ją uruchamia. Zostaw kartę w urządzeniu do wyjścia z gry.
+
+W grze strzałki działają jak krzyżak. **X** to A, **Z** to B, **Enter** to Start, a **Tab** to Select. **Esc** otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku `.gb`.
+
+Podczas emulacji muzyka w tle i sieć są wyłączone. Gry wymagające Game Boy Color nie działają.
+
 ## Sklep
 
 **Sklep** na liście apek pokazuje apki projektu, na górze te z aktualizacją. Potrzebuje [Wi-Fi](wifi.md).

@@ -1,0 +1,217 @@
+#include "machine.h"
+#include "../common/ui.h"
+
+enum { CHUNK = 8192, MAX_MISSES = 8 };
+_Static_assert(sizeof(console_t) == OS_BLOCK_MAX, "the console fits the block");
+_Static_assert(sizeof(((console_t *)0)->bytes) >= 131072 + GB_CLOCK_SAVE + 3 * GB_BANK,
+               "two live pages and at least one for the next bank");
+_Static_assert(GB_FRAME_SAMPLES(OS_VOICE_RATE) <= 512, "one speaker call per frame");
+
+/* Count days from March so the leap day comes last, as in Weather. */
+static uint64_t utc(void)
+{
+    os_time_t t;
+    if (!os_time(&t))
+        return 0;
+    int year = t.year - (t.month < 3);
+    int month = t.month + (t.month < 3 ? 9 : -3);
+    int days = year * 365 + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + t.day -
+               719469;
+    int64_t seconds = ((int64_t)days * 1440 + t.hour * 60 + t.minute - t.zone) * 60 + t.second;
+    return seconds > 0 ? (uint64_t)seconds : 0;
+}
+
+/* The two mapped banks must remain readable even if a replacement read fails. Keep
+ * other recent banks too. A loop alternating banks cannot hold the device indefinitely. */
+static const uint8_t *page(void *user, int slot, uint32_t bank)
+{
+    machine_t *m = user;
+    int pick = -1;
+    for (int i = 0; i < m->pages; i++) {
+        if (m->age[i] && m->bank[i] == bank) {
+            pick = i;
+            break;
+        }
+        if (i != m->slot[0] && i != m->slot[1] && (pick < 0 || m->age[i] < m->age[pick]))
+            pick = i;
+    }
+    if (pick < 0)
+        return NULL;
+    uint8_t *data = m->console->bytes + m->ram_end + pick * GB_BANK;
+    if (!m->age[pick] || m->bank[pick] != bank) {
+        if (++m->misses > MAX_MISSES || !os_seek(m->rom, bank * GB_BANK) ||
+            os_read(m->rom, data, GB_BANK) != GB_BANK)
+            return NULL;
+        m->bank[pick] = bank;
+    }
+    m->age[pick] = ++m->tick;
+    m->slot[slot] = pick;
+    return data;
+}
+
+/* Each group of 16 source pixels fills 15 panel pixels. Weight both neighbours
+ * by their overlap, once along a line and once between two lines. No lost rows. */
+static void scanline(void *user, int y, const uint8_t *shades)
+{
+    machine_t *m = user;
+    int v = y % 16;
+    int row = y - y / 16 - 1;
+    uint16_t *out = v ? (uint16_t *)((uint8_t *)m->surface->pixels + row * m->surface->stride) +
+                            LCD_X
+                      : NULL;
+    for (int x = 0; x < LCD_W; x += 15, shades += 16) {
+        for (int i = 0; i < 15; i++) {
+            int value = (15 - i) * shades[i] + (i + 1) * shades[i + 1];
+            if (v)
+                out[x + i] = m->colour[(16 - v) * m->previous[x + i] + v * value];
+            m->previous[x + i] = (uint8_t)value;
+        }
+    }
+}
+
+static void colours(machine_t *m)
+{
+    static const unsigned tint[4] = {0xe3f6b6, 0x94c577, 0x477b61, 0x132e32};
+    for (int i = 0; i <= 3 * 256; i++) {
+        int base = i / 256, t = i % 256;
+        unsigned a = tint[base], b = t ? tint[base + 1] : a, mixed = 0;
+        for (int j = 0; j < 24; j += 8)
+            mixed |= (((a >> j & 255) * (256 - t) + (b >> j & 255) * t + 128) >> 8) << j;
+        m->colour[i] = rgb(mixed);
+    }
+}
+
+static const char *load_save(machine_t *m, const char *name)
+{
+    if (!m->cart.battery || !m->ram_end)
+        return NULL;
+    size_t base = strlen(name) - 3;
+    if (base + 4 > OS_NAME_MAX)
+        return T(BAD_SAVE);
+    snprintf(m->save, sizeof m->save, "/gb/%.*s.sav", (int)base, name);
+    os_entry_t e;
+    if (!os_look(m->save, &e))
+        return os_error() == OS_NOT_FOUND ? NULL : T(BAD_SAVE);
+    if (e.folder)
+        return T(BAD_SAVE);
+    /* A first write that failed may have left an empty file. Other sizes must
+     * match the RAM, alone or with a 44- or 48-byte MBC3 clock. */
+    if (!e.size)
+        return NULL;
+    if (e.size != m->cart.ram && e.size != m->ram_end &&
+        !(m->cart.clock && e.size == m->ram_end - 4))
+        return T(BAD_SAVE);
+    m->length = e.size;
+    m->file = os_open(m->save, OS_READ);
+    return m->file ? NULL : T(BAD_SAVE);
+}
+
+const char *machine_open(machine_t *m, const char *name)
+{
+    memset(m, 0, sizeof *m);
+    m->console = os_memory(NULL);
+    char path[OS_PATH_MAX + 1];
+    snprintf(path, sizeof path, "/gb/%s", name);
+    os_entry_t e;
+    uint8_t header[GB_HEADER];
+    if (!os_look(path, &e) || e.folder || !(m->rom = os_open(path, OS_READ)))
+        return T(READ_FAILED);
+    m->size = e.size;
+    if (e.size < sizeof header || os_read(m->rom, header, sizeof header) != sizeof header)
+        return T(BAD_ROM);
+    gb_error_t error = gb_cart(header, e.size, &m->cart);
+    if (error == GB_COLOR_ONLY)
+        return T(COLOR_ONLY);
+    if (error || e.size > 512u * GB_BANK)
+        return error == GB_BAD_MAPPER ? T(UNSUPPORTED) : T(BAD_ROM);
+    m->ram_end = m->cart.ram + (m->cart.clock ? GB_CLOCK_SAVE : 0);
+    memset(m->console->bytes, 0, m->ram_end);
+    m->pages = (int)((sizeof m->console->bytes - m->ram_end) / GB_BANK);
+    m->slot[0] = m->slot[1] = -1;
+    colours(m);
+    gb_host_t host = {.user = m, .bank = page, .line = scanline};
+    error = gb_init(&m->console->gb, &host, m->size, m->console->bytes, m->cart.ram, OS_VOICE_RATE);
+    if (error)
+        return error == GB_NO_BANK ? T(READ_FAILED) : T(BAD_ROM);
+    return load_save(m, name);
+}
+
+void machine_sound(machine_t *m, bool on)
+{
+    if (m->sound == on)
+        return;
+    if (on)
+        m->sound = os_voice(OS_SPEAKER);
+    else {
+        os_voice(OS_VOICE_OFF);
+        m->sound = false;
+    }
+}
+
+void machine_close(machine_t *m)
+{
+    machine_sound(m, false);
+    if (m->file)
+        os_close(m->file);
+    if (m->rom)
+        os_close(m->rom);
+    m->file = m->rom = NULL;
+}
+
+bool machine_frame(machine_t *m, gfx_surface_t *s, uint8_t buttons)
+{
+    m->surface = s;
+    m->misses = 0;
+    gb_t *gb = &m->console->gb;
+    size_t n = gb_run_frame(gb, buttons, m->sound ? m->pcm : NULL, GB_FRAME_SAMPLES(OS_VOICE_RATE));
+    m->surface = NULL;
+    if (gb->error)
+        return false;
+    /* A full queue is temporary. Muting the device can release the speaker. */
+    if (m->sound && n && !os_replay(m->pcm, n))
+        m->sound = os_voice(OS_SPEAKER);
+    gfx_surface_dirty(s, LCD_X, LCD_X + LCD_W);
+    return true;
+}
+
+/* OS_WRITE replaces an existing file only on a successful os_close. Keeping
+ * the ROM open lets us check the original card is still in place first. */
+bool machine_save(machine_t *m)
+{
+    if (!*m->save)
+        return true;
+    if (!os_seek(m->rom, 0))
+        return false;
+    if (m->cart.clock)
+        gb_clock_save(&m->console->gb, utc(), m->console->bytes + m->cart.ram);
+    m->length = m->ram_end;
+    m->offset = 0;
+    m->writing = true;
+    m->file = os_open(m->save, OS_WRITE);
+    return m->file != NULL;
+}
+
+transfer_t machine_transfer(machine_t *m)
+{
+    if (!m->file)
+        return IO_DONE;
+    size_t n = m->length - m->offset;
+    if (n > CHUNK)
+        n = CHUNK;
+    uint8_t *p = m->console->bytes + m->offset;
+    bool ok = m->writing ? os_write(m->file, p, n) : os_read(m->file, p, n) == n;
+    m->offset += n;
+    if (ok && m->offset < m->length)
+        return IO_MORE;
+    ok = os_close(m->file) && ok;
+    m->file = NULL;
+    if (ok && !m->writing && m->length > m->cart.ram) {
+        uint8_t *clock = m->console->bytes + m->cart.ram;
+        size_t size = m->length - m->cart.ram;
+        bool stamped = false;
+        for (size_t i = 40; i < size; i++)
+            stamped |= clock[i] != 0;
+        ok = gb_clock_load(&m->console->gb, clock, size, stamped ? utc() : 0);
+    }
+    return ok ? IO_DONE : IO_FAILED;
+}

@@ -17,8 +17,9 @@ events and lines for a small in-order processor.
 | Code and constants, `-O2` | about 18,700 |
 | Code and constants, `-Os` | about 14,200 |
 
-A game with 32 KiB of RAM needs 49,808 bytes with the console. That is more than the 48 KiB an app
-can have.
+A game with 32 KiB of RAM needs 49,808 bytes with the console. The
+[Game Boy app](../../apps/gameboy) requests a 200 KiB block with `OS_LARGE` for the
+console, cartridge RAM, clock and cache of ROM banks.
 
 The ROM comes in banks of 16 KiB through a callback. Two are in use at a time, so it can be flash
 mapped as a whole or two pages read from a card.

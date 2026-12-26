@@ -19,6 +19,15 @@ Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's s
 
 For Reader, put EPUB and TXT files in `/books`. Reader tries UTF-8 first. For older TXT files it estimates whether the text uses Windows-1250 or Windows-1251. Very short passages can be ambiguous. If the letters look wrong, save the file as UTF-8 and copy it to the card again.
 
+## Emulators
+
+Native games stay in **Games**. In **Emulators**, choose a console cover and press **Enter**.
+For [Game Boy](../../apps/gameboy/README.md), copy your own uncompressed `.gb` files to `/gb` on the card. Use the arrows to select a game and **Enter** to start it. Leave the card inserted until you exit.
+
+The arrows act as the D-pad. **X** is A, **Z** is B, **Enter** is Start and **Tab** is Select. Press **Esc** to pause. For games that support saving, save in the game first and then choose **Save and return**. The `.sav` file goes next to the `.gb` file.
+
+Background music and networking stop during emulation. Games that require a Game Boy Color are unsupported.
+
 ## The Store
 
 **Store** in the launcher shows the project's apps, those with an update first. It needs [Wi-Fi](wifi.md).

@@ -13,25 +13,39 @@ static int main_rows(const shell_t *sh)
     return items(sh, PAGE_MAIN);
 }
 
+static int tile_count(const shell_t *sh)
+{
+    int n = sh->apps + sh->config->store;
+    for (int g = 1; g < SHELL_GROUPS; g++)
+        n += sh->groups[g].count != 0;
+    return n;
+}
+
 int item_count(const shell_t *sh)
 {
-    return sh->cities ? CITY_COUNT
-                      : sh->apps + (sh->games > 0) + sh->config->store + 1 + main_rows(sh);
+    return sh->cities ? CITY_COUNT : tile_count(sh) + 1 + main_rows(sh);
 }
 
 /* The item found at place `i` of everything there is to find: the apps in the order of the
  * launcher with the games after their tile, Store, Settings and the rows of settings. */
 static int item_at(const shell_t *sh, int i)
 {
-    int tiles = sh->apps + (sh->games > 0) + sh->config->store;
+    int tiles = tile_count(sh);
     if (sh->cities)
         return i;
     if (i < tiles) {
         if (sh->config->store && i == tiles - 1)
             return SHELL_TILE_STORE;
-        if (sh->games && i >= sh->games_at && i-- == sh->games_at)
-            return SHELL_TILE_GAMES;
-        return sh->order[i];
+        int app = i;
+        for (int g = 1; g < SHELL_GROUPS; g++) {
+            const shell_group_t *group = &sh->groups[g];
+            if (!group->count || i < group->search)
+                continue;
+            if (i == group->search)
+                return SHELL_TILE_GAMES + g - 1;
+            app--;
+        }
+        return sh->order[app];
     }
     if (i == tiles)
         return SHELL_TILE_SETTINGS;
@@ -54,6 +68,7 @@ static void names(const shell_t *sh, int found, const char *out[2])
     } else {
         text_t id = found >= SHELL_ROWS         ? row_text(found - SHELL_ROWS)
                     : found == SHELL_TILE_GAMES ? TEXT_GAMES
+                    : found == SHELL_TILE_EMULATORS ? TEXT_EMULATORS
                     : found == SHELL_TILE_STORE ? TEXT_STORE
                                                 : TEXT_SETTINGS;
         out[0] = text_in(l, id);
@@ -225,7 +240,8 @@ void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at)
             results[count] = (ui_result_t){row_icon(row), n[0], row == ROW_INTERNET ? NULL : kinds[1]};
         } else {
             ui_app_t tile = entry_tile(sh, found, &icons[count], NULL);
-            results[count] = (ui_result_t){tile.icon, tile.name, kinds[0]};
+            bool group = found == SHELL_TILE_GAMES || found == SHELL_TILE_EMULATORS;
+            results[count] = (ui_result_t){tile.icon, tile.name, group ? say(sh, TEXT_GROUP) : kinds[0]};
         }
     }
     if (sh->found_count && !sh->suggestion) {

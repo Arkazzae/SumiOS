@@ -73,6 +73,22 @@ class Publish(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_the_emulator_also_tracks_its_private_core(self):
+        self.app("gameboy", "1.0.0")
+        folder = self.root / "apps/gameboy"
+        def hashes():
+            return (publish.sources(folder, self.root),
+                    publish.sources(self.root / "apps/snake", self.root))
+        before, other = hashes()
+        for path in ("components/gb/include/gb/gb.h", "components/gb/src/cpu.c"):
+            source = self.root / path
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("/* core */")
+            after, unchanged = hashes()
+            self.assertNotEqual(before, after)
+            self.assertEqual(other, unchanged)
+            before = after
+
     def app(self, ident, version, **more):
         folder = self.root / "apps" / ident
         (folder / "text").mkdir(parents=True, exist_ok=True)
@@ -570,7 +586,7 @@ class Cover(unittest.TestCase):
         self.assertEqual(small[0], cover.rgb565(195, 60, 0))
 
     def test_the_covers_of_the_games(self):
-        for game in ("fishing", "snake"):
+        for game in ("fishing", "snake", "gameboy"):
             png = (ROOT / "apps" / game / "cover.png").read_bytes()
             self.assertEqual(len(cover.blob(png)), cover.BYTES)
             self.assertEqual(cover.blob(png), cover.blob(png))

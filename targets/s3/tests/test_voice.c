@@ -578,7 +578,7 @@ static void package_audio(void)
     s3_pcm_close();
     CHECK(os_voice(OS_SPEAKER));
     CHECK(!os_replay(NULL, 2) && !os_replay(block, 513));
-    CHECK(os_replay(block, 65) && s3_pcm_queued() && !os_replay(block, 1));
+    CHECK(os_replay(block, 65) && s3_pcm_queued() && s3_pcm_wait() && !os_replay(block, 1));
     s3_pcm_output(out);
     for (int i = 0; i < 256; ++i)
         CHECK_EQ(out[i], block[i / 4]);
@@ -596,6 +596,27 @@ static void package_audio(void)
     CHECK(os_voice(OS_MICROPHONE));
     s3_pcm_close();
     CHECK(!started && !s3_pcm_active());
+
+    /* Video keeps going between chunks, including across the end of the ring. */
+    owner = "gameboy";
+    CHECK(!os_voice(OS_MICROPHONE) && !os_voice(-1) && os_voice(OS_SPEAKER));
+    for (int i = 0; i < 512; ++i)
+        block[i] = i + 1;
+    CHECK(!os_record(out, 1) && os_replay(block, 490) && os_replay(block + 490, 22));
+    CHECK(os_replay(block, 500) && s3_pcm_queued() && !s3_pcm_wait());
+    CHECK(!os_replay(block, 13));
+    s3_pcm_output(out);
+    for (int i = 0; i < 256; ++i)
+        CHECK_EQ(out[i], block[i / 4]);
+    CHECK(os_replay(block, 76) && !os_replay(block, 1));
+    for (int i = 64; i < 1088; i += 64) {
+        s3_pcm_output(out);
+        for (int j = 0; j < 256; ++j) {
+            int at = i + j / 4;
+            CHECK_EQ(out[j], block[at < 1012 ? at % 512 : at - 1012]);
+        }
+    }
+    CHECK(!s3_pcm_queued() && os_voice(OS_VOICE_OFF));
     owner = "player";
 }
 

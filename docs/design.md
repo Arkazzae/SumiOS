@@ -78,7 +78,8 @@ A row of tiles with the selected one in the middle. Left and right move it, Ente
   - Left and Right move the ring with the spring, Enter plays, Esc goes back to the tile and typing searches. A new cover shows at once.
   - A game without a cover shows its icon large on grey, and in the row on the same grey. So does a game still on the memory card, until it is chosen: only the chosen one is read from the card.
   - The covers are the only colour, and they come from the games.
-- Search finds a game by its name and the tile by its own. After a game the launcher shows it in the group.
+- Emulators has a separate tile as soon as one emulator is installed. It uses the same cover layout and navigation as Games. **Open** starts the selected emulator. Each emulator handles its own files.
+- Search finds each game or emulator by its name and the group by its own name. When an app closes, the launcher keeps it selected in its group.
 - A row of five tiles or more wraps. A shorter one would show a tile twice, so it ends at both sides.
 - When apps come or go, the selected one stays selected, or else its place.
 

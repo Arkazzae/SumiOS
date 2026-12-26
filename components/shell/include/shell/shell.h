@@ -22,7 +22,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 216, /* Apps, the three tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 217, /* Apps, the four tiles and the rows of the main page of settings. */
     /* Bytes of typed text, where a letter of Cyrillic counts as one. More do not fit the field. */
     SHELL_TYPED_MAX = 20,
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
@@ -44,10 +44,17 @@ enum {
 
 /* What search finds: an app by the caller's number, the shell's own tiles, or a row of the main
  * page of settings from SHELL_ROWS on. */
-enum { SHELL_TILE_GAMES = SHELL_APPS_MAX, SHELL_TILE_STORE, SHELL_TILE_SETTINGS, SHELL_ROWS };
+enum {
+    SHELL_TILE_GAMES = SHELL_APPS_MAX, SHELL_TILE_EMULATORS, SHELL_TILE_STORE,
+    SHELL_TILE_SETTINGS, SHELL_ROWS
+};
 
-/* Apps in a group. From the second one on they share one tile in the launcher. */
-enum { SHELL_GAMES = 1 };
+/* Games share a tile from the second game on. Emulators always have one. */
+enum { SHELL_GAMES = 1, SHELL_EMULATORS, SHELL_GROUPS };
+typedef struct {
+    uint8_t first, count; /* Contiguous range in order[], empty without a tile. */
+    uint8_t tile, search; /* The tile's place in the launcher and in search. */
+} shell_group_t;
 
 #define SHELL_TIME_UNKNOWN INT64_MIN
 
@@ -56,7 +63,7 @@ typedef struct {
     const char *name;    /* In the language asked for. */
     const char *english; /* Found in search as well. */
     const uint8_t *icon; /* A path, see gfx/path.h, or NULL. */
-    uint8_t group;       /* 0, or SHELL_GAMES. */
+    uint8_t group;       /* 0, SHELL_GAMES or SHELL_EMULATORS. */
     const char *id;      /* LIVE_ID bytes, or NULL. Cards and the list that plays go by it. */
 } shell_app_t;
 
@@ -166,12 +173,10 @@ typedef struct {
     int8_t answer; /* See shell_answer. */
     int64_t again; /* Until then a dialog with `twice` asks for Enter again, else 0. */
 
-    /* The caller's apps by name, the games of the Games tile together from `games_at` on. The
-     * launcher shows them with the tiles, or the Games screen shows only those while `group` is
-     * set. */
+    /* Sorted by the localized name of each app or its tile, then by name within a tile. */
     uint8_t order[SHELL_APPS_MAX];
-    uint8_t apps, games, games_at;  /* `games` is 0 without the tile. */
-    bool group;                     /* The Games screen is open. */
+    uint8_t apps, group; /* Zero in the main row, otherwise the group with its covers open. */
+    shell_group_t groups[SHELL_GROUPS];
     uint32_t selected_id, found_id; /* Of what the launcher and search select, see launcher.c. */
     ui_spring_t launcher;           /* Its target is the place of the selected tile in the row. */
     /* The Games screen, while `group` is set: how far its row has moved in pixels, and the chosen

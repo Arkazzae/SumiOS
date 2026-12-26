@@ -54,7 +54,8 @@ void s3_home_app(int index, const char *language, shell_app_t *out)
     /* Until the shell lists again, an app gone from the library shows
      * without a name and opens nothing. */
     *out = (shell_app_t){a.id ? a.name : "", a.id ? a.english : "", a.icon,
-                         a.group == OS_GROUP_GAMES ? SHELL_GAMES : 0, a.id ? a.id : ""};
+                         a.group == OS_GROUP_GAMES ? SHELL_GAMES :
+                         a.group == OS_GROUP_EMULATORS ? SHELL_EMULATORS : 0, a.id ? a.id : ""};
 }
 
 const uint8_t *s3_home_cover(int index, uint8_t *room)

@@ -1437,9 +1437,11 @@ $(BUILD)/test_direct: tests/test_direct.c $(DIRECT) components/update/src/json.c
 
 # The Game Boy core stands alone.
 GB := $(wildcard components/gb/src/*.c)
-$(BUILD)/test_gb: tests/test_gb.c $(GB) components/gb/src/gb_internal.h components/gb/include/gb/gb.h tests/test.h
+$(BUILD)/test_gb $(BUILD)/app_gameboy: $(GB) components/gb/src/gb_internal.h components/gb/include/gb/gb.h
+$(BUILD)/test_gb $(BUILD)/app_gameboy: CFLAGS += -Icomponents/gb/include
+$(BUILD)/test_gb: tests/test_gb.c tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -Icomponents/gb/include -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)

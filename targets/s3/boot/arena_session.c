@@ -15,8 +15,10 @@
 #include "card/apps.h"
 #include "desktop.h"
 #include "guard.h"
+#include "gfx/color.h"
 #include "i2s.h"
 #include "keys.h"
+#include "pcm.h"
 #include "playback.h"
 #include "player/machine.h"
 #include "ram_plan.h"
@@ -66,7 +68,7 @@ enum {
     LARGE_SELECT_MS = 10000,
 };
 
-/* ---- A card with three tracks in /music, for the scan -------------------- */
+/* ---- A card with three tracks in /music and a two-bank test in /gb ------- */
 
 enum { FAT_SECTORS = 64, ROOT_LBA = 1 + 2 * FAT_SECTORS, DATA_LBA = ROOT_LBA + 32 };
 
@@ -85,7 +87,7 @@ static void entry(uint8_t *p, const char *name, unsigned attribute, unsigned clu
     put(p + 26, cluster, 2);
 }
 
-/* FAT16 without a partition table: MUSIC in the root, in cluster 2. */
+/* FAT16 without a partition table. MUSIC and GB are clusters 2 and 3. */
 bool __wrap_model_sector(uint32_t lba, uint8_t out[512]);
 bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
 {
@@ -102,15 +104,29 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
         put(out + 510, 0xaa55, 2);
     } else if (lba == 1 || lba == 1 + FAT_SECTORS) {
         put(out, 0xfffffff8, 4);
-        put(out + 4, 0xffff, 2);
+        put(out + 4, 0xffffffff, 4);
+        for (int i = 4; i < 68; ++i)
+            put(out + i * 2, i == 67 ? 0xffff : i + 1, 2);
     } else if (lba == ROOT_LBA) {
         entry(out, "MUSIC      ", 16, 2);
+        entry(out + 32, "GB         ", 16, 3);
     } else if (lba == DATA_LBA) {
         entry(out, ".          ", 16, 2);
         entry(out + 32, "..         ", 16, 0);
         entry(out + 64, "ONE     MP3", 32, 0);
         entry(out + 96, "TWO     MP3", 32, 0);
         entry(out + 128, "SIX     MP3", 32, 0);
+    } else if (lba == DATA_LBA + 1) {
+        entry(out, ".          ", 16, 3);
+        entry(out + 32, "..         ", 16, 0);
+        entry(out + 64, "PANEL   GB ", 32, 4);
+        put(out + 64 + 28, 32768, 4);
+    } else if (lba == DATA_LBA + 2) {
+        put(out + 0x100, 0x4000c3, 3); /* JP 4000, into the other bank. */
+    } else if (lba == DATA_LBA + 34) {
+        /* Set every background shade to the darkest one and loop. */
+        static const uint8_t test[] = {0x3e, 0xff, 0xe0, 0x47, 0x18, 0xfe};
+        memcpy(out, test, sizeof test);
     }
     return true;
 }
@@ -556,7 +572,7 @@ static uint32_t *gap(void)
 enum {
     SETTLE, BASE, BASE_NEWS, MUSIC, MUSIC_WAIT, PREPARE, TAKE, REDRAW, HELD_PREPARE, HELD_TAKE,
     MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS,
-    LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED, DONE,
+    LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED, GAMEBOY, DONE,
 };
 enum { PLAIN, NEWS, LEASES, CONNECTION, PAUSED, BUSY };
 
@@ -779,7 +795,7 @@ static int large(void)
             emit("\n@arena-large ");
             number(LARGE_ROUNDS, 10);
             emit("\n");
-            after_music = DONE;
+            after_music = GAMEBOY;
             go(AGAIN);
             return 0;
         }
@@ -834,6 +850,43 @@ static int large(void)
         go(LARGE_HOME);
         return 0;
     }
+    return 0;
+}
+
+/* Open the real package. Exercise both ROM banks, the LCD and the speaker
+ * queue on the scheduler stack. No user cartridge or boot ROM is needed. */
+static int gameboy(void)
+{
+    int k = s3_apps_find("gameboy");
+    if (k < 0)
+        return fail("gb-missing", 0);
+    int64_t now = now_us();
+    int r = s3_app_waiting() ? s3_app_opening(now) : s3_app_open(k, now);
+    if (r == S3_APPS_WAIT)
+        return 0;
+    if (r != S3_APPS_READY || !s3_arena_state())
+        return fail("gb-open", r);
+    gfx_surface_t surface;
+    gfx_surface_init(&surface, pixels, GFX_W, GFX_ROWS, GFX_RGB565);
+    for (int i = 0; i < 4; ++i)
+        s3_app_draw(&surface, now += 17000, NULL);
+    if (!s3_app_key(OS_KEY_ENTER, now))
+        return fail("gb-enter", 0);
+    for (int i = 0; i < 6; ++i)
+        s3_app_draw(&surface, now += 17000, NULL);
+    if (!s3_pcm_queued() || s3_pcm_wait())
+        return fail("gb-audio", s3_pcm_active());
+    for (int y = 0; y < GFX_H; ++y)
+        for (int x = 45; x < 195; ++x)
+            if (pixels[y * GFX_W + x] != gfx_rgb(0x13, 0x2e, 0x32))
+                return fail("gb-video", y * GFX_W + x);
+    if (!s3_app_key(OS_KEY_ESC, now) || s3_pcm_active())
+        return fail("gb-pause", 0);
+    s3_app_close();
+    if (s3_arena_state() || *s3_app_id())
+        return fail("gb-close", 0);
+    emit("@arena-gameboy\n");
+    go(DONE);
     return 0;
 }
 
@@ -1069,6 +1122,8 @@ static int session(void)
     case LARGE_SHOWN:
     case LARGE_CLOSED:
         return large();
+    case GAMEBOY:
+        return gameboy();
     case DONE:
         report();
         emit("@arena-ok\n");

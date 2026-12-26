@@ -194,9 +194,9 @@ static void check_order(const shell_t *sh, const rows_t *m)
 {
     for (int k = 0; k < listed; k++)
         CHECK_EQ(sh->order[k], m->sorted[k]);
-    CHECK_EQ(sh->games, m->g);
+    CHECK_EQ(sh->groups[SHELL_GAMES].count, m->g);
     if (m->g)
-        CHECK_EQ(sh->games_at, m->tile);
+        CHECK_EQ(sh->groups[SHELL_GAMES].first, m->tile);
 }
 
 /* Numbered apps, given in a shuffled order. */
@@ -295,7 +295,7 @@ static void games(void)
         rows_t m;
         model_rows(&m);
         check_order(&sh, &m);
-        CHECK_EQ(sh.games, g >= 2 ? g : 0);
+        CHECK_EQ(sh.groups[SHELL_GAMES].count, g >= 2 ? g : 0);
         press(&sh, OS_KEY_ENTER);
         if (g < 2) {
             /* No tile: a single game is an app of the row. */
@@ -406,7 +406,7 @@ static void games(void)
         listed = 5;
         shell_apps(&sh, listed);
         CHECK(!sh.group);
-        CHECK_EQ(sh.games, 0);
+        CHECK_EQ(sh.groups[SHELL_GAMES].count, 0);
         CHECK_EQ(place(&sh), m.tile);
         draw(&sh, 0);
     }
@@ -775,10 +775,10 @@ static void slide(void)
 {
     static const char *const ids[] = {
         "calculator", "calendar", "chat", "clock", "docker", "files", "fishing",
-        "ftp", "github", "keyboard", "level", "mail", "metronome", "music",
+        "ftp", "gameboy", "github", "keyboard", "level", "mail", "metronome", "music",
         "nami", "news", "notes", "paint", "passwords", "qr", "radio", "reader",
         "recorder", "remote", "snake", "spectrum", "ssh", "synth", "terminal",
-        "tuner", "vpn", "weather", "@games", "@store", "@settings",
+        "tuner", "vpn", "weather", "@games", "@emulators", "@store", "@settings",
     };
     gfx_surface_t s;
     gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
@@ -837,6 +837,68 @@ static void catalog(void)
     CHECK(count >= 32);
 }
 
+/* Both groups can be present at once, in either order. The single native game
+ * becomes a plain app again, but the last emulator keeps its group. */
+static void emulators(void)
+{
+    static const app_t installed[] = {
+        {"Game Boy", "Game Boy", SHELL_EMULATORS},
+        {"Snake", "Wąż", SHELL_GAMES},
+        {"Fishing", "Wędkowanie", SHELL_GAMES},
+        {"Other console", "Druga konsola", SHELL_EMULATORS},
+        {"Weather", "Pogoda", 0},
+    };
+    const char *languages[] = {"en", "pl", "ru"};
+    for (unsigned l = 0; l < 3; ++l) {
+        lang = languages[l];
+        memcpy(list, installed, sizeof installed);
+        shell_t sh;
+        start(&sh, 5);
+        type(&sh, "emulators");
+        CHECK_EQ(sh.found_count, 1);
+        CHECK_EQ(sh.found[0], SHELL_TILE_EMULATORS);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(sh.group, SHELL_EMULATORS);
+        CHECK_EQ(sh.groups[SHELL_EMULATORS].count, 2);
+        CHECK_EQ(sh.groups[SHELL_GAMES].count, 2);
+        CHECK_EQ(sh.groups[SHELL_EMULATORS].tile < sh.groups[SHELL_GAMES].tile, l != 2);
+        press(&sh, OS_KEY_RIGHT);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(shell_open(&sh), l == 1 ? 0 : 3);
+        press(&sh, OS_KEY_ESC);
+        CHECK_EQ(place(&sh), sh.groups[SHELL_EMULATORS].tile);
+        type(&sh, "game boy");
+        CHECK_EQ(sh.found_count, 1);
+        CHECK_EQ(sh.found[0], 0);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(shell_open(&sh), 0);
+        CHECK_EQ(sh.group, SHELL_EMULATORS);
+        shell_apps(&sh, listed = 3);
+        CHECK_EQ(sh.group, SHELL_EMULATORS);
+        CHECK_EQ(place(&sh), 0);
+        CHECK_EQ(sh.groups[SHELL_EMULATORS].count, 1);
+        press(&sh, OS_KEY_RIGHT);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(sh.screen, SHELL_STORE);
+        press(&sh, OS_KEY_ESC);
+        CHECK_EQ(sh.group, SHELL_EMULATORS);
+        press(&sh, OS_KEY_ESC);
+        type(&sh, "games");
+        CHECK_EQ(sh.found[0], SHELL_TILE_GAMES);
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(sh.group, SHELL_GAMES);
+        shell_apps(&sh, listed = 2);
+        CHECK(!sh.group && !sh.groups[SHELL_GAMES].count);
+        type(&sh, "emulators");
+        press(&sh, OS_KEY_ENTER);
+        CHECK_EQ(sh.group, SHELL_EMULATORS);
+        shell_apps(&sh, listed = 0);
+        CHECK(!sh.group && !sh.groups[SHELL_EMULATORS].count);
+        draw(&sh, 1000 * MS);
+    }
+    lang = "en";
+}
+
 static void leave_light(void)
 {
     shell_t sh;
@@ -857,6 +919,7 @@ int main(void)
     styles();
     slide();
     catalog();
+    emulators();
     leave_light();
     rows();
     games();

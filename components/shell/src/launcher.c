@@ -1,5 +1,5 @@
-/* The launcher: the caller's apps by name, the Games tile, Store and Settings, and the games of the
- * tile, which games.c shows.
+/* The launcher: apps by name, the Games and Emulators tiles, Store and Settings.
+ * games.c draws the covers inside either group.
  *
  * The caller's strings end when the list changes, so the shell knows a selection by a hash of its
  * English name, which no language changes. After a change the selection is the tile with that hash
@@ -36,11 +36,13 @@ uint32_t entry_id(const shell_t *sh, int entry)
 ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon, const char **color_id)
 {
     if (color_id && entry >= SHELL_APPS_MAX) {
-        static const char *const ids[] = {"@games", "@store", "@settings"};
+        static const char *const ids[] = {"@games", "@emulators", "@store", "@settings"};
         *color_id = ids[entry - SHELL_APPS_MAX];
     }
     if (entry == SHELL_TILE_GAMES)
         return (ui_app_t){say(sh, TEXT_GAMES), &gfx_icon_games};
+    if (entry == SHELL_TILE_EMULATORS)
+        return (ui_app_t){say(sh, TEXT_EMULATORS), &gfx_icon_emulators};
     if (entry == SHELL_TILE_STORE)
         return (ui_app_t){say(sh, TEXT_STORE), &gfx_icon_store};
     if (entry == SHELL_TILE_SETTINGS)
@@ -54,29 +56,40 @@ ui_app_t entry_tile(const shell_t *sh, int entry, gfx_icon_t *icon, const char *
 
 int row_count(const shell_t *sh)
 {
-    return sh->group ? sh->games + sh->config->store
-                     : sh->apps - (sh->games ? sh->games - 1 : 0) + 1 + sh->config->store;
+    if (sh->group)
+        return sh->groups[sh->group].count + sh->config->store;
+    int n = sh->apps + 1 + sh->config->store;
+    for (int g = 1; g < SHELL_GROUPS; g++)
+        if (sh->groups[g].count)
+            n -= sh->groups[g].count - 1;
+    return n;
 }
 
 int row_entry(const shell_t *sh, int place)
 {
-    if (sh->group)
-        return place < sh->games ? sh->order[sh->games_at + place] : SHELL_TILE_STORE;
+    if (sh->group) {
+        const shell_group_t *group = &sh->groups[sh->group];
+        return place < group->count ? sh->order[group->first + place] : SHELL_TILE_STORE;
+    }
     if (place == row_count(sh) - 1)
         return SHELL_TILE_SETTINGS;
     if (place == row_count(sh) - 2 && sh->config->store)
         return SHELL_TILE_STORE;
-    if (sh->games && place >= sh->games_at) {
-        if (place == sh->games_at)
-            return SHELL_TILE_GAMES;
-        place += sh->games - 1;
+    int i = place;
+    for (int g = 1; g < SHELL_GROUPS; g++) {
+        const shell_group_t *group = &sh->groups[g];
+        if (!group->count || place < group->tile)
+            continue;
+        if (place == group->tile)
+            return SHELL_TILE_GAMES + g - 1;
+        i += group->count - 1;
     }
-    return sh->order[place];
+    return sh->order[i];
 }
 
-static bool grouped(const shell_t *sh, const shell_app_t *a)
+static int grouped(const shell_t *sh, const shell_app_t *a)
 {
-    return sh->games && a->group == SHELL_GAMES;
+    return a->group < SHELL_GROUPS && sh->groups[a->group].count ? a->group : 0;
 }
 
 /* By name, then by the English one. The games of the tile sort as the tile does, and among
@@ -84,11 +97,12 @@ static bool grouped(const shell_t *sh, const shell_app_t *a)
 static int compare(const shell_t *sh, int i, int j)
 {
     shell_app_t a = app_of(sh, i), b = app_of(sh, j);
-    bool ga = grouped(sh, &a), gb = grouped(sh, &b);
-    const char *tile = say(sh, TEXT_GAMES), *tile_english = text_in(NULL, TEXT_GAMES);
-    int d = find_order(ga ? tile : a.name, gb ? tile : b.name);
+    int ga = grouped(sh, &a), gb = grouped(sh, &b);
+    static const text_t title[] = {0, TEXT_GAMES, TEXT_EMULATORS};
+    int d = find_order(ga ? say(sh, title[ga]) : a.name, gb ? say(sh, title[gb]) : b.name);
     if (!d)
-        d = find_order(ga ? tile_english : a.english, gb ? tile_english : b.english);
+        d = find_order(ga ? text_in(NULL, title[ga]) : a.english,
+                       gb ? text_in(NULL, title[gb]) : b.english);
     if (!d)
         d = ga - gb;
     if (!d && ga)
@@ -101,10 +115,14 @@ static int compare(const shell_t *sh, int i, int j)
 /* Binary insertion: few calls of the caller's function, and moves of single bytes. */
 static void sort(shell_t *sh)
 {
-    int games = 0;
-    for (int i = 0; i < sh->apps; i++)
-        games += app_of(sh, i).group == SHELL_GAMES;
-    sh->games = (uint8_t)(games >= 2 ? games : 0);
+    memset(sh->groups, 0, sizeof sh->groups);
+    for (int i = 0; i < sh->apps; i++) {
+        int g = app_of(sh, i).group;
+        if (g && g < SHELL_GROUPS)
+            sh->groups[g].count++;
+    }
+    if (sh->groups[SHELL_GAMES].count == 1)
+        sh->groups[SHELL_GAMES].count = 0;
     for (int n = 0; n < sh->apps; n++) {
         int lo = 0, hi = n;
         while (lo < hi) {
@@ -117,9 +135,20 @@ static void sort(shell_t *sh)
         memmove(sh->order + lo + 1, sh->order + lo, (size_t)(n - lo));
         sh->order[lo] = (uint8_t)n;
     }
-    sh->games_at = 0;
-    while (sh->games && app_of(sh, sh->order[sh->games_at]).group != SHELL_GAMES)
-        sh->games_at++;
+    /* Search inserts each tile before its apps. The main row replaces them with it. */
+    for (int i = 0, tile = 0, added = 0; i < sh->apps; tile++) {
+        shell_app_t a = app_of(sh, sh->order[i]);
+        int g = grouped(sh, &a);
+        if (!g) {
+            i++;
+            continue;
+        }
+        shell_group_t *group = &sh->groups[g];
+        group->first = (uint8_t)i;
+        group->tile = (uint8_t)tile;
+        group->search = (uint8_t)(i + added++);
+        i += group->count;
+    }
 }
 
 void hold(shell_t *sh)
@@ -155,17 +184,20 @@ void launcher_start(shell_t *sh)
 
 void list_apps(shell_t *sh)
 {
-    int old = (int)sh->launcher.target, tile = sh->games_at;
+    int old = (int)sh->launcher.target, tile = sh->groups[sh->group].tile;
     sort(sh);
     uint32_t held = sh->selected_id;
-    if (sh->group && !sh->games) {
-        sh->group = false;
+    if (sh->group && !sh->groups[sh->group].count) {
+        sh->group = 0;
         old = tile;
     }
-    /* A game that has gone into the tile is still there, as the tile. */
-    for (int i = 0; !sh->group && i < sh->games; i++)
-        if (entry_id(sh, sh->order[sh->games_at + i]) == held)
-            held = SHELL_TILE_GAMES;
+    /* An app that has gone into a group is still there, as its tile. */
+    for (int g = 1; !sh->group && g < SHELL_GROUPS; g++) {
+        const shell_group_t *group = &sh->groups[g];
+        for (int i = 0; i < group->count; i++)
+            if (entry_id(sh, sh->order[group->first + i]) == held)
+                held = SHELL_TILE_GAMES + g - 1;
+    }
     /* The spring keeps its distance from the target, so a moving row moves on from the new
      * place. */
     sh->launcher.target = (float)recognise(sh, held, old, row_count(sh), NULL);
@@ -190,28 +222,30 @@ static int place_of(const shell_t *sh, int app)
     int k = 0;
     while (sh->order[k] != app)
         k++;
-    if (!sh->games || k < sh->games_at)
-        return k;
-    if (k < sh->games_at + sh->games)
-        return k - sh->games_at;
-    return k - sh->games + 1;
+    if (sh->group)
+        return k - sh->groups[sh->group].first;
+    int place = k;
+    for (int g = 1; g < SHELL_GROUPS; g++)
+        if (sh->groups[g].count && k > sh->groups[g].first)
+            place -= sh->groups[g].count - 1;
+    return place;
 }
 
 /* The launcher shows the chosen app when it comes back. */
 void choose_entry(shell_t *sh, int entry)
 {
     if (entry == SHELL_TILE_SETTINGS) {
-        sh->group = false;
+        sh->group = 0;
         show(sh, row_count(sh) - 1);
         go(sh, SHELL_SETTINGS);
         sh->depth = 0;
         open_page(sh, PAGE_MAIN, 0);
     } else if (entry == SHELL_TILE_STORE) {
-        sh->group = false;
+        sh->group = 0;
         show(sh, row_count(sh) - 2);
         open_store(sh);
-    } else if (entry == SHELL_TILE_GAMES) {
-        sh->group = true;
+    } else if (entry == SHELL_TILE_GAMES || entry == SHELL_TILE_EMULATORS) {
+        sh->group = (uint8_t)(entry - SHELL_TILE_GAMES + 1);
         sh->cover_of = GAMES_NONE;
         show(sh, 0);
         go(sh, SHELL_LAUNCHER);
@@ -271,8 +305,9 @@ static void row_key(shell_t *sh, os_key_t key, int64_t now)
 
 void leave_games(shell_t *sh)
 {
-    sh->group = false;
-    show(sh, sh->games_at);
+    int tile = sh->groups[sh->group].tile;
+    sh->group = 0;
+    show(sh, tile);
 }
 
 void launcher_key(shell_t *sh, os_key_t key, int64_t now)

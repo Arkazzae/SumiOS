@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 92">
+  <path d="M22 6H70Q78 6 78 14V68Q78 88 58 88H22Q14 88 14 80V14Q14 6 22 6" fill="#7775ad"/>
+  <path d="M22 3H69Q77 3 77 11V65Q77 84 58 84H22Q14 84 14 76V11Q14 3 22 3" fill="#e1e3ff"/>
+  <rect x="20" y="10" width="51" height="36" rx="6" fill="#303351"/>
+  <rect x="27" y="14" width="37" height="28" rx="2" fill="#4a8f55"/>
+  <rect x="27" y="16" width="37" height="26" rx="2" fill="#b9f574"/>
+  <path d="M27 37H32V33H36V29H41V33H45V37H49V33H53V29H59V33H64V40Q64 42 62 42H29Q27 42 27 40Z" fill="#509856"/>
+  <rect x="49" y="21" width="6" height="6" rx="1" fill="#f3ffac"/>
+  <circle cx="23.5" cy="21" r="1.5" fill="#ff5387"/>
+  <path d="M27 51H34V58H41V65H34V72H27V65H20V58H27Z" fill="#292742"/>
+  <circle cx="53" cy="66" r="5.6" fill="#902458"/>
+  <circle cx="66" cy="59" r="5.6" fill="#902458"/>
+  <circle cx="53" cy="64.5" r="5.6" fill="#ff4281"/>
+  <circle cx="66" cy="57.5" r="5.6" fill="#ff4281"/>
+  <path d="M38 77L44 75M49 77L55 75" stroke="#7775ad" stroke-linecap="round" stroke-width="3"/>
+</svg>

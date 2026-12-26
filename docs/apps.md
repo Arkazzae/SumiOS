@@ -77,7 +77,7 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
 - It is a plain file, not the GitHub API, whose limits are low for devices without an account.
 - `versions` come newest first, at most one for each `api`, the number of the app interface it was built for, explained in [versioning.md](versioning.md). A device takes the first one whose `api` it has.
 - `file` is relative to `sumios.json`, or a full `https` address for packages kept somewhere else.
-- `group` is `none` or `games`. `names` may be empty, and `summary` has at most 127 bytes.
+- `group` is `none`, `games` or `emulators`. `names` may be empty, and `summary` has at most 127 bytes.
 - `icon` is the package's packed icon, in the format of [`gfx/path.h`](../components/gfx/include/gfx/path.h), so that one download shows the whole list. It is base64 in strings of at most 252 characters, each of which a device decodes on its own, and at most 512 bytes in all. It is an empty list for an app without an icon.
 - `sources` is a hash of what the package was made from. Devices ignore it.
 - `network`, for an app that [declares hosts](reference/app-json.md#network), gives its `hosts` and, if it has one, the field list of its `account`, so that a store can show them before an install. `publish.py` reads both from the package. A device asks the owner for what the package says, never for what the index says. A host with its port has at most 255 bytes here.
@@ -98,13 +98,13 @@ GitHub checks every push and pull request: the index is exactly what the tool wr
 
 ## Packages
 
-A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and a game's cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). Copy it to the `apps` folder on the microSD card, see below, or send it over [USB](../targets/s3/transfer.md). The store is never required.
+A package is one `.app` file with the code, the launcher icon, the name and its translations, the group and an optional cover. The header, the names and the icon take at most the first 4 KB, and the cover follows them. [`sdk/package.h`](../sdk/package.h) has the layout. The code is ready to run from flash as it is, see [architecture.md](architecture.md#running-installed-apps). Copy it to the `apps` folder on the microSD card, see below, or send it over [USB](../targets/s3/transfer.md). The store is never required.
 
 The system checks the size and the checksum before it installs anything, and an interrupted download leaves the installed version alone.
 
 ## Apps on the card
 
-Put `.app` files in the folder `apps` at the root of the microSD card. The launcher, search and the Games tile list them with the installed apps, in your language when the app has it. The first time one opens, the system copies it to flash and shows how far it is. After that it opens at once, like an installed app, also without the card.
+Put `.app` files in the folder `apps` at the root of the microSD card. The launcher, search and the Games and Emulators tiles list them with the installed apps, in your language when the app has it. The first time one opens, the system copies it to flash and shows how far it is. After that it opens at once, like an installed app, also without the card.
 
 - The partition has 44 pages of 64 KB for apps. When it is full, an app copied earlier makes room if its exact file is still on the card, the one opened longest ago first. An app installed only in flash, or one whose file is gone or changed, never goes this way. When nothing can make room, the app says so, and removing one in the [Store](owner/apps.md#remove-an-app) helps.
 - A newer version on the card, or another build of the same version, replaces the copy the next time the app opens.

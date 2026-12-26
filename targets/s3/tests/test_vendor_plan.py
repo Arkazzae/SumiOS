@@ -64,7 +64,7 @@ class Bluetooth(Plan):
 class Names(unittest.TestCase):
     def test_must_exist(self):
         text = (VENDOR / "ram_plan.json").read_text()
-        for old, new in (('"home-shell"', '"home-shall"'), ('{"size": 2488}', '{"bytes": 2488}')):
+        for old, new in (('"home-shell"', '"home-shall"'), ('{"size": 2496}', '{"bytes": 2496}')):
             self.assertIn(old, text)
             new_text, real = text.replace(old, new), Path.read_text
             with mock.patch.object(Path, "read_text", autospec=True,

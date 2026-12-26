@@ -80,6 +80,12 @@ static void place(gfx_surface_t *s, const ui_games_place_t *p, gfx_fx_t x)
     }
 }
 
+static int extra_width(const char *action)
+{
+    int extra = gfx_text_width(UI_FONT_VALUE_STRONG, action, strlen(action), 0) - 32;
+    return extra < 0 ? 0 : extra > 32 ? 32 : extra;
+}
+
 void ui_games(gfx_surface_t *s, const ui_games_t *g)
 {
     gfx_style_t small = ui_style(&gfx_font_inter_12_500, UI_FOCUS, GFX_LEFT);
@@ -100,8 +106,7 @@ void ui_games(gfx_surface_t *s, const ui_games_t *g)
     label(s, MARGIN, 59, g->name, name_width, &name);
     if (g->play) {
         gfx_style_t word = ui_style(UI_FONT_VALUE_STRONG, UI_BACKGROUND, GFX_LEFT);
-        int wider = gfx_text_width(UI_FONT_VALUE_STRONG, g->play, strlen(g->play), 0) - 32;
-        wider = wider < 0 ? 0 : wider > 32 ? 32 : wider;
+        int wider = extra_width(g->play);
         box(s, GFX_FX(MARGIN), GFX_FX(66), GFX_FX(62 + wider), GFX_FX(22), GFX_FX(11), UI_FOCUS);
         gfx_point_t triangle[3] = {
             {GFX_FX(25), GFX_FX(72)}, {GFX_FX(25), GFX_FX(82)}, {GFX_FX(33), GFX_FX(77)}};
@@ -144,7 +149,8 @@ void ui_games_scene(const ui_games_t *g, ui_games_layers_t *layers, gfx_scene_t 
     scene->picture_count = (uint8_t)n;
     if (g->play) {
         layers->button =
-            (gfx_round_t){GFX_FX(MARGIN), GFX_FX(66), GFX_FX(62), GFX_FX(22), GFX_FX(11)};
+            (gfx_round_t){GFX_FX(MARGIN), GFX_FX(66), GFX_FX(62 + extra_width(g->play)),
+                          GFX_FX(22), GFX_FX(11)};
         scene->sheet = &layers->button;
     }
 }

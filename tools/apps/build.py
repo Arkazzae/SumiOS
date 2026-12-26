@@ -13,7 +13,7 @@ which is not part of the app:
     {"id": "notes", "name": "Notes", "version": "1.0.0", "summary": "...", "icon": "notes.svg",
      "names": {"pl": "Notatki"}}
 The icon is a file in the folder or in brand/icons. It and the names in other languages may be left
-out, and so may "group", which is "games" for a game, and "cover", a PNG file in the folder of
+out, and so may "group", which is "games" or "emulators", and "cover", a PNG file in the folder of
 240 x 135 pixels in at most 16 colours. "network" says which hosts the app asks with os_http,
 tools/apps/network.py checks it. sdk/package.h describes the package.
 
@@ -48,7 +48,7 @@ NAMED = struct.Struct("<IHHIIHHIIII16s32s16sB3xI")  # The header before covers, 
 WIDER = struct.Struct(HEADER.format + "I")  # Only in a package that has a `network` section.
 MAGIC, FORMAT = 0x50504143, 1
 CRC_END = 16  # The CRC covers everything after its own field.
-GROUPS = ["none", "games"]  # os_group_t
+GROUPS = ["none", "games", "emulators"]  # os_group_t
 HEAD = 4096  # The header, the names and the icon lie in this much, which the shelf reads.
 
 # _DEFAULT_SOURCE declares the functions of rom.LIBC that are not in C17, such as strlcpy. The
@@ -267,6 +267,12 @@ def check_code(symbols, code, image):
     return list(stubs.values())
 
 
+def gb_core(folder, root):
+    """Only the bundled emulator compiles the core into its own package."""
+    if folder == root / "apps/gameboy":
+        return root / "components/gb"
+
+
 def build(folder, out):
     folder = Path(folder).resolve()
     info = about(folder)
@@ -305,6 +311,11 @@ def build(folder, out):
     work = out / ident
     work.mkdir(parents=True, exist_ok=True)
     sources = sorted(p for p in folder.glob("*.c") if p.name != "test.c")
+    core = gb_core(folder, ROOT)
+    extra = []
+    if core:
+        sources.extend(sorted((core / "src").glob("*.c")))
+        extra.append(f"-I{core / 'include'}")
     if (folder / "text").is_dir():
         run([sys.executable, str(ROOT / "tools" / "text" / "make.py"), str(folder / "text"),
              str(work)], "tools/text/make.py")
@@ -312,8 +323,9 @@ def build(folder, out):
     sources += [SDK / "libc.c", SDK / "stubs.S"]
     objects = []
     for source in sources:
-        obj = work / (source.name + ".o")
-        run([CC, *CFLAGS, f"-I{SDK}", f"-I{work}", "-c", str(source), "-o", str(obj)],
+        prefix = "gb-" if core and source.parent == core / "src" else ""
+        obj = work / (prefix + source.name + ".o")
+        run([CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}", "-c", str(source), "-o", str(obj)],
             f"compiling {source.name}")
         objects.append(obj)
     changing(objects[:-2])

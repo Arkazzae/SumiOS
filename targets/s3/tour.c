@@ -444,12 +444,13 @@ bool exercise(desktop_t *d, unsigned step)
     case 76:
         return dispatch(d, S3_KEY_ENTER);
     case 77:
+        /* In Polish, Wąż comes before Wędkowanie on the Games shelf. */
         if (!dispatch(d, S3_KEY_RIGHT))
             return false;
         settle(d);
         return true;
     case 78:
-        return dispatch(d, S3_KEY_ENTER) && s3_app_game() &&
+        return enter(d, "fishing") && s3_app_game() &&
                !s3_home_frame() && !s3_app_buffer(1) && s3_home_clock(d->now) == INT64_MAX;
     case 79:
         return dispatch(d, GO_HOME) && d->view == HOME && d->shell && dirty_page() &&

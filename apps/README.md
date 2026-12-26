@@ -11,6 +11,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`clock`](clock) | The time in other cities, a timer, a stopwatch and Pomodoro |
 | [`files`](files) | What is on the microSD card, and what fills it |
 | [`fishing`](fishing) | Cast, reel in a fish and keep an album |
+| [`gameboy`](gameboy) | Play original Game Boy cartridges from .gb files on a microSD card |
 | [`level`](level) | A spirit level, on an edge or lying down |
 | [`metronome`](metronome) | Beats and accents |
 | [`notes`](notes) | Notes and lists to tick off, saved as plain text files |

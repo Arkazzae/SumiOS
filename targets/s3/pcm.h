@@ -8,5 +8,7 @@ void s3_pcm_close(void);
 bool s3_pcm_input(void);
 bool s3_pcm_active(void);
 bool s3_pcm_queued(void);
+/* Recorder waits for a drain between draws. A game keeps drawing and appending. */
+bool s3_pcm_wait(void);
 bool s3_pcm_push(const int16_t *samples);
 void s3_pcm_output(int16_t *samples);

@@ -20,7 +20,7 @@
 
 enum { OS_PACKAGE_MAGIC = 0x50504143 /* "CAPP" */, OS_PACKAGE_FORMAT = 1 };
 
-typedef enum { OS_GROUP_NONE, OS_GROUP_GAMES } os_group_t;
+typedef enum { OS_GROUP_NONE, OS_GROUP_GAMES, OS_GROUP_EMULATORS } os_group_t;
 
 typedef struct {
     uint32_t count;            /* Functions that follow. */

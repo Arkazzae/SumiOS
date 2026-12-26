@@ -227,6 +227,12 @@ def games():
     return solid(pad) + cut(polygon(cross, 0.01), circle(23.6, 11.6, 1.8), circle(20, 15.8, 1.8))
 
 
+def emulators():
+    case = polygon([(4, 3), (24, 3), (24, 7), (28, 7), (28, 29), (4, 29)], 1.6)
+    return solid(case) + cut(tile(7.5, 9.5, 24.5, 21, 1.8),
+                             polygon([(12.4, 23.6), (19.6, 23.6), (16, 27)], 0.6))
+
+
 def calculator():
     keys = [box(x, y, x + 4.6, y + 3.8) for x in (9.9, 17.5) for y in (15, 21.8)]
     return solid(tile(5, 2.6, 27, 29.4, 4.6)) + cut(box(9.9, 7.2, 22.1, 12), *keys)
@@ -368,7 +374,7 @@ def moon():
 
 
 ICONS = {
-    "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake, "games": games,
+    "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake, "games": games, "emulators": emulators,
     "calculator": calculator, "terminal": terminal, "recorder": recorder, "remote": remote, "store": store,
     "settings": settings, "radio": radio, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
     "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,

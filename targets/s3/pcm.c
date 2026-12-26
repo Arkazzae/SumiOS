@@ -22,6 +22,7 @@ static struct {
 bool s3_pcm_input(void) { return pcm.mode == OS_MICROPHONE; }
 bool s3_pcm_active(void) { return pcm.mode != OS_VOICE_OFF; }
 bool s3_pcm_queued(void) { return pcm.mode == OS_SPEAKER && pcm.count; }
+bool s3_pcm_wait(void) { return s3_pcm_queued() && strcmp(s3_app_id(), "gameboy"); }
 
 void s3_pcm_close(void)
 {
@@ -43,8 +44,10 @@ static bool listener(const char *id)
 bool os_voice(int mode)
 {
     const char *id = s3_app_id();
-    if (mode < OS_VOICE_OFF || mode > OS_SPEAKER ||
-        (strcmp(id, "recorder") && (!listener(id) || mode == OS_SPEAKER)))
+    if (mode < OS_VOICE_OFF || mode > OS_SPEAKER)
+        return false;
+    if (strcmp(id, "recorder") && !(listener(id) && mode != OS_SPEAKER) &&
+        !(mode != OS_MICROPHONE && !strcmp(id, "gameboy")))
         return false;
     if (pcm.mode == mode)
         return true;
@@ -96,11 +99,15 @@ size_t os_record(int16_t *samples, size_t count)
 
 bool os_replay(const int16_t *samples, size_t count)
 {
-    if (pcm.mode != OS_SPEAKER || !samples || count > CHUNK || pcm.count)
+    if (pcm.mode != OS_SPEAKER || !samples || count > CHUNK || count > QUEUE - pcm.count ||
+        s3_pcm_wait())
         return false;
-    memcpy(pcm.samples, samples, count * sizeof *samples);
-    pcm.first = 0;
-    pcm.count = count;
+    unsigned end = (pcm.first + pcm.count) % QUEUE;
+    size_t tail = count < QUEUE - end ? count : QUEUE - end;
+    memcpy(pcm.samples + end, samples, tail * sizeof *samples);
+    if (count > tail)
+        memcpy(pcm.samples, samples + tail, (count - tail) * sizeof *samples);
+    pcm.count += count;
     return true;
 }
 
@@ -109,7 +116,8 @@ void s3_pcm_output(int16_t *samples)
     for (unsigned i = 0; i < S3_FRAMES; i += RATIO) {
         int16_t value = 0;
         if (s3_pcm_queued()) {
-            value = pcm.samples[pcm.first++];
+            value = pcm.samples[pcm.first];
+            pcm.first = (pcm.first + 1) % QUEUE;
             --pcm.count;
         }
         for (unsigned j = 0; j < RATIO; ++j)

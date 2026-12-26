@@ -51,6 +51,7 @@ static const struct {
     {TEXT_COUNTRY, TEXT, NONE},
     {TEXT_SETTINGS, TITLE, NONE},
     {TEXT_GAMES, TILE, NONE},
+    {TEXT_EMULATORS, TILE, NONE},
     {TEXT_PLAY, TEXT, NONE}, /* In test_games. */
     {TEXT_WIFI, MAIN, CHOSEN},
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
@@ -148,6 +149,7 @@ static const struct {
     {TEXT_AGAIN, CHOICE, NONE},
     {TEXT_SET_THE_TIME, NOTICE, NONE},
     {TEXT_APP, KIND, NONE},
+    {TEXT_GROUP, KIND, NONE},
     {TEXT_SETTING, KIND, NONE},
     {TEXT_NO_RESULTS, LINE, NONE},
     {TEXT_DID_YOU_MEAN, LINE, NONE},
@@ -516,11 +518,13 @@ static void fit(const char *l, int i)
     case HELLO:
         fits(l, s, UI_FONT_HELLO, 220);
         break;
-    case TILE:
+    case TILE: {
+        bool group = places[i].id == TEXT_GAMES || places[i].id == TEXT_EMULATORS;
         fits(l, s, UI_FONT_APP, 216);
         fits(l, s, UI_FONT_STATUS, 172);
-        fits(l, s, UI_FONT_ROW_FOCUS, 173 - width(UI_FONT_VALUE, text_in(l, TEXT_APP)));
+        fits(l, s, UI_FONT_ROW_FOCUS, 173 - width(UI_FONT_VALUE, text_in(l, group ? TEXT_GROUP : TEXT_APP)));
         break;
+    }
     case DAY: /* Right of the widest hour and minute of the Big look, and in the Hands look. Both
                  take a smaller font for a long name. */
         fits(l, s, UI_FONT_ROW_FOCUS, 228 - 8 - big_edge());
@@ -702,6 +706,8 @@ static void test_games(const char *l)
     wider = wider < 0 ? 0 : wider;
     CHECK(wider <= 32);
     fits(l, text_in(l, TEXT_GAMES), &gfx_font_inter_12_500, 150);
+    fits(l, text_in(l, TEXT_EMULATORS), &gfx_font_inter_12_500, 150);
+    fits(l, text_in(l, TEXT_OPEN), UI_FONT_VALUE_STRONG, 64);
     fits(l, text_in(l, TEXT_STORE), &gfx_font_inter_12_500, 53);
     fits(l, shell_played_text(l, line, sizeof line, 9999 * 3600 + 59 * 60), &gfx_font_inter_12_500,
          144 - wider);

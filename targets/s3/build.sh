@@ -69,10 +69,12 @@ if [ "$#" -eq 1 ]; then
     for id in $native; do
         pkg="$out/boot/apps/$id"
         "$python" -B boot/catalog/bind.py --host-header "$pkg" > "$pkg/host.h"
-        for src in "../../apps/$id"/*.c "$pkg/text.c"; do
+        core=
+        if [ "$id" = gameboy ]; then core='../../components/gb/src/*.c'; fi
+        for src in "../../apps/$id"/*.c "$pkg/text.c" $core; do
             if [ "${src##*/}" = test.c ]; then continue; fi
             obj="$pkg/host-${src##*/}.o"
-            cc $sanitize -I"$pkg" $common -include "$pkg/host.h" -c "$src" -o "$obj"
+            cc $sanitize -I"$pkg" -I../../components/gb/include $common -include "$pkg/host.h" -c "$src" -o "$obj"
             objects="$objects $obj"
         done
     done

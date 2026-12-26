@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..')
 const refuse = why => { console.error(why); process.exit(2) }
 const folder = resolve(process.argv[2] ?? '.'), name = id()
+const core = folder === join(root, 'apps/gameboy') ? join(root, 'components/gb') : null
 const out = resolve('build/sim', name), lib = resolve('build/sim/lib')
 const cc = process.env.CC || 'cc', python = process.env.PYTHON || 'python3'
 const FILE_MAX = 64 << 20
@@ -108,6 +109,10 @@ async function build() {
   const symbol = files.map(f => readFileSync(f, 'utf8').match(/const\s+os_app_t\s+(\w+)\s*=/)?.[1]).find(Boolean)
   if (!symbol) return { ok: false, text: `No file in ${folder} defines a const os_app_t.\n` }
   const app = ['-O0', '-I' + join(out, 'text')]
+  if (core) {
+    files.push(...sources('components/gb/src'))
+    app.push('-I' + join(core, 'include'))
+  }
   const crypto = []
   if (name === 'passwords') {
     files.push(join(root, 'tools/vault/openssl.c'))
@@ -299,9 +304,9 @@ function listen(port) {
 
 // --- Start and end ---
 
-let watcher
+const watchers = []
 async function end() {
-  watcher?.close()
+  for (const watcher of watchers) watcher.close()
   for (const p of compilers) p.kill()
   await stop()
   process.exit(0)
@@ -315,9 +320,11 @@ process.on('exit', () => {
 mkdirSync(out, { recursive: true })
 listen(+(process.argv[3] ?? 4610))
 let soon
-watcher = watch(folder, { recursive: true }, (_, file) => {
-  if (!/\.(c|h|json)$/.test(file ?? '') || resolve(folder, file).startsWith(out)) return
-  clearTimeout(soon)
-  soon = setTimeout(rebuild, 50)
-})
+for (const dir of core ? [folder, core] : [folder]) {
+  watchers.push(watch(dir, { recursive: true }, (_, file) => {
+    if (!/\.(c|h|json)$/.test(file ?? '') || resolve(dir, file).startsWith(out)) return
+    clearTimeout(soon)
+    soon = setTimeout(rebuild, 50)
+  }))
+}
 await rebuild()

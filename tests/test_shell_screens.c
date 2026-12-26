@@ -463,6 +463,7 @@ static void strangers(void)
 
 /* The covers as the packages have them, made by tools/apps/cover.py, and the time played. */
 static uint8_t fishing_cover[SHELL_COVER_BYTES], snake_cover[SHELL_COVER_BYTES];
+static uint8_t gameboy_cover[SHELL_COVER_BYTES];
 static bool snake_on_card; /* Read only when it is chosen, into the memory the shell lends. */
 static uint16_t cover_room[SHELL_COVER_BYTES / 2];
 
@@ -481,6 +482,8 @@ static const uint8_t *cover(int i, uint8_t *room)
     const char *english = list[i].english;
     if (!strcmp(english, "Fishing"))
         return fishing_cover;
+    if (!strcmp(english, "Game Boy"))
+        return gameboy_cover;
     if (strcmp(english, "Snake"))
         return NULL;
     if (!snake_on_card)
@@ -599,6 +602,29 @@ static void group(void)
     /* The row stays where it is while the chosen game is whole. */
     times(&sh, OS_KEY_LEFT, 2);
     games_moment("games-more-left", &sh);
+    /* The emulator has a tile even when only one is installed. */
+    static const app_t installed[] = {
+        {"Fishing", "Wędkowanie", &gfx_icon_radio, SHELL_GAMES},
+        {"Game Boy", "Game Boy", &gfx_icon_emulators, SHELL_EMULATORS},
+        {"Snake", "Wąż", &gfx_icon_snake, SHELL_GAMES},
+    };
+    read_cover("gameboy", gameboy_cover);
+    list = installed;
+    config.count = 3;
+    start(&sh, true);
+    shell_time(&sh, NOW_UTC + (pl ? 0 : 60 * MINUTE), walk);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("shell-emulators", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.group, SHELL_EMULATORS);
+    games_moment("emulators-gameboy", &sh);
+    CHECK(sh.cover == gameboy_cover);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.group, SHELL_GAMES);
+    games_moment("games-native", &sh);
+    CHECK(sh.cover == (pl ? snake_cover : fishing_cover));
     list = apps;
     config.count = 7;
     config.cover = NULL;

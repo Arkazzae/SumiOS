@@ -711,7 +711,7 @@ static void paint(void *context, uint32_t now)
     }
     /* Recorder supplies one PCM chunk per draw. Keep servicing input
      * and DMA until the previous chunk has left the package queue. */
-    if (s3_pcm_queued()) {
+    if (s3_pcm_wait()) {
         s3_arm(&s->tasks[REDRAW], now, 2, 0);
         return;
     }

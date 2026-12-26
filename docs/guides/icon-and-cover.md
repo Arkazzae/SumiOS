@@ -59,7 +59,7 @@ gfx_icon(s, &(gfx_icon_t){triangle}, GFX_FX(120), GFX_FX(68), GFX_FX(40), (gfx_i
 
 ## A game's cover
 
-A game with `"group": "games"` appears on the Games screen, large with its cover when it is chosen, small in the row otherwise. Without a cover it shows its icon on grey. Add `"cover": "cover.png"` to `app.json`:
+Use `"group": "games"` for a native game or `"group": "emulators"` for a console emulator. Games share a tile from the second game on. The first emulator gets the Emulators tile. Both screens show the selected cover at the top and small covers in a row below. An app without a cover shows its icon on grey. Add `"cover": "cover.png"` to `app.json`:
 
 - 240 × 135 pixels, PNG, without transparency and not interlaced
 - at most 16 colours

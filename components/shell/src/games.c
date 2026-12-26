@@ -23,7 +23,8 @@ static int chosen(const shell_t *sh)
 /* The app at a place, or -1 for Store. */
 static int app_at(const shell_t *sh, int place)
 {
-    return place < sh->games ? sh->order[sh->games_at + place] : -1;
+    const shell_group_t *group = &sh->groups[sh->group];
+    return place < group->count ? sh->order[group->first + place] : -1;
 }
 
 void games_follow(shell_t *sh, int64_t now)
@@ -147,7 +148,7 @@ void draw_games(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
     int place = chosen(sh), app = app_at(sh, place);
     float offset = ui_spring_at(&sh->games_row, at);
     ui_games_t g = {
-        .title = say(sh, TEXT_GAMES),
+        .title = say(sh, sh->group == SHELL_EMULATORS ? TEXT_EMULATORS : TEXT_GAMES),
         .time = sh->clock_known ? clock_text(sh, time, local_minutes(sh, at)) : NULL,
         .offset = (gfx_fx_t)(offset * 256),
         .ring = (ui_frac_t)(ui_spring_at(&sh->launcher, at) * UI_ONE),
@@ -156,7 +157,7 @@ void draw_games(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         shell_app_t a = app_of(sh, app);
         large.data = a.icon;
         g.name = a.name;
-        g.play = say(sh, TEXT_PLAY);
+        g.play = say(sh, sh->group == SHELL_EMULATORS ? TEXT_OPEN : TEXT_PLAY);
         g.played = shell_played_text(sh->settings.language, played, sizeof played, sh->played);
         g.icon = a.icon ? &large : NULL;
         if (sh->cover) {
