@@ -1,7 +1,7 @@
 """The summaries of the apps in other languages for the Store on the device.
 
-sumios.json has them in English only. The Portal has some in its dictionaries,
-and summaries.json has the others, as [English, Polish, Russian]. A summary is
+sumios.json has them in English only. The device and Portal share the same
+translations in components/portal/text. A summary is
 translated only while its English text is the one here, so the header has a hash
 of that text beside the translations. One that is missing stays English.
 
@@ -15,7 +15,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 TEXTS = HERE.parents[2] / "components/portal/text"
 PREFIX = "shopSummary_"
-LANGUAGES = ("pl", "ru")  # The order in summaries.json, after English.
+LANGUAGES = ("pl", "ru")
 MOST = 127  # Bytes in UTF-8, LINK_APP_SUMMARY_MAX.
 
 
@@ -40,8 +40,8 @@ def dictionary(lang):
 def summaries():
     """{id: [English, then one for each of LANGUAGES or None]}."""
     en, *others = (dictionary(lang) for lang in ("en", *LANGUAGES))
-    portal = {key[len(PREFIX):]: [en[key], *(o.get(key) for o in others)] for key in en if key.startswith(PREFIX)}
-    return portal | json.loads((HERE / "summaries.json").read_text(encoding="utf-8"))
+    return {key[len(PREFIX):]: [en[key], *(o.get(key) for o in others)]
+            for key in en if key.startswith(PREFIX)}
 
 
 def header():

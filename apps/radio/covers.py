@@ -290,11 +290,72 @@ def rain():  # KEXP: rain over evergreen hills.
     return im
 
 
+def island():  # Radio Paradise: an island at dusk.
+    im = vg("#F66D69", "#FFD062"); d = ImageDraw.Draw(im)
+    disc(d, 468, 334, 167, "#FFEFC2")
+    d.rectangle((0, 426, Z, Z), fill=h("#139FAF"))
+    for y, w in [(448, 114), (488, 78), (532, 58), (572, 38)]:
+        d.rounded_rectangle((458 - w, y, 458 + w, y + 16), 8, fill=h("#FCD796"))
+    ink = h("#192050")
+    d.ellipse((-260, 544, 532, 1150), fill=ink)
+    d.polygon([(162, 579), (229, 579), (240, 407), (300, 240), (276, 240), (202, 405)], fill=ink)
+    for x, y, bend in [(40, 270, 126), (107, 410, 140), (150, 88, 30),
+                       (384, 74, -28), (541, 207, 100), (451, 361, 114)]:
+        points = []
+        for j in range(25):
+            t = j / 24
+            points.append((288 + t * (x - 288), 244 + t * (y - 244) - 4 * bend * t * (1 - t)))
+        d.polygon(points + [(x, y), (288 + (x - 288) * .52, (y + 244) / 2 - bend + 66)], fill=ink)
+    return im
+
+
+def grooves():  # FIP: vinyl grooves.
+    im = vg("#FF4784", "#90195F"); d = ImageDraw.Draw(im)
+    disc(d, 384, 384, 298, "#210E42")
+    for radius in (170, 212, 254):
+        box = (384 - radius, 384 - radius, 384 + radius, 384 + radius)
+        for start in (12, 192):
+            d.arc(box, start, start + 58, fill=h("#B985EE"), width=18)
+    disc(d, 384, 384, 112, "#FFCA65")
+    disc(d, 384, 384, 32, "#210E42")
+    return im
+
+
+def mast():  # Deutschlandfunk: a transmitting tower.
+    im = vg("#153EA1", "#46CCF9"); d = ImageDraw.Draw(im)
+    white = h("#F6FCFF")
+    for r in (148, 236):
+        for start in (-48, 132):
+            d.arc((384-r, 304-r, 384+r, 304+r), start, start + 96, fill=white, width=34)
+    d.polygon([(384, 300), (238, 680), (296, 680), (384, 423), (472, 680), (530, 680)], fill=white)
+    d.line([(305, 592), (463, 592)], fill=white, width=30)
+    disc(d, 384, 304, 70, "#FFE264")
+    return im
+
+
+def lake():  # WBEZ Chicago: the city across Lake Michigan.
+    im = vg("#5434A4", "#FF9459"); d = ImageDraw.Draw(im)
+    disc(d, 514, 362, 135, "#FFC683")
+    for x, y, w in [(0, 352, 116), (112, 262, 82), (192, 336, 160), (322, 281, 107),
+                    (412, 393, 136), (548, 309, 79), (602, 360, 166)]:
+        d.rectangle((x, y, x + w, 516), fill=h("#442072"))
+    for x, y, w in [(0, 434, 251), (193, 349, 58), (236, 218, 112), (252, 172, 80),
+                    (348, 373, 45), (372, 431, 420), (486, 359, 85), (621, 291, 80)]:
+        d.rectangle((x, y, x + w, 532), fill=h("#161438"))
+    for x in (267, 316):
+        d.line([(x, 92), (x, 203)], width=15, fill=h("#161438"))
+    d.rectangle((0, 532, Z, Z), fill=h("#2761A8"))
+    for x, y, w in [(168, 572, 180), (437, 560, 158), (324, 616, 187), (89, 652, 172), (417, 684, 202)]:
+        d.rounded_rectangle((x, y, x+w, y+16), 8, fill=h("#80D7FB"))
+    return im
+
+
 COVERS = [("rmffm", sunrise), ("radiozet", lighthouse), ("radioeska", disco), ("voxfm", microphone),
           ("antyradio", storm), ("radio357", coffee), ("radionowyswiat", planet),
           ("zloteprzeboje", gold), ("heart", headphones), ("capital", skyline),
           ("heart80s", cassette), ("radiox", speaker), ("classicfm", piano), ("lbc", bubbles),
-          ("bbcworldservice", globe), ("kexp", rain)]
+          ("bbcworldservice", globe), ("kexp", rain), ("radioparadise", island),
+          ("fip", grooves), ("deutschlandfunk", mast), ("wbezchicago", lake)]
 
 
 # The sizes, each with the type and name of its array in covers.c.

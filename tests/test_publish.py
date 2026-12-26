@@ -188,6 +188,8 @@ class Publish(unittest.TestCase):
             json.dumps(json.loads(info), indent=4, ensure_ascii=False), encoding="utf-8")))
         self.assertTrue(changed(lambda: (folder / "fish.h").write_text("#pragma once\n")))
         self.assertTrue(changed(lambda: (folder / "text" / "pl.json").write_text("{}")))
+        self.assertTrue(changed(lambda: (folder / "stations.m3u").write_text("#EXTM3U")))
+        self.assertTrue(changed(lambda: (folder / "stations.m3u").write_text("http://radio.example/")))
         self.assertTrue(changed(lambda: (self.root / "brand" / "icons" / "shared.svg")
                                 .write_text('<path d="M1 1"/>')))
         self.assertTrue(changed(lambda: (folder / "shared.svg").write_text('<path d="M2 2"/>')))

@@ -407,7 +407,7 @@ static void clock_text(int minute, char *out, size_t size)
 }
 
 /* "wtorek, 22 grudnia", with the year when it is not this one. */
-static void long_date(const cal_t *c, int32_t day, char *out, size_t size)
+static void long_date(const cal_t *c, int32_t day, char *out, size_t size, int room)
 {
     int y, m, d, this_year = 0, tm, td;
     cal_date(day, &y, &m, &d);
@@ -415,10 +415,19 @@ static void long_date(const cal_t *c, int32_t day, char *out, size_t size)
         cal_date(c->today, &this_year, &tm, &td);
     const char *weekday = say((text_t)(TEXT_DAY_1 + cal_weekday(day)));
     const char *month = say((text_t)(TEXT_OF_MONTH_1 + m - 1));
+    if (room) {
+        if (y == this_year)
+            text_date(os_language(), out, size, weekday, d, month);
+        else
+            text_date_year(os_language(), out, size, weekday, d, month, y);
+        if (gfx_text_width(os_font(OS_FONT_14), out, strlen(out), 0) <= room)
+            return;
+    }
+    /* Drop the weekday for narrow rows and after "until", which changes its case. */
     if (y == this_year)
-        text_date(os_language(), out, size, weekday, d, month);
+        snprintf(out, size, "%d %s", d, month);
     else
-        text_date_year(os_language(), out, size, weekday, d, month, y);
+        snprintf(out, size, "%d %s %d", d, month, y);
 }
 
 /* "dziś", "jutro" or "wt 22 gru". */
@@ -2135,7 +2144,7 @@ static void draw_details(cal_t *c, gfx_surface_t *s)
     gfx_clear(s, ink(white).value);
     round_rect(s, 12, 14, 11, 11, 3, palette[e->colour]);
     int y = wrap(s, c->title, 25) + 21;
-    long_date(c, day_of(c->opened_start), line, sizeof line);
+    long_date(c, day_of(c->opened_start), line, sizeof line, 198);
     text(s, 30, y, line, OS_FONT_14, grey, GFX_LEFT, 198);
     y += 18;
     if (e->flags & ALL_DAY) {
@@ -2147,7 +2156,7 @@ static void draw_details(cal_t *c, gfx_surface_t *s)
         snprintf(line + strlen(line), sizeof line - strlen(line), "–%s", end);
     }
     if (days_long(e) > 1 || day_of(c->opened_start + e->length - 1) > day_of(c->opened_start)) {
-        long_date(c, day_of(c->opened_start + e->length - 1), day, sizeof day);
+        long_date(c, day_of(c->opened_start + e->length - 1), day, sizeof day, 0);
         text_until(os_language(), line, sizeof line, day);
     }
     text(s, 30, y, line, OS_FONT_14, grey, GFX_LEFT, 198);
@@ -2246,7 +2255,7 @@ static void draw_preview(cal_t *c, gfx_surface_t *s)
             short_date(c, p->day, day, sizeof day);
             snprintf(day + strlen(day), sizeof day - strlen(day), ", %s", rule);
         } else {
-            long_date(c, p->day, day, sizeof day);
+            long_date(c, p->day, day, sizeof day, room);
         }
         text(s, 30, 80, day, OS_FONT_14, grey, GFX_LEFT, room);
     }

@@ -13,9 +13,15 @@ import summaries
 
 
 class Summaries(unittest.TestCase):
-    def test_own(self):
-        own = json.loads((HERE / "svc/summaries.json").read_text(encoding="utf-8"))
-        for app, texts in own.items():
+    def test_catalogue(self):
+        translated = summaries.summaries()
+        manifests = list((HERE.parents[1] / "apps").glob("*/app.json"))
+        self.assertTrue(manifests)
+        for manifest in manifests:
+            info = json.loads(manifest.read_text(encoding="utf-8"))
+            app = info["id"]
+            texts = translated[app]
+            self.assertEqual(texts[0], info["summary"], app)
             self.assertEqual(len(texts), 1 + len(summaries.LANGUAGES), app)
             for text in texts:
                 self.assertTrue(text, app)

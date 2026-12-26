@@ -171,8 +171,8 @@ static void detail(hub_t *h, gfx_surface_t *s)
     char t[88], k = *entry(h, KIND);
     badge(s, k, 17, false);
     snprintf(t, sizeof t, "%s %s", k == 'i' ? T(ISSUE) : k == 'p' ? "PR" : T(TEST), entry(h, REF));
-    fit(36, 22, t, SmallB, GHMuted, 102);
-    label(s, 228, 22, repo_name(h), Small, GHBlue, GFX_RIGHT, 89);
+    int used = fit(36, 22, t, SmallB, GHMuted, 142);
+    label(s, 228, 22, repo_name(h), Small, GHBlue, GFX_RIGHT, 186 - used);
     L(12, 47, entry(h, TITLE), Title, GHTxt);
     fill(s, 12, 57, 216, 1, GHEdge);
     fit(12, 76, entry(h, USER), SmallB, GHBlue, 125);

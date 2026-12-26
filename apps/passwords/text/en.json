@@ -2,7 +2,7 @@
   "language": "English",
   "title": "Passwords",
   "create": "New vault",
-  "again": "Repeat the passphrase",
+  "again": "Repeat passphrase",
   "lock": "Enter unlocks",
   "warning": "This password cannot be reset",
   "require": "Use at least 12 characters",

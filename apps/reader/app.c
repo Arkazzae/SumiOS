@@ -632,6 +632,8 @@ static int64_t draw_book(app_t *a, gfx_surface_t *s, int64_t now)
         percent_text(pct, sizeof pct, permille);
         text_at(s, 228, 86, pct, OS_FONT_12, k.ink, GFX_RIGHT);
         room -= gfx_text_width(os_font(OS_FONT_12), pct, strlen(pct), 0) + 8;
+        if (a->chapter && gfx_text_width(os_font(OS_FONT_12), line, strlen(line), 0) > room)
+            snprintf(line, sizeof line, "%u / %u", (unsigned)a->chapter, (unsigned)a->info.chapters);
         draw_progress(s, permille);
     }
     text_cut(s, 102, 86, line, room, OS_FONT_12, k.ink);

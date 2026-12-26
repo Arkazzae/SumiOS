@@ -1,7 +1,8 @@
 {
   "id": "vpn",
   "name": "VPN",
-  "version": "1.2.0",
-  "summary": "Connect via Tailscale or WireGuard and check an OpenVPN profile",
+  "names": {"pl": "VPN", "ru": "VPN"},
+  "version": "1.2.1",
+  "summary": "Try WireGuard and check an OpenVPN profile",
   "icon": "icon.svg"
 }

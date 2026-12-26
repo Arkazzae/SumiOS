@@ -16,6 +16,8 @@ The icon is a file in the folder or in brand/icons. It and the names in other la
 out, and so may "group", which is "games" or "emulators", and "cover", a PNG file in the folder of
 240 x 135 pixels in at most 16 colours. "network" says which hosts the app asks with os_http,
 tools/apps/network.py checks it. sdk/package.h describes the package.
+A playlist in the app folder, such as stations.m3u, is available as stations.m3u.inc,
+a list of bytes for a C array initializer.
 
 An app with a portal/ folder and a "portal" key also gets build/apps/<id>.portal, its window in
 the Portal. tools/apps/portal.py makes it, and the package stays the same without it.
@@ -310,6 +312,8 @@ def build(folder, out):
 
     work = out / ident
     work.mkdir(parents=True, exist_ok=True)
+    for playlist in folder.glob("*.m3u"):
+        tool(Path(__file__).with_name("embed.py")).embed(playlist, work / (playlist.name + ".inc"))
     sources = sorted(p for p in folder.glob("*.c") if p.name != "test.c")
     core = emulator_core(folder, ROOT)
     extra = []

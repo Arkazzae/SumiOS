@@ -19,16 +19,14 @@ static bool settings_down(desktop_t *d, int n)
     return true;
 }
 
-/* From the first screen, where G0 would lead to the small launcher. Settings are the last tile, where the
- * launcher then stays, and the list ends on its last row. `up` counts
- * from there: the drive, the Portal, the update, the device. */
+/* A previous search can leave the launcher on any suggested app. Find Settings
+ * by name, then count from the last row: drive, Portal, update, device. */
 enum { AT_PORTAL = 1, AT_UPDATE, AT_DEVICE };
-static bool settings_first = true; /* The launcher keeps its place over a new start. */
 static bool settings_open(desktop_t *d, int up)
 {
-    bool ok = dispatch(d, S3_KEY_RIGHT) && (!settings_first || dispatch(d, S3_KEY_LEFT)) &&
+    bool polish = s3_preferences()->language[0] == 'p';
+    bool ok = recovery_type(d, polish ? "ustawienia" : "settings") &&
               dispatch(d, S3_KEY_ENTER) && settings_down(d, 30);
-    settings_first = false;
     while (up--)
         ok = ok && dispatch(d, S3_KEY_UP);
     return ok && d->view == HOME && d->shell;

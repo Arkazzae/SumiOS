@@ -12,6 +12,8 @@ extern const os_app_t app_radio;
 
 /* --- Constants --- */
 
+enum { PRESETS = 20 };
+
 static void decode(const os_picture_t *p, uint16_t *out)
 {
     for (int i = 0; i < OS_PICTURE_SIZE * OS_PICTURE_SIZE; i++)
@@ -53,7 +55,7 @@ static void test_constants(void)
     gfx_palette_colour(gfx_grey(8), &want);
     same_backdrop(&want, &radio_grey, "grey");
 
-    static char file[4096];
+    static char file[FILE_MAX + 1];
     FILE *f = fopen(APP_FOLDER "/stations.m3u", "rb");
     CHECK(f);
     size_t n = f ? fread(file, 1, sizeof file - 1, f) : 0;
@@ -142,12 +144,25 @@ static void sound(void)
 static void test_list(void)
 {
     parse(radio_starting, strlen(radio_starting), 4096);
-    CHECK_EQ(list.count, 16);
+    CHECK_EQ(list.count, PRESETS);
     CHECK(!list.more);
-    CHECK(!strcmp(title(6), "Radio Nowy Świat"));
-    CHECK(!strcmp(source(15), "http://kexp-mp3-128.streamguys1.com/kexp128.mp3"));
-    for (int i = 0; i < 16; i++)
-        CHECK_EQ(list.stations[i].look, i);
+    CHECK(!strcmp(title(0), "RMF FM"));
+    CHECK(!strcmp(title(1), "BBC World Service"));
+    CHECK(!strcmp(source(1), "http://stream.live.vc.bbcmedia.co.uk/bbc_world_service"));
+    CHECK(!strcmp(title(2), "Radio Paradise"));
+    CHECK(!strcmp(title(3), "FIP"));
+    CHECK(!strcmp(title(4), "Deutschlandfunk"));
+    CHECK(!strcmp(title(5), "WBEZ Chicago"));
+    /* Covers follow names, even when the dial order changes. */
+    bool seen[COVERS] = {false};
+    for (int i = 0; i < list.count; i++) {
+        unsigned look = list.stations[i].look;
+        CHECK(look < COVERS && !seen[look]);
+        if (look < COVERS)
+            seen[look] = true;
+        for (int j = 0; j < i; j++)
+            CHECK(strcmp(source(i), source(j)));
+    }
     CHECK_EQ(radio_look("ZLOTE PRZEBOJE"), 7);
     CHECK_EQ(radio_look("Radio Nowy Swiat"), 6);
     CHECK_EQ(radio_look("radio-357"), 5);
@@ -220,10 +235,14 @@ static void test_list(void)
 /* Random and cut off files give sound lists, the same in whatever pieces they come. */
 static void test_list_random(void)
 {
-    static char text[2048];
+    static char text[FILE_MAX];
     static list_t whole;
     uint32_t seed = 12345;
     size_t length = strlen(radio_starting);
+    if (!length || length > sizeof text) {
+        CHECK(false);
+        return;
+    }
     for (int round = 0; round < 3000; round++) {
         memcpy(text, radio_starting, length);
         size_t n = length;
@@ -336,12 +355,30 @@ static void test_first_start(void)
     CHECK_EQ(tracks(), 0);
 }
 
+static void test_international(void)
+{
+    fresh("ru");
+    stage_open(&radio);
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_wait(500);
+    CHECK_EQ(radio_memory->sel, 1);
+    CHECK(stage_picture("bbc-ru"));
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_wait(500);
+    CHECK(stage_picture("paradise-ru"));
+    stage_press(OS_KEY_ENTER, 0);
+    const os_track_t *given;
+    CHECK_EQ(stage_tracks(&given), PRESETS);
+    CHECK_EQ(playing().track, 2);
+    CHECK(!strcmp(given[2].source, "http://stream.radioparadise.com/mp3-128"));
+}
+
 static void test_playing(void)
 {
     fresh("pl");
     stage_open(&radio);
     stage_press(OS_KEY_ENTER, 0);
-    CHECK_EQ(tracks(), 16);
+    CHECK_EQ(tracks(), PRESETS);
     CHECK(!stage_compact());
     CHECK_EQ(playing().track, 0);
     CHECK(stage_picture("connecting-pl"));
@@ -428,7 +465,7 @@ static void test_problems(void)
     stage_open(&radio);
     CHECK(stage_picture("no-card"));
     stage_press(OS_KEY_ENTER, 0);
-    CHECK_EQ(tracks(), 16);
+    CHECK_EQ(tracks(), PRESETS);
     stage_card_in(true);
     CHECK(!stage_file_text(RADIO_FILE));
 
@@ -437,7 +474,7 @@ static void test_problems(void)
     stage_open(&radio);
     CHECK(!stage_file_text(RADIO_FILE));
     CHECK(!stage_file_text(RADIO_FILE ".new"));
-    CHECK_EQ(radio_memory->list.count, 16);
+    CHECK_EQ(radio_memory->list.count, PRESETS);
     CHECK(radio_memory->notice);
     CHECK(stage_picture("not-saved"));
 
@@ -520,7 +557,7 @@ static void test_other_app(void)
     CHECK_EQ(tracks(), 1);
     CHECK(stage_picture("dial")); /* The system does not say that another list plays. */
     stage_press(OS_KEY_ENTER, 0);
-    CHECK_EQ(tracks(), 16);
+    CHECK_EQ(tracks(), PRESETS);
     CHECK(radio_memory->mine);
 }
 
@@ -651,6 +688,7 @@ int main(void)
     test_list();
     test_list_random();
     test_first_start();
+    test_international();
     test_playing();
     test_problems();
     test_other_app();

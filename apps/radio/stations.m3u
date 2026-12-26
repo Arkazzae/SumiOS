@@ -3,6 +3,16 @@
 # To add one, write a line #EXTINF:-1,Name and its address under it.
 #EXTINF:-1,RMF FM
 http://rs101-krk.rmfstream.pl/rmf_fm
+#EXTINF:-1,BBC World Service
+http://stream.live.vc.bbcmedia.co.uk/bbc_world_service
+#EXTINF:-1,Radio Paradise
+http://stream.radioparadise.com/mp3-128
+#EXTINF:-1,FIP
+http://icecast.radiofrance.fr/fip-midfi.mp3
+#EXTINF:-1,Deutschlandfunk
+http://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3
+#EXTINF:-1,WBEZ Chicago
+http://stream.wbez.org/wbez128.mp3
 #EXTINF:-1,Radio ZET
 http://zt.cdn.eurozet.pl/zet-old.mp3
 #EXTINF:-1,Radio Eska
@@ -29,7 +39,5 @@ http://media-ice.musicradio.com/RadioXUKMP3
 http://media-ice.musicradio.com/ClassicFMMP3
 #EXTINF:-1,LBC
 http://media-ice.musicradio.com/LBCUKMP3Low
-#EXTINF:-1,BBC World Service
-http://stream.live.vc.bbcmedia.co.uk/bbc_world_service
 #EXTINF:-1,KEXP
 http://kexp-mp3-128.streamguys1.com/kexp128.mp3

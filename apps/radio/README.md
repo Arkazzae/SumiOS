@@ -2,6 +2,25 @@
 
 Use Left and Right to turn the dial. Enter plays or pauses a station.
 
+## Stations
+
+[stations.m3u](stations.m3u) sets the default dial order for every language. Edit this file
+to change the bundled list. Both the simulator and device builds embed it automatically.
+Radio copies it to `/radio/stations.m3u` on first launch and uses the built-in list without
+a card. An existing playlist takes priority, even after an update. To try the new defaults,
+close Radio, rename your playlist to `stations-old.m3u` and reopen Radio.
+
+Use UTF-8 and up to 32 direct MP3 streams. Put the name and URL on separate lines.
+
+```m3u
+#EXTINF:-1,BBC World Service
+http://stream.live.vc.bbcmedia.co.uk/bbc_world_service
+```
+
+Known stations keep their artwork when reordered. Other stations show their first letter.
+
+## Album covers
+
 Press **C** to open Album covers. Enter confirms the change. Esc leaves the setting alone.
 Covers start off. Radio saves your choice on the device.
 

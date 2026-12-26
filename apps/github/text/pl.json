@@ -12,8 +12,8 @@
   "empty": "Tu jeszcze nic nie ma",
   "storage": "Błąd zapisu",
   "missing": "Sprawdź kartę",
-  "inbox": "Inbox",
-  "issue": "Issue",
+  "inbox": "Odebrane",
+  "issue": "Zgłoszenie",
   "changes": "Zmiany",
   "test": "Testy",
   "repo": "Repozytoria"

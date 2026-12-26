@@ -61,7 +61,7 @@
   "no_pollen_hint": "The service has them for Europe only",
   "no_air": "No air data yet",
   "no_forecast": "No forecast",
-  "search_for": "Search the internet for {{name}}",
+  "search_for": "Web search: {{name}}",
   "searching": "Searching…",
   "not_found": "There is no such place",
   "type_name": "Type the name of a place",
@@ -90,7 +90,7 @@
   "failed": "The download failed",
   "failed_hint": "The service gave no answer",
   "not_saved": "No room to save it",
-  "get": "Enter downloads it",
+  "get": "Enter to load",
   "get_forecast": "Enter downloads the forecast",
   "again": "Enter tries again"
 }

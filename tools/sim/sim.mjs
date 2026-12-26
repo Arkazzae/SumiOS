@@ -130,6 +130,10 @@ async function build() {
     if (!text.ok) return text
     files.push(join(out, 'text/text.c'))
   }
+  for (const file of readdirSync(folder).filter(f => f.endsWith('.m3u'))) {
+    const data = await run(python, [join(root, 'tools/apps/embed.py'), join(folder, file), join(out, 'text', file + '.inc')])
+    if (!data.ok) return data
+  }
   const info = join(folder, 'app.json'), declared = []
   if (existsSync(info)) {
     const network = await run(python, [join(root, 'tools/apps/network.py'), info])
@@ -325,7 +329,7 @@ listen(+(process.argv[3] ?? 4610))
 let soon
 for (const dir of core ? [folder, join(root, core)] : [folder]) {
   watchers.push(watch(dir, { recursive: true }, (_, file) => {
-    if (!/\.(c|h|json)$/.test(file ?? '') || resolve(dir, file).startsWith(out)) return
+    if (!/\.(c|h|json|m3u)$/.test(file ?? '') || resolve(dir, file).startsWith(out)) return
     clearTimeout(soon)
     soon = setTimeout(rebuild, 50)
   }))

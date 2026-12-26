@@ -6,7 +6,7 @@
 #define RADIO_FILE "/radio/stations.m3u"
 
 enum {
-    COVERS = 16,      /* Drawn covers, for stations known by name. */
+    COVERS = 20,      /* Drawn covers, for stations known by name. */
     LETTERS = 8,      /* Colours for the others, which show their first letter. */
     LINE_MAX = 640,   /* Bytes of a line of the file. A longer one is skipped. */
     TITLE_MAX = 95,   /* Bytes of a name. A longer one is cut between characters. */

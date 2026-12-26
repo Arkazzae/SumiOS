@@ -440,14 +440,28 @@ test('a large app gets a state and a block with a guard behind it', async () => 
   }
 })
 
-test('every official app opens', async t => {
+test('every official app opens in English, Polish and Russian', async t => {
   const apps = join(root, 'apps')
   for (const name of readdirSync(apps)) {
     if (!existsSync(join(apps, name, 'app.json'))) continue
     await t.test(name, async () => {
       const s = await start(join(apps, name))
-      assert.ok(s.state.memory > 0 && s.state.memory <= 48 * 1024)
-      assert.ok(gone(await s.end()))
+      try {
+        assert.ok(s.state.memory > 0 && s.state.memory <= 48 * 1024)
+        assert.equal(s.state.settings.language, 'en')
+        for (const language of ['pl', 'ru']) {
+          await s.send('g0')
+          await s.until(() => !s.state.open, 'app to close')
+          const before = s.pictures.length
+          assert.equal(await s.send('language ' + language), 204)
+          await s.send('open')
+          await s.until(() => s.state.error || (s.state.open && s.pictures.length > before), language + ' screen')
+          assert.ifError(s.state.error)
+          assert.equal(s.state.settings.language, language)
+        }
+      } finally {
+        assert.ok(gone(await s.end()))
+      }
     })
   }
 })

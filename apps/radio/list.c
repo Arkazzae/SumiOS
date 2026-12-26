@@ -7,9 +7,10 @@ enum { KEY_MAX = 16 }; /* The longest folded name and its end. */
 
 /* Folded names of the stations with a drawn cover, in the order of radio_covers. */
 static const char known[COVERS][KEY_MAX] = {
-    "rmffm",          "radiozet",      "radioeska",       "voxfm",   "antyradio", "radio357",
-    "radionowyswiat", "zloteprzeboje", "heart",           "capital", "heart80s",  "radiox",
-    "classicfm",      "lbc",           "bbcworldservice", "kexp",
+    "rmffm",    "radiozet",       "radioeska",     "voxfm",           "antyradio",
+    "radio357", "radionowyswiat", "zloteprzeboje", "heart",           "capital",
+    "heart80s", "radiox",         "classicfm",     "lbc",             "bbcworldservice",
+    "kexp",     "radioparadise",  "fip",           "deutschlandfunk", "wbezchicago",
 };
 
 enum { CYRILLIC = 128 }; /* The letters а to я fold to this and up. */

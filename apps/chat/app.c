@@ -826,10 +826,13 @@ static void menu(chat_t *c, gfx_surface_t *s, const palette_t *p)
             c->configured ? c->settings.model : say(TEXT_UNSET),
             say(c->configured && c->settings.key ? TEXT_FROM : TEXT_NONE),
             say(c->light ? TEXT_LIGHT : TEXT_DARK)};
-        const char *model = say(TEXT_MODEL);
-        int narrow = gfx_text_width(os_font(OS_FONT_15_BOLD), model, strlen(model), 0);
-        if (narrow < 55)
-            narrow = 55;
+        int narrow = 55;
+        for (unsigned i = 1; i <= 3; i++) {
+            const char *name = say(labels[i]);
+            int width = gfx_text_width(os_font(OS_FONT_15_BOLD), name, strlen(name), 0);
+            if (width > narrow)
+                narrow = width;
+        }
         for (unsigned i = 0; i < 5; i++)
             row(s, p, 29 + 21 * i, say(labels[i]), values[i], i == c->setting, false,
                 i == 0 ? 87 : i == 4 ? 100 : narrow, 21);

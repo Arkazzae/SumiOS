@@ -61,7 +61,7 @@
   "no_pollen_hint": "Usługa ma je tylko dla Europy",
   "no_air": "Nie ma jeszcze danych",
   "no_forecast": "Brak prognozy",
-  "search_for": "Szukaj w internecie: {{name}}",
+  "search_for": "Szukaj w sieci: {{name}}",
   "searching": "Szukam…",
   "not_found": "Nie ma takiego miejsca",
   "type_name": "Wpisz nazwę miejsca",
