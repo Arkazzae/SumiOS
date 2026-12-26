@@ -463,7 +463,7 @@ static void strangers(void)
 
 /* The covers as the packages have them, made by tools/apps/cover.py, and the time played. */
 static uint8_t fishing_cover[SHELL_COVER_BYTES], snake_cover[SHELL_COVER_BYTES];
-static uint8_t gameboy_cover[SHELL_COVER_BYTES];
+static uint8_t gameboy_cover[SHELL_COVER_BYTES], nes_cover[SHELL_COVER_BYTES];
 static bool snake_on_card; /* Read only when it is chosen, into the memory the shell lends. */
 static uint16_t cover_room[SHELL_COVER_BYTES / 2];
 
@@ -484,6 +484,8 @@ static const uint8_t *cover(int i, uint8_t *room)
         return fishing_cover;
     if (!strcmp(english, "Game Boy"))
         return gameboy_cover;
+    if (!strcmp(english, "NES"))
+        return nes_cover;
     if (strcmp(english, "Snake"))
         return NULL;
     if (!snake_on_card)
@@ -602,13 +604,15 @@ static void group(void)
     /* The row stays where it is while the chosen game is whole. */
     times(&sh, OS_KEY_LEFT, 2);
     games_moment("games-more-left", &sh);
-    /* The emulator has a tile even when only one is installed. */
+    /* Install a second emulator while looking at the first one's cover. */
     static const app_t installed[] = {
         {"Fishing", "Wędkowanie", &gfx_icon_radio, SHELL_GAMES},
         {"Game Boy", "Game Boy", &gfx_icon_emulators, SHELL_EMULATORS},
         {"Snake", "Wąż", &gfx_icon_snake, SHELL_GAMES},
+        {"NES", "NES", &gfx_icon_games, SHELL_EMULATORS},
     };
     read_cover("gameboy", gameboy_cover);
+    read_cover("nes", nes_cover);
     list = installed;
     config.count = 3;
     start(&sh, true);
@@ -617,8 +621,15 @@ static void group(void)
     moment("shell-emulators", &sh);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(sh.group, SHELL_EMULATORS);
+    CHECK_EQ(sh.groups[SHELL_EMULATORS].count, 1);
+    config.count = 4;
+    shell_apps(&sh, config.count);
+    CHECK_EQ(sh.groups[SHELL_EMULATORS].count, 2);
     games_moment("emulators-gameboy", &sh);
     CHECK(sh.cover == gameboy_cover);
+    times(&sh, OS_KEY_RIGHT, 1);
+    games_moment("emulators-nes", &sh);
+    CHECK(sh.cover == nes_cover);
     press(&sh, OS_KEY_ESC, 0);
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);

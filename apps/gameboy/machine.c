@@ -1,4 +1,5 @@
 #include "machine.h"
+#include "flux.h"
 #include "../common/ui.h"
 
 enum { CHUNK = 8192, MAX_MISSES = 8 };
@@ -6,6 +7,7 @@ _Static_assert(sizeof(console_t) == OS_BLOCK_MAX, "the console fits the block");
 _Static_assert(sizeof(((console_t *)0)->bytes) >= 131072 + GB_CLOCK_SAVE + 3 * GB_BANK,
                "two live pages and at least one for the next bank");
 _Static_assert(GB_FRAME_SAMPLES(OS_VOICE_RATE) <= 512, "one speaker call per frame");
+_Static_assert(sizeof flux_rom == 2 * GB_BANK, "the built-in game occupies both ROM slots");
 
 /* Count days from March so the leap day comes last, as in Weather. */
 static uint64_t utc(void)
@@ -26,6 +28,8 @@ static uint64_t utc(void)
 static const uint8_t *page(void *user, int slot, uint32_t bank)
 {
     machine_t *m = user;
+    if (!m->rom)
+        return m->console->bytes + bank * GB_BANK;
     int pick = -1;
     for (int i = 0; i < m->pages; i++) {
         if (m->age[i] && m->bank[i] == bank) {
@@ -110,6 +114,14 @@ const char *machine_open(machine_t *m, const char *name)
 {
     memset(m, 0, sizeof *m);
     m->console = os_memory(NULL);
+    colours(m);
+    gb_host_t host = {.user = m, .bank = page, .line = scanline};
+    if (!strcmp(name, GB_BUILTIN)) {
+        /* Both banks stay in the large block. The core never reads flash directly. */
+        memcpy(m->console->bytes, flux_rom, sizeof flux_rom);
+        gb_error_t result = gb_init(&m->console->gb, &host, sizeof flux_rom, NULL, 0, OS_VOICE_RATE);
+        return result == GB_OK ? NULL : T(BAD_ROM);
+    }
     char path[OS_PATH_MAX + 1];
     snprintf(path, sizeof path, "/gb/%s", name);
     os_entry_t e;
@@ -128,8 +140,6 @@ const char *machine_open(machine_t *m, const char *name)
     memset(m->console->bytes, 0, m->ram_end);
     m->pages = (int)((sizeof m->console->bytes - m->ram_end) / GB_BANK);
     m->slot[0] = m->slot[1] = -1;
-    colours(m);
-    gb_host_t host = {.user = m, .bank = page, .line = scanline};
     error = gb_init(&m->console->gb, &host, m->size, m->console->bytes, m->cart.ram, OS_VOICE_RATE);
     if (error)
         return error == GB_NO_BANK ? T(READ_FAILED) : T(BAD_ROM);

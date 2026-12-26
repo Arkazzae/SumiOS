@@ -4,7 +4,7 @@
 
 | Calls | Apps |
 | --- | --- |
-| [`os_voice`](#os_voice), [`os_record`](#os_record), [`os_replay`](#os_replay) | `recorder`, `tuner` and `spectrum` for the microphone only, `gameboy` for the speaker only |
+| [`os_voice`](#os_voice), [`os_record`](#os_record), [`os_replay`](#os_replay) | `recorder`, `tuner` and `spectrum` for the microphone only, `gameboy` and `nes` for the speaker only |
 | [`os_ir`](#os_ir) | `remote` |
 | [`os_hid`](#os_hid), [`os_hid_state`](#os_hid_state), [`os_hid_send`](#os_hid_send), [`os_turn`](#os_turn) | `keyboard` |
 
@@ -73,7 +73,7 @@ return now;
 bool os_replay(const int16_t *samples, size_t count);
 ```
 
-Plays up to 512 samples. **Returns** `false` for more, or when the speaker is off. Recorder waits for the previous samples to play. Game Boy can queue up to 1,024 samples in total so the display can keep updating. A call that would overflow the queue returns `false` and adds nothing.
+Plays up to 512 samples. **Returns** `false` for more, or when the speaker is off. Recorder waits for the previous samples to play. Game Boy and NES can queue up to 1,024 samples in total so the display can keep updating. A call that would overflow the queue returns `false` and adds nothing.
 
 ## os_ir
 

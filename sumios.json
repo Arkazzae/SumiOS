@@ -258,19 +258,19 @@
         "pl": "Game Boy",
         "ru": "Game Boy"
       },
-      "summary": "Play your original Game Boy .gb files from /gb on the card, with sound and battery saves",
+      "summary": "Play Flux Flip right away or load your own Game Boy .gb files from /gb on the card",
       "group": "emulators",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.1.0",
           "api": 4,
-          "size": 49776,
-          "sha256": "6534853708e9afd50a2e2a88365ac58995467a015971364d132c94047546521a",
-          "file": "store/gameboy/1.0.0.app",
+          "size": 82896,
+          "sha256": "23b398fe7fbdf4fa166c805d10e5be0e4351bf73af5c68fa340a52024e5d8d65",
+          "file": "store/gameboy/1.1.0.app",
           "icon": [
             "QUIUgb4UwdIU0iiB0rzB0uyi7IFC7MEu7C7YgS4owS4UQhRBSyzBRCxEM4FEeMFEf0t/gbV/wbx/vHiBvDPBvCy1LEFTkotTokOiQ7NTs1PDZMNks3SzdKJkomSSQZ2zxJ2mkKaDpoOzg8CQwJ3AnbNBvp/EvpKxkqSSpJ+krLGsvqy+n0Fr0cJm0WbWZttr24F828KB24HWgdF80QA="
           ],
-          "sources": "866a3133bcad06f9c697ce21588b5de37fc69e895d532a89a7f76eec47f494c7"
+          "sources": "c747746f86b0c906047b572e0f83773a03cfe740472633dab2bfbb3d918228c6"
         }
       ]
     },
@@ -469,6 +469,29 @@
             "size": 17302,
             "sha256": "bdfddb84d17aa6221952520efdb242025fc57c24e64eba0f68fc1ebe0b85e0e5"
           }
+        }
+      ]
+    },
+    {
+      "id": "nes",
+      "name": "NES",
+      "names": {
+        "pl": "NES",
+        "ru": "NES"
+      },
+      "summary": "Play Orbit Rush right away or load your own NES .nes files from /nes on the card",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 67904,
+          "sha256": "5be4359f4cae58a814fde4155e7fe2040879f23650805d5381488c638ccea2ce",
+          "file": "store/nes/1.0.0.app",
+          "icon": [
+            "QSA2geA2wfg2+E6B+LLB+MrgyoEgysEIygiygQhOwQg2IDZBMmKLMngceByQMpAypkqmSpBgkGB4SnhKYkG4j8S4fqd+ln6Wj5agp6C4oLiPQeSPxOR+037CfsKPwqDToOSg5I9Bc13CbF1sZWxtc22Bh23Cjm2OZY5dh11Bc4nCbIlskWyZc5mBh5nCjpmOkY6Jh4kA"
+          ],
+          "sources": "56440ae6366ab0f5a0fabcb53d2d390dd27735d9696138ee393ddabc86adaea5"
         }
       ]
     },

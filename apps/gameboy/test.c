@@ -103,6 +103,32 @@ static void library(void)
     stage_card_in(false);
     stage_open(&app_gameboy);
     CHECK(stage_picture("no-card"));
+    start();
+    const console_t *console = os_memory(NULL);
+    CHECK_EQ(console->gb.error, GB_OK);
+    CHECK_EQ(gb_peek(&console->gb, 0x147), 0);
+    CHECK_EQ(stage_voice(), OS_SPEAKER);
+    CHECK(stage_replayed() >= 5000);
+    CHECK(stage_picture("flux-title"));
+    press(OS_KEY_ENTER);
+    stage_wait(200);
+    CHECK(stage_picture("flux-run"));
+    press('x');
+    stage_wait(400);
+    CHECK(stage_picture("flux-flip"));
+    CHECK_EQ(console->gb.oam[0], 48); /* Now on the ceiling. */
+    stage_wait(1500);
+    CHECK(stage_picture("flux-over"));
+    CHECK_EQ(console->gb.vram[0x1800 + 9 * 32 + 12], '3'); /* Diamond and first gate. */
+    press(OS_KEY_ENTER);
+    stage_wait(240);
+    CHECK_EQ(console->gb.oam[0], 120); /* Restart on the floor. */
+    CHECK_EQ(console->gb.error, GB_OK);
+    press(OS_KEY_ESC);
+    CHECK(stage_picture("pause-flux"));
+    press(OS_KEY_UP);
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("no-card"));
     stage_card_in(true);
     stage_file("/gb/hidden/readme.gb", "");
     stage_file("/gb/.index.gb", "");
@@ -115,6 +141,8 @@ static void library(void)
     stage_bytes("/gb/Orbita.gb", rom, sizeof rom);
     stage_bytes("/gb/Miasto nocą.gb", rom, sizeof rom);
     press(OS_KEY_TAB);
+    CHECK(stage_picture("built-in"));
+    press(OS_KEY_DOWN);
     CHECK(stage_picture("list"));
     press(OS_KEY_RIGHT);
     CHECK(stage_picture("last"));
@@ -286,12 +314,12 @@ static void silent(void)
     stage_id("no-speaker");
     stage_open(&app_gameboy);
     stage_wait(100);
-    CHECK(stage_picture("list"));
+    CHECK(stage_picture("list-en"));
     start();
     CHECK_EQ(stage_voice(), OS_VOICE_OFF);
     CHECK(stage_picture("play"));
     leave();
-    CHECK(stage_picture("list"));
+    CHECK(stage_picture("list-en"));
     stage_close();
     stage_id(NULL);
     os_entry_t e;
@@ -323,7 +351,40 @@ static void bad_rom(void)
     CHECK_EQ(stage_voice(), OS_VOICE_OFF);
     press(OS_KEY_ESC);
     stage_wait(100);
-    CHECK(stage_picture("list"));
+    CHECK(stage_picture("list-en"));
+    stage_close();
+}
+
+static void same_name(void)
+{
+    /* A file named after the built-in game is a separate entry with its own
+     * save. It keeps its selection across refreshes and reopening. */
+    stage_forget();
+    cartridge(0x10, 2);
+    stage_bytes("/gb/Flux Flip.gb", rom, sizeof rom);
+    stage_open(&app_gameboy);
+    start(); /* Enter while the card scan is in progress. */
+    const console_t *console = os_memory(NULL);
+    CHECK_EQ(gb_peek(&console->gb, 0x147), 0);
+    leave();
+    os_entry_t e;
+    CHECK(!os_look("/gb/Flux Flip.sav", &e));
+    press(OS_KEY_DOWN);
+    press(OS_KEY_DOWN);
+    start();
+    CHECK(stage_picture("play"));
+    CHECK_EQ(gb_peek(&console->gb, 0xa000), 1);
+    leave();
+    CHECK(os_look("/gb/Flux Flip.sav", &e) && e.size == 8192 + GB_CLOCK_SAVE);
+    stage_close();
+    stage_open(&app_gameboy);
+    stage_wait(100);
+    press(OS_KEY_TAB);
+    stage_wait(100);
+    start();
+    CHECK(stage_picture("play"));
+    console = os_memory(NULL);
+    CHECK_EQ(gb_peek(&console->gb, 0xa000), 2);
     stage_close();
 }
 
@@ -336,5 +397,6 @@ int main(void)
     interrupted_transfers();
     silent();
     bad_rom();
+    same_name();
     TEST_END();
 }

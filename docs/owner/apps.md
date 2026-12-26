@@ -25,7 +25,18 @@ Native games stay in **Games**. In **Emulators**, choose a console cover and pre
 
 <img src="../../tests/screens/emulators-gameboy-en.png" width="240" alt="Game Boy in Emulators">
 
-For [Game Boy](../../apps/gameboy/README.md), copy your own uncompressed `.gb` files to `/gb` on the card. Use the arrows to select a game and `Enter` to start it. Leave the card inserted until you exit.
+Each console comes with a [built-in game](../../games/README.md) you can play without a card.
+Press `Enter` on the first row and again on the title screen.
+
+- In Orbit Rush on NES, use the arrows to fly and hold `X` to shield the ship. Collect gold crystals to recharge.
+- In Flux Flip on Game Boy, press `X` to reverse gravity. Avoid the spikes and collect diamonds.
+
+| Emulator | Folder on the microSD card | File |
+| --- | --- | --- |
+| [Game Boy](../../apps/gameboy/README.md) | `/gb` | `.gb` |
+| [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
+
+Copy your own uncompressed files to the folder for each console. Use the arrows to select a game and `Enter` to start it. Leave the card inserted until you exit.
 
 The arrows act as the D-pad. `X` is A, `Z` is B, `Enter` is Start and `Tab` is Select. Press `Esc` to pause. For games that support saving, save in the game first and then choose **Save and return**. The `.sav` file goes next to the `.gb` file.
 

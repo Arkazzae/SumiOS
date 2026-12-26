@@ -1,9 +1,10 @@
 {
   "language": "Polski",
   "no_card": "Włóż kartę microSD",
-  "empty": "Nie ma jeszcze gier",
+  "empty": "Brak gier na karcie",
+  "builtin": "Wbudowana",
   "put_games": "Wgraj pliki .gb do /gb na karcie",
-  "refresh": "Enter  Odśwież",
+  "refresh": "Tab  Odśwież",
   "reading": "Odczyt karty",
   "loading": "Wczytywanie gry",
   "saving": "Zapisywanie gry",

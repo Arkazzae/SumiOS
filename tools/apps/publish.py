@@ -107,7 +107,7 @@ def sources(folder, root):
     app that wants a change in them gets it with a higher version."""
     info = read_json(folder / "app.json")
     files = {p.name: p for p in folder.glob("*.[ch]") if p.name != "test.c"}
-    core = build.gb_core(folder, root)
+    core = build.emulator_core(folder, root)
     if core:
         files.update((p.relative_to(root).as_posix(), p) for p in core.rglob("*.[ch]"))
     files.update((f"text/{p.name}", p) for p in (folder / "text").glob("*.json"))

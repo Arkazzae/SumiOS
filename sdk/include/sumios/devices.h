@@ -1,7 +1,7 @@
 /* Foreground devices. The system releases every resource on app exit.
  *
  * Only some official apps may use them. For any other id the calls return false:
- *   os_voice, os_record, os_replay   recorder, tuner and spectrum (mic), gameboy (speaker)
+ *   os_voice, os_record, os_replay   recorder, tuner and spectrum (mic), gameboy and nes (speaker)
  *   os_ir                            remote
  *   os_hid, os_hid_send, os_turn     keyboard
  * os_notes is for every app. */
@@ -14,7 +14,7 @@ enum { OS_VOICE_OFF, OS_MICROPHONE, OS_SPEAKER, OS_VOICE_RATE = 11025 };
 /* Exclusive mono PCM, signed 16-bit. Up to 512 samples at a time. */
 bool os_voice(int mode);
 size_t os_record(int16_t *samples, size_t count);
-/* False until the previous samples have played. Game Boy may queue up to 1024 samples in total. */
+/* False until the previous samples have played. Emulators may queue up to 1024 samples in total. */
 bool os_replay(const int16_t *samples, size_t count);
 
 enum { OS_NOTES_MAX = 8 };

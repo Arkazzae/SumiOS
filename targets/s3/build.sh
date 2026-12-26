@@ -70,11 +70,15 @@ if [ "$#" -eq 1 ]; then
         pkg="$out/boot/apps/$id"
         "$python" -B boot/catalog/bind.py --host-header "$pkg" > "$pkg/host.h"
         core=
-        if [ "$id" = gameboy ]; then core='../../components/gb/src/*.c'; fi
-        for src in "../../apps/$id"/*.c "$pkg/text.c" $core; do
+        case "$id" in
+            gameboy) core=../../components/gb ;;
+            nes) core=../../components/nes ;;
+        esac
+        for src in "../../apps/$id"/*.c "$pkg/text.c" ${core:+"$core"/src/*.c}; do
             if [ "${src##*/}" = test.c ]; then continue; fi
             obj="$pkg/host-${src##*/}.o"
-            cc $sanitize -I"$pkg" -I../../components/gb/include $common -include "$pkg/host.h" -c "$src" -o "$obj"
+            case "$src" in ../../components/*) obj="$pkg/host-core-${src##*/}.o" ;; esac
+            cc $sanitize -I"$pkg" ${core:+-I"$core/include"} $common -include "$pkg/host.h" -c "$src" -o "$obj"
             objects="$objects $obj"
         done
     done

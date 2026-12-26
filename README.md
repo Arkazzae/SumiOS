@@ -8,9 +8,11 @@
 > [!NOTE]
 > **An early system.** It installs and starts on a Cardputer ADV, where little of it has been used yet. [What works](docs/owner/README.md#what-works) says what has run where.
 
-The [build](targets/s3/README.md#build-and-preview) includes all 33 packages. Its tour opens 30 of them, all but Game Boy, Radio and VPN. A separate emulator test opens [Game Boy](apps/gameboy) and runs a two-bank program from a virtual card. They include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB or [Bluetooth](docs/owner/bluetooth.md) and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. [Wi-Fi](docs/owner/wifi.md) brings the time and what Weather, News, Mail and other apps ask for. It speaks English, Polish and Russian.
+The [build](targets/s3/README.md#build-and-preview) includes all 34 packages. Its tour opens 30 of them, all but Game Boy, NES, Radio and VPN. A separate test runs small programs from a virtual card in [Game Boy](apps/gameboy) and [NES](apps/nes). Other apps include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB or [Bluetooth](docs/owner/bluetooth.md) and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. [Wi-Fi](docs/owner/wifi.md) brings the time and what Weather, News, Mail and other apps ask for. It speaks English, Polish and Russian.
 
 ## Screens
+
+[Orbit Rush and Flux Flip](games) are built into the NES and Game Boy emulators. Open Emulators and pick a console to play without a card.
 
 <table>
   <tr>
@@ -68,7 +70,7 @@ To build the system you need [Xtensa GCC 15.2](targets/s3/README.md#build-and-pr
 
 ```sh
 make s3         # the desktop with the built-in tools
-make s3-apps    # with microSD storage and all 33 packages
+make s3-apps    # with microSD storage and all 34 packages
 ```
 
 The first build fetches Espressif's Wi-Fi libraries, which are [not in this repository](targets/s3/vendor/README.md#the-libraries).

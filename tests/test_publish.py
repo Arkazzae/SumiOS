@@ -73,21 +73,24 @@ class Publish(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def test_the_emulator_also_tracks_its_private_core(self):
-        self.app("gameboy", "1.0.0")
-        folder = self.root / "apps/gameboy"
+    def test_each_emulator_tracks_only_its_private_core(self):
+        apps = {"gameboy": "gb", "nes": "nes"}
+        for ident in apps:
+            self.app(ident, "1.0.0")
+
         def hashes():
-            return (publish.sources(folder, self.root),
-                    publish.sources(self.root / "apps/snake", self.root))
-        before, other = hashes()
-        for path in ("components/gb/include/gb/gb.h", "components/gb/src/cpu.c"):
-            source = self.root / path
-            source.parent.mkdir(parents=True, exist_ok=True)
-            source.write_text("/* core */")
-            after, unchanged = hashes()
-            self.assertNotEqual(before, after)
-            self.assertEqual(other, unchanged)
-            before = after
+            return {name: publish.sources(self.root / "apps" / name, self.root)
+                    for name in (*apps, "snake")}
+
+        before = hashes()
+        for ident, core in apps.items():
+            for path in (f"include/{core}/{core}.h", "src/cpu.c"):
+                source = self.root / "components" / core / path
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text("/* core */")
+                after = hashes()
+                self.assertEqual([app for app in before if before[app] != after[app]], [ident])
+                before = after
 
     def app(self, ident, version, **more):
         folder = self.root / "apps" / ident
@@ -586,7 +589,7 @@ class Cover(unittest.TestCase):
         self.assertEqual(small[0], cover.rgb565(195, 60, 0))
 
     def test_the_covers_of_the_games(self):
-        for game in ("fishing", "snake", "gameboy"):
+        for game in ("fishing", "snake", "gameboy", "nes"):
             png = (ROOT / "apps" / game / "cover.png").read_bytes()
             self.assertEqual(len(cover.blob(png)), cover.BYTES)
             self.assertEqual(cover.blob(png), cover.blob(png))

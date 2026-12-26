@@ -1,0 +1,24 @@
+# Pocket games
+
+Two original cartridges for the SumiOS emulators. Both start from the first row without a card.
+Press `Enter` on a title screen or after a round to play. The best score lasts until you close
+the cartridge.
+
+| [Orbit Rush](../apps/nes) | [Flux Flip](../apps/gameboy) |
+| --- | --- |
+| ![Orbit Rush](../apps/nes/pictures/orbit-play.png) | ![Flux Flip](../apps/gameboy/pictures/flux-flip.png) |
+| Steer with the arrows. Hold `X` to shield the ship. Gold crystals restore energy and earn five points. Break a rock with the shield for one point. | Tap `X` to switch between the floor and the ceiling. Each gate earns one point. A diamond adds two. The pace picks up after 8 and 24 gates. |
+
+## Building the cartridges
+
+Run `python3 games/build.py` with cc65 and RGBDS on the path. It uses `ca65`, `ld65`,
+`rgbasm` and `rgblink`. The tiles, type and screen maps are drawn by the script.
+No downloaded artwork, music, firmware or games are inputs.
+
+- `build/games/Orbit Rush.nes` is an NTSC iNES cartridge with a 16 KiB program and 8 KiB of patterns.
+- `build/games/Flux Flip.gb` is a 32 KiB monochrome cartridge for emulators that skip the boot ROM. Its header leaves the manufacturer's logo area blank.
+
+The same command writes the bytes into `apps/nes/orbit.h` and `apps/gameboy/flux.h`.
+Keep these files with the sources so that building SumiOS needs neither assembler.
+The tests in both app folders start the cartridges with no card present, send keys and
+check the screens and scores.

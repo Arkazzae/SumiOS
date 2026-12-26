@@ -25,7 +25,18 @@ Natywne gry znajdziesz pod kafelkiem **Gry**. Otwórz **Emulatory**, wybierz ok�
 
 <img src="../../tests/screens/emulators-gameboy-pl.png" width="240" alt="Game Boy na liście emulatorów">
 
-Żeby uruchomić grę na [Game Boyu](../../apps/gameboy/README.md), skopiuj własne rozpakowane pliki `.gb` do folderu `/gb` na karcie microSD. Strzałkami wybierasz grę, a `Enter` ją uruchamia. Zostaw kartę w urządzeniu do wyjścia z gry.
+Każda konsola ma [wbudowaną grę](../../games/README.md), którą uruchomisz bez karty.
+Naciśnij `Enter` na pierwszej pozycji listy i ponownie na ekranie tytułowym.
+
+- W Orbit Rush na NES-a sterujesz statkiem za pomocą strzałek. Przytrzymaj `X`, żeby włączyć tarczę. Złote kryształy ją ładują.
+- W grze Flux Flip na Game Boya klawiszem `X` zmieniasz kierunek grawitacji. Omijaj kolce i zbieraj diamenty.
+
+| Emulator | Folder na karcie microSD | Plik |
+| --- | --- | --- |
+| [Game Boy](../../apps/gameboy/README.md) | `/gb` | `.gb` |
+| [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
+
+Skopiuj własne rozpakowane pliki do folderu odpowiedniej konsoli. Strzałkami wybierz grę i naciśnij `Enter`, żeby ją uruchomić. Zostaw kartę w urządzeniu do wyjścia z gry.
 
 W grze strzałki działają jak krzyżak. `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku `.gb`.
 

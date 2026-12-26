@@ -267,10 +267,10 @@ def check_code(symbols, code, image):
     return list(stubs.values())
 
 
-def gb_core(folder, root):
-    """Only the bundled emulator compiles the core into its own package."""
-    if folder == root / "apps/gameboy":
-        return root / "components/gb"
+def emulator_core(folder, root):
+    """Only the bundled emulator apps compile their cores into their packages."""
+    return {root / "apps/gameboy": root / "components/gb",
+            root / "apps/nes": root / "components/nes"}.get(folder)
 
 
 def build(folder, out):
@@ -311,7 +311,7 @@ def build(folder, out):
     work = out / ident
     work.mkdir(parents=True, exist_ok=True)
     sources = sorted(p for p in folder.glob("*.c") if p.name != "test.c")
-    core = gb_core(folder, ROOT)
+    core = emulator_core(folder, ROOT)
     extra = []
     if core:
         sources.extend(sorted((core / "src").glob("*.c")))
@@ -323,7 +323,7 @@ def build(folder, out):
     sources += [SDK / "libc.c", SDK / "stubs.S"]
     objects = []
     for source in sources:
-        prefix = "gb-" if core and source.parent == core / "src" else ""
+        prefix = core.name + "-" if core and source.parent == core / "src" else ""
         obj = work / (prefix + source.name + ".o")
         run([CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}", "-c", str(source), "-o", str(obj)],
             f"compiling {source.name}")

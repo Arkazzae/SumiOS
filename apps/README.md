@@ -11,9 +11,10 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`clock`](clock) | The time in other cities, a timer, a stopwatch and Pomodoro |
 | [`files`](files) | What is on the microSD card, and what fills it |
 | [`fishing`](fishing) | Cast, reel in a fish and keep an album |
-| [`gameboy`](gameboy) | Play original Game Boy cartridges from .gb files on a microSD card |
+| [`gameboy`](gameboy) | Play Flux Flip or open .gb files on a microSD card |
 | [`level`](level) | A spirit level, on an edge or lying down |
 | [`metronome`](metronome) | Beats and accents |
+| [`nes`](nes) | Play Orbit Rush or open .nes files on a microSD card |
 | [`notes`](notes) | Notes and lists to tick off, saved as plain text files |
 | [`paint`](paint) | Draw, stamp and save pictures |
 | [`qr`](qr) | Create and save QR codes |
@@ -45,7 +46,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `fishing` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `fishing` | 1.1.0 | 3 | 0.1.0-alpha.3 |
 | `ftp` | 1.1.0 | 4 | 0.1.0-alpha.7 |
-| `gameboy` | 1.0.0 | 4 | 0.1.0-alpha.7 |
+| `gameboy` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `github` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `keyboard` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `level` | 1.2.0 | 4 | 0.1.0-alpha.7 |
@@ -55,6 +56,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `metronome` | 1.0.0 | 3 | 0.1.0-alpha.3 |
 | `music` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `nami` | 1.1.0 | 4 | 0.1.0-alpha.7 |
+| `nes` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `news` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `notes` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `notes` | 1.0.2 | 3 | 0.1.0-alpha.3 |

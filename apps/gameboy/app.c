@@ -3,7 +3,7 @@
 #include "../common/ui.h"
 
 enum { CARD = 0x222222, DIM = 0xbbbbbb, MUTED = 0x555555, GREEN = 0xa2e9ab };
-enum { ROWS = 3, LIMIT = 512, RETRY_US = 2000000, FRAME_US = 16743 };
+enum { ROWS = 3, LIMIT = 1 + 512, RETRY_US = 2000000, FRAME_US = 16743 };
 enum { LIST, LOADING, PLAY, PAUSED, SAVING, ERROR_SCREEN, SAVE_FAILED };
 enum { RESUME, SOUND, LEAVE };
 
@@ -54,7 +54,10 @@ static void browse(app_t *a)
 {
     machine_close(&a->machine);
     a->screen = LIST;
-    a->count = a->selected = 0;
+    a->selected = 0;
+    a->count = 1;
+    strcpy(a->games[0].name, GB_BUILTIN);
+    a->games[0].size = 0;
     a->started = a->clipped = false;
     a->folder = os_folder_open("/gb");
     a->error = a->folder ? NULL : read_error(os_error());
@@ -83,8 +86,8 @@ static void scan(app_t *a)
     os_folder_close(a->folder);
     a->folder = NULL;
     if (a->error)
-        a->count = 0;
-    qsort(a->games, a->count, sizeof(game_t), compare);
+        a->count = 1;
+    qsort(a->games + 1, a->count - 1, sizeof(game_t), compare);
     for (int i = 0; i < a->count; i++)
         if (!strcmp(a->name, a->games[i].name))
             a->selected = i;
@@ -191,15 +194,20 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     case LIST:
         if (c == OS_KEY_ESC)
             return false;
-        if (a->folder)
-            return true;
-        if (press && (c == OS_KEY_TAB || (c == OS_KEY_ENTER && !a->count)))
+        /* Flux Flip is ready even while a long directory is being read. */
+        if (a->folder) {
+            if (!press || c != OS_KEY_ENTER)
+                return true;
+            os_folder_close(a->folder);
+            a->folder = NULL;
+        }
+        if (press && c == OS_KEY_TAB)
             browse(a);
-        else if (a->count && by) {
+        else if (by) {
             int move = c == OS_KEY_LEFT || c == OS_KEY_RIGHT ? ROWS : 1;
             int to = a->selected + by * move;
             a->selected = to < 0 ? 0 : to >= a->count ? a->count - 1 : to;
-        } else if (a->count && press && c == OS_KEY_ENTER) {
+        } else if (press && c == OS_KEY_ENTER) {
             strcpy(a->name, a->games[a->selected].name);
             a->screen = LOADING;
             a->started = false;
@@ -257,7 +265,8 @@ static void title(gfx_surface_t *s, const char *name, int x, int y, int space, u
 {
     char text[OS_NAME_MAX + 1];
     strcpy(text, name);
-    text[strlen(text) - 3] = 0;
+    if (strcmp(name, GB_BUILTIN))
+        text[strlen(text) - 3] = 0;
     fit(x, y, text, RowB, col, space);
 }
 
@@ -265,28 +274,26 @@ static void games(app_t *a, gfx_surface_t *s)
 {
     clear(s, 0);
     L(12, 21, "Game Boy", Title, WHITE);
-    if (!a->count || a->folder) {
-        R(228, 20, "/gb", SmallB, GREEN);
-        if (a->folder) {
-            C(120, 79, T(READING), Row, DIM);
-            return;
-        }
-        C(120, 61, a->error ? a->error : T(EMPTY), Medium, WHITE);
-        C(120, 82, T(PUT_GAMES), Caption, DIM);
-        box(s, 57, 98, 126, 28, 9, CARD);
-        C(120, 117, T(REFRESH), SmallB, WHITE);
-        return;
-    }
     char info[32];
-    snprintf(info, sizeof info, "%d / %d%s", a->selected + 1, a->count, a->clipped ? "+" : "");
-    R(228, 20, info, CaptionB, DIM);
-    int top = first_row(a->selected, a->count, ROWS);
-    for (int i = top; i < top + ROWS && i < a->count; i++) {
+    int count = a->folder ? 1 : a->count;
+    if (count == 1)
+        R(228, 20, "/gb", SmallB, GREEN);
+    else {
+        snprintf(info, sizeof info, "%d / %d%s", a->selected + 1, count, a->clipped ? "+" : "");
+        R(228, 20, info, CaptionB, DIM);
+    }
+    int top = first_row(a->selected, count, ROWS);
+    for (int i = top; i < top + ROWS && i < count; i++) {
         const game_t *g = &a->games[i];
         bool focus = i == a->selected;
         int y = 31 + 35 * (i - top);
         card(s, y, focus);
         cartridge(s, 16, y + 6, focus ? 0x247458 : GREEN, focus ? WHITE : CARD);
+        if (!i) {
+            L(40, y + 20, GB_BUILTIN, RowB, focus ? 0 : WHITE);
+            R(222, y + 19, T(BUILTIN), CaptionB, focus ? 0x247458 : GREEN);
+            continue;
+        }
         unsigned kb = g->size / 1024;
         if (kb && kb % 1024 == 0)
             snprintf(info, sizeof info, "%u MB", kb / 1024);
@@ -294,6 +301,14 @@ static void games(app_t *a, gfx_surface_t *s)
             snprintf(info, sizeof info, "%u KB", kb);
         title(s, g->name, 40, y + 20, 176 - width(info, Caption), focus ? 0 : WHITE);
         R(222, y + 19, info, Caption, focus ? MUTED : DIM);
+    }
+    if (a->folder)
+        C(120, 99, T(READING), Row, DIM);
+    else if (count == 1) {
+        C(120, 83, a->error ? a->error : T(EMPTY), SmallB, WHITE);
+        C(120, 101, T(PUT_GAMES), Caption, DIM);
+        box(s, 57, 108, 126, 23, 8, CARD);
+        C(120, 124, T(REFRESH), CaptionB, WHITE);
     }
 }
 
@@ -347,14 +362,14 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     if (a->screen == LIST) {
         if (a->folder)
             scan(a);
-        else if (!a->count && now >= a->next) {
+        else if (a->count == 1 && now >= a->next) {
             browse(a);
             if (a->folder)
                 scan(a);
         }
         games(a, s);
         a->next = now + RETRY_US;
-        return a->folder ? now : a->count ? OS_NEVER : a->next;
+        return a->folder ? now : a->count > 1 ? OS_NEVER : a->next;
     }
     if (a->screen == LOADING || a->screen == SAVING) {
         bool loading = a->screen == LOADING;

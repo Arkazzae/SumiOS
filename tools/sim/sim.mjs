@@ -12,7 +12,10 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..')
 const refuse = why => { console.error(why); process.exit(2) }
 const folder = resolve(process.argv[2] ?? '.'), name = id()
-const core = folder === join(root, 'apps/gameboy') ? join(root, 'components/gb') : null
+const core = new Map([
+  [join(root, 'apps/gameboy'), 'components/gb'],
+  [join(root, 'apps/nes'), 'components/nes'],
+]).get(folder)
 const out = resolve('build/sim', name), lib = resolve('build/sim/lib')
 const cc = process.env.CC || 'cc', python = process.env.PYTHON || 'python3'
 const FILE_MAX = 64 << 20
@@ -110,8 +113,8 @@ async function build() {
   if (!symbol) return { ok: false, text: `No file in ${folder} defines a const os_app_t.\n` }
   const app = ['-O0', '-I' + join(out, 'text')]
   if (core) {
-    files.push(...sources('components/gb/src'))
-    app.push('-I' + join(core, 'include'))
+    files.push(...sources(join(core, 'src')))
+    app.push('-I' + join(root, core, 'include'))
   }
   const crypto = []
   if (name === 'passwords') {
@@ -320,7 +323,7 @@ process.on('exit', () => {
 mkdirSync(out, { recursive: true })
 listen(+(process.argv[3] ?? 4610))
 let soon
-for (const dir of core ? [folder, core] : [folder]) {
+for (const dir of core ? [folder, join(root, core)] : [folder]) {
   watchers.push(watch(dir, { recursive: true }, (_, file) => {
     if (!/\.(c|h|json)$/.test(file ?? '') || resolve(dir, file).startsWith(out)) return
     clearTimeout(soon)

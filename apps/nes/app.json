@@ -1,0 +1,10 @@
+{
+  "id": "nes",
+  "name": "NES",
+  "names": {"pl": "NES", "ru": "NES"},
+  "version": "1.0.0",
+  "summary": "Play Orbit Rush right away or load your own NES .nes files from /nes on the card",
+  "icon": "icon.svg",
+  "group": "emulators",
+  "cover": "cover.png"
+}

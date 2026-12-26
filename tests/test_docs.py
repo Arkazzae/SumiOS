@@ -776,8 +776,8 @@ int main(void)
         ids = sorted(path.parent.name for path in (ROOT / "apps").glob("*/app.json"))
         opened = [name for name in ids if f'"{name}"' in tour]
         self.assertEqual(set(re.findall(r"all (\d+) packages", text)), {str(len(ids))})
-        self.assertIn(f"tour opens {len(opened)} of them, all but Game Boy, Radio and VPN", text)
-        self.assertEqual(set(ids) - set(opened), {"gameboy", "radio", "vpn"})
+        self.assertIn(f"tour opens {len(opened)} of them, all but Game Boy, NES, Radio and VPN", text)
+        self.assertEqual(set(ids) - set(opened), {"gameboy", "nes", "radio", "vpn"})
 
 
 class Links(unittest.TestCase):

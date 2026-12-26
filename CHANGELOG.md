@@ -8,7 +8,8 @@ SumiOS speaks Russian.
 
 ### Added
 
-- Emulators has its own tile and cover browser. Open [Game Boy](apps/gameboy) to play your own `.gb` files from `/gb` on a microSD card, with sound and battery saves. Native games stay in Games.
+- Emulators has its own tile and cover browser. Open [Game Boy](apps/gameboy) or [NES](apps/nes) to play your own cartridge files from a microSD card. Use `/gb` for `.gb` and `/nes` for `.nes`. Native games stay in Games.
+- Two [original games](games) are built in. Steer through an asteroid field in Orbit Rush on NES or reverse gravity in Flux Flip on Game Boy. Both work without a card.
 - Russian in the system, the apps and the USB Portal under Settings → Language. Thanks to [silentst0rm](https://github.com/silentst0rm) for the first Russian translation.
 - A second keyboard layout for it, ЙЦУКЕН. `Alt` + `Shift` changes between the two, and `Fn` with the key in the top left corner types ё. Shortcuts stay where they were.
 - Search, Files, Calendar, Weather and Terminal understand Cyrillic: small and capital letters are the same, and so are е and ё.

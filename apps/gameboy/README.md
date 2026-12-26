@@ -1,15 +1,23 @@
 # Game Boy
 
-Put your own uncompressed `.gb` files in `/gb` at the root of a FAT16 or FAT32 microSD card.
-Open **Emulators → Game Boy** and press **Enter** on a title. Keep the card inserted while
-playing. The app reads parts of each game as it needs them. No games or boot ROM are included.
+Open **Emulators → Game Boy** and choose **Flux Flip** at the top of the list. This built-in
+game works without a card. Press **Enter** to start and **X** to reverse gravity.
+In [Flux Flip](../../games), slip past the spikes for one point and grab a diamond for two
+more. Press **Enter** to retry after a collision.
+
+![Flux Flip](pictures/flux-flip.png)
+
+To play your own games, put uncompressed `.gb` files in `/gb` at the root of a FAT16 or FAT32
+microSD card. Press **Tab** to refresh the list and **Enter** on a title. Keep the card inserted
+while playing a game from it. The app reads parts of each game as it needs them and remembers
+the last title you opened.
 
 | Key | File list | Playing |
 | --- | --- | --- |
 | Up / Down | Previous / next game | D-pad up / down |
 | Left / Right | Move three places | D-pad left / right |
 | X / Z | | A / B |
-| Enter | Open the game or refresh an empty list | Start |
+| Enter | Open the game | Start |
 | Tab | Refresh the list | Select |
 | Esc | Close Game Boy | Pause |
 

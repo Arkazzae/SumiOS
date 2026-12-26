@@ -597,6 +597,11 @@ static void package_audio(void)
     s3_pcm_close();
     CHECK(!started && !s3_pcm_active());
 
+    owner = "nes";
+    CHECK(!os_voice(OS_MICROPHONE) && os_voice(OS_SPEAKER));
+    CHECK(!os_record(out, 1) && os_replay(block, 184) && !s3_pcm_wait());
+    CHECK(s3_pcm_queued() && os_voice(OS_VOICE_OFF) && !s3_pcm_queued());
+
     /* Video keeps going between chunks, including across the end of the ring. */
     owner = "gameboy";
     CHECK(!os_voice(OS_MICROPHONE) && !os_voice(-1) && os_voice(OS_SPEAKER));

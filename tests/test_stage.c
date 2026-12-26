@@ -446,9 +446,11 @@ static void test_reserved(void)
     CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
     stage_id("spectrum");
     CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
-    stage_id("gameboy");
-    CHECK(!os_voice(OS_MICROPHONE) && !os_voice(3) && os_voice(OS_SPEAKER));
-    CHECK(!os_record(samples, 4) && os_replay(samples, 4) && os_voice(OS_VOICE_OFF));
+    for (int i = 0; i < 2; i++) {
+        stage_id(i ? "nes" : "gameboy");
+        CHECK(!os_voice(OS_MICROPHONE) && !os_voice(3) && os_voice(OS_SPEAKER));
+        CHECK(!os_record(samples, 4) && os_replay(samples, 4) && os_voice(OS_VOICE_OFF));
+    }
     stage_id("recorder");
     CHECK(os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
     stage_id("remote");

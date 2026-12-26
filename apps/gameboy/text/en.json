@@ -1,9 +1,10 @@
 {
   "language": "English",
   "no_card": "Insert a microSD card",
-  "empty": "No games yet",
+  "empty": "No games on the card",
+  "builtin": "Built-in",
   "put_games": "Copy .gb files to /gb on the card",
-  "refresh": "Enter  Refresh",
+  "refresh": "Tab  Refresh",
   "reading": "Reading the card",
   "loading": "Loading game",
   "saving": "Saving game",

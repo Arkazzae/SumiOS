@@ -4,6 +4,9 @@
 #include "gb/gb.h"
 #include "sumios.h"
 
+/* Files on the card always have the .gb suffix, even one named Flux Flip.gb. */
+#define GB_BUILTIN "Flux Flip"
+
 enum { GB_PAGES = (OS_BLOCK_MAX - sizeof(gb_t)) / GB_BANK, LCD_W = 150, LCD_X = 45 };
 
 typedef struct {
