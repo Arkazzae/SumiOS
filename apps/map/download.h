@@ -4,9 +4,9 @@
 #include "update/json.h"
 
 #define TILES "https://tiles.openfreemap.org/planet"
-#define AGENT "User-Agent: SumiOS-Map/1.4 (+https://github.com/Arkazzae/SumiOS)\r\n"
+#define AGENT "User-Agent: SumiOS-Map/1.5 (+https://github.com/Arkazzae/SumiOS)\r\n"
 enum { RESULTS = 4, GEO_SIZE = 6144 };
-enum { LIBRARY, TYPING, LOOKUP, CHOOSE, SCOPE, BOUNDS, MANIFEST, FETCH, CONVERT, NEXT_PART, COMPLETE, NOTICE };
+enum { LIBRARY, TYPING, LOOKUP, CHOOSE, SCOPE, BOUNDS, DETAILS, MANIFEST, FETCH, CONVERT, NEXT_PART, COMPLETE, NOTICE };
 typedef struct {
     char name[64], region[64], country[8];
     double lat, lon;
@@ -20,13 +20,35 @@ typedef struct {
     bool own_temp, own_tile;
     city_t cities[RESULTS];
     int count, pick, error;
-    area_t center, whole;
+    area_t center[DETAIL_COUNT], whole[DETAIL_COUNT];
+    int detail;
+    uint32_t free_kb;
     bool full, back_to_scope;
     uint32_t offsets[MAX_TILES + 1];
     uint32_t total, batch;
     json_t json;
 } download_t;
 _Static_assert(GEO_SIZE <= sizeof(((compiler_t *)0)->response), "search response");
+
+static const area_t *choices(const download_t *d)
+{
+    return d->full ? d->whole : d->center;
+}
+
+static const area_t *selected_area(const download_t *d)
+{
+    return &choices(d)[d->detail];
+}
+
+/* Approximate final .smap bytes, not HTTP traffic. Sampled compiled
+ * tiles are denser in the center. Every whole grid includes that core. */
+static uint32_t estimate(const download_t *d, int detail)
+{
+    static const unsigned core_kb[] = {38, 40, 80}, outer_kb[] = {38, 26, 30};
+    int tiles = tile_count(choices(d)[detail].grid);
+    int core = tile_count(d->center[detail].grid);
+    return tiles ? (core * core_kb[detail] + (tiles - core) * outer_kb[detail]) * 1000 : 0;
+}
 
 static bool location(void *ctx, const json_t *j, json_kind_t kind, const char *text, size_t n)
 {
@@ -109,8 +131,8 @@ static bool pending_http(int mode)
 
 static void notice(download_t *d, int *mode, int error)
 {
-    d->back_to_scope = *mode == BOUNDS || *mode == SCOPE || *mode == MANIFEST ||
-                       *mode == FETCH || *mode == CONVERT;
+    d->back_to_scope = *mode == BOUNDS || *mode == SCOPE || *mode == DETAILS ||
+                       *mode == MANIFEST || *mode == FETCH || *mode == CONVERT;
     if (pending_http(*mode))
         os_cancel();
     cleanup(d);
@@ -184,7 +206,12 @@ static bool paths(download_t *d)
     for (char *p = name; *p; ++p)
         if ((uint8_t)*p < 32 || strchr("\\/:*?\"<>|.", *p))
             *p = '_';
-    const char *suffix = d->full ? T(SUFFIX) : "";
+    char suffix[40];
+    const char *scope = d->full ? T(SUFFIX) : "";
+    if (d->detail == DETAILED)
+        copy_text(suffix, sizeof suffix, scope);
+    else
+        snprintf(suffix, sizeof suffix, "%s z%d", scope, selected_area(d)->grid.zoom);
     for (int i = 1; i <= 99; ++i) {
         if (i == 1)
             snprintf(d->dest, sizeof d->dest, "/maps/%s%s.smap", name, suffix);
@@ -200,9 +227,19 @@ static bool paths(download_t *d)
     return false;
 }
 
+static void show_details(download_t *d, int *mode)
+{
+    uint32_t total;
+    if (!os_space(&d->free_kb, &total))
+        return notice(d, mode, TEXT_NOCARD);
+    *mode = DETAILS;
+}
+
 static void download_city(download_t *d, int *mode)
 {
-    const area_t *area = d->full ? &d->whole : &d->center;
+    const area_t *area = selected_area(d);
+    if (!area->grid.cols)
+        return;
     uint32_t free_kb, total;
     if (!os_space(&free_kb, &total))
         return notice(d, mode, TEXT_NOCARD);
@@ -221,8 +258,8 @@ static void download_city(download_t *d, int *mode)
     d->own_temp = true;
     d->total = d->batch = 0;
     d->prefix[0] = 0;
-    c->local = d->full;
-    if (d->full)
+    c->local = d->full || area->grid.zoom != ZOOM;
+    if (c->local)
         append(c, area, sizeof *area);
     else {
         const city_map_t *m = &area->map;
@@ -256,7 +293,7 @@ static void next_tile(download_t *d, int *mode)
         return notice(d, mode, TEXT_STORAGE);
     d->own_tile = true;
     char url[160];
-    const area_t *area = d->full ? &d->whole : &d->center;
+    const area_t *area = selected_area(d);
     snprintf(url, sizeof url, "%s/%d/%d/%d.pbf", d->prefix, area->grid.zoom,
              area->map.left + c->tile % area->grid.cols, area->map.top + c->tile / area->grid.cols);
     int r = os_http_stream(&(os_http_t){.method = "GET", .url = url, .headers = AGENT, .limit = CHUNK},
@@ -282,19 +319,20 @@ static void advance(download_t *d, int *mode)
             return notice(d, mode, TEXT_STORAGE);
         d->own_tile = false;
         d->offsets[++c->tile] = c->written;
-        if (c->tile < tile_count(d->full ? d->whole.grid : d->center.grid))
+        if (c->tile < tile_count(selected_area(d)->grid))
             return next_tile(d, mode);
         if (c->written <= d->offsets[0])
             return notice(d, mode, TEXT_FORMAT);
-        if ((!d->full && !append(c, "\0", 2)) || !flush_paths(c))
+        if ((!c->local && !append(c, "\0", 2)) || !flush_paths(c))
             return notice(d, mode, c->bad_card ? TEXT_STORAGE : TEXT_LARGE);
-        if (d->full) {
+        if (c->local) {
             /* The index may span more than one 4 KiB path buffer. */
             uint32_t bytes = (c->tile + 1) * sizeof(uint32_t);
             if (bytes > MAP_LIMIT - c->written)
                 return notice(d, mode, TEXT_LARGE);
             if (!os_write(c->out, d->offsets, bytes))
                 return notice(d, mode, TEXT_STORAGE);
+            c->written += bytes;
         }
         closed = os_close(c->out);
         c->out = NULL;
@@ -325,9 +363,10 @@ static void advance(download_t *d, int *mode)
         const double *edge = closest(&data);
         if (!edge)
             return notice(d, mode, TEXT_MISSING);
-        if (!area_for(data.city, edge, &d->whole))
+        areas_for(data.city, edge, d->whole);
+        if (!d->whole[OVERVIEW].grid.cols)
             return notice(d, mode, TEXT_AREA_LIMIT);
-        *mode = SCOPE;
+        show_details(d, mode);
     } else if (*mode == MANIFEST) {
         if (n) {
             d->batch += n;
@@ -375,7 +414,9 @@ static void download_key(download_t *d, int *mode, const os_key_t *k)
     if (k->code == OS_KEY_ESC) {
         if (k->kind != OS_PRESS)
             return;
-        if (*mode == SCOPE)
+        if (*mode == DETAILS)
+            *mode = SCOPE;
+        else if (*mode == SCOPE)
             *mode = CHOOSE;
         else if (*mode == BOUNDS) {
             os_cancel();
@@ -400,8 +441,9 @@ static void download_key(download_t *d, int *mode, const os_key_t *k)
             edit(d->query, sizeof d->query, k, false);
     } else if (*mode == CHOOSE) {
         if (k->code == OS_KEY_ENTER && k->kind == OS_PRESS) {
-            area_for(&d->cities[d->pick], NULL, &d->center);
-            d->whole = (area_t){0};
+            areas_for(&d->cities[d->pick], NULL, d->center);
+            memset(d->whole, 0, sizeof d->whole);
+            d->detail = DETAILED;
             d->full = false;
             *mode = SCOPE;
         } else if (arrow(k->code))
@@ -410,11 +452,16 @@ static void download_key(download_t *d, int *mode, const os_key_t *k)
         if (arrow(k->code))
             d->full = !d->full;
         else if (k->code == OS_KEY_ENTER) {
-            if (d->full && !d->whole.grid.cols)
+            if (d->full && !d->whole[OVERVIEW].grid.cols)
                 search(d, mode);
             else
-                download_city(d, mode);
+                show_details(d, mode);
         }
+    } else if (*mode == DETAILS) {
+        if (arrow(k->code))
+            d->detail = step(d->detail, arrow(k->code), DETAIL_COUNT);
+        else if (k->kind == OS_PRESS && k->code == OS_KEY_ENTER)
+            download_city(d, mode);
     } else if (*mode == NEXT_PART && k->kind == OS_PRESS && k->code == OS_KEY_ENTER) {
         d->batch = 0;
         next_tile(d, mode);
@@ -422,6 +469,30 @@ static void download_key(download_t *d, int *mode, const os_key_t *k)
         *mode = TYPING;
         os_typing(true);
     }
+}
+
+/* Use decimal units for both estimates and measured sizes. os_space
+ * reports KiB, so convert the free space in 64 bits before formatting. */
+static void storage_size(char out[24], uint64_t bytes, bool approximate)
+{
+    const char *prefix = approximate ? "~" : "";
+    if (bytes < 1000)
+        snprintf(out, 24, "%s%u B", prefix, (unsigned)bytes);
+    else if (bytes < 1000000)
+        snprintf(out, 24, "%s%u KB", prefix, ((unsigned)bytes + 500) / 1000);
+    else {
+        bool gb = bytes >= 1000000000;
+        unsigned unit = gb ? 100000000 : 100000;
+        unsigned tenths = (bytes + unit / 2) / unit;
+        const char *point = !strncmp(os_language(), "en", 2) ? "." : ",";
+        snprintf(out, 24, "%s%u%s%u %s", prefix, tenths / 10, point, tenths % 10, gb ? "GB" : "MB");
+    }
+}
+
+static void coverage(const city_t *city, grid_t grid, char size[32])
+{
+    int m = tile_width(city, grid);
+    snprintf(size, 32, "~%d × %d km", (m * grid.cols + 500) / 1000, (m * grid.rows + 500) / 1000);
 }
 
 static void scope_draw(const download_t *d, gfx_surface_t *s, bool waiting)
@@ -434,24 +505,60 @@ static void scope_draw(const download_t *d, gfx_surface_t *s, bool waiting)
         if (on)
             box(s, 6, y - 18, 228, 25, 6, ACCENT);
         L(13, y, i ? T(WHOLE) : T(CENTER), RowB, on ? NIGHT : WHITE);
-        grid_t grid = i ? d->whole.grid : d->center.grid;
+        const area_t *areas = i ? d->whole : d->center;
+        grid_t grid = areas[d->detail].grid;
         char size[32];
-        if (grid.cols) {
-            int m = tile_width(city, grid);
-            snprintf(size, sizeof size, "~%d × %d km", (m * grid.cols + 500) / 1000,
-                     (m * grid.rows + 500) / 1000);
-        } else
+        if (grid.cols)
+            coverage(city, grid, size);
+        else if (areas[OVERVIEW].grid.cols)
+            coverage(city, areas[OVERVIEW].grid, size);
+        else
             strcpy(size, waiting ? "…" : "—");
         R(226, y, size, CaptionB, on ? NIGHT : SOFT);
     }
-    grid_t current = d->full ? d->whole.grid : d->center.grid;
+    bool known = choices(d)[OVERVIEW].grid.cols != 0;
+    C(120, 99, waiting ? T(CHECKING) : known ? "OpenFreeMap · © OpenStreetMap" :
+                                              "Photon · © OpenStreetMap", Caption, SOFT);
+    C(120, 124, waiting ? T(CANCEL) : known ? T(DETAIL) : T(CHECK), CaptionB, ACCENT);
+}
+
+static void detail_draw(const download_t *d, gfx_surface_t *s)
+{
+    const char *labels[] = {T(OVERVIEW), T(DETAILED), T(MAXIMUM)};
+    grid_t current = selected_area(d)->grid;
+    char size[32], line[56];
+    uint64_t free_bytes = (uint64_t)d->free_kb * 1024;
+    bool low = free_bytes < estimate(d, d->detail) + TILE_LIMIT;
+    L(11, 17, d->full ? T(WHOLE) : T(CENTER), RowB, WHITE);
     if (current.cols) {
-        char detail[64];
-        snprintf(detail, sizeof detail, "%d %s  ·  %s", tile_count(current), T(TILES_COUNT), T(DETAIL));
-        C(120, 99, detail, Caption, SOFT);
+        coverage(&d->cities[d->pick], current, size);
+        R(229, 17, size, CaptionB, SOFT);
+    }
+    for (int i = 0; i < DETAIL_COUNT; i++) {
+        int y = 39 + i * 23;
+        bool on = i == d->detail;
+        if (on)
+            box(s, 6, y - 16, 228, 22, 5, ACCENT);
+        L(13, y, labels[i], SmallB, on ? NIGHT : WHITE);
+        uint32_t bytes = estimate(d, i);
+        if (bytes)
+            storage_size(size, bytes, true);
+        R(226, y, bytes ? size : T(TOO_WIDE), SmallB, on ? NIGHT : SOFT);
+    }
+    storage_size(size, free_bytes, false);
+    snprintf(line, sizeof line, "%s %s", T(FREE), size);
+    L(11, 107, line, CaptionB, low ? 0xffc15d : SOFT);
+    if (current.cols) {
+        snprintf(line, sizeof line, "%s %d", T(TILES_COUNT), tile_count(current));
+        R(229, 107, line, Caption, SOFT);
+    }
+    if (!current.cols || d->free_kb < 512)
+        C(120, 127, current.cols ? T(FULL) : T(AREA_LIMIT), CaptionB, 0xffc15d);
+    else if (low) {
+        L(11, 127, T(LOW_SPACE), CaptionB, 0xffc15d);
+        R(229, 127, T(GET), CaptionB, ACCENT);
     } else
-        C(120, 99, waiting ? T(CHECKING) : "Photon · © OpenStreetMap", Caption, SOFT);
-    C(120, 124, waiting ? T(CANCEL) : current.cols ? T(GET) : T(CHECK), CaptionB, ACCENT);
+        C(120, 127, T(GET), CaptionB, ACCENT);
 }
 
 static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t now)
@@ -481,25 +588,30 @@ static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t
         C(120, 124, T(RANGE), CaptionB, ACCENT);
     } else if (*mode == SCOPE || *mode == BOUNDS) {
         scope_draw(d, s, *mode == BOUNDS);
+    } else if (*mode == DETAILS) {
+        detail_draw(d, s);
     } else if (*mode == NOTICE) {
         C(120, 54, text_in(os_language(), d->error), SmallB, WHITE);
         C(120, 85, T(AGAIN), Caption, ACCENT);
     } else if (*mode == NEXT_PART) {
         char status[48];
-        snprintf(status, sizeof status, "%d / %d    %u MB", d->compiler.tile, tile_count(d->whole.grid),
+        snprintf(status, sizeof status, "%d / %d    %u MB", d->compiler.tile, tile_count(selected_area(d)->grid),
                  (unsigned)d->total / 1000000);
         C(120, 28, T(PART), RowB, WHITE);
         C(120, 56, status, Mono, SOFT);
         C(120, 89, T(CONTINUE), SmallB, ACCENT);
         C(120, 119, T(CANCEL), CaptionB, SOFT);
     } else if (*mode == COMPLETE) {
-        C(120, 37, T(READY), Medium, ACCENT);
+        C(120, 29, T(READY), Medium, ACCENT);
         const char *name = d->dest + 6;
         if (width(name, RowB) > 220)
-            fit(10, 67, name, RowB, WHITE, 220);
+            fit(10, 57, name, RowB, WHITE, 220);
         else
-            C(120, 67, name, RowB, WHITE);
-        C(120, 111, T(OPEN), SmallB, SOFT);
+            C(120, 57, name, RowB, WHITE);
+        char size[24];
+        storage_size(size, d->compiler.written, false);
+        C(120, 82, size, SmallB, WHITE);
+        C(120, 116, T(OPEN), SmallB, SOFT);
     } else {
         char status[48];
         const char *name = d->cities[d->pick].name;
@@ -509,12 +621,15 @@ static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t
             C(120, 23, name, Medium, WHITE);
         C(120, 48, *mode == CONVERT ? T(DRAWING) : T(GETTING), Small, SOFT);
         fill(s, 14, 62, 212, 4, 0x39435b);
-        int tiles = tile_count(d->full ? d->whole.grid : d->center.grid);
+        int tiles = tile_count(selected_area(d)->grid);
         int eighths = d->compiler.tile * 8 + (*mode == CONVERT ? 7 : *mode == FETCH ? 1 : 0);
         fill(s, 14, 62, eighths * 212 / (8 * tiles), 4, ACCENT);
-        snprintf(status, sizeof status, "%d / %d    %u KB", d->compiler.tile + 1, tiles,
-                 (unsigned)d->total / 1024);
-        C(120, 88, status, Mono, WHITE);
+        char size[24];
+        storage_size(size, d->total, false);
+        snprintf(status, sizeof status, "%d / %d", d->compiler.tile + 1, tiles);
+        L(14, 88, status, Mono, WHITE);
+        snprintf(status, sizeof status, "Wi-Fi %s", size);
+        R(226, 88, status, Mono, WHITE);
         L(12, 123, "OpenFreeMap", Caption, SOFT);
         R(228, 123, T(CANCEL), CaptionB, ACCENT);
     }

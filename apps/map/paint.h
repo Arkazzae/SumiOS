@@ -29,8 +29,8 @@ static bool city_header(map_t *a, uint32_t size)
     if (p->indexed) {
         grid_t *g = &p->grid;
         if (os_read(a->file, g, sizeof *g) != sizeof *g || g->reserved ||
-            g->zoom < MIN_LEGACY_ZOOM || g->zoom > ZOOM || !g->cols || !g->rows ||
-            (wide && g->zoom != ZOOM) || tile_count(*g) > MAX_TILES)
+            g->zoom < (wide ? OVERVIEW_ZOOM : MIN_LEGACY_ZOOM) ||
+            g->zoom > (wide ? MAX_ZOOM : ZOOM) || !g->cols || !g->rows || tile_count(*g) > MAX_TILES)
             return false;
         int n = tile_count(*g);
         uint32_t bytes = (n + 1) * sizeof(uint32_t);

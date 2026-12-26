@@ -1,8 +1,9 @@
-/* Both scopes use the same source zoom. Include all tiles intersecting
- * the reported bounds and at least the same central 2 x 2. */
+/* Both scopes offer the same source zooms. Round the original central
+ * 2 x 2 outwards so changing detail never cuts off part of the center. */
 #pragma once
 
 enum { MATCHES = 5 };
+enum { OVERVIEW, DETAILED, MAXIMUM, DETAIL_COUNT };
 typedef struct {
     double edge[4], center[2]; /* west, north, east, south and lon, lat */
     unsigned fields;
@@ -21,13 +22,15 @@ static double tile_x(double lon, int world)
     return (lon / 180 + 1) * (world / 2);
 }
 
-static bool area_for(const city_t *city, const double *edge, area_t *area)
+static area_t area_for(const city_t *city, const double *edge, int zoom)
 {
-    int world = 1 << ZOOM;
+    int base = 1 << ZOOM, world = 1 << zoom;
     double x = tile_x(city->lon, world), y = tile_y(city->lat, world);
-    int left = bound((int)floor(x - .5), world - 1);
-    int top = bound((int)floor(y - .5), world - 1);
-    int right = left + 2, bottom = top + 2;
+    int col = bound((int)floor(tile_x(city->lon, base) - .5), base - 1);
+    int row = bound((int)floor(tile_y(city->lat, base) - .5), base - 1);
+    int left = col * world / base, top = row * world / base;
+    int right = ((col + 2) * world + base - 1) / base;
+    int bottom = ((row + 2) * world + base - 1) / base;
     if (edge) {
         int west = (int)floor(tile_x(edge[0], world)), north = (int)floor(tile_y(edge[1], world));
         int east = (int)ceil(tile_x(edge[2], world)), south = (int)ceil(tile_y(edge[3], world));
@@ -38,12 +41,20 @@ static bool area_for(const city_t *city, const double *edge, area_t *area)
     }
     int cols = right - left, rows = bottom - top;
     if (cols > UINT8_MAX || rows > UINT8_MAX || cols * rows > MAX_TILES)
-        return false;
-    area->map = (city_map_t){{'S', 'M', 'V', edge ? '3' : '1'}, left, top,
-                             bound((int)lround((x - left) * TILE), cols * TILE),
-                             bound((int)lround((y - top) * TILE), rows * TILE)};
-    area->grid = (grid_t){cols, rows, ZOOM, 0};
-    return true;
+        return (area_t){0};
+    return (area_t){
+        .map = {{'S', 'M', 'V', '3'}, left, top,
+                bound((int)lround((x - left) * TILE), cols * TILE),
+                bound((int)lround((y - top) * TILE), rows * TILE)},
+        .grid = {cols, rows, zoom, 0}
+    };
+}
+
+static void areas_for(const city_t *city, const double *edge, area_t *areas)
+{
+    areas[OVERVIEW] = area_for(city, edge, OVERVIEW_ZOOM);
+    areas[DETAILED] = area_for(city, edge, ZOOM);
+    areas[MAXIMUM] = area_for(city, edge, MAX_ZOOM);
 }
 
 /* Photon only supplies extents for some places. A similarly named place

@@ -100,6 +100,9 @@ static void choose(void)
 {
     scope();
     stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("detail"));
+    CHECK(strstr(stage_http_sent(NULL)->url, "geocoding-api.open-meteo.com"));
+    stage_press(OS_KEY_ENTER, 0);
     CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
 }
 
@@ -231,6 +234,8 @@ static void whole_city(void)
     stage_press(OS_KEY_ESC, 0);
     CHECK(stage_picture("scope"));
     stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("detail"));
+    stage_press(OS_KEY_ENTER, 0);
     CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
     stage_close();
     clean_card();
@@ -239,7 +244,7 @@ static void whole_city(void)
     bounds();
     stage_http_text(200, "application/json",
                     "{\"features\":[{\"properties\":{\"countrycode\":\"XX\",\"osm_type\":\"R\","
-                    "\"name\":\"Łódź\",\"extent\":[-2,2,2,-2]},"
+                    "\"name\":\"Łódź\",\"extent\":[-15,15,15,-15]},"
                     "\"geometry\":{\"coordinates\":[0,0]}}]}");
     stage_wait(150);
     CHECK(stage_picture("area-limit"));
@@ -353,6 +358,85 @@ static void whole_city(void)
     stage_close();
 }
 
+static void detail_levels(void)
+{
+    stage_services(true);
+    stage_agrees(true);
+
+    /* A tighter card changes the warning, not the chosen source zoom.
+     * Recheck free space on confirmation, before creating any files. */
+    stage_card_space(1500);
+    scope();
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    CHECK(stage_picture("low-space"));
+    stage_card_space(300);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(strstr(stage_http_sent(NULL)->url, "geocoding-api.open-meteo.com"));
+    clean_card();
+    stage_close();
+    stage_card_space(1u << 20);
+
+    /* At the equator and prime meridian the four original tiles become
+     * a 4 x 4 grid at zoom 14. Going back never starts the transfer. */
+    scope();
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_picture("scope"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("maximum"));
+    CHECK(strstr(stage_http_sent(NULL)->url, "geocoding-api.open-meteo.com"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
+    stage_http_text(200, "application/json",
+                    "{\"tiles\":[\"" PLANET "/test/{z}/{x}/{y}.pbf\"]}");
+    stage_wait(150);
+    for (int i = 0; i < 16; ++i) {
+        char suffix[40];
+        snprintf(suffix, sizeof suffix, "/14/%d/%d.pbf", 8190 + i % 4, 8190 + i / 4);
+        CHECK(strstr(stage_http_sent(NULL)->url, suffix));
+        stage_http(200, "application/octet-stream", tile, sizeof tile);
+        stage_wait(200);
+    }
+    clean_card();
+    size_t size;
+    const uint8_t *map = stage_file_bytes("/maps/Łódź z14.smap", &size);
+    CHECK(map && size == 20 + 16 * 10 + 17 * 4 && !memcmp(map, "SMV3", 4));
+    CHECK(map && map[16] == 4 && map[17] == 4 && map[18] == 14);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    CHECK(stage_picture("offline"));
+    stage_close();
+
+    /* Only the overview fits. Enter cannot silently switch levels.
+     * Reopening the estimates reuses the already confirmed bounds. */
+    bounds();
+    stage_http_text(200, "application/json",
+                    "{\"features\":[{\"properties\":{\"countrycode\":\"XX\",\"osm_type\":\"R\","
+                    "\"name\":\"Łódź\",\"extent\":[-2,2,2,-2]},"
+                    "\"geometry\":{\"coordinates\":[0,0]}}]}");
+    stage_wait(150);
+    CHECK(stage_picture("limit-details"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("limit-details"));
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("limit-details"));
+    stage_press(OS_KEY_UP, 0);
+    CHECK(stage_picture("overview"));
+    CHECK(strstr(stage_http_sent(NULL)->url, "photon.komoot.io"));
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET));
+    stage_http_text(200, "application/json",
+                    "{\"tiles\":[\"" PLANET "/test/{z}/{x}/{y}.pbf\"]}");
+    stage_wait(150);
+    CHECK(!strcmp(stage_http_sent(NULL)->url, PLANET "/test/11/1012/1012.pbf"));
+    stage_press(OS_KEY_ESC, 0);
+    clean_card();
+    stage_close();
+}
+
 int main(void)
 {
     for (int y = 0; y < H; y++)
@@ -389,5 +473,6 @@ int main(void)
     geo_map();
     wifi_maps();
     whole_city();
+    detail_levels();
     TEST_END();
 }
