@@ -56,12 +56,16 @@ static void test_life(void)
     stage_type("Zażółć, Ł");
     CHECK_EQ(last.held, OS_ALT | OS_SHIFT);
     CHECK_EQ(last.kind, OS_RELEASE);
+    stage_type(" № Я");
+    CHECK_EQ(last.held, OS_CYRILLIC | OS_SHIFT);
+    stage_type("ёЁ");
+    CHECK_EQ(last.held, OS_CYRILLIC | OS_FN | OS_SHIFT);
     stage_press(OS_KEY_UP, 0);
     CHECK_EQ(last.held, OS_FN); /* Arrows need Fn while typing. */
     stage_press(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
     CHECK_EQ(os_load("text", text, sizeof text), sizeof text);
-    CHECK(!strcmp(text, "Zażółć, Ł"));
+    CHECK(!strcmp(text, "Zażółć, Ł № ЯёЁ"));
 }
 
 static void test_card(void)

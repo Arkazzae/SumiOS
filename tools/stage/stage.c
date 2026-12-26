@@ -245,7 +245,12 @@ void stage_type(const char *text)
         unsigned held = c >= 'A' && c <= 'Z' ? OS_SHIFT : 0;
         stage_require(typing || c > 127 || !strchr(";,./`:<>?~", (int)c),
                       "these keys are arrows until os_typing(true)");
-        if (c >= 127) {
+        if ((c >= 0x410 && c <= 0x44f) || c == 0x401 || c == 0x451 || c == 0x2116) {
+            if (c <= 0x42f || c == 0x2116)
+                held |= OS_SHIFT;
+            if (c == 0x401 || c == 0x451)
+                held |= OS_FN;
+        } else if (c >= 127) {
             const char *a = accents;
             int place = 0;
             for (uint32_t k; (k = gfx_utf8(&a, accents + sizeof accents - 1)) && k != c;)
