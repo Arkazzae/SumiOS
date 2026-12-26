@@ -437,9 +437,27 @@
         "pl": "Mapa",
         "ru": "Карта"
       },
-      "summary": "Pan and zoom offline maps from your microSD card and mark a place",
+      "summary": "Download city maps over Wi-Fi to microSD and browse them offline",
       "group": "none",
       "versions": [
+        {
+          "version": "1.2.0",
+          "api": 4,
+          "needs": 142,
+          "size": 28428,
+          "sha256": "ca1a16e3eb9af45e2305f3f4a7bb16f8eb7995facbfc8c8ec108328a1a2d9707",
+          "file": "store/map/1.2.0.app",
+          "icon": [
+            "QRU5g1UcVcUV4kFhHIOgOaDiYcVBrDmD6xzrxaziAA=="
+          ],
+          "sources": "673a19a0a95d7b1b2dc9a954fdb094a6945fbef448370fd7a9b8d4a616026a21",
+          "network": {
+            "hosts": [
+              "geocoding-api.open-meteo.com",
+              "tiles.openfreemap.org"
+            ]
+          }
+        },
         {
           "version": "1.1.0",
           "api": 4,
