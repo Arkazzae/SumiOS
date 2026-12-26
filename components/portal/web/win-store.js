@@ -3,7 +3,7 @@
 // version, size and SHA-256 of an offer come from its trusted package list. Without the catalogue
 // the window still lists its apps, removes them and adds one from a file on the card.
 import { get, q, request } from './api.js'
-import { devStore, download, packageURL, signedList, storeRoot } from './store-package.js'
+import { devStore, download, packageURL, revision, signedList, storeRoot } from './store-package.js'
 import { deviceApps, deviceIcon, unpack } from './device-app.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
@@ -11,7 +11,6 @@ import { EN, errorText, fold, language, locale, t } from './i18n.js'
 import { hint, moveInList } from './shortcuts.js'
 
 const url = '/api/store'
-const source = storeRoot + 'sumios.json'
 const pageSize = 16
 const command = async (body, signal, version) => {
   const path = devStore && version ? url + '?version=' + q(version) : url
@@ -58,13 +57,13 @@ export function results(apps, installed, mine, query, sort) {
   })
 }
 
-async function catalogue() {
+async function catalogue(sha) {
   if (devStore) {
     const signal = AbortSignal.timeout(30000)
-    const body = await signedList(signal)
+    const body = await signedList(signal, sha)
     await request('POST', url + '?list=1', { body, signal })
   }
-  const r = await fetch(source, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
+  const r = await fetch(storeRoot(sha) + 'sumios.json', { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
     cache: 'no-store', signal: AbortSignal.timeout(20000) })
   if (!r.ok) throw Error('catalogue')
   return r.json()
@@ -85,7 +84,7 @@ const error = e => ['app', 'card', 'missing', 'path'].includes(e.word) ? errorTe
 
 export function makeStore(body, _, first) {
   let apps = [], listed = null, installed = new Set(), current, view = 'all', page = 0, disposed = false
-  let pending = false, offer, token, deleting = false, api, locked = false, transfer, file
+  let pending = false, sha, offer, token, deleting = false, api, locked = false, transfer, file
   const added = new Map() // Since the window opened. The device's list may know them only after a restart of the Portal.
   const root = h('div', { class: 'shop' })
   const all = btn('', () => filter('all'), ''), mine = btn('', () => filter('mine'), '')
@@ -235,7 +234,7 @@ export function makeStore(body, _, first) {
     if (a.sha256) {
       // The catalogue may be ahead of the list on the device. The same version has to be the same package.
       const same = a.version === current.version
-      const why = !packageURL(a) || (same && ['size', 'file', 'sha256'].some(k => a[k] !== current[k])) ? 'shopUnknown' :
+      const why = !packageURL(a, sha) || (same && ['size', 'file', 'sha256'].some(k => a[k] !== current[k])) ? 'shopUnknown' :
         same && current.incompatible ? (current.api < api ? 'shopOlder' : 'shopOld') : ''
       if (why && a.state === 'new') return problem(t(why))
       if (why) Object.assign(a, { state: 'installed', version: a.have }) // It can still be removed.
@@ -291,7 +290,7 @@ export function makeStore(body, _, first) {
     }
     try {
       alive()
-      const data = await download(a, signal)
+      const data = await download(a, signal, sha)
       alive()
       begun = true
       s = await command('install ' + a.id + ' ' + token, signal, a.version)
@@ -363,7 +362,8 @@ export function makeStore(body, _, first) {
     try {
       const device = await get(url)
       api = device.api
-      listed = await catalogue().then(index => offers(index, api, device.services)).catch(() => null)
+      sha = await revision()
+      listed = await catalogue(sha).then(index => offers(index, api, device.services)).catch(() => null)
       await library()
     } catch (e) {
       if (!disposed) body.replaceChildren(h('div', { class: 'shop-loading', role: 'alert' }, error(e), btn(t('shopRefresh'), load)))

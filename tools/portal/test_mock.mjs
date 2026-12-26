@@ -792,6 +792,42 @@ test('Store translations only fill in known, unchanged English summaries', async
   } finally { await setLanguage('en') }
 })
 
+test('USB dev Store pins a refresh to one commit and falls back on a failed lookup', async t => {
+  const pack = fileURLToPath(new URL('./pack.py', import.meta.url))
+  const js = execFileSync(process.env.PYTHON || 'python3', [pack, '--show', 'store-package.js'],
+    { env: { ...process.env, S3_STORE_CHANNEL: 'dev' } })
+  const store = await import('data:text/javascript;base64,' + js.toString('base64'))
+  const repo = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/'
+  const sha = '0123456789abcdef0123456789abcdef01234567'
+  const a = { id: 'qr', version: '1.0.0', file: 'store/qr/1.0.0.app', size: 100, sha256: '01'.repeat(32) }
+  const paths = []
+  let tip = { ref: 'refs/heads/dev', object: { type: 'commit', sha } }
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(opts.credentials, 'omit')
+    assert.equal(opts.redirect, 'error')
+    assert.equal(opts.cache, 'no-store')
+    paths.push(url)
+    if (url.startsWith('https://api.github.com/')) return tip ? Response.json(tip) : new Response('', { status: 403 })
+    return new Response(new Uint8Array(url.endsWith('.sig') ? 66 : 100))
+  })
+  const release = await import('../../components/portal/web/store-package.js')
+  assert.equal(release.storeRoot(await release.revision()), repo + 'HEAD/')
+  assert.equal(paths.length, 0)
+  const first = await store.revision()
+  assert.match(paths.shift(), /^https:\/\/api\.github\.com\/repos\/Arkazzae\/SumiOS\/git\/ref\/heads\/dev\?refresh=\d+$/)
+  assert.equal(store.storeRoot(first), repo + sha + '/')
+  const list = repo + sha + '/updates/dev/sumios-apps.list'
+  await store.signedList(undefined, first)
+  tip.object.sha = 'b'.repeat(40)
+  await store.download(a, undefined, first)
+  assert.deepEqual(paths, [list, list + '.sig', repo + sha + '/' + a.file])
+  assert.equal(store.storeRoot(await store.revision()), repo + tip.object.sha + '/')
+  tip.object.sha = '/' + sha.slice(1)
+  assert.equal(store.storeRoot(await store.revision()), repo + 'dev/')
+  tip = null
+  assert.equal(store.storeRoot(await store.revision()), repo + 'dev/')
+})
+
 test('USB packages use only exact official paths and bounded package metadata', async () => {
   const { packageURL } = await import('../../components/portal/web/store-package.js')
   const a = { id: 'qr', version: '1.2.3-alpha.1', size: 262144, sha256: 'a0'.repeat(32), file: 'store/qr/1.2.3-alpha.1.app' }

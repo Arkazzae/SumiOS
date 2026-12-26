@@ -2567,6 +2567,15 @@ class DevStore(unittest.TestCase):
         self.assertEqual(answer.status, status, answer.data)
         return json.loads(answer.data)
 
+    def test_store_sources(self):
+        response = self.w.request("/store-package.js")
+        self.assertEqual(response.status, 200)
+        policy = dict(part.split(" ", 1) for part in response.getheader("Content-Security-Policy").split("; "))
+        self.assertEqual(policy["connect-src"].split(), [
+            "'self'", "https://api.github.com/repos/Arkazzae/SumiOS/git/ref/heads/dev",
+            "https://raw.githubusercontent.com/Arkazzae/SumiOS/",
+        ])
+
     def test_signed_list(self):
         def signed(channel):
             path = ROOT / channel / "sumios-apps.list"

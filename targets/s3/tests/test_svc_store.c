@@ -1255,6 +1255,9 @@ static void pages(void)
 
 #ifdef S3_STORE_DEV
 /* Real signed files served over local TLS. No firmware package table. */
+#define REF_PATH "/repos/Arkazzae/SumiOS/git/ref/heads/dev"
+#define DEV_SHA "0123456789abcdef0123456789abcdef01234567"
+static const char *dev_revision;
 static resource_t *serve_dev(const char *file)
 {
     static uint8_t data[4 * OS_APP_PAGE];
@@ -1266,7 +1269,7 @@ static resource_t *serve_dev(const char *file)
     size_t n = fread(data, 1, sizeof data, f);
     REQUIRE(n && !ferror(f) && fgetc(f) == EOF);
     fclose(f);
-    snprintf(path, sizeof path, "/Arkazzae/SumiOS/dev/%s", file);
+    snprintf(path, sizeof path, "/Arkazzae/SumiOS/%s/%s", dev_revision, file);
     return serve(path, 200, data, n);
 }
 
@@ -1275,6 +1278,9 @@ static void from_dev(bool card)
     static const char *const names[] = {"pedometer", "video", "map", "wikipedia", "flashcards"};
     device(card);
     serve_clear();
+    static const char ref[] = "{\"ref\":\"refs/heads/dev\",\"object\":{\"sha\":\"" DEV_SHA "\",\"type\":\"commit\"}}";
+    resource_t *tip = serve(REF_PATH, 200, ref, sizeof ref - 1);
+    dev_revision = DEV_SHA;
     serve_dev("sumios.json");
     serve_dev(SVC_STORE_LIST);
     resource_t *signature = serve_dev(SVC_STORE_LIST ".sig");
@@ -1283,6 +1289,25 @@ static void from_dev(bool card)
     shared->bodies[signature->at + 2] ^= 1;
     link_store_t list = look();
     REQUIRE(list.state == LINK_STORE_READY);
+    CHECK_EQ(shared->refs, 2);
+    /* A new branch tip or an API outage cannot change the rest of the session. */
+    tip->status = 403;
+    if (!card) {
+        /* Only a refresh changes the source. Both errors discard the last SHA. */
+        serve_clear();
+        dev_revision = "dev";
+        serve_dev("sumios.json");
+        serve_dev(SVC_STORE_LIST);
+        serve_dev(SVC_STORE_LIST ".sig");
+        tip = serve(REF_PATH, 403, ref, sizeof ref - 1);
+        list = look();
+        REQUIRE(list.state == LINK_STORE_READY);
+        tip->status = 200;
+        shared->bodies[tip->at + (size_t)(strstr(ref, DEV_SHA) - ref)] = '/';
+        list = look();
+        REQUIRE(list.state == LINK_STORE_READY);
+        CHECK_EQ(shared->refs, 2);
+    }
     REQUIRE(list.total >= sizeof names / sizeof *names);
     REQUIRE(s3_official_sequence() > 0);
     for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
@@ -1317,6 +1342,7 @@ static void from_dev(bool card)
         CHECK_EQ(opens(id), S3_APPS_READY);
         printf("dev Store: %s %s on %s\n", id, newest.version, card ? "SD" : "flash");
     }
+    CHECK_EQ(shared->refs, 2);
     REQUIRE(svc_store_close());
 }
 #endif

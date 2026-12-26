@@ -44,7 +44,9 @@ Push the app sources to `dev`. The [Dev Store workflow](../.github/workflows/dev
 
 The bot commits the updated manifests, packages, version table, catalogue and signed list together. Pull the bot's commit before the next push. When the published inputs match, there is no compiler download or bot commit.
 
-Once the workflow succeeds, refresh the Store. New apps and updates work on existing dev firmware with the signed dev Store if its API and SDK services match. The installer checks the package header, size and SHA-256 independently of the index.
+Once the workflow succeeds, refresh the Store. The Wi-Fi Store and USB Portal look up the latest commit on `dev` once per refresh. They fetch the signed list, catalogue and packages at that commit, so you can finish a download even if another build publishes in the meantime. If the GitHub API is unavailable or rate limited, the Store uses the branch URLs and updates may take a few minutes to appear.
+
+New apps and updates work on existing dev firmware with the signed dev Store if its API and SDK services match. The installer checks the package header, size and SHA-256 independently of the index.
 
 ## Published versions
 

@@ -35,10 +35,15 @@ enum {
 /* As the release's Portal over USB sends it. */
 static const char DESKTOP[] =
     "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' "
+#ifdef SVC_STORE_REF
+    SVC_STORE_REF " " SVC_STORE_REPO
+#else
 #ifdef S3_STORE_DEV
     SVC_STORE_SOURCE SVC_STORE_LIST " " SVC_STORE_SOURCE SVC_STORE_LIST ".sig "
 #endif
-    SVC_STORE_SOURCE "sumios.json " SVC_STORE_SOURCE "store/; " COMMON "'self'";
+    SVC_STORE_SOURCE "sumios.json " SVC_STORE_SOURCE "store/"
+#endif
+    "; " COMMON "'self'";
 /* Only the Terminal's worker compiles WebAssembly. */
 static const char WORKER[] = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
                              "connect-src 'self'; " COMMON "'none'";

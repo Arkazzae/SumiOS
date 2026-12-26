@@ -59,7 +59,7 @@ typedef struct {
 
 typedef struct {
     resource_t r[RESOURCES];
-    volatile unsigned count, requests;
+    volatile unsigned count, requests, refs;
     size_t used;
     uint8_t bodies[BODY_MAX];
 } shared_t;
@@ -72,7 +72,7 @@ static void serve_clear(void)
 {
     shared->count = 0;
     shared->used = 0;
-    shared->requests = 0;
+    shared->requests = shared->refs = 0;
 }
 
 static resource_t *serve(const char *path, int status, const void *body, size_t size)
@@ -118,6 +118,11 @@ static void handle(SSL_CTX *ctx, int fd)
     shared->requests++;
     char path[200] = "";
     sscanf(head, "GET %199s ", path);
+    char *refresh = strstr(path, "?refresh=");
+    if (refresh && strlen(refresh + 9) == 8 && strspn(refresh + 9, "0123456789abcdef") == 8) {
+        ++shared->refs;
+        *refresh = 0;
+    }
     const resource_t *found = NULL;
     for (unsigned i = 0; i < shared->count; ++i)
         if (!strcmp(shared->r[i].path, path))
@@ -325,7 +330,7 @@ static void begin_server(void)
     };
     chain_spec_t service = {
         .name = "raw.githubusercontent.com",
-        .san = "DNS:raw.githubusercontent.com,DNS:updates.example.test,DNS:mirror.example.test",
+        .san = "DNS:raw.githubusercontent.com,DNS:api.github.com,DNS:updates.example.test,DNS:mirror.example.test",
         .basic = "critical,CA:FALSE", .usage = "critical,digitalSignature",
         .purpose = "serverAuth", .from = now - DAY, .until = now + 90 * DAY,
     };
@@ -344,8 +349,8 @@ static void begin_server(void)
     unlink(cert);
     unlink(key);
     static const char *const hosts[] = {"raw.githubusercontent.com", "updates.example.test",
-                                        "mirror.example.test"};
-    for (size_t i = 0; i < 3; ++i)
+                                        "mirror.example.test", "api.github.com"};
+    for (size_t i = 0; i < sizeof hosts / sizeof *hosts; ++i)
         svc_posix_route(hosts[i], 443, server_port);
 }
 

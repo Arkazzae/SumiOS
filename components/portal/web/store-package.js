@@ -1,10 +1,26 @@
-export const storeRoot = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
+const base = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
+export const devStore = base.endsWith('/dev/')
 
-export const devStore = storeRoot.endsWith('/dev/')
+// One snapshot per refresh. The API can be unavailable or rate limited.
+export async function revision() {
+  if (!devStore) return
+  try {
+    const r = await fetch('https://api.github.com/repos/Arkazzae/SumiOS/git/ref/heads/dev?refresh=' + Date.now(),
+      { signal: AbortSignal.timeout(8000), credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error', cache: 'no-store' })
+    if (r.ok) {
+      const { ref, object } = await r.json()
+      if (ref === 'refs/heads/dev' && object?.type === 'commit') return object.sha
+    }
+  } catch {}
+}
+
+export function storeRoot(sha) {
+  return devStore && typeof sha === 'string' && /^[a-f0-9]{40}$/.test(sha) ? base.replace(/dev\/$/, sha + '/') : base
+}
 
 // The device verifies both the signature and sequence before changing flash.
-export async function signedList(signal) {
-  const url = storeRoot + 'updates/dev/sumios-apps.list'
+export async function signedList(signal, sha) {
+  const url = storeRoot(sha) + 'updates/dev/sumios-apps.list'
   const read = async path => {
     const r = await fetch(path, { signal, credentials: 'omit', referrerPolicy: 'no-referrer',
       redirect: 'error', cache: 'no-store' })
@@ -20,17 +36,17 @@ export async function signedList(signal) {
 }
 
 // Rebuild the path from two strict components. Neither endpoint chooses a URL.
-export function packageURL(a) {
+export function packageURL(a, sha) {
   if (typeof a.id !== 'string' || !/^[a-z0-9-]{1,15}$/.test(a.id) ||
       typeof a.version !== 'string' || a.version.length > 15 || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(a.version) ||
       !Number.isInteger(a.size) || a.size < 100 || a.size > 262144 ||
       typeof a.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(a.sha256)) return null
   const path = 'store/' + a.id + '/' + a.version + '.app'
-  return a.file === path ? storeRoot + path : null
+  return a.file === path ? storeRoot(sha) + path : null
 }
 
-export async function download(a, signal) {
-  const url = packageURL(a)
+export async function download(a, signal, sha) {
+  const url = packageURL(a, sha)
   if (!url) throw Error('unknown')
   // Fetch checks the digest even on plain HTTP, where crypto.subtle may be absent.
   // Cardputer also verifies against its own trusted index before publishing.

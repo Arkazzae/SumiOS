@@ -4,6 +4,7 @@
  * fail, so each write to the card or to flash is whole and the job comes to its
  * end within a few steps of its fiber. */
 #include "app_store.h"
+#include <stdio.h>
 #include <string.h>
 #include "room.h"
 #include "svc.h"
@@ -66,6 +67,9 @@ typedef struct {
     link_app_t apps[LINK_APPS_MAX];
     link_store_item_t directory[LINES];
     char language[4];
+#ifdef SVC_STORE_REF
+    char commit[41]; /* Shared by the signed list, all pages and their packages. */
+#endif
     union {
         struct {
             uint32_t size;
@@ -122,6 +126,74 @@ static void failed(link_store_why_t why)
     set(LINK_STORE_FAILED);
 }
 
+/* ---- The source ---- */
+
+static bool json_piece(void *context, const uint8_t *bytes, size_t n)
+{
+    return json_feed(context, bytes, n);
+}
+
+#ifdef SVC_STORE_REF
+typedef struct {
+    bool dev, commit;
+    char sha[41];
+} ref_t;
+
+static bool ref_event(void *context, const json_t *j, json_kind_t kind, const char *text, size_t n)
+{
+    ref_t *ref = context;
+    if (j->depth == 1 && !strcmp(json_key(j), "ref")) {
+        ref->dev = kind == JSON_STRING && !strcmp(text, "refs/heads/dev");
+        return ref->dev;
+    }
+    if (j->depth != 2 || strcmp(j->key[1], "object"))
+        return true;
+    if (!strcmp(json_key(j), "type")) {
+        ref->commit = kind == JSON_STRING && !strcmp(text, "commit");
+        return ref->commit;
+    }
+    if (!strcmp(json_key(j), "sha")) {
+        if (ref->sha[0] || kind != JSON_STRING || n != 40 || strspn(text, "0123456789abcdef") != n)
+            return false;
+        memcpy(ref->sha, text, n + 1);
+    }
+    return true;
+}
+
+/* Raw can cache each branch path separately. Resolve once per refresh, before
+ * accepting any file. If the API is unavailable, keep using the branch. */
+static void resolve_dev(void)
+{
+    char url[sizeof SVC_STORE_REF "?refresh=00000000"];
+    uint32_t nonce;
+    svc_random(&nonce, sizeof nonce);
+    snprintf(url, sizeof url, SVC_STORE_REF "?refresh=%08x", (unsigned)nonce);
+    ref_t ref = {0};
+    json_t *json = &r->index.reader.json;
+    json_start(json, ref_event, &ref);
+    r->commit[0] = 0;
+    if (download(url, 2048, 8, json_piece, json) == DOWNLOAD_DONE && json_end(json) &&
+        ref.dev && ref.commit && ref.sha[0])
+        memcpy(r->commit, ref.sha, sizeof ref.sha);
+}
+#endif
+
+static download_result_t store_file(const char *file, uint32_t limit, uint32_t seconds,
+                                    download_piece_t *piece, void *context)
+{
+#ifdef SVC_STORE_REF
+    char url[sizeof SVC_STORE_REPO + 41 + LINK_APP_FILE_MAX];
+    int n = r->commit[0] ? snprintf(url, sizeof url, SVC_STORE_REPO "%s/%s", r->commit, file)
+                         : snprintf(url, sizeof url, SVC_STORE_SOURCE "%s", file);
+#else
+    char url[sizeof SVC_STORE_SOURCE + LINK_APP_FILE_MAX];
+    int n = snprintf(url, sizeof url, "%s%s", SVC_STORE_SOURCE, file);
+#endif
+    if (n < 0 || (size_t)n >= sizeof url)
+        return DOWNLOAD_FAILED;
+    return download(url, limit, seconds, piece, context);
+}
+
 /* ---- The list ---- */
 
 static bool list_piece(void *context, const uint8_t *bytes, size_t n)
@@ -138,12 +210,16 @@ static bool list_piece(void *context, const uint8_t *bytes, size_t n)
  * from a cache on the way, and then the kept one counts. */
 static bool get_list(void)
 {
+#ifdef SVC_STORE_REF
+    resolve_dev();
+    if (s3_fiber_cancelled())
+        return false;
+#endif
     r->list.size = 0;
-    if (download(SVC_STORE_SOURCE SVC_STORE_LIST, OFFICIAL_MAX, LIST_SECONDS, list_piece, NULL) != DOWNLOAD_DONE)
+    if (store_file(SVC_STORE_LIST, OFFICIAL_MAX, LIST_SECONDS, list_piece, NULL) != DOWNLOAD_DONE)
         return false;
     const uint32_t size = r->list.size;
-    if (download(SVC_STORE_SOURCE SVC_STORE_LIST ".sig", OFFICIAL_SIGNATURE, LIST_SECONDS, list_piece,
-                 NULL) != DOWNLOAD_DONE)
+    if (store_file(SVC_STORE_LIST ".sig", OFFICIAL_SIGNATURE, LIST_SECONDS, list_piece, NULL) != DOWNLOAD_DONE)
         return false;
     official_result_t result = s3_official_offer(r->list.bytes, size, r->list.bytes + size, r->list.size - size);
     return result == OFFICIAL_OK || result == OFFICIAL_SAME || result == OFFICIAL_OLDER;
@@ -463,12 +539,6 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
     return true;
 }
 
-static bool index_piece(void *context, const uint8_t *bytes, size_t n)
-{
-    reader_t *in = context;
-    return json_feed(&in->json, bytes, n);
-}
-
 /* Gives every app its place: by group, then as on the list. With `sure` only
  * the offers that the index has. Returns how many there are. */
 static uint32_t place(bool sure)
@@ -490,7 +560,7 @@ static bool read_index(void)
     r->index.filled = 0;
     for (known_t *k = r->index.known; k < r->index.known + r->index.count; ++k)
         k->seen = k->valid = false;
-    return download(SVC_STORE_SOURCE "sumios.json", INDEX_MAX, INDEX_SECONDS, index_piece, in) == DOWNLOAD_DONE &&
+    return store_file("sumios.json", INDEX_MAX, INDEX_SECONDS, json_piece, &in->json) == DOWNLOAD_DONE &&
            in->format && json_end(&in->json);
 }
 
@@ -663,10 +733,7 @@ static int fetch_package(link_app_t *a, const s3_installed_t *it, char path[LIBR
     r->install.why = s3_install_begin(&r->install.room, &r->install.in, &r->install.file, &e, it, s3_card_here());
     if (r->install.why)
         return reason(a, r->install.why);
-    char url[sizeof SVC_STORE_SOURCE + LINK_APP_FILE_MAX];
-    memcpy(url, SVC_STORE_SOURCE, sizeof SVC_STORE_SOURCE);
-    strcat(url, a->file);
-    download_result_t d = download(url, a->size, PACKAGE_SECONDS, package_piece, NULL);
+    download_result_t d = store_file(a->file, a->size, PACKAGE_SECONDS, package_piece, NULL);
     if (s3_fiber_cancelled())
         return LINK_STORE_STOPPED;
     if (r->install.why)
@@ -816,6 +883,10 @@ void svc_store_look(void *room, const char *language, uint32_t at, bool fetch)
 {
     if (!finish())
         return;
+#ifdef SVC_STORE_REF
+    if (r != room)
+        ((room_t *)room)->commit[0] = 0;
+#endif
     r = room;
     page = at;
     memset(r->language, 0, sizeof r->language);
