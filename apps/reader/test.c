@@ -737,6 +737,21 @@ static void legacy_text(void)
         const char *text = cache_text("book.txt", "text");
         CHECK(text && !strcmp(text, expected));
     }
+
+    /* A book opened before Windows-1251 support has a valid cache with the wrong letters. */
+    stage_close();
+    uint32_t book = book_of("book.txt");
+    info_t info;
+    CHECK(info_load(book, &info) && info.version == TXT_VERSION);
+    info.version = INFO_VERSION;
+    CHECK(info_save(book, &info));
+    char path[PATH_MAX_];
+    cache_path(path, book, "text");
+    stage_file(path, "\002Ěîđĺ\n");
+    stage_open(&app_reader);
+    settle();
+    CHECK(info_load(book, &info) && info.version == TXT_VERSION);
+    CHECK(!strcmp(cache_text("book.txt", "text"), "\002Море\n"));
 }
 
 /* --- What can go wrong --- */

@@ -17,6 +17,8 @@ Instalator wgrywa wszystkie apki projektu. Nowe wersje i usunięte apki pobierze
 
 Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje radiowe potrzebują [Wi-Fi](wifi.md).
 
+Książki w formacie EPUB i TXT skopiuj do folderu `/books`. Czytnik najpierw sprawdza UTF-8. W starszych plikach TXT próbuje rozpoznać Windows-1250 lub Windows-1251. Przy bardzo krótkim tekście może się pomylić. Jeśli widzisz niewłaściwe litery, zapisz plik w UTF-8 i ponownie skopiuj go na kartę.
+
 ## Sklep
 
 **Sklep** na liście apek pokazuje apki projektu, na górze te z aktualizacją. Potrzebuje [Wi-Fi](wifi.md).

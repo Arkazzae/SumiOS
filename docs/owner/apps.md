@@ -17,6 +17,8 @@ The installer brings every app of the project. The Store brings new versions, an
 
 Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need [Wi-Fi](wifi.md).
 
+For Reader, put EPUB and TXT files in `/books`. Reader tries UTF-8 first. For older TXT files it estimates whether the text uses Windows-1250 or Windows-1251. Very short passages can be ambiguous. If the letters look wrong, save the file as UTF-8 and copy it to the card again.
+
 ## The Store
 
 **Store** in the launcher shows the project's apps, those with an update first. It needs [Wi-Fi](wifi.md).
