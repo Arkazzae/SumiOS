@@ -441,16 +441,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.1.0",
           "api": 4,
           "needs": 103,
-          "size": 5940,
-          "sha256": "663661a67ad2502de691e41a4f51abc7e3d00e750c576e4a2958bfcb20d66bec",
-          "file": "store/map/1.0.0.app",
+          "size": 8016,
+          "sha256": "1a0f2dfbe99232f50c764662608a17cfc91a5a0907d35644b2845d69a52f3d94",
+          "file": "store/map/1.1.0.app",
           "icon": [
             "QRU5g1UcVcUV4kFhHIOgOaDiYcVBrDmD6xzrxaziAA=="
           ],
-          "sources": "973d816f788118d39b230c2c80566235d047b7e3b2dd403bd7664d2ebdc80bf0"
+          "sources": "728524c61cce50afde1e97190b41d48820d92958c958c3d8fc7ac14ba75d77b0"
         }
       ]
     },
