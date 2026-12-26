@@ -18,8 +18,8 @@ The icon is a file in the folder or in brand/icons. It and the names in other la
 out, and so may "group", which is "games" or "emulators", and "cover", a PNG file in the folder of
 240 x 135 pixels in at most 16 colours. "network" says which hosts the app asks with os_http,
 tools/apps/network.py checks it. sdk/package.h describes the package.
-A playlist in the app folder, such as stations.m3u, is available as stations.m3u.inc,
-a list of bytes for a C array initializer.
+Playlists and cartridges in the app folder get a list of bytes for a C array initializer.
+For example, stations.m3u becomes stations.m3u.inc and glow.p8 becomes glow.p8.inc.
 
 An app with a portal/ folder and a "portal" key also gets build/apps/<id>.portal, its window in
 the Portal. tools/apps/portal.py makes it, and the package stays the same without it.
@@ -274,7 +274,8 @@ def check_code(symbols, code, image):
 def emulator_core(folder, root):
     """Only the bundled emulator apps compile their cores into their packages."""
     return {root / "apps/gameboy": root / "components/gb",
-            root / "apps/nes": root / "components/nes"}.get(folder)
+            root / "apps/nes": root / "components/nes",
+            root / "apps/p8": root / "components/p8"}.get(folder)
 
 
 def build(folder, out):
@@ -314,8 +315,8 @@ def build(folder, out):
 
     work = out / ident
     work.mkdir(parents=True, exist_ok=True)
-    for playlist in folder.glob("*.m3u"):
-        tool(Path(__file__).with_name("embed.py")).embed(playlist, work / (playlist.name + ".inc"))
+    for asset in [*folder.glob("*.m3u"), *folder.glob("*.p8")]:
+        tool(Path(__file__).with_name("embed.py")).embed(asset, work / (asset.name + ".inc"))
     sources = sorted(p for p in folder.glob("*.c") if p.name != "test.c")
     core = emulator_core(folder, ROOT)
     extra = []

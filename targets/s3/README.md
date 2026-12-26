@@ -439,7 +439,7 @@ The microphone and DAC share a DMA ring. One block lasts about 5.8 ms,
 so several blocks can finish while the app draws a single frame. Each
 turn of the foreground audio task processes the available blocks, up to
 one full ring. Recorder waits for the previous playback chunk to enter
-that ring before the next draw. Game Boy, NES and Video also refill free DMA
+that ring before the next draw. Game Boy, NES, PICO-8 and Video also refill free DMA
 blocks when queuing samples during a draw. The [SDK](../../sdk/include/sumios/devices.h) and the
 built-in voice notes use different sample rates and file paths.
 

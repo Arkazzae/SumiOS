@@ -8,11 +8,11 @@
 > [!NOTE]
 > **An early system.** It installs and starts on a Cardputer ADV, where little of it has been used yet. [What works](docs/owner/README.md#what-works) says what has run where.
 
-The [build](targets/s3/README.md#build-and-preview) starts with Clock, Calculator, QR codes, Level, Keyboard and mouse, and Snake. Get the other 33 apps in the [Store](docs/owner/apps.md), including Flashcards, Map, Pedometer, Video and Wikipedia. The test tour opens 30 of 34 packages in a separate image. A separate test runs small programs from a virtual card in [Game Boy](apps/gameboy) and [NES](apps/nes). Other apps include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB or [Bluetooth](docs/owner/bluetooth.md) and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. [Wi-Fi](docs/owner/wifi.md) brings the time and what Weather, News, Mail and other apps ask for. It speaks English, Polish and Russian.
+The [build](targets/s3/README.md#build-and-preview) starts with Clock, Calculator, QR codes, Level, Keyboard and mouse, and Snake. Get the other 34 apps in the [Store](docs/owner/apps.md), including Flashcards, Map, Pedometer, Video and Wikipedia. The test tour opens 30 of 35 packages in a separate image. A separate test runs small programs from a virtual card in [Game Boy](apps/gameboy), [NES](apps/nes) and [PICO-8](apps/p8). Other apps include [Passwords and 2FA](targets/s3/app.md#passwords-and-2fa), [Keyboard and Mouse](targets/s3/usb/README.md) over USB or [Bluetooth](docs/owner/bluetooth.md) and a [Portal](docs/portal.md) that shows the memory card in a browser over the same cable. [Wi-Fi](docs/owner/wifi.md) brings the time and what Weather, News, Mail and other apps ask for. It speaks English, Polish and Russian.
 
 ## Screens
 
-[Orbit Rush and Flux Flip](games) are built into the NES and Game Boy emulators. Open Emulators and pick a console to play without a card.
+[Orbit Rush, Flux Flip and Glow Tide](games) come with the NES, Game Boy and PICO-8 emulators. Open Emulators and pick a console to play without a card.
 
 <table>
   <tr>

@@ -76,7 +76,7 @@ class Publish(unittest.TestCase):
         self.dir.cleanup()
 
     def test_each_emulator_tracks_only_its_private_core(self):
-        apps = {"gameboy": "gb", "nes": "nes"}
+        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8"}
         for ident in apps:
             self.app(ident, "1.0.0")
 
@@ -93,6 +93,10 @@ class Publish(unittest.TestCase):
                 after = hashes()
                 self.assertEqual([app for app in before if before[app] != after[app]], [ident])
                 before = after
+
+        (self.root / "apps/p8/glow.p8").write_text("new cartridge")
+        after = hashes()
+        self.assertEqual([app for app in before if before[app] != after[app]], ["p8"])
 
     def app(self, ident, version, **more):
         folder = self.root / "apps" / ident
@@ -660,7 +664,7 @@ class Cover(unittest.TestCase):
         self.assertEqual(small[0], cover.rgb565(195, 60, 0))
 
     def test_the_covers_of_the_games(self):
-        for game in ("fishing", "snake", "gameboy", "nes"):
+        for game in ("fishing", "snake", "gameboy", "nes", "p8"):
             png = (ROOT / "apps" / game / "cover.png").read_bytes()
             self.assertEqual(len(cover.blob(png)), cover.BYTES)
             self.assertEqual(cover.blob(png), cover.blob(png))

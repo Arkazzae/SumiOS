@@ -38,15 +38,19 @@ Press `Enter` on the first row and again on the title screen.
 
 - In Orbit Rush on NES, use the arrows to fly and hold `X` to shield the ship. Collect gold crystals to recharge.
 - In Flux Flip on Game Boy, press `X` to reverse gravity. Avoid the spikes and collect diamonds.
+- In Glow Tide on PICO-8, steer with the arrows and collect pearls. When the blue bar fills, press `Z` or `X` to clear nearby jellyfish.
 
 | Emulator | Folder on the microSD card | File |
 | --- | --- | --- |
 | [Game Boy](../../apps/gameboy/README.md) | `/gb` | `.gb` |
 | [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
+| [PICO-8](../../apps/p8/README.md) | `/p8` | `.p8`, `.p8.png` |
 
 Copy your own uncompressed files to the folder for each console. Use the arrows to select a game and `Enter` to start it. Leave the card inserted until you exit.
 
-The arrows act as the D-pad. `X` is A, `Z` is B, `Enter` is Start and `Tab` is Select. Press `Esc` to pause. For games that support saving, save in the game first and then choose **Save and return**. The `.sav` file goes next to the `.gb` or `.nes` file.
+The arrows act as the D-pad. On Game Boy and NES, `X` is A, `Z` is B, `Enter` is Start and `Tab` is Select. On PICO-8, `Z` is O and both `X` and `Enter` are X. Press `Esc` to pause. For games that support saving, save in the game first and then choose **Save and return**. The `.sav` file goes next to the game.
+
+PICO-8 plays small, self-contained cartridges up to 160 KiB using a subset of PICO-8 Lua. The [compatibility notes](../../components/p8/README.md) list the limits.
 
 NES also reads NES 2.0 files and supports MMC3 cartridges (mapper 4). Games larger than 160 KiB read data from the card during play.
 

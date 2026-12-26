@@ -18,6 +18,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`metronome`](metronome) | Beats and accents |
 | [`nes`](nes) | Play Orbit Rush or open .nes files on a microSD card |
 | [`notes`](notes) | Notes and lists to tick off, saved as plain text files |
+| [`p8`](p8) | Play Glow Tide or open small PICO-8 cartridges from /p8 on the card |
 | [`paint`](paint) | Draw, stamp and save pictures |
 | [`pedometer`](pedometer) | Daily steps, estimated distance and optional background counting |
 | [`qr`](qr) | Create and save QR codes |

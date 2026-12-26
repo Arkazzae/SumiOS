@@ -102,7 +102,7 @@ def apps(root):
 
 
 def sources(folder, root):
-    """Hash of what goes into the package: C files, headers, playlists, texts, app.json without
+    """Hash of what goes into the package: C files, headers, playlists, cartridges, texts, app.json without
     its version, the icon, the cover and the files of the Portal window. Not test.c or the pictures. Not the SDK, its libc.c and app.ld, or
     the compiler: they are shared by every app, an old package keeps working without them, and an
     app that wants a change in them gets it with a higher version."""
@@ -111,6 +111,7 @@ def sources(folder, root):
     if any(b'"../common/picker.h"' in p.read_bytes() for p in files.values()):
         files["../common/picker.h"] = folder.parent / "common/picker.h"
     files.update((p.name, p) for p in folder.glob("*.m3u"))
+    files.update((p.name, p) for p in folder.glob("*.p8"))
     core = build.emulator_core(folder, root)
     if core:
         files.update((p.relative_to(root).as_posix(), p) for p in core.rglob("*.[ch]"))

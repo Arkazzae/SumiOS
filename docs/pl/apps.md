@@ -38,15 +38,19 @@ Naciśnij `Enter` na pierwszej pozycji listy i ponownie na ekranie tytułowym.
 
 - W Orbit Rush na NES-a sterujesz statkiem za pomocą strzałek. Przytrzymaj `X`, żeby włączyć tarczę. Złote kryształy ją ładują.
 - W grze Flux Flip na Game Boya klawiszem `X` zmieniasz kierunek grawitacji. Omijaj kolce i zbieraj diamenty.
+- W Glow Tide na PICO-8 steruj rybką strzałkami i zbieraj perły. Kiedy niebieski pasek się zapełni, naciśnij `Z` lub `X`, żeby odpędzić meduzy.
 
 | Emulator | Folder na karcie microSD | Plik |
 | --- | --- | --- |
 | [Game Boy](../../apps/gameboy/README.md) | `/gb` | `.gb` |
 | [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
+| [PICO-8](../../apps/p8/README.md) | `/p8` | `.p8`, `.p8.png` |
 
 Skopiuj własne rozpakowane pliki do folderu odpowiedniej konsoli. Strzałkami wybierz grę i naciśnij `Enter`, żeby ją uruchomić. Zostaw kartę w urządzeniu do wyjścia z gry.
 
-W grze strzałki działają jak krzyżak. `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku `.gb` lub `.nes`.
+W grze strzałki działają jak krzyżak. Na Game Boyu i NES-ie `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. Na PICO-8 klawisz `Z` odpowiada przyciskowi O, a `X` i `Enter` przyciskowi X. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku gry.
+
+Emulator PICO-8 uruchamia małe gry do 160 KiB, które mieszczą się w jednym pliku. Obsługuje część funkcji Lua z PICO-8. [Lista ograniczeń](../../components/p8/README.md) jest po angielsku.
 
 NES obsługuje też gry NES 2.0 i kartridże MMC3 (mapper 4). Przy grach powyżej 160 KiB emulator doczytuje dane z karty w trakcie rozgrywki.
 

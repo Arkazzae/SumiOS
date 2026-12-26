@@ -1,0 +1,445 @@
+/* PICO-8. The file list and the machine take turns using the large app block. */
+#include "../common/ui.h"
+#include "machine.h"
+
+enum { CARD = 0x222222, DIM = 0xbbbbbb, MUTED = 0x555555, ACCENT = 0x6fe2ff };
+enum { ROWS = 3, LIMIT = 513, RETRY_US = 2000000 };
+enum { LIST, LOADING, PLAY, PAUSED, SAVING, ERROR_SCREEN, SAVE_FAILED };
+enum { RESUME, SOUND, LEAVE };
+
+typedef struct {
+    char name[OS_NAME_MAX + 1];
+    uint32_t size;
+} game_t;
+
+typedef struct {
+    machine_t machine;
+    game_t *games;
+    os_folder_t *folder;
+    int count, selected, screen, option;
+    char name[OS_NAME_MAX + 1];
+    const char *error;
+    bool clipped, started, border, muted, no_audio;
+    uint8_t held, tapped;
+    int64_t next, retry_sound;
+} app_t;
+_Static_assert(sizeof(app_t) <= OS_STATE_MAX, "state beside the block");
+_Static_assert(LIMIT * sizeof(game_t) <= OS_BLOCK_MAX, "file list fits the block");
+
+static int compare(const void *left, const void *right)
+{
+    const char *a = ((const game_t *)left)->name, *b = ((const game_t *)right)->name;
+    const char *end_a = a + strlen(a), *end_b = b + strlen(b);
+    while (a < end_a && b < end_b) {
+        uint32_t x = folded(gfx_utf8(&a, end_a)), y = folded(gfx_utf8(&b, end_b));
+        if (x != y)
+            return x > y ? 1 : -1;
+    }
+    return (a < end_a) - (b < end_b);
+}
+
+static bool game_name(const char *name)
+{
+    size_t n = strlen(name);
+    if (n > 7 && name[n - 4] == '.' && lower(name[n - 3]) == 'p' && lower(name[n - 2]) == 'n' &&
+        lower(name[n - 1]) == 'g')
+        n -= 4;
+    return n > 3 && name[0] != '.' && name[n - 3] == '.' && lower(name[n - 2]) == 'p' &&
+           name[n - 1] == '8';
+}
+
+static const char *read_error(os_error_t e)
+{
+    return e == OS_NO_CARD ? T(NO_CARD) : e == OS_NOT_FOUND || e == OS_OK ? NULL : T(READ_FAILED);
+}
+
+static void browse(app_t *a)
+{
+    p8_close(&a->machine);
+    a->screen = LIST;
+    a->selected = 0;
+    a->count = 1;
+    strcpy(a->games[0].name, P8_BUILTIN);
+    a->games[0].size = 0;
+    a->started = a->clipped = false;
+    a->folder = os_folder_open("/p8");
+    a->error = a->folder ? NULL : read_error(os_error());
+}
+
+static void scan(app_t *a)
+{
+    for (int i = 0;; i++) {
+        if (i == 32)
+            return;
+        os_entry_t e;
+        if (!os_folder_next(a->folder, &e)) {
+            a->error = read_error(os_error());
+            break;
+        }
+        if (e.folder || !game_name(e.name))
+            continue;
+        if (a->count == LIMIT) {
+            a->clipped = true;
+            break;
+        }
+        game_t *game = &a->games[a->count++];
+        strcpy(game->name, e.name);
+        game->size = e.size;
+    }
+    os_folder_close(a->folder);
+    a->folder = NULL;
+    if (a->error)
+        a->count = 1;
+    qsort(a->games + 1, a->count - 1, sizeof(game_t), compare);
+    for (int i = 0; i < a->count; i++)
+        if (!strcmp(a->name, a->games[i].name))
+            a->selected = i;
+}
+
+static void open_app(void *app, int64_t now)
+{
+    app_t *a = app;
+    (void)now;
+    a->games = os_memory(NULL);
+    os_load("last", a->name, OS_NAME_MAX);
+    uint8_t muted = 0;
+    os_load("muted", &muted, 1);
+    a->muted = muted != 0;
+    browse(a);
+}
+
+static void close_app(void *app)
+{
+    app_t *a = app;
+    if (a->folder)
+        os_folder_close(a->folder);
+    machine_t *m = &a->machine;
+    p8_sound(m, false);
+
+    bool playing = a->screen == PLAY || a->screen == PAUSED || a->screen == SAVE_FAILED;
+    if (playing || a->screen == SAVING)
+        p8_save(m);
+    p8_close(m);
+}
+
+static void play(app_t *a, int64_t now)
+{
+    p8_sound(&a->machine, !a->muted);
+    a->no_audio = !a->muted && !a->machine.sound;
+    a->retry_sound = now + 1000000;
+    a->held = a->tapped = 0;
+    a->border = true;
+    a->screen = PLAY;
+    a->next = now;
+}
+
+static void save_and_leave(app_t *a)
+{
+    if (!a->machine.rom || !a->machine.p->dirty) {
+        browse(a);
+        return;
+    }
+    a->screen = SAVING;
+    a->started = false;
+    a->option = 0;
+}
+
+static uint8_t button(unsigned code)
+{
+    switch (lower((int)code)) {
+    case OS_KEY_UP:
+        return P8_UP;
+    case OS_KEY_DOWN:
+        return P8_DOWN;
+    case OS_KEY_LEFT:
+        return P8_LEFT;
+    case OS_KEY_RIGHT:
+        return P8_RIGHT;
+    case OS_KEY_ENTER:
+        return 64;
+    case 'x':
+        return P8_X;
+    case 'z':
+        return P8_O;
+    default:
+        return 0;
+    }
+}
+
+static bool key(void *app, const os_key_t *k, int64_t now)
+{
+    app_t *a = app;
+    unsigned c = k->code;
+    bool press = k->kind == OS_PRESS;
+    int by = arrow(c);
+    if (a->screen == PLAY) {
+        if (press && c == OS_KEY_ESC) {
+            p8_sound(&a->machine, false);
+            a->screen = PAUSED;
+            a->option = RESUME;
+        } else {
+            uint8_t b = button(c);
+            if (press) {
+                a->held |= b;
+                a->tapped |= b; /* Press and release may both arrive before the next frame. */
+            } else if (k->kind == OS_RELEASE)
+                a->held &= ~b;
+        }
+        return true;
+    }
+    if (k->kind == OS_RELEASE)
+        return true;
+    switch (a->screen) {
+    case LIST:
+        if (c == OS_KEY_ESC)
+            return false;
+        /* The built-in cartridge is ready even while a long directory is scanned. */
+        if (a->folder) {
+            if (!press || c != OS_KEY_ENTER)
+                return true;
+            os_folder_close(a->folder);
+            a->folder = NULL;
+        }
+        if (press && c == OS_KEY_TAB)
+            browse(a);
+        else if (by) {
+            int move = c == OS_KEY_LEFT || c == OS_KEY_RIGHT ? ROWS : 1;
+            int to = a->selected + by * move;
+            a->selected = to < 0 ? 0 : to >= a->count ? a->count - 1 : to;
+        } else if (press && c == OS_KEY_ENTER) {
+            strcpy(a->name, a->games[a->selected].name);
+            a->screen = LOADING;
+            a->started = false;
+        }
+        break;
+    case PAUSED:
+        if (by)
+            a->option = step(a->option, by, 3);
+        if (!press)
+            break;
+        if (c == OS_KEY_ESC || (c == OS_KEY_ENTER && a->option == RESUME))
+            play(a, now);
+        else if (c == OS_KEY_ENTER && a->option == SOUND && !a->no_audio) {
+            uint8_t muted = a->muted = !a->muted;
+            os_save("muted", &muted, 1);
+        } else if (c == OS_KEY_ENTER && a->option == LEAVE)
+            save_and_leave(a);
+        break;
+    case SAVE_FAILED:
+        if (by)
+            a->option = step(a->option, by, 2);
+        if (press && c == OS_KEY_ENTER) {
+            if (a->option)
+                browse(a);
+            else
+                save_and_leave(a);
+        }
+        break;
+    case ERROR_SCREEN:
+    case LOADING:
+        if (press && (c == OS_KEY_ESC || (c == OS_KEY_ENTER && a->screen == ERROR_SCREEN)))
+            browse(a);
+        break;
+    }
+    return true;
+}
+
+static void card(gfx_surface_t *s, int y, bool focus)
+{
+    if (focus)
+        box(s, 4, y - 1, 232, 32, 9, WHITE);
+    else
+        box(s, 8, y, 224, 30, 9, CARD);
+}
+
+static void cartridge(gfx_surface_t *s, int x, int y, unsigned col, unsigned bg)
+{
+    box(s, x, y, 16, 17, 2, col);
+    fill(s, x + 3, y + 2, 8, 8, bg);
+    fill(s, x + 12, y, 1, 10, bg);
+    fill(s, x + 3, y + 13, 10, 4, bg);
+}
+
+static void title(gfx_surface_t *s, const char *name, int x, int y, int space, unsigned col)
+{
+    char text[OS_NAME_MAX + 1];
+    strcpy(text, name);
+    if (strcmp(name, P8_BUILTIN))
+        *strrchr(text, '.') = 0;
+    fit(x, y, text, RowB, col, space);
+}
+
+static void games(app_t *a, gfx_surface_t *s)
+{
+    clear(s, 0);
+    L(12, 21, "PICO-8", Title, WHITE);
+    char info[32];
+    int count = a->folder ? 1 : a->count;
+    if (count == 1)
+        R(228, 20, "/p8", SmallB, ACCENT);
+    else {
+        snprintf(info, sizeof info, "%d / %d%s", a->selected + 1, count, a->clipped ? "+" : "");
+        R(228, 20, info, CaptionB, DIM);
+    }
+    int top = first_row(a->selected, count, ROWS);
+    for (int i = top; i < top + ROWS && i < count; i++) {
+        const game_t *g = &a->games[i];
+        bool focus = i == a->selected;
+        int y = 31 + 35 * (i - top);
+        card(s, y, focus);
+        cartridge(s, 16, y + 6, focus ? 0x0b5981 : ACCENT, focus ? WHITE : CARD);
+        if (i == 0) {
+            L(40, y + 20, P8_BUILTIN, RowB, focus ? 0 : WHITE);
+            R(222, y + 19, T(BUILTIN), CaptionB, focus ? 0x0b5981 : ACCENT);
+        } else {
+            snprintf(info, sizeof info, "%u KB", (unsigned)(g->size / 1024 + !!(g->size % 1024)));
+            title(s, g->name, 40, y + 20, 176 - width(info, Caption), focus ? 0 : WHITE);
+            R(222, y + 19, info, Caption, focus ? MUTED : DIM);
+        }
+    }
+    if (a->folder)
+        C(120, 99, T(READING), Row, DIM);
+    else if (count == 1) {
+        C(120, 83, a->error ? a->error : T(EMPTY), SmallB, WHITE);
+        C(120, 101, T(PUT_GAMES), Caption, DIM);
+        box(s, 57, 108, 126, 23, 8, CARD);
+        C(120, 124, T(REFRESH), CaptionB, WHITE);
+    }
+}
+
+static void menu(app_t *a, gfx_surface_t *s)
+{
+    clear(s, 0);
+    bool failed = a->screen == SAVE_FAILED;
+    if (failed)
+        C(120, 32, a->error ? a->error : T(SAVE_FAILED), RowB, WHITE);
+    else {
+        title(s, a->name, 12, 21, 148, WHITE);
+        R(228, 20, T(PAUSED), CaptionB, ACCENT);
+    }
+    const char *options[] = {T(RESUME), T(SOUND),
+                             a->machine.rom && a->machine.p->dirty ? T(SAVE_LEAVE) : T(LEAVE)};
+    for (int i = 0; i < (failed ? 2 : 3); i++) {
+        int y = (failed ? 50 : 31) + i * 35;
+        bool focus = i == a->option;
+        card(s, y, focus);
+        const char *word = failed ? i ? T(DISCARD) : T(RETRY) : options[i];
+        L(18, y + 20, word, RowB, focus ? 0 : WHITE);
+        if (!failed && i == SOUND) {
+            const char *status = a->no_audio ? T(UNAVAILABLE) : a->muted ? T(OFF) : T(ON);
+            R(222, y + 19, status, Small, focus ? MUTED : DIM);
+        }
+    }
+}
+
+/* Keep the 128 x 128 picture at its native resolution. */
+static void border(gfx_surface_t *s)
+{
+    clear(s, 0);
+    for (int i = 0; i < 2; i++) {
+        int y = 36 + i * 56;
+        unsigned col = i ? 0x6fe2ff : 0xff77a8;
+        circle(s, 28, y, 12, CARD);
+        C(28, y + 5, i ? "X" : "Z", SmallB, WHITE);
+        if (!i)
+            ring(s, 28, y + 23, 5, 2, col);
+        else {
+            line(s, 24, y + 19, 32, y + 27, 2, col);
+            line(s, 32, y + 19, 24, y + 27, 2, col);
+        }
+    }
+    box(s, 195, 53, 34, 21, 6, CARD);
+    C(212, 68, "Esc", CaptionB, WHITE);
+    C(212, 90, T(PAUSE), Caption, ACCENT);
+}
+
+static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    app_t *a = app;
+    machine_t *m = &a->machine;
+    if (a->screen == LIST) {
+        if (a->folder)
+            scan(a);
+        else if (a->count == 1 && now >= a->next) {
+            browse(a);
+            if (a->folder)
+                scan(a);
+        }
+        games(a, s);
+        a->next = now + RETRY_US;
+        return a->folder ? now : a->count > 1 ? OS_NEVER : a->next;
+    }
+    if (a->screen == LOADING || a->screen == SAVING) {
+        bool loading = a->screen == LOADING;
+        if (!a->started) {
+            message(s, 0, WHITE, loading ? T(LOADING) : T(SAVING), NULL);
+            a->started = true;
+            return now;
+        }
+        if (!loading) {
+            if (p8_save(m))
+                browse(a);
+            else
+                a->screen = SAVE_FAILED;
+            return now;
+        }
+        if ((!m->p && !p8_open(m, a->name)) || !p8_read(m)) {
+            a->error = m->error;
+            p8_close(m);
+            a->screen = ERROR_SCREEN;
+            return now;
+        }
+        if (m->offset < m->size)
+            return now;
+        os_save("last", a->name, strlen(a->name) + 1);
+        play(a, now);
+    }
+    if (a->screen == PLAY) {
+        if (a->border) {
+            border(s);
+            a->border = false;
+        }
+        if (!a->muted && !m->sound && now >= a->retry_sound) {
+            p8_sound(m, true);
+            a->no_audio = !m->sound;
+            a->retry_sound = now + 1000000;
+        }
+        /* Count a quick tap even if it ended before the next 30 Hz tick.
+         * Enter aliases X, but releasing either must not release the other. */
+        bool changed = false;
+        for (int i = 0; i < 2 && now >= a->next; i++) {
+            uint8_t buttons = a->held | a->tapped;
+            if (buttons & 64)
+                buttons |= P8_X;
+            if (!p8_tick(m, buttons & 63)) {
+                a->error = m->error;
+                p8_close(m);
+                a->screen = ERROR_SCREEN;
+                return now;
+            }
+            changed = true;
+            a->tapped = 0;
+            a->next += 1000000 / m->p->fps;
+        }
+        if (changed)
+            p8_present(m, s);
+        if (m->p->stopped)
+            return OS_NEVER;
+        if (now >= a->next)
+            a->next = now + 1000000 / m->p->fps;
+        return a->next;
+    }
+    if (a->screen == ERROR_SCREEN && a->error == m->why) {
+        clear(s, 0);
+        C(120, 47, T(UNSUPPORTED), Medium, WHITE);
+        C(120, 69, m->why, SmallB, ACCENT);
+        C(120, 98, T(BACK), Small, DIM);
+    } else if (a->screen == ERROR_SCREEN)
+        message(s, 0, WHITE, a->error, T(BACK));
+    else
+        menu(a, s);
+    return OS_NEVER;
+}
+
+const os_app_t app_p8 = {
+    SUMIOS_API, OS_LARGE(sizeof(app_t), OS_BLOCK_MAX), open_app, close_app, key, draw};

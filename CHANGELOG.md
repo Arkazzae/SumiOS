@@ -11,9 +11,10 @@ SumiOS speaks Russian.
 - New installations start with six apps. Install the rest through the Store on microSD or in flash.
 - Pedometer can keep counting with the screen off. Flashcards, Map, Video and Wikipedia work offline. See [apps and the card](docs/owner/apps.md) for file formats.
 
-- Emulators has its own tile and cover browser. Open [Game Boy](apps/gameboy) or [NES](apps/nes) to play your own cartridge files from a microSD card. Use `/gb` for `.gb` and `/nes` for `.nes`. Native games stay in Games.
+- Emulators has its own tile and cover browser. Open [Game Boy](apps/gameboy), [NES](apps/nes) or [PICO-8](apps/p8) to play your own cartridges from a microSD card. Use `/gb` for `.gb`, `/nes` for `.nes` and `/p8` for `.p8` and `.p8.png`. Native games stay in Games.
 - NES reads NES 2.0 files and plays larger MMC3 games from microSD.
-- Two [original games](games) are built in. Steer through an asteroid field in Orbit Rush on NES or reverse gravity in Flux Flip on Game Boy. Both work without a card.
+- PICO-8 plays small cartridges up to 160 KiB that use a [subset of PICO-8 Lua](components/p8).
+- Three [original games](games) work without a card. Collect pearls in Glow Tide on PICO-8, dodge asteroids in Orbit Rush on NES or reverse gravity in Flux Flip on Game Boy.
 - Russian in the system, the apps and the USB Portal under Settings → Language. Thanks to [silentst0rm](https://github.com/silentst0rm) for the first Russian translation.
 - A second keyboard layout for it, ЙЦУКЕН. `Alt` + `Shift` changes between the two, and `Fn` with the key in the top left corner types ё. Shortcuts stay where they were.
 - Search, Files, Calendar, Weather and Terminal understand Cyrillic: small and capital letters are the same, and so are е and ё.

@@ -1444,6 +1444,17 @@ $(BUILD)/test_direct: tests/test_direct.c $(DIRECT) components/update/src/json.c
 $(BUILD)/app_nes: $(wildcard components/nes/src/*.[ch] components/nes/include/nes/*.h)
 $(BUILD)/app_nes: CFLAGS += -Icomponents/nes/include
 
+$(BUILD)/app_p8: $(wildcard components/p8/src/*.[ch] components/p8/include/p8/*.h) $(TEXT)/apps/p8/text/glow.p8.inc
+$(BUILD)/app_p8: $(BUILD)/p8_carts.h
+$(BUILD)/app_p8: CFLAGS += -Icomponents/p8/include -I$(BUILD)
+$(BUILD)/p8_carts.h: tests/p8_carts.py
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< > $@.tmp && mv $@.tmp $@
+
+$(TEXT)/apps/p8/text/glow.p8.inc: apps/p8/glow.p8 tools/apps/embed.py
+	@mkdir -p $(@D)
+	$(PYTHON) -BS tools/apps/embed.py $< $@
+
 GB := $(wildcard components/gb/src/*.c)
 $(BUILD)/test_gb $(BUILD)/app_gameboy: $(GB) components/gb/src/gb_internal.h components/gb/include/gb/gb.h
 $(BUILD)/test_gb $(BUILD)/app_gameboy: CFLAGS += -Icomponents/gb/include

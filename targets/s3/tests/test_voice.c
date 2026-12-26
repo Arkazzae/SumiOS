@@ -713,6 +713,7 @@ int main(void)
     busy_frames("recorder", true, false);
     busy_frames("gameboy", false, true);
     busy_frames("nes", false, true);
+    busy_frames("p8", false, true);
     notes();
     music(false);
     music(true);

@@ -68,7 +68,7 @@ enum {
     LARGE_SELECT_MS = 10000,
 };
 
-/* ---- A card with three tracks and two small emulator test programs -------- */
+/* ---- A card with three tracks and three small emulator test programs -------- */
 
 enum { FAT_SECTORS = 64, ROOT_LBA = 1 + 2 * FAT_SECTORS, DATA_LBA = ROOT_LBA + 32 };
 
@@ -87,10 +87,12 @@ static void entry(uint8_t *p, const char *name, unsigned attribute, unsigned clu
     put(p + 26, cluster, 2);
 }
 
-/* FAT16 without a partition table. Directories MUSIC, GB and NES are clusters 2, 3 and 68. */
+/* FAT16 without a partition table. MUSIC, GB, NES and P8 use clusters 2, 3, 68 and 102. */
 bool __wrap_model_sector(uint32_t lba, uint8_t out[512]);
 bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
 {
+    static const char cart[] = "pico-8 cartridge // http://www.pico-8.com\nversion 42\n"
+                               "__lua__\nfunction _draw() cls(12) end\n";
     memset(out, 0, 512);
     if (!lba) {
         out[0] = 0xeb;
@@ -110,10 +112,12 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
         put(out + 68 * 2, 0xffff, 2);
         for (int i = 69; i <= 101; ++i)
             put(out + i * 2, i == 101 ? 0xffff : i + 1, 2);
+        put(out + 102 * 2, 0xffffffff, 4);
     } else if (lba == ROOT_LBA) {
         entry(out, "MUSIC      ", 16, 2);
         entry(out + 32, "GB         ", 16, 3);
         entry(out + 64, "NES        ", 16, 68);
+        entry(out + 96, "P8         ", 16, 102);
     } else if (lba == DATA_LBA) {
         entry(out, ".          ", 16, 2);
         entry(out + 32, "..         ", 16, 0);
@@ -146,6 +150,13 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
             0x4c, 0x14, 0x80,
         };
         memcpy(out, test, sizeof test);
+    } else if (lba == DATA_LBA + 100) {
+        entry(out, ".          ", 16, 102);
+        entry(out + 32, "..         ", 16, 0);
+        entry(out + 64, "PANEL   P8 ", 32, 103);
+        put(out + 64 + 28, sizeof cart - 1, 4);
+    } else if (lba == DATA_LBA + 101) {
+        memcpy(out, cart, sizeof cart - 1);
     } else if (lba == DATA_LBA + 99) {
         put(out + 12, 0x8000, 2); /* Reset vector in the last sixteen bytes. */
     }
@@ -593,7 +604,7 @@ static uint32_t *gap(void)
 enum {
     SETTLE, BASE, BASE_NEWS, MUSIC, MUSIC_WAIT, PREPARE, TAKE, REDRAW, HELD_PREPARE, HELD_TAKE,
     MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS,
-    LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED, GAMEBOY, NES, DONE,
+    LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED, GAMEBOY, NES, P8, DONE,
 };
 enum { PLAIN, NEWS, LEASES, CONNECTION, PAUSED, BUSY };
 
@@ -885,11 +896,12 @@ static uint32_t display_sum(void)
 /* Start the built-in game, then load a program from the virtual card without
  * closing the emulator. Each program paints a different colour. Check the
  * viewport and PCM queue, then let the next console take the same arena. */
-static int console(bool nes)
+static int console(int kind)
 {
-    int k = s3_apps_find(nes ? "nes" : "gameboy");
+    bool nes = kind == NES, p8 = kind == P8;
+    int k = s3_apps_find(p8 ? "p8" : nes ? "nes" : "gameboy");
     if (k < 0)
-        return fail("console-missing", nes);
+        return fail("console-missing", kind);
     int64_t now = now_us();
     int r = s3_app_waiting() ? s3_app_opening(now) : s3_app_open(k, now);
     if (r == S3_APPS_WAIT)
@@ -901,17 +913,17 @@ static int console(bool nes)
     for (int i = 0; i < 4; ++i)
         s3_app_draw(&surface, now += 17000, NULL);
     if (!s3_app_key(OS_KEY_ENTER, now))
-        return fail("builtin-enter", nes);
+        return fail("builtin-enter", kind);
     for (int i = 0; i < 12; ++i)
         s3_app_draw(&surface, now += 17000, NULL);
     uint32_t title = display_sum();
     if (!s3_pcm_queued() || !s3_app_key(OS_KEY_ENTER, now))
-        return fail("builtin-start", nes);
+        return fail("builtin-start", kind);
     for (int i = 0; i < 8; ++i)
         s3_app_draw(&surface, now += 17000, NULL);
     if (display_sum() == title || !s3_app_key(OS_KEY_ESC, now) || s3_pcm_active() ||
         !s3_app_key(OS_KEY_UP, now) || !s3_app_key(OS_KEY_ENTER, now))
-        return fail("builtin-play", nes);
+        return fail("builtin-play", kind);
     for (int i = 0; i < 4; ++i)
         s3_app_draw(&surface, now += 17000, NULL);
     if (!s3_app_key(OS_KEY_DOWN, now) || !s3_app_key(OS_KEY_ENTER, now))
@@ -923,9 +935,9 @@ static int console(bool nes)
     /* Allow the program two more frames to initialise its display. */
     for (int i = 0; i < 2; ++i)
         s3_app_draw(&surface, now += 17000, NULL);
-    int border = nes ? 30 : 45;
-    uint16_t colour = nes ? 0xd986 : gfx_rgb(0x13, 0x2e, 0x32);
-    for (int y = 0; y < GFX_H; ++y)
+    int border = p8 ? 56 : nes ? 30 : 45;
+    uint16_t colour = p8 ? gfx_rgb(0x29, 0xad, 0xff) : nes ? 0xd986 : gfx_rgb(0x13, 0x2e, 0x32);
+    for (int y = p8 ? 3 : 0; y < (p8 ? 131 : GFX_H); ++y)
         for (int x = border; x < GFX_W - border; ++x)
             if (pixels[y * GFX_W + x] != colour)
                 return fail("console-video", y * GFX_W + x);
@@ -934,8 +946,8 @@ static int console(bool nes)
     s3_app_close();
     if (s3_arena_state() || *s3_app_id())
         return fail("console-close", 0);
-    emit(nes ? "@arena-nes\n" : "@arena-gameboy\n");
-    go(nes ? DONE : NES);
+    emit(p8 ? "@arena-p8\n" : nes ? "@arena-nes\n" : "@arena-gameboy\n");
+    go(kind + 1);
     return 0;
 }
 
@@ -1172,9 +1184,11 @@ static int session(void)
     case LARGE_CLOSED:
         return large();
     case GAMEBOY:
-        return console(false);
+        return console(GAMEBOY);
     case NES:
-        return console(true);
+        return console(NES);
+    case P8:
+        return console(P8);
     case DONE:
         report();
         emit("@arena-ok\n");

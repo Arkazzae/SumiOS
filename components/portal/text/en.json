@@ -509,6 +509,7 @@
   "shopSummary_nes": "Play Orbit Rush right away or load your own NES .nes files from /nes on the card",
   "shopSummary_news": "Read RSS and Atom feeds offline",
   "shopSummary_notes": "Notes and lists to tick off, saved as plain text files",
+  "shopSummary_p8": "Play Glow Tide or open small PICO-8 cartridges from /p8 on the card",
   "shopSummary_paint": "Draw with the arrows, keep every picture as a BMP",
   "shopSummary_passwords": "Unlock an encrypted vault and read one-time codes",
   "shopSummary_pedometer": "Count steps and estimate distance, optionally in the background",

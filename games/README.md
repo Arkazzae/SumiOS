@@ -1,15 +1,18 @@
 # Pocket games
 
-Two original cartridges for the SumiOS emulators. Both start from the first row without a card.
+Three original cartridges for the SumiOS emulators. All three start from the first row without a card.
 Press `Enter` on a title screen or after a round to play. The best score lasts until you close
 the cartridge.
 
-| [Orbit Rush](../apps/nes) | [Flux Flip](../apps/gameboy) |
-| --- | --- |
-| ![Orbit Rush](../apps/nes/pictures/orbit-play.png) | ![Flux Flip](../apps/gameboy/pictures/flux-flip.png) |
-| Steer with the arrows. Hold `X` to shield the ship. Gold crystals restore energy and earn five points. Break a rock with the shield for one point. | Tap `X` to switch between the floor and the ceiling. Each gate earns one point. A diamond adds two. The pace picks up after 8 and 24 gates. |
+| [Orbit Rush](../apps/nes) | [Flux Flip](../apps/gameboy) | [Glow Tide](../apps/p8) |
+| --- | --- | --- |
+| ![Orbit Rush](../apps/nes/pictures/orbit-play.png) | ![Flux Flip](../apps/gameboy/pictures/flux-flip.png) | ![Glow Tide](../apps/p8/pictures/glow-pulse.png) |
+| Steer with the arrows. Hold `X` to shield the ship. Gold crystals restore energy and earn five points. Break a rock with the shield for one point. | Tap `X` to switch between the floor and the ceiling. Each gate earns one point. A diamond adds two. The pace picks up after 8 and 24 gates. | Steer with the arrows. Collect pearls and press `Z` or `X` when the blue bar fills to clear nearby jellyfish. Three hits end the dive. |
 
 ## Building the cartridges
+
+The P8 app embeds the playable [Glow Tide cartridge](../apps/p8/glow.p8) directly
+during the build. The steps below rebuild Orbit Rush and Flux Flip.
 
 Run `python3 games/build.py` with cc65 and RGBDS on the path. It uses `ca65`, `ld65`,
 `rgbasm` and `rgblink`. The tiles, type and screen maps are drawn by the script.

@@ -17,6 +17,7 @@ nami
 nes
 news
 notes
+p8
 paint
 passwords
 qr

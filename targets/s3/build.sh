@@ -74,6 +74,7 @@ if [ "$#" -eq 1 ]; then
         case "$id" in
             gameboy) core=../../components/gb ;;
             nes) core=../../components/nes ;;
+            p8) core=../../components/p8 ;;
         esac
         for src in "../../apps/$id"/*.c "$pkg/text.c" ${core:+"$core"/src/*.c}; do
             if [ "${src##*/}" = test.c ]; then continue; fi
