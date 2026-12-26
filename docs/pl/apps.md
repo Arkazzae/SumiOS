@@ -21,10 +21,13 @@ Książki w formacie EPUB i TXT skopiuj do folderu `/books`. Czytnik najpierw sp
 
 ## Emulatory
 
-Natywne gry znajdziesz w **Grach**. W **Emulatorach** wybierz okładkę konsoli i naciśnij **Enter**.
-Dla **Game Boya** skopiuj własne, rozpakowane pliki `.gb` do folderu `/gb` na karcie. Strzałkami wybierasz grę, a **Enter** ją uruchamia. Zostaw kartę w urządzeniu do wyjścia z gry.
+Natywne gry znajdziesz pod kafelkiem **Gry**. Otwórz **Emulatory**, wybierz okładkę konsoli i naciśnij `Enter`.
 
-W grze strzałki działają jak krzyżak. **X** to A, **Z** to B, **Enter** to Start, a **Tab** to Select. **Esc** otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku `.gb`.
+<img src="../../tests/screens/emulators-gameboy-pl.png" width="240" alt="Game Boy na liście emulatorów">
+
+Żeby uruchomić grę na [Game Boyu](../../apps/gameboy/README.md), skopiuj własne rozpakowane pliki `.gb` do folderu `/gb` na karcie microSD. Strzałkami wybierasz grę, a `Enter` ją uruchamia. Zostaw kartę w urządzeniu do wyjścia z gry.
+
+W grze strzałki działają jak krzyżak. `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku `.gb`.
 
 Podczas emulacji muzyka w tle i sieć są wyłączone. Gry wymagające Game Boy Color nie działają.
 

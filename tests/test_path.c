@@ -218,7 +218,7 @@ static void all_icons_match_a_fine_reference(void)
         }
     }
     closedir(dir);
-    CHECK_EQ(files, 35);
+    CHECK_EQ(files, 36);
     printf("icons: mean %.2f/255 over touched pixels, worst %.0f/255, %.0f/255 where contours "
            "overlap\n",
            mean / count, worst, overlap);

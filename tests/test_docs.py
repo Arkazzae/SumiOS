@@ -618,13 +618,14 @@ NUMBERS = [
 
 
 def screen_texts(language):
-    """What the system and the Portal show in a language."""
+    """Texts quoted from the system, the Portal and the Game Boy pause menu."""
     def strings(value):
         if isinstance(value, dict):
             value = list(value.values())
         return [s for v in value for s in strings(v)] if isinstance(value, list) else [value]
 
-    return [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text")
+    return [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text",
+                            "apps/gameboy/text")
             for s in strings(json.loads((ROOT / folder / f"{language}.json").read_text(encoding="utf-8")))]
 
 
