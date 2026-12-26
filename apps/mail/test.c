@@ -9,6 +9,10 @@ static void press(unsigned code)
 int main(void)
 {
     stage_language("pl");
+    stage_reply(NULL, OS_OFFLINE);
+    stage_open(&app_mail);
+    CHECK(stage_picture("offline"));
+    stage_close();
     stage_reply_text("Ola Mazur\tOkładki do Nami\t10:42\tu\tola@example.org\t41:2\nMichał "
                      "Nowak\tJutro w pracowni\t9:18\tu*\tm@example.org\t41:1\nStudio "
                      "Północ\tZdjęcia z Gdyni\twczoraj\t\ts@example.org\t41:0");

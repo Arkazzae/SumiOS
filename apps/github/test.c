@@ -9,6 +9,10 @@ static void press(unsigned code)
 int main(void)
 {
     stage_language("pl");
+    stage_reply(NULL, OS_OFFLINE);
+    stage_open(&app_github);
+    CHECK(stage_picture("offline"));
+    stage_close();
     stage_reply_text("Arkazzae/SumiOS\ti\tOkładki w Nami\t#42\t42\t@ola\t12 min "
                      "temu\nArkazzae/SumiOS\tp\tWidok albumu\t#43\t43\t@ola\t4 min "
                      "temu\nArkazzae/SumiOS\tx\tTesty firmware\tmain\t123\t@ola\t5 min temu");

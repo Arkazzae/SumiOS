@@ -262,19 +262,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "api": 4,
-          "size": 9236,
-          "sha256": "6df9b40b913e9f9990b8d6cc6229027618afcc2894e6ac81f5067969f70fc563",
-          "file": "store/github/1.1.0.app",
+          "size": 9292,
+          "sha256": "3a781d164b96be34ac092d5cccde36d28063f07467aea31a4eda4cdad73d6f84",
+          "file": "store/github/1.1.1.app",
           "icon": [
             "QT0kwSckJzqBJ7zBJ9I90odT0lOlPaU9UFBQUIx9jMGkjKRlg6RQuFC4ZcG4oH2gg2egZ9LC0sHa0tq6gdo6wdokwyRBNjuDVjtWUzZTQZ47g747vlOeUwA="
           ],
-          "sources": "72b8d919fe460282d9cc619ecba8252a9144827549a765bcb1efe5ad8b049882",
+          "sources": "ea87360986e0b8e53598e2cd441bf200d2b026a7ccc230a0f310093e2f742a36",
           "portal": {
-            "file": "store/github/1.1.0.portal",
-            "size": 12429,
-            "sha256": "dc98f1b6eea8d1e170b810d4b49da449735c7800e057e4630f96c2082f0b770c"
+            "file": "store/github/1.1.1.portal",
+            "size": 12422,
+            "sha256": "022d93014ab5bbcac6b2a9e705e78d3ac3038848158f095d57efcb6a458e510e"
           }
         }
       ]
@@ -347,19 +347,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "api": 4,
-          "size": 12828,
-          "sha256": "bbd01f5bfda6372affaf027d370307ea1ef1c0c4298bc106b0db283d92349a54",
-          "file": "store/mail/1.1.0.app",
+          "size": 12960,
+          "sha256": "6bd848e21b68668219daa6f0a506816f6054b65447ab9e697d9dfd8adc91c425",
+          "file": "store/mail/1.1.1.app",
           "icon": [
             "QQ5EwQ4sJiyB2izB8izyRIHyvMHy1NrUgSbUwQ7UDrxBHEWFgJTkReRegK0cXgA="
           ],
-          "sources": "07ba0160258dfbb92e96b3e593d58a7fe7fc7ef646fd83033a4b81822c8460ce",
+          "sources": "4c7d024dd08e3ba311bafc0d8142ba7368f318db6e5264bea3a69364a0bfd8a1",
           "portal": {
-            "file": "store/mail/1.1.0.portal",
-            "size": 13333,
-            "sha256": "d42b143303779bbfdbda085b2f02397969a6a942aa5e98d50d441ea8bc7b8a7f"
+            "file": "store/mail/1.1.1.portal",
+            "size": 13330,
+            "sha256": "5d08b1720b0bb0c3d79fc81496419de58f7e6a153333377c6b55764516e91cb1"
           }
         }
       ]
@@ -460,19 +460,19 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "api": 4,
-          "size": 8488,
-          "sha256": "0a6216dc0b5bc1076b18776556cb760206cfcc937eb9b24aa67d5c9a49850225",
-          "file": "store/news/1.1.0.app",
+          "size": 8592,
+          "sha256": "29a70eced6686b49099e9fd7215de035384aca7c08c0f51a629150888cde5c30",
+          "file": "store/news/1.1.1.app",
           "icon": [
             "QRhKwhg2IC0pJT0lgcMlwtcl4C3oNuhKgei2wujK4NPX28PbgT3bwinbINMYyhi2QThjg8hjyEg4SEE4uIN1uHV9OH1BjZWDyJXIfY19QY26g8i6yKONowA="
           ],
-          "sources": "7a0732462e35d79559963a974c3c896e9e6e911660738a6feeaada7b6db93712",
+          "sources": "6f04edd0904f53d1a2f42db66394c69bcbc3e749a5c12710b1a1086e3feb2327",
           "portal": {
-            "file": "store/news/1.1.0.portal",
-            "size": 11197,
-            "sha256": "3b19155fd96bad741389a746c8e21f8be55994f20c41b5e55af962adbf2a2c90"
+            "file": "store/news/1.1.1.portal",
+            "size": 11196,
+            "sha256": "17b50aa4a590cd734df9cc78983d287b1dbfef4b54e7d8d661bb3926c53051e9"
           }
         }
       ]

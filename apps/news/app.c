@@ -1,5 +1,4 @@
 /* Cache complete editions so a failed refresh never drops today's articles. */
-#include "../common/service.h"
 #include "../common/list.h"
 
 enum { SOURCES, LIST, ARTICLE };
@@ -254,8 +253,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         finish(a, now);
     clear(s, Paper);
     if (!a->total)
-        message(s, Paper, WHITE, a->status ? reason(a->status) : T(EMPTY),
-                a->status == OS_PENDING ? "" : T(AGAIN));
+        list_status(s, T(NEWS), a->status);
     else if (a->screen == SOURCES)
         sources(a, s);
     else if (a->screen == LIST)

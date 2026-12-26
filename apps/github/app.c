@@ -1,5 +1,4 @@
 /* Repository inbox. A response never supplies an endpoint or a credential. */
-#include "../common/service.h"
 #include "../common/list.h"
 enum {
     GH = Paper,
@@ -138,8 +137,7 @@ static void badge(gfx_surface_t *s, char kind, int y, bool focus)
 static void inbox(hub_t *h, gfx_surface_t *s)
 {
     if (!h->count) {
-        message(s, GH, GHTxt, h->status ? reason(h->status) : T(EMPTY),
-                h->status == OS_PENDING ? "" : T(AGAIN));
+        list_status(s, "GitHub", h->status);
         return;
     }
     int right = 222 - R(228, 22, T(INBOX), CaptionB, GHMuted);

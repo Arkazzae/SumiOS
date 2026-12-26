@@ -5,7 +5,7 @@
     "pl": "GitHub",
     "ru": "GitHub"
   },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "summary": "Follow repository activity, read issues and review changes",
   "icon": "icon.svg",
   "portal": {

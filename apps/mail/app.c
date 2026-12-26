@@ -1,5 +1,4 @@
 /* Inbox and one local draft. Only an explicit confirmation can submit it. */
-#include "../common/service.h"
 #include "../common/list.h"
 #include <math.h>
 
@@ -251,8 +250,7 @@ static void star(gfx_surface_t *s, int x, int y)
 static void inbox(mail_t *a, gfx_surface_t *s)
 {
     if (!a->count) {
-        message(s, Paper, WHITE, a->status ? reason(a->status) : T(EMPTY),
-                a->status == OS_PENDING ? "" : T(AGAIN));
+        list_status(s, T(MAIL), a->status);
         return;
     }
     int start = first_row(a->selected, a->count, 3);
