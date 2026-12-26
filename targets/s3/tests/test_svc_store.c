@@ -278,7 +278,8 @@ static void device(bool card)
 static link_store_t show(uint32_t page, bool fetch)
 {
     svc_store_look(room, "pl", page, fetch);
-    CHECK_EQ(now_().state, LINK_STORE_CONNECTING);
+    int state = now_().state;
+    CHECK(state == LINK_STORE_CONNECTING || (!fetch && state == LINK_STORE_READING));
     drive(NULL);
     return now_();
 }
@@ -1253,6 +1254,84 @@ static void pages(void)
     CHECK(state_of("app-18") == LINK_APP_INSTALLED && state_of("app-00") == LINK_APP_INSTALLED);
 }
 
+/* A cache hit needs neither the network nor a write. Only an entire, parsed
+ * index may replace the old one. A new list still changes the offers. */
+static void cached_pages(void)
+{
+    static const char path[] = "/SumiOS/store.idx";
+    nothing();
+    device(true);
+    for (unsigned i = 0; i < 21; ++i) {
+        char id[16];
+        snprintf(id, sizeof id, "app-%02u", i);
+        simple(id, "1.0.0");
+    }
+    publish();
+    REQUIRE(look().total == 21);
+    os_entry_t entry;
+    REQUIRE(os_look(path, &entry) && entry.size > strlen(index_text));
+    s3_files_release();
+    unsigned before = shared->requests, writes = model.writes;
+    link_online = false;
+    link_store_t f = show(1, false);
+    REQUIRE(f.state == LINK_STORE_READY && f.count == 5 && offer("app-20"));
+    CHECK(show(0, false).count == 16 && offer("app-00"));
+    CHECK_EQ(shared->requests, before);
+    CHECK_EQ(model.writes, writes);
+    link_online = true;
+    all_closed();
+
+    /* Even a valid JSON prefix and a changed checksum force a fresh download. */
+    os_file_t *cache = os_open(path, OS_APPEND);
+    REQUIRE(cache && os_write(cache, " ", 1) && os_close(cache));
+    s3_files_release();
+    REQUIRE(show(1, false).count == 5 && offer("app-20"));
+    CHECK_EQ(shared->requests, before + 1);
+    CHECK(show(0, false).count == 16);
+    CHECK_EQ(shared->requests, before + 1);
+
+    /* A failed refresh must leave the entire old file. */
+    nothing();
+    simple("radio", "1.0.0");
+    publish();
+    index_at->cut = index_at->size / 2;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    os_entry_t old;
+    REQUIRE(os_look(path, &old) && old.size == entry.size);
+    s3_files_release();
+    all_closed();
+    index_at->cut = 0;
+    REQUIRE(look().total == 1 && offer("radio"));
+    CHECK(os_look(path, &entry) && entry.size < old.size);
+    s3_files_release();
+
+    /* Missing media while turning a page falls back to the source. */
+    model.disconnected = true;
+    before = shared->requests;
+    REQUIRE(show(0, false).count == 1 && !offer("radio")->card);
+    CHECK_EQ(shared->requests, before + 1);
+    model.disconnected = false;
+    volume_release();
+    REQUIRE(os_remove(path));
+    static const char mine[] = "another file with the same name";
+    cache = os_open(path, OS_WRITE);
+    REQUIRE(cache && os_write(cache, mine, sizeof mine) && os_close(cache));
+    s3_files_release();
+    REQUIRE(look().count == 1);
+    char bytes[sizeof mine];
+    cache = os_open(path, OS_READ);
+    REQUIRE(cache && os_read(cache, bytes, sizeof bytes) == sizeof bytes && os_close(cache));
+    CHECK(!memcmp(bytes, mine, sizeof bytes));
+    s3_files_release();
+
+    /* Failure to allocate space for a cache is not a store error. */
+    device(true);
+    fill_card(0);
+    REQUIRE(look().count == 1 && offer("radio"));
+    CHECK(!os_look(path, &entry));
+    all_closed();
+}
+
 #ifdef S3_STORE_DEV
 /* Real signed files served over local TLS. No firmware package table. */
 #define REF_PATH "/repos/Arkazzae/SumiOS/git/ref/heads/dev"
@@ -1281,7 +1360,7 @@ static void from_dev(bool card)
     static const char ref[] = "{\"ref\":\"refs/heads/dev\",\"object\":{\"sha\":\"" DEV_SHA "\",\"type\":\"commit\"}}";
     resource_t *tip = serve(REF_PATH, 200, ref, sizeof ref - 1);
     dev_revision = DEV_SHA;
-    serve_dev("sumios.json");
+    resource_t *index = serve_dev("sumios.json");
     serve_dev(SVC_STORE_LIST);
     resource_t *signature = serve_dev(SVC_STORE_LIST ".sig");
     shared->bodies[signature->at + 2] ^= 1;
@@ -1290,6 +1369,29 @@ static void from_dev(bool card)
     link_store_t list = look();
     REQUIRE(list.state == LINK_STORE_READY);
     CHECK_EQ(shared->refs, 2);
+    if (card) {
+        /* Reopen after losing all session RAM. Still recheck the branch and
+         * signed list, but never request the same pinned index. */
+        REQUIRE(svc_store_close());
+        memset(room, 0xa5, SVC_STORE_ROOM);
+        unsigned before = shared->requests;
+        index->status = 404;
+        REQUIRE(look().total == list.total);
+        CHECK_EQ(shared->requests, before + 3);
+        REQUIRE(show(1, false).state == LINK_STORE_READY);
+        CHECK_EQ(shared->requests, before + 3);
+        index->status = 200;
+        /* Same packages, new revision: do not keep old descriptions. */
+        dev_revision = "1123456789abcdef0123456789abcdef01234567";
+        shared->bodies[tip->at + (size_t)(strstr(ref, DEV_SHA) - ref)] = '1';
+        serve_dev("sumios.json");
+        serve_dev(SVC_STORE_LIST);
+        serve_dev(SVC_STORE_LIST ".sig");
+        before = shared->requests;
+        list = look();
+        REQUIRE(list.state == LINK_STORE_READY);
+        CHECK_EQ(shared->requests, before + 4);
+    }
     /* A new branch tip or an API outage cannot change the rest of the session. */
     tip->status = 403;
     if (!card) {
@@ -1342,7 +1444,7 @@ static void from_dev(bool card)
         CHECK_EQ(opens(id), S3_APPS_READY);
         printf("dev Store: %s %s on %s\n", id, newest.version, card ? "SD" : "flash");
     }
-    CHECK_EQ(shared->refs, 2);
+    CHECK_EQ(shared->refs, card ? 4 : 2);
     REQUIRE(svc_store_close());
 }
 #endif
@@ -1373,6 +1475,7 @@ int main(void)
     cards();
     rooms();
     pages();
+    cached_pages();
     power_cuts(false);
     power_cuts(true);
     card_cuts();

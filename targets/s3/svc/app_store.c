@@ -52,7 +52,9 @@ typedef struct {
 
 typedef struct {
     json_t json;
-    uint32_t bytes;
+    os_file_t *file;
+    s3_sha256_t hash;
+    uint8_t block[2048];
     bool format, active;
     /* The app being read, with its best version so far. */
     bool ok, named, localized;
@@ -67,6 +69,8 @@ typedef struct {
     link_app_t apps[LINK_APPS_MAX];
     link_store_item_t directory[LINES];
     char language[4];
+    bool cached, indexed;
+    uint32_t library_generation, list_sequence;
 #ifdef SVC_STORE_REF
     char commit[41]; /* Shared by the signed list, all pages and their packages. */
 #endif
@@ -128,12 +132,12 @@ static void failed(link_store_why_t why)
 
 /* ---- The source ---- */
 
+#ifdef SVC_STORE_REF
 static bool json_piece(void *context, const uint8_t *bytes, size_t n)
 {
     return json_feed(context, bytes, n);
 }
 
-#ifdef SVC_STORE_REF
 typedef struct {
     bool dev, commit;
     char sha[41];
@@ -551,25 +555,135 @@ static uint32_t place(bool sure)
     return rank;
 }
 
-/* The whole index once, with the offers of the page into their places. */
-static bool read_index(void)
+/* Cache the unmodified index, never an install decision. The card supplies no
+ * authority: both paths run the same parser and listed() checks every offer
+ * against the signed list. A digest catches interrupted or damaged reads. */
+#define CACHE_DIR "/SumiOS"
+#ifdef S3_STORE_DEV
+#define CACHE_FILE CACHE_DIR "/store-dev.idx"
+#else
+#define CACHE_FILE CACHE_DIR "/store.idx"
+#endif
+
+typedef struct {
+    char magic[16];
+    uint32_t sequence;
+    char commit[40];
+} cache_key_t;
+
+static void start_index(reader_t *in)
 {
-    reader_t *in = &r->index.reader;
     memset(in, 0, sizeof *in);
     json_start(&in->json, event, in);
     r->index.filled = 0;
     for (known_t *k = r->index.known; k < r->index.known + r->index.count; ++k)
         k->seen = k->valid = false;
-    return store_file("sumios.json", INDEX_MAX, INDEX_SECONDS, json_piece, &in->json) == DOWNLOAD_DONE &&
-           in->format && json_end(&in->json);
+}
+
+static bool replay(reader_t *in, os_file_t *file, uint32_t size)
+{
+    uint8_t expected[32], digest[32];
+    if (size <= sizeof expected || size - sizeof expected > INDEX_MAX)
+        return false;
+    size -= sizeof expected;
+    s3_sha256_begin(&in->hash);
+    while (size) {
+        size_t n = size < sizeof in->block ? size : sizeof in->block;
+        if (os_read(file, in->block, n) != n || !json_feed(&in->json, in->block, n))
+            return false;
+        s3_sha256_add(&in->hash, in->block, n);
+        size -= (uint32_t)n;
+        if (size && !s3_fiber_yield())
+            return false;
+    }
+    s3_sha256_end(&in->hash, digest);
+    return os_read(file, expected, sizeof expected) == sizeof expected &&
+           !memcmp(expected, digest, sizeof digest) && in->format && json_end(&in->json);
+}
+
+static bool index_piece(void *context, const uint8_t *bytes, size_t n)
+{
+    reader_t *in = context;
+    if (!json_feed(&in->json, bytes, n))
+        return false;
+    if (in->file) {
+        if (os_write(in->file, bytes, n))
+            s3_sha256_add(&in->hash, bytes, n);
+        else {
+            os_close(in->file);
+            in->file = NULL;
+        }
+    }
+    return true;
+}
+
+/* Without a resolved revision, refresh the index once each time the Store
+ * opens. A pinned commit can also reuse the previous session's complete file. */
+static bool read_index(bool local_only)
+{
+    reader_t *in = &r->index.reader;
+    cache_key_t key = {.magic = "SumiOS Store 1", .sequence = s3_official_sequence()};
+#ifdef SVC_STORE_REF
+    if (r->commit[0])
+        memcpy(key.commit, r->commit, sizeof key.commit);
+#endif
+    start_index(in);
+    bool write = false, replace = false;
+    os_entry_t entry;
+    if (key.sequence && os_look(CACHE_FILE, &entry)) {
+        os_file_t *file = os_open(CACHE_FILE, OS_READ);
+        if (file) {
+            cache_key_t old;
+            replace = os_read(file, &old, sizeof old) == sizeof old &&
+                      !memcmp(old.magic, key.magic, sizeof key.magic);
+            bool match = replace && (r->cached || key.commit[0]) && !memcmp(&old, &key, sizeof key);
+            bool ok = match && replay(in, file, entry.size - sizeof old);
+            os_close(file);
+            if (ok) {
+                r->cached = true;
+                return true;
+            }
+            if (match)
+                start_index(in);
+            write = replace;
+        }
+    } else if (key.sequence && os_error() == OS_NOT_FOUND)
+        write = true;
+    if (local_only || s3_fiber_cancelled())
+        return false;
+
+    /* Only publish a whole response. SD errors must not break an online look. */
+    r->cached = false;
+    if (write && (replace || os_look(CACHE_DIR, &entry) || os_make_folder(CACHE_DIR))) {
+        in->file = s3_temp_open();
+        if (in->file) {
+            s3_sha256_begin(&in->hash);
+            if (!os_write(in->file, &key, sizeof key)) {
+                os_close(in->file);
+                in->file = NULL;
+            }
+        }
+    }
+    bool ok = store_file("sumios.json", INDEX_MAX, INDEX_SECONDS, index_piece, in) == DOWNLOAD_DONE &&
+              in->format && json_end(&in->json) && !s3_fiber_cancelled();
+    if (in->file) {
+        uint8_t digest[32];
+        s3_sha256_end(&in->hash, digest);
+        if (!ok || !os_write(in->file, digest, sizeof digest))
+            os_close(in->file);
+        else
+            r->cached = replace ? s3_temp_replace(in->file, CACHE_FILE) : s3_temp_finish(in->file, CACHE_FILE);
+        in->file = NULL;
+    }
+    return ok;
 }
 
 /* What belongs on the page is known for sure only after the index. Up to then
  * the versions on the list say it, and they are nearly always right. */
-static bool get_page(uint32_t *total)
+static bool get_page(uint32_t *total, bool local_only)
 {
     place(false);
-    if (!read_index())
+    if (!read_index(local_only))
         return false;
     bool same = true;
     known_t *k = r->index.known, *end = k + r->index.count;
@@ -584,7 +698,7 @@ static bool get_page(uint32_t *total)
         for (k = r->index.known; k < end; ++k)
             if (!k->valid)
                 k->rank = UINT8_MAX;
-        if (!read_index())
+        if (!read_index(local_only))
             return false;
         for (*total = 0, k = r->index.known; k < end; ++k)
             *total += k->valid;
@@ -618,17 +732,32 @@ static bool online(void)
 
 static void look(bool fetch)
 {
-    wifi_hold();
-    if (!online()) {
-        wifi_release();
-        if (!s3_fiber_cancelled())
-            set(LINK_STORE_OFFLINE);
-        return;
-    }
-    set(LINK_STORE_CHECKING);
     uint32_t total = 0;
-    bool ok = (!fetch || get_list()) && get_known(fetch) && get_page(&total);
-    wifi_release();
+    bool ok = false;
+    if (!fetch && r->cached) {
+        /* Keeping the last scan avoids opening every installed package again.
+         * Installs/removals reuse its storage and invalidate it in chosen(). */
+        bool reuse = r->indexed && r->library_generation == s3_apps_generation() &&
+                     r->list_sequence == s3_official_sequence();
+        r->indexed = false;
+        ok = (reuse || get_known(false)) && get_page(&total, true);
+    }
+    if (!ok && !s3_fiber_cancelled()) {
+        r->cached = false;
+        if (!fetch)
+            set(LINK_STORE_CONNECTING);
+        wifi_hold();
+        if (!online()) {
+            wifi_release();
+            s3_files_release();
+            if (!s3_fiber_cancelled())
+                set(LINK_STORE_OFFLINE);
+            return;
+        }
+        set(LINK_STORE_CHECKING);
+        ok = (!fetch || get_list()) && get_known(fetch) && get_page(&total, false);
+        wifi_release();
+    }
     s3_files_release();
     if (s3_fiber_cancelled())
         return;
@@ -636,6 +765,9 @@ static void look(bool fetch)
         set(LINK_STORE_UNREACHABLE);
         return;
     }
+    r->indexed = true;
+    r->library_generation = s3_apps_generation();
+    r->list_sequence = s3_official_sequence();
     if (!++generation)
         ++generation;
     facts.token = generation;
@@ -883,15 +1015,18 @@ void svc_store_look(void *room, const char *language, uint32_t at, bool fetch)
 {
     if (!finish())
         return;
-#ifdef SVC_STORE_REF
-    if (r != room)
-        ((room_t *)room)->commit[0] = 0;
-#endif
+    bool fresh = fetch || r != room;
     r = room;
+    if (fresh) {
+        r->cached = r->indexed = false;
+#ifdef SVC_STORE_REF
+        r->commit[0] = 0;
+#endif
+    }
     page = at;
     memset(r->language, 0, sizeof r->language);
     memcpy(r->language, language, strnlen(language, sizeof r->language - 1));
-    facts = (link_store_t){.state = LINK_STORE_CONNECTING, .page = at};
+    facts = (link_store_t){.state = r->cached ? LINK_STORE_READING : LINK_STORE_CONNECTING, .page = at};
     publish();
     if (!begin(fetch ? JOB_FETCH : JOB_PAGE))
         set(LINK_STORE_UNREACHABLE);
@@ -902,6 +1037,7 @@ static link_app_t *chosen(unsigned i, uint32_t token)
 {
     if (!r || worker || !facts.apps || token != facts.token || i >= facts.count)
         return NULL;
+    r->indexed = false;
     selected = facts.app = (uint8_t)i;
     facts.done = facts.need_kb = facts.most_kb = 0;
     return &r->apps[i];

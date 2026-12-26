@@ -796,6 +796,14 @@ bool s3_home_key(desktop_t *d, os_key_t key)
 
 void s3_home_render(desktop_t *d)
 {
+#ifdef HOME_STORE
+    /* The display retains the last shelf until the local page is ready.
+     * A cache miss will request another draw with the network status. */
+    if (shell.screen == SHELL_STORE && links.store.state == LINK_STORE_READING) {
+        d->next_draw = INT64_MAX;
+        return;
+    }
+#endif
     s3_home_frame_t *frame = s3_home_frame();
     if (!frame)
         return;

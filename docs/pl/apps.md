@@ -62,6 +62,8 @@ Na `dev` Sklep i Portal USB pobierają nowe apki i aktualizacje z GitHuba. Po od
 
 Otwórz **Sklep** po połączeniu z [Wi-Fi](wifi.md). Strzałkami `←` `→` przeglądasz apki na półce, a `↑` `↓` zmieniasz strony. Nad ikonami widać opis wybranej apki i jej rozmiar lub informację o dostępnej aktualizacji.
 
+Sklep zapisuje katalog na microSD, dzięki czemu zmiana strony nie wymaga kolejnego pobrania. Po otwarciu Sklep sprawdza aktualizacje przez Wi-Fi. Jeśli zabraknie miejsca na karcie lub ją wyjmiesz, Sklep pobierze katalog z sieci.
+
 <img src="../../tests/screens/store-catalogue-pl.png" width="240" alt="Półka aplikacji w Sklepie">
 <img src="../../tests/screens/store-search-pl.png" width="240" alt="Wyniki wyszukiwania w Sklepie">
 

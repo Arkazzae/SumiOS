@@ -107,7 +107,7 @@ void svc_store_look(void *room, const char *language, uint32_t at, bool fetch)
     fetched = fetch;
     ++asked_look;
     facts = (link_store_t){.page = at};
-    says(LINK_STORE_CONNECTING, 0);
+    says(fetch ? LINK_STORE_CONNECTING : LINK_STORE_READING, 0);
 }
 void svc_store_install(unsigned i, uint32_t t) { app = i, token = t; ++asked_install; says(LINK_STORE_DOWNLOADING, 0); }
 void svc_store_remove(unsigned i, uint32_t t) { app = i, token = t; ++asked_remove; says(LINK_STORE_DONE, 0); }
@@ -232,9 +232,14 @@ int main(void)
     CHECK(!s3_home_store(&d)); /* Nothing new, nothing to draw. */
     ready();
     CHECK_EQ(links.store.count, 3);
-    /* Another page, from the list that is here. */
+    /* The panel keeps the last shelf during a local page change. */
+    uint8_t shelf_white[sizeof frame.white];
+    memcpy(shelf_white, frame.white, sizeof shelf_white);
+    d.next_draw = 0;
     key(OS_KEY_DOWN);
     CHECK(asked_look == 2 && !fetched && page == 1);
+    CHECK(links.store.state == LINK_STORE_READING && d.next_draw == INT64_MAX);
+    CHECK(!memcmp(shelf_white, frame.white, sizeof shelf_white));
     /* It is not there any more: the first one again, with no key. */
     facts = (link_store_t){.page = 1, .token = ++token};
     says(LINK_STORE_READY, 0);

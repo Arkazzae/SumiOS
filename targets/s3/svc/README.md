@@ -598,9 +598,16 @@ for the shell. Only a build with Wi-Fi has the tile.
   still names the version that is there or not. Nothing goes back.
 * **Addresses** are the source and a relative path. A `file` with a scheme,
   a leading `/`, `..` or other characters than `A-Z a-z 0-9 . _ / -` is no offer.
-* **Pages** have 16 apps, updates first. The index goes past as a stream and is
-  never kept. It passes a second time only if the place of the page could not
-  be known before its end.
+* **Pages** have 16 apps, updates first. The Store streams the index into a
+  temporary file as it parses it. Only a complete response can replace
+  `/SumiOS/store.idx` (`/SumiOS/store-dev.idx` on dev). Local page turns
+  reuse the scan of installed apps until an install, removal or library
+  change. They parse the raw JSON again, including all the offer checks,
+  and check the file digest before displaying the page. A changed signed
+  list, bad cache or missing card sends the request back to the source.
+  Opening the Store still fetches and verifies the signed list. Only a
+  matching pinned dev commit and list number let it reuse an index across
+  openings. Without a pinned commit each opening fetches a fresh index.
 * **Installing and removing** is the Portal's [installer](../card/install.h).
   The app goes to the card if there is one, then into flash. A removal takes
   the account first, and saved values stay. home.c refuses both while the

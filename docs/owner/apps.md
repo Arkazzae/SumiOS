@@ -62,6 +62,8 @@ On `dev`, the Store and USB Portal download new apps and updates from GitHub. Re
 
 Connect to [Wi-Fi](wifi.md) and open **Store**. Use `←` and `→` to browse the shelf and `↑` and `↓` to switch pages. The selected app's description and size or update status appear above the icons.
 
+The Store saves the catalogue on microSD so it can turn pages without another download. It still checks for updates over Wi-Fi when you open it. If the card is full or missing, the Store fetches the catalogue over Wi-Fi.
+
 <img src="../../tests/screens/store-catalogue-en.png" width="240" alt="App shelf in the Store">
 <img src="../../tests/screens/store-search-en.png" width="240" alt="Search results in the Store">
 

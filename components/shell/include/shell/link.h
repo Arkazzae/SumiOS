@@ -208,6 +208,7 @@ typedef enum {
     LINK_STORE_CHECKING,   /* Reading the list. */
     LINK_STORE_OFFLINE,    /* Wi-Fi is off, or no network answered. */
     LINK_STORE_UNREACHABLE,
+    LINK_STORE_READING,    /* A local page turn, leave the last frame on the panel. */
     LINK_STORE_READY,
     LINK_STORE_DOWNLOADING, /* App `app`. */
     LINK_STORE_WRITING,     /* Its last bytes are checked and the first word is written. */

@@ -815,6 +815,7 @@ void draw_store(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t
     case LINK_STORE_CONNECTING:
         note.line = say(sh, TEXT_STORE_CONNECTING);
         break;
+    case LINK_STORE_READING:
     case LINK_STORE_CHECKING:
         note.line = say(sh, TEXT_STORE_CHECKING);
         break;
