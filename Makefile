@@ -1443,6 +1443,14 @@ $(BUILD)/test_gb: tests/test_gb.c tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
+$(BUILD)/launcher_icons.inc: tests/launcher_icons.py tools/apps/build.py tools/icons/pack.py \
+                             $(wildcard apps/*/app.json apps/*/*.svg brand/icons/*.svg)
+	@mkdir -p $(@D)
+	$(PYTHON) -B $< > $@.tmp && mv $@.tmp $@
+
+$(BUILD)/test_launcher: tests/test_launcher.c $(OBJECTS) $(HEADERS) $(BUILD)/launcher_icons.inc
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $< $(OBJECTS) $(LDLIBS)
+
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 

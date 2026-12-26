@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 92 92">
-  <path d="M32 13v29a14 14 0 0 0 28 0V13M46 58v18" stroke="#0877df" stroke-width="16" stroke-linecap="round" fill="none"/>
-  <path d="M32 11v29a14 14 0 0 0 28 0V11M46 56v18" stroke="#99e4ff" stroke-width="12" stroke-linecap="round" fill="none"/>
-  <circle cx="46" cy="79" r="10" fill="#bd362b"/><circle cx="46" cy="76" r="10" fill="#ff5146"/>
-  <path d="M14 10Q4 27 14 44M78 10Q88 27 78 44" stroke="#ffb72b" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <path d="M30 12V39A16 16 0 0 0 62 39V12M46 57V76" stroke="#164385" stroke-width="14" stroke-linecap="round" fill="none"/>
+  <path d="M30 9V37A16 16 0 0 0 62 37V9M46 54V76" stroke="#429df6" stroke-width="11" stroke-linecap="round" fill="none"/>
+  <path d="M29 10V36M61 10V36" stroke="#a9efff" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="46" cy="78" r="11" fill="#ae330d"/><circle cx="46" cy="75" r="11" fill="#ff8e27"/>
+  <path d="M40 73Q42 69 47 69" fill="none" stroke="#ffeb83" stroke-width="4" stroke-linecap="round"/>
+  <path d="M14 11Q4 26 14 42M78 11Q88 26 78 42" stroke="#0fb998" stroke-width="8" stroke-linecap="round" fill="none"/>
 </svg>

@@ -15,6 +15,10 @@
 
 The app screens and the tour are design pictures at the device's real resolution. They are enlarged by whole numbers without smoothing, so every square is one pixel of the panel.
 
-![All 31 system icons, white on black](icons.png)
+![System icons, white on black](icons.png)
+
+The launcher test draws each tile in Classic, Color (dark) and Color (light) with the same renderer as the display.
+
+![Launcher icons in all three styles](../tests/screens/launcher-icons.png)
 
 Everything else about the look is in [docs/design.md](../docs/design.md).

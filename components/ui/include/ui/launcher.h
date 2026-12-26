@@ -24,7 +24,7 @@ typedef struct {
      * end of a row. */
     ui_app_t tiles[UI_LAUNCHER_TILES];
     ui_frac_t frac; /* How far the row has moved from tile 3 towards tile 4, 0 to UI_ONE - 1. */
-    /* Optional app IDs, or @games, @store and @settings. Unknown IDs use the mono icon. */
+    /* Optional app IDs, or @games, @emulators, @store and @settings. Unknown IDs use the mono icon. */
     const char *color_ids[UI_LAUNCHER_TILES];
     bool light;
 } ui_launcher_t;

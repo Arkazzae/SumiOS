@@ -1,7 +1,6 @@
 /* The launcher with 0 to 200 apps, the Games and Store tiles, and lists that change under the
  * launcher, the group and search, against a slow model of what they should show. */
 #include <ctype.h>
-#include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -770,24 +769,25 @@ static void styles(void)
     CHECK(!memcmp(expected, layer, sizeof layer));
 }
 
+static const struct {
+    const char *id, *name;
+    const uint8_t *path;
+} icons[] = {
+#include "launcher_icons.inc"
+};
+
+enum { ICON_COUNT = sizeof icons / sizeof *icons };
+
 /* All icon sizes during a slide, including partial columns at both ends. */
 static void slide(void)
 {
-    static const char *const ids[] = {
-        "calculator", "calendar", "chat", "clock", "docker", "files", "fishing",
-        "ftp", "gameboy", "github", "keyboard", "level", "mail", "metronome", "music",
-        "nami", "news", "notes", "paint", "passwords", "qr", "radio", "reader",
-        "recorder", "remote", "snake", "spectrum", "ssh", "synth", "terminal",
-        "tuner", "vpn", "weather", "@games", "@emulators", "@store", "@settings",
-    };
     gfx_surface_t s;
     gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
-    int count = sizeof ids / sizeof *ids;
-    for (int i = 0; i < count; i++) {
-        ui_launcher_t row = {.light = i % 2, .frac = i * UI_ONE / count};
+    for (int i = 0; i < ICON_COUNT; i++) {
+        ui_launcher_t row = {.light = i % 2, .frac = i * UI_ONE / ICON_COUNT};
         for (int k = 0; k < UI_LAUNCHER_TILES; k++) {
             row.tiles[k].name = "App";
-            row.color_ids[k] = ids[i];
+            row.color_ids[k] = icons[i].id;
         }
         gfx_scene_t scene = {.white = layer};
         gfx_clear(&s, 0);
@@ -800,41 +800,45 @@ static void slide(void)
     }
 }
 
-/* Every app in apps/ has colour artwork under the ID in its app.json. */
+/* Compare the selected tile in all three styles, including the actual packed
+ * path. A path with a filled-in cutout can be well formed but still unreadable. */
 static void catalog(void)
 {
-    DIR *apps = opendir("apps");
-    CHECK(apps);
-    if (!apps)
-        return;
+    enum {
+        COLUMNS = 5, ROWS = (ICON_COUNT + COLUMNS - 1) / COLUMNS,
+        SIDE = 80, TILE = 86, WIDTH = 3 * SIDE, HEIGHT = TILE + 27
+    };
+    static uint16_t grid[ROWS * HEIGHT][COLUMNS * WIDTH];
+    static _Alignas(16) uint16_t panel[GFX_W * GFX_ROWS];
     gfx_surface_t s;
     gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
-    int count = 0;
-    for (struct dirent *e; (e = readdir(apps));) {
-        char path[300], text[256], id[32];
-        snprintf(path, sizeof path, "apps/%s/app.json", e->d_name);
-        FILE *f = fopen(path, "r");
-        if (!f)
-            continue;
-        size_t n = fread(text, 1, sizeof text - 1, f);
-        fclose(f);
-        text[n] = 0;
-        const char *at = strstr(text, "\"id\"");
-        bool named = at && sscanf(at, "\"id\" : \"%31[^\"]", id) == 1;
-        CHECK(named);
-        if (!named)
-            continue;
-        count++;
-        ui_launcher_t row = {.tiles = {[3] = {"App", &gfx_icon_clock}}, .color_ids = {[3] = id}};
-        gfx_scene_t scene = {.white = layer};
-        gfx_clear(&s, 0);
-        ui_launcher_scene(&s, &row, &scene);
-        if (scene.sprite_count != 1)
-            printf("%s: no components/ui/icons/%s.svg in sprites.h\n", path, id);
-        CHECK_EQ(scene.sprite_count, 1);
+    for (int i = 0; i < ICON_COUNT; i++) {
+        int left = i % COLUMNS * WIDTH, top = i / COLUMNS * HEIGHT;
+        gfx_icon_t icon = {icons[i].path};
+        for (int mode = 0; mode < 3; mode++) {
+            ui_launcher_t row = {.tiles = {[3] = {"", &icon}},
+                                 .color_ids = {[3] = mode ? icons[i].id : NULL},
+                                 .light = mode == 2};
+            gfx_scene_t scene = {.white = layer};
+            gfx_clear(&s, 0);
+            ui_launcher_scene(&s, &row, &scene);
+            if (mode && !scene.sprite_count)
+                printf("No colour artwork for %s\n", icons[i].id);
+            CHECK_EQ(scene.sprite_count, mode != 0);
+            for (int x = 0; x < GFX_W; x += GFX_STREAM_COLUMNS)
+                gfx_stream(&scene, x, GFX_STREAM_COLUMNS, panel + x * GFX_ROWS);
+            for (int x = 0; x < SIDE; x++)
+                for (int y = 0; y < TILE; y++)
+                    grid[top + y][left + mode * SIDE + x] =
+                        panel[((GFX_W - SIDE) / 2 + x) * GFX_ROWS + 19 + y];
+        }
+        gfx_surface_t label;
+        gfx_surface_init(&label, grid[top + TILE], COLUMNS * WIDTH, HEIGHT - TILE, GFX_RGB565);
+        gfx_style_t style = {UI_FONT_APP, GFX_CENTER, 0, {0xffff, 255}};
+        gfx_text(&label, left + WIDTH / 2, 18, icons[i].name, strlen(icons[i].name), &style);
     }
-    closedir(apps);
-    CHECK(count >= 32);
+    test_failures += !picture_same("tests/screens/launcher-icons.png", &grid[0][0],
+                                   COLUMNS * WIDTH, ROWS * HEIGHT);
 }
 
 /* Both groups can be present at once, in either order. The single native game

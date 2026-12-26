@@ -174,3 +174,5 @@ The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a han
 Both colour styles use [separate artwork](../components/ui/icons/) for launcher tiles. The system matches it by app ID so changing the language keeps the same icon. Apps still provide their usual outline.
 
 To rebuild the colour artwork after editing an SVG, run `python3 components/ui/icons/pack.py` with Pillow 11.3.0 and resvg-py 0.3.2. The generated images are in the repository, so regular builds need neither package.
+
+`make build/host/test_launcher && build/host/test_launcher` compares the three styles with the [approved tiles](../tests/screens/launcher-icons.png). The test packs the classic SVG from each app's manifest. When the images differ, inspect `build/pictures/tests/screens/launcher-icons.png` before updating the approved picture. Check small gaps and holes, especially in the classic artwork.

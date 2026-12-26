@@ -1,7 +1,7 @@
 """Regenerate the checked-in launcher art with python3 components/ui/icons/pack.py.
 
 Only this step needs Pillow 11.3.0 and resvg-py 0.3.2. The SVG filename is the
-app ID; the three system tiles have a reserved prefix outside the app alphabet.
+app ID; the system tiles have a reserved prefix outside the app alphabet.
 """
 from io import BytesIO
 from pathlib import Path

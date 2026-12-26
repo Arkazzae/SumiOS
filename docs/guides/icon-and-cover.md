@@ -2,7 +2,7 @@
 
 ## An app's icon
 
-The launcher draws the icon on a tile in one colour: black on white when the app is chosen, grey otherwise. Set it in [`app.json`](../reference/app-json.md) with `"icon": "icon.svg"`. Without one the tile is empty.
+The Classic launcher draws the icon in black on white when the app is selected and in grey otherwise. Search always uses this outline. The two colour styles use [artwork in the firmware](../design.md) when it is available for the app ID. Set it in [`app.json`](../reference/app-json.md) with `"icon": "icon.svg"`. Without one the tile is empty.
 
 The builder reads the first `<path d="…">` of the SVG and nothing else: no `fill` and no `transform`. It refuses a second path. The path has to follow four rules:
 

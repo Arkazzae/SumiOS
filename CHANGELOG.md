@@ -17,8 +17,13 @@ SumiOS speaks Russian.
 
 ### Changed
 
+- Updated colour icons for 16 apps, including Mail, GitHub, Docker, Synth and SSH.
 - Mail, RSS News, GitHub and VPN use dark backgrounds and highlight the selected item in white.
 - Mail marks unread messages with a dot. GitHub fits four entries on screen. RSS News expands the selected headline and keeps neighbouring stories in view.
+
+### Fixed
+
+- The classic Mail icon shows the flap of the envelope again.
 
 ## 0.1.0-alpha.8 (2026-12-25)
 
