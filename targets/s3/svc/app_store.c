@@ -64,6 +64,7 @@ typedef struct {
 /* The offers stay, the rest is one job's at a time. */
 typedef struct {
     link_app_t apps[LINK_APPS_MAX];
+    link_store_item_t directory[LINES];
     char language[4];
     union {
         struct {
@@ -360,12 +361,16 @@ static void app_end(reader_t *in)
         return;
     k->valid = true;
     k->group = in->best == RUNS ? group(k, a->version) : k->there ? REST : NEW;
+    a->state = k->group == UPDATES ? LINK_APP_UPDATE : k->there ? LINK_APP_INSTALLED :
+               in->best == RUNS ? LINK_APP_NEW : LINK_APP_TOO_NEW;
+    link_store_item_t *item = &r->directory[k - r->index.known];
+    memcpy(item->id, a->id, sizeof item->id);
+    memcpy(item->name, a->name, sizeof item->name);
+    item->state = a->state;
     if (!here)
         return;
     translate(in);
     memcpy(a->have, k->have, sizeof a->have);
-    a->state = k->group == UPDATES ? LINK_APP_UPDATE : k->there ? LINK_APP_INSTALLED :
-               in->best == RUNS ? LINK_APP_NEW : LINK_APP_TOO_NEW;
     a->incompatible = in->best != RUNS;
     a->newer_system = in->requires[0] && catalog_compare(in->requires, a->version) > 0;
     a->card = k->card;
@@ -522,6 +527,15 @@ static bool get_page(uint32_t *total)
             ++n;
         }
     facts.count = (uint8_t)n;
+    /* Compact in list order after resolving hidden, duplicate and incompatible versions. */
+    n = 0;
+    for (unsigned i = 0; i < r->index.count; ++i) {
+        const known_t *entry = &r->index.known[i];
+        if (!entry->valid)
+            continue;
+        r->directory[n] = r->directory[i];
+        r->directory[n++].page = entry->rank / LINK_APPS_MAX;
+    }
     return true;
 }
 
@@ -558,6 +572,7 @@ static void look(bool fetch)
     facts.page = page;
     facts.total = total;
     facts.apps = r->apps;
+    facts.directory = r->directory;
     set(LINK_STORE_READY);
 }
 

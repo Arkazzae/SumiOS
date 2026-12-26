@@ -821,6 +821,76 @@ static int asks(shell_t *sh, link_request_t *r)
     return shell_request(sh, r) ? (int)r->ask : -1;
 }
 
+/* A catalogue without pending updates, plus a search spanning several pages. */
+static void store_catalogue(int locale)
+{
+    static const struct {
+        const char *id, *names[3];
+        int kb;
+    } catalog[] = {
+        {"chat", {"AI Chat", "Czat AI", "ИИ-чат"}, 14},
+        {"docker", {"Docker", "Docker", "Docker"}, 10},
+        {"calendar", {"Calendar", "Kalendarz", "Календарь"}, 58},
+        {"fishing", {"Fishing", "Wędkowanie", "Рыбалка"}, 53},
+        {"gameboy", {"Game Boy", "Game Boy", "Game Boy"}, 81},
+        {"radio", {"Radio", "Radio", "Радио"}, 204},
+        {"mail", {"Mail", "Poczta", "Почта"}, 13},
+        {"keyboard", {"Keyboard and mouse", "Klawiatura i mysz", "Клавиатура, мышь"}, 10},
+        {"flashcards", {"Flashcards", "Fiszki", "Карточки"}, 9},
+        {"github", {"GitHub", "GitHub", "GitHub"}, 10},
+        {"ftp", {"FTP", "FTP", "FTP"}, 11},
+        {"level", {"Level", "Poziomica", "Уровень"}, 3},
+        {"map", {"Map", "Mapa", "Карта"}, 6},
+        {"metronome", {"Metronome", "Metronom", "Метроном"}, 5},
+        {"nami", {"Nami", "Nami", "Nami"}, 21},
+        {"nes", {"NES", "NES", "NES"}, 69},
+    };
+    static const char *const description[] = {
+        "Stations from the internet on a dial of covers",
+        "Wybieraj stacje internetowe, przeglądając okładki.",
+        "Интернет-радио с обложками станций.",
+    };
+    enum { COUNT = sizeof catalog / sizeof *catalog };
+    static link_app_t offers[COUNT];
+    shell_t sh;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_LEFT, 2);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.screen, SHELL_STORE);
+    for (int i = 0; i < COUNT; i++) {
+        link_app_t *a = &offers[i];
+        *a = (link_app_t){.size = (uint32_t)catalog[i].kb * 1024};
+        strcpy(a->name, catalog[i].names[locale]);
+        strcpy(a->id, catalog[i].id);
+        strcpy(a->version, "1.3.0");
+        strcpy(a->summary, description[locale]);
+    }
+    link.store = (link_store_t){.apps = offers, .total = 39, .count = COUNT, .token = 17};
+    store_says(&sh, LINK_STORE_READY);
+    moment("store-catalogue", &sh);
+    if (locale == 1) {
+        times(&sh, OS_KEY_DOWN, 3);
+        show("store-scroll-pl", &sh, walk + 95 * MS);
+        type(&sh, "xyz");
+        moment("store-no-results", &sh);
+        press(&sh, OS_KEY_ESC, 0);
+    }
+    type(&sh, "ra");
+    moment("store-search", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.store_app, 5);
+    moment("store-radio", &sh);
+    if (locale == 2) {
+        press(&sh, OS_KEY_ENTER, 0);
+        link.store.done = 102400;
+        store_says(&sh, LINK_STORE_DOWNLOADING);
+        moment("store-downloading", &sh);
+    }
+    link.store = (link_store_t){0};
+}
+
 static void store(void)
 {
     shell_t sh;
@@ -1434,5 +1504,9 @@ int main(void)
         live();
     }
     strangers();
+    for (int i = 0; i < 3; i++) {
+        language = i == 0 ? "en" : i == 1 ? "pl" : "ru";
+        store_catalogue(i);
+    }
     TEST_END();
 }

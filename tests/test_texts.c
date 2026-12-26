@@ -255,6 +255,7 @@ static const struct {
     {TEXT_ERROR_NOTE, LINE, NONE},
     /* The store. Lines with numbers and buttons are checked in test_store. */
     {TEXT_STORE, TILE, NONE},
+    {TEXT_STORE_SEARCH, VALUE, NONE},
     {TEXT_STORE_CONNECTING, LINE, NONE},
     {TEXT_STORE_CHECKING, LINE, NONE},
     {TEXT_STORE_NEEDS_WIFI, NOTICE, NONE},

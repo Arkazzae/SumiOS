@@ -126,10 +126,10 @@ static void sheet_column(const gfx_round_t *shape, int x, uint16_t *column)
 
 /* Blend the palette with the tile once per strip. Interpolate the resulting
  * opaque pixels so that transparent edges stay smooth as a tile moves. */
-static void sprite(const gfx_sprite_t *p, int x, int n, uint16_t *out)
+static void sprite(const gfx_sprite_t *p, int first, int x, int n, uint16_t *out)
 {
     int left = clamp(p->x, x, x + n), right = clamp(p->x + p->size, x, x + n);
-    int top = clamp(p->y, 0, GFX_H), bottom = clamp(p->y + p->size, 0, GFX_H);
+    int top = clamp(p->y, first, GFX_H), bottom = clamp(p->y + p->size, 0, GFX_H);
     if (left >= right || top >= bottom)
         return;
 
@@ -194,7 +194,7 @@ void gfx_stream(const gfx_scene_t *scene, int x, int n, uint16_t *out)
     if (pictures(scene->pictures, scene->picture_count, x, n, out))
         black = false;
     for (int i = 0; i < scene->sprite_count; i++) {
-        sprite(&scene->sprites[i], x, n, out);
+        sprite(&scene->sprites[i], scene->sprite_top, x, n, out);
         black = false;
     }
     /* A group of columns is aligned and whole, including the hidden row. Dim it in one pass

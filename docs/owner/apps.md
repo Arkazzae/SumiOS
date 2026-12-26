@@ -58,9 +58,12 @@ On `dev`, the Store and USB Portal download new apps and updates from GitHub. Re
 
 **Store** in the launcher shows the project's apps, those with an update first. It needs [Wi-Fi](wifi.md).
 
-<img src="../../tests/screens/store-list-en.png" width="240" alt="The Store with the updates at the top">
+<img src="../../tests/screens/store-catalogue-en.png" width="240" alt="App catalogue in the Store">
+<img src="../../tests/screens/store-search-en.png" width="240" alt="Search results in the Store">
 
-1. Open **Store** and pick an app with `↑` `↓`, then press `Enter`.
+Start typing an app name to search all pages. You can also use its package ID, such as `mail`. Press `Backspace` to delete a character or `Esc` to clear the search. Use `↑` and `↓` to move through a list and `←` and `→` to switch pages in the catalogue.
+
+1. Pick an app and press `Enter` to see its description and available actions.
 2. Choose **Install on microSD**, **Update**, **Open** or **Remove**. Without a card the first is **Install to flash**. With two or more updates, the first row of the list takes them all, one page at a time.
 3. Wait on that screen. `Esc` stops the download, and the version you had stays.
 

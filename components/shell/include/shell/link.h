@@ -194,6 +194,13 @@ typedef struct {
     uint8_t sha256[32];
 } link_app_t;
 
+/* Names from the entire index for local search. Only the full offers on the loaded page
+ * can be acted on. */
+typedef struct {
+    char id[16], name[32];
+    uint8_t state, page;
+} link_store_item_t;
+
 /* The store, from opening it until it is closed. */
 typedef enum {
     LINK_STORE_CLOSED,
@@ -224,12 +231,13 @@ typedef struct {
     uint8_t state, why; /* link_store_state_t, and link_store_why_t while LINK_STORE_FAILED. */
     uint8_t app;        /* What an install is about, a place in `apps`. */
     uint8_t count;
-    uint32_t page, total;   /* Zero-based page, valid offers in the entire source. */
+    uint16_t page, total;   /* Zero-based page, valid offers in the entire source. */
     uint32_t token;         /* Identifies the offer list an action was chosen from. */
     uint32_t done;          /* Bytes downloaded of it. */
     uint32_t need_kb;       /* Room it needs, */
     uint32_t most_kb;       /* and the most there is in one piece. */
     const link_app_t *apps; /* Until the next look, page change or close. */
+    const link_store_item_t *directory; /* total items, same lifetime as apps, or NULL. */
 } link_store_t;
 
 /* The motion sensor, which runs only while its page is open. */

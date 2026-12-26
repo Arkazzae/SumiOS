@@ -22,7 +22,7 @@
 /* The official source. Every address is this and a path. */
 #include "../store_source.h"
 
-enum { SVC_STORE_ROOM = 35328 };
+enum { SVC_STORE_ROOM = 38400 };
 
 /* Copies the facts if they changed since the last call. */
 bool svc_store_facts(link_store_t *out);

@@ -609,9 +609,12 @@ for the shell. Only a build with Wi-Fi has the tile.
 * **Leaving** the Store cancels the job, steps it to its end and gives the
   memory back. A download that ends early leaves no app and the version before.
 
-It works in 35,328 bytes that home.c lends, `SVC_STORE_ROOM`: the pictures'
-part of the shell's frame, where the Store's screen shows none. The 16 offers
-take 13,824 of them.
+The Store borrows the 38,400 bytes of picture memory in the shell's frame.
+App artwork comes from the launcher atlas in flash. Alongside the 16 full
+offers the Store keeps a small directory of every valid app's ID, local name,
+state and page. Typing searches this directory without network traffic.
+Selecting a result on another page loads its full offers and checks the ID
+again before showing details. Installation uses the new page's token.
 
 [`summaries.py`](summaries.py) puts the summaries in Polish and Russian into
 the build. Both stores use the [Portal dictionaries](../../../components/portal/text),

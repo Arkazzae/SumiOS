@@ -208,7 +208,10 @@ typedef struct {
     uint8_t guess;    /* The city the list of time zones starts with. */
 
     /* A password or a name of a network, or the date and time being set. */
-    char field[LINK_PASSWORD_MAX + 1];
+    union {
+        char field[LINK_PASSWORD_MAX + 1];
+        char store_wanted[16]; /* Result to open when another Store page arrives. */
+    };
     uint8_t field_len, cursor; /* In bytes. */
     union {
         int16_t clock[5]; /* Hours, minutes, day, month and year. */

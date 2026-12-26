@@ -300,6 +300,69 @@ static void icon_style(int style)
     CHECK_EQ(s.dirty_x1, GFX_W);
 }
 
+/* Lookup uses local names and IDs, but only the freshly loaded full offer can install. */
+static void store_search(void)
+{
+    shell_t sh;
+    link_request_t r;
+    static const link_store_item_t names[] = {
+        {"fishing", "Wędkowanie", LINK_APP_NEW, 0},
+        {"notes", "Заметки", LINK_APP_INSTALLED, 0},
+        {"mail", "Poczta", LINK_APP_NEW, 1},
+    };
+    static const link_app_t here[] = {
+        {.id = "fishing", .name = "Wędkowanie"}, {.id = "notes", .name = "Заметки"}};
+    static const link_app_t there[] = {
+        {.id = "other", .name = "Other"}, {.id = "mail", .name = "Poczta"}};
+    start(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    drain(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_LOOK);
+    link.store = (link_store_t){.state = LINK_STORE_READY, .token = 10, .count = 2,
+                                .total = 3, .apps = here, .directory = names};
+    shell_link(&sh);
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
+    type(&sh, "WED", 0);
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_SEARCH);
+    CHECK(sh.found_count == 1 && sh.found[0] == 0);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, 0x437, 0); /* з */
+    press(&sh, 0x410, 0); /* А */
+    CHECK(sh.found_count == 1 && sh.found[0] == 1);
+    press(&sh, OS_KEY_BACKSPACE, 0);
+    CHECK(!strcmp(sh.typed, "з"));
+    press(&sh, OS_KEY_DELETE, 0);
+    CHECK(!sh.typed_len && sh.screen == SHELL_STORE);
+    type(&sh, "nosuch", 0);
+    CHECK(!sh.found_count);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ESC, 0);
+    type(&sh, "mai", 0); /* ID, on the other page. */
+    CHECK(sh.found_count == 1 && sh.found[0] == 2);
+    CHECK(asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
+    CHECK(r.store.page == 1 && r.store.token == 10);
+    link.store = (link_store_t){.state = LINK_STORE_CHECKING, .page = 1};
+    shell_link(&sh);
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_NONE);
+    link.store = (link_store_t){.state = LINK_STORE_READY, .token = 11, .count = 2, .page = 1,
+                                .total = 3, .apps = there, .directory = names};
+    shell_link(&sh);
+    CHECK(sh.store_app == 1 && shell_text(&sh) == SHELL_TEXT_NONE);
+    CHECK(asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(!strcmp(sh.typed, "mai") && sh.found_count == 1);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(&sh, &r), LINK_STORE_INSTALL);
+    CHECK(r.app == 1 && r.store.token == 11);
+    link.store = (link_store_t){0};
+}
+
 static void store_pages(void)
 {
     shell_t sh;
@@ -2977,6 +3040,7 @@ int main(void)
     icon_style(SHELL_ICONS_DARK);
     icon_style(SHELL_ICONS_LIGHT);
     opens();
+    store_search();
     store_pages();
     empty_store();
     searches();

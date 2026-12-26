@@ -77,6 +77,7 @@ typedef struct {
     const gfx_picture_t *above; /* Or NULL. */
     const uint8_t *white;       /* GFX_WHITE4, 240 x 135. NULL when the system shows nothing. */
     uint8_t sprite_count;
+    uint8_t sprite_top; /* First visible row, below a fixed heading when tiles scroll. */
     gfx_sprite_t sprites[GFX_SPRITES];
 } gfx_scene_t;
 

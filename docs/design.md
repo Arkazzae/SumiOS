@@ -83,6 +83,16 @@ The selected tile sits in the middle. In both colour styles, tiles grow smoothly
 - A row of five tiles or more wraps. A shorter one would show a tile twice, so it ends at both sides.
 - When apps come or go, the selected one stays selected, or else its place.
 
+## Store
+
+| Catalogue | Search | App |
+| --- | --- | --- |
+| ![Catalogue](../tests/screens/store-catalogue-en.png) | ![Store search](../tests/screens/store-search-en.png) | ![Radio](../tests/screens/store-radio-en.png) |
+
+The native Store shows three apps at a time. Only the selected row has a white background. Each app keeps its colour artwork throughout the Store, including in filtered results. Apps without artwork use their package glyph. A longer name takes priority over the size, which is also on the app page.
+
+Use Left and Right for pages or type to search the whole catalogue. Enter on a result opens its details. Esc goes back to the results, then clears the search. Downloads show the amount transferred and a percentage. For a batch, the percentage covers all selected updates.
+
 ## First start
 
 Four short steps: language, the time, time zone, and the keys. Esc goes back one step. Until the last step is done, the next start begins again with the first.

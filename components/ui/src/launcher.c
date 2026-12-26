@@ -2,7 +2,7 @@
 #include "sprites.h"
 #include <string.h>
 
-static const gfx_sprite_image_t *art(const char *id)
+const gfx_sprite_image_t *ui_tile_art(const char *id)
 {
     if (id)
         for (size_t i = 0; i < sizeof sprites / sizeof *sprites; i++)
@@ -19,7 +19,7 @@ void ui_launcher_scene(gfx_surface_t *s, const ui_launcher_t *launcher, gfx_scen
     } else {
         ui_status(s, &launcher->status);
     }
-    ui_launcher_tiles(s, launcher, scene, art);
+    ui_launcher_tiles(s, launcher, scene, ui_tile_art);
 }
 
 void ui_launcher(gfx_surface_t *s, const ui_launcher_t *launcher)

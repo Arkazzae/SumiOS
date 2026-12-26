@@ -314,6 +314,8 @@ unsigned shell_text(const shell_t *sh)
         return SHELL_TEXT_BEGINS;
     case SHELL_SEARCH:
         return SHELL_TEXT_SEARCH;
+    case SHELL_STORE:
+        return store_text(sh);
     case SHELL_SETTINGS:
     case SHELL_SETUP:
         if (sh->edit)
@@ -404,7 +406,7 @@ void shell_copying(shell_t *sh, const char *name, const uint8_t *icon, int perce
 static void draw_copying(const shell_t *sh, gfx_surface_t *s)
 {
     gfx_icon_t icon = {sh->copying_icon};
-    ui_store_progress(s, &(ui_store_progress_t){.status = status(sh, NULL),
+    ui_store_progress(s, NULL, &(ui_store_progress_t){.status = status(sh, NULL),
                                                 .icon = sh->copying_icon ? &icon : NULL,
                                                 .name = sh->copying_name,
                                                 .line = say(sh, TEXT_MEMORY_CARD),
@@ -528,7 +530,7 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             draw_setup(sh, s, at);
             break;
         case SHELL_STORE:
-            draw_store(sh, s, at);
+            draw_store(sh, s, scene, at);
             break;
         }
     }

@@ -58,9 +58,12 @@ Na `dev` Sklep i Portal USB pobierają nowe apki i aktualizacje z GitHuba. Po od
 
 **Sklep** na liście apek pokazuje apki projektu, na górze te z aktualizacją. Potrzebuje [Wi-Fi](wifi.md).
 
-<img src="../../tests/screens/store-list-pl.png" width="240" alt="Sklep z aktualizacjami na górze">
+<img src="../../tests/screens/store-catalogue-pl.png" width="240" alt="Katalog aplikacji w Sklepie">
+<img src="../../tests/screens/store-search-pl.png" width="240" alt="Wyniki wyszukiwania w Sklepie">
 
-1. Otwórz **Sklep**, wybierz apkę strzałkami `↑` `↓` i naciśnij `Enter`.
+Zacznij pisać nazwę apki, aby przeszukać wszystkie strony. Działa też identyfikator pakietu, np. `mail` znajdzie Pocztę. Możesz pominąć polskie znaki. `Backspace` usuwa literę, a `Esc` czyści wyszukiwanie. Po liście poruszasz się strzałkami `↑` `↓`, a strony zmieniasz strzałkami `←` `→`.
+
+1. Wybierz apkę i naciśnij `Enter`, żeby zobaczyć opis i dostępne opcje.
 2. Wybierz **Zainstaluj na microSD**, **Zaktualizuj**, **Otwórz** albo **Usuń**. Bez karty pierwszy przycisk to **Zainstaluj w pamięci flash**. Gdy są co najmniej dwie aktualizacje, pierwszy wiersz listy pobiera je wszystkie, po jednej stronie.
 3. Poczekaj na tym ekranie. `Esc` przerywa pobieranie, a dotychczasowa wersja zostaje.
 

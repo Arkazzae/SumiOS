@@ -282,6 +282,7 @@
   "no_error": "Нет",
   "error_note": "Перепишите в отчёт об ошибке",
   "store": "Магазин",
+  "store_search": "Поиск",
   "store_connecting": "Подключение к Wi-Fi…",
   "store_checking": "Проверка приложений…",
   "store_needs_wifi": "Магазину нужен Wi-Fi",

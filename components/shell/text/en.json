@@ -280,6 +280,7 @@
   "no_error": "None",
   "error_note": "Copy it into a bug report",
   "store": "Store",
+  "store_search": "Search",
   "store_connecting": "Connecting to Wi-Fi…",
   "store_checking": "Checking for apps…",
   "store_needs_wifi": "The store needs Wi-Fi",

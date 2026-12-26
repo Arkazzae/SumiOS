@@ -56,7 +56,46 @@ static bool all_row(const shell_t *sh)
     return updates(sh) >= 2;
 }
 
-enum { UPDATE_PAGE = -1, PREVIOUS = -2, NEXT = -3 };
+enum { UPDATE_PAGE = -1, PREVIOUS = -2, NEXT = -3, OTHER_PAGE = -4 };
+
+unsigned store_text(const shell_t *sh)
+{
+    if (sh->store_view != VIEW_LIST || !sh->store_rows || facts(sh)->state < LINK_STORE_READY)
+        return SHELL_TEXT_NONE;
+    return sh->typed_len ? SHELL_TEXT_SEARCH : SHELL_TEXT_BEGINS;
+}
+
+/* The device already reads every name when it loads a page. Typing never needs Wi-Fi. */
+static bool directory(const link_store_t *st)
+{
+    return st->directory && st->total <= SHELL_FOUND_MAX;
+}
+
+static int local_app(const link_store_t *st, const char *id)
+{
+    for (int i = 0; i < st->count; i++)
+        if (!strcmp(st->apps[i].id, id))
+            return i;
+    return OTHER_PAGE;
+}
+
+static void filter(shell_t *sh)
+{
+    const link_store_t *st = facts(sh);
+    bool global = directory(st);
+    int count = global ? (int)st->total : sh->store_rows;
+    sh->found_count = 0;
+    for (int pass = 0; pass <= 1; pass++) {
+        for (int n = 0; n < count; n++) {
+            int i = global ? n : sh->store_order[n];
+            const char *id = global ? st->directory[i].id : st->apps[i].id;
+            const char *name = global ? st->directory[i].name : st->apps[i].name;
+            int a = find_match(name, sh->typed), b = find_match(id, sh->typed);
+            if ((a < 0 || (b >= 0 && b < a) ? b : a) == pass)
+                sh->found[sh->found_count++] = (uint8_t)i;
+        }
+    }
+}
 
 static bool previous(const shell_t *sh)
 {
@@ -71,12 +110,19 @@ static bool next(const shell_t *sh)
 
 static int rows(const shell_t *sh)
 {
+    if (sh->typed_len)
+        return sh->found_count;
     return sh->store_rows + all_row(sh) + previous(sh) + next(sh);
 }
 
 /* An offer index, or the action of a row outside the sorted offers. */
 static int row_app(const shell_t *sh, int row)
 {
+    if (sh->typed_len) {
+        const link_store_t *st = facts(sh);
+        int i = sh->found[row];
+        return directory(st) ? local_app(st, st->directory[i].id) : i;
+    }
     if (previous(sh)) {
         if (!row)
             return PREVIOUS;
@@ -115,8 +161,8 @@ static void show_row(shell_t *sh, int row, int64_t now)
 {
     int count = rows(sh);
     sh->store_row = (uint8_t)clamp(row, 0, count ? count - 1 : 0);
-    int top = clamp((int)sh->scroll.target, sh->store_row - VISIBLE_ROWS + 1, sh->store_row);
-    top = clamp(top, 0, count > VISIBLE_ROWS ? count - VISIBLE_ROWS : 0);
+    int top = clamp((int)sh->scroll.target, sh->store_row - UI_STORE_ROWS + 1, sh->store_row);
+    top = clamp(top, 0, count > UI_STORE_ROWS ? count - UI_STORE_ROWS : 0);
     if (now < 0)
         ui_spring_rest(&sh->scroll, (float)top);
     else if (top != (int)sh->scroll.target)
@@ -141,6 +187,8 @@ void open_store(shell_t *sh)
     sh->store = (link_store_request_t){0};
     sh->store_rows = 0;
     sh->store_back = false;
+    sh->store_wanted[0] = 0;
+    sh->typed[0] = sh->typed_len = 0;
     ask(sh, LINK_STORE_LOOK);
 }
 
@@ -278,9 +326,14 @@ void store_link(shell_t *sh)
     const link_store_t *st = facts(sh);
     bool same = st->apps && st->token == sh->store.token && st->count == sh->store_rows &&
                 sh->store_rows;
-    int app = same ? row_app(sh, sh->store_row) : -1;
+    int app = same && !sh->typed_len ? row_app(sh, sh->store_row) : -1;
     sh->store = (link_store_request_t){st->token, st->page};
     sort(sh);
+    if (!same && sh->typed_len) {
+        sh->found_count = 0;
+        if (sh->store_rows)
+            filter(sh);
+    }
     /* Never confirm a removal against a changed list. */
     if (!same && sh->asking == ASK_REMOVE) {
         sh->dialog_open = false;
@@ -291,9 +344,23 @@ void store_link(shell_t *sh)
         sh->store_view = VIEW_LIST;
         sh->store_app = sh->store_all = 0;
     }
+    if (!sh->store_rows && st->state == LINK_STORE_READY && !st->page) {
+        sh->store_wanted[0] = 0;
+        sh->typed[0] = sh->typed_len = 0;
+    }
     if (!same && st->state == LINK_STORE_READY && !sh->store_rows && st->page) {
         /* A shorter index may have lost the requested page. Start again at the first. */
         ask(sh, LINK_STORE_LOOK);
+    } else if (!same && sh->store_rows && sh->typed_len) {
+        /* Re-check by ID, never by the result's old row or the page's old token. */
+        int found = sh->store_wanted[0] ? local_app(st, sh->store_wanted) : -1;
+        sh->store_wanted[0] = 0;
+        show_row(sh, found < 0 ? 0 : app_row(sh, found), -1);
+        if (found >= 0 && rows(sh) && row_app(sh, sh->store_row) == found) {
+            sh->store_app = (uint8_t)found;
+            sh->store_button = 0;
+            view(sh, VIEW_APP);
+        }
     } else if (!same && sh->store_rows) {
         int first = previous(sh), last = rows(sh) - 1 - next(sh);
         show_row(sh, sh->store_back ? last : first, -1);
@@ -344,11 +411,39 @@ static void turn_page(shell_t *sh, bool back)
     ask(sh, LINK_STORE_PAGE);
 }
 
+static bool search_key_pressed(shell_t *sh, os_key_t key)
+{
+    if (key.code == OS_KEY_ESC || key.code == OS_KEY_BACKSPACE || key.code == OS_KEY_DELETE) {
+        if (!sh->typed_len || (key.code == OS_KEY_ESC && key.kind != OS_PRESS))
+            return false;
+        int app = rows(sh) ? row_app(sh, sh->store_row) : -1;
+        if (key.code == OS_KEY_ESC)
+            sh->typed_len = 0;
+        else {
+            do
+                sh->typed_len--;
+            while (sh->typed_len && (sh->typed[sh->typed_len] & 0xc0) == 0x80);
+        }
+        sh->typed[sh->typed_len] = 0;
+        if (!sh->typed_len) {
+            show_row(sh, app >= 0 ? app_row(sh, app) : previous(sh), -1);
+            return true;
+        }
+    } else if ((!sh->typed_len && key.code == ' ') ||
+               !type_into(sh->typed, &sh->typed_len, FIND_NAME_MAX, key))
+        return false;
+    filter(sh);
+    show_row(sh, 0, -1);
+    return true;
+}
+
 static void list_key(shell_t *sh, os_key_t key, int64_t now)
 {
-    if (key.kind == OS_PRESS && key.code == OS_KEY_LEFT && previous(sh)) {
+    if (sh->store_rows && search_key_pressed(sh, key))
+        return;
+    if (!sh->typed_len && key.kind == OS_PRESS && key.code == OS_KEY_LEFT && previous(sh)) {
         turn_page(sh, true);
-    } else if (key.kind == OS_PRESS && key.code == OS_KEY_RIGHT && next(sh)) {
+    } else if (!sh->typed_len && key.kind == OS_PRESS && key.code == OS_KEY_RIGHT && next(sh)) {
         turn_page(sh, false);
     } else if ((key.code == OS_KEY_UP || key.code == OS_KEY_DOWN) && rows(sh)) {
         int to = clamp(sh->store_row + (key.code == OS_KEY_UP ? -1 : 1), 0, rows(sh) - 1);
@@ -356,6 +451,13 @@ static void list_key(shell_t *sh, os_key_t key, int64_t now)
             show_row(sh, to, now);
     } else if (key.code == OS_KEY_ENTER && key.kind == OS_PRESS && rows(sh)) {
         int app = row_app(sh, sh->store_row);
+        if (app == OTHER_PAGE) {
+            const link_store_item_t *item = &facts(sh)->directory[sh->found[sh->store_row]];
+            memcpy(sh->store_wanted, item->id, sizeof sh->store_wanted);
+            sh->store.page = item->page;
+            ask(sh, LINK_STORE_PAGE);
+            return;
+        }
         if (app == PREVIOUS || app == NEXT) {
             turn_page(sh, app == PREVIOUS);
             return;
@@ -446,55 +548,89 @@ static const char *line_of(const shell_t *sh, const link_app_t *a, char *out, si
     }
 }
 
-static void draw_list(const shell_t *sh, gfx_surface_t *s, int64_t at)
+static void draw_list(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
 {
-    enum { SHOWN = VISIBLE_ROWS + 2 };
-    ui_row_t shown[SHOWN];
-    gfx_icon_t icons[SHOWN];
-    char values[SHOWN][16];
+    enum { SHOWN = UI_STORE_ROWS + 1 };
+    const link_store_t *st = facts(sh);
+    int total = rows(sh);
     float scroll = ui_spring_at(&sh->scroll, at);
     int first = clamp((int)scroll, 0, 255), count = 0;
-    for (; count < SHOWN && first + count < rows(sh); count++) {
-        int app = row_app(sh, first + count);
+    ui_store_row_t shown[SHOWN] = {0};
+    gfx_icon_t icons[SHOWN];
+    char values[SHOWN][16];
+    for (; count < SHOWN && first + count < total; count++) {
+        int row = first + count, app = row_app(sh, row);
+        ui_store_row_t *r = &shown[count];
         if (app == PREVIOUS || app == NEXT) {
-            text_t name = app == PREVIOUS ? TEXT_STORE_PREVIOUS : TEXT_STORE_NEXT;
-            shown[count] = (ui_row_t){.label = say(sh, name)};
+            r->name = say(sh, app == PREVIOUS ? TEXT_STORE_PREVIOUS : TEXT_STORE_NEXT);
+            r->icon = app == PREVIOUS ? &gfx_icon_previous : &gfx_icon_next;
             continue;
         }
         if (app == UPDATE_PAGE) {
-            text_t name = facts(sh)->total > LINK_APPS_MAX ? TEXT_STORE_UPDATE_PAGE : TEXT_UPDATE_ALL;
+            text_t name = st->total > LINK_APPS_MAX ? TEXT_STORE_UPDATE_PAGE : TEXT_UPDATE_ALL;
             snprintf(values[count], sizeof values[count], "%d", updates(sh));
-            shown[count] = (ui_row_t){.icon = &gfx_icon_install,
-                                      .label = say(sh, name),
-                                      .value = values[count]};
+            r->name = say(sh, name);
+            r->icon = &gfx_icon_install;
+            r->value = values[count];
             continue;
         }
-        const link_app_t *a = app_at(sh, app);
-        const char *value = a->state == LINK_APP_UPDATE      ? say(sh, TEXT_NEW_VERSION)
-                            : a->state == LINK_APP_INSTALLED ? say(sh, TEXT_APP_INSTALLED)
-                                                             : values[count];
-        text_size_kb(sh->settings.language, values[count], sizeof values[count], (int)kb(a->size));
-        shown[count] =
-            (ui_row_t){.icon = icon_of(a, &icons[count]), .label = a->name, .value = value};
+        int state;
+        if (app == OTHER_PAGE) {
+            const link_store_item_t *item = &st->directory[sh->found[row]];
+            r->name = item->name;
+            r->id = item->id;
+            state = item->state;
+        } else {
+            const link_app_t *a = app_at(sh, app);
+            r->name = a->name;
+            r->id = a->id;
+            r->icon = icon_of(a, &icons[count]);
+            state = a->state;
+            if (blocked(a)) {
+                r->mark = &gfx_icon_card;
+                r->value = "microSD";
+                continue;
+            }
+            if (state == LINK_APP_NEW)
+                r->value = text_size_kb(sh->settings.language, values[count], sizeof values[count],
+                                        (int)kb(a->size));
+        }
+        if (state == LINK_APP_INSTALLED) {
+            r->value = say(sh, TEXT_OPEN);
+            r->mark = &gfx_icon_done;
+        } else if (state == LINK_APP_UPDATE) {
+            r->value = say(sh, TEXT_UPDATE_APP);
+            r->mark = &gfx_icon_install;
+        } else if (state == LINK_APP_TOO_NEW) {
+            r->value = "SumiOS";
+            r->mark = &gfx_icon_lock;
+        } else
+            r->mark = &gfx_icon_install;
     }
-    const link_store_t *st = facts(sh);
-    const char *title = say(sh, TEXT_STORE);
-    char page[48];
-    if (st->total > LINK_APPS_MAX) {
+    char position[20] = "";
+    if (sh->typed_len && total)
+        snprintf(position, sizeof position, "%u/%d", sh->store_row + 1u, total);
+    else if (!sh->typed_len && st->total > LINK_APPS_MAX) {
         unsigned pages = (st->total - 1) / LINK_APPS_MAX + 1;
-        snprintf(page, sizeof page, "%s  %u/%u", title, (unsigned)st->page + 1, pages);
-        title = page;
+        snprintf(position, sizeof position, "%u/%u", (unsigned)st->page + 1, pages);
     }
-    ui_list(s, &(ui_list_t){status(sh, NULL), title, shown, count,
-                            sh->store_row - first, (ui_frac_t)((scroll - (float)first) * UI_ONE)});
+    ui_store_list(s, scene, &(ui_store_list_t){
+        .status = status(sh, NULL),
+        .title = sh->typed_len ? NULL : say(sh, TEXT_STORE),
+        .search = sh->typed_len ? sh->typed : say(sh, TEXT_STORE_SEARCH),
+        .position = position, .empty = say(sh, TEXT_NO_RESULTS),
+        .previous = !sh->typed_len && previous(sh), .next = !sh->typed_len && next(sh),
+        .rows = shown, .count = count, .first = first, .total = total,
+        .selected = sh->store_row, .scroll = (ui_frac_t)((scroll - (float)first) * UI_ONE)});
 }
 
-static void draw_app(const shell_t *sh, gfx_surface_t *s)
+static void draw_app(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene)
 {
     const link_app_t *a = app_at(sh, sh->store_app);
     gfx_icon_t icon;
     char line[64];
-    ui_store_app_t v = {.status = status(sh, NULL),
+    ui_store_app_t v = {.status = status(sh, say(sh, TEXT_STORE)),
+                        .id = a->id,
                         .icon = icon_of(a, &icon),
                         .name = a->name,
                         .line = line_of(sh, a, line, sizeof line)};
@@ -525,19 +661,20 @@ static void draw_app(const shell_t *sh, gfx_surface_t *s)
     if (!v.note)
         v.summary = a->summary;
     v.selected = sh->store_button;
-    ui_store_app(s, &v);
+    ui_store_app(s, scene, &v);
 }
 
-static void draw_progress(const shell_t *sh, gfx_surface_t *s)
+static void draw_progress(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene)
 {
     const link_store_t *st = facts(sh);
     const link_app_t *a = app_at(sh, sh->store_app);
     const char *l = sh->settings.language;
     bool writing = st->state == LINK_STORE_WRITING;
-    int percent = writing ? 100 : (int)((uint64_t)st->done * 100 / a->size);
+    int percent = writing ? 100 : a->size ? (int)((uint64_t)st->done * 100 / a->size) : 0;
     gfx_icon_t icon;
     char line[64], what[64];
-    ui_store_progress_t p = {.status = status(sh, NULL),
+    ui_store_progress_t p = {.status = status(sh, say(sh, TEXT_STORE)),
+                             .id = a->id,
                              .icon = icon_of(a, &icon),
                              .name = a->name,
                              .line = line_of(sh, a, line, sizeof line)};
@@ -551,14 +688,15 @@ static void draw_progress(const shell_t *sh, gfx_surface_t *s)
         p.percent = percent;
     }
     p.esc = writing ? NULL : say(sh, TEXT_ESC_STOPS);
-    ui_store_progress(s, &p);
+    ui_store_progress(s, scene, &p);
 }
 
-static void draw_done(const shell_t *sh, gfx_surface_t *s)
+static void draw_done(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene)
 {
     const link_app_t *a = app_at(sh, sh->store_app);
     gfx_icon_t icon;
-    ui_store_app(s, &(ui_store_app_t){.status = status(sh, NULL),
+    ui_store_app(s, scene, &(ui_store_app_t){.status = status(sh, say(sh, TEXT_STORE)),
+                                      .id = a->id,
                                       .icon = icon_of(a, &icon),
                                       .name = a->name,
                                       .line = say(sh, TEXT_APP_DONE),
@@ -566,11 +704,10 @@ static void draw_done(const shell_t *sh, gfx_surface_t *s)
                                       .buttons = {say(sh, TEXT_OPEN)}});
 }
 
-void draw_store(const shell_t *sh, gfx_surface_t *s, int64_t at)
+void draw_store(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
 {
     const link_store_t *st = facts(sh);
     ui_store_note_t note = {.status = status(sh, NULL), .title = say(sh, TEXT_STORE)};
-    ui_row_t row = {0};
     switch (st->state) {
     case LINK_STORE_CLOSED:
     case LINK_STORE_CONNECTING:
@@ -581,30 +718,30 @@ void draw_store(const shell_t *sh, gfx_surface_t *s, int64_t at)
         break;
     case LINK_STORE_OFFLINE:
         note.line = say(sh, TEXT_STORE_NEEDS_WIFI);
-        row = (ui_row_t){.icon = &gfx_icon_wifi, .label = say(sh, TEXT_WIFI_SETTINGS)};
-        note.row = &row;
+        note.icon = &gfx_icon_wifi;
+        note.action = say(sh, TEXT_WIFI_SETTINGS);
         break;
     case LINK_STORE_UNREACHABLE:
         note.line = say(sh, TEXT_STORE_UNREACHABLE);
-        row = (ui_row_t){.label = say(sh, TEXT_STORE_TRY_AGAIN)};
-        note.row = &row;
+        note.action = say(sh, TEXT_STORE_TRY_AGAIN);
         break;
     default:
         if (sh->store_view == VIEW_APP)
-            draw_app(sh, s);
+            draw_app(sh, s, scene);
         else if (sh->store_view == VIEW_PROGRESS)
-            draw_progress(sh, s);
+            draw_progress(sh, s, scene);
         else if (sh->store_view == VIEW_REMOVING) {
             note.line = say(sh, TEXT_REMOVING_CARD);
-            ui_store_note(s, &note);
+            ui_store_note(s, scene, &note);
         } else if (sh->store_view == VIEW_DONE)
-            draw_done(sh, s);
+            draw_done(sh, s, scene);
         else if (sh->store_rows)
-            draw_list(sh, s, at);
-        else
-            ui_store_note(s, &(ui_store_note_t){note.status, note.title, say(sh, TEXT_STORE_EMPTY),
-                                                NULL, true});
+            draw_list(sh, s, scene, at);
+        else {
+            note.line = say(sh, TEXT_STORE_EMPTY);
+            ui_store_note(s, scene, &note);
+        }
         return;
     }
-    ui_store_note(s, &note);
+    ui_store_note(s, scene, &note);
 }

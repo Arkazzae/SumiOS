@@ -1171,6 +1171,10 @@ static void pages(void)
     publish();
     link_store_t f = look();
     CHECK(f.state == LINK_STORE_READY && f.total == APPS && f.count == 16 && !f.page);
+    REQUIRE(f.directory);
+    CHECK(!strcmp(f.directory[19].id, "app-19"));
+    CHECK(!strcmp(f.directory[19].name, "The app-19"));
+    CHECK(f.directory[19].page == 1 && f.directory[19].state == LINK_APP_NEW);
     CHECK(offer("app-00") && offer("app-15") && !offer("app-16"));
     uint32_t token = f.token;
     unsigned before = shared->requests;
@@ -1223,6 +1227,12 @@ static void pages(void)
     before = shared->requests;
     f = look();
     CHECK(f.total == APPS - 1 && f.count == 16);
+    REQUIRE(f.directory);
+    for (unsigned i = 0; i < f.total; ++i) {
+        const link_store_item_t *item = &f.directory[i];
+        CHECK(strcmp(item->id, "app-03"));
+        CHECK((item->page == 0) == (offer(item->id) != NULL));
+    }
     CHECK_EQ(shared->requests, before + 4); /* The index twice. */
     char all[2][16][16];
     memset(all, 0, sizeof all);
