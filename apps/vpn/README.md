@@ -1,4 +1,4 @@
-# VPN 1.1.0 on Cardputer
+# VPN on Cardputer
 
 Search for **VPN** in the launcher. It needs [Wi-Fi](../../docs/owner/wifi.md). WireGuard has
 run in tests only, on the [service layer](../../targets/s3/svc/README.md#vpn).

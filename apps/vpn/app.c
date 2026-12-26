@@ -95,14 +95,20 @@ static bool encode(qr_t *q, const char *url)
     return false;
 }
 
-enum { WHITE = 0xffffff, DARK = 0x13263e, MUTED = 0x465c72, BLUE = 0x125bc6,
-       GREEN = 0x007654, RED = 0xb53424 };
+enum {
+    DARK = 0x000000,
+    CARD = 0x222222,
+    MUTED = 0xbbbbbb,
+    WHITE = 0xffffff,
+    BLUE = 0x90caff,
+    GREEN = 0x75edb4,
+    RED = 0xff938b
+};
 
 static gfx_ink_t ink(const gfx_surface_t *s, unsigned rgb)
 {
     if (s->format == GFX_WHITE4) {
-        unsigned level = rgb == WHITE ? 15 : rgb == 0xdbe3eb ? 13 : rgb == MUTED ? 5
-                         : rgb == DARK ? 2 : rgb == 0 ? 0 : 3;
+        unsigned level = rgb == DARK ? 0 : rgb == CARD ? 2 : rgb == MUTED ? 11 : 15;
         return (gfx_ink_t){level, 255};
     }
     return (gfx_ink_t){gfx_rgb(rgb >> 16, rgb >> 8, rgb), 255};
@@ -122,11 +128,12 @@ static void login(app_t *a, gfx_surface_t *s)
     int px = GFX_H / (q->size + 8);
     int left = GFX_W - (GFX_H + q->size * px) / 2;
     int top = (GFX_H - q->size * px) / 2;
-    label(s, 9, 25, "Tailscale", OS_FONT_19_BOLD, DARK);
+    gfx_rect(s, GFX_W - GFX_H, 0, GFX_H, GFX_H, ink(s, WHITE));
+    label(s, 9, 25, "Tailscale", OS_FONT_19_BOLD, WHITE);
     label(s, 9, 55, text_in(language, TEXT_SCAN), OS_FONT_15_BOLD, BLUE);
     label(s, 9, 74, text_in(language, TEXT_PHONE), OS_FONT_15_BOLD, BLUE);
     label(s, 9, 93, text_in(language, TEXT_SIGN_IN), OS_FONT_14, MUTED);
-    label(s, 9, 122, text_in(language, TEXT_CANCEL), OS_FONT_12_BOLD, DARK);
+    label(s, 9, 122, text_in(language, TEXT_CANCEL), OS_FONT_12_BOLD, WHITE);
     for (int y = 0; y < q->size; y++)
         for (int x = 0; x < q->size; x++)
             if (qr_dark(q, x, y))
@@ -222,19 +229,20 @@ static void panel(app_t *a, gfx_surface_t *s)
     }
     const char *tabs[] = {"Tailscale", "WireGuard", "OpenVPN"};
     for (unsigned i = 0; i < 3; i++) {
-        int x = 40 + i * 80;
+        int x = 42 + i * 78;
         bool selected = i == a->mode;
-        if (selected)
-            gfx_round(s, &(gfx_round_t){GFX_FX(x - 37), GFX_FX(5), GFX_FX(74), GFX_FX(24),
-                                        GFX_FX(7)}, ink(s, DARK));
+        int w = selected ? 76 : 74, h = selected ? 26 : 24;
+        gfx_round(s, &(gfx_round_t){GFX_FX(x - w / 2), GFX_FX(18 - h / 2), GFX_FX(w),
+                                    GFX_FX(h), GFX_FX(9)}, ink(s, selected ? WHITE : CARD));
         gfx_style_t style = {os_font(OS_FONT_12_BOLD), GFX_CENTER, 0,
-                             ink(s, selected ? WHITE : MUTED)};
-        gfx_text_ellipsis(s, x, 21, tabs[i], strlen(tabs[i]), 74, &style);
+                             ink(s, selected ? DARK : MUTED)};
+        gfx_text_ellipsis(s, x, 22, tabs[i], strlen(tabs[i]), 70, &style);
     }
-    label(s, 12, 59, title, OS_FONT_19_BOLD, color);
-    label(s, 12, 82, a->failed ? text_in(language, TEXT_REJECTED) : detail,
+    label(s, 12, 60, title, OS_FONT_19_BOLD, color);
+    label(s, 12, 83, a->failed ? text_in(language, TEXT_REJECTED) : detail,
           OS_FONT_14, MUTED);
-    gfx_rect(s, 12, 99, 216, 1, ink(s, 0xdbe3eb));
+    gfx_round(s, &(gfx_round_t){GFX_FX(4), GFX_FX(100), GFX_FX(232), GFX_FX(31), GFX_FX(9)},
+              ink(s, CARD));
     const char *action = a->asking ? text_in(language, TEXT_ERASE)
         : blocked(state) ? text_in(language, TEXT_CLOSE)
         : state == OS_VPN_CONNECTED ? text_in(language, TEXT_DISCONNECT)
@@ -242,12 +250,14 @@ static void panel(app_t *a, gfx_surface_t *s)
         : check ? text_in(language, TEXT_CHECK)
         : state == OS_VPN_OFF ? text_in(language, TEXT_CONNECT)
         : text_in(language, TEXT_RETRY);
-    label(s, 12, 122, action, OS_FONT_14_BOLD, a->asking ? RED : BLUE);
-    if (!blocked(state))
-        label(s, 145, 122, a->asking ? text_in(language, TEXT_ESC_CANCEL)
+    label(s, 12, 121, action, OS_FONT_14_BOLD, a->asking ? RED : WHITE);
+    if (!blocked(state)) {
+        const char *hint = a->asking ? text_in(language, TEXT_ESC_CANCEL)
             : active(state) ? text_in(language, TEXT_CLOSE)
-            : tailscale ? text_in(language, TEXT_FORGET) : text_in(language, TEXT_MODE),
-            OS_FONT_14, MUTED);
+            : tailscale ? text_in(language, TEXT_FORGET) : text_in(language, TEXT_MODE);
+        gfx_style_t style = {os_font(OS_FONT_14), GFX_RIGHT, 0, ink(s, MUTED)};
+        gfx_text_ellipsis(s, 228, 121, hint, strlen(hint), 87, &style);
+    }
 }
 
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
@@ -273,7 +283,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     }
     if (a->dirty) {
         a->last = next;
-        gfx_clear(s, ink(s, WHITE).value);
+        gfx_clear(s, ink(s, DARK).value);
         if (a->qr.size)
             login(a, s);
         else

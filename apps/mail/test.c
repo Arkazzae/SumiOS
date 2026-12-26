@@ -14,6 +14,9 @@ int main(void)
                      "Północ\tZdjęcia z Gdyni\twczoraj\t\ts@example.org\t41:0");
     stage_open(&app_mail);
     CHECK(stage_picture("list"));
+    press(OS_KEY_DOWN);
+    CHECK(stage_picture("starred"));
+    press(OS_KEY_UP);
     stage_reply_text("Podeślę dziś nowe okładki. Wolisz zachód nad morzem czy góry we mgle?");
     press(OS_KEY_ENTER);
     CHECK(stage_picture("read"));
@@ -49,6 +52,14 @@ int main(void)
     stage_press(OS_KEY_ENTER, OS_CTRL);
     press(OS_KEY_ESC);
     press(OS_KEY_ESC);
+    stage_close();
+    stage_forget();
+    stage_language("ru");
+    stage_reply_text("");
+    stage_open(&app_mail);
+    press('c');
+    stage_type("d@example.org\nВстреча\nУвидимся в субботу?");
+    CHECK(stage_picture("write-ru"));
     stage_close();
     TEST_END();
 }

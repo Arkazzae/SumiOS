@@ -1,10 +1,11 @@
 /* Repository inbox. A response never supplies an endpoint or a credential. */
 #include "../common/service.h"
+#include "../common/list.h"
 enum {
-    GH = 0x0d1117,
-    GHTxt = 0xf0f6fc,
-    GHMuted = 0x9ca7b4,
-    GHEdge = 0x30363d,
+    GH = Paper,
+    GHTxt = WHITE,
+    GHMuted = Dim,
+    GHEdge = 0x333333,
     GHBlue = 0x58a6ff,
     Green = 0x3fca62,
     Violet = 0xbc8cff
@@ -110,25 +111,28 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         return false;
     return true;
 }
-static void badge(gfx_surface_t *s, char kind, int y)
+static void badge(gfx_surface_t *s, char kind, int y, bool focus)
 {
-    int x = 20;
+    int x = 23;
+    unsigned issue = focus ? 0x14753a : Green;
+    unsigned pull = focus ? 0x713db9 : Violet;
+    unsigned failed = focus ? 0xb52520 : 0xff746b;
     if (kind == 'p') {
-        ring(s, x - 5, y - 5, 2, 1.8, Violet);
-        ring(s, x - 5, y + 5, 2, 1.8, Violet);
-        ring(s, x + 5, y + 5, 2, 1.8, Violet);
-        line(s, x - 5, y - 2.5, x - 5, y + 2.5, 1.8, Violet);
-        line(s, x + 5, y + 2.5, x + 5, y - 3, 1.8, Violet);
-        line(s, x + 5, y - 3, x + 3, y - 5, 1.8, Violet);
-        line(s, x + 3, y - 5, x, y - 5, 1.8, Violet);
-        tri(s, x - 1, y - 5, x + 2.7, y - 8.5, x + 2.7, y - 1.5, Violet);
+        ring(s, x - 5, y - 5, 2, 1.8, pull);
+        ring(s, x - 5, y + 5, 2, 1.8, pull);
+        ring(s, x + 5, y + 5, 2, 1.8, pull);
+        line(s, x - 5, y - 2.5, x - 5, y + 2.5, 1.8, pull);
+        line(s, x + 5, y + 2.5, x + 5, y - 3, 1.8, pull);
+        line(s, x + 5, y - 3, x + 3, y - 5, 1.8, pull);
+        line(s, x + 3, y - 5, x, y - 5, 1.8, pull);
+        tri(s, x - 1, y - 5, x + 2.7, y - 8.5, x + 2.7, y - 1.5, pull);
     } else if (kind == 'i') {
-        ring(s, x, y, 6.6, 1.8, Green);
-        circle(s, x, y, 2, Green);
+        ring(s, x, y, 6.6, 1.8, issue);
+        circle(s, x, y, 2, issue);
     } else {
-        ring(s, x, y, 6.7, 1.7, 0xf85149);
-        line(s, x - 2, y - 2, x + 2, y + 2, 1.7, 0xf85149);
-        line(s, x + 2, y - 2, x - 2, y + 2, 1.7, 0xf85149);
+        ring(s, x, y, 6.7, 1.7, failed);
+        line(s, x - 2, y - 2, x + 2, y + 2, 1.7, failed);
+        line(s, x + 2, y - 2, x - 2, y + 2, 1.7, failed);
     }
 }
 static void inbox(hub_t *h, gfx_surface_t *s)
@@ -138,35 +142,25 @@ static void inbox(hub_t *h, gfx_surface_t *s)
                 h->status == OS_PENDING ? "" : T(AGAIN));
         return;
     }
-    char owner[96];
-    copy_text(owner, sizeof owner, entry(h, REPO));
-    char *name = strchr(entry(h, REPO), '/');
+    int right = 222 - R(228, 22, T(INBOX), CaptionB, GHMuted);
+    const char *repo = entry(h, REPO), *slash = strchr(repo, '/');
     int x = 12;
-    if (name && (size_t)(name - entry(h, REPO)) < sizeof owner) {
-        owner[name - entry(h, REPO)] = 0;
-        name++;
-        size_t used = strlen(owner);
-        if (used + 4 < sizeof owner)
-            memcpy(owner + used, " / ", 4);
-        x += fit(12, 23, owner, Small, GHMuted, 87);
-    } else
-        name = owner;
-    fit(x, 23, name, Medium, GHTxt, 179 - x);
-    R(228, 23, T(INBOX), SmallB, GHTxt);
-    fill(s, 183, 30, 49, 2, 0xf78166);
-    int start = first_row(h->selected, h->count, 3);
-    for (int i = 0; i < 3 && start + i < h->count; i++) {
-        int y = 50 + 34 * i;
+    if (slash) {
+        const gfx_style_t style = {os_font(Small), GFX_LEFT, 0, ink(GHMuted)};
+        x += gfx_text_ellipsis(s, x, 22, repo, (size_t)(slash - repo), 73, &style);
+        x += L(x, 22, " / ", Small, GHMuted);
+        repo = slash + 1;
+    }
+    fit(x, 22, repo, Medium, GHTxt, right - x);
+    int start = first_row(h->selected, h->count, 4);
+    for (int i = 0; i < 4 && start + i < h->count; i++) {
+        int y = 43 + 26 * i;
         char **row = h->fields + (start + i) * COLUMNS;
         bool on = start + i == h->selected;
-        fill(s, 0, y - (i ? 17 : 18), 240, 1, GHEdge);
-        if (on) {
-            fill(s, 0, y - 17, 240, 34, 0x1b2b40);
-            fill(s, 0, y - 17, 3, 34, 0x368aff);
-        }
-        badge(s, *row[KIND], y);
-        int right = label(s, 228, y + 5, row[REF], Small, on ? GHBlue : GHMuted, GFX_RIGHT, 70);
-        fit(37, y + 5, row[TITLE], on ? RowB : Row, GHTxt, 184 - right);
+        list_card(s, y - 12, 24, on);
+        badge(s, *row[KIND], y, on);
+        int ref = label(s, 224, y + 5, row[REF], Small, on ? OnWhite : GHMuted, GFX_RIGHT, 65);
+        fit(38, y + 5, row[TITLE], on ? RowB : Row, on ? Paper : GHTxt, 180 - ref);
     }
 }
 static const char *repo_name(hub_t *h)
@@ -177,7 +171,7 @@ static const char *repo_name(hub_t *h)
 static void detail(hub_t *h, gfx_surface_t *s)
 {
     char t[88], k = *entry(h, KIND);
-    badge(s, k, 17);
+    badge(s, k, 17, false);
     snprintf(t, sizeof t, "%s %s", k == 'i' ? T(ISSUE) : k == 'p' ? "PR" : T(TEST), entry(h, REF));
     fit(36, 22, t, SmallB, GHMuted, 102);
     label(s, 228, 22, repo_name(h), Small, GHBlue, GFX_RIGHT, 89);
@@ -189,7 +183,7 @@ static void detail(hub_t *h, gfx_surface_t *s)
 }
 static void diff(hub_t *h, gfx_surface_t *s)
 {
-    badge(s, 'p', 17);
+    badge(s, 'p', 17, false);
     fit(37, 22, entry(h, TITLE), RowB, GHTxt, 139);
     label(s, 228, 22, entry(h, REF), Small, GHMuted, GFX_RIGHT, 50);
     char summary[160];
@@ -197,7 +191,7 @@ static void diff(hub_t *h, gfx_surface_t *s)
     summary[strcspn(summary, "\n")] = 0;
     char *fields = summary, *name = strsep(&fields, "\t"),
          *add = fields ? strsep(&fields, "\t") : NULL;
-    fill(s, 0, 31, 240, 24, 0x181e26);
+    box(s, 8, 31, 224, 24, 9, Card);
     fit(12, 48, name, Mono, GHTxt, 128);
     if (add && fields) {
         label(s, 205, 48, add, Mono, 0x68d391, GFX_RIGHT, 36);

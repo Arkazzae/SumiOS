@@ -232,6 +232,15 @@ int main(void)
     modes("pl");
     compact_tabs("en");
     compact_tabs("pl");
+    stage_language("ru");
+    stage_vpn(NULL);
+    stage_open(&app_vpn);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1200);
+    CHECK(stage_picture("login-ru"));
+    stage_wait(12500);
+    CHECK(stage_picture("connected-ru"));
+    stage_close();
     widths("en");
     widths("pl");
     widths("ru");

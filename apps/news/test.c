@@ -16,7 +16,14 @@ int main(void)
     CHECK(stage_picture("sources"));
     press(OS_KEY_ENTER);
     CHECK(stage_picture("list"));
+    press(OS_KEY_DOWN);
+    CHECK(stage_picture("next"));
+    press(OS_KEY_UP);
     press(OS_KEY_ENTER);
+    CHECK(stage_picture("read"));
+    press(OS_KEY_DOWN);
+    CHECK(stage_picture("continued"));
+    press(OS_KEY_UP);
     CHECK(stage_picture("read"));
     stage_close();
     stage_open(&app_news);

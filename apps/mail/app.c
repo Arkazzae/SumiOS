@@ -1,8 +1,9 @@
 /* Inbox and one local draft. Only an explicit confirmation can submit it. */
 #include "../common/service.h"
+#include "../common/list.h"
 #include <math.h>
 
-enum { Text = 0x1f1f1f, Faint = 0x494e54, Blue = 0x0b57d0, Rule = 0xdce1e6, Purple = 0x834abe };
+enum { Blue = 0x86c5ff, Purple = 0x834abe };
 enum { INBOX, READ, WRITE, SEND, DELETE_DRAFT };
 enum { LIST, BODY, SUBMIT, STAR };
 enum { SENDER, SUBJECT, TIME, FLAGS, ADDRESS, UID, COLUMNS };
@@ -250,77 +251,82 @@ static void star(gfx_surface_t *s, int x, int y)
 static void inbox(mail_t *a, gfx_surface_t *s)
 {
     if (!a->count) {
-        message(s, WHITE, Text, a->status ? reason(a->status) : T(EMPTY),
+        message(s, Paper, WHITE, a->status ? reason(a->status) : T(EMPTY),
                 a->status == OS_PENDING ? "" : T(AGAIN));
         return;
     }
     int start = first_row(a->selected, a->count, 3);
     for (int i = 0; i < 3 && i + start < a->count; i++) {
         char **row = a->fields + COLUMNS * (i + start);
-        int y = i == 0 ? 24 : i == 1 ? 67 : 111;
-        bool selected = i + start == a->selected, unread = strchr(row[FLAGS], 'u') != NULL,
+        int y = 24 + 44 * i;
+        bool on = i + start == a->selected, unread = strchr(row[FLAGS], 'u') != NULL,
              marked = strchr(row[FLAGS], '*') != NULL;
-        if (selected)
-            box(s, 4, y - 21, 232, 42, 11, 0xc2e7ff);
-        else if (i && i + start - 1 != a->selected)
-            fill(s, 48, y - 22, 180, 1, Rule);
-        avatar(s, row[SENDER], start + i, 26, y, 14);
-        fit(49, y - 2, row[SENDER], unread ? RowB : Row, Text, 123);
-        label(s, 228, y - 3, row[TIME], unread ? CaptionB : Caption, selected ? 0x064c98 : Faint,
-              GFX_RIGHT, 50);
-        fit(49, y + 14, row[SUBJECT], unread ? SmallB : Small, unread ? Text : Faint,
-            marked ? 156 : 179);
+        unsigned text = on ? Paper : WHITE, dim = on ? OnWhite : Dim;
+        list_card(s, y - 20, 40, on);
+        avatar(s, row[SENDER], start + i, 28, y, 14);
+        if (unread) {
+            circle(s, 39, y - 10, 5, on ? WHITE : Card);
+            circle(s, 39, y - 10, 3.5, on ? 0x105cc8 : Blue);
+        }
+        int time = label(s, 224, y - 3, row[TIME], Caption, dim, GFX_RIGHT, 58);
+        fit(50, y - 2, row[SENDER], unread || on ? RowB : Row, text, 168 - time);
+        fit(50, y + 14, row[SUBJECT], Small, unread ? text : dim, marked ? 153 : 174);
         if (marked)
-            star(s, 220, y + 10);
+            star(s, 216, y + 9);
     }
 }
 static void read_mail(mail_t *a, gfx_surface_t *s)
 {
-    L(12, 24, item(a, SUBJECT), Title, Text);
-    avatar(s, item(a, SENDER), a->selected, 25, 49, 13);
-    fit(46, 47, item(a, SENDER), RowB, Text, 124);
-    L(46, 61, T(SELF), Caption, Faint);
-    label(s, 228, 47, item(a, TIME), Caption, Faint, GFX_RIGHT, 51);
-    a->more = paragraph(s, a->body, 84, 3, a->scroll, Row, Text, false);
+    L(12, 24, item(a, SUBJECT), Title, WHITE);
+    box(s, 8, 31, 224, 36, 9, Card);
+    avatar(s, item(a, SENDER), a->selected, 27, 49, 13);
+    fit(46, 47, item(a, SENDER), RowB, WHITE, 124);
+    L(46, 61, T(SELF), Caption, Dim);
+    label(s, 228, 47, item(a, TIME), Caption, Dim, GFX_RIGHT, 51);
+    a->more = paragraph(s, a->body, 84, 3, a->scroll, Row, WHITE, false);
 }
 static void write_mail(mail_t *a, gfx_surface_t *s)
 {
     draft_t *d = &a->draft;
+    list_card(s, 4, 27, a->field == 0);
+    list_card(s, 34, 27, a->field == 1);
+    list_card(s, 64, 67, a->field == 2);
     if (a->field == 0) {
-        int x = 20 + L(12, 23, T(TO), SmallB, Blue);
+        int x = 20 + L(12, 23, T(TO), SmallB, OnWhite);
         if (x < 44)
             x = 44;
-        field(s, x, 23, d->to, 228 - x, Text, true);
+        field(s, x, 23, d->to, 228 - x, Paper, true);
     } else {
         line(s, 23, 11, 17, 17, 2, Blue);
         line(s, 17, 17, 23, 23, 2, Blue);
         line(s, 17, 17, 23, 17, 2, Blue);
         line(s, 23, 17, 28, 21, 2, Blue);
         int room = 183 - label(s, 228, 22, T(SEND), CaptionB, Blue, GFX_RIGHT, 130);
-        fit(37, 23, *d->recipient ? d->recipient : d->to, RowB, Text, room < 86 ? room : 86);
+        fit(37, 23, *d->recipient ? d->recipient : d->to, RowB, WHITE, room);
     }
-    fill(s, 12, 33, 216, 1, Rule);
     if (a->field == 1)
-        field(s, 12, 53, d->subject, 216, Text, true);
+        field(s, 12, 53, d->subject, 216, Paper, true);
     else
-        L(12, 53, d->subject[0] ? d->subject : T(SUBJECT), Small, Faint);
-    fill(s, 12, 63, 216, 1, Rule);
-    paragraph(s, d->body, 86, 3, -1, Row, Text, a->field == 2);
+        L(12, 53, d->subject[0] ? d->subject : T(SUBJECT), Small, Dim);
+    paragraph(s, d->body, 84, 3, -1, Row, a->field == 2 ? Paper : WHITE, a->field == 2);
 }
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     mail_t *a = app;
     if (a->status == OS_PENDING)
         finish(a);
-    clear(s, WHITE);
+    clear(s, Paper);
     if (a->screen == INBOX)
         inbox(a, s);
     else if (a->screen == READ)
         read_mail(a, s);
     else if (a->screen == WRITE)
         write_mail(a, s);
-    else
-        message(s, WHITE, Text, a->screen == SEND ? T(CONFIRM) : T(DISCARD), T(CANCEL));
+    else {
+        box(s, 8, 23, 224, 89, 18, 0x333333);
+        C(120, 61, a->screen == SEND ? T(CONFIRM) : T(DISCARD), Medium, WHITE);
+        C(120, 86, T(CANCEL), Small, Dim);
+    }
     if (a->note)
         toast(s, a->note);
     else if (a->status && (a->count || a->screen != INBOX))

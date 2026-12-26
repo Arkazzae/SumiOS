@@ -1,9 +1,10 @@
 /* Cache complete editions so a failed refresh never drops today's articles. */
 #include "../common/service.h"
+#include "../common/list.h"
 
 enum { SOURCES, LIST, ARTICLE };
 enum { FEED, TITLE, TIME, CONTENT, COLS };
-enum { Text = 0x191919, Faint = 0x545454, Accent = 0xa43800 };
+enum { Accent = 0xffab6b, AccentOnWhite = 0x9c3900 };
 typedef struct {
     int screen, total, count, source, selected, scroll, feeds, status;
     bool more, save_failed;
@@ -190,52 +191,60 @@ static bool key(void *app, const os_key_t *k, int64_t now)
 }
 static void sources(news_t *a, gfx_surface_t *s)
 {
-    L(12, 24, T(NEWS), Title, Text);
     os_time_t t;
+    char time[12];
+    const char *hint = T(AGAIN);
     if (a->refreshed && os_time(&t)) {
-        char b[12];
-        snprintf(b, sizeof b, "%d:%02d", t.hour, t.minute);
-        R(228, 24, b, Caption, Faint);
-    } else
-        R(228, 24, T(AGAIN), Caption, Faint);
+        snprintf(time, sizeof time, "%d:%02d", t.hour, t.minute);
+        hint = time;
+    }
+    int right = 220 - R(228, 22, hint, Caption, Dim);
+    fit(12, 23, T(NEWS), Title, WHITE, right - 12);
     int start = first_row(a->source, a->feeds + 1, 4);
     for (int i = 0; i < 4 && i + start <= a->feeds; i++) {
-        int n = start + i, y = 34 + 25 * i;
+        int n = start + i, y = 31 + 26 * i;
         bool on = n == a->source;
-        if (on)
-            box(s, 4, y, 232, 24, 9, Text);
-        else if (i && n - 1 != a->source)
-            fill(s, 12, y - 1, 216, 1, 0xdddddd);
-        fit(12, y + 17, a->names[n], on ? RowB : Row, on ? WHITE : Text, 181);
+        list_card(s, y, 24, on);
+        fit(16, y + 17, a->names[n], on ? RowB : Row, on ? Paper : WHITE, 181);
         char b[16];
         snprintf(b, sizeof b, "%d", a->tally[n]);
-        R(228, y + 17, b, SmallB, on ? WHITE : Faint);
+        R(224, y + 17, b, SmallB, on ? AccentOnWhite : Accent);
     }
 }
 static int headline(gfx_surface_t *s, const char *t, int y, os_font_t font, unsigned col)
 {
-    size_t n = line_bytes(t, font, 216);
-    gfx_text(s, 12, y, t, n, &(gfx_style_t){os_font(font), GFX_LEFT, 0, ink(col)});
-    if (t[n]) {
+    int lines = font == Title ? 3 : 2;
+    for (int i = 1; i < lines; i++) {
+        size_t n = line_bytes(t, font, 216);
+        gfx_text(s, 12, y, t, n, &(gfx_style_t){os_font(font), GFX_LEFT, 0, ink(col)});
+        if (!t[n])
+            return y;
+        t = line_next(t, n);
         y += font == Title ? 21 : 18;
-        L(12, y, line_next(t, n), font, col);
     }
+    L(12, y, t, font, col);
     return y;
 }
 static void stories(news_t *a, gfx_surface_t *s)
 {
-    int y = 0;
-    for (int i = a->selected; i < a->count && y < 135; i++) {
+    int start = first_row(a->selected, a->count, 3), y = 3;
+    const char *selected = a->rows[COLS * a->items[a->selected] + TITLE];
+    bool expand = width(selected, RowB) > 216;
+    for (int i = start; i < a->count && i < start + 3; i++) {
         char **row = a->rows + COLS * a->items[i];
-        int bottom = headline(s, row[TITLE], y + 16, RowB, Text) + 15;
-        if (i == a->selected) {
-            fill(s, 0, y, 240, bottom - y + 9, 0xeeeeee);
-            headline(s, row[TITLE], y + 16, RowB, Text);
-        }
-        fit(12, bottom, row[FEED], Caption, Accent, 150);
-        label(s, 228, bottom, row[TIME], Caption, Faint, GFX_RIGHT, 60);
-        y = bottom + 9;
-        fill(s, 12, y - 1, 216, 1, 0xdddddd);
+        bool on = i == a->selected;
+        /* Only the current headline wraps. Its neighbours stay in view. */
+        bool wrap = on && expand;
+        int height = !expand ? 42 : wrap ? 54 : 36;
+        list_card(s, y, height, on);
+        if (wrap)
+            headline(s, row[TITLE], y + 16, RowB, Paper);
+        else
+            L(12, y + (expand ? 16 : 19), row[TITLE], on ? RowB : Row, on ? Paper : WHITE);
+        int bottom = y + height - 5;
+        int time = label(s, 226, bottom, row[TIME], Caption, on ? OnWhite : Dim, GFX_RIGHT, 68);
+        fit(14, bottom, row[FEED], CaptionB, on ? AccentOnWhite : Accent, 206 - time);
+        y += height + 2;
     }
 }
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
@@ -243,9 +252,9 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     news_t *a = app;
     if (a->status == OS_PENDING)
         finish(a, now);
-    clear(s, WHITE);
+    clear(s, Paper);
     if (!a->total)
-        message(s, WHITE, Text, a->status ? reason(a->status) : T(EMPTY),
+        message(s, Paper, WHITE, a->status ? reason(a->status) : T(EMPTY),
                 a->status == OS_PENDING ? "" : T(AGAIN));
     else if (a->screen == SOURCES)
         sources(a, s);
@@ -254,9 +263,9 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     else {
         char **row = a->rows + COLS * a->items[a->selected];
         fit(12, 17, row[FEED], Caption, Accent, 150);
-        label(s, 228, 17, row[TIME], Caption, Faint, GFX_RIGHT, 62);
-        int y = headline(s, row[TITLE], 38, Title, Text) + 24;
-        a->more = paragraph(s, row[CONTENT], y, (130 - y) / 19 + 1, a->scroll, Row, Text, false);
+        label(s, 228, 17, row[TIME], Caption, Dim, GFX_RIGHT, 62);
+        int y = headline(s, row[TITLE], 38, Title, WHITE) + 24;
+        a->more = paragraph(s, row[CONTENT], y, (130 - y) / 19 + 1, a->scroll, Row, WHITE, false);
     }
     if (a->total && a->status)
         toast(s, reason(a->status));

@@ -8,9 +8,16 @@ SumiOS speaks Russian.
 
 ### Added
 
-- Russian in the system, the apps and the USB Portal: Settings → Language.
+- Russian in the system, the apps and the USB Portal under Settings → Language. Thanks to [silentst0rm](https://github.com/silentst0rm) for the first Russian translation.
 - A second keyboard layout for it, ЙЦУКЕН. `Alt` + `Shift` changes between the two, and `Fn` with the key in the top left corner types ё. Shortcuts stay where they were.
 - Search, Files, Calendar, Weather and Terminal understand Cyrillic: small and capital letters are the same, and so are е and ё.
+- Reader recognises Russian TXT books in Windows-1251 as well as UTF-8 and Windows-1250.
+- In the simulator, choose Russian and press `Alt` + `Shift` in a text field to switch keyboards.
+
+### Changed
+
+- Mail, RSS News, GitHub and VPN use dark backgrounds and highlight the selected item in white.
+- Mail marks unread messages with a dot. GitHub fits four entries on screen. RSS News expands the selected headline and keeps neighbouring stories in view.
 
 ## 0.1.0-alpha.8 (2026-12-25)
 

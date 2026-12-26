@@ -34,5 +34,14 @@ int main(void)
     CHECK(!strcmp(stage_request(NULL, NULL), "1"));
     press(OS_KEY_ESC);
     CHECK(!stage_is_open());
+    stage_language("ru");
+    stage_reply_text("a-long-owner/SumiOS\ti\tКлавиатура\t#7\t7\t@ola\t1 ч\n"
+                     "a-long-owner/SumiOS\tp\tИсправить поиск в Календаре\t#8\t8\t@ola\t1 ч\n"
+                     "a-long-owner/SumiOS\tx\tСборка\tmain\t123\t@ola\t1 ч\n"
+                     "a-long-owner/SumiOS\ti\tРадио\t#9\t9\t@ola\t2 ч");
+    stage_open(&app_github);
+    press(OS_KEY_DOWN);
+    CHECK(stage_picture("list-ru"));
+    stage_close();
     TEST_END();
 }
