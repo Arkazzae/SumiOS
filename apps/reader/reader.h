@@ -169,7 +169,7 @@ typedef struct {
     uint32_t check;
 } info_t;
 
-enum { INFO_VERSION = 2, STAGE_ABOUT = 1, STAGE_READY = 2 };
+enum { INFO_VERSION = 2, TXT_VERSION = 3, STAGE_ABOUT = 1, STAGE_READY = 2 };
 
 /* A chapter whose element has not been found yet points at the start of its file. */
 #define PROVISIONAL 0x80000000u
@@ -217,7 +217,9 @@ typedef struct {
     bool in_metadata, in_toc, in_link, heading_taken, titled;
     bool incomplete; /* A part of the book was left out, which the end of its text says. */
     /* TXT: its encoding and how wide its lines are. */
-    bool bad;
+    bool bad, cyrillic;
+    uint8_t previous;
+    uint32_t pairs, mixed;
     uint16_t line, longest, indent;
     uint32_t code;
     uint8_t need;
@@ -284,7 +286,7 @@ enum { PHASE_CONTAINER = 1, PHASE_ENCRYPTION, PHASE_OPF, PHASE_TOC, PHASE_TEXT }
 /* Before and after one XML file of the book, in the phase that reads it. */
 void epub_begin(job_t *j, int phase);
 void epub_end(job_t *j, int phase);
-void txt_begin(job_t *j);
+void txt_rewind(job_t *j);
 void txt_sniff(job_t *j, const uint8_t *data, size_t n);
 void txt_feed(job_t *j, const uint8_t *data, size_t n);
 void txt_end(job_t *j);

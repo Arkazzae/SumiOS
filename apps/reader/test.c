@@ -713,6 +713,32 @@ static void text_files(void)
     CHECK(!strcmp(cache_text("stary.txt", "text"), "\002Łódź, środa – deszcz.\n"));
 }
 
+static void legacy_text(void)
+{
+    static const char russian[] = "\xA8\xE6\xE8\xEA \x97 \xB9" "7, \xB8\xEB\xEA\xE0.";
+    static const char polish[] = "Za\xBF\xF3\xB3\xE6 g\xEA\x9Cl\xB9 ja\x9F\xF1.";
+    static const struct {
+        const char *language, *bytes, *want;
+    } files[] = {
+        {"en", russian, "Ёжик — №7, ёлка."},
+        {"ru", polish, "Zażółć gęślą jaźń."},
+        {"pl", "Привет, Łódź!", "Привет, Łódź!"},
+        {"ru", "\xCC\xEE\xF0\xE5", "Море"}, /* Last byte looks like a UTF-8 lead. */
+    };
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
+        fresh(files[i].language);
+        stage_file("/books/book.txt", files[i].bytes);
+        stage_open(&app_reader);
+        settle();
+        stage_press(OS_KEY_ENTER, 0);
+        settle();
+        char expected[128];
+        snprintf(expected, sizeof expected, "\002%s\n", files[i].want);
+        const char *text = cache_text("book.txt", "text");
+        CHECK(text && !strcmp(text, expected));
+    }
+}
+
 /* --- What can go wrong --- */
 
 static const char fonts_only[] =
@@ -1880,6 +1906,7 @@ int main(void)
     russian_order();
     english();
     text_files();
+    legacy_text();
     troubles();
     changed();
     many();

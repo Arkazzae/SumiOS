@@ -791,7 +791,6 @@ static void open_book(job_t *j)
         inflate_start(&j->z, j->file, 0, j->size, 0);
         j->fed = 0;
         j->phase = SNIFF;
-        txt_begin(j);
     } else {
         j->phase = END;
         j->searched = 0;
@@ -808,6 +807,7 @@ void job_start(job_t *j, const char *name, uint32_t book, int mode)
     j->mode = (uint8_t)mode;
     is_book(name, &txt);
     j->kind = txt;
+    j->info.version = txt ? TXT_VERSION : INFO_VERSION;
     j->phase = OPEN;
     j->total = 1;
     title_from_name(j->info.title, sizeof j->info.title, name);
@@ -884,7 +884,7 @@ flow_t job_run(job_t *j)
             inflate_start(&j->z, j->file, 0, j->size, 0);
             j->fed = 0;
             j->phase = PLAIN;
-            txt_begin(j);
+            txt_rewind(j);
         } else if (f == ENDED) {
             txt_end(j);
             if (!writer_flush(&j->writer)) {

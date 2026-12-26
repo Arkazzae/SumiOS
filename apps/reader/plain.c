@@ -1,4 +1,4 @@
-/* Plain text files. UTF-8 when every byte of the file says so, Windows-1250 otherwise. An empty
+/* Plain text files. UTF-8 when valid, Windows-1250 or Windows-1251 otherwise. An empty
  * line ends a paragraph. A file whose lines are all short was broken at a fixed width: there a
  * line that reaches near that width goes on in the next one. */
 #include <string.h>
@@ -24,8 +24,33 @@ static const uint16_t cp1250[128] = {
     0x0159, 0x016F, 0x00FA, 0x0171, 0x00FC, 0x00FD, 0x0163, 0x02D9,
 };
 
-void txt_begin(job_t *j)
+/* Windows-1251 above 0xBF follows Unicode in order, from А to я. */
+static const uint16_t cp1251[64] = {
+    0x0402, 0x0403, 0x201A, 0x0453, 0x201E, 0x2026, 0x2020, 0x2021,
+    0x20AC, 0x2030, 0x0409, 0x2039, 0x040A, 0x040C, 0x040B, 0x040F,
+    0x0452, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0, 0x2122, 0x0459, 0x203A, 0x045A, 0x045C, 0x045B, 0x045F,
+    0x00A0, 0x040E, 0x045E, 0x0408, 0x00A4, 0x0490, 0x00A6, 0x00A7,
+    0x0401, 0x00A9, 0x0404, 0x00AB, 0x00AC, 0x00AD, 0x00AE, 0x0407,
+    0x00B0, 0x00B1, 0x0406, 0x0456, 0x0491, 0x00B5, 0x00B6, 0x00B7,
+    0x0451, 0x2116, 0x0454, 0x00BB, 0x0458, 0x0405, 0x0455, 0x0457,
+};
+
+static bool russian_letter(uint8_t b)
 {
+    return b >= 0xC0 || b == 0xA8 || b == 0xB8;
+}
+
+static bool latin_letter(uint8_t b)
+{
+    return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z');
+}
+
+void txt_rewind(job_t *j)
+{
+    if (j->need)
+        j->bad = true;
+    j->cyrillic = j->bad && j->pairs >= 2 && j->pairs > j->mixed;
     j->need = 0;
     j->line = 0;
     j->indent = 0;
@@ -36,8 +61,19 @@ void txt_sniff(job_t *j, const uint8_t *data, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
         uint8_t b = data[i];
+        /* In Cyrillic the high bytes run together. In Central European text
+         * they tend to touch ASCII letters. Count across window boundaries. */
+        uint8_t prev = j->previous;
+        j->previous = b;
+        if (russian_letter(b) && russian_letter(prev))
+            j->pairs++;
+        else if ((russian_letter(b) && latin_letter(prev)) ||
+                 (russian_letter(prev) && latin_letter(b)))
+            j->mixed++;
         if (j->need) {
-            if ((b & 0xC0) != 0x80)
+            if ((b & 0xC0) != 0x80 || (prev == 0xE0 && b < 0xA0) ||
+                (prev == 0xED && b >= 0xA0) || (prev == 0xF0 && b < 0x90) ||
+                (prev == 0xF4 && b >= 0x90))
                 j->bad = true;
             j->need--;
             continue;
@@ -113,7 +149,13 @@ void txt_feed(job_t *j, const uint8_t *data, size_t n)
     for (size_t i = 0; i < n; i++) {
         uint8_t b = data[i];
         if (!utf8) {
-            uint32_t c = b < 0x80 ? b : cp1250[b - 0x80];
+            uint32_t c = b;
+            if (b >= 0x80) {
+                if (!j->cyrillic)
+                    c = cp1250[b - 0x80];
+                else
+                    c = b < 0xC0 ? cp1251[b - 0x80] : 0x410 + b - 0xC0;
+            }
             if (c)
                 character(j, c);
             continue;

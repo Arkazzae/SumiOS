@@ -210,6 +210,10 @@ static void book_enter(app_t *a)
     }
     bool known =
         info_load(a->book, &a->info) && a->info.size == e.size && a->info.date == e.changed;
+    /* Older TXT caches assumed Windows-1250. Keep EPUBs and saved reading positions. */
+    bool txt;
+    if (known && is_book(a->name, &txt) && txt && a->info.version != TXT_VERSION)
+        known = false;
     if (known && a->info.trouble != FINE) {
         to_shelf(a, (trouble_t)a->info.trouble);
         return;

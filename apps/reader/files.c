@@ -77,7 +77,8 @@ bool info_load(uint32_t book, info_t *info)
 {
     char path[PATH_MAX_];
     cache_path(path, book, "info");
-    if (!load_file(path, info, sizeof *info) || info->version != INFO_VERSION ||
+    if (!load_file(path, info, sizeof *info) ||
+        (info->version != INFO_VERSION && info->version != TXT_VERSION) ||
         info->check != sum(info, offsetof(info_t, check)) || !info->stage ||
         info->stage > STAGE_READY) {
         memset(info, 0, sizeof *info);
@@ -92,7 +93,6 @@ bool info_save(uint32_t book, info_t *info)
 {
     char path[PATH_MAX_];
     cache_path(path, book, "info");
-    info->version = INFO_VERSION;
     info->check = sum(info, offsetof(info_t, check));
     return replace_file(path, info, sizeof *info);
 }
