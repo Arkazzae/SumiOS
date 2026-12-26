@@ -167,3 +167,6 @@ EXPORT(os_notes)
 
 /* The block of a large app. */
 EXPORT(os_memory)
+
+/* Optional system step counter. */
+EXPORT(os_steps)

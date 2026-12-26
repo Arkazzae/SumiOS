@@ -2,7 +2,7 @@
 
 Each app has its own folder: `app.c`, a test and the approved pictures. They use [`sumios.h`](../sdk/include/sumios.h) and nothing else, like everyone's apps. [Writing an app](../docs/apps.md#writing-an-app) explains how that works.
 
-They run in tests on a computer. `python3 tools/apps/build.py --out build/appset` builds them into packages. `make s3-apps` puts all of them into the [build of the system](../targets/s3/README.md#build-and-preview).
+They run in tests on a computer. `python3 tools/apps/build.py --out build/appset` builds them into packages. The [system build](../targets/s3/README.md#build-and-preview) installs the six in [preinstalled.txt](preinstalled.txt). The Store installs others on microSD, or directly in flash without a card.
 
 | App | |
 | --- | --- |
@@ -11,12 +11,15 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`clock`](clock) | The time in other cities, a timer, a stopwatch and Pomodoro |
 | [`files`](files) | What is on the microSD card, and what fills it |
 | [`fishing`](fishing) | Cast, reel in a fish and keep an album |
+| [`flashcards`](flashcards) | A practice deck, custom TSV decks and a review of mistakes |
 | [`gameboy`](gameboy) | Play Flux Flip or open .gb files on a microSD card |
 | [`level`](level) | A spirit level, on an edge or lying down |
+| [`map`](map) | Offline BMP maps with pan, zoom and a saved pin |
 | [`metronome`](metronome) | Beats and accents |
 | [`nes`](nes) | Play Orbit Rush or open .nes files on a microSD card |
 | [`notes`](notes) | Notes and lists to tick off, saved as plain text files |
 | [`paint`](paint) | Draw, stamp and save pictures |
+| [`pedometer`](pedometer) | Daily steps, estimated distance and optional background counting |
 | [`qr`](qr) | Create and save QR codes |
 | [`radio`](radio) | Internet radio and background playback |
 | [`reader`](reader) | A bookshelf and a reader for text and EPUB files |
@@ -24,7 +27,13 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
 | [`synth`](synth) | Two octaves on the keyboard, with the names of the chords |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
+| [`video`](video) | Converted SVI videos with sound from the card |
 | [`weather`](weather) | Hours, seven days and the air of up to 8 places |
+| [`wikipedia`](wikipedia) | Offline article search in SWK indexes |
+
+For offline installs, `python3 tools/apps/publish.py --image --tag` makes `build/apps/apps.bin` with the starter apps and `build/apps/optional-sd.zip` with the others. Copy selected files from the archive into `/apps` on a FAT32 card. See [file formats and controls](../docs/owner/apps.md).
+
+For a device with this build and no card, [USB transfer](../targets/s3/transfer.md) also accepts individual packages up to 64,144 bytes. For example, run `python3 tools/portal_usb/transfer.py PORT app store/pedometer/1.0.0.app` on the transfer screen. Pedometer requires the system step counter introduced with this build.
 
 ## Published versions
 
@@ -45,6 +54,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `files` | 1.0.2 | 3 | 0.1.0-alpha.3 |
 | `fishing` | 1.2.1 | 4 | 0.1.0-alpha.7 |
 | `fishing` | 1.1.0 | 3 | 0.1.0-alpha.3 |
+| `flashcards` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `ftp` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `gameboy` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `github` | 1.1.2 | 4 | 0.1.0-alpha.7 |
@@ -52,6 +62,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `level` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `level` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `mail` | 1.1.2 | 4 | 0.1.0-alpha.7 |
+| `map` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `metronome` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `metronome` | 1.0.0 | 3 | 0.1.0-alpha.3 |
 | `music` | 1.1.0 | 4 | 0.1.0-alpha.7 |
@@ -63,6 +74,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `paint` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `paint` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `passwords` | 1.1.1 | 4 | 0.1.0-alpha.7 |
+| `pedometer` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `qr` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `qr` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `radio` | 1.3.0 | 4 | 0.1.0-alpha.7 |
@@ -78,6 +90,8 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `synth` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `terminal` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `tuner` | 1.1.0 | 4 | 0.1.0-alpha.7 |
+| `video` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `vpn` | 1.2.1 | 4 | 0.1.0-alpha.7 |
 | `weather` | 2.1.1 | 4 | 0.1.0-alpha.7 |
+| `wikipedia` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 <!-- end of versions -->

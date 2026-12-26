@@ -1,0 +1,13 @@
+{
+  "language": "English",
+  "steps": "Steps",
+  "pause": "Paused",
+  "sensor": "Motion sensor unavailable",
+  "reset": "Enter to reset, Esc to cancel",
+  "hint": "Space pause    R reset",
+  "resume": "Space to resume",
+  "goal": "Goal",
+  "save": "Could not save",
+  "on": "B Background on",
+  "off": "B Background off"
+}

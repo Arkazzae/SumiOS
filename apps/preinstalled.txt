@@ -1,0 +1,6 @@
+calculator
+clock
+keyboard
+level
+qr
+snake

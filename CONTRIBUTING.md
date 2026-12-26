@@ -25,7 +25,7 @@ The system itself needs [Xtensa GCC 15.2](targets/s3/README.md#build-and-preview
 
 ```sh
 make s3         # the desktop with the built-in tools
-make s3-apps    # with microSD storage and all the apps
+make s3-apps    # with microSD storage and six preinstalled apps
 ```
 
 With Espressif QEMU, `make test-s3` checks the cold boot and `make test-s3-apps` the apps, updates and recovery. None of these targets touches a device, and once the libraries are there none needs the network. The emulator has no radio, so its images are built without the Wi-Fi driver. `make test-s3-product` starts the system with it, up to the first picture.

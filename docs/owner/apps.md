@@ -4,7 +4,7 @@
 
 ## Prepare the card
 
-SumiOS works without a card. Notes, drawings, books, calendars, music and new apps need one.
+SumiOS works without a card. Notes, drawings, books, calendars, music and some apps’ data files need one.
 
 1. Format a microSD card as FAT32 on a computer. This erases the card. Cards over 32 GB usually come as exFAT, which SumiOS does not read.
 2. Put it in. Open **Settings → This device**. The row **Memory card** shows the free space.
@@ -13,7 +13,15 @@ If the row says **No card** with a card in, the format is the usual reason.
 
 ## The apps you get
 
-The installer brings every app of the project. The Store brings new versions, and any app you removed.
+A fresh install gives you Clock, Calculator, QR codes, Level, Keyboard and mouse, and Snake. The Store installs the rest on microSD, or in flash without a card. System updates keep your installed apps.
+
+- Pedometer works without a card. `B` toggles background counting, including when the display goes dark. This starts off. Keeping the sensor on uses more power. Space pauses or resumes both modes. `R` then `Enter` clears the count. The count resets daily when the date is known. Distance assumes 75 cm per step. Power loss may cost the last minute of steps.
+- Flashcards includes an example deck. Add UTF-8 files in `/flashcards/*.tsv` with a question and answer separated by a tab on each line. Each deck can have up to 256 cards in 30 KiB. `Enter` reveals the answer. Use `←` to review it later or `→` to mark it learned.
+- Map reads uncompressed 24-bit `/maps/*.bmp` up to 16384 × 16384. Move with arrows and zoom with `+` and `-`. `Enter` saves a pin, `P` returns to it and `C` centers the image. Coordinates are pixels. Map does not use GPS.
+- Video reads `/video/*.svi`. With FFmpeg and ffprobe installed, run `python3 tools/video.py film.mp4 film.svi` on your computer. Copy the result to the card. Each minute takes about 16 MB. Space pauses or resumes, arrows skip five seconds and `M` toggles sound.
+- Wikipedia reads local indexes in `/wiki/*.swk`. Run `python3 tools/wiki.py articles local.swk` on a directory of UTF-8 `Title.txt` files or a WikiExtractor JSONL file with `title`, `text` and optionally `url`. Long articles are split into parts. Type a title prefix, select with `Fn` and arrows, press `Enter` and page with arrows. Articles are supplied separately.
+
+These file lists show up to 32 files each. Press `R` to refresh after changing cards.
 
 Weather, News, Nami, Chat, Mail, FTP, GitHub, Docker, SSH, VPN and the radio's streams need [Wi-Fi](wifi.md).
 

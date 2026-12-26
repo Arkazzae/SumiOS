@@ -1,0 +1,11 @@
+{
+  "id": "video",
+  "name": "Video",
+  "names": {
+    "pl": "Wideo",
+    "ru": "Видео"
+  },
+  "version": "1.0.0",
+  "summary": "Play converted videos with sound from /video on the card",
+  "icon": "icon.svg"
+}

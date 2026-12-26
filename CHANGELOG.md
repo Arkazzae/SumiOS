@@ -8,6 +8,9 @@ SumiOS speaks Russian.
 
 ### Added
 
+- New installations start with six apps. Install the rest through the Store on microSD or in flash.
+- Pedometer can keep counting with the screen off. Flashcards, Map, Video and Wikipedia work offline. See [apps and the card](docs/owner/apps.md) for file formats.
+
 - Emulators has its own tile and cover browser. Open [Game Boy](apps/gameboy) or [NES](apps/nes) to play your own cartridge files from a microSD card. Use `/gb` for `.gb` and `/nes` for `.nes`. Native games stay in Games.
 - NES reads NES 2.0 files and plays larger MMC3 games from microSD.
 - Two [original games](games) are built in. Steer through an asteroid field in Orbit Rush on NES or reverse gravity in Flux Flip on Game Boy. Both work without a card.

@@ -140,6 +140,8 @@ def fixtures(directory, apps=False):
         release = (OUT / "apps/apps.bin").read_bytes()
         if data != release or len(data) != LAYOUT["apps"].size:
             raise ValueError("The board's app partition is not the release's")
+        # The tour and service fixtures exercise optional packages as well.
+        data = (OUT / "apps/tour.bin").read_bytes()
         card_apps_fixture(directory)
         for source in ("voice", "vault", "hid", "portal", "recovery", "start", "arena"):
             loader, images = programs(OUT / "with-apps" / source)
@@ -163,7 +165,7 @@ def fixtures(directory, apps=False):
     for name, bad in cases:
         loader, contents = {"cardputer": board, "session": session}.get(name, desktop)
         if apps:
-            contents = {**contents, "apps": data}
+            contents = {**contents, "apps": release if name == "cardputer" else data}
         raw = bytearray(compose(LAYOUT, loader, contents))
         for offset in bad:
             raw[offset if name.startswith("mapped-") else offset + 32] ^= 1

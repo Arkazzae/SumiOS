@@ -26,6 +26,7 @@
 #include "drive.h"
 #endif
 #include "system/awake.h"
+#include "system/steps.h"
 #ifdef S3_BOOT_APPS
 #include "boot/catalog/xip.h"
 #include "card/apps.h"
@@ -203,6 +204,7 @@ typedef struct {
 #endif
 #ifdef S3_COLD_BOOT
     bmi270_t sensor;
+    bool ready;
 #endif
 #ifdef S3_CARD
     card_reader_t reader;
@@ -223,31 +225,126 @@ static void redraw(session_t *s, uint32_t now)
 #ifdef S3_COLD_BOOT
 static const bmi270_bus_t bus = {.read = s3_bus_read, .write = s3_bus_write};
 
+#ifdef S3_BOOT_APPS
+static session_t *session;
+static steps_t walker;
+static bool watching, counting, installed;
+static uint32_t generation;
+static int64_t checkpoint;
+
+static void keep_steps(int64_t now)
+{
+    if (walker.dirty) {
+        walker.unsaved = !s3_app_save("pedometer", "walk", &walker.record, sizeof walker.record) ||
+                         s3_storage() == S3_FAILED;
+        walker.dirty = walker.unsaved;
+    }
+    checkpoint = now + 60000000;
+}
+
+bool os_steps(int action, os_steps_t *out)
+{
+    if (!session || !out || strcmp(s3_app_id(), "pedometer") || !steps_change(&walker, action))
+        return false;
+    watching = installed = true;
+    int64_t now = session->desktop->now;
+    steps_day(&walker, now);
+    if (action != OS_STEPS_READ)
+        keep_steps(now);
+    *out = steps_status(&walker);
+    return true;
+}
+
+static void restore_steps(void)
+{
+    walker = (steps_t){0};
+    steps_record_t r;
+    if (s3_app_load("pedometer", "walk", &r, sizeof r) == sizeof r &&
+        r.count <= 999999 && r.background <= 1 && r.paused <= 1)
+        walker.record = r;
+    generation = s3_apps_generation() - 1;
+    installed = watching = counting = false;
+    checkpoint = session->desktop->now + 60000000;
+}
+
+/* The accelerometer can serve both the current view and the counter.
+ * The view's motion state is private to the UI (including System settings). */
+static void track_steps(session_t *s, uint32_t now)
+{
+    if (!watching && !walker.record.background && !counting)
+        return;
+    bool closed = watching && strcmp(s3_app_id(), "pedometer");
+    if (closed)
+        watching = false;
+    if (walker.record.background && generation != s3_apps_generation() && !*s3_app_id() &&
+        s3_app_library_memory()) {
+        generation = s3_apps_generation();
+        installed = s3_apps_find("pedometer") >= 0;
+    }
+    if (closed || s->desktop->now >= checkpoint)
+        keep_steps(s->desktop->now);
+    bool active = installed && steps_running(&walker, watching);
+    if (active == counting)
+        return;
+    counting = active;
+    if (counting) {
+        if (!s->tasks[SENSOR].armed && s->desktop->motion <= MOTION_IDLE)
+            s3_arm(&s->tasks[SENSOR], now, 0, 0);
+    } else {
+        steps_sample(&walker, NULL, s->desktop->now);
+        if (s->desktop->motion <= MOTION_IDLE) {
+            s3_cancel(&s->tasks[SENSOR]);
+            bmi270_stop(&s->sensor, &bus);
+            s->ready = false;
+        }
+    }
+}
+#else
+enum { counting = 0 };
+#endif
+
 static void motion(void *context, uint32_t now)
 {
     session_t *s = context;
     desktop_t *d = s->desktop;
     int16_t chip[3];
-    int result = d->motion == MOTION_LOADING ? bmi270_step(&s->sensor, &bus, chip) :
+    bool view = d->motion >= MOTION_LOADING;
+    int result = !s->ready ? bmi270_step(&s->sensor, &bus, chip) :
                  bmi270_read(&bus, chip) ? BMI270_READY : BMI270_ERROR;
     if (result == BMI270_ERROR) {
         bmi270_stop(&s->sensor, &bus);
-        d->motion = MOTION_FAILED;
+        s->ready = false;
+#ifdef S3_BOOT_APPS
+        if (counting) {
+            steps_sample(&walker, NULL, d->now);
+            /* A transient bus failure must not end a walk. */
+            s3_arm(&s->tasks[SENSOR], now, 5000, 0);
+        }
+#endif
         send("@motion-offline\n");
-        redraw(s, now);
+        if (view) {
+            d->motion = MOTION_FAILED;
+            redraw(s, now);
+        }
         return;
     }
     if (result == BMI270_READY) {
-        bool first = d->motion == MOTION_LOADING;
-        d->motion = MOTION_READING;
+        bool first = d->motion == MOTION_LOADING || d->motion == MOTION_FAILED;
+        s->ready = true;
+        if (view)
+            d->motion = MOTION_READING;
         d->tilt = tilt_from_chip(chip);
+#ifdef S3_BOOT_APPS
+        if (counting)
+            steps_sample(&walker, &d->tilt, d->now);
+#endif
 #ifdef S3_CARD
         s3_hid_motion(now, &bus); /* Nothing until an app asks for turns. */
 #endif
-        bool page = d->view < APPS; /* The numbers of System or Settings, not an app. */
+        bool page = view && d->view < APPS; /* The numbers of System or Settings, not an app. */
         if (first || page)
             redraw(s, now);
-        result = page ? 100 : 25;
+        result = page && !counting ? 100 : 25;
     }
     /* Minimum waits start after the last I2C byte. A zero-delay upload
      * chunk yields to other tasks before continuing. */
@@ -257,8 +354,6 @@ static void motion(void *context, uint32_t now)
 #endif
 
 #if defined(S3_COLD_BOOT) && defined(S3_BOOT_APPS)
-static session_t *session;
-
 /* The whole start of the sensor at once, about a quarter of a second. */
 static const os_tilt_t *tilt_now(void)
 {
@@ -270,6 +365,8 @@ static const os_tilt_t *tilt_now(void)
      * starts beside it instead, and the next key gets a reading. */
     if (s3_speaker_pending())
         return NULL;
+    if (s->ready)
+        d->motion = MOTION_READING;
     while (d->motion <= MOTION_LOADING) {
         for (unsigned from = cycles(); cycles() - from < wait * PER_MS;) {}
         wait = bmi270_step(&s->sensor, &bus, chip);
@@ -278,6 +375,7 @@ static const os_tilt_t *tilt_now(void)
             d->motion = MOTION_FAILED;
             send("@motion-offline\n");
         } else if (wait == BMI270_READY) {
+            s->ready = true;
             d->motion = MOTION_READING;
             d->tilt = tilt_from_chip(chip);
             s3_arm(&s->tasks[SENSOR], s->clock.ms, 25, 0);
@@ -667,7 +765,8 @@ static void take_input(session_t *s, uint32_t now)
     if (before != d->motion) {
         if (d->motion == MOTION_LOADING)
             s3_arm(&s->tasks[SENSOR], now, 0, 0);
-        else if (d->motion <= MOTION_IDLE) {
+        else if (d->motion <= MOTION_IDLE && !counting) {
+            s->ready = false;
             s3_cancel(&s->tasks[SENSOR]);
             bmi270_stop(&s->sensor, &bus);
         }
@@ -888,6 +987,7 @@ static void interact(desktop_t *d)
 #ifdef S3_BOOT_APPS
     session = &s;
     s3_tilt_now = tilt_now;
+    restore_steps();
 #endif
 #endif
     while (!s.failed && guarded()) {
@@ -908,6 +1008,9 @@ static void interact(desktop_t *d)
                 redraw(&s, now);
 #endif
             s3_run(s.tasks, TASKS, &s, now);
+#if defined(S3_COLD_BOOT) && defined(S3_BOOT_APPS)
+            track_steps(&s, now);
+#endif
 #ifdef S3_SERVICES
             /* A request from this pass, or the next poll of the link. */
             svc_net_arm(&s.tasks[SERVICES], now);

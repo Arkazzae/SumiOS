@@ -1,0 +1,11 @@
+{
+  "id": "pedometer",
+  "name": "Pedometer",
+  "names": {
+    "pl": "Krokomierz",
+    "ru": "Шагомер"
+  },
+  "version": "1.0.0",
+  "summary": "Count steps and estimate distance, optionally in the background",
+  "icon": "icon.svg"
+}

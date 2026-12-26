@@ -151,7 +151,9 @@ The runner allows 15 seconds of host time between expected UART
 markers, or 40 seconds for audio. Use `S3_QEMU_TIMEOUT=120` on a slow
 machine. This setting leaves the firmware deadlines unchanged.
 
-QEMU boots with `apps.bin` at 0x530000. The [library](../card/README.md#apps)
+QEMU boots the product with the six starter packages from `apps.bin` at
+0x530000. The separate `tour.bin` supplies the packages in [tour.txt](emulator/tour.txt)
+for the scripted sessions. The [library](../card/README.md#apps)
 reads the package headers through its view of the partition and the board
 reports how many apps it found. The expected count comes from the source
 manifests.

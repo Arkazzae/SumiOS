@@ -1,4 +1,5 @@
 #include "stage/stage.h"
+#include "../../components/system/include/system/steps.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,11 +101,23 @@ static gfx_surface_t screen;
 static int64_t now = 5000000, drawn_at, next_at;
 static unsigned drawn, tone, tone_ms, changes;
 static bool typing;
+static steps_t walker;
+static void sample_steps(void);
+
+bool os_steps(int action, os_steps_t *out)
+{
+    if (!app || !stage_is("pedometer") || !out || !steps_change(&walker, action))
+        return false;
+    steps_day(&walker, now);
+    *out = steps_status(&walker);
+    return true;
+}
 
 static void draw(void)
 {
     if (now < drawn_at + REFRESH)
         now = drawn_at + REFRESH;
+    sample_steps();
     gfx_surface_clip(&screen, NULL);
     next_at = app->draw(memory, &screen, now);
     stage_require(next_at >= now, "draw() asked for a time in the past");
@@ -188,6 +201,7 @@ int64_t stage_run(int64_t until)
         at = OS_NEVER;
     }
     now = until > now ? until : now;
+    sample_steps();
     return at;
 }
 
@@ -404,6 +418,12 @@ unsigned stage_tone_ms(void)
 static os_tilt_t tilt = {0, 0, 1000};
 static bool tilt_known = true;
 
+static void sample_steps(void)
+{
+    if (steps_running(&walker, app && stage_is("pedometer")))
+        steps_sample(&walker, tilt_known ? &tilt : NULL, now);
+}
+
 void stage_tilt(const os_tilt_t *to)
 {
     tilt_known = to;
@@ -570,6 +590,7 @@ static os_chat_state_t response = OS_CHAT_CONFIG, chat_state;
 
 void stage_forget(void)
 {
+    walker = (steps_t){0};
     memset(values, 0, sizeof values);
     has_card = false;
     stage_album(0, NULL, NULL);

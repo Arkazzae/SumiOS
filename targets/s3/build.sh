@@ -48,7 +48,7 @@ done
 # Interactive Cardputer build. Packaging and device I/O are separate.
 dir="$out/cardputer"
 if [ "$#" -eq 1 ]; then
-    "$python" -B ../../tools/apps/build.py --out "$out/boot/apps"
+    "$python" -B ../../tools/apps/build.py --tour boot/emulator/tour.txt --out "$out/boot/apps"
     "$python" -BS tests/transfer_vectors.py "$out/boot/apps/level.app" > "$out/transfer_vectors.h"
     "$python" -B boot/catalog/bind.py --host-table "$out/boot/apps" > "$out/host_apps.h"
     texts=../../components/shell/text
@@ -87,7 +87,7 @@ if [ "$#" -eq 1 ]; then
         i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $numbers $package_fonts \
         effects.c $calendar $files $test_files $vault tests/vault_engine.c $hid svc/offline.c \
         badge.c consent.c svc/access.c svc/accounts.c svc/rules.c -I../../components/system/src/direct \
-        tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/apps.bin\"" card/apps.c card/install.c boot/catalog/gate.c \
+        tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/tour.bin\"" card/apps.c card/install.c boot/catalog/gate.c \
         boot/catalog/absent.c ../../components/system/src/library.c ../../components/system/src/catalog.c \
         $network ../../components/update/src/json.c \
         "$out"/shell/host/s3shell-*.o "$out"/panel-apps/*.o $objects -lm -o "$out/preview-apps"

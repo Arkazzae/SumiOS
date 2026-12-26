@@ -12,9 +12,9 @@ import zipfile
 
 from disk import LAYOUT, OUT, programs
 from flash_layout import TABLE, apps_identity, compose, partition_table
-from emulator.run import packages
+from emulator.run import all_packages
 from catalog.bind import known
-from build import image as app_partition
+from build import image as app_partition, starter
 from image import encode
 from xtensa_elf import Elf
 
@@ -129,7 +129,7 @@ def notices(elf):
     return "\n".join(f"===== {title} =====\n\n{text}" for title, text in parts + driver_notices(elf)).encode()
 
 
-def verify_primary(elf, primary, apps):
+def verify_primary(elf, primary, apps, extra=()):
     if encode(elf, cold=True) != primary:
         raise ValueError("Board ELF and primary image disagree")
     program = Elf(elf)
@@ -152,7 +152,7 @@ def verify_primary(elf, primary, apps):
     if not {"ncm_open", "s3_portal_step", "net_step", "portal_auth_pair", "tcp_input", "ip_input"} <= symbols:
         raise ValueError("Expected the native USB Portal")
     # The table ends with an empty row (bind.py), so it is never empty.
-    if program.constant("known_apps") != known(apps) + bytes(52):
+    if program.constant("known_apps") != known(apps, extra=extra) + bytes(52):
         raise ValueError("The table of official packages names other packages")
 
 
@@ -169,12 +169,12 @@ def verify_loader(elf, loader, version):
 
 def catalog():
     # The apps and their order come from the source manifests.
-    # packages() checks the CRC, size and ID of every current package.
-    return {name: (OUT / "apps" / f"{name}.app").read_bytes() for name in packages()}
+    # all_packages() checks the CRC, size and ID of every current package.
+    return {name: (OUT / "apps" / f"{name}.app").read_bytes() for name in all_packages()}
 
 
 def app_image(apps):
-    raw = app_partition(apps.values(), LAYOUT["apps"].size)
+    raw = app_partition(starter(apps).values(), LAYOUT["apps"].size)
     if raw != (OUT / "apps/apps.bin").read_bytes():
         raise ValueError("Release app partition does not match the packages")
     if raw != (BOARD / "apps.bin").read_bytes():
@@ -196,6 +196,7 @@ def entries(*, factory=False):
     raw = compose(LAYOUT, loader, slots, table=factory)
     disk = FACTORY_IMAGE if factory else DISK
     parts = {"loader": loader, **slots}
+    included = starter(apps)
     manifest = {
         "format": 1, "target": "cardputer-adv", "machine": "esp32s3",
         "channel": "native-factory" if factory else "native-qemu",
@@ -204,6 +205,9 @@ def entries(*, factory=False):
         "regions": {name: {"offset": 0 if name == "loader" else LAYOUT[name].offset,
                             "bytes": len(data), "sha256": digest(data)} for name, data in parts.items()},
         "packages": {name: digest(blob) for name, blob in apps.items()},
+        # Only the starter is in flash. These lengths let the installer verify
+        # the complete table of package digests without shipping the other apps.
+        "store_sizes": {name: len(blob) for name, blob in apps.items() if name not in included},
     }
     if factory:
         table = partition_table(LAYOUT)

@@ -1,0 +1,11 @@
+{
+  "id": "flashcards",
+  "name": "Flashcards",
+  "names": {
+    "pl": "Fiszki",
+    "ru": "Карточки"
+  },
+  "version": "1.0.0",
+  "summary": "Practice a sample deck or your own TSV cards and review mistakes",
+  "icon": "icon.svg"
+}

@@ -162,7 +162,7 @@ class Reference(unittest.TestCase):
 
     def test_the_headers_are_understood(self):
         self.assertEqual((sum(n.startswith("os_") for n in EXPORTS),
-                          sum(n.startswith("gfx_") for n in EXPORTS)), (72, 23))
+                          sum(n.startswith("gfx_") for n in EXPORTS)), (73, 23))
         self.assertEqual([name for name in EXPORTS if name not in FUNCTIONS], [])
 
     def test_apps_see_only_what_the_device_has(self):
@@ -774,10 +774,16 @@ int main(void)
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         tour = (ROOT / "targets/s3/tour.c").read_text(encoding="utf-8")
         ids = sorted(path.parent.name for path in (ROOT / "apps").glob("*/app.json"))
+        starter = (ROOT / "apps/preinstalled.txt").read_text().split()
+        self.assertEqual(starter, ["calculator", "clock", "keyboard", "level", "qr", "snake"])
+        self.assertTrue(set(starter) <= set(ids))
+        self.assertIn(f"Get the other {len(ids) - len(starter)} apps", text)
+        fixture = (ROOT / "targets/s3/boot/emulator/tour.txt").read_text().split()
+        self.assertTrue(set(fixture) <= set(ids))
         opened = [name for name in ids if f'"{name}"' in tour]
-        self.assertEqual(set(re.findall(r"all (\d+) packages", text)), {str(len(ids))})
-        self.assertIn(f"tour opens {len(opened)} of them, all but Game Boy, NES, Radio and VPN", text)
-        self.assertEqual(set(ids) - set(opened), {"gameboy", "nes", "radio", "vpn"})
+        self.assertTrue(set(opened) <= set(fixture))
+        self.assertIn(f"tour opens {len(opened)} of {len(fixture)} packages", text)
+        self.assertEqual(set(fixture) - set(opened), {"gameboy", "nes", "radio", "vpn"})
 
 
 class Links(unittest.TestCase):

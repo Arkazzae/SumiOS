@@ -47,7 +47,7 @@ def released(folder):
     return apps
 
 
-def known(apps, wanted=os.environ.get("S3_KNOWN", "1") != "0", published=LIST):
+def known(apps, wanted=os.environ.get("S3_KNOWN", "1") != "0", published=LIST, extra=()):
     """The rows of the gate's second source (gate.h): the packages of this
     build, and the app versions of the published list in the tree, so a new
     system runs what devices installed before it. An id may have many rows.
@@ -56,6 +56,7 @@ def known(apps, wanted=os.environ.get("S3_KNOWN", "1") != "0", published=LIST):
     if not wanted:
         return b""
     rows = {(name, len(raw), hashlib.sha256(raw).hexdigest()) for name, raw in apps.items()}
+    rows.update(extra)
     if published.is_file():
         rows |= {(name, size, sha) for kind, name, _, size, sha in parse(published.read_bytes())[1]
                  if kind == "app"}

@@ -1,0 +1,12 @@
+{
+  "language": "English",
+  "refresh": "R refresh",
+  "error": "Cannot read file",
+  "nocard": "Insert a microSD card",
+  "empty": "No files here",
+  "more": "First 32 files",
+  "title": "Video",
+  "paused": "Paused",
+  "mute": "Muted",
+  "hint": "Space play    ← → 5 s    M sound"
+}

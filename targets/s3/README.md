@@ -75,7 +75,7 @@ driver can pair at `http://192.168.77.1` and transfer files. G0 keeps it
 running behind the launcher and small apps. Esc on its page closes
 all Portal sessions and restores the serial port. Tests use a simulated
 cable. The Portal is not reachable over Wi-Fi.
-The app partition, `cardputer/with-apps/apps.bin`, holds every app of the repository. Use a spare card with
+The app partition, `cardputer/with-apps/apps.bin`, holds the six apps in [preinstalled.txt](../../apps/preinstalled.txt). The system recognizes all built packages. The [test tour](boot/emulator/tour.txt) uses a separate image. Use a spare card with
 backed-up data. File operations are experimental and can modify the card.
 
 Without a port the check stays offline. The first twelve diagnostic frames
@@ -439,8 +439,8 @@ The microphone and DAC share a DMA ring. One block lasts about 5.8 ms,
 so several blocks can finish while the app draws a single frame. Each
 turn of the foreground audio task processes the available blocks, up to
 one full ring. Recorder waits for the previous playback chunk to enter
-that ring before the next draw. Game Boy and NES also refill free DMA
-blocks between emulated frames in a single draw. The [SDK](../../sdk/include/sumios/devices.h) and the
+that ring before the next draw. Game Boy, NES and Video also refill free DMA
+blocks when queuing samples during a draw. The [SDK](../../sdk/include/sumios/devices.h) and the
 built-in voice notes use different sample rates and file paths.
 
 ### Local playback

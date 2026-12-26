@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -496,9 +497,29 @@ class Publish(unittest.TestCase):
         self.assertEqual(publish.listing(self.root)[2:], ["fish 2.1.0 waits to be published",
                                                          "snake 1.0.0 waits to be published"])
 
+    def test_optional_packages_stay_in_the_index_only(self):
+        self.publish()
+        out = self.root / "build"
+        chosen = self.root / "apps/preinstalled.txt"
+        chosen.write_text("snake\n")
+        self.assertEqual(len(publish.image(self.root, out, tag=True)), 2)
+        snake = (self.root / "store/snake/1.0.0.app").read_bytes()
+        raw = (out / "apps.bin").read_bytes()
+        self.assertEqual(raw, snake.ljust(len(raw), b"\xff"))
+        fish = (self.root / "store/fish/2.1.0.app").read_bytes()
+        with zipfile.ZipFile(out / "optional-sd.zip") as archive:
+            name = f"apps/sumi-fish-{zlib.crc32(fish[16:]):08x}.app"
+            self.assertEqual(archive.namelist(), [name])
+            self.assertEqual(archive.read(name), fish)
+        for bad in ("", "snake missing", "snake snake"):
+            chosen.write_text(bad)
+            with self.assertRaises(build.Refused):
+                publish.image(self.root, out, tag=True)
+
     def test_published_image_needs_no_previous_build(self):
         self.publish()
         out = self.root / "build" / "apps"
+        (self.root / "apps/preinstalled.txt").write_text("fish\nsnake\n")
         self.assertEqual(publish.image(self.root, out, tag=True),
                          ["fish 2.1.0 from store/", "snake 1.0.0 from store/"])
         self.assertTrue((out / "apps.bin").is_file())
@@ -509,6 +530,7 @@ class Publish(unittest.TestCase):
         out.mkdir()
         self.version("snake", "1.1.0")
         self.make(self.root / "apps" / "snake", out)
+        (self.root / "apps/preinstalled.txt").write_text("fish\nsnake\n")
         self.assertEqual(publish.image(self.root, out, tag=False),
                          ["fish 2.1.0 from store/", "snake 1.1.0 built now, not published"])
         image = (out / "apps.bin").read_bytes()

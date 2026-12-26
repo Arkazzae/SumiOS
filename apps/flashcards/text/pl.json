@@ -1,0 +1,20 @@
+{
+  "language": "Polski",
+  "refresh": "R odśwież",
+  "error": "Błąd odczytu pliku",
+  "nocard": "Włóż kartę microSD",
+  "empty": "Brak plików",
+  "more": "Pierwsze 32 pliki",
+  "title": "Fiszki",
+  "example": "Stolice",
+  "data": "Polska=Warszawa;Japonia=Tokio;Hiszpania=Madryt;Niemcy=Berlin;Francja=Paryż;Włochy=Rzym",
+  "question": "Pytanie",
+  "answer": "Odpowiedź",
+  "reveal": "Wpisz odpowiedź lub Enter",
+  "grade": "← Powtórz     → Umiem",
+  "done": "Koniec talii",
+  "again": "Enter powtarza",
+  "correct": "Dobrze",
+  "wrong": "Sprawdź odpowiedź",
+  "retry": "Enter powtarza błędy"
+}

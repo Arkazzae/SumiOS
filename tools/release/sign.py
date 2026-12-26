@@ -215,7 +215,7 @@ def system_image(files, version):
                  for r in (manifest["regions"][name] for name in ("system_a", "apps")))
     if encode(elf, cold=True) != raw:
         raise ValueError("The symbols are not from the system in the full image")
-    bundle.verify_primary(elf, raw, s3_factory.packages(apps, raw, manifest))
+    bundle.verify_primary(elf, raw, s3_factory.packages(apps, raw, manifest), s3_factory.store_rows(manifest))
     pack.said_version(raw, version)
     return raw
 

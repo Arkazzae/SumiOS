@@ -60,6 +60,21 @@ class Factory(Device):
         self.assertEqual(self.clean, expected)
         self.startup(self.clean, "start-apps")
 
+    def test_optional_packages_are_pinned_but_not_installed(self):
+        manifest = json.loads(self.files["manifest.json"])
+        apps = factory.LAYOUT["apps"]
+        initial = factory.scan(self.clean[apps.offset:apps.offset + apps.size])
+        self.assertEqual(list(initial), ["calculator", "clock", "keyboard", "level", "qr", "snake"])
+        catalog = bundle.catalog()
+        self.assertEqual(manifest["store_sizes"],
+                         {name: len(blob) for name, blob in catalog.items() if name not in initial})
+        self.assertTrue({"pedometer", "video", "map", "flashcards", "wikipedia"} <=
+                        manifest["store_sizes"].keys())
+        self.assertEqual(factory.examine(self.clean)["packages"], manifest["packages"])
+        manifest["packages"]["pedometer"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "table"):
+            factory.validate(self.clean, manifest)
+
     def test_portable_installer(self):
         # Only the zipapp crosses into the empty working directory. Isolated
         # mode ignores PYTHONPATH and -S disables third-party packages.

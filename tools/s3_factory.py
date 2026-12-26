@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "targets/s3/boot"))
 from disk import LAYOUT, check_pins
 from image import MAPPED_OFFSET, decode
 from bundle import FACTORY_IMAGE, digest, known, source_keys
-from build import HEADER, MAGIC, FORMAT, image
+from build import HEADER, MAGIC, FORMAT, image, Refused, starter
 
 
 def scan(raw):
@@ -42,14 +42,29 @@ def scan(raw):
     return found
 
 
+def store_rows(manifest):
+    for name, size in manifest.get("store_sizes", {}).items():
+        yield name, size, manifest["packages"][name]
+
+
 def packages(raw, primary, manifest):
     """The apps by name, after checking them against the manifest and the system's table."""
     found = scan(raw)
-    if not found or manifest["packages"] != {name: digest(blob) for name, blob in found.items()}:
+    extra = manifest.get("store_sizes", {})
+    pins = manifest["packages"]
+    if (not found or found.keys() & extra.keys() or found.keys() | extra.keys() != pins.keys()
+            or any(pins[name] != digest(blob) for name, blob in found.items())):
         raise ValueError("Unexpected apps")
     if image(found.values(), len(raw)) != raw:
         raise ValueError("Unexpected bytes between the apps")
-    rows = known(found)
+    if extra:
+        try:
+            expected = starter(pins)
+        except Refused as error:
+            raise ValueError("Missing preinstalled apps") from error
+        if list(found) != list(expected):
+            raise ValueError("Unexpected preinstalled apps")
+    rows = known(found, extra=store_rows(manifest))
     if rows not in primary or digest(rows) != manifest["known_sha256"]:
         raise ValueError("The firmware's table names other packages")
     return found
@@ -132,6 +147,14 @@ def examine(raw):
                     for name, at in offsets.items()},
         "packages": {name: digest(blob) for name, blob in apps.items()},
     }
+    # A standalone release has no manifest. Recover the optional package
+    # pins from the release index and require the exact table in its firmware.
+    if known(apps) not in parts["system_a"]:
+        index = json.loads((ROOT / "sumios.json").read_text())
+        extra = {a["id"]: a["versions"][0] for a in index["apps"] if a["id"] not in apps}
+        manifest["store_sizes"] = {name: v["size"] for name, v in extra.items()}
+        manifest["packages"].update({name: v["sha256"] for name, v in extra.items()})
+        manifest["known_sha256"] = digest(known(apps, extra=store_rows(manifest)))
     validate(raw, manifest)
     return manifest
 

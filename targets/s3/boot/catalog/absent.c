@@ -3,6 +3,7 @@
  * card may import them, so each has a slot that refuses the way the
  * release does when the service is off. The real service of the same
  * name replaces these where it is linked. */
+#include "sumios/devices.h"
 #include "sumios/play.h"
 #include "sumios/vpn.h"
 
@@ -43,6 +44,13 @@ ABSENT bool os_vpn_forget(void)
 ABSENT bool os_play_album(const os_playing_t *expected, uint16_t *out)
 {
     (void)expected;
+    (void)out;
+    return false;
+}
+
+ABSENT bool os_steps(int action, os_steps_t *out)
+{
+    (void)action;
     (void)out;
     return false;
 }

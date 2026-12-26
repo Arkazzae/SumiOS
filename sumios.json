@@ -224,6 +224,29 @@
       ]
     },
     {
+      "id": "flashcards",
+      "name": "Flashcards",
+      "names": {
+        "pl": "Fiszki",
+        "ru": "Карточки"
+      },
+      "summary": "Practice a sample deck or your own TSV cards and review mistakes",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 8428,
+          "sha256": "38b546aa24cbe7ba8674bb61df94b04c3b8c8969401bb9fd9e527d44a868cca8",
+          "file": "store/flashcards/1.0.0.app",
+          "icon": [
+            "QSRDhqUcqi45UDmwJLYPVsEMSiRDQVJDgdlDwexD7FaB7MfB7NrZ2oFS2sE/2j/HgT9WwT9DUkNBll2JiH5kgn+aebyWq7S8rZrJgqR+AA=="
+          ],
+          "sources": "d58d3a083c5c027464fe3e92450540e8d261c9e78f52d854a2f00c10719ccacd"
+        }
+      ]
+    },
+    {
       "id": "ftp",
       "name": "FTP",
       "names": {
@@ -384,6 +407,29 @@
             "size": 13378,
             "sha256": "018f202584da61ff02fc980b5c3385d960b0737d5ba0fa3157b08f7d752fdf18"
           }
+        }
+      ]
+    },
+    {
+      "id": "map",
+      "name": "Map",
+      "names": {
+        "pl": "Mapa",
+        "ru": "Карта"
+      },
+      "summary": "Pan and zoom offline maps from your microSD card and mark a place",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 5940,
+          "sha256": "663661a67ad2502de691e41a4f51abc7e3d00e750c576e4a2958bfcb20d66bec",
+          "file": "store/map/1.0.0.app",
+          "icon": [
+            "QRU5g1UcVcUV4kFhHIOgOaDiYcVBrDmD6xzrxaziAA=="
+          ],
+          "sources": "973d816f788118d39b230c2c80566235d047b7e3b2dd403bd7664d2ebdc80bf0"
         }
       ]
     },
@@ -613,6 +659,29 @@
             "QVU+yHA+g1KWZZaAlpuDrnDCVcI6wiauE5sTgBNlJlI6PlU+QYBwg/Bw8JKAkkHFgIPmgOa9xb1BVWXISmVCbTp1OoA6i0KTSptVm2CbaJNwi3CAcHVobWBlVWUA"
           ],
           "sources": "1b7f15efa36032907b6acf3b6160fd2da40898dd8339b2a5921fad16494b6e44"
+        }
+      ]
+    },
+    {
+      "id": "pedometer",
+      "name": "Pedometer",
+      "names": {
+        "pl": "Krokomierz",
+        "ru": "Шагомер"
+      },
+      "summary": "Count steps and estimate distance, optionally in the background",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 2872,
+          "sha256": "6b7e23f4d1ce3d3c0bc3462c712c9b77a931f690bcb07b60d3319a9d75f9cad5",
+          "file": "store/pedometer/1.0.0.app",
+          "icon": [
+            "QTaiwhhdQkJtLnJpgWmdQTixgmisbcvCa+FV5D7kOLFBk3jCfi6hGtYH01GBxn5Bk4aCw428rsKzwpu2jbCThgA="
+          ],
+          "sources": "853d26610d89f9e0b75e126f0026c9ab7356336ba63a3849822a283eb3e6bc54"
         }
       ]
     },
@@ -924,6 +993,29 @@
       ]
     },
     {
+      "id": "video",
+      "name": "Video",
+      "names": {
+        "pl": "Wideo",
+        "ru": "Видео"
+      },
+      "summary": "Play converted videos with sound from /video on the card",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 5148,
+          "sha256": "0ef1f3f4f39fb3314aa9a37c434054c882e03da0f3a58b52642fa9f4de3b5b7d",
+          "file": "store/video/1.0.0.app",
+          "icon": [
+            "QTEsgc8swfAs8E2B8LPB8NTP1IEx1MEQ1BCzgRBNwRAsMSxBZFKCZK6zgAA="
+          ],
+          "sources": "b78ef5be9b033e5bbad47b32f80c9af739753dcbf1d54b8495f59ceead0fc69c"
+        }
+      ]
+    },
+    {
       "id": "vpn",
       "name": "VPN",
       "names": {
@@ -973,6 +1065,29 @@
               "geocoding-api.open-meteo.com"
             ]
           }
+        }
+      ]
+    },
+    {
+      "id": "wikipedia",
+      "name": "Wikipedia",
+      "names": {
+        "pl": "Wikipedia",
+        "ru": "Википедия"
+      },
+      "summary": "Search and read Wikipedia articles offline from an index on microSD",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "size": 7328,
+          "sha256": "6ccb174d1a260ff1fbc034e836f7995df1db0f24ebe0cd69c7d9ed3d0a3fdcf1",
+          "file": "store/wikipedia/1.0.0.app",
+          "icon": [
+            "QRAtwUUYdjqBdt7BRbwQ0UGKOsG7GPAtgfDRwbu8it5BKFGDKGBfaV9aQSh5gyiIX5FfgkGjWoOjadhg2FFBo4KDo5HYiNh5AA=="
+          ],
+          "sources": "e1fc039aaea57acdbe3f892a5edecca9bfef80e23c4f27eb5c0eaa1581973402"
         }
       ]
     }

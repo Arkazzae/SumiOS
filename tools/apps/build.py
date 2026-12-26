@@ -6,7 +6,9 @@
     python tools/apps/build.py --flash <port>  also writes the image to the device
 
 Needs Xtensa ESP GCC, objdump and Python 3. Packages go to build/apps/<id>.app, the image
-to build/apps/apps.bin. Writing the image over USB replaces every installed app.
+to build/apps/apps.bin. By default the image contains only the packages in apps/preinstalled.txt.
+With explicit folders the image contains exactly those apps. Writing it over USB replaces every
+installed app.
 
 A folder holds the app's C files, app.json, maybe text/ with translations, and maybe a test.c,
 which is not part of the app:
@@ -411,6 +413,21 @@ def partition(root=ROOT):
     return partitions(root)["apps"][:2]
 
 
+def selection(packages, path):
+    """Keep the manifest order and never silently ship a partial installation."""
+    names = path.read_text(encoding="utf-8").split()
+    if not names or len(set(names)) != len(names):
+        raise Refused(f"{path}: expected a nonempty list of distinct app ids")
+    missing = set(names) - packages.keys()
+    if missing:
+        raise Refused(f"{path}: missing packages {sorted(missing)}")
+    return {name: packages[name] for name in names}
+
+
+def starter(packages, root=ROOT):
+    return selection(packages, root / "apps/preinstalled.txt")
+
+
 def image(packages, size):
     """Every app at the start of a page, the rest erased. The last page is the shelf of the apps on
     the card, which the device makes."""
@@ -427,6 +444,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("folders", nargs="*", type=Path)
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--tour", type=Path, help="also build tour.bin for the named test apps")
     parser.add_argument("--flash", metavar="PORT")
     args = parser.parse_args()
     if not shutil.which(CC):
@@ -452,8 +470,15 @@ def main():
         sys.exit(1)
 
     offset, size = partition()
-    packages = [(args.out / f"{r['id']}.app").read_bytes() for r in rows]
-    payload = image(packages, size)
+    packages = {r["id"]: (args.out / f"{r['id']}.app").read_bytes() for r in rows}
+    try:
+        # Explicit folder lists are also used by SDK examples and device tests.
+        chosen = packages if args.folders else starter(packages)
+        if args.tour:
+            (args.out / "tour.bin").write_bytes(image(selection(packages, args.tour).values(), size))
+    except Refused as why:
+        sys.exit(str(why))
+    payload = image(chosen.values(), size)
     (args.out / "apps.bin").write_bytes(payload)
     if args.flash:
         from s3_flash import install_apps

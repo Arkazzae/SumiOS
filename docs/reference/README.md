@@ -21,7 +21,7 @@ Reserved for official apps. Yours is refused on the device:
 
 | Page | What is in it |
 | --- | --- |
-| [Microphone, infrared, keyboard and gyroscope](devices.md) | `os_voice`, `os_ir`, `os_hid`, `os_turn` |
+| [Microphone, infrared, keyboard and gyroscope](devices.md) | `os_voice`, `os_ir`, `os_hid`, `os_turn`, [`os_steps`](devices.md#os_steps) |
 | [Requests of the network apps](connect.md) | `os_request`, `os_response` |
 | [Chat](chat.md), [VPN](vpn.md), [Encryption for Passwords](vault.md) | One app each |
 

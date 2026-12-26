@@ -28,7 +28,7 @@ STACK_LINE = re.compile(rb"K([0-9a-f]{8}) 0000000([01]) 00000000")
 STACK_FIRST, STACK_END = 0, 1
 
 
-def packages():
+def all_packages():
     """The built packages in the app builder's folder order, each one checked."""
     folder = ROOT / "build/s3/boot/apps"
     result = {}
@@ -43,6 +43,12 @@ def packages():
     if "qr" not in result or len(result) < 2:
         raise ValueError("Need QR and at least one other package")
     return result
+
+
+def packages(tour=False):
+    items = all_packages()
+    path = Path(__file__).with_name("tour.txt") if tour else ROOT / "apps/preinstalled.txt"
+    return {name: items[name] for name in path.read_text().split()}
 
 
 def crc32(frame):
@@ -372,7 +378,7 @@ def usb_install(qemu, directory, apps, startup):
     disk = directory / "transfer.raw"
     expected = bytearray(disk.read_bytes())
     level = (ROOT / "build/s3/boot/apps/level.app").read_bytes()
-    release = (ROOT / "build/s3/boot/apps/apps.bin").read_bytes()
+    release = (ROOT / "build/s3/boot/apps/tour.bin").read_bytes()
     start = len(expected) - len(release) + release.index(level)
     if set(expected[start:start + len(level)]) != {255}:
         raise ValueError("Expected a disk without Level")
@@ -545,11 +551,13 @@ def main():
     from results import check
     check(boot(qemu, directory, "core.raw", ["S3:primary", "core: graphics same",
                                              "core: rate same", "core: done"]))
-    apps = packages() if args.apps else None
+    apps = packages(tour=True) if args.apps else None
     flash = FRAMES.with_name("flash-apps.rgb565" if args.apps else "flash.rgb565").read_bytes()
     startup = ["S3:primary", "@ready", "@store-ready", *catalog(apps),
                *first_picture("flash-apps" if args.apps else "flash"), "@interactive", "@timer-ok"]
-    boot(qemu, directory, "cardputer.raw", product(startup) if args.apps else startup, stack=(STACK_FIRST,) if args.apps else ())
+    board = [f"@apps {len(packages())}" if line.startswith("@apps") else line for line in startup]
+    boot(qemu, directory, "cardputer.raw", product(board) if args.apps else board,
+         stack=(STACK_FIRST,) if args.apps else ())
     polish = FRAMES.with_name("flash-apps-pl.rgb565" if args.apps else "flash-pl.rgb565").read_bytes()
     if len(polish) != FRAME_SIZE or polish == flash:
         raise ValueError("Invalid Polish launcher reference")

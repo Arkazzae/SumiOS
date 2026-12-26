@@ -1,0 +1,13 @@
+{
+  "language": "Polski",
+  "steps": "Kroki",
+  "pause": "Pauza",
+  "sensor": "Brak odczytu czujnika",
+  "reset": "Enter zeruje, Esc anuluje",
+  "hint": "Spacja pauza    R zeruj",
+  "resume": "Spacja wznawia",
+  "goal": "Cel",
+  "save": "Błąd zapisu",
+  "on": "B W tle wł.",
+  "off": "B W tle wył."
+}

@@ -4,7 +4,7 @@
 
 ## Przygotuj kartę
 
-SumiOS działa bez karty. Potrzebują jej notatki, rysunki, książki, kalendarz, muzyka i nowe apki.
+SumiOS działa bez karty. Potrzebują jej notatki, rysunki, książki, kalendarz, muzyka i pliki niektórych apek.
 
 1. Sformatuj kartę microSD na komputerze jako FAT32. To kasuje jej zawartość. Karty większe niż 32 GB są zwykle sprzedawane z exFAT, którego SumiOS nie czyta.
 2. Włóż kartę i otwórz **Ustawienia → O urządzeniu**. W wierszu **Karta** widać wolne miejsce.
@@ -13,7 +13,15 @@ Jeśli karta jest w środku, a wiersz pokazuje **Brak karty**, zwykle winny jest
 
 ## Apki, które dostajesz
 
-Instalator wgrywa wszystkie apki projektu. Nowe wersje i usunięte apki pobierzesz w Sklepie.
+Po świeżej instalacji masz Zegar, Kalkulator, Kody QR, Poziomicę, Klawiaturę i mysz oraz Węża. Resztę pobierzesz w Sklepie na microSD albo, bez karty, do pamięci flash. Aktualizacja systemu zachowuje zainstalowane apki.
+
+- Krokomierz działa bez karty. Klawisz `B` włącza lub wyłącza liczenie w tle, również po wygaszeniu ekranu. Początkowo jest wyłączone. Aktywny czujnik zużywa więcej energii. Spacja zatrzymuje lub wznawia liczenie w obu trybach. `R` i `Enter` zerują wynik. Przy ustawionej dacie kroki liczą się od początku dnia. Dystans zakłada 75 cm na krok. Wyłączenie zasilania może kosztować ostatnią minutę kroków.
+- Fiszki mają przykładową talię. Własne pliki UTF-8 umieść w `/flashcards/*.tsv`. W każdym wierszu oddziel pytanie od odpowiedzi tabulatorem. Limit to 256 kart i 30 KiB na talię. `Enter` odsłania odpowiedź, `←` dodaje pytanie do powtórki, a `→` oznacza je jako opanowane.
+- Mapa otwiera pliki `/maps/*.bmp` (24 bity, bez kompresji, do 16384 × 16384). Strzałki przesuwają obraz, `+` i `-` zmieniają skalę. `Enter` zapisuje pinezkę, `P` do niej wraca, `C` centruje mapę. Współrzędne są w pikselach. Mapa nie korzysta z GPS.
+- Wideo czyta `/video/*.svi`. Na komputerze z FFmpeg i ffprobe uruchom `python3 tools/video.py film.mp4 film.svi`. Skopiuj wynik na kartę. Minuta zajmuje około 16 MB. Spacja zatrzymuje lub wznawia film, strzałki przewijają o pięć sekund, `M` wycisza.
+- Wikipedia czyta lokalne zbiory `/wiki/*.swk`. Polecenie `python3 tools/wiki.py artykuly polska.swk` buduje indeks z katalogu plików `Tytuł.txt` w UTF-8. Zamiast katalogu można podać plik JSONL z WikiExtractora z polami `title`, `text` i opcjonalnie `url`. Długie hasła dzielą się na części. Wpisz początek tytułu, wybierz hasło za pomocą `Fn` i strzałek, naciśnij `Enter`, a potem przewijaj strzałkami. Artykuły nie są dołączone.
+
+Listy plików w tych apkach pokazują do 32 plików. Po zmianie karty odśwież listę klawiszem `R`.
 
 Pogoda, Wiadomości, Nami, Chat, Poczta, FTP, GitHub, Docker, SSH, VPN i stacje radiowe potrzebują [Wi-Fi](wifi.md).
 

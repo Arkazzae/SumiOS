@@ -5,7 +5,7 @@
     python tools/apps/publish.py --list         what is published and what waits
     python tools/apps/publish.py --check        what GitHub checks in every push
     python tools/apps/publish.py --check --tag  also that every app is published
-    python tools/apps/publish.py --image        build/apps/apps.bin, with the apps from store/
+    python tools/apps/publish.py --image        apps.bin for flash and optional-sd.zip for the card
 
 Publishing checks the actual Xtensa compiler and binutils release.
 The list, image and catalog checks run with Python alone.
@@ -29,6 +29,7 @@ import re
 import struct
 import sys
 import tempfile
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -107,6 +108,8 @@ def sources(folder, root):
     app that wants a change in them gets it with a higher version."""
     info = read_json(folder / "app.json")
     files = {p.name: p for p in folder.glob("*.[ch]") if p.name != "test.c"}
+    if any(b'"../common/picker.h"' in p.read_bytes() for p in files.values()):
+        files["../common/picker.h"] = folder.parent / "common/picker.h"
     files.update((p.name, p) for p in folder.glob("*.m3u"))
     core = build.emulator_core(folder, root)
     if core:
@@ -460,12 +463,12 @@ def image(root, out, tag):
     """The image of the apps partition from the published packages. An app whose version is not
     published comes from out/<id>.app, which tools/apps/build.py made, unless this is a tag."""
     index = current(root)
-    packages, lines = [], []
+    packages, lines = {}, []
     for folder in apps(root):
         info, now = state(folder, root, index)
         if now == "published":
             entry = next(a for a in index["apps"] if a["id"] == info["id"])
-            packages.append((root / entry["versions"][0]["file"]).read_bytes())
+            packages[info["id"]] = (root / entry["versions"][0]["file"]).read_bytes()
             lines.append(f"{info['id']} {info['version']} from store/")
         elif tag:
             raise Refused(f"{info['id']} {info['version']} is not published"
@@ -474,10 +477,18 @@ def image(root, out, tag):
             data = (out / f"{info['id']}.app").read_bytes()
             if package(data, f"{info['id']}.app")["version"] != info["version"]:
                 raise Refused(f"{out / info['id']}.app is not {info['version']}: build it again")
-            packages.append(data)
+            packages[info["id"]] = data
             lines.append(f"{info['id']} {info['version']} built now, not published")
     out.mkdir(parents=True, exist_ok=True)
-    (out / "apps.bin").write_bytes(build.image(packages, build.partition(root)[1]))
+    chosen = build.starter(packages, root)
+    (out / "apps.bin").write_bytes(build.image(chosen.values(), build.partition(root)[1]))
+    # Match the Store's file names so it can also update or remove these copies.
+    with zipfile.ZipFile(out / "optional-sd.zip", "w") as archive:
+        for name, blob in packages.items():
+            if name not in chosen:
+                crc, = struct.unpack_from("<I", blob, 12)
+                entry = zipfile.ZipInfo(f"apps/sumi-{name}-{crc:08x}.app")
+                archive.writestr(entry, blob, compress_type=zipfile.ZIP_DEFLATED)
     return lines
 
 

@@ -4,11 +4,30 @@
 
 | Calls | Apps |
 | --- | --- |
-| [`os_voice`](#os_voice), [`os_record`](#os_record), [`os_replay`](#os_replay) | `recorder`, `tuner` and `spectrum` for the microphone only, `gameboy` and `nes` for the speaker only |
+| [`os_voice`](#os_voice), [`os_record`](#os_record), [`os_replay`](#os_replay) | `recorder`, `tuner` and `spectrum` for the microphone only, `gameboy`, `nes` and `video` for the speaker only |
 | [`os_ir`](#os_ir) | `remote` |
 | [`os_hid`](#os_hid), [`os_hid_state`](#os_hid_state), [`os_hid_send`](#os_hid_send), [`os_turn`](#os_turn) | `keyboard` |
+| [`os_steps`](#os_steps) | `pedometer` |
 
-The system releases the devices when the app closes.
+Foreground devices are released on close. The system can keep counting steps independently of an app.
+
+## os_steps
+
+```c
+bool os_steps(int action, os_steps_t *out);
+```
+
+Reads the daily count into `out` and reports whether the sensor is responding, background counting is enabled, counting is paused, or the last save failed. Returns false for other callers, an invalid action or a null output pointer.
+
+```c type
+enum { OS_STEPS_READ, OS_STEPS_BACKGROUND, OS_STEPS_PAUSE, OS_STEPS_RESET };
+typedef struct {
+    uint32_t count;
+    bool background, paused, sensor, unsaved;
+} os_steps_t;
+```
+
+Use `OS_STEPS_READ` to read, `OS_STEPS_BACKGROUND` to toggle background counting, `OS_STEPS_PAUSE` to toggle pause in both modes and `OS_STEPS_RESET` to clear the count. The system saves changes to the switches immediately and checkpoints steps once a minute and when the app closes. With a local date, the first reading of a new day starts at zero.
 
 <!-- frame
 typedef struct { int count; bool refused; int16_t samples[512]; os_file_t *file; } state_t;
@@ -73,7 +92,7 @@ return now;
 bool os_replay(const int16_t *samples, size_t count);
 ```
 
-Plays up to 512 samples. **Returns** `false` for more, or when the speaker is off. Recorder waits for the previous samples to play. Game Boy and NES can queue up to 1,024 samples in total so the display can keep updating. A call that would overflow the queue returns `false` and adds nothing.
+Plays up to 512 samples. **Returns** `false` for more, or when the speaker is off. Recorder waits for the previous samples to play. Game Boy, NES and Video can queue up to 1,024 samples in total so the display can keep updating. A call that would overflow the queue returns `false` and adds nothing.
 
 ## os_ir
 

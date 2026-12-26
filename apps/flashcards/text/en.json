@@ -1,0 +1,20 @@
+{
+  "language": "English",
+  "refresh": "R refresh",
+  "error": "Cannot read file",
+  "nocard": "Insert a microSD card",
+  "empty": "No files here",
+  "more": "First 32 files",
+  "title": "Flashcards",
+  "example": "Capitals",
+  "data": "Poland=Warsaw;Japan=Tokyo;Spain=Madrid;Germany=Berlin;France=Paris;Italy=Rome",
+  "question": "Question",
+  "answer": "Answer",
+  "reveal": "Type an answer or press Enter",
+  "grade": "← Again     → Got it",
+  "done": "Deck complete",
+  "again": "Enter to repeat",
+  "correct": "Correct",
+  "wrong": "Check your answer",
+  "retry": "Enter to review errors"
+}

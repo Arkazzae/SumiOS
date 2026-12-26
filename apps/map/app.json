@@ -1,0 +1,11 @@
+{
+  "id": "map",
+  "name": "Map",
+  "names": {
+    "pl": "Mapa",
+    "ru": "Карта"
+  },
+  "version": "1.0.0",
+  "summary": "Pan and zoom offline maps from your microSD card and mark a place",
+  "icon": "icon.svg"
+}

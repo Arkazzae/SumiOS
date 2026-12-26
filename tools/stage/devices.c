@@ -28,12 +28,12 @@ int stage_voice(void)
 }
 bool os_voice(int mode)
 {
-    bool emulator = stage_is("gameboy") || stage_is("nes");
+    bool player = stage_is("gameboy") || stage_is("nes") || stage_is("video");
     bool listener = stage_is("tuner") || stage_is("spectrum");
     if (mode < OS_VOICE_OFF || mode > OS_SPEAKER)
         return false;
     if (!stage_is("recorder") && !(listener && mode != OS_SPEAKER) &&
-        !(emulator && mode != OS_MICROPHONE))
+        !(player && mode != OS_MICROPHONE))
         return false;
     if (mode == OS_MICROPHONE && note_count)
         return false;

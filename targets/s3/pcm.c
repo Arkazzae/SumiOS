@@ -19,15 +19,15 @@ static struct {
     int16_t samples[QUEUE];
 } pcm;
 
-static bool emulator(const char *id)
+static bool queued_player(const char *id)
 {
-    return !strcmp(id, "gameboy") || !strcmp(id, "nes");
+    return !strcmp(id, "gameboy") || !strcmp(id, "nes") || !strcmp(id, "video");
 }
 
 bool s3_pcm_input(void) { return pcm.mode == OS_MICROPHONE; }
 bool s3_pcm_active(void) { return pcm.mode != OS_VOICE_OFF; }
 bool s3_pcm_queued(void) { return pcm.mode == OS_SPEAKER && pcm.count; }
-bool s3_pcm_wait(void) { return s3_pcm_queued() && !emulator(s3_app_id()); }
+bool s3_pcm_wait(void) { return s3_pcm_queued() && !queued_player(s3_app_id()); }
 
 void s3_pcm_close(void)
 {
@@ -52,7 +52,7 @@ bool os_voice(int mode)
     if (mode < OS_VOICE_OFF || mode > OS_SPEAKER)
         return false;
     if (strcmp(id, "recorder") && !(listener(id) && mode != OS_SPEAKER) &&
-        !(mode != OS_MICROPHONE && emulator(id)))
+        !(mode != OS_MICROPHONE && queued_player(id)))
         return false;
     if (pcm.mode == mode)
         return true;

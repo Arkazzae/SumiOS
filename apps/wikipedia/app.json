@@ -1,0 +1,11 @@
+{
+  "id": "wikipedia",
+  "name": "Wikipedia",
+  "names": {
+    "pl": "Wikipedia",
+    "ru": "Википедия"
+  },
+  "version": "1.0.0",
+  "summary": "Search and read Wikipedia articles offline from an index on microSD",
+  "icon": "icon.svg"
+}
