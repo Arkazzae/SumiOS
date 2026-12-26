@@ -1,8 +1,11 @@
 /* The signed list of official packages: the grammar, the signature and
- * the two copies in flash. The list is checked by the same keys and
- * P-256 code as a system update. Nothing here allocates. */
+ * the two copies in flash. Release builds share the update keys. Dev
+ * lists have a dedicated key. Nothing here allocates. */
 #include "official.h"
 #include "p256.h"
+#ifdef S3_STORE_DEV
+#include "dev_apps_key.h"
+#endif
 #include "../boot/loader/sha256.h"
 #include <string.h>
 
@@ -195,7 +198,13 @@ bool official_end(official_parse_t *p)
 
 static bool signed_by_key(const uint8_t digest[32], const uint8_t *signature)
 {
+#ifdef S3_STORE_DEV
+    /* Dev signatures authorize app lists only. The OTA verifier never uses this key. */
+    return signature[0] == 1 && signature[1] == 0 &&
+           s3_verify_p256(DEV_KEYS[0], digest, signature + 2);
+#else
     return signature[0] == 1 && s3_signed(signature[1], digest, signature + 2);
+#endif
 }
 
 /* ---- The copies in flash -------------------------------------------------- */

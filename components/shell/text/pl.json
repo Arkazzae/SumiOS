@@ -313,6 +313,7 @@
   "update_app": "Zaktualizuj",
   "remove": "Usuń",
   "open": "Otwórz",
+  "update_needs_newer": "Najpierw zaktualizuj SumiOS",
   "needs_newer": "Wymaga nowszego SumiOS",
   "update_system": "Zaktualizuj system",
   "downloading": "Pobieram {{done, number}} z {{total, number}} KB",

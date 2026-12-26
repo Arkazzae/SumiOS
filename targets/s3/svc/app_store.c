@@ -25,8 +25,8 @@ enum {
     LINES = OFFICIAL_MAX / 75 + 1, /* A line of the list has 75 bytes or more. */
     SHOWN = 60, /* ms for a picture before the last step. */
 };
-/* What a version has to say. */
-enum { VERSION = 1, API = 2, SIZE = 4, SHA256 = 8, FILE_ = 16, ALL = 31 };
+/* Older indexes omit needs. The installer always checks the header. */
+enum { VERSION = 1, API = 2, SIZE = 4, SHA256 = 8, FILE_ = 16, REQUIRED = 31 };
 enum { UPDATES, NEW, REST, GROUPS };
 enum { WELL = -1 }; /* Or a link_store_why_t. */
 
@@ -41,7 +41,7 @@ typedef struct {
 
 typedef struct {
     char version[16], file[LINK_APP_FILE_MAX + 1];
-    uint32_t api, size;
+    uint32_t api, size, needs;
     uint8_t sha256[32];
     uint8_t fields;
     bool good, icon_ok;
@@ -56,6 +56,7 @@ typedef struct {
     /* The app being read, with its best version so far. */
     bool ok, named, localized;
     enum { NONE, OTHER, RUNS } best;
+    char requires[16]; /* Newest version for a newer system. */
     link_app_t app;
     version_t now;
 } reader_t;
@@ -122,14 +123,6 @@ static void failed(link_store_why_t why)
 
 /* ---- The list ---- */
 
-#ifdef S3_STORE_DEV
-/* The build's list is immutable. Never replace the public list on flash
- * or mix its sequence numbers with branch builds. */
-static bool get_list(void)
-{
-    return true;
-}
-#else
 static bool list_piece(void *context, const uint8_t *bytes, size_t n)
 {
     (void)context;
@@ -145,17 +138,15 @@ static bool list_piece(void *context, const uint8_t *bytes, size_t n)
 static bool get_list(void)
 {
     r->list.size = 0;
-    if (download(SVC_STORE_SOURCE "updates/sumios-apps.list", OFFICIAL_MAX, LIST_SECONDS, list_piece, NULL) != DOWNLOAD_DONE)
+    if (download(SVC_STORE_SOURCE SVC_STORE_LIST, OFFICIAL_MAX, LIST_SECONDS, list_piece, NULL) != DOWNLOAD_DONE)
         return false;
     const uint32_t size = r->list.size;
-    if (download(SVC_STORE_SOURCE "updates/sumios-apps.list.sig", OFFICIAL_SIGNATURE, LIST_SECONDS, list_piece,
+    if (download(SVC_STORE_SOURCE SVC_STORE_LIST ".sig", OFFICIAL_SIGNATURE, LIST_SECONDS, list_piece,
                  NULL) != DOWNLOAD_DONE)
         return false;
     official_result_t result = s3_official_offer(r->list.bytes, size, r->list.bytes + size, r->list.size - size);
     return result == OFFICIAL_OK || result == OFFICIAL_SAME || result == OFFICIAL_OLDER;
 }
-
-#endif
 
 static void line(void *context, const official_entry_t *e)
 {
@@ -299,9 +290,12 @@ static void version_end(reader_t *in)
 {
     version_t *v = &in->now;
     link_app_t *a = &in->app;
-    if (!v->good || v->fields != ALL || !listed(a->id, v))
+    if (!v->good || (v->fields & REQUIRED) != REQUIRED || !listed(a->id, v))
         return;
-    bool runs = v->api == SUMIOS_API;
+    bool runs = v->api == SUMIOS_API && v->needs <= s3_apps_services();
+    if (!runs && v->api >= SUMIOS_API &&
+        (!in->requires[0] || catalog_compare(v->version, in->requires) > 0))
+        memcpy(in->requires, v->version, sizeof in->requires);
     if (in->best > (runs ? RUNS : OTHER) ||
         (in->best == (runs ? RUNS : OTHER) && catalog_compare(v->version, a->version) <= 0))
         return;
@@ -372,6 +366,8 @@ static void app_end(reader_t *in)
     memcpy(a->have, k->have, sizeof a->have);
     a->state = k->group == UPDATES ? LINK_APP_UPDATE : k->there ? LINK_APP_INSTALLED :
                in->best == RUNS ? LINK_APP_NEW : LINK_APP_TOO_NEW;
+    a->incompatible = in->best != RUNS;
+    a->newer_system = in->requires[0] && catalog_compare(in->requires, a->version) > 0;
     a->card = k->card;
     a->card_error = k->error;
     a->card_foreign = k->foreign;
@@ -381,13 +377,13 @@ static void app_end(reader_t *in)
 
 static void version_field(version_t *v, const char *key, json_kind_t kind, const char *text, size_t n)
 {
-    static const char *const keys[] = {"version", "api", "size", "sha256", "file"};
+    static const char *const keys[] = {"version", "api", "size", "sha256", "file", "needs"};
     unsigned f = 0;
-    while (f < 5 && strcmp(key, keys[f]))
+    while (f < 6 && strcmp(key, keys[f]))
         f++;
-    if (f == 5)
+    if (f == 6)
         return;
-    bool ok = kind == (f == 1 || f == 2 ? JSON_NUMBER : JSON_STRING) && !(v->fields >> f & 1);
+    bool ok = kind == (f == 1 || f == 2 || f == 5 ? JSON_NUMBER : JSON_STRING) && !(v->fields >> f & 1);
     if (ok && f == 0)
         ok = copy(v->version, sizeof v->version, text, n) && n;
     else if (ok && f == 1)
@@ -396,6 +392,8 @@ static void version_field(version_t *v, const char *key, json_kind_t kind, const
         ok = json_whole(text, CATALOG_PAGES_MAX * OS_APP_PAGE, &v->size) && v->size;
     else if (ok && f == 3)
         ok = hex(v->sha256, text, n);
+    else if (ok && f == 5)
+        ok = json_whole(text, UINT16_MAX, &v->needs);
     else if (ok)
         ok = copy(v->file, sizeof v->file, text, n) && file_ok(v->file);
     v->good &= ok;
@@ -418,6 +416,7 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
             in->active = in->ok = true;
             in->named = in->localized = false;
             in->best = NONE;
+            in->requires[0] = 0;
             memset(a, 0, sizeof *a);
         } else if (kind == JSON_CLOSE && in->active) {
             in->active = false;
@@ -631,8 +630,9 @@ static link_store_why_t reason(link_app_t *a, s3_install_why_t why)
         return LINK_STORE_CARD_ERROR;
     case S3_INSTALL_TOO_NEW:
     case S3_INSTALL_TOO_OLD: /* It calls what this system has not. */
+        a->incompatible = true;
         a->state = a->state == LINK_APP_UPDATE ? LINK_APP_INSTALLED : LINK_APP_TOO_NEW;
-        return LINK_STORE_DAMAGED;
+        return LINK_STORE_NEEDS_SYSTEM;
     default:
         return LINK_STORE_DAMAGED;
     }
@@ -737,7 +737,7 @@ static int remove_app(link_app_t *a)
     }
     a->have[0] = 0;
     a->card = s3_card_here();
-    a->state = a->api == SUMIOS_API ? LINK_APP_NEW : LINK_APP_TOO_NEW;
+    a->state = a->incompatible ? LINK_APP_TOO_NEW : LINK_APP_NEW;
     return WELL;
 }
 

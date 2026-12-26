@@ -139,6 +139,29 @@ static _Alignas(16) uint8_t images[IMAGES][IMAGE];
 static official_entry_t listed[32];
 static unsigned image_count, listed_count, shown;
 
+#ifdef S3_STORE_DEV
+/* Separate from the partition the browser installs to. */
+static uint8_t lists[2 * OFFICIAL_COPY];
+static uint8_t *area(uint32_t at, unsigned n)
+{
+    assert(at >= OFFICIAL_AREA && at + n <= OFFICIAL_AREA + sizeof lists);
+    return lists + (at - OFFICIAL_AREA);
+}
+static bool list_read(uint32_t at, void *out, unsigned n) { memcpy(out, area(at, n), n); return true; }
+static bool list_program(uint32_t at, const void *bytes, unsigned n)
+{
+    uint8_t *p = area(at, n);
+    for (unsigned i = 0; i < n; ++i)
+        p[i] &= ((const uint8_t *)bytes)[i];
+    return true;
+}
+static bool list_erase(uint32_t at) { memset(area(at, S3_SECTOR), 0xff, S3_SECTOR); return true; }
+const official_io_t s3_official_io = {list_read, list_program, list_erase};
+enum { SDK_SLOTS = 200 };
+#else
+enum { SDK_SLOTS = 1 };
+#endif
+
 static bool flash_read(uint32_t at, void *out, unsigned n)
 {
     assert(at % 4 == 0 && n <= S3_PAGE && at + n <= IMAGE);
@@ -200,7 +223,12 @@ static void show_image(unsigned i)
     library.flash.view = images[i];
     library.listed = is_listed;
     library.named = is_named;
-    s3_apps_start(&library, 1);
+#ifdef S3_STORE_DEV
+    library.listed = s3_official;
+    library.named = s3_official_named;
+    library.each = s3_official_each;
+#endif
+    s3_apps_start(&library, SDK_SLOTS);
 }
 
 /* The launcher has the board's memory only while the Portal has not. */
@@ -210,11 +238,11 @@ static void look(void)
 {
     static _Alignas(16) uint8_t borrowed[S3_APPS_WORK];
     library.memory = launcher_memory;
-    s3_apps_start(&library, 1);
+    s3_apps_start(&library, SDK_SLOTS);
     s3_apps_look(borrowed, false);
     library.memory = NULL;
     memset(launcher, 0xa5, sizeof launcher);
-    s3_apps_start(&library, 1);
+    s3_apps_start(&library, SDK_SLOTS);
 }
 
 static void load_image(const char *path)

@@ -311,6 +311,7 @@
   "update_app": "Update",
   "remove": "Remove",
   "open": "Open",
+  "update_needs_newer": "Update needs a newer SumiOS",
   "needs_newer": "Needs a newer SumiOS",
   "update_system": "Update the system",
   "downloading": "Downloading {{done, number}} of {{total, number}} KB",

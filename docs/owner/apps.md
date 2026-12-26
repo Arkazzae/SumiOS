@@ -54,7 +54,7 @@ Background music and networking stop during emulation. Games that require a Game
 
 ## The Store
 
-On `dev`, the Store and USB Portal download apps from the `dev` branch. Only versions matching the firmware's package table can be installed from this source. A newer app may require a newer dev build. Regular releases use the public Store.
+On `dev`, the Store and USB Portal download new apps and updates from GitHub. Refresh the Store, select an app and choose **Update**. Each compatible app updates independently of the system. If the latest version needs a newer SumiOS, the app's page tells you. You can still open the installed version and download other apps.
 
 **Store** in the launcher shows the project's apps, those with an update first. It needs [Wi-Fi](wifi.md).
 

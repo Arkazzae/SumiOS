@@ -35,6 +35,9 @@ enum {
 /* As the release's Portal over USB sends it. */
 static const char DESKTOP[] =
     "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' "
+#ifdef S3_STORE_DEV
+    SVC_STORE_SOURCE SVC_STORE_LIST " " SVC_STORE_SOURCE SVC_STORE_LIST ".sig "
+#endif
     SVC_STORE_SOURCE "sumios.json " SVC_STORE_SOURCE "store/; " COMMON "'self'";
 /* Only the Terminal's worker compiles WebAssembly. */
 static const char WORKER[] = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; "
@@ -998,6 +1001,19 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
         bool named;
         if (verb == PORTAL_GET)
             return json(h, buffer, OK, shop_status(buffer + HEAD, SMALL, &net->send, h->hash), NULL);
+        h->path[0] = 0;
+#ifdef S3_STORE_DEV
+        if (r.query_size == 6 && !memcmp(r.query, "list=1", 6)) {
+            _Static_assert(OFFICIAL_MAX + OFFICIAL_SIGNATURE <= ROOM && (int)OFFICIAL_SIGNATURE >= (int)SHOP_BODY,
+                           "a signed list fits the room and is longer than any command");
+            if (h->expected <= OFFICIAL_SIGNATURE || h->expected > OFFICIAL_MAX + OFFICIAL_SIGNATURE)
+                return invalid(net, h, buffer);
+            return start(net, h, buffer);
+        }
+        portal_query_t filter = portal_query(r.query, r.query_size, "version", h->path, OFFICIAL_VERSION, &given);
+        if (filter != PORTAL_QUERY_MISSING && (filter != PORTAL_QUERY_OK || !given || strlen(h->path) != given))
+            return invalid(net, h, buffer);
+#endif
         h->posted = portal_query(r.query, r.query_size, "path", path, sizeof path, &given) != PORTAL_QUERY_MISSING;
         if (h->posted ? !number(&r, "token", &h->place, &named) || (named && !h->place)
                       : !h->expected || h->expected > SHOP_BODY)
@@ -1131,7 +1147,23 @@ static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned siz
     } else if (h->handler == PORTAL_SETTINGS) {
         settings(net, h, buffer);
     } else if (h->handler == PORTAL_STORE) {
-        const shop_by_t by = {h->hash, net->now, may_open(net), net->app};
+#ifdef S3_STORE_DEV
+        /* Only the bounded list request above admits more than SHOP_BODY. */
+        if (h->used > SHOP_BODY) {
+            if (net->app || shop_sending(&net->send)) {
+                shopped(net, h, buffer, net->app ? SHOP_APP : SHOP_BUSY);
+                return size;
+            }
+            const size_t n = h->used - OFFICIAL_SIGNATURE;
+            official_result_t result = s3_official_offer(net->room, n, net->room + n, OFFICIAL_SIGNATURE);
+            if (result == OFFICIAL_OK || result == OFFICIAL_SAME || result == OFFICIAL_OLDER)
+                json(h, buffer, OK, empty(buffer), NULL);
+            else
+                invalid(net, h, buffer);
+            return size;
+        }
+#endif
+        const shop_by_t by = {h->hash, net->now, may_open(net), net->app, h->path};
         shopped(net, h, buffer, shop_command(net->room, h->used, &net->send, by));
     } else if (h->handler == PORTAL_STORE_PACKAGE) {
         shopped(net, h, buffer, net->app ? SHOP_APP : next_piece(net, h) ?

@@ -1,5 +1,24 @@
 export const storeRoot = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
 
+export const devStore = storeRoot.endsWith('/dev/')
+
+// The device verifies both the signature and sequence before changing flash.
+export async function signedList(signal) {
+  const url = storeRoot + 'updates/dev/sumios-apps.list'
+  const read = async path => {
+    const r = await fetch(path, { signal, credentials: 'omit', referrerPolicy: 'no-referrer',
+      redirect: 'error', cache: 'no-store' })
+    if (!r.ok) throw Error('catalogue')
+    return new Uint8Array(await r.arrayBuffer())
+  }
+  const [list, sig] = await Promise.all([read(url), read(url + '.sig')])
+  if (!list.length || list.length > 7680 || sig.length !== 66) throw Error('catalogue')
+  const data = new Uint8Array(list.length + sig.length)
+  data.set(list)
+  data.set(sig, list.length)
+  return data
+}
+
 // Rebuild the path from two strict components. Neither endpoint chooses a URL.
 export function packageURL(a) {
   if (typeof a.id !== 'string' || !/^[a-z0-9-]{1,15}$/.test(a.id) ||

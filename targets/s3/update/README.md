@@ -121,7 +121,9 @@ and the [RFC 6979 A.2.5 test vector](https://www.rfc-editor.org/rfc/rfc6979#appe
 
 [`official.c`](official.c) checks and keeps the signed list of official
 packages in [docs/versioning.md](../../../docs/versioning.md#the-list-of-official-apps).
-It uses the same keys and P-256 code as the updates. `s3_official` says
+Release builds verify app lists with the system update keys. Dev builds
+verify only dev app lists with [the dev public key](dev_apps_key.h).
+The dev key cannot sign a firmware update. `s3_official` says
 whether a package's SHA-256 and size are on the stored list, and gives
 its id. `s3_official_named` says whether it names an id, and
 `s3_official_each` goes through all of it.

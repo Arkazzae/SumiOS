@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "release"))
 import apps_list  # noqa: E402
+import dev_apps  # noqa: E402
 
 CRYPTOGRAPHY = importlib.util.find_spec("cryptography") is not None
 WORKFLOW = ROOT / ".github/workflows/apps-list.yml"
@@ -443,6 +444,29 @@ class Signed(Repository):
 
     def files(self):
         return {p.name: p.read_bytes() for p in self.list.parent.glob("*")}
+
+
+class DevStore(Signed):
+    def test_independent_publication(self):
+        path = self.root / dev_apps.PUBLISHED
+        with unittest.mock.patch.object(dev_apps, "source_keys", return_value=[self.point]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            dev_apps.publish(self.root, self.key)
+            self.commit("First dev list")
+            dev_apps.publish(self.root)
+            self.assertEqual(apps_list.current(path, [self.point]), (1, self.entries()))
+            self.publish("level", "1.1.0")
+            self.publish("timer", "1.0.0")
+            with self.assertRaisesRegex(ValueError, "needs signing"):
+                dev_apps.publish(self.root)
+            dev_apps.publish(self.root, self.key)
+            sequence, entries = apps_list.current(path, [self.point])
+            self.assertEqual(sequence, 2)
+            self.assertTrue(set(self.entries()) <= set(entries))
+            self.assertIn(("level", "1.0.0"), apps_list.by_version(entries))
+            self.assertFalse(self.list.exists())
+            with self.assertRaisesRegex(ValueError, "signature"):
+                apps_list.current(path, apps_list.source_keys())
 
 
 class Update(Signed):
@@ -922,6 +946,16 @@ class InTheRepository(unittest.TestCase):
             self.assertEqual(len(apps_list.signature_of(path).read_bytes()), 66)
             if CRYPTOGRAPHY:
                 apps_list.current(path, apps_list.source_keys())
+
+    @unittest.skipUnless(CRYPTOGRAPHY, "needs the Python package cryptography")
+    def test_dev_signature_is_separate(self):
+        keys = apps_list.source_keys(dev_apps.PUBLIC)
+        self.assertEqual(len(keys), 1)
+        self.assertNotIn(keys[0], apps_list.source_keys())
+        path = ROOT / dev_apps.PUBLISHED
+        apps_list.current(path, keys)
+        with self.assertRaisesRegex(ValueError, "signature"):
+            apps_list.current(path, apps_list.source_keys())
 
     def test_withdrawn(self):
         apps_list.withdrawals(ROOT / "sumios.json", ROOT)

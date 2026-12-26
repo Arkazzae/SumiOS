@@ -80,6 +80,7 @@
   "shopAccount": "Its account will be removed too.",
   "shopLeft": "The certificates you copied to /accounts stay on the card.",
   "shopAdd": "To add an app from a file on the card, choose Install… in the file's menu in Files.",
+  "shopNewer": "The latest app needs a newer SumiOS. You can use the version shown here.",
   "shopOld": "This version needs a newer SumiOS.",
   "shopOlder": "This version was made for an older SumiOS.",
   "shopStop": "Stop",

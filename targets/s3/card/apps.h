@@ -70,7 +70,7 @@ typedef struct {
      * s3_official_named in update/official.h. */
     bool (*listed)(const uint8_t *sha256, uint32_t size, char *id);
     bool (*named)(const char *id, uint32_t size);
-    /* Store offers from s3_official_each or the dev build. Or NULL. */
+    /* Store offers from the signed list via s3_official_each. Or NULL. */
     bool (*each)(void (*entry)(void *context, const official_entry_t *entry), void *context);
     /* Offers the card's list in `work`, see s3_official_card. Or NULL. */
     void (*offer)(void *work, size_t size);
@@ -135,6 +135,10 @@ bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32]);
 bool s3_apps_offers(void (*entry)(void *, const official_entry_t *), void *context);
 /* The highest version offered for this id. */
 bool s3_apps_newest(const char *id, official_entry_t *newest);
+/* A specific version in the signed list. An empty version selects the newest. */
+bool s3_apps_offer(const char *id, const char *version, official_entry_t *offer);
+/* SDK slots available to a downloaded package. */
+uint16_t s3_apps_services(void);
 /* The packages in flash from page *page on, which moves past the one that
  * is returned. NULL after the last. Only headers are checked, no memory is
  * used and nothing is written, so this works while an app has the board's

@@ -266,6 +266,8 @@ static void installed(shell_t *sh)
         dialog(sh, ASK_STORE, TEXT_NO_SPACE, 0, TEXT_OK, 0);
     else if (st->why == LINK_STORE_CUT)
         dialog(sh, ASK_STORE, TEXT_DOWNLOAD_STOPPED, TEXT_DOWNLOAD_STOPPED_BODY, TEXT_OK, 0);
+    else if (st->why == LINK_STORE_NEEDS_SYSTEM)
+        dialog(sh, ASK_STORE, TEXT_NEEDS_NEWER, 0, TEXT_OK, 0);
     else if (st->why == LINK_STORE_DAMAGED)
         dialog(sh, ASK_STORE, TEXT_FILE_MISMATCH, TEXT_FILE_MISMATCH_BODY, TEXT_OK, 0);
 }
@@ -518,6 +520,8 @@ static void draw_app(const shell_t *sh, gfx_surface_t *s)
         v.buttons[0] = say(sh, a->state == LINK_APP_INSTALLED ? TEXT_OPEN : TEXT_OK);
         v.buttons[1] = NULL;
     }
+    if (!v.note && a->state == LINK_APP_INSTALLED && (a->incompatible || a->newer_system))
+        v.note = say(sh, TEXT_UPDATE_NEEDS_NEWER);
     if (!v.note)
         v.summary = a->summary;
     v.selected = sh->store_button;

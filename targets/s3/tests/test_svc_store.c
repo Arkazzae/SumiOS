@@ -117,19 +117,10 @@ static void *memory(void) { return s3_fiber_self() ? NULL : library_memory; }
 static const os_app_t running = {.api = SUMIOS_API};
 static const os_app_t *map(const image_t *pin, uint32_t at) { (void)pin; (void)at; return &running; }
 
-#ifdef S3_STORE_DEV
-#include "dev_catalog.h"
-#include "../boot/catalog/dev_store.h"
-#endif
-
 static const s3_apps_board_t board = {
     .flash = {part, PAGES, part_read, part_program, part_erase}, .map = map,
     .listed = s3_official, .named = s3_official_named, .memory = memory,
-#ifdef S3_STORE_DEV
-    .known = known_apps, .known_count = S3_KNOWN, .each = dev_offers,
-#else
     .each = s3_official_each,
-#endif
 };
 
 /* ---- Packages and what the source says of them ----------------------------- */
@@ -434,6 +425,7 @@ static void offers(void)
     REQUIRE(o);
     CHECK_EQ(o->state, LINK_APP_NEW);
     CHECK(!strcmp(o->version, "1.10.0") && !o->have[0] && !o->card && o->api == SUMIOS_API && o->size == PACKAGE);
+    CHECK(o->newer_system && !o->incompatible);
     CHECK(!strcmp(o->name, "Zegar") && !strncmp(o->summary, "Czas w innych miastach", 22));
     CHECK(o->icon_size == 9 && !memcmp(o->icon, a + sizeof(os_package_t), 9));
     o = offer("radio");
@@ -645,6 +637,30 @@ static void from_one_to_the_next(bool card)
     unsigned before = shared->requests;
     FAILED(install("level", NULL), LINK_STORE_STOPPED);
     CHECK_EQ(shared->requests, before);
+
+    /* A new SDK slot, with the same API. Still open the version here,
+     * and offer an unrelated compatible app without downloading this one. */
+    nothing();
+    old = make("level", "1.1.0", PACKAGE, SUMIOS_API);
+    on_list("level", "1.1.0", PACKAGE, old);
+    uint8_t *future = make("level", "2.0.0", PACKAGE, SUMIOS_API);
+    os_package_t *head = (void *)future;
+    head->needs = 201;
+    head->crc = catalog_crc(0, future + 16, PACKAGE - 16);
+    on_list("level", "2.0.0", PACKAGE, future);
+    char row[600];
+    snprintf(row, sizeof row, "{\"needs\":201,%s",
+             says("2.0.0", SUMIOS_API, PACKAGE, future, "store/level/2.0.0.app") + 1);
+    in_index("level", "", row);
+    simple("timer", "1.0.0");
+    publish();
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    CHECK(offer("level")->incompatible && state_of("level") == LINK_APP_INSTALLED);
+    CHECK_EQ(state_of("timer"), LINK_APP_NEW);
+    before = shared->requests;
+    FAILED(install("level", NULL), LINK_STORE_STOPPED);
+    CHECK_EQ(shared->requests, before);
+    CHECK(!strcmp(in_flash("level"), "1.1.0"));
 
     /* An update, and the file before it goes. */
     nothing();
@@ -1035,7 +1051,7 @@ static void rooms(void)
     publish();
     package("level", "1.1.0", a);
     REQUIRE(look().state == LINK_STORE_READY);
-    CHECK_EQ(install("level", NULL).state, LINK_STORE_FAILED);
+    FAILED(install("level", NULL), LINK_STORE_NEEDS_SYSTEM);
     CHECK_EQ(state_of("level"), LINK_APP_TOO_NEW);
     CHECK(!in_flash("level")[0]);
 
@@ -1228,8 +1244,7 @@ static void pages(void)
 }
 
 #ifdef S3_STORE_DEV
-/* The real index, served locally over TLS. Only the files the dev Store
- * needs are available, with no public list on flash or on the server. */
+/* Real signed files served over local TLS. No firmware package table. */
 static resource_t *serve_dev(const char *file)
 {
     static uint8_t data[4 * OS_APP_PAGE];
@@ -1251,9 +1266,15 @@ static void from_dev(bool card)
     device(card);
     serve_clear();
     serve_dev("sumios.json");
+    serve_dev(SVC_STORE_LIST);
+    resource_t *signature = serve_dev(SVC_STORE_LIST ".sig");
+    shared->bodies[signature->at + 2] ^= 1;
+    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
+    shared->bodies[signature->at + 2] ^= 1;
     link_store_t list = look();
     REQUIRE(list.state == LINK_STORE_READY);
-    CHECK_EQ(list.total, sizeof dev_versions / sizeof *dev_versions);
+    REQUIRE(list.total >= sizeof names / sizeof *names);
+    REQUIRE(s3_official_sequence() > 0);
     for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
         const char *id = names[i];
         official_entry_t newest;
@@ -1281,7 +1302,9 @@ static void from_dev(bool card)
         CHECK_EQ(state_of(id), LINK_APP_INSTALLED);
         library_cover_file_t copy;
         CHECK_EQ(s3_apps_file(s3_apps_find(id), &copy), card);
-        CHECK_EQ(s3_official_sequence(), 0);
+        s3_official_forget();
+        REQUIRE(s3_official_sequence() > 0);
+        CHECK_EQ(opens(id), S3_APPS_READY);
         printf("dev Store: %s %s on %s\n", id, newest.version, card ? "SD" : "flash");
     }
     REQUIRE(svc_store_close());

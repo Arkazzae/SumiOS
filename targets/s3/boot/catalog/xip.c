@@ -78,9 +78,6 @@ static void progress(void)
 }
 
 #ifdef S3_FLASH_STORE
-#ifdef S3_STORE_DEV
-#include "dev_store.h"
-#endif
 static void offer(void *work, size_t size)
 {
     s3_official_card(work, size);
@@ -103,12 +100,7 @@ static const s3_apps_board_t board = {
     .flash = {(const uint8_t *)S3_LIBRARY_VIEW, S3_LIBRARY_PAGES, s3_library_read, s3_library_program, erase},
     .known = known_apps, .known_count = S3_KNOWN, .map = map,
 #ifdef S3_FLASH_STORE /* Otherwise a test image with the table alone. */
-    .listed = s3_official, .named = s3_official_named, .offer = offer,
-#ifdef S3_STORE_DEV
-    .each = dev_offers,
-#else
-    .each = s3_official_each,
-#endif
+    .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .offer = offer,
 #endif
     .load = load, .save = save, .working = progress,
     .memory = s3_app_library_memory, .lent = s3_app_page_lent,

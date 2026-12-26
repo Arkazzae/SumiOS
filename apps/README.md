@@ -39,7 +39,9 @@ For a device with this build and no card, [USB transfer](../targets/s3/transfer.
 
 Building from a local `dev` branch selects the `dev` catalogue in both the Wi-Fi Store and the USB Portal. Other branches and detached checkouts use the public Store. To select a channel explicitly, run `S3_STORE_CHANNEL=dev make s3-factory` or `S3_STORE_CHANNEL=release make s3-factory`. The selection only affects apps.
 
-A dev build offers the exact package versions it was built with. The remote index and download must agree with the firmware's IDs, versions, sizes and SHA-256 digests. Push the updated index and packages together and use the matching firmware. No production signing key or change to the signed release list is needed.
+To publish one app on `dev`, add its folder or increase its version in `app.json`, then run `python3 tools/apps/publish.py` with the [app toolchain](../docs/apps.md#the-official-source). Commit its sources, the generated changes under `store/`, `sumios.json` and this file together. Push to `dev`. The [Dev Store workflow](../.github/workflows/dev-apps.yml) verifies the files and signs the next list in `updates/dev/`. Pull the bot's commit before your next push.
+
+Once the workflow succeeds, refresh the Store. New apps and updates work on existing dev firmware with the signed dev Store if its API and SDK services match. The installer checks the package header, size and SHA-256 independently of the index.
 
 ## Published versions
 

@@ -313,6 +313,7 @@
   "update_app": "Обновить",
   "remove": "Удалить",
   "open": "Открыть",
+  "update_needs_newer": "Сначала обновите SumiOS",
   "needs_newer": "Нужна новая версия SumiOS",
   "update_system": "Обновить систему",
   "downloading": "Скачано {{done, number}} из {{total, number}} КБ",

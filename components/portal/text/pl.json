@@ -80,6 +80,7 @@
   "shopAccount": "Jej konto też zostanie usunięte.",
   "shopLeft": "Certyfikaty skopiowane do /accounts zostaną na karcie.",
   "shopAdd": "Aby dodać aplikację z pliku na karcie, wybierz Zainstaluj… w menu pliku w oknie Pliki.",
+  "shopNewer": "Najnowsza wersja apki wymaga nowszego SumiOS. Możesz używać wersji pokazanej tutaj.",
   "shopOld": "Ta wersja wymaga nowszego systemu SumiOS.",
   "shopOlder": "Ta wersja jest dla starszego systemu SumiOS.",
   "shopStop": "Przerwij",

@@ -3,7 +3,7 @@
 // version, size and SHA-256 of an offer come from its trusted package list. Without the catalogue
 // the window still lists its apps, removes them and adds one from a file on the card.
 import { get, q, request } from './api.js'
-import { download, packageURL, storeRoot } from './store-package.js'
+import { devStore, download, packageURL, signedList, storeRoot } from './store-package.js'
 import { deviceApps, deviceIcon, unpack } from './device-app.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
@@ -13,7 +13,10 @@ import { hint, moveInList } from './shortcuts.js'
 const url = '/api/store'
 const source = storeRoot + 'sumios.json'
 const pageSize = 16
-const command = async (body, signal) => (await request('POST', url, { body, signal })).json()
+const command = async (body, signal, version) => {
+  const path = devStore && version ? url + '?version=' + q(version) : url
+  return (await request('POST', path, { body, signal })).json()
+}
 const amount = bytes => t('shopSize', { n: new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(bytes / 1024) })
 const failure = {
   unknown: 'shopUnknown', too_new: 'shopOld', too_old: 'shopOlder', stopped: 'shopUSBStopped', cut: 'shopUSBError',
@@ -24,21 +27,24 @@ const reason = s => t(s.state === 'failed' ? failure[s.why] ?? 'shopFailed' : 's
 
 // The published index currently has English summaries only. Unknown or revised copy stays verbatim.
 
-export function offers(index, api) {
+export function offers(index, api, services = 65535) {
   if (index?.format !== 1 || !Array.isArray(index.apps)) throw Error('catalogue')
   const seen = new Set(), apps = []
   for (const a of index.apps) {
     if (!/^[a-z0-9-]{1,15}$/.test(a?.id ?? '') || seen.has(a.id) || !Array.isArray(a.versions)) continue
     const versions = a.versions.filter(v => Number.isInteger(v?.api) && v.api > 0 &&
       Number.isInteger(v.size) && v.size > 0 && v.size <= 262144 && typeof v.version === 'string' && v.version)
-    const v = versions.find(v => v.api === api) ?? versions[0]
+    const runs = v => v.api === api && (v.needs === undefined ||
+      (Number.isInteger(v.needs) && v.needs >= 0 && v.needs <= services))
+    const v = versions.find(runs) ?? versions[0]
     const name = a.names?.[language()] || a.name
     if (!v || typeof name !== 'string' || !name) continue
     seen.add(a.id)
     const key = 'shopSummary_' + a.id
     const translated = EN[key] === a.summary ? t(key) : null
     const summary = String(a.summaries?.[language()] ?? translated ?? a.summary ?? '')
-    apps.push({ id: a.id, name, summary, version: v.version, api: v.api, size: v.size,
+    apps.push({ id: a.id, name, summary, incompatible: !runs(v), newerSystem: v !== versions[0] && versions[0].api >= api,
+      version: v.version, api: v.api, size: v.size,
       file: v.file, sha256: v.sha256, path: unpack(v.icon), keys: fold([name, a.name, a.id, summary].join(' ')) })
   }
   return apps
@@ -53,6 +59,11 @@ export function results(apps, installed, mine, query, sort) {
 }
 
 async function catalogue() {
+  if (devStore) {
+    const signal = AbortSignal.timeout(30000)
+    const body = await signedList(signal)
+    await request('POST', url + '?list=1', { body, signal })
+  }
   const r = await fetch(source, { credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
     cache: 'no-store', signal: AbortSignal.timeout(20000) })
   if (!r.ok) throw Error('catalogue')
@@ -168,7 +179,11 @@ export function makeStore(body, _, first) {
     if (!a) return goBack()
     about(a)
     const have = installed.has(a.id)
-    if (a.api && a.api !== api && !have) return status.append(t(a.api > api ? 'shopOld' : 'shopOlder'))
+    if (a.newerSystem) status.append(small(t('shopNewer')))
+    if (a.incompatible) {
+      status.append(small(t(a.api < api ? 'shopOlder' : 'shopOld')))
+      if (!have) return
+    }
     status.append(btn(t(have ? 'shopManage' : 'shopInstall') + '…', select, 'btn white'), have ? '' : small(t('shopUSB')))
   }
   function lock(value) {
@@ -209,7 +224,7 @@ export function makeStore(body, _, first) {
     if (locked || disposed) return
     lock(true)
     status.replaceChildren(t('shopCheck'))
-    try { offered(await command('select ' + current.id)) } catch (e) { problem(error(e)) }
+    try { offered(await command('select ' + current.id, undefined, current.version)) } catch (e) { problem(error(e)) }
   }
   function offered(s) {
     if (disposed) return
@@ -221,7 +236,7 @@ export function makeStore(body, _, first) {
       // The catalogue may be ahead of the list on the device. The same version has to be the same package.
       const same = a.version === current.version
       const why = !packageURL(a) || (same && ['size', 'file', 'sha256'].some(k => a[k] !== current[k])) ? 'shopUnknown' :
-        same && current.api !== api ? (current.api > api ? 'shopOld' : 'shopOlder') : ''
+        same && current.incompatible ? (current.api < api ? 'shopOlder' : 'shopOld') : ''
       if (why && a.state === 'new') return problem(t(why))
       if (why) Object.assign(a, { state: 'installed', version: a.have }) // It can still be removed.
     }
@@ -260,7 +275,7 @@ export function makeStore(body, _, first) {
     if (!remove && !file) return send()
     status.replaceChildren(t('shopWriting'))
     // A lost answer may follow a finished write, so this is never sent again.
-    try { await finish(await (remove ? command('remove ' + offer.id + ' ' + token) : add(file, token))) }
+    try { await finish(await (remove ? command('remove ' + offer.id + ' ' + token, undefined, current.version) : add(file, token))) }
     catch (e) { problem(error(e)) }
   }
   async function send() {
@@ -279,7 +294,7 @@ export function makeStore(body, _, first) {
       const data = await download(a, signal)
       alive()
       begun = true
-      s = await command('install ' + a.id + ' ' + token, signal)
+      s = await command('install ' + a.id + ' ' + token, signal, a.version)
       for (let sent = 0, missed = 0; s.token === token && s.state === 'downloading' && sent < a.size;) {
         progress.value = sent
         label.textContent = t('shopSend', { done: amount(sent), total: amount(a.size) })
@@ -346,8 +361,9 @@ export function makeStore(body, _, first) {
     pending = false
     body.replaceChildren(h('div', { class: 'shop-loading', role: 'status' }, t('shopWait')))
     try {
-      api = (await get(url)).api
-      listed = await catalogue().then(index => offers(index, api)).catch(() => null)
+      const device = await get(url)
+      api = device.api
+      listed = await catalogue().then(index => offers(index, api, device.services)).catch(() => null)
       await library()
     } catch (e) {
       if (!disposed) body.replaceChildren(h('div', { class: 'shop-loading', role: 'alert' }, error(e), btn(t('shopRefresh'), load)))

@@ -107,7 +107,7 @@ test-s3-interop:
 test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_image \
               $(BUILD)/test_s3_vault $(BUILD)/test_s3_vault_random $(BUILD)/test_s3_hid $(BUILD)/test_s3_otg \
               $(BUILD)/test_s3_ncm $(BUILD)/test_s3_msc $(BUILD)/test_s3_msc_fat $(BUILD)/test_s3_drive \
-              $(BUILD)/net_bridge test-s3-ota
+              $(BUILD)/net_bridge $(BUILD)/net_bridge_dev test-s3-ota
 	$(BUILD)/test_s3_hid
 	$(BUILD)/test_s3_otg
 	$(BUILD)/test_s3_ncm
@@ -115,6 +115,7 @@ test-s3-host: $(BUILD)/check_update $(BUILD)/transfer_bridge $(BUILD)/settings_i
 	$(BUILD)/test_s3_msc_fat
 	$(BUILD)/test_s3_drive
 	$(PYTHON) -BS targets/s3/tests/test_net.py $(BUILD)/net_bridge
+	$(PYTHON) -BS targets/s3/tests/test_net.py $(BUILD)/net_bridge_dev DevStore
 	$(BUILD)/test_s3_vault
 	$(BUILD)/test_s3_vault_random
 	$(BUILD)/check_update tests/data/signed_list.json tests/data/signed_list.json.sig
@@ -409,7 +410,9 @@ $(BUILD)/portal_web.c: tools/portal/pack.py components/portal/extensions.json \
 S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) \
                targets/s3/card/apps.c targets/s3/card/install.c targets/s3/boot/catalog/gate.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
                components/system/src/library.c components/system/src/catalog.c
-$(BUILD)/net_bridge: targets/s3/tests/net_bridge.c targets/s3/store_source.h $(S3_SETTINGS) components/system/src/direct/direct.c \
+$(BUILD)/net_bridge_dev: CFLAGS += -DS3_STORE_DEV
+$(BUILD)/net_bridge_dev: targets/s3/update/official.c targets/s3/update/p256.c targets/s3/update/dev_apps_key.h
+$(BUILD)/net_bridge_dev $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c targets/s3/store_source.h $(S3_SETTINGS) components/system/src/direct/direct.c \
                      $(wildcard targets/s3/svc/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_version.h \
                      $(BUILD)/portal_web.c \
                      $(wildcard targets/s3/net/*.[ch] targets/s3/ip/*.[ch] targets/s3/card/*.h) $(HEADERS) \
@@ -510,13 +513,9 @@ $(BUILD)/svc_store/store_summaries.h: targets/s3/svc/summaries.py \
 S3_SVC_STORE := targets/s3/svc/app_store.c targets/s3/card/install.c targets/s3/card/apps.c targets/s3/update/official.c \
                 targets/s3/boot/catalog/gate.c components/system/src/library.c components/system/src/catalog.c \
                 $(filter %.c,$(S3_FILES)) $(S3_SVC_FETCH)
-$(BUILD)/svc_store/dev_catalog.h: targets/s3/tests/dev_store.py targets/s3/boot/catalog/bind.py sumios.json \
-                                  updates/sumios-apps.list $(wildcard store/*/*.app)
-	@mkdir -p $(@D)
-	$(PYTHON) -BS $< > $@.tmp && mv $@.tmp $@
 $(BUILD)/test_s3_dev_store: CFLAGS += -DS3_STORE_DEV
 $(BUILD)/test_s3_dev_store $(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(S3_SVC_FETCH_HEADERS) \
-                            targets/s3/store_source.h targets/s3/boot/catalog/dev_store.h $(BUILD)/svc_store/dev_catalog.h \
+                            targets/s3/store_source.h \
                             targets/s3/boot/catalog/gate.h targets/s3/tests/files_disk.h targets/s3/tests/card_model.h \
                             components/system/include/system/library.h $(BUILD)/svc_store/store_summaries.h
 	@mkdir -p $(@D)

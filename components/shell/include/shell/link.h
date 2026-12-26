@@ -183,6 +183,8 @@ typedef struct {
     bool card;                  /* Installed on microSD, or the target of a new install. */
     bool card_error;            /* Cannot check the card. */
     bool card_foreign;          /* The file is not managed by the store. */
+    bool incompatible;         /* The offered package needs unavailable SDK services or API. */
+    bool newer_system;         /* A more recent version needs a newer system. */
     uint16_t api;               /* The interface of the version offered. */
     uint32_t size;              /* Bytes of the package. */
     uint16_t icon_size;         /* 0 for none. */
@@ -215,6 +217,7 @@ typedef enum {
     LINK_STORE_CARD_ERROR,
     LINK_STORE_CARD_FOREIGN,
     LINK_STORE_LIBRARY_FULL,
+    LINK_STORE_NEEDS_SYSTEM,
 } link_store_why_t;
 
 typedef struct {

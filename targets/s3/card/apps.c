@@ -306,10 +306,17 @@ bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha[32])
     return board && official(sha, size, id);
 }
 
+typedef struct {
+    const char *version;
+    official_entry_t *best;
+} choice_t;
+
 static void newer(void *context, const official_entry_t *e)
 {
-    official_entry_t *best = context;
+    choice_t *choice = context;
+    official_entry_t *best = choice->best;
     if (e->kind == OFFICIAL_APP && !strcmp(e->id, best->id) &&
+        (!choice->version[0] || !strcmp(e->version, choice->version)) &&
         (!best->size || catalog_compare(e->version, best->version) > 0))
         *best = *e;
 }
@@ -321,11 +328,22 @@ bool s3_apps_offers(void (*entry)(void *, const official_entry_t *), void *conte
 
 bool s3_apps_newest(const char *id, official_entry_t *newest)
 {
+    return s3_apps_offer(id, "", newest);
+}
+
+bool s3_apps_offer(const char *id, const char *version, official_entry_t *newest)
+{
     *newest = (official_entry_t){0};
     if (strlen(id) >= sizeof newest->id)
         return false;
     memcpy(newest->id, id, strlen(id));
-    return s3_apps_offers(newer, newest) && newest->size;
+    choice_t choice = {version, newest};
+    return s3_apps_offers(newer, &choice) && newest->size;
+}
+
+uint16_t s3_apps_services(void)
+{
+    return table;
 }
 
 static void digest(const uint8_t *bytes, uint32_t size, uint8_t sha[32])

@@ -2552,5 +2552,49 @@ class Catalogue(unittest.TestCase):
             self.assertEqual(len(reader.response().data), 40000)
 
 
+@unittest.skipUnless(BRIDGE.name == "net_bridge_dev", "dev firmware")
+class DevStore(unittest.TestCase):
+    """The real dev signature and packages, through the USB API without a preinstalled list."""
+    login, target, send = Portal.login, Catalogue.target, Catalogue.send
+
+    def setUp(self):
+        self.w = Cable(images=[partition(package("snake", version="0.1.0"))])
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def post(self, query, data, status=200):
+        answer = self.w.request("/api/store?" + query, data, "POST", self.auth)
+        self.assertEqual(answer.status, status, answer.data)
+        return json.loads(answer.data)
+
+    def test_signed_list(self):
+        def signed(channel):
+            path = ROOT / channel / "sumios-apps.list"
+            return path.read_bytes() + path.with_suffix(".list.sig").read_bytes()
+        body = signed("updates/dev")
+        self.post("list=1", signed("updates"), 400)
+        self.post("list=1", body[:-1], 400)
+        self.post("list=1", bytes(7680 + 67), 400)
+        self.assertEqual(self.post("version=1.0.0", b"select pedometer")["why"], "unknown")
+        self.post("list=1", body)
+        self.post("list=1", body)  # Identical on refresh.
+        self.assertEqual(self.post("version=9.9.9", b"select pedometer")["why"], "unknown")
+        index = json.loads((ROOT / "sumios.json").read_text())
+        for ident, action in [("pedometer", "new"), ("snake", "update")]:
+            v = next(a["versions"][0] for a in index["apps"] if a["id"] == ident)
+            query = "version=" + v["version"]
+            offer = self.post(query, f"select {ident}".encode())
+            app, token = offer["apps"][0], offer["token"]
+            self.assertEqual((app["state"], app["sha256"]), (action, v["sha256"]))
+            self.assertGreaterEqual(offer["services"], v["needs"])
+            cmd = f"install {ident} {token}".encode()
+            self.post("version=9.9.9", cmd, 409)
+            self.assertEqual(self.post(query, cmd)["state"], "downloading")
+            self.post("list=1", body, 503)
+            self.assertIsNone(self.send((ROOT / v["file"]).read_bytes(), ident, token))
+            after = self.post(query, f"select {ident}".encode())["apps"][0]
+            self.assertEqual((after["state"], after["have"]), ("installed", v["version"]))
+
+
 if __name__ == "__main__":
     unittest.main()

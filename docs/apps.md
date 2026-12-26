@@ -75,7 +75,8 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
 ```
 
 - It is a plain file, not the GitHub API, whose limits are low for devices without an account.
-- `versions` come newest first, at most one for each `api`, the number of the app interface it was built for, explained in [versioning.md](versioning.md). A device takes the first one whose `api` it has.
+- `versions` come newest first, at most one for each `api`, the number of the app interface it was built for, explained in [versioning.md](versioning.md). The Store selects the latest compatible version.
+- `needs` is the minimum number of SDK service slots required by the app. The publisher reads it from the package header. A device checks both `api` and `needs` before downloading and again before installation. If an older index omits `needs`, the package header still decides.
 - `file` is relative to `sumios.json`, or a full `https` address for packages kept somewhere else.
 - `group` is `none`, `games` or `emulators`. `names` may be empty, and `summary` has at most 127 bytes.
 - `icon` is the package's packed icon, in the format of [`gfx/path.h`](../components/gfx/include/gfx/path.h), so that one download shows the whole list. It is base64 in strings of at most 252 characters, each of which a device decodes on its own, and at most 512 bytes in all. It is an empty list for an app without an icon.
@@ -91,6 +92,8 @@ The packages of the official apps are in `store/`, one file for each version, an
 - The C files and headers, the texts, `app.json` without its version and the icon are the app's sources. If they differ from what the newest published version was made from, the version has to be higher. Tests and pictures do not count.
 - When a new version is built for the same interface, the older one leaves `store/` and the index. One built for an older interface stays, for devices that do not have the new one.
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
+
+For [dev builds](../apps/README.md#testing-the-store-on-dev), push the published packages and index to `dev`. GitHub Actions signs a separate list for that channel. Refresh the Store after the workflow finishes to install just the app you changed.
 
 When `sumios.json` changes on `main`, GitHub signs the [list of official apps](versioning.md#where-it-is-published) again. A version that leaves the index [stays on the list](versioning.md#which-versions-it-names) for two more, so that devices with it keep opening the app. A device takes a package as official only from that list, so a new version counts a few minutes after the merge. Do not make or change the list in a pull request.
 

@@ -582,22 +582,18 @@ turn while the Store is busy, as in the release.
 [`app_store.h`](app_store.h) has the calls, [`home.c`](../home.c) makes them
 for the shell. Only a build with Wi-Fi has the tile.
 
-* **Dev builds** fetch `dev/sumios.json` and the selected packages from
-  the same branch. The build records the version for each of its current
-  package pins. Only these versions qualify for offers, including in the USB
-  Portal. The public signed list on flash is left alone. To see a new package
-  version, install the dev build that includes its pin.
-* **Release builds** take offers from the [signed list](../update/README.md#the-list-of-official-packages)
-  alone. A look downloads `updates/sumios-apps.list` and its `.sig` from the
-  source and hands them to `s3_official_offer`, which keeps a newer one. With
+* **Signed lists** supply the offers. Dev builds use `updates/dev/sumios-apps.list`
+  on `dev` and a dedicated public key. Release builds use `updates/sumios-apps.list`
+  on the default branch and the release keys. A look downloads the list and its
+  `.sig` and hands them to `s3_official_offer`, which keeps a newer one. With
   the same or an older one the Store goes on with the list in flash. With no
   list, or a check that failed, it says that the source cannot be reached.
 * **The index**, `sumios.json`, adds the name, the summary, the icon, the
   interface and the file. A version is an offer only if a line of the list has
   the same id, version, size and SHA-256. Otherwise that app is not shown and
   the others are.
-* **The offer** of an app is its newest version for the interface of this
-  system. An app that has none is `TOO_NEW`, and nothing installs. An app that
+* **The offer** of an app is its newest version for this API that uses at
+  most the SDK slots available on this system. An app that has none is `TOO_NEW`, and nothing installs. An app that
   is there is `INSTALLED`, or `UPDATE` if the offer is newer, whether the list
   still names the version that is there or not. Nothing goes back.
 * **Addresses** are the source and a relative path. A `file` with a scheme,

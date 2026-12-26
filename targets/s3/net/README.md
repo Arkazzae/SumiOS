@@ -231,13 +231,14 @@ The Cardputer has no network here, the computer has. The browser reads the
 public catalogue from GitHub, downloads the package that you chose and sends
 it over the cable. The device gets the version, size and SHA-256 from the
 [signed list in flash](../update/README.md#the-list-of-official-packages)
-on release builds or from the current firmware's package table on dev builds.
+for its channel.
 The Portal and the on-device Store use the same branch and package checks.
 
 | Request | |
 |---|---|
 | `GET /api/apps?offset=0` | The launcher's list, five apps at a time, with `next`. |
 | `POST /api/apps` | `409 portal`: apps open only with the device's keys. |
+| `POST /api/store?list=1` on dev | The signed dev list followed by its 66-byte signature. The device verifies both before replacing an older list. |
 | `POST /api/store`, `select <id>` | What is there of the app, whether it has an account, whether files of yours stay, and a token. If the list names a newer version, also that one, with `size`, `sha256` and its `file` in the repository. |
 | `install <id> <token>` | Begins with that offer. |
 | `PUT /api/store/package?id=&token=&offset=` | The next piece of it, up to 2,048 bytes. The answer has the `next` offset. |
@@ -263,9 +264,12 @@ changed since, the answer is `409 conflict` and nothing happens.
   app that is opened end the install. A piece with another offset, token, app or session changes
   nothing. While a package comes, `503 busy` refuses every other install,
   addition and removal, as they write to the same free pages.
-* **The list** comes from the [card](../card/README.md#apps). None is published
-  yet, and without one there is no offer. The browser could bring a newer one
-  later, as `s3_official_offer` checks it whoever hands it over.
+* **The list** can come from the [card](../card/README.md#apps) or the Wi-Fi
+  Store. On dev the browser also fetches the list and signature from GitHub
+  and sends them to the paired device on refresh. The device reports the number
+  of available SDK slots as `services`. The browser can restrict a command to
+  `?version=<version>` to select the compatible version in the signed list.
+  The device checks the actual package header before installing it.
 * **Removing** takes the account first, then the file in `/apps`, then the
   copy in flash. A power cut in between leaves an app that can be removed
   again, never an account without its app. If you took back its permission

@@ -6,8 +6,8 @@
 /* Which packages may run, until apps run in their own memory. A package
  * runs only if its SHA-256 and size are official under the id in its
  * header. Two sources say so: the signed list in flash (update/official.h),
- * and a table the build may put next to the code. The dev Store also
- * uses the pins of its current packages for its offers. */
+ * and a table the build may put next to the code. The table is only for
+ * this check: nothing takes an order, a view or memory from it. */
 typedef enum {
     GATE_OFFICIAL, /* In one of the two, under its own id. */
     GATE_FOREIGN,  /* In neither. */

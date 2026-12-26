@@ -665,6 +665,12 @@ test('Store takes the catalogue as it is published and only offers what this sys
   const v = (version, api) => ({ version, api, size: 9 })
   assert.equal(offers(snake([v('3', 5), v('2', 4), v('1', 3)]), 4)[0].version, '2')
   assert.equal(offers(snake([v('3', 5), v('1', 3)]), 4)[0].version, '3') // To say that it needs a newer system.
+  const sdk = { ...v('4', 4), needs: 142 }
+  assert.equal(offers(snake([sdk]), 4, 141)[0].incompatible, true)
+  assert.equal(offers(snake([sdk]), 4, 142)[0].incompatible, false)
+  const fallback = offers(snake([sdk, v('3', 4)]), 4, 141)[0]
+  assert.equal(fallback.version, '3')
+  assert.equal(fallback.newerSystem, true)
   assert.deepEqual(offers(snake([]), 4), [])
   for (const wrong of [null, {}, { format: 2, apps: [] }, { format: 1, apps: {} }]) assert.throws(() => offers(wrong, 4))
   await setLanguage('pl', TEXTS.pl)

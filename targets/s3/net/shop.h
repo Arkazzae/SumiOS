@@ -45,6 +45,7 @@ typedef struct {
     uint32_t now;
     bool file; /* There is a place for one more open file. */
     bool app;  /* An app is open on the device. */
+    const char *version; /* Restrict to a signed version compatible with this system. */
 } shop_by_t;
 
 /* The apps from this place in the list on, a few at a time. */

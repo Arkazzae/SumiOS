@@ -54,7 +54,7 @@ Podczas emulacji muzyka w tle i sieć są wyłączone. Gry wymagające Game Boy 
 
 ## Sklep
 
-Na gałęzi `dev` Sklep i Portal USB pobierają apki z `dev`. Urządzenie przyjmie tylko wersje zgodne z pakietami z czasu budowy systemu. Gdy pojawi się nowa wersja apki, do jej pobrania może być potrzebny nowszy build `dev`. Zwykłe wydania korzystają z publicznego Sklepu.
+Na `dev` Sklep i Portal USB pobierają nowe apki i aktualizacje z GitHuba. Po odświeżeniu Sklepu wybierz apkę i naciśnij **Zaktualizuj**. Możesz zaktualizować ją osobno, bez wgrywania systemu. Jeśli nowa wersja potrzebuje funkcji, których brakuje w Twoim SumiOS, zobaczysz komunikat przy tej apce. Nadal możesz otworzyć zainstalowaną wersję i pobierać inne apki.
 
 **Sklep** na liście apek pokazuje apki projektu, na górze te z aktualizacją. Potrzebuje [Wi-Fi](wifi.md).
 
