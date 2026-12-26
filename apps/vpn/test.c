@@ -4,6 +4,7 @@
 #include "gfx/stream.h"
 #include "stage/stage.h"
 #include "test.h"
+#include "text.h"
 
 extern const os_app_t app_vpn;
 
@@ -186,6 +187,41 @@ static void compact_login(void)
     CHECK(dark > 1000);
 }
 
+/* Each text whole in the place that draws it, for every language. */
+static void widths(const char *language)
+{
+    static const struct {
+        text_t first, last;
+        os_font_t font;
+        int room;
+    } places[] = {
+        {TEXT_SCAN, TEXT_PHONE, OS_FONT_15_BOLD, 93},
+        {TEXT_SIGN_IN, TEXT_SIGN_IN, OS_FONT_14, 93},
+        {TEXT_CANCEL, TEXT_CANCEL, OS_FONT_14_BOLD, 129},
+        {TEXT_CHECK_WIFI, TEXT_CHECK_WIFI, OS_FONT_14, 220},
+        {TEXT_FORGET_DEVICE, TEXT_FORGET_DEVICE, OS_FONT_19_BOLD, 220},
+        {TEXT_ERASE_LOCAL, TEXT_ERASE_LOCAL, OS_FONT_14, 220},
+        {TEXT_CLOSE_PORTAL, TEXT_CLOSE_PORTAL, OS_FONT_14, 220},
+        {TEXT_STOP_AUDIO, TEXT_STOP_AUDIO, OS_FONT_14, 220},
+        {TEXT_NO_VPN, TEXT_NO_VPN, OS_FONT_14, 220},
+        {TEXT_NO_ENGINE, TEXT_NO_ENGINE, OS_FONT_14, 220},
+        {TEXT_CHECK_ADDRESS, TEXT_CHECK_ADDRESS, OS_FONT_14, 220},
+        {TEXT_CHECK_NETWORK, TEXT_CHECK_NETWORK, OS_FONT_14, 220},
+        {TEXT_REJECTED, TEXT_REJECTED, OS_FONT_14, 220},
+        {TEXT_ERASE, TEXT_RETRY, OS_FONT_14_BOLD, 129},
+        {TEXT_ESC_CANCEL, TEXT_MODE, OS_FONT_14, 87},
+        {TEXT_CLOSE, TEXT_CLOSE, OS_FONT_14, 87},
+    };
+    for (size_t i = 0; i < sizeof places / sizeof *places; i++)
+        for (int id = (int)places[i].first; id <= (int)places[i].last; id++) {
+            const char *t = text_in(language, (text_t)id);
+            CHECK(gfx_text_width(os_font(places[i].font), t, strlen(t), 0) <= places[i].room);
+        }
+    char line[64];
+    text_peers(language, line, sizeof line, "999");
+    CHECK(gfx_text_width(os_font(OS_FONT_14), line, strlen(line), 0) <= 220);
+}
+
 int main(void)
 {
     compact_login();
@@ -196,6 +232,9 @@ int main(void)
     modes("pl");
     compact_tabs("en");
     compact_tabs("pl");
+    widths("en");
+    widths("pl");
+    widths("ru");
     CHECK_EQ(stage_changes(), before);
     TEST_END();
 }

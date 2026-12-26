@@ -1,6 +1,6 @@
 // Starts the page: the pairing screen without a session, the desktop with one.
 import { get, onSessionLost } from './api.js'
-import { setLanguage } from './i18n.js'
+import { language, setLanguage } from './i18n.js'
 import { showPairing } from './pair.js'
 import { showDesk, hideDesk } from './desk.js'
 import { loadExtensions } from './extensions.js'
@@ -10,7 +10,8 @@ const root = document.getElementById('root')
 async function start() {
   let hello = null
   try { hello = await get('/api/hello') } catch {}
-  setLanguage(hello?.language ?? (navigator.language.startsWith('pl') ? 'pl' : navigator.language.startsWith('ru') ? 'ru' : 'en'))
+  await setLanguage(hello?.language ?? navigator.language.slice(0, 2))
+  document.documentElement.lang = language()
   if (hello?.paired) await desk()
   else pair()
 }

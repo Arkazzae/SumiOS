@@ -1,6 +1,58 @@
 #include "test.h"
+#include <string.h>
 #include "stage/stage.h"
 extern const os_app_t app_keyboard;
+/* The place of a key goes out, whatever the layout of the device makes of it. */
+static void key_sends(unsigned code, unsigned held, int mask, int usage)
+{
+    uint8_t bytes[8];
+    stage_key(code, held, OS_PRESS);
+    CHECK(stage_report(bytes) == 1);
+    CHECK_EQ(bytes[0], mask);
+    CHECK_EQ(bytes[2], usage);
+    stage_key(code, held, OS_RELEASE);
+    CHECK(stage_report(bytes) == 1 && !bytes[2]);
+}
+static void russian(void)
+{
+    /* The same rows in both layouts, from the key of 1 to the one of /. */
+    static const char *const latin = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`";
+    static const char *const small = "йцукенгшщзхъфывапролджэячсмитьбюё";
+    static const char *const large = "ЙЦУКЕНГШЩЗХЪФЫВАПРОЛДЖЭЯЧСМИТЬБЮЁ";
+    static const uint8_t places[] = {20, 26, 8,  21, 23, 28, 24, 12, 18, 19, 47,
+                                     48, 4,  22, 7,  9,  10, 11, 13, 14, 15, 51,
+                                     52, 29, 27, 6,  25, 5,  17, 16, 54, 55, 53};
+    stage_language("ru");
+    stage_open(&app_keyboard);
+    const char *s = small, *l = large;
+    for (int i = 0; i < 33; i++)
+        key_sends((unsigned char)latin[i], 0, 0, places[i]);
+    for (int i = 0; i < 33; i++) {
+        key_sends(gfx_utf8(&s, small + strlen(small)), 0, 0, places[i]);
+        key_sends(gfx_utf8(&l, large + strlen(large)), OS_SHIFT, 2, places[i]);
+    }
+    /* Signs of the Russian layout, on keys of their own. */
+    const unsigned both = OS_SHIFT | OS_CYRILLIC;
+    key_sends('.', OS_CYRILLIC, 0, 56);
+    key_sends(',', both, 2, 56);
+    key_sends('"', both, 2, 31);
+    key_sends(0x2116, both, 2, 32);
+    key_sends(';', both, 2, 33);
+    key_sends('%', both, 2, 34);
+    key_sends(':', both, 2, 35);
+    key_sends('?', both, 2, 36);
+    key_sends('/', both, 2, 49);
+    key_sends('5', 0, 0, 34);
+    key_sends('c', OS_CTRL, 1, 6);
+    key_sends('.', OS_CTRL, 1, 55);
+    /* The same signs from the Latin layout. */
+    key_sends('.', 0, 0, 55);
+    key_sends(',', 0, 0, 54);
+    key_sends('"', OS_SHIFT, 2, 52);
+    key_sends(':', OS_SHIFT, 2, 51);
+    key_sends('?', OS_SHIFT, 2, 56);
+    stage_close();
+}
 int main(void)
 {
     stage_language("pl");
@@ -37,5 +89,6 @@ int main(void)
     CHECK(stage_report(bytes) == 1 && bytes[0] == 1 && bytes[2] == 6);
     stage_close();
     CHECK(stage_report(bytes) == 2 && !bytes[0]);
+    russian();
     TEST_END();
 }

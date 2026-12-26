@@ -141,7 +141,7 @@ static void panel(app_t *a, gfx_surface_t *s)
     bool check = a->mode == OS_VPN_OPENVPN;
     const char *path = tailscale ? "Tailscale" : check ? "/vpn/client.ovpn" : "/vpn/wg0.conf";
     const char *title, *detail;
-    char peers[48], count[11];
+    char peers[64], count[11];
     unsigned color = RED;
     if (a->asking) {
         title = text_in(language, TEXT_FORGET_DEVICE);

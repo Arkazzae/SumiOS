@@ -8,5 +8,6 @@
   "retry": "Enter to retry",
   "cents": "%d cents",
   "chromatic": "Chromatic",
-  "b": "B"
+  "b": "B",
+  "hz": "Hz"
 }

@@ -70,6 +70,7 @@ extern const os_app_t app_terminal;
 bool term_parse(terminal_t *t);
 bool term_path(const terminal_t *t, const char *s, char out[PATH_SIZE]);
 void term_completion_step(terminal_t *t);
+bool term_contains(const char *text, const char *pattern, bool insensitive);
 void term_print(terminal_t *t, colour_t colour, const char *text);
 void term_run(terminal_t *t);
 void term_complete(terminal_t *t);

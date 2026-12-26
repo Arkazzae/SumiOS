@@ -24,6 +24,7 @@
 #include "../../../components/system/src/direct/direct.h"
 #include "../../../components/system/src/fat.h"
 #include "../../../components/shell/src/find.h"
+#include "portal/settings.h"
 #include "usb_model.h"
 #include "files_disk.h"
 #include <assert.h>
@@ -484,7 +485,8 @@ static void leave(void)
 int main(int argc, char **argv)
 {
     if (argc > 1)
-        assert(!strcmp(argv[1], "en") || s3_adjust(PREF_LANGUAGE, 1));
+        for (int i = 0; strcmp(os_language(), argv[1]); ++i)
+            assert(i < PORTAL_LANGUAGES && s3_adjust(PREF_LANGUAGE, 1));
     for (int i = 2; i < argc; ++i)
         load_image(argv[i]);
     if (image_count)

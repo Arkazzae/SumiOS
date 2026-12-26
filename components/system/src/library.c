@@ -207,7 +207,8 @@ library_app_t library_app(const library_t *l, int i, const char *language)
             names = (const char *)e + e->names;
     }
     const char *in = names ? catalog_name_in(names, language) : NULL;
-    a.name = catalog_name_for(a.id, in ? in : a.name, language);
+    if (in)
+        a.name = in;
     return a;
 }
 

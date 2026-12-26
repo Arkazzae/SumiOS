@@ -2,9 +2,10 @@
   "id": "nami",
   "name": "Nami",
   "names": {
-    "pl": "Nami"
+    "pl": "Nami",
+    "ru": "Nami"
   },
-  "version": "1.0.2",
+  "version": "1.1.0",
   "summary": "Browse and stream your music from Subsonic servers",
   "icon": "icon.svg",
   "portal": {
@@ -13,7 +14,8 @@
     "account": "url user password",
     "help": {
       "en": "Enter the HTTPS address of a Subsonic server such as Navidrome. Audio plays on the Cardputer.",
-      "pl": "Podaj adres HTTPS serwera Subsonic, np. Navidrome. Dźwięk odtwarza Cardputer."
+      "pl": "Podaj adres HTTPS serwera Subsonic, np. Navidrome. Dźwięk odtwarza Cardputer.",
+      "ru": "Укажите адрес HTTPS сервера Subsonic, например Navidrome. Звук играет на Cardputer."
     },
     "examples": {"url": "https://music.example.com"},
     "window": [896, 556]

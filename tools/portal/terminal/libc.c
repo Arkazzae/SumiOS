@@ -1,4 +1,5 @@
-/* Only the C library calls used by the Terminal shell. No filesystem or WASI runtime. */
+/* The C library calls of the Terminal shell that targets/s3/app_string.c lacks. No filesystem or WASI
+ * runtime. */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,26 +15,10 @@ char *strcpy(char *dst, const char *src)
     return memcpy(dst, src, strlen(src) + 1);
 }
 
-char *strstr(const char *s, const char *pattern)
-{
-    size_t n = strlen(pattern);
-    while (*s && strncmp(s, pattern, n))
-        s++;
-    return *s || !n ? (char *)s : NULL;
-}
-
 size_t strspn(const char *s, const char *set)
 {
     size_t n = 0;
     while (s[n] && strchr(set, s[n]))
-        n++;
-    return n;
-}
-
-size_t strcspn(const char *s, const char *set)
-{
-    size_t n = 0;
-    while (s[n] && !strchr(set, s[n]))
         n++;
     return n;
 }

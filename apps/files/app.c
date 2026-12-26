@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../common/russian.h"
 #include "sumios.h"
 #include "text.h"
 
@@ -214,7 +215,7 @@ typedef struct {
     uint16_t field_cursor;
     const char *field_problem;
     char carry[OS_PATH_MAX + 1];
-    char notice[48];
+    char notice[72];
     int64_t notice_until, retry_at;
 
     os_file_t *file;
@@ -327,7 +328,8 @@ static int kind_of(const char *name, bool folder)
     return OTHER;
 }
 
-/* Letters of Latin-1 and Latin Extended-A without their accents, from U+00C0. */
+/* Letters of Latin-1 and Latin Extended-A without their accents, from U+00C0. In Cyrillic only ё
+ * sorts with another letter, which is е. */
 static const char base_letters[] =
     "aaaaaaaceeeeiiiidnooooo ouuuuytsaaaaaaaceeeeiiiidnooooo ouuuuyty"
     "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllll"
@@ -337,12 +339,12 @@ static uint32_t fold(uint32_t c)
 {
     if (c >= 'A' && c <= 'Z')
         return c | 32;
+    if (c == 0x401 || c == 0x451) /* ё */
+        return 0x435;
+    if (c >= 0x400 && c < 0x430)
+        return c + (c < 0x410 ? 80 : 32);
     if (c >= 0xC0 && c < 0x180 && base_letters[c - 0xC0] != ' ')
         return (uint32_t)base_letters[c - 0xC0];
-    if (c == 0x401 || c == 0x451)
-        return 0x435;
-    if (c >= 0x410 && c <= 0x42F)
-        return c + 0x20;
     return c;
 }
 
@@ -351,7 +353,8 @@ static bool digit(char c)
     return c >= '0' && c <= '9';
 }
 
-/* Names as a person sorts them: without case and accents, and file2 before file10. */
+/* Names as a person sorts them: without case and accents, and file2 before file10. Cyrillic comes
+ * after Latin. */
 static int natural(const char *a, const char *b)
 {
     const char *p = a, *q = b, *p_end = a + strlen(a), *q_end = b + strlen(b);
@@ -628,6 +631,36 @@ static void go_up(files_t *f)
     relist(f, from);
 }
 
+/* The first name that starts with `start`, or -1. */
+static int name_with(const files_t *f, const char *start)
+{
+    for (int i = 0; i < f->count; i++) {
+        const char *p = entry(f, i)->name, *q = start, *q_end = q + strlen(q);
+        const char *p_end = p + strlen(p);
+        bool same = true;
+        while (same && q < q_end)
+            same = p < p_end && fold(gfx_utf8(&p, p_end)) == fold(gfx_utf8(&q, q_end));
+        if (same)
+            return i;
+    }
+    return -1;
+}
+
+/* The letters ж, б and ю are on arrows. Right after others they are letters when a name goes on
+ * with them. */
+static bool goes_on(const files_t *f, const os_key_t *key, int64_t now)
+{
+    char typed[3], start[sizeof f->typed];
+    size_t size = os_key_text(key, typed);
+    if (key->code < 0x400 || !size || !f->typed_length || now - f->typed_at > TYPE_PAUSE ||
+        !f->listed || f->typed_length + size >= sizeof start)
+        return false;
+    memcpy(start, f->typed, f->typed_length);
+    memcpy(start + f->typed_length, typed, size);
+    start[f->typed_length + size] = 0;
+    return name_with(f, start) >= 0;
+}
+
 /* Selects the first name that starts with the letters typed so far. */
 static void jump(files_t *f, const char *typed, size_t size, int64_t now)
 {
@@ -639,17 +672,10 @@ static void jump(files_t *f, const char *typed, size_t size, int64_t now)
     memcpy(f->typed + f->typed_length, typed, size);
     f->typed_length = (uint8_t)(f->typed_length + size);
     f->typed[f->typed_length] = 0;
-    for (int i = 0; i < f->count; i++) {
-        const char *p = entry(f, i)->name, *q = f->typed, *q_end = q + f->typed_length;
-        const char *p_end = p + strlen(p);
-        bool same = true;
-        while (same && q < q_end)
-            same = p < p_end && fold(gfx_utf8(&p, p_end)) == fold(gfx_utf8(&q, q_end));
-        if (same) {
-            f->selected = (int16_t)i;
-            show_selected(f);
-            return;
-        }
+    int i = name_with(f, f->typed);
+    if (i >= 0) {
+        f->selected = (int16_t)i;
+        show_selected(f);
     }
 }
 
@@ -801,7 +827,6 @@ static void start_field(files_t *f, int action, const char *name)
     f->field_problem = NULL;
     f->action = (uint8_t)action;
     f->screen = FIELD;
-    os_typing(true);
 }
 
 static void back(files_t *f)
@@ -867,12 +892,24 @@ static char lower(char c)
     return c >= 'A' && c <= 'Z' ? (char)(c | 32) : c;
 }
 
+/* A small letter for a capital one, in ASCII and Cyrillic. */
+static uint32_t small(uint32_t c)
+{
+    if (c >= 0x400 && c < 0x430)
+        return c + (c < 0x410 ? 80 : 32);
+    return c < 128 ? (uint32_t)lower((char)c) : c;
+}
+
 /* The card does not tell names apart by case, so "Notes" can become "notes". */
 static bool same_letters(const char *a, const char *b)
 {
-    for (; *a && lower(*a) == lower(*b); a++)
-        b++;
-    return lower(*a) == lower(*b);
+    const char *a_end = a + strlen(a), *b_end = b + strlen(b);
+    while (a < a_end && b < b_end) {
+        uint32_t x = gfx_utf8(&a, a_end), y = gfx_utf8(&b, b_end);
+        if (small(x) != small(y))
+            return false;
+    }
+    return a == a_end && b == b_end;
 }
 
 static const char *name_problem(const char *name)
@@ -908,8 +945,6 @@ static void finish_field(files_t *f)
     } else {
         f->field_problem = failure();
     }
-    if (f->screen != FIELD)
-        os_typing(false);
 }
 
 static void field_key(files_t *f, int code, const char *typed, size_t size)
@@ -919,7 +954,6 @@ static void field_key(files_t *f, int code, const char *typed, size_t size)
     uint16_t c = f->field_cursor;
     if (code == OS_KEY_ESC) {
         f->screen = BROWSE;
-        os_typing(false);
     } else if (code == OS_KEY_ENTER) {
         finish_field(f);
     } else if (code == OS_KEY_BACKSPACE && c) {
@@ -1597,7 +1631,6 @@ static void go(files_t *f, int screen)
 {
     f->screen = (uint8_t)screen;
     f->full = f->stale = true;
-    os_typing(screen == LOAD || screen == EDIT);
 }
 
 /* Back from the text to the folder, which is read again. */
@@ -1951,9 +1984,17 @@ static bool browse_key(files_t *f, int code, const char *typed, size_t size, int
     return true;
 }
 
-static bool key(void *app, const os_key_t *key, int64_t now)
+/* What the screen wants of the keyboard: letters, arrows, or both in the list. */
+static void ask_letters(const files_t *f)
 {
-    files_t *f = app;
+    if (f->screen == BROWSE)
+        list_typing();
+    else
+        os_typing(f->screen == FIELD || f->screen == LOAD || f->screen == EDIT);
+}
+
+static bool take_key(files_t *f, const os_key_t *key, int64_t now)
+{
     char typed[3];
     size_t size = os_key_text(key, typed);
     int code = key->code;
@@ -2029,6 +2070,17 @@ static bool key(void *app, const os_key_t *key, int64_t now)
     }
 }
 
+static bool key(void *app, const os_key_t *key, int64_t now)
+{
+    files_t *f = app;
+    os_key_t meant = *key;
+    if (f->screen == BROWSE && !goes_on(f, key, now))
+        meant = list_key_of(key);
+    bool used = take_key(f, &meant, now);
+    ask_letters(f);
+    return used;
+}
+
 /* --- Opening and closing --- */
 
 static void open(void *app, int64_t now)
@@ -2050,6 +2102,7 @@ static void open(void *app, int64_t now)
     f->view_again = place.screen == VIEW;
     f->view_top = place.view_top;
     memcpy(f->marks, place.marks, sizeof f->marks);
+    ask_letters(f);
 }
 
 static void close(void *app)
@@ -2191,8 +2244,13 @@ static void draw_browse(files_t *f, gfx_surface_t *s)
             snprintf(right, sizeof right, "%s", say(TEXT_READING));
         else if (!f->path[1] && !f->error)
             items(f->count, right, sizeof right);
-        else if (f->path[1])
-            snprintf(right, sizeof right, "%s", last_part(up));
+        else if (f->path[1]) {
+            const char *above = last_part(up);
+            size_t n = strlen(above) < sizeof right ? strlen(above) : sizeof right - 1;
+            while (n && (above[n] & 0xC0) == 0x80) /* No half of a letter at the end. */
+                n--;
+            snprintf(right, sizeof right, "%.*s", (int)n, above);
+        }
         heading(s, last_part(f->path), right);
     }
     for (int row = 0; row < ROWS && (f->listed || f->screen == MENU); row++) {
@@ -2417,7 +2475,7 @@ static void draw_card(const files_t *f, gfx_surface_t *s)
 static void draw_deleting(const files_t *f, gfx_surface_t *s)
 {
     gfx_style_t style = {os_font(OS_FONT_15), GFX_LEFT, 0, ink(ink_text)};
-    char line[32];
+    char line[48];
     gfx_clear(s, ink(ground).value);
     heading(s, say(TEXT_DELETING), "");
     middle(s, 12, 57, f->select, GFX_W - 24, &style);
@@ -2738,6 +2796,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         f->full = true;
     }
     int64_t next = step(f, now);
+    ask_letters(f);
     if (*f->notice && f->notice_until < next)
         next = f->notice_until;
     switch (f->screen) {

@@ -8,12 +8,12 @@
 #define EXPORT(name) __attribute__((export_name(#name)))
 
 static terminal_t session;
-static bool polish;
+static char code[8];
 static os_time_t clock_now;
 
 const char *os_language(void)
 {
-    return polish ? "pl" : "en";
+    return code;
 }
 
 const gfx_font_t *os_font(os_font_t font)
@@ -53,6 +53,9 @@ char *fill_entry(os_entry_t *entry, bool folder, uint32_t size)
     return entry->name;
 }
 
+EXPORT(language)
+char *language(void) { return code; }
+
 EXPORT(input)
 char *input(void) { return session.input; }
 
@@ -69,9 +72,8 @@ EXPORT(status)
 int status(void) { return session.status; }
 
 EXPORT(run)
-bool run(bool pl, int saved, int status, bool complete)
+bool run(int saved, int status, bool complete)
 {
-    polish = pl;
     session.saved = saved;
     session.status = status;
     session.used = 1; /* The clear command resets this to zero. */

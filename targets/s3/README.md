@@ -172,7 +172,7 @@ it over a model of the board too, with failed transfers.
 The package build starts in the [SumiOS shell](home.c), the first time with
 its setup. Choose a language, a time and a city. Press Enter without editing
 the time to skip it. The next boot opens the home screen. Press Enter to see
-the apps, or type part of a name in English or Polish to find an app or a
+the apps, or type part of a name in English, Polish or Russian to find an app or a
 setting. In a build with Wi-Fi the [Store](svc/README.md#store) stands before
 Settings and installs, updates and removes official apps. Games opens the two
 cover images from the same packages. G0 returns from an app or a settings page
@@ -314,7 +314,7 @@ Both run in the background. The stopwatch wraps at 100 minutes. System shows the
 In System press S for Settings. Select a row with Up or Down and change it
 with Left, Right or Enter. Defaults are English, brightness 7/10 and a
 one-minute screen timeout. The primary desktop also has a volume control
-from 0 (muted) to 10, initially 5. Polish is also available. The [backlight](panel.md)
+from 0 (muted) to 10, initially 5. Polish and Russian are also available. The [backlight](panel.md)
 dims ten seconds before shutdown. The first key wakes a dark screen without
 acting on the current selection. Choose Never to keep the display on.
 See `settings-pl.png`, `flash-pl.png` and `rescue.png` in `build/s3`.

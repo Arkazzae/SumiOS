@@ -1,4 +1,5 @@
-/* Inter 4.001, 44 px, weight 600. Licensed under SIL Open Font License 1.1, see LICENSES/Inter-OFL.txt.
+/* Inter 4.001, 44 px, weight 600. Licensed under the SIL
+ * Open Font License 1.1, see LICENSES/Inter-OFL.txt.
  * Made by tools/font/make.py. */
 #include "gfx/assets.h"
 #include "gfx/font.h"

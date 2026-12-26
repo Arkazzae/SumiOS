@@ -1,7 +1,10 @@
+#include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "stage/stage.h"
 #include "test.h"
+#include "units.h"
 
 extern const os_app_t app_calculator;
 
@@ -54,6 +57,75 @@ static bool same(const char *got, const char *want)
     return !strcmp(got, want);
 }
 
+/* As answer(), with the keys of the Russian layout. */
+static const char *answer_ru(const char *keys)
+{
+    const char *end = keys + strlen(keys);
+    for (uint32_t c; (c = gfx_utf8(&keys, end));)
+        stage_press(c, 0);
+    return answer("");
+}
+
+/* Units in Cyrillic, and the answers in Russian. */
+static void russian(void)
+{
+    stage_forget();
+    stage_language("ru");
+    stage_open(&app_calculator);
+    CHECK(same(answer_ru("5 км в мили"), "3.10685596119 мили"));
+    CHECK(same(answer_ru("10 кг в фунты"), "22.0462262185 фунты"));
+    CHECK(same(answer_ru("5 миль"), "8.04672 км"));
+    CHECK(same(answer_ru("5,5 КМ в м"), "5500 м"));
+    CHECK(same(answer_ru("2х3"), "6"));
+    CHECK(same(answer_ru("6 футов 2 дюйма в см"), "187.96 см"));
+    CHECK(same(answer_ru("100 км/ч в м/с"), "27.7777777778 м/с"));
+    CHECK(same(answer_ru("6 соток в м2"), "600 м²"));
+    CHECK(same(answer_ru("1 ГБ в МБ"), "1000 МБ"));
+    CHECK(same(answer_ru("8 Мбит в МБ"), "1 МБ"));
+    CHECK(same(answer_ru("8 мб в кбит"), "64000 Кбит"));
+    CHECK(same(answer_ru("20 С в Ф"), "68"));
+    CHECK(same(answer_ru("90 с в мин"), "1.5 мин"));
+    CHECK(same(answer_ru("1 атм в ммртст"), "759.999891726 мм\u00A0рт\u00A0ст"));
+    CHECK(same(answer_ru("1 лс в Вт"), "735.49875 Вт"));
+    CHECK(same(answer_ru("1 кВтч в МДж"), "3.6 МДж"));
+    CHECK(same(answer_ru("2 ч 30 мин в мин"), "150 мин"));
+    CHECK(same(answer_ru("5 km to мили"), "3.10685596119 мили"));
+    /* The tape says the unit in Russian, and reads the same in another language. */
+    stage_close();
+    stage_forget();
+    stage_open(&app_calculator);
+    stage_type("5 km\n760 mmHg\n");
+    stage_close();
+    char tape[1024];
+    const char lines[] = "5 km в мили\000760 mmHg в бар\000";
+    CHECK_EQ(saved(tape), sizeof lines - 1);
+    CHECK(!memcmp(tape, lines, sizeof lines - 1));
+    stage_language("en");
+    stage_open(&app_calculator);
+    CHECK(same(line_after("+"), "1.01325014435 bar+"));
+    stage_close();
+    /* Every name is read as its own unit, as its first name is written into lines. */
+    stage_language("ru");
+    stage_open(&app_calculator);
+    for (int u = 0; u < UNIT_COUNT; u++) {
+        char line[80];
+        int kind = UNITS[u].kind, other = u && UNITS[u - 1].kind == kind ? u - 1 : u + 1;
+        for (const char *name = UNITS[u].ru; name; name = strchr(name, ' ')) {
+            name += *name == ' ';
+            snprintf(line, sizeof line, "300 %.*s в %.*s", (int)strcspn(name, " "), name,
+                     (int)strcspn(UNITS[other].names, " "), UNITS[other].names);
+            double base = 300 * UNITS[u].size + UNITS[u].zero;
+            double want = (base - UNITS[other].zero) / UNITS[other].size;
+            double got = strtod(answer_ru(line), NULL);
+            if (!(fabs(got - want) <= fabs(want) * 1e-9)) {
+                printf("%s is %g, want %g\n", line, got, want);
+                test_failures++;
+            }
+        }
+    }
+    stage_close();
+}
+
 /* Keys people press, a few at a time, in any order. */
 static void random_lines(void)
 {
@@ -63,7 +135,8 @@ static void random_lines(void)
         '%',        '(',       ')',         ' ',          'x',        'k',
         'm',        'M',       'g',         'G',          'b',        'B',
         'i',        'I',       'n',         'o',          't',        'a',
-        'C',        0x15B,     0x142,       0xF3,         0x119,      OS_KEY_BACKSPACE,
+        'C',        0x15B,     0x142,       0xF3,         0x119,      0x43A,
+        0x43C,      0x432,     0x41C,       0x445,        OS_KEY_BACKSPACE,
         OS_KEY_TAB, OS_KEY_UP, OS_KEY_DOWN, OS_KEY_ENTER, OS_KEY_ESC,
     };
     const size_t count = sizeof keys / sizeof *keys;
@@ -380,5 +453,6 @@ int main(void)
     CHECK(stage_picture("empty"));
     stage_close();
     units();
+    russian();
     TEST_END();
 }

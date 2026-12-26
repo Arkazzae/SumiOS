@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { encode as encodeBmp, W as BW, H as BH } from '../../components/portal/web/bmp.js'
+import { LANGUAGES, TEXTS } from '../../components/portal/text/load.mjs'
 import { SERVICES } from '../../components/portal/text/services.mjs'
 import { encodeGroup, SimScreen, TestPicture, W, H, GROUP } from './screen.mjs'
 import { acceptSocket } from './ws.mjs'
@@ -258,8 +259,12 @@ export function createPortal(options = {}) {
       }
     }
     walk('')
+    for (const lang of Object.keys(LANGUAGES)) if (lang !== 'en') files.set(`/text/${lang}.json`, textFile(lang))
     return files
   }
+  // The texts as pack.py writes them, read on demand so the next refresh sees translation edits.
+  const textFile = name => join(o.web, '..', 'text', name + '.json')
+  const small = file => JSON.stringify(JSON.parse(readFileSync(file, 'utf8')))
   function statFile(path) {
     try {
       const s = lstatSync(path)
@@ -334,14 +339,10 @@ export function createPortal(options = {}) {
     if (!file || (req.method !== 'GET' && req.method !== 'HEAD'))
       return send(res, 404, '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found.</p>\n',
         { 'Content-Type': 'text/html; charset=utf-8' })
-    let data = readFileSync(file)
+    let data = path.startsWith('/text/') ? small(file) : readFileSync(file)
     if (path === '/i18n.js') {
-      // Mirror pack.py. Read on demand so the next refresh sees translation edits.
-      const source = ['pl', 'en', 'ru'].map(lang => {
-        const text = JSON.parse(readFileSync(join(o.web, '..', 'text', lang + '.json'), 'utf8'))
-        return 'const ' + lang.toUpperCase() + ' = ' + JSON.stringify(text)
-      })
-      data = data.toString().replace("import { PL, EN, RU } from '../text/load.mjs'", () => source.join('\n'))
+      data = data.toString().replace("import { EN, LANGUAGES } from '../text/load.mjs'",
+        () => `const EN = ${small(textFile('en'))}\nconst LANGUAGES = ${small(textFile('languages'))}`)
     } else if (path === '/services.js') {
       data = data.toString().replace("import { SERVICES } from '../text/services.mjs'",
         () => 'const SERVICES = ' + JSON.stringify(SERVICES))
@@ -558,8 +559,13 @@ export function createPortal(options = {}) {
   const cityKeys = [...readFileSync(join(root, 'components/shell/src/cities.c'), 'utf8')
     .matchAll(/TEXT_(CITY_\w+)\}/g)].map(m => m[1].toLowerCase())
   const cities = {}
-  for (const language of ['en', 'pl']) {
-    const labels = JSON.parse(readFileSync(join(root, 'components/shell/text', language + '.json'), 'utf8'))
+  // A city the shell has not translated is in English, as on the device.
+  const shellTexts = language => {
+    const path = join(root, 'components/shell/text', language + '.json')
+    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
+  }
+  for (const language of Object.keys(LANGUAGES)) {
+    const labels = { ...shellTexts('en'), ...shellTexts(language) }
     cities[language] = cityKeys.map(k => labels[k])
   }
   let settings = { version: 1, language: o.language, brightness: 7, volume: 5, screen_off: 1,
@@ -568,7 +574,7 @@ export function createPortal(options = {}) {
   const limits = { brightness: [1, 10], volume: [0, 10], screen_off: [0, 4], city: [0, cityKeys.length - 1],
     face: [0, 8], icon_style: [0, 2] }
   function allowed([key, value]) {
-    if (key === 'language') return value === 'en' || value === 'pl'
+    if (key === 'language') return typeof value === 'string' && Object.hasOwn(LANGUAGES, value)
     if (['automatic', 'clock_24', 'bluetooth', 'always_on'].includes(key)) return typeof value === 'boolean'
     return Object.hasOwn(limits, key) && Number.isInteger(value) &&
       value >= limits[key][0] && value <= limits[key][1]
@@ -961,7 +967,7 @@ export function seed(card, language) {
   file('/notes/Weekend.txt', '- [x] Return the library books\n- [ ] Fix the bike light\n- [ ] Call Ewa about Sunday\n', 30)
   file('/notes/Bike shop.txt', 'Rear light, spare inner tube\n', 60 * 26)
   file('/notes/Gift ideas.txt', 'A good tea set, warm socks\nA scarf for Ola\n', 60 * 24 * 5)
-  file(`/drawings/${language === 'en' ? 'Drawing' : 'Rysunek'} 1.bmp`, seedDrawing(), 90)
+  file(`/drawings/${TEXTS[language].drawingN.replace('{n}', 1)}.bmp`, seedDrawing(), 90)
   mkdirSync(join(card, 'music'), { recursive: true })
   file('/system/readme.txt', 'Kept by the system. The portal lists it but does not write here.\n', 60 * 24 * 30)
 }
@@ -975,10 +981,15 @@ function main(argv) {
     const a = argv[i].replace(/^--/, '')
     if (!(a in args) || !argv[i].startsWith('--')) {
       console.error('usage: node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] ' +
-        '[--app apps/snake | --app none] [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash] [--answers answers.json]')
+        `[--app apps/snake | --app none] [--lang ${Object.keys(LANGUAGES).join('|')}] ` +
+        '[--dev] [--auto-accept] [--lan] [--store-flash] [--answers answers.json]')
       process.exit(2)
     }
     args[a] = typeof args[a] === 'boolean' ? true : argv[++i]
+  }
+  if (!Object.hasOwn(LANGUAGES, args.lang)) {
+    console.error('mock.mjs: no language called ' + args.lang)
+    process.exit(2)
   }
   let answer = null
   if (!args['auto-accept'] && process.stdin.isTTY) {

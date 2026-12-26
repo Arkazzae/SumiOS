@@ -33,11 +33,11 @@ typedef struct {
 
 void ui_clock(gfx_surface_t *s, const ui_clock_t *clock);
 
-/* Three keys and what they do, above a button. */
+/* Three keys and what they do, or four closer together, above a button. */
 typedef struct {
     ui_status_t status;
     const char *title;
-    const char *keys[3], *meanings[3];
+    const char *keys[4], *meanings[4]; /* The fourth may be NULL. */
     const char *button;
 } ui_keys_t;
 

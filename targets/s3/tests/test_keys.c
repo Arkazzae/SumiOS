@@ -42,6 +42,7 @@ static uint32_t cycles(void)
 #define S3_KEYS_TEST
 #include "../bus.c"
 #include "../keys.c"
+#include "../layout.c"
 
 static void byte(unsigned value, unsigned ack_bit)
 {
@@ -224,6 +225,102 @@ static void held_keys(void)
     CHECK_EQ(out.kind, OS_RELEASE);
 }
 
+/* Alt and Shift on the keyboard, in the place where the keys go now. */
+static bool switches(keymap_t *map)
+{
+    bool was = map->cyrillic;
+    os_key_t out;
+    CHECK(!fifo(map, 128 + 14, &out) && !fifo(map, 128 + 7, &out));
+    CHECK(!fifo(map, 7, &out) && !fifo(map, 14, &out));
+    if (map->cyrillic == was)
+        return false;
+    s3_layout_keep(map);
+    return true;
+}
+
+static int letter(keymap_t *map)
+{
+    os_key_t out;
+    CHECK(fifo(map, 128 + 13, &out)); /* A */
+    int code = out.code;
+    CHECK(fifo(map, 13, &out));
+    CHECK_EQ(out.code, code);
+    return code;
+}
+
+/* Each place has a layout of its own, as runtime.c asks for it. */
+static void places(void)
+{
+    static const char *const apps[] = {
+        "calculator", "calendar", "chat",  "clock",     "docker",   "files",  "fishing",  "ftp",   "github",
+        "keyboard",   "level",    "mail",  "metronome", "music",    "nami",   "news",     "notes", "paint",
+        "qr",       "radio", "reader",    "recorder", "remote", "snake",    "spectrum",
+        "ssh",        "synth",    "terminal", "tuner",  "vpn",      "weather",
+    };
+    uint64_t taken = 0;
+    for (unsigned i = 0; i < sizeof apps / sizeof *apps; ++i) {
+        unsigned place = s3_layout_app(apps[i]);
+        CHECK(place >= S3_PLACE_APPS && place < S3_PLACE_FIELDS);
+        CHECK(!(taken >> (place - 1) & 1));
+        taken |= (uint64_t)1 << (place - 1);
+    }
+    CHECK(s3_layout_app("") >= S3_PLACE_APPS && s3_layout_app("a-foreign-one") < S3_PLACE_FIELDS);
+    CHECK(s3_layout_second("ru") && !s3_layout_second("pl") && !s3_layout_second("en") && !s3_layout_second(""));
+
+    keymap_t map = {0};
+    unsigned notes = s3_layout_app("notes"), chat = s3_layout_app("chat");
+    s3_layout_place(&map, S3_PLACE_NONE);
+    CHECK(!switches(&map)); /* Nowhere, or in another language. */
+    CHECK_EQ(letter(&map), 'a');
+
+    s3_layout_place(&map, notes);
+    CHECK_EQ(letter(&map), 'a');
+    CHECK(switches(&map));
+    CHECK_EQ(letter(&map), u'ф');
+    s3_layout_place(&map, notes); /* The next turn. */
+    CHECK_EQ(letter(&map), u'ф');
+    s3_layout_place(&map, S3_PLACE_NONE);
+    CHECK_EQ(letter(&map), 'a');
+    s3_layout_place(&map, chat);
+    CHECK_EQ(letter(&map), 'a');
+    s3_layout_place(&map, S3_PLACE_SEARCH);
+    CHECK_EQ(letter(&map), 'a');
+    CHECK(switches(&map));
+
+    /* A field starts in Latin each time, also the one after it, and keeps nothing. */
+    s3_layout_place(&map, S3_PLACE_FIELDS + 2);
+    CHECK_EQ(letter(&map), 'a');
+    CHECK(switches(&map));
+    CHECK_EQ(letter(&map), u'ф');
+    s3_layout_place(&map, S3_PLACE_FIELDS + 1);
+    CHECK_EQ(letter(&map), 'a');
+    s3_layout_place(&map, S3_PLACE_ACCOUNT + 9);
+    CHECK_EQ(letter(&map), 'a');
+    s3_layout_place(&map, s3_layout_app("passwords"));
+    CHECK_EQ(letter(&map), 'a');
+    CHECK(switches(&map));
+    CHECK_EQ(letter(&map), u'ф');
+    s3_layout_place(&map, S3_PLACE_NONE);
+    s3_layout_place(&map, s3_layout_app("passwords"));
+    CHECK_EQ(letter(&map), 'a');
+    s3_layout_place(&map, S3_PLACE_FIELDS + 2);
+    CHECK_EQ(letter(&map), 'a');
+
+    s3_layout_place(&map, notes);
+    CHECK_EQ(letter(&map), u'ф');
+    s3_layout_place(&map, S3_PLACE_SEARCH);
+    CHECK_EQ(letter(&map), u'ф');
+    CHECK(switches(&map));
+    s3_layout_place(&map, notes);
+    CHECK(switches(&map));
+    s3_layout_place(&map, S3_PLACE_SEARCH);
+    CHECK_EQ(letter(&map), 'a');
+    s3_layout_place(&map, notes);
+    CHECK_EQ(letter(&map), 'a');
+    for (unsigned i = 0; i < sizeof kept; ++i)
+        CHECK_EQ(kept[i], 0);
+}
+
 int main(void)
 {
     CHECK_EQ(s3_clock_mhz(0, 0), 40);
@@ -238,6 +335,7 @@ int main(void)
     stuck = 0;
     blocks();
     held_keys();
+    places();
     for (int mode = 0; mode < 2; mode++)
         for (unsigned m = 0; m < 4; m++)
             for (int i = 0; i <= 255; i++) {

@@ -1,6 +1,8 @@
 #include "system/keymap.h"
 #include "test.h"
 
+#include <string.h>
+
 static os_key_t last;
 
 static bool event(keymap_t *m, int row, int column, bool down, int64_t now)
@@ -168,48 +170,6 @@ static void repeats(void)
     CHECK_EQ(keymap_next(&m), INT64_MAX);
 }
 
-
-/* Russian ЙЦУКЕН on the same keys, Fn + Space switches, Fn + top-left gives ё. */
-static void russian(void)
-{
-    keymap_t m = {.typing = true};
-    keymap_set_layout(&m, KEYMAP_RU);
-    CHECK_EQ(tap(&m, 1, 1), 0x439); /* й */
-    CHECK_EQ(tap(&m, 1, 9), 0x449); /* щ */
-    CHECK_EQ(tap(&m, 2, 2), 0x444); /* ф */
-    CHECK_EQ(tap(&m, 3, 3), 0x44f); /* я */
-    CHECK_EQ(tap(&m, 3, 10), 0x431); /* б */
-    CHECK_EQ(tap(&m, 3, 11), 0x44e); /* ю */
-    CHECK_EQ(tap(&m, 3, 12), '.');   /* . */
-    CHECK_EQ(tap(&m, 0, 0), OS_KEY_ESC);
-    event(&m, 2, 1, true, 0);
-    CHECK_EQ(tap(&m, 1, 1), 0x419); /* Й */
-    event(&m, 2, 1, false, 0);
-    event(&m, 2, 0, true, 0);
-    CHECK_EQ(tap(&m, 0, 0), 0x451); /* ё */
-    event(&m, 2, 1, true, 0);
-    CHECK_EQ(tap(&m, 0, 0), 0x401); /* Ё */
-    event(&m, 2, 1, false, 0);
-    event(&m, 2, 0, false, 0);
-    event(&m, 2, 0, true, 0);
-    CHECK(!event(&m, 3, 13, true, 0)); /* Fn + Space: no character */
-    CHECK_EQ(m.layout, KEYMAP_US);
-    CHECK(!event(&m, 3, 13, false, 0));
-    event(&m, 2, 0, false, 0);
-    CHECK_EQ(tap(&m, 1, 1), 'q');
-    event(&m, 2, 0, true, 0);
-    CHECK(!event(&m, 3, 13, true, 0));
-    CHECK_EQ(m.layout, KEYMAP_RU);
-    event(&m, 3, 13, false, 0);
-    event(&m, 2, 0, false, 0);
-    event(&m, 2, 1, true, 0);
-    CHECK_EQ(tap(&m, 1, 1), 0x419);
-    event(&m, 2, 1, false, 0);
-    m.caps = true;
-    CHECK_EQ(tap(&m, 1, 1), 0x419); /* Caps on Й */
-    m.caps = false;
-}
-
 /* Fn with - and = keeps the characters and says that Fn is down: the volume over an app. */
 static void volume(void)
 {
@@ -221,8 +181,220 @@ static void volume(void)
     CHECK_EQ(last.held, OS_FN);
 }
 
+/* What each key of a row types, one after the other. */
+static void types(keymap_t *m, int row, int from, const uint16_t *want)
+{
+    for (int i = 0; want[i]; i++)
+        CHECK_EQ(tap(m, row, from + i), want[i]);
+}
+
+/* The standard Russian layout by the places of the keys. */
+static void cyrillic(void)
+{
+    keymap_t m = {.typing = true, .second = true, .cyrillic = true};
+    types(&m, 0, 1, u"1234567890-=");
+    types(&m, 1, 1, u"йцукенгшщзхъ\\");
+    types(&m, 2, 2, u"фывапролджэ");
+    types(&m, 3, 3, u"ячсмитьбю. ");
+    CHECK_EQ(tap(&m, 0, 0), OS_KEY_ESC);
+    CHECK_EQ(tap(&m, 0, 13), OS_KEY_BACKSPACE);
+    CHECK_EQ(tap(&m, 1, 0), OS_KEY_TAB);
+    CHECK_EQ(tap(&m, 2, 13), OS_KEY_ENTER);
+    event(&m, 2, 1, true, 0); /* Shift */
+    types(&m, 0, 1, u"!\"№;%:?*()_+");
+    types(&m, 1, 1, u"ЙЦУКЕНГШЩЗХЪ/");
+    types(&m, 2, 2, u"ФЫВАПРОЛДЖЭ");
+    types(&m, 3, 3, u"ЯЧСМИТЬБЮ, ");
+    m.caps = true;
+    types(&m, 1, 1, u"йцукенгшщзхъ/");
+    CHECK_EQ(tap(&m, 0, 3), u'№'); /* Caps only changes letters. */
+    event(&m, 2, 1, false, 0);
+    types(&m, 2, 2, u"ФЫВАПРОЛДЖЭ");
+    types(&m, 0, 1, u"1234567890-=");
+
+    /* With Fn the arrows and ё. */
+    m.caps = false;
+    event(&m, 2, 0, true, 0);
+    CHECK_EQ(tap(&m, 0, 0), u'ё');
+    CHECK_EQ(tap(&m, 2, 11), OS_KEY_UP);
+    CHECK_EQ(tap(&m, 3, 10), OS_KEY_LEFT);
+    CHECK_EQ(tap(&m, 3, 11), OS_KEY_DOWN);
+    CHECK_EQ(tap(&m, 3, 12), OS_KEY_RIGHT);
+    CHECK_EQ(last.held, OS_FN);
+    CHECK_EQ(tap(&m, 0, 13), OS_KEY_DELETE);
+    CHECK_EQ(tap(&m, 3, 9), 'm'); /* Fn and M mute. */
+    CHECK_EQ(last.held, OS_FN);
+    m.caps = true;
+    CHECK_EQ(tap(&m, 0, 0), u'Ё');
+    event(&m, 2, 1, true, 0);
+    CHECK_EQ(tap(&m, 0, 0), u'ё');
+    m.caps = false;
+    CHECK_EQ(tap(&m, 0, 0), u'Ё');
+    event(&m, 2, 1, false, 0);
+    event(&m, 2, 0, false, 0);
+
+    /* Outside a text field the arrows need no Fn, and the other keys are letters. */
+    m.typing = false;
+    CHECK_EQ(tap(&m, 2, 11), OS_KEY_UP);
+    CHECK_EQ(tap(&m, 3, 12), OS_KEY_RIGHT);
+    CHECK_EQ(tap(&m, 2, 12), u'э');
+}
+
+/* A sign that both layouts have on different keys tells which one it is from, from its press to its
+ * release. */
+static void marks(void)
+{
+    keymap_t m = {.typing = true, .second = true, .cyrillic = true};
+    static const struct {
+        int row, column;
+        bool shift;
+        unsigned code, held;
+    } keys[] = {{3, 12, false, '.', OS_CYRILLIC}, {3, 12, true, ',', OS_SHIFT | OS_CYRILLIC},
+                {0, 7, true, '?', OS_SHIFT | OS_CYRILLIC}, {1, 13, true, '/', OS_SHIFT | OS_CYRILLIC},
+                {2, 11, false, u'ж', OS_CYRILLIC}, {0, 3, true, u'№', OS_SHIFT | OS_CYRILLIC},
+                {0, 3, false, '3', 0}, {0, 8, true, '*', OS_SHIFT}, {3, 13, false, ' ', 0},
+                {2, 13, false, OS_KEY_ENTER, 0}, {0, 0, false, OS_KEY_ESC, 0}};
+    for (unsigned i = 0; i < sizeof keys / sizeof *keys; i++) {
+        if (keys[i].shift)
+            event(&m, 2, 1, true, 0);
+        CHECK(event(&m, keys[i].row, keys[i].column, true, 0));
+        CHECK(last.code == keys[i].code && last.held == keys[i].held);
+        m.cyrillic = false; /* It was switched while the key was down. */
+        CHECK(keymap_repeat(&m, 350000, &last));
+        CHECK(last.code == keys[i].code && last.held == keys[i].held);
+        CHECK(event(&m, keys[i].row, keys[i].column, false, 360000));
+        CHECK(last.code == keys[i].code && last.held == keys[i].held);
+        m.cyrillic = true;
+        if (keys[i].shift)
+            event(&m, 2, 1, false, 0);
+    }
+    event(&m, 2, 0, true, 0);
+    CHECK_EQ(tap(&m, 0, 0), u'ё');
+    CHECK_EQ(last.held, OS_FN | OS_CYRILLIC);
+    event(&m, 2, 0, false, 0);
+    m.cyrillic = false;
+    CHECK_EQ(tap(&m, 3, 11), '.');
+    CHECK_EQ(last.held, 0);
+    CHECK_EQ(tap(&m, 0, 0), OS_KEY_ESC); /* No mark stays on a key. */
+    CHECK_EQ(last.held, 0);
+}
+
+/* Ctrl, Opt and Alt with a key mean the same in both layouts. */
+static void shortcuts(void)
+{
+    static const int columns[] = {0, 1, 2};
+    for (int typing = 0; typing < 2; typing++)
+        for (unsigned i = 0; i < 3; i++)
+            for (int shift = 0; shift < 2; shift++)
+                for (int k = 0; k < KEY_COUNT; k++) {
+                    if ((k >= 28 && k <= 29) || (k >= 42 && k <= 44))
+                        continue;
+                    keymap_t latin = {.typing = typing}, m = {.typing = typing, .second = true, .cyrillic = true};
+                    event(&latin, 3, columns[i], true, 0);
+                    event(&m, 3, columns[i], true, 0);
+                    if (shift) {
+                        event(&latin, 2, 1, true, 0);
+                        event(&m, 2, 1, true, 0);
+                    }
+                    CHECK_EQ(tap(&m, k / 14, k % 14), tap(&latin, k / 14, k % 14));
+                    CHECK(m.cyrillic);
+                }
+    keymap_t m = {.typing = true, .second = true, .cyrillic = true};
+    event(&m, 3, 0, true, 0);
+    CHECK_EQ(tap(&m, 3, 5), 'c');
+    CHECK_EQ(last.held, OS_CTRL);
+}
+
+/* Alt and Shift, in either order and without another key. */
+static void chord(void)
+{
+    enum { FN, SHIFT, ALT, KEYS };
+    static const int at[KEYS][2] = {{2, 0}, {2, 1}, {3, 2}};
+#define HOLD(k, down) CHECK(!event(&m, at[k][0], at[k][1], down, 0))
+    keymap_t m = {.typing = true, .second = true};
+    for (int order = 0; order < 4; order++) {
+        HOLD(order & 1 ? ALT : SHIFT, true);
+        HOLD(order & 1 ? SHIFT : ALT, true);
+        CHECK_EQ(m.cyrillic, order & 1);
+        HOLD(order & 2 ? ALT : SHIFT, false);
+        CHECK_EQ(m.cyrillic, !(order & 1));
+        HOLD(order & 2 ? SHIFT : ALT, false);
+        CHECK_EQ(m.cyrillic, !(order & 1)); /* Once. */
+        CHECK(!m.caps && !m.held);
+    }
+    CHECK(!m.cyrillic);
+
+    /* A key in between: that was Ą. */
+    HOLD(ALT, true);
+    HOLD(SHIFT, true);
+    CHECK_EQ(tap(&m, 2, 2), 0x104);
+    HOLD(SHIFT, false);
+    HOLD(ALT, false);
+    CHECK(!m.cyrillic);
+
+    /* Three of them are neither chord, whichever came last. */
+    for (int last_key = 0; last_key < KEYS; last_key++) {
+        HOLD((last_key + 1) % KEYS, true);
+        HOLD((last_key + 2) % KEYS, true);
+        HOLD(last_key, true);
+        for (int i = 0; i < KEYS; i++)
+            HOLD(i, false);
+        CHECK(!m.cyrillic && !m.caps);
+    }
+
+    /* Fn and Shift stay with Caps, also in Cyrillic. */
+    m.cyrillic = true;
+    HOLD(FN, true);
+    HOLD(SHIFT, true);
+    HOLD(FN, false);
+    HOLD(SHIFT, false);
+    CHECK(m.caps && m.cyrillic);
+    CHECK_EQ(tap(&m, 1, 1), u'Й');
+
+    /* The release and the repeats have the code of the press, in whichever layout it was. */
+    m.caps = false;
+    event(&m, 1, 1, true, 0);
+    CHECK_EQ(last.code, u'й');
+    HOLD(ALT, true);
+    HOLD(SHIFT, true);
+    HOLD(SHIFT, false);
+    HOLD(ALT, false);
+    CHECK(!m.cyrillic);
+    CHECK(keymap_repeat(&m, 350000, &last));
+    CHECK_EQ(last.code, u'й');
+    CHECK(event(&m, 1, 1, false, 360000));
+    CHECK_EQ(last.code, u'й');
+    CHECK_EQ(tap(&m, 1, 1), 'q');
+
+    /* Without a second layout the keys do nothing. */
+    m = (keymap_t){.typing = true};
+    HOLD(ALT, true);
+    HOLD(SHIFT, true);
+    HOLD(ALT, false);
+    HOLD(SHIFT, false);
+    CHECK(!m.cyrillic && !m.caps);
+#undef HOLD
+}
+
+/* In UTF-8, for a text field. */
+static void utf8(void)
+{
+    char out[3];
+    CHECK_EQ(os_key_text(&(os_key_t){u'ы', 0, OS_PRESS}, out), 2);
+    CHECK(!memcmp(out, "ы", 2));
+    CHECK_EQ(os_key_text(&(os_key_t){u'Ё', OS_FN | OS_SHIFT, OS_REPEAT}, out), 2);
+    CHECK(!memcmp(out, "Ё", 2));
+    CHECK_EQ(os_key_text(&(os_key_t){u'№', OS_SHIFT, OS_PRESS}, out), 3);
+    CHECK(!memcmp(out, "№", 3));
+}
+
 int main(void)
 {
+    cyrillic();
+    marks();
+    shortcuts();
+    chord();
+    utf8();
     legends();
     volume();
     modifiers();
@@ -230,6 +402,5 @@ int main(void)
     typing();
     releases();
     repeats();
-    russian();
     TEST_END();
 }

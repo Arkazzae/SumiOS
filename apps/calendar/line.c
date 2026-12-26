@@ -1,11 +1,13 @@
 /* The line a new event is typed in, such as "wt 18:30 basen" or "Dec 22 6pm dinner". Words come
- * from one table in Polish and English, whatever the language of the device, and the patterns
- * they form from a second one. What no pattern takes is the title. Each part of an event is taken
- * from its first mention only, so "Basen 18" on a line that already has a time keeps the 18.
+ * from one table in Polish, English and Russian, whatever the language of the device, and the
+ * patterns they form from a second one. What no pattern takes is the title. Each part of an event
+ * is taken from its first mention only, so "Basen 18" on a line that already has a time keeps the
+ * 18.
  *
  * A number alone, as in "kupić 2 bilety", is an hour only where people write one: at the start or
  * the end of the line, next to a day, a date, a length or a repeat, or after "o", "at", "od" or
- * "from". Anywhere else it stays in the title. */
+ * "from". Anywhere else it stays in the title. The Russian "в", "с" and "к" stand before more than
+ * hours, as in "в 5 кабинете", so after them the word behind the number decides. */
 #include <string.h>
 
 #include "calendar.h"
@@ -13,8 +15,37 @@
 
 enum { TOKENS_MAX = 64, FOLD = 14, WAITING_MAX = 8 };
 enum { NUMBER, WORD, MARK };
-enum { WEEKDAY = 1, OFFSET, MONTH, MONTH_FIRST, UNIT, EVERY, IN, FILLER, TO, AMPM, REPEAT };
+enum {
+    WEEKDAY = 1,
+    OFFSET,
+    MONTH,
+    MONTH_FIRST,
+    UNIT,
+    EVERY,
+    IN,
+    FILLER,
+    TO,
+    AMPM,
+    REPEAT,
+    /* Only in Russian. */
+    WEEKDAY_SHORT, /* "вт", also after "по". */
+    WEEKDAYS,      /* "вторникам" */
+    ON_EACH,       /* "по" */
+    HOUR,          /* A unit, and in "в 3 часа" a part of the time. */
+    DAYTIME,       /* A unit, and in "в 2 дня" the afternoon. */
+    YEAR,          /* A unit, and the end of "5 мая 2027 года". */
+    HALF_HOUR,
+    PART_OF_DAY,
+    ONCE_IN,     /* "раз", as in "раз в неделю". */
+    ENDING,      /* "го", as in "5-го мая". */
+    COUNTED,     /* The number before it is no hour: "в 5 кабинете", "с 3 друзьями". */
+    PREPOSITION, /* May follow an hour. */
+};
 enum { MINUTES = 1, HOURS, DAYS, WEEKS, MONTHS, YEARS };
+/* What a FILLER says about a number after it: nothing, that it is an hour, that it may be one, or
+ * that it may be a length. */
+enum { ANY, AN_HOUR, CLOCK, LASTING };
+enum { MORNING, EVENING, NIGHT };
 
 typedef struct {
     const char *word;
@@ -22,7 +53,7 @@ typedef struct {
     uint8_t value;
 } word_t;
 
-/* Written without Polish marks and in lower case, as typed words are compared. */
+/* Written without Polish marks, with е for ё, and in lower case, as typed words are compared. */
 static const word_t words[] = {
     {"pn", WEEKDAY, 0},
     {"pon", WEEKDAY, 0},
@@ -175,15 +206,14 @@ static const word_t words[] = {
     {"kazdego", EVERY, 0},
     {"za", IN, 0},
     {"in", IN, 0},
-    /* 1: an hour may follow. */
-    {"o", FILLER, 1},
-    {"at", FILLER, 1},
-    {"od", FILLER, 1},
-    {"from", FILLER, 1},
-    {"w", FILLER, 0},
-    {"we", FILLER, 0},
-    {"on", FILLER, 0},
-    {"next", FILLER, 0},
+    {"o", FILLER, AN_HOUR},
+    {"at", FILLER, AN_HOUR},
+    {"od", FILLER, AN_HOUR},
+    {"from", FILLER, AN_HOUR},
+    {"w", FILLER, ANY},
+    {"we", FILLER, ANY},
+    {"on", FILLER, ANY},
+    {"next", FILLER, ANY},
     {"do", TO, 0},
     {"to", TO, 0},
     {"until", TO, 0},
@@ -196,26 +226,183 @@ static const word_t words[] = {
     {"monthly", REPEAT, MONTHLY},
     {"yearly", REPEAT, YEARLY},
     {"annually", REPEAT, YEARLY},
+    {"пн", WEEKDAY_SHORT, 0},
+    {"понедельник", WEEKDAY, 0},
+    {"понедельникам", WEEKDAYS, 0},
+    {"вт", WEEKDAY_SHORT, 1},
+    {"вторник", WEEKDAY, 1},
+    {"вторникам", WEEKDAYS, 1},
+    {"ср", WEEKDAY_SHORT, 2},
+    {"среда", WEEKDAY, 2},
+    {"среду", WEEKDAY, 2},
+    {"средам", WEEKDAYS, 2},
+    {"чт", WEEKDAY_SHORT, 3},
+    {"четверг", WEEKDAY, 3},
+    {"четвергам", WEEKDAYS, 3},
+    {"пт", WEEKDAY_SHORT, 4},
+    {"пятница", WEEKDAY, 4},
+    {"пятницу", WEEKDAY, 4},
+    {"пятницам", WEEKDAYS, 4},
+    {"сб", WEEKDAY_SHORT, 5},
+    {"суббота", WEEKDAY, 5},
+    {"субботу", WEEKDAY, 5},
+    {"субботам", WEEKDAYS, 5},
+    {"вс", WEEKDAY_SHORT, 6},
+    {"воскресенье", WEEKDAY, 6},
+    {"воскресеньям", WEEKDAYS, 6},
+    {"сегодня", OFFSET, 0},
+    {"завтра", OFFSET, 1},
+    {"послезавтра", OFFSET, 2},
+    {"янв", MONTH, 1},
+    {"январь", MONTH, 1},
+    {"января", MONTH, 1},
+    {"фев", MONTH, 2},
+    {"февр", MONTH, 2},
+    {"февраль", MONTH, 2},
+    {"февраля", MONTH, 2},
+    {"мар", MONTH, 3},
+    {"март", MONTH, 3},
+    {"марта", MONTH, 3},
+    {"апр", MONTH, 4},
+    {"апрель", MONTH, 4},
+    {"апреля", MONTH, 4},
+    {"май", MONTH, 5},
+    {"мая", MONTH, 5},
+    {"июн", MONTH, 6},
+    {"июнь", MONTH, 6},
+    {"июня", MONTH, 6},
+    {"июл", MONTH, 7},
+    {"июль", MONTH, 7},
+    {"июля", MONTH, 7},
+    {"авг", MONTH, 8},
+    {"август", MONTH, 8},
+    {"августа", MONTH, 8},
+    {"сен", MONTH, 9},
+    {"сент", MONTH, 9},
+    {"сентябрь", MONTH, 9},
+    {"сентября", MONTH, 9},
+    {"окт", MONTH, 10},
+    {"октябрь", MONTH, 10},
+    {"октября", MONTH, 10},
+    {"ноя", MONTH, 11},
+    {"нояб", MONTH, 11},
+    {"ноябрь", MONTH, 11},
+    {"ноября", MONTH, 11},
+    {"дек", MONTH, 12},
+    {"декабрь", MONTH, 12},
+    {"декабря", MONTH, 12},
+    {"мин", UNIT, MINUTES},
+    {"минута", UNIT, MINUTES},
+    {"минуту", UNIT, MINUTES},
+    {"минуты", UNIT, MINUTES},
+    {"минут", UNIT, MINUTES},
+    {"ч", HOUR, HOURS},
+    {"час", HOUR, HOURS},
+    {"часа", HOUR, HOURS},
+    {"часов", HOUR, HOURS},
+    {"день", UNIT, DAYS},
+    {"дней", UNIT, DAYS},
+    {"дня", DAYTIME, DAYS},
+    {"неделя", UNIT, WEEKS},
+    {"неделю", UNIT, WEEKS},
+    {"недели", UNIT, WEEKS},
+    {"недель", UNIT, WEEKS},
+    {"месяц", UNIT, MONTHS},
+    {"месяца", UNIT, MONTHS},
+    {"месяцев", UNIT, MONTHS},
+    {"год", UNIT, YEARS},
+    {"лет", UNIT, YEARS},
+    {"г", YEAR, YEARS},
+    {"года", YEAR, YEARS},
+    {"полчаса", HALF_HOUR, 0},
+    {"каждый", EVERY, 0},
+    {"каждую", EVERY, 0},
+    {"каждое", EVERY, 0},
+    {"каждые", EVERY, 0},
+    {"через", IN, 0},
+    {"раз", ONCE_IN, 0},
+    {"в", FILLER, CLOCK},
+    {"с", FILLER, CLOCK},
+    {"к", FILLER, CLOCK},
+    {"во", FILLER, ANY},
+    {"на", FILLER, LASTING},
+    {"по", ON_EACH, 0},
+    {"до", TO, 0},
+    {"утра", PART_OF_DAY, MORNING},
+    {"вечера", PART_OF_DAY, EVENING},
+    {"ночи", PART_OF_DAY, NIGHT},
+    {"го", ENDING, 0},
+    {"е", ENDING, 0},
+    {"й", ENDING, 0},
+    {"ый", ENDING, 0},
+    {"ой", ENDING, 0},
+    {"м", ENDING, 0},
+    {"ом", ENDING, 0},
+    {"я", ENDING, 0},
+    {"ю", ENDING, 0},
+    {"ежедневно", REPEAT, DAILY},
+    {"еженедельно", REPEAT, WEEKLY},
+    {"ежемесячно", REPEAT, MONTHLY},
+    {"ежегодно", REPEAT, YEARLY},
+    {"аудитории", COUNTED, 0},
+    {"вагоне", COUNTED, 0},
+    {"доме", COUNTED, 0},
+    {"зале", COUNTED, 0},
+    {"кабинете", COUNTED, 0},
+    {"классе", COUNTED, 0},
+    {"корпусе", COUNTED, 0},
+    {"номере", COUNTED, 0},
+    {"офисе", COUNTED, 0},
+    {"подъезде", COUNTED, 0},
+    {"школе", COUNTED, 0},
+    {"этаже", COUNTED, 0},
+    {"раза", COUNTED, 0},
+    {"у", PREPOSITION, 0},
+    {"от", PREPOSITION, 0},
+    {"из", PREPOSITION, 0},
+    {"за", PREPOSITION, 0},
+    {"под", PREPOSITION, 0},
+    {"над", PREPOSITION, 0},
+    {"при", PREPOSITION, 0},
+    {"для", PREPOSITION, 0},
+    {"без", PREPOSITION, 0},
+    {"около", PREPOSITION, 0},
+    {"перед", PREPOSITION, 0},
+    {"после", PREPOSITION, 0},
+    {"о", PREPOSITION, 0},
+    {"об", PREPOSITION, 0},
 };
 
 /* Patterns, tried in this order at every word. A letter stands for a kind of word:
  *   n number   y year      : . / , - marks, - also "do" and "to"   o 22nd and the like
  *   M month    E month that may come first, as in English          W weekday   D today, tomorrow
  *   u unit     e every     i in      r daily and the like          T a time such as 18, 6:30pm
- * ? makes the letter before it optional. : . / and o are written without a space before them,
+ *   In Russian: v "в"   f "на"   p "по"   z "раз"   S вторникам   s вт   h half an hour
+ *   g the end of 5-го         a the word for a year after its number
+ * ? makes the letter before it optional. : . / o and g are written without a space before them,
  * and so is whatever follows : . and /. */
 enum {
     EVERY_N,
     EVERY_ONE,
+    ONCE_IN_N,
+    ONCE_IN_ONE,
     EVERY_DAY,
+    EVERY_SHORT,
     REPEATS,
     IN_N,
     IN_ONE,
-    FRACTION,
+    IN_HALF,
     DATE,
     DAY_MONTH,
+    ENDING_YEAR,
+    ENDING_MONTH,
     MONTH_DAY,
     LENGTH,
+    FRACTION,
+    FOR_N,
+    FOR_FRACTION,
+    FOR_ONE,
+    FOR_HALF,
     RANGE,
     TIME,
     DAY_WORD,
@@ -226,10 +413,16 @@ static const struct {
     const char *form;
     uint8_t meaning;
 } patterns[] = {
-    {"enu", EVERY_N},    {"eu", EVERY_ONE}, {"eW", EVERY_DAY},     {"r", REPEATS},
-    {"inu", IN_N},       {"iu", IN_ONE},    {"n,nu", FRACTION},    {"n.nu", FRACTION},
-    {"n.n.?y?", DATE},   {"n/n/?y?", DATE}, {"no?My?", DAY_MONTH}, {"Eno?,?y?", MONTH_DAY},
-    {"nu", LENGTH},      {"T-T", RANGE},    {"T", TIME},           {"D", DAY_WORD},
+    {"enu", EVERY_N},          {"zvnu", ONCE_IN_N},     {"zvu", ONCE_IN_ONE},
+    {"eu", EVERY_ONE},         {"eW", EVERY_DAY},       {"pS", EVERY_DAY},
+    {"ps", EVERY_SHORT},       {"r", REPEATS},          {"inu", IN_N},
+    {"iu", IN_ONE},            {"ih", IN_HALF},         {"n,nu", FRACTION},
+    {"n.nu", FRACTION},        {"fn,nu", FOR_FRACTION}, {"fn.nu", FOR_FRACTION},
+    {"n.n.ya.?", DATE},        {"n.n.?y?", DATE},       {"n/n/?y?", DATE},
+    {"nMya.?", ENDING_YEAR},   {"no?My?", DAY_MONTH},   {"n-?gMya.?", ENDING_MONTH},
+    {"n-?gMy?", ENDING_MONTH}, {"Eno?,?y?", MONTH_DAY}, {"nu", LENGTH},
+    {"fnu", FOR_N},            {"fu", FOR_ONE},         {"fh", FOR_HALF},
+    {"T-T", RANGE},            {"T", TIME},             {"D", DAY_WORD},
     {"W", WEEKDAY_WORD},
 };
 
@@ -248,6 +441,7 @@ typedef struct {
     int16_t values[8]; /* What a pattern found, in the order of its letters. */
     int16_t times[2];
     bool clock[2];                /* The time came with am or pm. */
+    bool led;                     /* The first time came after "в", "с" or "к". */
     uint8_t waiting[WAITING_MAX]; /* Numbers alone that may still be the hour. */
     int waiting_count;
     /* What the line says. */
@@ -261,17 +455,31 @@ enum { NONE, ON_DATE, IN_DAYS, ON_WEEKDAY, IN_MINUTES };
 
 /* --- Words --- */
 
-/* Lower case and without Polish marks, so that "Środa", "sroda" and "środa" are one word. */
-static char fold(uint32_t c)
+/* Lower case and without Polish marks, so that "Środa", "sroda" and "środa" are one word. In
+ * Cyrillic without the dots of ё. */
+static uint32_t fold(uint32_t c)
 {
     static const char *const from = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ", *const to = "acelnoszzacelnoszz";
     if (c < 128)
-        return c >= 'A' && c <= 'Z' ? (char)(c + 32) : (char)c;
+        return c >= 'A' && c <= 'Z' ? c + 32 : c;
+    if (c == 0x401 || c == 0x451)
+        return 0x435;
+    if (c >= 0x410 && c <= 0x44F)
+        return c < 0x430 ? c + 32 : c;
     const char *p = from, *end = from + strlen(from);
     for (int i = 0; p < end; i++)
         if (gfx_utf8(&p, end) == c)
-            return to[i];
+            return (uint8_t)to[i];
     return '?';
+}
+
+/* Adds a folded letter, which has one or two bytes. */
+static char *put(char *out, uint32_t c)
+{
+    if (c >= 128)
+        *out++ = (char)(0xC0 | c >> 6);
+    *out++ = (char)(c < 128 ? c : 0x80 | (c & 63));
+    return out;
 }
 
 static bool letter(uint32_t c)
@@ -324,9 +532,8 @@ static void split(parse_t *p, const char *text)
                 if (t->digits++ < 6)
                     t->number = t->number * 10 + *s - '0';
         } else if (letter(c)) {
-            char folded[FOLD + 1];
-            int n = 0;
-            folded[n++] = fold(c);
+            char folded[2 * FOLD + 1], *out = put(folded, fold(c));
+            int n = 1;
             for (const char *at = s; at < end; at = s) {
                 uint32_t next = gfx_utf8(&s, end);
                 if (!letter(next)) {
@@ -334,13 +541,15 @@ static void split(parse_t *p, const char *text)
                     break;
                 }
                 if (n < FOLD)
-                    folded[n] = fold(next);
+                    out = put(out, fold(next));
                 n++;
             }
-            folded[n < FOLD ? n : FOLD] = 0;
+            *out = 0;
             t->kind = WORD;
             if (n <= FOLD)
                 look_up(t, folded);
+            if (!t->word && n > 3 && out - folded > 4 && !strcmp(out - 4, "ми"))
+                t->word = COUNTED;
             if (n == 2 && strstr("st nd rd th", folded))
                 t->mark = 'o';
         } else {
@@ -359,7 +568,33 @@ static bool loose_mark(const token_t *t)
     return t->kind == MARK && strchr(",-:./;", t->mark);
 }
 
-/* 18, 18:30, 18.30, 6pm, 6:30 pm. Its minute goes to p->times[which]. */
+static bool unit(const token_t *t)
+{
+    return t->word == UNIT || t->word == HOUR || t->word == DAYTIME || t->word == YEAR;
+}
+
+/* "в", "с" or "к" stands at `at`. */
+static bool clock_word(const parse_t *p, int at)
+{
+    return at >= 0 && p->tokens[at].word == FILLER && p->tokens[at].value == CLOCK;
+}
+
+/* The hour of 1 to 12 in a part of the day, or -1 when people do not say it so. */
+static int hour_of(int hour, const token_t *part)
+{
+    if (hour < 1 || hour > 12)
+        return -1;
+    if (part->word == DAYTIME)
+        return hour < 7 ? hour + 12 : hour > 9 ? hour : -1;
+    if (part->value == EVENING)
+        return hour > 2 && hour < 12 ? hour + 12 : -1;
+    if (part->value == NIGHT)
+        return hour == 12 ? 0 : hour < 6 ? hour : hour > 8 ? hour + 12 : -1;
+    return hour < 12 ? hour : -1;
+}
+
+/* 18, 18:30, 18.30, 6pm, 6:30 pm. Its minute goes to p->times[which]. In Russian also "6 вечера"
+ * and, after a word that leads to an hour, "3 часа 20 минут" and "3 часа дня". */
 static int match_time(parse_t *p, int at, int which)
 {
     const token_t *t = p->tokens;
@@ -371,7 +606,31 @@ static int match_time(parse_t *p, int at, int which)
         minute = t[at + 2].number;
         n = 3;
     }
-    if (at + n < p->count && t[at + n].word == UNIT)
+    /* Not in "5 раз", "5-й" or "5й". */
+    if (at + 1 < p->count && (t[at + 1].word == COUNTED || t[at + 1].word == ONCE_IN))
+        return 0;
+    int next = at + 1 < p->count && t[at + 1].word == TO ? at + 2 : at + 1;
+    if (next < p->count && t[next].word == ENDING && !t[next].space && !t[at + 1].space)
+        return 0;
+    bool led = clock_word(p, at - 1) || (which == 1 && p->led);
+    if (which == 0)
+        p->led = led;
+    if (led && n == 1 && at + 1 < p->count && t[at + 1].word == HOUR) {
+        n = 2;
+        if (at + 3 < p->count && t[at + 2].kind == NUMBER && t[at + 2].number < 60 &&
+            t[at + 3].word == UNIT && t[at + 3].value == MINUTES) {
+            minute = t[at + 2].number;
+            n = 4;
+        }
+    }
+    const token_t *part = at + n < p->count ? &t[at + n] : NULL;
+    if (part && (part->word == PART_OF_DAY || part->word == DAYTIME) &&
+        (led || (part->word == PART_OF_DAY && part->value != NIGHT)) && hour_of(hour, part) >= 0) {
+        p->clock[which] = true;
+        p->times[which] = (int16_t)(hour_of(hour, part) * 60 + minute);
+        return n + 1;
+    }
+    if (part && unit(part))
         return 0;
     p->clock[which] = at + n < p->count && t[at + n].word == AMPM;
     if (p->clock[which]) {
@@ -407,11 +666,29 @@ static bool fits(const token_t *t, char want)
     case 'E':
         return t->word == MONTH_FIRST;
     case 'W':
-        return t->word == WEEKDAY;
+        return t->word == WEEKDAY || t->word == WEEKDAY_SHORT;
+    case 'S':
+        return t->word == WEEKDAYS;
+    case 's':
+        return t->word == WEEKDAY_SHORT;
     case 'D':
         return t->word == OFFSET;
     case 'u':
-        return t->word == UNIT;
+        return unit(t);
+    case 'a':
+        return t->word == YEAR;
+    case 'h':
+        return t->word == HALF_HOUR;
+    case 'g':
+        return t->word == ENDING;
+    case 'f':
+        return t->word == FILLER && t->value == LASTING;
+    case 'v':
+        return t->word == FILLER && t->value == CLOCK;
+    case 'p':
+        return t->word == ON_EACH;
+    case 'z':
+        return t->word == ONCE_IN;
     case 'e':
         return t->word == EVERY;
     case 'i':
@@ -432,7 +709,7 @@ static int match(parse_t *p, const char *form, int at)
             continue;
         bool optional = f[1] == '?', took = false;
         const token_t *t = &p->tokens[at];
-        if (at < p->count && !(t->space && (glued || strchr(":./o", *f)))) {
+        if (at < p->count && !(t->space && (glued || strchr(":./og", *f)))) {
             if (*f == 'T') {
                 int n = match_time(p, at, times);
                 took = n > 0;
@@ -518,8 +795,14 @@ static bool apply(parse_t *p, int meaning)
         return repeat(p, v[2], v[1]);
     case EVERY_ONE:
         return repeat(p, v[1], 1);
+    case ONCE_IN_N:
+        return repeat(p, v[3], v[2]);
+    case ONCE_IN_ONE:
+        return repeat(p, v[2], 1);
     case EVERY_DAY:
-        if (p->freq)
+    case EVERY_SHORT:
+        /* In "с пн по пт" the day is known, and nothing repeats. */
+        if (p->freq || (meaning == EVERY_SHORT && p->date_kind))
             return false;
         p->freq = WEEKLY;
         p->interval = 1;
@@ -538,16 +821,30 @@ static bool apply(parse_t *p, int meaning)
         return ahead(p, v[1], v[2]);
     case IN_ONE:
         return ahead(p, 1, v[1]);
+    case IN_HALF:
+        return ahead(p, 30, MINUTES);
     case FRACTION:
         return length(p, v[0], v[2], v[3]);
     case DATE:
         return on_date(p, v[0], v[2], v[4]);
     case DAY_MONTH:
         return on_date(p, v[0], v[2], v[3]);
+    case ENDING_YEAR:
+        return on_date(p, v[0], v[1], v[2]);
+    case ENDING_MONTH:
+        return on_date(p, v[0], v[3], v[4]);
     case MONTH_DAY:
         return on_date(p, v[1], v[0], v[4]);
     case LENGTH:
         return length(p, v[0], 0, v[1]);
+    case FOR_N:
+        return length(p, v[1], 0, v[2]);
+    case FOR_FRACTION:
+        return length(p, v[1], v[3], v[4]);
+    case FOR_ONE:
+        return length(p, 1, 0, v[1]);
+    case FOR_HALF:
+        return length(p, 30, 0, MINUTES);
     case RANGE:
         return at_time(p, p->times[0], p->times[1]);
     case TIME:
@@ -584,6 +881,14 @@ static bool hour_place(const parse_t *p, int at)
     return !before || !after || before->used || after->used;
 }
 
+/* Whether a number after "в", "с" or "к", which is at `at`, is an hour. Among
+ * the words of the title it is one only before a word that often follows an hour. */
+static bool clock_place(const parse_t *p, int at)
+{
+    const token_t *next = at + 2 < p->count ? &p->tokens[at + 2] : NULL;
+    return !next || next->kind != WORD || next->word || hour_place(p, at);
+}
+
 static void wait_for_hour(parse_t *p, int at)
 {
     for (int i = 0; i < p->waiting_count; i++)
@@ -593,18 +898,21 @@ static void wait_for_hour(parse_t *p, int at)
         p->waiting[p->waiting_count++] = (uint8_t)at;
 }
 
-/* `led`: a word such as "o" or "at" comes just before. */
+/* `led`: a word such as "o" or "at" comes just before. After "в" a number and a unit are a time,
+ * not a length. */
 static int try_patterns(parse_t *p, int at, bool led)
 {
     for (size_t i = 0; at < p->count && i < sizeof patterns / sizeof *patterns; i++) {
         int n = match(p, patterns[i].form, at), meaning = patterns[i].meaning;
+        if ((meaning == LENGTH || meaning == FRACTION) && clock_word(p, at - 1))
+            continue;
         if (n == 1 && meaning == TIME && !led && !hour_place(p, at)) {
             wait_for_hour(p, at);
             continue;
         }
         if (!n || !apply(p, meaning))
             continue;
-        if (meaning == LENGTH || meaning == FRACTION) {
+        if (meaning >= LENGTH && meaning <= FOR_HALF) {
             p->length_at = at;
             p->length_took = n;
         }
@@ -615,7 +923,7 @@ static int try_patterns(parse_t *p, int at, bool led)
 
 /* --- The result --- */
 
-/* The first letter as a capital, for the Latin letters of Europe. */
+/* The first letter as a capital, for the Latin letters of Europe and Cyrillic. */
 static void capital(char *s)
 {
     const char *p = s, *end = s + strlen(s);
@@ -628,10 +936,8 @@ static void capital(char *s)
         up = c - 1;
     else if (((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) && !(c % 2))
         up = c - 1;
-    else if (c >= 0x430 && c <= 0x44F)
-        up = c - 0x20;
-    else if (c == 0x451)
-        up = 0x401;
+    else if (c >= 0x430 && c <= 0x45F)
+        up = c - (c < 0x450 ? 32 : 80);
     if (up == c)
         return;
     if (up < 0x80)
@@ -740,7 +1046,9 @@ void cal_parse(const char *text, int32_t today, int minute, cal_line_t *out)
         }
         int took = try_patterns(&p, at, false);
         if (!took && p.tokens[at].word == FILLER) {
-            took = try_patterns(&p, at + 1, p.tokens[at].value);
+            took = try_patterns(&p, at + 1,
+                                p.tokens[at].value == AN_HOUR ||
+                                    (p.tokens[at].value == CLOCK && clock_place(&p, at)));
             took += took > 0;
         }
         for (int i = 0; i < took; i++)

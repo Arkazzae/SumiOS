@@ -2,6 +2,7 @@
  * once, as Linux does when the other end of the connection differs. Server
  * and client are one process here. */
 #include <netinet/in.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -26,10 +27,33 @@ static int listener(const char *name)
     return fd;
 }
 
+/* A local port that no other program is given meanwhile: hosts hand out
+ * those from 32768 up. */
+static uint16_t own_port(void)
+{
+    for (unsigned i = 0; i < 10000; ++i) {
+        uint16_t port = (uint16_t)(20000 + ((unsigned)getpid() + i) % 10000);
+        struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
+        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        int fd = socket(AF_INET, SOCK_STREAM, 0);
+        bool ours = !bind(fd, (struct sockaddr *)&a, sizeof a);
+        close(fd);
+        if (ours)
+            return port;
+    }
+    fprintf(stderr, "no free port\n");
+    exit(EXIT_FAILURE);
+}
+
+/* A connection that did not come would hold the test for ever. */
 static int accepted(int from)
 {
-    int fd = accept(from, NULL, NULL);
-    CHECK(fd >= 0);
+    struct pollfd p = {from, POLLIN, 0};
+    int fd = poll(&p, 1, 10000) == 1 ? accept(from, NULL, NULL) : -1;
+    if (fd < 0) {
+        fprintf(stderr, "no connection to accept\n");
+        exit(EXIT_FAILURE);
+    }
     lockstep_accepted(fd);
     return fd;
 }
@@ -62,6 +86,8 @@ int main(void)
     int server = lockstep_spawn();
     lockstep_become(server);
     lockstep_reading(); /* it waits on the client from here on */
+    uint16_t port = own_port();
+    svc_posix_local(port);
 
     /* A connection that gets five bytes and is closed. */
     int h = svc_tcp_open("first", 1);
@@ -74,13 +100,12 @@ int main(void)
     CHECK_EQ(svc_tcp_recv(h, got, sizeof got), 5);
     svc_posix_socket_t s;
     CHECK_EQ(svc_posix_socket((unsigned)h, &s), 1);
+    CHECK_EQ(s.port, port);
     svc_tcp_close(h);
     CHECK(quiet());
 
     /* The same local port to a listener that nobody polls: the server owes
      * nothing, whatever it once wrote on that port. */
-    uint16_t port = s.port;
-    svc_posix_local(port);
     h = svc_tcp_open("second", 1);
     CHECK(h >= 0);
     CHECK_EQ(svc_posix_socket((unsigned)h, &s), 1);

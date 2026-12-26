@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the digits of Inter into outlines in components/gfx/assets/digits.c, for large numbers.
 
-    python3 tools/font/digits.py InterVariable.ttf
+    python3 tools/font/digits.py Inter.ttf
 
 Needs fontTools. The weight is 600 and the optical size 32, as for the clock. The format is the one of
 the icons, see components/gfx/include/gfx/path.h.

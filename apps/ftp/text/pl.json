@@ -24,5 +24,6 @@
   "collision": "Plik już istnieje",
   "transfer": "Przesyłanie",
   "next": "Dalej",
-  "queue": "Kolejka"
+  "queue": "Kolejka",
+  "kb": "KB"
 }

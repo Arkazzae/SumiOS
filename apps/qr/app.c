@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "sumios.h"
+#include "../common/russian.h"
 #include "qr.h"
 #include "text.h"
 
@@ -108,7 +109,7 @@ static bool looks_like_link(const char *t)
     if (has_scheme(t))
         return true;
     for (const char *dot = strchr(t, '.'); dot; dot = strchr(dot + 1, '.'))
-        if ((dot[1] | 32) >= 'a' && (dot[1] | 32) <= 'z')
+        if (((dot[1] | 32) >= 'a' && (dot[1] | 32) <= 'z') || !strncmp(dot, ".рф", 5))
             return true;
     return false;
 }
@@ -443,7 +444,10 @@ static void go(app_t *a, int screen)
     a->screen = (uint8_t)screen;
     a->dirty = ALL;
     a->failed = a->asking = false;
-    os_typing(screen == EDIT);
+    if (screen == LIST)
+        list_typing();
+    else
+        os_typing(screen == EDIT);
     if (screen == EDIT || screen == SHOW)
         encode(a);
 }
@@ -609,6 +613,7 @@ static bool list_key(app_t *a, const os_key_t *k, const char *bytes, size_t n)
         a->yes = k->code == OS_KEY_RIGHT;
     } else if (a->asking) {
         a->asking = false;
+        list_typing();
         if (k->code == OS_KEY_ENTER && a->yes)
             delete_selected(a);
         if (!a->count)
@@ -624,6 +629,7 @@ static bool list_key(app_t *a, const os_key_t *k, const char *bytes, size_t n)
     } else if (k->code == OS_KEY_BACKSPACE) {
         a->asking = true;
         a->yes = false;
+        os_typing(false);
     } else if (n && a->count < SLOTS) {
         start_new(a);
         type(a, bytes, n);
@@ -636,6 +642,10 @@ static bool list_key(app_t *a, const os_key_t *k, const char *bytes, size_t n)
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
     app_t *a = app;
+    os_key_t meant = *k;
+    if (a->screen == LIST && !a->asking)
+        meant = list_key_of(k);
+    k = &meant;
     char bytes[3];
     size_t n = os_key_text(k, bytes);
     (void)now;

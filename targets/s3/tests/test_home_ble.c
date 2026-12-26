@@ -168,8 +168,26 @@ static void screens(void)
     press(OS_KEY_ESC);
 }
 
+/* Each language has its column, the others English, and every line fits. */
+static void words(void)
+{
+    static const char *const says[][2] = {{"en", "This was not saved"}, {"pl", "Nie udało się tego zapisać"},
+                                          {"ru", "Не удалось сохранить"}, {"de", "This was not saved"}};
+    s3_preferences_t *p = (s3_preferences_t *)s3_preferences(), was = *p;
+    for (unsigned i = 0; i < 4; ++i) {
+        memcpy(p->language, says[i][0], 3);
+        CHECK(!strcmp(s3_ble_words(S3_BLE_SAYS_UNSAVED), says[i][1]));
+        for (unsigned what = 0; what < S3_BLE_SAYINGS; ++what) {
+            const char *s = s3_ble_words(what);
+            CHECK(!what == !*s && gfx_text_width(&gfx_font_inter_12_600, s, strlen(s), 0) <= GFX_W - 24);
+        }
+    }
+    *p = was;
+}
+
 int main(void)
 {
+    words();
     static const char *const languages[] = {"en", "pl"};
     for (unsigned i = 0; i < 2; ++i) {
         language = languages[i];

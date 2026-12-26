@@ -5,6 +5,7 @@
 
 #include "shell/cities.h"
 #include "shell/shell.h"
+#include "../components/shell/src/find.h"
 #include "test.h"
 #include "ui/picture.h"
 
@@ -560,6 +561,131 @@ static void searches(void)
     CHECK_EQ(sh.found_count, 0);
 }
 
+/* Comparing Cyrillic, which find.h promises. */
+static void finds_cyrillic(void)
+{
+    CHECK_EQ(find_match("Калькулятор", "кАЛЬ"), 0);
+    CHECK_EQ(find_match("Калькулятор", "тор"), 1);
+    CHECK_EQ(find_match("Калькулятор", "calc"), -1);
+    CHECK_EQ(find_match("ИК-пульт", "ПУЛЬТ"), 0);
+    CHECK_EQ(find_match("Пароли и 2FA", "2fa"), 0);
+    CHECK_EQ(find_match("Чайник", "чаиник"), -1); /* й is not и. */
+    CHECK_EQ(find_match("ЧАЙНИК", "чайн"), 0);
+    CHECK_EQ(find_match("Полёт", "полет"), 0);
+    CHECK_EQ(find_match("ПОЛЕТ", "полёт"), 0);
+    CHECK_EQ(find_match("Ёлка", "ЕЛ"), 0);
+    /* Letters that look alike are not the same. */
+    CHECK_EQ(find_match("Сатурн", "C"), -1);
+    CHECK_EQ(find_match("Cat", "С"), -1);
+    /* Those of other languages are found by themselves alone, in both cases. */
+    static const char *const more[][2] = {{"і", "І"}, {"ї", "Ї"}, {"є", "Є"}, {"ґ", "Ґ"}, {"ў", "Ў"}, {"ђ", "Ђ"}, {"џ", "Џ"}};
+    enum { MORE = sizeof more / sizeof *more };
+    for (int i = 0; i < MORE; i++)
+        for (int j = 0; j < MORE; j++) {
+            CHECK_EQ(find_match(more[i][0], more[j][1]), i == j ? 0 : -1);
+            CHECK_EQ(find_match(more[i][1], "и"), -1);
+        }
+    CHECK_EQ(find_match("Ә", "ї"), -1); /* Further Cyrillic is DEL. */
+    CHECK(find_starts("Москва", "моск") && !find_starts("Москва", "осква"));
+    CHECK_EQ(find_distance("Москва", "мсоква"), 1);
+    CHECK_EQ(find_distance("Москва", "масква"), 1);
+    CHECK_EQ(find_skip("Москва", "мос"), 6);
+
+    static const char *const sorted[] = {"2FA", "Docker", "Wi-Fi", "Żółw", "арбуз", "Ёж", "ежи", "Жук",
+                                         "Игра", "Йод", "Кот", "Часы", "Яма", "Їжак"};
+    enum { SORTED = sizeof sorted / sizeof *sorted };
+    for (int i = 0; i < SORTED; i++)
+        for (int j = 0; j < SORTED; j++) {
+            int d = find_order(sorted[i], sorted[j]);
+            CHECK_EQ((d > 0) - (d < 0), (i > j) - (i < j));
+        }
+}
+
+static const char *const russian[][2] = {
+    {"Часы", "Clock"},     {"Тюнер", "Tuner"},          {"Калькулятор", "Calculator"}, {"Docker", "Docker"},
+    {"Ёлка", "Tree"},      {"Рыбалка", "Fishing"},      {"RSS-новости", "News"},
+};
+
+static void russian_app(int i, const char *language, shell_app_t *out)
+{
+    (void)language;
+    *out = (shell_app_t){.name = russian[i][0], .english = russian[i][1]};
+}
+
+/* The search of a device with Russian names. */
+static void searches_cyrillic(void)
+{
+    static const uint16_t *const typed[] = {u"тюн", u"ТЮНЕР", u"елка", u"ёл", u"калк", u"новости"};
+    static const uint8_t first[] = {1, 1, 4, 4, 2, 6};
+    shell_t sh;
+    shell_settings_t s = set_up;
+    memcpy(s.language, "ru", 3);
+    radios(true);
+    shell_config_t c = config;
+    c.app = russian_app;
+    c.count = 7;
+    shell_start(&sh, &c, &s);
+    draw(&sh, 0);
+    static const uint8_t order[] = {3, 6, 4, 2, 5, 1, 0};
+    for (int i = 0; i < 7; i++)
+        CHECK_EQ(sh.order[i], order[i]);
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
+    for (int i = 0; i < 6; i++) {
+        for (const uint16_t *p = typed[i]; *p; p++)
+            press(&sh, *p, 0);
+        CHECK_EQ(shell_text(&sh), SHELL_TEXT_SEARCH);
+        CHECK(!shell_typing(&sh));
+        CHECK(sh.found_count > 0);
+        CHECK_EQ(sh.found[0], first[i]);
+        CHECK_EQ(sh.suggestion, i == 4);
+        draw(&sh, 0);
+        press(&sh, OS_KEY_ESC, 0);
+    }
+    /* By the English name too. */
+    for (int i = 0; i < 7; i++) {
+        type(&sh, russian[i][1], 0);
+        CHECK(sh.found_count > 0);
+        CHECK_EQ(sh.found[0], i);
+        press(&sh, OS_KEY_ESC, 0);
+    }
+    /* Backspace takes a whole letter, and as many letters fit as in Latin. */
+    press(&sh, u'ч', 0);
+    press(&sh, u'а', 0);
+    press(&sh, OS_KEY_BACKSPACE, 0);
+    CHECK(!strcmp(sh.typed, "ч"));
+    for (int i = 0; i < 40; i++)
+        press(&sh, u'щ', 0);
+    CHECK_EQ(sh.typed_len, 2 * SHELL_TYPED_MAX);
+    draw(&sh, 0);
+    type(&sh, "x", 0);
+    CHECK_EQ(sh.typed_len, 2 * SHELL_TYPED_MAX);
+    press(&sh, OS_KEY_BACKSPACE, 0);
+    type(&sh, "xx", 0);
+    CHECK_EQ(sh.typed_len, 2 * SHELL_TYPED_MAX - 1);
+    shell_refuse(&sh, &missing);
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_NONE);
+}
+
+/* The page about the keys tells of the layouts only where there are two. */
+static void keys_page(void)
+{
+    static uint8_t page[2][sizeof layer];
+    shell_t sh;
+    radios(false);
+    for (int i = 0; i < 2; i++) {
+        shell_settings_t s = set_up;
+        s.done = false;
+        memcpy(s.language, i ? "ru" : "en", 3);
+        start_with(&sh, &s);
+        sh.step = 5;
+        draw_into(&sh, page[i], 0);
+    }
+    /* The last cap ends lower than in English. */
+    int at = 99 * GFX_STRIDE_WHITE4(GFX_W) + 40 / 2;
+    CHECK_EQ(page[0][at], 0);
+    CHECK(page[1][at] != 0);
+}
+
 static void typos(void)
 {
     static const struct {
@@ -724,6 +850,7 @@ static void clock_by_hand(void)
     CHECK_EQ(sh.clock[3], 1);
     CHECK_EQ(sh.clock[4], 2026);
     CHECK(!shell_typing(&sh));
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_NONE);
     type(&sh, "1405", t);
     type(&sh, "17122026", t);
     CHECK_EQ(sh.clock[0], 14);
@@ -896,7 +1023,8 @@ static void language_step(shell_t *sh, const char *code)
 {
     CHECK_EQ(sh->screen, SHELL_SETUP);
     CHECK_EQ(sh->step, 0);
-    while (strcmp(sh->settings.language, code) && row(sh) == 0)
+    static const char *const codes[] = {"en", "pl", "ru"}; /* The rows. */
+    while (row(sh) < 2 && strcmp(codes[row(sh)], code))
         press(sh, OS_KEY_DOWN, 0);
     press(sh, OS_KEY_ENTER, 0);
     CHECK(!strcmp(sh->settings.language, code));
@@ -928,6 +1056,18 @@ static void walk_straight(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(sh.edit, 1);
     CHECK(shell_typing(&sh));
+    /* Two bytes a letter, and Backspace takes a whole one. */
+    press(&sh, u'п', 0);
+    press(&sh, u'ё', 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, u'Ж', 0);
+    CHECK(!strcmp(sh.field, "пЖё"));
+    press(&sh, OS_KEY_BACKSPACE, 0);
+    CHECK(!strcmp(sh.field, "пё"));
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_BACKSPACE, 0);
+    press(&sh, OS_KEY_BACKSPACE, 0);
+    CHECK(wiped(&sh));
     CHECK(shell_key(&sh, (os_key_t){'m', OS_FN, OS_PRESS}, 0));
     key(&sh, 'm', OS_REPEAT, 0);
     CHECK_EQ(sh.settings.volume, 0);
@@ -980,6 +1120,7 @@ static void walk_straight(void)
     CHECK(city_same_zone(sh.settings.city, 0));
     CHECK(sh.settings.city != 0);
     CHECK_EQ(sh.step, 5);
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
     CHECK(!sh.settings.done);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(sh.settings.done);
@@ -1134,6 +1275,27 @@ static void walk_wrong_password(void)
     press(&sh, OS_KEY_UP, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(wiped(&sh));
+}
+
+/* The language alone says the first zone, when the networks in reach name no country. */
+static void zone_of_language(void)
+{
+    static const char *const known[][2] = {{"en", "GB"}, {"pl", "PL"}, {"ru", "RU"}};
+    for (int i = 0; i < 3; i++) {
+        shell_t sh;
+        shell_settings_t s = fresh();
+        radios(true);
+        near(NEAR, 3);
+        start_with(&sh, &s);
+        language_step(&sh, known[i][0]);
+        for (int k = 0; k < 5; k++)
+            press(&sh, OS_KEY_DOWN, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        type(&sh, "140517122026", 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(sh.step, 4);
+        CHECK_EQ(sh.guess, city_of_country(known[i][1]));
+    }
 }
 
 /* Esc goes one step back from every step and keeps what was chosen. */
@@ -1841,7 +2003,7 @@ static void random_keys(void)
         CHECK(sh.settings.volume <= 10 && sh.settings.screen_off <= 4 && sh.settings.face < SHELL_LOOKS);
         CHECK(city_name(NULL, sh.settings.city));
         CHECK(sh.depth <= SHELL_DEPTH);
-        CHECK(sh.found_selected <= sh.found_count && sh.typed_len <= SHELL_TYPED_MAX);
+        CHECK(sh.found_selected <= sh.found_count && sh.typed_len < sizeof sh.typed);
         CHECK(strlen(sh.typed) == sh.typed_len);
         CHECK(sh.field_len <= LINK_PASSWORD_MAX && sh.cursor <= sh.field_len);
         CHECK(strlen(sh.field) <= sh.field_len);
@@ -1966,6 +2128,34 @@ static void cards(void)
     shell_draw(&sh, &s, &(gfx_scene_t){0}, 80 * 1000 * MS);
     CHECK_EQ(told(&sh), SHELL_ALERT);
     CHECK(sh.strip < SHELL_CARDS && sh.cards[sh.strip].done);
+}
+
+/* A card without a picture shows the first letter of its title in small. */
+static void card_letters(void)
+{
+    static const struct { const char *title, *small; } pairs[] = {
+        {"Radio", "r"}, {"Żubr", "ż"}, {"Катюша", "к"}, {"Ямщик", "я"}, {"Ёлка", "ё"},
+    };
+    static uint16_t box[SHELL_PICTURE], seen[SHELL_PICTURE];
+    shell_t sh;
+    start(&sh);
+    shell_time(&sh, NOON_UTC, 0);
+    shell_lend(&sh, lent, sizeof lent / sizeof *lent);
+    for (int i = -1; i < 2 * (int)(sizeof pairs / sizeof *pairs); i++) {
+        const char *title = i < 0 ? "☃" : i & 1 ? pairs[i / 2].small : pairs[i / 2].title;
+        os_card_t c = card(title, 0, 0, NULL);
+        shell_card(&sh, id_of(0), &c, 0);
+        draw(&sh, 0);
+        const uint16_t *made = lent + (sh.shown_thing[0] == sh.things[0] ? 0 : SHELL_PICTURE);
+        if (i < 0)
+            memcpy(box, made, sizeof box);
+        else if (i & 1)
+            CHECK(!memcmp(seen, made, sizeof seen));
+        else
+            memcpy(seen, made, sizeof seen);
+        CHECK(i < 0 || memcmp(box, made, sizeof box));
+    }
+    shell_lend(&sh, NULL, 0);
 }
 
 /* An app's flash is about to change: its card lets go of the picture, the others keep theirs. */
@@ -2790,6 +2980,9 @@ int main(void)
     store_pages();
     empty_store();
     searches();
+    finds_cyrillic();
+    searches_cyrillic();
+    keys_page();
     typos();
     polish();
     steps();
@@ -2800,6 +2993,7 @@ int main(void)
     walk_without_wifi();
     walk_dead_radio();
     walk_wrong_password();
+    zone_of_language();
     walk_back();
     walk_changing_list();
     fixed_firmware();
@@ -2808,6 +3002,7 @@ int main(void)
     depth();
     home_from_everywhere();
     cards();
+    card_letters();
     forgets();
     list_plays();
     strip();

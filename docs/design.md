@@ -123,7 +123,7 @@ There is no touch screen, so the selected item has to be obvious at a glance.
 
 ## Type
 
-Inter for the interface, Atkinson Hyperlegible Mono for the terminal. Both are under the SIL Open Font License.
+Inter for the interface, Atkinson Hyperlegible Mono for the terminal, with the Cyrillic of JetBrains Mono. All are under the SIL Open Font License.
 
 | Role | Size | Weight |
 | --- | --- | --- |

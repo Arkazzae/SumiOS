@@ -7,6 +7,7 @@ const { t, h, el, label, button, icon, rows } = ui
 const TEXTS = {
   en: { title: 'Repository', diff: 'View changes', details: 'Description' },
   pl: { title: 'Repozytorium', diff: 'Zmiany w kodzie', details: 'Opis' },
+  ru: { title: 'Репозиторий', diff: 'Изменения в коде', details: 'Описание' },
 }
 const PATHS = {
   p: 'M5 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M3 7v5M5 13a2 2 0 1 1-4 0 2 2 0 0 1 4 0M8 4h3q2 0 2 2v5M10 2L8 4l2 2M15 13a2 2 0 1 1-4 0 2 2 0 0 1 4 0',

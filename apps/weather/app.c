@@ -4,6 +4,7 @@
  * glides over a copy of what is under it, and in the week only the days that change width are
  * painted while they do. */
 #include "../common/ui.h"
+#include "../common/russian.h"
 #include "cities.h"
 #include "coast.h"
 #include "reader.h"
@@ -78,7 +79,7 @@ typedef struct {
     place_t others[PLACES - 1]; /* In the order of the request. */
     trouble_t trouble, air_trouble, search_trouble;
 
-    char query[40];
+    char query[64]; /* See query_room. */
     int pick;
     bool answered; /* The rows are the answer of the internet, or the wait for it. */
     int found_count;
@@ -378,7 +379,7 @@ static void ask_others(weather_t *w)
 static void ask_places(weather_t *w)
 {
     static const char hex[] = "0123456789ABCDEF";
-    char name[3 * sizeof w->query], url[256], *out = name;
+    char name[3 * sizeof w->query], url[320], *out = name;
     for (const char *p = w->query; *p; p++) {
         unsigned c = (unsigned char)*p, low = c | 32;
         if (low >= 'a' && low <= 'z') {
@@ -655,6 +656,11 @@ static void fitted(gfx_surface_t *s, int x, int y, const char *t, os_font_t font
     label(s, x, y, t, font, colour, GFX_LEFT, room);
 }
 
+static const char *percent(void)
+{
+    return in_russian() ? "\u00A0%" : "%";
+}
+
 static void degrees(char out[12], int t)
 {
     snprintf(out, 12, "%s%d°", t < 0 ? "−" : "", abs(t) % 1000);
@@ -796,6 +802,13 @@ static bool tick_seen(int hour, int marker)
     return abs(5 + hour * TICK - middle) > 32;
 }
 
+/* The middle of the text below the marker, which stays on the screen. */
+static int chosen_place(int marker, const char *chosen)
+{
+    int half = (width(chosen, CaptionB) + 3) / 2, first = half > 20 ? half : 20;
+    return marker < first ? first : marker > 216 ? 216 : marker;
+}
+
 /* The hours under the hill, within the clip. */
 static void paint_ticks(const weather_t *w, gfx_surface_t *s, int marker, const char *chosen)
 {
@@ -808,8 +821,7 @@ static void paint_ticks(const weather_t *w, gfx_surface_t *s, int marker, const 
         text[2] = 0;
         label(s, 5 + i * TICK, 132, text, Caption, FAINT, GFX_CENTER, 40);
     }
-    label(s, marker < 20 ? 20 : marker > 216 ? 216 : marker, 132, chosen, CaptionB, WHITE,
-          GFX_CENTER, 60);
+    label(s, chosen_place(marker, chosen), 132, chosen, CaptionB, WHITE, GFX_CENTER, 60);
 }
 
 static const char *chosen_hour(const weather_t *w, char text[8])
@@ -862,8 +874,8 @@ static void move_marker(weather_t *w, gfx_surface_t *s, float at)
     const char *chosen = chosen_hour(w, text);
     int half = width(chosen, CaptionB) / 2 + 2;
     int left = was < is ? was : is, right = was < is ? is : was;
-    left = (left < 20 ? 20 : left > 216 ? 216 : left) - half;
-    right = (right < 20 ? 20 : right > 216 ? 216 : right) + half;
+    left = chosen_place(left, chosen) - half;
+    right = chosen_place(right, chosen) + half;
     for (int i = 0; i < SHOWN_HOURS - 1; i++) {
         int x = 5 + i * TICK;
         if (tick_seen(i, was) != tick_seen(i, is)) {
@@ -951,7 +963,7 @@ static void paint_hours(weather_t *w, gfx_surface_t *s, int64_t now)
     if (!chosen)
         heading(w, text, sizeof text);
     else if (h->rain >= 15 && h->rain <= 100)
-        snprintf(text, sizeof text, "%s %d%%", kind_name(c.kind), h->rain);
+        snprintf(text, sizeof text, "%s %d%s", kind_name(c.kind), h->rain, percent());
     else
         snprintf(text, sizeof text, "%s", kind_name(c.kind));
     L(11, 81, text, SmallB, WHITE);
@@ -1056,7 +1068,7 @@ static void paint_week(const weather_t *w, gfx_surface_t *s, float at, int x0, i
             if (d->rain && d->rain <= 100)
                 text_chance(language, text, sizeof text, d->rain);
             if (width(text, Caption) > room)
-                snprintf(text, sizeof text, "%d%%", d->rain);
+                snprintf(text, sizeof text, "%d%s", d->rain, percent());
             if (!d->rain)
                 snprintf(text, sizeof text, "%s", T(DRY));
             label(s, left, 110, text, Caption, WHITE, GFX_LEFT, room);
@@ -1137,7 +1149,7 @@ static void paint_pollen(gfx_surface_t *s, const air_t *a, bool season)
     for (int i = 0; i < POLLEN; i++) {
         name[i] = text_in(os_language(), (text_t)(TEXT_BIRCH + i));
         int long_name = width(name[i], Caption);
-        column[i] = long_name < 42 ? 42 : long_name > 58 ? 58 : long_name;
+        column[i] = long_name < 42 ? 42 : long_name > 60 ? 60 : long_name;
         sum += use[i] ? column[i] : 0;
     }
     int gap = (219 - sum) / 3 < 14 ? (219 - sum) / 3 : 14;
@@ -1273,10 +1285,12 @@ static void paint_places(weather_t *w, gfx_surface_t *s, int64_t utc, bool whole
 
 static int fitting_cities(const char *typed, uint8_t out[CITIES])
 {
-    int n = 0;
-    for (int i = 0; i < CITIES; i++)
-        if (name_fits(cities[i].place.name, typed))
-            out[n++] = (uint8_t)i;
+    int n = 0, first = in_russian() ? LATIN : 0, count = in_russian() ? CITIES : LATIN;
+    for (int i = 0; i < count; i++) {
+        int city = (first + i) % CITIES;
+        if (name_fits(cities[city].place.name, typed))
+            out[n++] = (uint8_t)city;
+    }
     return n;
 }
 
@@ -1331,8 +1345,10 @@ static void paint_search(const weather_t *w, gfx_surface_t *s)
         } else if (i < cities_fit) {
             const city_t *c = &cities[fits[i]];
             name = c->place.name;
+            bool country = c->country != TEXT_LANGUAGE;
             snprintf(region, sizeof region, "%s%s%s", c->region ? c->region : "",
-                     c->region ? ", " : "", text_in(language, c->country));
+                     c->region && country ? ", " : "",
+                     country ? text_in(language, c->country) : "");
         } else {
             text_search_for(language, line, sizeof line, w->query);
         }
@@ -1352,12 +1368,14 @@ static void open(void *app, int64_t now)
 {
     weather_t *w = app;
     (void)now;
+    list_typing(); /* In the search too, where the arrows then need Fn. */
     if (!load_places(w)) {
         memset(&w->list, 0, sizeof w->list);
         w->list.version = VERSION;
         w->list.count = sizeof first_places;
+        const uint8_t *first = in_russian() ? first_russian : first_places;
         for (int i = 0; i < w->list.count; i++)
-            w->list.entry[i].place = cities[first_places[i]].place;
+            w->list.entry[i].place = cities[first[i]].place;
         os_forecast_t home;
         os_weather_read(&home);
         place_t p = {.latitude = home.place.latitude, .longitude = home.place.longitude,
@@ -1438,11 +1456,23 @@ static void typed_changed(weather_t *w)
     w->dirty = true;
 }
 
+/* The bytes of the query with its end: about as many letters in each alphabet. */
+static size_t query_room(const weather_t *w)
+{
+    return in_russian() ? sizeof w->query : 40;
+}
+
 /* Adds what the key types. Only letters begin a search. */
 static bool type(weather_t *w, const os_key_t *k)
 {
     char typed[4] = "";
-    size_t n = os_key_text(k, typed), length = w->view == VIEW_SEARCH ? strlen(w->query) : 0;
+    size_t length = w->view == VIEW_SEARCH ? strlen(w->query) : 0;
+    os_key_t big = *k;
+    if (!length && k->code >= 0x430 && k->code <= 0x44f)
+        big.code -= 0x20;
+    if (!length && k->code == 0x451) /* ё */
+        big.code = 0x401;
+    size_t n = os_key_text(&big, typed);
     char low = (char)(typed[0] | 32);
     bool letter = n > 1 || (n && low >= 'a' && low <= 'z');
     if (!letter && (!length || (typed[0] != ' ' && typed[0] != '-' && typed[0] != '\'')))
@@ -1451,7 +1481,7 @@ static bool type(weather_t *w, const os_key_t *k)
         show_view(w, VIEW_SEARCH);
         w->query[0] = 0;
     }
-    if (length + n < sizeof w->query) {
+    if (length + n < query_room(w)) {
         if (!length && n == 1)
             typed[0] = (char)(typed[0] & ~32);
         memcpy(w->query + length, typed, n);
@@ -1526,6 +1556,8 @@ static void move(weather_t *w, glide_t *g, int to, int last, int64_t now)
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
     weather_t *w = app;
+    os_key_t meant = w->view == VIEW_SEARCH ? *k : list_key_of(k);
+    k = &meant;
     if (k->kind == OS_RELEASE)
         return false;
     bool press = k->kind == OS_PRESS;

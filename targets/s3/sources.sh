@@ -110,7 +110,7 @@ drivers="runtime.c clock.c scheduler.c idle.S bus.c panel.c $awake -I$board -I..
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
                 card/apps.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
-                ../../components/system/src/catalog.c flash.c format.c decimal.c"
+                ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c"
 interactive="-DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
              -Wl,--wrap=blocks_read,--wrap=blocks_write -DS3_VENDOR_ON=$vendor_on"
 shared="$out/interactive"
@@ -162,10 +162,10 @@ interactive_objects() (
 program() {
     base=$1
     shift
-    rescue_inc=${rescue_inc:-}
     layout=
     image_mode=
-    compact=
+    # Only an image with a mapped part shows the texts of the card.
+    compact="-I$out/compact"
     resident=
     listed=boot/resident.list
     driver=
@@ -175,6 +175,7 @@ program() {
         image_mode=--cold
         if [ "$1" = --mapped ]; then
             shift
+            compact=
             # What stays in internal RAM is claimed first, the rest goes to flash.
             resident="$base.resident.ld"
             if [ -n "${ram_dir:-}" ] && [ "$vendor_on" = 1 ]; then
@@ -187,8 +188,6 @@ program() {
             "$python" -B boot/resident.py "$listed" ${ram_dir:+--sram0} >"$resident"
             layout="$layout -DS3_MAPPED -T $resident $driver -T boot/mapped.ld ${ram_dir:+-T boot/sram0.ld}"
         fi
-    else
-        compact="-I$out/compact"
     fi
     # A planned image (cold_boot) takes its own plan's header and places.
     plan_header=
@@ -199,7 +198,7 @@ program() {
         # from the plan too.
         plan_places="-T $ram_dir/ram_plan.ld @$ram_dir/ram_link.opts"
     fi
-    $cc $compact $plan_header $rescue_inc $common $freestanding -I. -T memory.ld $layout $plan_places -T ram.ld \
+    $cc $compact $plan_header $common $freestanding -I. -T memory.ld $layout $plan_places -T ram.ld \
         -Wl,--gc-sections,-Map="$base.map" start.S "$@" -lgcc -o "$base.elf"
     xtensa-esp32s3-elf-size "$base.elf"
     if [ -n "${driver:-}" ]; then
@@ -226,15 +225,8 @@ program() {
 # it once so the diagnostic and the interactive builds test the same bytes.
 rescue_boot() {
     mkdir -p "$out/rescue"
-    # The rescue starts before any saved language is read, so English alone is
-    # enough and its unused dictionaries would overflow the 64K staging budget.
-    mkdir -p "$out/rescue-en"
-    cp text/en.json "$out/rescue-en/en.json"
-    "$python" -B ../../tools/text/make.py "$out/rescue-en" "$out/rescue_text/text"
-    rescue_inc="-I$out/rescue_text"
     program "$out/rescue/rescue" --cold -DDEMO=1 -DS3_RECOVERY boot/rescue.c keys.c $keymap $drivers \
         memory.c "$gfx/src/fill_s3.S" $render $stream_s3
-    rescue_inc=
 }
 
 # The model panel behind the previews, tests/show_panel.c: its objects in $1,

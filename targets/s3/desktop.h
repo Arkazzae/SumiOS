@@ -40,6 +40,8 @@ typedef struct {
     bool held;    /* The app gets no key before the next press. */
     bool erase;   /* Everything stored goes at the end of this pass, see runtime.c. */
     bool crash;   /* The page with the last error, under System. */
+    bool cyrillic; /* The layout the keyboard was switched to. */
+    int64_t layout_until; /* It shows over the picture until then, 0 for not at all. */
     char stopped_app[16]; /* Its id, empty for the system. */
 #endif
     int battery; /* -1 until the first calibrated sample. */

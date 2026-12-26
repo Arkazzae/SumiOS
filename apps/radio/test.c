@@ -154,6 +154,9 @@ static void test_list(void)
     CHECK(radio_look("Jazz Café") >= COVERS);
     CHECK(radio_look("") >= COVERS);
     CHECK_EQ(radio_look("Radio Fala"), radio_look("RADIO FALA"));
+    CHECK_EQ(radio_look("Ёлочное радио"), radio_look("ЕЛОЧНОЕ РАДИО"));
+    CHECK(radio_look("Маяк") >= COVERS);
+    CHECK(radio_look("Маяк") != radio_look("Европа Плюс"));
 
     static const char odd[] = "\xef\xbb\xbf#EXTM3U\r\n"
                               "#EXTINF:-1 tvg-name=\"A, B\" group=\"x\",Radio Fala\r\n"

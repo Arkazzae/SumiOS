@@ -277,7 +277,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             for (int i = start; i < a->count && i < start + 4; i++) {
                 char **row = a->rows + 3 * i, b[32];
                 bool folder = !strcmp(row[1], "dir");
-                snprintf(b, sizeof b, "%lu KB", strtoul(row[2], NULL, 10) / 1024u);
+                snprintf(b, sizeof b, "%lu %s", strtoul(row[2], NULL, 10) / 1024u, T(KB));
                 host_line(s, i - start, row[0], folder ? "/" : b, folder ? GREEN : MUTED,
                           i == a->selected);
             }
@@ -289,7 +289,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                                  : T(DOWNLOAD),
               Title, WHITE);
             char size[42];
-            snprintf(size, sizeof size, "%u KB", (unsigned)j->size / 1024);
+            snprintf(size, sizeof size, "%u %s", (unsigned)j->size / 1024, T(KB));
             R(228, 23, size, Caption, MUTED);
             L(12, 55, j->name, RowB, GREEN);
             if (h->screen == TRANSFER) {

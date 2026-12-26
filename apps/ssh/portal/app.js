@@ -6,6 +6,7 @@ const { t, h, el, label, button, panel } = ui
 const TEXTS = {
   en: { title: 'Host', command: 'Server command', run: 'Run', clear: 'Clear', once: 'Each command runs in a separate SSH session.' },
   pl: { title: 'Host', command: 'Polecenie na serwerze', run: 'Wykonaj', clear: 'Wyczyść', once: 'Każde polecenie uruchamia się w osobnej sesji SSH.' },
+  ru: { title: 'Хост', command: 'Команда на сервере', run: 'Выполнить', clear: 'Очистить', once: 'Каждая команда выполняется в отдельном сеансе SSH.' },
 }
 
 // A host is: profile name, address.

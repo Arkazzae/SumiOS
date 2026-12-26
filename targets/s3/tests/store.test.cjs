@@ -17,8 +17,8 @@ const engine = process.env.BROWSER || 'chromium'
 const upstream = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
 
 async function test(browser, language, width, pictures) {
-  const { PL, EN } = await import('../../../components/portal/web/i18n.js')
-  const w = language === 'pl' ? PL : EN
+  const { TEXTS } = await import('../../../components/portal/text/load.mjs')
+  const w = TEXTS[language]
   const proxy = spawn(process.env.PYTHON || 'python3', ['-BS', join(__dirname, 'net_proxy.py'), join(root, 'build/host/net_bridge'), language],
     { stdio: ['ignore', 'pipe', 'inherit'] })
   try {
@@ -277,7 +277,7 @@ async function test(browser, language, width, pictures) {
 async function main() {
   const browser = await playwright[engine].launch({ executablePath: process.env.CHROME_BIN })
   try {
-    for (const language of ['en', 'pl']) for (const width of [1280, 360]) await test(browser, language, width, process.argv[2])
+    for (const language of ['en', 'pl', 'ru']) for (const width of [1280, 360]) await test(browser, language, width, process.argv[2])
   } finally {
     await browser.close()
   }

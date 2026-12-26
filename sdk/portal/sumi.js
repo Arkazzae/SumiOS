@@ -18,7 +18,8 @@
 (() => {
   'use strict'
   const waiting = new Map()
-  let next = 1, words = { ok: 'OK', cancel: 'Cancel' }
+  const CANCEL = { en: 'Cancel', pl: 'Anuluj', ru: 'Отмена' }
+  let next = 1, words = { ok: 'OK', cancel: CANCEL.en }
 
   addEventListener('message', e => {
     const m = e.data
@@ -51,7 +52,7 @@
 
   async function ready() {
     const hello = await ask('ready', {})
-    if (hello.language === 'pl') words = { ok: 'OK', cancel: 'Anuluj' }
+    words.cancel = CANCEL[hello.language] ?? CANCEL.en
     return hello
   }
 

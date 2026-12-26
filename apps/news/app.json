@@ -2,9 +2,10 @@
   "id": "news",
   "name": "RSS News",
   "names": {
-    "pl": "Wiadomości RSS"
+    "pl": "Wiadomości RSS",
+    "ru": "RSS-новости"
   },
-  "version": "1.0.2",
+  "version": "1.1.0",
   "summary": "Read RSS and Atom feeds offline",
   "icon": "icon.svg",
   "portal": {
@@ -12,7 +13,8 @@
     "account": "url",
     "help": {
       "en": "Add one profile per RSS or Atom feed using HTTPS.",
-      "pl": "Dodaj po jednym profilu na kanał RSS lub Atom z adresem HTTPS."
+      "pl": "Dodaj po jednym profilu na kanał RSS lub Atom z adresem HTTPS.",
+      "ru": "Добавьте по профилю на каждую ленту RSS или Atom с адресом HTTPS."
     },
     "examples": {"url": "https://example.com/feed.xml"},
     "window": [896, 556]

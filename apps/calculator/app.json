@@ -1,8 +1,8 @@
 {
   "id": "calculator",
   "name": "Calculator",
-  "names": {"pl": "Kalkulator"},
-  "version": "1.1.2",
+  "names": {"pl": "Kalkulator", "ru": "Калькулятор"},
+  "version": "1.2.0",
   "summary": "A calculator that works like a paper tape",
   "icon": "calculator.svg"
 }

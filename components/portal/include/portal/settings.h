@@ -9,8 +9,13 @@ enum {
     PS_ICON_STYLE, PS_CLOCK_24, PS_AUTOMATIC, PS_ALWAYS_ON, PS_BLUETOOTH, PS_WIFI, PS_COUNT
 };
 
+/* The languages of the device, in an order that never changes. */
+enum { PORTAL_LANGUAGES = 3 }; /* Up to 16 fit in the edition of http.c. */
+extern const char portal_languages[PORTAL_LANGUAGES][3];
+int portal_language(const char *code); /* -1 for one that is not there. */
+
 /* A patch has a bit per supplied field. In a snapshot all fields are filled.
- * Language is 0 for English, 1 for Polish and 2 for Russian. Wi-Fi is read-only. A device
+ * Language is a place in portal_languages. Wi-Fi is read-only. A device
  * without some of them sets their bits in `lacks`, and the browser gets and
  * shows only the others. */
 typedef struct {

@@ -118,18 +118,26 @@ static inline int lower(int ch)
 {
     return ch >= 'A' && ch <= 'Z' ? ch + 32 : ch;
 }
+/* For searching: the case of Latin and Cyrillic does not count, and ё is е. */
+static inline uint32_t folded(uint32_t c)
+{
+    if (c >= 0x410 && c <= 0x42f)
+        return c + 32;
+    return c == 0x401 || c == 0x451 ? 0x435 : (uint32_t)lower((int)c);
+}
 static inline bool contains(const char *t, const char *term)
 {
-    if (!*term)
-        return true;
-    for (; *t; t++) {
-        int i = 0;
-        while (term[i] && lower((unsigned char)t[i]) == lower((unsigned char)term[i]))
-            i++;
-        if (!term[i])
+    const char *end = t + strlen(t), *term_end = term + strlen(term);
+    for (;; gfx_utf8(&t, end)) {
+        const char *a = t, *b = term;
+        bool same = true;
+        while (same && b < term_end)
+            same = folded(gfx_utf8(&a, end)) == folded(gfx_utf8(&b, term_end));
+        if (same)
             return true;
+        if (t == end)
+            return false;
     }
-    return false;
 }
 static inline void copy_text(char *dst, size_t cap, const char *src)
 {

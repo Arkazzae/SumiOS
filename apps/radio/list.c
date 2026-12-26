@@ -12,6 +12,8 @@ static const char known[COVERS][KEY_MAX] = {
     "classicfm",      "lbc",           "bbcworldservice", "kexp",
 };
 
+enum { CYRILLIC = 128 }; /* The letters а to я fold to this and up. */
+
 /* Polish letters and the letter without the mark. */
 static const struct {
     uint16_t code;
@@ -24,6 +26,10 @@ static const struct {
 
 static char fold(uint32_t c)
 {
+    if (c == 0x401 || c == 0x451)
+        c = 0x435; /* ё is е. */
+    if (c >= 0x410 && c <= 0x44f)
+        return (char)(CYRILLIC + (c - 0x410) % 32);
     if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'))
         return (char)c;
     if (c >= 'A' && c <= 'Z')

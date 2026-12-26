@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the font files into the C data in components/gfx/assets.
 
-    python3 tools/font/make.py InterVariable.ttf AtkinsonHyperlegibleMono.ttf
+    python3 tools/font/make.py Inter.ttf AtkinsonHyperlegibleMono.ttf JetBrainsMono.ttf
 
 Needs Pillow. FreeType draws the glyphs through Pillow's basic layout, the same way as the design
 kit, and they are stored in the format described in components/gfx/include/gfx/font.h.
@@ -22,14 +22,15 @@ W_MAX = 64
 PAD = 4
 
 LATIN = (list(range(0x20, 0x7F)) + list(range(0xA0, 0x180)) + list(range(0x218, 0x21C))
-         + list(range(0x400, 0x460))
          + [0x2013, 0x2014, 0x2018, 0x2019, 0x201A, 0x201C, 0x201D, 0x201E, 0x2022, 0x2026, 0x2039,
-            0x203A, 0x20AC, 0x2116, 0x2190, 0x2191, 0x2192, 0x2193, 0x2212])
+            0x203A, 0x20AC, 0x2190, 0x2191, 0x2192, 0x2193, 0x2212])
+CYRILLIC = list(range(0x400, 0x460)) + [0x490, 0x491, 0x2116]
+TEXT = LATIN + CYRILLIC
 CLOCK = [0x20, 0x25] + list(range(0x30, 0x3B))
 MISSING = 0xFFFD  # Stored as the font's replacement box, which is the glyph .notdef.
 SOFT_HYPHEN = 0xAD
 
-# Every language written in Latin script that the system has to show completely.
+# Every language that the system has to show completely.
 LANGUAGES = {
     "Polish": "ĄąĆćĘęŁłŃńÓóŚśŹźŻż",
     "Czech": "ÁáČčĎďÉéĚěÍíŇňÓóŘřŠšŤťÚúŮůÝýŽž",
@@ -37,6 +38,8 @@ LANGUAGES = {
     "Turkish": "ÇçĞğİıÖöŞşÜü",
     "Romanian": "ĂăÂâÎîȘșȚț",
     "Russian": "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя",
+    "Ukrainian": "ЄєІіЇїҐґ",
+    "Belarusian": "ЎўІі",
 }
 
 # The time in words: lower case letters of every language above, the space, hyphen and apostrophes.
@@ -45,21 +48,24 @@ WORDS = sorted({ord(c) for letters in LANGUAGES.values() for c in letters if c.i
 
 # name, face, size, weight, characters
 FONTS = [
-    ("inter_12_500", "inter", 12, 500, LATIN),
-    ("inter_12_600", "inter", 12, 600, LATIN),
-    ("inter_14_500", "inter", 14, 500, LATIN),
-    ("inter_14_600", "inter", 14, 600, LATIN),
-    ("inter_15_500", "inter", 15, 500, LATIN),
-    ("inter_15_600", "inter", 15, 600, LATIN),
-    ("inter_17_600", "inter", 17, 600, LATIN),
-    ("inter_19_700", "inter", 19, 700, LATIN),
+    ("inter_12_500", "inter", 12, 500, TEXT),
+    ("inter_12_600", "inter", 12, 600, TEXT),
+    ("inter_14_500", "inter", 14, 500, TEXT),
+    ("inter_14_600", "inter", 14, 600, TEXT),
+    ("inter_15_500", "inter", 15, 500, TEXT),
+    ("inter_15_600", "inter", 15, 600, TEXT),
+    ("inter_17_600", "inter", 17, 600, TEXT),
+    ("inter_19_700", "inter", 19, 700, TEXT),
     ("clock_44", "inter", 44, 600, CLOCK),
     ("clock_62", "inter", 62, 600, CLOCK),
-    ("mono_13", "mono", 13, 500, LATIN),
+    ("mono_13", "mono", 13, 500, TEXT),
     ("words_29", "inter", 29, 600, WORDS),
 ]
 
-LICENCE = {"inter": "Inter-OFL.txt", "mono": "AtkinsonHyperlegibleMono-OFL.txt"}
+LICENCE = {"inter": "Inter-OFL.txt", "mono": "AtkinsonHyperlegibleMono-OFL.txt",
+           "cyrillic": "JetBrainsMono-OFL.txt"}
+# Where a face takes the characters it lacks. The advance is the same 8 px.
+REST = {"mono": "cyrillic"}
 
 
 def tables(data):
@@ -116,21 +122,16 @@ def font_name(data, ident):
 def load(path, size, weight):
     """The axes the design kit sets: weight, and optical size as the size below 30 px, else 32."""
     font = ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.BASIC)
-    try:
-        axes = font.get_variation_axes()
-    except OSError:
-        axes = []  # a static face such as SF Mono
-    if axes:
-        values = []
-        for axis in axes:
-            label = axis["name"].decode() if isinstance(axis["name"], bytes) else axis["name"]
-            if "eight" in label:
-                values.append(weight)
-            elif "ptical" in label:
-                values.append(max(axis["minimum"], min(axis["maximum"], size if size < 30 else 32)))
-            else:
-                values.append(axis["default"])
-        font.set_variation_by_axes(values)
+    values = []
+    for axis in font.get_variation_axes():
+        label = axis["name"].decode() if isinstance(axis["name"], bytes) else axis["name"]
+        if "eight" in label:
+            values.append(weight)
+        elif "ptical" in label:
+            values.append(max(axis["minimum"], min(axis["maximum"], size if size < 30 else 32)))
+        else:
+            values.append(axis["default"])
+    font.set_variation_by_axes(values)
     return font
 
 
@@ -224,33 +225,27 @@ class Data:
         return self.seen[blob]
 
 
-def build(path, size, weight, chars, cyr_path=None):
+def build(path, size, weight, chars, rest=None):
     data = path.read_bytes()
-    have = mapped(data) | {SOFT_HYPHEN}
-    have_cyr = set()
-    font_cyr = None
-    if cyr_path:
-        have_cyr = mapped(cyr_path.read_bytes()) | {SOFT_HYPHEN}
-        font_cyr = load(cyr_path, size, weight)
-    if chars is LATIN and not cyr_path:
+    own = mapped(data) | {SOFT_HYPHEN}
+    have = own | (mapped(rest.read_bytes()) if rest else set())
+    if chars is TEXT:
         for language, letters in LANGUAGES.items():
             gaps = "".join(c for c in letters if ord(c) not in have)
             assert not gaps, f"{path.name} lacks {gaps} for {language}"
     font = load(path, size, weight)
-    glyphs = {}
-    for c in chars:
-        if cyr_path and (0x400 <= c < 0x460 or c == 0x2116) and c in have_cyr:
-            glyphs[c] = render(font_cyr, c, size)
-        elif c in have:
-            glyphs[c] = render(font, c, size)
-    glyphs[MISSING] = render(font, MISSING if MISSING in have else 0x10FFFF, size)
+    glyphs = {c: render(font, c, size) for c in chars if c in own}
+    glyphs[MISSING] = render(font, MISSING if MISSING in own else 0x10FFFF, size)
+    if rest:
+        other = load(rest, size, weight)
+        glyphs |= {c: render(other, c, size) for c in chars if c in have and c not in own}
+        assert len({g["advance"] for c, g in glyphs.items() if c != SOFT_HYPHEN}) == 1, "two widths"
     table = ranges(set(chars) | {MISSING})
     store, marks, mark_index, records = Data(), [], {}, []
     for first, count in table:
         for c in range(first, first + count):
             g = glyphs.get(c, glyphs[MISSING])
-            from_cyr = cyr_path and c in glyphs and (0x400 <= c < 0x460 or c == 0x2116)
-            parts = split(glyphs, c) if c in glyphs and not from_cyr else None
+            parts = split(glyphs, c) if c in glyphs else None
             mark = 0
             if parts:
                 base, accent = parts
@@ -265,7 +260,7 @@ def build(path, size, weight, chars, cyr_path=None):
                 bitmap = store.add(encode(g))
             records.append((bitmap, g["advance"], mark, c))
     missing = sum(n for f, n in table if f < MISSING)
-    lacking = sorted(c for c in chars if c not in have and c not in have_cyr)
+    lacking = sorted(c for c in chars if c not in have)
     # Rows are read four bytes at a time, and a read may go four bytes past the last row.
     return store.bytes + bytes(PAD), records, marks, table, missing, lacking
 
@@ -292,19 +287,21 @@ def family(data):
     return font_name(data, 16) or font_name(data, 1).split(" ExtraLight")[0]
 
 
-def write(name, face, size, weight, chars, path, shared, out=OUT, cyr_path=None):
-    blob, records, marks, table, missing, lacking = build(path, size, weight, chars, cyr_path)
+def version(data):
+    return font_name(data, 5).split(";")[0].removeprefix("Version ")
+
+
+def write(name, face, size, weight, chars, paths, shared, out=OUT):
+    path, rest = paths[face], paths.get(REST.get(face))
+    blob, records, marks, table, missing, lacking = build(path, size, weight, chars, rest)
     data = path.read_bytes()
-    version = font_name(data, 5).split(";")[0].removeprefix("Version ")
-    if cyr_path:
-        title = f"{family(data)} {version} for Latin and SF Mono for Cyrillic, {size} px, weight {weight}"
-        licence = (f"SIL Open Font License 1.1 for Atkinson, see LICENSES/{LICENCE[face]}; "
-                   "SF Mono from macOS, see tools/font/README.md.")
-    else:
-        title = f"{family(data)} {version}, {size} px, weight {weight}"
-        licence = f"SIL Open Font License 1.1, see LICENSES/{LICENCE[face]}."
-    lines = [f"/* {title}. Licensed under {licence}",
-             " * Made by tools/font/make.py. */",
+    lines = [f"/* {family(data)} {version(data)}, {size} px, weight {weight}. Licensed under the SIL",
+             f" * Open Font License 1.1, see LICENSES/{LICENCE[face]}."]
+    if rest:
+        data = rest.read_bytes()
+        lines += [f" * What it lacks is from {family(data)} {version(data)}, under the same licence, see",
+                  f" * LICENSES/{LICENCE[REST[face]]}."]
+    lines += [" * Made by tools/font/make.py. */",
              '#include "gfx/assets.h"', '#include "gfx/font.h"', "",
              f"static const uint8_t data[{len(blob)}] = {{", *rows(blob, 16, "0x{:02x}"), "};", "",
              "static const gfx_glyph_t glyphs[] = {",
@@ -338,24 +335,22 @@ def write_latin(table):
 
 
 def main():
-    if len(sys.argv) not in (3, 4):
-        sys.exit("usage: make.py InterVariable.ttf AtkinsonHyperlegibleMono.ttf [SF-Mono-Medium.otf]")
-    paths = {"inter": Path(sys.argv[1]), "mono": Path(sys.argv[2])}
-    cyr_mono = Path(sys.argv[3]) if len(sys.argv) == 4 else None
+    if len(sys.argv) != 4:
+        sys.exit("usage: make.py Inter.ttf AtkinsonHyperlegibleMono.ttf JetBrainsMono.ttf")
+    paths = dict(zip(("inter", "mono", "cyrillic"), map(Path, sys.argv[1:])))
     for language, letters in LANGUAGES.items():
-        assert all(ord(c) in LATIN for c in letters), language
-    shared = ranges(set(LATIN) | {MISSING})
+        assert all(ord(c) in TEXT for c in letters), language
+    shared = ranges(set(TEXT) | {MISSING})
     write_latin(shared)
     total = 6 * len(shared)
     for name, face, size, weight, chars in FONTS:
-        own = shared if chars is LATIN else None
-        n, lacking, count = write(name, face, size, weight, chars, paths[face], own, OUT,
-                                  cyr_mono if name == "mono_13" else None)
+        own = shared if chars is TEXT else None
+        n, lacking, count = write(name, face, size, weight, chars, paths, own)
         total += n
         note = f", no glyph for {' '.join(f'{c:04X}' for c in lacking)}" if lacking else ""
         print(f"{name}: {count} glyphs, {n} bytes{note}")
     print(f"all fonts: {total} bytes")
-    n, _, count = write("hello", "inter", 52, 600, hello(), paths["inter"], None,
+    n, _, count = write("hello", "inter", 52, 600, hello(), paths, None,
                         ROOT / "components" / "ui" / "src")
     print(f"hello: {count} glyphs, {n} bytes")
 

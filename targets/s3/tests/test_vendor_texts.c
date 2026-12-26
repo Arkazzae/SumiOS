@@ -41,6 +41,8 @@ int main(void)
          "The router refused (17)", "That password does not work"},
         {"pl", "Złe hasło albo słaby sygnał", "Za słaby sygnał, podejdź bliżej", "Router jest zajęty (5)",
          "Router odmówił (17)", "To hasło nie pasuje"},
+        {"ru", "Неверный пароль или помехи", "Сигнал слаб, подойдите ближе", "Роутер занят (5)",
+         "Роутер отказал (17)", "Пароль не подходит"},
     };
     for (size_t i = 0; i < sizeof said / sizeof *said; i++) {
         const char *l = said[i].language;

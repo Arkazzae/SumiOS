@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../common/russian.h"
 #include "calendar.h"
 #include "sumios.h"
 #include "text.h"
@@ -434,11 +435,15 @@ static void short_date(const cal_t *c, int32_t day, char *out, size_t size)
                   say((text_t)(TEXT_SHORT_MONTH_1 + m - 1)));
 }
 
+/* An interval of 1 has a text of its own: in Russian the form for 1 also counts 21. */
 static void repeat_text(int freq, int interval, char *out, size_t size)
 {
+    static const text_t each[] = {TEXT_EACH_DAY, TEXT_EACH_WEEK, TEXT_EACH_MONTH, TEXT_EACH_YEAR};
     const char *l = os_language();
     *out = 0;
-    if (freq == DAILY)
+    if (freq != ONCE && interval == 1)
+        snprintf(out, size, "%s", say(each[freq - DAILY]));
+    else if (freq == DAILY)
         text_every_day(l, out, size, interval);
     else if (freq == WEEKLY)
         text_every_week(l, out, size, interval);
@@ -882,6 +887,16 @@ static void again(cal_t *c)
     c->pending = c->job.kind;
 }
 
+/* What the screen wants of the keyboard: letters, arrows, or both where a letter starts an
+ * event. */
+static void ask_letters(const cal_t *c)
+{
+    if (c->screen <= NEXT_VIEW)
+        list_typing();
+    else
+        os_typing(c->screen == ADD && c->focus == TYPING);
+}
+
 static void end_job(cal_t *c, bool ok)
 {
     job_t *j = &c->job;
@@ -901,7 +916,7 @@ static void end_job(cal_t *c, bool ok)
     c->selected = -1;
     if (j->kind != DELETE && c->parsed.day != NO_DAY)
         c->chosen = c->parsed.day;
-    os_typing(false);
+    ask_letters(c);
     c->full = true;
     read_own_again(c);
 }
@@ -1131,7 +1146,7 @@ static void start_line(cal_t *c, const char *start)
     c->editing = false;
     c->failed = OS_OK;
     c->full = true;
-    os_typing(true);
+    ask_letters(c);
     parse(c);
 }
 
@@ -1258,7 +1273,6 @@ static void save(cal_t *c)
     if (c->editing && !changes(c)) {
         c->screen = c->view;
         c->full = true;
-        os_typing(false);
         return;
     }
     request(c, c->editing ? CHANGE : NEW);
@@ -1472,14 +1486,12 @@ static void add_key(cal_t *c, const os_key_t *key)
     if (code == OS_KEY_ESC) {
         c->screen = c->editing && !c->check_edit ? DETAILS : c->view;
         c->full = true;
-        os_typing(false);
         return;
     }
     if (code == OS_KEY_ENTER)
         return save(c);
     if (code == OS_KEY_TAB && key->kind == OS_PRESS) {
         c->focus = (uint8_t)((c->focus + 1) % 3);
-        os_typing(c->focus == TYPING);
         c->full = true;
     } else if (c->focus == COLOURS_ROW && (code == OS_KEY_LEFT || code == OS_KEY_RIGHT)) {
         c->colour = (uint8_t)((c->colour + (code == OS_KEY_LEFT ? COLOURS - 1 : 1)) % COLOURS);
@@ -1535,6 +1547,7 @@ static void open(void *app, int64_t now)
         place.chosen > cal_day(4000, 1, 1))
         memset(&place, 0, sizeof place);
     c->view = c->screen = place.view;
+    ask_letters(c);
     c->chosen = place.version ? place.chosen : cal_day(2026, 1, 1);
     if (c->clock && (!place.version || place.today != c->today))
         c->chosen = c->today;
@@ -1628,15 +1641,16 @@ static bool key(void *app, const os_key_t *key, int64_t now)
         c->notice_away = true;
         c->full = true;
     }
-    if (c->screen == ADD) {
+    os_key_t meant = list_key_of(key);
+    bool used = true;
+    if (c->screen == ADD)
         add_key(c, key);
-        return true;
-    }
-    if (c->screen == DETAILS) {
+    else if (c->screen == DETAILS)
         details_key(c, key);
-        return true;
-    }
-    return view_key(c, key);
+    else
+        used = view_key(c, &meant);
+    ask_letters(c);
+    return used;
 }
 
 /* --- Drawing --- */
@@ -2117,7 +2131,7 @@ static void choices(gfx_surface_t *s, int y, bool yes)
 static void draw_details(cal_t *c, gfx_surface_t *s)
 {
     const cal_event_t *e = &c->opened;
-    char line[96], day[48];
+    char line[96], day[64];
     gfx_clear(s, ink(white).value);
     round_rect(s, 12, 14, 11, 11, 3, palette[e->colour]);
     int y = wrap(s, c->title, 25) + 21;
@@ -2252,11 +2266,13 @@ static void draw_bottom(cal_t *c, gfx_surface_t *s)
             circle(s, x, 115, 7.5f, palette[i]);
         }
     }
+    int w = width_of(say(TEXT_SAVE), OS_FONT_14_BOLD) + 6;
+    w = w < 70 ? 70 : w;
     if (c->focus == SAVE_BUTTON)
-        ring(s, 158, 101, 70, 27);
-    round_rect(s, 158, 101, 70, 27, 9, colour);
-    text(s, 193, 119, say(c->saving ? TEXT_SAVING : TEXT_SAVE), OS_FONT_14_BOLD,
-         colour == line_grey ? grey : ink_on(c->colour), GFX_CENTER, 66);
+        ring(s, 228 - w, 101, w, 27);
+    round_rect(s, 228 - (float)w, 101, (float)w, 27, 9, colour);
+    text(s, 228 - w / 2, 119, say(c->saving ? TEXT_SAVING : TEXT_SAVE), OS_FONT_14_BOLD,
+         colour == line_grey ? grey : ink_on(c->colour), GFX_CENTER, w - 4);
 }
 
 static void draw_add(cal_t *c, gfx_surface_t *s)

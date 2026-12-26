@@ -2,6 +2,16 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
+## 0.1.0-alpha.9 (not released yet)
+
+SumiOS speaks Russian.
+
+### Added
+
+- Russian in the system, the apps and the USB Portal: Settings → Language.
+- A second keyboard layout for it, ЙЦУКЕН. `Alt` + `Shift` changes between the two, and `Fn` with the key in the top left corner types ё. Shortcuts stay where they were.
+- Search, Files, Calendar, Weather and Terminal understand Cyrillic: small and capital letters are the same, and so are е and ё.
+
 ## 0.1.0-alpha.8 (2026-12-25)
 
 The Store is on the Cardputer. To come from alpha.7 with your settings, put the update file on the card.

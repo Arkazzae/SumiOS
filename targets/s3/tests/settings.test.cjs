@@ -21,11 +21,14 @@ const words = {
   pl: { hosts: 'Łączy się z api.example.com oraz z serwerem, który podasz.', secret: 'Hasła i tokeny trafią tylko do serwera, który podasz.', there: 'Łączy się z a.example.com.',
     changed: ['Ta aplikacja się zmieniła. Sprawdź ją i zgódź się ponownie.', /^Nowe serwery: very-long-name.*:8443\.$/, 'Już nieużywane: api.example.com.', 'Nowe pola: region.', /^Usuwane pola: .*, all\.$/, 'Zmienił się sposób logowania.'],
     clear: 'Usuń z urządzenia: Klucz API', city: 'Tokio' },
+  ru: { hosts: 'Подключается к api.example.com и к серверу, который вы укажете.', secret: 'Пароли и токены отправляются только на сервер, который вы укажете.', there: 'Подключается к a.example.com.',
+    changed: ['Это приложение изменилось. Проверьте его и дайте разрешение снова.', /^Новые серверы: very-long-name.*:8443\.$/, 'Больше не используются: api.example.com.', 'Новые поля: region.', /^Удаляемые поля: .*, all\.$/, 'Изменился способ входа.'],
+    clear: 'Удалить с устройства: Ключ API', city: 'Токио' },
 }
 
 async function test(browser, language, width, pictures) {
-  const { PL, EN } = await import('../../../components/portal/web/i18n.js')
-  const t = language === 'pl' ? PL : EN, w = words[language]
+  const { TEXTS } = await import('../../../components/portal/text/load.mjs')
+  const t = TEXTS[language], w = words[language]
   const proxy = spawn(process.env.PYTHON || 'python3', ['-BS', join(__dirname, 'net_proxy.py'), join(root, 'build/host/net_bridge'), language],
     { stdio: ['ignore', 'pipe', 'inherit'] })
   try {
@@ -320,7 +323,7 @@ async function test(browser, language, width, pictures) {
 async function main() {
   const browser = await playwright[engine].launch({ executablePath: engine === 'chromium' ? process.env.CHROME_BIN : undefined })
   try {
-    for (const language of ['en', 'pl']) for (const width of [360, 1280]) await test(browser, language, width, process.argv[2])
+    for (const language of ['en', 'pl', 'ru']) for (const width of [360, 1280]) await test(browser, language, width, process.argv[2])
   } finally {
     await browser.close()
   }

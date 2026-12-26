@@ -50,9 +50,9 @@ bool s3_account_key(desktop_t *d, const os_key_t *event)
     return true;
 }
 
-bool s3_account_typing(void)
+unsigned s3_account_typing(void)
 {
-    return false;
+    return 0;
 }
 
 int s3_account_over(desktop_t *d, const os_key_t *event)

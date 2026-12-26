@@ -1,6 +1,6 @@
 {
-  "weak_signal": "Слабый сигнал, подойдите ближе",
-  "wrong_or_weak": "Неверный пароль или слабый сигнал",
+  "weak_signal": "Сигнал слаб, подойдите ближе",
+  "wrong_or_weak": "Неверный пароль или помехи",
   "router_busy": "Роутер занят ({{code, number}})",
-  "router_refused": "Роутер отклонил ({{code, number}})"
+  "router_refused": "Роутер отказал ({{code, number}})"
 }

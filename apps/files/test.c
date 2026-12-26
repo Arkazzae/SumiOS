@@ -440,7 +440,7 @@ static void deletion_labels(void)
             CHECK(gfx_text_width(os_font(OS_FONT_14), line, strlen(line), 0) <= GFX_W - 24);
             for (size_t j = 0; j < sizeof reasons / sizeof reasons[0]; j++) {
                 text_interrupted(lang, line, sizeof line, text_in(lang, reasons[j]), counts[i]);
-                CHECK(strlen(line) < 48 && strstr(line, counts[i]));
+                CHECK(strlen(line) < 72 && strstr(line, counts[i]));
                 int width = gfx_text_width(os_font(OS_FONT_12_BOLD), line, strlen(line), 0);
                 CHECK(width <= GFX_W - 24);
             }
@@ -614,6 +614,130 @@ static void edit_file(const char *folder, const char *name)
 static void ctrl(char c)
 {
     stage_press((unsigned)c, OS_CTRL);
+}
+
+/* The keys of the Russian layout. */
+static files_t *opened;
+
+static void open_looked_at(void *app, int64_t now)
+{
+    opened = app;
+    open(app, now);
+}
+
+static const os_app_t app_looked_at = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
+                                       draw};
+
+static void type_cyrillic(const char *text)
+{
+    const char *end = text + strlen(text);
+    for (uint32_t c; (c = gfx_utf8(&text, end));)
+        stage_press(c, 0);
+}
+
+/* Names in Cyrillic: their order, typing and deleting them, and looking for them. */
+static void cyrillic(void)
+{
+    static const char *const order[] = {"file.txt", "абрикос.txt", "Борщ.txt", "еда.txt",
+                                        "Ёж.txt",   "Жук.txt",     "яблоко.txt"};
+    enum { NAMES = sizeof order / sizeof *order };
+    static const uint8_t made[NAMES] = {6, 4, 2, 5, 0, 3, 1};
+    char path[64];
+    for (int i = 0; i < NAMES; i++) {
+        snprintf(path, sizeof path, "/Ru/%s", order[made[i]]);
+        stage_file(path, "Привет, ёжик");
+    }
+    stage_language("ru");
+    stage_forget();
+    stage_open(&app_looked_at);
+    stage_wait(100);
+    stage_type("ru\n");
+    stage_wait(1100);
+    /* Each file gets a letter at its place in the list. */
+    for (int i = 0; i < NAMES; i++) {
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(300);
+        CHECK(stage_typing());
+        snprintf(path, sizeof path, "%d", i);
+        stage_type(path);
+        ctrl('s');
+        stage_wait(300);
+        stage_press(OS_KEY_ESC, 0);
+        stage_wait(1100);
+        snprintf(path, sizeof path, "/Ru/%s", order[i]);
+        CHECK_EQ(stage_file_text(path)[0], '0' + i);
+        stage_press(OS_KEY_DOWN, 0);
+    }
+    /* Typed letters go to a name whatever its case, and ё is е. */
+    type_cyrillic("ЕЖ");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    /* Backspace takes a whole letter, and the search does not look at the case. */
+    ctrl('f');
+    type_cyrillic("ЕЖИ");
+    stage_press(OS_KEY_ESC, 0);
+    type_cyrillic("Йцы");
+    stage_press(OS_KEY_BACKSPACE, 0);
+    ctrl('s');
+    stage_wait(300);
+    CHECK(!strcmp(stage_file_text("/Ru/Ёж.txt"), "4Привет, Йцёжик"));
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(1100);
+    stage_press(OS_KEY_DOWN, 0); /* From Ёж to Жук. */
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    keys(OS_KEY_BACKSPACE, 6);
+    type_cyrillic("ище");
+    stage_press(OS_KEY_LEFT, 0);
+    type_cyrillic("Щ");
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(exists("/Ru/ЖищЩе") && !exists("/Ru/Жук.txt"));
+
+    /* In the list both layouts have letters and the four arrows. */
+    const files_t *f = opened;
+    stage_wait(1100);
+    CHECK(stage_typing());
+    keys(0x436, 9); /* ж is Up. */
+    CHECK_EQ(f->selected, 0);
+    stage_press(0x44e, 0); /* ю is Down. */
+    CHECK_EQ(f->selected, 1);
+    stage_press(0x42e, OS_SHIFT);
+    CHECK_EQ(f->selected, 2);
+    stage_press('.', OS_CYRILLIC); /* The key of Right. */
+    stage_wait(300);
+    CHECK_EQ(f->screen, EDIT);
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(1100);
+    stage_press(0x431, 0); /* б is Left, */
+    CHECK(!strcmp(f->path, "/"));
+    stage_wait(1100);
+    type_cyrillic("ru");
+    stage_press('/', 0);
+    CHECK(!strcmp(f->path, "/Ru"));
+    stage_wait(1100);
+    keys(';', 9);
+    stage_press('.', 0); /* Down in Latin. */
+    CHECK_EQ(f->selected, 1);
+    type_cyrillic("аб"); /* and a letter in the middle of a name. */
+    CHECK_EQ(f->selected, 1);
+    CHECK(!strcmp(f->path, "/Ru"));
+    stage_press(0x44e, 0); /* No name goes on with it: Down. */
+    CHECK_EQ(f->selected, 2);
+    stage_press(OS_KEY_BACKSPACE, 0); /* A question takes plain arrows. */
+    CHECK_EQ(f->screen, ASK);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_typing());
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    stage_close();
+    stage_language("pl");
+    stage_open(&app_files);
+    stage_wait(300);
+    CHECK(!stage_typing());
+    stage_close();
+    stage_language("en");
 }
 
 static const char trip_en[] =
@@ -1534,6 +1658,7 @@ int main(void)
     card();
     crowds();
     no_card();
+    cyrillic();
     editor_pictures();
     editor_bytes();
     editor_failures();

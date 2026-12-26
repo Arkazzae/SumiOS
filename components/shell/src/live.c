@@ -348,12 +348,16 @@ static bool same(const shell_shown_t *a, const shell_shown_t *b)
            a->ring == b->ring;
 }
 
-/* The letter in small, as the font of the time in words has it: ASCII, Latin-1 and Latin
- * Extended-A. */
+/* The letter in small, as the font of the time in words has it: ASCII, Latin-1, Latin
+ * Extended-A and Cyrillic. */
 static uint32_t lower(uint32_t c)
 {
     if ((c >= 'A' && c <= 'Z') || (c >= 0xc0 && c <= 0xde && c != 0xd7))
         return c + 32;
+    if (c >= 0x400 && c <= 0x42f)
+        return c + (c < 0x410 ? 80 : 32);
+    if (c == 0x490)
+        return 0x491;
     if (c == 0x130 || c == 0x178)
         return c == 0x130 ? 'i' : 0xff;
     bool odd = (c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17e); /* Capitals are odd. */

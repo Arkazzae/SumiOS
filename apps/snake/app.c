@@ -202,7 +202,7 @@ static void words(gfx_surface_t *s, const snake_t *a)
         text(s, GFX_W / 2, 106, text_in(os_language(), TEXT_RESUME), OS_FONT_12, GFX_CENTER, DIM);
         return;
     }
-    char line[16];
+    char line[32];
     snprintf(line, sizeof line, "%d", g->score);
     gfx_number_style_t big = {GFX_FX(44), GFX_CENTER, true, ink(LIGHT)};
     gfx_number(s, GFX_FX(GFX_W / 2), GFX_FX(82), line, &big);

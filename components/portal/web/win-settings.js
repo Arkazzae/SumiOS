@@ -3,7 +3,7 @@ import { accountApps } from './device-app.js'
 import { iconOf } from './extensions.js'
 import { device, onStatus, refresh } from './device.js'
 import { h, icon } from './dom.js'
-import { errorText, fold, t } from './i18n.js'
+import { LANGUAGES, errorText, fold, t } from './i18n.js'
 import { makeDev } from './win-dev.js'
 import { hint as shortcutHint, moveInList, sections, shortcutRows } from './shortcuts.js'
 import { makeShortcutSettings } from './shortcut-settings.js'
@@ -37,7 +37,7 @@ export function makeSettings(body, ctx, first) {
   const group = (...rows) => h('div', { class: 'pref-group' }, rows)
   const limit = hint('prefsLimit')
   const lang = input('language', {}, 'select')
-  lang.append(h('option', { value: 'pl', text: 'Polski' }), h('option', { value: 'en', text: 'English' }), h('option', { value: 'ru', text: 'Русский' }))
+  lang.append(...Object.entries(LANGUAGES).map(([value, { name }]) => h('option', { value, text: name })))
   const wifi = h('span'), vpn = h('span')
   const panels = [
     h('div', {}, group(
@@ -46,7 +46,7 @@ export function makeSettings(body, ctx, first) {
     group(
       row(t('prefsFace'), select('face', t('prefsFaces'))),
       row(t('prefsIcons'), select('icon_style', t('prefsStyles'))),
-      row(t('prefsOff'), select('screen_off', ['30 s', '1 min', '2 min', '5 min', t('prefsNever')])),
+      row(t('prefsOff'), select('screen_off', [...t('prefsTimes'), t('prefsNever')])),
       row('Always On', toggle('always_on'))), limit),
     h('div', {}, group(
       row(t('prefs24'), toggle('clock_24')),

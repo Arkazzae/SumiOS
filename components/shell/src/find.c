@@ -12,28 +12,34 @@ static const uint16_t polish[16] = {0x104, 0x105, 0x106, 0x107, 0x118, 0x119, 0x
                                     0x143, 0x144, 0x15a, 0x15b, 0x179, 0x17a, 0x17b, 0x17c};
 static const char plain[] = "aacceellnnsszzzz";
 
-/* Anything else outside ASCII/Latin/Cyrillic becomes DEL, which nobody types. */
-static uint16_t fold(uint32_t c)
+/* Cyrillic takes the codes after DEL, so that it sorts after Latin: а to я from here on, then the
+ * letters of other languages. */
+enum { CYRILLIC = 128, CYRILLIC_MORE = CYRILLIC + 32 };
+
+/* Anything else outside ASCII becomes DEL, which nobody types. */
+static unsigned char fold(uint32_t c)
 {
     if (c >= 'A' && c <= 'Z')
-        return (uint16_t)(c + 'a' - 'A');
+        return (unsigned char)(c + 'a' - 'A');
     if (c < 128)
-        return (uint16_t)c;
+        return (unsigned char)c;
+    if (c == 0x401 || c == 0x451)
+        return CYRILLIC + 5; /* ё as е */
+    if (c >= 0x410 && c <= 0x44f)
+        return (unsigned char)(CYRILLIC + (c - 0x410) % 32);
+    if (c >= 0x400 && c <= 0x45f)
+        return (unsigned char)(CYRILLIC_MORE + c % 16);
+    if (c == 0x490 || c == 0x491) /* ґ */
+        return CYRILLIC_MORE + 16;
     if (c >= 0xc0 && c <= 0xff)
-        return (uint8_t)latin1[c - 0xc0];
+        return (unsigned char)latin1[c - 0xc0];
     for (int i = 0; i < 16; i++)
         if (polish[i] == c)
-            return (uint8_t)plain[i];
-    if (c == 0x401 || c == 0x451)
-        return 0x435; /* Ё and ё compare as е */
-    if (c >= 0x410 && c <= 0x42f)
-        return (uint16_t)(c + 0x20);
-    if (c >= 0x430 && c <= 0x44f)
-        return (uint16_t)c;
+            return (unsigned char)plain[i];
     return 127;
 }
 
-static size_t folded(const char *name, uint16_t *out)
+static size_t folded(const char *name, unsigned char *out)
 {
     const char *end = name + strlen(name);
     size_t n = 0;
@@ -42,22 +48,18 @@ static size_t folded(const char *name, uint16_t *out)
     return n;
 }
 
-static int letter(uint16_t c)
+static int letter(unsigned char c)
 {
-    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c >= 0x400 && c != 0xffff) ||
-           c == 127;
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c >= 127;
 }
 
 int find_match(const char *name, const char *typed)
 {
-    uint16_t f[FIND_NAME_MAX], t[FIND_NAME_MAX];
+    unsigned char f[FIND_NAME_MAX], t[FIND_NAME_MAX];
     size_t n = folded(name, f), len = folded(typed, t);
     int found = -1;
     for (size_t i = 0; len && i + len <= n; i++) {
-        size_t k = 0;
-        while (k < len && f[i + k] == t[k])
-            k++;
-        if (k != len)
+        if (memcmp(f + i, t, len))
             continue;
         if (i == 0 || !letter(f[i - 1]))
             return 0;
@@ -68,14 +70,9 @@ int find_match(const char *name, const char *typed)
 
 bool find_starts(const char *name, const char *typed)
 {
-    uint16_t f[FIND_NAME_MAX], t[FIND_NAME_MAX];
+    unsigned char f[FIND_NAME_MAX], t[FIND_NAME_MAX];
     size_t n = folded(name, f), len = folded(typed, t);
-    if (len > n)
-        return false;
-    for (size_t i = 0; i < len; i++)
-        if (f[i] != t[i])
-            return false;
-    return true;
+    return len <= n && !memcmp(f, t, len);
 }
 
 int find_order(const char *a, const char *b)
@@ -97,7 +94,7 @@ static int least(int a, int b)
 int find_distance(const char *name, const char *typed)
 {
     /* Rows for the typed text, columns for the name. Three rows are kept for the swaps. */
-    uint16_t f[FIND_NAME_MAX], t[FIND_NAME_MAX];
+    unsigned char f[FIND_NAME_MAX], t[FIND_NAME_MAX];
     size_t n = folded(name, f), len = folded(typed, t);
     unsigned char d[3][FIND_NAME_MAX + 1];
     for (size_t j = 0; j <= n; j++)
