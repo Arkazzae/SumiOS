@@ -19,7 +19,7 @@ const probe = (version, crash = false) => `#include "sumios.h"
 #include "text.h"
 
 typedef struct {
-    int count, repeats;
+    int count, repeats, typed;
 } probe_t;
 
 static void open(void *app, int64_t now)
@@ -41,6 +41,16 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     (void)now;
     if (k->kind == OS_PRESS && k->code == 'k')
         p->count++;
+    if (k->kind == OS_PRESS && k->code == OS_KEY_TAB)
+        os_typing(true);
+    if (k->code == 0x439 && (k->held & OS_CYRILLIC))
+        p->typed |= k->kind == OS_RELEASE ? 2 : 1;
+    if (k->kind == OS_PRESS && k->code == '.' && (k->held & OS_CYRILLIC))
+        p->typed |= 4;
+    if (k->kind == OS_PRESS && k->code == 'q' && k->held == OS_CTRL)
+        p->typed |= 8;
+    if (k->kind == OS_PRESS && k->code == 0x401 && (k->held & OS_CYRILLIC))
+        p->typed |= 16;
     if (k->kind == OS_REPEAT && k->code == 'r')
         p->repeats++;
     if (k->kind == OS_PRESS && k->code == 'f') {
@@ -70,7 +80,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     probe_t *p = app;
     bool polish = text_in(os_language(), TEXT_HELLO)[0] == 'C';
-    gfx_clear(s, (uint16_t)(${version} * 0x1000 + polish * 0x100 + p->repeats * 0x10 + p->count));
+    gfx_clear(s, (uint16_t)(${version} * 0x1000 + polish * 0x100 + p->repeats * 0x10 + p->count + p->typed));
     return now;
 }
 
@@ -132,6 +142,7 @@ test('an app made here, from its first picture to the end', async t => {
   mkdirSync(join(folder, 'text'), { recursive: true })
   writeFileSync(join(folder, 'text/en.json'), '{"language": "English", "hello": "Hello"}')
   writeFileSync(join(folder, 'text/pl.json'), '{"language": "Polski", "hello": "Cześć"}')
+  writeFileSync(join(folder, 'text/ru.json'), '{"language": "Русский", "hello": "Привет"}')
   writeFileSync(join(folder, 'app.c'), probe(1))
   rmSync(out, { recursive: true, force: true })
   // What the owner of the folder put there, which the simulator must leave alone.
@@ -205,10 +216,30 @@ test('an app made here, from its first picture to the end', async t => {
     })
 
     await t.test('the language comes from the page and restarts the app', async () => {
-      assert.deepEqual(s.state.languages, ['en', 'pl'])
+      assert.deepEqual(s.state.languages, ['en', 'pl', 'ru'])
       await s.send('language pl')
       await s.until(() => s.pixel() === 0x1101, 'Polish')
       assert.equal(await s.send('language de'), 400)
+      await s.send('language en')
+      await s.until(() => s.pixel() === 0x1001, 'English')
+    })
+
+    await t.test('the Russian layout follows the device, including shortcuts and releases', async () => {
+      await s.send('language ru')
+      await s.send('layout') // No text field yet.
+      await s.press(9)
+      await s.until(() => s.state.typing, 'text field')
+      assert.equal(s.state.cyrillic, false)
+      await s.send('layout')
+      await s.until(() => s.state.cyrillic, 'Cyrillic')
+      for (const key of ['54 0', '15 2', '0 1']) { // . on slash, Ctrl+Q, Ё
+        await s.send('board ' + key + ' 0')
+        await s.send('board ' + key + ' 2')
+      }
+      await s.send('board 15 0 0') // Й on Q, released after switching back.
+      await s.send('layout')
+      await s.send('board 15 0 2')
+      await s.until(() => !s.state.cyrillic && s.pixel() === 0x1020, 'all five events')
       await s.send('language en')
       await s.until(() => s.pixel() === 0x1001, 'English')
     })

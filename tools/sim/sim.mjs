@@ -16,7 +16,8 @@ const out = resolve('build/sim', name), lib = resolve('build/sim/lib')
 const cc = process.env.CC || 'cc', python = process.env.PYTHON || 'python3'
 const FILE_MAX = 64 << 20
 
-const include = ['components/gfx/include', 'components/player/include', 'sdk/include', 'tools']
+const include = ['components/gfx/include', 'components/player/include', 'components/system/include',
+  'components/board/include', 'sdk/include', 'tools']
   .map(i => '-I' + join(root, i))
 const san = ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
 const warn = ['-Wall', '-Wextra', '-Wshadow', '-Wstrict-prototypes', '-Wmissing-prototypes', '-Wpointer-arith']
@@ -84,10 +85,11 @@ async function cities(headers) {
 // The system's part is built once and again only when a source is newer than its object.
 async function library() {
   const headers = Math.max(newest(['components/gfx', 'components/player', 'sdk/include', 'tools/stage',
-    'tools/common']), statSync(join(root, 'targets/s3/svc/rules.h')).mtimeMs)
+    'tools/common', 'components/system/include', 'components/board/include']), statSync(join(root, 'targets/s3/svc/rules.h')).mtimeMs)
   const all = ['components/gfx/src', 'components/gfx/assets', 'components/player/src',
     'tools/common', 'tools/stage'].flatMap(sources)
-    .filter(c => !c.endsWith('/cities.c')).concat(join(root, 'targets/s3/svc/rules.c'))
+    .filter(c => !c.endsWith('/cities.c')).concat(join(root, 'targets/s3/svc/rules.c'),
+      join(root, 'components/system/src/keymap.c'))
   mkdirSync(lib, { recursive: true })
   return Promise.all([cities(headers), ...all.map(async c => {
     const o = join(lib, c.slice(root.length + 1).replaceAll('/', '_').replace(/\.c$/, '.o'))
@@ -233,7 +235,7 @@ async function rebuild() {
 // --- The page ---
 
 const localhost = port => [`localhost:${port}`, `127.0.0.1:${port}`]
-const commands = /^(key \d{1,5} \d{1,2} [02]|step|g0|open|speed (0|25|100)|(card|full|clock|sensor) [01]|tilt -?\d{1,4} -?\d{1,4} -?\d{1,4}|language [a-z]{2})$/
+const commands = /^((key|board) \d{1,5} \d{1,2} [02]|layout|step|g0|open|speed (0|25|100)|(card|full|clock|sensor) [01]|tilt -?\d{1,4} -?\d{1,4} -?\d{1,4}|language [a-z]{2})$/
 
 function command(line) {
   if (!commands.test(line)) return false

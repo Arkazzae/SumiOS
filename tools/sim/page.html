@@ -65,6 +65,7 @@
       <h2>Device</h2>
       <button id="g0">G0</button> <span class="note">F1 on the screen</span>
       <label id="language-label" hidden>Language <select id="language"></select></label>
+      <button id="layout" hidden></button>
       <label><input type="checkbox" id="sound"> Sound</label>
       <p class="note">Tilt: drag the dot, double click to lie flat.</p>
       <div id="pad" tabindex="0" aria-label="Tilt, arrows move it"><div id="dot"></div></div>
@@ -182,6 +183,8 @@ function render() {
   if ($('language').length !== languages.length)
     $('language').replaceChildren(...languages.map(l => new Option(l, l)))
   $('language').value = set.language
+  $('layout').hidden = set.language !== 'ru' || !s.open || !s.typing
+  $('layout').textContent = (s.cyrillic ? 'РУС' : 'LAT') + ' · Alt + Shift'
 
   $('memory').textContent = !s.memory ? '-'
     : `${s.memory < 1024 ? s.memory + ' bytes' : (s.memory / 1024).toFixed(1) + ' KB'} of ${
@@ -231,32 +234,53 @@ const named = { ArrowUp: 0xF700, ArrowDown: 0xF701, ArrowLeft: 0xF702, ArrowRigh
 // Alt and a letter, as on the device, whatever the keyboard layout of the computer.
 const polish = { KeyA: 'ą', KeyC: 'ć', KeyE: 'ę', KeyL: 'ł', KeyN: 'ń', KeyO: 'ó', KeyS: 'ś', KeyX: 'ź', KeyZ: 'ż' }
 const down = new Map() // What each key of the computer sent when it went down.
+// The same four rows as the Cardputer. A space in the table has its own handler.
+const letters = s => [...s].map(c => 'Key' + c)
+const board = [
+  'Backquote', ...[...'1234567890'].map(n => 'Digit' + n), 'Minus', 'Equal', '',
+  '', ...letters('QWERTYUIOP'), 'BracketLeft', 'BracketRight', 'Backslash',
+  '', '', ...letters('ASDFGHJKL'), 'Semicolon', 'Quote', '',
+  '', '', '', ...letters('ZXCVBNM'), 'Comma', 'Period', 'Slash', 'Space',
+]
+let chord = false
+$('layout').onclick = () => { send('layout'); screen.focus() }
 
 screen.addEventListener('keydown', e => {
+  if (!e.repeat) chord = (e.key === 'Alt' || e.key === 'Shift') && e.altKey && e.shiftKey &&
+    !e.ctrlKey && !e.metaKey && !$('layout').hidden
+  if (chord) return e.preventDefault()
   if (e.key === 'F1' || e.key === 'F2') {
     e.preventDefault()
     return e.key === 'F1' ? send('g0') : $('pause').focus()
   }
   if (e.metaKey) return
   const accent = e.altKey && polish[e.code]
-  const code = accent ? (e.shiftKey ? accent.toUpperCase() : accent).codePointAt(0)
+  const pos = state.settings.language === 'ru' && e.code ? board.indexOf(e.code) : -1
+  const code = pos >= 0 ? pos : accent ? (e.shiftKey ? accent.toUpperCase() : accent).codePointAt(0)
     : named[e.key] ?? ([...e.key].length === 1 ? e.key.codePointAt(0) : 0)
-  if (!code || code > 0xffff) return
+  if ((!code && pos < 0) || code > 0xffff) return
   e.preventDefault()
   if (!audio && !chosen) sound(true)
   if (e.repeat || down.has(e.code)) return // The simulator repeats keys like the device.
-  const held = accent ? 4 | e.shiftKey : e.shiftKey | e.ctrlKey << 1 | e.altKey << 2
-  down.set(e.code, [code, held])
-  send(`key ${code} ${held} 0`)
+  const held = e.shiftKey | e.ctrlKey << 1 | e.altKey << 2
+  const key = pos >= 0 ? `board ${pos} ${held | e.getModifierState('CapsLock') << 5}`
+    : `key ${code} ${accent ? 4 | e.shiftKey : held}`
+  down.set(e.code, key)
+  send(key + ' 0')
 })
 screen.addEventListener('keyup', e => {
+  if (chord && (e.key === 'Alt' || e.key === 'Shift')) {
+    chord = false
+    send('layout')
+  }
   const key = down.get(e.code)
-  if (key) send(`key ${key[0]} ${key[1]} 2`)
+  if (key) send(key + ' 2')
   down.delete(e.code)
 })
 // Keys that are down when the screen loses the focus would never come up.
 screen.addEventListener('blur', () => {
-  for (const [code, held] of down.values()) send(`key ${code} ${held} 2`)
+  chord = false
+  for (const key of down.values()) send(key + ' 2')
   down.clear()
   focused = false
   render()

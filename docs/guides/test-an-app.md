@@ -11,6 +11,7 @@
 | A missing or full card, an unset clock, a dead sensor | The boxes under **Problems** |
 | The device leaning | Drag the dot under **Tilt** |
 | The app opening again | Esc or F1, then **Open again** |
+| The Russian keyboard | Choose **ru** and open a text field. Press Alt + Shift or click **LAT** to switch. Backquote types ё. |
 
 A mistake with memory stops the app, and the page shows the file and the line. The speed is the computer's, so the simulator does not tell whether the device is fast enough.
 

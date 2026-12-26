@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include "stage/stage.h"
+#include "system/keymap.h"
 
 #include "../../sdk/large.h"
 
@@ -313,7 +314,7 @@ static void describe(char *to)
 static int speed = 100; /* Percent of real time. */
 static int64_t at, next = OS_NEVER;
 static unsigned sent, changes;
-static bool typing, open_sent, full;
+static bool typing, open_sent, full, cyrillic;
 static char card_sent[3072];
 
 static struct {
@@ -345,6 +346,9 @@ static void open_app(void)
     repeating = 0;
     stage_id(APP_ID);
     stage_open(&APP);
+    if (!strcmp(APP_ID, "passwords"))
+        cyrillic = false;
+    event(cyrillic ? "{\"cyrillic\":true}" : "{\"cyrillic\":false}");
     sent = 0;
 }
 
@@ -358,6 +362,10 @@ static unsigned meaning(unsigned code)
     return k && !stage_typing() ? arrows[k - keys] : code;
 }
 
+/* A physical key has its own identity, even when it types the same character
+ * as another key after a change of layout. */
+enum { BOARD = 65536, CAPS = 32 };
+
 static void key(unsigned code, unsigned held, unsigned kind)
 {
     int i = 0;
@@ -366,8 +374,24 @@ static void key(unsigned code, unsigned held, unsigned kind)
     if (i == DOWN_MAX || !code)
         return;
     if (kind == OS_PRESS) {
+        unsigned to;
+        if (code >= BOARD) {
+            unsigned pos = code - BOARD;
+            keymap_t map = {.typing = stage_typing(), .caps = held & CAPS,
+                            .held = held & (OS_SHIFT | OS_CTRL | OS_ALT),
+                            .cyrillic = cyrillic && stage_typing()};
+            if (!pos) /* Backquote is Fn + the top left key. Esc has a key of its own. */
+                map.held |= OS_FN;
+            os_key_t k;
+            if (!keymap_event(&map, (key_event_t){pos, true}, stage_now(), &k))
+                return;
+            to = k.code;
+            held = k.held;
+        } else {
+            to = meaning(code);
+        }
         down[i].from = code;
-        down[i].to = meaning(code);
+        down[i].to = to;
         down[i].held = held;
         repeating = i + 1;
         repeat_at = stage_now() + REPEAT_AFTER;
@@ -428,6 +452,14 @@ static void command(const char *line)
     if (sscanf(line, "key %u %u %u", &a, &b, &c) == 3 && a <= 0xFFFF && b < 32 &&
         (c == OS_PRESS || c == OS_RELEASE))
         key(a, b, c);
+    else if (sscanf(line, "board %u %u %u", &a, &b, &c) == 3 && a < KEY_COUNT && b < 64 &&
+             (c == OS_PRESS || c == OS_RELEASE))
+        key(BOARD + a, b, c);
+    else if (!strcmp(line, "layout") && stage_is_open() && stage_typing() &&
+             !strcmp(os_language(), "ru")) {
+        cyrillic = !cyrillic;
+        event(cyrillic ? "{\"cyrillic\":true}" : "{\"cyrillic\":false}");
+    }
     else if (sscanf(line, "speed %u", &a) == 1 && a <= 100)
         speed = (int)a;
     else if (!strcmp(line, "step")) {
@@ -452,6 +484,7 @@ static void command(const char *line)
         bool was_open = stage_is_open();
         stage_close();
         stage_language(name);
+        cyrillic = false;
         if (was_open)
             open_app();
     } else if (sscanf(line, "file %u %n", &a, &n) == 1 && strlen(line + n) <= OS_PATH_MAX) {
