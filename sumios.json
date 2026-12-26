@@ -729,16 +729,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.1",
           "api": 4,
           "needs": 141,
-          "size": 2872,
-          "sha256": "6b7e23f4d1ce3d3c0bc3462c712c9b77a931f690bcb07b60d3319a9d75f9cad5",
-          "file": "store/pedometer/1.0.0.app",
+          "size": 3096,
+          "sha256": "deb70e29210b23af4d9acd0faf403de5548f57d518c38ff17c081adbb44385b3",
+          "file": "store/pedometer/1.0.1.app",
           "icon": [
             "QTaiwhhdQkJtLnJpgWmdQTixgmisbcvCa+FV5D7kOLFBk3jCfi6hGtYH01GBxn5Bk4aCw428rsKzwpu2jbCThgA="
           ],
-          "sources": "853d26610d89f9e0b75e126f0026c9ab7356336ba63a3849822a283eb3e6bc54"
+          "sources": "b8277e63100bc713962b7a7d05cd3aacf98dd1e25307c8b1e6cf1df2cd7c9c37"
         }
       ]
     },

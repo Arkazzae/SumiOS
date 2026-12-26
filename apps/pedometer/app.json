@@ -5,7 +5,7 @@
     "pl": "Krokomierz",
     "ru": "Шагомер"
   },
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "Count steps and estimate distance, optionally in the background",
   "icon": "icon.svg"
 }

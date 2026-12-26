@@ -86,7 +86,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `paint` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `paint` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `passwords` | 1.1.1 | 4 | 0.1.0-alpha.7 |
-| `pedometer` | 1.0.0 | 4 | 0.1.0-alpha.7 |
+| `pedometer` | 1.0.1 | 4 | 0.1.0-alpha.7 |
 | `qr` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `qr` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `radio` | 1.3.0 | 4 | 0.1.0-alpha.7 |
