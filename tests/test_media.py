@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import map as maps
 import video
 import wiki
 
@@ -18,6 +19,49 @@ class Media(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+
+    def test_osm(self):
+        path = self.root / "street.osm"
+        path.write_text("""<osm>
+            <bounds minlat="-1" maxlat="-0.99" minlon="-2" maxlon="-1.99"/>
+            <node id="1" lat="-0.999" lon="-1.998"/>
+            <node id="2" lat="-0.992" lon="-1.991"/>
+            <way id="10"><nd ref="1"/><nd ref="2"/>
+              <tag k="highway" v="primary"/><tag k="name" v="Łąkowa"/></way>
+            <way id="11"><nd ref="1"/><nd ref="3"/><nd ref="2"/></way>
+        </osm>""", encoding="utf-8")
+        bounds, features = maps.read(path, None)
+        self.assertEqual(bounds, (-1, -2, -.99, -1.99))
+        self.assertEqual(len(features), 1)
+        self.assertEqual(features[0][0]["name"], "Łąkowa")
+        self.assertEqual(maps.dimensions(bounds, 257), (257, 257))
+        for lat, lon, km in [(85, 0, 1), (40, 180, 1), (20, 10, 0), (0, 0, 5)]:
+            with self.assertRaises(ValueError):
+                maps.square(lat, lon, km)
+        for xml in ["<osm/>", "<osm><remark>timeout</remark></osm>", "<!DOCTYPE osm><osm/>"]:
+            path.write_text(xml)
+            with self.assertRaises(ValueError):
+                maps.read(path, None)
+
+    @unittest.skipUnless(maps.Image, "Pillow needed")
+    def test_map_bmp(self):
+        path = self.root / "map.bmp"
+        bounds = maps.square(50, 20, 2)
+        south, west, north, east = bounds
+        street = ({"highway": "primary"}, [(west, south), (east, north)])
+        maps.build(path, bounds, [street], 257)
+        data = path.read_bytes()
+        self.assertEqual(struct.unpack_from("<2sIII", data), (b"BM", len(data), 0, 74))
+        self.assertEqual(struct.unpack_from("<IiiHHI", data, 14), (40, 257, -257, 1, 24, 0))
+        self.assertEqual(struct.unpack_from("<4s4i", data, 54),
+                         (b"OSM1", *(round(v * 1_000_000) for v in bounds)))
+        self.assertEqual(len(data), 74 + 257 * 772 + 129 * 388 + 65 * 196)
+        with maps.Image.open(path) as bmp:
+            self.assertEqual(bmp.size, (257, 257))
+            self.assertEqual(bmp.getpixel((128, 128)), (255, 163, 50))
+        with self.assertRaises(ValueError):
+            maps.build(path, bounds, [], 257)
+        self.assertEqual(path.read_bytes(), data)
 
     def test_book(self):
         article = "Zażółć " * 3750

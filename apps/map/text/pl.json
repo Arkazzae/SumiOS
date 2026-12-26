@@ -9,5 +9,7 @@
   "pin": "Enter pinezka",
   "jump": "P do pinezki",
   "saved": "Zapisano",
+  "position": "Współrzędne kursora",
+  "back": "Esc   Wróć do mapy",
   "save": "Błąd zapisu"
 }

@@ -9,5 +9,7 @@
   "pin": "Enter pin",
   "jump": "P go to pin",
   "saved": "Pinned",
+  "position": "Cursor coordinates",
+  "back": "Esc   Back to map",
   "save": "Save failed"
 }

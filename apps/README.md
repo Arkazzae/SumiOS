@@ -14,7 +14,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`flashcards`](flashcards) | A practice deck, custom TSV decks and a review of mistakes |
 | [`gameboy`](gameboy) | Play Flux Flip or open .gb files on a microSD card |
 | [`level`](level) | A spirit level, on an edge or lying down |
-| [`map`](map) | Offline BMP maps with pan, zoom and a saved pin |
+| [`map`](map) | Offline OpenStreetMap and BMP maps with pan, zoom and a saved pin |
 | [`metronome`](metronome) | Beats and accents |
 | [`nes`](nes) | Play Orbit Rush or open .nes files on a microSD card |
 | [`notes`](notes) | Notes and lists to tick off, saved as plain text files |
