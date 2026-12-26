@@ -2,17 +2,24 @@
  * The file has an SMV1 header, then (kind, count) and signed 16-bit xy pairs.
  * Labels carry one point and count UTF-8 bytes. A zero pair ends SMV1.
  * SMV2 adds a grid after the header, then paths in tile-local coordinates.
- * Its last N+1 little-endian uint32 offsets delimit the N tiles in row order. */
+ * Its last N+1 little-endian uint32 offsets delimit the N tiles in row order.
+ * SMV3 has the same grid and index, with 32-bit center coordinates to cover
+ * cities more than 16 tiles across at the same detail as the center. */
 #pragma once
 #include <math.h>
 
 enum { TILE = 4096, SIDE = TILE * 2, CHUNK = 4096, MAX_PATH = 200,
-       ZOOM = 13, MIN_ZOOM = 9, MAX_TILES = 36, MAX_AXIS = 16,
-       TILE_LIMIT = 1024 * 1024, MAP_LIMIT = 8 * 1024 * 1024 };
+       ZOOM = 13, MIN_LEGACY_ZOOM = 9, MAX_TILES = 3000,
+       TILE_LIMIT = 1024 * 1024, MAP_LIMIT = INT32_MAX, DOWNLOAD_LIMIT = 50000000 };
 enum { LAND = 1, BLUE, RIVER, TRACK, LOCAL, MAIN, FAST, STREET, PLACE };
 typedef struct {
     char magic[4];
     uint16_t left, top, cx, cy;
+} legacy_map_t;
+typedef struct {
+    char magic[4];
+    uint16_t left, top;
+    int32_t cx, cy;
 } city_map_t;
 typedef struct {
     uint8_t cols, rows, zoom, reserved;
@@ -21,15 +28,15 @@ typedef struct {
     city_map_t map;
     grid_t grid;
 } area_t;
-_Static_assert(sizeof(area_t) == 16 && MAX_AXIS * TILE <= 65536, "SMV2 layout");
-_Static_assert(MAX_TILES * TILE_LIMIT < 50000000, "offline transfer limit");
+_Static_assert(sizeof(grid_t) == 4 && sizeof(area_t) == 20, "SMV3 layout");
+_Static_assert(MAX_TILES <= UINT32_MAX / TILE_LIMIT, "transfer counter");
 
 static int tile_count(grid_t grid)
 {
     return grid.cols * grid.rows;
 }
 typedef struct { int16_t x, y; } point_t;
-_Static_assert(sizeof(city_map_t) == 12 && sizeof(point_t) == 4, "SMV1 layout");
+_Static_assert(sizeof(legacy_map_t) == 12 && sizeof(point_t) == 4, "SMV1 layout");
 
 typedef struct {
     os_file_t *file;
@@ -122,7 +129,11 @@ typedef struct {
     uint8_t buf[CHUNK];
     int tile, kind, key, values, names;
     uint16_t offsets[512];
-    char pool[8192];
+    /* A request finishes before the tile dictionary is built. */
+    union {
+        char pool[8192];
+        uint8_t response[8192];
+    };
     point_t points[MAX_PATH];
     bool bad_card, seen, local;
 } compiler_t;

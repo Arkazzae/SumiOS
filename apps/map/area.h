@@ -1,5 +1,5 @@
-/* Choose a level of detail that fits one offline download. Include every
- * tile intersecting the reported bounds and at least the central 2 x 2. */
+/* Both scopes use the same source zoom. Include all tiles intersecting
+ * the reported bounds and at least the same central 2 x 2. */
 #pragma once
 
 enum { MATCHES = 5 };
@@ -23,30 +23,27 @@ static double tile_x(double lon, int world)
 
 static bool area_for(const city_t *city, const double *edge, area_t *area)
 {
-    for (int z = ZOOM; z >= MIN_ZOOM; --z) {
-        int world = 1 << z;
-        double x = tile_x(city->lon, world), y = tile_y(city->lat, world);
-        int left = bound((int)floor(x - .5), world - 1);
-        int top = bound((int)floor(y - .5), world - 1);
-        int right = left + 2, bottom = top + 2;
-        if (edge) {
-            int west = (int)floor(tile_x(edge[0], world)), north = (int)floor(tile_y(edge[1], world));
-            int east = (int)ceil(tile_x(edge[2], world)), south = (int)ceil(tile_y(edge[3], world));
-            if (west < left) left = west;
-            if (north < top) top = north;
-            if (east > right) right = east;
-            if (south > bottom) bottom = south;
-        }
-        int cols = right - left, rows = bottom - top;
-        if (cols > MAX_AXIS || rows > MAX_AXIS || cols * rows > MAX_TILES)
-            continue;
-        area->map = (city_map_t){{'S', 'M', 'V', edge ? '2' : '1'}, left, top,
-                                 bound((int)lround((x - left) * TILE), cols * TILE),
-                                 bound((int)lround((y - top) * TILE), rows * TILE)};
-        area->grid = (grid_t){cols, rows, z, 0};
-        return true;
+    int world = 1 << ZOOM;
+    double x = tile_x(city->lon, world), y = tile_y(city->lat, world);
+    int left = bound((int)floor(x - .5), world - 1);
+    int top = bound((int)floor(y - .5), world - 1);
+    int right = left + 2, bottom = top + 2;
+    if (edge) {
+        int west = (int)floor(tile_x(edge[0], world)), north = (int)floor(tile_y(edge[1], world));
+        int east = (int)ceil(tile_x(edge[2], world)), south = (int)ceil(tile_y(edge[3], world));
+        if (west < left) left = west;
+        if (north < top) top = north;
+        if (east > right) right = east;
+        if (south > bottom) bottom = south;
     }
-    return false;
+    int cols = right - left, rows = bottom - top;
+    if (cols > UINT8_MAX || rows > UINT8_MAX || cols * rows > MAX_TILES)
+        return false;
+    area->map = (city_map_t){{'S', 'M', 'V', edge ? '3' : '1'}, left, top,
+                             bound((int)lround((x - left) * TILE), cols * TILE),
+                             bound((int)lround((y - top) * TILE), rows * TILE)};
+    area->grid = (grid_t){cols, rows, ZOOM, 0};
+    return true;
 }
 
 /* Photon only supplies extents for some places. A similarly named place

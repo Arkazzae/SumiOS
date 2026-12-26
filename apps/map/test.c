@@ -235,12 +235,25 @@ static void whole_city(void)
     stage_close();
     clean_card();
 
-    /* 60 tiles at z13 become 24 at z12. Do not fetch any tiles until the
-     * user confirms. Toggle the selection without repeating the lookup. */
+    /* Very large bounds must not silently lower the zoom. */
     bounds();
     stage_http_text(200, "application/json",
                     "{\"features\":[{\"properties\":{\"countrycode\":\"XX\",\"osm_type\":\"R\","
-                    "\"name\":\"Łódź\",\"extent\":[-0.2,0.12,0.2,-0.12]},"
+                    "\"name\":\"Łódź\",\"extent\":[-2,2,2,-2]},"
+                    "\"geometry\":{\"coordinates\":[0,0]}}]}");
+    stage_wait(150);
+    CHECK(stage_picture("area-limit"));
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(stage_picture("scope"));
+    stage_close();
+    clean_card();
+
+    /* A 50 x 50 area needs a center x above 65535 and an index larger than
+     * the 4 KiB path buffer. Every tile must still be at the center zoom. */
+    bounds();
+    stage_http_text(200, "application/json",
+                    "{\"features\":[{\"properties\":{\"countrycode\":\"XX\",\"osm_type\":\"R\","
+                    "\"name\":\"Łódź\",\"extent\":[-1.08,1.08,1.08,-1.08]},"
                     "\"geometry\":{\"coordinates\":[0,0]}}]}");
     stage_wait(150);
     CHECK(stage_picture("whole"));
@@ -253,30 +266,47 @@ static void whole_city(void)
     stage_http_text(200, "application/json",
                     "{\"tiles\":[\"" PLANET "/20261220_080001_pt/{z}/{x}/{y}.pbf\"]}");
     stage_wait(150);
-    for (int i = 0; i < 24; ++i) {
+    enum { COLS = 50, ROWS = 50, COUNT = COLS * ROWS };
+    /* Pad each tile with one ignored length-delimited field (20439 bytes)
+     * so the last part needs explicit confirmation before 50 MB. */
+    static uint8_t padded[20480];
+    memcpy(padded, tile, sizeof tile);
+    const uint8_t padding[] = {34, 0xd7, 0x9f, 1};
+    memcpy(padded + sizeof tile, padding, sizeof padding);
+    for (int i = 0; i < COUNT; ++i) {
         char suffix[40];
-        snprintf(suffix, sizeof suffix, "/12/%d/%d.pbf", 2045 + i % 6, 2046 + i / 6);
+        snprintf(suffix, sizeof suffix, "/13/%d/%d.pbf", 4071 + i % COLS, 4071 + i / COLS);
+        if (i == 2392) { /* First tile is empty, then 2391 * 20480 bytes. */
+            stage_wait(1000);
+            CHECK(!strstr(stage_http_sent(NULL)->url, suffix));
+            CHECK(stage_picture("next-part"));
+            stage_press(OS_KEY_ENTER, 0);
+        }
         CHECK(strstr(stage_http_sent(NULL)->url, suffix));
-        stage_http(200, "application/octet-stream", tile, i == 0 ? 0 : (int)sizeof tile);
-        stage_wait(150);
+        stage_http(200, "application/octet-stream", padded, i == 0 ? 0 : (int)sizeof padded);
+        stage_wait(340);
     }
     clean_card();
     size_t size;
     const uint8_t *map = stage_file_bytes("/maps/Łódź - miasto.smap", &size);
-    enum { END = 16 + 23 * 10, SIZE = END + 25 * 4 };
-    CHECK(map && size == SIZE && !memcmp(map, "SMV2", 4));
+    enum { END = 20 + (COUNT - 1) * 10, SIZE = END + (COUNT + 1) * 4 };
+    CHECK(map && size == SIZE && !memcmp(map, "SMV3", 4));
     if (!map || size != SIZE) {
         stage_close();
         return;
     }
-    CHECK(map[12] == 6 && map[13] == 4 && map[14] == 12);
-    CHECK(map[END] == 16 && map[END + 4] == 16 && map[SIZE - 4] == END);
+    CHECK(map[16] == COLS && map[17] == ROWS && map[18] == 13);
+    CHECK(map[8] == 0 && map[9] == 0x90 && map[10] == 1); /* Center x = 102400. */
+    CHECK(map[END] == 20 && map[END + 4] == 20);
+    uint8_t last[4];
+    little(last, END);
+    CHECK(!memcmp(map + SIZE - 4, last, 4));
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(300);
     CHECK(stage_picture("offline"));
     stage_press('d', 0);
     stage_press('i', 0);
-    CHECK(stage_picture("jump-east"));
+    CHECK(stage_picture("jump-detailed"));
     stage_press(OS_KEY_ESC, 0);
     stage_press('c', 0);
     stage_wait(300);
@@ -301,6 +331,25 @@ static void whole_city(void)
     stage_open(&app_map);
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_picture("bad-index"));
+    stage_close();
+
+    /* Map 1.3 stored a 16-bit center and sometimes used zoom 12. */
+    uint8_t legacy[16 + 8 * 10 + 9 * 4] = {
+        'S', 'M', 'V', '2', 254, 7, 255, 7, 0, 32, 0, 16, 4, 2, 12, 0
+    };
+    static const uint8_t street[] = {5, 2, 0, 0, 0, 0, 0, 16, 0, 16};
+    for (int i = 0; i < 8; ++i)
+        memcpy(legacy + 16 + i * 10, street, sizeof street);
+    for (int i = 0; i <= 8; ++i)
+        little(legacy + 96 + i * 4, 16 + i * 10);
+    stage_bytes("/maps/0.smap", legacy, sizeof legacy);
+    stage_open(&app_map);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    CHECK(stage_picture("offline"));
+    stage_press('d', 0);
+    stage_press('i', 0);
+    CHECK(stage_picture("jump-east"));
     stage_close();
 }
 

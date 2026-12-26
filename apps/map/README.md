@@ -4,21 +4,23 @@
 
 ### Download a city on the Cardputer
 
-Map 1.3 uses the same streaming HTTPS service as Map 1.2. If you already have 1.2, update Map in the Store. Older dev firmware can still use Map 1.1 and BMP files.
+Map 1.4 uses the same streaming HTTPS service as Map 1.2 and 1.3. Update Map in the Store. Existing maps still open. To get more detail on an older whole-city map, download the city again. Older dev firmware can still use Map 1.1 and BMP files.
 
 1. Insert a writable microSD card, connect to Wi-Fi and open **Map**.
 2. Press `D`, type a place name and press `Enter`. The app sends the search to [Open-Meteo](https://open-meteo.com/en/docs/geocoding-api) (GeoNames data).
 3. Check the country and region. Select the place with the arrows and press `Enter`.
-4. Choose **Center** for a detailed local map or **Whole city** for the wider area. For the latter, press `Enter` to look up the boundaries. Check the approximate coverage and detail level, then press `Enter` to download. `Esc` cancels.
+4. Choose **Center** for a detailed local map or **Whole city** for the wider area. For the latter, press `Enter` to look up the boundaries. Check the approximate coverage and number of tiles, then press `Enter` to download. `Esc` cancels.
 5. Press `Enter` to open the saved map. Later, choose it from the list even without Wi-Fi. Press `R` to refresh the list.
 
 **Center** downloads four adjacent zoom 13 vector tiles from [OpenFreeMap](https://openfreemap.org/). The area varies with latitude, about 6.3 × 6.3 km in Kraków.
 
-**Whole city** sends the selected place name and its center coordinates to [Photon](https://github.com/komoot/photon) on request. The app checks the country, location and reported OpenStreetMap bounds. It downloads the rectangle of tiles covering those bounds, including some surrounding land. Larger cities use a coarser scale to stay within 36 tiles per download (zoom 9 to 13). For example, Kraków covers about 38 × 25 km in 24 tiles. If no suitable bounds are available, press `Esc` to return to the center option.
+**Whole city** sends the selected place name and its center coordinates to [Photon](https://github.com/komoot/photon) on request. The app checks the country, location and reported OpenStreetMap bounds. It downloads the rectangle of tiles covering those bounds, including some surrounding land. Every tile uses the same zoom 13 detail as the center. For example, Kraków covers about 35 × 22 km in 77 tiles. In a test, these tiles used 3.57 MB of data and produced a 2.04 MB offline file. If no suitable bounds are available, press `Esc` to return to the center option.
+
+The app accepts up to 3,000 tiles per map and 255 tiles along either side. An oversized area gives an error. For large transfers, [OpenFreeMap’s offline limits](https://openfreemap.org/) apply. The app pauses before the next tile could take the transfer over 50 MB. Press `Enter` to start the next part or `Esc` to cancel the entire download. All parts go into one indexed file on microSD.
 
 The downloaded area is fixed. Zooming changes the display without fetching more details. There is no GPS or route planning. The app keeps roads, paths, water, green areas and selected labels. Data © [OpenMapTiles](https://openmaptiles.org/) and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-Downloads go to `/maps/<place>.smap` for the center and `/maps/<place> - city.smap` for the whole city. The suffix follows the app language. A duplicate gets a numbered suffix. Only a completed download appears in the list. Allow space for the map and one temporary tile (up to 1 MiB per tile, up to 8 MiB for the saved map). The list holds 32 maps including BMPs.
+Downloads go to `/maps/<place>.smap` for the center and `/maps/<place> - city.smap` for the whole city. The suffix follows the app language. A duplicate gets a numbered suffix. Only a completed download appears in the list. Allow space for the map and one temporary tile (up to 1 MiB per tile). The list holds 32 maps including BMPs.
 
 ### Optional BMP export on a computer
 

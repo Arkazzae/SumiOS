@@ -194,8 +194,7 @@ static bool load_map(map_t *a)
         return false;
     a->vector = false;
     if (ends(a->list.names[a->list.selected], ".smap")) {
-        uint8_t h[sizeof(city_map_t)];
-        if (os_read(a->file, h, sizeof h) != sizeof h || !city_header(a, h, size))
+        if (!city_header(a, size))
             return false;
     } else if (!bitmap(a, size))
         return false;

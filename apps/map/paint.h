@@ -1,37 +1,54 @@
 /* Draw the downloaded paths in batches and keep the result until the next move. */
-static bool city_header(map_t *a, const uint8_t *head, uint32_t size)
+static bool city_header(map_t *a, uint32_t size)
 {
-    city_map_t *m = &a->city;
-    if (size < sizeof *m + 2 || size > MAP_LIMIT)
+    uint8_t head[sizeof(city_map_t)];
+    size_t length = sizeof(legacy_map_t);
+    if (size < length + 2 || size > MAP_LIMIT || os_read(a->file, head, length) != length)
         return false;
-    memcpy(m, head, sizeof *m);
+    city_map_t *m = &a->city;
     paint_t *p = &a->paint;
-    p->indexed = !memcmp(m->magic, "SMV2", 4);
+    bool wide = !memcmp(head, "SMV3", 4);
+    if (wide) {
+        size_t extra = sizeof head - length;
+        if (os_read(a->file, head + length, extra) != extra)
+            return false;
+        length = sizeof head;
+        memcpy(m, head, length);
+    } else {
+        if (memcmp(head, "SMV1", 4) && memcmp(head, "SMV2", 4))
+            return false;
+        legacy_map_t old;
+        memcpy(&old, head, sizeof old);
+        memcpy(m->magic, old.magic, 4);
+        m->left = old.left;
+        m->top = old.top;
+        m->cx = old.cx;
+        m->cy = old.cy;
+    }
+    p->indexed = wide || !memcmp(head, "SMV2", 4);
     if (p->indexed) {
         grid_t *g = &p->grid;
         if (os_read(a->file, g, sizeof *g) != sizeof *g || g->reserved ||
-            g->zoom < MIN_ZOOM || g->zoom > ZOOM || !g->cols || !g->rows ||
-            g->cols > MAX_AXIS || g->rows > MAX_AXIS || tile_count(*g) > MAX_TILES)
+            g->zoom < MIN_LEGACY_ZOOM || g->zoom > ZOOM || !g->cols || !g->rows ||
+            (wide && g->zoom != ZOOM) || tile_count(*g) > MAX_TILES)
             return false;
         int n = tile_count(*g);
         uint32_t bytes = (n + 1) * sizeof(uint32_t);
-        if (size <= sizeof(area_t) + bytes || !os_seek(a->file, size - bytes) ||
+        if (size <= length + sizeof *g + bytes || !os_seek(a->file, size - bytes) ||
             os_read(a->file, p->offsets, bytes) != bytes ||
-            p->offsets[0] != sizeof(area_t) || p->offsets[n] != size - bytes)
+            p->offsets[0] != length + sizeof *g || p->offsets[n] != size - bytes)
             return false;
         for (int i = 0; i < n; ++i)
             if (p->offsets[i] > p->offsets[i + 1])
                 return false;
     } else {
-        if (memcmp(m->magic, "SMV1", 4))
-            return false;
         p->grid = (grid_t){2, 2, ZOOM, 0};
     }
     int world = 1 << p->grid.zoom;
     a->width = p->grid.cols * TILE;
     a->height = p->grid.rows * TILE;
     if (m->left + p->grid.cols > world || m->top + p->grid.rows > world ||
-        m->cx >= a->width || m->cy >= a->height)
+        m->cx < 0 || m->cy < 0 || m->cx >= a->width || m->cy >= a->height)
         return false;
     a->bytes = size;
     a->x = m->cx;
@@ -40,7 +57,7 @@ static bool city_header(map_t *a, const uint8_t *head, uint32_t size)
     a->geo = a->vector = true;
     a->info = false;
     a->hash = size;
-    for (size_t i = 0; i < sizeof *m; i++)
+    for (size_t i = 0; i < length; i++)
         a->hash = (a->hash ^ head[i]) * 16777619u;
     return true;
 }
@@ -123,7 +140,7 @@ static bool paint_city(map_t *a, gfx_surface_t *s)
         in->file = a->file;
         in->size = p->indexed ? 0 : a->bytes;
         in->start = in->used = 0;
-        in->at = p->indexed ? 0 : sizeof(city_map_t);
+        in->at = p->indexed ? 0 : sizeof(legacy_map_t);
         p->next = p->ox = p->oy = p->count = 0;
         a->row = 1;
         clear(s, 0xeeeae2);
