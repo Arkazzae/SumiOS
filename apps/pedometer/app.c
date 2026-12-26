@@ -65,8 +65,12 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     else
         snprintf(buf, sizeof buf, "~%u.%02u km", meters / 1000, (meters / 10) % 100);
     L(118, 86, buf, SmallB, MINT);
-    snprintf(buf, sizeof buf, "%s %d", T(GOAL), GOAL);
-    L(118, 104, buf, Caption, PALE);
+    if (n < GOAL) {
+        snprintf(buf, sizeof buf, "%s %u", T(REMAINING), GOAL - n);
+        L(118, 104, buf, Caption, PALE);
+    } else {
+        L(118, 104, T(REACHED), CaptionB, MINT);
+    }
     C(120, 126,
       a->asking         ? T(RESET)
       : a->walk.unsaved ? T(SAVE)

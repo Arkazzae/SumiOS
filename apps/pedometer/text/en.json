@@ -6,7 +6,8 @@
   "reset": "Enter to reset, Esc to cancel",
   "hint": "Space pause    R reset",
   "resume": "Space to resume",
-  "goal": "Goal",
+  "remaining": "Remaining",
+  "reached": "Goal reached!",
   "save": "Could not save",
   "on": "B Background on",
   "off": "B Background off"
