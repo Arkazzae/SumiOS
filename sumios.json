@@ -633,6 +633,30 @@
       ]
     },
     {
+      "id": "p8",
+      "name": "PICO-8",
+      "names": {
+        "pl": "PICO-8",
+        "ru": "PICO-8"
+      },
+      "summary": "Play Glow Tide or open small PICO-8 cartridges from /p8 on the card",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "needs": 140,
+          "size": 76368,
+          "sha256": "865444237c000328061170035d0214f7d66cd138047a3221d04f6426a983ad9b",
+          "file": "store/p8/1.0.0.app",
+          "icon": [
+            "QTgMgcgMweQM5CiB5NjB5PTI9IE49MEc9BzYgRwowRwMOAxBNiqDNqTKpMoqQWxAi5RAlFSoVKh8lHyUkGyQbHxYfFhUbFRBbl6DbnKScpJeQUqyi0rAPMA80ErQSt5a3lrQaNBowFrAWrJBqc/EqcGbwY3Bjc+N3Zvdqd2pz0HMwMTMsr6ysLKwwLDOvs7MzszAAA=="
+          ],
+          "sources": "19cf3ba5ef6c1c2ce83cd8769056db46f0b196a89da0b967fb4ace477222058d"
+        }
+      ]
+    },
+    {
       "id": "paint",
       "name": "Paint",
       "names": {
