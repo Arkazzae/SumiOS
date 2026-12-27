@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "tools" / "site" / "build.py"
 VERSION = "0.1.0-alpha.9"
+PAYLOAD = 8192
 FULL = f"sumios-{VERSION}-full.bin"
 LICENCES = f"sumios-{VERSION}-licences.txt"
 sys.path.insert(0, str(ROOT / "tools"))
@@ -28,18 +29,21 @@ def rom(loader, data, code):
     return body + trailer(body, parts)
 
 
-def package():
+def package(name):
     raw = bytearray(HEADER.pack(MAGIC, FORMAT, HEADER.size, HEADER.size, 0, 4, 0, 0, 0, 0, 0,
-                                b"level", b"Level", b"1.0.0", 0, 0, 0))
+                                name.encode(), name.title().encode(), b"1.0.0", 0, 0, 0))
     struct.pack_into("<I", raw, 12, zlib.crc32(raw[16:]))
     return bytes(raw)
 
 
 def image(version=VERSION, layout=LAYOUT):
-    """The loader, the system, the rescue image and one app, tied together as a build ties them."""
+    """The loader, the system, the rescue image and the starter apps, tied together as a build ties them."""
     keys = b"".join(key or bytes(65) for key in source_keys())
-    apps = {"level": package()}
-    payload = (keys + known(apps)).ljust(4096, b"\1")
+    apps = {name: package(name) for name in (ROOT / "apps/preinstalled.txt").read_text().split()}
+    index = json.loads((ROOT / "sumios.json").read_text())
+    extra = {a["id"]: a["versions"][0] for a in index["apps"] if a["id"] not in apps}
+    pins = [(name, v["size"], v["sha256"]) for name, v in extra.items()]
+    payload = (keys + known(apps, extra=pins)).ljust(PAYLOAD, b"\1")
     stack = struct.pack("<IIII", DRAM + 0x3080, DRAM + 48, DRAM + 64, 1)
     system = rom(False, mapped_pin(payload) + bytes(4), stack).ljust(MAPPED_OFFSET, b"\xff") + payload
     rescue = rom(False, b"rescue".ljust(48, b"\0"), stack)
@@ -155,7 +159,7 @@ class Build(unittest.TestCase):
         places = {"table": 0x8004, "loader": 60, "loader digest": 24, "start choice": LAYOUT["otadata"].offset,
                   "settings": LAYOUT["settings"].offset, "system": LAYOUT["system_a"].offset + 40 + 8,
                   "mapped system": LAYOUT["system_a"].offset + MAPPED_OFFSET + 1000,
-                  "after the system": LAYOUT["system_a"].offset + MAPPED_OFFSET + 4096,
+                  "after the system": LAYOUT["system_a"].offset + MAPPED_OFFSET + PAYLOAD,
                   "rescue": LAYOUT["system_b"].offset + 50, "app": LAYOUT["apps"].offset + 60,
                   "end": len(self.data) - 1}
         for name, at in places.items():
