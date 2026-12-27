@@ -1,17 +1,17 @@
 {
   "format": 1,
-  "version": "0.1.0-alpha.8",
+  "version": "0.1.0-alpha.9",
   "board": "cardputer-adv-s3",
   "api_min": 4,
   "api_max": 4,
-  "size": 1565392,
-  "sha256": "5d97acd3d350d154c75c83bcfb068cd582bb58a6c450e318db0ca97c380fc4c9",
-  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v0.1.0-alpha.8/sumios-0.1.0-alpha.8.s3u",
+  "size": 1698976,
+  "sha256": "6293fb9dd740f34664bb7675ab95a3359ad8d6ab4a34eedc3053c971658fe658",
+  "url": "https://github.com/Arkazzae/SumiOS/releases/download/v0.1.0-alpha.9/sumios-0.1.0-alpha.9.s3u",
   "notes": [
-    "Store: the project's apps over Wi-Fi, those with an update first. Install…",
-    "With a card in, an app from the Store goes to the card and is copied to…",
-    "Esc stops a download, and the version you had stays.",
-    "The Store of the USB Portal installs and updates apps too, through the…"
+    "A clean installation includes Calculator, Clock, Keyboard and Mouse, Level…",
+    "Pedometer can keep counting with the screen off. Flashcards, Map, Video and…",
+    "Map 1.5 downloads a city center or a whole city over Wi-Fi. Pick one of…",
+    "Emulators has its own tile and cover browser. Open Game Boy, NES or PICO-8…"
   ],
-  "expires": 1813775342
+  "expires": 1813888235
 }
