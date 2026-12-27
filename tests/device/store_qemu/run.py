@@ -244,12 +244,12 @@ def main():
         # 1. Store and a good update, then the loader's view of them.
         disk, found, net = online("good", "good")
         ready, done = fields(found[4]), fields(found[5])
-        if ready[:5] != ["5", "2", "2", "0", "3"]:
+        if ready[:5] != ["ready", "2", "2", "0", "3"]:
             raise RuntimeError(f"Unexpected store list {found[4]}")
         for line in (found[5], found[7]):
-            if fields(line)[:4] != ["8", "0", str(len(package)), "1"]:
+            if fields(line)[:4] != ["done", "0", str(len(package)), "1"]:
                 raise RuntimeError(f"Unexpected store install {line}")
-        if fields(found[6]) != ["8", "0"]:
+        if fields(found[6]) != ["done", "0"]:
             raise RuntimeError(f"Unexpected store removal {found[6]}")
         offered, written = fields(found[8]), fields(found[9])
         if offered[:2] != ["3", next_version]:

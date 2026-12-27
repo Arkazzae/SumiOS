@@ -216,6 +216,17 @@ static bool installed(void)
     return p && !strcmp(p->id, "clock") && s3_apps_genuine(p) && s3_apps_find("clock") >= 0;
 }
 
+/* Keep the probe protocol independent of the order of the Store states. */
+static void store_state(line_t *l, const link_store_t *f)
+{
+    if (f->state == LINK_STORE_READY)
+        put(l, " ready");
+    else if (f->state == LINK_STORE_DONE)
+        put(l, " done");
+    else
+        number(l, f->state);
+}
+
 static bool install(link_store_t *f)
 {
     uint32_t start = now();
@@ -228,7 +239,7 @@ static bool install(link_store_t *f)
     svc_store_facts(f);
     line_t l = {0};
     put(&l, "@store-done");
-    number(&l, f->state);
+    store_state(&l, f);
     number(&l, f->why);
     number(&l, f->done);
     number(&l, installed());
@@ -249,7 +260,7 @@ static bool store(void)
     line_t l = {0};
     int clock = offer(&f, "clock"), later = offer(&f, "later");
     put(&l, "@store-ready");
-    number(&l, f.state);
+    store_state(&l, &f);
     number(&l, f.total);
     number(&l, f.count);
     number(&l, clock < 0 ? -1 : f.apps[clock].state);
@@ -268,7 +279,7 @@ static bool store(void)
     svc_store_facts(&f);
     l = (line_t){0};
     put(&l, "@store-removed");
-    number(&l, f.state);
+    store_state(&l, &f);
     number(&l, installed());
     say(&l);
     if (!install(&f))
