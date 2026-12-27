@@ -107,7 +107,7 @@ if [ "$#" -eq 1 ]; then
     ota="$dir/ota"
     "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
     board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S \
-        -DS3_ADC_TEST -include "$ota/key.h"
+        -DS3_ADC_TEST -include "$ota/key.h" -Wl,--wrap=s3_home_render
     sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb

@@ -2,6 +2,7 @@
  * It starts from the small launcher's card view, or with a note on flash that
  * begins with "Settings" from Settings, Update. */
 #include "keys.h"
+#include "desktop.h"
 #include "store.h"
 #include "bus.h"
 #include "tests/card_disk.h"
@@ -10,7 +11,16 @@
 #include <string.h>
 
 extern const uint8_t native_file[], native_end[];
-static bool settings;
+static bool settings, prompted;
+
+/* The card can finish between two input polls. Settings learns of the
+ * offer when it draws, so press Enter only after that frame. */
+void __real_s3_home_render(desktop_t *d);
+void __wrap_s3_home_render(desktop_t *d)
+{
+    __real_s3_home_render(d);
+    prompted = d->card == CARD_APPROVE;
+}
 
 bool s3_keys_init(void)
 {
@@ -50,5 +60,7 @@ int s3_key_typing(bool typing)
         emit("!native-card\n");
         return 0;
     }
+    if (settings && !prompted)
+        return 0;
     return step++ == count ? settings ? S3_KEY_ENTER : 'I' : 0;
 }
