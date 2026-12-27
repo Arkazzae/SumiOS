@@ -43,10 +43,11 @@ const char *stage_request(const char **action, size_t *length)
     return link.body;
 }
 
-/* The apps the system has a service for, as in components/system/src/direct.c. */
+/* Direct services and the separate on-device Toolkit service. */
 static bool has_service(void)
 {
-    static const char *const apps[] = {"docker", "ftp", "github", "mail", "nami", "news", "ssh"};
+    static const char *const apps[] = {
+        "docker", "ftp", "github", "mail", "nami", "news", "ssh", "toolkit"};
     for (size_t i = 0; i < sizeof apps / sizeof *apps; i++)
         if (stage_is(apps[i]))
             return true;

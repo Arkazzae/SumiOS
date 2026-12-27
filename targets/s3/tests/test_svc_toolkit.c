@@ -540,6 +540,7 @@ static void attach(void)
 static void inputs(void)
 {
     static const char *const bad[][2] = {
+        {"signal", "x"}, {"dns", ""}, {"dns", "192.0.2.15"}, {"dns", "-name.test"}, {"dns", "a..b"},
         {"info", "x"}, {"scan", "\t"}, {"ping", ""}, {"ping", "."}, {"ping", "192.0.2"}, {"ping", "192.0.2.256"},
         {"ping", "192.0.2.020"}, {"ping", "192.0.2.20."}, {"ping", "1"}, {"ping", "192.0.2.20.5"}, {"ping", "a b"},
         {"ping", " 192.0.2.20"}, {"ping", "-a.test"}, {"ping", "a..test"}, {"ping", "\xc3\xa9.test"},
@@ -773,6 +774,8 @@ static void about_us(void)
 #ifdef S3_WIFI
     ANSWER("name\tAttic\nrssi\t-58\nchannel\t11\nsecurity\twpa2\n" REST, "info", "");
     CHECK(nothing_sent());
+    ANSWER("-58", "signal", "");
+    CHECK(nothing_sent());
     /* It may have any bytes, and here each of the words. */
     static const char *const words[] = {"open", "wep", "wpa", "wpa2", "wpa3", "other"};
     for (unsigned i = 0; i < 6; ++i) {
@@ -790,6 +793,8 @@ static void about_us(void)
     wifi.net = net("Attic", 11, -58, S3_WIFI_WPA2);
     /* The manager notices its address a moment later, or never. */
     wifi.joined = false;
+    ERROR(OS_OFFLINE, "signal", "");
+    CHECK(took < 100);
     wifi.joins_in = 400;
     ANSWER("name\tAttic\nrssi\t-58\nchannel\t11\nsecurity\twpa2\n" REST, "info", "");
     CHECK(took > 100 && took < 500);
@@ -799,7 +804,19 @@ static void about_us(void)
     wifi.joined = true;
 #else
     ERROR(OS_OFFLINE, "info", "");
+    ERROR(OS_OFFLINE, "signal", "");
 #endif
+}
+
+static void names_only(void)
+{
+    ANSWER("198.51.100.7\n", "dns", "Far.Test.");
+    CHECK(sent.dns == 1 && !sent.echo && !sent.syn);
+    ERROR(OS_FAILED_REQUEST, "dns", "gone.test");
+    CHECK(!sent.echo && !sent.syn);
+    CHECK_EQ(ask("dns", "own.test", 3), OS_PENDING);
+    CHECK_EQ(wait_answer(), OS_TOO_LARGE);
+    CHECK(clean());
 }
 
 #ifdef S3_WIFI
@@ -881,6 +898,7 @@ static void searches(void)
 static const char *const all[][2] = {
     {"info", ""}, {"scan", ""}, {"ping", "192.0.2.40"}, {"ping", "echo.test"}, {"ports", "192.0.2.20\t82"},
     {"ports", "192.0.2.30\t80"}, {"wake", "02:00:00:c0:02:1e"},
+    {"dns", "far.test"}, {"signal", ""},
 };
 enum { ALL = sizeof all / sizeof *all };
 
@@ -1112,6 +1130,7 @@ int main(int argc, char **argv)
     lend(40000);
     inputs();
     about_us();
+    names_only();
     pings();
     forged();
     knocks();

@@ -929,6 +929,8 @@ with the hosts and the account of its package.
 | `ping` | an address or a name | Address, milliseconds or `-`, the neighbour's MAC or nothing |
 | `ports` | address, tab, port | `open`, `closed` or `silent` |
 | `wake` | `aa:bb:cc:dd:ee:ff` | `sent` |
+| `dns` | a host name | One IPv4 address with a final newline, without sending an echo |
+| `signal` | none | Current RSSI in dBm, or `OS_OFFLINE` immediately if the link is down |
 
 Fields are split by a tab and the lines of the first three end with a
 newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
@@ -937,7 +939,7 @@ newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
   id alone opens nothing. [`consent.c`](../consent.c) asks the gate for
   this app too, although it declares no network section. If the verdict is
   gone at the next request, the job that runs ends as well.
-* **A pause** of 50 ms comes before anything is sent for `ping`, `ports`
+* **A pause** of 50 ms comes before anything is sent for `dns`, `ping`, `ports`
   and `wake`. An app that asks and cancels in a loop sends nothing, or
   20 packets a second at most. There is one job, so one echo and one
   connection at a time. A neighbour that sleeps is asked for by the
@@ -967,10 +969,10 @@ newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
   transport handle is not in the lease: if a worker breaks during `ports`,
   that one stays taken until the link goes, as with FTP.
 
-`toolkit.c` has 4,073 bytes of code and constants. Its fiber uses about
+`toolkit.c` has 4,277 bytes of code and constants in the Cardputer build. Its fiber uses about
 1,440 bytes of stack, and a request about 550 of the scheduler's.
 
-Without `S3_WIFI` `info` and `scan` are `OS_OFFLINE`.
+Without `S3_WIFI` `info`, `signal` and `scan` are `OS_OFFLINE`.
 
 [`test_svc_toolkit.c`](../tests/test_svc_toolkit.c) runs it on the real
 job layer, room, transport, resolver and stack against a made-up LAN, and

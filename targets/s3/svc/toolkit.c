@@ -34,7 +34,7 @@ enum {
     MAGIC = 6 + 16 * 6,
 };
 
-typedef enum { INFO, SCAN, PING, PORTS, WAKE, ACTIONS } action_t;
+typedef enum { INFO, SCAN, PING, PORTS, WAKE, RESOLVE, SIGNAL, ACTIONS } action_t;
 
 /* What was asked, read from the input. */
 typedef struct {
@@ -116,7 +116,7 @@ static bool single(const uint8_t mac[6])
 
 static int understand(const char *action, const char *text, size_t length, asked_t *q)
 {
-    static const char words[ACTIONS][6] = {"info", "scan", "ping", "ports", "wake"};
+    static const char words[ACTIONS][7] = {"info", "scan", "ping", "ports", "wake", "dns", "signal"};
     const char *at = text, *end = text + length;
     unsigned port = 0;
     *q = (asked_t){0};
@@ -124,10 +124,12 @@ static int understand(const char *action, const char *text, size_t length, asked
         ++q->action;
     switch (q->action) {
     case INFO:
+    case SIGNAL:
     case SCAN:
         return length ? OS_TOO_LARGE : 0;
+    case RESOLVE:
     case PING:
-        if (length && dotted(&at, end, &q->address) && at == end)
+        if (q->action == PING && length && dotted(&at, end, &q->address) && at == end)
             return 0;
         /* An address with a mistake in it is no name. */
         for (at = text; at < end && (*at == '.' || (*at >= '0' && *at <= '9')); ++at)
@@ -460,6 +462,15 @@ int svc_toolkit_run(job_t *job)
 #ifdef S3_WIFI
     if (t->asked.action == SCAN)
         return scan(t);
+    /* A monitor needs to see a lost link before network_ready waits for a rejoin. */
+    if (t->asked.action == SIGNAL) {
+        s3_wifi_net_t net;
+        if (!settings_current()->wifi || !joined(&net) || !svc_net_online())
+            return OS_OFFLINE;
+        char level[8];
+        snprintf(level, sizeof level, "%d", net.rssi);
+        return word(t, level);
+    }
 #endif
     if (t->asked.action != INFO && !s3_fiber_sleep(PAUSE))
         return OS_FAILED_REQUEST;
@@ -473,6 +484,12 @@ int svc_toolkit_run(job_t *job)
 #endif
     case PING:
         return ping(t);
+    case RESOLVE:
+        e = look_up(t);
+        if (e)
+            return e;
+        add_address(t, "", t->target, '\n');
+        return result(t);
     case PORTS:
         return ports(t);
     case WAKE:

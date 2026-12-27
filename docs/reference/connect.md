@@ -1,8 +1,8 @@
 # Requests of the network apps
 
-[`sumios/connect.h`](../../sdk/include/sumios/connect.h). One request at a time to a service whose address and password the user has set up. The system holds the connection and the password.
+[`sumios/connect.h`](../../sdk/include/sumios/connect.h). One request at a time. For `docker`, `ftp`, `github`, `mail`, `nami`, `news` and `ssh`, the system holds the connection and password for the service the user has set up.
 
-**Only for the official apps `docker`, `ftp`, `github`, `mail`, `nami`, `news` and `ssh`.** Any other app gets `OS_DENIED`, in the simulator too.
+The official [Toolkit](../../apps/toolkit) app uses these calls for network diagnostics without an account. Any other app gets `OS_DENIED`, in the simulator too.
 
 <!-- frame
 typedef struct { int count; int status; char answer[4096]; } state_t;
@@ -16,7 +16,7 @@ int os_request(const char *action, const void *input, size_t length, size_t limi
 
 Starts a request.
 
-- `action`: 1 to 23 letters `a` to `z`. Each app has its own, in [`components/system/src/direct`](../../components/system/src/direct). `save` and `play` are refused, and `settings` [opens the form of the account](#the-account).
+- `action`: 1 to 23 letters `a` to `z`. The account services are in [`components/system/src/direct`](../../components/system/src/direct). Toolkit has its own [service](../../targets/s3/svc/README.md#toolkit). `save` and `play` are refused, and `settings` [opens the form of the account](#the-account).
 - `input`: text, copied. `length` is at most `OS_REQUEST_MAX` (9216), and there may be no zero byte in it. `NULL` when `length` is 0.
 - `limit`: the longest answer you can take, 1 to `OS_RESPONSE_MAX` (20480).
 
