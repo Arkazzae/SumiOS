@@ -2,15 +2,15 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
-## 0.1.0-alpha.9 (not released yet)
+## 0.1.0-alpha.9 (2026-12-27)
 
-SumiOS speaks Russian.
+Start with six apps and choose the rest from a catalogue of 40. This release adds eight apps, a new Store layout and Russian across SumiOS.
 
 ### Added
 
-- New installations start with six apps. Install the rest through the Store on microSD or in flash.
+- A clean installation includes Calculator, Clock, Keyboard and Mouse, Level, QR Codes and Snake. Install more apps from the Store on microSD or in flash. A system update keeps your existing apps and settings.
 - Pedometer can keep counting with the screen off. Flashcards, Map, Video and Wikipedia work offline. See [apps and the card](docs/owner/apps.md) for file formats.
-
+- [Map 1.5](apps/map) downloads a city center or a whole city over Wi-Fi. Pick one of three detail levels and check the estimated size on microSD before downloading.
 - Emulators has its own tile and cover browser. Open [Game Boy](apps/gameboy), [NES](apps/nes) or [PICO-8](apps/p8) to play your own cartridges from a microSD card. Use `/gb` for `.gb`, `/nes` for `.nes` and `/p8` for `.p8` and `.p8.png`. Native games stay in Games.
 - NES reads NES 2.0 files and plays larger MMC3 games from microSD.
 - PICO-8 plays small cartridges up to 160 KiB that use a [subset of PICO-8 Lua](components/p8).
@@ -23,12 +23,15 @@ SumiOS speaks Russian.
 
 ### Changed
 
+- The Store shows five icons and a preview of the selected app. Use Left and Right to browse, Up and Down to change pages, or start typing to search the whole catalogue. A microSD card lets the Store turn pages without downloading the index again.
+- Radio includes 20 presets, including BBC World Service. The station list lives in [stations.m3u](apps/radio/stations.m3u).
 - Updated colour icons for 16 apps, including Mail, GitHub, Docker, Synth and SSH.
 - Mail, RSS News, GitHub and VPN use dark backgrounds and highlight the selected item in white.
 - Mail marks unread messages with a dot. GitHub fits four entries on screen. RSS News expands the selected headline and keeps neighbouring stories in view.
 
 ### Fixed
 
+- Game Boy, NES and Recorder keep audio running when a frame takes longer than usual.
 - The classic Mail icon shows the flap of the envelope again.
 
 ## 0.1.0-alpha.8 (2026-12-25)
