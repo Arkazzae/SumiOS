@@ -70,7 +70,15 @@ class Factory(Device):
                          {name: len(blob) for name, blob in catalog.items() if name not in initial})
         self.assertTrue({"pedometer", "video", "map", "flashcards", "wikipedia"} <=
                         manifest["store_sizes"].keys())
-        self.assertEqual(factory.examine(self.clean)["packages"], manifest["packages"])
+        recovered = factory.examine(self.clean)
+        self.assertEqual(recovered["packages"], manifest["packages"])
+        self.assertEqual(recovered["store_sizes"], manifest["store_sizes"])
+        # The signed catalogue can still name Snake after its flash page is gone.
+        missing = bytearray(self.clean)
+        at = missing.index(initial["snake"], apps.offset)
+        missing[at:at + len(initial["snake"])] = b"\xff" * len(initial["snake"])
+        with self.assertRaisesRegex(ValueError, "preinstalled"):
+            factory.examine(bytes(missing))
         manifest["packages"]["pedometer"] = "0" * 64
         with self.assertRaisesRegex(ValueError, "table"):
             factory.validate(self.clean, manifest)

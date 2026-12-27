@@ -139,22 +139,22 @@ def examine(raw):
     if not found:
         raise ValueError("The loader is not one of this layout")
     apps = scan(parts["apps"])
+    # known() also folds in the signed list. Once that list is current,
+    # even known(starter) names every optional app. Only the flash pages
+    # tell us which packages from the release index are preinstalled.
+    index = json.loads((ROOT / "sumios.json").read_text())
+    extra = {a["id"]: a["versions"][0] for a in index["apps"] if a["id"] not in apps}
     manifest = {
         "format": 1, "channel": "native-factory", "target": "cardputer-adv", "machine": "esp32s3",
-        "bytes": len(raw), "sha256": digest(raw), "known_sha256": digest(known(apps)),
+        "bytes": len(raw), "sha256": digest(raw),
         "source_version": before[-32:].rstrip(b"\0").decode("ascii"),
         "regions": {name: {"offset": at, "bytes": sizes[name], "sha256": digest(parts[name])}
                     for name, at in offsets.items()},
         "packages": {name: digest(blob) for name, blob in apps.items()},
     }
-    # A standalone release has no manifest. Recover the optional package
-    # pins from the release index and require the exact table in its firmware.
-    if known(apps) not in parts["system_a"]:
-        index = json.loads((ROOT / "sumios.json").read_text())
-        extra = {a["id"]: a["versions"][0] for a in index["apps"] if a["id"] not in apps}
-        manifest["store_sizes"] = {name: v["size"] for name, v in extra.items()}
-        manifest["packages"].update({name: v["sha256"] for name, v in extra.items()})
-        manifest["known_sha256"] = digest(known(apps, extra=store_rows(manifest)))
+    manifest["store_sizes"] = {name: v["size"] for name, v in extra.items()}
+    manifest["packages"].update({name: v["sha256"] for name, v in extra.items()})
+    manifest["known_sha256"] = digest(known(apps, extra=store_rows(manifest)))
     validate(raw, manifest)
     return manifest
 
