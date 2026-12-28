@@ -47,7 +47,7 @@ FOLDERS = {"ftp": "/ftp"}
 KEYS = {"service", "binary", "folder", "account", "help", "examples", "window"}
 # Ids the Portal's own windows use, and the words its service API takes in the place of an id.
 RESERVED = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
-            "radio", "poll", "cancel"}
+            "radio", "music", "poll", "cancel"}
 FIELD = re.compile(r"([a-z]{1,15})([?!*]{0,2})")
 
 

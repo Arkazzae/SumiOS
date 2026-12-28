@@ -75,7 +75,76 @@ async function radio({ page, card, t, button, saved }) {
   assert(existsSync(file))
 }
 
-const WINDOWS = { radio }
+async function music({ page, card, t, button, pane, portal }) {
+  const { mp3, id3 } = await import('./sample-sounds.mjs')
+  const songs = pane.locator('.sounds li'), albums = pane.locator('.music-body > ul li'), bar = pane.locator('.sound-bar')
+  const file = (name, buffer) => ({ name, mimeType: 'audio/mpeg', buffer }), send = files => pane.locator('input[type=file]').setInputFiles(files)
+  const album = async name => { await albums.filter({ hasText: name }).locator('button').click(); await pane.locator('h2', { hasText: name }).waitFor() }
+  await album('Low Tide')
+  await songs.nth(4).getByText('1:48').waitFor()
+  assert.equal(await songs.count(), 5)
+  await pane.getByText('9:13').waitFor()
+  // It plays, goes on to the next and survives a look at another album.
+  await songs.nth(1).locator('button').first().click()
+  await bar.getByText(/0:0[1-9] \/ 2:01/).waitFor()
+  await bar.getByRole('button', { name: t('soundNext') }).click()
+  await bar.getByText('Salt on the Window').waitFor()
+  assert.equal(await songs.nth(2).locator('button').first().getAttribute('aria-current'), 'true')
+  await album('Mierzeja')
+  assert(await bar.isVisible())
+  await album('Low Tide')
+  await bar.getByRole('button', { name: t('soundPause') }).click()
+  await bar.getByRole('button', { name: t('soundPlay') }).waitFor()
+  // Deleting the file that plays asks first, then lets it go.
+  await songs.nth(2).locator('button').first().focus()
+  await page.keyboard.press('Delete')
+  await button('no').click()
+  assert(existsSync(join(card, 'music/Nora Vale - Low Tide/03 Salt on the Window.mp3')))
+  await page.keyboard.press('Delete')
+  await button('yesDelete').click()
+  await songs.nth(4).waitFor({ state: 'detached' })
+  assert(!existsSync(join(card, 'music/Nora Vale - Low Tide/03 Salt on the Window.mp3')))
+  assert(!await bar.isVisible())
+  // A new album, a file that is not music, a song, and the same name again.
+  await button('musicNew').click()
+  await page.keyboard.type('Kto - Coś: nowego')
+  await page.keyboard.press('Enter')
+  await pane.getByText(t('musicNone')).waitFor()
+  const added = join(card, 'music/Kto - Coś- nowego/Jeden.mp3')
+  await send([file('photo.jpg', Buffer.from('x')), file('Jeden.mp3', mp3(20, 1, id3(4, 'Raz', 'Kto')))])
+  await pane.getByText('Raz').waitFor()
+  assert.equal(await pane.locator('.msg').innerText(), t('musicOnly'))
+  const before = readFileSync(added)
+  await send([file('jeden.MP3', mp3(30))])
+  await button('no').click()
+  await page.waitForTimeout(200)
+  assert(readFileSync(added).equals(before))
+  await send([file('jeden.MP3', mp3(30))])
+  await button('yesReplace').click()
+  await songs.getByText('0:30').waitFor()
+  assert(readFileSync(added).equals(mp3(30)))
+  // More than the app lists, and only the rows in view are read, never a whole file.
+  for (let i = 0; i < 60; i++) writeFileSync(join(card, 'music/Kto - Coś- nowego', `${String(i).padStart(2, '0')} ${LONG.slice(0, 60)}.mp3`), mp3(40, i + 1))
+  const reads = []
+  page.on('request', r => r.url().includes('/api/file?') && reads.push(r.url()))
+  await page.keyboard.press('Alt+r')
+  await songs.nth(60).waitFor({ state: 'attached' })
+  await songs.nth(1).getByText('0:40').waitFor()
+  await page.waitForTimeout(600)
+  assert(reads.length < 25, String(reads.length))
+  const over = await pane.locator('.sounds .over').count()
+  await pane.getByText(t('musicOver', { n: 61 - over, all: 61 })).waitFor()
+  assert(over >= 29)
+  // Nothing on the card yet.
+  rmSync(join(card, 'music'), { recursive: true })
+  await page.keyboard.press('Alt+r')
+  await pane.getByText(t('musicEmpty')).waitFor()
+  await send([file('First.mp3', mp3(5))])
+  await songs.getByText('0:05').waitFor()
+  assert(existsSync(join(card, 'music/First.mp3')))
+}
+
+const WINDOWS = Object.fromEntries(Object.entries({ radio, music }).filter(([id]) => !process.argv[2] || id === process.argv[2]))
 
 async function main() {
   const { createPortal, seed } = await import('./mock.mjs')
@@ -103,6 +172,9 @@ async function main() {
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
         assert.deepEqual(errors, [])
         console.log(language, id, 'passed')
+      } catch (e) {
+        if (process.env.PORTAL_SHOTS) await page.screenshot({ path: join(process.env.PORTAL_SHOTS, `${language}-${id}-failed.png`) })
+        throw e
       } finally {
         await page.close()
         await portal.close()

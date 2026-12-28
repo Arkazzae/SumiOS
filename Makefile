@@ -1626,7 +1626,7 @@ test-sim:
 test-portal: $(BUILD)/test_portal_cross
 	$(BUILD)/test_portal_cross
 	node --test tools/portal/test_api.mjs tools/portal/test_mock.mjs tools/portal/test_codec.mjs tools/portal/test_cross.mjs \
-	    tools/portal/test_extensions.mjs tools/portal/test_radio.mjs
+	    tools/portal/test_extensions.mjs tools/portal/test_radio.mjs tools/portal/test_sounds.mjs
 	$(PYTHON) tools/portal/pack.py
 
 # The portal's command line, tried against the mock. Needs Node 20 and python3.

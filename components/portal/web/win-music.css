@@ -1,0 +1,32 @@
+/* The sleeves on the left, the open album beside them. */
+.music-body { flex: 1; min-height: 0; display: flex; }
+.music-body > ul { width: 270px; flex: none; margin: 0; padding: 0 8px 8px; overflow: auto; list-style: none; border-right: 1px solid var(--line); }
+.music-body > ul button { width: 100%; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: 10px; background: none; text-align: left; outline-offset: -2px; }
+.music-body > ul button:hover { background: #ffffff0a; }
+.music-body > ul [aria-current=true] { background: #2b2f39; }
+.music-body > ul .over { opacity: .55; }
+.music-body button > div { min-width: 0; display: grid; gap: 2px; }
+.music-body ul div > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-body ul strong { font-weight: 600; }
+.music-body ul small { color: var(--quiet); font-size: 12px; }
+.sleeve { flex: none; display: grid; place-items: center; width: 46px; aspect-ratio: 1; border-radius: 5px; background: #383d4a; color: var(--quiet); }
+.music-body > section { flex: 1; min-width: 0; overflow: auto; padding: 4px 12px 12px; }
+.music-body header { display: flex; align-items: end; gap: 20px; padding: 4px 8px 18px; }
+.music-body header:empty { display: none; }
+.music-body header .sleeve { width: 132px; border-radius: 8px; }
+.music-body header .sleeve svg { width: 48px; height: 48px; }
+.music-body header > div { min-width: 0; display: grid; gap: 5px; }
+.music-body h2 { margin: 0; font-size: 26px; font-weight: 650; line-height: 1.15; letter-spacing: -.02em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.music-body header p { margin: 0; color: var(--quiet); font-size: 13px; }
+.music-body h2 + p { color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
+.music-body header p:empty, .bare .music-body > ul { display: none; }
+.music-pane .file-toolbar > :first-child { display: none; }
+@container (max-width: 700px) {
+  .music-body > ul { width: 100%; border: 0; }
+  .music-pane:not(.inside, .bare) section, .inside .music-body > ul { display: none; }
+  .music-pane.inside .file-toolbar > :first-child { display: inline-flex; }
+  .music-body header { gap: 14px; align-items: start; }
+  .music-body header .sleeve { width: 96px; }
+  .music-body h2 { font-size: 21px; }
+}
+@media (max-width: 760px) { .win:has(.music-pane) { min-height: 480px; } }

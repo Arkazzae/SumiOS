@@ -27,6 +27,7 @@ const CORE = [
   { id: 'notes', make: makeNotes, w: 900, h: 530, minW: 360, minH: 320 },
   { id: 'paint', make: makePaint, w: 1040, h: 580, minW: 460, minH: 410 },
   { id: 'radio', make: later(async () => (await import('./win-radio.js')).makeRadio, 'win-radio'), w: 860, h: 540, minW: 340, minH: 380 },
+  { id: 'music', make: later(async () => (await import('./win-music.js')).makeMusic, 'win-music', 'sounds'), w: 900, h: 560, minW: 340, minH: 380 },
   { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
   { id: 'settings', make: makeSettings, w: 810, h: 516, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
@@ -540,6 +541,7 @@ export function showDesk(root, loggedOut) {
     notes: ['newNote', 'save', 'saveCopy', 'noteSearch'],
     paint: ['newDrawing', 'saveDevice', 'saveCopy', 'undo', 'redo'],
     radio: ['radioAdd', 'save', 'undo', 'radioUp', 'radioDown'],
+    music: ['musicNew', 'upload', 'prefsReload'],
     settings: ['prefsSearch'], store: ['shopSearch', 'shopRefresh'],
     screen: ['screenPause', 'screenPad', 'shot'],
   }
