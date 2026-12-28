@@ -24,6 +24,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`qr`](qr) | Create and save QR codes |
 | [`radio`](radio) | Internet radio and background playback |
 | [`reader`](reader) | A bookshelf and a reader for text and EPUB files |
+| [`slide2048`](slide2048) | Slide and merge the tiles to reach 2048, by [KikyTokamuro](https://github.com/KikyTokamuro) |
 | [`snake`](snake) | The classic, with a snake that glides |
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
 | [`synth`](synth) | Two octaves on the keyboard, with the names of the chords |

@@ -2,6 +2,10 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
+## Unreleased
+
+- [2048](apps/slide2048), a new game. Slide with the arrows or WASD, and come back later to the game you left. Thanks to [KikyTokamuro](https://github.com/KikyTokamuro).
+
 ## 0.1.0-alpha.9 (2026-12-27)
 
 Start with six apps and choose the rest from a catalogue of 40. This release adds eight apps, a new Store layout and Russian across SumiOS.

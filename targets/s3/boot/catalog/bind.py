@@ -15,11 +15,12 @@ LIST = ROOT / "updates/sumios-apps.list"
 PAGES_MAX = 4  # Of one app, CATALOG_PAGES_MAX.
 # Names that two apps use for their own. Only a host program links them together.
 CLASHES = {
-    "fishing": ("kinds",), 
-    "paint": ("kinds", "say"), 
+    "fishing": ("kinds",),
+    "paint": ("kinds", "say"),
     "vpn": ("qr_bits", "qr_encode", "qr_room"),
-    "slide2048": ("game_new", "game_pause", "game_resume", "game_move", "game_save", "game_load")
+    "slide2048": ("game_new", "game_pause", "game_resume", "game_move", "game_save", "game_load"),
 }
+
 
 def imports(folder, name, raw):
     """The exports a package calls, by slot. The package must be what its ELF links to."""
