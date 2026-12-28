@@ -2,6 +2,22 @@
 
 What changed, for people who use SumiOS. Version numbers are explained in [docs/versioning.md](docs/versioning.md).
 
+## Unreleased
+
+### Changed
+
+- When there is nothing to show, each app now draws a screen in its own style and says what to do next. Music shows an empty record sleeve, Reader an empty book, Paint its gallery and the emulators a cartridge.
+- Music notices the card and the first album by itself.
+- Recorder and Passwords tell apart a missing card, a card that fails and a damaged file. Recorder also says when the card is full.
+- Keyboard says whether `Ctrl` + `U` goes to USB or Bluetooth.
+
+### Fixed
+
+- Level, Pedometer and Fishing no longer flash a sensor error while the motion sensor starts. If the sensor stops answering, SumiOS keeps trying to reach it.
+- Keyboard waits for a paired computer before it asks you to pair one.
+- Loading messages no longer flash for a moment in network apps, Files, Music, Video and the emulators.
+- A cancelled request in a network app says that it was cancelled, not that the list is empty.
+
 ## 0.1.0-alpha.9 (2026-12-27)
 
 Start with six apps and choose the rest from a catalogue of 40. This release adds eight apps, a new Store layout and Russian across SumiOS.
