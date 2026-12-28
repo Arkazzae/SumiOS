@@ -12,8 +12,10 @@
   "mute": "Mute",
   "tv": "Television",
   "name": "Device name",
-  "error": "IR unavailable",
-  "full": "Cannot save",
+  "error": "The IR LED does not work",
+  "retry": "Enter tries again",
+  "full": "Not saved",
+  "lost": "The change ends with the app",
   "remove": "Remove this remote?",
   "confirm": "Enter confirms",
   "send": "Enter sends"

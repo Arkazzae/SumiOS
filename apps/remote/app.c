@@ -1,5 +1,5 @@
 /* Address and command bytes are in protocol order (LSB first). */
-#include "../common/ui.h"
+#include "../common/scene_side.h"
 enum { LIST, PAD, TEST, CHECK_CODE, NAME, REMOVE };
 enum {
     BG = 0x191d29,
@@ -199,6 +199,21 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     }
     return true;
 }
+/* The remote control itself. When its light fails, the lamp is red and the waves are dark. */
+static void failed(gfx_surface_t *s, bool light)
+{
+    static const unsigned keys[] = {RED, GREEN, BLUE, YELLOW, BLUE, YELLOW};
+    clear(s, BG);
+    L(12, 25, T(TITLE), Title, WHITE);
+    box(s, 162, 50, 52, 110, 13, 0x3a4359);
+    box(s, 178, 46, 20, 8, 3, light ? RED : 0x515b75);
+    for (int i = 0; i < 6; i++)
+        box(s, 169 + 21 * (i % 2), 61 + 25 * (i / 2), 17, i < 2 ? 17 : 20, 6, keys[i]);
+    for (int i = 0; light && i < 3; i++)
+        gfx_arc(s, FX(188), FX(48), FX(14 + 10 * i), FX(4), -9000, 18000,
+                (gfx_ink_t){rgb(0x515b75), (uint8_t)(255 - 75 * i)});
+    beside(s, 12, 62, 136, light ? T(ERROR) : T(FULL), light ? T(RETRY) : T(LOST), WHITE, DIM);
+}
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     remote_t *a = app;
@@ -272,7 +287,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             }
     }
     if (a->error)
-        message(s, BG, WHITE, a->error, "");
+        failed(s, a->error == T(ERROR));
     return a->flash > now ? a->flash : OS_NEVER;
 }
 const os_app_t app_remote = {SUMIOS_API, sizeof(remote_t), open_app, close_app, key, draw};

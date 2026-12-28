@@ -37,5 +37,27 @@ int main(void)
     press('m');
     CHECK(stage_ir() == 0x2127);
     stage_close();
+    static const char *const languages[] = {"pl", "ru"};
+    for (int i = 0; i < 2; i++) {
+        char name[16];
+        stage_language(languages[i]);
+        stage_open(&app_remote);
+        press(OS_KEY_ENTER);
+        stage_id("level"); /* Has no right to the light. */
+        press(OS_KEY_ENTER);
+        snprintf(name, sizeof name, "no-light-%s", languages[i]);
+        CHECK(stage_picture(name));
+        stage_id(NULL);
+        press(OS_KEY_ENTER);
+        CHECK(stage_ir());
+        press(OS_KEY_ESC);
+        stage_values_full(true);
+        press(OS_KEY_DELETE);
+        press(OS_KEY_ENTER);
+        snprintf(name, sizeof name, "not-saved-%s", languages[i]);
+        CHECK(stage_picture(name));
+        stage_values_full(false);
+        stage_close();
+    }
     TEST_END();
 }
