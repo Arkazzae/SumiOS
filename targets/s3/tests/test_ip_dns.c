@@ -46,7 +46,7 @@ static int step(void)
 
 typedef struct {
     uint32_t server;
-    unsigned port, id, size;
+    unsigned port, id, size, type;
     char name[DNS_NAME + 1];
     uint8_t msg[512];
 } asked_t;
@@ -73,7 +73,8 @@ static bool asked(asked_t *a)
         size_t end = 0;
         CHECK(dns_name(a->msg, a->size, 12, a->name, &end));
         CHECK_EQ(end + 4, a->size);
-        CHECK_EQ(wire_be16(a->msg + end), 1);
+        a->type = wire_be16(a->msg + end);
+        CHECK(a->type == 1 || a->type == 12); /* A or PTR. */
         CHECK_EQ(wire_be16(a->msg + end + 2), 1);
         CHECK(a->port >= 49152);
         return true;
@@ -143,6 +144,12 @@ static void cname_rr(response_t *r, const char *name, uint32_t ttl, const char *
 {
     uint8_t d[300];
     rr(r, name, 5, ttl, d, put_name(d, alias));
+}
+
+static void ptr_rr(response_t *r, const char *name, uint32_t ttl, const char *target)
+{
+    uint8_t d[300];
+    rr(r, name, 12, ttl, d, put_name(d, target));
 }
 
 static void send_from(const response_t *r, uint32_t from, unsigned sport, unsigned dport)
@@ -220,6 +227,91 @@ static void rfc_vector(void)
         chain[2 * i] = 0xc0, chain[2 * i + 1] = 2 * (i - 1);
     CHECK(dns_name(chain, sizeof chain, 2 * 30, out, &next));
     CHECK(!dns_name(chain, sizeof chain, 2 * 99, out, &next));
+}
+
+static void reverse(void)
+{
+    start();
+    asked_t a;
+    response_t r;
+
+    /* 1.2.3.4 asks for 4.3.2.1.in-addr.arpa, a PTR query. */
+    CHECK_EQ(dns_reverse(&dns, &query, 0x01020304u, now), IP_AGAIN);
+    step();
+    CHECK(asked(&a));
+    CHECK_EQ(a.type, 12);
+    CHECK(!strcmp(a.name, "4.3.2.1.in-addr.arpa"));
+
+    /* An A record and a PTR owned by something else are ignored; the PTR
+     * of the question is the answer. */
+    begin(&r, &a, 0);
+    a_rr(&r, NULL, 300, 0x05060708u);
+    ptr_rr(&r, "other.example", 300, "wrong.example");
+    ptr_rr(&r, NULL, 300, "host.example.com");
+    reply(&r, &a);
+    CHECK_EQ(step(), IP_OK);
+    CHECK(!strcmp(query.name, "host.example.com"));
+    CHECK_EQ(stack.udp, NULL);
+
+    /* A PTR whose name is a pointer back to the question. */
+    CHECK_EQ(dns_reverse(&dns, &query, 0x01020304u, now), IP_AGAIN);
+    step();
+    CHECK(asked(&a));
+    begin(&r, &a, 0);
+    uint8_t ptr[2] = {0xc0, 12};
+    rr(&r, NULL, 12, 300, ptr, sizeof ptr);
+    reply(&r, &a);
+    CHECK_EQ(step(), IP_OK);
+    CHECK(!strcmp(query.name, "4.3.2.1.in-addr.arpa"));
+
+    /* No name exists. */
+    CHECK_EQ(dns_reverse(&dns, &query, 0x0a000001u, now), IP_AGAIN);
+    step();
+    CHECK(asked(&a));
+    begin(&r, &a, 3);
+    reply(&r, &a);
+    CHECK_EQ(step(), DNS_ENXDOMAIN);
+
+    /* The name exists without a PTR. */
+    CHECK_EQ(dns_reverse(&dns, &query, 0x0a000002u, now), IP_AGAIN);
+    step();
+    CHECK(asked(&a));
+    begin(&r, &a, 0);
+    a_rr(&r, NULL, 300, 0x05060708u);
+    reply(&r, &a);
+    CHECK_EQ(step(), DNS_ENODATA);
+
+    /* A truncated answer fails outright. */
+    CHECK_EQ(dns_reverse(&dns, &query, 0x0a000003u, now), IP_AGAIN);
+    step();
+    CHECK(asked(&a));
+    begin(&r, &a, 0x0200);
+    ptr_rr(&r, NULL, 300, "host.example.com");
+    reply(&r, &a);
+    CHECK_EQ(step(), DNS_ETRUNCATED);
+
+    /* Every server answers SERVFAIL. */
+    CHECK_EQ(dns_reverse(&dns, &query, 0x0a000004u, now), IP_AGAIN);
+    for (unsigned i = 0; i < DNS_ROUNDS * 2; ++i) {
+        step();
+        CHECK(asked(&a));
+        begin(&r, &a, 2);
+        reply(&r, &a);
+    }
+    CHECK_EQ(wait_result(0), DNS_EFAILED);
+
+    /* With no servers the query is unreachable at once. */
+    dns_servers(&dns, 0, 0);
+    CHECK_EQ(dns_reverse(&dns, &query, 0x0a000005u, now), IP_EUNREACH);
+    CHECK_EQ(stack.udp, NULL);
+
+    /* A cancelled reverse query leaves no socket. */
+    dns_servers(&dns, FIRST, SECOND);
+    CHECK_EQ(dns_reverse(&dns, &query, 0x0a000006u, now), IP_AGAIN);
+    step();
+    dns_cancel(&query);
+    CHECK_EQ(query.result, IP_EABORTED);
+    CHECK_EQ(stack.udp, NULL);
 }
 
 static void names(void)
@@ -665,6 +757,7 @@ int main(void)
     plain();
     cache();
     cnames();
+    reverse();
     failures();
     robustness();
     if (!test_failures)
