@@ -281,6 +281,7 @@ export function createPortal(options = {}) {
   // an installed app's, and never under an id of the Portal's own, as portal_extension_card_id.
   const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
     'calendar',
+    'flashcards',
     'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
   const installedIds = () => new Set([...packages.keys(), ...(initialApp ? [initialApp] : [])])
   const builtin = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json'), 'utf8'))

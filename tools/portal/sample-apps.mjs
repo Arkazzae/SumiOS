@@ -36,7 +36,25 @@ function calendar(file, pl) {
     birthday(pl ? 'Urodziny taty' : 'Dad’s birthday', 17, 1961)), 60 * 24 * 40)
 }
 
+function flashcards(file, pl) {
+  const deck = (name, cards, days) => file(`/flashcards/${name}.tsv`, cards.map(card => card.join('\t') + '\n').join(''), 60 * 24 * days)
+  deck(pl ? 'Hiszpański, kuchnia' : 'Spanish, the kitchen', [['la cuchara', 'łyżka', 'spoon'], ['el tenedor', 'widelec', 'fork'],
+    ['el cuchillo', 'nóż', 'knife'], ['la olla', 'garnek', 'pot'], ['la sartén', 'patelnia', 'frying pan'], ['el horno', 'piekarnik', 'oven'],
+    ['la nevera', 'lodówka', 'fridge'], ['hervir', 'gotować we wrzątku', 'to boil'], ['pelar', 'obierać', 'to peel'],
+    ['una pizca de sal', 'szczypta soli', 'a pinch of salt'], ['¿Me pasas el aceite?', 'Podasz mi olej?', 'Could you pass me the oil?']]
+    .map(([q, a, b]) => [q, pl ? a : b]), 1)
+  deck(pl ? 'Alfabet Morse’a' : 'Morse code', [['A', '.-'], ['B', '-...'], ['C', '-.-.'], ['D', '-..'], ['E', '.'], ['F', '..-.'], ['G', '--.'],
+    ['H', '....'], ['I', '..'], ['J', '.---'], ['K', '-.-'], ['L', '.-..'], ['M', '--'], ['N', '-.'], ['O', '---'], ['P', '.--.'], ['Q', '--.-'],
+    ['R', '.-.'], ['S', '...'], ['T', '-'], ['U', '..-'], ['V', '...-'], ['W', '.--'], ['X', '-..-'], ['Y', '-.--'], ['Z', '--..']], 9)
+  deck(pl ? 'Chmury' : 'Clouds', pl
+    ? [['Cirrus', 'Wysoka, z kryształków lodu, wygląda jak pióra. Często zapowiada zmianę pogody.'], ['Cumulus', 'Kłębiasta, z płaską podstawą. Pogodny dzień.'],
+      ['Stratus', 'Niska, szara warstwa. Mżawka.'], ['Cumulonimbus', 'Burzowa, sięga kilkunastu kilometrów i ma wierzch jak kowadło.'], ['Nimbostratus', 'Ciemna warstwa, z której długo pada.']]
+    : [['Cirrus', 'High, made of ice crystals, looks like feathers. Often comes before a change of weather.'], ['Cumulus', 'Heaped, with a flat base. A fair day.'],
+      ['Stratus', 'A low grey layer. Drizzle.'], ['Cumulonimbus', 'A storm cloud, over ten kilometres tall with a top like an anvil.'], ['Nimbostratus', 'A dark layer with long rain.']], 30)
+}
+
 export function sampleApps(file, language) {
   const pl = language === 'pl'
   calendar(file, pl)
+  flashcards(file, pl)
 }

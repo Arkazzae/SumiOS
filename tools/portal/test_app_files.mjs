@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addEvent, changeEvent, DAY, locks, occurrences, parseCalendar, refind, removeEvent, toBinary, toBytes,
   toDay } from '../../components/portal/web/calendar-ics.js'
+import { CARDS_MAX, checkDeck, newCard, oneLine, parseDeck, parseRows, SIZE_MAX, writeDeck } from '../../components/portal/web/cards-tsv.js'
 
 const utc = () => 0
 const bin = s => toBinary(new TextEncoder().encode(s))
@@ -131,4 +132,44 @@ test('Calendar finds an opened event again only when it is surely the same', () 
   const block = file.slice(second.at, second.at + second.size)
   assert.equal(refind(parseCalendar('X\r\n' + block + block, 0, utc).events, second), null)
   assert.equal(refind(parseCalendar(block.replace('Second', 'Third'), 0, utc).events, second), null)
+})
+
+const utf8 = s => new TextEncoder().encode(s)
+const sides = deck => deck.cards.map(({ q, a }) => [q, a])
+
+test('a deck stays the same bytes but for the cards that changed', () => {
+  const file = '\ufeff\r\n4+5\t9\r\n\n\nDog\tPies\tthe animal\nkot\tcat\rskipped by the app\r\n\r\n'
+  const deck = parseDeck(utf8(file))
+  assert.deepEqual(sides(deck), [['4+5', '9'], ['Dog', 'Pies\tthe animal'], ['kot', 'cat']])
+  assert.equal(writeDeck(deck), file)
+  assert(checkDeck(deck).ok)
+  deck.cards[0].a = 'dziewięć'
+  deck.cards.push(newCard('koń', 'horse'), newCard())
+  assert.equal(writeDeck(deck), file.replace('9', 'dziewięć').replace('app\r\n\r\n', 'app\r\nkoń\thorse\r\n\r\n'))
+  // A last line without its end gets one before the next card.
+  const open = parseDeck(utf8('a\tb'))
+  open.cards.push(newCard('c', 'd'))
+  assert.equal(writeDeck(open), 'a\tb\nc\td\n')
+})
+
+test('what the app refuses is known before saving', () => {
+  const check = s => checkDeck(parseDeck(utf8(s)))
+  assert.equal(check('a\tb\nnothing\n').half, 1)
+  assert.equal(check('\tb\n').half, 0)
+  assert.equal(check('a\tb\n\t\n').half, 1)
+  assert(!check('\n\n').ok)
+  assert(check('a\tb\n'.repeat(CARDS_MAX)).ok)
+  assert(!check('a\tb\n'.repeat(CARDS_MAX + 1)).ok)
+  assert(check('a\t' + 'b'.repeat(SIZE_MAX - 2)).ok)
+  assert(!check('a\t' + 'b'.repeat(SIZE_MAX - 1)).ok)
+  assert.equal(parseDeck(Uint8Array.of(97, 9, 0xb1)), null, 'not UTF-8')
+  assert.equal(parseDeck(utf8('a\t\0b')), null)
+  assert.equal(oneLine('one\r\ntwo\tthree\u0007'), 'one two three')
+})
+
+test('rows of a spreadsheet are read with their quotes', () => {
+  assert.deepEqual(parseRows('a\tb\r\n\r\nc\td\r\n'), [['a', 'b'], ['c', 'd']])
+  assert.deepEqual(parseRows('"two\nlines"\t"a ""word"""\n"open\tx"y\n'), [['two lines', 'a "word"'], ['"open', 'x"y']])
+  assert.deepEqual(parseRows('one\n two \nthree'), [['one'], ['two'], ['three']])
+  assert.deepEqual(parseRows('a\t\tc'), [['a', '', 'c']])
 })
