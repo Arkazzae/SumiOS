@@ -464,7 +464,7 @@ static void strangers(void)
 /* The covers as the packages have them, made by tools/apps/cover.py, and the time played. */
 static uint8_t fishing_cover[SHELL_COVER_BYTES], snake_cover[SHELL_COVER_BYTES];
 static uint8_t gameboy_cover[SHELL_COVER_BYTES], nes_cover[SHELL_COVER_BYTES];
-static uint8_t p8_cover[SHELL_COVER_BYTES];
+static uint8_t p8_cover[SHELL_COVER_BYTES], snes_cover[SHELL_COVER_BYTES];
 static bool snake_on_card; /* Read only when it is chosen, into the memory the shell lends. */
 static uint16_t cover_room[SHELL_COVER_BYTES / 2];
 
@@ -489,6 +489,8 @@ static const uint8_t *cover(int i, uint8_t *room)
         return nes_cover;
     if (!strcmp(english, "PICO-8"))
         return p8_cover;
+    if (!strcmp(english, "SNES"))
+        return snes_cover;
     if (strcmp(english, "Snake"))
         return NULL;
     if (!snake_on_card)
@@ -614,10 +616,12 @@ static void group(void)
         {"Snake", "Wąż", &gfx_icon_snake, SHELL_GAMES},
         {"NES", "NES", &gfx_icon_games, SHELL_EMULATORS},
         {"PICO-8", "PICO-8", &gfx_icon_games, SHELL_EMULATORS},
+        {"SNES", "SNES", &gfx_icon_games, SHELL_EMULATORS},
     };
     read_cover("gameboy", gameboy_cover);
     read_cover("nes", nes_cover);
     read_cover("p8", p8_cover);
+    read_cover("snes", snes_cover);
     list = installed;
     config.count = 3;
     start(&sh, true);
@@ -641,6 +645,12 @@ static void group(void)
     times(&sh, OS_KEY_RIGHT, 1);
     games_moment("emulators-p8", &sh);
     CHECK(sh.cover == p8_cover);
+    config.count = 6;
+    shell_apps(&sh, config.count);
+    CHECK_EQ(sh.groups[SHELL_EMULATORS].count, 4);
+    times(&sh, OS_KEY_RIGHT, 1);
+    games_moment("emulators-snes", &sh);
+    CHECK(sh.cover == snes_cover);
     press(&sh, OS_KEY_ESC, 0);
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);

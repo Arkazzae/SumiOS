@@ -275,6 +275,7 @@ def emulator_core(folder, root):
     """Only the bundled emulator apps compile their cores into their packages."""
     return {root / "apps/gameboy": root / "components/gb",
             root / "apps/nes": root / "components/nes",
+            root / "apps/snes": root / "components/snes",
             root / "apps/p8": root / "components/p8"}.get(folder)
 
 

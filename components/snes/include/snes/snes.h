@@ -1,0 +1,72 @@
+/* SNES without external coprocessors. All memory belongs to the caller. */
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+enum {
+    SNES_WRAM = 128 * 1024,
+    SNES_VRAM = 64 * 1024,
+    SNES_RAM = SNES_WRAM + SNES_VRAM,
+    SNES_PAGE = 1024,
+    SNES_MAX = 4 * 1024 * 1024,
+    SNES_WIDTH = 256,
+    SNES_HEIGHT = 224,
+    SNES_B = 0x8000,
+    SNES_Y = 0x4000,
+    SNES_SELECT = 0x2000,
+    SNES_START = 0x1000,
+    SNES_UP = 0x800,
+    SNES_DOWN = 0x400,
+    SNES_LEFT = 0x200,
+    SNES_RIGHT = 0x100,
+    SNES_A = 0x80,
+    SNES_X = 0x40,
+    SNES_L = 0x20,
+    SNES_R = 0x10,
+};
+
+typedef enum { SNES_OK, SNES_BAD_ROM, SNES_CHIP, SNES_NO_RAM, SNES_IO, SNES_STOP } snes_result_t;
+/* A page stays valid until the next call. Offsets exclude the copier header. */
+typedef const uint8_t *(*snes_page_t)(void *user, unsigned offset);
+/* The line has 256 BGR555 colours with red in bits 0..4. */
+typedef void (*snes_line_t)(void *user, unsigned y, const uint16_t *pixels);
+
+typedef struct {
+    uint16_t a, x, y, d, s, pc;
+    uint8_t db, pb, p;
+    bool emu, wait;
+} snes_cpu_t;
+
+typedef struct {
+    uint8_t regs[64], oam[544];
+    uint16_t palette[256], scroll[8], matrix[8], fixed;
+    uint16_t va, read_buffer, oa, ca;
+    uint8_t prev, prev7, colour_low, object_low;
+    bool h_high, v_high;
+    uint16_t latched_h, latched_v;
+} snes_ppu_t;
+
+typedef struct {
+    snes_cpu_t cpu;
+    snes_ppu_t ppu;
+    uint8_t *ram, *vram, *sram;
+    unsigned rom_size, save_size;
+    bool hirom, pal, battery, dirty, fast;
+    snes_page_t page;
+    void *user;
+    const uint8_t *last;
+    unsigned base;
+    snes_result_t error;
+    uint32_t waddr;
+    uint16_t buttons, serial, joy, quotient, product;
+    uint8_t io[16], dma[8][16], ports[4], hdma, open_bus;
+    bool strobe, nmi, irq, pending;
+    unsigned line, cycles;
+} snes_t;
+
+/* Give the core SNES_RAM bytes plus space for cartridge RAM. A ROM must be
+ * a multiple of 32 KiB. No pointer into the ROM is kept across page calls. */
+snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned rom_size,
+                        snes_page_t page, void *user);
+snes_result_t snes_frame(snes_t *s, uint16_t buttons, snes_line_t output, void *user);

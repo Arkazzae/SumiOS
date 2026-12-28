@@ -307,17 +307,17 @@ GB_HOT static void sample(gb_t *gb)
 GB_HOT void gb_apu_sync(gb_t *gb)
 {
     gb_apu_t *a = &gb->apu;
-    uint32_t n = gb->now - a->at;
+    uint32_t n = gb->now / 2 - a->at;
     if (!n)
         return;
     /* The cycle in which bit 12 falls next, counted from 1. */
-    uint32_t to_step = (0x2000 - ((gb->div + a->at * 4) & 0x1fff)) / 4;
+    uint32_t to_step = (0x2000 - ((a->div + a->at * 4) & 0x1fff)) / 4;
     if (a->step_due) {
         a->step_due = false;
         if (a->power)
             sequencer_step(a);
     }
-    a->at = gb->now;
+    a->at = gb->now / 2;
     while (n) {
         /* The sequencer's step comes first in its cycle. */
         if (to_step == 1 && a->power)
@@ -349,18 +349,36 @@ GB_HOT void gb_apu_sync(gb_t *gb)
 /* DIV is about to be cleared. If the sequencer's bit was set, it falls in the next cycle. */
 void gb_apu_divider_reset(gb_t *gb)
 {
-    gb->apu.step_due |= (divider(gb) & 0x1000) != 0;
+    gb->apu.step_due |= ((gb->apu.div + gb->apu.at * 4) & 0x1000) != 0;
+    gb->apu.div = (uint16_t)(0 - gb->apu.at * 4);
 }
 
 uint8_t gb_apu_read(gb_t *gb, uint16_t addr)
 {
     gb_apu_t *a = &gb->apu;
     gb_apu_sync(gb);
+    if (addr == 0xff76) {
+        uint8_t pcm = 0;
+        for (int i = 0; i < 2; i++) {
+            gb_pulse_t *p = &a->pulse[i];
+            if (p->on && (duties[p->duty] >> p->step & 1))
+                pcm |= p->envelope.volume << (4 * i);
+        }
+        return pcm;
+    }
+    if (addr == 0xff77) {
+        gb_wave_t *w = &a->wave;
+        uint8_t wave = w->position & 1 ? w->sample & 15 : w->sample >> 4;
+        uint8_t noise = a->noise.on && !(a->noise.lfsr & 1) ? a->noise.envelope.volume : 0;
+        return (w->on ? wave >> w->shift : 0) | noise << 4;
+    }
     if (addr >= 0xff30) {
-        /* While the channel plays, the CPU reaches the byte it is reading, as it reads it. */
+        /* While playing, only the current byte is visible, and on DMG only as it is read. */
         if (!a->wave.on)
             return a->wave_ram[addr & 15];
-        return a->wave.read_now ? a->wave_ram[a->wave.position >> 1] : 0xff;
+        if (a->wave.read_now || gb->link.host.color)
+            return a->wave_ram[a->wave.position >> 1];
+        return 0xff;
     }
     if (addr == 0xff26)
         return (uint8_t)(0x70 | a->power << 7 | a->noise.on << 3 | a->wave.on << 2 |
@@ -368,12 +386,12 @@ uint8_t gb_apu_read(gb_t *gb, uint16_t addr)
     return a->regs[addr - 0xff10] | read_masks[addr - 0xff10];
 }
 
-/* The channel starts from the first sample after a delay. Triggered as it reads its RAM, it garbles
+/* The channel starts from the first sample after a delay. Triggered on DMG as it reads its RAM, it garbles
  * the first bytes there with those it reads. */
-static void wave_trigger(gb_apu_t *a)
+static void wave_trigger(gb_apu_t *a, bool color)
 {
     gb_wave_t *w = &a->wave;
-    if (w->on && w->timer == 1) {
+    if (!color && w->on && w->timer == 1) {
         int next = ((w->position + 1) & 31) >> 1;
         if (next < 4)
             a->wave_ram[0] = a->wave_ram[next];
@@ -385,9 +403,9 @@ static void wave_trigger(gb_apu_t *a)
     w->timer = 2048 - w->freq + 3;
 }
 
-/* Off, the registers are cleared but for the wave RAM and the length counters. On, the sequencer
+/* Off, the registers are cleared but for the wave RAM and on DMG the length counters. On, the sequencer
  * starts over. */
-static void set_power(gb_apu_t *a, bool on)
+static void set_power(gb_apu_t *a, bool on, bool color)
 {
     if (on == a->power)
         return;
@@ -406,6 +424,8 @@ static void set_power(gb_apu_t *a, bool on)
     memset(&a->noise, 0, sizeof a->noise);
     a->noise.lfsr = 0x7fff;
     a->noise.timer = 2;
+    if (color)
+        return;
     a->pulse[0].length.count = lengths[0];
     a->pulse[1].length.count = lengths[1];
     a->wave.length.count = lengths[2];
@@ -419,20 +439,22 @@ void gb_apu_write(gb_t *gb, uint16_t addr, uint8_t value)
     if (addr >= 0xff30) {
         if (!a->wave.on)
             a->wave_ram[addr & 15] = value;
-        else if (a->wave.read_now)
+        else if (a->wave.read_now || gb->link.host.color)
             a->wave_ram[a->wave.position >> 1] = value;
         return;
     }
     if (addr == 0xff26) {
-        set_power(a, value & 0x80);
+        set_power(a, value & 0x80, gb->link.host.color != NULL);
         set_gains(a);
         return;
     }
     gb_pulse_t *p = &a->pulse[addr >= 0xff15];
     gb_noise_t *c = &a->noise;
-    /* Without power only the length counters can be written. */
+    /* Without power only the DMG length counters can be written. */
     if (a->power)
         a->regs[addr - 0xff10] = value;
+    else if (gb->link.host.color)
+        return;
     else if (addr == 0xff11 || addr == 0xff16)
         value &= 0x3f;
     else if (addr != 0xff1b && addr != 0xff20)
@@ -484,7 +506,7 @@ void gb_apu_write(gb_t *gb, uint16_t addr, uint8_t value)
         a->wave.freq = (uint16_t)((a->wave.freq & 0xff) | (value & 7) << 8);
         a->wave.on &= length_write(&a->wave.length, value, 256, first_half);
         if (value & 0x80)
-            wave_trigger(a);
+            wave_trigger(a, gb->link.host.color != NULL);
         break;
     case 0x20:
         c->length.count = 64 - (value & 0x3f);
@@ -529,6 +551,7 @@ void gb_apu_init(gb_t *gb, uint32_t rate)
 {
     gb_apu_t *a = &gb->apu;
     a->rate = rate;
+    a->div = gb->div;
     a->whole = CYCLE_HZ / rate;
     a->left = sample_cycles(a);
     a->leak = capacitor_leak(rate);

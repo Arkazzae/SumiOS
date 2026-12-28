@@ -12,7 +12,8 @@ enum { R_B, R_C, R_D, R_E, R_H, R_L, R_F, R_A };
 void gb_cpu_init(gb_t *gb)
 {
     static const uint8_t after_boot[8] = {0x00, 0x13, 0x00, 0xd8, 0x01, 0x4d, 0xb0, 0x01};
-    memcpy(gb->r, after_boot, sizeof after_boot);
+    static const uint8_t color_boot[8] = {0x00, 0x00, 0xff, 0x56, 0x00, 0x0d, 0x80, 0x11};
+    memcpy(gb->r, gb->link.host.color ? color_boot : after_boot, sizeof after_boot);
     gb->sp = 0xfffe;
     gb->pc = 0x0100;
 }
@@ -252,7 +253,7 @@ static bool may_run(gb_t *gb)
     if (gb->locked || (gb->halted && !(gb->requested & gb->enabled & INT_ALL))) {
         /* Only an event can change anything, so go to the cycle before it. */
         if (!gb->stop)
-            gb->now = gb->next - 1;
+            gb->now += (gb->next - gb->now - 1) & ~(uint32_t)(gb->cycle - 1);
         return false;
     }
     gb->halted = false;
@@ -287,6 +288,10 @@ GB_HOT void gb_cpu_run(gb_t *gb)
 {
     uint8_t *r = gb->r;
     while (!gb->stop) {
+        if (UNLIKELY(gb->hold || gb->speed_wait)) {
+            gb_cpu_wait(gb);
+            continue;
+        }
         uint8_t op = mem_read(gb, gb->pc);
         /* An interrupt requested by the end of the fetch takes the instruction's place. */
         if (UNLIKELY(gb->attention) && !may_run(gb))
@@ -298,8 +303,10 @@ GB_HOT void gb_cpu_run(gb_t *gb)
         switch (op) {
         case 0x00:
             break;
-        case 0x10: /* STOP: it has a second byte, and goes on as if nothing happened. */
+        case 0x10: /* STOP has a second byte. KEY1 arms a CGB clock change. */
             fetch(gb);
+            if (gb->prepare_speed)
+                gb_speed_switch(gb);
             break;
         case 0x76:
             halt(gb);

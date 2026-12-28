@@ -78,6 +78,46 @@ static void cartridge(unsigned type, unsigned ram)
     picture();
 }
 
+/* Use the same landscape on Color. Load eight palettes through BGPD and DMA a
+ * second map, this time of palette numbers, into the other video bank. */
+static void sunset(void)
+{
+    cartridge(0x1b, 3);
+    rom[0x143] = 0xc0;
+    memcpy(rom + 0x100, (uint8_t[]){0xc3, 0x00, 0x20}, 3);
+    static const uint8_t setup[] = {
+        0xf3, 0xaf, 0xe0, 0x40,               /* di, LCD off */
+        0x3e, 0x80, 0xe0, 0x68,               /* BGPI auto-increment */
+        0x21, 0x00, 0x21, 0x06, 0x40,         /* hl=2100, b=64 */
+        0x2a, 0xe0, 0x69, 0x05, 0x20, 0xfa,   /* copy palettes */
+        0x3e, 0x01, 0xe0, 0x4f,               /* VBK=1 */
+        0x3e, 0x22, 0xe0, 0x51, 0xaf, 0xe0, 0x52, /* source 2200 */
+        0x3e, 0x18, 0xe0, 0x53, 0xaf, 0xe0, 0x54, /* destination 9800 */
+        0x3e, 0x23, 0xe0, 0x55,               /* 36 blocks */
+        0xaf, 0xe0, 0x4f, 0xc3, 0x54, 0x01,   /* VBK=0, copy tiles as usual */
+    };
+    memcpy(rom + 0x2000, setup, sizeof setup);
+    static const unsigned palettes[][4] = {
+        {0xfff8cf, 0x473d91, 0xa26599, 0x241d49},
+        {0xfff8cf, 0x7650a1, 0xa26599, 0x241d49},
+        {0xfff8cf, 0xb862a0, 0xa26599, 0x241d49},
+        {0xfff8cf, 0xe77f91, 0x85518d, 0x241d49},
+        {0xfff8cf, 0xffb378, 0x85518d, 0x241d49},
+        {0xfff8cf, 0xffcc98, 0x398aa6, 0x241d49},
+        {0xfff8cf, 0x87ddd5, 0x276083, 0x241d49},
+        {0xfff8cf, 0x539da7, 0x183359, 0x241d49},
+    };
+    static const uint8_t rows[18] = {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 7, 7};
+    for (int i = 0; i < 32; i++) {
+        unsigned rgb = palettes[i / 4][i % 4];
+        unsigned c = (rgb >> 19) | ((rgb >> 11 & 31) << 5) | ((rgb >> 3 & 31) << 10);
+        rom[0x2100 + 2 * i] = (uint8_t)c;
+        rom[0x2101 + 2 * i] = (uint8_t)(c >> 8);
+    }
+    for (int y = 0; y < 18; y++)
+        memset(rom + 0x2200 + y * 32, rows[y], 32);
+}
+
 static void press(unsigned code)
 {
     stage_press(code, 0);
@@ -264,11 +304,13 @@ static void failures(void)
     CHECK(!strcmp(stage_file_text("/gb/Aurora.sav"), "old"));
     stage_close();
     CHECK(os_remove("/gb/Aurora.sav"));
+    /* A 128 KiB save and the Color banks need more than the stage's 200 KiB. */
+    cartridge(0x1b, 4);
     rom[0x143] = 0xc0;
     stage_bytes("/gb/Aurora.GB", rom, sizeof rom);
     stage_open(&app_gameboy);
     start();
-    CHECK(stage_picture("color-ru"));
+    CHECK(stage_picture("memory-ru"));
     press(OS_KEY_ESC);
     CHECK(stage_is_open());
     press(OS_KEY_ESC);
@@ -437,6 +479,68 @@ static void same_name(void)
     stage_close();
 }
 
+static void color(void)
+{
+    stage_forget();
+    sunset();
+    stage_bytes("/gb/Amber.GbC", rom, sizeof rom);
+    stage_file("/gb/AAA.gbc.zip", "ignore");
+    stage_file("/gb/.test.gbc", "ignore");
+    stage_open(&app_gameboy);
+    stage_wait(100);
+    press(OS_KEY_DOWN);
+    CHECK(stage_picture("color-list"));
+    start();
+    const console_t *console = os_memory(NULL);
+    CHECK_EQ(console->gb.error, GB_OK);
+    CHECK(console->gb.link.host.color);
+    CHECK_EQ(gb_peek(&console->gb, 0xa000), 1);
+    CHECK(stage_picture("color"));
+    leave();
+    size_t size;
+    const uint8_t *save = stage_file_bytes("/gb/Amber.sav", &size);
+    CHECK(save && size == 32768 && save[0] == 1 && save[1] == 0x6a);
+    start();
+    CHECK_EQ(gb_peek(&console->gb, 0xa000), 2);
+    CHECK(stage_picture("color"));
+    leave();
+    stage_close();
+
+    /* Even with a .gb suffix a dual-mode cartridge selects Color. */
+    rom[0x143] = 0x80;
+    stage_bytes("/gb/Aurora.GB", rom, sizeof rom);
+    stage_open(&app_gameboy);
+    stage_wait(100);
+    press(OS_KEY_DOWN);
+    start();
+    console = os_memory(NULL);
+    CHECK(console->gb.link.host.color);
+    CHECK_EQ(gb_peek(&console->gb, 0xa000), 1);
+    CHECK(stage_picture("color"));
+    stage_close();
+
+    /* A same-name Color file cannot overwrite a pre-existing .gb save. */
+    stage_bytes("/gb/Aurora.gbc", rom, sizeof rom);
+    stage_open(&app_gameboy);
+    stage_wait(100);
+    press(OS_KEY_DOWN);
+    start();
+    console = os_memory(NULL);
+    CHECK_EQ(gb_peek(&console->gb, 0xa000), 1);
+    stage_close();
+    CHECK(os_remove("/gb/Aurora.GB"));
+    stage_open(&app_gameboy);
+    stage_wait(100);
+    start();
+    console = os_memory(NULL);
+    CHECK_EQ(gb_peek(&console->gb, 0xa000), 2);
+    stage_close();
+    save = stage_file_bytes("/gb/Aurora.sav", &size);
+    CHECK(save && size == 32768 && save[0] == 1);
+    save = stage_file_bytes("/gb/Aurora.gbc.sav", &size);
+    CHECK(save && size == 32768 && save[0] == 2);
+}
+
 int main(void)
 {
     nothing();
@@ -448,5 +552,6 @@ int main(void)
     silent();
     bad_rom();
     same_name();
+    color();
     TEST_END();
 }

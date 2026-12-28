@@ -295,20 +295,20 @@
         "pl": "Game Boy",
         "ru": "Game Boy"
       },
-      "summary": "Play Flux Flip right away or load your own Game Boy .gb files from /gb on the card",
+      "summary": "Play Flux Flip or open Game Boy and Game Boy Color files in /gb on the card",
       "group": "emulators",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.2.0",
           "api": 4,
           "needs": 140,
-          "size": 82896,
-          "sha256": "23b398fe7fbdf4fa166c805d10e5be0e4351bf73af5c68fa340a52024e5d8d65",
-          "file": "store/gameboy/1.1.0.app",
+          "size": 86840,
+          "sha256": "04030e5b19c7402d0455231a72b3db70b3a090bfca3060b3c9db0c40256ed8db",
+          "file": "store/gameboy/1.2.0.app",
           "icon": [
             "QUIUgb4UwdIU0iiB0rzB0uyi7IFC7MEu7C7YgS4owS4UQhRBSyzBRCxEM4FEeMFEf0t/gbV/wbx/vHiBvDPBvCy1LEFTkotTokOiQ7NTs1PDZMNks3SzdKJkomSSQZ2zxJ2mkKaDpoOzg8CQwJ3AnbNBvp/EvpKxkqSSpJ+krLGsvqy+n0Fr0cJm0WbWZttr24F828KB24HWgdF80QA="
           ],
-          "sources": "c747746f86b0c906047b572e0f83773a03cfe740472633dab2bfbb3d918228c6"
+          "sources": "3d41f2dbcc7b8e3fd2705ae90f9fab1e0204d96c759c405aa6611c9121e63425"
         }
       ]
     },
@@ -954,6 +954,30 @@
             "KocvizKONpM2mDacMp8vnyqfJZwhmB6THgA="
           ],
           "sources": "e2df4bf5bea3eae78f505230a36c73472b00deee6e9f16c21c09eda0de926519"
+        }
+      ]
+    },
+    {
+      "id": "snes",
+      "name": "SNES",
+      "names": {
+        "pl": "SNES",
+        "ru": "SNES"
+      },
+      "summary": "Play Sky Post or try SNES cartridges in /snes on the card. No audio yet.",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "api": 4,
+          "needs": 140,
+          "size": 81936,
+          "sha256": "6e4f955bdb650956bb64565801298f4a8d397964e6a4002128e360738fd24f9b",
+          "file": "store/snes/0.1.0.app",
+          "icon": [
+            "QUI6gb46w/46/oD+xr7GnsaMrIF0rMNixkLGAsYCgAI6QjpBNlyLNnQedB6MNow2pE6kToxmjGZ0TnROXEG/VMS0VLRftGq/aspqyl/KVL9UQaByxJVylX2ViKCIq4irfatyoHJB3nLE03LTfdOI3ojpiOl96XLeckG/kMS0kLSbtKa/psqmypvKkL+QAA=="
+          ],
+          "sources": "9d18309f606d22f844791a54728fc73e2e142d9b94e4c16a972c98d75a6f23ed"
         }
       ]
     },
