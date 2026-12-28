@@ -75,6 +75,8 @@ int main(void)
     CHECK(!read_steps().background);
     stage_tilt(NULL);
     stage_wait(450);
+    CHECK(stage_picture("starting"));
+    stage_wait(1000);
     CHECK(stage_picture("no-sensor"));
     stage_close();
     TEST_END();

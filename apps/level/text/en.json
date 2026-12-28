@@ -1,5 +1,6 @@
 {
   "language": "English",
   "sensor_error": "The sensor does not answer",
+  "sensor_again": "Close the app and open it again",
   "level": "Level"
 }

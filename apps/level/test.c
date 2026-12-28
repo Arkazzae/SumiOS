@@ -34,15 +34,34 @@ int main(void)
     lean(250, 250, 935);
     CHECK(stage_picture("corner"));
 
+    /* A reading that fails for a moment is not an error yet. */
     stage_tilt(NULL);
-    stage_wait(1100);
+    stage_wait(500);
+    CHECK(stage_picture("starting"));
+    stage_wait(600);
     CHECK(stage_picture("no-sensor"));
+    stage_tilt(&(os_tilt_t){0, 0, 1000});
+    stage_wait(1100);
+    CHECK(stage_picture("level"));
 
     stage_press(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
 
-    stage_language("pl");
+    /* The sensor takes a quarter of a second to start. No error shows meanwhile. */
+    stage_tilt(NULL);
     stage_open(&app_level);
+    CHECK(stage_picture("starting"));
+    stage_wait(250);
+    CHECK(stage_picture("starting"));
+    stage_tilt(&(os_tilt_t){0, 0, 1000});
+    stage_wait(40);
+    CHECK(stage_picture("level"));
+    stage_close();
+
+    stage_language("pl");
+    stage_tilt(NULL);
+    stage_open(&app_level);
+    stage_wait(1100);
     CHECK(stage_picture("pl-no-sensor"));
     lean(0, 0, 1000);
     CHECK(stage_picture("pl-level"));
