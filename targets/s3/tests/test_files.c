@@ -26,7 +26,7 @@ bool profile_store(const char *id, const char *contents);
 
 bool direct_app(const char *id)
 {
-    return !strcmp(id, "news") || !strcmp(id, "mail");
+    return !strcmp(id, "news") || !strcmp(id, "mail") || !strcmp(id, "docker");
 }
 
 static const char name[] = "Dziennik łodzi 🌲.txt";
@@ -1046,7 +1046,8 @@ static void accounts(bool wide)
     CHECK(f && os_write(f, "url=https://chat.example.test\n", 30) && os_close(f));
     volume_private = false;
     s3_files_release();
-    CHECK_EQ(profile_load("news.ini", out, sizeof out), -1);
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), 19);
+    CHECK_EQ(profile_load("news.in", out, sizeof out), -1);
     CHECK(profile_store("mail", "[profile]\nname=Home\n"));
     CHECK(profile_store("news", "[profile]\nname=Three\n"));
     CHECK_EQ(profile_load("news.ini", out, sizeof out), 21);
@@ -1388,6 +1389,200 @@ static void lent(bool wide)
     s3_files_release();
 }
 
+/* The list of three profiles with Docker's files, where the first letter of
+ * each file says whose it is. */
+enum { PLACES = 8 }; /* PROFILES of direct.h */
+
+static void docker_put(const char *file, char whose)
+{
+    char at[40], bytes[600];
+    snprintf(at, sizeof at, "/accounts/%s", file);
+    memset(bytes, whose, sizeof bytes);
+    volume_private = true;
+    os_file_t *f = os_open(at, OS_WRITE);
+    CHECK(f && os_write(f, bytes, sizeof bytes) && os_close(f));
+    volume_private = false;
+}
+
+static const char docker_list[] = "[profile]\r\nname=A\r\n# two\n[profile]\nname=B\n[profile]\nname=C\n";
+
+static void docker_fixture(bool wide)
+{
+    static const char *const files[] = {"dock1.ca", "dock1.key", "dock2.ca", "dock2.crt", "dock2.key",
+                                        "DOCK3.CA", "dock3.key", "dock4.crt"};
+    s3_files_release();
+    files_fixture(wide);
+    CHECK(profile_store("docker", docker_list));
+    for (unsigned i = 0; i < sizeof files / sizeof *files; ++i)
+        docker_put(files[i], "AABBBCCD"[i]);
+}
+
+/* No profile has the file of another, whatever is missing. How many there
+ * are, and in `whose` the letters of the list. */
+static unsigned docker_right(char whose[PLACES + 2])
+{
+    static const char *const kinds[] = {"ca", "crt", "key"};
+    char text[700], at[40];
+    unsigned found = 0, n = 0;
+    memset(whose, 0, PLACES + 2);
+    int size = profile_load("docker.ini", text, sizeof text);
+    for (const char *p = size > 0 ? text : ""; (p = strstr(p, "name=")); p += 5)
+        whose[n++] = p[5];
+    /* The owner's file for a fourth profile waits behind the list. */
+    whose[n] = n ? 'D' : 0;
+    for (unsigned i = 1; i <= PLACES; ++i)
+        for (unsigned kind = 0; kind < 3; ++kind) {
+            snprintf(at, sizeof at, "dock%u.%s", i, kinds[kind]);
+            size = profile_load(at, text, sizeof text);
+            if (size == -1)
+                continue;
+            CHECK(size == 600 && i <= n + 1 && text[0] == whose[i - 1] && text[599] == text[0]);
+            ++found;
+        }
+    whose[n] = 0;
+    return found;
+}
+
+static unsigned docker_names(void)
+{
+    volume_private = true;
+    unsigned count = 0;
+    os_entry_t e;
+    os_folder_t *f = os_folder_open("/accounts");
+    while (f && os_folder_next(f, &e))
+        count += strncasecmp(e.name, "docker", 6) && (e.name[0] | 32) != 'h';
+    if (f)
+        os_folder_close(f);
+    volume_private = false;
+    return count;
+}
+
+static void docker_drop(bool wide)
+{
+    static char one[4096], two[4096];
+    static const struct { unsigned n; const char *left; unsigned files; } cases[] = {{1, "BC", 6}, {2, "AC", 5}, {3, "AB", 6}};
+    char whose[PLACES + 2];
+    uint32_t there;
+    for (unsigned i = 0; i < 3; ++i) {
+        docker_fixture(wide);
+        CHECK_EQ(docker_right(whose), 8);
+        CHECK(accounts_drop(4, one, two, sizeof one) == OS_DENIED && docker_right(whose) == 8 && !strcmp(whose, "ABC"));
+        CHECK_EQ(accounts_drop(cases[i].n, one, two, sizeof one), 0);
+        CHECK_EQ(docker_right(whose), cases[i].files);
+        CHECK(!strcmp(whose, cases[i].left) && docker_names() == cases[i].files);
+    }
+    /* To the last, which takes the list away. What belongs to nobody stays. */
+    CHECK(!accounts_drop(1, one, two, sizeof one) && !accounts_drop(1, one, two, sizeof one));
+    CHECK_EQ(profile_load("docker.ini", one, sizeof one), -1);
+    CHECK(accounts_drop(1, one, two, sizeof one) == OS_DENIED && docker_names() == 1);
+    CHECK(accounts_keys(&there) && there == docker_bit(1, DOCKER_CRT));
+    s3_files_release();
+
+    /* A write that fails, and the power that goes at each write. */
+    for (unsigned n = 1; n <= 3; ++n)
+        for (int power_cut = 0; power_cut < 2; ++power_cut) {
+            unsigned writes = 0, whole = 0, gone = 0;
+            for (unsigned cut = 0; cut <= writes; ++cut) {
+                docker_fixture(wide);
+                model.writes = 0;
+                *(power_cut ? &model.last_write : &model.fail_write) = cut;
+                int done = accounts_drop(n, one, two, sizeof one);
+                s3_files_release();
+                if (!cut)
+                    writes = model.writes;
+                model.last_write = model.fail_write = 0;
+                CHECK(done == 0 || (cut && done == OS_FAILED_REQUEST));
+                unsigned files = docker_right(whose);
+                /* The answer tells what became of the list, but for a cut that nobody hears of. */
+                bool stays = !strcmp(whose, "ABC");
+                CHECK(stays || !strcmp(whose, cases[n - 1].left));
+                CHECK(power_cut || stays == (done != 0) || !*whose);
+                whole += stays && files == 8;
+                gone += !stays && files == cases[n - 1].files;
+                /* The next look clears up, and is right as well. */
+                CHECK(accounts_keys(&there));
+                files = docker_right(whose);
+                if (split()) { /* Nobody writes to such a card, and nothing is mixed up on it. */
+                    CHECK_EQ(files, (unsigned)__builtin_popcount(there));
+                    s3_files_release();
+                    continue;
+                }
+                CHECK_EQ(docker_names(), files);
+                CHECK_EQ(files, (unsigned)__builtin_popcount(there));
+                CHECK(stays == !strcmp(whose, "ABC"));
+                /* And the same again goes through. */
+                CHECK(accounts_drop(1, one, two, sizeof one) == 0 && docker_right(whose) == docker_names());
+                CHECK(!strcmp(whose, stays ? "BC" : cases[n - 1].left + 1));
+                s3_files_release();
+                CHECK(!model.fault);
+            }
+            CHECK(writes > 20 && whole && gone);
+        }
+}
+
+static void docker_key(bool wide)
+{
+    static char was[700], pem[DOCKER_PEM];
+    uint32_t there;
+    char whose[PLACES + 2];
+    files_fixture(wide);
+    CHECK(accounts_keys(&there) && !there && !accounts_docker());
+    CHECK(accounts_key(1, DOCKER_CA, "", 0) && accounts_keys(&there) && !there);
+    memset(pem, 'A', sizeof pem);
+    CHECK(accounts_key(8, DOCKER_KEY, pem, sizeof pem) && accounts_docker());
+    CHECK(accounts_keys(&there) && there == docker_bit(8, DOCKER_KEY));
+    CHECK(accounts_key(8, DOCKER_KEY, "", 0) && accounts_keys(&there) && !there);
+    /* A file that network.c would not take is none, but it is there. */
+    volume_private = true;
+    os_file_t *f = os_open("/accounts/dock1.ca", OS_WRITE);
+    CHECK(f && os_close(f));
+    f = os_open("/accounts/dock1.crt", OS_WRITE);
+    CHECK(f && os_write(f, pem, sizeof pem) && os_write(f, "A", 1) && os_close(f));
+    volume_private = false;
+    CHECK(accounts_keys(&there) && !there && accounts_docker());
+    s3_files_release();
+    /* A cut leaves the old file or the new one, whole. */
+    for (int power_cut = 0; power_cut < 2; ++power_cut) {
+        unsigned writes = 0, news = 0, olds = 0;
+        for (unsigned cut = 0; cut <= writes; ++cut) {
+            docker_fixture(wide);
+            memset(pem, 'x', sizeof pem);
+            model.writes = 0;
+            *(power_cut ? &model.last_write : &model.fail_write) = cut;
+            bool ok = accounts_key(2, DOCKER_CRT, pem, 650);
+            s3_files_release();
+            if (!cut)
+                writes = model.writes;
+            CHECK(ok || cut);
+            model.last_write = model.fail_write = 0;
+            CHECK(accounts_keys(&there) && there & docker_bit(2, DOCKER_CRT));
+            int n = profile_load("dock2.crt", was, sizeof was);
+            CHECK((n == 650 && was[0] == 'x' && was[649] == 'x') || (n == 600 && was[0] == 'B' && was[599] == 'B'));
+            news += n == 650;
+            olds += n == 600;
+            CHECK(!ok || n == 650);
+            CHECK_EQ(docker_names(), 8);
+            if (split()) {
+                s3_files_release();
+                continue;
+            }
+            /* Even one that waits for its place goes with its own profile. */
+            CHECK(!accounts_drop(1, was, pem, sizeof was));
+            n = profile_load("dock1.crt", was, sizeof was);
+            CHECK(n == 650 || (n == 600 && was[0] == 'B'));
+            s3_files_release();
+        }
+        CHECK(writes > 5 && news && olds);
+    }
+    /* The card goes. */
+    docker_fixture(wide);
+    model.disconnected = true;
+    CHECK(!accounts_keys(&there) && !accounts_key(1, DOCKER_CA, "x", 1) && accounts_drop(1, was, pem, sizeof was));
+    model.disconnected = false;
+    CHECK(docker_right(whose) == 8 && !strcmp(whose, "ABC"));
+    s3_files_release();
+}
+
 int main(void)
 {
     if (TEST_FAT > 1) { /* The large disk is for what needs more than one sector of links. */
@@ -1414,6 +1609,10 @@ int main(void)
     removed(true);
     certificates(false);
     certificates(true);
+    docker_drop(false);
+    docker_drop(true);
+    docker_key(false);
+    docker_key(true);
     agreed(false);
     agreed(true);
     forms();

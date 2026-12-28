@@ -5,6 +5,7 @@
 #include "room.h"
 #include "../card/apps.h"
 #include "../card/files.h"
+#include "../tls/cert.h"
 #include "../vault.h"
 #include "portal/json.h"
 #include "sumios/connect.h"
@@ -51,13 +52,85 @@ static bool find(const char *id, account_t *a)
     return false;
 }
 
+/* The first `most` bytes of a text without a character cut in two. */
+static size_t whole(const char *text, size_t size, size_t most)
+{
+    if (size <= most)
+        return size;
+    while (most && ((uint8_t)text[most] & 0xc0) == 0x80)
+        --most;
+    return most;
+}
+
+/* The first value of an app's account that a form may show. */
+static const char *first_shown(const char *section, const char *file, size_t *size)
+{
+    for (const char *p = section; *p == 'f'; p += strlen(p) + 1) {
+        size_t length = strcspn(p + 1, "?!*");
+        bool secret;
+        const char *value = rules_value(file, p + 1, length, size, &secret);
+        if (value && *size && !secret && !(rules_field(section, p + 1, length) & (RULES_SECRET | RULES_SWITCH)))
+            return value;
+    }
+    return NULL;
+}
+
+/* An account file without the line of the owner's word. */
+static const char *typed(const char *file)
+{
+    if (!strncmp(file, "agreed ", 7)) {
+        file += strcspn(file, "\n");
+        file += *file == '\n';
+    }
+    return file;
+}
+
+/* Bytes of a label in the list. */
+enum { LABEL = 48 };
+typedef struct {
+    char file[CONFIG_BYTES > (int)RULES_ACCOUNT ? CONFIG_BYTES : (int)RULES_ACCOUNT];
+    profile_t profile[PROFILES];
+} listed_t;
+
+/* How many accounts and what the first is called. `have` is what
+ * access_load gave, 0 for an app whose servers are fixed. */
+static void count(portal_json_t *w, const account_t *a, int have, listed_t *l)
+{
+    int n;
+    const char *label = NULL;
+    size_t size = 0;
+    if (a->section) {
+        n = have > 0 && *typed(l->file);
+        label = n ? first_shown(a->section, l->file, &size) : NULL;
+    } else {
+        char name[16];
+        snprintf(name, sizeof name, "%.8s.ini", a->package->id);
+        n = profile_load(name, l->file, sizeof l->file);
+        if (n < 0 && !s3_card_here())
+            return;
+        n = n < 0 ? 0 : direct_profiles(a->package->id, l->file, l->profile);
+        if (n > 0) {
+            label = get_field(l->profile, "name");
+            size = strlen(label);
+        }
+    }
+    portal_json_key(w, "profiles");
+    portal_json_int(w, n > 0 ? n : 0);
+    if (label) {
+        portal_json_key(w, "label");
+        portal_json_bytes(w, label, whole(label, size, LABEL));
+    }
+}
+
 int settings_apps(uint8_t *memory, size_t room, size_t at)
 {
-    if (room < at + RULES_ACCOUNT)
+    size_t start = (room - sizeof(listed_t)) & ~(size_t)15;
+    if (room < sizeof(listed_t) || start < at)
         return OS_TOO_LARGE;
-    char *file = (char *)memory + room - RULES_ACCOUNT;
+    listed_t *l = (listed_t *)(void *)(memory + start);
+    char *file = l->file;
     portal_json_t w;
-    portal_json_start(&w, memory + at, room - RULES_ACCOUNT - at);
+    portal_json_start(&w, memory + at, start - at);
     portal_json_object(&w);
     portal_json_key(&w, "apps");
     portal_json_array(&w);
@@ -78,9 +151,11 @@ int settings_apps(uint8_t *memory, size_t room, size_t at)
             portal_json_key(&w, "agreed");
             portal_json_bool(&w, a.word == ACCESS_ALLOWED || (have > 0 && rules_agreed(file, a.digest)));
         }
+        if (have != ACCESS_NO_CARD)
+            count(&w, &a, have, l);
         portal_json_close(&w);
     }
-    vault_wipe(file, RULES_ACCOUNT);
+    vault_wipe(l, sizeof *l);
     portal_json_close(&w);
     portal_json_close(&w);
     size_t n = portal_json_end(&w);
@@ -262,10 +337,78 @@ static char *word(char **rest, char *out, size_t cap)
     return out;
 }
 
+static const char *const kinds[DOCKER_KINDS] = {"ca", "crt", "key"};
+
+static int keys(uint8_t *memory, size_t room, size_t at)
+{
+    uint32_t there;
+    if (!accounts_keys(&there))
+        return OS_FAILED_REQUEST;
+    portal_json_t w;
+    portal_json_start(&w, memory + at, room - at);
+    portal_json_object(&w);
+    portal_json_key(&w, "keys");
+    portal_json_array(&w);
+    for (unsigned n = 1; n <= PROFILES; ++n) {
+        portal_json_object(&w);
+        for (unsigned kind = 0; kind < DOCKER_KINDS; ++kind) {
+            portal_json_key(&w, kinds[kind]);
+            portal_json_bool(&w, there & docker_bit(n, kind));
+        }
+        portal_json_close(&w);
+    }
+    portal_json_close(&w);
+    portal_json_close(&w);
+    size_t size = portal_json_end(&w);
+    return size ? (int)size : OS_TOO_LARGE;
+}
+
+/* A file that Docker's app could not use never gets to the card. The check
+ * is the one of network.c, on a copy, as it decodes in place. */
+static int key(char *rest, uint8_t *memory)
+{
+    char head[8];
+    unsigned n = (unsigned char)rest[0] - '0', kind = 0;
+    if (!word(&rest, head, sizeof head) || n < 1 || n > PROFILES || head[1] != ' ')
+        return OS_DENIED;
+    while (kind < DOCKER_KINDS && !eq(head + 2, kinds[kind]))
+        ++kind;
+    if (kind == DOCKER_KINDS)
+        return OS_DENIED;
+    size_t size = strlen(rest);
+    uint8_t *copy = memory + SETTINGS_BODY;
+    if (size > DOCKER_PEM)
+        return OS_TOO_LARGE;
+    memcpy(copy, rest, size);
+    if (size && tls_pem(copy, size, kind == DOCKER_KEY ? NULL : "CERTIFICATE") <= 0)
+        return OS_DENIED;
+    return accounts_key(n, kind, rest, size) ? 0 : OS_FAILED_REQUEST;
+}
+
+static int drop(const char *rest, uint8_t *memory)
+{
+    _Static_assert(SETTINGS_BODY + 2 * CONFIG_BYTES <= (int)SETTINGS_ROOM, "both lists fit behind the request");
+    unsigned n = (unsigned char)rest[0] - '0';
+    if (n < 1 || n > PROFILES || rest[1])
+        return OS_DENIED;
+    char *text = (char *)memory + SETTINGS_BODY;
+    return accounts_drop(n, text, text + CONFIG_BYTES, CONFIG_BYTES);
+}
+
 static int act(const account_t *a, const char *action, char *rest, uint8_t *memory, size_t room,
                size_t at, bool *json)
 {
     const char *id = a->package->id;
+    if (eq(id, "docker")) {
+        if (eq(action, "keys")) {
+            *json = true;
+            return keys(memory, room, at);
+        }
+        if (eq(action, "key"))
+            return key(rest, memory);
+        if (eq(action, "drop"))
+            return drop(rest, memory);
+    }
     if (!a->section)
         return service(id, action, rest, memory, room, at);
     if (eq(action, "access")) {
@@ -341,12 +484,7 @@ bool settings_account(const char *id, uint8_t *memory)
         there = profile_load(name, file, RULES_ACCOUNT) != -1;
     } else {
         int n = access_load(id, file, RULES_ACCOUNT);
-        const char *rest = n > 0 ? file : "";
-        if (!strncmp(rest, "agreed ", 7)) {
-            rest += strcspn(rest, "\n");
-            rest += *rest == '\n';
-        }
-        there = n == ACCESS_BROKEN || *rest;
+        there = n == ACCESS_BROKEN || (n > 0 && *typed(file));
     }
     vault_wipe(memory, RULES_ACCOUNT);
     return there;

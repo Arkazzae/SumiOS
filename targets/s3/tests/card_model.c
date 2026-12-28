@@ -50,7 +50,8 @@ static bool program(const uint8_t *p, unsigned n)
         if (n != 2 || (unsigned)(p[0] << 8 | p[1]) != crc(payload, 512, 16, 0x1021))
             return false;
         ++model.writes;
-        bool ok = !model.reject_write && model.writes != model.fail_write && model.program &&
+        bool ok = !model.reject_write && model.writes != model.fail_write &&
+                  !(model.last_write && model.writes >= model.last_write) && model.program &&
                   model.program(model.standard ? model.last / 512 : model.last, payload);
         cursor = 0;
         end = 20 + model.slow;

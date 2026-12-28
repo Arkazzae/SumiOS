@@ -213,6 +213,11 @@ static int parse(const char *id, char *ini, profile_t *profiles, bool editing)
             return -1;
     return count;
 }
+int direct_profiles(const char *id, char *ini, profile_t profiles[PROFILES])
+{
+    memset(profiles, 0, PROFILES * sizeof *profiles);
+    return parse(id, ini, profiles, false);
+}
 /* Reuse credentials only for the existing destination and identity. The
  * browser names the old profile by index and never receives a reusable value. */
 static bool same_account(const profile_t *a, const profile_t *b)

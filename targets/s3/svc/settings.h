@@ -19,15 +19,19 @@ enum {
     SETTINGS_NO_CARD = -100, /* an error besides those: it needs a card that can be read */
 };
 
-/* {"apps":[{"id","name","account"}]} at memory + at. The account is
- * "service" or "app", and an app has "agreed" too: whether it may connect.
- * Without a card that is left out where the card has the answer. */
+/* {"apps":[{"id","name","account","profiles","label"}]} at memory + at. The
+ * account is "service" or "app", and an app has "agreed" too: whether it may
+ * connect. "profiles" counts the accounts that are typed, none in a damaged
+ * file, and "label" is the first one's name or the first value that is no
+ * secret. Without a card what the card has the answer to is left out. */
 int settings_apps(uint8_t *memory, size_t room, size_t at);
 
 /* The request "id\naction\nrest" in the first size bytes of memory. The
  * answer goes to memory + at.
  *
  *   settings, save        a service, in the format of the full Portal
+ *   keys, key, drop       Docker's files, see below: {"keys":[{"ca","crt",
+ *                         "key"}]} for 8 profiles, "n kind\nPEM", and "n"
  *   access                an app: its state, its section, what was agreed
  *                         to before and the values, as JSON. The state is
  *                         "official" for one that needs no agreement, or
@@ -57,10 +61,25 @@ bool settings_account(const char *id, uint8_t *memory);
  * look. `package` is the app in flash, or NULL. One whose servers are fixed
  * keeps nothing there, but a version before it may have. */
 bool settings_files(const char *id, const os_package_t *package);
-/* Whether the owner copied files for the app to /accounts, which stay there:
- * Docker's certificates. */
+/* Whether /accounts has files for the app that stay there: Docker's
+ * certificates. */
 bool settings_left(const char *id);
-bool accounts_docker(void); /* In accounts.c, which opens the folder. */
+
+/* Docker's CA, client certificate and key of profiles 1 to 8, in accounts.c,
+ * which opens the folder. What is in a file never comes back. */
+enum { DOCKER_CA, DOCKER_CRT, DOCKER_KEY, DOCKER_KINDS, DOCKER_PEM = 3071 /* as network.c reads */ };
+static inline uint32_t docker_bit(unsigned n, unsigned kind) { return 1u << (DOCKER_KINDS * (n - 1) + kind); }
+bool accounts_docker(void); /* Any of them. */
+/* Those of a size that network.c takes. */
+bool accounts_keys(uint32_t *there);
+/* The whole file or the one before. No bytes take it away. */
+bool accounts_key(unsigned n, unsigned kind, const char *pem, size_t size);
+/* Takes profile `n` off the list with its files, and the files of those
+ * after it move down with them. A cut at any point leaves no profile with
+ * the files of another, at worst without. Two buffers of `cap` bytes, which
+ * holds the list. 0, OS_DENIED without that profile or OS_FAILED_REQUEST,
+ * and then the list is as it was. */
+int accounts_drop(unsigned n, char *text, char *check, size_t cap);
 /* Before the app goes: takes the account, the owner's word and the copy of
  * its section away. False when something may be left: also without a card,
  * if the app can have files there. */

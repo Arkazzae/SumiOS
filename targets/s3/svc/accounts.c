@@ -93,9 +93,18 @@ static int load(const char *file, char *out, size_t cap, bool text)
     return r;
 }
 
+/* A save cut between its two renames leaves the text only in the .bak, and
+ * the next save brings it back first. */
 int profile_load(const char *file, char *out, size_t cap)
 {
-    return load(file, out, cap, true);
+    int n = load(file, out, cap, true);
+    size_t name = n == -1 && volume_live() ? strcspn(file, ".") : 0;
+    if (name && !strcmp(file + name, ".ini") && name <= 15) {
+        char old[20];
+        snprintf(old, sizeof old, "%.*s.bak", (int)name, file);
+        n = load(old, out, cap, true);
+    }
+    return n;
 }
 
 static bool write_whole(const char *path, const char *contents, size_t size)
@@ -157,21 +166,186 @@ bool profile_store(const char *id, const char *contents)
     return replace(name, ends, contents, strlen(contents));
 }
 
-/* Docker's CA, client certificate and key of each profile. The owner puts
- * them here, and the system only reads them (network.c). */
-bool accounts_docker(void)
+/* ---- Docker's CA, client certificate and key of each profile ---- */
+
+/* dockN.ca, .crt and .key go with place N of the list. The owner copies them
+ * here or sends them through the Portal, and network.c reads them. A file is
+ * written as replace() does, with two endings of its own. Only accounts_drop
+ * has awayN.*. */
+enum { NOW, NEXT, OLD, AWAY, STAGES };
+static const char *const ends_of[DOCKER_KINDS][3] = {{"ca", "can", "cao"}, {"crt", "crn", "cro"}, {"key", "ken", "keo"}};
+
+typedef struct {
+    uint32_t there[STAGES], fits; /* A bit for each file, see docker_bit. */
+} docker_files_t;
+
+static void docker_path(char path[40], int stage, unsigned n, unsigned kind)
 {
-    bool found = false;
+    snprintf(path, 40, "/accounts/%s%u.%s", stage == AWAY ? "away" : "dock", n, ends_of[kind][stage == AWAY ? 0 : stage]);
+}
+
+/* What there is, in one look through the folder. False when that failed. */
+static bool docker_look(docker_files_t *files)
+{
     os_entry_t e;
-    enter();
-    os_folder_t *f = folder(false) ? os_folder_open("/accounts") : NULL;
-    while (f && !found && os_folder_next(f, &e))
-        found = !e.folder && !strncasecmp(e.name, "dock", 4) && e.name[4] > '0' && e.name[4] <= '0' + PROFILES &&
-                (!strcasecmp(e.name + 5, ".ca") || !strcasecmp(e.name + 5, ".crt") || !strcasecmp(e.name + 5, ".key"));
+    *files = (docker_files_t){0};
+    if (!folder(false))
+        return os_error() == OS_NOT_FOUND;
+    os_folder_t *f = os_folder_open("/accounts");
+    while (f && os_folder_next(f, &e)) {
+        bool away = !strncasecmp(e.name, "away", 4);
+        if (e.folder || (!away && strncasecmp(e.name, "dock", 4)) || e.name[4] < '1' || e.name[4] > '0' + PROFILES ||
+            e.name[5] != '.')
+            continue;
+        for (unsigned kind = 0; kind < DOCKER_KINDS; ++kind)
+            for (int stage = NOW; stage <= (away ? NOW : OLD); ++stage) {
+                if (strcasecmp(e.name + 6, ends_of[kind][stage]))
+                    continue;
+                uint32_t bit = docker_bit(e.name[4] - '0', kind);
+                files->there[away ? AWAY : stage] |= bit;
+                if (!away && stage == NOW && e.size && e.size <= DOCKER_PEM)
+                    files->fits |= bit;
+            }
+    }
+    bool ok = f && os_error() == OS_OK;
     if (f)
         os_folder_close(f);
+    return ok;
+}
+
+/* What a power cut left. A file on its way out of a list goes, since nobody
+ * knows any more whether the list was saved. An old file comes back when no
+ * other took its place. */
+static bool docker_tidy(docker_files_t *files)
+{
+    bool ok = docker_look(files);
+    for (unsigned n = 1; ok && n <= PROFILES; ++n)
+        for (unsigned kind = 0; ok && kind < DOCKER_KINDS; ++kind) {
+            uint32_t bit = docker_bit(n, kind);
+            char path[40], now[40];
+            docker_path(now, NOW, n, kind);
+            for (int stage = NEXT; ok && stage <= AWAY; ++stage) {
+                if (!(files->there[stage] & bit))
+                    continue;
+                docker_path(path, stage, n, kind);
+                ok = stage == OLD && !(files->there[NOW] & bit) ? os_rename(path, now) : os_remove(path);
+            }
+        }
+    return ok && docker_look(files);
+}
+
+bool accounts_docker(void)
+{
+    docker_files_t files;
+    enter();
+    docker_look(&files);
     leave();
-    return found;
+    return files.there[NOW];
+}
+
+bool accounts_keys(uint32_t *there)
+{
+    docker_files_t files;
+    enter();
+    bool ok = docker_tidy(&files) || docker_look(&files);
+    leave();
+    *there = files.fits;
+    return ok;
+}
+
+bool accounts_key(unsigned n, unsigned kind, const char *pem, size_t size)
+{
+    char name[6];
+    docker_files_t files;
+    snprintf(name, sizeof name, "dock%u", n);
+    enter();
+    bool ok = docker_tidy(&files);
+    leave();
+    return ok && replace(name, ends_of[kind], pem, size);
+}
+
+/* Profile `n` and all after it leave their places in the list. */
+static bool docker_aside(const docker_files_t *files, unsigned n, bool back)
+{
+    bool ok = true;
+    for (unsigned q = n; q <= PROFILES && (ok || back); ++q)
+        for (unsigned kind = 0; kind < DOCKER_KINDS && (ok || back); ++kind) {
+            char place[40], away[40];
+            if (!(files->there[back ? AWAY : NOW] & docker_bit(q, kind)))
+                continue;
+            docker_path(place, NOW, q, kind);
+            docker_path(away, AWAY, q, kind);
+            ok &= back ? os_rename(away, place) : os_rename(place, away);
+        }
+    return ok;
+}
+
+/* The start of the n-th profile in the text, or its end. */
+static char *docker_block(char *text, unsigned n)
+{
+    char *p = text;
+    while (*p) {
+        size_t size = strcspn(p, "\n"), bare = size - (size && p[size - 1] == '\r');
+        if (bare == 9 && !memcmp(p, "[profile]", 9) && !--n)
+            break;
+        p += size + (p[size] == '\n');
+    }
+    return p;
+}
+
+int accounts_drop(unsigned n, char *text, char *check, size_t cap)
+{
+    docker_files_t files;
+    if (profile_load("docker.ini", text, cap) < 0)
+        return OS_DENIED;
+    char *from = docker_block(text, n), *to = docker_block(text, n + 1);
+    if (!*from)
+        return OS_DENIED;
+    bool last = n == 1 && !*to;
+    memmove(from, to, strlen(to) + 1);
+    if (last)
+        *text = 0; /* Not even a comment stays of an empty list. */
+
+    enter();
+    bool ok = docker_tidy(&files);
+    bool aside = ok && docker_aside(&files, n, false);
+    leave();
+    if (!ok)
+        return OS_FAILED_REQUEST;
+    bool saved = aside && profile_store("docker", text);
+    if (!saved) {
+        /* The new list may be there all the same. When nobody can tell, the
+         * files stay out of the way of both. */
+        int have = aside ? profile_load("docker.ini", check, cap) : 0;
+        if (aside && have >= 0)
+            saved = !strcmp(check, text);
+        else if (aside)
+            saved = have == -1 && last && volume_live();
+        if (!saved) {
+            enter();
+            if ((!aside || have >= 0) && docker_look(&files))
+                docker_aside(&files, n, true);
+            leave();
+            return OS_FAILED_REQUEST;
+        }
+    }
+    /* The list is new, and what cannot move now is only missing. */
+    enter();
+    if (docker_look(&files))
+        for (unsigned q = n; q <= PROFILES; ++q)
+            for (unsigned kind = 0; kind < DOCKER_KINDS; ++kind) {
+                char place[40], away[40];
+                if (!(files.there[AWAY] & docker_bit(q, kind)))
+                    continue;
+                docker_path(away, AWAY, q, kind);
+                docker_path(place, NOW, q - 1, kind);
+                if (q == n)
+                    os_remove(away);
+                else
+                    os_rename(away, place);
+            }
+    leave();
+    return 0;
 }
 
 /* ---- What the owner gave an app that declares its hosts (access.h) ---- */

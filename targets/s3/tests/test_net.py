@@ -1444,9 +1444,38 @@ class Accounts(unittest.TestCase):
 
     def test_list(self):
         self.assertEqual(self.list(), [
-            {"id": "news", "name": "News", "account": "service"},
-            {"id": "shop", "name": "Shop", "account": "app", "agreed": False},
-            {"id": "open", "name": "Open", "account": "app", "agreed": True}])
+            {"id": "news", "name": "News", "account": "service", "profiles": 0},
+            {"id": "shop", "name": "Shop", "account": "app", "agreed": False, "profiles": 0},
+            {"id": "open", "name": "Open", "account": "app", "agreed": True, "profiles": 0}])
+
+    def test_profiles(self):
+        """How many accounts there are and what the first is called, without a secret."""
+        def said(ident):
+            app = {app["id"]: app for app in self.list()}[ident]
+            return app.get("profiles"), app.get("label")
+        news = "[profile]\nname=%s\nurl=https://example.com/feed.xml\n"
+        self.call("news", "save", news % 'Kawa "ł"' + news % "Two")
+        self.assertEqual(said("news"), (2, 'Kawa "ł"'))
+        self.call("news", "save", news % ("ż" * 24) * 8)
+        self.assertEqual(said("news"), (8, "ż" * 24))
+        self.call("news", "save")
+        self.assertEqual(said("news"), (0, None))
+        # The first plain value of an app: no secret and no switch.
+        self.agree(f"token={SECRET}", "all=1")
+        self.assertEqual(said("shop"), (1, None))
+        self.agree("user=" + "a" + "ł" * 60)
+        self.assertEqual(said("shop"), (1, "a" + "ł" * 23))
+        self.agree("server=home.example.com", f"token={SECRET}")
+        self.assertEqual(said("shop"), (1, "home.example.com"))
+        self.assertEqual(said("open"), (0, None))
+        # Without a card nobody can tell, but for servers that are fixed.
+        self.w.command(4)
+        self.assertEqual([said(i) for i in ("news", "shop", "open")], [(None, None), (None, None), (0, None)])
+        self.w.command(4)
+        self.assertEqual(said("shop"), (1, "home.example.com"))
+        self.call("shop", "forget")
+        self.assertEqual(said("shop"), (0, None))
+        self.never_sent(SECRET)
 
     def test_session(self):
         for headers in ("", "Cookie: sumi=" + "0" * 32 + "\r\nOrigin: http://192.168.77.1\r\n"):
@@ -1690,6 +1719,129 @@ class Accounts(unittest.TestCase):
         self.assertEqual((listed()["open"], self.access("open")["state"]), (False, "new"))
         self.w.command(4)
         self.assertEqual(listed(), {"news": None, "shop": True, "open": False})
+
+
+def pem(label="CERTIFICATE", size=600, ends="\n", fill=b"\x30\x82"):
+    data = base64.b64encode((fill * size)[:size]).decode()
+    lines = [f"-----BEGIN {label}-----", *(data[i:i + 64] for i in range(0, len(data), 64)), f"-----END {label}-----", ""]
+    return ends.join(lines)
+
+
+class Docker(unittest.TestCase):
+    """The three files of each profile. Cuts at every write are in test_files.c."""
+    login = Portal.login
+    raw, call, list, never_sent = Accounts.raw, Accounts.call, Accounts.list, Accounts.never_sent
+
+    def setUp(self):
+        self.w = Cable(images=[partition(package("docker"), package("news"))])
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def save(self, *names):
+        self.call("docker", "save", *(f"[profile]\nname={n}\nhost={n.lower()}.example.com" for n in names), "")
+
+    def key(self, n, kind, text, code=None):
+        return self.call("docker", "key", f"{n} {kind}", text, code=code)
+
+    def keys(self):
+        """The files that are there, as 1ca."""
+        found = json.loads(self.call("docker", "keys"))
+        self.assertEqual((set(found), [list(k) for k in found["keys"]]), ({"keys"}, [["ca", "crt", "key"]] * 8))
+        return [f"{i}{kind}" for i, k in enumerate(found["keys"], 1) for kind in k if k[kind]]
+
+    def names(self):
+        text = self.call("docker", "settings")
+        return re.findall("name=(.*)", text)
+
+    def files(self):
+        self.w.command(13)
+        return sorted(self.w.request("/api/file?path=/accounts.txt", headers=self.auth).data.decode().split())
+
+    def test_files(self):
+        self.assertEqual(self.keys(), [])
+        secret = pem("PRIVATE KEY", fill=b"secret bytes")
+        self.save("Home", "Work")
+        for n, kind, text in ((1, "ca", pem()), (1, "crt", "Bag Attributes\n" + pem(ends="\r\n")), (1, "key", secret),
+                              (2, "key", pem("RSA PRIVATE KEY")), (8, "key", pem("EC PRIVATE KEY")), (2, "ca", pem() + pem())):
+            self.assertEqual(self.key(n, kind, text), "")
+        self.assertEqual(self.keys(), ["1ca", "1crt", "1key", "2ca", "2key", "8key"])
+        self.key(1, "ca", pem(size=900))
+        self.key(1, "crt", "")
+        self.key(1, "crt", "")  # Nothing to take away.
+        self.assertEqual(self.keys(), ["1ca", "1key", "2ca", "2key", "8key"])
+        self.assertEqual(self.files(), ["dock1.ca", "dock1.key", "dock2.ca", "dock2.key", "dock8.key", "docker.ini"])
+        # Nothing brings them back.
+        for path in ("/accounts/dock1.key", "/ACCOUN~1/dock1.key"):
+            self.assertNotEqual(self.w.request("/api/file?path=" + path, headers=self.auth + "Range: bytes=0-9\r\n").status, 206)
+        for action in ("settings", "hosts", "access"):
+            self.raw("docker", action)
+        self.never_sent(*secret.split("\n")[1:3], "BEGIN")
+
+    def test_refused(self):
+        self.key(1, "key", pem("PRIVATE KEY"))
+        for kind, text in (("key", pem()), ("ca", pem("PRIVATE KEY")), ("crt", pem("PUBLIC KEY")),
+                           ("key", pem("ENCRYPTED PRIVATE KEY")),
+                           ("key", pem("RSA PRIVATE KEY").replace("\n", "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n", 1)),
+                           ("ca", "x"), ("ca", " "), ("ca", "-----BEGIN CERTIFICATE-----\nMIIB"),
+                           ("ca", "-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----"),
+                           ("ca", "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----"),
+                           ("ca", pem()[:-60] + "\0" + pem()[-59:])):
+            self.key(1, kind, text, code=-4)
+        for head in ("", "1", "0 ca", "9 ca", "1 CA", "1 pem", "1  ca", "1 ca ", "11 ca", "1ca", "x ca", "-1 ca", "1 " + "c" * 30):
+            self.call("docker", "key", head, pem(), code=-4)
+        self.call("docker", "key", code=-4)
+        self.assertEqual(self.keys(), ["1key"])
+        self.assertEqual(self.raw("news", "keys").status, 409)
+        self.assertEqual(self.raw("news", "drop", "1").status, 409)
+        self.assertEqual(self.raw("docker", "keys", headers="Origin: http://192.168.77.1\r\n").status, 401)
+        self.assertEqual(self.files(), ["dock1.key"])
+
+    def test_longest(self):
+        text = pem(size=2220)
+        text = "#" * (3071 - len(text)) + text
+        self.key(8, "crt", text)
+        self.assertEqual(self.keys(), ["8crt"])
+        self.key(1, "crt", "#" + text, code=-6)
+        self.key(1, "crt", "#" * 2000 + text, code=-6)
+        self.assertEqual(self.keys(), ["8crt"])
+
+    def test_drop(self):
+        self.save("A", "B", "C")
+        for name in ("1ca", "1key", "2ca", "2crt", "2key", "3ca", "4crt"):
+            self.key(name[0], name[1:], pem("PRIVATE KEY" if name[1:] == "key" else "CERTIFICATE"))
+        for rest in ("", "0", "9", "4", "x", "1 ", "11", "1\n"):
+            self.call("docker", "drop", rest, code=-4)
+        self.assertEqual(len(self.keys()), 7)
+        self.assertEqual(self.call("docker", "drop", "2"), "")
+        self.assertEqual((self.names(), self.keys()), (["A", "C"], ["1ca", "1key", "2ca", "3crt"]))
+        self.assertEqual({a["id"]: a for a in self.list()}["docker"],
+                         {"id": "docker", "name": "Docker", "account": "service", "profiles": 2, "label": "A"})
+        self.call("docker", "drop", "1")
+        self.assertEqual((self.names(), self.keys()), (["C"], ["1ca", "2crt"]))
+        self.call("docker", "drop", "1")
+        self.assertEqual((self.names(), self.keys(), self.files()), ([], ["1crt"], ["dock1.crt"]))
+        self.call("docker", "drop", "1", code=-4)
+
+    def test_eight(self):
+        """The longest of everything still fits, also the answer to `drop` for a full list."""
+        names = ["n" * 47 + str(i) for i in range(8)]
+        self.save(*names)
+        for i in range(1, 9):
+            for kind in ("ca", "crt", "key"):
+                self.key(i, kind, pem("PRIVATE KEY" if kind == "key" else "CERTIFICATE", size=60 + i))
+        self.assertEqual(len(self.keys()), 24)
+        self.call("docker", "drop", "1")
+        self.assertEqual((self.names(), len(self.keys()), len(self.files())), (names[1:], 21, 22))
+
+    def test_card(self):
+        self.save("A", "B")
+        self.key(2, "ca", pem())
+        self.w.command(4)
+        for request in (("keys",), ("key", "1 ca", pem()), ("key", "2 ca", ""), ("drop", "1")):
+            answer = self.raw("docker", *request)
+            self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}), request)
+        self.w.command(4)
+        self.assertEqual((self.names(), self.keys()), (["A", "B"], ["2ca"]))
 
 
 # A move and a line, as gfx/path.h packs them.

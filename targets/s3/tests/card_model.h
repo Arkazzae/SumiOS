@@ -8,7 +8,7 @@ typedef struct {
     unsigned fail_at, transfers, reads, length, activate, idle_bytes;
     bool started, selected, fast, fault;
     bool reject_write, program_busy, bad_status;
-    unsigned writes, fail_write;
+    unsigned writes, fail_write, last_write; /* The power went with last_write: nothing after it is written. */
     bool (*program)(uint32_t lba, const uint8_t bytes[512]);
     uint32_t last;
     unsigned bytes; /* on the bus */

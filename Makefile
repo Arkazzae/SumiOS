@@ -407,12 +407,13 @@ $(BUILD)/portal_web.c: tools/portal/pack.py components/portal/extensions.json \
 
 # The Portal with the real account files, forms and direct.c. Its heap goes
 # to the room as on the board.
-S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) \
+S3_PEM := $(filter-out targets/s3/boot/loader/sha256.c,$(S3_TLS))
+S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) $(S3_PEM) \
                targets/s3/card/apps.c targets/s3/card/install.c targets/s3/boot/catalog/gate.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
                components/system/src/library.c components/system/src/catalog.c
 $(BUILD)/net_bridge_dev: CFLAGS += -DS3_STORE_DEV
-$(BUILD)/net_bridge_dev: targets/s3/update/official.c targets/s3/update/p256.c targets/s3/update/dev_apps_key.h
 $(BUILD)/net_bridge: CFLAGS += -DS3_WIFI_SHOWN
+$(BUILD)/net_bridge_dev: targets/s3/update/official.c targets/s3/update/p256.c targets/s3/update/dev_apps_key.h
 $(BUILD)/net_bridge_dev $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c targets/s3/store_source.h $(S3_SETTINGS) components/system/src/direct/direct.c \
                      $(S3_TLS_HEADERS) $(wildcard targets/s3/svc/*.h targets/s3/wifi/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_version.h \
                      $(BUILD)/portal_web.c \
@@ -425,7 +426,7 @@ $(BUILD)/net_bridge_dev $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c targe
 	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
 	    -c components/system/src/direct/direct.c -o $@_direct.o
 	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_LARGE_DISK -DS3_FLASH_STORE -DS3_BOOT_APPS -Icomponents/portal/src -Icomponents/system/src/direct -I$(BUILD) \
-	    -I$(TEXT)/targets/s3 -o $@ \
+	    -Itargets/s3/tls -I$(TEXT)/targets/s3 -o $@ \
 	    $(filter-out targets/s3/ip/opencores.c targets/s3/net/portal.c targets/s3/store.c %/text.c %/direct.c,$(filter %.c,$^)) $(filter %.o,$^) $@_direct.o
 
 $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
@@ -1384,7 +1385,7 @@ $(BUILD)/accounts/account_fields.h: tools/apps/accounts.py components/portal/ext
 
 $(BUILD)/test_s3_accounts: targets/s3/tests/test_accounts.c targets/s3/account.c targets/s3/account.h targets/s3/app_host.c \
                            $(BUILD)/accounts/account_fields.h components/system/src/direct/direct.c \
-                           $(addprefix targets/s3/svc/,accounts.c access.c rules.c settings.c room.c glue.c) \
+                           $(addprefix targets/s3/svc/,accounts.c access.c rules.c settings.c room.c glue.c) $(S3_PEM) $(S3_TLS_HEADERS) \
                            targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/net/portal.h \
                            $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h) $(S3_FILES) \
                            targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \
@@ -1392,8 +1393,8 @@ $(BUILD)/test_s3_accounts: targets/s3/tests/test_accounts.c targets/s3/account.c
 	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
 	    -c components/system/src/direct/direct.c -o $@_direct.o
 	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
-	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -I$(<D) -I$(BUILD)/accounts -I$(TEXT)/targets/s3 -o $@ $< \
-	    $(filter-out $< %/account.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) $@_direct.o \
+	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -Itargets/s3/tls -I$(<D) -I$(BUILD)/accounts -I$(TEXT)/targets/s3 -o $@ $< \
+	    $(filter-out $< %/account.c %/preferences.c %/store.c,$(filter targets/s3/%.c $(BUILD)/s3_roots.c,$^)) $@_direct.o \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi270.c \

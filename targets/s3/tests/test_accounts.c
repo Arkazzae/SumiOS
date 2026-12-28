@@ -726,6 +726,43 @@ static void stored(void)
     }
 }
 
+#define PEM(kind, text) "-----BEGIN " kind "-----\n" text "\n-----END " kind "-----\n"
+
+/* Docker's files go with the profile that they belong to, also when it goes
+ * here and not in the browser. */
+static void certificates(void)
+{
+    opened("docker", 0);
+    CHECK(portal("docker\nsave\n[profile]\nhost=a.example.com\nname=a\n[profile]\nhost=b.example.com\nname=b\n"
+                 "[profile]\nhost=c.example.com\nname=c\n"));
+    CHECK(portal("docker\nkey\n1 ca\n" PEM("CERTIFICATE", "QUFB")) && portal("docker\nkey\n1 key\n" PEM("PRIVATE KEY", "QUFB")));
+    CHECK(portal("docker\nkey\n2 ca\n" PEM("CERTIFICATE", "QkJC")) && portal("docker\nkey\n2 key\n" PEM("PRIVATE KEY", "QkJC")));
+    CHECK(portal("docker\nkey\n3 ca\n" PEM("CERTIFICATE", "Q0ND")) && portal("docker\nkey\n3 crt\n" PEM("CERTIFICATE", "Q0ND")));
+    CHECK(press('1') && held('a', OS_FN) && state()->shows == SEVERAL && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
+    CHECK(!strcmp(state()->field[0].value, "b.example.com"));
+    /* What was typed into the form that goes is of no matter. */
+    CHECK(press(S3_KEY_ENTER));
+    type_in("x");
+    CHECK(press(S3_KEY_ESC));
+    times(S3_KEY_DOWN, 5);
+    CHECK(press(S3_KEY_ENTER) && state()->dialog == GONE && press(S3_KEY_RIGHT));
+    /* It cannot be saved: everything stays. */
+    model.reject_write = true;
+    CHECK(press(S3_KEY_ENTER) && state()->dialog == TELL && state()->title == TEXT_CARD_ACC_UNSAVED);
+    model.reject_write = model.fault = false;
+    CHECK(portal_shows("docker", "[profile]\nhost=a.example.com\nname=a\n[profile]\nhost=b.example.com\nname=b\n"
+                                 "[profile]\nhost=c.example.com\nname=c\n"));
+    CHECK(file_is("dock2.key", PEM("PRIVATE KEY", "QkJC")));
+    CHECK(press(S3_KEY_ESC) && press(S3_KEY_ENTER) && press(S3_KEY_RIGHT) && press(S3_KEY_ENTER) && d.view == APPS);
+    CHECK(portal_shows("docker", "[profile]\nhost=a.example.com\nname=a\n[profile]\nhost=c.example.com\nname=c\n"));
+    CHECK(file_is("dock1.ca", PEM("CERTIFICATE", "QUFB")) && file_is("dock1.key", PEM("PRIVATE KEY", "QUFB")));
+    CHECK(file_is("dock2.ca", PEM("CERTIFICATE", "Q0ND")) && file_is("dock2.crt", PEM("CERTIFICATE", "Q0ND")));
+    CHECK(file_is("dock2.key", NULL) && file_is("dock3.ca", NULL) && file_is("dock3.crt", NULL));
+    const char *keys = portal("docker\nkeys\n");
+    CHECK(keys && !strncmp(keys, "{\"keys\":[{\"ca\":true,\"crt\":false,\"key\":true},{\"ca\":true,\"crt\":true,\"key\":false},"
+                                 "{\"ca\":false,", 90));
+}
+
 /* Somebody else changes the file while the form is open. */
 static void meanwhile(void)
 {
@@ -1045,6 +1082,7 @@ int main(void)
         typing();
         escape();
         stored();
+        certificates();
         meanwhile();
         cards();
         sections();

@@ -670,6 +670,15 @@ static int store(account_t *a, bool with)
             return n == SETTINGS_NO_CARD ? n : OS_IN_USE;
         if (!a->broken && strcmp((char *)a->white, a->text))
             return OS_IN_USE;
+        /* Docker's files go with their places in the list. */
+        if (!with && !a->broken && !strcmp(a->package->id, "docker")) {
+            const char place = (char)('1' + a->account);
+            at = request(a, "drop");
+            add(a, &at, &place, 1);
+            n = settings_call(a->call, sizeof a->call, at, SETTINGS_BODY, &json);
+            s3_files_release();
+            return n;
+        }
         at = request(a, "save");
         unsigned count = a->fresh ? a->accounts + 1u : a->accounts;
         for (unsigned i = 0; i < count; ++i)

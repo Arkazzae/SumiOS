@@ -121,6 +121,9 @@ svc_room_stats_t svc_room_stats(void) { return (svc_room_stats_t){0}; }
 bool direct_app(const char *id) { (void)id; return false; }
 const char *direct_fault(const char *id, const profile_t *p) { (void)id, (void)p; abort(); }
 int direct_run(direct_t *job) { (void)job; abort(); }
+int direct_profiles(const char *id, char *ini, profile_t profiles[PROFILES]) { (void)id, (void)ini, (void)profiles; abort(); }
+const char *get_field(const profile_t *p, const char *name) { (void)p, (void)name; abort(); }
+int tls_pem(uint8_t *text, size_t size, const char *label) { (void)text, (void)size, (void)label; abort(); }
 int network_ready(void) { abort(); }
 int svc_http_open(svc_http_t *h, const svc_request_t *r) { (void)h, (void)r; abort(); }
 int svc_http_follow(svc_http_t *h) { (void)h; abort(); }
