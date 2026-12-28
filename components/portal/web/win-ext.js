@@ -4,8 +4,8 @@
 import { h, icon } from './dom.js'
 import { makeBridge } from './ext-bridge.js'
 import { makeFolder } from './ext-folder.js'
-import { language, t } from './i18n.js'
-import { el, call, accountForm } from './service.js'
+import { EN, errorText, language, t } from './i18n.js'
+import { el, call } from './service.js'
 
 export function makeExtension(id, declared) {
   return (body, ctx, first) => {
@@ -45,51 +45,44 @@ export function makeExtension(id, declared) {
         el('svc-actions', h('button', { type: 'button', class: 'primary', text: t('netRetry'), onClick: showFrame })))))
     }
 
-    async function showAccount() {
+    function showAccount() {
       files?.stop()
       bridge?.dispose()
       edited = unsaved = false
       bridge = frame = null
-      const panel = el('svc-panel'), status = h('div', { class: 'svc-status', role: 'status' })
-      const view = el('svc svc-ext', el('svc-top', el('svc-context', el('svc-name', t('netAccount'))),
-        h('button', { type: 'button', class: 'svc-tool', title: t('netBack'), 'aria-label': t('netBack'),
-          onClick: () => { if (discard()) showFrame() } }, icon('M10 3L5 8l5 5', { size: 18 }))), panel, status)
+      const status = h('p', { class: 'account-status', role: 'status' }), form = h('div', { class: 'account-form' },
+        h('div', { class: 'account-head' }, h('button', { type: 'button', class: 'ib', title: t('netBack'), 'aria-label': t('netBack'),
+          onClick: () => { if (discard()) showFrame() } }, icon('M10 3L5 8l5 5', { size: 18 })), h('h2', { text: t(id) })))
+      const view = h('div', { class: 'account-panel' }, status, form)
       root.replaceChildren(view)
-      const say = s => { status.textContent = s }
-      say(t('loading') + '…')
-      let source
-      try {
-        source = await send('settings')
-      } catch (e) {
-        if (!live) return
-        say('')
-        if (e.word === 'https')
-          panel.append(el('svc-guide', h('h2', { text: t('netHttps') }), h('p', { text: t('netTlsSteps') }),
-            h('code', { text: 'https://' + location.hostname })))
-        else panel.append(el('svc-guide', h('h2', { text: t('netConnectError') }), h('p', { text: t('netFailure') })))
-        return
-      }
-      say('')
-      const form = accountForm(id, source, async ini => {
-        if (new TextEncoder().encode(ini).length >= 4096) return say(t('netLimit'))
+      let forms = null // The form's code comes when it is first opened.
+      async function run(task) {
+        if (view.inert) return
         view.inert = true
-        say(t('loading') + '…')
+        status.dataset.error = false
+        status.textContent = t('loading') + '…'
         try {
-          await send('save', ini)
-          showFrame()
+          await task()
+          status.textContent = ''
         } catch (e) {
-          if (live) say(t(e.body?.code === -4 ? 'netDenied' : 'netFailure'))
-        } finally {
-          view.inert = false
-        }
-      }, () => {
-        edited = false
-        if (!source) ctx.close()
-        else showFrame()
+          if (!live) return
+          status.dataset.error = true
+          status.textContent = forms ? forms.failText(e) : errorText(e)
+        } finally { view.inert = false }
+      }
+      run(async () => {
+        forms = await import('./account-form.js')
+        const { account, examples } = declared, own = 'accHelp_' + id
+        const fields = await forms.serviceForm({ id, account, examples, help: t(own in EN ? own : 'net_' + id) }, send, { run, done: showFrame,
+          cancel(sure) {
+            if (sure !== true && !discard()) return
+            edited = false
+            if (!fields.kept()) ctx.close()
+            else showFrame()
+          } })
+        for (const kind of ['input', 'change']) fields.addEventListener(kind, () => { edited = true })
+        form.append(fields)
       })
-      for (const kind of ['input', 'change']) form.addEventListener(kind, () => { edited = true })
-      form.addEventListener('click', e => { if (e.target.closest('.remove,.svc-add')) edited = true })
-      panel.append(form)
     }
 
     // A click inside the frame stays in the frame, so its focus raises the window instead.

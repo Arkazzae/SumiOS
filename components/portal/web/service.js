@@ -1,14 +1,10 @@
-// Calls to the services on the paired device, and the form for their accounts. No upstream URL is
-// fetched by the browser.
+// Calls to the services on the device. No upstream URL is fetched by the browser.
 import { request } from './api.js'
-import { accountForm as form } from './account-form.js'
-import { t } from './i18n.js'
-import { extensions } from './extensions.js'
+import { h } from './dom.js'
 
-export { el, button, label } from './account-form.js'
-export const accountForm = (id, source, save, cancel) =>
-  form({ id, account: extensions.get(id).account, examples: extensions.get(id).examples, help: t('net_' + id) },
-    source, save, cancel)
+export const el = (cls, ...kids) => h('div', { class: cls }, ...kids)
+export const button = (text, run, cls = '') => h('button', { type: 'button', class: cls, onClick: run }, text)
+export const label = (text, cls = '') => h('span', { class: cls, text })
 export const rows = s => s ? s.replace(/\n$/, '').split('\n').map(line => line.split('\t')) : []
 
 const api = body => request('POST', '/api/service', { body })

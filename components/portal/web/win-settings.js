@@ -1,6 +1,4 @@
 import { get, post } from './api.js'
-import { accountApps } from './device-app.js'
-import { iconOf } from './extensions.js'
 import { device, onStatus, refresh } from './device.js'
 import { h, icon } from './dom.js'
 import { LANGUAGES, errorText, fold, t } from './i18n.js'
@@ -38,7 +36,8 @@ export function makeSettings(body, ctx, first) {
   const limit = hint('prefsLimit')
   const lang = input('language', {}, 'select')
   lang.append(...Object.entries(LANGUAGES).map(([value, { name }]) => h('option', { value, text: name })))
-  const wifi = h('span'), vpn = h('span')
+  const wifi = h('span'), vpn = h('span'), vpnHint = hint('prefsNetwork')
+  const nets = h('div', { class: 'nets', hidden: true })
   const panels = [
     h('div', {}, group(
       row(t('prefsLight'), slider('brightness', 1)),
@@ -53,37 +52,46 @@ export function makeSettings(body, ctx, first) {
       row(t('prefsAuto'), toggle('automatic')),
       row(t('prefsCity'), select('city', []))),
     group(row(t('prefsLang'), lang)), hint('prefsLangHint')),
-    h('div', {}, group(row('Bluetooth', toggle('bluetooth'))),
-      group(row('Wi-Fi', wifi), row('VPN', vpn)), hint('prefsNetwork')),
+    h('div', {}, nets, group(row('Bluetooth', toggle('bluetooth'))), group(row('Wi-Fi', wifi), row('VPN', vpn)), vpnHint),
   ]
   const keys = h('div', { class: 'key-prefs', hidden: true })
   const dev = h('div', { hidden: true, 'aria-label': t('dev') })
-  const accounts = h('div', { class: 'account-panel', hidden: true }, h('div', { class: 'account-list' },
-    ...accountApps().map(id => h('button', { type: 'button', onClick: () => ctx.openApp(id, 'settings') },
-      h('img', { src: iconOf(id), alt: '', width: 36, height: 36 }),
-      h('span', {}, h('strong', { text: t(id) }), h('small', { text: t('net_' + id) })),
-      icon('M6 3l5 5-5 5')))))
-  let listed = false
-  // Without app windows the device lists the accounts itself.
-  async function listAccounts() {
-    if (listed || accounts.hidden || !base?.accounts) return
-    listed = true
-    try { (await import('./accounts.js')).makeAccounts(accounts) } catch { listed = false }
+  const accounts = h('div', { class: 'account-panel', hidden: true, tabindex: '-1', 'aria-label': t('netAccounts') })
+  // Panels that keep their own state. Their code comes when they are first needed.
+  const makers = {
+    accounts: async () => (await import('./accounts.js')).makeAccounts(accounts),
+    networks: async () => (await import('./networks.js')).makeNetworks(nets),
   }
+  const making = {}, made = {}
+  async function load(name) {
+    try {
+      made[name] = await (making[name] ??= makers[name]())
+      if (!disposed) made[name].load()
+    } catch { delete making[name] }
+  }
+  const KEYS = panels.length, ACCOUNTS = KEYS + 1, DEV = KEYS + 2
   const titles = [...t('prefsTabs'), t('keyTab'), t('netAccounts'), t('dev')]
-  const heading = h('h2')
-  let developer, editor, visible = true
+  const heading = h('h2', { tabindex: '-1' })
+  let developer, editor, visible = true, shown = 0
+  // What depends on the device's settings too, which come after the window.
+  function arrange() {
+    // A panel with nothing to save goes without the buttons.
+    actions.hidden = shown >= panels.length || (!!base && !panels[shown].querySelector(':scope > .pref-group:not([hidden])'))
+    content.hidden = shown >= panels.length || !base
+    if (shown === 2 && base?.networks) load('networks')
+  }
   function show(index) {
+    shown = index
     search.value = ''
     filter()
     heading.textContent = titles[index]
-    keys.hidden = index !== panels.length
-    accounts.hidden = index !== panels.length + 1
-    dev.hidden = index !== panels.length + 2
-    actions.hidden = index >= panels.length
-    content.hidden = actions.hidden || !base
+    heading.hidden = index === ACCOUNTS
+    keys.hidden = index !== KEYS
+    accounts.hidden = index !== ACCOUNTS
+    dev.hidden = index !== DEV
+    arrange()
     if (!keys.hidden) editor ??= makeShortcutSettings(keys)
-    listAccounts()
+    if (!accounts.hidden) load('accounts')
     if (!dev.hidden) developer ??= makeDev(dev)
     developer?.visible(visible && !dev.hidden)
     panels.forEach((panel, i) => {
@@ -92,15 +100,24 @@ export function makeSettings(body, ctx, first) {
     tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)))
     content.scrollTop = 0
   }
+  // On a phone the tabs are above the panel, so a chosen one brings its panel into sight.
+  function pick(index) {
+    show(index)
+    if (getComputedStyle(layout).flexDirection !== 'column') return false
+    main.scrollIntoView({ block: 'start' })
+    const title = index === ACCOUNTS ? accounts : heading
+    title.focus({ preventScroll: true })
+    return true
+  }
   const symbols = [
     'M1 2.5h14v9H1zM8 12v2M5 14h6',
     'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M8 4v4l3 2',
     'M1 5a11 11 0 0 1 14 0M3.5 8a7 7 0 0 1 9 0M6 11a3 3 0 0 1 4 0M8 14h.1',
     'M6 6V4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2z',
-    'M3 14v-1a5 4 0 0 1 10 0v1M11 5a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+    'M9.5 6.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M8.5 9l5 5M11.5 12l1.5-1.5',
     'M4.5 4L1 8l3.5 4M11.5 4L15 8l-3.5 4M9 2L7 14',
   ]
-  const tabs = titles.map((text, i) => h('button', { type: 'button', onClick: () => show(i) }, icon(symbols[i]), text))
+  const tabs = titles.map((text, i) => h('button', { type: 'button', onClick: () => pick(i) }, icon(symbols[i]), text))
   shortcutHint(tabs.at(-1), 'dev', 'dock')
   for (const tab of tabs) {
     tab.addEventListener('keydown', e => {
@@ -132,10 +149,10 @@ export function makeSettings(body, ctx, first) {
     nav.hidden = !!query
     results.hidden = !query
     if (!query) return
-    const add = (i, title, pick) => results.append(h('button', { type: 'button', onClick() {
-      show(i)
-      if (pick) pick()
-      else tabs[i].focus()
+    const add = (i, title, then) => results.append(h('button', { type: 'button', onClick() {
+      const moved = pick(i)
+      if (then) then()
+      else if (!moved) tabs[i].focus()
     } }, icon(symbols[i]), title))
     titles.forEach((title, i) => {
       if (tabs[i].hidden) return
@@ -150,9 +167,9 @@ export function makeSettings(body, ctx, first) {
         })
       }
     })
-    if (fold(t('log')).includes(query)) add(titles.length - 1, t('log'), () => dev.querySelector('[type=search]').focus())
+    if (fold(t('log')).includes(query)) add(DEV, t('log'), () => dev.querySelector('[type=search]').focus())
     if (sections.some(s => !shortcutRows(s, raw, true).next().done))
-      add(panels.length, t('keyTab') + ' · ' + raw, () => editor.filter('', raw))
+      add(KEYS, t('keyTab') + ' · ' + raw, () => editor.filter('', raw))
     if (!results.childElementCount) results.append(h('p', { role: 'status', text: t('prefsNone') }))
     results.scrollTop = 0
   }
@@ -180,7 +197,9 @@ export function makeSettings(body, ctx, first) {
   const reload = h('button', { class: 'btn', text: t('prefsReload'), onClick: () => sync(conflict || !base ? 'load' : 'retry') })
   body.classList.add('prefs')
   const actions = h('div', { class: 'pref-actions' }, status, reload, cancel, save)
-  body.append(h('div', { class: 'pref-layout' }, sidebar, h('div', { class: 'pref-main' }, heading, content, actions, keys, accounts, dev)))
+  const main = h('div', { class: 'pref-main' }, heading, content, actions, keys, accounts, dev)
+  const layout = h('div', { class: 'pref-layout' }, sidebar, main)
+  body.append(layout)
 
   function apply(data) {
     base = data
@@ -191,7 +210,6 @@ export function makeSettings(body, ctx, first) {
     }
     message = problem = ''
     fit(data)
-    listAccounts()
   }
 
   // A device names only the settings it has. A group and a tab without any go too, and without a
@@ -199,13 +217,15 @@ export function makeSettings(body, ctx, first) {
   function fit(data) {
     if (!('wifi' in data)) controls.face.querySelector('[value="7"]')?.remove()
     for (const [key, el] of Object.entries({ ...controls, wifi, vpn })) el.closest('.pref-row').hidden = !(key in data)
+    vpnHint.hidden = !('vpn' in data)
+    nets.hidden = !data.networks
     panels.forEach((panel, i) => {
-      const groups = [...panel.querySelectorAll('.pref-group')]
+      const groups = [...panel.querySelectorAll(':scope > .pref-group')]
       for (const each of groups) each.hidden = !each.querySelector('.pref-row:not([hidden])')
-      tabs[i].hidden = groups.every(each => each.hidden)
+      tabs[i].hidden = groups.every(each => each.hidden) && !(i === 2 && data.networks)
     })
-    const at = tabs.findIndex(tab => tab.getAttribute('aria-pressed') === 'true')
-    if (tabs[at]?.hidden) show(0)
+    if (tabs[shown].hidden) show(0)
+    else arrange()
   }
 
   function changes() {
@@ -226,7 +246,7 @@ export function makeSettings(body, ctx, first) {
     controls.screen_off.options[4].disabled = controls.always_on.checked
     for (const el of [controls.brightness, controls.volume]) el.nextSibling.textContent = el.value
     content.disabled = busy || !base
-    content.hidden = actions.hidden || !base
+    content.hidden = shown >= panels.length || !base
     save.disabled = busy || !dirty || conflict || offline
     cancel.disabled = busy || !dirty
     reload.hidden = !conflict && !!base && !offline && !problem
@@ -278,7 +298,7 @@ export function makeSettings(body, ctx, first) {
   }
 
   function open(tab) {
-    show(tab === 'dev' ? panels.length + 2 : tab?.section ? panels.length : tab?.panel ?? 0)
+    show(tab === 'dev' ? DEV : tab?.section ? KEYS : tab?.panel ?? 0)
     if (tab?.section) editor.filter(tab.section, tab.search)
   }
   open(first)
@@ -286,7 +306,7 @@ export function makeSettings(body, ctx, first) {
   const timer = setInterval(() => sync('poll'), 15000)
   return {
     open,
-    dirty: () => base && Object.keys(changes()).length > 0,
+    dirty: () => (base && Object.keys(changes()).length > 0) || Object.values(made).some(panel => panel.dirty()),
     commands: {
       save: () => { if (!actions.hidden) save.click() },
       prefsSearch: () => { search.focus(); search.select() },

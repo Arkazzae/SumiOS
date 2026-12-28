@@ -76,7 +76,7 @@ export function check(declared, frame, event) {
 
 // The words a failed service call is answered with. The device's code goes along.
 function failure(e) {
-  if (['https', 'blocked', 'denied'].includes(e?.word)) return { error: e.word }
+  if (['blocked', 'denied'].includes(e?.word)) return { error: e.word }
   if (e?.message === 'closed' || e?.message === 'cancel') return { error: 'closed' }
   const code = e?.body?.code
   return Number.isInteger(code) ? { error: 'failed', code } : { error: 'failed' }

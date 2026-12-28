@@ -147,8 +147,7 @@ def services(template):
     for ident in ids:
         with open(os.path.join(ROOT, "apps", ident, "app.json"), encoding="utf-8") as f:
             portal = json.load(f)["portal"]
-        table[ident] = {"account": portal.get("account", ""), "examples": portal.get("examples", {}),
-                        "help": portal.get("help", {})}
+        table[ident] = {"account": portal.get("account", ""), "examples": portal.get("examples", {})}
     return template.replace(marker, "const SERVICES = " + small(table)).encode()
 
 

@@ -273,7 +273,7 @@ const fulfil = (route, answer) => route.fulfill({ headers: { 'Access-Control-All
 async function test(browser, language, storeFlash) {
   const { createPortal, seed } = await import('./mock.mjs')
   const card = mkdtempSync(join(tmpdir(), 'sumi-card-'))
-  seed(card, language)
+  seed(card, language, 'en')
   const portal = createPortal({ card, language, storeFlash, dev: language !== 'en', screen: process.env.PORTAL_TEST_APP || 'test' })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -1206,7 +1206,7 @@ async function touchDesktop(browser, desktop, language) {
 async function shortcuts(browser, language) {
   const { createPortal, seed } = await import('./mock.mjs')
   const card = mkdtempSync(join(tmpdir(), 'sumi-keys-'))
-  seed(card, language)
+  seed(card, language, 'en')
   const portal = createPortal({ card, language })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })

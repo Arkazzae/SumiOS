@@ -26,7 +26,7 @@ const CORE = [
   { id: 'notes', make: makeNotes, w: 900, h: 530, minW: 360, minH: 320 },
   { id: 'paint', make: makePaint, w: 1040, h: 580, minW: 460, minH: 410 },
   { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
-  { id: 'settings', make: makeSettings, w: 810, h: 516, minW: 348, minH: 348 },
+  { id: 'settings', make: makeSettings, w: 860, h: 540, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
 ]
 // The core windows and the windows the apps brought.
