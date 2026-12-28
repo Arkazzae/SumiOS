@@ -140,6 +140,16 @@ Bytes, not letters: `ą` takes two.
 
 The fonts have the Latin letters of Europe. Emoji, Cyrillic and Chinese are not in them.
 
+### `the author … has to have 1 to 31 bytes`
+
+### `the author … has characters the fonts do not have: …`
+
+The same rules as for the name.
+
+### `the author … would pass for the project. …`
+
+The Store calls the project's own apps official. Put your name or nickname in `author`.
+
 ### `the icon … is neither in the app's folder nor in brand/icons`
 
 `icon` is the name of a file, such as `icon.svg`.

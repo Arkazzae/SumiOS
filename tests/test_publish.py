@@ -458,6 +458,47 @@ class Publish(unittest.TestCase):
         self.assertEqual(self.built, [])
         self.assertFalse((self.root / "store").exists())
 
+    def test_the_author_is_in_the_index_only_when_an_app_has_one(self):
+        longest = "Ż" * 15 + "y"
+        self.app("snake", "1.0.0", author="KikyTokamuro")
+        self.app("tiles", "1.0.0", author=longest)
+        self.publish()
+        fish, snake, tiles = self.index()["apps"]
+        self.assertNotIn("author", fish)
+        self.assertEqual(list(snake), ["id", "name", "names", "summary", "author", "group", "versions"])
+        self.assertEqual((snake["author"], tiles["author"]), ("KikyTokamuro", longest))
+        self.assertEqual(self.check(tag=True), [])
+
+        path = self.root / publish.INDEX
+        good = path.read_text(encoding="utf-8")
+        for bad in (good.replace("KikyTokamuro", "Somebody"),
+                    good.replace('      "author": "KikyTokamuro",\n', "")):
+            path.write_text(bad, encoding="utf-8")
+            self.assertEqual(self.check(), ["snake: the author in sumios.json is not the one in app.json"])
+        path.write_text(good, encoding="utf-8")
+
+        # It is part of the sources, so a change goes out with a higher version.
+        self.app("snake", "1.0.0")
+        self.assertIn("so the version goes up", self.check()[0])
+        self.app("snake", "1.0.1")
+        self.publish()
+        self.assertNotIn("author", self.index()["apps"][1])
+
+    def test_an_author_that_nobody_can_be_is_refused(self):
+        for author, why in (("", "1 to 31 bytes"), ("  ", "1 to 31 bytes"), ("x" * 32, "1 to 31 bytes"),
+                            ("数", "characters the fonts do not have"), (None, "a text in quotes"),
+                            (["Ola"], "a text in quotes"), ("Official", "pass for the project"),
+                            (" oFFicial ", "pass for the project"), ("OFICJALNA", "pass for the project"),
+                            ("официальное", "pass for the project"), ("sumios", "pass for the project"),
+                            ("arkazzae ", "pass for the project")):
+            with self.subTest(author):
+                self.app("fish", "2.1.0", author=author)
+                self.assertRegex(self.check()[0], f"^fish: .*{why}")
+                with self.assertRaisesRegex(publish.Refused, why):
+                    self.publish()
+                self.assertEqual(self.built, [])
+        self.assertFalse((self.root / "store").exists())
+
     def test_icons_travel_in_pieces_a_device_reads_whole(self):
         self.icon = fake_icon(150)
         self.publish()

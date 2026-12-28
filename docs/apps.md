@@ -50,6 +50,7 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
       "name": "Snake",
       "names": {"pl": "Wąż"},
       "summary": "Eat, grow, do not bite yourself",
+      "author": "Ola",
       "group": "games",
       "versions": [
         {
@@ -79,6 +80,7 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
 - `needs` is the minimum number of SDK service slots required by the app. The publisher reads it from the package header. A device checks both `api` and `needs` before downloading and again before installation. If an older index omits `needs`, the package header still decides.
 - `file` is relative to `sumios.json`, or a full `https` address for packages kept somewhere else.
 - `group` is `none`, `games` or `emulators`. `names` may be empty, and `summary` has at most 127 bytes.
+- `author` says who made an app from outside the project, in 1 to 31 bytes. `publish.py` copies it from [`app.json`](reference/app-json.md). An app without it is the project's own, and the Store calls it official. A device does not offer an app whose `author` is empty, too long or not a text. Systems up to 0.1.0-alpha.9 ignore it.
 - `icon` is the package's packed icon, in the format of [`gfx/path.h`](../components/gfx/include/gfx/path.h), so that one download shows the whole list. It is base64 in strings of at most 252 characters, each of which a device decodes on its own, and at most 512 bytes in all. It is an empty list for an app without an icon.
 - `sources` is a hash of what the package was made from. Devices ignore it.
 - `network`, for an app that [declares hosts](reference/app-json.md#network), gives its `hosts` and, if it has one, the field list of its `account`, so that a store can show them before an install. `publish.py` reads both from the package. A device asks the owner for what the package says, never for what the index says. A host with its port has at most 255 bytes here.

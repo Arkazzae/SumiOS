@@ -21,6 +21,7 @@ Describes an app to the package builder and the store. It lies next to `app.c`. 
 | `name` | yes | In English, 1 to 31 bytes, in characters the [fonts](gfx-text.md) have |
 | `version` | yes | Three numbers, `1.2.0`, at most 15 bytes. A suffix such as `1.2.0-beta.1` comes before `1.2.0`. The store offers an update only for a higher version |
 | `summary` | for the store | One line, at most 127 bytes |
+| `author` | no | Who made the app, 1 to 31 bytes in characters the fonts have. The Store shows it on the app's page. An app without it is one of the project's own and shows **Official**, so `Official`, its translations, `SumiOS` and `Arkazzae` are refused |
 | `names` | no | The name in other languages by two-letter code, each 1 to 31 bytes. A language without one shows `name` |
 | `icon` | no | An SVG in the app's folder or in [`brand/icons`](../../brand/icons). The rules are in [Icon and cover](../guides/icon-and-cover.md) |
 | `group` | no | `none`, `games` for native games or `emulators` for console emulators |
