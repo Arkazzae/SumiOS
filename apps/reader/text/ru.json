@@ -9,13 +9,14 @@
   "chapter_of": "Глава {{at, number}} из {{all, number}}",
   "preparing": "Подготовка книги",
   "no_books": "Книг пока нет",
-  "put_books": "Скопируйте файлы EPUB или TXT в папку books на карте.",
+  "put_books": "EPUB и TXT — в папку books",
   "no_card": "Нет карты",
-  "put_card": "Вставьте карту с папкой books.",
+  "put_card": "Вставьте карту microSD",
   "card_full": "Карта заполнена",
-  "free_space": "Освободите место на карте.",
+  "free_space": "Удалите с неё лишнее",
   "broken": "Файл не читается",
   "locked": "Защищено магазином",
-  "no_contents": "В этой книге нет оглавления.",
+  "no_contents": "Нет списка глав",
+  "contents_back": "Esc: назад к книге",
   "incomplete": "Часть этой книги прочитать не удалось."
 }

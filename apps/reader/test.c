@@ -785,6 +785,19 @@ static void troubles(void)
     settle();
     CHECK(stage_picture("en-no-books"));
     stage_close();
+    fresh("ru");
+    stage_open(&app_reader);
+    settle();
+    CHECK(stage_picture("ru-no-books"));
+    stage_close();
+    fresh("pl");
+    stage_card_in(false);
+    stage_open(&app_reader);
+    settle();
+    CHECK(stage_picture("pl-no-card"));
+    stage_close();
+    stage_card_in(true);
+    fresh("en");
 
     book_spec_t locked = lake, fonts = lake;
     locked.title = "Zamknięta";
