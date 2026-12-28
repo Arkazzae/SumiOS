@@ -100,9 +100,8 @@ def frame_crcs(packaged):
         raise ValueError("Invalid Passwords frames")
     if packaged and len(set(crcs[103:110])) != 7:
         raise ValueError("Invalid keyboard or mouse frames")
-    # Docker, SSH and FTP share the host list (apps/common/hosts.h):
-    # offline and with no hosts, their screens are the same.
-    if packaged and (len(set(crcs[110:117])) != 7 or crcs[117] != crcs[115] or crcs[118] != crcs[115] or
+    # Offline, each network app draws a scene of its own.
+    if packaged and (len(set(crcs[110:119])) != 9 or
                      crcs[119] in crcs[:119] or crcs[120] in crcs[:120] or crcs[121] != crcs[0]):
         raise ValueError("Invalid network app, analyser, synth or close frames")
     return crcs
