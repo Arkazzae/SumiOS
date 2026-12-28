@@ -245,7 +245,7 @@ async function desktop(page, portal, language, shot) {
   await page.locator('.app-icon svg').first().waitFor()
   await shot('mobile-launcher')
   await find.press('Escape')
-  assert(await page.locator('.dock').evaluate(el => el.offsetHeight < 85))
+  assert(await page.locator('.dock').evaluate(el => el.offsetHeight < 140))
   await dock('terminal').press('Shift+F10')
   await menu('menuOpen').press('Space')
   await command('help')

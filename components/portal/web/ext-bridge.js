@@ -20,6 +20,7 @@ export const PICK_MAX = 16 // Files of one upload.
 // Ids of the Portal's own windows and service clients, and the words /api/service takes in the
 // place of an id. An app's window never has one of them.
 const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
+  'calendar',
   'poll', 'cancel'])
 export const extensionIdOk = id => typeof id === 'string' && /^[a-z0-9-]{1,15}$/.test(id) && !RESERVED.has(id)
 const OPS = { ready: ['sumi', 'call', 'op'], account: ['sumi', 'call', 'op'], unsaved: ['sumi', 'call', 'op', 'value'],

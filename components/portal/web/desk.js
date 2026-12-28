@@ -6,6 +6,7 @@ import { device, localNow, refresh, startStatus, stopStatus } from './device.js'
 import { dockGestures } from './dock.js'
 import { batteryIcon, h, icon, PATHS, wifiIcon } from './dom.js'
 import { clock, longDate, t } from './i18n.js'
+import { later } from './later.js'
 import { makeLauncher } from './launcher.js'
 import { makeMenu } from './menu.js'
 import { handleShortcut, hint, makeShortcuts } from './shortcuts.js'
@@ -25,6 +26,7 @@ const CORE = [
   { id: 'files', make: makeFiles, w: 960, h: 524, minW: 340, minH: 310 },
   { id: 'notes', make: makeNotes, w: 900, h: 530, minW: 360, minH: 320 },
   { id: 'paint', make: makePaint, w: 1040, h: 580, minW: 460, minH: 410 },
+  { id: 'calendar', make: later(async () => (await import('./win-calendar.js')).makeCalendar, 'win-calendar'), w: 1000, h: 590, minW: 340, minH: 360 },
   { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
   { id: 'settings', make: makeSettings, w: 810, h: 516, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
@@ -537,6 +539,7 @@ export function showDesk(root, loggedOut) {
     files: ['newFolder', 'upload', 'keyFind', 'prefsReload'],
     notes: ['newNote', 'save', 'saveCopy', 'noteSearch'],
     paint: ['newDrawing', 'saveDevice', 'saveCopy', 'undo', 'redo'],
+    calendar: ['calNew', 'calToday', 'prefsReload'],
     settings: ['prefsSearch'], store: ['shopSearch', 'shopRefresh'],
     screen: ['screenPause', 'screenPad', 'shot'],
   }

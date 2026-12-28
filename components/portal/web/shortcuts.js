@@ -32,6 +32,7 @@ const defaults = {
     paintLine: 'L', paintRect: 'R', paintEllipse: 'O', paintHand: 'H', paintSolid: 'F', paintSwap: 'X',
     keySmaller: '[', keyLarger: ']', paintGrid: 'D', paintOut: '-', paintIn: '= Shift+=', paintFit: '0',
   },
+  calendar: { calNew: 'Mod+Enter', save: 'Mod+S', calToday: 'Alt+T', calPrev: 'PageUp', calNext: 'PageDown', prefsReload: 'Alt+R' },
   store: { shopSearch: 'Mod+F', shopRefresh: 'Alt+R', ...listKeys, keyPrev: 'PageUp', keyNext: 'PageDown' },
   settings: { save: 'Mod+S', prefsSearch: 'Mod+F' },
   terminal: {
