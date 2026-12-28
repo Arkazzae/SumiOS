@@ -199,6 +199,19 @@ class NetworkTest(m.ManagerTest):
         self.off(air)
         self.assertEqual(air.secret(PASS.encode()), 0)
 
+    def test_remembered_anew(self):
+        """What was seen of a network goes with it: one added again may have another router."""
+        air = self.home(SafeAP("Home"))
+        self.online(air)
+        self.assertNotEqual(air.value("wpa3"), bytes(32))
+        air.aps[0].silent = True
+        self.assertEqual((air.forget("Home"), air.remember("Home", PASS)), (m.KEPT, m.KEPT))
+        self.assertEqual(air.value("wpa3"), bytes(32))
+        air.hold(False)
+        self.off(air, 45000)
+        air.aps[:] = [AP("Home")]
+        self.assertEqual(self.online(air).known, [b"Home"])
+
     def test_password_leaves_memory(self):
         for ap in AP("Home"), SafeAP("Home"):
             air = self.home(ap)

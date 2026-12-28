@@ -240,6 +240,27 @@ class Air(t.Bridge):
         return dict(self.call("k", bytes([len(space)]) + space.encode() + bytes([len(name)])
                               + name.encode() + value))["K"]
 
+    # The Portal.
+    def remember(self, name, password=""):
+        name = name.encode()
+        out = self.call("N", bytes([len(name)]) + name + password.encode())
+        self.take(out)
+        return dict(out)["B"][0]
+
+    def forget(self, name):
+        out = self.call("F", name.encode())
+        self.take(out)
+        return dict(out)["B"][0]
+
+    def listed(self):
+        return [(d[1:].decode(), bool(d[0])) for kind, d in self.call("L") if kind == "L"]
+
+    def fill(self):
+        """The store takes no more."""
+        for i in range(20):
+            for size in (1000, 100, 10):
+                self.call("k", b"\4fill\3" + b"%c%02d" % (97 + size % 7, i) + bytes([i + 1]) * size)
+
     def known(self):
         out = dict(self.call("K"))
         count, canonical, whole = out["k"]
@@ -419,6 +440,7 @@ def stored(*networks):
 
 
 NOWHERE = (0, bytes(6))
+KEPT, BAD, MANY, UNSAVED = range(4)  # s3_wifi_kept_t
 HOME = ("Home", PASS) + NOWHERE
 QUIET = (("synced", struct.pack("<q", NOW - 10)),)  # with the time known, no daily connection
 
@@ -1330,11 +1352,105 @@ class ManagerTest(unittest.TestCase):
 
     def test_full_store(self):
         air = self.air(AP("New"))
-        for i in range(20):
-            air.call("k", b"\4fill\3" + b"a%02d" % i + bytes([i + 1]) * 1000)
+        air.fill()
         air.ask(JOIN, "New", PASS)
         f = air.reach(ONLINE)
         self.assertEqual((f.known, air.unsaved), ([b"New"], 1))
+
+    # The list as the Portal changes it.
+    def test_remembered(self):
+        """A new network goes to the end and starts no radio by itself."""
+        air = self.air(AP("Home"), AP("Cafe", number=2, channel=1), stored=stored(HOME))
+        self.assertEqual(air.listed(), [("Home", True)])
+        self.assertEqual((air.remember("Cafe", PASS), air.remember("Open")), (KEPT, KEPT))
+        self.assertEqual(air.listed(), [("Home", True), ("Cafe", True), ("Open", False)])
+        self.assertEqual([(n, p) for n, p, _, _ in air.known()], [(b"Home", PASS), (b"Cafe", PASS), (b"Open", "")])
+        air.run(40000)
+        self.assertEqual((air.powered, air.facts().state), (0, OFF))
+        self.assertEqual(air.facts().known, [b"Home", b"Cafe", b"Open"])
+        air.aps[0].silent = True
+        self.assertEqual(self.online(air).known[0], b"Cafe")
+
+    def test_remembered_first(self):
+        """The first one there is waits for a service that asks for a network."""
+        air = self.air(AP("Home"))
+        air.hold()
+        air.run(3000)
+        self.assertEqual(air.facts().state, FAILED)
+        self.assertEqual(air.remember("Home", PASS), KEPT)
+        air.run(3000)
+        self.assertEqual((air.radio, air.facts().state), (False, FAILED))
+        air.hold(False)
+        air.hold()
+        self.assertEqual(air.reach(ONLINE).known, [b"Home"])
+
+    def test_new_password(self):
+        """In its place, and the connection that there is stays."""
+        air = self.air(AP("Home"), AP("Work", password="other password", number=2, channel=1),
+                       stored=stored(("Work", PASS) + NOWHERE, HOME))
+        self.online(air)
+        self.assertEqual(air.facts().known, [b"Home", b"Work"])
+        left = air.goodbyes
+        self.assertEqual((air.remember("Work", "other password"), air.remember("Home", "changed there")), (KEPT, KEPT))
+        air.run(3000)
+        self.assertEqual((air.facts().state, air.goodbyes), (ONLINE, left))
+        self.assertEqual([(n, p) for n, p, _, _ in air.known()], [(b"Home", "changed there"), (b"Work", "other password")])
+        self.assertEqual(air.remember("Work"), KEPT)
+        self.assertEqual(air.listed(), [("Home", True), ("Work", False)])
+
+    def test_new_password_after_a_wrong_one(self):
+        """One that was refused is tried again with the new password, by the next service that asks."""
+        air = self.air(AP("Home"), stored=stored(("Home", "wrong password") + NOWHERE))
+        air.hold()
+        air.reach(FAILED)
+        self.assertEqual(air.remember("Home", PASS), KEPT)
+        air.hold(False)
+        air.hold()
+        self.assertEqual(air.reach(ONLINE).known, [b"Home"])
+        self.assertEqual(air.known()[0][1], PASS)
+
+    def test_new_password_while_joining(self):
+        """The join that is under way does not put the old one back."""
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.hold()
+        air.reach(CONNECTING)
+        self.assertEqual(air.remember("Home", "changed there"), KEPT)
+        air.run(20000, lambda f: f.state == ONLINE)
+        self.assertEqual([(n, p) for n, p, _, _ in air.known()], [(b"Home", "changed there")])
+
+    def test_remember_limits(self):
+        full = [(f"N{i}", PASS) for i in range(8)]
+        air = self.air(stored=stored(*[one + NOWHERE for one in full]))
+        self.assertEqual(air.remember("New", PASS), MANY)
+        self.assertEqual(air.remember("N7", "p" * 63), KEPT)
+        for name, password in (("", PASS), ("N1", "1234567"), ("N1", "p" * 64)):
+            self.assertEqual(air.remember(name, password), BAD)
+        self.assertEqual(air.forget("New"), BAD)
+        full[7] = ("N7", "p" * 63)
+        self.assertEqual([(n.decode(), p) for n, p, _, _ in air.known()], full)
+        self.assertEqual(air.forget("N3"), KEPT)
+        self.assertEqual(air.remember("a" * 32, "12345678"), KEPT)
+        self.assertEqual([n for n, _ in air.listed()], ["N0", "N1", "N2", "N4", "N5", "N6", "N7", "a" * 32])
+
+    def test_forgotten(self):
+        air = self.air(AP("Home"), stored=stored(HOME, ("Work", PASS) + NOWHERE))
+        self.online(air)
+        self.assertEqual((air.forget("Work"), air.facts().state, air.goodbyes), (KEPT, ONLINE, 0))
+        self.assertEqual((air.forget("Home"), air.known()), (KEPT, []))
+        self.assertEqual((air.listed(), air.unsaved), ([], 0))
+        self.assertEqual((air.reach(FAILED).reason, air.goodbyes), (OUT_OF_REACH, 1))
+
+    def test_portal_with_a_full_store(self):
+        """What cannot be saved changes nothing, also not in memory. The list has one size, so once it is
+        there every change to it can be saved."""
+        air = self.air()
+        air.fill()
+        self.assertEqual((air.remember("New", PASS), air.listed(), air.facts().known), (UNSAVED, [], []))
+        self.assertEqual(air.forget("New"), BAD)
+        air = self.air(AP("Home"), stored=stored(HOME))
+        air.fill()
+        self.assertEqual((air.remember("New", PASS), air.remember("Home", "changed there"), air.forget("Home")), (KEPT,) * 3)
+        self.assertEqual([(n, p) for n, p, _, _ in air.known()], [(b"New", PASS)])
 
 
 if __name__ == "__main__":

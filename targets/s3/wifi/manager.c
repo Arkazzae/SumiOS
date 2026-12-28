@@ -203,7 +203,8 @@ static void safe_load(safe_t *s)
     w.safe = w.strict = 0;
     for (unsigned i = 0; i < LINK_KNOWN_MAX; ++i)
         for (unsigned j = 0; j < w.links->wifi.known_count; ++j)
-            if ((s->mark[i] & ~1u) == mark(&w.links->wifi.known[j])) {
+            /* A network that became open has no use for its mark. */
+            if (w.secured >> j & 1 && (s->mark[i] & ~1u) == mark(&w.links->wifi.known[j])) {
                 w.safe |= 1u << j;
                 w.strict |= (s->mark[i] & 1) << j;
             }
@@ -230,6 +231,19 @@ static void safe_put(bool safe, bool strict)
     if (!s3_app_save(RADIO_ID, SAFE_KEY, &s, sizeof s))
         w.unsaved = true;
     safe_load(&s);
+}
+
+/* A network that is new to the list says nothing yet of its access points, so
+ * the mark of one with this name that was forgotten goes. */
+static bool safe_drop(const link_name_t *name)
+{
+    safe_t s;
+    if (s3_app_load(RADIO_ID, SAFE_KEY, &s, sizeof s) != sizeof s)
+        return true;
+    for (unsigned i = 0; i < LINK_KNOWN_MAX; ++i)
+        if ((s.mark[i] & ~1u) == mark(name))
+            s.mark[i] = 0;
+    return s3_app_save(RADIO_ID, SAFE_KEY, &s, sizeof s);
 }
 #endif
 
@@ -265,7 +279,7 @@ static int place(const link_name_t *name)
 }
 
 /* The list is 834 bytes with every password, so it is on the stack only
- * inside these three functions, and wiped before they return. */
+ * inside these four functions, and wiped before they return. */
 static __attribute__((noinline)) void known_start(void)
 {
     known_t k;
@@ -313,6 +327,34 @@ static __attribute__((noinline)) void known_put(const network_t *n, const link_n
         w.unsaved = true;
     adopt(&k);
     wifi_wipe(&k, sizeof k);
+}
+
+/* The change in the store alone, for s3_wifi_remember and s3_wifi_forget: a new
+ * password in its place, a new network at the end, or with NULL `name` out. */
+static __attribute__((noinline)) s3_wifi_kept_t known_change(const link_name_t *name, const network_t *n)
+{
+    known_t k;
+    load(&k);
+    unsigned i = 0;
+    while (i < k.count && !same(&k.list[i].name, name))
+        ++i;
+    s3_wifi_kept_t done = S3_WIFI_KEPT;
+    bool changed = n || i < k.count; /* Else it never got there. */
+    if (!n && i < k.count) {
+        --k.count;
+        memmove(&k.list[i], &k.list[i + 1], (k.count - i) * sizeof k.list[0]);
+        wifi_wipe(&k.list[k.count], sizeof k.list[0]);
+    } else if (n && i < k.count) {
+        memcpy(k.list[i].password, n->password, sizeof n->password);
+    } else if (n && i < LINK_KNOWN_MAX) {
+        k.list[k.count++] = *n;
+    } else if (n) {
+        done = S3_WIFI_FULL;
+    }
+    if (!done && changed && !s3_app_save(RADIO_ID, KNOWN_KEY, &k, sizeof k))
+        done = S3_WIFI_UNSAVED;
+    wifi_wipe(&k, sizeof k);
+    return done;
 }
 
 static bool load_switch(const char *key)
@@ -1354,6 +1396,83 @@ static void forget(const link_name_t *name)
     }
     known_put(NULL, name);
     w.fast_tried = w.probing = false;
+}
+
+bool s3_wifi_known(unsigned i, link_name_t *name, bool *locked)
+{
+    if (!w.radio || i >= w.links->wifi.known_count)
+        return false;
+    *name = w.links->wifi.known[i];
+    *locked = w.secured >> i & 1;
+    return true;
+}
+
+/* The list in RAM is changed in place, not read again: the first network may
+ * be the one that is connected, and no other moves, so the bits that go by
+ * place stay right. */
+static s3_wifi_kept_t remember(const network_t *n)
+{
+    if (!w.radio || !valid(n, NULL, 0))
+        return S3_WIFI_BAD;
+    unsigned count = w.links->wifi.known_count;
+    int i = place(&n->name);
+    if (i < 0 && count == LINK_KNOWN_MAX)
+        return S3_WIFI_FULL;
+#if S3_VENDOR_ON
+    if (i < 0 && !safe_drop(&n->name))
+        return S3_WIFI_UNSAVED;
+#endif
+    s3_wifi_kept_t done = known_change(&n->name, n);
+    if (done)
+        return done;
+    if (i < 0) {
+        i = (int)count;
+        w.links->wifi.known[i] = n->name;
+        ++w.links->wifi.known_count;
+        if (!i)
+            w.channel = 0;
+    }
+    uint8_t bit = 1u << i;
+    w.secured = (w.secured & ~bit) | (n->password[0] ? bit : 0);
+    w.skip &= ~bit;
+    w.wrong &= ~bit;
+#if S3_VENDOR_ON
+    safe_t safe;
+    safe_load(&safe);
+#endif
+    /* A join under way stores what it has once it is there. */
+    if (w.block && same(&w.block->target.name, &n->name))
+        memcpy(w.block->target.password, n->password, sizeof n->password);
+    w.dirty = w.poke = true;
+    publish();
+    return S3_WIFI_KEPT;
+}
+
+s3_wifi_kept_t s3_wifi_remember(const link_name_t *name, const char *password)
+{
+    size_t length = strlen(password);
+    if (!name->len || name->len > LINK_NAME_MAX || length > LINK_PASSWORD_MAX)
+        return S3_WIFI_BAD;
+    network_t n = {.name.len = name->len};
+    memcpy(n.name.bytes, name->bytes, name->len);
+    memcpy(n.password, password, length);
+    s3_wifi_kept_t done = remember(&n);
+    wifi_wipe(&n, sizeof n);
+    return done;
+}
+
+s3_wifi_kept_t s3_wifi_forget(const link_name_t *name)
+{
+    if (!w.radio || place(name) < 0)
+        return S3_WIFI_BAD;
+    link_name_t copy = *name; /* It may lie in the list. */
+    s3_wifi_kept_t done = known_change(&copy, NULL);
+    if (done)
+        return done;
+    forget(&copy); /* The store has it already, so this saves nothing. */
+    w.poke = true;
+    publish();
+    return S3_WIFI_KEPT;
 }
 
 bool s3_wifi_ask(link_request_t *r)

@@ -569,6 +569,24 @@ int main(void)
             put('B', &ok, 1);
             break;
         }
+        case 'N':   /* the Portal: a network to remember, name length, name, password */
+        case 'F': { /* and a name to forget */
+            link_name_t name = {.len = head[0] == 'N' ? in[0] : size};
+            memcpy(name.bytes, head[0] == 'N' ? in + 1 : in, name.len);
+            uint8_t kept = head[0] == 'N' ? s3_wifi_remember(&name, (const char *)in + 1 + name.len) : s3_wifi_forget(&name);
+            put('B', &kept, 1);
+            break;
+        }
+        case 'L': { /* the names as the Portal lists them, with a lock */
+            link_name_t name;
+            bool locked;
+            for (unsigned i = 0; s3_wifi_known(i, &name, &locked); ++i) {
+                uint8_t one[1 + LINK_NAME_MAX] = {locked};
+                memcpy(one + 1, name.bytes, name.len);
+                put('L', one, 1 + name.len);
+            }
+            break;
+        }
         case '+':
             wifi_hold();
             break;
