@@ -24,6 +24,10 @@ Wi-Fi turns on when an app needs it, and off about half a minute after the last 
 
 To keep Wi-Fi off, open **Settings → Wi-Fi** and turn **Wi-Fi** off. The networks stay saved.
 
+## From a computer
+
+The [USB Portal](usb.md#files-from-a-browser) lists the saved networks under **Settings → Connections**. Add or forget one there without typing the password on the small keyboard.
+
 ## The time
 
 With **Settings → Time → Set automatically** on, the time comes from the internet after a join, once a day, for the city in **Time zone**. The clock goes on when Wi-Fi is off. **Sync now** asks for the time at once.

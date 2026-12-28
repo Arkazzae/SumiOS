@@ -112,7 +112,6 @@ Service calls run one at a time and wait for each other in `sumi.js`. A failed c
 | `denied` | The call is not declared, or the message is malformed |
 | `too-large` | The argument or a binary answer is over the limit |
 | `busy` | Another call or a question is still open |
-| `https` | The Portal runs without HTTPS, so services are off |
 | `closed` | The window closed while the call ran |
 | `failed` | The device could not do it. `code` says why: `-2` no complete account, `-3` no network, `-4` not allowed, `-5` the request failed, `-6` too much data, `-7` busy, `-8` the data changed |
 | `blocked` | FTP's window only: two questions about files were declined in a row |
@@ -144,7 +143,7 @@ python3 tools/apps/portal.py apps/hello build/portal/card/apps/hello.portal
 node tools/portal/mock.mjs --app apps/hello --lang en --answers build/answers.json
 ```
 
-Open the printed address, type the printed code and choose **Applications → Web desktop**. `--app` makes the app count as installed. A window on the card shows only then. `--answers` gives the text your service would return, by app and call. A call that is not in the file fails with code `-4`, except `settings` and `save`, so the account form opens empty. Without `--answers` every call fails with `https`. After a change, make the `.portal` file again and reload the page. `python3 tools/apps/portal.py --show <file>` lists what is inside.
+Open the printed address, type the printed code and choose **Applications → Web desktop**. `--app` makes the app count as installed. A window on the card shows only then. `--answers` gives the text your service would return, by app and call. A call that is not in the file fails with code `-4`. Docker, FTP, GitHub, Mail, Nami, News and SSH have sample answers of their own, and the accounts you save for them last until the mock stops. After a change, make the `.portal` file again and reload the page. `python3 tools/apps/portal.py --show <file>` lists what is inside.
 
 **6. Make the package.** `python3 tools/apps/build.py apps/hello` makes the package and `hello.portal` in `build/apps/`. The files in `portal/` are part of the app's sources, so a change to them needs a higher `version`.
 
@@ -229,9 +228,15 @@ When you open the page it offers the Cardputer the computer's time. The Cardpute
 
 **Settings** has the brightness, the volume, when the screen turns off, the time zone and the language. With the home screen it also has the clock's look and format, the always-on clock and the icons.
 
-**Settings → App accounts** holds the accounts of Mail, Nami, News, GitHub, Docker, FTP and SSH and of apps that [declare their hosts](reference/app-json.md#network). The account editor never returns stored secrets. The Cardputer has the same accounts under **Settings → App accounts**, and `Fn` + `A` opens the one of the app you are in. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Passwords, tokens and keys on the microSD are readable to anyone with the card. Pair only trusted clients.
+**Settings → Connections** lists the saved Wi-Fi networks, up to eight. Add one with its name and password, or type a new password for a name that is there. **Forget** removes it. The page never shows a saved password.
 
-Nothing in the Portal shows or changes `/accounts`, `/vpn`, `/chat.txt` or `/link.txt`.
+**Settings → App accounts** holds the accounts of Mail, Nami, News, GitHub, Docker, FTP and SSH and of apps that [declare their hosts](reference/app-json.md#network). A profile keeps its password while you change its name. After you change the server or the login, type the password again. Saved passwords and keys are never sent back to the browser. The Cardputer has the same accounts under **Settings → App accounts**, and `Fn` + `A` opens the one of the app you are in.
+
+Docker needs three PEM files: the CA certificate, the client certificate and the client key without a password, each at most 3071 bytes. Choose them in the account of Docker and the Portal saves them on the card. **Remove profile** takes a profile away together with its files.
+
+You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Passwords, tokens and keys on the microSD are readable to anyone with the card. Pair only trusted clients.
+
+Files and Terminal neither show nor change `/accounts`, `/vpn`, `/chat.txt` or `/link.txt`.
 
 ## From a terminal
 
@@ -252,7 +257,7 @@ To work on the web pages without a device:
 node tools/portal/mock.mjs --app apps/snake
 ```
 
-It prints an address and a code: open the address and type the code. The mock has more than the device serves: the live screen and app windows. Its Store works as on the device and trusts the `sumios.json` of the checkout. It shows the app on a simulated screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
+It prints an address and a code: open the address and type the code. `--code 123456` makes every code the same. A few accounts of apps and networks are there at the start, unless you add `--empty`. The mock has more than the device serves: the live screen and app windows. Its Store works as on the device and trusts the `sumios.json` of the checkout. It shows the app on a simulated screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
 
 ### Updating Terminal
 
@@ -275,6 +280,6 @@ Run `make test-portal` to check the texts and to compare what the firmware and t
 
 ### Testing against the mock
 
-Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node tools/portal/accounts.test.cjs` for the accounts of apps, Docker's files and the Wi-Fi networks in Settings, in every language and at 1280, 390 and 360 px; `BROWSER=webkit` uses WebKit. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
 
 By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and Snake package download. Uploads still go only to the loopback mock.

@@ -5,6 +5,8 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 ## Unreleased
 
 - [Toolkit](apps/toolkit) shows Wi-Fi signal over time and marks interruptions. Check the channel chart, ping your router, look up a server name or wake a computer.
+- Set up app accounts in the [Portal](docs/portal.md#settings-and-accounts) over the USB cable, inside Settings. Choose Docker's certificates and key in the browser, and the Portal saves them on the card.
+- See, add and forget saved Wi-Fi networks in the Portal under Settings → Connections.
 
 ## 0.1.0-alpha.9 (2026-12-27)
 

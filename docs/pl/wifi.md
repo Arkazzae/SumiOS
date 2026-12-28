@@ -24,6 +24,10 @@ Wi-Fi włącza się, gdy potrzebuje go apka, a wyłącza około pół minuty po 
 
 Żeby Wi-Fi się nie włączało, otwórz **Ustawienia → Wi-Fi** i wyłącz **Wi-Fi**. Zapisane sieci zostają.
 
+## Z komputera
+
+[Portal USB](usb.md#pliki-z-przeglądarki) pokazuje zapisane sieci w **Ustawienia → Łączność**. Możesz tam dodać lub zapomnieć sieć, bez wpisywania hasła na małej klawiaturze.
+
 ## Czas
 
 Gdy **Ustawienia → Czas → Ustaw automatycznie** jest włączone, godzina przychodzi z internetu po połączeniu, raz dziennie, dla miasta z wiersza **Strefa**. Zegar idzie dalej, gdy Wi-Fi jest wyłączone. **Synchronizuj** pyta o godzinę od razu.
