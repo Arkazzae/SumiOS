@@ -28,6 +28,7 @@ const CORE = [
   { id: 'paint', make: makePaint, w: 1040, h: 580, minW: 460, minH: 410 },
   { id: 'calendar', make: later(async () => (await import('./win-calendar.js')).makeCalendar, 'win-calendar'), w: 1000, h: 590, minW: 340, minH: 360 },
   { id: 'flashcards', make: later(async () => (await import('./win-flashcards.js')).makeFlashcards, 'win-flashcards'), w: 940, h: 560, minW: 340, minH: 340 },
+  { id: 'reader', make: later(async () => (await import('./win-reader.js')).makeReader, 'win-reader'), w: 960, h: 570, minW: 340, minH: 360 },
   { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
   { id: 'settings', make: makeSettings, w: 810, h: 516, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
@@ -542,6 +543,7 @@ export function showDesk(root, loggedOut) {
     paint: ['newDrawing', 'saveDevice', 'saveCopy', 'undo', 'redo'],
     calendar: ['calNew', 'calToday', 'prefsReload'],
     flashcards: ['cardsNew', 'save', 'saveCopy', 'prefsReload'],
+    reader: ['bookAdd', 'bookSearch', 'prefsReload'],
     settings: ['prefsSearch'], store: ['shopSearch', 'shopRefresh'],
     screen: ['screenPause', 'screenPad', 'shot'],
   }

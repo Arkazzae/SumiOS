@@ -19,7 +19,8 @@ function touch(path, data) {
   utimesSync(path, later, later)
 }
 
-// Opens a window from Applications on a card with the sample files, or on the one given.
+// Opens a window from Applications on a card with the sample files, or on the one given. The page
+// is plain HTTP under a name, as on the device, where a browser offers fewer functions.
 async function visit(browser, language, id, run, { width = 1280, height = 800, card, seeded = true } = {}) {
   const { createPortal, seed } = await import('./mock.mjs')
   const folder = card ?? mkdtempSync(join(tmpdir(), 'sumi-app-'))
@@ -47,9 +48,10 @@ async function visit(browser, language, id, run, { width = 1280, height = 800, c
     return document.documentElement.scrollWidth <= innerWidth && ![...document.querySelectorAll('.win-body, .win-body *')].some(wide)
   }), 'scrolls sideways')
   try {
-    await page.goto('http://127.0.0.1:' + portal.server.address().port)
+    await page.goto('http://sumi.local:' + portal.server.address().port)
     await page.locator('.digit').first().fill(portal.code)
     await page.locator('.dock').waitFor()
+    assert.equal(await page.evaluate(() => isSecureContext), false)
     await open()
     await run({ page, card: folder, strings, shot, button, item, fits, open, portal })
     assert.deepEqual(errors, [])
@@ -297,12 +299,114 @@ async function flashcards(browser, language) {
   console.log(language, 'Flashcards: typing, pasting, undo, limits, conflicts, broken decks and phone layout passed')
 }
 
-const windows = { calendar, flashcards }
+async function reader(browser, language) {
+  const { sampleBooks, zip } = await import('./sample-apps.mjs')
+  const samples = sampleBooks(language === 'pl'), [lake, hills] = samples, rings = samples[3]
+  const drop = (page, files) => page.locator('.reader-pane').evaluate((el, files) => {
+    const dataTransfer = new DataTransfer()
+    for (const [name, data] of files) dataTransfer.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name))
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+  }, files.map(([name, data]) => [name, Buffer.from(data).toString('base64')]))
+  await visit(browser, language, 'reader', async ({ page, card, strings, shot, button, item, fits }) => {
+    const at = name => join(card, 'books', name), panel = page.locator('.book-panel'), book = title => page.locator('.book', { has: page.locator('strong', { hasText: title }) })
+    const asked = []
+    page.on('request', r => { if (r.url().includes('/api/file')) asked.push(decodeURIComponent(r.url())) })
+    // A title comes from the app's files, or from the book when the app has not opened it.
+    await book(rings.title).locator('img').waitFor()
+    await page.waitForFunction(() => document.querySelectorAll('.book canvas').length === 3)
+    assert.deepEqual(await page.locator('.book-shelf h2').allInnerTexts(), [strings.bookLately, strings.bookRest])
+    assert.equal(await page.locator('.book strong').first().innerText(), lake.title)
+    await shot('reader')
+    // The keyboard walks the shelf across its headings.
+    await page.locator('.book').first().focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Enter')
+    assert.equal(await panel.locator('h3').innerText(), hills.title)
+    await panel.getByText(strings.bookRead.replace('{p}', 8)).waitFor()
+    await panel.locator('img').waitFor()
+    await page.keyboard.press('ArrowDown')
+    assert(await page.locator('.book').nth(4).evaluate(el => el === document.activeElement))
+    await page.keyboard.press('ArrowUp')
+    assert(await page.locator('.book').nth(1).evaluate(el => el === document.activeElement))
+    await panel.getByRole('link', { name: strings.menuDownload }).focus()
+    await page.keyboard.press('Escape')
+    assert(await panel.isHidden())
+    await page.keyboard.press('Control+f')
+    await page.keyboard.type(rings.author.slice(0, 6))
+    await page.waitForFunction(() => document.querySelectorAll('.book').length === 1)
+    await page.locator('.reader-pane input[type=search]').fill('')
+    // Two books and a file that is none. The last one is shown.
+    await drop(page, [['picture.gif', 'GIF'], ['notes_from_a_trip.txt', 'Day one'], ['new book.epub', rings.data]])
+    await panel.locator('h3', { hasText: rings.title }).waitFor()
+    await page.getByText(strings.bookFormats).waitFor()
+    assert(readFileSync(at('new book.epub')).equals(rings.data) && !existsSync(at('picture.gif')))
+    await book('notes from a trip').waitFor()
+    // A book the app cannot open, and one with a name that is taken, ask first.
+    await drop(page, [['bad.epub', 'not a book']])
+    await page.getByText(strings.bookBroken).waitFor()
+    await button(strings.no).click()
+    await page.locator('.ask').waitFor({ state: 'hidden' })
+    assert(!existsSync(at('bad.epub')))
+    await drop(page, [['NEW BOOK.epub', lake.data]])
+    await button(strings.yesReplace).click()
+    await panel.locator('h3', { hasText: lake.title }).waitFor()
+    assert(readFileSync(at('new book.epub')).equals(lake.data))
+    // A failed upload says so, and the shelf stays.
+    await page.route('**/api/file**', r => r.request().method() === 'PUT' ? r.abort() : r.continue())
+    await drop(page, [['late.txt', 'x']])
+    await page.locator('.reader-pane .msg.error', { hasText: strings.e_offline }).waitFor()
+    await page.unroute('**/api/file**')
+    await button(strings.menuDelete).click()
+    await page.keyboard.press('Escape')
+    assert(existsSync(at('new book.epub')))
+    await button(strings.menuDelete).click()
+    await button(strings.yesDelete).click()
+    await panel.waitFor({ state: 'hidden' })
+    assert(!existsSync(at('new book.epub')))
+    // A large book is not sent over for its cover. Names are long, and there are hundreds.
+    writeFileSync(at('huge.epub'), zip([['x', Buffer.alloc(3 << 20, 'ab'), false]]))
+    writeFileSync(at('long_'.repeat(45) + '.txt'), 'x')
+    for (let i = 0; i < 300; i++) writeFileSync(at(`part ${i}.txt`), 'x')
+    writeFileSync(at('torn.epub'), 'torn')
+    asked.length = 0
+    await button(strings.bookMore).click()
+    await item('prefsReload').click()
+    await page.getByText(strings.bookMany.replace('{n}', 256)).waitFor()
+    await book('huge').click()
+    await page.waitForTimeout(300)
+    assert(!asked.some(url => url.includes('huge')), 'read a large book')
+    await book('torn').click()
+    await panel.getByText(strings.bookBroken).waitFor()
+    await book('long long').click()
+    await fits()
+  })
+  await visit(browser, language, 'reader', async ({ page, card, strings }) => {
+    await page.getByText(strings.bookNone).waitFor()
+    await drop(page, [['first.epub', lake.data]])
+    await page.locator('.book-panel h3', { hasText: lake.title }).waitFor()
+    assert(readFileSync(join(card, 'books/first.epub')).equals(lake.data))
+  }, { seeded: false })
+  await visit(browser, language, 'reader', async ({ page, shot, fits }) => {
+    await page.locator('.book img').first().waitFor()
+    await shot('reader')
+    await fits()
+    await page.locator('.book').nth(1).click()
+    assert(await page.locator('.book').first().isHidden())
+    assert.equal(await page.evaluate(() => document.activeElement.className), 'ib book-close')
+    await shot('reader-book')
+    await fits()
+    await page.keyboard.press('Escape')
+    assert(await page.locator('.book').nth(1).evaluate(el => el === document.activeElement))
+  }, { width: 390, height: 844 })
+  console.log(language, 'Reader: covers, progress, keyboard, adding, replacing, deleting, large and damaged books and phone layout passed')
+}
+
+const windows = { calendar, flashcards, reader }
 
 async function main() {
   ;({ TEXTS } = await import('../../components/portal/text/load.mjs'))
   const only = process.argv.slice(2)
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, args: ['--mute-audio'] })
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, args: ['--mute-audio', '--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
   try {
     for (const [name, check] of Object.entries(windows)) {
       if (only.length && !only.includes(name)) continue

@@ -49,6 +49,7 @@ KEYS = {"service", "binary", "folder", "account", "help", "examples", "window"}
 RESERVED = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
             "calendar",
             "flashcards",
+            "reader",
             "poll", "cancel"}
 FIELD = re.compile(r"([a-z]{1,15})([?!*]{0,2})")
 

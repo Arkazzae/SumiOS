@@ -37,6 +37,7 @@ CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
 CORE = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
         "calendar",
         "flashcards",
+        "reader",
         "poll", "cancel"}
 EXTENSIONS_BUDGET = 64 * 1024  # The windows the firmware carries, all together.
 

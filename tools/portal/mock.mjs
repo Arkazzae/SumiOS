@@ -282,6 +282,7 @@ export function createPortal(options = {}) {
   const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
     'calendar',
     'flashcards',
+    'reader',
     'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
   const installedIds = () => new Set([...packages.keys(), ...(initialApp ? [initialApp] : [])])
   const builtin = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json'), 'utf8'))

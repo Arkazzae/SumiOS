@@ -34,7 +34,7 @@ export function deviceIcon(app, cls) {
 }
 
 export const hasWebApp = id => extensions.has(id) || ['notes', 'paint', 'files', 'terminal',
-  'calendar', 'flashcards'].includes(id)
+  'calendar', 'flashcards', 'reader'].includes(id)
 // The apps whose accounts Settings lists: the ones whose window declared one.
 export const accountApps = () => [...extensions].filter(([, d]) => d.account !== undefined).map(([id]) => id)
 

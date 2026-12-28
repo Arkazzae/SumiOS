@@ -96,6 +96,7 @@ static const char *const reserved[] = {
     "screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
     "calendar",
     "flashcards",
+    "reader",
     "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel",
 };
 

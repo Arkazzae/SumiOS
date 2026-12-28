@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addEvent, changeEvent, DAY, locks, occurrences, parseCalendar, refind, removeEvent, toBinary, toBytes,
   toDay } from '../../components/portal/web/calendar-ics.js'
+import { bookFolder, bookId, coverPixels, parseInfo, parseShelf, readEpub } from '../../components/portal/web/book-files.js'
+import { infoFile, sampleBooks, shelfFile, zip } from './sample-apps.mjs'
 import { CARDS_MAX, checkDeck, newCard, oneLine, parseDeck, parseRows, SIZE_MAX, writeDeck } from '../../components/portal/web/cards-tsv.js'
 
 const utc = () => 0
@@ -172,4 +174,44 @@ test('rows of a spreadsheet are read with their quotes', () => {
   assert.deepEqual(parseRows('"two\nlines"\t"a ""word"""\n"open\tx"y\n'), [['two lines', 'a "word"'], ['"open', 'x"y']])
   assert.deepEqual(parseRows('one\n two \nthree'), [['one'], ['two'], ['three']])
   assert.deepEqual(parseRows('a\t\tc'), [['a', '', 'c']])
+})
+
+const [lake] = sampleBooks(false)
+
+test('the shelf and what the app knows about a book are read only when they are whole', () => {
+  const shelf = shelfFile([{ name: 'a.epub', recent: 7, read: 430, key: 'a' }, { name: 'b.txt', key: 'b' }])
+  assert.deepEqual([...parseShelf(shelf)], [[bookId('a.epub'), { recent: 7, read: 430 }], [bookId('b.txt'), { recent: 0, read: null }]])
+  assert.equal(bookFolder(bookId('jezioro.epub')).length, '/books/.reader/12345678'.length)
+  for (const bad of [shelf.subarray(0, 40), Buffer.concat([Buffer.from([2]), shelf.subarray(1)]), Buffer.from(shelf).fill(1, 20, 21), Buffer.alloc(0)])
+    assert.equal(parseShelf(bad).size, 0)
+  const info = infoFile({ name: 'a.epub', size: 5000, title: 'Łódź', author: 'H. Wierzba', cover: true })
+  assert.deepEqual(parseInfo(info, 5000), { title: 'Łódź', author: 'H. Wierzba', trouble: '', cover: 'made' })
+  assert.equal(parseInfo(info, 5001), null, 'the file was replaced')
+  assert.equal(parseInfo(Buffer.from(info).fill(1, 30, 31), 5000), null)
+  assert.equal(parseInfo(infoFile({ name: 'a.epub', size: 1, title: 'x', trouble: 2 }), 1).trouble, 'locked')
+  assert.equal(coverPixels(new Uint8Array(100)), null)
+  assert.deepEqual([...coverPixels(new Uint8Array(76 * 107 * 2).fill(255)).slice(0, 4)], [255, 255, 255, 255])
+})
+
+test('an EPUB gives its title, author and cover', async () => {
+  const read = (parts, more = []) => readEpub(new Blob([zip([...parts, ...more])]))
+  const found = await readEpub(new Blob([lake.data]))
+  assert.deepEqual([found.title, found.author, found.trouble, found.cover.type], [lake.title, lake.author, '', 'image/png'])
+  assert.deepEqual([...new Uint8Array(await found.cover.arrayBuffer())].slice(1, 4), [80, 78, 71])
+  // EPUB 2 as other programs write it: prefixes, single quotes, entities, a cover named by a meta.
+  const container = ['META-INF/container.xml', "<container><rootfiles><rootfile media-type='x' full-path='OPS/a/b.opf'/></rootfiles></container>"]
+  const pack = ['OPS/a/b.opf', `<opf:package><!-- <dc:title>No</dc:title> --><opf:metadata><dc:title id="t">Kot &amp;\n  pies &#8211; <![CDATA[<3>]]></dc:title>
+    <dc:creator opf:role="aut">A &#x141;ysy</dc:creator><dc:creator>B</dc:creator><opf:meta content='pic' name='cover'/></opf:metadata>
+    <opf:manifest><opf:item id="x" href="x.jpg" media-type="image/jpeg"/><opf:item href="../my%20pics/./c.jpg?1" id="pic" media-type="image/jpg"/></opf:manifest></opf:package>`]
+  const old = await read([container, pack], [['OPS/my pics/c.jpg', 'JPG']])
+  assert.deepEqual([old.title, old.author, old.cover.type, await old.cover.text()], ['Kot & pies – <3>', 'A Łysy', 'image/jpeg', 'JPG'])
+  // Books the app does not open, and one with a cover that is gone or grows without end.
+  const lock = uri => ['META-INF/encryption.xml', `<encryption><enc:CipherReference URI="${uri}"/></encryption>`]
+  assert.equal((await read([container, pack], [lock('OPS/1.xhtml')])).trouble, 'locked')
+  assert.equal((await read([container, pack], [lock('OPS/font.otf')])).trouble, '')
+  assert.equal((await read([container, pack])).cover, null)
+  assert.equal((await read([container, pack], [['OPS/my pics/c.jpg', Buffer.alloc(9 << 20)]])).cover, null)
+  assert.equal((await read([container])).trouble, 'broken')
+  for (const bad of ['', 'not a zip', lake.data.subarray(0, 3000), Buffer.from(lake.data).fill(0, 60, 400)])
+    assert.equal((await readEpub(new Blob([bad]))).trouble, 'broken')
 })

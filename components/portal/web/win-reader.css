@@ -1,0 +1,61 @@
+/* Reader. A shelf of covers, which bring the only colour. */
+.reader-pane { container-type: inline-size; font-size: 14px; position: relative; }
+.reader-pane .btn { min-height: 36px; border-radius: 9px; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.book-bar { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 20px; border-bottom: 1px solid var(--line); flex: none; }
+.book-bar .field { width: 230px; min-width: 0; height: 36px; font-size: 13px; }
+.book-count { color: var(--quiet); font-size: 13px; white-space: nowrap; }
+.book-bar .white { margin-left: -4px; }
+.book-main { flex: 1; min-height: 0; display: flex; }
+.book-shelf { flex: 1; min-width: 0; overflow: auto; padding: 4px 12px 20px; }
+.book-shelf h2 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; margin: 20px 10px 6px; }
+.book-shelf ul { list-style: none; margin: 0; padding: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px 4px; }
+.book-shelf h2 + ul { padding: 0; }
+.book { display: flex; flex-direction: column; width: 100%; border: 0; background: none; text-align: left; padding: 10px; border-radius: 12px; }
+.book:hover { background: #ffffff0a; }
+.book[aria-pressed=true] { background: #ffffff1c; }
+.book:focus-visible { outline-offset: -2px; }
+.book-cover { display: block; width: 100%; aspect-ratio: 76 / 107; object-fit: cover; border-radius: 5px; box-shadow: 0 0 0 1px #ffffff1a, 0 6px 14px #0006; }
+.book-cover.made { container-type: inline-size; position: relative; color: #EFE4D4; overflow: hidden; }
+.made b { position: absolute; inset: 9cqw 9cqw auto; font-size: 13.5cqw; line-height: 1.22; font-weight: 700; letter-spacing: -.01em; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.made small { position: absolute; inset: auto 9cqw 8cqw; font-size: 9cqw; opacity: .8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book strong { margin-top: 10px; font-size: 13px; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.book > small { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--quiet); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.book-read { display: block; height: 3px; border-radius: 2px; margin-top: 9px; background: #ffffff24; overflow: hidden; }
+.book-read i { display: block; height: 100%; background: var(--ink); }
+.book-note { margin: 16px 10px 0; font-size: 13px; color: var(--quiet); }
+.book-none { min-height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 20px; }
+.book-none strong { font-size: 18px; font-weight: 650; }
+.book-none p { margin: 8px 0 0; color: var(--quiet); max-width: 320px; line-height: 1.5; }
+
+.book-panel { flex: none; width: 276px; overflow: auto; border-left: 1px solid var(--line); background: var(--deep); padding: 24px 24px 20px; position: relative; display: flex; flex-direction: column; }
+.book-panel[hidden] { display: none; }
+.book-panel .book-cover { flex: none; width: 142px; }
+.book-close { position: absolute; top: 10px; right: 10px; }
+.book-panel h3 { margin: 18px 0 0; font-size: 19px; font-weight: 650; line-height: 1.25; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.book-author { margin: 5px 0 0; color: var(--soft); }
+.book-state { margin: 14px 0 0; font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.book-trouble { margin: 14px 0 0; font-size: 13px; line-height: 1.45; color: #FF9A9D; }
+.book-panel dl { margin: 18px 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; font-size: 13px; line-height: 1.4; }
+.book-panel dt { color: var(--quiet); }
+.book-panel dd { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
+/* Always in reach, however long the title and the name are. */
+.book-actions { display: flex; gap: 8px; margin: auto -24px 0; padding: 12px 24px 20px; position: sticky; bottom: -20px; background: var(--deep); }
+.book-actions .btn { flex: 1; }
+.reader-pane > progress { width: 100%; height: 3px; flex: none; display: block; accent-color: #fff; }
+.reader-pane > progress[hidden] { display: none; }
+.reader-pane > .msg { padding: 9px 20px; border-top: 1px solid var(--line); }
+.reader-pane.drop::after { content: ''; pointer-events: none; position: absolute; inset: 0; background: #ffffff0d; border: 2px dashed var(--soft); z-index: 3; }
+
+/* On a phone the chosen book takes the place of the shelf. */
+@container (max-width: 640px) {
+  .book-bar { padding: 8px 8px 8px 12px; gap: 6px; }
+  .book-bar .field { flex: 1; width: 0; font-size: 16px; }
+  .book-bar .white span, .book-count, .book-bar .grow { display: none; }
+  .book-shelf ul { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+  .book { padding: 8px; }
+  .book-shelf { padding-inline: 8px; }
+  .book-shelf h2 { margin-inline: 8px; }
+  .picked .book-shelf { display: none; }
+  .book-panel { width: 100%; border: 0; }
+}
+@media (max-width: 760px) { .win:has(.reader-pane) { min-height: 520px; } }
