@@ -19,6 +19,6 @@
   "hold": "held",
   "play": "Play",
   "letters": "with letters",
-  "error": "Notes cannot play now",
+  "error": "Sound is busy",
   "retry": "Enter to retry"
 }

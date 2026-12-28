@@ -92,11 +92,28 @@ static void letter(gfx_surface_t *s, char ch, unsigned fg)
         line(s, 94 + (p[0] - '0') * 6.5, 35 + (p[1] - '0') * 10, 94 + (p[2] - '0') * 6.5,
              35 + (p[3] - '0') * 10, 10, fg);
 }
+static void strings(gfx_surface_t *s, unsigned fg)
+{
+    for (int i = 0; i < 6; i++)
+        C(30 + 36 * i, 127, ((const char *[]){"E", "A", "D", "G", T(B), "E"}[i]), SmallB, fg);
+}
+/* The microphone that something else has, in the place and strokes of the letter. */
+static void busy(gfx_surface_t *s)
+{
+    clear(s, BG);
+    L(12, 25, T(ERROR), Title, LIGHT);
+    L(12, 45, T(RETRY), Small, GOOD);
+    line(s, 192, 46, 192, 62, 24, LIGHT);
+    gfx_arc(s, FX(192), FX(61), FX(26), FX(8), 16384, 32768, ink(LIGHT));
+    line(s, 192, 86, 192, 97, 8, LIGHT);
+    line(s, 175, 98, 209, 98, 8, LIGHT);
+    strings(s, 0x3d6a70);
+}
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     tuner_t *a = app;
     if (!a->mic) {
-        message(s, BG, LIGHT, T(ERROR), T(RETRY));
+        busy(s);
         return OS_NEVER;
     }
     measure(a, now);
