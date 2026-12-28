@@ -422,7 +422,7 @@ describe('files', () => {
     mkdirSync(join(card, 'accounts'))
     writeFileSync(join(card, 'accounts', 'mail.ini'), 'fixture')
     assert.ok(!(await files('/')).json.entries.some(e => e.name === 'accounts'))
-    assert.equal((await call('POST', '/api/service', { token, body: 'mail\nlist\n' })).json.error, 'https')
+    assert.deepEqual((await call('POST', '/api/service', { token, body: 'mail\nlist\n' })).json, { error: 'service', code: -2 })
     for (const root of ['/vpn', '/vPn', '/VPN. . ', '/vpn~1', '/VPN~1234.', '/accounts', '/ACCOUNTS. ', '/accoun~1']) {
       const file = encodeURIComponent(root + '/client.ovpn')
       for (const response of [
@@ -888,4 +888,90 @@ test('Store installs only the package of its list, in order, for one browser at 
   assert.equal(there.apps[0].state, 'installed')
   assert.equal((await post('remove snake ' + there.token)).json.state, 'done')
   assert(!(await ids()).includes('snake'))
+})
+
+test('Wi-Fi networks are listed without passwords, added, changed and forgotten', async () => {
+  const token = await pairNew(), hex = s => Buffer.from(s).toString('hex')
+  const list = async () => (await call('GET', '/api/networks', { token })).json
+  const add = body => call('POST', '/api/networks', { token, body })
+  const forget = q => call('DELETE', '/api/networks' + q, { token })
+  assert.equal((await call('GET', '/api/networks')).status, 401)
+  assert.equal((await call('POST', '/api/networks', { token, headers: { origin: 'http://evil.example' }, body: { name: 'a' } })).json.error, 'origin')
+  assert.equal((await call('GET', '/api/settings', { token })).json.networks, true)
+  assert.deepEqual(await list(), { max: 8, networks: [] })
+  assert.deepEqual((await add({ name: 'Zażółć', password: 'long-enough' })).json, {})
+  assert.deepEqual((await add({ name: 'Open' })).json, {})
+  const both = [{ id: hex('Zażółć'), name: 'Zażółć', locked: true }, { id: hex('Open'), name: 'Open', locked: false }]
+  assert.deepEqual((await list()).networks, both)
+  assert.equal((await add({ name: 'Open', password: 'now-it-is-locked' })).status, 200)
+  assert.deepEqual((await list()).networks, [both[0], { ...both[1], locked: true }], 'a known name keeps its place')
+  for (const body of [{ name: '' }, { name: 'ż'.repeat(17) }, { name: 'a', password: 'seven77' }, { name: 'a', password: 'x'.repeat(64) }]) {
+    const r = await add(body)
+    assert.deepEqual([r.status, r.json.error], [400, 'network'])
+  }
+  for (const body of [{}, { name: 1 }, { name: 'a', password: 1 }, '{', { name: 'a', more: 'x'.repeat(512) }])
+    assert.equal((await add(body)).json.error, 'bad_request')
+  for (let i = 0; i < 6; i++) await add({ name: 'n' + i })
+  const ninth = await add({ name: 'ninth' })
+  assert.deepEqual([ninth.status, ninth.json.error], [409, 'full'])
+  assert.equal((await add({ name: 'n5', password: 'long-enough' })).status, 200, 'a full list still takes a new password')
+  assert.equal((await forget('')).json.error, 'bad_request')
+  for (const id of ['zz', hex('nobody'), '']) assert.deepEqual([(await forget('?id=' + id)).status, (await forget('?id=' + id)).json.error], [404, 'missing'])
+  assert.equal((await forget('?id=' + both[0].id)).status, 200)
+  assert.equal((await list()).networks[0].name, 'Open')
+})
+
+describe('accounts of the services', () => {
+  const pem = what => `-----BEGIN ${what}-----\nAAAA\n-----END ${what}-----\n`
+  let token
+  before(async () => { token = await pairNew() })
+  const ask = async (id, action, rest = '') => {
+    const r = await call('POST', '/api/service', { token, body: [id, action, rest].join('\n') })
+    return r.status === 200 ? r.raw.toString() : r.json.code
+  }
+  const about = async id => (await call('GET', '/api/apps?accounts=1', { token })).json.apps.find(a => a.id === id)
+  const profile = values => '[profile]\n' + Object.entries(values).map(([k, v]) => `${k}=${v}\n`).join('')
+
+  test('a saved secret is never sent back and stays only with its server', async () => {
+    const ftp = { name: 'Work', host: 'ftp.example.test', port: '', user: 'ola', password: 'secret', root: '/', implicit: '0', upload: '1' }
+    const { password, ...open } = ftp, kept = { ...open, password: '', keep: '0' }
+    assert.equal((await about('ftp')).profiles, 0)
+    assert.equal(await ask('ftp', 'list', '0\n'), -2)
+    assert.equal(await ask('ftp', 'save', profile(ftp)), '')
+    const said = await ask('ftp', 'settings')
+    assert.equal(said, profile({ stored: '1', ...open }))
+    assert(!said.includes(password))
+    assert.deepEqual(await about('ftp'), { id: 'ftp', name: (await about('ftp')).name, account: 'service', profiles: 1, label: 'Work' })
+    assert.equal(await ask('ftp', 'save', profile({ ...kept, name: 'Home', upload: '0' })), '')
+    assert.equal(await ask('ftp', 'save', profile({ ...kept, host: 'other.example.test' })), -8)
+    assert.equal(await ask('ftp', 'save', profile({ ...kept, implicit: '1' })), -8)
+    assert.equal(await ask('ftp', 'save', profile({ ...open, password: '' })), -4)
+    assert.equal(await ask('ftp', 'save', profile({ ...ftp, port: '70000' })), -4)
+    assert.equal(await ask('ftp', 'save', profile({ ...ftp, root: 'x'.repeat(4096) })), -6)
+    assert.match(await ask('ftp', 'hosts'), /^Home\tFTPS\n$/)
+    assert.equal(await ask('ftp', 'save', ''), '')
+    assert.equal(await ask('ftp', 'settings'), '')
+  })
+
+  test('Docker\'s files stay with their profile when another one goes', async () => {
+    const hosts = ['a', 'b', 'c'].map(name => profile({ name, host: name + '.example.test', port: '', control: '0' })).join('')
+    const keys = async () => JSON.parse(await ask('docker', 'keys')).keys
+    const none = { ca: false, crt: false, key: false }
+    assert.equal(await ask('docker', 'save', hosts), '')
+    assert.deepEqual(await keys(), Array(8).fill(none))
+    assert.equal(await ask('docker', 'key', '2 ca\n' + pem('CERTIFICATE')), '')
+    assert.equal(await ask('docker', 'key', '3 key\n' + pem('RSA PRIVATE KEY')), '')
+    for (const rest of ['1 ca\n' + pem('PRIVATE KEY'), '1 key\n' + pem('CERTIFICATE'), '1 key\n' + pem('ENCRYPTED PRIVATE KEY'),
+      '1 key\n' + pem('RSA PRIVATE KEY').replace('AAAA', 'Proc-Type: 4,ENCRYPTED\nAAAA'), '9 ca\n' + pem('CERTIFICATE'), '1 pem\n', '1 ca'])
+      assert.equal(await ask('docker', 'key', rest), -4, rest)
+    assert.equal(await ask('docker', 'key', '1 ca\n' + pem('CERTIFICATE').padEnd(3072, '\n')), -6)
+    assert.equal(await ask('docker', 'key', '1 ca\n' + pem('CERTIFICATE').padEnd(3071, '\n')), '')
+    assert.equal(await ask('docker', 'drop', '1'), '')
+    assert.deepEqual((await keys()).slice(0, 3), [{ ...none, ca: true }, { ...none, key: true }, none])
+    assert.match(await ask('docker', 'hosts'), /^b\t.*\nc\t.*\n$/)
+    for (const rest of ['3', '0', 'x', '']) assert.equal(await ask('docker', 'drop', rest), -4)
+    assert.equal(await ask('docker', 'key', '1 ca\n'), '', 'an empty file takes it away')
+    assert.deepEqual((await keys())[0], none)
+    assert.equal(await ask('mail', 'keys'), -2)
+  })
 })
