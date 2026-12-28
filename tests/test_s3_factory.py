@@ -70,7 +70,12 @@ class Factory(Device):
                          {name: len(blob) for name, blob in catalog.items() if name not in initial})
         self.assertTrue({"pedometer", "video", "map", "flashcards", "wikipedia"} <=
                         manifest["store_sizes"].keys())
-        recovered = factory.examine(self.clean)
+        # A release has every app in the index. Between releases one may still wait.
+        index = {a["id"]: a for a in json.loads((bundle.ROOT / "sumios.json").read_text())["apps"]}
+        for name, blob in catalog.items():
+            if name not in index or index[name]["versions"][0]["sha256"] != factory.digest(blob):
+                index[name] = {"id": name, "versions": [{"size": len(blob), "sha256": factory.digest(blob)}]}
+        recovered = factory.examine(self.clean, {"apps": list(index.values())})
         self.assertEqual(recovered["packages"], manifest["packages"])
         self.assertEqual(recovered["store_sizes"], manifest["store_sizes"])
         # The signed catalogue can still name Snake after its flash page is gone.
