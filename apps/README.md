@@ -73,7 +73,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `fishing` | 1.1.0 | 3 | 0.1.0-alpha.3 |
 | `flashcards` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `ftp` | 1.1.0 | 4 | 0.1.0-alpha.7 |
-| `gameboy` | 1.1.0 | 4 | 0.1.0-alpha.7 |
+| `gameboy` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `github` | 1.1.2 | 4 | 0.1.0-alpha.7 |
 | `keyboard` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `level` | 1.2.0 | 4 | 0.1.0-alpha.7 |
@@ -104,6 +104,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `remote` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `snake` | 1.3.0 | 4 | 0.1.0-alpha.7 |
 | `snake` | 1.1.0 | 3 | 0.1.0-alpha.3 |
+| `snes` | 0.1.0 | 4 | 0.1.0-alpha.7 |
 | `spectrum` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `ssh` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `synth` | 1.1.1 | 4 | 0.1.0-alpha.7 |
