@@ -1,12 +1,16 @@
 {
   "language": "Polski",
   "refresh": "R odśwież",
-  "error": "Błąd odczytu pliku",
-  "nocard": "Włóż kartę microSD",
-  "empty": "Brak plików",
+  "error": "Błąd odczytu",
+  "repair": "Przerób film na .svi jeszcze raz",
+  "nocard": "Brak karty",
+  "insert": "Włóż kartę microSD",
+  "empty": "Brak filmów",
+  "put": "Wgraj pliki .svi do folderu video",
   "more": "Pierwsze 32 pliki",
   "title": "Wideo",
   "paused": "Pauza",
   "mute": "Cisza",
-  "hint": "Spacja start   ← → 5 s   M dźwięk"
+  "hint": "Spacja start   ← → 5 s   M dźwięk",
+  "reading": "Odczyt karty"
 }

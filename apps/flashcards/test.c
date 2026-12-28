@@ -6,6 +6,7 @@ int main(void)
     stage_language("pl");
     stage_card_in(false);
     stage_open(&app_flashcards);
+    CHECK(stage_picture("no-card"));
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_typing());
     CHECK(stage_picture("question"));
@@ -15,6 +16,14 @@ int main(void)
     stage_press(OS_KEY_RIGHT, 0);
     stage_close();
     stage_card_in(true);
+    stage_open(&app_flashcards);
+    CHECK(stage_picture("example"));
+    stage_close();
+    stage_language("ru");
+    stage_open(&app_flashcards);
+    CHECK(stage_picture("example-ru"));
+    stage_close();
+    stage_language("pl");
     stage_file("/flashcards/a.tsv", "4+5\t9\r\nDog\tPies\n");
     stage_file("/flashcards/b.tsv", "bad");
     stage_open(&app_flashcards);

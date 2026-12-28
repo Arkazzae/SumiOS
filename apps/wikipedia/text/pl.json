@@ -1,12 +1,17 @@
 {
   "language": "Polski",
   "refresh": "R odśwież",
-  "error": "Błąd odczytu pliku",
-  "nocard": "Włóż kartę microSD",
-  "empty": "Brak plików",
+  "error": "Błąd odczytu",
+  "repair": "Wgraj plik .swk na kartę jeszcze raz",
+  "nocard": "Brak karty",
+  "insert": "Włóż kartę microSD",
+  "empty": "Brak artykułów",
+  "put": "Wgraj plik .swk do folderu wiki",
   "more": "Pierwsze 32 pliki",
   "title": "Wikipedia",
   "search": "Wpisz tytuł",
   "none": "Brak wyników",
-  "next": "← → strona"
+  "next": "← → strona",
+  "reading": "Odczyt karty",
+  "shorter": "Wpisz krótszy tytuł"
 }

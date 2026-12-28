@@ -1,7 +1,7 @@
 /* A bounded browser for a single type of file on the card. Leave a slot
  * for the optional built-in example. */
 #pragma once
-#include "ui.h"
+#include "beside.h"
 
 enum { PICKS = 32, NIGHT = 0x141b29, SOFT = 0xb3bfd3 };
 typedef struct {
@@ -10,7 +10,12 @@ typedef struct {
     int count, selected;
     bool example, failed, more, no_card;
     os_folder_t *scan;
+    int64_t since; /* The first picture of the scan. */
 } picker_t;
+
+/* Draws what the app is about to the right of x = 150, from y = 32 to 112. `broken`: the chosen
+ * file cannot be read. Without it there is no file yet. */
+typedef void pick_scene_t(gfx_surface_t *s, bool broken);
 
 static inline void stop_scan(picker_t *p)
 {
@@ -56,18 +61,66 @@ static inline os_file_t *pick_file(picker_t *p, uint32_t *size)
     if (!p->count)
         return NULL;
     snprintf(path, sizeof path, "%s/%s", p->folder, p->names[p->selected]);
-    if (!os_look(path, &e) || e.folder)
+    bool there = os_look(path, &e);
+    p->no_card = !there && os_error() == OS_NO_CARD;
+    if (!there || e.folder)
         return NULL;
     *size = e.size;
     return os_open(path, OS_READ);
 }
 
-static inline int64_t pick_draw(picker_t *p, gfx_surface_t *s, int64_t now, const char *title,
-                                unsigned accent)
+static inline void pick_paint(picker_t *p, gfx_surface_t *s, int64_t now, const char *title,
+                              unsigned accent, pick_scene_t *scene)
 {
+    clear(s, NIGHT);
+    int used = L(12, 21, title, Medium, WHITE);
+    R(228, 127, p->more ? T(MORE) : T(REFRESH), CaptionB, SOFT);
+    /* Below the example there is less room, and the hint names the folder. */
+    bool low = p->example && p->count == 1 && !p->failed && !p->scan;
+    if (!low)
+        L(12, 127, p->folder, Caption, SOFT);
+    if (p->failed && !p->no_card) {
+        label(s, 228, 20, p->names[p->selected], CaptionB, accent, GFX_RIGHT, 200 - used);
+        scene(s, true);
+        beside(s, 71, BESIDE, T(ERROR), T(REPAIR), WHITE, SOFT);
+        return;
+    }
+    if (p->count && !p->failed) {
+        char count[28];
+        snprintf(count, sizeof count, "%d / %d", p->selected + 1, p->count);
+        R(228, 20, count, CaptionB, accent);
+    }
+    int first = first_row(p->selected, p->count, 3);
+    for (int i = 0; !p->failed && i < 3 && first + i < p->count; i++) {
+        int idx = first + i, y = 30 + i * 27;
+        bool on = idx == p->selected;
+        if (on)
+            box(s, 7, y, 226, 26, 7, accent);
+        fit(15, y + 18, p->names[idx], RowB, on ? NIGHT : WHITE, 209);
+    }
+    if (p->count > p->example && !p->failed)
+        return;
+    int mid = low ? 87 : 71;
+    if (p->no_card) {
+        int h = low ? 50 : 74;
+        sd_card(s, 195 - h * .365, mid - h / 2, h, accent, NIGHT);
+        beside(s, mid, BESIDE_CARD, T(NOCARD), T(INSERT), WHITE, SOFT);
+    } else if (!p->scan) {
+        scene(s, false);
+        beside(s, mid, BESIDE, T(EMPTY), T(PUT), WHITE, SOFT);
+    } else if (now >= p->since + UNSAID)
+        L(12, mid + 5, T(READING), Small, SOFT);
+}
+
+static inline int64_t pick_draw(picker_t *p, gfx_surface_t *s, int64_t now, const char *title,
+                                unsigned accent, pick_scene_t *scene)
+{
+    if (p->scan && !p->since)
+        p->since = now;
     for (int i = 0; p->scan && i < 24; i++) {
         os_entry_t e;
         if (!os_folder_next(p->scan, &e)) {
+            p->no_card = os_error() == OS_NO_CARD;
             stop_scan(p);
             break;
         }
@@ -93,31 +146,6 @@ static inline int64_t pick_draw(picker_t *p, gfx_surface_t *s, int64_t now, cons
             p->selected++;
         copy_text(p->names[slot], OS_NAME_MAX + 1, e.name);
     }
-    clear(s, NIGHT);
-    L(12, 21, title, Medium, WHITE);
-    char count[28];
-    snprintf(count, sizeof count, "%d / %d", p->count ? p->selected + 1 : 0, p->count);
-    R(228, 20, count, CaptionB, accent);
-    int first = first_row(p->selected, p->count, 3);
-    if (p->failed || !p->count) {
-        C(120, 65,
-          p->failed    ? T(ERROR)
-          : p->no_card ? T(NOCARD)
-          : p->scan    ? "…"
-                       : T(EMPTY),
-          RowB, WHITE);
-        char pattern[48];
-        snprintf(pattern, sizeof pattern, "%s/*%s", p->folder, p->suffix);
-        C(120, 88, pattern, Mono, accent);
-    } else
-        for (int i = 0; i < 3 && first + i < p->count; i++) {
-            int idx = first + i, y = 30 + i * 27;
-            bool on = idx == p->selected;
-            if (on)
-                box(s, 7, y, 226, 26, 7, accent);
-            fit(15, y + 18, p->names[idx], RowB, on ? NIGHT : WHITE, 209);
-        }
-    L(12, 127, p->folder, Caption, SOFT);
-    R(228, 127, p->more ? T(MORE) : T(REFRESH), CaptionB, SOFT);
+    pick_paint(p, s, now, title, accent, scene);
     return p->scan ? now : OS_NEVER;
 }

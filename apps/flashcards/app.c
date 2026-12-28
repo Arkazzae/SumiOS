@@ -154,11 +154,40 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     return true;
 }
 
+/* A card `w` by `h` around its middle, turned by an angle with this sine. Its corners are round. */
+static void turned(gfx_surface_t *s, double x, double y, double w, double h, double sine,
+                   unsigned c)
+{
+    enum { ROUND = 8 };
+    double cosine = 1 - sine * sine / 2, a = (w - ROUND) / 2, b = (h - ROUND) / 2;
+    gfx_point_t p[5];
+    for (int i = 0; i < 5; i++) {
+        double u = i % 4 == 1 || i % 4 == 2 ? a : -a, v = i % 4 > 1 ? b : -b;
+        p[i] = (gfx_point_t){FX(x + u * cosine - v * sine), FX(y + u * sine + v * cosine)};
+    }
+    gfx_polygon(s, p, 4, ink(c));
+    gfx_polyline(s, p, 5, FX(ROUND), ink(c));
+}
+/* Three cards in a hand. A deck that cannot be read has lost its colours. */
+static void fan(gfx_surface_t *s, bool broken)
+{
+    double y = broken ? 73 : 85, z = broken ? 1 : .74;
+    turned(s, 195 - 19 * z, y + 2 * z, 46 * z, 64 * z, -.27, broken ? 0x34425f : 0x7be6bf);
+    turned(s, 195 + 19 * z, y + 2 * z, 46 * z, 64 * z, .27, broken ? 0x34425f : ACCENT);
+    turned(s, 195, y - 1, 50 * z, 70 * z, 0, NIGHT);
+    turned(s, 195, y - 1, 46 * z, 66 * z, 0, broken ? 0x4a5a7a : 0x32425e);
+    /* The question mark. */
+    gfx_arc(s, FX(195), FX(y - 9 * z), FX(8 * z), FX(5 * z), -16384, 40000, ink(ACCENT));
+    line(s, 195 + 4.9 * z, y - 2.8 * z, 195, y + 2.5 * z, 5 * z, ACCENT);
+    line(s, 195, y + 2.5 * z, 195, y + 5 * z, 5 * z, ACCENT);
+    circle(s, 195, y + 14 * z, 3.2 * z, ACCENT);
+}
+
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     cards_t *a = app;
     if (a->screen == DECKS)
-        return pick_draw(&a->list, s, now, T(TITLE), ACCENT);
+        return pick_draw(&a->list, s, now, T(TITLE), ACCENT, fan);
     int i = a->progress.at;
     char count[28];
     clear(s, NIGHT);
