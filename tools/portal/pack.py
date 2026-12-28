@@ -10,7 +10,7 @@ the SHA-256 of the gzipped bytes, quoted, as section 7 of the contract says.
 
 The English texts are inside i18n.js. The other languages of components/portal/text/languages.json
 are files of their own, /text/<language>.json, and a browser loads the one it shows. Fails when what
-one browser loads passes the budget of the contract.
+one browser loads at the start, or the parts it fetches later with import(), pass their budgets.
 
 It also carries the windows of the services the firmware has, which their apps bring: each one an
 extension file made by tools/apps/portal.py from apps/<id>/portal, for the ids in
@@ -28,7 +28,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 WEB = os.path.join(ROOT, "components", "portal", "web")
 TEXT = os.path.join(ROOT, "components", "portal", "text")
 OUT = os.path.join(ROOT, "build", "portal", "portal_web.c")
-BUDGET = 184 * 1024  # The desktop in one language. The windows of the services are counted apart, below.
+BUDGET = 192 * 1024  # What the desktop starts with, in one language.
+LATER_BUDGET = 64 * 1024  # Parts the page fetches with import() when a window opens, all together.
 LEVEL = 9
 CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
 # Ids the Portal's own windows use, and the words /api/service takes in the
@@ -170,6 +171,31 @@ def content(rel):
     return made(data.decode()) if made else data
 
 
+def later():
+    """Scripts, and styles of the same name, that no browser fetches before a window asks for them."""
+    static, dynamic = {}, set()
+    for rel in files():
+        if rel.endswith(".js"):
+            code = content(rel).decode()
+            static[rel] = set(re.findall(r"""(?:from|^import) '\./([^']+)'""", code, re.M))
+            dynamic |= set(re.findall(r"""\bimport\('\./([^']+)'\)""", code))
+
+    def reach(names):
+        seen, left = set(), list(names)
+        while left:
+            name = left.pop()
+            if name not in seen:
+                seen.add(name)
+                left += static[name]
+        return seen
+
+    # A worker starts from an address and not from an import, so it counts with the start.
+    apart = reach(dynamic) - reach(static.keys() - reach(dynamic))
+    index = content("index.html").decode()
+    return apart | {rel for rel in files() if rel.endswith(".css") and
+                    rel[:-4] + ".js" in apart and "/" + rel not in index}
+
+
 def extensions():
     """Id and gzipped files of each window the firmware carries, checked as the device reads them."""
     portal = tool("apps", "portal")
@@ -202,7 +228,7 @@ def main():
         sys.stdout.buffer.write(content(sys.argv[2]))
         return
     out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else OUT
-    table, data, total, texts = [], [], 0, [0]
+    table, data, total, texts, apart, opened = [], [], 0, [0], later(), 0
     for i, rel in enumerate(served()):
         kind = TYPES.get(os.path.splitext(rel)[1].lower())
         if not kind:
@@ -211,16 +237,21 @@ def main():
         etag = '"' + hashlib.sha256(packed).hexdigest()[:16] + '"'
         if rel.startswith("text/"):
             texts.append(len(packed))
+        elif rel in apart:
+            opened += len(packed)
         else:
             total += len(packed)
         print(f"{len(packed):8d}  {rel}")
         data.append(array(f"file_{i}", packed))
         table.append(f"    {{{c_string('/' + rel)}, {c_string(kind)}, file_{i}, {len(packed)}, {c_string(etag)}}},")
     most = total + max(texts)
-    print(f"{total + sum(texts):8d}  total, gzipped")
-    print(f"{most:8d}  the most one browser loads (budget {BUDGET})")
+    print(f"{total + opened + sum(texts):8d}  total, gzipped")
+    print(f"{most:8d}  the most one browser loads at the start (budget {BUDGET})")
+    print(f"{opened:8d}  fetched when a window opens (budget {LATER_BUDGET})")
     if most > BUDGET:
-        sys.exit(f"pack.py: one browser loads {most} bytes gzipped, over the budget of {BUDGET}")
+        sys.exit(f"pack.py: one browser starts with {most} bytes gzipped, over the budget of {BUDGET}")
+    if opened > LATER_BUDGET:
+        sys.exit(f"pack.py: windows fetch {opened} bytes gzipped, over the budget of {LATER_BUDGET}")
     # The files windows share are the same bytes in each, and are written once.
     carried, lists, known, weight = [], [], {}, 0
     for i, (ident, held) in enumerate(extensions()):

@@ -262,7 +262,7 @@ The browser runs the parser, shell and translations from [apps/terminal](../apps
 
 The texts are in [components/portal/text](../components/portal/text), one file per language. Every file has the same keys as [en.json](../components/portal/text/en.json), the same named placeholders such as `{version}` and the same number of items in each list. A plural has the forms that the language needs and `other`: `one` and `other` in English, `one`, `few`, `many` and `other` in Polish and Russian. The Store takes its summaries from `shopSummary_`. They apply only while the English summary in the catalogue is the one in `en.json` and the catalogue has no translation of its own. Keep each one within two lines.
 
-`/i18n.js` carries the English texts. The page fetches the others as `/text/<language>.json` before it shows anything, so a browser loads one language and not all of them. If that fails, the page is in English. A new language of the device shows after a reload. The budget in `tools/portal/pack.py` counts the page with its largest language.
+`/i18n.js` carries the English texts. The page fetches the others as `/text/<language>.json` before it shows anything, so a browser loads one language and not all of them. If that fails, the page is in English. A new language of the device shows after a reload. The budget in `tools/portal/pack.py` counts what the page starts with, in its largest language. What it fetches with `import()` when a window opens has a budget of its own.
 
 To add a language:
 
