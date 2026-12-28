@@ -33,7 +33,7 @@ export function deviceIcon(app, cls) {
     path ? icon(path, { size: 50, box: 256, fill: true }) : [...app.name][0])
 }
 
-export const hasWebApp = id => extensions.has(id) || ['notes', 'paint', 'files', 'terminal', 'radio', 'music'].includes(id)
+export const hasWebApp = id => extensions.has(id) || ['notes', 'paint', 'files', 'terminal', 'radio', 'music', 'recorder'].includes(id)
 // The apps whose accounts Settings lists: the ones whose window declared one.
 export const accountApps = () => [...extensions].filter(([, d]) => d.account !== undefined).map(([id]) => id)
 

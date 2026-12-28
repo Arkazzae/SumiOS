@@ -144,7 +144,36 @@ async function music({ page, card, t, button, pane, portal }) {
   assert(existsSync(join(card, 'music/First.mp3')))
 }
 
-const WINDOWS = Object.fromEntries(Object.entries({ radio, music }).filter(([id]) => !process.argv[2] || id === process.argv[2]))
+async function recorder({ page, card, t, button, pane }) {
+  const { wav } = await import('./sample-sounds.mjs')
+  const rows = pane.locator('.sounds li'), bar = pane.locator('.sound-bar'), first = join(card, 'recordings/S0012.wav')
+  await rows.nth(5).waitFor()
+  assert(await rows.first().getByText('0:09').isVisible())
+  await rows.first().locator('button').first().click()
+  await bar.getByText(/0:0[1-9] \/ 0:09/).waitFor()
+  await page.keyboard.press('ArrowDown')
+  assert(await rows.nth(1).locator('button').first().evaluate(el => el === document.activeElement))
+  const saved = page.waitForEvent('download')
+  await rows.first().locator('a').click()
+  assert.equal((await saved).suggestedFilename(), 'S0012.wav')
+  await rows.first().locator('button').last().click()
+  await page.keyboard.press('Escape')
+  assert(existsSync(first))
+  await rows.first().locator('button').last().click()
+  await button('yesDelete').click()
+  await rows.nth(5).waitFor({ state: 'detached' })
+  assert(!existsSync(first) && !await bar.isVisible())
+  // More than the app lists.
+  for (let i = 100; i < 200; i++) writeFileSync(join(card, 'recordings', `S0${i}.wav`), wav(1))
+  await page.keyboard.press('Alt+r')
+  await rows.nth(105).waitFor({ state: 'attached' })
+  assert.equal(await pane.locator('.sounds li').nth(64).innerText(), t('recorderOver', { n: 64 }))
+  rmSync(join(card, 'recordings'), { recursive: true })
+  await page.keyboard.press('Alt+r')
+  await pane.getByText(t('recorderNone')).waitFor()
+}
+
+const WINDOWS = Object.fromEntries(Object.entries({ radio, music, recorder }).filter(([id]) => !process.argv[2] || id === process.argv[2]))
 
 async function main() {
   const { createPortal, seed } = await import('./mock.mjs')

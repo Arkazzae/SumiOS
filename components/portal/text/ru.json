@@ -611,5 +611,11 @@
   "soundNext": "Следующий",
   "soundPlace": "Место в записи",
   "soundFailed": "Браузер не может воспроизвести этот файл. Его можно скачать.",
-  "musicCreate": "Создать"
+  "musicCreate": "Создать",
+  "recorder": "Диктофон",
+  "recorderOne": "Запись {n}",
+  "recorderCount": {"one": "{n} запись", "few": "{n} записи", "many": "{n} записей", "other": "{n} записи"},
+  "recorderUndated": "Без даты",
+  "recorderOver": "Диктофон на Cardputer показывает {n} новейшие записи. Эти старше.",
+  "recorderNone": "Записей пока нет. Первую можно сделать в Диктофоне на Cardputer."
 }

@@ -609,5 +609,11 @@
   "soundNext": "Next",
   "soundPlace": "Position",
   "soundFailed": "The browser cannot play this file. You can download it.",
-  "musicCreate": "Create"
+  "musicCreate": "Create",
+  "recorder": "Recorder",
+  "recorderOne": "Recording {n}",
+  "recorderCount": {"one": "{n} recording", "other": "{n} recordings"},
+  "recorderUndated": "No date",
+  "recorderOver": "Recorder on the Cardputer lists the newest {n}. These are older.",
+  "recorderNone": "No recordings yet. Make the first one in Recorder on the Cardputer."
 }

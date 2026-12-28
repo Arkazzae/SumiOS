@@ -280,7 +280,7 @@ export function createPortal(options = {}) {
   // desktop asks for the list, then those in /apps on the card, as the device looks for them: only
   // an installed app's, and never under an id of the Portal's own, as portal_extension_card_id.
   const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
-    'radio', 'music', 'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
+    'radio', 'music', 'recorder', 'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
   const installedIds = () => new Set([...packages.keys(), ...(initialApp ? [initialApp] : [])])
   const builtin = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json'), 'utf8'))
   let carried = new Map()

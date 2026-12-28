@@ -611,5 +611,11 @@
   "soundNext": "Następny",
   "soundPlace": "Miejsce w nagraniu",
   "soundFailed": "Przeglądarka nie odtworzy tego pliku. Można go pobrać.",
-  "musicCreate": "Utwórz"
+  "musicCreate": "Utwórz",
+  "recorder": "Dyktafon",
+  "recorderOne": "Nagranie {n}",
+  "recorderCount": {"one": "{n} nagranie", "few": "{n} nagrania", "many": "{n} nagrań", "other": "{n} nagrania"},
+  "recorderUndated": "Bez daty",
+  "recorderOver": "Dyktafon na Cardputerze pokazuje {n} najnowsze nagrania. Te są starsze.",
+  "recorderNone": "Nie ma jeszcze nagrań. Pierwsze zrobisz w Dyktafonie na Cardputerze."
 }

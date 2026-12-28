@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { album, albums, isSong, songs, tagsOf } from '../../components/portal/web/audio-tags.js'
-import { id3, mp3 } from './sample-sounds.mjs'
+import { byDay, recordings } from '../../components/portal/web/recordings.js'
+import { id3, mp3, wav } from './sample-sounds.mjs'
 
 // Reads as the window does: only as much of the file as the last answer asked for.
 function look(file) {
@@ -75,4 +76,16 @@ test('the limits of an album are those of the app', () => {
   const long = songs([...Array.from({ length: 12 }, (_, i) => file('n'.repeat(200) + i + '.mp3')), file('s.mp3')], a)
   assert.equal(long.filter(s => s.fits).length, 10)
   assert(long.at(-1).fits)
+})
+
+test('recordings are those the Recorder app lists, by its numbers', () => {
+  const list = recordings([file('S0002.wav', wav(2.5).length), file('S0010.WAV', 44), dir('S0003.wav'), file('S0004.tmp'), file('s0005.wav'),
+    file('S0006.wav', 43), file('S00070.wav'), file('note.wav'), file('S0011.wav', 44 + 22050 * 75)])
+  assert.deepEqual(list.map(r => [r.number, r.seconds, r.path]), [[11, 75, '/recordings/S0011.wav'], [10, 0, '/recordings/S0010.WAV'], [2, 2, '/recordings/S0002.wav']])
+  assert.deepEqual(recordings([]), [])
+})
+
+test('a day is a heading, and a time without a clock is not a day', () => {
+  const day = 20800 * 86400, times = [day + 86400, day + 86399, day, 315532800, 0]
+  assert.deepEqual(byDay(times.map(time => ({ time }))).map(d => [d.day, d.list.length]), [[20801, 1], [20800, 2], [null, 2]])
 })
