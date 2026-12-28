@@ -83,7 +83,7 @@ test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c tests/vault_ran
 vault="vault.c vault_gcm.c crypto/ghash.c"
 hid="usb/hid.c usb/otg.c usb/turn.c"
 portal="../../components/portal/src"
-network="usb/ncm.c usb/msc.c drive.c net/portal.c net/link.c net/http.c net/shop.c $out/portal_web.c ip/core.c ip/tcp.c
+network="usb/ncm.c usb/msc.c drive.c net/portal.c net/link.c net/http.c net/networks.c net/shop.c $out/portal_web.c ip/core.c ip/tcp.c
          $portal/auth.c $portal/request.c $portal/name.c $portal/json.c $portal/mdns.c $portal/store.c"
 awake=../../components/system/src/awake.c
 keymap=../../components/system/src/keymap.c
@@ -368,7 +368,7 @@ if [ "$vendor_ble" = 1 ]; then
 fi
 
 # The service layer (S3_SERVICES) for the interactive board: the shared
-# interactive objects with runtime.c and app_host.c rebuilt (the hook, the
+# interactive objects with runtime.c, app_host.c and networks.c rebuilt (the hook, the
 # page lent to the service room and the app's jobs ended at exit) and
 # offline.c replaced by the services, listed in $dir/objects: the job
 # layer, Weather, News, Nami, Mail, FTP, SSH and Chat with the network under
@@ -390,6 +390,7 @@ services_objects() (
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
     "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
     "$cc" $flags -c home.c -o "$dir/obj/home.o"
+    "$cc" $flags -c net/networks.c -o "$dir/obj/networks.o" # It has Wi-Fi to ask.
     # The fault handler silences the radio first, which only these flags tell it.
     guard=
     if [ "$wifi_on$vendor_on" != 00 ]; then
@@ -451,7 +452,7 @@ services_objects() (
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
-    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-offline\.c\.o$' ${guard:+-e "$guard"} \
+    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-networks\.c\.o$' -e '-offline\.c\.o$' ${guard:+-e "$guard"} \
         "$shared/objects" > "$dir/objects"
     for file in $ble_again; do
         "$cc" $flags -c "$file" -o "$dir/obj/0-${file##*/}.o"

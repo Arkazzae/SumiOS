@@ -4,6 +4,7 @@
  * http_input and leave through http_output, so nothing here knows what
  * carries them. Each connection carries one request. */
 #include "internal.h"
+#include "networks.h"
 #include "../civil.h"
 #include "../home.h"
 #include "portal/request.h"
@@ -368,7 +369,7 @@ static void settings(s3_net_t *net, http_t *h, uint8_t *buffer)
             [PS_BRIGHTNESS] = next.brightness, [PS_VOLUME] = next.volume,
             [PS_SCREEN_OFF] = next.off, [PS_CITY] = next.city,
         },
-        .lacks = lacks, .accounts = true,
+        .lacks = lacks, .accounts = true, .networks = networks_there(),
     };
     if (home) {
         p.value[PS_FACE] = home->face;
@@ -378,6 +379,31 @@ static void settings(s3_net_t *net, http_t *h, uint8_t *buffer)
     }
     h->from = net->room;
     h->left = portal_settings_json(net->room, ROOM, &p, city_name);
+    if (!h->left)
+        return error(net, h, buffer, "500 Internal Server Error", "internal");
+    reply(h, buffer, 0, (answer_t){.status = OK, .type = JSON});
+}
+
+/* --- Networks --- */
+
+/* What became of a change, which leaves no password in the room. */
+static void network_kept(s3_net_t *net, http_t *h, uint8_t *buffer, networks_t done)
+{
+    let_go(net, h);
+    switch (done) {
+    case NETWORKS_DONE: return json(h, buffer, OK, empty(buffer), NULL);
+    case NETWORKS_INVALID: return error(net, h, buffer, BAD_REQUEST, "bad_request");
+    case NETWORKS_BAD: return error(net, h, buffer, BAD_REQUEST, "network");
+    case NETWORKS_MISSING: return missing(net, h, buffer);
+    case NETWORKS_MANY: return error(net, h, buffer, CONFLICT, "full");
+    case NETWORKS_UNSAVED: return error(net, h, buffer, "507 Insufficient Storage", "full");
+    }
+}
+
+static void networks(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    h->from = net->room;
+    h->left = networks_list(net->room, ROOM);
     if (!h->left)
         return error(net, h, buffer, "500 Internal Server Error", "internal");
     reply(h, buffer, 0, (answer_t){.status = OK, .type = JSON});
@@ -865,6 +891,12 @@ static void start(s3_net_t *net, http_t *h, uint8_t *buffer)
         else
             settings(net, h, buffer);
         return;
+    case PORTAL_NETWORKS:
+        if (h->posted)
+            h->state = HTTP_BODY;
+        else
+            networks(net, h, buffer);
+        return;
     default: /* PORTAL_SERVICE and PORTAL_STORE_PACKAGE */
         h->state = HTTP_BODY;
     }
@@ -1045,6 +1077,15 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
         if (h->posted && (!h->expected || h->expected > PATCH))
             return invalid(net, h, buffer);
         return start(net, h, buffer);
+    case PORTAL_NETWORKS:
+        if (!networks_there())
+            return missing(net, h, buffer);
+        if (verb == PORTAL_DELETE)
+            return network_kept(net, h, buffer, networks_forget(&r));
+        h->posted = verb == PORTAL_POST;
+        if (h->posted && (!h->expected || h->expected > NETWORKS_BODY))
+            return invalid(net, h, buffer);
+        return start(net, h, buffer);
     case PORTAL_SERVICE:
         if (!h->expected)
             return invalid(net, h, buffer);
@@ -1151,6 +1192,8 @@ static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned siz
         pair(net, h, buffer);
     } else if (h->handler == PORTAL_SETTINGS) {
         settings(net, h, buffer);
+    } else if (h->handler == PORTAL_NETWORKS) {
+        network_kept(net, h, buffer, networks_keep(net->room, h->used));
     } else if (h->handler == PORTAL_STORE) {
 #ifdef S3_STORE_DEV
         /* Only the bounded list request above admits more than SHOP_BODY. */

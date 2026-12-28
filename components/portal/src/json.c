@@ -439,6 +439,10 @@ size_t portal_settings_json(void *out, size_t size, const portal_settings_t *s,
         portal_json_key(&w, "accounts");
         portal_json_bool(&w, true);
     }
+    if (s->networks) {
+        portal_json_key(&w, "networks");
+        portal_json_bool(&w, true);
+    }
     portal_json_key(&w, "cities");
     portal_json_array(&w);
     const char *name;

@@ -31,6 +31,7 @@ typedef enum {
     PORTAL_APPS,
     PORTAL_SETTINGS,
     PORTAL_SERVICE,
+    PORTAL_NETWORKS, /* The known ones of Wi-Fi. */
     PORTAL_STORE,
     PORTAL_STORE_PACKAGE, /* A piece of a package. */
     PORTAL_FILES,

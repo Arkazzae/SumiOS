@@ -412,8 +412,9 @@ S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.
                components/system/src/library.c components/system/src/catalog.c
 $(BUILD)/net_bridge_dev: CFLAGS += -DS3_STORE_DEV
 $(BUILD)/net_bridge_dev: targets/s3/update/official.c targets/s3/update/p256.c targets/s3/update/dev_apps_key.h
+$(BUILD)/net_bridge: CFLAGS += -DS3_WIFI_SHOWN
 $(BUILD)/net_bridge_dev $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c targets/s3/store_source.h $(S3_SETTINGS) components/system/src/direct/direct.c \
-                     $(wildcard targets/s3/svc/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_version.h \
+                     $(S3_TLS_HEADERS) $(wildcard targets/s3/svc/*.h targets/s3/wifi/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_version.h \
                      $(BUILD)/portal_web.c \
                      $(wildcard targets/s3/net/*.[ch] targets/s3/ip/*.[ch] targets/s3/card/*.h) $(HEADERS) \
                      targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \

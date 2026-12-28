@@ -22,6 +22,7 @@ typedef struct {
     uint32_t fields, value[PS_COUNT], lacks;
     const char *vpn; /* NULL on a device without one. */
     bool accounts;   /* It lists the accounts of apps at /api/apps?accounts=1. */
+    bool networks;   /* It has Wi-Fi, and /api/networks. */
 } portal_settings_t;
 
 bool portal_read_settings(const void *body, size_t size, portal_settings_t *patch);

@@ -558,7 +558,8 @@ class Portal(unittest.TestCase):
         first = ask()
         cities, version = first.pop("cities"), first.pop("version")
         self.assertEqual(first, {"language": "en", "brightness": 7, "volume": 5, "screen_off": 1, "city": 0,
-                                 "face": 0, "icon_style": 0, "clock_24": True, "always_on": False, "accounts": True})
+                                 "face": 0, "icon_style": 0, "clock_24": True, "always_on": False, "accounts": True,
+                                 "networks": True})
         self.assertEqual((len(cities), cities[0]), (85, "Warsaw"))
         self.assertEqual(json.loads(w.request("/api/settings", b"{}", headers=self.auth).data)["version"], version)
         w.redrawn = False
@@ -1625,6 +1626,124 @@ class Accounts(unittest.TestCase):
 ICON = b"\x41\x08\x08\x81\xf8\xf8\x00"
 
 
+class Networks(unittest.TestCase):
+    """What Settings has of Wi-Fi. The rules of the list itself are in test_wifi_manager.py."""
+    login = Portal.login
+
+    def setUp(self):
+        self.w = Cable()
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def add(self, name, password=None, status=200, word=None, **more):
+        body = {"name": name} if password is None else {"name": name, "password": password}
+        self.send(json.dumps(body, ensure_ascii=False).encode(), status, word, **more)
+
+    def send(self, body, status=200, word=None, **more):
+        answer = self.w.request("/api/networks", body, "POST", self.auth, **more)
+        self.assertEqual((answer.status, json.loads(answer.data)), (status, {"error": word} if word else {}), body)
+
+    def forget(self, ident, status=200, word=None):
+        answer = self.w.request("/api/networks" + ident, b"", "DELETE", self.auth)
+        self.assertEqual((answer.status, json.loads(answer.data)), (status, {"error": word} if word else {}), ident)
+
+    def list(self):
+        answer = self.w.request("/api/networks", headers=self.auth)
+        self.assertEqual((answer.status, answer.getheader("Cache-Control")), (200, "no-store"))
+        data = json.loads(answer.data)
+        self.assertEqual((set(data), data["max"]), ({"max", "networks"}, 8))
+        for n in data["networks"]:
+            self.assertEqual(set(n), {"id", "name", "locked"})
+        return [(n["id"], n["name"], n["locked"]) for n in data["networks"]]
+
+    def test_life(self):
+        self.assertEqual(self.list(), [])
+        self.add("Dom", SECRET)
+        self.add("Café ☕", "")
+        self.add("Open")
+        found = [("446f6d", "Dom", True), ("Café ☕".encode().hex(), "Café ☕", False), ("4f70656e", "Open", False)]
+        self.assertEqual(self.list(), found)
+        self.add("Dom", "another key")  # In its place.
+        self.assertEqual(self.list(), found)
+        self.forget("?id=" + found[1][0])
+        self.assertEqual(self.list(), [found[0], found[2]])
+        self.forget("?id=" + found[1][0], 404, "missing")
+        sent = b"".join(frame[54:] for frame in self.w.frames)
+        for secret in (SECRET, "another key"):
+            self.assertNotIn(secret.encode(), sent)
+
+    def test_session(self):
+        for method, body in (("GET", b""), ("POST", b'{"name":"a"}'), ("DELETE", b"")):
+            for headers, status in (("", 401 if method == "GET" else 403),
+                                    ("Origin: http://192.168.77.1\r\n", 401),
+                                    (self.cookie + "Origin: http://evil.example\r\n", 200 if method == "GET" else 403)):
+                answer = self.w.request("/api/networks?id=61", body, method, headers)
+                self.assertEqual(answer.status, status, (method, headers))
+        self.assertEqual(self.list(), [])
+
+    def test_limits(self):
+        self.add("a" * 32, "p" * 63)
+        self.add("ż" * 16, "12345678")
+        for name, password in (("", ""), ("a" * 33, ""), ("ż" * 16 + "a", ""), ("b", "1234567"), ("b", "p" * 64),
+                               ("b", "p" * 200)):
+            self.add(name, password, 400, "network")
+        for body in (b"{}", b"x", b"[]", b'{"name":1}', b'{"name":"b","password":null}', b'{"name":"b","name":"c"}',
+                     b'{"name":"b","password":"12345678"', b'{"name":"b\\u0000c"}',
+                     b'{"password":"12345678"}', b'{"name":"b"}' + b" " * 501):
+            self.send(body, 400, "bad_request")
+        self.assertEqual(self.w.request("/api/networks", method="POST", headers=self.auth).status, 400)
+        self.assertEqual(len(self.list()), 2)
+        self.send(b'{"name":"\xff\xfe"}')  # A name is bytes, whatever they are.
+        self.assertEqual(self.list()[2], ("fffe", "\ufffd\ufffd", False))
+        self.forget("?id=fffe")
+        self.send(b'{"name":"b"}' + b" " * 500, split=100)
+        for i in range(5):
+            self.add(f"n{i}")
+        self.add("ninth", "12345678", 409, "full")
+        self.add("n4", "12345678")  # One that it knows still takes a new password.
+        self.assertEqual([n[1] for n in self.list()], ["a" * 32, "ż" * 16, "b", "n0", "n1", "n2", "n3", "n4"])
+        self.assertTrue(self.list()[7][2])
+
+    def test_ids(self):
+        self.w.command(2011)
+        found = self.list()
+        self.assertEqual(found[0], ("ff004122", '\ufffd\0A"', True))
+        self.assertEqual(found[1], ("01" * 32, "\1" * 32, False))
+        for ident, status, word in (("", 400, "bad_request"), ("?id=", 404, "missing"), ("?id=f", 404, "missing"),
+                                    ("?id=FF004122", 404, "missing"), ("?id=ff00412", 404, "missing"),
+                                    ("?id=ff0041220", 404, "missing"), ("?id=" + "01" * 33, 404, "missing"),
+                                    ("?id=zz", 404, "missing"), ("?id=ff004122&id=ff004122", 404, "missing")):
+            self.forget(ident, status, word)
+        self.assertEqual(self.list(), found)
+        self.forget("?id=ff004122")
+        self.assertEqual(self.list(), found[1:])
+        # The longest answer there can be.
+        for i in range(7):
+            self.add(json.loads('"' + "\\u0001" * 31 + chr(97 + i) + '"'))
+        self.assertEqual(len(self.list()), 8)
+
+    def test_not_saved(self):
+        self.add("Dom", SECRET)
+        before = self.list()
+        self.w.command(9)
+        self.add("Other", SECRET, 507, "full")
+        self.add("Dom", "", 507, "full")
+        self.forget("?id=446f6d", 507, "full")
+        self.assertEqual(self.list(), before)
+        self.w.command(9)
+        self.forget("?id=446f6d")
+        self.assertEqual(self.list(), [])
+
+    def test_signed_out(self):
+        """Signed out in the middle of a request: nothing is kept."""
+        body = json.dumps({"name": "Dom", "password": SECRET}).encode()
+        stream = Stream(self.w).ask("/api/networks", body[:-4], "POST", self.auth, length=len(body))
+        self.w.request("/api/logout-all", method="POST", headers=self.auth)
+        self.assertEqual(stream.send(body[-4:]).response().status, 401)
+        self.login()
+        self.assertEqual(self.list(), [])
+
+
 class Store(unittest.TestCase):
     """What is installed, taking it away and adding from the card, on eight pages of flash.
 
@@ -2575,6 +2694,13 @@ class DevStore(unittest.TestCase):
             "'self'", "https://api.github.com/repos/Arkazzae/SumiOS/git/ref/heads/dev",
             "https://raw.githubusercontent.com/Arkazzae/SumiOS/",
         ])
+
+    def test_no_wifi(self):
+        """This build has none, so it lists no networks and Settings has no place for them."""
+        self.assertNotIn("networks", json.loads(self.w.request("/api/settings", headers=self.auth).data))
+        for method, body in (("GET", b""), ("POST", b'{"name":"a"}'), ("DELETE", b"")):
+            answer = self.w.request("/api/networks?id=61", body, method, self.auth)
+            self.assertEqual((answer.status, json.loads(answer.data)["error"]), (404, "missing"))
 
     def test_signed_list(self):
         def signed(channel):

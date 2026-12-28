@@ -465,9 +465,9 @@ static void settings(void)
     }
     CHECK(portal_language("xx") == -1);
     /* Only what the device has. */
-    p = (portal_settings_t){.value = {7, 0, 8, 9}, .lacks = ~0u << PS_VOLUME, .accounts = true};
+    p = (portal_settings_t){.value = {7, 0, 8, 9}, .lacks = ~0u << PS_VOLUME, .accounts = true, .networks = true};
     n = portal_settings_json(out, sizeof out, &p, test_city);
-    static const char some[] = "{\"version\":7,\"language\":\"en\",\"brightness\":8,\"accounts\":true,\"cities\":[\"Warsaw\"]}";
+    static const char some[] = "{\"version\":7,\"language\":\"en\",\"brightness\":8,\"accounts\":true,\"networks\":true,\"cities\":[\"Warsaw\"]}";
     CHECK(n == sizeof some - 1 && !memcmp(out, some, n));
 #undef READ
 }

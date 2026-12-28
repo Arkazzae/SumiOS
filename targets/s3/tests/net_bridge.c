@@ -20,6 +20,7 @@
 #include "../flash.h"
 #include "../svc/room.h"
 #include "../svc/transport.h"
+#include "../wifi/manager.h"
 #include "../../../components/system/src/album_jpeg.h"
 #include "../../../components/system/src/direct/direct.h"
 #include "../../../components/system/src/fat.h"
@@ -110,6 +111,57 @@ size_t s3_app_load(const char *id, const char *name, void *data, size_t size)
     memcpy(data, taken, taken_size < size ? taken_size : size);
     return taken_size;
 }
+
+#ifdef S3_WIFI_SHOWN
+/* The networks as manager.c keeps them, which has tests of its own. net_bridge_dev
+ * is a build without Wi-Fi. */
+static struct { link_name_t name; char password[LINK_PASSWORD_MAX + 1]; } joined[LINK_KNOWN_MAX];
+static unsigned joined_count;
+
+static unsigned joined_at(const link_name_t *name)
+{
+    unsigned i = 0;
+    while (i < joined_count && (joined[i].name.len != name->len || memcmp(joined[i].name.bytes, name->bytes, name->len)))
+        ++i;
+    return i;
+}
+
+bool s3_wifi_known(unsigned i, link_name_t *name, bool *locked)
+{
+    if (i >= joined_count)
+        return false;
+    *name = joined[i].name;
+    *locked = joined[i].password[0];
+    return true;
+}
+
+s3_wifi_kept_t s3_wifi_remember(const link_name_t *name, const char *password)
+{
+    size_t n = strlen(password);
+    unsigned i = joined_at(name);
+    if (!name->len || name->len > LINK_NAME_MAX || (n && n < 8) || n > LINK_PASSWORD_MAX)
+        return S3_WIFI_BAD;
+    if (i == LINK_KNOWN_MAX)
+        return S3_WIFI_FULL;
+    if (store_full)
+        return S3_WIFI_UNSAVED;
+    joined_count += i == joined_count;
+    joined[i].name = *name;
+    strcpy(joined[i].password, password);
+    return S3_WIFI_KEPT;
+}
+
+s3_wifi_kept_t s3_wifi_forget(const link_name_t *name)
+{
+    unsigned i = joined_at(name);
+    if (i == joined_count)
+        return S3_WIFI_BAD;
+    if (store_full)
+        return S3_WIFI_UNSAVED;
+    memmove(&joined[i], &joined[i + 1], (--joined_count - i) * sizeof joined[0]);
+    return S3_WIFI_KEPT;
+}
+#endif
 
 /* Nobody searches for a city here. */
 bool find_starts(const char *text, const char *typed) { (void)text; (void)typed; abort(); }
@@ -627,6 +679,14 @@ int main(int argc, char **argv)
             stop(); /* Two hosts that leave the link, and one that stays. */
             leave();
             open_link();
+#ifdef S3_WIFI_SHOWN
+        } else if (size == 2011) {
+            /* Joined on the device: a name that is no text, and an open one. */
+            const link_name_t odd = {.len = 4, .bytes = "\xff\0A\""};
+            link_name_t open = {.len = LINK_NAME_MAX};
+            memset(open.bytes, 1, LINK_NAME_MAX);
+            assert(!s3_wifi_remember(&odd, "long enough") && !s3_wifi_remember(&open, ""));
+#endif
         } else if (size == 2000) {
             /* The owner copied two files for Docker there, on a computer. */
             volume_private = true;
