@@ -14,8 +14,6 @@
       reload: 'Refresh', account: 'Account settings', loading: 'Loading', back: 'Back', retry: 'Try again',
       profile: 'Active profile', setup: 'Complete a profile to connect.', connect: 'Could not connect',
       search: 'Search this list', empty: 'No results', noText: 'No text preview available.',
-      https: 'Enable HTTPS for Portal',
-      tls: 'Create a certificate with portal-tls.sh from the SumiOS package. Put portal.crt and portal.key in /accounts on the microSD. Restart Portal and pair the browser at the address below.',
       failure: 'The operation failed. Check your account, card and connection.',
       offline: 'Check the Cardputer’s Wi-Fi connection.',
       denied: 'Access denied. Check the profile and permissions.',
@@ -28,8 +26,6 @@
       reload: 'Odśwież', account: 'Ustawienia konta', loading: 'Wczytywanie', back: 'Wróć', retry: 'Spróbuj ponownie',
       profile: 'Aktywny profil', setup: 'Uzupełnij profil, aby nawiązać połączenie.', connect: 'Nie udało się połączyć',
       search: 'Szukaj na liście', empty: 'Brak wyników', noText: 'Brak podglądu tekstu.',
-      https: 'Włącz HTTPS w Portalu',
-      tls: 'Utwórz certyfikat narzędziem portal-tls.sh z paczki SumiOS. Umieść portal.crt i portal.key w /accounts na microSD. Uruchom Portal ponownie i sparuj przeglądarkę pod poniższym adresem.',
       failure: 'Nie udało się wykonać operacji. Sprawdź konto, kartę i połączenie.',
       offline: 'Sprawdź połączenie Wi-Fi Cardputera.',
       denied: 'Odmowa dostępu. Sprawdź dane i uprawnienia profilu.',
@@ -42,8 +38,6 @@
       reload: 'Обновить', account: 'Настройки аккаунта', loading: 'Загрузка', back: 'Назад', retry: 'Повторить',
       profile: 'Активный профиль', setup: 'Заполните профиль, чтобы подключиться.', connect: 'Не удалось подключиться',
       search: 'Поиск в списке', empty: 'Ничего не найдено', noText: 'Нет текста для просмотра.',
-      https: 'Включите HTTPS в Портале',
-      tls: 'Создайте сертификат с помощью portal-tls.sh из пакета SumiOS. Положите portal.crt и portal.key в /accounts на microSD. Перезапустите Портал и свяжите с ним браузер по адресу ниже.',
       failure: 'Операция не удалась. Проверьте аккаунт, карту и соединение.',
       offline: 'Проверьте подключение Cardputer к Wi-Fi.',
       denied: 'Доступ запрещён. Проверьте данные и разрешения профиля.',
@@ -144,12 +138,7 @@
     try {
       say((await task()) ?? '')
     } catch (e) {
-      if (e.word === 'https') {
-        clear()
-        panel.append(el('svc-guide', h('h2', { text: t('https') }), h('p', { text: t('tls') }),
-          h('code', { text: 'https://' + location.hostname })))
-        say('')
-      } else if (e.code === -2) {
+      if (e.code === -2) {
         say(t('setup'))
         sumi.account()
       } else {

@@ -8,7 +8,7 @@ import { EN, errorText, language, t } from './i18n.js'
 import { el, call } from './service.js'
 
 export function makeExtension(id, declared) {
-  return (body, ctx, first) => {
+  return (body, ctx) => {
     const root = el('ext')
     body.append(root)
     let live = true, edited = false, unsaved = false, frame = null, bridge = null
@@ -93,14 +93,10 @@ export function makeExtension(id, declared) {
     const listener = e => { bridge?.handle(e) }
     window.addEventListener('message', listener)
     window.addEventListener('blur', focused)
-    const open = arg => {
-      if (!discard()) return
-      if (arg === 'settings' && declared.account !== undefined) showAccount()
-      else showFrame()
-    }
-    open(first)
+    const open = () => { if (discard()) showFrame() }
+    open()
     return {
-      open, dirty: () => edited || unsaved, commands: { prefsReload: () => open() },
+      open, dirty: () => edited || unsaved, commands: { prefsReload: open },
       dispose() {
         live = false
         files?.stop()

@@ -273,7 +273,7 @@ export function accountForm({ id, account = '', examples = {}, help, app, profil
     const groups = [...fields.children]
     on.save(app ? groups[0].lines().join('\n') : groups)
   } }, fields, help && h('p', { text: help }),
-  el('panel-foot', add, last, el('grow'), button(t('cancel'), () => on.cancel(), 'btn'), submit))
+  el('panel-foot', add, last, el('panel-end', button(t('cancel'), () => on.cancel(), 'btn'), submit)))
   form.removed = group => {
     for (const other of fields.children) if (group.original >= 0 && other.original > group.original) other.original--
     group.remove()
