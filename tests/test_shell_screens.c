@@ -931,6 +931,41 @@ static void store_catalogue(int locale)
     link.store = (link_store_t){0};
 }
 
+/* An app from outside the project: its author, new and with an update, and the longest one there
+ * can be, which loses its end and never the version. */
+static void store_author(int locale)
+{
+    static const char *const summary[] = {
+        "Slide the tiles and join equal numbers up to 2048",
+        "Przesuwaj kafelki i łącz równe liczby aż do 2048",
+        "Сдвигайте плитки и складывайте числа до 2048",
+    };
+    static link_app_t game;
+    shell_t sh;
+    start(&sh, true);
+    shell_status(&sh, 78, 3);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_LEFT, 2);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.screen, SHELL_STORE);
+    game = (link_app_t){.id = "2048", .name = "2048", .author = "KikyTokamuro",
+                        .version = "1.0.0", .size = 12 * 1024};
+    strcpy(game.summary, summary[locale]);
+    link.store = (link_store_t){.apps = &game, .total = 1, .count = 1, .token = 23};
+    store_says(&sh, LINK_STORE_READY);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("store-author", &sh);
+    game.state = LINK_APP_UPDATE;
+    strcpy(game.have, "10.12.10");
+    strcpy(game.version, "10.12.11");
+    shell_link(&sh);
+    moment("store-author-update", &sh);
+    memset(game.author, 'W', sizeof game.author - 1);
+    shell_link(&sh);
+    moment("store-author-long", &sh);
+    link.store = (link_store_t){0};
+}
+
 static void store(void)
 {
     shell_t sh;
@@ -1550,6 +1585,7 @@ int main(void)
     for (int i = 0; i < 3; i++) {
         language = i == 0 ? "en" : i == 1 ? "pl" : "ru";
         store_catalogue(i);
+        store_author(i);
     }
     TEST_END();
 }
