@@ -4,7 +4,7 @@
 #include "dns.h"
 #include <string.h>
 
-enum { PORT = 53, HEADER = 12, TYPE_A = 1, TYPE_CNAME = 5, CLASS_IN = 1, JUMPS = 32 };
+enum { PORT = 53, HEADER = 12, TYPE_A = 1, TYPE_CNAME = 5, TYPE_PTR = 12, CLASS_IN = 1, JUMPS = 32 };
 
 static unsigned get16(const uint8_t *p)
 {
@@ -220,7 +220,7 @@ static bool send(dns_query_t *q)
     }
     p[at++] = 0;
     p[at++] = 0;
-    p[at++] = TYPE_A;
+    p[at++] = q->reverse ? TYPE_PTR : TYPE_A;
     p[at++] = 0;
     p[at++] = CLASS_IN;
     return ip_udp_send(q->dns->stack, &q->socket, server(q), PORT, p, at) == IP_OK;
@@ -302,8 +302,9 @@ static void receive(void *context, ip_udp_t *socket, const ip_datagram_t *g)
         return;
     char asked[DNS_NAME + 1];
     size_t at;
-    if (!dns_name(p, size, HEADER, asked, &at) || at + 4 > size || get16(p + at) != TYPE_A ||
-        get16(p + at + 2) != CLASS_IN || !same(asked, q->target))
+    if (!dns_name(p, size, HEADER, asked, &at) || at + 4 > size ||
+        get16(p + at) != (q->reverse ? TYPE_PTR : TYPE_A) || get16(p + at + 2) != CLASS_IN ||
+        !same(asked, q->target))
         return;
     at += 4;
     q->now = q->dns->stack->now;
@@ -325,6 +326,19 @@ static void receive(void *context, ip_udp_t *socket, const ip_datagram_t *g)
     }
     if (!walk(p, size, at, answers))
         return;
+    if (q->reverse) {
+        size_t data, end;
+        unsigned length;
+        uint32_t ttl;
+        if (find(p, size, at, answers, q->target, TYPE_PTR, &data, &length, &ttl)) {
+            if (!dns_name(p, size, data, q->name, &end) || end != data + length || !*q->name)
+                return;
+            finish(q, IP_OK);
+            return;
+        }
+        finish(q, DNS_ENODATA);
+        return;
+    }
     char current[DNS_NAME + 1];
     memcpy(current, q->target, sizeof current);
     for (;;) {
@@ -391,6 +405,40 @@ int dns_resolve(dns_t *d, dns_query_t *q, const char *name, uint32_t now)
         q->result = IP_OK;
         return IP_OK;
     }
+    if (!count(d)) {
+        q->result = IP_EUNREACH;
+        return IP_EUNREACH;
+    }
+    attempt(q);
+    return q->result;
+}
+
+/* A byte as up to three decimal digits, without zeros in front. */
+static size_t decimal(char *out, unsigned v)
+{
+    size_t n = 0;
+    if (v >= 100)
+        out[n++] = '0' + v / 100;
+    if (v >= 10)
+        out[n++] = '0' + v / 10 % 10;
+    out[n++] = '0' + v % 10;
+    return n;
+}
+
+int dns_reverse(dns_t *d, dns_query_t *q, uint32_t address, uint32_t now)
+{
+    memset(q, 0, sizeof *q);
+    q->dns = d;
+    q->now = now;
+    q->result = IP_AGAIN;
+    q->ttl = DNS_TTL_MAX;
+    q->reverse = true;
+    char *t = q->target;
+    for (unsigned i = 0; i < 4; ++i) {
+        t += decimal(t, address >> (8 * i) & 255);
+        *t++ = '.';
+    }
+    memcpy(t, "in-addr.arpa", sizeof "in-addr.arpa");
     if (!count(d)) {
         q->result = IP_EUNREACH;
         return IP_EUNREACH;
