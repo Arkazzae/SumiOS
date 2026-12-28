@@ -336,6 +336,7 @@
   "update_all": "Zaktualizuj wszystkie",
   "new_version": "Nowa wersja",
   "app_installed": "Zainstalowana",
+  "app_official": "Oficjalna",
   "app_version_size": "Wersja {{version}} · {{kb, number}} KB",
   "app_version": "{{storage}} · {{version}}",
   "app_versions": "{{storage}} {{have}} → {{version}}",

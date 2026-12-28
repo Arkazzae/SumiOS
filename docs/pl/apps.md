@@ -77,7 +77,7 @@ Sklep zapisuje katalog na microSD, dzięki czemu zmiana strony nie wymaga kolejn
 
 Zacznij pisać nazwę, żeby przeszukać wszystkie strony naraz. Możesz pominąć polskie znaki lub wpisać identyfikator pakietu, np. `mail`, żeby znaleźć Pocztę. Strzałkami `↑` `↓` wybierasz wynik. `Backspace` usuwa literę, a `Esc` czyści wyszukiwanie i przywraca półkę.
 
-1. Wybierz apkę i naciśnij `Enter`, żeby zobaczyć szczegóły. Jeśli na stronie są co najmniej dwie aktualizacje, pierwszy kafelek **Aktualizacje** pozwala pobrać je razem.
+1. Wybierz apkę i naciśnij `Enter`, żeby zobaczyć szczegóły. **Oficjalna** pod nazwą oznacza apkę projektu, a przy każdej innej jest tam jej autor. Jeśli na stronie są co najmniej dwie aktualizacje, pierwszy kafelek **Aktualizacje** pozwala pobrać je razem.
 2. Wybierz **Zainstaluj na microSD**, **Zaktualizuj**, **Otwórz** albo **Usuń**. Bez karty pierwszy przycisk to **Zainstaluj w pamięci flash**.
 3. Poczekaj na tym ekranie. `Esc` przerywa pobieranie, a dotychczasowa wersja zostaje.
 

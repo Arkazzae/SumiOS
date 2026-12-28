@@ -509,6 +509,10 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
         }
         break;
     case 3:
+        /* The shell calls an app without an author official, so one that is there and cannot be
+         * shown leaves no offer. */
+        if (!strcmp(key, "author"))
+            in->ok &= kind == JSON_STRING && n && !a->author[0] && copy(a->author, sizeof a->author, text, n);
         if (kind != JSON_STRING)
             break;
         if (!strcmp(key, "id"))

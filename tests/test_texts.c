@@ -269,6 +269,7 @@ static const struct {
     {TEXT_UPDATE_ALL, MAIN, NONE},
     {TEXT_NEW_VERSION, VALUE, NONE},
     {TEXT_APP_INSTALLED, VALUE, NONE},
+    {TEXT_APP_OFFICIAL, VALUE, NONE},
     {TEXT_INSTALL, BUTTON, NONE},
     {TEXT_INSTALL_CARD, BUTTON, NONE},
     {TEXT_STORE_CARD, TEXT, NONE},
@@ -669,12 +670,13 @@ static void test_store(const char *l)
     static const char version[] = "10.12.10-alpha.10";
     char line[96], title[64], body[192];
     /* Beside the icon, right of x 58. */
-    fits(l, text_app_version_size(l, line, sizeof line, "10.12.10", 999), UI_FONT_VALUE, 170);
+    fits(l, text_app_version_size(l, line, sizeof line, "10.12.10", 999), UI_FONT_STATUS, 170);
+    fits(l, text_in(l, TEXT_APP_OFFICIAL), UI_FONT_STATUS, 170);
     const char *storage = text_in(l, TEXT_STORE_FLASH);
-    fits(l, text_app_version(l, line, sizeof line, storage, version), UI_FONT_VALUE, 170);
+    fits(l, text_app_version(l, line, sizeof line, storage, version), UI_FONT_STATUS, 170);
     fits(l, text_app_versions(l, line, sizeof line, storage, "10.12.10", "10.12.11"),
-         UI_FONT_VALUE, 170);
-    fits(l, text_in(l, TEXT_APP_DONE), UI_FONT_VALUE, 170);
+         UI_FONT_STATUS, 170);
+    fits(l, text_in(l, TEXT_APP_DONE), UI_FONT_STATUS, 170);
     /* Two buttons side by side, and the line of an install over the bar. */
     static const text_t pair[] = {TEXT_UPDATE_APP, TEXT_OPEN, TEXT_REMOVE};
     for (int i = 0; i < 3; i++)

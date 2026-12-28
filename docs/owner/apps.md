@@ -77,7 +77,7 @@ The Store saves the catalogue on microSD so it can turn pages without another do
 
 Type an app name or package ID such as `mail` to search all pages. Use `↑` and `↓` to select a result. Press `Backspace` to delete a character or `Esc` to clear the search and return to the shelf.
 
-1. Pick an app and press `Enter` to see its details. When a page has at least two updates, its first tile, **Updates**, lets you download them together.
+1. Pick an app and press `Enter` to see its details. **Official** under the name means an app of the project. Any other app shows its author there. When a page has at least two updates, its first tile, **Updates**, lets you download them together.
 2. Choose **Install on microSD**, **Update**, **Open** or **Remove**. Without a card the first is **Install to flash**.
 3. Wait on that screen. `Esc` stops the download, and the version you had stays.
 

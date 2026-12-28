@@ -16,7 +16,8 @@ which is not part of the app:
      "names": {"pl": "Notatki"}}
 The icon is a file in the folder or in brand/icons. It and the names in other languages may be left
 out, and so may "group", which is "games" or "emulators", and "cover", a PNG file in the folder of
-240 x 135 pixels in at most 16 colours. "network" says which hosts the app asks with os_http,
+240 x 135 pixels in at most 16 colours. "author" says who made an app that is not one of the
+project's own, for the store. "network" says which hosts the app asks with os_http,
 tools/apps/network.py checks it. sdk/package.h describes the package.
 Playlists and cartridges in the app folder get a list of bytes for a C array initializer.
 For example, stations.m3u becomes stations.m3u.inc and glow.p8 becomes glow.p8.inc.
@@ -162,6 +163,33 @@ def icon_bytes(folder, name):
         raise Refused(f"the icon {name} has a path that cannot be read: {why}")
 
 
+def check_text(what, text, drawable):
+    if not text or len(text.encode()) > 31:
+        raise Refused(f"the {what} {text!r} has to have 1 to 31 bytes")
+    missing = sorted({c for c in text if ord(c) not in drawable})
+    if missing:
+        raise Refused(f"the {what} {text!r} has characters the fonts do not have: "
+                      f"{' '.join(missing)}")
+
+
+def author(info):
+    """Who made the app, after checking it. None for one of the project's own, which the Store
+    calls official, so nobody else may take that word or the project's names."""
+    if "author" not in info:
+        return None
+    name = info["author"]
+    if not isinstance(name, str):
+        raise Refused('"author" in app.json has to be a text in quotes')
+    text = tool(ROOT / "tools" / "text" / "make.py")
+    check_text("author", name.strip() and name, text.drawable())
+    official = {json.loads(path.read_text(encoding="utf-8"))["app_official"]
+                for path in (ROOT / "components" / "shell" / "text").glob("*.json")}
+    if name.strip().casefold() in {word.casefold() for word in official | {"SumiOS", "Arkazzae"}}:
+        raise Refused(f"the author {name!r} would pass for the project. Write your own name, and "
+                      'leave "author" out only for an app of the project')
+    return name
+
+
 def names_bytes(info):
     """The names in other languages as the package has them, after checking them."""
     names = info.get("names", {})
@@ -169,12 +197,7 @@ def names_bytes(info):
     for code, name in [("en", info["name"]), *names.items()]:
         if not re.fullmatch(r"[a-z]{2}", code):
             raise Refused(f"{code!r} is not a language code of two lower case letters")
-        if not name or len(name.encode()) > 31:
-            raise Refused(f"the name {name!r} has to have 1 to 31 bytes")
-        missing = sorted({c for c in name if ord(c) not in drawable})
-        if missing:
-            raise Refused(f"the name {name!r} has characters the fonts do not have: "
-                          f"{' '.join(missing)}")
+        check_text("name", name, drawable)
     if not names:
         return b""
     return b"".join(f"{code}\0{name}\0".encode() for code, name in names.items()) + b"\0"
@@ -290,6 +313,7 @@ def build(folder, out):
     if info.get("group", "none") not in GROUPS:
         raise Refused(f"the group is one of {', '.join(GROUPS)}")
     group = GROUPS.index(info.get("group", "none"))
+    author(info)
     names = names_bytes(info)
     declaration = tool(ROOT / "tools" / "apps" / "network.py")
     try:

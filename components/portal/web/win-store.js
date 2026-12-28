@@ -38,11 +38,14 @@ export function offers(index, api, services = 65535) {
     const v = versions.find(runs) ?? versions[0]
     const name = a.names?.[language()] || a.name
     if (!v || typeof name !== 'string' || !name) continue
+    // An app without an author is official, so one with a broken author is not offered, as on Cardputer.
+    const { author = '' } = a
+    if ('author' in a && (typeof author !== 'string' || !author || new TextEncoder().encode(author).length > 31)) continue
     seen.add(a.id)
     const key = 'shopSummary_' + a.id
     const translated = EN[key] === a.summary ? t(key) : null
     const summary = String(a.summaries?.[language()] ?? translated ?? a.summary ?? '')
-    apps.push({ id: a.id, name, summary, incompatible: !runs(v), newerSystem: v !== versions[0] && versions[0].api >= api,
+    apps.push({ id: a.id, name, author, summary, incompatible: !runs(v), newerSystem: v !== versions[0] && versions[0].api >= api,
       version: v.version, api: v.api, size: v.size,
       file: v.file, sha256: v.sha256, path: unpack(v.icon), keys: fold([name, a.name, a.id, summary].join(' ')) })
   }
@@ -69,7 +72,7 @@ async function catalogue(sha) {
   return r.json()
 }
 
-// An app that only the device knows.
+// An app that only the device knows. Its package does not say who made it, so neither does the page.
 function own(a) {
   const key = 'shopSummary_' + a.id, summary = EN[key] ? t(key) : ''
   return { ...a, summary, path: unpack([a.icon || '']), keys: fold([a.name, a.id, summary].join(' ')) }
@@ -164,7 +167,8 @@ export function makeStore(body, _, first) {
   }
   const unmark = () => list.querySelector('[aria-current=true]')?.setAttribute('aria-current', 'false')
   const heading = a => h('div', { class: 'shop-head' }, tile(a), h('div', {}, h('h2', { text: a.name }),
-    small(a.version ? t('shopVersion') + ' ' + a.version + ' · ' + a.id : a.id)))
+    small([a.author === '' ? t('shopOfficial') : a.author,
+      a.version && t('shopVersion') + ' ' + a.version, a.id].filter(Boolean).join(' · '))))
   const about = a => content.replaceChildren(heading(a), h('p', { text: a.summary || '' }),
     a.size ? h('dl', {}, pair(t('shopFile'), amount(a.size)),
       pair(t('shopCopy'), amount(Math.ceil(a.size / 65536) * 65536)), pair('SumiOS API', a.api)) : '', status)

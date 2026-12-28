@@ -71,6 +71,7 @@
   "shopFile": "File size",
   "shopSize": "{n} KiB",
   "shopCopy": "Flash space",
+  "shopOfficial": "Official",
   "shopVersion": "Version",
   "shopHave": "On device",
   "shopSD": "The app is saved on the card and copied to internal storage.",

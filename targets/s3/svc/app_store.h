@@ -5,7 +5,7 @@
  * Each channel has its own signed list of IDs, versions, sizes and SHA-256 digests.
  * The Store fetches it from the source, and ../update/official.h checks its
  * signature and keeps it. sumios.json (docs/apps.md) only adds the names, the
- * summary, the icon, the interface and the file, and only to a version that is on
+ * summary, the author, the icon, the interface and the file, and only to a version that is on
  * the list with the same four. Where the two do not agree, there is no offer.
  *
  * All of it works in SVC_STORE_ROOM bytes that the caller lends from the first

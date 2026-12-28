@@ -71,6 +71,7 @@
   "shopFile": "Rozmiar pliku",
   "shopSize": "{n} KiB",
   "shopCopy": "Miejsce we flash",
+  "shopOfficial": "Oficjalna",
   "shopVersion": "Wersja",
   "shopHave": "Na urządzeniu",
   "shopSD": "Aplikacja zapisze się na karcie i skopiuje do pamięci wewnętrznej.",
