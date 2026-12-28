@@ -1,4 +1,4 @@
-/* The original Game Boy (DMG), for its cartridges with no controller, MBC1, MBC2, MBC3 and MBC5.
+/* Game Boy (DMG) and Game Boy Color (CGB), plain cartridges, MBC1, MBC2, MBC3 and MBC5.
  *
  * The caller owns all memory: the console, the ROM, the cartridge's RAM and the sound buffer. The
  * core allocates nothing, does no I/O and uses integers only. It starts in the state the boot ROM
@@ -40,7 +40,7 @@ typedef enum {
     GB_OK,
     GB_NOT_ROM,    /* Shorter than two banks, or not whole banks. */
     GB_BAD_MAPPER, /* A memory controller this core does not have. */
-    GB_COLOR_ONLY, /* A Game Boy Color cartridge that does not run on the original. */
+    GB_COLOR_ONLY, /* A Color-only game without the additional memory in host.color. */
     GB_BAD_RAM,    /* Less cartridge RAM than the cartridge has. */
     GB_BAD_RATE,   /* Outside GB_RATE_MIN and GB_RATE_MAX. */
     GB_NO_BANK,    /* The caller could not give a ROM bank. */
@@ -53,7 +53,17 @@ typedef struct {
     bool battery;  /* The RAM and the clock are kept without power: a .sav file. */
     bool clock;    /* An MBC3 with its clock. */
     bool motor;    /* An MBC5 with a motor. It is not run, but bit 3 does not page RAM. */
+    bool color;    /* Supports Game Boy Color, including dual-mode games. */
 } gb_cart_t;
+
+/* Only Color games need this space. On the original model it can hold extra ROM banks. */
+typedef struct {
+    uint8_t vram[0x2000];     /* Video bank 1, including the tile attributes. */
+    uint8_t wram[6][0x1000];  /* Work banks 2 through 7. */
+    uint8_t palette[128];     /* 32 BG and 32 OBJ colours in little-endian BGR555. */
+    uint8_t infrared, scratch[4];
+    bool palette_dirty;       /* The line callback can clear this after caching colours. */
+} gb_color_t;
 
 typedef struct {
     void *user;
@@ -66,10 +76,13 @@ typedef struct {
     /* One line of the picture: 160 shades from 0, the lightest, to 3. They are good during the call
      * and need not be aligned. Lines come in order, once a frame. When the game switches the screen
      * off, all 144 come at once, blank, and no more until it is on again. NULL skips the drawing,
-     * not its timing. */
+     * not its timing. In Color mode each byte indexes color->palette in pairs, from 0 to 63.
+     * A blanked display uses 64 (white). Consume the palette with the line. */
     void (*line)(void *user, int y, const uint8_t *shades);
     /* A byte the game sends out of the link port. NULL when nobody listens. */
     void (*serial)(void *user, uint8_t byte);
+    /* Supply for CGB mode. If NULL a dual-mode game runs in DMG mode. */
+    gb_color_t *color;
 } gb_host_t;
 
 /* All that follows is private, except `error` and `breakpoint`. */
@@ -114,6 +127,7 @@ typedef struct {
 
 typedef struct {
     uint32_t at;            /* Emulated up to this cycle. */
+    uint16_t div;           /* Divider at cycle zero, always at normal speed. */
     uint32_t left;          /* Cycles to the end of the sample being made. */
     uint32_t count;         /* Cycles in it so far. */
     uint32_t phase;         /* Of the sampling rate against the cycles. */
@@ -157,8 +171,10 @@ typedef struct {
 } gb_mapper_t;
 
 typedef struct gb {
-    /* Cycles since the last gb_run_frame() began, and the first one with something to do. */
+    /* Half normal machine cycles (two dots) since gb_run_frame, and the next event. */
     uint32_t now, next;
+    uint8_t cycle;        /* Time per CPU machine cycle, 2 normally and 1 at double speed. */
+    bool prepare_speed;
     uint16_t pc, sp;
     uint8_t r[8];        /* B C D E H L F A, as opcodes number them. */
     uint8_t attention;   /* The next fetch has to look at the fields below. */
@@ -174,6 +190,7 @@ typedef struct gb {
     struct {
         const uint8_t *rom[2];
         uint8_t *ram;
+        uint8_t *work[2], *video; /* C000-DFFF and 8000-9FFF as seen by the CPU. */
         gb_host_t host;
         int16_t *pcm;
     } link;
@@ -192,6 +209,11 @@ typedef struct gb {
 
     uint8_t dma_page, dma_index, dma_start_page, dma_wait;
     bool dma_on;
+
+    uint8_t vbk, svbk, opri, palette_index[2];
+    uint16_t hdma_source, hdma_dest, hold, speed_wait;
+    uint8_t hdma;
+    bool general_dma;
 
     gb_ppu_t ppu;
     gb_mapper_t mapper;

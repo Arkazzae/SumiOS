@@ -40,9 +40,23 @@ static int compare(const void *left, const void *right)
 
 static bool game_name(const char *name)
 {
-    size_t n = strlen(name);
-    return n > 3 && name[0] != '.' && name[n - 3] == '.' && lower(name[n - 2]) == 'g' &&
-           lower(name[n - 1]) == 'b';
+    const char *dot = strrchr(name, '.');
+    return name[0] != '.' && dot && lower(dot[1]) == 'g' && lower(dot[2]) == 'b' &&
+           (!dot[3] || (lower(dot[3]) == 'c' && !dot[4]));
+}
+
+/* In a sorted list, Dawn.gb immediately precedes Dawn.gbc. Decide before
+ * the console takes over the same block as the file list. */
+static bool paired(const app_t *a)
+{
+    if (a->selected < 2)
+        return false;
+    game_t twin = a->games[a->selected];
+    size_t last = strlen(twin.name) - 1;
+    if (lower(twin.name[last]) != 'c')
+        return false;
+    twin.name[last] = 0;
+    return compare(&twin, a->games + a->selected - 1) == 0;
 }
 
 static const char *read_error(os_error_t e)
@@ -266,7 +280,7 @@ static void title(gfx_surface_t *s, const char *name, int x, int y, int space, u
     char text[OS_NAME_MAX + 1];
     strcpy(text, name);
     if (strcmp(name, GB_BUILTIN))
-        text[strlen(text) - 3] = 0;
+        *strrchr(text, '.') = 0;
     fit(x, y, text, RowB, col, space);
 }
 
@@ -295,10 +309,11 @@ static void games(app_t *a, gfx_surface_t *s)
             continue;
         }
         unsigned kb = g->size / 1024;
+        const char *prefix = strrchr(g->name, '.')[3] ? "GBC  " : "";
         if (kb && kb % 1024 == 0)
-            snprintf(info, sizeof info, "%u MB", kb / 1024);
+            snprintf(info, sizeof info, "%s%u MB", prefix, kb / 1024);
         else
-            snprintf(info, sizeof info, "%u KB", kb);
+            snprintf(info, sizeof info, "%s%u KB", prefix, kb);
         title(s, g->name, 40, y + 20, 176 - width(info, Caption), focus ? 0 : WHITE);
         R(222, y + 19, info, Caption, focus ? MUTED : DIM);
     }
@@ -379,7 +394,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             return now;
         }
         if (loading && !m->rom) {
-            a->error = machine_open(m, a->name);
+            a->error = machine_open(m, a->name, paired(a));
             if (a->error) {
                 machine_close(m);
                 a->screen = ERROR_SCREEN;
@@ -410,7 +425,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     }
     if (a->screen == PLAY) {
         if (a->border) {
-            border(s, m->colour[0]);
+            border(s, m->cart.color ? 0xffff : m->colour[0]);
             a->border = false;
         }
         if (!a->muted && !m->sound && now >= a->retry_sound) {

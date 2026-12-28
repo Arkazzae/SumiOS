@@ -783,7 +783,8 @@ int main(void)
         opened = [name for name in ids if f'"{name}"' in tour]
         self.assertTrue(set(opened) <= set(fixture))
         self.assertIn(f"tour opens {len(opened)} of {len(fixture)} packages", text)
-        self.assertEqual(set(fixture) - set(opened), {"gameboy", "nes", "p8", "radio", "vpn"})
+        self.assertEqual(set(fixture) - set(opened), {"nes", "p8", "radio", "vpn"})
+        self.assertTrue({"gameboy", "snes"}.isdisjoint(starter + fixture))
 
 
 class Links(unittest.TestCase):

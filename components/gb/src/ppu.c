@@ -33,7 +33,7 @@ void gb_ppu_init(gb_t *gb)
     p->bgp = 0xfc;
     p->obp[0] = p->obp[1] = 0xff;
     p->event = VRAM_BLOCK;
-    p->next = 76 / 4;
+    p->next = 76 / 2;
     p->hblank_dot = 252;
     p->mode = 2;
     p->coincidence = true;
@@ -51,10 +51,35 @@ GB_HOT static void update_stat(gb_t *gb, bool momentary)
     p->stat_line = line;
 }
 
-/* Colours 0-3 of `tiles` tiles of a map, from the one with column x of row y on. */
+/* CGB pixels carry the palette in bits 2-4 and priority in bit 7 until the
+ * sprites have been merged. The map in bank 0 still picks the tile. */
+GB_HOT static void color_row(const gb_t *gb, uint32_t map, uint8_t x, uint8_t y, uint32_t *out)
+{
+    const uint8_t *bank = gb->link.host.color->vram;
+    uint32_t flip = gb->ppu.lcdc & 0x10 ? 0 : 0x80, base = flip ? 0x800 : 0;
+    unsigned row = map + y / 8 * 32;
+    for (int i = 0; i < TILES; i++, out += 2) {
+        unsigned index = row + ((x / 8 + i) & 31);
+        unsigned attr = bank[index], tile = gb->vram[index] ^ flip;
+        const uint8_t *data = (attr & 8 ? bank : gb->vram) + base + tile * 16;
+        unsigned at = ((y & 7) ^ (attr & 0x40 ? 7 : 0)) * 2;
+        uint32_t low = data[at], high = data[at + 1];
+        uint32_t palette = ((attr & 7) * 4 + (attr & 0x80)) * 0x01010101u;
+        uint32_t left = palette | spread[low >> 4] | spread[high >> 4] << 1;
+        uint32_t right = palette | spread[low & 15] | spread[high & 15] << 1;
+        out[0] = attr & 0x20 ? __builtin_bswap32(right) : left;
+        out[1] = attr & 0x20 ? __builtin_bswap32(left) : right;
+    }
+}
+
+/* Colours of a map, from the one with column x of row y on. */
 GB_HOT static void map_row(const gb_t *gb, uint32_t map, uint8_t x, uint8_t y, uint32_t *out,
                            int tiles)
 {
+    if (gb->link.host.color) {
+        color_row(gb, map, x, y, out);
+        return;
+    }
     const uint8_t *vram = gb->vram;
     const uint8_t *row = vram + map + y / 8 * 32;
     uint32_t line = (y & 7u) * 2;
@@ -131,7 +156,9 @@ GB_HOT static void draw_sprites(const gb_t *gb, const found_t *found, int count,
             row = height - 1 - row;
         if (height == 16)
             tile &= 0xfe;
-        const uint8_t *data = gb->vram + tile * 16 + row * 2;
+        const gb_color_t *cgb = gb->link.host.color;
+        const uint8_t *bank = cgb && (attr & 8) ? cgb->vram : gb->vram;
+        const uint8_t *data = bank + tile * 16 + row * 2;
         uint32_t low = data[0], high = data[1];
         uint8_t palette = p->obp[attr >> 4 & 1];
         for (int i = 0; i < 8; i++) {
@@ -139,7 +166,10 @@ GB_HOT static void draw_sprites(const gb_t *gb, const found_t *found, int count,
             uint32_t color = (high >> bit & 1) << 1 | (low >> bit & 1);
             if (!color || x < 0 || x >= GB_WIDTH)
                 continue;
-            if (attr & 0x80 && colors[x])
+            if (cgb) {
+                bool behind = (p->lcdc & 1) && ((attr | colors[x]) & 0x80) && (colors[x] & 3);
+                shades[x] = behind ? colors[x] & 31 : 32 + (attr & 7) * 4 + color;
+            } else if (attr & 0x80 && colors[x])
                 shades[x] = p->bgp >> colors[x] * 2 & 3;
             else
                 shades[x] = palette >> color * 2 & 3;
@@ -153,7 +183,8 @@ GB_HOT static void draw_line(gb_t *gb)
     gb_ppu_t *p = &gb->ppu;
     int fine = p->scx & 7, end = 252 + fine;
     int height = p->lcdc & 0x04 ? 16 : 8, count = 0;
-    bool background = p->lcdc & 0x01;
+    bool cgb = gb->link.host.color != NULL;
+    bool background = cgb || (p->lcdc & 0x01);
     bool window = background && p->lcdc & 0x20 && p->window_hit && p->wx <= 166;
     uint8_t window_line = p->window_line;
     found_t found[10];
@@ -174,7 +205,7 @@ GB_HOT static void draw_line(gb_t *gb)
     uint8_t *line_colors = (uint8_t *)colors + fine, *line = (uint8_t *)shades + fine;
     /* The first picture after the screen is switched on is not shown. */
     if (p->blank_frame || !background)
-        memset(shades, 0, sizeof shades);
+        memset(shades, cgb ? 64 : 0, sizeof shades);
     if (!p->blank_frame) {
         if (background) {
             int left = window ? p->wx - 7 : GB_WIDTH, skip = 0;
@@ -191,7 +222,23 @@ GB_HOT static void draw_line(gb_t *gb)
                 map_row(gb, p->lcdc & 0x40 ? 0x1c00 : 0x1800, 0, window_line, shades, TILES);
                 memcpy(line_colors + left, (uint8_t *)shades + skip, (size_t)(GB_WIDTH - left));
             }
-            apply_palette(colors, shades, p->bgp);
+            if (cgb) {
+                for (int i = 0; i < TILES * 2; i++)
+                    shades[i] = colors[i] & 0x1f1f1f1f;
+                /* Timing above used X order. CGB priority normally uses OAM order. */
+                if (!gb->opri) {
+                    for (int i = 1; i < count; i++) {
+                        found_t item = found[i];
+                        int j = i;
+                        while (j && found[j - 1].index > item.index) {
+                            found[j] = found[j - 1];
+                            --j;
+                        }
+                        found[j] = item;
+                    }
+                }
+            } else
+                apply_palette(colors, shades, p->bgp);
         } else {
             memset(colors, 0, sizeof colors);
         }
@@ -244,6 +291,8 @@ GB_HOT void gb_ppu_events(gb_t *gb)
         case HBLANK:
             p->mode = 0;
             p->blocked = 0;
+            if (!(gb->hdma & 0x80))
+                gb_hblank_dma(gb);
             p->event = NEXT_LY;
             dot = 452;
             break;
@@ -264,7 +313,7 @@ GB_HOT void gb_ppu_events(gb_t *gb)
             dot = 456;
             break;
         default:
-            p->line_at += 456 / 4;
+            p->line_at += 456 / 2;
             if (++p->line == 154) {
                 p->line = 0;
                 p->window_hit = false;
@@ -274,7 +323,7 @@ GB_HOT void gb_ppu_events(gb_t *gb)
             dot = 0;
             break;
         }
-        p->next = p->line_at + (uint32_t)(dot + 3) / 4;
+        p->next = p->line_at + (uint32_t)(dot + 1) / 2;
         update_stat(gb, momentary);
     }
 }
@@ -317,11 +366,11 @@ static void screen_off(gb_t *gb)
     p->line = p->ly = p->mode = p->blocked = p->window_line = 0;
     p->window_hit = false;
     /* A frame that already had its time ends here. */
-    if (gb->now >= GB_FRAME_CYCLES)
+    if (gb->now >= 2 * GB_FRAME_CYCLES)
         gb->stop = 1;
     if (gb->link.host.line) {
         uint8_t blank[GB_WIDTH];
-        memset(blank, 0, sizeof blank);
+        memset(blank, gb->link.host.color ? 64 : 0, sizeof blank);
         for (int y = 0; y < GB_HEIGHT; y++)
             gb->link.host.line(gb->link.host.user, y, blank);
     }
@@ -333,7 +382,7 @@ static void screen_on(gb_t *gb)
     gb_ppu_t *p = &gb->ppu;
     p->line_at = gb->now;
     p->event = DRAW;
-    p->next = gb->now + 80 / 4;
+    p->next = gb->now + 80 / 2;
     p->coincidence = !p->lyc;
     p->blank_frame = true;
 }
@@ -352,8 +401,8 @@ void gb_ppu_write(gb_t *gb, uint16_t addr, uint8_t value)
         gb_schedule(gb);
         break;
     case 0x41:
-        /* On this console the write chooses every condition for a moment. */
-        if (was_on) {
+        /* On DMG the write chooses every condition for a moment. */
+        if (was_on && !gb->link.host.color) {
             p->stat = 0x78;
             update_stat(gb, false);
         }

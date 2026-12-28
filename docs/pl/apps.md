@@ -29,6 +29,8 @@ Książki w formacie EPUB i TXT skopiuj do folderu `/books`. Czytnik najpierw sp
 
 ## Emulatory
 
+Włóż kartę microSD i w Sklepie wybierz **Zainstaluj na microSD**. Przy [instalacji ręcznej](#apka-z-karty) pliki `.app` emulatorów trafiają do `/apps`. Gry umieść w osobnych folderach z tabeli poniżej.
+
 Natywne gry znajdziesz pod kafelkiem **Gry**. Otwórz **Emulatory**, wybierz okładkę konsoli i naciśnij `Enter`.
 
 <img src="../../tests/screens/emulators-gameboy-pl.png" width="240" alt="Game Boy na liście emulatorów">
@@ -39,22 +41,28 @@ Naciśnij `Enter` na pierwszej pozycji listy i ponownie na ekranie tytułowym.
 - W Orbit Rush na NES-a sterujesz statkiem za pomocą strzałek. Przytrzymaj `X`, żeby włączyć tarczę. Złote kryształy ją ładują.
 - W grze Flux Flip na Game Boya klawiszem `X` zmieniasz kierunek grawitacji. Omijaj kolce i zbieraj diamenty.
 - W Glow Tide na PICO-8 steruj rybką strzałkami i zbieraj perły. Kiedy niebieski pasek się zapełni, naciśnij `Z` lub `X`, żeby odpędzić meduzy.
+- W Sky Post na SNES-a steruj samolotem za pomocą strzałek. Zbieraj listy i omijaj burzowe chmury.
 
 | Emulator | Folder na karcie microSD | Plik |
 | --- | --- | --- |
-| [Game Boy](../../apps/gameboy/README.md) | `/gb` | `.gb` |
+| [Game Boy / Color](../../apps/gameboy/README.md) | `/gb` | `.gb`, `.gbc` |
 | [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
 | [PICO-8](../../apps/p8/README.md) | `/p8` | `.p8`, `.p8.png` |
+| [SNES](../../apps/snes/README.md) | `/snes` | `.sfc`, `.smc` |
 
 Skopiuj własne rozpakowane pliki do folderu odpowiedniej konsoli. Strzałkami wybierz grę i naciśnij `Enter`, żeby ją uruchomić. Zostaw kartę w urządzeniu do wyjścia z gry.
 
-W grze strzałki działają jak krzyżak. Na Game Boyu i NES-ie `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. Na PICO-8 klawisz `Z` odpowiada przyciskowi O, a `X` i `Enter` przyciskowi X. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Plik `.sav` pojawi się obok pliku gry.
+W grze strzałki działają jak krzyżak. Na Game Boyu, NES-ie i SNES-ie `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. Na SNES-ie `A` i `S` to Y i X, a `Q` i `W` to L i R. Na PICO-8 klawisz `Z` odpowiada przyciskowi O, a `X` i `Enter` przyciskowi X. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Zapis znajdziesz obok pliku gry. Game Boy i NES używają rozszerzenia `.sav`, a SNES używa `.srm`.
 
 Emulator PICO-8 uruchamia małe gry do 160 KiB, które mieszczą się w jednym pliku. Obsługuje część funkcji Lua z PICO-8. [Lista ograniczeń](../../components/p8/README.md) jest po angielsku.
 
 NES obsługuje też gry NES 2.0 i kartridże MMC3 (mapper 4). Przy grach powyżej 160 KiB emulator doczytuje dane z karty w trakcie rozgrywki.
 
-Podczas emulacji muzyka w tle i sieć są wyłączone. Gry wymagające Game Boy Color nie działają.
+Game Boy rozpoznaje tryb Color po nagłówku gry. Jeśli dwie gry mają tę samą nazwę, sprawdź [jak rozdzielić ich zapisy](../../apps/gameboy/README.md#saving).
+
+SNES to prototyp do kartridży LoROM i HiROM bez dodatkowych układów. Działa bez dźwięku. Gry czekające na odpowiedź procesora dźwięku mogą się zatrzymać.
+
+Podczas emulacji muzyka w tle i sieć są wyłączone.
 
 ## Sklep
 

@@ -4,6 +4,8 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+- [Game Boy](apps/gameboy) now plays Game Boy Color games. Put `.gb` and `.gbc` files in `/gb`.
+- Try [SNES](apps/snes) with the built-in Sky Post or open `.sfc` and `.smc` files from `/snes`. This prototype runs without audio and supports cartridges without extra chips.
 - [Toolkit](apps/toolkit) shows Wi-Fi signal over time and marks interruptions. Check the channel chart, ping your router, look up a server name or wake a computer.
 
 ## 0.1.0-alpha.9 (2026-12-27)

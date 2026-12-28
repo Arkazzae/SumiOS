@@ -12,7 +12,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`files`](files) | What is on the microSD card, and what fills it |
 | [`fishing`](fishing) | Cast, reel in a fish and keep an album |
 | [`flashcards`](flashcards) | A practice deck, custom TSV decks and a review of mistakes |
-| [`gameboy`](gameboy) | Play Flux Flip or open .gb files on a microSD card |
+| [`gameboy`](gameboy) | Play Flux Flip or open .gb and .gbc files on a microSD card |
 | [`level`](level) | A spirit level, on an edge or lying down |
 | [`map`](map) | Download city maps over Wi-Fi to microSD, open maps offline and mark a place |
 | [`metronome`](metronome) | Beats and accents |
@@ -25,6 +25,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`radio`](radio) | Internet radio and background playback |
 | [`reader`](reader) | A bookshelf and a reader for text and EPUB files |
 | [`snake`](snake) | The classic, with a snake that glides |
+| [`snes`](snes) | Play Sky Post or try .sfc and .smc cartridges. Audio is unavailable. |
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
 | [`synth`](synth) | Two octaves on the keyboard, with the names of the chords |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
@@ -34,6 +35,8 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`wikipedia`](wikipedia) | Offline article search in SWK indexes |
 
 For offline installs, `python3 tools/apps/publish.py --image --tag` makes `build/apps/apps.bin` with the starter apps and `build/apps/optional-sd.zip` with the others. Copy selected files from the archive into `/apps` on a FAT32 card. See [file formats and controls](../docs/owner/apps.md).
+
+For local testing, run `python3 tools/apps/build.py` and then `python3 tools/apps/publish.py --image`. This includes unpublished builds in the archive. Use firmware built from the same sources so it recognizes the packages. Game Boy and SNES go in `/apps` on the card. Their cartridges go in `/gb` and `/snes`.
 
 For a device with this build and no card, [USB transfer](../targets/s3/transfer.md) also accepts individual packages up to 64,144 bytes. For example, run `python3 tools/portal_usb/transfer.py PORT app store/pedometer/1.0.0.app` on the transfer screen. Pedometer requires the system step counter introduced with this build.
 

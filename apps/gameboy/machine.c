@@ -3,9 +3,11 @@
 #include "../common/ui.h"
 
 enum { CHUNK = 8192, MAX_MISSES = 8 };
-_Static_assert(sizeof(console_t) == OS_BLOCK_MAX, "the console fits the block");
-_Static_assert(sizeof(((console_t *)0)->bytes) >= 131072 + GB_CLOCK_SAVE + 3 * GB_BANK,
+_Static_assert(sizeof(console_t) + 131072 + GB_CLOCK_SAVE + 3 * GB_BANK <= OS_BLOCK_MAX,
                "two live pages and at least one for the next bank");
+_Static_assert(sizeof(console_t) + sizeof(gb_color_t) + 65536 + GB_CLOCK_SAVE + 3 * GB_BANK <=
+                   OS_BLOCK_MAX,
+               "a 64 KiB Color save fits even in the smallest arena");
 _Static_assert(GB_FRAME_SAMPLES(OS_VOICE_RATE) <= 512, "one speaker call per frame");
 _Static_assert(sizeof flux_rom == 2 * GB_BANK, "the built-in game occupies both ROM slots");
 
@@ -73,6 +75,44 @@ static void scanline(void *user, int y, const uint8_t *shades)
     }
 }
 
+/* Keep red and blue in place, green in the high half, so one multiply blends all
+ * three channels. Mix colours rather than indices: games can change palettes per line. */
+static inline uint32_t mix(uint32_t a, uint32_t b, unsigned weight)
+{
+    return (((a << 4) + (b - a) * weight + 0x01004008u) >> 4) & 0x07e0f81fu;
+}
+
+static void color_scanline(void *user, int y, const uint8_t *indices)
+{
+    machine_t *m = user;
+    gb_color_t *c = m->console->gb.link.host.color;
+    if (c->palette_dirty) {
+        for (int i = 0; i < 64; i++) {
+            unsigned rgb = c->palette[2 * i] | c->palette[2 * i + 1] << 8;
+            unsigned green = (rgb >> 5) & 31;
+            m->palette[i] = ((rgb & 31) << 11) | ((rgb >> 10) & 31) |
+                            ((green * 2 + (green >> 4)) << 21);
+        }
+        m->palette[64] = 0x07e0f81fu;
+        c->palette_dirty = false;
+    }
+    int v = y % 16;
+    int row = y - y / 16 - 1;
+    uint16_t *out = v ? (uint16_t *)((uint8_t *)m->surface->pixels + row * m->surface->stride) +
+                            LCD_X
+                      : NULL;
+    for (int x = 0; x < LCD_W; x += 15, indices += 16) {
+        for (int i = 0; i < 15; i++) {
+            uint32_t pixel = mix(m->palette[indices[i]], m->palette[indices[i + 1]], i + 1);
+            if (v) {
+                uint32_t c565 = mix(m->previous_rgb[x + i], pixel, v);
+                out[x + i] = (uint16_t)(c565 | c565 >> 16);
+            }
+            m->previous_rgb[x + i] = pixel;
+        }
+    }
+}
+
 static void colours(machine_t *m)
 {
     static const unsigned tint[4] = {0xe3f6b6, 0x94c577, 0x477b61, 0x132e32};
@@ -85,15 +125,27 @@ static void colours(machine_t *m)
     }
 }
 
-static const char *load_save(machine_t *m, const char *name)
+static const char *load_save(machine_t *m, const char *name, bool paired)
 {
     if (!m->cart.battery || !m->ram_end)
         return NULL;
-    size_t base = strlen(name) - 3;
+    size_t base = strrchr(name, '.') - name;
     if (base + 4 > OS_NAME_MAX)
         return T(BAD_SAVE);
-    snprintf(m->save, sizeof m->save, "/gb/%.*s.sav", (int)base, name);
     os_entry_t e;
+    /* A pair keeps the old .gb save. Keep using the separate Color save
+     * even if its sibling is later removed from the card. */
+    if (name[base + 3] && base + 8 <= OS_NAME_MAX) {
+        snprintf(m->save, sizeof m->save, "/gb/%.*s.gbc.sav", (int)base, name);
+        if (!paired && !os_look(m->save, &e)) {
+            if (os_error() != OS_NOT_FOUND)
+                return T(BAD_SAVE);
+            *m->save = 0;
+        }
+    } else if (paired)
+        return T(BAD_SAVE);
+    if (!*m->save)
+        snprintf(m->save, sizeof m->save, "/gb/%.*s.sav", (int)base, name);
     if (!os_look(m->save, &e))
         return os_error() == OS_NOT_FOUND ? NULL : T(BAD_SAVE);
     if (e.folder)
@@ -110,13 +162,14 @@ static const char *load_save(machine_t *m, const char *name)
     return m->file ? NULL : T(BAD_SAVE);
 }
 
-const char *machine_open(machine_t *m, const char *name)
+const char *machine_open(machine_t *m, const char *name, bool paired)
 {
     memset(m, 0, sizeof *m);
-    m->console = os_memory(NULL);
-    colours(m);
+    size_t room;
+    m->console = os_memory(&room);
     gb_host_t host = {.user = m, .bank = page, .line = scanline};
     if (!strcmp(name, GB_BUILTIN)) {
+        colours(m);
         /* Both banks stay in the large block. The core never reads flash directly. */
         memcpy(m->console->bytes, flux_rom, sizeof flux_rom);
         gb_error_t result = gb_init(&m->console->gb, &host, sizeof flux_rom, NULL, 0, OS_VOICE_RATE);
@@ -132,18 +185,27 @@ const char *machine_open(machine_t *m, const char *name)
     if (e.size < sizeof header || os_read(m->rom, header, sizeof header) != sizeof header)
         return T(BAD_ROM);
     gb_error_t error = gb_cart(header, e.size, &m->cart);
-    if (error == GB_COLOR_ONLY)
-        return T(COLOR_ONLY);
     if (error || e.size > 512u * GB_BANK)
         return error == GB_BAD_MAPPER ? T(UNSUPPORTED) : T(BAD_ROM);
     m->ram_end = m->cart.ram + (m->cart.clock ? GB_CLOCK_SAVE : 0);
+    size_t extra = m->cart.color ? sizeof(gb_color_t) : 0;
+    if (room < sizeof(console_t) + extra + m->ram_end + 3 * GB_BANK)
+        return T(NO_ROOM);
+    m->pages = (int)((room - sizeof(console_t) - extra - m->ram_end) / GB_BANK);
+    if (m->pages > GB_PAGES)
+        m->pages = GB_PAGES;
+    if (m->cart.color) {
+        host.color = (gb_color_t *)(m->console->bytes + m->ram_end + m->pages * GB_BANK);
+        host.line = color_scanline;
+    } else {
+        colours(m);
+    }
     memset(m->console->bytes, 0, m->ram_end);
-    m->pages = (int)((sizeof m->console->bytes - m->ram_end) / GB_BANK);
     m->slot[0] = m->slot[1] = -1;
     error = gb_init(&m->console->gb, &host, m->size, m->console->bytes, m->cart.ram, OS_VOICE_RATE);
     if (error)
         return error == GB_NO_BANK ? T(READ_FAILED) : T(BAD_ROM);
-    return load_save(m, name);
+    return load_save(m, name, paired);
 }
 
 void machine_sound(machine_t *m, bool on)
