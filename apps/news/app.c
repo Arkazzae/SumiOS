@@ -1,5 +1,6 @@
 /* Cache complete editions so a failed refresh never drops today's articles. */
 #include "../common/list.h"
+#include "../common/vacant.h"
 
 enum { SOURCES, LIST, ARTICLE };
 enum { FEED, TITLE, TIME, CONTENT, COLS };
@@ -8,6 +9,7 @@ typedef struct {
     int screen, total, count, source, selected, scroll, feeds, status;
     bool more, save_failed;
     int64_t refreshed;
+    vacancy_t vacancy;
     char data[18000], *rows[32 * COLS], *names[33];
     int tally[33], items[32];
     uint32_t generation;
@@ -134,6 +136,7 @@ static void finish(news_t *a, int64_t now)
     int count = valid_utf8(a->data, n) ? records(a->data, COLS, 32) : -1;
     a->screen = SOURCES;
     a->status = 0;
+    a->vacancy.known = count >= 0;
     if (count <= 0) {
         load(a);
         if (count < 0)
@@ -246,6 +249,45 @@ static void stories(news_t *a, gfx_surface_t *s)
         y += height + 2;
     }
 }
+/* The front page. When there is no news, its picture and its text are missing. */
+static void newspaper(gfx_surface_t *s, mood_t mood)
+{
+    enum {
+        Sheet = 0xf1ebe4,
+        Under = 0xb9aea3,
+        Print = 0x3a3029,
+        Text = 0xb5aaa0,
+        Hills = 0xc4622a
+    };
+    unsigned print = lit(Print, mood), text = lit(Text, mood);
+    box(s, 168, 66, 66, 90, 4, lit(Under, mood));
+    box(s, 154, 59, 72, 96, 4, lit(Sheet, mood));
+    if (mood == DARK)
+        print = text = 0x4a4a4a;
+    box(s, 161, 65, 58, 8, 1.5, print);
+    fill(s, 161, 77, 58, 1, text);
+    box(s, 161, 82, 58, 5, 1.5, print);
+    box(s, 161, 90, 39, 5, 1.5, print);
+    if (mood != WHOLE) {
+        box(s, 161, 101, 58, 40, 2, text);
+        box(s, 163, 103, 54, 40, 1, lit(Sheet, mood));
+        return;
+    }
+    box(s, 161, 101, 31, 25, 2, Accent);
+    circle(s, 184, 108, 3.5, Sheet);
+    tri(s, 161, 126, 170, 110, 180, 126, Hills);
+    tri(s, 173, 126, 182, 116, 191, 126, Hills);
+    for (int y = 102; y < 127; y += 6)
+        box(s, 197, y, y == 120 ? 14 : 22, 2.5, 1, text);
+    box(s, 161, 131, 58, 2.5, 1, text);
+}
+static void no_news(news_t *a, gfx_surface_t *s, int64_t now)
+{
+    L(12, 23, T(NEWS), Title, WHITE);
+    if (!vacant(s, &a->vacancy, a->status, now, (words_t){T(EMPTY), T(EMPTY_HINT), T(AGAIN)},
+                (words_t){T(NEEDS_SETUP), T(SETUP_HINT), T(AGAIN)}, newspaper))
+        list_places(s, 31, 24, 26, 4);
+}
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     news_t *a = app;
@@ -253,7 +295,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         finish(a, now);
     clear(s, Paper);
     if (!a->total)
-        list_status(s, T(NEWS), a->status);
+        no_news(a, s, now);
     else if (a->screen == SOURCES)
         sources(a, s);
     else if (a->screen == LIST)
@@ -265,10 +307,11 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         int y = headline(s, row[TITLE], 38, Title, WHITE) + 24;
         a->more = paragraph(s, row[CONTENT], y, (130 - y) / 19 + 1, a->scroll, Row, WHITE, false);
     }
-    if (a->total && a->status)
+    bool quiet = unsaid(&a->vacancy.wait, a->status, now);
+    if (a->total && a->status && !quiet)
         toast(s, reason(a->status));
     if (a->save_failed)
         toast(s, T(STORAGE));
-    return a->status == OS_PENDING ? now + 120000 : OS_NEVER;
+    return a->status == OS_PENDING ? look_again(&a->vacancy.wait, now, 120000) : OS_NEVER;
 }
 const os_app_t app_news = {SUMIOS_API, sizeof(news_t), open_app, close_app, key, draw};

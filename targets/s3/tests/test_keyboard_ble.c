@@ -86,6 +86,8 @@ static void screens(void)
     memset(state, 0, sizeof state);
     app_keyboard.open(state, now);
     CHECK(ble.used); /* Bluetooth first */
+    shows("starts"); /* Nothing is asked while a paired computer may still come back. */
+    now += 1200000;
     shows("waits");
     for (s3_ble_says_t what = S3_BLE_SAYS_WIFI; what < S3_BLE_SAYS_UNSAVED; ++what) {
         ble.says = what;
@@ -105,6 +107,7 @@ static void screens(void)
     /* The other way, and back. */
     press('u', OS_CTRL, OS_PRESS);
     CHECK(!ble.used && s3_hid_pending());
+    now += 1200000;
     shows("usb");
     press('u', OS_CTRL, OS_PRESS);
     CHECK(ble.used);

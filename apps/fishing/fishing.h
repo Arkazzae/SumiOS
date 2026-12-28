@@ -158,7 +158,8 @@ typedef struct {
 typedef struct {
     record_t record;
     motion_t motion;
-    bool sensor; /* It answered the last time it was asked. */
+    bool sensor;    /* It answered the last time it was asked, or is still starting. */
+    int64_t waking; /* Until then it may be starting. 0 once it has answered. */
     screen_t screen, back;
     hour_t hour;
     int64_t shown_at; /* When the screen was first seen. */

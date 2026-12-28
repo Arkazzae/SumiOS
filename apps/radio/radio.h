@@ -102,3 +102,6 @@ bool list_feed(list_t *l, const char *data, size_t size);
 void list_end(list_t *l);
 /* A hash of the names and addresses, to know the list again. */
 uint32_t list_hash(const list_t *l);
+/* The dial without stations, on a background that is already there: a radio in the place of the
+ * cover under it, or the list with its end torn off when it cannot be read. */
+void radio_nothing(gfx_surface_t *s, bool unreadable);

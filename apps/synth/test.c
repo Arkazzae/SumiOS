@@ -472,5 +472,13 @@ int main(void)
     stage_language("pl");
     steps_equal_fresh();
     pictures("");
+    stage_language("ru");
+    stage_forget();
+    stage_open(&app_synth);
+    os_play(&(os_track_t){.source = "/a.mp3", .title = "A"}, 1, 0);
+    stage_press('v', 0);
+    CHECK(stage_picture("busy-ru"));
+    os_stop();
+    stage_close();
     TEST_END();
 }

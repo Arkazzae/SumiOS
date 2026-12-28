@@ -8,13 +8,14 @@
   "chapter_of": "Chapter {{at, number}} of {{all, number}}",
   "preparing": "Preparing the book",
   "no_books": "No books yet",
-  "put_books": "Put EPUB or TXT files in the books folder on the card.",
+  "put_books": "Put EPUB or TXT in the books folder",
   "no_card": "No card",
-  "put_card": "Insert a card with a books folder.",
+  "put_card": "Insert a microSD card",
   "card_full": "The card is full",
-  "free_space": "Free some space on the card.",
+  "free_space": "Delete something from it",
   "broken": "This file cannot be read",
   "locked": "Locked by the shop",
-  "no_contents": "This book has no list of chapters.",
+  "no_contents": "No list of chapters",
+  "contents_back": "Esc goes back to the book",
   "incomplete": "Some parts of this book could not be read."
 }

@@ -496,12 +496,20 @@ static void test_problems(void)
     stage_file(RADIO_FILE, "");
     stage_open(&radio);
     CHECK(stage_picture("empty"));
+    stage_close();
+    stage_language("pl");
+    stage_open(&radio);
+    CHECK(stage_picture("empty-pl"));
 
     fresh("pl");
     os_make_folder("/radio");
     os_make_folder(RADIO_FILE);
     stage_open(&radio);
     CHECK(stage_picture("unreadable-pl"));
+    stage_close();
+    stage_language("ru");
+    stage_open(&radio);
+    CHECK(stage_picture("unreadable-ru"));
     stage_close();
     os_remove(RADIO_FILE);
 

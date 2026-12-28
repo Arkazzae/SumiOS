@@ -6,6 +6,7 @@ typedef struct {
     char data[6144], reply[6144], *rows[28 * 4];
     int count, selected, action, op, scroll;
     bool more;
+    vacancy_t vacancy; /* Of the containers. */
 } docker_t;
 static char *entry(docker_t *a, int i)
 {
@@ -56,6 +57,7 @@ static void finish(docker_t *a)
         return;
     }
     a->count = count;
+    a->vacancy.known = true;
     if (a->selected >= count)
         a->selected = 0;
     memcpy(a->data, a->reply, n + 1);
@@ -64,6 +66,7 @@ static void finish(docker_t *a)
 static void open_host(docker_t *a)
 {
     a->count = a->selected = 0;
+    a->vacancy = (vacancy_t){0};
     request(a, LIST);
 }
 static void open_app(void *app, int64_t now)
@@ -128,22 +131,46 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         a->scroll--;
     return true;
 }
+/* A freight container, or its place. */
+static void container(gfx_surface_t *s, int x, int y, unsigned c, unsigned ribs, bool there)
+{
+    enum { Wide = 56, High = 33 };
+    if (!there) {
+        faint(s, x, y, Wide, High, 3, WHITE, 22);
+        return;
+    }
+    box(s, x, y, Wide, High, 3, c);
+    for (int i = 0; i < 6; i++)
+        box(s, x + 6 + 8 * i, y + 6, 4, High - 12, 1, ribs);
+}
+/* A stack of them. When it did not work, some are missing. */
+static void stack(gfx_surface_t *s, mood_t mood)
+{
+    enum { Green = 0x3f8f70, Violet = 0x7f63bd };
+    unsigned green = lit(GREEN, mood), violet = lit(PURPLE, mood);
+    container(s, 150, 101, green, lit(Green, mood), true);
+    container(s, 208, 101, violet, lit(Violet, mood), true);
+    container(s, 171, 66, violet, lit(Violet, mood), mood == WHOLE);
+    container(s, 229, 66, green, lit(Green, mood), mood == WHOLE);
+}
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     docker_t *a = app;
     hosts_t *h = &a->h;
     if (h->screen == HOSTS)
-        hosts_view(h, s, "Docker");
+        hosts_view(h, s, now, "Docker", stack);
     if (only_host(h))
         open_host(a);
     if (h->screen != HOSTS) {
         if (h->status == OS_PENDING)
             finish(a);
+        bool quiet = unsaid(&a->vacancy.wait, h->status, now);
         clear(s, BG);
         if (h->screen == HOME) {
             L(12, 23, hostname_of(h), Title, WHITE);
-            if (!a->count && !h->status)
-                C(120, 76, T(EMPTY), Row, MUTED);
+            const words_t none = {T(EMPTY), T(EMPTY_HINT), T(AGAIN)};
+            if (!a->count && !vacant(s, &a->vacancy, h->status, now, none, none, stack))
+                host_places(s);
             int start = first_row(a->selected, a->count, 4);
             for (int i = start; i < start + 4 && i < a->count; i++) {
                 char **row = a->rows + i * 4;
@@ -156,8 +183,11 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             }
         } else if (h->screen == LOGS) {
             L(12, 18, entry(a, 1), SmallB, GREEN);
-            a->more =
-                paragraph(s, *a->reply ? a->reply : T(EMPTY), 39, 5, a->scroll, Mono, WHITE, false);
+            a->more = paragraph(s, a->reply, 39, 5, a->scroll, Mono, WHITE, false);
+            if (!*a->reply) {
+                stack(s, WHOLE);
+                say(s, (words_t){T(NO_LOGS), T(NO_LOGS_HINT), NULL});
+            }
         } else if (h->screen == CONFIRM) {
             L(12, 25, action_name(a, a->action), Title, 0xffb98a);
             L(12, 56, entry(a, 1), Medium, WHITE);
@@ -169,9 +199,10 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                 host_line(s, i, action_name(a, i), "", MUTED, i == a->action);
             L(12, 126, entry(a, 3), Caption, MUTED);
         }
-        if (h->status)
+        if (h->status && !quiet && (a->count || h->screen != HOME))
             toast(s, reason(h->status));
     }
-    return h->status == OS_PENDING ? now + 120000 : OS_NEVER;
+    const vacancy_t *v = h->screen == HOSTS ? &h->vacancy : &a->vacancy;
+    return h->status == OS_PENDING ? look_again(&v->wait, now, 120000) : OS_NEVER;
 }
 const os_app_t app_docker = {SUMIOS_API, sizeof(docker_t), open_app, close_app, key, draw};

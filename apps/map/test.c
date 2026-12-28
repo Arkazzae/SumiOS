@@ -437,8 +437,50 @@ static void detail_levels(void)
     stage_close();
 }
 
+static void nothing(void)
+{
+    stage_card_in(false);
+    stage_language("ru");
+    stage_open(&app_map);
+    CHECK(stage_picture("no-card-ru"));
+    stage_press('d', 0);
+    CHECK(stage_picture("needs-card-ru"));
+    stage_close();
+    stage_card_in(true);
+    stage_open(&app_map);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
+    stage_language("en");
+    stage_open(&app_map);
+    CHECK(stage_picture("empty"));
+    stage_close();
+}
+
+static void searching(void)
+{
+    /* The key stays named until the search takes long enough for a word. */
+    stage_language("pl");
+    stage_services(true);
+    stage_agrees(true);
+    stage_open(&app_map);
+    stage_press('d', 0);
+    stage_type("Atlantyda\n");
+    CHECK(stage_picture("search"));
+    stage_wait(500);
+    CHECK(stage_picture("searching"));
+    stage_http_text(200, "application/json", "{}");
+    stage_wait(100);
+    CHECK(stage_picture("not-found"));
+    stage_services(false);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_type("\n");
+    CHECK(stage_picture("no-wifi"));
+    stage_close();
+}
+
 int main(void)
 {
+    nothing();
     for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++) {
             uint8_t *p = bmp + 54 + (H - 1 - y) * ROW + x * 3;
@@ -474,5 +516,6 @@ int main(void)
     wifi_maps();
     whole_city();
     detail_levels();
+    searching();
     TEST_END();
 }

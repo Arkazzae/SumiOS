@@ -1,9 +1,12 @@
 {
   "language": "Polski",
   "refresh": "R odśwież",
-  "error": "Błąd odczytu pliku",
-  "nocard": "Włóż kartę microSD",
-  "empty": "Brak plików",
+  "error": "Błąd odczytu",
+  "repair": "Oddziel strony kart tabulatorem",
+  "nocard": "Brak karty",
+  "insert": "Włóż kartę microSD",
+  "empty": "Twoje talie",
+  "put": "Wgraj pliki .tsv do flashcards",
   "more": "Pierwsze 32 pliki",
   "title": "Fiszki",
   "example": "Stolice",
@@ -16,5 +19,6 @@
   "again": "Enter powtarza",
   "correct": "Dobrze",
   "wrong": "Sprawdź odpowiedź",
-  "retry": "Enter powtarza błędy"
+  "retry": "Enter powtarza błędy",
+  "reading": "Odczyt karty"
 }

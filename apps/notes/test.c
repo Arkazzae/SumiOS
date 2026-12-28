@@ -481,8 +481,59 @@ static void russian(void)
     stage_language("en");
 }
 
+/* Files held open here use up what the card allows, so nothing more opens on it. */
+static void hold_card(bool hold)
+{
+    static os_file_t *held[4];
+    for (int i = 0; i < 4; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "/held%d", i);
+        if (hold) {
+            stage_file(name, "x");
+            held[i] = os_open(name, OS_READ);
+        } else {
+            os_close(held[i]);
+            os_remove(name);
+        }
+    }
+}
+
+/* The list with nothing in it, for each reason there is. */
+static void nothing_there(void)
+{
+    os_make_folder("/notes");
+    static const char *const languages[] = {"pl", "ru"};
+    char name[24];
+    for (int i = 0; i < 2; i++) {
+        stage_language(languages[i]);
+        stage_forget();
+        stage_open(&app_notes);
+        snprintf(name, sizeof name, "empty-%s", languages[i]);
+        CHECK(stage_picture(name));
+        stage_close();
+        hold_card(true);
+        stage_open(&app_notes);
+        snprintf(name, sizeof name, "unreadable-%s", languages[i]);
+        CHECK(stage_picture(name));
+        hold_card(false);
+        stage_wait(2100);
+        snprintf(name, sizeof name, "empty-%s", languages[i]);
+        CHECK(stage_picture(name));
+        stage_close();
+        stage_card_in(false);
+        stage_open(&app_notes);
+        snprintf(name, sizeof name, "no-card-%s", languages[i]);
+        CHECK(stage_picture(name));
+        stage_close();
+        stage_card_in(true);
+    }
+    stage_language("en");
+    stage_forget();
+}
+
 int main(void)
 {
+    nothing_there();
     everyday();
     new_notes();
     moving();

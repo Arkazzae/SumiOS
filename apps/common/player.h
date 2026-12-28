@@ -2,7 +2,7 @@
 #pragma once
 #include "art.h"
 #include "backdrop.h"
-#include "ui.h"
+#include "scene.h"
 
 enum { LIBRARY, SONGS, PLAYER, SOURCES, INFO, LYRICS };
 typedef struct {
@@ -103,6 +103,37 @@ static inline void library(player_t *m, gfx_surface_t *s)
     cover_at(m, s, 82, 12, 76, 11, -1);
     C(120, 108, m->title, Medium, WHITE);
     C(120, 125, m->artist, Small, 0xffdcdc);
+}
+/* The library before it has an album: a sleeve in the place of the first cover, its record halfway
+ * out, or `card` in its place. */
+static inline void bare_library(gfx_surface_t *s, const backdrop_t *mesh, unsigned accent,
+                                unsigned soft, bool card, const char *title, const char *hint)
+{
+    enum { Vinyl = 0x17121a, Groove = 0x3a3140 };
+    backdrop(s, mesh, 64, 0, 135);
+    faint(s, 19, 23, 54, 54, 8, WHITE, 20);
+    faint(s, 167, 23, 54, 54, 8, WHITE, 20);
+    faint(s, -26, 30, 40, 40, 6, WHITE, 12);
+    faint(s, 226, 30, 40, 40, 6, WHITE, 12);
+    if (card) {
+        faint(s, 82, 12, 76, 76, 11, WHITE, 36);
+        sd_card(s, 101, 24, 52, WHITE, accent);
+    } else {
+        circle(s, 160, 50, 35, Vinyl);
+        for (int r = 18; r <= 30; r += 4)
+            ring(s, 160, 50, r, 1, Groove);
+        circle(s, 160, 50, 12, soft);
+        circle(s, 160, 50, 2, Vinyl);
+        box(s, 82, 12, 76, 76, 11, accent);
+        /* Two notes joined by their beam. */
+        line(s, 112, 38, 112, 62, 3.5, WHITE);
+        line(s, 132, 33, 132, 57, 3.5, WHITE);
+        line(s, 112, 38, 132, 33, 7, WHITE);
+        circle(s, 107.5, 62, 6, WHITE);
+        circle(s, 127.5, 57, 6, WHITE);
+    }
+    C(120, 108, title, Medium, WHITE);
+    C(120, 125, hint, Small, soft);
 }
 static inline void duration_text(char *out, unsigned seconds, bool negative)
 {

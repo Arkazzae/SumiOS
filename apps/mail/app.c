@@ -1,5 +1,6 @@
 /* Inbox and one local draft. Only an explicit confirmation can submit it. */
 #include "../common/list.h"
+#include "../common/vacant.h"
 #include <math.h>
 
 enum { Blue = 0x86c5ff, Purple = 0x834abe };
@@ -15,6 +16,7 @@ typedef struct {
     int count, selected, screen, operation, status, scroll, field, back;
     bool more, sending;
     const char *note;
+    vacancy_t vacancy;
     char list[6144], body[6144], *fields[24 * COLUMNS];
 } mail_t;
 _Static_assert(sizeof(draft_t) <= 1024, "one draft slot");
@@ -95,6 +97,7 @@ static void finish(mail_t *a)
         memcpy(a->list, a->body, (size_t)n + 1);
         split(a->list, a->fields, count, COLUMNS);
         a->count = count;
+        a->vacancy.known = true;
         if (a->selected >= count)
             a->selected = 0;
         if (present(&a->draft))
@@ -247,10 +250,49 @@ static void star(gfx_surface_t *s, int x, int y)
     }
     gfx_polygon(s, p, 10, ink(0xe99d00));
 }
-static void inbox(mail_t *a, gfx_surface_t *s)
+/* An envelope with a letter coming out. When nothing can come, it is closed. */
+static void envelope(gfx_surface_t *s, mood_t mood)
+{
+    enum { Left = 152, Right = 236, Middle = 194, Shade = 0x55307d, Edge = 0xa06ed8 };
+    unsigned paper = lit(Purple, mood), edge = lit(Edge, mood);
+    if (mood == WHOLE) {
+        tri(s, Left + 1, 94, Middle, 59, Right - 1, 94, Shade);
+        box(s, Left, 91, Right - Left, 60, 5, Shade);
+        box(s, 163, 70, 62, 60, 4, WHITE);
+        box(s, 171, 79, 27, 5, 2, Purple);
+        box(s, 171, 89, 46, 3, 1.5, 0xc4c4c4);
+        box(s, 171, 96, 38, 3, 1.5, 0xc4c4c4);
+        const gfx_point_t front[] = {{FX(Left), FX(97)},
+                                     {FX(Middle), FX(123)},
+                                     {FX(Right), FX(97)},
+                                     {FX(Right), FX(149)},
+                                     {FX(Left), FX(149)}};
+        gfx_polygon(s, front, 5, ink(paper));
+        line(s, Left + 1, 97, Middle, 123, 2, edge);
+        line(s, Middle, 123, Right - 1, 97, 2, edge);
+        return;
+    }
+    box(s, Left, 73, Right - Left, 70, 8, paper);
+    line(s, Left + 4, 134, 182, 106, 2, lit(Shade, mood));
+    line(s, Right - 4, 134, 206, 106, 2, lit(Shade, mood));
+    line(s, Left + 4, 77, Middle, 113, 3, edge);
+    line(s, Middle, 113, Right - 4, 77, 3, edge);
+}
+static void no_mail(mail_t *a, gfx_surface_t *s, int64_t now)
+{
+    words_t empty = {T(EMPTY), T(COMPOSE), T(AGAIN)};
+    if (a->note)
+        empty.hint = a->note;
+    if (!vacant(s, &a->vacancy, a->status, now, empty,
+                (words_t){T(NEEDS_SETUP), T(SETUP_HINT), T(AGAIN)}, envelope))
+        list_places(s, 4, 40, 44, 3);
+    else
+        L(12, 23, T(MAIL), Title, WHITE);
+}
+static void inbox(mail_t *a, gfx_surface_t *s, int64_t now)
 {
     if (!a->count) {
-        list_status(s, T(MAIL), a->status);
+        no_mail(a, s, now);
         return;
     }
     int start = first_row(a->selected, a->count, 3);
@@ -315,7 +357,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         finish(a);
     clear(s, Paper);
     if (a->screen == INBOX)
-        inbox(a, s);
+        inbox(a, s, now);
     else if (a->screen == READ)
         read_mail(a, s);
     else if (a->screen == WRITE)
@@ -325,10 +367,13 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         C(120, 61, a->screen == SEND ? T(CONFIRM) : T(DISCARD), Medium, WHITE);
         C(120, 86, T(CANCEL), Small, Dim);
     }
-    if (a->note)
+    bool quiet = unsaid(&a->vacancy.wait, a->status, now);
+    if (a->screen == INBOX && !a->count)
+        ; /* The screen says it. */
+    else if (a->note)
         toast(s, a->note);
-    else if (a->status && (a->count || a->screen != INBOX))
+    else if (a->status && !quiet)
         toast(s, reason(a->status));
-    return a->status == OS_PENDING ? now + 120000 : OS_NEVER;
+    return a->status == OS_PENDING ? look_again(&a->vacancy.wait, now, 120000) : OS_NEVER;
 }
 const os_app_t app_mail = {SUMIOS_API, sizeof(mail_t), open_app, close_app, key, draw};

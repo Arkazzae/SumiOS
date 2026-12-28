@@ -1,5 +1,5 @@
 #pragma once
-#include "service.h"
+#include "vacant.h"
 enum {
     HOSTS,
     HOME,
@@ -13,6 +13,7 @@ enum {
 typedef struct {
     int screen, total, host, status;
     bool listed, only; /* The first list had one host, which opens by itself. */
+    vacancy_t vacancy;
     char data[1024], *profiles[16];
 } hosts_t;
 static inline const char *hostname_of(hosts_t *h)
@@ -32,7 +33,14 @@ static inline void host_line(gfx_surface_t *s, int i, const char *name, const ch
     int w = label(s, 222, y + 17, value, CaptionB, on ? 0x383c46 : colour, GFX_RIGHT, 86);
     fit(15, y + 17, name, on ? RowB : Row, on ? BG : WHITE, 199 - w);
 }
-static inline void hosts_view(hosts_t *h, gfx_surface_t *s, const char *app)
+/* The places of the rows of host_line before there is a list. */
+static inline void host_places(gfx_surface_t *s)
+{
+    for (int i = 0; i < 4; i++)
+        faint(s, 8, 32 + i * 25, 224, 24, 8, WHITE, 16);
+}
+static inline void hosts_view(hosts_t *h, gfx_surface_t *s, int64_t now, const char *app,
+                              scene_t *scene)
 {
     if (h->status == OS_PENDING) {
         int n = answer(h->data, sizeof h->data);
@@ -47,22 +55,23 @@ static inline void hosts_view(hosts_t *h, gfx_surface_t *s, const char *app)
                 h->host = 0;
             h->only = !h->listed && h->total == 1;
             h->listed = true;
+            h->vacancy.known = count >= 0;
         }
     }
     clear(s, BG);
-    if (!h->total)
-        message(s, BG, WHITE, h->status ? reason(h->status) : T(EMPTY),
-                h->status == OS_PENDING ? "" : T(AGAIN));
-    else {
-        L(12, 24, app, Title, WHITE);
-        R(228, 24, T(HOSTS), Caption, PURPLE);
-        int start = first_row(h->host, h->total, 4);
-        for (int i = start; i < h->total && i < start + 4; i++)
-            host_line(s, i - start, h->profiles[2 * i], h->profiles[2 * i + 1], MUTED,
-                      h->host == i);
-        if (h->status)
-            toast(s, reason(h->status));
+    L(12, 24, app, Title, WHITE);
+    R(228, 24, T(HOSTS), Caption, PURPLE);
+    if (!h->total) {
+        const words_t none = {T(NEEDS_SETUP), T(SETUP_HINT), T(AGAIN)};
+        if (!vacant(s, &h->vacancy, h->status, now, none, none, scene))
+            host_places(s);
+        return;
     }
+    int start = first_row(h->host, h->total, 4);
+    for (int i = start; i < h->total && i < start + 4; i++)
+        host_line(s, i - start, h->profiles[2 * i], h->profiles[2 * i + 1], MUTED, h->host == i);
+    if (!unsaid(&h->vacancy.wait, h->status, now) && h->status)
+        toast(s, reason(h->status));
 }
 /* After hosts_view: true once, for the only host. */
 static inline bool only_host(hosts_t *h)

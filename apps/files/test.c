@@ -371,6 +371,14 @@ static void crowds(void)
     stage_forget();
     stage_open(&app_files);
     stage_type("crowd");
+    /* Reading is said only when it takes long. */
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(300);
+    CHECK(stage_picture("reading-soon"));
+    stage_wait(150);
+    CHECK(stage_picture("reading"));
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(100);
     unsigned drawn = stage_drawn();
     clock_t start = clock();
     stage_press(OS_KEY_ENTER, 0);
@@ -1648,8 +1656,81 @@ static void editor_large(void)
     }
 }
 
+/* Files held open here use up what the card allows, so nothing more opens on it. */
+static void hold_card(bool hold)
+{
+    static os_file_t *held[4];
+    for (int i = 0; i < 4; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "/held%d", i);
+        if (hold) {
+            stage_file(name, "x");
+            held[i] = os_open(name, OS_READ);
+        } else {
+            os_close(held[i]);
+            os_remove(name);
+        }
+    }
+}
+
+/* A list with nothing in it, for each reason there is. */
+static void nothing_there(void)
+{
+    static const char *const languages[] = {"pl", "ru"};
+    char name[32];
+    for (int i = 0; i < 2; i++) {
+        const char *l = languages[i];
+        stage_language(l);
+        stage_forget();
+        stage_open(&app_files);
+        snprintf(name, sizeof name, "empty-card-%s", l);
+        CHECK(stage_picture(name));
+        os_make_folder("/Empty");
+        stage_close();
+        stage_open(&app_files);
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(100);
+        snprintf(name, sizeof name, "empty-folder-%s", l);
+        CHECK(stage_picture(name));
+        /* The key it names does what it says. */
+        stage_press(OS_KEY_TAB, 0);
+        snprintf(name, sizeof name, "empty-folder-menu-%s", l);
+        CHECK(stage_picture(name));
+        stage_press(OS_KEY_ESC, 0);
+        stage_press(OS_KEY_ESC, 0);
+        hold_card(true);
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(100);
+        snprintf(name, sizeof name, "unreadable-%s", l);
+        CHECK(stage_picture(name));
+        hold_card(false);
+        stage_press(OS_KEY_ESC, 0);
+        stage_close();
+        os_remove("/Empty");
+        hold_card(true);
+        stage_forget();
+        stage_open(&app_files);
+        snprintf(name, sizeof name, "unreadable-card-%s", l);
+        CHECK(stage_picture(name));
+        hold_card(false);
+        stage_close();
+        stage_card_in(false);
+        stage_open(&app_files);
+        snprintf(name, sizeof name, "no-card-%s", l);
+        CHECK(stage_picture(name));
+        stage_press(OS_KEY_LEFT, 0);
+        snprintf(name, sizeof name, "no-space-%s", l);
+        CHECK(stage_picture(name));
+        stage_close();
+        stage_card_in(true);
+    }
+    stage_language("en");
+    stage_forget();
+}
+
 int main(void)
 {
+    nothing_there();
     deletion_labels();
     browsing();
     reading();

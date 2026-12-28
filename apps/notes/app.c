@@ -8,6 +8,7 @@
 
 #include "sumios.h"
 #include "../common/russian.h"
+#include "scene.h"
 #include "text.h"
 
 static const text_t months[] = {
@@ -1473,11 +1474,9 @@ static void draw_list(notes_t *n, gfx_surface_t *s)
         l->shown[3] = head;
     }
     if (l->state == READY && !l->count && n->full) {
-        text(s, 12, 57, say(TEXT_START), OS_FONT_15, GFX_LEFT, black);
+        notes_scene(s, NOTES_NONE);
     } else if (l->state == UNREADABLE && n->full) {
-        text(s, 12, 57,
-             l->error == OS_NO_CARD ? say(TEXT_NO_CARD) : say(TEXT_UNREADABLE),
-             OS_FONT_15, GFX_LEFT, black);
+        notes_scene(s, l->error == OS_NO_CARD ? NOTES_NO_CARD : NOTES_UNREADABLE);
     } else if (l->state == READY) {
         for (int row = 0; row < 3; row++) {
             int i = l->first + row;

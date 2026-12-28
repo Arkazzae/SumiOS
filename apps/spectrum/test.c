@@ -503,6 +503,18 @@ static void test_microphone(void)
     stage_press(OS_KEY_ENTER, 0);
     CHECK(same_when_fresh());
     finish();
+    static const char *const languages[] = {"pl", "ru"};
+    for (int i = 0; i < 2; i++) {
+        char name[16];
+        stage_id("level");
+        stage_language(languages[i]);
+        start(VIEW_BARS, 0);
+        snprintf(name, sizeof name, "refused-%s", languages[i]);
+        CHECK(stage_picture(name));
+        finish();
+    }
+    stage_language("en");
+    stage_id(NULL);
 }
 
 int main(void)
