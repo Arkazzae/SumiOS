@@ -31,11 +31,15 @@
   "loading": "Czekam na odpowiedź…",
   "needs_setup": "Usługa niedostępna",
   "offline": "Brak połączenia Wi-Fi",
+  "offline_hint": "Sprawdź sieć w Ustawieniach",
   "denied": "Brak dostępu",
   "link_fail": "Błąd zapytania",
   "limit": "Sprawdź dane",
   "busy": "Połączenie zajęte",
+  "busy_hint": "Spróbuj za chwilę",
   "changed": "Połączenie zmienione",
   "dns_error": "Brak odpowiedzi IPv4",
-  "dns_denied": "DNS niedostępny"
+  "dns_hint": "Sprawdź nazwę hosta",
+  "dns_denied": "DNS niedostępny",
+  "dns_denied_hint": "Zaktualizuj SumiOS"
 }
