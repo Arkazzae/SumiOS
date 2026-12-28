@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The command line for the SumiOS web portal: pair with a device, move files and, in developer
-mode, send it a new system and read its log, all over the home network.
+mode, send it a new system and read its log, all over the USB cable.
 
-    sumi pair 192.168.1.20
+    sumi pair 192.168.77.1
     sumi ls /notes
     sumi put photo.png /drawings/
     sumi push system.bin --log
