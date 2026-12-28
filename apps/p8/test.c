@@ -195,6 +195,44 @@ static void leave(void)
     stage_wait(250);
 }
 
+/* Before the first game is on the card. A long folder gets no word for the first moment, and the
+ * places stay as they are while the app looks at the card again. */
+static void nothing(void)
+{
+    stage_card_in(false);
+    stage_language("ru");
+    stage_open(&app_p8);
+    CHECK(stage_picture("no-card-ru"));
+    stage_close();
+    stage_card_in(true);
+    stage_open(&app_p8);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
+    stage_language("en");
+    char path[40];
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/p8/note-%d.txt", i);
+        stage_file(path, "");
+    }
+    stage_open(&app_p8);
+    CHECK(stage_picture("starting"));
+    stage_wait(350);
+    CHECK(stage_picture("starting"));
+    stage_wait(100);
+    CHECK(stage_picture("reading"));
+    stage_wait(300);
+    CHECK(stage_picture("empty-en"));
+    for (int i = 0; i < 60; i++) {
+        stage_wait(50);
+        CHECK(stage_picture("empty-en"));
+    }
+    stage_close();
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/p8/note-%d.txt", i);
+        CHECK(os_remove(path));
+    }
+}
+
 static void builtin(void)
 {
     stage_card_in(false);
@@ -319,8 +357,10 @@ static void long_reads(void)
     stage_wait(500);
     CHECK(stage_is_open() && stage_voice() == OS_VOICE_OFF);
     press(OS_KEY_ENTER);
+    CHECK(stage_picture("loading"));
     stage_card_in(false);
     stage_wait(500);
+    CHECK(stage_picture("unread"));
     CHECK(stage_is_open() && stage_voice() == OS_VOICE_OFF);
     stage_card_in(true);
     press(OS_KEY_ESC);
@@ -344,6 +384,7 @@ int main(void)
     cartridge();
     pngs();
     limits();
+    nothing();
     builtin();
     files();
     long_reads();
