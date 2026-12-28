@@ -1,7 +1,6 @@
-// The browser has the internet and Cardputer has not. This window reads the public catalogue, downloads
-// the package that the owner chose and sends it over the cable. Cardputer decides what it takes: the
-// version, size and SHA-256 of an offer come from its trusted package list. Without the catalogue
-// the window still lists its apps, removes them and adds one from a file on the card.
+// This window reads the public catalogue, downloads the package that the owner chose and sends it over
+// the cable. Cardputer decides what it takes: the version, size and SHA-256 of an offer come from its
+// list. Without the catalogue the window lists its apps, removes them and adds one from the card.
 import { get, q, request } from './api.js'
 import { devStore, download, packageURL, revision, signedList, storeRoot } from './store-package.js'
 import { deviceApps, deviceIcon, unpack } from './device-app.js'
@@ -24,7 +23,7 @@ const failure = {
 }
 const reason = s => t(s.state === 'failed' ? failure[s.why] ?? 'shopFailed' : 'shopChanged')
 
-// The published index currently has English summaries only. Unknown or revised copy stays verbatim.
+// The index has English summaries only. An unknown one stays as it is.
 
 export function offers(index, api, services = 65535) {
   if (index?.format !== 1 || !Array.isArray(index.apps)) throw Error('catalogue')
@@ -38,9 +37,8 @@ export function offers(index, api, services = 65535) {
     const v = versions.find(runs) ?? versions[0]
     const name = a.names?.[language()] || a.name
     if (!v || typeof name !== 'string' || !name) continue
-    // An app without an author is official, so one with a broken author is not offered, as on Cardputer.
-    const { author = '' } = a
-    if ('author' in a && (typeof author !== 'string' || !author || new TextEncoder().encode(author).length > 31)) continue
+    const { author = '' } = a // Official without one.
+    if ('author' in a && (typeof author !== 'string' || !author || new Blob([author]).size > 31)) continue
     seen.add(a.id)
     const key = 'shopSummary_' + a.id
     const translated = EN[key] === a.summary ? t(key) : null
@@ -72,7 +70,7 @@ async function catalogue(sha) {
   return r.json()
 }
 
-// An app that only the device knows. Its package does not say who made it, so neither does the page.
+// An app that only the device knows, without its author.
 function own(a) {
   const key = 'shopSummary_' + a.id, summary = EN[key] ? t(key) : ''
   return { ...a, summary, path: unpack([a.icon || '']), keys: fold([a.name, a.id, summary].join(' ')) }
