@@ -279,7 +279,7 @@ export function createPortal(options = {}) {
   // desktop asks for the list, then those in /apps on the card, as the device looks for them: only
   // an installed app's, and never under an id of the Portal's own, as portal_extension_card_id.
   const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
-    'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
+    'radio', 'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
   const installedIds = () => new Set([...packages.keys(), ...(initialApp ? [initialApp] : [])])
   const builtin = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json'), 'utf8'))
   let carried = new Map()
@@ -969,6 +969,7 @@ export function seed(card, language) {
   file('/notes/Gift ideas.txt', 'A good tea set, warm socks\nA scarf for Ola\n', 60 * 24 * 5)
   file(`/drawings/${TEXTS[language].drawingN.replace('{n}', 1)}.bmp`, seedDrawing(), 90)
   mkdirSync(join(card, 'music'), { recursive: true })
+  file('/radio/stations.m3u', readFileSync(join(root, 'apps/radio/stations.m3u')), 60 * 24 * 3)
   file('/system/readme.txt', 'Kept by the system. The portal lists it but does not write here.\n', 60 * 24 * 30)
 }
 
