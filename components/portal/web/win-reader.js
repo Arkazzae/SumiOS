@@ -1,7 +1,7 @@
 // Reader: the shelf of /books. Titles, covers and progress come from what the app keeps on the card.
 // A small EPUB the app has not opened yet is looked into here.
 import { bytes, cleanName, fileUrl, list, put, request } from './api.js'
-import { appItems, files, makeAsk, makeFolder, moreButton } from './app-parts.js'
+import { files, makeAsk, makeFolder, moreButton, showFiles } from './app-parts.js'
 import { bookFolder, bookId, COVER_H, COVER_W, coverColour, coverPixels, isBook, isEpub, parseInfo, parseShelf, readEpub,
   SHELF_MAX, TEXT_MAX, titleOf } from './book-files.js'
 import { cardChanged, localNow, onCardChange } from './device.js'
@@ -34,7 +34,7 @@ export function makeReader(body, { menu, openApp }) {
   } })
   const add = hint(h('button', { type: 'button', class: 'btn white', 'aria-label': t('bookAdd'), onClick: () => picker.click() },
     icon('M3 8h10M8 3v10'), h('span', { text: t('bookAdd') })), 'bookAdd', 'reader')
-  const more = moreButton(t('bookMore'), e => menu(e, [...appItems('reader', FOLDER, say, openApp), null,
+  const more = moreButton(t('bookMore'), e => menu(e, [showFiles(FOLDER, openApp), null,
     { text: t('prefsReload'), key: 'prefsReload', scope: 'reader', run: load }]))
   const shelf = h('div', { class: 'book-shelf' })
   const panel = h('aside', { class: 'book-panel', hidden: true })

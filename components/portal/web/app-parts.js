@@ -1,7 +1,6 @@
 // What the windows of single apps share: the folder of an app, the question before a deletion and
-// the items of the menu.
+// the menu.
 import { list, request, q } from './api.js'
-import { runOnDevice } from './device-app.js'
 import { h, icon } from './dom.js'
 import { t } from './i18n.js'
 
@@ -49,8 +48,4 @@ export function makeAsk() {
 export const moreButton = (label, open) => h('button', { type: 'button', class: 'ib', 'aria-label': label, title: label,
   'aria-haspopup': 'menu', onClick: open }, icon('M3 8h.1M8 8h.1M13 8h.1', { size: 18, stroke: 2.5 }))
 
-// Menu items every app window has.
-export const appItems = (id, folder, say, openApp) => [
-  { text: t('shopRun'), run: () => runOnDevice(id, say, openApp) },
-  { text: t('menuShowFiles'), run: () => openApp('files', folder) },
-]
+export const showFiles = (folder, openApp) => ({ text: t('menuShowFiles'), run: () => openApp('files', folder) })

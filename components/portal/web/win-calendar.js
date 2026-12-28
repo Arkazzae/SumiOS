@@ -1,7 +1,7 @@
 // Calendar: the events of /calendar, by the rules of apps/calendar. New ones and changes go to
 // calendar.ics. Other .ics files there are shown and never written, as on the device.
 import { bytes, put, q, request } from './api.js'
-import { appItems, files, makeAsk, makeFolder, moreButton } from './app-parts.js'
+import { files, makeAsk, makeFolder, moreButton, showFiles } from './app-parts.js'
 import { addEvent, byteLength, changeEvent, changes, DAY, dayOf, FILES_MAX, fromDay, locks, occurrences, parseCalendar,
   refind, removeEvent, TITLE_BYTES, toBinary, toBytes, toDay, touches, weekday } from './calendar-ics.js'
 import { cardChanged, device, localNow, onCardChange } from './device.js'
@@ -43,7 +43,7 @@ export function makeCalendar(body, { menu, openApp }) {
   }
   const add = hint(h('button', { type: 'button', class: 'btn white', 'aria-label': t('calNew'), onClick: () => fresh() },
     icon('M3 8h10M8 3v10'), h('span', { text: t('calNew') })), 'calNew', 'calendar')
-  const more = moreButton(t('calMore'), e => menu(e, [...appItems('calendar', FOLDER, say, openApp), null,
+  const more = moreButton(t('calMore'), e => menu(e, [showFiles(FOLDER, openApp), null,
     { text: t('prefsReload'), key: 'prefsReload', scope: 'calendar', run: load }]))
   const grid = h('div', { class: 'cal-grid', role: 'grid' })
   const panel = h('div', { class: 'cal-side' })

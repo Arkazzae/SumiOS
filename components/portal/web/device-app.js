@@ -3,7 +3,6 @@ import { get, request } from './api.js'
 import { refresh } from './device.js'
 import { h, icon } from './dom.js'
 import { extensions } from './extensions.js'
-import { t } from './i18n.js'
 
 // Packed GFX paths contain only absolute moves, lines and quadratic curves.
 export function unpack(parts) {
@@ -53,17 +52,4 @@ export async function deviceApps() {
 export async function launchDeviceApp(id) {
   await request('POST', '/api/apps', { body: id })
   refresh()
-}
-
-// From the menu of an app's own window. `say` shows why it did not open.
-export async function runOnDevice(id, say, openApp) {
-  say(t('launcherOpening', { name: t(id) }))
-  try {
-    await launchDeviceApp(id)
-    say('')
-    openApp('screen', 'resume')
-  } catch (e) {
-    say(t(e.word === 'portal' ? 'launcherPortal' : e.word === 'conflict' ? 'launcherAbsent'
-      : e.status === 503 ? 'launcherBusy' : 'e_offline'), true)
-  }
 }

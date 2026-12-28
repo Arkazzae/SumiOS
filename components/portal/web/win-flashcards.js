@@ -1,6 +1,6 @@
 // Flashcards: the decks of /flashcards. A deck is a sheet of questions and answers to type or paste.
 import { bytes, cleanName, fileUrl, freeName, put, q, request } from './api.js'
-import { appItems, files, makeAsk, makeFolder, moreButton } from './app-parts.js'
+import { files, makeAsk, makeFolder, moreButton, showFiles } from './app-parts.js'
 import { CARDS_MAX, checkDeck, FILES_MAX, isEmpty, isHalf, newCard, oneLine, parseDeck, parseRows, SIZE_MAX, writeDeck } from './cards-tsv.js'
 import { cardChanged, localNow, onCardChange } from './device.js'
 import { download, h, icon, PATHS } from './dom.js'
@@ -53,7 +53,7 @@ export function makeFlashcards(body, { menu, openApp }, first) {
         (cleanName(title.value) || t('cardsUntitled')) + '.tsv') },
     ],
     ...deck.name ? [{ text: t('menuDelete'), run: () => remove(deck.name) }] : [], null,
-    ...appItems('flashcards', FOLDER, say, openApp),
+    showFiles(FOLDER, openApp),
     { text: t('prefsReload'), key: 'prefsReload', scope: 'flashcards', run: reload },
   ]))
   const saveButton = hint(h('button', { type: 'button', class: 'btn white', text: t('save'), onClick: () => save() }), 'save', 'flashcards')
