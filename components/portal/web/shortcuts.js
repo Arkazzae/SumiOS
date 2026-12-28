@@ -32,6 +32,9 @@ const defaults = {
     paintLine: 'L', paintRect: 'R', paintEllipse: 'O', paintHand: 'H', paintSolid: 'F', paintSwap: 'X',
     keySmaller: '[', keyLarger: ']', paintGrid: 'D', paintOut: '-', paintIn: '= Shift+=', paintFit: '0',
   },
+  calendar: { calNew: 'Mod+Enter', save: 'Mod+S', calToday: 'Alt+T', calPrev: 'PageUp', calNext: 'PageDown', prefsReload: 'Alt+R' },
+  flashcards: { cardsNew: 'Mod+Enter', save: 'Mod+S', saveCopy: 'Mod+Shift+S', cardsDelete: 'Mod+Shift+Backspace', prefsReload: 'Alt+R' },
+  reader: { bookSearch: 'Mod+F', bookAdd: 'Alt+U', prefsReload: 'Alt+R' },
   radio: {
     radioAdd: 'Mod+Enter', save: 'Mod+S', undo: 'Mod+Z', radioUp: 'Alt+ArrowUp', radioDown: 'Alt+ArrowDown',
     ...listKeys, menuDelete: 'Delete', prefsReload: 'Alt+R',

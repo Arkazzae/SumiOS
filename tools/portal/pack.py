@@ -29,12 +29,13 @@ WEB = os.path.join(ROOT, "components", "portal", "web")
 TEXT = os.path.join(ROOT, "components", "portal", "text")
 OUT = os.path.join(ROOT, "build", "portal", "portal_web.c")
 BUDGET = 192 * 1024  # What the desktop starts with, in one language.
-LATER_BUDGET = 64 * 1024  # Parts the page fetches with import() when a window opens, all together.
+LATER_BUDGET = 128 * 1024  # What the page fetches with import() when a window opens, all windows together.
 LEVEL = 9
 CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
 # Ids the Portal's own windows use, and the words /api/service takes in the
 # place of an id. A carried window never takes one. As RESERVED in web/ext-bridge.js.
 CORE = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
+        "calendar", "flashcards", "reader",
         "radio", "music", "recorder", "poll", "cancel"}
 EXTENSIONS_BUDGET = 64 * 1024  # The windows the firmware carries, all together.
 

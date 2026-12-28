@@ -25,6 +25,7 @@ import { encode as encodeBmp, W as BW, H as BH } from '../../components/portal/w
 import { LANGUAGES, TEXTS } from '../../components/portal/text/load.mjs'
 import { SERVICES } from '../../components/portal/text/services.mjs'
 import { encodeGroup, SimScreen, TestPicture, W, H, GROUP } from './screen.mjs'
+import { sampleApps } from './sample-apps.mjs'
 import { acceptSocket } from './ws.mjs'
 import { EXTENSION_HEADERS, TYPES as EXTENSION_TYPES, parseExtension } from './extension.mjs'
 import { execFileSync } from 'node:child_process'
@@ -308,6 +309,7 @@ export function createPortal(options = {}) {
   // desktop asks for the list, then those in /apps on the card, as the device looks for them: only
   // an installed app's, and never under an id of the Portal's own, as portal_extension_card_id.
   const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
+    'calendar', 'flashcards', 'reader',
     'radio', 'music', 'recorder', 'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
   const installedIds = () => new Set([...packages.keys(), ...(initialApp ? [initialApp] : [])])
   const builtin = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json'), 'utf8'))
@@ -1022,6 +1024,7 @@ export function seed(card, language, notes = language) {
   file(`/drawings/${TEXTS[language].drawingN.replace('{n}', 1)}.bmp`, seedDrawing(), 90)
   file('/radio/stations.m3u', readFileSync(join(root, 'apps/radio/stations.m3u')), 60 * 24 * 3)
   seedSounds(file)
+  sampleApps(file, language)
   file('/system/readme.txt', 'Kept by the system. The portal lists it but does not write here.\n', 60 * 24 * 30)
 }
 
