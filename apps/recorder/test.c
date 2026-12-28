@@ -6,10 +6,64 @@ static void press(unsigned code)
 {
     stage_press(code, 0);
 }
+static void shows(const char *what, const char *language)
+{
+    char name[32];
+    snprintf(name, sizeof name, "%s-%s", what, language);
+    CHECK(stage_picture(name));
+}
+static void troubles(const char *l)
+{
+    stage_card_in(false);
+    stage_open(&app_recorder);
+    shows("no-card", l);
+    press(OS_KEY_ENTER);
+    CHECK(!stage_voice());
+    stage_card_in(true);
+    press('r');
+    press(OS_KEY_DOWN);
+    stage_id("level"); /* Has no right to the sound. */
+    press(OS_KEY_ENTER);
+    shows("busy", l);
+    stage_id(NULL);
+    stage_card_space(0);
+    press(OS_KEY_UP);
+    press(OS_KEY_ENTER);
+    shows("full", l);
+    stage_card_space(1u << 20);
+    stage_close();
+    /* Something with the name of the next recording. */
+    os_make_folder("/recordings/S0003.wav");
+    stage_open(&app_recorder);
+    press(OS_KEY_ENTER);
+    shows("card-error", l);
+    stage_close();
+    os_remove("/recordings/S0003.wav");
+    stage_bytes("/recordings/S9999.wav", l, 1);
+    stage_open(&app_recorder);
+    press(OS_KEY_ENTER);
+    shows("limit", l);
+    stage_close();
+    char zeros[64] = {0};
+    stage_bytes("/recordings/S9999.wav", zeros, sizeof zeros);
+    stage_open(&app_recorder);
+    press(OS_KEY_DOWN);
+    press(OS_KEY_ENTER);
+    shows("damaged", l);
+    press('r');
+    CHECK(stage_is_open());
+    stage_close();
+    os_remove("/recordings/S9999.wav");
+}
 int main(void)
 {
+    stage_language("ru");
+    stage_open(&app_recorder);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
     stage_language("pl");
     stage_open(&app_recorder);
+    CHECK(stage_picture("empty-pl"));
     press(OS_KEY_ENTER);
     CHECK(stage_voice() == OS_MICROPHONE);
     int16_t pcm[512];
@@ -43,10 +97,10 @@ int main(void)
     stage_close();
     CHECK(stage_file_bytes("/recordings/S0002.wav", &size) && size == 1068);
     CHECK(stage_voice() == 0);
-    stage_card_in(false);
-    stage_open(&app_recorder);
-    press(OS_KEY_ENTER);
-    CHECK(!stage_voice());
-    stage_close();
+    static const char *const languages[] = {"pl", "ru"};
+    for (int i = 0; i < 2; i++) {
+        stage_language(languages[i]);
+        troubles(languages[i]);
+    }
     TEST_END();
 }
