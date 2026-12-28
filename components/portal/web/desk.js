@@ -6,6 +6,7 @@ import { device, localNow, refresh, startStatus, stopStatus } from './device.js'
 import { dockGestures } from './dock.js'
 import { batteryIcon, h, icon, PATHS, wifiIcon } from './dom.js'
 import { clock, longDate, t } from './i18n.js'
+import { later } from './later.js'
 import { makeLauncher } from './launcher.js'
 import { makeMenu } from './menu.js'
 import { handleShortcut, hint, makeShortcuts } from './shortcuts.js'
@@ -25,6 +26,9 @@ const CORE = [
   { id: 'files', make: makeFiles, w: 960, h: 524, minW: 340, minH: 310 },
   { id: 'notes', make: makeNotes, w: 900, h: 530, minW: 360, minH: 320 },
   { id: 'paint', make: makePaint, w: 1040, h: 580, minW: 460, minH: 410 },
+  { id: 'radio', make: later(async () => (await import('./win-radio.js')).makeRadio, 'win-radio'), w: 860, h: 540, minW: 340, minH: 380 },
+  { id: 'music', make: later(async () => (await import('./win-music.js')).makeMusic, 'win-music', 'sounds'), w: 900, h: 560, minW: 340, minH: 380 },
+  { id: 'recorder', make: later(async () => (await import('./win-recorder.js')).makeRecorder, 'win-recorder', 'sounds'), w: 700, h: 560, minW: 340, minH: 360 },
   { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
   { id: 'settings', make: makeSettings, w: 860, h: 540, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
@@ -537,6 +541,8 @@ export function showDesk(root, loggedOut) {
     files: ['newFolder', 'upload', 'keyFind', 'prefsReload'],
     notes: ['newNote', 'save', 'saveCopy', 'noteSearch'],
     paint: ['newDrawing', 'saveDevice', 'saveCopy', 'undo', 'redo'],
+    radio: ['radioAdd', 'save', 'undo', 'radioUp', 'radioDown'],
+    music: ['musicNew', 'upload', 'prefsReload'], recorder: ['prefsReload'],
     settings: ['prefsSearch'], store: ['shopSearch', 'shopRefresh'],
     screen: ['screenPause', 'screenPad', 'shot'],
   }

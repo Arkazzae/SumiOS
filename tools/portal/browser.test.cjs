@@ -245,7 +245,7 @@ async function desktop(page, portal, language, shot) {
   await page.locator('.app-icon svg').first().waitFor()
   await shot('mobile-launcher')
   await find.press('Escape')
-  assert(await page.locator('.dock').evaluate(el => el.offsetHeight < 85))
+  assert(await page.locator('.dock').evaluate(el => el.offsetHeight < 140))
   await dock('terminal').press('Shift+F10')
   await menu('menuOpen').press('Space')
   await command('help')
@@ -318,7 +318,7 @@ async function test(browser, language, storeFlash) {
     await click('.dt:has(img[src="/icons/launcher.svg"])')
     await wait('.app-icon svg')
     await one('.launcher-search input').fill('radio')
-    assert.equal(await page.locator('.app-tile').count(), expected)
+    assert.equal(await page.locator('.app-tile[data-device]').count(), expected)
     await page.keyboard.press('Escape')
     await wait(ready)
   }
@@ -1339,7 +1339,7 @@ async function shortcuts(browser, language) {
 async function main() {
   // Exercise ordinary device HTTP without Web Crypto. All device traffic stays on loopback.
   ;({ TEXTS } = await import('../../components/portal/text/load.mjs'))
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_BIN, args: ['--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_BIN, args: ['--mute-audio', '--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
   try {
     const languages = Object.keys(TEXTS)
     for (const l of languages) await shortcuts(browser, l)

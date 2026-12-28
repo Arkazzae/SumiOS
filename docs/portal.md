@@ -149,7 +149,7 @@ Open the printed address, type the printed code and choose **Applications → We
 
 ## In the browser
 
-The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store** and **Settings**. Live screen and opening an app on the device are not available.
+The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store**, **Settings** and windows of single apps. Live screen and opening an app on the device are not available.
 
 Open **Widgets** from the top bar or by right-clicking the desktop. Choose which of the clock, latest note and latest drawing to display. The browser remembers these choices for this address.
 
@@ -157,6 +157,12 @@ Open **Widgets** from the top bar or by right-clicking the desktop. Choose which
 - **Notes**: the text files in `/notes`, the same ones the Notes app opens.
 - **Paint**: drawings in `/drawings`, 240 × 135 in the device's 16 colours, saved in the same format as the Paint app.
 - **Terminal** runs the SumiOS shell against the same card as Files. It has read-only access. Click the path in the toolbar to open that folder in Files. Type `help` for commands, Tab for completion or Ctrl+C to cancel. **History** puts a previous command back at the prompt for editing. Reading a file transfers it to the browser, even for `head` and `tail`. Closing the window clears command history.
+
+The windows of single apps open from **Applications → Web desktop**. They work on the files of the app of the same name:
+
+- **Radio** edits the stations of `/radio/stations.m3u`: add, rename, delete, and drag them into the order of the dial (**Alt+Up**, **Alt+Down**). It keeps the lines of other programs as they are and marks the stations past the limit of the Radio app. It does not play them.
+- **Music** shows the albums in `/music` with their sleeves, and titles, artists and lengths read from the start of each MP3. You can create an album, drop MP3 files on it, delete, download and listen in the browser. The Cardputer sends a file only from its start, so you cannot skip within a track. Tracks past the limits of the Music app are dimmed.
+- **Recorder** groups the recordings in `/recordings` by day, with the numbers the Recorder app gives them and their lengths. You can listen, download and delete. Recording itself happens on the Cardputer.
 
 Right-click the desktop, a widget, a dock icon, a window title bar, a note in the list or an item in Files for actions. In Files, right-click a folder and choose **Open in Terminal** to start there. Shift+F10 opens the menu for a focused item. Use the arrow keys to navigate, Enter to select or Esc to dismiss.
 
@@ -280,6 +286,6 @@ Run `make test-portal` to check the texts and to compare what the firmware and t
 
 ### Testing against the mock
 
-Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node tools/portal/accounts.test.cjs` for the accounts of apps, Docker's files and the Wi-Fi networks in Settings, in every language and at 1280, 390 and 360 px; `BROWSER=webkit` uses WebKit. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_radio.mjs tools/portal/test_sounds.mjs` for the station list, the tags and the recordings, and `node tools/portal/sound.test.cjs [radio|music|recorder]` with Playwright for their windows. Run `node tools/portal/accounts.test.cjs` for the accounts of apps, Docker's files and the Wi-Fi networks in Settings, in every language and at 1280, 390 and 360 px; `BROWSER=webkit` uses WebKit. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
 
 By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and Snake package download. Uploads still go only to the loopback mock.

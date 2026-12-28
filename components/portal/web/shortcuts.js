@@ -32,6 +32,12 @@ const defaults = {
     paintLine: 'L', paintRect: 'R', paintEllipse: 'O', paintHand: 'H', paintSolid: 'F', paintSwap: 'X',
     keySmaller: '[', keyLarger: ']', paintGrid: 'D', paintOut: '-', paintIn: '= Shift+=', paintFit: '0',
   },
+  radio: {
+    radioAdd: 'Mod+Enter', save: 'Mod+S', undo: 'Mod+Z', radioUp: 'Alt+ArrowUp', radioDown: 'Alt+ArrowDown',
+    ...listKeys, menuDelete: 'Delete', prefsReload: 'Alt+R',
+  },
+  music: { musicNew: 'Mod+Enter', upload: 'Alt+U', ...listKeys, menuDelete: 'Delete', prefsReload: 'Alt+R' },
+  recorder: { ...listKeys, menuDelete: 'Delete', prefsReload: 'Alt+R' },
   store: { shopSearch: 'Mod+F', shopRefresh: 'Alt+R', ...listKeys, keyPrev: 'PageUp', keyNext: 'PageDown' },
   settings: { save: 'Mod+S', prefsSearch: 'Mod+F' },
   terminal: {

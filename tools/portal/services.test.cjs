@@ -487,7 +487,7 @@ async function test(browser, language, mobile) {
   }
 }
 async function main() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, headless: true, args: ['--mute-audio'] })
   try {
     await test(browser, 'pl', false)
     await test(browser, 'en', true)
