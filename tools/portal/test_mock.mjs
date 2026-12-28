@@ -373,6 +373,28 @@ describe('files', () => {
     assert.equal((await call('GET', '/api/file?path=/none.txt', { token })).json.error, 'missing')
   })
 
+  test('sends a part of a file as the device does', async () => {
+    await put('/notes/range.txt', '0123456789')
+    const part = (path, headers) => call('GET', `/api/file?path=${path}`, { token, headers })
+    for (const [range, from, to] of [['bytes=0-1', 0, 1], ['bytes=0-', 0, 9], ['Bytes=3-3 ', 3, 3], ['bytes=8-20', 8, 9],
+      ['bytes=-4', 6, 9], ['bytes=-40', 0, 9], ['bytes=9-99999999999999999999', 9, 9]]) {
+      const r = await part('/notes/range.txt', { Range: range })
+      assert.deepEqual([r.status, r.raw.toString(), r.headers['content-range'], r.headers['accept-ranges'], r.headers['content-length']],
+        [206, '0123456789'.slice(from, to + 1), `bytes ${from}-${to}/10`, 'bytes', String(to - from + 1)], range)
+    }
+    for (const range of ['bytes=10-', 'bytes=-0', 'bytes=99999999999-']) {
+      const r = await part('/notes/range.txt', { Range: range })
+      assert.deepEqual([r.status, r.json, r.headers['content-range']], [416, { error: 'bad_request' }, 'bytes */10'], range)
+    }
+    for (const range of ['bytes=5-4', 'bytes=1-2,4-5', 'bytes=-', 'bytes=', 'items=0-1', '0-1', 'bytes=1-2x', 'bytes=--1']) {
+      const r = await part('/notes/range.txt', { Range: range })
+      assert.deepEqual([r.status, r.raw.length, r.headers['accept-ranges']], [200, 10, undefined], range)
+    }
+    assert.equal((await part('/notes/range.txt', { Range: 'bytes=0-1', 'If-Range': '"a"' })).status, 200)
+    await put('/notes/none.txt', '')
+    assert.equal((await part('/notes/none.txt', { Range: 'bytes=0-' })).headers['content-range'], 'bytes */0')
+  })
+
   test('a write with since meets a newer file with 409 and writes nothing', async () => {
     const first = await put('/notes/since.txt', 'one')
     const path = join(card, 'notes/since.txt')

@@ -75,7 +75,16 @@ function send(res, status, body, headers = {}) {
 }
 const api = (res, status, body, headers = {}) =>
   send(res, status, body, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers })
-const fail = (res, status, word, extra = {}) => api(res, status, { error: word, ...extra })
+const fail = (res, status, word, extra = {}, headers = {}) => api(res, status, { error: word, ...extra }, headers)
+
+// The one range the device answers: bytes=a-b, bytes=a- or bytes=-n. Null for anything else, which is
+// then ignored, and { none } when the file has no byte of it.
+export function byteRange(header, size) {
+  const [, a, b] = /^bytes=(\d*)-(\d*)[ \t]*$/i.exec(header) ?? []
+  if (a === undefined || a + b === '' || (a && b && +b < +a)) return null
+  const from = a ? +a : Math.max(0, size - b), to = a && b ? Math.min(+b, size - 1) : size - 1
+  return from >= size ? { none: true } : { from, to }
+}
 
 // The query as URLSearchParams reads it, + as a space. A parameter given twice makes it null.
 function query(url) {
@@ -464,7 +473,12 @@ export function createPortal(options = {}) {
     const headers = { 'Content-Type': FILE_TYPES[extension(name)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }
     if (q.get('download') === '1')
       headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`
-    send(res, 200, data, headers)
+    const range = req.headers['if-range'] === undefined && byteRange(req.headers.range ?? '', data.length)
+    if (!range) return send(res, 200, data, headers)
+    if (range.none) return fail(res, 416, 'bad_request', {}, { 'Content-Range': `bytes */${data.length}` })
+    const { from, to } = range
+    send(res, 206, data.subarray(from, to + 1),
+      { ...headers, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${to}/${data.length}` })
   }
 
   // Refuses a write before its body is read; the body is then thrown away.

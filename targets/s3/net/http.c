@@ -616,20 +616,94 @@ static const char *type_of(const char *path)
     return "application/octet-stream";
 }
 
+/* bytes=a-b, bytes=a- or bytes=-n. Any other range is ignored, as RFC 9110
+ * allows, and so are several: the answer is then the whole file. A number
+ * over 32 bits is past the end of every file. */
+static bool range_number(const char **s, uint32_t *out)
+{
+    const char *p = *s;
+    uint32_t x = 0;
+    for (; *p >= '0' && *p <= '9'; ++p) {
+        unsigned digit = *p - '0';
+        x = x > (UINT32_MAX - digit) / 10 ? UINT32_MAX : x * 10 + digit;
+    }
+    bool some = p != *s;
+    *s = p;
+    *out = x;
+    return some;
+}
+
+static void read_range(http_t *h, const char *s)
+{
+    if (strncasecmp(s, "bytes=", 6))
+        return;
+    s += 6;
+    bool first = range_number(&s, &h->since);
+    if (*s++ != '-')
+        return;
+    bool last = range_number(&s, &h->place);
+    s += strspn(s, " \t");
+    if (*s || !(first || last) || (first && last && h->place < h->since))
+        return;
+    h->ranged = true;
+    h->tail = !first;
+    if (!last)
+        h->place = UINT32_MAX;
+}
+
+/* The range within the file. False when none of it is there. */
+static bool fit_range(http_t *h, uint32_t size)
+{
+    if (h->tail) {
+        if (!h->place)
+            return false;
+        h->since = h->place < size ? size - h->place : 0;
+        h->place = UINT32_MAX;
+    }
+    if (h->since >= size)
+        return false;
+    if (h->place >= size)
+        h->place = size - 1;
+    return true;
+}
+
+enum { ATTACHMENT = 3 * OS_NAME_MAX + 64 };
+
+/* attachment; filename*=UTF-8''... as RFC 6266 has it, or nothing. */
+static unsigned attachment(const http_t *h, char more[ATTACHMENT])
+{
+    more[0] = 0;
+    if (!h->dated)
+        return 0;
+    int n = snprintf(more, ATTACHMENT, "Content-Disposition: attachment; filename*=UTF-8''");
+    for (const char *p = strrchr(h->path, '/') + 1; *p; ++p) {
+        bool plain = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
+                     strchr("-._~", *p);
+        n += snprintf(more + n, ATTACHMENT - n, plain ? "%c" : "%%%02X", (uint8_t)*p);
+    }
+    return n + snprintf(more + n, ATTACHMENT - n, "\r\n");
+}
+
+/* The answer from the first byte of the range on, once the card is there. */
+static void seek(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    char more[ATTACHMENT + sizeof "Accept-Ranges: bytes\r\nContent-Range: bytes -/\r\n" + 30];
+    int there = file_reach(h->file, h->since);
+    if (there < 0)
+        return storage_error(net, h, buffer);
+    if (!there)
+        return;
+    unsigned n = attachment(h, more);
+    snprintf(more + n, sizeof more - n, "Accept-Ranges: bytes\r\nContent-Range: bytes %u-%u/%u\r\n",
+             (unsigned)h->since, (unsigned)h->place, (unsigned)h->left);
+    h->left = h->place - h->since + 1;
+    reply(h, buffer, 0, (answer_t){.status = "206 Partial Content", .type = type_of(h->path), .more = more});
+}
+
 static void get(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
-    /* attachment; filename*=UTF-8''... as RFC 6266 has it. */
-    char more[3 * OS_NAME_MAX + 64];
-    int n = h->dated ? snprintf(more, sizeof more, "Content-Disposition: attachment; filename*=UTF-8''") : 0;
-    if (n) {
-        for (const char *p = strrchr(h->path, '/') + 1; *p; ++p) {
-            bool plain = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
-                         strchr("-._~", *p);
-            n += snprintf(more + n, sizeof more - n, plain ? "%c" : "%%%02X", (uint8_t)*p);
-        }
-        n += snprintf(more + n, sizeof more - n, "\r\n");
-    }
-    more[n] = 0;
+    char more[ATTACHMENT];
+    attachment(h, more);
     os_entry_t e;
     if (!os_look(h->path, &e))
         return storage_error(net, h, buffer);
@@ -642,6 +716,16 @@ static void get(s3_net_t *net, http_t *h, uint8_t *buffer)
         return storage_error(net, h, buffer);
     }
     h->left = e.size;
+    if (h->ranged && fit_range(h, e.size)) {
+        h->state = HTTP_SEEK;
+        return;
+    }
+    if (h->ranged) {
+        let_go(net, h);
+        snprintf(more, sizeof more, "Content-Range: bytes */%u\r\n", (unsigned)e.size);
+        return json(h, buffer, "416 Range Not Satisfiable",
+                    portal_json_error(buffer + HEAD, SMALL, "bad_request"), more);
+    }
     reply(h, buffer, 0, (answer_t){.status = OK, .type = type_of(h->path), .more = more});
 }
 
@@ -934,11 +1018,11 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
     portal_method_t verb = portal_method(method);
     portal_route_t r = portal_route(verb, target, strlen(target));
     char *host = NULL, *origin = NULL, *auth = NULL, *cookie = NULL, *length = NULL, *match = NULL,
-         *agent = NULL, *coding = NULL;
+         *agent = NULL, *coding = NULL, *range = NULL, *condition = NULL;
     const struct { const char *name; char **value; } known[] = {
         {"Host", &host}, {"Origin", &origin}, {"Authorization", &auth}, {"Cookie", &cookie},
         {"Content-Length", &length}, {"If-None-Match", &match}, {"User-Agent", &agent},
-        {"Transfer-Encoding", &coding},
+        {"Transfer-Encoding", &coding}, {"Range", &range}, {"If-Range", &condition},
     };
     for (;;) {
         char *key = line(&cursor);
@@ -1110,6 +1194,8 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
         if (!number(&r, "download", &download, &given))
             return invalid(net, h, buffer);
         h->dated = download == 1; /* As a download, with its name. */
+        if (range && !condition) /* No answer has a tag that a condition could name. */
+            read_range(h, range);
         return start(net, h, buffer);
     }
     case PORTAL_FILE_PUT:
@@ -1238,6 +1324,7 @@ unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size
     case HTTP_WAIT: took = 0; start(net, h, buffer); break;
     case HTTP_BODY: if (size) took = body(net, h, data, size, buffer); break;
     case HTTP_LIST: list(net, h, buffer); break;
+    case HTTP_SEEK: seek(net, h, buffer); break;
     case HTTP_SHOP: shopped(net, h, buffer, shop_step(net->room, h->file)); break;
     case HTTP_REPLY: return took;
     }

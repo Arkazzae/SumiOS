@@ -80,7 +80,11 @@ static void read_volume(bool wide)
     CHECK_EQ(os_read(file, bytes, 16), 16);
     CHECK(!memcmp(bytes, "aaaaaaaa\nDrugi f", 16));
     CHECK(os_seek(file, UINT32_MAX) && !os_read(file, bytes, 1) && os_error() == OS_OK);
-    CHECK(os_seek(file, 0));
+    CHECK_EQ(file_reach(file, 513), 1);
+    CHECK_EQ(os_read(file, bytes, 1), 1);
+    CHECK_EQ(bytes[0], 'r');
+    CHECK_EQ(file_reach(file, UINT32_MAX), 1);
+    CHECK_EQ(file_reach(file, 0), 1);
     CHECK_EQ(os_read(file, bytes, sizeof bytes), 529);
     CHECK(os_close(file));
     os_folder_close(root);
@@ -115,6 +119,7 @@ static void failure(void)
     model.disconnected = false;
     CHECK(os_look(path, &e));
     CHECK(!os_seek(file, 0) && os_error() == OS_NO_CARD);
+    CHECK(file_reach(file, 512) == -1 && os_error() == OS_NO_CARD);
     CHECK(!os_folder_next(folder, &e) && os_error() == OS_NO_CARD);
     CHECK(!os_close(file) && os_error() == OS_NO_CARD);
     os_folder_close(folder);
@@ -128,6 +133,7 @@ static void failure(void)
         CHECK(file);
         CHECK_EQ(os_read(file, bytes, sizeof bytes), 512);
         CHECK_EQ(os_error(), OS_FAILED);
+        CHECK(file_reach(file, 511) == 1 && file_reach(file, 512) == -1 && os_error() == OS_FAILED);
         s3_files_release();
     }
     files_fixture(true);

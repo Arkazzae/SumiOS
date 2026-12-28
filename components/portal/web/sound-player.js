@@ -15,7 +15,7 @@ export function makePlayer(changed, step) {
   const title = h('strong'), detail = h('small'), time = h('span', { class: 'sound-time' })
   const button = h('button', { type: 'button', class: 'btn white', onClick: () => toggle() })
   const jump = (key, d, by) => h('button', { type: 'button', class: 'ib', 'aria-label': t(key), title: t(key), onClick: () => step(by) }, icon(d))
-  // The Cardputer sends a file from its start, so the place can only be chosen where a browser has it all.
+  // Until the browser knows that it may ask for a part of the file, there is no place to choose.
   const place = h('input', { type: 'range', min: 0, step: 1, 'aria-label': t('soundPlace'), onInput: () => { audio.currentTime = place.value } })
   const bar = h('div', { class: 'sound-bar', role: 'group', 'aria-label': t('soundPlayer'), hidden: true },
     step && jump('soundPrev', 'M12.5 3v10l-7-5zM3.5 3v10', -1), button, step && jump('soundNext', 'M3.5 3v10l7-5zM12.5 3v10', 1),

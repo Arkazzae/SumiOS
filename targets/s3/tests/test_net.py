@@ -1008,6 +1008,76 @@ class Files(unittest.TestCase):
         self.put("/large.bin", data[::-1])
         self.assertEqual(self.get("/large.bin"), data[::-1])
 
+    def part(self, path, wanted, *headers, status=206, **query):
+        """A request with a Range and what it brings: the bytes and where they lie."""
+        target = "/api/file?" + urllib.parse.urlencode({"path": path, **query})
+        answer = self.w.request(target, headers=self.auth + "".join(h + "\r\n" for h in (f"Range: {wanted}", *headers)))
+        self.assertEqual(answer.status, status, (wanted, answer.data[:80]))
+        return answer
+
+    def test_ranges(self):
+        data = b"".join(hashlib.sha256(struct.pack("<I", i)).digest() for i in range(3000))
+        size = len(data)
+        self.put("/song.mp3", data)
+        for wanted, a, b in (("bytes=0-1", 0, 1), ("bytes=0-0", 0, 0), ("bytes=0-", 0, size - 1), ("bytes=511-512", 511, 512),
+                             ("bytes=70001-", 70001, size - 1), (f"bytes={size - 1}-", size - 1, size - 1),
+                             ("bytes=5000-9000", 5000, 9000), (f"bytes=5-{size}", 5, size - 1), ("Bytes=6-7 ", 6, 7),
+                             ("bytes=9-99999999999999999999", 9, size - 1), ("bytes=-1", size - 1, size - 1),
+                             ("bytes=-700", size - 700, size - 1), (f"bytes=-{size}", 0, size - 1),
+                             ("bytes=-99999999999", 0, size - 1)):
+            answer = self.part("/song.mp3", wanted)
+            self.assertEqual(answer.data, data[a:b + 1], wanted)
+            self.assertEqual([answer.getheader(k) for k in ("Content-Range", "Accept-Ranges", "Content-Length", "Content-Type")],
+                             [f"bytes {a}-{b}/{size}", "bytes", str(b - a + 1), "audio/mpeg"], wanted)
+        # None of it is there.
+        self.put("/empty.txt", b"")
+        for path, wanted, all_of in (("/song.mp3", f"bytes={size}-", size), ("/song.mp3", "bytes=99999999999-", size),
+                                     ("/song.mp3", "bytes=-0", size), ("/empty.txt", "bytes=0-", 0), ("/empty.txt", "bytes=-5", 0)):
+            answer = self.part(path, wanted, status=416)
+            self.assertEqual((answer.getheader("Content-Range"), json.loads(answer.data)),
+                             (f"bytes */{all_of}", {"error": "bad_request"}))
+        # What it does not understand is no range, and without one nothing says that there are any.
+        for wanted in ("bytes=5-4", "bytes=1-2,4-5", "bytes=-", "bytes=", "bytes=a-b", "items=0-1", "bytes 0-1", "0-1",
+                       "bytes=1-2x", "bytes=1 -2", "bytes=--1", ""):
+            answer = self.part("/song.mp3", wanted, status=200)
+            self.assertEqual((answer.data, answer.getheader("Content-Range")), (data, None), wanted)
+        answer = self.part("/song.mp3", "bytes=0-1", 'If-Range: "a"', status=200)
+        self.assertEqual((answer.data, answer.getheader("Accept-Ranges")), (data, None))
+        self.part("/song.mp3", "bytes=0-1", "Range: bytes=2-3", status=400)
+        answer = self.part("/song.mp3", "bytes=3-", download=1)
+        self.assertEqual((answer.data, answer.getheader("Content-Disposition")),
+                         (data[3:], "attachment; filename*=UTF-8''song.mp3"))
+        self.part("/nothing.mp3", "bytes=0-", status=404)
+        self.part("/DOCS", "bytes=0-", status=400)
+        # A range is for a file and nothing else.
+        self.assertEqual(self.w.request("/api/status", headers=self.auth + "Range: bytes=0-1\r\n").status, 200)
+        self.assertEqual(self.w.request("/", headers="Range: bytes=0-1\r\n").status, 200)
+
+    def test_range_of_a_long_file(self):
+        """The clusters before it are looked up in steps, and net_bridge has a bound for each. The file closes
+        when the browser leaves, as it does to move within a track."""
+        data = b"".join(hashlib.sha256(struct.pack("<I", i)).digest() for i in range(30000))
+        self.put("/long.wav", data)
+        for at in (len(data) - 5, 200000, 700000):
+            self.assertEqual(self.part("/long.wav", f"bytes={at}-{at + 3999}").data, data[at:at + 4000])
+        for i in range(6):
+            s = Stream(self.w).ask("/api/file?path=/long.wav", headers=self.auth + f"Range: bytes={i * 100000}-\r\n")
+            s.abort()
+        both = [Stream(self.w).ask("/api/file?path=/long.wav", headers=self.auth + f"Range: bytes={at}-\r\n")
+                for at in (900000, 100000, 500000)]
+        together(both)
+        self.assertEqual([s.response().data for s in both], [data[at:] for at in (900000, 100000, 500000)])
+        self.call("DELETE", "file", path="/long.wav")
+
+    def test_range_without_the_card(self):
+        self.put("/song.mp3", bytes(300000))
+        s = Stream(self.w).ask("/api/file?path=/song.mp3", headers=self.auth + "Range: bytes=250000-\r\n")
+        self.w.command(4)
+        self.assertEqual(json.loads(self.part("/song.mp3", "bytes=1-2", status=503).data), {"error": "card"})
+        self.w.command(4)
+        self.assertEqual(self.part("/song.mp3", "bytes=299999-").data, b"\0")
+        s.abort()
+
     def test_pace(self):
         """Bytes do not wait for the next millisecond, which is 64 KB/s, and nobody waits for the others."""
         data = bytes(range(256)) * 600

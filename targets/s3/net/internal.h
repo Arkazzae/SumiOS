@@ -36,15 +36,17 @@ typedef struct {
     const uint8_t *from; /* What follows the buffer when it is no file. */
     uint32_t left;       /* Bytes of it. */
     uint32_t used, expected;
-    uint32_t since;      /* A time, or where a piece of a package begins. */
-    uint32_t place;      /* In a folder or in the list of apps, or the Store's token. */
+    uint32_t since;      /* A time, where a piece of a package begins, or the first byte of a range. */
+    uint32_t place;      /* In a folder or in the list of apps, the Store's token, or a range's last byte. */
     uint32_t began, until; /* The carrier cuts the connection then. */
     uint16_t ready;        /* Bytes of the answer in the buffer. */
     int8_t session;
     uint8_t handler;
     bool dated; /* An upload may only replace what is not newer than since. */
-    bool posted; /* Settings to change, not only to read, or a file for the Store. */
-    enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_SHOP, HTTP_REPLY } state;
+    bool posted; /* Settings or a network to change, not only to read, or a file for the Store. */
+    bool ranged; /* Only a part of a file: since to place, */
+    bool tail;   /* or its last bytes, as many as place says. */
+    enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_SEEK, HTTP_SHOP, HTTP_REPLY } state;
 } http_t;
 
 typedef struct {

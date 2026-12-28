@@ -43,6 +43,12 @@ bool s3_temp_replace(os_file_t *file, const char *path);
  * go: 0 at the start, else what file_place gave between two entries. */
 uint32_t file_place(const os_folder_t *folder);
 void file_resume(os_folder_t *folder, uint32_t place);
+/* os_seek for a file that is read, in steps: reading at a place far into a
+ * file of many small clusters first looks up each one before it. A call
+ * reads at most FILE_REACH sectors of the table. 1 once it is there, 0 to be
+ * called again, -1 with os_error(). */
+enum { FILE_REACH = 8 };
+int file_reach(os_file_t *file, uint32_t position);
 /* An open file keeps this one from being changed. */
 bool file_held(const char *path);
 /* Whether the card can store every name on this path. */

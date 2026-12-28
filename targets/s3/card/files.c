@@ -445,6 +445,30 @@ bool os_seek(os_file_t *file, uint32_t position)
     return true;
 }
 
+int file_reach(os_file_t *file, uint32_t position)
+{
+    if (!os_seek(file, position))
+        return -1;
+    chain_t *chain = &file->chain;
+    uint32_t lba, target = file->position / 512 / volume.span, last = UINT32_MAX;
+    if (file->position == file->size)
+        return 1;
+    if ((!chain->current || target < chain->index) && !volume_sector(chain, 0, &lba))
+        return -1;
+    for (unsigned read = 0; chain->index < target;) {
+        uint32_t table = chain->current / (volume.wide ? 128 : 256);
+        if (table != last && read++ == FILE_REACH)
+            return 0;
+        last = table;
+        if (!volume_sector(chain, (chain->index + 1) * volume.span, &lba)) {
+            if (file_error == OS_OK)
+                file_fail(OS_FAILED); /* end of chain before end of file */
+            return -1;
+        }
+    }
+    return 1;
+}
+
 os_file_t *s3_temp_open(void)
 {
     if (!volume_ready())

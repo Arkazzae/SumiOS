@@ -343,7 +343,7 @@ static unsigned states(void)
 {
     unsigned all = 0;
     for (unsigned i = 0; i < CLIENTS; ++i)
-        all = all * 6 + memory.clients[i].http.state;
+        all = all * 7 + memory.clients[i].http.state;
     return all;
 }
 
@@ -406,7 +406,7 @@ static bool shopping(void)
 static bool busy(void)
 {
     for (unsigned i = 0; i < CLIENTS; ++i)
-        if (memory.clients[i].http.state == HTTP_LIST)
+        if (memory.clients[i].http.state == HTTP_LIST || memory.clients[i].http.state == HTTP_SEEK)
             return true;
     return memory.usb.queued || memory.usb.count || now - memory.active < LINGER;
 }
