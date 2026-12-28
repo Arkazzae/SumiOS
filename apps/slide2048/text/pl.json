@@ -1,0 +1,13 @@
+{
+  "language": "Polski",
+  "score": "Wynik",
+  "best": "Rekord",
+  "paused": "Pauza",
+  "resume": "Enter wznawia",
+  "game_over": "Koniec gry",
+  "won": "Masz 2048!",
+  "new_best": "Nowy rekord",
+  "again": "Enter gra od nowa",
+  "pause_hint": "Spacja: pauza",
+  "restart_hint": "R: nowa gra"
+}

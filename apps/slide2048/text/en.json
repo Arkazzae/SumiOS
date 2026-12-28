@@ -1,0 +1,13 @@
+{
+  "language": "English",
+  "score": "Score",
+  "best": "Best",
+  "paused": "Paused",
+  "resume": "Enter resumes",
+  "game_over": "Game over",
+  "won": "You made 2048",
+  "new_best": "New best",
+  "again": "Enter plays again",
+  "pause_hint": "Space: pause",
+  "restart_hint": "R: new game"
+}
