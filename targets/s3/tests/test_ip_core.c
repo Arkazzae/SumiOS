@@ -82,7 +82,8 @@ static void got(void *context, ip_udp_t *u, const ip_datagram_t *d)
     (void)u;
     ++*(unsigned *)context;
     last = *d;
-    memcpy(last_data, d->data, d->size);
+    if (d->size)
+        memcpy(last_data, d->data, d->size);
     last.data = last_data;
 }
 
@@ -304,6 +305,103 @@ static void echo(void)
     wire_put(&w, f, wire_ipv4(f, ME, PEER, REMOTE, LOCAL, 1, icmp, 4));
     poll();
     CHECK(!take());
+}
+
+/* An ICMP error (type 11 or 3) that quotes one of our echoes: the quoted
+ * datagram is an IPv4 header then the echo header with id and seq. fn may
+ * damage the message before the checksum is set; with quote == false the
+ * quoted part is left too short to read. */
+static unsigned error_frame(uint8_t *f, uint32_t from, unsigned type, uint16_t id, uint16_t seq,
+                            bool quote, void (*fn)(uint8_t *icmp))
+{
+    uint8_t icmp[8 + 20 + 8] = {0};
+    icmp[0] = type;
+    uint8_t *q = icmp + 8;
+    q[0] = 0x45;
+    q[9] = 1;
+    wire_put32(q + 12, LOCAL);
+    wire_put32(q + 16, from);
+    uint8_t *e = q + 20;
+    e[0] = 8;
+    wire_put16(e + 4, id);
+    wire_put16(e + 6, seq);
+    unsigned size = quote ? sizeof icmp : 8 + 10;
+    if (fn)
+        fn(icmp);
+    wire_put16(icmp + 2, ~wire_sum(icmp, size, 0));
+    return wire_ipv4(f, ME, ROUTER, from, LOCAL, 1, icmp, size);
+}
+
+static void bad_proto(uint8_t *icmp) { icmp[8 + 9] = 17; }
+static void bad_inner(uint8_t *icmp) { icmp[8 + 20] = 0; }
+
+static void trace(void)
+{
+    setup(false, GATEWAY);
+    CHECK(ip_arp_add(&st, &w.link, GATEWAY, ROUTER));
+    unsigned hits = 0;
+    ip_udp_t sock;
+    CHECK_EQ(ip_echo_open(&st, &sock, &w.link, got, &hits), IP_OK);
+    uint8_t payload[8] = {0xde, 0xad, 0xbe, 0xef, 1, 2, 3, 4};
+
+    /* A chosen TTL leaves in the IP header; the plain send keeps 64. */
+    CHECK_EQ(ip_echo_send_ttl(&st, &sock, FAR, 0xabcd, 1, payload, sizeof payload, 1), IP_OK);
+    poll();
+    CHECK(take());
+    CHECK_EQ(frame[23], 1);  /* protocol ICMP */
+    CHECK_EQ(frame[22], 1);  /* TTL */
+    CHECK_EQ(wire_be32(frame + 30), FAR);
+    CHECK_EQ(ip_echo_send(&st, &sock, FAR, 0xabcd, 2, payload, sizeof payload), IP_OK);
+    poll();
+    CHECK(take());
+    CHECK_EQ(frame[22], 64);
+
+    /* A Time Exceeded from the gateway names the hop and the probe. */
+    uint8_t f[200];
+    wire_put(&w, f, error_frame(f, GATEWAY, 11, 0xabcd, 1, true, NULL));
+    poll();
+    CHECK_EQ(hits, 1u);
+    CHECK_EQ(last.source, GATEWAY);
+    CHECK_EQ(last.icmp, 11);
+    CHECK_EQ(last.source_port, 0xabcd);
+    CHECK_EQ(last.destination_port, 1);
+    CHECK_EQ(last.size, 0u);
+
+    /* An off-subnet router is heard too, and Destination Unreachable. */
+    wire_put(&w, f, error_frame(f, 0x09090909u, 3, 0xabcd, 9, true, NULL));
+    poll();
+    CHECK_EQ(hits, 2u);
+    CHECK_EQ(last.source, 0x09090909u);
+    CHECK_EQ(last.icmp, 3);
+    CHECK_EQ(last.destination_port, 9);
+
+    /* Too short to quote, a wrong inner protocol, a wrong inner type, and
+     * a broken checksum are all dropped. */
+    wire_put(&w, f, error_frame(f, GATEWAY, 11, 0xabcd, 1, false, NULL));
+    wire_put(&w, f, error_frame(f, GATEWAY, 11, 0xabcd, 1, true, bad_proto));
+    wire_put(&w, f, error_frame(f, GATEWAY, 11, 0xabcd, 1, true, bad_inner));
+    unsigned n = error_frame(f, GATEWAY, 11, 0xabcd, 1, true, NULL);
+    f[34 + 2] ^= 1; /* The ICMP checksum. */
+    wire_put(&w, f, n);
+    poll();
+    CHECK_EQ(hits, 2u);
+
+    /* A plain echo reply still arrives whole, with icmp zero. */
+    uint8_t reply[8 + 8];
+    memset(reply, 0, 8);
+    wire_put16(reply + 4, 0xabcd);
+    wire_put16(reply + 6, 5);
+    memcpy(reply + 8, payload, 8);
+    wire_put16(reply + 2, ~wire_sum(reply, sizeof reply, 0));
+    wire_put(&w, f, wire_ipv4(f, ME, PEER, FAR, LOCAL, 1, reply, sizeof reply));
+    poll();
+    CHECK_EQ(hits, 3u);
+    CHECK_EQ(last.icmp, 0);
+    CHECK_EQ(last.source_port, 0xabcd);
+    CHECK_EQ(last.destination_port, 5);
+    CHECK_EQ(last.size, 8u);
+    CHECK(!memcmp(last.data, payload, 8));
+    ip_udp_close(&st, &sock);
 }
 
 /* A UDP frame with its IPv4 header changed by fn, checksums refreshed. */
@@ -877,6 +975,7 @@ int main(void)
     routing();
     echo();
     ping();
+    trace();
     neighbour();
     forget();
     ipv4_checks();
