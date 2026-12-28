@@ -9,8 +9,10 @@ export function dockGestures(dock) {
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
   const divider = dock.querySelector('.dock-sep')
-  const icons = () => [...dock.querySelectorAll('.dock-item')]
-  const original = icons()
+  // A window that is not always in the dock keeps its place there while its icon is hidden.
+  const all = () => [...dock.querySelectorAll('.dock-item')]
+  const icons = () => all().filter(slot => !slot.hidden)
+  const original = all()
 
   function place(order, remember = true) {
     divider.hidden = id(order.at(-1)) !== 'terminal'
@@ -30,7 +32,7 @@ export function dockGestures(dock) {
 
   // Magnify from the original slot centers. Transformed icons must not feed back
   // into the next hit calculation. Shift neighbors by the extra width on their side.
-  const slots = () => [...dock.children]
+  const slots = () => [...dock.children].filter(slot => !slot.hidden)
   let frame, pointer
   function magnify() {
     frame = null
@@ -57,7 +59,7 @@ export function dockGestures(dock) {
     if (frame != null) cancelAnimationFrame(frame)
     frame = null
     dock.style.removeProperty('--spread')
-    for (const slot of slots()) {
+    for (const slot of dock.children) {
       for (const key of ['--shift', '--zoom', '--lift']) slot.style.removeProperty(key)
     }
   }
@@ -66,9 +68,9 @@ export function dockGestures(dock) {
 
   function reorder(order, from, to) {
     if (from === to) return
-    const [item] = order.splice(from, 1)
-    order.splice(to, 0, item)
-    place(order)
+    const item = order[from], next = all().filter(slot => slot !== item)
+    next.splice(next.indexOf(order[to]) + (to > from), 0, item)
+    place(next)
     item.querySelector('.dt').focus({ preventScroll: true })
   }
 
@@ -168,7 +170,7 @@ export function dockGestures(dock) {
   return {
     reset,
     restore() { reset(); place(original) },
-    get changed() { return icons().some((slot, i) => slot !== original[i]) },
+    get changed() { return all().some((slot, i) => slot !== original[i]) },
     dispose() { listeners.abort(); reset() },
   }
 }

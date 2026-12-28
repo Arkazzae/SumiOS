@@ -41,6 +41,9 @@ const windows = () => [...CORE,
   ...[...extensions].map(([id, declared]) => ({ id, service: true, w: declared.window[0], h: declared.window[1],
     minW: 326, minH: 322, make: makeExtension(id, declared) }))]
 let APPS = windows()
+// These always have an icon in the dock. The other windows have one while they are open.
+const PINNED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal'])
+const dockPlace = app => app.apart ? 2 : PINNED.has(app.id) ? 0 : 1
 const START = { store: [0, 0], settings: [0, 0], screen: [800, 120], files: [400, 60], notes: [760, 36], paint: [300, 30], terminal: [740, 96] }
 const BAR = 46
 
@@ -188,12 +191,16 @@ export function showDesk(root, loggedOut) {
     activeName.textContent = t(a ? a.app.id : page)
     activeName.setAttribute('aria-label', t('appActions', { name: activeName.textContent }))
     document.title = page !== 'desk' || a ? `${activeName.textContent} · SumiOS` : 'SumiOS'
+    let shown = 1 // The launcher.
     for (const app of APPS) {
-      if (app.service) continue
       const w = wins[app.id], item = dockItems[app.id]
+      item.slot.hidden = !w && !PINNED.has(app.id)
+      if (!item.slot.hidden) shown++
       item.mark.dataset.state = !w ? 'closed' : w.min ? 'min' : 'open'
       item.button.setAttribute('aria-label', !w ? t('open', { name: t(app.id) }) : t(w.min ? 'minState' : 'openState', { name: t(app.id) }))
     }
+    dock.style.setProperty('--icons', shown)
+    dock.classList.toggle('many', shown > 8)
     for (const w of Object.values(wins)) {
       const el = w.el
       const visible = page === 'desk' && !w.min
@@ -411,8 +418,9 @@ export function showDesk(root, loggedOut) {
     w.el.remove()
     delete wins[id]
     render()
+    const { slot, button } = dockItems[id]
     if (active()) focusWindow(active())
-    else dockItems[id].button.focus({ preventScroll: true })
+    else (slot.hidden ? launchButton : button).focus({ preventScroll: true })
   }
 
   function build(w) {
@@ -490,28 +498,25 @@ export function showDesk(root, loggedOut) {
       { text: t('launcher'), run: showLauncher }, { text: t('store'), run: () => openApp('store') }, ...resetDock(),
     ]) }, h('img', { src: '/icons/launcher.svg', alt: '', draggable: 'false', width: 54, height: 54 }))
   dock.append(h('div', { class: 'dock-item' }, hint(launchButton, 'launcher', 'dock')))
-  for (const app of APPS) {
-    if (app.service) {
-      dockItems[app.id] = { button: launchButton }
-      continue
-    }
+  for (const app of [...APPS].sort((a, b) => dockPlace(a) - dockPlace(b))) {
     if (app.apart) dock.append(h('span', { class: 'dock-sep', 'aria-hidden': 'true' }))
     const button = h('button', { type: 'button', class: 'dt', onContextmenu: e => appMenu(e, app.id), onClick: () => {
       const w = wins[app.id]
       // The focused app goes down to the dock; any other comes up.
       if (w && !w.min && w === active()) minimize(w)
       else openFromKeys(app.id)
-    } }, h('img', { src: `/icons/${app.id}.svg`, alt: '', draggable: 'false', width: 54, height: 54 }))
+    } }, h('img', { loading: PINNED.has(app.id) ? null : 'lazy', src: iconOf(app.id), alt: '', draggable: 'false', width: 54, height: 54 }))
     const mark = h('span', { class: 'mark', 'aria-hidden': 'true' })
-    dockItems[app.id] = { button, mark }
+    const slot = h('div', { class: 'dock-item', hidden: !PINNED.has(app.id) }, button, mark)
+    dockItems[app.id] = { slot, button, mark }
     hint(button, app.id, 'dock')
-    dock.append(h('div', { class: 'dock-item' }, button, mark))
+    dock.append(slot)
   }
   const motion = desktopMotion(dock), gestures = dockGestures(dock)
   stops.push(motion.dispose, gestures.dispose)
   dock.addEventListener('keydown', e => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-    const buttons = [...dock.querySelectorAll('button')]
+    const buttons = [...dock.querySelectorAll('.dock-item:not([hidden]) button')]
     const i = buttons.indexOf(e.target)
     const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: buttons.length - 1 }[e.key]
     if (i < 0 || next === undefined) return

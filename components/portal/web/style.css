@@ -231,6 +231,8 @@ button:disabled { cursor: default; opacity: .45; }
 .dock {
   position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 900; display: flex;
   align-items: flex-start; gap: 8px; padding: 9px 10px 5px; border-radius: 24px; user-select: none;
+  /* The icons get smaller when many windows are open. */
+  --size: min(54px, calc((100vw - 60px) / var(--icons, 8) - 8px));
 }
 .dock::before {
   content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; transform: scaleX(var(--spread, 1));
@@ -239,9 +241,9 @@ button:disabled { cursor: default; opacity: .45; }
 .dock-item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .dock-item, .dock-sep { transform: translateX(var(--shift, 0)); }
 .dock-sep { width: 1px; height: 40px; margin: 7px 3px 0; background: rgba(255, 255, 255, .14); }
-.dt { width: 54px; height: 54px; padding: 0; border: 0; border-radius: 15px; background: none; position: relative; }
+.dt { width: var(--size); height: var(--size); padding: 0; border: 0; border-radius: 28%; background: none; position: relative; }
 .dt img {
-  display: block; width: 54px; height: 54px; filter: drop-shadow(0 8px 12px rgba(0, 0, 0, .42));
+  display: block; width: var(--size); height: var(--size); filter: drop-shadow(0 8px 12px rgba(0, 0, 0, .42));
   transform-origin: bottom; transform: scale(var(--zoom, 1)); -webkit-user-drag: none;
 }
 .dt:active img, .app-tile:active { filter: brightness(.72); }
@@ -254,11 +256,6 @@ button:disabled { cursor: default; opacity: .45; }
   transform: translate(-50%, calc(-1 * var(--lift, 0px))); padding: 6px 10px;
   background: #22252df7; color: var(--ink); font-size: 13px; font-weight: 500; border-radius: 8px; white-space: nowrap;
   box-shadow: 0 0 0 1px #ffffff38, 0 4px 14px #0005; opacity: 0; visibility: hidden;
-}
-/* Every core window has an icon here, so on a narrow desktop they get smaller. */
-@media (min-width: 761px) and (max-width: 1100px) {
-  .dt, .dt img { width: calc((100vw - 170px) / 16); height: calc((100vw - 170px) / 16); }
-  .dt { border-radius: 26%; }
 }
 @media (min-width: 761px) {
   .desk:not(:has(.context-menu)) .dt:focus-visible::after { opacity: 1; visibility: visible; }
@@ -1174,9 +1171,9 @@ button:disabled { cursor: default; opacity: .45; }
   .shop-search input { font-size: 16px; }
 }
 @media (max-width: 760px) {
-  .dock { max-width: calc(100vw - 12px); gap: 4px; justify-content: center; }
+  .dock { --size: min(calc((100vw - 70px) / 8), 52px); max-width: calc(100vw - 12px); gap: 4px; justify-content: center; }
   .dt::after { content: none; }
-  .dt, .dt img { width: min(calc((100vw - 70px) / 8), 52px); height: min(calc((100vw - 70px) / 8), 52px); }
-  /* The icons take two rows here, so a line would end up at the edge of one. */
-  .dock-sep { display: none; }
+  .dock-sep { margin-inline: 0; height: 30px; }
+  /* With a second row a line would end up at the edge of one. */
+  .dock.many .dock-sep { display: none; }
 }

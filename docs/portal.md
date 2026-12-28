@@ -158,7 +158,7 @@ Open **Widgets** from the top bar or by right-clicking the desktop. Choose which
 - **Paint**: drawings in `/drawings`, 240 × 135 in the device's 16 colours, saved in the same format as the Paint app.
 - **Terminal** runs the SumiOS shell against the same card as Files. It has read-only access. Click the path in the toolbar to open that folder in Files. Type `help` for commands, Tab for completion or Ctrl+C to cancel. **History** puts a previous command back at the prompt for editing. Reading a file transfers it to the browser, even for `head` and `tail`. Closing the window clears command history.
 
-The windows of single apps open from the dock or from **Applications → Web desktop**. They work on the files of the app of the same name, which need not be installed:
+The windows of single apps open from **Applications → Web desktop** and have an icon in the dock while they are open. They work on the files of the app of the same name, which need not be installed:
 
 - **Calendar** shows a month, the chosen day and what comes next from the `.ics` files in `/calendar`. You add, change and delete events in `calendar.ics`, as on the device. The other files are only shown. A change replaces the lines of what you changed and leaves the rest of the file as another program wrote it. When a repeat rule or moved days would stop agreeing with a new date, the date cannot be changed.
 - **Flashcards** edits the decks in `/flashcards`. A deck is a `.tsv` file with a question, a tab and an answer on every line. Tab goes to the answer and Enter to the next card, and you can paste rows from a spreadsheet. The window shows how much of the app's limits a deck takes, which are 256 cards and 30 KB, and does not save a deck that the app would refuse.
