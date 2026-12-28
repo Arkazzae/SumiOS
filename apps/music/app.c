@@ -1,12 +1,16 @@
 /* Albums are directories, so a rescan does not have to open each MP3. */
 #include "../common/player.h"
 
+enum { LOOK = 3000000 }; /* So often it looks for a first album. */
+
 typedef struct {
     player_t p;
     char albums[28][132];
     int scroll;
     os_folder_t *scan;
+    int64_t since; /* When the scan started. */
     bool tracks, root, more;
+    bool looked, no_card; /* The card has been read through once, and there was none. */
     const char *notice;
 } music_t;
 
@@ -41,10 +45,11 @@ static void choose(music_t *a, int index)
         illustration(m->cover, 96, (int[]){0, 2, 4, 3, 1}[index % 5]);
 }
 
-static void scan(music_t *a, bool tracks)
+static void scan(music_t *a, bool tracks, int64_t now)
 {
     player_t *m = &a->p;
     a->notice = NULL;
+    a->since = now;
     a->tracks = tracks;
     char file[OS_PATH_MAX + 1] = "/music";
     if (tracks) {
@@ -57,8 +62,10 @@ static void scan(music_t *a, bool tracks)
         a->root = false;
     }
     a->scan = os_folder_open(file);
-    if (!a->scan)
-        a->notice = os_error() == OS_NO_CARD ? T(CARD) : T(EMPTY);
+    if (!a->scan) {
+        a->looked = true;
+        a->no_card = os_error() == OS_NO_CARD;
+    }
 }
 static void advance_scan(music_t *a)
 {
@@ -69,6 +76,8 @@ static void advance_scan(music_t *a)
             bool failed = os_error() != OS_OK;
             os_folder_close(a->scan);
             a->scan = NULL;
+            a->looked = true;
+            a->no_card = false;
             if (failed)
                 a->notice = T(CARD);
             if (a->tracks) {
@@ -106,12 +115,11 @@ static void advance_scan(music_t *a)
 }
 static void open_app(void *app, int64_t now)
 {
-    (void)now;
     music_t *a = app;
     uint8_t last = 0;
     if (os_load("album", &last, 1) == 1 && last < 28)
         a->p.album = last;
-    scan(a, false);
+    scan(a, false, now);
 }
 static void close_app(void *app)
 {
@@ -148,7 +156,6 @@ static void lyrics(music_t *a)
 }
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
-    (void)now;
     music_t *a = app;
     player_t *m = &a->p;
     if (k->kind == OS_RELEASE)
@@ -159,11 +166,11 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     a->notice = NULL;
     if (m->screen == LIBRARY) {
         if (c == 'r' || (c == OS_KEY_ENTER && !m->albums))
-            scan(a, false);
+            scan(a, false, now);
         else if (d && m->albums)
             choose(a, step(m->album, d, m->albums));
         else if (c == OS_KEY_ENTER)
-            scan(a, true);
+            scan(a, true, now);
         else
             return false;
     } else if (m->screen == SONGS) {
@@ -186,19 +193,36 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         a->notice = T(PLAY_FAIL);
     return true;
 }
+/* No album to show, or the first look for them still runs. */
+static void bare(const music_t *a, gfx_surface_t *s, bool waits)
+{
+    static const backdrop_t dusk = {
+        {{{116, 42, 50}, {104, 40, 48}, {92, 38, 50}, {78, 34, 50}, {66, 30, 48}},
+         {{104, 36, 46}, {92, 34, 46}, {80, 32, 46}, {66, 28, 44}, {54, 24, 42}},
+         {{82, 28, 40}, {72, 26, 40}, {62, 24, 38}, {50, 21, 36}, {40, 18, 34}}}};
+    bool said = a->looked && a->notice;
+    bare_library(s, &dusk, 0xd8434f, 0xffdcdc, a->looked && a->no_card,
+                 !a->looked   ? waits ? T(LOADING) : ""
+                 : a->no_card ? T(NO_CARD)
+                 : said       ? a->notice
+                              : T(EMPTY),
+                 !a->looked   ? ""
+                 : a->no_card ? T(PUT_CARD)
+                 : said       ? T(AGAIN)
+                              : T(PUT));
+}
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     music_t *a = app;
     player_t *m = &a->p;
+    if (!a->scan && !m->albums && !a->notice && now >= a->since + LOOK)
+        scan(a, false, now); /* Perhaps the card is in by now. */
     if (a->scan)
         advance_scan(a);
-    if (a->scan) {
-        message(s, 0x23151b, WHITE, T(LOADING), "");
-        return now;
-    }
-    if (!m->albums) {
-        message(s, 0x241823, WHITE, a->notice ? a->notice : T(EMPTY), T(AGAIN));
-        return OS_NEVER;
+    bool waits = a->scan && now >= a->since + UNSAID;
+    if (!m->albums || (a->scan && !a->tracks)) {
+        bare(a, s, waits);
+        return a->scan ? now : a->notice ? OS_NEVER : a->since + LOOK;
     }
     int64_t next = OS_NEVER;
     switch (m->screen) {
@@ -217,10 +241,14 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         L(12, 123, m->tracks[m->selected].title, Small, 0xffdcdc);
         break;
     }
+    if (waits)
+        a->notice = T(LOADING);
     if (a->notice) {
         box(s, 4, 103, 232, 29, 9, 0x201c24);
         C(120, 123, a->notice, SmallB, WHITE);
     }
-    return next;
+    if (waits)
+        a->notice = NULL;
+    return a->scan ? now : next;
 }
 const os_app_t app_music = {SUMIOS_API, sizeof(music_t), open_app, close_app, key, draw};
