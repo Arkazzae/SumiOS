@@ -343,6 +343,40 @@ static void codes(void)
 #undef READ
 }
 
+static void forms(void)
+{
+    char name[8], word[17];
+    portal_field_t f[] = {{.name = "name", .text = name, .room = sizeof name},
+                          {.name = "password", .text = word, .room = sizeof word},
+                          {.name = "keep"}};
+#define FORM(s) portal_read_form(s, strlen(s), f, 3)
+    CHECK(FORM("{\"name\":\"Ola\",\"password\":\"a \\\"b\\\" \\u0142\",\"keep\":true}"));
+    CHECK(f[0].given && f[0].size == 3 && !strcmp(name, "Ola"));
+    CHECK(f[1].given && f[1].size == 8 && !strcmp(word, "a \"b\" \xc5\x82"));
+    CHECK(f[2].given && f[2].yes);
+    CHECK(FORM("{\"password\":\"\\ud83d\\ude00\"}") && f[1].size == 4 && !strcmp(word, "\xf0\x9f\x98\x80"));
+    /* What is missing, and what another object or key has. */
+    CHECK(FORM("{\"x\":{\"name\":\"no\"},\"keep\":false,\"Name\":1}"));
+    CHECK(!f[0].given && !*name && !f[1].given && !*word && f[2].given && !f[2].yes);
+    CHECK(FORM("{}") && !f[2].given);
+    /* The longest that fits, and the next one, which is told by its size. */
+    CHECK(FORM("{\"name\":\"1234567\"}") && f[0].size == 7 && !strcmp(name, "1234567"));
+    CHECK(FORM("{\"name\":\"12345678\"}") && f[0].given && f[0].size == 8 && !*name);
+    static const char *const bad[] = {
+        "", "[]", "\"name\"", "{\"name\":\"Ola\"", "{\"name\":1}", "{\"name\":null}", "{\"name\":[\"Ola\"]}",
+        "{\"name\":{\"name\":\"Ola\"}}", "{\"keep\":\"true\"}", "{\"keep\":1}", "{\"name\":\"a\\u0000b\"}",
+        "{\"name\":\"a\",\"name\":\"b\"}", "{\"password\":\"secret\",\"keep\":true} {}",
+        "{\"password\":\"secret\",\"keep\":null}",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        CHECK(!FORM(bad[i]));
+        for (size_t k = 0; k < sizeof word; k++)
+            CHECK(!word[k]);
+        CHECK(!*name && !f[0].given && !f[1].given && !f[2].given);
+    }
+#undef FORM
+}
+
 /* A pairing body that is an object counts as a wrong code; anything else is a bad request. */
 static void objects(void)
 {
@@ -445,6 +479,7 @@ int main(void)
     escaping();
     limits();
     codes();
+    forms();
     objects();
     keys();
     TEST_END();

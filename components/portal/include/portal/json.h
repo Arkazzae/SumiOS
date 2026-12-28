@@ -57,6 +57,21 @@ bool portal_read_code(const void *body, size_t size, char code[PORTAL_CODE_MAX +
  * JSON at all is a bad request. */
 bool portal_json_is_object(const void *body, size_t size);
 
+/* A value that portal_read_form looks for at the top of an object. */
+typedef struct {
+    const char *name;
+    char *text;    /* Room for a string and a zero, or NULL for one that is true or false. */
+    uint16_t room; /* Bytes of text, with the zero. */
+    uint16_t size; /* Bytes of the string. From `room` on it did not fit, and text is empty. */
+    bool given, yes;
+} portal_field_t;
+
+/* The values of `fields` in the object `body`. What is missing is not `given`, and other keys are
+ * ignored. A string has no zero in it, which the reader refuses like one over 255 bytes. False for
+ * what is no object, a value of another kind and one that comes twice: then every text is empty.
+ * Nothing of the strings stays behind but in `fields`. */
+bool portal_read_form(const void *body, size_t size, portal_field_t *fields, int count);
+
 /* A key event from the web: {"key":<code>,"held":<bits>,"kind":"press"}, or "repeat" or
  * "release". `code` and `held` are those of os_key_t in sumios/key.h, `kind` its os_key_kind_t. */
 bool portal_read_key(const void *message, size_t size, uint16_t *code, uint8_t *held,
