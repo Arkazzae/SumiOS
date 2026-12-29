@@ -239,6 +239,7 @@ typedef struct {
     uint16_t window_size;
     bool neighbours; /* The pictures before and after this one are known. */
     int8_t turning;  /* The one to open as soon as they are. */
+    bool again;      /* The picture was opened a second time by itself, because the card was out. */
     uint8_t info_kind;
     bool info_shown;         /* INFO was opened from the picture. */
     uint32_t info_w, info_h; /* Of the picture, 0 when not known. */
@@ -1954,7 +1955,7 @@ static void open_picture(files_t *f, int64_t now)
         os_close(f->file);
     f->folder = NULL;
     f->file = NULL;
-    f->listed = f->neighbours = f->info_shown = f->slow = false;
+    f->listed = f->neighbours = f->info_shown = f->slow = f->again = false;
     f->count = f->used = 0;
     f->turning = 0;
     *f->previous = *f->next = 0;
@@ -2024,9 +2025,17 @@ static void show_key_down(files_t *f, int code, int64_t now)
 {
     if (code == OS_KEY_ESC)
         return show_folder(f);
+    f->again = false;
+    bool turns = code == OS_KEY_LEFT || code == OS_KEY_RIGHT;
+    /* The open file stays without a card, also when it is back. */
+    bool lost = f->show.result == PICTURE_LOST;
+    if (lost && !turns)
+        return open_picture(f, now);
     if (code == OS_KEY_ENTER)
         return picture_info(f);
-    if (show_key(&f->show, code) || (code != OS_KEY_LEFT && code != OS_KEY_RIGHT))
+    if (!lost && show_key(&f->show, code))
+        return;
+    if (!turns)
         return;
     f->turning = code == OS_KEY_LEFT ? -1 : 1;
     turn(f, now);
@@ -2497,7 +2506,7 @@ static int64_t draw_show(files_t *f, gfx_surface_t *s, int64_t now)
         [PICTURE_DAMAGED] = FILES_PICTURE_BAD,
         [PICTURE_LARGE] = FILES_PICTURE_LARGE,
         [PICTURE_FOREIGN] = FILES_PICTURE_FOREIGN,
-        [PICTURE_LOST] = FILES_PICTURE_BAD,
+        [PICTURE_LOST] = FILES_CARD_BAD, /* The picture may be fine. */
     };
     show_state_t state = show_draw(&f->show, s, now);
     uint32_t free_kb, total_kb;
@@ -2505,12 +2514,18 @@ static int64_t draw_show(files_t *f, gfx_surface_t *s, int64_t now)
         return now;
     if (state == SHOW_WHOLE)
         return OS_NEVER;
+    bool lost = state != SHOW_WAITS && f->show.result == PICTURE_LOST;
+    bool here = lost && os_space(&free_kb, &total_kb);
+    if (here && !f->again) { /* The card was out only for a while. */
+        open_picture(f, now);
+        f->again = true;
+        return now;
+    }
     if (state == SHOW_BROKEN) {
         gfx_style_t style = {os_font(OS_FONT_12_BOLD), GFX_LEFT, 0, ink(white)};
         gfx_rect(s, 0, 114, GFX_W, GFX_ROWS - 114, ink(ink_text));
         middle(s, 12, 129,
-               say(f->show.result == PICTURE_LOST && !os_space(&free_kb, &total_kb) ? TEXT_CARD_OUT
-                                                                                    : TEXT_PICTURE_BAD),
+               say(here ? TEXT_CARD_BAD : lost ? TEXT_CARD_OUT : TEXT_PICTURE_BAD),
                GFX_W - 24, &style);
         return OS_NEVER;
     }
@@ -2518,9 +2533,9 @@ static int64_t draw_show(files_t *f, gfx_surface_t *s, int64_t now)
         f->slow = true; /* Said once. */
         gfx_clear(s, ink(ground).value);
         heading(s, f->select, "");
-        files_scene(s, state == SHOW_WAITS                                                 ? FILES_PICTURE_WAITS
-                       : f->show.result == PICTURE_LOST && !os_space(&free_kb, &total_kb) ? FILES_NO_CARD
-                                                                                          : why[f->show.result]);
+        files_scene(s, state == SHOW_WAITS ? FILES_PICTURE_WAITS
+                       : lost && !here     ? FILES_NO_CARD
+                                           : why[f->show.result]);
     }
     return state == SHOW_WAITS ? now : OS_NEVER;
 }
