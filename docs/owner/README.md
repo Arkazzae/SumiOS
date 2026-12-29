@@ -8,9 +8,9 @@ SumiOS is a system for the M5Stack Cardputer ADV. It is not ready for daily use:
 
 | Where it has run | What |
 | --- | --- |
-| On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, starting, the home screen and Settings, the keys, apps and their sound, the [USB Portal](usb.md#files-from-a-browser) on a Mac, the clock over a restart, [Wi-Fi](wifi.md) with a WPA2 password, the time from the internet, Weather, the [Store](apps.md#the-store) with a card in, an [update](updates.md) from the card, the card as a [USB drive](usb.md#usb-drive) on a Mac, [Bluetooth](bluetooth.md) as a keyboard for a Mac |
+| On a Cardputer ADV, installed in its flash | Installing, with the backup it saves first, starting, the home screen and Settings, the keys, apps and their sound, the [USB Portal](usb.md#files-from-a-browser) on a Mac, the clock over a restart, [Wi-Fi](wifi.md) with a WPA2 password, the time from the internet, Weather, the [Store](apps.md#the-store) with a card in, an [update](updates.md) from the card, the card as a [USB drive](usb.md#usb-drive) on a Mac, [Bluetooth](bluetooth.md) as a keyboard for a Mac, [screenshots](apps.md#screenshots), the [PIN](lock.md), [notifications](keys.md#notifications), the [Portal over Wi-Fi](wifi.md#files-over-wi-fi) on a Mac |
 | On a Cardputer ADV, started over USB into memory, with the installed system left alone | Reading the battery and the motion sensor, detecting the memory card |
-| Only in tests on a computer or an emulator | Restoring a backup, [screenshots](apps.md#screenshots), the [PIN](lock.md), [notifications](keys.md#notifications), the microphone, the infrared light, the USB keyboard and mouse, going back after a failed update, Wi-Fi in open and WPA3 networks, the [Portal over Wi-Fi](wifi.md#files-over-wi-fi), the other apps that use it, Bluetooth with other devices and as a mouse |
+| Only in tests on a computer or an emulator | Restoring a backup, the microphone, the infrared light, the USB keyboard and mouse, going back after a failed update, Wi-Fi in open and WPA3 networks, the other apps that use it, Bluetooth with other devices and as a mouse |
 | Not there yet | System updates over Wi-Fi |
 
 ## Install

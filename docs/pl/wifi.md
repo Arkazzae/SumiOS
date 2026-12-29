@@ -30,7 +30,7 @@ Wi-Fi włącza się, gdy potrzebuje go apka, a wyłącza około pół minuty po 
 
 ## Pliki przez Wi-Fi
 
-Portal pokazuje kartę pamięci w przeglądarce komputera lub telefonu w tej samej sieci. Działał dotąd tylko w testach na komputerze.
+Portal pokazuje kartę pamięci w przeglądarce komputera lub telefonu w tej samej sieci. Na telefonie jeszcze nie był sprawdzony.
 
 1. Otwórz **Ustawienia → Portal → Portal Wi-Fi** i naciśnij `Enter`.
 2. W przeglądarce otwórz adres z ekranu albo zeskanuj telefonem kod QR.
