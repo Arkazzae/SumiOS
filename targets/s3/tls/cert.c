@@ -631,23 +631,59 @@ void tls_chain_key(const tls_chain_t *c, const tls_peer_t *peer, const uint8_t *
     }
 }
 
-int tls_chain_next(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_verify_t *v, bool ok)
+/* Certificate signatures that verified since the start, as marks. A service
+ * sends the same chain on every connection, and three P-384 checks take
+ * seconds. A mark is a SHA-256 over all that decides the result of the
+ * arithmetic, so it says nothing about dates, names, purposes or trust: the
+ * path checks those each time. Only certificates come here, never the
+ * handshake's own signature, and never a check that failed. */
+enum { MARKS = 8, MARK = 32 };
+static struct {
+    uint8_t mark[MARKS][MARK];
+    uint8_t count, oldest;
+} verified;
+
+/* The sizes come first and the rest has the length they say, so different
+ * inputs never make the same bytes. */
+static void mark_of(const cert_t *cert, const tls_public_t *key, const uint8_t *hash, uint8_t mark[MARK])
+{
+    static const char label[] = "SumiOS certificate signature 1";
+    const tls_scheme_t *s = &cert->scheme;
+    const uint32_t numbers[] = {key->type, key->e, key->size, s->kind, s->hash, s->curve,
+                                (uint32_t)(int32_t)s->salt, (uint32_t)cert->signature.n};
+    tls_digest_t d;
+    tls_digest_begin(&d, MARK);
+    tls_digest_add(&d, label, sizeof label);
+    tls_digest_add(&d, numbers, sizeof numbers);
+    tls_digest_add(&d, key->data, key->size);
+    tls_digest_add(&d, hash, s->hash);
+    tls_digest_add(&d, cert->signature.p, cert->signature.n);
+    tls_digest_end(&d, mark);
+}
+
+static bool remembered(const uint8_t mark[MARK])
+{
+    bool found = false;
+    for (unsigned i = 0; i < verified.count; ++i)
+        found |= tls_equal(mark, verified.mark[i], MARK);
+    return found;
+}
+
+static void remember(const uint8_t mark[MARK])
+{
+    if (remembered(mark))
+        return;
+    memcpy(verified.mark[verified.oldest], mark, MARK);
+    verified.oldest = (verified.oldest + 1) % MARKS;
+    if (verified.count < MARKS)
+        ++verified.count;
+}
+
+/* Finds the next issuer whose name and limits fit the end of the path. DONE
+ * when its signature is remembered, CHECK when v has to run, FAIL without one. */
+static int next_issuer(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_verify_t *v)
 {
     cert_t current, issuer;
-    if (c->next && ok) {
-        unsigned i = c->next - 1;
-        if (i <= tls_root_count)
-            return TLS_CHAIN_DONE;
-        i -= 1 + tls_root_count;
-        if (!server_cert(c, base, i, &issuer))
-            return TLS_CHAIN_FAIL;
-        if (pinned(peer, issuer.whole))
-            return TLS_CHAIN_DONE;
-        if (c->depth == TLS_DEPTH)
-            return TLS_CHAIN_FAIL;
-        c->path[c->depth++] = i;
-        c->next = 0;
-    }
     if (!server_cert(c, base, c->path[c->depth - 1], &current))
         return TLS_CHAIN_FAIL;
     unsigned below = c->depth - 1;
@@ -675,14 +711,74 @@ int tls_chain_next(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, 
                 continue;
             /* Without roots or a matching CA, only pinned certificates end a path. */
         }
-        uint8_t hash[TLS_HASH_MAX];
+        uint8_t hash[TLS_HASH_MAX], mark[MARK];
         tls_hash(current.scheme.hash, current.tbs.p, current.tbs.n, hash);
+        mark_of(&current, &key, hash, mark);
+        if (remembered(mark)) {
+            ++c->next;
+            return TLS_CHAIN_DONE;
+        }
         if (!tls_verify_start(v, &key, &current.scheme, hash, current.signature.p, current.signature.n))
             continue;
         ++c->next;
         return TLS_CHAIN_CHECK;
     }
     return TLS_CHAIN_FAIL;
+}
+
+/* The issuer before c->next signed the end of the path. DONE at a trust
+ * anchor, CHECK when the path goes on above it. */
+static __attribute__((noinline)) int climb(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base)
+{
+    cert_t issuer;
+    unsigned i = c->next - 1;
+    if (i <= tls_root_count)
+        return TLS_CHAIN_DONE;
+    i -= 1 + tls_root_count;
+    if (!server_cert(c, base, i, &issuer))
+        return TLS_CHAIN_FAIL;
+    if (pinned(peer, issuer.whole))
+        return TLS_CHAIN_DONE;
+    if (c->depth == TLS_DEPTH)
+        return TLS_CHAIN_FAIL;
+    c->path[c->depth++] = i;
+    c->next = 0;
+    return TLS_CHAIN_CHECK;
+}
+
+/* The check of c->next - 1 has just succeeded by computation. */
+static __attribute__((noinline)) void keep(const tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base)
+{
+    cert_t current;
+    tls_public_t key;
+    uint8_t hash[TLS_HASH_MAX], mark[MARK];
+    tls_chain_key(c, peer, base, &key);
+    if (!key.size || !server_cert(c, base, c->path[c->depth - 1], &current))
+        return;
+    tls_hash(current.scheme.hash, current.tbs.p, current.tbs.n, hash);
+    mark_of(&current, &key, hash, mark);
+    remember(mark);
+}
+
+/* The certificates parsed in keep and climb stay off the stack below
+ * tls_verify_start, the deepest call here. */
+int tls_chain_next(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_verify_t *v, bool ok)
+{
+    ok = ok && c->next;
+    if (ok)
+        keep(c, peer, base);
+    /* Each round that goes on adds a certificate to the path, TLS_DEPTH at most. */
+    for (;;) {
+        if (ok) {
+            int r = climb(c, peer, base);
+            if (r != TLS_CHAIN_CHECK)
+                return r;
+        }
+        int r = next_issuer(c, peer, base, v);
+        if (r != TLS_CHAIN_DONE)
+            return r;
+        ok = true;
+    }
 }
 
 int tls_chain_begin(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_verify_t *v)
