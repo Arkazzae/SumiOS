@@ -2,7 +2,7 @@
   "id": "gameboy",
   "name": "Game Boy",
   "names": {"pl": "Game Boy", "ru": "Game Boy", "es": "Game Boy", "fr": "Game Boy"},
-  "version": "1.2.2",
+  "version": "1.2.3",
   "summary": "Play Flux Flip or open Game Boy and Game Boy Color files in /gb on the card",
   "opens": ["gb", "gbc"],
   "icon": "icon.svg",

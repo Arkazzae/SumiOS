@@ -303,6 +303,15 @@ static void library(void)
     stage_close();
     save = stage_file_bytes("/pce/Check.PCE.sav", &n);
     CHECK(save && save[0] == 2);
+    stage_bytes("/games/(USA)/Check.PCE", cart, 8192 + 512);
+    stage_opened("/games/(USA)/Check.PCE");
+    stage_open(&app_pce);
+    stage_wait(500);
+    /* Only the file name selects a region. */
+    CHECK(!((pce_t *)os_memory(NULL))->usa);
+    stage_close();
+    save = stage_file_bytes("/games/(USA)/Check.PCE.sav", &n);
+    CHECK(save && n == 32768 && save[0] == 1);
     stage_language("ru");
     stage_file("/pce/Check.PCE.sav", "bad");
     stage_open(&app_pce);

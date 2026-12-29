@@ -11,6 +11,9 @@ To try another game, put an uncompressed `.sfc` or `.smc` file in `/snes` on a F
 or FAT32 microSD card. The app lists up to 512 files in the folder, remembers your last
 selection and reads the game from the card while you play. Leave the card inserted.
 
+In **Files**, press **Enter** on a `.sfc` or `.smc` file to play it from any
+folder. Outside `/snes`, the save keeps the extension, as in `/games/First.smc.srm`.
+
 | Key | Game list | Playing |
 | --- | --- | --- |
 | Up / Down | Previous / next | D-pad up / down |

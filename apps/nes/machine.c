@@ -1,6 +1,6 @@
 #include "machine.h"
 #include "orbit.h"
-#include "../common/ui.h"
+#include "../common/game_file.h"
 
 _Static_assert(sizeof(console_t) <= OS_BLOCK_MAX, "cache and console must fit together");
 _Static_assert(CACHE_SLOTS <= UINT8_MAX, "one byte per mapping, including the empty slot");
@@ -115,7 +115,7 @@ const char *nes_machine_open(machine_t *m, const char *name)
         return result == NES_OK ? NULL : T(BAD_ROM);
     }
     char path[OS_PATH_MAX + 1];
-    snprintf(path, sizeof path, "/nes/%s", name);
+    game_path(path, "/nes", name);
     os_entry_t e;
     if (!os_look(path, &e) || e.folder)
         return T(READ_FAILED);
@@ -128,7 +128,8 @@ const char *nes_machine_open(machine_t *m, const char *name)
         return T(READ_FAILED);
     m->reading = true;
     m->size = e.size;
-    snprintf(m->save, sizeof m->save, "/nes/%.*s.sav", (int)strlen(name) - 4, name);
+    if (!game_save_path(m->save, path, game_home(path, "/nes"), ".sav"))
+        return T(BAD_SAVE);
     return NULL;
 }
 

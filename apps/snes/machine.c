@@ -1,5 +1,5 @@
 #include "machine.h"
-#include "../common/ui.h"
+#include "../common/game_file.h"
 #include "sky.h"
 
 _Static_assert((int)OS_BLOCK_MAX >= SNES_RAM + 8192, "room for the console and 8 KiB SRAM");
@@ -60,10 +60,10 @@ const char *snes_open(machine_t *m, const char *name)
     memset(m, 0, sizeof *m);
     size_t bytes;
     uint8_t *ram = os_memory(&bytes);
+    char path[OS_PATH_MAX + 1];
     unsigned size = sizeof sky_rom;
     if (strcmp(name, SNES_BUILTIN)) {
-        char path[OS_PATH_MAX + 1];
-        snprintf(path, sizeof path, "/snes/%s", name);
+        game_path(path, "/snes", name);
         os_entry_t e;
         if (!os_look(path, &e) || e.folder)
             return T(READ_FAILED);
@@ -99,7 +99,8 @@ const char *snes_open(machine_t *m, const char *name)
         m->slots = CACHE_SLOTS;
     if (!m->rom || !s->battery)
         return NULL;
-    snprintf(m->save, sizeof m->save, "/snes/%.*s.srm", (int)strlen(name) - 4, name);
+    if (!game_save_path(m->save, path, game_home(path, "/snes"), ".srm"))
+        return T(BAD_SAVE);
     os_entry_t e;
     if (!os_look(m->save, &e))
         return os_error() == OS_NOT_FOUND ? NULL : T(READ_FAILED);
