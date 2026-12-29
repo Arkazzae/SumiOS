@@ -77,6 +77,8 @@ typedef struct {
 } pieces_t;
 
 bool pieces_more(picture_t *p, pieces_t *b);
+/* A buffer of up to `most` bytes, a power of two, but not less than a sector. */
+bool pieces_room(picture_t *p, pieces_t *b, uint32_t most, uint32_t end);
 
 /* -1 at the end. */
 static inline int next_byte(picture_t *p, pieces_t *b)

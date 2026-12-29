@@ -5,7 +5,7 @@
  * mean of those around it. */
 #include "inflate.h"
 
-enum { BUFFER = 512, BURST = 2048, SPAN = 64 };
+enum { BUFFER = 4096, BURST = 2048, SPAN = 64 };
 
 typedef struct {
     inflate_t z;
@@ -132,9 +132,8 @@ static picture_result_t open(picture_t *p, png_t *g)
     g->z.ring = take(p, ring);
     g->z.mask = ring - 1;
     g->z.next = next;
-    g->in = (pieces_t){.data = take(p, BUFFER), .size = BUFFER, .end = p->source.size};
     g->line = take(p, bytes_for(g, p->width));
-    return g->z.ring && g->in.data && g->line ? PICTURE_MORE : PICTURE_LARGE;
+    return g->z.ring && g->line && pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
 }
 
 picture_result_t png_open(picture_t *p)

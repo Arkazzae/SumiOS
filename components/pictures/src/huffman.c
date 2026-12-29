@@ -36,7 +36,13 @@ void bits_start(bits_t *b, uint32_t at)
 
 void bits_fill(picture_t *p, bits_t *b)
 {
+    const pieces_t *in = &b->in;
     while (b->left <= 24) {
+        if (!b->stopped && in->next < in->count && in->data[in->next] != 0xFF) { /* Nearly always. */
+            b->bits |= (uint32_t)in->data[b->in.next++] << (24 - b->left);
+            b->left += 8;
+            continue;
+        }
         int c = b->stopped ? -1 : next_byte(p, &b->in);
         if (c == 0xFF) {
             int next = next_byte(p, &b->in);

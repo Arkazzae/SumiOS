@@ -1,6 +1,7 @@
 #include "internal.h"
 
-enum { READING = 700 }; /* Microseconds for a sector from the card. */
+/* Microseconds for a read from the card, and for each sector in it. */
+enum { CALL = 480, SECTOR = 300 };
 
 /* The tests put bytes that nobody may touch behind every piece of the memory. */
 #ifdef PICTURES_GUARD
@@ -30,7 +31,7 @@ bool read_at(picture_t *p, uint32_t at, void *data, size_t size)
 {
     if (p->lost || at > p->source.size || size > p->source.size - at)
         return false;
-    p->work -= (int32_t)(size * READING / 512);
+    p->work -= (int32_t)(CALL + size * SECTOR / 512);
     p->lost = p->source.read(p->source.user, at, data, size) != size;
     return !p->lost;
 }
@@ -49,6 +50,15 @@ bool pieces_more(picture_t *p, pieces_t *b)
     b->at += size;
     b->count = (uint16_t)size;
     return true;
+}
+
+bool pieces_room(picture_t *p, pieces_t *b, uint32_t most, uint32_t end)
+{
+    uint8_t *data = NULL;
+    for (; most >= 512 && !(data = take(p, most)); most /= 2)
+        ;
+    *b = (pieces_t){.data = data, .size = (uint16_t)most, .end = end};
+    return data;
 }
 
 static picture_format_t format_of(const uint8_t *head)

@@ -2,7 +2,7 @@
  * those around it. */
 #include "internal.h"
 
-enum { BUFFER = 512, SPAN = 64, CODES = 4096, NOTHING = 0xFFFF };
+enum { BUFFER = 4096, SPAN = 64, CODES = 4096, NOTHING = 0xFFFF };
 
 typedef struct {
     pieces_t in;
@@ -75,8 +75,7 @@ static picture_result_t open(picture_t *p, gif_t *g)
     if (g->clear >= 0)
         memset(g->palette[g->clear], UNDER, 3);
     g->data = at;
-    g->in = (pieces_t){.data = take(p, BUFFER), .size = BUFFER, .end = p->source.size};
-    return g->in.data ? PICTURE_MORE : PICTURE_LARGE;
+    return pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
 }
 
 picture_result_t gif_open(picture_t *p)
