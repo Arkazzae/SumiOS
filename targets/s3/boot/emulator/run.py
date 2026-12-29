@@ -576,7 +576,7 @@ def main():
         boot(qemu, directory, "hid.raw",
              [*startup, "@hid-local", "@hid-online", "@hid-key", "@motion-offline",
               "@hid-mouse", "@hid-ok", "@hid-news"])
-        # Arena swaps Radio for the large package, keeping the same count.
+        # Arena swaps Radio and Files for Large and Search, keeping the same count.
         boot(qemu, directory, "arena.raw",
              [*startup, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20",
               "@arena-card-apps", "@arena-gbc", "@arena-gameboy", "@arena-nes", "@arena-p8",
