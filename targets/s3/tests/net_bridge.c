@@ -828,7 +828,7 @@ int main(int argc, char **argv)
             link_name_t open = {.len = LINK_NAME_MAX};
             memset(open.bytes, 1, LINK_NAME_MAX);
             assert(!s3_wifi_remember(&odd, "long enough") && !s3_wifi_remember(&open, ""));
-        } else if (size == 2013) {
+        } else if (size == 2025) {
             open_air();
         } else if (size == 2023) {
             unplug();
@@ -844,7 +844,7 @@ int main(int argc, char **argv)
             allowed = !allowed;
         } else if (size == 2019) {
             join(station.address + 1); /* Another lease. */
-        } else if (size == 2020) {
+        } else if (size == 2026) {
             unreachable = !unreachable;
         } else if (size == 2021) {
             s3_portal_close();
