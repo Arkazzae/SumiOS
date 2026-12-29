@@ -258,13 +258,13 @@ uint8_t *gba_link(gba_t *g, uint32_t a, bool write)
 }
 uint32_t gba_look(gba_t *g, uint32_t a, unsigned w)
 {
-    const uint8_t *p = gba_link(g, a, false);
+    const uint8_t *p = a >> 24 == 4 ? NULL : gba_link(g, a, false);
     return p ? get(p + (a & (GBA_PAGE - w)), w) : gba_data(g, a, w);
 }
 uint32_t gba_data(gba_t *g, uint32_t a, unsigned w)
 {
     unsigned high = a >> 24;
-    if (high == 14 || high == 15) {
+    if (high >= 14 && high < 16) {
         gba_drop(g);
         return (gba_chip_read(g, a) * 0x01010101u) & mask(w);
     }
