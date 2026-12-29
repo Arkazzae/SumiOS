@@ -3,6 +3,7 @@
 #include "xip.h"
 #include "app.h"
 #include "card/apps.h"
+#include "card/permit.h"
 #include "store.h"
 #ifdef S3_FLASH_STORE
 #include "update/official.h"
@@ -102,6 +103,7 @@ static const s3_apps_board_t board = {
 #ifdef S3_FLASH_STORE /* Otherwise a test image with the table alone. */
     .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .offer = offer,
 #endif
+    .says = permit_says, .allowed = permit_has,
     .load = load, .save = save, .working = progress,
     .memory = s3_app_library_memory, .lent = s3_app_page_lent,
 };

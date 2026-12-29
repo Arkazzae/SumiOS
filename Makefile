@@ -59,7 +59,7 @@ TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
-TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps
+TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps $(BUILD)/test_s3_permit
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
@@ -216,9 +216,22 @@ $(BUILD)/test_s3_apps: targets/s3/tests/test_apps.c targets/s3/card/apps.c targe
                        targets/s3/update/official.c targets/s3/update/official.h \
                        targets/s3/tests/nor.c targets/s3/tests/nor.h components/system/src/library.c \
                        components/system/src/catalog.c components/system/include/system/library.h \
+                       targets/s3/card/permit.c targets/s3/card/permit.h targets/s3/store.c targets/s3/store.h \
                        $(S3_UPDATE) $(S3_UPDATE_HEADERS) tests/test.h $(BUILD)/official/vectors.h
 	$(CC) $(CFLAGS) $(SAN) -Itargets/s3 -I$(BUILD)/official -include $(BUILD)/official/key.h \
 	    -o $@ $(filter %.c,$^)
+
+comma := ,
+
+# The owner's list of allowed apps in the settings store. The reserved ids are
+# compared with direct.c for every app here.
+$(BUILD)/test_s3_permit: targets/s3/tests/test_permit.c targets/s3/card/permit.c targets/s3/card/permit.h \
+                         targets/s3/card/apps.h targets/s3/store.c targets/s3/store.h targets/s3/tests/nor.c \
+                         targets/s3/tests/nor.h components/system/src/direct/direct.c \
+                         components/system/src/direct/direct.h tests/test.h $(wildcard apps/*/app.json)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -Itargets/s3 -Icomponents/system/src/direct \
+	    -DAPP_IDS='$(patsubst apps/%/app.json,"%"$(comma),$(sort $(wildcard apps/*/app.json)))' -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_card: targets/s3/tests/test_card.c targets/s3/tests/card_disk.c targets/s3/tests/card_model.c \
                       targets/s3/tests/card_disk.h targets/s3/tests/card_model.h tests/test.h \
