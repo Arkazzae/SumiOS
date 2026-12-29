@@ -93,11 +93,13 @@ def card_apps_fixture(directory):
 def arena_apps():
     """Give each card app its own cache pages. QEMU keeps translated code
     when a second package reuses a physical flash page in the same boot.
-    Only this fixture swaps Radio for the large test app."""
+    Only this fixture swaps Radio for the large test app and the two-page
+    Files for Search. Neither replaced app is used in this session."""
     from apps.build import PAGE, image
 
     names = (HERE / "emulator/tour.txt").read_text().split()
     names.remove("radio")
+    names[names.index("files")] = "search"
     packages = [(OUT / f"apps/{name}.app").read_bytes() for name in names]
     packages.append((OUT / "with-apps/arena/apps/large.app").read_bytes())
     cards = ("gameboy", "snes", "sms", "pce")
