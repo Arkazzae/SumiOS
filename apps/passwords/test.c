@@ -170,6 +170,7 @@ int main(void)
     stage_close();
     stage_open(&app_passwords);
     stage_type("wrong passphrase\n");
+    CHECK(stage_picture("wrong"));
     press(OS_KEY_ENTER);
     CHECK(stage_typing());
     stage_close();
