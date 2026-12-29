@@ -3,8 +3,8 @@
     "wifi": {"size": 90112, "why": "10,176 bytes for the rings and the frames on their way out, the rest is the driver's heap; from s3_wifi_lend until s3_wifi_close has returned true (vendor/network.h, vendor/air.c)"},
     "resident-code": {"size": 20864, "why": "resident code before the @sram0 line of targets/s3/boot/resident.list, vendor/ram.list and the libraries' own code for RAM"},
     "home-shell": {"size": 2496},
-    "small-state": {"size": 4992, "at": "0x3FC95180"},
-    "stack": {"at": "0x3FC96500"}
+    "small-state": {"size": 4608, "at": "0x3FC95180"},
+    "stack": {"at": "0x3FC96380"}
   },
   "add": [
     {"name": "vendor-static", "owner": "vendor/system.ld", "size": 21040, "align": 16, "when": ["wifi"], "dma": false, "at": "0x3FCE9C00",

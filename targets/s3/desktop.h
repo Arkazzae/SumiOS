@@ -54,6 +54,7 @@ typedef struct {
     char stopped_app[16]; /* Its id, empty for the system. */
     s3_banner_t banner;
     char shortcuts[4]; /* Letters whose press with Fn was the system's, until they are up. */
+    uint8_t loud; /* The volume before Fn and M behind the lock, 0 for none yet. */
     bool shoot; /* Fn and P: a picture of the screen is wanted. */
 #endif
     int battery; /* -1 until the first calibrated sample. */
