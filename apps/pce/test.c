@@ -2,6 +2,7 @@
 #include "../../components/pce/src/internal.h"
 #include "builtin.h"
 #include "stage/stage.h"
+#include <limits.h>
 
 extern const os_app_t app_pce;
 static pce_t p;
@@ -98,6 +99,11 @@ static void loops(void)
         program(wait, sizeof wait, to);
         CHECK_EQ(p.cycles, (to + 11) / 12 * 12);
     }
+    /* Without a jump back the clock of the last loop must not run on indefinitely. */
+    program(wait, sizeof wait, 0);
+    p.cpu.loop_left = INT_MAX;
+    pce_run(&p, 1);
+    CHECK_EQ(p.cpu.pc, 0xe002);
     /* The timer ends the wait. Instruction by instruction and all at once come out the same. */
     static const uint8_t tick[] = {0xad, 3, 0x14, 0x29, 4, 0xf0, 0xf9, 0xe6, 0x20, 0x80, 0xfe};
     for (unsigned i = 0; i < 40; i += 3) {
