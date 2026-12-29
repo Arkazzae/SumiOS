@@ -40,5 +40,14 @@ bool stage_link_waits(void);
 bool stage_http_busy(void);
 void stage_http_drop(void);
 
+/* True while the open app handles a key. */
+bool stage_in_key(void);
+
+/* openwith.c: as an app opens and after it closes, and whether it asked for a file to be opened in
+ * another app in the key that has just ended. */
+void stage_handed_start(void);
+void stage_handed_end(void);
+bool stage_hands(void);
+
 /* Stops the player and forgets its list. */
 void stage_play_forget(void);

@@ -16,16 +16,6 @@ static const opener_known_t known[] = {
     {"txt", "reader", "Reader", "pl\0Czytnik\0"},
     {NULL, NULL, NULL, NULL},
 };
-static const char *there[8];
-
-static bool installed(const char *id)
-{
-    for (int i = 0; i < 8 && there[i]; i++)
-        if (!strcmp(there[i], id))
-            return true;
-    return false;
-}
-
 /* The list as "id+" for official, "id" for the rest, with | before each new state. */
 static const char *shown(const opener_list_t *l)
 {
@@ -53,15 +43,13 @@ static void lists(void)
 {
     opener_list_t l;
     opener_start(&l, "txt", known);
-    memset(there, 0, sizeof there);
-    opener_missing(&l, installed);
+    opener_missing(&l);
     SHOWS("| | editor+ reader+ ");
     CHECK(!strcmp(opener_find(&l, "reader")->names + 3, "Czytnik"));
     CHECK(!opener_find(&l, "gameboy"));
 
     /* Official first, then the id, whatever the order they were found in. */
     opener_start(&l, "txt", known);
-    there[0] = "reader";
     opener_add(&l, "zeta", "Zeta", NULL, "txt\0", false);
     opener_add(&l, "alpha", "Alpha", NULL, "epub\0txt\0", false);
     opener_add(&l, "words", "Words", NULL, "txt\0", true);
@@ -69,7 +57,7 @@ static void lists(void)
     opener_add(&l, "music", "Music", NULL, "mp3\0", true);
     opener_add(&l, "plain", "Plain", NULL, NULL, true);
     opener_add(&l, "near", "Near", NULL, "txt2\0tx\0", true);
-    opener_missing(&l, installed);
+    opener_missing(&l);
     SHOWS("words+ alpha zeta | reader+ | editor+ ");
 
     /* No id twice, and the first one added stays. */
@@ -83,14 +71,13 @@ static void lists(void)
     opener_add(&l, "reader", "Reader", NULL, "epub\0txt\0", true);
     SHOWS("reader+ ");
     opener_start(&l, "zip", known);
-    opener_missing(&l, installed);
+    opener_missing(&l);
     CHECK_EQ(l.count, 0);
 
     /* Too many: the best ones stay. */
     static char ids[20][8];
     opener_start(&l, "txt", known);
-    memset(there, 0, sizeof there);
-    opener_missing(&l, installed);
+    opener_missing(&l);
     for (int i = 19; i >= 0; i--) {
         snprintf(ids[i], sizeof ids[i], "x%02d", i);
         opener_add(&l, ids[i], ids[i], NULL, "txt\0", i == 19);
@@ -148,8 +135,8 @@ static void note(void)
     CHECK(!opener_back(&n, "reader", back));
 
     /* There, once, and back, once. */
-    CHECK(opener_ask(&n, "/a.epub", "reader", "files"));
-    CHECK(!opener_ask(&n, "/b.epub", "music", "files")); /* The first one stays. */
+    CHECK(opener_ask(&n, "/a.epub", "reader", "files", false));
+    CHECK(!opener_ask(&n, "/b.epub", "music", "files", false)); /* The first one stays. */
     CHECK(!opener_read(&n, "reader", path, sizeof path)); /* It has not started. */
     CHECK(!strcmp(opener_go(&n), "reader"));
     CHECK(!opener_go(&n));
@@ -161,28 +148,28 @@ static void note(void)
     CHECK(!opener_back(&n, "reader", back) && !opener_back(&n, "files", back));
 
     /* The app may leave without asking. Another app that closes ends the note. */
-    CHECK(opener_ask(&n, "/a.epub", "reader", "files") && opener_go(&n));
+    CHECK(opener_ask(&n, "/a.epub", "reader", "files", false) && opener_go(&n));
     CHECK(opener_back(&n, "reader", back));
-    CHECK(opener_ask(&n, "/a.epub", "reader", "files") && opener_go(&n));
+    CHECK(opener_ask(&n, "/a.epub", "reader", "files", false) && opener_go(&n));
     CHECK(!opener_back(&n, "clock", back));
     CHECK(!opener_read(&n, "reader", path, sizeof path));
 
     /* One step back, no chain, and none to itself. */
-    CHECK(opener_ask(&n, "/a.epub", "reader", "files") && opener_go(&n));
+    CHECK(opener_ask(&n, "/a.epub", "reader", "files", false) && opener_go(&n));
     CHECK(opener_read(&n, "reader", path, sizeof path));
-    CHECK(opener_ask(&n, "/b.mp3", "music", "reader") && opener_go(&n));
+    CHECK(opener_ask(&n, "/b.mp3", "music", "reader", false) && opener_go(&n));
     CHECK(opener_back(&n, "music", back) && !strcmp(back, "reader"));
     CHECK(!opener_back(&n, "reader", back));
-    CHECK(opener_ask(&n, "/b.epub", "reader", "reader") && opener_go(&n));
+    CHECK(opener_ask(&n, "/b.epub", "reader", "reader", false) && opener_go(&n));
     CHECK(opener_read(&n, "reader", path, sizeof path) && !strcmp(path, "/b.epub"));
     CHECK(!opener_back(&n, "reader", back));
 
     /* A lock before the file was taken leaves the file, one after it leaves nothing. */
-    CHECK(opener_ask(&n, "/a.epub", "reader", "files") && opener_go(&n));
+    CHECK(opener_ask(&n, "/a.epub", "reader", "files", false) && opener_go(&n));
     opener_lock(&n);
     CHECK(opener_read(&n, "reader", path, sizeof path));
     CHECK(!opener_back(&n, "reader", back));
-    CHECK(opener_ask(&n, "/a.epub", "reader", "files") && opener_go(&n));
+    CHECK(opener_ask(&n, "/a.epub", "reader", "files", false) && opener_go(&n));
     CHECK(opener_read(&n, "reader", path, sizeof path));
     opener_lock(&n);
     CHECK(!opener_back(&n, "reader", back));
@@ -191,19 +178,22 @@ static void note(void)
     char longest[OPENER_PATH + 1];
     memset(longest, 'a', sizeof longest);
     longest[OPENER_PATH] = 0;
-    CHECK(!opener_ask(&n, longest, "reader", "files"));
-    CHECK(!opener_ask(&n, "/a", "sixteen-letters-", "files"));
-    CHECK(!opener_ask(&n, "/a", "reader", "sixteen-letters-"));
-    CHECK(!opener_ask(&n, "/a", "", "files"));
+    CHECK(!opener_ask(&n, longest, "reader", "files", false));
+    CHECK(!opener_ask(&n, "/a", "sixteen-letters-", "files", false));
+    CHECK(!opener_ask(&n, "/a", "reader", "sixteen-letters-", false));
+    CHECK(!opener_ask(&n, "/a", "", "files", false));
     CHECK(!opener_go(&n));
     longest[OPENER_PATH - 1] = 0;
-    CHECK(opener_ask(&n, longest, "fifteen-letters", "fifteen-lettert") && opener_go(&n));
+    CHECK(opener_ask(&n, longest, "fifteen-letters", "fifteen-lettert", false) && opener_go(&n));
     CHECK(opener_read(&n, "fifteen-letters", path, sizeof path) && !strcmp(path, longest));
     CHECK(opener_back(&n, "fifteen-letters", back) && !strcmp(back, "fifteen-lettert"));
 
-    CHECK(opener_ask(&n, "/a.epub", "reader", "files") && opener_go(&n));
+    CHECK(opener_ask(&n, "/a.epub", "reader", "files", false) && opener_go(&n));
     opener_clear(&n);
     CHECK(!opener_read(&n, "reader", path, sizeof path));
+
+    CHECK(opener_ask(&n, "/a.gb", "gameboy", "files", true) && n.store);
+    CHECK(opener_go(&n) && opener_ask(&n, "/a.gb", "gameboy", "files", false) && !n.store);
 }
 
 int main(void)

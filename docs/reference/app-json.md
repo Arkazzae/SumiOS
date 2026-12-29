@@ -83,4 +83,4 @@ The builder puts this into the package, and the device believes only the package
 }
 ```
 
-1 to 8 endings of file names, each 1 to 4 of `a-z` and `0-9`, without the dot. When the owner chooses such a file in another app, for example in Files, that app can hand it over to yours. Name only what `app.c` really opens. A capital letter in the name of a file makes no difference: `BOOK.EPUB` ends in `epub`.
+1 to 8 endings of file names, each 1 to 4 of `a-z` and `0-9`, without the dot. When the owner chooses such a file in another app, for example in Files, that app can [hand it over](files.md#os_open_with), and yours asks for it with [`os_opened`](files.md#os_opened). An app that never asks starts as always, so name only what `app.c` really opens. A capital letter in the name of a file makes no difference: `BOOK.EPUB` ends in `epub`.

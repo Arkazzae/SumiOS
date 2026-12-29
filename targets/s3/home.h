@@ -55,6 +55,9 @@ uint8_t s3_home_bars(void); /* For the status bar: 1 to 3, or 0. */
 /* Notifications, as Fn+N opens them. An app or a view of the system has been
  * closed before. */
 void s3_home_open_notices(desktop_t *d);
+/* The page of an app in the Store, which reads its list first. An app has been
+ * closed before. A build without the Store says that the app is missing. */
+void s3_home_open_store(desktop_t *d, const char *id);
 bool s3_home_notices_shown(void);
 void s3_home_notices(void); /* They have changed. */
 /* Tells the shell what the drive says. True when that changed. */

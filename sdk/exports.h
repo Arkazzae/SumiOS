@@ -177,3 +177,8 @@ EXPORT(os_http_stream)
 /* Notifications, also for a later time. */
 EXPORT(os_notify)
 EXPORT(os_notify_cancel)
+
+/* A file in the app made for it. */
+EXPORT(os_opener)
+EXPORT(os_open_with)
+EXPORT(os_opened)

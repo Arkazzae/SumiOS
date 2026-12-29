@@ -109,10 +109,12 @@ void opener_add(opener_list_t *l, const char *id, const char *name, const char *
                              names_ending(opens, l->ending) ? OPENER_READY : OPENER_OLD, official});
 }
 
-void opener_missing(opener_list_t *l, bool (*installed)(const char *id))
+void opener_missing(opener_list_t *l)
 {
+    /* An installed one was wanted as well. If it is not on the list, better ones fill that, and this
+     * would come after it. */
     for (const opener_known_t *k = l->known; k->ending; k++)
-        if (!strcmp(k->ending, l->ending) && !installed(k->id))
+        if (!strcmp(k->ending, l->ending))
             insert(l, (opener_t){k->id, k->name, k->names, OPENER_MISSING, true});
 }
 
@@ -121,7 +123,8 @@ void opener_clear(opener_note_t *n)
     memset(n, 0, sizeof *n);
 }
 
-bool opener_ask(opener_note_t *n, const char *path, const char *target, const char *from)
+bool opener_ask(opener_note_t *n, const char *path, const char *target, const char *from,
+                bool store)
 {
     size_t bytes = strnlen(path, OPENER_PATH) + 1;
     size_t to = strnlen(target, OPENER_ID) + 1, back = strnlen(from, OPENER_ID) + 1;
@@ -133,6 +136,7 @@ bool opener_ask(opener_note_t *n, const char *path, const char *target, const ch
     /* An app that opens a file in itself is left with one Esc, not two. */
     if (strcmp(target, from))
         memcpy(n->back, from, back);
+    n->store = store;
     n->state = WAITS;
     return true;
 }

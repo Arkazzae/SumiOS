@@ -68,5 +68,34 @@ bool os_make_folder(const char *path);
 bool os_rename(const char *from, const char *to);
 bool os_remove(const char *path); /* A file or an empty folder. */
 
+/* Opening a file in the app made for it. An app says in "opens" of its app.json which endings it
+ * opens, see docs/reference/app-json.md. */
+typedef enum {
+    OS_OPENER_READY,
+    OS_OPENER_OLD,     /* Installed, but its version does not open such files. */
+    OS_OPENER_MISSING, /* Not installed. The Store has it. */
+} os_opener_state_t;
+
+typedef struct {
+    char id[16];
+    char name[32]; /* In the owner's language. */
+    os_opener_state_t state;
+} os_opener_t;
+
+/* App `i` for files with this ending, such as "epub", in capitals or not. False past the last one.
+ * The first one is the best. Ready ones come before old ones, and those before missing ones. */
+bool os_opener(const char *ending, int i, os_opener_t *out);
+
+/* Opens the file in the app with this id, one that os_opener gives for its ending. Works only in
+ * key(), and once for a key. After key() returns this app closes as usual, and Esc in the other one
+ * opens it again, from open(). For an app that is old or missing its page in the Store opens instead,
+ * and nothing comes back. The path is absolute, without "." and "..", of an existing file. False
+ * when nothing will happen. */
+bool os_open_with(const char *path, const char *id);
+
+/* The path of the file this app was opened with. Ask in open(): it is true once, and only in an app
+ * that was opened with a file. `room` is best OS_PATH_MAX + 1. A path that does not fit gives false. */
+bool os_opened(char *path, size_t room);
+
 /* Kilobytes on the card. */
 bool os_space(uint32_t *free_kb, uint32_t *total_kb);

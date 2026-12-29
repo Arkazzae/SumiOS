@@ -583,6 +583,7 @@ that the system uses is stored as 0, as it may be a piece of data.
 | 0x50000080, 108 bytes | The loader's handoff |
 | 0x50000100, 188 bytes | The last crash and the current run |
 | 0x500001C0, 40 bytes | [The clock](#the-clock-over-a-restart) |
+| 0x50000200, 552 bytes | [A file on its way to another app](#a-file-for-another-app), cleared at every start |
 
 The confirmed system's restarts are not failed trials: the pending flag is
 already clear. An app that crashes is never opened by itself. For a system
@@ -655,6 +656,21 @@ Before `@sumios-s3-running` the system sends one line over USB serial:
 and the time in UTC seconds (0 for none), all in hexadecimal.
 
 What such a clock counts for is in [the services' notes](svc/README.md#what-a-clock-proves).
+
+## A file for another app
+
+[`openwith.c`](openwith.c) hands a file from one app to another: `os_opener`,
+`os_open_with` and `os_opened` of the SDK. The path, the app it is for and the
+app that asked lie in RTC slow memory, as 552 bytes are too much for the RAM.
+Unlike the records before it the note does not count after a restart:
+`probe` clears it before the library starts. It is also cleared whenever home
+is in front, so G0, a refusal and a wait that was given up end it. A lock keeps
+the file for an app that has not asked for it yet, and forgets the way back.
+
+The order of the apps, the rules for a path and the note itself are in
+[`opener.c`](../../components/system/src/opener.c), which knows no hardware. The
+apps come from the packages in flash and the shelf behind them, read in place,
+as the library has no memory while an app is open.
 
 ## Factory reset
 

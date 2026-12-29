@@ -929,6 +929,21 @@ void s3_home_open_notices(desktop_t *d)
     after(d, device);
 }
 
+void s3_home_open_store(desktop_t *d, const char *id)
+{
+    restore(d);
+#ifdef HOME_STORE
+    bool device = shell_device_shown(&shell);
+    shell_open_store(&shell, id);
+    after(d, device);
+#else
+    s3_select(d, SYSTEM);
+    memcpy(d->app, id, strnlen(id, sizeof d->app - 1));
+    d->refused = S3_APPS_GONE;
+    s3_home_refuse(d);
+#endif
+}
+
 bool s3_home_notices_shown(void)
 {
     return shell.config && shell_notices_shown(&shell);

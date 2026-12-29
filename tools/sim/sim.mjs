@@ -99,8 +99,8 @@ async function library() {
   const all = ['components/gfx/src', 'components/gfx/assets', 'components/player/src',
     'tools/common', 'tools/stage'].flatMap(sources)
     .filter(c => !c.endsWith('/cities.c')).concat(join(root, 'targets/s3/svc/rules.c'),
-      join(root, 'components/system/src/keymap.c'), join(root, 'components/update/src/json.c'),
-      join(root, 'components/inbox/src/inbox.c'))
+      join(root, 'components/system/src/keymap.c'), join(root, 'components/system/src/opener.c'),
+      join(root, 'components/update/src/json.c'), join(root, 'components/inbox/src/inbox.c'))
   mkdirSync(lib, { recursive: true })
   return Promise.all([cities(headers), ...all.map(async c => {
     const o = join(lib, c.slice(root.length + 1).replaceAll('/', '_').replace(/\.c$/, '.o'))

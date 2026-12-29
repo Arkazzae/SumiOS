@@ -103,6 +103,12 @@ An app calls [`os_notify`](reference/system.md#os_notify), the system `s3_notify
 
 [`targets/s3/notify.c`](../targets/s3/notify.c) looks four times a second whether one is due and decides about the banner, the sound and the light. While a game, an emulator or the microphone is in use, or the device is [locked](#the-pin), it leaves only the entry. A timer that ends then rings and stands on the lock, and turning it off there marks its entry as seen.
 
+## A file for another app
+
+[`opens`](reference/app-json.md#opens) in an app's `app.json` goes into its package, and for a package that is only on the card into the shelf, the index in the last page of the apps partition. [`components/system/src/opener.c`](../components/system/src/opener.c) orders the apps for an ending. It also knows the project's apps from a table made at build time, so an app that is old or not installed can be offered too.
+
+[`targets/s3/openwith.c`](../targets/s3/openwith.c) keeps the path, the app it is for and the one that asked in one note. After `key` the asking app closes, and the other one starts the way the launcher starts it, with the same questions and checks. The note is in memory that outlives a restart, only because a path does not fit elsewhere. It is cleared at every start, and whenever home is in front.
+
 ## System updates
 
 The running system is never overwritten.

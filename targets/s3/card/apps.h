@@ -16,6 +16,7 @@
 #pragma once
 
 #include "system/library.h"
+#include "system/opener.h"
 #include "sumios/app.h"
 #include "../boot/loader/image.h"
 #include "../boot/loader/sha256.h"
@@ -176,6 +177,12 @@ uint16_t s3_apps_services(void);
  * used and nothing is written, so this works while an app has the board's
  * memory and the list above is empty. */
 const os_package_t *s3_apps_next(unsigned *page);
+/* The apps for the ending of a list that opener_start has begun, with the
+ * table's. They come from flash and the shelf in it, so this works while an
+ * app is open too, and of each app the version counts that would open. The
+ * strings point into flash. An app is official here if its id and size are
+ * on the list, which is enough for the order. Opening it checks all of it. */
+void s3_apps_openers(opener_list_t *list);
 /* The SHA-256 of a package in flash. Reads all of it. */
 void s3_apps_digest(const os_package_t *package, uint8_t sha256[32]);
 /* Whether a package in flash is official. Reads all of it. */

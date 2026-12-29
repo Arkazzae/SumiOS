@@ -60,8 +60,8 @@ bool opener_wanted(const opener_list_t *l, const char *id, const char *opens);
 void opener_add(opener_list_t *l, const char *id, const char *name, const char *names,
                 const char *opens, bool official);
 
-/* Adds the apps of the table that `installed` does not know. */
-void opener_missing(opener_list_t *l, bool (*installed)(const char *id));
+/* After every installed app: adds those of the table that are not on the list. */
+void opener_missing(opener_list_t *l);
 
 /* The app with this id, or NULL. */
 const opener_t *opener_find(const opener_list_t *l, const char *id);
@@ -71,6 +71,7 @@ const opener_t *opener_find(const opener_list_t *l, const char *id);
  * one of the three values opener.c gives it. */
 typedef struct {
     uint32_t state;
+    uint32_t store;         /* 1 when the target's page in the Store is to open, not the target. */
     char target[OPENER_ID]; /* The app the file is for, */
     char back[OPENER_ID];   /* and the one that opens again after it, "" for none. */
     char path[OPENER_PATH];
@@ -78,10 +79,11 @@ typedef struct {
 
 void opener_clear(opener_note_t *n);
 
-/* `from` asks for the file to be opened in `target`. False when a text does not fit, or when a file
+/* `from` asks for the file to be opened in `target`, or for its page in the Store. False when a text does not fit, or when a file
  * waits already, which stays as it is. An app that has been opened with a file can hand over
  * another one. The way back is then to it, and the earlier way back is forgotten. */
-bool opener_ask(opener_note_t *n, const char *path, const char *target, const char *from);
+bool opener_ask(opener_note_t *n, const char *path, const char *target, const char *from,
+                bool store);
 
 /* The app to start for the file that waits, or NULL. The file is that app's from here on. */
 const char *opener_go(opener_note_t *n);

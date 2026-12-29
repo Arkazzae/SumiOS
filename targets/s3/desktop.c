@@ -13,6 +13,7 @@
 #include "card/apps.h"
 #include "account.h"
 #include "consent.h"
+#include "openwith.h"
 #include "sideload.h"
 #endif
 #ifdef S3_BOOT_APPS
@@ -1148,6 +1149,8 @@ bool s3_launch_step(desktop_t *d)
         return false;
     int answer = s3_app_opening(d->now);
     s3_launched(d, answer);
+    if (d->view == HOME)
+        s3_open_forget();
     return answer != S3_APPS_WAIT;
 }
 #endif
@@ -1267,7 +1270,7 @@ static bool take(desktop_t *d, const os_key_t *event)
 #endif
         bool handled = s3_app_event(event, d->now, sample);
 #ifdef S3_LIBRARY
-        if (s3_account_asked(d))
+        if (s3_open_asked(d) || s3_account_asked(d))
             return true;
 #endif
         sense(d);
@@ -1373,6 +1376,10 @@ static bool take(desktop_t *d, const os_key_t *event)
             d->motion = MOTION_IDLE;
     }
     if (key == S3_KEY_ESC || key == GO_HOME) {
+#ifdef S3_LIBRARY
+        if (app && key == S3_KEY_ESC && s3_open_back(d))
+            return true;
+#endif
         if (app) {
             s3_app_close();
 #ifdef S3_BOOT_APPS
@@ -1438,6 +1445,7 @@ void s3_lock_moved(desktop_t *d)
         s3_notice_focus(NULL);
         if (*id)
             s3_hid_close(); /* Nobody sees what it types, and a key that is down would repeat. */
+        s3_open_locked();
         return;
     }
     if (!*id)
@@ -1607,6 +1615,8 @@ static bool route(desktop_t *d, const os_key_t *event)
         d->view = HOME;
     if (opened && d->view == HOME && event->code == GO_HOME)
         s3_home_leave();
+    if (d->view == HOME)
+        s3_open_forget();
     return taken;
 #else
     return take(d, event);
@@ -1716,6 +1726,7 @@ static void note(const char *line)
 #include "tests/shortcut_preview.h"
 #include "tests/shot_preview.h"
 #include "tests/lock_preview.h"
+#include "tests/open_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1823,7 +1834,7 @@ int main(int argc, char **argv)
         !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
         !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) ||
         !shortcut_preview(&d) || !shot_preview(&d) || !lock_preview(&d) ||
-        !s3_adjust(PREF_LANGUAGE, 1) || !lock_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1))
+        !open_preview(&d) || !s3_adjust(PREF_LANGUAGE, 1) || !lock_preview(&d) || !open_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1))
         return 1;
 #else
     if (argc > 3) {
