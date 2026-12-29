@@ -197,7 +197,7 @@ void pce_video_words(pce_t *p, const uint8_t *data, unsigned words)
 #define DOTS16(v) DOTS4(v), DOTS4((v) + 4), DOTS4((v) + 8), DOTS4((v) + 12)
 #define DOTS64(v) DOTS16(v), DOTS16((v) + 16), DOTS16((v) + 32), DOTS16((v) + 48)
 static const uint32_t dots[256] = {DOTS64(0), DOTS64(64), DOTS64(128), DOTS64(192)};
-static void eight(uint16_t *out, const uint16_t *rgb, uint32_t row)
+static inline void eight(uint16_t *out, const uint16_t *rgb, uint32_t row)
 {
     out[0] = rgb[row >> 28];
     out[1] = rgb[(row >> 24) & 15];
@@ -208,15 +208,15 @@ static void eight(uint16_t *out, const uint16_t *rgb, uint32_t row)
     out[6] = rgb[(row >> 4) & 15];
     out[7] = rgb[row & 15];
 }
-static void background(pce_t *p, unsigned w)
+__attribute__((noinline)) static void background(pce_t *p, unsigned w)
 {
     static const uint8_t shifts[] = {5, 6, 7, 7};
     unsigned shift = shifts[(p->reg[9] >> 4) & 3], y = p->scroll & (p->reg[9] & 64 ? 511 : 255);
     unsigned col = p->reg[7] >> 3, wrap = (1u << shift) - 1;
     const uint16_t *map = p->vram + ((y >> 3) << shift), *tiles = p->vram + (y & 7);
-    uint16_t *out = p->pixels, *end = out + (p->reg[7] & 7) + w;
+    uint16_t *out = p->pixels + 8 - (p->reg[7] & 7), *end = p->pixels + 8 + w;
     uint8_t *solid = p->solid + 2;
-    uint32_t empty = p->rgb[0] | (uint32_t)p->rgb[0] << 16;
+    uint16_t empty = p->rgb[0];
     for (; out < end; out += 8) {
         unsigned entry = map[col++ & wrap];
         const uint16_t *tile = tiles + ((entry & 2047) << 4);
@@ -225,10 +225,8 @@ static void background(pce_t *p, unsigned w)
         if (any)
             eight(out, p->rgb + ((entry >> 8) & 240),
                   dots[a & 255] | dots[a >> 8] << 1 | dots[b & 255] << 2 | dots[b >> 8] << 3);
-        else {
-            uint32_t *pair = (uint32_t *)(void *)out;
-            pair[0] = pair[1] = pair[2] = pair[3] = empty;
-        }
+        else
+            out[0] = out[1] = out[2] = out[3] = out[4] = out[5] = out[6] = out[7] = empty;
     }
     solid[0] = solid[1] = 0;
 }
@@ -240,7 +238,7 @@ static uint32_t turn(uint32_t row)
 }
 /* Sprites from the first one to the last, so a dot belongs to the first that has it, even if the
  * background hides it. Without a line only the flags for too many and for a hit are found. */
-static void sprites(pce_t *p, unsigned y, unsigned w, uint16_t *line)
+__attribute__((noinline)) static void sprites(pce_t *p, unsigned y, unsigned w, uint16_t *line)
 {
     unsigned cells = 0, skip = p->reg[7] & 7;
     bool narrow = (p->reg[9] & 12) == 4, hits = p->reg[5] & 1;
@@ -345,7 +343,7 @@ static void sprites(pce_t *p, unsigned y, unsigned w, uint16_t *line)
 void pce_video_line(pce_t *p, unsigned y, unsigned h, pce_line_t line)
 {
     unsigned w = ((p->reg[11] & 127) + 1) * 8;
-    uint16_t *pixels = p->pixels + (p->reg[7] & 7);
+    uint16_t *pixels = p->pixels + 8; /* On a word, for a faster scaler. */
     if (line) {
         if (p->reg[5] & 128)
             background(p, w);
