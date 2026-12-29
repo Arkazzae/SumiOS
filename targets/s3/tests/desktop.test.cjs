@@ -43,10 +43,11 @@ async function test(browser, language, pictures) {
       assert.deepEqual([s.unanswered, s.cut, failed, errors], [0, 0, [], []], what)
       return s
     }
+    // The dock fetches the icon of a window that is not pinned when it opens.
     const desktop = async () => {
       await page.locator('.clock').waitFor()
       await page.waitForFunction(() => /\d/.test(document.querySelector('.clock')?.textContent) &&
-        document.body.textContent.includes('67%') && [...document.images].every(i => i.complete && i.naturalWidth))
+        document.body.textContent.includes('67%') && [...document.images].every(i => (i.loading === 'lazy' && !i.offsetWidth) || (i.complete && i.naturalWidth)))
       assert.equal(await page.locator('.dock img[src="/icons/files.svg"]').isVisible(), true)
     }
 
