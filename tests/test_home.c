@@ -153,6 +153,9 @@ static void looks(void)
                    .face = &f,
                    .notice = "Battery low, 10%"};
     show("home-words-three", &h, -1);
+    h.status.portal = true; /* Its sign keeps its place beside a long one. */
+    h.notice = "Dentist, Marszałkowska 21 at 8:15";
+    show("home-notice-portal", &h, -1);
     f = face(UI_HANDS);
     f.hour = 21;
     f.minute = 48;
