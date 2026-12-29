@@ -1023,6 +1023,18 @@ secret. Without a card it leaves both out.
   move down. The files are set aside first and the list is written before they
   come back. A power cut leaves a profile without files at worst, never with
   those of another. A write that fails leaves everything as it was.
+* **SSH's login keys** are `/accounts/sshN.key`, 64 bytes: the private half and
+  the public one. N is no place in the list of hosts. A profile has the line
+  `key=N` with the public half after it, and a file with another public half is
+  not its own, so no change of the list leads a host to the key of another.
+  `key` with `new` or with the text of an OpenSSH file puts a key in a free N and
+  answers with that line, or with `refused=` and `locked`, `rsa`, `ecdsa`, `other`
+  or `none`. The list that names it is saved after that, in one piece, so a
+  power cut leaves the old list with its keys or the new one with its keys. A
+  save is refused with `OS_CHANGED` when a key would go to another server or
+  port, or to two, or is not there. Keys that no profile names go after a save and
+  with `tidy`, which each form calls when it opens. Nothing gives the private half
+  back, and the buffers of the card are cleared after each of these files.
 * **Apps with a `network` section** get the section and the values as
   JSON, never a secret. The form sends back the digest of the section it
   showed. If the package changed meanwhile, the word does not count.
@@ -1064,6 +1076,9 @@ of `direct.c`. The fields of the seven services come from their `app.json`
   is there. Leaving it out of the save keeps it.
 * **Removing a profile** saves the list without it. For Docker it is the
   `drop` above, so that its files go too.
+* **SSH's key** is a row that makes one with Enter, or shows the whole line for
+  `authorized_keys`. The form has its public half only. A new server or port
+  takes the key out of the form.
 * **A change meanwhile**, in the Portal, is found before the save, which
   compares what is on the card with what the form opened.
 * **The card has the accounts as plain text**, and the form says so.
@@ -1404,9 +1419,10 @@ All are below two thirds of the 10,240-byte slot. The release asks
 
 [`ssh.c`](ssh.c) is the release `ssh_request` on SumiOS's own client in
 [`../ssh`](../ssh), with no libssh. Same checks, results and answer as the
-release: one exec channel, the command at most 512 bytes on one line,
-password login only, no agent, forwarding or shell. The host key must
-match the profile's OpenSSH `SHA256:` pin before any password is sent.
+release: one exec channel, the command at most 512 bytes on one line, no
+agent, forwarding or shell. It logs in with a password or an Ed25519 key.
+The host key must match the profile's OpenSSH `SHA256:` pin before either
+is used.
 
 * **Transport.** Written from RFC 4253, 4252, 4254, 8731, 8709, 8332
   and 5656 and OpenSSH's notes on chacha20-poly1305 and AES-GCM.
@@ -1424,6 +1440,18 @@ match the profile's OpenSSH `SHA256:` pin before any password is sent.
   denies it. Ed25519 verification ([`ed25519.c`](../ssh/ed25519.c)) runs
   on the X25519 field arithmetic of the TLS client, cofactorless as in
   OpenSSH, and refuses S at or above L and non-canonical keys.
+* **Login key.** `publickey` with `ssh-ed25519`, signed in the first
+  request, as there is one key to try. A profile with a key never sends its
+  password: when the server refuses the key, or the file is missing, the
+  request is denied. The key is in the room's lease for the length of the
+  connection and wiped after it. Signing works the public key out of the seed
+  and refuses a file whose halves do not belong together.
+* **Constant time.** Signing doubles and adds for every bit and selects with
+  masks. [`ssh_time.py`](../tests/ssh_time.py) runs the code compiled for the
+  chip and compares every instruction and address for 16 keys. The compiler had
+  made branches of the 64-bit carries in the X25519 field and in SHA-512, which
+  TLS and WireGuard share, so both now add in 32 bits. It counts 54 million
+  instructions for a signature. Nobody has measured the time on a device.
 * **Sizes.** A packet up to 4,096 bytes, length and tag included, is
   accepted. OpenSSH's largest before the channel is its KEXINIT, about
   1,700 bytes; a KEX reply with a 4096-bit RSA key is about 1,150. RFC
@@ -1474,8 +1502,15 @@ Tests:
   unknown user, output over the limit on stdout and stderr, and a
   command that exits 3 or is killed. An unprivileged `sshd` logs in only
   the user who runs it and checks no password, so logins that must
-  succeed use a test-only Ed25519 public key login (`SSH_TEST_KEY`,
-  never in a release build); passwords are checked as refusals.
+  succeed use a key: one made from a seed as on the device, and one that
+  `ssh-keygen` wrote and the client imported. Passwords are checked as
+  refusals. A key that the server does not know is refused with no password
+  after it, and files of `ssh-keygen` with RSA, ECDSA or a password are
+  refused with their reason.
+* [`test_ssh_key.c`](../tests/test_ssh_key.c): the names of keys against
+  OpenSSL's base64, and key files that are cut or changed at every byte.
+* `make test-s3-ssh-time` is the check of constant time above. It skips without
+  the Xtensa compiler.
 * The [QEMU test](../../../tests/device/svc_qemu/run.py) runs SSH jobs
   through `os_request` and `os_response` against the same kind of
   `sshd` through the hub: a command, an answer cut at 4,096, a failing
