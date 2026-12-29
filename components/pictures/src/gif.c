@@ -29,7 +29,7 @@ static picture_result_t open(picture_t *p, gif_t *g)
 {
     uint8_t b[13];
     uint32_t at = 13;
-    if (!read_at(p, 0, b, 13))
+    if (!picture_read_at(p, 0, b, 13))
         return PICTURE_DAMAGED;
     if (b[10] & 0x80) {
         g->palette_at = at;
@@ -37,28 +37,28 @@ static picture_result_t open(picture_t *p, gif_t *g)
         at += 3 * g->colours;
     }
     for (int i = 0;; i++) {
-        if (i > 20000 || !read_at(p, at, b, 1))
+        if (i > 20000 || !picture_read_at(p, at, b, 1))
             return PICTURE_DAMAGED;
         if (b[0] == 0x2C)
             break;
-        if (b[0] != 0x21 || !read_at(p, at, b, 3))
+        if (b[0] != 0x21 || !picture_read_at(p, at, b, 3))
             return PICTURE_DAMAGED;
         at += 2;
         if (b[1] == 0xF9 && b[2] >= 4) {
             uint8_t control[4];
-            if (!read_at(p, at + 1, control, 4))
+            if (!picture_read_at(p, at + 1, control, 4))
                 return PICTURE_DAMAGED;
             g->clear = control[0] & 1 ? control[3] : -1;
         }
         for (;; i++) {
-            if (i > 20000 || !read_at(p, at, b, 1))
+            if (i > 20000 || !picture_read_at(p, at, b, 1))
                 return PICTURE_DAMAGED;
             at += 1 + (uint32_t)b[0];
             if (!b[0])
                 break;
         }
     }
-    if (!read_at(p, at, b, 10))
+    if (!picture_read_at(p, at, b, 10))
         return PICTURE_DAMAGED;
     p->width = little16(b + 5);
     p->height = little16(b + 7);
@@ -70,17 +70,17 @@ static picture_result_t open(picture_t *p, gif_t *g)
         at += 3 * g->colours;
     }
     if (!p->width || !p->height || !g->colours ||
-        !read_at(p, g->palette_at, g->palette, 3 * g->colours))
+        !picture_read_at(p, g->palette_at, g->palette, 3 * g->colours))
         return PICTURE_DAMAGED;
     if (g->clear >= 0)
         memset(g->palette[g->clear], UNDER, 3);
     g->data = at;
-    return pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
+    return picture_pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
 }
 
-picture_result_t gif_open(picture_t *p)
+picture_result_t picture_gif_open(picture_t *p)
 {
-    gif_t *g = p->state = take(p, sizeof *g);
+    gif_t *g = p->state = picture_take(p, sizeof *g);
     if (!g)
         return PICTURE_LARGE;
     memset(g, 0, sizeof *g);
@@ -95,10 +95,10 @@ static void restart(gif_t *g)
     g->old = NOTHING;
 }
 
-void gif_view(picture_t *p)
+void picture_gif_view(picture_t *p)
 {
     gif_t *g = p->state;
-    sink_needs(&p->sink, &g->x0, &g->x1, &g->y0, &g->y1);
+    picture_sink_needs(&p->sink, &g->x0, &g->x1, &g->y0, &g->y1);
     pieces_seek(&g->in, g->data);
     int size = next_byte(p, &g->in);
     g->damaged = size < 1 || size > 8;
@@ -113,7 +113,7 @@ void gif_view(picture_t *p)
         g->last[i] = (uint8_t)i;
     }
     for (int c = 0; c < 3; c++)
-        sink_begin(&p->sink, c, g->x0, 1);
+        picture_sink_begin(&p->sink, c, g->x0, 1);
 }
 
 /* The next code, -1 at the end of the data. */
@@ -144,14 +144,14 @@ static void end_row(picture_t *p, gif_t *g)
     static const uint8_t first[4] = {0, 4, 2, 1}, step[4] = {8, 8, 4, 2};
     if (g->y >= g->y0 && g->y < g->y1) {
         for (int c = 0; c < 3; c++)
-            sink_end(&p->sink, c);
+            picture_sink_end(&p->sink, c);
         if (g->interlaced)
-            sink_exact(&p->sink, g->y);
+            picture_sink_exact(&p->sink, g->y);
         else
-            sink_down(&p->sink, g->y, g->y + 1);
+            picture_sink_down(&p->sink, g->y, g->y + 1);
     }
     for (int c = 0; c < 3; c++)
-        sink_begin(&p->sink, c, g->x0, 1);
+        picture_sink_begin(&p->sink, c, g->x0, 1);
     p->work -= 12;
     g->x = 0;
     g->line++;
@@ -179,7 +179,7 @@ static void feed(picture_t *p, gif_t *g, const uint8_t *from, uint32_t n)
                 for (uint32_t i = 0; i < m; i++)
                     memcpy(rgb + 3 * i, g->palette[from[a - g->x + i]], 3);
                 for (int c = 0; c < 3; c++)
-                    sink_feed(&p->sink, c, rgb + c, 3, (int)m);
+                    picture_sink_feed(&p->sink, c, rgb + c, 3, (int)m);
                 a += m;
                 p->work -= (int32_t)(m / 4);
             }
@@ -192,7 +192,7 @@ static void feed(picture_t *p, gif_t *g, const uint8_t *from, uint32_t n)
     }
 }
 
-picture_result_t gif_step(picture_t *p)
+picture_result_t picture_gif_step(picture_t *p)
 {
     gif_t *g = p->state;
     while (p->work > 0 && !g->damaged && !g->done) {

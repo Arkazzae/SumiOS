@@ -4,7 +4,7 @@
 #include "internal.h"
 
 /* `side` is 8, 4, 2 or 1. `c` holds side x side coefficients row by row, `out` gets as many pixels. */
-void idct(int side, const int16_t *c, uint8_t *out);
+void picture_idct(int side, const int16_t *c, uint8_t *out);
 
 /* Huffman coded data. The next bits are the high ones of `bits`. */
 typedef struct {
@@ -22,17 +22,17 @@ typedef struct {
     const uint8_t *raw;
 } codes_t;
 
-bool codes_valid(const uint8_t counts[16], int *symbols);
-void codes_make(codes_t *t, const uint8_t *raw);
+bool picture_codes_valid(const uint8_t counts[16], int *symbols);
+void picture_codes_make(codes_t *t, const uint8_t *raw);
 
-void bits_start(bits_t *b, uint32_t at);
-void bits_fill(picture_t *p, bits_t *b);
+void picture_bits_start(bits_t *b, uint32_t at);
+void picture_bits_fill(picture_t *p, bits_t *b);
 
 /* At least 16 bits after it, or as many zeros. */
 static inline void bits_need(picture_t *p, bits_t *b)
 {
     if (b->left < 16)
-        bits_fill(p, b);
+        picture_bits_fill(p, b);
 }
 
 static inline void bits_drop(bits_t *b, int n)
@@ -54,7 +54,7 @@ static inline bool bits_over(const bits_t *b)
     return b->left < b->made_up;
 }
 
-int codes_long(bits_t *b, const uint8_t *raw);
+int picture_codes_long(bits_t *b, const uint8_t *raw);
 
 /* The next symbol, -1 for a code that the table does not have. */
 static inline int symbol(picture_t *p, bits_t *b, const codes_t *t)
@@ -62,7 +62,7 @@ static inline int symbol(picture_t *p, bits_t *b, const codes_t *t)
     bits_need(p, b);
     uint16_t e = t->fast[b->bits >> 24];
     if (!e)
-        return codes_long(b, t->raw);
+        return picture_codes_long(b, t->raw);
     bits_drop(b, e >> 8);
     return e & 255;
 }

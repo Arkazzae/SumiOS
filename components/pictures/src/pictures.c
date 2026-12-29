@@ -15,7 +15,7 @@ enum { GAP = 0 };
 #define SHUT(at, size) ((void)0)
 #endif
 
-void *take(picture_t *p, size_t size)
+void *picture_take(picture_t *p, size_t size)
 {
     size = (size + 7) & ~(size_t)7;
     if (size + GAP > p->room - p->used)
@@ -27,7 +27,7 @@ void *take(picture_t *p, size_t size)
     return at;
 }
 
-bool read_at(picture_t *p, uint32_t at, void *data, size_t size)
+bool picture_read_at(picture_t *p, uint32_t at, void *data, size_t size)
 {
     if (p->lost || at > p->source.size || size > p->source.size - at)
         return false;
@@ -37,7 +37,7 @@ bool read_at(picture_t *p, uint32_t at, void *data, size_t size)
 }
 
 /* Reads end where a sector ends, because the card gives whole ones. */
-bool pieces_more(picture_t *p, pieces_t *b)
+bool picture_pieces_more(picture_t *p, pieces_t *b)
 {
     uint32_t size = b->size - b->at % b->size, end = b->end < p->source.size ? b->end : p->source.size;
     b->next = b->count = 0;
@@ -45,17 +45,17 @@ bool pieces_more(picture_t *p, pieces_t *b)
         return false;
     if (size > end - b->at)
         size = end - b->at;
-    if (!read_at(p, b->at, b->data, size))
+    if (!picture_read_at(p, b->at, b->data, size))
         return false;
     b->at += size;
     b->count = (uint16_t)size;
     return true;
 }
 
-bool pieces_room(picture_t *p, pieces_t *b, uint32_t most, uint32_t end)
+bool picture_pieces_room(picture_t *p, pieces_t *b, uint32_t most, uint32_t end)
 {
     uint8_t *data = NULL;
-    for (; most >= 512 && !(data = take(p, most)); most /= 2)
+    for (; most >= 512 && !(data = picture_take(p, most)); most /= 2)
         ;
     *b = (pieces_t){.data = data, .size = (uint16_t)most, .end = end};
     return data;
@@ -88,13 +88,13 @@ picture_result_t picture_open(void *memory, size_t size, const picture_source_t 
     p->source = *source;
     p->room = (uint32_t)(size - sizeof *p);
     p->turn = 1;
-    if (!read_at(p, 0, head, sizeof head))
+    if (!picture_read_at(p, 0, head, sizeof head))
         return p->lost ? PICTURE_LOST : PICTURE_DAMAGED;
     p->format = (uint8_t)format_of(head);
-    picture_result_t r = p->format == PICTURE_JPEG  ? jpeg_open(p)
-                         : p->format == PICTURE_PNG ? png_open(p)
-                         : p->format == PICTURE_GIF ? gif_open(p)
-                         : p->format == PICTURE_BMP ? bmp_open(p)
+    picture_result_t r = p->format == PICTURE_JPEG  ? picture_jpeg_open(p)
+                         : p->format == PICTURE_PNG ? picture_png_open(p)
+                         : p->format == PICTURE_GIF ? picture_gif_open(p)
+                         : p->format == PICTURE_BMP ? picture_bmp_open(p)
                          : p->format                ? PICTURE_FOREIGN
                                                     : PICTURE_DAMAGED;
     return p->lost ? PICTURE_LOST : r;
@@ -115,25 +115,25 @@ void picture_view(picture_t *p, const picture_view_t *view)
 {
     p->view = *view;
     p->lost = false;
-    sink_start(&p->sink, view, p->width, p->height, p->turn);
+    picture_sink_start(&p->sink, view, p->width, p->height, p->turn);
     if (p->format == PICTURE_JPEG)
-        jpeg_view(p);
+        picture_jpeg_view(p);
     else if (p->format == PICTURE_PNG)
-        png_view(p);
+        picture_png_view(p);
     else if (p->format == PICTURE_GIF)
-        gif_view(p);
+        picture_gif_view(p);
     else
-        bmp_view(p);
+        picture_bmp_view(p);
 }
 
 picture_result_t picture_step(picture_t *p, uint16_t *pixels, int32_t work)
 {
     p->work = work;
     p->sink.pixels = pixels;
-    picture_result_t r = p->format == PICTURE_JPEG  ? jpeg_step(p)
-                         : p->format == PICTURE_PNG ? png_step(p)
-                         : p->format == PICTURE_GIF ? gif_step(p)
-                                                    : bmp_step(p);
+    picture_result_t r = p->format == PICTURE_JPEG  ? picture_jpeg_step(p)
+                         : p->format == PICTURE_PNG ? picture_png_step(p)
+                         : p->format == PICTURE_GIF ? picture_gif_step(p)
+                                                    : picture_bmp_step(p);
     return p->lost ? PICTURE_LOST : r;
 }
 

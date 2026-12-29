@@ -2,7 +2,7 @@
 
 enum { NEXT_BLOCK, STORED, CODES, END };
 
-void inflate_start(inflate_t *z)
+void picture_inflate_start(inflate_t *z)
 {
     z->written = z->bits = z->stored = 0;
     z->left = z->made_up = 0;
@@ -197,7 +197,7 @@ static bool begin_block(picture_t *p, inflate_t *z)
     return kind == 1 ? fixed_codes(z) : kind == 2 && read_codes(p, z);
 }
 
-inflate_result_t inflate(picture_t *p, inflate_t *z, uint32_t least)
+inflate_result_t picture_inflate(picture_t *p, inflate_t *z, uint32_t least)
 {
     static const uint16_t length_base[29] = {3,  4,  5,  6,  7,  8,  9,  10,  11,  13,
                                              15, 17, 19, 23, 27, 31, 35, 43,  51,  59,

@@ -98,14 +98,14 @@ static found_t quantization(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 {
     uint8_t b[64];
     while (size) {
-        if (!read_at(p, at, b, 1))
+        if (!picture_read_at(p, at, b, 1))
             return BROKEN;
         int id = b[0] & 15, wide = b[0] >> 4;
         uint32_t need = 1 + (wide ? 128 : 64);
         if (id > 3 || wide > 1 || size < need)
             return BROKEN;
         for (int half = 0; half <= wide; half++) {
-            if (!read_at(p, at + 1 + 64 * (uint32_t)half, b, 64))
+            if (!picture_read_at(p, at + 1 + 64 * (uint32_t)half, b, 64))
                 return BROKEN;
             for (int i = 0; i < 64 >> wide; i++)
                 j->quant[id][32 * half + i] = (uint16_t)(wide ? big16(b + 2 * i) : b[i]);
@@ -122,15 +122,15 @@ static found_t huffman(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
     uint8_t head[17];
     while (size) {
         int n;
-        if (size < 17 || !read_at(p, at, head, 17))
+        if (size < 17 || !picture_read_at(p, at, head, 17))
             return BROKEN;
-        if ((head[0] & ~0x13) || !codes_valid(head + 1, &n) || size < 17 + (uint32_t)n)
+        if ((head[0] & ~0x13) || !picture_codes_valid(head + 1, &n) || size < 17 + (uint32_t)n)
             return BROKEN;
-        uint8_t *raw = take(p, 16 + (size_t)n);
+        uint8_t *raw = picture_take(p, 16 + (size_t)n);
         if (!raw)
             return NO_ROOM;
         memcpy(raw, head + 1, 16);
-        if (!read_at(p, at + 17, raw + 16, (size_t)n))
+        if (!picture_read_at(p, at + 17, raw + 16, (size_t)n))
             return BROKEN;
         j->table[head[0] >> 4][head[0] & 3] = raw;
         at += 17 + (uint32_t)n;
@@ -142,11 +142,11 @@ static found_t huffman(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 static found_t frame(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 {
     uint8_t b[6 + 9];
-    if (size < 6 || !read_at(p, at, b, 6))
+    if (size < 6 || !picture_read_at(p, at, b, 6))
         return BROKEN;
     if (b[0] != 8 || (b[5] != 1 && b[5] != 3))
         return STRANGE;
-    if (size != 6 + 3u * b[5] || !read_at(p, at + 6, b + 6, 3u * b[5]))
+    if (size != 6 + 3u * b[5] || !picture_read_at(p, at + 6, b + 6, 3u * b[5]))
         return BROKEN;
     j->h = big16(b + 1);
     j->w = big16(b + 3);
@@ -186,14 +186,14 @@ static found_t frame(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 static found_t scan(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 {
     uint8_t b[10];
-    if (!j->parts || size < 6 || size > sizeof b || !read_at(p, at, b, size))
+    if (!j->parts || size < 6 || size > sizeof b || !picture_read_at(p, at, b, size))
         return BROKEN;
     int n = b[0];
     if (n < 1 || n > j->parts || size != 4 + 2u * (uint32_t)n)
         return BROKEN;
     if (j->scans == SCANS)
         return NO_ROOM;
-    scan_t *s = take(p, sizeof *s);
+    scan_t *s = picture_take(p, sizeof *s);
     if (!s)
         return NO_ROOM;
     memset(s, 0, sizeof *s);
@@ -232,21 +232,21 @@ static found_t scan(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 static void exif(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 {
     uint8_t b[12];
-    if (j->exif || size < 14 || !read_at(p, at, b, 6) || memcmp(b, "Exif\0", 6))
+    if (j->exif || size < 14 || !picture_read_at(p, at, b, 6) || memcmp(b, "Exif\0", 6))
         return;
     uint32_t tiff = at + 6, room = size - 6;
-    if (!read_at(p, tiff, b, 8) || (memcmp(b, "II*", 4) && memcmp(b, "MM\0*", 4)))
+    if (!picture_read_at(p, tiff, b, 8) || (memcmp(b, "II*", 4) && memcmp(b, "MM\0*", 4)))
         return;
     bool big = b[0] == 'M';
     uint32_t folder = big ? big32(b + 4) : little32(b + 4), found = 0, length = 0;
     j->exif = true;
     for (int k = 0; k < 2 && folder && folder < room && room - folder >= 2; k++) {
-        if (!read_at(p, tiff + folder, b, 2))
+        if (!picture_read_at(p, tiff + folder, b, 2))
             return;
         uint32_t n = big ? big16(b) : little16(b);
         folder += 2;
         for (; n && room - folder >= 12; n--, folder += 12) {
-            if (!read_at(p, tiff + folder, b, 12))
+            if (!picture_read_at(p, tiff + folder, b, 12))
                 return;
             uint32_t tag = big ? big16(b) : little16(b);
             uint32_t is_short = big ? big16(b + 8) : little16(b + 8);
@@ -258,7 +258,7 @@ static void exif(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
             if (k && tag == 0x202)
                 length = is_long;
         }
-        if (n || room - folder < 4 || !read_at(p, tiff + folder, b, 4))
+        if (n || room - folder < 4 || !picture_read_at(p, tiff + folder, b, 4))
             break;
         folder = big ? big32(b) : little32(b);
     }
@@ -272,7 +272,7 @@ static void exif(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 static found_t segment(picture_t *p, jpeg_t *j)
 {
     uint8_t b[14];
-    if (j->at >= j->end || j->end - j->at < 2 || !read_at(p, j->at, b, 2) || b[0] != 0xFF)
+    if (j->at >= j->end || j->end - j->at < 2 || !picture_read_at(p, j->at, b, 2) || b[0] != 0xFF)
         return BROKEN;
     int marker = b[1];
     if (marker == 0xFF) {
@@ -285,7 +285,7 @@ static found_t segment(picture_t *p, jpeg_t *j)
         return AT_END;
     if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8))
         return WENT_ON;
-    if (j->end - j->at < 2 || !read_at(p, j->at, b, 2))
+    if (j->end - j->at < 2 || !picture_read_at(p, j->at, b, 2))
         return BROKEN;
     uint32_t size = big16(b), at = j->at + 2;
     if (size < 2 || size > j->end - j->at)
@@ -317,7 +317,7 @@ static found_t segment(picture_t *p, jpeg_t *j)
     case 0xCF:
         return STRANGE;
     case 0xDD:
-        if (size != 2 || !read_at(p, at, b, 2))
+        if (size != 2 || !picture_read_at(p, at, b, 2))
             return BROKEN;
         j->interval = big16(b);
         return WENT_ON;
@@ -328,7 +328,7 @@ static found_t segment(picture_t *p, jpeg_t *j)
             exif(p, j, at, size);
         return p->lost ? BROKEN : WENT_ON;
     case 0xEE:
-        if (size >= 12 && read_at(p, at, b, 12) && !memcmp(b, "Adobe", 5) && !b[11])
+        if (size >= 12 && picture_read_at(p, at, b, 12) && !memcmp(b, "Adobe", 5) && !b[11])
             j->rgb = true;
         return p->lost ? BROKEN : WENT_ON;
     default:
@@ -361,11 +361,11 @@ static picture_result_t header(picture_t *p, uint32_t base, uint32_t end)
     j->straight = !j->progressive && j->scan[0]->parts == j->parts;
     if (j->straight) {
         j->marks_every = j->unit_rows / MARKS + 1;
-        j->marks = take(p, MARKS * sizeof *j->marks);
+        j->marks = picture_take(p, MARKS * sizeof *j->marks);
         if (!j->marks)
             return PICTURE_LARGE;
     } else {
-        j->search = (pieces_t){.data = take(p, BUFFER), .size = BUFFER, .end = end};
+        j->search = (pieces_t){.data = picture_take(p, BUFFER), .size = BUFFER, .end = end};
         if (!j->search.data)
             return PICTURE_LARGE;
         pieces_seek(&j->search, j->at);
@@ -374,9 +374,9 @@ static picture_result_t header(picture_t *p, uint32_t base, uint32_t end)
     return PICTURE_MORE;
 }
 
-picture_result_t jpeg_open(picture_t *p)
+picture_result_t picture_jpeg_open(picture_t *p)
 {
-    p->state = take(p, sizeof(jpeg_t));
+    p->state = picture_take(p, sizeof(jpeg_t));
     if (!p->state)
         return PICTURE_LARGE;
     memset(p->state, 0, sizeof(jpeg_t));
@@ -387,7 +387,7 @@ picture_result_t jpeg_open(picture_t *p)
     return r;
 }
 
-void jpeg_view(picture_t *p)
+void picture_jpeg_view(picture_t *p)
 {
     jpeg_t *j = p->state;
     const picture_view_t *v = &p->view;
@@ -430,7 +430,7 @@ static bool pass_over(picture_t *p, bits_t *b, const codes_t *t, int k)
         if (left < 23) { /* A short code and the longest value. */
             b->bits = bits;
             b->left = left;
-            bits_fill(p, b);
+            picture_bits_fill(p, b);
             bits = b->bits;
             left = b->left;
         }
@@ -440,7 +440,7 @@ static bool pass_over(picture_t *p, bits_t *b, const codes_t *t, int k)
         } else {
             b->bits = bits;
             b->left = left;
-            rs = codes_long(b, t->raw);
+            rs = picture_codes_long(b, t->raw);
             if (rs < 0)
                 return false;
             bits_need(p, b);
@@ -619,7 +619,7 @@ static bool unit_begins(picture_t *p, scan_t *s)
             return false;
         b->bits = 0;
         b->left = 0;
-        bits_fill(p, b);
+        picture_bits_fill(p, b);
     }
     if (b->marker < 0xD0 || b->marker > 0xD7)
         return false;
@@ -638,16 +638,16 @@ static void set_codes(jpeg_t *j, const scan_t *s)
 {
     for (int i = 0; i < s->parts; i++) {
         if (!s->first && !s->high)
-            codes_make(&j->codes[i], s->dc[i]);
+            picture_codes_make(&j->codes[i], s->dc[i]);
         if (s->last)
-            codes_make(&j->codes[s->parts + i], s->ac[i]);
+            picture_codes_make(&j->codes[s->parts + i], s->ac[i]);
     }
 }
 
 static void scan_start(scan_t *s, uint8_t *buffer, uint32_t size, uint32_t end)
 {
     s->bits.in = (pieces_t){.data = buffer, .size = (uint16_t)size, .end = end};
-    bits_start(&s->bits, s->at);
+    picture_bits_start(&s->bits, s->at);
     memset(s->before, 0, sizeof s->before);
     s->blank = 0;
     s->todo = s->interval;
@@ -674,7 +674,7 @@ static bool rows_fit(picture_t *p, jpeg_t *j)
     bool history = j->progressive && j->side > 1;
     p->used = j->kept;
     choose_scans(j);
-    j->codes = take(p, 2u * j->parts * sizeof *j->codes);
+    j->codes = picture_take(p, 2u * j->parts * sizeof *j->codes);
     if (!j->codes)
         return false;
     for (int i = 0; i < j->parts; i++) {
@@ -682,13 +682,13 @@ static bool rows_fit(picture_t *p, jpeg_t *j)
         c->from = j->unit0 * c->h;
         c->count = (j->unit1 - j->unit0) * c->h;
         c->columns = j->units * c->h;
-        c->cells = take(p, (size_t)c->count * c->v * cell);
-        c->known = history ? take(p, (size_t)c->columns * c->v * 8) : NULL;
+        c->cells = picture_take(p, (size_t)c->count * c->v * cell);
+        c->known = history ? picture_take(p, (size_t)c->columns * c->v * 8) : NULL;
         if (!c->cells || (history && !c->known))
             return false;
     }
     if (!history) { /* Nobody looks at them, but the scans of a preview write there. */
-        uint32_t *none = take(p, 8);
+        uint32_t *none = picture_take(p, 8);
         if (!none)
             return false;
         for (int i = 0; i < j->parts; i++)
@@ -700,7 +700,7 @@ static bool rows_fit(picture_t *p, jpeg_t *j)
         p->used = before;
         for (int i = 0; i < j->scans && fits; i++)
             if (j->scan[i]->used) {
-                uint8_t *buffer = take(p, size);
+                uint8_t *buffer = picture_take(p, size);
                 fits = buffer;
                 if (fits)
                     scan_start(j->scan[i], buffer, size, j->end);
@@ -716,12 +716,12 @@ static bool plan(picture_t *p, jpeg_t *j)
     sink_t *s = &p->sink;
     bool painted = s->painted, clear = s->clear;
     uint32_t x0, x1, wide = 8u * j->h_most, high = 8u * j->v_most;
-    sink_start(s, &p->view, j->w, j->h, p->turn);
+    picture_sink_start(s, &p->view, j->w, j->h, p->turn);
     s->painted = painted;
     s->clear = clear && !painted;
     s->grey = j->parts == 1;
     s->ycc = !j->rgb;
-    sink_needs(s, &x0, &x1, &j->y0, &j->y1);
+    picture_sink_needs(s, &x0, &x1, &j->y0, &j->y1);
     j->unit0 = x0 / wide;
     j->unit1 = (x1 + wide - 1) / wide;
     j->row0 = j->y0 / high;
@@ -771,13 +771,13 @@ static void show_units(picture_t *p, jpeg_t *j, uint32_t stride)
             last[i] = line;
             const uint8_t *from = c->cells + (uint32_t)(line / j->side) * c->count * stride +
                                   (uint32_t)(line % j->side * j->side);
-            sink_begin(s, i, c->from * j->side, (uint32_t)(j->h_most / c->h) * unit);
+            picture_sink_begin(s, i, c->from * j->side, (uint32_t)(j->h_most / c->h) * unit);
             for (uint32_t k = 0; k < c->count; k++, from += stride)
-                sink_feed(s, i, from, 1, j->side);
-            sink_end(s, i);
+                picture_sink_feed(s, i, from, 1, j->side);
+            picture_sink_end(s, i);
             p->work -= (int32_t)(c->count * j->side / 12 + 4);
         }
-        sink_down(s, y, y + unit);
+        picture_sink_down(s, y, y + unit);
         p->work -= 12;
     }
 }
@@ -849,7 +849,7 @@ static picture_result_t paint(picture_t *p, jpeg_t *j)
                     uint32_t size = (uint32_t)(j->side * j->side);
                     uint8_t *out = part->cells + (k / part->h * part->count + x) * size;
                     if (more) {
-                        idct(j->side, c, out);
+                        picture_idct(j->side, c, out);
                         p->work -= (int32_t)(size / 12);
                     } else {
                         int v = ((c[0] + 4) >> 3) + 128;
@@ -917,7 +917,7 @@ static void to_pixels(picture_t *p, jpeg_t *j)
             for (int k = 0; k < 64; k++)
                 if (j->place[k] != NOWHERE)
                     c[j->place[k]] = scaled(from[j->place[k]], quant[k]);
-            idct(j->side, c, at);
+            picture_idct(j->side, c, at);
         }
         p->work -= (int32_t)(part->count * part->v * cell / 16);
     }
@@ -981,7 +981,7 @@ static bool survey(picture_t *p, jpeg_t *j)
             in->next = in->count;
             if (p->work <= 0)
                 return false;
-            if (!pieces_more(p, in))
+            if (!picture_pieces_more(p, in))
                 return j->damaged = true; /* Scans may be missing. */
             continue;
         }
@@ -1009,7 +1009,7 @@ static bool survey(picture_t *p, jpeg_t *j)
     return false;
 }
 
-picture_result_t jpeg_step(picture_t *p)
+picture_result_t picture_jpeg_step(picture_t *p)
 {
     jpeg_t *j = p->state;
     while (p->work > 0) {

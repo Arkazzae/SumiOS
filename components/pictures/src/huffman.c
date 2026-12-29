@@ -1,6 +1,6 @@
 #include "jpeg.h"
 
-bool codes_valid(const uint8_t counts[16], int *symbols)
+bool picture_codes_valid(const uint8_t counts[16], int *symbols)
 {
     int free_codes = 1, n = 0;
     for (int i = 0; i < 16; i++) {
@@ -13,7 +13,7 @@ bool codes_valid(const uint8_t counts[16], int *symbols)
     return n <= 256;
 }
 
-void codes_make(codes_t *t, const uint8_t *raw)
+void picture_codes_make(codes_t *t, const uint8_t *raw)
 {
     const uint8_t *s = raw + 16;
     unsigned at = 0;
@@ -25,7 +25,7 @@ void codes_make(codes_t *t, const uint8_t *raw)
                 t->fast[at++] = (uint16_t)(length << 8 | *s);
 }
 
-void bits_start(bits_t *b, uint32_t at)
+void picture_bits_start(bits_t *b, uint32_t at)
 {
     pieces_seek(&b->in, at);
     b->bits = 0;
@@ -34,7 +34,7 @@ void bits_start(bits_t *b, uint32_t at)
     b->stopped = false;
 }
 
-void bits_fill(picture_t *p, bits_t *b)
+void picture_bits_fill(picture_t *p, bits_t *b)
 {
     const pieces_t *in = &b->in;
     while (b->left <= 24) {
@@ -63,7 +63,7 @@ void bits_fill(picture_t *p, bits_t *b)
     }
 }
 
-int codes_long(bits_t *b, const uint8_t *raw)
+int picture_codes_long(bits_t *b, const uint8_t *raw)
 {
     uint32_t code = 0, first = 0, index = 16;
     for (int n = 1; n <= 16; n++) {

@@ -48,12 +48,12 @@ static picture_result_t open(picture_t *p, bmp_t *g)
 {
     uint8_t b[66];
     uint32_t mask[3] = {0xFF0000, 0xFF00, 0xFF}, kind = 0, colours = 0, entry = 4;
-    if (!read_at(p, 0, b, 18))
+    if (!picture_read_at(p, 0, b, 18))
         return PICTURE_DAMAGED;
     g->data = little32(b + 10);
     uint32_t head = little32(b + 14);
     if (head == 12) {
-        if (!read_at(p, 18, b + 18, 8))
+        if (!picture_read_at(p, 18, b + 18, 8))
             return PICTURE_DAMAGED;
         p->width = little16(b + 18);
         p->height = little16(b + 20);
@@ -61,7 +61,7 @@ static picture_result_t open(picture_t *p, bmp_t *g)
         g->upwards = true;
         entry = 3;
     } else {
-        if (head < 40 || head > 256 || !read_at(p, 18, b + 18, 36))
+        if (head < 40 || head > 256 || !picture_read_at(p, 18, b + 18, 36))
             return PICTURE_DAMAGED;
         uint32_t h = little32(b + 22);
         g->upwards = !(h >> 31);
@@ -83,7 +83,7 @@ static picture_result_t open(picture_t *p, bmp_t *g)
         mask[2] = 0x1F;
     }
     if (kind) {
-        if (!read_at(p, 54, b + 54, 12))
+        if (!picture_read_at(p, 54, b + 54, 12))
             return PICTURE_DAMAGED;
         for (int c = 0; c < 3; c++)
             mask[c] = little32(b + 54 + 4 * c);
@@ -94,7 +94,7 @@ static picture_result_t open(picture_t *p, bmp_t *g)
         if (!colours || colours > 1u << g->depth)
             colours = 1u << g->depth;
         for (uint32_t i = 0; i < colours; i++) {
-            if (!read_at(p, 14 + head + i * entry, b, 3))
+            if (!picture_read_at(p, 14 + head + i * entry, b, 3))
                 return PICTURE_DAMAGED;
             g->palette[i][0] = b[2];
             g->palette[i][1] = b[1];
@@ -106,22 +106,22 @@ static picture_result_t open(picture_t *p, bmp_t *g)
     g->stride = (p->width * g->depth + 31) / 32 * 4;
     if (g->data > p->source.size || g->data < 14 + head)
         return PICTURE_DAMAGED;
-    return pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
+    return picture_pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
 }
 
-picture_result_t bmp_open(picture_t *p)
+picture_result_t picture_bmp_open(picture_t *p)
 {
-    bmp_t *g = p->state = take(p, sizeof *g);
+    bmp_t *g = p->state = picture_take(p, sizeof *g);
     if (!g)
         return PICTURE_LARGE;
     memset(g, 0, sizeof *g);
     return open(p, g);
 }
 
-void bmp_view(picture_t *p)
+void picture_bmp_view(picture_t *p)
 {
     bmp_t *g = p->state;
-    sink_needs(&p->sink, &g->x0, &g->x1, &g->y, &g->y1);
+    picture_sink_needs(&p->sink, &g->x0, &g->x1, &g->y, &g->y1);
     g->x0 &= ~7u;
     g->step = p->height / p->sink.to_h / 2;
     g->step += !g->step;
@@ -140,7 +140,7 @@ static bool row(picture_t *p, bmp_t *g)
     else
         g->in.next = (uint16_t)(at - (g->in.at - g->in.count));
     for (int c = 0; c < 3; c++)
-        sink_begin(&p->sink, c, g->x0, 1);
+        picture_sink_begin(&p->sink, c, g->x0, 1);
     uint32_t held = 0;
     for (uint32_t x = g->x0; x < g->x1;) {
         uint32_t n = 0;
@@ -170,16 +170,16 @@ static bool row(picture_t *p, bmp_t *g)
             }
         }
         for (int c = 0; c < 3; c++)
-            sink_feed(&p->sink, c, rgb + c, 3, (int)n);
+            picture_sink_feed(&p->sink, c, rgb + c, 3, (int)n);
         p->work -= (int32_t)(n / 2);
     }
     for (int c = 0; c < 3; c++)
-        sink_end(&p->sink, c);
-    sink_down(&p->sink, g->y, g->y + g->step);
+        picture_sink_end(&p->sink, c);
+    picture_sink_down(&p->sink, g->y, g->y + g->step);
     return true;
 }
 
-picture_result_t bmp_step(picture_t *p)
+picture_result_t picture_bmp_step(picture_t *p)
 {
     bmp_t *g = p->state;
     while (p->work > 0 && !g->damaged && g->y < g->y1) {

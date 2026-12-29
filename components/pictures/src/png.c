@@ -75,7 +75,7 @@ static picture_result_t open(picture_t *p, png_t *g)
 {
     uint8_t b[33];
     uint32_t at = 33;
-    if (!read_at(p, 0, b, 33) || big32(b + 8) != 13 || memcmp(b + 12, "IHDR", 4))
+    if (!picture_read_at(p, 0, b, 33) || big32(b + 8) != 13 || memcmp(b + 12, "IHDR", 4))
         return PICTURE_DAMAGED;
     p->width = big32(b + 16);
     p->height = big32(b + 20);
@@ -84,14 +84,14 @@ static picture_result_t open(picture_t *p, png_t *g)
     if (p->width > 0xFFFF || p->height > 0xFFFF)
         return PICTURE_LARGE;
     if (g->type == 3) {
-        g->palette = take(p, 256 * 4);
+        g->palette = picture_take(p, 256 * 4);
         if (!g->palette)
             return PICTURE_LARGE;
         for (int i = 0; i < 1024; i++)
             g->palette[i] = i % 4 == 3 ? 255 : 0;
     }
     for (int i = 0;; i++) {
-        if (i > 500 || !read_at(p, at, b, 8))
+        if (i > 500 || !picture_read_at(p, at, b, 8))
             return PICTURE_DAMAGED;
         uint32_t size = big32(b);
         if (!memcmp(b + 4, "IDAT", 4))
@@ -103,14 +103,14 @@ static picture_result_t open(picture_t *p, png_t *g)
             if (size % 3 || size > 768)
                 return PICTURE_DAMAGED;
             for (uint32_t k = 0; k < size / 3; k++)
-                if (!read_at(p, at + 3 * k, g->palette + 4 * k, 3))
+                if (!picture_read_at(p, at + 3 * k, g->palette + 4 * k, 3))
                     return PICTURE_DAMAGED;
         } else if (!memcmp(b + 4, "tRNS", 4) && g->palette) {
             for (uint32_t k = 0; k < size && k < 256; k++)
-                if (!read_at(p, at + k, g->palette + 4 * k + 3, 1))
+                if (!picture_read_at(p, at + k, g->palette + 4 * k + 3, 1))
                     return PICTURE_DAMAGED;
         } else if (!memcmp(b + 4, "tRNS", 4) && g->channels != 2 && g->channels != 4) {
-            if (size != 2u * g->channels || !read_at(p, at, b, size))
+            if (size != 2u * g->channels || !picture_read_at(p, at, b, size))
                 return PICTURE_DAMAGED;
             for (int k = 0; k < g->channels; k++)
                 g->clear[k] = (uint16_t)big16(b + 2 * k);
@@ -129,16 +129,17 @@ static picture_result_t open(picture_t *p, png_t *g)
         all = 3 * all + 1024;
     while (ring < 32768 && ring < all)
         ring *= 2;
-    g->z.ring = take(p, ring);
+    g->z.ring = picture_take(p, ring);
     g->z.mask = ring - 1;
     g->z.next = next;
-    g->line = take(p, bytes_for(g, p->width));
-    return g->z.ring && g->line && pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
+    g->line = picture_take(p, bytes_for(g, p->width));
+    bool room = g->z.ring && g->line && picture_pieces_room(p, &g->in, BUFFER, p->source.size);
+    return room ? PICTURE_MORE : PICTURE_LARGE;
 }
 
-picture_result_t png_open(picture_t *p)
+picture_result_t picture_png_open(picture_t *p)
 {
-    png_t *g = p->state = take(p, sizeof *g);
+    png_t *g = p->state = picture_take(p, sizeof *g);
     if (!g)
         return PICTURE_LARGE;
     memset(g, 0, sizeof *g);
@@ -161,14 +162,14 @@ static bool begin_pass(picture_t *p, png_t *g)
     return g->pass < 7;
 }
 
-void png_view(picture_t *p)
+void picture_png_view(picture_t *p)
 {
     png_t *g = p->state;
-    sink_needs(&p->sink, &g->x0, &g->x1, &g->y0, &g->y1);
-    inflate_start(&g->z);
+    picture_sink_needs(&p->sink, &g->x0, &g->x1, &g->y0, &g->y1);
+    picture_inflate_start(&g->z);
     pieces_seek(&g->in, g->data + 8);
     uint8_t size[4];
-    g->chunk = read_at(p, g->data, size, 4) ? big32(size) : 0;
+    g->chunk = picture_read_at(p, g->data, size, 4) ? big32(size) : 0;
     g->damaged = g->done = false;
     g->filter = 0;
     g->taken = g->row = g->in_row = 0;
@@ -234,16 +235,16 @@ static void show_row(picture_t *p, png_t *g)
     if (g->row < g->y0 || g->row >= g->y1)
         return;
     for (int c = 0; c < 3; c++)
-        sink_begin(&p->sink, c, g->x0, 1);
+        picture_sink_begin(&p->sink, c, g->x0, 1);
     for (uint32_t x = g->x0; x < g->x1; x += SPAN) {
         uint32_t n = g->x1 - x < SPAN ? g->x1 - x : SPAN;
         colours(g, x, n, rgb);
         for (int c = 0; c < 3; c++)
-            sink_feed(&p->sink, c, rgb + c, 3, (int)n);
+            picture_sink_feed(&p->sink, c, rgb + c, 3, (int)n);
     }
     for (int c = 0; c < 3; c++)
-        sink_end(&p->sink, c);
-    sink_down(&p->sink, g->row, g->row + 1);
+        picture_sink_end(&p->sink, c);
+    picture_sink_down(&p->sink, g->row, g->row + 1);
     p->work -= (int32_t)((g->x1 - g->x0) / 3 + 12);
 }
 
@@ -254,15 +255,15 @@ static void show_pass(picture_t *p, png_t *g)
     if (y < g->y0 || y >= g->y1)
         return;
     for (int r = 0; r < p->sink.rows; r++) {
-        if (sink_row(&p->sink, r) != y)
+        if (picture_sink_row(&p->sink, r) != y)
             continue;
         for (int c = 0; c < p->sink.columns; c++) {
-            uint32_t x = sink_column(&p->sink, c);
+            uint32_t x = picture_sink_column(&p->sink, c);
             uint8_t rgb[3];
             if (x < s[0] || (x - s[0]) % s[1])
                 continue;
             colours(g, (x - s[0]) / s[1], 1, rgb);
-            sink_put(&p->sink, c, r, rgb);
+            picture_sink_put(&p->sink, c, r, rgb);
         }
         p->work -= 60;
     }
@@ -354,13 +355,13 @@ static bool rows(picture_t *p, png_t *g)
     return false;
 }
 
-picture_result_t png_step(picture_t *p)
+picture_result_t picture_png_step(picture_t *p)
 {
     png_t *g = p->state;
     uint32_t burst = (g->z.mask + 1) / 2 < BURST ? (g->z.mask + 1) / 2 : BURST;
     while (p->work > 0 && !g->damaged && !g->done) {
         uint32_t before = g->z.written;
-        inflate_result_t r = inflate(p, &g->z, burst);
+        inflate_result_t r = picture_inflate(p, &g->z, burst);
         p->work -= (int32_t)((g->z.written - before) / 6 + 1);
         g->done = rows(p, g);
         if (r != INFLATE_MORE && !g->done)
