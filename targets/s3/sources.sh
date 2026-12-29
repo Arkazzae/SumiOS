@@ -107,7 +107,9 @@ numbers="$gfx/src/number.c $gfx/assets/digits.c"
 board=../../components/board/src
 drivers="runtime.c clock.c flash_speed.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
-mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
+# core1.c stands where its byte takes what was filler behind notes.c, as
+# small-state is full.
+mapped_sources="$calendar $files $player core1.c $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
                 card/apps.c card/permit.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
                 openwith.c ../../components/system/src/opener.c

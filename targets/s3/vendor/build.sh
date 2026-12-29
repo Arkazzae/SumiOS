@@ -28,7 +28,7 @@ join=${S3_VENDOR_JOIN:-0}
 "$python" -B vendor/fetch.py "$vendor_from" ${S3_VENDOR_FROM:+--from "$S3_VENDOR_FROM"}
 
 ours="$freestanding $common -std=c17 -DS3_BOOT_APPS ${S3_VENDOR_FLAGS:-}"
-files="vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c vendor/port_s3.S vendor/across.c vendor/radio.c
+files="vendor/kernel.c vendor/heap.c vendor/osi.c vendor/port_s3.c core1.c vendor/port_s3.S vendor/across.c vendor/radio.c
        vendor/parts.c vendor/station.c memory.c app_string.c"
 if [ "$join" = 0 ]; then
     way=--alone name=alone uses= obj=$dir/obj
@@ -63,7 +63,7 @@ if [ -n "$alone" ]; then
     cat vendor/ram.list boot/resident.list >"$beside/ram.list"
     "$python" -B boot/resident.py "$beside/ram.list" >"$beside/vendor_ram.ld"
     objects=
-    for src in vendor/kernel.c vendor/port_s3.c vendor/port_s3.S vendor/across.c memory.c \
+    for src in vendor/kernel.c vendor/port_s3.c core1.c vendor/port_s3.S vendor/across.c memory.c \
                flash.c battery.c vault_random.c radio/phy/analog.c boot/loader/sha256.c; do
         obj="$beside/vendor-${src##*/}.o"
         "$cc" $ours -DS3_VENDOR_ON=1 -I../../sdk -I../../components/update/include -I../../components/board/src -c "$src" -o "$obj"
