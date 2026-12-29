@@ -1,5 +1,6 @@
 #include "test.h"
 #include "stage/stage.h"
+#include "words.h"
 
 extern const os_app_t app_metronome;
 
@@ -290,6 +291,26 @@ static void three_four(void)
     CHECK(stage_picture("three-four-stopped"));
 }
 
+/* Every text has room where it stands. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_ENTER_SETS, OS_FONT_12, 216, 0},
+        {TEXT_SPACE_STOPS, OS_FONT_12, 216, 0},
+        {TEXT_SPACE_STARTS, OS_FONT_12, 216, 0},
+        {TEXT_ACCENT, OS_FONT_15_BOLD, 174, 0},
+        {TEXT_TAP, OS_FONT_12, 216, 0},
+    };
+    WORDS_FIT(places);
+    char line[48];
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
+        /* Beside the longest name of a tempo. */
+        text_per_minute(text_codes[l], line, sizeof line, 300);
+        CHECK(fits(text_codes[l], line, OS_FONT_14, 208 - text_wide("Prestissimo", OS_FONT_15_BOLD),
+                   0));
+    }
+}
+
 int main(void)
 {
     approved_in_polish();
@@ -317,5 +338,6 @@ int main(void)
 
     stage_press(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
+    words();
     TEST_END();
 }

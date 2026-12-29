@@ -7,6 +7,7 @@
 #include "stage/stage.h"
 #include "test.h"
 #include "text.h"
+#include "words.h"
 
 extern const os_app_t app_radio;
 
@@ -355,17 +356,26 @@ static void test_first_start(void)
     CHECK_EQ(tracks(), 0);
 }
 
-static void test_international(void)
+static void foreign_stations(const char *language)
 {
-    fresh("ru");
+    fresh(language);
     stage_open(&radio);
     stage_press(OS_KEY_RIGHT, 0);
     stage_wait(500);
     CHECK_EQ(radio_memory->sel, 1);
-    CHECK(stage_picture("bbc-ru"));
+    CHECK(pictured("bbc", language));
     stage_press(OS_KEY_RIGHT, 0);
     stage_wait(500);
-    CHECK(stage_picture("paradise-ru"));
+    CHECK(pictured("paradise", language));
+    stage_close();
+}
+
+static void test_international(void)
+{
+    for (int i = 0; i < LANGUAGES; i++)
+        foreign_stations(languages[i]);
+    stage_open(&radio);
+    CHECK_EQ(radio_memory->sel, 2);
     stage_press(OS_KEY_ENTER, 0);
     const os_track_t *given;
     CHECK_EQ(stage_tracks(&given), PRESETS);
@@ -507,10 +517,12 @@ static void test_problems(void)
     stage_open(&radio);
     CHECK(stage_picture("unreadable-pl"));
     stage_close();
-    stage_language("ru");
-    stage_open(&radio);
-    CHECK(stage_picture("unreadable-ru"));
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_language(languages[i]);
+        stage_open(&radio);
+        CHECK(pictured("unreadable", languages[i]));
+        stage_close();
+    }
     os_remove(RADIO_FILE);
 
     /* The card goes while a long list is read: no half of it on the dial. */

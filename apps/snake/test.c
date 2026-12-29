@@ -3,6 +3,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 #include "snake.h"
 
@@ -528,6 +529,22 @@ static void polish(void)
     stage_close();
 }
 
+/* Every text has room where it stands. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_START, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_PAUSED, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_RESUME, OS_FONT_12, 216, 0},
+        {TEXT_WON, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NEW_BEST, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_AGAIN, OS_FONT_12, 216, 0},
+        {TEXT_SCORE, OS_FONT_12_BOLD, 60, 0}, /* In a half of the strip, after three digits. */
+        {TEXT_BEST, OS_FONT_12_BOLD, 60, 0},
+    };
+    WORDS_FIT(places);
+}
+
 int main(void)
 {
     rules();
@@ -538,5 +555,6 @@ int main(void)
     filling_drawn();
     screens();
     polish();
+    words();
     TEST_END();
 }

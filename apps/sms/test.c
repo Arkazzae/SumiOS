@@ -1,6 +1,7 @@
 #include "test.h"
 #include "../../components/sms/src/internal.h"
 #include "builtin.h"
+#include "console.h"
 #include "star_gear.h"
 #include "stage/stage.h"
 
@@ -167,5 +168,6 @@ int main(void)
     core();
     demo();
     library();
+    console_fits();
     TEST_END();
 }

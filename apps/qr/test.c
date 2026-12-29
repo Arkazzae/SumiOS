@@ -3,6 +3,7 @@
 #include "qr.h"
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 extern const os_app_t app_qr;
 
@@ -478,6 +479,46 @@ static void random_keys(void)
     CHECK(stage_drawn() > 0);
 }
 
+/* Every text has room where it stands. */
+static void words(void)
+{
+    /* 84 px in an empty field, and 81 beside a code of version 6, the widest one but for long
+     * texts. */
+    static const text_place_t places[] = {
+        {TEXT_ADDRESS, OS_FONT_14, 84, 0},
+        {TEXT_NAME, OS_FONT_15_BOLD, 84, 0},
+        {TEXT_PASSWORD, OS_FONT_14, 84, 0},
+        {TEXT_PHONE, OS_FONT_14, 84, 0},
+        {TEXT_EMAIL, OS_FONT_14, 84, 0},
+        {TEXT_NO_PASSWORD, OS_FONT_14, 81, 0},
+        {TEXT_LINK, OS_FONT_19_BOLD, 81, 0},
+        {TEXT_WIFI, OS_FONT_19_BOLD, 81, 0},
+        {TEXT_CONTACT, OS_FONT_19_BOLD, 81, 0},
+        {TEXT_TEXT, OS_FONT_19_BOLD, 81, 0},
+        {TEXT_TAB_KIND, OS_FONT_12, 81, 0},
+        {TEXT_TOO_MANY, OS_FONT_14, 130, 0},
+    };
+    WORDS_FIT(places);
+    static const text_place_t saved[] = {{TEXT_NOT_SAVED, OS_FONT_12, 81, 0}};
+    WORDS_FIT_BUT("ru", saved);
+    both_fit(TEXT_TITLE, OS_FONT_19_BOLD, TEXT_TYPE_TO_ADD, OS_FONT_12, 216);
+    both_fit(TEXT_TITLE, OS_FONT_19_BOLD, TEXT_NO_ROOM, OS_FONT_12, 216);
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
+        const char *lang = text_codes[l];
+        CHECK(fits(lang, text_in(lang, TEXT_TYPE_TO_ADD), OS_FONT_12, 140, 0));
+        CHECK(fits(lang, text_in(lang, TEXT_NO_ROOM), OS_FONT_12, 140, 0));
+        /* The question beside its two answers. */
+        int answers = text_wide(text_in(lang, TEXT_KEEP), OS_FONT_12_BOLD) +
+                      text_wide(text_in(lang, TEXT_DELETE_IT), OS_FONT_12_BOLD) + 28;
+        CHECK(fits(lang, text_in(lang, TEXT_DELETE), OS_FONT_15_BOLD, 208 - answers, 0));
+        char line[48];
+        text_too_long(lang, line, sizeof line, 999);
+        CHECK(fits(lang, line, OS_FONT_15_BOLD, 130, 0));
+    }
+    for (int i = 0; i < LANGUAGES; i++) /* It is too long in English and in Polish. */
+        CHECK(fits(languages[i], text_in(languages[i], TEXT_NETWORK), OS_FONT_15_BOLD, 84, 0));
+}
+
 int main(void)
 {
     encoder();
@@ -513,5 +554,6 @@ int main(void)
     stage_press(OS_KEY_BACKSPACE, 0);
     stage_press(OS_KEY_RIGHT, 0);
     CHECK(stage_picture("delete-pl"));
+    words();
     TEST_END();
 }

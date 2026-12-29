@@ -2,6 +2,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 #include "paint.h"
 
@@ -810,37 +811,75 @@ static void hold_card(bool hold)
     }
 }
 
-/* The gallery before there is a drawing, in the languages with longer words. */
-static void nothing_yet(void)
+/* The gallery before there is a drawing. */
+static void nothing_yet(const char *language)
 {
     os_make_folder("/drawings");
-    static const char *const languages[] = {"pl", "ru"};
-    char name[24];
-    for (int i = 0; i < 2; i++) {
-        stage_language(languages[i]);
-        stage_open(&app_paint);
-        to_gallery(0);
-        snprintf(name, sizeof name, "empty-%s", languages[i]);
-        CHECK(stage_picture(name));
-        stage_close();
-        hold_card(true);
-        stage_open(&app_paint);
-        to_gallery(0);
-        snprintf(name, sizeof name, "unreadable-%s", languages[i]);
-        CHECK(stage_picture(name));
-        hold_card(false);
-        stage_wait(2100);
-        snprintf(name, sizeof name, "empty-%s", languages[i]);
-        CHECK(stage_picture(name));
-        stage_close();
-    }
-    stage_card_in(false);
+    stage_language(language);
     stage_open(&app_paint);
     to_gallery(0);
-    CHECK(stage_picture("no-card-gallery-ru"));
+    CHECK(pictured("empty", language));
+    stage_close();
+    hold_card(true);
+    stage_open(&app_paint);
+    to_gallery(0);
+    CHECK(pictured("unreadable", language));
+    hold_card(false);
+    stage_wait(2100);
+    CHECK(pictured("empty", language));
+    stage_close();
+}
+
+static void no_card(const char *language)
+{
+    stage_card_in(false);
+    stage_language(language);
+    stage_open(&app_paint);
+    to_gallery(0);
+    CHECK(pictured("no-card-gallery", language));
     stage_close();
     stage_card_in(true);
-    stage_language("en");
+}
+
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_HINT, OS_FONT_14, 216, 0},
+        {TEXT_DRAWINGS, OS_FONT_19_BOLD, 130, 0},
+        {TEXT_PENCIL, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_BRUSH, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_SPRAY, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_BUCKET, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_SHAPE, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_STAMP, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_NOT_KEPT, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NOT_SAVED_CARD, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NOT_SAVED_FULL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NOT_SAVED_YET, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NOT_SAVED_CARD, OS_FONT_14, 216, 0},
+        {TEXT_NOT_SAVED_FULL, OS_FONT_14, 216, 0},
+        {TEXT_NOT_SAVED_YET, OS_FONT_14, 216, 0},
+        {TEXT_REFUSED, OS_FONT_14, 216, 0},
+        {TEXT_UNREADABLE, OS_FONT_14, 216, 0},
+        {TEXT_NOT_DELETED, OS_FONT_14, 216, 0},
+        {TEXT_TAKEN, OS_FONT_14, 216, 0},
+        {TEXT_NOT_RENAMED, OS_FONT_14, 216, 0},
+        {TEXT_LOSE_NEW, OS_FONT_14, 216, 0},
+        {TEXT_START, OS_FONT_14, 216, 0},
+        {TEXT_PUT_CARD, OS_FONT_14, 216, 0},
+        {TEXT_AGAIN, OS_FONT_14, 216, 0},
+        {TEXT_LOSE, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_EMPTY, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NO_CARD, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_UNREADABLE, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_DELETE, OS_FONT_15_BOLD, 216, 0},
+    };
+    static const text_place_t lost[] = {{TEXT_NOT_OPENED, OS_FONT_12_BOLD, 216, 0}};
+    WORDS_FIT(places);
+    WORDS_FIT_BUT("pl", lost);
+    both_fit(TEXT_KEEP, OS_FONT_12_BOLD, TEXT_OPEN_INSTEAD, OS_FONT_12_BOLD, 192);
+    both_fit(TEXT_KEEP, OS_FONT_12_BOLD, TEXT_DELETE_IT, OS_FONT_12_BOLD, 192);
 }
 
 int main(void)
@@ -856,7 +895,16 @@ int main(void)
     CHECK(stage_picture("empty"));
     tap(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
-    nothing_yet();
+    words();
+    nothing_yet("pl");
+    os_time_t time;
+    os_time(&time);
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_time(&time); /* The pictures of the gallery show it. */
+        nothing_yet(languages[i]);
+        no_card(languages[i]);
+    }
+    stage_language("en");
 
     approved_screens();
     drawing();

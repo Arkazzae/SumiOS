@@ -1,6 +1,7 @@
 #include "test.h"
 #include "../../components/pce/src/internal.h"
 #include "builtin.h"
+#include "console.h"
 #include "stage/stage.h"
 
 extern const os_app_t app_pce;
@@ -148,5 +149,6 @@ int main(void)
     core();
     demo();
     library();
+    console_fits();
     TEST_END();
 }

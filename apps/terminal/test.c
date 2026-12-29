@@ -8,6 +8,7 @@
 #include "terminal.h"
 #include "test.h"
 #include "text.h"
+#include "words.h"
 
 static terminal_t t;
 
@@ -249,11 +250,13 @@ static void translations(void)
 }
 
 /* The screen has 28 columns. A line of help that is longer would fold and push the first away. */
-static void russian(void)
+static void help(const char *language)
 {
-    stage_language("ru");
-    for (int id = TEXT_OVERVIEW_FILES; id <= TEXT_SYNTAX_REDIRECT; id++) {
-        const char *p = text_in("ru", (text_t)id), *end = p + strlen(p);
+    stage_language(language);
+    for (int id = TEXT_TITLE; id <= TEXT_SYNTAX_REDIRECT; id++) {
+        if (id > TEXT_HINT && id < TEXT_OVERVIEW_FILES)
+            continue;
+        const char *p = text_in(language, (text_t)id), *end = p + strlen(p);
         int n = 0;
         while (p < end) {
             gfx_utf8(&p, end);
@@ -263,12 +266,17 @@ static void russian(void)
     }
     reset();
     CHECK_EQ(t.used, 2);
-    run("help", 0, "Esc выход. help keys, syntax");
+    run("help", 0, text_in(language, TEXT_OVERVIEW_EXIT));
     CHECK_EQ(t.used, ROWS - 1);
-    run("help keys", 0, "Ctrl+C     прервать");
+    run("help keys", 0, text_in(language, TEXT_KEYS_CANCEL));
     CHECK_EQ(t.used, ROWS - 1);
-    run("help syntax", 0, "Только чтение, без > и <.");
+    run("help syntax", 0, text_in(language, TEXT_SYNTAX_REDIRECT));
     CHECK_EQ(t.used, ROWS - 1);
+}
+
+static void russian(void)
+{
+    stage_language("ru");
     run("ls |", 2, "sh: Ошибка синтаксиса");
     run("cat", 1, "вызов: cat файл");
 
@@ -335,6 +343,8 @@ int main(void)
     translations();
     pictures(true);
     pictures(false);
+    for (int i = 0; i < LANGUAGES; i++)
+        help(languages[i]);
     russian();
     TEST_END();
 }
