@@ -124,7 +124,7 @@
      "symbols": ["32-lock.c.o:.bss.lock"],
      "why": "whether the device is locked is asked on every key and picture, and the wait after wrong PINs runs on in every mode (lock.c)"},
     {"name": "lock-names", "owner": "lock_view.c", "size": 128, "align": 4, "when": ["always"], "dma": false,
-     "symbols": ["33-lock_view.c.o:.bss.names"],
+     "symbols": ["lock_view.o:.bss.names"],
      "why": "the names of the apps with a card, taken before an app opens and shown when its timer ends behind the lock (lock_view.c, s3_lock_names)"},
     {"name": "small-state", "owner": "all", "size": 3520, "align": 16, "when": ["always"], "dma": true, "rest": true, "at": "0x3FC92000",
      "assert": "ADDR(.data) >= {at}",

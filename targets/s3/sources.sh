@@ -368,8 +368,13 @@ if [ "$vendor_ble" = 1 ]; then
     ble_again="boot/catalog/xip.c usb/hid.c"
 fi
 
+# The interactive files that ask for S3_SERVICES or for a part of Wi-Fi. The shared
+# objects know neither, so the services build these again. A file that is missing here
+# would be linked without its half: tests/wifi_quiet.py looks for one.
+served="runtime.c app_host.c home.c sideload.c lock_view.c net/networks.c net/portal.c net/link.c"
+
 # The service layer (S3_SERVICES) for the interactive board: the shared
-# interactive objects with runtime.c, app_host.c and networks.c rebuilt (the hook, the
+# interactive objects with those of $served rebuilt (the hook, the
 # page lent to the service room and the app's jobs ended at exit) and
 # offline.c replaced by the services, listed in $dir/objects: the job
 # layer, Weather, News, Nami, Mail, FTP, SSH and Chat with the network under
@@ -388,17 +393,17 @@ services_objects() (
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
     "$python" -B ../../tools/apps/accounts.py "$dir/account_fields.h"
     "$python" -B svc/summaries.py "$dir/store_summaries.h"
-    "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
-    "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
-    "$cc" $flags -c home.c -o "$dir/obj/home.o"
-    "$cc" $flags -c sideload.c -o "$dir/obj/sideload.o"
-    "$cc" $flags -c net/networks.c -o "$dir/obj/networks.o" # It has Wi-Fi to ask.
+    again="$served"
     # The fault handler silences the radio first, which only these flags tell it.
-    guard=
-    if [ "$wifi_on$vendor_on" != 00 ]; then
-        guard='-guard\.c\.o$'
-        "$cc" $flags -c guard.c -o "$dir/obj/guard.o"
-    fi
+    if [ "$wifi_on$vendor_on" != 00 ]; then again="$again guard.c"; fi
+    replaced="-e -offline\\.c\\.o\$"
+    for file in $again; do
+        name=${file##*/}
+        # What boot/resident.list keeps in RAM is never from net/, see resident.py.
+        case $file in net/*) obj=s3shell-net-$name.o ;; *) obj=${name%.c}.o ;; esac
+        "$cc" $flags -c "$file" -o "$dir/obj/$obj"
+        replaced="$replaced -e -${name%.c}\\.c\\.o\$"
+    done
     n=0
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
     # formats are already in the interactive objects. arena.c is here as it
@@ -454,8 +459,7 @@ services_objects() (
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
-    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-sideload\.c\.o$' -e '-networks\.c\.o$' -e '-offline\.c\.o$' ${guard:+-e "$guard"} \
-        "$shared/objects" > "$dir/objects"
+    grep -v $replaced "$shared/objects" > "$dir/objects"
     for file in $ble_again; do
         "$cc" $flags -c "$file" -o "$dir/obj/0-${file##*/}.o"
         grep -v -e "-${file##*/}\.o\$" "$dir/objects" > "$dir/others"
