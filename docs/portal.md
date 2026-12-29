@@ -241,6 +241,14 @@ When you open the page it offers the Cardputer the computer's time. The Cardpute
 
 **Settings → App accounts** holds the accounts of Mail, Nami, News, GitHub, Docker, FTP and SSH and of apps that [declare their hosts](reference/app-json.md#network). A profile keeps its password while you change its name. After you change the server or the login, type the password again. Saved passwords and keys are never sent back to the browser. The Cardputer has the same accounts under **Settings → App accounts**, and `Fn` + `A` opens the one of the app you are in.
 
+SSH logs in with a password or with an Ed25519 key. **Create key** makes one on the Cardputer, and **Choose file** brings a private key of OpenSSH without a password. RSA and ECDSA keys do not work. Then add the line that the form shows to `~/.ssh/authorized_keys` on the server. **Copy** takes it as it is:
+
+```text
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI… cardputer
+```
+
+On the Cardputer, the row **SSH key** of the account makes a key and shows the same line. The private half stays on the card and is never shown or sent. Each server has its own key: after you change the server or its port, create a new one. With a key the password is not needed, and it is never sent instead. Removing the profile or the app removes the key from the card, but not the line from the server.
+
 Docker needs three PEM files: the CA certificate, the client certificate and the client key without a password, each at most 3071 bytes. Choose them in the account of Docker and the Portal saves them on the card. **Remove profile** takes a profile away together with its files.
 
 You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Passwords, tokens and keys on the microSD are readable to anyone with the card. Pair only trusted clients.
