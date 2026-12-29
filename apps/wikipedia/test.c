@@ -223,7 +223,7 @@ static void searching(void)
 
     static const struct {
         const char *type, *url, *answer;
-    } looked[LANGUAGES] = {
+    } looked[] = {
         {"faro", "https://es.wikipedia.org/w/rest.php/v1/search/title?q=faro&limit=8",
          "{\"pages\":[{\"id\":7,\"title\":\"Faro\",\"description\":\"torre con luz para los "
          "barcos\"},{\"id\":8,\"title\":\"Faro (Portugal)\",\"description\":\"ciudad de "
@@ -237,7 +237,12 @@ static void searching(void)
          "{\"pages\":[{\"id\":7,\"title\":\"Маяк\",\"description\":\"башня с огнём для "
          "кораблей\"},{\"id\":8,\"title\":\"Маяк (радиостанция)\",\"description\":"
          "\"московская радиостанция\"},{\"id\":9,\"title\":\"Маяковская\"}]}"},
+        {"leuchtturm", "https://de.wikipedia.org/w/rest.php/v1/search/title?q=leuchtturm&limit=8",
+         "{\"pages\":[{\"id\":7,\"title\":\"Leuchtturm\",\"description\":\"Seezeichen mit Licht\"},"
+         "{\"id\":8,\"title\":\"Leuchtturmwärter\",\"description\":\"Beruf\"},"
+         "{\"id\":9,\"title\":\"Leuchtturmprojekt\"}]}"},
     };
+    _Static_assert(sizeof looked / sizeof *looked == LANGUAGES, "one per language");
     for (int i = 0; i < LANGUAGES; i++) {
         fresh(languages[i], true);
         stage_type(looked[i].type);
@@ -474,7 +479,7 @@ static void reading(void)
 
     static const struct {
         const char *title, *what, *text;
-    } read[LANGUAGES] = {
+    } read[] = {
         {"Faro", "torre con luz para los barcos",
          "Un faro es una torre con una luz potente que de noche enseña a los barcos el camino al "
          "puerto. Cada faro destella a su manera, y el marinero lo reconoce de lejos.\\n\\n\\n== Luz "
@@ -484,7 +489,12 @@ static void reading(void)
          "du port. Chaque phare clignote à sa façon, et le marin le reconnaît de loin.\\n\\n\\n== "
          "Lumière ==\\nLa lentille rassemble les rayons en un faisceau étroit."},
         {"Маяк", "башня с огнём для кораблей", mayak},
+        {"Leuchtturm", "Seezeichen mit Licht",
+         "Ein Leuchtturm weist Schiffen nachts den Weg in den Hafen. Das Licht jedes Turms blinkt "
+         "in einem eigenen Rhythmus. So lässt sich der Turm schon von Weitem erkennen.\\n\\n\\n== "
+         "Licht ==\\nEine Linse bündelt die Strahlen zu einem schmalen Lichtkegel."},
     };
+    _Static_assert(sizeof read / sizeof *read == LANGUAGES, "one per language");
     for (int i = 0; i < LANGUAGES; i++) {
         char hit[200];
         snprintf(hit, sizeof hit,
