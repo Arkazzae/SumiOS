@@ -22,5 +22,8 @@
   "introduction": "Wstęp",
   "source": "Źródło",
   "needs_card": "Reszta wymaga karty microSD",
-  "broken_off": "Tu połączenie się urwało"
+  "broken_off": "Połączenie się urwało",
+  "no_room": "Reszta się nie mieści",
+  "insert_card": "Włóż kartę i naciśnij Enter",
+  "free_card": "Zwolnij miejsce na karcie"
 }

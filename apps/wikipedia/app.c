@@ -123,6 +123,9 @@ static void article_key(wiki_t *a, const os_key_t *k, int64_t now)
         if (press && k->code == OS_KEY_ENTER && a->state != WAITING &&
             (a->state != NOTHING || a->random))
             get_article(a, now);
+    } else if (press && k->code == OS_KEY_ENTER && torn(a)) {
+        a->random &= !a->article.id; /* The same one again. */
+        get_article(a, now);
     } else if (arrow(k->code) > 0 || k->code == ' ')
         forward(a, now);
     else if (arrow(k->code) < 0)
@@ -154,11 +157,22 @@ static void sooner(int64_t *next, int64_t at)
     if (at < *next)
         *next = at;
 }
-/* The volume of the first letter that was typed. */
+/* The volume of the first letter that was typed, or of the article that is awaited. Until a random
+ * one has a name, one volume after another comes out. */
 static void pull_volume(wiki_t *a, int64_t now)
 {
+    static const uint8_t any[] = {4, 9, 1, 7, 11, 3, 8, 0, 6, 2, 10, 5};
     char query[QUERY];
-    int v = trimmed(a, query) && a->outcome != OFFLINE ? volume_of(a, query) : -1;
+    outcome_t how = a->reading ? a->state : a->outcome;
+    int v = -1;
+    if (how == OFFLINE)
+        v = -1;
+    else if (!a->reading)
+        v = trimmed(a, query) ? volume_of(a, query) : -1;
+    else if (a->article.title[0])
+        v = volume_of(a, a->article.title);
+    else if (how == WAITING)
+        v = any[(now - a->said) / 320000 % 12];
     if (v != a->volume) {
         a->before = a->volume;
         a->volume = (int8_t)v;
@@ -202,7 +216,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     wiki_t *a = app;
     int64_t next = work(a, now);
-    if (!a->reading) {
+    if (!a->reading || (a->state != FOUND && (a->state != WAITING || long_wait(a, now)))) {
         pull_volume(a, now);
         if (a->slid) {
             a->stale = true;
@@ -211,7 +225,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             else
                 sooner(&next, now);
         }
-        if (!*a->query && a->scan != SCANNED)
+        if (!a->reading && !*a->query && a->scan != SCANNED)
             a->stale = true;
     }
     bool waits = a->reading ? a->turning || a->request : a->request != NO_REQUEST;

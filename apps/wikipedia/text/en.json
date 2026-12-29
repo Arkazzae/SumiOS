@@ -22,5 +22,8 @@
   "introduction": "Introduction",
   "source": "Source",
   "needs_card": "The rest needs a microSD card",
-  "broken_off": "The connection broke off here"
+  "broken_off": "The connection broke",
+  "no_room": "The rest does not fit",
+  "insert_card": "Insert a card and press Enter",
+  "free_card": "Make room on the card"
 }

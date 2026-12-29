@@ -507,6 +507,8 @@ static void random_article(void)
     stage_press(OS_KEY_ENTER, 0);
     CHECK(strstr(url(), "&exsectionformat=wiki&generator=random&grnnamespace=0&grnlimit=1"));
     CHECK(!drawn_between(0, 135)); /* It has no name yet. */
+    stage_wait(1300);
+    CHECK(stage_picture("random"));
     json(200, page(55, "AC\\/DC", "Zespół.\\nGra."));
     stage_wait(100);
     const char *file = stage_file_text("/wiki/pl/AC_DC.txt");
@@ -518,8 +520,9 @@ static void random_article(void)
     stage_press(OS_KEY_ESC, 0);
     stage_press(OS_KEY_ENTER, 0);
     json(200, "{\"query\":{\"pages\":[{\"pageid\":56,\"title\":\"Jan\"}]}}");
-    stage_wait(100);
-    CHECK(drawn_between(0, 135) && clean());
+    stage_wait(300);
+    CHECK(clean());
+    CHECK(stage_picture("article-empty"));
     look();
     stage_press(OS_KEY_ENTER, 0);
     CHECK(!same());
@@ -568,6 +571,10 @@ static void failing(void)
     json(500, "");
     stage_wait(100);
     CHECK(stage_picture("article-failed"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_http(0, NULL, NULL, OS_OFFLINE);
+    stage_wait(300);
+    CHECK(stage_picture("article-offline"));
     json(200, page(102, "Latarnia morska", lighthouse));
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(100);
@@ -676,8 +683,8 @@ static void cards(void)
     CHECK(!same());
     stage_close();
 
-    /* No card, a full one, one pulled out while the text arrives: the same ending. */
-    static uint16_t ending[240 * 136];
+    /* No card, a full one, one pulled out while the text arrives: the torn page says which. */
+    static uint16_t ending[2][240 * 136];
     for (int i = 0; i < 4; i++) {
         empty_card();
         stage_card_space(i == 1 ? 0 : i == 2 ? 30 : 1 << 20);
@@ -689,11 +696,12 @@ static void cards(void)
         }
         stage_wait(500);
         to_the_end();
-        if (!i)
-            memcpy(ending, stage_pixels(), sizeof ending);
-        CHECK(!memcmp(ending, stage_pixels(), 240 * 135 * 2));
-        if (i == 0)
-            CHECK(stage_picture("no-card"));
+        bool full = i == 1 || i == 2;
+        if (i < 2)
+            memcpy(ending[full], stage_pixels(), sizeof ending[full]);
+        CHECK(!memcmp(ending[full], stage_pixels(), 240 * 135 * 2));
+        if (i < 2)
+            CHECK(stage_picture(full ? "card-full" : "no-card"));
         stage_card_in(true);
         stage_card_space(1 << 20);
         CHECK(!stage_file_bytes("/wiki/pl/Długi.txt", &size));
@@ -718,6 +726,17 @@ static void cards(void)
     CHECK(clean());
     to_the_end();
     CHECK(stage_picture("broken-off"));
+    /* Enter asks for the same article again, and the pages before it still turn. */
+    stage_press(OS_KEY_UP, 0);
+    CHECK(!same());
+    stage_press(OS_KEY_DOWN, 0);
+    CHECK(same());
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(strstr(url(), "pageids=77"));
+    json(200, page(77, "Długi", "Krótki."));
+    stage_wait(100);
+    CHECK(clean());
+    CHECK(!same());
 }
 
 static void files_of_articles(void)
@@ -818,8 +837,10 @@ static void words(void)
         {TEXT_AGAIN, OS_FONT_14, 216},
         {TEXT_ANOTHER, OS_FONT_14, 216},
         {TEXT_GO_BACK, OS_FONT_14, 216},
-        {TEXT_NEEDS_CARD, OS_FONT_14, 216},
-        {TEXT_BROKEN_OFF, OS_FONT_14, 216},
+        {TEXT_BROKEN_OFF, OS_FONT_17_BOLD, 216},
+        {TEXT_NO_ROOM, OS_FONT_17_BOLD, 216},
+        {TEXT_INSERT_CARD, OS_FONT_14, 216},
+        {TEXT_FREE_CARD, OS_FONT_14, 216},
         {TEXT_NEEDS_CARD, OS_FONT_12, 178},
         {TEXT_ENTER_CONTENTS, OS_FONT_12, 178},
         {TEXT_RANDOM, OS_FONT_15_BOLD, 216},

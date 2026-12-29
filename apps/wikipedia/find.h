@@ -435,7 +435,7 @@ static void finish_article(wiki_t *a)
     emit(a, text, strlen(text));
     a->filed = keep(a);
     if (a->overflow && !a->filed)
-        cut_short(a, T(NEEDS_CARD));
+        cut_short(a, NO_ROOM);
     a->stale = true;
 }
 /* The request has failed. The page on the screen stays, and the text up to there. */
@@ -445,14 +445,14 @@ static void lost_article(wiki_t *a, outcome_t why)
     a->stale = true;
     if (a->state == FOUND && a->page.from) {
         drop_part(a);
-        cut_short(a, T(BROKEN_OFF));
+        cut_short(a, LINK_LOST);
         return;
     }
     if (!a->random && (open_copy(a) || open_set(a)))
         return;
     if (a->size) { /* Something has arrived, and nothing better is on the card. */
         drop_part(a);
-        cut_short(a, T(BROKEN_OFF));
+        cut_short(a, LINK_LOST);
         return;
     }
     clear_article(a);
@@ -511,7 +511,7 @@ static bool receive(wiki_t *a)
         members_feed(&a->members, a->piece, (size_t)n);
         if (article && a->overflow && !a->out) { /* Nowhere to put the rest. */
             cancel(a);
-            cut_short(a, T(NEEDS_CARD));
+            cut_short(a, NO_ROOM);
             a->stale = true;
         }
         return true;
