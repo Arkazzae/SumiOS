@@ -12,6 +12,12 @@ static inline void put_word(uint8_t *p, unsigned v)
     p[0] = v;
     p[1] = v >> 8;
 }
+/* An aligned word in one load. Not for a cartridge page, which can be at any address. */
+typedef uint16_t __attribute__((may_alias)) snes_half_t;
+static inline unsigned half(const uint8_t *p)
+{
+    return *(const snes_half_t *)p;
+}
 uint8_t snes_read(snes_t *s, unsigned address);
 void snes_write(snes_t *s, unsigned address, uint8_t value);
 void snes_execute(snes_t *s, unsigned until);

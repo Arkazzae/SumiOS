@@ -117,28 +117,23 @@ void snes_close(machine_t *m)
 
 /* Five spare bits per component for bilinear scaling into the LCD surface.
  * Keep just the first horizontal pass for the next pair of lines. */
-static inline uint32_t expand(unsigned c)
-{
-    unsigned g = (c >> 5) & 31;
-    return ((c & 31) << 11) | (c >> 10) | ((2 * g + (g >> 4)) << 21);
-}
 static inline uint32_t mix(uint32_t a, uint32_t b, unsigned w)
 {
     return ((((a << 5) + (b - a) * w) >> 5) & 0x07e0f81fu);
 }
-static void scanline(void *user, unsigned y, const uint16_t *line)
+static void scanline(void *user, unsigned y, const uint32_t *line)
 {
     machine_t *m = user;
     if (y == m->next_y >> 5) {
         for (int x = 0; x < LCD_W; x++) {
-            const uint16_t *pair = line + m->index[x];
-            m->previous[x] = mix(expand(pair[0]), expand(pair[1]), m->weight[x]);
+            const uint32_t *pair = line + m->index[x];
+            m->previous[x] = mix(pair[0], pair[1], m->weight[x]);
         }
     } else if (y == (m->next_y >> 5) + 1 && m->row < 135) {
         uint16_t *out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride);
         for (int x = 0; x < LCD_W; x++) {
-            const uint16_t *pair = line + m->index[x];
-            unsigned bottom = mix(expand(pair[0]), expand(pair[1]), m->weight[x]);
+            const uint32_t *pair = line + m->index[x];
+            unsigned bottom = mix(pair[0], pair[1], m->weight[x]);
             uint32_t c = mix(m->previous[x], bottom, m->next_y & 31);
             out[LCD_X + x] = c | (c >> 16);
             m->previous[x] = bottom;

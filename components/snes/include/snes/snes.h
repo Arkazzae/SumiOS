@@ -29,8 +29,9 @@ enum {
 typedef enum { SNES_OK, SNES_BAD_ROM, SNES_CHIP, SNES_NO_RAM, SNES_IO, SNES_STOP } snes_result_t;
 /* A page stays valid until the next call. Offsets exclude the copier header. */
 typedef const uint8_t *(*snes_page_t)(void *user, unsigned offset);
-/* The line has 256 BGR555 colours with red in bits 0..4. */
-typedef void (*snes_line_t)(void *user, unsigned y, const uint16_t *pixels);
+/* The line has 256 colours with blue in bits 0..4, red in 11..15 and green in 21..26. The gaps
+ * leave room to mix two of them, and the upper half on the lower one is RGB565. */
+typedef void (*snes_line_t)(void *user, unsigned y, const uint32_t *pixels);
 
 typedef struct {
     uint16_t a, x, y, d, s, pc;
@@ -40,10 +41,13 @@ typedef struct {
 
 typedef struct {
     uint8_t regs[64], oam[544];
-    uint16_t palette[256], scroll[8], matrix[8], fixed;
+    uint32_t palette[256]; /* See the formats of a colour in ppu.c. */
+    uint32_t bands[28][4]; /* The sprites on every eight lines, while `sorted`. */
+    uint16_t scroll[8], matrix[8], fixed;
     uint16_t va, read_buffer, oa, ca;
     uint8_t prev, prev7, colour_low, object_low;
-    bool h_high, v_high;
+    uint8_t level; /* The brightness the palette is made for. */
+    bool h_high, v_high, sorted;
     uint16_t latched_h, latched_v;
 } snes_ppu_t;
 
@@ -65,7 +69,7 @@ typedef struct {
     unsigned line, cycles;
 } snes_t;
 
-/* Give the core SNES_RAM bytes plus space for cartridge RAM. A ROM must be
+/* Give the core SNES_RAM bytes at a multiple of 4 plus space for cartridge RAM. A ROM must be
  * a multiple of 32 KiB. No pointer into the ROM is kept across page calls. */
 snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned rom_size,
                         snes_page_t page, void *user);

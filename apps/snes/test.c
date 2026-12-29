@@ -6,7 +6,8 @@
 
 extern const os_app_t app_snes;
 static snes_t s;
-static uint8_t mem[SNES_RAM + 32768], cart[98304 + 512];
+static _Alignas(4) uint8_t mem[SNES_RAM + 32768];
+static uint8_t cart[98304 + 512];
 static unsigned rom_bytes;
 
 static const uint8_t *page(void *user, unsigned offset)
@@ -159,14 +160,27 @@ static void interrupts(void)
 }
 
 static uint16_t first[SNES_HEIGHT];
-static void capture(void *user, unsigned y, const uint16_t *pixels)
+/* The colour of the console, red in the lowest bits, from the one of a line. */
+static uint16_t bgr(uint32_t c)
 {
-    first[y] = pixels[0];
+    unsigned r = (c >> 11) & 31, g = (c >> 22) & 31, b = c & 31;
+    CHECK_EQ(c, b | r << 11 | (2 * g + (g >> 4)) << 21);
+    return r | g << 5 | b << 10;
+}
+static void capture(void *user, unsigned y, const uint32_t *pixels)
+{
+    first[y] = bgr(pixels[0]);
     if (user) {
         uint32_t *hash = user;
         for (int i = 0; i < SNES_WIDTH; i++)
-            *hash = (*hash ^ pixels[i]) * 16777619u;
+            *hash = (*hash ^ bgr(pixels[i])) * 16777619u;
     }
+}
+static void set_colour(unsigned index, unsigned c)
+{
+    snes_write(&s, 0x2121, index);
+    snes_write(&s, 0x2122, c);
+    snes_write(&s, 0x2122, c >> 8);
 }
 
 static void graphics(void)
@@ -191,7 +205,7 @@ static void graphics(void)
     snes_write(&s, 0x4300, 0);
     snes_write(&s, 0x4301, 0);
     snes_write(&s, 0x420c, 1);
-    s.ppu.palette[0] = 0x1234;
+    set_colour(0, 0x1234);
     CHECK_EQ(snes_frame(&s, 0, capture, NULL), SNES_OK);
     CHECK_EQ(first[0], 0);
     CHECK_EQ(first[1], 0x1234);
@@ -199,7 +213,7 @@ static void graphics(void)
     /* An identity Mode 7 transform, tile zero, first visible row. */
     s.vram[0] = 0;
     s.vram[17] = 3;
-    s.ppu.palette[3] = 31;
+    set_colour(3, 31);
     s.ppu.matrix[0] = s.ppu.matrix[3] = 256;
     snes_write(&s, 0x2100, 15);
     snes_write(&s, 0x2105, 7);
