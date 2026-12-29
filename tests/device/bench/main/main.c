@@ -211,7 +211,7 @@ static const ui_row_t rows[] = {
 static void settings(void)
 {
     clear_layer();
-    ui_list(&layer, &(ui_list_t){{NULL, 3, 78, false, false}, "Settings", rows, 5, 0, 0});
+    ui_list(&layer, &(ui_list_t){{NULL, 3, 78, false, false, false}, "Settings", rows, 5, 0, 0});
 }
 
 static const ui_dialog_t question = {
