@@ -13,7 +13,7 @@
 typedef struct {
     portal_store_request_t request;
     official_entry_t offer; /* From the device, */
-    bool newer;             /* when it is newer than what is here. */
+    bool newer;             /* when it is for what is here, see look_up. */
     char id[16], name[32], version[16], have[16];
     uint32_t token, api;
     uint32_t next;          /* The answer to the last piece. */
@@ -171,12 +171,13 @@ static const char *word(s3_install_why_t why)
 
 /* --- What is there --- */
 
-/* What the device offers for the app, if that is newer. */
+/* What the device offers for the app, if that is newer or takes the place of a
+ * build from outside. */
 static void look_up(shop_room_t *r, const s3_installed_t *it, bool there, const char *version)
 {
     r->newer = s3_apps_offer(r->id, version, &r->offer) && r->offer.size >= sizeof(os_package_t) &&
                r->offer.size <= CATALOG_PAGES_MAX * OS_APP_PAGE &&
-               (!there || catalog_compare(r->offer.version, it->version) > 0);
+               (!there || it->outside || catalog_compare(r->offer.version, it->version) > 0);
 }
 
 /* Stands for both packages and the one that is offered, and is never 0. */

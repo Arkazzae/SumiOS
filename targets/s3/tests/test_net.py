@@ -2642,6 +2642,25 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(self.remove("snake")["state"], "done")
         self.assertEqual((self.ids(), self.files()), (["extra", "news", "shop"], [self.own(self.extra)]))
 
+    def test_replaces_outside(self):
+        """A build from outside that the owner allowed gives way to the official one, whatever its version."""
+        for version in ("9.0.0", "1.10.0"):
+            for card in (True, False):
+                self.start(package("news"), package("snake", "Foreign", version=version, code=4096))
+                if not card:
+                    self.w.command(4)
+                have = self.store("select", "snake")["apps"][0]
+                self.assertEqual((have["state"], have["have"]), ("installed", version))
+                self.w.command(2020)
+                offer = self.store("select", "snake")["apps"][0]
+                self.assertEqual((offer["state"], offer["have"], offer["version"]), ("update", version, "1.10.0"))
+                self.install(self.newer, "snake")
+                chosen = self.store("select", "snake")["apps"][0]
+                self.assertEqual((chosen["state"], chosen["have"], chosen["size"]), ("installed", "1.10.0", len(self.newer)))
+                if not card:
+                    self.w.command(4)
+                self.assertEqual(self.files(), [self.own(self.newer)] if card else [])
+
     def test_replaces_on_card(self):
         """The Store's own file goes with the update. A file with the owner's name stops it."""
         self.call("POST", "folder", path="/apps")

@@ -51,6 +51,8 @@ typedef struct {
     char version[16];          /* These three of the one that opens. */
     uint32_t api, size;
     bool error, foreign; /* The card did not answer, or the file is not the Store's. */
+    bool outside; /* Flash has a build from outside that the owner allowed. The
+                   * official version takes its place, whatever the versions say. */
 } s3_installed_t;
 
 /* Reads its file again, so it is right also after the card has changed.

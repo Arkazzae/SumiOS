@@ -270,6 +270,13 @@ static bool each(void (*entry)(void *context, const official_entry_t *entry), vo
     return true;
 }
 
+/* As if the owner had allowed every package from outside. */
+static bool all_allowed(const uint8_t *sha256)
+{
+    (void)sha256;
+    return true;
+}
+
 static void show_image(unsigned i)
 {
     shown = i;
@@ -653,6 +660,8 @@ int main(int argc, char **argv)
             assert(f && os_write(f, names, strlen(names)) && os_close(f));
         } else if (size == 2001) {
             library.each = library.each ? NULL : each;
+        } else if (size == 2020) {
+            library.allowed = library.allowed ? NULL : all_allowed;
         } else if (size == 2002) {
             stop(); /* The cable, out and in again. */
             open_link();
