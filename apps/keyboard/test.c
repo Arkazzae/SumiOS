@@ -96,6 +96,91 @@ static void alone(const char *l)
     stage_close();
     stage_id(NULL);
 }
+/* The lock is in front: no picture, and the system has closed the connection. */
+static bool covered;
+static int64_t draw_if_seen(void *app, gfx_surface_t *s, int64_t now)
+{
+    return covered ? now + 100000 : app_keyboard.draw(app, s, now);
+}
+static bool sent(const char *usages)
+{
+    uint8_t r[8];
+    bool same = true;
+    for (; *usages; usages++)
+        same = same && stage_hid_next(r) && r[2] == (*usages == '-' ? 0 : *usages - 'a' + 4);
+    return same && !stage_hid_next(r);
+}
+static void locks(void)
+{
+    uint8_t r[8];
+    os_hid_t state;
+    os_app_t seen = app_keyboard;
+    seen.draw = draw_if_seen;
+    stage_language("en");
+    for (int turn = 0; turn < 8; turn++) {
+        bool usb = turn & 1, back = turn & 2;
+        stage_peer("Laptop");
+        stage_open(&seen);
+        if (usb)
+            stage_press('u', OS_CTRL);
+        stage_wait(300);
+        while (stage_hid_next(r))
+            ;
+        stage_key('a', 0, OS_PRESS);
+        covered = true;
+        os_hid(OS_HID_OFF);
+        CHECK(sent("a-"));
+        if (turn & 4)
+            stage_key('a', 0, OS_RELEASE);
+        if (!back)
+            stage_peer("");
+        stage_wait(turn > 3 ? 600 : 5000);
+        os_hid_state(&state);
+        CHECK(state.failed);
+        covered = false;
+        stage_wait(200);
+        os_hid_state(&state);
+        CHECK(!state.failed && state.online == back);
+        if (!back) {
+            stage_wait(1500);
+            stage_peer("Laptop");
+            stage_wait(300);
+        }
+        if (!(turn & 4))
+            stage_key('a', 0, OS_RELEASE);
+        while (stage_hid_next(r))
+            CHECK(!r[2]);
+        stage_press('b', 0);
+        CHECK(sent("b-"));
+        stage_close();
+        while (stage_hid_next(r))
+            ;
+    }
+    /* Bluetooth is off in Settings: the way out is still what it says. */
+    stage_hid_ways(false, true);
+    stage_open(&seen);
+    covered = true;
+    stage_wait(1000);
+    covered = false;
+    stage_wait(200);
+    os_hid_state(&state);
+    CHECK(state.failed);
+    stage_press('u', OS_CTRL);
+    stage_wait(100);
+    os_hid_state(&state);
+    CHECK(state.online);
+    /* And the port is taken when the PIN has been typed. */
+    covered = true;
+    os_hid(OS_HID_OFF);
+    stage_hid_ways(false, false);
+    stage_wait(1000);
+    covered = false;
+    stage_wait(200);
+    os_hid_state(&state);
+    CHECK(state.failed);
+    stage_close();
+    stage_hid_ways(true, true);
+}
 int main(void)
 {
     alone("pl");
@@ -135,5 +220,6 @@ int main(void)
     stage_close();
     CHECK(stage_report(bytes) == 2 && !bytes[0]);
     russian();
+    locks();
     TEST_END();
 }
