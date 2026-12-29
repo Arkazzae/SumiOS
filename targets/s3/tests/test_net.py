@@ -3469,6 +3469,23 @@ class OverWifi(unittest.TestCase):
         self.assertTrue(self.w.listens)
         self.assertEqual(upload.send(b"x").response().status, 200)
 
+    def test_clock(self):
+        """A browser gives the time to a device without one, and never changes it. By cable it may."""
+        def offer(utc):
+            return json.loads(self.w.request(f"/api/time?utc={utc}", method="POST", headers=self.auth).data)["taken"]
+
+        self.on()
+        self.login()
+        self.w.command(2024)
+        self.assertFalse(offer(4102401600))
+        self.w.command(2009)
+        self.assertTrue(offer(4102401600))
+        cable = self.w = Cable()
+        self.addCleanup(cable.close)
+        self.login()
+        cable.command(2024)
+        self.assertTrue(offer(4102401600))
+
     def test_places_come_back(self):
         """A host without a session whose bytes trickle holds each place for a fixed time. A transfer with
         one goes on."""
