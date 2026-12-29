@@ -1,5 +1,7 @@
-/* A bounded HTTP/1.1 endpoint on the cable: the web bundle and the API of
- * the full Portal, as far as this build has it. It shares the Portal's
+/* A bounded HTTP/1.1 endpoint: the web bundle and the API of the full
+ * Portal, as far as this build has it. Over Wi-Fi others in the network can
+ * read along, so what carries a secret answers "cable" there, see hidden and
+ * typed. It shares the Portal's
  * parser, Host, Origin and session checks. Bytes come in through
  * http_input and leave through http_output, so nothing here knows what
  * carries them. Each connection carries one request. */
@@ -93,6 +95,14 @@ static void moved(const s3_net_t *net, http_t *h)
 {
     if (h->state != HTTP_HEAD && net->holder != h)
         h->until = net->now + QUIET;
+}
+
+/* A browser that is paired asked for something, or its bytes still move. An
+ * open page asks for the state by itself, which says nothing of its owner. */
+static void asked(s3_net_t *net, const http_t *h)
+{
+    if (net->wifi && h->session >= 0 && h->handler != PORTAL_STATUS)
+        net->air.asked = net->now;
 }
 
 void http_begin(s3_net_t *net, http_t *h)
@@ -205,6 +215,12 @@ static void storage_error(s3_net_t *net, http_t *h, uint8_t *buffer)
     no_card(net, h, buffer);
 }
 
+/* Not over the air, where the network reads along. */
+static void cable(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    error(net, h, buffer, "403 Forbidden", "cable");
+}
+
 /* --- The web --- */
 
 static void not_found(http_t *h, uint8_t *buffer)
@@ -254,10 +270,12 @@ static void pair(s3_net_t *net, http_t *h, uint8_t *buffer)
         size = 0;
     }
     uint32_t wait = 0;
-    portal_pair_t result = portal_auth_pair(&net->auth, USB_PEER, code, size, net->now / 1000,
+    portal_pair_t result = portal_auth_pair(&net->auth, net->wifi ? net->air.from : USB_PEER, code, size, net->now / 1000,
         seconds() / 86400, h->path, strlen(h->path), token, &wait);
     if (net->failed)
         return; /* No reply if the hardware random source failed. */
+    if (net->wifi && result == PORTAL_WRONG_CODE)
+        ++net->air.wrong;
     char *body = (char *)buffer + HEAD;
     if (result == PORTAL_LOCKED) {
         snprintf(more, sizeof more, "Retry-After: %u\r\n", (unsigned)wait);
@@ -272,21 +290,24 @@ static void pair(s3_net_t *net, http_t *h, uint8_t *buffer)
     }
 }
 
-static void hello(http_t *h, uint8_t *buffer)
+static void hello(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     int n = snprintf((char *)buffer + HEAD, SMALL,
-        "{\"name\":\"SumiOS\",\"version\":\"" S3_VERSION "\",\"language\":\"%.2s\",\"paired\":%s}",
-        os_language(), h->session >= 0 ? "true" : "false");
+        "{\"name\":\"SumiOS\",\"version\":\"" S3_VERSION "\",\"language\":\"%.2s\",\"paired\":%s%s}",
+        os_language(), h->session >= 0 ? "true" : "false", net->wifi ? ",\"usb\":false" : "");
     json(h, buffer, OK, n, NULL);
 }
 
 static void status(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     unsigned now = seconds();
+    char way[6 * LINK_NAME_MAX + 64] = "\"usb\":true,\"wifi\":null";
+    if (net->wifi)
+        network_shown(way, sizeof way);
     int n = snprintf((char *)buffer + HEAD, SMALL,
         "{\"version\":\"" S3_VERSION "\",\"language\":\"%.2s\",\"time\":%u,\"zone\":%d,"
-        "\"battery\":{\"percent\":%d,\"charging\":false},\"usb\":true,\"wifi\":null,\"app\":null,\"dev\":false}",
-        os_language(), now, now ? os_zone_offset(now) : 0, net->battery);
+        "\"battery\":{\"percent\":%d,\"charging\":false},%s,\"app\":null,\"dev\":false}",
+        os_language(), now, now ? os_zone_offset(now) : 0, net->battery, way);
     json(h, buffer, OK, n, NULL);
 }
 
@@ -509,6 +530,17 @@ static bool path_of(s3_net_t *net, http_t *h, uint8_t *buffer, const portal_rout
     else
         bad_path(net, h, buffer);
     return false;
+}
+
+/* Over Wi-Fi no file of the vault is read either, not even as a copy. */
+static bool hidden(s3_net_t *net, http_t *h, uint8_t *buffer)
+{
+    int kept = net->wifi ? vault(h->path) : 0;
+    if (kept < 0)
+        storage_error(net, h, buffer);
+    else if (kept)
+        cable(net, h, buffer);
+    return kept;
 }
 
 /* One that it may also change. The vault is only read, for a copy of it:
@@ -850,6 +882,31 @@ static void settled(s3_net_t *net, http_t *h, uint8_t *buffer, int n, bool is_js
     json(h, buffer, CONFLICT, n, NULL);
 }
 
+/* Whether a request of settings.h brings what somebody typed. A new action
+ * does, until this list has it. */
+static bool typed(const uint8_t *body, unsigned size)
+{
+    static const char *const none[] = {
+        "settings", "keys", "drop", "access", "fields", "withdraw", "forget", "agree",
+    };
+    const char *action = memchr(body, '\n', size), *end = (const char *)body + size;
+    if (!action)
+        return true;
+    ++action;
+    const char *rest = memchr(action, '\n', end - action);
+    size_t n = (rest ? rest : end) - action;
+    unsigned i = 0;
+    while (i < sizeof none / sizeof *none && (strlen(none[i]) != n || memcmp(none[i], action, n)))
+        ++i;
+    if (i == sizeof none / sizeof *none)
+        return true;
+    if (strcmp(none[i], "agree") || !rest)
+        return false;
+    /* The owner's word on the servers, with nothing behind the digest. */
+    const char *lines = memchr(rest + 1, '\n', end - rest - 1);
+    return lines && lines + 1 != end;
+}
+
 /* --- Apps and the Store --- */
 
 /* While an app is open, nobody changes the apps, their accounts or what
@@ -1054,7 +1111,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
     }
     if (coding || (length && !decimal(length, &h->expected)))
         return invalid(net, h, buffer);
-    if (!host || !portal_host_ok_named(host, strlen(host), USB_ADDRESS, portal_mdns_held(&net->dns)))
+    if (!host || !portal_host_ok_named(host, strlen(host), net_address(net), portal_mdns_held(&net->dns)))
         return error(net, h, buffer, "421 Misdirected Request", "host");
     char token[PORTAL_TOKEN_HEX + 1];
     bool bearer = auth && portal_bearer(auth, strlen(auth), token);
@@ -1082,7 +1139,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
     h->handler = r.handler;
     h->began = net->now;
     switch (r.handler) {
-    case PORTAL_HELLO: return hello(h, buffer);
+    case PORTAL_HELLO: return hello(net, h, buffer);
     case PORTAL_STATUS: return status(net, h, buffer);
     case PORTAL_TIME: return take_time(net, h, buffer, &r);
     case PORTAL_PAIR: {
@@ -1172,6 +1229,8 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
         if (verb == PORTAL_DELETE)
             return network_kept(net, h, buffer, networks_forget(&r));
         h->posted = verb == PORTAL_POST;
+        if (h->posted && net->wifi)
+            return cable(net, h, buffer);
         if (h->posted && (!h->expected || h->expected > NETWORKS_BODY))
             return invalid(net, h, buffer);
         return start(net, h, buffer);
@@ -1194,7 +1253,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
     case PORTAL_FILE_GET: {
         uint32_t download = 0;
         bool given;
-        if (!path_of(net, h, buffer, &r, "path", h->path))
+        if (!path_of(net, h, buffer, &r, "path", h->path) || hidden(net, h, buffer))
             return;
         if (!number(&r, "download", &download, &given))
             return invalid(net, h, buffer);
@@ -1309,6 +1368,8 @@ static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned siz
                 shop_piece(net->room, h->used, &net->send, net->now, &h->file) : SHOP_CONFLICT);
     } else if (net->app) {
         app_open(net, h, buffer);
+    } else if (net->wifi && typed(net->room, h->used)) {
+        cable(net, h, buffer);
     } else {
         bool is_json;
         int n = settings_call(net->room, ROOM, h->used, ANSWER, &is_json);
@@ -1333,8 +1394,10 @@ unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size
     case HTTP_SHOP: shopped(net, h, buffer, shop_step(net->room, h->file)); break;
     case HTTP_REPLY: return took;
     }
-    if (took || h->state == HTTP_REPLY)
+    if (took || h->state == HTTP_REPLY) {
         moved(net, h);
+        asked(net, h);
+    }
     return took;
 }
 
@@ -1358,5 +1421,6 @@ int http_output(s3_net_t *net, http_t *h, uint8_t *out, unsigned room)
     if (!h->left)
         let_go(net, h);
     moved(net, h);
+    asked(net, h);
     return n;
 }

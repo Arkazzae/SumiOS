@@ -12,6 +12,10 @@ bool networks_there(void);
 /* {"max","networks":[{"id","name","locked"}]}, or 0 without the room. */
 size_t networks_list(void *out, size_t room);
 
+/* "usb":false,"wifi":{"name","bars"} of the network in use, or null, for the
+ * Portal's state over Wi-Fi. */
+void network_shown(char *out, size_t room);
+
 /* What became of a request. */
 typedef enum {
     NETWORKS_DONE,
