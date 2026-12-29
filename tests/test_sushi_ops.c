@@ -456,6 +456,75 @@ static void sums(void)
     gives(SUM, many, "count 256\nsum 256\nmean 1\nmin 1\nmax 1");
 }
 
+/* Spaces between groups of three digits, as Polish and Russian write large numbers. */
+#define NB "\xc2\xa0"
+#define NARROW "\xe2\x80\xaf"
+static void spaced_sums(void)
+{
+    static const struct {
+        const char *in, *count, *sum;
+    } rows[] = {
+        {"1 234,50", "1", "1234.5"},
+        {"12 345 678.90", "1", "12345678.9"},
+        {"1 250,00 zł 2 300,50 zł", "2", "3550.5"},
+        {"-1 234,50", "1", "-1234.5"},
+        {"100,00 -1 234,50.", "2", "-1134.5"},
+        {"5 1 234,50", "2", "1239.5"},
+        {"1 234,50 200", "2", "1434.5"},
+        /* Lists. */
+        {"5 250", "2", "255"},
+        {"1 234", "2", "235"},
+        {"3 125,5", "2", "128.5"},
+        {"3 125,500", "2", "128.5"},
+        {"1 234,", "2", "235"},
+        {"1 234,5", "2", "235.5"},
+        {"1 23,50", "2", "24.5"},
+        {"1 2345,50", "2", "2346.5"},
+        {"1234 567,50", "2", "1801.5"},
+        {"1  234,50", "2", "235.5"},
+        {"1\n234,50", "2", "235.5"},
+        {"1 234,50,60", "4", "345"},
+        /* A no-break space needs no decimals. */
+        {"1" NB "234", "1", "1234"},
+        {"1" NARROW "234" NB "567", "1", "1234567"},
+        {"-12" NB "345", "1", "-12345"},
+        {"1" NB "234,5 6", "2", "1240.5"},
+        {"1" NARROW "234.567", "1", "1234.567"},
+        {"100 123" NB "456", "2", "123556"},
+        {"1" NB "234 567", "2", "1801"},
+        {"1" NB "234,1" NB "235", "2", "2469"},
+        {"1" NB "23", "2", "24"},
+        {"1" NB "2345", "2", "2346"},
+        {"1234" NB "567", "2", "1801"},
+        {"1" NB, "1", "1"},
+        {"1" NB "234" NB, "1", "1234"},
+        {"zł" NB "-5" NARROW "-6", "2", "-11"},
+    };
+    for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
+        step_t s = step_of(SUM, 0, "");
+        char want[80];
+        uint8_t *out;
+        size_t n = strlen(rows[i].in);
+        int bad, r = run(&s, rows[i].in, n, DATA_MAX, &out, &bad);
+        int length = snprintf(want, sizeof want, "count %s\nsum %s\n", rows[i].count, rows[i].sum);
+        if (r < length || memcmp(out, want, (size_t)length)) {
+            printf("sum of \"%s\": \"%.*s\", want \"%s\"\n", rows[i].in, r > 0 ? r : 0, (char *)out, want);
+            test_failures++;
+        }
+        free(out);
+        for (size_t cut = 0; cut < n; cut++) { /* Every edge of the data, for the sanitizer. */
+            run(&s, rows[i].in, cut, DATA_MAX, &out, &bad);
+            free(out);
+        }
+    }
+    /* 36 digits fit, 39 do not. */
+    gives(SUM, "123" NB "456" NB "789" NB "123" NB "456" NB "789" NB "123" NB "456" NB "789" NB "123" NB "456" NB "789",
+          "count 1\nsum 123456789123456789123456789123456789\nmean 123456789123456789123456789123456789\n"
+          "min 123456789123456789123456789123456789\nmax 123456789123456789123456789123456789");
+    breaks(SUM, "x 123" NB "456" NB "789" NB "123" NB "456" NB "789" NB "123" NB "456" NB "789" NB "123" NB "456" NB
+                "789" NB "123", 2);
+}
+
 static void systems(void)
 {
     gives(SUBNET, "192.168.1.77/26",
@@ -1138,6 +1207,7 @@ int main(void)
     links();
     numbers();
     sums();
+    spaced_sums();
     systems();
     texts();
     recipes();

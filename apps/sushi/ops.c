@@ -1476,6 +1476,70 @@ static bool thousands(const uint8_t *in, size_t at, size_t point)
     return mark && digits == 3;
 }
 
+/* The same number without its marks, which is at most 36 digits and a fraction. */
+static bool tally_marked(tally_t *t, const uint8_t *in, size_t at, size_t point, size_t end, bool minus)
+{
+    uint8_t plain[64];
+    size_t n = 0, whole = 0;
+    for (size_t i = at; i < end; i++) {
+        if (!digit(in[i]) && i != point)
+            continue;
+        if (n == sizeof plain)
+            return false;
+        whole += i < point;
+        plain[n++] = in[i];
+    }
+    return tally(t, plain, 0, whole, n, minus);
+}
+
+/* The bytes of a no-break space, U+00A0 or the narrow U+202F, or 0. */
+static size_t hard_space(const uint8_t *in, size_t n, size_t at)
+{
+    if (at < n && n - at >= 2 && in[at] == 0xc2 && in[at + 1] == 0xa0)
+        return 2;
+    return at < n && n - at >= 3 && in[at] == 0xe2 && in[at + 1] == 0x80 && in[at + 2] == 0xaf ? 3 : 0;
+}
+
+static size_t digits_at(const uint8_t *in, size_t n, size_t at)
+{
+    size_t end = at;
+    while (end < n && digit(in[end]))
+        end++;
+    return end - at;
+}
+
+/* Where a number like 1 234,50 ends, whose groups of three digits have spaces between them, or 0. A
+ * plain space can also stand between two numbers, so it counts only in an amount: with a decimal sign
+ * and exactly two digits at the end. */
+static size_t spaced(const uint8_t *in, size_t n, size_t at, size_t *point)
+{
+    size_t first = digits_at(in, n, at), end = at + first, groups = 0, gap;
+    bool hard = hard_space(in, n, end);
+    if (first > 3)
+        return 0;
+    while ((gap = hard ? hard_space(in, n, end) : end < n && in[end] == ' ') &&
+           digits_at(in, n, end + gap) == 3) {
+        end += gap + 3;
+        if (++groups > 11 && !hard)
+            return 0; /* Longer than any number here. */
+    }
+    if (!groups)
+        return 0;
+    *point = end;
+    size_t places = end < n && (in[end] == '.' || in[end] == ',') ? digits_at(in, n, end + 1) : 0;
+    size_t after = end + 1 + places;
+    if (after < n && (in[after] == '.' || in[after] == ',') && digits_at(in, n, after + 1))
+        places = 0; /* Commas between numbers, as in 1 234,5,6. */
+    if (places != 2) {
+        gap = hard_space(in, n, after);
+        if (!hard)
+            return 0;
+        if (gap && digits_at(in, n, after + gap) == 3)
+            places = 0; /* 1 234,1 235: the comma is between two numbers with groups. */
+    }
+    return places ? after : end;
+}
+
 /* The numbers in a run of digits, points and commas that starts and ends with a digit. */
 static bool tally_run(tally_t *t, const uint8_t *in, size_t at, size_t end, bool minus, int *bad)
 {
@@ -1485,17 +1549,8 @@ static bool tally_run(tally_t *t, const uint8_t *in, size_t at, size_t end, bool
         dots += in[i] == '.';
         last = digit(in[i]) ? last : i;
     }
-    if (last < end && thousands(in, at, last)) {
-        uint8_t plain[64];
-        size_t n = 0, point = 0;
-        for (size_t i = at; i < end && n < sizeof plain; i++) {
-            if (i == last)
-                point = n;
-            if (digit(in[i]) || i == last)
-                plain[n++] = in[i];
-        }
-        return (point && tally(t, plain, 0, point, n, minus)) || refuse(bad, at);
-    }
+    if (last < end && thousands(in, at, last))
+        return tally_marked(t, in, at, last, end, minus) || refuse(bad, at);
     bool decimal = commas == 1 && !dots; /* 12,50 but not 1,2,3. */
     while (at < end) {
         /* Between two commas a point is one of a number when it is alone, unlike in 192.168.1.1. */
@@ -1527,14 +1582,22 @@ static bool sum(const uint8_t *in, size_t n, sink_t *o, int *bad)
             at++;
             continue;
         }
-        size_t end = at;
+        size_t end = at, point = 0, amount = spaced(in, n, at, &point);
         while (end < n && (digit(in[end]) || ((in[end] == '.' || in[end] == ',') && end + 1 < n &&
                                               digit(in[end + 1]))))
             end++;
         /* A minus counts when nothing that belongs to a word or number is before it. */
         bool minus = at && in[at - 1] == '-' &&
-                     (at == 1 || !(letter(in[at - 2]) || digit(in[at - 2]) || in[at - 2] >= 0x80 ||
-                                   strchr(".,-_)", in[at - 2])));
+                     (at == 1 || (at > 2 && hard_space(in, at - 1, at - 3)) ||
+                      (at > 3 && hard_space(in, at - 1, at - 4)) ||
+                      !(letter(in[at - 2]) || digit(in[at - 2]) || in[at - 2] >= 0x80 ||
+                        strchr(".,-_)", in[at - 2])));
+        if (amount) {
+            if (!tally_marked(&t, in, at, point, amount, minus))
+                return refuse(bad, at);
+            at = amount;
+            continue;
+        }
         if (!tally_run(&t, in, at, end, minus, bad))
             return false;
         at = end;
