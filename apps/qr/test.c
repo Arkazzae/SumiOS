@@ -497,10 +497,10 @@ static void words(void)
         {TEXT_TEXT, OS_FONT_19_BOLD, 81, 0},
         {TEXT_TAB_KIND, OS_FONT_12, 81, 0},
         {TEXT_TOO_MANY, OS_FONT_14, 130, 0},
+        {TEXT_NOT_SAVED, OS_FONT_12, 81, 0},
+        {TEXT_NETWORK, OS_FONT_15_BOLD, 84, 0},
     };
     WORDS_FIT(places);
-    static const text_place_t saved[] = {{TEXT_NOT_SAVED, OS_FONT_12, 81, 0}};
-    WORDS_FIT_BUT("ru", saved);
     both_fit(TEXT_TITLE, OS_FONT_19_BOLD, TEXT_TYPE_TO_ADD, OS_FONT_12, 216);
     both_fit(TEXT_TITLE, OS_FONT_19_BOLD, TEXT_NO_ROOM, OS_FONT_12, 216);
     for (int l = 0; l < TEXT_LANGUAGES; l++) {
@@ -515,8 +515,6 @@ static void words(void)
         text_too_long(lang, line, sizeof line, 999);
         CHECK(fits(lang, line, OS_FONT_15_BOLD, 130, 0));
     }
-    for (int i = 0; i < LANGUAGES; i++) /* It is too long in English and in Polish. */
-        CHECK(fits(languages[i], text_in(languages[i], TEXT_NETWORK), OS_FONT_15_BOLD, 84, 0));
 }
 
 int main(void)
