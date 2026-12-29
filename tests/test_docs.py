@@ -50,7 +50,8 @@ HEADERS = [ROOT / "sdk/include/sumios.h", *sorted((ROOT / "sdk/include/sumios").
              for name in ("types", "color", "surface", "shape", "path", "text", "number"))]
 CC = os.environ.get("CC", "cc").split()
 INCLUDE = [f"-I{ROOT / folder}" for folder in
-           ("components/gfx/include", "components/player/include", "sdk/include", "tools", "tests")]
+           ("components/gfx/include", "components/player/include", "components/inbox/include",
+            "sdk/include", "tools", "tests")]
 FLAGS = ["-std=c17", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", *INCLUDE]
 SAN = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
 
@@ -162,7 +163,7 @@ class Reference(unittest.TestCase):
 
     def test_the_headers_are_understood(self):
         self.assertEqual((sum(n.startswith("os_") for n in EXPORTS),
-                          sum(n.startswith("gfx_") for n in EXPORTS)), (74, 23))
+                          sum(n.startswith("gfx_") for n in EXPORTS)), (76, 23))
         self.assertEqual([name for name in EXPORTS if name not in FUNCTIONS], [])
 
     def test_apps_see_only_what_the_device_has(self):

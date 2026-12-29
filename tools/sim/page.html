@@ -38,7 +38,7 @@
   #pad { width: 110px; height: 110px; border: 1px solid var(--line); border-radius: 50%; position: relative; touch-action: none; margin: 4px 0; }
   #dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--fg); transform: translate(-50%, -50%); }
   #folder { overflow-wrap: anywhere; }
-  #home { white-space: pre-line; overflow-wrap: anywhere; }
+  #home, #notices { white-space: pre-line; overflow-wrap: anywhere; }
   [hidden] { display: none !important; }
 </style>
 
@@ -90,6 +90,10 @@
     <section>
       <h2>Home screen card</h2>
       <p id="home">None</p>
+    </section>
+    <section>
+      <h2>Notifications</h2>
+      <p id="notices">None</p>
     </section>
     <section>
       <h2>Card</h2>
@@ -194,6 +198,10 @@ function render() {
   $('home').textContent = !c ? 'None' : [c.title, c.line, c.alert && `Alert: ${c.alert}`,
     `Colour: 0x${c.colour.toString(16).padStart(4, '0')}`, c.seconds ? `Lasts ${c.seconds} s` : '',
     c.picture ? 'With a picture' : ''].filter(Boolean).join('\n')
+
+  $('notices').textContent = (s.notices ?? []).map(n => [n.title, n.line, n.waits &&
+    `Comes ${new Date(n.at * 1000).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Warsaw' })}`]
+    .filter(Boolean).join('\n')).join('\n\n') || 'None'
 
   $('keys').textContent = !focused ? 'Keys go to the page. Click the screen or press F2 to give them to the app.'
     : `Keys go to the app. ${s.typing ? 'It takes text, so ; , . / are characters.' : '; , . / are arrows, as on the device.'} F1 is G0, F2 goes to the tools.`

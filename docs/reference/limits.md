@@ -30,6 +30,15 @@
 | Each text of a card | 47 bytes shown | [shell.h](../../components/shell/include/shell/shell.h) <!-- SHELL_CARD_TEXT = 47 --> |
 | Apps with a card | 4 | [shell.h](../../components/shell/include/shell/shell.h) <!-- SHELL_CARDS = 4 --> |
 
+## Notifications
+
+| Limit | Value | Set in |
+| --- | --- | --- |
+| Each text | 47 bytes and a zero | [inbox.h](../../components/inbox/include/inbox/inbox.h) <!-- INBOX_TEXT = 48 ; - 1 --> |
+| Of one app that wait, and as many that came | 8 | [inbox.h](../../components/inbox/include/inbox/inbox.h) <!-- INBOX_PER_APP = 8 --> |
+| Of all apps that wait, and as many that came | 16 | [inbox.h](../../components/inbox/include/inbox/inbox.h) <!-- INBOX_MAX = 16 --> |
+| Between two banners of one app | 30 s | [inbox.h](../../components/inbox/include/inbox/inbox.h) <!-- INBOX_QUIET_S = 30 --> |
+
 All apps and the system's settings share 12 KB for saved values.
 
 ## Files

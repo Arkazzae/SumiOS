@@ -89,23 +89,31 @@ Remove it with `os_card(NULL)` when it stops being true. There is room for the c
 
 ## A reminder at a time of day
 
-Work out how far away it is and add that to `now`:
+A card is gone after a restart, and it rings at a distance from now. Something that belongs to a day and an hour is a [notification](../reference/system.md#os_notify): the system keeps it while your app is closed and the device off. It takes the time in UTC, so turn the date around first:
 
 ```c
-os_time_t t;
-if (os_time(&t)) {
-    int minutes = 18 * 60 + 30 - (t.hour * 60 + t.minute);
-    if (minutes > 0)
-        os_card(&(os_card_t){.title = "Dentist", .line = "18:30", .alert = "Time to go",
-                             .colour = gfx_rgb(80, 120, 230), .start = now,
-                             .end = now + minutes * 60000000LL - t.second * 1000000LL});
+/* Seconds since 1970 in UTC of a local date and time. */
+static int64_t utc_of(int year, int month, int day, int minutes)
+{
+    static const int before[] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
+    int y = year - (month < 3);
+    int64_t days = (year - 1970) * 365LL + (y / 4 - y / 100 + y / 400) - 477 + before[month - 1] + day - 1;
+    int64_t local = days * 86400 + minutes * 60;
+    return local - os_zone_offset(local) * 60;
 }
 ```
 
-An app has one card, so with several reminders it shows the nearest and sets the next one when it opens again. [Calendar](../../apps/calendar/app.c) works that way.
+```c
+os_notify(&(os_notice_t){.title = "Dentist", .line = "At 18:30, take the card",
+                         .at = utc_of(2027, 1, 14, 18 * 60 + 15), .tag = 7});
+```
+
+The tag is your own number for this reminder. When the dentist moves the visit, post it again with the same tag, and `os_notify_cancel(7)` takes it back. An app may have eight that wait. [Calendar](../../apps/calendar/app.c) posts the next eight each time it reads its events.
+
+Use the card for what lasts and is worth a look, and the notification for the moment something happens. Give only one of them the sound: a card with an `alert` leaves a notification by itself.
 
 ## Try it
 
-The simulator lists the card's texts under **Home screen card**. In a [test](test-an-app.md), `stage_home_card()` gives it back. Neither rings at the end: only a device does.
+The simulator lists the card's texts under **Home screen card**. In a [test](test-an-app.md), `stage_home_card()` gives it back. Neither rings at the end: only a device does. The simulator lists what you posted under **Notifications**, and `stage_notice()` gives it to a test.
 
-All fields are at [`os_card_t`](../reference/system.md#os_card_t).
+All fields are at [`os_card_t`](../reference/system.md#os_card_t) and [`os_notice_t`](../reference/system.md#os_notice_t).
