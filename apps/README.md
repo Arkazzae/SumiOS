@@ -116,5 +116,6 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `video` | 1.0.1 | 4 | 0.1.0-alpha.7 |
 | `vpn` | 1.2.1 | 4 | 0.1.0-alpha.7 |
 | `weather` | 2.1.1 | 4 | 0.1.0-alpha.7 |
+| `wikipedia` | 2.0.0 | 4 | 0.1.0-alpha.7 |
 | `wikipedia` | 1.0.1 | 4 | 0.1.0-alpha.7 |
 <!-- end of versions -->
