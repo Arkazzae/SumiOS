@@ -165,6 +165,9 @@ const char *gba_load(machine_t *m)
     bool is_flash = m->chip == GBA_FLASH64 || m->chip == GBA_FLASH128;
     if (!e.folder && is_flash && e.size == 32768)
         return NULL;
+    /* A first save that failed leaves an empty file. */
+    if (!e.folder && !e.size)
+        return NULL;
     /* A small EEPROM has 512 bytes. */
     if (e.folder || (e.size != gba_chip_bytes(m->gba) && (m->chip != GBA_EEPROM || e.size != 512)))
         return T(BAD_SAVE);

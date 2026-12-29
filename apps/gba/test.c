@@ -365,6 +365,17 @@ static void chips(void)
     cartridge_with("FLASH_V126", 0x7fff8);
     os_forget("chips");
     os_save("last", "Chip.gba", sizeof "Chip.gba");
+    /* With a full card both failures are on the screen, and the save can wait. */
+    stage_card_space(8);
+    stage_open(&app_gba);
+    stage_wait(100);
+    start();
+    CHECK(stage_picture("stopped-unsaved"));
+    CHECK(stage_file_bytes("/gba/Chip.gba.sav", &n) && !n);
+    stage_card_space(1 << 20);
+    start();
+    CHECK(stage_file_bytes("/gba/Chip.gba.sav", &n) && n == 65536);
+    stage_close();
     stage_open(&app_gba);
     stage_wait(100);
     start();
@@ -375,6 +386,10 @@ static void chips(void)
      * come from 0.1.0, which could not save in Flash: they count as empty and stay. */
     CHECK(!opened(&m, "Chip.gba"));
     CHECK_EQ(gba_read(m.gba, 0x0e009234, 1), 0x42);
+    gba_close(&m);
+    /* A save that failed can leave an empty file, which must not stop the next start. */
+    stage_bytes("/gba/Chip.gba.sav", "", 0);
+    CHECK(!opened(&m, "Chip.gba"));
     gba_close(&m);
     static uint8_t file[131072];
     file[5] = 77;
