@@ -8,6 +8,7 @@ import io
 import json
 import re
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -1859,6 +1860,146 @@ class Docker(unittest.TestCase):
             self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}), request)
         self.w.command(4)
         self.assertEqual((self.names(), self.keys()), (["A", "B"], ["2ca"]))
+
+
+PIN = "SHA256:" + "A" * 43
+
+
+def ssh_keygen(kind, password="", *options):
+    """A key file of OpenSSH and its public line without the comment."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder, "key"))
+        subprocess.run(["ssh-keygen", "-q", "-t", kind, "-N", password, "-C", "somebody", *options, "-f", path],
+                       check=True, stdin=subprocess.DEVNULL)
+        return Path(path).read_text(), Path(path + ".pub").read_text().rsplit(" ", 1)[0]
+
+
+class SshKeys(unittest.TestCase):
+    """The login keys of SSH hosts. The files and cuts are in test_files.c, the key files in test_ssh_key.c."""
+    login = Portal.login
+    raw, call, list, never_sent, files = Accounts.raw, Accounts.call, Accounts.list, Accounts.never_sent, Docker.files
+
+    def setUp(self):
+        self.w = Cable(images=[partition(package("ssh"), package("news"))])
+        self.addCleanup(self.w.close)
+        self.login()
+        self.signed_in = len(self.w.frames)  # The session is such a number too.
+
+    def host(self, name, key="", user="ola", port="22", password="", keep=None):
+        return f"[profile]\nname={name}\nhost={name}.example.com\nport={port}\nuser={user}\npassword={password}\n" \
+               f"pin={PIN}\nkey={key}\n" + ("" if keep is None else f"keep={keep}\n")
+
+    def save(self, *hosts, code=None):
+        return self.call("ssh", "save", "".join(hosts), code=code)
+
+    def new(self, text="new"):
+        answer = self.call("ssh", "key", text)
+        self.assertRegex(answer, r"^key=[1-9][0-9]? [A-Za-z0-9+/]{43}\n$")
+        return answer[4:-1]
+
+    def keys(self):
+        return re.findall("\nkey=(.+)", self.call("ssh", "settings"))
+
+    def nothing_private(self):
+        """The bridge's random numbers count up, so any part of a private key would show."""
+        sent, run = b"".join(frame[54:] for frame in self.w.frames[self.signed_in:]), bytes(range(256)) * 2
+        self.assertGreater(len(sent), 1000)
+        for i in range(256):
+            part = run[i:i + 12]
+            self.assertFalse(part in sent or base64.b64encode(part) in sent or part.hex().encode() in sent.lower())
+
+    def test_new(self):
+        first = self.new()
+        self.assertEqual(self.save(self.host("a", first)), "")
+        second = self.new()
+        self.assertEqual((first[:2], second[:2], first[2:] == second[2:]), ("1 ", "2 ", False))
+        self.save(self.host("a", first), self.host("b", second))
+        self.assertEqual((self.keys(), self.files()), ([first, second], ["ssh.ini", "ssh1.key", "ssh2.key"]))
+        for path in ("/accounts/ssh1.key", "/ACCOUN~1/ssh1.key"):
+            self.assertNotEqual(self.w.request("/api/file?path=" + path, headers=self.auth + "Range: bytes=0-9\r\n").status, 206)
+        for action in ("hosts", "access", "tidy", "keys"):
+            self.raw("ssh", action)
+        self.nothing_private()
+
+    def test_places_shift(self):
+        """What is removed takes its key along, and nobody else gets it."""
+        a, b, c = self.new(), self.new(), self.new()
+        self.save(self.host("a", a), self.host("b", b), self.host("c", c))
+        self.save(self.host("b", b), self.host("c", c))
+        self.assertEqual((self.keys(), self.files()), ([b, c], ["ssh.ini", "ssh2.key", "ssh3.key"]))
+        self.save(self.host("c", c), self.host("b", b))  # Another order is no other host.
+        self.assertEqual(self.keys(), [c, b])
+        for hosts in ((self.host("c", b), self.host("b", c)), (self.host("c", b),), (self.host("c", c), self.host("d", c)),
+                      (self.host("d", c),), (self.host("c", c, port="2222"),), (self.host("c", b[:2] + c[2:]),),
+                      (self.host("c", a),), (self.host("c", "9 " + c[2:]),)):
+            self.save(*hosts, code=-8)
+        for bad in ("3", "0 " + c[2:], "17 " + c[2:], c + "A", c[:-1], "x " + c[2:], c[:-1] + "=", "3  " + c[3:]):
+            self.save(self.host("c", bad), code=-4)
+        self.assertEqual((self.keys(), self.files()), ([c, b], ["ssh.ini", "ssh2.key", "ssh3.key"]))
+        # The user may change, and an empty port is 22.
+        self.save(self.host("c", c, user="jan", port=""), self.host("b"), code=-4)  # Neither key nor password.
+        self.save(self.host("c", c, user="jan", port=""), self.host("b", password="x"))
+        self.assertEqual((self.keys(), self.files()), ([c], ["ssh.ini", "ssh3.key"]))
+        # A free place is used again, for another key.
+        again = self.new()
+        self.assertEqual(again[:2], "1 ")
+        self.save("")
+        self.assertEqual(self.files(), [])
+
+    def test_password_beside(self):
+        key = self.new()
+        self.save(self.host("a", key, password=SECRET))
+        self.save(self.host("a", key, keep=0))
+        self.assertIn("stored=1", self.call("ssh", "settings"))
+        self.save(self.host("a", key, port="2222", keep=0), code=-8)
+        self.never_sent(SECRET)
+
+    def test_orphans(self):
+        """Keys that nobody saved go with the next form, and never stand in the way of a new one."""
+        kept = self.new()
+        self.save(self.host("a", kept))
+        for _ in range(40):
+            last = self.new()
+        self.save(self.host("a", kept), self.host("b", last))
+        self.assertEqual((self.keys(), len(self.files())), ([kept, last], 3))
+        gone = self.new()
+        self.assertEqual((len(self.files()), self.call("ssh", "tidy"), len(self.files())), (4, "", 3))
+        self.save(self.host("a", kept), self.host("b", last), self.host("c", gone), code=-8)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "no ssh-keygen")
+    def test_import(self):
+        text, line = ssh_keygen("ed25519")
+        for ends in ("\n", "\r\n"):
+            key = self.new(text.replace("\n", ends))
+            self.assertEqual("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + key[2:], line)
+        self.save(self.host("a", key))
+        self.assertEqual(self.keys(), [key])
+        body = base64.b64decode("".join(text.split("\n")[1:-2]))
+        seed = body[body.rindex(b"\0\0\0\x40") + 4:][:32]
+        self.assertNotIn(seed, b"".join(frame[54:] for frame in self.w.frames))
+        self.never_sent(*text.split("\n")[1:-2], "OPENSSH")
+        files = self.files()
+        for file, why in ((ssh_keygen("ed25519", "a password")[0], "locked"), (ssh_keygen("rsa", "", "-b", "2048")[0], "rsa"),
+                          (ssh_keygen("ecdsa")[0], "ecdsa"), (pem("RSA PRIVATE KEY"), "rsa"), (pem("EC PRIVATE KEY"), "ecdsa"),
+                          (pem("ENCRYPTED PRIVATE KEY"), "locked"), (pem("PRIVATE KEY"), "none"), (line, "none"), ("", "none"),
+                          ("new\n", "none"), (text[:200], "none"), (text.replace("OPENSSH", "OTHER"), "none")):
+            self.assertEqual(self.call("ssh", "key", file), f"refused={why}\n")
+        self.assertEqual(self.files(), files)
+
+    def test_refused(self):
+        self.assertEqual(self.raw("news", "key", "new").status, 409)
+        self.assertEqual(self.raw("news", "tidy").status, 409)
+        self.assertEqual(self.raw("ssh", "key", "new", headers="Origin: http://192.168.77.1\r\n").status, 401)
+        key = self.new()
+        self.save(self.host("a", key))
+        self.w.command(4)
+        for request in (("key", "new"), ("tidy",), ("save", self.host("a", key))):
+            answer = self.raw("ssh", *request)
+            self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}), request)
+        self.w.command(4)
+        self.w.command(2)  # No random numbers from here on, and so no key.
+        self.call("ssh", "key", "new", code=-5)
+        self.assertEqual((self.keys(), self.files()), ([key], ["ssh.ini", "ssh1.key"]))
 
 
 # A move and a line, as gfx/path.h packs them.
