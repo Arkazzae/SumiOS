@@ -26,6 +26,8 @@ void redraw(shell_t *sh)
 
 void go(shell_t *sh, shell_screen_t screen)
 {
+    if (sh->screen == SHELL_NOTICES && screen != SHELL_NOTICES)
+        inbox_left(sh->config->inbox);
     sh->screen = (uint8_t)screen;
     redraw(sh);
 }
@@ -83,7 +85,7 @@ const char *device_text(const shell_t *sh, char out[LINK_NAME_MAX + 1], int devi
 
 ui_status_t status(const shell_t *sh, const char *left)
 {
-    return (ui_status_t){left, sh->wifi, sh->battery};
+    return (ui_status_t){left, sh->wifi, sh->battery, unread(sh) > 0};
 }
 
 int32_t utc_minutes(const shell_t *sh, int64_t at)
@@ -271,6 +273,9 @@ static bool take(shell_t *sh, os_key_t key, int64_t now)
         break;
     case SHELL_STORE:
         store_key(sh, key, now);
+        break;
+    case SHELL_NOTICES:
+        notices_key(sh, key, now);
         break;
     }
     return true;
@@ -474,6 +479,7 @@ static bool clock_shown(const shell_t *sh)
     case SHELL_HOME:
         return true;
     case SHELL_LAUNCHER:
+    case SHELL_NOTICES: /* Today becomes yesterday. */
         return true;
     case SHELL_SEARCH:
         return sh->cities;
@@ -532,6 +538,9 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         case SHELL_STORE:
             draw_store(sh, s, scene, at);
             break;
+        case SHELL_NOTICES:
+            draw_notices(sh, s, scene, at);
+            break;
         }
     }
     bool coloured = scene->backdrop || scene->cover || scene->picture_count || scene->sprite_count;
@@ -543,6 +552,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         ui_dialog_t dialog = sh->dialog;
         if (sh->asking >= ASK_REMOVE)
             store_dialog(sh, &dialog, text);
+        else if (sh->asking == ASK_MUTE)
+            dialog.title = notices_app(sh, sh->muting);
         else if (sh->asking == ASK_DEVICE)
             dialog.title = device_text(sh, name, sh->device);
         else if (sh->asking && !dialog.title)
@@ -582,7 +593,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
     const ui_spring_t *moves =
         sh->over >= 0                  ? NULL
         : sh->screen == SHELL_LAUNCHER ? &sh->launcher
-        : sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP || sh->screen == SHELL_STORE
+        : sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP || sh->screen == SHELL_STORE ||
+                sh->screen == SHELL_NOTICES
             ? &sh->scroll
             : NULL;
     bool games = sh->over < 0 && sh->screen == SHELL_LAUNCHER && sh->group;

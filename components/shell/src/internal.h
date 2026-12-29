@@ -28,6 +28,7 @@ enum {
     PAGE_DISPLAY,
     PAGE_MOTION,
     PAGE_ERROR,
+    PAGE_NOTICES,
 };
 
 /* What Enter, Left and Right do on a row. */
@@ -41,6 +42,7 @@ enum {
     ROW_ACCOUNTS, /* And where it can ask for their accounts. */
     ROW_BRIGHTNESS,
     ROW_VOLUME,
+    ROW_NOTICES,
     ROW_DISPLAY,
     ROW_TIME,
     ROW_LANGUAGE,
@@ -88,6 +90,9 @@ enum {
     ROW_MOTION,
     ROW_ERROR,
     ROW_AXIS,
+    ROW_QUIET,
+    ROW_SOUND,
+    ROW_MUTED,
 };
 
 /* Editors over a page. */
@@ -106,7 +111,7 @@ enum {
 enum { STEP_LANGUAGE, STEP_NETWORKS, STEP_PASSWORD, STEP_CLOCK, STEP_ZONE, STEP_KEYS };
 
 /* The shell's own dialogs. */
-enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_DRIVE, ASK_REMOVE, ASK_STORE };
+enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_DRIVE, ASK_MUTE, ASK_REMOVE, ASK_STORE };
 
 /* How the list of networks keeps its selection when it changes. */
 enum { KEEP_FIRST, KEEP_NETWORK, KEEP_LAST };
@@ -220,6 +225,8 @@ bool home_key(shell_t *sh, os_key_t key, int64_t now);
 void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
 /* The look `face` of quiet home, with `notice` where that look puts one. */
 void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice);
+/* How many notifications are unread, 0 without them. */
+int unread(const shell_t *sh);
 /* The cities of the Cities look, by their numbers in cities.h. */
 enum { HOME_WORLD = 4 };
 extern const uint8_t home_world[HOME_WORLD];
@@ -228,6 +235,16 @@ extern const uint8_t home_world[HOME_WORLD];
 void face_key(shell_t *sh, os_key_t key);
 /* The short date for the status bar, such as "Thu 17 Dec", or NULL while the clock is not known. */
 const char *short_date(const shell_t *sh, char out[32], int64_t at);
+
+/* The day and the month in three letters, such as "17 Dec". */
+const char *short_day(const shell_t *sh, char out[32], int32_t days);
+
+/* notices.c: the notifications. */
+void notices_key(shell_t *sh, os_key_t key, int64_t now);
+void draw_notices(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
+/* The name of the app with the id, or the id while the app is not there. */
+const char *notices_app(const shell_t *sh, const char *id);
+void notices_mute(shell_t *sh);
 
 /* live.c: what runs in the background. A thing is the place of a card, or THING_LIST. */
 enum { THING_LIST = SHELL_CARDS, THING_NONE = SHELL_THINGS };
