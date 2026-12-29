@@ -481,7 +481,8 @@ static void made_to_be_slow(void)
     for (int kind = 0; kind < 2; kind++) {
         put_png(&m, 100, 100, 8, 2, false);
         put(&k, "x\1", 2);
-        for (int i = 0; i < LONG / 5; i++)
+        /* The first kind makes its tables for each block, so there are fewer. */
+        for (int i = 0; i < (kind ? LONG : LONG / 32) / 5; i++)
             put(&k, kind ? "\0\0\0\377\377" : "\2\10 \200\0", 5);
         put_chunk(&m, "IDAT", k.data, k.size);
         free(k.data);
