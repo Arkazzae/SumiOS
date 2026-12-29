@@ -98,7 +98,7 @@
   "picture_bad": "The picture is damaged",
   "picture_large": "The picture is too large",
   "no_memory": "There is not enough memory",
-  "picture_foreign": "This format does not open here",
+  "picture_foreign": "This format won't open",
   "picture_kinds": "JPEG, PNG, GIF and BMP do",
   "pixels": "{{w, number}} × {{h, number}}, {{amount}}"
 }

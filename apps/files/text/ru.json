@@ -99,9 +99,9 @@
   "none": "нет",
   "opening": "Открытие",
   "picture_bad": "Изображение повреждено",
-  "picture_large": "Изображение слишком большое",
+  "picture_large": "Изображение велико",
   "no_memory": "Для него не хватает памяти",
-  "picture_foreign": "Этот формат здесь не открыть",
+  "picture_foreign": "Этот формат не открыть",
   "picture_kinds": "Подойдут JPEG, PNG, GIF и BMP",
   "pixels": "{{w, number}} × {{h, number}}, {{amount}}"
 }
