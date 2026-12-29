@@ -183,6 +183,42 @@ static void passive_open(void)
 }
 
 /* RFC 6528: a keyed hash of the four-tuple plus a 4 us clock. */
+/* A listener for the own subnet hears nobody else, and says nothing. */
+static void near_only(void)
+{
+    static const struct { uint32_t from; bool heard; } peers[] = {
+        {REMOTE, true}, {0x0a0000feu, true},
+        {0x0a000102u, false}, {0x08080808u, false}, /* Through the router. */
+        {0x0a000000u, false}, {0x0a0000ffu, false}, {LOCAL, false},
+    };
+    for (unsigned near = 0; near < 2; ++near)
+        for (unsigned i = 0; i < sizeof peers / sizeof *peers; ++i) {
+            if (!near && peers[i].heard)
+                continue;
+            setup();
+            ip_configure(&st, &w.link, LOCAL, 0xffffff00, 0x0a0000feu);
+            ip_arp_add(&st, &w.link, 0x0a0000feu, PEER);
+            listen80(2000, 2000);
+            web.near = near;
+            for (unsigned ack = 0; ack < 2; ++ack) {
+                uint8_t f[1600];
+                unsigned n = wire_tcp(f, ME, PEER, peers[i].from, 2000, LOCAL, 80, 1000, 1, ack ? A : S, 8192,
+                                      NULL, 0, NULL, 0);
+                CHECK(wire_put(&w, f, n));
+                poll();
+                unsigned open = 0;
+                for (unsigned k = 0; k < 4; ++k)
+                    open += pool_tcb[k].state != IP_TCP_FREE;
+                if (near)
+                    CHECK_EQ(open, peers[i].heard);
+                if (near && !peers[i].heard)
+                    CHECK_EQ(w.out_count, 0);
+                else if (peers[i].from == 0x08080808u)
+                    CHECK(w.out_count); /* Heard without the flag. */
+            }
+        }
+}
+
 static void sequence_numbers(void)
 {
     setup();
@@ -959,6 +995,7 @@ static void robustness(void)
 int main(void)
 {
     passive_open();
+    near_only();
     sequence_numbers();
     active_open();
     syn_timeouts();

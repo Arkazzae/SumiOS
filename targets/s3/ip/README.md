@@ -71,7 +71,8 @@ uses the stack yet. Tests cover the client features.
 UDP sockets and TCP connections are caller-owned structures.
 
 * `ip_tcp_connect` opens a connection.
-* `ip_tcp_listen` hands incoming SYNs to free connections from a pool.
+* `ip_tcp_listen` hands incoming SYNs to free connections from a pool. With
+  `near` set it hears only hosts of the link's own subnet.
 * `ip_tcp_read`, `ip_tcp_peek` and `ip_tcp_consume` take received bytes.
   The receive window follows the free space in the caller's buffer.
 * `ip_tcp_write` and `ip_tcp_space` with `ip_tcp_commit` queue bytes.

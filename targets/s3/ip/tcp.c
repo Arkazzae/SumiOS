@@ -354,7 +354,7 @@ int ip_tcp_listen(ip_stack_t *s, ip_listen_t *l, ip_link_t *link, uint16_t port,
     for (const ip_listen_t *o = s->listeners; o; o = o->next)
         if (o->port == port)
             return IP_EINUSE;
-    *l = (ip_listen_t){s->listeners, link, pool, count, port};
+    *l = (ip_listen_t){.next = s->listeners, .link = link, .pool = pool, .count = count, .port = port};
     s->listeners = l;
     return IP_OK;
 }
@@ -747,6 +747,8 @@ static void listen_input(ip_stack_t *s, ip_link_t *link, uint32_t local, uint32_
         refuse(s, link, local, remote, p, size, header);
         return;
     }
+    if (l->near && !ip_near(link, remote))
+        return;
     if (flags & RST)
         return;
     if (flags & ACK) {
