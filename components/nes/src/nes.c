@@ -100,7 +100,9 @@ static void mmc3_fetch(nes_t *n, int y)
     if (n->ctrl & 32) {
         high = 255;
         unsigned slot = 0;
-        for (int i = 0; i < 256 && slot < 8; i += 4) {
+        /* A sprite fetched on line y is drawn on the line below. */
+        int end = y < NES_HEIGHT - 1 && !nes_covered(n, y + 1) ? 0 : 256;
+        for (int i = 0; i < end && slot < 8; i += 4) {
             if ((unsigned)(y - n->sprites[i]) >= 16 || y == 261)
                 continue;
             if (!(n->sprites[i + 1] & 1))

@@ -41,6 +41,7 @@ static void write8(nes_t *n, uint16_t addr, uint8_t v)
     else if (addr == 0x4014) {
         for (int j = 0; j < 256; j++)
             n->sprites[n->oam++] = read8(n, (uint16_t)(v * 256 + j));
+        n->marked = 0;
         unsigned stall = 513 + (n->cycles & 1);
         n->cycles += stall;
         n->dot += (int)stall * 3;
