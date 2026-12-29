@@ -93,8 +93,8 @@ TESTS   += $(BUILD)/test_s3_vendor_wpa_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
-test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
+.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-ssh-time test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
+test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-ssh-time test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -347,6 +347,11 @@ $(BUILD)/ssh_try: targets/s3/tests/ssh_try.c $(S3_SSH) $(addprefix targets/s3/ss
 
 test-s3-ssh-interop: $(BUILD)/ssh_try targets/s3/tests/ssh_interop.py
 	$(PYTHON) -BS targets/s3/tests/ssh_interop.py $(BUILD)/ssh_try $(BUILD)/ssh_interop
+
+# Signing in the code of the chip takes the same way for every key. Skips
+# without its compiler.
+test-s3-ssh-time:
+	CC="$(CC)" OPENSSL_FLAGS="$(OPENSSL_FLAGS)" $(PYTHON) -BS targets/s3/tests/ssh_time.py $(BUILD)/ssh_time
 
 $(BUILD)/test_s3_tls_vectors: targets/s3/tests/test_tls_vectors.c $(S3_CRYPTO) $(S3_CRYPTO_HEADERS) tests/test.h
 	@mkdir -p $(@D)

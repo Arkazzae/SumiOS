@@ -1,10 +1,10 @@
 /* Ed25519, RFC 8032 sections 5.1.6 and 5.1.7, on the X25519 field
  * arithmetic of the TLS client. Signing takes the same time for every key:
- * no branch and no address depends on a secret, which make
- * test-s3-ssh-time checks in the code compiled for the chip. The check is cofactorless, as in
- * OpenSSH: [S]B - [k]A must encode to the R of the signature. A public key
- * or S that is not canonical is refused. Verification handles no secret,
- * so it runs in variable time. */
+ * no branch and no address depends on a secret, which tests/ssh_time.py
+ * checks in the code compiled for the chip. The check of a signature is
+ * cofactorless, as in OpenSSH: [S]B - [k]A must encode to its R. A public
+ * key or S that is not canonical is refused. That handles no secret, so it
+ * runs in variable time. */
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
