@@ -19,11 +19,11 @@ It never locks in the middle of a recording, a transfer or an update, but as soo
 
 <img src="../../tests/screens/lock-clock-en.png" width="480" alt="The clock with a small lock beside the battery"> <img src="../../tests/screens/lock-typed-en.png" width="480" alt="Four white dots, one for each digit of the PIN">
 
-Type the PIN, the first digit opens its screen, and press `Enter`. The app that was open is as it was.
+Type the PIN, the first digit opens its screen, and press `Enter`. The app that was open is as it was. If it was typing on a computer, all keys went up there and the connection closed: Keyboard and Mouse connects again, and Sushi does not go on with its text by itself.
 
 | While it is locked | |
 | --- | --- |
-| Works | Music that plays, its volume with `Fn`, Wi-Fi, Bluetooth, a USB drive the computer already has, browsers that are already paired |
+| Works | Music that plays, its volume with `Fn`, Wi-Fi, a USB drive the computer already has, browsers that are already paired |
 | Does not | Every other key, pairing a new browser, the code of the Portal |
 
 A timer that ends still rings. The screen then says the name of its app, and `Enter` turns it off. Other [notifications](keys.md#notifications) come without a sound, and the lock says only how many there are. Once it is open they are in the list.

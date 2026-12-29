@@ -19,7 +19,7 @@ The Cardputer remembers four devices. To remove one, pick it in **Settings → B
 
 ## Type and point
 
-Open the app Keyboard and Mouse. The paired device connects by itself. `Tab` changes between typing, mouse, slides and shortcuts. `Ctrl` + `U` changes to the [USB cable](usb.md#keyboard-and-mouse) and back.
+Open the app Keyboard and Mouse. The paired device connects by itself, also after you [unlock](lock.md) the Cardputer. `Tab` changes between typing, mouse, slides and shortcuts. `Ctrl` + `U` changes to the [USB cable](usb.md#keyboard-and-mouse) and back.
 
 ## When it is on
 

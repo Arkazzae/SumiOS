@@ -19,11 +19,11 @@ Nie blokuje się w trakcie nagrywania, przesyłania ani aktualizacji, tylko zara
 
 <img src="../../tests/screens/lock-clock-pl.png" width="480" alt="Zegar z małą kłódką obok baterii"> <img src="../../tests/screens/lock-typed-pl.png" width="480" alt="Cztery kropki zamiast cyfr PIN-u">
 
-Wpisz PIN, pierwsza cyfra otwiera jego ekran, i naciśnij `Enter`. Otwarta apka jest taka jak przedtem.
+Wpisz PIN, pierwsza cyfra otwiera jego ekran, i naciśnij `Enter`. Otwarta apka jest taka jak przedtem. Jeśli pisała na komputerze, puściła tam wszystkie klawisze i się rozłączyła: Klawiatura i mysz łączy się ponownie, a Sushi samo nie dokończy tekstu.
 
 | Gdy jest zablokowany | |
 | --- | --- |
-| Działa | Muzyka, która gra, jej głośność z `Fn`, Wi-Fi, Bluetooth, pendrive, który komputer już ma, przeglądarki, które są już sparowane |
+| Działa | Muzyka, która gra, jej głośność z `Fn`, Wi-Fi, pendrive, który komputer już ma, przeglądarki, które są już sparowane |
 | Nie działa | Każdy inny klawisz, parowanie nowej przeglądarki, kod Portalu |
 
 Minutnik, który się skończy, i tak dzwoni. Na ekranie jest wtedy nazwa jego apki, a `Enter` go wyłącza. Inne [powiadomienia](keys.md#powiadomienia) przychodzą bez dźwięku, a blokada mówi tylko, ile ich jest. Po odblokowaniu są na liście.

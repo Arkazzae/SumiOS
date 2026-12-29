@@ -19,7 +19,7 @@ Cardputer pamięta cztery urządzenia. Aby usunąć jedno z nich, wskaż je w **
 
 ## Pisanie i wskaźnik
 
-Otwórz apkę Klawiatura i mysz. Sparowane urządzenie łączy się samo. `Tab` przełącza pisanie, mysz, slajdy i skróty. `Ctrl` + `U` przechodzi na [kabel USB](usb.md#klawiatura-i-mysz) i z powrotem.
+Otwórz apkę Klawiatura i mysz. Sparowane urządzenie łączy się samo, także po [odblokowaniu](lock.md) Cardputera. `Tab` przełącza pisanie, mysz, slajdy i skróty. `Ctrl` + `U` przechodzi na [kabel USB](usb.md#klawiatura-i-mysz) i z powrotem.
 
 ## Kiedy jest włączony
 
