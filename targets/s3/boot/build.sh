@@ -89,6 +89,7 @@ mkdir -p "$dir/stops"
 program "$dir/stops/primary" --cold boot/stops_test.c
 cp "$dir/rescue.bin" "$dir/stops/rescue.bin"
 sh boot/loader/build.sh "$dir/stops/primary.bin" "$dir/stops/rescue.bin" "$dir/stops"
+sh guest/qemu/build.sh
 mkdir -p "$dir/rtc"
 program "$dir/rtc/primary" --cold boot/rtc_test.c rtc.c clock.c memory.c
 cp "$dir/rescue.bin" "$dir/rtc/rescue.bin"

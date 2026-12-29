@@ -1924,6 +1924,11 @@ s3-release: s3-factory
 test-s3:
 	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh
 
+# The start of another firmware alone, in the emulator. test-s3 has it too.
+.PHONY: test-s3-guest
+test-s3-guest:
+	cd targets/s3 && . ./sources.sh && sh guest/qemu/build.sh && "$(PYTHON)" -B boot/disk.py --guest
+
 test-s3-apps: $(BUILD)/settings_image
 	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh --apps
 	$(PYTHON) -BS tests/test_s3_migration.py $(BUILD)/settings_image

@@ -473,6 +473,30 @@ def recovers(qemu, directory, startup):
             raise RuntimeError("The factory reset left values in flash")
 
 
+def guest(qemu, directory):
+    """Another firmware's whole stay: written, started, back after three short runs, removed."""
+    source = directory / "guest.raw"
+    with tempfile.TemporaryDirectory(prefix="sumi-guest-") as work:
+        disk = Path(work) / source.name
+        shutil.copyfile(source, disk)
+        before = disk.read_bytes()
+        again = ["S3:loader", "S3:primary"]
+        boot(qemu, disk.parent, disk.name,
+             ["S3:primary", "@pages", "@pages", "@installed", *again, "S3:guest", "@guest 1 cause 03",
+              *again, "S3:guest", "@guest 2 cause 12", *again, "S3:guest", "@guest 3 cause 12",
+              # The guest restarts the CPU alone. The system wants a whole reset for itself.
+              *again, *again, "@pages", "@back", "@pages", "@removed"], persist=True)
+        after = disk.read_bytes()
+        # The table is the old one again. The sectors that may differ are
+        # the two slots' records, the guest's own and its room.
+        room = [(0x9000, 0xB000), (0xF000, 0x10000), (0x2C0000, 0x770000)]
+        at = 0
+        for start, end in [*room, (len(before), len(before))]:
+            if before[at:start] != after[at:start]:
+                raise RuntimeError(f"The guest's stay changed flash before {start:#x}")
+            at = end
+
+
 def product(startup):
     """The packaged board as delivered starts in its first setup."""
     frame = first_picture("start-apps")[-1]
@@ -500,12 +524,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
     parser.add_argument("--apps", action="store_true")
+    parser.add_argument("--guest", action="store_true", help="only the start of another firmware")
     args = parser.parse_args()
     directory = args.directory.resolve(strict=True)
     qemu = shutil.which(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"))
     if not qemu:
         sys.exit("Set QEMU_XTENSA to Espressif qemu-system-xtensa with the esp32s3 machine")
     qemu = os.path.abspath(qemu)
+    guest(qemu, directory)
+    if args.guest:
+        return
     boot(qemu, directory, "update.raw", ["S3:primary", "@update-vector", "@update-public",
                                           "@update-file", "@update-done"])
     official(qemu, directory)
