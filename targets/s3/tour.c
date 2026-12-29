@@ -442,7 +442,7 @@ bool exercise(desktop_t *d, unsigned step)
         return select_view(d, START);
     case 69:
         return dirty_page() && dispatch(d, 'h') && d->shell && dispatch(d, S3_KEY_DOWN) &&
-               dispatch(d, S3_KEY_DOWN) && dispatch(d, S3_KEY_DOWN);
+               dispatch(d, S3_KEY_DOWN) && dispatch(d, S3_KEY_DOWN) && dispatch(d, S3_KEY_DOWN);
     case 70:
         return dispatch(d, S3_KEY_ENTER) && !strcmp(s3_preferences()->language, "pl");
     case 71:

@@ -39,6 +39,8 @@ int main(void)
     } said[] = {
         {"en", "Wrong password or poor signal", "Signal too weak, move closer", "The router is busy (5)",
          "The router refused (17)", "That password does not work"},
+        {"de", "Passwort oder Signal prüfen", "Signal schwach, näher heran", "Router belegt (5)",
+         "Router lehnt ab (17)", "Passwort falsch"},
         {"pl", "Złe hasło albo słaby sygnał", "Za słaby sygnał, podejdź bliżej", "Router jest zajęty (5)",
          "Router odmówił (17)", "To hasło nie pasuje"},
         {"ru", "Неверный пароль или помехи", "Сигнал слаб, подойдите ближе", "Роутер занят (5)",

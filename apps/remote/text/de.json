@@ -1,0 +1,22 @@
+{
+  "language": "Deutsch",
+  "title": "Fernbedienung",
+  "add": "Gerät hinzufügen",
+  "test": "Ein/Aus testen",
+  "worked": "Ist das Gerät aus?",
+  "yes": "Ja",
+  "next": "Weiter",
+  "power": "Ein/Aus",
+  "level": "Lautst.",
+  "channel": "Kanal",
+  "mute": "Stumm",
+  "tv": "Fernseher",
+  "name": "Gerätename",
+  "error": "IR-LED reagiert nicht",
+  "retry": "Enter: erneut",
+  "full": "Ungesichert",
+  "lost": "Änderung gilt bis zum Schließen",
+  "remove": "Fernbedienung löschen?",
+  "confirm": "Enter bestätigt",
+  "send": "Enter sendet"
+}

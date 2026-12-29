@@ -20,6 +20,10 @@ const TEXTS = {
     ask: 'Envoyer ce message à {to} ?', sent: 'Message envoyé.',
     unsure: 'Envoi non confirmé. Vérifiez le dossier des messages envoyés avant de réessayer.', reply: 'Répondre', to: 'À', subject: 'Objet',
     send: 'Envoyer', star: 'Ajouter aux favoris', unstar: 'Retirer des favoris', cancel: 'Annuler' },
+  de: { title: 'Postfach', compose: 'Verfassen', inbox: 'Posteingang', stars: 'Markiert', unread: 'Ungelesen', message: 'Nachricht',
+    ask: 'Diese Nachricht an {to} senden?', sent: 'Nachricht gesendet.',
+    unsure: 'Zustellung unklar. Prüfe vor dem erneuten Senden den Ordner „Gesendet“.', reply: 'Antworten', to: 'An', subject: 'Betreff',
+    send: 'Senden', star: 'Nachricht markieren', unstar: 'Markierung entfernen', cancel: 'Abbrechen' },
 }
 const SEND_MAX = 5900 // Bytes of a message with its first line, as the service takes them.
 const initial = name => label([...name][0]?.toUpperCase() || '·', 'avatar hue-' + (name.charCodeAt(0) % 5))

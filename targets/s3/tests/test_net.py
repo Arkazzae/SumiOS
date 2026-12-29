@@ -624,7 +624,7 @@ class Portal(unittest.TestCase):
         w.redrawn = False
         for patch in (b"{}", b"x", {"version": version}, {"brightness": 3}, {"version": version, "brightness": 11},
                       {"version": version, "brightness": 0}, {"version": version, "city": 85},
-                      {"version": version, "screen_off": 5}, {"version": version, "language": "de"},
+                      {"version": version, "screen_off": 5}, {"version": version, "language": "it"},
                       {"version": version, "always_on": 1}, {"version": version, "brightness": 3, "automatic": False},
                       {"version": version, "bluetooth": True}, {"version": version, "wifi": True},
                       {"version": version, "face": 9}, {"version": version, "face": 7}, {"version": version, "icon_style": 3},

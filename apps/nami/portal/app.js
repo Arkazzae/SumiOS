@@ -18,6 +18,9 @@ const TEXTS = {
   fr: { title: 'Bibliothèque', albums: 'Albums', page_prev: 'Page précédente', page_next: 'Page suivante', end: 'Fin de la liste.',
     pick: 'Choisissez un titre à écouter', error: 'Lecture impossible', pause: 'Pause', resume: 'Reprendre', stop: 'Arrêter', next: 'Titre suivant',
     prev: 'Titre précédent' },
+  de: { title: 'Mediathek', albums: 'Alben', page_prev: 'Vorige Seite', page_next: 'Nächste Seite', end: 'Ende der Liste.',
+    pick: 'Wähle einen Titel zum Abspielen', error: 'Wiedergabe fehlgeschlagen', pause: 'Pause', resume: 'Fortsetzen', stop: 'Stoppen',
+    next: 'Nächster Titel', prev: 'Voriger Titel' },
 }
 
 // A cover of 96 x 96: the server's, as RGB565 from the device, or one of five drawn ones.

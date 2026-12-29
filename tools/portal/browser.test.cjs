@@ -157,7 +157,7 @@ async function desktop(page, portal, language, shot) {
   await search.fill('blue')
   await search.press('Enter')
   assert(await page.locator('[name=bluetooth]').evaluate(node => node === document.activeElement))
-  await search.fill({ en: 'volume', es: 'volumen', fr: 'volume', pl: 'glosnosc', ru: 'ГРОМКОСТЬ' }[language])
+  await search.fill({ en: 'volume', es: 'volumen', fr: 'volume', de: 'Lautstärke', pl: 'glosnosc', ru: 'ГРОМКОСТЬ' }[language])
   await shot('settings-search')
   await search.press('Enter')
   assert(await volume.evaluate(node => node === document.activeElement))

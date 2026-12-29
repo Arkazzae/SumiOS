@@ -5,9 +5,10 @@
     "pl": "Dyktafon",
     "ru": "Диктофон",
     "es": "Grabadora",
-    "fr": "Dictaphone"
+    "fr": "Dictaphone",
+    "de": "Rekorder"
   },
-  "version": "1.1.3",
+  "version": "1.1.4",
   "summary": "Record voice notes to the card and listen to them",
   "icon": "icon.svg"
 }

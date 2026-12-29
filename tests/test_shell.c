@@ -1172,8 +1172,8 @@ static void language_step(shell_t *sh, const char *code)
 {
     CHECK_EQ(sh->screen, SHELL_SETUP);
     CHECK_EQ(sh->step, 0);
-    static const char *const codes[] = {"en", "es", "fr", "pl", "ru"}; /* The rows. */
-    while (row(sh) < 4 && strcmp(codes[row(sh)], code))
+    static const char *const codes[] = {"en", "de", "es", "fr", "pl", "ru"}; /* The rows. */
+    while (row(sh) < 5 && strcmp(codes[row(sh)], code))
         press(sh, OS_KEY_DOWN, 0);
     press(sh, OS_KEY_ENTER, 0);
     CHECK(!strcmp(sh->settings.language, code));
@@ -1192,7 +1192,7 @@ static void walk_straight(void)
     CHECK_EQ(row(&sh), 0);
     CHECK(!shell_typing(&sh));
     /* Down to Polish, which changes the language at once. */
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 4; i++)
         press(&sh, OS_KEY_DOWN, 0);
     CHECK(!strcmp(sh.settings.language, "en"));
     press(&sh, OS_KEY_ENTER, 0);
@@ -1430,8 +1430,8 @@ static void walk_wrong_password(void)
 /* The language alone says the first zone, when the networks in reach name no country. */
 static void zone_of_language(void)
 {
-    static const char *const known[][2] = {{"en", "GB"}, {"es", "ES"}, {"fr", "FR"}, {"pl", "PL"}, {"ru", "RU"}};
-    for (int i = 0; i < 5; i++) {
+    static const char *const known[][2] = {{"en", "GB"}, {"de", "DE"}, {"es", "ES"}, {"fr", "FR"}, {"pl", "PL"}, {"ru", "RU"}};
+    for (size_t i = 0; i < sizeof known / sizeof *known; i++) {
         shell_t sh;
         shell_settings_t s = fresh();
         radios(true);
@@ -1462,7 +1462,7 @@ static void walk_back(void)
     language_step(&sh, "pl");
     press(&sh, OS_KEY_ESC, 0);
     CHECK_EQ(sh.step, 0);
-    CHECK_EQ(row(&sh), 3);
+    CHECK_EQ(row(&sh), 4);
     press(&sh, OS_KEY_ENTER, 0);
     press(&sh, OS_KEY_ENTER, 0);
     type(&sh, "abc", 0);
@@ -1502,7 +1502,7 @@ static void walk_back(void)
     /* A restart before the end starts from the language again, and G0 does the same. */
     start_with(&sh, &sh.settings);
     CHECK_EQ(sh.step, 0);
-    CHECK_EQ(row(&sh), 3);
+    CHECK_EQ(row(&sh), 4);
     press(&sh, OS_KEY_ENTER, 0);
     shell_go_home(&sh);
     CHECK_EQ(sh.screen, SHELL_SETUP);
@@ -1801,7 +1801,7 @@ static void depth(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(page(&sh), 4);
     /* A language applies at once and goes back. */
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 4; i++)
         press(&sh, OS_KEY_DOWN, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(!strcmp(sh.settings.language, "pl"));

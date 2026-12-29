@@ -5,9 +5,10 @@
     "pl": "Krokomierz",
     "ru": "Шагомер",
     "es": "Podómetro",
-    "fr": "Podomètre"
+    "fr": "Podomètre",
+    "de": "Schrittzähler"
   },
-  "version": "1.0.3",
+  "version": "1.0.4",
   "summary": "Count steps and estimate distance, optionally in the background",
   "icon": "icon.svg"
 }

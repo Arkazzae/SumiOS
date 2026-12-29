@@ -172,9 +172,11 @@ static void screens(void)
 static void words(void)
 {
     static const char *const says[][2] = {{"en", "This was not saved"}, {"pl", "Nie udało się tego zapisać"},
-                                          {"ru", "Не удалось сохранить"}, {"de", "This was not saved"}};
+                                          {"ru", "Не удалось сохранить"}, {"es", "No se pudo guardar"},
+                                          {"fr", "Enregistrement impossible"}, {"de", "Nicht gespeichert"},
+                                          {"it", "This was not saved"}};
     s3_preferences_t *p = (s3_preferences_t *)s3_preferences(), was = *p;
-    for (unsigned i = 0; i < 4; ++i) {
+    for (unsigned i = 0; i < sizeof says / sizeof *says; ++i) {
         memcpy(p->language, says[i][0], 3);
         CHECK(!strcmp(s3_ble_words(S3_BLE_SAYS_UNSAVED), says[i][1]));
         for (unsigned what = 0; what < S3_BLE_SAYINGS; ++what) {
