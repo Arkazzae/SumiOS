@@ -1102,13 +1102,15 @@ static __attribute__((noinline)) shifted_t operand(gba_cpu_t *c, uint32_t op)
             c->r[15] += 4;
         return shift(v, kind, n, false, c->carry);
     }
-    if (n) {
-        if (kind == 0)
-            return (shifted_t){v << n, v << (n - 1) >> 31};
-        if (kind == 1)
-            return (shifted_t){v >> n, v >> (n - 1) & 1};
+    if (!n)
+        return shift(v, kind, n, true, c->carry);
+    if (kind == 0)
+        return (shifted_t){v << n, v << (n - 1) >> 31};
+    if (kind == 3) {
+        v = rotate(v, n);
+        return (shifted_t){v, v >> 31};
     }
-    return shift(v, kind, n, true, c->carry);
+    return (shifted_t){kind == 1 ? v >> n : (uint32_t)((int32_t)v >> n), v >> (n - 1) & 1};
 }
 
 #define ARM_NEXT(after, bus_)                                                                      \
@@ -1184,7 +1186,13 @@ dispatch:
         goto *table[(op >> 20) & 255];
 conditional:
     n = op >> 28;
-    if (n < 2 ? (c->zero != 0) != n : !cond(c, n))
+    if (n < 2) {
+        if ((c->zero != 0) != n)
+            goto plain;
+    } else if (n >> 1 == 2) {
+        if (c->neg >> 31 == (n & 1))
+            goto plain;
+    } else if (!cond(c, n))
         goto plain;
     goto *table[(op >> 20) & 255];
 
