@@ -89,6 +89,7 @@ mkdir -p "$dir/stops"
 program "$dir/stops/primary" --cold boot/stops_test.c
 cp "$dir/rescue.bin" "$dir/stops/rescue.bin"
 sh boot/loader/build.sh "$dir/stops/primary.bin" "$dir/stops/rescue.bin" "$dir/stops"
+sh guest/qemu/build.sh
 mkdir -p "$dir/rtc"
 program "$dir/rtc/primary" --cold boot/rtc_test.c rtc.c clock.c memory.c
 cp "$dir/rescue.bin" "$dir/rtc/rescue.bin"
@@ -159,6 +160,10 @@ if [ "$#" -eq 1 ]; then
     board_objects="$out/services/objects"
     ram_plan=1536
     board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read
+    # The boot menu with a guest on the card. The keys and the card are its own.
+    ram_plan=2048
+    board_boot "$dir/flow" --apps --virtual-card guest/qemu/flow.c guest/qemu/flow.S \
+        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=model_sector
     board_objects=
     ram_plan=
     # Apps on an emulated card through the board's library, gate and flash.

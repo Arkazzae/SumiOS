@@ -260,7 +260,7 @@ static void keep_newer(catalog_t *c)
 void catalog_scan(catalog_t *c)
 {
     c->count = 0;
-    for (uint32_t page = 0; page < c->pages && c->count < CATALOG_APPS_MAX;) {
+    for (uint32_t page = c->taken; page < c->pages && c->count < CATALOG_APPS_MAX;) {
         const os_package_t *p = (const os_package_t *)(const void *)(c->flash + page * OS_APP_PAGE);
         uint32_t room = (c->pages - page) * OS_APP_PAGE;
         if (catalog_check(p, room, room)) {
@@ -275,7 +275,7 @@ void catalog_scan(catalog_t *c)
 
 int catalog_room(const catalog_t *c, uint32_t count, uint32_t *most)
 {
-    uint32_t start = 0;
+    uint32_t start = c->taken;
     *most = 0;
     for (int i = 0; i <= c->count; i++) {
         uint32_t end = i < c->count ? c->first[i] : c->pages;

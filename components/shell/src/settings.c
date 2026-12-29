@@ -29,6 +29,7 @@ static const struct {
     [ROW_UPDATE] = {TEXT_UPDATE, KIND_PAGE, PAGE_UPDATE, &gfx_icon_install},
     [ROW_PORTAL] = {TEXT_PORTAL, KIND_PAGE, PAGE_PORTAL, &gfx_icon_remote},
     [ROW_DRIVE] = {TEXT_DRIVE, KIND_ACTION, 0, &gfx_icon_card},
+    [ROW_GUEST] = {TEXT_GUEST, KIND_ACTION, 0, &gfx_icon_track},
 };
 
 /* The titles of the pages, as text_t. */
@@ -199,6 +200,7 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
     case ROW_INTERNET:
     case ROW_ACCOUNTS:
     case ROW_DRIVE:
+    case ROW_GUEST:
         value = NULL;
         break;
     }
@@ -588,6 +590,8 @@ static bool main_row(const shell_t *sh, int what)
         return link->drive.available;
     case ROW_LOCK:
         return link->lock.available;
+    case ROW_GUEST:
+        return link->guest_page;
     }
     return true;
 }
@@ -769,11 +773,15 @@ void open_row(shell_t *sh, int what)
     }
     if (what == ROW_DRIVE)
         open_drive(sh);
+    if (what == ROW_GUEST)
+        open_guest(sh, LINK_GUEST_CHOICE);
     if (what == ROW_INTERNET)
         ask(sh, LINK_INTERNET);
     if (what == ROW_ACCOUNTS)
         ask(sh, LINK_ACCOUNTS);
-    if (MAIN[what].kind == KIND_PAGE)
+    if (what == ROW_UPDATE && sh->config->link->guest_here)
+        open_guest(sh, LINK_GUEST_FOR_UPDATE);
+    else if (MAIN[what].kind == KIND_PAGE)
         open_page(sh, MAIN[what].page, first_row(sh, MAIN[what].page));
 }
 
@@ -815,6 +823,8 @@ void answer_dialog(shell_t *sh, int choice)
         drive_take(sh);
     } else if (sh->asking == ASK_MUTE && choice == 1) {
         notices_mute(sh);
+    } else if (sh->asking == ASK_GUEST) {
+        guest_answer(sh, choice);
     } else if (sh->asking == ASK_REMOVE && choice == 1) {
         store_remove_app(sh);
     }
@@ -951,6 +961,9 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
     case ROW_PIN_OFF:
         ask(sh, LINK_PIN_OFF);
         break;
+    case ROW_GUEST:
+        open_guest(sh, LINK_GUEST_CHOICE);
+        break;
     case ROW_KNOWN:
         sh->network = link->wifi.known[it->arg];
         open_dialog(sh, ASK_NETWORK, NULL, 0, TEXT_FORGET, TEXT_CONNECT, 1);
@@ -1045,7 +1058,9 @@ void page_key(shell_t *sh, os_key_t key, int64_t now)
     case OS_KEY_ENTER:
         if (!press || !item(sh, page, *row, &it, now))
             return;
-        if (it.kind == KIND_PAGE)
+        if (it.kind == KIND_PAGE && it.arg == PAGE_UPDATE && sh->config->link->guest_here)
+            open_guest(sh, LINK_GUEST_FOR_UPDATE); /* The other system is where it would go. */
+        else if (it.kind == KIND_PAGE)
             open_page(sh, it.arg, first_row(sh, it.arg));
         else
             act(sh, &it, now);

@@ -226,6 +226,10 @@ void shell_link(shell_t *sh)
         drive_link(sh);
         return;
     }
+    if (sh->edit == EDIT_GUEST) {
+        guest_link(sh);
+        return;
+    }
     editor_link(sh);
     page_link(sh);
     redraw(sh);
@@ -361,6 +365,12 @@ void shell_go_home(shell_t *sh)
     }
     if (sh->edit == EDIT_DRIVE && sh->config->link->drive.state != LINK_DRIVE_OFF)
         ask(sh, LINK_DRIVE_CLOSE);
+    if (guest_holds(sh)) {
+        guest_key(sh, (os_key_t){OS_KEY_ESC, 0, OS_PRESS}, 0);
+        return;
+    }
+    if (sh->edit == EDIT_GUEST)
+        ask(sh, LINK_GUEST_CLOSE);
     sh->controls = false;
     if (sh->joining == 1)
         ask(sh, LINK_STOP);
@@ -534,6 +544,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
                 draw_quiet(sh, s, at, sh->trying, say(sh, (text_t)(TEXT_FACE_1 + sh->trying)));
             else if (sh->edit == EDIT_DRIVE)
                 draw_drive(sh, s, at);
+            else if (sh->edit == EDIT_GUEST)
+                draw_guest(sh, s, at);
             else if (sh->edit)
                 draw_editor(sh, s);
             else
@@ -561,6 +573,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             store_dialog(sh, &dialog, text);
         else if (sh->asking == ASK_MUTE)
             dialog.title = notices_app(sh, sh->muting);
+        else if (sh->asking == ASK_GUEST)
+            guest_dialog(sh, &dialog, text, sizeof text);
         else if (sh->asking == ASK_DEVICE)
             dialog.title = device_text(sh, name, sh->device);
         else if (sh->asking && !dialog.title)
@@ -611,7 +625,9 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         sh->due = (floor_div(at + sh->utc, MINUTE_US) + 1) * MINUTE_US - sh->utc;
     else
         sh->due = INT64_MAX;
-    int64_t live = live_due(sh, at);
+    int64_t live = live_due(sh, at), choice = guest_due(sh, at);
+    if (choice < sh->due)
+        sh->due = choice;
     if (live < sh->due)
         sh->due = live;
     if (sh->again && sh->again < sh->due)

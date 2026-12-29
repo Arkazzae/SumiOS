@@ -90,6 +90,17 @@ def card_apps_fixture(directory):
     (directory / "card-apps.raw").write_bytes(compose(LAYOUT, loader, images))
 
 
+def guest_fixture(directory):
+    """The file of another firmware where the library's last pages would be, and its length before it."""
+    root = OUT.parent / "guest"
+    loader, images = programs(root)
+    raw = bytearray(compose(LAYOUT, loader, images, table=True))
+    file, at = (root / "file.bin").read_bytes(), 0x780000
+    raw[at - 4:at] = struct.pack("<I", len(file))
+    raw[at:at + len(file)] = file
+    (directory / "guest.raw").write_bytes(raw)
+
+
 def arena_apps():
     """Give each card app its own cache pages. QEMU keeps translated code
     when a second package reuses a physical flash page in the same boot.
@@ -137,6 +148,7 @@ def fixtures(directory, apps=False):
     (directory / "trial.raw").write_bytes(compose(LAYOUT, *trial))
     stops = programs(OUT / ("with-apps" if apps else "") / "stops")
     (directory / "stops.raw").write_bytes(compose(LAYOUT, *stops))
+    guest_fixture(directory)
     rtc = programs(OUT / ("with-apps" if apps else "") / "rtc")
     (directory / "rtc.raw").write_bytes(compose(LAYOUT, *rtc))
     # Change one byte of payload data in each failed slot. The loader, headers
@@ -151,7 +163,7 @@ def fixtures(directory, apps=False):
         # The tour and service fixtures exercise optional packages as well.
         data = (OUT / "apps/tour.bin").read_bytes()
         card_apps_fixture(directory)
-        for source in ("voice", "vault", "hid", "portal", "recovery", "start", "arena"):
+        for source in ("voice", "vault", "hid", "portal", "recovery", "start", "flow", "arena"):
             loader, images = programs(OUT / "with-apps" / source)
             images["apps"] = arena_apps() if source == "arena" else data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
@@ -192,9 +204,13 @@ def fixtures(directory, apps=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apps", action="store_true")
+    parser.add_argument("--guest", action="store_true", help="only the start of another firmware")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sumi-qemu-") as directory:
-        fixtures(Path(directory), args.apps)
+        if args.guest:
+            guest_fixture(Path(directory))
+        else:
+            fixtures(Path(directory), args.apps)
         subprocess.run([sys.executable, "-B", HERE / "emulator/run.py", directory, *sys.argv[1:]], check=True)
 
 

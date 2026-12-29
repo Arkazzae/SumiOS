@@ -450,6 +450,18 @@ class Check(unittest.TestCase):
         self.copying(None, [IROM], s3_sram0_load=[l32r("a2", 1)])
         self.copying("s3_sram0_load: no size", elf=dict(sizes={"s3_sram0_load": 0}))
 
+    def test_another_firmware(self):
+        """The decision may lie in flash. What it calls is checked as the rest."""
+        way = ["s3_guest_decide", "s3_ram_start", "s3_sram0_load"]
+        at = {"s3_guest_decide": FAR, "guest_jump": FAR + 0x40}
+        jump = ("call8", f"{FAR + 0x40:x} <guest_jump>")
+        self.copying(None, moved=at, start=way, s3_guest_decide=[jump])
+        self.copying("work is at", moved=at, start=way,
+                     s3_guest_decide=[jump, ("call8", f"{SRAM + 0x100:x} <work>")])
+        self.copying("other is at", moved={**at, "other": FAR + 0x80}, start=way,
+                     s3_guest_decide=[("call8", f"{FAR + 0x80:x} <other>")])
+        self.copying("s3_guest_decide is at", moved={"s3_guest_decide": SRAM + 0x180}, start=way)
+
     def test_the_shape_of_the_start(self):
         order = ["s3_ram_start", "s3_sram0_load"]
         probe = [l32r("a8", 1), ("callx8", "a8")]
