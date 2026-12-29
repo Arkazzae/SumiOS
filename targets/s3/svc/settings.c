@@ -5,6 +5,7 @@
 #include "room.h"
 #include "../card/apps.h"
 #include "../card/files.h"
+#include "../ssh/ed25519.h"
 #include "../tls/cert.h"
 #include "../vault.h"
 #include "portal/json.h"
@@ -395,6 +396,65 @@ static int drop(const char *rest, uint8_t *memory)
     return accounts_drop(n, text, text + CONFIG_BYTES, CONFIG_BYTES);
 }
 
+/* ---- SSH's keys ---- */
+
+/* The text up to the end of its line is a line of the list. */
+static bool has_line(const char *list, const char *line, size_t size)
+{
+    for (const char *p = list; *p; p += strcspn(p, "\n"), p += *p == '\n')
+        if (strcspn(p, "\r\n") == size && !memcmp(p, line, size))
+            return true;
+    return false;
+}
+
+/* Whether every key that a new list names is there. One that the old list
+ * has too may be missing: the owner has to be able to change the rest.
+ * direct.c looks whose it was. */
+static int ssh_named(const char *lines, char *old)
+{
+    int e = 0;
+    if (profile_load("ssh.ini", old, CONFIG_BYTES) < 0)
+        old[0] = 0;
+    for (const char *p = lines; !e && *p; p += strcspn(p, "\n"), p += *p == '\n') {
+        uint8_t public[32], key[SSH_KEY];
+        size_t size = strcspn(p, "\r\n");
+        if (size <= 4 || strncmp(p, "key=", 4) || has_line(old, p, size))
+            continue;
+        unsigned slot = ssh_key_named(p + 4, public);
+        e = !slot ? OS_DENIED : accounts_ssh_load(slot, public, key) ? 0 : OS_CHANGED;
+        vault_wipe(key, sizeof key);
+    }
+    vault_wipe(old, CONFIG_BYTES);
+    return e;
+}
+
+static int ssh_key(char *rest, uint8_t *memory, size_t at)
+{
+    static const char *const words[] = {[SSH_KEY_NONE] = "none", [SSH_KEY_LOCKED] = "locked", [SSH_KEY_RSA] = "rsa",
+                                        [SSH_KEY_ECDSA] = "ecdsa", [SSH_KEY_OTHER] = "other"};
+    uint8_t key[SSH_KEY];
+    char tail[SSH_KEY_TAIL + 1], *out = (char *)memory + at;
+    int why = 0;
+    if (!eq(rest, "new")) {
+        why = ssh_key_read((uint8_t *)rest, strlen(rest), key);
+    } else {
+        if (!vault_random(key, 32))
+            return OS_FAILED_REQUEST;
+        ed_public(key, key + 32);
+    }
+    if (why)
+        return snprintf(out, 32, "refused=%s\n", words[why]);
+    unsigned slot = accounts_ssh_put(key);
+    /* Forms that were left open may have filled the slots. */
+    if (!slot && accounts_ssh_tidy((char *)memory + SETTINGS_BODY, CONFIG_BYTES))
+        slot = accounts_ssh_put(key);
+    vault_wipe(key, 32);
+    if (!slot)
+        return OS_FAILED_REQUEST;
+    ssh_key_tail(key + 32, tail);
+    return snprintf(out, SSH_KEY_NAME + 8, "key=%u %s\n", slot, tail);
+}
+
 static int act(const account_t *a, const char *action, char *rest, uint8_t *memory, size_t room,
                size_t at, bool *json)
 {
@@ -408,6 +468,22 @@ static int act(const account_t *a, const char *action, char *rest, uint8_t *memo
             return key(rest, memory);
         if (eq(action, "drop"))
             return drop(rest, memory);
+    }
+    if (eq(id, "ssh")) {
+        char *list = (char *)memory + SETTINGS_BODY;
+        if (eq(action, "key"))
+            return ssh_key(rest, memory, at);
+        if (eq(action, "tidy"))
+            return accounts_ssh_tidy(list, CONFIG_BYTES) ? 0 : OS_FAILED_REQUEST;
+        if (eq(action, "save")) {
+            int e = ssh_named(rest, list);
+            if (!e)
+                e = service(id, action, rest, memory, room, at);
+            /* The list is saved. A key that stays now goes with the next. */
+            if (!e)
+                accounts_ssh_tidy(list, CONFIG_BYTES);
+            return e;
+        }
     }
     if (!a->section)
         return service(id, action, rest, memory, room, at);
@@ -505,7 +581,8 @@ bool settings_forget(const char *id, const os_package_t *package)
 {
     if (!s3_card_here())
         return !settings_files(id, package);
-    return (!direct_app(id) || profile_store(id, "")) && access_forget(id);
+    return (!direct_app(id) || profile_store(id, "")) && (!eq(id, "ssh") || accounts_ssh_tidy(NULL, 0)) &&
+           access_forget(id);
 }
 
 void settings_gone(const char *id)

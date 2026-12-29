@@ -34,6 +34,7 @@ void volume_release(void);
 bool volume_sync(void);
 bool volume_live(void);
 const uint8_t *volume_read(uint32_t lba);
+void volume_wipe(void); /* Forgets the sector that was read last. */
 bool volume_sector(chain_t *chain, uint32_t index, uint32_t *lba);
 bool volume_lookup(const char *path, item_t *out);
 bool volume_next(directory_t *dir, item_t *out);

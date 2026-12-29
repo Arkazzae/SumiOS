@@ -107,6 +107,14 @@ static bool https_url(const char *s)
     }
     return host(authority);
 }
+/* A login key by its number on the card and the end of its public half in
+ * base64, such as "3 IK4h...". The device reads the rest (ssh/key.h). */
+static bool key_name(const char *s)
+{
+    size_t digits = strspn(s, "0123456789");
+    return digits >= 1 && digits <= 2 && *s != '0' && s[digits] == ' ' && strlen(s + digits + 1) == 43 &&
+           strspn(s + digits + 1, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") == 43;
+}
 /* The first field that the service cannot use, or NULL. The form on the
  * device goes back to it. */
 const char *direct_fault(const char *id, const profile_t *p)
@@ -148,7 +156,10 @@ const char *direct_fault(const char *id, const profile_t *p)
         return NULL;
     if (!*user)
         return "user";
-    if (!*secret)
+    const char *key = eq(id, "ssh") ? get_field(p, "key") : "";
+    if (*key && !key_name(key))
+        return "key";
+    if (!*secret && !*key)
         return "password";
     if (eq(id, "ssh")) {
         const char *pin = get_field(p, "pin");
@@ -167,7 +178,8 @@ static bool known_key(const char *key)
 {
     static const char *const keys[] = {"name",    "host", "user",   "password", "from",    "smtp",
                                        "send",    "url",  "token",  "repo",     "actions", "port",
-                                       "control", "root", "upload", "implicit", "pin"};
+                                       "control", "root", "upload", "implicit", "pin",
+                                       "key"};
     for (size_t i = 0; i < sizeof keys / sizeof *keys; i++)
         if (eq(key, keys[i]))
             return true;
@@ -234,6 +246,33 @@ static bool same_account(const profile_t *a, const profile_t *b)
     return true;
 }
 
+static const char *ssh_port(const profile_t *p)
+{
+    const char *port = get_field(p, "port");
+    return *port ? port : "22";
+}
+
+/* Whether a login key would get to another server than it was made for, or
+ * to two. Its number says which key it is. The user and the pin may change:
+ * the server is the same, and what a key signs is of no use elsewhere. */
+static bool key_moved(const profile_t *profiles, int i, const profile_t *old, int count)
+{
+    const char *key = get_field(profiles + i, "key");
+    size_t number = strcspn(key, " ") + 1;
+    if (!*key)
+        return false;
+    for (int j = 0; j < i; j++)
+        if (!strncmp(get_field(profiles + j, "key"), key, number))
+            return true;
+    for (int j = 0; j < count; j++) {
+        const char *was = get_field(old + j, "key");
+        if (!strncmp(was, key, number))
+            return !eq(was, key) || !eq(get_field(profiles + i, "host"), get_field(old + j, "host")) ||
+                   !eq(ssh_port(profiles + i), ssh_port(old + j));
+    }
+    return false;
+}
+
 static int save_profiles(direct_t *d, const profile_t *old, int count)
 {
     if (strlen(d->input) >= CONFIG_BYTES)
@@ -264,6 +303,10 @@ static int save_profiles(direct_t *d, const profile_t *old, int count)
         }
         if (!valid(d->app, p)) {
             result = OS_DENIED;
+            goto end;
+        }
+        if (eq(d->app, "ssh") && key_moved(profiles, i, old, count)) {
+            result = OS_CHANGED;
             goto end;
         }
         if (!put(&dest, "[profile]\n"))

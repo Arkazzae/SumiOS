@@ -6,6 +6,8 @@
  * the caller's own files are closed, and the volume stays mounted while the
  * Portal or the rest of the system has any open. */
 void s3_files_release(void);
+/* Clears the buffers that no open file needs, after a file with a secret. */
+void s3_files_wipe(void);
 
 /* The Portal works between the turns of the shell and an app, and has a table
  * of open files of its own. In front of its work it calls this with true and

@@ -119,6 +119,14 @@ void s3_files_release(void)
         memset(slots, 0, sizeof slots);
 }
 
+void s3_files_wipe(void)
+{
+    for (unsigned i = 0; i < ALL; ++i)
+        if (!(used & (1u << i)) && (i >= FILES_OPEN || !lent))
+            memset(slot_at(i), 0, sizeof(slot_t));
+    volume_wipe();
+}
+
 void *s3_files_lend(unsigned size)
 {
     if (lent || used || !blocks_lent() || size > sizeof slots)

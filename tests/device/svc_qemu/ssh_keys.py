@@ -3,7 +3,7 @@
 Writes into OUT/ssh: Ed25519, ECDSA and RSA host keys for the runner's
 sshd, a login key whose public half goes to authorized_keys, and
 OUT/ssh_test.h with the user, the Ed25519 host key's pin, another pin and
-the login key's 32-byte seed for the image. The seed is read from the
+the login key for the image, as the device keeps and names it. It is read from the
 unencrypted key file ssh-keygen writes (openssh-key-v1). Without
 ssh-keygen the header gets stand-ins and run.py skips the SSH checks.
 
@@ -27,7 +27,7 @@ def strings(data, at, count):
     return out, at
 
 
-def seed_of(path):
+def key_of(path):
     lines = open(path).read().split("\n")
     body = base64.b64decode("".join(line for line in lines if line and not line.startswith("-----")))
     magic = b"openssh-key-v1\0"
@@ -42,7 +42,7 @@ def seed_of(path):
     (kind, public, secret), _ = strings(private, 8, 3)
     if kind != b"ssh-ed25519" or len(secret) != 64 or secret[32:] != public:
         raise RuntimeError("unexpected login key")
-    return secret[:32]
+    return secret
 
 
 def main():
@@ -51,7 +51,7 @@ def main():
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
     keygen = shutil.which("ssh-keygen")
-    user, pin, other, seed = "nobody", "SHA256:" + "A" * 43, "SHA256:" + "B" * 43, bytes(32)
+    user, pin, other, key = "nobody", "SHA256:" + "A" * 43, "SHA256:" + "B" * 43, bytes(64)
     if keygen:
         pins = {}
         for kind, bits in (("ed25519", []), ("ecdsa", ["-b", "256"]), ("rsa", ["-b", "3072"]), ("login", [])):
@@ -61,14 +61,16 @@ def main():
             line = subprocess.run([keygen, "-lf", path + ".pub"], check=True, capture_output=True, text=True)
             pins[kind] = line.stdout.split()[1]
         shutil.copy(os.path.join(folder, "login.pub"), os.path.join(folder, "authorized_keys"))
-        seed = seed_of(os.path.join(folder, "login"))
+        key = key_of(os.path.join(folder, "login"))
         os.remove(os.path.join(folder, "login"))
         user, pin, other = getpass.getuser(), pins["ed25519"], pins["ecdsa"]
     with open(os.path.join(out, "ssh_test.h"), "w") as f:
         f.write("/* Made by ssh_keys.py for this build only. */\n")
         f.write(f'#define SSH_TEST_USER "{user}"\n#define SSH_TEST_PIN "{pin}"\n')
         f.write(f'#define SSH_TEST_OTHER_PIN "{other}"\n')
-        f.write("#define SSH_TEST_SEED {" + ", ".join(str(b) for b in seed) + "}\n")
+        f.write("#define SSH_TEST_KEY {" + ", ".join(str(b) for b in key) + "}\n")
+        blob = b"\0\0\0\x0bssh-ed25519\0\0\0\x20" + key[32:]
+        f.write(f'#define SSH_TEST_NAME "1 {base64.b64encode(blob).decode()[25:]}"\n')
         f.write(f"#define SSH_TEST_READY {1 if keygen else 0}\n")
 
 

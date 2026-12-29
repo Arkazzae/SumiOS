@@ -26,7 +26,7 @@ bool profile_store(const char *id, const char *contents);
 
 bool direct_app(const char *id)
 {
-    return !strcmp(id, "news") || !strcmp(id, "mail") || !strcmp(id, "docker");
+    return !strcmp(id, "news") || !strcmp(id, "mail") || !strcmp(id, "docker") || !strcmp(id, "ssh");
 }
 
 static const char name[] = "Dziennik łodzi 🌲.txt";
@@ -1595,6 +1595,196 @@ static void docker_key(bool wide)
     s3_files_release();
 }
 
+/* The keys of SSH logins: slots on the card, and a list that names them. */
+static void ssh_make(uint8_t key[SSH_KEY], char whose)
+{
+    memset(key, whose, SSH_KEY);
+    key[32] ^= 0x80; /* not the same halves */
+}
+
+static size_t ssh_name(char *out, unsigned slot, char whose)
+{
+    uint8_t key[SSH_KEY];
+    char tail[SSH_KEY_TAIL + 1];
+    ssh_make(key, whose);
+    ssh_key_tail(key + 32, tail);
+    return (size_t)snprintf(out, 80, "[profile]\nname=%c\nkey=%u %s\n", whose, slot, tail);
+}
+
+static bool ssh_has(unsigned slot, char whose)
+{
+    uint8_t want[SSH_KEY], got[SSH_KEY], none[SSH_KEY] = {0};
+    ssh_make(want, whose);
+    memset(got, 7, sizeof got);
+    if (accounts_ssh_load(slot, want + 32, got)) {
+        CHECK(!memcmp(got, want, SSH_KEY));
+        return true;
+    }
+    CHECK(!memcmp(got, none, SSH_KEY));
+    return false;
+}
+
+/* How many files of keys are there, whole or not. */
+static unsigned ssh_files(void)
+{
+    volume_private = true;
+    unsigned count = 0;
+    os_entry_t e;
+    os_folder_t *f = os_folder_open("/accounts");
+    while (f && os_folder_next(f, &e))
+        count += !strncasecmp(e.name, "ssh", 3) && e.name[3] != '.'; /* not the list */
+    if (f)
+        os_folder_close(f);
+    volume_private = false;
+    return count;
+}
+
+static void ssh_put(const char *file, const void *bytes, size_t size)
+{
+    volume_private = true;
+    os_file_t *f = os_open(file, OS_WRITE);
+    CHECK(f && os_write(f, bytes, size) && os_close(f));
+    volume_private = false;
+}
+
+static void ssh_slots(bool wide)
+{
+    static char text[4096], list[2000];
+    uint8_t key[SSH_KEY];
+    files_fixture(wide);
+    CHECK(!ssh_has(1, 'a') && accounts_ssh_tidy(text, sizeof text)); /* no folder yet */
+    for (unsigned i = 0; i < SSH_KEY_SLOTS; ++i) {
+        ssh_make(key, (char)('a' + i));
+        CHECK_EQ(accounts_ssh_put(key), i + 1);
+    }
+    CHECK(!accounts_ssh_put(key) && ssh_files() == SSH_KEY_SLOTS);
+    /* Each opens for its own public half only, and no slot is outside. */
+    for (unsigned i = 0; i < SSH_KEY_SLOTS; ++i)
+        for (unsigned j = 0; j < SSH_KEY_SLOTS; ++j)
+            CHECK(ssh_has(i + 1, (char)('a' + j)) == (i == j));
+    CHECK(!ssh_has(0, 'a') && !ssh_has(SSH_KEY_SLOTS + 1, 'a'));
+    /* The list keeps those it names, and a name in a comment is none. */
+    size_t n = ssh_name(list, 3, 'c');
+    n += ssh_name(list + n, 16, 'p');
+    snprintf(list + n, sizeof list - n, "# key=5\nkey=99 x\n");
+    CHECK(profile_store("ssh", list) && accounts_ssh_tidy(text, sizeof text));
+    CHECK(ssh_files() == 2 && ssh_has(3, 'c') && ssh_has(16, 'p'));
+    for (unsigned i = 0; i < sizeof text; ++i)
+        CHECK(!text[i]);
+    /* The first free slot is taken, also after what a cut left. */
+    ssh_put("/accounts/ssh1.ken", "x", 1);
+    ssh_put("/accounts/SSH2.KEO", "x", 1);
+    ssh_put("/accounts/ssh3.ken", "x", 1);
+    ssh_make(key, 'z');
+    CHECK(accounts_ssh_put(key) == 4 && ssh_has(4, 'z'));
+    /* Files that are no keys of ours, a list that cannot be read. */
+    ssh_put("/accounts/ssh17.key", "x", 1);
+    ssh_put("/accounts/ssh01.key", "x", 1);
+    ssh_put("/accounts/ssh5.pem", "x", 1);
+    CHECK(!accounts_ssh_tidy(text, 8) && ssh_has(3, 'c') && ssh_has(4, 'z'));
+    CHECK(accounts_ssh_tidy(text, sizeof text) && ssh_files() == 5 && !ssh_has(4, 'z'));
+    /* A short file, and a long one. */
+    ssh_make(key, 'c');
+    ssh_put("/accounts/ssh3.key", key, SSH_KEY - 1);
+    CHECK(!ssh_has(3, 'c'));
+    ssh_put("/accounts/ssh3.key", list, SSH_KEY + 1);
+    CHECK(!ssh_has(3, 'c'));
+    ssh_put("/accounts/ssh3.key", key, SSH_KEY);
+    CHECK(ssh_has(3, 'c'));
+    /* Without a card nothing is taken for an empty list. */
+    s3_files_release();
+    model.disconnected = true;
+    CHECK(!accounts_ssh_put(key) && !ssh_has(3, 'c') && !accounts_ssh_tidy(text, sizeof text));
+    model.disconnected = false;
+    CHECK(ssh_has(3, 'c') && ssh_has(16, 'p'));
+    /* No program and no listing gets to them. */
+    os_entry_t e;
+    CHECK(!os_look("/accounts/ssh3.key", &e) && !os_open("/accounts/ssh3.key", OS_READ));
+    /* With the app all go. */
+    CHECK(profile_store("ssh", "") && accounts_ssh_tidy(NULL, 0));
+    CHECK_EQ(ssh_files(), 3);
+    s3_files_release();
+}
+
+/* The buffers of the card after a key went through them. */
+static void ssh_traces(bool wide)
+{
+    uint8_t key[SSH_KEY], got[SSH_KEY];
+    files_fixture(wide);
+    for (unsigned i = 0; i < SSH_KEY; ++i)
+        key[i] = (uint8_t)(i * 37 + 11);
+    /* Where they are: open files are in the table of files.c, with the bytes
+     * near the beginning, and a key is at the start of its file. */
+    const uint8_t *places[4];
+    os_file_t *open[3] = {os_open("/info.txt", OS_READ), os_open("/new.txt", OS_WRITE), os_open("/other.txt", OS_WRITE)};
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(open[i]);
+        places[i + 1] = (const uint8_t *)open[i];
+    }
+    CHECK(os_write(open[1], "a", 1) && os_write(open[2], "b", 1));
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK(os_close(open[i]));
+    places[0] = volume_read(0);
+    CHECK(places[0]);
+    unsigned slot = accounts_ssh_put(key);
+    for (int turn = 0; turn < 2; ++turn) {
+        for (unsigned i = 0; i < 4; ++i)
+            for (unsigned at = 0; at + 16 <= 512; ++at)
+                CHECK(memcmp(places[i] + at, key, 16));
+        CHECK(accounts_ssh_load(slot, key + 32, got) && !memcmp(got, key, SSH_KEY));
+    }
+    s3_files_release();
+}
+
+/* The change of a list: a second host gets a key, and the first one goes with
+ * its own. The power goes at each write. */
+static void ssh_cut(bool wide)
+{
+    static char text[4096], before[200], after[200];
+    uint8_t key[SSH_KEY];
+    ssh_name(before, 1, 'a');
+    ssh_name(after, 2, 'b');
+    for (int power_cut = 0; power_cut < 2; ++power_cut) {
+        unsigned writes = 0, olds = 0, news = 0;
+        for (unsigned cut = 0; cut <= writes; ++cut) {
+            s3_files_release();
+            files_fixture(wide);
+            ssh_make(key, 'a');
+            CHECK(accounts_ssh_put(key) == 1 && profile_store("ssh", before));
+            s3_files_release();
+            model.writes = 0;
+            *(power_cut ? &model.last_write : &model.fail_write) = cut;
+            ssh_make(key, 'b');
+            unsigned slot = accounts_ssh_put(key);
+            /* As settings.c: the list is saved only with a key that is there. */
+            bool saved = slot == 2 && ssh_has(2, 'b') && profile_store("ssh", after);
+            if (saved)
+                accounts_ssh_tidy(text, sizeof text);
+            s3_files_release();
+            if (!cut)
+                writes = model.writes;
+            CHECK(saved || cut);
+            model.last_write = model.fail_write = 0;
+            for (int look = 0; look < 2; ++look) {
+                int n = profile_load("ssh.ini", text, sizeof text);
+                bool was = n > 0 && !strcmp(text, before), new = n > 0 && !strcmp(text, after);
+                CHECK(was != new);
+                /* The key that the list names is there and whole. */
+                CHECK(was ? ssh_has(1, 'a') : ssh_has(2, 'b'));
+                if (look)
+                    olds += was, news += new;
+                if (split())
+                    break;
+                CHECK(accounts_ssh_tidy(text, sizeof text));
+                CHECK_EQ(ssh_files(), 1);
+            }
+            CHECK(!model.fault);
+        }
+        CHECK(writes > 10 && news && olds);
+    }
+    s3_files_release();
+}
+
 int main(void)
 {
     if (TEST_FAT > 1) { /* The large disk is for what needs more than one sector of links. */
@@ -1625,6 +1815,12 @@ int main(void)
     docker_drop(true);
     docker_key(false);
     docker_key(true);
+    ssh_slots(false);
+    ssh_slots(true);
+    ssh_traces(false);
+    ssh_traces(true);
+    ssh_cut(false);
+    ssh_cut(true);
     agreed(false);
     agreed(true);
     forms();

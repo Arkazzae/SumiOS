@@ -124,6 +124,9 @@ int direct_run(direct_t *job) { (void)job; abort(); }
 int direct_profiles(const char *id, char *ini, profile_t profiles[PROFILES]) { (void)id, (void)ini, (void)profiles; abort(); }
 const char *get_field(const profile_t *p, const char *name) { (void)p, (void)name; abort(); }
 int tls_pem(uint8_t *text, size_t size, const char *label) { (void)text, (void)size, (void)label; abort(); }
+int ssh_key_read(uint8_t *text, size_t size, uint8_t key[SSH_KEY]) { (void)text, (void)size, (void)key; abort(); }
+void ed_public(const uint8_t seed[32], uint8_t key[32]) { (void)seed, (void)key; abort(); }
+bool vault_random(uint8_t *out, size_t size) { (void)out, (void)size; abort(); }
 int network_ready(void) { abort(); }
 int svc_http_open(svc_http_t *h, const svc_request_t *r) { (void)h, (void)r; abort(); }
 int svc_http_follow(svc_http_t *h) { (void)h; abort(); }

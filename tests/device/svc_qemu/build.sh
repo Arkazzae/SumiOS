@@ -39,8 +39,7 @@ system=../../components/system/src
 # links the rest of the string functions.
 flags="$common $freestanding -I. -Itls -Isvc/compat -I$dest -I../../sdk -I../../components/radio/include
        -I../../components/update/include -DS3_COLD_BOOT -DS3_MAPPED -DS3_BOOT_APPS -DSVC_TEST_TRUST
-       -DSVC_TEST_NET -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod -fstack-usage
-       -DED25519_SIGN -DSSH_TEST_KEY"
+       -DSVC_TEST_NET -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod -fstack-usage"
 # Objects named s3shell-* run from flash (boot/mapped.ld). The probe, the
 # scheduler and idle stay in IRAM.
 mkdir -p "$dest/obj"
@@ -50,7 +49,7 @@ for file in svc/net.c svc/stack.c svc/system.c svc/room.c svc/conn.c svc/http.c 
            svc/tasks.c fiber.c fiber_s3.S ip/core.c ip/tcp.c ip/dhcp.c ip/dns.c ip/sntp.c ip/opencores.c \
            tls/client.c tls/aead.c tls/cert.c tls/curve.c tls/hash.c tls/rsa.c crypto/*.c "$dest/roots.c" \
            boot/loader/sha256.c "$system/weather.c" "$system/forecast.c" ../../components/update/src/json.c \
-           store.c format.c decimal.c ssh/ssh.c ssh/packet.c ssh/ed25519.c wg/wg.c wg/blake2s.c; do
+           store.c format.c decimal.c ssh/ssh.c ssh/packet.c ssh/ed25519.c ssh/key.c wg/wg.c wg/blake2s.c; do
     n=$((n + 1))
     "$cc" $flags -c "$file" -o "$dest/obj/s3shell-svc-$n-${file##*/}.o"
 done
