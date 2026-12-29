@@ -109,7 +109,7 @@ Na apki jest 2,75 MB. Gdy miejsce się skończy, ustępuje apka najdłużej nieo
 
 Naciśnij `Fn` + `P` w dowolnym miejscu, także w apce. Obraz trafia do folderu `screenshots` na karcie jako plik PNG 240 × 135 pikseli, z datą i godziną w nazwie. Dopóki zegar nie jest ustawiony, pliki mają kolejne numery. Ekran stoi w miejscu, aż u góry pojawi się **Zapisano zrzut ekranu** i nazwa pliku. Muzyka gra dalej.
 
-Przy **Zrzut się nie udał** jest powód, na przykład brak karty, pełna karta albo komputer, który używa jej jako dysku. Nie da się zrobić zrzutu ekranu, na którym jest hasło lub kod: hasła do sieci, parowania, strony Portalu, pól konta ani całej apki Hasła i 2FA. Nagrywanie w dyktafonie trzeba najpierw zakończyć.
+Przy **Nie zrobiono zrzutu** jest powód, na przykład brak karty, pełna karta albo komputer, który używa jej jako dysku. Nie da się zrobić zrzutu ekranu, na którym jest hasło lub kod: hasła do sieci, parowania, strony Portalu, pól konta, kodu logowania w VPN ani całej apki Hasła i 2FA. Nagrywanie w dyktafonie trzeba najpierw zakończyć.
 
 Cała reszta ekranu jest na obrazie, więc obejrzyj go, zanim komuś go wyślesz.
 

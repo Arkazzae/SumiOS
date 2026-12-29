@@ -88,6 +88,15 @@ static bool shot_refused(desktop_t *d, const char *name)
     return ok;
 }
 
+/* In the place of the one of an image without the VPN (catalog/absent.c). */
+static os_vpn_state_t shot_vpn;
+void os_vpn_status(os_vpn_status_t *out)
+{
+    *out = (os_vpn_status_t){.state = strcmp(s3_app_id(), "vpn") ? OS_VPN_UNAVAILABLE : shot_vpn};
+    if (out->state == OS_VPN_LOGIN)
+        strcpy(out->login_url, "https://login.example.com/a/0123456789");
+}
+
 static bool shot_preview(desktop_t *d)
 {
     int64_t now = d->now;
@@ -140,6 +149,17 @@ static bool shot_preview(desktop_t *d)
     STEP(k >= 0);
     s3_select(d, APPS + (unsigned)k);
     STEP(dispatch(d, S3_KEY_ENTER) && !strcmp(s3_app_id(), "passwords") && shot_refused(d, "Passwords"));
+    STEP(dispatch(d, GO_HOME) && d->view == HOME && !s3_private(d));
+    k = s3_apps_find("vpn");
+    STEP(k >= 0);
+    s3_select(d, APPS + (unsigned)k);
+    shot_vpn = OS_VPN_LOGIN;
+    STEP(dispatch(d, S3_KEY_ENTER) && !strcmp(s3_app_id(), "vpn"));
+    render(d, 0);
+    STEP(shot_refused(d, "the address of the VPN"));
+    shot_vpn = OS_VPN_CONNECTED;
+    STEP(shot_taken(d, "the VPN"));
+    shot_vpn = OS_VPN_UNAVAILABLE;
     STEP(dispatch(d, GO_HOME) && d->view == HOME && !s3_private(d));
 #undef STEP
     s3_select(d, selection);

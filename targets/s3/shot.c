@@ -218,6 +218,10 @@ static int turn(work_t *w, const desktop_t *d)
         w->phase = s3_shows_frame() ? WRITE : COMPOSE;
         break;
     case COMPOSE:
+        /* A code can come up without a key. It then is in no band of the first
+         * picture, and the next one, which the sum asks for, stops here. */
+        if (!w->summed && s3_private(d))
+            return TEXT_CARD_SHOT_PRIVATE;
         w->phase = WRITE;
         if (compose(w))
             break;

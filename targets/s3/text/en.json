@@ -214,6 +214,6 @@
   "card_shot_busy": "The card is busy",
   "card_shot_format": "The card is not FAT32",
   "card_shot_full": "The card is full",
-  "card_shot_failed": "Writing to the card failed",
+  "card_shot_failed": "Card write error",
   "card_shot_moving": "The screen kept changing"
 }
