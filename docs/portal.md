@@ -23,7 +23,7 @@ The link is plain HTTP on a private network of two addresses, without a gateway 
 
 The switch is off after every start. A sign beside the Wi-Fi icon shows that the Portal runs. It ends when you turn it off, when Wi-Fi goes, after ten minutes without use and after ten wrong codes. It does not start in a network without a password. Only one Portal runs, by cable or over Wi-Fi.
 
-The connection is not encrypted, so others in the network could read it. They could also take over your session and change or delete files and settings until the Portal ends. These need the cable, and the page says so: adding a network, passwords and keys of app accounts, and downloads from `/passwords`.
+The connection is not encrypted, so others in the network could read it. They could also take over your session and change or delete files and settings until the Portal ends. These need the cable, and the page says so: adding a network, passwords and keys of app accounts, and the files in `/passwords`.
 
 ## Windows that apps bring
 

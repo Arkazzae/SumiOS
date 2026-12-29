@@ -118,8 +118,8 @@ to use [serial transfer](../transfer.md).
   `/link.txt`, and no listing names them. The
   [card layer](../card/README.md) refuses them to everyone but the
   services, under their short names as well.
-* `/passwords` is listed and its files can be downloaded, so that you can
-  keep a copy of the encrypted vault. No
+* Over the cable `/passwords` is listed and its files can be downloaded, so
+  that you can keep a copy of the encrypted vault. No
   request changes anything there: no upload, new folder, deletion or move
   in or out. HTTP looks up what the first folder of a path is really
   called, since the folder answers to a short name too.
@@ -151,7 +151,7 @@ against that and against other computers there:
 | The joined network has to be WPA2 or WPA3. In an open one the Portal does not start, and it ends when the Cardputer moves to one. The row says why. | `closed` in [portal.c](portal.c) |
 | Only addresses of the own subnet are heard. A SYN from elsewhere gets no answer. | `near` of the listener in [the stack](../ip/README.md) |
 | A request has to name our address or our mDNS name in `Host`. A page from elsewhere that points its own name here (DNS rebinding) gets `421`. | [http.c](http.c) |
-| Adding a network, every secret of an account and downloads from `/passwords` answer `403 cable`. The page says to use the cable. | `cable`, `typed` and `hidden` in [http.c](http.c) |
+| Adding a network, every secret of an account and the list and the files of `/passwords` answer `403 cable`. The page says to use the cable. | `cable`, `typed` and `hidden` in [http.c](http.c) |
 | Three wrong codes delay the next one, as over the cable. The tenth ends the Portal. | `WRONG_CODES` |
 | Ten minutes without a request end it. What a timer of the open page asks for has `auto=1` in its query, with every request that follows from it, and does not count. Neither does a request without a session. Whatever has no mark counts, so a timer that lacks it keeps the Portal on and cuts nobody off. | `FORGOTTEN` |
 | A connection without a session ends 30 seconds after its request, however its bytes come. So no host keeps the eight places from the owner. The largest file of the page, 33 KB, needs 1.1 KB/s for that. | `moved` in [http.c](http.c) |
@@ -173,7 +173,7 @@ can read files on their way and take the cookie of a session. Until the Portal
 ends or that session signs out, the cookie does what the browser may do:
 
 * Read, change and delete files on the card. The vault in `/passwords` cannot be
-  downloaded or changed, and `/accounts` is not served at all.
+  listed, downloaded or changed, and `/accounts` is not served at all.
 * Change the settings and forget a saved network.
 * See the servers and names of app accounts, never a stored secret, and remove
   accounts, or give and take back an app's permission to connect to its servers.

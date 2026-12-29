@@ -534,7 +534,8 @@ static bool path_of(s3_net_t *net, http_t *h, uint8_t *buffer, const portal_rout
     return false;
 }
 
-/* Over Wi-Fi no file of the vault is read either, not even as a copy. */
+/* Over Wi-Fi no file of the vault is read either, not even as a copy, and
+ * its folder is not listed, as the names tell which accounts there are. */
 static bool hidden(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
     int kept = net->wifi ? vault(h->path) : 0;
@@ -1250,7 +1251,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
         return start(net, h, buffer);
     case PORTAL_FILES: {
         bool given;
-        if (!path_of(net, h, buffer, &r, "path", h->path))
+        if (!path_of(net, h, buffer, &r, "path", h->path) || hidden(net, h, buffer))
             return;
         if (!number(&r, "after", &h->place, &given))
             return invalid(net, h, buffer);

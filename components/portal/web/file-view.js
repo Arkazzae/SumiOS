@@ -1,14 +1,12 @@
 // Files only fetches content for an explicit preview. Card files never become HTML.
 import { fileUrl, request } from './api.js'
-import { localNow, overWifi } from './device.js'
+import { localNow } from './device.js'
 import { h, icon, PATHS } from './dom.js'
 import { errorText, locale, size, t, when } from './i18n.js'
 
 const textFile = /\.(txt|md|log|csv|json|ini|cfg|xml|yaml|yml|css|js|html?|ics)$/i
 const imageFile = /\.(bmp|png|jpe?g|webp)$/i
 export const join = (folder, name) => (folder === '/' ? '' : folder) + '/' + name
-// The vault of Passwords is a file too, which the device gives over the cable only.
-export const needsCable = path => overWifi() && /^\/passwords(\/|$)/i.test(path)
 export function editorFor(folder, name) {
   if (folder === '/notes' && /\.txt$/i.test(name)) return 'notes'
   if (folder === '/drawings' && /\.bmp$/i.test(name)) return 'paint'
@@ -91,7 +89,6 @@ export function makeInspector(openApp, close, select) {
   }
 
   async function file(path, entry) {
-    const kept = needsCable(join(path, entry.name))
     reset()
     const { name, size: bytes, time } = entry
     const full = join(path, name)
@@ -100,12 +97,11 @@ export function makeInspector(openApp, close, select) {
     const actions = h('div', { class: 'file-options' })
     if (editor) actions.append(h('button', { class: 'btn primary', type: 'button', text: t(editor === 'paint' ? 'filePaint' : 'fileNotes'),
       onClick: () => openApp(editor, full) }))
-    if (!kept) actions.append(h('a', { class: 'btn', href: fileUrl(full, true), download: name }, icon(PATHS.download), t('menuDownload')))
+    actions.append(h('a', { class: 'btn', href: fileUrl(full, true), download: name }, icon(PATHS.download), t('menuDownload')))
     panel.append(h('div', { class: 'file-info-head' }, h('h3', { class: 'grow', text: name, title: full }), expand, dismiss),
       h('div', { class: 'file-meta' }, h('span', { class: 'grow', text: [size(bytes), when(time, localNow())].filter(Boolean).join(' · ') }), prev, next),
       preview, actions)
     if (getComputedStyle(panel).position === 'absolute') dismiss.focus({ preventScroll: true })
-    if (kept) return preview.append(fileIcon(entry), h('span', { text: t('e_cable') }))
     const image = imageFile.test(name)
     if ((!image && !textFile.test(name)) || bytes > (image ? 4 * 1024 * 1024 : 256 * 1024)) {
       preview.append(fileIcon(entry), h('span', { text: t('fileNoPreview') }))

@@ -38,7 +38,7 @@ The Portal shows the memory card in the browser of a computer or phone in the sa
 
 <img src="../../tests/screens/device-portal-code-en.png" width="240" alt="The pairing code, the address and its QR code">
 
-Others in the network could read what goes through it. They could also take over your session and change or delete files and settings until the Portal ends. So passwords, keys and downloads from `/passwords` need the [cable](usb.md#files-from-a-browser), and the Portal does not start in a network without a password. Use it only in a network whose users you trust.
+Others in the network could read what goes through it. They could also take over your session and change or delete files and settings until the Portal ends. So passwords, keys and the files in `/passwords` need the [cable](usb.md#files-from-a-browser), and the Portal does not start in a network without a password. Use it only in a network whose users you trust.
 
 `Esc` leaves the page and the Portal stays on: a small window beside the Wi-Fi icon shows it. Turn it off with the same switch. It also ends after ten minutes without use, after ten wrong codes, and when Wi-Fi goes. After a restart it is off. Large apps, music and the USB drive have to wait until it ends.
 
