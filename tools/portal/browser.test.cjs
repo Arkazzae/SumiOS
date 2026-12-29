@@ -803,11 +803,11 @@ async function noteEditor(page, card, language, press, shot) {
   await writing
   await page.keyboard.insertText('Hel')
   release()
-  await pane.getByText(strings.unsaved).waitFor()
+  await pane.getByText(strings.unsaved, { exact: true }).waitFor()
   assert.equal(readFileSync(file, 'utf8'), sent)
   assert.equal(await area.inputValue(), sent + 'Hel')
   await press('Control+s')
-  await pane.getByText(strings.saved).waitFor()
+  await pane.getByText(strings.saved, { exact: true }).waitFor()
   assert.equal(readFileSync(file, 'utf8'), sent + 'Hel')
   await page.unroute('**/api/file?*Port.txt*')
   await press('Control+f')
@@ -822,12 +822,12 @@ async function noteEditor(page, card, language, press, shot) {
   await pane.locator('.note-banner').waitFor()
   assert.equal(readFileSync(file, 'utf8'), 'Device edit')
   await button('saveCopy').click()
-  await pane.getByText(strings.saved).waitFor()
+  await pane.getByText(strings.saved, { exact: true }).waitFor()
   assert.equal(readFileSync(join(card, 'notes/New port (' + strings.copySuffix + ').txt'), 'utf8'), sent + 'Hel')
   await title.fill('Harbour')
   await press('Control+s')
   await rows.getByText('Harbour', { exact: true }).waitFor()
-  await pane.getByText(strings.saved).waitFor()
+  await pane.getByText(strings.saved, { exact: true }).waitFor()
   assert.equal(readFileSync(join(card, 'notes/Harbour.txt'), 'utf8'), sent + 'Hel')
 
   // The oldest note is outside the initial set of previews. Larger files are title-only.
