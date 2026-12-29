@@ -45,6 +45,8 @@ bool guest_file_listed(const char *name)
     size_t n = strlen(name);
     if (n < 5 || n >= GUEST_NAME || (name[0] == '.' && name[1] == '_'))
         return false;
+    if (strchr(name, '/') || strchr(name, '\\'))
+        return false;
     const char *end = name + n - 4;
     return end[0] == '.' && (end[1] | 32) == 'b' && (end[2] | 32) == 'i' && (end[3] | 32) == 'n';
 }

@@ -171,7 +171,7 @@ void guest_page_open(guest_page_t *p, guest_page_why_t why)
         p->view.why = s3_guest_back() == GUEST_BACK_STOPPED ? LINK_GUEST_STOPPED : LINK_GUEST_NO_START;
         say(p, LINK_GUEST_BACK);
         s3_guest_seen();
-    } else if (note.name[0]) {
+    } else if (guest_file_listed(note.name)) {
         memcpy(p->view.file, note.name, sizeof note.name);
         if (note.flags & GUEST_NOTE_MOVE && !p->view.aside) {
             say(p, LINK_GUEST_CUT); /* From which the file can be read again. */
