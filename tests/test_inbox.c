@@ -138,27 +138,27 @@ static void room(void)
         now("one", 0, name);
     }
     CAME("i h g f e d c b x");
-    /* Sixteen: the oldest read one goes first, then the oldest. */
+    /* Twelve: the oldest read one goes first, then the oldest. */
     fresh();
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 12; i++) {
         name[0] = (char)('a' + i);
         app[0] = (char)('1' + i / 4);
         now(app, 0, name);
     }
-    in.come[5].flags = 0;  /* k */
-    in.come[12].flags = 0; /* d */
-    now("new", 0, "q");
-    CAME("q p o n m l k j i h g f e c b a");
-    now("new", 0, "r");
-    CAME("r q p o n m l j i h g f e c b a");
-    now("new", 0, "s");
-    CAME("s r q p o n m l j i h g f e c b");
+    in.come[5].flags = 0; /* g */
+    in.come[9].flags = 0; /* c */
+    now("new", 0, "m");
+    CAME("m l k j i h g f e d b a");
+    now("new", 0, "n");
+    CAME("n m l k j i h f e d b a");
+    now("new", 0, "o");
+    CAME("o n m l k j i h f e d b");
     /* The place of its own app is made first, also when the list is full. */
     for (int i = 0; i < 6; i++) {
-        name[0] = (char)('t' + i);
+        name[0] = (char)('p' + i);
         now("new", 0, name);
     }
-    CAME("y x w v u t s r p o n m l j i h");
+    CAME("u t s r q p o n l k j i");
     CHECK_EQ(in.come_n, INBOX_MAX);
 
     /* Waiting ones never push another out. */
@@ -171,16 +171,26 @@ static void room(void)
     CHECK_EQ(later("three", 0, "w", 5), INBOX_REFUSED);
     /* One with a known tag needs no place. */
     CHECK_EQ(later("two", 3, "again", 1), INBOX_WAITS);
-    CHECK_EQ(waiting(), INBOX_MAX);
+    CHECK_EQ(waiting(), INBOX_WAIT_MAX);
     inbox_entry_t e;
     CHECK(inbox_waiting(&in, 0, &e) && !strcmp(e.title, "again") && e.tag == 3);
     CHECK(!strcmp(e.app, "two") && !strcmp(e.line, "line") && e.at == NOON + 1);
-    CHECK(!inbox_waiting(&in, -1, &e) && !inbox_waiting(&in, INBOX_MAX, &e));
+    CHECK(!inbox_waiting(&in, -1, &e) && !inbox_waiting(&in, INBOX_WAIT_MAX, &e));
     /* A free place in the first record is found again. */
     inbox_cancel(&in, "one", 0);
     CHECK_EQ(waiting(), 8);
     CHECK_EQ(later("three", 0, "w", 5), INBOX_WAITS);
     CHECK(kept[0].size > 1);
+
+    /* More can be due at once than the list holds: the newest stay, and only they are counted. */
+    fresh();
+    for (int i = 0; i < 16; i++) {
+        name[0] = (char)('a' + i);
+        CHECK_EQ(later(i % 2 ? "one" : "two", 0, name, 1 + (unsigned)i), INBOX_WAITS);
+    }
+    CHECK_EQ(due(60, 0), 12);
+    CAME("p o n m l k j i h g f e");
+    WAITS("");
 }
 
 static void tags(void)
@@ -407,7 +417,7 @@ static void removed_app(void)
 static void records(void)
 {
     char title[60];
-    inbox_entry_t was[INBOX_MAX], e;
+    inbox_entry_t was[INBOX_WAIT_MAX], e;
     /* The largest there can be. */
     memset(title, 'w', sizeof title);
     title[59] = 0;
@@ -417,10 +427,10 @@ static void records(void)
                             title, title, NOON + 1000 - (int64_t)i, NOON), INBOX_WAITS);
     CHECK_EQ(kept[0].size, 1 + 8 * (9 + 15 + 47 + 47));
     CHECK_EQ(kept[1].size, kept[0].size);
-    for (int i = 0; i < INBOX_MAX; i++)
+    for (int i = 0; i < INBOX_WAIT_MAX; i++)
         CHECK(inbox_waiting(&in, i, &was[i]) && was[i].at == NOON + 985u + (unsigned)i);
     restart();
-    for (int i = 0; i < INBOX_MAX; i++)
+    for (int i = 0; i < INBOX_WAIT_MAX; i++)
         CHECK(inbox_waiting(&in, i, &e) && !memcmp(&e, &was[i], sizeof e));
     /* What was due while the device was off comes at the start with its own time. */
     CHECK_EQ(due(990, 0), 6);
@@ -494,7 +504,7 @@ static void any_order(void)
         uint16_t tag;
         int app;
         bool used;
-    } list[INBOX_MAX];
+    } list[INBOX_WAIT_MAX];
     static const char *const apps[] = {"tea", "day", "", "fifteen-bytes-1"};
     unsigned seed = 7, clock = 100;
     int refused = 0, taken = 0;
@@ -506,7 +516,7 @@ static void any_order(void)
         if (what < 10) {
             unsigned after = 1 + dice / 1024 % 60;
             int same = -1, spare = -1, n = 0, of = 0;
-            for (int i = 0; i < INBOX_MAX; i++) {
+            for (int i = 0; i < INBOX_WAIT_MAX; i++) {
                 if (!list[i].used) {
                     spare = i;
                     continue;
@@ -517,7 +527,7 @@ static void any_order(void)
                     same = i;
             }
             inbox_result_t r = later(apps[app], tag, "t", clock + after);
-            if (same < 0 && (n == INBOX_MAX || of == INBOX_PER_APP)) {
+            if (same < 0 && (n == INBOX_WAIT_MAX || of == INBOX_PER_APP)) {
                 CHECK_EQ(r, INBOX_REFUSED);
                 refused++;
             } else {
@@ -531,23 +541,23 @@ static void any_order(void)
             }
         } else if (what < 12) {
             inbox_cancel(&in, apps[app], (uint16_t)tag);
-            for (int i = 0; i < INBOX_MAX; i++)
+            for (int i = 0; i < INBOX_WAIT_MAX; i++)
                 list[i].used &= list[i].app != (int)app || (tag && list[i].tag != tag);
         } else if (what < 13) {
             restart();
         } else {
             clock += dice / 1024 % 8;
             int n = 0;
-            for (int i = 0; i < INBOX_MAX; i++)
+            for (int i = 0; i < INBOX_WAIT_MAX; i++)
                 if (list[i].used && list[i].at <= NOON + clock) {
                     list[i].used = false;
                     n++;
                 }
-            CHECK_EQ(due(clock, clock), n);
+            CHECK_EQ(due(clock, clock), n < INBOX_MAX ? n : INBOX_MAX);
         }
         uint32_t next = 0;
         int n = 0;
-        for (int i = 0; i < INBOX_MAX; i++)
+        for (int i = 0; i < INBOX_WAIT_MAX; i++)
             if (list[i].used) {
                 n++;
                 next = !next || list[i].at < next ? list[i].at : next;

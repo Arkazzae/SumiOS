@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-enum { VERSION = 1, HALVES = INBOX_SWITCHES, IN_RECORD = INBOX_MAX / HALVES, HEAD = 9 };
+enum { VERSION = 1, HALVES = INBOX_SWITCHES, IN_RECORD = INBOX_WAIT_MAX / HALVES, HEAD = 9 };
 
 /* A record holds its version and up to eight entries, in no order. Each has when, the tag and the
  * lengths of the id, title and line in HEAD bytes, and then those three. */
@@ -175,7 +175,7 @@ static int find(const inbox_t *in, int i, inbox_entry_t *out, size_t *place)
         uint32_t at;
         uint16_t place;
         uint8_t half;
-    } list[INBOX_MAX];
+    } list[INBOX_WAIT_MAX];
     uint8_t record[INBOX_RECORD];
     int n = 0;
     for (int half = 0; half < HALVES; half++) {
@@ -366,7 +366,7 @@ int inbox_due(inbox_t *in, uint32_t now, uint32_t up, bool *loud)
         }
         look_ahead(in);
     }
-    return came;
+    return came < INBOX_MAX ? came : INBOX_MAX; /* More can wait than the list holds. */
 }
 
 void inbox_cancel(inbox_t *in, const char *app, uint16_t tag)

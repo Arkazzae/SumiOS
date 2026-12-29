@@ -70,7 +70,7 @@ Reminders of Calendar, messages from other apps, timers that have rung and a low
 | `M` | Mutes the app, or lets it notify you again. Its timers still ring |
 | `Esc` | Goes home |
 
-The list keeps the newest sixteen, at most eight from one app, until the Cardputer restarts. Reminders for later survive a restart. One that was due while the device was off comes when it starts.
+The list keeps the newest twelve, at most eight from one app, until the Cardputer restarts. Reminders for later survive a restart. One that was due while the device was off comes when it starts.
 
 A game, an emulator and a recording are not disturbed: the notification only goes to the list. A timer rings all the same. **Settings → Notifications** has **Do not disturb**, the sound and the muted apps.
 

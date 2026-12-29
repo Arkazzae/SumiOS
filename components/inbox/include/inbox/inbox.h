@@ -11,7 +11,8 @@
 #include <stdint.h>
 
 enum {
-    INBOX_MAX = 16,       /* That came, and as many that wait. */
+    INBOX_MAX = 12,       /* That came. */
+    INBOX_WAIT_MAX = 16,  /* That wait. */
     INBOX_PER_APP = 8,    /* Of one app, in each of the two. */
     INBOX_MUTED = 8,      /* Apps that may not say anything. */
     INBOX_ID = 16,        /* The id of an app and its NUL. */
@@ -77,7 +78,7 @@ inbox_result_t inbox_post(inbox_t *in, const char *app, uint16_t tag, const char
 void inbox_alarm(inbox_t *in, const char *app, const char *title, const char *line, uint32_t now);
 /* The owner has turned off the alarm of `app`. */
 void inbox_alarm_done(inbox_t *in, const char *app);
-/* Lets in what is due, oldest first, and returns how many. `*loud` tells whether to show and play
+/* Lets in what is due, oldest first, and returns how many of them the list holds. `*loud` tells whether to show and play
  * them: false when each is of an app that did so a moment ago. `up` is a clock that never jumps. */
 int inbox_due(inbox_t *in, uint32_t now, uint32_t up, bool *loud);
 

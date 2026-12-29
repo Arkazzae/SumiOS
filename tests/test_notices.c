@@ -403,7 +403,7 @@ static void pictures(void)
     for (id[1] = '0'; id[1] < '7'; id[1]++)
         inbox_unmute(&inbox, id);
 
-    /* Sixteen, from days ago too. */
+    /* More than the list holds, from days ago too. */
     for (int i = 0; i < 6; i++)
         post("tea", say("Water the plants", "Podlej kwiaty", "Полить цветы"), NULL,
              NOW_S - (uint32_t)(3 * i + 1) * DAY);
