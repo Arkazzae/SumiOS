@@ -79,6 +79,16 @@ bool permit_has(const uint8_t *sha256)
     return count > 0 && (!sha256 || find(&p, count, sha256) >= 0);
 }
 
+bool permit_at(unsigned i, uint8_t sha256[32])
+{
+    permit_t p;
+    int count = load(&p);
+    if (count < 0 || i >= (unsigned)count)
+        return false;
+    memcpy(sha256, p.sha256[(unsigned)count - 1 - i], SHA);
+    return true;
+}
+
 bool permit_add(const uint8_t sha256[32], const uint8_t *instead)
 {
     permit_t p;

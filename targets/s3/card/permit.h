@@ -22,6 +22,8 @@ bool permit_switch(bool on);
 /* Whether the build is on the list, whatever the switch says. NULL asks
  * whether anything is on it. */
 bool permit_has(const uint8_t *sha256);
+/* Build `i` of the list, the newest first. False past the end. */
+bool permit_at(unsigned i, uint8_t sha256[32]);
 /* The newest goes last, and the oldest goes when the list is full. `instead`
  * is the build of the same app that this one replaces, or NULL. */
 bool permit_add(const uint8_t sha256[32], const uint8_t *instead);

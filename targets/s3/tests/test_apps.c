@@ -1215,6 +1215,10 @@ static void asking(void)
     const os_package_t *p = in_flash("beta");
     uint8_t d[32];
     sha(beta, SMALL, d);
+    uint8_t own[32] = {0};
+    if (p)
+        s3_apps_digest(p, own);
+    CHECK(!memcmp(own, d, 32));
     CHECK(p && s3_apps_may(p) && !s3_apps_genuine(p) && !s3_apps_official("beta", SMALL, d) && s3_apps_outside(p));
     const os_package_t *o = in_flash("alpha");
     CHECK(o && s3_apps_may(o) && s3_apps_genuine(o) && !s3_apps_outside(o));
