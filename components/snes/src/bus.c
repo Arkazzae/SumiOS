@@ -228,7 +228,6 @@ static void transfer(snes_t *s, uint8_t *d, unsigned bank, unsigned address, uns
     unsigned mode = d[0] & 7, i = 0;
     bool reverse = d[0] & 128;
     s->cycles += n + 1;
-    s->still = false;
     while (!reverse && inc >= 0 && i < n && !s->error) {
         unsigned room, run = n - i;
         const uint8_t *from = bytes_at(s, bank << 16 | (address & 65535), &room);
