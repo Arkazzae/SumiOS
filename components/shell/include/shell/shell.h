@@ -218,7 +218,7 @@ typedef struct {
     /* A password or a name of a network, or the date and time being set. */
     union {
         char field[LINK_PASSWORD_MAX + 1];
-        char store_wanted[16]; /* Result to open when another Store page arrives. */
+        char store_wanted[16]; /* App to open when the list, or another page of it, arrives. */
         char muting[LIVE_ID];  /* The app the dialog about it is about. */
     };
     uint8_t field_len, cursor; /* In bytes. */
@@ -329,6 +329,9 @@ bool shell_key(shell_t *sh, os_key_t key, int64_t now);
 /* Shows Notifications, as Fn+N does. Not in the first start and not while a computer has the card.
  * An app in front has to be closed first. */
 void shell_open_notices(shell_t *sh);
+/* The Store at the page of this app, once its list has come. The list stays when it does not have the
+ * app. */
+void shell_open_store(shell_t *sh, const char *id);
 bool shell_notices_shown(const shell_t *sh);
 /* "3 new notifications", in the plural form the language has for it. */
 const char *shell_unread_text(const char *language, char *out, size_t size, int count);

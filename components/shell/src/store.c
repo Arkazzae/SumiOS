@@ -198,6 +198,17 @@ void open_store(shell_t *sh)
     ask(sh, LINK_STORE_LOOK);
 }
 
+void shell_open_store(shell_t *sh, const char *id)
+{
+    if (!sh->config->store || !sh->settings.done || sh->over >= 0)
+        return;
+    shell_go_home(sh);
+    if (sh->screen != SHELL_HOME) /* A computer has the card. */
+        return;
+    open_store(sh);
+    snprintf(sh->store_wanted, sizeof sh->store_wanted, "%s", id);
+}
+
 void close_store(shell_t *sh)
 {
     uint8_t state = facts(sh)->state;
@@ -326,6 +337,35 @@ static void installed(shell_t *sh)
         dialog(sh, ASK_STORE, TEXT_FILE_MISMATCH, TEXT_FILE_MISMATCH_BODY, TEXT_OK, 0);
 }
 
+/* Opens the app that shell_open_store named, or asks for the page it is on. */
+static bool show_wanted(shell_t *sh)
+{
+    const link_store_t *st = facts(sh);
+    int found = local_app(st, sh->store_wanted);
+    if (found >= 0) {
+        sh->store_wanted[0] = 0;
+        sh->store_app = (uint8_t)found;
+        sh->store_button = 0;
+        view(sh, VIEW_APP);
+        return true;
+    }
+    uint32_t page = st->page;
+    if (directory(st)) {
+        for (int i = 0; i < st->total; i++)
+            if (!strcmp(st->directory[i].id, sh->store_wanted))
+                page = st->directory[i].page;
+    } else if (next(sh)) {
+        page++;
+    }
+    if (page == st->page) { /* The source does not have it. */
+        sh->store_wanted[0] = 0;
+        return false;
+    }
+    sh->store.page = page;
+    ask(sh, LINK_STORE_PAGE);
+    return true;
+}
+
 void store_link(shell_t *sh)
 {
     /* The selected app stays selected as the list sorts again. */
@@ -367,6 +407,9 @@ void store_link(shell_t *sh)
             sh->store_button = 0;
             view(sh, VIEW_APP);
         }
+    } else if (sh->store_wanted[0] && sh->store_rows && st->state == LINK_STORE_READY &&
+               !sh->typed_len && show_wanted(sh)) {
+        sh->store_back = false;
     } else if (!same && sh->store_rows) {
         show_row(sh, sh->store_back ? rows(sh) - 1 : 0, -1);
         sh->store_back = false;

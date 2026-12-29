@@ -364,6 +364,84 @@ static void store_search(void)
     link.store = (link_store_t){0};
 }
 
+/* The Store at an app that another one named. */
+static void store_wanted(void)
+{
+    shell_t sh;
+    link_request_t r;
+    static const link_store_item_t names[] = {
+        {"fishing", "Fishing", LINK_APP_NEW, 0}, {"notes", "Notes", LINK_APP_INSTALLED, 0},
+        {"mail", "Mail", LINK_APP_NEW, 1}, {"liar", "Liar", LINK_APP_NEW, 0}};
+    static const link_app_t here[] = {{.id = "fishing", .name = "Fishing"}, {.id = "notes", .name = "Notes"}};
+    static const link_app_t there[] = {{.id = "mail", .name = "Mail"}, {.id = "other", .name = "Other"}};
+    const link_store_t first = {.state = LINK_STORE_READY, .token = 10, .count = 2, .total = 4, .apps = here,
+                                .directory = names};
+    link_store_t second = first;
+    second.apps = there, second.page = 1, second.token = 11;
+
+    /* On the first page: nothing until the list is there, then the app, and Enter installs it. */
+    start(&sh);
+    link.store = (link_store_t){.state = LINK_STORE_CHECKING};
+    shell_open_store(&sh, "notes");
+    CHECK(sh.screen == SHELL_STORE && asked(&sh, NULL) == LINK_STORE_LOOK);
+    shell_link(&sh);
+    CHECK(asked(&sh, NULL) < 0);
+    link.store = first;
+    shell_link(&sh);
+    CHECK_EQ(sh.store_app, 1);
+    CHECK(shell_text(&sh) == SHELL_TEXT_NONE && asked(&sh, NULL) < 0); /* Its page, not the list. */
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(shell_text(&sh) == SHELL_TEXT_BEGINS && sh.screen == SHELL_STORE);
+    shell_link(&sh); /* Only once. */
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
+
+    /* On another page, which the names of the whole list tell, or by turning them all. */
+    for (int all = 1; all >= 0; all--) {
+        start(&sh);
+        shell_open_store(&sh, "mail");
+        drain(&sh);
+        link.store = first;
+        link.store.directory = all ? names : NULL;
+        link.store.total = all ? 4 : 257;
+        shell_link(&sh);
+        CHECK(asked(&sh, &r) == LINK_STORE_PAGE && r.store.page == 1 && r.store.token == 10);
+        link.store = (link_store_t){.state = LINK_STORE_READING, .page = 1};
+        shell_link(&sh);
+        link.store = second;
+        shell_link(&sh);
+        CHECK(sh.store_app == 0 && shell_text(&sh) == SHELL_TEXT_NONE && asked(&sh, NULL) < 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(asked(&sh, &r) == LINK_STORE_INSTALL && r.app == 0 && r.store.token == 11);
+    }
+
+    /* Not in the source, or not where its name says: the list, without an end of requests. */
+    static const char *const none[] = {"nosuch", "liar"};
+    for (int i = 0; i < 2; i++) {
+        start(&sh);
+        shell_open_store(&sh, none[i]);
+        drain(&sh);
+        link.store = first;
+        shell_link(&sh);
+        CHECK(shell_text(&sh) == SHELL_TEXT_BEGINS && asked(&sh, NULL) < 0);
+    }
+
+    /* A name left from before does not come back with the next visit. */
+    start(&sh);
+    shell_open_store(&sh, "notes");
+    drain(&sh);
+    shell_go_home(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    drain(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    drain(&sh);
+    link.store = first;
+    shell_link(&sh);
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
+    link.store = (link_store_t){0};
+}
+
 static void store_pages(void)
 {
     shell_t sh;
@@ -3162,6 +3240,7 @@ int main(void)
     icon_style(SHELL_ICONS_LIGHT);
     opens();
     store_search();
+    store_wanted();
     store_pages();
     empty_store();
     searches();
