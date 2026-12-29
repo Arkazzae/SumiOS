@@ -593,6 +593,7 @@ void stage_forget(void)
     walker = (steps_t){0};
     memset(values, 0, sizeof values);
     has_card = false;
+    stage_notices_forget();
     stage_album(0, NULL, NULL);
     stage_play_forget();
     stage_vpn(NULL);

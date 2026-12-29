@@ -11,6 +11,7 @@
 #include "../civil.h"
 #include "../home.h"
 #include "../lock.h"
+#include "../notify.h"
 #include "../preferences.h"
 #include "../store.h"
 #include "../vault.h"
@@ -46,6 +47,7 @@ const char *s3_app_id(void) { return app ? "app" : ""; }
 const char *s3_app_waiting(void) { return NULL; }
 void s3_play_refuse(bool refuse) { refused = refuse; }
 void s3_play_stop(void) { stopped = true; }
+void s3_notify_gone(const char *id) { (void)id; }
 /* The card's dates follow the simulated time, and command 2012 moves them on. */
 static unsigned later;
 bool os_time(os_time_t *time)

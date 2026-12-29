@@ -8,6 +8,7 @@
 #pragma once
 
 #include "gfx/stream.h"
+#include "inbox/inbox.h"
 #include "shell/link.h"
 #include "shell/live.h"
 #include "sumios/key.h"
@@ -89,7 +90,13 @@ typedef struct {
      * lines. False when there is none. Asked while its row or its page shows. Or NULL, and there is
      * no row. */
     bool (*error)(char id[LIVE_ID], char report[SHELL_REPORT]);
+    /* The notifications, which the shell shows, marks as read, takes away and mutes. Or NULL,
+     * and there are none. */
+    inbox_t *inbox;
 } shell_config_t;
+
+/* The tags of the system's own notifications, which decide about the icon and where Enter leads. */
+enum { SHELL_SAYS_BATTERY = 1, SHELL_SAYS_EMPTY, SHELL_SAYS_STOPPED };
 
 /* Launcher styles, in the order stored in settings. */
 enum { SHELL_ICONS_CLASSIC, SHELL_ICONS_DARK, SHELL_ICONS_LIGHT, SHELL_ICON_STYLES };
@@ -158,6 +165,7 @@ typedef enum {
     SHELL_SETTINGS,
     SHELL_SETUP,
     SHELL_STORE,
+    SHELL_NOTICES,
 } shell_screen_t;
 
 typedef struct {
@@ -211,6 +219,7 @@ typedef struct {
     union {
         char field[LINK_PASSWORD_MAX + 1];
         char store_wanted[16]; /* Result to open when another Store page arrives. */
+        char muting[LIVE_ID];  /* The app the dialog about it is about. */
     };
     uint8_t field_len, cursor; /* In bytes. */
     union {
@@ -233,6 +242,9 @@ typedef struct {
     uint8_t store_all, store_done;
     link_store_request_t store;
     bool store_back;
+
+    uint8_t notice;       /* The row selected in Notifications, */
+    uint16_t notice_held; /* and the one there, 0 for the last row, that clears all. */
 
     char typed[2 * SHELL_TYPED_MAX + 1];
     uint8_t typed_len;
@@ -313,6 +325,16 @@ bool shell_volume_shortcut(const shell_t *sh, os_key_t key);
  * with -, = or M, and every key pressed while the strip shows. A release or a repeat goes where its
  * press went, also when the app came or the strip went in between. */
 bool shell_key(shell_t *sh, os_key_t key, int64_t now);
+
+/* Shows Notifications, as Fn+N does. Not in the first start and not while a computer has the card.
+ * An app in front has to be closed first. */
+void shell_open_notices(shell_t *sh);
+bool shell_notices_shown(const shell_t *sh);
+/* "3 new notifications", in the plural form the language has for it. */
+const char *shell_unread_text(const char *language, char *out, size_t size, int count);
+
+/* The notifications have changed. */
+void shell_notices(shell_t *sh);
 
 /* A short press of G0. Over an app it shows the strip with what runs in the background, then the
  * next thing, then hides it. */

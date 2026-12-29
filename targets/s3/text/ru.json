@@ -278,5 +278,10 @@
   "lock_erase_body": "Настройки, сети, данные, PIN. Карта и приложения целы.",
   "lock_erase_keep": "Оставить",
   "lock_erase_yes": "Стереть",
-  "lock_erase_again": "Ещё раз"
+  "lock_erase_again": "Ещё раз",
+  "says_battery": "Батарея разряжается",
+  "says_battery_line": "Скоро подключите зарядку",
+  "says_empty": "Батарея почти разряжена",
+  "says_empty_line": "Подключите зарядку",
+  "says_stopped": "Приложение перестало работать"
 }

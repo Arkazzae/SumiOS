@@ -16,7 +16,7 @@
 
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
 enum { ROW_FOUND = SHELL_ROWS + 2 }; /* The same in a search, which counts the two hidden rows. */
-enum { ROW_FOUND_LOW = ROW_FOUND + 1 };  /* Below "Screen lock", hidden without a PIN's build. */
+enum { ROW_FOUND_LOW = ROW_FOUND + 2 };  /* Below "Notifications" and "Screen lock", hidden here. */
 enum { EDIT_DRIVE = 7 }; /* The screen of the USB drive in sh->edit. */
 
 /* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
@@ -35,7 +35,7 @@ static void app(int i, const char *language, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 11, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
+static shell_config_t config = {app, 11, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL, NULL};
 static const shell_settings_t set_up = {
     "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};

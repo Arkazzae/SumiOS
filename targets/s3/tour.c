@@ -25,6 +25,7 @@
 #include "playback.h"
 #include "card/files.h"
 #include "home.h"
+#include "notify.h"
 #include "card/apps.h"
 #include "preferences.h"
 
@@ -419,12 +420,24 @@ bool exercise(desktop_t *d, unsigned step)
         if (model.fault || !dispatch(d, GO_HOME) || model.started || model.fault)
             return false;
         return s3_notice()->active && !strcmp(s3_notice()->title, "Walk");
-    case 67:
-        d->now = s3_notice()->end;
-        return s3_notice_tick(d->now) && s3_notice()->expired;
-    case 68:
-        if (!dispatch(d, ' ') || s3_notice()->expired)
+    case 67: {
+        /* Ten minutes before it, from the system: the card itself does not ring. */
+        inbox_entry_t e;
+        if (!inbox_waiting(s3_notify_inbox(), 0, &e) || strcmp(e.title, "Walk"))
             return false;
+        d->now += (int64_t)e.at * 1000000 - s3_wall_utc();
+        if (s3_notice_tick(d->now) || s3_notify_step(d, 0) != (S3_NOTIFY_DRAW | S3_NOTIFY_WAKE) ||
+            d->now >= d->banner.until || s3_notify_unread() != 1)
+            return false;
+        d->banner.until = 0; /* The frames are compared without it. */
+        return true;
+    }
+    case 68:
+        d->now = s3_notice()->end;
+        if (s3_notice_tick(d->now) || s3_notice()->active || s3_notice()->expired)
+            return false;
+        s3_wall_update(d->now);
+        inbox_clear(s3_notify_inbox());
         s3_wall_forget();
         return select_view(d, START);
     case 69:
@@ -457,7 +470,8 @@ bool exercise(desktop_t *d, unsigned step)
                type(d, "settings") && dispatch(d, S3_KEY_ENTER);
     case 80:
         if (!dispatch(d, S3_KEY_RIGHT) || s3_preferences()->brightness != 8 ||
-            !dispatch(d, S3_KEY_DOWN) || !dispatch(d, S3_KEY_DOWN) || !dispatch(d, S3_KEY_ENTER))
+            !dispatch(d, S3_KEY_DOWN) || !dispatch(d, S3_KEY_DOWN) || !dispatch(d, S3_KEY_DOWN) ||
+            !dispatch(d, S3_KEY_ENTER))
             return false;
         for (int i = 0; i < 3; ++i)
             if (!dispatch(d, S3_KEY_DOWN))

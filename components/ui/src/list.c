@@ -91,7 +91,7 @@ static void rows(gfx_surface_t *s, const ui_list_t *list, int top)
 void ui_list(gfx_surface_t *s, const ui_list_t *list)
 {
     gfx_style_t title = ui_style(UI_FONT_TITLE, UI_FOCUS, GFX_LEFT);
-    label(s, 12, 22, list->title, 180, &title);
+    label(s, 12, 22, list->title, ui_status_room(&list->status) + 8, &title);
     ui_status(s, &list->status);
     rows(s, list, TOP);
 }

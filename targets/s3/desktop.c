@@ -21,6 +21,7 @@
 #include "civil.h"
 #include "crash.h"
 #include "home.h"
+#include "notify.h"
 #include "shell/cities.h"
 #include "sumios/vpn.h"
 #ifdef S3_CARD
@@ -905,6 +906,7 @@ void render(desktop_t *d, int offset)
 {
     prepare(d, offset);
 #ifdef S3_BOOT_APPS
+    s3_notify_look(d);
     if (d->now >= d->layout_until)
         d->layout_until = 0;
     else if (d->layout_until < d->next_draw)
@@ -1017,6 +1019,9 @@ bool s3_private(const desktop_t *d)
 {
 #ifdef S3_CARD
     if (d->portal || s3_transfer()->state == LINK_CONFIRM)
+        return true;
+    /* The lock, and the same screen where Settings asks for a PIN. */
+    if (s3_locked() || s3_lock_view(d->now).shows != S3_LOCK_AWAY)
         return true;
 #endif
     if (d->view == FILLING || !strcmp(s3_app_id(), "passwords") ||
@@ -1487,6 +1492,22 @@ static int lock_key(desktop_t *d, const os_key_t *event)
 #endif
 
 #ifdef S3_BOOT_APPS
+/* Over an app, or a view that Settings opened, first as G0 does. The small
+ * launcher has no such screen. */
+static bool open_notices(desktop_t *d)
+{
+    if (!d->shell)
+        return false;
+#ifdef S3_CARD
+    s3_lock_drop(); /* Settings asked for a PIN. */
+#endif
+    for (unsigned i = 0; i < 4 && d->view != HOME; ++i) /* A message in front takes a key. */
+        dispatch(d, GO_HOME);
+    if (d->view == HOME)
+        s3_home_open_notices(d);
+    return true;
+}
+
 /* What Fn with a letter does, before any screen or app. False when it is
  * nothing now, and the key goes on as every other. */
 static bool shortcut(desktop_t *d, char letter)
@@ -1506,6 +1527,8 @@ static bool shortcut(desktop_t *d, char letter)
         lock_up(d);
         return true;
 #endif
+    case 'n':
+        return open_notices(d);
     }
     return false;
 }
@@ -1677,6 +1700,7 @@ int main(int argc, char **argv)
     desktop_t d = {.battery = -1, .selection = START, .keyboard = true, .panel = true};
 #ifdef S3_LIBRARY
     s3_library_start(note);
+    s3_notify_start();
 #endif
     if (argc > 1 && !preview(argv[1], &d, "Flash"))
         return 1;

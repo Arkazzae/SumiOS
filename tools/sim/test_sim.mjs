@@ -14,7 +14,7 @@ let nextPort = 4610
 
 // Pixel 0 is 0x1000 * version, 0x100 in Polish, 0x10 * the repeats of r and the count of k, which
 // the app saves. f writes a file, b a folder whose name leads outside the card, m changes the card
-// that the test prepared, x writes past the app's memory when `crash` is set.
+// that the test prepared, o posts two notifications, x writes past the app's memory when `crash` is set.
 const probe = (version, crash = false) => `#include "sumios.h"
 #include "text.h"
 
@@ -61,6 +61,10 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (k->code == 'n' && k->kind != OS_REPEAT) {
         static const uint8_t notes[] = {60, 64};
         os_notes(notes, k->kind == OS_PRESS ? 2 : 0, OS_SQUARE);
+    }
+    if (k->kind == OS_PRESS && k->code == 'o') {
+        os_notify(&(os_notice_t){.title = "Say \\"hi\\""});
+        os_notify(&(os_notice_t){.title = "Later", .line = "ż", .at = 4000000000});
     }
     if (k->kind == OS_PRESS && k->code == 'b')
         os_make_folder("/..");
@@ -192,6 +196,12 @@ test('an app made here, from its first picture to the end', async t => {
       await s.until(() => s.state.notes?.join() === '2,60,64', 'notes')
       await s.send('key 110 0 2')
       await s.until(() => s.state.notes.join() === '2', 'the end of the notes')
+      assert.deepEqual(s.state.notices, [])
+      await s.press(111)
+      await s.until(() => s.state.notices.length === 2, 'notifications')
+      assert.deepEqual(s.state.notices[0], { title: 'Later', line: 'ż', at: 4000000000, waits: true })
+      assert.equal(s.state.notices[1].title, 'Say "hi"')
+      assert.equal(s.state.notices[1].waits, false)
     })
 
     await t.test('a pause stops time, and a step gives one picture', async () => {

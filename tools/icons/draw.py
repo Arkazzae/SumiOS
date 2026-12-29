@@ -373,6 +373,12 @@ def moon():
     return solid((_at(cx, cy, r, toward + half), outer + inner))
 
 
+def bell():
+    body = (4, 24), [(7.4, 20.8, 7.4, 14.6), (7.4, 4.4, 16, 4.4), (24.6, 4.4, 24.6, 14.6), (24.6, 20.8, 28, 24)]
+    clapper = (11.2, 24 + GAP), [(20.8, 24 + GAP), (20.2, 30.8, 16, 30.8), (11.8, 30.8, 11.2, 24 + GAP)]
+    return solid(body, clapper, box(16 - LINE / 2, 1.4, 16 + LINE / 2, 6))
+
+
 def camera():
     """The lens is a disc in a cut ring, a gap wide."""
     return solid(tile(3, 8, 29, 27, 4.6), tile(10.5, 4.6, 21.5, 12, 2.2, "ne")) + \
@@ -385,7 +391,7 @@ ICONS = {
     "settings": settings, "radio": radio, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
     "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,
     "timer": timer, "play": play, "pause": pause, "next": following, "previous": previous, "file": file,
-    "text": text, "send": send, "done": done, "moon": moon, "card": card, "camera": camera,
+    "text": text, "send": send, "done": done, "moon": moon, "card": card, "camera": camera, "bell": bell,
 }
 
 

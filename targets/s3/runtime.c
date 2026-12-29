@@ -34,6 +34,7 @@
 #include "ir.h"
 #include "home.h"
 #include "layout.h"
+#include "notify.h"
 #include "shot.h"
 #ifdef S3_CARD
 #include "lock.h"
@@ -445,6 +446,9 @@ static void battery(void *context, uint32_t now)
         d->battery = result;
         if (d->view == HOME)
             redraw(s, now);
+#ifdef S3_BOOT_APPS
+        s3_notify_battery(result);
+#endif
 #ifdef S3_BLE
         s3_ble_battery(result);
 #endif
@@ -513,6 +517,22 @@ static void lock_tick(session_t *s, uint32_t now)
 }
 #endif
 
+#ifdef S3_BOOT_APPS
+static __attribute__((noinline)) void notify(session_t *s, uint32_t now, unsigned alarms)
+{
+    desktop_t *d = s->desktop;
+    unsigned did = s3_notify_step(d, alarms);
+    if (alarms)
+        os_tone(880, 400);
+    if (did & S3_NOTIFY_WAKE)
+        awake_touch(&s->awake, d->now);
+    if (did) {
+        s3_arm(&s->tasks[LIGHT], now, 0, 0);
+        redraw(s, now);
+    }
+}
+#endif
+
 static void timers(void *context, uint32_t now)
 {
     session_t *s = context;
@@ -529,18 +549,14 @@ static void timers(void *context, uint32_t now)
 #ifdef S3_CARD
     lock_tick(s, now);
 #endif
-    if (s3_notice_tick(d->now)) {
-        os_tone(880, 400);
-        awake_touch(&s->awake, d->now);
-        s3_arm(&s->tasks[LIGHT], now, 0, 0);
-        bool shows = d->view == HOME;
+    unsigned alarms = s3_notice_tick(d->now);
 #ifdef S3_CARD
+    if (alarms)
         s3_lock_rings();
-        shows |= s3_locked();
 #endif
-        if (shows)
-            redraw(s, now);
-    }
+    /* A picture that is being taken stays as it was, but an alarm comes in time. */
+    if (alarms || (!s3_shot_busy() && now / S3_NOTIFY_MS != (now - ms) / S3_NOTIFY_MS))
+        notify(s, now, alarms);
     if (s3_shot_busy())
         return; /* What counts on the screen stands still, and then makes up for it. */
 #endif
@@ -1237,6 +1253,9 @@ void probe(unsigned entry)
     send(mounted ? "@store-ready\n" : "@store-disabled\n");
     s3_tools_restore();
     s3_preferences_restore();
+#ifdef S3_BOOT_APPS
+    s3_notify_start();
+#endif
 #endif
 #ifdef S3_GUARD
     s3_crash_t crash;

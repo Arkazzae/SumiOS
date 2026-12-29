@@ -1078,11 +1078,72 @@ static void job_step(cal_t *c)
 
 /* --- The card on the home screen --- */
 
-/* The next event, with an alert ten minutes before it. Worked out again from the events each
- * time, so nothing depends on a card set earlier. */
+/* What waits in the system for one occurrence of an event, saved as "reminders". */
+typedef struct {
+    uint32_t at; /* Seconds since 1970 in UTC. */
+    uint16_t tag;
+    uint16_t zero;
+} reminder_t;
+enum { REMINDERS = 8, BEFORE = 10 /* Minutes. */ };
+
+/* One of its own for each event and day, that stays the same while neither changes. */
+static uint16_t tag_of(const seen_t *seen, const cal_event_t *e, const reminder_t *others, int n)
+{
+    uint32_t both[] = {e->uid, (uint32_t)seen->start};
+    uint32_t hash = cal_hash((const char *)both, sizeof both);
+    uint16_t tag = (uint16_t)(hash ^ hash >> 16);
+    for (int i = 0; i < n; i++)
+        if (!tag || others[i].tag == tag) {
+            tag++;
+            i = -1;
+        }
+    return tag ? tag : 1;
+}
+
+/* A reminder before each of the next events with a time. One that waits already is left alone. */
+static void post_reminders(const cal_t *c)
+{
+    reminder_t was[REMINDERS] = {0}, next[REMINDERS] = {0};
+    int32_t now = c->today * DAY + c->minute;
+    int n = 0;
+    const seen_t *of[REMINDERS];
+    size_t had = os_load("reminders", was, sizeof was) / sizeof *was;
+    had = had < REMINDERS ? had : REMINDERS;
+    for (int i = 0; i < c->seen_count && n < REMINDERS; i++) {
+        const cal_event_t *e = &c->events[c->seen[i].event];
+        if (e->flags & ALL_DAY || c->seen[i].start - BEFORE <= now)
+            continue;
+        next[n].tag = tag_of(&c->seen[i], e, next, n);
+        next[n].at = (uint32_t)((int64_t)cal_to_utc(c->seen[i].start - BEFORE) * 60);
+        of[n++] = &c->seen[i];
+    }
+    /* First what is no longer true, which makes room. What has come stays in the list. */
+    uint32_t utc = (uint32_t)((int64_t)cal_to_utc(now) * 60);
+    for (size_t k = 0; k < had; k++) {
+        bool still = was[k].at <= utc;
+        for (int i = 0; i < n; i++)
+            still |= next[i].tag == was[k].tag;
+        if (!still)
+            os_notify_cancel(was[k].tag);
+    }
+    int kept = 0;
+    for (int i = 0; i < n; i++) {
+        char title[TITLE_KEEP + 1], time[16], line[48];
+        const cal_event_t *e = &c->events[of[i]->event];
+        snprintf(title, sizeof title, "%.*s", (int)e->title, title_of(c, e));
+        clock_text(of[i]->start % DAY, time, sizeof time);
+        text_starts_at(os_language(), line, sizeof line, time);
+        if (os_notify(&(os_notice_t){.title = title, .line = line, .at = next[i].at, .tag = next[i].tag}))
+            next[kept++] = next[i];
+    }
+    os_save("reminders", next, (size_t)kept * sizeof *next);
+}
+
+/* The next event as the card on the home screen, and the reminders. Worked out again from the
+ * events each time, so nothing depends on a card set earlier. */
 static void remind(cal_t *c)
 {
-    char title[TITLE_KEEP + 1], day[32], time[16], line[64], alert[96];
+    char title[TITLE_KEEP + 1], day[32], time[16], line[64];
     if (!c->clock) {
         os_card(NULL);
         return;
@@ -1091,6 +1152,8 @@ static void remind(cal_t *c)
     if (c->reading != IDLE || c->today < c->low || c->today > c->high)
         return;
     upcoming(c);
+    if (!c->problem) /* Without the card or a file nothing says that an event is gone. */
+        post_reminders(c);
     if (!c->seen_count) {
         os_card(NULL);
         return;
@@ -1105,15 +1168,9 @@ static void remind(cal_t *c)
     else
         clock_text(start % DAY, time, sizeof time);
     text_day_time(os_language(), line, sizeof line, day, time);
-    text_alert(os_language(), alert, sizeof alert, title);
     os_card_t card = {title, line, NULL, ink(palette[e->colour]).value, c->last_now, 0, NULL};
-    if (e->flags & ALL_DAY || start - 10 <= now) {
-        int32_t end = e->flags & ALL_DAY && start > now ? start : start + e->length;
-        card.end = base + (int64_t)(end - now) * 60 * SECOND;
-    } else {
-        card.end = base + (int64_t)(start - 10 - now) * 60 * SECOND;
-        card.alert = alert;
-    }
+    int32_t end = e->flags & ALL_DAY && start > now ? start : start + e->length;
+    card.end = base + (int64_t)(end - now) * 60 * SECOND;
     if (card.end <= card.start)
         card.end = card.start + SECOND;
     os_card(&card);

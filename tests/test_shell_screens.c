@@ -215,7 +215,7 @@ static void app(int i, const char *l, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 7, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
+static shell_config_t config = {app, 7, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL, NULL};
 static uint8_t face; /* The look of home for start. */
 
 static void press(shell_t *sh, uint16_t code, int64_t now)
