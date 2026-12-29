@@ -44,6 +44,7 @@ library_app_t s3_apps_app(int k, const char *language)
     return (library_app_t){0};
 }
 bool s3_card_foreign(void) { return false; }
+void guest_note_card(void) {}
 void s3_files_release(void) {}
 bool os_space(uint32_t *a, uint32_t *b) { (void)a, (void)b; return false; }
 bool s3_consent_list(desktop_t *desktop) { (void)desktop; return false; }

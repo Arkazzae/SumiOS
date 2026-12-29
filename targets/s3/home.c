@@ -25,6 +25,9 @@
 #include "s3_version.h"
 #include "store.h"
 #include "card/apps.h"
+#include "guest/choose.h"
+#include "ui/boot.h"
+#include "ui/track.h"
 #ifdef S3_WIFI
 #include "wifi/system.h"
 #endif
@@ -133,6 +136,8 @@ static void s3_home_look(desktop_t *d)
     bool offer = true;
 #endif
     card_seen = s3_apps_look(work, offer);
+    if (card_seen)
+        guest_note_card();
     if (s3_apps_generation() != listed)
         s3_home_list(true);
     shell_redraw(&shell);
@@ -432,6 +437,22 @@ void s3_home_changed(void)
     shell_settings_t now = shell.settings;
     display(&now);
     resume |= memcmp(&now, &shell.settings, sizeof now) != 0 || s3_apps_generation() != listed;
+    shell_redraw(&shell);
+}
+
+void s3_home_boot(ui_frac_t progress)
+{
+    s3_home_frame_t *frame = s3_home_frame();
+    s3_prepare_scene(NULL);
+    if (!frame)
+        return;
+    gfx_surface_t layer;
+    gfx_surface_init(&layer, frame->white, GFX_W, GFX_H, GFX_WHITE4);
+    gfx_clear(&layer, 0);
+    ui_boot(&layer, progress);
+    ui_boot_key(&layer, "Enter", s3_text(TEXT_BOOT_CHOICE));
+    scene = (gfx_scene_t){.white = frame->white};
+    s3_prepare_scene(&scene);
     shell_redraw(&shell);
 }
 

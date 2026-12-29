@@ -34,6 +34,7 @@
 #include "ir.h"
 #include "home.h"
 #include "layout.h"
+#include "guest/window.h"
 #include "notify.h"
 #include "shot.h"
 #ifdef S3_CARD
@@ -1288,13 +1289,16 @@ void probe(unsigned entry)
 #ifdef S3_LIBRARY
     s3_library_start(send);
 #endif
+    /* Before the panel, whose reset takes a quarter of a second: a key pressed
+     * meanwhile counts. */
+    bool keyboard = s3_keys_init();
     if (!s3_panel_init()) {
         send("!panel\n");
         return;
     }
     unsigned id = s3_panel_probe();
     unsigned madctl = s3_panel_madctl();
-    desktop_t d = {.battery = -1, .selection = START, .keyboard = s3_keys_init(), .panel = madctl == 0x6c,
+    desktop_t d = {.battery = -1, .selection = START, .keyboard = keyboard, .panel = madctl == 0x6c,
                    .mhz = s3_ticks_us};
     report('P', id, madctl, d.keyboard);
 #ifndef S3_RECOVERY
@@ -1307,6 +1311,7 @@ void probe(unsigned entry)
     if (DEMO) {
         d.no_launcher = s3_home_first();
         s3_home_start(&d, false);
+        s3_start_screen(&d);
     }
 #endif
 #ifdef S3_RECOVERY
