@@ -17,6 +17,9 @@
 #include "transfer.h"
 #endif
 #include "crash.h"
+#ifdef S3_CARD
+#include "lock.h"
+#endif
 #include "layout.h"
 #include "s3_version.h"
 #include "store.h"
@@ -32,9 +35,13 @@
 #define HOME_STORE
 #include "svc/app_store.h"
 #endif
+#include "gfx/assets.h"
+#include "gfx/text.h"
+#include "ui/status.h"
 #include <string.h>
 
 static uint32_t s3_home_time(int index);
+static void restore(desktop_t *d);
 static bool s3_home_crash(char id[LIVE_ID], char report[SHELL_REPORT]);
 static shell_t shell;
 static gfx_scene_t scene; /* Of the picture that is being shown. */
@@ -178,6 +185,7 @@ void s3_home_start(desktop_t *d, bool requested)
     links.accounts = s3_account_listed();
     links.outside = s3_sideload_listed();
 #ifdef S3_CARD
+    links.lock = (link_lock_t){true, s3_lock_set(), (uint8_t)s3_lock_when()};
     links.drive.available = links.card_update = links.usb_portal = true;
     config.play = s3_play;
 #endif
@@ -320,6 +328,53 @@ void s3_home_stopped(desktop_t *d, const char *app)
         s3_home_tell(s3_home_name(d->stopped_app), app[0] ? TEXT_CARD_STOPPED : TEXT_CARD_RESTARTED);
     else
         d->stopped = true;
+}
+
+/* Behind anything but itself the shell keeps its own state until that closes,
+ * so only the clock moves. */
+void s3_home_quiet_facts(desktop_t *d)
+{
+    if (!shell.config)
+        return;
+    if (d->view == HOME && d->shell)
+        restore(d);
+    shell_time(&shell, s3_wall_utc(), d->now);
+#ifdef S3_WIFI
+    shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, bars);
+#else
+    shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, 0);
+#endif
+}
+
+void s3_home_quiet(gfx_surface_t *s, int64_t now)
+{
+    if (shell.config) {
+        shell_locked(&shell, s, now);
+        return;
+    }
+    /* Behind the small launcher the shell has not started. */
+    os_time_t local;
+    char time[] = "--:--";
+    if (s3_wall_local(s3_preferences()->city, &local)) {
+        time[0] = '0' + local.hour / 10;
+        time[1] = '0' + local.hour % 10;
+        time[3] = '0' + local.minute / 10;
+        time[4] = '0' + local.minute % 10;
+    }
+    gfx_clear(s, 0);
+    ui_status(s, &(ui_status_t){.battery = UINT8_MAX, .locked = true});
+    gfx_style_t style = {&gfx_font_clock_44, GFX_CENTER, 0, {15, 255}};
+    gfx_text(s, GFX_W / 2, 83, time, sizeof time - 1, &style);
+}
+
+const char *s3_home_hour(char out[9], int64_t now)
+{
+    return shell.config ? shell_clock(&shell, out, now) : NULL;
+}
+
+void s3_home_acked(void)
+{
+    resume = true;
 }
 
 void s3_home_erase_failed(void)
@@ -602,6 +657,9 @@ static void s3_home_facts(const desktop_t *d)
     bool changed = memcmp(&now, &links.device, sizeof now) != 0;
     links.device = now;
 #ifdef S3_CARD
+    link_lock_t lock = {true, s3_lock_set(), (uint8_t)s3_lock_when()};
+    changed |= links.lock.pin != lock.pin || links.lock.when != lock.when;
+    links.lock = lock;
     uint8_t portal = s3_portal_on() ? LINK_PORTAL_ON : LINK_PORTAL_OFF;
     changed |= links.portal.state != portal;
     links.portal.state = portal;
@@ -705,6 +763,10 @@ static void s3_home_asked(desktop_t *d)
             s3_drive_close();
         else if (request.ask == LINK_PORTAL_VIEW || request.ask == LINK_SCRIPT)
             s3_home_usb(d, request.ask == LINK_PORTAL_VIEW);
+        else if (request.ask >= LINK_PIN_SET && request.ask <= LINK_PIN_OFF)
+            s3_lock_ask(request.ask - LINK_PIN_SET, d->now);
+        else if (request.ask == LINK_LOCK_WHEN)
+            d->unsaved = !s3_lock_choose(request.device);
         else if (request.ask >= LINK_UPDATE_LOOK && request.ask <= LINK_UPDATE_STOP)
             s3_home_update(d, request.ask);
 #endif

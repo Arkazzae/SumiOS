@@ -22,7 +22,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 217, /* Apps, the four tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 218, /* Apps, the four tiles and the rows of the main page of settings. */
     /* Bytes of typed text, where a letter of Cyrillic counts as one. More do not fit the field. */
     SHELL_TYPED_MAX = 20,
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
@@ -412,6 +412,11 @@ int64_t shell_screen_off(const shell_t *sh);
 /* A clock with no app content. Returns the next minute, or INT64_MAX without a time. */
 int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now);
 
+/* The quiet home for a locked screen, on a clear surface: its look, the clock and the battery with
+ * a closed lock. Nothing of an app, a card or the list that plays. Changes nothing in `sh`. */
+void shell_locked(const shell_t *sh, gfx_surface_t *s, int64_t now);
+/* The time in the owner's city as the status bar has it, or NULL while it is not known. */
+const char *shell_clock(const shell_t *sh, char out[9], int64_t now);
 /* When the next frame is needed: at or before `now` for at once, INT64_MAX for never. */
 int64_t shell_due(const shell_t *sh);
 

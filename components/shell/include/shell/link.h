@@ -258,6 +258,15 @@ typedef struct {
     int16_t tilt[3];       /* In LINK_MOTION_ON, in thousandths of g. */
 } link_device_t;
 
+/* The PIN. The system asks for it on a screen of its own, so no digit comes through here. */
+typedef enum { LINK_LOCK_DARK, LINK_LOCK_MINUTE, LINK_LOCK_FIVE, LINK_LOCK_START } link_lock_when_t;
+
+typedef struct {
+    bool available; /* Offered only by builds that can lock. */
+    bool pin;       /* One is set. */
+    uint8_t when;   /* link_lock_when_t */
+} link_lock_t;
+
 typedef struct {
     struct {
         bool on;        /* The switch in Settings. */
@@ -291,6 +300,7 @@ typedef struct {
     link_drive_t drive;
     link_store_t store;
     link_device_t device;
+    link_lock_t lock;
     bool fixed_firmware; /* No update channel. */
     bool card_update;    /* But a file on the card can bring one. */
     bool usb_portal;     /* The portal over USB is a view of the system's own, which starts it. */
@@ -334,6 +344,10 @@ typedef enum {
     LINK_PORTAL_VIEW,  /* Open the portal over USB, one too. */
     LINK_SCRIPT,       /* Wait for one file over the serial port, one too. */
     LINK_OUTSIDE,      /* Show the switch and the list for apps from outside, one too. */
+    LINK_PIN_SET,      /* Ask for a new PIN twice, a view of the system's own. */
+    LINK_PIN_CHANGE,   /* The present one first. */
+    LINK_PIN_OFF,      /* The present one, then there is none. */
+    LINK_LOCK_WHEN,    /* `device` is a link_lock_when_t. */
 } link_ask_t;
 
 typedef struct {

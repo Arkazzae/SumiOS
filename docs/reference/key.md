@@ -31,7 +31,7 @@ typedef struct {
 | Alt + a c e l n o s x z | ą ć ę ł ń ó ś ź ż, capitals with Shift |
 | Ctrl + c | `'c'`, with `OS_CTRL` in `held` |
 
-Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app, and neither does Fn + P without Ctrl, Alt or Opt: on the device it takes a [screenshot](../owner/apps.md#screenshots). While that is written, the app is not drawn and gets no keys. Its own open files and `os_error` stay as they are.
+Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app, and neither do two letters with Fn and without Ctrl, Alt or Opt. Fn + P takes a [screenshot](../owner/apps.md#screenshots) on the device. While that is written, the app is not drawn and gets no keys. Its own open files and `os_error` stay as they are. Fn + L locks the device once the owner has set a PIN. While it is locked an app gets no key but the release of one that was already down.
 
 ### Two layouts
 

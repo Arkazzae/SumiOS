@@ -1221,6 +1221,100 @@ static void handshake_turns(void)
     CHECK_EQ(svc_turn(), whole);
 }
 
+/* `ms` of the runtime's turns. The sound may not fail, and the app keeps it. */
+static void hidden(unsigned ms, unsigned volume, bool pcm)
+{
+    for (unsigned from = now; now - from < ms;) {
+        int delay = s3_voice_step(now, volume);
+        CHECK(delay != S3_SPEAKER_ERROR);
+        CHECK_EQ(s3_pcm_active(), pcm);
+        now += delay > 0 ? (unsigned)delay : delay ? 4 : 1;
+    }
+}
+
+/* The app draws and adds what fits, `frames` times. How often it was taken. */
+static unsigned played(unsigned frames, unsigned volume)
+{
+    int16_t block[184];
+    memset(block, 1, sizeof block);
+    unsigned taken = 0;
+    while (frames--) {
+        taken += os_replay(block, 184);
+        hidden(16, volume, true);
+    }
+    return taken;
+}
+
+/* The lock hides an app that plays, so it draws nothing and adds no samples.
+ * That is silence and not a failure: the speaker rests and the app keeps it. */
+static void behind_lock(const char *app, bool game)
+{
+    setup(true);
+    audio_model.period = 3;
+    s3_voice_close();
+    owner = app;
+    CHECK(os_voice(OS_SPEAKER));
+    CHECK(played(60, 5) > 20 && audio_model.audible > 20);
+    hidden(70000, 5, true);
+    CHECK(!s3_pcm_queued() && !started && !s3_speaker_pending());
+    /* A timer rings meanwhile. */
+    unsigned heard = audio_model.audible;
+    os_tone(880, 400);
+    hidden(200, 5, true);
+    CHECK(started && audio_model.audible > heard);
+    /* A long write to flash: the ring runs dry, and the DMA stops with an error. */
+    audio_model.period = 0;
+    for (unsigned i = 0; i <= S3_BUFFERS; ++i)
+        retire();
+    now += 200;
+    int delay = 0;
+    for (unsigned i = 0; i < 1000 && delay >= 0; ++i, now += 2)
+        delay = s3_voice_step(now, 5);
+    CHECK_EQ(delay, S3_SPEAKER_ERROR);
+    CHECK(s3_pcm_active() && !started);
+    memset(&audio_model, 0, sizeof audio_model);
+    audio_model.period = 3;
+    hidden(1000, 5, true);
+    /* After the PIN it goes on. */
+    CHECK(played(60, 5) > 20 && audio_model.audible > 20);
+    hidden(2000, 5, true);
+    if (game) { /* Muted behind the lock with Fn+M, and loud again later. */
+        hidden(1000, 0, true);
+        CHECK(played(60, 0) == 60 && !started);
+        heard = audio_model.audible;
+        CHECK(played(60, 5) > 20 && audio_model.audible > heard + 20);
+    }
+    s3_pcm_close();
+    drain();
+    owner = "player";
+}
+
+/* The same for an app with notes, its key held for the whole time or let go. */
+static void notes_behind_lock(bool held)
+{
+    static const uint8_t chord[] = {60, 64, 67};
+    setup(true);
+    audio_model.period = 3;
+    s3_voice_close();
+    CHECK(os_notes(chord, 3, OS_SAW));
+    hidden(500, 5, false);
+    unsigned heard = audio_model.audible;
+    CHECK(started && heard > 20);
+    if (!held)
+        CHECK(os_notes(NULL, 0, OS_SAW));
+    hidden(70000, 5, false);
+    CHECK_EQ(s3_notes_sound(), held);
+    CHECK_EQ(started, held);
+    CHECK(!held || audio_model.audible > heard + 1000);
+    CHECK(os_notes(chord, 2, OS_SAW));
+    heard = audio_model.audible;
+    hidden(500, 5, false);
+    CHECK(s3_notes_sound() && audio_model.audible > heard + 20);
+    CHECK(os_notes(NULL, 0, OS_SAW));
+    s3_notes_close();
+    drain();
+}
+
 int main(void)
 {
     handshake_turns();
@@ -1244,6 +1338,13 @@ int main(void)
     notes();
     pauses();
     memo_stall();
+    behind_lock("gameboy", true);
+    behind_lock("nes", true);
+    behind_lock("p8", true);
+    behind_lock("video", true);
+    behind_lock("recorder", false);
+    notes_behind_lock(false);
+    notes_behind_lock(true);
     music(false);
     music(true);
     work_memory(false, "cbr128");

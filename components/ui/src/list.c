@@ -58,7 +58,9 @@ static void row(gfx_surface_t *s, const ui_row_t *r, int x_text, int y, bool on)
         toggle(s, right, y, r->toggle == UI_SWITCH_ON, on);
         used = SWITCH_W;
     } else {
-        used = label(s, right, y + 17, r->value, VALUE_W, &value);
+        /* A short name leaves its room to a long value. */
+        int left = right - x_text - 8 - gfx_text_width(name.font, r->label, strlen(r->label), name.track);
+        used = label(s, right, y + 17, r->value, max(VALUE_W, left), &value);
     }
     label(s, x_text, y + 17, r->label, right - x_text - 8 - used, &name);
 }

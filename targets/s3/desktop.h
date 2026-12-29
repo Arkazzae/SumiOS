@@ -55,6 +55,7 @@ typedef struct {
     char stopped_app[16]; /* Its id, empty for the system. */
     s3_banner_t banner;
     char shortcuts[4]; /* Letters whose press with Fn was the system's, until they are up. */
+    uint8_t loud; /* The volume before Fn and M behind the lock, 0 for none yet. */
     bool shoot; /* Fn and P: a picture of the screen is wanted. */
 #endif
     int battery; /* -1 until the first calibrated sample. */
@@ -98,6 +99,14 @@ bool dispatch(desktop_t *d, int key);
 bool s3_portal_turn(desktop_t *d, uint32_t now);
 #endif
 bool s3_launch(desktop_t *d);
+#if defined S3_BOOT_APPS && defined S3_CARD
+/* G0 for what is in front, also behind the lock, where nothing else can close it. */
+void s3_leave(desktop_t *d);
+/* Something here has to end before the device may lock. */
+bool s3_lock_waits(const desktop_t *d);
+/* After any call that may have locked or opened the device. */
+void s3_lock_moved(desktop_t *d);
+#endif
 #ifdef S3_BOOT_APPS
 /* What becomes of an answer of s3_app_open, s3_app_run or s3_app_opening:
  * the app, a page before it, the wait, or home with the reason. False for

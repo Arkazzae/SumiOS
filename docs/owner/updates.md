@@ -23,7 +23,7 @@ After it stops three times in a row, a small rescue system starts and says **The
 
 ## Start over
 
-**Settings → This device → Erase everything** clears the settings and what apps saved in the device. The card and the installed apps stay.
+**Settings → This device → Erase everything** clears the settings, the networks, the paired Bluetooth devices, the [PIN](lock.md) and what apps saved in the device. The card and the installed apps stay.
 
 ## Back up and restore
 

@@ -373,7 +373,9 @@ int s3_voice_step(uint32_t now, unsigned volume)
     if (!volume)
         s3_pcm_mute();
     int delay = s3_speaker_step(now, volume);
-    if (delay == S3_SPEAKER_ERROR && s3_pcm_active())
+    /* An app with nothing queued, as behind the lock, has lost nothing. Its
+     * next samples try the speaker again. */
+    if (delay == S3_SPEAKER_ERROR && s3_pcm_queued())
         s3_pcm_close();
     if (delay == S3_SPEAKER_ERROR && memo.ui.state == VOICE_PLAY)
         stop(VOICE_AUDIO_ERROR);

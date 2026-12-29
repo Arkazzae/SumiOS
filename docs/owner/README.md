@@ -58,5 +58,6 @@ With **Settings → Time → Set automatically** on, the computer also corrects 
 | [USB](usb.md) | The card as a drive, files from a browser, keyboard and mouse |
 | [Wi-Fi](wifi.md) | Joining a network, when it is on, the time |
 | [Bluetooth](bluetooth.md) | The Cardputer as a keyboard and mouse without a cable |
+| [A PIN](lock.md) | Locking the screen, what a PIN protects, a forgotten one |
 | [Updates and going back](updates.md) | A new version, a version that does not start, a backup |
 | [When something does not work](troubleshooting.md) | What a message means and what to do |
