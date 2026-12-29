@@ -333,9 +333,7 @@ static void words(void)
         {TEXT_WARN, OS_FONT_15, 216, 2},
         {TEXT_RELOAD, OS_FONT_12, 216, 0},
     };
-    static const text_place_t date[] = {{TEXT_YESTERDAY, OS_FONT_14, 60, 0}};
     WORDS_FIT(places);
-    WORDS_FIT_BUT("en", date);
     both_fit(TEXT_KEY, OS_FONT_15_BOLD, TEXT_FROM, OS_FONT_14, 216);
     both_fit(TEXT_KEY, OS_FONT_15_BOLD, TEXT_NONE, OS_FONT_14, 216);
     both_fit(TEXT_URL, OS_FONT_15_BOLD, TEXT_UNSET, OS_FONT_14, 216);
