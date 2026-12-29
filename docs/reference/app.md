@@ -81,6 +81,7 @@ The system draws after every key, used or not. What a key looks like is in [Keys
 Called when it is time for a picture. `now` is the moment the picture will be seen, one refresh of the panel (16.8 ms) ahead.
 
 - The surface is 240 × 136 pixels in RGB565, black when the app opens. The last row is never visible.
+- While the device is locked with a PIN, `draw` is not called. It is again after the PIN, with the pixels as they were. A card that ends meanwhile rings by itself.
 - The pixels from the last `draw` are still there. Draw only what changed, or start with `gfx_clear`.
 
 **Returns** when to draw next: `now` for the next frame, a later moment, or `OS_NEVER` for after the next key. The panel shows 59.5 frames per second, so nothing is drawn more often. The device takes a moment in the past as the next frame. In the simulator and in tests it stops the app with `draw() asked for a time in the past`.

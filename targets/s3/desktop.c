@@ -16,6 +16,7 @@
 #endif
 #ifdef S3_BOOT_APPS
 #include "badge.h"
+#include "banner.h"
 #include "civil.h"
 #include "crash.h"
 #include "home.h"
@@ -897,6 +898,8 @@ void render(desktop_t *d, int offset)
         d->layout_until = 0;
     else if (d->layout_until < d->next_draw)
         d->next_draw = d->layout_until;
+    if (d->now < d->banner.until && d->banner.until < d->next_draw)
+        d->next_draw = d->banner.until;
 #endif
 }
 
@@ -977,6 +980,7 @@ void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
     }
 #endif
 #ifdef S3_BOOT_APPS
+    s3_banner_strip(d, x, columns, out);
     if (d->layout_until)
         s3_badge(d->cyrillic ? "РУС" : "LAT", x, columns, out);
 #endif
@@ -1325,10 +1329,13 @@ static bool take(desktop_t *d, const os_key_t *event)
     return true;
 }
 
-#if defined S3_BOOT_APPS && defined S3_CARD
+#ifdef S3_BOOT_APPS
 /* ---- In front of all that ---- */
 
 static bool route(desktop_t *d, const os_key_t *event);
+#endif
+
+#if defined S3_BOOT_APPS && defined S3_CARD
 
 void s3_leave(desktop_t *d)
 {
@@ -1353,7 +1360,7 @@ void s3_lock_moved(desktop_t *d)
 {
     const char *id = s3_app_id();
     if (s3_locked()) {
-        d->layout_until = 0;
+        d->layout_until = d->banner.until = 0;
         s3_notice_focus(NULL);
         return;
     }
@@ -1365,13 +1372,9 @@ void s3_lock_moved(desktop_t *d)
             s3_notice_dismiss(i);
 }
 
-/* Fn with L. Without a PIN it is a key like any other. */
-static bool lock_shortcut(desktop_t *d, const os_key_t *event)
+/* Fn with L. */
+static void lock_up(desktop_t *d)
 {
-    if (event->kind != OS_PRESS || (event->code != 'l' && event->code != 'L') ||
-        !(event->held & OS_FN) || event->held & (OS_CTRL | OS_ALT | OS_OPT) || !s3_lock_set())
-        return false;
-    s3_lock_swallow(event->code);
     /* As G0, past anything that takes the first of them. */
     for (unsigned i = 0; i < 3 && records(); ++i)
         s3_leave(d);
@@ -1380,7 +1383,6 @@ static bool lock_shortcut(desktop_t *d, const os_key_t *event)
     else
         s3_lock_now(d->now);
     s3_lock_moved(d);
-    return true;
 }
 
 /* The keys of the volume, as the shell has them with Fn. */
@@ -1434,23 +1436,72 @@ static int lock_key(desktop_t *d, const os_key_t *event)
 }
 #endif
 
+#ifdef S3_BOOT_APPS
+/* What Fn with a letter does, before any screen or app. False when it is
+ * nothing now, and the key goes on as every other. */
+static bool shortcut(desktop_t *d, char letter)
+{
+#ifdef S3_CARD
+    if (s3_locked())
+        return false; /* None of them works behind the PIN. */
+#endif
+    switch (letter) {
+    case 'p':
+        d->shoot = true;
+        return true;
+#ifdef S3_CARD
+    case 'l':
+        if (!s3_lock_set())
+            return false;
+        lock_up(d);
+        return true;
+#endif
+    }
+    return false;
+}
+
+enum { OTHER, HERE, DONE };
+/* The one place for the shortcuts of the system. A press is one with Fn and
+ * without Ctrl, Alt or Opt. Its repeats and its release go nowhere (HERE),
+ * also when Fn is up before the letter. */
+static int system_key(desktop_t *d, const os_key_t *event)
+{
+    unsigned code = event->code >= 'A' && event->code <= 'Z' ? event->code + 32u : event->code;
+    if (code < 'a' || code > 'z')
+        return OTHER;
+    char *down = memchr(d->shortcuts, (int)code, sizeof d->shortcuts);
+    if (event->kind != OS_PRESS) {
+        if (down && event->kind == OS_RELEASE)
+            *down = 0;
+        return down ? HERE : OTHER;
+    }
+    if (down)
+        *down = 0; /* Its release was lost. */
+    char *place = memchr(d->shortcuts, 0, sizeof d->shortcuts);
+    if (!place || !(event->held & OS_FN) || event->held & (OS_CTRL | OS_ALT | OS_OPT) ||
+        !shortcut(d, (char)code))
+        return OTHER;
+    *place = (char)code;
+    return DONE;
+}
+#endif
+
 bool dispatch_event(desktop_t *d, const os_key_t *event)
 {
-#if defined S3_BOOT_APPS && defined S3_CARD
-    if (event->code) {
-        int answer = lock_key(d, event);
-        if (answer)
-            return answer - 1;
-        if (!s3_locked() && lock_shortcut(d, event))
-            return true;
-    }
+#ifdef S3_BOOT_APPS
+    int system = system_key(d, event);
+    if (system != OTHER)
+        return system == DONE;
+#ifdef S3_CARD
+    int answer = event->code ? lock_key(d, event) : 0;
+    if (answer)
+        return answer - 1;
+#endif
     return route(d, event);
 }
 
 static bool route(desktop_t *d, const os_key_t *event)
 {
-#endif
-#ifdef S3_BOOT_APPS
     /* Behind the shell the view is System only for what Settings opened over
      * the cable. Once that has closed, the shell is back on its row, or on
      * its first screen after G0. */
@@ -1509,10 +1560,6 @@ static void compose(const desktop_t *d, const char *name)
         return; /* The panel keeps its picture. */
     static uint16_t again[GFX_W * GFX_H], before[GFX_W * PIXEL_ROWS], strip[16 * GFX_ROWS];
     static desktop_t state;
-#ifdef S3_BOOT_APPS
-    /* `window` is not planned for the modes with an app (tools/ram/buffers.json). */
-    expect(prepared.kind != SHOWS_VIEW || !*s3_app_id() || s3_portal_on(), name, "a view is drawn while an app is open");
-#endif
     memcpy(before, pixels, sizeof pixels);
     memcpy(&state, d, sizeof state);
     by_strips(d, shown, s3_strip_piece(), false, 0xa5);
@@ -1570,6 +1617,8 @@ static void note(const char *line)
 #include "tests/portal_preview.h"
 #include "tests/settings_preview.h"
 #include "tests/start_preview.h"
+#include "tests/shortcut_preview.h"
+#include "tests/lock_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1674,7 +1723,8 @@ int main(int argc, char **argv)
         !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) || !portal_preview(&d) ||
         !settings_preview(&d) || !start_preview(&d, argv[15]) || !s3_adjust(PREF_LANGUAGE, -1) || !start_preview(&d, argv[16]) ||
         !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
-        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d))
+        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) || !shortcut_preview(&d) || !lock_preview(&d) ||
+        !s3_adjust(PREF_LANGUAGE, 1) || !lock_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1))
         return 1;
 #else
     if (argc > 3) {
