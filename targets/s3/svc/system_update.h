@@ -5,7 +5,9 @@
  * file matched the description and the native verifier.
  *
  * Calls return at once. One job runs at a time on a task from the pool in
- * tasks.c. Only the core updates itself: nothing here touches apps. */
+ * tasks.c, and none begins while the boot menu reads or writes
+ * (s3_home_guest_works); the daily look then tries again in an hour.
+ * Only the core updates itself: nothing here touches apps. */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -44,4 +46,9 @@ void svc_update_daily(int64_t now);
 bool svc_update_install(void);
 void svc_update_stop(void);
 bool svc_update_busy(void);
+/* A job runs, or what an install chose waits for its restart: the other slot
+ * is not free. */
+bool svc_update_holds(void);
+/* ../home.c, or false in an image without it. */
+bool s3_home_guest_works(void);
 void svc_update_test_versions(bool on);

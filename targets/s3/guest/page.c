@@ -8,6 +8,7 @@
 #include "../playback.h"
 #include "../preferences.h"
 #include "../store.h"
+#include "../svc/system_update.h"
 #include "../transfer.h"
 #include "../usb/hid.h"
 #include "../voice.h"
@@ -39,9 +40,14 @@ static bool settled(void)
     return r->state == OTA_STABLE || (r->slot == OTA_A && r->state == OTA_FACTORY);
 }
 
+#ifdef __XTENSA__
+/* An image without system updates over the network (svc/system_update.c). */
+__attribute__((weak)) bool svc_update_holds(void) { return false; }
+#endif
+
 bool guest_page_free(void)
 {
-    return !s3_portal_on() && !s3_portal_pending() && !s3_drive_pending() && !s3_hid_pending() &&
+    return !svc_update_holds() && !s3_portal_on() && !s3_portal_pending() && !s3_drive_pending() && !s3_hid_pending() &&
            s3_transfer()->state == LINK_CLOSED && s3_voice()->state == VOICE_CLOSED &&
            !blocks_reserved() && !*s3_app_id();
 }

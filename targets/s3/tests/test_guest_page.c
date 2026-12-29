@@ -207,7 +207,7 @@ void s3_select(desktop_t *desktop, unsigned selection) { (void)desktop, (void)se
 
 /* ---- What else has the card, the cable or flash ---- */
 
-static struct { bool portal, portal_waits, drive, hid, transfer, voice, lent; } other;
+static struct { bool portal, portal_waits, drive, hid, transfer, voice, lent, update; } other;
 static const s3_portal_view_t portal_view;
 static const link_drive_t drive;
 static const live_play_t silent;
@@ -238,6 +238,7 @@ const voice_t *s3_voice(void)
     return &voice_view;
 }
 bool blocks_reserved(void) { return other.lent; }
+bool svc_update_holds(void) { return other.update; }
 bool s3_play_scanning(void) { return false; }
 void s3_play_stop(void) { ++stops; }
 void s3_play_pause(bool pause) { (void)pause; }
@@ -529,8 +530,8 @@ static void refusals(void)
     s3_home_choose(&d, false);
 
     /* Something else came in between, or the system is on trial. */
-    bool *const busy[] = {&other.portal, &other.portal_waits, &other.drive, &other.hid, &other.transfer, &other.voice, &other.lent,
-                          &locked};
+    bool *const busy[] = {&other.portal, &other.portal_waits, &other.drive, &other.hid, &other.transfer, &other.voice,
+                          &other.lent, &other.update, &locked};
     for (unsigned i = 0; i <= COUNT(busy); ++i) {
         bool trial = i == COUNT(busy);
         read_first();
@@ -552,6 +553,27 @@ static void refusals(void)
         }
         running.state = OTA_STABLE;
         s3_home_choose(&d, false);
+    }
+    /* An update over the network holds the other slot: nothing at all begins. */
+    static const link_guest_state_t from[] = {LINK_GUEST_LIST, LINK_GUEST_FOUND, LINK_GUEST_FOUND, LINK_GUEST_READY,
+                                              LINK_GUEST_LIST};
+    for (unsigned i = 0; i < COUNT(from); ++i) {
+        guest->view.state = from[i];
+        guest->view.aside = i == 2;
+        guest->view.here = i > 2;
+        other.update = true;
+        switch (i) {
+        case 0: guest_page_read(guest, 0); break;
+        case 1: guest_page_write(guest, false); break;
+        case 2: guest_page_move(guest); break;
+        case 3: guest_page_start(guest); break;
+        default: guest_page_remove(guest);
+        }
+        CHECK(view()->state == LINK_GUEST_FAILED && view()->why == LINK_GUEST_BUSY);
+        CHECK(!s3_home_guest_works() && !disk.open);
+        other.update = false;
+        s3_home_choose(&d, false);
+        CHECK_EQ(view()->state, LINK_GUEST_LIST);
     }
     d.card = CARD_BUSY;
     s3_home_choose(&d, false);

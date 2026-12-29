@@ -49,7 +49,7 @@ void guest_page_open(guest_page_t *p, guest_page_why_t why);
 /* Lets go of everything, from any state. */
 void guest_page_close(guest_page_t *p);
 
-/* Whether no app, transfer, update, Portal or lent card is in the way. Asked
+/* Whether no app, transfer, system update, Portal or lent card is in the way. Asked
  * before the page opens and again before each work. */
 bool guest_page_free(void);
 
