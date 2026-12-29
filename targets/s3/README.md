@@ -55,9 +55,11 @@ Paint, Reader, Music, IR Remote, Recorder, Tuner, [Passwords](app.md#passwords-a
 [Keyboard and Mouse](usb/README.md), Weather, News, Nami, Chat, Mail, FTP,
 GitHub, Docker, Radio, SSH and VPN from packages. The system has no list
 of them: it shows the apps it [finds in flash and on the card](card/README.md#apps).
-The last eleven use the [network services](svc/README.md) over Wi-Fi. The tour
-runs without a network and does not open Radio and VPN yet. Use only
-disposable test credentials in the native vault.
+The last eleven use the [network services](svc/README.md) over Wi-Fi. The
+tour opens 30 of 34 packages. It runs without a network, so Radio and VPN stay
+closed. NES and PICO-8 have a test of their own, which also installs Game Boy
+and SNES from a virtual microSD card. Use only disposable test credentials in
+the native vault.
 
 Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
 between serial and wired HID. Tab cycles through typing, mouse, slides
