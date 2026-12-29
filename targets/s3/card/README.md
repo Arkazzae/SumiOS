@@ -129,7 +129,8 @@ Apps share the system's memory, so this protects from accidents and not from a
 hostile app.
 
 - `permit_says` answers in this order: a reserved id, the switch, the list.
-  Reserved are the ids whose apps get the owner's passwords and accounts.
+  Reserved are the ids whose apps get the owner's passwords and accounts, and
+  `keyboard`, which types into a computer as if the owner did.
 - **Without the question**, a second row in Settings that is there while the
   switch is on, `s3_sideload_answers` gives the yes of the page itself. The
   rest is the same: the build is hashed, gets on the list and goes off it if
