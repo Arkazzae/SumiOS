@@ -327,12 +327,15 @@ static void tracks(void)
     track("track-broken", (ui_track_t){UI_TRACK_BROKEN, 0, NULL, NULL, "Damaged", {"One"}, {0}, 0});
     track("track-locked", (ui_track_t){UI_TRACK_LOCKED, 0, NULL, NULL, "Encrypted", {"One"}, {0}, 0});
 
-    /* The ends of the progress, and past them. */
-    for (int i = -1; i <= 9; i++) {
-        s = blank();
-        ui_track(&s, &(ui_track_t){.show = UI_TRACK_READ, .amount = i * UI_ONE / 8});
-        ui_track(&s, &(ui_track_t){.show = UI_TRACK_COPY, .amount = i * UI_ONE / 8});
-    }
+    /* The ends of the progress. Past them it stays as it is there. */
+    static uint8_t last[sizeof layer];
+    for (int show = UI_TRACK_READ; show <= UI_TRACK_COPY; show += UI_TRACK_COPY - UI_TRACK_READ)
+        for (int i = -1; i <= 9; i++) {
+            s = blank();
+            ui_track(&s, &(ui_track_t){.show = (ui_track_show_t)show, .amount = i * UI_ONE / 8});
+            CHECK_EQ(i > -1 && !memcmp(last, layer, sizeof last), i == 0 || i == 9);
+            memcpy(last, layer, sizeof last);
+        }
 }
 
 int main(void)
