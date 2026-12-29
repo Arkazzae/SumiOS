@@ -1956,6 +1956,7 @@ static void show_pictures(void)
     stage_press(OS_KEY_ENTER, 0);
     for (int i = 0; i < 100 && !opened->show.seen; i++)
         stage_wait(17);
+    stage_wait(50);
     CHECK(opened->show.seen && opened->show.result == PICTURE_MORE);
     stage_card_in(false);
     stage_wait(1000);
