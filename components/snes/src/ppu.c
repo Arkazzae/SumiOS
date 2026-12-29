@@ -162,6 +162,8 @@ typedef struct {
 } row_t;
 /* One byte of palette for each dot, with two words on either side. Zero is no dot at all. */
 enum { DOTS = 2 + 64 + 2 };
+/* The 33 tiles of a layer and a note on their priorities. They live among the words of a line. */
+typedef uint16_t __attribute__((may_alias)) tile_t;
 
 typedef struct {
     const snes_t *s;
@@ -171,10 +173,8 @@ typedef struct {
     row_t inside[2];             /* The two windows. */
     row_t rank[4], bright;       /* Sprites by priority, and those that take part in colour math. */
     uint8_t ranks, ready;        /* Priorities with a sprite here, layers that have their tiles. */
-    union {
-        uint16_t tiles[4][34];
-        row_t seven[3];          /* Mode 7: any dot, and the two halves of EXTBG. */
-    };
+    tile_t (*tiles)[34];
+    row_t *seven;                /* Mode 7: any dot, and the two halves of EXTBG. */
 } line_t;
 
 /* Four bits to four bytes of 0 or 1, the left dot in the lowest byte, then the mirror image. */
@@ -289,8 +289,42 @@ static unsigned tile_at(const line_t *l, unsigned map, unsigned row, unsigned co
     return add ? (tile & 0xfc00) | ((tile + add) & 1023) : tile;
 }
 
+/* The 33 columns on the line, as tile_at() gives them. Up to the end of a map of 32 the words
+ * follow one another, and one word has two columns of a large tile. */
+static unsigned columns(const uint8_t *vram, tile_t *tiles, unsigned map, unsigned row,
+                        unsigned column, unsigned below, unsigned *all)
+{
+    unsigned any = 0, both = 65535, wide = below >> 5, tx = column >> wide;
+    tile_t *end = tiles + 33;
+    while (tiles < end) {
+        unsigned at = row + 2 * (tx & 31) + ((map & 1) && (tx & 32) ? 2048 : 0);
+        const uint8_t *from = vram + (at & 65534), *last = from + 64 - 2 * (tx & 31);
+        for (; from < last && tiles < end; from += 2) {
+            unsigned tile = half(from);
+            any |= tile;
+            both &= tile;
+            if (wide) {
+                unsigned first = tile + ((below ^ (tile >> 11)) & 16) + ((tile >> 14) & 1);
+                tile &= 0xfc00;
+                if (!(column & 1)) {
+                    *tiles++ = tile | (first & 1023);
+                    if (tiles == end)
+                        break;
+                }
+                column = 0;
+                /* The tile number may be odd, so the other half is one more or one less. */
+                *tiles++ = tile | ((first + (tile & 16384 ? -1 : 1)) & 1023);
+            } else
+                *tiles++ = tile;
+        }
+        tx = (tx & ~31) + 32;
+    }
+    *all = both;
+    return any;
+}
+
 /* The columns of one priority, `want` as in the word of the map. `start` is the row in tile 0. */
-static __attribute__((noinline)) void dots8(const uint8_t *vram, const uint16_t *tiles,
+static __attribute__((noinline)) void dots8(const uint8_t *vram, const tile_t *tiles,
                                             uint32_t *out, row_t *taken, const row_t *hidden,
                                             unsigned start, unsigned fine, unsigned bits,
                                             unsigned want, unsigned tint)
@@ -298,10 +332,11 @@ static __attribute__((noinline)) void dots8(const uint8_t *vram, const uint16_t 
     /* The first `fine` dots of a column lie in the byte before. */
     const uint8_t *hide = (const uint8_t *)hidden + 3;
     uint8_t *take = (uint8_t *)taken + 3;
+    unsigned blank = 65536; /* The last empty one: they come in rows. */
     out += (8 - fine) >> 2;
-    for (const uint16_t *end = tiles + 33; tiles < end; hide++, take++, out += 2) {
+    for (const tile_t *end = tiles + 33; tiles < end; hide++, take++, out += 2) {
         unsigned tile = *tiles++;
-        if ((tile ^ want) & 8192)
+        if (tile == blank || ((tile ^ want) & 8192))
             continue;
         unsigned dots = ~((hide[0] << 8 | hide[1]) >> fine) & 255;
         if (!dots)
@@ -313,8 +348,10 @@ static __attribute__((noinline)) void dots8(const uint8_t *vram, const uint16_t 
         if (bits == 8)
             some |= half(from + 32) | half(from + 48);
         some = (some | some >> 8) & 255;
-        if (!some)
+        if (!some) {
+            blank = tile;
             continue;
+        }
         const uint32_t *t = spread;
         if (tile & 16384) {
             t += 16;
@@ -340,7 +377,11 @@ static __attribute__((noinline)) void dots8(const uint8_t *vram, const uint16_t 
             a += under;
             b += under;
         }
-        add8(out, 8 * (-fine & 3), a & cover(dots >> 4), b & cover(dots & 15));
+        if (dots != 255) {
+            a &= cover(dots >> 4);
+            b &= cover(dots & 15);
+        }
+        add8(out, 8 * (-fine & 3), a, b);
         dots <<= fine;
         take[0] |= dots >> 8;
         take[1] |= dots;
@@ -366,6 +407,7 @@ static void tiled(line_t *l, uint32_t *out, row_t *taken, const row_t *hidden, u
         row += (map & 1) ? 4096 : 2048;
     unsigned tint = l->mode ? 0 : 32 * layer, scroll = p->scroll[2 * layer];
     sy = (sy & 7) * 2;
+    row_t own;
 
     if (half_dots) {
         /* Every second dot of a layer of 512. */
@@ -387,35 +429,22 @@ static void tiled(line_t *l, uint32_t *out, row_t *taken, const row_t *hidden, u
             to[x] = c ? c + (((tile >> 10) & 7) << bits) : 0;
         }
     } else {
-        uint16_t *tiles = l->tiles[layer];
+        tile_t *tiles = l->tiles[layer];
         if (!(l->ready & (1 << layer))) {
-            unsigned column = scroll >> 3, any = 0, all = 65535;
-            /* Up to the end of a map of 32 the words follow one another. */
-            for (unsigned k = 0; k < 33;) {
-                const uint8_t *from = l->s->vram + ((row + 2 * ((column + k) & 31) +
-                                       ((map & 1) && ((column + k) & 32) ? 2048 : 0)) & 65534);
-                unsigned end = k + 32 - ((column + k) & 31);
-                for (end = end < 33 ? end : 33; k < end; k++, from += 2) {
-                    unsigned tile = tall ? tile_at(l, map, row, column + k, true, below)
-                                         : half(from);
-                    tiles[k] = tile;
-                    any |= tile;
-                    all &= tile;
-                }
-            }
+            unsigned all = 65535;
+            unsigned any = columns(l->s->vram, tiles, map, row, scroll >> 3, below, &all);
             tiles[33] = (any & 8192 ? 2 : 0) | (all & 8192 ? 0 : 1);
             l->ready |= 1 << layer;
         }
         if (!(tiles[33] & (1 << high)))
             return;
-        row_t none;
         uint32_t *to = out;
         if (mosaic > 1) {
             to = memset(l->spare, 0, DOTS * sizeof *out);
-            memset(&none, 0, sizeof none);
-            none.w[0] = none.w[1 + ROW] = ~0u;
+            memset(&own, 0, sizeof own);
+            own.w[0] = own.w[1 + ROW] = ~0u;
         }
-        dots8(vram, tiles, to, mosaic > 1 ? &none : taken, mosaic > 1 ? &none : hidden,
+        dots8(vram, tiles, to, mosaic > 1 ? &own : taken, mosaic > 1 ? &own : hidden,
               base + sy, scroll & 7, bits, high << 13, tint);
         if (mosaic == 1)
             return;
@@ -425,7 +454,6 @@ static void tiled(line_t *l, uint32_t *out, row_t *taken, const row_t *hidden, u
         for (unsigned x = 0; x < 256; x += mosaic)
             memset(dot + x, dot[x], mosaic < 256 - x ? mosaic : 256 - x);
     }
-    row_t own;
     gather(l->spare, &own, ~0u);
     merge(out, taken, hidden, l->spare, &own, ~0u);
 }
@@ -713,8 +741,8 @@ void snes_render(snes_t *s, unsigned y, snes_line_t output, void *user)
     snes_ppu_t *p = &s->ppu;
     const uint8_t *r = p->regs;
     /* The dots of the main screen lie at the end and are read before the line reaches them. The
-     * sprites and the spare dots are done with by then. */
-    uint32_t line[192 + DOTS], *main = line + 192;
+     * sprites, the spare dots and the tiles are done with by then. */
+    uint32_t line[4 * DOTS], *main = line + 3 * DOTS;
     unsigned level = r[0] & 15, math = r[49] & 63, control = r[48];
     if ((r[0] & 128) || !level) {
         memset(line, 0, SNES_WIDTH * sizeof *line);
@@ -733,6 +761,8 @@ void snes_render(snes_t *s, unsigned y, snes_line_t output, void *user)
     l.mode = r[5] & 7;
     l.object = line;
     l.spare = line + DOTS;
+    l.tiles = (tile_t(*)[34])(line + 2 * DOTS);
+    l.seven = (row_t *)(line + 2 * DOTS);
     l.ranks = l.ready = 0;
     bool blend = (control & 2) && math;
     if ((r[44] | (blend ? r[45] : 0)) & 16)
@@ -746,15 +776,15 @@ void snes_render(snes_t *s, unsigned y, snes_line_t output, void *user)
     memset(&mix, 0, sizeof mix);
     screen(&l, main, &taken, 0, math ? &mix : NULL);
 
-    uint32_t inside[ROW], some = 0, dark = 0;
-    if (!(control & 240) || !window(&l, 5, inside))
-        memset(inside, 0, sizeof inside);
-    for (unsigned i = 0; i < ROW; i++) {
-        uint32_t v = mix.w[1 + i];
+    uint32_t some = 0, dark = 0;
+    if (!(control & 240) || !window(&l, 5, black.w + 1))
+        memset(&black, 0, sizeof black);
+    for (unsigned i = 0; (math || (control & 192)) && i < ROW; i++) {
+        uint32_t v = mix.w[1 + i], inside = black.w[1 + i];
         if (math & 32)
             v |= ~taken.w[1 + i];
-        some |= mix.w[1 + i] = v & ~blocked((control >> 4) & 3, inside[i]);
-        dark |= black.w[1 + i] = blocked(control >> 6, inside[i]);
+        some |= mix.w[1 + i] = v & ~blocked((control >> 4) & 3, inside);
+        dark |= black.w[1 + i] = blocked(control >> 6, inside);
     }
     math_t m = {p->palette, fields(p->fixed), level, r[49] & 128, r[49] & 64,
                 (r[49] & 64) && !(control & 2)};
@@ -764,24 +794,24 @@ void snes_render(snes_t *s, unsigned y, snes_line_t output, void *user)
     /* The other screen is needed only where it is mixed in, the rest counts as taken. */
     uint32_t other[DOTS];
     const uint32_t *second = main + 2;
-    row_t use;
-    memset(&use, 0, sizeof use);
+    row_t *use = &taken;
+    memset(use, 0, sizeof *use);
     if (some && blend) {
         for (unsigned i = 1; i <= ROW; i++)
-            use.w[i] = ~mix.w[i];
-        screen(&l, other, &use, 1, NULL);
+            use->w[i] = ~mix.w[i];
+        screen(&l, other, use, 1, NULL);
         second = other + 2;
         some = 0;
         for (unsigned i = 1; i <= ROW; i++) {
-            use.w[i] &= mix.w[i];
+            use->w[i] &= mix.w[i];
             if (!m.fixed)
-                mix.w[i] = use.w[i];
+                mix.w[i] = use->w[i];
             some |= mix.w[i];
         }
     }
     const uint32_t *palette = p->palette, *from = main + 2;
     const uint8_t *mix8 = (const uint8_t *)(mix.w + 1), *black8 = (const uint8_t *)(black.w + 1);
-    const uint8_t *use8 = (const uint8_t *)(use.w + 1);
+    const uint8_t *use8 = (const uint8_t *)(use->w + 1);
     bool plain = !some && !dark;
     uint32_t *out = line;
     for (unsigned i = 0; i < 32; i++, from += 2, out += 8) {
