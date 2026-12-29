@@ -836,6 +836,189 @@ static void words(void)
     console_fits();
     WORDS_FIT(places);
 }
+/* A mixer of our own, for the loops that run in C. Each of them does what one of the
+ * games' does and has the same clocks, in another order. loops.h has them by their
+ * hash. Once they run in C and once in the interpreter, for the same random time from
+ * event to event: nothing may tell the two apart. */
+unsigned gba_ran;
+bool gba_off;
+enum {
+    PLAIN,
+    VOICE_LR,
+    VOICE_R9,
+    ECHO,
+    MIXERS
+};
+enum { MIX_CODE = 0x2000, MIX_ROM = 1 << 20 };
+static const uint32_t plain[] = {
+    0xe5957630, 0xe5956000,                         /* ldr r7, [r5, #0x630]; ldr r6, [r5] */
+    0xe0d300d1,                                     /* ldrsb r0, [r3], #1 */
+    0xe001009a, 0xe3c118ff, 0xe0816466,             /* mul, bic, add r6, r1, r6, ror #8 */
+    0xe001009b, 0xe3c118ff, 0xe0817467,             /* the same for r7 */
+    0xe2955101, 0x3afffff6,                         /* adds r5, r5, #1 << 30; bcc */
+    0xe5857630, 0xe4856004, 0xe2588004, 0xcafffff0, /* str, str, subs r8, r8, #4; bgt */
+};
+static const uint32_t voice_lr[] = {
+    0xe5957630, 0xe5956000,                         /* ldr r7, [r5, #0x630]; ldr r6, [r5] */
+    0xe009019e, 0xe08ee004, 0xe0809bc9,             /* mul r9, lr, r1; add lr, lr, r4; add */
+    0xe00c099a, 0xe3ccc8ff, 0xe08c6466,             /* mul, bic, add r6, r12, r6, ror #8 */
+    0xe00c099b, 0xe3ccc8ff, 0xe08c7467,             /* the same for r7 */
+    0xe1b09bae, 0x0a000007, 0xe3cee5fe,             /* lsrs r9, lr, #23; beq; bic */
+    0xe0522009, 0xda00000a, 0xe2599001, 0x00800001, /* subs r2; ble; subs r9; addeq r0 */
+    0x11b300d9, 0xe1f310d1, 0xe0411000,             /* ldrsbne r0; ldrsb r1; sub r1 */
+    0xe2955101, 0x3affffea,                         /* adds r5, r5, #1 << 30; bcc */
+    0xe5857630, 0xe4856004, 0xe2588004, 0xcaffffe4, /* str, str, subs r8, r8, #4; bgt */
+};
+static const uint32_t voice_r9[] = {
+    0xe5957630, 0xe5956000,                         /* as above with lr and r9 exchanged */
+    0xe00e0199, 0xe0899004, 0xe080ebce, 0xe00c0e9a, 0xe3ccc8ff, 0xe08c6466, 0xe00c0e9b,
+    0xe3ccc8ff, 0xe08c7467, 0xe1b0eba9, 0x0a000007, 0xe3c995fe, 0xe052200e, 0xda00000a,
+    0xe25ee001, 0x00800001, 0x11b300de, 0xe1f310d1, 0xe0411000, 0xe2955101, 0x3affffea,
+    0xe5857630, 0xe4856004, 0xe2588004, 0xcaffffe4,
+};
+static const uint32_t echo[] = {
+    0xe1d500d0, 0xe19510d6, 0xe0800001,             /* ldrsb r0, [r5]; ldrsb r1, [r5, r6]; add */
+    0xe19710d6, 0xe0800001, 0xe0d710d1, 0xe0800001, /* and of r7 */
+    0xe0010390, 0xe1a004c1, 0xe3100080, 0x12800001, /* mul r1, r0, r3; asr #9; tst; addne */
+    0xe7c50006, 0xe4c50001, 0xe2544001, 0xcafffff0, /* strb, strb, subs r4, r4, #1; bgt */
+};
+static const struct {
+    const uint32_t *code;
+    uint8_t words, changed; /* a word that may be another, see mix */
+} mixers[] = {
+    [PLAIN] = {plain, 15, 6},
+    [VOICE_LR] = {voice_lr, 27, 8},
+    [VOICE_R9] = {voice_r9, 27, 8},
+    [ECHO] = {echo, 15, 2},
+};
+static bool read_noise(void *user, unsigned off, void *data, unsigned bytes)
+{
+    (void)user;
+    CHECK(off + bytes <= MIX_ROM);
+    for (unsigned i = 0; i < bytes; i++, off++)
+        ((uint8_t *)data)[i] = off == 0xb2 ? 0x96 : off * 0x9e3779b1u >> 21;
+    return true;
+}
+static unsigned install(unsigned what, uint32_t *at)
+{
+    unsigned n = mixers[what].words;
+    memcpy(at, mixers[what].code, n * 4);
+    at[n] = 0xe28dd004; /* add sp, sp, #4; b */
+    at[n + 1] = 0xeafffffd;
+    return n;
+}
+static uint32_t noted(uint32_t h, const void *data, size_t bytes)
+{
+    for (uint32_t w; bytes >= 4; bytes -= 4, data = (const uint8_t *)data + 4) {
+        memcpy(&w, data, 4);
+        h = (h ^ w) * 0x01000193;
+    }
+    return h;
+}
+static uint32_t luck;
+static uint32_t below(uint32_t n)
+{
+    luck ^= luck << 13;
+    luck ^= luck >> 17;
+    luck ^= luck << 5;
+    return (luck >> 4) % n;
+}
+/* Where a voice lies: mostly in the cartridge, else in IWRAM or EWRAM. */
+static uint32_t voice_at(void)
+{
+    unsigned n = below(8);
+    if (n > 1)
+        return 0x08000200 + below(MIX_ROM / 2);
+    return n ? 0x03004000 + below(8192) : 0x02000000 + below(65536);
+}
+static void voice_of(unsigned what)
+{
+    uint32_t *r = g->cpu.r;
+    uint32_t one = 0x03000000 + 0x4000 + below(1024) * 4;
+    unsigned loud = below(4) ? 128 : 1; /* silence changes nothing in memory */
+    for (unsigned i = 0; i < 15; i++)
+        r[i] = below(1 << 20);
+    r[13] = 0;
+    switch (what) {
+    case PLAIN:
+    case VOICE_LR:
+    case VOICE_R9:
+        r[0] = below(200) - 100;
+        r[1] = below(200) - 100;
+        r[2] = 1 + below(1500);
+        r[3] = voice_at();
+        r[4] = below(4) ? below(1 << 23) : below(5 << 23);
+        r[5] = one;
+        r[8] = 1 + below(400);
+        r[10] = below(loud) << 16;
+        r[11] = below(loud) << 16;
+        r[9] = below(1 << 23);
+        r[14] = below(1 << 23);
+        break;
+    case ECHO:
+        r[3] = below(loud * 2);
+        r[4] = 1 + below(500);
+        r[5] = one + below(4);
+        r[6] = below(2) ? 0x630 : 0x700 + below(64);
+        r[7] = one + below(1024);
+        if (!r[3] && below(2)) { /* over the loop itself, which becomes nothing */
+            r[5] = 0x03000000 + MIX_CODE - below(300);
+            r[4] = 0x03000000 + MIX_CODE + 64 - r[5];
+        }
+        break;
+    }
+}
+enum { MIX_TIMES = 3000 };
+static unsigned mix(unsigned what, bool native, uint32_t *log)
+{
+    size_t bytes = sizeof(gba_t) + 40 * GBA_PAGE + 4;
+    CHECK_EQ(gba_init(g, bytes, NULL, MIX_ROM, read_noise, spill), GBA_OK);
+    luck = 77 + what;
+    uint32_t *code = (uint32_t *)(void *)(g->iwram + MIX_CODE);
+    unsigned end = 0, over = 0;
+    gba_ran = 0;
+    gba_off = !native;
+    g->cpu.pc = ~0u;
+    for (unsigned i = 0; i < MIX_TIMES; i++) {
+        g->strange[0] = g->strange[1] = NULL;
+        if (g->cpu.pc >= 0x03000000 + MIX_CODE + end * 4 || g->error || ++over > 60) {
+            over = 0;
+            g->error = GBA_OK;
+            for (unsigned j = 0; j < 4096; j++)
+                wr16(g->iwram + 0x4000 + 2 * j, below(65536) >> below(9));
+            end = install(what, code);
+            voice_of(what);
+            g->cpu.psr = 31;
+            g->cpu.pc = 0x03000000 + MIX_CODE;
+            g->cpu.pipe_pc = 0;
+            g->cpu.data_bus = false;
+        } else if (!below(12)) /* The game rewrites its loop: another volume or a shift. */
+            code[mixers[what].changed] ^= what == ECHO ? 1u << 12 : 1;
+        g->limit = g->cycles + 1 + below(below(4) ? 700 : 3000);
+        gba_execute(g);
+        uint32_t h = noted(g->cycles, g->cpu.r, sizeof g->cpu.r);
+        h = noted(h ^ g->cpu.psr ^ g->reads << 8 ^ g->clock << 16, &g->loop, sizeof g->loop);
+        h = noted(h ^ g->cpu.pc, g->iwram, sizeof g->iwram);
+        h = noted(h, g->stamp, sizeof g->stamp);
+        g->reads = g->writes = 0;
+        log[i] = h;
+    }
+    gba_off = false;
+    return gba_ran;
+}
+static void mixing(void)
+{
+    static uint32_t in_c[MIX_TIMES], as_it_is[MIX_TIMES];
+    for (unsigned what = 0; what < MIXERS; what++) {
+        unsigned ran = mix(what, true, in_c);
+        CHECK(ran > 2000);
+        CHECK_EQ(mix(what, false, as_it_is), 0);
+        unsigned same = 0;
+        while (same < MIX_TIMES && in_c[same] == as_it_is[same])
+            same++;
+        CHECK_EQ(same, MIX_TIMES);
+    }
+}
 int main(void)
 {
     demo();
@@ -854,5 +1037,6 @@ int main(void)
     for (int i = 0; i < LANGUAGES; i++)
         no_games(languages[i]);
     words();
+    mixing();
     TEST_END();
 }

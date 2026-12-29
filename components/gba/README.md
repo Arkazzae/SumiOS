@@ -27,6 +27,12 @@ microSD. There is no global mutable state.
   of it is watched. When registers, flags and memory come back as they were and it
   read nothing that goes on by itself, the processor sleeps until something happens
   and then makes up for the time in whole rounds, to the clock.
+- Many games mix their sound themselves, in a few loops of ARM code in IWRAM that take
+  a quarter to three quarters of the processor's time. [mix.c](src/mix.c) does four
+  of these loops in C, whole rounds at a time, with the same registers, flags, memory
+  and clocks. A loop is known by its length and a 64-bit hash that is taken at every
+  entry, so a game may replace its code at any time. The interpreter has the rounds at
+  an event, at the end of a page and at the end of a sample.
 - The display composes modes 0–5, objects, windows and colour effects one row
   at a time, from the back to the front and eight dots of a tile at once. Only a row
   with blending keeps the layer of a dot and the dot below it. A skipped frame still
@@ -36,7 +42,8 @@ microSD. There is no global mutable state.
 
 Run `make build/host/app_gba && build/host/app_gba`. Tests exercise the minimum
 block, timer events and wait loops, copies across pages, 6000 rows of made-up scenes, a working set larger
-than RAM, card access, the save chips and a scripted flight.
+than RAM, card access, the save chips and a scripted flight. The loops in C run against the
+interpreter with a mixer made up for the test.
 [Sun Run](../../games/sunrun.py) has cumulative frame hashes from the Rust core.
 The app and simulator use the checked-in cartridge. Only rebuilding the game
 needs Clang's ARM assembler.

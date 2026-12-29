@@ -6,6 +6,8 @@
 #define CARRY 0x20000000u
 #define OVER  0x10000000u
 enum { THUMB = 32, DISABLE = 128 };
+#define LIKELY(x)   __builtin_expect_with_probability(!!(x), 1, 0.999)
+#define UNLIKELY(x) __builtin_expect_with_probability(!!(x), 0, 0.999)
 #define REG(off) g->io[(off) >> 1]
 /* Memory of the console through a pointer that is known to be aligned. The LX7
  * would load such a word from four bytes if it came from a byte pointer. */
@@ -64,7 +66,50 @@ uint8_t *gba_link(gba_t *, uint32_t, bool write);
 void gba_unlink(gba_t *);
 void gba_sync(gba_t *);
 void gba_execute(gba_t *);
-enum { GBA_WAIT = 4 }; /* jumps back before a loop is watched again */
+/* The flags of an addition and of a subtraction, for the loops of mix.c. */
+void gba_added(gba_cpu_t *, uint32_t, uint32_t);
+void gba_taken(gba_cpu_t *, uint32_t, uint32_t);
+/* Loops that mix.c knows, by the jump back that closes a round: a key of it, the words
+ * in front of its target, all words of the loop, what it does and a hash of the words.
+ * GBA_MORE names a file with more of them for the tests. */
+#ifdef GBA_MORE
+#include GBA_MORE
+#else
+#define GBA_MORE_LOOPS(X)
+#endif
+#define GBA_LOOPS(X)                                                                               \
+    X(0x7d29, 2, 27, VOICE_LR, 0x2b3a4d28, 0x9f848d35)                                             \
+    X(0x7d29, 2, 27, VOICE_R9, 0x2be7c87e, 0x6799e5e1)                                             \
+    X(0xdb1e, 0, 15, ECHO, 0x1e30405a, 0xefe3fafa)                                                 \
+    X(0x1912, 2, 15, PLAIN, 0x2d219b00, 0xa30c8a7f)                                                \
+    GBA_MORE_LOOPS(X)
+static inline unsigned gba_key(uint32_t op)
+{
+    return op * 0xccfe1ba1u >> 16;
+}
+/* Whether a jump may close such a loop, worked out before anything is looked up. The
+ * factor above was chosen so that the short jumps of other loops do not pass. */
+static inline bool gba_mixes(uint32_t op)
+{
+#define HIGH_BIT(key, before, words, what, one, two) | 1u << ((key) >> 11)
+#define NEXT_BIT(key, before, words, what, one, two) | 1u << ((key) >> 6 & 31)
+    unsigned key = gba_key(op);
+    uint32_t high = 0u GBA_LOOPS(HIGH_BIT), next = 0u GBA_LOOPS(NEXT_BIT);
+    return high >> (key >> 11) & next >> (key >> 6 & 31) & 1;
+#undef HIGH_BIT
+#undef NEXT_BIT
+}
+/* A loop within a loop begins two words later: they do not share a place. */
+#define GBA_ODD(ip) ((uintptr_t)(ip) >> 3 & 1)
+typedef struct {
+    int left;
+    const uint8_t *ip;
+} mixed_t;
+/* As many whole rounds of such a loop as there is time for, from the target of its
+ * jump. Clocks and place stay when there is none. */
+mixed_t gba_mix(gba_t *, uint32_t op, const uint8_t *ip, int left);
+/* Jumps back before a loop is watched again, and the clocks that a round may take. */
+enum { GBA_WAIT = 4, GBA_ROUND = 6000 };
 /* Ends the watch over a loop: something happened that a round does not repeat. */
 void gba_drop(gba_t *);
 /* Brings the processor of a loop that sleeps up to the clock. */
