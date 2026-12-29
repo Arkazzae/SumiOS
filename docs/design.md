@@ -24,6 +24,7 @@ Home shows the time and whatever is going on right now.
 | Several things are running | The card moves to x 128 and the next one shows 105 px further, at the right edge. Left and right switch |
 | A card has keys | The keys and its two lines take the place of the clock, which moves to the status bar |
 | Battery below 15%, an alarm | One notice, placed by the look |
+| Notifications nobody has seen | How many there are, in the place of the notice. On the other screens a small bell beside the battery, which goes once the list was open |
 
 **A live card** is a 96 × 96 picture, two lines of text, an optional progress bar and up to two hues for the background. Music, timers and weather warnings use it. Apps do not run while home is visible, so a card is only data that an app or a service leaves behind, and the system draws it. If it has an end time, the system counts down by itself and removes the card when the time is up.
 

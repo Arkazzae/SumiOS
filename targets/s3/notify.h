@@ -34,6 +34,7 @@ void s3_notify_gone(const char *id);
 enum { S3_NOTIFY_MS = 256 };
 enum { S3_NOTIFY_DRAW = 1, S3_NOTIFY_WAKE = 2 /* And light the screen. */ };
 unsigned s3_notify_step(desktop_t *d, unsigned alarms);
-/* Before a picture: takes the app's icon off the banner once the library has
- * changed, as its place in flash may have other bytes now. */
-void s3_notify_icon(desktop_t *d);
+/* Before a picture: takes a banner away that the lock has come over, and the
+ * app's icon off it once the library has changed, as its place in flash may
+ * have other bytes now. */
+void s3_notify_look(desktop_t *d);

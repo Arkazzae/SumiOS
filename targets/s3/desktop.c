@@ -880,7 +880,7 @@ void render(desktop_t *d, int offset)
 {
     prepare(d, offset);
 #ifdef S3_BOOT_APPS
-    s3_notify_icon(d);
+    s3_notify_look(d);
     if (d->now >= d->layout_until)
         d->layout_until = 0;
     else if (d->layout_until < d->next_draw)
