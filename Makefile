@@ -33,8 +33,8 @@ OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) \
            targets/s3/svc/rules.c $(BUILD)/stage/cities.o
 OPENSSL_ROOT ?= $(firstword $(wildcard /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@3))
-$(BUILD)/test_stage $(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include -L$(OPENSSL_ROOT)/lib) -lcrypto
-$(BUILD)/test_stage $(BUILD)/app_passwords: tools/vault/openssl.c
+$(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include -L$(OPENSSL_ROOT)/lib) -lcrypto
+$(BUILD)/app_passwords: tools/vault/openssl.c
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 PYTESTS := $(addprefix $(BUILD)/test_,app_rom app_names publish media xtensa_elf flash_layout ram_plan s3_flash apps_list shot portal_pack network app_memory release)

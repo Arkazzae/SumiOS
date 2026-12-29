@@ -29,6 +29,10 @@ bool stage_large(void);
 /* True when the app is called `id`. The services reserved for some apps ask. */
 bool stage_is(const char *id);
 
+/* True when it is Sushi on a system that lets it type and gives it random numbers. */
+bool stage_is_sushi(void);
+void stage_entropy(uint32_t seed);
+
 /* The app's one request: os_request in connect.c and os_http in http.c. The first two ask connect.c
  * whether it has one, and whether an unanswered one waits for the next fixture. */
 bool stage_link_busy(void);
