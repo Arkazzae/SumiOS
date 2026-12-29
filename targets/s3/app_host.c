@@ -42,6 +42,7 @@
 #endif
 #ifdef S3_LIBRARY
 #include "card/apps.h"
+#include "../../apps/torch/light.h"
 #include "account.h"
 #include "consent.h"
 #include "sideload.h"
@@ -68,7 +69,7 @@ static const os_app_t *active;
 static void *state; /* Its state: the page, or in the arena for a large app. */
 #ifdef S3_LIBRARY
 /* The gate's verdict on the open app's package, for os_http, Toolkit and
- * Sushi. Set only as an app is started, also for a large one that waits for
+ * Sushi and Torch. Set only as an app is started, also for a large one that waits for
  * its memory first, and false again after every refusal, cancelled wait and
  * close. It is safe to keep: Settings and the store never run beside an app
  * that is open or waits, and the Portal then refuses to change the apps, so
@@ -81,7 +82,7 @@ static const os_tilt_t *reading;
 static bool typing, tilted, keyed;
 #ifdef S3_BOOT_APPS
 static struct {
-    bool closing : 1, lost : 1, denied : 1;
+    bool closing : 1, lost : 1, denied : 1, torch : 1;
     uint8_t account : 2; /* An S3_APP_ACCOUNT. */
 } flags;
 #endif
@@ -206,6 +207,14 @@ bool s3_app_playing(void)
 bool s3_app_sushi(void)
 {
     return active && official && !strcmp(package->id, S3_SUSHI);
+}
+
+int s3_app_torch(void)
+{
+    if (!flags.torch)
+        return -1;
+    const torch_light_t *light = state;
+    return light->version == TORCH_PWM && light->level <= TORCH_MAX ? light->level : -1;
 }
 #endif
 
@@ -402,6 +411,16 @@ static void start(const os_app_t *app, void *memory, int64_t now)
 {
     hand_over(app, memory);
     app->open(state, now);
+#ifdef S3_LIBRARY
+    if (official && memory == page.bytes && app->memory >= sizeof(torch_light_t) &&
+        !strcmp(package->id, S3_TORCH)) {
+        torch_light_t *light = memory;
+        if (light->version == TORCH_V1) {
+            light->version = TORCH_PWM;
+            flags.torch = true;
+        }
+    }
+#endif
 }
 
 #ifdef S3_LIBRARY
@@ -585,6 +604,7 @@ void s3_app_close(void)
     active = NULL;
     typing = tilted = false;
 #ifdef S3_BOOT_APPS
+    flags.torch = false;
     flags.denied = false;
     flags.account = S3_APP_ACCOUNT_FINE;
 #endif

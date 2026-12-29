@@ -664,6 +664,7 @@ static const preview_t previews[] = {
     {"sushi", TEXT_SHELF_SUSHI, UI_STORE_SUNSET},
     {"synth", TEXT_SHELF_SYNTH, UI_STORE_ORBIT},
     {"terminal", TEXT_SHELF_TERMINAL, UI_STORE_ORBIT},
+    {"torch", TEXT_SHELF_TORCH, UI_STORE_SUNSET},
     {"tuner", TEXT_SHELF_TUNER, UI_STORE_SUNSET},
     {"video", TEXT_SHELF_VIDEO, UI_STORE_ORBIT},
     {"vpn", TEXT_SHELF_VPN, UI_STORE_LAGOON},
