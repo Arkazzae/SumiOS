@@ -198,7 +198,7 @@ int s3_key_typing(bool typing)
         SELECT_QR,
         S3_KEY_ENTER, 'S', 'U', 'M', 'I', 'O', 'S', S3_KEY_ENTER, GO_HOME,
         SELECT_VIEW + COUNTDOWN, S3_KEY_ENTER, '1', '3', '0', S3_KEY_ENTER, GO_HOME,
-        SELECT_VIEW + SYSTEM, S3_KEY_ENTER, 'S', S3_KEY_RIGHT,
+        SELECT_VIEW + SYSTEM, S3_KEY_ENTER, 'S', S3_KEY_LEFT, S3_KEY_LEFT, /* Polish. */
         S3_KEY_DOWN, S3_KEY_RIGHT, S3_KEY_DOWN, S3_KEY_RIGHT, S3_KEY_DOWN, S3_KEY_RIGHT,
         S3_KEY_ESC,
 #ifdef S3_BOOT_APPS

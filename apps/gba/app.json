@@ -1,7 +1,7 @@
 {
   "id": "gba",
   "name": "GBA",
-  "names": {"pl": "GBA", "ru": "GBA"},
+  "names": {"pl": "GBA", "ru": "GBA", "es": "GBA", "fr": "GBA"},
   "version": "0.1.0",
   "summary": "Sun Run and GBA games in /gba. No audio.",
   "icon": "icon.svg",

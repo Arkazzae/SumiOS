@@ -428,7 +428,8 @@ bool exercise(desktop_t *d, unsigned step)
         s3_wall_forget();
         return select_view(d, START);
     case 69:
-        return dirty_page() && dispatch(d, 'h') && d->shell && dispatch(d, S3_KEY_DOWN);
+        return dirty_page() && dispatch(d, 'h') && d->shell && dispatch(d, S3_KEY_DOWN) &&
+               dispatch(d, S3_KEY_DOWN) && dispatch(d, S3_KEY_DOWN);
     case 70:
         return dispatch(d, S3_KEY_ENTER) && !strcmp(s3_preferences()->language, "pl");
     case 71:
@@ -484,7 +485,7 @@ bool exercise(desktop_t *d, unsigned step)
         return d->shell && !s3_home_idle(d);
     case 84:
         if (!dispatch(d, GO_HOME) || d->shell ||
-            !s3_adjust(PREF_LANGUAGE, -1) || !s3_adjust(PREF_LIGHT, -1))
+            !s3_adjust(PREF_LANGUAGE, 1) || !s3_adjust(PREF_LANGUAGE, 1) || !s3_adjust(PREF_LIGHT, -1))
             return false;
         s3_home_start(d, false);
         return !d->shell && select_view(d, START);

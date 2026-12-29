@@ -62,7 +62,7 @@ static void civil(void)
     const int64_t cycle = INT64_C(146097) * 1440;
     CHECK_EQ(os_zone_offset((int64_t)INT32_MAX * 60), os_zone_offset((INT32_MAX - cycle) * 60));
     CHECK_EQ(os_zone_offset((int64_t)INT32_MIN * 60), os_zone_offset((INT32_MIN + cycle) * 60));
-    CHECK(s3_adjust(PREF_LANGUAGE, 1));
+    CHECK(s3_adjust(PREF_LANGUAGE, -1) && s3_adjust(PREF_LANGUAGE, -1)); /* Polish. */
     CHECK(!strcmp(os_city_name(0), "Warszawa"));
     for (int32_t day = city_days(2026, 1, 1); day < city_days(2100, 1, 1); ++day) {
         date_t date = date_of(day);
