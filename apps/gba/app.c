@@ -307,9 +307,12 @@ static void menu(app_t *a, gfx_surface_t *s)
 {
     clear(s, 0);
     bool failed = a->screen == SAVE_FAILED;
-    if (failed)
-        C(120, 32, a->error ? a->error : T(SAVE_FAILED), RowB, WHITE);
-    else {
+    if (failed) {
+        /* When a game has stopped, say why above the save that failed after it. */
+        if (a->error)
+            C(120, 19, a->error, SmallB, ACCENT);
+        C(120, a->error ? 39 : 32, T(SAVE_FAILED), RowB, WHITE);
+    } else {
         title(s, a->name, 12, 21, 148, WHITE);
         R(228, 20, T(PAUSED), CaptionB, ACCENT);
     }
