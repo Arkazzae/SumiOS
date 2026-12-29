@@ -53,7 +53,7 @@ TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_recorder $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
-TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts
+TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts $(BUILD)/test_s3_sideload
 TESTS   += $(BUILD)/test_s3_accounts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
@@ -1413,6 +1413,18 @@ $(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c targets/s3/consent.c targe
 	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
 	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -I$(TEXT)/targets/s3 -o $@ $< \
 	    $(filter-out $< %/consent.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) \
+	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+# The question before an app from outside starts, and its list in Settings,
+# over the app host, the owner's list and the store.
+$(BUILD)/test_s3_sideload: targets/s3/tests/test_sideload.c targets/s3/sideload.c targets/s3/sideload.h targets/s3/app_host.c \
+                           targets/s3/card/permit.c $(wildcard targets/s3/*.h targets/s3/card/*.h targets/s3/net/*.h targets/s3/svc/*.h) \
+                           $(S3_FILES) targets/s3/tests/nor.c targets/s3/tests/nor.h targets/s3/tests/arena_model.h \
+                           targets/s3/tests/files_disk.h sdk/large.h tests/screen.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
+	    -Icomponents/portal/src -Isdk -I$(TEXT)/targets/s3 -o $@ $< \
+	    $(filter-out $< %/sideload.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 # The form for an app's account on the device, against the Portal's own calls:

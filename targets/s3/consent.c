@@ -59,7 +59,7 @@ enum { LISTED = S3_LIBRARY_PAGES, SHOWN = 4 };
 typedef struct {
     page_t page;
     uint8_t count, selected, top;
-    bool allowed[LISTED];
+    bool allowed[LISTED], official[LISTED];
     const os_package_t *package[LISTED];
     gfx_scene_t scene;
     _Alignas(16) uint8_t white[GFX_W * GFX_ROWS / 2];
@@ -192,7 +192,9 @@ static const char *app_name(const os_package_t *package)
     return catalog_name(package, s3_preferences()->language);
 }
 
-/* What starts is official, so other packages are left out, as in the Portal. */
+/* What may start is official or allowed by the owner. Other packages are left
+ * out, as in the Portal. The gate is asked first, so that an official one is
+ * read once. */
 bool s3_consent_list(desktop_t *d)
 {
     list_t *l = blocks_lent() ? NULL : list();
@@ -203,16 +205,21 @@ bool s3_consent_list(desktop_t *d)
     for (unsigned at = 0; l->count < LISTED && (p = s3_apps_next(&at));) {
         const char *section;
         size_t size = declared(p, &section);
-        if (!size || !s3_apps_genuine(p))
+        if (!size)
             continue;
-        fill(&l->page, LIST, p, section, size, true, d->now);
+        bool official = s3_apps_genuine(p);
+        if (!official && !s3_apps_may(p))
+            continue;
+        fill(&l->page, LIST, p, section, size, official, d->now);
         unsigned i = l->count++;
         for (; i && strcmp(app_name(l->package[i - 1]), app_name(p)) > 0; --i) {
             l->package[i] = l->package[i - 1];
             l->allowed[i] = l->allowed[i - 1];
+            l->official[i] = l->official[i - 1];
         }
         l->package[i] = p;
         l->allowed[i] = l->page.state == AGREED;
+        l->official[i] = official;
     }
     l->page.shows = LIST;
     d->view = ASKING;
@@ -399,7 +406,7 @@ static bool list_key(desktop_t *d, list_t *l, const os_key_t *event)
     }
     const char *section;
     size_t size = declared(l->package[l->selected], &section);
-    fill(&l->page, ONE, l->package[l->selected], section, size, true, d->now);
+    fill(&l->page, ONE, l->package[l->selected], section, size, l->official[l->selected], d->now);
     return true;
 }
 

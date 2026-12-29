@@ -21,9 +21,10 @@ typedef struct {
     char digest[RULES_DIGEST + 1];
 } account_t;
 
-/* An app with an account and a package from an official source. Only an
- * official id names one app, and the files are named by it. The hash is
- * last, because it reads the whole package. */
+/* An app with an account that may start: official, or from outside and
+ * allowed by the owner. The files are named by its id. Only an official one
+ * may have its word without a file. The hash is last, because it reads the
+ * whole package. */
 static bool has_account(const os_package_t *p, account_t *a)
 {
     size_t room;
@@ -35,7 +36,7 @@ static bool has_account(const os_package_t *p, account_t *a)
             return false;
     }
     bool official = s3_apps_genuine(p);
-    if (!official)
+    if (!official && !s3_apps_may(p))
         return false;
     if (a->section) {
         access_digest(a->section, a->size, a->digest);

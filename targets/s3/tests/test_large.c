@@ -114,6 +114,23 @@ bool s3_consent_due(const os_app_t *app, const os_package_t *p, bool *verdict, i
     return ask;
 }
 
+s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app, const os_package_t **p)
+{
+    return s3_apps_open(k, work, app, p);
+}
+
+bool s3_sideload_asks(int64_t now)
+{
+    (void)now;
+    return false;
+}
+
+void s3_apps_digest(const os_package_t *p, uint8_t sha256[32])
+{
+    (void)p, (void)sha256;
+    abort();
+}
+
 const char *catalog_name(const os_package_t *p, const char *language)
 {
     CHECK(!strcmp(language, "en"));

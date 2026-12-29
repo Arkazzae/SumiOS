@@ -110,7 +110,7 @@ drivers="runtime.c clock.c scheduler.c idle.S bus.c panel.c $awake -I$board -I..
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
                 card/apps.c card/permit.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
-                ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c"
+                ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c sideload.c"
 # A detached checkout, including a release tag, always defaults to the
 # public Store. Allow building either channel explicitly from a source archive.
 if [ -z "${S3_STORE_CHANNEL:-}" ]; then
@@ -390,6 +390,7 @@ services_objects() (
     "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
     "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
     "$cc" $flags -c home.c -o "$dir/obj/home.o"
+    "$cc" $flags -c sideload.c -o "$dir/obj/sideload.o"
     "$cc" $flags -c net/networks.c -o "$dir/obj/networks.o" # It has Wi-Fi to ask.
     # The fault handler silences the radio first, which only these flags tell it.
     guard=
@@ -452,7 +453,7 @@ services_objects() (
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
-    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-networks\.c\.o$' -e '-offline\.c\.o$' ${guard:+-e "$guard"} \
+    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-sideload\.c\.o$' -e '-networks\.c\.o$' -e '-offline\.c\.o$' ${guard:+-e "$guard"} \
         "$shared/objects" > "$dir/objects"
     for file in $ble_again; do
         "$cc" $flags -c "$file" -o "$dir/obj/0-${file##*/}.o"

@@ -44,6 +44,7 @@
 #include "card/apps.h"
 #include "account.h"
 #include "consent.h"
+#include "sideload.h"
 #include "system/catalog.h"
 #else
 extern const os_app_t app_qr;
@@ -72,8 +73,8 @@ static void *state; /* Its state: the page, or in the arena for a large app. */
  * keep: Settings and the store never run beside an app that is open or
  * waits, and the Portal then refuses to change the apps, so nothing replaces
  * its package meanwhile. What the owner took back is not in it: os_http
- * reads that list each time. When apps from other sources may start, they
- * come here with false. */
+ * reads that list each time. An app from outside that the owner allowed to
+ * start comes here with false. */
 static bool official;
 #endif
 static const os_tilt_t *reading;
@@ -402,7 +403,7 @@ static bool portal_has_it(const os_app_t *app)
 #endif
 }
 
-int s3_app_open(int k, int64_t now)
+static int open_from(bool flash, int k, const uint8_t *only, int64_t now)
 {
     if (blocks_lent())
         return S3_APPS_NO_CARD; /* The computer has it, and the drive's screen stays. */
@@ -414,9 +415,17 @@ int s3_app_open(int k, int64_t now)
     /* The library works in the page before the app gets it. */
     const os_app_t *app;
     const os_package_t *p;
-    s3_apps_open_t why = s3_apps_open(k, page.bytes, &app, &p);
+    s3_apps_open_t why = flash ? s3_apps_open_flash(k, page.bytes, &app, &p) : s3_apps_open(k, page.bytes, &app, &p);
+    if (why == S3_APPS_ASKS)
+        return s3_sideload_asks(now) ? S3_APP_ALLOWS : S3_APPS_GONE;
     if (why != S3_APPS_READY)
         return why;
+    if (only) {
+        uint8_t sha[32];
+        s3_apps_digest(p, sha);
+        if (memcmp(sha, only, sizeof sha))
+            return S3_APPS_FULL;
+    }
     if (!usable(app))
         return S3_APPS_GONE;
     if (portal_has_it(app))
@@ -425,6 +434,21 @@ int s3_app_open(int k, int64_t now)
     if (s3_consent_due(app, p, &genuine, now))
         return S3_APP_ASKS;
     return s3_app_run(app, p, genuine, now);
+}
+
+int s3_app_open(int k, int64_t now)
+{
+    return open_from(false, k, NULL, now);
+}
+
+int s3_app_open_flash(int k, int64_t now)
+{
+    return open_from(true, k, NULL, now);
+}
+
+int s3_app_open_only(int k, const uint8_t sha256[32], int64_t now)
+{
+    return open_from(false, k, sha256, now);
 }
 
 int s3_app_run(const os_app_t *app, const os_package_t *p, bool genuine, int64_t now)

@@ -24,7 +24,7 @@ enum { PACKS = 9 };
 static struct pack {
     _Alignas(16) os_package_t package;
     char section[RULES_SECTION + 8];
-    bool there, genuine;
+    bool there, genuine, permitted;
 } packs[PACKS];
 static desktop_t d;
 static unsigned left, starts, stops, app_keys;
@@ -91,6 +91,14 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **out, const os
     return S3_APPS_READY;
 }
 
+s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **out, const os_package_t **package)
+{
+    return s3_apps_open(k, work, out, package);
+}
+
+bool s3_sideload_asks(int64_t now) { (void)now; abort(); }
+void s3_apps_digest(const os_package_t *p, uint8_t sha256[32]) { (void)p, (void)sha256; abort(); }
+
 const os_package_t *s3_apps_next(unsigned *at)
 {
     while (*at < PACKS)
@@ -105,6 +113,11 @@ static const struct pack *of(const os_package_t *package)
 }
 
 bool s3_apps_genuine(const os_package_t *package) { return of(package)->genuine; }
+bool s3_apps_may(const os_package_t *package)
+{
+    CHECK(!of(package)->genuine); /* Read twice for nothing. */
+    return of(package)->genuine || of(package)->permitted;
+}
 
 const char *s3_apps_network(const os_package_t *package, size_t *size)
 {
@@ -1183,6 +1196,40 @@ static void from_settings(void)
     s3_app_close();
 }
 
+/* An app from outside that the owner allowed has its account like any other,
+ * and one that is not allowed has none. */
+static void outsiders(void)
+{
+    fresh();
+    pack(0, "tetris", ACCOUNT, sizeof ACCOUNT)->genuine = false;
+    pack(1, "stranger", ACCOUNT, sizeof ACCOUNT)->genuine = false;
+    pack(2, "prices", ACCOUNT, sizeof ACCOUNT);
+    pack(3, "chess", "hapi.example.com\0", sizeof "hapi.example.com\0")->genuine = false;
+    packs[0].permitted = packs[3].permitted = true;
+    CHECK(s3_account_list(&d) && state()->apps == 2);
+    CHECK(state()->listed[0] == &packs[2].package && state()->listed[1] == &packs[0].package);
+    /* From its row, */
+    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && state()->shows == EDIT);
+    fill_in("nas.example.org");
+    fill_in("t0psecret");
+    times(S3_KEY_DOWN, 2);
+    CHECK(press(S3_KEY_ENTER) && state()->shows == LIST && state()->has[1] && press(S3_KEY_ESC));
+    CHECK(file_is("tetris.net", "server=nas.example.org\ntoken*=t0psecret\nlogs=0\n"));
+    const char *shows = portal("tetris\naccess");
+    CHECK(shows && strstr(shows, "\"state\":\"new\""));
+    CHECK(!portal("stranger\naccess"));
+    /* from the app itself, */
+    unsigned before = starts;
+    CHECK(!s3_app_open(0, d.now));
+    d.view = APPS;
+    CHECK(held('a', OS_FN) && d.view == FILLING && state()->field[1].kept && press(S3_KEY_ESC) && d.view == APPS);
+    CHECK_EQ(starts, before + 2);
+    /* but not once its permit is gone. */
+    packs[0].permitted = false;
+    CHECK(held('a', OS_FN) && d.view == HOME && !*s3_app_id());
+    CHECK(s3_account_list(&d) && state()->apps == 1 && press(S3_KEY_ESC) && !portal("tetris\naccess"));
+}
+
 /* After the page that lets an app connect. */
 static void after_consent(void)
 {
@@ -1255,6 +1302,7 @@ int main(void)
         sections();
         apart();
         from_settings();
+        outsiders();
         after_consent();
         fresh();
         CHECK(s3_adjust(PREF_LANGUAGE, 1));

@@ -13,9 +13,18 @@
 /* What System's microSD screen looks for. Apps open from the launcher. */
 enum { S3_CARD_NATIVE, S3_CARD_RELEASE, S3_CARD_ITEMS };
 /* Opens app `k` of the library, see s3_apps_open, or the linked one.
- * Gives an s3_apps_open_t, 0 when it is open, or S3_APP_ASKS (consent.h).
+ * Gives an s3_apps_open_t, 0 when it is open, or a page that comes first:
+ * S3_APP_ALLOWS (sideload.h), then S3_APP_ASKS (consent.h).
  * After S3_APPS_WAIT ask s3_app_opening once a turn. */
 int s3_app_open(int k, int64_t now);
+#ifdef S3_BOOT_APPS
+/* The same for the version in flash, without a look at the card. */
+int s3_app_open_flash(int k, int64_t now);
+/* The same as s3_app_open for these bytes alone, which the owner has just
+ * allowed. With no room for them in flash the library opens the version
+ * before, and here that is S3_APPS_FULL. */
+int s3_app_open_only(int k, const uint8_t sha256[32], int64_t now);
+#endif
 /* Closes the open app, or gives up on the one that waits. */
 void s3_app_close(void);
 #ifdef S3_BOOT_APPS

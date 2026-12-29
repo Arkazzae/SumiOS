@@ -56,6 +56,7 @@ static const struct {
     {TEXT_WIFI, MAIN, CHOSEN},
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
     {TEXT_INTERNET, MAIN, NONE}, /* A result too, without the word for a setting. */
+    {TEXT_ACCOUNTS, MAIN, NONE},
     {TEXT_BRIGHTNESS, FOUND, PERCENT},
     {TEXT_VOLUME, FOUND, PERCENT},
     {TEXT_SCREEN_OFF, ROW, CHOSEN},
@@ -251,6 +252,7 @@ static const struct {
     {TEXT_MOTION_STARTING, ROW, NONE},
     {TEXT_LAST_ERROR, ROW, CHOSEN},
     {TEXT_LAST_ERROR, TITLE, NONE},
+    {TEXT_OUTSIDE, ROW, NONE},
     {TEXT_NO_ERROR, VALUE, NONE},
     {TEXT_ERROR_NOTE, LINE, NONE},
     /* The store. Lines with numbers and buttons are checked in test_store. */
@@ -769,7 +771,7 @@ static void test_fit(void)
     for (size_t i = 0; i < sizeof places / sizeof *places; i++)
         placed[places[i].id] = true;
     /* The cities, as rows of the list of time zones with the time at the right. */
-    for (int id = TEXT_CITY_WARSAW; id < TEXT_COUNT; id++)
+    for (int id = TEXT_CITY_WARSAW; id <= TEXT_CITY_SAMOA; id++)
         placed[id] = true;
     for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++)
         placed[id] = true;
@@ -786,7 +788,7 @@ static void test_fit(void)
         for (size_t i = 0; i < sizeof places / sizeof *places; i++)
             fit(language, (int)i);
         int time = width(UI_FONT_VALUE, "23:59");
-        for (int id = TEXT_CITY_WARSAW; id < TEXT_COUNT; id++) {
+        for (int id = TEXT_CITY_WARSAW; id <= TEXT_CITY_SAMOA; id++) {
             fits(language, text_in(language, (text_t)id), UI_FONT_ROW, 195 - time);
             fits(language, text_in(language, (text_t)id), UI_FONT_ROW_FOCUS, 199 - time);
         }

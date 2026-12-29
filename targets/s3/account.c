@@ -402,6 +402,13 @@ static bool has_account(const os_package_t *p, const char **section)
     return *section && rules_section(*section, room) && **section == 'f';
 }
 
+/* Whether it may start: official, or from outside and allowed. The gate is
+ * asked first, so that an official one is read once. */
+static bool may_start(const os_package_t *p)
+{
+    return s3_apps_genuine(p) || s3_apps_may(p);
+}
+
 static bool begin(account_t *a, const os_package_t *package, const char *section)
 {
     a->package = package;
@@ -430,7 +437,7 @@ static void list_apps(account_t *a)
     const os_package_t *p;
     for (unsigned at = 0; a->apps < LISTED && (p = s3_apps_next(&at));) {
         const char *section;
-        if (!has_account(p, &section) || !s3_apps_genuine(p))
+        if (!has_account(p, &section) || !may_start(p))
             continue;
         const char *language = s3_preferences()->language, *name = catalog_name(p, language);
         unsigned i = a->apps++;
@@ -501,7 +508,7 @@ static bool replace_app(desktop_t *d, int why)
     s3_reselect(d);
     const os_package_t *p;
     for (unsigned at = 0; (p = s3_apps_next(&at));)
-        if (!strcmp(p->id, id) && s3_apps_genuine(p)) {
+        if (!strcmp(p->id, id) && may_start(p)) {
             open_for(d, p, why);
             return true;
         }

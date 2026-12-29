@@ -494,5 +494,6 @@
   "city_noumea": "Numea",
   "city_kiritimati": "Kiritimati",
   "city_samoa": "Samoa",
-  "accounts": "Konta aplikacji"
+  "accounts": "Konta aplikacji",
+  "outside": "Aplikacje spoza SumiOS"
 }

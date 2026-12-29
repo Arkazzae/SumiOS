@@ -12,6 +12,7 @@
 #include "card/apps.h"
 #include "account.h"
 #include "consent.h"
+#include "sideload.h"
 #endif
 #ifdef S3_BOOT_APPS
 #include "badge.h"
@@ -682,6 +683,10 @@ static void view(const desktop_t *d)
         s3_consent_draw(&screen);
         return;
     }
+    if (d->view == ALLOWING) {
+        s3_sideload_draw(&screen);
+        return;
+    }
     if (d->view == OPENING) {
         gfx_clear(&screen, 0);
         label(120, 56, prepared.name, BODY, GFX_CENTER, WHITE);
@@ -859,6 +864,8 @@ static void prepare(desktop_t *d, int offset)
 #ifdef S3_LIBRARY
     if (d->view == ASKING && s3_consent_render(d))
         return;
+    if (d->view == ALLOWING && s3_sideload_render(d))
+        return;
     if (d->view == FILLING) {
         s3_account_render(d);
         return;
@@ -1008,8 +1015,8 @@ bool s3_launched(desktop_t *d, int answer)
         return true;
     }
     s3_reselect(d); /* Trying may have changed the list. */
-    if (answer == S3_APP_ASKS) {
-        d->view = ASKING;
+    if (answer == S3_APP_ASKS || answer == S3_APP_ALLOWS) {
+        d->view = answer == S3_APP_ASKS ? ASKING : ALLOWING;
         return true;
     }
     d->view = HOME;
@@ -1121,6 +1128,8 @@ static bool take(desktop_t *d, const os_key_t *event)
         return s3_consent_key(d, event);
     if (d->view == FILLING)
         return s3_account_key(d, event);
+    if (d->view == ALLOWING)
+        return s3_sideload_key(d, event);
     if (running(d->view) && d->held) {
         if (event->kind != OS_PRESS)
             return false;

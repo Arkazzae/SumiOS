@@ -28,7 +28,7 @@ enum { PACKS = 6 };
 static struct pack {
     _Alignas(16) os_package_t package;
     char section[RULES_SECTION + 8];
-    bool there, genuine;
+    bool there, genuine, permitted;
 } packs[PACKS];
 static unsigned gates;    /* How often the gate read a package. */
 static int refuse;        /* What s3_apps_open gives, 0 for the app. */
@@ -71,6 +71,14 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **out, const os
     return S3_APPS_READY;
 }
 
+s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **out, const os_package_t **package)
+{
+    return s3_apps_open(k, work, out, package);
+}
+
+bool s3_sideload_asks(int64_t now) { (void)now; abort(); }
+void s3_apps_digest(const os_package_t *p, uint8_t sha256[32]) { (void)p, (void)sha256; abort(); }
+
 const os_package_t *s3_apps_next(unsigned *at)
 {
     while (*at < PACKS)
@@ -83,6 +91,16 @@ bool s3_apps_genuine(const os_package_t *package)
 {
     ++gates;
     return ((const struct pack *)(const void *)package)->genuine;
+}
+
+/* From outside and allowed by the owner. An official one is not asked about
+ * again, as the answer reads the whole package. */
+bool s3_apps_may(const os_package_t *package)
+{
+    const struct pack *p = (const struct pack *)(const void *)package;
+    ++gates;
+    CHECK(!p->genuine);
+    return p->genuine || p->permitted;
 }
 
 const char *s3_apps_network(const os_package_t *package, size_t *size)
@@ -325,7 +343,7 @@ static bool everyone(int i, bool may, const char *says)
     CHECK_EQ(request(), may ? OS_PENDING : OS_DENIED);
     s3_app_close();
     CHECK(!verdict());
-    if (packs[i].genuine) {
+    if (packs[i].genuine || packs[i].permitted) {
         CHECK_EQ(listed(id), may);
         CHECK_EQ(on_device(i), may);
         const char *is = state(id);
@@ -908,6 +926,51 @@ static void kept(void)
     refuse = 0;
 }
 
+/* An app from outside that the owner allowed to start. It is in every list
+ * and asks for its servers, also fixed ones, as it is no official app. */
+static void outside(void)
+{
+    fresh();
+    PACK(0, "tetris", FIXED)->genuine = false;
+    PACK(1, "stranger", FIXED)->genuine = false;
+    PACK(2, "prices", FIXED);
+    packs[0].permitted = true;
+    CHECK(everyone(0, false, "new"));
+    CHECK(everyone(1, false, "-"));
+    CHECK(everyone(2, true, "official"));
+    /* The word is a file on the card, not a row of the store. */
+    CHECK(portal_agrees(0) && everyone(0, true, "agreed"));
+    CHECK(access_load("tetris", work, sizeof work) > 0);
+    CHECK(!s3_app_open(0, d.now) && !verdict() && asked == OS_PENDING);
+    s3_app_close();
+    CHECK(portal_does("tetris", "withdraw") && everyone(0, false, "new"));
+    CHECK(!portal_does("stranger", "withdraw") && !portal_agrees(1));
+
+    /* The same from the page before it, */
+    CHECK_EQ(s3_app_open(0, d.now), S3_APP_ASKS);
+    CHECK(list()->page.state == FIRST && !list()->page.official);
+    d.view = ASKING;
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && !verdict() && asked == OS_PENDING);
+    s3_app_close();
+    /* and from the list, which shows it as an ordinary one. */
+    CHECK(s3_consent_list(&d) && list()->count == 2 && !strcmp(list()->package[1]->id, "tetris"));
+    CHECK(!list()->official[1] && list()->official[0] && list()->allowed[1]);
+    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && list()->page.shows == ONE);
+    CHECK(!list()->page.official && list()->page.word == ACCESS_ORDINARY && list()->page.state == AGREED);
+    draw_page();
+    CHECK(press(S3_KEY_ENTER) && list()->page.state == FIRST && press(GO_HOME) && everyone(0, false, "new"));
+    /* Without a card it has no word, and an official one needs none. */
+    CHECK(agree_file(0));
+    s3_files_release();
+    model.disconnected = true;
+    CHECK(s3_app_open(0, d.now) == S3_APP_ASKS && list()->page.state == NO_CARD);
+    CHECK(s3_consent_list(&d) && !list()->allowed[1] && list()->allowed[0] && press(GO_HOME));
+    model.disconnected = false;
+    /* The switch goes off, or the build off the list. */
+    packs[0].permitted = false;
+    CHECK(listed("tetris") == -1 && on_device(0) == -1 && !strcmp(state("tetris"), "-"));
+}
+
 /* Toolkit has no network section, and its service still needs the verdict.
  * The id alone gives none: a package of another source, or one put on the
  * card by hand, may have it. */
@@ -1039,6 +1102,7 @@ int main(void)
     device();
     pictures();
     kept();
+    outside();
     toolkit();
     large();
     TEST_END();

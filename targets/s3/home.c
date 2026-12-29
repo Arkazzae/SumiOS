@@ -5,6 +5,7 @@
 #include "app.h"
 #include "account.h"
 #include "consent.h"
+#include "sideload.h"
 #include "card/files.h"
 #include "civil.h"
 #include "played.h"
@@ -175,6 +176,7 @@ void s3_home_start(desktop_t *d, bool requested)
     s3_home_list(false);
     links.internet = s3_consent_listed();
     links.accounts = s3_account_listed();
+    links.outside = s3_sideload_listed();
 #ifdef S3_CARD
     links.drive.available = links.card_update = links.usb_portal = true;
     config.play = s3_play;
@@ -331,7 +333,7 @@ void s3_home_refuse(const desktop_t *d)
         [S3_APPS_NO_CARD] = TEXT_CARD_APP_CARD, [S3_APPS_GONE] = TEXT_CARD_MISSING,
         [S3_APPS_FULL] = TEXT_FULL, [S3_APPS_TOO_NEW] = TEXT_CARD_APP_NEWER,
         [S3_APPS_TOO_OLD] = TEXT_CARD_APP_OLDER, [S3_APPS_FOREIGN] = TEXT_CARD_APP_FOREIGN,
-        [S3_APPS_OFF] = TEXT_CARD_APP_FOREIGN, [S3_APPS_RESERVED] = TEXT_CARD_APP_FOREIGN,
+        [S3_APPS_OFF] = TEXT_CARD_OUT_OFF, [S3_APPS_RESERVED] = TEXT_CARD_OUT_RESERVED,
         [S3_APPS_BUSY] = TEXT_CARD_APP_BUSY, [S3_APPS_PORTAL] = TEXT_CARD_NET_FIRST,
     };
     _Static_assert(sizeof reasons / sizeof *reasons == S3_APPS_WAIT, "waiting is no reason");
@@ -450,8 +452,8 @@ void s3_home_leave(void)
         shell_go_home(&shell);
 }
 
-/* What each app may contact, or its account. The view borrows the page of
- * the shell's frame, and the shell stays on its row. */
+/* What each app may contact, its account, or the apps from outside. The view
+ * borrows the page of the shell's frame, and the shell stays on its row. */
 static void s3_home_view(desktop_t *d, bool (*list)(desktop_t *))
 {
 #ifdef S3_CARD
@@ -683,6 +685,8 @@ static void s3_home_asked(desktop_t *d)
             s3_home_view(d, s3_consent_list);
         else if (request.ask == LINK_ACCOUNTS)
             s3_home_view(d, s3_account_list);
+        else if (request.ask == LINK_OUTSIDE)
+            s3_home_view(d, s3_sideload_list);
 #ifdef S3_CARD
         else if (request.ask == LINK_DRIVE && request.on && s3_portal_on())
             shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(TEXT_CARD_NET_FIRST),
