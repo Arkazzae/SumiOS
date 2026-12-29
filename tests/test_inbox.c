@@ -414,6 +414,38 @@ static void removed_app(void)
     CHECK_EQ(in.muted_n, 0);
 }
 
+/* `n` entries with texts of these lengths, all in their places. */
+static int crafted(int n, uint8_t app, uint8_t title, uint8_t line, uint32_t at)
+{
+    fresh();
+    uint8_t *to = kept[0].bytes;
+    *to++ = 1;
+    for (int i = 0; i < n; i++) {
+        const uint8_t head[] = {(uint8_t)at, (uint8_t)(at >> 8), (uint8_t)(at >> 16), (uint8_t)(at >> 24),
+                                0, 0, app, title, line};
+        memcpy(to, head, sizeof head);
+        memset(to + sizeof head, 'w', (size_t)app + title + line);
+        to += sizeof head + app + title + line;
+    }
+    kept[0].size = (size_t)(to - kept[0].bytes);
+    restart();
+    return waiting();
+}
+
+/* Records in which only one thing is wrong. */
+static void one_wrong(void)
+{
+    CHECK_EQ(crafted(8, 15, 47, 47, NOON), 8);
+    CHECK_EQ(crafted(8, 0, 1, 0, 1), 8);
+    CHECK_EQ(crafted(9, 0, 1, 0, NOON), 0);
+    CHECK_EQ(crafted(1, 16, 1, 0, NOON), 0);
+    CHECK_EQ(crafted(1, 3, 0, 1, NOON), 0);
+    CHECK_EQ(crafted(1, 3, 48, 1, NOON), 0);
+    CHECK_EQ(crafted(1, 3, 1, 48, NOON), 0);
+    CHECK_EQ(crafted(2, 3, 1, 1, 0), 0);
+    CHECK_EQ(in.next, 0);
+}
+
 static void records(void)
 {
     char title[60];
@@ -583,6 +615,7 @@ int main(void)
     removed_app();
     full_store();
     records();
+    one_wrong();
     any_order();
     TEST_END();
 }

@@ -67,6 +67,7 @@ const os_card_t *stage_home_card(void);        /* NULL when there is none. */
  * first, then the ones that came, newest first. NULL after the last. `at` is always the time in UTC,
  * and `*waits` (or NULL) tells the two apart. Good until the next call. */
 const os_notice_t *stage_notice(int i, bool *waits);
+unsigned stage_notice_writes(void); /* How often what waits was written, to flash on a device. */
 void stage_mute(bool mute); /* As when the owner has muted the app. */
 unsigned stage_tone(void);  /* The last tone in Hz, 0 for none. Asking clears it. */
 unsigned stage_drawn(void); /* How often it has drawn since it opened. */

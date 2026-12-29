@@ -618,8 +618,11 @@ static void reminders(void)
     end_file("/calendar/calendar.ics");
     reopen("pl");
     CHECK(waits("Dentysta, Początek o 15:00, 17 13:50; Lot, Początek o 0:05, 21 22:55"));
-    /* Nothing is posted twice, and a title that changed takes the place. */
+    /* Nothing is posted twice, which would wear the flash, and a title that changed takes the place. */
+    unsigned writes = stage_notice_writes();
+    CHECK(writes > 0);
     reopen("pl");
+    CHECK_EQ(stage_notice_writes(), writes);
     CHECK_EQ(waiting(), 2);
     begin_file();
     event(17, "15:00", 90, "Ortodonta", "red");

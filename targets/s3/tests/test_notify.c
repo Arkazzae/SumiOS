@@ -325,6 +325,13 @@ static void battery(void)
     CHECK(banner("Battery is almost empty", "Connect the charger now"));
     CHECK_EQ(in->come_n, 1);
     fresh();
+    s3_notify_battery(15);
+    step(0);
+    s3_notify_battery(5); /* The worse one takes the place of the other. */
+    step(0);
+    CHECK_EQ(in->come_n, 1);
+    CHECK_EQ(in->come[0].tag, S3_NOTIFY_EMPTY);
+    fresh();
     s3_notify(S3_NOTIFY_STOPPED, "Tea");
     CHECK_EQ(step(0), S3_NOTIFY_DRAW);
     CHECK_EQ(d.banner.until, 0);
@@ -359,6 +366,13 @@ static void alarms(void)
     step(0);
     CHECK_EQ(s3_notify_unread(), 0);
     CHECK_EQ(in->come_n, 1);
+    /* One that is due at the same moment makes no tone into the ringing. */
+    fresh();
+    card("tea", 5);
+    CHECK(post("plain", 0, "x", 5));
+    step(5);
+    CHECK_EQ(tones, 0);
+    CHECK_EQ(s3_notify_unread(), 2);
     /* Over an app, a game and with do not disturb it has a banner, last of all. */
     for (int i = 0; i < 3; ++i) {
         fresh();
