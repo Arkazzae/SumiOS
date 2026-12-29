@@ -1243,9 +1243,33 @@
         "pl": "Wikipedia",
         "ru": "Википедия"
       },
-      "summary": "Search and read Wikipedia articles offline from an index on microSD",
+      "summary": "Search Wikipedia over Wi-Fi and keep articles on microSD",
       "group": "none",
       "versions": [
+        {
+          "version": "2.0.0",
+          "api": 4,
+          "needs": 142,
+          "size": 35860,
+          "sha256": "9be2831b75bee7bc2001ca9c487d400448add868f1f2fbec1b0d55dc8929b685",
+          "file": "store/wikipedia/2.0.0.app",
+          "icon": [
+            "QRAtwUUYdjqBdt7BRbwQ0UGKOsG7GPAtgfDRwbu8it5BKFGDKGBfaV9aQSh5gyiIX5FfgkGjWoOjadhg2FFBo4KDo5HYiNh5AA=="
+          ],
+          "sources": "d19faea6032ff9013ccc8562505d24fc0f5156c9e2c614791ba3f937f9991d45",
+          "network": {
+            "hosts": [
+              "en.wikipedia.org",
+              "pl.wikipedia.org",
+              "de.wikipedia.org",
+              "fr.wikipedia.org",
+              "es.wikipedia.org",
+              "it.wikipedia.org",
+              "uk.wikipedia.org",
+              "ru.wikipedia.org"
+            ]
+          }
+        },
         {
           "version": "1.0.1",
           "api": 4,
