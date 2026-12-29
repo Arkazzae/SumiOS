@@ -78,7 +78,17 @@ static bool short_banner(desktop_t *d)
     render(d, 0);
     if (d->next_draw > d->banner.until || !short_sheet(d))
         return false;
-    ++d->now;
+    /* The badge hides it and asks for the picture that brings it back. */
+    d->banner.until += 2000000;
+    d->layout_until = d->now + 1000000;
+    render(d, 0);
+    if (d->next_draw > d->layout_until || short_sheet(d))
+        return false;
+    d->now = d->layout_until;
+    render(d, 0);
+    if (d->layout_until || d->next_draw > d->banner.until || !short_sheet(d))
+        return false;
+    d->now = d->banner.until;
     render(d, 0);
     bool gone = !short_sheet(d) && d->next_draw > d->now;
     compose(d, "after a banner");
@@ -130,7 +140,8 @@ static bool shortcut_preview(desktop_t *d)
     d->held = false;
     render(d, 0);
     compose(d, "an app that draws a part");
-    STEP(short_banner(d));
+    /* This one never asks for a picture itself: only the sheet does. */
+    STEP(d->next_draw == OS_NEVER && short_banner(d) && d->next_draw == OS_NEVER);
     STEP(short_taken(d, 'p', OS_FN) && short_taken(d, 'P', OS_FN | OS_SHIFT));
     STEP(short_passed(d, 'p', 0) && short_passed(d, 'p', OS_FN | OS_CTRL) && short_passed(d, 'p', OS_FN | OS_ALT) &&
          short_passed(d, 'p', OS_FN | OS_OPT) && short_passed(d, 'q', OS_FN) && short_passed(d, '1', OS_FN));
@@ -143,7 +154,16 @@ static bool shortcut_preview(desktop_t *d)
     d->audio_error = AUDIO_FAILED;
     STEP(short_taken(d, 'p', OS_FN) && d->audio_error == AUDIO_FAILED);
     d->audio_error = AUDIO_OK;
+    /* The app closes under the sheet. The next screen takes it away in time. */
+    s3_banner(d, NULL, "Title", NULL);
+    render(d, 0);
+    STEP(d->next_draw == d->banner.until && short_sheet(d));
     STEP(dispatch(d, S3_KEY_ESC) && d->view == HOME);
+    render(d, 0);
+    STEP(d->next_draw <= d->banner.until && short_sheet(d));
+    d->now = d->banner.until;
+    render(d, 0);
+    STEP(!short_sheet(d));
 #undef STEP
     d->shoot = false;
     d->now = now;

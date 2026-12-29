@@ -84,7 +84,7 @@ static void piece(const desktop_t *d, unsigned x, uint16_t *strip)
 
 void s3_banner_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *strip)
 {
-    if (d->now >= d->banner.until)
+    if (d->now >= d->banner.until || d->layout_until)
         return;
     for (unsigned end = x + columns; x < end; x += PIECE, strip += PIECE * GFX_ROWS)
         if (x >= LEFT && x < LEFT + WIDTH)

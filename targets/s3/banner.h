@@ -12,5 +12,6 @@
  * The caller has the next picture drawn, as dispatch_event does for a key. */
 void s3_banner(desktop_t *d, const uint8_t *icon, const char *title, const char *line);
 /* Draws the part of it that lies in a finished strip, as s3_badge does.
- * Nothing once its time is over. */
+ * Nothing once its time is over, nor while the badge of the layout shows: they
+ * have one place and one grey. Its time goes on meanwhile. */
 void s3_banner_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *strip);
