@@ -912,29 +912,55 @@ static void sort(const uint8_t *in, size_t n, sink_t *o)
         o->n--;
 }
 
-/* Keeps the first of equal lines. 8192 bits say which lines are surely new, so that the search
- * among the lines before is rare. */
+static uint32_t line_hash(const lines_t *l, size_t at)
+{
+    uint32_t h = 2166136261u;
+    for (int c; (c = line_byte(l, at)) >= 0; at++)
+        h = (h ^ (unsigned)c) * 16777619u;
+    h = (h ^ h >> 15) * 0x85ebca6bu; /* Short lines alone leave the high bits alike. */
+    return h ^ h >> 13;
+}
+
+/* Keeps the first of equal lines. There is no room for a table of all of them. So a round puts lines in
+ * a table until it is full, and marks in `old` the ones up to the end that are in it already. The next
+ * round goes on from the first line that found no place, and needs only the marks of those before. */
 static void unique(const uint8_t *in, size_t n, sink_t *o)
 {
-    uint8_t seen[1024] = {0};
+    enum { PLACES = 256, MOST = PLACES * 3 / 4, NONE = 0xffff };
+    uint16_t place[PLACES];
+    uint8_t old[DATA_MAX / 8] = {0};
     lines_t l = {in, n};
-    size_t at = 0;
+    size_t from = 0, first = 0, at, line;
+    bool more;
     do {
-        uint32_t h = 2166136261u;
-        for (size_t i = at; line_byte(&l, i) >= 0; i++)
-            h = (h ^ in[i]) * 16777619u;
-        unsigned a = h >> 19, b = h & 8191;
-        bool old = seen[a / 8] >> a % 8 & seen[b / 8] >> b % 8 & 1;
-        seen[a / 8] |= (uint8_t)(1 << a % 8);
-        seen[b / 8] |= (uint8_t)(1 << b % 8);
-        if (old) {
-            size_t k = 0;
-            while (k != at && line_compare(&l, k, at))
-                k = line_next(&l, k);
-            old = k != at;
-        }
-        if (!old)
+        size_t used = 0;
+        more = false;
+        memset(place, 0xff, sizeof place);
+        at = from;
+        line = first;
+        do {
+            if (old[line / 8] >> line % 8 & 1)
+                continue;
+            size_t k = line_hash(&l, at) % PLACES;
+            while (place[k] != NONE && line_compare(&l, place[k], at))
+                k = (k + 1) % PLACES;
+            if (place[k] != NONE) {
+                old[line / 8] |= (uint8_t)(1 << line % 8);
+            } else if (used < MOST) {
+                place[k] = (uint16_t)at;
+                used++;
+            } else if (!more) {
+                more = true;
+                from = at;
+                first = line;
+            }
+        } while (line++, (at = line_next(&l, at)));
+    } while (more);
+    line = 0;
+    do {
+        if (!(old[line / 8] >> line % 8 & 1))
             line_put(&l, at, o);
+        line++;
     } while ((at = line_next(&l, at)));
     if (in[n - 1] != '\n')
         o->n--;
