@@ -6,7 +6,7 @@
 #include "ui/search.h"
 
 enum { FOUND_OUTSIDE = SHELL_ROWS + ROWS_MAIN };
-_Static_assert(FOUND_OUTSIDE < SHELL_FOUND_MAX && SHELL_FOUND_MAX <= 256 &&
+_Static_assert((int)FOUND_OUTSIDE < (int)SHELL_FOUND_MAX && SHELL_FOUND_MAX <= 256 &&
                    (int)CITY_COUNT <= SHELL_FOUND_MAX,
                "a search can find every app, tile and row, or every city, and each fits a byte");
 
