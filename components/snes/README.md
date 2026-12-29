@@ -19,7 +19,8 @@ its state and uses any spare block space for more, up to 72 pages in total.
 More than 96 page misses in one frame stops the game. Sky Post reads from flash.
 
 Call `snes_frame` with the first controller's bits and an optional scanline callback.
-The callback gets 256 BGR555 colours for each of 224 lines. Passing NULL skips
+The callback gets each of 224 lines as 256 colours in 32-bit words, spread so that two
+can be mixed in one step (see `snes_line_t`), and may write over them. Passing NULL skips
 rasterization while CPU execution, DMA and interrupts continue. The app filters the
 lines to a 180 × 135 RGB565 picture. There is no full-size framebuffer.
 

@@ -213,7 +213,7 @@ static uint16_t bgr(uint32_t c)
     CHECK_EQ(c, b | r << 11 | (2 * g + (g >> 4)) << 21);
     return r | g << 5 | b << 10;
 }
-static void capture(void *user, unsigned y, const uint32_t *pixels)
+static void capture(void *user, unsigned y, uint32_t *pixels)
 {
     first[y] = bgr(pixels[0]);
     if (user) {

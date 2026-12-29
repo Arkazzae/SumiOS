@@ -30,8 +30,9 @@ typedef enum { SNES_OK, SNES_BAD_ROM, SNES_CHIP, SNES_NO_RAM, SNES_IO, SNES_STOP
 /* The last two pages asked for stay valid. Offsets exclude the copier header. */
 typedef const uint8_t *(*snes_page_t)(void *user, unsigned offset);
 /* The line has 256 colours with blue in bits 0..4, red in 11..15 and green in 21..26. The gaps
- * leave room to mix two of them, and the upper half on the lower one is RGB565. */
-typedef void (*snes_line_t)(void *user, unsigned y, const uint32_t *pixels);
+ * leave room to mix two of them, and the upper half on the lower one is RGB565. The callback may
+ * write over the line. */
+typedef void (*snes_line_t)(void *user, unsigned y, uint32_t *pixels);
 
 typedef struct {
     uint16_t a, x, y, d, s, pc;
