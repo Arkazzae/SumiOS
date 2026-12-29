@@ -36,6 +36,7 @@ bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size)
 s3_ble_says_t s3_ble_says(void) { return ble.says; }
 
 const char *s3_app_id(void) { return "keyboard"; }
+bool s3_app_sushi(void) { return false; }
 void s3_app_deny(void) {}
 const char *os_language(void) { return s3_preferences()->language; }
 void os_typing(bool on) { (void)on; }

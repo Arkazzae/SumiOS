@@ -53,14 +53,16 @@ refresh retains the buttons and clears relative movement. The development
 descriptor retains VID/PID `303a:4004` from the existing USB HID build.
 Confirm product identifiers before distribution.
 
-The app API accepts HID requests only from the foreground keyboard.
+The app API accepts HID requests only from the foreground keyboard, and
+keyboard reports from the official Sushi (`s3_app_sushi`, [app.h](../app.h)).
 Packages run at system privilege. The caller check prevents accidental
 use by another app and provides no isolation for untrusted code.
 The [motion adapter](turn.c) shares the existing BMI270 session and
 enables the gyro on demand. Tilt remains available during gyro startup.
 
 On queue overflow the driver discards pending input and schedules two
-release reports. On exit it allows the host up to 30 ms to collect
+release reports. For Sushi, which types a text, it refuses the new report
+and keeps those that wait. On exit it allows the host up to 30 ms to collect
 releases, disconnects, then waits 25 ms before restoring the saved
 routing. [File transfer](../transfer.md) waits for that handoff.
 
