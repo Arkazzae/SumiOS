@@ -104,8 +104,11 @@ int s3_key_typing(bool typing)
         hang();
         break;
     case ERASE: {
+        /* The reset is the last row of This device, where the list stops. There
+         * are more steps down than rows, so that a new row changes nothing. */
         static const int keys[] = {
             S3_KEY_ENTER, 't', 'h', 'i', 's', S3_KEY_ENTER, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN,
+            S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN,
             S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_ENTER,
             S3_KEY_RIGHT, S3_KEY_ENTER, S3_KEY_ENTER,
         };
