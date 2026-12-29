@@ -16,16 +16,16 @@ enum {
     GBA_DOWN = 128,
     GBA_R = 256,
     GBA_L = 512,
-    GBA_PAGE = 1024,
+    GBA_PAGE = 512, /* a sector of the card */
     GBA_MAX = 32 * 1024 * 1024,
     GBA_SAVE_MAX = 131072,
-    GBA_SLOTS = 160,
+    GBA_SLOTS = 240,
     GBA_LINKS = 16,
     GBA_WORDS = 24,
-    /* Pages from and to the card in one frame. Only a guard: at 1.1 ms a page read it
-     * is 5.5 s, and the app may run two frames before the watchdog's 15 s are over. */
+    /* Pages from and to the card in one frame. Only a guard: at 1 ms a page read it is
+     * 5 s, and the app may run two frames before the watchdog's 15 s are over. */
     GBA_IO_LIMIT = 5000,
-    GBA_WRITABLE = 256 + GBA_SAVE_MAX / GBA_PAGE
+    GBA_WRITABLE = (262144 + GBA_SAVE_MAX) / GBA_PAGE
 };
 /* What the cartridge saves in. The caller has to know it, the header does not say. */
 typedef enum { GBA_SRAM, GBA_FLASH64, GBA_FLASH128, GBA_EEPROM } gba_chip_t;
@@ -85,8 +85,11 @@ typedef struct {
     unsigned slots;
     uint16_t clock, stamp[GBA_SLOTS];
     uint16_t tag[GBA_SLOTS], back[GBA_WRITABLE];
-    uint8_t resident[GBA_WRITABLE], rom_hint[256];
-    bool changed[GBA_SLOTS], dirty;
+    uint8_t resident[GBA_WRITABLE];
+    /* Pages of the cartridge by the low bits of their number, slot + 1 or 0. */
+    uint8_t chain[256], after[GBA_SLOTS];
+    uint8_t kind[GBA_SLOTS];
+    bool dirty;
     /* The save chip: flash commands, then the serial EEPROM. */
     uint8_t chip, command, bank, width, bits, left;
     bool identify, reading;
@@ -104,5 +107,5 @@ gba_result_t gba_frame(gba_t *, unsigned pad, gba_line_t);
 /* After gba_init, before anything is loaded or run. */
 void gba_chip(gba_t *, gba_chip_t);
 unsigned gba_chip_bytes(const gba_t *);
-/* Transfer one 1 KiB page of the save chip, with the emulator paused. */
+/* Transfer one page of the save chip, with the emulator paused. */
 bool gba_save_page(gba_t *, unsigned page, void *data, bool load);

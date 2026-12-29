@@ -1,18 +1,18 @@
 /* What a cartridge saves in: 32 KiB SRAM, Flash of 64 or 128 KiB, or a
- * serial EEPROM of up to 8 KiB. All of them live in the pages from 256 on. */
+ * serial EEPROM of up to 8 KiB. All of them live in the pages from SAVE_BASE on. */
 #include "internal.h"
 
 static unsigned load(gba_t *g, unsigned at)
 {
-    unsigned tag = SAVE_BASE + (at >> 10);
+    unsigned tag = SAVE_BASE + (at >> PAGE_BITS);
     const uint8_t *p = gba_page(g, tag, false);
-    return (p ? p[at & 1023] : g->fill[tag] >> ((at & 3) * 8)) & 255;
+    return (p ? p[at & INSIDE] : g->fill[tag] >> ((at & 3) * 8)) & 255;
 }
 static void store(gba_t *g, unsigned at, unsigned v)
 {
-    uint8_t *p = gba_page(g, SAVE_BASE + (at >> 10), true);
-    if (p && p[at & 1023] != v) {
-        p[at & 1023] = v;
+    uint8_t *p = gba_page(g, SAVE_BASE + (at >> PAGE_BITS), true);
+    if (p && p[at & INSIDE] != v) {
+        p[at & INSIDE] = v;
         g->dirty = true;
     }
 }
@@ -22,8 +22,8 @@ void gba_chip(gba_t *g, gba_chip_t chip)
 }
 unsigned gba_chip_bytes(const gba_t *g)
 {
-    static const uint8_t pages[] = {32, 64, 128, 8};
-    return pages[g->chip] * GBA_PAGE;
+    static const uint8_t kib[] = {32, 64, 128, 8};
+    return kib[g->chip] * 1024;
 }
 
 /* Every flash command starts with AA at 5555 and 55 at 2AAA. */
@@ -62,7 +62,7 @@ static void flash(gba_t *g, unsigned a, unsigned v)
         if (v == 0x10 && a == 0x5555)
             erase(g, 0, gba_chip_bytes(g) / GBA_PAGE);
         else if (v == 0x30)
-            erase(g, (bank + (a & 0xf000)) / GBA_PAGE, 4);
+            erase(g, (bank + (a & 0xf000)) / GBA_PAGE, 4096 / GBA_PAGE);
         break;
     case PROGRAM: /* Programming only clears bits. */
         store(g, bank + a, load(g, bank + a) & v);

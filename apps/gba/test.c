@@ -78,6 +78,11 @@ static void paging(void)
         CHECK_EQ(gba_read(g, 0x02000004 + i * 1024, 4), 0x43210000 + i);
         CHECK_EQ(gba_read(g, 0x02000008 + i * 1024, 4), 0x12345678);
     }
+    /* Whole KiB take no clocks, words at the edges six each. */
+    g->penalty = 0;
+    gba_fill(g, 0x02000200, 2048, 7);
+    CHECK_EQ(g->penalty, 256 * 6);
+    CHECK_EQ(gba_read(g, 0x020009fc, 4), 7);
     gba_fill(g, 0x02000000, 262144, 0);
     CHECK_EQ(gba_read(g, 0x02000004, 4), 0);
     CHECK_EQ(gba_read(g, 0x0203fc04, 4), 0);
@@ -162,22 +167,23 @@ static void flash(void)
     program(7, 12);
     uint8_t page[GBA_PAGE];
     CHECK(gba_save_page(g, 0, page, false) && page[7] == 11 && page[8] == 255);
-    CHECK(gba_save_page(g, 64, page, false) && page[7] == 12);
-    CHECK(!gba_save_page(g, 128, page, false));
+    CHECK(gba_save_page(g, 65536 / GBA_PAGE, page, false) && page[7] == 12);
+    CHECK(!gba_save_page(g, 131072 / GBA_PAGE, page, false));
     /* A page of the save that lies on the card is read past the pool. */
     for (unsigned i = 0; i < g->slots + 8; i++)
         gba_write(g, 0x02000008 + i * 1024, i + 1, 4);
     unsigned used = g->tag[0];
-    CHECK(!g->resident[256] && !g->resident[320]);
+    const uint8_t *low = g->resident + SAVE_BASE, *high = low + 65536 / GBA_PAGE;
+    CHECK(!*low && !*high);
     CHECK(gba_save_page(g, 0, page, false) && page[7] == 11);
-    CHECK(gba_save_page(g, 64, page, false) && page[7] == 12);
-    CHECK(!g->resident[256] && !g->resident[320] && g->tag[0] == used);
+    CHECK(gba_save_page(g, 65536 / GBA_PAGE, page, false) && page[7] == 12);
+    CHECK(!*low && !*high && g->tag[0] == used);
     unlock(0x80);
     gba_write(g, 0x0e005555, 0xaa, 1);
     gba_write(g, 0x0e002aaa, 0x55, 1);
     gba_write(g, 0x0e005555, 0x10, 1);
     CHECK(gba_save_page(g, 0, page, false) && page[7] == 255);
-    CHECK(gba_save_page(g, 64, page, false) && page[7] == 255);
+    CHECK(gba_save_page(g, 65536 / GBA_PAGE, page, false) && page[7] == 255);
     CHECK_EQ(g->error, GBA_OK);
 }
 /* Send or fetch a run of bits as the library does, with DMA 3. */
@@ -211,7 +217,7 @@ static void eeprom(unsigned width)
     CHECK(gba_save_page(g, 0, page, false));
     static const uint8_t want[] = {0x81, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xff};
     CHECK(!memcmp(page + 37 * 8, want, sizeof want) && page[37 * 8 - 1] == 0xff);
-    CHECK(!gba_save_page(g, 8, page, false));
+    CHECK(!gba_save_page(g, 8192 / GBA_PAGE, page, false));
     queue(queue(queue(0, 3, 2), 37, width), 0, 1);
     bits(2 + width + 1, false);
     bits(68, true);
@@ -250,6 +256,18 @@ static void prefetch(void)
     CHECK(slow / 100 == 160 * 1232 / (101 * 3 + 5 + 3));
     CHECK(quick / 100 == 160 * 1232 / (101 * 2 + 5 + 2));
     CHECK(ahead / 100 == 160 * 1232 / (101 * 1 + 5 + 2));
+    /* A loop that waits for line 100, across two pages, goes on exactly with the line.
+     * Then rounds of 3 + 3 + 8 clocks. */
+    static const uint16_t wait[] = {0x8808, 0x2864, 0xd1fc, 0x3201, 0xe7fd};
+    for (unsigned i = 0; i < 5; i++)
+        wr16(loop_rom + 0x1fe + 2 * i, wait[i]);
+    CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof loop_rom, read_loop, NULL), GBA_OK);
+    g->cpu.pc = 0x080001fe;
+    g->cpu.psr |= THUMB;
+    g->cpu.r[1] = 0x04000006;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.r[2], 5280);
+    CHECK_EQ(g->cycles, 2);
 }
 static void bios(void)
 {
