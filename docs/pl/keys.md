@@ -70,7 +70,7 @@ Trafiają tu przypomnienia z Kalendarza, wiadomości od innych apek, minutniki, 
 | `M` | Wycisza apkę albo znów pozwala jej powiadamiać. Jej minutniki i tak dzwonią |
 | `Esc` | Wraca na ekran główny |
 
-Na liście jest szesnaście najnowszych, najwyżej osiem z jednej apki, do ponownego uruchomienia Cardputera. Przypomnienia na później przetrwają restart. Jeśli termin minął, gdy urządzenie było wyłączone, przypomnienie pojawi się po włączeniu.
+Na liście jest dwanaście najnowszych, najwyżej osiem z jednej apki, do ponownego uruchomienia Cardputera. Przypomnienia na później przetrwają restart. Jeśli termin minął, gdy urządzenie było wyłączone, przypomnienie pojawi się po włączeniu.
 
 Gra, emulator i nagrywanie mają spokój: powiadomienie trafia tylko na listę. Minutnik dzwoni mimo to. W **Ustawienia → Powiadomienia** jest **Nie przeszkadzać**, dźwięk i lista wyciszonych apek.
 
