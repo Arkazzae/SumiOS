@@ -128,6 +128,11 @@ entire active table if the FAT32 FSInfo hint is missing. The Portal asks
 with `volume_space`, which counts a few sectors in each call and follows
 the changes made meanwhile.
 
+The system has a handle of its own for a [screenshot](../shot.c), in memory
+that the screenshot lends to it (`s3_files_own`). The four of the app, its
+last error and the Portal's files stay as they are meanwhile. The picture has
+no name until its last byte is there, as an upload of the Portal.
+
 The [name decoder](names.c) accepts the CP437 short names,
 checks long-name order, padding and checksum, and converts UTF-16
 surrogate pairs to UTF-8. Lookup folds ASCII and common Latin letters.

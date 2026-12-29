@@ -31,7 +31,7 @@ typedef struct {
 | Alt + a c e l n o s x z | ą ć ę ł ń ó ś ź ż, capitals with Shift |
 | Ctrl + c | `'c'`, with `OS_CTRL` in `held` |
 
-Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app.
+Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app, and neither does Fn + P without Ctrl, Alt or Opt: on the device it takes a [screenshot](../owner/apps.md#screenshots). While that is written, the app is not drawn and gets no keys. Its own open files and `os_error` stay as they are.
 
 ### Two layouts
 
