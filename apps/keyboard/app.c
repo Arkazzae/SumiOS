@@ -6,9 +6,11 @@ enum { TYPE, MOUSE, SLIDES, SHORTCUTS };
 enum { CYAN = 0x1fc2cc, DARK = 0x002729, RING = 0x17aeb7, BASE = 0x066e75 };
 /* A paired computer is back in a third of this. Before that nothing is asked of the user. */
 enum { COMES_BACK = 1200000 };
+/* No picture for longer: something was in front, and the lock closes the connection. */
+enum { GAP = 400000 };
 typedef struct {
     int screen, transport, minutes, slot, dx, dy;
-    int64_t started, elapsed, last, until, since;
+    int64_t started, elapsed, last, until, since, drawn;
     bool running, gyro, wired_only;
     uint8_t bytes[8], buttons;
     unsigned modifiers;
@@ -51,7 +53,7 @@ static void open_app(void *app, int64_t now)
     keys_t *a = app;
     a->transport = OS_HID_BLE;
     a->minutes = 20;
-    a->last = a->since = now;
+    a->last = a->since = a->drawn = now;
     a->wired_only = !os_hid(a->transport);
     os_typing(true);
 }
@@ -275,6 +277,13 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     os_hid_t state;
     os_hid_state(&state);
     bool usb = a->transport == OS_HID_USB;
+    if (now - a->drawn > GAP && state.failed && (usb || !a->wired_only)) {
+        a->since = now;
+        a->error = NULL;
+        os_hid(a->transport);
+        os_hid_state(&state);
+    }
+    a->drawn = now;
     if (a->error && now >= a->until)
         a->error = NULL;
     if (!state.online || a->error) {
