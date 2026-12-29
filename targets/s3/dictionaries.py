@@ -18,4 +18,4 @@ def select(folder, out, include):
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     # The rest is reachable only in the packaged desktop.
-    select("targets/s3/text", out, lambda key: not key.startswith("card_"))
+    select("targets/s3/text", out, lambda key: not key.startswith(("card_", "boot_", "lock_", "says_")))
