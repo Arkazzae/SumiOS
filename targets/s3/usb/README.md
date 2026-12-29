@@ -64,7 +64,8 @@ On queue overflow the driver discards pending input and schedules two
 release reports. For Sushi, which types a text, it refuses the new report
 and keeps those that wait. On exit it allows the host up to 30 ms to collect
 releases, disconnects, then waits 25 ms before restoring the saved
-routing. [File transfer](../transfer.md) waits for that handoff.
+routing. The same happens when the screen locks (`s3_lock_moved`).
+[File transfer](../transfer.md) waits for that handoff.
 
 ## USB drive
 
