@@ -17,9 +17,15 @@ _Static_assert((int)OPENER_PATH == OS_PATH_MAX + 1 && (int)OPENER_ID == sizeof (
 opener_note_t s3_open_note;
 #endif
 
-void s3_open_forget(void)
+void s3_open_start(void)
 {
     opener_clear(S3_OPEN_NOTE);
+}
+
+void s3_open_forget(void)
+{
+    if (S3_OPEN_NOTE->state)
+        opener_clear(S3_OPEN_NOTE);
 }
 
 void s3_open_locked(void)
