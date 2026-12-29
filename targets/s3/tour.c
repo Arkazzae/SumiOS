@@ -524,7 +524,13 @@ bool exercise(desktop_t *d, unsigned step)
         return launch(d, "recorder") && s3_ir_poll() == IR_IDLE;
     case 93: {
         static const int16_t silent[S3_FRAMES] = {0};
-        if (!dispatch(d, S3_KEY_ENTER) || !s3_pcm_input())
+        if (!dispatch(d, S3_KEY_ENTER))
+            return false;
+        for (int i = 0; i < 2; ++i) { /* It names what it does with the card before it starts. */
+            d->now += 16000;
+            render(d, 0);
+        }
+        if (!s3_pcm_input())
             return false;
         for (int i = 0; i < 16; ++i)
             if (!s3_pcm_push(silent))

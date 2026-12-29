@@ -52,7 +52,7 @@ TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
-TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
+TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_recorder $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts
 TESTS   += $(BUILD)/test_s3_accounts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
@@ -766,6 +766,15 @@ $(BUILD)/test_s3_voice: targets/s3/tests/test_voice.c targets/s3/tests/silence.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -DS3_FILE_TEST $(S3_IDLE) -Icomponents/portal/src -Icomponents/board/src -Icomponents/system/src \
 		-o $@ $(filter-out targets/s3/i2s.c,$(filter %.c,$^))
+
+# Recorder on the card's real code, on a card that gets full.
+$(BUILD)/test_s3_recorder: targets/s3/tests/test_recorder.c apps/recorder/app.c $(wildcard apps/common/*.h targets/s3/card/*.h) \
+                           $(S3_FILES) targets/s3/tests/card_model.h targets/s3/tests/files_disk.h components/system/src/fat.h \
+                           components/system/src/fonts.c $(TEXT)/apps/recorder/text/text.c $(TEXT)/apps/recorder/text/text.h \
+                           $(OBJECTS) $(HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_LARGE_DISK -Icomponents/portal/src -I$(TEXT)/apps/recorder/text -o $@ \
+		$(filter-out %/path.c,$(filter %.c,$^)) $(APP_OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h targets/s3/app.h \
                      targets/s3/clock.h components/board/include/board/pins.h sdk/include/sumios/devices.h tests/test.h
