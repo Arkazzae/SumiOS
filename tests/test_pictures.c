@@ -260,7 +260,8 @@ static void refused(void)
     for (int i = 0; i < 3; i++) {
         card_t card = {(const uint8_t *)others[i].head, 16, UINT32_MAX, 0};
         picture_source_t source = {read_card, &card, 16};
-        CHECK_EQ(picture_open(memory, sizeof memory, &source), PICTURE_FOREIGN);
+        CHECK_EQ(picture_open(memory, sizeof memory, &source),
+                 others[i].format ? PICTURE_FOREIGN : PICTURE_DAMAGED);
         CHECK_EQ(picture_format((picture_t *)memory), others[i].format);
     }
 }

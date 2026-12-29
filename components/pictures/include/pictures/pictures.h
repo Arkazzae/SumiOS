@@ -22,7 +22,7 @@ typedef struct {
 typedef enum {
     PICTURE_MORE,    /* Fine so far, call picture_step again. */
     PICTURE_DONE,    /* The view is complete. */
-    PICTURE_DAMAGED, /* The file is broken or ends early. What was readable is on the screen. */
+    PICTURE_DAMAGED, /* No picture, broken or ends early. What was readable is on the screen. */
     PICTURE_LARGE,   /* It needs more memory than there is. */
     PICTURE_FOREIGN, /* A format or a variety of one that is not read here. */
     PICTURE_LOST,    /* The source gave less than it should have. */
