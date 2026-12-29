@@ -1,12 +1,13 @@
 // The accounts of the built-in services in the mock, with the rules of components/system/src/direct,
 // and sample answers for the calls that would go to a server. All of it lives in memory.
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 const DENIED = -4, UNCONFIGURED = -2, TOO_LARGE = -6, CHANGED = -8
 const PROFILES = 8, CONFIG = 4096, PEM_MAX = 3071
 const KEYS = ['name', 'host', 'user', 'password', 'from', 'smtp', 'send', 'url', 'token', 'repo', 'actions', 'port',
-  'control', 'root', 'upload', 'implicit', 'pin']
+  'control', 'root', 'upload', 'implicit', 'pin', 'key']
 const SAME = ['host', 'smtp', 'user', 'url', 'port', 'repo', 'pin', 'from']
 const bytes = s => Buffer.byteLength(s)
 
@@ -35,7 +36,8 @@ function usable(id, p) {
   if (id === 'news') return urlOk(v('url'))
   if (id === 'nami' ? !urlOk(v('url')) || v('url').includes('?') : !hostOk(v('host'))) return false
   if (id === 'docker') return true
-  if (!v('user') || !v('password')) return false
+  if (id === 'ssh' && v('key') && !/^([1-9]|1[0-6]) [\w+/]{43}$/.test(v('key'))) return false
+  if (!v('user') || !(v('password') || id === 'ssh' && v('key'))) return false
   if (id === 'ssh') return /^SHA256:.{43}$/.test(v('pin'))
   if (id === 'mail') return v('send') !== '1' || hostOk(v('smtp'))
   return bytes(v('root')) <= 150
@@ -175,6 +177,23 @@ export function makeAccounts({ ids, accounts = {}, answers = {}, card, now }) {
   const noKeys = () => ({ ca: false, crt: false, key: false })
   const files = Array.from({ length: PROFILES }, (_, i) => ({ ...noKeys(), ...accounts.docker?.keys?.[i] }))
   const said = samples(card, now)
+  const logins = new Map() // SSH's keys by their places on the card, only the public halves.
+
+  // As key_moved and ssh_named: a key stays with its server, and a new one has to be there.
+  function keyed(next, old) {
+    const at = p => p.host + ':' + (p.port || '22'), place = p => p.key?.split(' ')[0]
+    for (const [i, p] of next.entries()) {
+      if (!p.key) continue
+      const was = old.find(o => o.key && place(o) === place(p))
+      if (next.slice(0, i).some(o => o.key && place(o) === place(p)) ||
+        (was ? was.key !== p.key || at(was) !== at(p) : logins.get(+place(p)) !== p.key.split(' ')[1])) stop(CHANGED)
+    }
+  }
+  function tidy() {
+    const named = kept.get('ssh').map(p => +(p.key ?? '').split(' ')[0])
+    for (const n of logins.keys()) if (!named.includes(n)) logins.delete(n)
+    return ''
+  }
 
   function save(id, text) {
     if (bytes(text) >= CONFIG) stop(TOO_LARGE)
@@ -190,12 +209,35 @@ export function makeAccounts({ ids, accounts = {}, answers = {}, card, now }) {
       delete p.keep
       if (!usable(id, p)) stop(DENIED)
     }
+    if (id === 'ssh') keyed(next, old)
     kept.set(id, next)
+    if (id === 'ssh') tidy()
     return ''
   }
 
   const settings = id => kept.get(id).map(p => '[profile]\n' + (p.password || p.token ? 'stored=1\n' : '') +
     Object.entries(p).filter(([key]) => key !== 'password' && key !== 'token').map(([key, value]) => `${key}=${value}\n`).join('')).join('')
+
+  const ssh = {
+    tidy,
+    // Makes up a key. A file gives the same one each time, by the type that its bytes name.
+    key(rest) {
+      if (rest !== 'new') {
+        const body = /-----BEGIN OPENSSH PRIVATE KEY-----([^]+)-----END/.exec(rest)?.[1]
+        const seen = body ? Buffer.from(body, 'base64').toString('latin1') : ''
+        const why = /BEGIN RSA|ssh-rsa/.test(rest + seen) ? 'rsa' : /BEGIN EC |ecdsa-/.test(rest + seen) ? 'ecdsa'
+          : /ENCRYPTED|bcrypt/.test(rest + seen) ? 'locked' : !seen ? 'none' : seen.includes('ssh-ed25519') ? '' : 'other'
+        if (why) return `refused=${why}\n`
+      }
+      let n = 1
+      while (logins.has(n)) n++
+      const half = rest === 'new' ? randomBytes(32) : createHash('sha256').update(rest).digest()
+      // The first of the 43 letters has two bits of the type, which are clear.
+      const tail = Buffer.concat([Buffer.alloc(1), half]).toString('base64').slice(1)
+      logins.set(n, tail)
+      return `key=${n} ${tail}\n`
+    },
+  }
 
   const docker = {
     keys: () => JSON.stringify({ keys: files }),
@@ -231,6 +273,7 @@ export function makeAccounts({ ids, accounts = {}, answers = {}, card, now }) {
       if (action === 'settings') return settings(id)
       if (action === 'save') return save(id, rest)
       if (id === 'docker' && Object.hasOwn(docker, action)) return docker[action](rest)
+      if (id === 'ssh' && Object.hasOwn(ssh, action)) return ssh[action](rest)
       const all = kept.get(id)
       if (!all.length) stop(UNCONFIGURED)
       if (action === 'hosts' || action === 'servers') return hosts(id)

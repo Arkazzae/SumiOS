@@ -1,4 +1,4 @@
-// Browser checks of the accounts of apps, Docker's key files and the Wi-Fi networks in Settings,
+// Browser checks of the accounts of apps, Docker's key files, SSH's login keys and the Wi-Fi networks in Settings,
 // against the mock, which keeps them as the device does. In every language, on a desktop and on two
 // phones. The phone of 360 px goes through the networks and one account with the keyboard alone.
 //
@@ -12,6 +12,9 @@ const { join } = require('node:path')
 const engine = playwright[process.env.BROWSER || 'chromium']
 const pem = what => ({ name: what.toLowerCase().replace(/ /g, '-') + '.pem', mimeType: 'application/x-pem-file',
   buffer: Buffer.from(`-----BEGIN ${what}-----\nAAAA\n-----END ${what}-----\n`) })
+// A key file of OpenSSH, as far as the mock reads one.
+const openssh = (type, cipher = 'none') => ({ name: 'id_test', mimeType: 'application/octet-stream', buffer: Buffer.from(
+  '-----BEGIN OPENSSH PRIVATE KEY-----\n' + Buffer.from(`openssh-key-v1\0 ${cipher} ${type} secret-half`).toString('base64') + '\n-----END OPENSSH PRIVATE KEY-----\n') })
 const pin = 'SHA256:' + 'a'.repeat(43)
 // What is typed for each service. The first name is what the list says afterwards.
 const FORMS = {
@@ -211,6 +214,69 @@ async function test(browser, language, width) {
     await back()
   }
 
+  async function ssh() {
+    const profile = n => get('.acc-profile').nth(n), named = (n, name) => profile(n).locator(`[name=${name}]`)
+    const press = (n, name) => button(name, profile(n)).click(), line = n => profile(n).locator('.key-line')
+    const save = async () => { await get('.acc-form [type=submit]').click(); await get('.account-list').waitFor() }
+    const LINE = /^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43} cardputer$/
+    // The host from before has a password. With a key it can go.
+    await openApp('ssh')
+    const clear = () => profile(0).getByRole('switch', { name: fill('name', T.netField_password)(T.netClear) })
+    assert.deepEqual([await line(0).isVisible(), await clear().isDisabled()], [false, true])
+    await look('ssh-no-key')
+    await press(0, T.sshKeyMake)
+    await line(0).waitFor()
+    const first = await line(0).innerText()
+    assert.match(first, LINE)
+    await profile(0).getByText(T.sshKeyAdd).waitFor()
+    await look('ssh-key')
+    await press(0, T.sshKeyCopy)
+    await profile(0).getByText(T.sshKeyCopied).waitFor()
+    assert.equal(await page.evaluate(() => String(getSelection()).trim()), first)
+    await clear().click()
+    // A second host with the key of a file, after those that do not work.
+    await button(T.netAdd).click()
+    for (const [name, text] of [['name', 'Biuro'], ['host', 'two.example.test'], ['user', 'jan'], ['pin', pin]]) await named(1, name).fill(text)
+    assert.equal(await named(1, 'password').evaluate(e => e.required), true)
+    for (const [file, why] of [[openssh('ssh-rsa'), 'rsa'], [openssh('ecdsa-sha2-nistp256'), 'ecdsa'], [openssh('ssh-ed25519', 'bcrypt'), 'locked'],
+      [openssh('ssh-dss'), 'other'], [pem('CERTIFICATE'), 'none'], [{ ...openssh('ssh-ed25519'), buffer: Buffer.alloc(5000, 65) }, 'none']]) {
+      await profile(1).locator('input[type=file]').setInputFiles(file)
+      await get('.account-status').getByText(T['sshKeyNo_' + why]).waitFor()
+      assert.equal(await line(1).isVisible(), false)
+    }
+    await profile(1).locator('input[type=file]').setInputFiles(openssh('ssh-ed25519'))
+    await line(1).waitFor()
+    const second = await line(1).innerText()
+    assert.match(second, LINE)
+    assert.equal(await named(1, 'password').evaluate(e => e.required), false)
+    await save()
+    // Each has its own, also when the first one goes.
+    await openApp('ssh')
+    assert.deepEqual([await line(0).innerText(), await line(1).innerText()], [first, second])
+    assert.equal(await named(0, 'password').getAttribute('placeholder'), T.netOptional) // Nothing is stored any more.
+    await profile(0).locator('.acc-head button').click()
+    await profile(1).waitFor({ state: 'detached' })
+    asked.pop()
+    assert.equal(await line(0).innerText(), second)
+    // Another server: the key does not go along, and comes back with the old one.
+    await named(0, 'host').fill('three.example.test')
+    await profile(0).getByText(T.sshKeyMoved).waitFor()
+    await look('ssh-moved')
+    assert.deepEqual([await line(0).isVisible(), await named(0, 'password').evaluate(e => e.required)], [false, true])
+    await named(0, 'host').fill('two.example.test')
+    assert.equal(await line(0).innerText(), second)
+    await named(0, 'host').fill('three.example.test')
+    await press(0, T.sshKeyMake)
+    await line(0).waitFor()
+    const third = await line(0).innerText()
+    assert.notEqual(third, second)
+    await save()
+    await openApp('ssh')
+    assert.deepEqual([await line(0).innerText(), await named(0, 'host').inputValue()], [third, 'three.example.test'])
+    assert(!(await page.content()).includes('secret-half'))
+    await back()
+  }
+
   try {
     await page.goto('/')
     await get('.digit').first().fill(portal.code)
@@ -221,6 +287,7 @@ async function test(browser, language, width) {
     await networks(width === 360)
     await accounts(width === 360)
     await docker()
+    await ssh()
     assert.deepEqual(asked, [])
     assert.deepEqual(errors, [])
     console.log('ok', language, width)
