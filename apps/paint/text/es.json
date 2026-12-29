@@ -39,6 +39,8 @@
   "not_saved_yet": "Reintentando guardar",
   "refused": "Solo 240 x 135 en 16 colores",
   "not_opened": "No se abrió el último dibujo",
+  "opened_copy": "Copia en /drawings",
+  "open_failed": "No se pudo abrir el dibujo",
   "delete": "¿Eliminar este dibujo?",
   "keep": "Mantener",
   "delete_it": "Eliminar",

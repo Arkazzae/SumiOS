@@ -68,6 +68,26 @@ int main(void)
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_picture("invalid"));
     stage_close();
+    stage_file("/work/week/a.tsv", "4+5\t9\r\nDog\tPies\n");
+    stage_opened("/work/week/a.tsv");
+    stage_open(&app_flashcards);
+    CHECK(stage_picture("done")); /* The deck's own progress, without the sample. */
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+    stage_file("/bad.TSV", "wrong");
+    stage_opened("/bad.TSV");
+    stage_open(&app_flashcards);
+    CHECK(!stage_typing());
+    stage_file("/bad.TSV", "hello\thej\n");
+    stage_press('r', 0);
+    CHECK(stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+    stage_opened("/gone.tsv");
+    stage_open(&app_flashcards);
+    CHECK(!stage_typing());
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
     words();
     TEST_END();
 }

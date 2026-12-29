@@ -39,6 +39,8 @@
   "not_saved_yet": "Non enregistré. Nouvel essai",
   "refused": "Format : 240 x 135, 16 couleurs",
   "not_opened": "Dernier dessin illisible",
+  "opened_copy": "Copie dans /drawings",
+  "open_failed": "Ouverture impossible",
   "delete": "Supprimer ce dessin ?",
   "keep": "Garder",
   "delete_it": "Supprimer",

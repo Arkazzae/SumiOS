@@ -7,7 +7,7 @@
     "es": "Fichas",
     "fr": "Fiches"
   },
-  "version": "1.0.2",
+  "version": "1.0.3",
   "summary": "Practice a sample deck or your own TSV cards and review mistakes",
   "opens": ["tsv"],
   "icon": "icon.svg"
