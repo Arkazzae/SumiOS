@@ -140,6 +140,12 @@ bool svc_store_busy(void)
     return false;
 }
 
+/* The release checker runs the updater alone, with no guest installation. */
+bool s3_home_guest_works(void)
+{
+    return false;
+}
+
 bool svc_net_online(void)
 {
     return true;
