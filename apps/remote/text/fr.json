@@ -1,0 +1,22 @@
+{
+  "language": "Français",
+  "title": "Télécommande",
+  "add": "Ajouter un appareil",
+  "test": "Tester l’alimentation",
+  "worked": "L’appareil s’est éteint ?",
+  "yes": "Oui",
+  "next": "Suivant",
+  "power": "Marche",
+  "level": "Volume",
+  "channel": "Chaîne",
+  "mute": "Muet",
+  "tv": "Téléviseur",
+  "name": "Nom de l’appareil",
+  "error": "LED infrarouge en panne",
+  "retry": "Enter pour réessayer",
+  "full": "Non enregistré",
+  "lost": "Perdu à la fermeture de l’app",
+  "remove": "Supprimer cet appareil ?",
+  "confirm": "Enter pour confirmer",
+  "send": "Enter pour envoyer"
+}

@@ -1,0 +1,21 @@
+{
+  "language": "Français",
+  "read": "Lire",
+  "read_on": "Reprendre",
+  "contents": "Sommaire",
+  "chapters_one": "{{count}} chapitre",
+  "chapters_other": "{{count}} chapitres",
+  "chapter_of": "Chapitre {{at, number}} sur {{all, number}}",
+  "preparing": "Préparation du livre",
+  "no_books": "Pas encore de livre",
+  "put_books": "EPUB ou TXT dans le dossier books",
+  "no_card": "Pas de carte",
+  "put_card": "Insérez une carte microSD",
+  "card_full": "La carte est pleine",
+  "free_space": "Supprimez-y quelque chose",
+  "broken": "Ce fichier est illisible",
+  "locked": "Verrouillé par la librairie",
+  "no_contents": "Pas de liste des chapitres",
+  "contents_back": "Esc pour revenir au livre",
+  "incomplete": "Certaines parties de ce livre sont illisibles."
+}
