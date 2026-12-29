@@ -1581,6 +1581,56 @@ static void cut_copy(void)
     CHECK(new_one);
 }
 
+/* Pages given up for a guest, and its pages after a restart. */
+static void yielding(void)
+{
+    static _Alignas(4) uint8_t room[S3_APPS_WORK];
+    static _Alignas(16) uint8_t own[S3_APPS_STATE];
+    make(alpha, "alpha", SMALL, 0x11);
+    make(beta, "beta", SMALL, 0x22);
+    list[0] = (listed_t){alpha, SMALL, "alpha"};
+    list[1] = (listed_t){beta, SMALL, "beta"};
+    list_count = 2;
+    memset(part, 0xff, sizeof part);
+    file_count = 0;
+    reboot();
+    CHECK_EQ(s3_apps_install(alpha, SMALL), S3_APPS_READY);
+    CHECK_EQ(s3_apps_install(beta, SMALL), S3_APPS_READY);
+    CHECK_EQ(s3_apps_yield(PAGES, true, room), -1);
+    CHECK_EQ(s3_apps_yield(4, false, room), 1);
+    CHECK_EQ(s3_apps_count(), 2);
+    uint32_t before = s3_apps_generation();
+    CHECK_EQ(s3_apps_yield(3, false, room), 0);
+    CHECK(s3_apps_generation() != before && s3_apps_count() == 2);
+    CHECK(whole("alpha", alpha, SMALL) && whole("beta", beta, SMALL));
+    /* The guest may look like an app. It is none, also after a restart. */
+    memcpy(part, alpha, SMALL);
+    strcpy(((os_package_t *)(void *)part)->id, "guest");
+    s3_apps_writable(true);
+    CHECK(!s3_apps_erase(2 * OS_APP_PAGE, CATALOG_SECTOR) && s3_apps_erase(5 * OS_APP_PAGE, CATALOG_SECTOR));
+    CHECK(!s3_apps_write(3 * OS_APP_PAGE - 4, alpha, 4));
+    s3_apps_writable(false);
+    s3_apps_taken(3);
+    reboot();
+    CHECK(s3_apps_count() == 2 && s3_apps_find("guest") < 0);
+    unsigned page = 0;
+    CHECK(s3_apps_next(&page) == (const void *)(part + 3 * OS_APP_PAGE));
+    CHECK_EQ(s3_apps_room(), 0);
+    /* It is gone, and the pages are back. */
+    memset(part, 0, 4);
+    s3_apps_taken(0);
+    CHECK(s3_apps_count() == 2 && s3_apps_room() == 3 * OS_APP_PAGE);
+    /* No memory, no answer. */
+    page_busy = true;
+    reboot();
+    CHECK_EQ(s3_apps_yield(3, false, room), -1);
+    s3_apps_lend(own);
+    CHECK_EQ(s3_apps_yield(3, false, room), 0);
+    s3_apps_lend(NULL);
+    page_busy = false;
+    s3_apps_taken(0);
+}
+
 int main(void)
 {
     callbacks();
@@ -1600,6 +1650,7 @@ int main(void)
     no_room();
     changed_file();
     cut_copy();
+    yielding();
     if (!test_failures)
         printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, superseded versions, installs, the Portal's changes and apps from outside\n");
     TEST_END();

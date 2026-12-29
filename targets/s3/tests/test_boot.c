@@ -62,6 +62,7 @@ static const uint8_t *map(uint32_t offset, uint32_t size)
 
 #ifdef S3_AB_BOOT
 #include "../update/ota.h"
+#include "../guest/move.h"
 static ota_running_t running;
 static uint8_t ota_identity[64] = "1.2.3-beta.8";
 #define OTA_RUNNING (&running)
@@ -336,6 +337,118 @@ static void slots(char **files)
     flash[OTA_B + 64] ^= 1;
     SAYS(POWER, "S3:rescue\n");
 }
+
+/* A guest needs system B's place, so a running B is copied to A
+ * (../guest/move.c). A cut at any change leaves B to start. */
+static unsigned change, cut_at, partial;
+static bool power = true;
+static bool move_read(uint32_t at, void *to, unsigned n)
+{
+    memcpy(to, flash + at, n);
+    return power;
+}
+static unsigned moved(unsigned n)
+{
+    if (!power)
+        return 0;
+    if (++change != cut_at)
+        return n;
+    power = false;
+    return partial == 0 ? 0 : partial == 1 ? n / 2 : n;
+}
+static bool in_a(uint32_t at, unsigned n)
+{
+    return (at >= OTA_META_A && at + n <= OTA_META_B) || (at >= OTA_A && at + n <= OTA_A + OTA_LIMIT);
+}
+static bool move_program(uint32_t at, const void *from, unsigned n)
+{
+    CHECK(in_a(at, n) && n <= OTA_PAGE - at % OTA_PAGE);
+    const uint8_t *p = from;
+    for (unsigned i = 0, end = moved(n); i < end; ++i)
+        flash[at + i] &= p[i];
+    return power;
+}
+static bool move_erase(uint32_t at)
+{
+    CHECK(in_a(at, OTA_SECTOR) && !(at % OTA_SECTOR));
+    memset(flash + at, 255, moved(OTA_SECTOR));
+    return power;
+}
+
+static int move_all(void)
+{
+    static const ota_io_t io = {move_read, move_program, move_erase};
+    guest_move_t m;
+    if (!guest_move_begin(&m, &running, &io))
+        return -2;
+    int more;
+    while ((more = guest_move_step(&m)) > 0) {}
+    CHECK_EQ(guest_move_step(&m), -1); /* It is over, either way. */
+    return more;
+}
+
+static void to_a(const char *file)
+{
+    static uint8_t before[sizeof flash];
+    memset(flash, 255, sizeof flash);
+    memcpy(flash + PRIMARY, primary_bytes, sizeof primary_bytes);
+    memcpy(flash + RESCUE, rescue_bytes, sizeof rescue_bytes);
+    install(file, OTA_B, false);
+    minute();
+    SAYS(POWER, SLOT_B);
+    CHECK_EQ(move_all(), -2); /* On trial itself. */
+    install(file, OTA_B, true);
+    confirm();
+    SAYS(POWER, SLOT_B);
+    memcpy(before, flash, sizeof flash);
+    change = 0;
+    CHECK_EQ(move_all(), 0);
+    unsigned all = change;
+    /* A is on trial. When it fails, B is still there. */
+    CHECK(!memcmp(flash + OTA_A, flash + OTA_B, ((const ota_header_t *)(flash + OTA_META_A))->size));
+    CHECK(!memcmp(flash + OTA_META_A, flash + OTA_META_B, OTA_PAGE));
+    SAYS(POWER, SLOT_A);
+    CHECK_EQ(running.state, OTA_TRIAL);
+    CHECK_EQ(move_all(), -2);
+    SAYS(WATCHDOG, SLOT_B);
+    /* And when it does not, A stays, also without B. */
+    memcpy(flash, before, sizeof flash);
+    minute();
+    CHECK_EQ(running.slot, OTA_B);
+    CHECK_EQ(move_all(), 0);
+    SAYS(POWER, SLOT_A);
+    const uint32_t mark = OTA_MARK;
+    memcpy(flash + OTA_META_A + OTA_ACCEPTED, &mark, 4);
+    confirm();
+    memset(flash + OTA_META_B, 255, OTA_SECTOR);
+    memset(flash + OTA_B, 0x5a, OTA_LIMIT);
+    SAYS(POWER, SLOT_A);
+    CHECK_EQ(running.state, OTA_STABLE);
+    CHECK_EQ(move_all(), -2); /* Nothing to move. */
+    /* Another header than the one that started. */
+    memcpy(flash, before, sizeof flash);
+    minute();
+    SAYS(POWER, SLOT_B);
+    flash[OTA_META_B + offsetof(ota_header_t, resident) + 8] ^= 1;
+    CHECK_EQ(move_all(), -2);
+    /* B changed under it: no A comes of it. */
+    memcpy(flash, before, sizeof flash);
+    flash[OTA_B + ((const ota_header_t *)(flash + OTA_META_B))->size - 1] ^= 1;
+    CHECK_EQ(move_all(), -1);
+    CHECK_EQ(flash[OTA_META_A], 255);
+    for (partial = 0; partial < 3; ++partial)
+        for (unsigned at = 1; at <= all; at += at < 40 || all - at < 40 ? 1 : 211) {
+            memcpy(flash, before, sizeof flash);
+            power = true;
+            change = 0;
+            cut_at = at;
+            CHECK(move_all() < 0);
+            power = true;
+            minute();
+            SAYS(POWER, at == all && partial == 2 ? SLOT_A : SLOT_B);
+        }
+    cut_at = 0;
+}
 #endif
 
 int main(int argc, char **argv)
@@ -345,6 +458,7 @@ int main(int argc, char **argv)
     if (argc != 3)
         return 2;
     slots(argv + 1);
+    to_a(argv[1]);
 #else
     (void)argv;
     CHECK_EQ(argc, 1);

@@ -616,9 +616,9 @@ static bool overlaps(const catalog_t *c, int i, uint32_t page, uint32_t count)
     return c->first[i] < page + count && c->first[i] + catalog_pages(catalog_app(c, i)) > page;
 }
 
-/* The first page of the `count` pages in a row whose latest use is longest ago, among free pages
- * and apps that may go except `keep`, or -1. */
-static int choose(const library_t *l, uint32_t count, int keep)
+/* The first page of the `count` pages in a row whose latest use is longest ago, from page `from` on
+ * and among free pages and apps that may go except `keep`, or -1. */
+static int choose(const library_t *l, uint32_t from, uint32_t count, int keep)
 {
     /* A free page is 0 and an app's page its use and 1, so free pages win over an app that was
      * never opened. */
@@ -626,7 +626,7 @@ static int choose(const library_t *l, uint32_t count, int keep)
     const catalog_t *c = &l->catalog;
     int best = -1;
     unsigned lowest = STAYS; /* Above any use: a page that stays is never chosen. */
-    for (uint32_t page = 0; page + count <= l->last; page++) {
+    for (uint32_t page = from; page + count <= l->last; page++) {
         unsigned latest = 0;
         for (int i = 0; i < c->count && latest < lowest; i++) {
             if (!overlaps(c, i, page, count))
@@ -696,7 +696,7 @@ static void make_way(library_t *l, uint8_t *work)
     if (i >= 0) {
         const os_package_t *p = catalog_app(c, i);
         uint32_t count = catalog_pages(p), from = c->first[i];
-        int page = choose(l, count, i);
+        int page = choose(l, c->taken, count, i);
         move_t m = {(const uint8_t *)p, work};
         if (page < 0 || write_package(l, p->id, (uint32_t)page, p->size, from_flash, &m))
             return;
@@ -791,21 +791,18 @@ static bool on_card(library_t *l, int i, uint8_t *work)
     return same;
 }
 
-/* Copies the package of entry `e` into flash, in place of apps that may go. `f` is the version in
- * flash, which goes once the copy is whole. `changed` says that the file is not what the shelf
- * says. */
-static library_open_t copy(library_t *l, const entry_t *e, int f, uint8_t *work, bool *changed)
+/* Chooses `count` pages from page `from` on and makes sure that the apps in them may go: one that
+ * is not on the card as it is stays, and the room is looked for again. Each app is read again once
+ * at most. The first page, or -1. */
+static int make_room(library_t *l, uint32_t from, uint32_t count, int keep, uint8_t *work)
 {
-    catalog_t *c = &l->catalog;
-    uint32_t count = (e->size + OS_APP_PAGE - 1) / OS_APP_PAGE;
-    int page;
-    /* An app that is not on the card as it is stays, and the room is looked for again. Each app is
-     * read again once at most. */
+    const catalog_t *c = &l->catalog;
     _Static_assert(CATALOG_APPS_MAX <= 64, "a bit of `checked` for each app");
     uint64_t checked = 0;
+    int page = -1;
     for (bool sure = false; !sure;) {
-        if ((page = choose(l, count, f)) < 0)
-            return LIBRARY_FULL;
+        if ((page = choose(l, from, count, keep)) < 0)
+            return -1;
         sure = true;
         for (int i = 0; i < c->count; i++) {
             if (!overlaps(c, i, (uint32_t)page, count) || checked >> i & 1)
@@ -817,13 +814,32 @@ static library_open_t copy(library_t *l, const entry_t *e, int f, uint8_t *work,
             }
         }
     }
+    return page;
+}
+
+/* Takes away what is in the pages that make_room chose. The list names apps by their place in the
+ * catalog, which the forgetting moves. */
+static void clear(library_t *l, uint32_t page, uint32_t count)
+{
+    for (int i = l->catalog.count; i-- > 0;)
+        if (overlaps(&l->catalog, i, page, count))
+            catalog_forget(&l->catalog, i);
+    index_apps(l);
+}
+
+/* Copies the package of entry `e` into flash, in place of apps that may go. `f` is the version in
+ * flash, which goes once the copy is whole. `changed` says that the file is not what the shelf
+ * says. */
+static library_open_t copy(library_t *l, const entry_t *e, int f, uint8_t *work, bool *changed)
+{
+    catalog_t *c = &l->catalog;
+    uint32_t count = (e->size + OS_APP_PAGE - 1) / OS_APP_PAGE;
+    int page = make_room(l, c->taken, count, f, work);
+    if (page < 0)
+        return LIBRARY_FULL;
     if (!l->open(e->file))
         return LIBRARY_GONE;
-    for (int i = c->count; i-- > 0;)
-        if (overlaps(c, i, (uint32_t)page, count))
-            catalog_forget(c, i);
-    /* The list names apps by their place in the catalog, which the forgetting moved. */
-    index_apps(l);
+    clear(l, (uint32_t)page, count);
     card_t card = {l, e, work, 0, false};
     const char *why = write_package(l, e->id, (uint32_t)page, e->size, from_card, &card);
     l->close();
@@ -834,6 +850,49 @@ static library_open_t copy(library_t *l, const entry_t *e, int f, uint8_t *work,
     index_apps(l);
     *changed = card.changed;
     return why ? LIBRARY_GONE : LIBRARY_READY;
+}
+
+int library_yield(library_t *l, uint32_t pages, bool lose, uint8_t *work)
+{
+    catalog_t *c = &l->catalog;
+    int stuck = 0;
+    if (pages > l->last)
+        return -1;
+    /* Apps are in the order of their pages. One that moves goes behind those looked at here, and
+     * the next one takes its number. */
+    for (int i = 0; i < c->count && c->first[i] < pages;) {
+        const os_package_t *p = catalog_app(c, i);
+        uint32_t count = catalog_pages(p), from = c->first[i];
+        if (l->copy[i] && on_card(l, i, work)) {
+            i++;
+            continue;
+        }
+        int page = make_room(l, pages, count, i, work);
+        if (page >= 0) {
+            clear(l, (uint32_t)page, count);
+            move_t m = {(const uint8_t *)p, work};
+            if (!write_package(l, p->id, (uint32_t)page, p->size, from_flash, &m)) {
+                memcpy(l->used + page, l->used + from, count);
+                l->used_changed = true;
+                catalog_keep(c, (uint32_t)page);
+                index_apps(l);
+                continue;
+            }
+            catalog_scan(c);
+            index_apps(l);
+        }
+        stuck++;
+        i++;
+    }
+    if (stuck && !lose)
+        return stuck;
+    while (c->count && c->first[0] < pages)
+        catalog_forget(c, 0);
+    c->taken = (uint16_t)pages;
+    memset(l->used, 0, pages);
+    l->used_changed = true;
+    index_apps(l);
+    return 0;
 }
 
 /* Reads the whole folder, however many files are new: opening waits for it anyway. */

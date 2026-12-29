@@ -74,7 +74,7 @@ shell_objects() (
             -O2 $options -c "$src" -o "$dir/s3shell-audio-${src##*/}.o"
     done
 )
-calendar="civil.c notify.c ../../components/inbox/src/inbox.c home.c lock.c lock_view.c crash.c played.c ../../components/system/src/city_api.c"
+calendar="civil.c notify.c ../../components/inbox/src/inbox.c home.c lock.c lock_view.c crash.c played.c guest/choose.c ../../components/system/src/city_api.c"
 files="-I../../components/portal/include -I../../components/portal/src ../../components/portal/src/path.c
        card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
 player="playback.c pcm.c notes.c -I../../components/audio/include -I../../components/player/include"
@@ -112,6 +112,9 @@ mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $
                 card/apps.c card/permit.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
                 ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c banner.c
                 shot.c -I../../components/shot/include ../../components/shot/src/png.c sideload.c transfer_apps.c"
+# Another firmware in flash. Its partition table takes svc/md5.c, which the
+# services bring along.
+mapped_sources="$mapped_sources guest/system.c guest/install.c guest/file.c guest/image.c guest/record.c guest/move.c guest/window.c"
 # A detached checkout, including a release tag, always defaults to the
 # public Store. Allow building either channel explicitly from a source archive.
 if [ -z "${S3_STORE_CHANNEL:-}" ]; then
@@ -140,7 +143,7 @@ interactive_objects() (
     sources=
     for arg in $drivers $strips guard.c rtc.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
                card/read.c update/p256.c update/ota.c ../../components/update/src/update.c \
-               ../../components/update/src/json.c update/official.c $mapped_sources $network; do
+               ../../components/update/src/json.c update/official.c guest/page.c $mapped_sources $network; do
         case "$arg" in
             -I*) flags="$flags $arg" ;;
             *.c|*.S) sources="$sources $arg" ;;
@@ -280,9 +283,11 @@ cold_boot() {
         # product with 0, an emulator session with room for its test data.
         if [ -n "${ram_plan:-}" ]; then
             ram_places "$dir"
-            set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c
+            sh guest/build.sh "$dir"
+            set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c guest/enter.c guest/next.c guest/jump.S -Wa,-I"$dir"
         else
-            set -- "$@" ram_portal.c -Wl,--defsym=portal_room=0x4000 # memory.ld
+            # The guest's file reader needs MD5, which is otherwise a service.
+            set -- "$@" svc/md5.c ram_portal.c -Wl,--defsym=portal_room=0x4000 # memory.ld
         fi
         set -- "$@" "@${board_objects:-$shared/objects}" "$out"/shell/board/s3shell-*.o -lm
     elif [ "$mode" = --apps ]; then
@@ -488,8 +493,10 @@ services_boot() (
     services_objects "$dir"
     ram_plan=0
     ram_places "$dir"
+    sh guest/build.sh "$dir"
     program "$dir/primary" --cold --mapped -T boot/rom.ld -I../../components/system/src \
-        effects.c memory.c "$gfx/src/fill_s3.S" -DS3_RAM_PLAN ram_start.c ram_table.c $interactive -I$board -I../../sdk \
+        effects.c memory.c "$gfx/src/fill_s3.S" -DS3_RAM_PLAN ram_start.c ram_table.c \
+        guest/enter.c guest/next.c guest/jump.S -Wa,-I"$dir" $interactive -I$board -I../../sdk \
         -I../../components/update/include -I../../components/portal/include \
         -I../../components/audio/include -I../../components/player/include \
         battery.c i2s.c update/verify.c update/auth.c keys.c $keymap card/spi.c usb/mmio.c \

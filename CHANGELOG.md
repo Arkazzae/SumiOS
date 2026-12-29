@@ -21,6 +21,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - `Fn` + `P` saves [a picture of the screen](docs/owner/apps.md#screenshots) to `/screenshots` on the card, in any app. Screens with a password or a code are left out.
 - Run apps from outside SumiOS, your own too. Turn on [Apps from outside SumiOS](docs/owner/apps.md#apps-from-outside-sumios) under Settings → This device, then open the app from the card and allow it once. Such an app gets full access to the device, so the switch is off at first and every new build asks again. You can turn that question off too.
 - Send your app over the USB cable: `transfer.py PORT app` takes its folder, builds it and installs it. See [your first app](docs/first-app.md#7-put-it-on-the-cardputer).
+- Keep [another firmware](docs/owner/firmware.md) for the ESP32-S3 beside SumiOS. Put its `.bin` file in `/firmware` on the card and install it under **Settings → Boot menu**. Press `Enter` while the bar runs at the start to choose which one opens. Reset always brings SumiOS back.
 - The page of an app in the Store says who made it. Apps of the project show **Official**.
 - [Wi-Fi Toolkit](apps/toolkit) grew into a drawer of tools: the Wi-Fi channels and a live signal graph, a ping that names what it reaches, a check of a single port or a typed range, Wake-on-LAN, and a sweep that lists who is on your own network.
 - [Files](apps/files) opens JPEG, PNG, BMP and GIF pictures from the memory card. `+` and `-` zoom, the arrows move a zoomed picture, and `←` and `→` go to the next one in the folder.

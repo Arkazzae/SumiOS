@@ -66,6 +66,8 @@ void shell_open_notices(shell_t *sh)
 {
     if (!inbox(sh) || !sh->settings.done || sh->over >= 0 || shell_notices_shown(sh))
         return;
+    if (guest_holds(sh)) /* On the way home it would break off the copy. */
+        return;
     shell_go_home(sh);
     if (sh->screen != SHELL_HOME) /* A computer has the card. */
         return;

@@ -106,6 +106,14 @@ library_shelf_t library_look_end(library_t *l, uint8_t *work);
 /* The three steps one after the other. False when there is no card. */
 bool library_refresh(library_t *l, uint8_t *work);
 
+/* Gives up the first `pages` pages, which end below the shelf's, for something that is no app. An
+ * app there whose exact file is on the card just goes. One that is nowhere else moves to later
+ * pages, in place of apps that are on the card if none are free. Returns how many could not move.
+ * While there are any, and `lose` is not set, those stay with all the others, and no page is given
+ * up. Otherwise 0 is returned, and catalog.taken is `pages`, which the owner sets again after each
+ * start. -1 when there are not so many pages. Look at the card first. `work` has LIBRARY_WORK bytes. Changes the list. */
+int library_yield(library_t *l, uint32_t pages, bool lose, uint8_t *work);
+
 /* Everything that can be opened, one entry per id, ordered by id. */
 typedef struct {
     const char *id;

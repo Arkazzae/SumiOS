@@ -52,6 +52,7 @@ enum {
     ROW_UPDATE,
     ROW_PORTAL, /* Hides without a portal, as the first two do without their radio. */
     ROW_DRIVE,  /* Only where the card can be given away. */
+    ROW_GUEST,  /* And where another firmware can start. */
     ROWS_MAIN,
     ROW_WIFI_SWITCH = ROWS_MAIN,
     ROW_KNOWN,
@@ -113,13 +114,14 @@ enum {
     EDIT_FACE,
     EDIT_PORTAL,
     EDIT_DRIVE,
+    EDIT_GUEST,
 };
 
 /* Steps of the first start. */
 enum { STEP_LANGUAGE, STEP_NETWORKS, STEP_PASSWORD, STEP_CLOCK, STEP_ZONE, STEP_KEYS };
 
 /* The shell's own dialogs. */
-enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_DRIVE, ASK_MUTE, ASK_REMOVE, ASK_STORE };
+enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_DRIVE, ASK_MUTE, ASK_GUEST, ASK_REMOVE, ASK_STORE };
 
 /* How the list of networks keeps its selection when it changes. */
 enum { KEEP_FIRST, KEEP_NETWORK, KEEP_LAST };
@@ -198,6 +200,18 @@ bool drive_holds(const shell_t *sh);
 /* The owner takes the card back, whatever the computer is doing. */
 void drive_take(shell_t *sh);
 void draw_drive(shell_t *sh, gfx_surface_t *s, int64_t at);
+
+/* guest.c: the choice of system. `why` as with LINK_GUEST_OPEN. */
+void open_guest(shell_t *sh, int why);
+void guest_key(shell_t *sh, os_key_t key, int64_t now);
+void guest_link(shell_t *sh);
+void guest_answer(shell_t *sh, int choice);
+/* The title of its dialogs, into `out`. */
+void guest_dialog(const shell_t *sh, ui_dialog_t *d, char *out, size_t size);
+/* Something is read or written, or it restarts: only Esc leads out, by stopping it. */
+bool guest_holds(const shell_t *sh);
+int64_t guest_due(const shell_t *sh, int64_t at);
+void draw_guest(const shell_t *sh, gfx_surface_t *s, int64_t at);
 
 /* store.c: the apps of the official source. */
 void open_store(shell_t *sh);
