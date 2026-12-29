@@ -17,7 +17,7 @@ Type or paste something unreadable, and Sushi says what it probably is and takes
 
 On the first screen and on a result, `;` `.` `,` and `/` are the arrows printed on them, so a text cannot begin with one of them there. In Russian the arrows need `Fn`.
 
-An operation that does not fit is pale. Take it anyway and Sushi shows the character that is in the way. There are at most seven steps, and at most 8 KB of data.
+An operation that does not fit is pale. Take it anyway and Sushi shows the character that is in the way. There are at most seven steps, and at most 8 KB of data. Opening a token shows what is in it, but does not check its signature.
 
 ## Where data comes from
 

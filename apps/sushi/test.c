@@ -11,12 +11,20 @@ extern const os_app_t app_sushi;
  * the keyboard and gives this app random numbers. What needs that is in typing_test.h. */
 #ifndef SUSHI_SYSTEM
 #define stage_sushi(allowed) ((void)(allowed))
+#else
+/* The app once more, for a computer whose queue is full in the middle of a picture. */
+static bool slow_send(unsigned id, const uint8_t *bytes, size_t size);
+#define app_sushi   app_slow
+#define os_hid_send slow_send
+#include "app.c"
+#undef app_sushi
+#undef os_hid_send
 #endif
 
 static const char packed[] =
     "H4sIAAAAAAAC/6tWKs/IV7JSys4sSc5IzVPSUSpJTMpJVbIy11HKTc0rVbKKVspNzM4ESuRlpmcWgRglqWCRWB2l/AKgFq"
     "uSotLUWgADkydvSQAAAA==";
-static const char note[] = "Spotkanie o 18:00", note64[] = "U3BvdGthbmllIG8gMTg6MDA=";
+static const char meeting[] = "Spotkanie o 18:00", note64[] = "U3BvdGthbmllIG8gMTg6MDA=";
 
 /* --- Hands --- */
 
@@ -219,6 +227,15 @@ static void test_screens(const char *language, int which)
     esc();
     esc();
     esc();
+    esc();
+
+    /* A token says so when nobody has checked its signature. */
+    stage_type("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJraXRjaGVuIn0.c2FtcGxl");
+    use("jwt");
+    if (which == PL)
+        shot("token", PL);
+    enter();
+    shot("token-tidy", EN | PL | RU);
     esc();
 
     /* The belt. */
@@ -424,6 +441,7 @@ static void test_widths(void)
         {TEXT_HEAD_HINT, Caption, 176},
         {TEXT_SUM_HINT, Caption, 176},
         {TEXT_LUHN_VALID, Mono, 216},
+        {TEXT_SIGNATURE, Caption, 140},
         {TEXT_NOT_BINARY, Row, 162},
         {TEXT_NOT_MORSE, Row, 162},
         {TEXT_NOT_IN_MORSE, Row, 162},
@@ -603,7 +621,7 @@ static void test_unpack(void)
     down(2);
     enter();
     enter();
-    CHECK(!strcmp(served(), note));
+    CHECK(!strcmp(served(), meeting));
     stage_close();
 }
 
@@ -652,6 +670,17 @@ static void test_steps(void)
     use("to-hex");
     use("to-hex");
     CHECK(stage_picture("too-long"));
+    esc();
+    esc();
+    /* The same inside a recipe that waited. */
+    stage_file("/sushi/recipes.txt", "Big\tto-hex to-hex reverse\n");
+    down(4);
+    enter();
+    enter();
+    down(3);
+    enter();
+    enter();
+    CHECK(stage_picture("recipe-too-long"));
     stage_close();
 }
 
@@ -679,7 +708,7 @@ static void test_belt(void)
 
 /* --- What becomes of it --- */
 
-static uint32_t big32(const uint8_t *p)
+static uint32_t word_at(const uint8_t *p)
 {
     return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
@@ -706,17 +735,17 @@ static void check_png(const char *path, const char *text)
     if (!p)
         return;
     CHECK(size > 60 && !memcmp(p, sign, 8));
-    int side = (int)big32(p + 16);
-    CHECK_EQ(big32(p + 20), side);
+    int side = (int)word_at(p + 16);
+    CHECK_EQ(word_at(p + 20), side);
     CHECK_EQ(p[24], 1); /* Bit. */
     CHECK_EQ(p[25], 0); /* Grey. */
     int seen = 0;
     while (at + 12 <= size) {
-        uint32_t n = big32(p + at);
+        uint32_t n = word_at(p + at);
         CHECK(at + 12 + n <= size);
         if (at + 12 + n > size)
             return;
-        CHECK_EQ(big32(p + at + 8 + n), crc(p + at + 4, n + 4));
+        CHECK_EQ(word_at(p + at + 8 + n), crc(p + at + 4, n + 4));
         if (!memcmp(p + at + 4, "IDAT", 4)) {
             data = p + at + 8 + 7;
             raw = n - 11;
@@ -729,7 +758,7 @@ static void check_png(const char *path, const char *text)
                 a = (a + data[i]) % 65521;
                 b = (b + a) % 65521;
             }
-            CHECK_EQ(big32(data + raw), b << 16 | a);
+            CHECK_EQ(word_at(data + raw), b << 16 | a);
         }
         seen++;
         at += 12 + n;
@@ -765,7 +794,7 @@ static void test_serve(void)
     enter();
     enter();
     enter(); /* The code, and its picture. */
-    check_png("/sushi/wynik-20261217-140502.png", note);
+    check_png("/sushi/wynik-20261217-140502.png", meeting);
     if (files_in("/sushi") != 1)
         CHECK_EQ(files_in("/sushi"), 1);
     enter(); /* Once is enough. */
@@ -778,13 +807,13 @@ static void test_serve(void)
     down(2);
     press(OS_KEY_ENTER);
     CHECK(file_is("/sushi/wynik-20261217-080000.txt", "old"));
-    CHECK(file_is("/sushi/wynik-20261217-080000-1.txt", note));
+    CHECK(file_is("/sushi/wynik-20261217-080000-1.txt", meeting));
     /* Without the time there are numbers. */
     stage_time(NULL);
     press(OS_KEY_ENTER);
     press(OS_KEY_ENTER);
-    CHECK(file_is("/sushi/wynik-1.txt", note));
-    CHECK(file_is("/sushi/wynik-2.txt", note));
+    CHECK(file_is("/sushi/wynik-1.txt", meeting));
+    CHECK(file_is("/sushi/wynik-2.txt", meeting));
     /* The recipe. */
     down(1);
     enter();
@@ -954,7 +983,7 @@ static void test_no_card(void)
     CHECK(stage_picture("history-last"));
     enter();
     stage_card_in(true);
-    CHECK(!strcmp(served(), note));
+    CHECK(!strcmp(served(), meeting));
     esc();
     CHECK(file_is("/sushi/history/000001.txt", "sushi 1 from-base64\nU3BvdGthbmllIG8gMTg6MDA="));
     /* Left alone, it goes there with the list. */
@@ -1099,6 +1128,24 @@ static void test_files(void)
         *p = (char)(*p >= 'a' ? *p - 32 : *p);
     CHECK(!strcmp(served(), upper));
     esc();
+    /* A file that is another one at the end gives no sum, longer or only written again. */
+    for (int longer = 0; longer < 2; longer++) {
+        down(3);
+        enter();
+        enter();
+        down(4);
+        press(OS_KEY_ENTER);
+        stage_wait(200);
+        os_time_t later = {.year = 2028, .month = 5, .day = 1 + longer, .hour = 9};
+        stage_time(&later);
+        stage_bytes("/large.bin", large, sizeof large - 100 + 50 * (size_t)longer);
+        stage_wait(8000);
+        CHECK(stage_picture("file-changed"));
+        stage_bytes("/large.bin", large, sizeof large);
+        esc();
+        stage_wait(100);
+        esc();
+    }
     /* Esc stops the knife. */
     down(3);
     enter();
@@ -1155,7 +1202,7 @@ static void test_inbox(void)
     stage_wait(600);
     CHECK(!stage_file_text("/sushi/inbox.txt"));
     enter();
-    CHECK(!strcmp(served(), note));
+    CHECK(!strcmp(served(), meeting));
     esc();
     /* A larger one stays where it is, for its sums. */
     stage_bytes("/sushi/inbox.txt", large, 20000);
