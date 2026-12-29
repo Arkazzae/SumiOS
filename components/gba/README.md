@@ -6,7 +6,8 @@ and an optional backing store. The [SumiOS app](../../apps/gba) supplies both fr
 microSD. There is no global mutable state.
 
 - Keep 32 KiB IWRAM and 96 KiB VRAM in the block. The rest holds processor and
-  peripheral state, palettes, OAM and a shared pool of 1 KiB pages.
+  peripheral state, palettes, OAM and a shared pool of pages of 512 bytes, a
+  sector of the card. A game touches 170 to 250 of them in a frame.
 - A repeating 32-bit pattern stands in for a uniform page. Unchanged cartridge
   data is discarded. Other dirty pages of the 256 KiB EWRAM and of the save
   move to a temporary file only on eviction. It can grow to 384 KiB. A frame that

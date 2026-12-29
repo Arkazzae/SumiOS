@@ -2,7 +2,7 @@
 #include "../common/ui.h"
 #include "builtin.h"
 
-_Static_assert(sizeof(gba_t) + 48 * GBA_PAGE <= OS_BLOCK_MAX,
+_Static_assert(sizeof(gba_t) + 96 * GBA_PAGE <= OS_BLOCK_MAX,
                "core leaves room for cartridge and SRAM");
 static bool read_rom(void *user, unsigned offset, void *data, unsigned bytes)
 {
@@ -194,15 +194,15 @@ bool gba_save(machine_t *m)
     /* A game that stopped on an error still has its save. */
     g->error = GBA_OK;
     /* Every page has to be readable before the replacement file is opened. */
-    uint8_t page[GBA_PAGE];
+    uint8_t pair[2][GBA_PAGE];
     os_file_t *file = NULL;
     unsigned pages = gba_chip_bytes(g) / GBA_PAGE;
     bool ok = true;
     for (unsigned pass = 0; pass < 2; pass++) {
         g->reads = g->writes = 0;
-        for (unsigned i = 0; ok && i < pages; i++)
-            ok = gba_save_page(g, i, page, false) &&
-                 (!pass || os_write(file, page, sizeof page));
+        for (unsigned i = 0; ok && i < pages; i += 2)
+            ok = gba_save_page(g, i, pair[0], false) && gba_save_page(g, i + 1, pair[1], false) &&
+                 (!pass || os_write(file, pair, sizeof pair));
         if (!pass && (!ok || !(file = os_open(m->save, OS_WRITE))))
             return false;
     }

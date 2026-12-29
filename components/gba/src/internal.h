@@ -100,7 +100,14 @@ static inline unsigned vaddr(unsigned a)
     a &= 0x1ffff;
     return a >= 0x18000 ? a - 0x8000 : a;
 }
-enum { SAVE_BASE = 256, CART_BASE = 512, NO_PAGE = 0xffff };
+enum {
+    PAGE_BITS = 9,
+    INSIDE = GBA_PAGE - 1,
+    WORK_PAGES = 262144 / GBA_PAGE,
+    SAVE_BASE = WORK_PAGES,
+    CART_BASE = GBA_WRITABLE
+};
+_Static_assert(1 << PAGE_BITS == GBA_PAGE, "one page size");
 /* The EEPROM shares the last cartridge region. A ROM over 16 MiB leaves it 256 bytes. */
 static inline bool serial(const gba_t *g, uint32_t a)
 {
@@ -109,7 +116,7 @@ static inline bool serial(const gba_t *g, uint32_t a)
 }
 static inline unsigned rom_tag(uint32_t a)
 {
-    return CART_BASE + ((a & 0x1ffffff) >> 10);
+    return CART_BASE + ((a & 0x1ffffff) >> PAGE_BITS);
 }
 static inline const uint8_t *cartridge(gba_t *g, uint32_t a)
 {

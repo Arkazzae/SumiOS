@@ -1,4 +1,4 @@
-/* 1 KiB pages. Uniform work RAM (including the BIOS clear) needs only
+/* Pages of 512 bytes. Uniform work RAM (including the BIOS clear) needs only
  * a 32-bit pattern. The ROM and work RAM share every other free byte. */
 #include "internal.h"
 
@@ -23,28 +23,38 @@ static bool transfer(gba_t *g, unsigned tag, uint8_t *page, bool write)
     gba_fail(g, GBA_IO);
     return false;
 }
+/* What a slot holds. */
+enum { WRITABLE = 1, CHANGED = 2 };
 static bool evict(gba_t *g, unsigned i)
 {
     unsigned tag = g->tag[i];
-    if (tag < CART_BASE) {
-        if (g->changed[i]) {
-            uint8_t *p = g->pool + i * GBA_PAGE;
-            uint32_t first = rd32(p);
-            unsigned n = 4;
-            while (n < GBA_PAGE && rd32(p + n) == first)
-                n += 4;
-            if (n == GBA_PAGE) {
-                g->fill[tag] = first;
-                /* Keep its disk slot reserved, but mark it stale. */
-                g->back[tag] |= 0x8000;
-            } else {
-                g->back[tag] &= 0x7fff;
-                if (!transfer(g, tag, p, true))
-                    return false;
-            }
+    if (g->kind[i] & CHANGED) {
+        uint8_t *p = g->pool + i * GBA_PAGE;
+        uint32_t first = rd32(p);
+        unsigned n = 4;
+        while (n < GBA_PAGE && rd32(p + n) == first)
+            n += 4;
+        if (n == GBA_PAGE) {
+            g->fill[tag] = first;
+            /* Keep its disk slot reserved, but mark it stale. */
+            g->back[tag] |= 0x8000;
+        } else {
+            g->back[tag] &= 0x7fff;
+            if (!transfer(g, tag, p, true))
+                return false;
         }
-        g->resident[tag] = 0;
     }
+    if (g->kind[i] & WRITABLE)
+        g->resident[tag] = 0;
+    else {
+        /* An empty slot, after an error, is in no chain. */
+        uint8_t *at = &g->chain[tag & 255];
+        while (*at && *at != i + 1)
+            at = &g->after[*at - 1];
+        if (*at)
+            *at = g->after[i];
+    }
+    g->kind[i] = 0;
     return true;
 }
 /* Forget the pages in use. While they are linked, nobody counts their use: so each
@@ -59,7 +69,7 @@ static void refresh(gba_t *g)
     for (unsigned write = 0; write < 2; write++)
         for (unsigned i = 0; i < GBA_LINKS; i++) {
             const gba_link_t *l = &g->link[write][i];
-            uintptr_t at = l->base + (l->tag << 10) - (uintptr_t)g->pool;
+            uintptr_t at = l->base + (l->tag << PAGE_BITS) - (uintptr_t)g->pool;
             if (l->tag != ~0u && at < g->used * GBA_PAGE)
                 g->stamp[at / GBA_PAGE] = g->clock;
         }
@@ -68,87 +78,89 @@ static void refresh(gba_t *g)
         g->stamp[at / GBA_PAGE] = g->clock;
     gba_unlink(g);
 }
+/* The page used longest ago makes room, one of the cartridge before one that was
+ * written. A frame that needs a little more than there is would throw each page out
+ * just before its next use. So once a frame has read some, any page may go. */
+static unsigned victim(gba_t *g)
+{
+    unsigned most = 0, slot = 0;
+    refresh(g);
+    unsigned any = g->clock * 0x9e3779b1u >> 8;
+    if (g->reads > 16)
+        for (unsigned i = 0, at = any % g->used; i < g->used; i++, at++) {
+            if (at == g->used)
+                at = 0;
+            if (g->stamp[at] != g->clock && !(g->kind[at] & CHANGED))
+                return at;
+        }
+    for (unsigned i = 0; i < g->used; i++) {
+        unsigned age = (uint16_t)(g->clock - g->stamp[i]) * 2 + !(g->kind[i] & CHANGED) + 1;
+        if (age > most && g->pool + i * GBA_PAGE != g->code) {
+            most = age;
+            slot = i;
+        }
+    }
+    return slot;
+}
 uint8_t *gba_page(gba_t *g, unsigned tag, bool write)
 {
     if (g->error)
         return NULL;
-    unsigned slot = g->slots;
-    if (tag < CART_BASE) {
-        if (g->resident[tag])
-            slot = g->resident[tag] - 1;
-        else if (!write && (!g->back[tag] || (g->back[tag] & 0x8000)))
+    unsigned slot = 0;
+    bool cart = tag >= CART_BASE;
+    if (!cart) {
+        slot = g->resident[tag];
+        if (!slot && !write && (!g->back[tag] || (g->back[tag] & 0x8000)))
             return NULL;
     } else {
-        /* The last code page is usually revisited after a data read. A
-         * direct-mapped hint avoids walking the pool on each such switch. */
-        unsigned hint = g->rom_hint[tag & 255];
-        if (hint < g->used && g->tag[hint] == tag)
-            slot = hint;
-        else
-            for (unsigned i = 0; i < g->used; i++)
-                if (g->tag[i] == tag) {
-                    slot = i;
-                    break;
-                }
+        tag -= CART_BASE;
+        slot = g->chain[tag & 255];
+        while (slot && g->tag[slot - 1] != tag)
+            slot = g->after[slot - 1];
     }
-    if (slot == g->slots) {
+    if (!slot--) {
         if (g->used < g->slots)
             slot = g->used++;
         else {
-            refresh(g);
-            unsigned most = 0;
-            for (unsigned i = 0; i < g->used; i++) {
-                /* Favour keeping written RAM over an equally old ROM page. */
-                unsigned age = (uint16_t)(g->clock - g->stamp[i]) * 2 + !g->changed[i] + 1;
-                if (age > most && g->pool + i * GBA_PAGE != g->code) {
-                    most = age;
-                    slot = i;
-                }
-            }
+            slot = victim(g);
             if (!evict(g, slot))
                 return NULL;
         }
         uint8_t *p = g->pool + slot * GBA_PAGE;
-        g->tag[slot] = tag;
-        g->changed[slot] = false;
-        if (tag < CART_BASE) {
+        if (cart) {
+            unsigned offset = tag * GBA_PAGE, bytes = g->size - offset;
+            if (bytes > GBA_PAGE)
+                bytes = GBA_PAGE;
+            else
+                memset(p, 0xff, GBA_PAGE);
+            if (++g->reads + g->writes > GBA_IO_LIMIT) {
+                gba_fail(g, GBA_BUSY);
+                return NULL;
+            }
+            if (!g->rom(g->user, offset, p, bytes)) {
+                gba_fail(g, GBA_IO);
+                return NULL;
+            }
+            g->after[slot] = g->chain[tag & 255];
+            g->chain[tag & 255] = slot + 1;
+        } else {
             if (g->back[tag] && !(g->back[tag] & 0x8000)) {
-                if (!transfer(g, tag, p, false)) {
-                    g->tag[slot] = NO_PAGE;
+                if (!transfer(g, tag, p, false))
                     return NULL;
-                }
             } else {
                 uint32_t v = g->fill[tag];
                 for (unsigned j = 0; j < GBA_PAGE; j += 4)
                     wr32(p + j, v);
             }
             g->resident[tag] = slot + 1;
-        } else {
-            unsigned offset = (tag - CART_BASE) * GBA_PAGE;
-            if (++g->reads + g->writes > GBA_IO_LIMIT) {
-                g->tag[slot] = NO_PAGE;
-                gba_fail(g, GBA_BUSY);
-                return NULL;
-            }
-            unsigned bytes = g->size - offset;
-            if (bytes > GBA_PAGE)
-                bytes = GBA_PAGE;
-            if (bytes < GBA_PAGE)
-                memset(p, 0xff, GBA_PAGE);
-            if (!g->rom(g->user, offset, p, bytes)) {
-                g->tag[slot] = NO_PAGE;
-                gba_fail(g, GBA_IO);
-                return NULL;
-            }
+            g->kind[slot] = WRITABLE;
         }
+        g->tag[slot] = tag;
     }
     g->stamp[slot] = g->clock;
-    g->changed[slot] |= write;
-    uint8_t *p = g->pool + slot * GBA_PAGE;
-    if (tag >= CART_BASE) {
-        g->rom_hint[tag & 255] = slot;
-    }
-    return p;
+    if (write)
+        g->kind[slot] = WRITABLE | CHANGED;
+    return g->pool + slot * GBA_PAGE;
 }
 /* Make a page of one repeated word. It needs no slot unless it has one already. */
 void gba_uniform(gba_t *g, unsigned tag, uint32_t v)
@@ -160,7 +172,7 @@ void gba_uniform(gba_t *g, unsigned tag, uint32_t v)
         uint8_t *p = g->pool + i * GBA_PAGE;
         for (unsigned j = 0; j < GBA_PAGE; j += 4)
             wr32(p + j, v);
-        g->changed[i] = false;
+        g->kind[i] = WRITABLE;
         gba_unlink(g);
     }
 }
@@ -210,37 +222,37 @@ static unsigned mask(unsigned width)
 }
 uint8_t *gba_link(gba_t *g, uint32_t a, bool write)
 {
-    gba_link_t *l = &g->link[write][(a >> 10) & (GBA_LINKS - 1)];
+    gba_link_t *l = &g->link[write][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
     uint8_t *p = NULL;
-    if (l->tag == a >> 10)
-        return (uint8_t *)(l->base + (a & ~1023u));
-    unsigned region = a >> 24, tag = (a >> 10) & 255;
+    if (l->tag == a >> PAGE_BITS)
+        return (uint8_t *)(l->base + (a & ~INSIDE));
+    unsigned region = a >> 24, tag = (a >> PAGE_BITS) & (WORK_PAGES - 1);
     switch (region) {
     case 2:
         p = gba_page(g, tag, write);
         break;
     case 3:
-        p = g->iwram + (a & 0x7c00);
+        p = g->iwram + (a & 0x7fff & ~INSIDE);
         break;
     case 5:
-        p = (uint8_t *)g->palette;
+        p = (uint8_t *)g->palette + (a & 1023 & ~INSIDE);
         break;
     case 6:
-        p = g->vram + vaddr(a & ~1023u);
+        p = g->vram + vaddr(a & ~INSIDE);
         break;
     case 7:
-        p = (uint8_t *)g->oam;
+        p = (uint8_t *)g->oam + (a & 1023 & ~INSIDE);
         break;
     case 8 ... 13:
         if (write || (region == 13 && g->chip == GBA_EEPROM) ||
-            (a & 0x1fffc00) + GBA_PAGE > g->size)
+            (a & 0x1ffffff & ~INSIDE) + GBA_PAGE > g->size)
             return NULL;
         p = gba_page(g, rom_tag(a), false);
         break;
     }
     if (p) {
-        l->tag = a >> 10;
-        l->base = (uintptr_t)p - (a & ~1023u);
+        l->tag = a >> PAGE_BITS;
+        l->base = (uintptr_t)p - (a & ~INSIDE);
     }
     return p;
 }
@@ -267,9 +279,9 @@ uint32_t gba_data(gba_t *g, uint32_t a, unsigned w)
             return rotate(g->latch, (a & 3) * 8) & mask(w);
         break;
     case 2: {
-        unsigned tag = (a >> 10) & 255;
+        unsigned tag = (a >> PAGE_BITS) & (WORK_PAGES - 1);
         uint8_t *p = gba_page(g, tag, false);
-        return p ? get(p + (a & 1023), w) : (g->fill[tag] >> ((a & 3) * 8)) & mask(w);
+        return p ? get(p + (a & INSIDE), w) : (g->fill[tag] >> ((a & 3) * 8)) & mask(w);
     }
     case 3:
         return get(g->iwram + (a & 32767), w);
@@ -302,7 +314,7 @@ uint32_t gba_data(gba_t *g, uint32_t a, unsigned w)
             return w == 4 ? v | ((v + 1) << 16) : w == 2 ? v : (v >> ((a & 1) * 8)) & 255;
         }
         const uint8_t *p = cartridge(g, a);
-        return p ? get(p + (a & 1023), w) : 0;
+        return p ? get(p + (a & INSIDE), w) : 0;
     }
     }
     return 0;
@@ -360,13 +372,13 @@ void gba_store(gba_t *g, uint32_t a, uint32_t v, unsigned w)
     a &= ~(w - 1);
     switch (high) {
     case 2: {
-        unsigned tag = (a >> 10) & 255;
+        unsigned tag = (a >> PAGE_BITS) & (WORK_PAGES - 1);
         if (!g->resident[tag] && (!g->back[tag] || (g->back[tag] & 0x8000)) &&
             ((v ^ (g->fill[tag] >> ((a & 3) * 8))) & mask(w)) == 0)
             return;
         uint8_t *p = g->loop.watch ? gba_page(g, tag, true) : gba_link(g, a, true);
         if (p)
-            put(p + (a & 1023), v, w);
+            put(p + (a & INSIDE), v, w);
         break;
     }
     case 3:
@@ -388,7 +400,7 @@ void gba_store(gba_t *g, uint32_t a, uint32_t v, unsigned w)
         if (w == 1)
             g->palette[(a >> 1) & 511] = (v & 255) * 257;
         else
-            put(gba_link(g, a, true) + (a & 1023), v, w);
+            put(gba_link(g, a, true) + (a & INSIDE), v, w);
         break;
     case 6: {
         unsigned off = vaddr(a);
@@ -396,22 +408,23 @@ void gba_store(gba_t *g, uint32_t a, uint32_t v, unsigned w)
             if (off < ((REG(0) & 7) >= 3 ? 0x14000u : 0x10000u))
                 wr16(g->vram + (off & ~1u), (v & 255) * 257);
         } else
-            put(gba_link(g, a, true) + (a & 1023), v, w);
+            put(gba_link(g, a, true) + (a & INSIDE), v, w);
         break;
     }
     case 7:
         if (w != 1)
-            put(gba_link(g, a, true) + (a & 1023), v, w);
+            put(gba_link(g, a, true) + (a & INSIDE), v, w);
         break;
     }
 }
-/* Coalesce complete fills instead of evicting every page on reset. */
+/* Coalesce complete fills instead of evicting every page on reset. Whole KiB cost
+ * no clocks here: that is part of the timing, whatever the size of a page is. */
 void gba_fill(gba_t *g, unsigned a, unsigned bytes, uint32_t v)
 {
     while (bytes >= 4 && !g->error) {
         if ((a >> 24) == 2 && !(a & 1023) && bytes >= 1024) {
-            gba_uniform(g, (a >> 10) & 255, v);
-            a += 1024;
+            for (unsigned end = a + 1024; a < end; a += GBA_PAGE)
+                gba_uniform(g, (a >> PAGE_BITS) & (WORK_PAGES - 1), v);
             bytes -= 1024;
         } else {
             gba_write(g, a, v, 4);
@@ -423,7 +436,7 @@ void gba_fill(gba_t *g, unsigned a, unsigned bytes, uint32_t v)
 gba_result_t gba_init(gba_t *g, size_t bytes, void *user, unsigned size, gba_rom_t rom,
                       gba_swap_t swap)
 {
-    if (!g || bytes < sizeof(*g) + 16 * GBA_PAGE)
+    if (!g || bytes < sizeof(*g) + 32 * GBA_PAGE)
         return GBA_MEMORY;
     memset(g, 0, sizeof *g);
     if (size < 192 || size > GBA_MAX || !rom)

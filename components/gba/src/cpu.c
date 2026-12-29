@@ -259,10 +259,10 @@ static bool enter(gba_t *g)
          * code. An approximation: a real one runs dry after data accesses. */
         if (REG(0x204) & 0x4000)
             g->fetch[0] = g->fetch[1] = small ? 1 : 2;
-        unsigned left = g->size - (a & 0x1fffc00);
+        unsigned left = g->size - (a & 0x1ffffff & ~INSIDE);
         if (left < GBA_PAGE)
             left = (left + size - 1) & ~(size - 1);
-        return window(g, page, a & ~1023u, left < GBA_PAGE ? left : GBA_PAGE);
+        return window(g, page, a & ~INSIDE, left < GBA_PAGE ? left : GBA_PAGE);
     }
     if (region != 2 && region != 3 && region != 6) {
         if (a != 0x138 || (c->psr & 31) != 18)
@@ -298,18 +298,26 @@ static uint8_t *run_of(gba_t *g, uint32_t a, unsigned bytes, bool write)
         return NULL;
     if (a >> 24 == 3)
         return (a & 32767) + bytes <= 32768 ? g->iwram + (a & 32767) : NULL;
-    if ((a & 1023) + bytes > GBA_PAGE)
+    if ((a & INSIDE) + bytes > GBA_PAGE)
         return NULL;
     uint8_t *page = gba_link(g, a, write);
-    return page ? page + (a & 1023) : NULL;
+    return page ? page + (a & INSIDE) : NULL;
 }
 
 /* The familiar LDRH / CMP immediate / Bcc back to LDRH loop. The
  * destination cannot be the base. Allow only display status and VCOUNT,
  * both stable until the next display event. Avoid speculative bus reads. */
-static bool polling(const gba_cpu_t *c, const uint8_t *branch)
+static bool polling(gba_t *g, const uint8_t *branch)
 {
-    unsigned load = fetch(branch - 4, true), compare = fetch(branch - 2, true);
+    const gba_cpu_t *c = &g->cpu;
+    uint32_t a = address(g, branch);
+    /* The clocks of this short cut are part of the timing: it holds for loops within
+     * 1 KiB, whatever the size of a page is. */
+    if ((a & 1023) < 4)
+        return false;
+    bool near = (a & INSIDE) >= 4;
+    unsigned load = near ? fetch(branch - 4, true) : gba_look(g, a - 4, 2);
+    unsigned compare = near ? fetch(branch - 2, true) : gba_look(g, a - 2, 2);
     unsigned d = load & 7, s = (load >> 3) & 7;
     if ((load & 0xf800) != 0x8800 || s == d || (compare >> 8) != (40 + d))
         return false;
@@ -418,9 +426,9 @@ static inline uint32_t load(gba_t *g, uint32_t a, unsigned w, unsigned *cycles)
         *cycles += 2;
         return w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
     }
-    const gba_link_t *l = &g->link[0][(a >> 10) & (GBA_LINKS - 1)];
+    const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
     uint32_t v;
-    if (l->tag == a >> 10) {
+    if (l->tag == a >> PAGE_BITS) {
         const uint8_t *p = (const uint8_t *)(l->base + (a & (0u - w)));
         v = w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
     } else {
@@ -461,8 +469,8 @@ static inline bool save(gba_t *g, uint32_t a, uint32_t v, unsigned w, unsigned *
         return true;
     }
     unsigned clocks = g->wait[0][w == 4][region & 15];
-    const gba_link_t *l = &g->link[1][(a >> 10) & (GBA_LINKS - 1)];
-    if (l->tag == a >> 10 && (w > 1 || region == 2)) {
+    const gba_link_t *l = &g->link[1][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
+    if (l->tag == a >> PAGE_BITS && (w > 1 || region == 2)) {
         uint8_t *p = (uint8_t *)(l->base + (a & (0u - w)));
         if (w == 4)
             *(word_t *)p = v;
@@ -917,13 +925,13 @@ taken:
             goto sleep;
         }
     }
+    if (!g->timers && (op & 0xf0ff) == 0xd0fc && g->code != g->iwram && polling(g, ip - 2))
+        goto still;
     if ((uintptr_t)to - (uintptr_t)g->code >= g->code_size || to == ip) {
         t = address(g, to);
         bus = false;
         goto far;
     }
-    if (!g->timers && (op & 0xf0ff) == 0xd0fc && g->code != g->iwram && polling(c, ip - 2))
-        goto still;
 local:
     cycles += next + g->jump;
     ip = to;
