@@ -1,7 +1,7 @@
 /* Shared browser, cartridge cache, scaling and pause menu for SMS/GG and PC Engine.
  * Included once by each app after its machine-specific bindings. */
 #pragma once
-enum { PAGE = 8192, SLOTS = 24, MAX_MISSES = 24, LCD_W = 180 };
+enum { PAGE = 8192, SLOTS = 24, MAX_MISSES = 24, LCD_W = 180, KEPT = 352 };
 typedef struct {
     console_t *core;
     os_file_t *rom;
@@ -12,9 +12,10 @@ typedef struct {
     uint8_t *cache;
     gfx_surface_t *surface;
     unsigned width, row;
-    uint16_t index[LCD_W];
-    uint32_t previous[LCD_W];
-    uint8_t weight[LCD_W];
+    uint16_t index[LCD_W], previous[LCD_W]; /* previous: the line in kept, scaled */
+    uint8_t weight[LCD_W], first[KEPT / 8 + 1];
+    uint32_t kept[KEPT / 2];
+    bool known; /* previous was made from kept */
     int16_t pcm[256];
     bool sound;
 } machine_t;
@@ -129,42 +130,97 @@ static uint32_t mix(uint32_t a, uint32_t b, unsigned w)
 {
     return (((a << 5) + (b - a) * w) >> 5) & 0x07e0f81fu;
 }
+/* Most neighbours in a game have the same colour. */
+static uint16_t blend(unsigned a, unsigned b, unsigned w)
+{
+    if (a == b)
+        return a;
+    uint32_t c = mix(expand(a), expand(b), w);
+    return c | (c >> 16);
+}
+/* Where a row of the screen lies between two lines, in 32nds. */
+static unsigned place(unsigned row, unsigned h)
+{
+    unsigned a = (row * 32 + 16) * h / 135;
+    return a > 16 ? a - 16 : 0;
+}
+static void columns(machine_t *m, unsigned w)
+{
+    unsigned width = lcd_width(m->core);
+    m->width = w;
+    m->known = false;
+    for (unsigned x = 0; x < width; x++) {
+        unsigned a = (x * 32 + 16) * w / width;
+        a = a > 16 ? a - 16 : 0;
+        /* The last dot has no neighbour: take all of it as the right one of a pair. */
+        bool edge = (a >> 5) + 1 >= w;
+        m->index[x] = edge ? w - 2 : a >> 5;
+        m->weight[x] = edge ? 32 : a & 31;
+        if (w <= KEPT) /* every eight dots give at least one column then */
+            m->first[m->index[x] / 8 + 1] = x + 1;
+    }
+}
+static void dots(machine_t *m, const uint16_t *pixels, unsigned x, unsigned end, uint16_t *out,
+                 unsigned by, bool keep)
+{
+    for (; x < end; x++) {
+        const uint16_t *at = pixels + m->index[x];
+        unsigned c = blend(at[0], at[1], m->weight[x]);
+        if (out)
+            out[x] = blend(m->previous[x], c, by);
+        if (keep)
+            m->previous[x] = c;
+    }
+}
+/* One line into a row of the screen, into previous, or both. Eight dots that equal the
+ * kept line need no scaling. */
+static void line_to_row(machine_t *m, const uint16_t *pixels, uint16_t *out, unsigned by, bool keep)
+{
+    if (m->width > KEPT || ((uintptr_t)pixels & 3)) {
+        dots(m, pixels, 0, lcd_width(m->core), out, by, keep);
+        m->known = m->known && !keep;
+        return;
+    }
+    typedef uint32_t __attribute__((may_alias)) pair_t;
+    const pair_t *in = (const pair_t *)pixels;
+    uint32_t *kept = m->kept, all = !m->known, next = in[0] ^ kept[0];
+    unsigned blocks = m->width / 8;
+    for (unsigned b = 0; b < blocks; b++, in += 4, kept += 4) {
+        unsigned x = m->first[b], end = m->first[b + 1];
+        uint32_t changed = all | next | (in[1] ^ kept[1]) | (in[2] ^ kept[2]) | (in[3] ^ kept[3]);
+        /* The last dot is mixed with the first one of the next block. */
+        next = b + 1 < blocks ? in[4] ^ kept[4] : 0;
+        if (changed | next) {
+            dots(m, pixels, x, end, out, by, keep);
+            if (keep)
+                for (unsigned i = 0; i < 4; i++)
+                    kept[i] = in[i];
+        } else if (out) {
+            for (; x < end; x++)
+                out[x] = m->previous[x];
+        }
+    }
+    m->known |= keep;
+}
 static void scanline(void *user, unsigned y, unsigned w, unsigned h, const uint16_t *pixels)
 {
     machine_t *m = user;
-    unsigned width = lcd_width(m->core), left = (240 - width) / 2;
-    if (m->width != w) {
-        m->width = w;
-        for (unsigned x = 0; x < width; x++) {
-            unsigned a = (x * 32 + 16) * w / width;
-            a = a > 16 ? a - 16 : 0;
-            m->index[x] = a >> 5;
-            m->weight[x] = a & 31;
-        }
-    }
-    while (m->row < 135) {
-        unsigned a = (m->row * 32 + 16) * h / 135;
-        a = a > 16 ? a - 16 : 0;
-        unsigned top = a >> 5;
+    if (m->width != w)
+        columns(m, w);
+    bool last = y + 1 == h, keep = false;
+    while (m->row < 135 && !keep) {
+        unsigned a = place(m->row, h), top = a >> 5;
         if (y < top)
             return;
-        bool last = y + 1 == h;
-        bool draw = y > top || last;
-        uint16_t *out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride);
-        for (unsigned x = 0; x < width; x++) {
-            unsigned j = m->index[x];
-            uint32_t value =
-                mix(expand(pixels[j]), expand(pixels[j + 1 < w ? j + 1 : j]), m->weight[x]);
-            if (draw) {
-                uint32_t c = y == top ? value : mix(m->previous[x], value, a & 31);
-                out[left + x] = c | (c >> 16);
-            }
-            if (!draw)
-                m->previous[x] = value;
+        uint16_t *out = NULL;
+        if (y > top || last) {
+            out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride) +
+                  (240 - lcd_width(m->core)) / 2;
+            m->row++;
         }
-        if (!draw)
-            return;
-        m->row++;
+        /* The next row may begin with the line that ends this one. */
+        keep = !last && place(m->row, h) >> 5 == y;
+        line_to_row(m, pixels, out, y == top ? 32 : a & 31, keep);
     }
 }
 static const char *play_frame(machine_t *m, gfx_surface_t *screen, uint16_t buttons)
