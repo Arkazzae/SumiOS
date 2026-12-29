@@ -24,8 +24,13 @@ static bool game_name(const char *name)
 }
 static bool boot_game(console_t *s, void *user, sms_page_t page, unsigned bytes, const char *name)
 {
-    return sms_init(s, user, page, bytes, gear(name),
-                    strstr(name, "(Europe)") || strstr(name, "(E)"));
+    if (!sms_init(s, user, page, bytes, gear(name),
+                  strstr(name, "(Europe)") || strstr(name, "(E)")))
+        return false;
+    /* A BIOS holds the same header as a cartridge, so only its name tells it apart. */
+    if (strstr(name, "[BIOS]"))
+        sms_bios(s);
+    return true;
 }
 static unsigned lcd_width(const console_t *s)
 {

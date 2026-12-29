@@ -48,6 +48,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - Games and videos run on without sound when the volume is 0. Before, the emulators and Video closed with "Sound muted".
 - A cancelled request in a network app says that it was cancelled, not that the list is empty.
 - SNES games that move or stop a picture interrupt within a line no longer get the old one.
+- Sega 8-bit starts a Master System BIOS with a built-in game when its file name contains `[BIOS]`.
 
 ## 0.1.0-alpha.9 (2026-12-27)
 

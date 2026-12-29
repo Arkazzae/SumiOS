@@ -61,6 +61,22 @@ static void core(void)
     sms_frame(&s, SMS_START, NULL, pcm);
     CHECK(s.samples > 210 && s.samples < 230);
 }
+/* Port $3E switches the slot that holds the image: bit 6 for a cartridge, bit 3 for a BIOS. */
+static void slots(void)
+{
+    memset(cart, 0x5a, 8192);
+    CHECK(sms_init(&s, cart, page, 65536, false, false));
+    CHECK_EQ(sms_read(&s, 0), 0x5a);
+    sms_out(&s, 0x3e, 0xe0);
+    CHECK_EQ(sms_read(&s, 0), 255);
+    sms_out(&s, 0x3e, 0xa8);
+    CHECK_EQ(sms_read(&s, 0), 0x5a);
+    sms_bios(&s);
+    CHECK_EQ(s.mem, 0xe0);
+    CHECK_EQ(sms_read(&s, 0), 0x5a);
+    sms_out(&s, 0x3e, 0xa8);
+    CHECK_EQ(sms_read(&s, 0), 255);
+}
 static void demo(void)
 {
     memcpy(cart, builtin_rom, sizeof builtin_rom);
@@ -116,6 +132,42 @@ static void leave(void)
     press(OS_KEY_UP);
     start();
 }
+/* What the program in the file writes to its first byte of cartridge RAM. */
+static int saved(const char *name, const uint8_t *code, size_t bytes)
+{
+    char path[OS_PATH_MAX + 1];
+    memset(cart, 0, sizeof cart);
+    memcpy(cart, code, bytes);
+    snprintf(path, sizeof path, "/sms/%s", name);
+    stage_bytes(path, cart, 8192);
+    stage_open(&app_sms);
+    stage_wait(100);
+    press(OS_KEY_DOWN);
+    start();
+    leave();
+    stage_close();
+    CHECK(os_remove(path));
+    strcat(path, ".sav");
+    size_t n;
+    const uint8_t *save = stage_file_bytes(path, &n);
+    int value = save ? save[0] : -1;
+    if (save)
+        CHECK(os_remove(path));
+    return value;
+}
+static void names(void)
+{
+    CHECK(os_remove("/sms/Check.SmS") && os_remove("/sms/Tide.GG"));
+    /* Select the BIOS slot, then store 7 and halt. A cartridge loses its own code. */
+    static const uint8_t bios[] = {0x3e, 0xe0, 0xd3, 0x3e, 0x3e, 8,    0x32,
+                                   0xfc, 0xff, 0x3e, 7,    0x32, 0, 0x80, 0x76};
+    CHECK_EQ(saved("[BIOS] Check.sms", bios, sizeof bios), 7);
+    CHECK(saved("Check.sms", bios, sizeof bios) != 7);
+    /* The other way round for an ordinary cartridge. */
+    static const uint8_t game[] = {0x3e, 0xa8, 0xd3, 0x3e, 0x3e, 8,    0x32,
+                                   0xfc, 0xff, 0x3e, 7,    0x32, 0, 0x80, 0x76};
+    CHECK_EQ(saved("Check (Bios).sms", game, sizeof game), 7);
+}
 static void library(void)
 {
     stage_language("pl");
@@ -165,7 +217,9 @@ static void library(void)
 int main(void)
 {
     core();
+    slots();
     demo();
     library();
+    names();
     TEST_END();
 }
