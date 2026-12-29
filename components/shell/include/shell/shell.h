@@ -23,7 +23,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 220, /* Apps, the four tiles, the main page of settings and one row more. */
+    SHELL_FOUND_MAX = 221, /* Apps, the four tiles, the main page of settings and one row more. */
     /* Bytes of typed text, where a letter of Cyrillic counts as one. More do not fit the field. */
     SHELL_TYPED_MAX = 20,
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
@@ -229,6 +229,14 @@ typedef struct {
             uint8_t asked; /* A request the state does not show yet. */
             bool stop;     /* Enter stops the music too: the screen has said so. */
         } drive;           /* The card as a USB drive, see drive.c. */
+        struct {
+            uint32_t until;           /* At the start it goes on then, in ms of `now`. 0: it waits. */
+            uint8_t row, top;         /* Of the list. */
+            uint8_t state, view;      /* The state that the page has followed, and the question. */
+            uint8_t about, pick : 1;  /* The dialog, and which of two choices is selected. */
+            bool start : 1;           /* The desktop has not been shown yet. */
+            bool update : 1;          /* It opened in place of the update's page. */
+        } guest;           /* The choice of system, see guest.c. */
     };
     uint8_t part, digits;      /* Which of them, and how many digits are typed into it. */
     uint8_t trying;            /* The look of home being chosen. */
@@ -410,6 +418,14 @@ void shell_copying(shell_t *sh, const char *name, const uint8_t *icon, int perce
 void shell_refuse(shell_t *sh, const ui_dialog_t *dialog);
 /* The same instead of lending the card, once shell_request asked for that. */
 void shell_refuse_drive(shell_t *sh, const ui_dialog_t *dialog);
+
+/* At the start, before the first picture: the choice of system, or with `back` why the other one
+ * ended. The choice goes on to home by itself after 10 seconds without a key. */
+void shell_choose(shell_t *sh, bool back, int64_t now);
+/* Those seconds have run out, and the page has asked to be closed. Before each shell_draw. */
+bool shell_choice_over(shell_t *sh, int64_t now);
+/* Instead of the page that LINK_GUEST_OPEN asked for. */
+void shell_refuse_guest(shell_t *sh, const ui_dialog_t *dialog);
 
 /* The choice taken in the last dialog of the caller, 0 or 1, once. -1 when there is none, or it
  * was left with Esc. */

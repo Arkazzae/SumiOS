@@ -1721,6 +1721,105 @@ static void drive(void)
     moment("drive-row", &sh);
 }
 
+/* What the choice of system says in every state. */
+static const struct {
+    const char *name;
+    link_guest_t facts;
+} guests[] = {
+    {"guest-empty", {.card = true}},
+    {"guest-no-card", {0}},
+    {"guest-reading", {.state = LINK_GUEST_READING, .percent = 62}},
+    {"guest-found", {.state = LINK_GUEST_FOUND, .takes = 2355, .give = 3, .warned = true}},
+    {"guest-found-one", {.state = LINK_GUEST_FOUND, .takes = 1434, .give = 1, .warned = true}},
+    {"guest-found-none", {.state = LINK_GUEST_FOUND, .takes = 1434, .warned = true}},
+    {"guest-copying", {.state = LINK_GUEST_COPYING, .percent = 46, .done = 1024, .size = 2150}},
+    {"guest-ready", {.state = LINK_GUEST_READY, .here = true}},
+    {"guest-leaving", {.state = LINK_GUEST_LEAVING, .here = true}},
+    {"guest-removing", {.state = LINK_GUEST_REMOVING, .here = true}},
+    {"guest-moving", {.state = LINK_GUEST_MOVING, .percent = 30}},
+    {"guest-restarting", {.state = LINK_GUEST_RESTARTING}},
+    {"guest-cut", {.state = LINK_GUEST_CUT}},
+    {"guest-back", {.state = LINK_GUEST_BACK, .why = LINK_GUEST_STOPPED, .here = true}},
+    {"guest-back-broken", {.state = LINK_GUEST_BACK, .why = LINK_GUEST_NO_START, .here = true}},
+    {"guest-in-way", {.state = LINK_GUEST_IN_WAY, .here = true}},
+    {"guest-not-firmware", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_NOT_FIRMWARE}},
+    {"guest-other-chip", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_OTHER_CHIP}},
+    {"guest-damaged", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_DAMAGED}},
+    {"guest-encrypted", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_ENCRYPTED}},
+    {"guest-unsupported", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_UNSUPPORTED}},
+    {"guest-too-large", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_TOO_LARGE, .takes = 6349, .most = 4800}},
+    {"guest-card-gone", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_NO_CARD}},
+    {"guest-card-error", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_CARD_ERROR}},
+    {"guest-flash", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_FLASH}},
+    {"guest-settling", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_SETTLING}},
+    {"guest-busy", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_BUSY}},
+    {"guest-no-start", {.state = LINK_GUEST_FAILED, .why = LINK_GUEST_NO_START, .here = true}},
+};
+static link_guest_t another;
+
+static void guest_says(shell_t *sh, link_guest_t facts)
+{
+    static const link_guest_file_t files[] = {
+        {"Metronome Deluxe 2.bin", 1468006}, {"synth.bin", 2202009}, {"terminal.bin", 891289}, {"zoo.bin", 1048576}};
+    another = facts;
+    another.files = files;
+    strcpy(another.name, "Tools");
+    strcpy(another.file, "synth.bin");
+    link.guest = &another;
+    shell_link(sh);
+}
+
+/* Another firmware: the row, the list, every state, the warning and the questions. */
+static void guest(void)
+{
+    shell_t sh;
+    start(&sh, true);
+    link.guest_page = true;
+    link.guest = NULL;
+    shell_status(&sh, 78, 3);
+    type(&sh, say("boot", "wyb"));
+    moment("guest-search", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(sh.edit, 8); /* Not before the system has answered. */
+    guest_says(&sh, (link_guest_t){.card = true, .here = true, .count = 4});
+    moment("guest-list", &sh);
+    times(&sh, OS_KEY_DOWN, 5);
+    moment("guest-list-end", &sh);
+    times(&sh, OS_KEY_UP, 4);
+    press(&sh, OS_KEY_BACKSPACE, 0);
+    moment("guest-remove", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    for (size_t i = 0; i < sizeof guests / sizeof *guests; i++) {
+        guest_says(&sh, guests[i].facts);
+        moment(guests[i].name, &sh);
+    }
+    guest_says(&sh, (link_guest_t){.state = LINK_GUEST_FOUND, .takes = 2355, .give = 3, .aside = true, .here = true});
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("guest-warning", &sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("guest-restart", &sh);
+    guest_says(&sh, (link_guest_t){.state = LINK_GUEST_CUT});
+    guest_says(&sh, (link_guest_t){.state = LINK_GUEST_FOUND, .warned = true, .here = true});
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("guest-replace", &sh);
+    guest_says(&sh, (link_guest_t){.state = LINK_GUEST_CUT});
+    guest_says(&sh, (link_guest_t){.state = LINK_GUEST_LOSE, .warned = true, .takes = 2355, .give = 3, .lose = 2});
+    moment("guest-lose", &sh);
+
+    /* At the start, with the seconds. */
+    link.guest = NULL;
+    start(&sh, true);
+    link.guest_page = true;
+    shell_status(&sh, 78, 3);
+    shell_choose(&sh, false, walk);
+    guest_says(&sh, (link_guest_t){.card = true, .here = true, .count = 2});
+    moment("guest-start", &sh);
+    link.guest = NULL;
+    link.guest_page = false;
+}
+
 static void draw_waves(void)
 {
     static const uint16_t colours[4] = {0x1b0f, 0xf7bb, 0xfe69, 0xf32b};
@@ -1921,6 +2020,7 @@ int main(void)
         portal();
         usb_portal();
         drive();
+    guest();
         store();
         group();
         live();
