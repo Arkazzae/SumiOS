@@ -15,7 +15,7 @@
 # all of each such function and what it reaches.
 flash.c: s3_flash_read s3_flash_program s3_flash_erase official_read official_program official_erase
 flash.c: slot_read slot_program slot_erase s3_library_read s3_library_program s3_library_erase
-flash.c: library_unmap restore map_flash_pages map_app_window
+flash.c: guest_flash library_unmap restore map_flash_pages map_app_window
 xip.c: map_flash_pages
 # The range checks run before the caches go off, and library_changed after
 # they are on again: ramcheck.py holds all of such a function to the rule.
@@ -24,6 +24,7 @@ flash.c: transfer_allowed official_range slot_range library_range library_change
 clock.c: s3_clock_switch set command now crystal wait_us
 # Flash off: the cache sizes change at the start, and the first instructions.
 start.S: boot
+enter.c: s3_guest_boot
 ram_start.c: s3_ram_start s3_sram0_load start_failed
 # Flash off: the compiler calls these wherever it likes.
 memory.c: memcpy memset
