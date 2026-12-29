@@ -70,5 +70,12 @@
   "sweep_found_many": "{{count}} host\u00f3w",
   "sweep_none": "Tylko to urz\u0105dzenie",
   "sweep_many": "Za du\u017co, by wypisa\u0107",
-  "sweep_hint": "Tab: kto jest w sieci"
+  "sweep_hint": "Tab: kto jest w sieci",
+  "watching": "Monitor sygna\u0142u",
+  "watch_hint": "Tab \u015bledzi sygna\u0142",
+  "drops_one": "{{count}} zanik",
+  "drops_few": "{{count}} zaniki",
+  "drops_many": "{{count}} zanik\u00f3w",
+  "reset": "Backspace czy\u015bci",
+  "resolved": "to {{address}}"
 }

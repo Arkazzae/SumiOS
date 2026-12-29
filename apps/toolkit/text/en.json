@@ -68,5 +68,11 @@
   "sweep_found_other": "{{count}} hosts",
   "sweep_none": "Only this device",
   "sweep_many": "Too many to list",
-  "sweep_hint": "Tab: who is on the network"
+  "sweep_hint": "Tab: who is on the network",
+  "watching": "Signal monitor",
+  "watch_hint": "Tab watches the signal",
+  "drops_one": "{{count}} drop",
+  "drops_other": "{{count}} drops",
+  "reset": "Backspace clears",
+  "resolved": "is {{address}}"
 }
