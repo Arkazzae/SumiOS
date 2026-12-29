@@ -2024,6 +2024,25 @@ static void show_pictures(void)
     stage_forget();
 }
 
+/* The strip under a damaged picture does not move with it. */
+static void strip_stays_behind(void)
+{
+    int left = 0;
+    to_picture(&app_looked_at, "broken");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    stage_type("+");
+    stage_wait(1000);
+    CHECK(opened->show.result == PICTURE_DAMAGED && stage_pixels()[114 * GFX_W]);
+    opened->show.work = 1;
+    stage_press(OS_KEY_DOWN, 0);
+    CHECK(opened->show.result == PICTURE_MORE);
+    for (int i = (114 - 48) * GFX_W; i < (GFX_H - 48) * GFX_W; i++)
+        left += stage_pixels()[i] != 0;
+    CHECK_EQ(left, 0);
+    stage_close();
+}
+
 /* The card is out for a while. What was open stays without one, so the picture is opened again. */
 static void card_was_out(void)
 {
@@ -2139,6 +2158,7 @@ int main(void)
     editor_random();
     editor_large();
     show_pictures();
+    strip_stays_behind();
     card_was_out();
     card_out_of_a_photo();
     stage_forget();

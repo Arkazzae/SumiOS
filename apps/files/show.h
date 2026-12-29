@@ -16,6 +16,7 @@ typedef struct {
     int32_t work; /* For a step, adapted to the time that frames take. */
     int64_t since, last;
     uint8_t zoom;
+    uint8_t clean; /* From this row of the screen on something lies over the picture. */
     bool opened, seen;
 } show_t;
 

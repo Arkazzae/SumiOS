@@ -2502,6 +2502,7 @@ static void draw_info(const files_t *f, gfx_surface_t *s)
 /* A step of the picture, or why there is none. Returns when to go on. */
 static int64_t draw_show(files_t *f, gfx_surface_t *s, int64_t now)
 {
+    enum { STRIP = 114 }; /* Its first row, under a picture with a part missing. */
     static const files_scene_t why[] = {
         [PICTURE_DAMAGED] = FILES_PICTURE_BAD,
         [PICTURE_LARGE] = FILES_PICTURE_LARGE,
@@ -2523,7 +2524,8 @@ static int64_t draw_show(files_t *f, gfx_surface_t *s, int64_t now)
     }
     if (state == SHOW_BROKEN) {
         gfx_style_t style = {os_font(OS_FONT_12_BOLD), GFX_LEFT, 0, ink(white)};
-        gfx_rect(s, 0, 114, GFX_W, GFX_ROWS - 114, ink(ink_text));
+        f->show.clean = STRIP;
+        gfx_rect(s, 0, STRIP, GFX_W, GFX_ROWS - STRIP, ink(ink_text));
         middle(s, 12, 129,
                say(here ? TEXT_CARD_BAD : lost ? TEXT_CARD_OUT : TEXT_PICTURE_BAD),
                GFX_W - 24, &style);
