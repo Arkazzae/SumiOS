@@ -40,39 +40,94 @@ static void add_address(char url[ADDRESS], bool *cut, const char *s)
         memcpy(url + n, s, k + 1);
 }
 
-/* The host without `www.`, the name of a user and the port, in lower case. False when the address
- * is not one of the web. */
+/* The part of an address with the host, NULL when the address is not one of the web. */
+static const char *authority(const char *url)
+{
+    static const char scheme[] = "https";
+    size_t n = 0;
+    while (n < 5 && lower(url[n]) == scheme[n])
+        n++;
+    return n >= 4 && !strncmp(url + n, "://", 3) ? url + n + 3 : NULL;
+}
+static size_t authority_size(const char *p)
+{
+    return strcspn(p, "/?#");
+}
+typedef enum { NO_LETTER, SIGN, LATIN, CYRILLIC } letter_t;
+/* Characters of a host that stand on the screen as they are. Those that a browser turns into others
+ * are none, such as the long s, and neither is anything that only looks like a letter. */
+static letter_t letter_of(uint32_t c)
+{
+    if ((c >= '0' && c <= '9') || c == '-' || c == '.')
+        return SIGN;
+    if (c < 0x80)
+        return lower((int)c) >= 'a' && lower((int)c) <= 'z' ? LATIN : NO_LETTER;
+    if (!known(c) || c == 0x130 || c == 0x132 || c == 0x133 || c == 0x13f || c == 0x140 ||
+        c == 0x149 || c == 0x17f)
+        return NO_LETTER;
+    if ((c >= 0xc0 && c < 0x180 && bare(c)) || (c >= 0x218 && c < 0x21c))
+        return LATIN;
+    return (c >= 0x400 && c < 0x460) || c == 0x490 || c == 0x491 ? CYRILLIC : NO_LETTER;
+}
+/* Whether a host can be shown so that nobody takes it for another one. */
+static bool honest(const char *host, const char *end)
+{
+    bool latin = false, cyrillic = false, any_cyrillic = false;
+    if (host == end || *host == '.')
+        return false;
+    for (const char *p = host; p < end;) {
+        if (*p == '.') {
+            if (p[1] == '.')
+                return false;
+            latin = cyrillic = false;
+        }
+        letter_t l = letter_of(gfx_utf8(&p, end));
+        latin |= l == LATIN;
+        cyrillic |= l == CYRILLIC;
+        any_cyrillic |= l == CYRILLIC;
+        if (l == NO_LETTER || (latin && cyrillic))
+            return false;
+    }
+    /* A whole word of Cyrillic can look Latin, so it needs such an ending too. */
+    return !any_cyrillic || cyrillic;
+}
+/* The host that the address leads to, without `www.` and the port, in lower case. A longer one loses
+ * its beginning, as its end says whose it is. False when the host cannot be shown as it is. */
 static bool domain_of(char *out, size_t room, const char *url)
 {
-    static const char scheme[] = "https://";
-    size_t n = 0;
+    static const char dots[] = "\u2026";
+    const char *host = authority(url);
     out[0] = 0;
-    while (n < 4 && lower(url[n]) == scheme[n])
-        n++;
-    if (n < 4)
+    if (!host)
         return false;
-    n += lower(url[n]) == 's';
-    if (strncmp(url + n, "://", 3))
+    const char *stop = host + authority_size(host), *end = host;
+    while (end < stop && *end != ':')
+        end++;
+    if (end < stop && (stop - end > 6 || (int)strspn(end + 1, "0123456789") != stop - end - 1))
         return false;
-    const char *host = url + n + 3, *end = host + strcspn(host, "/\\?#");
-    for (const char *p = host; p < end; p++)
-        if (*p == '@')
-            host = p + 1;
-    const char *port = *host == '[' ? memchr(host, ']', (size_t)(end - host)) : host;
-    port = port ? memchr(port, ':', (size_t)(end - port)) : NULL;
-    end = port ? port : end;
-    while (end > host && end[-1] == '.')
-        end--;
+    end -= end > host && end[-1] == '.';
+    if (!honest(host, end))
+        return false;
     if (end - host > 4 && lower(host[0]) == 'w' && lower(host[1]) == 'w' && lower(host[2]) == 'w' &&
-        host[3] == '.')
+        host[3] == '.' && memchr(host + 4, '.', (size_t)(end - host - 4)))
         host += 4;
-    char raw[ADDRESS];
-    n = 0;
+    size_t n = 0;
+    if ((size_t)(end - host) >= room) {
+        host = end - (room - sizeof dots);
+        while (((unsigned char)*host & 0xc0) == 0x80)
+            host++;
+        memcpy(out, dots, n = sizeof dots - 1);
+    }
     while (host < end)
-        raw[n++] = (char)lower(*host++);
-    raw[n] = 0;
-    tidy(out, room, raw);
-    return n > 0;
+        out[n++] = (char)lower(*host++);
+    out[n] = 0;
+    return true;
+}
+/* The address was cut before it said where it leads. */
+static bool headless(const hit_t *h)
+{
+    const char *p = authority(h->url);
+    return h->cut && (!p || !p[authority_size(p)]);
 }
 
 /* ---- Mwmbl: a list of results, whose texts come in parts of ordinary and bold letters ---- */
@@ -90,25 +145,22 @@ static void mwmbl_event(void *context, const json_t *j, moment_t what, uint32_t 
         a->strange &= what != OPENS || !json_list(j);
         return;
     }
-    if (a->count == HITS)
+    if (a->count == HITS || a->strange)
         return;
     hit_t *h = &a->hits[a->count];
     if (depth == 2 && what == OPENS)
         *h = (hit_t){0};
     else if (depth == 2 && what == CLOSES) {
         char domain[TITLE_SIZE];
-        if (!json_list(j) && domain_of(domain, sizeof domain, h->url)) {
-            if (!h->title[0])
-                copy_text(h->title, sizeof h->title, domain);
+        if (!json_list(j) && !headless(h) && domain_of(domain, sizeof domain, h->url))
             a->count++;
-        }
     } else if (depth == 2 && part == URL) {
         char bytes[5] = "";
         if (what == BEGINS)
             h->url[0] = h->cut = 0;
-        else if (what == CHARACTER && c == ' ')
-            percent(bytes, ' ');
-        else if (what == CHARACTER && c > ' ' && c != 0x7f)
+        else if (what == CHARACTER && (c <= ' ' || c == 0x7f))
+            percent(bytes, (uint8_t)c); /* Not in a host, which is then none. */
+        else if (what == CHARACTER)
             bytes[utf8(bytes, c)] = 0;
         add_address(h->url, &h->cut, bytes);
     } else if (part == TITLE || part == EXTRACT) {

@@ -55,8 +55,7 @@ static bool field_key(search_t *a, const os_key_t *k, int64_t now)
             a->at += dir;
     } else if (k->code == OS_KEY_BACKSPACE && a->at >= 0) {
         if (press) {
-            forget_recent(a, a->at);
-            save_recent(a);
+            remove_recent(a, a->at);
             if (a->at == a->recents)
                 a->at--;
         }

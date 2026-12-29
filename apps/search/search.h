@@ -20,7 +20,8 @@ enum {
 
 typedef struct {
     bool cut; /* The address was longer. */
-    char title[TITLE_SIZE], url[ADDRESS], about[ABOUT_SIZE];
+    char title[TITLE_SIZE]; /* Empty when there is none: the domain stands in for it. */
+    char url[ADDRESS], about[ABOUT_SIZE];
 } hit_t;
 
 typedef enum {
