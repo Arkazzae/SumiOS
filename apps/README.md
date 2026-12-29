@@ -122,7 +122,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `terminal` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `toolkit` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `tuner` | 1.1.1 | 4 | 0.1.0-alpha.7 |
-| `video` | 1.0.1 | 4 | 0.1.0-alpha.7 |
+| `video` | 2.0.0 | 4 | 0.1.0-alpha.7 |
 | `vpn` | 1.2.1 | 4 | 0.1.0-alpha.7 |
 | `weather` | 2.1.1 | 4 | 0.1.0-alpha.7 |
 | `wikipedia` | 2.0.2 | 4 | 0.1.0-alpha.7 |

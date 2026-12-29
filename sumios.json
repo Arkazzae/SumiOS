@@ -1280,20 +1280,20 @@
         "pl": "Wideo",
         "ru": "Видео"
       },
-      "summary": "Play converted videos with sound from /video on the card",
+      "summary": "Full-screen video with sound, subtitles and an FPS counter",
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "2.0.0",
           "api": 4,
           "needs": 124,
-          "size": 8532,
-          "sha256": "01b36adb3421faafebc932f691e494ad7a19c0a66ab4d4ab2906b81d5ad61d52",
-          "file": "store/video/1.0.1.app",
+          "size": 18312,
+          "sha256": "642d2ad51a15f2942c9aa572f991dcee0e56f07fdd6ae5365e76a8ed92cf285f",
+          "file": "store/video/2.0.0.app",
           "icon": [
             "QTEsgc8swfAs8E2B8LPB8NTP1IEx1MEQ1BCzgRBNwRAsMSxBZFKCZK6zgAA="
           ],
-          "sources": "89df0c7634b3cc483428d6b1823f3bd0272823692becd37dce68c482f65dd065"
+          "sources": "09bd2d96d2cfe6721863c7c19387c7b05a63ff28841cbf3029fce05b632b6b45"
         }
       ]
     },
