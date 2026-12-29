@@ -4,6 +4,7 @@
   "names": {"pl": "SNES", "ru": "SNES"},
   "version": "0.1.2",
   "summary": "Play Sky Post or try SNES cartridges in /snes on the card. No audio yet.",
+  "opens": ["sfc", "smc"],
   "icon": "icon.svg",
   "group": "emulators",
   "cover": "cover.png"

@@ -4,6 +4,7 @@
   "names": {"pl": "PC Engine", "ru": "PC Engine"},
   "version": "0.1.1",
   "summary": "Firefly and PC Engine HuCards in /pce",
+  "opens": ["pce"],
   "icon": "icon.svg",
   "group": "emulators",
   "cover": "cover.png"
