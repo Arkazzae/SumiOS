@@ -2666,6 +2666,24 @@ static void outside_row(void)
         press(&sh, OS_KEY_ENTER, 0);
         CHECK(sh.dialog_open && sh.dialog.twice && asked(&sh, NULL) == -1);
     }
+    /* The search finds it too and opens it in its place: Esc goes back to the rows around it. */
+    for (int there = 0; there < 2; there++) {
+        shell_t sh;
+        link.outside = there;
+        start_with(&sh, &set_up);
+        type(&sh, "outside", 0);
+        CHECK_EQ(sh.found_count && !sh.suggestion, there);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), there ? LINK_OUTSIDE : -1);
+        if (!there)
+            continue;
+        CHECK(shell_device_shown(&sh) && sh.depth == 2 && !sh.dialog_open);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_OUTSIDE);
+        press(&sh, OS_KEY_ESC, 0);
+        CHECK(sh.depth == 1 && row(&sh) == ROW_DEVICE);
+        CHECK_EQ(asked(&sh, NULL), -1);
+    }
     link.outside = false;
     link.device.mhz = 0;
     config.error = NULL;
