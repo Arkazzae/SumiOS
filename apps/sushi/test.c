@@ -71,7 +71,11 @@ static void wipe(void)
 {
     static char name[OS_PATH_MAX + 2];
     stage_card_in(true);
-    for (bool more = true; more;) {
+    bool more = true;
+    for (int turn = 0; more; turn++) {
+        CHECK(turn < 5000); /* The card has room for far fewer. */
+        if (turn == 5000)
+            return;
         more = false;
         bool folder;
         const void *data;
@@ -1622,13 +1626,23 @@ static void test_card_out(void)
         }
 }
 
+/* Every way here ends after some twenty writes. */
+static bool more_cuts(int cut)
+{
+    if (cut <= 60)
+        return true;
+    printf("the app never stops writing\n");
+    test_failures++;
+    return false;
+}
+
 /* The power goes at each write in turn, while a session and then a recipe are written again. After it
  * the old one is there or the new one, whole. */
 static void test_power(void)
 {
     static const char *const recipes = "One\tto-hex\n";
     int olds = 0, news = 0, last = 0;
-    for (int cut = 1; !last; cut++) {
+    for (int cut = 1; !last && more_cuts(cut); cut++) {
         begin("en");
         stage_type("abc");
         use("to-hex");
@@ -1662,7 +1676,7 @@ static void test_power(void)
     }
     CHECK(olds > 2 && news > 0);
     olds = news = last = 0;
-    for (int cut = 1; !last; cut++) {
+    for (int cut = 1; !last && more_cuts(cut); cut++) {
         begin("en");
         stage_file("/sushi/recipes.txt", recipes);
         stage_close();
@@ -1695,7 +1709,7 @@ static void test_power(void)
     /* What a computer sent is in its file or in the history, whole, and perhaps in both. */
     int both = 0;
     last = 0;
-    for (int cut = 1; !last; cut++) {
+    for (int cut = 1; !last && more_cuts(cut); cut++) {
         begin("en");
         stage_close();
         stage_open(&device);
