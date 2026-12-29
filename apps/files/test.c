@@ -2150,6 +2150,23 @@ static void card_out_of_a_photo(void)
     stage_close();
 }
 
+/* The card leaves after listing, just before the key that hands over the file. */
+static void hand_over_without_card(const char *name)
+{
+    os_time_t before;
+    CHECK(os_time(&before));
+    stage_card_in(false);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(stage_is_open() && !stage_asked(NULL));
+    CHECK(opened->screen == BROWSE && opened->error == OS_NO_CARD && !selected(opened));
+    stage_wait(2100); /* One automatic retry without the card. */
+    stage_card_in(true);
+    stage_wait(2100);
+    CHECK(!opened->error && selected(opened) && !strcmp(selected(opened)->name, name));
+    stage_time(&before); /* Retry delays must not change later files' timestamps. */
+}
+
 static void open_in_app(void)
 {
     const char *path, *id;
@@ -2160,14 +2177,15 @@ static void open_in_app(void)
     stage_file("/Trip/a.EPUB", "a");
     stage_file("/Trip/b.txt", "b");
     stage_file("/Trip/c.mp3", "c");
-    stage_open(&app_files);
+    stage_open(&app_looked_at);
     stage_wait(100);
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(100);
+    hand_over_without_card("a.EPUB");
     stage_press(OS_KEY_ENTER, 0);
     path = stage_asked(&id);
     CHECK(!stage_is_open() && path && !strcmp(path, "/Trip/a.EPUB") && !strcmp(id, "reader"));
-    stage_open(&app_files);
+    stage_open(&app_looked_at);
     stage_wait(100);
     stage_press(OS_KEY_DOWN, 0);
     stage_press(OS_KEY_ENTER, 0);
@@ -2178,15 +2196,19 @@ static void open_in_app(void)
     stage_press(OS_KEY_TAB, 0);
     keys(OS_KEY_DOWN, 4);
     keys(OS_KEY_UP, 4);
+    hand_over_without_card("b.txt");
+    stage_press(OS_KEY_TAB, 0);
     stage_press(OS_KEY_ENTER, 0);
     path = stage_asked(&id);
     CHECK(!stage_is_open() && path && !strcmp(path, "/Trip/b.txt") && !strcmp(id, "reader"));
-    stage_open(&app_files);
+    stage_open(&app_looked_at);
     stage_wait(100);
     stage_press(OS_KEY_DOWN, 0);
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_is_open() && !stage_asked(NULL));
     stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    hand_over_without_card("c.mp3");
     stage_press(OS_KEY_ENTER, 0);
     stage_press(OS_KEY_ENTER, 0);
     path = stage_asked(&id);
