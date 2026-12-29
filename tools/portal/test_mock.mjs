@@ -344,13 +344,16 @@ describe('files', () => {
 
   test('refuses paths outside the rules', async () => {
     const bad = ['', 'notes', '/notes/', '//notes', '/notes//x', '/./notes', '/notes/..', '/a\\b', '/a\x01b',
-      '/' + 'x'.repeat(255)]
+      '/a:b', '/a?/b', '/a.', '/a /b']
     for (const p of bad) assert.deepEqual((await files(p)).json, { error: 'path' }, JSON.stringify(p))
     assert.equal((await call('GET', '/api/files?path=/%FF', { token })).json.error, 'path')
     assert.equal((await call('GET', '/api/files', { token })).json.error, 'path')
     assert.equal((await files('/nothing')).json.error, 'missing')
     assert.equal((await files('/notes/Weekend.txt')).json.error, 'path')
     assert.equal((await call('GET', '/api/files?path=/&path=/notes', { token })).json.error, 'bad_request')
+    assert.equal((await files('/' + 'x'.repeat(255))).json.error, 'bad_request')
+    assert.equal((await files('/' + 'x'.repeat(254))).json.error, 'missing')
+    assert.equal((await call('DELETE', '/api/file?path=/', { token })).status, 400)
   })
 
   test('+ in a query is a space', async () => {

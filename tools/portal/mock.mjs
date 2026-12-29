@@ -102,10 +102,11 @@ const privateRoot = name => /^(?:vpn(?:~[0-9]{1,4})?|accounts|accoun~[0-9]|(?:ch
 export function cardPath(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || Buffer.byteLength(path) > 255) return null
   if (path === '/') return []
-  if (path.endsWith('/') || /[\\\x00-\x1f\x7f\uFFFD]/.test(path)) return null
+  if (path.endsWith('/') || /[\\\x00-\x1f\x7f-\x9f\uFFFD]/.test(path)) return null
   const parts = path.slice(1).split('/')
   if (privateRoot(parts[0])) return null
-  return parts.every(p => p && p !== '.' && p !== '..') ? parts : null
+  // FAT has no names with these characters, nor with a dot or a space at the end.
+  return parts.every(p => p && !/[:*?"<>|]|[. ]$/.test(p)) ? parts : null
 }
 
 // "Chrome on Mac", "Firefox on Windows", or "sumi" for the command line, at most 31 bytes.
@@ -250,6 +251,7 @@ export function createPortal(options = {}) {
     const body = await readJson(req, NETWORK_JSON_MAX)
     if (typeof body?.name !== 'string' || !['string', 'undefined'].includes(typeof body.password)) return fail(res, 400, 'bad_request')
     const { name, password = '' } = body, size = Buffer.byteLength(password)
+    if ((name + password).includes('\0')) return fail(res, 400, 'bad_request')
     if (!name || Buffer.byteLength(name) > 32 || (size && (size < 8 || size > 63))) return fail(res, 400, 'network')
     const known = networks.find(n => n.name === name)
     if (known) known.password = password
@@ -496,7 +498,7 @@ export function createPortal(options = {}) {
     const length = req.headers['content-length']
     if (!/^\d+$/.test(length ?? '')) return refuse(req, res, 400, 'bad_request')
     const since = q.get('since')
-    if (since !== undefined && !/^\d+$/.test(since ?? '')) return refuse(req, res, 400, 'bad_request')
+    if (since !== undefined && !(/^\d+$/.test(since ?? '') && +since <= 0xffffffff)) return refuse(req, res, 400, 'bad_request')
     if (await kind(dirname(path)) !== 'dir') return refuse(req, res, 404, 'missing')
     const k = await kind(path)
     if (k === 'dir') return refuse(req, res, 409, 'exists')
@@ -530,7 +532,8 @@ export function createPortal(options = {}) {
   async function deleteFile(req, res, q) {
     const parts = cardPath(q.get('path')), path = parts && await place(parts)
     if (!path) return fail(res, 400, 'path')
-    if (!parts.length || reserved(parts)) return fail(res, 403, 'path')
+    if (!parts.length) return fail(res, 400, 'path')
+    if (reserved(parts)) return fail(res, 403, 'path')
     const k = await kind(path)
     if (!k) return fail(res, 404, 'missing')
     if (k === 'dir') {
@@ -890,7 +893,8 @@ export function createPortal(options = {}) {
     if (!Object.hasOwn(ROUTES, path)) return refuse(req, res, 404, 'missing')
     if (!ROUTES[path].includes(method)) return refuse(req, res, 405, 'bad_request')
     const q = query(req.url)
-    if (!q) return refuse(req, res, 400, 'bad_request')
+    // A path that is too long is not read at all.
+    if (!q || ['path', 'from', 'to'].some(name => Buffer.byteLength(q.get(name) ?? '') > 255)) return refuse(req, res, 400, 'bad_request')
     const route = `${method} ${path}`
     if (route === 'GET /api/hello')
       return api(res, 200, { name: 'SumiOS', version: o.version, language: o.language, paired: !!session(req, res) })

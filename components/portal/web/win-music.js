@@ -276,7 +276,8 @@ export function makeMusic(body, { menu, openApp }) {
       await makeRoot()
       const taken = new Map((await folder(to.path)).entries.map(e => [e.name.toLowerCase(), e]))
       for (const f of files) {
-        const name = cleanName(f.name)
+        // The ending stays when a long name is cut to what is left of a path.
+        const [, base, end] = /^(.*?)(\.[^.]*)?$/s.exec(f.name), name = cleanName(base, 250 - new TextEncoder().encode(to.path).length) + (end ?? '')
         if (!isSong(name)) { text = t('musicOnly'); continue }
         const old = taken.get(name.toLowerCase())
         if (old && (old.dir || !await ask(t('confirmReplace', { name }), t('yesReplace')))) continue

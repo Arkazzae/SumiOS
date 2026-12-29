@@ -90,8 +90,9 @@ export function freeName(taken, make, start = 1) {
 }
 
 // What a card can store in a name: characters it refuses become a dash, spaces and dots at the
-// ends go, as the device's apps do it.
-export function cleanName(s, max = 240) {
+// ends go, as the device's apps do it. A whole path has at most 255 bytes, and the default leaves
+// room for the folder of an app, an ending, and what tells a copy from the first.
+export function cleanName(s, max = 220) {
   let out = s.replace(/[\x00-\x1f\x7f\\/:*?"<>|]/g, '-').replace(/^[ .]+/, '').replace(/[ .]+$/, '')
   while (new TextEncoder().encode(out).length > max) out = [...out].slice(0, -1).join('')
   return out.replace(/[ .]+$/, '')
