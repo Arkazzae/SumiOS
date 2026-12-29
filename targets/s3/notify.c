@@ -12,6 +12,7 @@
 #include "store.h"
 #include "sumios/system.h"
 #ifdef S3_CARD
+#include "lock.h"
 #include "pcm.h"
 #include "voice.h"
 #endif
@@ -23,6 +24,7 @@ static struct {
     uint16_t say;        /* The entry of the system that waits for its banner, by its serial. */
     bool news;           /* The shell has not heard of the last change. It does once it is in front. */
     bool low, empty;     /* What was said about the battery. */
+    uint8_t told;        /* How many unread ones the lock has on it. */
     char gone[INBOX_ID]; /* An app that was removed. The next step forgets it. */
 } state;
 
@@ -36,11 +38,14 @@ static const struct {
     [S3_NOTIFY_STOPPED] = {0, TEXT_SAYS_STOPPED, &gfx_icon_settings, false},
 };
 
-/* The one place that asks for the lock: s3_locked() of lock.h goes here. While
- * it is on, entries come in and only the alarm of a card is heard. */
+/* While the lock is on, entries come in and only the alarm of a card is heard. */
 static bool locked(void)
 {
+#ifdef S3_CARD
+    return s3_locked();
+#else
     return false;
+#endif
 }
 
 /* Seconds since 1970 in UTC, 0 while the time is not known. */
@@ -230,8 +235,6 @@ unsigned s3_notify_step(desktop_t *d, unsigned alarms)
         }
     state.say = 0;
     bool home = d->view == HOME && d->shell && !locked();
-    if (locked() && (came || count))
-        did |= S3_NOTIFY_DRAW; /* Their number. */
     if (e && !quiet()) {
         if (!home || !s3_home_notices_shown())
             show(d, e, count);
@@ -252,6 +255,9 @@ unsigned s3_notify_step(desktop_t *d, unsigned alarms)
             show(d, &state.inbox.come[0], 1);
         did |= S3_NOTIFY_DRAW | S3_NOTIFY_WAKE;
     }
+    if (locked() && state.told != s3_notify_unread())
+        did |= S3_NOTIFY_DRAW;
+    state.told = (uint8_t)s3_notify_unread();
     if (state.news && home) {
         s3_home_notices();
         state.news = false;

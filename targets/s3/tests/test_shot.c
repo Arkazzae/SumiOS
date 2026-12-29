@@ -10,6 +10,7 @@
 #include "../card/volume.h"
 #include "../display.h"
 #include "../drive.h"
+#include "../lock.h"
 #include "../pcm.h"
 #include "../preferences.h"
 #include "../shot.h"
@@ -29,7 +30,7 @@ enum look { BLACK, SLOPE, NOISE };
 static _Alignas(16) uint8_t strips[2 * S3_DISPLAY_STRIP];
 static struct {
     enum look look;
-    bool frame, secret, recording, drive, clock, own_bus;
+    bool frame, secret, locked, recording, drive, clock, own_bus;
     unsigned composed, moves, seed, selection; /* The first `moves` pictures are each another one. */
     const char *app;
 } world;
@@ -41,7 +42,8 @@ void *s3_show_lend(size_t *size)
     return strips;
 }
 bool s3_shows_frame(void) { return world.frame; }
-bool s3_private(const desktop_t *d) { return (void)d, world.secret; }
+bool s3_private(const desktop_t *d) { return (void)d, world.secret || world.locked; }
+bool s3_locked(void) { return world.locked; }
 const char *s3_app_id(void) { return world.app; }
 bool s3_pcm_input(void) { return *world.app; }
 bool s3_voice_capture(void) { return world.recording; }
@@ -420,6 +422,11 @@ static void refusals(void)
     take(&d, NULL);
     CHECK(refused(&d, TEXT_CARD_SHOT_PRIVATE));
     world.secret = false;
+    /* The key came just before the lock, which has nothing over it. */
+    d.banner.until = 0;
+    world.locked = true;
+    CHECK(!s3_shot_start(&d) && !s3_shot_busy() && !d.banner.until);
+    world.locked = false;
     world.recording = true;
     take(&d, NULL);
     CHECK(refused(&d, TEXT_CARD_SHOT_RECORDING));

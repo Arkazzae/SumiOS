@@ -722,10 +722,20 @@ static void picture(const char *name)
             far += abs((whole[y][x] & 31) - (shown[y][x] & 31)) > 3;
     CHECK_EQ(far, 0);
     /* Of the Russian ones only those with the longest words are kept. */
-    if (*s3_preferences()->language == 'r' && strcmp(name, "again") && strcmp(name, "wait") && strcmp(name, "erase"))
+    if (*s3_preferences()->language == 'r' && strcmp(name, "again") && strcmp(name, "wait") && strcmp(name, "erase") &&
+        strcmp(name, "news"))
         return;
     snprintf(path, sizeof path, "tests/screens/lock-%s-%.2s.png", name, s3_preferences()->language);
     CHECK(picture_same(path, *shown, GFX_W, GFX_H));
+}
+
+static inbox_t news;
+
+static void unread(int count)
+{
+    inbox_clear(&news);
+    while (count--)
+        inbox_post(&news, count % 2 ? "tea" : "", 0, "Secret title", "Secret line", 0, 0);
 }
 
 static void language(unsigned row)
@@ -733,7 +743,7 @@ static void language(unsigned row)
     while (strcmp(s3_preferences()->language, row == 0 ? "en" : row == 1 ? "pl" : "ru"))
         s3_adjust(PREF_LANGUAGE, 1);
     static const link_t link;
-    static const shell_config_t config = {.link = &link};
+    static const shell_config_t config = {.link = &link, .inbox = &news};
     shell_settings_t s = {.done = true, .clock_24 = true, .brightness = 7, .volume = 5};
     memcpy(s.language, s3_preferences()->language, sizeof s.language);
     shell_start(&shell, &config, &s);
@@ -772,6 +782,13 @@ static void pictures(void)
         shell.things[0] = SHELL_CARDS;
         shell.thing_count = 1;
         picture("clock"); /* nor a list that plays. */
+        unread(3);
+        picture("news"); /* Their number only, and a low battery stands before it. */
+        shell_status(&shell, 9, 0);
+        picture("low");
+        unread(0);
+        picture("low");
+        shell_status(&shell, 65, 0);
         shell.playing = false;
         shell.thing_count = 0;
         notice.expired = true;
@@ -828,6 +845,17 @@ static void pictures(void)
         snprintf(name, sizeof name, "look-%d", face < SHELL_WEATHER ? face : 0);
         picture(name);
     }
+    /* The longest number of them beside all the signs. */
+    language(1);
+    shell_status(&shell, 65, 3);
+    unread(12);
+    for (int face = 0; face < SHELL_WEATHER; ++face) {
+        char name[24];
+        shell.settings.face = (uint8_t)face;
+        snprintf(name, sizeof name, "look-news-%d", face);
+        picture(name);
+    }
+    unread(0);
 }
 
 int main(void)

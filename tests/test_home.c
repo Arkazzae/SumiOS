@@ -90,7 +90,7 @@ static void show_pictures(void)
     approve("home-pictures", &(gfx_scene_t){.app = &a, .white = layer});
 }
 
-static const ui_status_t bar = {"Thu 17 Dec", 3, 78, false};
+static const ui_status_t bar = {"Thu 17 Dec", 3, 78, false, false};
 
 static void show(const char *name, const ui_home_t *h, int volume)
 {
@@ -257,7 +257,7 @@ static void cards(void)
                                       {"Batteries", false}};
     ui_controls_t ticks = {
         .kind = UI_CONTROL_TICKS, .ticks = items, .count = 5, .selected = 3, .progress = -1};
-    ui_status_t icons = {NULL, 3, 78, false};
+    ui_status_t icons = {NULL, 3, 78, false, false};
     h = (ui_home_t){
         .status = icons, .time = "14:05", .live = UI_ONE, .card = &radio, .controls = &media};
     show("home-keys", &h, -1);
@@ -476,7 +476,7 @@ static void sweep(void)
                         int shown = twelve ? (hour + 11) % 12 + 1 : hour;
                         snprintf(time, sizeof time, "%d:%02d", shown, minute);
                         ui_home_t h = {
-                            .status = {n->left, 3, 78, false}, .time = time, .date = n->date, .face = &f};
+                            .status = {n->left, 3, 78, false, false}, .time = time, .date = n->date, .face = &f};
                         sweep_one(&h, &f);
                         h.notice = n->notice;
                         h.status.battery = 10;

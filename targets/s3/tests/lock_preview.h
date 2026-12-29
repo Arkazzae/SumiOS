@@ -5,6 +5,7 @@
 #pragma once
 #include "shortcut_preview.h"
 #include "../lock.h"
+#include "../shot.h"
 
 /* The PIN 1234 with a thousand rounds. */
 static const uint8_t lock_record[S3_LOCK_BYTES] = {
@@ -129,7 +130,7 @@ static bool lock_volume(desktop_t *d)
 }
 
 /* Nothing of a banner is on the lock, whether it was there before or comes
- * meanwhile. After the PIN it shows for what is left of its time. */
+ * meanwhile, nor does it come back after the PIN. */
 static bool lock_banner(desktop_t *d)
 {
     static uint16_t was[GFX_W * GFX_H];
@@ -146,40 +147,72 @@ static bool lock_banner(desktop_t *d)
     lock_type(d, "1234");
     lock_works(d);
     short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
-    int64_t now = d->now;
-    d->now = d->banner.until - 1;
     render(d, 0);
-    ok = ok && !s3_locked() && short_sheet(d);
-    ++d->now;
-    render(d, 0);
-    ok = ok && !short_sheet(d);
-    d->now = now;
-    d->banner.until = 0;
-    return ok;
+    return ok && !s3_locked() && !d->banner.until && !short_sheet(d);
 }
 
-/* The timer of the app in front, which would have shown it itself, rings. */
-static bool lock_rings(desktop_t *d)
+/* The shortcuts where the PIN is, for the lock and for a question of Settings. */
+static bool lock_shortcuts(desktop_t *d)
+{
+    s3_lock_ask(S3_LOCK_CHANGE, d->now);
+    bool ok = !s3_locked() && s3_private(d) && !s3_shot_start(d) && d->now < d->banner.until &&
+              !strcmp(d->banner.line, s3_text(TEXT_CARD_SHOT_PRIVATE));
+    d->banner.until = 0;
+    /* The list takes the place of the question. */
+    ok = ok && short_press(d, 'n', OS_FN, OS_PRESS) && s3_home_notices_shown() &&
+         s3_lock_view(d->now).shows == S3_LOCK_AWAY && !s3_private(d);
+    short_press(d, 'n', 0, OS_RELEASE);
+    dispatch(d, S3_KEY_ESC);
+    /* One was wanted just before the lock came. */
+    ok = ok && short_press(d, 'p', OS_FN, OS_PRESS) && d->shoot && s3_lock_now(d->now) && s3_private(d) &&
+         !s3_shot_start(d) && !s3_shot_busy() && !d->banner.until;
+    d->shoot = false;
+    short_press(d, 'p', 0, OS_RELEASE);
+    short_press(d, 'p', OS_FN, OS_PRESS);
+    short_press(d, 'p', 0, OS_RELEASE);
+    short_press(d, 'n', OS_FN, OS_PRESS);
+    short_press(d, 'n', 0, OS_RELEASE);
+    ok = ok && !d->shoot && !d->banner.until && !s3_home_notices_shown() && s3_locked();
+    lock_type(d, "1234");
+    lock_works(d);
+    short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
+    return ok && !s3_locked() && !s3_home_notices_shown();
+}
+
+/* The timer of the app in front, which would have shown it itself, rings. It
+ * is in the list as well, and read once Enter or, with `pin`, the PIN has
+ * turned it off. */
+static bool lock_rings(desktop_t *d, bool pin)
 {
     int64_t now = d->now;
+    unsigned unread = s3_notify_unread();
     s3_notice_focus(s3_app_id());
     os_card(&(os_card_t){.start = d->now, .end = d->now + 5000000, .title = "Secret", .alert = "Secret alert"});
     if (!s3_notice()->active)
         return false;
     short_press(d, 'l', OS_FN, OS_PRESS);
     d->now += 6000000;
-    bool rang = s3_notice_tick(d->now);
+    unsigned rang = s3_notice_tick(d->now);
     s3_lock_rings();
+    s3_notify_step(d, rang);
+    const inbox_entry_t *e = &s3_notify_inbox()->come[0];
+    rang = rang && s3_notify_unread() == unread + 1 && e->flags & INBOX_ALARM && !strcmp(e->title, "Secret alert") &&
+           !d->banner.until;
     /* Its name, and neither its title nor its words. */
     render(d, 0);
     compose(d, "a card that ended under the lock");
     bool ok = rang && s3_notice()->expired && memcmp(shown, lock_clock, sizeof shown);
     /* Enter turns it off and is not the start of a PIN; the next one is. */
-    ok = ok && short_press(d, S3_KEY_ENTER, 0, OS_PRESS) && !short_press(d, S3_KEY_ENTER, 0, OS_RELEASE) &&
-         !s3_notice()->expired && s3_lock_view(d->now).shows == S3_LOCK_CLOCK &&
-         s3_locked();
+    if (!pin)
+        ok = ok && short_press(d, S3_KEY_ENTER, 0, OS_PRESS) && !short_press(d, S3_KEY_ENTER, 0, OS_RELEASE) &&
+             !s3_notice()->expired && s3_lock_view(d->now).shows == S3_LOCK_CLOCK && s3_locked() &&
+             s3_notify_step(d, 0) == S3_NOTIFY_DRAW && s3_notify_unread() == unread;
     lock_type(d, "1234");
     lock_works(d);
+    short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
+    s3_notify_step(d, 0);
+    ok = ok && !s3_notice()->expired && s3_notify_unread() == unread && s3_notify_inbox()->come_n;
+    inbox_clear(s3_notify_inbox());
     d->now = now;
     return ok && !s3_locked();
 }
@@ -401,7 +434,7 @@ static bool lock_preview(desktop_t *d)
     STEP(dispatch(d, GO_HOME) && settings_open(d, AT_DEVICE) && dispatch(d, S3_KEY_ENTER));
     OVER("lock-page");
     STEP(dispatch(d, GO_HOME) && lock_volume(d) && lock_banner(d) && lock_owed(d) && lock_nothing(d));
-    STEP(lock_settings(d));
+    STEP(lock_settings(d) && lock_shortcuts(d));
     STEP(s3_app_save(S3_SYSTEM_ID, S3_LOCK_KEY, lock_record, sizeof lock_record));
     s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, had ? home : NULL, had);
     s3_home_start(d, false);
@@ -438,7 +471,7 @@ static bool lock_preview(desktop_t *d)
     OVER("lock-words");
     d->audio_error = AUDIO_OK;
     d->now = now;
-    STEP(lock_rings(d) && lock_leaves(d));
+    STEP(lock_rings(d, false) && lock_rings(d, true) && lock_leaves(d));
     s3_select(d, APPS + (unsigned)s3_apps_find("snake"));
     STEP(dispatch(d, S3_KEY_ENTER) && s3_app_game());
     OVER("lock-game");

@@ -23,7 +23,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 218, /* Apps, the four tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 219, /* Apps, the four tiles and the rows of the main page of settings. */
     /* Bytes of typed text, where a letter of Cyrillic counts as one. More do not fit the field. */
     SHELL_TYPED_MAX = 20,
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */

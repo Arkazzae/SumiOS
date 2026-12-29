@@ -29,7 +29,7 @@ static void show(const char *name, gfx_scene_t scene)
     approve(name, &scene);
 }
 
-static const ui_status_t bar = {"14:05", 3, 78, false}, plain = {NULL, 3, 78, false};
+static const ui_status_t bar = {"14:05", 3, 78, false, false}, plain = {NULL, 3, 78, false, false};
 
 static void boot(void)
 {
@@ -47,11 +47,13 @@ static void status(void)
         const char *name;
         ui_status_t status;
     } cases[] = {
-        {"status-weak", {"Thu 17 Dec", 1, 0, false}},
-        {"status-fair", {"A very long line of text that has to end before the icons", 2, 100, false}},
-        {"status-bell", {"A very long line of text that has to end before the icons", 2, 100, true}},
-        {"status-bell-offline", {"14:05", 0, 100, true}},
-        {"status-offline", {NULL, 0, 150, false}},
+        {"status-weak", {"Thu 17 Dec", 1, 0, false, false}},
+        {"status-fair", {"A very long line of text that has to end before the icons", 2, 100, false, false}},
+        {"status-bell", {"A very long line of text that has to end before the icons", 2, 100, true, false}},
+        {"status-bell-offline", {"14:05", 0, 100, true, false}},
+        {"status-lock-bell", {"A very long line of text that has to end before the icons", 2, 100, true, true}},
+        {"status-lock-bell-offline", {"A very long line of text that has to end before the icons", 0, 100, true, true}},
+        {"status-offline", {NULL, 0, 150, false, false}},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         gfx_surface_t s = blank();
@@ -99,7 +101,7 @@ static void homes(void)
         timer.picture, NULL, "A title much too long for the card", "Second line, also long", -1,
         false,         NULL};
     ui_home_t h = {
-        .status = {"Thu 17 Dec", 3, 78, false}, .time = "14:05", .date = "Thursday, 17 December"};
+        .status = {"Thu 17 Dec", 3, 78, false, false}, .time = "14:05", .date = "Thursday, 17 December"};
     home("home-quiet", &h);
     h.notice = "Battery low, 10%";
     h.status.battery = 10;
@@ -111,7 +113,7 @@ static void homes(void)
     home("home-timer", &h);
     h.next = &timer;
     home("home-next", &h);
-    h = (ui_home_t){.status = {"Thu 17 Dec", 2, 40, false},
+    h = (ui_home_t){.status = {"Thu 17 Dec", 2, 40, false, false},
                     .time = "9:41",
                     .date = "Thursday, 17 December",
                     .notice = "Ignored",

@@ -4,6 +4,7 @@
 #include "../card/apps.h"
 #include "../civil.h"
 #include "../home.h"
+#include "../lock.h"
 #include "../notify.h"
 #include "../preferences.h"
 #include "../pcm.h"
@@ -26,7 +27,7 @@ const char *os_language(void)
 /* --- The system around it --- */
 
 static const char *open_app = "";
-static bool playing, capture, input, shown;
+static bool playing, capture, input, shown, shut;
 static unsigned tones, told, generation = 1;
 static desktop_t d;
 
@@ -36,6 +37,7 @@ bool s3_voice_capture(void) { return capture; }
 bool s3_pcm_input(void) { return input; }
 bool s3_home_notices_shown(void) { return shown; }
 void s3_home_notices(void) { ++told; }
+bool s3_locked(void) { return shut; }
 void os_tone(unsigned hz, unsigned ms) { tones += hz && ms; }
 uint32_t s3_apps_generation(void) { return generation; }
 
@@ -68,7 +70,7 @@ static void fresh(void)
     s3_wall_update(d.now);
     s3_wall_set_utc(NOON);
     open_app = "";
-    playing = capture = input = shown = false;
+    playing = capture = input = shown = shut = false;
     tones = told = 0;
     restart();
 }
@@ -389,6 +391,66 @@ static void alarms(void)
     }
 }
 
+/* Behind the lock all comes in, and only its number is said. */
+static void locked_up(void)
+{
+    for (int app = 0; app < 2; ++app) {
+        fresh();
+        d.view = app ? APPS : HOME;
+        CHECK(post("tea", 0, "before", 1) && post("tea", 1, "first", 5) && post("plain", 1, "second", 6));
+        CHECK(step(1) & S3_NOTIFY_WAKE);
+        d.banner.until = d.now + 3 * SECOND;
+        shut = true;
+        s3_notify_look(&d); /* The lock comes over a banner. */
+        CHECK_EQ(d.banner.until, 0);
+        CHECK_EQ(step(3), 0);
+        s3_notify(S3_NOTIFY_BATTERY, NULL);
+        for (int more = 2; more <= 4; ++more) {
+            CHECK_EQ(step(more == 2 ? 0 : 1), S3_NOTIFY_DRAW); /* The number, without light. */
+            CHECK_EQ(s3_notify_unread(), more);
+            CHECK_EQ(d.banner.until, 0);
+            CHECK_EQ(tones, 0);
+            CHECK_EQ(told, 0); /* The shell hears of it after the PIN. */
+        }
+        CHECK_EQ(step(1), 0);
+        shut = false;
+        CHECK_EQ(step(1), app ? 0 : S3_NOTIFY_DRAW);
+        CHECK_EQ(told, !app);
+        CHECK_EQ(d.banner.until, 0); /* None comes late. */
+        CHECK_EQ(s3_notify_unread(), 4);
+        CHECK(!strcmp(in->come[0].title, "second") && !strcmp(in->come[3].title, "before"));
+    }
+}
+
+/* A card that ends behind the lock rings once and is read once it is off,
+ * with Enter on the lock or with the PIN over its open app. */
+static void alarm_locked(void)
+{
+    fresh();
+    d.view = APPS;
+    shut = true;
+    inbox_mute(in, "tea");
+    card("tea", 5);
+    CHECK_EQ(step(4), 0);
+    CHECK_EQ(step(1), S3_NOTIFY_DRAW | S3_NOTIFY_WAKE);
+    CHECK_EQ(d.banner.until, 0);
+    CHECK_EQ(in->come_n, 1);
+    CHECK(in->come[0].flags & INBOX_ALARM);
+    CHECK_EQ(s3_notify_unread(), 1);
+    CHECK_EQ(step(5), 0); /* Once. */
+    s3_notice_ack();
+    CHECK_EQ(step(0), S3_NOTIFY_DRAW); /* The lock says no number now. */
+    CHECK_EQ(s3_notify_unread(), 0);
+    card("tea", 5);
+    step(5);
+    CHECK_EQ(s3_notify_unread(), 1);
+    shut = false;
+    s3_notice_dismiss(0); /* s3_lock_moved does this. */
+    step(0);
+    CHECK_EQ(s3_notify_unread(), 0);
+    CHECK_EQ(in->come_n, 2);
+}
+
 int main(void)
 {
     posting();
@@ -399,5 +461,7 @@ int main(void)
     removed();
     battery();
     alarms();
+    locked_up();
+    alarm_locked();
     TEST_END();
 }
