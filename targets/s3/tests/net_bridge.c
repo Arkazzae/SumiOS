@@ -65,7 +65,7 @@ bool s3_wall_offer(int64_t utc_us, int64_t earliest)
     wall = utc_us;
     return true;
 }
-int os_zone_offset(int64_t utc) { (void)utc; return 60; }
+int os_zone_offset(int64_t utc) { return os_city_offset(s3_preferences()->city, utc); }
 const char *os_language(void) { return s3_preferences()->language; }
 
 /* The settings, and a flash that takes no more writes after command 9. */
