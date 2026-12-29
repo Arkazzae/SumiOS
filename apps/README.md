@@ -30,7 +30,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
 | [`synth`](synth) | Two octaves on the keyboard, with the names of the chords |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
-| [`toolkit`](toolkit) | Check Wi-Fi signal and channels, ping the gateway, look up DNS and send Wake-on-LAN |
+| [`toolkit`](toolkit) | Wi-Fi channels and a live signal graph, ping, a port range, Wake-on-LAN and a sweep of your network |
 | [`video`](video) | Converted SVI videos with sound from the card |
 | [`weather`](weather) | Hours, seven days and the air of up to 8 places |
 | [`wikipedia`](wikipedia) | Offline article search in SWK indexes |
