@@ -15,6 +15,8 @@
 #define NOW_UTC ((int64_t)(city_days(2026, 12, 17) * 1440 + 13 * 60 + 5) * MINUTE)
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
+enum { LOCALES = 5 };
+static const char *const locales[LOCALES] = {"en", "pl", "ru", "es", "fr"};
 static const char *language = "en";
 /* The time of the walks. Keys come at it, and every moment lets 2 s pass first, so that what moves
  * has come to rest. */
@@ -892,40 +894,46 @@ static int asks(shell_t *sh, link_request_t *r)
 static void store_catalogue(int locale)
 {
     static const struct {
-        const char *id, *names[3];
+        const char *id, *names[LOCALES];
         int kb;
     } catalog[] = {
-        {"chat", {"AI Chat", "Czat AI", "ИИ-чат"}, 14},
-        {"docker", {"Docker", "Docker", "Docker"}, 10},
-        {"calendar", {"Calendar", "Kalendarz", "Календарь"}, 58},
-        {"fishing", {"Fishing", "Wędkowanie", "Рыбалка"}, 53},
-        {"gameboy", {"Game Boy", "Game Boy", "Game Boy"}, 81},
-        {"radio", {"Radio", "Radio", "Радио"}, 204},
-        {"mail", {"Mail", "Poczta", "Почта"}, 13},
-        {"keyboard", {"Keyboard and mouse", "Klawiatura i mysz", "Клавиатура, мышь"}, 10},
-        {"flashcards", {"Flashcards", "Fiszki", "Карточки"}, 9},
-        {"github", {"GitHub", "GitHub", "GitHub"}, 10},
-        {"ftp", {"FTP", "FTP", "FTP"}, 11},
-        {"level", {"Level", "Poziomica", "Уровень"}, 3},
-        {"map", {"Map", "Mapa", "Карта"}, 6},
-        {"metronome", {"Metronome", "Metronom", "Метроном"}, 5},
-        {"nami", {"Nami", "Nami", "Nami"}, 21},
-        {"nes", {"NES", "NES", "NES"}, 69},
+        {"chat", {"AI Chat", "Czat AI", "ИИ-чат", "Chat IA", "Chat IA"}, 14},
+        {"docker", {"Docker", "Docker", "Docker", "Docker", "Docker"}, 10},
+        {"calendar", {"Calendar", "Kalendarz", "Календарь", "Calendario", "Calendrier"}, 58},
+        {"fishing", {"Fishing", "Wędkowanie", "Рыбалка", "Pesca", "Pêche"}, 53},
+        {"gameboy", {"Game Boy", "Game Boy", "Game Boy", "Game Boy", "Game Boy"}, 81},
+        {"radio", {"Radio", "Radio", "Радио", "Radio", "Radio"}, 204},
+        {"mail", {"Mail", "Poczta", "Почта", "Correo", "Mail"}, 13},
+        {"keyboard", {"Keyboard and mouse", "Klawiatura i mysz", "Клавиатура, мышь", "Teclado y ratón", "Clavier et souris"}, 10},
+        {"flashcards", {"Flashcards", "Fiszki", "Карточки", "Fichas", "Fiches"}, 9},
+        {"github", {"GitHub", "GitHub", "GitHub", "GitHub", "GitHub"}, 10},
+        {"ftp", {"FTP", "FTP", "FTP", "FTP", "FTP"}, 11},
+        {"level", {"Level", "Poziomica", "Уровень", "Nivel", "Niveau"}, 3},
+        {"map", {"Map", "Mapa", "Карта", "Mapa", "Plans"}, 6},
+        {"metronome", {"Metronome", "Metronom", "Метроном", "Metrónomo", "Métronome"}, 5},
+        {"nami", {"Nami", "Nami", "Nami", "Nami", "Nami"}, 21},
+        {"nes", {"NES", "NES", "NES", "NES", "NES"}, 69},
     };
     static const char *const chat[] = {
         "Ask your own AI provider and keep conversations on the card",
         "Rozmawiaj z wybranym AI i zapisuj czaty na karcie.",
         "Разговоры с выбранным ИИ, чаты хранятся на карте.",
+        "Pregunta a tu proveedor de IA y guarda los chats en la tarjeta",
+        "Interrogez le fournisseur d’IA de votre choix et gardez les chats sur la carte",
     };
     static const char *const docker[] = {
         "Inspect containers and logs and control their state",
         "Przeglądaj logi, uruchamiaj i zatrzymuj kontenery.",
         "Просмотр журналов, запуск и остановка контейнеров.",
+        "Consulta contenedores y registros, y controla su estado",
+        "Consultez les conteneurs et leurs journaux, démarrez-les ou arrêtez-les",
     };
     static const char *const description[] = {
         "Stations from the internet on a dial of covers",
         "Wybieraj stacje internetowe, przeglądając okładki.",
         "Интернет-радио с обложками станций.",
+        "Emisoras de internet en un dial de portadas",
+        "Des stations d’Internet sur un cadran de pochettes",
     };
     enum { COUNT = sizeof catalog / sizeof *catalog };
     static link_app_t offers[COUNT];
@@ -995,6 +1003,8 @@ static void store_author(int locale)
         "Slide the tiles and join equal numbers up to 2048",
         "Przesuwaj kafelki i łącz równe liczby aż do 2048",
         "Сдвигайте плитки и складывайте числа до 2048",
+        "Desliza y une las fichas hasta llegar a 2048",
+        "Faites glisser et fusionnez les tuiles jusqu’à 2048",
     };
     static link_app_t game;
     shell_t sh;
@@ -1638,8 +1648,10 @@ int main(void)
         live();
     }
     strangers();
-    for (int i = 0; i < 3; i++) {
-        language = i == 0 ? "en" : i == 1 ? "pl" : "ru";
+    for (int i = 0; i < LOCALES; i++) {
+        language = locales[i];
+        if (i > 2)
+            first_start();
         store_catalogue(i);
         store_author(i);
         outside();
