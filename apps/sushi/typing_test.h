@@ -510,6 +510,7 @@ static void test_random(void)
     /* A system that has no such numbers gives nothing, and never the weak ones. */
     int files = files_in("/sushi/history");
     stage_sushi(false);
+    stage_time(&(os_time_t){.year = 2026, .month = 12, .day = 17, .hour = 14});
     down(1);
     enter();
     for (int i = 0; i < 6; i++) {
