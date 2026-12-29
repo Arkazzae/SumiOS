@@ -1,5 +1,6 @@
 /* BMP without compression, 1 to 32 bits. Rows are read where they lie, so a view reads only what it
- * needs, and not every row of a picture that is much larger than the screen. */
+ * needs, and not every row of a picture that is much larger than the screen. A row may take several
+ * steps. */
 #include "internal.h"
 
 enum { BUFFER = 2048, SPAN = 64 };
@@ -14,6 +15,8 @@ typedef struct {
         uint8_t shift, bits;
     } part[3];
     uint32_t x0, x1, y1, y, step;
+    uint32_t x, held; /* In the row that is being read, and the byte with the pixel before. */
+    bool begun;
 } bmp_t;
 
 static bool masks(bmp_t *g, const uint32_t mask[3])
@@ -94,11 +97,13 @@ static picture_result_t open(picture_t *p, bmp_t *g)
         if (!colours || colours > 1u << g->depth)
             colours = 1u << g->depth;
         for (uint32_t i = 0; i < colours; i++) {
-            if (!picture_read_at(p, 14 + head + i * entry, b, 3))
+            const uint8_t *from = b + i % 16 * entry;
+            uint32_t n = colours - i < 16 ? colours - i : 16;
+            if (from == b && !picture_read_at(p, 14 + head + i * entry, b, (n - 1) * entry + 3))
                 return PICTURE_DAMAGED;
-            g->palette[i][0] = b[2];
-            g->palette[i][1] = b[1];
-            g->palette[i][2] = b[0];
+            g->palette[i][0] = from[2];
+            g->palette[i][1] = from[1];
+            g->palette[i][2] = from[0];
         }
     } else if ((g->depth != 16 && g->depth != 24 && g->depth != 32) || !masks(g, mask)) {
         return PICTURE_DAMAGED;
@@ -125,24 +130,26 @@ void picture_bmp_view(picture_t *p)
     g->x0 &= ~7u;
     g->step = p->height / p->sink.to_h / 2;
     g->step += !g->step;
-    g->damaged = false;
+    g->damaged = g->begun = false;
 }
 
+/* Goes on with the row. False when the file does not have it. */
 static bool row(picture_t *p, bmp_t *g)
 {
     uint8_t rgb[SPAN * 3];
     uint32_t y = g->upwards ? p->height - 1 - g->y : g->y, size = g->depth / 8;
-    uint64_t at = (uint64_t)y * g->stride + g->x0 * g->depth / 8 + g->data;
-    if (at >= p->source.size)
-        return false;
-    if (at >= g->in.at || at < g->in.at - g->in.count)
-        pieces_seek(&g->in, (uint32_t)at);
-    else
-        g->in.next = (uint16_t)(at - (g->in.at - g->in.count));
-    for (int c = 0; c < 3; c++)
-        picture_sink_begin(&p->sink, c, g->x0, 1);
-    uint32_t held = 0;
-    for (uint32_t x = g->x0; x < g->x1;) {
+    if (!g->begun) {
+        uint64_t at = (uint64_t)y * g->stride + g->x0 * g->depth / 8 + g->data;
+        if (at >= p->source.size)
+            return false;
+        pieces_go(&g->in, (uint32_t)at);
+        for (int c = 0; c < 3; c++)
+            picture_sink_begin(&p->sink, c, g->x0, 1);
+        g->x = g->x0;
+        g->begun = true;
+    }
+    uint32_t x = g->x, held = g->held;
+    while (x < g->x1 && p->work > 0) {
         uint32_t n = 0;
         for (; n < SPAN && x < g->x1; n++, x++) {
             uint8_t *out = rgb + 3 * n;
@@ -173,20 +180,22 @@ static bool row(picture_t *p, bmp_t *g)
             picture_sink_feed(&p->sink, c, rgb + c, 3, (int)n);
         p->work -= (int32_t)(n / 2);
     }
+    g->x = x;
+    g->held = held;
+    if (x < g->x1)
+        return true;
     for (int c = 0; c < 3; c++)
         picture_sink_end(&p->sink, c);
     picture_sink_down(&p->sink, g->y, g->y + g->step);
+    g->begun = false;
+    g->y += g->step;
     return true;
 }
 
 picture_result_t picture_bmp_step(picture_t *p)
 {
     bmp_t *g = p->state;
-    while (p->work > 0 && !g->damaged && g->y < g->y1) {
-        if (row(p, g))
-            g->y += g->step;
-        else
-            g->damaged = true;
-    }
+    while (p->work > 0 && !g->damaged && g->y < g->y1)
+        g->damaged = !row(p, g);
     return g->damaged ? PICTURE_DAMAGED : g->y >= g->y1 ? PICTURE_DONE : PICTURE_MORE;
 }
