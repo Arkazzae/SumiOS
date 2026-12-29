@@ -37,7 +37,10 @@ void ui_field(gfx_surface_t *s, const ui_field_t *f)
         int shift = max(before - (FIELD_W - 3), 0);
         gfx_style_t text = ui_style(UI_FONT_APP, UI_FOCUS, GFX_LEFT);
         gfx_rect_t clip = s->clip;
-        gfx_surface_clip(s, &(gfx_rect_t){FIELD_X, 36, FIELD_W, 34});
+        /* Within what may be drawn already: a view can come a few columns at a time. */
+        int left = max(clip.x, FIELD_X), right = min(clip.x + clip.w, FIELD_X + FIELD_W);
+        int top = max(clip.y, 36), bottom = min(clip.y + clip.h, 36 + 34);
+        s->clip = (gfx_rect_t){(int16_t)left, (int16_t)top, (int16_t)max(0, right - left), (int16_t)max(0, bottom - top)};
         gfx_text(s, FIELD_X - shift, 59, f->text, len, &text);
         s->clip = clip;
         x += before - shift;
