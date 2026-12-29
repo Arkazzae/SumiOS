@@ -39,7 +39,7 @@
   "start": "Commencez à écrire",
   "no_card": "Pas de carte",
   "put_card": "Insérez une carte microSD",
-  "unreadable": "La carte est illisible",
+  "unreadable": "Carte illisible",
   "again": "Retirez-la et remettez-la",
   "shown": "{{shown, number}} notes sur {{total, number}}",
   "notes_one": "{{count}} note",

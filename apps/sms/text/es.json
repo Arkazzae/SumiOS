@@ -8,7 +8,7 @@
   "loading": "Cargando el juego",
   "saving": "Guardando el juego",
   "read_failed": "No se puede leer la tarjeta",
-  "bad_rom": "Archivo Sega 8-bit no válido",
+  "bad_rom": "ROM Sega 8-bit no válida",
   "bad_save": "Error al leer el archivo .sav",
   "save_failed": "No se pudo guardar",
   "back": "Enter  Volver a los juegos",
@@ -23,6 +23,6 @@
   "builtin": "Incluido",
   "skip": "Saltar fotogramas",
   "auto": "Auto",
-  "no_ram": "Demasiada RAM de cartucho",
-  "cache": "Demasiadas lecturas de tarjeta"
+  "no_ram": "Memoria insuficiente",
+  "cache": "Demasiadas lecturas"
 }

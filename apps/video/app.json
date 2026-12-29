@@ -7,7 +7,7 @@
     "es": "Vídeo",
     "fr": "Vidéo"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Play converted videos with sound from /video on the card",
   "icon": "icon.svg"
 }

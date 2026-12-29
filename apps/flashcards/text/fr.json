@@ -5,7 +5,7 @@
   "repair": "Séparez les faces par une tabulation",
   "nocard": "Pas de carte",
   "insert": "Insérez une carte microSD",
-  "empty": "Vos propres paquets",
+  "empty": "Vos paquets",
   "put": "Copiez vos .tsv dans flashcards",
   "more": "32 premiers fichiers",
   "title": "Fiches",
@@ -18,7 +18,7 @@
   "done": "Paquet terminé",
   "again": "Enter pour recommencer",
   "correct": "Exact",
-  "wrong": "Vérifiez votre réponse",
+  "wrong": "À vérifier",
   "retry": "Enter pour revoir les erreurs",
   "reading": "Lecture de la carte"
 }

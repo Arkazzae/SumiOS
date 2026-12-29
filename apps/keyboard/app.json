@@ -7,7 +7,7 @@
     "es": "Teclado y ratón",
     "fr": "Clavier et souris"
   },
-  "version": "1.1.1",
+  "version": "1.1.2",
   "summary": "Type, move the pointer and change slides",
   "icon": "icon.svg"
 }

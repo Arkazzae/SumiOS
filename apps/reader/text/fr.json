@@ -12,10 +12,10 @@
   "no_card": "Pas de carte",
   "put_card": "Insérez une carte microSD",
   "card_full": "La carte est pleine",
-  "free_space": "Supprimez-y quelque chose",
+  "free_space": "Libérez de la place",
   "broken": "Ce fichier est illisible",
   "locked": "Verrouillé par la librairie",
-  "no_contents": "Pas de liste des chapitres",
+  "no_contents": "Pas de sommaire",
   "contents_back": "Esc pour revenir au livre",
   "incomplete": "Certaines parties de ce livre sont illisibles."
 }

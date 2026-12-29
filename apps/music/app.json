@@ -7,7 +7,7 @@
     "es": "Música",
     "fr": "Musique"
   },
-  "version": "1.1.1",
+  "version": "1.1.2",
   "summary": "Browse albums and play MP3 files on your card",
   "icon": "icon.svg"
 }

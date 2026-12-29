@@ -13,7 +13,7 @@
   "tv": "Téléviseur",
   "name": "Nom de l’appareil",
   "error": "LED infrarouge en panne",
-  "retry": "Enter pour réessayer",
+  "retry": "Enter : réessayer",
   "full": "Non enregistré",
   "lost": "Perdu à la fermeture de l’app",
   "remove": "Supprimer cet appareil ?",

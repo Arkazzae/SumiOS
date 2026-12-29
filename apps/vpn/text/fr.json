@@ -33,7 +33,7 @@
   "check_address": "Vérifiez l’adresse du serveur.",
   "timeout": "Délai dépassé",
   "check_network": "Vérifiez le réseau et le serveur.",
-  "login_failed": "Échec de l’identification",
+  "login_failed": "Échec d’identification",
   "try_again": "Essayez de vous reconnecter.",
   "vpn_error": "Erreur VPN",
   "failed": "Échec ou délai dépassé.",

@@ -7,7 +7,7 @@
     "es": "Herramientas Wi-Fi",
     "fr": "Outils Wi-Fi"
   },
-  "version": "1.1.0",
+  "version": "1.1.1",
   "summary": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",
   "icon": "icon.svg"
 }
