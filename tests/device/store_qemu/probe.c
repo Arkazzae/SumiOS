@@ -158,6 +158,7 @@ bool os_time(os_time_t *t) { (void)t; return false; }
 const char *os_language(void) { return "en"; }
 bool settings_forget(const char *id, const os_package_t *p) { (void)id, (void)p; return true; }
 void settings_gone(const char *id) { (void)id; }
+void s3_notify_gone(const char *id) { (void)id; }
 bool settings_files(const char *id, const os_package_t *p) { (void)id, (void)p; return false; }
 
 static const svc_update_board_t update_board = {
