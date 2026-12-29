@@ -226,7 +226,7 @@ test('an app made here, from its first picture to the end', async t => {
     })
 
     await t.test('the language comes from the page and restarts the app', async () => {
-      assert.deepEqual(s.state.languages, ['en', 'es', 'fr', 'pl', 'ru'])
+      assert.deepEqual(s.state.languages, ['en', 'pl', 'ru'])
       await s.send('language pl')
       await s.until(() => s.pixel() === 0x1101, 'Polish')
       assert.equal(await s.send('language de'), 400)
@@ -452,6 +452,7 @@ test('a large app gets a state and a block with a guard behind it', async () => 
 
 test('every official app opens in every language', async t => {
   const apps = join(root, 'apps')
+  const languages = Object.keys(JSON.parse(readFileSync(join(root, 'components/portal/text/languages.json'), 'utf8'))).sort()
   for (const name of readdirSync(apps)) {
     if (!existsSync(join(apps, name, 'app.json'))) continue
     await t.test(name, async () => {
@@ -459,7 +460,8 @@ test('every official app opens in every language', async t => {
       try {
         assert.ok(s.state.memory > 0 && s.state.memory <= 48 * 1024)
         assert.equal(s.state.settings.language, 'en')
-        for (const language of ['es', 'fr', 'pl', 'ru']) {
+        assert.deepEqual(s.state.languages, languages)
+        for (const language of languages.filter(code => code !== 'en')) {
           await s.send('g0')
           await s.until(() => !s.state.open, 'app to close')
           const before = s.pictures.length

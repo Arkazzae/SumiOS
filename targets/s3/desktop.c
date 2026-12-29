@@ -1733,6 +1733,17 @@ static void note(const char *line)
 #include "tests/open_preview.h"
 #endif
 
+static bool preview_language(desktop_t *d, const char *code)
+{
+    for (unsigned i = 0; i < TEXT_LANGUAGES; ++i) {
+        if (!strcmp(s3_preferences()->language, code))
+            return true;
+        if (!(d ? dispatch(d, S3_KEY_RIGHT) : s3_adjust(PREF_LANGUAGE, 1)))
+            return false;
+    }
+    return false;
+}
+
 int main(int argc, char **argv)
 {
     desktop_t d = {.battery = -1, .selection = START, .keyboard = true, .panel = true};
@@ -1799,7 +1810,7 @@ int main(int argc, char **argv)
     render(&d, 0);
     if (!preview(argv[3], &d, NULL) || !dispatch(&d, S3_KEY_RIGHT) ||
         !dispatch(&d, S3_KEY_ENTER) || d.card != CARD_BUSY || dispatch(&d, S3_KEY_LEFT) ||
-        !s3_adjust(PREF_LANGUAGE, -1) || !s3_adjust(PREF_LANGUAGE, -1)) /* Polish. */
+        !preview_language(NULL, "pl"))
         return 1;
     d.card = CARD_NO_UPDATE;
     render(&d, 0);
@@ -1835,16 +1846,17 @@ int main(int argc, char **argv)
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
         !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) || !portal_preview(&d) ||
         !settings_preview(&d) || !start_preview(&d, argv[15]) ||
-        !s3_adjust(PREF_LANGUAGE, 1) || !s3_adjust(PREF_LANGUAGE, 1) || !start_preview(&d, argv[16]) ||
+        !preview_language(NULL, "en") || !start_preview(&d, argv[16]) ||
         !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
         !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) ||
         !shortcut_preview(&d) || !shot_preview(&d) || !lock_preview(&d) ||
-        !open_preview(&d) || !s3_adjust(PREF_LANGUAGE, 1) || !lock_preview(&d) || !open_preview(&d) || !s3_adjust(PREF_LANGUAGE, -1))
+        !open_preview(&d) || !preview_language(NULL, "pl") || !lock_preview(&d) ||
+        !open_preview(&d) || !preview_language(NULL, "en"))
         return 1;
 #else
     if (argc > 3) {
         if (!dispatch(&d, S3_KEY_RIGHT) || !dispatch(&d, S3_KEY_ENTER) ||
-            !dispatch(&d, 's') || !dispatch(&d, S3_KEY_RIGHT) ||
+            !dispatch(&d, 's') || !preview_language(&d, "pl") ||
             !dispatch(&d, S3_KEY_DOWN) || !dispatch(&d, S3_KEY_RIGHT) ||
             !dispatch(&d, S3_KEY_DOWN) || !dispatch(&d, S3_KEY_RIGHT) ||
             !d.settings || d.unsaved || s3_preferences()->brightness != 8 ||
