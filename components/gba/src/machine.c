@@ -54,7 +54,14 @@ static void dma(gba_t *g, unsigned i)
         gba_fill(g, dst, count * w, w == 4 ? v : v * 65537u);
         dst += count * w;
     } else {
-        for (unsigned j = 0; j < count && !g->error; j++) {
+        for (unsigned j = 0, n; j < count && !g->error; j += n) {
+            n = ds == w && dd == w ? gba_copy(g, src, dst, count - j, w) : 0;
+            if (n) {
+                src += n * w;
+                dst += n * w;
+                continue;
+            }
+            n = 1;
             unsigned v = gba_read(g, src, w);
             gba_write(g, dst, v, w);
             src += ds;

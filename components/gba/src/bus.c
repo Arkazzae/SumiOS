@@ -417,6 +417,30 @@ void gba_store(gba_t *g, uint32_t a, uint32_t v, unsigned w)
         break;
     }
 }
+/* Units that lie on one page of the source and on one of the target, with their clocks.
+ * 0 when they have to go one by one: from or to I/O, or on a page that a uniform value
+ * stands for as long as only that value is written. */
+unsigned gba_copy(gba_t *g, uint32_t from, uint32_t to, unsigned count, unsigned w)
+{
+    unsigned tag = (to >> PAGE_BITS) & (WORK_PAGES - 1);
+    unsigned in = from & (GBA_PAGE - w), out = to & (GBA_PAGE - w);
+    unsigned room = (GBA_PAGE - (in > out ? in : out)) / w, n = count < room ? count : room;
+    if (n < 2 || from >> 24 == 4 || g->loop.watch || (to >> 24 == 2 && !g->resident[tag]))
+        return 0;
+    const uint8_t *source = gba_link(g, from, false);
+    uint8_t *target = source ? gba_link(g, to, true) : NULL;
+    if (!target)
+        return 0;
+    if (w == 4)
+        for (unsigned i = 0; i < n; i++)
+            ((word_t *)(target + out))[i] = ((const word_t *)(source + in))[i];
+    else
+        for (unsigned i = 0; i < n; i++)
+            ((half_t *)(target + out))[i] = ((const half_t *)(source + in))[i];
+    g->penalty += n * (cost(g, from, w, false) + cost(g, to, w, false));
+    g->cpu.data_bus = true;
+    return n;
+}
 /* Coalesce complete fills instead of evicting every page on reset. Whole KiB cost
  * no clocks here: that is part of the timing, whatever the size of a page is. */
 void gba_fill(gba_t *g, unsigned a, unsigned bytes, uint32_t v)
