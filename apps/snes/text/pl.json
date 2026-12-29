@@ -1,18 +1,16 @@
 {
   "language": "Polski",
-  "no_card": "Włóż kartę microSD",
-  "empty": "Brak gier na karcie",
-  "put_games": "Wgraj .sfc lub .smc do /snes",
+  "no_card": "Brak karty",
+  "empty": "Brak gier",
+  "put_games": "Wgraj .sfc, .smc do /snes",
   "refresh": "Tab  Odśwież",
   "reading": "Odczyt karty",
-  "loading": "Wczytywanie gry",
-  "saving": "Zapisywanie gry",
   "read_failed": "Błąd odczytu karty",
   "bad_rom": "Błędny plik SNES",
   "unsupported": "Nieobsługiwany kartridż",
   "bad_save": "Błąd odczytu pliku .srm",
   "save_failed": "Nie udało się zapisać gry",
-  "back": "Enter  Wróć do gier",
+  "back": "Enter  Lista gier",
   "paused": "Pauza",
   "resume": "Wznów grę",
   "off": "Wył.",
@@ -26,5 +24,8 @@
   "skip": "Pomijaj klatki",
   "auto": "Auto",
   "no_ram": "Za mało pamięci",
-  "cache": "Zbyt wiele odczytów"
+  "cache": "Zbyt wiele odczytów",
+  "insert": "Włóż kartę microSD",
+  "card_error": "Błąd karty",
+  "reinsert": "Włóż kartę jeszcze raz"
 }

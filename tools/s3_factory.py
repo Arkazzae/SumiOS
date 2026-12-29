@@ -117,10 +117,9 @@ def length(raw):
     return end
 
 
-def examine(raw, index=None):
+def examine(raw):
     """Check a full image that comes without its manifest, as a release has it. Every check of an
-    archive is made, but the parts and the version are found in the image itself. `index` is
-    sumios.json unless the build has apps that are not published yet."""
+    archive is made, but the parts and the version are found in the image itself."""
     table = partition_table(LAYOUT)
     if len(raw) != FLASH:
         raise ValueError(f"The image has {len(raw)} bytes, the flash {FLASH}")
@@ -143,7 +142,7 @@ def examine(raw, index=None):
     # known() also folds in the signed list. Once that list is current,
     # even known(starter) names every optional app. Only the flash pages
     # tell us which packages from the release index are preinstalled.
-    index = index or json.loads((ROOT / "sumios.json").read_text())
+    index = json.loads((ROOT / "sumios.json").read_text())
     extra = {a["id"]: a["versions"][0] for a in index["apps"] if a["id"] not in apps}
     manifest = {
         "format": 1, "channel": "native-factory", "target": "cardputer-adv", "machine": "esp32s3",

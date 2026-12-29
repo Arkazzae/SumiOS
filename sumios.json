@@ -441,16 +441,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.5.1",
+          "version": "1.5.2",
           "api": 4,
           "needs": 142,
-          "size": 44664,
-          "sha256": "a63e893b87a2cd58a7210e00cbe5422e0072454fd8101d802345042db9d6ccc6",
-          "file": "store/map/1.5.1.app",
+          "size": 44668,
+          "sha256": "349e6ef478d938942bd2b4ffe28b9359d0a73801f14b1e158a9430e550dcc784",
+          "file": "store/map/1.5.2.app",
           "icon": [
             "QRU5g1UcVcUV4kFhHIOgOaDiYcVBrDmD6xzrxaziAA=="
           ],
-          "sources": "53f0166995ed34e7c11b6ae9ded4a9c1ab99f559c60c503529d94a20a138e881",
+          "sources": "12f331b7c6bc86e9b14717cdd73431eb1d78cbae8168a3c6934e946c6ef3cee5",
           "network": {
             "hosts": [
               "geocoding-api.open-meteo.com",
@@ -968,16 +968,16 @@
       "group": "emulators",
       "versions": [
         {
-          "version": "0.1.0",
+          "version": "0.1.1",
           "api": 4,
           "needs": 140,
-          "size": 81936,
-          "sha256": "6e4f955bdb650956bb64565801298f4a8d397964e6a4002128e360738fd24f9b",
-          "file": "store/snes/0.1.0.app",
+          "size": 85820,
+          "sha256": "16a71dd5c6e0f119b781f078fef7842f795cdf2c392fd04ab0202ca5ed6d8663",
+          "file": "store/snes/0.1.1.app",
           "icon": [
             "QUI6gb46w/46/oD+xr7GnsaMrIF0rMNixkLGAsYCgAI6QjpBNlyLNnQedB6MNow2pE6kToxmjGZ0TnROXEG/VMS0VLRftGq/aspqyl/KVL9UQaByxJVylX2ViKCIq4irfatyoHJB3nLE03LTfdOI3ojpiOl96XLeckG/kMS0kLSbtKa/psqmypvKkL+QAA=="
           ],
-          "sources": "9d18309f606d22f844791a54728fc73e2e142d9b94e4c16a972c98d75a6f23ed"
+          "sources": "21a128ee8317e56c4c4bb37feff279def1d11066fb89af29fec8fa37d753c5fc"
         }
       ]
     },

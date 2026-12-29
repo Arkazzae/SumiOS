@@ -202,6 +202,44 @@ static void check_save(int counter)
     CHECK(data && size == 8192 && data[0] == counter);
 }
 
+/* Before the first game is on the card. A long folder gets no word for the first moment, and the
+ * places stay as they are while the app looks at the card again. */
+static void nothing(void)
+{
+    stage_card_in(false);
+    stage_language("ru");
+    stage_open(&app_snes);
+    CHECK(stage_picture("no-card-ru"));
+    stage_close();
+    stage_card_in(true);
+    stage_open(&app_snes);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
+    stage_language("en");
+    char path[40];
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/snes/note-%d.txt", i);
+        stage_file(path, "");
+    }
+    stage_open(&app_snes);
+    CHECK(stage_picture("starting"));
+    stage_wait(350);
+    CHECK(stage_picture("starting"));
+    stage_wait(100);
+    CHECK(stage_picture("reading"));
+    stage_wait(300);
+    CHECK(stage_picture("empty-en"));
+    for (int i = 0; i < 60; i++) {
+        stage_wait(50);
+        CHECK(stage_picture("empty-en"));
+    }
+    stage_close();
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/snes/note-%d.txt", i);
+        CHECK(os_remove(path));
+    }
+}
+
 static void library(void)
 {
     stage_language("pl");
@@ -253,6 +291,17 @@ static void library(void)
     start();
     stage_close();
     check_save(3);
+    /* The cartridge comes at once, and without the card the card stands in its place. */
+    stage_open(&app_snes);
+    stage_key(OS_KEY_ENTER, 0, OS_PRESS);
+    CHECK(stage_picture("loading"));
+    stage_close();
+    stage_open(&app_snes);
+    stage_card_in(false);
+    start();
+    CHECK(stage_picture("unread"));
+    stage_card_in(true);
+    stage_close();
     stage_language("ru");
     stage_file("/snes/First.srm", "old");
     stage_open(&app_snes);
@@ -311,6 +360,7 @@ int main(void)
     processor();
     graphics();
     sky_post();
+    nothing();
     library();
     card_cache();
     TEST_END();
