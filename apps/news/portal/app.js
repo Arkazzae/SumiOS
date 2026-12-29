@@ -8,6 +8,7 @@ const TEXTS = {
   ru: { title: 'RSS-ленты', all: 'Все источники' },
   es: { title: 'Fuentes RSS', all: 'Todas las fuentes' },
   fr: { title: 'Flux RSS', all: 'Toutes les sources' },
+  de: { title: 'RSS-Feeds', all: 'Alle Quellen' },
 }
 
 // A row is: source, title, time, text.

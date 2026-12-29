@@ -20,12 +20,12 @@ The device does not open web pages. A result has its title, its site, a descript
 
 The list has up to ten results of [Mwmbl](https://mwmbl.org), an open search engine. It finds names and topics better than whole sentences. A result is left out when the app cannot show exactly which site its code opens. Of a long site name you see the end. Pages that only say the site did not let Mwmbl in, such as "Access denied", are left out too.
 
-Above it is the beginning of the Wikipedia article with the question as its title, when there is one. It is in Polish or Russian when the device is, and in English otherwise. The text is by the authors of Wikipedia under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Above it is the beginning of the Wikipedia article with the question as its title, when there is one. The article follows the language of the device. The text is by the authors of Wikipedia under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 Characters that the fonts of the device do not have are written in another way or left out as `…`.
 
 ## What is sent, and when
 
-Nothing while you type. After `Enter` the question goes to `api.mwmbl.org`, and then to `es.wikipedia.org`, `fr.wikipedia.org`, `pl.wikipedia.org`, `ru.wikipedia.org` or `en.wikipedia.org`. No one else is asked, and nothing is asked again until you press `Enter`.
+Nothing while you type. After `Enter` the question goes to `api.mwmbl.org`, and then to `de.wikipedia.org`, `es.wikipedia.org`, `fr.wikipedia.org`, `pl.wikipedia.org`, `ru.wikipedia.org` or `en.wikipedia.org`. No one else is asked, and nothing is asked again until you press `Enter`.
 
 The last eight questions stay on the device. To remove one, choose it in the empty field with `Fn` and the arrows and press `Backspace`.

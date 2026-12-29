@@ -5,9 +5,10 @@
     "pl": "Poczta",
     "ru": "Почта",
     "es": "Correo",
-    "fr": "Mail"
+    "fr": "Mail",
+    "de": "Mail"
   },
-  "version": "1.1.4",
+  "version": "1.1.5",
   "summary": "Read mail, write replies and send messages",
   "icon": "icon.svg",
   "portal": {
@@ -18,7 +19,8 @@
       "pl": "IMAP przez TLS na porcie 993. Wysyłanie wymaga SMTP przez TLS na porcie 465. W Gmailu użyj hasła do aplikacji.",
       "ru": "IMAP по TLS, порт 993. Для отправки нужен SMTP по TLS, порт 465. Для Gmail нужен пароль приложения.",
       "es": "IMAP por TLS en el puerto 993. Para enviar hace falta SMTP por TLS en el puerto 465. En Gmail, usa una contraseña de aplicación.",
-      "fr": "IMAP avec TLS sur le port 993. L’envoi demande SMTP avec TLS sur le port 465. Pour Gmail, utilisez un mot de passe d’application."
+      "fr": "IMAP avec TLS sur le port 993. L’envoi demande SMTP avec TLS sur le port 465. Pour Gmail, utilisez un mot de passe d’application.",
+      "de": "IMAP über TLS auf Port 993. Zum Senden ist SMTP über TLS auf Port 465 nötig. Verwende für Gmail ein App-Passwort."
     },
     "examples": {"host": "imap.gmail.com", "smtp": "smtp.gmail.com", "user": "user@example.com"},
     "window": [896, 556]

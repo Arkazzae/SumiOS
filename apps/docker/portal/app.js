@@ -16,6 +16,8 @@ const TEXTS = {
   fr: { title: 'Conteneurs', hint: 'Choisissez Journal pour lire les dernières entrées.', logs: 'Journal', start: 'Démarrer', stop: 'Arrêter',
     restart: 'Redémarrer', ask: '{action} « {name} » ?', running: 'En marche', exited: 'Arrêté', paused: 'En pause', created: 'Créé',
     restarting: 'Redémarrage' },
+  de: { title: 'Container', hint: 'Wähle Logs für die neuesten Einträge.', logs: 'Logs', start: 'Starten', stop: 'Stoppen', restart: 'Neu starten',
+    ask: '„{name}“: {action}?', running: 'Läuft', exited: 'Beendet', paused: 'Pausiert', created: 'Erstellt', restarting: 'Neustart' },
 }
 const STATES = ['running', 'exited', 'paused', 'created', 'restarting']
 

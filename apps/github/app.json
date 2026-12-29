@@ -5,9 +5,10 @@
     "pl": "GitHub",
     "ru": "GitHub",
     "es": "GitHub",
-    "fr": "GitHub"
+    "fr": "GitHub",
+    "de": "GitHub"
   },
-  "version": "1.1.4",
+  "version": "1.1.5",
   "summary": "Follow repository activity, read issues and review changes",
   "icon": "icon.svg",
   "portal": {
@@ -18,7 +19,8 @@
       "pl": "Podaj repozytorium w formacie właściciel/repo. Do prywatnego repozytorium użyj tokenu z prawem odczytu.",
       "ru": "Укажите владелец/репозиторий. Для закрытого репозитория нужен токен с правом чтения.",
       "es": "Escribe propietario/repositorio. Para un repositorio privado, usa un token de solo lectura.",
-      "fr": "Saisissez propriétaire/dépôt. Pour un dépôt privé, utilisez un jeton en lecture seule."
+      "fr": "Saisissez propriétaire/dépôt. Pour un dépôt privé, utilisez un jeton en lecture seule.",
+      "de": "Gib Besitzer/Repository ein. Verwende für ein privates Repository ein Token mit reinem Lesezugriff."
     },
     "examples": {"repo": "owner/repo"},
     "window": [896, 556]

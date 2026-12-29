@@ -5,9 +5,10 @@
     "pl": "Wideo",
     "ru": "Видео",
     "es": "Vídeo",
-    "fr": "Vidéo"
+    "fr": "Vidéo",
+    "de": "Video"
   },
-  "version": "2.0.2",
+  "version": "2.0.3",
   "summary": "Full-screen video with sound, subtitles and an FPS counter",
   "opens": ["svi"],
   "icon": "icon.svg"
