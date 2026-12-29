@@ -182,6 +182,15 @@ static void loops(void)
         {{0xad, 0x10, 0x42, 0x10, 0xfb, 0xe6, 0x20, 0x80, 0xf7}, 0x20, 3},
         /* INY, BNE, INC $20, BRA: only Y changes. */
         {{0xc8, 0xd0, 0xfd, 0xe6, 0x20, 0x80, 0xf9}, 0x20, 103},
+        /* LDX $20, INX, STX $20, LDX #0, BRA: only memory changes. */
+        {{0xa6, 0x20, 0xe8, 0x86, 0x20, 0xa2, 0, 0x80, 0xf7}, 0x20, 33},
+        /* LDA $2139, BNE, INC $20, BRA: only the address in video RAM moves on. */
+        {{0xad, 0x39, 0x21, 0xd0, 0xfb, 0xe6, 0x20, 0x80, 0xf7}, 0x20, 173},
+        /* LDA #1, STA $4016, STZ $4016, LDA $4016, BEQ, INC $20, BRA: only the pad moves on. */
+        {{0xa9, 1, 0x8d, 0x16, 0x40, 0x9c, 0x16, 0x40, 0xad, 0x16, 0x40, 0xf0, 0xfb, 0xe6, 0x20,
+          0x80, 0xef},
+         0x20,
+         214},
     };
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
         /* LDA #$80, STA $4200, JMP to the end of a page, where another JMP goes on over it. */
@@ -199,6 +208,7 @@ static void loops(void)
         for (int k = 0; k < 300; k++)
             s.ram[0x1000 + k] = k == 299 ? 0 : 1;
         s.waddr = 0x1000;
+        memset(s.vram, 1, 600);
         for (int k = 0; k < 3; k++)
             CHECK_EQ(snes_frame(&s, 0, NULL, NULL), SNES_OK);
         CHECK_EQ(s.ram[cases[i].at], cases[i].count);
