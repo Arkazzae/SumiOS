@@ -625,7 +625,8 @@ static int attend(pce_t *p, unsigned to, unsigned clocks, bool now)
         else if (!now && !(c->p & T) && (!irq || c->p & I) && locate(p)) {
             c->masked = c->p & I;
             int left = (ahead(p, to) + speed - 1) / speed;
-            c->loop_left += left - c->left;
+            if (c->loop)
+                c->loop_left += left - c->left;
             c->left = left;
             return left;
         } else
