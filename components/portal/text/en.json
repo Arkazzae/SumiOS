@@ -153,6 +153,7 @@
   "codeLegend": "Code from the screen",
   "digit": "Digit {n}",
   "codeWrong": "This code does not match. Check the Cardputer's screen.",
+  "codeLocked": "The Cardputer is locked. Enter its PIN first.",
   "codeShort": "Type all six digits.",
   "codeWait": "Too many tries. Try again in {time}.",
   "offline": "The Cardputer does not answer. Check that the portal is on.",

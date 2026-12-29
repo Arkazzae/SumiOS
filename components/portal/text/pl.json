@@ -153,6 +153,7 @@
   "codeLegend": "Kod z ekranu",
   "digit": "Cyfra {n}",
   "codeWrong": "Ten kod nie pasuje. Sprawdź ekran Cardputera.",
+  "codeLocked": "Cardputer jest zablokowany. Najpierw podaj na nim PIN.",
   "codeShort": "Wpisz wszystkie sześć cyfr.",
   "codeWait": "Za dużo prób. Spróbuj ponownie za {time}.",
   "offline": "Cardputer nie odpowiada. Sprawdź, czy portal jest włączony.",

@@ -2,6 +2,7 @@
  * look at: a finished first start in the store, no apps, no card, no notices.
  * Include it after home.c. A test that has its own apps defines HOME_APPS. */
 #pragma once
+#include "../lock.h"
 
 static uint8_t record[FIELDS] = {[ENABLED] = 1, [DONE] = 1, [CLOCK_24] = 1};
 size_t s3_app_load(const char *id, const char *key, void *out, size_t size)
@@ -56,3 +57,10 @@ static const s3_notice_t quiet;
 const s3_notice_t *s3_notice_at(unsigned i) { (void)i; return &quiet; }
 const char *s3_notice_owner(unsigned i) { (void)i; return ""; }
 void s3_notice_dismiss(unsigned i) { (void)i; }
+/* lock.c, without a PIN. */
+bool s3_locked(void) { return false; }
+bool s3_lock_set(void) { return false; }
+enum s3_lock_when s3_lock_when(void) { return S3_LOCK_DARK; }
+bool s3_lock_choose(unsigned when) { (void)when; return false; }
+void s3_lock_ask(enum s3_lock_ask what, int64_t now) { (void)what, (void)now; }
+bool s3_wall_local(unsigned city, os_time_t *out) { (void)city, (void)out; return false; }
