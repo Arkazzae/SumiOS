@@ -525,7 +525,7 @@
   "shopSummary_video": "Play converted videos with sound from /video on the card",
   "shopSummary_vpn": "Try WireGuard and check an OpenVPN profile",
   "shopSummary_weather": "Hours, seven days and the air of up to 8 places, saved for offline use",
-  "shopSummary_wikipedia": "Search and read Wikipedia articles offline from an index on microSD",
+  "shopSummary_wikipedia": "Search Wikipedia over Wi-Fi and keep articles on microSD",
   "moveChoose": "Choose files from {folder}, at most {n}",
   "moveWhere": "Server: {host}, folder: {path}",
   "moveNext": "Next",

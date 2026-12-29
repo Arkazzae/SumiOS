@@ -8,6 +8,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 - [Game Boy](apps/gameboy) now plays Game Boy Color games. Put `.gb` and `.gbc` files in `/gb`.
 - Try [SNES](apps/snes) with the built-in Sky Post or open `.sfc` and `.smc` files from `/snes`. This prototype runs without audio and supports cartridges without extra chips.
+- [Wikipedia](apps/wikipedia) now searches the real Wikipedia over Wi-Fi, in eight languages. Type a topic and pick an article, or press `Enter` for a random one. Long articles have contents and sections. With a card in, what you read stays there for reading without a network.
 - The page of an app in the Store says who made it. Apps of the project show **Official**.
 - [Wi-Fi Toolkit](apps/toolkit) grew into a drawer of tools: the Wi-Fi channels and a live signal graph, a ping that names what it reaches, a check of a single port or a typed range, Wake-on-LAN, and a sweep that lists who is on your own network.
 - [2048](apps/slide2048), a new game. Slide with the arrows or WASD, and come back later to the game you left. Thanks to [KikyTokamuro](https://github.com/KikyTokamuro).

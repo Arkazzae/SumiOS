@@ -527,7 +527,7 @@
   "shopSummary_video": "Смотрите видео со звуком после преобразования в папке /video на карте.",
   "shopSummary_vpn": "Попробуйте WireGuard и проверьте профиль OpenVPN.",
   "shopSummary_weather": "Погода по часам и на неделю, качество воздуха для 8 мест офлайн.",
-  "shopSummary_wikipedia": "Ищите и читайте статьи Википедии без сети с карты microSD.",
+  "shopSummary_wikipedia": "Ищите в Википедии по Wi-Fi и сохраняйте статьи на microSD.",
   "moveChoose": "Выберите файлы из {folder}, не больше {n}",
   "moveWhere": "Сервер: {host}, папка: {path}",
   "moveNext": "Далее",
