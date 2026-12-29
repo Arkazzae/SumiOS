@@ -1,4 +1,4 @@
-#include "../common/picker.h"
+#include "../common/opened.h"
 #include "jpeg.h"
 
 enum { ACCENT = 0xff9777, SAMPLES = OS_VOICE_RATE / 15, SUB = 256, ROWS = 3 };
@@ -22,6 +22,7 @@ typedef struct {
 
 typedef struct {
     picker_t list;
+    char opened[OS_PATH_MAX + 1];
     preview_t preview[ROWS];
     os_file_t *file;
     clip_t clip;
@@ -40,13 +41,6 @@ typedef struct {
 } movie_t;
 _Static_assert(sizeof(movie_t) <= OS_MEMORY_MAX, "ordinary Video app");
 
-static void start(void *app, int64_t now)
-{
-    (void)now;
-    movie_t *a = app;
-    browse(&a->list, "/video", ".svi", NULL);
-}
-
 static void sound(movie_t *a, bool on)
 {
     if (a->speaker)
@@ -60,11 +54,46 @@ typedef struct {
     int frame;
 } resume_t;
 
+/* Keep the old bookmark in /video. Elsewhere the full path distinguishes
+ * clips with the same name, even when both files have the same size. */
+typedef struct {
+    char path[OS_PATH_MAX + 1];
+    uint32_t size;
+    int frame;
+} outside_t;
+
+static bool outside(const movie_t *a)
+{
+    return *a->opened && (strncmp(a->opened, "/video/", 7) || strchr(a->opened + 7, '/'));
+}
+
+static int last_frame(const movie_t *a)
+{
+    if (outside(a)) {
+        outside_t last;
+        if (os_load("outside", &last, sizeof last) == sizeof last && last.size == a->clip.size &&
+            !last.path[OS_PATH_MAX] && !strcmp(last.path, a->opened))
+            return last.frame;
+    } else {
+        resume_t last;
+        if (os_load("position", &last, sizeof last) == sizeof last && last.size == a->clip.size &&
+            !last.name[OS_NAME_MAX] && !strcmp(last.name, a->list.names[a->list.selected]))
+            return last.frame;
+    }
+    return 0;
+}
+
 static void bookmark(movie_t *a, bool done)
 {
     if (!a->file || a->bench)
         return;
     clip_t *c = &a->clip;
+    if (outside(a)) {
+        outside_t save = {.size = c->size, .frame = done ? 0 : c->index};
+        copy_text(save.path, sizeof save.path, a->opened);
+        os_save("outside", &save, sizeof save);
+        return;
+    }
     resume_t save = {.size = c->size, .frame = done ? 0 : c->index};
     copy_text(save.name, sizeof save.name, a->list.names[a->list.selected]);
     os_save("position", &save, sizeof save);
@@ -173,22 +202,30 @@ static void reset_clock(movie_t *a, int64_t now)
 static void play(movie_t *a, int64_t now, bool bench)
 {
     uint32_t size = 0;
-    a->file = pick_file(&a->list, &size);
+    a->list.failed = false;
+    a->file = pick_source(&a->list, a->opened, &size);
     clip_t *c = &a->clip;
     if (!header(a->file, c, size)) {
         stop(a, true);
         return;
     }
-    resume_t last;
-    if (!bench && os_load("position", &last, sizeof last) == sizeof last && last.size == size &&
-        last.frame > 0 && last.frame < c->frames && !last.name[OS_NAME_MAX] &&
-        !strcmp(last.name, a->list.names[a->list.selected]) && !seek(a->file, c, last.frame)) {
+    int frame = bench ? 0 : last_frame(a);
+    if (frame > 0 && frame < c->frames && !seek(a->file, c, frame)) {
         stop(a, true);
         return;
     }
     a->loaded = a->paused = false;
     a->bench = bench;
     reset_clock(a, now);
+}
+
+static void start(void *app, int64_t now)
+{
+    movie_t *a = app;
+    if (pick_opened(&a->list, a->opened))
+        play(a, now, false);
+    else
+        browse(&a->list, "/video", ".svi", NULL);
 }
 
 static int rate(int frames, int64_t us)
@@ -202,9 +239,16 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (k->kind == OS_RELEASE)
         return true;
     unsigned code = lower(k->code);
+    if (*a->opened && code == OS_KEY_ESC)
+        return false;
     if (!a->file) {
         if (code == 'r')
             memset(a->preview, 0, sizeof a->preview);
+        if (*a->opened) {
+            if (k->kind == OS_PRESS && (code == OS_KEY_ENTER || code == 'r' || code == 'b'))
+                play(a, now, code == 'b');
+            return true;
+        }
         if (pick_key(&a->list, k))
             return true;
         if (k->code != OS_KEY_ENTER && code != 'b')
@@ -346,7 +390,10 @@ static void screen(gfx_surface_t *s, bool broken)
 static void thumbnail(movie_t *a, int index, preview_t *p)
 {
     char path[OS_PATH_MAX + 1];
-    snprintf(path, sizeof path, "/video/%s", a->list.names[index]);
+    if (*a->opened)
+        copy_text(path, sizeof path, a->opened);
+    else
+        snprintf(path, sizeof path, "/video/%s", a->list.names[index]);
     p->row = index + 1;
     p->valid = false;
     os_entry_t e;

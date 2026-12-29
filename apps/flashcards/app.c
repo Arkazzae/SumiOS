@@ -1,4 +1,4 @@
-#include "../common/picker.h"
+#include "../common/opened.h"
 
 enum { DECKS, FRONT, BACK, RESULTS };
 enum { MAX_CARDS = 256, ACCENT = 0xffc460 };
@@ -9,6 +9,7 @@ typedef struct {
 } progress_t;
 typedef struct {
     picker_t list;
+    char opened[OS_PATH_MAX + 1];
     progress_t progress;
     char data[30721], typed[128];
     const char *front[MAX_CARDS], *back[MAX_CARDS];
@@ -16,12 +17,6 @@ typedef struct {
     bool below;
 } cards_t;
 
-static void start(void *app, int64_t now)
-{
-    (void)now;
-    cards_t *a = app;
-    browse(&a->list, "/flashcards", ".tsv", T(EXAMPLE));
-}
 static void save(cards_t *a)
 {
     if (a->screen != DECKS)
@@ -50,7 +45,7 @@ static void next_question(cards_t *a)
 static bool load_deck(cards_t *a)
 {
     stop_scan(&a->list);
-    if (!a->list.selected) {
+    if (a->list.example && !a->list.selected) {
         copy_text(a->data, sizeof a->data, T(DATA));
         for (char *c = a->data; *c; c++)
             if (*c == ';')
@@ -59,7 +54,7 @@ static bool load_deck(cards_t *a)
                 *c = '\t';
     } else {
         uint32_t size;
-        os_file_t *f = pick_file(&a->list, &size);
+        os_file_t *f = pick_source(&a->list, a->opened, &size);
         if (!f)
             return false;
         bool ok = size < sizeof a->data && os_read(f, a->data, size) == size;
@@ -96,6 +91,16 @@ static bool load_deck(cards_t *a)
     return true;
 }
 
+static void start(void *app, int64_t now)
+{
+    (void)now;
+    cards_t *a = app;
+    if (pick_opened(&a->list, a->opened))
+        a->list.failed = !load_deck(a);
+    else
+        browse(&a->list, "/flashcards", ".tsv", T(EXAMPLE));
+}
+
 static bool matches(const char *a, const char *b)
 {
     const char *x = a + strlen(a), *y = b + strlen(b);
@@ -112,6 +117,15 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (k->kind == OS_RELEASE)
         return true;
     unsigned c = k->code;
+    if (*a->opened) {
+        if (c == OS_KEY_ESC)
+            return false;
+        if (a->screen == DECKS) {
+            if (k->kind == OS_PRESS && (c == OS_KEY_ENTER || lower(c) == 'r'))
+                a->list.failed = !load_deck(a);
+            return true;
+        }
+    }
     if (a->screen == DECKS) {
         if (pick_key(&a->list, k))
             return true;

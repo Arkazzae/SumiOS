@@ -640,7 +640,17 @@ static void open(void *app, int64_t now)
         p->x = clamp(place.x, GFX_W) * 256;
         p->y = clamp(place.y, GFX_H) * 256;
     }
-    if (!os_space(&free_kb, &total_kb) && os_error() == OS_NO_CARD) {
+    char path[OS_PATH_MAX + 1];
+    if (os_opened(path, sizeof path)) {
+        p->opened = true;
+        p->hint = false;
+        p->failed = !load_path(p, path, LOAD_OPEN);
+        /* Only gallery files are edited in place. Elsewhere the first edit
+         * starts a fresh drawing, even if a file in the gallery has this name. */
+        if (!p->failed && !strncmp(path, "/drawings/", 10) && !strchr(path + 10, '/') &&
+            strlen(path + 10) <= OS_NAME_MAX)
+            strcpy(p->name, path + 10);
+    } else if (!os_space(&free_kb, &total_kb) && os_error() == OS_NO_CARD) {
         say(p, TEXT_NOT_KEPT, now);
     } else if (fine && *place.name) {
         repair(place.name);
@@ -660,6 +670,8 @@ static void close(void *app)
     bool opening = p->load.purpose == LOAD_OPEN;
     load_stop(p);
     gallery_close(p);
+    if (p->opened && !p->touched)
+        return;
     if (!opening && p->touched)
         save_now(p, 0);
     if (opening || !p->dirty)
@@ -675,13 +687,29 @@ static int64_t steady(paint_t *p, int64_t now)
     return p->seen;
 }
 
+static void save_error(paint_t *p, int64_t now)
+{
+    say(p,
+        p->problem == OS_NO_CARD ? TEXT_NOT_SAVED_CARD
+        : p->problem == OS_FULL  ? TEXT_NOT_SAVED_FULL
+                                 : TEXT_NOT_SAVED_YET,
+        now);
+}
+
 static bool key(void *app, const os_key_t *key, int64_t now)
 {
     paint_t *p = app;
     now = steady(p, now);
     if (p->screen == GALLERY)
         return gallery_key(p, key, now);
-    if (p->load.purpose == LOAD_OPEN)
+    if (p->opened && p->screen == DRAW && key->kind == OS_PRESS && key->code == OS_KEY_ESC) {
+        let_go(p, now);
+        if (save_now(p, now))
+            return false;
+        save_error(p, now);
+        return true;
+    }
+    if (p->failed || p->load.purpose == LOAD_OPEN)
         return true;
     if (key->kind == OS_PRESS)
         p->key_at = now;
@@ -705,11 +733,7 @@ static void autosave(paint_t *p, int64_t now)
         return;
     save_step(p, now);
     if (p->problem && (*p->name || p->problem != OS_NO_CARD))
-        say(p,
-            p->problem == OS_NO_CARD ? TEXT_NOT_SAVED_CARD
-            : p->problem == OS_FULL  ? TEXT_NOT_SAVED_FULL
-                                     : TEXT_NOT_SAVED_YET,
-            now);
+        save_error(p, now);
 }
 
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
@@ -727,10 +751,20 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             p->now_on = !p->now_on;
             p->undo_ready = p->touched = p->dirty = false;
             start_drawing(p, now);
+            if (p->opened && !*p->name)
+                say(p, TEXT_OPENED_COPY, now);
+        } else if (p->opened) {
+            p->failed = true;
         } else {
             new_drawing(p, now);
             say(p, TEXT_NOT_OPENED, now);
         }
+    }
+    if (p->failed) {
+        gfx_rect(s, 0, 0, GFX_W, GFX_ROWS, ink(NIGHT));
+        text(s, GFX_W / 2, 72, say_text(p->load.refused ? TEXT_REFUSED : TEXT_OPEN_FAILED),
+             OS_FONT_14, GFX_CENTER, WHITE_RGB);
+        return OS_NEVER;
     }
     if (p->screen == CHOOSE) {
         draw_choose(p, s);

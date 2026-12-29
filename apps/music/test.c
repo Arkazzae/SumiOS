@@ -86,6 +86,24 @@ int main(void)
         CHECK(pictured("no-card", languages[i]));
         stage_close();
     }
+    stage_card_in(true);
+    stage_file("/mix/live/Nurt.MP3", "");
+    stage_file("/mix/live/Nurt.txt", "Intro");
+    stage_opened("/mix/live/Nurt.MP3");
+    stage_open(&app_music);
+    CHECK_EQ(stage_tracks(&t), 1);
+    CHECK(t && !strcmp(t[0].source, "/mix/live/Nurt.MP3") && !strcmp(t[0].title, "Nurt"));
+    press('l');
+    press(OS_KEY_ESC);
+    CHECK(stage_is_open());
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
+    stage_opened("/gone.mp3");
+    stage_open(&app_music);
+    CHECK_EQ(stage_tracks(&t), 1);
+    CHECK(t && !strcmp(t[0].source, "/mix/live/Nurt.MP3"));
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
     words();
     TEST_END();
 }

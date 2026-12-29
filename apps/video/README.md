@@ -17,6 +17,11 @@ Enter opens the selection. Leaving a film remembers its position until another
 film takes its place. Press 0 to start over, arrows to skip five seconds, Space
 to pause, M to mute, S to hide subtitles and Esc to return to the list.
 
+Opening an SVI file from Files starts playback immediately. Esc takes you
+back to that file in Files. A clip outside `/video` has a separate bookmark
+that remembers its full path, so it leaves the position of the last clip in
+`/video` alone.
+
 F shows the number of new frames drawn per second over the last interval of
 at least one second. Repainting a paused frame or retrying sound does not
 advance this counter. The player keeps frames in order even when playback

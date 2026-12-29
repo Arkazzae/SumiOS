@@ -145,6 +145,35 @@ static void full_screen(void)
     stage_press(OS_KEY_ENTER, 0);
     CHECK_EQ(stage_voice(), OS_VOICE_OFF);
     stage_close();
+
+    /* A bookmark belongs to one path, even with an identical name and size. */
+    stage_bytes("/other/a.svi", clip, size);
+    stage_bytes("/a.svi", clip, size);
+    stage_opened("/other/a.svi");
+    stage_open(&app_video);
+    CHECK_EQ(stage_voice(), OS_SPEAKER);
+    stage_wait(1400);
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open() && stage_voice() == OS_VOICE_OFF);
+    stage_opened("/a.svi");
+    stage_open(&app_video);
+    stage_wait(1000);
+    CHECK_EQ(stage_voice(), OS_SPEAKER); /* It did not borrow the other clip's position. */
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+    stage_opened("/a.svi");
+    stage_open(&app_video);
+    stage_wait(1200);
+    CHECK_EQ(stage_voice(), OS_VOICE_OFF); /* This time it did resume in the last second. */
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+    stage_opened("/video/a.svi"); /* The truncated one. */
+    stage_open(&app_video);
+    CHECK_EQ(stage_voice(), OS_VOICE_OFF);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
 }
 
 /* The texts at fixed places have room there in every language. */
