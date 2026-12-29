@@ -642,7 +642,9 @@ static void open_air(void)
 {
     stopped = false;
     assert(on_air && !s3_portal_on() && !holds);
-    s3_portal_open_wifi();
+    s3_portal_open_wifi(false);
+    assert(s3_portal()->ended && !s3_portal_on() && !holds);
+    s3_portal_open_wifi(true);
     if (!allowed || app)
         return;
     assert(s3_portal()->state == USB_START && s3_portal()->wifi && holds == 1 && refused && stopped);

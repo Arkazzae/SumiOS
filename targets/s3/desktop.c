@@ -482,14 +482,19 @@ static bool transfer_key(desktop_t *d, int key)
 static void portal_view(void)
 {
     const s3_portal_view_t *p = s3_portal();
-    label(10, 19, "USB Portal", BODY, GFX_LEFT, WHITE);
+    label(10, 19, s3_home_portal(), BODY, GFX_LEFT, WHITE);
     label(230, 18, s3_text(p->state == USB_FAILED ? TEXT_BACK : TEXT_CARD_NET_KEYS), SMALL, GFX_RIGHT, DIM);
     if (p->state != USB_LISTEN) {
-        label(120, 74, s3_text(p->state == USB_FAILED ? TEXT_CARD_NET_FAILED : TEXT_CARD_USB_WAIT),
+        label(120, 74, s3_text(p->state == USB_FAILED ? TEXT_CARD_NET_FAILED :
+                              p->wifi ? TEXT_CARD_AIR_WAIT : TEXT_CARD_USB_WAIT),
               BODY, GFX_CENTER, DIM);
         return;
     }
-    label(120, 46, "http://192.168.77.1", BODY, GFX_CENTER, WHITE);
+    char address[24] = "http://192.168.77.1";
+    if (p->wifi)
+        snprintf(address, sizeof address, "http://%u.%u.%u.%u", (unsigned)(p->address >> 24),
+                 (unsigned)(p->address >> 16 & 255), (unsigned)(p->address >> 8 & 255), (unsigned)(p->address & 255));
+    label(120, 46, address, BODY, GFX_CENTER, WHITE);
     label(120, 92, p->code, &gfx_font_clock_44, GFX_CENTER, 0x67d5);
     label(10, 124, s3_text(p->paired ? TEXT_CARD_NET_PAIRED : TEXT_CARD_NET_PAIR),
           SMALL, GFX_LEFT, DIM);
@@ -551,6 +556,7 @@ bool s3_portal_turn(desktop_t *d, uint32_t now)
     bool changed = s3_portal_step(now, d->battery, d->view >= APPS);
     if (!d->portal && s3_portal()->state == USB_FAILED)
         s3_portal_close(); /* Its page is not there to say so. */
+    d->portal &= !s3_portal()->ended; /* The one over Wi-Fi says it in Settings. */
     if (changed && d->view < APPS) {
         s3_home_changed();
         s3_reselect(d);
@@ -660,8 +666,8 @@ static void view(const desktop_t *d)
     }
     if (d->denied) {
         gfx_clear(&screen, 0);
-        label(120, 56, "USB Portal", BODY, GFX_CENTER, WHITE);
-        label(120, 78, s3_text(TEXT_CARD_NET_FIRST), SMALL, GFX_CENTER, WHITE);
+        label(120, 56, s3_home_portal(), BODY, GFX_CENTER, WHITE);
+        label(120, 78, s3_text(s3_home_first()), SMALL, GFX_CENTER, WHITE);
         label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
         return;
     }

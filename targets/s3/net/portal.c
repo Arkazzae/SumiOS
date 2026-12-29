@@ -123,7 +123,7 @@ static bool begin(void)
 
 static const portal_io_t io = {.random = random_bytes, .sha256 = hash};
 
-void s3_portal_open_wifi(void)
+void s3_portal_open_wifi(bool free)
 {
     if (net || view.state != USB_OFF)
         return;
@@ -131,7 +131,7 @@ void s3_portal_open_wifi(void)
 #ifdef S3_WIFI_SHOWN
     if (!s3_wifi_allowed())
         return end(LINK_PORTAL_WIFI_OFF);
-    if (!begin())
+    if (!free || !begin())
         return end(LINK_PORTAL_NOT_STARTED);
     net->wifi = true;
     s3_wifi_hold();
@@ -141,6 +141,7 @@ void s3_portal_open_wifi(void)
     view.wifi = true;
     view.state = USB_START;
 #else
+    (void)free;
     end(LINK_PORTAL_NOT_STARTED);
 #endif
 }

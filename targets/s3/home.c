@@ -56,7 +56,10 @@ static shell_config_t config = {
     .app = s3_home_app, .version = S3_VERSION, .link = &links, .cover = s3_home_cover,
     .played = s3_home_time, .error = s3_home_crash,
 #ifdef S3_WIFI_SHOWN
-    .wifi = true, /* Nothing answers for the Portal over Wi-Fi. */
+    .wifi = true,
+#endif
+#if defined S3_WIFI_SHOWN && defined S3_CARD
+    .portal = true,
 #endif
 #ifdef HOME_STORE
     .store = true,
@@ -405,6 +408,9 @@ void s3_home_refuse(const desktop_t *d)
     text_t why = TEXT_UNAVAILABLE;
     if (d->refused > S3_APPS_READY && d->refused < (int)(sizeof reasons / sizeof *reasons))
         why = d->refused == S3_APPS_NO_CARD && s3_card_foreign() ? TEXT_CARD_APP_FORMAT :
+#ifdef S3_CARD
+              d->refused == S3_APPS_PORTAL ? s3_home_first() :
+#endif
               reasons[d->refused];
     /* The library may have changed while it tried, and the app gone. */
     if (s3_apps_generation() != listed)
@@ -549,12 +555,22 @@ bool s3_home_error(void)
 }
 
 #ifdef S3_CARD
+const char *s3_home_portal(void)
+{
+    return s3_portal()->wifi ? "Wi-Fi Portal" : "USB Portal";
+}
+
+text_t s3_home_first(void)
+{
+    return s3_portal()->wifi ? TEXT_CARD_AIR_FIRST : TEXT_CARD_NET_FIRST;
+}
+
 /* An update and a transfer have to wait for the Portal's end (tools/ram). */
 static bool s3_home_wait(void)
 {
     if (!s3_portal_on())
         return false;
-    shell_refuse(&shell, &(ui_dialog_t){.title = "USB Portal", .body = s3_text(TEXT_CARD_NET_FIRST),
+    shell_refuse(&shell, &(ui_dialog_t){.title = s3_home_portal(), .body = s3_text(s3_home_first()),
                                        .choices = {"OK"}});
     return true;
 }
@@ -576,6 +592,15 @@ static void s3_home_usb(desktop_t *d, bool portal)
     } else {
         s3_transfer_open(d->now / 1000);
     }
+}
+
+/* The switch of the one over Wi-Fi, which stays behind the shell and apps. */
+static void s3_home_air(const desktop_t *d, bool on)
+{
+    if (on)
+        s3_portal_open_wifi(!s3_drive_pending() && d->card == CARD_CLOSED);
+    else if (s3_portal()->wifi)
+        s3_portal_close();
 }
 
 /* The card's reader is the runtime's, which follows d->card. */
@@ -669,9 +694,20 @@ static void s3_home_facts(const desktop_t *d)
     link_lock_t lock = {true, s3_lock_set(), (uint8_t)s3_lock_when()};
     changed |= links.lock.pin != lock.pin || links.lock.when != lock.when;
     links.lock = lock;
-    uint8_t portal = s3_portal_on() ? LINK_PORTAL_ON : LINK_PORTAL_OFF;
-    changed |= links.portal.state != portal;
-    links.portal.state = portal;
+    const s3_portal_view_t *p = s3_portal();
+    link_portal_t portal;
+    memset(&portal, 0, sizeof portal); /* Its gaps are compared too. */
+    portal.state = p->ended ? LINK_PORTAL_FAILED : !s3_portal_on() ? LINK_PORTAL_OFF :
+                   p->wifi && p->state != USB_LISTEN ? LINK_PORTAL_STARTING : LINK_PORTAL_ON;
+    portal.why = p->why;
+    portal.usb = portal.state == LINK_PORTAL_ON && !p->wifi; /* Its code is on its own page. */
+    if (portal.state == LINK_PORTAL_ON && p->wifi) {
+        portal.address = p->address;
+        memcpy(portal.code, p->code, sizeof portal.code);
+        memcpy(portal.host, p->host, strnlen(p->host, sizeof portal.host - 1));
+    }
+    changed |= memcmp(&portal, &links.portal, sizeof portal) != 0;
+    memcpy(&links.portal, &portal, sizeof portal);
     static const struct {
         uint8_t state, why;
     } says[] = {
@@ -762,7 +798,7 @@ static void s3_home_asked(desktop_t *d)
             s3_home_view(d, s3_sideload_list);
 #ifdef S3_CARD
         else if (request.ask == LINK_DRIVE && request.on && s3_portal_on())
-            shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(TEXT_CARD_NET_FIRST),
+            shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(s3_home_first()),
                                                      .choices = {"OK"}});
         else if (request.ask == LINK_DRIVE && request.on)
             s3_drive_give();
@@ -770,6 +806,8 @@ static void s3_home_asked(desktop_t *d)
             s3_drive_take();
         else if (request.ask == LINK_DRIVE_CLOSE)
             s3_drive_close();
+        else if (request.ask == LINK_PORTAL)
+            s3_home_air(d, request.on);
         else if (request.ask == LINK_PORTAL_VIEW || request.ask == LINK_SCRIPT)
             s3_home_usb(d, request.ask == LINK_PORTAL_VIEW);
         else if (request.ask >= LINK_PIN_SET && request.ask <= LINK_PIN_OFF)

@@ -57,6 +57,8 @@
   "card_net_failed": "USB-портал недоступен",
   "card_net_keys": "G0  Фон   Esc  Конец",
   "card_net_first": "Закройте Портал: Настройки, Портал",
+  "card_air_first": "Сначала выключите Wi-Fi-портал",
+  "card_air_wait": "Соединение…",
   "card_usb_frame": "Неверный запрос USB",
   "card_usb_declined": "Отменено",
   "card_usb_timeout": "Время ожидания истекло",

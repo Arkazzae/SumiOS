@@ -50,7 +50,7 @@ void s3_select(desktop_t *desktop, unsigned selection)
 /* ---- What else has the card, the cable or the network ---- */
 
 static bool portal_on, drive_on;
-static const s3_portal_view_t portal;
+static s3_portal_view_t portal;
 static const link_drive_t drive;
 static const live_play_t silent;
 const live_play_t *const s3_play = &silent;
@@ -62,6 +62,10 @@ void s3_drive_close(void) {}
 const s3_portal_view_t *s3_portal(void) { return &portal; }
 void s3_portal_open(void) { CHECK(!room_lent); }
 bool s3_portal_on(void) { return portal_on; }
+static int air_opens, air_closes;
+static bool air_free;
+void s3_portal_open_wifi(bool free) { ++air_opens, air_free = free; }
+void s3_portal_close(void) { ++air_closes; }
 bool s3_portal_writes(void) { return false; }
 void s3_transfer_open(uint32_t now) { (void)now; }
 bool s3_play_scanning(void) { return false; }
@@ -199,6 +203,64 @@ static void row(int place)
     for (int i = 0; i < 20 && shell.store_row != place; ++i)
         key(shell.store_row < place ? OS_KEY_RIGHT : OS_KEY_LEFT);
     CHECK_EQ(shell.store_row, place);
+}
+
+/* The switch of the Portal over Wi-Fi, what the shell knows of it, and what the
+ * one by cable shows as before. */
+static void air(void)
+{
+    CHECK(config.portal && config.wifi);
+    /* From the row in Settings, through the search. */
+    home();
+    for (const char *c = "portal"; *c; ++c)
+        key(*c);
+    key(OS_KEY_ENTER);
+    key(OS_KEY_DOWN);
+    key(OS_KEY_ENTER);
+    CHECK(air_opens == 1 && air_free);
+    /* The card is the drive's or the update's: it says so and does not start. */
+    drive_on = true;
+    s3_home_air(&d, true);
+    CHECK(air_opens == 2 && !air_free);
+    drive_on = false;
+    d.card = CARD_BUSY;
+    s3_home_air(&d, true);
+    CHECK(air_opens == 3 && !air_free);
+    d.card = CARD_CLOSED;
+
+    portal = (s3_portal_view_t){.state = USB_START, .wifi = true};
+    portal_on = true;
+    s3_home_facts(&d);
+    CHECK(links.portal.state == LINK_PORTAL_STARTING && !links.portal.usb && !links.portal.address);
+    portal.state = USB_LISTEN;
+    portal.address = 0xc0a80117;
+    memcpy(portal.code, "482913", 6);
+    strcpy(portal.host, "sumi.local");
+    s3_home_facts(&d);
+    CHECK(links.portal.state == LINK_PORTAL_ON && !links.portal.usb && links.portal.address == 0xc0a80117);
+    CHECK(!strcmp(links.portal.code, "482913") && !strcmp(links.portal.host, "sumi.local"));
+    CHECK(!strcmp(s3_home_portal(), "Wi-Fi Portal") && s3_home_first() == TEXT_CARD_AIR_FIRST);
+    s3_home_air(&d, false);
+    CHECK_EQ(air_closes, 1);
+
+    portal = (s3_portal_view_t){.ended = true, .why = LINK_PORTAL_FORGOTTEN};
+    portal_on = false;
+    s3_home_facts(&d);
+    CHECK(links.portal.state == LINK_PORTAL_FAILED && links.portal.why == LINK_PORTAL_FORGOTTEN);
+    CHECK(!links.portal.code[0] && !links.portal.address);
+
+    /* By cable the code stays on its own page, and this switch cannot end it. */
+    portal = (s3_portal_view_t){.state = USB_LISTEN, .code = "111111"};
+    portal_on = true;
+    s3_home_facts(&d);
+    CHECK(links.portal.state == LINK_PORTAL_ON && links.portal.usb && !links.portal.code[0]);
+    CHECK(!strcmp(s3_home_portal(), "USB Portal") && s3_home_first() == TEXT_CARD_NET_FIRST);
+    s3_home_air(&d, false);
+    CHECK_EQ(air_closes, 1);
+    portal = (s3_portal_view_t){0};
+    portal_on = false;
+    s3_home_facts(&d);
+    CHECK_EQ(links.portal.state, LINK_PORTAL_OFF);
 }
 
 /* What the keyboard is told, from the launcher to a field. */
@@ -375,6 +437,7 @@ int main(void)
     CHECK_EQ(shell.apps, 3);
     CHECK(key(OS_KEY_ENTER));
     CHECK(chosen == 2 && !room_lent);
+    air();
     if (!test_failures)
         puts("ok    the Store on the home screen: its memory, its pages, its updates and what waits");
     TEST_END();
