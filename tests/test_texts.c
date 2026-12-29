@@ -247,6 +247,62 @@ static const struct {
     {TEXT_DRIVE_ASK_BODY, TEXT, NONE},
     {TEXT_DRIVE_ASK_LEAVE, CHOICE, NONE},
     {TEXT_DRIVE_ASK_TAKE, CHOICE, NONE},
+    {TEXT_GUEST, MAIN, NONE}, /* A result too, without the word for a setting. */
+    {TEXT_GUEST_RUNS, TEXT, NONE}, /* This and the others in test_guest. */
+    {TEXT_GUEST_HERE, TEXT, NONE},
+    {TEXT_GUEST_PUT_1, TEXT, NONE},
+    {TEXT_GUEST_PUT_2, TEXT, NONE},
+    {TEXT_GUEST_PUT_3, TEXT, NONE},
+    {TEXT_GUEST_INSERT, TEXT, NONE},
+    {TEXT_GUEST_GIVE_NONE, UNDER, NONE},
+    {TEXT_GUEST_COPY, TEXT, NONE},
+    {TEXT_GUEST_WARNING, TEXT, NONE},
+    {TEXT_GUEST_WARNING_BODY, TEXT, NONE},
+    {TEXT_GUEST_WARNING_NOTE, TEXT, NONE},
+    {TEXT_GUEST_LOSE_BODY, TEXT, NONE},
+    {TEXT_GUEST_REPLACE_BODY, TEXT, NONE},
+    {TEXT_GUEST_FREE, TEXT, NONE},
+    {TEXT_GUEST_RESTART, DRIVE, NONE},
+    {TEXT_GUEST_RESTART_LINE, UNDER, NONE},
+    {TEXT_GUEST_RESTART_BUTTON, TEXT, NONE},
+    {TEXT_GUEST_MOVING_LINE, UNDER, NONE},
+    {TEXT_GUEST_RESTARTS, DRIVE, NONE},
+    {TEXT_GUEST_RESTARTS_LINE, UNDER, NONE},
+    {TEXT_GUEST_UNCHANGED, UNDER, NONE},
+    {TEXT_GUEST_STOPS, UNDER, NONE},
+    {TEXT_GUEST_READY, DRIVE, NONE},
+    {TEXT_GUEST_READY_LINE, UNDER, NONE},
+    {TEXT_GUEST_START, TEXT, NONE},
+    {TEXT_GUEST_LEAVING_1, UNDER, NONE},
+    {TEXT_GUEST_LEAVING_2, UNDER, NONE},
+    {TEXT_GUEST_REMOVING, DRIVE, NONE},
+    {TEXT_GUEST_REMOVE_BODY, TEXT, NONE},
+    {TEXT_GUEST_CUT, DRIVE, NONE},
+    {TEXT_GUEST_CUT_LINE, UNDER, NONE},
+    {TEXT_GUEST_CUT_BUTTON, TEXT, NONE},
+    {TEXT_GUEST_BACK, DRIVE, NONE},
+    {TEXT_GUEST_BACK_STOPPED, UNDER, NONE},
+    {TEXT_GUEST_BACK_BROKEN, UNDER, NONE},
+    {TEXT_GUEST_IN_WAY, DRIVE, NONE},
+    {TEXT_GUEST_IN_WAY_LINE, UNDER, NONE},
+    {TEXT_GUEST_NOT, DRIVE, NONE},
+    {TEXT_GUEST_NOT_LINE, UNDER, NONE},
+    {TEXT_GUEST_CHIP, DRIVE, NONE},
+    {TEXT_GUEST_CHIP_LINE, UNDER, NONE},
+    {TEXT_GUEST_CHIP_OURS, UNDER, NONE},
+    {TEXT_GUEST_DAMAGED, DRIVE, NONE},
+    {TEXT_GUEST_DAMAGED_LINE, UNDER, NONE},
+    {TEXT_GUEST_ENCRYPTED, DRIVE, NONE},
+    {TEXT_GUEST_ENCRYPTED_LINE, UNDER, NONE},
+    {TEXT_GUEST_UNSUPPORTED, DRIVE, NONE},
+    {TEXT_GUEST_UNSUPPORTED_LINE, UNDER, NONE},
+    {TEXT_GUEST_LARGE, DRIVE, NONE},
+    {TEXT_GUEST_FLASH, DRIVE, NONE},
+    {TEXT_GUEST_FLASH_LINE, UNDER, NONE},
+    {TEXT_GUEST_SETTLING, DRIVE, NONE},
+    {TEXT_GUEST_SETTLING_LINE, UNDER, NONE},
+    {TEXT_GUEST_BUSY, DRIVE, NONE},
+    {TEXT_GUEST_NO_START, DRIVE, NONE},
     {TEXT_TEST_VERSIONS, ROW, SWITCH},
     {TEXT_INSTALL_NOW, TEXT, NONE},
     {TEXT_INSTALL_AGAIN, TEXT, NONE},
@@ -598,16 +654,13 @@ static void fit(const char *l, int i)
     }
 }
 
-/* Lines of `body` as ui_dialog wraps it under a title as wide as `title`. More than three are cut.
- */
-static int dialog_lines(const char *title, const char *body)
+/* Lines of `body` as ui_wrap breaks it, without its end at three. */
+static int wrapped(const char *body, int w)
 {
-    int w = (width(UI_FONT_APP, title) + 23) & ~1;
-    w = w < 184 ? 184 : w > 232 ? 232 : w;
     int lines = 0;
     const char *p = body, *end = body + strlen(body);
     while (p < end) {
-        size_t n = gfx_text_fit(UI_FONT_VALUE, p, (size_t)(end - p), 0, w - 24);
+        size_t n = gfx_text_fit(UI_FONT_VALUE, p, (size_t)(end - p), 0, w);
         if (p + n < end) {
             size_t k = n;
             while (k && p[k] != ' ')
@@ -619,6 +672,14 @@ static int dialog_lines(const char *title, const char *body)
         lines++;
     }
     return lines;
+}
+
+/* Lines of `body` as ui_dialog wraps it under a title as wide as `title`. More than three are cut.
+ */
+static int dialog_lines(const char *title, const char *body)
+{
+    int w = (width(UI_FONT_APP, title) + 23) & ~1;
+    return wrapped(body, (w < 184 ? 184 : w > 232 ? 232 : w) - 24);
 }
 
 /* The longest name of an app that is one word. */
@@ -785,6 +846,47 @@ static void test_drive(const char *l)
     CHECK(dialog_lines(text_in(l, TEXT_DRIVE_ASK), text_in(l, TEXT_DRIVE_ASK_BODY)) <= 2);
 }
 
+/* The choice of system, in components/ui/src/track.c and components/shell/src/guest.c. Names of files
+ * are cut, so the texts around them are measured alone. */
+static void test_guest(const char *l)
+{
+    char line[96];
+    fits(l, text_in(l, TEXT_GUEST), UI_FONT_TITLE, 170);
+    static const uint16_t values[] = {TEXT_GUEST_RUNS, TEXT_GUEST_HERE};
+    for (int i = 0; i < 2; i++)
+        fits(l, text_in(l, (text_t)values[i]), UI_FONT_VALUE, 80);
+    fits(l, text_guest_in(l, line, sizeof line, 10), UI_FONT_VALUE, 80);
+    static const uint16_t hints[] = {TEXT_GUEST_PUT_1, TEXT_GUEST_PUT_2, TEXT_GUEST_PUT_3, TEXT_DRIVE_NO_CARD,
+                                     TEXT_GUEST_INSERT};
+    for (int i = 0; i < 5; i++)
+        fits(l, text_in(l, (text_t)hints[i]), UI_FONT_VALUE, 188);
+    fits(l, text_in(l, TEXT_GUEST_FREE), UI_FONT_VALUE_STRONG, 104);
+    fits(l, text_guest_takes(l, line, sizeof line, "2.9 MB"), UI_FONT_VALUE, 104);
+    static const uint8_t counts[] = {1, 2, 5, 99};
+    for (int i = 0; i < 4; i++) {
+        fits(l, text_guest_give(l, line, sizeof line, counts[i]), UI_FONT_VALUE, 232);
+        fits(l, text_guest_lose(l, line, sizeof line, counts[i]), UI_FONT_APP, 210);
+    }
+    fits(l, text_guest_moving(l, line, sizeof line, 100), UI_FONT_APP, 232);
+    fits(l, text_guest_reading(l, line, sizeof line, 100), UI_FONT_APP, 232);
+    fits(l, text_guest_copying(l, line, sizeof line, 100), UI_FONT_APP, 232);
+    fits(l, text_guest_of(l, line, sizeof line, "2.9 MB", "2.9 MB"), UI_FONT_VALUE, 232);
+    fits(l, text_guest_large_line(l, line, sizeof line, "15.9 MB", "2.9 MB"), UI_FONT_VALUE, 232);
+    static const uint16_t two[] = {TEXT_KEEP, TEXT_REMOVE, TEXT_CANCEL, TEXT_GUEST_COPY};
+    for (int i = 0; i < 4; i++)
+        fits(l, text_in(l, (text_t)two[i]), UI_FONT_VALUE_STRONG, 99);
+    fits(l, text_in(l, TEXT_GUEST_COPY), UI_FONT_VALUE_STRONG, (184 - 12 - 16) / 2 - 8);
+    static const uint16_t one[] = {TEXT_GUEST_RESTART_BUTTON, TEXT_GUEST_CUT_BUTTON, TEXT_GUEST_START};
+    for (int i = 0; i < 3; i++)
+        fits(l, text_in(l, (text_t)one[i]), UI_FONT_VALUE_STRONG, 220);
+    fits(l, text_in(l, TEXT_GUEST_WARNING), UI_FONT_TITLE, 216);
+    fits(l, text_in(l, TEXT_GUEST_WARNING_NOTE), &gfx_font_inter_12_500, 224);
+    CHECK(wrapped(text_in(l, TEXT_GUEST_WARNING_BODY), 224) <= 3);
+    static const uint16_t bodies[] = {TEXT_GUEST_LOSE_BODY, TEXT_GUEST_REPLACE_BODY, TEXT_GUEST_REMOVE_BODY};
+    for (int i = 0; i < 3; i++)
+        CHECK(dialog_lines("", text_in(l, (text_t)bodies[i])) <= 3);
+}
+
 /* The Games screen, in components/ui/src/games.c: the word on the button, which grows with it,
  * and the time played beside it, as long as it gets. */
 static void test_games(const char *l)
@@ -880,6 +982,7 @@ static void test_fit(void)
         test_store(language);
         test_notices(language);
         test_drive(language);
+        test_guest(language);
         test_games(language);
         test_hello(language);
         test_world(language);
