@@ -209,7 +209,7 @@ inflate_result_t picture_inflate(picture_t *p, inflate_t *z, uint32_t least)
         193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
     uint8_t *ring = z->ring;
     uint32_t mask = z->mask, start = z->written;
-    while (z->written - start < least) {
+    while (z->written - start < least && p->work > 0) { /* Blocks may be empty. */
         if (over(z))
             return INFLATE_DAMAGED;
         if (z->stage == END)
@@ -219,7 +219,7 @@ inflate_result_t picture_inflate(picture_t *p, inflate_t *z, uint32_t least)
                 z->stage = END;
                 continue;
             }
-            p->work -= 60;
+            p->work -= 120; /* For its tables. */
             if (!begin_block(p, z))
                 return INFLATE_DAMAGED;
         } else if (z->stage == STORED) {

@@ -34,5 +34,5 @@ typedef enum { INFLATE_MORE, INFLATE_DONE, INFLATE_DAMAGED } inflate_result_t;
 
 void picture_inflate_start(inflate_t *z);
 
-/* Writes at least `least` bytes unless the data ends, and at most 257 more. */
+/* Writes at least `least` bytes unless the data or the work of the step ends, and at most 257 more. */
 inflate_result_t picture_inflate(picture_t *p, inflate_t *z, uint32_t least);

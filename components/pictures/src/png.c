@@ -5,7 +5,7 @@
  * mean of those around it. */
 #include "inflate.h"
 
-enum { BUFFER = 4096, BURST = 2048, SPAN = 64 };
+enum { BUFFER = 4096, BURST = 2048, SPAN = 64, EMPTY = 100 };
 
 typedef struct {
     inflate_t z;
@@ -37,11 +37,13 @@ static uint32_t bytes_for(const png_t *g, uint32_t width)
     return (uint32_t)(((uint64_t)width * g->channels * g->depth + 7) / 8);
 }
 
-/* The data of all IDAT chunks, one after the other. */
+/* The data of all IDAT chunks, one after the other. Too many empty ones are its end. */
 static int next(picture_t *p)
 {
     png_t *g = p->state;
-    while (!g->chunk) {
+    for (int empty = 0; !g->chunk; empty++) {
+        if (empty > EMPTY)
+            return -1;
         uint8_t head[12];
         for (int i = 0; i < 12; i++) { /* The checksum of the last one, a length and a name. */
             int c = next_byte(p, &g->in);
@@ -90,8 +92,8 @@ static picture_result_t open(picture_t *p, png_t *g)
         for (int i = 0; i < 1024; i++)
             g->palette[i] = i % 4 == 3 ? 255 : 0;
     }
-    for (int i = 0;; i++) {
-        if (i > 500 || !picture_read_at(p, at, b, 8))
+    for (int chunks = 0;; chunks++) {
+        if (chunks > 500 || !picture_read_at(p, at, b, 8))
             return PICTURE_DAMAGED;
         uint32_t size = big32(b);
         if (!memcmp(b + 4, "IDAT", 4))
@@ -102,13 +104,21 @@ static picture_result_t open(picture_t *p, png_t *g)
         if (!memcmp(b + 4, "PLTE", 4) && g->palette) {
             if (size % 3 || size > 768)
                 return PICTURE_DAMAGED;
-            for (uint32_t k = 0; k < size / 3; k++)
-                if (!picture_read_at(p, at + 3 * k, g->palette + 4 * k, 3))
+            for (uint32_t k = 0, n; k < size; k += n) {
+                n = size - k < 30 ? size - k : 30;
+                if (!picture_read_at(p, at + k, b, n))
                     return PICTURE_DAMAGED;
+                for (uint32_t i = 0; i < n; i++)
+                    g->palette[(k + i) / 3 * 4 + i % 3] = b[i];
+            }
         } else if (!memcmp(b + 4, "tRNS", 4) && g->palette) {
-            for (uint32_t k = 0; k < size && k < 256; k++)
-                if (!picture_read_at(p, at + k, g->palette + 4 * k + 3, 1))
+            for (uint32_t k = 0, n; k < size && k < 256; k += n) {
+                n = size - k < 32 ? size - k : 32;
+                if (!picture_read_at(p, at + k, b, n))
                     return PICTURE_DAMAGED;
+                for (uint32_t i = 0; i < n; i++)
+                    g->palette[(k + i) * 4 + 3] = b[i];
+            }
         } else if (!memcmp(b + 4, "tRNS", 4) && g->channels != 2 && g->channels != 4) {
             if (size != 2u * g->channels || !picture_read_at(p, at, b, size))
                 return PICTURE_DAMAGED;
@@ -254,8 +264,11 @@ static void show_pass(picture_t *p, png_t *g)
     uint32_t y = g->row * s[3] + s[2];
     if (y < g->y0 || y >= g->y1)
         return;
-    for (int r = 0; r < p->sink.rows; r++) {
-        if (picture_sink_row(&p->sink, r) != y)
+    for (int32_t r = picture_sink_first(&p->sink, y); r < p->sink.rows; r++) {
+        uint32_t middle = picture_sink_row(&p->sink, r);
+        if (middle > y)
+            break;
+        if (middle < y)
             continue;
         for (int c = 0; c < p->sink.columns; c++) {
             uint32_t x = picture_sink_column(&p->sink, c);
@@ -344,6 +357,7 @@ static bool rows(picture_t *p, png_t *g)
         else
             show_row(p, g);
         g->row++;
+        p->work -= 2;
         if (!g->interlaced && g->row >= g->y1)
             return true;
         if (g->row == g->pass_h) {
