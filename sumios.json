@@ -49,6 +49,18 @@
       "group": "none",
       "versions": [
         {
+          "version": "1.2.0",
+          "api": 4,
+          "needs": 144,
+          "size": 59652,
+          "sha256": "62c52d014e49834e06cc9f17c10a62648848a7f09df7a784b77461b8b2c7e289",
+          "file": "store/calendar/1.2.0.app",
+          "icon": [
+            "QRtEwhs1Ii4oKDcogckowtgo3i7lNeVEguVgG2BBG3WC5XXlwsLl1tze1ObA5oFA5sIs5iTeG9YbwkFFEINiEGI4RThBnhCDuxC7OJ44QUW2g2i2aJNFkwA="
+          ],
+          "sources": "6e86a7f4b420c5d6012d2fb265fce7445cf6805a798f7401d720163a93ecfc6a"
+        },
+        {
           "version": "1.1.1",
           "api": 4,
           "needs": 102,
@@ -968,6 +980,38 @@
       ]
     },
     {
+      "id": "search",
+      "name": "Web Search",
+      "names": {
+        "pl": "Wyszukiwarka",
+        "ru": "Поиск"
+      },
+      "summary": "Search the web over Wi-Fi and open a result on your phone",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "needs": 142,
+          "size": 26616,
+          "sha256": "5da41095abd666ed4d730d3094063c6315c0176464ef46a29031e96d74cd9032",
+          "file": "store/search/1.0.0.app",
+          "icon": [
+            "QS5ChEYkXkJeaC5oQSRyg2hyaIAkgEEvioNdimjiJOJBbEiD8CLwhmxiAA=="
+          ],
+          "sources": "e904016c2ef4cc2e2d63ed4c52d5fb0d891645fe3bb0f039aa1057b179be5cd5",
+          "network": {
+            "hosts": [
+              "api.mwmbl.org",
+              "en.wikipedia.org",
+              "pl.wikipedia.org",
+              "ru.wikipedia.org"
+            ]
+          }
+        }
+      ]
+    },
+    {
       "id": "slide2048",
       "name": "2048",
       "names": {
@@ -1192,16 +1236,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.1",
           "api": 4,
           "needs": 121,
-          "size": 45724,
-          "sha256": "9f698711ea85e1b58b93e28ad99afb1e8f21c7dd426b875db7f0e9a930ac31c0",
-          "file": "store/toolkit/1.1.0.app",
+          "size": 47848,
+          "sha256": "abf9341f704a4126ced035c0ed43244e84c93e413423519fac69d311fa753de7",
+          "file": "store/toolkit/1.1.1.app",
           "icon": [
             "QRh7whhoIGAoWDtYgcVYwthY4GDoaOh7gei1wujI4NDY2MXYgTvYwijYINAYyBi1QRigg2uga4gYiEGVoIPooOiIlYhBUEfCUDZXL14obyiBkSjCoiipL7A2sEeBsFHCsGKpaaJwkXCBb3DCXnBXaVBiUFFBaE7CaFNqVm1YcliBjljCk1iWVphTmE6BmErCmEWWQpNAjkCBckDCbUBqQmhFaEoA"
           ],
-          "sources": "27fb8bcef44076cb9d91bf0e5d53ce8314cb56cb76c966f235c3329e0792578f"
+          "sources": "eba87ee2cd24b702cd124585b549cad33840a198fc9fe2491520c26a1bf718d7"
         }
       ]
     },

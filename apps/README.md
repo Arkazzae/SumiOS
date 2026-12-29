@@ -66,6 +66,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | --- | --- | --- | --- |
 | `calculator` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `calculator` | 1.1.0 | 3 | 0.1.0-alpha.3 |
+| `calendar` | 1.2.0 | 4 | 0.1.0-alpha.7 |
 | `calendar` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `calendar` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `chat` | 1.1.1 | 4 | 0.1.0-alpha.7 |
@@ -109,6 +110,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `reader` | 1.0.0 | 3 | 0.1.0-alpha.3 |
 | `recorder` | 1.1.2 | 4 | 0.1.0-alpha.7 |
 | `remote` | 1.1.1 | 4 | 0.1.0-alpha.7 |
+| `search` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `slide2048` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `sms` | 0.1.0 | 4 | 0.1.0-alpha.7 |
 | `snake` | 1.3.0 | 4 | 0.1.0-alpha.7 |
@@ -118,7 +120,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `ssh` | 1.1.2 | 4 | 0.1.0-alpha.7 |
 | `synth` | 1.1.2 | 4 | 0.1.0-alpha.7 |
 | `terminal` | 1.1.1 | 4 | 0.1.0-alpha.7 |
-| `toolkit` | 1.1.0 | 4 | 0.1.0-alpha.7 |
+| `toolkit` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `tuner` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `video` | 1.0.1 | 4 | 0.1.0-alpha.7 |
 | `vpn` | 1.2.1 | 4 | 0.1.0-alpha.7 |
