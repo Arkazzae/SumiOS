@@ -3354,6 +3354,21 @@ class OverWifi(unittest.TestCase):
         self.assertEqual(self.w.request("/api/hello", host="sumi.local").status, 421)
         self.assertEqual(self.w.request("/api/hello", host="sumi-2.local").status, 200)
 
+    def test_second_announcement(self):
+        """A host asks for the name and then does not answer ARP. The announcement does not wait for it."""
+        def announcements():
+            return [f for f in self.w.second() if f[30:34] == GROUP and f[44] & 0x80]
+
+        self.w.turn_on()
+        while not announcements():
+            pass
+        data = bytes(5) + b"\1" + bytes(6) + b"\x04sumi\x05local\0\0\1\0\1"
+        udp = struct.pack("!HHHH", 5000, 5353, 8 + len(data), 0) + data
+        missing = bytes([192, 168, 1, 99])
+        out = self.w.send(ip(17, udp, missing, GROUP), bytes.fromhex("01005e0000fb"))
+        self.assertEqual([f[38:42] for f in out if f[12:14] == b"\x08\x06"], [missing])
+        self.assertEqual(len(announcements()), 1)
+
     def test_another_address(self):
         """A new lease: the page has it, the old one is no name of the device any more."""
         self.on()
