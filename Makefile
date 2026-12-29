@@ -1125,11 +1125,15 @@ test-s3-vendor-ble-mutants:
 # The task switch on CPU1 as the compiler made it, in a model of the CPU, with
 # interrupts after every few instructions. Needs the Xtensa toolchain. The
 # mutants leave out one line of port_s3.S at a time.
-.PHONY: test-s3-vendor-port test-s3-vendor-port-mutants
+.PHONY: test-s3-vendor-port test-s3-vendor-port-mutants test-s3-send-code
 test-s3-vendor-port:
 	$(PYTHON) -B targets/s3/tests/vendor_port.py
 test-s3-vendor-port-mutants:
 	$(PYTHON) -B targets/s3/tests/vendor_port.py --mutants
+
+# The copy and the turn of send_s3.S as assembled, and their cycles.
+test-s3-send-code:
+	$(PYTHON) -B targets/s3/tests/send_s3.py
 
 # The closed Wi-Fi driver compiled and linked apart from the system. The first
 # run fetches Espressif's libraries by the hashes in vendor/libs.json.
