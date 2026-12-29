@@ -26,5 +26,5 @@
   "skip": "Saltar fotogramas",
   "auto": "Auto",
   "no_ram": "Memoria insuficiente",
-  "cache": "Demasiados accesos a la tarjeta"
+  "cache": "Demasiados accesos"
 }
