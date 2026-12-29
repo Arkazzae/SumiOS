@@ -930,16 +930,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.2",
           "api": 4,
           "needs": 124,
-          "size": 8640,
-          "sha256": "958bc0ddbd961d018a925fc32d60fecb9ff86bd2d3335cc627bf7323c53171f7",
-          "file": "store/recorder/1.1.1.app",
+          "size": 9196,
+          "sha256": "1d3156860fff8212a697cc419338a0fb3f4ca581dfeb21965e29655353079216",
+          "file": "store/recorder/1.1.2.app",
           "icon": [
             "QVo6wlolYhxrE4ATgYATwpUTnhymJaY6gaZtwqaCnoqVk4CTgYCTwmuTYopaglptQdZtxNaRvaqkw4DDXMNDqiqRKm2BQ23EQ4ZVmGeqgKqZqquYvYa9bUFyuIOOuI7tcu0A"
           ],
-          "sources": "06dd9ba856e7b8f17155ad4059ce65c564c502aebd80130a6cd935c19c968ee8"
+          "sources": "f73ea2c90d554783bde78269564df6cfd6855274951bce6913d0cf84cc7d0c94"
         }
       ]
     },
@@ -1115,20 +1115,20 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.2",
           "api": 4,
           "needs": 121,
           "size": 8928,
-          "sha256": "a725bcafd4bbbbe610f4af167923cae7a20c698d72181ed2f8b9cedde36bed35",
-          "file": "store/ssh/1.1.1.app",
+          "sha256": "36f3b8de549b513f0b02276376001ced2bf37071462f395514952f124bbd4ce4",
+          "file": "store/ssh/1.1.2.app",
           "icon": [
             "QRQxg+wx7M8Uz0EuYIVOgC6gPK5rgDxSQXiXg3iqzarNlwA="
           ],
-          "sources": "d083f804c6f9ee8f7453e883e41f86200db36414f6a9b4500c44e8518158cb45",
+          "sources": "45afe5fd76594240b5bd8102bf56d49d0c54bb40fb2d49a4076c5ef2b55c7c95",
           "portal": {
-            "file": "store/ssh/1.1.1.portal",
-            "size": 11884,
-            "sha256": "35ec3379fdd54b668a52086a625b7ad9e246cbd7736cb4d3697a0ee1903ae510"
+            "file": "store/ssh/1.1.2.portal",
+            "size": 11535,
+            "sha256": "6488cfefc6eda883f3064e86d262b5bb91b7aa80bbeb09f11b23b78976ecee65"
           }
         }
       ]
@@ -1319,16 +1319,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "2.0.1",
+          "version": "2.0.2",
           "api": 4,
           "needs": 142,
-          "size": 37400,
-          "sha256": "29ca26ba2a05428c92c834a0e0b81f50f4d221030eec72800bc0e08ffbfa79c8",
-          "file": "store/wikipedia/2.0.1.app",
+          "size": 37348,
+          "sha256": "3136a55da6bbd84453d67577bca20c5e46dbdf4a05d6a0874624b4bdd589f334",
+          "file": "store/wikipedia/2.0.2.app",
           "icon": [
             "QRAtwUUYdjqBdt7BRbwQ0UGKOsG7GPAtgfDRwbu8it5BKFGDKGBfaV9aQSh5gyiIX5FfgkGjWoOjadhg2FFBo4KDo5HYiNh5AA=="
           ],
-          "sources": "76781dd04bad7f3caf1ac840a1895206ea98a5fb1a73f1e5a1cb09d8583514b5",
+          "sources": "d6b5e04c81abff2119316b6221bb44ecb3c57a29964c8b4fb7feb4934a3e7615",
           "network": {
             "hosts": [
               "en.wikipedia.org",
