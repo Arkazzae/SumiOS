@@ -381,8 +381,8 @@ static void words(void)
         DECLARE("fserver\0ftoken*\0H{server}\0hcdn.example.com\0aX-Key: {token}\0");
         CHECK(!opened() && host(0, "H{server}", NEW_HOST | NEW_ACCOUNT) && !begin(shown(), 0));
         const char *text = name(shown()->host[0]);
-        static const char *const own[][2] = {{"en", "a server you set"}, {"es", "el servidor que indiques"},
-                                             {"fr", "un serveur de votre choix"}, {"pl", "serwer, który ustawisz"},
+        static const char *const own[][2] = {{"en", "a server you set"}, {"es", "tu servidor"},
+                                             {"fr", "votre serveur"}, {"pl", "serwer, który ustawisz"},
                                              {"ru", "ваш сервер"}};
         CHECK(!strcmp(own[i][0], s3_preferences()->language) && !strcmp(own[i][1], text));
         /* No text is wider than the room for it. */
