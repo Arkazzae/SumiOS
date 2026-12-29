@@ -73,11 +73,6 @@ const char *snes_open(machine_t *m, const char *name)
     m->slots += (bytes - used) / SNES_PAGE;
     if (m->slots > CACHE_SLOTS)
         m->slots = CACHE_SLOTS;
-    for (unsigned x = 0; x < LCD_W; x++) {
-        unsigned pos = (x * 32 + 16) * SNES_WIDTH / LCD_W - 16;
-        m->index[x] = pos >> 5;
-        m->weight[x] = pos & 31;
-    }
     if (!m->rom || !s->battery)
         return NULL;
     snprintf(m->save, sizeof m->save, "/snes/%.*s.srm", (int)strlen(name) - 4, name);
@@ -115,32 +110,51 @@ void snes_close(machine_t *m)
     m->rom = NULL;
 }
 
-/* Five spare bits per component for bilinear scaling into the LCD surface.
- * Keep just the first horizontal pass for the next pair of lines. */
+/* Bilinear scaling into the LCD surface, w of 32 between two colours of a line. */
 static inline uint32_t mix(uint32_t a, uint32_t b, unsigned w)
 {
     return ((((a << 5) + (b - a) * w) >> 5) & 0x07e0f81fu);
 }
-static void scanline(void *user, unsigned y, const uint32_t *line)
+/* 256 dots to 180. The places repeat after 45, so they are written out as constants: AT is the
+ * place of dot i in 32 parts of a dot of the console. `to` may be `line` itself. */
+#define AT(i) (((i) * 32 + 16) * SNES_WIDTH / LCD_W - 16)
+#define ONE(i)                                                                                     \
+    a = (i) && AT(i) >> 5 == (AT((i) - 1) >> 5) + 1 ? b : line[AT(i) >> 5];                        \
+    b = line[(AT(i) >> 5) + 1];                                                                    \
+    to[i] = mix(a, b, AT(i) & 31);
+#define FIVE(i) ONE(i) ONE((i) + 1) ONE((i) + 2) ONE((i) + 3) ONE((i) + 4)
+static void narrow(uint32_t *to, const uint32_t *line)
+{
+    for (const uint32_t *end = line + SNES_WIDTH; line < end; line += 64, to += 45) {
+        uint32_t a, b = 0;
+        FIVE(0) FIVE(5) FIVE(10) FIVE(15) FIVE(20) FIVE(25) FIVE(30) FIVE(35) FIVE(40)
+    }
+}
+_Static_assert(AT(45) == AT(0) + 64 * 32 && LCD_W == 4 * 45, "the places repeat");
+
+static void scanline(void *user, unsigned y, uint32_t *line)
 {
     machine_t *m = user;
+    if (m->row == LCD_H)
+        return;
     if (y == m->next_y >> 5) {
-        for (int x = 0; x < LCD_W; x++) {
-            const uint32_t *pair = line + m->index[x];
-            m->previous[x] = mix(pair[0], pair[1], m->weight[x]);
-        }
-    } else if (y == (m->next_y >> 5) + 1 && m->row < 135) {
-        uint16_t *out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride);
-        for (int x = 0; x < LCD_W; x++) {
-            const uint32_t *pair = line + m->index[x];
-            unsigned bottom = mix(pair[0], pair[1], m->weight[x]);
-            uint32_t c = mix(m->previous[x], bottom, m->next_y & 31);
-            out[LCD_X + x] = c | (c >> 16);
-            m->previous[x] = bottom;
-        }
-        m->row++;
-        m->next_y = (m->row * 32 + 16) * SNES_HEIGHT / 135 - 16;
+        narrow(m->previous, line);
+        return;
     }
+    /* The second line of a row. It may be the first one of the next row too. */
+    narrow(line, line);
+    uint16_t *out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride);
+    out += LCD_X;
+    const uint32_t *above = m->previous;
+    unsigned w = m->next_y & 31;
+    for (unsigned x = 0; x < LCD_W; x++) {
+        uint32_t c = mix(above[x], line[x], w);
+        out[x] = c | (c >> 16);
+    }
+    m->row++;
+    m->next_y = (m->row * 32 + 16) * SNES_HEIGHT / LCD_H - 16;
+    if (y == m->next_y >> 5)
+        memcpy(m->previous, line, sizeof m->previous);
 }
 
 const char *snes_play(machine_t *m, gfx_surface_t *screen, uint16_t buttons)
@@ -148,7 +162,7 @@ const char *snes_play(machine_t *m, gfx_surface_t *screen, uint16_t buttons)
     m->misses = 0;
     m->surface = screen;
     m->row = 0;
-    m->next_y = 16 * SNES_HEIGHT / 135 - 16;
+    m->next_y = 16 * SNES_HEIGHT / LCD_H - 16;
     snes_result_t result = snes_frame(&m->snes, buttons, screen ? scanline : NULL, m);
     m->surface = NULL;
     if (result == SNES_IO)

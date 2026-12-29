@@ -3,7 +3,7 @@
 #include "sumios.h"
 
 #define SNES_BUILTIN "Sky Post"
-enum { LCD_W = 180, LCD_X = 30, CACHE_SLOTS = 72, MAX_MISSES = 96 };
+enum { LCD_W = 180, LCD_H = 135, LCD_X = 30, CACHE_SLOTS = 72, MAX_MISSES = 96 };
 typedef struct {
     snes_t snes;
     os_file_t *rom;
@@ -17,7 +17,6 @@ typedef struct {
     uint8_t first[2][SNES_PAGE];
     gfx_surface_t *surface;
     uint32_t previous[LCD_W];
-    uint8_t index[LCD_W], weight[LCD_W];
     unsigned next_y, row;
 } machine_t;
 
