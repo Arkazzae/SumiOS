@@ -535,7 +535,7 @@ class Portal(unittest.TestCase):
         """The computer's clock, from a paired page of the device only."""
         w = self.w
         # Noon of the last day it may be, and the very day of the build.
-        good, built = 4102401600, int(re.search(r"INT64_C\((\d+)\)", (ROOT / "build/host/s3_version.h").read_text())[1])
+        good, built = 4102401600, int(re.search(r"INT64_C\((\d+)\)", BRIDGE.with_name("s3_version.h").read_text())[1])
 
         def ask(query, headers=None, status=200, method="POST"):
             reply = w.request("/api/time" + query, method=method, headers=self.auth if headers is None else headers)
