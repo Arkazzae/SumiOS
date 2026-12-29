@@ -523,6 +523,23 @@ class Portal(unittest.TestCase):
         self.login()
         self.assertEqual(json.loads(w.request("/api/status", headers=self.auth).data)["time"], good)
 
+    def test_zone(self):
+        """The city's offset in minutes, with its summer time."""
+        for city, offsets in (("Warsaw", (60, 120)), ("New York", (-300, -240)), ("Delhi", (330, 330)), ("London", (0, 60))):
+            with self.subTest(city=city):
+                w = self.w = Cable()
+                self.addCleanup(w.close)
+                self.login()
+                settings = json.loads(w.request("/api/settings", headers=self.auth).data)
+                patch = json.dumps({"version": settings["version"], "city": settings["cities"].index(city)}).encode()
+                self.assertEqual(w.request("/api/settings", patch, "POST", self.auth).status, 200)
+                for utc, zone in zip((1799496000, 1815134400), offsets):  # 9 January and 9 July 2027.
+                    w.command(2009)
+                    self.assertEqual(w.request(f"/api/time?utc={utc}", method="POST", headers=self.auth).status, 200)
+                    self.login()  # Months went by, so the session is over.
+                    status = json.loads(w.request("/api/status", headers=self.auth).data)
+                    self.assertEqual((status["time"], status["zone"]), (utc, zone))
+
     def test_routes(self):
         """What this build does not have says so in the words the desktop knows."""
         self.login()

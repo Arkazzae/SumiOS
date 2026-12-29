@@ -277,11 +277,11 @@ static void hello(http_t *h, uint8_t *buffer)
 
 static void status(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
-    int64_t utc = s3_wall_utc();
+    unsigned now = seconds();
     int n = snprintf((char *)buffer + HEAD, SMALL,
         "{\"version\":\"" S3_VERSION "\",\"language\":\"%.2s\",\"time\":%u,\"zone\":%d,"
         "\"battery\":{\"percent\":%d,\"charging\":false},\"usb\":true,\"wifi\":null,\"app\":null,\"dev\":false}",
-        os_language(), seconds(), utc > 0 ? os_zone_offset(utc) : 0, net->battery);
+        os_language(), now, now ? os_zone_offset(now) : 0, net->battery);
     json(h, buffer, OK, n, NULL);
 }
 
