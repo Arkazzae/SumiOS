@@ -788,10 +788,9 @@ static void troubles(void)
         {TEXT_PREPARING, OS_FONT_12, 126, 0},
         {TEXT_READ, OS_FONT_15_BOLD, 114, 0},
         {TEXT_READ_ON, OS_FONT_15_BOLD, 114, 0},
+        {TEXT_PUT_BOOKS, OS_FONT_14, 126, 2},
     };
     WORDS_FIT(places);
-    static const text_place_t books[] = {{TEXT_PUT_BOOKS, OS_FONT_14, 126, 2}};
-    WORDS_FIT_BUT("pl", books);
     fresh("en");
     stage_card_in(false);
     stage_open(&app_reader);
