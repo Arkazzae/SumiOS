@@ -53,6 +53,18 @@ static const uint8_t *sha(unsigned n)
     return s;
 }
 
+/* The list is these builds, the newest first, and nothing else. */
+static bool listed(const unsigned *n, unsigned count)
+{
+    uint8_t got[32], none[32];
+    for (unsigned i = 0; i < count; ++i)
+        if (!permit_at(i, got) || memcmp(got, sha(n[i]), 32))
+            return false;
+    memset(got, 7, sizeof got);
+    memset(none, 7, sizeof none);
+    return !permit_at(count, got) && !permit_at(UINT32_MAX, got) && !memcmp(got, none, sizeof got);
+}
+
 static size_t value(uint8_t out[1024])
 {
     return s3_app_load(S3_SYSTEM_ID, S3_PERMIT_KEY, out, 1024);
@@ -86,6 +98,10 @@ static void switching(void)
     CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_READY);
 
     CHECK(permit_drop(sha(2)) && permit_has(sha(1)));
+    CHECK(permit_add(sha(2), NULL) && permit_add(sha(3), NULL) && listed((unsigned[]){3, 2, 1}, 3));
+    CHECK(permit_add(sha(1), NULL) && listed((unsigned[]){1, 3, 2}, 3));
+    CHECK(permit_switch(false) && listed((unsigned[]){1, 3, 2}, 3) && permit_switch(true));
+    CHECK(permit_drop(sha(3)) && permit_drop(sha(2)) && listed((unsigned[]){1}, 1));
     CHECK(permit_drop(sha(1)) && !permit_has(sha(1)) && !permit_has(NULL) && permit_on());
     CHECK(permit_add(sha(1), NULL) && s3_store_flush() && s3_store_erase());
     CHECK(!permit_on() && !permit_has(sha(1)));
@@ -129,7 +145,7 @@ static void full(void)
 /* Off, empty and never written over. */
 static void closed(void)
 {
-    CHECK(!permit_on() && !permit_has(sha(1)) && !permit_has(NULL));
+    CHECK(!permit_on() && !permit_has(sha(1)) && !permit_has(NULL) && listed(NULL, 0));
     CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_OFF);
     CHECK(!permit_switch(true) && !permit_switch(false) && !permit_add(sha(1), NULL) && !permit_drop(sha(1)));
 }

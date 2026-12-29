@@ -370,6 +370,11 @@ static void digest(const uint8_t *bytes, uint32_t size, uint8_t sha[32])
     s3_sha256_end(&hash, sha);
 }
 
+void s3_apps_digest(const os_package_t *p, uint8_t sha[32])
+{
+    digest((const uint8_t *)p, p->size, sha);
+}
+
 bool s3_apps_genuine(const os_package_t *p)
 {
     uint8_t sha[32];

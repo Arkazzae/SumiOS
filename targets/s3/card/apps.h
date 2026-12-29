@@ -170,6 +170,8 @@ uint16_t s3_apps_services(void);
  * used and nothing is written, so this works while an app has the board's
  * memory and the list above is empty. */
 const os_package_t *s3_apps_next(unsigned *page);
+/* The SHA-256 of a package in flash. Reads all of it. */
+void s3_apps_digest(const os_package_t *package, uint8_t sha256[32]);
 /* Whether a package in flash is official. Reads all of it. */
 bool s3_apps_genuine(const os_package_t *package);
 /* Whether it may start: official, or from outside and allowed, with the
