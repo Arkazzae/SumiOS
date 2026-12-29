@@ -225,7 +225,7 @@ void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
     if (low)
         line = text_battery_low(sh->settings.language, says, sizeof says, sh->battery);
     else if (news)
-        line = text_unread(sh->settings.language, says, sizeof says, news);
+        line = shell_unread_text(sh->settings.language, says, sizeof says, news);
     else if (!sh->clock_known)
         line = say(sh, TEXT_SET_THE_TIME);
     /* The bell only where no words say it. */

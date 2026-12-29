@@ -90,8 +90,8 @@ typedef struct {
      * lines. False when there is none. Asked while its row or its page shows. Or NULL, and there is
      * no row. */
     bool (*error)(char id[LIVE_ID], char report[SHELL_REPORT]);
-    /* The notifications, which the shell shows, marks as read, takes away and mutes. The caller
-     * keeps what `keep` in it says after every key. Or NULL, and there are none. */
+    /* The notifications, which the shell shows, marks as read, takes away and mutes. Or NULL,
+     * and there are none. */
     inbox_t *inbox;
 } shell_config_t;
 
@@ -330,6 +330,8 @@ bool shell_key(shell_t *sh, os_key_t key, int64_t now);
  * An app in front has to be closed first. */
 void shell_open_notices(shell_t *sh);
 bool shell_notices_shown(const shell_t *sh);
+/* "3 new notifications", in the plural form the language has for it. */
+const char *shell_unread_text(const char *language, char *out, size_t size, int count);
 
 /* The notifications have changed. */
 void shell_notices(shell_t *sh);

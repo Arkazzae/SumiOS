@@ -13,6 +13,11 @@ int unread(const shell_t *sh)
     return inbox(sh) ? inbox_unread(inbox(sh)) : 0;
 }
 
+const char *shell_unread_text(const char *language, char *out, size_t size, int count)
+{
+    return text_unread(language, out, size, count);
+}
+
 static int find_app(const shell_t *sh, const char *id)
 {
     for (int i = 0; i < sh->apps; i++) {

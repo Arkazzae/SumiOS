@@ -6,7 +6,26 @@
 
 #include <string.h>
 
-static inbox_t inbox;
+static struct {
+    uint8_t bytes[INBOX_RECORD];
+    size_t size;
+} kept[INBOX_RECORDS];
+
+static size_t load(int record, uint8_t to[INBOX_RECORD])
+{
+    memcpy(to, kept[record].bytes, kept[record].size);
+    return kept[record].size;
+}
+
+static bool save(int record, const uint8_t *from, size_t size)
+{
+    memcpy(kept[record].bytes, from, size);
+    kept[record].size = size;
+    return true;
+}
+
+static const inbox_store_t store = {load, save};
+static inbox_t inbox = {.store = &store};
 
 static uint32_t utc(void)
 {
@@ -51,17 +70,25 @@ const os_notice_t *stage_notice(int i, bool *waits)
 {
     static os_notice_t out;
     deliver();
-    bool later = i < inbox.waiting_n;
+    static inbox_entry_t e;
+    int waiting = 0;
+    while (inbox_waiting(&inbox, waiting, &e))
+        waiting++;
+    bool later = i < waiting;
     if (waits)
         *waits = later;
-    if (i < 0 || i >= inbox.waiting_n + inbox.come_n)
+    if (i < 0 || i >= waiting + inbox.come_n)
         return NULL;
-    const inbox_entry_t *e = later ? &inbox.waiting[i] : &inbox.come[i - inbox.waiting_n];
-    out = (os_notice_t){e->title, e->line[0] ? e->line : NULL, e->at, e->tag};
+    if (later)
+        inbox_waiting(&inbox, i, &e);
+    else
+        e = inbox.come[i - waiting];
+    out = (os_notice_t){e.title, e.line[0] ? e.line : NULL, e.at, e.tag};
     return &out;
 }
 
 void stage_notices_forget(void)
 {
-    memset(&inbox, 0, sizeof inbox);
+    memset(kept, 0, sizeof kept);
+    inbox_start(&inbox, &store);
 }
