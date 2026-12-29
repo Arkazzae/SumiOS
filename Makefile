@@ -39,7 +39,7 @@ TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c))
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish media xtensa_elf flash_layout ram_plan s3_flash apps_list portal_pack network app_memory release)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
-TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
+TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
@@ -1413,6 +1413,12 @@ $(BUILD)/test_s3_keys: targets/s3/tests/test_keys.c components/system/src/keymap
 $(BUILD)/test_s3_badge: targets/s3/tests/test_badge.c targets/s3/badge.c targets/s3/badge.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
+
+# The sheet that shows over any picture for a few seconds.
+$(BUILD)/test_s3_banner: targets/s3/tests/test_banner.c targets/s3/banner.c targets/s3/banner.h targets/s3/badge.c targets/s3/badge.h \
+                         targets/s3/desktop.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
 
 # Draw the standalone carousel and the system launcher with the same host renderer.
 $(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.c \
