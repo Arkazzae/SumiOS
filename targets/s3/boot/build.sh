@@ -106,9 +106,15 @@ if [ "$#" -eq 1 ]; then
     ram_plan=1536
     ota="$dir/ota"
     "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
-    board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S \
+    # Beside itself this image holds a whole update of the product, both in the
+    # room of one system. So it goes without the pages of the Portal, which
+    # it never serves. The update has them.
+    grep -v 'portal_web\.c\.o$' "$board_objects" > "$ota/objects"
+    board_objects="$ota/objects"
+    board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S boot/no_pages.c \
         -DS3_ADC_TEST -include "$ota/key.h" -Wl,--wrap=s3_home_render
     sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
+    board_objects="$out/services/objects"
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb
     # The model of the USB controller is large.
