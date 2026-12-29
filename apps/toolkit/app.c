@@ -94,6 +94,7 @@ typedef struct {
     saved_t is;
     uint8_t tool, view, job, trouble, link;
     int64_t due; /* When the next request may go. */
+    int64_t now; /* The time of the frame being drawn, for screens that count elapsed seconds. */
     bool full, fresh; /* Paint everything. The drawer has its answer. */
     info_t info;
     int8_t tile;
@@ -144,6 +145,14 @@ typedef struct {
 
     uint8_t wake[DEVICES];
     int8_t waking;
+
+    /* The host a device was last pinged by, kept only while the app is open and apart from the
+     * owner's name, so the list shows "wikipedia.org" rather than the address it resolved to and
+     * asking it again resolves the host afresh. Keyed by address; a 0 address is an empty slot. */
+    struct {
+        uint32_t ip;
+        char host[TYPED_ROOM];
+    } by_host[DEVICES];
 
     shown_t on;
     /* An answer, and later the letters of a big word. Never both. */
@@ -266,6 +275,38 @@ static int keep(toolkit_t *a, const echo_t *e)
         memcpy(d->mac, e->mac, 6);
     save(a);
     return is->count - 1;
+}
+
+/* The host an address was last asked by this session, or NULL for none. */
+static const char *host_for(const toolkit_t *a, uint32_t ip)
+{
+    for (int i = 0; ip && i < DEVICES; i++)
+        if (a->by_host[i].ip == ip)
+            return a->by_host[i].host;
+    return NULL;
+}
+
+/* Remember, for this session, that an address was asked by this host, replacing any older host for
+ * it and taking the oldest slot when every one is used. */
+static void remember_host(toolkit_t *a, uint32_t ip, const char *host)
+{
+    if (!ip || !host[0])
+        return;
+    int slot = -1;
+    for (int i = 0; i < DEVICES; i++) {
+        if (a->by_host[i].ip == ip) {
+            slot = i;
+            break;
+        }
+        if (slot < 0 && !a->by_host[i].ip)
+            slot = i;
+    }
+    if (slot < 0) {
+        memmove(a->by_host, a->by_host + 1, sizeof a->by_host - sizeof a->by_host[0]);
+        slot = DEVICES - 1;
+    }
+    a->by_host[slot].ip = ip;
+    copy_text(a->by_host[slot].host, sizeof a->by_host[slot].host, host);
 }
 
 /* The list to choose from: the router, when there is one, and the kept devices. */
@@ -422,8 +463,13 @@ static bool take_echo(toolkit_t *a, size_t size, int64_t now)
     if (!read_echo(a->work, size, &e) || (a->ip && e.ip != a->ip))
         return false;
     a->ip = e.ip;
-    if (e.ms >= 0)
+    if (e.ms >= 0) {
         a->who = (int8_t)keep(a, &e);
+        /* A ping by name: the list keeps the host as the row's label until the owner names it, apart
+         * from the saved name, and asking the row again resolves the host rather than this address. */
+        if (a->host[0])
+            remember_host(a, e.ip, a->host);
+    }
     memmove(a->past + 1, a->past, sizeof a->past - sizeof a->past[0]);
     a->past[0] = (int16_t)e.ms;
     a->answers++;
@@ -838,13 +884,20 @@ static bool resolve(toolkit_t *a)
         if (!is_name(t))
             return false;
         copy_text(a->host, sizeof a->host, t);
-    } else if (a->at < rows(a))
-        a->ip = row_ip(a, a->at);
-    else
+    } else if (a->at < rows(a)) {
+        uint32_t ip = row_ip(a, a->at);
+        /* A row pinged by a host this session is asked by the host again, so a moved address is
+         * found afresh instead of the stale one; other rows are asked by their address. */
+        const char *host = a->at < routers(a) ? NULL : host_for(a, ip);
+        if (host)
+            copy_text(a->host, sizeof a->host, host);
+        else
+            a->ip = ip;
+    } else
         return false;
     /* A row is that device. An address is whoever was there last, until it answers. */
     a->who = -1;
-    if (!*t)
+    if (!*t && !a->host[0])
         a->who = (int8_t)(a->at - routers(a));
     for (int i = 0; *t && a->ip && !is_router(a, a->ip) && i < a->is.count; i++)
         if (a->is.device[i].ip == a->ip)
@@ -1387,8 +1440,11 @@ static void paint_monitor(const toolkit_t *a, gfx_surface_t *s)
     }
     char line[32];
     text_drops(os_language(), line, sizeof line, a->drops);
-    words(s, 12, 129, line, Caption, ink(a->drops ? MON_RED : STATUS), GFX_LEFT, 108);
-    words(s, 228, 129, T(RESET), Caption, ink(STATUS), GFX_RIGHT, 112);
+    /* The footer sits on the bright yellow Wi-Fi background, where a soft grey or the bar red both
+     * wash out at this size, so the text takes a near-black ink and the drop count a deep red that
+     * still reads as a warning. The pale STATUS grey belongs only on the dark drawer. */
+    words(s, 12, 129, line, Caption, a->drops ? ink(0x5e1c16) : shade(INK, 0.75f), GFX_LEFT, 108);
+    words(s, 228, 129, T(RESET), Caption, shade(INK, 0.75f), GFX_RIGHT, 112);
 }
 
 /* Choosing an address. */
@@ -1488,9 +1544,14 @@ static void paint_pick(const toolkit_t *a, gfx_surface_t *s)
         if (near(a) == (address & 0xffffff00))
             copy_text(end, sizeof end, strrchr(ip, '.'));
         const char *name = row < routers(a) ? T(ROUTER) : a->is.device[row - routers(a)].name;
-        if (!name[0] && on && a->found[0])
-            name = a->found; /* A name the lookup put to this address; its number stays at the end. */
-        else if (!name[0]) {
+        const char *host = name[0] ? NULL : host_for(a, address);
+        if (!name[0] && host) {
+            name = host; /* The host it was pinged by wins, so the chosen row keeps the typed name
+                            rather than flipping to whatever the reverse lookup returns; its number
+                            stays at the end. */
+        } else if (!name[0] && on && a->found[0]) {
+            name = a->found; /* No typed host, but the lookup put a name to this address. */
+        } else if (!name[0]) {
             name = ip;
             end[0] = 0;
         }
@@ -1678,14 +1739,31 @@ static const char *host_name(const toolkit_t *a, int row)
     return NULL;
 }
 
+static int sweep_seconds(const toolkit_t *a);
+
 static void paint_sweep(const toolkit_t *a, gfx_surface_t *s)
 {
-    char line[40];
     head(s, T(SWEEP), "");
+    if (!a->swept) {
+        /* The wait fills the empty screen in the ping style: the seconds so far as the big
+         * number with a small "s", and two quiet lines under it so the search never looks
+         * stuck while the one answer is on its way. No rows yet. */
+        if (!seen(s, 0, 27, GFX_W, GFX_H - 27))
+            return;
+        char secs[8];
+        snprintf(secs, sizeof secs, "%d", sweep_seconds(a));
+        number(s, 9, 78, secs, 48, ink(INK));
+        words(s, 14 + number_width(secs, 48), 78, "s", Medium, ink(INK), GFX_LEFT, 40);
+        /* Both lines keep above 4.5:1 on the palest of the tool backgrounds (yellow, orange, pink):
+         * 0.75 of the ink is the floor there, so the quieter second line sits at it and the first a
+         * step above. */
+        words(s, 12, 104, T(SWEEP_WAIT), Small, shade(INK, 0.85f), GFX_LEFT, 216);
+        words(s, 12, 120, T(SWEEP_ABOUT), Small, shade(INK, 0.75f), GFX_LEFT, 216);
+        return;
+    }
+    char line[40];
     if (seen(s, 0, 27, GFX_W, SWEEP_TOP - 27)) {
-        if (!a->swept)
-            copy_text(line, sizeof line, T(SWEEPING));
-        else if (a->too_many)
+        if (a->too_many)
             copy_text(line, sizeof line, T(SWEEP_MANY));
         else if (!a->found_count)
             copy_text(line, sizeof line, T(SWEEP_NONE));
@@ -2067,11 +2145,24 @@ static uint32_t sweep_sign(const toolkit_t *a)
     return (uint32_t)a->swept | (uint32_t)a->too_many << 1 | (uint32_t)a->found_count << 2;
 }
 
+static int sweep_seconds(const toolkit_t *a)
+{
+    if (a->swept || a->job != GET_SWEEP || !a->sent)
+        return -1;
+    int passed = (int)((a->now - a->sent) / 1000000);
+    /* Hold two digits: a sweep this long has stalled, and the count must stay inside the int8_t
+     * the shown face keeps, or past 127 s the comparison would never match and the band would be
+     * painted on every frame. */
+    return passed < 0 ? 0 : passed > 99 ? 99 : passed;
+}
+
 static void show_sweep(toolkit_t *a, gfx_surface_t *s)
 {
     const shown_t *on = &a->on;
     if (on->info.address != sweep_sign(a)) /* The answer came, or the count changed. */
         refresh(a, s, 0, 27, GFX_W, GFX_H - 27);
+    else if (on->count != sweep_seconds(a)) /* Another second of the wait: only the big number. */
+        refresh(a, s, 0, 40, 140, 46);
     else if (on->top != a->scroll)
         refresh(a, s, 0, SWEEP_TOP, GFX_W, SWEEP_ROWS * SWEEP_H);
 }
@@ -2107,6 +2198,7 @@ static void show_me(toolkit_t *a, gfx_surface_t *s)
 
 static void show(toolkit_t *a, gfx_surface_t *s, int64_t now)
 {
+    a->now = now;
     shown_t *on = &a->on;
     face_t f = face(a);
     if (a->full || on->face != f || on->trouble != a->trouble ||
@@ -2179,6 +2271,7 @@ static void show(toolkit_t *a, gfx_surface_t *s, int64_t now)
     } else if (f == SWEEPING) {
         on->info.address = sweep_sign(a);
         on->top = a->scroll;
+        on->count = (int8_t)sweep_seconds(a);
     } else if (f == A_NAME)
         copy_text(on->text, sizeof on->text, a->name);
     for (int i = 0; f == SLEEPERS && i < ROWS; i++)
