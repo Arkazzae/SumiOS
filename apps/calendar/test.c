@@ -550,12 +550,12 @@ static void card(void)
     stage_close();
     const os_card_t *home = stage_home_card();
     CHECK(home && !strcmp(home->title, "Dentysta") && !strcmp(home->line, "dziś, 15:00"));
-    CHECK(home && home->alert && !strcmp(home->alert, "Za 10 min: Dentysta"));
-    /* Ten minutes before 15:00 is 45 minutes from 14:05 and the seconds that passed. */
+    /* It stays until 16:30, and nothing rings: the reminder does that. */
+    CHECK(home && !home->alert);
     int64_t left = home ? home->end - stage_now() : 0;
-    CHECK(left > 44 * 60 * 1000000LL && left <= 45 * 60 * 1000000LL);
+    CHECK(left > 144 * 60 * 1000000LL && left <= 145 * 60 * 1000000LL);
 
-    /* At 14:55 the card stays until the end of the event, without an alert. */
+    /* The same at 14:55. */
     stage_time(&(os_time_t){2026, 12, 17, 3, 14, 55, 0, 60});
     open_in("pl");
     stage_close();
@@ -569,6 +569,126 @@ static void card(void)
     open_in("pl");
     stage_close();
     CHECK(!stage_home_card());
+}
+
+/* --- Reminders --- */
+
+/* What waits, as "title line dd hh:mm" in UTC, in order of time. */
+static bool waits(const char *want)
+{
+    char all[1024] = "";
+    bool later;
+    const os_notice_t *n;
+    for (int i = 0; (n = stage_notice(i, &later)) && later; i++) {
+        int y, m, d;
+        cal_date((int32_t)(n->at / 86400), &y, &m, &d);
+        size_t at = strlen(all);
+        snprintf(all + at, sizeof all - at, "%s%s, %s, %d %02d:%02d", at ? "; " : "", n->title, n->line, d,
+                 (int)(n->at / 3600 % 24), (int)(n->at / 60 % 60));
+    }
+    if (strcmp(all, want))
+        printf("  waits \"%s\"\n", all);
+    return !strcmp(all, want);
+}
+
+static int waiting(void)
+{
+    bool later;
+    int n = 0;
+    while (stage_notice(n, &later) && later)
+        n++;
+    return n;
+}
+
+static void reopen(const char *language)
+{
+    open_in(language);
+    stage_close();
+}
+
+static void reminders(void)
+{
+    /* Each one of the next days, not those of a whole day, nor what begins in ten minutes. */
+    fresh();
+    begin_file();
+    event(17, "14:15", 60, "Za chwilę", "red");
+    event(17, "15:00", 90, "Dentysta", "red");
+    event(18, "", 0, "Urlop", "blue");
+    event(22, "0:05", 60, "Lot", "blue");
+    end_file("/calendar/calendar.ics");
+    reopen("pl");
+    CHECK(waits("Dentysta, Początek o 15:00, 17 13:50; Lot, Początek o 0:05, 21 22:55"));
+    /* Nothing is posted twice, and a title that changed takes the place. */
+    reopen("pl");
+    CHECK_EQ(waiting(), 2);
+    begin_file();
+    event(17, "15:00", 90, "Ortodonta", "red");
+    event(22, "0:05", 60, "Lot", "blue");
+    end_file("/calendar/calendar.ics");
+    reopen("en");
+    CHECK(waits("Ortodonta, Starts at 15:00, 17 13:50; Lot, Starts at 0:05, 21 22:55"));
+
+    /* Without the card nothing is known, and all of it stays. */
+    stage_card_in(false);
+    reopen("en");
+    CHECK_EQ(waiting(), 2);
+    stage_card_in(true);
+
+    /* Another time takes the old one back. So does an event that is gone. */
+    begin_file();
+    event(17, "17:00", 90, "Ortodonta", "red");
+    end_file("/calendar/calendar.ics");
+    reopen("en");
+    CHECK(waits("Ortodonta, Starts at 17:00, 17 15:50"));
+
+    /* One that has come stays in the list, with its time, when the app opens again. */
+    stage_time(&(os_time_t){2026, 12, 17, 3, 16, 55, 0, 60});
+    reopen("en");
+    bool later;
+    const os_notice_t *came = stage_notice(0, &later);
+    CHECK(came && !later && !strcmp(came->title, "Ortodonta"));
+    CHECK(!stage_notice(1, &later));
+
+    /* An event added in the app has one at once, and deleted there has none. */
+    fresh();
+    open_in("en");
+    stage_type("tomorrow 9:00 swim");
+    enter(1, 0);
+    CHECK(waits("Swim, Starts at 9:00, 18 07:50"));
+    stage_close();
+
+    /* Eight, of one that repeats too, each with its own day. */
+    fresh();
+    begin_file();
+    add("BEGIN:VEVENT\r\nUID:run@example.com\r\nDTSTART:20261216T070000\r\n"
+        "DTEND:20261216T073000\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Run\r\nEND:VEVENT\r\n");
+    end_file("/calendar/calendar.ics");
+    reopen("en");
+    CHECK_EQ(waiting(), 8);
+    CHECK(stage_notice(0, NULL)->at % 86400 == (5 * 60 + 50) * 60);
+    int64_t first = stage_notice(0, NULL)->at;
+    CHECK_EQ(stage_notice(7, NULL)->at - first, 7 * 86400);
+    /* Two days on, two more, and the two that came. */
+    stage_time(&(os_time_t){2026, 12, 19, 5, 14, 5, 0, 60});
+    reopen("en");
+    CHECK_EQ(waiting(), 8);
+
+    /* Muted: nothing waits, and the app works. */
+    fresh();
+    stage_mute(true);
+    end_file("/calendar/calendar.ics");
+    reopen("en");
+    CHECK_EQ(waiting(), 0);
+    stage_mute(false);
+    reopen("en");
+    CHECK_EQ(waiting(), 8);
+
+    /* No clock: the app cannot say when. */
+    fresh();
+    stage_time(NULL);
+    end_file("/calendar/calendar.ics");
+    reopen("en");
+    CHECK_EQ(waiting(), 0);
 }
 
 /* --- When something is missing --- */
@@ -2685,6 +2805,7 @@ int main(int argc, char **argv)
     changing();
     adding();
     card();
+    reminders();
     trouble();
     moved();
     far_away();
