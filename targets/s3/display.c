@@ -111,7 +111,8 @@ static struct {
     uint32_t spi_raw, dma_raw; /* the interrupt bits as fail() found them */
     uint8_t strips, head, queued, remaining, misses, error;
     bool started, handed, flying, waiting, on_wire;
-    bool retry; /* the failure was the DMA way's */
+    bool retry : 1; /* the failure was the DMA way's */
+    bool lent : 1;  /* the other CPU calls */
 } state;
 
 /* Both outlive s3_display_stop: the CPU's way is for good. */
@@ -157,16 +158,9 @@ static bool intact(void)
 }
 
 /* Stops both ends. The DMA must not read `memory` after this. */
-static void fail(unsigned why)
+static void halt(void)
 {
-    state.error = (uint8_t)why;
-    state.flying = state.handed = false;
-    state.queued = state.remaining = 0;
     if (!by_cpu) {
-        /* The resets below wipe what happened. */
-        state.spi_raw = SPI_INT_RAW;
-        state.dma_raw = OUT_INT_RAW;
-        state.on_wire = SPI_CMD & CMD_USER;
         channel();
         OUT_LINK = LINK_STOP;
         OUT_PERIPHERAL = PERIPHERAL_NONE;
@@ -175,6 +169,21 @@ static void fail(unsigned why)
     }
     s3_panel_bus(); /* resets SPI2, also in the middle of a transfer */
     select_panel(false);
+}
+
+static void fail(unsigned why)
+{
+    state.error = (uint8_t)why;
+    state.flying = state.handed = false;
+    state.queued = state.remaining = 0;
+    if (!by_cpu) {
+        /* The resets in halt() wipe what happened. */
+        state.spi_raw = SPI_INT_RAW;
+        state.dma_raw = OUT_INT_RAW;
+        state.on_wire = SPI_CMD & CMD_USER;
+    }
+    if (!state.lent) /* Else s3_display_back does it: the clocks have other users. */
+        halt();
 }
 
 static bool await(volatile uint32_t *reg, uint32_t mask, unsigned us)
@@ -209,8 +218,13 @@ static void launch(void)
             fail(S3_DISPLAY_SPI);
         return;
     }
-    if (!intact())
+    if (!intact()) {
+        if (state.lent) {
+            fail(S3_DISPLAY_LOST);
+            return;
+        }
         channel();
+    }
     OUT_CONF0 = OUT_EOF_MODE | OUT_RESET;
     OUT_CONF0 = OUT_EOF_MODE;
     OUT_INT_CLR = 0xff;
@@ -367,7 +381,7 @@ static bool orientation(uint8_t madctl)
 /* With the memory and strips in `state`. */
 static bool begin(void)
 {
-    state.started = state.flying = state.handed = state.waiting = state.retry = false;
+    state.started = state.flying = state.handed = state.waiting = state.retry = state.lent = false;
     state.head = state.queued = state.remaining = state.misses = state.error = 0;
     s3_panel_bus(); /* 20 MHz from the FIFO */
     if (!by_cpu) {
@@ -404,6 +418,28 @@ bool s3_display_again(void)
 bool s3_display_by_cpu(void)
 {
     return by_cpu;
+}
+
+bool s3_display_lend(void)
+{
+    if (!state.started || state.error || state.handed || by_cpu)
+        return false;
+    state.lent = true;
+    return true;
+}
+
+void s3_display_take(void)
+{
+    state.since = cycles();
+}
+
+void s3_display_back(bool whole)
+{
+    state.lent = false;
+    if (state.error)
+        halt();
+    else if (!whole)
+        fail(S3_DISPLAY_TIMEOUT);
 }
 
 void s3_display_stop(void)

@@ -37,7 +37,7 @@ guard.c: reset_core s3_fault s3_fault_stop
 # Deadline: the next strip within 0.87 ms of the last, the first one within
 # 147 us of the panel's refresh.
 display.c: s3_display_poll s3_display_window s3_display_send s3_display_start s3_display_strip s3_display_again
-display.c: s3_display_fault s3_display_failed s3_display_by_cpu fail begin channel arrived intact
+display.c: s3_display_fault s3_display_failed s3_display_by_cpu fail halt begin channel arrived intact
 show.c: s3_show s3_show_crc s3_show_start
 sweep.c: sweep_wait
 
