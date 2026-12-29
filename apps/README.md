@@ -111,7 +111,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `ssh` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `synth` | 1.1.2 | 4 | 0.1.0-alpha.7 |
 | `terminal` | 1.1.1 | 4 | 0.1.0-alpha.7 |
-| `toolkit` | 1.0.1 | 4 | 0.1.0-alpha.7 |
+| `toolkit` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `tuner` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `video` | 1.0.1 | 4 | 0.1.0-alpha.7 |
 | `vpn` | 1.2.1 | 4 | 0.1.0-alpha.7 |
