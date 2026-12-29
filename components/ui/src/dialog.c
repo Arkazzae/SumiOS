@@ -2,18 +2,16 @@
 
 #include "draw.h"
 
-enum { W_MIN = 184, W_MAX = 232, H_MIN = 101, LINE = 17, LINES = 3, PAD = 12, TITLE_PAD = 11 };
+enum { W_MIN = 184, W_MAX = 232, H_MIN = 101, LINE = 17, LINES = UI_WRAP_LINES, PAD = 12, TITLE_PAD = 11 };
 
 typedef struct {
     int x, y, w, h;
-    const char *line[LINES];
-    size_t len[LINES];
-    int lines;
+    ui_wrap_t body;
 } layout_t;
 
 /* Breaks after the last space that fits. A word wider than the line is cut. The last line ends
  * with an ellipsis when the text goes on. */
-static void wrap(const char *text, int width, layout_t *l)
+void ui_wrap(const char *text, int width, ui_wrap_t *l)
 {
     const char *p = text, *end = text ? text + strlen(text) : NULL;
     for (l->lines = 0; p && p < end && l->lines < LINES; l->lines++) {
@@ -38,8 +36,8 @@ static layout_t layout(const ui_dialog_t *d)
     layout_t l;
     int title = d->title ? gfx_text_width(UI_FONT_APP, d->title, strlen(d->title), 0) : 0;
     l.w = min(max(W_MIN, (title + 2 * TITLE_PAD + 1) & ~1), W_MAX);
-    wrap(d->body, l.w - 2 * PAD, &l);
-    l.h = H_MIN + LINE * max(l.lines - 1, 0);
+    ui_wrap(d->body, l.w - 2 * PAD, &l.body);
+    l.h = H_MIN + LINE * max(l.body.lines - 1, 0);
     l.x = (GFX_W - l.w) / 2;
     l.y = (GFX_H - l.h) / 2;
     return l;
@@ -58,12 +56,12 @@ void ui_dialog(gfx_surface_t *s, const ui_dialog_t *dialog)
     gfx_style_t body = ui_style(UI_FONT_VALUE, UI_STATUS, GFX_CENTER);
     box(s, GFX_FX(l.x), GFX_FX(l.y), GFX_FX(l.w), GFX_FX(l.h), GFX_FX(18), UI_SHEET);
     label(s, 120, l.y + 25, dialog->title, l.w - 2 * TITLE_PAD, &title);
-    for (int i = 0; i < l.lines; i++) {
+    for (int i = 0; i < l.body.lines; i++) {
         int y = l.y + 44 + LINE * i;
         if (i == LINES - 1)
-            gfx_text_ellipsis(s, 120, y, l.line[i], l.len[i], l.w - 2 * PAD, &body);
+            gfx_text_ellipsis(s, 120, y, l.body.line[i], l.body.len[i], l.w - 2 * PAD, &body);
         else
-            gfx_text(s, 120, y, l.line[i], l.len[i], &body);
+            gfx_text(s, 120, y, l.body.line[i], l.body.len[i], &body);
     }
 
     /* The selected choice is white and 2 px larger on every side. */

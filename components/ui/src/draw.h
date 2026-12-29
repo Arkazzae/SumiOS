@@ -33,3 +33,12 @@ static inline int label(gfx_surface_t *s, int x, int y, const char *text, int wi
 {
     return text ? gfx_text_ellipsis(s, x, y, text, strlen(text), width, style) : 0;
 }
+
+/* Text of UI_FONT_VALUE broken into lines, in dialog.c. NULL has none. */
+enum { UI_WRAP_LINES = 3 };
+typedef struct {
+    const char *line[UI_WRAP_LINES];
+    size_t len[UI_WRAP_LINES];
+    int lines;
+} ui_wrap_t;
+void ui_wrap(const char *text, int width, ui_wrap_t *out);
