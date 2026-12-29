@@ -362,12 +362,16 @@ static void test_stops(void)
      * Enter opens the connection again. */
     press(OS_KEY_ENTER);
     stage_wait(200);
-    for (int turn = 0; turn < 4; turn++) {
+    for (int turn = 0; turn < 8; turn++) {
+        if (turn == 4) { /* The same over USB. */
+            press(OS_KEY_RIGHT);
+            stage_wait(300);
+        }
         quiet(&got);
         press(OS_KEY_ENTER);
         stage_wait(1000);
         listen(&got);
-        if (turn > 1) { /* The next letter goes down, and stays. */
+        if (turn & 2) { /* The next letter goes down, and stays. */
             const uint8_t held[8] = {0, 0, (uint8_t)(4 + got.n % 26)};
             CHECK(!got.down && os_hid_send(1, held, 8));
         }
@@ -384,12 +388,16 @@ static void test_stops(void)
         listen(&got);
         CHECK(got.n < 1000);
     }
-    covered = true; /* Before anything is typed: open again without a key. */
-    os_hid(OS_HID_OFF);
-    stage_wait(1500);
-    covered = false;
-    stage_wait(400);
-    CHECK(!let_go_of());
+    for (int quick = 0; quick < 2; quick++) { /* Before anything is typed: open again without a key. */
+        covered = true;
+        os_hid(OS_HID_OFF);
+        stage_wait(quick ? 600 : 1500);
+        covered = false;
+        stage_wait(400);
+        CHECK(!let_go_of());
+        listen(&got);
+        CHECK(got.n < 1000);
+    }
     stage_close();
 }
 

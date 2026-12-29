@@ -7,6 +7,7 @@
 enum {
     COMES_BACK = 1200000, /* A paired computer is back in a third of this. Nothing is said before. */
     GAP = 1000000,        /* No picture for longer: something came in front, such as the lock. */
+    BRIEF = 400000,       /* Longer than between two pictures, shorter than a PIN takes. */
     NO_ANSWER = 3000000,  /* The queue takes nothing for this long. */
     COLLECTED = 100000,   /* Until the computer has the last report. Before it, nothing is let go or done. */
     TRIES = 2,            /* USB may still be closing after the last time, for less than COLLECTED. */
@@ -222,12 +223,12 @@ static void way_pill(gfx_surface_t *s, int x, int w, const char *t, bool on)
 static int64_t draw_typing(app_t *a, gfx_surface_t *s)
 {
     os_hid_t state;
-    bool gap = a->now - a->drawn > GAP;
+    bool gap = a->now - a->drawn > GAP, brief = a->now - a->drawn > BRIEF;
     a->drawn = a->now;
     os_hid_state(&state);
     if (a->typing == SENDING && gap)
         stop_typing(a, STOPPED);
-    if (a->typing == READY && gap && a->open && state.failed)
+    if (a->typing == READY && brief && a->open && state.failed)
         choose_way(a, a->way); /* The lock was in front and closed the connection. */
     if (seeking(a)) {
         seek(a);
