@@ -74,6 +74,18 @@ A wildcard covers exactly one left-most label. Unknown critical
 extensions and name constraints are refused. Built-in roots are trusted
 as they are, without their own dates.
 
+A signature on the path that verified is not computed again until the
+restart. Every request opens a new connection, and a chain like
+Wikipedia's holds three P-384 signatures, most of its handshake. `cert.c`
+keeps a mark of each of the last eight: a whole SHA-256 over the issuer's
+key, the signature scheme, the hash of the signed part and the signature.
+Two or three marks cover a chain. They stay in RAM, 258 bytes, and a ninth
+replaces the oldest. A mark stands for the arithmetic alone. Dates, names,
+purposes, path lengths, roots, pins and the extra CA are checked on every
+connection in the same order, so the answer is the same with the marks and
+without. A failed check leaves no mark. The server's own signature, over
+the handshake or the TLS 1.2 key exchange, never comes from there.
+
 ## The Portal's certificate
 
 The server takes the identity that 0.1.0-alpha.6 used for HTTPS over
@@ -209,7 +221,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2):
 | File | .text | .rodata | .data | .bss |
 |---|---:|---:|---:|---:|
 | `aead.c` | 2,696 | 7 | 0 | 0 |
-| `cert.c` | 8,883 | 283 | 0 | 0 |
+| `cert.c` | 9,460 | 314 | 0 | 258 |
 | `client.c` | 9,761 | 621 | 0 | 0 |
 | `server.c` | 6,352 | 280 | 0 | 0 |
 | `https.c` | 704 | 0 | 0 | 0 |
@@ -252,7 +264,11 @@ They need the OpenSSL library and never leave 127.0.0.1.
 * [Certificates](../tests/test_tls_cert.c) come from CAs made for each
   run. They cover names, wildcards, IP addresses, both date forms, pins,
   purposes, path lengths, depth, unordered chains, each signature
-  algorithm and key size, and every changed bit of the leaf. Saved
+  algorithm and key size, and every changed bit of the leaf. Each path is
+  walked with the marks of earlier signatures and without them, and both
+  must give the same answer. Chains whose signatures are all marked are
+  refused for a changed signature or body, another issuer key, dates, the
+  name, a missing CA flag, the path length and an unknown root. Saved
   chains of eight services the apps use, with their dates, must reach the
   built-in roots. PEM keys and certificates are read in each form
   OpenSSL writes, and encrypted ones are refused.
@@ -263,7 +279,9 @@ They need the OpenSSL library and never leave 127.0.0.1.
   cuts, flips, removes, repeats, reorders and seals again the server's
   flights and forges whole flights with valid keys. Then it talks to a
   local `openssl s_server` in four set-ups, including mutual TLS in both
-  versions. Without the `openssl` command, that last part is skipped.
+  versions. Without the `openssl` command, that last part is skipped. A
+  second connection to a chain spends no work on the path and as much as
+  the first on the server's signature, and a wrong one is refused.
 * [TLS over the native TCP](../tests/test_ip_tls.c) runs the client on
   [ip_tcp](../ip/README.md) against OpenSSL on a second stack, over a
   wire that loses segments. The [QEMU test](../../../tests/device/ip_qemu/run.py)

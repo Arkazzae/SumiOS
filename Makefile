@@ -379,7 +379,7 @@ $(BUILD)/test_s3_tls_interop: targets/s3/tests/test_tls_interop.c $(S3_TLS) $(S3
 
 $(BUILD)/test_s3_tls_cert: targets/s3/tests/test_tls_cert.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter %.c,$^) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter-out targets/s3/tls/cert.c,$(filter %.c,$^)) -lcrypto
 
 $(BUILD)/test_s3_tls: targets/s3/tests/test_tls.c targets/s3/tls/client.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)

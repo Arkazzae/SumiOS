@@ -1,9 +1,11 @@
 /* Certificate path validation: hierarchies made by OpenSSL for this run,
  * then the chains real services sent, checked against the built-in roots
  * at the date they were saved. */
+#define EC_KEY cert_ec_key /* also a type of OpenSSL */
+#include "../tls/cert.c"
+#undef EC_KEY
 #include "test.h"
 #include "tls_chain.h"
-#include "../tls/cert.h"
 #include <openssl/pem.h>
 #include <string.h>
 #include <time.h>
@@ -23,7 +25,7 @@ static unsigned long steps, checks;
 
 /* Runs the path search the way the client does, in budgeted steps. The
  * certificates are copied into one buffer, as they arrive in a record. */
-static int validate(const tls_peer_t *peer, const uint8_t *const *der, const size_t *size, unsigned count,
+static int walk(const tls_peer_t *peer, const uint8_t *const *der, const size_t *size, unsigned count,
                     tls_key_t *leaf)
 {
     static uint8_t base[16384];
@@ -51,6 +53,22 @@ static int validate(const tls_peer_t *peer, const uint8_t *const *der, const siz
     if (state == TLS_CHAIN_DONE && leaf)
         CHECK(tls_chain_leaf(&chain, base, leaf));
     return state;
+}
+
+/* The same answer with the signatures that verified before and with none. */
+static int validate(const tls_peer_t *peer, const uint8_t *const *der, const size_t *size, unsigned count,
+                    tls_key_t *leaf)
+{
+    int warm = walk(peer, der, size, count, leaf);
+    unsigned long before = checks;
+    CHECK_EQ(walk(peer, der, size, count, NULL), warm);
+    if (warm == TLS_CHAIN_DONE)
+        CHECK_EQ(checks, before);
+    __typeof__(verified) kept = verified;
+    memset(&verified, 0, sizeof verified);
+    CHECK_EQ(walk(peer, der, size, count, NULL), warm);
+    verified = kept;
+    return warm;
 }
 
 static bool accepts(const tls_peer_t *peer, const chain_cert_t *const *certs, unsigned count)
@@ -465,6 +483,223 @@ static void services(void)
     }
 }
 
+/* One walk with the table as it is. The number of computed checks. */
+static unsigned computed(const tls_peer_t *peer, const chain_cert_t *const *certs, unsigned count, int expect)
+{
+    const uint8_t *der[TLS_CHAIN];
+    size_t size[TLS_CHAIN];
+    for (unsigned i = 0; i < count; ++i) {
+        der[i] = certs[i]->der;
+        size[i] = certs[i]->size;
+    }
+    unsigned long before = checks;
+    CHECK_EQ(walk(peer, der, size, count, NULL), expect);
+    return (unsigned)(checks - before);
+}
+
+/* A chain like Wikipedia's, three P-384 signatures, whose signatures are all
+ * remembered. What only the path decides must still refuse it. */
+static void remembering(void)
+{
+    chain_spec_t spec = authority("Far root");
+    spec.bits = 0;
+    spec.curve = 384;
+    spec.digest = 384;
+    chain_cert_t far, top, mid, leaf, other;
+    REQUIRE(chain_make(&far, &spec, NULL));
+    spec.name = "Top";
+    REQUIRE(chain_make(&top, &spec, &far));
+    spec.name = "Mid";
+    spec.until = now + 10 * DAY;
+    REQUIRE(chain_make(&mid, &spec, &top));
+    chain_spec_t leaf_spec = server("DNS:tls.example.test");
+    leaf_spec.digest = 384;
+    leaf_spec.until = now + 5 * DAY;
+    REQUIRE(chain_make(&leaf, &leaf_spec, &mid));
+    tls_peer_t peer = trusting(&far, HOST, now);
+    const chain_cert_t *list[] = {&leaf, &mid, &top};
+    enum { DONE = TLS_CHAIN_DONE, FAIL = TLS_CHAIN_FAIL };
+
+    memset(&verified, 0, sizeof verified);
+    CHECK_EQ(computed(&peer, list, 3, DONE), 3);
+    CHECK_EQ(verified.count, 3);
+    CHECK_EQ(computed(&peer, list, 3, DONE), 0);
+    CHECK_EQ(computed(&peer, list, 3, DONE), 0);
+
+    /* A changed signature, and a changed body under the old one. Neither
+     * is remembered: the second try computes again. */
+    leaf.der[leaf.size - 1] ^= 1;
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 1);
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 1);
+    leaf.der[leaf.size - 1] ^= 1;
+    size_t at = 0;
+    while (at + 16 < leaf.size && memcmp(leaf.der + at, HOST, 16))
+        ++at;
+    REQUIRE(at + 16 < leaf.size); /* the common name, which no check reads */
+    leaf.der[at] ^= 1;
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 1);
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 1);
+    leaf.der[at] ^= 1;
+    top.der[top.size - 1] ^= 1;
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 1);
+    top.der[top.size - 1] ^= 1;
+    CHECK_EQ(verified.count, 3);
+
+    /* Dates, of the leaf and of an intermediate below a leaf that lasts longer. */
+    peer.now = now + 6 * DAY;
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 0);
+    peer.now = now;
+    leaf_spec.until = now + 90 * DAY;
+    REQUIRE(chain_make(&other, &leaf_spec, &mid));
+    const chain_cert_t *longer[] = {&other, &mid, &top};
+    CHECK_EQ(computed(&peer, longer, 3, DONE), 1);
+    peer.now = now + 11 * DAY;
+    CHECK_EQ(computed(&peer, longer, 3, FAIL), 0);
+    peer.now = now;
+    CHECK_EQ(computed(&peer, longer, 3, DONE), 0);
+    chain_free(&other);
+
+    peer.name = "wrong.example.test";
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 0);
+    peer.name = HOST;
+
+    /* An issuer of the same name, properly signed, with another key. */
+    spec.name = "Mid";
+    REQUIRE(chain_make(&other, &spec, &top));
+    const chain_cert_t *wrong_key[] = {&leaf, &other, &top};
+    CHECK_EQ(computed(&peer, wrong_key, 3, FAIL), 1);
+    CHECK_EQ(computed(&peer, wrong_key, 3, FAIL), 1);
+    chain_free(&other);
+
+    /* The same name and key, so the leaf's signature is remembered, but no CA
+     * or no right to sign. */
+    spec.key = mid.key;
+    spec.basic = "critical,CA:FALSE";
+    REQUIRE(chain_make(&other, &spec, &top));
+    const chain_cert_t *no_ca[] = {&leaf, &other, &top};
+    CHECK_EQ(computed(&peer, no_ca, 3, FAIL), 0);
+    chain_free(&other);
+    spec.basic = "critical,CA:TRUE";
+    spec.usage = "critical,digitalSignature";
+    REQUIRE(chain_make(&other, &spec, &top));
+    CHECK_EQ(computed(&peer, no_ca, 3, FAIL), 0);
+    chain_free(&other);
+
+    /* A top that allows no intermediate below it. */
+    spec = authority("Top");
+    spec.key = top.key;
+    spec.basic = "critical,CA:TRUE,pathlen:0";
+    REQUIRE(chain_make(&other, &spec, &far));
+    const chain_cert_t *tight[] = {&leaf, &mid, &other};
+    CHECK_EQ(computed(&peer, tight, 3, FAIL), 0);
+    chain_free(&other);
+
+    /* Trust: another CA, only the built-in roots, a CA of the same name, a pin. */
+    peer = trusting(&ca, HOST, now);
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 0);
+    peer = (tls_peer_t){.name = HOST, .now = now, .roots = true};
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 0);
+    spec = authority("Far root");
+    REQUIRE(chain_make(&other, &spec, NULL));
+    peer = trusting(&other, HOST, now);
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 0);
+    chain_free(&other);
+    uint8_t pin[1][32];
+    peer = (tls_peer_t){.name = HOST, .now = now, .pins = (const uint8_t (*)[32])pin, .pin_count = 1};
+    tls_hash(32, far.der, far.size, pin[0]);
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 0);
+    tls_hash(32, top.der, top.size, pin[0]);
+    CHECK_EQ(computed(&peer, list, 3, DONE), 0);
+
+    /* A path of remembered signatures ends at TLS_DEPTH too. The same links
+     * fill the table through shorter paths first. */
+    chain_cert_t level[TLS_DEPTH], end[TLS_DEPTH];
+    spec = authority("Level");
+    spec.bits = 0;
+    leaf_spec = server("DNS:tls.example.test");
+    peer = trusting(&ca, HOST, now);
+    memset(&verified, 0, sizeof verified);
+    for (unsigned i = 0; i < TLS_DEPTH; ++i) {
+        const chain_cert_t *path[TLS_CHAIN];
+        REQUIRE(chain_make(&level[i], &spec, i ? &level[i - 1] : &ca));
+        REQUIRE(chain_make(&end[i], &leaf_spec, &level[i]));
+        path[0] = &end[i];
+        for (unsigned k = 0; k <= i; ++k)
+            path[1 + k] = &level[i - k];
+        memset(&verified, 0, sizeof verified);
+        bool fits = i + 1 < TLS_DEPTH;
+        computed(&peer, path, i + 2, fits ? DONE : FAIL);
+        CHECK_EQ(computed(&peer, path, i + 2, fits ? DONE : FAIL), 0);
+    }
+    for (unsigned i = 0; i < TLS_DEPTH; ++i) {
+        chain_free(&level[i]);
+        chain_free(&end[i]);
+    }
+
+    /* One more than fits: the oldest goes, and comes back in place of the next. */
+    chain_cert_t many[MARKS + 1];
+    memset(&verified, 0, sizeof verified);
+    for (unsigned i = 0; i <= MARKS; ++i) {
+        const chain_cert_t *one[] = {&many[i]};
+        REQUIRE(chain_make(&many[i], &leaf_spec, &ca));
+        CHECK_EQ(computed(&peer, one, 1, DONE), 1);
+        CHECK_EQ(verified.count, i < MARKS ? i + 1 : MARKS);
+    }
+    for (unsigned i = MARKS; i; --i) {
+        const chain_cert_t *one[] = {&many[i]};
+        CHECK_EQ(computed(&peer, one, 1, DONE), 0);
+    }
+    const chain_cert_t *first[] = {&many[0]}, *second[] = {&many[1]}, *third[] = {&many[2]};
+    CHECK_EQ(computed(&peer, first, 1, DONE), 1);
+    CHECK_EQ(computed(&peer, third, 1, DONE), 0);
+    CHECK_EQ(computed(&peer, second, 1, DONE), 1);
+    for (unsigned i = 0; i <= MARKS; ++i)
+        chain_free(&many[i]);
+    chain_free(&leaf);
+    chain_free(&mid);
+    chain_free(&top);
+    chain_free(&far);
+}
+
+/* Every input of a check changes the mark, and none can pass for its neighbour. */
+static void marks(void)
+{
+    uint8_t text[200], hash[2][TLS_HASH_MAX], seen[16][MARK];
+    for (unsigned i = 0; i < sizeof text; ++i)
+        text[i] = (uint8_t)(i * 7);
+    memcpy(hash[0], text + 97, TLS_HASH_MAX);
+    memcpy(hash[1], text + 96, TLS_HASH_MAX);
+    const tls_public_t key = {text, 97, TLS_KEY_P384, 0};
+    const cert_t cert = {.signature = {text + 97 + 32, 70}, .scheme = {.kind = TLS_ECDSA, .hash = 32}};
+    unsigned n = 0;
+    mark_of(&cert, &key, hash[0], seen[n++]);
+#define OTHER(change)                             \
+    do {                                          \
+        cert_t c = cert;                          \
+        tls_public_t k = key;                     \
+        const uint8_t *h = hash[0];               \
+        change;                                   \
+        mark_of(&c, &k, h, seen[n++]);            \
+    } while (0)
+    OTHER(k.type = TLS_KEY_P256);
+    OTHER(k.e = 65537);
+    OTHER(k.data = text + 1);
+    OTHER(c.scheme.kind = TLS_PSS);
+    OTHER(c.scheme.curve = TLS_KEY_P384);
+    OTHER(c.scheme.salt = 32);
+    OTHER(c.scheme.salt = -1);
+    OTHER(h = hash[1]);
+    OTHER(c.signature.p++);
+    OTHER(c.signature.n--);
+    /* The same bytes in a row, cut in other places. */
+    OTHER((k.size = 96, h = hash[1], c.signature.p--, c.signature.n++));
+    OTHER((c.scheme.hash = 48, c.signature.p += 16, c.signature.n -= 16));
+#undef OTHER
+    for (unsigned i = 0; i < n; ++i)
+        for (unsigned j = 0; j < i; ++j)
+            CHECK(memcmp(seen[i], seen[j], MARK));
+}
+
 static void store(void)
 {
     CHECK_EQ(tls_root_count, 33);
@@ -635,7 +870,9 @@ int main(void)
     REQUIRE(chain_make(&ca, &spec, NULL));
     names();
     store();
+    marks();
     services();
+    remembering();
     hierarchy();
     path_lengths();
     leaves();
