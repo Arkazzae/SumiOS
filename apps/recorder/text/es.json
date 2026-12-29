@@ -3,6 +3,7 @@
   "title": "Grabadora",
   "recording": "Grabación",
   "start": "Nueva grabación",
+  "ready": "Comprobando la tarjeta",
   "pause": "En pausa",
   "playing": "Reproducción",
   "empty": "Pulsa Enter para grabar",
