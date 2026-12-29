@@ -95,13 +95,32 @@ While the [USB Portal](usb.md#files-from-a-browser) runs, use the Store on its p
 
 ## Add an app from the card
 
-The device opens only the project's own packages. Any other one is listed and says **Not from an official source**.
+The project's own packages open at once. Any other asks first, see [apps from outside SumiOS](#apps-from-outside-sumios).
 
 1. Take the package from [`store`](../../store) in the repository, with the version in the [table](../../apps/README.md#published-versions). For a system you built yourself, `make s3-apps` puts them in `build/s3/boot/apps`.
 2. Make a folder `apps` in the root of the card and copy the `.app` file straight into it. Subfolders are not read.
 3. Put the card in and open the launcher. The app can take a minute to appear.
 
 The first time, the device copies the app to flash. After that it opens at once, also without the card.
+
+## Apps from outside SumiOS
+
+You can also run apps that are not from the project: a friend's, or [one you wrote](../first-app.md). They are off until you turn them on.
+
+Such an app gets full access to the device. It can read your saved Wi-Fi passwords and everything on the card, and SumiOS does not check what it does. Allow only apps from people you trust.
+
+<img src="../../tests/screens/outside-app-en.png" width="240" alt="The question before an app from outside SumiOS opens">
+
+1. Open **Settings → This device → Apps from outside SumiOS** and press `Enter` on **Allow these apps**. After the warning choose **Turn on**.
+2. [Copy the package to the card](#add-an-app-from-the-card) and open the app in the launcher.
+3. Press `Enter` to allow it or `Esc` to leave it. Nothing is copied to flash before you allow it.
+
+- Your answer counts for this exact build. A new version asks again, and so does the same version built anew. If you have an older one that may open, `Esc` opens that.
+- An app that uses the internet then asks about its servers.
+- Mail, Passwords and other apps that work with your accounts have their names to themselves. A package that takes one says **Only the official app may use this name.**
+- The apps you allowed are listed under the switch. To take one off the device, press `Enter` on it and `Enter` again. Its file on the card and what it saved stay.
+- The list holds 31 builds. One more pushes out the oldest, and that app asks again the next time you open it.
+- With the switch off, none of these apps opens. They stay on the device and on the list, so they open without a question when you turn it on again.
 
 ## Remove an app
 

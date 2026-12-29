@@ -92,7 +92,7 @@ A test version is only in the test list. A list expires 180 days after it was si
 
 ## The list of official apps
 
-The system launches only official packages until apps run in their own memory. It knows them from one signed list, not from a hash of each app in the firmware. A new app or app version then needs a new list, not a new system.
+Official packages start without a question, and [any other](apps.md#trust) only when the owner allowed it. The system knows the official ones from one signed list, not from a hash of each app in the firmware. A new app or app version then needs a new list, not a new system.
 
 ```text
 sumios-apps 1 7

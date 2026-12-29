@@ -249,7 +249,19 @@ The package is `build/apps/tally.app`, less than 1 KB. If the build stops instea
 
 Copy `build/apps/tally.app` into the folder `apps` in the root of the microSD card, put the card in, and open the launcher. The app is there, and the first start copies it to the device's flash.
 
-The device starts [official packages](../targets/s3/card/README.md#apps) only, so it lists your app and says **Not from an official source** when you open it. Until that changes, the simulator is where your own app runs.
+Your app is not one of the project's, so the device asks you first. Open **Settings → This device → Apps from outside SumiOS** and turn on **Allow these apps**. Then open the app, read the question and press `Enter`.
+
+<img src="../tests/screens/outside-app-en.png" width="240" alt="The question before an app from outside SumiOS opens">
+
+Your answer counts for this exact package. After a change build it again, copy it over the old file and allow it once more.
+
+Without taking the card out, you can send the app over the USB cable. On the device open **Settings → Portal → One file from a script**, then run this with the port of your Cardputer in place of `PORT`:
+
+```sh
+python3 tools/portal_usb/transfer.py PORT app ../tally
+```
+
+It builds the folder first. Compare the name and the six digits on both screens and press `Enter` on the device, which allows the app as well. The app goes straight to flash and waits in the launcher. This works for packages of up to 64,144 bytes. [USB transfer](../targets/s3/transfer.md) has the details.
 
 ## Next
 

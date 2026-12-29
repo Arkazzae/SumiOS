@@ -124,4 +124,7 @@ Put `.app` files in the folder `apps` at the root of the microSD card. The launc
 **An app has full access to the device.** It runs as native code, and SumiOS does not fence apps in yet, so it can read saved Wi-Fi passwords and everything on the card. Copy only packages from people you trust.
 
 - A source lists a checksum for each package. It proves that the file is the one the source published. It does not prove that the app is safe.
-- Until apps run in their own memory, the device starts only the official packages: those for interface 4 on the [list of official apps](versioning.md#the-list-of-official-apps) or built with the system.
+- The device starts official packages without a question: those for interface 4 on the [list of official apps](versioning.md#the-list-of-official-apps) or built with the system.
+- Any other package starts only after its owner turned on [apps from outside SumiOS](owner/apps.md#apps-from-outside-sumios) and allowed this exact build. The switch is off on a new device. It protects from accidents, not from a hostile app that the owner allows.
+- An allowed app is still not an official one. It has to ask before it connects to any server, and the calls [reserved for official apps](reference/README.md) refuse it.
+- The ids `passwords`, `chat`, `vpn`, `mail`, `github`, `nami`, `news`, `docker`, `ftp` and `ssh` start only from official packages, as the system gives those apps the owner's passwords and accounts by the id. Under any other id of an official app you can try your own version of it. It then uses what the official one saved.
