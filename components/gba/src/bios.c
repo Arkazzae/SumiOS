@@ -122,6 +122,8 @@ static void unpack(gba_t *g, unsigned src, unsigned dst, unsigned fn)
 {
     unsigned left = gba_read(g, src, 4) >> 8;
     src += 4;
+    if (!(src & 0x0e000000)) /* The BIOS refuses to read itself. */
+        return;
     if (left > 262144) {
         g->error = GBA_UNSUPPORTED;
         return;

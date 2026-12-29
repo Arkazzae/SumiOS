@@ -44,6 +44,8 @@ static void dma(gba_t *g, unsigned i)
     unsigned ds = sm == 2 ? 0 : sm == 1 ? 0u - w : w, dd = dm == 2 ? 0 : dm == 1 ? 0u - w : w;
     if ((src >> 24) >= 8 && (src >> 24) < 14)
         ds = w;
+    if (i == 3 && serial(g, dst))
+        gba_serial_start(g, count);
     unsigned duration = cost(g, src, w, false) + cost(g, dst, w, false) +
                         (count - 1) * (cost(g, src, w, true) + cost(g, dst, w, true));
     bool previous = g->cpu.data_bus;

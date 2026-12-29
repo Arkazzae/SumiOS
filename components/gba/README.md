@@ -8,18 +8,23 @@ microSD. There is no global mutable state.
 - Keep 32 KiB IWRAM and 96 KiB VRAM in the block. The rest holds processor and
   peripheral state, palettes, OAM and a shared pool of 1 KiB pages.
 - A repeating 32-bit pattern stands in for a uniform page. Unchanged cartridge
-  data is discarded. Other dirty pages of the 256 KiB EWRAM and 32 KiB SRAM
-  move to a temporary file only on eviction. A frame stops after 96 transfers
-  to bound the cost of thrashing. Scratch storage can grow to 288 KiB.
+  data is discarded. Other dirty pages of the 256 KiB EWRAM and of the save
+  move to a temporary file only on eviction. It can grow to 384 KiB. A frame that
+  needs many pages takes longer. The guard of 8192 transfers is no working limit.
+- Save in 32 KiB SRAM, Flash of 64 or 128 KiB or a serial EEPROM of 512 bytes or
+  8 KiB. The header does not name the chip: the caller tells `gba_chip`. The app
+  looks for the version text of Nintendo's save library in the file.
 - Interpret ARM and Thumb code from the cartridge or RAM. LX7 loads aligned
   instructions with L16UI and L32I. During a verified display polling loop
   without timers, the scheduler can advance to the next display event.
 - The display composes modes 0–5, objects, windows and colour effects one row
   at a time. A skipped frame still advances CPU, DMA, timers and IRQs.
-  Bus timing and BIOS services are approximate. There is no audio emulation.
+  Bus timing and BIOS services are approximate. With the prefetch bit of WAITCNT
+  set, straight-line code in the cartridge runs without waits. There is no audio
+  emulation, no cartridge clock and no motion sensor.
 
 Run `make build/host/app_gba && build/host/app_gba`. Tests exercise the minimum
-block, a working set larger than RAM, card access, saves and a scripted flight.
+block, a working set larger than RAM, card access, the save chips and a scripted flight.
 [Sun Run](../../games/sunrun.py) has cumulative frame hashes from the Rust core.
 The app and simulator use the checked-in cartridge. Only rebuilding the game
 needs Clang's ARM assembler.

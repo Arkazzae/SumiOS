@@ -91,18 +91,21 @@ uint8_t *gba_page(gba_t *g, unsigned tag, bool write)
         g->tag[slot] = tag;
         g->changed[slot] = false;
         if (tag < CART_BASE) {
-            g->resident[tag] = slot + 1;
             if (g->back[tag] && !(g->back[tag] & 0x8000)) {
-                if (!transfer(g, tag, p, false))
+                if (!transfer(g, tag, p, false)) {
+                    g->tag[slot] = NO_PAGE;
                     return NULL;
+                }
             } else {
                 uint32_t v = g->fill[tag];
                 for (unsigned j = 0; j < GBA_PAGE; j += 4)
                     wr32(p + j, v);
             }
+            g->resident[tag] = slot + 1;
         } else {
             unsigned offset = (tag - CART_BASE) * GBA_PAGE;
             if (++g->reads + g->writes > GBA_IO_LIMIT) {
+                g->tag[slot] = NO_PAGE;
                 g->error = GBA_BUSY;
                 return NULL;
             }
@@ -112,6 +115,7 @@ uint8_t *gba_page(gba_t *g, unsigned tag, bool write)
             if (bytes < GBA_PAGE)
                 memset(p, 0xff, GBA_PAGE);
             if (!g->rom(g->user, offset, p, bytes)) {
+                g->tag[slot] = NO_PAGE;
                 g->error = GBA_IO;
                 return NULL;
             }
@@ -127,21 +131,45 @@ uint8_t *gba_page(gba_t *g, unsigned tag, bool write)
     }
     return p;
 }
+/* Make a page of one repeated word. It needs no slot unless it has one already. */
+void gba_uniform(gba_t *g, unsigned tag, uint32_t v)
+{
+    g->fill[tag] = v;
+    g->back[tag] |= 0x8000;
+    if (g->resident[tag]) {
+        unsigned i = g->resident[tag] - 1;
+        uint8_t *p = g->pool + i * GBA_PAGE;
+        for (unsigned j = 0; j < GBA_PAGE; j += 4)
+            wr32(p + j, v);
+        g->changed[i] = false;
+    }
+}
 bool gba_save_page(gba_t *g, unsigned i, void *data, bool load)
 {
-    if (i >= GBA_SRAM / GBA_PAGE || !data)
+    if (i >= gba_chip_bytes(g) / GBA_PAGE || !data)
         return false;
-    uint8_t *p = gba_page(g, 256 + i, load);
-    if (g->error)
-        return false;
-    if (load)
-        memcpy(p, data, GBA_PAGE);
-    else if (p)
-        memcpy(data, p, GBA_PAGE);
-    else
-        for (unsigned n = 0; n < GBA_PAGE; n += 4)
-            wr32((uint8_t *)data + n, g->fill[256 + i]);
-    return true;
+    unsigned tag = SAVE_BASE + i, n = 4;
+    if (load) {
+        while (n < GBA_PAGE && rd32((uint8_t *)data + n) == rd32(data))
+            n += 4;
+        if (n == GBA_PAGE)
+            gba_uniform(g, tag, rd32(data));
+        else {
+            uint8_t *p = gba_page(g, tag, true);
+            if (p)
+                memcpy(p, data, GBA_PAGE);
+        }
+    } else if (!g->resident[tag] && g->back[tag] && !(g->back[tag] & 0x8000))
+        return transfer(g, tag, data, false); /* Leave the pool alone. */
+    else {
+        const uint8_t *p = gba_page(g, tag, false);
+        if (p)
+            memcpy(data, p, GBA_PAGE);
+        else
+            for (n = 0; n < GBA_PAGE; n += 4)
+                wr32((uint8_t *)data + n, g->fill[tag]);
+    }
+    return !g->error;
 }
 static unsigned get(const uint8_t *p, unsigned width)
 {
@@ -163,12 +191,10 @@ static unsigned mask(unsigned width)
 static unsigned data_read(gba_t *g, uint32_t a, unsigned w)
 {
     unsigned high = a >> 24;
-    if (high == 14 || high == 15) {
-        uint8_t *p = gba_page(g, 256 + ((a >> 10) & 31), false);
-        return ((p ? p[a & 1023] : (g->fill[256 + ((a >> 10) & 31)] >> ((a & 3) * 8)) & 255) *
-                0x01010101u) &
-               mask(w);
-    }
+    if (high == 14 || high == 15)
+        return (gba_chip_read(g, a) * 0x01010101u) & mask(w);
+    if (serial(g, a))
+        return gba_serial_read(g);
     a &= ~(w - 1);
     switch (high) {
     case 0:
@@ -220,12 +246,11 @@ void gba_write(gba_t *g, uint32_t a, uint32_t v, unsigned w)
     g->penalty += cost(g, a, w, false);
     g->cpu.data_bus = true;
     if (high == 14 || high == 15) {
-        uint8_t *p = gba_page(g, 256 + ((a >> 10) & 31), true);
-        uint8_t byte = v >> ((a & (w - 1)) * 8);
-        if (p && p[a & 1023] != byte) {
-            p[a & 1023] = byte;
-            g->dirty = true;
-        }
+        gba_chip_write(g, a, (v >> ((a & (w - 1)) * 8)) & 255);
+        return;
+    }
+    if (serial(g, a)) {
+        gba_serial_write(g, v);
         return;
     }
     a &= ~(w - 1);
@@ -281,16 +306,7 @@ void gba_fill(gba_t *g, unsigned a, unsigned bytes, uint32_t v)
 {
     while (bytes >= 4 && !g->error) {
         if ((a >> 24) == 2 && !(a & 1023) && bytes >= 1024) {
-            unsigned tag = (a >> 10) & 255;
-            g->fill[tag] = v;
-            g->back[tag] |= 0x8000;
-            if (g->resident[tag]) {
-                unsigned i = g->resident[tag] - 1;
-                uint8_t *p = g->pool + i * 1024;
-                for (unsigned j = 0; j < 1024; j += 4)
-                    wr32(p + j, v);
-                g->changed[i] = false;
-            }
+            gba_uniform(g, (a >> 10) & 255, v);
             a += 1024;
             bytes -= 1024;
         } else {
@@ -316,7 +332,7 @@ gba_result_t gba_init(gba_t *g, size_t bytes, void *user, unsigned size, gba_rom
     g->swap = swap;
     g->user = user;
     g->size = size;
-    for (unsigned i = 256; i < GBA_WRITABLE; i++)
+    for (unsigned i = SAVE_BASE; i < GBA_WRITABLE; i++)
         g->fill[i] = ~0u;
     g->cpu.pc = 0x08000000;
     g->cpu.psr = 31;

@@ -64,6 +64,12 @@ unsigned gba_step(gba_t *);
 void gba_irq(gba_t *);
 void gba_swi(gba_t *, unsigned fn);
 void gba_render(gba_t *, gba_line_t);
+void gba_uniform(gba_t *, unsigned tag, uint32_t value);
+unsigned gba_chip_read(gba_t *, unsigned addr);
+void gba_chip_write(gba_t *, unsigned addr, unsigned byte);
+void gba_serial_start(gba_t *, unsigned count);
+unsigned gba_serial_read(gba_t *);
+void gba_serial_write(gba_t *, unsigned bit);
 void gba_fill(gba_t *, unsigned start, unsigned bytes, uint32_t value);
 static inline uint32_t read_word(gba_t *g, uint32_t a)
 {
@@ -81,7 +87,13 @@ static inline unsigned vaddr(unsigned a)
     a &= 0x1ffff;
     return a >= 0x18000 ? a - 0x8000 : a;
 }
-enum { CART_BASE = 512 };
+enum { SAVE_BASE = 256, CART_BASE = 512, NO_PAGE = 0xffff };
+/* The EEPROM shares the last cartridge region. A ROM over 16 MiB leaves it 256 bytes. */
+static inline bool serial(const gba_t *g, uint32_t a)
+{
+    return (a >> 24) == 13 && g->chip == GBA_EEPROM &&
+           (g->size <= GBA_MAX / 2 || (a & 0xffffff) >= 0xffff00);
+}
 static inline unsigned rom_tag(uint32_t a)
 {
     return CART_BASE + ((a & 0x1ffffff) >> 10);

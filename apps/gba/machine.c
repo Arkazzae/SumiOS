@@ -41,13 +41,75 @@ static const char *report(gba_result_t result)
         return T(STOPPED);
     }
 }
+/* The save chips of the last games, so that only the first start searches the file.
+ * An entry has 30 bits of the game's name and size and two for the chip. */
+enum { KNOWN = 16, CHUNK = 32768, CHUNKS = 8, MARK = 16 };
+static void remember(machine_t *m)
+{
+    uint32_t known[KNOWN] = {0};
+    os_load("chips", known, sizeof known);
+    memmove(known + 1, known, sizeof known - sizeof *known);
+    known[0] = m->id | m->chip;
+    os_save("chips", known, sizeof known);
+}
+static bool recall(machine_t *m)
+{
+    uint32_t known[KNOWN] = {0};
+    os_load("chips", known, sizeof known);
+    for (unsigned i = 0; i < KNOWN; i++)
+        if (known[i] && (known[i] & ~3u) == m->id) {
+            m->chip = known[i] & 3;
+            return true;
+        }
+    return false;
+}
+/* Nintendo's save libraries leave their name and version in the cartridge, at
+ * a multiple of four. One call reads 256 KiB, about 0.2 s, into the free block. */
+static bool search(machine_t *m)
+{
+    static const struct {
+        char name[11];
+        uint8_t chip;
+    } marks[] = {{"EEPROM_V", GBA_EEPROM},    {"SRAM_V", GBA_SRAM},
+                 {"SRAM_F_V", GBA_SRAM},      {"FLASH_V", GBA_FLASH64},
+                 {"FLASH512_V", GBA_FLASH64}, {"FLASH1M_V", GBA_FLASH128}};
+    char *data = (char *)m->gba;
+    if (!m->searched)
+        memset(data, 0, MARK);
+    for (unsigned n = 0; n < CHUNKS && m->searched < m->size; n++) {
+        unsigned bytes = m->size - m->searched;
+        if (bytes > CHUNK)
+            bytes = CHUNK;
+        if (!read_rom(m, m->searched, data + MARK, bytes))
+            return false;
+        m->searched += bytes;
+        for (unsigned at = 0; at + MARK <= MARK + bytes; at += 4) {
+            const char *p = data + at;
+            if (*p != 'E' && *p != 'S' && *p != 'F')
+                continue;
+            for (unsigned i = 0; i < sizeof marks / sizeof *marks; i++) {
+                unsigned length = strlen(marks[i].name);
+                if (!memcmp(p, marks[i].name, length) && p[length] >= '0' && p[length] <= '9') {
+                    m->chip = marks[i].chip;
+                    m->found = true;
+                    return true;
+                }
+            }
+        }
+        /* A name may lie across two chunks. */
+        memcpy(data, data + bytes, MARK);
+    }
+    m->found = m->searched >= m->size;
+    return true;
+}
 const char *gba_open(machine_t *m, const char *name)
 {
     memset(m, 0, sizeof *m);
     size_t bytes;
     m->gba = os_memory(&bytes);
-    unsigned size = sizeof sun_rom;
-    if (strcmp(name, GBA_BUILTIN)) {
+    m->size = sizeof sun_rom;
+    m->found = !strcmp(name, GBA_BUILTIN);
+    if (!m->found) {
         char path[OS_PATH_MAX + 1];
         snprintf(path, sizeof path, "/gba/%s", name);
         os_entry_t e;
@@ -57,57 +119,87 @@ const char *gba_open(machine_t *m, const char *name)
             return T(TOO_LARGE);
         if (strlen(name) + 4 > OS_NAME_MAX)
             return T(BAD_SAVE);
-        size = e.size;
+        m->size = e.size;
         m->rom = os_open(path, OS_READ);
         if (!m->rom)
             return T(READ_FAILED);
+        snprintf(m->save, sizeof m->save, "/gba/%s.sav", name);
+        m->id = 2166136261u ^ m->size;
+        for (const char *c = name; *c; c++)
+            m->id = (m->id ^ (uint8_t)*c) * 16777619u;
+        m->id = (m->id & ~3u) | 4;
     }
-    const char *err = report(gba_init(m->gba, bytes, m, size, read_rom, spill));
+    /* The header has to be right before the whole file is searched. */
+    return report(gba_init(m->gba, bytes, m, m->size, read_rom, spill));
+}
+const char *gba_load(machine_t *m)
+{
+    if (!m->found) {
+        bool known = !m->searched && recall(m);
+        if (!known && !search(m))
+            return T(READ_FAILED);
+        if (!known && m->found)
+            remember(m);
+        m->found |= known;
+        return NULL;
+    }
+    size_t bytes;
+    os_memory(&bytes);
+    const char *err = report(gba_init(m->gba, bytes, m, m->size, read_rom, spill));
     if (err)
         return err;
+    gba_chip(m->gba, m->chip);
     for (unsigned x = 0; x < LCD_W; x++) {
         unsigned pos = (x * 32 + 16) * 240 / LCD_W - 16;
         m->index[x] = pos >> 5;
         m->weight[x] = pos & 31;
     }
+    m->ready = true;
+    os_entry_t e;
     if (!m->rom)
         return NULL;
-    snprintf(m->save, sizeof m->save, "/gba/%s.sav", name);
-    os_entry_t e;
     if (!os_look(m->save, &e))
         return os_error() == OS_NOT_FOUND ? NULL : T(READ_FAILED);
-    if (e.folder || e.size != GBA_SRAM)
+    /* A small EEPROM has 512 bytes. Version 0.1.0 wrote 32 KiB for every game. */
+    unsigned size = gba_chip_bytes(m->gba);
+    bool part = m->chip == GBA_EEPROM ? e.size == 512 : e.size == 32768;
+    if (e.folder || (e.size != size && !part))
         return T(BAD_SAVE);
     os_file_t *file = os_open(m->save, OS_READ);
     if (!file)
         return T(BAD_SAVE);
     bool ok = true;
     uint8_t page[GBA_PAGE];
-    for (unsigned i = 0; ok && i < GBA_SRAM / GBA_PAGE; i++)
-        ok =
-            os_read(file, page, sizeof page) == sizeof page && gba_save_page(m->gba, i, page, true);
+    for (unsigned at = 0; ok && at < e.size; at += GBA_PAGE) {
+        size_t n = e.size - at < GBA_PAGE ? e.size - at : GBA_PAGE;
+        memset(page, 0xff, sizeof page);
+        m->gba->reads = m->gba->writes = 0;
+        ok = os_read(file, page, n) == n && gba_save_page(m->gba, at / GBA_PAGE, page, true);
+    }
     return os_close(file) && ok ? NULL : T(BAD_SAVE);
 }
 bool gba_save(machine_t *m)
 {
-    if (!m->rom || !*m->save || !m->gba->dirty)
+    if (!m->rom || !m->ready || !m->gba->dirty)
         return true;
     if (!os_seek(m->rom, 0))
         return false;
-    /* Resolve any card-backed pages before opening the replacement file.
-     * With at least 48 slots, the 32 just-touched SRAM pages stay resident. */
     gba_t *g = m->gba;
-    g->reads = g->writes = 0;
+    /* A game that stopped on an error still has its save. */
+    g->error = GBA_OK;
+    /* Every page has to be readable before the replacement file is opened. */
     uint8_t page[GBA_PAGE];
-    for (unsigned i = 0; i < GBA_SRAM / GBA_PAGE; i++)
-        if (!gba_save_page(g, i, page, false))
-            return false;
-    os_file_t *file = os_open(m->save, OS_WRITE);
-    if (!file)
-        return false;
+    os_file_t *file = NULL;
+    unsigned pages = gba_chip_bytes(g) / GBA_PAGE;
     bool ok = true;
-    for (unsigned i = 0; ok && i < GBA_SRAM / GBA_PAGE; i++)
-        ok = gba_save_page(g, i, page, false) && os_write(file, page, sizeof page);
+    for (unsigned pass = 0; pass < 2; pass++) {
+        g->reads = g->writes = 0;
+        for (unsigned i = 0; ok && i < pages; i++)
+            ok = gba_save_page(g, i, page, false) &&
+                 (!pass || os_write(file, page, sizeof page));
+        if (!pass && (!ok || !(file = os_open(m->save, OS_WRITE))))
+            return false;
+    }
     if (!os_close(file) || !ok)
         return false;
     g->dirty = false;

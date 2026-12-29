@@ -68,7 +68,7 @@ NES obsługuje też gry NES 2.0 i kartridże MMC3 (mapper 4). Przy grach powyże
 
 Game Boy rozpoznaje tryb Color po nagłówku gry. Jeśli dwie gry mają tę samą nazwę, sprawdź [jak rozdzielić ich zapisy](../../apps/gameboy/README.md#saving).
 
-GBA to prototyp bez dźwięku. Klawisze `X` i `Z` to A i B, `Q` i `W` to L i R, `Enter` to Start, a `Tab` to Select. Zapisy SRAM 32 KiB trafiają do plików `.gba.sav`. Gry często odczytujące dane z karty mogą zwalniać lub zatrzymać się.
+GBA to prototyp bez dźwięku. Klawisze `X` i `Z` to A i B, `Q` i `W` to L i R, `Enter` to Start, a `Tab` to Select. Zapisy trafiają do plików `.gba.sav`. Pierwsze uruchomienie dużej gry trwa kilka sekund dłużej. Gry często odczytujące dane z karty zwalniają.
 
 SNES to prototyp do kartridży LoROM i HiROM bez dodatkowych układów. Działa bez dźwięku. Gry czekające na odpowiedź procesora dźwięku mogą się zatrzymać.
 

@@ -68,7 +68,7 @@ NES also reads NES 2.0 files and supports MMC3 cartridges (mapper 4). Games larg
 
 Game Boy selects Color mode from the cartridge header. If two games have the same name, see [how to keep their saves separate](../../apps/gameboy/README.md#saving).
 
-GBA is an early prototype without audio. Use `X` and `Z` for A and B, `Q` and `W` for L and R, `Enter` for Start and `Tab` for Select. It saves 32 KiB SRAM to `.gba.sav`. Games that access the card frequently may slow down or stop.
+GBA is an early prototype without audio. Use `X` and `Z` for A and B, `Q` and `W` for L and R, `Enter` for Start and `Tab` for Select. It keeps saves in `.gba.sav`. The first start of a large game takes a few seconds longer. Games that access the card frequently slow down.
 
 SNES is an early prototype for LoROM and HiROM cartridges without extra chips. It runs silently. Games that wait for the sound processor may stall.
 

@@ -19,7 +19,7 @@ typedef struct {
     int count, selected, screen, option;
     char name[OS_NAME_MAX + 1];
     const char *error;
-    bool clipped, started, border, all_frames;
+    bool clipped, started, opened, border, all_frames;
     uint16_t held, tapped;
     int64_t next;
 } app_t;
@@ -205,7 +205,7 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         } else if (press && c == OS_KEY_ENTER) {
             strcpy(a->name, a->games[a->selected].name);
             a->screen = LOADING;
-            a->started = false;
+            a->started = a->opened = false;
         }
         break;
     case PAUSED:
@@ -372,12 +372,15 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                 a->screen = SAVE_FAILED;
             return now;
         }
-        a->error = gba_open(m, a->name);
+        a->error = a->opened ? gba_load(m) : gba_open(m, a->name);
+        a->opened = true;
         if (a->error) {
             gba_close(m);
             a->screen = ERROR_SCREEN;
             return now;
         }
+        if (!m->ready)
+            return now;
         os_save("last", a->name, strlen(a->name) + 1);
         play(a, now);
     }
@@ -392,8 +395,14 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             bool skip = !i && !a->all_frames && now >= a->next + period;
             a->error = gba_play(m, skip ? NULL : s, a->held | a->tapped);
             if (a->error) {
-                gba_close(m);
-                a->screen = ERROR_SCREEN;
+                /* Keep what the game has saved so far. */
+                if (gba_save(m)) {
+                    gba_close(m);
+                    a->screen = ERROR_SCREEN;
+                } else {
+                    a->screen = SAVE_FAILED;
+                    a->option = 0;
+                }
                 return now;
             }
             a->tapped = 0;

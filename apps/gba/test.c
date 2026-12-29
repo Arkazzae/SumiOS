@@ -16,9 +16,12 @@ static bool read_rom(void *user, unsigned off, void *data, unsigned bytes)
     memcpy(data, sun_rom + off, bytes);
     return true;
 }
+static bool broken;
 static bool spill(void *user, unsigned offset, void *data, bool write)
 {
     (void)user;
+    if (broken && !write)
+        return false;
     CHECK(offset + GBA_PAGE <= sizeof pages);
     if (write)
         memcpy(pages + offset, data, GBA_PAGE);
@@ -52,6 +55,11 @@ static void demo(void)
     CHECK_EQ(g->oam[0], 36);
     CHECK_EQ(g->swapped, 0);
 }
+static void begin(gba_chip_t chip)
+{
+    CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
+    gba_chip(g, chip);
+}
 static void paging(void)
 {
     CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
@@ -79,9 +87,180 @@ static void paging(void)
         gba_write(g, 0x02000004 + i * 1024, i + 1, 4);
     CHECK_EQ(g->error, GBA_MEMORY);
     CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
+    /* A busy frame only takes longer. The guard is far behind the busiest game. */
+    for (unsigned i = 0; i < 1024; i++)
+        gba_write(g, 0x02000004 + (i & 255) * 1024, i + 1, 4);
+    CHECK_EQ(g->error, GBA_OK);
+    CHECK(g->reads + g->writes > 1000);
+    g->reads = GBA_IO_LIMIT;
     for (unsigned i = 0; i < 256; i++)
         gba_write(g, 0x02000004 + i * 1024, i + 1, 4);
     CHECK_EQ(g->error, GBA_BUSY);
+    /* A page that could not be read must not pass for one that was. */
+    begin(GBA_SRAM);
+    for (unsigned i = 0; i < 256; i++)
+        gba_write(g, 0x02000004 + i * 1024, i + 1, 4);
+    broken = true;
+    CHECK(!g->resident[0]);
+    CHECK_EQ(gba_read(g, 0x02000004, 4), 0);
+    CHECK_EQ(g->error, GBA_IO);
+    broken = false;
+    g->error = GBA_OK;
+    CHECK_EQ(gba_read(g, 0x02000004, 4), 1);
+}
+static void unlock(unsigned command)
+{
+    gba_write(g, 0x0e005555, 0xaa, 1);
+    gba_write(g, 0x0e002aaa, 0x55, 1);
+    gba_write(g, 0x0e005555, command, 1);
+}
+static void program(unsigned a, unsigned v)
+{
+    unlock(0xa0);
+    gba_write(g, 0x0e000000 + a, v, 1);
+}
+static void flash(void)
+{
+    begin(GBA_FLASH64);
+    CHECK_EQ(gba_chip_bytes(g), 65536);
+    unlock(0x90);
+    CHECK_EQ(gba_read(g, 0x0e000000, 1), 0xbf);
+    CHECK_EQ(gba_read(g, 0x0e000001, 1), 0xd4);
+    unlock(0xf0);
+    CHECK_EQ(gba_read(g, 0x0e000000, 1), 0xff);
+    CHECK(!g->dirty);
+    /* A plain write is no command. Programming clears bits, only erasing sets them. */
+    gba_write(g, 0x0e008000, 0, 1);
+    CHECK_EQ(gba_read(g, 0x0e008000, 1), 0xff);
+    program(0x8000, 0x3c);
+    CHECK(g->dirty);
+    program(0x8000, 0xf0);
+    CHECK_EQ(gba_read(g, 0x0e008000, 1), 0x30);
+    program(0x8fff, 1);
+    program(0x9000, 2);
+    unlock(0x80);
+    gba_write(g, 0x0e005555, 0xaa, 1);
+    gba_write(g, 0x0e002aaa, 0x55, 1);
+    gba_write(g, 0x0e008000, 0x30, 1);
+    CHECK_EQ(gba_read(g, 0x0e008000, 1), 0xff);
+    CHECK_EQ(gba_read(g, 0x0e008fff, 1), 0xff);
+    CHECK_EQ(gba_read(g, 0x0e009000, 1), 2);
+    unlock(0xb0); /* It has one bank. */
+    gba_write(g, 0x0e000000, 1, 1);
+    CHECK_EQ(gba_read(g, 0x0e009000, 1), 2);
+
+    begin(GBA_FLASH128);
+    CHECK_EQ(gba_chip_bytes(g), 131072);
+    unlock(0x90);
+    CHECK_EQ(gba_read(g, 0x0e000000, 1), 0x62);
+    CHECK_EQ(gba_read(g, 0x0e000001, 1), 0x13);
+    unlock(0xf0);
+    program(7, 11);
+    unlock(0xb0);
+    gba_write(g, 0x0e000000, 1, 1);
+    CHECK_EQ(gba_read(g, 0x0e000007, 1), 0xff);
+    program(7, 12);
+    uint8_t page[GBA_PAGE];
+    CHECK(gba_save_page(g, 0, page, false) && page[7] == 11 && page[8] == 255);
+    CHECK(gba_save_page(g, 64, page, false) && page[7] == 12);
+    CHECK(!gba_save_page(g, 128, page, false));
+    /* A page of the save that lies on the card is read past the pool. */
+    for (unsigned i = 0; i < g->slots + 8; i++)
+        gba_write(g, 0x02000008 + i * 1024, i + 1, 4);
+    unsigned used = g->tag[0];
+    CHECK(!g->resident[256] && !g->resident[320]);
+    CHECK(gba_save_page(g, 0, page, false) && page[7] == 11);
+    CHECK(gba_save_page(g, 64, page, false) && page[7] == 12);
+    CHECK(!g->resident[256] && !g->resident[320] && g->tag[0] == used);
+    unlock(0x80);
+    gba_write(g, 0x0e005555, 0xaa, 1);
+    gba_write(g, 0x0e002aaa, 0x55, 1);
+    gba_write(g, 0x0e005555, 0x10, 1);
+    CHECK(gba_save_page(g, 0, page, false) && page[7] == 255);
+    CHECK(gba_save_page(g, 64, page, false) && page[7] == 255);
+    CHECK_EQ(g->error, GBA_OK);
+}
+/* Send or fetch a run of bits as the library does, with DMA 3. */
+static void bits(unsigned count, bool in)
+{
+    uint32_t work = 0x03000100, port = 0x0d000000;
+    gba_write(g, 0x040000d4, in ? port : work, 4);
+    gba_write(g, 0x040000d8, in ? work : port, 4);
+    gba_write(g, 0x040000dc, 0x80000000u | count, 4);
+    g->cpu.pc = 0x03000000;
+    wr32(g->iwram, 0xeafffffe);
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+}
+static unsigned queue(unsigned at, unsigned v, unsigned count)
+{
+    while (count--)
+        wr16(g->iwram + 0x100 + 2 * at++, (v >> count) & 1);
+    return at;
+}
+static void eeprom(unsigned width)
+{
+    begin(GBA_EEPROM);
+    CHECK_EQ(gba_chip_bytes(g), 8192);
+    unsigned at = queue(queue(0, 2, 2), 37, width);
+    queue(queue(queue(at, 0x81234567, 32), 0x89abcdef, 32), 0, 1);
+    bits(2 + width + 64 + 1, false);
+    CHECK_EQ(gba_read(g, 0x0d000000, 2), 1);
+    CHECK_EQ(g->width, width);
+    CHECK(g->dirty);
+    uint8_t page[GBA_PAGE];
+    CHECK(gba_save_page(g, 0, page, false));
+    static const uint8_t want[] = {0x81, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0xff};
+    CHECK(!memcmp(page + 37 * 8, want, sizeof want) && page[37 * 8 - 1] == 0xff);
+    CHECK(!gba_save_page(g, 8, page, false));
+    queue(queue(queue(0, 3, 2), 37, width), 0, 1);
+    bits(2 + width + 1, false);
+    bits(68, true);
+    for (unsigned i = 0; i < 68; i++)
+        CHECK_EQ(rd16(g->iwram + 0x100 + 2 * i),
+                 i < 4 ? 0u : (want[(i - 4) / 8] >> (7 - (i - 4) % 8)) & 1u);
+    CHECK_EQ(gba_read(g, 0x0d000000, 2), 1);
+}
+/* ADDS r0, #1 and a branch back to it, in the cartridge. */
+static uint8_t loop_rom[1024];
+static bool read_loop(void *user, unsigned off, void *data, unsigned bytes)
+{
+    (void)user;
+    CHECK(off + bytes <= sizeof loop_rom);
+    memcpy(data, loop_rom + off, bytes);
+    return true;
+}
+static unsigned loops(unsigned waits)
+{
+    loop_rom[0xb2] = 0x96;
+    for (unsigned i = 0; i < 200; i += 2)
+        wr16(loop_rom + 0x100 + i, 0x3001);
+    wr16(loop_rom + 0x100 + 200, 0xe79a);
+    CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof loop_rom, read_loop, NULL), GBA_OK);
+    gba_write(g, 0x04000204, waits, 2);
+    g->cpu.pc = 0x08000100;
+    g->cpu.psr |= THUMB;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    return g->cpu.r[0];
+}
+static void prefetch(void)
+{
+    /* 160 lines of 1232 clocks: three a fetch, two with short waits, one with
+     * the prefetch buffer. The branch adds a first and a second fetch. */
+    unsigned slow = loops(0), quick = loops(0x10), ahead = loops(0x4010);
+    CHECK(slow / 100 == 160 * 1232 / (101 * 3 + 5 + 3));
+    CHECK(quick / 100 == 160 * 1232 / (101 * 2 + 5 + 2));
+    CHECK(ahead / 100 == 160 * 1232 / (101 * 1 + 5 + 2));
+}
+static void bios(void)
+{
+    /* LZ77 from the BIOS does nothing. It read a length from there before. */
+    begin(GBA_SRAM);
+    g->latch = ~0u;
+    g->cpu.r[0] = 0;
+    g->cpu.r[1] = 0x02000000;
+    gba_swi(g, 0x11);
+    CHECK_EQ(g->error, GBA_OK);
+    CHECK_EQ(gba_read(g, 0x02000000, 4), 0);
 }
 static void pipeline(void)
 {
@@ -123,6 +302,90 @@ static void leave(void)
     press(OS_KEY_ESC);
     press(OS_KEY_UP);
     start();
+}
+static const char *opened(machine_t *m, const char *name)
+{
+    const char *error = gba_open(m, name);
+    for (int i = 0; !error && !m->ready && i < 200; i++)
+        error = gba_load(m);
+    return error;
+}
+/* A cartridge that programs one byte of its save chip, then stops on an
+ * instruction that nothing knows. The mark lies across two of the app's reads. */
+static uint8_t big[600 * 1024];
+static void cartridge_with(const char *mark, unsigned at)
+{
+    static const uint32_t code[] = {
+        0xe59f0028, /* ldr r0, =0x0e005555 */
+        0xe59f1028, /* ldr r1, =0x0e002aaa */
+        0xe3a020aa, 0xe5c02000, 0xe3a02055, 0xe5c12000, 0xe3a020a0, 0xe5c02000,
+        0xe59f0010, /* ldr r0, =0x0e009234 */
+        0xe3a02042, 0xe5c02000,
+        0xee000000, /* a coprocessor */
+        0x0e005555, 0x0e002aaa, 0x0e009234};
+    memset(big, 0, sizeof big);
+    big[0xb2] = 0x96;
+    wr32(big, 0xea00002e);
+    for (unsigned i = 0; i < sizeof code / sizeof *code; i++)
+        wr32(big + 192 + 4 * i, code[i]);
+    strcpy((char *)big + at, mark);
+    stage_bytes("/gba/Chip.gba", big, sizeof big);
+}
+static void chips(void)
+{
+    static const struct {
+        const char *mark;
+        unsigned at, bytes;
+        gba_chip_t chip;
+    } want[] = {{"FLASH_V126", 0x8000 - 8, 65536, GBA_FLASH64},
+                {"FLASH512_V131", 0x48000 - 4, 65536, GBA_FLASH64},
+                {"FLASH1M_V103", sizeof big - 16, 131072, GBA_FLASH128},
+                {"EEPROM_V122", 0x3fffc, 8192, GBA_EEPROM},
+                {"SRAM_V113", 0x40000, 32768, GBA_SRAM},
+                {"SRAM_F_V102", 0x300, 32768, GBA_SRAM},
+                {"FLASH_VAR", 0x300, 32768, GBA_SRAM}};
+    stage_card_in(true);
+    stage_open(&app_gba);
+    machine_t m;
+    size_t n;
+    for (unsigned i = 0; i < sizeof want / sizeof *want; i++) {
+        os_forget("chips");
+        cartridge_with(want[i].mark, want[i].at);
+        CHECK(!opened(&m, "Chip.gba"));
+        CHECK_EQ(m.chip, want[i].chip);
+        CHECK_EQ(gba_chip_bytes(m.gba), want[i].bytes);
+        gba_close(&m);
+        /* The second time nothing is searched. */
+        CHECK(!opened(&m, "Chip.gba") && !m.searched);
+        CHECK_EQ(m.chip, want[i].chip);
+        gba_close(&m);
+    }
+    stage_close();
+    /* A game that stops keeps its save, here the first one it made. */
+    cartridge_with("FLASH_V126", 0x7fff8);
+    os_forget("chips");
+    os_save("last", "Chip.gba", sizeof "Chip.gba");
+    stage_open(&app_gba);
+    stage_wait(100);
+    start();
+    CHECK(stage_picture("stopped"));
+    const uint8_t *save = stage_file_bytes("/gba/Chip.gba.sav", &n);
+    CHECK(save && n == 65536 && save[0x9234] == 0x42 && save[0x9235] == 255);
+    /* It loads again. Files of another size are refused, but for 32 KiB of 0.1.0. */
+    CHECK(!opened(&m, "Chip.gba"));
+    CHECK_EQ(gba_read(m.gba, 0x0e009234, 1), 0x42);
+    gba_close(&m);
+    static uint8_t file[131072];
+    file[5] = 77;
+    stage_bytes("/gba/Chip.gba.sav", file, 32768);
+    CHECK(!opened(&m, "Chip.gba"));
+    CHECK_EQ(gba_read(m.gba, 0x0e000005, 1), 77);
+    CHECK_EQ(gba_read(m.gba, 0x0e008000, 1), 255);
+    gba_close(&m);
+    stage_bytes("/gba/Chip.gba.sav", file, sizeof file);
+    CHECK(opened(&m, "Chip.gba"));
+    gba_close(&m);
+    stage_close();
 }
 static void library(void)
 {
@@ -173,7 +436,7 @@ static void library(void)
     stage_language("en");
     stage_open(&app_gba);
     machine_t m;
-    CHECK(!gba_open(&m, "Flight.gba"));
+    CHECK(!opened(&m, "Flight.gba"));
     CHECK(!gba_play(&m, NULL, 0));
     for (unsigned i = 0; i < m.gba->slots + 2; i++)
         gba_write(m.gba, 0x02000004 + i * 1024, i + 1, 4);
@@ -198,7 +461,7 @@ static void library(void)
 
     gba_close(&m);
     stage_card_in(true);
-    CHECK(!gba_open(&m, "Flight.gba"));
+    CHECK(!opened(&m, "Flight.gba"));
     stage_card_in(false);
     CHECK_EQ(gba_read(m.gba, 0x08001400, 4), 0);
     CHECK_EQ(m.gba->error, GBA_IO);
@@ -210,7 +473,13 @@ int main(void)
 {
     demo();
     paging();
+    flash();
+    eeprom(6);
+    eeprom(14);
+    prefetch();
+    bios();
     pipeline();
     library();
+    chips();
     TEST_END();
 }
