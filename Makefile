@@ -37,7 +37,7 @@ $(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include
 $(BUILD)/app_passwords: tools/vault/openssl.c
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-PYTESTS := $(addprefix $(BUILD)/test_,app_rom app_names publish media xtensa_elf flash_layout ram_plan s3_flash apps_list shot portal_pack network opens app_memory release)
+PYTESTS := $(addprefix $(BUILD)/test_,app_rom app_names publish media xtensa_elf flash_layout ram_plan s3_flash apps_list shot portal_pack network opens openers app_memory release)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_pictures_compare
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
