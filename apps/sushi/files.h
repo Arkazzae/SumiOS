@@ -369,8 +369,12 @@ static void look_inbox(app_t *a)
     if (e.size > DATA_MAX)
         open_large(a, INBOX, e.size, e.changed);
     else if (load(a, INBOX, e.size, AT_START)) {
-        os_remove(INBOX);
         taken(a, T(COMPUTER));
+        a->made = true; /* This is the only copy, so it is kept without a step too. */
+        if (keep_on_card(a)) {
+            a->changed = false;
+            os_remove(INBOX);
+        }
     }
 }
 

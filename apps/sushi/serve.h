@@ -18,7 +18,8 @@ enum {
 static int code_version(const uint8_t *p, int n, int *level)
 {
     int found[2] = {0, 0};
-    if (!op_text(p, (size_t)n))
+    /* Digits take the least room, more than three bits each. */
+    if (n * 3 > (int)qr_room(VERSION_MAX, QR_L) || !op_text(p, (size_t)n))
         return 0;
     for (int l = QR_L; l <= QR_M; l++)
         for (int v = 1; v <= VERSION_MAX && !found[l]; v++)
