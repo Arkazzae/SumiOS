@@ -87,6 +87,7 @@ void show_start(show_t *v, os_file_t *file, uint32_t size, int64_t now)
     v->file = file;
     v->since = now;
     v->work = WORK_FIRST;
+    v->clean = GFX_H;
     picture_source_t source = {read_file, v, size};
     v->result = picture_open(v->memory, sizeof v->memory, &source);
     if (v->result != PICTURE_MORE)
@@ -143,7 +144,8 @@ static int was(int at, int to, int32_t from, int32_t size, int old_to, int32_t o
 }
 
 /* Shows the new view at once from what the last one left on the screen, coarse or with black
- * edges, until the picture comes. Rows are taken in an order that never reads one already made. */
+ * edges, until the picture comes. What lies over the last one stays behind. Rows are taken in an
+ * order that never reads one already made. */
 static void carry_over(show_t *v, gfx_surface_t *s)
 {
     const picture_view_t *a = &v->drawn, *b = &v->view;
@@ -157,6 +159,10 @@ static void carry_over(show_t *v, gfx_surface_t *s)
         rows[y] = (int16_t)(y < b->y || y >= b->y + b->h
                                 ? -1
                                 : was(y, b->y, b->top, b->height, a->y, a->top, a->height, a->h));
+    for (int y = 0; y < GFX_H; y++)
+        if (rows[y] >= v->clean)
+            rows[y] = -1;
+    v->clean = GFX_H;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < GFX_H; i++) {
             int y = pass ? GFX_H - 1 - i : i;
