@@ -79,4 +79,7 @@ bool s3_app_playing(void); /* Or an emulator. */
  * type (usb/hid.c) and has random numbers fit for keys (vault.c). */
 #define S3_SUSHI "sushi"
 bool s3_app_sushi(void);
+/* The official Torch asks for a temporary backlight. -1 for no request. */
+#define S3_TORCH "torch"
+int s3_app_torch(void);
 #endif
