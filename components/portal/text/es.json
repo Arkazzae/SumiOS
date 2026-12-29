@@ -43,12 +43,7 @@
   "shopReset": "Mostrar todas",
   "shopSearch": "Buscar aplicaciones",
   "shopSort": "Ordenar por",
-  "shopSorts": [
-    "Nombre A–Z",
-    "Nombre Z–A",
-    "Menor tamaño",
-    "Mayor tamaño"
-  ],
+  "shopSorts": ["Nombre A–Z", "Nombre Z–A", "Menor tamaño", "Mayor tamaño"],
   "shopEmpty": "Sin resultados",
   "shopNone": "Ninguna de tus apps está en este catálogo.",
   "shopPrev": "Página anterior",
@@ -102,39 +97,16 @@
   "shopUSBStopped": "Se detuvo el envío del paquete.",
   "settings": "Ajustes",
   "prefsNone": "No se encontró ningún ajuste.",
-  "prefsTabs": [
-    "Pantalla y sonido",
-    "Hora e idioma",
-    "Conexiones"
-  ],
+  "prefsTabs": ["Pantalla y sonido", "Hora e idioma", "Conexiones"],
   "prefsLight": "Brillo",
   "prefsVolume": "Volumen",
   "prefsOff": "Apagar pantalla",
-  "prefsTimes": [
-    "30 s",
-    "1 min",
-    "2 min",
-    "5 min"
-  ],
+  "prefsTimes": ["30 s", "1 min", "2 min", "5 min"],
   "prefsNever": "Nunca",
   "prefsFace": "Estilo del reloj",
   "prefsIcons": "Iconos",
-  "prefsStyles": [
-    "Clásicos",
-    "Color (oscuro)",
-    "Color (claro)"
-  ],
-  "prefsFaces": [
-    "Clásico",
-    "Grande",
-    "Día",
-    "Semana",
-    "Ciudades",
-    "Analógico",
-    "Palabras",
-    "Tiempo",
-    "Agenda"
-  ],
+  "prefsStyles": ["Clásicos", "Color (oscuro)", "Color (claro)"],
+  "prefsFaces": ["Clásico", "Grande", "Día", "Semana", "Ciudades", "Analógico", "Palabras", "Tiempo", "Agenda"],
   "prefsLimit": "Para usar «Siempre activa», elige cuándo se apaga la pantalla.",
   "prefsCity": "Zona horaria",
   "prefsAuto": "Hora de la red",
@@ -312,10 +284,7 @@
   "fileFree": "Espacio libre · {free}",
   "fileUsed": "Espacio usado",
   "fileNoSize": "Capacidad desconocida",
-  "fileCount": {
-    "one": "{n} elemento",
-    "other": "{n} elementos"
-  },
+  "fileCount": {"one": "{n} elemento", "other": "{n} elementos"},
   "fileSort": "Ordenar archivos",
   "fileGrid": "Vista de iconos",
   "fileList": "Vista de lista",
@@ -337,13 +306,7 @@
   "upload": "Subir archivos",
   "colName": "Nombre",
   "colSize": "Tamaño",
-  "sizeUnits": [
-    "B",
-    "KB",
-    "MB",
-    "GB",
-    "TB"
-  ],
+  "sizeUnits": ["B", "KB", "MB", "GB", "TB"],
   "colTime": "Modificado",
   "colActions": "Acciones",
   "download": "Descargar {name}",
@@ -379,19 +342,12 @@
   "e_offline": "El Cardputer no responde.",
   "e_other": "Algo ha fallado ({word}).",
   "badName": "El nombre no puede estar vacío ni contener \\ / : * ? \" < > |",
-  "notesCount": {
-    "one": "{n} nota",
-    "other": "{n} notas"
-  },
+  "notesCount": {"one": "{n} nota", "other": "{n} notas"},
   "newNote": "Nueva",
   "noteSearch": "Buscar en las notas",
   "noteSide": "Lista de notas",
   "noteSort": "Ordenar notas",
-  "noteSorts": [
-    "Más recientes",
-    "Más antiguas",
-    "Título A–Z"
-  ],
+  "noteSorts": ["Más recientes", "Más antiguas", "Título A–Z"],
   "noteEmpty": "No se encontró ninguna nota.",
   "noteSearching": "Buscando en el texto…",
   "noteSkipped": "Algunos archivos superan los 32 KB o no se pudieron leer. En ellos solo se busca por el título.",
@@ -405,14 +361,8 @@
   "noteAddTask": "Añadir tarea",
   "noteTask": "Tarea {n}",
   "noteProgress": "{done} de {total} completadas",
-  "noteWords": {
-    "one": "{n} palabra",
-    "other": "{n} palabras"
-  },
-  "noteChars": {
-    "one": "{n} carácter",
-    "other": "{n} caracteres"
-  },
+  "noteWords": {"one": "{n} palabra", "other": "{n} palabras"},
+  "noteChars": {"one": "{n} carácter", "other": "{n} caracteres"},
   "noteSize": "El Cardputer abre los archivos de más de 32 KB solo para lectura.",
   "noteMore": "Más opciones de la nota",
   "noteDownload": "Descargar TXT",
@@ -472,24 +422,7 @@
   "refused": "Dibujar no puede abrir este archivo.",
   "drawingTaken": "Ya hay un dibujo con ese nombre. Elige otro.",
   "drawingChanged": "Este dibujo ha cambiado en el Cardputer ({time}).",
-  "colours": [
-    "negro",
-    "blanco",
-    "rojo",
-    "naranja",
-    "amarillo",
-    "verde",
-    "azul",
-    "morado",
-    "rosa",
-    "marrón",
-    "celeste",
-    "verde oscuro",
-    "azul marino",
-    "melocotón",
-    "gris",
-    "grafito"
-  ],
+  "colours": ["negro", "blanco", "rojo", "naranja", "amarillo", "verde", "azul", "morado", "rosa", "marrón", "celeste", "verde oscuro", "azul marino", "melocotón", "gris", "grafito"],
   "devOn": "Activado en el dispositivo",
   "devOnText": "El Wi-Fi y el modo siguen activos tras reiniciar, hasta que los desactives en Ajustes.",
   "devOff": "Desactivado",
@@ -560,10 +493,7 @@
   "moveReceive": "¿Descargar este archivo a {folder} en la tarjeta?",
   "moveGet": "Descargar",
   "movePut": "Subir",
-  "moveSend": {
-    "one": "¿Subir {n} archivo de la tarjeta?",
-    "other": "¿Subir {n} archivos de la tarjeta?"
-  },
+  "moveSend": {"one": "¿Subir {n} archivo de la tarjeta?", "other": "¿Subir {n} archivos de la tarjeta?"},
   "moveWaiting": "En espera",
   "moveSending": "Subiendo…",
   "moveSent": "Subido",
@@ -572,18 +502,9 @@
   "accNone": "Ninguna app instalada necesita una cuenta.",
   "accNew": "No permitido",
   "accMoved": "La app o su servidor han cambiado. Abre de nuevo el formulario y vuelve a escribir la contraseña.",
-  "accAnd": [
-    " y un servidor que indiques",
-    "un servidor que indiques"
-  ],
-  "accAndTo": [
-    " y a un servidor que indiques",
-    "un servidor que indiques"
-  ],
-  "accAndOnly": [
-    " y el servidor que indiques",
-    "el servidor que indiques"
-  ],
+  "accAnd": [" y un servidor que indiques", "un servidor que indiques"],
+  "accAndTo": [" y a un servidor que indiques", "un servidor que indiques"],
+  "accAndOnly": [" y el servidor que indiques", "el servidor que indiques"],
   "accMoreHosts": "Servidores nuevos: {list}.",
   "accLessHosts": "Ya no se usan: {list}.",
   "accMoreFields": "Campos nuevos: {list}.",
@@ -617,14 +538,8 @@
   "netsKeyBad": "La contraseña de una red tiene entre 8 y 63 caracteres.",
   "netsFull": "No caben más redes. Olvida una de las guardadas.",
   "accNo": "Sin cuenta",
-  "accProfiles": {
-    "one": "{n} perfil",
-    "other": "{n} perfiles"
-  },
-  "accFeeds": {
-    "one": "{n} fuente",
-    "other": "{n} fuentes"
-  },
+  "accProfiles": {"one": "{n} perfil", "other": "{n} perfiles"},
+  "accFeeds": {"one": "{n} fuente", "other": "{n} fuentes"},
   "accBack": "Volver a las cuentas",
   "accSaved": "Ya guardado, escribe otro para cambiarlo",
   "accRemoveAsk": "¿Eliminar el perfil {name} de la tarjeta?",
@@ -639,11 +554,7 @@
   "netField_news_url": "Dirección de la fuente",
   "netField_nami_url": "Dirección del servidor",
   "pem": "Claves del servidor Docker",
-  "pemKinds": [
-    "Certificado de la CA",
-    "Certificado del cliente",
-    "Clave del cliente"
-  ],
+  "pemKinds": ["Certificado de la CA", "Certificado del cliente", "Clave del cliente"],
   "pemSaved": "Guardado",
   "pemNone": "Sin archivo",
   "pemPicked": "{name}, se guardará con el perfil",
@@ -702,10 +613,7 @@
   "musicNew": "Nuevo álbum",
   "musicName": "¿Cómo se llama el álbum?",
   "musicForm": "Artista - Título",
-  "musicCount": {
-    "one": "{n} canción",
-    "other": "{n} canciones"
-  },
+  "musicCount": {"one": "{n} canción", "other": "{n} canciones"},
   "musicTotal": "Álbumes: {n}",
   "musicOver": "En el Cardputer, Música muestra {n} de {all}.",
   "musicSkipped": "No aparece en el Cardputer",
@@ -722,10 +630,7 @@
   "musicCreate": "Crear",
   "recorder": "Grabadora",
   "recorderOne": "Grabación {n}",
-  "recorderCount": {
-    "one": "{n} grabación",
-    "other": "{n} grabaciones"
-  },
+  "recorderCount": {"one": "{n} grabación", "other": "{n} grabaciones"},
   "recorderUndated": "Sin fecha",
   "recorderOver": "En el Cardputer, Grabadora solo muestra las {n} más recientes. Estas son anteriores.",
   "recorderNone": "Aún no hay grabaciones. Haz la primera con Grabadora en el Cardputer.",
@@ -744,32 +649,17 @@
   "calStart": "Empieza",
   "calEnd": "Termina",
   "calRepeat": "Se repite",
-  "calRepeats": [
-    "Nunca",
-    "Cada día",
-    "Cada semana",
-    "Cada mes",
-    "Cada año"
-  ],
+  "calRepeats": ["Nunca", "Cada día", "Cada semana", "Cada mes", "Cada año"],
   "calEvery": "Cada {span}",
   "calUntil": "hasta el {day}",
   "calColour": "Color",
-  "calColours": [
-    "Azul",
-    "Rojo",
-    "Verde",
-    "Amarillo",
-    "Morado"
-  ],
+  "calColours": ["Azul", "Rojo", "Verde", "Amarillo", "Morado"],
   "calOdd": "La app Calendario no conoce esta regla de repetición y muestra el evento una vez",
   "calOddKept": "La app Calendario no sabe cómo se repite este evento. Las fechas y la regla se quedan como están.",
   "calMoved": "Algunos días de esta serie se movieron o se omitieron. Cambia la hora en el programa con el que se hizo.",
   "calFixed": "Se repite en días fijos, así que aquí puedes cambiar las horas, pero no la fecha.",
   "calReadOnly": "De {file}. Solo se pueden cambiar los eventos de calendar.ics.",
-  "calBroken": {
-    "one": "No se pudo leer {n} evento. Se queda en su archivo.",
-    "other": "No se pudieron leer {n} eventos. Se quedan en sus archivos."
-  },
+  "calBroken": {"one": "No se pudo leer {n} evento. Se queda en su archivo.", "other": "No se pudieron leer {n} eventos. Se quedan en sus archivos."},
   "calFiles": "Igual que en la app, se muestran {n} archivos de /calendar.",
   "calDeleteOne": "¿Eliminar «{name}»?",
   "calDeleteAll": "¿Eliminar todos los días de «{name}»?",
@@ -790,15 +680,9 @@
   "cardsMissing": "Falta",
   "cardsDelete": "Eliminar ficha",
   "cardsDeleted": "Ficha {n} eliminada",
-  "cardsPasted": {
-    "one": "{n} fila pegada",
-    "other": "{n} filas pegadas"
-  },
+  "cardsPasted": {"one": "{n} fila pegada", "other": "{n} filas pegadas"},
   "cardsPaste": "Enter pasa a la ficha siguiente. También puedes pegar filas de una hoja de cálculo: las preguntas en la primera columna y las respuestas en la segunda.",
-  "cardsCount": {
-    "one": "{n} ficha",
-    "other": "{n} fichas"
-  },
+  "cardsCount": {"one": "{n} ficha", "other": "{n} fichas"},
   "cardsOf": "{n} de {max} fichas",
   "cardsSize": "{size} de {max} KB",
   "cardsRoom": "Espacio usado del mazo",
@@ -817,10 +701,7 @@
   "bookSearch": "Buscar libros",
   "bookAdd": "Añadir libros",
   "bookMore": "Más opciones de la estantería",
-  "bookCount": {
-    "one": "{n} libro",
-    "other": "{n} libros"
-  },
+  "bookCount": {"one": "{n} libro", "other": "{n} libros"},
   "bookLately": "Lecturas recientes",
   "bookRest": "Otros libros",
   "bookNew": "Sin abrir",
