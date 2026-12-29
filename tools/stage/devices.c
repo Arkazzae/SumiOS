@@ -28,7 +28,8 @@ int stage_voice(void)
 }
 bool os_voice(int mode)
 {
-    bool player = stage_is("gameboy") || stage_is("nes") || stage_is("p8") || stage_is("video");
+    bool player = stage_is("gameboy") || stage_is("nes") || stage_is("p8") ||
+                  stage_is("pce") || stage_is("sms") || stage_is("video");
     bool listener = stage_is("tuner") || stage_is("spectrum");
     if (mode < OS_VOICE_OFF || mode > OS_SPEAKER)
         return false;

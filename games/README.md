@@ -1,8 +1,7 @@
 # Pocket games
 
-Four original cartridges for the SumiOS emulators. All four start from the first row without a card.
-Press `Enter` on a title screen or after a round to play. The best score lasts until you close
-the cartridge.
+Six original games for the SumiOS emulators. Select the first row in each app to play.
+Press `Enter` if a title screen appears.
 
 | [Orbit Rush](../apps/nes) | [Flux Flip](../apps/gameboy) | [Glow Tide](../apps/p8) |
 | --- | --- | --- |
@@ -16,7 +15,19 @@ the cartridge.
 Steer the plane with the arrows. Catch envelopes for points and avoid the storm clouds.
 You have three lives. Press `Enter` or `Z` to play again.
 
+### [Star Tide](../apps/sms) and [Firefly](../apps/pce)
+
+![Star Tide](../apps/sms/pictures/tide.png) ![Firefly](../apps/pce/pictures/firefly.png)
+
+Use left and right to move the boat or the frog. Catch falling lights to build a streak.
+The counter resets when you miss or finish a streak of ten.
+
 ## Building the cartridges
+
+Run `python3 games/retro.py` with cc65 on the path to rebuild the Sega and PC Engine games.
+It emits Z80 instructions, assembles [firefly.s](firefly.s), updates the two bundled headers
+and writes `Star Tide.sms`, `Star Tide.gg` and `Firefly.pce` to `build/games`. Copy the
+Game Gear version to `/sms` to play with the smaller viewport and its own colour palette.
 
 The P8 app embeds the playable [Glow Tide cartridge](../apps/p8/glow.p8) directly
 during the build. To rebuild Sky Post, run `python3 games/sky.py` with cc65 on the path.

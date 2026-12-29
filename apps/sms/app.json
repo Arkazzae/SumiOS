@@ -1,0 +1,10 @@
+{
+  "id": "sms",
+  "name": "Sega 8-bit",
+  "names": {"pl": "Sega 8-bit", "ru": "Sega 8-bit"},
+  "version": "0.1.0",
+  "summary": "Star Tide, Master System and Game Gear in /sms",
+  "icon": "icon.svg",
+  "group": "emulators",
+  "cover": "cover.png"
+}

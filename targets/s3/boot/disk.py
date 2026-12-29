@@ -90,14 +90,22 @@ def card_apps_fixture(directory):
     (directory / "card-apps.raw").write_bytes(compose(LAYOUT, loader, images))
 
 
-def with_large(data):
-    """The apps partition with the large test package after the release's own.
-    The last page is the shelf."""
-    large = (OUT / "with-apps/arena/apps/large.app").read_bytes()
-    at = len(data.rstrip(b"\xff") + b"\0") + 65535 & ~65535
-    if at + len(large) > len(data) - 65536:
-        raise ValueError("No room for the large test package")
-    return data[:at] + large + data[at + len(large):]
+def arena_apps():
+    """Give each card app its own cache pages. QEMU keeps translated code
+    when a second package reuses a physical flash page in the same boot.
+    Only this fixture swaps Radio for the large test app."""
+    from apps.build import PAGE, image
+
+    names = (HERE / "emulator/tour.txt").read_text().split()
+    names.remove("radio")
+    packages = [(OUT / f"apps/{name}.app").read_bytes() for name in names]
+    packages.append((OUT / "with-apps/arena/apps/large.app").read_bytes())
+    cards = ("gameboy", "snes", "sms", "pce")
+    sizes = [len(pkg) for pkg in packages] + [(OUT / f"apps/{name}.app").stat().st_size for name in cards]
+    size = LAYOUT["apps"].size
+    if sum((n + PAGE - 1) // PAGE for n in sizes) + 1 > size // PAGE:
+        raise ValueError("Arena needs room for its four microSD packages and the shelf")
+    return image(packages, size)
 
 
 def fixtures(directory, apps=False):
@@ -145,7 +153,7 @@ def fixtures(directory, apps=False):
         card_apps_fixture(directory)
         for source in ("voice", "vault", "hid", "portal", "recovery", "start", "arena"):
             loader, images = programs(OUT / "with-apps" / source)
-            images["apps"] = with_large(data) if source == "arena" else data
+            images["apps"] = arena_apps() if source == "arena" else data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
         # The card test looks for an update only. In the USB test Level has to
         # be installed first.

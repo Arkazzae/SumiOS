@@ -35,13 +35,13 @@ Native games stay in **Games**. In **Emulators**, choose a console cover and pre
 
 <img src="../../tests/screens/emulators-gameboy-en.png" width="240" alt="Game Boy in Emulators">
 
-Each console comes with a [built-in game](../../games/README.md) you can play without a card.
-Press `Enter` on the first row and again on the title screen.
+Start the [built-in game](../../games/README.md) with `Enter` on the first row. If a title screen appears, press `Enter` again.
 
 - In Orbit Rush on NES, use the arrows to fly and hold `X` to shield the ship. Collect gold crystals to recharge.
 - In Flux Flip on Game Boy, press `X` to reverse gravity. Avoid the spikes and collect diamonds.
 - In Glow Tide on PICO-8, steer with the arrows and collect pearls. When the blue bar fills, press `Z` or `X` to clear nearby jellyfish.
 - In Sky Post on SNES, use the arrows to fly the plane. Collect letters and avoid storm clouds.
+- In Star Tide on Master System and Firefly on PC Engine, move left or right to catch the falling stars.
 
 | Emulator | Folder on the microSD card | File |
 | --- | --- | --- |
@@ -49,10 +49,14 @@ Press `Enter` on the first row and again on the title screen.
 | [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
 | [PICO-8](../../apps/p8/README.md) | `/p8` | `.p8`, `.p8.png` |
 | [SNES](../../apps/snes/README.md) | `/snes` | `.sfc`, `.smc` |
+| [Sega 8-bit (Master System / Game Gear)](../../apps/sms/README.md) | `/sms` | `.sms`, `.gg` |
+| [PC Engine / TurboGrafx-16](../../apps/pce/README.md) | `/pce` | `.pce` (HuCard) |
 
 Copy your own uncompressed files to the folder for each console. Use the arrows to select a game and `Enter` to start it. Leave the card inserted until you exit.
 
 The arrows act as the D-pad. On Game Boy, NES and SNES, `X` is A, `Z` is B, `Enter` is Start and `Tab` is Select. On SNES, `A` and `S` are Y and X, and `Q` and `W` are L and R. On PICO-8, `Z` is O and both `X` and `Enter` are X. Press `Esc` to pause. For games that support saving, save in the game first and then choose **Save and return**. The save goes next to the game as a `.sav` file on Game Boy and NES or `.srm` on SNES.
+
+On Sega, `Z` and `X` are buttons 1 and 2. `Enter` sends Pause on Master System or Start on Game Gear. On PC Engine, `X` is I, `Z` is II, `Enter` is Run and `Tab` is Select. Both apps append `.sav` to the full cartridge name, as in `Moon.gg.sav`. PC Engine supports HuCards without CD or SuperGrafx extensions.
 
 PICO-8 plays small, self-contained cartridges up to 160 KiB using a subset of PICO-8 Lua. The [compatibility notes](../../components/p8/README.md) list the limits.
 

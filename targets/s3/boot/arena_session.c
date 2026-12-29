@@ -68,12 +68,14 @@ enum {
     LARGE_SELECT_MS = 10000,
 };
 
-/* ---- A card with three tracks, two packages and five test programs -------- */
+/* ---- A card with three tracks, four packages and seven test programs -------- */
 
 enum { FAT_SECTORS = 64, ROOT_LBA = 1 + 2 * FAT_SECTORS, DATA_LBA = ROOT_LBA + 32 };
 extern const uint8_t arena_gb[], arena_gb_end[], arena_snes[], arena_snes_end[];
+extern const uint8_t arena_sms[], arena_sms_end[], arena_pce[], arena_pce_end[];
 /* Directory cluster 233. Each app has up to four 64 KiB pages. */
-enum { APPS_DIR = 233, GB_FIRST = 256, SNES_FIRST = GB_FIRST + 512 };
+enum { APPS_DIR = 233, SMS_DIR, PCE_DIR, GB_FIRST = 256, APP_SECTORS = 512,
+       GG_FIRST = GB_FIRST + 4 * APP_SECTORS, PCE_FIRST = GG_FIRST + 16 };
 
 static void put(uint8_t *p, uint32_t v, unsigned bytes)
 {
@@ -93,7 +95,7 @@ static void entry(uint8_t *p, const char *name, unsigned attribute, unsigned clu
 /* The packages start at FAT sector boundaries. */
 static void package_chain(uint8_t *out, unsigned first, unsigned size)
 {
-    unsigned offset = first - (first < SNES_FIRST ? GB_FIRST : SNES_FIRST);
+    unsigned offset = (first - GB_FIRST) % APP_SECTORS;
     unsigned end = (size + 511) / 512;
     for (unsigned i = 0; i < 256 && offset + i < end; ++i)
         put(out + i * 2, offset + i + 1 == end ? 0xffff : first + i + 1, 2);
@@ -105,7 +107,10 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
 {
     static const char cart[] = "pico-8 cartridge // http://www.pico-8.com\nversion 42\n"
                                "__lua__\nfunction _draw() cls(12) end\n";
-    unsigned gb_size = arena_gb_end - arena_gb, snes_size = arena_snes_end - arena_snes;
+    static const char *const names[] = {"GAMEBOY APP", "SNES    APP", "SMS     APP", "PCE     APP"};
+    static const uint8_t *const packages[] = {arena_gb, arena_snes, arena_sms, arena_pce};
+    const unsigned size[] = {arena_gb_end - arena_gb, arena_snes_end - arena_snes,
+                             arena_sms_end - arena_sms, arena_pce_end - arena_pce};
     memset(out, 0, 512);
     if (!lba) {
         out[0] = 0xeb;
@@ -129,13 +134,15 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
         put(out + 104 * 2, 0xffff, 2);
         for (int i = 105; i <= 232; ++i)
             put(out + 2 * i, i == 168 || i == 232 ? 0xffff : i + 1, 2);
-        put(out + 2 * APPS_DIR, 0xffff, 2);
+        for (int i = APPS_DIR; i <= PCE_DIR; ++i)
+            put(out + 2 * i, 0xffff, 2);
     } else if (lba < ROOT_LBA) {
         unsigned first = ((lba - 1) % FAT_SECTORS) * 256;
-        if (first < SNES_FIRST)
-            package_chain(out, first, gb_size);
-        else if (first < SNES_FIRST + 512)
-            package_chain(out, first, snes_size);
+        if (first < GG_FIRST)
+            package_chain(out, first, size[(first - GB_FIRST) / APP_SECTORS]);
+        else if (first == GG_FIRST)
+            for (int i = 0; i < 32; ++i)
+                put(out + i * 2, i % 16 == 15 ? 0xffff : first + i + 1, 2);
     } else if (lba == ROOT_LBA) {
         entry(out, "MUSIC      ", 16, 2);
         entry(out + 32, "GB         ", 16, 3);
@@ -143,6 +150,8 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
         entry(out + 96, "P8         ", 16, 102);
         entry(out + 128, "SNES       ", 16, 104);
         entry(out + 160, "APPS       ", 16, APPS_DIR);
+        entry(out + 192, "SMS        ", 16, SMS_DIR);
+        entry(out + 224, "PCE        ", 16, PCE_DIR);
     } else if (lba == DATA_LBA) {
         entry(out, ".          ", 16, 2);
         entry(out + 32, "..         ", 16, 0);
@@ -210,18 +219,33 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
     } else if (lba == DATA_LBA + APPS_DIR - 2) {
         entry(out, ".          ", 16, APPS_DIR);
         entry(out + 32, "..         ", 16, 0);
-        entry(out + 64, "GAMEBOY APP", 32, GB_FIRST);
-        put(out + 64 + 28, gb_size, 4);
-        entry(out + 96, "SNES    APP", 32, SNES_FIRST);
-        put(out + 96 + 28, snes_size, 4);
-    } else if (lba >= DATA_LBA + GB_FIRST - 2) {
-        unsigned cluster = lba - DATA_LBA + 2;
-        bool gb = cluster < SNES_FIRST;
-        unsigned offset = (cluster - (gb ? GB_FIRST : SNES_FIRST)) * 512;
-        unsigned size = gb ? gb_size : snes_size;
-        if (offset < size)
-            memcpy(out, (gb ? arena_gb : arena_snes) + offset,
-                   size - offset < 512 ? size - offset : 512);
+        for (unsigned i = 0; i < 4; ++i) {
+            uint8_t *e = out + 64 + 32 * i;
+            entry(e, names[i], 32, GB_FIRST + i * APP_SECTORS);
+            put(e + 28, size[i], 4);
+        }
+    } else if (lba == DATA_LBA + SMS_DIR - 2 || lba == DATA_LBA + PCE_DIR - 2) {
+        bool sms = lba == DATA_LBA + SMS_DIR - 2;
+        entry(out, ".          ", 16, sms ? SMS_DIR : PCE_DIR);
+        entry(out + 32, "..         ", 16, 0);
+        entry(out + 64, sms ? "RED     GG " : "RED     PCE", 32, sms ? GG_FIRST : PCE_FIRST);
+        put(out + 64 + 28, 8192, 4);
+    } else if (lba == DATA_LBA + GG_FIRST - 2) {
+        /* Game Gear backdrop 16, CRAM colour $00f. */
+        static const uint8_t gg[] = {0x3e, 32, 0xd3, 0xbf, 0x3e, 192, 0xd3, 0xbf,
+                                     0x3e, 15, 0xd3, 0xbe, 0xaf, 0xd3, 0xbe, 0x76};
+        memcpy(out, gg, sizeof gg);
+    } else if (lba == DATA_LBA + PCE_FIRST - 2) {
+        /* VCE backdrop 256, colour $038. */
+        static const uint8_t pce[] = {0xd4, 0xa9, 1, 0x8d, 3, 4, 0xa9, 56, 0x8d, 4, 4, 0x80, 0xfe};
+        memcpy(out, pce, sizeof pce);
+    } else if (lba == DATA_LBA + PCE_FIRST - 2 + 15) {
+        put(out + 510, 0xe000, 2);
+    } else if (lba >= DATA_LBA + GB_FIRST - 2 && lba < DATA_LBA + GG_FIRST - 2) {
+        unsigned sector = lba - DATA_LBA + 2 - GB_FIRST;
+        unsigned i = sector / APP_SECTORS, offset = (sector % APP_SECTORS) * 512;
+        if (offset < size[i])
+            memcpy(out, packages[i] + offset, size[i] - offset < 512 ? size[i] - offset : 512);
     }
     return true;
 }
@@ -669,7 +693,7 @@ enum {
     MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS,
     LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED, CARD_APPS,
     GAMEBOY, NES, P8,
-    SNES, DONE,
+    SNES, SMS, PCE, DONE,
 };
 enum { PLAIN, NEWS, LEASES, CONNECTION, PAUSED, BUSY };
 
@@ -964,7 +988,8 @@ static uint32_t display_sum(void)
 static int console(int kind)
 {
     bool nes = kind == NES, p8 = kind == P8, snes = kind == SNES;
-    int k = s3_apps_find(snes ? "snes" : p8 ? "p8" : nes ? "nes" : "gameboy");
+    static const char *const systems[] = {"gameboy", "nes", "p8", "snes", "sms", "pce"};
+    int k = s3_apps_find(systems[kind - GAMEBOY]);
     if (k < 0)
         return fail("console-missing", kind);
     int64_t now = now_us();
@@ -1000,8 +1025,8 @@ static int console(int kind)
     /* Allow the program two more frames to initialise its display. */
     for (int i = 0; i < 2; ++i)
         s3_app_draw(&surface, now += 17000, NULL);
-    int border = p8 ? 56 : nes || snes ? 30 : 45;
-    uint16_t colour = snes ? 0xf800 : p8 ? gfx_rgb(0x29, 0xad, 0xff) : nes ? 0xd986 : gfx_rgb(0x13, 0x2e, 0x32);
+    int border = p8 ? 56 : nes || snes || kind == PCE ? 30 : 45;
+    uint16_t colour = snes || kind == SMS || kind == PCE ? 0xf800 : p8 ? gfx_rgb(0x29, 0xad, 0xff) : nes ? 0xd986 : gfx_rgb(0x13, 0x2e, 0x32);
     for (int y = p8 ? 3 : 0; y < (p8 ? 131 : GFX_H); ++y)
         for (int x = border; x < GFX_W - border; ++x)
             if (pixels[y * GFX_W + x] != colour)
@@ -1028,7 +1053,8 @@ static int console(int kind)
     s3_app_close();
     if (s3_arena_state() || *s3_app_id())
         return fail("console-close", 0);
-    emit(snes ? "@arena-snes\n" : p8 ? "@arena-p8\n" : nes ? "@arena-nes\n" : "@arena-gameboy\n");
+    emit(kind == SMS ? "@arena-sms-gg\n" : kind == PCE ? "@arena-pce\n" :
+         snes ? "@arena-snes\n" : p8 ? "@arena-p8\n" : nes ? "@arena-nes\n" : "@arena-gameboy\n");
     go(kind + 1);
     return 0;
 }
@@ -1268,10 +1294,12 @@ static int session(void)
     case CARD_APPS: {
         if (!s3_apps_look(s3_app_buffer(S3_APPS_WORK), false))
             return fail("console-scan", 0);
-        int gb = s3_apps_find("gameboy"), snes = s3_apps_find("snes");
-        if (gb < 0 || snes < 0 || s3_apps_app(gb, "en").installed ||
-            s3_apps_app(snes, "en").installed)
-            return fail("console-source", 0);
+        static const char *const card_apps[] = {"gameboy", "snes", "sms", "pce"};
+        for (unsigned i = 0; i < 4; ++i) {
+            int k = s3_apps_find(card_apps[i]);
+            if (k < 0 || s3_apps_app(k, "en").installed)
+                return fail("console-source", i);
+        }
         emit("@arena-card-apps\n");
         go(GAMEBOY);
         return 0;
@@ -1284,6 +1312,10 @@ static int session(void)
         return console(P8);
     case SNES:
         return console(SNES);
+    case SMS:
+        return console(SMS);
+    case PCE:
+        return console(PCE);
     case DONE:
         report();
         emit("@arena-ok\n");

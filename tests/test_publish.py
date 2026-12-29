@@ -75,8 +75,23 @@ class Publish(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
+    def test_console_header_changes_only_its_two_apps(self):
+        shared = self.root / "apps/common/console.h"
+        shared.parent.mkdir()
+        shared.write_text("/* first */")
+        for name in ("sms", "pce"):
+            self.app(name, "1.0.0")
+            (self.root / "apps" / name / "app.c").write_text('#include "../common/console.h"')
+
+        def digest(name):
+            return publish.sources(self.root / "apps" / name, self.root)
+
+        before = {name: digest(name) for name in ("sms", "pce", "snake")}
+        shared.write_text("/* second */")
+        self.assertEqual([name for name in before if before[name] != digest(name)], ["sms", "pce"])
+
     def test_each_emulator_tracks_only_its_private_core(self):
-        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8", "snes": "snes"}
+        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8", "snes": "snes", "sms": "sms", "pce": "pce"}
         for ident in apps:
             self.app(ident, "1.0.0")
 
@@ -716,7 +731,7 @@ class Cover(unittest.TestCase):
         self.assertEqual(small[0], cover.rgb565(195, 60, 0))
 
     def test_the_covers_of_the_games(self):
-        for game in ("fishing", "snake", "gameboy", "nes", "p8", "snes"):
+        for game in ("fishing", "snake", "gameboy", "nes", "p8", "snes", "sms", "pce"):
             png = (ROOT / "apps" / game / "cover.png").read_bytes()
             self.assertEqual(len(cover.blob(png)), cover.BYTES)
             self.assertEqual(cover.blob(png), cover.blob(png))

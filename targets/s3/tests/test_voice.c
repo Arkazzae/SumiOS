@@ -712,6 +712,8 @@ int main(void)
     busy_frames("recorder", false, false);
     busy_frames("recorder", true, false);
     busy_frames("gameboy", false, true);
+    busy_frames("sms", false, true);
+    busy_frames("pce", false, true);
     busy_frames("nes", false, true);
     busy_frames("p8", false, true);
     notes();

@@ -786,7 +786,7 @@ int main(void)
         build = " ".join((ROOT / "targets/s3/README.md").read_text(encoding="utf-8").split())
         self.assertIn(f"tour opens {len(opened)} of {len(fixture)} packages", build)
         self.assertEqual(set(fixture) - set(opened), {"nes", "p8", "radio", "vpn"})
-        self.assertTrue({"gameboy", "snes"}.isdisjoint(starter + fixture))
+        self.assertTrue({"gameboy", "snes", "sms", "pce"}.isdisjoint(starter + fixture))
 
 
 class Links(unittest.TestCase):
