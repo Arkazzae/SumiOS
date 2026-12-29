@@ -120,6 +120,9 @@ text_t portal_why(const link_t *link)
         [LINK_PORTAL_NO_MEMORY] = TEXT_PORTAL_NO_MEMORY,
         [LINK_PORTAL_NOT_STARTED] = TEXT_PORTAL_NOT_STARTED,
         [LINK_PORTAL_USB_DISCONNECTED] = TEXT_PORTAL_USB_DISCONNECTED,
+        [LINK_PORTAL_OPEN_NETWORK] = TEXT_PORTAL_OPEN_NETWORK,
+        [LINK_PORTAL_FORGOTTEN] = TEXT_PORTAL_FORGOTTEN,
+        [LINK_PORTAL_WRONG_CODES] = TEXT_PORTAL_WRONG_CODES,
     };
     if (p->why == LINK_PORTAL_NO_WIFI && !link->wifi.known_count)
         return TEXT_PORTAL_NO_NETWORK;
@@ -460,13 +463,25 @@ static bool portal_item(const shell_t *sh, int i, item_t *it)
     const link_portal_t *p = &link->portal;
     bool on = portal_on(link);
     if (link->usb_portal) {
-        if (i > 1)
+        /* The switch for Wi-Fi and its state stand between the system's two views. Only one
+         * portal runs at a time. */
+        const int rows = !sh->config->portal ? 0 : p->state == LINK_PORTAL_OFF || p->usb ? 1 : 2;
+        if (i > rows + 1)
             return false;
-        fill(it, KIND_ACTION, i ? ROW_SCRIPT : ROW_PORTAL_VIEW, 0,
-             say(sh, i ? TEXT_PORTAL_SCRIPT : TEXT_PORTAL_USB));
-        return true;
-    }
-    if (link->portal_usb_available) {
+        if (rows && ((i == 0 && on && !p->usb) || (i == 1 && on && p->usb))) {
+            fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, say(sh, i ? TEXT_PORTAL_WIFI : TEXT_PORTAL_USB));
+            it->row.value = say(sh, TEXT_PORTAL_INACTIVE);
+            return true;
+        }
+        if (i == 0 || i == rows + 1) {
+            fill(it, KIND_ACTION, i ? ROW_SCRIPT : ROW_PORTAL_VIEW, 0,
+                 say(sh, i ? TEXT_PORTAL_SCRIPT : TEXT_PORTAL_USB));
+            return true;
+        }
+        if (i == 1)
+            return switch_row(it, ROW_PORTAL_SWITCH, say(sh, TEXT_PORTAL_WIFI), on);
+        i = 1;
+    } else if (link->portal_usb_available) {
         if (i < 2) {
             bool usb = i == 1;
             const char *label = say(sh, usb ? TEXT_PORTAL_USB : TEXT_PORTAL_WIFI);

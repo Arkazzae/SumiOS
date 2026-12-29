@@ -473,6 +473,21 @@ static void own_device(void)
     press(&sh, OS_KEY_UP, 0);
     press(&sh, OS_KEY_ENTER, 0);
     moment("device-portal", &sh);
+    link.portal = (link_portal_t){.state = LINK_PORTAL_ON, .address = 0xc0a80117, .code = "482913"};
+    shell_status(&sh, 78, 3);
+    shell_link(&sh);
+    press(&sh, OS_KEY_DOWN, 0);
+    moment("device-portal-on", &sh);
+    static const char *const ends[] = {"device-portal-open", "device-portal-forgotten", "device-portal-codes"};
+    for (int i = 0; i < 3; i++) {
+        link.portal = (link_portal_t){.state = LINK_PORTAL_FAILED, .why = (uint8_t)(LINK_PORTAL_OPEN_NETWORK + i)};
+        shell_link(&sh);
+        moment(ends[i], &sh);
+    }
+    link.portal = (link_portal_t){0};
+    shell_status(&sh, 78, 0);
+    shell_link(&sh);
+    press(&sh, OS_KEY_UP, 0);
     press(&sh, OS_KEY_ESC, 0);
     press(&sh, OS_KEY_UP, 0);
     press(&sh, OS_KEY_ENTER, 0);

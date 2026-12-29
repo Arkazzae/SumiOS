@@ -223,6 +223,95 @@ static void device_rows(const char *language)
     CHECK_EQ(items(&sh, PAGE_DEVICE), 6);
 }
 
+/* The row of the Portal's page at `i`, by what it does and its value. */
+static bool is(const shell_t *sh, int i, int what, const char *value)
+{
+    item_t it;
+    return item(sh, PAGE_PORTAL, i, &it, 0) && it.what == what &&
+           (value ? it.row.value && !strcmp(it.row.value, value) : !it.row.value);
+}
+
+/* The Portal over Wi-Fi between the two views: a switch, then its address or why it is off. Only
+ * one of the two Portals can be turned on. */
+static void air(void)
+{
+    static const shell_settings_t set_up = {
+        "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
+    static const struct {
+        uint8_t why;
+        const char *text;
+    } ends[] = {
+        {LINK_PORTAL_OPEN_NETWORK, "Network has no password"},
+        {LINK_PORTAL_FORGOTTEN, "Off: unused for 10 minutes"},
+        {LINK_PORTAL_WRONG_CODES, "Off: ten wrong codes"},
+    };
+    shell_t sh;
+    link_request_t r;
+    item_t it;
+    link = (link_t){.card_free = LINK_NO_CARD, .wifi = {.on = true, .connected = -1}, .bluetooth = {.connected = -1}};
+    config.wifi = config.portal = true;
+    link.fixed_firmware = link.card_update = link.usb_portal = true;
+    shell_start(&sh, &config, &set_up);
+    press(&sh, OS_KEY_RIGHT);
+    press(&sh, OS_KEY_LEFT);
+    press(&sh, OS_KEY_ENTER);
+    walk_to(&sh, ROW_PORTAL);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(items(&sh, PAGE_PORTAL), 3);
+    CHECK(is(&sh, 0, ROW_PORTAL_VIEW, NULL) && is(&sh, 2, ROW_SCRIPT, NULL));
+    CHECK(item(&sh, PAGE_PORTAL, 1, &it, 0) && it.what == ROW_PORTAL_SWITCH);
+    CHECK(!strcmp(it.row.label, "Wi-Fi Portal"));
+
+    /* On: the page with the code opens, and the sign is in the bar. */
+    press(&sh, OS_KEY_DOWN);
+    press(&sh, OS_KEY_ENTER);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
+    CHECK_EQ(sh.edit, EDIT_PORTAL);
+    link.portal.state = LINK_PORTAL_STARTING;
+    shell_link(&sh);
+    draw(&sh);
+    CHECK(!status(&sh, NULL).portal);
+    link.portal = (link_portal_t){.state = LINK_PORTAL_ON, .address = 0xc0a80117, .code = "482913"};
+    shell_link(&sh);
+    draw(&sh);
+    CHECK(status(&sh, NULL).portal);
+    press(&sh, OS_KEY_ESC);
+    CHECK_EQ(items(&sh, PAGE_PORTAL), 4);
+    CHECK(is(&sh, 0, ROW_PORTAL_WHY, "Unavailable") && is(&sh, 2, ROW_PORTAL_SHOW, "192.168.1.23"));
+    CHECK(is(&sh, 3, ROW_SCRIPT, NULL));
+    press(&sh, OS_KEY_UP);
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(asked(&sh), -1);
+    press(&sh, OS_KEY_DOWN);
+    press(&sh, OS_KEY_ENTER);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && !r.on);
+
+    /* It ended: the reason stays under the switch, which turns it on again. */
+    for (size_t i = 0; i < sizeof ends / sizeof *ends; i++) {
+        link.portal = (link_portal_t){.state = LINK_PORTAL_FAILED, .why = ends[i].why};
+        shell_link(&sh);
+        draw(&sh);
+        CHECK(!status(&sh, NULL).portal);
+        CHECK(is(&sh, 0, ROW_PORTAL_VIEW, NULL));
+        CHECK(item(&sh, PAGE_PORTAL, 2, &it, 0) && !strcmp(it.row.label, ends[i].text));
+    }
+    press(&sh, OS_KEY_ENTER);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_PORTAL && r.on);
+    press(&sh, OS_KEY_ESC);
+
+    /* By cable: the switch waits, and the bar is as ever. */
+    link.portal = (link_portal_t){.state = LINK_PORTAL_ON, .usb = true};
+    shell_link(&sh);
+    draw(&sh);
+    CHECK(!status(&sh, NULL).portal);
+    CHECK_EQ(items(&sh, PAGE_PORTAL), 3);
+    CHECK(is(&sh, 0, ROW_PORTAL_VIEW, NULL) && is(&sh, 1, ROW_PORTAL_WHY, "Unavailable"));
+    press(&sh, OS_KEY_ENTER);
+    CHECK_EQ(asked(&sh), -1);
+    config.wifi = config.portal = false;
+    link = (link_t){0};
+}
+
 /* Each of the four stands alone: its rows, steps and tiles come with it and with nothing else. */
 static void flags(void)
 {
@@ -301,6 +390,7 @@ static void flags(void)
 int main(void)
 {
     flags();
+    air();
     device_rows("en");
     device_rows("pl");
     TEST_END();

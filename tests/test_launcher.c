@@ -736,7 +736,7 @@ static void random_steps(const char *language)
 static void styles(void)
 {
     ui_launcher_t row = {
-        .status = {"14:05", 3, 78, false, false},
+        .status = {"14:05", 3, 78, false, false, false},
         .tiles = {[1] = {"Clock", &gfx_icon_clock},
                   [2] = {"Files", &gfx_icon_files},
                   [3] = {"Games", &gfx_icon_games},
