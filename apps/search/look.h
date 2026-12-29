@@ -266,7 +266,11 @@ static void draw_list(gfx_surface_t *s, const search_t *a)
 
 /* ---- One result ---- */
 
-enum { QUIET = 4, HINT_TOP = 118 }; /* The modules around a code that stay white. */
+enum {
+    QUIET = 4, /* The modules around a code that stay white. */
+    CELL = 2,  /* The fewest pixels of a module that a phone can read. */
+    HINT_TOP = 118,
+};
 
 static bool encode(qr_t *q, const char *url)
 {
@@ -275,12 +279,6 @@ static bool encode(qr_t *q, const char *url)
         if (qr_bits(url, n, v) <= qr_room(v, QR_L))
             return qr_encode(q, url, n, v, QR_L, -1);
     return false;
-}
-/* Pixels of a module, the most that fit with the white around them into `room`. */
-static int cell_in(const qr_t *q, int room, int most)
-{
-    int cell = room / (q->size + 2 * QUIET);
-    return cell > most ? most : cell < 1 ? 1 : cell;
 }
 static void draw_modules(gfx_surface_t *s, const qr_t *q, int x, int y, int cell)
 {
@@ -291,16 +289,20 @@ static void draw_modules(gfx_surface_t *s, const qr_t *q, int x, int y, int cell
 }
 static void draw_code(gfx_surface_t *s, const search_t *a)
 {
-    int cell = cell_in(&a->qr, SCREEN_H, SCREEN_H), w = a->qr.size * cell;
+    /* The two largest versions have less white above and below, up to the edge of the screen. */
+    int cell = SCREEN_H / (a->qr.size + 2 * QUIET);
+    cell = cell < CELL ? CELL : cell;
+    int w = a->qr.size * cell;
     clear(s, WHITE);
     draw_modules(s, &a->qr, (SCREEN_W - w) / 2, (SCREEN_H - w) / 2, cell);
 }
-/* The width of the white panel at the right, 0 without a code. */
+/* The width of the white panel at the right, 0 without a code or when it is too large to stand
+ * beside the text. */
 static int panel(const search_t *a)
 {
-    if (!a->coded)
+    int w = (a->qr.size + 2 * QUIET) * CELL;
+    if (!a->coded || w > HINT_TOP)
         return 0;
-    int w = (a->qr.size + 2 * QUIET) * cell_in(&a->qr, HINT_TOP, 2);
     int hint = width(T(ENLARGE), Caption) + 12;
     return w > hint ? w : hint;
 }
@@ -314,7 +316,12 @@ static int draw_text(gfx_surface_t *s, const search_t *a)
     y += 17 * lines(s, X, y, a->at < 0 ? a->summary.title : h->title, RowB, TOWER, room, ALL, 17);
     if (a->at >= 0)
         domain_of(domain, sizeof domain, h->url);
-    fit(X, y, a->at < 0 ? wikipedia.name : domain, CaptionB, LIGHT, room);
+    int left = room;
+    if (a->coded && !panel(a)) { /* The code is only on the whole screen. */
+        R(X + room, y, T(ENLARGE), Caption, MIST);
+        left -= width(T(ENLARGE), Caption) + 10;
+    }
+    fit(X, y, a->at < 0 ? wikipedia.name : domain, CaptionB, LIGHT, left);
     y += 18;
     y += 15 * lines(s, X, y, a->at < 0 ? a->summary.about : h->about, Caption, MIST, room, ALL, 15);
     if (!a->coded) {
@@ -340,9 +347,8 @@ static void draw_hit(gfx_surface_t *s, search_t *a)
     scrollbar(s, SCREEN_W - side - 4, 0, SCREEN_H, a->down, height);
     if (!side)
         return;
-    int cell = cell_in(&a->qr, HINT_TOP, 2), w = a->qr.size * cell;
-    int y = (SCREEN_H - w) / 2, last = HINT_TOP - QUIET * cell - w;
+    int w = a->qr.size * CELL, y = (SCREEN_H - w) / 2, last = HINT_TOP - QUIET * CELL - w;
     fill(s, SCREEN_W - side, 0, side, SCREEN_H + 1, WHITE);
-    draw_modules(s, &a->qr, SCREEN_W - side + (side - w) / 2, y < last ? y : last, cell);
+    draw_modules(s, &a->qr, SCREEN_W - side + (side - w) / 2, y < last ? y : last, CELL);
     C(SCREEN_W - side / 2, 128, T(ENLARGE), Caption, 0x5b6468);
 }

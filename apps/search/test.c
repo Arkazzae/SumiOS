@@ -744,27 +744,37 @@ static uint16_t pixel(int x, int y)
 {
     return stage_pixels()[240 * y + x];
 }
-/* The code on the screen has the modules of `qr`, and around them four modules of white. */
+/* The part of the screen from `left` and above `bottom` has the code of `qr` and is white besides.
+ * Around the code are four modules of white, or what the screen has left for the largest ones. */
 static bool code_stands(int left, int cell, int bottom)
 {
     const qr_t *q = &mind->qr;
     int size = q->size * cell, top = -1, x0 = -1;
-    for (int y = 0; y < 135 && top < 0; y++)
+    for (int y = 0; y < bottom && top < 0; y++)
         for (int x = left; x < 240 && top < 0; x++)
             if (!pixel(x, y)) {
                 top = y;
                 x0 = x;
             }
-    if (top < 4 * cell || x0 < left + 4 * cell || x0 + size + 4 * cell > 240 ||
-        top + size + 4 * cell > bottom)
+    int quiet = size + 8 * cell > bottom ? (bottom - size) / 2 : 4 * cell;
+    if (top < quiet || top + size + quiet > bottom || x0 < left + 4 * cell ||
+        x0 + size + 4 * cell > 240)
         return false;
-    for (int y = top - 4 * cell; y < top + size + 4 * cell; y++)
-        for (int x = x0 - 4 * cell; x < x0 + size + 4 * cell; x++) {
+    for (int y = 0; y < bottom; y++)
+        for (int x = left; x < 240; x++) {
             int i = x < x0 ? -1 : (x - x0) / cell, j = y < top ? -1 : (y - top) / cell;
             bool dark = i >= 0 && j >= 0 && i < q->size && j < q->size && qr_dark(q, i, j);
             if (pixel(x, y) != (dark ? 0 : 0xffff))
                 return false;
         }
+    return true;
+}
+/* No panel: nothing is as white as one. */
+static bool no_white(void)
+{
+    for (int i = 0; i < 240 * 135; i++)
+        if (stage_pixels()[i] == 0xffff)
+            return false;
     return true;
 }
 static void codes(void)
@@ -787,20 +797,20 @@ static void codes(void)
         stage_press(OS_KEY_ENTER, 0);
         CHECK(!stage_typing());
         if (n == ADDRESS) {
-            CHECK(!mind->coded && !panel(mind));
-            for (int k = 0; k < 240 * 135; k++)
-                CHECK(stage_pixels()[k] != 0xffff);
+            CHECK(!mind->coded && no_white());
             stage_press(OS_KEY_ENTER, 0);
             CHECK_EQ(mind->screen, HIT);
             continue;
         }
         CHECK(mind->coded);
-        int size = mind->qr.size, small = (size + 8) * 2 <= 118 ? 2 : 1;
-        CHECK(code_stands(240 - panel(mind), small, 118));
+        int size = mind->qr.size, large = 135 / (size + 8);
+        /* Beside the text up to version 8, 192 bytes. */
+        CHECK((panel(mind) > 0) == (n <= 192));
+        CHECK(n <= 192 ? code_stands(240 - panel(mind), 2, 118) : no_white());
         look();
         stage_press(OS_KEY_ENTER, 0);
         CHECK_EQ(mind->screen, CODE);
-        CHECK(code_stands(0, 135 / (size + 8), 135));
+        CHECK(code_stands(0, large < 2 ? 2 : large, 135));
         stage_press(OS_KEY_DOWN, 0);
         stage_type("x");
         CHECK_EQ(mind->screen, CODE);
@@ -935,12 +945,12 @@ static void asked_before(void)
 /* ---- Pictures ---- */
 
 typedef struct {
-    const char *language, *question, *longer, *recent[4];
+    const char *language, *question, *longer, *part, *recent[4];
     const char *rows[5][3];
     const char *title, *extract;
 } sample_t;
 static const sample_t samples[] = {
-    {"pl", "zegar słoneczny", "jak zrobić zegar słoneczny z drewna",
+    {"pl", "zegar słoneczny", "jak zrobić zegar słoneczny z drewna", "/kolejna-czesc",
      {"sery z owczego mleka", "pogoda w tatrach", "m5stack cardputer adv", "rozkład jazdy kraków"},
      {{"https://www.ogrodowezegary.example/budowa", "Jak zbudować zegar słoneczny",
        "Tarcza, gnomon i ustawienie na północ krok po kroku, razem z tabelą poprawek dla polskich "
@@ -956,7 +966,7 @@ static const sample_t samples[] = {
      "Zegar słoneczny – przyrząd, który wskazuje porę dnia położeniem cienia rzucanego przez "
      "wskazówkę na tarczę z godzinami. Wskazówka jest zwykle równoległa do osi Ziemi. Tarcza może "
      "leżeć poziomo, wisieć na ścianie albo mieć kształt pierścienia."},
-    {"en", "garden sundial", "how to build a sundial out of wood",
+    {"en", "garden sundial", "how to build a sundial out of wood", "/another-part",
      {"sheep milk cheese", "weather in the mountains", "m5stack cardputer adv", "train timetable"},
      {{"https://www.gardensundials.example/build", "How to build a garden sundial",
        "The dial, the gnomon and how to point it north step by step, with a table of corrections "
@@ -972,7 +982,7 @@ static const sample_t samples[] = {
      "A sundial is a device that tells the time of day by the place of the shadow that a pointer "
      "throws on a dial with the hours. The pointer is usually parallel to the axis of the Earth. "
      "The dial can lie flat, hang on a wall or have the shape of a ring."},
-    {"ru", "солнечные часы", "как сделать солнечные часы из дерева",
+    {"ru", "солнечные часы", "как сделать солнечные часы из дерева", "/chast",
      {"овечий сыр", "погода в горах", "m5stack cardputer adv", "расписание поездов"},
      {{"https://www.sadovye-chasy.example/sdelat", "Как построить солнечные часы своими руками",
        "Циферблат, гномон и установка на север шаг за шагом, с таблицей поправок для больших "
@@ -992,7 +1002,7 @@ static const sample_t samples[] = {
 static void picture(const sample_t *m, const char *name)
 {
     static const char once[] = " recent-chosen recent-last typing waiting waiting-lower "
-                               "results-first results-end code no-code-end ";
+                               "results-first results-end code code-largest no-code-end ";
     char full[64];
     snprintf(full, sizeof full, " %s ", name);
     if (strcmp(m->language, "pl") && strstr(once, full))
@@ -1059,11 +1069,28 @@ static void pictures(const sample_t *m)
         stage_press(OS_KEY_DOWN, 0);
     picture(m, "results-end");
 
-    /* Longer than a code holds. */
+    /* The longest address that a code holds, then a longer one. */
     char url[ADDRESS + 40];
     strcpy(url, m->rows[0][0]);
     while (strlen(url) < ADDRESS)
-        strcat(url, "/kolejna-czesc");
+        strcat(url, m->part);
+    char next = url[ADDRESS - 1];
+    url[ADDRESS - 1] = 0;
+    body_size = 0;
+    add_row(url, m->rows[0][1], m->rows[0][2]);
+    add("]");
+    stage_press(OS_KEY_ESC, 0);
+    stage_type("\n");
+    reply(200, body);
+    stage_wait(100);
+    stage_press(OS_KEY_ENTER, 0);
+    picture(m, "large-code-only");
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK_EQ(mind->qr.version, QR_VERSION_MAX);
+    picture(m, "code-largest");
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ESC, 0);
+    url[ADDRESS - 1] = next;
     body_size = 0;
     add_row(url, m->rows[0][1], m->rows[0][2]);
     add("]");
