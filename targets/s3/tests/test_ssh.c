@@ -21,7 +21,7 @@
         }                                                              \
     } while (0)
 
-static unsigned yields;
+static unsigned yields, stop_at;
 
 static int io_read(void *context, void *data, size_t size)
 {
@@ -45,8 +45,7 @@ static bool io_write(void *context, const void *data, size_t size)
 static bool io_yield(void *context)
 {
     (void)context;
-    ++yields;
-    return true;
+    return ++yields != stop_at;
 }
 
 static void io_random(void *data, size_t size)
@@ -176,22 +175,39 @@ static void logins(void)
     job = (ssh_job_t){0};
     CHECK_EQ(run(&srv, &job), SSH_DENIED);
     CHECK_EQ(job.error, SSH_E_AUTH);
-    /* The test-only public key login. */
-    uint8_t seed[32], key[32];
-    io_random(seed, 32);
-    ed_public(seed, key);
+    /* A key. The password beside it is never sent, with success or without. */
+    uint8_t key[64], other_key[64];
+    for (int i = 0; i < 2; ++i) {
+        uint8_t *k = i ? other_key : key;
+        io_random(k, 32);
+        ed_public(k, k + 32);
+    }
     srv = plain(SERVER_RSA);
     srv.password = NULL;
-    srv.user_key = key;
-    job = (ssh_job_t){.test_key = seed};
+    srv.user_key = key + 32;
+    job = (ssh_job_t){.key = key};
     CHECK_EQ(run(&srv, &job), SSH_OK);
-    CHECK(srv.authenticated && !srv.password_seen);
-    uint8_t other_seed[32];
-    io_random(other_seed, 32);
+    CHECK(srv.authenticated && !srv.password_seen && srv.logins == 1);
     srv = plain(SERVER_RSA);
-    srv.user_key = key;
-    job = (ssh_job_t){.test_key = other_seed};
+    srv.user_key = key + 32;
+    job = (ssh_job_t){.key = other_key};
     CHECK_EQ(run(&srv, &job), SSH_DENIED);
+    CHECK(job.error == SSH_E_AUTH && srv.logins == 1 && !srv.password_seen && !srv.authenticated);
+    /* A wrong pin: not even the public half. */
+    srv = plain(SERVER_ED25519);
+    srv.user_key = key + 32;
+    job = (ssh_job_t){.key = key, .pin = other};
+    CHECK_EQ(run(&srv, &job), SSH_DENIED);
+    CHECK(job.error == SSH_E_PIN && !srv.logins);
+    /* A public half of another key: nothing is signed for it. */
+    uint8_t mixed[64];
+    memcpy(mixed, key, 32);
+    memcpy(mixed + 32, other_key + 32, 32);
+    srv = plain(SERVER_ED25519);
+    srv.user_key = other_key + 32;
+    job = (ssh_job_t){.key = mixed};
+    CHECK_EQ(run(&srv, &job), SSH_DENIED);
+    CHECK(job.error == SSH_E_KEY && !srv.logins);
     /* A user, password and command too long for a packet. */
     static char longer[2000];
     memset(longer, 'x', sizeof longer - 1);
@@ -200,6 +216,25 @@ static void logins(void)
     CHECK_EQ(run(&srv, &job), SSH_DENIED);
     CHECK_EQ(job.error, SSH_E_TOO_LONG);
     CHECK(!srv.password_seen);
+    srv = plain(SERVER_ED25519);
+    job = (ssh_job_t){.key = key, .user = longer};
+    CHECK_EQ(run(&srv, &job), SSH_DENIED);
+    CHECK(job.error == SSH_E_TOO_LONG && !srv.logins);
+    /* Stopped in the middle of the signature. */
+    unsigned before = yields;
+    srv = plain(SERVER_ED25519);
+    srv.user_key = key + 32;
+    job = (ssh_job_t){.key = key};
+    CHECK_EQ(run(&srv, &job), SSH_OK);
+    unsigned all = yields - before;
+    CHECK(all > 512 / 10 + 20);
+    stop_at = yields + all - 20;
+    srv = plain(SERVER_ED25519);
+    srv.user_key = key + 32;
+    job = (ssh_job_t){.key = key};
+    CHECK_EQ(run(&srv, &job), SSH_DENIED);
+    CHECK(job.error == SSH_E_STOPPED && !srv.logins);
+    stop_at = 0;
 }
 
 static void outputs(void)

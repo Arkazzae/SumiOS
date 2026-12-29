@@ -1,5 +1,5 @@
 /* The SSH client: version exchange, one strict key exchange, the host key
- * checks, a password login and one exec channel. Every message is read
+ * checks, a login with a key or a password and one exec channel. Every message is read
  * into rx whole and checked to its last byte; anything the client did not
  * ask for and does not know is refused. */
 #include "ssh.h"
@@ -684,33 +684,37 @@ static bool exchange(ssh_t *s)
     return true;
 }
 
-#ifdef SSH_TEST_KEY
-/* Tests only: a publickey login, RFC 4252 section 7, with ssh-ed25519. */
-static void put_login(ssh_t *s, writer_t *w, const ssh_job_t *j)
+/* A publickey login, RFC 4252 section 7, with ssh-ed25519. The first
+ * request has the signature, as there is one key and nothing to ask. */
+static bool put_key(ssh_t *s, writer_t *w)
 {
-    uint8_t key[32], blob[51], sig[64], wrapped[83];
-    ed_public(j->test_key, key);
-    store32(blob, 11);
-    memcpy(blob + 4, "ssh-ed25519", 11);
-    store32(blob + 15, 32);
-    memcpy(blob + 19, key, 32);
+    static const uint8_t type[] = {0, 0, 0, 11, 's', 's', 'h', '-', 'e', 'd', '2', '5', '5', '1', '9', 0, 0, 0, 32};
+    uint8_t blob[sizeof type + 32], key[32], signature[64];
+    memcpy(blob, type, sizeof type);
+    memcpy(blob + sizeof type, s->job->key + 32, 32);
     put_text(w, "publickey");
     put8(w, 1);
     put_text(w, "ssh-ed25519");
     put_string(w, blob, sizeof blob);
+    if (w->bad)
+        return fail(s, SSH_E_TOO_LONG);
     /* Signed: the session identifier as a string, then the request. */
-    if (w->bad || 4 + 32 + w->n > sizeof s->rx)
-        return;
+    _Static_assert(4 + 32 + ROOM <= SSH_PACKET_MAX, "what is signed fits");
+    size_t size = 36 + w->n;
     store32(s->rx, 32);
     memcpy(s->rx + 4, s->session, 32);
     memcpy(s->rx + 36, w->p, w->n);
-    ed_sign(j->test_key, s->rx, 36 + w->n, sig);
-    memcpy(wrapped, blob, 15);
-    store32(wrapped + 15, 64);
-    memcpy(wrapped + 19, sig, 64);
-    put_string(w, wrapped, sizeof wrapped);
+    ed_sign_start(&s->work.sign, s->job->key);
+    while (!ed_sign_step(&s->work.sign, s->rx, size, ED_BUDGET))
+        if (!spin(s))
+            return false;
+    if (!ed_sign_result(&s->work.sign, s->rx, size, key, signature) || memcmp(key, s->job->key + 32, 32))
+        return fail(s, SSH_E_KEY); /* The halves are of two keys. */
+    put32(w, 4 + 11 + 4 + 64);
+    put_text(w, "ssh-ed25519");
+    put_string(w, signature, sizeof signature);
+    return true;
 }
-#endif
 
 static bool login(ssh_t *s)
 {
@@ -730,12 +734,10 @@ static bool login(ssh_t *s)
     w = begin(s, USERAUTH_REQUEST);
     put_text(&w, j->user);
     put_text(&w, "ssh-connection");
-#ifdef SSH_TEST_KEY
-    if (j->test_key) {
-        put_login(s, &w, j);
-    } else
-#endif
-    {
+    if (j->key) {
+        if (!put_key(s, &w))
+            return false;
+    } else {
         put_text(&w, "password");
         put8(&w, 0);
         put_text(&w, j->password);

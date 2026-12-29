@@ -1,7 +1,7 @@
 /* An SSH client for one command: RFC 4253, 4252 and 4254. It connects,
  * checks the server's signature on the exchange hash and the host key's
- * SHA256 fingerprint before it sends any credential, logs in with a
- * password, runs one exec channel and keeps its output. No agent, no
+ * SHA256 fingerprint before it sends any credential, logs in with an
+ * Ed25519 key or a password, runs one exec channel and keeps its output. No agent, no
  * forwarding, no shell, no rekeying.
  *
  * Offered, in order of preference:
@@ -55,6 +55,7 @@ enum {
     SSH_E_AUTH,      /* the login was refused */
     SSH_E_CHANNEL,   /* the channel or the command was refused */
     SSH_E_STOPPED,   /* the caller stopped it */
+    SSH_E_KEY,       /* the key's halves do not belong together */
     SSH_E_TOO_LONG,  /* the user, password or command does not fit a packet */
 };
 
@@ -77,9 +78,9 @@ typedef struct {
     const char *user, *password, *pin, *command;
     char *out; /* stdout and stderr as they come, not terminated */
     size_t limit, used;
-    /* Tests only: an Ed25519 seed for a public key login instead of the
-     * password, as an unprivileged sshd cannot check passwords. */
-    const uint8_t *test_key;
+    /* An Ed25519 seed and its public key, or NULL. With one the password is
+     * never sent, also when the server refuses the key. */
+    const uint8_t *key;
     uint8_t kex, host, cipher; /* offered algorithms, 0 for all */
     /* Set: the command runs and only its output is awaited. */
     bool running;
@@ -107,6 +108,7 @@ typedef struct {
         ec_job_t ec;
         tls_rsa_job_t rsa;
         ed_verify_t ed;
+        ed_sign_t sign;
     } work;
     uint8_t rx[SSH_PACKET_MAX];
     uint8_t tx[SSH_SEND_MAX];
