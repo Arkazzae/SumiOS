@@ -58,6 +58,7 @@ TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_con
 TESTS   += $(BUILD)/test_s3_accounts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
+TESTS   += $(BUILD)/test_s3_pictures
 TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
 TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps $(BUILD)/test_s3_permit $(BUILD)/test_s3_transfer_apps
@@ -1591,6 +1592,17 @@ $(BUILD)/test_pictures $(BUILD)/pictures_bridge: $(PICTURES) \
 	$(CC) $(CFLAGS) $(SAN) -DPICTURES_GUARD -Icomponents/pictures/include -o $@ $(filter %.c,$^)
 $(BUILD)/app_files: $(PICTURES) $(wildcard components/pictures/src/*.h components/pictures/include/pictures/*.h)
 $(BUILD)/app_files: CFLAGS += -Icomponents/pictures/include
+# And on the card code of the device, for the time that a call may take.
+S3_PICTURES := $(PICTURES) $(addprefix targets/s3/card/,fat.c names.c volume.c directory.c files.c) \
+               components/portal/src/path.c
+$(BUILD)/test_s3_pictures: targets/s3/tests/test_pictures.c $(S3_PICTURES) tests/pictures_made.h tests/test.h \
+                          $(wildcard components/pictures/src/*.h components/pictures/include/pictures/*.h) \
+                          $(wildcard targets/s3/card/*.h) components/system/src/fat.h \
+                          components/portal/src/utf8.h components/portal/include/portal/path.h \
+                          components/portal/include/portal/private.h \
+                          sdk/include/sumios/files.h sdk/include/sumios/system.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/pictures/include -Icomponents/portal/src -o $@ $(filter %.c,$^)
 $(BUILD)/test_pictures_compare: tests/test_pictures_compare.py $(BUILD)/pictures_bridge
 	printf '#!/bin/sh\nout=$$(%s -B -W ignore $< %s 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" "$(BUILD)/pictures_bridge" > $@

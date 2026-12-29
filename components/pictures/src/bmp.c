@@ -1,6 +1,9 @@
 /* BMP without compression, 1 to 32 bits. Rows are read where they lie, so a view reads only what it
  * needs, and not every row of a picture that is much larger than the screen. A row may take several
- * steps. */
+ * steps.
+ *
+ * Most files have the last row first. They are read in the order of the file all the same, as a picture
+ * that stands on its head, because the card is slow to go back. */
 #include "internal.h"
 
 enum { BUFFER = 2048, SPAN = 64 };
@@ -8,7 +11,7 @@ enum { BUFFER = 2048, SPAN = 64 };
 typedef struct {
     pieces_t in;
     uint32_t data, stride, depth;
-    bool upwards, damaged;
+    bool damaged;
     uint8_t palette[256][3];
     struct {
         uint32_t mask;
@@ -61,15 +64,15 @@ static picture_result_t open(picture_t *p, bmp_t *g)
         p->width = little16(b + 18);
         p->height = little16(b + 20);
         g->depth = little16(b + 24);
-        g->upwards = true;
+        p->turn = 4;
         entry = 3;
     } else {
         if (head < 40 || head > 256 || !picture_read_at(p, 18, b + 18, 36))
             return PICTURE_DAMAGED;
         uint32_t h = little32(b + 22);
-        g->upwards = !(h >> 31);
+        p->turn = h >> 31 ? 1 : 4;
         p->width = little32(b + 18);
-        p->height = g->upwards ? h : 0u - h;
+        p->height = h >> 31 ? 0u - h : h;
         g->depth = little16(b + 28);
         kind = little32(b + 30);
         colours = little32(b + 46);
@@ -137,12 +140,14 @@ void picture_bmp_view(picture_t *p)
 static bool row(picture_t *p, bmp_t *g)
 {
     uint8_t rgb[SPAN * 3];
-    uint32_t y = g->upwards ? p->height - 1 - g->y : g->y, size = g->depth / 8;
+    uint32_t size = g->depth / 8;
     if (!g->begun) {
-        uint64_t at = (uint64_t)y * g->stride + g->x0 * g->depth / 8 + g->data;
+        uint64_t at = (uint64_t)g->y * g->stride + g->x0 * g->depth / 8 + g->data;
         if (at >= p->source.size)
             return false;
         pieces_go(&g->in, (uint32_t)at);
+        if (g->in.next == g->in.count && !picture_near(p, (uint32_t)at))
+            return true;
         for (int c = 0; c < 3; c++)
             picture_sink_begin(&p->sink, c, g->x0, 1);
         g->x = g->x0;

@@ -19,7 +19,7 @@ pixels lie on grey. Colour profiles are ignored. The checksums of PNG are not ch
 
 ## Limits
 
-A side has at most 65,535 pixels. Files gives the decoders 46,400 bytes, and with that:
+A side has at most 65,535 pixels. Files gives the decoders 46,408 bytes, and with that:
 
 - A PNG needs the 32 KB history of deflate and one row before scaling. That leaves 8,832 bytes for a
   row: 2,208 pixels of RGBA or 2,944 of RGB with 8 bits, half of that with 16, 7,808 with a
@@ -30,9 +30,10 @@ A side has at most 65,535 pixels. Files gives the decoders 46,400 bytes, and wit
   `PICTURE_DAMAGED`. A segment of quantization tables has at most 1,032 bytes, twice what the four
   take, and one of Huffman codes 2,184, enough for all eight.
 - No call reads the card for longer than a second, or a second more than the work it was given, at
-  0.48 ms a read and 0.30 ms a sector. What needs more is `PICTURE_DAMAGED`. The longest opening of
-  about 12,500 pictures that come with macOS and its apps takes 35 ms of that, and the photos of 12
-  megapixels made for timing 17 ms, so there is room for almost thirty times as much.
+  0.70 ms a sector. What needs more is `PICTURE_DAMAGED`. Sectors of the table of clusters count as
+  well: a jump forwards costs one for each 512 KB, and a jump back as many as lie in front of the
+  place. That holds for clusters of 4 KB in one piece. Smaller ones, or a file in many pieces, take
+  longer than the decoders know. The longest opening of 8,656 pictures that come with macOS takes 8 ms.
 - At most 100 empty IDAT chunks of a PNG in a row, and 512 fill bytes in front of a marker of a JPEG.
 
 ## How a picture comes
@@ -48,13 +49,15 @@ nearest one, because their rows are out of order.
   Closer views read all scans side by side, a row of blocks at a time, and keep no coefficients
   beyond that row.
 - PNG and GIF are read from the start for every view, which is slow far down in a large one.
-- BMP reads only the rows it needs.
+- BMP reads only the rows it needs, in the order of the file. Most have their last row first, so they
+  appear from the bottom up. A jump far into a large one is spread over several steps.
 
 ## Tests
 
 `tests/test_pictures.c` opens a file of every kind, compares the pixels with a formula, cuts the files
 at many lengths, lets the card fail at every read and changes bytes at random. `tests/pictures_made.h` makes
 the kinds that have no file, and files that would keep a decoder busy: every call has a limit for the
-card and the processor there. More changed bytes:
+card and the processor there. `targets/s3/tests/test_pictures.c` runs the decoders on the card code of
+the device and counts the sectors. More changed bytes:
 `build/host/test_pictures <count> <seed>`. `tests/test_pictures_compare.py` compares with Pillow and
 libjpeg and is skipped without Pillow. `tests/pictures/make.py` draws the files.

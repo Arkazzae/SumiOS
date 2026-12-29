@@ -5,7 +5,7 @@
 #include "sumios.h"
 
 /* What the decoders get. PNG needs all of it, 32 KB for deflate and the rest for a row. */
-enum { SHOW_ROOM = 46400 };
+enum { SHOW_ROOM = 46408 };
 
 typedef struct {
     _Alignas(8) uint8_t memory[SHOW_ROOM]; /* A picture_t and what it takes. */

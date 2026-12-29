@@ -1,11 +1,19 @@
 #include "internal.h"
 
-/* Microseconds for a read from the card, and for each sector in it. */
-enum { CALL = 480, SECTOR = 300 };
+/* Microseconds for a read, and for each sector that it takes from the card. The card code gets every
+ * sector with a command of its own and keeps the last one, so many short reads in a row cost little.
+ *
+ * It finds a place in a file along the table of clusters, from the last cluster it had, or from the
+ * first one when the place lies before that. A sector of the table leads through LINKS clusters. They
+ * are taken as 4 KB, the smallest usual ones, in one piece. */
+enum { CALL = 10, SECTOR = 700, SPAN = 8, LINKS = 128, REACH = LINKS * SPAN * 512 };
+
+/* The last sector of the file and the last one of the table. Between two calls others may read. */
+enum { DATA_HELD = 1, TABLE_HELD = 2 };
 
 /* No call reads for longer, unless it was given more work than that. A file made to be slow is
- * damaged then and does not hold up the system. Real ones open with less than a twentieth of it, see
- * the README. */
+ * damaged then and does not hold up the system. Real ones open with a small part of it, see the
+ * README. */
 enum { READS = 1000000 };
 
 /* The tests put bytes that nobody may touch behind every piece of the memory. */
@@ -34,13 +42,47 @@ void *picture_take(picture_t *p, size_t size)
 
 bool picture_read_at(picture_t *p, uint32_t at, void *data, size_t size)
 {
-    if (p->lost || p->reads <= 0 || at > p->source.size || size > p->source.size - at)
+    if (p->lost || at > p->source.size || size > p->source.size - at)
         return false;
-    int32_t cost = (int32_t)(CALL + size * SECTOR / 512);
+    uint32_t first = at / 512, last = size ? (at + (uint32_t)size - 1) / 512 : first, sectors = 0;
+    uint32_t from = p->sector / SPAN, to = last / SPAN;
+    uint8_t held = p->held;
+    if (size) {
+        sectors = last - first + !(held & DATA_HELD && first == p->sector);
+        uint32_t table = from ? (from - 1) / LINKS : 0; /* The one that led to `from`. */
+        if (first / SPAN < from)
+            from = 0;
+        if (to > from) {
+            sectors += (to - 1) / LINKS - from / LINKS + !(held & TABLE_HELD && from / LINKS == table);
+            held |= TABLE_HELD;
+        }
+        held |= DATA_HELD;
+    }
+    int32_t cost = CALL + (int32_t)sectors * SECTOR;
+    if (cost > p->reads)
+        return false;
+    if (size)
+        p->sector = last;
+    p->held = held;
     p->work -= cost;
     p->reads -= cost;
     p->lost = p->source.read(p->source.user, at, data, size) != size;
     return !p->lost;
+}
+
+bool picture_near(picture_t *p, uint32_t at)
+{
+    enum { HOP = 4 * REACH };
+    for (;;) {
+        uint32_t here = p->sector * 512, from = at / (SPAN * 512) < p->sector / SPAN ? 0 : here;
+        uint8_t byte;
+        if (at < from || at - from <= HOP)
+            return true;
+        if (p->work <= 0)
+            return false;
+        if (!picture_read_at(p, from + HOP, &byte, 1))
+            return true;
+    }
 }
 
 /* Reads end where a sector ends, because the card gives whole ones. */
@@ -123,6 +165,7 @@ void picture_view(picture_t *p, const picture_view_t *view)
 {
     p->view = *view;
     p->reads = READS;
+    p->held = 0;
     p->lost = false;
     picture_sink_start(&p->sink, view, p->width, p->height, p->turn);
     if (p->format == PICTURE_JPEG)
@@ -139,6 +182,7 @@ picture_result_t picture_step(picture_t *p, uint16_t *pixels, int32_t work)
 {
     p->work = work;
     p->reads = READS + (work > 0 ? work : 0);
+    p->held = 0;
     p->sink.pixels = pixels;
     picture_result_t r = p->format == PICTURE_JPEG  ? picture_jpeg_step(p)
                          : p->format == PICTURE_PNG ? picture_png_step(p)
