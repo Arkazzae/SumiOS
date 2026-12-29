@@ -1,5 +1,6 @@
 /* Each cartridge below is made in memory for its test. */
 #include "machine.h"
+#include "orbit.h"
 #include "stage/stage.h"
 #include "test.h"
 #include <string.h>
@@ -281,6 +282,147 @@ static void video_and_sound(void)
     }
     CHECK(samples > 10990 && samples < 11030);
     CHECK(low < -1000 && high > 1000);
+
+    /* Without a picture sprite 0, now further right, is hit at the same time. The program
+     * waits for that and counts on from there. */
+    static const uint8_t place[] = {0xa9, 8, 0x8d, 4, 0x20};
+    for (size_t i = 0; i + sizeof place <= sizeof program; i++)
+        if (!memcmp(program + i, place, sizeof place))
+            rom[16 + i + 1] = 200;
+    uint8_t *spin = rom + 16 + sizeof program - 4;
+    unsigned at = 0x8000 + sizeof program - 4;
+    memcpy(spin, (uint8_t[]){0xe6, 8, 0x4c, (uint8_t)at, (uint8_t)(at >> 8)}, 5);
+    for (int drawn = 0; drawn < 2; drawn++) {
+        CHECK_EQ(nes_init(&console, rom, size), NES_OK);
+        for (int i = 0; i < 2; i++) {
+            if (drawn)
+                frame();
+            else
+                nes_frame(&console, 0, NULL, NULL, NULL);
+        }
+        CHECK_EQ(console.ram[8], 16);
+    }
+}
+
+static uint32_t hash;
+
+static void add_hash(const void *data, size_t size)
+{
+    const uint8_t *p = data;
+    for (size_t i = 0; i < size; i++)
+        hash = (hash ^ p[i]) * 16777619u;
+}
+
+static void hash_line(void *user, int y, const uint8_t *pixels)
+{
+    (void)user;
+    (void)y;
+    add_hash(pixels, NES_WIDTH);
+}
+
+/* The built-in game, played with changing buttons. The hashes of its pictures and its sound
+ * were taken before the core was made faster. A console that nobody watches goes the same way. */
+static void unseen(void)
+{
+    static nes_t blind;
+    static const uint8_t buttons[] = {0, NES_START, NES_RIGHT, NES_A, NES_LEFT | NES_A, NES_UP};
+    CHECK_EQ(nes_init(&console, orbit_rom, sizeof orbit_rom), NES_OK);
+    CHECK_EQ(nes_init(&blind, orbit_rom, sizeof orbit_rom), NES_OK);
+    uint32_t sound = hash = 2166136261u;
+    for (int i = 0; i < 1500; i++) {
+        uint8_t b = buttons[i / 20 % 6];
+        int16_t pcm[2][NES_FRAME_SAMPLES] = {{0}};
+        size_t count = nes_frame(&console, b, hash_line, NULL, pcm[0]);
+        CHECK_EQ(nes_frame(&blind, b, NULL, NULL, pcm[1]), count);
+        CHECK(!memcmp(pcm[0], pcm[1], sizeof pcm[0]));
+        uint32_t picture = hash;
+        hash = sound;
+        add_hash(pcm[0], sizeof pcm[0]);
+        sound = hash;
+        hash = picture;
+        CHECK_EQ(blind.pc, console.pc);
+        CHECK_EQ(blind.cycles, console.cycles);
+        CHECK_EQ(blind.status, console.status);
+        if (memcmp(blind.ram, console.ram, sizeof blind.ram)) {
+            CHECK(!"RAM of the console without a picture");
+            break;
+        }
+    }
+    CHECK_EQ(hash, 0xe16f5b9d);
+    CHECK_EQ(sound, 0x95e27d19);
+}
+
+/* Runs code at $8000 for a frame. An NMI counts at $30, an IRQ at $31. */
+static void run(const uint8_t *code, size_t size, uint8_t control)
+{
+    size_t bytes = image(0, 1, 0);
+    memcpy(rom + 16, code, size);
+    memcpy(rom + 16 + 0x3f00, (uint8_t[]){0xe6, 0x30, 0x40, 0xe6, 0x31, 0x40}, 6);
+    memcpy(rom + 16 + 0x3ffa, (uint8_t[]){0, 0xbf, 0, 0x80, 3, 0xbf}, 6);
+    CHECK_EQ(nes_init(&console, rom, bytes), NES_OK);
+    console.ctrl = control;
+    frame();
+}
+
+/* A loop that waits is passed over, one that does something is not. */
+static void waits(void)
+{
+    static const uint8_t counted[] = {0xe6, 0x10, 0xa5, 0x11, 0xf0, 0xfa};
+    run(counted, sizeof counted, 0);
+    CHECK_EQ(console.idle, 0);
+    CHECK_EQ(console.ram[0x10], 147);
+    static const uint8_t adding[] = {0xa9, 7, 0xc9, 8, 0x69, 1, 0x4c, 2, 0x80};
+    run(adding, sizeof adding, 0);
+    CHECK_EQ(console.idle, 0);
+    CHECK_EQ(console.a, 64);
+    /* LDA, CMP, BNE until the NMI has counted, then a jump to itself. */
+    static const uint8_t nmi[] = {0xa5, 0x30, 0xc9, 1, 0xd0, 0xfa, 0xe6, 0x12, 0x4c, 8, 0x80};
+    run(nmi, sizeof nmi, 0x80);
+    CHECK_EQ(console.ram[0x30], 1);
+    CHECK_EQ(console.ram[0x12], 1);
+    CHECK_EQ(console.idle, 3);
+    CHECK_EQ(console.pc, 0x8008);
+    CHECK(console.cycles >= 29780 && console.cycles <= 29784);
+    /* The flag of the picture comes between two passes. */
+    static const uint8_t blank[] = {0x2c, 2, 0x20, 0x10, 0xfb, 0xe6, 0x13, 0x4c, 7, 0x80};
+    run(blank, sizeof blank, 0);
+    CHECK_EQ(console.ram[0x13], 1);
+    CHECK_EQ(console.idle, 3);
+    /* The wait ends with the NMI, and the count after it is not one. */
+    static const uint8_t woken[] = {0xa5, 0x30, 0xf0, 0xfc, 0xe6, 0x13, 0x4c, 4, 0x80};
+    run(woken, sizeof woken, 0x80);
+    CHECK_EQ(console.idle, 0);
+    CHECK_EQ(console.ram[0x30], 1);
+    CHECK_EQ(console.ram[0x13], 40);
+}
+
+/* Code runs from RAM and from battery RAM, and an instruction may lie in two pages. */
+static void places(void)
+{
+    static const uint8_t program[] = {
+        0xa2, 4, 0xbd, 0x20, 0x80, 0x9d, 0xfd, 0x07, 0x9d, 0, 0x60, /* to $07fd and $6000 */
+        0xca, 0x10, 0xf4, 0x4c, 0xfd, 0x07,
+    };
+    static const uint8_t copied[] = {0xe6, 0x40, 0x4c, 0xff, 0x9f};
+    size_t bytes = image(0, 1, 0);
+    memcpy(rom + 16, program, sizeof program);
+    memcpy(rom + 16 + 0x20, copied, sizeof copied);
+    memcpy(rom + 16 + 0x1fff, (uint8_t[]){0x4c, 0, 0x60}, 3);
+    CHECK_EQ(nes_init(&console, rom, bytes), NES_OK);
+    frame();
+    /* 11 cycles a round, and the count has gone round ten times. */
+    CHECK_EQ(console.ram[0x40], 138);
+    CHECK_EQ(console.sram[0], 0xe6);
+
+    /* The operand at $c000 is in the last bank, not in the one that follows in the file. */
+    bytes = image(2, 4, 0);
+    memcpy(rom + 16, (uint8_t[]){0x4c, 0xfd, 0xbf}, 3);
+    memcpy(rom + 16 + 0x3ffd, (uint8_t[]){0xe6, 0x40, 0x4c}, 3);
+    memcpy(rom + 16 + 0xc000, (uint8_t[]){0x02, 0xc0, 0xe6, 0x41, 0x4c, 0x04, 0xc0}, 7);
+    CHECK_EQ(nes_init(&console, rom, bytes), NES_OK);
+    frame();
+    CHECK_EQ(console.ram[0x40], 1);
+    CHECK_EQ(console.ram[0x41], 1);
 }
 
 /* A sunset over two headlands. Four palettes, one per band. */
@@ -730,6 +872,12 @@ static void paged(void)
         CHECK_EQ(n->prg[2][0], 62);
         CHECK(m.misses <= 2);
     }
+    /* A frame that is passed over leaves the picture alone. */
+    memset(screen, 0x5a, sizeof screen);
+    CHECK(nes_machine_frame(&m, NULL, 0));
+    CHECK_EQ(screen[67 * 240 + 120], 0x5a5a);
+    CHECK(nes_machine_frame(&m, &surface, 0));
+    CHECK(screen[67 * 240 + 120] != 0x5a5a);
     stage_card_in(false);
     n->ram[0] = 40;
     CHECK(!nes_machine_frame(&m, &surface, 0));
@@ -748,6 +896,9 @@ int main(void)
     cpu();
     banks();
     video_and_sound();
+    unseen();
+    waits();
+    places();
     nothing();
     library();
     errors();
