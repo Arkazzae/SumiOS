@@ -1247,16 +1247,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "2.0.0",
+          "version": "2.0.1",
           "api": 4,
           "needs": 142,
-          "size": 35860,
-          "sha256": "9be2831b75bee7bc2001ca9c487d400448add868f1f2fbec1b0d55dc8929b685",
-          "file": "store/wikipedia/2.0.0.app",
+          "size": 37400,
+          "sha256": "29ca26ba2a05428c92c834a0e0b81f50f4d221030eec72800bc0e08ffbfa79c8",
+          "file": "store/wikipedia/2.0.1.app",
           "icon": [
             "QRAtwUUYdjqBdt7BRbwQ0UGKOsG7GPAtgfDRwbu8it5BKFGDKGBfaV9aQSh5gyiIX5FfgkGjWoOjadhg2FFBo4KDo5HYiNh5AA=="
           ],
-          "sources": "d19faea6032ff9013ccc8562505d24fc0f5156c9e2c614791ba3f937f9991d45",
+          "sources": "76781dd04bad7f3caf1ac840a1895206ea98a5fb1a73f1e5a1cb09d8583514b5",
           "network": {
             "hosts": [
               "en.wikipedia.org",
