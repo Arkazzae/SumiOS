@@ -180,7 +180,7 @@ int inbox_due(inbox_t *in, uint32_t now, uint32_t up, bool *loud)
 {
     int came = 0;
     *loud = false;
-    while (now && in->waiting_n && in->waiting[0].at <= now) {
+    while (in->waiting_n && in->waiting[0].at <= now) {
         if (!inbox_is_muted(in, in->waiting[0].app)) {
             *loud |= may_be_loud(in, in->waiting[0].app, up);
             arrive(in, &in->waiting[0], INBOX_UNREAD);
@@ -320,12 +320,11 @@ bool inbox_read_waiting(inbox_t *in, const uint8_t *from, size_t size)
     /* First all of it is checked, then it is taken. */
     for (int take = 0; take < 2; take++) {
         size_t at = 1;
-        int n = 0;
         if (size < 1 + HEAD || size > INBOX_RECORD || from[0] != VERSION)
             return false;
-        for (; at < size; n++) {
+        while (at < size) {
             const uint8_t *head = &from[at];
-            if (size - at < HEAD || n == IN_RECORD)
+            if (size - at < HEAD)
                 return false;
             size_t a = head[6], b = head[7], c = head[8];
             at += HEAD;

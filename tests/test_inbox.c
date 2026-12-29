@@ -365,6 +365,10 @@ static void records(void)
         CHECK_EQ(in.waiting_n, 0);
         one[0][7 + byte] = keep;
     }
+    /* A text with a NUL inside would come back shorter than it says. */
+    one[0][10 + 20] = 0;
+    CHECK(!inbox_read_waiting(&in, one[0], n));
+    one[0][10 + 20] = 'w';
     one[0][0]++;
     CHECK(!inbox_read_waiting(&in, one[0], n));
 
