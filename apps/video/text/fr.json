@@ -1,0 +1,19 @@
+{
+  "language": "Français",
+  "refresh": "R actualiser",
+  "error": "Fichier illisible",
+  "repair": "Convertissez-la de nouveau en .svi",
+  "nocard": "Pas de carte",
+  "insert": "Insérez une carte microSD",
+  "empty": "Pas encore de vidéo",
+  "put": "Copiez vos .svi dans video",
+  "more": "32 premiers",
+  "title": "Vidéo",
+  "paused": "Pause",
+  "mute": "Son coupé",
+  "hint": "Espace lire    ← → 5 s    M son",
+  "reading": "Lecture de la carte",
+  "bench": "B test",
+  "stats": "F FPS   S sous-titres",
+  "return": "Enter   Retour"
+}

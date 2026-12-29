@@ -1,0 +1,14 @@
+{
+  "language": "Español",
+  "ask": "Buscar en la web",
+  "nothing": "Sin resultados",
+  "other_words": "Prueba otras palabras",
+  "offline": "Sin Wi-Fi",
+  "check": "Revisa la red en Ajustes",
+  "refused": "Petición rechazada",
+  "later": "inténtalo luego",
+  "failed": "Sin respuesta",
+  "again": "Enter: reintentar",
+  "enlarge": "Enter: ampliar",
+  "show_code": "Enter: código"
+}

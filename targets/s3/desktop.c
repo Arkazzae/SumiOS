@@ -1795,7 +1795,7 @@ int main(int argc, char **argv)
     render(&d, 0);
     if (!preview(argv[3], &d, NULL) || !dispatch(&d, S3_KEY_RIGHT) ||
         !dispatch(&d, S3_KEY_ENTER) || d.card != CARD_BUSY || dispatch(&d, S3_KEY_LEFT) ||
-        !s3_adjust(PREF_LANGUAGE, 1))
+        !s3_adjust(PREF_LANGUAGE, -1) || !s3_adjust(PREF_LANGUAGE, -1)) /* Polish. */
         return 1;
     d.card = CARD_NO_UPDATE;
     render(&d, 0);
@@ -1830,7 +1830,8 @@ int main(int argc, char **argv)
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
         !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) || !portal_preview(&d) ||
-        !settings_preview(&d) || !start_preview(&d, argv[15]) || !s3_adjust(PREF_LANGUAGE, -1) || !start_preview(&d, argv[16]) ||
+        !settings_preview(&d) || !start_preview(&d, argv[15]) ||
+        !s3_adjust(PREF_LANGUAGE, 1) || !s3_adjust(PREF_LANGUAGE, 1) || !start_preview(&d, argv[16]) ||
         !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
         !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) ||
         !shortcut_preview(&d) || !shot_preview(&d) || !lock_preview(&d) ||

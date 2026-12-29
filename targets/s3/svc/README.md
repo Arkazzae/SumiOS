@@ -636,7 +636,7 @@ state and page. Typing searches this directory without network traffic.
 Selecting a result on another page loads its full offers and checks the ID
 again before showing details. Installation uses the new page's token.
 
-[`summaries.py`](summaries.py) puts the summaries in Polish and Russian into
+[`summaries.py`](summaries.py) puts the summaries in the other languages into
 the build. Both stores use the [Portal dictionaries](../../../components/portal/text),
 looking up each summary by its app and the checksum of
 the English text. An app whose text has changed since shows it in English, and

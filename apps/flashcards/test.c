@@ -1,6 +1,26 @@
-#include "test.h"
+#include "picker.h"
 #include "stage/stage.h"
+#include "test.h"
 extern const os_app_t app_flashcards;
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_EXAMPLE, OS_FONT_15_BOLD, 209, 0},
+        {TEXT_DONE, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_RETRY, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_AGAIN, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_QUESTION, OS_FONT_14_BOLD, 145, 0},
+        {TEXT_ANSWER, OS_FONT_14_BOLD, 145, 0},
+        {TEXT_CORRECT, OS_FONT_14_BOLD, 145, 0},
+        {TEXT_WRONG, OS_FONT_14_BOLD, 145, 0},
+        {TEXT_REVEAL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_GRADE, OS_FONT_12_BOLD, 216, 0},
+    };
+    picker_fits();
+    WORDS_FIT(places);
+}
+
 int main(void)
 {
     stage_language("pl");
@@ -19,10 +39,12 @@ int main(void)
     stage_open(&app_flashcards);
     CHECK(stage_picture("example"));
     stage_close();
-    stage_language("ru");
-    stage_open(&app_flashcards);
-    CHECK(stage_picture("example-ru"));
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_language(languages[i]);
+        stage_open(&app_flashcards);
+        CHECK(pictured("example", languages[i]));
+        stage_close();
+    }
     stage_language("pl");
     stage_file("/flashcards/a.tsv", "4+5\t9\r\nDog\tPies\n");
     stage_file("/flashcards/b.tsv", "bad");
@@ -46,5 +68,6 @@ int main(void)
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_picture("invalid"));
     stage_close();
+    words();
     TEST_END();
 }

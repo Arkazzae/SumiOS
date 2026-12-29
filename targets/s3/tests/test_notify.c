@@ -157,15 +157,17 @@ static void posting(void)
 static void several(void)
 {
     static const struct {
-        int language, count;
+        const char *language;
+        int count;
         const char *says;
-    } forms[] = {{0, 2, "2 new notifications"}, {1, 2, "2 nowe powiadomienia"}, {1, 5, "5 nowych powiadomień"},
-                 {2, 3, "3 новых уведомления"}, {2, 5, "5 новых уведомлений"}};
+    } forms[] = {{"en", 2, "2 new notifications"}, {"es", 2, "2 notificaciones nuevas"},
+                 {"fr", 2, "2 notifications"}, {"pl", 2, "2 nowe powiadomienia"},
+                 {"pl", 5, "5 nowych powiadomień"}, {"ru", 3, "3 новых уведомления"},
+                 {"ru", 5, "5 новых уведомлений"}};
     for (unsigned i = 0; i < sizeof forms / sizeof *forms; ++i) {
-        static const char *const codes[] = {"en", "pl", "ru"};
         fresh();
         s3_preferences_t p = *s3_preferences();
-        memcpy(p.language, codes[forms[i].language], 3);
+        memcpy(p.language, forms[i].language, 3);
         CHECK(s3_preferences_apply(p));
         for (int k = 0; k < forms[i].count; ++k)
             CHECK(post(k % 2 ? "tea" : "plain", 0, k == forms[i].count - 1 ? "last" : "x", 10 + k));

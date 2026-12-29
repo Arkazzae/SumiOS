@@ -658,7 +658,7 @@ static void fitted(gfx_surface_t *s, int x, int y, const char *t, os_font_t font
 
 static const char *percent(void)
 {
-    return in_russian() ? "\u00A0%" : "%";
+    return strstr("ru fr es", os_language()) ? "\u00A0%" : "%";
 }
 
 static void degrees(char out[12], int t)

@@ -1,8 +1,8 @@
 {
   "id": "terminal",
   "name": "Terminal",
-  "names": {"pl": "Terminal", "ru": "Терминал"},
-  "version": "1.1.1",
+  "names": {"pl": "Terminal", "ru": "Терминал", "es": "Terminal", "fr": "Terminal"},
+  "version": "1.1.2",
   "summary": "A local shell to browse the card and filter text with pipes",
   "icon": "terminal.svg"
 }

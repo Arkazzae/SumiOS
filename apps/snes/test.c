@@ -2,6 +2,7 @@
 #include "../../components/snes/src/internal.h"
 #include "machine.h"
 #include "sky.h"
+#include "cartridge.h"
 #include "stage/stage.h"
 
 extern const os_app_t app_snes;
@@ -402,19 +403,24 @@ static void check_save(int counter)
     CHECK(data && size == 8192 && data[0] == counter);
 }
 
-/* Before the first game is on the card. A long folder gets no word for the first moment, and the
- * places stay as they are while the app looks at the card again. */
-static void nothing(void)
+/* Before the first game is on the card, without one and with one. */
+static void no_games(const char *language)
 {
     stage_card_in(false);
-    stage_language("ru");
+    stage_language(language);
     stage_open(&app_snes);
-    CHECK(stage_picture("no-card-ru"));
+    CHECK(pictured("no-card", language));
     stage_close();
     stage_card_in(true);
     stage_open(&app_snes);
-    CHECK(stage_picture("empty-ru"));
+    CHECK(pictured("empty", language));
     stage_close();
+}
+
+/* A long folder gets no word for the first moment, and the places stay as they are while the app
+ * looks at the card again. */
+static void nothing(void)
+{
     stage_language("en");
     char path[40];
     for (int i = 0; i < 1100; i++) {
@@ -575,6 +581,21 @@ static void card_cache(void)
     stage_close();
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_TOO_LARGE, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_STOPPED, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_NO_RAM, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_CACHE, OS_FONT_17_BOLD, 140, 2},
+    };
+    cartridge_fits();
+    WORDS_FIT(places);
+    both_fit(TEXT_SKIP, OS_FONT_15_BOLD, TEXT_AUTO, OS_FONT_14, 204);
+    both_fit(TEXT_SKIP, OS_FONT_15_BOLD, TEXT_OFF, OS_FONT_14, 204);
+}
+
 int main(void)
 {
     mapping();
@@ -585,8 +606,11 @@ int main(void)
     graphics();
     chance();
     sky_post();
+    for (int i = 0; i < LANGUAGES; i++)
+        no_games(languages[i]);
     nothing();
     library();
     card_cache();
+    words();
     TEST_END();
 }

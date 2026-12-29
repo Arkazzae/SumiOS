@@ -1,3 +1,4 @@
+#include "picker.h"
 #include "test.h"
 #include "jpeg.h"
 #include "stage/stage.h"
@@ -15,10 +16,12 @@ static void nothing(void)
     stage_press('r', 0);
     CHECK(stage_picture("empty-pl"));
     stage_close();
-    stage_language("ru");
-    stage_open(&app_video);
-    CHECK(stage_picture("empty-ru"));
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_language(languages[i]);
+        stage_open(&app_video);
+        CHECK(pictured("empty", languages[i]));
+        stage_close();
+    }
     stage_language("en");
     /* A long folder: no word for the first moment, and never that it is empty. */
     for (int i = 0; i < 750; i++) {
@@ -144,6 +147,22 @@ static void full_screen(void)
     stage_close();
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_MUTE, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_PAUSED, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_HINT, OS_FONT_12, 216, 0},
+        {TEXT_RETURN, OS_FONT_12, 152, 0},
+    };
+    picker_fits();
+    WORDS_FIT(places);
+    both_fit(TEXT_TITLE, OS_FONT_17_BOLD, TEXT_BENCH, OS_FONT_12_BOLD, 216);
+    both_fit(TEXT_STATS, OS_FONT_12_BOLD, TEXT_MORE, OS_FONT_12_BOLD, 216);
+    both_fit(TEXT_STATS, OS_FONT_12_BOLD, TEXT_REFRESH, OS_FONT_12_BOLD, 216);
+}
+
 int main(void)
 {
     nothing();
@@ -182,5 +201,6 @@ int main(void)
     CHECK(stage_picture("card-gone"));
     stage_close();
     full_screen();
+    words();
     TEST_END();
 }

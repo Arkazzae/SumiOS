@@ -1,8 +1,8 @@
 {
   "id": "sushi",
   "name": "Sushi",
-  "names": {"pl": "Sushi", "ru": "Sushi"},
-  "version": "1.0.0",
+  "names": {"pl": "Sushi", "ru": "Sushi", "es": "Sushi", "fr": "Sushi"},
+  "version": "1.0.1",
   "summary": "Decode, unpack, hash and convert text one bite at a time",
   "icon": "icon.svg"
 }

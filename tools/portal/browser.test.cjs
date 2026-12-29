@@ -9,6 +9,31 @@ let TEXTS
 // The element shows a text of the page, up to its first placeholder.
 const shows = async (element, text) => assert((await element.innerText()).includes(text.split('{')[0].trim()), text)
 
+// The terminal comes in two steps, its window on open and the command interpreter on first use.
+async function terminalLoading(page, strings) {
+  const script = '**/win-terminal.js*', wasm = '**/terminal.wasm'
+  let release
+  const slow = new Promise(resolve => { release = resolve })
+  await page.route(script, async route => { await slow; await route.abort() }, { times: 1 })
+  await page.locator('.dt:has(img[src="/icons/terminal.svg"])').click()
+  const status = page.locator('.win .empty[role=status]')
+  await shows(status, strings.loading)
+  release()
+  await status.locator('button').waitFor()
+  await shows(status, strings.e_offline)
+  await status.locator('button').click()
+  const input = page.locator('.term-input')
+  await input.waitFor()
+  await page.route(wasm, route => route.abort(), { times: 1 })
+  await input.fill('pwd')
+  await input.press('Enter')
+  await shows(page.locator('.term-output .error'), strings.termFailed)
+  await input.fill('pwd')
+  await input.press('Enter')
+  await page.locator('.term-output').getByText('/', { exact: true }).waitFor()
+  await page.locator('.win:has(.terminal) .wx').click()
+}
+
 async function desktop(page, portal, language, shot) {
   const strings = TEXTS[language]
   const dock = id => page.locator(`.dt:has(img[src="/icons/${id}.svg"])`)
@@ -132,7 +157,7 @@ async function desktop(page, portal, language, shot) {
   await search.fill('blue')
   await search.press('Enter')
   assert(await page.locator('[name=bluetooth]').evaluate(node => node === document.activeElement))
-  await search.fill({ en: 'volume', pl: 'glosnosc', ru: 'ГРОМКОСТЬ' }[language])
+  await search.fill({ en: 'volume', es: 'volumen', fr: 'volume', pl: 'glosnosc', ru: 'ГРОМКОСТЬ' }[language])
   await shot('settings-search')
   await search.press('Enter')
   assert(await volume.evaluate(node => node === document.activeElement))
@@ -330,6 +355,7 @@ async function test(browser, language, storeFlash) {
     await wait(store)
     await wait('.pill .pill-part:text-is("USB")')
     if (started) await started
+    await terminalLoading(page, TEXTS[language])
     await desktop(page, portal, language, shot)
     assert.deepEqual(calls, [])
     await click(store)

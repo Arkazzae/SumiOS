@@ -1,0 +1,23 @@
+{
+  "language": "Español",
+  "title": "Grabadora",
+  "recording": "Grabación",
+  "start": "Nueva grabación",
+  "ready": "Comprobando la tarjeta",
+  "pause": "En pausa",
+  "playing": "Reproducción",
+  "empty": "Pulsa Enter para grabar",
+  "error": "Revisa la tarjeta",
+  "retry": "R para reintentar",
+  "no_card": "Sin tarjeta",
+  "put_card": "Inserta una y pulsa R",
+  "busy": "Audio ocupado",
+  "stop": "Antes detén la música",
+  "corrupt": "El archivo está dañado",
+  "to_list": "R para volver a la lista",
+  "limit": "Demasiadas grabaciones",
+  "delete_old": "Elimina las antiguas",
+  "confirm": "¿Eliminar la grabación?",
+  "yes": "Enter para eliminar",
+  "full": "La tarjeta está llena"
+}

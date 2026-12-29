@@ -1,0 +1,13 @@
+{
+  "language": "Español",
+  "score": "Puntos",
+  "best": "Récord",
+  "paused": "En pausa",
+  "resume": "Enter para seguir",
+  "game_over": "Fin del juego",
+  "won": "Ya tienes 2048",
+  "new_best": "Nuevo récord",
+  "again": "Enter: otra partida",
+  "pause_hint": "Espacio: pausa",
+  "restart_hint": "R: reiniciar"
+}

@@ -1,0 +1,13 @@
+{
+  "language": "Français",
+  "score": "Score",
+  "best": "Record",
+  "paused": "Pause",
+  "resume": "Enter : reprendre",
+  "game_over": "Partie terminée",
+  "won": "2048 atteint",
+  "new_best": "Nouveau record",
+  "again": "Enter : rejouer",
+  "pause_hint": "Espace : pause",
+  "restart_hint": "R : rejouer"
+}

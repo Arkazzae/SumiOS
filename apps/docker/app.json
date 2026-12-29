@@ -3,9 +3,11 @@
   "name": "Docker",
   "names": {
     "pl": "Docker",
-    "ru": "Docker"
+    "ru": "Docker",
+    "es": "Docker",
+    "fr": "Docker"
   },
-  "version": "1.1.1",
+  "version": "1.1.2",
   "summary": "Inspect containers and logs and control their state",
   "icon": "icon.svg",
   "portal": {
@@ -14,7 +16,9 @@
     "help": {
       "en": "Docker Engine over mTLS. For profile 1 put dock1.ca, dock1.crt and dock1.key in /accounts on the card. Use consecutive numbers for further profiles.",
       "pl": "Docker Engine przez mTLS. Dla profilu 1 umieść dock1.ca, dock1.crt i dock1.key w /accounts na karcie. Kolejne profile mają kolejne numery.",
-      "ru": "Docker Engine по mTLS. Для профиля 1 положите dock1.ca, dock1.crt и dock1.key в /accounts на карте. Для следующих: dock2, dock3…"
+      "ru": "Docker Engine по mTLS. Для профиля 1 положите dock1.ca, dock1.crt и dock1.key в /accounts на карте. Для следующих: dock2, dock3…",
+      "es": "Docker Engine por mTLS. Para el perfil 1, copia dock1.ca, dock1.crt y dock1.key en /accounts de la tarjeta. Los demás perfiles llevan los números siguientes.",
+      "fr": "Docker Engine en mTLS. Pour le profil 1, placez dock1.ca, dock1.crt et dock1.key dans /accounts sur la carte. Numérotez les profils suivants à la suite."
     },
     "examples": {"port": "2376"},
     "window": [896, 556]

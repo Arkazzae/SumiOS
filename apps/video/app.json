@@ -3,9 +3,11 @@
   "name": "Video",
   "names": {
     "pl": "Wideo",
-    "ru": "Видео"
+    "ru": "Видео",
+    "es": "Vídeo",
+    "fr": "Vidéo"
   },
-  "version": "2.0.0",
+  "version": "2.0.1",
   "summary": "Full-screen video with sound, subtitles and an FPS counter",
   "opens": ["svi"],
   "icon": "icon.svg"

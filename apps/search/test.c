@@ -485,11 +485,16 @@ static void addresses(void)
                   "https://pl.wikipedia.org/w/api.php?action=query&format=json&formatversion=2"
                   "&redirects=1&prop=extracts%7Cpageprops&ppprop=disambiguation&exintro=1"
                   "&explaintext=1&exchars=400&titles=zegar%20%26%20s%C5%82o%C5%84ce"));
-    fresh("de", true);
-    stage_type("a\n");
-    reply(200, numbered(1));
-    stage_wait(100);
-    CHECK(strstr(sent(), "https://en.wikipedia.org/") == sent());
+    const char *languages[] = {"es", "fr", "de"};
+    const char *hosts[] = {"https://es.wikipedia.org/", "https://fr.wikipedia.org/",
+                           "https://en.wikipedia.org/"};
+    for (int i = 0; i < 3; i++) {
+        fresh(languages[i], true);
+        stage_type("a\n");
+        reply(200, numbered(1));
+        stage_wait(100);
+        CHECK(strstr(sent(), hosts[i]) == sent());
+    }
     /* The longest question, all of it in letters that take six characters each. */
     fresh("ru", true);
     for (int i = 0; i < 60; i++)
@@ -1294,13 +1299,13 @@ static void words_fit(void)
         {TEXT_CHECK, OS_FONT_14, 166},        {TEXT_AGAIN, OS_FONT_14, 166},
         {TEXT_ENLARGE, OS_FONT_12, 80},       {TEXT_SHOW_CODE, OS_FONT_12, 80},
     };
-    for (size_t l = 0; l < sizeof samples / sizeof *samples; l++) {
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
         char later[96];
         snprintf(later, sizeof later, "%s: %s", mwmbl.name,
-                 text_in(samples[l].language, TEXT_LATER));
+                 text_in(text_codes[l], TEXT_LATER));
         CHECK(width(later, Small) <= 170);
         for (size_t i = 0; i < sizeof all / sizeof *all; i++) {
-            const char *t = text_in(samples[l].language, all[i].text);
+            const char *t = text_in(text_codes[l], all[i].text);
             int w = width(t, all[i].font);
             if (w > all[i].room)
                 printf("%s takes %d px of %d\n", t, w, all[i].room);
@@ -1313,6 +1318,8 @@ int main(void)
 {
     static const char section[] = "hapi.mwmbl.org\0"
                                   "hen.wikipedia.org\0"
+                                  "hes.wikipedia.org\0"
+                                  "hfr.wikipedia.org\0"
                                   "hpl.wikipedia.org\0"
                                   "hru.wikipedia.org\0";
     stage_declares(section, sizeof section);

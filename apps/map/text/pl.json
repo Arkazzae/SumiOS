@@ -64,5 +64,8 @@
   "allow": "Zezwól na dostęp do sieci",
   "make_room": "Usuń niepotrzebne pliki",
   "check_card": "Sprawdź kartę",
-  "remove": "Usuń jedną z 32"
+  "remove": "Usuń jedną z 32",
+  "kb": "KB",
+  "mb": "MB",
+  "gb": "GB"
 }

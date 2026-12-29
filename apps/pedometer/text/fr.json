@@ -1,0 +1,14 @@
+{
+  "language": "Français",
+  "steps": "Pas",
+  "pause": "Pause",
+  "sensor": "Capteur indisponible",
+  "reset": "Enter : à zéro, Esc : annuler",
+  "hint": "Espace pause    R à zéro",
+  "resume": "Espace pour reprendre",
+  "remaining": "Restants",
+  "reached": "Objectif atteint !",
+  "save": "Échec d’enregistrement",
+  "on": "B En fond : oui",
+  "off": "B En fond : non"
+}
