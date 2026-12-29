@@ -72,3 +72,25 @@ bool s3_display_fault(uint32_t *spi_raw, uint32_t *dma_raw);
  * its values. */
 bool s3_display_again(void);
 bool s3_display_by_cpu(void); /* a strip is sent whole in the call that starts it */
+
+/* The other CPU sends the rest of a picture. After any s3_display_send:
+ *
+ *   this one    s3_display_lend, false if the picture has failed or a strip is
+ *               out to be filled
+ *   the other   s3_display_take, then _strip, _send, _poll and _failed as above,
+ *               to the end of the picture
+ *   this one    s3_display_back
+ *
+ * The strips that are queued or on the wire go with it, and the other CPU starts
+ * the next one with its first call. That has to come before the one on the wire
+ * has left, 0.87 ms at most. From _lend to _back nobody else calls anything here
+ * or in panel.h but s3_panel_light, and nothing here writes a register that other
+ * drivers share. So a failure only stops the picture, and s3_display_back does the
+ * rest of it. Not on the CPU's way (s3_display_by_cpu). */
+bool s3_display_lend(void);
+/* Each CPU counts cycles of its own, so the strip on the wire gets its time
+ * limit anew. */
+void s3_display_take(void);
+/* `whole` is false if the other CPU was stopped somewhere on its way: the
+ * picture has then failed. After a failure s3_display_again starts anew. */
+void s3_display_back(bool whole);

@@ -121,6 +121,14 @@ resets SPI2 and channel 1 and sets `s3_display_failed` until the next
 `s3_display_start` or `s3_display_again`. `s3_display_error` says which. `memory` is not read after
 that. The panel stays in column order until stop or start.
 
+## The other CPU
+
+While a large app is open CPU1 sends the end of each picture ([send.c](send.c)).
+CPU0 calls `s3_display_lend` between two strips, with those that are queued. CPU1
+calls `s3_display_take` first, as the limit of the strip on the wire counts the
+cycles of the CPU that calls. A failure on CPU1 only stops the queue. The resets
+write registers that the sound's driver writes too, so `s3_display_back` does them.
+
 ## Tests
 
     make build/host/test_s3_display        # the driver and show.c on a model board

@@ -15,6 +15,8 @@ static inline uint32_t cycles(void)
 }
 #endif
 
+#include "strips.h"
+
 enum { STRIPS = 2 };
 static _Alignas(16) uint8_t strips[STRIPS * S3_DISPLAY_STRIP];
 
@@ -23,40 +25,22 @@ bool s3_show_start(void)
     return s3_display_start(strips, STRIPS);
 }
 
-static bool picture(const desktop_t *d, unsigned piece)
+static inline __attribute__((always_inline)) void compose(const void *of, unsigned x, uint16_t *strip)
 {
-    for (unsigned x = 0; x < GFX_W; x += S3_DISPLAY_COLUMNS) {
-        uint16_t *strip;
-        while (!(strip = s3_display_strip()))
-            if (!s3_display_poll())
-                return false;
-        for (unsigned at = 0; at < S3_DISPLAY_COLUMNS; at += piece) {
-            if (at)
-                s3_display_poll();
-            s3_strip(d, x + at, piece, strip + at * GFX_ROWS);
-        }
-        /* The window is asked for with the first strip ready, as the
-         * refresh does not wait for a late start. */
-        if (!x) {
-            int us;
-            while ((us = s3_display_window(0, GFX_W)) > 0)
-                for (uint32_t from = cycles(); cycles() - from < (uint32_t)us * s3_ticks_us;) {}
-            if (us < 0)
-                return false;
-        }
-        if (!s3_display_send(S3_DISPLAY_COLUMNS))
-            return false;
+    const desktop_t *d = of;
+    unsigned piece = s3_strip_piece();
+    for (unsigned at = 0; at < S3_DISPLAY_COLUMNS; at += piece) {
+        if (at)
+            s3_display_poll();
+        s3_strip(d, x + at, piece, strip + at * GFX_ROWS);
     }
-    while (s3_display_poll()) {}
-    return !s3_display_failed();
 }
 
 bool s3_show(const desktop_t *d)
 {
-    unsigned piece = s3_strip_piece();
-    if (!piece)
+    if (!s3_strip_piece())
         return true;
-    while (!picture(d, piece))
+    while (!s3_strips(compose, d, 0, GFX_W))
         if (!s3_display_again())
             return false;
     return true;
