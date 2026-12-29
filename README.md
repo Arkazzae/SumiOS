@@ -3,7 +3,7 @@
   <img src="brand/banner.webp" width="100%" alt="SumiOS. The letter O turns over like a card and becomes a timer, a sky, an album cover, a spirit level and a snake.">
 </picture>
 
-**An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own loader, scheduler, drivers, renderer and interface, with assembly in the loops that touch every pixel. Only the drivers of Wi-Fi and Bluetooth are Espressif's, which are closed. It builds with a plain cross compiler.
+**An operating system for the [M5Stack Cardputer ADV](https://docs.m5stack.com/en/core/Cardputer-Adv), written in C.** Our own loader, scheduler, drivers, renderer and interface, with assembly in the loops that touch every pixel. Only the drivers of Wi-Fi and Bluetooth are Espressif's, which are closed (custom drivers are WIP) It builds with a plain cross compiler.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="brand/cardputer.png">
