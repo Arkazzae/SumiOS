@@ -338,6 +338,15 @@ snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned size,
     return SNES_OK;
 }
 
+/* The cycle of the IRQ on this line, or end without one. V-IRQ alone holds from the line's start. */
+static unsigned irq_at(const snes_t *s, unsigned end)
+{
+    unsigned mode = s->io[0] & 48;
+    if (!mode || ((mode & 32) && s->line != (word(s->io + 9) & 511)))
+        return end;
+    return mode & 16 ? (word(s->io + 7) & 511) * end / 341 : 0;
+}
+
 snes_result_t snes_frame(snes_t *s, uint16_t buttons, snes_line_t output, void *user)
 {
     s->buttons = buttons & 0xfff0;
@@ -354,14 +363,17 @@ snes_result_t snes_frame(snes_t *s, uint16_t buttons, snes_line_t output, void *
             if (s->io[0] & 128)
                 s->pending = true;
         }
-        unsigned mode = s->io[0] & 48;
-        if (mode && (!(mode & 32) || s->line == (word(s->io + 9) & 511))) {
-            unsigned at = mode & 16 ? (word(s->io + 7) & 511) * end / 341 : 0;
-            if (at < end) {
-                snes_execute(s, at);
+        for (unsigned at = irq_at(s, end); at < end;) {
+            snes_execute(s, at);
+            /* The program may have stopped or moved the IRQ by now. A dot behind the beam is lost. */
+            unsigned now = irq_at(s, end);
+            if (now == at || (!now && !(s->io[0] & 16))) {
                 s->irq = true;
                 s->cpu.wait = false;
             }
+            if (now <= at)
+                break;
+            at = now;
         }
         snes_execute(s, end);
         if (s->error)
