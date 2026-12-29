@@ -5,6 +5,7 @@
 #include "app.h"
 #include "civil.h"
 #include "gfx/assets.h"
+#include "gfx/path.h"
 #include "gfx/shape.h"
 #include "gfx/text.h"
 #include "home.h"
@@ -12,7 +13,7 @@
 #include "preferences.h"
 #include "store.h"
 #include "ui/dialog.h"
-#include "ui/setup.h"
+#include "ui/status.h"
 #include <string.h>
 
 /* The names of the apps that have a card, as nothing can look them up while an
@@ -90,6 +91,28 @@ static void rings(gfx_surface_t *s)
     gfx_text(s, 222, 122, keys, strlen(keys), &right);
 }
 
+static void centred(gfx_surface_t *s, int y, text_t what, const gfx_font_t *font, unsigned level)
+{
+    const char *words = s3_text(what);
+    gfx_style_t look = style(font, GFX_CENTER, level);
+    gfx_text(s, GFX_W / 2, y, words, strlen(words), &look);
+}
+
+/* A place for each digit, and thin ones for those that a PIN has at least. */
+static void places(gfx_surface_t *s, unsigned typed)
+{
+    enum { ACROSS = 12, STEP = 24, Y = 66 };
+    unsigned n = typed > S3_PIN_LEAST ? typed : S3_PIN_LEAST;
+    int x = GFX_W / 2 - (int)(n - 1) * STEP / 2;
+    for (unsigned i = 0; i < n; ++i, x += STEP) {
+        if (i < typed)
+            gfx_circle(s, GFX_FX(x), GFX_FX(Y), GFX_FX(ACROSS / 2), (gfx_ink_t){UI_FOCUS, 255});
+        else
+            gfx_arc(s, GFX_FX(x), GFX_FX(Y), GFX_FX(ACROSS / 2 - 0.75), GFX_FX(1.5), 0, 65536,
+                    (gfx_ink_t){UI_BUTTON, 255});
+    }
+}
+
 static void pin(gfx_surface_t *s, const s3_lock_view_t *v, const desktop_t *d)
 {
     static const text_t titles[] = {
@@ -97,33 +120,38 @@ static void pin(gfx_surface_t *s, const s3_lock_view_t *v, const desktop_t *d)
         [S3_LOCK_FIRST] = TEXT_LOCK_PIN_NEW, [S3_LOCK_AGAIN] = TEXT_LOCK_PIN_AGAIN,
     };
     static const text_t says[] = {
-        [S3_LOCK_SAYS_KEYS] = TEXT_LOCK_DIGITS, [S3_LOCK_SAYS_WRONG] = TEXT_LOCK_WRONG,
-        [S3_LOCK_SAYS_DIFFER] = TEXT_LOCK_DIFFER, [S3_LOCK_SAYS_UNSAVED] = TEXT_LOCK_UNSAVED,
-        [S3_LOCK_SAYS_FAILED] = TEXT_LOCK_FAILED, [S3_LOCK_SAYS_UNERASED] = TEXT_LOCK_UNERASED,
+        [S3_LOCK_SAYS_WRONG] = TEXT_LOCK_WRONG, [S3_LOCK_SAYS_DIFFER] = TEXT_LOCK_DIFFER,
+        [S3_LOCK_SAYS_UNSAVED] = TEXT_LOCK_UNSAVED, [S3_LOCK_SAYS_FAILED] = TEXT_LOCK_FAILED,
+        [S3_LOCK_SAYS_UNERASED] = TEXT_LOCK_UNERASED,
     };
-    char dots[S3_PIN_MOST * 3 + 1], note[64];
-    size_t size = 3u * v->typed;
-    for (unsigned i = 0; i < v->typed; ++i)
-        memcpy(dots + 3 * i, "\xe2\x80\xa2", 3); /* U+2022 */
-    dots[size] = 0;
-    text_t line = v->says == S3_LOCK_SAYS_UNERASED ? TEXT_LOCK_UNERASED : v->broken ? TEXT_LOCK_BROKEN :
-                  v->working ? TEXT_LOCK_CHECKING : v->wait ? TEXT_LOCK_WRONG : says[v->says];
-    ui_field_t field = {
-        .status = {.battery = d->battery < 0 ? UINT8_MAX : (uint8_t)d->battery, .locked = s3_locked()},
-        .title = s3_text(titles[v->wants]),
-        .icon = v->broken ? NULL : &gfx_icon_lock,
-        .text = dots, .cursor = size, .hint = "",
-        .line = s3_text(line),
-        .alert = v->says != S3_LOCK_SAYS_KEYS || v->broken || v->wait,
-    };
+    char clock[9], note[64];
+    ui_status_t status = {.left = s3_home_hour(clock, d->now), .locked = s3_locked(),
+                          .battery = d->battery < 0 ? UINT8_MAX : (uint8_t)d->battery};
 #ifdef S3_WIFI
-    field.status.wifi = s3_home_bars();
+    status.wifi = s3_home_bars();
 #endif
-    if (v->wait)
-        field.note = counted(note, TEXT_LOCK_WAIT, v->wait, true);
-    else if (v->says == S3_LOCK_SAYS_WRONG)
-        field.note = counted(note, TEXT_LOCK_LEFT, v->left, false);
-    ui_field(s, &field);
+    ui_status(s, &status);
+    bool unerased = v->says == S3_LOCK_SAYS_UNERASED;
+    if (v->broken) {
+        centred(s, 74, unerased ? TEXT_LOCK_UNERASED : TEXT_LOCK_BROKEN, UI_FONT_VALUE, UI_FOCUS);
+    } else {
+        centred(s, 45, titles[v->wants], UI_FONT_APP, UI_FOCUS);
+        places(s, v->typed);
+        bool wrong = !unerased && (v->wait || v->says == S3_LOCK_SAYS_WRONG);
+        if (v->working)
+            centred(s, 94, TEXT_LOCK_CHECKING, UI_FONT_VALUE, UI_SECONDARY);
+        else if (wrong || v->says)
+            centred(s, 94, wrong ? TEXT_LOCK_WRONG : says[v->says], UI_FONT_VALUE, UI_FOCUS);
+        else
+            centred(s, 94, v->typed < S3_PIN_LEAST ? TEXT_LOCK_DIGITS :
+                           s3_locked() ? TEXT_LOCK_UNLOCKS : TEXT_LOCK_NEXT, UI_FONT_VALUE, UI_SECONDARY);
+        if (wrong) {
+            gfx_style_t grey = style(UI_FONT_VALUE, GFX_CENTER, UI_SECONDARY);
+            const char *line = v->wait ? counted(note, TEXT_LOCK_WAIT, v->wait, true) :
+                                         counted(note, TEXT_LOCK_LEFT, v->left, false);
+            gfx_text(s, GFX_W / 2, 109, line, strlen(line), &grey);
+        }
+    }
     if (!v->offers)
         return;
     gfx_style_t key = style(UI_FONT_STATUS, GFX_LEFT, UI_FOCUS);

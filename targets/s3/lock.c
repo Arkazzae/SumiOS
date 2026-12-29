@@ -10,6 +10,7 @@ enum { FORMAT = 1, SALT = 16, HASH = 32, SECOND = 1000000 };
 /* Fewer rounds than this were never written, and more would hold the lock for minutes. */
 enum { ROUNDS_LEAST = 1000, ROUNDS_MOST = 1000000 };
 enum { IDLE = 10 * SECOND, AGAIN = 3 * SECOND };
+enum { UNSAID = 400000 }; /* A check says nothing for so long, as every wait. */
 
 typedef struct {
     uint8_t format, when, wrong, zero, rounds[4], salt[SALT], hash[HASH];
@@ -182,7 +183,12 @@ bool s3_lock_working(void)
 }
 
 /* The wrong try is in flash before anything of its answer can be seen, so that
- * cutting the power does not take it back. The right PIN takes it back. */
+ * cutting the power does not take it back. The right PIN takes it back.
+ * If the flash itself fails, the count and its waits hold until the next start
+ * only, and the owner still gets in: the other way a worn flash would cost all
+ * that is stored. Nobody brings this about from outside. The record was
+ * written whole when the PIN was set and is replaced by one of its size, for
+ * which the store always has room, whatever apps and the Portal have saved. */
 static void check(int64_t now)
 {
     record_t r = {0};
@@ -458,9 +464,9 @@ int s3_lock_key(const os_key_t *event, int64_t now)
         return held ? S3_LOCK_KEPT : S3_LOCK_PASS;
     if (event->kind == OS_PRESS)
         s3_lock_swallow(event->code);
-    lock.key = now;
     if (lock.job.rounds)
         return S3_LOCK_KEPT;
+    lock.key = now;
     if (lock.dialog)
         return dialog_key(event, now);
     if (lock.shows == S3_LOCK_PIN)
@@ -481,11 +487,13 @@ s3_lock_view_t s3_lock_view(int64_t now)
         .shows = lock.shows, .wants = lock.wants, .says = lock.says, .typed = lock.count,
         .left = lock.wrong < S3_LOCK_TRIES ? S3_LOCK_TRIES - lock.wrong : 1,
         .wait = waiting ? (uint16_t)((lock.until - now + SECOND - 1) / SECOND) : 0,
-        .working = lock.job.rounds != 0, .broken = lock.broken, .offers = offers(),
+        .working = lock.job.rounds && now - lock.key >= UNSAID, .broken = lock.broken, .offers = offers(),
         .asks = lock.dialog, .again = lock.twice > now, .choice = lock.choice, .next = INT64_MAX,
     };
     if (v.wait)
         v.next = lock.until - (int64_t)(v.wait - 1) * SECOND;
+    if (lock.job.rounds && !v.working && lock.key + UNSAID < v.next)
+        v.next = lock.key + UNSAID;
     if (v.again && lock.twice < v.next)
         v.next = lock.twice;
     return v;

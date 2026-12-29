@@ -128,12 +128,14 @@ static bool lock_volume(desktop_t *d)
     return ok && !s3_locked();
 }
 
-/* A banner from before the lock does not stay over it, nor does one come. */
+/* Nothing of a banner is on the lock, whether it was there before or comes
+ * meanwhile. After the PIN it shows for what is left of its time. */
 static bool lock_banner(desktop_t *d)
 {
     static uint16_t was[GFX_W * GFX_H];
     s3_banner(d, gfx_icon_camera.data, "Title", "And a line");
     bool ok = short_press(d, 'l', OS_FN, OS_PRESS);
+    short_press(d, 'l', 0, OS_RELEASE);
     render(d, 0);
     compose(d, "a banner before the lock");
     memcpy(was, shown, sizeof was);
@@ -143,8 +145,17 @@ static bool lock_banner(desktop_t *d)
     ok = ok && !memcmp(was, lock_clock, sizeof was) && !memcmp(shown, was, sizeof was);
     lock_type(d, "1234");
     lock_works(d);
+    short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
+    int64_t now = d->now;
+    d->now = d->banner.until - 1;
+    render(d, 0);
+    ok = ok && !s3_locked() && short_sheet(d);
+    ++d->now;
+    render(d, 0);
+    ok = ok && !short_sheet(d);
+    d->now = now;
     d->banner.until = 0;
-    return ok && !s3_locked();
+    return ok;
 }
 
 /* The timer of the app in front, which would have shown it itself, rings. */
@@ -171,6 +182,24 @@ static bool lock_rings(desktop_t *d)
     lock_works(d);
     d->now = now;
     return ok && !s3_locked();
+}
+
+/* The runtime closes the app under the lock, as when its sound fails. */
+static bool lock_leaves(desktop_t *d)
+{
+    short_press(d, 'l', OS_FN, OS_PRESS);
+    short_press(d, 'l', 0, OS_RELEASE);
+    s3_leave(d);
+    bool ok = s3_locked() && d->view == HOME && !*s3_app_id();
+    render(d, 0);
+    compose(d, "an app that ended under the lock");
+    ok = ok && !memcmp(shown, lock_clock, sizeof shown) && lock_deaf(d);
+    lock_type(d, "1234");
+    lock_works(d);
+    short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
+    render(d, 0);
+    compose(d, "home after an app that ended under the lock");
+    return ok && !s3_locked() && d->view == HOME;
 }
 
 /* In the way of the owner: the row, the page, the PIN twice, another choice. */
@@ -314,7 +343,7 @@ static bool lock_preview(desktop_t *d)
     OVER("lock-words");
     d->audio_error = AUDIO_OK;
     d->now = now;
-    STEP(lock_rings(d) && dispatch(d, GO_HOME));
+    STEP(lock_rings(d) && lock_leaves(d));
     s3_select(d, APPS + (unsigned)s3_apps_find("snake"));
     STEP(dispatch(d, S3_KEY_ENTER) && s3_app_game());
     OVER("lock-game");
