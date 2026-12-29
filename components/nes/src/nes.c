@@ -294,6 +294,7 @@ size_t nes_frame(nes_t *n, uint8_t buttons, nes_scanline_t line, void *user, int
 {
     size_t count = 0;
     n->buttons = buttons;
+    n->idle = 0;
     for (int y = 0; y < 262; y++) {
         n->hit = 0;
         if (y < NES_HEIGHT)

@@ -28,14 +28,16 @@ typedef struct {
 } nes_channel_t;
 
 typedef struct {
-    /* CPU and controller port. */
-    uint8_t ram[2048], a, x, y, sp, flags, buttons, shift;
+    /* CPU and controller port. idle is the length of the loop in which the
+     * program waits for an interrupt, or 0. */
+    uint8_t a, x, y, sp, flags, buttons, shift, idle;
     uint16_t pc;
     bool strobe, nmi, jam;
     int dot;
     uint32_t cycles;
     /* Four 8 KiB CPU windows and eight 1 KiB pattern windows. */
     const uint8_t *program, *prg[4], *chr[8];
+    uint8_t ram[2048];
     nes_page_t page;
     void *user;
     uint8_t sram[NES_SRAM], chr_ram[8192];
