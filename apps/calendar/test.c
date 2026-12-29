@@ -675,6 +675,7 @@ static void reminders(void)
     stage_time(&(os_time_t){2026, 12, 19, 5, 14, 5, 0, 60});
     reopen("en");
     CHECK_EQ(waiting(), 8);
+    CHECK(stage_notice(9, NULL) && !stage_notice(10, NULL));
 
     /* When summer time begins the hour on the clock stays, and in UTC it moves. */
     fresh();
