@@ -2086,16 +2086,25 @@ static void card_was_out(void)
     stage_wait(1000);
     CHECK(opened->again && opened->show.result == PICTURE_DONE && screen_is(first));
     stage_close();
-    to_picture(&app_unreadable, "1 valley");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(1000);
-    CHECK(stage_picture("picture-unreadable"));
-    stage_close();
-    to_picture(&app_half_readable, "1 valley");
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(1000);
-    CHECK(stage_picture("picture-half-readable"));
-    stage_close();
+    for (int i = 0; i < 2; i++) {
+        stage_language(i ? "pl" : "en");
+        to_picture(&app_unreadable, "1 valley");
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(1000);
+        CHECK(stage_picture(i ? "picture-unreadable-pl" : "picture-unreadable"));
+        stage_close();
+        to_picture(&app_half_readable, "1 valley");
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(1000);
+        CHECK(stage_picture(i ? "picture-half-readable-pl" : "picture-half-readable"));
+        stage_card_in(false);
+        stage_press(OS_KEY_UP, 0);
+        stage_wait(500);
+        CHECK(stage_picture(i ? "picture-no-card-first-pl" : "picture-no-card-first"));
+        stage_card_in(true);
+        stage_close();
+    }
+    stage_language("en");
 }
 
 /* The card goes while a large photo with a thumbnail comes, at any moment. No key does harm then,
