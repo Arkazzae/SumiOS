@@ -364,6 +364,33 @@ static void cleaning(void)
     }
 }
 
+/* What a site shows to a program that it does not let in is no result, and takes no place. */
+static void blocked(void)
+{
+    static const char *const away[] = {
+        "Attention Required! | Cloudflare", "Just a moment...", "Just a moment\u2026", "Access Denied",
+        "Access to this page has been denied.", "403 Forbidden", " 403  forbidden ",
+    };
+    static const char *const stay[] = {
+        "403 Forbidden - what it means", "Access denied: a film", "Just a moment", "Cloudflare", "403", "",
+        "Error 403 Forbidden",
+    };
+    enum { AWAY = sizeof away / sizeof *away, STAY = sizeof stay / sizeof *stay };
+    body_size = 0;
+    for (int i = 0; i < HITS; i++)
+        add_row("https://away.example", away[i % AWAY], "Sorry, you have been blocked");
+    for (int i = 0; i < STAY; i++)
+        add_row("https://stay.example", stay[i], "x");
+    add("]");
+    cut_everywhere(&mwmbl, body);
+    CHECK_EQ(parsed.count, STAY);
+    for (int i = 0; i < STAY; i++)
+        CHECK(!strcmp(parsed.hits[i].title, stay[i]) && !strcmp(parsed.hits[i].url, "https://stay.example"));
+    /* The title may come after the rest. */
+    CHECK(list("[{\"url\":\"https://a.example\",\"extract\":[],\"title\":[{\"value\":\"403 \"},"
+               "{\"value\":\"Forbidden\"}]}]") && !parsed.count);
+}
+
 static void long_ones(void)
 {
     static char text[1200];
@@ -1292,6 +1319,7 @@ int main(void)
     reading();
     hosts();
     cleaning();
+    blocked();
     long_ones();
     article_reading();
     addresses();
