@@ -39,7 +39,7 @@ The word has two uses, the request and the mark that a guest runs. After a resta
 
 ## Limits
 
-- The guest can write all of flash. This is no sandbox.
+- The guest can read and write all of flash, the saved Wi-Fi passwords included, and everything on the card. This is no sandbox.
 - It sees one application partition, so its own update over the air fails.
 - Data that it keeps in the first 256 bytes of slow RTC memory is lost in deep sleep: the loader uses them.
 - Flash runs in the mode the ROM set up, DIO. A guest built for QIO that relies on its own second stage for it reads flash more slowly.
