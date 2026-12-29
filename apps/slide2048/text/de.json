@@ -1,0 +1,13 @@
+{
+  "language": "Deutsch",
+  "score": "Punkte",
+  "best": "Rekord",
+  "paused": "Pause",
+  "resume": "Weiter mit Enter",
+  "game_over": "Spiel vorbei",
+  "won": "2048 erreicht!",
+  "new_best": "Neuer Rekord",
+  "again": "Enter: Neustart",
+  "pause_hint": "Leertaste: Pause",
+  "restart_hint": "R: neues Spiel"
+}
