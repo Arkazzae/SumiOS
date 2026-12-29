@@ -76,6 +76,7 @@ void nes_port_write(nes_t *n, unsigned port, uint8_t value)
         break;
     case 4:
         n->sprites[n->oam++] = value;
+        n->marked = 0;
         break;
     case 5:
         if (!n->second) {
@@ -125,22 +126,67 @@ void nes_scroll(nes_t *n)
     n->v = (v & 0x7be0) | (n->t & 0x041f);
 }
 
-static void background(nes_t *n)
+/* Four dots written at once into the bytes of a line. */
+typedef uint32_t __attribute__((may_alias)) dots_t;
+enum { EACH = 0x01010101 };
+
+/* Four bits of a pattern as four bytes, the leftmost dot first in memory. */
+static const uint32_t spread[16] = {
+    0x00000000, 0xff000000, 0x00ff0000, 0xffff0000, 0x0000ff00, 0xff00ff00, 0x00ffff00, 0xffffff00,
+    0x000000ff, 0xff0000ff, 0x00ff00ff, 0xffff00ff, 0x0000ffff, 0xff00ffff, 0x00ffffff, 0xffffffff
+};
+
+/* The words that turn the two planes into the colours of one palette. */
+typedef struct {
+    uint32_t low, high, both;
+} shades_t;
+
+static inline uint32_t dots(uint32_t backdrop, const shades_t *c, unsigned lo, unsigned hi)
 {
-    unsigned page = (n->ctrl & 16) >> 2;
-    unsigned v = n->v;
-    int fine = (v >> 12) & 7;
-    const uint8_t *tiles = n->names + table(n, v);
-    for (int x = 0; x < NES_WIDTH + 8; x += 8) {
-        unsigned index = tiles[v & 1023];
-        const uint8_t *tile = n->chr[page + (index >> 6)] + 16 * (index & 63) + fine;
-        uint8_t lo = tile[0], hi = tile[8];
-        unsigned attr = tiles[960 + ((v >> 4) & 56) + ((v >> 2) & 7)];
-        unsigned base = ((attr >> (((v >> 4) & 4) | (v & 2))) & 3) * 4;
-        for (int i = 0; i < 8; i++) {
-            unsigned pixel = ((lo >> (7 - i)) & 1) | (((hi >> (7 - i)) & 1) << 1);
-            n->line[x + i] = pixel ? (uint8_t)(base + pixel) : 0;
+    uint32_t a = spread[lo], b = spread[hi];
+    return backdrop ^ (a & c->low) ^ (b & c->high) ^ (a & b & c->both);
+}
+
+/* The two bytes of a background tile on this line. */
+static inline const uint8_t *pattern(const uint8_t *const *chr, const uint8_t *tiles, unsigned v,
+                                     unsigned row)
+{
+    unsigned index = tiles[v & 1023];
+    return chr[index >> 6] + 16 * (index & 63) + row;
+}
+
+/* Colours go straight into the line. One bit a dot in solid tells where a
+ * sprite behind the background is hidden and where sprite 0 hits it. */
+static void background(nes_t *n, unsigned grey)
+{
+    shades_t shades[4];
+    uint32_t backdrop = (n->palette[0] & grey) * EACH;
+    for (int i = 0; i < 4; i++) {
+        const uint8_t *p = n->palette + 4 * i;
+        uint32_t low = (p[1] & grey) * EACH, high = (p[2] & grey) * EACH;
+        shades[i].low = backdrop ^ low;
+        shades[i].high = backdrop ^ high;
+        shades[i].both = backdrop ^ low ^ high ^ (p[3] & grey) * EACH;
+    }
+    unsigned v = n->v & 0x7fff, fine = v >> 12;
+    const uint8_t *tiles = n->names + table(n, v), *const *chr = n->chr + ((n->ctrl & 16) >> 2);
+    dots_t *out = (dots_t *)n->line;
+    const shades_t *c = shades;
+    uint8_t *solid = n->solid, *end = solid + NES_WIDTH / 8 + 1;
+    for (bool fresh = true; solid < end; out += 2) {
+        if (fresh || !(v & 1)) {
+            unsigned attr = tiles[960 + ((v >> 4) & 56) + ((v >> 2) & 7)];
+            c = &shades[(attr >> (((v >> 4) & 4) | (v & 2))) & 3];
+            fresh = false;
         }
+        const uint8_t *tile = pattern(chr, tiles, v, fine);
+        unsigned lo = tile[0], hi = tile[8];
+        *solid++ = (uint8_t)(lo | hi);
+        if (lo | hi) {
+            out[0] = dots(backdrop, c, lo >> 4, hi >> 4);
+            out[1] = dots(backdrop, c, lo & 15, hi & 15);
+        } else
+            out[0] = out[1] = backdrop;
         if ((v & 31) == 31) {
             v ^= 0x41f;
             tiles = n->names + table(n, v);
@@ -149,58 +195,149 @@ static void background(nes_t *n)
     }
 }
 
-static void objects(nes_t *n, int y, uint8_t *pixels)
+/* Nobody sees this line. Only the two tiles below a sprite matter. */
+static void below(nes_t *n, unsigned at)
 {
-    int height = n->ctrl & 32 ? 16 : 8;
-    int count = 0, first = n->mask & 4 ? 0 : 8;
+    unsigned v = n->v & 0x7fff;
+    const uint8_t *const *chr = n->chr + ((n->ctrl & 16) >> 2);
+    for (unsigned end = at + 2; at < end; at++) {
+        unsigned column = (v & 31) + at;
+        unsigned w = (v & ~31u) | (column & 31);
+        if (column & 32)
+            w ^= 0x400;
+        const uint8_t *tile = pattern(chr, n->names + table(n, w), w, v >> 12);
+        n->solid[at] = tile[0] | tile[8];
+    }
+}
+
+/* Whether any sprite touches line y. The lines are marked once for each
+ * change of the sprites or of their height. */
+bool nes_covered(nes_t *n, int y)
+{
+    unsigned height = n->ctrl & 32 ? 16 : 8;
+    if (n->marked != height) {
+        memset(n->covered, 0, sizeof n->covered);
+        for (int i = 0; i < 256; i += 4) {
+            unsigned first = n->sprites[i] + 1u;
+            if (first >= NES_HEIGHT)
+                continue;
+            unsigned shift = first & 31;
+            uint32_t rows = (1u << height) - 1;
+            n->covered[first >> 5] |= rows << shift;
+            if (shift + height > 32)
+                n->covered[(first >> 5) + 1] |= rows >> (32 - shift);
+        }
+        n->marked = (uint8_t)height;
+    }
+    return n->covered[y >> 5] >> (y & 31) & 1;
+}
+
+static inline unsigned mirrored(unsigned bits)
+{
+    static const uint8_t reverse[16] = {0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15};
+    return reverse[bits & 15] << 4 | reverse[bits >> 4];
+}
+
+/* Eight bits that start anywhere in a row of bits, the leftmost dot highest. */
+static inline unsigned eight(const uint8_t *bits, unsigned at)
+{
+    return ((bits[at >> 3] << 8 | bits[(at >> 3) + 1]) >> (8 - (at & 7))) & 255;
+}
+
+/* The sprites of a line. pixels is NULL when nobody sees it: then only the
+ * hit of sprite 0 and the overflow flag are found. */
+static void objects(nes_t *n, int y, uint8_t *pixels, unsigned grey)
+{
+    unsigned height = n->ctrl & 32 ? 16 : 8;
+    int count = 0;
+    bool behind = n->mask & 8;
+    if (pixels)
+        memset(n->taken, 0, sizeof n->taken);
     for (int i = 0; i < 256; i += 4) {
         const uint8_t *s = n->sprites + i;
-        int row = y - s[0] - 1;
-        if ((unsigned)row >= (unsigned)height)
+        unsigned row = (unsigned)(y - 1 - s[0]);
+        if (row >= height)
             continue;
         if (++count == 9) {
             n->status |= 32;
             break;
         }
-        unsigned attr = s[2];
+        if (!pixels && (i || !behind || (n->status & 64))) {
+            if (n->status & 32)
+                break;
+            continue;
+        }
+        unsigned attr = s[2], x = s[3];
         if (attr & 128)
             row = height - 1 - row;
-        int tile = height == 16 ? (s[1] & 254) + row / 8 : s[1];
-        int page = height == 16 ? s[1] & 1 : (n->ctrl >> 3) & 1;
+        unsigned tile = height == 16 ? (s[1] & 254) + (row >> 3) : s[1];
+        unsigned page = height == 16 ? s[1] & 1 : (n->ctrl >> 3) & 1;
         const uint8_t *data = n->chr[page * 4 + (tile >> 6)] + (tile & 63) * 16 + (row & 7);
-        for (int j = 0; j < 8; j++) {
-            int x = s[3] + j;
-            if (x < first || x >= NES_WIDTH || (pixels[x] & 128))
-                continue;
-            int shift = attr & 64 ? j : 7 - j;
-            unsigned colour = ((data[0] >> shift) & 1) | (((data[8] >> shift) & 1) << 1);
-            if (!colour)
-                continue;
-            if (!i && pixels[x] && x < 255 && !n->hit)
-                n->hit = x + 1;
-            /* An earlier sprite wins even when it is behind the background. */
-            if (!(attr & 32) || !pixels[x])
-                pixels[x] = (uint8_t)(16 + (attr & 3) * 4 + colour);
-            pixels[x] |= 128;
+        unsigned lo = data[0], hi = data[8];
+        if (attr & 64) {
+            lo = mirrored(lo);
+            hi = mirrored(hi);
         }
+        unsigned dot = lo | hi, at = x + n->fine_x;
+        if (x > NES_WIDTH - 8)
+            dot &= 255u << (x - (NES_WIDTH - 8));
+        if (x < 8 && !(n->mask & 4))
+            dot &= 255u >> (8 - x);
+        if (!dot)
+            continue;
+        unsigned under = 0;
+        if (behind) {
+            if (!pixels) {
+                below(n, at >> 3);
+                if (!(n->mask & 2)) { /* the first eight dots show no background */
+                    unsigned end = n->fine_x + 8u;
+                    if (at < end)
+                        dot &= 255u >> (end - at);
+                }
+            }
+            under = eight(n->solid, at);
+        }
+        if (!i) {
+            unsigned both = dot & under;
+            int hit = both ? (int)x + 1 + __builtin_clz(both) - 24 : 0;
+            if (hit < NES_WIDTH)
+                n->hit = hit;
+        }
+        if (!pixels)
+            continue;
+        /* An earlier sprite wins even when it is behind the background. */
+        dot &= ~eight(n->taken, at);
+        n->taken[at >> 3] |= (uint8_t)(dot >> (at & 7));
+        n->taken[(at >> 3) + 1] |= (uint8_t)(dot << (8 - (at & 7)));
+        if (attr & 32)
+            dot &= ~under;
+        const uint8_t *colours = n->palette + 16 + (attr & 3) * 4;
+        for (uint8_t *p = pixels + x; dot; p++, lo <<= 1, hi <<= 1, dot = (dot << 1) & 255)
+            if (dot & 128)
+                *p = colours[(lo >> 7 & 1) | (hi >> 6 & 2)] & grey;
     }
 }
 
 void nes_picture(nes_t *n, int y, nes_scanline_t line, void *user)
 {
+    bool sprites = (n->mask & 16) && nes_covered(n, y);
+    if (!line) {
+        if (sprites)
+            objects(n, y, NULL, 0);
+        return;
+    }
+    unsigned grey = n->mask & 1 ? 0x30 : 0x3f;
     uint8_t *pixels = n->line + n->fine_x;
     if (n->mask & 8) {
-        background(n);
-        if (!(n->mask & 2))
-            memset(pixels, 0, 8);
+        background(n, grey);
+        if (!(n->mask & 2)) {
+            memset(pixels, n->palette[0] & grey, 8);
+            n->solid[0] = 0;
+            n->solid[1] &= 255u >> n->fine_x;
+        }
     } else
-        memset(pixels, 0, NES_WIDTH);
-    if (n->mask & 16)
-        objects(n, y, pixels);
-    if (line) {
-        unsigned mask = n->mask & 1 ? 0x30 : 0x3f;
-        for (int x = 0; x < NES_WIDTH; x++)
-            pixels[x] = (uint8_t)(n->palette[pixels[x] & 31] & mask);
-        line(user, y, pixels);
-    }
+        memset(pixels, n->palette[0] & grey, NES_WIDTH);
+    if (sprites)
+        objects(n, y, pixels, grey);
+    line(user, y, pixels);
 }
