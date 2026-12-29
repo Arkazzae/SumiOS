@@ -10,6 +10,7 @@ static struct {
     uint8_t bytes[INBOX_RECORD];
     size_t size;
 } kept[INBOX_RECORDS];
+static unsigned writes;
 
 static size_t load(int record, uint8_t to[INBOX_RECORD])
 {
@@ -21,6 +22,7 @@ static bool save(int record, const uint8_t *from, size_t size)
 {
     memcpy(kept[record].bytes, from, size);
     kept[record].size = size;
+    writes++;
     return true;
 }
 
@@ -56,6 +58,11 @@ void os_notify_cancel(uint16_t tag)
     deliver();
     inbox_cancel(&inbox, APP, tag);
     stage_changed();
+}
+
+unsigned stage_notice_writes(void)
+{
+    return writes;
 }
 
 void stage_mute(bool is)
