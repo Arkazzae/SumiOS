@@ -51,7 +51,7 @@ HEADERS = [ROOT / "sdk/include/sumios.h", *sorted((ROOT / "sdk/include/sumios").
 CC = os.environ.get("CC", "cc").split()
 INCLUDE = [f"-I{ROOT / folder}" for folder in
            ("components/gfx/include", "components/player/include", "components/inbox/include",
-            "sdk/include", "tools", "tests")]
+            "components/system/include", "sdk/include", "tools", "tests")]
 FLAGS = ["-std=c17", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", *INCLUDE]
 SAN = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
 
