@@ -533,7 +533,8 @@ static void relist(files_t *f, const char *select)
     if (f->folder)
         os_folder_close(f->folder);
     f->folder = NULL;
-    snprintf(f->select, sizeof f->select, "%s", select);
+    if (select != f->select) /* A retry already has the name to find. */
+        snprintf(f->select, sizeof f->select, "%s", select);
     f->count = f->used = 0;
     f->hidden = 0;
     f->selected = f->first = 0;
@@ -914,8 +915,14 @@ static void hand_over(files_t *f, const char *name, int64_t now)
         return;
     }
     f->offer_store = false;
-    if (!os_open_with(path, f->opener.id))
+    if (!os_open_with(path, f->opener.id)) {
+        /* The card may have left since listing. Let the usual empty-folder
+         * screen wait for it and find this name again when it comes back. */
+        os_entry_t found;
+        if (!os_look(path, &found) && os_error() == OS_NO_CARD)
+            return relist(f, name);
         notice(f, say(TEXT_FAILED), now);
+    }
 }
 
 static void choose(files_t *f, int action, int64_t now)
