@@ -194,7 +194,7 @@ static bool shifted(const uint8_t *in, size_t n, step_t *out)
     out->op = CAESAR;
     out->shift = (int8_t)best;
     /* Near the average of real text, and far above what the letters say as they are. */
-    return best && most * 10 > seen * 8 && (most - now) * 10 > seen * 20;
+    return most * 10 > seen * 8 && (most - now) * 10 > seen * 20;
 }
 
 bool op_guess(const uint8_t *in, size_t n, step_t *out, uint8_t *work)

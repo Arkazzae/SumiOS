@@ -794,6 +794,10 @@ static void guess_table(void)
         {"facade", NOTHING, 0},
         {"cafebabe", NOTHING, 0},
         {"Constantinople", NOTHING, 0},
+        {"annotate", NOTHING, 0}, /* This and the next two are readable as Base64, by chance. */
+        {"antiacid", NOTHING, 0},
+        {"INCONVENIENT", NOTHING, 0},
+        {"src\\new\\table", NOTHING, 0},
         {"hasło do sieci", NOTHING, 0},
         {"The quick brown fox jumps over the lazy dog", NOTHING, 0},
         {"Meet me at the station at noon.", NOTHING, 0},
