@@ -25,6 +25,28 @@ static const char *owner = "player";
 const char *s3_app_id(void) { return owner; }
 void s3_app_deny(void) {}
 
+/* The page above the open app, which the service room lends out. */
+static _Alignas(16) uint8_t page[8192];
+static bool page_taken, page_none;
+
+void *s3_app_spare(size_t size)
+{
+    CHECK(!page_taken && size <= sizeof page);
+    if (page_none)
+        return NULL;
+    memset(page, 0xa5, sizeof page);
+    page_taken = true;
+    return page;
+}
+
+void s3_app_spare_back(void *spare)
+{
+    CHECK(page_taken && spare == page);
+    for (size_t i = 0; i < sizeof page; ++i)
+        CHECK(!page[i]); /* Nobody else hears what was said. */
+    page_taken = false;
+}
+
 bool os_time(os_time_t *time)
 {
     (void)time;
@@ -571,11 +593,17 @@ static void package_audio(void)
     step(5);
     CHECK(!started && !s3_pcm_active() && !s3_voice_pending());
     codec.nack = 0;
-    CHECK(os_voice(OS_MICROPHONE));
-    for (int i = 0; i < 16; ++i)
-        CHECK(s3_pcm_push(out));
-    CHECK(!s3_pcm_push(out));
-    s3_pcm_close();
+    for (int none = 0; none < 2; ++none) {
+        page_none = none;
+        CHECK(os_voice(OS_MICROPHONE));
+        CHECK_EQ(page_taken, !none);
+        for (int i = 0; i < (none ? 16 : 64); ++i)
+            CHECK(s3_pcm_push(out));
+        CHECK(s3_pcm_full() && !s3_pcm_push(out));
+        s3_pcm_close();
+        CHECK(!page_taken);
+    }
+    page_none = false;
     CHECK(os_voice(OS_SPEAKER));
     CHECK(!os_replay(NULL, 2) && !os_replay(block, 513));
     CHECK(os_replay(block, 65) && s3_pcm_queued() && s3_pcm_wait() && !os_replay(block, 1));
@@ -703,6 +731,311 @@ static void busy_frames(const char *app, bool input, bool game)
     owner = "player";
 }
 
+/* ---- Pauses while a package has the microphone ---------------------------- */
+
+enum { BLOCK_US = S3_FRAMES * 1000000u / AUDIO_RATE, WARM = 200, PART = 512 };
+static unsigned sound_us, said, stall_ms, stall_bytes;
+static uint16_t heard_last;
+static size_t heard_total;
+static os_file_t *tape;
+
+/* The microphone hears a count, one step for each sample of the package. */
+static void passes(unsigned us)
+{
+    for (sound_us += us; sound_us >= BLOCK_US; sound_us -= BLOCK_US) {
+        unsigned n = audio_model.tail, before = audio_model.retired;
+        capture();
+        for (unsigned i = 0; i < S3_FRAMES && audio_model.retired != before; ++i)
+            blocks[n][i] = (int16_t)(uint16_t)(said + i / 4);
+        said += S3_FRAMES / 4;
+    }
+}
+
+/* A status byte of the busy card is a sixteenth of a millisecond, as one turn
+ * of the wait reads sixteen and the host's clock counts turns. */
+static void busy_byte(void)
+{
+    if (++stall_bytes % 16)
+        return;
+    ++now;
+    passes(1000);
+    if (stall_bytes / 16 >= stall_ms)
+        model.program_busy = false;
+}
+
+static void stall(unsigned ms)
+{
+    stall_ms = ms;
+    stall_bytes = 0;
+    model.busy_byte = busy_byte;
+    model.program_busy = true;
+}
+
+static void turns(unsigned ms)
+{
+    for (unsigned i = 0; i < ms; i += 6) {
+        now += 6;
+        passes(6000);
+        for (unsigned j = 0; j < 2 * S3_BUFFERS && !s3_voice_step(now, 5); ++j) {}
+    }
+}
+
+/* What Recorder does in a draw. True if every sample follows the one before. */
+static bool draws(void)
+{
+    int16_t part[PART];
+    bool whole = true;
+    for (int tries = 0; tries < 3; ++tries) {
+        size_t n = os_record(part, PART);
+        for (size_t i = 0; i < n; ++i, ++heard_total) {
+            whole &= !heard_total || (uint16_t)part[i] == (uint16_t)(heard_last + 1);
+            heard_last = (uint16_t)part[i];
+        }
+        if (n && tape)
+            CHECK(os_seek(tape, 0) && os_write(tape, part, n * 2)); /* The disk is small. */
+        if (n < PART)
+            break;
+    }
+    return whole;
+}
+
+static void listen_as(const char *app)
+{
+    setup(true);
+    s3_voice_close();
+    owner = app;
+    sound_us = said = 0;
+    heard_total = 0;
+    tape = os_open("/tape.tmp", OS_WRITE);
+    CHECK(tape);
+    CHECK(os_voice(OS_MICROPHONE));
+}
+
+static bool warm_up(void)
+{
+    for (unsigned i = 0; i < WARM && s3_pcm_active() && !heard_total; ++i) {
+        turns(6);
+        draws();
+    }
+    return s3_pcm_active() && heard_total;
+}
+
+static void ends(void)
+{
+    s3_pcm_close();
+    CHECK(!started && !page_taken);
+    CHECK(os_close(tape));
+    tape = NULL;
+    model.busy_byte = NULL;
+    model.program_busy = false;
+    s3_files_release();
+    owner = "player";
+}
+
+static void pauses(void)
+{
+    static const char *const apps[] = {"recorder", "tuner", "spectrum"};
+    uint8_t byte = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        /* Before the first service, as a file is made or a picture drawn. */
+        listen_as(apps[i]);
+        now += 100;
+        passes(100000);
+        CHECK(warm_up());
+        turns(60);
+        CHECK(draws());
+        ends();
+
+        /* The same as the codec wakes, and a card that stays busy then. */
+        listen_as(apps[i]);
+        turns(120);
+        stall(250);
+        CHECK(os_write(tape, &byte, 1) && os_seek(tape, 0) && !model.program_busy);
+        turns(120);
+        now += 100;
+        passes(100000);
+        CHECK(warm_up());
+        ends();
+    }
+
+    /* 250 ms in one block of a recording: nothing lost, nothing twice. In 400 ms
+     * the queue fills up, and the ring keeps the rest. */
+    listen_as("recorder");
+    CHECK(warm_up());
+    unsigned writes = codec.writes;
+    for (unsigned i = 0; i < 40; ++i) {
+        turns(48);
+        if (i % 10 == 5)
+            stall(i == 35 ? 400 : 250);
+        CHECK(draws());
+        s3_voice_step(now, 5); /* The ring may well be empty now. */
+        CHECK(s3_pcm_active() && !model.program_busy);
+    }
+    CHECK(heard_total > OS_VOICE_RATE * 3 / 2);
+    CHECK_EQ(codec.writes, writes);
+
+    /* The app does not read: the queue and then the ring hold on, and what
+     * is over that ends the recording. */
+    heard_total = 0;
+    turns(300);
+    CHECK(s3_pcm_active());
+    CHECK(draws());
+    turns(120);
+    for (unsigned i = 0; i < 8; ++i)
+        CHECK(draws());
+    CHECK(s3_pcm_active());
+    turns(600);
+    CHECK(!s3_pcm_active() && !s3_pcm_input() && !s3_voice_pending() && !started);
+    CHECK_EQ(codec.regs[0x0e], 0x6a);
+    /* What was heard until then is still the app's, and the page with it. */
+    CHECK(page_taken);
+    heard_total = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        CHECK(draws());
+    CHECK_EQ(heard_total, 4096);
+    CHECK(os_voice(OS_VOICE_OFF) && !page_taken && !os_record((int16_t[1]){0}, 1));
+    ends();
+
+    /* A recording has no gap: the pause that no card call covers ends it. */
+    listen_as("recorder");
+    CHECK(warm_up());
+    turns(60);
+    now += 100;
+    passes(100000);
+    s3_voice_step(now, 5);
+    CHECK(!s3_pcm_active() && !started);
+    heard_total = 0;
+    CHECK(draws() && heard_total >= 9 * 64);
+    ends(); /* s3_pcm_close, as at the end of an app. */
+
+    /* No room in the page: the short queue and the ring bridge a shorter stall. */
+    page_none = true;
+    listen_as("recorder");
+    CHECK(warm_up() && !page_taken);
+    for (unsigned i = 0; i < 8; ++i) {
+        turns(60);
+        stall(110);
+        CHECK(draws() && !model.program_busy);
+        s3_voice_step(now, 5);
+        CHECK(s3_pcm_active() && draws());
+    }
+    turns(60);
+    stall(250);
+    CHECK(os_write(tape, (uint8_t[2 * PART]){0}, 2 * PART));
+    s3_voice_step(now, 5);
+    CHECK(!s3_pcm_active() && !started);
+    heard_total = 0;
+    CHECK(draws() && heard_total == 1024);
+    ends();
+    page_none = false;
+
+    /* A listener goes on, with the codec as it was, however often. */
+    for (unsigned i = 1; i < 3; ++i) {
+        listen_as(apps[i]);
+        CHECK(!page_taken && warm_up());
+        writes = codec.writes;
+        for (unsigned j = 0; j < 5; ++j) {
+            turns(120); /* Sound from before the pause waits. */
+            now += 100 + j * 300;
+            passes((100 + j * 300) * 1000);
+            if (j % 2)
+                audio_model.dma[2] |= 1u << 6 | 1u << 8; /* The FIFO ran over too. */
+            unsigned resumed = said;
+            s3_voice_step(now, 5);
+            CHECK(s3_pcm_active() && started);
+            heard_total = 0;
+            turns(60);
+            int16_t first;
+            CHECK(os_record(&first, 1) && (uint16_t)((uint16_t)first - resumed) < 128);
+            CHECK(draws() && heard_total >= 9 * 64);
+            CHECK(said - heard_last < 128); /* The newest. */
+        }
+        CHECK_EQ(codec.writes, writes);
+        CHECK(bias());
+
+        /* No blocks at all, and a link that is broken, are still faults. */
+        if (i == 1) {
+            now += 61;
+            s3_voice_step(now, 5);
+        } else {
+            audio_model.dma[2] |= 8;
+            s3_voice_step(now, 5);
+        }
+        CHECK(!s3_pcm_active() && !started);
+        ends();
+
+        /* Also when it breaks behind blocks that are complete. */
+        for (unsigned full = 1; full < S3_BUFFERS; ++full) {
+            listen_as(apps[i]);
+            CHECK(warm_up());
+            passes(full * BLOCK_US);
+            now += full * 6;
+            audio_model.dma[2] |= 8;
+            s3_voice_step(now, 5);
+            CHECK(!s3_pcm_active() && !started);
+            ends();
+        }
+
+        /* A ring that does not start again: the codec has no clock to be told by. */
+        listen_as(apps[i]);
+        CHECK(warm_up());
+        now += 100;
+        passes(100000);
+        audio_model.stuck = true;
+        writes = codec.writes;
+        s3_voice_step(now, 5);
+        CHECK(!s3_pcm_active() && !started);
+        CHECK_EQ(codec.writes, writes);
+        audio_model.stuck = false;
+        ends();
+    }
+    listen_as("tuner");
+    codec.nack = codec.writes + 3;
+    turns(1200);
+    CHECK(!s3_pcm_active() && !started);
+    codec.nack = 0;
+    ends();
+}
+
+/* The built-in voice notes write each block while they hold it. */
+static void memo_stall(void)
+{
+    setup(true);
+    CHECK(s3_voice_key('R'));
+    CHECK_EQ(step(5), 0);
+    sound_us = said = 0;
+    for (unsigned i = 0; i < 130 && s3_voice()->state == VOICE_STARTING; ++i)
+        turns(6);
+    CHECK_EQ(s3_voice()->state, VOICE_RECORDING);
+    stall(40);
+    turns(6);
+    CHECK(!model.program_busy);
+    for (unsigned i = 0; i < 40; ++i)
+        turns(6);
+    CHECK_EQ(s3_voice()->state, VOICE_RECORDING);
+    CHECK(s3_voice_key(S3_KEY_ENTER));
+    CHECK_EQ(s3_voice()->state, VOICE_READY);
+    os_file_t *f = os_open("/VOIC0001.WAV", OS_READ);
+    int16_t block[S3_FRAMES];
+    CHECK(f && os_seek(f, 44));
+    unsigned count = 0;
+    for (uint16_t want = 0; os_read(f, block, sizeof block) == sizeof block; ++count, want += 64) {
+        if (!count)
+            want = (uint16_t)block[0];
+        CHECK_EQ((uint16_t)block[0], want);
+    }
+    CHECK(count > 40);
+    CHECK(os_close(f));
+    /* Longer than the ring, it is an error. */
+    start_memo();
+    stall(250);
+    turns(12);
+    CHECK_EQ(s3_voice()->state, VOICE_AUDIO_ERROR);
+    CHECK(!started);
+    model.busy_byte = NULL;
+    s3_voice_close();
+}
+
 int main(void)
 {
     run(false);
@@ -717,6 +1050,8 @@ int main(void)
     busy_frames("nes", false, true);
     busy_frames("p8", false, true);
     notes();
+    pauses();
+    memo_stall();
     music(false);
     music(true);
     work_memory(false, "cbr128");

@@ -122,8 +122,11 @@ const char *catalog_name(const os_package_t *p, const char *language)
 
 bool blocks_lent(void) { return drive; }
 
+static void *spare; /* What s3_app_spare gave the microphone. */
+
 bool svc_room_recall(void)
 {
+    CHECK(!spare); /* It has no holder that a recall could cancel. */
     if (!stuck)
         lent_room = 0;
     return !stuck;
@@ -133,6 +136,18 @@ void svc_room_lend(void *base, size_t size)
 {
     CHECK((uint8_t *)base + size == page.bytes + sizeof page.bytes);
     lent_room = (uint32_t)size;
+}
+
+void *svc_room_scratch(size_t size)
+{
+    CHECK(!spare);
+    return spare = size <= lent_room ? page.bytes + sizeof page.bytes - size : NULL;
+}
+
+void svc_room_return(void *lease)
+{
+    CHECK(lease && lease == spare);
+    spare = NULL;
 }
 
 /* What ends with the open app ends while its memory is still its own. */
@@ -147,7 +162,12 @@ void play_end_app(void) { ends(); }
 void s3_ir_close(void) { ends(); }
 void s3_hid_close(void) { ends(); }
 void s3_vault_close(void) { ends(); }
-void s3_pcm_close(void) { ends(); }
+void s3_pcm_close(void)
+{
+    ends();
+    if (spare)
+        s3_app_spare_back(spare);
+}
 void s3_notes_close(void) { ends(); }
 void s3_play_forget(void) { ends(); }
 void s3_files_release(void) { ends(); }
@@ -275,7 +295,9 @@ static void small(void)
     CHECK_EQ(lent_room, OS_APP_PAGE - 3008);
     CHECK(network(true));
     CHECK(lends(false) && s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == clock_us);
+    CHECK(s3_app_spare(8192) == page.bytes + sizeof page.bytes - 8192);
     s3_app_close();
+    CHECK(!spare && !s3_app_spare(8192));
     CHECK_EQ(released, 10);
     CHECK(zeros(page.bytes, 3000));
     CHECK_EQ(arena.takes, takes);

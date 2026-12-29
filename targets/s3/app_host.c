@@ -127,6 +127,25 @@ static void page_lend(uint32_t memory)
 }
 
 #ifdef S3_BOOT_APPS
+void *s3_app_spare(size_t size)
+{
+#ifdef S3_SERVICES
+    return active ? svc_room_scratch(size) : NULL;
+#else
+    (void)size;
+    return NULL;
+#endif
+}
+
+void s3_app_spare_back(void *spare)
+{
+#ifdef S3_SERVICES
+    svc_room_return(spare);
+#else
+    (void)spare;
+#endif
+}
+
 const char *s3_app_id(void)
 {
     return active ? package->id : "";

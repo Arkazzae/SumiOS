@@ -461,6 +461,8 @@ So the room has two parts, in [`room.c`](room.c):
   run, the recall says so and the page stays withheld: the shell's
   frame, the Portal, staging and app opening get NULL or false and ask
   again on their next call. A recall from a fiber is refused.
+  Recorder's 8 KiB of sound are a lease without a fiber (`s3_app_spare`),
+  which goes back before the recall as the app closes.
 
 The rules of the static part:
 

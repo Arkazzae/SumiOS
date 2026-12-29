@@ -440,8 +440,25 @@ output sample four times. It accepts up to 512 samples per call.
 The microphone and DAC share a DMA ring. One block lasts about 5.8 ms,
 so several blocks can finish while the app draws a single frame. Each
 turn of the foreground audio task processes the available blocks, up to
-one full ring. Recorder waits for the previous playback chunk to enter
-that ring before the next draw. Game Boy, NES, PICO-8 and Video also refill free DMA
+one full ring, which is 58 ms.
+
+A memory card may stay busy for 250 ms, and nothing else runs while a file
+call waits for it. So the [waits for the card](card/blocks.c) move finished
+blocks into the queue of the package. Recorder's queue holds 4096 samples,
+371 ms. It lies in the page above the app's memory for as long as the
+microphone is on. If no 8 KiB are free there, the queue has 1024 samples,
+93 ms. A full queue leaves the next blocks in the ring. When the ring is
+full too, or a pause of 58 ms has no file call in it, the microphone goes
+off. The queue stays until the app closes, so Recorder still writes what
+is in it to the file. Tuner and Analyser want the newest sound: the ring
+starts again with an empty queue, and the codec is left as it is. The same
+holds for every package during the warm-up, when nothing is heard yet. A
+codec that does not answer, 60 ms without a block, and a DMA link that
+stops before all blocks of the ring are full remain errors. The built-in
+voice notes have the ring alone.
+
+Recorder waits for the previous playback chunk to enter that ring before
+the next draw. Game Boy, NES, PICO-8 and Video also refill free DMA
 blocks when queuing samples during a draw. The [SDK](../../sdk/include/sumios/devices.h) and the
 built-in voice notes use different sample rates and file paths.
 

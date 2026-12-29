@@ -195,9 +195,12 @@ bool card_spi_transfer(const uint8_t *tx, uint8_t *rx, unsigned count)
     if (!model.selected)
         model.idle_bytes += count;
     if (rx)
-        for (unsigned i = 0; i < count; ++i)
-            rx[i] = cursor < end ? response[cursor++] :
-                    model.program_busy && model.writes ? 0 : 0xff;
+        for (unsigned i = 0; i < count; ++i) {
+            bool busy = cursor >= end && model.program_busy && model.writes;
+            rx[i] = cursor < end ? response[cursor++] : busy ? 0 : 0xff;
+            if (busy && model.busy_byte)
+                model.busy_byte();
+        }
     return !model.fault;
 }
 

@@ -73,7 +73,8 @@ void *svc_room_lease(const s3_fiber_t *holder, size_t size);
 /* Off a fiber only: size bytes for the scheduler side's own synchronous
  * use, such as reading the chat settings for the open app. It has no
  * holder, so it must go back with svc_room_return before the caller
- * returns. NULL on a fiber and in the cases above. */
+ * returns, or, for s3_app_spare (app.h), before the end of the open app asks
+ * for the page. NULL on a fiber and in the cases above. */
 void *svc_room_scratch(size_t size);
 void svc_room_return(void *lease);
 /* The fiber ended or broke: its connections and leases go back now, so

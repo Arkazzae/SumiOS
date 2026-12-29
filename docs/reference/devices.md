@@ -79,6 +79,8 @@ size_t os_record(int16_t *samples, size_t count);
 
 Takes what the microphone has heard, up to 512 samples (46 ms) a call. Returns how many it copied. It gives 0 for a larger `count` or when the microphone is not on.
 
+Sound goes on while a file call waits for the memory card. Up to 371 ms of it wait for Recorder, so call `os_record` until it gives fewer samples than you asked for. If more is missed, the recording ends. Tuner and Analyser get the newest 93 ms and lose what is older. Open files before you turn the microphone on.
+
 ```c
 size_t n = os_record(a->samples, 512);
 if (n)

@@ -17,3 +17,8 @@ bool blocks_lent(void);
  * False while it is lent. */
 bool blocks_reserve(bool on);
 bool blocks_reserved(void);
+
+/* A card may stay busy for 250 ms, and nothing else runs meanwhile. This is
+ * called over and over in these waits. It has to be short and leave the card
+ * and its files alone. Empty in blocks.c, voice.c has the one that works. */
+void blocks_meanwhile(void);
