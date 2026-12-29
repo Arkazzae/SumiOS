@@ -1,0 +1,15 @@
+{
+  "language": "English",
+  "ask": "What are you looking for?",
+  "searching": "Searching…",
+  "asking": "Asking Mwmbl and Wikipedia",
+  "nothing": "Nothing found",
+  "other_words": "Try other words",
+  "offline": "No Wi-Fi",
+  "check": "Look in Settings",
+  "refused": "Mwmbl refused",
+  "later": "Try again in a few minutes",
+  "failed": "No answer",
+  "again": "Enter asks again",
+  "enlarge": "Enter: large"
+}
