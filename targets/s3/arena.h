@@ -17,8 +17,10 @@ typedef enum { S3_ARENA_WAIT, S3_ARENA_READY, S3_ARENA_REFUSED } s3_arena_t;
 
 /* One step, once a scheduler turn, with the same `state` until the answer is
  * not S3_ARENA_WAIT. The app must open in the turn that answers READY.
- * REFUSED after S3_ARENA_WAIT_MS, for a larger state, or when it is taken
- * already: everything is as before, except that music has stopped. */
+ * REFUSED S3_ARENA_WAIT_MS after the second call, for a larger state, or when
+ * it is taken already: everything is as before, except that music has stopped.
+ * The time of the first call does not count. It may be from before the app was
+ * copied from the card, which takes longer than that. */
 s3_arena_t s3_arena_take(uint32_t now, size_t state);
 /* Zeroes it and lets the others start again. Wi-Fi and the tunnel come back
  * by themselves. Nothing without a take. */

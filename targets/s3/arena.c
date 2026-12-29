@@ -33,9 +33,10 @@ _Static_assert(RAM_ARENA_SIZE >= OS_STATE_MAX + OS_BLOCK_MAX, "the most that an 
 enum { NOT_TAKEN, TASKS, STACK, WIFI, PAGE, ASK, TAKEN };
 
 static struct {
-    uint32_t since; /* of the first call of a take */
+    uint32_t since; /* of the second call of a take */
     uint16_t state; /* the size asked for */
     uint8_t step;
+    bool counts;    /* `since` is set */
 } a;
 
 /* From the linker, not RAM_ARENA_SIZE: with --room the plan moves the start
@@ -82,13 +83,16 @@ s3_arena_t s3_arena_take(uint32_t now, size_t state)
     if (state > S3_ARENA_STATE || a.step == TAKEN || (a.step != NOT_TAKEN && state != a.state))
         return S3_ARENA_REFUSED;
     if (a.step == NOT_TAKEN) {
-        a.since = now;
+        a.counts = false;
         a.state = (uint16_t)state;
         a.step = TASKS;
         s3_play_refuse(true);
         svc_tasks_hold(true, NULL);
         s3_play_stop();
         svc_vpn_pause();
+    } else if (!a.counts) {
+        a.counts = true;
+        a.since = now;
     } else if (now - a.since >= S3_ARENA_WAIT_MS) {
         let_go();
         return S3_ARENA_REFUSED;

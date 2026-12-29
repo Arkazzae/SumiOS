@@ -47,6 +47,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - Loading messages no longer flash for a moment in network apps, Files, Music, Video and the emulators.
 - Games and videos run on without sound when the volume is 0. Before, the emulators and Video closed with "Sound muted".
 - A cancelled request in a network app says that it was cancelled, not that the list is empty.
+- Emulators open at the first try after an update. With Wi-Fi on, the first start could end with "Memory is still in use".
 - SNES games that move or stop a picture interrupt within a line no longer get the old one.
 - Sega 8-bit starts a Master System BIOS with a built-in game when its file name contains `[BIOS]`.
 - Master System games marked `(Europe, Brazil)` and the like run at the European speed.
