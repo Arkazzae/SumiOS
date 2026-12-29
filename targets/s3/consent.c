@@ -159,8 +159,10 @@ bool s3_consent_due(const os_app_t *app, const os_package_t *package, bool *offi
     const char *section;
     size_t size = declared(package, &section);
     /* The gate reads the whole package, so it is asked only where its
-     * verdict counts. Toolkit's service wants it too, and it has no section. */
-    *official = ((size && rules_fixed(section)) || !strcmp(package->id, SVC_TOOLKIT)) &&
+     * verdict counts. Toolkit's service and what Sushi may do (app.h) want it
+     * too, and they have no section. */
+    *official = ((size && rules_fixed(section)) || !strcmp(package->id, SVC_TOOLKIT) ||
+                 !strcmp(package->id, S3_SUSHI)) &&
                 s3_apps_genuine(package);
     if (!size || access_word(package->id, section, *official) == ACCESS_ALLOWED)
         return false;
