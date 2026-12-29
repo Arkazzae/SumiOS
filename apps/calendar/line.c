@@ -13,6 +13,12 @@
  * words count only on a device in their language, or in a line with a word that is surely of it,
  * such as "demain". In such a line "18h" is an hour, while "2h" is how long something takes, unless
  * "à" or "a las" comes before it. */
+
+/* A line is short, so its reader is built for size: the app stays within one page of flash. */
+#ifdef __XTENSA__
+#pragma GCC optimize("Os")
+#endif
+
 #include <string.h>
 
 #include "calendar.h"
