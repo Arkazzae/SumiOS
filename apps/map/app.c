@@ -82,7 +82,7 @@ static int64_t library(picker_t *p, gfx_surface_t *s, int64_t now)
         }
         int j = p->count++;
         while (j && strcmp(e.name, p->names[j - 1]) < 0) {
-            strcpy(p->names[j], p->names[j - 1]);
+            memcpy(p->names[j], p->names[j - 1], sizeof p->names[j]);
             --j;
         }
         if (p->selected && j <= p->selected)
