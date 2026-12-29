@@ -1138,7 +1138,7 @@ static void words_fit(void)
         {TEXT_OFFLINE, OS_FONT_17_BOLD, 166}, {TEXT_REFUSED, OS_FONT_17_BOLD, 166},
         {TEXT_FAILED, OS_FONT_17_BOLD, 166},  {TEXT_OTHER_WORDS, OS_FONT_14, 166},
         {TEXT_CHECK, OS_FONT_14, 166},        {TEXT_AGAIN, OS_FONT_14, 166},
-        {TEXT_ENLARGE, OS_FONT_12, 80},
+        {TEXT_ENLARGE, OS_FONT_12, 80},       {TEXT_SHOW_CODE, OS_FONT_12, 80},
     };
     for (size_t l = 0; l < sizeof samples / sizeof *samples; l++) {
         char later[96];
