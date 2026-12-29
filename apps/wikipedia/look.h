@@ -77,6 +77,19 @@ static int volume_of(const wiki_t *a, const char *word)
         i++;
     return i;
 }
+static uint32_t capital(uint32_t c)
+{
+    if ((c >= 'a' && c <= 'z') || (c >= 0xe0 && c < 0xff && c != 0xf7) || (c >= 0x430 && c < 0x450))
+        return c - 32;
+    if (c >= 0x450 && c < 0x460)
+        return c - 80;
+    /* From here on a capital and its small letter are neighbours. */
+    if ((c >= 0x139 && c < 0x149) || (c >= 0x179 && c < 0x17f))
+        return c & 1 ? c : c - 1;
+    return (c >= 0x100 && c < 0x178 && c != 0x131 && c != 0x138 && c != 0x149) || c == 0x491
+               ? c & ~1u
+               : c;
+}
 static void volume(gfx_surface_t *s, int i, int up, uint32_t letter, unsigned cloth, unsigned edge,
                    unsigned band)
 {
@@ -108,19 +121,23 @@ static void shelf(const wiki_t *a, gfx_surface_t *s, int64_t now)
     int out = 256 - (256 - t) * (256 - t) / 256;
     bool wrong = a->outcome == BUSY || a->outcome == FAILED;
     const uint16_t *label = labels(a);
+    const char *typed = a->query + strspn(a->query, " ");
+    uint32_t wanted = capital(gfx_utf8(&typed, typed + strlen(typed)));
     for (int i = 0; i < VOLUMES; i++) {
+        /* K has Ł in it. The volume that is out shows the letter that was typed. */
+        uint32_t letter = i == a->volume ? wanted : label[i];
         int part = i == a->volume ? out : i == a->before ? 256 - out : 0;
         if (a->outcome == OFFLINE)
-            volume(s, i, PULLED * part / 256, label[i], LOST, 0xb9bfc6, SHADE);
+            volume(s, i, PULLED * part / 256, letter, LOST, 0xb9bfc6, SHADE);
         else if (a->outcome == NOTHING && i == a->volume) {
             int x = i * 241 / VOLUMES, w = (i + 1) * 241 / VOLUMES - x - 1;
             char text[4];
-            size_t n = utf8(text, label[i]);
+            size_t n = utf8(text, letter);
             fill(s, x, SHELF, w, BOTTOM - SHELF, SHADE);
             gfx_style_t st = {os_font(CaptionB), GFX_CENTER, 0, ink(GREY)};
             gfx_text(s, x + (w + 1) / 2, SHELF + 24, text, n, &st);
         } else
-            volume(s, i, PULLED * part / 256, label[i],
+            volume(s, i, PULLED * part / 256, letter,
                    between(DEEP, wrong && i == a->volume ? RED : LINK, part),
                    between(0x5578b8, wrong && i == a->volume ? 0xd06a6a : 0x7ea0e6, part),
                    between(BAND, wrong && i == a->volume ? 0xf0b8b8 : PALE, part));

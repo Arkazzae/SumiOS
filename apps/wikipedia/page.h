@@ -142,8 +142,10 @@ static void forward(wiki_t *a, int64_t now)
         return;
     }
     if (lay(a, a->page.next, &p)) {
-        if (!p.count)
+        if (!p.count) {
+            a->turning = false;
             return;
+        }
         push(a, a->page.from);
         show_page(a, &p);
     } else if (a->done) {
