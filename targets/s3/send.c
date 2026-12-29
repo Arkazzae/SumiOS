@@ -75,10 +75,11 @@ typedef struct {
 _Static_assert(offsetof(shared_t, fault) == S3_CORE1_FAULT && sizeof(shared_t) <= 64, "idle.S and send_s3.S");
 #define S ((shared_t *)(void *)ram_core1)
 
-/* The memory at ram_core1 is this file's from OPEN on. */
+/* Only OPEN and the states above it may use ram_core1. */
 enum {
     CLOSED,
     GONE,   /* and CPU1 is not started again */
+    BUSY,   /* report the refusal without touching ram_core1 */
     OPEN,   /* CPU1 is in its reset */
     RESTS,  /* it waits for a picture */
     SENDS,
@@ -179,6 +180,11 @@ static void settle(void)
 
 static bool start(void)
 {
+    /* Check again after a pause, before changing either cache. */
+    if (!s3_core1_free()) {
+        step = BUSY;
+        return false;
+    }
     S->asked = 0;
     S->done = NOT_UP;
     S->fault = 0;
@@ -246,6 +252,10 @@ void s3_send_open(void)
 {
     if (step != CLOSED || s3_display_by_cpu())
         return;
+    if (!s3_core1_free()) {
+        step = BUSY;
+        return;
+    }
     memset(S, 0, sizeof *S);
     S->told = UINT8_MAX;
     step = OPEN;
@@ -259,6 +269,12 @@ void s3_send_close(void)
 
 bool s3_send_news(uint32_t out[3])
 {
+    if (step == BUSY) {
+        step = CLOSED;
+        out[0] = S3_SEND_TAKEN;
+        out[1] = out[2] = 0;
+        return true;
+    }
     if (step <= OPEN || S->told == S->why)
         return false;
     S->told = S->why;

@@ -13,6 +13,9 @@
 
 enum { S3_CORE1_ANY, S3_CORE1_RADIO, S3_CORE1_PICTURES };
 
+/* Only CPU0 changes the owner. Check before touching memory and cache
+ * registers that the other user may still need. */
+bool s3_core1_free(void);
 /* Lets it run from `entry`, where its ROM calls with a stack of the ROM's:
  * 0x3fceb710 to 0x3fced710 is written until `entry` has changed it. False while
  * the other user has it. */

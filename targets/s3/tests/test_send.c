@@ -143,6 +143,8 @@ unsigned s3_idle_until(unsigned deadline)
 static unsigned user;
 uint8_t s3_core1_pictures;
 
+bool s3_core1_free(void) { return !plan.taken && !user; }
+
 bool s3_core1_start(unsigned who, void (*entry)(void))
 {
     CHECK_EQ(who, S3_CORE1_PICTURES);
@@ -383,14 +385,32 @@ static void other_pictures(void)
 static void old_way(void)
 {
     boot();
-    plan.taken = true;
-    s3_send_open();
-    draw();
-    CHECK(!show(true));
-    why(S3_SEND_TAKEN, 0, 0);
-    CHECK(!show(true));
-    s3_send_close();
-    plan.taken = false;
+    /* An owner at open, or one that appeared while the screen was dark.
+     * Even the error report must leave its state alone. */
+    for (unsigned dark = 0; dark < 2; ++dark) {
+        if (dark) {
+            s3_send_open();
+            CHECK(frame());
+            s3_send_pause();
+            shut = 0;
+        }
+        unsigned starts = cpus.starts;
+        plan.taken = true;
+        unsigned char other[RAM_CORE1_SIZE];
+        memset(other, 0xa5, sizeof other);
+        memcpy(ram_core1, other, sizeof other);
+        if (!dark)
+            s3_send_open();
+        draw();
+        CHECK(!show(true));
+        why(S3_SEND_TAKEN, 0, 0);
+        CHECK(!show(true));
+        s3_send_close();
+        CHECK_EQ(cpus.starts, starts);
+        CHECK_EQ(shut, 0);
+        CHECK(!memcmp(ram_core1, other, sizeof other));
+        plan.taken = false;
+    }
     s3_send_open();
     CHECK(frame());
     s3_send_close();
