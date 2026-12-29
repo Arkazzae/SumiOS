@@ -159,6 +159,52 @@ static void interrupts(void)
     }
 }
 
+/* The core leaves out the rounds of a loop that only waits. What such a loop sees and when it
+ * ends must not change, and a loop with an effect has to run every time. */
+static void loops(void)
+{
+    static const struct {
+        uint8_t code[24];
+        unsigned at, count; /* A byte of work RAM after three frames. */
+    } cases[] = {
+        /* INC $20, BRA. */
+        {{0xe6, 0x20, 0x80, 0xfc}, 0x20, 54},
+        /* LDA $2180, BNE, INC $20, BRA: only the address of the port moves on. */
+        {{0xad, 0x80, 0x21, 0xd0, 0xfb, 0xe6, 0x20, 0x80, 0xf7}, 0x20, 174},
+        /* LDA $4212, AND #$40, BEQ, INC $20, LDA $4212, AND #$40, BNE, BRA: 3 * 262 lines. */
+        {{0xad, 0x12, 0x42, 0x29, 0x40, 0xf0, 0xf9, 0xe6, 0x20, 0xad, 0x12, 0x42, 0x29, 0x40, 0xd0,
+          0xf9, 0x80, 0xee},
+         0x20,
+         786 & 255},
+        /* LDA $10, BEQ, STZ $10, INC $20, JMP: once an NMI. */
+        {{0xa5, 0x10, 0xf0, 0xfc, 0x64, 0x10, 0xe6, 0x20, 0x4c, 0, 0x81}, 0x20, 3},
+        /* LDA $4210, BPL, INC $20, BRA: the flag is there once a frame. */
+        {{0xad, 0x10, 0x42, 0x10, 0xfb, 0xe6, 0x20, 0x80, 0xf7}, 0x20, 3},
+        /* INY, BNE, INC $20, BRA: only Y changes. */
+        {{0xc8, 0xd0, 0xfd, 0xe6, 0x20, 0x80, 0xf9}, 0x20, 103},
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+        /* LDA #$80, STA $4200, JMP to the end of a page, where another JMP goes on over it. */
+        static const uint8_t begin[] = {0xa9, 0x80, 0x8d, 0, 0x42, 0x4c, 0xfe, 0x83};
+        static const uint8_t over[] = {0x4c, 0, 0x81};
+        static const uint8_t nmi[] = {0xe6, 0x10, 0x40}; /* INC $10, RTI */
+        memset(cart, 0, sizeof cart);
+        header(cart, false);
+        put_word(cart + 0x7ffa, 0x8010);
+        memcpy(cart, begin, sizeof begin);
+        memcpy(cart + 16, nmi, sizeof nmi);
+        memcpy(cart + 0x100, cases[i].code, sizeof cases[i].code);
+        memcpy(cart + 0x3fe, over, sizeof over);
+        CHECK_EQ(boot(32768), SNES_OK);
+        for (int k = 0; k < 300; k++)
+            s.ram[0x1000 + k] = k == 299 ? 0 : 1;
+        s.waddr = 0x1000;
+        for (int k = 0; k < 3; k++)
+            CHECK_EQ(snes_frame(&s, 0, NULL, NULL), SNES_OK);
+        CHECK_EQ(s.ram[cases[i].at], cases[i].count);
+    }
+}
+
 static uint16_t first[SNES_HEIGHT];
 /* The colour of the console, red in the lowest bits, from the one of a line. */
 static uint16_t bgr(uint32_t c)
@@ -224,6 +270,55 @@ static void graphics(void)
     snes_write(&s, 0x2131, 1);
     snes_render(&s, 0, capture, NULL);
     CHECK_EQ(first[0], 1023);
+}
+
+static uint32_t seed;
+static unsigned any(void)
+{
+    seed = seed * 1103515245 + 12345;
+    return seed >> 16;
+}
+static void set(unsigned reg, unsigned v)
+{
+    snes_write(&s, 0x2100 + reg, v);
+}
+/* Lines of a machine full of chance: every mode with sprites, windows, mosaic and colour math.
+ * The hashes come from the renderer that worked dot by dot. */
+static void chance(void)
+{
+    static const uint32_t want[8] = {
+        0x3540db92u, 0xd165b198u, 0xf2ef2ec9u, 0xc766addau,
+        0x167e01f4u, 0xbdc7d394u, 0xf5922ddeu, 0x53302ba7u,
+    };
+    CHECK_EQ(boot(32768), SNES_OK);
+    for (unsigned mode = 0; mode < 8; mode++) {
+        uint32_t hash = 2166136261u;
+        seed = mode + 1;
+        for (unsigned i = 0; i < SNES_VRAM; i++) /* A quarter of the rows is empty. */
+            s.vram[i] = (i * 2654435761u >> 9) & 0x60 ? any() & (i & 64 ? any() : 255) : 0;
+        for (unsigned i = 0; i < 300; i++) {
+            if (!(i & 7)) {
+                set(0x21, 0);
+                for (unsigned k = 0; k < 512; k++)
+                    set(0x22, any());
+                set(2, 0);
+                set(3, 0);
+                for (unsigned k = 0; k < 544; k++)
+                    set(4, any());
+            }
+            for (unsigned r = 1; r <= 0x32; r++)
+                if (r != 4 && r != 0x15 && (r < 0x18 || r > 0x19) && r != 0x22) {
+                    set(r, r == 5 ? mode | (any() & 0xf8) : any() & (r == 6 && i & 3 ? 15 : 255));
+                    if ((r >= 13 && r <= 20) || (r >= 0x1b && r <= 0x20))
+                        set(r, any() & (r >= 0x1b && i & 1 ? 1 : 255));
+                }
+            set(0, i % 5 ? 15 : any() & 15);
+            set(0x33, any() & 64);
+            snes_render(&s, any() % SNES_HEIGHT, capture, &hash);
+            hash = (hash ^ s.ppu.regs[62]) * 16777619u;
+        }
+        CHECK_EQ(hash, want[mode]);
+    }
 }
 
 static void sky_post(void)
@@ -426,7 +521,9 @@ int main(void)
     mapping();
     processor();
     interrupts();
+    loops();
     graphics();
+    chance();
     sky_post();
     nothing();
     library();

@@ -27,7 +27,7 @@ enum {
 };
 
 typedef enum { SNES_OK, SNES_BAD_ROM, SNES_CHIP, SNES_NO_RAM, SNES_IO, SNES_STOP } snes_result_t;
-/* A page stays valid until the next call. Offsets exclude the copier header. */
+/* The last two pages asked for stay valid. Offsets exclude the copier header. */
 typedef const uint8_t *(*snes_page_t)(void *user, unsigned offset);
 /* The line has 256 colours with blue in bits 0..4, red in 11..15 and green in 21..26. The gaps
  * leave room to mix two of them, and the upper half on the lower one is RGB565. */
@@ -37,7 +37,16 @@ typedef struct {
     uint16_t a, x, y, d, s, pc;
     uint8_t db, pb, p;
     bool emu, wait;
+    uint32_t nz; /* While the CPU runs, N and Z. */
 } snes_cpu_t;
+
+/* The last jump back, to find loops that wait. */
+typedef struct {
+    snes_cpu_t cpu;
+    const uint8_t *ip;
+    unsigned cycles;
+    uint32_t ax;
+} snes_loop_t;
 
 typedef struct {
     uint8_t regs[64], oam[544];
@@ -59,8 +68,16 @@ typedef struct {
     bool hirom, pal, battery, dirty, fast;
     snes_page_t page;
     void *user;
-    const uint8_t *last;
-    unsigned base;
+    /* The windows for code and for data, by the address the CPU has for them. */
+    const uint8_t *code, *data;
+    unsigned code_at, code_size, code_page, data_at, data_page;
+    /* Where the instructions are read. An instruction on the edge of a window is in `edge`. */
+    const uint8_t *start, *stop;
+    uintptr_t bias;
+    uint8_t edge[4];
+    unsigned until;
+    snes_loop_t loop;
+    bool still, beam; /* Nothing changed since the last jump back, and $4212 was read. */
     snes_result_t error;
     uint32_t waddr;
     uint16_t buttons, serial, joy, quotient, product;
