@@ -389,7 +389,13 @@ static void store_pages(void)
     CHECK(asked(&sh, NULL) < 0);
     press(&sh, OS_KEY_RIGHT, 0);
     CHECK_EQ(sh.store_row, 1);
-    CHECK(asked(&sh, NULL) < 0);
+    /* Down goes row by row, also to the short last one, and only from there to the next page. */
+    static const uint8_t down[] = {6, 11, LINK_APPS_MAX - 1};
+    for (int i = 0; i < 3; i++) {
+        press(&sh, OS_KEY_DOWN, 0);
+        CHECK_EQ(sh.store_row, down[i]);
+        CHECK(asked(&sh, NULL) < 0);
+    }
     press(&sh, OS_KEY_DOWN, 0);
     CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
     CHECK_EQ(r.store.page, 1);
