@@ -5,7 +5,7 @@
     "pl": "Wikipedia",
     "ru": "Википедия"
   },
-  "version": "2.0.1",
+  "version": "2.0.2",
   "summary": "Search Wikipedia over Wi-Fi and keep articles on microSD",
   "icon": "icon.svg",
   "network": {"hosts": ["en.wikipedia.org", "pl.wikipedia.org", "de.wikipedia.org", "fr.wikipedia.org", "es.wikipedia.org", "it.wikipedia.org", "uk.wikipedia.org", "ru.wikipedia.org"]}
