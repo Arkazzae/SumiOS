@@ -62,38 +62,31 @@ runtime.c: sound
 # when the count is done again.
 analog.c: analog_host analog_mmio_write analog_read
 app_host.c: s3_app_typing s3_home_frame s3_app_page_lent s3_app_game s3_app_library_memory os_language s3_app_tilted
-app_string.c: strncmp strcmp strnlen memmove memchr
+app_string.c: strncmp strcmp strnlen memmove
 awake.c: awake_level awake_at awake_dark_us
 blocks.c: blocks_stop blocks_lent
-bmi270.c: put
 civil.c: os_time s3_notice s3_notice_tick s3_notice_focus s3_wall_update s3_notice_at front
 color.c: gfx_grey gfx_rgb
 desktop.c: s3_strip_piece s3_strip s3_bare_strip label
-files.c: s3_files_release live_stream
 guard.c: s3_guard_pass
 hid.c: s3_hid_pending s3_hid_draining
 ir.c: s3_ir_poll
-launcher.c: box s3_launcher_layer
 libgcc:_ashldi3.o
 libgcc:_bswapsi2.o
 libgcc:_lshrdi3.o
-map.c: in_code
 notes.c: s3_notes_open s3_notes_sound
 panel.c: send s3_panel_command run command
 path.c: finish to cells gfx_icon row_out blend icon_outline fill
 playback.c: s3_play_ready s3_play_changed s3_play_pending s3_play_time s3_play_live s3_play_scanning
-preferences.c: s3_preferences s3_off_time s3_brightness s3_text s3_text_in
-runtime.c: guarded input show redraw timers battery schedule_save paint
+preferences.c: s3_preferences s3_off_time s3_brightness s3_text_in
+runtime.c: guarded input show redraw timers paint
 scheduler.c: s3_arm s3_clock_update s3_cancel s3_run s3_wait s3_draw_delay
-sd.c: sd_stop
 shape.c: gfx_round edge part reach span side round_rows make_box
-store.c: s3_storage start s3_store_flush checksum
+store.c: s3_storage start
 surface.c: mix_level gfx_clear gfx_surface_init
 text.c: advance gfx_text_width blend8 gfx_text_ellipsis gfx_text glyph
 tiles.c: along
 tools.c: s3_tool_typing
 transfer.c: s3_transfer
-vault.c: s3_vault_pending s3_vault_close
+vault.c: s3_vault_pending
 voice.c: s3_voice_capture s3_voice_pending
-volume.c: volume_lookup
-xip.c: window progress
