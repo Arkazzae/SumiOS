@@ -47,7 +47,8 @@ nearest one, because their rows are out of order.
   Files opens it again.
 - A baseline JPEG over one megapixel shows its Exif thumbnail first, if it has one. The place of
   every few rows is remembered, so moving a zoomed picture does not start from the top.
-- A progressive JPEG shows its first scan at 1/8, which is all a large one needs on this screen.
+- A progressive JPEG shows its first scan at 1/8, which is all a large one needs on this screen. With
+  coarse tables of quantization the later bits are read as well, or the colours would be wrong.
   Closer views read all scans side by side, a row of blocks at a time, and keep no coefficients
   beyond that row.
 - PNG and GIF are read from the start for every view, which is slow far down in a large one.

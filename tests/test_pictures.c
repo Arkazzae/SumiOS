@@ -588,6 +588,86 @@ static void extremes(void)
     CHECK_EQ(in_time("40 scans", &m, 100000), PICTURE_DAMAGED);
 }
 
+/* Opens a made file and draws all of it at a size. */
+static picture_result_t draw_made(const made_t *m, uint32_t fails_at, int32_t w, int32_t h, uint16_t *pixels)
+{
+    card_t card = {m->data, m->size, fails_at, 0, 0, 0, 0};
+    picture_source_t source = {read_card, &card, m->size};
+    picture_t *p = malloc(APP_MEMORY);
+    picture_view_t v = {w, h, 0, 0, 0, 0, 0, 0, true};
+    v.w = (int16_t)(w < PICTURE_W ? w : PICTURE_W);
+    v.h = (int16_t)(h < PICTURE_H ? h : PICTURE_H);
+    memset(pixels, 0x55, PIXELS * sizeof *pixels);
+    CHECK_EQ(picture_open(p, APP_MEMORY, &source), PICTURE_MORE);
+    picture_result_t r = show(p, &card, &v, pixels, STEP);
+    /* Once more, as what came behind the first scan is known by now. */
+    if (r == PICTURE_DONE)
+        r = show(p, &card, &v, pixels, STEP);
+    uint32_t pw, ph;
+    picture_size(p, &pw, &ph);
+    CHECK((pw > ph) == (w > h));
+    free(p);
+    return r;
+}
+
+/* What a JPEG may bring behind its first scan. */
+static void late_parts(void)
+{
+    static uint16_t want[PIXELS], pixels[PIXELS];
+    made_t m = {0}, k = {0};
+
+    /* A table in the place of one that is in use. */
+    make_apart(&m, 200, 130, false);
+    make_apart(&k, 200, 130, true);
+    CHECK_EQ(draw_made(&m, UINT32_MAX, 200, 130, want), PICTURE_DONE);
+    CHECK_EQ(draw_made(&k, UINT32_MAX, 200, 130, pixels), PICTURE_DONE);
+    CHECK(!memcmp(want, pixels, sizeof pixels));
+    free(m.data);
+    free(k.data);
+
+    /* The last bit of the first values. With a coarse table it counts: 3 times 72 are 27 levels. With
+     * a fine one the second scan is not even looked for. */
+    m = k = (made_t){0};
+    make_late_bit(&m, 1600, 1200, 72);
+    CHECK_EQ(draw_made(&m, UINT32_MAX, 160, 120, pixels), PICTURE_DONE);
+    CHECK_EQ(pixels[60 * PICTURE_W + 80] >> 5 & 63, (128 + 27) >> 2);
+    uint32_t second = make_late_bit(&k, 1600, 1200, 16);
+    CHECK_EQ(draw_made(&k, second + 1024, 160, 120, pixels), PICTURE_DONE);
+    free(m.data);
+    free(k.data);
+
+    /* An orientation. The picture is on the screen, so it stays as it is. */
+    m = k = (made_t){0};
+    make_scans(&m, 16, 1600, 1, false);
+    uint32_t at = m.size - 2; /* In front of the second scan. */
+    while (m.data[at] != 0xFF || m.data[at + 1] != 0xDA)
+        at--;
+    put(&k, m.data, at);
+    put_marker(&k, 0xE1, 32);
+    put(&k, "Exif\0\0II*\0\10\0\0\0\1\0\x12\1\3\0\1\0\0\0\6\0\0\0\0\0\0\0", 32);
+    put(&k, m.data + at, m.size - at);
+    CHECK_EQ(draw_made(&m, UINT32_MAX, 128, 12800, want), PICTURE_DONE);
+    CHECK_EQ(draw_made(&k, UINT32_MAX, 128, 12800, pixels), PICTURE_DONE);
+    CHECK(!memcmp(want, pixels, sizeof pixels));
+    free(m.data);
+    free(k.data);
+}
+
+/* A BMP has its last row first. When it ends early, the rows it has are shown. */
+static void half_a_bmp(void)
+{
+    static uint16_t want[PIXELS], pixels[PIXELS];
+    made_t m = {0};
+    make_bmp(&m, 40, 100, 24, false, NULL);
+    CHECK_EQ(draw_made(&m, UINT32_MAX, 40, 100, want), PICTURE_DONE);
+    m.size -= 50 * 120;
+    CHECK_EQ(draw_made(&m, UINT32_MAX, 40, 100, pixels), PICTURE_DAMAGED);
+    CHECK(!memcmp(want + 50 * PICTURE_W, pixels + 50 * PICTURE_W, 50 * PICTURE_W * sizeof *pixels));
+    for (int x = 0; x < 40; x++)
+        CHECK_EQ(pixels[49 * PICTURE_W + x], 0);
+    free(m.data);
+}
+
 static uint32_t seed = 1;
 
 static uint32_t rnd(uint32_t n)
@@ -678,6 +758,8 @@ int main(int argc, char **argv)
     reads_fail();
     made_to_be_slow();
     extremes();
+    late_parts();
+    half_a_bmp();
     mistakes(400, 60);
     TEST_END();
 }
