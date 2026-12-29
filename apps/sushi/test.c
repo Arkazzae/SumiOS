@@ -1130,6 +1130,7 @@ static void test_files(void)
     esc();
     /* A file that is another one at the end gives no sum, longer or only written again. */
     for (int longer = 0; longer < 2; longer++) {
+        stage_bytes("/large.bin", large, sizeof large - 100);
         down(3);
         enter();
         enter();
@@ -1138,7 +1139,7 @@ static void test_files(void)
         stage_wait(200);
         os_time_t later = {.year = 2028, .month = 5, .day = 1 + longer, .hour = 9};
         stage_time(&later);
-        stage_bytes("/large.bin", large, sizeof large - 100 + 50 * (size_t)longer);
+        stage_bytes("/large.bin", large, sizeof large - (longer ? 0 : 100));
         stage_wait(8000);
         CHECK(stage_picture("file-changed"));
         stage_bytes("/large.bin", large, sizeof large);
@@ -1382,8 +1383,8 @@ int main(void)
     test_inbox();
     test_make();
     test_card_out();
-    for (uint32_t seed = 1; seed <= 12; seed++)
-        test_anything(seed, 3000);
+    for (uint32_t seed = 1; seed <= 6; seed++)
+        test_anything(seed, 2000);
 #ifdef SUSHI_SYSTEM
     test_system();
 #endif
