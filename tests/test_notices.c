@@ -315,7 +315,6 @@ static void settings(void)
     press(OS_KEY_DOWN);
     press(OS_KEY_ENTER);
     CHECK(inbox.quiet && inbox.silent);
-    CHECK_EQ(inbox.keep, INBOX_KEEP_SWITCHES);
     press(OS_KEY_DOWN); /* There is no third row. */
     press(OS_KEY_ENTER);
     CHECK(!inbox.silent);

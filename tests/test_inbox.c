@@ -8,9 +8,56 @@
 
 static inbox_t in;
 
+/* A store as the device has one: whole records, and it can be full. */
+static struct {
+    uint8_t bytes[INBOX_RECORD];
+    size_t size;
+} kept[INBOX_RECORDS];
+static size_t room_left = 3 * INBOX_RECORD;
+static int saves;
+
+static size_t load(int record, uint8_t to[INBOX_RECORD])
+{
+    memcpy(to, kept[record].bytes, kept[record].size);
+    return kept[record].size;
+}
+
+static bool save(int record, const uint8_t *from, size_t size)
+{
+    size_t all = size;
+    for (int i = 0; i < INBOX_RECORDS; i++)
+        all += i == record ? 0 : kept[i].size;
+    saves++;
+    CHECK(size <= INBOX_RECORD);
+    CHECK(size != kept[record].size || memcmp(from, kept[record].bytes, size)); /* Only changes. */
+    if (size > kept[record].size && all > room_left)
+        return false;
+    memcpy(kept[record].bytes, from, size);
+    kept[record].size = size;
+    return true;
+}
+static const inbox_store_t store = {load, save};
+
+static void restart(void)
+{
+    memset(&in, 0xA5, sizeof in);
+    inbox_start(&in, &store);
+}
+
 static void fresh(void)
 {
-    memset(&in, 0, sizeof in);
+    memset(kept, 0, sizeof kept);
+    room_left = 3 * INBOX_RECORD;
+    restart();
+}
+
+static int waiting(void)
+{
+    inbox_entry_t e;
+    int n = 0;
+    while (inbox_waiting(&in, n, &e))
+        n++;
+    return n;
 }
 
 static inbox_result_t now(const char *app, unsigned tag, const char *title)
@@ -23,19 +70,20 @@ static inbox_result_t later(const char *app, unsigned tag, const char *title, un
     return inbox_post(&in, app, (uint16_t)tag, title, "line", (int64_t)NOON + seconds, NOON);
 }
 
-static bool titles(const inbox_entry_t *list, int n, const char *want)
+static bool titles(bool waits, const char *want)
 {
     char all[1024] = "";
-    for (int i = 0; i < n; i++) {
+    inbox_entry_t e;
+    for (int i = 0; waits ? inbox_waiting(&in, i, &e) : i < in.come_n; i++) {
         strcat(all, i ? " " : "");
-        strcat(all, list[i].title);
+        strcat(all, waits ? e.title : in.come[i].title);
     }
     if (strcmp(all, want))
         printf("  got \"%s\", want \"%s\"\n", all, want);
     return !strcmp(all, want);
 }
-#define CAME(want)  CHECK(titles(in.come, in.come_n, want))
-#define WAITS(want) CHECK(titles(in.waiting, in.waiting_n, want))
+#define CAME(want)  CHECK(titles(false, want))
+#define WAITS(want) CHECK(titles(true, want))
 
 static int due(unsigned seconds, unsigned up)
 {
@@ -123,8 +171,16 @@ static void room(void)
     CHECK_EQ(later("three", 0, "w", 5), INBOX_REFUSED);
     /* One with a known tag needs no place. */
     CHECK_EQ(later("two", 3, "again", 1), INBOX_WAITS);
-    CHECK_EQ(in.waiting_n, INBOX_MAX);
-    CHECK(!strcmp(in.waiting[0].title, "again"));
+    CHECK_EQ(waiting(), INBOX_MAX);
+    inbox_entry_t e;
+    CHECK(inbox_waiting(&in, 0, &e) && !strcmp(e.title, "again") && e.tag == 3);
+    CHECK(!strcmp(e.app, "two") && !strcmp(e.line, "line") && e.at == NOON + 1);
+    CHECK(!inbox_waiting(&in, -1, &e) && !inbox_waiting(&in, INBOX_MAX, &e));
+    /* A free place in the first record is found again. */
+    inbox_cancel(&in, "one", 0);
+    CHECK_EQ(waiting(), 8);
+    CHECK_EQ(later("three", 0, "w", 5), INBOX_WAITS);
+    CHECK(kept[0].size > 1);
 }
 
 static void tags(void)
@@ -147,11 +203,11 @@ static void tags(void)
     CAME("h e c b");
 
     later("tea", 9, "i", 30);
-    in.keep = 0;
+    saves = 0;
     CHECK_EQ(later("tea", 9, "i", 30), INBOX_SAME);
-    CHECK_EQ(in.keep, 0);
+    CHECK_EQ(saves, 0);
     CHECK_EQ(later("tea", 9, "i", 31), INBOX_WAITS);
-    CHECK_EQ(in.keep, INBOX_KEEP_WAITING);
+    CHECK_EQ(saves, 1);
     CHECK_EQ(later("tea", 9, "j", 31), INBOX_WAITS);
     WAITS("j");
 
@@ -167,15 +223,42 @@ static void tags(void)
 static void refused(void)
 {
     fresh();
+    saves = 0;
     CHECK_EQ(now("tea", 0, ""), INBOX_REFUSED);
     CHECK_EQ(now("tea", 0, NULL), INBOX_REFUSED);
     CHECK_EQ(now("tea", 0, " \n "), INBOX_REFUSED);
     CHECK_EQ(inbox_post(&in, "tea", 0, "a", NULL, -1, NOON), INBOX_REFUSED);
     CHECK_EQ(inbox_post(&in, "tea", 0, "a", NULL, 1LL << 32, NOON), INBOX_REFUSED);
     CHECK_EQ(inbox_post(&in, "tea", 0, "a", NULL, NOON, 0), INBOX_REFUSED); /* No clock. */
-    CHECK_EQ(in.come_n + in.waiting_n + in.keep, 0);
+    CHECK_EQ(in.come_n + waiting() + saves, 0);
     CHECK_EQ(inbox_post(&in, "tea", 0, "a", NULL, 0, 0), INBOX_CAME); /* Now needs none. */
     CHECK_EQ(in.come[0].at, 0);
+    /* Without a store nothing can wait, and the rest works. */
+    memset(&in, 0, sizeof in);
+    CHECK_EQ(later("tea", 0, "a", 5), INBOX_REFUSED);
+    CHECK_EQ(now("tea", 0, "a"), INBOX_CAME);
+    CHECK(inbox_mute(&in, "tea"));
+}
+
+/* No room: the call says so, and what was there before is as it was. */
+static void full_store(void)
+{
+    fresh();
+    CHECK_EQ(later("tea", 1, "a", 10), INBOX_WAITS);
+    CHECK_EQ(now("tea", 2, "b"), INBOX_CAME);
+    room_left = kept[0].size + 5;
+    CHECK_EQ(later("tea", 0, "c", 20), INBOX_REFUSED);
+    CHECK_EQ(later("tea", 2, "d", 20), INBOX_REFUSED);
+    CHECK_EQ(later("tea", 1, "a much longer title", 30), INBOX_REFUSED);
+    WAITS("a");
+    CAME("b");
+    CHECK_EQ(later("tea", 1, "e", 30), INBOX_WAITS);
+    WAITS("e");
+    restart();
+    WAITS("e");
+    CHECK_EQ(due(30, 0), 1);
+    CAME("e");
+    CHECK_EQ(kept[0].size, 0);
 }
 
 /* 47 bytes, never half a letter. */
@@ -212,10 +295,11 @@ static void time_passes(void)
     later("tea", 0, "a", 10);
     later("day", 0, "b", 20);
     later("day", 0, "c", 30);
+    saves = 0;
     CHECK_EQ(due(9, 100), 0);
-    in.keep = 0;
+    CHECK_EQ(saves, 0);
     CHECK_EQ(due(10, 101), 1);
-    CHECK_EQ(in.keep, INBOX_KEEP_WAITING);
+    CHECK_EQ(saves, 1);
     CAME("a");
     CHECK_EQ(in.come[0].at, NOON + 10);
     CHECK_EQ(inbox_unread(&in), 1);
@@ -260,10 +344,10 @@ static void muting(void)
     fresh();
     later("tea", 0, "a", 10);
     later("day", 0, "b", 10);
-    in.keep = 0;
+    saves = 0;
     CHECK(inbox_mute(&in, "tea"));
-    CHECK_EQ(in.keep, INBOX_KEEP_SWITCHES);
     CHECK(inbox_mute(&in, "tea"));
+    CHECK_EQ(saves, 1);
     CHECK_EQ(in.muted_n, 1);
     CHECK_EQ(now("tea", 0, "c"), INBOX_REFUSED);
     CHECK_EQ(due(10, 1), 1); /* What waited comes to nothing. */
@@ -282,12 +366,10 @@ static void muting(void)
     inbox_unmute(&in, "m3");
     CHECK(!inbox_is_muted(&in, "m3") && inbox_is_muted(&in, "m2") && inbox_is_muted(&in, "m4"));
     CHECK(inbox_mute(&in, "tea"));
-    in.keep = 0;
+    saves = 0;
     inbox_set(&in, true, false);
-    CHECK_EQ(in.keep, INBOX_KEEP_SWITCHES);
-    in.keep = 0;
     inbox_set(&in, true, false);
-    CHECK_EQ(in.keep, 0);
+    CHECK_EQ(saves, 1);
 }
 
 static void reading(void)
@@ -324,70 +406,157 @@ static void removed_app(void)
 
 static void records(void)
 {
-    static uint8_t one[2][INBOX_RECORD], switches[INBOX_RECORD];
-    static inbox_t was;
     char title[60];
-    fresh();
-    CHECK_EQ(inbox_pack_waiting(&in, 0, one[0]), 0);
-    CHECK_EQ(inbox_pack_switches(&in, switches), 0);
+    inbox_entry_t was[INBOX_MAX], e;
     /* The largest there can be. */
     memset(title, 'w', sizeof title);
     title[59] = 0;
-    for (unsigned i = 0; i < 16; i++)
-        inbox_post(&in, i % 2 ? "fifteen-bytes-1" : "fifteen-bytes-2", (uint16_t)(0xFF00 + i),
-                   title, title, NOON + 1000 - (int64_t)i, NOON);
-    size_t n = inbox_pack_waiting(&in, 0, one[0]), m = inbox_pack_waiting(&in, 1, one[1]);
-    CHECK_EQ(n, 1 + 8 * (9 + 15 + 47 + 47));
-    CHECK_EQ(m, n);
-    was = in;
     fresh();
-    CHECK(inbox_read_waiting(&in, one[0], n) && inbox_read_waiting(&in, one[1], m));
-    CHECK_EQ(in.waiting_n, 16);
-    CHECK(!memcmp(in.waiting, was.waiting, sizeof in.waiting));
+    for (unsigned i = 0; i < 16; i++)
+        CHECK_EQ(inbox_post(&in, i % 2 ? "fifteen-bytes-1" : "fifteen-bytes-2", (uint16_t)(0xFF00 + i),
+                            title, title, NOON + 1000 - (int64_t)i, NOON), INBOX_WAITS);
+    CHECK_EQ(kept[0].size, 1 + 8 * (9 + 15 + 47 + 47));
+    CHECK_EQ(kept[1].size, kept[0].size);
+    for (int i = 0; i < INBOX_MAX; i++)
+        CHECK(inbox_waiting(&in, i, &was[i]) && was[i].at == NOON + 985u + (unsigned)i);
+    restart();
+    for (int i = 0; i < INBOX_MAX; i++)
+        CHECK(inbox_waiting(&in, i, &e) && !memcmp(&e, &was[i], sizeof e));
     /* What was due while the device was off comes at the start with its own time. */
     CHECK_EQ(due(990, 0), 6);
     CHECK_EQ(in.come[0].at, NOON + 990);
     CHECK_EQ(in.come[5].at, NOON + 985);
+    CHECK_EQ(waiting(), 10);
+    restart();
+    CHECK_EQ(waiting(), 10);
+    CHECK_EQ(due(990, 0), 0);
 
-    /* Every shorter record is refused whole, and so is every wrong length. */
+    /* Every shorter record is refused whole, and so is every wrong byte. */
+    fresh();
+    for (unsigned i = 0; i < 8; i++)
+        inbox_post(&in, "fifteen-bytes-1", 0, title, title, NOON + 10 + (int64_t)i, NOON);
+    size_t n = kept[0].size;
     for (size_t cut = 0; cut < n; cut++) {
-        fresh();
-        bool ok = inbox_read_waiting(&in, one[0], cut);
-        CHECK_EQ(ok, cut > 1 && (cut - 1) % 118 == 0);
-        if (!ok)
-            CHECK_EQ(in.waiting_n, 0);
+        kept[0].size = cut;
+        restart();
+        CHECK_EQ(waiting(), cut % 118 == 1 ? (int)(cut / 118) : 0);
     }
-    for (int byte = 0; byte < 3; byte++) {
-        uint8_t keep = one[0][7 + byte];
-        one[0][7 + byte] = 200;
-        fresh();
-        CHECK(!inbox_read_waiting(&in, one[0], n));
-        CHECK_EQ(in.waiting_n, 0);
-        one[0][7 + byte] = keep;
+    kept[0].size = n;
+    static const struct {
+        int at;
+        uint8_t wrong;
+    } bad[] = {{0, 2}, {7, 16}, {8, 0}, {8, 48}, {9, 48}, {7, 200}, {8, 200}, {9, 200}, {10 + 20, 0}};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; i++) {
+        uint8_t right = kept[0].bytes[bad[i].at];
+        kept[0].bytes[bad[i].at] = bad[i].wrong;
+        restart();
+        CHECK_EQ(waiting(), 0);
+        CHECK_EQ(due(100, 0), 0);
+        kept[0].bytes[bad[i].at] = right;
     }
-    /* A text with a NUL inside would come back shorter than it says. */
-    one[0][10 + 20] = 0;
-    CHECK(!inbox_read_waiting(&in, one[0], n));
-    one[0][10 + 20] = 'w';
-    one[0][0]++;
-    CHECK(!inbox_read_waiting(&in, one[0], n));
+    restart();
+    CHECK_EQ(waiting(), 8);
+    /* The place of a damaged one is used again. */
+    kept[0].bytes[0] = 9;
+    restart();
+    CHECK_EQ(later("tea", 0, "a", 5), INBOX_WAITS);
+    WAITS("a");
 
     fresh();
     inbox_set(&in, true, true);
     inbox_mute(&in, "tea");
     inbox_mute(&in, "fifteen-bytes-1");
-    n = inbox_pack_switches(&in, switches);
+    n = kept[INBOX_SWITCHES].size;
     CHECK_EQ(n, 34);
-    fresh();
-    CHECK(inbox_read_switches(&in, switches, n));
+    restart();
     CHECK(in.quiet && in.silent && in.muted_n == 2);
     CHECK(inbox_is_muted(&in, "tea") && inbox_is_muted(&in, "fifteen-bytes-1"));
-    fresh();
-    CHECK(!inbox_read_switches(&in, switches, n - 1));
-    CHECK(!inbox_read_switches(&in, switches, 0));
-    switches[33] = 'x'; /* No end. */
-    CHECK(!inbox_read_switches(&in, switches, n));
+    kept[INBOX_SWITCHES].size = n - 1;
+    restart();
     CHECK(!in.quiet && !in.muted_n);
+    kept[INBOX_SWITCHES].size = n;
+    kept[INBOX_SWITCHES].bytes[33] = 'x'; /* No end. */
+    restart();
+    CHECK(!in.quiet && !in.muted_n);
+    kept[INBOX_SWITCHES].bytes[33] = 0;
+    restart();
+    inbox_unmute(&in, "tea");
+    inbox_unmute(&in, "fifteen-bytes-1");
+    inbox_set(&in, false, false);
+    CHECK_EQ(kept[INBOX_SWITCHES].size, 0);
+}
+
+/* Any order of calls leaves the records and the time of the next as a plain list would have them. */
+static void any_order(void)
+{
+    static struct {
+        uint32_t at;
+        uint16_t tag;
+        int app;
+        bool used;
+    } list[INBOX_MAX];
+    static const char *const apps[] = {"tea", "day", "", "fifteen-bytes-1"};
+    unsigned seed = 7, clock = 100;
+    int refused = 0, taken = 0;
+    fresh();
+    memset(list, 0, sizeof list);
+    for (int step = 0; step < 20000; step++) {
+        seed = seed * 1103515245u + 12345u;
+        unsigned dice = seed >> 8, app = dice % 4, tag = dice / 4 % 6, what = dice / 32 % 16;
+        if (what < 10) {
+            unsigned after = 1 + dice / 1024 % 60;
+            int same = -1, spare = -1, n = 0, of = 0;
+            for (int i = 0; i < INBOX_MAX; i++) {
+                if (!list[i].used) {
+                    spare = i;
+                    continue;
+                }
+                n++;
+                of += list[i].app == (int)app;
+                if (list[i].app == (int)app && tag && list[i].tag == tag)
+                    same = i;
+            }
+            inbox_result_t r = later(apps[app], tag, "t", clock + after);
+            if (same < 0 && (n == INBOX_MAX || of == INBOX_PER_APP)) {
+                CHECK_EQ(r, INBOX_REFUSED);
+                refused++;
+            } else {
+                int i = same >= 0 ? same : spare;
+                CHECK_EQ(r, same >= 0 && list[i].at == NOON + clock + after ? INBOX_SAME : INBOX_WAITS);
+                list[i].at = NOON + clock + after;
+                list[i].tag = (uint16_t)tag;
+                list[i].app = (int)app;
+                list[i].used = true;
+                taken++;
+            }
+        } else if (what < 12) {
+            inbox_cancel(&in, apps[app], (uint16_t)tag);
+            for (int i = 0; i < INBOX_MAX; i++)
+                list[i].used &= list[i].app != (int)app || (tag && list[i].tag != tag);
+        } else if (what < 13) {
+            restart();
+        } else {
+            clock += dice / 1024 % 8;
+            int n = 0;
+            for (int i = 0; i < INBOX_MAX; i++)
+                if (list[i].used && list[i].at <= NOON + clock) {
+                    list[i].used = false;
+                    n++;
+                }
+            CHECK_EQ(due(clock, clock), n);
+        }
+        uint32_t next = 0;
+        int n = 0;
+        for (int i = 0; i < INBOX_MAX; i++)
+            if (list[i].used) {
+                n++;
+                next = !next || list[i].at < next ? list[i].at : next;
+            }
+        CHECK_EQ(in.next, next);
+        if (step % 16 == 0)
+            CHECK_EQ(waiting(), n);
+    }
+    CHECK(refused > 100 && taken > 1000);
 }
 
 int main(void)
@@ -402,6 +571,8 @@ int main(void)
     muting();
     reading();
     removed_app();
+    full_store();
     records();
+    any_order();
     TEST_END();
 }
