@@ -1,3 +1,4 @@
+#include <string.h>
 #include "test.h"
 #include "stage/stage.h"
 #include "text.h"
