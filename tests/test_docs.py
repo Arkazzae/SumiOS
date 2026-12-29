@@ -634,15 +634,20 @@ NUMBERS = [
 
 
 def screen_texts(language):
-    """Texts quoted from the system, the Portal and the Game Boy pause menu."""
+    """Texts quoted from the system, the Portal and individual apps."""
     def strings(value):
         if isinstance(value, dict):
             value = list(value.values())
         return [s for v in value for s in strings(v)] if isinstance(value, list) else [value]
 
-    return [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text",
+    texts = [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text",
                             "apps/gameboy/text", "apps/sushi/text")
             for s in strings(json.loads((ROOT / folder / f"{language}.json").read_text(encoding="utf-8")))]
+    files = json.loads((ROOT / "apps/files/text" / f"{language}.json").read_text(encoding="utf-8"))
+    reader = json.loads((ROOT / "apps/reader/app.json").read_text(encoding="utf-8"))
+    name = reader["names"].get(language, reader["name"])
+    texts.append(files["open_with"].replace("{{app}}", name))
+    return texts
 
 
 def on_screen(quote, texts):
