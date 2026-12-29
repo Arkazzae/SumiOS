@@ -214,13 +214,23 @@ static void fractions(void)
     }
 }
 
-/* French and Spanish: lines as people type them, every name of a unit, the ones the app shows, and
+/* French, Spanish and German: lines as people type them, every name of a unit, the ones the app shows, and
  * the tape, which is read back as it was written. */
-static void french_spanish(void)
+static void translated_units(void)
 {
     static const struct {
         const char *language, *typed, *want;
     } lines[] = {
+        {"de", "10 Kilometer in Meilen", "6.21371192237 mi"},
+        {"de", "3 Zoll in cm", "7.62 cm"},
+        {"de", "5 Fuß in Meter", "1.524 m"},
+        {"de", "5 FUSS in Meter", "1.524 m"},
+        {"de", "6 Fuss 2 Zoll in cm", "187.96 cm"},
+        {"de", "1 Stunde 30 Minuten in Sekunden", "5400 s"},
+        {"de", "14 Tage in Wochen", "2 Woche"},
+        {"de", "10 Knoten in km/h", "18.52 km/h"},
+        {"de", "1 PS in W", "735.49875 W"},
+        {"de", "90 Grad in rad", "1.57079632679 rad"},
         {"fr", "10 km en miles", "6.21371192237 mi"},
         {"fr", "3 pouces en cm", "7.62 cm"},
         {"fr", "3 POUCES EN CM", "7.62 cm"},
@@ -292,8 +302,8 @@ static void french_spanish(void)
     static const struct {
         const char *language, *to;
         char mark;
-    } both[] = {{"fr", "en", 1}, {"es", "a", 2}};
-    for (int l = 0; l < 2; l++) {
+    } both[] = {{"fr", "en", 1}, {"es", "a", 2}, {"de", "in", 3}};
+    for (size_t l = 0; l < sizeof both / sizeof *both; l++) {
         const char *language = both[l].language;
         stage_forget();
         stage_language(language);
@@ -326,7 +336,7 @@ static void french_spanish(void)
             stage_close();
             CHECK(saved(tape) > strlen(line));
             tape[strlen(line) + 4] = 0;
-            strcat(line, " en ");
+            strcat(line, !strcmp(language, "de") ? " in " : " en ");
             CHECK(same(tape, line));
             stage_open(&app_calculator);
             strcat(want, "+");
@@ -703,7 +713,7 @@ int main(void)
     units();
     other_languages();
     russian();
-    french_spanish();
+    translated_units();
     fractions();
     TEST_END();
 }
