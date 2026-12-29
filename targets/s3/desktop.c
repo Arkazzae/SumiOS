@@ -19,6 +19,7 @@
 #include "civil.h"
 #include "crash.h"
 #include "home.h"
+#include "notify.h"
 #include "shell/cities.h"
 #endif
 #include <string.h>
@@ -879,6 +880,7 @@ void render(desktop_t *d, int offset)
 {
     prepare(d, offset);
 #ifdef S3_BOOT_APPS
+    s3_notify_icon(d);
     if (d->now >= d->layout_until)
         d->layout_until = 0;
     else if (d->layout_until < d->next_draw)
@@ -1282,6 +1284,19 @@ static bool take(desktop_t *d, const os_key_t *event)
 }
 
 #ifdef S3_BOOT_APPS
+/* Over an app, or a view that Settings opened, first as G0 does. The small
+ * launcher has no such screen. */
+static bool open_notices(desktop_t *d)
+{
+    if (!d->shell)
+        return false;
+    for (unsigned i = 0; i < 4 && d->view != HOME; ++i) /* A message in front takes a key. */
+        dispatch(d, GO_HOME);
+    if (d->view == HOME)
+        s3_home_open_notices(d);
+    return true;
+}
+
 /* What Fn with a letter does, before any screen or app. False when it is
  * nothing now, and the key goes on as every other. */
 static bool shortcut(desktop_t *d, char letter)
@@ -1290,6 +1305,8 @@ static bool shortcut(desktop_t *d, char letter)
     case 'p':
         d->shoot = true;
         return true;
+    case 'n':
+        return open_notices(d);
     }
     return false;
 }
@@ -1453,6 +1470,7 @@ int main(int argc, char **argv)
     desktop_t d = {.battery = -1, .selection = START, .keyboard = true, .panel = true};
 #ifdef S3_LIBRARY
     s3_library_start(note);
+    s3_notify_start();
 #endif
     if (argc > 1 && !preview(argv[1], &d, "Flash"))
         return 1;

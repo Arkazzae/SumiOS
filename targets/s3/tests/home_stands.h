@@ -56,3 +56,5 @@ static const s3_notice_t quiet;
 const s3_notice_t *s3_notice_at(unsigned i) { (void)i; return &quiet; }
 const char *s3_notice_owner(unsigned i) { (void)i; return ""; }
 void s3_notice_dismiss(unsigned i) { (void)i; }
+inbox_t *s3_notify_inbox(void) { return NULL; }
+void s3_notify(s3_notify_t kind, const char *detail) { (void)kind, (void)detail; }

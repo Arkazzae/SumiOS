@@ -52,7 +52,7 @@ TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
-TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
+TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil $(BUILD)/test_s3_notify
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts
 TESTS   += $(BUILD)/test_s3_accounts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
@@ -1312,6 +1312,14 @@ $(BUILD)/test_s3_civil: targets/s3/tests/test_civil.c targets/s3/civil.c targets
                         components/system/src/city_api.c components/shell/include/shell/date.h \
                         $(S3_PREFS) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/targets/s3 -o $@ $< targets/s3/civil.c \
+	    components/system/src/city_api.c targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+# Notifications on the board, with the real store, civil time and banner.
+$(BUILD)/test_s3_notify: targets/s3/tests/test_notify.c targets/s3/notify.c targets/s3/civil.c targets/s3/banner.c \
+                         components/system/src/city_api.c $(wildcard targets/s3/*.h targets/s3/card/*.h) \
+                         $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -I$(TEXT)/targets/s3 -o $@ $< $(addprefix targets/s3/,notify.c civil.c banner.c) \
 	    components/system/src/city_api.c targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 # What an app may ask of os_http, without a network or a card.

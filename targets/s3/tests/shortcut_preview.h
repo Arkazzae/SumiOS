@@ -1,9 +1,11 @@
 /* After the other pictures: the banner over an app and over the shell, and
  * the shortcuts of the system in front of everything that takes keys. The
- * runtime's own part needs the chip. */
+ * runtime's own part needs the chip. After settings_preview.h. */
 #pragma once
 #include "large_preview.h"
+#include "settings_preview.h"
 #include "../banner.h"
+#include "../notify.h"
 
 static struct {
     unsigned keys, draws;
@@ -110,15 +112,61 @@ static bool short_passed(desktop_t *d, unsigned code, unsigned held)
     return true;
 }
 
+/* Fn and N, over the shell and over what is in front of it. */
+static bool short_notices(desktop_t *d)
+{
+#define STEP(ok) do { if (!(ok)) { fprintf(stderr, "Notifications: %s\n", #ok); return false; } } while (0)
+    STEP(d->view == HOME && d->shell && !s3_home_notices_shown());
+    STEP(short_press(d, 'n', OS_FN, OS_PRESS) && s3_home_notices_shown());
+    STEP(!short_press(d, 'n', OS_FN, OS_REPEAT) && !short_press(d, 'n', 0, OS_RELEASE));
+    render(d, 0);
+    compose(d, "no notifications");
+    STEP(short_press(d, 'N', OS_FN | OS_SHIFT, OS_PRESS) && s3_home_notices_shown());
+    STEP(!short_press(d, 'n', 0, OS_RELEASE));
+    STEP(dispatch(d, S3_KEY_ESC) && !s3_home_notices_shown());
+    /* From a page of Settings that keeps the sensor running. */
+    STEP(settings_open(d, AT_DEVICE) && dispatch(d, S3_KEY_ENTER));
+    d->motion = MOTION_READING;
+    STEP(short_press(d, 'n', OS_FN, OS_PRESS) && s3_home_notices_shown() && d->motion == MOTION_IDLE);
+    STEP(!short_press(d, 'n', 0, OS_RELEASE) && dispatch(d, S3_KEY_ESC));
+
+    /* Over an app: a banner first, then the key leaves the app as G0 does. */
+    host_instead = &short_app;
+    s3_select(d, APPS);
+    s3_launch(d);
+    host_instead = NULL;
+    STEP(d->view == APPS && *s3_app_id());
+    d->held = false;
+    unsigned keys = short_seen.keys, unread = s3_notify_unread();
+    STEP(os_notify(&(os_notice_t){.title = "Its own"}));
+    STEP(!s3_notify_step(d, 0) && d->now >= d->banner.until && s3_notify_unread() == unread + 1);
+    s3_notify(S3_NOTIFY_BATTERY, NULL);
+    STEP(s3_notify_step(d, 0) == S3_NOTIFY_DRAW && d->now < d->banner.until);
+    render(d, 0);
+    STEP(short_sheet(d));
+    d->audio_error = AUDIO_FAILED; /* A message in front of it. */
+    STEP(short_press(d, 'n', OS_FN, OS_PRESS) && d->view == HOME && !*s3_app_id() && short_seen.keys == keys);
+    STEP(d->audio_error == AUDIO_OK && s3_home_notices_shown() && !s3_notify_unread());
+    d->banner.until = 0;
+    render(d, 0);
+    compose(d, "two notifications");
+    STEP(!short_press(d, 'n', 0, OS_RELEASE) && dispatch(d, S3_KEY_ESC) && d->shell);
+    inbox_clear(s3_notify_inbox());
+#undef STEP
+    return true;
+}
+
 static bool shortcut_preview(desktop_t *d)
 {
     int64_t now = d->now;
     unsigned selection = d->selection;
 #define STEP(ok) do { if (!(ok)) { fprintf(stderr, "Shortcuts: %s\n", #ok); return false; } } while (0)
     STEP(d->view == HOME && short_banner(d));
-    STEP(short_taken(d, 'p', OS_FN)); /* The small launcher. */
+    STEP(short_taken(d, 'p', OS_FN)); /* The small launcher, which has no notifications. */
+    STEP(!short_press(d, 'n', OS_FN, OS_PRESS) && !short_press(d, 'n', 0, OS_RELEASE) && !d->shell);
     s3_home_start(d, true);
     STEP(d->shell && short_banner(d) && short_taken(d, 'P', OS_FN | OS_SHIFT));
+    STEP(short_notices(d));
     STEP(dispatch(d, GO_HOME));
     if (d->shell)
         dispatch(d, GO_HOME);

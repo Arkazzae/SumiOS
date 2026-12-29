@@ -38,5 +38,6 @@ _Static_assert(sizeof(s3_notice_t) == 212, "notice without padding");
 const s3_notice_t *s3_notice(void);
 const s3_notice_t *s3_notice_at(unsigned i);
 void s3_notice_dismiss(unsigned i);
-bool s3_notice_tick(int64_t now);
+/* The cards that have ended just now and ring, a bit for each. */
+unsigned s3_notice_tick(int64_t now);
 void s3_notice_ack(void);

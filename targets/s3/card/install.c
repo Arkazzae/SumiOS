@@ -1,5 +1,6 @@
 /* One installer for the Portal and the device. See install.h. */
 #include "install.h"
+#include "../notify.h"
 #include "../svc/settings.h"
 #include "sumios/system.h"
 #include <stdio.h>
@@ -150,6 +151,7 @@ s3_install_why_t s3_install_remove(const char *id, const s3_installed_t *it)
     if (it->flash && !s3_apps_remove(id))
         return S3_INSTALL_WRITE;
     settings_gone(id);
+    s3_notify_gone(id);
     return S3_INSTALL_OK;
 }
 

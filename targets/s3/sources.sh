@@ -43,7 +43,7 @@ esac
 # The addresses of the large static buffers (tools/ram). Every image takes the
 # chip's data ranges from ram_plan.h, so it is written before any compile.
 "$python" -B ../../tools/ram/plan.py $ram_data --write "$out/ram" >/dev/null || return 1
-common="-I../../components/shell/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -I$out/ram -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
+common="-I../../components/shell/include -I../../components/inbox/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -I$out/ram -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
 # Host and board use the release shell and the same generated strings.
 # The names keep their functions apart from those of boot/resident.list.
 shell_objects() (
@@ -74,7 +74,7 @@ shell_objects() (
             -O2 $options -c "$src" -o "$dir/s3shell-audio-${src##*/}.o"
     done
 )
-calendar="civil.c home.c crash.c played.c ../../components/system/src/city_api.c"
+calendar="civil.c notify.c ../../components/inbox/src/inbox.c home.c crash.c played.c ../../components/system/src/city_api.c"
 files="-I../../components/portal/include -I../../components/portal/src ../../components/portal/src/path.c
        card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
 player="playback.c pcm.c notes.c -I../../components/audio/include -I../../components/player/include"

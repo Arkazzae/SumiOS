@@ -40,6 +40,11 @@ void s3_home_ble(void);
 bool s3_home_ble_step(bool shell);
 uint8_t s3_home_bars(void); /* For the status bar: 1 to 3, or 0. */
 #endif
+/* Notifications, as Fn+N opens them. An app or a view of the system has been
+ * closed before. */
+void s3_home_open_notices(desktop_t *d);
+bool s3_home_notices_shown(void);
+void s3_home_notices(void); /* They have changed. */
 /* Tells the shell what the drive says. True when that changed. */
 bool s3_home_drive(void);
 /* After a turn of the services: passes on what the Store has done and answers
