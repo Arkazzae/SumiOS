@@ -156,7 +156,7 @@ static bool raw_segment(ip_stack_t *s, ip_link_t *link, uint32_t local, uint32_t
     t[12] = 5 << 4;
     t[13] = flags;
     put16(t + 14, window);
-    return ip_send(s, link, f, local, remote, PROTO_TCP, 20);
+    return ip_send(s, link, f, local, remote, PROTO_TCP, 20, 0);
 }
 
 static bool segment(ip_stack_t *s, ip_tcp_t *c, uint32_t seq, unsigned flags, unsigned offset,
@@ -184,7 +184,7 @@ static bool segment(ip_stack_t *s, ip_tcp_t *c, uint32_t seq, unsigned flags, un
     }
     if (size)
         copy_out(c, t + header, offset, size);
-    if (!ip_send(s, link, f, c->local, c->remote, PROTO_TCP, header + size))
+    if (!ip_send(s, link, f, c->local, c->remote, PROTO_TCP, header + size, 0))
         return false;
     if (flags & ACK)
         c->flags &= ~ACK_NOW;

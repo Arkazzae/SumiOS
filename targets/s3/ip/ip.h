@@ -149,6 +149,7 @@ typedef struct {
     uint16_t source_port, destination_port;
     const uint8_t *data;
     size_t size;
+    uint8_t icmp; /* 0 for UDP or an echo reply; 11 or 3 for an error about our probe. */
 } ip_datagram_t;
 typedef void ip_udp_fn(void *context, ip_udp_t *socket, const ip_datagram_t *datagram);
 struct ip_udp {
@@ -178,12 +179,20 @@ void ip_udp_forget(ip_stack_t *s, const void *from, size_t size);
 /* ICMP echo. The socket is a UDP socket with port 0, which no datagram
  * matches, one for each link. receive gets every reply with a right
  * checksum that the link brings: the identifier is its source_port, the
- * sequence number its destination_port. Whether it answers something is
- * for the caller to compare. Close it with ip_udp_close. */
+ * sequence number its destination_port, and datagram->icmp is 0. It also
+ * gets a Time Exceeded (icmp 11) or a Destination Unreachable (icmp 3)
+ * for an echo we sent: the reporting router is the source, and the
+ * identifier and sequence come from the echo quoted in the report.
+ * Whether a reply answers something is for the caller to compare. Close
+ * it with ip_udp_close. */
 int ip_echo_open(ip_stack_t *s, ip_udp_t *u, ip_link_t *link, ip_udp_fn *receive, void *context);
 /* One request with up to IP_MTU - 28 bytes of data. IP_AGAIN as above. */
 int ip_echo_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t identifier,
                  uint16_t sequence, const void *data, size_t size);
+/* The same with a chosen IP TTL (1 to 255), so a caller can trace a path
+ * hop by hop. A zero ttl takes the default, as ip_echo_send does. */
+int ip_echo_send_ttl(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t identifier,
+                     uint16_t sequence, const void *data, size_t size, uint8_t ttl);
 
 /* TCP. The caller owns each ip_tcp_t and its two buffers. The receive
  * window is the free space of rx, so a buffer of one MSS still works.

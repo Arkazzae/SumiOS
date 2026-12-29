@@ -520,7 +520,7 @@
   "shopSummary_ssh": "Run commands on a configured SSH host",
   "shopSummary_synth": "Two octaves on the keyboard, with the names of chords",
   "shopSummary_terminal": "A local shell to browse the card and filter text with pipes",
-  "shopSummary_toolkit": "Check Wi-Fi signal, ping your router, look up DNS and wake a computer",
+  "shopSummary_toolkit": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",
   "shopSummary_tuner": "Tune a guitar using the microphone",
   "shopSummary_video": "Play converted videos with sound from /video on the card",
   "shopSummary_vpn": "Try WireGuard and check an OpenVPN profile",

@@ -34,9 +34,10 @@ static inline unsigned ip_link_mss(const ip_link_t *link)
 /* Pick the link and the next hop and fill in the Ethernet header. On
  * success the frame's IPv4 payload starts at HEADERS. */
 uint8_t *ip_frame(ip_stack_t *s, ip_link_t **link, uint32_t destination, int *error);
-/* Finish the IPv4 header and the transport checksum, then submit. */
+/* Finish the IPv4 header and the transport checksum, then submit. A zero
+ * ttl takes the default (255 on link-local multicast, 64 otherwise). */
 bool ip_send(ip_stack_t *s, ip_link_t *link, uint8_t *frame, uint32_t source,
-             uint32_t destination, unsigned protocol, unsigned size);
+             uint32_t destination, unsigned protocol, unsigned size, uint8_t ttl);
 
 void tcp_input(ip_stack_t *s, ip_link_t *link, uint32_t source, uint32_t destination,
                const uint8_t *segment, unsigned size);
