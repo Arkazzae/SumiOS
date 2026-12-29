@@ -83,6 +83,7 @@ void gba_chip_write(gba_t *, unsigned addr, unsigned byte);
 void gba_serial_start(gba_t *, unsigned count);
 unsigned gba_serial_read(gba_t *);
 void gba_serial_write(gba_t *, unsigned bit);
+unsigned gba_copy(gba_t *, uint32_t from, uint32_t to, unsigned count, unsigned width);
 void gba_fill(gba_t *, unsigned start, unsigned bytes, uint32_t value);
 static inline uint32_t read_word(gba_t *g, uint32_t a)
 {

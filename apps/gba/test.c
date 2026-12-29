@@ -280,6 +280,104 @@ static void bios(void)
     CHECK_EQ(g->error, GBA_OK);
     CHECK_EQ(gba_read(g, 0x02000000, 4), 0);
 }
+/* Whole runs of a page have to leave what one unit after another does, at its clocks. */
+static uint8_t before[8192], after[8192];
+static void take(uint8_t *data, unsigned a)
+{
+    for (unsigned i = 0; i < 8192; i++)
+        data[i] = gba_data(g, a + i, 1);
+}
+static void copies(void)
+{
+    static const struct {
+        unsigned from, to, count, width;
+    } kinds[] = {
+        {0x020001f4, 0x03000206, 700, 2},  {0x020001f4, 0x03000204, 700, 4},
+        {0x03000400, 0x03000402, 900, 2},  {0x03000404, 0x03000400, 900, 4},
+        {0x02000100, 0x02004102, 1000, 2}, {0x02000100, 0x02004104, 1000, 4},
+        {0x02000300, 0x06000000, 1500, 2}, {0x08000100, 0x020007fc, 50, 4},
+        {0x02000000, 0x02000800, 1, 2},    {0x020001fe, 0x02000004, 333, 2},
+    };
+    for (unsigned k = 0; k < 2 * sizeof kinds / sizeof *kinds; k++) {
+        unsigned from = kinds[k / 2].from, to = kinds[k / 2].to, n = kinds[k / 2].count,
+                 w = kinds[k / 2].width, base = to & ~1023u, source = from & ~255u, clocks;
+        begin(GBA_SRAM);
+        for (unsigned i = 0; i < 4096; i += 4) {
+            gba_store(g, 0x02000000 + i, i * 0x9e3779b1u ^ i << 9, 4);
+            gba_store(g, 0x03000000 + i, i * 0x85ebca6bu, 4);
+        }
+        /* A page of one value in the source and one that the copy meets. */
+        for (unsigned i = 1536; i < 2048; i += 4)
+            gba_store(g, 0x02000000 + i, 0, 4);
+        take(before, source);
+        take(after, base);
+        for (unsigned i = 0; i < n * w; i++) {
+            unsigned a = from + i, near = a - base;
+            after[to - base + i] = near < 8192 ? after[near] : before[a - source];
+        }
+        clocks = n * (cost(g, from, w, false) + cost(g, to, w, false));
+        g->penalty = 0;
+        if (k & 1) {
+            gba_store(g, 0x040000d4, from, 4);
+            gba_store(g, 0x040000d8, to, 4);
+            gba_store(g, 0x040000dc, n, 2);
+            gba_store(g, 0x040000de, 0x8000 | (w == 4 ? 0x400 : 0), 2);
+            g->cpu.pc = 0x080000c0;
+            CHECK(g->dma_ready);
+            g->cpu.halted = true;
+            CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+        } else {
+            g->cpu.r[0] = from;
+            g->cpu.r[1] = to;
+            g->cpu.r[2] = n | (w == 4 ? 1 << 26 : 0);
+            gba_swi(g, 11);
+            CHECK_EQ(g->penalty, clocks + 20);
+        }
+        take(before, base);
+        CHECK(!memcmp(before, after, sizeof after));
+        CHECK_EQ(g->error, GBA_OK);
+    }
+    /* A DMA that steps back in the target, and one that stays there. */
+    for (unsigned mode = 1; mode < 3; mode++) {
+        begin(GBA_SRAM);
+        for (unsigned i = 0; i < 16; i++)
+            gba_store(g, 0x02000000 + 2 * i, 0x1111 + i, 2);
+        gba_store(g, 0x040000d4, 0x02000000, 4);
+        gba_store(g, 0x040000d8, 0x03000040, 4);
+        gba_store(g, 0x040000dc, 16, 2);
+        gba_store(g, 0x040000de, 0x8000 | mode << 5, 2);
+        g->cpu.halted = true;
+        CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+        CHECK_EQ(gba_data(g, 0x03000040, 2), mode == 1 ? 0x1111u : 0x1120u);
+        CHECK_EQ(gba_data(g, 0x0300003e, 2), mode == 1 ? 0x1112u : 0u);
+        CHECK_EQ(gba_data(g, 0x03000022, 2), mode == 1 ? 0x1120u : 0u);
+    }
+    /* LZ77: eight literals, then runs that repeat the last three bytes. */
+    for (unsigned to = 0x02003ffe; to; to = to == 0x02003ffe ? 0x060001fe : 0) {
+        begin(GBA_SRAM);
+        unsigned at = 0x020001f0, size = 8 + 18 * 100;
+        gba_store(g, at, 0x10 | size << 8, 4);
+        at += 4;
+        gba_store(g, at++, 0, 1);
+        for (unsigned i = 0; i < 8; i++)
+            gba_store(g, at++, 0x31 + 7 * i, 1);
+        for (unsigned i = 0; i < 100; i++) {
+            if (i % 8 == 0)
+                gba_store(g, at++, 255, 1);
+            gba_store(g, at++, 0xf0, 1);
+            gba_store(g, at++, 2, 1);
+        }
+        g->cpu.r[0] = 0x020001f0;
+        g->cpu.r[1] = to;
+        g->penalty = 0;
+        gba_swi(g, to >> 24 == 2 ? 0x11 : 0x12);
+        for (unsigned i = 0; i < size; i++)
+            CHECK_EQ(gba_data(g, to + i, 1), 0x31u + 7 * (i < 8 ? i : 5 + (i - 8) % 3));
+        /* Its header, each byte of the stream, each byte of a run and, in RAM, each write. */
+        unsigned stream = at - 0x020001f4, wait = to >> 24 == 2 ? 3 : 1;
+        CHECK_EQ(g->penalty, 20 + 6 + 3 * stream + (size - 8) * wait + (wait == 3 ? 3 * size : 0));
+    }
+}
 static void pipeline(void)
 {
     CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, NULL), GBA_OK);
@@ -693,6 +791,7 @@ int main(void)
     eeprom(14);
     prefetch();
     bios();
+    copies();
     pipeline();
     events();
     scenes();

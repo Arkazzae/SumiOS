@@ -118,6 +118,15 @@ static void huffman(gba_t *g, unsigned src, unsigned dst)
     }
 }
 
+/* A byte of a page that is linked, or the general way. */
+static inline unsigned byte_at(gba_t *g, uint32_t a)
+{
+    const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
+    if (l->tag != a >> PAGE_BITS)
+        return gba_read(g, a, 1);
+    g->penalty += cost(g, a, 1, false);
+    return *(const uint8_t *)(l->base + a);
+}
 static void unpack(gba_t *g, unsigned src, unsigned dst, unsigned fn)
 {
     unsigned left = gba_read(g, src, 4) >> 8;
@@ -134,19 +143,19 @@ static void unpack(gba_t *g, unsigned src, unsigned dst, unsigned fn)
         if (fn < 0x13) {
             if (!run) {
                 if (!bits) {
-                    flags = gba_read(g, src++, 1);
+                    flags = byte_at(g, src++);
                     bits = 8;
                 }
                 if (flags & 128) {
-                    unsigned a = gba_read(g, src++, 1);
+                    unsigned a = byte_at(g, src++);
                     run = (a >> 4) + 3;
-                    back = 1 + ((a & 15) << 8) + gba_read(g, src++, 1);
+                    back = 1 + ((a & 15) << 8) + byte_at(g, src++);
                 } else
                     run = 1, back = 0;
                 flags <<= 1;
                 bits--;
             }
-            value = gba_read(g, back ? dst - back : src++, 1);
+            value = byte_at(g, back ? dst - back : src++);
             run--;
         } else if (fn <= 0x15) {
             if (!run) {
@@ -289,11 +298,14 @@ void gba_swi(gba_t *g, unsigned fn)
                     b += w;
                 }
         } else
-            while (n-- && !g->error) {
-                unsigned v = gba_read(g, a, w);
-                gba_write(g, b, v, w);
-                a += w;
-                b += w;
+            for (unsigned done; n && !g->error; n -= done) {
+                done = gba_copy(g, a, b, n, w);
+                if (!done) {
+                    gba_write(g, b, gba_read(g, a, w), w);
+                    done = 1;
+                }
+                a += done * w;
+                b += done * w;
             }
         break;
     }
