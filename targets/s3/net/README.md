@@ -154,6 +154,7 @@ against that and against other computers there:
 | Adding a network, every secret of an account and downloads from `/passwords` answer `403 cable`. The page says to use the cable. | `cable`, `typed` and `hidden` in [http.c](http.c) |
 | Three wrong codes delay the next one, as over the cable. The tenth ends the Portal. | `WRONG_CODES` |
 | Ten minutes without a request end it. What a timer of the open page asks for has `auto=1` in its query, with every request that follows from it, and does not count. Neither does a request without a session. Whatever has no mark counts, so a timer that lacks it keeps the Portal on and cuts nobody off. | `FORGOTTEN` |
+| A connection without a session ends 30 seconds after its request, however its bytes come. So no host keeps the eight places from the owner. The largest file of the page, 33 KB, needs 1.1 KB/s for that. | `moved` in [http.c](http.c) |
 | It ends when Wi-Fi goes or is turned off, and holds Wi-Fi on until then. | `over_wifi` in [portal.c](portal.c) |
 
 Calls to `/api/service` go by a list of what is allowed: `settings`, `keys`,

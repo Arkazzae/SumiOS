@@ -90,10 +90,11 @@ static bool may_open(const s3_net_t *net)
     return open < FILES;
 }
 
-/* Bytes moved. Only the room is given for a fixed time. */
+/* Bytes moved. Only the room is given for a fixed time. So is a connection
+ * over Wi-Fi without a session, where any host could keep them all. */
 static void moved(const s3_net_t *net, http_t *h)
 {
-    if (h->state != HTTP_HEAD && net->holder != h)
+    if (h->state != HTTP_HEAD && net->holder != h && (!net->wifi || h->session >= 0))
         h->until = net->now + QUIET;
 }
 
@@ -1125,6 +1126,7 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
             return not_found(h, buffer);
         return error(net, h, buffer, "405 Method Not Allowed", "bad_request");
     }
+    h->until = net->now + QUIET;
     if (r.handler == PORTAL_STATIC)
         return web(net, h, buffer, &r, match);
     if (bearer || (cookie && portal_cookie(cookie, strlen(cookie), token)))

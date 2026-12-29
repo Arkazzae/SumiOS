@@ -3469,6 +3469,41 @@ class OverWifi(unittest.TestCase):
         self.assertTrue(self.w.listens)
         self.assertEqual(upload.send(b"x").response().status, 200)
 
+    def test_places_come_back(self):
+        """A host without a session whose bytes trickle holds each place for a fixed time. A transfer with
+        one goes on."""
+        self.on()
+        self.login()
+        held = [Stream(self.w, source=bytes([192, 168, 1, 51])).ask("/api/pair", method="POST", length=256,
+                                                                   headers="Origin: http://192.168.1.23\r\n")
+                for _ in range(7)]
+        upload = Stream(self.w).ask("/api/file?path=/slow.bin", method="PUT", headers=self.auth, length=9)
+        for _ in range(8):
+            for _ in range(5):
+                self.w.second()
+            for s in held + [upload]:
+                if not s.reset:
+                    s.send(b" ")
+        self.assertTrue(all(s.reset for s in held))
+        self.assertEqual(upload.send(b" ").response().status, 200)
+        self.assertEqual(self.w.request("/api/hello").status, 200)
+
+    def test_slow_link(self):
+        """The largest file of the page at two segments a second, and pairing with a byte each second."""
+        self.on()
+        page = Stream(self.w).ask("/wallpaper.jpg")
+        while not page.ended:
+            self.assertFalse(page.reset)
+            page.step()
+            self.w.second()
+        self.assertEqual(page.response().status, 200)
+        body = json.dumps({"code": self.w.code.decode()}).encode()
+        pair = Stream(self.w).ask("/api/pair", method="POST", length=len(body), headers="Origin: http://192.168.1.23\r\n")
+        for at in body:
+            pair.send(bytes([at]))
+            self.w.second()
+        self.assertEqual(pair.response().status, 200)
+
     def test_ten_wrong_codes(self):
         """Over the whole run, from any host and with right ones between."""
         self.on()
