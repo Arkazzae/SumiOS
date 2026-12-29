@@ -21,7 +21,7 @@ bool s3_home_key(desktop_t *d, os_key_t key);
 void s3_home_refuse(const desktop_t *d);
 /* What has to wait for the Portal's end says so with these two. */
 const char *s3_home_portal(void);
-text_t s3_home_first(void);
+text_t s3_home_end_first(void);
 void s3_home_changed(void); /* By the Portal: settings or the apps. */
 /* After a start that a crash or a hang caused: what stopped, in the shell's
  * dialog or as a line over the small launcher. Nothing is opened again. */

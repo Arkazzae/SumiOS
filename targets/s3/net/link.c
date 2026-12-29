@@ -13,9 +13,18 @@
  * the ACK of its request. */
 #include "internal.h"
 
+/* What the services have in a build with Wi-Fi. */
+#ifdef S3_WIFI_SHOWN
+#define AIR_STACK svc_net_stack()
+#define AIR_LINK svc_net_link()
+#else
+#define AIR_STACK NULL
+#define AIR_LINK NULL
+#endif
+
 static ip_stack_t *stack(s3_net_t *net)
 {
-    return net->wifi ? svc_net_stack() : &net->ip;
+    return net->wifi ? AIR_STACK : &net->ip;
 }
 
 static ip_link_t *carrier(s3_net_t *net)
@@ -328,7 +337,7 @@ void net_stop(s3_net_t *net)
     /* The stack goes on without the Portal, so nothing of it may stay there.
      * With the link gone, or no room for a frame, nobody is told. */
     portal_mdns_packet_t bye;
-    if (svc_net_link() == net->air.link && !net->failed && portal_mdns_goodbye(&net->dns, &bye))
+    if (AIR_LINK == net->air.link && !net->failed && portal_mdns_goodbye(&net->dns, &bye))
         announce(net, &bye);
     ip_tcp_unlisten(stack(net), &net->web);
     for (unsigned i = 0; i < CLIENTS; ++i)

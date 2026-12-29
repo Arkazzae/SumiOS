@@ -479,6 +479,20 @@ static bool transfer_key(desktop_t *d, int key)
     return true;
 }
 
+/* At most 16 bytes with the zero. */
+static void dotted(char *out, uint32_t address)
+{
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        unsigned part = address >> shift & 255;
+        if (part > 99)
+            *out++ = (char)('0' + part / 100);
+        if (part > 9)
+            *out++ = (char)('0' + part / 10 % 10);
+        *out++ = (char)('0' + part % 10);
+        *out++ = shift ? '.' : 0;
+    }
+}
+
 static void portal_view(void)
 {
     const s3_portal_view_t *p = s3_portal();
@@ -492,8 +506,7 @@ static void portal_view(void)
     }
     char address[24] = "http://192.168.77.1";
     if (p->wifi)
-        snprintf(address, sizeof address, "http://%u.%u.%u.%u", (unsigned)(p->address >> 24),
-                 (unsigned)(p->address >> 16 & 255), (unsigned)(p->address >> 8 & 255), (unsigned)(p->address & 255));
+        dotted(address + 7, p->address);
     label(120, 46, address, BODY, GFX_CENTER, WHITE);
     label(120, 92, p->code, &gfx_font_clock_44, GFX_CENTER, 0x67d5);
     label(10, 124, s3_text(p->paired ? TEXT_CARD_NET_PAIRED : TEXT_CARD_NET_PAIR),
@@ -667,7 +680,7 @@ static void view(const desktop_t *d)
     if (d->denied) {
         gfx_clear(&screen, 0);
         label(120, 56, s3_home_portal(), BODY, GFX_CENTER, WHITE);
-        label(120, 78, s3_text(s3_home_first()), SMALL, GFX_CENTER, WHITE);
+        label(120, 78, s3_text(s3_home_end_first()), SMALL, GFX_CENTER, WHITE);
         label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
         return;
     }
