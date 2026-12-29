@@ -10,6 +10,8 @@
   "bad_time": "Check date and time",
   "settings": "Settings",
   "boot_choice": "boot menu",
+  "boot_title": "Boot menu",
+  "boot_busy": "Something else is at work.",
   "language_title": "Language",
   "volume": "Volume",
   "brightness": "Brightness",

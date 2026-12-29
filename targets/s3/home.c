@@ -26,6 +26,10 @@
 #include "store.h"
 #include "card/apps.h"
 #include "guest/choose.h"
+#ifdef S3_GUARD
+#include "guest/page.h"
+#include "guest/system.h"
+#endif
 #include "ui/boot.h"
 #include "ui/track.h"
 #ifdef S3_WIFI
@@ -78,10 +82,34 @@ _Static_assert((int)SVC_STORE_ROOM <= (int)sizeof ((s3_home_frame_t *)0)->pictur
                "the Store works where the shell's pictures are");
 #endif
 
+#ifdef S3_GUARD
+/* The choice of system works where the shell's pictures are, which its page
+ * does not show. NULL while it is closed. */
+static guest_page_t *guest;
+_Static_assert(sizeof *guest <= sizeof ((s3_home_frame_t *)0)->pictures, "the choice of system");
+
+static void s3_home_guest_close(void)
+{
+    if (!guest)
+        return;
+    guest_page_close(guest);
+    guest = NULL;
+    links.guest = NULL;
+    s3_files_release();
+    resume = true; /* The apps may be fewer. */
+}
+#endif
+
 /* The page is about to go to something else. False while a job of the Store
- * is still in it, which is not longer than its last piece takes. */
+ * is still in it, which is not longer than its last piece takes, or while the
+ * other system is read or written. */
 static bool s3_home_give(void)
 {
+#ifdef S3_GUARD
+    if (s3_home_guest_works())
+        return false;
+    s3_home_guest_close();
+#endif
 #ifdef HOME_STORE
     if (!svc_store_close())
         return false;
@@ -201,6 +229,10 @@ void s3_home_start(desktop_t *d, bool requested)
 #ifdef S3_CARD
     links.lock = (link_lock_t){true, s3_lock_set(), (uint8_t)s3_lock_when()};
     links.drive.available = links.card_update = links.usb_portal = true;
+#ifdef S3_GUARD
+    links.guest_page = true;
+    links.guest_here = s3_guest_here();
+#endif
     config.play = s3_play;
 #endif
     config.inbox = s3_notify_inbox();
@@ -657,6 +689,79 @@ static void s3_home_update(desktop_t *d, link_ask_t what)
 }
 #endif
 
+#ifdef S3_GUARD
+bool s3_home_guest_works(void)
+{
+    return guest && guest_page_pending(guest);
+}
+
+static void s3_home_guest_open(desktop_t *d, unsigned why)
+{
+    s3_home_frame_t *frame = s3_home_frame();
+    bool net = s3_portal_on();
+    if (!s3_home_guest_works())
+        s3_home_guest_close();
+    if (net || !frame || s3_guest_locked() || d->card != CARD_CLOSED || !guest_page_free() || !s3_home_give()) {
+        shell_refuse_guest(&shell, &(ui_dialog_t){
+            .title = s3_text(TEXT_BOOT_TITLE), .body = s3_text(net ? TEXT_CARD_NET_FIRST : TEXT_BOOT_BUSY),
+            .choices = {"OK"},
+        });
+        return;
+    }
+    guest = (guest_page_t *)(void *)frame->pictures;
+    guest_page_open(guest, why == LINK_GUEST_CAME_BACK ? GUEST_PAGE_BACK :
+                           why == LINK_GUEST_FOR_UPDATE ? GUEST_PAGE_UPDATE : GUEST_PAGE_LIST);
+    links.guest = &guest->view;
+}
+
+static void s3_home_guest(desktop_t *d, const link_request_t *q)
+{
+    if (q->ask == LINK_GUEST_OPEN)
+        s3_home_guest_open(d, q->app);
+    else if (q->ask == LINK_GUEST_CLOSE)
+        s3_home_guest_close();
+    if (!guest)
+        return;
+    switch (q->ask) {
+    case LINK_GUEST_READ: guest_page_read(guest, q->app); break;
+    case LINK_GUEST_WRITE: guest_page_write(guest, q->on); break;
+    case LINK_GUEST_MOVE: guest_page_move(guest); break;
+    case LINK_GUEST_STOP: guest_page_stop(guest); break;
+    case LINK_GUEST_START: guest_page_start(guest); break;
+    case LINK_GUEST_REMOVE: guest_page_remove(guest); break;
+    case LINK_GUEST_AGAIN: guest_page_list(guest); break;
+    default: break;
+    }
+    shell_link(&shell);
+}
+
+static void s3_home_asked(desktop_t *d);
+bool s3_home_guest_step(desktop_t *d, uint32_t now)
+{
+    if (!guest || !guest_page_step(guest, now))
+        return false;
+    links.guest_here = s3_guest_here();
+    shell_link(&shell);
+    s3_home_asked(d);
+    return true;
+}
+
+void s3_home_choose(desktop_t *d, bool back)
+{
+    shell_choose(&shell, back, d->now);
+    s3_home_asked(d);
+}
+
+void s3_home_moved(desktop_t *d)
+{
+    guest_note_t note;
+    guest_note_load(&note);
+    if (note.flags & GUEST_NOTE_MOVE && d->shell && d->view == HOME && shell.screen == SHELL_HOME &&
+        !shell.dialog_open)
+        s3_home_choose(d, false);
+}
+#endif
+
 #ifdef HOME_STORE
 /* Its screen shows no pictures, so it works in their part of the frame. An
  * install or a removal does not begin beside anything else that writes to the
@@ -758,6 +863,10 @@ static void s3_home_facts(const desktop_t *d)
         }
     }
 #endif
+#ifdef S3_GUARD
+    changed |= links.guest_here != s3_guest_here();
+    links.guest_here = s3_guest_here();
+#endif
     if (changed)
         shell_link(&shell);
 }
@@ -837,6 +946,10 @@ static void s3_home_asked(desktop_t *d)
             d->unsaved = !s3_lock_choose(request.device);
         else if (request.ask >= LINK_UPDATE_LOOK && request.ask <= LINK_UPDATE_STOP)
             s3_home_update(d, request.ask);
+#endif
+#ifdef S3_GUARD
+        else if (request.ask >= LINK_GUEST_OPEN && request.ask <= LINK_GUEST_CLOSE)
+            s3_home_guest(d, &request);
 #endif
 #ifdef HOME_STORE
         else if (request.ask >= LINK_STORE_LOOK && request.ask <= LINK_STORE_CLOSE)
@@ -974,6 +1087,10 @@ void s3_home_render(desktop_t *d)
     s3_home_frame_t *frame = s3_home_frame();
     if (!frame)
         return;
+#ifdef S3_GUARD
+    if (shell_choice_over(&shell, d->now))
+        s3_home_asked(d);
+#endif
     restore(d);
     s3_home_facts(d);
 #ifdef S3_WIFI

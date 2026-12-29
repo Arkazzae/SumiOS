@@ -10,6 +10,8 @@
   "bad_time": "Sprawdź datę i czas",
   "settings": "Ustawienia",
   "boot_choice": "wybór systemu",
+  "boot_title": "Wybór systemu",
+  "boot_busy": "Coś innego jeszcze działa.",
   "language_title": "Język",
   "volume": "Głośność",
   "brightness": "Jasność",

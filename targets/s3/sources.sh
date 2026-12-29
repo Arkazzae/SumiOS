@@ -143,7 +143,7 @@ interactive_objects() (
     sources=
     for arg in $drivers $strips guard.c rtc.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
                card/read.c update/p256.c update/ota.c ../../components/update/src/update.c \
-               ../../components/update/src/json.c update/official.c $mapped_sources $network; do
+               ../../components/update/src/json.c update/official.c guest/page.c $mapped_sources $network; do
         case "$arg" in
             -I*) flags="$flags $arg" ;;
             *.c|*.S) sources="$sources $arg" ;;
