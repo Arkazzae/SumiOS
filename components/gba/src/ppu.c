@@ -1,262 +1,469 @@
-/* Compose one line. The key in the top byte sorts depth, then OBJ,
- * then BG number. Keep the runner-up for alpha blending. */
+/* Compose one line from the back to the front. Sprites are sorted among themselves
+ * first. A line without blending needs one colour a dot. With blending each dot also
+ * keeps its layer and the dot below it. */
 #include "internal.h"
-enum { OBJ = 16, BACK = 32, SEMI = 32768, WIDTH = 240 };
+enum { OBJ = 16, BACK = 32, ALL = 63, SEMI = 32768, WIDTH = 240, NONE = 255 };
 typedef struct {
-    uint32_t top[WIDTH], below[WIDTH], obj[WIDTH];
-    uint8_t window[WIDTH];
-    bool semi;
+    /* With blending: the colour, SEMI and the layer from bit 16. The colours of the line
+     * then come to lie over the dots that are done. */
+    union {
+        half_t row[WIDTH];
+        word_t top[WIDTH];
+    };
+    /* A sprite has its order in the top byte. */
+    uint32_t below[WIDTH], obj[WIDTH];
+    _Alignas(4) uint8_t window[WIDTH];
+    bool semi, deep;
+    uint8_t all, some; /* layers that every dot shows and that any dot shows */
+    uint8_t orders;    /* of the sprites on this line, and the dots they cover */
+    uint8_t from, to;
 } line_t;
-static inline uint32_t pixel(unsigned order, unsigned layer, unsigned color)
+#define HOT static inline __attribute__((always_inline))
+HOT void put(line_t *l, int x, uint32_t v, bool deep)
 {
-    return (order << 24) | (layer << 16) | (color & 32767);
-}
-static inline void place(line_t *l, unsigned x, uint32_t v)
-{
-    if (v < l->top[x]) {
+    if (deep) {
         l->below[x] = l->top[x];
         l->top[x] = v;
-    } else if (v < l->below[x])
-        l->below[x] = v;
+    } else
+        l->row[x] = v; /* Bit 15 goes at the end of the line. */
 }
 static inline bool within(unsigned v, unsigned range)
 {
     unsigned lo = range >> 8, hi = range & 255;
     return lo <= hi ? v >= lo && v < hi : v >= lo || v < hi;
 }
+/* The next run of dots from end on where the windows show the layer. */
+static bool span(const line_t *l, unsigned layer, int *x, int *end)
+{
+    int i = *end;
+    if (l->all & layer) {
+        *x = i;
+        *end = WIDTH;
+        return i < WIDTH;
+    }
+    if (!(l->some & layer))
+        return false;
+    uint32_t four = layer * 0x01010101u;
+    while (i < WIDTH && !(l->window[i] & layer))
+        i += i % 4 || *(const word_t *)(l->window + i) & four ? 1 : 4;
+    *x = i;
+    while (i < WIDTH && (l->window[i] & layer))
+        i += i % 4 || ~*(const word_t *)(l->window + i) & four ? 1 : 4;
+    *end = i;
+    return *x < WIDTH;
+}
+static void show(line_t *l, unsigned range, unsigned layers)
+{
+    unsigned lo = range >> 8, hi = range & 255;
+    if (hi > WIDTH)
+        hi = WIDTH;
+    if (lo > (range & 255)) {
+        memset(l->window, layers, hi);
+        hi = WIDTH;
+    }
+    if (lo < hi)
+        memset(l->window + lo, layers, hi - lo);
+}
+typedef struct {
+    uint32_t key; /* its order, layer and SEMI */
+    int from, to; /* the dots that lie on the line */
+    bool window;
+} sprite_t;
+static inline void dot(line_t *l, const sprite_t *s, int x, const uint16_t *pal, unsigned index,
+                       unsigned shown)
+{
+    if (s->window)
+        l->window[x] = shown;
+    else if (l->obj[x] >> 24 > s->key >> 24)
+        l->obj[x] = s->key | (pal[index] & 32767);
+}
 static void sprites(gba_t *g, line_t *l, unsigned ctrl)
 {
     static const uint8_t sizes[][2] = {{8, 8},   {16, 16}, {32, 32}, {64, 64}, {16, 8},  {32, 8},
                                        {32, 16}, {64, 32}, {8, 16},  {8, 32},  {16, 32}, {32, 64}};
     int budget = ctrl & 32 ? 954 : 1210;
-    memset(l->obj, 255, sizeof l->obj);
-    for (unsigned i = 0; i < 128; i++) {
-        const uint16_t *o = g->oam + i * 4;
-        unsigned a = o[0], b = o[1], t = o[2], shape = a >> 14, mode = (a >> 10) & 3;
-        bool affine = a & 256, dbl = a & 512, wide = a & 8192;
-        if (shape == 3 || mode == 3 || (!affine && dbl) || ((ctrl & 7) >= 3 && (t & 1023) < 512))
+    unsigned shown = REG(0x4a) >> 8;
+    const uint8_t *tiles = g->vram + 65536;
+    for (const uint16_t *o = g->oam; o < g->oam + 512; o += 4) {
+        unsigned a = o[0];
+        int y = (g->line - a) & 255;
+        if (y >= 128 || (a & 0x300) == 0x200)
+            continue;
+        unsigned b = o[1], t = o[2], shape = a >> 14, mode = (a >> 10) & 3;
+        bool affine = a & 256, dbl = a & 512, wide = a & 8192, mosaic = a & 4096;
+        if (shape == 3 || mode == 3 || ((ctrl & 7) >= 3 && (t & 1023) < 512))
             continue;
         const uint8_t *size = sizes[shape * 4 + (b >> 14)];
         int w = size[0], h = size[1], boxw = w << dbl, boxh = h << dbl;
-        int y = (g->line - a) & 255;
         if (y >= boxh)
             continue;
         budget -= affine ? 10 + 2 * boxw : boxw;
         if (budget < 0)
             break;
-        int left = (b & 511);
+        int left = b & 511;
         if (left >= 256)
             left -= 512;
         if (left >= WIDTH || left + boxw <= 0)
             continue;
+        if (mode == 2 && !(ctrl & 32768))
+            continue;
+        if (!l->orders) {
+            memset(l->obj, NONE, sizeof l->obj);
+            l->from = WIDTH;
+            l->to = 0;
+        }
+        unsigned order = (t >> 10) & 3;
+        l->orders |= mode == 2 ? 16 : 1 << order;
         l->semi |= mode == 1;
+        sprite_t s = {order << 27 | OBJ << 16 | (mode == 1 ? SEMI : 0), left < 0 ? 0 : left,
+                      left + boxw > WIDTH ? WIDTH : left + boxw, mode == 2};
+        if (s.from < l->from)
+            l->from = s.from;
+        if (s.to > l->to)
+            l->to = s.to;
+        const uint16_t *pal = g->palette + 256 + (wide ? 0 : (t >> 12) * 16);
+        unsigned step = wide ? 2 : 1, pitch = ctrl & 64 ? (w / 8) * step : 32;
+        unsigned first = (t & 1023) & (wide && !(ctrl & 64) ? ~1u : ~0u);
+        if (!affine && !mosaic) {
+            int ty = b & 8192 ? h - 1 - y : y;
+            bool flip = b & 4096;
+            unsigned at = (first + ty / 8 * pitch) * 32 + (ty & 7) * (wide ? 8 : 4);
+            int go = 1;
+            step *= 32;
+            if (flip) {
+                at += (w / 8 - 1) * step;
+                step = 0u - step;
+                go = -1;
+            }
+            for (int x = left; x < s.to; x += 8, at += step) {
+                if (x + 8 <= s.from)
+                    continue;
+                const word_t *p = (const word_t *)(tiles + (at & 32764));
+                int d = flip ? x + 7 : x;
+                for (unsigned half = 0; half <= wide; half++) {
+                    uint32_t bits = p[half];
+                    if (wide) {
+                        for (int e = d; bits; bits >>= 8, e += go)
+                            if ((bits & 255) && e >= s.from && e < s.to)
+                                dot(l, &s, e, pal, bits & 255, shown);
+                        d += 4 * go;
+                    } else
+                        for (; bits; bits >>= 4, d += go)
+                            if ((bits & 15) && d >= s.from && d < s.to)
+                                dot(l, &s, d, pal, bits & 15, shown);
+                }
+            }
+            continue;
+        }
         int mx = 1 + ((REG(0x4c) >> 8) & 15), my = 1 + (REG(0x4c) >> 12);
-        if (a & 4096) {
+        if (mosaic) {
             y -= g->line % my;
             if (y < 0)
                 y = 0;
         }
-        unsigned mat = ((b >> 9) & 31) * 16 + 3;
-        int first = left < 0 ? -left : 0, end = left + boxw > WIDTH ? WIDTH - left : boxw;
-        for (int u = first; u < end; u++) {
-            unsigned x = left + u;
-            int dx = a & 4096 ? u - (int)x % mx : u, tx, ty;
+        const uint16_t *m = g->oam + ((b >> 9) & 31) * 16 + 3;
+        for (int x = s.from; x < s.to; x++) {
+            int dx = x - left - (mosaic ? x % mx : 0), tx, ty;
             if (dx < 0)
                 dx = 0;
             if (affine) {
-                const uint16_t *m = g->oam + mat;
                 int du = dx - boxw / 2, dv = y - boxh / 2;
                 tx = w / 2 + ((du * (int16_t)m[0] + dv * (int16_t)m[4]) >> 8);
                 ty = h / 2 + ((du * (int16_t)m[8] + dv * (int16_t)m[12]) >> 8);
-                if (tx < 0 || ty < 0 || tx >= w || ty >= h)
+                if ((unsigned)tx >= (unsigned)w || (unsigned)ty >= (unsigned)h)
                     continue;
             } else {
                 tx = b & 4096 ? w - 1 - dx : dx;
                 ty = b & 8192 ? h - 1 - y : y;
             }
-            unsigned step = wide ? 2 : 1, span = ctrl & 64 ? (w / 8) * step : 32;
-            unsigned tile = (t & 1023) + ty / 8 * span + tx / 8 * step;
-            if (wide && !(ctrl & 64))
-                tile &= ~1u;
+            unsigned tile = first + ty / 8 * pitch + tx / 8 * step;
             unsigned pos = (ty & 7) * 8 + (tx & 7);
-            unsigned color = g->vram[65536 + ((tile * 32 + (wide ? pos : pos / 2)) & 32767)];
+            unsigned index = tiles[(tile * 32 + (wide ? pos : pos / 2)) & 32767];
             if (!wide)
-                color = (color >> ((tx & 1) * 4)) & 15;
-            if (!color)
-                continue;
-            if (mode == 2) {
-                if (ctrl & 32768)
-                    l->window[x] = REG(0x4a) >> 8;
-                continue;
-            }
-            if (!wide)
-                color += (t >> 12) * 16;
-            unsigned key = ((t >> 10) & 3) * 8;
-            if ((l->obj[x] >> 24) > key)
-                l->obj[x] = pixel(key, OBJ, g->palette[256 + color]) | (mode == 1 ? SEMI : 0);
+                index = (index >> ((tx & 1) * 4)) & 15;
+            if (index)
+                dot(l, &s, x, pal, index, shown);
         }
     }
 }
-static void text(gba_t *g, line_t *l, unsigned n, unsigned key, unsigned cfg)
+/* One layer of tiles between two dots. */
+HOT void tiles(gba_t *g, line_t *l, unsigned n, unsigned cfg, int from, int to, bool deep)
 {
-    unsigned mx = 1 + (REG(0x4c) & 15), my = 1 + ((REG(0x4c) >> 4) & 15);
-    unsigned y = g->line;
-    if (cfg & 64)
-        y -= y % my;
-    y += REG(0x12 + n * 4);
+    unsigned y = g->line + REG(0x12 + n * 4), scroll = REG(0x10 + n * 4);
     unsigned base = (cfg >> 8 & 31) * 2048, block = (cfg >> 2 & 3) * 16384;
     if ((cfg & 32768) && (y & 256))
         base += cfg & 16384 ? 4096 : 2048;
     base += ((y >> 3) & 31) * 64;
-    unsigned layer = 1 << n, scroll = REG(0x10 + n * 4);
-    bool wide = cfg & 128, mosaic = (cfg & 64) && mx > 1;
-    /* Read the map and calculate the tile row once per span. In mosaic
-     * mode one pixel is repeated for an entire span. */
-    for (unsigned x = 0, end; x < WIDTH; x = end) {
-        unsigned u = scroll + x;
-        end = x + (mosaic ? mx : 8 - (u & 7));
-        if (end > WIDTH)
-            end = WIDTH;
-        unsigned addr = base + ((u >> 3) & 31) * 2;
+    uint32_t layer = deep ? 1u << (16 + n) : 0;
+    bool wide = cfg & 128;
+    unsigned size = wide ? 8 : 4, last = wide ? 255 : 15;
+    unsigned u = scroll + from, turn = cfg & 16384 ? 2048 : 0;
+    for (int x = from - (int)(u & 7); x < to; x += 8, u += 8) {
+        unsigned addr = base + ((u >> 3) & 31) * 2 + (u & 256 ? turn : 0);
+        unsigned t = *(const half_t *)(g->vram + (addr & 65535));
+        unsigned dy = (t & 2048 ? ~y : y) & 7;
+        unsigned at = block + ((t & 1023) * 8 + dy) * size;
+        if (at >= 65536)
+            continue;
+        const word_t *p = (const word_t *)(g->vram + at);
+        int go = t & 1024 ? -1 : 1, d = t & 1024 ? x + 7 : x;
+        bool whole = x >= from && x + 8 <= to;
+        const uint16_t *pal = g->palette + (wide ? 0 : (t >> 12) * 16);
+        if (!whole) {
+            for (unsigned half = 0; half <= wide; half++, d += 4 * go) {
+                uint32_t bits = p[half];
+                for (int e = d; bits; bits >>= size, e += go)
+                    if ((bits & last) && e >= from && e < to)
+                        put(l, e, layer | (pal[bits & last] & 32767), deep);
+            }
+            continue;
+        }
+        /* Dot by dot without a loop: the LX7 takes a field out of a word at once. */
+#define DOT(at, shift, mask)                                                                       \
+    if (bits >> (shift) & (mask))                                                                  \
+    put(l, x + (at), layer | (pal[bits >> (shift) & (mask)] & (deep ? 32767 : 65535)), deep)
+        uint32_t bits = *p;
+        if (!wide && bits) {
+            if (go > 0) {
+                DOT(0, 0, 15);
+                DOT(1, 4, 15);
+                DOT(2, 8, 15);
+                DOT(3, 12, 15);
+                DOT(4, 16, 15);
+                DOT(5, 20, 15);
+                DOT(6, 24, 15);
+                DOT(7, 28, 15);
+            } else {
+                DOT(7, 0, 15);
+                DOT(6, 4, 15);
+                DOT(5, 8, 15);
+                DOT(4, 12, 15);
+                DOT(3, 16, 15);
+                DOT(2, 20, 15);
+                DOT(1, 24, 15);
+                DOT(0, 28, 15);
+            }
+        } else if (wide)
+            for (unsigned half = 0; half < 2; half++, bits = p[1]) {
+                if (!bits)
+                    continue;
+                if (go > 0) {
+                    DOT(4 * half, 0, 255);
+                    DOT(4 * half + 1, 8, 255);
+                    DOT(4 * half + 2, 16, 255);
+                    DOT(4 * half + 3, 24, 255);
+                } else {
+                    DOT(7 - 4 * half, 0, 255);
+                    DOT(6 - 4 * half, 8, 255);
+                    DOT(5 - 4 * half, 16, 255);
+                    DOT(4 - 4 * half, 24, 255);
+                }
+            }
+#undef DOT
+    }
+}
+static __attribute__((noinline)) void plain(gba_t *g, line_t *l, unsigned n, unsigned cfg,
+                                            int from, int to)
+{
+    tiles(g, l, n, cfg, from, to, false);
+}
+static __attribute__((noinline)) void deep(gba_t *g, line_t *l, unsigned n, unsigned cfg, int from,
+                                           int to)
+{
+    tiles(g, l, n, cfg, from, to, true);
+}
+/* The same with mosaic: one dot is repeated for a whole block. */
+static void blocks(gba_t *g, line_t *l, unsigned n, unsigned cfg, int from, int to)
+{
+    unsigned mx = 1 + (REG(0x4c) & 15), my = 1 + ((REG(0x4c) >> 4) & 15);
+    unsigned y = g->line - g->line % my + REG(0x12 + n * 4);
+    unsigned base = (cfg >> 8 & 31) * 2048, block = (cfg >> 2 & 3) * 16384;
+    if ((cfg & 32768) && (y & 256))
+        base += cfg & 16384 ? 4096 : 2048;
+    base += ((y >> 3) & 31) * 64;
+    bool wide = cfg & 128;
+    for (int x = from; x < to; x++) {
+        unsigned u = REG(0x10 + n * 4) + x - x % mx, addr = base + ((u >> 3) & 31) * 2;
         if ((cfg & 16384) && (u & 256))
             addr += 2048;
         unsigned t = rd16(g->vram + (addr & 65535));
-        unsigned dy = (y ^ (t & 2048 ? 7 : 0)) & 7;
+        unsigned dx = (t & 1024 ? ~u : u) & 7, dy = (t & 2048 ? ~y : y) & 7;
         unsigned at = block + ((t & 1023) * 8 + dy) * (wide ? 8 : 4);
         if (at >= 65536)
             continue;
-        const uint8_t *row = g->vram + at;
-        unsigned bank = wide ? 0 : (t >> 12) * 16;
-        unsigned dx = (u ^ (t & 1024 ? 7 : 0)) & 7;
-        int step = mosaic ? 0 : t & 1024 ? -1 : 1;
-        for (unsigned col = x; col < end; col++, dx += step) {
-            unsigned index = wide ? row[dx] : (row[dx / 2] >> ((dx & 1) * 4)) & 15;
-            if (index && (l->window[col] & layer))
-                place(l, col, pixel(key, layer, g->palette[bank + index]));
-        }
+        unsigned index = wide ? g->vram[at + dx] : (g->vram[at + dx / 2] >> ((dx & 1) * 4)) & 15;
+        if (index)
+            put(l, x, 1u << (16 + n) | (g->palette[(wide ? 0 : (t >> 12) * 16) + index] & 32767),
+                l->deep);
     }
 }
-static void transform(gba_t *g, line_t *l, unsigned n, unsigned key, unsigned cfg, unsigned mode)
+static void transform(gba_t *g, line_t *l, unsigned n, unsigned cfg, unsigned mode, int from,
+                      int to)
 {
-    unsigned layer = 1u << n, offset = 0x20 + 16 * (n - 2), size = 128u << (cfg >> 14);
-    unsigned base = ((cfg >> 8) & 31) * 2048, block = ((cfg >> 2) & 3) * 16384;
-    unsigned page = REG(0) & 16 ? 40960 : 0;
+    unsigned offset = 0x20 + 16 * (n - 2), size = 128u << (cfg >> 14);
+    const uint8_t *map = g->vram + ((cfg >> 8) & 31) * 2048;
+    unsigned block = ((cfg >> 2) & 3) * 16384;
+    const uint8_t *page = g->vram + (REG(0) & 16 ? 40960 : 0);
     unsigned mx = 1 + (REG(0x4c) & 15), my = 1 + ((REG(0x4c) >> 4) & 15);
     unsigned sy = cfg & 64 ? g->line % my : 0;
+    unsigned pa = (int16_t)REG(offset), pc = (int16_t)REG(offset + 4);
     unsigned a = g->ref[(n - 2) * 2] - sy * (int16_t)REG(offset + 2);
     unsigned b = g->ref[(n - 2) * 2 + 1] - sy * (int16_t)REG(offset + 6);
-    for (unsigned x = 0; x < WIDTH; x++) {
-        if (!(l->window[x] & layer))
-            continue;
-        unsigned dx = cfg & 64 ? x - x % mx : x;
-        unsigned u = (a + dx * (int16_t)REG(offset)) >> 8;
-        unsigned v = (b + dx * (int16_t)REG(offset + 4)) >> 8;
-        unsigned color;
+    uint32_t layer = 1u << (16 + n);
+    bool isdeep = l->deep, wrap = cfg & 8192, mosaic = (cfg & 64) && mx > 1;
+    a += from * pa;
+    b += from * pc;
+    for (int x = from; x < to; x++, a += pa, b += pc) {
+        unsigned u = a >> 8, v = b >> 8, color;
+        if (mosaic) {
+            u = (a - x % mx * pa) >> 8;
+            v = (b - x % mx * pc) >> 8;
+        }
         if (mode < 3) {
-            if ((u >= size || v >= size) && !(cfg & 8192))
+            if ((u | v) >= size) {
+                if (!wrap)
+                    continue;
+                u &= size - 1;
+                v &= size - 1;
+            }
+            const uint8_t *entry = map + (v / 8) * (size / 8) + u / 8;
+            if (entry >= g->vram + 65536)
+                entry -= 65536;
+            unsigned at = block + 64 * *entry + 8 * (v & 7) + (u & 7);
+            if (at >= 65536 || !g->vram[at])
                 continue;
-            u &= size - 1;
-            v &= size - 1;
-            unsigned t = g->vram[(base + (v / 8) * (size / 8) + u / 8) & 65535];
-            unsigned at = block + 64 * t + 8 * (v & 7) + (u & 7);
-            if (at >= 65536)
-                continue;
-            unsigned i = g->vram[at];
-            if (!i)
-                continue;
-            color = g->palette[i];
+            color = g->palette[g->vram[at]];
         } else if (mode == 5) {
             if (u >= 160 || v >= 128)
                 continue;
-            color = rd16(g->vram + page + 2 * (v * 160 + u));
+            color = ((const half_t *)page)[v * 160 + u];
         } else {
             if (u >= 240 || v >= 160)
                 continue;
             if (mode == 4) {
-                unsigned index = g->vram[page + v * 240 + u];
+                unsigned index = page[v * 240 + u];
                 if (!index)
                     continue;
                 color = g->palette[index];
             } else
-                color = rd16(g->vram + 2 * (v * 240 + u));
+                color = ((const half_t *)g->vram)[v * 240 + u];
         }
-        place(l, x, pixel(key, layer, color));
+        put(l, x, layer | (color & 32767), isdeep);
     }
 }
 static inline unsigned limit(unsigned a)
 {
     return a > 16 ? 16 : a;
 }
-static unsigned blend(unsigned c, unsigned d, unsigned a, unsigned b)
+/* Two colours at once in three fields, each with room for a product. */
+static inline uint32_t spread(uint32_t c)
 {
-    unsigned out = 0;
-    for (unsigned i = 0; i <= 10; i += 5) {
-        unsigned v = (((c >> i) & 31) * a + ((d >> i) & 31) * b) >> 4;
-        out |= (v > 31 ? 31 : v) << i;
-    }
-    return out;
+    return (c | c << 16) & 0x03e07c1f;
 }
-void gba_render(gba_t *g, gba_line_t out)
+static inline unsigned blend(unsigned c, unsigned d, unsigned a, unsigned b)
 {
-    uint16_t row[WIDTH];
-    line_t l;
-    unsigned ctrl = REG(0), mode = ctrl & 7;
-    if (ctrl & 128) {
-        for (unsigned x = 0; x < WIDTH; x++)
-            row[x] = 32767;
-        out(g->user, g->line, row);
-        return;
-    }
-    l.semi = false;
-    memset(l.window, ctrl & 0xe000 ? REG(0x4a) & 63 : 63, WIDTH);
-    if (ctrl & 4096)
-        sprites(g, &l, ctrl);
-    for (int i = 1; i >= 0; i--) {
-        if (!(ctrl & (8192 << i)) || !within(g->line, REG(0x44 + 2 * i)))
-            continue;
-        for (unsigned x = 0; x < WIDTH; x++)
-            if (within(x, REG(0x40 + 2 * i)))
-                l.window[x] = REG(0x48) >> (8 * i);
-    }
-    uint32_t back = pixel(32, BACK, g->palette[0]);
-    for (unsigned x = 0; x < WIDTH; x++) {
-        l.top[x] = back;
-        l.below[x] = ~0u;
-        if ((ctrl & 4096) && (l.window[x] & OBJ) && l.obj[x] != ~0u)
-            place(&l, x, l.obj[x]);
-    }
-    for (unsigned i = 0; i < 4; i++) {
-        if (!(ctrl & (256 << i)))
-            continue;
-        unsigned cfg = REG(8 + 2 * i), key = (cfg & 3) * 8 + 1 + i;
-        if (mode == 0 || (mode == 1 && i < 2))
-            text(g, &l, i, key, cfg);
-        else if ((mode == 2 && i >= 2) || (i == 2 && mode <= 5))
-            transform(g, &l, i, key, cfg, mode);
-    }
-    unsigned effects = REG(0x50), kind = (effects >> 6) & 3;
-    if (!kind && !l.semi) {
-        for (unsigned x = 0; x < WIDTH; x++)
-            row[x] = l.top[x] & 32767;
-        out(g->user, g->line, row);
-        return;
-    }
+    uint32_t v = (spread(c) * a + spread(d) * b) >> 4, over = v & 0x04008020;
+    v = (v | (over - (over >> 5))) & 0x03e07c1f;
+    return (v | v >> 16) & 32767;
+}
+static void effect(gba_t *g, line_t *l, unsigned effects, unsigned kind)
+{
     unsigned a = limit(REG(0x52) & 31), b = limit((REG(0x52) >> 8) & 31),
              fade = limit(REG(0x54) & 31);
     for (unsigned x = 0; x < WIDTH; x++) {
-        uint32_t p = l.top[x], q = l.below[x];
+        uint32_t p = l->top[x], q = l->below[x];
         unsigned c = p & 32767;
-        if ((l.window[x] & 32) || (p & SEMI)) {
-            bool first = (l.window[x] & 32) && (effects & (p >> 16) & 63),
-                 second = q != ~0u && ((effects >> 8) & (q >> 16) & 63);
-            if (second && ((p & SEMI) || (first && kind == 1)))
-                c = blend(c, q, a, b);
+        bool allowed = (l->all & 32) || (l->window[x] & 32), first = allowed && (effects & p >> 16);
+        if (first || (p & SEMI)) {
+            bool second = (effects >> 8) & (q >> 16);
+            if (second && ((p & SEMI) || kind == 1))
+                c = blend(c, q & 32767, a, b);
             else if (first && kind == 2)
                 c = blend(c, 32767, 16 - fade, fade);
             else if (first && kind == 3)
                 c -= blend(c, 0, fade, 0);
         }
-        row[x] = c;
+        l->row[x] = c;
     }
-    out(g->user, g->line, row);
+}
+void gba_render(gba_t *g, gba_line_t out)
+{
+    line_t l;
+    unsigned ctrl = REG(0), mode = ctrl & 7;
+    if (ctrl & 128) {
+        for (unsigned x = 0; x < WIDTH; x++)
+            l.row[x] = 32767;
+        out(g->user, g->line, l.row);
+        return;
+    }
+    l.semi = false;
+    l.orders = l.from = l.to = 0;
+    l.all = l.some = ALL;
+    bool split = ctrl & 0xe000;
+    if (split)
+        memset(l.window, REG(0x4a) & ALL, WIDTH);
+    if (ctrl & 4096)
+        sprites(g, &l, ctrl);
+    for (int i = 1; i >= 0; i--) {
+        if (!(ctrl & (8192 << i)) || !within(g->line, REG(0x44 + 2 * i)))
+            continue;
+        show(&l, REG(0x40 + 2 * i), REG(0x48) >> (8 * i) & ALL);
+    }
+    if (split) {
+        uint32_t all = ~0u, some = 0;
+        for (unsigned x = 0; x < WIDTH; x += 4) {
+            uint32_t v = *(const word_t *)(l.window + x);
+            all &= v;
+            some |= v;
+        }
+        all &= all >> 16;
+        some |= some >> 16;
+        l.all = all & all >> 8;
+        l.some = some | some >> 8;
+    }
+    unsigned effects = REG(0x50), kind = (effects >> 6) & 3;
+    /* Is there a dot that blending changes? */
+    l.deep = l.semi || (effects & ALL && (kind == 1 ? effects >> 8 & ALL
+                                                    : kind && REG(0x54) & 31));
+    unsigned back = g->palette[0] & 32767;
+    int from = l.from, to = l.to;
+    if (l.deep)
+        for (unsigned x = 0; x < WIDTH; x++) {
+            l.top[x] = BACK << 16 | back;
+            l.below[x] = 0;
+        }
+    else
+        for (word_t *p = (word_t *)l.row; p < (word_t *)(l.row + WIDTH); p++)
+            *p = back * 65537u;
+    for (int order = 3; order >= 0; order--) {
+        for (int n = 3; n >= 0; n--) {
+            unsigned cfg = REG(8 + 2 * n);
+            if (!(ctrl & (256 << n)) || (int)(cfg & 3) != order)
+                continue;
+            bool text = mode == 0 || (mode == 1 && n < 2);
+            if (!text && !((mode == 2 && n >= 2) || (n == 2 && mode <= 5)))
+                continue;
+            for (int x, end = 0; span(&l, 1 << n, &x, &end);) {
+                if (!text)
+                    transform(g, &l, n, cfg, mode, x, end);
+                else if (cfg & 64 && REG(0x4c) & 255)
+                    blocks(g, &l, n, cfg, x, end);
+                else if (l.deep)
+                    deep(g, &l, n, cfg, x, end);
+                else
+                    plain(g, &l, n, cfg, x, end);
+            }
+        }
+        if (l.orders & 1 << order)
+            for (int x, end = from; end < to && span(&l, OBJ, &x, &end);)
+                for (; x < end && x < to; x++)
+                    if (l.obj[x] >> 27 == (unsigned)order)
+                        put(&l, x, l.obj[x] & 0xffffff, l.deep);
+    }
+    if (l.deep)
+        effect(g, &l, effects, kind);
+    else
+        for (unsigned x = 0; x < WIDTH; x += 2)
+            *(word_t *)(l.row + x) &= 0x7fff7fff;
+    out(g->user, g->line, l.row);
 }

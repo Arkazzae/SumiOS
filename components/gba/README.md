@@ -24,14 +24,15 @@ microSD. There is no global mutable state.
   read nothing that goes on by itself, the processor sleeps until something happens
   and then makes up for the time in whole rounds, to the clock.
 - The display composes modes 0–5, objects, windows and colour effects one row
-  at a time. A skipped frame still advances CPU, DMA, timers and IRQs.
+  at a time, from the back to the front and eight dots of a tile at once. Only a row
+  with blending keeps the layer of a dot and the dot below it. A skipped frame still advances CPU, DMA, timers and IRQs.
   Bus timing and BIOS services are approximate. With the prefetch bit of WAITCNT
   set, straight-line code in the cartridge runs without waits. There is no audio
   emulation, no cartridge clock and no motion sensor.
 
 Run `make build/host/app_gba && build/host/app_gba`. Tests exercise the minimum
-block, timer events and wait loops, a working set larger than RAM, card access, the
-save chips and a scripted flight.
+block, timer events and wait loops, 6000 rows of made-up scenes, a working set larger
+than RAM, card access, the save chips and a scripted flight.
 [Sun Run](../../games/sunrun.py) has cumulative frame hashes from the Rust core.
 The app and simulator use the checked-in cartridge. Only rebuilding the game
 needs Clang's ARM assembler.

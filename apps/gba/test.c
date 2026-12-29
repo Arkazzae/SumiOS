@@ -441,6 +441,50 @@ static void events(void)
     CHECK_EQ(g->cpu.r[5], 0);
     CHECK_EQ(g->cpu.r[6], 0);
 }
+static uint32_t dice(void)
+{
+    static uint32_t v = 1;
+    v ^= v << 13;
+    v ^= v >> 17;
+    return v ^= v << 5;
+}
+/* Lines of scenes made up at random: tiles, sprites, windows, mosaic and blending in
+ * all modes. The hash is that of the renderer that worked dot by dot. */
+static void scenes(void)
+{
+    begin(GBA_SRAM);
+    hash = 2166136261u;
+    for (unsigned n = 0; n < 6000; n++) {
+        if (n % 60 == 0)
+            for (unsigned i = 0; i < sizeof g->vram; i += 4)
+                wr32(g->vram + i, dice() % 4 < n / 60 % 4 ? 0 : dice() & (i & 64 ? ~0u : 0x0f0f00ffu));
+        if (n % 60 == 0)
+            for (unsigned i = 0; i < 512; i++)
+                g->palette[i] = dice();
+        g->line = dice() % 160;
+        if (n % 6 == 0)
+            for (unsigned i = 0; i < 512; i++) {
+                uint32_t v = dice();
+                g->oam[i] = i % 4 == 3 ? (int)(v % 1024) - 512 : (int)v;
+                if (i % 4 == 0 && v >> 31)
+                    g->oam[i] = (v & 0xf800) | ((g->line - (v >> 24) % 64) & 255);
+            }
+        for (unsigned i = 0; i < 48; i++)
+            g->io[i] = dice();
+        unsigned kind = dice();
+        REG(0) = (REG(0) & (kind & 1 ? 0xff78 : 0x1f78)) | (kind & 2 ? 0 : (kind >> 8) & 7);
+        if (kind & 4)
+            REG(0x4c) = 0;
+        if (kind & 8)
+            REG(0x50) = 0;
+        if (kind & 16)
+            REG(0x20) = 256, REG(0x24) = 0;
+        for (unsigned i = 0; i < 4; i++)
+            g->ref[i] = (int32_t)dice() >> (kind & 32 ? 4 : 15);
+        gba_render(g, capture);
+    }
+    CHECK_EQ(hash, 2675162056u);
+}
 static void press(unsigned code)
 {
     stage_press(code, 0);
@@ -651,6 +695,7 @@ int main(void)
     bios();
     pipeline();
     events();
+    scenes();
     library();
     chips();
     TEST_END();
