@@ -106,6 +106,23 @@ library_shelf_t library_look_end(library_t *l, uint8_t *work);
 /* The three steps one after the other. False when there is no card. */
 bool library_refresh(library_t *l, uint8_t *work);
 
+/* The shelf without a library_t, for while the library's memory is lent. `page` is the last page of
+ * the partition. library_shelf says how many bytes of it are a whole shelf, 0 for none. Then
+ * library_shelved gives a package on it, from *at = 0, and is false after the last. */
+typedef struct {
+    const char *id, *name, *version;
+    const char *names; /* As in a package, or NULL. */
+    const char *opens; /* The same. */
+    uint32_t size, crc;
+} library_shelved_t;
+
+uint32_t library_shelf(const uint8_t *page);
+bool library_shelved(const uint8_t *page, uint32_t bytes, uint32_t *at, library_shelved_t *out);
+
+/* Whether the card's package is the one to open and not the one in flash: a newer version, or
+ * another build of the same. */
+bool library_newer(const char *version, uint32_t crc, const os_package_t *flash);
+
 /* Everything that can be opened, one entry per id, ordered by id. */
 typedef struct {
     const char *id;
