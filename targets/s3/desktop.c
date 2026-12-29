@@ -1388,7 +1388,6 @@ static void lock_up(desktop_t *d)
 /* The keys of the volume, as the shell has them with Fn. */
 static bool volume_key(desktop_t *d, const os_key_t *event)
 {
-    static uint8_t loud = 5; /* What M goes back to. */
     int key = event->code;
     int by = key == '-' || key == '_' ? -1 : key == '=' || key == '+' ? 1 : 0;
     bool mute = key == 'm' || key == 'M';
@@ -1396,7 +1395,8 @@ static bool volume_key(desktop_t *d, const os_key_t *event)
         return false;
     s3_preferences_t p = *s3_preferences();
     if (mute) {
-        loud = p.volume ? p.volume : loud;
+        uint8_t loud = d->loud ? d->loud : 5;
+        d->loud = p.volume ? p.volume : loud;
         p.volume = p.volume ? 0 : loud;
         d->unsaved = !s3_preferences_apply(p);
     } else {
