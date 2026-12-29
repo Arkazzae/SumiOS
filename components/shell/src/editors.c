@@ -390,6 +390,7 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
                 memcpy(code_link, "HTTP", 4);
                 memcpy(code_link + 4, address + 4, sizeof address - 4);
                 v.link = code_link;
+                v.note = say(sh, TEXT_PORTAL_PLAIN);
                 for (i = 0; i < 2; i++)
                     v.addresses[i] = v.addresses[i] ? v.addresses[i] + 7 : NULL;
             }

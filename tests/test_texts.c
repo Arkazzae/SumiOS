@@ -21,6 +21,7 @@ typedef enum {
     KIND,   /* search.c, what a result is. */
     LINE,   /* search.c and setup.c, a line of text across the screen. */
     NOTICE, /* home.c, the line below the clock. */
+    QR,     /* setup.c, beside the code of the portal. */
     HINT,   /* setup.c, in an empty field. */
     KEY,    /* setup.c, what a key does. */
     LAYOUT, /* setup.c, the same beside two keys. */
@@ -204,6 +205,7 @@ static const struct {
     {TEXT_PORTAL_ADDRESS, ROW, CHOSEN},
     {TEXT_PORTAL_STARTING, VALUE, NONE},
     {TEXT_PORTAL_HOME, LINE, NONE},
+    {TEXT_PORTAL_PLAIN, QR, NONE},
     {TEXT_PORTAL_NO_WIFI, ROW, NONE},
     {TEXT_PORTAL_NO_NETWORK, ROW, NONE},
     {TEXT_PORTAL_NO_MEMORY, ROW, NONE},
@@ -535,6 +537,9 @@ static void fit(const char *l, int i)
         break;
     case LINE:
         fits(l, s, UI_FONT_VALUE, 216);
+        break;
+    case QR:
+        fits(l, s, UI_FONT_VALUE, 118);
         break;
     case NOTICE:
         fits(l, s, UI_FONT_VALUE_STRONG, 216);

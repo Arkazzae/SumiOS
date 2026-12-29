@@ -68,8 +68,8 @@ typedef struct {
     const char *title;
     const char *code;          /* Digits and spaces, or NULL while there is none. */
     const char *addresses[2];  /* Such as http://sumi.local and http://192.168.1.23, or NULL. */
-    const char *link;          /* Beside them as a QR code, for ui_qr, or NULL. Then no note. */
-    const char *note;          /* A quieter line at the bottom, or NULL. */
+    const char *link;          /* Beside them as a QR code, for ui_qr, or NULL. */
+    const char *note;          /* A quieter line at the bottom, or NULL. 118 px beside a QR code. */
     const char *line;          /* Instead of the code and the addresses, such as a reason. */
     bool alert;                /* The line is white. */
 } ui_portal_t;

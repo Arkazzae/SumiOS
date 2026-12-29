@@ -262,6 +262,7 @@
   "portal_address": "Pairing",
   "portal_starting": "Connecting…",
   "portal_home": "Only on your home network",
+  "portal_plain": "Not encrypted",
   "portal_no_wifi": "No known network nearby",
   "portal_no_network": "No saved network",
   "portal_no_memory": "Not enough memory",
