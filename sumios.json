@@ -1111,25 +1111,25 @@
     },
     {
       "id": "toolkit",
-      "name": "Toolkit",
+      "name": "Wi-Fi Toolkit",
       "names": {
-        "pl": "Toolkit",
-        "ru": "Toolkit"
+        "pl": "Toolkit Wi-Fi",
+        "ru": "Wi-Fi Toolkit"
       },
-      "summary": "Check Wi-Fi signal, ping your router, look up DNS and wake a computer",
+      "summary": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.1.0",
           "api": 4,
           "needs": 121,
-          "size": 20364,
-          "sha256": "4626f84abea033338f7851842bed786d7bef526654ea6364e09302341a25904e",
-          "file": "store/toolkit/1.0.1.app",
+          "size": 45724,
+          "sha256": "9f698711ea85e1b58b93e28ad99afb1e8f21c7dd426b875db7f0e9a930ac31c0",
+          "file": "store/toolkit/1.1.0.app",
           "icon": [
-            "QUtHgUszwUsdYR2Bnx3BtR21M4K1R8tHwehH6GSB6LzB6NnL2YE12cEY2Ri8gRhkwRhHNUdBYUeDn0efM2EzQS+aj1iaZYN5uoq6npCnmtGa0Yexh5xuhJxvZl5mTIcvhwA="
+            "QRh7whhoIGAoWDtYgcVYwthY4GDoaOh7gei1wujI4NDY2MXYgTvYwijYINAYyBi1QRigg2uga4gYiEGVoIPooOiIlYhBUEfCUDZXL14obyiBkSjCoiipL7A2sEeBsFHCsGKpaaJwkXCBb3DCXnBXaVBiUFFBaE7CaFNqVm1YcliBjljCk1iWVphTmE6BmErCmEWWQpNAjkCBckDCbUBqQmhFaEoA"
           ],
-          "sources": "f2954a8973a727d04a08c87fac4961c014de85d394c89aea02ac6f3fc88ca5c9"
+          "sources": "27fb8bcef44076cb9d91bf0e5d53ce8314cb56cb76c966f235c3329e0792578f"
         }
       ]
     },
