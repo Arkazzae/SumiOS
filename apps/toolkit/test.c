@@ -2069,6 +2069,7 @@ int main(void)
     test_best();
     test_pictures();
     test_polish();
+    test_language("de", "name\tZuhause\nrssi\t-44" NET WAY);
     test_language("es", "name\tCasa\nrssi\t-44" NET WAY);
     test_language("fr", "name\tMaison\nrssi\t-44" NET WAY);
     test_language("ru", "name\tДом\nrssi\t-44" NET WAY);

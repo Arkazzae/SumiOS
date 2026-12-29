@@ -163,6 +163,7 @@ int main(void)
     screens("en", "paused", "won", "lost");
     screens("pl", "paused-pl", "won-pl", "lost-pl");
     screens("es", "paused-es", "won-es", "lost-es");
+    screens("de", "paused-de", "won-de", "lost-de");
     screens("fr", "paused-fr", "won-fr", "lost-fr");
     screens("ru", "paused-ru", "won-ru", "lost-ru");
     words();
