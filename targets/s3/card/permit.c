@@ -150,9 +150,11 @@ void permit_undo(const permit_try_t *how)
 bool permit_reserved(const char *id)
 {
     /* Those of direct_app (system/src/direct), which the host test compares,
-     * and three that the system knows on its own. */
+     * three that the system knows on its own, and keyboard: usb/hid.c and
+     * usb/turn.c let it type into the owner's computer over USB or Bluetooth. */
     static const char ids[][10] = {
         "mail", "github", "nami", "news", "docker", "ftp", "ssh", "passwords", "chat", "vpn",
+        "keyboard",
     };
     for (unsigned i = 0; i < sizeof ids / sizeof *ids; ++i)
         if (!strcmp(ids[i], id))

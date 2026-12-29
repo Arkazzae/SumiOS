@@ -280,7 +280,7 @@ static void cut(void)
 static void reserved(void)
 {
     static const char *const ids[] = {APP_IDS};
-    static const char *const own[] = {"passwords", "chat", "vpn"};
+    static const char *const own[] = {"passwords", "chat", "vpn", "keyboard"};
     unsigned count = 0;
     for (unsigned i = 0; i < sizeof ids / sizeof *ids; ++i) {
         bool mine = false;
@@ -291,7 +291,8 @@ static void reserved(void)
         CHECK_EQ(permit_reserved(ids[i]), mine || direct_app(ids[i]));
         count += permit_reserved(ids[i]);
     }
-    CHECK_EQ(count, 10); /* All of the table are apps. */
+    CHECK_EQ(count, 11); /* All of the table are apps. */
+    CHECK(permit_reserved("keyboard")); /* It types into the owner's computer. */
     CHECK(!permit_reserved("") && !permit_reserved("mai") && !permit_reserved("mails") && !permit_reserved("slide2048"));
 
     fresh();
@@ -299,6 +300,7 @@ static void reserved(void)
     CHECK(permit_switch(true) && permit_add(sha(1), NULL));
     CHECK_EQ(permit_says("mail", NULL), S3_APPS_RESERVED);
     CHECK_EQ(permit_says("vpn", sha(1)), S3_APPS_RESERVED);
+    CHECK_EQ(permit_says("keyboard", sha(1)), S3_APPS_RESERVED);
     CHECK_EQ(permit_says("clock", sha(1)), S3_APPS_READY);
 }
 

@@ -46,8 +46,9 @@ typedef struct {
 bool permit_try(const uint8_t sha256[32], const uint8_t *instead, permit_try_t *how);
 void permit_undo(const permit_try_t *how);
 
-/* Ids whose apps work with saved passwords and accounts, which the system
- * gives them by the id alone. Only official packages open under them. */
+/* Ids whose apps get more than the device by the id alone: saved passwords and
+ * accounts, or the keys of a computer, which takes what they type for the
+ * owner's own typing. Only official packages open under them. */
 bool permit_reserved(const char *id);
 
 /* What the owner says to a package that is not official: S3_APPS_RESERVED,
