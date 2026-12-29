@@ -1,4 +1,4 @@
-/* Ed25519 verification, RFC 8032 section 5.1.7. Points are extended
+/* Ed25519, RFC 8032 sections 5.1.6 and 5.1.7. Points are extended
  * twisted Edwards coordinates (X:Y:Z:T) with x = X/Z, y = Y/Z, xy = T/Z,
  * on -x^2 + y^2 = 1 + d x^2 y^2. Field elements are the X25519 ones from
  * tls/curve.c. Constants are carried 15-bit limbs. */
@@ -40,10 +40,11 @@ static void out(uint8_t b[32], const fe_t a)
         t[i] = c & 32767;
         c >>= 15;
     }
-    const uint16_t *v = c ? t : a;
+    for (unsigned i = 0; i < 17; ++i)
+        t[i] = a[i] ^ ((0u - c) & (a[i] ^ t[i]));
     memset(b, 0, 32);
     for (unsigned i = 0; i < 255; ++i)
-        b[i / 8] |= (uint8_t)(((v[i / 15] >> (i % 15)) & 1) << (i % 8));
+        b[i / 8] |= (uint8_t)(((t[i / 15] >> (i % 15)) & 1) << (i % 8));
 }
 
 static bool same(const fe_t a, const fe_t b)
@@ -191,6 +192,8 @@ static void reduce(uint8_t r[32], const uint8_t x[64])
         bn_select(a, a, t, 0u - borrow, 9);
     }
     bytes(r, a, 8);
+    vault_wipe(a, sizeof a);
+    vault_wipe(t, sizeof t);
 }
 
 static bool below_l(const uint8_t s[32])
@@ -265,16 +268,11 @@ bool ed_verify_result(ed_verify_t *v)
     return ok;
 }
 
-#ifdef ED25519_SIGN
-static void multiply(ed_point_t *r, const uint8_t k[32])
-{
-    identity(r);
-    for (unsigned i = 256; i--;) {
-        twice(r, r);
-        if ((k[i / 8] >> (i % 8)) & 1)
-            add(r, r, &B);
-    }
-}
+/* ---- Signing ----
+ *
+ * The instructions and the addresses are the same for every key and message
+ * of one size: each bit of a scalar costs one doubling and one addition, as
+ * the formula of add() is complete, and a mask picks the sum. */
 
 static void expand(const uint8_t seed[32], uint8_t h[64])
 {
@@ -282,46 +280,96 @@ static void expand(const uint8_t seed[32], uint8_t h[64])
     s3_sha512_begin(&s, false);
     s3_sha512_add(&s, seed, 32);
     s3_sha512_end(&s, h, 64);
+    vault_wipe(&s, sizeof s);
     h[0] &= 248;
     h[31] = (h[31] & 127) | 64;
 }
 
-void ed_public(const uint8_t seed[32], uint8_t key[32])
+static void pick(fe_t r, const fe_t a, unsigned mask)
 {
-    uint8_t h[64];
-    ed_point_t a;
-    expand(seed, h);
-    multiply(&a, h);
-    encode(key, &a);
+    for (unsigned i = 0; i < 17; ++i)
+        r[i] ^= mask & (r[i] ^ a[i]);
 }
 
-void ed_sign(const uint8_t seed[32], const void *message, size_t size, uint8_t signature[64])
+/* Up to budget bits of [k]B into sum, from bit 255 down. True when done. */
+static bool multiply(ed_sign_t *j, const uint8_t k[32], unsigned *budget)
 {
-    uint8_t h[64], key[32], r[32], k[32], digest[64];
-    ed_point_t p;
-    s3_sha512_t s;
-    expand(seed, h);
-    multiply(&p, h);
-    encode(key, &p);
-    s3_sha512_begin(&s, false);
-    s3_sha512_add(&s, h + 32, 32);
-    s3_sha512_add(&s, message, size);
-    s3_sha512_end(&s, digest, 64);
-    reduce(r, digest);
-    multiply(&p, r);
-    encode(signature, &p);
-    challenge(k, signature, key, message, size);
-    /* S = r + k a mod L */
-    uint32_t kw[8], aw[8], rw[8], product[16];
-    uint8_t wide[64];
-    words(kw, k, 8);
-    words(aw, h, 8);
-    words(rw, r, 8);
-    bn_mul(product, kw, 8, aw, 8);
-    bytes(wide, product, 16);
-    reduce(k, wide);
-    words(kw, k, 8);
-    bn_add_mod(kw, kw, rw, L, 8);
-    bytes(signature + 32, kw, 8);
+    for (; j->bit && *budget; --*budget) {
+        unsigned i = --j->bit, mask = 0u - ((k[i / 8] >> (i % 8)) & 1u);
+        twice(&j->sum, &j->sum);
+        add(&j->more, &j->sum, &B);
+        pick(j->sum.x, j->more.x, mask);
+        pick(j->sum.y, j->more.y, mask);
+        pick(j->sum.z, j->more.z, mask);
+        pick(j->sum.t, j->more.t, mask);
+    }
+    return !j->bit;
 }
-#endif
+
+void ed_sign_start(ed_sign_t *j, const uint8_t seed[32])
+{
+    expand(seed, j->h);
+    identity(&j->sum);
+    j->bit = 256;
+    j->stage = 0;
+}
+
+bool ed_sign_step(ed_sign_t *j, const void *message, size_t size, unsigned budget)
+{
+    if (j->stage == 0 && multiply(j, j->h, &budget)) {
+        uint8_t digest[64];
+        s3_sha512_t s;
+        encode(j->key, &j->sum);
+        s3_sha512_begin(&s, false);
+        s3_sha512_add(&s, j->h + 32, 32);
+        s3_sha512_add(&s, message, size);
+        s3_sha512_end(&s, digest, 64);
+        reduce(j->r, digest);
+        vault_wipe(&s, sizeof s);
+        vault_wipe(digest, sizeof digest);
+        identity(&j->sum);
+        j->bit = 256;
+        j->stage = 1;
+    } else if (j->stage == 1 && multiply(j, j->r, &budget)) {
+        j->stage = 2;
+    }
+    return j->stage == 2;
+}
+
+bool ed_sign_result(ed_sign_t *j, const void *message, size_t size, uint8_t key[32], uint8_t signature[64])
+{
+    bool ok = j->stage == 2;
+    if (ok) {
+        /* S = r + k a mod L */
+        uint32_t k[8], a[8], r[8], product[16];
+        uint8_t wide[64];
+        encode(signature, &j->sum);
+        challenge(wide, signature, j->key, message, size);
+        words(k, wide, 8);
+        words(a, j->h, 8);
+        words(r, j->r, 8);
+        bn_mul(product, k, 8, a, 8);
+        bytes(wide, product, 16);
+        reduce(signature + 32, wide);
+        words(k, signature + 32, 8);
+        bn_add_mod(k, k, r, L, 8);
+        bytes(signature + 32, k, 8);
+        memcpy(key, j->key, 32);
+        vault_wipe(a, sizeof a);
+        vault_wipe(r, sizeof r);
+        vault_wipe(product, sizeof product);
+        vault_wipe(wide, sizeof wide);
+    }
+    vault_wipe(j, sizeof *j);
+    return ok;
+}
+
+void ed_public(const uint8_t seed[32], uint8_t key[32])
+{
+    ed_sign_t j;
+    unsigned budget = 256;
+    ed_sign_start(&j, seed);
+    multiply(&j, j.h, &budget);
+    encode(key, &j.sum);
+    vault_wipe(&j, sizeof j);
+}

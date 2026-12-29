@@ -85,7 +85,7 @@ TESTS   += $(BUILD)/test_s3_ble_core
 TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_txpath $(BUILD)/test_s3_ble_system
 TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble $(BUILD)/test_s3_home_ble $(BUILD)/test_s3_keyboard_ble $(BUILD)/test_s3_large_ble
 TESTS   += $(BUILD)/test_s3_tls_ec
-TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
+TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh_key $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
 TESTS   += $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn
 TESTS   += $(BUILD)/test_s3_ram_map $(BUILD)/test_s3_ram_map_results
@@ -263,7 +263,7 @@ $(BUILD)/test_s3_msc_fat: targets/s3/tests/test_msc_fat.c $(S3_MSC) \
 # The test includes files.c to look into its table.
 $(BUILD)/test_s3_drive: targets/s3/tests/test_drive.c targets/s3/drive.c targets/s3/drive.h $(S3_MSC) $(S3_FILES) \
                        targets/s3/card/read.c targets/s3/playback.c targets/s3/transfer.c \
-                       $(addprefix targets/s3/svc/,card.c accounts.c access.c rules.c) \
+                       $(addprefix targets/s3/svc/,card.c accounts.c access.c rules.c) targets/s3/ssh/key.c \
                        targets/s3/boot/loader/sha256.c $(wildcard components/audio/src/*.c) \
                        $(addprefix components/player/src/,machine.c resample.c tracks.c) targets/s3/tests/silence.h \
                        $(wildcard targets/s3/*.h targets/s3/card/*.h targets/s3/svc/*.h targets/s3/tests/*.h) $(HEADERS)
@@ -290,7 +290,14 @@ S3_SSH_CRYPTO := targets/s3/ssh/ed25519.c targets/s3/tls/aead.c targets/s3/tls/c
 $(BUILD)/test_s3_ssh_crypto: targets/s3/tests/test_ssh_crypto.c $(S3_SSH_CRYPTO) targets/s3/ssh/ed25519.h \
                              $(S3_CRYPTO_HEADERS) targets/s3/tls/crypto.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -o $@ $< $(S3_SSH_CRYPTO) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< $(S3_SSH_CRYPTO) -lcrypto
+
+# The names of login keys and OpenSSH's private key files.
+S3_SSH_KEY := $(addprefix targets/s3/ssh/,key.c keyfile.c ed25519.c) $(filter-out targets/s3/ssh/%,$(S3_SSH_CRYPTO))
+$(BUILD)/test_s3_ssh_key: targets/s3/tests/test_ssh_key.c $(S3_SSH_KEY) targets/s3/tls/cert.c targets/s3/tls/rsa.c $(BUILD)/s3_roots.c \
+                          $(wildcard targets/s3/ssh/*.h) $(S3_CRYPTO_HEADERS) $(wildcard targets/s3/tls/*.h) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter %.c,$^) -lcrypto
 
 # The SSH client against a scripted server on OpenSSL, one break at a time.
 S3_SSH := targets/s3/ssh/ssh.c targets/s3/ssh/packet.c targets/s3/tls/rsa.c $(S3_SSH_CRYPTO)
@@ -298,7 +305,7 @@ $(BUILD)/test_s3_ssh: targets/s3/tests/test_ssh.c targets/s3/tests/ssh_server.c 
                       $(wildcard targets/s3/ssh/*.h) targets/s3/tests/ssh_server.h $(S3_CRYPTO_HEADERS) \
                       targets/s3/tls/crypto.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -DSSH_TEST_KEY -o $@ $< \
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< \
 	    targets/s3/tests/ssh_server.c $(S3_SSH) -lcrypto -lpthread
 
 # WireGuard (wg/): BLAKE2s and HChaCha20 vectors, then the handshake,
@@ -333,9 +340,10 @@ $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn:
 
 # The SSH client against OpenSSH's sshd, run unprivileged on 127.0.0.1
 # with its own config and keys in $(BUILD)/ssh_interop. Skips without sshd.
-$(BUILD)/ssh_try: targets/s3/tests/ssh_try.c $(S3_SSH) $(wildcard targets/s3/ssh/*.h)
+$(BUILD)/ssh_try: targets/s3/tests/ssh_try.c $(S3_SSH) $(addprefix targets/s3/ssh/,key.c keyfile.c) targets/s3/tls/cert.c \
+                  $(BUILD)/s3_roots.c $(wildcard targets/s3/ssh/*.h targets/s3/tls/*.h)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -DSSH_TEST_KEY -o $@ $< $(S3_SSH) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter %.c,$^) -lcrypto
 
 test-s3-ssh-interop: $(BUILD)/ssh_try targets/s3/tests/ssh_interop.py
 	$(PYTHON) -BS targets/s3/tests/ssh_interop.py $(BUILD)/ssh_try $(BUILD)/ssh_interop
@@ -409,6 +417,7 @@ $(BUILD)/portal_web.c: tools/portal/pack.py components/portal/extensions.json \
 # to the room as on the board.
 S3_PEM := $(filter-out targets/s3/boot/loader/sha256.c,$(S3_TLS))
 S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) $(S3_PEM) \
+               $(addprefix targets/s3/ssh/,key.c keyfile.c ed25519.c) \
                targets/s3/card/apps.c targets/s3/card/install.c targets/s3/boot/catalog/gate.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
                components/system/src/library.c components/system/src/catalog.c
 $(BUILD)/net_bridge_dev: CFLAGS += -DS3_STORE_DEV
@@ -436,7 +445,7 @@ $(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets
 	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
 
 # The large disk keeps more than one sector of links.
-$(BUILD)/test_s3_files $(BUILD)/test_s3_files_large: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/svc/accounts.c targets/s3/svc/access.c targets/s3/svc/rules.c \
+$(BUILD)/test_s3_files $(BUILD)/test_s3_files_large: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/ssh/key.c targets/s3/svc/accounts.c targets/s3/svc/access.c targets/s3/svc/rules.c \
                        targets/s3/store.c targets/s3/store.h targets/s3/boot/loader/sha256.c targets/s3/svc/access.h targets/s3/svc/rules.h $(wildcard targets/s3/card/*.h) \
                        targets/s3/tests/card_model.h targets/s3/tests/files_disk.h components/system/src/fat.h \
                        components/portal/include/portal/private.h components/portal/src/utf8.h \
@@ -634,7 +643,7 @@ $(BUILD)/test_s3_svc_ssh: targets/s3/tests/test_svc_ssh.c targets/s3/svc/ssh.c t
 	done
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
 	    -Icomponents/system/src/direct -Icomponents/portal/src -Itargets/s3/tests -o $@ $< targets/s3/svc/ssh.c \
-	    targets/s3/tests/ssh_server.c targets/s3/ssh/ssh.c targets/s3/ssh/packet.c targets/s3/ssh/ed25519.c \
+	    targets/s3/tests/ssh_server.c $(addprefix targets/s3/ssh/,ssh.c packet.c ed25519.c key.c) \
 	    $(filter-out %/music.c,$(S3_SVC_MAIL)) $(addprefix $(@D)/svc_apps/ssh-,direct.o feeds.o api.o ftp.o mail.o) \
 	    $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
@@ -1331,12 +1340,12 @@ $(BUILD)/test_s3_large $(BUILD)/test_s3_large_ble: targets/s3/tests/test_large.c
 
 # The page before an app that declares hosts, with the real account files.
 $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c targets/s3/consent.h \
-                          targets/s3/desktop.h $(S3_FILES) $(addprefix targets/s3/svc/,accounts.c access.c rules.c) \
+                          targets/s3/desktop.h $(S3_FILES) $(addprefix targets/s3/svc/,accounts.c access.c rules.c) targets/s3/ssh/key.c \
                           $(wildcard targets/s3/svc/*.h targets/s3/card/*.h) targets/s3/boot/loader/sha256.c \
                           targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
                           components/system/src/direct/direct.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/system/src/direct \
-	    -I$(TEXT)/targets/s3 -o $@ $< $(filter targets/s3/svc/%.c targets/s3/card/%.c targets/s3/boot/%.c \
+	    -I$(TEXT)/targets/s3 -o $@ $< $(filter targets/s3/svc/%.c targets/s3/ssh/%.c targets/s3/card/%.c targets/s3/boot/%.c \
 	    targets/s3/tests/files_disk.c targets/s3/tests/card_model.c,$^) \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
@@ -1367,7 +1376,7 @@ $(BUILD)/test_s3_home_ble: targets/s3/tests/test_home_ble.c targets/s3/tests/hom
 # Who may connect, with everyone who answers that: the app host, os_http, the
 # page and the Portal's forms, over the real store and account files.
 $(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c targets/s3/consent.c targets/s3/consent.h targets/s3/app_host.c \
-                        $(addprefix targets/s3/svc/,accounts.c access.c rules.c app_http.c settings.c) \
+                        $(addprefix targets/s3/svc/,accounts.c access.c rules.c app_http.c settings.c) targets/s3/ssh/key.c \
                         $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h targets/s3/net/*.h) $(S3_FILES) \
                         targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \
                         targets/s3/tests/card_model.h targets/s3/tests/files_disk.h targets/s3/tests/arena_model.h \
@@ -1386,6 +1395,7 @@ $(BUILD)/accounts/account_fields.h: tools/apps/accounts.py components/portal/ext
 $(BUILD)/test_s3_accounts: targets/s3/tests/test_accounts.c targets/s3/account.c targets/s3/account.h targets/s3/app_host.c \
                            $(BUILD)/accounts/account_fields.h components/system/src/direct/direct.c \
                            $(addprefix targets/s3/svc/,accounts.c access.c rules.c settings.c room.c glue.c) $(S3_PEM) $(S3_TLS_HEADERS) \
+                           $(addprefix targets/s3/ssh/,key.c keyfile.c ed25519.c) \
                            targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/net/portal.h \
                            $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h) $(S3_FILES) \
                            targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \

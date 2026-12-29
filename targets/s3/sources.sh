@@ -411,7 +411,7 @@ services_objects() (
                 "$system/chat_wire.c" "$system/album_jpeg.c" svc/play.c svc/player.c svc/album_fetch.c consent.c \
                 "$system/album.c" ../../components/player/src/http.c ../../components/player/src/icy.c \
                 ../../components/player/src/playlist.c ../../components/player/src/ring.c \
-                ../../components/player/src/url.c ssh/ssh.c ssh/packet.c ssh/ed25519.c arena.c; do
+                ../../components/player/src/url.c ssh/ssh.c ssh/packet.c ssh/ed25519.c ssh/key.c ssh/keyfile.c arena.c; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done

@@ -5,9 +5,10 @@ sshd runs unprivileged from its own config in the build directory, with
 fresh Ed25519, ECDSA P-256 and RSA 3072 host keys. An unprivileged sshd
 can only log in the user who runs it, and cannot check passwords: PAM
 needs root, and without PAM no password matches. So logins that must
-succeed use the client's test-only Ed25519 public key login, with a key
-made for this run and an authorized_keys file in the build directory.
-The password path is checked against the same sshd as a refusal. Nothing
+succeed use a key: one seed as the device makes it, and one file that
+ssh-keygen made and the client imported. Both are made for this run, and
+their lines are in an authorized_keys file in the build directory. The
+password path is checked against the same sshd as a refusal. Nothing
 in the user's own SSH files is read or changed: the user's rc and
 environment files are off, and no agent is used.
 
@@ -52,9 +53,38 @@ def main():
         line = subprocess.run([keygen, "-lf", path + ".pub"], check=True, capture_output=True, text=True)
         pins[kind] = line.stdout.split()[1]
     seed = secrets.token_hex(32)
-    public = subprocess.run([tool, "public", seed], check=True, capture_output=True, text=True).stdout
+    failures = []
+
+    def check(name, ok, detail=""):
+        if not ok:
+            failures.append(f"{name} {detail}")
+
+    def public(key):
+        return subprocess.run([tool, "public", key], check=True, capture_output=True, text=True).stdout
+
+    # ssh-keygen's own files: Ed25519 comes in as the same key, the rest is
+    # refused with its reason (SSH_KEY_* in ssh/key.h).
+    imported = os.path.join(out, "user_ed25519")
+    locked, rsa, ecdsa = 2, 3, 4
+    for name, options, why in (("ed25519", ["ed25519"], 0), ("ed25519_locked", ["ed25519"], locked),
+                               ("rsa", ["rsa", "-b", "2048"], rsa), ("rsa_locked", ["rsa", "-b", "2048"], rsa),
+                               ("rsa_pem", ["rsa", "-b", "2048", "-m", "PEM"], rsa),
+                               ("ecdsa", ["ecdsa"], ecdsa), ("ecdsa_pem", ["ecdsa", "-m", "PEM"], ecdsa)):
+        path = os.path.join(out, "user_" + name)
+        subprocess.run([keygen, "-q", "-t", *options, "-N", "a password" if "locked" in name else "",
+                        "-C", "somebody", "-f", path], check=True, stdin=subprocess.DEVNULL)
+        got = public(path)
+        if why:
+            check(f"import of {name}", got == f"refused {why}\n", got)
+        else:
+            with open(path + ".pub") as f:
+                check(f"import of {name}", got.split()[:2] == f.read().split()[:2] and
+                      got.endswith(" cardputer\n"), got)
     with open(os.path.join(out, "authorized_keys"), "w") as f:
-        f.write(public)
+        f.write(public(seed) + public(imported))
+    # ssh-keygen reads the line that the device shows.
+    lines = subprocess.run([keygen, "-lf", os.path.join(out, "authorized_keys")], capture_output=True, text=True).stdout
+    check("authorized_keys", lines.count("cardputer (ED25519)") == 2, lines)
     with open(os.path.join(out, "banner"), "w") as f:
         f.write("Test server: authorized use only.\n")
     port = free_port()
@@ -85,7 +115,6 @@ LogLevel VERBOSE
     log = open(log_path, "w")
     server = subprocess.Popen([sshd, "-f", config, "-D", "-e"], stdout=log, stderr=log)
     user = getpass.getuser()
-    failures = []
     rows = []
 
     def log_text():
@@ -94,7 +123,8 @@ LogLevel VERBOSE
 
     def run(pin, secret, kex=0, host=0, cipher=0, limit=4096, command="echo hello; echo there"):
         result = subprocess.run([tool, str(port), pin, user if secret != "nobody" else "sumi-nobody",
-                                 "password:wrong" if secret in ("wrong", "nobody") else f"key:{seed}",
+                                 "password:wrong" if secret in ("wrong", "nobody") else
+                                 "key:" + (seed if secret == "key" else secret),
                                  str(kex), str(host), str(cipher), str(limit), command],
                                 capture_output=True, timeout=60)
         head, _, body = result.stdout.partition(b"\n")
@@ -103,10 +133,6 @@ LogLevel VERBOSE
         if result.returncode or "result" not in values:
             raise RuntimeError(f"ssh_try failed: {result.stdout!r} {result.stderr!r}")
         return {k: (v if k == "fingerprint" else int(v)) for k, v in values.items()}, body
-
-    def check(name, ok, detail=""):
-        if not ok:
-            failures.append(f"{name} {detail}")
 
     try:
         for _ in range(100):
@@ -146,6 +172,9 @@ LogLevel VERBOSE
               "Failed password" in log_text()[before:], f"{got}")
         got, _ = run(pins["ed25519"], "nobody")
         check("unknown user", got["result"] == -2 and got["error"] == AUTH, f"{got}")
+        # The imported file logs in.
+        got, body = run(pins["ed25519"], imported)
+        check("imported key", got["result"] == 0 and body == b"hello\nthere\n", f"{got} {body!r}")
         # Output past the answer limit, from both streams.
         got, body = run(pins["ed25519"], "key", limit=4096, command="head -c 30000 /dev/zero | tr '\\0' x")
         check("over the limit", got["result"] == 0 and got["used"] == 4096 and body == b"x" * 4096, f"{got}")
@@ -157,6 +186,14 @@ LogLevel VERBOSE
         check("exit 3", got["result"] == 0 and sorted(body.split()) == [b"err", b"out"], f"{got} {body!r}")
         got, body = run(pins["ed25519"], "key", command="kill -9 $$")
         check("killed", got["result"] == 0 and body == b"", f"{got} {body!r}")
+        # A key the server does not have is refused, and no password follows
+        # it. Last, as sshd turns an address away after a few refusals.
+        before = len(log_text())
+        got, _ = run(pins["ed25519"], secrets.token_hex(32))
+        time.sleep(0.3)
+        seen = log_text()[before:]
+        check("unknown key", got["result"] == -2 and got["error"] == AUTH and "Failed publickey" in seen and
+              "password" not in seen, f"{got} {seen!r}")
     finally:
         server.terminate()
         server.wait(timeout=10)
@@ -167,7 +204,7 @@ LogLevel VERBOSE
         print("SSH interop failures:\n  " + "\n  ".join(failures))
         return 1
     print(f"SSH interop with {subprocess.run([sshd, '-V'], capture_output=True, text=True).stderr.split(',')[0]}"
-          f": 12 host key and cipher pairs, 3 kex, pin, password, limits and exit codes pass")
+          f": 12 host key and cipher pairs, 3 kex, pin, keys, imports, password, limits and exit codes pass")
     return 0
 
 

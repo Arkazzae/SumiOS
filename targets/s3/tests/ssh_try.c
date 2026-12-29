@@ -1,16 +1,20 @@
 /* Runs the SSH client once against a server on 127.0.0.1, for the
  * interop test with OpenSSH (ssh_interop.py).
  *
- *   ssh_try public SEED          the OpenSSH public key line of an Ed25519 seed
+ *   ssh_try public KEY           the authorized_keys line of a key
  *   ssh_try PORT PIN USER SECRET KEX HOST CIPHER LIMIT COMMAND
  *
- * SECRET is "password:TEXT" or "key:SEED", the test-only public key login.
+ * KEY is a private key file, or the 64 hex digits of a seed. A file that is
+ * refused prints "refused" and the reason of ssh_key_read(). SECRET is
+ * "password:TEXT" or "key:KEY". With a key the job has a password too, which
+ * the server must never see.
  * KEX, HOST and CIPHER are the client's masks, 0 for all. Prints the
  * result, the error, the algorithms used, the bytes and the output. */
+#include "../ssh/ed25519.h"
+#include "../ssh/key.h"
 #include "../ssh/ssh.h"
 #include <arpa/inet.h>
 #include <netinet/in.h>
-#include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,17 +57,24 @@ static void io_random(void *data, size_t size)
         exit(2);
 }
 
-static bool seed(const char *hex, uint8_t out[32])
+/* 0, the reason, or -1 for a file that cannot be read. */
+static int load(const char *name, uint8_t key[SSH_KEY])
 {
-    if (strlen(hex) != 64)
-        return false;
-    for (int i = 0; i < 32; ++i) {
-        unsigned v;
-        if (sscanf(hex + 2 * i, "%2x", &v) != 1)
-            return false;
-        out[i] = (uint8_t)v;
+    unsigned v;
+    int i = 0;
+    while (i < 32 && strlen(name) == 64 && sscanf(name + 2 * i, "%2x", &v) == 1)
+        key[i++] = (uint8_t)v;
+    if (i == 32) {
+        ed_public(key, key + 32);
+        return 0;
     }
-    return true;
+    static uint8_t text[8192];
+    FILE *f = fopen(name, "rb");
+    if (!f)
+        return -1;
+    size_t n = fread(text, 1, sizeof text, f);
+    fclose(f);
+    return ssh_key_read(text, n, key);
 }
 
 static ssh_t session;
@@ -71,14 +82,14 @@ static char answer[65536];
 
 int main(int argc, char **argv)
 {
-    uint8_t key[32];
-    if (argc == 3 && !strcmp(argv[1], "public") && seed(argv[2], key)) {
-        uint8_t pub[32], blob[51] = {0, 0, 0, 11, 's', 's', 'h', '-', 'e', 'd', '2', '5', '5', '1', '9', 0, 0, 0, 32};
-        char text[80];
-        ed_public(key, pub);
-        memcpy(blob + 19, pub, 32);
-        EVP_EncodeBlock((unsigned char *)text, blob, sizeof blob);
-        printf("ssh-ed25519 %s test\n", text);
+    uint8_t key[SSH_KEY];
+    if (argc == 3 && !strcmp(argv[1], "public")) {
+        int why = load(argv[2], key);
+        char tail[SSH_KEY_TAIL + 1];
+        if (why)
+            return printf("refused %d\n", why) < 0;
+        ssh_key_tail(key + 32, tail);
+        printf(SSH_KEY_LINE "%s" SSH_KEY_COMMENT "\n", tail);
         return 0;
     }
     if (argc != 10)
@@ -86,8 +97,8 @@ int main(int argc, char **argv)
     ssh_job_t job = {.pin = argv[2], .user = argv[3], .command = argv[9], .out = answer};
     if (!strncmp(argv[4], "password:", 9))
         job.password = argv[4] + 9;
-    else if (!strncmp(argv[4], "key:", 4) && seed(argv[4] + 4, key))
-        job.test_key = key, job.password = "";
+    else if (!strncmp(argv[4], "key:", 4) && !load(argv[4] + 4, key))
+        job.key = key, job.password = "never sent";
     else
         return 2;
     job.kex = (uint8_t)atoi(argv[5]);
