@@ -476,9 +476,9 @@ static int64_t draw_note(app_t *a, gfx_surface_t *s)
 {
     clear(s, SALMON);
     if (a->note_scene == NOTE_PLATE)
-        dish(s, 180, 68, 38);
+        dish(s, 176, 68, 36);
     else
-        card_dish(s, 180, 68, 38, a->note_scene == NOTE_CRACKED);
+        card_dish(s, 176, 68, 36, a->note_scene == NOTE_CRACKED);
     beside(s, 68, BY_DISH, T0(a->note), T0(a->note_hint), INK, BROWN);
     return OS_NEVER;
 }
@@ -493,7 +493,7 @@ static int64_t draw_inbox(app_t *a, gfx_surface_t *s)
     }
     clear(s, SALMON);
     if (a->unread) {
-        card_dish(s, 180, 68, 38, false);
+        card_dish(s, 176, 68, 36, false);
         beside(s, 68, BY_DISH, T(NO_CARD), T(INBOX_NEEDS_CARD), INK, BROWN);
         return a->since + LOOK_EVERY;
     }

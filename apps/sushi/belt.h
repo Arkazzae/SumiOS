@@ -5,9 +5,12 @@
 #include "session.h"
 
 enum {
-    /* Up to this many bytes every operation is tried before the first picture, and what does not
-     * fit goes to the end. With more the order stays that of the operations. */
-    TRY_ALL = 512,
+    /* What does not fit goes to the end of the belt, so its operations are tried while it comes in.
+     * An app has no clock but its pictures: the first tries get this many bytes in all, and then
+     * the time between the pictures says how many more fit into one. */
+    FIRST_BYTES = 4096,
+    FOR_TRIES = 12000,  /* Of each picture, in microseconds. */
+    COMES_IN = 400000, /* In all. */
     SHIFTS = 25,
     VALUE_ROOM = 140, /* Of one made value, the longest is a key of 64 bytes in hex. */
 };
@@ -29,28 +32,32 @@ static void attempt(app_t *a, int op)
         preview_of(a->preview[op], PEEK, op, a->work, (size_t)n);
 }
 
-/* The order of the belt for what is on the plate. It stays until the data changes. */
+/* Without a try: a hash fits any data, and a key is asked for first. */
+static bool surely_fits(int op)
+{
+    return op_info[op].kind == HASH || op_info[op].parameter == KEY;
+}
+
+/* The order for what is on the plate, from what is known now: what fits, what was not tried, and
+ * what does not fit. It stays until the data changes, whatever the later tries give. */
 static void arrange(app_t *a)
 {
-    if (a->ordered)
-        return;
-    memset(a->state, UNTRIED, sizeof a->state);
+    a->coming = false;
     int n = 0;
     if (a->sums) {
         static const uint8_t large[] = {HEAD_OF_FILE, CRC32, MD5, SHA1, SHA256, SHA512};
         memcpy(a->order, large, sizeof large);
         n = sizeof large;
     } else {
-        bool all = a->out <= TRY_ALL;
-        for (int i = 0; i < OPS && all; i++)
-            attempt(a, i);
         if (a->guessed)
             a->order[n++] = a->guess.op;
-        for (int bad = 0; bad <= all; bad++)
-            for (int i = 0; i < OPS; i++)
-                if (!(a->guessed && a->guess.op == i) &&
-                    (!all || (a->state[i] == REFUSED || a->state[i] == TOO_LONG) == bad))
+        for (int rank = 0; rank < 3; rank++)
+            for (int i = 0; i < OPS; i++) {
+                int state = a->state[i];
+                int its = state == FITS || surely_fits(i) ? 0 : state == UNTRIED ? 1 : 2;
+                if (its == rank && !(a->guessed && a->guess.op == i))
                     a->order[n++] = (uint8_t)i;
+            }
     }
     a->ordered = (uint8_t)n;
 }
@@ -58,7 +65,6 @@ static void arrange(app_t *a)
 /* The rows that the search leaves. */
 static void sift(app_t *a)
 {
-    arrange(a);
     a->rows = 0;
     for (int i = 0; i < a->ordered; i++)
         if (op_found(a->order[i], a->filter))
@@ -67,11 +73,74 @@ static void sift(app_t *a)
     a->belt = 0;
 }
 
+/* The next `n` tries. True when there are no more. */
+static bool try_some(app_t *a, int n)
+{
+    for (; a->tried < OPS; a->tried++) {
+        if (surely_fits(a->tried) || a->state[a->tried] != UNTRIED)
+            continue;
+        if (!n--)
+            return false;
+        attempt(a, a->tried);
+    }
+    return true;
+}
+
 static void open_belt(app_t *a, const char *filter)
 {
     copy_text(a->filter, sizeof a->filter, filter);
+    if (!a->ordered) {
+        int n = a->out ? FIRST_BYTES / a->out : OPS;
+        memset(a->state, UNTRIED, sizeof a->state);
+        a->batch = (uint8_t)(n < 1 ? 1 : n > OPS ? OPS : n);
+        a->tried = 0;
+        a->coming = true;
+        a->coming_from = a->frame = 0;
+        for (int i = 0; i < OPS && n >= OPS && !a->sums; i++)
+            attempt(a, i);
+        if (a->sums || n >= OPS)
+            arrange(a);
+    }
     sift(a);
     go(a, AT_BELT);
+}
+
+/* One picture of the belt that comes in. The first two only show how long a picture takes. */
+static void come_in(app_t *a)
+{
+    int64_t gap = a->now - a->last_picture;
+    a->last_picture = a->now;
+    if (!a->coming_from) {
+        a->coming_from = a->now;
+        return;
+    }
+    if (!a->frame)
+        a->frame = gap;
+    else {
+        int64_t took = gap - a->frame, most = a->batch * 2, n = most;
+        if (took > 1000)
+            n = a->batch * (int64_t)FOR_TRIES / took;
+        n = n > most ? most : n;
+        a->batch = (uint8_t)(n < 1 ? 1 : n > OPS ? OPS : n);
+    }
+    bool late = a->now + a->frame + FOR_TRIES - a->coming_from > COMES_IN;
+    if (late || try_some(a, a->batch)) {
+        arrange(a);
+        sift(a);
+        a->moved = a->now - 1000000;
+    }
+}
+
+/* Enter comes before the belt is in: what was searched for is enough. */
+static void finish_search(app_t *a)
+{
+    if (!a->coming || !*a->filter)
+        return;
+    for (int i = 0; i < OPS; i++)
+        if (a->state[i] == UNTRIED && !surely_fits(i) && op_found(i, a->filter))
+            attempt(a, i);
+    arrange(a);
+    sift(a);
 }
 
 /* From the belt back to the data. */
@@ -274,7 +343,9 @@ static const char *second_line(const app_t *a, int op)
 
 static int64_t draw_belt(app_t *a, gfx_surface_t *s)
 {
-    double at = belt_at(a, a->rows);
+    if (a->coming)
+        come_in(a);
+    double at = a->coming ? (double)(a->now - a->coming_from) / 100000 : belt_at(a, a->rows);
     /* One operation for each picture, those on the screen only. */
     bool more = false;
     for (int i = 0, tried = 0; i < a->rows; i++) {
@@ -304,7 +375,7 @@ static int64_t draw_belt(app_t *a, gfx_surface_t *s)
         if (on)
             hold_side(s, 24, y, 15.5);
     }
-    if (!a->rows) {
+    if (!a->rows && !a->coming) {
         dish(s, 130, 72, 28);
         fit(56, 125, T(NO_OPERATION), Small, INK, 176);
     }
@@ -322,7 +393,7 @@ static int64_t draw_belt(app_t *a, gfx_surface_t *s)
     }
     if (kind >= 0)
         R(228, 19, T0(kind_names[kind]), Caption, kind_text[kind]);
-    return sliding(a) || more ? a->now : OS_NEVER;
+    return sliding(a) || more || a->coming ? a->now : OS_NEVER;
 }
 
 static int64_t draw_shifts(app_t *a, gfx_surface_t *s)

@@ -106,6 +106,7 @@ static void open_history(app_t *a)
     memset(a->bill, 0, sizeof a->bill);
     a->count = a->menu = a->first = 0;
     a->only_last = a->wiping = false;
+    a->half = 0;
     a->since = a->now;
     go(a, AT_HISTORY);
     if (!os_space(&free_kb, &total_kb)) {
@@ -119,34 +120,52 @@ static void open_history(app_t *a)
     a->reading = a->folder != NULL;
 }
 
-/* A session card goes away while its list is open: the list is made anew. */
+/* The newest is the first. */
+static void add_number(app_t *a, uint32_t n)
+{
+    uint32_t *all = numbers(a);
+    if (!n || (a->count == NUMBERS_MAX && n < all[a->count - 1]))
+        return;
+    int low = 0, high = a->count;
+    while (low < high) {
+        int middle = (low + high) / 2;
+        if (all[middle] > n)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    int kept = a->count < NUMBERS_MAX ? a->count : NUMBERS_MAX - 1;
+    memmove(all + low + 1, all + low, (size_t)(kept - low) * sizeof *all);
+    all[low] = n;
+    a->count = kept + 1;
+}
+
+/* The card goes away while its list is open: the list is made anew. */
 static void read_history(app_t *a)
 {
     os_entry_t e;
-    uint32_t *all = numbers(a);
     for (int i = 0; i < READ_STEP; i++) {
         if (!os_folder_next(a->folder, &e)) {
             bool gone = os_error() == OS_NO_CARD;
             close_all(a);
             if (gone)
                 open_history(a);
+            else if (a->half) {
+                char path[40];
+                session_path(path, a->half);
+                bool missing = !os_look(path, &e);
+                finish_swap(path);
+                if (missing && os_look(path, &e))
+                    add_number(a, a->half);
+                a->half = 0;
+            }
             return;
         }
-        uint32_t n = e.folder ? 0 : session_number(e.name);
-        if (!n || (a->count == NUMBERS_MAX && n < all[a->count - 1]))
+        if (e.folder)
             continue;
-        int low = 0, high = a->count;
-        while (low < high) {
-            int middle = (low + high) / 2;
-            if (all[middle] > n)
-                low = middle + 1;
-            else
-                high = middle;
-        }
-        int kept = a->count < NUMBERS_MAX ? a->count : NUMBERS_MAX - 1;
-        memmove(all + low + 1, all + low, (size_t)(kept - low) * sizeof *all);
-        all[low] = n;
-        a->count = kept + 1;
+        add_number(a, session_number(e.name));
+        uint32_t half = numbered(e.name, ".new");
+        a->half = half ? half : a->half;
     }
 }
 
@@ -245,7 +264,7 @@ static void remove_session(app_t *a, int i)
 
 static void draw_bowl(gfx_surface_t *s, const char *title, const char *hint)
 {
-    dish(s, 180, 78, 36);
+    dish(s, 176, 78, 36);
     beside(s, 78, BY_DISH, title, hint, INK, BROWN);
 }
 
@@ -272,7 +291,7 @@ static int64_t draw_history(app_t *a, gfx_surface_t *s)
         return a->now;
     if (!a->count) {
         if (a->only_last) {
-            card_dish(s, 180, 78, 36, false);
+            card_dish(s, 176, 78, 36, false);
             beside(s, 78, BY_DISH, T(NO_CARD), T(HISTORY_NEEDS_CARD), INK, BROWN);
         } else
             draw_bowl(s, T(HISTORY_EMPTY), T(HISTORY_EMPTY_HINT));
@@ -374,6 +393,7 @@ static bool read_recipes(app_t *a)
     os_entry_t e;
     a->used = 0;
     a->examples = false;
+    finish_swap(RECIPES);
     if (!os_look(RECIPES, &e)) {
         a->examples = true;
         a->used = snprintf((char *)a->work, TEXT_ROOM,
@@ -390,9 +410,9 @@ static bool read_recipes(app_t *a)
     return ok && e.size <= TEXT_ROOM && (uint32_t)a->used == e.size;
 }
 
-static bool write_recipes(app_t *a)
+static os_error_t write_recipes(app_t *a)
 {
-    return make_folder("/sushi") && write_whole(RECIPES, NULL, 0, a->work, (size_t)a->used);
+    return make_folder("/sushi") ? replace_whole(RECIPES, NULL, 0, a->work, (size_t)a->used) : os_error();
 }
 
 static void open_recipes(app_t *a)
@@ -446,12 +466,11 @@ static void recipes_key(app_t *a, unsigned c)
         if (!answered(a, c) || !a->yes)
             return;
         cut_line(a, recipe_at(a)[a->menu]);
-        bool ok = write_recipes(a);
+        os_error_t why = write_recipes(a);
         int menu = a->menu;
-        os_error_t why = os_error();
         open_recipes(a);
         a->menu = menu < a->count ? menu : a->count ? a->count - 1 : 0;
-        if (!ok)
+        if (why != OS_OK)
             a->says[3] = why == OS_NO_CARD ? TEXT_SAYS_NO_CARD : TEXT_SAYS_NOT_SAVED;
     } else if (c == OS_KEY_ESC) {
         a->menu = 0;

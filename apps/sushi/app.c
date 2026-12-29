@@ -339,7 +339,11 @@ static int64_t draw_key(app_t *a, gfx_surface_t *s)
     if (!*a->guess.key)
         draw_value(a, s, a->result, a->out, last_op(a), 52, 74);
     else if (a->why < 0)
-        C(120, 94, a->why == OP_TOO_LONG ? T(RESULT_TOO_LONG) : T(NO_FIT), Small, BAD);
+        C(120, 94,
+          a->why == OP_TOO_LONG ? T(RESULT_TOO_LONG)
+          : a->guess.op == TO_VIGENERE || a->guess.op == FROM_VIGENERE ? T(KEY_LETTERS)
+                                                                       : T(NO_FIT),
+          Small, BAD);
     else
         draw_value(a, s, a->work, a->why, NO_OP, 52, 74);
     return OS_NEVER;
@@ -411,10 +415,8 @@ static int64_t draw_broken(app_t *a, gfx_surface_t *s)
     return OS_NEVER;
 }
 
-static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+static int64_t draw_screen(app_t *a, gfx_surface_t *s)
 {
-    app_t *a = app;
-    a->now = now;
     switch (a->screen) {
     case AT_TYPE:
         return draw_type(a, s);
@@ -455,6 +457,13 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     default:
         return draw_start(a, s);
     }
+}
+
+static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    app_t *a = app;
+    a->now = now;
+    return finish_leaving(a, draw_screen(a, s));
 }
 
 /* --- Keys --- */
@@ -673,6 +682,7 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         break;
     case AT_BELT:
         if (c == OS_KEY_ENTER) {
+            finish_search(a);
             if (!a->rows)
                 break;
             int op = a->row[a->pick];
@@ -786,8 +796,10 @@ static void open(void *app, int64_t now)
 static void close(void *app)
 {
     app_t *a = app;
-    if (a->screen == AT_COMPUTER)
-        leave_typing(a);
+    if (a->screen == AT_COMPUTER || a->leaving) {
+        let_go(a);
+        os_hid(OS_HID_OFF);
+    }
     close_all(a);
     keep(a);
     os_save("folder", a->path, strlen(a->path) + 1);

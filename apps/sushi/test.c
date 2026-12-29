@@ -7,19 +7,35 @@
 
 extern const os_app_t app_sushi;
 
-/* With SUSHI_SYSTEM the stage has the system's side of Sushi: it reads and refuses the reports of
- * the keyboard and gives this app random numbers. What needs that is in typing_test.h. */
-#ifndef SUSHI_SYSTEM
-#define stage_sushi(allowed) ((void)(allowed))
-#else
-/* The app once more, for a computer whose queue is full in the middle of a picture. */
+/* The app once more, on a device as it is: the computer has no name, its queue fills up in the middle of
+ * a picture, operations take time, and the power can go at any write. */
 static bool slow_send(unsigned id, const uint8_t *bytes, size_t size);
-#define app_sushi   app_slow
-#define os_hid_send slow_send
+static void nameless(os_hid_t *out);
+static int slow_run(const step_t *step, const uint8_t *in, size_t n, uint8_t *out, size_t cap, int *bad);
+static os_file_t *weak_open(const char *path, os_mode_t mode);
+static bool weak_write(os_file_t *f, const void *data, size_t n);
+static bool weak_remove(const char *path);
+static bool weak_rename(const char *from, const char *to);
+static bool weak_save(const char *name, const void *data, size_t n);
+#define app_sushi    app_there
+#define os_hid_send  slow_send
+#define os_hid_state nameless
+#define op_run       slow_run
+#define os_open      weak_open
+#define os_write     weak_write
+#define os_remove    weak_remove
+#define os_rename    weak_rename
+#define os_save      weak_save
 #include "app.c"
 #undef app_sushi
 #undef os_hid_send
-#endif
+#undef os_hid_state
+#undef op_run
+#undef os_open
+#undef os_write
+#undef os_remove
+#undef os_rename
+#undef os_save
 
 static const char packed[] =
     "H4sIAAAAAAAC/6tWKs/IV7JSys4sSc5IzVPSUSpJTMpJVbIy11HKTc0rVbKKVspNzM4ESuRlpmcWgRglqWCRWB2l/AKgFq"
@@ -141,6 +157,99 @@ static const char *served(void)
              text_in(os_language(), TEXT_FILE_NAME), t.minute, t.second);
     const char *text = stage_file_text(path);
     return text ? text : "(no file)";
+}
+
+/* --- The device as it is --- */
+
+/* Room in the computer's queue. */
+static int room_left = 1000000;
+
+static bool slow_send(unsigned id, const uint8_t *bytes, size_t size)
+{
+    if (!room_left)
+        return false;
+    room_left--;
+    return os_hid_send(id, bytes, size);
+}
+
+static void nameless(os_hid_t *out)
+{
+    os_hid_state(out);
+    out->peer[0] = 0;
+}
+
+/* What the operations have taken, and what one takes for each 1000 bytes, in microseconds. */
+static int64_t taken_time, cost;
+static int64_t in_picture, longest_picture;
+
+static int slow_run(const step_t *step, const uint8_t *in, size_t n, uint8_t *out, size_t cap, int *bad)
+{
+    int64_t took = cost * (int64_t)n / 1000;
+    taken_time += took;
+    in_picture += took;
+    return op_run(step, in, n, out, cap, bad);
+}
+
+/* The clock of the stage does not see what an operation takes, so its time is added here. */
+static int64_t slow_draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    in_picture = 0;
+    int64_t late = taken_time, next = app_there.draw(app, s, now + late);
+    longest_picture = in_picture > longest_picture ? in_picture : longest_picture;
+    return next == OS_NEVER ? next : next - late;
+}
+
+static bool slow_key(void *app, const os_key_t *key, int64_t now)
+{
+    return app_there.key(app, key, now + taken_time);
+}
+
+static const app_t *inside; /* What the app remembers. */
+
+static void seen_open(void *app, int64_t now)
+{
+    inside = app;
+    app_there.open(app, now);
+}
+
+static os_app_t device; /* Set in main. */
+
+/* Writes until the power goes, -1 for always. The one that is cut leaves half of its data. */
+static int power = -1;
+
+static bool powered(void)
+{
+    if (power > 0)
+        power--;
+    return power != 0;
+}
+
+static os_file_t *weak_open(const char *path, os_mode_t mode)
+{
+    return mode == OS_READ || powered() ? os_open(path, mode) : NULL;
+}
+
+static bool weak_write(os_file_t *f, const void *data, size_t n)
+{
+    bool before = power != 0, on = powered();
+    if (!on && before)
+        os_write(f, data, n / 2);
+    return on && os_write(f, data, n);
+}
+
+static bool weak_remove(const char *path)
+{
+    return powered() && os_remove(path);
+}
+
+static bool weak_rename(const char *from, const char *to)
+{
+    return powered() && os_rename(from, to);
+}
+
+static bool weak_save(const char *name, const void *data, size_t n)
+{
+    return powered() && os_save(name, data, n);
 }
 
 /* --- Every screen --- */
@@ -455,6 +564,7 @@ static void test_widths(void)
         {TEXT_WANTS_KEY, Caption, 176},
         {TEXT_NO_OPERATION, Small, 176},
         {TEXT_KEY_FIELD, Medium, 172},
+        {TEXT_KEY_LETTERS, Small, 216},
         {TEXT_RESULT_TOO_LONG, Row, 162},
         {TEXT_RESULT_LIMIT, Small, 162},
         {TEXT_HEAD, SmallB, 176},
@@ -550,6 +660,12 @@ static void test_widths(void)
             int w = width(THE(pairs[i].right), Caption);
             CHECK(widest(THE(pairs[i].left), pairs[i].font, pairs[i].room - w, in));
         }
+        snprintf(t, sizeof t, "…-140508.png");
+        CHECK(widest(THE(TEXT_BY_CODE), RowB, 203 - width(t, Caption), in));
+        snprintf(t, sizeof t, "140508.txt");
+        CHECK(widest(THE(TEXT_SAVED_THERE), RowB, 203 - width(t, Caption), in));
+        CHECK(widest(THE(TEXT_TYPED_THERE), RowB, 208, in));
+        CHECK(widest(THE(TEXT_RECIPE_KEPT), RowB, 143, in));
         for (size_t i = 0; i < 3; i++) {
             int w = width(THE(TEXT_KEEP), CaptionB) + width(THE(questions[i][1]), CaptionB);
             CHECK(widest(THE(questions[i][0]), RowB, 206 - w - 28, in));
@@ -747,14 +863,75 @@ static void test_belt(void)
     enter();
     enter();
     press(OS_KEY_TAB);
-    /* The names stay where they were while the previews come. */
-    unsigned drawn = stage_drawn();
-    CHECK(drawn > 0);
+    for (int i = 0; i < 40; i++) /* The belt comes in without names, */
+        stage_wait(10);
+    /* and then they stay where they are while the previews come. */
     memcpy(first, stage_pixels() + 44 * 240 + 56, sizeof first);
     stage_wait(500);
     CHECK(!memcmp(first, stage_pixels() + 44 * 240 + 56, sizeof first));
     CHECK(stage_picture("belt-long"));
     stage_close();
+
+    /* The same with operations that take their time. The rows come at once, in 0.4 s at most, and
+     * what fits is above what does not. Afterwards the names stay where they are. */
+    static const int costs[] = {0, 100, 600, 2000, 9000};
+    static const int least[] = {OPS, OPS, 20, 8, 0};
+    for (size_t i = 0; i < sizeof costs / sizeof *costs; i++) {
+        taken_time = cost = 0;
+        begin("en");
+        stage_close();
+        stage_file("/big.txt", big);
+        stage_open(&device);
+        down(3);
+        enter();
+        enter();
+        cost = costs[i];
+        longest_picture = 0;
+        stage_press(OS_KEY_TAB, 0);
+        const app_t *a = inside;
+        CHECK(a->coming && !a->rows);
+        int64_t from = 0;
+        int known = 0;
+        for (int k = 0; k < 100 && a->coming; k++) {
+            if (!from)
+                from = a->now;
+            stage_wait(10);
+        }
+        CHECK(!a->coming && a->rows == OPS);
+        CHECK(a->now - from <= 400000);
+        /* One operation cannot be divided. */
+        int64_t one = cost * (int64_t)(sizeof big - 1) / 1000;
+        CHECK(longest_picture <= (one > 12000 ? one : 12000));
+        int rank = 0;
+        for (int k = a->guessed; k < OPS; k++) {
+            int op = a->row[k], state = a->state[op];
+            int its = state == FITS || surely_fits(op) ? 0 : state == UNTRIED ? 1 : 2;
+            CHECK(its >= rank);
+            rank = its;
+            known += its != 1;
+        }
+        CHECK(known >= least[i]);
+        uint8_t order[OPS];
+        memcpy(order, a->row, OPS);
+        for (int k = 0; k < OPS; k++) {
+            press(OS_KEY_DOWN);
+            stage_wait(100);
+        }
+        CHECK(!memcmp(order, a->row, OPS));
+        /* Enter before the belt is in takes what was searched for. */
+        esc();
+        stage_press(OS_KEY_TAB, 0);
+        CHECK(a->coming);
+        stage_press(OS_KEY_ENTER, 0);
+        CHECK(a->screen == AT_BELT); /* Nothing has been shown yet. */
+        stage_press('r', 0);
+        stage_press('e', 0);
+        stage_press('v', 0);
+        stage_press(OS_KEY_ENTER, 0);
+        CHECK(a->screen == AT_VALUE && a->steps == 1 && a->step[0].op == REVERSE);
+        stage_close();
+    }
+    cost = taken_time = 0;
 }
 
 /* --- What becomes of it --- */
@@ -901,6 +1078,54 @@ static void test_serve(void)
     size_t size;
     const void *bytes = stage_file_bytes("/sushi/wynik-20261217-080000.bin", &size);
     CHECK(bytes && size == 3 && !memcmp(bytes, "\x00\xff\x10", 3));
+    stage_close();
+}
+
+/* The saved rows say what each of them is, and each has the name of its own file. */
+static void test_rows(void)
+{
+    begin("pl");
+    stage_close();
+    stage_open(&device);
+    const app_t *a = inside;
+    stage_type(note64);
+    enter();
+    enter();
+    enter();
+    enter();
+    esc();
+    down(2);
+    enter();
+    CHECK(!strncmp(a->wrote[0], "wynik-", 6) && !strcmp(strrchr(a->wrote[0], '.'), ".png"));
+    CHECK(!strncmp(a->wrote[1], "wynik-", 6) && !strcmp(strrchr(a->wrote[1], '.'), ".txt"));
+    stage_close();
+}
+
+/* A code of 41 modules has them three pixels wide, with two light ones around it. */
+static void test_code(void)
+{
+    char text[110];
+    begin("en");
+    memset(text, 'k', sizeof text - 1);
+    text[sizeof text - 1] = 0;
+    int level;
+    CHECK_EQ(code_version((const uint8_t *)text, (int)strlen(text), &level), 6);
+    stage_type(text);
+    press(OS_KEY_ENTER);
+    use("lower");
+    press(OS_KEY_RIGHT);
+    press(OS_KEY_RIGHT);
+    enter();
+    enter();
+    const uint16_t *p = stage_pixels();
+    for (int i = 0; i < 21; i++) { /* The square in the corner, */
+        CHECK(!p[6 * 240 + 111 + i] && !p[(6 + i) * 240 + 111]);
+        CHECK(!p[(134 - 6 - i) * 240 + 111]);
+    }
+    for (int y = 0; y < 135; y++) /* and nothing dark around. */
+        for (int x = 105; x < 240; x++)
+            CHECK((x >= 111 && x < 234 && y >= 6 && y < 129) || p[y * 240 + x] == 0xffff);
+    CHECK(stage_picture("code-large"));
     stage_close();
 }
 
@@ -1372,6 +1597,78 @@ static void test_card_out(void)
         }
 }
 
+/* The power goes at each write in turn, while a session and then a recipe are written again. After it
+ * the old one is there or the new one, whole. */
+static void test_power(void)
+{
+    static const char *const recipes = "One\tto-hex\n";
+    int olds = 0, news = 0, last = 0;
+    for (int cut = 1; !last; cut++) {
+        begin("en");
+        stage_type("abc");
+        use("to-hex");
+        esc();
+        stage_close();
+        stage_open(&device);
+        down(2);
+        enter();
+        enter();
+        use("rev");
+        power = cut;
+        esc();
+        last = power > 0;
+        power = 0; /* Closing writes nothing any more. */
+        stage_close();
+        power = -1;
+        stage_open(&device);
+        down(2);
+        enter();
+        enter();
+        const char *got = served();
+        bool old = !strcmp(got, "616263"), new = !strcmp(got, "362616");
+        CHECK(old || new);
+        CHECK(!last || new);
+        olds += old;
+        news += new;
+        esc();
+        check_sessions();
+        CHECK_EQ(files_in("/sushi/history"), 1);
+        stage_close();
+    }
+    CHECK(olds > 2 && news > 0);
+    olds = news = last = 0;
+    for (int cut = 1; !last; cut++) {
+        begin("en");
+        stage_file("/sushi/recipes.txt", recipes);
+        stage_close();
+        stage_open(&device);
+        stage_type("abc");
+        use("upper");
+        enter();
+        down(3);
+        enter();
+        stage_type("Two");
+        power = cut;
+        enter();
+        last = power > 0;
+        power = 0;
+        stage_close();
+        power = -1;
+        stage_open(&device);
+        down(4);
+        enter();
+        const app_t *a = inside;
+        CHECK(!a->examples && (a->count == 1 || a->count == 2));
+        const char *t = stage_file_text("/sushi/recipes.txt");
+        CHECK(t && !strncmp(t, recipes, strlen(recipes)));
+        CHECK(!stage_file_text("/sushi/recipes.new"));
+        olds += a->count == 1;
+        news += a->count == 2;
+        stage_close();
+    }
+    CHECK(olds > 2 && news > 0);
+}
+
 /* Any keys, in any order. The sanitizers and the stage look at what happens. */
 static void test_anything(uint32_t seed, int turns)
 {
@@ -1412,12 +1709,14 @@ static void test_anything(uint32_t seed, int turns)
     stage_close();
 }
 
-#ifdef SUSHI_SYSTEM
 #include "typing_test.h"
-#endif
 
 int main(void)
 {
+    device = app_there;
+    device.open = seen_open;
+    device.draw = slow_draw;
+    device.key = slow_key;
     test_widths();
     test_screens("pl", PL);
     test_screens("en", EN);
@@ -1427,6 +1726,8 @@ int main(void)
     test_nothing();
     test_belt();
     test_serve();
+    test_rows();
+    test_code();
     test_recipes();
     test_history();
     test_no_card();
@@ -1435,10 +1736,9 @@ int main(void)
     test_inbox();
     test_make();
     test_card_out();
+    test_power();
     for (uint32_t seed = 1; seed <= 6; seed++)
         test_anything(seed, 2000);
-#ifdef SUSHI_SYSTEM
     test_system();
-#endif
     TEST_END();
 }

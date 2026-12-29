@@ -66,16 +66,21 @@ static void session_path(char out[40], uint32_t number)
 }
 
 /* The number in a name such as 000123.txt, or 0. */
-static uint32_t session_number(const char *name)
+static uint32_t numbered(const char *name, const char *ending)
 {
     uint32_t v = 0;
     int k = 0;
     for (; name[k] >= '0' && name[k] <= '9' && k < 9; k++)
         v = v * 10 + (uint32_t)(name[k] - '0');
-    return k >= 6 && name[k] == '.' && (name[k + 1] | 32) == 't' && (name[k + 2] | 32) == 'x' &&
-                   (name[k + 3] | 32) == 't' && !name[k + 4]
-               ? v
-               : 0;
+    for (int i = 0; i < 5; i++)
+        if ((name[k + i] | (i % 4 ? 32 : 0)) != ending[i])
+            return 0;
+    return k >= 6 ? v : 0;
+}
+
+static uint32_t session_number(const char *name)
+{
+    return numbered(name, ".txt");
 }
 
 /* The number of the next session. The oldest go when there are too many, a few at a time if
@@ -93,8 +98,11 @@ static uint32_t next_number(void)
             break;
         while (os_folder_next(f, &e)) {
             uint32_t n = e.folder ? 0 : session_number(e.name);
-            if (!n)
+            if (!n) { /* A number with only its new file is taken too. */
+                n = e.folder ? 0 : numbered(e.name, ".new");
+                last = n > last ? n : last;
                 continue;
+            }
             count++;
             last = n > last ? n : last;
             first = !first || n < first ? n : first;
@@ -135,6 +143,47 @@ static bool write_whole(const char *path, const void *head, size_t n, const void
     return os_close(f) && ok;
 }
 
+/* The new file beside `path`, which ends with .txt. */
+static void new_beside(char out[40], const char *path)
+{
+    snprintf(out, 40, "%.*s.new", (int)strlen(path) - 4, path);
+}
+
+/* After a loss of power. A .new file beside its .txt was cut short, and the .txt is whole. Without
+ * the .txt the new one is whole, and only its name is missing. */
+static void finish_swap(const char *path)
+{
+    char fresh[40];
+    os_entry_t e;
+    new_beside(fresh, path);
+    if (os_look(path, &e))
+        os_remove(fresh);
+    else if (os_error() == OS_NOT_FOUND)
+        os_rename(fresh, path);
+}
+
+/* Writes a file anew. Whenever the power goes, the old one or the new one is there. */
+static os_error_t replace_whole(const char *path, const void *head, size_t n, const void *data,
+                                size_t size)
+{
+    char fresh[40];
+    os_entry_t e;
+    finish_swap(path);
+    bool first = !os_look(path, &e);
+    new_beside(fresh, path);
+    bool ok = (!first || write_whole(path, NULL, 0, NULL, 0)) && write_whole(fresh, head, n, data, size);
+    os_error_t why = os_error();
+    if (!ok) {
+        os_remove(fresh);
+        if (first)
+            os_remove(path);
+    } else if (os_remove(path) && os_rename(fresh, path))
+        return OS_OK;
+    else
+        why = os_error();
+    return why == OS_OK ? OS_FAILED : why;
+}
+
 static bool keep_on_card(app_t *a)
 {
     char path[40], head[HEAD_MAX];
@@ -144,12 +193,10 @@ static bool keep_on_card(app_t *a)
     if (fresh)
         a->number = next_number();
     session_path(path, a->number);
-    if (write_whole(path, head, session_head(a, head), a->data, (size_t)a->n))
+    if (replace_whole(path, head, session_head(a, head), a->data, (size_t)a->n) == OS_OK)
         return true;
-    if (fresh) { /* What is left is an empty file. */
-        os_remove(path);
+    if (fresh)
         a->number = 0;
-    }
     return false;
 }
 
@@ -189,7 +236,7 @@ static void forget_data(app_t *a)
     a->sum = NO_OP;
     a->loaded = a->made = a->served = a->changed = a->sums = false;
     a->number = 0;
-    a->name[0] = a->wrote[0] = 0;
+    a->name[0] = 0;
     memset(a->says, 0, sizeof a->says);
 }
 
@@ -225,7 +272,6 @@ static bool add(app_t *a, const step_t *st)
     a->moved = a->now;
     a->changed = true;
     memset(a->says, 0, sizeof a->says);
-    a->wrote[0] = 0;
     cook(a);
     go(a, AT_VALUE);
     return true;
