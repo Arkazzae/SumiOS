@@ -1,5 +1,6 @@
 /* HID usage codes, with the physical US key layout. Every down report
  * has a matching release, also when the user changes mode or leaves. */
+#include "../common/hid_keys.h"
 #include "../common/scene_side.h"
 enum { TYPE, MOUSE, SLIDES, SHORTCUTS };
 enum { CYAN = 0x1fc2cc, DARK = 0x002729, RING = 0x17aeb7, BASE = 0x066e75 };
@@ -14,46 +15,6 @@ typedef struct {
     char key[12];
     const char *error;
 } keys_t;
-static int usage(int c, bool *shift)
-{
-    if (c >= 'A' && c <= 'Z') {
-        *shift = true;
-        c = lower(c);
-    }
-    if (c >= 'a' && c <= 'z')
-        return 4 + c - 'a';
-    if (c >= OS_KEY_UP && c <= OS_KEY_RIGHT)
-        return (int[]){82, 81, 80, 79}[c - OS_KEY_UP];
-    if (c == OS_KEY_ENTER)
-        return 40;
-    if (c == OS_KEY_ESC)
-        return 41;
-    if (c == OS_KEY_BACKSPACE)
-        return 42;
-    if (c == OS_KEY_TAB)
-        return 43;
-    if (c == OS_KEY_DELETE)
-        return 76;
-    if (c == ' ')
-        return 44;
-    static const char normal[] = "1234567890-=[]\\;'`,./";
-    static const char upper[] = "!@#$%^&*()_+{}|:\"~<>?";
-
-    if (c < 1 || c >= 127)
-        return 0;
-    const char *at = strchr(normal, c);
-    int index;
-    if (at)
-        index = (int)(at - normal);
-    else {
-        at = strchr(upper, c);
-        if (!at)
-            return 0;
-        index = (int)(at - upper);
-        *shift = true;
-    }
-    return index < 10 ? 30 + index : index < 15 ? 45 + index - 10 : 51 + index - 15;
-}
 /* A keyboard sends the place of a key, and the computer has a layout of its own. So a character of
  * the Russian layout goes out as the one on the same key in the Latin layout. */
 static int latin(int c, bool cyrillic, bool *shift)
@@ -103,17 +64,11 @@ static void close_app(void *app)
 static void send_key(keys_t *a, const os_key_t *k, int code, int mods, int64_t now)
 {
     bool shift = false;
-    static const char *const accented = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ";
-    if (code >= 128 && code < OS_KEY_UP) {
-        const char *at = accented, *end = at + strlen(at);
-        for (int i = 0; at < end; i++)
-            if (gfx_utf8(&at, end) == (uint32_t)code) {
-                code = "acelnosxzACELNOSXZ"[i];
-                mods |= OS_ALT;
-                break;
-            }
-    }
-    int id = usage(latin(code, mods & OS_CYRILLIC, &shift), &shift);
+    bool alt = false;
+    code = hid_plain(code, &alt);
+    if (alt)
+        mods |= OS_ALT;
+    int id = hid_usage(latin(code, mods & OS_CYRILLIC, &shift), &shift);
     if (!id)
         return;
     if (k->kind == OS_REPEAT)
