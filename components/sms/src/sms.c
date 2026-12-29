@@ -17,7 +17,7 @@ uint8_t sms_read(sms_t *s, uint16_t a)
 {
     if (a >= 0xc000)
         return s->mem & 16 ? 255 : s->ram[a & 8191];
-    if (!s->gg && (s->mem & 64))
+    if (!s->gg && (s->mem & (s->bios ? 8 : 64)))
         return 255;
     if (a >= 0x8000 && (s->control & 8))
         return s->save[((s->control & 4) << 12) | (a & 16383)];
@@ -239,6 +239,11 @@ bool sms_init(sms_t *s, void *user, sms_page_t page, unsigned bytes, bool gg, bo
         s->codemasters = a + b == 65536;
     }
     return !s->error;
+}
+void sms_bios(sms_t *s)
+{
+    s->bios = true;
+    s->mem = 0xe0;
 }
 static void run(sms_t *s, unsigned to)
 {

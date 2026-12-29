@@ -35,12 +35,15 @@ typedef struct {
     uint16_t palette[32], addr;
     uint8_t vr[16], code, data, latch, low, status, counter, scroll;
     uint8_t banks[3], mask, control, io, mem, pad, hcount, link[5];
-    bool second, hint, irq, gg, pal, japan, codemasters, dirty, error;
+    bool second, hint, irq, gg, pal, japan, codemasters, bios, dirty, error;
     unsigned cycles, line, wait, size, base, samples;
     const uint8_t *last;
     sms_page_t page;
     void *user;
 } sms_t;
 bool sms_init(sms_t *, void *user, sms_page_t, unsigned bytes, bool gg, bool pal);
+/* Call after sms_init when the image is the console's BIOS. It sits in the BIOS slot, which bit 3
+ * of port $3E switches off, and the cartridge slot stays empty. */
+void sms_bios(sms_t *);
 /* Audio is 11025 Hz mono. Leave at least 256 samples in pcm. */
 void sms_frame(sms_t *, unsigned pad, sms_line_t, int16_t *pcm);

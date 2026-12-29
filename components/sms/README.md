@@ -10,7 +10,10 @@ Codemasters bank registers and SN76489 tones and noise. The Game Gear display is
 160 × 144 pixels with a 12-bit palette. The app accepts 8 KiB multiples up to 4 MiB and strips
 an optional 512-byte header. Use `(Europe)` or `(E)` in a Master System filename for PAL.
 
-No BIOS, link cable, legacy TMS display modes, FM expansion or special cartridge hardware.
+No BIOS is needed or included. An image of one with a built-in game starts from the BIOS slot
+when its filename contains `[BIOS]`, as in `[BIOS] Moon.sms`. Any other file is a cartridge.
+
+No link cable, legacy TMS display modes, FM expansion or special cartridge hardware.
 Scanline timing and audio are approximate. The cache bounds SD reads per frame, so a game
 that rapidly switches between distant banks may stop.
 
