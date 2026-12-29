@@ -970,7 +970,7 @@ static void usb_step(void *context, uint32_t now)
         redraw(s, now);
     if (s3_drive_pending())
         s3_arm(&s->tasks[USB_TASK], now, s3_drive_wait(), 0);
-    else if (s3_hid_pending() || s3_portal_pending())
+    else if (s3_hid_pending() || s3_portal_runs())
         s3_arm(&s->tasks[USB_TASK], now, s3_portal_wait(), 0);
 }
 
@@ -1164,7 +1164,7 @@ static void interact(desktop_t *d)
             s3_speaker_dark(s.awake.state == AWAKE_DARK, now);
 #ifdef S3_CARD
             bool audio = s3_voice_pending() || s3_play_pending();
-            if (!s.tasks[USB_TASK].armed && (s3_hid_pending() || s3_portal_pending() ||
+            if (!s.tasks[USB_TASK].armed && (s3_hid_pending() || s3_portal_runs() ||
                                               s3_drive_pending()))
                 s3_arm(&s.tasks[USB_TASK], now, 0, 0);
             /* Run one batch per pass after all input and device work. */

@@ -57,6 +57,8 @@
   "card_net_failed": "USB Portal unavailable",
   "card_net_keys": "G0  Keep on   Esc  End",
   "card_net_first": "First end the Portal: Settings, Portal, Esc",
+  "card_air_first": "First turn Wi-Fi Portal off in Settings",
+  "card_air_wait": "Connecting…",
   "card_usb_frame": "Invalid USB request",
   "card_usb_declined": "Cancelled",
   "card_usb_timeout": "Connection timed out",
