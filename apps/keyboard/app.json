@@ -4,7 +4,8 @@
   "names": {
     "pl": "Klawiatura i mysz",
     "ru": "Клавиатура, мышь",
-    "es": "Teclado y ratón"
+    "es": "Teclado y ratón",
+    "fr": "Clavier et souris"
   },
   "version": "1.1.1",
   "summary": "Type, move the pointer and change slides",

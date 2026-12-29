@@ -363,7 +363,7 @@ bool portal_read_key(const void *message, size_t size, uint16_t *code, uint8_t *
 
 /* --- Paired system settings --- */
 
-const char portal_languages[PORTAL_LANGUAGES][3] = {"en", "pl", "ru", "es"};
+const char portal_languages[PORTAL_LANGUAGES][3] = {"en", "pl", "ru", "es", "fr"};
 
 int portal_language(const char *code)
 {
