@@ -2,7 +2,6 @@
 # The guest and the system of session.c, for the emulator: `make test-s3-guest`.
 set -eu
 cd "$(dirname "$0")/../.."
-export S3_VENDOR_ON=0
 . ./sources.sh
 dir="$out/guest"
 mkdir -p "$dir"
