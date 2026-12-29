@@ -4,7 +4,8 @@
   "names": {
     "pl": "SSH",
     "ru": "SSH",
-    "es": "SSH"
+    "es": "SSH",
+    "fr": "SSH"
   },
   "version": "1.1.2",
   "summary": "Run commands on a configured SSH host",
@@ -16,7 +17,8 @@
       "en": "Enter the SHA256 fingerprint from the server's administrator. Cardputer checks it before it logs in, with a password or an SSH key. Add the key's line to ~/.ssh/authorized_keys on the server.",
       "pl": "Wpisz odcisk SHA256 od administratora serwera. Cardputer sprawdzi go, zanim się zaloguje hasłem albo kluczem SSH. Linię klucza dopisz do ~/.ssh/authorized_keys na serwerze.",
       "ru": "Введите отпечаток SHA256 сервера: Cardputer проверит его до входа. Строку ключа добавьте в ~/.ssh/authorized_keys на сервере.",
-      "es": "Escribe la huella SHA256 que te dé el administrador del servidor. El Cardputer la comprueba antes de enviar la contraseña."
+      "es": "Escribe la huella SHA256 que te dé el administrador del servidor. El Cardputer la comprueba antes de enviar la contraseña.",
+      "fr": "Saisissez l’empreinte SHA256 fournie par l’administrateur du serveur. Le Cardputer la vérifie avant d’envoyer le mot de passe."
     },
     "examples": {"port": "22", "pin": "SHA256:…"},
     "window": [896, 556]

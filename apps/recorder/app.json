@@ -4,7 +4,8 @@
   "names": {
     "pl": "Dyktafon",
     "ru": "Диктофон",
-    "es": "Grabadora"
+    "es": "Grabadora",
+    "fr": "Dictaphone"
   },
   "version": "1.1.2",
   "summary": "Record voice notes to the card and listen to them",

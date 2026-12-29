@@ -16,6 +16,10 @@ const TEXTS = {
   es: { title: 'Buzón', compose: 'Redactar', inbox: 'Recibidos', stars: 'Destacados', unread: 'No leídos', message: 'Mensaje',
     ask: '¿Enviar este mensaje a {to}?', sent: 'Mensaje enviado.', unsure: 'Envío sin confirmar. Mira en Enviados antes de reintentarlo.',
     reply: 'Responder', to: 'Para', subject: 'Asunto', send: 'Enviar', star: 'Destacar mensaje', unstar: 'Quitar de destacados', cancel: 'Cancelar' },
+  fr: { title: 'Messagerie', compose: 'Écrire', inbox: 'Réception', stars: 'Favoris', unread: 'Non lus', message: 'Message',
+    ask: 'Envoyer ce message à {to} ?', sent: 'Message envoyé.',
+    unsure: 'Envoi non confirmé. Vérifiez le dossier des messages envoyés avant de réessayer.', reply: 'Répondre', to: 'À', subject: 'Objet',
+    send: 'Envoyer', star: 'Ajouter aux favoris', unstar: 'Retirer des favoris', cancel: 'Annuler' },
 }
 const SEND_MAX = 5900 // Bytes of a message with its first line, as the service takes them.
 const initial = name => label([...name][0]?.toUpperCase() || '·', 'avatar hue-' + (name.charCodeAt(0) % 5))

@@ -2,5 +2,6 @@
   "pl": {"name": "Polski", "locale": "pl-PL"},
   "en": {"name": "English", "locale": "en-GB"},
   "ru": {"name": "Русский", "locale": "ru-RU"},
-  "es": {"name": "Español", "locale": "es-ES"}
+  "es": {"name": "Español", "locale": "es-ES"},
+  "fr": {"name": "Français", "locale": "fr-FR"}
 }

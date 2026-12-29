@@ -4,7 +4,8 @@
   "names": {
     "pl": "Fiszki",
     "ru": "Карточки",
-    "es": "Fichas"
+    "es": "Fichas",
+    "fr": "Fiches"
   },
   "version": "1.0.1",
   "summary": "Practice a sample deck or your own TSV cards and review mistakes",

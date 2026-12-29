@@ -4,7 +4,8 @@
   "names": {
     "pl": "Wideo",
     "ru": "Видео",
-    "es": "Vídeo"
+    "es": "Vídeo",
+    "fr": "Vidéo"
   },
   "version": "1.0.1",
   "summary": "Play converted videos with sound from /video on the card",

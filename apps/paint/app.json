@@ -1,7 +1,7 @@
 {
   "id": "paint",
   "name": "Paint",
-  "names": {"pl": "Rysowanie", "ru": "Рисование", "es": "Dibujar"},
+  "names": {"pl": "Rysowanie", "ru": "Рисование", "es": "Dibujar", "fr": "Dessin"},
   "version": "1.1.2",
   "summary": "Draw with the arrows, keep every picture as a BMP",
   "icon": "icon.svg"
