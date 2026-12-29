@@ -20,7 +20,7 @@
   "lock_off": "Нет",
   "lock_pin": "PIN",
   "pin_set": "Задать PIN",
-  "pin_note": "Восстановить нельзя",
+  "pin_note": "PIN нельзя восстановить",
   "lock_when": "Блокировать",
   "lock_dark": "Сразу",
   "lock_minute": "Через 1 мин",

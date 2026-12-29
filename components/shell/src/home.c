@@ -269,3 +269,8 @@ void face_key(shell_t *sh, os_key_t key)
         redraw(sh);
     }
 }
+
+const char *shell_clock(const shell_t *sh, char out[9], int64_t now)
+{
+    return city_time(sh, out, sh->settings.city, now);
+}
