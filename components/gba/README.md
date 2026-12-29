@@ -10,7 +10,7 @@ microSD. There is no global mutable state.
 - A repeating 32-bit pattern stands in for a uniform page. Unchanged cartridge
   data is discarded. Other dirty pages of the 256 KiB EWRAM and of the save
   move to a temporary file only on eviction. It can grow to 384 KiB. A frame that
-  needs many pages takes longer. The guard of 8192 transfers is no working limit.
+  needs many pages takes longer. The guard of 5000 transfers is no working limit.
 - Save in 32 KiB SRAM, Flash of 64 or 128 KiB or a serial EEPROM of 512 bytes or
   8 KiB. The header does not name the chip: the caller tells `gba_chip`. The app
   looks for the version text of Nintendo's save library in the file.
