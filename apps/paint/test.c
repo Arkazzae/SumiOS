@@ -874,10 +874,9 @@ static void words(void)
         {TEXT_NO_CARD, OS_FONT_15_BOLD, 216, 0},
         {TEXT_UNREADABLE, OS_FONT_15_BOLD, 216, 0},
         {TEXT_DELETE, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NOT_OPENED, OS_FONT_12_BOLD, 216, 0},
     };
-    static const text_place_t lost[] = {{TEXT_NOT_OPENED, OS_FONT_12_BOLD, 216, 0}};
     WORDS_FIT(places);
-    WORDS_FIT_BUT("pl", lost);
     both_fit(TEXT_KEEP, OS_FONT_12_BOLD, TEXT_OPEN_INSTEAD, OS_FONT_12_BOLD, 192);
     both_fit(TEXT_KEEP, OS_FONT_12_BOLD, TEXT_DELETE_IT, OS_FONT_12_BOLD, 192);
 }
