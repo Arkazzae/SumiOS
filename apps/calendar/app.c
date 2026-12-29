@@ -430,9 +430,9 @@ static void long_date(const cal_t *c, int32_t day, char *out, size_t size, int r
     }
     /* Drop the weekday for narrow rows and after "until", which changes its case. */
     if (y == this_year)
-        snprintf(out, size, "%d %s", d, month);
+        text_day_month(os_language(), out, size, d, month);
     else
-        snprintf(out, size, "%d %s %d", d, month, y);
+        text_day_month_year(os_language(), out, size, d, month, y);
 }
 
 /* "dziś", "jutro" or "wt 22 gru". */
@@ -1203,8 +1203,11 @@ static size_t day_words(const cal_t *c, int32_t day, char *out, size_t size)
         return (size_t)snprintf(out, size, "%s ", say(TEXT_TODAY));
     if (c->clock && day == c->today + 1)
         return (size_t)snprintf(out, size, "%s ", say(TEXT_TOMORROW));
-    if (c->clock && day > c->today && day < c->today + 300)
-        return (size_t)snprintf(out, size, "%d %s ", d, say((text_t)(TEXT_OF_MONTH_1 + m - 1)));
+    if (c->clock && day > c->today && day < c->today + 300) {
+        char date[32];
+        text_day_month(os_language(), date, sizeof date, d, say((text_t)(TEXT_OF_MONTH_1 + m - 1)));
+        return (size_t)snprintf(out, size, "%s ", date);
+    }
     return (size_t)snprintf(out, size, "%d.%02d.%d ", d, m, y);
 }
 
