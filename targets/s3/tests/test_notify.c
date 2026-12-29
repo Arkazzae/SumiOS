@@ -126,16 +126,21 @@ static void posting(void)
     CHECK(banner("is ready", "a line"));
     CHECK(d.banner.icon == tea.icon);
     /* The library has moved: its bytes may be another app's. */
-    s3_notify_icon(&d);
+    s3_notify_look(&d);
     CHECK(d.banner.icon == tea.icon);
     ++generation;
-    s3_notify_icon(&d);
+    s3_notify_look(&d);
     CHECK(!d.banner.icon);
     d.view = APPS;
     open_app = "tea";
     CHECK_EQ(step(10), S3_NOTIFY_DRAW | S3_NOTIFY_WAKE);
     CHECK(banner("other", "a line") && !d.banner.icon);
     CHECK_EQ(told, 0); /* The shell has given its memory to the app. */
+    d.view = HOME;
+    CHECK_EQ(step(0), S3_NOTIFY_DRAW); /* It hears of it once it is back. */
+    CHECK_EQ(told, 1);
+    CHECK_EQ(step(0), 0);
+    d.view = APPS;
 
     /* Its own one with a time shows as well. */
     CHECK(post("tea", 0, "mine", 40));

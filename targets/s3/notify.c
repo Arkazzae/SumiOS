@@ -21,7 +21,7 @@ static struct {
     uint32_t library;    /* Its generation when the banner took an icon from it. */
     const uint8_t *icon; /* That icon, or NULL. */
     uint16_t say;        /* The entry of the system that waits for its banner, by its serial. */
-    bool news;           /* The shell has not heard of the last change. */
+    bool news;           /* The shell has not heard of the last change. It does once it is in front. */
     bool low, empty;     /* What was said about the battery. */
     char gone[INBOX_ID]; /* An app that was removed. The next step forgets it. */
 } state;
@@ -158,8 +158,10 @@ static const uint8_t *icon_of(const inbox_entry_t *e)
     return state.icon;
 }
 
-void s3_notify_icon(desktop_t *d)
+void s3_notify_look(desktop_t *d)
 {
+    if (locked())
+        d->banner.until = 0;
     if (state.icon && state.library != s3_apps_generation()) {
         if (d->banner.icon == state.icon)
             d->banner.icon = NULL;
@@ -227,7 +229,9 @@ unsigned s3_notify_step(desktop_t *d, unsigned alarms)
             ++count;
         }
     state.say = 0;
-    bool home = d->view == HOME && d->shell;
+    bool home = d->view == HOME && d->shell && !locked();
+    if (locked() && (came || count))
+        did |= S3_NOTIFY_DRAW; /* Their number. */
     if (e && !quiet()) {
         if (!home || !s3_home_notices_shown())
             show(d, e, count);
@@ -250,8 +254,8 @@ unsigned s3_notify_step(desktop_t *d, unsigned alarms)
     }
     if (state.news && home) {
         s3_home_notices();
+        state.news = false;
         did |= S3_NOTIFY_DRAW;
     }
-    state.news = false;
     return did;
 }
