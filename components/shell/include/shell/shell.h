@@ -357,6 +357,8 @@ unsigned shell_text(const shell_t *sh);
 
 /* The shell wants characters from the keys that are arrows too, as an app does with os_typing. */
 bool shell_typing(const shell_t *sh);
+/* An editor for a password or a code is open: no picture of the screen is taken. */
+bool shell_secret(const shell_t *sh);
 
 /* The caller can refresh the storage counters when this page opens. */
 bool shell_device_shown(const shell_t *sh);

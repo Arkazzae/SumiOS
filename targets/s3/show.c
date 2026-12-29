@@ -62,6 +62,12 @@ bool s3_show(const desktop_t *d)
     return true;
 }
 
+void *s3_show_lend(size_t *size)
+{
+    *size = sizeof strips;
+    return strips;
+}
+
 uint32_t s3_show_crc(const desktop_t *d)
 {
     uint16_t *strip = s3_display_strip();

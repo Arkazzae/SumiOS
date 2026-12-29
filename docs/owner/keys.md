@@ -11,6 +11,7 @@
 | `Fn` + `-`, `Fn` + `=` | Quieter, louder. On the home screen, the launcher and Settings, not inside an app |
 | `Fn` + `M` | Sound off and on, in the same places |
 | `Fn` + `A` | The account of the app that is open, if it uses one |
+| `Fn` + `P` | A picture of the screen, see [Screenshots](apps.md#screenshots) |
 
 The first key on a dark screen only lights it.
 

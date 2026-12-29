@@ -52,6 +52,7 @@ bool s3_home_error(void);
 unsigned s3_home_place(void); /* For the keyboard, see layout.h. */
 bool s3_home_typing(bool cyrillic);
 bool s3_home_editing(void);
+bool s3_home_secret(void); /* See shell_secret. */
 void s3_home_render(desktop_t *d);
 bool s3_home_idle(const desktop_t *d);
 int64_t s3_home_clock(int64_t now);

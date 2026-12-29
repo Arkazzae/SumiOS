@@ -245,5 +245,15 @@
   "card_out_usb": "Неофициальное: полный доступ",
   "card_out_usb_off": "Внешние выключены",
   "card_out_reserved_short": "Официальное имя",
-  "card_out": "Не из SumiOS"
+  "card_out": "Не из SumiOS",
+  "card_shot_saved": "Снимок сохранён",
+  "card_shot_none": "Снимок не сделан",
+  "card_shot_private": "На экране пароль или код",
+  "card_shot_recording": "Идёт запись",
+  "card_shot_lent": "Карта занята компьютером",
+  "card_shot_busy": "Карта занята",
+  "card_shot_format": "Карта не в формате FAT32",
+  "card_shot_full": "Карта заполнена",
+  "card_shot_failed": "Ошибка записи на карту",
+  "card_shot_moving": "Экран всё время менялся"
 }

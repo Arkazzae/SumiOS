@@ -669,6 +669,11 @@ bool s3_home_typing(bool cyrillic)
     return shell_typing(&shell) || (cyrillic && shell_text(&shell) == SHELL_TEXT_SEARCH);
 }
 
+bool s3_home_secret(void)
+{
+    return shell_secret(&shell);
+}
+
 bool s3_home_editing(void)
 {
     return shell.screen == SHELL_SETUP || shell.screen == SHELL_SETTINGS;

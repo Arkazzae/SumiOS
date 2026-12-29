@@ -135,6 +135,14 @@ If you only delete the file from `apps` on the card, the copy in flash stays and
 
 There is room for 2.75 MB of apps. When it runs out, the app opened longest ago makes room, if its file is still on the card. It is copied again when you next open it. Apps that are only in flash are never removed for you.
 
+## Screenshots
+
+Press `Fn` + `P` anywhere, also in an app. The picture goes to the folder `screenshots` on the card as a PNG file of 240 × 135 pixels, named after the date and time. Before the clock is set the files are numbered. The screen stands still until **Screenshot saved** and the name of the file show at the top. Music plays on.
+
+**No screenshot** comes with the reason, such as no card, a full one or a computer that uses it as a drive. There is no picture of a screen with a password or a code: the password of a network, pairing, the page of the Portal, the fields of an account, the sign-in code of the VPN, and the whole app Passwords and 2FA. The recorder has to finish recording first.
+
+Everything else on the screen is in the picture, so look at it before you send it to somebody.
+
 ## Take the card out
 
 Leave an app that is saving to the card first.
