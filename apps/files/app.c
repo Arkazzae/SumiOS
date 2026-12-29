@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "../common/russian.h"
+#include "scene.h"
 #include "sumios.h"
 #include "text.h"
 
@@ -40,6 +41,7 @@ enum {
     NOT_COUNTED = 0xFFFF,
     NOTICE = 2500000,
     RETRY = 2000000,
+    SILENT = 400000,      /* A folder read in less than this is not announced. */
     TYPE_PAUSE = 1000000, /* Letters typed closer together than this make one word to jump to. */
     PLACE_VERSION = 2,
 
@@ -184,6 +186,8 @@ typedef struct {
     uint8_t screen;
     char path[OS_PATH_MAX + 1]; /* The folder on the screen, "/" for the card. */
     bool listed, carrying, full;
+    bool slow; /* The folder takes long to read, and the heading says so. */
+    int64_t read_from;
     bool view_again; /* The file that was open when the app closed opens once the folder is read. */
     os_error_t error; /* Why the folder could not be read. */
 
@@ -515,7 +519,7 @@ static void relist(files_t *f, const char *select)
     f->count = f->used = 0;
     f->hidden = 0;
     f->selected = f->first = 0;
-    f->listed = false;
+    f->listed = f->slow = false;
     f->error = OS_OK;
     f->screen = BROWSE;
     f->full = true;
@@ -2238,11 +2242,11 @@ static void draw_browse(files_t *f, gfx_surface_t *s)
     } else if (f->full) {
         snprintf(up, sizeof up, "%s", f->path);
         parent(up);
-        if (f->hidden)
+        if (!f->listed)
+            snprintf(right, sizeof right, "%s", f->slow ? say(TEXT_READING) : "");
+        else if (f->hidden)
             text_shown(os_language(), right, sizeof right, f->count, f->count + f->hidden);
-        else if (!f->listed)
-            snprintf(right, sizeof right, "%s", say(TEXT_READING));
-        else if (!f->path[1] && !f->error)
+        else if (!f->path[1] && f->count)
             items(f->count, right, sizeof right);
         else if (f->path[1]) {
             const char *above = last_part(up);
@@ -2259,11 +2263,13 @@ static void draw_browse(files_t *f, gfx_surface_t *s)
         f->shown[row] = row_sign(f, row);
     }
     if (f->full && f->screen == BROWSE && f->listed && !f->count) {
-        const char *line = f->error == OS_NO_CARD ? say(TEXT_NO_CARD)
-                           : f->error             ? say(TEXT_UNREADABLE)
-                           : f->path[1]           ? say(TEXT_FOLDER_EMPTY)
-                                                  : say(TEXT_CARD_EMPTY);
-        text(s, 12, 57, line, OS_FONT_15, GFX_LEFT, ink_text);
+        bool top = !f->path[1];
+        files_scene(s, f->error == OS_NO_CARD ? FILES_NO_CARD
+                       : f->error             ? top ? FILES_CARD_BAD : FILES_FOLDER_BAD
+                       : top                  ? FILES_CARD_EMPTY
+                                              : FILES_FOLDER_EMPTY);
+        if (strip_shown(f))
+            strip(f, s);
     }
 }
 
@@ -2435,7 +2441,7 @@ static void draw_card(const files_t *f, gfx_surface_t *s)
         gfx_clear(s, ink(ground).value);
         text(s, 12, 17, say(TEXT_CARD), OS_FONT_12_BOLD, GFX_LEFT, dim);
         if (!f->total_kb) {
-            text(s, 12, 57, say(TEXT_NO_CARD), OS_FONT_15, GFX_LEFT, ink_text);
+            files_scene(s, FILES_NO_CARD);
             return;
         }
         uint64_t free_kb = f->free_kb;
@@ -2772,7 +2778,11 @@ static int64_t step(files_t *f, int64_t now)
     if (f->listed && f->error && !f->count && now >= f->retry_at)
         relist(f, f->select);
     if (!f->listed) {
+        if (!f->folder)
+            f->read_from = now;
         list_step(f);
+        if (!f->listed && !f->slow && now >= f->read_from + SILENT)
+            f->slow = f->full = true;
         f->retry_at = now + RETRY;
         bool again = f->listed && f->view_again;
         if (f->listed)

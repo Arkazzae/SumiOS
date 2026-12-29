@@ -414,7 +414,7 @@ static void offers(void)
     on_list("radio", "2.0.0", PACKAGE, g);
     snprintf(versions, sizeof versions, "%s,%s", says("2.0.0", SUMIOS_API - 1, PACKAGE, g, "store/radio/2.0.0.app"),
              says("3.0.0", SUMIOS_API + 1, PACKAGE, e, "store/radio/3.0.0.app"));
-    in_index("radio", "\"summary\":\"My own words\",", versions);
+    in_index("radio", "\"summary\":\"My own words\",\"author\":\"KikyTokamuro\",", versions);
     publish();
 
     link_store_t f = look();
@@ -432,6 +432,7 @@ static void offers(void)
     o = offer("radio");
     REQUIRE(o);
     CHECK(o->state == LINK_APP_TOO_NEW && !strcmp(o->version, "3.0.0") && !strcmp(o->summary, "My own words"));
+    CHECK(!strcmp(o->author, "KikyTokamuro") && !offer("clock")->author[0]);
     CHECK(!strcmp(offer("level")->name, "The level"));
     /* What does not run here does not install, whatever asks. */
     unsigned before = shared->requests;
@@ -523,6 +524,37 @@ static void disagreement(void)
     publish();
     CHECK_EQ(look().total, 1);
     CHECK(offer("snake") && !offer("snake")->icon_size);
+}
+
+/* An app without an author is official, so a broken one is no offer. */
+static void authors(void)
+{
+    static const struct {
+        const char *json;
+        bool good;
+    } all[] = {
+        {"\"author\":\"Zażółć gęślą jaźń Olaa\",", true}, /* 31 bytes. */
+        {"\"author\":\"Zażółć gęślą jaźń Olaaa\",", false},
+        {"\"author\":\"\",", false},
+        {"\"author\":null,", false},
+        {"\"author\":7,", false},
+        {"\"author\":[\"Ola\"],", false},
+        {"\"author\":{\"pl\":\"Ola\"},", false},
+        {"\"author\":\"Ola\",\"author\":\"Ala\",", false},
+    };
+    for (unsigned i = 0; i < sizeof all / sizeof *all; ++i) {
+        nothing();
+        device(false);
+        simple("level", "1.1.0");
+        uint8_t *a = make("snake", "1.0.0", PACKAGE, SUMIOS_API);
+        on_list("snake", "1.0.0", PACKAGE, a);
+        in_index("snake", all[i].json, says("1.0.0", SUMIOS_API, PACKAGE, a, "store/snake/1.0.0.app"));
+        publish();
+        CHECK_EQ(look().total, 1 + all[i].good);
+        CHECK(offer("level") && !offer("level")->author[0]);
+        const link_app_t *o = offer("snake");
+        CHECK(!o == !all[i].good && (!o || strlen(o->author) == 31));
+    }
 }
 
 /* The list alone says it, and only with its signature. */
@@ -1465,6 +1497,7 @@ int main(void)
 #endif
     offers();
     disagreement();
+    authors();
     lists();
     from_one_to_the_next(false);
     from_one_to_the_next(true);

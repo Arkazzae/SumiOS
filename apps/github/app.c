@@ -1,5 +1,6 @@
 /* Repository inbox. A response never supplies an endpoint or a credential. */
 #include "../common/list.h"
+#include "../common/vacant.h"
 enum {
     GH = Paper,
     GHTxt = WHITE,
@@ -15,6 +16,7 @@ typedef struct {
     int selected, count, screen, status, scroll, requested;
     unsigned repo;
     bool more;
+    vacancy_t vacancy;
     char *fields[30 * COLUMNS], list[6144], body[8192];
 } hub_t;
 
@@ -65,6 +67,7 @@ static void finish(hub_t *h)
         }
         memcpy(h->list, h->body, (size_t)n + 1);
         h->count = count;
+        h->vacancy.known = true;
         split(h->list, h->fields, count, COLUMNS);
         if (h->selected >= count)
             h->selected = 0;
@@ -99,6 +102,7 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     } else if (c == OS_KEY_TAB) {
         h->repo++;
         h->count = h->selected = 0;
+        h->vacancy = (vacancy_t){0};
         request(h, INBOX);
     } else if (c == 'r' || (c == OS_KEY_ENTER && !h->count))
         request(h, INBOX);
@@ -134,13 +138,55 @@ static void badge(gfx_surface_t *s, char kind, int y, bool focus)
         line(s, x + 2, y - 2, x - 2, y + 2, 1.7, failed);
     }
 }
-static void inbox(hub_t *h, gfx_surface_t *s)
+/* From one line of commits to another. */
+static void branch(gfx_surface_t *s, int x, int y, int u, int v, unsigned c)
 {
+    enum { POINTS = 13 };
+    gfx_point_t p[POINTS];
+    for (int i = 0; i < POINTS; i++) {
+        double t = i / 12.0;
+        p[i] = (gfx_point_t){FX(x + (u - x) * t), FX(y + (v - y) * t * t * (3 - 2 * t))};
+    }
+    gfx_polyline(s, p, POINTS, FX(4), ink(c));
+}
+static void commit(gfx_surface_t *s, int x, int y, unsigned c)
+{
+    circle(s, x, y, 8.5, c);
+    circle(s, x, y, 4.5, GH);
+}
+/* A branch leaves and joins again, and another goes on. When it did not work, nothing joins. */
+static void graph(gfx_surface_t *s, mood_t mood)
+{
+    unsigned green = lit(Green, mood), violet = lit(Violet, mood), blue = lit(GHBlue, mood);
+    line(s, 150, 104, 250, 104, 4, green);
+    branch(s, 162, 104, 182, 71, violet);
+    line(s, 182, 71, 208, 71, 4, violet);
+    if (mood == WHOLE) {
+        branch(s, 208, 71, 229, 104, violet);
+        branch(s, 187, 104, 208, 126, blue);
+        line(s, 208, 126, 250, 126, 4, blue);
+        commit(s, 212, 126, blue);
+    }
+    commit(s, 182, 71, violet);
+    commit(s, 208, 71, violet);
+    commit(s, 160, 104, green);
+    commit(s, 187, 104, green);
+    commit(s, 229, 104, green);
+}
+static void nothing(hub_t *h, gfx_surface_t *s, int64_t now)
+{
+    L(12, 22, "GitHub", Medium, GHTxt);
+    if (!vacant(s, &h->vacancy, h->status, now, (words_t){T(EMPTY), T(EMPTY_HINT), T(AGAIN)},
+                (words_t){T(NEEDS_SETUP), T(SETUP_HINT), T(AGAIN)}, graph))
+        list_places(s, 31, 24, 26, 4);
+}
+static void inbox(hub_t *h, gfx_surface_t *s, int64_t now)
+{
+    int right = 222 - R(228, 22, T(INBOX), CaptionB, GHMuted);
     if (!h->count) {
-        list_status(s, "GitHub", h->status);
+        nothing(h, s, now);
         return;
     }
-    int right = 222 - R(228, 22, T(INBOX), CaptionB, GHMuted);
     const char *repo = entry(h, REPO), *slash = strchr(repo, '/');
     int x = 12;
     if (slash) {
@@ -231,9 +277,10 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     else if (h->screen == DIFF)
         diff(h, s);
     else
-        inbox(h, s);
-    if (h->count && h->status)
+        inbox(h, s, now);
+    bool quiet = unsaid(&h->vacancy.wait, h->status, now);
+    if (h->count && h->status && !quiet)
         toast(s, reason(h->status));
-    return h->status == OS_PENDING ? now + 120000 : OS_NEVER;
+    return h->status == OS_PENDING ? look_again(&h->vacancy.wait, now, 120000) : OS_NEVER;
 }
 const os_app_t app_github = {SUMIOS_API, sizeof(hub_t), open_app, close_app, key, draw};

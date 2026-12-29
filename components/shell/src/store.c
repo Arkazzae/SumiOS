@@ -527,7 +527,13 @@ static const gfx_icon_t *icon_of(const link_app_t *a, gfx_icon_t *icon)
     return a->icon_size ? icon : NULL;
 }
 
-/* The line under the name: the version and its size, the change, or the version there. */
+/* An app that names nobody is one of the project's own. */
+static const char *author_of(const shell_t *sh, const link_app_t *a)
+{
+    return a->author[0] ? a->author : say(sh, TEXT_APP_OFFICIAL);
+}
+
+/* The line under the author: the version and its size, the change, or the version there. */
 static const char *line_of(const shell_t *sh, const link_app_t *a, char *out, size_t size)
 {
     const char *l = sh->settings.language;
@@ -582,6 +588,7 @@ static const preview_t previews[] = {
     {"reader", TEXT_SHELF_READER, UI_STORE_SUNSET},
     {"recorder", TEXT_SHELF_RECORDER, UI_STORE_SUNSET},
     {"remote", TEXT_SHELF_REMOTE, UI_STORE_SUNSET},
+    {"slide2048", TEXT_SHELF_SLIDE2048, UI_STORE_SUNSET},
     {"snake", TEXT_SHELF_SNAKE, UI_STORE_LAGOON},
     {"spectrum", TEXT_SHELF_SPECTRUM, UI_STORE_ORBIT},
     {"ssh", TEXT_SHELF_SSH, UI_STORE_OCEAN},
@@ -735,6 +742,7 @@ static void draw_app(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene)
                         .id = a->id,
                         .icon = icon_of(a, &icon),
                         .name = a->name,
+                        .author = author_of(sh, a),
                         .line = line_of(sh, a, line, sizeof line)};
     switch (a->state) {
     case LINK_APP_NEW:
@@ -779,6 +787,7 @@ static void draw_progress(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scen
                              .id = a->id,
                              .icon = icon_of(a, &icon),
                              .name = a->name,
+                             .author = author_of(sh, a),
                              .line = line_of(sh, a, line, sizeof line)};
     if (sh->store_all) {
         p.what = text_of_count(l, what, sizeof what, sh->store_done + 1, sh->store_all);
@@ -801,6 +810,7 @@ static void draw_done(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene)
                                       .id = a->id,
                                       .icon = icon_of(a, &icon),
                                       .name = a->name,
+                                      .author = author_of(sh, a),
                                       .line = say(sh, TEXT_APP_DONE),
                                       .hint = say(sh, TEXT_ESC_TO_STORE),
                                       .buttons = {say(sh, TEXT_OPEN)}});

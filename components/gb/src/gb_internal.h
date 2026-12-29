@@ -27,6 +27,9 @@ void gb_events(gb_t *gb);
 void gb_schedule(gb_t *gb);
 uint8_t gb_read_slow(gb_t *gb, uint16_t addr);
 void gb_write_slow(gb_t *gb, uint16_t addr, uint8_t value);
+void gb_speed_switch(gb_t *gb);
+void gb_hblank_dma(gb_t *gb);
+void gb_cpu_wait(gb_t *gb);
 
 /* cpu.c */
 void gb_cpu_init(gb_t *gb);
@@ -55,7 +58,7 @@ void gb_clock_sync(gb_t *gb);
 /* The 16-bit divider that the timer, the link port and the APU count by. */
 static inline uint16_t divider(const gb_t *gb)
 {
-    return (uint16_t)(gb->div + gb->now * 4);
+    return (uint16_t)(gb->div + gb->now * (gb->cycle == 1 ? 4 : 2));
 }
 
 /* The CPU looks at interrupts and its rare states only when this says so. */
@@ -65,21 +68,17 @@ static inline void attend(gb_t *gb)
                     (gb->ime && (gb->requested & gb->enabled & INT_ALL));
 }
 
-/* Where work RAM (C000-FDFF, with its echo) and video RAM addresses land. Banks go in here. */
-static inline uint32_t wram_index(uint16_t addr)
+/* Bit 13 is ignored in the E000-FDFF echo. */
+static inline uint8_t *work_byte(const gb_t *gb, uint16_t addr)
 {
-    return addr & 0x1fff;
-}
-
-static inline uint32_t vram_index(uint16_t addr)
-{
-    return addr & 0x1fff;
+    return gb->link.work[addr >> 12 & 1] + (addr & 0xfff);
 }
 
 /* One machine cycle of everything but the CPU. */
 static inline void tick(gb_t *gb)
 {
-    if (UNLIKELY(++gb->now >= gb->next))
+    gb->now += gb->cycle;
+    if (UNLIKELY(gb->now >= gb->next))
         gb_events(gb);
 }
 
@@ -88,14 +87,14 @@ static inline uint8_t bus_read(gb_t *gb, uint16_t addr)
     if (addr < 0x8000)
         return gb->link.rom[addr >> 14][addr & 0x3fff];
     if ((addr & 0xe000) == 0xc000)
-        return gb->wram[wram_index(addr)];
+        return *work_byte(gb, addr);
     return gb_read_slow(gb, addr);
 }
 
 static inline void bus_write(gb_t *gb, uint16_t addr, uint8_t value)
 {
     if ((addr & 0xe000) == 0xc000)
-        gb->wram[wram_index(addr)] = value;
+        *work_byte(gb, addr) = value;
     else
         gb_write_slow(gb, addr, value);
 }

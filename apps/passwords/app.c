@@ -1,5 +1,6 @@
 /* Fixed-size encrypted records. Only the format, salt and nonce are public.
  * An interrupted replacement leaves the previous file available. */
+#include "../common/scene_side.h"
 #include "otp.h"
 enum { LOCK, REPEAT, DERIVE, LIST, DETAIL, FORM, REMOVE, BLOCKED };
 enum { BG = 0x480d20, LIGHT = 0xffe1db, PEACH = 0xffae9b, MUTED = 0xe3a9b0, MAX = 32 };
@@ -35,50 +36,54 @@ static void block(vault_t *v, const char *reason)
     v->error = reason;
     os_typing(false);
 }
+static const char *card_error(void)
+{
+    return os_error() == OS_NO_CARD ? T(NO_CARD) : T(CARD);
+}
 static void lock(vault_t *v, int64_t now)
 {
     erase(v, sizeof *v);
     v->lock_at = now + 60000000;
     os_typing(true);
     if (!os_make_folder("/passwords") && os_error() != OS_EXISTS) {
-        block(v, T(CARD));
+        block(v, card_error());
         return;
     }
     os_entry_t e;
     if (!os_look(VAULT, &e)) {
         if (os_error() != OS_NOT_FOUND) {
-            block(v, T(CARD));
+            block(v, card_error());
             return;
         }
         if (os_look(PREVIOUS, &e)) {
             if (!os_rename(PREVIOUS, VAULT)) {
-                block(v, T(CARD));
+                block(v, card_error());
                 return;
             }
         } else if (os_error() == OS_NOT_FOUND) {
             if (os_look(NEXT, &e) || os_error() != OS_NOT_FOUND) {
-                block(v, T(CARD));
+                block(v, card_error());
                 return;
             }
             v->creating = true;
             return;
         } else {
-            block(v, T(CARD));
+            block(v, card_error());
             return;
         }
     }
     if (e.size != sizeof v->file) {
-        block(v, T(BAD));
+        block(v, T(DAMAGED));
         return;
     }
     os_file_t *f = os_open(VAULT, OS_READ);
     if (!f) {
-        block(v, T(CARD));
+        block(v, card_error());
         return;
     }
     size_t read = os_read(f, &v->file, sizeof v->file);
     if (!os_close(f) || read != sizeof v->file || memcmp(v->file.magic, "SV01", 4))
-        block(v, T(BAD));
+        block(v, T(DAMAGED));
 }
 static void open_app(void *app, int64_t now)
 {
@@ -413,6 +418,17 @@ static void detail(vault_t *v, gfx_surface_t *s, int64_t now)
     fit(20, 120, !*a->pass ? T(EDIT) : v->revealed ? T(HIDE) : T(SHOW), RowB, BG, 158);
     R(220, 120, "Enter", Caption, 0xa83246);
 }
+/* The padlock of the lock screen, 80 px high. */
+static void padlock(gfx_surface_t *s, double x, double y, bool open)
+{
+    double left = x + 9, right = x + 51, top = y + 21 - (open ? 10 : 0);
+    gfx_arc(s, FX(x + 30), FX(top), FX(21), FX(8), -16384, 32768, ink(PEACH));
+    box(s, left - 4, top, 8, y + 44 - top, 0, PEACH);
+    box(s, right - 4, top, 8, open ? 9 : y + 44 - top, 0, PEACH);
+    box(s, x, y + 36, 60, 46, 10, PEACH);
+    circle(s, x + 30, y + 55, 5, BG);
+    line(s, x + 30, y + 57, x + 30, y + 67, 4, BG);
+}
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     vault_t *v = app;
@@ -422,11 +438,19 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         lock(v, now);
     clear(s, BG);
     if (v->screen == BLOCKED) {
-        message(s, BG, PEACH, v->error, "R");
+        bool out = v->error == T(NO_CARD);
+        L(12, 25, T(TITLE), Title, LIGHT);
+        if (out)
+            sd_card(s, 164, 40, 78, PEACH, BG);
+        else
+            padlock(s, 164, 36, false);
+        beside(s, 12, 62, 142, v->error, out ? T(PUT_CARD) : T(RETRY), LIGHT, MUTED);
         return OS_NEVER;
     }
     if (v->screen == DERIVE) {
-        message(s, BG, LIGHT, T(UNLOCKING), T(WAIT));
+        L(12, 25, T(TITLE), Title, LIGHT);
+        padlock(s, 164, 36, false);
+        beside(s, 12, 62, 142, T(UNLOCKING), T(WAIT), LIGHT, MUTED);
         return now + 150000;
     }
     if (v->screen == LOCK || v->screen == REPEAT) {
@@ -456,8 +480,12 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                 L(14, y + 18, a->name, RowB, on ? BG : LIGHT);
                 L(14, y + 34, a->login, Caption, on ? 0xa33046 : MUTED);
             }
-        } else
-            C(120, 80, v->secret.count ? T(EMPTY) : T(ADD), Row, LIGHT);
+        } else if (v->secret.count) {
+            C(120, 80, T(EMPTY), Row, LIGHT);
+        } else {
+            padlock(s, 164, 42, true);
+            beside(s, 12, 68, 142, T(NONE), T(ADD), LIGHT, MUTED);
+        }
     } else if (v->screen == DETAIL)
         detail(v, s, now);
     else if (v->screen == REMOVE)

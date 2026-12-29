@@ -1,8 +1,19 @@
 #include "test.h"
+#include "../common/ui.h"
 #include "otp.h"
 #include "stage/stage.h"
-#include "../common/ui.h"
 extern const os_app_t app_passwords;
+/* The app again, with a key that takes as long as on a device. */
+static int slow_derived(uint8_t key[32])
+{
+    (void)key;
+    return 0;
+}
+#define app_passwords app_slow
+#define os_derived    slow_derived
+#include "app.c"
+#undef app_passwords
+#undef os_derived
 static const char seed[] = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 static const char phrase[] = "sample passphrase";
 static void press(unsigned code)
@@ -22,6 +33,55 @@ static void searching(void)
     CHECK(contains("Почта Ёлки", "ПОЧ") && contains("Почта Ёлки", "елк"));
     CHECK(contains("Мой Счет", "счёт") && contains("Mail", "AI") && contains("x", ""));
     CHECK(!contains("Почта", "почты") && !contains("", "а") && !contains("Р", "Рр"));
+}
+static void shows(const char *what, const char *language)
+{
+    char name[32];
+    snprintf(name, sizeof name, "%s-%s", what, language);
+    CHECK(stage_picture(name));
+}
+static void troubles(const char *l)
+{
+    stage_language(l);
+    stage_card_in(false);
+    stage_open(&app_passwords);
+    shows("no-card", l);
+    stage_card_in(true);
+    press('r');
+    CHECK(stage_typing());
+    stage_type(phrase);
+    press(OS_KEY_ENTER);
+    stage_type(phrase);
+    press(OS_KEY_ENTER);
+    shows("empty", l);
+    stage_close();
+    stage_open(&app_slow);
+    stage_type(phrase);
+    press(OS_KEY_ENTER);
+    shows("unlocking", l);
+    stage_wait(2000);
+    shows("unlocking", l);
+    stage_close();
+    stage_bytes("/passwords/vault.bin", "short", 5);
+    stage_open(&app_passwords);
+    shows("damaged", l);
+    stage_close();
+    os_remove("/passwords/vault.bin");
+    stage_file("/passwords/vault.tmp", "left behind");
+    stage_open(&app_passwords);
+    shows("card", l);
+    stage_close();
+    os_remove("/passwords/vault.tmp");
+    /* No room for the new vault. */
+    stage_card_space(0);
+    stage_open(&app_passwords);
+    stage_type(phrase);
+    press(OS_KEY_ENTER);
+    stage_type(phrase);
+    press(OS_KEY_ENTER);
+    shows("not-saved", l);
+    stage_close();
+    stage_card_space(1u << 20);
 }
 int main(void)
 {
@@ -86,5 +146,8 @@ int main(void)
         stage_close();
         CHECK(stage_file_bytes("/passwords/vault.bin", &n) && n > 10000);
     }
+    os_remove("/passwords/vault.bin");
+    troubles("pl");
+    troubles("ru");
     TEST_END();
 }

@@ -73,12 +73,29 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         edit(a->command, sizeof a->command, k, false);
     return true;
 }
+/* A terminal window that waits for a command. When it did not work, the cursor is hollow. */
+static void window(gfx_surface_t *s, mood_t mood)
+{
+    unsigned green = lit(GREEN, mood);
+    box(s, 152, 60, 100, 90, 8, lit(0x59636f, mood));
+    box(s, 154, 62, 96, 86, 6, CARD);
+    box(s, 154, 62, 96, 12, 6, lit(0x3a434d, mood));
+    fill(s, 154, 69, 86, 5, lit(0x3a434d, mood));
+    /* The prompt, larger than any font has it. */
+    enum { X = 172, Y = 105, R = 6 };
+    gfx_arc(s, FX(X), FX(Y - R), FX(R), FX(4), 14000, -46000, ink(green));
+    gfx_arc(s, FX(X), FX(Y + R), FX(R), FX(4), 65536 * 3 / 4 - 2400, -46000, ink(green));
+    line(s, X, Y - 17, X, Y + 17, 3, green);
+    box(s, 188, Y - 14, 17, 28, 2, green);
+    if (mood != WHOLE)
+        box(s, 190, Y - 12, 13, 24, 1, CARD);
+}
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     shell_t *a = app;
     hosts_t *h = &a->h;
     if (h->screen == HOSTS)
-        hosts_view(h, s, "SSH");
+        hosts_view(h, s, now, "SSH", window);
     else {
         if (h->status == OS_PENDING) {
             int n = answer(a->output, sizeof a->output);
@@ -90,12 +107,17 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                     copy_text(a->output, sizeof a->output, T(DONE));
             }
         }
+        /* What the last command said stays until there is something to say. */
+        bool quiet = unsaid(&h->vacancy.wait, h->status, now);
         clear(s, BG);
         fit(12, 17, hostname_of(h), CaptionB, GREEN, 163);
         R(228, 17, "SSH", Caption, MUTED);
-        if (h->status)
-            L(12, 42, reason(h->status), Small, h->status == OS_PENDING ? MUTED : 0xff9f86);
-        else if (!*a->output)
+        if (h->status && !quiet) {
+            const words_t w = trouble(h->status);
+            L(12, 42, w.title, Small, h->status == OS_PENDING ? MUTED : 0xff9f86);
+            if (w.hint)
+                L(12, 61, w.hint, Small, MUTED);
+        } else if (!*a->output)
             L(12, 95, T(ENTER), Small, MUTED);
         else
             a->more = paragraph(s, a->output, 37, 4, a->scroll, Mono, WHITE, false);
@@ -107,6 +129,6 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         if (h->status != OS_PENDING)
             fill(s, x + 29, 110, 7, 16, GREEN);
     }
-    return h->status == OS_PENDING ? now + 100000 : OS_NEVER;
+    return h->status == OS_PENDING ? look_again(&h->vacancy.wait, now, 100000) : OS_NEVER;
 }
 const os_app_t app_ssh = {SUMIOS_API, sizeof(shell_t), open_app, close_app, key, draw};

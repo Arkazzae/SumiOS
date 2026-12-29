@@ -216,15 +216,17 @@ void ui_store_list(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_list_t *
 }
 
 static void head(gfx_surface_t *s, gfx_scene_t *scene, const ui_status_t *status, const char *id,
-                 const gfx_icon_t *icon, const char *name, const char *line)
+                 const gfx_icon_t *icon, const char *name, const char *author, const char *line)
 {
     ui_status(s, status);
     tile(s, scene, id, icon, 31, 44, 42, UI_BACKGROUND);
     const gfx_font_t *font = gfx_text_width(UI_FONT_TITLE, name, strlen(name), 0) <= 170
                                  ? UI_FONT_TITLE
                                  : UI_FONT_ROW_FOCUS;
-    text(s, 60, 41, name, 170, font, UI_FOCUS, GFX_LEFT);
-    text(s, 60, 59, line, 170, UI_FONT_VALUE, UI_STATUS, GFX_LEFT);
+    text(s, 60, 37, name, 170, font, UI_FOCUS, GFX_LEFT);
+    /* On a line of its own, as a name and a version seldom fit in one, and either may be long. */
+    text(s, 60, 51, author, 170, UI_FONT_STATUS, UI_ROW_ICON, GFX_LEFT);
+    text(s, 60, 64, line, 170, UI_FONT_STATUS, UI_STATUS, GFX_LEFT);
 }
 
 /* Break descriptions and warnings at a word boundary. */
@@ -263,7 +265,7 @@ static void buttons(gfx_surface_t *s, const char *first, const char *second, int
 
 void ui_store_app(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_app_t *a)
 {
-    head(s, scene, &a->status, a->id, a->icon, a->name, a->line);
+    head(s, scene, &a->status, a->id, a->icon, a->name, a->author, a->line);
     if (a->note || a->summary)
         summary(s, a->note ? a->note : a->summary, a->note != NULL);
     text(s, 12, 89, a->hint, 216, UI_FONT_VALUE, UI_SECONDARY, GFX_LEFT);
@@ -275,7 +277,7 @@ void ui_store_progress(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_prog
     int v = max(0, min(p->percent, 100));
     char value[8];
     snprintf(value, sizeof value, "%d%%", v);
-    head(s, scene, &p->status, p->id, p->icon, p->name, p->line);
+    head(s, scene, &p->status, p->id, p->icon, p->name, p->author, p->line);
     int w = text(s, 228, 87, value, 50, UI_FONT_VALUE_STRONG, UI_FOCUS, GFX_RIGHT);
     text(s, 12, 87, p->what, 210 - w, UI_FONT_STATUS, UI_ROW_ICON, GFX_LEFT);
     box(s, GFX_FX(12), GFX_FX(95), GFX_FX(216), GFX_FX(7), GFX_FX(4), UI_SHEET);

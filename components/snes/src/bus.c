@@ -1,0 +1,378 @@
+#include "internal.h"
+
+static uint8_t rom(snes_t *s, unsigned offset)
+{
+    /* A partial final bank mirrors down by each remaining address line. */
+    if (offset >= s->rom_size) {
+        unsigned base = 0, size = s->rom_size;
+        for (unsigned bit = SNES_MAX >> 1; offset >= size; bit >>= 1) {
+            if (!(offset & bit))
+                continue;
+            offset -= bit;
+            if (size > bit) {
+                size -= bit;
+                base += bit;
+            }
+        }
+        offset += base;
+    }
+    if (!s->last || offset - s->base >= SNES_PAGE) {
+        if (s->error)
+            return 0;
+        s->base = offset & ~(SNES_PAGE - 1);
+        s->last = s->page(s->user, s->base);
+        if (!s->last) {
+            s->error = SNES_IO;
+            return 0;
+        }
+    }
+    return s->last[offset - s->base];
+}
+
+static bool cart_ram(snes_t *s, unsigned bank, unsigned a, unsigned *index)
+{
+    if (!s->save_size)
+        return false;
+    if (s->hirom) {
+        if ((bank & 0x60) != 0x20 || a < 0x6000 || a >= 0x8000)
+            return false;
+        *index = ((bank << 13) | (a & 8191)) & (s->save_size - 1);
+    } else {
+        if ((bank & 0x70) != 0x70 || a >= 0x8000)
+            return false;
+        *index = ((bank << 15) | a) & (s->save_size - 1);
+    }
+    return true;
+}
+
+static uint8_t b_read(snes_t *s, unsigned r)
+{
+    if (r < 64)
+        return snes_ppu_read(s, r);
+    if (r < 128)
+        return s->ports[r & 3];
+    if (r == 128)
+        return s->ram[s->waddr++ & 0x1ffff];
+    return s->open_bus;
+}
+static void b_write(snes_t *s, unsigned r, uint8_t v)
+{
+    if (r < 64)
+        snes_ppu_write(s, r, v);
+    /* Acknowledge IPL transfers only. There is no SPC700 or DSP here. */
+    else if (r < 128)
+        s->ports[r & 3] = v;
+    else if (r == 128)
+        s->ram[s->waddr++ & 0x1ffff] = v;
+    else if (r <= 131) {
+        unsigned shift = (r - 129) * 8;
+        s->waddr = (s->waddr & ~(255u << shift)) | ((unsigned)v << shift);
+    }
+}
+static uint8_t io_read(snes_t *s, unsigned a)
+{
+    if (a < 0x2200)
+        return b_read(s, a & 255);
+    if (a >= 0x4300 && a < 0x4380)
+        return s->dma[(a >> 4) & 7][a & 15];
+    switch (a) {
+    case 0x4016: {
+        unsigned v = s->strobe ? s->buttons : s->serial;
+        if (!s->strobe)
+            s->serial = (v << 1) | 1;
+        return v >> 15;
+    }
+    case 0x4017:
+        return 0x1c;
+    case 0x4210: {
+        bool n = s->nmi;
+        s->nmi = false;
+        return n ? 0x82 : 2;
+    }
+    case 0x4211: {
+        bool f = s->irq;
+        s->irq = false;
+        return f ? 128 : 0;
+    }
+    case 0x4212:
+        return (s->line > 224 ? 128 : 0) | (s->cycles >= 137 ? 64 : 0) |
+               ((s->io[0] & 1) && s->line >= 225 && s->line < 228);
+    case 0x4213:
+        return s->io[1];
+    case 0x4214:
+        return s->quotient;
+    case 0x4215:
+        return s->quotient >> 8;
+    case 0x4216:
+        return s->product;
+    case 0x4217:
+        return s->product >> 8;
+    case 0x4218:
+        return s->joy;
+    case 0x4219:
+        return s->joy >> 8;
+    default:
+        return a >= 0x421a && a <= 0x421f ? 0 : s->open_bus;
+    }
+}
+
+uint8_t snes_read(snes_t *s, unsigned address)
+{
+    unsigned bank = (address >> 16) & 255, a = address & 65535, index;
+    if ((bank & 0xfe) == 0x7e)
+        return s->ram[address & 0x1ffff];
+    if (!(bank & 0x40) && a < 0x8000) {
+        if (a < 8192)
+            return s->ram[a];
+        if ((a >= 0x2100 && a < 0x2200) || (a >= 0x4000 && a < 0x4380))
+            return io_read(s, a);
+        if (a < 0x6000 || !s->hirom)
+            return s->open_bus;
+    }
+    if (cart_ram(s, bank, a, &index))
+        return s->sram[index];
+    if (!(bank & 0x40) && a < 0x8000)
+        return s->open_bus;
+    unsigned offset = s->hirom ? address & 0x3fffff : ((bank & 127) << 15) | (a & 32767);
+    return rom(s, offset);
+}
+
+static const uint8_t pattern[8][4] = {{0},          {0, 1},       {0, 0}, {0, 0, 1, 1},
+                                      {0, 1, 2, 3}, {0, 1, 0, 1}, {0, 0}, {0, 0, 1, 1}};
+static const uint8_t length[8] = {1, 2, 2, 4, 4, 4, 2, 4};
+
+static void transfer(snes_t *s, uint8_t *d, unsigned bank, unsigned address, unsigned n, int inc)
+{
+    unsigned mode = d[0] & 7;
+    bool reverse = d[0] & 128;
+    s->cycles += n + 1;
+    for (unsigned i = 0; i < n && !s->error; i++, address += inc) {
+        unsigned b = (d[1] + pattern[mode][i % length[mode]]) & 255;
+        unsigned a = (bank << 16) | (address & 65535);
+        /* DMA cannot access the CPU's DMA control registers on bus A. */
+        if (!(bank & 0x40) && ((a & 0xff00) == 0x2100 || (a & 0xfe00) == 0x4200))
+            continue;
+        if (reverse)
+            snes_write(s, a, b_read(s, b));
+        else
+            b_write(s, b, snes_read(s, a));
+    }
+}
+static void dma(snes_t *s, unsigned mask)
+{
+    for (int i = 0; i < 8; i++) {
+        if (!(mask & (1 << i)))
+            continue;
+        uint8_t *d = s->dma[i];
+        unsigned addr = word(d + 2), n = word(d + 5);
+        if (!n)
+            n = 65536;
+        int inc = d[0] & 8 ? 0 : d[0] & 16 ? -1 : 1;
+        transfer(s, d, d[4], addr, n, inc);
+        put_word(d + 2, addr + n * inc);
+        put_word(d + 5, 0);
+    }
+}
+
+/* Fetch each HDMA table entry at its first line. Bit 7 means transfer on
+ * every line in the group. Indirect mode keeps its data pointer in DAS. */
+static void hdma(snes_t *s, bool init)
+{
+    if (init)
+        s->hdma = s->io[12];
+    for (int i = 0; i < 8; i++) {
+        if (!(s->hdma & (1 << i)))
+            continue;
+        uint8_t *d = s->dma[i];
+        if (init) {
+            put_word(d + 8, word(d + 2));
+            d[10] = 0;
+            continue;
+        }
+        bool first = !d[10];
+        unsigned addr = word(d + 8), bank = d[4] << 16;
+        if (first) {
+            d[10] = snes_read(s, bank | addr);
+            addr = (addr + 1) & 65535;
+            if (!d[10]) {
+                s->hdma &= ~(1 << i);
+                continue;
+            }
+            if (d[0] & 64) {
+                d[5] = snes_read(s, bank | addr);
+                d[6] = snes_read(s, bank | ((addr + 1) & 65535));
+                addr = (addr + 2) & 65535;
+            }
+        }
+        if (first || (d[10] & 128)) {
+            unsigned n = length[d[0] & 7];
+            if (d[0] & 64) {
+                unsigned data = word(d + 5);
+                transfer(s, d, d[7], data, n, 1);
+                put_word(d + 5, data + n);
+            } else {
+                transfer(s, d, d[4], addr, n, 1);
+                addr += n;
+            }
+        }
+        put_word(d + 8, addr);
+        if (--d[10] == 128)
+            d[10] = 0;
+    }
+}
+void snes_write(snes_t *s, unsigned address, uint8_t v)
+{
+    unsigned bank = (address >> 16) & 255, a = address & 65535, index;
+    s->open_bus = v;
+    if ((bank & 0xfe) == 0x7e) {
+        s->ram[address & 0x1ffff] = v;
+        return;
+    }
+    if (cart_ram(s, bank, a, &index)) {
+        if (s->sram[index] != v) {
+            s->sram[index] = v;
+            s->dirty = true;
+        }
+        return;
+    }
+    if (bank & 0x40)
+        return;
+    if (a < 8192)
+        s->ram[a] = v;
+    else if ((a & 0xff00) == 0x2100)
+        b_write(s, a & 255, v);
+    else if (a == 0x4016) {
+        if ((v & 1) || s->strobe)
+            s->serial = s->buttons;
+        s->strobe = v & 1;
+    } else if (a >= 0x4300 && a < 0x4380)
+        s->dma[(a >> 4) & 7][a & 15] = v;
+    else if (a >= 0x4200 && a <= 0x420d) {
+        uint8_t old = s->io[a & 15];
+        s->io[a & 15] = v;
+        switch (a & 15) {
+        case 0:
+            if (!(v & 48))
+                s->irq = false;
+            if ((v & 128) && !(old & 128) && s->nmi)
+                s->pending = true;
+            break;
+        case 3:
+            s->product = s->io[2] * v;
+            break;
+        case 6: {
+            unsigned n = word(s->io + 4);
+            s->quotient = v ? n / v : 65535;
+            s->product = v ? n % v : n;
+            break;
+        }
+        case 11:
+            dma(s, v);
+            break;
+        case 12:
+            s->hdma &= v;
+            break;
+        case 13:
+            s->fast = v & 1;
+            break;
+        }
+    }
+}
+
+static int header(snes_t *s, unsigned base, uint8_t out[64])
+{
+    if (base + 64 > s->rom_size)
+        return -1;
+    for (unsigned i = 0; i < 64; i++)
+        out[i] = rom(s, base + i);
+    unsigned mode = out[21] & 0xef;
+    if (out[61] < 128 || (out[61] == 255 && out[60] == 255))
+        return -1;
+    int score = (mode == (base == 0x7fc0 ? 0x20 : 0x21)) ? 5 : 0;
+    if ((word(out + 28) ^ word(out + 30)) == 65535)
+        score += 3;
+    if (out[23] >= 5 && out[23] <= 12)
+        score++;
+    return score;
+}
+
+snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned size, snes_page_t page,
+                        void *user)
+{
+    memset(s, 0, sizeof *s);
+    if (!memory || bytes < SNES_RAM)
+        return s->error = SNES_NO_RAM;
+    if (!page || !size || size > SNES_MAX || (size & 32767))
+        return s->error = SNES_BAD_ROM;
+    s->user = user;
+    s->page = page;
+    s->rom_size = size;
+    uint8_t low[64], high[64];
+    int lo = header(s, 0x7fc0, low), hi = header(s, 0xffc0, high);
+    if (s->error)
+        return s->error;
+    if (hi < 0 && lo < 0)
+        return s->error = SNES_BAD_ROM;
+    s->hirom = hi > lo;
+    uint8_t *h = s->hirom ? high : low;
+    if ((h[21] & 0xef) != (s->hirom ? 0x21 : 0x20) || h[22] > 2)
+        return s->error = SNES_CHIP;
+    s->pal = h[25] >= 2 && h[25] <= 12;
+    if (h[22] && h[24]) {
+        if (h[24] > 5)
+            return s->error = SNES_NO_RAM;
+        s->save_size = 1024u << h[24];
+        if (bytes < SNES_RAM + s->save_size)
+            return s->error = SNES_NO_RAM;
+        s->battery = h[22] == 2;
+    }
+    s->ram = memory;
+    s->vram = memory + SNES_WRAM;
+    s->sram = memory + SNES_RAM;
+    memset(memory, 0, SNES_RAM + s->save_size);
+    s->cpu = (snes_cpu_t){.pc = word(h + 60), .s = 0x1ff, .p = I | M | X, .emu = true};
+    s->ppu.regs[0] = 0x80;
+    s->ports[0] = 0xaa;
+    s->ports[1] = 0xbb;
+    s->io[1] = 255;
+    return SNES_OK;
+}
+
+snes_result_t snes_frame(snes_t *s, uint16_t buttons, snes_line_t output, void *user)
+{
+    s->buttons = buttons & 0xfff0;
+    unsigned lines = s->pal ? 312 : 262;
+    s->nmi = false;
+    s->ppu.regs[62] = 0;
+    hdma(s, true);
+    for (s->line = 0; s->line < lines && !s->error; s->line++) {
+        unsigned end = s->fast ? 200 : 170;
+        if (s->line == 225) {
+            s->nmi = true;
+            if (s->io[0] & 1)
+                s->joy = s->buttons;
+            if (s->io[0] & 128)
+                s->pending = true;
+        }
+        unsigned mode = s->io[0] & 48;
+        if (mode && (!(mode & 32) || s->line == (word(s->io + 9) & 511))) {
+            unsigned at = mode & 16 ? (word(s->io + 7) & 511) * end / 341 : 0;
+            if (at < end) {
+                snes_execute(s, at);
+                s->irq = true;
+                s->cpu.wait = false;
+            }
+        }
+        snes_execute(s, end);
+        if (s->error)
+            break;
+        s->cycles -= end;
+        if (s->line < 224) {
+            if (output)
+                snes_render(s, s->line, output, user);
+            if (s->hdma)
+                hdma(s, false);
+        }
+    }
+    return s->error;
+}

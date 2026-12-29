@@ -814,6 +814,17 @@ test('Store translations only fill in known, unchanged English summaries', async
   } finally { await setLanguage('en') }
 })
 
+test('Store names the author of an app and calls one without any official', async () => {
+  const { offers } = await import('../../components/portal/web/win-store.js')
+  const app = fields => ({ id: '2048', name: '2048', summary: '', versions: [{ api: 4, size: 12, version: '1' }], ...fields })
+  const author = fields => offers({ format: 1, apps: [app(fields)] }, 4)[0]?.author
+  assert.equal(author({}), '')
+  assert.equal(author({ author: 'KikyTokamuro' }), 'KikyTokamuro')
+  assert.equal(author({ author: 'ż'.repeat(15) + 'x' }), 'ż'.repeat(15) + 'x')
+  for (const wrong of ['', 'ż'.repeat(16), null, 7, ['Ola'], undefined])
+    assert.deepEqual(offers({ format: 1, apps: [app({ author: wrong })] }, 4), [])
+})
+
 test('USB dev Store pins a refresh to one commit and falls back on a failed lookup', async t => {
   const pack = fileURLToPath(new URL('./pack.py', import.meta.url))
   const js = execFileSync(process.env.PYTHON || 'python3', [pack, '--show', 'store-package.js'],

@@ -1,6 +1,6 @@
 /* Subsonic profiles. The firmware authenticates directly with the user's server. */
 #include "../common/player.h"
-#include "../common/service.h"
+#include "../common/vacant.h"
 
 enum { PROFILES, ALBUMS, COVER, TRACKS };
 typedef struct {
@@ -8,6 +8,7 @@ typedef struct {
     char data[4096], servers[640], *rows[20 * 4], *profiles[8 * 2];
     int op, status, server, pick, total, page, tracks_page, requested;
     bool listed;
+    vacancy_t vacancy; /* Of the servers. */
     const char *notice;
 } nami_t;
 static void ask_for(nami_t *a, int op)
@@ -89,6 +90,7 @@ static void finish(nami_t *a)
         if (total == 1 && !a->listed)
             albums(a, 0); /* The only server opens by itself. */
         a->listed = true;
+        a->vacancy.known = true;
     } else if (a->op == ALBUMS) {
         int total = records(m->buffer, 4, 20);
         if (total < 0 || n >= (int)sizeof a->data) {
@@ -96,7 +98,7 @@ static void finish(nami_t *a)
             return;
         }
         if (!total) {
-            a->notice = T(EMPTY);
+            a->notice = a->page ? T(LAST_PAGE) : T(EMPTY);
             if (a->page)
                 a->page--;
             return;
@@ -109,7 +111,7 @@ static void finish(nami_t *a)
     } else {
         int total = records(m->buffer, 3, OS_TRACKS_MAX);
         if (total == 0) {
-            a->notice = a->requested ? T(EMPTY) : T(TRACKS);
+            a->notice = a->requested ? T(LAST_PAGE) : T(TRACKS);
             return;
         }
         if (total < 0) {
@@ -152,8 +154,11 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         }
         return true;
     }
+    bool shut = m->screen == SOURCES && a->op == ALBUMS && (a->status || a->notice);
     a->status = 0;
     a->notice = NULL;
+    if (shut && c == OS_KEY_ESC)
+        return true; /* From a library that did not open back to the servers. */
     if (m->screen == INFO) {
         m->screen = SOURCES;
         if (c == OS_KEY_ENTER)
@@ -201,15 +206,88 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         a->notice = T(PLAY_FAIL);
     return true;
 }
-static void servers(nami_t *a, gfx_surface_t *s)
+enum { Ground = 0x0d1b20, Cyan = 0x4fe0d1, Deep = 0x17665f, Pale = 0xb6d4d7 };
+
+/* A sleeve with the five bars of the app and its record. When it did not work, the record stays
+ * inside and the bars are flat. */
+static void sleeve(gfx_surface_t *s, mood_t mood)
 {
-    enum { Cyan = 0x4fe0d1 };
-    clear(s, 0x0d1b20);
+    enum { Vinyl = 0x05090b, Groove = 0x24383d };
+    if (mood == WHOLE) {
+        circle(s, 216, 98, 33, Vinyl);
+        for (int r = 17; r <= 29; r += 4)
+            ring(s, 216, 98, r, 1, Groove);
+        circle(s, 216, 98, 11, Pale);
+        circle(s, 216, 98, 2, Vinyl);
+    }
+    box(s, 146, 61, 74, 74, 10, lit(Cyan, mood));
+    static const uint8_t heights[] = {14, 27, 44, 21, 33};
+    if (mood != WHOLE)
+        box(s, 160, 95, 46, 6, 2.4, Ground);
+    else
+        for (int i = 0; i < 5; i++)
+            box(s, 160 + 10 * i, 98 - .5 * heights[i], 6, heights[i], 2.4, Ground);
+}
+static const backdrop_t no_covers = {
+    {{{30, 92, 92}, {22, 72, 76}, {17, 54, 60}, {18, 60, 68}, {22, 72, 80}},
+     {{22, 68, 72}, {17, 54, 60}, {14, 40, 46}, {15, 44, 50}, {17, 54, 60}},
+     {{13, 27, 32}, {13, 27, 32}, {11, 23, 28}, {11, 23, 28}, {13, 27, 32}}}};
+/* Before there is an album: the places of the covers, and why. */
+static void no_albums(const nami_t *a, gfx_surface_t *s, bool quiet)
+{
+    words_t w = {"", "", NULL};
+    if (a->notice)
+        w = (words_t){a->notice, T(EMPTY_HINT), NULL};
+    else if (!quiet && a->status) {
+        w = trouble(a->status);
+        if (a->status == OS_PENDING)
+            w.hint = a->profiles[2 * a->server];
+        else if (!w.hint || a->status == OS_FAILED_REQUEST)
+            w.hint = T(ENTER_AGAIN);
+    }
+    mood_t mood = a->status == OS_OFFLINE                ? DARK
+                  : a->status && a->status != OS_PENDING ? BROKEN
+                                                         : WHOLE;
+    backdrop_t mesh = no_covers;
+    if (mood == DARK)
+        for (int i = 0; i < 45; i++)
+            mesh.rgb[i / 15][i / 3 % 5][i % 3] /= 2;
+    bare_library(s, &mesh, lit(Deep, mood), Pale, false, w.title, w.hint);
+    if (mood != WHOLE) { /* No notes, only the flat line of silence. */
+        box(s, 82, 12, 76, 76, 11, lit(Deep, mood));
+        box(s, 97, 47, 46, 6, 2.4, lit(Cyan, mood));
+    }
+}
+/* The library keeps its covers, and the line hides both of its texts. */
+static void notice(const nami_t *a, gfx_surface_t *s, const char *text)
+{
+    if (a->p.screen != LIBRARY) {
+        toast(s, text);
+        return;
+    }
+    box(s, 4, 92, 232, 40, 9, 0x263346);
+    C(120, 117, text, SmallB, WHITE);
+}
+static void servers(nami_t *a, gfx_surface_t *s, int64_t now)
+{
+    clear(s, Ground);
     const int heights[] = {7, 13, 21, 10, 16};
     for (int i = 0; i < 5; i++)
         box(s, 12 + 4 * i, 18 - .5 * heights[i], 3, heights[i], 1.2, Cyan);
     L(39, 25, "Nami", Title, WHITE);
-    R(228, 23, T(SERVERS), Caption, 0xb6d4d7);
+    R(228, 23, T(SERVERS), Caption, Pale);
+    if (a->p.screen == INFO) {
+        sleeve(s, WHOLE);
+        say(s, (words_t){T(SETTINGS), T(SETTINGS_HINT), T(RELOAD)});
+        return;
+    }
+    if (!a->total) {
+        const words_t none = {T(NEEDS_SETUP), T(SETUP_HINT), T(ENTER_ADDS)};
+        if (!vacant(s, &a->vacancy, a->status, now, none, none, sleeve))
+            for (int i = 0; i < 3; i++)
+                faint(s, 4, 36 + i * 29, 232, 27, 9, WHITE, 16);
+        return;
+    }
     int first = first_row(a->pick, a->total + 1, 3);
     for (int i = 0; i < 3 && i + first <= a->total; i++) {
         int n = i + first, y = 56 + i * 29;
@@ -223,7 +301,7 @@ static void servers(nami_t *a, gfx_surface_t *s)
             L(34, y + 3, T(ADD_SERVER), Row, col);
         } else {
             fit(13, y, a->profiles[n * 2], on ? RowB : Row, on ? 0x092321 : WHITE, 116);
-            label(s, 227, y - (i == 0), a->profiles[n * 2 + 1], Small, on ? 0x245d59 : 0xb6d4d7,
+            label(s, 227, y - (i == 0), a->profiles[n * 2 + 1], Small, on ? 0x245d59 : Pale,
                   GFX_RIGHT, 94);
         }
     }
@@ -235,15 +313,26 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     if (a->status == OS_PENDING)
         finish(a);
     int64_t next = OS_NEVER;
+    bool quiet = unsaid(&a->vacancy.wait, a->status, now), said = false;
     switch (m->screen) {
     case SOURCES:
-        servers(a, s);
+        /* A server was chosen: from here on this is its library. */
+        said = a->op == ALBUMS && (a->status || a->notice);
+        if (said)
+            no_albums(a, s, quiet);
+        else
+            servers(a, s, now);
+        said |= !a->total;
         break;
     case INFO:
-        message(s, 0x0d1b20, WHITE, T(SETTINGS), T(RELOAD));
+        servers(a, s, now);
         break;
     case LIBRARY:
-        library(m, s);
+        said = a->notice == T(TRACKS);
+        if (said)
+            bare_library(s, &no_covers, Deep, Pale, false, m->title, a->notice);
+        else
+            library(m, s);
         break;
     case SONGS:
         album_view(m, s);
@@ -258,10 +347,10 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         next = playing(m, s, now);
         break;
     }
-    if (a->status && a->op != COVER)
-        toast(s, reason(a->status));
-    if (a->notice)
-        toast(s, a->notice);
-    return a->status == OS_PENDING ? now + 120000 : next;
+    if (a->status && a->op != COVER && !quiet && !said)
+        notice(a, s, reason(a->status));
+    if (a->notice && !said)
+        notice(a, s, a->notice);
+    return a->status == OS_PENDING ? look_again(&a->vacancy.wait, now, 120000) : next;
 }
 const os_app_t app_nami = {SUMIOS_API, sizeof(nami_t), open_app, close_app, key, draw};

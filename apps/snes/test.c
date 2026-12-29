@@ -1,0 +1,367 @@
+#include "test.h"
+#include "../../components/snes/src/internal.h"
+#include "machine.h"
+#include "sky.h"
+#include "stage/stage.h"
+
+extern const os_app_t app_snes;
+static snes_t s;
+static uint8_t mem[SNES_RAM + 32768], cart[98304 + 512];
+static unsigned rom_bytes;
+
+static const uint8_t *page(void *user, unsigned offset)
+{
+    CHECK_EQ(offset % SNES_PAGE, 0);
+    CHECK(offset + SNES_PAGE <= rom_bytes);
+    return user ? (const uint8_t *)user + offset : NULL;
+}
+
+static snes_result_t boot(unsigned size)
+{
+    rom_bytes = size;
+    return snes_init(&s, mem, sizeof mem, size, page, cart);
+}
+
+static uint8_t *header(uint8_t *data, bool high)
+{
+    uint8_t *h = data + (high ? 0xffc0 : 0x7fc0);
+    h[21] = high ? 0x31 : 0x20;
+    h[22] = 2;
+    h[23] = high ? 6 : 5;
+    h[24] = 3;
+    h[61] = 128;
+    return h;
+}
+
+static void mapping(void)
+{
+    CHECK_EQ(boot(0), SNES_BAD_ROM);
+    CHECK_EQ(boot(SNES_MAX + 32768), SNES_BAD_ROM);
+    CHECK_EQ(boot(0x8001), SNES_BAD_ROM);
+    CHECK_EQ(boot(32768), SNES_BAD_ROM);
+    CHECK_EQ(snes_init(&s, mem, sizeof mem, 32768, page, NULL), SNES_IO);
+    uint8_t *h = header(cart, false);
+    h[22] = 0x13;
+    CHECK_EQ(boot(32768), SNES_CHIP);
+    h[22] = 2;
+    CHECK_EQ(snes_init(&s, mem, SNES_RAM, 32768, page, cart), SNES_NO_RAM);
+    h[24] = 5;
+    CHECK_EQ(boot(98304), SNES_OK);
+    CHECK(!s.hirom && !s.pal && s.battery && !s.dirty);
+    CHECK_EQ(s.save_size, 32768);
+    cart[0] = 11;
+    cart[65536] = 22;
+    CHECK_EQ(snes_read(&s, 0x808000), 11);
+    CHECK_EQ(snes_read(&s, 0x038000), 22);
+    snes_write(&s, 0x700099, 0xab);
+    CHECK_EQ(snes_read(&s, 0xf00099), 0xab);
+    CHECK(s.dirty);
+    snes_write(&s, 0x7e002a, 0x77);
+    CHECK_EQ(snes_read(&s, 0x80002a), 0x77);
+    memset(cart, 0, sizeof cart);
+    h = header(cart, true);
+    h[25] = 2;
+    CHECK_EQ(boot(65536), SNES_OK);
+    CHECK(s.hirom && s.pal);
+    cart[32768] = 10;
+    CHECK_EQ(snes_read(&s, 0xc08000), 10);
+    snes_write(&s, 0xa06003, 0x88);
+    CHECK_EQ(snes_read(&s, 0x206003), 0x88);
+    CHECK_EQ(s.sram[3], 0x88);
+}
+
+static void processor(void)
+{
+    memset(cart, 0, sizeof cart);
+    header(cart, false);
+    /* Push twice at $0100, then compute 99 + 1 and 00 - 1 in decimal. */
+    static const uint8_t program[] = {
+        0xa2, 0,    0x9a, 0xa9, 0x11, 0x48, 0xa9, 0x22, 0x48, 0xf8, 0x18,
+        0xa9, 0x99, 0x69, 1,    0x85, 0,    0xe9, 1,    0x85, 1,    0xcb,
+    };
+    memcpy(cart, program, sizeof program);
+    CHECK_EQ(boot(32768), SNES_OK);
+    snes_write(&s, 0x4200, 1);
+    CHECK_EQ(snes_frame(&s, SNES_A | SNES_B | SNES_LEFT, NULL, NULL), SNES_OK);
+    CHECK(s.cpu.wait);
+    CHECK_EQ(s.ram[0x100], 0x11);
+    CHECK_EQ(s.ram[0x1ff], 0x22);
+    CHECK_EQ(s.ram[0], 0);
+    CHECK_EQ(s.ram[1], 0x99);
+    CHECK_EQ(snes_read(&s, 0x4218), 0x80);
+    CHECK_EQ(snes_read(&s, 0x4219), 0x82);
+    snes_write(&s, 0x4016, 1);
+    snes_write(&s, 0x4016, 0);
+    CHECK_EQ(snes_read(&s, 0x4016), 1);
+    CHECK_EQ(snes_read(&s, 0x4016), 0);
+    CHECK_EQ(snes_read(&s, 0x4210), 0x82);
+    CHECK_EQ(snes_read(&s, 0x4210), 2);
+    snes_write(&s, 0x4202, 0xff);
+    snes_write(&s, 0x4203, 3);
+    CHECK_EQ(snes_read(&s, 0x4217), 2);
+    snes_write(&s, 0x4204, 7);
+    snes_write(&s, 0x4206, 3);
+    CHECK_EQ(snes_read(&s, 0x4214), 2);
+    CHECK_EQ(snes_read(&s, 0x4216), 1);
+}
+
+static uint16_t first[SNES_HEIGHT];
+static void capture(void *user, unsigned y, const uint16_t *pixels)
+{
+    first[y] = pixels[0];
+    if (user) {
+        uint32_t *hash = user;
+        for (int i = 0; i < SNES_WIDTH; i++)
+            *hash = (*hash ^ pixels[i]) * 16777619u;
+    }
+}
+
+static void graphics(void)
+{
+    cart[0] = 0xcb; /* WAI */
+    CHECK_EQ(boot(32768), SNES_OK);
+    /* Direct DMA from WRAM through the alternating VRAM data ports. */
+    s.ram[0] = 0x34;
+    s.ram[1] = 0x12;
+    snes_write(&s, 0x2115, 0x80);
+    snes_write(&s, 0x4300, 1);
+    snes_write(&s, 0x4301, 0x18);
+    snes_write(&s, 0x4304, 0x7e);
+    snes_write(&s, 0x4305, 2);
+    snes_write(&s, 0x420b, 1);
+    CHECK_EQ(word(s.vram), 0x1234);
+    CHECK_EQ(s.ppu.va, 1);
+    CHECK_EQ(word(s.dma[0] + 5), 0);
+    /* HDMA sets the brightness in HBlank, one entry per line. */
+    static const uint8_t table[] = {0x82, 15, 0x80, 0};
+    memcpy(s.ram + 2, table, sizeof table);
+    snes_write(&s, 0x4300, 0);
+    snes_write(&s, 0x4301, 0);
+    snes_write(&s, 0x420c, 1);
+    s.ppu.palette[0] = 0x1234;
+    CHECK_EQ(snes_frame(&s, 0, capture, NULL), SNES_OK);
+    CHECK_EQ(first[0], 0);
+    CHECK_EQ(first[1], 0x1234);
+    CHECK_EQ(first[2], 0);
+    /* An identity Mode 7 transform, tile zero, first visible row. */
+    s.vram[0] = 0;
+    s.vram[17] = 3;
+    s.ppu.palette[3] = 31;
+    s.ppu.matrix[0] = s.ppu.matrix[3] = 256;
+    snes_write(&s, 0x2100, 15);
+    snes_write(&s, 0x2105, 7);
+    snes_write(&s, 0x212c, 1);
+    snes_render(&s, 0, capture, NULL);
+    CHECK_EQ(first[0], 31);
+    snes_write(&s, 0x2132, 0x5f);
+    snes_write(&s, 0x2131, 1);
+    snes_render(&s, 0, capture, NULL);
+    CHECK_EQ(first[0], 1023);
+}
+
+static void sky_post(void)
+{
+    rom_bytes = sizeof sky_rom;
+    CHECK_EQ(snes_init(&s, mem, SNES_RAM, sizeof sky_rom, page, (void *)sky_rom), SNES_OK);
+    /* Cumulative hashes over BGR555 values from the Sol OS Rust core. */
+    uint32_t hash = 2166136261u;
+    for (int i = 0; i < 60; i++) {
+        unsigned pad = i == 8 ? SNES_START : i >= 10 && i < 28 ? SNES_RIGHT : 0;
+        CHECK_EQ(snes_frame(&s, pad, capture, &hash), SNES_OK);
+        if (i == 6)
+            CHECK_EQ(hash, 0x62e1ed15u);
+        if (i == 12)
+            CHECK_EQ(hash, 0x1c8cf4f5u);
+    }
+    CHECK_EQ(hash, 0x9cf92cbbu);
+    CHECK_EQ(s.ram[1], 72);
+    CHECK_EQ(s.ram[3], 1);
+    CHECK_EQ(s.ram[4], 3);
+}
+
+static void press(unsigned code)
+{
+    stage_press(code, 0);
+}
+static void start(void)
+{
+    press(OS_KEY_ENTER);
+    stage_wait(260);
+}
+static void leave(void)
+{
+    press(OS_KEY_ESC);
+    press(OS_KEY_UP);
+    press(OS_KEY_ENTER);
+    stage_wait(200);
+}
+static void check_save(int counter)
+{
+    size_t size;
+    const uint8_t *data = stage_file_bytes("/snes/First.srm", &size);
+    CHECK(data && size == 8192 && data[0] == counter);
+}
+
+/* Before the first game is on the card. A long folder gets no word for the first moment, and the
+ * places stay as they are while the app looks at the card again. */
+static void nothing(void)
+{
+    stage_card_in(false);
+    stage_language("ru");
+    stage_open(&app_snes);
+    CHECK(stage_picture("no-card-ru"));
+    stage_close();
+    stage_card_in(true);
+    stage_open(&app_snes);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
+    stage_language("en");
+    char path[40];
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/snes/note-%d.txt", i);
+        stage_file(path, "");
+    }
+    stage_open(&app_snes);
+    CHECK(stage_picture("starting"));
+    stage_wait(350);
+    CHECK(stage_picture("starting"));
+    stage_wait(100);
+    CHECK(stage_picture("reading"));
+    stage_wait(300);
+    CHECK(stage_picture("empty-en"));
+    for (int i = 0; i < 60; i++) {
+        stage_wait(50);
+        CHECK(stage_picture("empty-en"));
+    }
+    stage_close();
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/snes/note-%d.txt", i);
+        CHECK(os_remove(path));
+    }
+}
+
+static void library(void)
+{
+    stage_language("pl");
+    stage_card_in(false);
+    stage_open(&app_snes);
+    CHECK(stage_picture("no-card"));
+    start();
+    CHECK(stage_picture("sky-title"));
+    start();
+    stage_hold(OS_KEY_RIGHT, 300);
+    stage_wait(380);
+    CHECK(stage_picture("sky-play"));
+    CHECK_EQ(stage_voice(), OS_VOICE_OFF);
+    press(OS_KEY_ESC);
+    press(OS_KEY_DOWN);
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("pause"));
+    press(OS_KEY_ESC);
+    stage_wait(50);
+    leave();
+    stage_card_in(true);
+    stage_file("/snes/.hidden.sfc", "");
+    stage_file("/snes/other.txt", "");
+    stage_file("/snes/later/hidden.smc", "");
+    stage_wait(2200);
+    CHECK(stage_picture("empty"));
+    memset(cart, 0, sizeof cart);
+    header(cart + 512, false);
+    /* Count boots in cartridge SRAM. Use a copier header and mixed case. */
+    static const uint8_t count[] = {0xaf, 0, 0, 0x70, 0x1a, 0x8f, 0, 0, 0x70, 0xcb};
+    memcpy(cart + 512, count, sizeof count);
+    stage_bytes("/snes/First.SMC", cart, 32768 + 512);
+    stage_bytes("/snes/Second.sfc", sky_rom, sizeof sky_rom);
+    press(OS_KEY_TAB);
+    press(OS_KEY_DOWN);
+    CHECK(stage_picture("list"));
+    start();
+    leave();
+    check_save(1);
+    start();
+    stage_card_space(0);
+    leave();
+    CHECK(stage_picture("save-failed"));
+    check_save(1);
+    stage_card_space(1024);
+    press(OS_KEY_ENTER);
+    stage_wait(200);
+    check_save(2);
+    start();
+    stage_close();
+    check_save(3);
+    /* The cartridge comes at once, and without the card the card stands in its place. */
+    stage_open(&app_snes);
+    stage_key(OS_KEY_ENTER, 0, OS_PRESS);
+    CHECK(stage_picture("loading"));
+    stage_close();
+    stage_open(&app_snes);
+    stage_card_in(false);
+    start();
+    CHECK(stage_picture("unread"));
+    stage_card_in(true);
+    stage_close();
+    stage_language("ru");
+    stage_file("/snes/First.srm", "old");
+    stage_open(&app_snes);
+    start();
+    CHECK(stage_picture("bad-save"));
+    press(OS_KEY_ENTER);
+    CHECK(!strcmp(stage_file_text("/snes/First.srm"), "old"));
+    press(OS_KEY_DOWN);
+    start();
+    CHECK(stage_picture("sky-title"));
+    leave();
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
+    stage_language("en");
+    stage_file("/snes/Second.sfc", "broken");
+    stage_open(&app_snes);
+    start();
+    CHECK(stage_picture("bad-rom"));
+    stage_close();
+}
+
+static void card_cache(void)
+{
+    /* A HiROM with a 512-byte copier header. Jump around more pages
+     * than the cache can hold in a minimum-size application block. */
+    memset(cart, 0, sizeof cart);
+    uint8_t *rom = cart + 512;
+    header(rom, true);
+    for (unsigned i = 0; i < 32; ++i) {
+        uint8_t *p = rom + 32768 + i * SNES_PAGE;
+        p[0] = 0x4c;
+        put_word(p + 1, 32768 + ((i + 1) & 31) * SNES_PAGE);
+    }
+    stage_bytes("/snes/Pages.smc", cart, 65536 + 512);
+    stage_open(&app_snes);
+    machine_t machine;
+    CHECK(!snes_open(&machine, "Pages.smc"));
+    CHECK(machine.snes.hirom);
+    CHECK(snes_play(&machine, NULL, 0));
+    CHECK_EQ(machine.snes.error, SNES_IO);
+    CHECK_EQ(machine.misses, MAX_MISSES + 1);
+    snes_close(&machine);
+    CHECK(!snes_open(&machine, "Pages.smc"));
+    stage_card_in(false);
+    CHECK(snes_play(&machine, NULL, 0));
+    CHECK_EQ(machine.snes.error, SNES_IO);
+    CHECK_EQ(machine.misses, 1);
+    snes_close(&machine);
+    stage_close();
+    stage_card_in(true);
+}
+
+int main(void)
+{
+    mapping();
+    processor();
+    graphics();
+    sky_post();
+    nothing();
+    library();
+    card_cache();
+    TEST_END();
+}

@@ -466,6 +466,7 @@ class BuildErrors(unittest.TestCase):
                        put(names={"polish": "Licznik"}), put(name=""), put(names={"ja": "数"}),
                        put(cover="none.png"), put(version=1), put(names=["pl"]), put(icon="no.svg"),
                        put(network={"hosts": ["https://a.example"]}), put(network={}),
+                       put(author=""), put(author="数"), put(author="SumiOS"), put(author=1),
                        lambda app, info: info.pop("version") and None,
                        lambda app, info: (app / "app.json").unlink() or "",
                        lambda app, info: '{\n  "id": "tally"\n  "name": "Tally"\n}',
@@ -783,7 +784,8 @@ int main(void)
         opened = [name for name in ids if f'"{name}"' in tour]
         self.assertTrue(set(opened) <= set(fixture))
         self.assertIn(f"tour opens {len(opened)} of {len(fixture)} packages", text)
-        self.assertEqual(set(fixture) - set(opened), {"gameboy", "nes", "p8", "radio", "vpn"})
+        self.assertEqual(set(fixture) - set(opened), {"nes", "p8", "radio", "vpn"})
+        self.assertTrue({"gameboy", "snes"}.isdisjoint(starter + fixture))
 
 
 class Links(unittest.TestCase):

@@ -56,7 +56,8 @@ gb_error_t gb_cart(const uint8_t *header, uint32_t rom_size, gb_cart_t *cart)
         cart->ram = 512;
     else if (type && ram < sizeof rams)
         cart->ram = rams[ram] * 0x2000u;
-    return header[0x143] == 0xc0 ? GB_COLOR_ONLY : GB_OK;
+    cart->color = (header[0x143] & 0x80) != 0;
+    return GB_OK;
 }
 
 /* Asks for a bank when a slot changes to another. */
@@ -275,8 +276,8 @@ void gb_clock_pass(gb_t *gb, uint32_t seconds)
 void gb_clock_sync(gb_t *gb)
 {
     gb_mapper_t *m = &gb->mapper;
-    uint32_t elapsed = gb->now - m->at;
-    m->at = gb->now;
+    uint32_t elapsed = gb->now / 2 - m->at;
+    m->at = gb->now / 2;
     if (!m->clock || m->regs[CONTROL] & HALT)
         return;
     m->sub += elapsed;

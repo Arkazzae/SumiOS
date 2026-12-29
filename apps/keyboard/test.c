@@ -1,4 +1,5 @@
 #include "test.h"
+#include "stage/stage.h"
 #include <string.h>
 #include "stage/stage.h"
 extern const os_app_t app_keyboard;
@@ -53,8 +54,52 @@ static void russian(void)
     key_sends('?', OS_SHIFT, 2, 56);
     stage_close();
 }
+static void shows(const char *what, const char *language)
+{
+    char name[32];
+    snprintf(name, sizeof name, "%s-%s", what, language);
+    CHECK(stage_picture(name));
+}
+/* Until a computer is there. A paired one takes a moment to come back, and nothing is asked then.
+ */
+static void alone(const char *l)
+{
+    stage_language(l);
+    stage_peer("");
+    stage_open(&app_keyboard);
+    shows("starting", l);
+    stage_press('a', 0); /* Not sent, and no reason to say so yet. */
+    stage_wait(1100);
+    shows("starting", l);
+    stage_wait(200);
+    shows("pair", l);
+    stage_press('a', 0);
+    shows("pair", l);
+    stage_press('u', OS_CTRL);
+    stage_wait(1000);
+    shows("starting-usb", l);
+    stage_wait(300);
+    shows("usb", l);
+    stage_press('u', OS_CTRL);
+    shows("starting", l);
+    stage_wait(300);
+    stage_peer("Laptop"); /* It is back in time: the request was never on the screen. */
+    stage_wait(200);
+    stage_peer("");
+    stage_close();
+    /* No Bluetooth and no USB for this one. */
+    stage_id("level");
+    stage_open(&app_keyboard);
+    shows("wired", l);
+    stage_press('u', OS_CTRL);
+    shows("no-usb", l);
+    stage_close();
+    stage_id(NULL);
+}
 int main(void)
 {
+    alone("pl");
+    alone("ru");
     stage_language("pl");
     stage_peer("Laptop");
     stage_open(&app_keyboard);

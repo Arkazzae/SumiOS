@@ -223,6 +223,113 @@ static void ping(const toolkit_t *a, gfx_surface_t *s)
     C(120, 128, p->count == ECHOES ? T(EDIT) : T(CANCEL), CaptionB, MUTED);
 }
 
+/* The subject of the tool, large and dim, in the lower right corner. While the tool waits it works
+ * there: `beat` counts on. Otherwise `beat` is -1 and it stands still, darker without Wi-Fi. */
+enum { DIM = 0x6b3d17, LIT = 0xe0812f, OUT = 0x452810, FEEBLE = 0x33200f };
+
+static void scene_wifi(gfx_surface_t *s, int beat, unsigned base)
+{
+    for (int i = 0; i < 4; i++)
+        box(s, 151 + 22 * i, 116 - 18 * i, 17, 19 + 18 * i, 3, i < beat % 6 ? LIT : base);
+}
+
+static void scene_channels(gfx_surface_t *s, int beat, unsigned base)
+{
+    static const uint8_t levels[] = {22, 40, 30, 61, 45, 18, 34};
+    for (int i = 0; i < 7; i++) {
+        bool on = beat >= 0 && i == beat % 7;
+        box(s, 150 + 13 * i, 60, 10, 75, 2, FEEBLE);
+        if (beat >= 0)
+            fill(s, 150 + 13 * i, 135 - levels[i], 10, levels[i], on ? LIT : base);
+    }
+}
+
+static void scene_pulse(gfx_surface_t *s, int beat, unsigned base)
+{
+    static const uint8_t at[][2] = {{148, 98}, {166, 98}, {177, 66}, {193, 130},
+                                    {204, 88}, {210, 98}, {244, 98}};
+    enum { POINTS = sizeof at / sizeof *at };
+    gfx_point_t p[POINTS];
+    for (int i = 0; i < POINTS; i++)
+        p[i] = (gfx_point_t){FX(at[i][0]), FX(at[i][1])};
+    gfx_polyline(s, p, POINTS, FX(5), ink(base));
+    if (beat >= 0)
+        gfx_polyline(s, p + beat % (POINTS - 1), 2, FX(5), ink(LIT));
+}
+
+static void scene_ping(gfx_surface_t *s, int beat, unsigned base)
+{
+    int on = beat < 0 ? -1 : beat % 5;
+    circle(s, 206, 100, 7, on == 0 ? LIT : base);
+    ring(s, 206, 100, 17, 5, on == 1 ? LIT : base);
+    ring(s, 206, 100, 30, 5, on == 2 ? LIT : base);
+    ring(s, 206, 100, 43, 5, on == 3 ? LIT : FEEBLE);
+}
+
+/* A lens over a list of names. */
+static void scene_names(gfx_surface_t *s, int beat, unsigned base)
+{
+    static const uint8_t wide[] = {74, 52, 66, 80};
+    int row = beat < 0 ? 1 : (int[]){0, 1, 2, 1}[beat / 3 % 4], y = 74 + 18 * row;
+    for (int i = 0; i < 4; i++)
+        box(s, 152, 70 + 18 * i, wide[i], 8, 2.5, FEEBLE);
+    line(s, 214, y + 16, 228, y + 30, 8, base);
+    circle(s, 200, y, 20, BG);
+    box(s, 187, y - 5, 26, 10, 2.5, beat < 0 ? base : LIT);
+    ring(s, 200, y, 20, 5, base);
+}
+
+static void scene_power(gfx_surface_t *s, int beat, unsigned base)
+{
+    enum { TURN = 65536, GAP_SIDE = 7600 };
+    int32_t sweep = TURN - 2 * GAP_SIDE;
+    gfx_arc(s, FX(198), FX(100), FX(30), FX(8), GAP_SIDE, sweep, ink(base));
+    if (beat >= 0)
+        gfx_arc(s, FX(198), FX(100), FX(30), FX(8), GAP_SIDE, sweep * (beat % 8 + 1) / 8, ink(LIT));
+    line(s, 198, 66, 198, 94, 8, beat >= 0 ? LIT : base);
+}
+
+static void subject(gfx_surface_t *s, tool_t tool, int beat, unsigned base)
+{
+    static void (*const scenes[TOOLS])(gfx_surface_t *, int, unsigned) = {
+        scene_wifi, scene_channels, scene_pulse, scene_ping, scene_names, scene_power};
+    scenes[tool](s, beat, base);
+}
+
+/* What went wrong and what to do about it. */
+static void failure(const toolkit_t *a, const char **title, const char **hint)
+{
+    *title = reason(a->status);
+    *hint = NULL;
+    if (a->status == OS_OFFLINE)
+        *hint = T(OFFLINE_HINT);
+    else if (a->status == OS_IN_USE)
+        *hint = T(BUSY_HINT);
+    else if (a->tool == DNS && a->status == OS_FAILED_REQUEST) {
+        *title = T(DNS_ERROR);
+        *hint = T(DNS_HINT);
+    } else if (a->tool == DNS && a->status == OS_DENIED) {
+        *title = T(DNS_DENIED);
+        *hint = T(DNS_DENIED_HINT);
+    }
+}
+
+static void no_answer(const toolkit_t *a, gfx_surface_t *s, bool waiting, int64_t now)
+{
+    enum { ROOM = 132 };
+    const char *title = T(LOADING), *hint = NULL;
+    subject(s, a->tool, waiting ? (int)((now - a->asked) / 150000) : -1,
+            a->status == OS_OFFLINE ? OUT : DIM);
+    if (waiting && now - a->asked < UNSAID)
+        return;
+    if (!waiting)
+        failure(a, &title, &hint);
+    L(12, 50, title, Medium, WHITE);
+    if (hint)
+        wrapped(s, 12, 71, hint, Small, MUTED, ROOM, 2, 17);
+    fit(12, 126, waiting ? T(CANCEL) : a->tool >= PING ? T(EDIT) : T(AGAIN), CaptionB, WHITE, ROOM);
+}
+
 void toolkit_view(const toolkit_t *a, gfx_surface_t *s, int64_t now)
 {
     clear(s, BG);
@@ -247,18 +354,7 @@ void toolkit_view(const toolkit_t *a, gfx_surface_t *s, int64_t now)
         ping(a, s);
     } else if (a->status || (a->tool == PING && !a->ping.count)) {
         waiting |= !a->status;
-        const char *msg = waiting ? T(LOADING) : reason(a->status);
-        if (a->tool == DNS && a->status == OS_FAILED_REQUEST)
-            msg = T(DNS_ERROR);
-        if (a->tool == DNS && a->status == OS_DENIED)
-            msg = T(DNS_DENIED);
-        C(120, 73, msg, SmallB, waiting ? MUTED : RED);
-        if (waiting) {
-            int phase = (int)(now / 120000 % 8);
-            for (int i = 0; i < 5; i++)
-                circle(s, 100 + i * 10, 89, 2.5, i == 4 - abs(4 - phase) ? ORANGE : GRID);
-        }
-        C(120, 127, waiting ? T(CANCEL) : a->tool >= PING ? T(EDIT) : T(AGAIN), CaptionB, MUTED);
+        no_answer(a, s, waiting, now);
     } else if (a->tool == BANDS) {
         channels(a, s);
     } else {

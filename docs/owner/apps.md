@@ -29,6 +29,8 @@ For Reader, put EPUB and TXT files in `/books`. Reader tries UTF-8 first. For ol
 
 ## Emulators
 
+Insert a microSD card and choose **Install on microSD** in the Store. For a [manual installation](#add-an-app-from-the-card), put the emulator `.app` files in `/apps`. Put your games in the separate folders listed below.
+
 Native games stay in **Games**. In **Emulators**, choose a console cover and press `Enter`.
 
 <img src="../../tests/screens/emulators-gameboy-en.png" width="240" alt="Game Boy in Emulators">
@@ -39,22 +41,28 @@ Press `Enter` on the first row and again on the title screen.
 - In Orbit Rush on NES, use the arrows to fly and hold `X` to shield the ship. Collect gold crystals to recharge.
 - In Flux Flip on Game Boy, press `X` to reverse gravity. Avoid the spikes and collect diamonds.
 - In Glow Tide on PICO-8, steer with the arrows and collect pearls. When the blue bar fills, press `Z` or `X` to clear nearby jellyfish.
+- In Sky Post on SNES, use the arrows to fly the plane. Collect letters and avoid storm clouds.
 
 | Emulator | Folder on the microSD card | File |
 | --- | --- | --- |
-| [Game Boy](../../apps/gameboy/README.md) | `/gb` | `.gb` |
+| [Game Boy / Color](../../apps/gameboy/README.md) | `/gb` | `.gb`, `.gbc` |
 | [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
 | [PICO-8](../../apps/p8/README.md) | `/p8` | `.p8`, `.p8.png` |
+| [SNES](../../apps/snes/README.md) | `/snes` | `.sfc`, `.smc` |
 
 Copy your own uncompressed files to the folder for each console. Use the arrows to select a game and `Enter` to start it. Leave the card inserted until you exit.
 
-The arrows act as the D-pad. On Game Boy and NES, `X` is A, `Z` is B, `Enter` is Start and `Tab` is Select. On PICO-8, `Z` is O and both `X` and `Enter` are X. Press `Esc` to pause. For games that support saving, save in the game first and then choose **Save and return**. The `.sav` file goes next to the game.
+The arrows act as the D-pad. On Game Boy, NES and SNES, `X` is A, `Z` is B, `Enter` is Start and `Tab` is Select. On SNES, `A` and `S` are Y and X, and `Q` and `W` are L and R. On PICO-8, `Z` is O and both `X` and `Enter` are X. Press `Esc` to pause. For games that support saving, save in the game first and then choose **Save and return**. The save goes next to the game as a `.sav` file on Game Boy and NES or `.srm` on SNES.
 
 PICO-8 plays small, self-contained cartridges up to 160 KiB using a subset of PICO-8 Lua. The [compatibility notes](../../components/p8/README.md) list the limits.
 
 NES also reads NES 2.0 files and supports MMC3 cartridges (mapper 4). Games larger than 160 KiB read data from the card during play.
 
-Background music and networking stop during emulation. Games that require a Game Boy Color are unsupported.
+Game Boy selects Color mode from the cartridge header. If two games have the same name, see [how to keep their saves separate](../../apps/gameboy/README.md#saving).
+
+SNES is an early prototype for LoROM and HiROM cartridges without extra chips. It runs silently. Games that wait for the sound processor may stall.
+
+Background music and networking stop during emulation.
 
 ## The Store
 
@@ -69,7 +77,7 @@ The Store saves the catalogue on microSD so it can turn pages without another do
 
 Type an app name or package ID such as `mail` to search all pages. Use `↑` and `↓` to select a result. Press `Backspace` to delete a character or `Esc` to clear the search and return to the shelf.
 
-1. Pick an app and press `Enter` to see its details. When a page has at least two updates, its first tile, **Updates**, lets you download them together.
+1. Pick an app and press `Enter` to see its details. **Official** under the name means an app of the project. Any other app shows its author there. When a page has at least two updates, its first tile, **Updates**, lets you download them together.
 2. Choose **Install on microSD**, **Update**, **Open** or **Remove**. Without a card the first is **Install to flash**.
 3. Wait on that screen. `Esc` stops the download, and the version you had stays.
 

@@ -2,11 +2,16 @@
   "language": "English",
   "refresh": "R refresh",
   "error": "Cannot read file",
-  "nocard": "Insert a microSD card",
-  "empty": "No files here",
+  "repair": "Copy the .swk file to the card again",
+  "nocard": "No card",
+  "insert": "Insert a microSD card",
+  "empty": "No articles yet",
+  "put": "Put a .swk file in the wiki folder",
   "more": "First 32 files",
   "title": "Wikipedia",
   "search": "Type a title",
   "none": "No matches",
-  "next": "← → page"
+  "next": "← → page",
+  "reading": "Reading the card",
+  "shorter": "Try a shorter title"
 }

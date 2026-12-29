@@ -2,8 +2,11 @@
   "language": "Русский",
   "refresh": "R обновить",
   "error": "Ошибка чтения",
-  "nocard": "Вставьте microSD",
-  "empty": "Нет файлов",
+  "repair": "Вопрос и ответ через Tab",
+  "nocard": "Нет карты",
+  "insert": "Вставьте карту microSD",
+  "empty": "Свои колоды",
+  "put": "Файлы .tsv в папку flashcards",
   "more": "Первые 32 файла",
   "title": "Карточки",
   "example": "Столицы",
@@ -16,5 +19,6 @@
   "again": "Enter повторить",
   "correct": "Верно",
   "wrong": "Проверьте ответ",
-  "retry": "Enter повторить ошибки"
+  "retry": "Enter повторить ошибки",
+  "reading": "Чтение карты"
 }

@@ -215,7 +215,7 @@ def load(root):
 
 def made(root, recorded):
     """The index as this tool writes it, from the packages in store/ and from what only the index
-    records: each app's summary, and the file and the sources of each version."""
+    records: each app's summary and author, and the file and the sources of each version."""
     if recorded.get("format") != FORMAT:
         raise Refused(f"{INDEX} is not of format {FORMAT}")
     out = []
@@ -252,7 +252,8 @@ def made(root, recorded):
             continue
         newest = kept[0]
         out.append({"id": app["id"], "name": newest["name"], "names": newest["names"],
-                    "summary": app["summary"], "group": newest["group"],
+                    "summary": app["summary"],
+                    **({"author": app["author"]} if "author" in app else {}), "group": newest["group"],
                     "versions": [{k: v[k] for k in ("version", "api", "needs", "size", "sha256", "file",
                                                      "icon", "sources", "network", "portal") if k in v}
                                  for v in kept]})
@@ -309,6 +310,10 @@ def state(folder, root, index):
     version = info["version"]
     if not VERSION.fullmatch(version):
         return info, f"{version!r} is not a version such as 1.2.0 or 1.2.0-beta.1"
+    try:
+        author = build.author(info)
+    except build.Refused as why:
+        return info, str(why)
     entry = next((a for a in index["apps"] if a["id"] == info["id"]), None)
     if not entry:
         return info, "new"
@@ -322,6 +327,8 @@ def state(folder, root, index):
         return info, f"its sources changed since {version} was published, so the version goes up"
     if entry["summary"] != info["summary"]:
         return info, f"the summary in {INDEX} is not the one in app.json"
+    if entry.get("author") != author:
+        return info, f"the author in {INDEX} is not the one in app.json"
     return info, "published"
 
 
@@ -431,6 +438,9 @@ def publish(root, make):
             recorded["apps"].append(entry)
         before = entry["versions"][0]["version"] if entry["versions"] else "new"
         entry["summary"] = info["summary"]
+        entry.pop("author", None)
+        if "author" in info:
+            entry["author"] = info["author"]
         entry["versions"].insert(0, {"version": info["version"], "file": file,
                                      "sources": sources(folder, root)})
         if window:

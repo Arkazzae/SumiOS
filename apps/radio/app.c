@@ -470,12 +470,11 @@ static void message(radio_t *r, gfx_surface_t *s)
 {
     const char *lang = os_language();
     bool empty = r->list.state == LIST_EMPTY;
-    backdrop(s, &radio_grey, false, 0, GFX_ROWS);
-    label(s, empty ? 52 : 62, text_in(lang, empty ? TEXT_NO_STATIONS : TEXT_UNREADABLE),
-          OS_FONT_17_BOLD, 255);
-    if (empty)
-        label(s, 76, text_in(lang, TEXT_ADD_THEM), OS_FONT_14, SECONDARY);
-    label(s, empty ? 94 : 82, RADIO_FILE, OS_FONT_14, SECONDARY);
+    backdrop(s, &radio_backdrops[0], !empty, 0, GFX_ROWS);
+    radio_nothing(s, !empty);
+    label(s, NAME_Y, text_in(lang, empty ? TEXT_NO_STATIONS : TEXT_UNREADABLE), OS_FONT_17_BOLD,
+          255);
+    label(s, LINE_Y, text_in(lang, empty ? TEXT_ADD_THEM : TEXT_CHECK_LIST), OS_FONT_14, SECONDARY);
 }
 
 static uint32_t sign(const char *line)

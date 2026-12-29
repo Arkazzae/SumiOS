@@ -51,7 +51,7 @@ void ui_store_list(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_list_t *
 typedef struct {
     ui_status_t status;
     const gfx_icon_t *icon;
-    const char *id, *name, *line;
+    const char *id, *name, *author, *line;
     const char *summary, *note, *hint; /* Description, warning or completion hint. */
     const char *buttons[2];
     int selected;
@@ -62,7 +62,7 @@ void ui_store_app(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_app_t *ap
 typedef struct {
     ui_status_t status;
     const gfx_icon_t *icon;
-    const char *id, *name, *line;
+    const char *id, *name, *author, *line;
     const char *what, *esc;
     int percent;
 } ui_store_progress_t;

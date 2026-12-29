@@ -4,10 +4,30 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+### Added
+
+- [Game Boy](apps/gameboy) now plays Game Boy Color games. Put `.gb` and `.gbc` files in `/gb`.
+- Try [SNES](apps/snes) with the built-in Sky Post or open `.sfc` and `.smc` files from `/snes`. This prototype runs without audio and supports cartridges without extra chips.
+- The page of an app in the Store says who made it. Apps of the project show **Official**.
 - [Toolkit](apps/toolkit) shows Wi-Fi signal over time and marks interruptions. Check the channel chart, ping your router, look up a server name or wake a computer.
+- [2048](apps/slide2048), a new game. Slide with the arrows or WASD, and come back later to the game you left. Thanks to [KikyTokamuro](https://github.com/KikyTokamuro).
 - Set up app accounts in the [Portal](docs/portal.md#settings-and-accounts) over the USB cable, inside Settings. Choose Docker's certificates and key in the browser, and the Portal saves them on the card.
 - See, add and forget saved Wi-Fi networks in the Portal under Settings → Connections.
 - New windows in the Portal: Calendar, Flashcards, Reader, Radio, Music and Recorder. Plan events, type or paste whole decks, add books, arrange stations, send albums and listen to recordings, all on the computer. Open them from Applications, and the dock shows their icons while they are open. Drag the bar to move within a track or a recording.
+
+### Changed
+
+- When there is nothing to show, each app now draws a screen in its own style and says what to do next. Music shows an empty record sleeve, Reader an empty book, Paint its gallery and the emulators a cartridge.
+- Music notices the card and the first album by itself.
+- Recorder and Passwords tell apart a missing card, a card that fails and a damaged file. Recorder also says when the card is full.
+- Keyboard says whether `Ctrl` + `U` goes to USB or Bluetooth.
+
+### Fixed
+
+- Level, Pedometer and Fishing no longer flash a sensor error while the motion sensor starts. If the sensor stops answering, SumiOS keeps trying to reach it.
+- Keyboard waits for a paired computer before it asks you to pair one.
+- Loading messages no longer flash for a moment in network apps, Files, Music, Video and the emulators.
+- A cancelled request in a network app says that it was cancelled, not that the list is empty.
 
 ## 0.1.0-alpha.9 (2026-12-27)
 

@@ -48,6 +48,16 @@ int main(void)
     stage_close();
     stage_card_in(false);
     stage_open(&app_music);
+    CHECK(stage_picture("no-card"));
+    /* It notices the card by itself, and the text stays while it looks. */
+    stage_card_in(true);
+    stage_wait(3200);
+    CHECK(stage_picture("root"));
+    stage_close();
+    stage_card_in(false);
+    stage_language("ru");
+    stage_open(&app_music);
+    CHECK(stage_picture("no-card-ru"));
     stage_close();
     TEST_END();
 }

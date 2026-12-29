@@ -1446,6 +1446,9 @@ $(BUILD)/test_direct: tests/test_direct.c $(DIRECT) components/update/src/json.c
 $(BUILD)/app_nes: $(wildcard components/nes/src/*.[ch] components/nes/include/nes/*.h)
 $(BUILD)/app_nes: CFLAGS += -Icomponents/nes/include
 
+$(BUILD)/app_snes: $(wildcard components/snes/src/*.[ch] components/snes/include/snes/*.h)
+$(BUILD)/app_snes: CFLAGS += -Icomponents/snes/include
+
 $(BUILD)/app_p8: $(wildcard components/p8/src/*.[ch] components/p8/include/p8/*.h) $(TEXT)/apps/p8/text/glow.p8.inc
 $(BUILD)/app_p8: $(BUILD)/p8_carts.h
 $(BUILD)/app_p8: CFLAGS += -Icomponents/p8/include -I$(BUILD)

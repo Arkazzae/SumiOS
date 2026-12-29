@@ -1,6 +1,6 @@
 /* NES. The file list and the machine take turns using the large app block. */
+#include "../common/cartridge.h"
 #include "machine.h"
-#include "../common/ui.h"
 
 enum { CARD = 0x222222, DIM = 0xbbbbbb, MUTED = 0x555555, ACCENT = 0xffabb0 };
 enum { ROWS = 3, LIMIT = 513, RETRY_US = 2000000, FRAME_US = 16639 };
@@ -19,9 +19,10 @@ typedef struct {
     int count, selected, screen, option;
     char name[OS_NAME_MAX + 1];
     const char *error;
-    bool clipped, started, border, muted, no_audio;
+    seen_t seen;
+    bool clipped, started, told, border, muted, no_audio;
     uint8_t held, tapped;
-    int64_t next, retry_sound;
+    int64_t next, retry_sound, since;
 } app_t;
 _Static_assert(sizeof(app_t) <= OS_STATE_MAX, "state beside the block");
 _Static_assert(LIMIT * sizeof(game_t) <= OS_BLOCK_MAX, "file list fits the block");
@@ -61,6 +62,8 @@ static void browse(app_t *a)
     a->started = a->clipped = false;
     a->folder = os_folder_open("/nes");
     a->error = a->folder ? NULL : read_error(os_error());
+    a->seen = a->folder ? UNSEEN : seen(a->error);
+    a->since = 0;
 }
 
 static void scan(app_t *a)
@@ -85,6 +88,7 @@ static void scan(app_t *a)
     }
     os_folder_close(a->folder);
     a->folder = NULL;
+    a->seen = seen(a->error);
     if (a->error)
         a->count = 1;
     qsort(a->games + 1, a->count - 1, sizeof(game_t), compare);
@@ -251,6 +255,18 @@ static void cartridge(gfx_surface_t *s, int x, int y, unsigned col, unsigned bg)
     fill(s, x + 3, y + 13, 10, 4, bg);
 }
 
+static void big_cartridge(gfx_surface_t *s, int y, const char *name, bool file)
+{
+    enum { X = CART_X };
+    box(s, X + 7, y + 60, 58, 26, 3, 0xd67c84);
+    box(s, X, y, 72, 72, 4, ACCENT);
+    for (int i = 0; i < 8; i++)
+        fill(s, X + 4, y + 8 + i * 7, 10, 3, 0xd67c84);
+    fill(s, X + 18, y, 50, 53, 0xbe2232);
+    fill(s, X + 20, y + 10, 46, 41, 0xfff4f4);
+    cart_name(s, X + 23, y + 29, 42, 2, name, file, 0x8e1524);
+}
+
 static void title(gfx_surface_t *s, const char *name, int x, int y, int space, unsigned col)
 {
     char text[OS_NAME_MAX + 1];
@@ -260,7 +276,7 @@ static void title(gfx_surface_t *s, const char *name, int x, int y, int space, u
     fit(x, y, text, RowB, col, space);
 }
 
-static void games(app_t *a, gfx_surface_t *s)
+static void games(app_t *a, gfx_surface_t *s, int64_t now)
 {
     clear(s, 0);
     L(12, 21, "NES", Title, WHITE);
@@ -288,14 +304,8 @@ static void games(app_t *a, gfx_surface_t *s)
             R(222, y + 19, info, Caption, focus ? MUTED : DIM);
         }
     }
-    if (a->folder)
-        C(120, 99, T(READING), Row, DIM);
-    else if (count == 1) {
-        C(120, 83, a->error ? a->error : T(EMPTY), SmallB, WHITE);
-        C(120, 101, T(PUT_GAMES), Caption, DIM);
-        box(s, 57, 108, 126, 23, 8, CARD);
-        C(120, 124, T(REFRESH), CaptionB, WHITE);
-    }
+    if (count == 1)
+        empty_places(s, a->seen, now < a->since + UNSAID, ACCENT, 0x734c4f);
 }
 
 static void menu(app_t *a, gfx_surface_t *s)
@@ -303,14 +313,15 @@ static void menu(app_t *a, gfx_surface_t *s)
     clear(s, 0);
     bool failed = a->screen == SAVE_FAILED;
     if (failed)
-        C(120, 32, a->error ? a->error : T(SAVE_FAILED), RowB, WHITE);
+        cart_unsaved(s, a->name, strcmp(a->name, NES_BUILTIN),
+                     a->error ? a->error : T(SAVE_FAILED));
     else {
         title(s, a->name, 12, 21, 148, WHITE);
         R(228, 20, T(PAUSED), CaptionB, ACCENT);
     }
     const char *options[] = {T(RESUME), T(SOUND), *a->machine.save ? T(SAVE_LEAVE) : T(LEAVE)};
     for (int i = 0; i < (failed ? 2 : 3); i++) {
-        int y = (failed ? 50 : 31) + i * 35;
+        int y = (failed ? 62 : 31) + i * 35;
         bool focus = i == a->option;
         card(s, y, focus);
         const char *word = failed ? i ? T(DISCARD) : T(RETRY) : options[i];
@@ -342,24 +353,34 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     app_t *a = app;
     machine_t *m = &a->machine;
+    bool file = strcmp(a->name, NES_BUILTIN);
     if (a->screen == LIST) {
-        if (a->folder)
-            scan(a);
-        else if (a->count == 1 && now >= a->next) {
+        if (!a->folder && a->count == 1 && now >= a->next) {
+            seen_t last = a->seen;
             browse(a);
             if (a->folder)
-                scan(a);
+                a->seen = last;
         }
-        games(a, s);
+        if (!a->since)
+            a->since = now;
+        if (a->folder)
+            scan(a);
+        games(a, s, now);
         a->next = now + RETRY_US;
         return a->folder ? now : a->count > 1 ? OS_NEVER : a->next;
     }
     if (a->screen == LOADING || a->screen == SAVING) {
         bool loading = a->screen == LOADING;
         if (!a->started) {
-            message(s, 0, WHITE, loading ? T(LOADING) : T(SAVING), NULL);
+            cart_waits(s, a->name, file, NULL);
             a->started = true;
+            a->told = false;
+            a->since = now;
             return now;
+        }
+        if (!a->told && now >= a->since + UNSAID) {
+            cart_waits(s, a->name, file, loading ? T(LOADING) : T(SAVING));
+            a->told = true;
         }
         if (loading && !m->rom) {
             a->error = nes_machine_open(m, a->name);
@@ -418,7 +439,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         return a->next;
     }
     if (a->screen == ERROR_SCREEN)
-        message(s, 0, WHITE, a->error, T(BACK));
+        cart_refused(s, a->name, file, a->error, NULL, ACCENT);
     else
         menu(a, s);
     return OS_NEVER;

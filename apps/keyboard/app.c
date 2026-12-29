@@ -1,11 +1,13 @@
 /* HID usage codes, with the physical US key layout. Every down report
  * has a matching release, also when the user changes mode or leaves. */
-#include "../common/ui.h"
+#include "../common/scene_side.h"
 enum { TYPE, MOUSE, SLIDES, SHORTCUTS };
-enum { CYAN = 0x1fc2cc, DARK = 0x002729, RING = 0x17aeb7 };
+enum { CYAN = 0x1fc2cc, DARK = 0x002729, RING = 0x17aeb7, BASE = 0x066e75 };
+/* A paired computer is back in a third of this. Before that nothing is asked of the user. */
+enum { COMES_BACK = 1200000 };
 typedef struct {
     int screen, transport, minutes, slot, dx, dy;
-    int64_t started, elapsed, last, until;
+    int64_t started, elapsed, last, until, since;
     bool running, gyro, wired_only;
     uint8_t bytes[8], buttons;
     unsigned modifiers;
@@ -88,7 +90,7 @@ static void open_app(void *app, int64_t now)
     keys_t *a = app;
     a->transport = OS_HID_BLE;
     a->minutes = 20;
-    a->last = now;
+    a->last = a->since = now;
     a->wired_only = !os_hid(a->transport);
     os_typing(true);
 }
@@ -183,6 +185,7 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (c == 'u' && (k->held & OS_CTRL)) {
         if (press) {
             release(a);
+            a->since = now;
             if (a->wired_only && a->transport == OS_HID_USB) {
                 os_hid(OS_HID_OFF);
                 a->transport = OS_HID_OFF;
@@ -263,9 +266,53 @@ static void symbol(gfx_surface_t *s, bool usb)
 }
 static void cap(gfx_surface_t *s, int x, int w, const char *t)
 {
-    box(s, x, 48, w, 52, 12, 0x066e75);
+    box(s, x, 48, w, 52, 12, BASE);
     box(s, x, 44, w, 52, 12, DARK);
     C(x + w / 2, 76, t, Medium, WHITE);
+}
+/* The sign of Bluetooth or USB, `k` times as large as in the corner. */
+static void large_sign(gfx_surface_t *s, bool usb, double x, double y, double k, unsigned c)
+{
+    double w = 1.8 * k;
+    if (!usb) {
+        line(s, x, y - 7.5 * k, x, y + 7.5 * k, w, c);
+        line(s, x, y - 7.5 * k, x + 4 * k, y - 3.5 * k, w, c);
+        line(s, x + 4 * k, y - 3.5 * k, x - 5 * k, y + 4.5 * k, w, c);
+        line(s, x, y + 7.5 * k, x + 4 * k, y + 3.5 * k, w, c);
+        line(s, x + 4 * k, y + 3.5 * k, x - 5 * k, y - 4.5 * k, w, c);
+        return;
+    }
+    /* The fork of USB, lying on its side. */
+    line(s, x - 9 * k, y, x + 7 * k, y, w, c);
+    circle(s, x - 9 * k, y, 2.5 * k, c);
+    tri(s, x + 7 * k, y - 2.8 * k, x + 7 * k, y + 2.8 * k, x + 11.5 * k, y, c);
+    line(s, x - 5 * k, y, x - 1.5 * k, y - 4.5 * k, w, c);
+    line(s, x - 1.5 * k, y - 4.5 * k, x + 2 * k, y - 4.5 * k, w, c);
+    circle(s, x + 3 * k, y - 4.5 * k, 1.9 * k, c);
+    line(s, x - 2 * k, y, x + 1.5 * k, y + 4.5 * k, w, c);
+    line(s, x + 1.5 * k, y + 4.5 * k, x + 4 * k, y + 4.5 * k, w, c);
+    box(s, x + 3.5 * k, y + 2.8 * k, 3.4 * k, 3.4 * k, 0.4 * k, c);
+}
+/* The computer that is not there yet. */
+static void unconnected(gfx_surface_t *s, bool usb, const char *what, const char *hint)
+{
+    clear(s, CYAN);
+    L(12, 25, T(KEYBOARD), Title, DARK);
+    box(s, 142, 40, 80, 58, 7, DARK);
+    box(s, 147, 45, 70, 46, 3, BASE);
+    large_sign(s, usb, 182, 68, usb ? 2 : 2.3, WHITE);
+    box(s, 132, 98, 100, 8, 4, DARK);
+    box(s, 170, 98, 24, 3, 1.5, BASE);
+    beside(s, 12, 60, 116, what, hint, DARK, DARK);
+}
+/* The first moment, when the computer may be about to answer. */
+static void waiting(gfx_surface_t *s, bool usb)
+{
+    clear(s, CYAN);
+    L(12, 25, T(KEYBOARD), Title, DARK);
+    symbol(s, usb);
+    cap(s, 45, 82, "");
+    cap(s, 139, 56, "");
 }
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
@@ -278,10 +325,21 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     if (!state.online || a->error) {
         memset(a->bytes, 0, sizeof a->bytes);
         a->buttons = 0;
-        const char *info = usb ? (state.failed ? T(USB_OFF) : T(USB))
-                               : a->wired_only ? T(WIRED) : T(PAIR);
-        message(s, CYAN, DARK, a->error ? a->error : info, a->wired_only ? T(TOGGLE) : T(SWITCH));
-        symbol(s, usb || a->wired_only);
+        /* That a key was not sent is no news while the screen says that nobody is there. */
+        const char *error = !state.online && a->error == T(SEND) ? NULL : a->error;
+        int64_t quiet = a->since + COMES_BACK;
+        bool tries = usb || !a->wired_only;
+        if (now < quiet && tries && !error && !state.online && !state.failed && !state.pairing) {
+            waiting(s, usb);
+            return now + 100000 < quiet ? now + 100000 : quiet;
+        }
+        const char *info = usb             ? (state.failed ? T(USB_OFF) : T(USB))
+                           : a->wired_only ? T(WIRED)
+                                           : T(PAIR);
+        unconnected(s, usb || a->wired_only, error ? error : info,
+                    a->wired_only ? T(TOGGLE)
+                    : usb         ? T(TO_BT)
+                                  : T(TO_USB));
         return now + 200000;
     }
     clear(s, CYAN);

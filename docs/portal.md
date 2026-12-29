@@ -225,7 +225,7 @@ The default shortcuts include the following.
 
 ### Store
 
-**Store** shows the public catalogue and what is installed. The computer needs the internet for it, the Cardputer does not: the browser downloads the package and sends it over the cable. Keep the window open meanwhile. With a card in, the app is saved in `/apps` and copied to flash. Without one it goes straight to flash. If you stop it or pull the cable, the version you had stays.
+**Store** shows the public catalogue and what is installed. The computer needs the internet for it, the Cardputer does not: the browser downloads the package and sends it over the cable. Keep the window open meanwhile. With a card in, the app is saved in `/apps` and copied to flash. Without one it goes straight to flash. If you stop it or pull the cable, the version you had stays. An app's page says who made it, or **Official** for the project's own. For an app that is only on the Cardputer it says neither.
 
 The Cardputer installs only what its [signed list](versioning.md#the-list-of-official-apps) names, whatever the browser sends.
 

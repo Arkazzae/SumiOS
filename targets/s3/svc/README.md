@@ -588,9 +588,11 @@ for the shell. Only a build with Wi-Fi has the tile.
   `.sig` and hands them to `s3_official_offer`, which keeps a newer one. With
   the same or an older one the Store goes on with the list in flash. With no
   list, or a check that failed, it says that the source cannot be reached.
-* **The index**, `sumios.json`, adds the name, the summary, the icon, the
-  interface and the file. A version is an offer only if a line of the list has
-  the same id, version, size and SHA-256. Otherwise that app is not shown and
+* **The index**, `sumios.json`, adds the name, the summary, the author, the
+  icon, the interface and the file. An author that is empty, too long or not
+  a text leaves no offer, as the shell calls an app without one official. A
+  version is an offer only if a line of the list has the same id, version,
+  size and SHA-256. Otherwise that app is not shown and
   the others are.
 * **The offer** of an app is its newest version for this API that uses at
   most the SDK slots available on this system. An app that has none is `TOO_NEW`, and nothing installs. An app that

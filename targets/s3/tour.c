@@ -215,8 +215,8 @@ bool exercise(desktop_t *d, unsigned step)
     case 13:
         return enter(d, "level");
     case 14:
-        /* Its first frame asked for the sensor. */
-        if (d->next_draw != d->now + 1000000 || d->motion != MOTION_LOADING)
+        /* Its first frame asked for the sensor, and waits for it without an error. */
+        if (d->next_draw != d->now + 33000 || d->motion != MOTION_LOADING)
             return false;
         d->now = d->next_draw;
         d->motion = MOTION_READING;

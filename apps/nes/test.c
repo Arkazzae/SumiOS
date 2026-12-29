@@ -387,6 +387,44 @@ static void leave(void)
     stage_wait(400);
 }
 
+/* Before the first game is on the card. A long folder gets no word for the first moment, and the
+ * places stay as they are while the app looks at the card again. */
+static void nothing(void)
+{
+    stage_card_in(false);
+    stage_language("ru");
+    stage_open(&app_nes);
+    CHECK(stage_picture("no-card-ru"));
+    stage_close();
+    stage_card_in(true);
+    stage_open(&app_nes);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
+    stage_language("en");
+    char path[40];
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/nes/note-%d.txt", i);
+        stage_file(path, "");
+    }
+    stage_open(&app_nes);
+    CHECK(stage_picture("starting"));
+    stage_wait(350);
+    CHECK(stage_picture("starting"));
+    stage_wait(100);
+    CHECK(stage_picture("reading"));
+    stage_wait(300);
+    CHECK(stage_picture("empty-en"));
+    for (int i = 0; i < 60; i++) {
+        stage_wait(50);
+        CHECK(stage_picture("empty-en"));
+    }
+    stage_close();
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/nes/note-%d.txt", i);
+        CHECK(os_remove(path));
+    }
+}
+
 static void library(void)
 {
     stage_language("pl");
@@ -583,6 +621,25 @@ static void cancelled_load(void)
     CHECK(!os_look("/nes/Cypel.sav", &entry));
 }
 
+static void starting(void)
+{
+    /* The cartridge comes at once. A load this short gets no words. */
+    stage_open(&app_nes);
+    press(OS_KEY_DOWN);
+    stage_key(OS_KEY_ENTER, 0, OS_PRESS);
+    CHECK(stage_picture("loading"));
+    stage_close();
+    stage_open(&app_nes);
+    press(OS_KEY_DOWN);
+    stage_card_in(false);
+    press(OS_KEY_ENTER);
+    stage_wait(40);
+    CHECK_EQ(stage_voice(), OS_VOICE_OFF);
+    CHECK(stage_picture("unread"));
+    stage_card_in(true);
+    stage_close();
+}
+
 static void boundaries(void)
 {
     /* A card cartridge named like the built-in one is a distinct selection. */
@@ -691,6 +748,7 @@ int main(void)
     cpu();
     banks();
     video_and_sound();
+    nothing();
     library();
     errors();
     silent();
@@ -708,6 +766,7 @@ int main(void)
     stage_open(&app_nes);
     CHECK(stage_picture("list"));
     stage_close();
+    starting();
     boundaries();
     paged();
     TEST_END();

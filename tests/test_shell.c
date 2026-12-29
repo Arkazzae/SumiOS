@@ -1841,6 +1841,7 @@ static void shake_store(void)
         link_name_t n = broken();
         memcpy(a->name, n.bytes, n.len < 31 ? n.len : 31);
         a->name[n.len < 31 ? n.len : 31] = 0;
+        memcpy(a->author, a->name, sizeof a->author);
         a->state = (uint8_t)rnd(LINK_APP_TOO_NEW + 1);
         a->card = rnd(2);
         a->card_error = a->card && !rnd(8);

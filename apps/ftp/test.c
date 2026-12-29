@@ -36,8 +36,62 @@ static void longest_path(void)
     CHECK(!strcmp(op, "get") && !strcmp(args, expected));
     stage_close();
 }
+/* Opens the app and lets it wait: no word before 0.4 s, then the reason. */
+static void waits(const os_app_t *app)
+{
+    stage_services(true);
+    stage_open(app);
+    CHECK(stage_picture("first"));
+    stage_wait(350);
+    CHECK(stage_picture("first"));
+    stage_wait(100);
+    CHECK(stage_picture("loading"));
+    press(OS_KEY_ESC); /* Stops waiting, and does not claim that there is nothing. */
+    CHECK(stage_is_open() && stage_picture("cancelled"));
+    stage_services(false);
+    stage_close();
+}
+static void opened(const os_app_t *app, const char *language, int answer, const char *picture)
+{
+    stage_language(language);
+    stage_reply(NULL, answer);
+    stage_open(app);
+    CHECK(stage_picture(picture));
+    stage_close();
+}
+/* The folder of a server, and the one on the card. */
+static void bare_folders(void)
+{
+    stage_language("ru");
+    stage_services(true);
+    stage_reply_text("Dom\tFTPS\nNAS\tFTPS");
+    stage_open(&app_ftp);
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("folder-first"));
+    stage_wait(450);
+    CHECK(stage_picture("folder-loading-ru"));
+    stage_reply(NULL, OS_FAILED_REQUEST);
+    stage_wait(150);
+    CHECK(stage_picture("folder-failed-ru"));
+    stage_reply_text("");
+    press('r');
+    stage_wait(150);
+    CHECK(stage_picture("folder-empty-ru"));
+    press(OS_KEY_TAB);
+    CHECK(stage_picture("card-empty-ru"));
+    stage_card_in(false);
+    press('r');
+    CHECK(stage_picture("no-card-ru"));
+    stage_close();
+    stage_card_in(true);
+    stage_services(false);
+}
 int main(void)
 {
+    waits(&app_ftp);
+    opened(&app_ftp, "pl", OS_UNCONFIGURED, "setup-pl");
+    opened(&app_ftp, "en", OS_OFFLINE, "offline");
+    bare_folders();
     stage_language("pl");
     stage_services(true);
     stage_reply_text("Dom\tFTPS");

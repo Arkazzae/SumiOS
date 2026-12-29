@@ -1,7 +1,7 @@
 /* 11,025 Hz, mono, signed PCM. Only a completely closed WAV is listed. */
-#include "../common/ui.h"
+#include "../common/scene.h"
 enum { LIST, RECORD, PLAY, CONFIRM };
-enum { RED = 0xc32014, BG = 0x270e0f, LIGHT = 0xffc7ba, MAX = 64, HEADER = 44 };
+enum { RED = 0xc32014, BG = 0x270e0f, LIGHT = 0xffc7ba, TAPE = 0xe2503c, MAX = 64, HEADER = 44 };
 typedef struct {
     int screen, total, row, number;
     unsigned ids[MAX], seconds[MAX], data, position;
@@ -26,6 +26,11 @@ static void header(uint8_t h[HEADER], unsigned bytes)
     integer(h + 28, 2 * OS_VOICE_RATE);
     integer(h + 40, bytes);
 }
+static const char *card_error(void)
+{
+    os_error_t e = os_error();
+    return e == OS_NO_CARD ? T(NO_CARD) : e == OS_FULL ? T(FULL) : T(ERROR);
+}
 static void listing(recorder_t *a)
 {
     a->screen = LIST;
@@ -35,7 +40,7 @@ static void listing(recorder_t *a)
     os_make_folder("/recordings");
     os_folder_t *folder = os_folder_open("/recordings");
     if (!folder) {
-        a->error = T(ERROR);
+        a->error = card_error();
         return;
     }
     os_entry_t e;
@@ -92,7 +97,7 @@ static void stop(recorder_t *a)
         if (!a->position)
             os_remove(a->partial);
         else if (!ok || !os_rename(a->partial, a->path))
-            a->error = T(ERROR);
+            a->error = card_error();
     }
     a->screen = LIST;
 }
@@ -121,7 +126,7 @@ static void start(recorder_t *a)
         os_entry_t existing;
         if (os_look(a->partial, &existing) || os_error() != OS_NOT_FOUND ||
             os_look(a->path, &existing) || os_error() != OS_NOT_FOUND) {
-            a->error = T(ERROR);
+            a->error = card_error();
             return;
         }
         if (!os_voice(OS_MICROPHONE)) {
@@ -131,13 +136,13 @@ static void start(recorder_t *a)
         a->file = os_open(a->partial, OS_WRITE);
         header(h, 0);
         if (!a->file || !os_write(a->file, h, sizeof h)) {
+            a->error = card_error();
             if (a->file) {
                 os_close(a->file);
                 a->file = NULL;
                 os_remove(a->partial);
             }
             os_voice(OS_VOICE_OFF);
-            a->error = T(ERROR);
             return;
         }
         a->screen = RECORD;
@@ -190,7 +195,7 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         if (c == OS_KEY_ENTER) {
             path(a, a->ids[a->row - 1]);
             if (!os_remove(a->path))
-                a->error = T(ERROR);
+                a->error = card_error();
             listing(a);
         } else if (c == OS_KEY_ESC)
             a->screen = LIST;
@@ -213,8 +218,9 @@ static void pump(recorder_t *a)
             n = os_record(a->block, 512);
             if (!n)
                 return;
-            if (a->position >= 0xfff00000u || !os_write(a->file, a->block, n * 2)) {
-                a->error = T(FULL);
+            bool most = a->position >= 0xfff00000u;
+            if (most || !os_write(a->file, a->block, n * 2)) {
+                a->error = most ? T(FULL) : card_error();
                 break;
             }
         } else {
@@ -223,7 +229,7 @@ static void pump(recorder_t *a)
                 break;
             n = left > 1024 ? 512 : left / 2;
             if (os_read(a->file, a->block, n * 2) != n * 2 || !os_replay(a->block, n)) {
-                a->error = T(ERROR);
+                a->error = card_error();
                 break;
             }
         }
@@ -241,6 +247,30 @@ static void pump(recorder_t *a)
         stop(a);
         listing(a);
     }
+}
+/* The tape of the recording screen with nothing on it. */
+static void flat_tape(gfx_surface_t *s, unsigned wave, int top)
+{
+    for (int i = 0; i < 34; i++)
+        box(s, 2 + i * 5, 99, 3, 3, 1, wave);
+    fill(s, 170, top, 2, 131 - top, LIGHT);
+}
+static void failed(gfx_surface_t *s, const char *error)
+{
+    const char *hint = error == T(NO_CARD)                     ? T(PUT_CARD)
+                       : error == T(BUSY)                      ? T(STOP)
+                       : error == T(CORRUPT)                   ? T(TO_LIST)
+                       : error == T(LIMIT) || error == T(FULL) ? T(DELETE_OLD)
+                                                               : T(RETRY);
+    clear(s, BG);
+    L(12, 17, T(TITLE), CaptionB, LIGHT);
+    L(12, 41, error, Medium, WHITE);
+    L(12, 60, hint, Small, LIGHT);
+    flat_tape(s, TAPE, 70);
+    if (error == T(NO_CARD))
+        sd_card(s, 184, 74, 53, TAPE, BG);
+    else
+        fill(s, 172, 100, 68, 1, TAPE);
 }
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
@@ -291,11 +321,14 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                 R(225, y + 17, b, Row, on ? BG : LIGHT);
             }
         }
-        if (!a->total)
-            C(120, 98, T(EMPTY), Small, LIGHT);
+        if (!a->total) {
+            L(12, 76, T(EMPTY), Small, LIGHT);
+            flat_tape(s, TAPE, 84);
+            fill(s, 172, 100, 68, 1, TAPE);
+        }
     }
     if (a->error)
-        message(s, BG, LIGHT, a->error, a->error == T(BUSY) ? T(STOP) : T(RETRY));
+        failed(s, a->error);
     return a->file && !a->paused ? now + 12000 : OS_NEVER;
 }
 const os_app_t app_recorder = {SUMIOS_API, sizeof(recorder_t), open_app, close_app, key, draw};

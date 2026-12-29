@@ -223,6 +223,7 @@ static void redraw(session_t *s, uint32_t now)
 }
 
 #ifdef S3_COLD_BOOT
+enum { SENSOR_AGAIN = 1000 }; /* Milliseconds until a sensor that failed is tried again. */
 static const bmi270_bus_t bus = {.read = s3_bus_read, .write = s3_bus_write};
 
 #ifdef S3_BOOT_APPS
@@ -315,12 +316,15 @@ static void motion(void *context, uint32_t now)
         bmi270_stop(&s->sensor, &bus);
         s->ready = false;
 #ifdef S3_BOOT_APPS
-        if (counting) {
+        if (counting)
             steps_sample(&walker, NULL, d->now);
-            /* A transient bus failure must not end a walk. */
-            s3_arm(&s->tasks[SENSOR], now, 5000, 0);
-        }
 #endif
+        /* A transient bus failure must not end a walk, nor leave the app
+         * that is looking without the sensor until it closes. */
+        if (view || counting)
+            s3_arm(&s->tasks[SENSOR], now, view ? SENSOR_AGAIN : 5000, 0);
+        if (view && d->motion == MOTION_FAILED)
+            return; /* Said once, and drawn. */
         send("@motion-offline\n");
         if (view) {
             d->motion = MOTION_FAILED;
@@ -373,6 +377,7 @@ static const os_tilt_t *tilt_now(void)
         if (wait == BMI270_ERROR) {
             bmi270_stop(&s->sensor, &bus);
             d->motion = MOTION_FAILED;
+            s3_arm(&s->tasks[SENSOR], s->clock.ms, SENSOR_AGAIN, 0);
             send("@motion-offline\n");
         } else if (wait == BMI270_READY) {
             s->ready = true;

@@ -29,7 +29,7 @@ typedef struct {
     tool_t tool;
     request_t request;
     int status;
-    int64_t due;
+    int64_t due, asked; /* The next request, and when the tool was started. */
     char host[HOST_MAX + 1], mac[18];
     bool invalid;
     connection_t wifi;

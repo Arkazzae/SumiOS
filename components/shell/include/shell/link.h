@@ -162,7 +162,7 @@ typedef struct {
 enum {
     LINK_APPS_MAX = 16,      /* One page of the store. */
     LINK_APP_ICON_MAX = 512, /* Bytes of a packed icon, as tools/apps/publish.py allows. */
-    LINK_APP_FILE_MAX = 95,
+    LINK_APP_FILE_MAX = 63, /* tools/apps/publish.py makes at most 41 bytes. */
     LINK_APP_SUMMARY_MAX = 127,
 };
 
@@ -177,6 +177,7 @@ typedef enum {
 typedef struct {
     char id[16];
     char name[32]; /* In the language of the device. */
+    char author[32]; /* Empty for the project's own apps. */
     char summary[LINK_APP_SUMMARY_MAX + 1];
     char version[16], have[16]; /* Offered, and installed or "". */
     uint8_t state;              /* link_app_state_t */

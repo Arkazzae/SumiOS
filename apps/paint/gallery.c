@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "paint.h"
+#include "scene.h"
 #include "text.h"
 
 enum {
@@ -570,8 +571,17 @@ static void draw_line(paint_t *p, gfx_surface_t *s, int64_t now)
         text(s, 12, 114, lost, OS_FONT_15_BOLD, GFX_LEFT, WHITE_RGB);
         return choices(s, 129, g->yes, TEXT_OPEN_INSTEAD);
     }
-    if (g->state != READY || !g->count)
+    if (g->state == SCANNING)
         return;
+    if (g->state != READY || !g->count) {
+        int says = TEXT_EMPTY, hint = TEXT_START;
+        if (g->state != READY) {
+            bool out = g->error == OS_NO_CARD;
+            says = out ? TEXT_NO_CARD : TEXT_UNREADABLE;
+            hint = out ? TEXT_PUT_CARD : TEXT_AGAIN;
+        }
+        return two_lines(s, say_text(says), strlen(say_text(says)), say_text(hint));
+    }
     const char *file = file_of(g, g->selected);
     size_t length = strlen(file) - 4;
     if (g->confirm) {
@@ -585,28 +595,6 @@ static void draw_line(paint_t *p, gfx_surface_t *s, int64_t now)
     int date_w = *date ? gfx_text_width(small.font, date, strlen(date), 0) + 8 : 0;
     int w = gfx_text_ellipsis(s, 12, 121, file, length, GFX_W - 24 - date_w, &name);
     gfx_text(s, 20 + w, 121, date, strlen(date), &small);
-}
-
-/* Text broken into lines at spaces, three at most. */
-static void paragraph(gfx_surface_t *s, int y, const char *says)
-{
-    gfx_style_t style = {os_font(OS_FONT_15), GFX_LEFT, 0, ink(WHITE_RGB)};
-    const char *end = says + strlen(says);
-    for (int line = 0; line < 3 && says < end; line++, y += 20) {
-        size_t n = gfx_text_fit(style.font, says, (size_t)(end - says), 0, GFX_W - 24);
-        if (says + n < end && line < 2) {
-            size_t space = n;
-            while (space > 0 && says[space] != ' ')
-                space--;
-            n = space ? space : n;
-        }
-        if (line == 2)
-            n = (size_t)(end - says);
-        gfx_text_ellipsis(s, 12, y, says, n, GFX_W - 24, &style);
-        says += n;
-        while (says < end && *says == ' ')
-            says++;
-    }
 }
 
 static void draw_all(paint_t *p, gfx_surface_t *s)
@@ -624,10 +612,9 @@ static void draw_all(paint_t *p, gfx_surface_t *s)
             if (g->selected + k < g->count)
                 draw_empty_picture(s, &slots[k]);
     } else if (g->state != SCANNING) {
-        int says = g->state == READY        ? TEXT_EMPTY
-                   : g->error == OS_NO_CARD ? TEXT_NO_CARD
-                                            : TEXT_UNREADABLE;
-        paragraph(s, 60, say_text(says));
+        gallery_scene(s, g->state == READY        ? GALLERY_BARE
+                         : g->error == OS_NO_CARD ? GALLERY_NO_CARD
+                                                  : GALLERY_UNREADABLE);
     }
 }
 

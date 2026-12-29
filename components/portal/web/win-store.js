@@ -1,7 +1,6 @@
-// The browser has the internet and Cardputer has not. This window reads the public catalogue, downloads
-// the package that the owner chose and sends it over the cable. Cardputer decides what it takes: the
-// version, size and SHA-256 of an offer come from its trusted package list. Without the catalogue
-// the window still lists its apps, removes them and adds one from a file on the card.
+// Downloads the package that the owner chose from the public catalogue and sends it over the cable.
+// Cardputer takes only a version, size and SHA-256 that its own list has. Without the catalogue
+// the window lists its apps, removes them and adds one from the card.
 import { get, q, request } from './api.js'
 import { devStore, download, packageURL, revision, signedList, storeRoot } from './store-package.js'
 import { deviceApps, deviceIcon, unpack } from './device-app.js'
@@ -24,7 +23,7 @@ const failure = {
 }
 const reason = s => t(s.state === 'failed' ? failure[s.why] ?? 'shopFailed' : 'shopChanged')
 
-// The published index currently has English summaries only. Unknown or revised copy stays verbatim.
+// The index has English summaries only. An unknown one stays as it is.
 
 export function offers(index, api, services = 65535) {
   if (index?.format !== 1 || !Array.isArray(index.apps)) throw Error('catalogue')
@@ -38,11 +37,13 @@ export function offers(index, api, services = 65535) {
     const v = versions.find(runs) ?? versions[0]
     const name = a.names?.[language()] || a.name
     if (!v || typeof name !== 'string' || !name) continue
+    const { author = '' } = a // Official without one.
+    if ('author' in a && (typeof author !== 'string' || !author || new Blob([author]).size > 31)) continue
     seen.add(a.id)
     const key = 'shopSummary_' + a.id
     const translated = EN[key] === a.summary ? t(key) : null
     const summary = String(a.summaries?.[language()] ?? translated ?? a.summary ?? '')
-    apps.push({ id: a.id, name, summary, incompatible: !runs(v), newerSystem: v !== versions[0] && versions[0].api >= api,
+    apps.push({ id: a.id, name, author, summary, incompatible: !runs(v), newerSystem: v !== versions[0] && versions[0].api >= api,
       version: v.version, api: v.api, size: v.size,
       file: v.file, sha256: v.sha256, path: unpack(v.icon), keys: fold([name, a.name, a.id, summary].join(' ')) })
   }
@@ -69,7 +70,7 @@ async function catalogue(sha) {
   return r.json()
 }
 
-// An app that only the device knows.
+// An app that only the device knows, without its author.
 function own(a) {
   const key = 'shopSummary_' + a.id, summary = EN[key] ? t(key) : ''
   return { ...a, summary, path: unpack([a.icon || '']), keys: fold([a.name, a.id, summary].join(' ')) }
@@ -164,7 +165,8 @@ export function makeStore(body, _, first) {
   }
   const unmark = () => list.querySelector('[aria-current=true]')?.setAttribute('aria-current', 'false')
   const heading = a => h('div', { class: 'shop-head' }, tile(a), h('div', {}, h('h2', { text: a.name }),
-    small(a.version ? t('shopVersion') + ' ' + a.version + ' · ' + a.id : a.id)))
+    small([a.author === '' ? t('shopOfficial') : a.author,
+      a.version && t('shopVersion') + ' ' + a.version, a.id].filter(Boolean).join(' · '))))
   const about = a => content.replaceChildren(heading(a), h('p', { text: a.summary || '' }),
     a.size ? h('dl', {}, pair(t('shopFile'), amount(a.size)),
       pair(t('shopCopy'), amount(Math.ceil(a.size / 65536) * 65536)), pair('SumiOS API', a.api)) : '', status)

@@ -12,8 +12,10 @@
   "mute": "Cisza",
   "tv": "Telewizor",
   "name": "Nazwa urządzenia",
-  "error": "Błąd nadajnika",
-  "full": "Błąd zapisu",
+  "error": "Nadajnik IR nie działa",
+  "retry": "Enter ponawia",
+  "full": "Nie zapisano",
+  "lost": "Zmiana zniknie po zamknięciu",
   "remove": "Usunąć pilota?",
   "confirm": "Enter potwierdza",
   "send": "Enter wysyła"

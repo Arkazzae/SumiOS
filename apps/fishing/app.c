@@ -11,7 +11,8 @@ enum {
     NOTE_TIME = 3000000,
     LATE = 25000, /* A key can come a frame after the picture it answers. */
     POLL = 1000000,
-    SHORTEST = 5, /* Metres. */
+    SENSOR_WAKES = 1000000, /* Longer than the motion sensor needs to start. */
+    SHORTEST = 5,           /* Metres. */
     LONGEST = 60,
     NO_PITCH = INT32_MIN,
 };
@@ -253,11 +254,11 @@ static void album(game_t *g, int64_t at)
 static void open(void *app, int64_t now)
 {
     game_t *g = app;
-    (void)now;
     if (os_load("record", &g->record, sizeof g->record) != sizeof g->record || !valid(&g->record))
         g->record = (record_t){.version = RECORD_VERSION};
     g->shown.screen = NO_SCREEN;
     g->sensor = true;
+    g->waking = now + SENSOR_WAKES;
     go(g, CAST);
 }
 
@@ -345,11 +346,15 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     game_t *g = app;
     os_tilt_t tilt;
-    g->sensor = os_tilt(&tilt);
-    if (g->sensor)
+    if (os_tilt(&tilt)) {
+        g->sensor = true;
+        g->waking = 0;
         motion_add(&g->motion, &tilt, now);
-    else
+    } else {
+        /* It takes a quarter of a second to start. Until then the hints stay those for a swing. */
+        g->sensor = now < g->waking;
         motion_forget(&g->motion);
+    }
     if (g->note != NO_NOTE && now >= g->note_until)
         g->note = NO_NOTE;
 
