@@ -41,7 +41,7 @@ PYTESTS := $(addprefix $(BUILD)/test_,app_rom app_names publish media xtensa_elf
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_pictures_compare
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
-TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_lock
+TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_guest $(BUILD)/test_s3_lock
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
@@ -144,7 +144,7 @@ test-s3-ota: $(BUILD)/loader_vectors.h
 	    targets/s3/boot/loader/sha256.c targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c
 	$(BUILD)/test_s3_ota $(BUILD)/ota/first.s3u $(BUILD)/ota/second.s3u
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DS3_AB_BOOT -include $(BUILD)/ota/key.h -o $(BUILD)/test_s3_boot_ab \
-	    targets/s3/tests/test_boot.c targets/s3/boot/loader/slots.c targets/s3/boot/loader/image.c \
+	    targets/s3/tests/test_boot.c targets/s3/guest/move.c targets/s3/boot/loader/slots.c targets/s3/boot/loader/image.c \
 	    targets/s3/boot/loader/sha256.c targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c
 	$(BUILD)/test_s3_boot_ab $(BUILD)/ota/first.s3u $(BUILD)/ota/second.s3u
 
@@ -1532,6 +1532,13 @@ $(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/cases.py $(S3_LO
 $(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.c image.h trial.h sha256.h) \
                          $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
+
+# Another firmware in flash: its file, its place, power cuts and the start.
+S3_GUEST := $(addprefix targets/s3/guest/,file.c image.c record.c install.c next.c)
+$(BUILD)/test_s3_guest: targets/s3/tests/test_guest.c $(S3_GUEST) targets/s3/svc/md5.c targets/s3/boot/loader/sha256.c \
+                        $(wildcard targets/s3/guest/*.h) targets/s3/update/ota.h targets/s3/boot/loader/trial.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
 # The whole second stage, start after start. test-s3-ota builds it with A/B slots.
 $(BUILD)/test_s3_boot: targets/s3/tests/test_boot.c $(addprefix $(S3_LOADER)/,image.c sha256.c boot.c image.h trial.h sha256.h) \
