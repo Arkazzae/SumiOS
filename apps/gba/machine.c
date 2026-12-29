@@ -231,23 +231,35 @@ static inline uint32_t mix(uint32_t a, uint32_t b, unsigned w)
 {
     return ((((a << 5) + (b - a) * w) >> 5) & 0x07e0f81fu);
 }
+/* One line in the width of the screen. Most dots of the line are the right one of a
+ * pair and then the left one of the next: they are expanded once. With a row to
+ * write, it comes from the line before, which makes room for this one. */
+static void stretch(machine_t *m, const uint16_t *line, uint16_t *out, unsigned w)
+{
+    const uint16_t *at = line;
+    const uint8_t *index = m->index, *weight = m->weight;
+    uint32_t right = expand(*at), *previous = m->previous, *end = previous + LCD_W;
+    while (previous < end) {
+        const uint16_t *pair = line + *index++;
+        uint32_t left = pair == at ? right : expand(*pair);
+        at = pair + 1;
+        right = expand(*at);
+        uint32_t bottom = mix(left, right, *weight++);
+        if (out) {
+            uint32_t c = mix(*previous, bottom, w);
+            *out++ = c | (c >> 16);
+        }
+        *previous++ = bottom;
+    }
+}
 static void scanline(void *user, unsigned y, const uint16_t *line)
 {
     machine_t *m = user;
-    if (y == m->next_y >> 5) {
-        for (int x = 0; x < LCD_W; x++) {
-            const uint16_t *pair = line + m->index[x];
-            m->previous[x] = mix(expand(pair[0]), expand(pair[1]), m->weight[x]);
-        }
-    } else if (y == (m->next_y >> 5) + 1 && m->row < 135) {
+    if (y == m->next_y >> 5)
+        stretch(m, line, NULL, 0);
+    else if (y == (m->next_y >> 5) + 1 && m->row < 135) {
         uint16_t *out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride);
-        for (int x = 0; x < LCD_W; x++) {
-            const uint16_t *pair = line + m->index[x];
-            unsigned bottom = mix(expand(pair[0]), expand(pair[1]), m->weight[x]);
-            uint32_t c = mix(m->previous[x], bottom, m->next_y & 31);
-            out[LCD_X + x] = c | (c >> 16);
-            m->previous[x] = bottom;
-        }
+        stretch(m, line, out + LCD_X, m->next_y & 31);
         m->row++;
         m->next_y = (m->row * 32 + 16) * 160 / 135 - 16;
     }
