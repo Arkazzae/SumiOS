@@ -28,7 +28,7 @@ static bool last_error(char id[LIVE_ID], char report[SHELL_REPORT])
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 4, false, false, false, false, "0.1.0", &link, &playing, NULL, NULL, last_error};
+static shell_config_t config = {app, 4, false, false, false, false, "0.1.0", &link, &playing, NULL, NULL, last_error, NULL};
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 
 static void press(shell_t *sh, uint16_t code)
