@@ -258,8 +258,8 @@ typedef struct {
     uint8_t typed_len;
     uint8_t found[SHELL_FOUND_MAX]; /* See SHELL_ROWS, or cities. */
     uint8_t found_count, found_selected;
-    bool suggestion; /* The one found is a guess at a typo. */
-    bool cities;     /* What search looks for. */
+    bool suggestion : 1; /* The one found is a guess at a typo. */
+    bool cities : 1;     /* What search looks for. */
 
     uint8_t battery, wifi;
     int64_t utc; /* Microseconds since 1970 in UTC when `now` was 0. */
