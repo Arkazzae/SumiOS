@@ -2,7 +2,7 @@
 
 [`sumios/vault.h`](../../sdk/include/sumios/vault.h).
 
-**Only for the official app `passwords`.** Any other app gets `false`, or -1 from `os_derived`. The simulator does the same.
+**Only for the official app `passwords`.** Any other app gets `false`, or -1 from `os_derived`. The simulator does the same. There is one exception: the official app `sushi` may call [`os_entropy`](#os_entropy), and nothing else here. An app from another source with that id may not.
 
 <!-- frame
 typedef struct { int count; uint8_t key[32], nonce[12], plain[64], sealed[64 + 16]; } state_t;
@@ -14,7 +14,11 @@ typedef struct { int count; uint8_t key[32], nonce[12], plain[64], sealed[64 + 1
 bool os_entropy(uint8_t *out, size_t bytes);
 ```
 
-Fills `out` with random bytes fit for keys, up to 64 a call.
+Fills `out` with random bytes fit for keys, 1 to 64 a call.
+
+**Returns** `false` when the random source did not answer as it should, and clears `out`. Do not take [`os_random`](system.md#os_random) instead then.
+
+In the simulator and in tests `sushi` gets numbers from a formula. They are not fit for keys.
 
 ## os_derive
 

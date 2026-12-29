@@ -1,4 +1,5 @@
-/* Services for the Passwords app. For any other id they return false, and os_derived returns -1.
+/* Services for the Passwords app. For any other id they return false, and os_derived returns -1. Only
+ * os_entropy answers the official Sushi too.
  * Keys and freshly generated values are always binary. AES-256-GCM appends a 16-byte tag to the
  * ciphertext. */
 #pragma once

@@ -3,7 +3,8 @@
  * Only some official apps may use them. For any other id the calls return false:
  *   os_voice, os_record, os_replay   recorder, tuner and spectrum (mic), gameboy, nes, p8, sms, pce and video (speaker)
  *   os_ir                            remote
- *   os_hid, os_hid_send, os_turn     keyboard
+ *   os_hid, os_hid_send              keyboard, and sushi for report 1 alone
+ *   os_turn                          keyboard
  * os_notes is for every app. */
 #pragma once
 #include <stdbool.h>
@@ -38,6 +39,8 @@ typedef struct {
 } os_hid_t;
 bool os_hid(int transport);
 void os_hid_state(os_hid_t *out);
+/* False when the report was not taken. With `keyboard` a full USB queue is then emptied and every key
+ * goes up. With `sushi` what waits stays, so the same report can be sent again. */
 bool os_hid_send(unsigned report, const uint8_t *bytes, size_t size);
 /* Raw gyro X,Y,Z at 16.4 units per degree per second. */
 bool os_turn(int16_t xyz[3]);
