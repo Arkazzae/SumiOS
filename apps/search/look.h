@@ -217,8 +217,11 @@ static void draw_results(gfx_surface_t *s, const char *asked, const char *source
             lines(s, 14, y + 32, summary, Caption, q, 216, 2, 15);
         } else {
             fit(14, y + 16, hit[i].title, SmallB, c, 218);
-            int w = fit(14, y + 31, hit[i].domain, CaptionB, on ? LIT : LIGHT, 92);
-            fit(14 + w + 7, y + 31, hit[i].about, Caption, q, 207 - w);
+            /* The domain says most about a result, so the description gets what is left,
+             * and nothing when that is only a word. */
+            int w = fit(14, y + 31, hit[i].domain, CaptionB, on ? LIT : LIGHT, 214);
+            if (w < 135)
+                fit(14 + w + 7, y + 31, hit[i].about, Caption, q, 207 - w);
         }
     }
     fill(s, 0, 0, 240, BAR, SEA);
