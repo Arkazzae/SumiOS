@@ -920,6 +920,32 @@
       ]
     },
     {
+      "id": "slide2048",
+      "name": "2048",
+      "names": {
+        "pl": "2048",
+        "ru": "2048"
+      },
+      "summary": "Slide and merge the tiles to reach 2048",
+      "author": "KikyTokamuro",
+      "group": "games",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "needs": 91,
+          "size": 24604,
+          "sha256": "c84bd7c6df188169b11394e9fee96a5600c5e114c2b1b92382d37dd07fbc40f8",
+          "file": "store/slide2048/1.0.0.app",
+          "icon": [
+            "QR9cgz9cP2QfZEE9ZINFZEV8PXxBH3yDP3w/hB+EQRmEgyGEIZwZnEEfnIM/nD+kH6RBVVyDdVx1ZFVkQXNkg3tke3xzfEFzhIN7hHucc5xBVZyDdZx1pFWkQU+Eg1eEV5xPnEFPZINXZFd8T3xBhWSDjWSNfIV8QYt8g6t8q4SLhEGpZIOxZLF8qXxBqYSDsYSxnKmcQcFcg+Fc4WTBZEHfZIPnZOd833xB34SD54TnnN+cQcGcg+Gc4aTB",
+            "pEG7hIPDhMOcu5xBu2SDw2TDfLt8QcF8g+F84YTBhAA="
+          ],
+          "sources": "20bd85754067d52c6d230df9efc4dc8bd1f7abac49676876af823f9794b08e3c"
+        }
+      ]
+    },
+    {
       "id": "snake",
       "name": "Snake",
       "names": {
