@@ -41,6 +41,8 @@ void picture_sink_end(sink_t *s, int channel);
 void picture_sink_down(sink_t *s, uint32_t y0, uint32_t y1);
 /* For rows out of order: the line goes to the output rows whose middle lies in source row y. */
 void picture_sink_exact(sink_t *s, uint32_t y);
+/* The first output row that can have its middle in source row y, or one before it. */
+int32_t picture_sink_first(const sink_t *s, uint32_t y);
 /* For pixels out of order: the source pixel in the middle of a column or a row of the window, and
  * one pixel of the window. */
 uint32_t picture_sink_column(const sink_t *s, int x);
@@ -50,11 +52,12 @@ void picture_sink_put(sink_t *s, int x, int y, const uint8_t rgb[3]);
 /* --- A picture --- */
 
 struct picture {
-    picture_source_t source;
+    _Alignas(8) picture_source_t source; /* What follows the structure is aligned as well. */
     uint32_t width, height; /* In the file. */
     uint8_t format, turn;
     bool lost;
     int32_t work;  /* Left in this step. */
+    int32_t reads; /* What the card may still take in this call, whatever the file says. */
     uint32_t room; /* Bytes behind this structure, */
     uint32_t used; /* and those taken. */
     void *state;   /* Of the format, in that room. */
@@ -95,6 +98,15 @@ static inline void pieces_seek(pieces_t *b, uint32_t at)
 {
     b->at = at;
     b->next = b->count = 0;
+}
+
+/* The same, but what the buffer has of it stays. */
+static inline void pieces_go(pieces_t *b, uint32_t at)
+{
+    if (at >= b->at || at < b->at - b->count)
+        pieces_seek(b, at);
+    else
+        b->next = (uint16_t)(at - (b->at - b->count));
 }
 
 static inline uint32_t big16(const uint8_t *p)

@@ -3,6 +3,11 @@
 /* Microseconds for a read from the card, and for each sector in it. */
 enum { CALL = 480, SECTOR = 300 };
 
+/* No call reads for longer, unless it was given more work than that. A file made to be slow is
+ * damaged then and does not hold up the system. Real ones open with less than a twentieth of it, see
+ * the README. */
+enum { READS = 1000000 };
+
 /* The tests put bytes that nobody may touch behind every piece of the memory. */
 #ifdef PICTURES_GUARD
 #include <sanitizer/asan_interface.h>
@@ -29,9 +34,11 @@ void *picture_take(picture_t *p, size_t size)
 
 bool picture_read_at(picture_t *p, uint32_t at, void *data, size_t size)
 {
-    if (p->lost || at > p->source.size || size > p->source.size - at)
+    if (p->lost || p->reads <= 0 || at > p->source.size || size > p->source.size - at)
         return false;
-    p->work -= (int32_t)(CALL + size * SECTOR / 512);
+    int32_t cost = (int32_t)(CALL + size * SECTOR / 512);
+    p->work -= cost;
+    p->reads -= cost;
     p->lost = p->source.read(p->source.user, at, data, size) != size;
     return !p->lost;
 }
@@ -88,6 +95,7 @@ picture_result_t picture_open(void *memory, size_t size, const picture_source_t 
     p->source = *source;
     p->room = (uint32_t)(size - sizeof *p);
     p->turn = 1;
+    p->reads = READS;
     if (!picture_read_at(p, 0, head, sizeof head))
         return p->lost ? PICTURE_LOST : PICTURE_DAMAGED;
     p->format = (uint8_t)format_of(head);
@@ -114,6 +122,7 @@ void picture_size(const picture_t *p, uint32_t *width, uint32_t *height)
 void picture_view(picture_t *p, const picture_view_t *view)
 {
     p->view = *view;
+    p->reads = READS;
     p->lost = false;
     picture_sink_start(&p->sink, view, p->width, p->height, p->turn);
     if (p->format == PICTURE_JPEG)
@@ -129,6 +138,7 @@ void picture_view(picture_t *p, const picture_view_t *view)
 picture_result_t picture_step(picture_t *p, uint16_t *pixels, int32_t work)
 {
     p->work = work;
+    p->reads = READS + (work > 0 ? work : 0);
     p->sink.pixels = pixels;
     picture_result_t r = p->format == PICTURE_JPEG  ? picture_jpeg_step(p)
                          : p->format == PICTURE_PNG ? picture_png_step(p)

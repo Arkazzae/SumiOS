@@ -182,16 +182,20 @@ uint32_t picture_sink_row(const sink_t *s, int y)
     return (uint32_t)((uint64_t)(2 * (uint32_t)(s->top + y) + 1) * s->h / (2 * s->to_h));
 }
 
+int32_t picture_sink_first(const sink_t *s, uint32_t y)
+{
+    int32_t row = (int32_t)((uint64_t)y * s->to_h / s->h) - s->top - 1;
+    return row < 0 ? 0 : row;
+}
+
 void picture_sink_exact(sink_t *s, uint32_t y)
 {
-    /* The first output row that can have its middle there, or one before it. */
-    int64_t row = (int64_t)((uint64_t)y * s->to_h / s->h) - s->top - 1;
-    for (row = row < 0 ? 0 : row; row < s->rows; row++) {
-        uint32_t middle = picture_sink_row(s, (int)row);
+    for (int32_t row = picture_sink_first(s, y); row < s->rows; row++) {
+        uint32_t middle = picture_sink_row(s, row);
         if (middle > y)
             break;
         if (middle == y)
-            emit(s, (int32_t)row, true);
+            emit(s, row, true);
     }
 }
 
