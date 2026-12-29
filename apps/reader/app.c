@@ -193,18 +193,21 @@ static bool cache_whole(app_t *a)
 }
 
 /* Opens the book in a->name: ready, to be converted, or one that cannot be read. */
-static void book_enter(app_t *a)
+static void book_enter(app_t *a, const char *given)
 {
-    char path[PATH_MAX_ + 8];
+    char local[PATH_MAX_ + 8];
     os_entry_t e;
-    a->book = hash(a->name, strlen(a->name), HASH_START);
+    snprintf(local, sizeof local, "/books/%s", a->name);
+    const char *path = given ? given : local;
+    /* Preserve existing places in /books. Elsewhere two books may share a name. */
+    const char *source = strcmp(path, local) ? path : a->name;
+    a->book = hash(source, strlen(source), HASH_START);
     a->screen = BOOK;
     a->redraw = true;
     /* Nothing of the book that was open before. */
     a->started = false;
     a->page = a->offset = 0;
     a->chapter = 0;
-    snprintf(path, sizeof path, "/books/%s", a->name);
     if (!os_look(path, &e)) {
         to_shelf(a, os_error() == OS_NO_CARD ? NO_CARD : BROKEN);
         return;
@@ -238,7 +241,7 @@ static void book_enter(app_t *a)
         memset(&a->info, 0, sizeof a->info);
         title_from_name(a->info.title, sizeof a->info.title, a->name);
     }
-    job_start(&a->work.job, a->name, a->book, JOB_FULL);
+    job_start(&a->work.job, source, a->book, JOB_FULL);
     a->converting = true;
 }
 
@@ -256,7 +259,7 @@ static void open_chosen(app_t *a)
     a->about = false;
     if (a->shelf_dirty)
         shelf_save(a);
-    book_enter(a);
+    book_enter(a, NULL);
 }
 
 static void conversion_ended(app_t *a)
@@ -281,13 +284,24 @@ static void open(void *app, int64_t now)
     (void)now;
     a->screen = SHELF;
     shelf_start(a);
+    char path[OS_PATH_MAX + 1];
+    if (os_opened(path, sizeof path)) {
+        const char *leaf = strrchr(path, '/');
+        bool txt;
+        if (leaf && strlen(leaf + 1) <= OS_NAME_MAX && is_book(leaf + 1, &txt)) {
+            a->handed = true;
+            strcpy(a->name, leaf + 1);
+            book_enter(a, path);
+            return;
+        }
+    }
     if (os_load("state", &st, sizeof st) == sizeof st && st.version == STATE_VERSION &&
         st.screen > SHELF && st.screen <= CONTENTS) {
         st.name[OS_NAME_MAX] = 0;
         bool txt;
         if (is_book(st.name, &txt) && !strchr(st.name, '/')) {
             strcpy(a->name, st.name);
-            book_enter(a);
+            book_enter(a, NULL);
             if (a->screen == BOOK && !a->converting && st.screen != BOOK)
                 a->screen = PAGE;
         }
@@ -310,6 +324,8 @@ static void close(void *app)
         os_close(a->names);
     if (a->screen == SHELF && a->scan == SCAN_DONE && a->shelf_dirty)
         shelf_save(a);
+    if (a->handed)
+        return; /* Keep what was open when Reader itself was last used. */
     st.version = STATE_VERSION;
     st.screen = a->screen == SHELF || a->converting ? SHELF : a->screen;
     strcpy(st.name, a->name);
@@ -371,6 +387,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (k->kind == OS_RELEASE)
         return c != OS_KEY_ESC || a->screen != SHELF;
     bool repeat = k->kind == OS_REPEAT;
+    if (a->handed && c == OS_KEY_ESC && a->screen != CONTENTS)
+        return false;
     switch (a->screen) {
     case SHELF:
         if (c == OS_KEY_LEFT || c == OS_KEY_RIGHT)

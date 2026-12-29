@@ -224,7 +224,7 @@ typedef struct {
     uint32_t code;
     uint8_t need;
     info_t info;
-    char name[OS_NAME_MAX + 1];
+    char name[OS_PATH_MAX + 1]; /* A shelf name or an absolute path from Files. */
     char opf_path[PATH_MAX_], toc_path[PATH_MAX_];
     uint8_t capture_len;
     char capture_text[ENTRY_TITLE];

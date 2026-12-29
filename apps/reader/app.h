@@ -30,6 +30,7 @@ typedef struct {
 
     /* The book that is open. */
     char name[OS_NAME_MAX + 1];
+    bool handed; /* Esc returns to the app that opened this book. */
     uint32_t book;
     info_t info;
     uint32_t page, offset;

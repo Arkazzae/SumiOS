@@ -74,7 +74,7 @@ enum { BROWSE, MENU, FIELD, ASK, INFO, VIEW, CARD, DELETING, SHOW, LOAD, EDIT, U
 enum { NO_NOTE, NOTE_SAVED, NOTE_LONG };
 enum { MONO, PROSE, PROSE_BOLD, EDIT_FONTS };
 enum { FOLDER, TEXT, PDF, SOUND, PICTURE, OTHER };
-enum { RENAME, MOVE, DELETE, NEW_FOLDER, PUT_HERE, STOP_MOVING, REPLACE };
+enum { RENAME, MOVE, DELETE, NEW_FOLDER, PUT_HERE, STOP_MOVING, REPLACE, OPEN_WITH };
 enum { MUSIC, PHOTOS, RECORDINGS, REST };
 
 static const uint32_t ground = 0xF7F7F7, ink_text = 0x111114, dim = 0x6B6B73, blue = 0x0B5FE0,
@@ -226,7 +226,9 @@ typedef struct {
     uint8_t typed_length;
     int64_t typed_at;
 
-    uint8_t menu[4], menu_size, menu_selected, action;
+    uint8_t menu[5], menu_size, menu_selected, action;
+    os_opener_t opener; /* Chosen once when opening a menu or a file. */
+    bool offer_store;
     bool yes; /* The second answer is chosen in the question. */
     uint16_t field_cursor;
     const char *field_problem;
@@ -336,7 +338,7 @@ static int kind_of(const char *name, bool folder)
     const char *e = extension(name);
     if (folder)
         return FOLDER;
-    if (one_of(e, "txt md m3u m3u8 csv json log ini cfg conf xml html htm yml yaml toml c h py "
+    if (one_of(e, "txt tsv md m3u m3u8 csv json log ini cfg conf xml html htm yml yaml toml c h py "
                   "js sh"))
         return TEXT;
     if (one_of(e, "pdf"))
@@ -821,6 +823,13 @@ static const entry_t *selected(const files_t *f)
     return f->listed && f->count ? entry(f, f->selected) : NULL;
 }
 
+/* Text and pictures have a built-in viewer. For everything else Enter already
+ * offers the first app, so the menu offers the second one. */
+static bool viewer(const entry_t *e)
+{
+    return e->kind == TEXT || e->kind == PICTURE;
+}
+
 static void open_menu(files_t *f)
 {
     static const uint8_t usual[] = {RENAME, MOVE, DELETE, NEW_FOLDER};
@@ -830,9 +839,13 @@ static void open_menu(files_t *f)
     f->menu_size = 0;
     if (f->carrying)
         memcpy(f->menu, moving, f->menu_size = sizeof moving);
-    else if (selected(f))
-        memcpy(f->menu, usual, f->menu_size = sizeof usual);
-    else
+    else if (selected(f)) {
+        const entry_t *e = selected(f);
+        if (e->kind != FOLDER && os_opener(extension(e->name), viewer(e) ? 0 : 1, &f->opener))
+            f->menu[f->menu_size++] = OPEN_WITH;
+        memcpy(f->menu + f->menu_size, usual, sizeof usual);
+        f->menu_size += sizeof usual;
+    } else
         f->menu[f->menu_size++] = NEW_FOLDER;
     f->menu_selected = 0;
     f->screen = MENU;
@@ -887,11 +900,31 @@ static void put_down(files_t *f, int64_t now)
     relist(f, name);
 }
 
+static void hand_over(files_t *f, const char *name, int64_t now)
+{
+    char path[OS_PATH_MAX + 1];
+    back(f);
+    if (!join(path, f->path, name))
+        return notice(f, say(TEXT_PATH_LONG), now);
+    if (f->opener.state != OS_OPENER_READY && !f->offer_store) {
+        snprintf(f->select, sizeof f->select, "%s", name);
+        f->info_shown = false;
+        f->offer_store = true;
+        f->screen = INFO;
+        return;
+    }
+    f->offer_store = false;
+    if (!os_open_with(path, f->opener.id))
+        notice(f, say(TEXT_FAILED), now);
+}
+
 static void choose(files_t *f, int action, int64_t now)
 {
     const entry_t *e = selected(f);
     back(f);
-    if (action == RENAME && e)
+    if (action == OPEN_WITH && e)
+        hand_over(f, e->name, now);
+    else if (action == RENAME && e)
         start_field(f, RENAME, e->name);
     else if (action == NEW_FOLDER)
         start_field(f, NEW_FOLDER, "");
@@ -2098,9 +2131,12 @@ static bool browse_key(files_t *f, int code, const char *typed, size_t size, int
         f->selected++;
     else if ((code == OS_KEY_ENTER || code == OS_KEY_RIGHT) && e && e->kind == FOLDER)
         go_into(f, e->name, now);
-    else if ((code == OS_KEY_ENTER || code == OS_KEY_RIGHT) && e)
-        open_file(f, e, 0, now);
-    else if (code == OS_KEY_TAB)
+    else if ((code == OS_KEY_ENTER || code == OS_KEY_RIGHT) && e) {
+        if (!viewer(e) && os_opener(extension(e->name), 0, &f->opener))
+            hand_over(f, e->name, now);
+        else
+            open_file(f, e, 0, now);
+    } else if (code == OS_KEY_TAB)
         open_menu(f);
     else if (code == OS_KEY_BACKSPACE && e && !f->carrying)
         choose(f, DELETE, now);
@@ -2180,6 +2216,12 @@ static bool take_key(files_t *f, const os_key_t *key, int64_t now)
     case INFO:
         if (code != OS_KEY_ESC && code != OS_KEY_LEFT && code != OS_KEY_ENTER)
             return true;
+        if (f->offer_store && code == OS_KEY_ENTER) {
+            if (key->kind == OS_PRESS)
+                hand_over(f, f->select, now);
+            return true;
+        }
+        f->offer_store = false;
         if (f->info_shown)
             open_picture(f, now);
         else
@@ -2299,12 +2341,20 @@ static void items(unsigned n, char *out, size_t room)
         text_items(os_language(), out, room, n);
 }
 
+static int menu_row(const files_t *f, int row)
+{
+    return f->menu_selected < ROWS ? row : row + f->menu_selected - ROWS + 1;
+}
+
 static uint32_t row_sign(const files_t *f, int row)
 {
     int i = f->first + row;
-    bool on = f->screen == MENU ? row == f->menu_selected : i == f->selected;
-    if (f->screen == MENU)
-        return row < f->menu_size ? 0x80000000u | (uint32_t)f->menu[row] << 8 | on : 0;
+    if (f->screen == MENU) {
+        int at = menu_row(f, row);
+        return at < f->menu_size ? 0x80000000u | (uint32_t)f->menu[at] << 8 |
+                                      (uint32_t)(at == f->menu_selected) : 0;
+    }
+    bool on = i == f->selected;
     if (row >= visible_rows(f) || i >= f->count)
         return 0;
     return ((uint32_t)i + 1) | (uint32_t)on << 12 | (uint32_t)entry(f, i)->items << 13;
@@ -2318,7 +2368,7 @@ static void draw_row(const files_t *f, gfx_surface_t *s, int row)
     if (row >= visible_rows(f) && strip_shown(f))
         return;
     int bottom = row + 1 == visible_rows(f) ? (strip_shown(f) ? 114 : GFX_ROWS) : y + 25;
-    bool on = f->screen == MENU ? row == f->menu_selected : i == f->selected;
+    bool on = f->screen == MENU ? menu_row(f, row) == f->menu_selected : i == f->selected;
     gfx_style_t name = {os_font(OS_FONT_15), GFX_LEFT, 0, ink(on ? white : ink_text)};
     char size[24] = "";
     gfx_surface_clip(s, &(gfx_rect_t){0, (int16_t)y, GFX_W, (int16_t)(bottom - y)});
@@ -2328,8 +2378,12 @@ static void draw_row(const files_t *f, gfx_surface_t *s, int row)
             gfx_round(s, &(gfx_round_t){GFX_FX(4), GFX_FX(y), GFX_FX(232), GFX_FX(24), GFX_FX(9)},
                       ink(blue));
         if (f->screen == MENU) {
-            const char *label = say(labels[f->menu[row]]);
-            gfx_text(s, 12, y + 17, label, strlen(label), &name);
+            int action = f->menu[menu_row(f, row)];
+            char label[96];
+            if (action == OPEN_WITH)
+                text_open_with(os_language(), label, sizeof label, f->opener.name);
+            const char *title = action == OPEN_WITH ? label : say(labels[action]);
+            gfx_text_ellipsis(s, 12, y + 17, title, strlen(title), GFX_W - 24, &name);
         } else {
             const entry_t *e = entry(f, i);
             if (e->kind == FOLDER)
@@ -2460,6 +2514,15 @@ static void draw_info(const files_t *f, gfx_surface_t *s)
     char line[64], size[24];
     int y = 28;
     gfx_clear(s, ink(ground).value);
+    if (f->offer_store) {
+        middle(s, 12, y, f->select, GFX_W - 24, &style);
+        text_open_with(os_language(), line, sizeof line, f->opener.name);
+        gfx_text_ellipsis(s, 12, 59, line, strlen(line), GFX_W - 24, &style);
+        text_t hint = f->opener.state == OS_OPENER_OLD ? TEXT_UPDATE_APP : TEXT_GET_APP;
+        text(s, 12, 94, say(hint), OS_FONT_14, GFX_LEFT, blue);
+        text(s, 12, 119, say(TEXT_BACK), OS_FONT_14, GFX_LEFT, dim);
+        return;
+    }
     for (const char *p = f->select, *end = p + strlen(p); p < end; y += 22) {
         size_t n = gfx_text_fit(font, p, (size_t)(end - p), 0, GFX_W - 24);
         if (y == 28 + 2 * 22) {
