@@ -1,0 +1,15 @@
+{
+  "language": "Español",
+  "play_fail": "Error al reproducir",
+  "loading": "Cargando…",
+  "empty": "Aún no hay música",
+  "put": "Copia MP3 en la carpeta music",
+  "no_card": "Sin tarjeta",
+  "put_card": "Inserta una microSD",
+  "tracks": "Sin canciones",
+  "root": "En la tarjeta",
+  "again": "R para actualizar",
+  "lyrics": "Sin archivo de letra",
+  "limit": "Hay más canciones",
+  "card": "Revisa la tarjeta"
+}

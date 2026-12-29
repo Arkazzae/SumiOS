@@ -1,0 +1,21 @@
+{
+  "language": "Español",
+  "read": "Leer",
+  "read_on": "Seguir",
+  "contents": "Índice",
+  "chapters_one": "{{count}} capítulo",
+  "chapters_other": "{{count}} capítulos",
+  "chapter_of": "Capítulo {{at, number}} de {{all, number}}",
+  "preparing": "Preparando el libro",
+  "no_books": "Aún no hay libros",
+  "put_books": "Copia EPUB o TXT en la carpeta books",
+  "no_card": "Sin tarjeta",
+  "put_card": "Inserta una microSD",
+  "card_full": "La tarjeta está llena",
+  "free_space": "Elimina algo de ella",
+  "broken": "No se puede leer el archivo",
+  "locked": "Protegido por la librería",
+  "no_contents": "Sin índice",
+  "contents_back": "Esc para volver al libro",
+  "incomplete": "No se pudieron leer algunas partes de este libro."
+}

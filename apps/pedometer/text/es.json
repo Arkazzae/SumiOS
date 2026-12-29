@@ -1,0 +1,14 @@
+{
+  "language": "Español",
+  "steps": "Pasos",
+  "pause": "En pausa",
+  "sensor": "Sensor de movimiento no disponible",
+  "reset": "Enter pone a cero, Esc cancela",
+  "hint": "Espacio pausa    R a cero",
+  "resume": "Espacio para seguir",
+  "remaining": "Faltan",
+  "reached": "¡Meta alcanzada!",
+  "save": "No se pudo guardar",
+  "on": "B En fondo: sí",
+  "off": "B En fondo: no"
+}

@@ -1,0 +1,13 @@
+{
+  "language": "Español",
+  "tuned": "Afinada",
+  "low": "Tensa",
+  "high": "Afloja",
+  "listen": "Toca una cuerda",
+  "error": "Micrófono ocupado",
+  "retry": "Enter para reintentar",
+  "cents": "%d cents",
+  "chromatic": "Cromático",
+  "b": "B",
+  "hz": "Hz"
+}
