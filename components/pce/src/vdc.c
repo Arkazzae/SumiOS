@@ -12,12 +12,17 @@ static void prefetch(pce_t *p)
 }
 static void palette(pce_t *p, unsigned n)
 {
+    if (n && n < 256 && !(n & 15))
+        return;
     unsigned v = p->raw[n], r = (v >> 3) & 7, g = v >> 6, b = v & 7;
     if (p->vce & 128) {
         unsigned l = (299 * r + 587 * g + 114 * b) * 31 / 7000;
         p->rgb[n] = (l << 11) | (l << 6) | l;
     } else
         p->rgb[n] = (((31 * r + 3) / 7) << 11) | (g * 9 << 5) | ((31 * b + 3) / 7);
+    if (!n)
+        for (unsigned i = 16; i < 256; i += 16)
+            p->rgb[i] = p->rgb[0];
 }
 uint8_t pce_video_read(pce_t *p, unsigned a)
 {
@@ -80,6 +85,19 @@ void pce_finish_dma(pce_t *p)
     p->dma = 0;
     start_dma(p);
 }
+static const uint8_t heights[] = {16, 32, 64, 64};
+static void sort_sprites(pce_t *p)
+{
+    memset(p->bands, 0, sizeof p->bands);
+    for (unsigned i = 0; i < 64; i++) {
+        const uint16_t *s = p->sat + i * 4;
+        int top = (s[0] & 1023) - 64, last = top + heights[(s[3] >> 12) & 3] - 1;
+        if (last < 0)
+            continue;
+        for (int band = top < 0 ? 0 : top >> 4; band < 17 && band <= last >> 4; band++)
+            p->bands[band][i >> 5] |= 0x80000000u >> (i & 31);
+    }
+}
 void pce_blank(pce_t *p, unsigned div)
 {
     p->blank = true;
@@ -88,6 +106,7 @@ void pce_blank(pce_t *p, unsigned div)
     if (!p->dma && (p->sat_pending || (p->reg[15] & 16))) {
         for (unsigned i = 0; i < 256; i++)
             p->sat[i] = p->vram[(p->reg[19] + i) & 32767];
+        sort_sprites(p);
         p->sat_pending = false;
         p->sat_dma = true;
         p->dma = 1040 * div;
@@ -158,83 +177,174 @@ void pce_video_write(pce_t *p, unsigned a, uint8_t v)
         break;
     }
 }
+/* The bits of a byte in the low bits of eight colour numbers, the leftmost dot in the top one. */
+#define DOTS(v)                                                                                    \
+    (((v) & 128u) << 21 | ((v) & 64) << 18 | ((v) & 32) << 15 | ((v) & 16) << 12 |                 \
+     ((v) & 8) << 9 | ((v) & 4) << 6 | ((v) & 2) << 3 | ((v) & 1))
+#define DOTS4(v)  DOTS(v), DOTS((v) + 1), DOTS((v) + 2), DOTS((v) + 3)
+#define DOTS16(v) DOTS4(v), DOTS4((v) + 4), DOTS4((v) + 8), DOTS4((v) + 12)
+#define DOTS64(v) DOTS16(v), DOTS16((v) + 16), DOTS16((v) + 32), DOTS16((v) + 48)
+static const uint32_t dots[256] = {DOTS64(0), DOTS64(64), DOTS64(128), DOTS64(192)};
+static void eight(uint16_t *out, const uint16_t *rgb, uint32_t row)
+{
+    out[0] = rgb[row >> 28];
+    out[1] = rgb[(row >> 24) & 15];
+    out[2] = rgb[(row >> 20) & 15];
+    out[3] = rgb[(row >> 16) & 15];
+    out[4] = rgb[(row >> 12) & 15];
+    out[5] = rgb[(row >> 8) & 15];
+    out[6] = rgb[(row >> 4) & 15];
+    out[7] = rgb[row & 15];
+}
 static void background(pce_t *p, unsigned w)
 {
     static const uint8_t shifts[] = {5, 6, 7, 7};
     unsigned shift = shifts[(p->reg[9] >> 4) & 3], y = p->scroll & (p->reg[9] & 64 ? 511 : 255);
-    unsigned col = p->reg[7] >> 3, skip = p->reg[7] & 7;
-    for (unsigned x = 0; x < w; col++, skip = 0) {
-        unsigned entry = p->vram[((y >> 3) << shift) | (col & ((1u << shift) - 1))];
-        unsigned tile = ((entry & 2047) << 4) + (y & 7);
-        unsigned a = p->vram[tile], b = p->vram[tile + 8];
-        for (unsigned j = skip; j < 8 && x < w; j++) {
-            unsigned lo = a >> (7 - j), hi = b >> (7 - j);
-            unsigned n = (lo & 1) | ((lo >> 7) & 2) | ((hi & 1) << 2) | ((hi >> 5) & 8);
-            p->pixels[x++] = n ? n | ((entry >> 8) & 240) : 0;
+    unsigned col = p->reg[7] >> 3, wrap = (1u << shift) - 1;
+    const uint16_t *map = p->vram + ((y >> 3) << shift), *tiles = p->vram + (y & 7);
+    uint16_t *out = p->pixels, *end = out + (p->reg[7] & 7) + w;
+    uint8_t *solid = p->solid + 2;
+    uint32_t empty = p->rgb[0] | (uint32_t)p->rgb[0] << 16;
+    for (; out < end; out += 8) {
+        unsigned entry = map[col++ & wrap];
+        const uint16_t *tile = tiles + ((entry & 2047) << 4);
+        unsigned a = tile[0], b = tile[8], any = a | b;
+        *solid++ = any | any >> 8;
+        if (any)
+            eight(out, p->rgb + ((entry >> 8) & 240),
+                  dots[a & 255] | dots[a >> 8] << 1 | dots[b & 255] << 2 | dots[b >> 8] << 3);
+        else {
+            uint32_t *pair = (uint32_t *)(void *)out;
+            pair[0] = pair[1] = pair[2] = pair[3] = empty;
         }
     }
+    solid[0] = solid[1] = 0;
 }
-static void sprites(pce_t *p, unsigned y, unsigned w)
+static uint32_t turn(uint32_t row)
 {
-    static const uint8_t heights[] = {16, 32, 64, 64};
-    unsigned cells = 0;
-    for (unsigned i = 0; i < 256; i += 4) {
-        const uint16_t *s = p->sat + i;
-        unsigned attr = s[3], h = heights[(attr >> 12) & 3], wide = (attr >> 8) & 1;
-        unsigned row = y + 64 - (s[0] & 1023);
-        if (row >= h)
-            continue;
-        if (attr & 32768)
-            row = h - 1 - row;
-        unsigned pattern = ((s[2] >> 1) & 1023) & ~((h / 16 - 1) * 2 + wide);
-        for (unsigned cell = 0; cell <= wide; cell++) {
-            if (cells++ == 16) {
-                if (p->reg[5] & 2)
-                    p->status |= 2;
-                return;
-            }
-            unsigned part = pattern + (cell ^ (attr & 2048 ? wide : 0)) + 2 * (row >> 4);
-            unsigned at = (part * 64 + (row & 15)) & 32767;
-            bool narrow = (p->reg[9] & 12) == 4;
-            if (narrow && (s[2] & 1))
-                at += 32;
-            unsigned a = p->vram[at], b = p->vram[at + 16], c = narrow ? 0 : p->vram[at + 32],
-                     d = narrow ? 0 : p->vram[at + 48];
-            for (unsigned j = 0; j < 16; j++) {
-                unsigned x = (s[1] & 1023) - 32 + cell * 16 + j;
-                if (x >= w)
-                    continue;
-                unsigned bit = attr & 2048 ? j : 15 - j;
-                unsigned n = ((a >> bit) & 1) | (((b >> bit) & 1) << 1) | (((c >> bit) & 1) << 2) |
-                             (((d >> bit) & 1) << 3);
-                if (!n)
-                    continue;
-                unsigned old = p->pixels[x];
-                if (old & 1024) {
-                    if ((old & 2048) && (p->reg[5] & 1))
-                        p->status |= 1;
-                    continue;
+    row = row >> 16 | row << 16;
+    row = ((row >> 8) & 0xff00ff) | (row & 0xff00ff) << 8;
+    return ((row >> 4) & 0x0f0f0f0f) | (row & 0x0f0f0f0f) << 4;
+}
+/* Sprites from the first one to the last, so a dot belongs to the first that has it, even if the
+ * background hides it. Without a line only the flags for too many and for a hit are found. */
+static void sprites(pce_t *p, unsigned y, unsigned w, uint16_t *line)
+{
+    unsigned cells = 0, skip = p->reg[7] & 7;
+    bool narrow = (p->reg[9] & 12) == 4, hits = p->reg[5] & 1;
+    /* The dots of sprite 0, the leftmost in bit 31, and where they are. */
+    uint32_t zero = 0;
+    int zero_x = 0;
+    if (line)
+        memset(p->taken, 0, (w / 32 + 2) * 4);
+    for (unsigned half = 0; half < 2; half++)
+        for (uint32_t left = p->bands[y >> 4][half]; left;) {
+            unsigned n = __builtin_clz(left), i = half * 32 + n;
+            left &= ~(0x80000000u >> n);
+            const uint16_t *s = p->sat + i * 4;
+            unsigned attr = s[3], h = heights[(attr >> 12) & 3], wide = (attr >> 8) & 1;
+            unsigned row = y + 64 - (s[0] & 1023);
+            if (row >= h)
+                continue;
+            if (attr & 32768)
+                row = h - 1 - row;
+            unsigned pattern = ((s[2] >> 1) & 1023) & ~((h / 16 - 1) * 2 + wide);
+            for (unsigned cell = 0; cell <= wide; cell++) {
+                if (cells++ == 16) {
+                    if (p->reg[5] & 2)
+                        p->status |= 2;
+                    return;
                 }
-                unsigned col = (attr & 128) || !old ? 256 + ((attr & 15) << 4) + n : old;
-                p->pixels[x] = col | 1024 | (i ? 0 : 2048);
+                if (!line && !(hits && (!i || zero)))
+                    continue;
+                /* Counted from dot -32. */
+                unsigned x = (s[1] & 1023) + cell * 16;
+                if (x <= 16 || x >= w + 32)
+                    continue;
+                unsigned part = pattern + (cell ^ (attr & 2048 ? wide : 0)) + 2 * (row >> 4);
+                const uint16_t *data = p->vram + ((part * 64 + (row & 15)) & 32767);
+                if (narrow && (s[2] & 1))
+                    data += 32;
+                unsigned a = data[0], b = data[16], c = narrow ? 0 : data[32], d = narrow ? 0 : data[48];
+                unsigned mine = a | b | c | d;
+                if (attr & 2048) {
+                    mine = ((mine >> 1) & 0x5555) | (mine & 0x5555) << 1;
+                    mine = ((mine >> 2) & 0x3333) | (mine & 0x3333) << 2;
+                    mine = ((mine >> 4) & 0x0f0f) | (mine & 0x0f0f) << 4;
+                    mine = mine >> 8 | (mine & 255) << 8;
+                }
+                if (x < 32)
+                    mine &= 0xffffu >> (32 - x);
+                if (x > w + 16)
+                    mine &= 0xffff0000u >> (w + 32 - x);
+                if (!mine)
+                    continue;
+                if (hits) {
+                    int by = (int)x - zero_x;
+                    if (!i) {
+                        zero |= cell ? mine : mine << 16;
+                        zero_x = (int)x - cell * 16;
+                    } else if (by > -16 && by < 32 &&
+                               mine & (by < 0 ? zero >> 16 >> -by : zero << by >> 16))
+                        p->status |= 1;
+                }
+                if (!line)
+                    continue;
+                uint32_t *taken = p->taken + (x >> 5);
+                unsigned at = x & 31, spill = at > 16 ? 48 - at : 0;
+                unsigned before = taken[0] << at >> 16;
+                if (spill)
+                    before |= taken[1] >> spill;
+                mine &= ~before;
+                taken[0] |= mine << 16 >> at;
+                if (spill)
+                    taken[1] |= mine << spill;
+                if (!(attr & 128)) {
+                    unsigned from = x - 16 + skip; /* The two bytes in front are dots -16 to -1. */
+                    const uint8_t *solid = p->solid + (from >> 3);
+                    mine &= ~((solid[0] << 16 | solid[1] << 8 | solid[2]) >> (8 - (from & 7)));
+                }
+                mine &= 0xffff;
+                if (!mine)
+                    continue;
+                uint32_t rows[2] = {dots[a >> 8] | dots[b >> 8] << 1 | dots[c >> 8] << 2 | dots[d >> 8] << 3,
+                                    dots[a & 255] | dots[b & 255] << 1 | dots[c & 255] << 2 | dots[d & 255] << 3};
+                if (attr & 2048) {
+                    uint32_t right = turn(rows[0]);
+                    rows[0] = turn(rows[1]);
+                    rows[1] = right;
+                }
+                const uint16_t *rgb = p->rgb + 256 + ((attr & 15) << 4);
+                uint16_t *out = line + x - 32;
+                for (unsigned side = 0; side < 2; side++, out += 8) {
+                    uint32_t now = side ? mine << 24 : mine >> 8 << 24;
+                    if (now == 0xff000000)
+                        eight(out, rgb, rows[side]);
+                    else
+                        while (now) {
+                            unsigned j = __builtin_clz(now);
+                            now &= ~(0x80000000u >> j);
+                            out[j] = rgb[rows[side] << (j * 4) >> 28];
+                        }
+                }
             }
         }
-    }
 }
 void pce_video_line(pce_t *p, unsigned y, unsigned h, pce_line_t line)
 {
     unsigned w = ((p->reg[11] & 127) + 1) * 8;
-    if (line && (p->reg[5] & 128))
-        background(p, w);
-    else
-        memset(p->pixels, 0, w * 2);
-    if (p->reg[5] & 64)
-        sprites(p, y, w);
+    uint16_t *pixels = p->pixels + (p->reg[7] & 7);
     if (line) {
-        for (unsigned x = 0; x < w; x++) {
-            unsigned n = p->pixels[x] & 511;
-            p->pixels[x] = p->rgb[n || p->reg[5] & 128 ? n : 256];
+        if (p->reg[5] & 128)
+            background(p, w);
+        else {
+            for (unsigned x = 0; x < w; x++)
+                pixels[x] = p->rgb[256];
+            memset(p->solid, 0, w / 8 + 5);
         }
-        line(p->user, y, w, h, p->pixels);
     }
+    if (p->reg[5] & 64 && (line || p->reg[5] & 3))
+        sprites(p, y, w, line ? pixels : NULL);
+    if (line)
+        line(p->user, y, w, h, pixels);
 }

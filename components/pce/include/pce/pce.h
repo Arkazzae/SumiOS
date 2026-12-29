@@ -52,7 +52,14 @@ typedef struct {
     void *user;
     pce_voice_t voice[6];
     uint8_t ram[8192], save[32768], map[128];
-    uint16_t vram[32768], sat[256], raw[512], rgb[512], pixels[1024];
+    uint16_t vram[32768], sat[256], raw[512];
+    uint16_t rgb[512]; /* The first of 16 is never drawn, so all of the background's are colour 0. */
+    /* The line being drawn, from the first dot of its first tile, and which dots of it are not
+     * colour 0 in the background, behind two empty bytes, and which a sprite has, from dot -32. */
+    uint16_t pixels[1024 + 8];
+    uint8_t solid[2 + 129 + 2];
+    uint32_t taken[34];
+    uint32_t bands[17][2]; /* The sprites that touch each 16 lines, the first one in bit 31. */
 } pce_t;
 bool pce_init(pce_t *, void *user, pce_page_t, unsigned bytes, bool usa);
 void pce_turn(uint8_t *page);
