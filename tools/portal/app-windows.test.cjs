@@ -33,12 +33,14 @@ async function visit(browser, language, id, run, { width = 1280, height = 800, c
   const errors = []
   page.on('pageerror', e => errors.push(e))
   const strings = TEXTS[language]
-  const open = async () => {
+  const open = async (which = id) => {
     await page.locator('.dt:has(img[src="/icons/launcher.svg"])').click()
-    await page.locator(`.app-tile:has(img[src="/icons/${id}.svg"])`).click()
+    await page.locator(`.app-tile:has(img[src="/icons/${which}.svg"])`).click()
   }
   const shot = async name => {
-    if (process.env.SUMI_SHOTS) await page.screenshot({ path: join(process.env.SUMI_SHOTS, `${language}-${name}-${width}.png`) })
+    if (!process.env.SUMI_SHOTS) return
+    await page.waitForTimeout(400) // The window has stopped moving.
+    await page.screenshot({ path: join(process.env.SUMI_SHOTS, `${language}-${name}-${page.viewportSize().width}.png`) })
   }
   const button = name => page.locator('.win').getByRole('button', { name, exact: true })
   const item = key => page.getByRole('menuitem', { name: strings[key], exact: true })
@@ -401,7 +403,225 @@ async function reader(browser, language) {
   console.log(language, 'Reader: covers, progress, keyboard, adding, replacing, deleting, large and damaged books and phone layout passed')
 }
 
-const windows = { calendar, flashcards, reader }
+async function sushi(browser, language) {
+  const secret = 'zażółć <img src=x onerror=alert(1)> S3cret%20'
+  const parts = page => ({ field: page.locator('.sushi-pane textarea'), status: page.locator('.sushi-pane .msg'), wifi: page.locator('.sushi-pane .note-banner'),
+    count: page.locator('.sushi-pane .note-progress') })
+  const drop = (page, name, data) => page.locator('.sushi-pane').evaluate((el, [name, data]) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File([Uint8Array.from(atob(data), c => c.charCodeAt(0))], name))
+    el.dispatchEvent(new DragEvent('dragover', { dataTransfer, bubbles: true, cancelable: true }))
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+  }, [name, Buffer.from(data).toString('base64')])
+  // What a timer does, at once: the window goes down to the dock and comes back.
+  const again = async page => {
+    await page.keyboard.press('Alt+m')
+    await page.locator('.win').waitFor({ state: 'hidden' })
+    await page.locator('.dt:has(img[src="/icons/sushi.svg"])').click()
+  }
+  await visit(browser, language, 'sushi', async ({ page, card, strings, shot, button, fits, open }) => {
+    const { field, status, wifi, count } = parts(page), send = button(strings.sushiSend)
+    const inbox = join(card, 'sushi/inbox.txt'), said = async (...keys) => {
+      const text = keys.map(k => strings[k] ?? k).join(' ')
+      await page.waitForFunction(text => document.querySelector('.sushi-pane .msg')?.textContent === text, text)
+    }
+    const urls = [], logs = [], asked = () => page.locator('.ask:visible')
+    page.on('request', r => urls.push(decodeURIComponent(r.url())))
+    page.on('console', m => logs.push(m.text()))
+    await said('sushiHow')
+    assert(await send.isDisabled() && await wifi.isHidden())
+    await shot('sushi')
+    await fits()
+    // No folder yet. The text is gone from the page once it is on the card, also for Undo.
+    await field.click()
+    await page.keyboard.insertText(secret)
+    assert((await count.innerText()).includes(String(Buffer.byteLength(secret))))
+    await shot('sushi-typed')
+    await page.keyboard.press('Control+Enter')
+    await said('sushiSent', 'sushiHow')
+    assert.equal(readFileSync(inbox, 'utf8'), secret)
+    assert.deepEqual(readdirSync(join(card, 'sushi')), ['inbox.txt'])
+    assert.equal(await field.inputValue(), '')
+    await page.keyboard.press('Control+z')
+    assert.equal(await field.inputValue(), '')
+    await shot('sushi-sent')
+    const kept = () => page.evaluate(async () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, document.title,
+      document.body.innerText, history.state, 'indexedDB' in window && await indexedDB.databases(), window.caches && await caches.keys()]))
+    assert(![...urls, ...logs, await kept()].some(s => /S3cret|zażółć/.test(s)), 'the text is kept somewhere')
+    // The next one asks, and No keeps both.
+    await field.fill('second')
+    await send.click()
+    await asked().getByText(strings.sushiWaits).waitFor()
+    await shot('sushi-ask')
+    await page.keyboard.press('Escape')
+    await said('sushiWaits', 'sushiHow')
+    assert.equal(readFileSync(inbox, 'utf8'), secret)
+    assert.equal(await field.inputValue(), 'second')
+    // Another text comes while the question is open: it is not replaced without a new question.
+    await send.click()
+    await asked().waitFor()
+    touch(inbox, 'theirs')
+    await button(strings.yesReplace).click()
+    await said('sushiWaits', 'sushiHow')
+    assert.equal(readFileSync(inbox, 'utf8'), 'theirs')
+    await send.click()
+    await button(strings.yesReplace).click()
+    await said('sushiSent', 'sushiHow')
+    assert.equal(readFileSync(inbox, 'utf8'), 'second')
+    // The app takes it.
+    rmSync(inbox)
+    await again(page)
+    await said('sushiTaken')
+    await shot('sushi-taken')
+    // The limit is in bytes, and the last one fits.
+    await field.fill('ł'.repeat(4096))
+    assert(await send.isEnabled())
+    await field.fill('ł'.repeat(4096) + 'ab')
+    await said(strings.sushiOver.replace('{n}', 2))
+    assert(await send.isDisabled())
+    await page.keyboard.press('Control+Enter')
+    await shot('sushi-long')
+    await fits()
+    await page.waitForTimeout(200)
+    assert(!existsSync(inbox))
+    // Typed text is not lost by the close button or a dropped file.
+    let questions = 0
+    const no = d => { questions++; d.dismiss() }
+    page.on('dialog', no)
+    await page.locator('.wx').click()
+    await drop(page, 'a.txt', 'other')
+    await page.waitForTimeout(100)
+    assert.equal(questions, 2)
+    assert.equal((await field.inputValue()).length, 4098)
+    page.off('dialog', no)
+    await field.fill('')
+    // A dropped file goes byte for byte, until somebody edits it.
+    const file = Buffer.from('\ufeffa\r\nb\r\n')
+    await drop(page, 'a.txt', file)
+    await page.waitForFunction(() => document.querySelector('.sushi-pane textarea').value)
+    await send.click()
+    await said('sushiSent', 'sushiHow')
+    assert(readFileSync(inbox).equals(file))
+    // Files deletes it: nobody says that the app has it.
+    await open('files')
+    const files = page.locator('.win:has(.files-pane)'), row = text => files.locator('.files .name').filter({ hasText: text })
+    await row('sushi').click()
+    await row('inbox.txt').press('Delete')
+    await button(strings.yesDelete).click()
+    await said('sushiHow')
+    assert(!existsSync(inbox))
+    await files.locator('.wx').click()
+    // Not text, and a file far too long.
+    for (const data of [Buffer.from([0x50, 0x4b, 3, 4, 0xff]), Buffer.from('a\0b'), Buffer.from([0x61, 0xc4])]) {
+      await field.fill('')
+      await drop(page, 'a.zip', data)
+      await said('sushiBytes', 'sushiFiles')
+      assert.equal(await field.inputValue(), '')
+    }
+    await shot('sushi-bytes')
+    await drop(page, 'long.txt', Buffer.alloc(200000, 'a'))
+    await page.locator('.sushi-pane .error', { hasText: strings.sushiFiles }).waitFor()
+    assert.equal(await field.inputValue(), '')
+    // No card, a full one and a Portal that ended. The text stays each time.
+    await field.fill('third')
+    rmSync(join(card, 'sushi'), { recursive: true })
+    const answer = (status, error) => r => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error }) })
+    for (const [url, run, says, name] of [['**/api/files?*', answer(503, 'card'), 'e_card', 'no-card'],
+      ['**/api/file?*', answer(413, 'full'), 'e_full', 'full'], ['**/api/**', r => r.abort(), 'e_offline', 'offline']]) {
+      await page.route(url, run)
+      await send.click()
+      await said(says)
+      await shot('sushi-' + name)
+      assert.equal(await field.inputValue(), 'third')
+      await page.unroute(url)
+    }
+    // While it goes, the field and the button wait.
+    let go
+    const going = new Promise(done => { go = done })
+    await page.route('**/api/file?*', async r => { await going; await r.continue() })
+    await send.click()
+    await said('sushiSending')
+    assert(await send.isDisabled() && await field.evaluate(el => el.readOnly))
+    await shot('sushi-sending')
+    go()
+    await said('sushiSent', 'sushiHow')
+    await page.unroute('**/api/file?*')
+    // A reload brings nothing back, and finds the text that waits.
+    await field.fill(secret)
+    await page.reload()
+    await page.locator('.dock').waitFor()
+    await open()
+    await said('sushiWaits', 'sushiHow')
+    assert.equal(await field.inputValue(), '')
+    assert(!/S3cret/.test(await kept()))
+  }, { seeded: false })
+  // Over Wi-Fi the window warns, and never sends before the warning was there to read.
+  await visit(browser, language, 'sushi', async ({ page, card, strings, shot, button, fits, open }) => {
+    const { field, status, wifi } = parts(page), inbox = join(card, 'sushi/inbox.txt')
+    await status.waitFor()
+    // Only the page itself may ask sumi.local: outside the browser the name can lead to a real device.
+    const wireless = { ...await page.evaluate(async () => (await fetch('/api/status')).json()), usb: false, wifi: { name: 'Dom', bars: 3 } }
+    await page.route('**/api/status*', r => r.fulfill({ json: wireless }))
+    await field.fill('one')
+    await button(strings.sushiSend).click()
+    await wifi.getByText(strings.sushiWifi).waitFor()
+    await page.locator('.sushi-pane .error', { hasText: strings.sushiWifi }).waitFor()
+    assert(!existsSync(inbox) && await field.inputValue() === 'one')
+    await field.fill('two')
+    await shot('sushi-wifi')
+    await fits()
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await shot('sushi-wifi')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await button(strings.sushiSend).click()
+    await page.locator('.sushi-pane .msg', { hasText: strings.sushiSent }).waitFor()
+    assert.equal(readFileSync(inbox, 'utf8'), 'two')
+    // The window asks by itself every 15 seconds while a text waits and it can be seen, and marks it.
+    await page.locator('.wx').click()
+    await page.clock.install()
+    await open()
+    await page.locator('.sushi-pane .msg', { hasText: strings.sushiWaits }).waitFor()
+    const looks = []
+    page.on('request', r => { if (r.url().includes('/api/files')) looks.push(r.url()) })
+    const pass = async seconds => {
+      for (; seconds; seconds -= 5) {
+        await page.clock.runFor(5000)
+        await page.waitForTimeout(60)
+      }
+    }
+    await pass(10)
+    assert.deepEqual(looks, [])
+    await pass(35)
+    assert.equal(looks.length, 3)
+    assert(looks.every(url => url.includes('auto=1')), 'a timer keeps the Portal awake')
+    rmSync(inbox)
+    await pass(15)
+    await page.locator('.sushi-pane .msg', { hasText: strings.sushiTaken }).waitFor()
+    await pass(60)
+    assert.equal(looks.length, 4, 'asks on with nothing to wait for')
+  }, { width: 390, height: 844, seeded: false })
+  await visit(browser, language, 'sushi', async ({ page, strings, shot, fits, button }) => {
+    const { field } = parts(page)
+    await field.waitFor()
+    await shot('sushi')
+    await fits()
+    await field.fill('H4sIAAAAAAAC/6tWKs/IV7JSys4sSc5IzVPSUSpJTMpJVbIy11HKTc0rVbKKVspNzM4ESuRlpmcWgRglqWCRWB2l/AKgFquSotLUWgADkydvSAAAAA==')
+    await button(strings.sushiSend).click()
+    await page.locator('.sushi-pane .msg', { hasText: strings.sushiSent }).waitFor()
+    await shot('sushi-sent')
+    await field.fill('x'.repeat(9000))
+    assert(await button(strings.sushiSend).isDisabled())
+    await shot('sushi-long')
+    await field.fill('x')
+    await button(strings.sushiSend).click()
+    await page.locator('.ask:visible').waitFor()
+    await shot('sushi-ask')
+    await fits()
+  }, { width: 390, height: 844, seeded: false })
+  console.log(language, 'Sushi: sending, waiting, taken, limits, files, errors, Wi-Fi, no traces and phone layout passed')
+}
+
+const windows = { calendar, flashcards, reader, sushi }
 
 async function main() {
   ;({ TEXTS } = await import('../../components/portal/text/load.mjs'))

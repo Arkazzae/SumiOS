@@ -95,7 +95,7 @@ bool portal_extension_card_path(const char *id, char path[PORTAL_EXTENSION_CARD_
 static const char *const reserved[] = {
     "screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
     "calendar", "flashcards", "reader",
-    "radio", "music", "recorder", "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel",
+    "radio", "music", "recorder", "sushi", "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel",
 };
 
 const portal_extension_file_t *portal_extension_carried(const portal_extension_t *window,

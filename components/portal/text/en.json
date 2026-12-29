@@ -526,6 +526,7 @@
   "shopSummary_snes": "Play Sky Post or try SNES cartridges in /snes on the card. No audio yet.",
   "shopSummary_spectrum": "See the sound around you as bars, a wave or a waterfall",
   "shopSummary_ssh": "Run commands on a configured SSH host",
+  "shopSummary_sushi": "Decode, unpack, hash and convert text one bite at a time",
   "shopSummary_synth": "Two octaves on the keyboard, with the names of chords",
   "shopSummary_terminal": "A local shell to browse the card and filter text with pipes",
   "shopSummary_toolkit": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",
@@ -766,5 +767,19 @@
   "bookBroken": "The app cannot read this file.",
   "bookAnyway": "Send it anyway?",
   "bookSend": "Send",
-  "bookFormats": "only EPUB and TXT files go on the shelf"
+  "bookFormats": "only EPUB and TXT files go on the shelf",
+  "sushi": "Sushi",
+  "sushiText": "Paste or type a text, or drop a text file here",
+  "sushiSend": "Send to Sushi",
+  "sushiSize": "{n} of {max} bytes",
+  "sushiOver": "Too long by {n} B.",
+  "sushiHow": "On the Cardputer open Sushi and choose “From a computer”.",
+  "sushiSent": "Sent.",
+  "sushiWaits": "Sushi has not taken the last text yet.",
+  "sushiAsk": "Replace it?",
+  "sushiSending": "Sending",
+  "sushiTaken": "Sushi has the text.",
+  "sushiBytes": "This is not text in UTF-8.",
+  "sushiFiles": "Copy the file to the card in Files.",
+  "sushiWifi": "Wi-Fi does not encrypt. Do not send passwords this way."
 }

@@ -36,7 +36,7 @@ CARRIED = os.path.join(ROOT, "components", "portal", "extensions.json")
 # place of an id. A carried window never takes one. As RESERVED in web/ext-bridge.js.
 CORE = {"screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
         "calendar", "flashcards", "reader",
-        "radio", "music", "recorder", "poll", "cancel"}
+        "radio", "music", "recorder", "sushi", "poll", "cancel"}
 EXTENSIONS_BUDGET = 64 * 1024  # The windows the firmware carries, all together.
 
 TYPES = {

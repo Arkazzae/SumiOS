@@ -32,6 +32,7 @@ const CORE = [
   { id: 'radio', make: later(async () => (await import('./win-radio.js')).makeRadio, 'win-radio'), w: 860, h: 540, minW: 340, minH: 380 },
   { id: 'music', make: later(async () => (await import('./win-music.js')).makeMusic, 'win-music', 'sounds'), w: 900, h: 560, minW: 340, minH: 380 },
   { id: 'recorder', make: later(async () => (await import('./win-recorder.js')).makeRecorder, 'win-recorder', 'sounds'), w: 700, h: 560, minW: 340, minH: 360 },
+  { id: 'sushi', make: later(async () => (await import('./win-sushi.js')).makeSushi, 'win-sushi'), w: 640, h: 440, minW: 340, minH: 320 },
   { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
   { id: 'settings', make: makeSettings, w: 860, h: 540, minW: 348, minH: 348 },
   { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
@@ -553,7 +554,7 @@ export function showDesk(root, loggedOut) {
     flashcards: ['cardsNew', 'save', 'saveCopy', 'prefsReload'],
     reader: ['bookAdd', 'bookSearch', 'prefsReload'],
     radio: ['radioAdd', 'save', 'undo', 'radioUp', 'radioDown'],
-    music: ['musicNew', 'upload', 'prefsReload'], recorder: ['prefsReload'],
+    music: ['musicNew', 'upload', 'prefsReload'], recorder: ['prefsReload'], sushi: ['sushiSend'],
     settings: ['prefsSearch'], store: ['shopSearch', 'shopRefresh'],
     screen: ['screenPause', 'screenPad', 'shot'],
   }

@@ -528,6 +528,7 @@
   "shopSummary_snes": "Zagraj w Sky Post lub uruchom grę z /snes na karcie. Bez dźwięku.",
   "shopSummary_spectrum": "Zobacz dźwięk wokół jako słupki, falę lub wodospad.",
   "shopSummary_ssh": "Uruchamiaj polecenia na ustawionym serwerze SSH.",
+  "shopSummary_sushi": "Rozszyfruj, rozpakuj i zamień tekst, kęs po kęsie.",
   "shopSummary_synth": "Dwie oktawy na klawiaturze, z nazwami akordów.",
   "shopSummary_terminal": "Przeglądaj kartę i filtruj tekst potokami poleceń.",
   "shopSummary_toolkit": "Kanały i sygnał Wi-Fi, ping, porty, budzenie komputera i kto jest w Twojej sieci",
@@ -768,5 +769,19 @@
   "bookBroken": "Aplikacja nie odczyta tego pliku.",
   "bookAnyway": "Wysłać mimo to?",
   "bookSend": "Wyślij",
-  "bookFormats": "na półkę trafiają tylko pliki EPUB i TXT"
+  "bookFormats": "na półkę trafiają tylko pliki EPUB i TXT",
+  "sushi": "Sushi",
+  "sushiText": "Wklej lub wpisz tekst albo upuść tu plik tekstowy",
+  "sushiSend": "Wyślij do Sushi",
+  "sushiSize": "{n} z {max} bajtów",
+  "sushiOver": "Za długie o {n} B.",
+  "sushiHow": "Na Cardputerze otwórz Sushi i wybierz „Z komputera”.",
+  "sushiSent": "Wysłano.",
+  "sushiWaits": "Sushi nie odebrało jeszcze poprzedniego tekstu.",
+  "sushiAsk": "Zastąpić go?",
+  "sushiSending": "Wysyłanie",
+  "sushiTaken": "Sushi ma już ten tekst.",
+  "sushiBytes": "To nie jest tekst w UTF-8.",
+  "sushiFiles": "Skopiuj plik na kartę w oknie Pliki.",
+  "sushiWifi": "Wi-Fi nie szyfruje, nie wysyłaj tędy haseł."
 }

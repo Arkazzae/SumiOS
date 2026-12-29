@@ -33,7 +33,7 @@ export function deviceIcon(app, cls) {
 }
 
 export const hasWebApp = id => extensions.has(id) || ['notes', 'paint', 'files', 'terminal',
-  'calendar', 'flashcards', 'reader', 'radio', 'music', 'recorder'].includes(id)
+  'calendar', 'flashcards', 'reader', 'radio', 'music', 'recorder', 'sushi'].includes(id)
 
 // What the Cardputer's own launcher lists, which comes a few at a time.
 export async function deviceApps() {
