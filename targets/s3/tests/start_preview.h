@@ -35,6 +35,8 @@ static bool start_preview(desktop_t *d, const char *path)
     size_t had = s3_app_load(S3_SYSTEM_ID, S3_HOME_KEY, record, sizeof record);
     unsigned selection = d->selection;
     d->no_launcher = true;
+    /* A device at its first start has no notifications, so no bell. */
+    inbox_clear(s3_notify_inbox());
 #define STEP(ok) do { if (!(ok)) { fprintf(stderr, "Start: %s\n", #ok); return false; } } while (0)
     STEP(start_with(d, NULL, 0) && s3_home_editing() && !s3_home_settings());
     render(d, 0);
