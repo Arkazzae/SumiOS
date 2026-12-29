@@ -1,8 +1,8 @@
 {
   "id": "fishing",
   "name": "Fishing",
-  "names": {"pl": "Wędkowanie", "ru": "Рыбалка", "es": "Pesca", "fr": "Pêche"},
-  "version": "1.2.3",
+  "names": {"pl": "Wędkowanie", "ru": "Рыбалка", "es": "Pesca", "fr": "Pêche", "de": "Angeln"},
+  "version": "1.2.4",
   "summary": "Cast by swinging the device, strike at the bite, wind in by leaning",
   "icon": "icon.svg",
   "group": "games",

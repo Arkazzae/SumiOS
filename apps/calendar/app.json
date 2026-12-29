@@ -1,8 +1,8 @@
 {
   "id": "calendar",
   "name": "Calendar",
-  "names": {"pl": "Kalendarz", "ru": "Календарь", "es": "Calendario", "fr": "Calendrier"},
-  "version": "1.2.1",
+  "names": {"pl": "Kalendarz", "ru": "Календарь", "es": "Calendario", "fr": "Calendrier", "de": "Kalender"},
+  "version": "1.2.2",
   "summary": "Events typed in one line, kept as iCalendar files on the card",
   "icon": "icon.svg"
 }

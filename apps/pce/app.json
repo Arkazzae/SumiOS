@@ -1,8 +1,8 @@
 {
   "id": "pce",
   "name": "PC Engine",
-  "names": {"pl": "PC Engine", "ru": "PC Engine", "es": "PC Engine", "fr": "PC Engine"},
-  "version": "0.1.3",
+  "names": {"pl": "PC Engine", "ru": "PC Engine", "es": "PC Engine", "fr": "PC Engine", "de": "PC Engine"},
+  "version": "0.1.4",
   "summary": "Firefly and PC Engine HuCards in /pce",
   "opens": ["pce"],
   "icon": "icon.svg",

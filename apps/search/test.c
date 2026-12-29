@@ -485,10 +485,10 @@ static void addresses(void)
                   "https://pl.wikipedia.org/w/api.php?action=query&format=json&formatversion=2"
                   "&redirects=1&prop=extracts%7Cpageprops&ppprop=disambiguation&exintro=1"
                   "&explaintext=1&exchars=400&titles=zegar%20%26%20s%C5%82o%C5%84ce"));
-    const char *languages[] = {"es", "fr", "de"};
+    const char *languages[] = {"es", "fr", "de", "it"};
     const char *hosts[] = {"https://es.wikipedia.org/", "https://fr.wikipedia.org/",
-                           "https://en.wikipedia.org/"};
-    for (int i = 0; i < 3; i++) {
+                           "https://de.wikipedia.org/", "https://en.wikipedia.org/"};
+    for (int i = 0; i < 4; i++) {
         fresh(languages[i], true);
         stage_type("a\n");
         reply(200, numbered(1));

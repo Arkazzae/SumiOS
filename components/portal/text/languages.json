@@ -3,5 +3,6 @@
   "en": {"name": "English", "locale": "en-GB"},
   "ru": {"name": "Русский", "locale": "ru-RU"},
   "es": {"name": "Español", "locale": "es-ES"},
-  "fr": {"name": "Français", "locale": "fr-FR"}
+  "fr": {"name": "Français", "locale": "fr-FR"},
+  "de": {"name": "Deutsch", "locale": "de-DE"}
 }

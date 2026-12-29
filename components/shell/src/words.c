@@ -33,8 +33,14 @@ static int width(const char *text, size_t len)
 int words(const char *language, int hour, int minute, char lines[WORDS_LINES][WORDS_LINE])
 {
     int five = (minute + 2) / 5, h = (hour + five / 12) % 12, name = patterns[five % 12].name;
+    /* German half hours refer to the coming hour, even five minutes before. */
+    bool german = !strcmp(language, "de");
+    if (german && five >= 5 && five < 12)
+        name = NEXT;
     int index = name == NEXT ? h : (h + 11) % 12; /* From one o'clock. */
-    text_t id = (text_t)((name == HOUR_OF ? TEXT_WORDS_HOUR_OF_1 : TEXT_WORDS_HOUR_1) + index);
+    /* Only the full hour takes "ein" instead of "eins". */
+    bool inflected = name == HOUR_OF || (name == NEXT && german);
+    text_t id = (text_t)((inflected ? TEXT_WORDS_HOUR_OF_1 : TEXT_WORDS_HOUR_1) + index);
     char all[WORDS_LINES * WORDS_LINE];
     const char *p = patterns[five % 12].text(language, all, sizeof all, text_in(language, id));
     int n = 0;

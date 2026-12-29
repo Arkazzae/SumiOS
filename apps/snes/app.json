@@ -1,8 +1,8 @@
 {
   "id": "snes",
   "name": "SNES",
-  "names": {"pl": "SNES", "ru": "SNES", "es": "SNES", "fr": "SNES"},
-  "version": "0.1.4",
+  "names": {"pl": "SNES", "ru": "SNES", "es": "SNES", "fr": "SNES", "de": "SNES"},
+  "version": "0.1.5",
   "summary": "Play Sky Post or try SNES cartridges in /snes on the card. No audio yet.",
   "opens": ["sfc", "smc"],
   "icon": "icon.svg",

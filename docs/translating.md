@@ -1,6 +1,6 @@
 # Translating
 
-SumiOS speaks English, French, Polish, Russian and Spanish. Adding a language is one file, and you can do it in the browser.
+SumiOS speaks English, French, German, Polish, Russian and Spanish. Adding a language is one file, and you can do it in the browser.
 
 ## Where the texts are
 

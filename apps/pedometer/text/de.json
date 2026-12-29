@@ -1,0 +1,14 @@
+{
+  "language": "Deutsch",
+  "steps": "Schritte",
+  "pause": "Pause",
+  "sensor": "Bewegungssensor fehlt",
+  "reset": "Enter Reset, Esc Abbrechen",
+  "hint": "Leertaste Pause    R Reset",
+  "resume": "Weiter mit Leertaste",
+  "remaining": "Zum Ziel",
+  "reached": "Ziel erreicht!",
+  "save": "Nicht gespeichert",
+  "on": "B Hintergrund an",
+  "off": "B Hintergrund aus"
+}

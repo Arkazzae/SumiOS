@@ -1,0 +1,6 @@
+{
+  "weak_signal": "Signal schwach, näher heran",
+  "wrong_or_weak": "Passwort oder Signal prüfen",
+  "router_busy": "Router belegt ({{code, number}})",
+  "router_refused": "Router lehnt ab ({{code, number}})"
+}
