@@ -26,6 +26,9 @@ A side has at most 65,535 pixels. Files gives the decoders 46,408 bytes, and wit
   palette. A wider one is `PICTURE_LARGE`. The height does not matter.
 - JPEG scales while it decodes, to 1/2, 1/4 or 1/8, so its size hardly matters. A progressive one
   that is wide may be sharpened only to 1/2 or 1/4 when it is zoomed.
+  A baseline one opens at any width. A progressive one in colour opens up to about 50,000 pixels, and
+  a wider one is `PICTURE_LARGE`. The tables that the components keep take 384 bytes of the same
+  memory, about 540 pixels of that width.
 - A JPEG with several scans can have up to 24. With more, what they give is shown and the result is
   `PICTURE_DAMAGED`. A segment of quantization tables has at most 1,032 bytes, twice what the four
   take, and one of Huffman codes 2,184, enough for all eight.
