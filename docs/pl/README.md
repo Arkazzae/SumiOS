@@ -8,9 +8,9 @@ SumiOS to system dla M5Stack Cardputer ADV. Nie nadaje się jeszcze do codzienne
 
 | Gdzie działało | Co |
 | --- | --- |
-| Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, start, ekran główny i Ustawienia, klawisze, apki i ich dźwięk, [Portal USB](usb.md#pliki-z-przeglądarki) na Macu, zegar po restarcie, [Wi-Fi](wifi.md) z hasłem WPA2, godzina z internetu, Pogoda, [Sklep](apps.md#sklep) z włożoną kartą, [aktualizacja](updates.md) z karty, karta jako [pendrive](usb.md#pendrive) na Macu, [Bluetooth](bluetooth.md) jako klawiatura Maca |
+| Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, start, ekran główny i Ustawienia, klawisze, apki i ich dźwięk, [Portal USB](usb.md#pliki-z-przeglądarki) na Macu, zegar po restarcie, [Wi-Fi](wifi.md) z hasłem WPA2, godzina z internetu, Pogoda, [Sklep](apps.md#sklep) z włożoną kartą, [aktualizacja](updates.md) z karty, karta jako [pendrive](usb.md#pendrive) na Macu, [Bluetooth](bluetooth.md) jako klawiatura Maca, [zrzuty ekranu](apps.md#zrzuty-ekranu), [PIN](lock.md), [powiadomienia](keys.md#powiadomienia), [Portal przez Wi-Fi](wifi.md#pliki-przez-wi-fi) na Macu |
 | Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Odczyt baterii i czujnika ruchu, wykrycie karty pamięci |
-| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, [zrzuty ekranu](apps.md#zrzuty-ekranu), [PIN](lock.md), [powiadomienia](keys.md#powiadomienia), mikrofon, dioda podczerwieni, klawiatura i mysz USB, powrót po nieudanej aktualizacji, Wi-Fi w sieciach otwartych i WPA3, [Portal przez Wi-Fi](wifi.md#pliki-przez-wi-fi), pozostałe apki, które z niego korzystają, Bluetooth z innymi urządzeniami i jako mysz |
+| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, powrót po nieudanej aktualizacji, Wi-Fi w sieciach otwartych i WPA3, pozostałe apki, które z niego korzystają, Bluetooth z innymi urządzeniami i jako mysz |
 | Tego jeszcze nie ma | Aktualizacje systemu przez Wi-Fi |
 
 ## Instalacja

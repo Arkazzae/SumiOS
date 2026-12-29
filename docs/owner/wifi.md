@@ -30,7 +30,7 @@ The [USB Portal](usb.md#files-from-a-browser) lists the saved networks under **S
 
 ## Files over Wi-Fi
 
-The Portal shows the memory card in the browser of a computer or phone in the same network. It has run only in tests on a computer.
+The Portal shows the memory card in the browser of a computer or phone in the same network. It has not been tried from a phone yet.
 
 1. Open **Settings → Portal → Wi-Fi Portal** and press `Enter`.
 2. In the browser open the address on the screen, or read the QR code with a phone.
