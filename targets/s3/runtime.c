@@ -1287,7 +1287,7 @@ void probe(unsigned entry)
     }
 #endif
 #ifdef S3_LIBRARY
-    s3_open_forget(); /* RTC memory outlived the restart. */
+    s3_open_start(); /* RTC memory outlived the restart. */
     s3_library_start(send);
 #endif
     if (!s3_panel_init()) {

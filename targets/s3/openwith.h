@@ -9,7 +9,7 @@
 
 _Static_assert(sizeof(opener_note_t) == 552, "RTC memory map in README.md");
 #ifdef __XTENSA__
-/* In RTC slow memory, as a path is too long for the RAM. s3_open_forget
+/* In RTC slow memory, as a path is too long for the RAM. s3_open_start
  * clears it at every start, so a restart never opens a file. */
 #define S3_OPEN_NOTE ((opener_note_t *)0x50000200)
 #else
@@ -17,8 +17,10 @@ extern opener_note_t s3_open_note;
 #define S3_OPEN_NOTE (&s3_open_note)
 #endif
 
-/* Home is in front, or the system starts: no file waits and there is no way
- * back. */
+/* The system starts: clears the note, which holds anything after power-up. */
+void s3_open_start(void);
+/* Home is in front: no file waits and there is no way back. Called for every
+ * key there, so an empty note is left alone, as this memory is slow. */
 void s3_open_forget(void);
 /* The screen was locked: no way back. */
 void s3_open_locked(void);

@@ -208,6 +208,24 @@ static void there_and_back(void)
     CHECK(!strcmp(refused, "vanished") && !launches && d.view == HOME);
 }
 
+/* Home leaves an empty note alone, the start clears all of it. */
+static void clearing(void)
+{
+    static const opener_note_t empty;
+    app("files");
+    CHECK(os_open_with("/book.epub", "reader"));
+    s3_open_forget();
+    CHECK(!memcmp(S3_OPEN_NOTE, &empty, sizeof empty));
+    S3_OPEN_NOTE->path[9] = 'x';
+    s3_open_forget();
+    CHECK_EQ(S3_OPEN_NOTE->path[9], 'x');
+    s3_open_start();
+    CHECK(!memcmp(S3_OPEN_NOTE, &empty, sizeof empty));
+    memset(S3_OPEN_NOTE, 0xa5, sizeof empty);
+    s3_open_start();
+    CHECK(!memcmp(S3_OPEN_NOTE, &empty, sizeof empty));
+}
+
 static void stores(void)
 {
     static const struct {
@@ -238,6 +256,7 @@ int main(void)
     refusals();
     there_and_back();
     stores();
+    clearing();
     s3_files_release();
     TEST_END();
 }
