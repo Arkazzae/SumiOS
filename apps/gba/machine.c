@@ -160,10 +160,13 @@ const char *gba_load(machine_t *m)
         return NULL;
     if (!os_look(m->save, &e))
         return os_error() == OS_NOT_FOUND ? NULL : T(READ_FAILED);
-    /* A small EEPROM has 512 bytes. Version 0.1.0 wrote 32 KiB for every game. */
-    unsigned size = gba_chip_bytes(m->gba);
-    bool part = m->chip == GBA_EEPROM ? e.size == 512 : e.size == 32768;
-    if (e.folder || (e.size != size && !part))
+    /* Version 0.1.0 wrote 32 KiB for every game and knew no flash commands, so for
+     * Flash such a file holds nothing. It stays until the game saves. */
+    bool is_flash = m->chip == GBA_FLASH64 || m->chip == GBA_FLASH128;
+    if (!e.folder && is_flash && e.size == 32768)
+        return NULL;
+    /* A small EEPROM has 512 bytes. */
+    if (e.folder || (e.size != gba_chip_bytes(m->gba) && (m->chip != GBA_EEPROM || e.size != 512)))
         return T(BAD_SAVE);
     os_file_t *file = os_open(m->save, OS_READ);
     if (!file)
