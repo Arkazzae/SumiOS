@@ -1508,6 +1508,18 @@ static size_t digits_at(const uint8_t *in, size_t n, size_t at)
     return end - at;
 }
 
+/* What starts at `at` goes on something longer: a word as in A4, or a date, a time or a range. */
+static bool attached(const uint8_t *in, size_t at)
+{
+    uint32_t c;
+    if (!at)
+        return false;
+    if (letter(in[at - 1]) || (at > 1 && in[at - 1] && strchr(":-/.", in[at - 1]) && digit(in[at - 2])))
+        return true;
+    /* Letters outside ASCII have two bytes here, unlike the euro sign. */
+    return at > 1 && utf8(in + at - 2, 2, &c) == 2 && c >= 0xc0 && c != 0xd7 && c != 0xf7;
+}
+
 /* Where a number like 1 234,50 ends, whose groups of three digits have spaces between them, or 0. A
  * plain space can also stand between two numbers, so it counts only in an amount: with a decimal sign
  * and exactly two digits at the end. */
@@ -1515,7 +1527,7 @@ static size_t spaced(const uint8_t *in, size_t n, size_t at, size_t *point)
 {
     size_t first = digits_at(in, n, at), end = at + first, groups = 0, gap;
     bool hard = hard_space(in, n, end);
-    if (first > 3)
+    if (first > 3 || attached(in, at))
         return 0;
     while ((gap = hard ? hard_space(in, n, end) : end < n && in[end] == ' ') &&
            digits_at(in, n, end + gap) == 3) {
