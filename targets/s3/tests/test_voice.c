@@ -937,6 +937,25 @@ static void ends(void)
     owner = "player";
 }
 
+/* The microphone fails with samples waiting. How many Recorder gets, with some
+ * turns of the sound at this volume in between. */
+static size_t left_over(unsigned volume)
+{
+    listen_as("recorder");
+    CHECK(warm_up());
+    turns(240);
+    now += 100;
+    passes(100000);
+    for (unsigned i = 0; i < 20; ++i)
+        step(volume);
+    CHECK(!s3_pcm_active() && !started);
+    heard_total = 0;
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(draws());
+    ends();
+    return heard_total;
+}
+
 static void pauses(void)
 {
     static const char *const apps[] = {"recorder", "tuner", "spectrum"};
@@ -1012,6 +1031,11 @@ static void pauses(void)
     heard_total = 0;
     CHECK(draws() && heard_total >= 9 * 64);
     ends(); /* s3_pcm_close, as at the end of an app. */
+
+    /* A device set to silence records all the same, to its last sample. */
+    size_t loud = left_over(5);
+    CHECK(loud > OS_VOICE_RATE / 5);
+    CHECK_EQ(left_over(0), loud);
 
     /* No room in the page: the short queue and the ring bridge a shorter stall. */
     page_none = true;

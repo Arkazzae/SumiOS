@@ -10,6 +10,9 @@ void s3_pcm_close(void);
 void s3_pcm_fail(void);
 /* Drops what waits. */
 void s3_pcm_clear(void);
+/* The volume is 0. A game or a film goes on in silence, the recorder ends.
+ * What the microphone heard is no sound of the speaker, and stays. */
+void s3_pcm_mute(void);
 bool s3_pcm_input(void);
 bool s3_pcm_active(void);
 bool s3_pcm_queued(void);
