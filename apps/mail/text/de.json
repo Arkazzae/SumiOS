@@ -7,7 +7,7 @@
   "needs_setup": "Kein Konto",
   "setup_hint": "Einstellungen → App-Konten",
   "offline": "Kein WLAN",
-  "offline_hint": "WLAN in Einstellungen prüfen",
+  "offline_hint": "WLAN-Verbindung prüfen",
   "denied": "Zugriff verweigert",
   "denied_hint": "Kontodaten prüfen",
   "link_fail": "Anfragefehler",

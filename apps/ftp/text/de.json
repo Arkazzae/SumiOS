@@ -6,7 +6,7 @@
   "needs_setup": "Noch keine Server",
   "setup_hint": "Einstellungen, App-Konten",
   "offline": "Kein WLAN",
-  "offline_hint": "Netz in Einstellungen prüfen",
+  "offline_hint": "WLAN-Verbindung prüfen",
   "denied": "Zugriff verweigert",
   "denied_hint": "Kontodaten prüfen",
   "link_fail": "Anfrage fehlgeschlagen",
@@ -30,6 +30,6 @@
   "upload": "Upload",
   "done": "Gespeichert",
   "collision": "Datei schon vorhanden",
-  "queue": "Warteschlange",
+  "queue": "Aufträge",
   "kb": "KB"
 }

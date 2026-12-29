@@ -1318,6 +1318,7 @@ int main(void)
 {
     static const char section[] = "hapi.mwmbl.org\0"
                                   "hen.wikipedia.org\0"
+                                  "hde.wikipedia.org\0"
                                   "hes.wikipedia.org\0"
                                   "hfr.wikipedia.org\0"
                                   "hpl.wikipedia.org\0"
