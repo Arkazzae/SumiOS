@@ -26,6 +26,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - Music notices the card and the first album by itself.
 - Recorder and Passwords tell apart a missing card, a card that fails and a damaged file. Recorder also says when the card is full.
 - Keyboard says whether `Ctrl` + `U` goes to USB or Bluetooth.
+- Wikipedia, GitHub and other services with long certificate chains connect faster. SumiOS does the heavy part of checking such a chain once and remembers it until the restart.
 
 ### Fixed
 
