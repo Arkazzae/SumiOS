@@ -11,6 +11,7 @@
 | `Fn` + `-`, `Fn` + `=` | Ciszej, głośniej. Na ekranie głównym, liście apek i w Ustawieniach, nie w apce |
 | `Fn` + `M` | Wyłącza i włącza dźwięk, w tych samych miejscach |
 | `Fn` + `A` | Konto otwartej apki, jeśli go używa |
+| `Fn` + `N` | Otwiera [Powiadomienia](#powiadomienia). Najpierw zamyka apkę |
 
 Gdy ekran jest ciemny, pierwszy klawisz tylko go zapala.
 
@@ -24,6 +25,7 @@ Gdy ekran jest ciemny, pierwszy klawisz tylko go zapala.
 | `←` `→` | Przełącza między rzeczami, które działają |
 | `↓` | Przechodzi do sterowania tym, co działa, albo otwiera jego apkę |
 | `Spacja` | Pauza i wznowienie. Wyłącza dzwoniący minutnik |
+| `↑` | Otwiera [Powiadomienia](#powiadomienia) |
 
 W sterowaniu:
 
@@ -53,6 +55,24 @@ Gdy nic nie działa, a zegar ma wygląd **Plan dnia**, `↓` otwiera Kalendarz.
 | `Enter` | Otwiera go |
 | `Backspace` | Usuwa literę. Gdy nie ma już żadnej, wraca |
 | `Esc` | Wraca |
+
+## Powiadomienia
+
+Trafiają tu przypomnienia z Kalendarza, wiadomości od innych apek, minutniki, które zadzwoniły, i ostrzeżenia o słabej baterii. Nowe powiadomienie widać przez cztery sekundy u góry ekranu i słychać krótki dźwięk. Dopóki go nie obejrzysz, obok baterii jest mały dzwonek.
+
+<img src="../../tests/screens/notices-list-pl.png" width="240" alt="Lista powiadomień">
+
+| Klawisz | Co robi |
+| --- | --- |
+| `↑` `↓` | Przesuwa po liście |
+| `Enter` | Otwiera apkę, z której przyszło. Na **Wyczyść wszystko** pod ostatnim czyści listę |
+| `Backspace` | Usuwa jedno |
+| `M` | Wycisza apkę albo znów pozwala jej powiadamiać. Jej minutniki i tak dzwonią |
+| `Esc` | Wraca na ekran główny |
+
+Na liście jest szesnaście najnowszych, najwyżej osiem z jednej apki, do ponownego uruchomienia Cardputera. Przypomnienia na później przetrwają restart. Jeśli termin minął, gdy urządzenie było wyłączone, przypomnienie pojawi się po włączeniu.
+
+Gra, emulator i nagrywanie mają spokój: powiadomienie trafia tylko na listę. Minutnik dzwoni mimo to. W **Ustawienia → Powiadomienia** jest **Nie przeszkadzać**, dźwięk i lista wyciszonych apek.
 
 ## Listy i pytania
 
