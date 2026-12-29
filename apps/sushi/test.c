@@ -258,13 +258,13 @@ static bool weak_save(const char *name, const void *data, size_t n)
 
 /* --- Every screen --- */
 
-enum { EN = 1, PL = 2, RU = 4, ES = 8, FR = 16, ALL = EN | PL | RU | ES | FR };
+enum { EN = 1, PL = 2, RU = 4, ES = 8, FR = 16, DE = 32, ALL = EN | PL | RU | ES | FR | DE };
 static int tongue;
 
 /* A picture in the languages of the mask. English ones have the short name. */
 static void shot(const char *name, int in)
 {
-    static const char *const ending[] = {[EN] = "", [PL] = "-pl", [RU] = "-ru", [ES] = "-es", [FR] = "-fr"};
+    static const char *const ending[] = {[EN] = "", [PL] = "-pl", [RU] = "-ru", [ES] = "-es", [FR] = "-fr", [DE] = "-de"};
     char whole[60];
     if (!(in & tongue))
         return;
@@ -294,7 +294,7 @@ static void test_screens(const char *language, int which)
     enter();
     down(1);
     stage_wait(300);
-    shot("password-row", ES | FR);
+    shot("password-row", ES | FR | DE);
 
     /* From Base64 through gzip to JSON. */
     begin(language);
@@ -315,7 +315,7 @@ static void test_screens(const char *language, int which)
     press(OS_KEY_UP);
     press(OS_KEY_LEFT);
     press(OS_KEY_LEFT);
-    shot("steps", EN | PL | ES | FR);
+    shot("steps", EN | PL | ES | FR | DE);
     press(OS_KEY_RIGHT);
     press(' ');
     press(OS_KEY_RIGHT);
@@ -1801,6 +1801,7 @@ int main(void)
     test_screens("ru", RU);
     test_screens("es", ES);
     test_screens("fr", FR);
+    test_screens("de", DE);
     test_unpack();
     test_steps();
     test_nothing();
