@@ -546,7 +546,8 @@ static unsigned blocks(pce_t *p, int left)
             wait = 0;
             more = false;
         }
-        spent += 6 + (wait >> 8);
+        spent += 6 + (wait >> 8) + p->wait;
+        p->wait = 0;
         int inc = c->toggle ? -1 : 1;
         c->src += c->block == 0xc3 ? -1 : c->block == 0xf3 ? inc : 1;
         c->dst += c->block == 0xc3 ? -1 : c->block == 0xe3 ? inc : c->block == 0xd3 ? 0 : 1;
