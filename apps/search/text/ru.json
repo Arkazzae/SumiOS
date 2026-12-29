@@ -1,15 +1,13 @@
 {
   "language": "Русский",
   "ask": "Что ищем?",
-  "searching": "Поиск…",
-  "asking": "Спрашиваю Mwmbl и Википедию",
   "nothing": "Ничего не найдено",
-  "other_words": "Попробуйте другие слова",
+  "other_words": "Измените запрос",
   "offline": "Нет Wi-Fi",
   "check": "Загляните в Настройки",
   "refused": "Сервис отказал",
-  "later": "Mwmbl: повторите позже",
+  "later": "подождите",
   "failed": "Нет ответа",
   "again": "Enter спросит снова",
-  "enlarge": "Enter: весь"
+  "enlarge": "Enter: крупно"
 }

@@ -1643,6 +1643,9 @@ $(BUILD)/stage/cities.o: tools/stage/cities.c components/system/src/city_api.c $
 # vpn/encoder.c includes the QR encoder, so rebuild when either source changes.
 $(BUILD)/app_vpn: INCLUDED := apps/qr/qr.c
 $(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
+# The same encoder, and the tables of characters of Wikipedia.
+$(BUILD)/app_search: INCLUDED := apps/qr/qr.c
+$(BUILD)/app_search: apps/qr/qr.c apps/qr/qr.h apps/wikipedia/plain.h
 
 # The bundled playlist is also available on the host without a card.
 $(BUILD)/app_radio: $(TEXT)/apps/radio/text/stations.m3u.inc
