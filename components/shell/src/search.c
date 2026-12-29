@@ -237,7 +237,7 @@ void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at)
         } else if (found >= SHELL_ROWS) {
             int row = found - SHELL_ROWS;
             /* These names need the room of the kind. */
-            bool alone = row == ROW_INTERNET || row == ROW_LOCK;
+            bool alone = row == ROW_INTERNET || row == ROW_LOCK || row == ROW_NOTICES;
             results[count] = (ui_result_t){row_icon(row), n[0], alone ? NULL : kinds[1]};
         } else {
             ui_app_t tile = entry_tile(sh, found, &icons[count], NULL);

@@ -71,6 +71,22 @@ static const struct {
     {TEXT_LOCK_START, TEXT, NONE},
     {TEXT_PIN_CHANGE, ROW, NONE},
     {TEXT_PIN_OFF, ROW, NONE},
+    {TEXT_NOTICES, MAIN, TEXT_NOTICES_QUIET}, /* As TEXT_INTERNET. */
+    {TEXT_NOTICES, TITLE, NONE},
+    {TEXT_NOTICES_QUIET, VALUE, NONE},
+    {TEXT_NOT_DISTURB, ROW, SWITCH},
+    {TEXT_NOTICES_SOUND, ROW, SWITCH},
+    {TEXT_NOTICES_EMPTY, TEXT, NONE}, /* In test_notices, with the rest of that screen. */
+    {TEXT_NOTICES_EMPTY_LINE, TEXT, NONE},
+    {TEXT_NOTICES_CLEAR, TEXT, NONE},
+    {TEXT_MUTE, CHOICE, NONE},
+    {TEXT_UNMUTE, CHOICE, NONE},
+    {TEXT_UNMUTE, VALUE, NONE},
+    {TEXT_MUTE_BODY, TEXT, NONE},
+    {TEXT_UNMUTE_BODY, TEXT, NONE},
+    {TEXT_MUTE_SYSTEM, TEXT, NONE},
+    {TEXT_MUTE_FULL, TEXT, NONE},
+    {TEXT_NOTICES_APP_GONE, TEXT, NONE},
     {TEXT_VOLUME, FOUND, PERCENT},
     {TEXT_SCREEN_OFF, ROW, CHOSEN},
     {TEXT_DISPLAY, FOUND, CHOSEN},
@@ -462,8 +478,10 @@ static int used(const char *l, int i)
         return max(width(UI_FONT_VALUE, "23:59"), width(UI_FONT_VALUE, text_in(l, TEXT_NOT_SET)));
     case PERCENT:
         return width(UI_FONT_VALUE, "100%");
-    default:
+    case CHOSEN:
         return chosen(l, places[i].id);
+    default:
+        return width(UI_FONT_VALUE, text_in(l, (text_t)places[i].value));
     }
 }
 
@@ -728,6 +746,24 @@ static void test_store(const char *l)
     CHECK(dialog_lines(text_in(l, TEXT_FILE_MISMATCH), text_in(l, TEXT_FILE_MISMATCH_BODY)) <= 3);
 }
 
+/* The notifications, in components/ui/src/notices.c, their dialogs under the shortest title, and
+ * how many are new, on the clock and the lock. */
+static void test_notices(const char *l)
+{
+    fits(l, text_in(l, TEXT_NOTICES_EMPTY), UI_FONT_APP, 224);
+    fits(l, text_in(l, TEXT_NOTICES_EMPTY_LINE), UI_FONT_VALUE, 224);
+    fits(l, text_in(l, TEXT_NOTICES_CLEAR), UI_FONT_VALUE, 222 - 45);
+    fits(l, text_in(l, TEXT_MUTE), UI_FONT_APP, 210);
+    static const text_t bodies[] = {TEXT_MUTE_BODY, TEXT_UNMUTE_BODY, TEXT_MUTE_SYSTEM,
+                                    TEXT_MUTE_FULL, TEXT_NOTICES_APP_GONE};
+    for (size_t i = 0; i < sizeof bodies / sizeof *bodies; i++)
+        CHECK(dialog_lines("", text_in(l, bodies[i])) <= 3);
+    char line[64];
+    static const uint8_t counts[] = {1, 2, 5, 12};
+    for (size_t i = 0; i < sizeof counts; i++)
+        fits(l, text_unread(l, line, sizeof line, counts[i]), UI_FONT_VALUE_STRONG, 216);
+}
+
 /* The card as a USB drive, in components/ui/src/drive.c: the most MB there can be, and the dialog. */
 static void test_drive(const char *l)
 {
@@ -831,6 +867,7 @@ static void test_fit(void)
               country[1] <= 'Z');
         test_dialogs(language);
         test_store(language);
+        test_notices(language);
         test_drive(language);
         test_games(language);
         test_hello(language);
