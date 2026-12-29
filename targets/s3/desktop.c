@@ -939,8 +939,9 @@ static void window_at(unsigned x, unsigned columns)
 }
 
 #if defined S3_BOOT_APPS && defined S3_CARD
-/* The lock is made of the shell's parts, which draw levels of white. */
-static void lock_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+/* The lock is made of the shell's parts, which draw levels of white. Shown
+ * too rarely for a place in internal RAM, unlike what calls it. */
+static __attribute__((noinline)) void lock_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
 {
     gfx_surface_t s;
     uint8_t *levels = (uint8_t *)window;

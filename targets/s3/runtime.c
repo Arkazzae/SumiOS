@@ -458,28 +458,37 @@ static void battery(void *context, uint32_t now)
 }
 #endif
 
-static void light(void *context, uint32_t now)
+/* What keeps the screen lit. Apart from light() and noinline: it runs too
+ * rarely for a place in internal RAM. */
+static __attribute__((noinline)) awake_facts_t awake_facts(int64_t now)
 {
-    session_t *s = context;
+    (void)now; /* Without a card and apps nothing holds it. */
     awake_facts_t facts = {.off = s3_off_time()};
 #ifdef S3_CARD
     /* What an app plays holds nothing once the lock hides the app. */
     if (s3_voice_capture() || s3_pcm_input() || (s3_pcm_active() && !s3_locked()) || s3_transfer()->state != LINK_CLOSED ||
         s3_hid_pending() || s3_portal_pending() || s3_drive_pending())
-        facts.held = s->desktop->now + 1000000;
+        facts.held = now + 1000000;
 #endif
 #ifdef S3_BLE
     if (s3_ble_awake())
-        facts.held = s->desktop->now + 1000000;
+        facts.held = now + 1000000;
 #endif
 #ifdef S3_BOOT_APPS
     facts.game = s3_app_game();
     if (s3_shot_busy())
-        facts.held = s->desktop->now + 1000000;
+        facts.held = now + 1000000;
 #ifdef S3_CARD
     facts.game &= !s3_locked();
 #endif
 #endif
+    return facts;
+}
+
+static void light(void *context, uint32_t now)
+{
+    session_t *s = context;
+    awake_facts_t facts = awake_facts(s->desktop->now);
     int64_t next;
     awake_state_t state = awake_at(&s->awake, s->desktop->now, &facts, &next);
 #ifdef S3_WIFI
@@ -871,6 +880,19 @@ static void input(void *context, uint32_t now)
     } while (++taken < S3_KEYS_MOST && s->desktop->keyboard && s3_keys_waiting());
 }
 
+#ifdef S3_BOOT_APPS
+/* Takes the picture that was asked for, now that it is on the screen. Once in
+ * a long while, so noinline: paint() is in internal RAM. */
+static __attribute__((noinline)) void shoot(session_t *s, uint32_t now)
+{
+    s->desktop->shoot = false;
+    if (s3_shot_start(s->desktop))
+        s3_arm(&s->tasks[SHOT], now, 0, 0);
+    else
+        redraw(s, now);
+}
+#endif
+
 static void paint(void *context, uint32_t now)
 {
     session_t *s = context;
@@ -917,13 +939,8 @@ static void paint(void *context, uint32_t now)
         s3_arm(&s->tasks[REDRAW], now, s3_draw_delay(s->desktop->now, s->desktop->next_draw), 0);
     }
 #ifdef S3_BOOT_APPS
-    if (s->desktop->shoot && !s->offset && s3_strip_piece()) {
-        s->desktop->shoot = false;
-        if (s3_shot_start(s->desktop))
-            s3_arm(&s->tasks[SHOT], now, 0, 0);
-        else
-            redraw(s, now);
-    }
+    if (s->desktop->shoot && !s->offset && s3_strip_piece())
+        shoot(s, now);
 #endif
 }
 
