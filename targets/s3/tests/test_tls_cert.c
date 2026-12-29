@@ -1,6 +1,10 @@
 /* Certificate path validation: hierarchies made by OpenSSL for this run,
  * then the chains real services sent, checked against the built-in roots
  * at the date they were saved. */
+#include "../tls/cert.h"
+/* The built-in roots, or a copy with one of the test's. */
+static const tls_root_t *const real_roots = tls_roots, *root_table = tls_roots;
+#define tls_roots root_table
 #define EC_KEY cert_ec_key /* also a type of OpenSSL */
 #include "../tls/cert.c"
 #undef EC_KEY
@@ -611,6 +615,47 @@ static void remembering(void)
     tls_hash(32, top.der, top.size, pin[0]);
     CHECK_EQ(computed(&peer, list, 3, DONE), 0);
 
+    /* The extra CA itself, with the name and the key that verified: one with
+     * an unknown critical extension, one that is no CA. Also without marks,
+     * where the two signatures below it are computed first. */
+    for (unsigned i = 0; i < 2; ++i) {
+        spec = authority("Far root");
+        spec.key = far.key;
+        spec.unknown = i == 0;
+        if (i)
+            spec.basic = "critical,CA:FALSE";
+        REQUIRE(chain_make(&other, &spec, NULL));
+        peer = trusting(&far, HOST, now);
+        CHECK_EQ(computed(&peer, list, 3, DONE), 0);
+        peer = trusting(&other, HOST, now);
+        CHECK_EQ(computed(&peer, list, 3, FAIL), 0);
+        memset(&verified, 0, sizeof verified);
+        CHECK_EQ(computed(&peer, list, 3, FAIL), 2);
+        peer = trusting(&far, HOST, now);
+        CHECK_EQ(computed(&peer, list, 3, DONE), 1);
+        chain_free(&other);
+    }
+
+    /* A built-in root that allows two intermediates, then only one. None of
+     * the real ones has a limit, so the test's root takes a place. */
+    static tls_root_t table[64];
+    cert_t parsed;
+    tls_public_t key;
+    REQUIRE(tls_root_count <= sizeof table / sizeof *table);
+    memcpy(table, tls_roots, tls_root_count * sizeof *table);
+    REQUIRE(parse(far.der, far.size, &parsed) && tls_cert_key(far.der, far.size, &key));
+    table[1] = (tls_root_t){.subject = parsed.subject.p, .key = key.data, .subject_size = (uint16_t)parsed.subject.n,
+                            .key_size = key.size, .type = key.type, .path = 2};
+    root_table = table;
+    peer = (tls_peer_t){.name = HOST, .now = now, .roots = true};
+    CHECK_EQ(computed(&peer, list, 3, DONE), 1);
+    CHECK_EQ(computed(&peer, list, 3, DONE), 0);
+    table[1].path = 1;
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 0);
+    memset(&verified, 0, sizeof verified);
+    CHECK_EQ(computed(&peer, list, 3, FAIL), 2);
+    root_table = real_roots;
+
     /* A path of remembered signatures ends at TLS_DEPTH too. The same links
      * fill the table through shorter paths first. */
     chain_cert_t level[TLS_DEPTH], end[TLS_DEPTH];
@@ -648,6 +693,15 @@ static void remembering(void)
     for (unsigned i = MARKS; i; --i) {
         const chain_cert_t *one[] = {&many[i]};
         CHECK_EQ(computed(&peer, one, 1, DONE), 0);
+    }
+    /* Every byte of a mark counts: with any one changed, it is another's. */
+    const __typeof__(verified) full = verified;
+    for (unsigned i = 0; i < MARK; ++i) {
+        const chain_cert_t *last[] = {&many[MARKS]};
+        verified.mark[0][i] ^= (uint8_t)(1u << (i % 8)); /* the ninth took the first place */
+        CHECK_EQ(computed(&peer, last, 1, DONE), 1);
+        verified = full;
+        CHECK_EQ(computed(&peer, last, 1, DONE), 0);
     }
     const chain_cert_t *first[] = {&many[0]}, *second[] = {&many[1]}, *third[] = {&many[2]};
     CHECK_EQ(computed(&peer, first, 1, DONE), 1);
