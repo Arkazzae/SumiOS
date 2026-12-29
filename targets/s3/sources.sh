@@ -110,7 +110,7 @@ drivers="runtime.c clock.c scheduler.c idle.S bus.c panel.c $awake -I$board -I..
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
                 card/apps.c card/permit.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
-                ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c sideload.c"
+                ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c sideload.c transfer_apps.c"
 # A detached checkout, including a release tag, always defaults to the
 # public Store. Allow building either channel explicitly from a source archive.
 if [ -z "${S3_STORE_CHANNEL:-}" ]; then

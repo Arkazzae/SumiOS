@@ -28,12 +28,12 @@ bool os_time(os_time_t *time)
 }
 
 /* No app packages here, only files. */
-bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32])
+s3_apps_open_t s3_transfer_says(const char *id, uint32_t size, const uint8_t sha256[32])
 {
     (void)id;
     (void)size;
     (void)sha256;
-    return false;
+    return S3_APPS_FOREIGN;
 }
 
 uint8_t *s3_app_staging(unsigned size)
@@ -42,16 +42,14 @@ uint8_t *s3_app_staging(unsigned size)
     return NULL;
 }
 
-s3_apps_open_t s3_apps_install(const uint8_t *package, uint32_t size)
+s3_apps_open_t s3_transfer_install(const char *id, const uint8_t *package, uint32_t size,
+                                   const uint8_t *allow)
 {
+    (void)id;
     (void)package;
     (void)size;
+    (void)allow;
     return S3_APPS_FOREIGN;
-}
-
-static bool install(const uint8_t *package, uint32_t size)
-{
-    return s3_apps_install(package, size) == S3_APPS_READY;
 }
 
 static unsigned incoming(uint8_t *bytes, unsigned room)
@@ -97,7 +95,7 @@ static uint32_t cycles(void)
 static bool session(unsigned attempt)
 {
     static const s3_transfer_link_t link = {
-        incoming, outgoing, s3_apps_official, s3_app_staging, install
+        incoming, outgoing, s3_transfer_says, s3_app_staging, s3_transfer_install
     };
     const s3_transfer_view_t *view = s3_transfer();
     s3_clock_t clock = {.boundary = cycles()};

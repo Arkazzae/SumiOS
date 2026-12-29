@@ -59,7 +59,7 @@ TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
-TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps $(BUILD)/test_s3_permit
+TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps $(BUILD)/test_s3_permit $(BUILD)/test_s3_transfer_apps
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
@@ -456,11 +456,27 @@ $(BUILD)/net_bridge_dev $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c targe
 	    -Itargets/s3/tls -I$(TEXT)/targets/s3 -o $@ \
 	    $(filter-out targets/s3/ip/opencores.c targets/s3/net/portal.c targets/s3/store.c %/text.c %/direct.c,$(filter %.c,$^)) $(filter %.o,$^) $@_direct.o
 
-$(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
-                         targets/s3/boot/loader/sha256.c targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
-                         $(wildcard targets/s3/card/*.h targets/s3/boot/loader/*.h) $(HEADERS)
+# What a package from USB goes through: the library, the owner's list and the
+# settings store are the device's own.
+S3_TRANSFER_APPS := targets/s3/transfer_apps.c $(addprefix targets/s3/card/,apps.c permit.c install.c) $(S3_FILES) \
+                    targets/s3/boot/catalog/gate.c targets/s3/boot/loader/sha256.c targets/s3/store.c \
+                    targets/s3/tests/nor.c components/system/src/library.c components/system/src/catalog.c \
+                    targets/s3/tests/transfer_library.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
+                    targets/s3/tests/nor.h $(wildcard targets/s3/*.h targets/s3/card/*.h targets/s3/boot/loader/*.h \
+                    targets/s3/boot/catalog/*.h targets/s3/svc/settings.h)
+$(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c targets/s3/transfer.c $(S3_TRANSFER_APPS) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_FLASH_STORE -Icomponents/portal/src -o $@ $(filter %.c,$^)
+
+# Its install, with flash that fails or stops at every step, and the texts of
+# the transfer screen in every language.
+$(BUILD)/test_s3_transfer_apps: targets/s3/tests/test_transfer_apps.c $(S3_TRANSFER_APPS) $(TEXT)/targets/s3/text/text.c \
+                                $(addprefix components/gfx/src/,text.c color.c surface.c) \
+                                $(addprefix components/gfx/assets/,latin.c font_inter_12_600.c font_inter_15_600.c) \
+                                tests/test.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_FLASH_STORE -Icomponents/portal/src -I$(TEXT)/targets/s3 \
+	    -o $@ $(filter %.c,$^)
 
 # The large disk keeps more than one sector of links.
 $(BUILD)/test_s3_files $(BUILD)/test_s3_files_large: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/ssh/key.c targets/s3/svc/accounts.c targets/s3/svc/access.c targets/s3/svc/rules.c \
