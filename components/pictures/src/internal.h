@@ -56,8 +56,10 @@ struct picture {
     uint32_t width, height; /* In the file. */
     uint8_t format, turn;
     bool lost;
+    uint8_t held;  /* What the card code still has in this call, see pictures.c. */
     int32_t work;  /* Left in this step. */
     int32_t reads; /* What the card may still take in this call, whatever the file says. */
+    uint32_t sector; /* The last one that was read. */
     uint32_t room; /* Bytes behind this structure, */
     uint32_t used; /* and those taken. */
     void *state;   /* Of the format, in that room. */
@@ -70,6 +72,9 @@ void *picture_take(picture_t *p, size_t size);
 
 /* Reads exactly `size` bytes. False behind the end, or when the source fails, which sets `lost`. */
 bool picture_read_at(picture_t *p, uint32_t at, void *data, size_t size);
+/* For a jump of any length. False when the step is over on the way there: ask again in the next one.
+ * Also true when the source fails, as the read behind it then does. */
+bool picture_near(picture_t *p, uint32_t at);
 
 /* A file read forwards through a buffer. */
 typedef struct {

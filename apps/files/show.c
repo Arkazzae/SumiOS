@@ -7,7 +7,7 @@ enum {
     GROW_MOST = 8,    /* and at most so many times. */
     MOVE = 48,        /* Pixels for an arrow. */
     SILENT = 400000,
-    WORK_FIRST = 8000,
+    WORK_FIRST = 12000,
     WORK_LEAST = 2000,
     WORK_MOST = 40000,
     FRAME_SLOW = 40000, /* Two refreshes and a little. Keys and sound go on well below it. */

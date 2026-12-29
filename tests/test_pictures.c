@@ -29,7 +29,9 @@ typedef struct {
     uint32_t size, fails_at; /* A read behind it gives nothing. */
     uint32_t read;
     int fails_in;  /* The read that gives nothing, counted down, 0 for none. */
-    uint32_t cost; /* Microseconds on the card of the device, docs/hardware.md. */
+    uint32_t cost; /* Microseconds on the card of the device, docs/hardware.md. What it takes to find a
+                    * place in a long file is in targets/s3/tests/test_pictures.c. */
+    uint32_t held; /* Behind the last sector that was read, which costs nothing again. */
 } card_t;
 
 static size_t read_card(void *user, uint32_t at, void *data, size_t size)
@@ -38,7 +40,11 @@ static size_t read_card(void *user, uint32_t at, void *data, size_t size)
     CHECK(at <= c->size && size <= c->size - at);
     if (at + size > c->fails_at || (c->fails_in && !--c->fails_in))
         return 0;
-    c->cost += (uint32_t)(480 + size * 300 / 512);
+    if (size) {
+        uint32_t first = at / 512, end = (at + (uint32_t)size - 1) / 512 + 1;
+        c->cost += 10 + 700 * (end - first - (first + 1 == c->held));
+        c->held = end;
+    }
     memcpy(data, c->data + at, size);
     c->read += (uint32_t)size;
     return size;
@@ -94,7 +100,7 @@ static void pixels_of_every_file(void)
     static uint8_t data[FILE_MAX_SIZE];
     static uint16_t pixels[PIXELS];
     for (int i = 0; i < FILES; i++) {
-        card_t card = {data, load(files[i].name, data), UINT32_MAX, 0, 0, 0};
+        card_t card = {data, load(files[i].name, data), UINT32_MAX, 0, 0, 0, 0};
         picture_source_t source = {read_card, &card, card.size};
         picture_t *p = malloc(MEMORY);
         uint32_t w, h;
@@ -144,7 +150,7 @@ static void views(void)
     static uint8_t data[FILE_MAX_SIZE];
     static uint16_t fresh[PIXELS], pixels[PIXELS];
     for (int i = 0; i < FILES; i++) {
-        card_t card = {data, load(files[i].name, data), UINT32_MAX, 0, 0, 0};
+        card_t card = {data, load(files[i].name, data), UINT32_MAX, 0, 0, 0, 0};
         picture_source_t source = {read_card, &card, card.size};
         picture_t *p = malloc(MEMORY), *q = malloc(MEMORY);
         CHECK_EQ(picture_open(p, MEMORY, &source), PICTURE_MORE);
@@ -174,7 +180,7 @@ static void ends_early(void)
         for (uint32_t cut = 0; cut < size; cut += cut < 1000 ? 1 : 97) {
             uint8_t *copy = malloc(cut + 1);
             memcpy(copy, data, cut);
-            card_t card = {copy, cut, UINT32_MAX, 0, 0, 0};
+            card_t card = {copy, cut, UINT32_MAX, 0, 0, 0, 0};
             picture_source_t source = {read_card, &card, cut};
             picture_t *p = malloc(MEMORY);
             picture_result_t r = picture_open(p, MEMORY, &source);
@@ -184,7 +190,7 @@ static void ends_early(void)
             CHECK(r == PICTURE_DAMAGED || (r == PICTURE_DONE && cut + 64 > size));
             free(p);
 
-            card = (card_t){data, size, cut, 0, 0, 0};
+            card = (card_t){data, size, cut, 0, 0, 0, 0};
             source = (picture_source_t){read_card, &card, size};
             p = malloc(MEMORY);
             r = picture_open(p, MEMORY, &source);
@@ -235,7 +241,7 @@ static void samples(void)
     static uint16_t fresh[PIXELS], pixels[PIXELS];
     static const picture_view_t close = {8 * SAMPLE_W, 8 * SAMPLE_H, 30, 60, 0, 0, 240, 135, true};
     for (int i = 0; i < SAMPLES; i++) {
-        card_t card = {data, sample(i, data), UINT32_MAX, 0, 0, 0};
+        card_t card = {data, sample(i, data), UINT32_MAX, 0, 0, 0, 0};
         picture_source_t source = {read_card, &card, card.size};
         picture_t *p = malloc(MEMORY);
         uint32_t w, h;
@@ -254,7 +260,7 @@ static void samples(void)
 static void one_read_fails(const char *name, const uint8_t *data, uint32_t size)
 {
     static uint16_t good[3][PIXELS], pixels[PIXELS];
-    card_t card = {data, size, UINT32_MAX, 0, 0, 0};
+    card_t card = {data, size, UINT32_MAX, 0, 0, 0, 0};
     picture_source_t source = {read_card, &card, size};
     picture_t *p = malloc(MEMORY);
     picture_view_t views[3] = {{0}};
@@ -319,7 +325,7 @@ static double cpu_ms(void)
     return (double)clock() * 1e3 / CLOCKS_PER_SEC;
 }
 
-enum { STEP = 8000, OPEN_MOST = 1010000, STEP_MOST = STEP + 12000, STEP_CPU = 60, APP_MEMORY = 46400 };
+enum { STEP = 8000, OPEN_MOST = 1010000, STEP_MOST = STEP + 12000, STEP_CPU = 60, APP_MEMORY = 46408 };
 
 /* Opens a file and draws it small and large. No call may take more of the card, or of the processor
  * here, than is good on the device. Gives the result of the small one. */
@@ -328,7 +334,7 @@ static picture_result_t in_time(const char *name, made_t *m, int calls_most)
     uint8_t *data = malloc(m->size); /* Exactly as much. */
     memcpy(data, m->data, m->size);
     static uint16_t pixels[PIXELS];
-    card_t card = {data, m->size, UINT32_MAX, 0, 0, 0};
+    card_t card = {data, m->size, UINT32_MAX, 0, 0, 0, 0};
     picture_source_t source = {read_card, &card, m->size};
     picture_t *p = malloc(APP_MEMORY);
     double cpu = cpu_ms(), most_cpu = 0;
@@ -382,7 +388,7 @@ static double tall_ms(bool interlaced)
     made_t m = {0};
     make_png(&m, 8, 65535, 1, 0, interlaced, false, true);
     for (int i = 0; i < 5; i++) {
-        card_t card = {m.data, m.size, UINT32_MAX, 0, 0, 0};
+        card_t card = {m.data, m.size, UINT32_MAX, 0, 0, 0, 0};
         picture_source_t source = {read_card, &card, m.size};
         picture_t *p = malloc(MEMORY);
         CHECK_EQ(picture_open(p, MEMORY, &source), PICTURE_MORE);
@@ -475,7 +481,7 @@ static void made_to_be_slow(void)
     make_jpeg(&rest, grey);
     put(&k, rest.data + 2, rest.size - 2);
     free(rest.data);
-    CHECK_EQ(in_time("entries of Exif", &k, CALLS), PICTURE_DAMAGED);
+    CHECK_EQ(in_time("entries of Exif", &k, CALLS), PICTURE_DONE);
 
     /* Blocks of deflate without anything in them. */
     for (int kind = 0; kind < 2; kind++) {
@@ -563,7 +569,7 @@ static void extremes(void)
     static uint16_t pixels[PIXELS];
     static const picture_view_t end = {20000, 20000, 0, 19865, 0, 0, 240, 135, true};
     make_gif(&m, 20000, 20000);
-    card_t card = {m.data, m.size, UINT32_MAX, 0, 0, 0};
+    card_t card = {m.data, m.size, UINT32_MAX, 0, 0, 0, 0};
     picture_source_t source = {read_card, &card, m.size};
     picture_t *p = malloc(MEMORY);
     CHECK_EQ(picture_open(p, MEMORY, &source), PICTURE_MORE);
@@ -607,7 +613,7 @@ static void mistakes(int times, int times_made)
                 uint32_t at = rnd(3) ? rnd(early) : rnd(size);
                 copy[at] = rnd(2) ? (uint8_t)rnd(256) : copy[at] ^ (uint8_t)(1u << rnd(8));
             }
-            card_t card = {copy, size, UINT32_MAX, 0, 0, 0};
+            card_t card = {copy, size, UINT32_MAX, 0, 0, 0, 0};
             picture_source_t source = {read_card, &card, size};
             size_t memory = rnd(4) ? MEMORY : PICTURE_LEAST + rnd(MEMORY - PICTURE_LEAST);
             picture_t *p = malloc(memory);
@@ -648,7 +654,7 @@ static void refused(void)
                   {"just some text here", PICTURE_UNKNOWN}};
     static uint64_t memory[PICTURE_LEAST / 8];
     for (int i = 0; i < 3; i++) {
-        card_t card = {(const uint8_t *)others[i].head, 16, UINT32_MAX, 0, 0, 0};
+        card_t card = {(const uint8_t *)others[i].head, 16, UINT32_MAX, 0, 0, 0, 0};
         picture_source_t source = {read_card, &card, 16};
         CHECK_EQ(picture_open(memory, sizeof memory, &source),
                  others[i].format ? PICTURE_FOREIGN : PICTURE_DAMAGED);
