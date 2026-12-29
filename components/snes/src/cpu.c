@@ -67,7 +67,7 @@ static __attribute__((noinline)) unsigned load(snes_t *s, unsigned a)
 static __attribute__((noinline)) unsigned load_word(snes_t *s, unsigned a)
 {
     /* The last byte of a window has its neighbour elsewhere. */
-    if ((a & 1023) != 1023) {
+    if ((a & (SNES_PAGE - 1)) != SNES_PAGE - 1) {
         const uint8_t *p = memory(s, a);
         if (p)
             return word(p);
@@ -84,7 +84,7 @@ static inline unsigned read_value(snes_t *s, unsigned a, bool narrow)
 static __attribute__((noinline)) void store(snes_t *s, unsigned a, unsigned v, bool narrow)
 {
     uint8_t *p = memory(s, a);
-    if (!p || (!narrow && (a & 1023) == 1023)) {
+    if (!p || (!narrow && (a & (SNES_PAGE - 1)) == SNES_PAGE - 1)) {
         snes_write(s, a, v);
         if (!narrow)
             snes_write(s, a + 1, v >> 8);

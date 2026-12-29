@@ -1,9 +1,11 @@
 #include "internal.h"
 
-/* The page of the cartridge at an offset. A partial final bank mirrors down by each remaining
+/* The page of the cartridge at an address. A partial final bank mirrors down by each remaining
  * address line. */
-static unsigned page_at(const snes_t *s, unsigned offset)
+static unsigned page_at(const snes_t *s, unsigned address)
 {
+    unsigned offset =
+        s->hirom ? address & 0x3fffff : (address & 0x7f0000) >> 1 | (address & 0x7fff);
     if (offset >= s->rom_size) {
         unsigned base = 0, size = s->rom_size;
         for (unsigned bit = SNES_MAX >> 1; offset >= size; bit >>= 1) {
@@ -19,18 +21,13 @@ static unsigned page_at(const snes_t *s, unsigned offset)
     }
     return offset & ~(SNES_PAGE - 1);
 }
-/* The core holds two pages, one with code and one with data. Only the last two asked for stay
- * valid, so the one that is kept is asked for once more. */
 enum { NO_PAGE = 1u << 31 };
-static const uint8_t *page(snes_t *s, unsigned at, unsigned keep)
+static const uint8_t *page(snes_t *s, unsigned at)
 {
-    if (s->error)
-        return NULL;
-    if (keep != NO_PAGE)
-        s->page(s->user, keep);
-    const uint8_t *p = s->page(s->user, at);
+    const uint8_t *p = s->error ? NULL : s->page(s->user, at);
     if (!p) {
-        s->error = SNES_IO;
+        if (!s->error)
+            s->error = SNES_IO;
         s->until = 0;
     }
     return p;
@@ -38,12 +35,12 @@ static const uint8_t *page(snes_t *s, unsigned at, unsigned keep)
 static uint8_t rom(snes_t *s, unsigned address)
 {
     if (address - s->data_at >= SNES_PAGE) {
-        unsigned at = page_at(s, s->hirom ? address & 0x3fffff
-                                          : (address & 0x7f0000) >> 1 | (address & 0x7fff));
-        const uint8_t *p = at == s->code_page ? s->code : page(s, at, s->code_page);
-        s->data_at = NO_PAGE;
-        if (!p)
+        unsigned at = page_at(s, address);
+        const uint8_t *p = at == s->code_page ? s->code : page(s, at);
+        if (!p) {
+            s->data_at = s->data_page = NO_PAGE;
             return 0;
+        }
         s->data = p;
         s->data_page = at;
         s->data_at = address & ~(SNES_PAGE - 1);
@@ -161,12 +158,12 @@ void snes_code(snes_t *s, unsigned address)
         s->code_at = address & 0xff0000;
         s->code_size = 8192;
     } else if (((bank & 0x40) || a >= 32768) && !cart_ram(s, bank, a, &index)) {
-        rom(s, address);
-        if (s->data_at == NO_PAGE)
+        unsigned at = page_at(s, address);
+        s->code = at == s->data_page ? s->data : page(s, at);
+        if (!s->code)
             return;
-        s->code = s->data;
-        s->code_at = s->data_at;
-        s->code_page = s->data_page;
+        s->code_at = address & ~(SNES_PAGE - 1);
+        s->code_page = at;
         s->code_size = SNES_PAGE;
     }
 }
@@ -414,7 +411,7 @@ snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned size,
     s->user = user;
     s->page = page;
     s->rom_size = size;
-    s->code_page = s->data_at = NO_PAGE;
+    s->code_page = s->data_page = s->data_at = NO_PAGE;
     uint8_t low[64], high[64];
     int lo = header(s, 0x7fc0, low), hi = header(s, 0xffc0, high);
     if (s->error)
@@ -422,7 +419,7 @@ snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned size,
     if (hi < 0 && lo < 0)
         return s->error = SNES_BAD_ROM;
     s->hirom = hi > lo;
-    s->data_at = NO_PAGE; /* The headers were read as in a LoROM. */
+    s->data_page = s->data_at = NO_PAGE; /* The headers were read as in a LoROM. */
     uint8_t *h = s->hirom ? high : low;
     if ((h[21] & 0xef) != (s->hirom ? 0x21 : 0x20) || h[22] > 2)
         return s->error = SNES_CHIP;

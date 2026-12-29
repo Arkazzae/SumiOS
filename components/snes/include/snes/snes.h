@@ -8,7 +8,7 @@ enum {
     SNES_WRAM = 128 * 1024,
     SNES_VRAM = 64 * 1024,
     SNES_RAM = SNES_WRAM + SNES_VRAM,
-    SNES_PAGE = 1024,
+    SNES_PAGE = 256,
     SNES_MAX = 4 * 1024 * 1024,
     SNES_WIDTH = 256,
     SNES_HEIGHT = 224,
@@ -27,7 +27,8 @@ enum {
 };
 
 typedef enum { SNES_OK, SNES_BAD_ROM, SNES_CHIP, SNES_NO_RAM, SNES_IO, SNES_STOP } snes_result_t;
-/* The last two pages asked for stay valid. Offsets exclude the copier header. */
+/* The core keeps two pages, `code_page` and `data_page` of snes_t. The bytes of those two must
+ * stay in place while others are asked for. Offsets exclude the copier header. */
 typedef const uint8_t *(*snes_page_t)(void *user, unsigned offset);
 /* The line has 256 colours with blue in bits 0..4, red in 11..15 and green in 21..26. The gaps
  * leave room to mix two of them, and the upper half on the lower one is RGB565. The callback may
@@ -88,7 +89,7 @@ typedef struct {
 } snes_t;
 
 /* Give the core SNES_RAM bytes at a multiple of 4 plus space for cartridge RAM. A ROM must be
- * a multiple of 32 KiB. No pointer into the ROM is kept across page calls. */
+ * a multiple of 32 KiB. */
 snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned rom_size,
                         snes_page_t page, void *user);
 snes_result_t snes_frame(snes_t *s, uint16_t buttons, snes_line_t output, void *user);

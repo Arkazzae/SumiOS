@@ -512,8 +512,29 @@ static void card_cache(void)
     CHECK_EQ(machine.snes.error, SNES_IO);
     CHECK_EQ(machine.misses, 1);
     snes_close(&machine);
-    stage_close();
     stage_card_in(true);
+
+    /* Sixteen pages pass through the few there are, and each word has to come from the right
+     * one while the code stays in place:
+     * CLC; XCE; REP #30; LDX #0; loop: LDA C09000,X; STA 7E1000,X; TXA; CLC; ADC #0102;
+     * TAX; CPX #1000; BCC loop; STP */
+    static const uint8_t walk[] = {0x18, 0xfb, 0xc2, 0x30, 0xa2, 0, 0, 0xbf, 0, 0x90, 0xc0,
+                                   0x9f, 0, 0x10, 0x7e, 0x8a, 0x18, 0x69, 2, 1, 0xaa, 0xe0, 0,
+                                   0x10, 0x90, 0xed, 0xdb};
+    memcpy(rom + 32768, walk, sizeof walk);
+    for (unsigned i = 0; i < 4096; i += 2)
+        put_word(rom + 0x9000 + i, i * 7 + 1);
+    stage_bytes("/snes/Walk.smc", cart, 65536 + 512);
+    CHECK(!snes_open(&machine, "Walk.smc"));
+    snes_play(&machine, NULL, 0);
+    CHECK(machine.misses > machine.slots);
+    unsigned words = 0;
+    for (unsigned i = 0; i < 4096; i += 0x102, words++)
+        CHECK_EQ(machine.snes.ram[0x1000 + i] | machine.snes.ram[0x1001 + i] << 8,
+                 (i * 7 + 1) & 65535);
+    CHECK_EQ(words, 16);
+    snes_close(&machine);
+    stage_close();
 }
 
 int main(void)

@@ -9,14 +9,16 @@ app requires no Rust toolchain, external emulator, BIOS or game download.
 
 Call `snes_init` with a zero-based ROM page reader and caller-owned memory.
 Pass the size of the cartridge after removing any copier header. A page is
-1 KiB and remains valid until the next request. The core retains a pointer only
-to the most recent page. ROM reads wrap according to the populated address lines.
+256 bytes. The core works on two of them, one with code and one with data, and names
+them in `code_page` and `data_page`: keep their bytes in place while it asks for others.
+ROM reads wrap according to the populated address lines.
 
 The block holds 128 KiB of work RAM, 64 KiB of video RAM and up to 32 KiB of
 cartridge RAM. The system guarantees a 200 KiB block for this app. With 8 KiB of
-cartridge RAM that leaves no space for extra ROM pages. The app keeps two pages in
-its state and uses any spare block space for more, up to 72 pages in total.
-More than 96 page misses in one frame stops the game. Sky Post reads from flash.
+cartridge RAM that leaves no space for extra ROM pages. The app keeps four pages in
+its state and uses any spare block space for more, up to 255 pages in total. Pages in
+frequent use stay longest. A frame that reads more than 96 KiB from the card stops the
+game. Sky Post reads from flash.
 
 Call `snes_frame` with the first controller's bits and an optional scanline callback.
 The callback gets each of 224 lines as 256 colours in 32-bit words, spread so that two
