@@ -31,7 +31,7 @@ static unsigned direction(int x, int y)
 static void affine(gba_t *g, unsigned src, unsigned dst, unsigned n, unsigned stride, bool bg)
 {
     if (n > 4096) {
-        g->error = GBA_UNSUPPORTED;
+        gba_fail(g, GBA_UNSUPPORTED);
         return;
     }
     while (n-- && !g->error) {
@@ -63,7 +63,7 @@ static void bit_unpack(gba_t *g, unsigned src, unsigned dst, unsigned info)
     if (!from || from > 8 || (from & (from - 1)) || !to || to > 32 || (to & (to - 1)))
         return;
     if (length * to / from > 262144) {
-        g->error = GBA_UNSUPPORTED;
+        gba_fail(g, GBA_UNSUPPORTED);
         return;
     }
     unsigned word = 0, bits = 0;
@@ -87,7 +87,7 @@ static void huffman(gba_t *g, unsigned src, unsigned dst)
 {
     unsigned header = gba_read(g, src, 4), width = header & 15, bytes = header >> 8;
     if ((width != 4 && width != 8) || bytes > 262144) {
-        g->error = GBA_UNSUPPORTED;
+        gba_fail(g, GBA_UNSUPPORTED);
         return;
     }
     unsigned root = src + 5, end = src + 4 + 2 * (gba_read(g, src + 4, 1) + 1);
@@ -102,7 +102,7 @@ static void huffman(gba_t *g, unsigned src, unsigned dst)
         unsigned right = (word >> --bits) & 1, code = gba_read(g, node, 1);
         node = (node & ~1u) + 2 * ((code & 63) + 1) + right;
         if (node >= end || node < root || !--budget) {
-            g->error = GBA_UNSUPPORTED;
+            gba_fail(g, GBA_UNSUPPORTED);
             return;
         }
         if (!(code & (128 >> right)))
@@ -125,7 +125,7 @@ static void unpack(gba_t *g, unsigned src, unsigned dst, unsigned fn)
     if (!(src & 0x0e000000)) /* The BIOS refuses to read itself. */
         return;
     if (left > 262144) {
-        g->error = GBA_UNSUPPORTED;
+        gba_fail(g, GBA_UNSUPPORTED);
         return;
     }
     unsigned flags = 0, bits = 0, run = 0, back = 0, value = 0;
@@ -186,12 +186,15 @@ void gba_swi(gba_t *g, unsigned fn)
     uint32_t *r = c->r, a = r[0], b = r[1], cnt = r[2];
     g->penalty += 20;
     g->latch = 0xe3a02004;
+    if (fn < 6)
+        g->limit = 0; /* These reset or halt the machine. */
     switch (fn) {
     case 0: {
         bool ram = g->iwram[0x7ffa];
         memset(g->iwram + 0x7e00, 0, 512);
         memset(c, 0, sizeof *c);
         c->psr = 31;
+        c->zero = 1;
         c->r[13] = 0x03007f00;
         c->bank[2][0] = 0x03007fa0;
         c->bank[3][0] = 0x03007fe0;
@@ -211,6 +214,7 @@ void gba_swi(gba_t *g, unsigned fn)
         if (a & 16)
             memset(g->oam, 0, sizeof g->oam);
         if (a & 128) {
+            gba_sync(g);
             memset(g->io + 4, 0, 0x58);
             REG(0x20) = REG(0x26) = REG(0x30) = REG(0x36) = 256;
             memset(g->io + 0x58, 0, 0x60);
@@ -272,7 +276,7 @@ void gba_swi(gba_t *g, unsigned fn)
         if (fn == 12)
             n = (n + 7) & ~7u;
         if (n * w > 524288) {
-            g->error = GBA_UNSUPPORTED;
+            gba_fail(g, GBA_UNSUPPORTED);
             break;
         }
         if (cnt & (1 << 24)) {

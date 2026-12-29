@@ -14,9 +14,11 @@ microSD. There is no global mutable state.
 - Save in 32 KiB SRAM, Flash of 64 or 128 KiB or a serial EEPROM of 512 bytes or
   8 KiB. The header does not name the chip: the caller tells `gba_chip`. The app
   looks for the version text of Nintendo's save library in the file.
-- Interpret ARM and Thumb code from the cartridge or RAM. LX7 loads aligned
-  instructions with L16UI and L32I. During a verified display polling loop
-  without timers, the scheduler can advance to the next display event.
+- Interpret ARM and Thumb code from the cartridge or RAM. Straight code runs
+  through a pointer into its page, with the flags unpacked, until the clock
+  reaches the next event: a line, an interrupt of a timer, a DMA. Timers are
+  worked out when a program reads them. A short loop without stores that comes
+  round with the same registers waits for an event, so whole rounds are skipped.
 - The display composes modes 0–5, objects, windows and colour effects one row
   at a time. A skipped frame still advances CPU, DMA, timers and IRQs.
   Bus timing and BIOS services are approximate. With the prefetch bit of WAITCNT
@@ -24,7 +26,7 @@ microSD. There is no global mutable state.
   emulation, no cartridge clock and no motion sensor.
 
 Run `make build/host/app_gba && build/host/app_gba`. Tests exercise the minimum
-block, a working set larger than RAM, card access, the save chips and a scripted flight.
+block, timer events and wait loops, a working set larger than RAM, card access, the save chips and a scripted flight.
 [Sun Run](../../games/sunrun.py) has cumulative frame hashes from the Rust core.
 The app and simulator use the checked-in cartridge. Only rebuilding the game
 needs Clang's ARM assembler.
