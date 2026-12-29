@@ -111,6 +111,25 @@ bool permit_drop(const uint8_t sha256[32])
     return count >= 0 && save(&p, without(&p, count, sha256));
 }
 
+bool permit_try(const uint8_t sha256[32], const uint8_t *instead, permit_try_t *how)
+{
+    memcpy(how->added, sha256, SHA);
+    how->pushed = instead && permit_has(instead);
+    if (how->pushed)
+        memcpy(how->lost, instead, SHA);
+    else /* The oldest of a full list. */
+        how->pushed = permit_at(PERMIT_MAX - 1, how->lost);
+    return permit_add(sha256, instead);
+}
+
+void permit_undo(const permit_try_t *how)
+{
+    if (how->pushed)
+        permit_add(how->lost, how->added);
+    else
+        permit_drop(how->added);
+}
+
 bool permit_reserved(const char *id)
 {
     /* Those of direct_app (system/src/direct), which the host test compares,
