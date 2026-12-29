@@ -13,7 +13,7 @@ const sleep = n => new Promise(resolve => setTimeout(resolve, n))
 let queue = Promise.resolve()
 
 // Actions that carry nothing typed, as http.c on the device lists them. `agree` may.
-const PLAIN = ['settings', 'keys', 'drop', 'access', 'fields', 'withdraw', 'forget', 'agree']
+const PLAIN = ['settings', 'keys', 'drop', 'access', 'fields', 'withdraw', 'forget', 'tidy', 'agree']
 const typed = (action, arg = '') => !PLAIN.includes(action) || (action === 'agree' && /\n[^]/.test(arg))
 
 // A second window queues locally. A rejected or ambiguous write is never replayed.
