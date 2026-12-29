@@ -39,6 +39,10 @@ bool s3_card_foreign(void);
  * card was taken out. os_error() is OS_NO_CARD without one. */
 bool s3_card_here(void);
 
+/* Whether a file named .app came, went or changed on the card since the last
+ * call, whoever did it: the Portal, an app or the system. */
+bool s3_files_packages(void);
+
 /* Private writer without a directory entry. Only finish with a free
  * path publishes the chain. Closing or passing NULL discards it. */
 os_file_t *s3_temp_open(void);

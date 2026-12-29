@@ -101,11 +101,16 @@ static void s3_home_list(bool tell)
 }
 
 /* As the launcher or search slides in: at most once a minute with a card,
- * every 10 s without one. The work borrows the page of the shell's frame,
+ * every 10 s without one, and at once after a package on the card changed.
+ * The work borrows the page of the shell's frame,
  * so the shell draws everything again. */
 static void s3_home_look(desktop_t *d)
 {
     int64_t wait = card_seen ? INT64_C(60000000) : INT64_C(10000000);
+#ifdef S3_CARD
+    if (s3_files_packages())
+        looked = 0;
+#endif
     if (looked && d->now - looked < wait)
         return;
 #ifdef S3_CARD

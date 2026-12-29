@@ -1785,6 +1785,37 @@ static void ssh_cut(bool wide)
     s3_files_release();
 }
 
+static bool put(const char *target, bool replace)
+{
+    os_file_t *f = replace ? s3_temp_open() : os_open(target, OS_WRITE);
+    return f && os_write(f, "CAPP", 4) && (replace ? s3_temp_replace(f, target) : os_close(f));
+}
+
+/* Each way a package comes, goes or changes is told once, and nothing else is. */
+static void packages_change(bool wide)
+{
+    files_fixture(wide);
+    s3_files_packages();
+    CHECK(os_make_folder("/apps") && put("/apps/notes.txt", false) && put("/apps/my app", true));
+    CHECK(os_make_folder("/apps/old.app") && os_remove("/apps/old.app"));
+    CHECK(!s3_files_packages());
+    CHECK(put("/apps/tally.app", true) && s3_files_packages() && !s3_files_packages()); /* New, */
+    CHECK(put("/apps/tally.app", true) && s3_files_packages());                       /* replaced, */
+    CHECK(put("/apps/tally.app", false) && s3_files_packages());                      /* and by an app. */
+    CHECK(put("/apps/A longer name of it.app", true) && s3_files_packages());
+    CHECK(os_rename("/apps/tally.app", "/apps/tally.txt") && s3_files_packages());
+    CHECK(os_rename("/apps/tally.txt", "/apps/Tally counter.app") && s3_files_packages());
+    CHECK(os_rename("/apps/Tally counter.app", "/tally.app") && s3_files_packages());
+    CHECK(os_remove("/apps/A longer name of it.app") && s3_files_packages());
+    /* Reading, and a write that is given up, change nothing. */
+    os_file_t *f = os_open("/tally.app", OS_READ);
+    CHECK(f && os_close(f));
+    f = s3_temp_open();
+    CHECK(f && os_write(f, "CAPP", 4) && os_close(f));
+    CHECK(!s3_files_packages());
+    s3_files_release();
+}
+
 int main(void)
 {
     if (TEST_FAT > 1) { /* The large disk is for what needs more than one sector of links. */
@@ -1821,6 +1852,8 @@ int main(void)
     ssh_traces(true);
     ssh_cut(false);
     ssh_cut(true);
+    packages_change(false);
+    packages_change(true);
     agreed(false);
     agreed(true);
     forms();
