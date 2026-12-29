@@ -152,52 +152,86 @@ void sms_out(sms_t *s, uint8_t p, uint8_t v)
         }
     }
 }
+/* The PSG counts in steps of 16 clocks. Between two changes of a channel or to
+ * the end of a sample nothing happens but counting, so that is done at once. */
 static void audio(sms_t *s, int16_t *pcm)
 {
+    enum { STEP = 11025 * 16 };
     static const int volume[16] = {4096, 3254, 2584, 2053, 1631, 1295, 1029, 817,
                                    649,  516,  410,  325,  258,  205,  163,  0};
     sms_psg_t *g = &s->psg;
     unsigned clock = s->pal ? 3546893 : 3579545;
-    g->ticks += 228;
-    while (g->ticks >= 16) {
-        g->ticks -= 16;
-        bool shift = false;
+    unsigned left = (g->ticks + 228) >> 4, output = g->output;
+    g->ticks = (g->ticks + 228) & 15;
+    bool follows = (g->mode & 3) == 3; /* the noise follows the third tone */
+    int amp[4];
+    for (unsigned i = 0; i < 4; i++)
+        amp[i] = i < 3 && g->period[i] < 2 ? 0
+                 : volume[g->vol[i]] * ((g->stereo >> i & 1) + (g->stereo >> (i + 4) & 1));
+    unsigned sample = (clock - g->phase + STEP - 1) / STEP; /* steps to its end */
+    while (left) {
+        unsigned quiet = left < sample ? left : sample, spins = 0;
         for (unsigned i = 0; i < 3; i++) {
-            if (g->timer[i] <= 1) {
-                g->timer[i] = g->period[i];
-                g->output ^= 1 << i;
-                if (i == 2 && !(g->output & 4))
-                    shift = true;
-            } else
-                --g->timer[i];
-        }
-        if ((g->mode & 3) != 3) {
-            shift = g->timer[3] <= 1;
-            if (shift)
-                g->timer[3] = 32 << (g->mode & 3);
+            unsigned t = g->timer[i];
+            if (t > 1) {
+                if (t - 1 < quiet)
+                    quiet = t - 1;
+            } else if (g->period[i] < 2 && (i < 2 || !follows))
+                spins |= 1u << i; /* it turns at every step and nobody hears it */
             else
-                --g->timer[3];
+                quiet = 0;
         }
-        if (shift) {
-            unsigned bit = g->noise ^ (g->mode & 4 ? g->noise >> 3 : 0);
-            g->noise = (g->noise >> 1) | ((bit & 1) << 15);
-            g->output = (g->output & 7) | ((g->noise & 1) << 3);
+        if (!follows && g->timer[3] <= quiet)
+            quiet = g->timer[3] > 1 ? g->timer[3] - 1u : 0;
+        unsigned steps = quiet ? quiet : 1;
+        if (quiet) {
+            for (unsigned i = 0; i < 3; i++)
+                g->timer[i] = spins >> i & 1 ? g->period[i] : (uint16_t)(g->timer[i] - quiet);
+            if (quiet & 1)
+                output ^= spins;
+            if (!follows)
+                g->timer[3] -= (uint16_t)quiet;
+        } else {
+            bool shift = false;
+            for (unsigned i = 0; i < 3; i++) {
+                if (g->timer[i] <= 1) {
+                    g->timer[i] = g->period[i];
+                    output ^= 1u << i;
+                    if (i == 2 && !(output & 4))
+                        shift = true;
+                } else
+                    --g->timer[i];
+            }
+            if (!follows) {
+                shift = g->timer[3] <= 1;
+                if (shift)
+                    g->timer[3] = (uint16_t)(32 << (g->mode & 3));
+                else
+                    --g->timer[3];
+            }
+            if (shift) {
+                unsigned bit = g->noise ^ (g->mode & 4 ? g->noise >> 3 : 0);
+                g->noise = (uint16_t)((g->noise >> 1) | ((bit & 1) << 15));
+                output = (output & 7) | ((g->noise & 1) << 3);
+            }
         }
-        for (unsigned i = 0; i < 4; i++) {
-            if (i < 3 && g->period[i] < 2)
-                continue;
-            int amp = volume[g->vol[i]] * ((g->stereo >> i & 1) + (g->stereo >> (i + 4) & 1));
-            g->sum += g->output & (1 << i) ? amp : -amp;
-        }
-        ++g->steps;
-        g->phase += 11025 * 16;
-        if (g->phase >= clock) {
+        int level = 0;
+        for (unsigned i = 0; i < 4; i++)
+            level += output >> i & 1 ? amp[i] : -amp[i];
+        g->sum += level * (int)steps;
+        g->steps += steps;
+        g->phase += steps * STEP;
+        left -= steps;
+        sample -= steps;
+        if (!sample) {
             g->phase -= clock;
-            pcm[s->samples++] = g->sum / (int)(g->steps * 2);
+            pcm[s->samples++] = (int16_t)(g->sum / (int)(g->steps * 2));
             g->sum = 0;
             g->steps = 0;
+            sample = (clock - g->phase + STEP - 1) / STEP;
         }
     }
+    g->output = (uint8_t)output;
 }
 bool sms_init(sms_t *s, void *user, sms_page_t page, unsigned bytes, bool gg, bool pal)
 {
