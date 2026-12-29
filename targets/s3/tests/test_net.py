@@ -3422,12 +3422,13 @@ class OverWifi(unittest.TestCase):
         self.login()
         for body in (b"mail\nsave\n[profile]\npassword=x\n", b"docker\nkey\n1 key\nPEM", b"notes\nfill\ndigest\ntoken=x",
                      b"notes\nagree\ndigest\ntoken=x", b"notes\nnew\nx", b"notes\nsettingsx\n", b"notes\nset\n", b"notes",
-                     b"mail\ninvented\n", b"ssh\ninvented", b"later\ninvented\nx", b"ssh\nkey\n-----BEGIN"):
+                     b"mail\ninvented\n", b"ssh\ninvented", b"later\ninvented\nx", b"ssh\nkey\n-----BEGIN",
+                     b"ssh\nkey\nnew", b"ssh\ntidyx"):
             with self.subTest(body=body):
                 self.assertTrue(self.refused("/api/service", body, "POST"))
         for body in (b"mail\nsettings\n", b"mail\nsettings", b"docker\nkeys\n", b"docker\ndrop\n1", b"notes\naccess\n",
                      b"notes\nfields\n", b"notes\nwithdraw\n", b"notes\nforget\n", b"notes\nagree\ndigest\n",
-                     b"notes\nagree\ndigest"):
+                     b"notes\nagree\ndigest", b"ssh\ntidy", b"ssh\ntidy\n"):
             with self.subTest(body=body):
                 self.assertFalse(self.refused("/api/service", body, "POST"))
 

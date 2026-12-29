@@ -887,7 +887,7 @@ static void settled(s3_net_t *net, http_t *h, uint8_t *buffer, int n, bool is_js
 static bool typed(const uint8_t *body, unsigned size)
 {
     static const char *const none[] = {
-        "settings", "keys", "drop", "access", "fields", "withdraw", "forget", "agree",
+        "settings", "keys", "drop", "access", "fields", "withdraw", "forget", "tidy", "agree",
     };
     const char *action = memchr(body, '\n', size), *end = (const char *)body + size;
     if (!action)
