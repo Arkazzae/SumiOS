@@ -329,6 +329,8 @@ static bool copy_original(os_file_t *f)
 
 os_file_t *os_open(const char *path, os_mode_t mode)
 {
+    if (mode == OS_TEMP && path && !*path)
+        return s3_temp_open();
     bool writer = mode != OS_READ;
     if (writer && mode != OS_APPEND && mode != OS_WRITE) {
         file_fail(OS_FAILED);
@@ -412,10 +414,16 @@ size_t os_read(os_file_t *file, void *data, size_t size)
 {
     if (!handle(file, false, false))
         return 0;
-    if (file->writer || (size && !data)) {
+    if ((file->writer && !file->temporary) || (size && !data)) {
         file_fail(OS_FAILED);
         return 0;
     }
+    if (file->temporary && file->failed) {
+        file_fail(file->failed);
+        return 0;
+    }
+    if (file->temporary && !flush(file))
+        return 0;
     return read_file(file, data, size);
 }
 

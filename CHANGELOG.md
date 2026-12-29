@@ -6,6 +6,8 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ### Added
 
+- Try [GBA](apps/gba) from microSD. Fly through nine crystals in Sun Run or open a `.gba` file from `/gba`. This prototype runs without audio.
+- Apps can use [temporary files](docs/reference/files.md#os_open) on microSD for working data. SumiOS frees the space when the file or app closes.
 - [Sega 8-bit](apps/sms) plays Master System and Game Gear cartridges from `/sms`. Try Star Tide or add `.sms` and `.gg` files.
 - [PC Engine](apps/pce) comes with Firefly and reads `.pce` HuCards from `/pce`. Install both new emulators on microSD.
 - [Game Boy](apps/gameboy) now plays Game Boy Color games. Put `.gb` and `.gbc` files in `/gb`.

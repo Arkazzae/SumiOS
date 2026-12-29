@@ -153,7 +153,7 @@ static void swap_content(struct node *n, uint8_t *data, size_t size)
 static bool written_now(const struct node *n)
 {
     for (const os_file_t *f = files; f; f = f->next)
-        if (f->node == n && f->writes)
+        if (n && f->node == n && f->writes)
             return true;
     return false;
 }
@@ -226,8 +226,30 @@ static bool take_place(void)
     return true;
 }
 
+static os_file_t *open_handle(struct node *n, os_mode_t mode)
+{
+    os_file_t *file = calloc(1, sizeof *file);
+    stage_require(file, "no memory");
+    file->node = n;
+    file->writes = mode != OS_READ;
+    file->append = mode == OS_APPEND;
+    if (file->append && !put(file, n->data, n->size)) { /* A copy, as on a device. */
+        free(file);
+        open_now--;
+        return NULL;
+    }
+    file->next = files;
+    files = file;
+    return file;
+}
+
 os_file_t *os_open(const char *path, os_mode_t mode)
 {
+    if (mode == OS_TEMP) {
+        if (!result(!card_in ? OS_NO_CARD : path && !*path ? OS_OK : OS_FAILED) || !take_place())
+            return NULL;
+        return open_handle(NULL, mode);
+    }
     if (!usable(path))
         return NULL;
     struct node *n = find(path);
@@ -246,28 +268,17 @@ os_file_t *os_open(const char *path, os_mode_t mode)
     if (!take_place())
         return NULL;
     n = n ? n : add(path, false);
-    os_file_t *file = calloc(1, sizeof *file);
-    stage_require(file, "no memory");
-    file->node = n;
-    file->writes = mode != OS_READ;
-    file->append = mode == OS_APPEND;
-    if (file->append && !put(file, n->data, n->size)) { /* A copy, as on a device. */
-        free(file);
-        open_now--;
-        return NULL;
-    }
-    file->next = files;
-    files = file;
-    return file;
+    return open_handle(n, mode);
 }
 
 size_t os_read(os_file_t *file, void *data, size_t size)
 {
-    size_t left = file->at < file->node->size ? file->node->size - file->at : 0;
+    size_t bytes = file->node ? file->node->size : file->size;
+    size_t left = file->at < bytes ? bytes - file->at : 0;
     size_t n = size < left ? size : left;
-    if (!result(card_in ? file->writes ? OS_FAILED : OS_OK : OS_NO_CARD) || !n)
+    if (!result(card_in ? file->writes && file->node ? OS_FAILED : file->failed : OS_NO_CARD) || !n)
         return 0;
-    memcpy(data, file->node->data + file->at, n);
+    memcpy(data, (file->node ? file->node->data : file->data) + file->at, n);
     file->at += n;
     return n;
 }
@@ -283,8 +294,13 @@ bool os_write(os_file_t *file, const void *data, size_t size)
 
 bool os_seek(os_file_t *file, uint32_t position)
 {
+    if (!card_in)
+        return result(OS_NO_CARD);
     file->at = position;
-    return result(card_in ? OS_OK : OS_NO_CARD);
+    /* On the card, seeking beyond the temporary file writes zeros. */
+    if (!file->node && position > file->size)
+        return os_write(file, NULL, 0);
+    return result(OS_OK);
 }
 
 bool os_close(os_file_t *file)
@@ -295,7 +311,7 @@ bool os_close(os_file_t *file)
         link = &(*link)->next;
     if (*link)
         *link = file->next;
-    if (file->writes && !failed) {
+    if (file->writes && file->node && !failed) {
         swap_content(file->node, file->data, file->size);
     } else {
         room += file->size;

@@ -129,6 +129,18 @@ static void test_writers(void)
     stage_file("/w/more", "one ");
     CHECK(os_space(&before, &total));
 
+    CHECK(!os_open("/named", OS_TEMP));
+    os_file_t *scratch = os_open("", OS_TEMP);
+    char sample[5];
+    CHECK(scratch && os_write(scratch, data, 1200));
+    CHECK(os_seek(scratch, 510) && os_write(scratch, "hello", 5));
+    CHECK(os_seek(scratch, 510) && os_read(scratch, sample, 5) == 5);
+    CHECK(!memcmp(sample, "hello", 5));
+    CHECK(os_seek(scratch, 2048) && os_seek(scratch, 2043));
+    CHECK(os_read(scratch, sample, 5) == 5 && !memcmp(sample, (char[5]){0}, 5));
+    CHECK(os_close(scratch));
+    CHECK(os_space(&now, &total) && now == before);
+
     /* The old content and its space stay until os_close. */
     os_file_t *file = os_open("/w/old", OS_WRITE);
     size_t size;

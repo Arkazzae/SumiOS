@@ -18,6 +18,7 @@ const core = new Map([
   [join(root, 'apps/snes'), 'components/snes'],
   [join(root, 'apps/sms'), 'components/sms'],
   [join(root, 'apps/pce'), 'components/pce'],
+  [join(root, 'apps/gba'), 'components/gba'],
   [join(root, 'apps/p8'), 'components/p8'],
 ]).get(folder)
 const out = resolve('build/sim', name), lib = resolve('build/sim/lib')

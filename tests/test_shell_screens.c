@@ -466,6 +466,7 @@ static uint8_t fishing_cover[SHELL_COVER_BYTES], snake_cover[SHELL_COVER_BYTES];
 static uint8_t gameboy_cover[SHELL_COVER_BYTES], nes_cover[SHELL_COVER_BYTES];
 static uint8_t p8_cover[SHELL_COVER_BYTES], snes_cover[SHELL_COVER_BYTES];
 static uint8_t sms_cover[SHELL_COVER_BYTES], pce_cover[SHELL_COVER_BYTES];
+static uint8_t gba_cover[SHELL_COVER_BYTES];
 static bool snake_on_card; /* Read only when it is chosen, into the memory the shell lends. */
 static uint16_t cover_room[SHELL_COVER_BYTES / 2];
 
@@ -496,6 +497,8 @@ static const uint8_t *cover(int i, uint8_t *room)
         return sms_cover;
     if (!strcmp(english, "PC Engine"))
         return pce_cover;
+    if (!strcmp(english, "GBA"))
+        return gba_cover;
     if (strcmp(english, "Snake"))
         return NULL;
     if (!snake_on_card)
@@ -624,6 +627,7 @@ static void group(void)
         {"SNES", "SNES", &gfx_icon_games, SHELL_EMULATORS},
         {"Sega 8-bit", "Sega 8-bit", &gfx_icon_games, SHELL_EMULATORS},
         {"PC Engine", "PC Engine", &gfx_icon_games, SHELL_EMULATORS},
+        {"GBA", "GBA", &gfx_icon_games, SHELL_EMULATORS},
     };
     read_cover("gameboy", gameboy_cover);
     read_cover("nes", nes_cover);
@@ -631,6 +635,7 @@ static void group(void)
     read_cover("snes", snes_cover);
     read_cover("sms", sms_cover);
     read_cover("pce", pce_cover);
+    read_cover("gba", gba_cover);
     list = installed;
     config.count = 3;
     start(&sh, true);
@@ -669,6 +674,12 @@ static void group(void)
     times(&sh, OS_KEY_LEFT, 2);
     games_moment("emulators-pce", &sh);
     CHECK(sh.cover == pce_cover);
+    config.count = 9;
+    shell_apps(&sh, config.count);
+    CHECK_EQ(sh.groups[SHELL_EMULATORS].count, 7);
+    times(&sh, OS_KEY_LEFT, 2);
+    games_moment("emulators-gba", &sh);
+    CHECK(sh.cover == gba_cover);
     press(&sh, OS_KEY_ESC, 0);
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);

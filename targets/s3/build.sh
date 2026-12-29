@@ -77,6 +77,7 @@ if [ "$#" -eq 1 ]; then
             snes) core=../../components/snes ;;
             sms) core=../../components/sms ;;
             pce) core=../../components/pce ;;
+            gba) core=../../components/gba ;;
             p8) core=../../components/p8 ;;
         esac
         for src in "../../apps/$id"/*.c "$pkg/text.c" ${core:+"$core"/src/*.c}; do

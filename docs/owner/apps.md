@@ -40,6 +40,7 @@ Start the [built-in game](../../games/README.md) with `Enter` on the first row. 
 - In Orbit Rush on NES, use the arrows to fly and hold `X` to shield the ship. Collect gold crystals to recharge.
 - In Flux Flip on Game Boy, press `X` to reverse gravity. Avoid the spikes and collect diamonds.
 - In Glow Tide on PICO-8, steer with the arrows and collect pearls. When the blue bar fills, press `Z` or `X` to clear nearby jellyfish.
+- In Sun Run on GBA, fly up or down to catch nine crystals in a row.
 - In Sky Post on SNES, use the arrows to fly the plane. Collect letters and avoid storm clouds.
 - In Star Tide on Master System and Firefly on PC Engine, move left or right to catch the falling stars.
 
@@ -48,6 +49,7 @@ Start the [built-in game](../../games/README.md) with `Enter` on the first row. 
 | [Game Boy / Color](../../apps/gameboy/README.md) | `/gb` | `.gb`, `.gbc` |
 | [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
 | [PICO-8](../../apps/p8/README.md) | `/p8` | `.p8`, `.p8.png` |
+| [GBA](../../apps/gba/README.md) | `/gba` | `.gba` |
 | [SNES](../../apps/snes/README.md) | `/snes` | `.sfc`, `.smc` |
 | [Sega 8-bit (Master System / Game Gear)](../../apps/sms/README.md) | `/sms` | `.sms`, `.gg` |
 | [PC Engine / TurboGrafx-16](../../apps/pce/README.md) | `/pce` | `.pce` (HuCard) |
@@ -63,6 +65,8 @@ PICO-8 plays small, self-contained cartridges up to 160 KiB using a subset of PI
 NES also reads NES 2.0 files and supports MMC3 cartridges (mapper 4). Games larger than 160 KiB read data from the card during play.
 
 Game Boy selects Color mode from the cartridge header. If two games have the same name, see [how to keep their saves separate](../../apps/gameboy/README.md#saving).
+
+GBA is an early prototype without audio. Use `X` and `Z` for A and B, `Q` and `W` for L and R, `Enter` for Start and `Tab` for Select. It saves 32 KiB SRAM to `.gba.sav`. Games that access the card frequently may slow down or stop.
 
 SNES is an early prototype for LoROM and HiROM cartridges without extra chips. It runs silently. Games that wait for the sound processor may stall.
 

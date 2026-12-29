@@ -47,9 +47,11 @@ Opens a file.
 | `OS_WRITE` (1) | Replaces all of it on `os_close` | Creates it, empty until `os_close` |
 | `OS_APPEND` (2) | Goes on at its end | Creates it |
 
+Use `os_open("", OS_TEMP)` (mode 3) for temporary data on the card. The handle supports reading, writing and seeking. It counts against the four open handles. The file has no directory entry. Closing the handle or leaving the app frees its space. Check for a null handle on older firmware. Keep frequently accessed data in RAM to limit delays and card wear.
+
 **Returns** the file, or `NULL` with the reason in [`os_error`](#os_error). The folder has to exist: [`os_make_folder`](#os_make_folder) creates it. A folder cannot be opened as a file: reading one gives `OS_NOT_FOUND`, writing one `OS_FAILED`.
 
-A file is open for reading or for writing, not both. Close it with [`os_close`](#os_close) also after an error.
+Named files support either reading or writing. Close it with [`os_close`](#os_close) also after an error.
 
 With `OS_WRITE` the file is replaced as a whole by an `os_close` that returns `true`, or not at all, so the card needs room for the old and the new content together. `OS_APPEND` works on a copy too.
 

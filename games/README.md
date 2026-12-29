@@ -1,12 +1,20 @@
 # Pocket games
 
-Six original games for the SumiOS emulators. Select the first row in each app to play.
+Seven original games for the SumiOS emulators. Select the first row in each app to play.
 Press `Enter` if a title screen appears.
 
 | [Orbit Rush](../apps/nes) | [Flux Flip](../apps/gameboy) | [Glow Tide](../apps/p8) |
 | --- | --- | --- |
 | ![Orbit Rush](../apps/nes/pictures/orbit-play.png) | ![Flux Flip](../apps/gameboy/pictures/flux-flip.png) | ![Glow Tide](../apps/p8/pictures/glow-pulse.png) |
 | Steer with the arrows. Hold `X` to shield the ship. Gold crystals restore energy and earn five points. Break a rock with the shield for one point. | Tap `X` to switch between the floor and the ceiling. Each gate earns one point. A diamond adds two. The pace picks up after 8 and 24 gates. | Steer with the arrows. Collect pearls and press `Z` or `X` when the blue bar fills to clear nearby jellyfish. Three hits end the dive. |
+
+### [Sun Run](../apps/gba)
+
+![Sun Run](../apps/gba/pictures/flight.png)
+
+Fly up or down through nine crystals in a row. Run `python3 games/sunrun.py` with
+Clang's ARM assembler to build `build/games/Sun Run.gba` and refresh the embedded
+cartridge. The game uses ARM to load the graphics with DMA and Thumb for gameplay.
 
 ### [Sky Post](../apps/snes)
 

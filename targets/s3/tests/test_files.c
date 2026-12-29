@@ -1215,6 +1215,18 @@ static void left_open(bool wide)
     clean_fixture(wide);
     unsigned before = clusters_used();
 
+    CHECK(!os_open("/named", OS_TEMP));
+    os_file_t *scratch = os_open("", OS_TEMP);
+    char sample[5];
+    CHECK(scratch && os_write(scratch, bytes, 1200));
+    CHECK(os_seek(scratch, 510) && os_write(scratch, "hello", 5));
+    CHECK(os_seek(scratch, 510) && os_read(scratch, sample, 5) == 5);
+    CHECK(!memcmp(sample, "hello", 5));
+    CHECK(os_seek(scratch, 2048) && os_seek(scratch, 2043));
+    CHECK(os_read(scratch, sample, 5) == 5 && !memcmp(sample, (char[5]){0}, 5));
+    CHECK(os_close(scratch));
+    CHECK_EQ(clusters_used(), before);
+
     /* Over an old file, with whole pages written and one waiting. */
     os_file_t *f = os_open("/info.txt", OS_WRITE);
     CHECK(f && os_write(f, bytes, sizeof bytes));
