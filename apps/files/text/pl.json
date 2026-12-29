@@ -102,6 +102,6 @@
   "picture_large": "Obraz jest za duży",
   "no_memory": "Brakuje na niego pamięci",
   "picture_foreign": "Ten format się tu nie otworzy",
-  "picture_kinds": "Otwierają się JPEG, PNG, GIF i BMP",
+  "picture_kinds": "Tylko JPEG, PNG, GIF i BMP",
   "pixels": "{{w, number}} × {{h, number}}, {{amount}}"
 }

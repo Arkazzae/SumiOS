@@ -68,8 +68,8 @@ enum {
     BLINK_FOR = 10000000, /* and then it stays. */
 };
 
-/* SHOW is a picture. The last four are the editor's: reading the file, writing, the question about changes that are
- * not saved, and why a save failed. */
+/* SHOW is a picture. The last four are the editor's: reading the file, writing, the question about
+ * changes that are not saved, and why a save failed. */
 enum { BROWSE, MENU, FIELD, ASK, INFO, VIEW, CARD, DELETING, SHOW, LOAD, EDIT, UNSAVED, PROBLEM };
 enum { NO_NOTE, NOTE_SAVED, NOTE_LONG };
 enum { MONO, PROSE, PROSE_BOLD, EDIT_FONTS };

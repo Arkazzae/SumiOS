@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -1728,6 +1729,275 @@ static void nothing_there(void)
     stage_forget();
 }
 
+/* --- Pictures --- */
+
+/* Puts a part of a file of tests/pictures on the card. */
+static void fixture(const char *path, const char *name, int percent)
+{
+    static char data[128 * 1024];
+    char from[64];
+    snprintf(from, sizeof from, "tests/pictures/%s", name);
+    FILE *in = fopen(from, "rb");
+    CHECK(in);
+    if (!in)
+        return;
+    size_t size = fread(data, 1, sizeof data, in);
+    fclose(in);
+    CHECK(size && size < sizeof data);
+    stage_bytes(path, data, size * (size_t)percent / 100);
+}
+
+/* Decodes so little at a time, and so late, that the screen says it is waiting. */
+static int64_t draw_slowly(void *app, gfx_surface_t *s, int64_t now)
+{
+    files_t *f = app;
+    if (f->screen == SHOW && !f->show.seen) {
+        f->show.work = 1;
+        f->show.last = 0;
+        f->show.since = now - 1000000;
+    }
+    return draw(app, s, now);
+}
+
+static const os_app_t app_slow = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
+                                  draw_slowly};
+
+static bool screen_is(const uint16_t *want)
+{
+    return !memcmp(stage_pixels(), want, GFX_W * GFX_H * sizeof *want);
+}
+
+static void keep_screen(uint16_t *to)
+{
+    memcpy(to, stage_pixels(), GFX_W * GFX_H * sizeof *to);
+}
+
+/* Into the folder and onto a name, without opening it. */
+static void to_picture(const os_app_t *app, const char *letters)
+{
+    stage_forget();
+    stage_open(app);
+    stage_wait(100);
+    stage_type("trip");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1100);
+    stage_type(letters);
+    stage_wait(1100);
+}
+
+/* Moves a zoomed picture, and before any of it is decoded again looks for what was on the screen in
+ * its new place. */
+static void moves_at_once(unsigned code, int right, int down)
+{
+    static uint16_t before[GFX_W * GFX_H];
+    int moved = 0;
+    stage_wait(1000);
+    keep_screen(before);
+    opened->show.work = 1;
+    stage_press(code, 0);
+    for (int y = 0; y < GFX_H; y++)
+        for (int x = 0; x < GFX_W; x++) {
+            int from_x = x + right, from_y = y + down;
+            if (from_x >= 0 && from_x < GFX_W && from_y >= 0 && from_y < GFX_H)
+                moved += stage_pixels()[y * GFX_W + x] != before[from_y * GFX_W + from_x];
+        }
+    CHECK_EQ(moved, 0);
+    CHECK(!screen_is(before) && opened->show.result == PICTURE_MORE);
+}
+
+static void show_pictures(void)
+{
+    static uint16_t first[GFX_W * GFX_H], second[GFX_W * GFX_H];
+    static const uint8_t large[] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0x4e,
+                                    0x20, 0, 0, 0x3a, 0x98, 8, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'I', 'D', 'A', 'T'};
+    static const char webp[] = "RIFF\x20\0\0\0WEBPVP8 ", heic[] = "\0\0\0\x18" "ftypheic\0\0\0\0mif1heic";
+    fixture("/Trip/1 valley.jpg", "valley.jpg", 100);
+    fixture("/Trip/2 ticket.png", "ticket.png", 100);
+    fixture("/Trip/10 fish.png", "fish.png", 100);
+    stage_file("/Trip/._2 ticket.png", "no picture");
+    stage_file("/Trip/3 notes.txt", "Between the pictures\n");
+    fixture("/Trip/broken.jpg", "valley.jpg", 70);
+    stage_file("/Trip/empty.jpg", "This is no picture.");
+    stage_bytes("/Trip/huge.png", large, sizeof large);
+    stage_bytes("/Trip/phone.heic", heic, sizeof heic - 1);
+    stage_bytes("/Trip/sticker.webp", webp, sizeof webp - 1);
+
+    /* Fitted. Keys that mean nothing there change nothing. */
+    to_picture(&app_looked_at, "1 valley");
+    CHECK(stage_picture("picture-list"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    CHECK(opened->screen == SHOW && opened->show.result == PICTURE_DONE);
+    CHECK(stage_picture("picture"));
+    keep_screen(first);
+    stage_type("-x");
+    stage_press(OS_KEY_UP, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_LEFT, 0); /* It is the first one. */
+    stage_wait(500);
+    CHECK(screen_is(first) && !strcmp(opened->select, "1 valley.jpg"));
+
+    /* Nothing is drawn while a whole picture stays. */
+    unsigned drawn = stage_drawn();
+    stage_wait(5000);
+    CHECK(stage_drawn() == drawn);
+
+    /* Closer, moved, up to the edges, and back. */
+    stage_type("+");
+    CHECK(!screen_is(first)); /* At once, coarse. */
+    stage_wait(1000);
+    CHECK(stage_picture("picture-zoomed"));
+    stage_type("+");
+    keys(OS_KEY_RIGHT, 40);
+    keys(OS_KEY_UP, 40);
+    stage_wait(1000);
+    CHECK(opened->show.view.top == 0 && opened->show.view.left == opened->show.view.width - GFX_W);
+    CHECK(!strcmp(opened->select, "1 valley.jpg"));
+    keys(OS_KEY_LEFT, 6);
+    keys(OS_KEY_DOWN, 4);
+    stage_wait(1000);
+    CHECK(stage_picture("picture-moved"));
+    stage_type("++++++++++");
+    stage_wait(2000);
+    CHECK(opened->show.view.width <= 1920 && opened->show.result == PICTURE_DONE);
+    stage_type("----------");
+    stage_wait(1000);
+    CHECK(screen_is(first));
+
+    stage_type("++");
+    moves_at_once(OS_KEY_RIGHT, 48, 0);
+    moves_at_once(OS_KEY_DOWN, 0, 48);
+    moves_at_once(OS_KEY_LEFT, -48, 0);
+    moves_at_once(OS_KEY_UP, 0, -48);
+    stage_type("--");
+
+    /* Panning in small steps leaves the same pixels as going there at once. */
+    stage_type("++");
+    stage_wait(1000);
+    keys(OS_KEY_RIGHT, 3);
+    stage_wait(1000);
+    keep_screen(second);
+    stage_type("--");
+    stage_wait(1000);
+    stage_type("++");
+    stage_wait(1000);
+    for (int i = 0; i < 3; i++) {
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_wait(1000);
+    }
+    CHECK(screen_is(second));
+    stage_type("--");
+    stage_wait(1000);
+
+    /* What it is, and back to it. */
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("picture-info"));
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(1000);
+    CHECK(opened->screen == SHOW && screen_is(first));
+
+    /* The next ones are in the order of the list, without texts and what macOS leaves. */
+    static const char *const order[] = {"2 ticket.png", "10 fish.png",  "broken.jpg",
+                                        "empty.jpg",    "huge.png",     "phone.heic",
+                                        "sticker.webp", "sticker.webp"};
+    static const char *const looks[] = {"picture-tall",  "picture-small", "picture-broken",
+                                        "picture-bad",   "picture-large", NULL,
+                                        "picture-other", "picture-other"};
+    for (int i = 0; i < 8; i++) {
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_wait(1000);
+        CHECK(!strcmp(opened->select, order[i]));
+        CHECK(!looks[i] || stage_picture(looks[i]));
+    }
+    stage_press(OS_KEY_ENTER, 0); /* A size in pixels is not known here. */
+    CHECK(opened->screen == INFO && !opened->info_w);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_type("+-");
+    stage_press(OS_KEY_UP, 0);
+    stage_wait(100);
+    CHECK(stage_picture("picture-other"));
+
+    /* A held key turns one, as it cannot be seen how many more are meant. */
+    stage_hold(OS_KEY_LEFT, 6000);
+    CHECK(!strcmp(opened->select, "phone.heic"));
+    for (int i = 0; i < 6; i++) {
+        stage_press(OS_KEY_LEFT, 0);
+        stage_wait(1000);
+    }
+    CHECK(!strcmp(opened->select, "1 valley.jpg") && screen_is(first));
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_wait(1000);
+
+    /* Esc goes to the row of the picture that was shown last. */
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(200);
+    CHECK(opened->screen == BROWSE && selected(opened) && !strcmp(selected(opened)->name, "2 ticket.png"));
+    CHECK(stage_picture("picture-back"));
+
+    /* It is there again when the app opens. */
+    stage_press(OS_KEY_ENTER, 0);
+    stage_close();
+    stage_open(&app_looked_at);
+    stage_wait(1000);
+    CHECK(opened->screen == SHOW && stage_picture("picture-tall"));
+
+    /* The card goes: what is on the screen stays, the next one says why it cannot come. */
+    stage_card_in(false);
+    stage_wait(500);
+    CHECK(stage_picture("picture-tall"));
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_wait(500);
+    CHECK(stage_picture("picture-no-card"));
+    stage_card_in(true);
+    stage_close();
+
+    /* It goes in the middle of a picture. */
+    to_picture(&app_looked_at, "1 valley");
+    stage_press(OS_KEY_ENTER, 0);
+    for (int i = 0; i < 100 && !opened->show.seen; i++)
+        stage_wait(17);
+    CHECK(opened->show.seen && opened->show.result == PICTURE_MORE);
+    stage_card_in(false);
+    stage_wait(1000);
+    CHECK(stage_picture("picture-card-out"));
+    stage_card_in(true);
+    stage_close();
+
+    /* A slow one says that it is opening, and then it comes. Nothing keeps Esc waiting. */
+    for (int i = 0; i < 3; i++) {
+        static const char *const languages[] = {"en", "pl", "ru"};
+        static const char *const waits[] = {"picture-waits", "picture-waits-pl", "picture-waits-ru"};
+        static const char *const bad[] = {NULL, "picture-bad-pl", "picture-bad-ru"};
+        static const char *const huge[] = {NULL, "picture-large-pl", "picture-large-ru"};
+        static const char *const other[] = {NULL, "picture-other-pl", "picture-other-ru"};
+        stage_language(languages[i]);
+        to_picture(&app_slow, "1 valley");
+        stage_press(OS_KEY_ENTER, 0);
+        CHECK(stage_picture(waits[i]));
+        stage_wait(20000);
+        CHECK(opened->show.result == PICTURE_DONE && screen_is(first));
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_press(OS_KEY_ESC, 0);
+        CHECK(opened->screen == BROWSE);
+        stage_close();
+        if (!i)
+            continue;
+        to_picture(&app_looked_at, "empty");
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(100);
+        CHECK(stage_picture(bad[i]));
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_wait(100);
+        CHECK(stage_picture(huge[i]));
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_wait(100);
+        CHECK(stage_picture(other[i]));
+        stage_close();
+    }
+    stage_language("en");
+    stage_forget();
+}
+
 int main(void)
 {
     nothing_there();
@@ -1746,6 +2016,7 @@ int main(void)
     editor_leaving();
     editor_random();
     editor_large();
+    show_pictures();
     stage_forget();
     TEST_END();
 }
