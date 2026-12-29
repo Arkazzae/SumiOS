@@ -626,13 +626,17 @@ static void test_pictures(void)
     refuse(OS_TOO_LARGE);
     CHECK(look("sweep-many"));
     stage_press(OS_KEY_ESC, 0);
-    /* Esc during the walk stops it. */
+    /* Esc leaves the waiting screen at any moment, even after the seconds have been ticking, and
+     * stops the walk. */
     stage_press(OS_KEY_TAB, 0);
     ASKED("sweep", "");
+    stage_wait(8000); /* The seconds counter has advanced; the walk is still in flight. */
+    CHECK(look("sweep-counting"));
     int cancels = cancelled;
     stage_press(OS_KEY_ESC, 0);
     CHECK_EQ(cancelled, cancels + 1);
     CHECK(!mind->sweeping);
+    CHECK_EQ(mind->view, PICK);
 
     /* Waking. The one without a MAC is not there. */
     to(WAKE);
@@ -687,7 +691,29 @@ static void test_pictures(void)
     SILENT();
     to(PING);
     CHECK(look("address-only-router"));
+    /* A ping by name that answers: the row kept for it reads the host, not the address it resolved
+     * to, until the owner names it, and choosing that row asks the host afresh, not the old address. */
+    stage_type("wikipedia.org\n");
+    ASKED("ping", "wikipedia.org");
+    reply(echo_of(42, 12)); /* Resolves to 192.0.2.42. */
+    CHECK(mind->who >= 0 && !mind->is.device[mind->who].name[0]); /* No owner name was stored. */
+    to(PING); /* Back to the picker list. */
+    CHECK(look("ping-host-row"));
+    press(OS_KEY_DOWN, 1); /* Onto the kept row. */
+    /* A reverse lookup for the same address gives a different name (text-lb.esams.wikimedia.org for
+     * wikipedia.org). The typed host must still win on the chosen row, so the label does not flip
+     * the moment the cursor lands; whose() already prefers the host, and the row follows it. */
+    copy_text(mind->found, sizeof mind->found, "text-lb.esams.wikimedia.org");
+    stage_wait(70); /* One frame: the changed name would repaint the row. */
+    CHECK(mind->found[0]); /* The lookup name is present, and still loses to the host. */
+    CHECK(look("ping-host-chosen")); /* Chosen row: wikipedia.org, not the reverse name. */
+    mind->found[0] = 0;
+    stage_press(OS_KEY_ENTER, 0);
+    ASKED("ping", "wikipedia.org"); /* The host again, not 192.0.2.42. */
+    reply(echo_of(42, 15));
+    CHECK(look("ping-host-again"));
     stage_close();
+    stage_forget(); /* The host-row device was saved; the next scene starts without it. */
     begin();
     press(OS_KEY_RIGHT, 1);
     stage_press(OS_KEY_ENTER, 0);
@@ -773,6 +799,8 @@ static void test_polish(void)
     reply(POLISH_NET);
     stage_press(OS_KEY_ENTER, 0);
     stage_press(OS_KEY_TAB, 0); /* A sweep, to see the Polish words. */
+    stage_wait(5000);           /* The wait screen, with its seconds, in Polish. */
+    CHECK(look("pl-sweep-counting"));
     reply("192.0.2.1\t02:00:00:00:00:01\n192.0.2.12\t02:00:00:00:00:0c\n"
           "192.0.2.80\t02:00:00:00:00:50\n");
     CHECK(look("pl-sweep"));
