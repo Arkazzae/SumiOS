@@ -1,41 +1,185 @@
-/* Screens only, to choose from. */
-#define field qr_field
-#include "../qr/qr.c"
-#undef field
+/* Web Search: a question to Mwmbl and Wikipedia, and the address of a result as a code for a
+ * phone. */
 #include "look.h"
-typedef struct { int state; qr_t qr; } app_t;
-static const char asked[] = "zegar słoneczny";
-static const char *const recent[] = {"rozkład jazdy kraków", "m5stack cardputer adv", "pogoda w tatrach"};
-static const char summary[] = "Przyrząd, który wskazuje porę dnia położeniem cienia rzucanego przez wskazówkę na tarczę z godzinami.";
-static const hit_t hits[] = {
-    {"Jak zbudować zegar słoneczny", "ogrodowezegary.example", "Tarcza, gnomon i ustawienie na północ krok po kroku, razem z tabelą poprawek dla polskich miast."},
-    {"Najstarsze zegary słoneczne w Polsce", "szlakizegarow.example", "Mapa zegarów na kościołach i ratuszach wraz z opisem tarcz."},
-    {"Zegar słoneczny do ogrodu", "sklep.example", "Mosiężne i kamienne modele."},
-    {"Równanie czasu", "astronomia.example", "Dlaczego cień spieszy się w listopadzie, a spóźnia w lutym."},
-};
-static void start(void *app, int64_t now) { (void)now; ((app_t *)app)->state = 0; }
-static void finish(void *app) { (void)app; }
-static bool key(void *app, const os_key_t *k, int64_t now) { (void)now; if (k->code >= 'a' && k->code <= 'z') { ((app_t *)app)->state = (int)k->code - 'a'; return true; } return false; }
+
+/* What a request needs beside the app, from docs/reference/http.md. */
+_Static_assert(sizeof(search_t) + 512 + PIECE <= 55000, "no room for a request");
+_Static_assert(sizeof(search_t) <= 20 << 10, "more memory than planned");
+
+static void start(void *app, int64_t now)
+{
+    search_t *a = app;
+    (void)now;
+    a->at = -1;
+    a->stale = true;
+    load_recent(a);
+    os_typing(true);
+}
+static void finish(void *app)
+{
+    cancel(app);
+    os_typing(false);
+}
+
+/* ---- Keys ---- */
+
+static void to_field(search_t *a)
+{
+    cancel(a);
+    show(a, FIELD);
+    a->at = -1;
+    os_typing(true);
+}
+static bool types(const os_key_t *k)
+{
+    char bytes[3];
+    return k->code == OS_KEY_BACKSPACE || os_key_text(k, bytes);
+}
+static bool field_key(search_t *a, const os_key_t *k, int64_t now)
+{
+    bool press = k->kind == OS_PRESS;
+    int dir = arrow(k->code);
+    a->stale = true;
+    if (k->code == OS_KEY_ESC) {
+        if (press && !*a->query)
+            return false;
+        if (press)
+            a->query[0] = 0;
+    } else if (k->code == OS_KEY_ENTER) {
+        if (press && a->at >= 0)
+            copy_text(a->query, sizeof a->query, a->recent[a->at]);
+        if (press)
+            ask(a, now);
+    } else if (dir) {
+        if (!*a->query && a->at + dir >= -1 && a->at + dir < a->recents)
+            a->at += dir;
+    } else if (k->code == OS_KEY_BACKSPACE && a->at >= 0) {
+        if (press) {
+            forget_recent(a, a->at);
+            save_recent(a);
+            if (a->at == a->recents)
+                a->at--;
+        }
+    } else if (edit(a->query, sizeof a->query, k, false))
+        a->at = -1;
+    return true;
+}
+/* The question is on the screen, and typing goes on with it. */
+static void asked_key(search_t *a, const os_key_t *k, int64_t now)
+{
+    bool press = k->kind == OS_PRESS;
+    if (k->code == OS_KEY_ESC) {
+        if (press)
+            to_field(a);
+    } else if (k->code == OS_KEY_ENTER) {
+        if (press && a->screen != WAITING)
+            ask(a, now);
+    } else if (types(k)) {
+        to_field(a);
+        field_key(a, k, now);
+    }
+}
+static void open_hit(search_t *a)
+{
+    bool cut = a->at < 0 ? a->summary.cut : a->hits[a->at].cut;
+    a->down = 0;
+    a->touched = true;
+    a->coded = !cut && encode(&a->qr, a->at < 0 ? a->summary.url : a->hits[a->at].url);
+    show(a, HIT);
+    os_typing(false);
+}
+static void list_key(search_t *a, const os_key_t *key, int64_t now)
+{
+    const os_key_t k = list_key_of(key);
+    int dir = arrow(k.code);
+    if (dir) {
+        a->touched = a->stale = true;
+        choose(a, dir);
+    } else if (k.code == OS_KEY_ENTER) {
+        if (k.kind == OS_PRESS)
+            open_hit(a);
+    } else
+        asked_key(a, &k, now);
+}
+static void hit_key(search_t *a, const os_key_t *k)
+{
+    enum { STEP = 30 };
+    int dir = arrow(k->code);
+    if (dir && a->screen == HIT) {
+        a->down += dir * STEP; /* Drawing knows where the text ends. */
+        a->down = a->down < 0 ? 0 : a->down;
+        a->stale = true;
+    } else if (k->kind != OS_PRESS)
+        return;
+    else if (k->code == OS_KEY_ESC)
+        show(a, a->screen == CODE ? HIT : LIST);
+    else if (k->code == OS_KEY_ENTER && a->coded)
+        show(a, a->screen == CODE ? HIT : CODE);
+}
+static bool key(void *app, const os_key_t *k, int64_t now)
+{
+    search_t *a = app;
+    if (k->kind == OS_RELEASE)
+        return true;
+    if (a->screen == FIELD)
+        return field_key(a, k, now);
+    if (a->screen == LIST)
+        list_key(a, k, now);
+    else if (a->screen == HIT || a->screen == CODE)
+        hit_key(a, k);
+    else
+        asked_key(a, k, now);
+    return true;
+}
+
+/* ---- The picture ---- */
+
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
-    app_t *a = app;
-    (void)now;
-    switch (a->state) {
-    case 0: draw_start(s, "", NULL, 0, -1); break;
-    case 1: draw_start(s, "", recent, 3, -1); break;
-    case 2: draw_start(s, "", recent, 3, 1); break;
-    case 3: draw_start(s, "jak zrobić zegar słoneczny z drewna", recent, 0, -1); break;
-    case 4: draw_waiting(s, asked, 350000); break;
-    case 5: draw_waiting(s, asked, 1500000); break;
-    case 6: draw_results(s, asked, "Mwmbl", "Zegar słoneczny", summary, hits, 4, -1); break;
-    case 7: draw_results(s, asked, "Mwmbl", "Zegar słoneczny", summary, hits, 4, 1); break;
-    case 8: draw_hit(s, &hits[0], "https://ogrodowezegary.example/poradnik/jak-zbudowac-zegar-sloneczny", &a->qr, false); break;
-    case 9: draw_hit(s, &hits[0], "https://ogrodowezegary.example/poradnik/jak-zbudowac-zegar-sloneczny", &a->qr, true); break;
-    case 10: draw_nothing(s, "zegar słonrczny"); break;
-    case 11: draw_offline(s, asked); break;
-    case 12: draw_refused(s, asked); break;
-    case 13: draw_failed(s, asked); break;
+    enum { FRAME = 33000 };
+    search_t *a = app;
+    receive(a);
+    int64_t next = a->from ? now + POLL : OS_NEVER;
+    if (a->screen == WAITING) {
+        /* Most answers come before the light has to move. */
+        int64_t since = now - a->said - UNSAID;
+        if (since < 0)
+            return next < a->said + UNSAID ? next : a->said + UNSAID;
+        if (now >= a->frame) {
+            draw_waiting(s, a->asked, since);
+            a->frame = now + FRAME;
+        }
+        return a->frame; /* Looks for the answer as often. */
     }
-    return INT64_MAX;
+    if (!a->stale)
+        return next;
+    a->stale = false;
+    switch (a->screen) {
+    case LIST:
+        draw_list(s, a);
+        break;
+    case HIT:
+        draw_hit(s, a);
+        break;
+    case CODE:
+        draw_code(s, a);
+        break;
+    case NOTHING:
+        draw_nothing(s, a->asked);
+        break;
+    case OFFLINE:
+        draw_offline(s, a->asked);
+        break;
+    case REFUSED:
+        draw_refused(s, a->asked);
+        break;
+    case FAILED:
+        draw_failed(s, a->asked);
+        break;
+    default:
+        draw_start(s, a);
+    }
+    return next;
 }
-const os_app_t app_search = {SUMIOS_API, sizeof(app_t), start, finish, key, draw};
+
+const os_app_t app_search = {SUMIOS_API, sizeof(search_t), start, finish, key, draw};
