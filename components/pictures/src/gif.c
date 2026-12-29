@@ -25,10 +25,19 @@ typedef struct {
     uint32_t y;
 } gif_t;
 
+/* While the headers are read. They may be thousands of small blocks. */
+static int byte_at(picture_t *p, gif_t *g, uint32_t at)
+{
+    pieces_go(&g->in, at);
+    return next_byte(p, &g->in);
+}
+
 static picture_result_t open(picture_t *p, gif_t *g)
 {
     uint8_t b[13];
     uint32_t at = 13;
+    if (!picture_pieces_room(p, &g->in, BUFFER, p->source.size))
+        return PICTURE_LARGE;
     if (!picture_read_at(p, 0, b, 13))
         return PICTURE_DAMAGED;
     if (b[10] & 0x80) {
@@ -37,26 +46,25 @@ static picture_result_t open(picture_t *p, gif_t *g)
         at += 3 * g->colours;
     }
     for (int i = 0;; i++) {
-        if (i > 20000 || !picture_read_at(p, at, b, 1))
-            return PICTURE_DAMAGED;
-        if (b[0] == 0x2C)
+        int kind = byte_at(p, g, at);
+        if (kind == 0x2C)
             break;
-        if (b[0] != 0x21 || !picture_read_at(p, at, b, 3))
+        if (i > 20000 || kind != 0x21)
             return PICTURE_DAMAGED;
+        kind = byte_at(p, g, at + 1);
         at += 2;
-        if (b[1] == 0xF9 && b[2] >= 4) {
-            uint8_t control[4];
-            if (!picture_read_at(p, at + 1, control, 4))
+        if (kind == 0xF9 && byte_at(p, g, at) >= 4) {
+            int flags = byte_at(p, g, at + 1), clear = byte_at(p, g, at + 4);
+            if (clear < 0)
                 return PICTURE_DAMAGED;
-            g->clear = control[0] & 1 ? control[3] : -1;
+            g->clear = flags & 1 ? clear : -1;
         }
-        for (;; i++) {
-            if (i > 20000 || !picture_read_at(p, at, b, 1))
+        for (int size; (size = byte_at(p, g, at)); i++) {
+            if (i > 20000 || size < 0)
                 return PICTURE_DAMAGED;
-            at += 1 + (uint32_t)b[0];
-            if (!b[0])
-                break;
+            at += 1 + (uint32_t)size;
         }
+        at++;
     }
     if (!picture_read_at(p, at, b, 10))
         return PICTURE_DAMAGED;
@@ -75,7 +83,7 @@ static picture_result_t open(picture_t *p, gif_t *g)
     if (g->clear >= 0)
         memset(g->palette[g->clear], UNDER, 3);
     g->data = at;
-    return picture_pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
+    return PICTURE_MORE;
 }
 
 picture_result_t picture_gif_open(picture_t *p)
@@ -219,6 +227,7 @@ picture_result_t picture_gif_step(picture_t *p)
         }
         for (; at != NOTHING && n; at = g->before[at])
             g->string[--n] = g->last[at];
+        p->work -= (int32_t)((CODES - n) / 16);
         if (g->old != NOTHING && g->next_code < CODES) {
             g->before[g->next_code] = (uint16_t)g->old;
             g->last[g->next_code++] = g->string[n];
