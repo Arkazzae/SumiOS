@@ -30,7 +30,7 @@ static _Alignas(16) uint8_t strips[2 * S3_DISPLAY_STRIP];
 static struct {
     enum look look;
     bool frame, secret, recording, drive, clock, own_bus;
-    unsigned composed, moves, seed; /* The first `moves` pictures are each another one. */
+    unsigned composed, moves, seed, selection; /* The first `moves` pictures are each another one. */
     const char *app;
 } world;
 _Alignas(16) uint16_t pixels[GFX_W * PIXEL_ROWS];
@@ -55,6 +55,9 @@ bool os_time(os_time_t *time)
 static uint16_t pixel(unsigned x, unsigned y)
 {
     uint32_t n = (y * GFX_W + x + world.seed) * 2654435761u;
+    n += world.selection * 977 + world.secret * 5;
+    if (world.secret || world.selection)
+        return (uint16_t)(n >> 9);
     return world.look == BLACK ? 0 : world.look == SLOPE ? (uint16_t)(x / 8 * 2049 + y / 9 * 32 + world.seed) :
            (uint16_t)((n ^ n >> 15) * 48271u >> 11);
 }
@@ -62,6 +65,7 @@ static uint16_t pixel(unsigned x, unsigned y)
 void s3_bare_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
 {
     CHECK(d->elapsed == 7);
+    world.selection = d->selection;
     if (!x && world.moves) {
         --world.moves;
         ++world.seed;
@@ -479,6 +483,59 @@ static void moving(void)
     }
 }
 
+/* A code comes up while the picture is taken, for good or for one turn. */
+static unsigned secret_at, secret_turns;
+static void secret(unsigned turn, desktop_t *d)
+{
+    (void)d;
+    world.secret = turn >= secret_at && turn - secret_at < secret_turns;
+}
+
+static void secrets(void)
+{
+    unsigned before = 0, within = 0, after = 0;
+    for (unsigned n = 0; n < 2 * 120; ++n) {
+        desktop_t d = desktop();
+        fresh(true);
+        secret_at = n / 2 + 1;
+        secret_turns = n % 2 ? 1 : MOST;
+        const char *line = take(&d, secret);
+        unsigned composed = world.composed;
+        world.secret = false;
+        expect();
+        bool saved = !strcmp(line, "2026-02-09-040533.png");
+        CHECK_EQ(files(), saved);
+        CHECK(saved ? stored("/screenshots/2026-02-09-040533.png") : refused(&d, TEXT_CARD_SHOT_PRIVATE));
+        if (n % 2)
+            continue;
+        before += !saved && !composed;
+        within += !saved && composed;
+        after += saved;
+    }
+    CHECK(before > 2 && within >= 16 && after > 2);
+}
+
+/* What the desktop became does not mix into the picture. The next one, after
+ * something moved, is of the desktop as it is then. */
+static void other(unsigned turn, desktop_t *d)
+{
+    if (turn == 2)
+        d->selection = 3;
+}
+
+static void desktops(void)
+{
+    for (unsigned moves = 0; moves < 3; moves += 2) {
+        desktop_t d = desktop();
+        fresh(true);
+        world.moves = moves;
+        CHECK(!strcmp(take(&d, other), "2026-02-09-040533.png"));
+        world.selection = moves ? 3 : 0;
+        expect();
+        CHECK(stored("/screenshots/2026-02-09-040533.png"));
+    }
+}
+
 static unsigned gone_at;
 static void goes(unsigned turn, desktop_t *d)
 {
@@ -570,6 +627,8 @@ int main(void)
     full();
     refusals();
     moving();
+    secrets();
+    desktops();
     gone();
     TEST_END();
 }

@@ -20,6 +20,7 @@
 #include "crash.h"
 #include "home.h"
 #include "shell/cities.h"
+#include "sumios/vpn.h"
 #endif
 #include <string.h>
 #ifdef HOST
@@ -961,8 +962,14 @@ bool s3_private(const desktop_t *d)
     if (d->portal || s3_transfer()->state == LINK_CONFIRM)
         return true;
 #endif
-    return d->view == FILLING || !strcmp(s3_app_id(), "passwords") ||
-           (d->view == HOME && d->shell && s3_home_secret());
+    if (d->view == FILLING || !strcmp(s3_app_id(), "passwords") ||
+        (d->view == HOME && d->shell && s3_home_secret()))
+        return true;
+    if (strcmp(s3_app_id(), "vpn"))
+        return false;
+    os_vpn_status_t vpn; /* Whoever opens its address can add a device to the account. */
+    os_vpn_status(&vpn);
+    return vpn.state == OS_VPN_LOGIN;
 }
 #endif
 
