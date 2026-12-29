@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "app.h"
+#include "scene.h"
 #include "text.h"
 
 enum {
@@ -419,15 +420,6 @@ static bool key(void *app, const os_key_t *k, int64_t now)
 
 /* --- Drawing --- */
 
-static void draw_message(gfx_surface_t *s, const char *title, const char *line)
-{
-    colours_t k = colours();
-    gfx_clear(s, k.paper);
-    text_at(s, 12, 58, title, OS_FONT_17_BOLD, k.ink, GFX_LEFT);
-    gfx_style_t style = {os_font(OS_FONT_14), GFX_LEFT, 0, {k.dim, 255}};
-    draw_wrapped(s, 12, 80, 216, 18, 3, line, &style);
-}
-
 static const char *trouble_text(trouble_t t)
 {
     return say(t == LOCKED      ? TEXT_LOCKED
@@ -549,11 +541,9 @@ static int64_t draw_shelf(app_t *a, gfx_surface_t *s, int64_t now)
     }
     if (!a->count) {
         if (a->redraw) {
-            bool card = a->notice == NO_CARD || a->notice == CARD_FULL;
-            draw_message(s, card ? trouble_text(a->notice) : say(TEXT_NO_BOOKS),
-                         say(a->notice == CARD_FULL ? TEXT_FREE_SPACE
-                             : card                 ? TEXT_PUT_CARD
-                                                    : TEXT_PUT_BOOKS));
+            shelf_scene(s, a->notice == NO_CARD     ? SHELF_NO_CARD
+                           : a->notice == CARD_FULL ? SHELF_FULL
+                                                    : SHELF_BARE);
             a->redraw = false;
         }
         if (a->notice != NO_CARD)
@@ -730,8 +720,7 @@ static int64_t draw_contents(app_t *a, gfx_surface_t *s, int64_t now)
         gfx_clear(s, k.paper);
         text_at(s, 12, 25, say(TEXT_CONTENTS), OS_FONT_19_BOLD, k.ink, GFX_LEFT);
         if (!a->info.chapters) {
-            gfx_style_t style = {os_font(OS_FONT_15), GFX_LEFT, 0, {k.dim, 255}};
-            draw_wrapped(s, 12, 58, 216, 19, 2, say(TEXT_NO_CONTENTS), &style);
+            contents_scene(s);
             a->redraw = false;
             return OS_NEVER;
         }

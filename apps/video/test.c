@@ -2,10 +2,42 @@
 #include "stage/stage.h"
 extern const os_app_t app_video;
 static unsigned char movie[4 + 17790 * 4] = "SVI1";
+/* Every way of having nothing to play, before the first file is on the card. */
+static void nothing(void)
+{
+    stage_card_in(false);
+    stage_language("pl");
+    stage_open(&app_video);
+    CHECK(stage_picture("no-card"));
+    stage_card_in(true);
+    stage_press('r', 0);
+    CHECK(stage_picture("empty-pl"));
+    stage_close();
+    stage_language("ru");
+    stage_open(&app_video);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
+    stage_language("en");
+    /* A long folder: no word for the first moment, and never that it is empty. */
+    for (int i = 0; i < 750; i++) {
+        char path[40];
+        snprintf(path, sizeof path, "/video/note-%d.txt", i);
+        stage_file(path, "");
+    }
+    stage_open(&app_video);
+    CHECK(stage_picture("starting"));
+    stage_wait(350);
+    CHECK(stage_picture("starting"));
+    stage_wait(100);
+    CHECK(stage_picture("reading"));
+    stage_wait(400);
+    CHECK(stage_picture("empty"));
+    stage_close();
+}
 int main(void)
 {
+    nothing();
     stage_open(&app_video);
-    CHECK(stage_picture("empty"));
     for (int i = 0; i < 4; i++)
         for (int j = 0; j < 120 * 68; j++) {
             movie[4 + 17790 * i + 2 * j] = (unsigned char)(j % 120 / 4);
@@ -33,6 +65,11 @@ int main(void)
     stage_press(OS_KEY_DOWN, 0);
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_picture("invalid"));
+    /* Without the card it is not the file's fault. */
+    stage_press(OS_KEY_ESC, 0);
+    stage_card_in(false);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("card-gone"));
     stage_close();
     TEST_END();
 }

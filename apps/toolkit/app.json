@@ -2,7 +2,7 @@
   "id": "toolkit",
   "name": "Toolkit",
   "names": {"pl": "Toolkit", "ru": "Toolkit"},
-  "version": "1.0.0",
+  "version": "1.0.1",
   "summary": "Check Wi-Fi signal, ping your router, look up DNS and wake a computer",
   "icon": "icon.svg"
 }

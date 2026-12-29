@@ -193,11 +193,46 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     return true;
 }
 
+/* A page as the reader draws it, `y` its top. The colours differ on a page that is not there. */
+static void sheet(gfx_surface_t *s, int y, bool there)
+{
+    enum { X = 152 };
+    faint(s, X, y, 100, there ? 80 : 100, 6, there ? 0xf5f2eb : WHITE, there ? 255 : 24);
+    faint(s, X + 10, y + 10, 44, 7, 2, there ? 0x195395 : ACCENT, there ? 255 : 110);
+    faint(s, X + 10, y + 22, 90, 1, 0, there ? 0xbed0dd : WHITE, there ? 255 : 40);
+    static const uint8_t longest[] = {36, 33, 37, 28, 78, 78, 78};
+    for (int i = 0; i < 7; i++)
+        faint(s, X + 10, y + 28 + i * 7, longest[i], 3, 1.5, there ? 0x8a94a3 : WHITE,
+              there ? 255 : 40);
+    if (!there)
+        return;
+    /* The picture beside the text. */
+    fill(s, X + 54, y + 28, 40, 25, 0x9ac4ff);
+    circle(s, X + 65, y + 35, 3.5, 0xffe08a);
+    tri(s, X + 54, y + 53, X + 70, y + 38, X + 85, y + 53, 0x3d7a5c);
+    tri(s, X + 69, y + 53, X + 84, y + 34, X + 103, y + 53, 0x195395);
+}
+static void open_article(gfx_surface_t *s, bool broken)
+{
+    sheet(s, 32, true);
+    if (!broken)
+        return;
+    /* Torn off below the first lines. */
+    static const uint8_t edge[][2] = {{150, 113}, {150, 99}, {160, 90}, {169, 98},
+                                      {181, 87},  {191, 95}, {204, 82}, {214, 91},
+                                      {227, 80},  {240, 87}, {240, 113}};
+    enum { POINTS = sizeof edge / sizeof *edge };
+    gfx_point_t p[POINTS];
+    for (int i = 0; i < POINTS; i++)
+        p[i] = (gfx_point_t){FX(edge[i][0]), FX(edge[i][1])};
+    gfx_polygon(s, p, POINTS, ink(NIGHT));
+}
+
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     wiki_t *a = app;
     if (!a->file)
-        return pick_draw(&a->list, s, now, T(TITLE), ACCENT);
+        return pick_draw(&a->list, s, now, T(TITLE), ACCENT, open_article);
     if (a->reading) {
         clear(s, 0xf5f2eb);
         fit(12, 21, a->results[a->row].title, Medium, 0x195395, 176);
@@ -224,8 +259,10 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             field(s, 15, 27, a->query, 209, WHITE, true);
         else
             L(15, 27, T(SEARCH), Row, SOFT);
-        if (!a->matches)
-            C(120, 84, T(NONE), RowB, SOFT);
+        if (!a->matches) {
+            sheet(s, 46, false);
+            beside(s, 88, BESIDE, T(NONE), T(SHORTER), WHITE, SOFT);
+        }
         for (int i = 0; i < a->matches; i++) {
             int y = 43 + i * 29;
             if (i == a->row)

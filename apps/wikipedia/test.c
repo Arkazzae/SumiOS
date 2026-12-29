@@ -17,8 +17,18 @@ int main(void)
         p[100] = sizeof body - 1;
     }
     memcpy(book + 424, body, sizeof body - 1);
-    stage_language("pl");
+    stage_card_in(false);
+    stage_open(&app_wikipedia);
+    CHECK(stage_picture("no-card"));
     stage_card_in(true);
+    stage_press('r', 0);
+    CHECK(stage_picture("empty"));
+    stage_close();
+    stage_language("ru");
+    stage_open(&app_wikipedia);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
+    stage_language("pl");
     stage_bytes("/wiki/demo.swk", book, sizeof book);
     stage_bytes("/wiki/error.swk", book, sizeof book - 1);
     stage_open(&app_wikipedia);

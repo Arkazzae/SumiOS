@@ -6,13 +6,17 @@
   "pause": "Pauza",
   "playing": "Odsłuch",
   "empty": "Enter zaczyna nagranie",
-  "error": "Błąd karty",
-  "retry": "R odświeża",
+  "error": "Sprawdź kartę",
+  "retry": "R próbuje ponownie",
+  "no_card": "Brak karty",
+  "put_card": "Włóż ją i naciśnij R",
   "busy": "Dźwięk zajęty",
-  "stop": "Zatrzymaj odtwarzanie",
-  "corrupt": "Błędny plik WAV",
-  "limit": "Limit nagrań",
+  "stop": "Najpierw zatrzymaj muzykę",
+  "corrupt": "Plik jest uszkodzony",
+  "to_list": "R wraca do listy",
+  "limit": "Za dużo nagrań",
+  "delete_old": "Usuń stare nagrania",
   "confirm": "Usunąć nagranie?",
   "yes": "Enter usuwa",
-  "full": "Brak miejsca"
+  "full": "Karta jest pełna"
 }

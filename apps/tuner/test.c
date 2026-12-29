@@ -27,5 +27,17 @@ int main(void)
     stage_wait(500);
     stage_close();
     CHECK(!stage_voice());
+    /* Without the right to the microphone, as when something else has it. */
+    stage_id("level");
+    stage_open(&app_tuner);
+    CHECK(stage_picture("busy-pl"));
+    stage_close();
+    stage_language("ru");
+    stage_open(&app_tuner);
+    CHECK(stage_picture("busy-ru"));
+    stage_id(NULL);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_voice() == OS_MICROPHONE);
+    stage_close();
     TEST_END();
 }

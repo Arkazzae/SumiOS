@@ -284,17 +284,39 @@ static void draw_side(gfx_surface_t *s, spectrum_t *a)
     a->side_start = 229 - width(text, Caption) - 2;
 }
 
+static void draw_scale(gfx_surface_t *s)
+{
+    static const struct {
+        uint8_t x;
+        char text[4];
+    } scale[] = {{12, "100"}, {61, "250"}, {101, "500"}, {141, "1k"}, {182, "2k"}, {228, "5k"}};
+    fill(s, 0, BASE, GFX_W, GFX_H - BASE, AXIS);
+    for (size_t i = 0; i < sizeof scale / sizeof *scale; i++)
+        label(s, scale[i].x, 132, scale[i].text, Caption, SCALE, GFX_CENTER, 30);
+}
+
+/* Without the microphone the bars lie low and glow, like what is left of a fire. */
+static void draw_busy(gfx_surface_t *s, const spectrum_t *a)
+{
+    static const uint8_t bars[BARS] = {9,  14, 12, 20, 27, 22, 34, 41, 33, 46, 52, 44,
+                                       38, 47, 36, 28, 33, 24, 18, 26, 31, 22, 27, 37,
+                                       43, 35, 28, 34, 25, 19, 23, 15, 20, 28, 24, 16,
+                                       12, 18, 22, 14, 10, 13, 8,  11, 7,  9,  5,  6};
+    clear(s, BACK);
+    draw_scale(s);
+    for (int i = 0; i < BARS; i++)
+        for (int row = 0; row < bars[i]; row++)
+            gfx_rect(s, 5 * i, BASE - 1 - row, 4, 1,
+                     (gfx_ink_t){a->bar_ink[2 + row / 2], (uint8_t)(230 - 2 * row)});
+    label(s, 11, 21, T(ERROR), Title, LIGHT, GFX_LEFT, 218);
+    faint(s, 11, 41, T(RETRY), Small, 191, GFX_LEFT);
+}
+
 /* Only the rows by which a bar grew or shrank, and its peak. */
 static void draw_bars(gfx_surface_t *s, spectrum_t *a)
 {
     if (a->full) {
-        static const struct {
-            uint8_t x;
-            char text[4];
-        } scale[] = {{12, "100"}, {61, "250"}, {101, "500"}, {141, "1k"}, {182, "2k"}, {228, "5k"}};
-        fill(s, 0, BASE, GFX_W, GFX_H - BASE, AXIS);
-        for (size_t i = 0; i < sizeof scale / sizeof *scale; i++)
-            label(s, scale[i].x, 132, scale[i].text, Caption, SCALE, GFX_CENTER, 30);
+        draw_scale(s);
         memset(a->bar_on, 0, sizeof a->bar_on);
         memset(a->peak_on, 0, sizeof a->peak_on);
     }
@@ -417,7 +439,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     if (a->mic && !a->still)
         next = listen(a, now);
     if (!a->mic) {
-        message(s, BACK, LIGHT, T(ERROR), T(RETRY));
+        draw_busy(s, a);
         return OS_NEVER;
     }
     if (a->full) {

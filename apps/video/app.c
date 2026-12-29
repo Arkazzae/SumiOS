@@ -124,6 +124,37 @@ static void paint(movie_t *a, gfx_surface_t *s, int64_t now)
     C(120, 128, T(HINT), Caption, SOFT);
 }
 
+/* A screen with a test card, or with nothing but noise. */
+static void screen(gfx_surface_t *s, bool broken)
+{
+    enum { X = 154, Y = 38, HIGH = 66, STRIPE = 15, CUT = 50 };
+    static const unsigned bars[] = {0xfff1e4, 0xffd27a, ACCENT, 0xf0607a, 0xb8478f, 0x6148a8};
+    static const unsigned strip[] = {0x6148a8, 0x35256b, 0xf0607a, 0x35256b, 0xffd27a, 0x35256b};
+    box(s, X - 4, Y - 4, 120, HIGH + 8, 11, 0x34425f);
+    if (broken) {
+        box(s, X, Y, 110, HIGH, 7, 0x080b12);
+        unsigned r = 7;
+        for (int i = 0; i < 9; i++) {
+            int y = Y + 9 + i * 6 + (i > 3) * 3;
+            for (int x = X + 3; x < GFX_W;) {
+                r = r * 1103515245u + 12345u;
+                int w = 2 + (int)(r >> 16) % 11;
+                if ((r >> 24) % 3)
+                    fill(s, x, y, w, 2, (r >> 20) % 5 ? 0x55617a : ACCENT);
+                x += w + 2;
+            }
+        }
+        return;
+    }
+    box(s, X, Y, 110, HIGH, 7, strip[0]);
+    box(s, X, Y, 110, CUT, 7, bars[0]);
+    fill(s, X, Y + 20, STRIPE, CUT - 20, bars[0]);
+    for (int i = 1; i < 6; i++) {
+        fill(s, X + i * STRIPE, Y, STRIPE, CUT, bars[i]);
+        fill(s, X + i * STRIPE, Y + CUT, STRIPE, HIGH - CUT, strip[i]);
+    }
+}
+
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     movie_t *a = app;
@@ -143,7 +174,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         }
     }
     if (!a->file)
-        return pick_draw(&a->list, s, now, T(TITLE), ACCENT);
+        return pick_draw(&a->list, s, now, T(TITLE), ACCENT, screen);
     paint(a, s, now);
     if (a->paused)
         return OS_NEVER;

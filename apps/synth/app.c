@@ -49,6 +49,7 @@ typedef struct {
     uint8_t root, chord;    /* CHORDS when the notes are no chord it knows. */
     uint16_t others;        /* And then the other notes, a bit for each of the twelve. */
     uint8_t base, wave, octave, hold;
+    bool busy; /* The notes cannot play. */
 } view_t;
 
 typedef struct {
@@ -358,6 +359,11 @@ static void chord_name(const view_t *v, char *line, size_t room)
 
 static void title(gfx_surface_t *s, const view_t *v)
 {
+    if (v->busy) {
+        fit(12, 40, T(ERROR), Medium, DARK, 126);
+        fit(12, 58, T(RETRY), Small, DARK, 126);
+        return;
+    }
     if (!v->keys) {
         L(12, 40, T(PLAY), Title, DARK);
         L(12, 58, T(LETTERS), Small, DARK);
@@ -404,10 +410,12 @@ static void wave(gfx_surface_t *s, const view_t *v)
 {
     gfx_point_t p[51];
     for (int i = 0; i < 51; i++) {
-        float y = (v->hold ? 37 : 42) - 14 * height(v, 2.f * i);
+        float y = (v->hold ? 37 : 42) - (v->busy ? 0 : 14 * height(v, 2.f * i));
         p[i] = (gfx_point_t){GFX_FX(128 + 2 * i), (gfx_fx_t)(floorf(y * 2 + 0.5f) * 128)};
     }
-    gfx_polyline(s, p, 51, GFX_FX(3), ink(DARK));
+    /* Without sound the line is short, for the words beside it. */
+    int from = v->busy ? 11 : 0;
+    gfx_polyline(s, p + from, 51 - from, GFX_FX(3), ink(DARK));
 }
 
 /* Each note takes its share of the field. One that ended gives it back as it fades. Fills in the
@@ -493,13 +501,23 @@ static bool look(synth_t *a, view_t *v, int64_t now)
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     synth_t *a = app;
+    view_t v, *old = &a->shown;
+    uint16_t colour[GFX_W], before[GFX_W];
     if (!a->ready) {
-        message(s, hues[0], DARK, T(ERROR), T(RETRY));
+        /* The instrument at rest: a flat wave, and keys that do not play. */
+        v = (view_t){.busy = true,
+                     .chord = CHORDS,
+                     .wave = a->is.wave,
+                     .octave = a->is.octave,
+                     .hold = a->is.hold};
+        colours(&v, colour);
+        fill(s, 0, FIELD, GFX_W, 2, DARK);
+        keyboard(s, &v, 0, GFX_W, GFX_H);
+        gfx_rect(s, 0, FIELD + 2, GFX_W, GFX_ROWS - FIELD - 2, (gfx_ink_t){rgb(DARK), 150});
+        band(s, &v, colour, 0, GFX_W, 0, FIELD);
         a->drawn = false;
         return OS_NEVER;
     }
-    view_t v, *old = &a->shown;
-    uint16_t colour[GFX_W], before[GFX_W];
     bool moves = look(a, &v, now);
     colours(&v, colour);
     if (!a->drawn) {

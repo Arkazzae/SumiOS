@@ -134,6 +134,7 @@ static void begin(toolkit_t *a, int64_t now)
     os_typing(false);
     a->screen = REPORT;
     a->status = 0;
+    a->asked = now;
     a->invalid = false;
     a->monitor = (monitor_t){0};
     a->ping = (ping_t){0};

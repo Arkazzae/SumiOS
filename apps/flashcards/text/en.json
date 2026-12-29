@@ -2,8 +2,11 @@
   "language": "English",
   "refresh": "R refresh",
   "error": "Cannot read file",
-  "nocard": "Insert a microSD card",
-  "empty": "No files here",
+  "repair": "Separate the sides with a tab",
+  "nocard": "No card",
+  "insert": "Insert a microSD card",
+  "empty": "Your own decks",
+  "put": "Put .tsv files in flashcards",
   "more": "First 32 files",
   "title": "Flashcards",
   "example": "Capitals",
@@ -16,5 +19,6 @@
   "again": "Enter to repeat",
   "correct": "Correct",
   "wrong": "Check your answer",
-  "retry": "Enter to review errors"
+  "retry": "Enter to review errors",
+  "reading": "Reading the card"
 }

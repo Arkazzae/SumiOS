@@ -19,6 +19,6 @@
   "hold": "podtrzymane",
   "play": "Graj",
   "letters": "literami",
-  "error": "Nie można teraz grać",
+  "error": "Dźwięk zajęty",
   "retry": "Enter ponawia"
 }

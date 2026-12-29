@@ -164,12 +164,46 @@ static void network(void)
     stage_close();
 }
 
+/* What a tool shows while it waits, and when it fails. */
+static void subject(unsigned downs, const char *text, int answer, const char *waits,
+                    const char *fails)
+{
+    stage_open(&app_toolkit);
+    if (text)
+        key(OS_KEY_RIGHT);
+    while (downs--)
+        key(OS_KEY_DOWN);
+    key(OS_KEY_ENTER);
+    if (text)
+        stage_type(text);
+    if (text && strchr(text, ':'))
+        key(OS_KEY_ENTER);
+    stage_wait(700);
+    CHECK(stage_picture(waits));
+    stage_reply(NULL, answer);
+    stage_wait(100);
+    CHECK(stage_picture(fails));
+    stage_close();
+}
+
+static void subjects(void)
+{
+    stage_language("ru");
+    subject(0, NULL, OS_OFFLINE, "connection-waits-ru", "connection-offline-ru");
+    subject(1, NULL, OS_IN_USE, "channels-wait-ru", "channels-busy-ru");
+    subject(2, NULL, OS_FAILED_REQUEST, "monitor-waits-ru", "monitor-failed-ru");
+    subject(0, "nas.test\n", OS_OFFLINE, "ping-waits-ru", "ping-offline-ru");
+    subject(1, "nas.test\n", OS_DENIED, "dns-waits-ru", "dns-denied-ru");
+    subject(2, "02:00:00:ab:cd:9f\n", OS_FAILED_REQUEST, "wake-waits-ru", "wake-failed-ru");
+}
+
 static void cancel(void)
 {
     stage_language("en");
     stage_open(&app_toolkit);
     key(OS_KEY_ENTER);
-    stage_wait(100);
+    CHECK(stage_picture("first"));
+    stage_wait(500);
     CHECK(stage_picture("waiting"));
     key(OS_KEY_ESC);
     stage_reply_text(connected);
@@ -207,6 +241,7 @@ int main(void)
     stage_services(true);
     wifi();
     network();
+    subjects();
     cancel();
     TEST_END();
 }

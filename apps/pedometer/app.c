@@ -1,16 +1,18 @@
 #include "../common/ui.h"
 
 enum { BG = 0x102c2c, MINT = 0x8bf7b0, PALE = 0xaccbc7, GOAL = 5000 };
+enum { WAKING = 1000000 }; /* The sensor needs a quarter of a second. After this it has failed. */
 typedef struct {
     os_steps_t walk;
+    int64_t answered; /* When the sensor last answered, or had no reason to. */
     bool asking;
 } counter_t;
 
 static void start(void *app, int64_t now)
 {
-    (void)now;
     counter_t *a = app;
     os_steps(OS_STEPS_READ, &a->walk);
+    a->answered = now;
 }
 
 static void finish(void *app)
@@ -20,7 +22,6 @@ static void finish(void *app)
 
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
-    (void)now;
     counter_t *a = app;
     if (k->kind != OS_PRESS)
         return true;
@@ -34,9 +35,10 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         a->asking = true;
     else if (lower(k->code) == 'b')
         os_steps(OS_STEPS_BACKGROUND, &a->walk);
-    else if (k->code == ' ' || k->code == OS_KEY_ENTER)
+    else if (k->code == ' ' || k->code == OS_KEY_ENTER) {
         os_steps(OS_STEPS_PAUSE, &a->walk);
-    else
+        a->answered = now;
+    } else
         return false;
     return true;
 }
@@ -45,6 +47,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     counter_t *a = app;
     os_steps(OS_STEPS_READ, &a->walk);
+    if (a->walk.sensor || a->walk.paused)
+        a->answered = now;
     clear(s, BG);
     unsigned n = a->walk.count;
     unsigned meters = n * 75 / 100;
@@ -72,11 +76,11 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         L(118, 104, T(REACHED), CaptionB, MINT);
     }
     C(120, 126,
-      a->asking         ? T(RESET)
-      : a->walk.unsaved ? T(SAVE)
-      : a->walk.paused  ? T(RESUME)
-      : !a->walk.sensor ? T(SENSOR)
-                        : T(HINT),
+      a->asking                     ? T(RESET)
+      : a->walk.unsaved             ? T(SAVE)
+      : a->walk.paused              ? T(RESUME)
+      : now >= a->answered + WAKING ? T(SENSOR)
+                                    : T(HINT),
       CaptionB, a->asking ? 0xffbe88 : PALE);
     return now + (a->walk.paused ? 1000000 : 200000);
 }

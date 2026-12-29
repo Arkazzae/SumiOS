@@ -31,11 +31,15 @@
   "loading": "Waiting for a reply…",
   "needs_setup": "Service unavailable",
   "offline": "Wi-Fi offline",
+  "offline_hint": "Check the network in Settings",
   "denied": "Access denied",
   "link_fail": "Request failed",
   "limit": "Check the input",
   "busy": "Connection busy",
+  "busy_hint": "Try again in a moment",
   "changed": "Connection changed",
   "dns_error": "No IPv4 answer",
-  "dns_denied": "DNS unavailable"
+  "dns_hint": "Check the host name",
+  "dns_denied": "DNS unavailable",
+  "dns_denied_hint": "Update SumiOS"
 }

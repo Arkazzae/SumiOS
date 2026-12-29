@@ -137,6 +137,44 @@ static void leave(void)
     stage_wait(500);
 }
 
+/* Before the first game is on the card. A long folder gets no word for the first moment, and the
+ * places stay as they are while the app looks at the card again. */
+static void nothing(void)
+{
+    stage_card_in(false);
+    stage_language("ru");
+    stage_open(&app_gameboy);
+    CHECK(stage_picture("no-card-ru"));
+    stage_close();
+    stage_card_in(true);
+    stage_open(&app_gameboy);
+    CHECK(stage_picture("empty-ru"));
+    stage_close();
+    stage_language("en");
+    char path[40];
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/gb/note-%d.txt", i);
+        stage_file(path, "");
+    }
+    stage_open(&app_gameboy);
+    CHECK(stage_picture("starting"));
+    stage_wait(350);
+    CHECK(stage_picture("starting"));
+    stage_wait(100);
+    CHECK(stage_picture("reading"));
+    stage_wait(300);
+    CHECK(stage_picture("empty-en"));
+    for (int i = 0; i < 60; i++) {
+        stage_wait(50);
+        CHECK(stage_picture("empty-en"));
+    }
+    stage_close();
+    for (int i = 0; i < 1100; i++) {
+        snprintf(path, sizeof path, "/gb/note-%d.txt", i);
+        CHECK(os_remove(path));
+    }
+}
+
 static void library(void)
 {
     stage_language("pl");
@@ -313,7 +351,9 @@ static void interrupted_transfers(void)
     /* A large save spans 16 draws. Cancelling a load must not save the prefix. */
     stage_open(&app_gameboy);
     press(OS_KEY_ENTER);
+    CHECK(stage_picture("loading"));
     stage_wait(40);
+    CHECK(stage_picture("loading"));
     press(OS_KEY_ESC);
     stage_close();
     size_t size;
@@ -330,12 +370,21 @@ static void interrupted_transfers(void)
     save = stage_file_bytes("/gb/Aurora.sav", &size);
     CHECK(save && size == 131072 && save[0] == 1);
 
+    stage_open(&app_gameboy);
+    stage_card_in(false);
+    press(OS_KEY_ENTER);
+    stage_wait(40);
+    CHECK(stage_picture("unread"));
+    stage_card_in(true);
+    stage_close();
+
     /* A system close during a write must finish the whole save. */
     stage_open(&app_gameboy);
     start();
     press(OS_KEY_ESC);
     press(OS_KEY_UP);
     press(OS_KEY_ENTER);
+    CHECK(stage_picture("loading")); /* The same cartridge while it saves. */
     stage_wait(40);
     stage_close();
     save = stage_file_bytes("/gb/Aurora.sav", &size);
@@ -494,6 +543,7 @@ static void color(void)
 
 int main(void)
 {
+    nothing();
     library();
     play();
     failures();

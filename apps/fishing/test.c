@@ -450,6 +450,9 @@ static void test_keys(void)
     at_hour(19);
     stage_tilt(NULL);
     stage_open(&app_fishing);
+    stage_wait(500);
+    CHECK(stage_picture("cast-starting")); /* The sensor may still be starting. */
+    stage_wait(700);
     CHECK(stage_picture("cast-keys"));
     stage_press(' ', 0);
     CHECK(stage_tone() == 0);

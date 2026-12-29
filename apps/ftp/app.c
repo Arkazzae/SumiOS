@@ -15,7 +15,8 @@ typedef struct {
     char data[6144], *rows[MAX_FILES * 3], dir[MAX_DIR + 1], local[sizeof "/ftp/" + MAX_NAME];
     job_t jobs[QUEUED];
     int count, selected, op, queued;
-    bool card;
+    bool card, no_folder, no_card; /* The last two: why its files are not shown. */
+    vacancy_t vacancy;             /* Of the folder. */
     const char *notice;
 } ftp_t;
 
@@ -29,6 +30,7 @@ static void listing(ftp_t *a)
 {
     a->count = a->selected = 0;
     a->op = LIST;
+    a->vacancy.known = a->no_folder = false;
     if (!a->card) {
         a->h.status = host_request(&a->h, "list", a->dir, sizeof a->data);
         return;
@@ -36,7 +38,8 @@ static void listing(ftp_t *a)
     os_make_folder("/ftp");
     os_folder_t *d = os_folder_open("/ftp");
     if (!d) {
-        a->notice = T(MISSING);
+        a->no_folder = true;
+        a->no_card = os_error() == OS_NO_CARD;
         return;
     }
     os_entry_t e;
@@ -56,11 +59,13 @@ static void listing(ftp_t *a)
         at += strlen(at) + 1;
     }
     os_folder_close(d);
+    a->vacancy.known = true;
 }
 static void open_host(ftp_t *a)
 {
     a->card = false;
     a->dir[0] = 0;
+    a->vacancy = (vacancy_t){0};
     listing(a);
 }
 static void failed(ftp_t *a, int result)
@@ -141,6 +146,7 @@ static void finish(ftp_t *a)
             }
         }
         a->count = count;
+        a->vacancy.known = true;
     } else
         complete(a);
 }
@@ -256,23 +262,55 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         select_entry(a);
     return true;
 }
+static void folder(gfx_surface_t *s, int x, int y, unsigned back, unsigned front)
+{
+    box(s, x, y, 20, 14, 3, back);
+    box(s, x, y + 5, 47, 29, 3, back);
+    box(s, x, y + 11, 47, 25, 3, front);
+}
+/* Files go from one folder to the other and back. When it did not work, nothing goes. */
+static void folders(gfx_surface_t *s, mood_t mood)
+{
+    enum { Green = 0x4a9a7c, Violet = 0x8569c2 };
+    folder(s, 152, 60, lit(Green, mood), lit(GREEN, mood));
+    folder(s, 189, 98, lit(Violet, mood), lit(PURPLE, mood));
+    unsigned c = mood == WHOLE ? WHITE : FOCUS;
+    const gfx_point_t there[] = {{FX(206), FX(79)}, {FX(220), FX(79)}, {FX(220), FX(86)}};
+    const gfx_point_t back[] = {{FX(182), FX(117)}, {FX(168), FX(117)}, {FX(168), FX(110)}};
+    gfx_polyline(s, there, 3, FX(3.5), ink(c));
+    gfx_polyline(s, back, 3, FX(3.5), ink(c));
+    tri(s, 213, 86, 227, 86, 220, 94, c);
+    tri(s, 161, 110, 175, 110, 168, 102, c);
+}
+static void no_files(ftp_t *a, gfx_surface_t *s, int64_t now)
+{
+    const words_t empty = {T(EMPTY), a->card ? T(CARD_HINT) : T(SERVER_HINT), T(AGAIN)};
+    if (a->card && a->no_folder) {
+        sd_card(s, 172, 62, 84, WHITE, GREEN);
+        say(s, (words_t){a->no_card ? T(NO_CARD) : T(MISSING), a->no_card ? T(INSERT_CARD) : NULL,
+                         T(AGAIN)});
+    } else if (!vacant(s, &a->vacancy, a->h.status, now, empty, empty, folders))
+        host_places(s);
+}
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     ftp_t *a = app;
     hosts_t *h = &a->h;
     if (h->screen == HOSTS)
-        hosts_view(h, s, "FTP");
+        hosts_view(h, s, now, "FTP", folders);
     if (only_host(h))
         open_host(a);
     if (h->screen != HOSTS) {
         if (h->status == OS_PENDING)
             finish(a);
+        bool quiet = unsaid(&a->vacancy.wait, h->status, now);
+        bool bare = h->screen == HOME && !a->count;
         clear(s, BG);
         if (h->screen == HOME) {
             fit(12, 23, a->card ? "/ftp" : *a->dir ? a->dir : hostname_of(h), Medium, WHITE, 140);
             R(228, 23, a->card ? T(LOCAL) : T(SERVER), CaptionB, PURPLE);
-            if (!a->count)
-                C(120, 74, T(EMPTY), Row, MUTED);
+            if (bare)
+                no_files(a, s, now);
             int start = first_row(a->selected, a->count, 4);
             for (int i = start; i < a->count && i < start + 4; i++) {
                 char **row = a->rows + 3 * i, b[32];
@@ -306,11 +344,12 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                 }
             }
         }
-        if (h->status && h->screen != TRANSFER)
+        if (h->status && h->screen != TRANSFER && !quiet && !bare)
             toast(s, reason(h->status));
-        else if (a->notice)
+        else if (a->notice && (!bare || quiet))
             toast(s, a->notice);
     }
-    return h->status == OS_PENDING ? now + 120000 : OS_NEVER;
+    const vacancy_t *v = h->screen == HOSTS ? &h->vacancy : &a->vacancy;
+    return h->status == OS_PENDING ? look_again(&v->wait, now, 120000) : OS_NEVER;
 }
 const os_app_t app_ftp = {SUMIOS_API, sizeof(ftp_t), open_app, close_app, key, draw};

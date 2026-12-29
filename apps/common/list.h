@@ -13,14 +13,9 @@ static inline void list_card(gfx_surface_t *s, int y, int height, bool focus)
         box(s, 8, y, 224, height, 9, Card);
 }
 
-static inline void list_status(gfx_surface_t *s, const char *name, int status)
+/* The places of the rows before there is a list. */
+static inline void list_places(gfx_surface_t *s, int y, int height, int leading, int rows)
 {
-    L(12, 23, name, Title, WHITE);
-    C(120, 74, status ? reason(status) : T(EMPTY), Medium, WHITE);
-    if (status != OS_PENDING) {
-        const char *again = T(AGAIN);
-        int w = width(again, SmallB) + 32;
-        box(s, (240 - w) / 2, 95, w, 26, 9, Card);
-        C(120, 113, again, SmallB, Dim);
-    }
+    for (; rows--; y += leading)
+        faint(s, 8, y, 224, height, 9, WHITE, 20);
 }

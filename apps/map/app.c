@@ -1,6 +1,7 @@
 #include "../common/picker.h"
 
 enum { ACCENT = 0x70e2cc, VIEW = 112 };
+#include "scene.h"
 #include "vector.h"
 static int bound(int x, int max);
 static void degrees(char out[16], int64_t value, int divisor);
@@ -63,9 +64,12 @@ static bool ends(const char *name, const char *suffix)
 
 static int64_t library(picker_t *p, gfx_surface_t *s, int64_t now)
 {
+    if (p->scan && !p->since)
+        p->since = now;
     for (int i = 0; p->scan && i < 24; ++i) {
         os_entry_t e;
         if (!os_folder_next(p->scan, &e)) {
+            p->no_card = os_error() == OS_NO_CARD;
             stop_scan(p);
             break;
         }
@@ -85,16 +89,8 @@ static int64_t library(picker_t *p, gfx_surface_t *s, int64_t now)
             p->selected++;
         copy_text(p->names[j], sizeof p->names[j], e.name);
     }
-    os_folder_t *scan = p->scan;
-    p->scan = NULL;
-    pick_draw(p, s, now, T(TITLE), ACCENT);
-    p->scan = scan;
-    if (!p->count && !p->failed && !p->no_card) {
-        fill(s, 0, 42, GFX_W, 55, NIGHT);
-        C(120, 59, T(EMPTY), RowB, WHITE);
-        C(120, 85, T(NEW), SmallB, ACCENT);
-    }
-    return scan ? now : OS_NEVER;
+    pick_paint(p, s, now, T(TITLE), ACCENT, city);
+    return p->scan ? now : OS_NEVER;
 }
 
 static void start(void *app, int64_t now)

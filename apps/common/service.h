@@ -1,5 +1,24 @@
 #pragma once
-#include "ui.h"
+#include "scene.h"
+
+/* How long an answer has been awaited. Most come before anything has to be said. */
+typedef struct {
+    int64_t since;
+} wait_t;
+static inline bool unsaid(wait_t *w, int status, int64_t now)
+{
+    if (status != OS_PENDING)
+        w->since = 0;
+    else if (!w->since)
+        w->since = now;
+    return w->since && now - w->since < UNSAID;
+}
+/* When to look for the answer again, `every` so often and in time for the word. */
+static inline int64_t look_again(const wait_t *w, int64_t now, int64_t every)
+{
+    int64_t word = w->since + UNSAID;
+    return now < word && word < now + every ? word : now + every;
+}
 
 static inline const char *reason(int result)
 {

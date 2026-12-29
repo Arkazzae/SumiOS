@@ -793,6 +793,56 @@ static void card_trouble(void)
     }
 }
 
+/* Files held open here use up what the card allows, so nothing more opens on it. */
+static void hold_card(bool hold)
+{
+    static os_file_t *held[4];
+    for (int i = 0; i < 4; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "/held%d", i);
+        if (hold) {
+            stage_file(name, "x");
+            held[i] = os_open(name, OS_READ);
+        } else {
+            os_close(held[i]);
+            os_remove(name);
+        }
+    }
+}
+
+/* The gallery before there is a drawing, in the languages with longer words. */
+static void nothing_yet(void)
+{
+    os_make_folder("/drawings");
+    static const char *const languages[] = {"pl", "ru"};
+    char name[24];
+    for (int i = 0; i < 2; i++) {
+        stage_language(languages[i]);
+        stage_open(&app_paint);
+        to_gallery(0);
+        snprintf(name, sizeof name, "empty-%s", languages[i]);
+        CHECK(stage_picture(name));
+        stage_close();
+        hold_card(true);
+        stage_open(&app_paint);
+        to_gallery(0);
+        snprintf(name, sizeof name, "unreadable-%s", languages[i]);
+        CHECK(stage_picture(name));
+        hold_card(false);
+        stage_wait(2100);
+        snprintf(name, sizeof name, "empty-%s", languages[i]);
+        CHECK(stage_picture(name));
+        stage_close();
+    }
+    stage_card_in(false);
+    stage_open(&app_paint);
+    to_gallery(0);
+    CHECK(stage_picture("no-card-gallery-ru"));
+    stage_close();
+    stage_card_in(true);
+    stage_language("en");
+}
+
 int main(void)
 {
     parse_strangers();
@@ -806,6 +856,7 @@ int main(void)
     CHECK(stage_picture("empty"));
     tap(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
+    nothing_yet();
 
     approved_screens();
     drawing();

@@ -20,6 +20,8 @@ typedef struct {
     bool own_temp, own_tile;
     city_t cities[RESULTS];
     int count, pick, error;
+    int shown; /* The last mode drawn, and since when. */
+    int64_t since;
     area_t center[DETAIL_COUNT], whole[DETAIL_COUNT];
     int detail;
     uint32_t free_kb;
@@ -561,16 +563,56 @@ static void detail_draw(const download_t *d, gfx_surface_t *s)
         C(120, 127, T(GET), CaptionB, ACCENT);
 }
 
+/* What went wrong and what to do about it, beside the thing it happened to. */
+static void notice_draw(const download_t *d, gfx_surface_t *s)
+{
+    enum { CARD, PLACE_LOST, NETWORK_LOST };
+    static const struct {
+        short error, hint;
+        char scene;
+    } notices[] = {
+        {TEXT_NOCARD, TEXT_INSERT, CARD},
+        {TEXT_FULL, TEXT_MAKE_ROOM, CARD},
+        {TEXT_STORAGE, TEXT_CHECK_CARD, CARD},
+        {TEXT_CROWDED, TEXT_REMOVE, CARD},
+        {TEXT_NOT_FOUND, TEXT_SPELLING, PLACE_LOST},
+        {TEXT_MISSING, TEXT_USE_CENTER, PLACE_LOST},
+        {TEXT_AREA_LIMIT, TEXT_USE_CENTER, PLACE_LOST},
+        {TEXT_LARGE, TEXT_LESS, PLACE_LOST},
+        {TEXT_OFFLINE, TEXT_SETTINGS, NETWORK_LOST},
+        {TEXT_DENIED, TEXT_ALLOW, NETWORK_LOST},
+        {TEXT_BUSY, TEXT_LATER, NETWORK_LOST},
+        {TEXT_FORMAT, TEXT_LATER, NETWORK_LOST},
+        {TEXT_NETWORK, TEXT_LATER, NETWORK_LOST}, /* Also for the rest. */
+    };
+    unsigned i = 0;
+    while (i + 1 < sizeof notices / sizeof *notices && notices[i].error != d->error)
+        i++;
+    L(12, 21, T(TITLE), Medium, WHITE);
+    if (notices[i].scene == CARD)
+        sd_card(s, 168, 34, 74, ACCENT, NIGHT);
+    else
+        map_piece(s, notices[i].scene == NETWORK_LOST ? PATCHY : UNPINNED);
+    beside(s, 71, notices[i].scene == CARD ? BESIDE_CARD : BESIDE, text_in(os_language(), d->error),
+           text_in(os_language(), notices[i].hint), WHITE, SOFT);
+    R(228, 127, T(AGAIN), CaptionB, ACCENT);
+}
+
 static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t now)
 {
     if (pending_http(*mode) || *mode == CONVERT)
         advance(d, mode);
+    if (d->shown != *mode) {
+        d->shown = *mode;
+        d->since = now;
+    }
+    bool slow = now >= d->since + UNSAID; /* A quick answer needs no word about waiting. */
     clear(s, NIGHT);
     if (*mode == TYPING || *mode == LOOKUP) {
         L(12, 24, T(CITY), Medium, WHITE);
         box(s, 10, 36, 220, 32, 7, 0x26374c);
         field(s, 17, 57, d->query, 203, WHITE, *mode == TYPING);
-        L(12, 88, *mode == TYPING ? T(FIND) : T(LOOKING), SmallB, ACCENT);
+        L(12, 88, *mode == LOOKUP && slow ? T(LOOKING) : T(FIND), SmallB, ACCENT);
         L(12, 124, "Open-Meteo · GeoNames", Caption, SOFT);
     } else if (*mode == CHOOSE) {
         L(10, 19, T(CHOOSE), RowB, WHITE);
@@ -587,12 +629,11 @@ static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t
         }
         C(120, 124, T(RANGE), CaptionB, ACCENT);
     } else if (*mode == SCOPE || *mode == BOUNDS) {
-        scope_draw(d, s, *mode == BOUNDS);
+        scope_draw(d, s, *mode == BOUNDS && slow);
     } else if (*mode == DETAILS) {
         detail_draw(d, s);
     } else if (*mode == NOTICE) {
-        C(120, 54, text_in(os_language(), d->error), SmallB, WHITE);
-        C(120, 85, T(AGAIN), Caption, ACCENT);
+        notice_draw(d, s);
     } else if (*mode == NEXT_PART) {
         char status[48];
         snprintf(status, sizeof status, "%d / %d    %u MB", d->compiler.tile, tile_count(selected_area(d)->grid),

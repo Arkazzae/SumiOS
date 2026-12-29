@@ -6,8 +6,63 @@ static void press(unsigned code)
 {
     stage_press(code, 0);
 }
+/* Waits for the servers, then for the albums of one. */
+static void bare(void)
+{
+    stage_services(true);
+    stage_open(&app_nami);
+    CHECK(stage_picture("first"));
+    stage_wait(350);
+    CHECK(stage_picture("first"));
+    stage_wait(100);
+    CHECK(stage_picture("loading"));
+    stage_close();
+    stage_reply_text("Dom\tNavidrome");
+    stage_open(&app_nami); /* The only server opens. */
+    CHECK(stage_picture("albums-first"));
+    stage_wait(450);
+    CHECK(stage_picture("albums-loading"));
+    stage_reply(NULL, OS_OFFLINE);
+    stage_wait(150);
+    CHECK(stage_picture("albums-offline"));
+    press(OS_KEY_ESC); /* To the servers, and from there out. */
+    CHECK(stage_is_open());
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
+    stage_services(false);
+    stage_language("pl");
+    stage_open(&app_nami);
+    CHECK(stage_picture("setup-pl"));
+    press(OS_KEY_ENTER); /* A system without the form. */
+    CHECK(stage_picture("portal-pl"));
+    stage_close();
+    stage_reply(NULL, OS_FAILED_REQUEST);
+    stage_open(&app_nami);
+    CHECK(stage_picture("failed-pl"));
+    stage_close();
+    stage_language("ru");
+    stage_reply_text("Dom\tNavidrome\nStudio\tSubsonic");
+    stage_open(&app_nami);
+    stage_reply(NULL, OS_FAILED_REQUEST);
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("albums-failed-ru"));
+    stage_reply_text("");
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("no-albums-ru"));
+    stage_reply_text("52\tMierzeja\tPola K.\t2026");
+    press(OS_KEY_ENTER);
+    stage_reply_text("");
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("no-tracks-ru"));
+    press(OS_KEY_UP);
+    stage_reply_text("");
+    press('n');
+    CHECK(stage_picture("last-page-ru"));
+    stage_close();
+}
 int main(void)
 {
+    bare();
     stage_language("pl");
     stage_reply_text("Dom\tNavidrome\nStudio\tSubsonic");
     stage_open(&app_nami);
