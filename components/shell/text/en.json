@@ -290,6 +290,8 @@
   "store_empty": "Nothing here yet.",
   "store_details": "Details",
   "store_updates": "Updates",
+  "store_more_one": "{{count}} more app",
+  "store_more_other": "{{count}} more apps",
   "shelf_calculator": "Check each step on a paper tape",
   "shelf_calendar": "Save events to your microSD card",
   "shelf_chat": "Chat with your AI and save it on the card",

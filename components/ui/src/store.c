@@ -8,6 +8,17 @@
 
 enum { TOP = 27, PITCH = 36, BUTTON_Y = 105 };
 
+/* The shelf is a grid of five columns. The featured part above is drawn shorter so the
+ * bright row and, cut off at the bottom, the dimmed next row both fit beneath it. */
+enum {
+    GRID_COL0 = 24,  /* Centre of the first column; the first tile keeps this margin. */
+    GRID_STEP = 48,  /* Between column centres. */
+    SHELF_Y = 102,   /* Centre of the bright row. */
+    SHELF_PEEK_Y = 126, /* Centre of the dimmed next row, which the bottom edge cuts off. */
+    SHELF_MORE_Y = 131, /* Baseline of the "N more apps" line, clear below the last tile. */
+    SHELF_BAND = 86, /* Top of the dark band behind the grid. */
+};
+
 static int text(gfx_surface_t *s, int x, int y, const char *t, int width, const gfx_font_t *font,
                 unsigned v, gfx_align_t align)
 {
@@ -104,7 +115,9 @@ static void artwork(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t
 {
     _Static_assert(UI_STORE_TILES + 1 <= GFX_SPRITES, "shelf and featured app");
     static const uint16_t black[GFX_W];
-    static const gfx_picture_t base = {{black, GFX_W, 41, 0}, 0, 94, 0, 0};
+    /* The dark band begins just under the shorter featured part and runs to the bottom, so
+     * it carries the bright row and the dimmed next row cut off at the bottom. */
+    static const gfx_picture_t base = {{black, GFX_W, GFX_H - SHELF_BAND, 0}, 0, SHELF_BAND, 0, 0};
     scene->backdrop = &skies[v->theme];
     scene->pictures = &base;
     scene->picture_count = 1;
@@ -117,21 +130,43 @@ static void artwork(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t
                  level(UI_FOCUS));
 }
 
+/* The centre of column k, the first keeping its margin. */
+static int grid_x(int k)
+{
+    return GRID_COL0 + GRID_STEP * k;
+}
+
+/* The dimmed next row on the same page, each app's real icon at its own column, cut off by the
+ * bottom edge. Drawn with the cheap vector icons, so it costs no sprite and reads as another
+ * row of apps waiting just below; Down lands exactly here. */
+static void shelf_peek(gfx_surface_t *s, const ui_store_shelf_t *v)
+{
+    for (int k = 0; k < v->peek_count && k < UI_STORE_PEEK; k++) {
+        int x = grid_x(k);
+        box(s, GFX_FX(x - 15), GFX_FX(SHELF_PEEK_Y - 14), GFX_FX(30), GFX_FX(30), GFX_FX(8),
+            UI_SHEET);
+        gfx_icon(s, v->peek[k] ? v->peek[k] : &gfx_icon_store, GFX_FX(x), GFX_FX(SHELF_PEEK_Y),
+                 GFX_FX(18), level(UI_SECONDARY));
+    }
+}
+
+/* The bright row of the grid. The light fades from column to column as the focus glides between
+ * them: a tile's nearness to the focus gives its lit ground and its size, so the chosen column is
+ * full white at rest and two neighbours share the light while it moves. A change of row rests the
+ * focus at once, so the new row shows its chosen tile fully lit from the first frame. */
 static void shelf_tiles(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t *v)
 {
-    for (int i = 0; i < UI_STORE_TILES && v->tiles[i].id; i++) {
-        int x = 24 + 48 * i - ((48 * v->offset + UI_ONE / 2) >> 16);
-        int distance = UI_FRAC(i) - v->focus;
-        int focus = max(0, UI_ONE - max(distance, -distance));
-        int size = 26 + 2 * ((3 * focus + UI_ONE / 2) / UI_ONE);
-        /* The two end positions shrink out of view as the next tile comes in. */
-        size = min(size, 2 * min(x, GFX_W - x));
-        if (size < 4)
-            continue;
-        unsigned bg = (focus * UI_FOCUS + UI_ONE / 2) / UI_ONE;
+    for (int k = 0; k < v->count && k < UI_STORE_TILES; k++) {
+        int x = grid_x(k);
+        float d = (float)k - v->focus;
+        float near = d < 0 ? d + 1.0f : 1.0f - d; /* 1 at the focus, 0 a column away. */
+        if (near < 0.0f)
+            near = 0.0f;
+        unsigned bg = (unsigned)(near * UI_FOCUS + 0.5f);
         if (bg)
-            box(s, GFX_FX(x - 18), GFX_FX(96), GFX_FX(36), GFX_FX(36), GFX_FX(9), bg);
-        tile(s, scene, v->tiles[i].id, v->tiles[i].icon, x, 114, size, bg);
+            box(s, GFX_FX(x - 16), GFX_FX(SHELF_Y - 16), GFX_FX(32), GFX_FX(32), GFX_FX(8), bg);
+        tile(s, scene, v->tiles[k].id, v->tiles[k].icon, x, SHELF_Y, 26 + (int)(2.0f * near + 0.5f),
+             bg);
     }
 }
 
@@ -142,17 +177,17 @@ static void caption(gfx_surface_t *s, const char *t)
     gfx_style_t style = ui_style(font, UI_FOCUS, GFX_LEFT);
     size_t n = strlen(t), fit = gfx_text_fit(font, t, n, 0, 150);
     if (fit == n) {
-        gfx_text(s, 11, 58, t, n, &style);
+        gfx_text(s, 11, 53, t, n, &style);
         return;
     }
     size_t k = fit;
     while (k && t[k] != ' ')
         k--;
     fit = k ? k : fit;
-    gfx_text(s, 11, 53, t, fit, &style);
+    gfx_text(s, 11, 48, t, fit, &style);
     while (fit < n && t[fit] == ' ')
         fit++;
-    gfx_text_ellipsis(s, 11, 66, t + fit, n - fit, 150, &style);
+    gfx_text_ellipsis(s, 11, 60, t + fit, n - fit, 150, &style);
 }
 
 void ui_store_shelf(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t *v)
@@ -171,15 +206,26 @@ void ui_store_shelf(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t
                 gfx_rect(s, 177 - i, 17 - i, 2 * i + 1, 1, level(UI_FOCUS));
         }
     }
-    const gfx_font_t *font = gfx_text_width(UI_FONT_TITLE, v->name, strlen(v->name), 0) <= 152
-                                 ? UI_FONT_TITLE
-                                 : UI_FONT_VALUE_STRONG;
-    text(s, 10, 38, v->name, 154, font, UI_FOCUS, GFX_LEFT);
+    /* The smaller strong font for every name, so a descender like the tail of ę never reaches
+     * into the caption below. */
+    text(s, 10, 34, v->name, 154, UI_FONT_VALUE_STRONG, UI_FOCUS, GFX_LEFT);
     caption(s, v->summary);
+    /* The featured part is drawn shorter so the bright row and the dimmed next row fit beneath
+     * it, with a little background left between the button and the first tile. */
     int width = min(156, gfx_text_width(UI_FONT_STATUS, v->action, strlen(v->action), 0) + 22);
-    box(s, GFX_FX(10), GFX_FX(72), GFX_FX(width), GFX_FX(19), GFX_FX(9), UI_FOCUS);
-    text(s, 10 + width / 2, 86, v->action, width - 12, UI_FONT_STATUS, UI_BACKGROUND, GFX_CENTER);
-    text(s, 18 + width, 86, v->value, 164 - width, UI_FONT_STATUS, UI_FOCUS, GFX_LEFT);
+    box(s, GFX_FX(10), GFX_FX(65), GFX_FX(width), GFX_FX(17), GFX_FX(9), UI_FOCUS);
+    text(s, 10 + width / 2, 77, v->action, width - 12, UI_FONT_STATUS, UI_BACKGROUND, GFX_CENTER);
+    text(s, 18 + width, 77, v->value, 164 - width, UI_FONT_STATUS, UI_FOCUS, GFX_LEFT);
+    if (v->more) {
+        /* A page's last row with another page behind it: say how many apps wait, centred and
+         * clear of the tile above, with a small arrow down after the words. */
+        int tw = gfx_text_width(UI_FONT_STATUS, v->more, strlen(v->more), 0);
+        int left = (GFX_W - (tw + 10)) / 2;
+        text(s, left, SHELF_MORE_Y, v->more, tw + 2, UI_FONT_STATUS, UI_SECONDARY, GFX_LEFT);
+        for (int i = 0; i <= 3; i++)
+            gfx_rect(s, left + tw + 5 - i, SHELF_MORE_Y - 3 - i, 2 * i + 1, 1, level(UI_SECONDARY));
+    } else
+        shelf_peek(s, v);
     shelf_tiles(s, scene, v);
 }
 

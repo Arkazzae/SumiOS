@@ -8,6 +8,7 @@
 #include "shell/shell.h"
 #include "text.h"
 #include "ui/picture.h"
+#include "ui/store.h"
 
 #define MS     1000LL
 #define MINUTE (60 * 1000 * MS)
@@ -37,6 +38,127 @@ static void moment(const char *name, shell_t *sh)
     snprintf(full, sizeof full, "%s-%s", name, language);
     walk += 2000 * MS;
     show(full, sh, walk);
+}
+
+/* Render the shell now and return the pixels row by row, as the panel would get them. */
+static void pixels(shell_t *sh, int64_t at, uint16_t out[GFX_H][GFX_W])
+{
+    static _Alignas(16) uint16_t columns[GFX_W * GFX_ROWS];
+    gfx_surface_t s;
+    gfx_scene_t scene;
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(sh, &s, &scene, at);
+    for (int x = 0; x < GFX_W; x += GFX_STREAM_COLUMNS)
+        gfx_stream(&scene, x, GFX_STREAM_COLUMNS, columns + x * GFX_ROWS);
+    for (int y = 0; y < GFX_H; y++)
+        for (int x = 0; x < GFX_W; x++)
+            out[y][x] = columns[x * GFX_ROWS + y];
+}
+
+/* A row in x[x0,x1) carries text if any pixel is bright against the dark band. */
+static bool text_row(const uint16_t px[GFX_H][GFX_W], int y, int x0, int x1)
+{
+    for (int x = x0; x < x1 && x < GFX_W; x++) {
+        uint16_t p = px[y][x];
+        int r = (p >> 11) & 31, g = (p >> 5) & 63, b = p & 31;
+        if (r * 8 > 150 || g * 4 > 150 || b * 8 > 150)
+            return true;
+    }
+    return false;
+}
+
+/* On the shelf, the lowest pixel of the title's tail must stay at least two rows above the
+ * caption, and the "N more apps" band must stay at least four rows below the tile. Checked on
+ * the shelf as it is drawn now. */
+static void check_spacing(shell_t *sh, bool banded)
+{
+    static uint16_t px[GFX_H][GFX_W];
+    pixels(sh, walk + 3000 * MS, px); /* After any scroll has come to rest. */
+    /* The title and caption share the left column. Walk down from the title: its last text row
+     * is where a clear row first follows; the caption's first text row comes after that. */
+    int title_last = -1, caption_top = -1, y = 30;
+    while (y < 64 && text_row(px, y, 10, 164))
+        title_last = y++;
+    while (y < 64 && !text_row(px, y, 10, 164))
+        y++;
+    if (y < 64 && text_row(px, y, 10, 164))
+        caption_top = y;
+    /* At least two pixels between the lowest pixel of the title, its tail included, and the top
+     * of the caption. */
+    CHECK(title_last >= 0);
+    CHECK(caption_top < 0 || caption_top - title_last >= 2);
+    if (banded) {
+        /* The last tile is column 0 here; its box is centred on x=24, y=102, 32 px. The band
+         * text must keep four clear rows below it. */
+        int tile_bottom = 102 + 16;
+        for (int by = tile_bottom + 1; by <= tile_bottom + 4; by++)
+            CHECK(!text_row(px, by, 24 - 16, 24 + 16));
+    }
+}
+
+/* How lit each column of the bright row is, 0..255, read from the box's left edge where the icon
+ * never reaches. The lit box glides, so between columns two neighbours each carry part of it. */
+static void lit_levels(const uint16_t px[GFX_H][GFX_W], int level[UI_STORE_TILES])
+{
+    for (int k = 0; k < UI_STORE_TILES; k++) {
+        int x = 24 + 48 * k - 15, best = 0; /* The box reaches here; the icon does not. */
+        for (int y = 96; y <= 108; y += 4) {
+            uint16_t p = px[y][x];
+            int g = ((p >> 11) & 31) * 8; /* Grey, so any channel stands for the level. */
+            if (g > best)
+                best = g;
+        }
+        level[k] = best;
+    }
+}
+
+/* The brightest column, and the brightness-weighted centre of the light across the row. */
+static float lit_centre(const int level[UI_STORE_TILES], int *peak)
+{
+    float sum = 0, weight = 0;
+    *peak = 0;
+    for (int k = 0; k < UI_STORE_TILES; k++) {
+        sum += (float)level[k] * k;
+        weight += (float)level[k];
+        if (level[k] > *peak)
+            *peak = level[k];
+    }
+    return weight > 0 ? sum / weight : -1;
+}
+
+/* A move within a row glides the light: in every frame of it the light is present and its centre
+ * lies between the column it left and the one it goes to; once at rest exactly the chosen column is
+ * fully lit. */
+static void check_glide(shell_t *sh, int from, int to)
+{
+    static uint16_t px[GFX_H][GFX_W];
+    static const int64_t when[] = {0, 20 * MS, 60 * MS, 150 * MS, 400 * MS};
+    int level[UI_STORE_TILES], peak;
+    float lo = (float)(from < to ? from : to) - 0.25f, hi = (float)(from > to ? from : to) + 0.25f;
+    for (size_t i = 0; i < sizeof when / sizeof *when; i++) {
+        pixels(sh, walk + when[i], px);
+        lit_levels(px, level);
+        float centre = lit_centre(level, &peak);
+        CHECK(peak > 40);           /* The light is never gone. */
+        CHECK(centre >= lo && centre <= hi); /* And stays between the two columns. */
+    }
+    /* At rest the chosen column is full white and its neighbours are dark. */
+    pixels(sh, walk + 3000 * MS, px);
+    lit_levels(px, level);
+    for (int k = 0; k < UI_STORE_TILES; k++)
+        CHECK(k == to ? level[k] > 230 : level[k] < 40);
+}
+
+/* A change of row rests the light at once: the very first frame already has the chosen column fully
+ * lit, with nothing left glowing where the old row's selection was. */
+static void check_row_lit(shell_t *sh, int column)
+{
+    static uint16_t px[GFX_H][GFX_W];
+    int level[UI_STORE_TILES];
+    pixels(sh, walk, px); /* The first frame, with no time passed. */
+    lit_levels(px, level);
+    for (int k = 0; k < UI_STORE_TILES; k++)
+        CHECK(k == column ? level[k] > 230 : level[k] < 40);
 }
 
 typedef struct {
@@ -82,6 +204,11 @@ static uint8_t face; /* The look of home for start. */
 static void press(shell_t *sh, uint16_t code, int64_t now)
 {
     shell_key(sh, (os_key_t){code, 0, OS_PRESS}, walk + now);
+}
+
+static void repeat(shell_t *sh, uint16_t code, int64_t now)
+{
+    shell_key(sh, (os_key_t){code, 0, OS_REPEAT}, walk + now);
 }
 
 static void type(shell_t *sh, const char *text)
@@ -912,6 +1039,19 @@ static void store_catalogue(int locale)
         {"nami", {"Nami", "Nami", "Nami"}, 21},
         {"nes", {"NES", "NES", "NES"}, 69},
     };
+    /* The test offers carry no packed icon of their own, so stand a real icon from the test set
+     * in each place. The device's listing carries every app's own icon, so the shelf there shows
+     * them in full; here they let the dimmed next row read as real apps, not empty slots. */
+    static const struct {
+        const uint8_t *data;
+        size_t size;
+    } art[] = {
+        {icon_calculator, sizeof icon_calculator}, {icon_clock, sizeof icon_clock},
+        {icon_files, sizeof icon_files},           {icon_fishing, sizeof icon_fishing},
+        {icon_level, sizeof icon_level},           {icon_metronome, sizeof icon_metronome},
+        {icon_notes, sizeof icon_notes},           {icon_paint, sizeof icon_paint},
+        {icon_qr, sizeof icon_qr},                 {icon_snake, sizeof icon_snake},
+    };
     static const char *const chat[] = {
         "Ask your own AI provider and keep conversations on the card",
         "Rozmawiaj z wybranym AI i zapisuj czaty na karcie.",
@@ -927,7 +1067,7 @@ static void store_catalogue(int locale)
         "Wybieraj stacje internetowe, przeglądając okładki.",
         "Интернет-радио с обложками станций.",
     };
-    enum { COUNT = sizeof catalog / sizeof *catalog };
+    enum { COUNT = sizeof catalog / sizeof *catalog, ARTS = sizeof art / sizeof *art };
     static link_app_t offers[COUNT];
     shell_t sh;
     start(&sh, true);
@@ -942,6 +1082,8 @@ static void store_catalogue(int locale)
         strcpy(a->name, catalog[i].names[locale]);
         strcpy(a->id, catalog[i].id);
         strcpy(a->version, "1.3.0");
+        memcpy(a->icon, art[i % ARTS].data, art[i % ARTS].size);
+        a->icon_size = (uint16_t)art[i % ARTS].size;
         if (i == 0)
             strcpy(a->summary, chat[locale]);
         if (i == 1)
@@ -951,13 +1093,91 @@ static void store_catalogue(int locale)
     }
     link.store = (link_store_t){.apps = offers, .total = 40, .count = COUNT, .token = 17};
     store_says(&sh, LINK_STORE_READY);
+    /* Every name and caption of the catalogue, in this language, keeps clear of the lines above
+     * and below it. The last row of the page also keeps its "N more apps" band off the tile. */
+    for (int i = 0; i < COUNT; i++) {
+        check_spacing(&sh, false);
+        press(&sh, OS_KEY_RIGHT, 0);
+    }
+    times(&sh, OS_KEY_LEFT, COUNT); /* Back to the first app. */
+    times(&sh, OS_KEY_DOWN, COUNT / UI_STORE_TILES); /* The page's last row, which shows the band. */
+    check_spacing(&sh, true);
+    times(&sh, OS_KEY_UP, COUNT / UI_STORE_TILES);
     moment("store-catalogue", &sh);
     if (locale == 1) {
+        /* Walking the first row glides the light from column to column: in every frame it is present
+         * and sits between the two columns, and it rests exactly on the chosen one. */
+        for (int k = 0; k + 1 < UI_STORE_TILES; k++) {
+            press(&sh, OS_KEY_RIGHT, 0);
+            check_glide(&sh, k, k + 1);
+            walk += 2000 * MS; /* Let the light settle before the next step. */
+        }
+        /* Down to the next row keeps the column; the row changes, so the light is on the chosen tile
+         * in the very first frame rather than gliding in from the old row. */
+        press(&sh, OS_KEY_DOWN, 0);
+        check_row_lit(&sh, UI_STORE_TILES - 1);
+        walk += 2000 * MS;
+        press(&sh, OS_KEY_LEFT, 0); /* Within the new row: a glide again. */
+        check_glide(&sh, UI_STORE_TILES - 1, UI_STORE_TILES - 2);
+        walk += 2000 * MS;
+        press(&sh, OS_KEY_UP, 0); /* Back up a row: rests at once on the chosen tile. */
+        check_row_lit(&sh, UI_STORE_TILES - 2);
+        walk += 2000 * MS;
+        times(&sh, OS_KEY_LEFT, UI_STORE_TILES); /* Back to the first app, first column. */
+        /* A held key keeps moving the selection: repeats walk the rows and the columns of a page.
+         * Only turning a page waits for a fresh press, so a held key never flips past the edge. */
+        link_request_t r;
+        while (asks(&sh, &r) >= 0) /* Drain anything left from setting the list up. */
+            ;
+        press(&sh, OS_KEY_DOWN, 0);
+        CHECK_EQ(sh.store_row, UI_STORE_TILES);
+        repeat(&sh, OS_KEY_DOWN, 0);
+        CHECK_EQ(sh.store_row, 2 * UI_STORE_TILES);
+        repeat(&sh, OS_KEY_RIGHT, 0);
+        CHECK_EQ(sh.store_row, 2 * UI_STORE_TILES + 1);
+        repeat(&sh, OS_KEY_LEFT, 0);
+        CHECK_EQ(sh.store_row, 2 * UI_STORE_TILES);
+        repeat(&sh, OS_KEY_DOWN, 0);
+        CHECK_EQ(sh.store_row, COUNT - 1); /* The shorter last row, no updates waiting yet. */
+        repeat(&sh, OS_KEY_DOWN, 0); /* Held at the edge: no page turn. */
+        CHECK_EQ(asks(&sh, &r), -1);
+        press(&sh, OS_KEY_DOWN, 0); /* A fresh press at the edge turns the page. */
+        CHECK_EQ(asks(&sh, &r), LINK_STORE_PAGE);
+        shell_link(&sh); /* The page request stands down; the page-0 list is served again. */
+        times(&sh, OS_KEY_UP, 4);
+        times(&sh, OS_KEY_LEFT, UI_STORE_TILES);
         press(&sh, OS_KEY_RIGHT, 0);
         moment("store-docker", &sh);
         times(&sh, OS_KEY_RIGHT, 3);
         show("store-scroll-pl", &sh, walk + 120 * MS);
         moment("store-gameboy", &sh);
+        press(&sh, OS_KEY_DOWN, 0);
+        moment("store-second-row", &sh);
+        times(&sh, OS_KEY_DOWN, 2);
+        moment("store-page-more", &sh);
+        /* With updates waiting, the "update all" tile joins the grid as its own row, but it is not
+         * an app: the band on the page's last row still counts only the apps left for later pages,
+         * so the number stays "24" and does not slip to "25". */
+        times(&sh, OS_KEY_UP, 3);
+        offers[4].state = offers[9].state = LINK_APP_UPDATE;
+        strcpy(offers[4].have, "1.2.0");
+        strcpy(offers[9].have, "1.2.0");
+        shell_link(&sh);
+        times(&sh, OS_KEY_DOWN, 6); /* To the page's last row, past the extra update row. */
+        moment("store-updates-more", &sh);
+        offers[4].state = offers[9].state = LINK_APP_NEW;
+        offers[4].have[0] = offers[9].have[0] = 0;
+        shell_link(&sh);
+        times(&sh, OS_KEY_UP, 6);
+        /* The whole index on one page: the last row then has nothing behind it, so the band
+         * under it stays empty. */
+        link.store.total = COUNT;
+        shell_link(&sh);
+        times(&sh, OS_KEY_DOWN, 4);
+        moment("store-last-page", &sh);
+        link.store.total = 40;
+        shell_link(&sh);
+        times(&sh, OS_KEY_UP, 4);
         type(&sh, "xyz");
         moment("store-no-results", &sh);
         press(&sh, OS_KEY_ESC, 0);
