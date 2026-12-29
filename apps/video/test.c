@@ -169,9 +169,33 @@ static void full_screen(void)
     CHECK_EQ(stage_voice(), OS_VOICE_OFF); /* This time it did resume in the last second. */
     stage_press(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
+    /* Losing the card during playback or a seek has the same explanation
+     * as opening that clip without the card. Retry the original path. */
+    stage_card_in(false);
+    stage_opened("/other/a.svi");
+    stage_open(&app_video);
+    memcpy(pixels, stage_pixels(), sizeof pixels);
+    stage_card_in(true);
+    stage_press('r', 0);
+    CHECK_EQ(stage_voice(), OS_SPEAKER);
+    stage_card_in(false);
+    stage_wait(250);
+    CHECK_EQ(stage_voice(), OS_VOICE_OFF);
+    CHECK(!memcmp(pixels, stage_pixels(), sizeof pixels));
+    stage_card_in(true);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK_EQ(stage_voice(), OS_SPEAKER);
+    stage_press(' ', 0);
+    stage_card_in(false);
+    stage_press(OS_KEY_RIGHT, 0);
+    CHECK(!memcmp(pixels, stage_pixels(), sizeof pixels));
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+    stage_card_in(true);
     stage_opened("/video/a.svi"); /* The truncated one. */
     stage_open(&app_video);
     CHECK_EQ(stage_voice(), OS_VOICE_OFF);
+    CHECK(memcmp(pixels, stage_pixels(), sizeof pixels));
     stage_press(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
 }
