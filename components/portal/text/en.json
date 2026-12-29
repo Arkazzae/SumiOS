@@ -98,7 +98,7 @@
   "shopDamaged": "Package verification failed.",
   "shopLost": "Could not check the status. Refresh Store before trying again.",
   "shopRefresh": "Refresh Store",
-  "shopTrusted": "Official version {version}, {size}, sent over USB.",
+  "shopTrusted": "Version {version}, {size}, sent over USB.",
   "shopUSB": "The browser will download the package and send it over USB. Keep Store open.",
   "shopFetch": "Downloading package in the browser…",
   "shopSend": "Sending over USB · {done} / {total}",

@@ -1,6 +1,6 @@
-// This window reads the public catalogue, downloads the package that the owner chose and sends it over
-// the cable. Cardputer decides what it takes: the version, size and SHA-256 of an offer come from its
-// list. Without the catalogue the window lists its apps, removes them and adds one from the card.
+// Downloads the package that the owner chose from the public catalogue and sends it over the cable.
+// Cardputer takes only a version, size and SHA-256 that its own list has. Without the catalogue
+// the window lists its apps, removes them and adds one from the card.
 import { get, q, request } from './api.js'
 import { devStore, download, packageURL, revision, signedList, storeRoot } from './store-package.js'
 import { deviceApps, deviceIcon, unpack } from './device-app.js'

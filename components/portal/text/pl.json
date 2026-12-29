@@ -98,7 +98,7 @@
   "shopDamaged": "Weryfikacja pakietu nie powiodła się.",
   "shopLost": "Nie udało się sprawdzić stanu. Odśwież Sklep przed ponowieniem operacji.",
   "shopRefresh": "Odśwież Sklep",
-  "shopTrusted": "Oficjalna wersja {version}, {size}, przez USB.",
+  "shopTrusted": "Wersja {version}, {size}, przez USB.",
   "shopUSB": "Przeglądarka pobierze pakiet i wyśle go przez USB. Pozostaw okno Sklepu otwarte.",
   "shopFetch": "Pobieram pakiet w przeglądarce…",
   "shopSend": "Przesyłam przez USB · {done} / {total}",
