@@ -21,6 +21,8 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - Send your app over the USB cable: `transfer.py PORT app` takes its folder, builds it and installs it. See [your first app](docs/first-app.md#7-put-it-on-the-cardputer).
 - The page of an app in the Store says who made it. Apps of the project show **Official**.
 - [Wi-Fi Toolkit](apps/toolkit) grew into a drawer of tools: the Wi-Fi channels and a live signal graph, a ping that names what it reaches, a check of a single port or a typed range, Wake-on-LAN, and a sweep that lists who is on your own network.
+- [Files](apps/files) opens JPEG, PNG, BMP and GIF pictures from the memory card. `+` and `-` zoom, the arrows move a zoomed picture, and `←` and `→` go to the next one in the folder.
+- [SSH](apps/ssh) can log in with a key instead of a password. Make one on the Cardputer, or bring an Ed25519 key file in the Portal, and add the line it shows to `~/.ssh/authorized_keys` on the server.
 - [2048](apps/slide2048), a new game. Slide with the arrows or WASD, and come back later to the game you left. Thanks to [KikyTokamuro](https://github.com/KikyTokamuro).
 - Set up app accounts in the [Portal](docs/portal.md#settings-and-accounts) over the USB cable, inside Settings. Choose Docker's certificates and key in the browser, and the Portal saves them on the card.
 - See, add and forget saved Wi-Fi networks in the Portal under Settings → Connections.
@@ -39,6 +41,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 - Recorder no longer stops with a sound error right after `Enter`. It gets the file ready before it turns the microphone on, and short waits for the memory card no longer end a recording. The last words before you stop or pause are kept, and so is a recording that fills up the card.
 - Tuner and Analyser keep listening after a longer pause instead of closing with a sound error.
+- The clock in the Portal follows the city you set on the Cardputer. It showed UTC before.
 - Level, Pedometer and Fishing no longer flash a sensor error while the motion sensor starts. If the sensor stops answering, SumiOS keeps trying to reach it.
 - Keyboard waits for a paired computer before it asks you to pair one.
 - Loading messages no longer flash for a moment in network apps, Files, Music, Video and the emulators.
