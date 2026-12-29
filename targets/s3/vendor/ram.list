@@ -21,6 +21,7 @@ across.c: vx_stand
 # lie in flash, although the caches are still on.
 across.c: vx_hold vx_release vx_cpu1 vx_converters most
 port_s3.c: vp_stop
+core1.c: s3_core1_stop
 
 # The kernel, but for what runs only at a start, an end or when CPU0 looks. All
 # of the driver's work goes through it, much of it with interrupts masked.

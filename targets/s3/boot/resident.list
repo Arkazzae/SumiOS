@@ -33,6 +33,7 @@ memory.c: memcpy memset
 idle.S: .idle_vectors s3_idle s3_fault_entry
 crash.c: s3_fault_record s3_fault_check
 guard.c: reset_core s3_fault s3_fault_stop
+core1.c: s3_core1_stop
 
 # Deadline: the next strip within 0.87 ms of the last, the first one within
 # 147 us of the panel's refresh.
