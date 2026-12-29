@@ -413,6 +413,8 @@ int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now);
 /* The quiet home for a locked screen, on a clear surface: its look, the clock and the battery with
  * a closed lock. Nothing of an app, a card or the list that plays. Changes nothing in `sh`. */
 void shell_locked(const shell_t *sh, gfx_surface_t *s, int64_t now);
+/* The time in the owner's city as the status bar has it, or NULL while it is not known. */
+const char *shell_clock(const shell_t *sh, char out[9], int64_t now);
 /* When the next frame is needed: at or before `now` for at once, INT64_MAX for never. */
 int64_t shell_due(const shell_t *sh);
 

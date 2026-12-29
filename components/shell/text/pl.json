@@ -20,7 +20,7 @@
   "lock_off": "Brak",
   "lock_pin": "PIN",
   "pin_set": "Ustaw PIN",
-  "pin_note": "Nie ma jak go odzyskać",
+  "pin_note": "PIN-u nie da się odzyskać",
   "lock_when": "Blokuj",
   "lock_dark": "Po wygaszeniu",
   "lock_minute": "Minutę po wygaszeniu",
