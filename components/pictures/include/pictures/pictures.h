@@ -39,7 +39,8 @@ typedef enum {
 } picture_format_t;
 
 /* The whole picture is scaled to `width` x `height`, and w x h of it from (left, top) go to (x, y)
- * on the screen. `clear` makes the screen black before the first pixel. */
+ * on the screen. It may be up to 8 times as large as in the file. `clear` makes the screen black
+ * before the first pixel. */
 typedef struct {
     int32_t width, height, left, top;
     int16_t x, y, w, h;

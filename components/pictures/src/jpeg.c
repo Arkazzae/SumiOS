@@ -141,7 +141,7 @@ static found_t huffman(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 static found_t frame(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 {
     uint8_t b[6 + 9];
-    if (j->parts || size < 6 || !read_at(p, at, b, 6))
+    if (size < 6 || !read_at(p, at, b, 6))
         return BROKEN;
     if (b[0] != 8 || (b[5] != 1 && b[5] != 3))
         return STRANGE;
@@ -300,6 +300,8 @@ static found_t segment(picture_t *p, jpeg_t *j)
     case 0xC0:
     case 0xC1:
     case 0xC2:
+        if (j->parts)
+            return BROKEN; /* A second frame. */
         j->progressive = marker == 0xC2;
         return frame(p, j, at, size);
     case 0xC3: /* Lossless, differential or arithmetic. */
@@ -618,7 +620,6 @@ static bool rows_fit(picture_t *p, jpeg_t *j)
 {
     uint32_t cell = (uint32_t)(j->side * j->side) * (j->straight ? 1 : 2);
     bool history = j->progressive && j->side > 1;
-    int used = 0;
     p->used = j->kept;
     choose_scans(j);
     j->codes = take(p, 2u * j->parts * sizeof *j->codes);
@@ -641,17 +642,21 @@ static bool rows_fit(picture_t *p, jpeg_t *j)
         for (int i = 0; i < j->parts; i++)
             j->part[i].known = none;
     }
-    for (int i = 0; i < j->scans; i++)
-        used += j->scan[i]->used;
-    uint32_t size = BUFFER;
-    while (size >= LEAST_BUFFER && (uint32_t)used * size > p->room - p->used)
-        size /= 2;
-    if (size < LEAST_BUFFER)
-        return false;
-    for (int i = 0; i < j->scans; i++)
-        if (j->scan[i]->used)
-            scan_start(j->scan[i], take(p, size), size, j->end);
-    return true;
+    uint32_t before = p->used;
+    for (uint32_t size = BUFFER; size >= LEAST_BUFFER; size /= 2) {
+        bool fits = true;
+        p->used = before;
+        for (int i = 0; i < j->scans && fits; i++)
+            if (j->scan[i]->used) {
+                uint8_t *buffer = take(p, size);
+                fits = buffer;
+                if (fits)
+                    scan_start(j->scan[i], buffer, size, j->end);
+            }
+        if (fits)
+            return true;
+    }
+    return false;
 }
 
 static bool plan(picture_t *p, jpeg_t *j)
@@ -925,13 +930,13 @@ static bool survey(picture_t *p, jpeg_t *j)
             if (p->work <= 0)
                 return false;
             if (!pieces_more(p, in))
-                return true;
+                return j->damaged = true; /* Scans may be missing. */
             continue;
         }
         in->next = (uint16_t)(mark - in->data + 1);
         int c = next_byte(p, in);
         if (c < 0)
-            return true;
+            return j->damaged = true;
         if (c == 0xFF)
             in->next--;
         else if (c && (c < 0xD0 || c > 0xD7))
@@ -965,7 +970,7 @@ picture_result_t jpeg_step(picture_t *p)
                 return PICTURE_LOST;
             /* Some cameras put black bars around it. */
             int64_t off = (int64_t)j->w * h - (int64_t)j->h * w;
-            if (r != PICTURE_MORE || !j->straight ||
+            if (r != PICTURE_MORE || !j->straight || j->w < 32 || j->h < 32 ||
                 (off < 0 ? -off : off) * 40 > (int64_t)j->w * h || !plan(p, j))
                 j->stage = REOPEN;
             else

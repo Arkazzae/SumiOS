@@ -2,13 +2,27 @@
 
 enum { READING = 700 }; /* Microseconds for a sector from the card. */
 
+/* The tests put bytes that nobody may touch behind every piece of the memory. */
+#ifdef PICTURES_GUARD
+#include <sanitizer/asan_interface.h>
+enum { GAP = 32 };
+#define OPEN(at, size) ASAN_UNPOISON_MEMORY_REGION(at, size)
+#define SHUT(at, size) ASAN_POISON_MEMORY_REGION(at, size)
+#else
+enum { GAP = 0 };
+#define OPEN(at, size) ((void)0)
+#define SHUT(at, size) ((void)0)
+#endif
+
 void *take(picture_t *p, size_t size)
 {
     size = (size + 7) & ~(size_t)7;
-    if (size > p->room - p->used)
+    if (size > p->room - p->used || p->room - p->used - size < GAP)
         return NULL;
     void *at = (uint8_t *)(p + 1) + p->used;
-    p->used += (uint32_t)size;
+    p->used += (uint32_t)size + GAP;
+    OPEN(at, size + GAP);
+    SHUT((uint8_t *)at + size, GAP);
     return at;
 }
 
