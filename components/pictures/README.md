@@ -42,7 +42,9 @@ Each pixel of the screen is the mean of all pixels under it. Only interlaced PNG
 nearest one, because their rows are out of order.
 
 - A step ends soon after its work is done, also in the middle of a row, a scan or a chain of empty
-  blocks. When a read fails the view ends as `PICTURE_LOST`, and the next one starts afresh.
+  blocks. When a read fails the view ends as `PICTURE_LOST`, and the next one starts afresh. On the
+  device an open file stays without a card once a read of it has failed, also when the card is back, so
+  Files opens it again.
 - A baseline JPEG over one megapixel shows its Exif thumbnail first, if it has one. The place of
   every few rows is remembered, so moving a zoomed picture does not start from the top.
 - A progressive JPEG shows its first scan at 1/8, which is all a large one needs on this screen.

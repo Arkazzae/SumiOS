@@ -170,6 +170,21 @@ static void test_writers(void)
     stage_card_in(false);
     stage_card_in(true);
     CHECK(!os_write(file, "y", 1) && !os_close(file) && os_error() == OS_NO_CARD);
+
+    /* So is everything else that was open, until it is opened again. */
+    os_entry_t found;
+    file = os_open("/w/old", OS_READ);
+    os_folder_t *folder = os_folder_open("/w");
+    CHECK(file && os_read(file, data, 1) == 1 && folder && os_folder_next(folder, &found));
+    stage_card_in(false);
+    stage_card_in(true);
+    CHECK(!os_read(file, data, 1) && os_error() == OS_NO_CARD);
+    CHECK(!os_seek(file, 0) && os_error() == OS_NO_CARD);
+    CHECK(!os_folder_next(folder, &found) && os_error() == OS_NO_CARD);
+    CHECK(!os_close(file) && os_error() == OS_NO_CARD);
+    os_folder_close(folder);
+    file = os_open("/w/old", OS_READ);
+    CHECK(file && os_read(file, data, 1) == 1 && os_close(file));
     CHECK(stage_file_bytes("/w/old", &size) && size == 3072);
 
     /* An app that closes nothing. */

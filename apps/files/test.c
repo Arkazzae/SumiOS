@@ -1763,6 +1763,30 @@ static int64_t draw_slowly(void *app, gfx_surface_t *s, int64_t now)
 static const os_app_t app_slow = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
                                   draw_slowly};
 
+/* A place on the card cannot be read: at once, or as soon as something is on the screen. */
+static int64_t draw_unreadable(void *app, gfx_surface_t *s, int64_t now)
+{
+    files_t *f = app;
+    if (f->screen == SHOW) {
+        f->show.result = PICTURE_LOST;
+        f->show.opened = false;
+    }
+    return draw(app, s, now);
+}
+
+static int64_t draw_half_readable(void *app, gfx_surface_t *s, int64_t now)
+{
+    files_t *f = app;
+    if (f->screen == SHOW && f->show.seen)
+        f->show.result = PICTURE_LOST;
+    return draw(app, s, now);
+}
+
+static const os_app_t app_unreadable = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
+                                        draw_unreadable};
+static const os_app_t app_half_readable = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
+                                           draw_half_readable};
+
 static bool screen_is(const uint16_t *want)
 {
     return !memcmp(stage_pixels(), want, GFX_W * GFX_H * sizeof *want);
@@ -2000,6 +2024,61 @@ static void show_pictures(void)
     stage_forget();
 }
 
+/* The card is out for a while. What was open stays without one, so the picture is opened again. */
+static void card_was_out(void)
+{
+    static uint16_t first[GFX_W * GFX_H];
+    static const char *const typed[] = {"+", "-", "x"};
+    static const unsigned pressed[] = {OS_KEY_UP, OS_KEY_DOWN, OS_KEY_ENTER};
+    to_picture(&app_looked_at, "1 valley");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    CHECK(opened->show.result == PICTURE_DONE);
+    keep_screen(first);
+
+    /* Nothing was read meanwhile, and the first key is enough. */
+    stage_card_in(false);
+    stage_card_in(true);
+    stage_type("+");
+    stage_wait(1000);
+    CHECK(opened->screen == SHOW && opened->show.result == PICTURE_DONE && screen_is(first));
+
+    for (int i = 0; i < 6; i++) {
+        stage_card_in(false);
+        stage_type("+");
+        stage_wait(500);
+        CHECK(opened->show.result == PICTURE_LOST && opened->show.opened && !screen_is(first));
+        stage_type("+");
+        stage_wait(500);
+        CHECK(opened->show.result == PICTURE_LOST && !opened->show.opened);
+        CHECK(stage_picture("picture-no-card-first"));
+        stage_card_in(true);
+        if (i < 3)
+            stage_type(typed[i]);
+        else
+            stage_press(pressed[i - 3], 0);
+        stage_wait(1000);
+        CHECK(opened->screen == SHOW && opened->show.result == PICTURE_DONE && screen_is(first));
+    }
+
+    /* The card is there, but a place on it cannot be read: opened once more, then said. */
+    opened->show.result = PICTURE_LOST;
+    stage_press(OS_KEY_LEFT, 0);
+    stage_wait(1000);
+    CHECK(opened->again && opened->show.result == PICTURE_DONE && screen_is(first));
+    stage_close();
+    to_picture(&app_unreadable, "1 valley");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    CHECK(stage_picture("picture-unreadable"));
+    stage_close();
+    to_picture(&app_half_readable, "1 valley");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    CHECK(stage_picture("picture-half-readable"));
+    stage_close();
+}
+
 /* The card goes while a large photo with a thumbnail comes, at any moment. No key does harm then,
  * and the picture is there again when the card is. */
 static void card_out_of_a_photo(void)
@@ -2060,6 +2139,7 @@ int main(void)
     editor_random();
     editor_large();
     show_pictures();
+    card_was_out();
     card_out_of_a_photo();
     stage_forget();
     TEST_END();

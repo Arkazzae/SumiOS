@@ -1,7 +1,8 @@
 /* The microSD card of the stage. It lives in memory, so every test starts with an empty one.
  *
  * As on a device, a file open for writing has content and space of its own. os_close puts them in
- * the place of the old ones, or drops them when a write has failed. */
+ * the place of the old ones, or drops them when a write has failed. What was open when the card was
+ * taken out stays without a card, also when it comes back, and can only be closed. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,7 +23,7 @@ static struct node {
 struct os_file {
     struct node *node;
     size_t at;
-    bool writes, append;
+    bool writes, append, out; /* `out`: the card was taken out meanwhile. */
     os_error_t failed; /* Why the content of a writer can no longer become the file. */
     uint8_t *data;     /* What a writer has written. */
     size_t size;
@@ -32,6 +33,7 @@ struct os_file {
 struct os_folder {
     char path[OS_PATH_MAX + 1];
     int next;
+    bool out;
     os_folder_t *next_open;
 };
 
@@ -153,18 +155,20 @@ static void swap_content(struct node *n, uint8_t *data, size_t size)
 static bool written_now(const struct node *n)
 {
     for (const os_file_t *f = files; f; f = f->next)
-        if (n && f->node == n && f->writes)
+        if (n && f->node == n && f->writes && !f->out)
             return true;
     return false;
 }
 
-/* What was being written is lost with a card that is taken out, also when it comes back. */
 void stage_card_in(bool in)
 {
     card_in = in;
-    for (os_file_t *f = files; f && !in; f = f->next)
-        if (f->writes)
-            f->failed = OS_NO_CARD;
+    for (os_file_t *f = files; f && !in; f = f->next) {
+        f->out = true;
+        f->failed = OS_NO_CARD;
+    }
+    for (os_folder_t *f = folders; f && !in; f = f->next_open)
+        f->out = true;
 }
 
 void stage_card_space(uint32_t free_kb)
@@ -276,7 +280,7 @@ size_t os_read(os_file_t *file, void *data, size_t size)
     size_t bytes = file->node ? file->node->size : file->size;
     size_t left = file->at < bytes ? bytes - file->at : 0;
     size_t n = size < left ? size : left;
-    if (!result(card_in ? file->writes && file->node ? OS_FAILED : file->failed : OS_NO_CARD) || !n)
+    if (!result(file->out ? OS_NO_CARD : file->writes && file->node ? OS_FAILED : file->failed) || !n)
         return 0;
     memcpy(data, (file->node ? file->node->data : file->data) + file->at, n);
     file->at += n;
@@ -285,7 +289,7 @@ size_t os_read(os_file_t *file, void *data, size_t size)
 
 bool os_write(os_file_t *file, const void *data, size_t size)
 {
-    if (!result(card_in ? file->writes ? file->failed : OS_FAILED : OS_NO_CARD))
+    if (!result(file->out ? OS_NO_CARD : file->writes ? file->failed : OS_FAILED))
         return false;
     if (!put(file, data, size))
         file->failed = error;
@@ -294,7 +298,7 @@ bool os_write(os_file_t *file, const void *data, size_t size)
 
 bool os_seek(os_file_t *file, uint32_t position)
 {
-    if (!card_in)
+    if (file->out)
         return result(OS_NO_CARD);
     file->at = position;
     /* On the card, seeking beyond the temporary file writes zeros. */
@@ -357,6 +361,7 @@ os_folder_t *os_folder_open(const char *path)
     stage_require(folder, "no memory");
     strcpy(folder->path, path);
     folder->next = NODES;
+    folder->out = false;
     folder->next_open = folders;
     folders = folder;
     return folder;
@@ -365,7 +370,7 @@ os_folder_t *os_folder_open(const char *path)
 /* From the newest to the oldest, so that an app that forgets to sort is noticed. */
 bool os_folder_next(os_folder_t *folder, os_entry_t *entry)
 {
-    if (!result(card_in ? OS_OK : OS_NO_CARD))
+    if (!result(folder->out ? OS_NO_CARD : OS_OK))
         return false;
     while (folder->next > 0) {
         const struct node *n = &nodes[--folder->next];
