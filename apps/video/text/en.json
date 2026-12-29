@@ -12,5 +12,8 @@
   "paused": "Paused",
   "mute": "Muted",
   "hint": "Space play    ← → 5 s    M sound",
-  "reading": "Reading the card"
+  "reading": "Reading the card",
+  "bench": "B benchmark",
+  "stats": "F FPS   S subtitles",
+  "return": "Enter   Back"
 }

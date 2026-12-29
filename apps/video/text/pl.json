@@ -12,5 +12,8 @@
   "paused": "Pauza",
   "mute": "Cisza",
   "hint": "Spacja start   ← → 5 s   M dźwięk",
-  "reading": "Odczyt karty"
+  "reading": "Odczyt karty",
+  "bench": "B  Test FPS",
+  "stats": "F FPS   S napisy",
+  "return": "Enter   Wróć"
 }
