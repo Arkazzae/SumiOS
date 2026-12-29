@@ -74,4 +74,8 @@ const char *s3_app_id(void);
 const char *s3_app_name(void); /* In the owner's language. */
 bool s3_app_game(void); /* The open app is a game, by its package. */
 bool s3_app_playing(void); /* Or an emulator. */
+/* The open app is Sushi by the gate's verdict and not by its id alone. It may
+ * type (usb/hid.c) and has random numbers fit for keys (vault.c). */
+#define S3_SUSHI "sushi"
+bool s3_app_sushi(void);
 #endif

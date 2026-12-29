@@ -67,14 +67,14 @@ static const os_package_t *package; /* The open app, in the library's view. */
 static const os_app_t *active;
 static void *state; /* Its state: the page, or in the arena for a large app. */
 #ifdef S3_LIBRARY
-/* The gate's verdict on the open app's package, for os_http. Set only as an
- * app is started, also for a large one that waits for its memory first, and
- * false again after every refusal, cancelled wait and close. It is safe to
- * keep: Settings and the store never run beside an app that is open or
- * waits, and the Portal then refuses to change the apps, so nothing replaces
- * its package meanwhile. What the owner took back is not in it: os_http
- * reads that list each time. An app from outside that the owner allowed to
- * start comes here with false. */
+/* The gate's verdict on the open app's package, for os_http, Toolkit and
+ * Sushi. Set only as an app is started, also for a large one that waits for
+ * its memory first, and false again after every refusal, cancelled wait and
+ * close. It is safe to keep: Settings and the store never run beside an app
+ * that is open or waits, and the Portal then refuses to change the apps, so
+ * nothing replaces its package meanwhile. What the owner took back is not in
+ * it: os_http reads that list each time. An app from outside that the owner
+ * allowed to start comes here with false. */
 static bool official;
 #endif
 static const os_tilt_t *reading;
@@ -196,6 +196,11 @@ bool s3_app_game(void)
 bool s3_app_playing(void)
 {
     return s3_app_game() || (active && os_package_group(package) == OS_GROUP_EMULATORS);
+}
+
+bool s3_app_sushi(void)
+{
+    return active && official && !strcmp(package->id, S3_SUSHI);
 }
 #endif
 

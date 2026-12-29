@@ -1007,6 +1007,32 @@ static void toolkit(void)
     CHECK(listed(SVC_TOOLKIT) == -1 && on_device(0) == -1);
 }
 
+/* What Sushi may do hangs on the same verdict. An app from outside that calls
+ * itself sushi opens here, as if the owner had let it, and is not the one. */
+static void sushi(void)
+{
+    fresh();
+    PACK(0, S3_SUSHI, "")->package.network = 0;
+    PACK(1, S3_SUSHI, "")->package.network = 0;
+    PACK(2, "sushis", "")->package.network = 0;
+    PACK(3, SVC_TOOLKIT, "")->package.network = 0; /* Official and asked for, with another id. */
+    packs[1].genuine = false;
+    CHECK(!s3_app_sushi());
+    for (int i = 0; i < 2; ++i) {
+        gates = 0;
+        CHECK(!s3_app_open(0, d.now) && s3_app_sushi() && gates == 1);
+        CHECK(request() == OS_DENIED); /* No network with it. */
+        s3_app_close();
+        CHECK(!s3_app_sushi());
+        CHECK(!s3_app_open(1, d.now) && !strcmp(s3_app_id(), S3_SUSHI) && !s3_app_sushi() && gates == 2);
+        s3_app_close();
+        CHECK(!s3_app_open(2, d.now) && !s3_app_sushi() && gates == 2);
+        s3_app_close();
+        CHECK(!s3_app_open(3, d.now) && verdict() && !s3_app_sushi());
+        s3_app_close();
+    }
+}
+
 /* ---- A large app, which first waits for its memory ---- */
 
 /* The rest of a start. Until the app is open nobody may connect, and Settings
@@ -1104,6 +1130,7 @@ int main(void)
     kept();
     outside();
     toolkit();
+    sushi();
     large();
     TEST_END();
 }
