@@ -5,6 +5,7 @@
 #include "stage/stage.h"
 #include "test.h"
 #include "units.h"
+#include "words.h"
 
 extern const os_app_t app_calculator;
 
@@ -199,10 +200,10 @@ static void name_end(const char *line, uint16_t out[28][32])
 static void fractions(void)
 {
     static uint16_t one[28][32], half[28][32], more[28][32];
-    static const char *const languages[] = {"fr", "es"};
+    static const char *const spoken[] = {"fr", "es"};
     for (int l = 0; l < 2; l++) {
         stage_forget();
-        stage_language(languages[l]);
+        stage_language(spoken[l]);
         stage_open(&app_calculator);
         name_end("1 mi en mi", one);
         name_end("1.5 mi en mi", half);
@@ -557,6 +558,43 @@ static void units(void)
     stage_close();
 }
 
+/* What the app writes itself, in the languages that have no scenes of their own. */
+static void other_languages(void)
+{
+    for (int i = 0; i < LANGUAGES; i++) {
+        const char *in = languages[i];
+        stage_forget();
+        stage_language(in);
+        stage_open(&app_calculator);
+        stage_type("5 kilom\n");
+        CHECK(pictured("missing-unit", in));
+        clear();
+        stage_type("30 ml");
+        CHECK(pictured("fluid-ounces", in));
+        clear();
+        stage_type("103.33x1.23\n5 mi");
+        CHECK(pictured("mile", in));
+        clear();
+        stage_type("5 km");
+        stage_press(OS_KEY_TAB, 0);
+        CHECK(pictured("units", in));
+        stage_press(OS_KEY_ESC, 0);
+        clear();
+        stage_type("1 l");
+        stage_press(OS_KEY_TAB, 0);
+        for (int k = 0; k < 8; k++)
+            stage_press(OS_KEY_DOWN, 0);
+        CHECK(pictured("volume", in));
+        stage_press(OS_KEY_ESC, 0);
+        clear();
+        stage_type("1/0\n");
+        CHECK(pictured("division-by-zero", in));
+        stage_close();
+    }
+    stage_forget();
+    stage_language("en");
+}
+
 int main(void)
 {
     stage_open(&app_calculator);
@@ -663,6 +701,7 @@ int main(void)
     CHECK(stage_picture("empty"));
     stage_close();
     units();
+    other_languages();
     russian();
     french_spanish();
     fractions();

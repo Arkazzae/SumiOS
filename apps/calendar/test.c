@@ -7,6 +7,7 @@
 #include "stage/stage.h"
 #include "test.h"
 #include "text.h"
+#include "words.h"
 
 extern const os_app_t app_calendar;
 
@@ -2763,12 +2764,12 @@ static void any_order(void)
         "2028", "h", "horas", "min", "días", "media", "demie", "une", "dans", "en", "dentro",
         "tous", "cada", "mai", "enero", "après", "l", "que", "viene", "-", "'", ".", ":", "/", ",",
         "er", "x", "pm", "jusqu", "santo", "domingo", "на"};
-    static const char *const languages[] = {"en", "fr", "es"};
+    static const char *const spoken[] = {"en", "fr", "es"};
     stage_random(11);
     for (int round = 0; round < 60000; round++) {
         char typed[TYPED_MAX + 1] = "";
         cal_line_t l;
-        stage_language(languages[round % 3]);
+        stage_language(spoken[round % 3]);
         for (int n = 1 + os_random() % 9; n > 0; n--) {
             strcat(typed, words[os_random() % (sizeof words / sizeof *words)]);
             strcat(typed, os_random() % 3 ? " " : "");
@@ -2812,15 +2813,15 @@ static void reads_part(const char *part, const char *rest, int32_t day, int minu
  * for days, lengths and how far away something is. */
 static void round_trips(void)
 {
-    static const char *const languages[] = {"en", "pl", "ru", "fr", "es"};
+    static const char *const spoken[] = {"en", "pl", "ru", "fr", "es"};
     cal_t *c = calloc(1, sizeof *c);
     char part[64];
     c->today = cal_day(2026, 12, 17);
     c->minute = 14 * 60 + 5;
     c->clock = true;
     strcpy(c->title, "Basen");
-    for (size_t i = 0; i < sizeof languages / sizeof *languages; i++) {
-        const char *in = languages[i];
+    for (size_t i = 0; i < sizeof spoken / sizeof *spoken; i++) {
+        const char *in = spoken[i];
         bool romance = i > 2; /* These two also read the short days and "1 h 30 min". */
         stage_language(in);
         for (int ahead = 0; ahead < 400; ahead++) {
@@ -3048,10 +3049,10 @@ static void widths(void)
         {TEXT_NOTHING_PLANNED, OS_FONT_15, GFX_W - 24},
         {TEXT_TYPE_TO_ADD, OS_FONT_14, GFX_W - 24},
     };
-    static const char *const languages[] = {"en", "pl", "ru", "fr", "es"};
+    static const char *const spoken[] = {"en", "pl", "ru", "fr", "es"};
     char line[96];
-    for (size_t l = 0; l < sizeof languages / sizeof *languages; l++) {
-        const char *lang = languages[l];
+    for (size_t l = 0; l < sizeof spoken / sizeof *spoken; l++) {
+        const char *lang = spoken[l];
         for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++) {
             const char *t = text_in(lang, fixed[i].id);
             int w = gfx_text_width(os_font(fixed[i].font), t, strlen(t), 0);
@@ -3067,6 +3068,61 @@ static void widths(void)
             text_too_many_files(lang, line, sizeof line, 8);
             CHECK(gfx_text_width(font, line, strlen(line), 0) <= GFX_W - 24);
         }
+    }
+}
+
+/* The same screens in the languages that have no scenes of their own. */
+static void other_languages(void)
+{
+    for (int i = 0; i < LANGUAGES; i++) {
+        const char *in = languages[i];
+        fresh();
+        month_events();
+        open_in(in);
+        CHECK(pictured("month", in));
+        stage_press(OS_KEY_TAB, 0);
+        CHECK(pictured("days", in));
+        stage_press(OS_KEY_TAB, 0);
+        CHECK(pictured("upcoming", in));
+        stage_close();
+
+        fresh();
+        stage_file("/calendar/calendar.ics", repeating);
+        open_in(in);
+        keys(OS_KEY_TAB, 2);
+        stage_press(OS_KEY_DOWN, 0);
+        stage_press(OS_KEY_ENTER, 0);
+        CHECK(pictured("details", in));
+        stage_press(OS_KEY_ENTER, 0);
+        CHECK(pictured("change", in));
+        stage_press(OS_KEY_ESC, 0);
+        stage_press(OS_KEY_BACKSPACE, 0);
+        CHECK(pictured("delete-all", in));
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_card_in(false);
+        enter(0, 0);
+        CHECK(pictured("not-deleted", in));
+        stage_card_in(true);
+        stage_close();
+
+        fresh();
+        stage_card_in(false);
+        open_in(in);
+        CHECK(pictured("no-card", in));
+        stage_type("24.12 18:30-20 lunch");
+        CHECK(pictured("add", in));
+        enter(0, 0);
+        CHECK(pictured("not-saved", in));
+        stage_card_in(true);
+        stage_close();
+
+        fresh();
+        stage_file("/calendar/calendar.ics",
+                   "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:No start\r\n"
+                   "END:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:2026");
+        open_in(in);
+        CHECK(pictured("broken", in));
+        stage_close();
     }
 }
 
@@ -3106,6 +3162,7 @@ int main(int argc, char **argv)
     same_size();
     cut_end();
     never_the_same();
+    other_languages();
     left_out();
     alone();
     TEST_END();
