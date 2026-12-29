@@ -52,6 +52,12 @@ bool s3_apps_genuine(const os_package_t *package)
     return package != &pack.package;
 }
 
+bool s3_apps_may(const os_package_t *package)
+{
+    (void)package;
+    return false;
+}
+
 const os_package_t *s3_apps_next(unsigned *at)
 {
     (void)at;

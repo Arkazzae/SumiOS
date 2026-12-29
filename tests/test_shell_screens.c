@@ -349,6 +349,23 @@ static void own_device(void)
     config.version = "0.1.0";
 }
 
+/* The row for apps from outside, above the one that erases everything. */
+static void outside(void)
+{
+    shell_t sh;
+    start(&sh, true);
+    link.outside = link.fixed_firmware = true;
+    config.error = last_error;
+    type(&sh, "this dev"); /* Found by its English name in every language. */
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_device_shown(&sh));
+    times(&sh, OS_KEY_DOWN, 30);
+    press(&sh, OS_KEY_UP, 0);
+    moment("device-outside", &sh);
+    link.outside = false;
+    config.error = NULL;
+}
+
 /* A device whose only radio is Wi-Fi, without the store and with the portal over USB alone: every
  * screen that Wi-Fi brings, from the first start to a network that is forgotten. */
 static void wifi_alone(void)
@@ -1625,6 +1642,7 @@ int main(void)
         language = i == 0 ? "en" : i == 1 ? "pl" : "ru";
         store_catalogue(i);
         store_author(i);
+        outside();
     }
     TEST_END();
 }

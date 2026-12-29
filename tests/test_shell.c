@@ -1971,7 +1971,7 @@ static void random_keys(void)
     shell_t sh;
     shell_settings_t s = fresh();
     radios(true);
-    link.drive.available = link.internet = link.accounts = true;
+    link.drive.available = link.internet = link.accounts = link.outside = true;
     config.error = last_error;
     start_with(&sh, &s);
     int failures = test_failures;
@@ -2570,6 +2570,47 @@ static void accounts_row(void)
     config.wifi = config.bluetooth = config.store = config.portal = true;
 }
 
+/* The row for apps from outside is before the last of This device, asks the system for its view and
+ * stays selected. Only where the system has one. */
+static void outside_row(void)
+{
+    for (int i = 0; i < 4; i++) {
+        bool there = i & 1;
+        shell_t sh;
+        radios(true);
+        link.outside = there;
+        link.device.mhz = i & 2 ? 240 : 0;
+        config.error = i & 2 ? last_error : NULL;
+        start_with(&sh, &set_up);
+        type(&sh, "this dev", 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(shell_device_shown(&sh));
+        int rows = 0;
+        while (press(&sh, OS_KEY_DOWN, 0), row(&sh) > rows)
+            rows = row(&sh);
+        while (asked(&sh, NULL) >= 0) {
+        }
+        if (there) {
+            /* The question about everything stays the last one. */
+            press(&sh, OS_KEY_UP, 0);
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK_EQ(asked(&sh, NULL), LINK_OUTSIDE);
+            CHECK(shell_device_shown(&sh) && row(&sh) == rows - 1 && !sh.edit && !sh.dialog_open);
+            press(&sh, OS_KEY_DOWN, 0);
+        } else {
+            press(&sh, OS_KEY_UP, 0);
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK(asked(&sh, NULL) != LINK_OUTSIDE);
+            continue;
+        }
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(sh.dialog_open && sh.dialog.twice && asked(&sh, NULL) == -1);
+    }
+    link.outside = false;
+    link.device.mhz = 0;
+    config.error = NULL;
+}
+
 /* Cards of views the system no longer has do no harm: down opens nothing, and they can go. */
 static void old_cards(void)
 {
@@ -3075,6 +3116,7 @@ int main(void)
     drive_rows();
     internet_row();
     accounts_row();
+    outside_row();
     old_cards();
     drive_keys();
     drive_asks();

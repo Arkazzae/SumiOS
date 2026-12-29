@@ -94,7 +94,7 @@ if [ "$#" -eq 1 ]; then
         i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $numbers $package_fonts \
         effects.c $calendar $files $test_files $vault tests/vault_engine.c $hid svc/offline.c \
         badge.c consent.c svc/access.c svc/accounts.c svc/rules.c ssh/key.c -I../../components/system/src/direct \
-        tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/tour.bin\"" card/apps.c card/install.c boot/catalog/gate.c \
+        tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/tour.bin\"" card/apps.c card/permit.c sideload.c card/install.c boot/catalog/gate.c \
         boot/catalog/absent.c ../../components/system/src/library.c ../../components/system/src/catalog.c \
         $network ../../components/update/src/json.c \
         "$out"/shell/host/s3shell-*.o "$out"/panel-apps/*.o $objects -lm -o "$out/preview-apps"

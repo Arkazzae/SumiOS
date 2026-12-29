@@ -49,6 +49,9 @@ bool s3_consent_list(desktop_t *desktop) { (void)desktop; return false; }
 bool s3_consent_listed(void) { return false; }
 bool s3_account_list(desktop_t *desktop) { (void)desktop; return false; }
 bool s3_account_listed(void) { return false; }
+static unsigned outside_lists; /* Settings asked for the apps from outside. */
+bool s3_sideload_list(desktop_t *desktop) { desktop->view = ALLOWING; ++outside_lists; return true; }
+bool s3_sideload_listed(void) { return true; }
 bool s3_crash_last(s3_crash_t *c) { (void)c; return false; }
 void s3_crash_text(const s3_crash_t *c, char out[S3_CRASH_TEXT]) { (void)c, (void)out; }
 uint32_t s3_played_seconds(const char *id) { (void)id; return 0; }

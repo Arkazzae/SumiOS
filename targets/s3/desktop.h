@@ -20,6 +20,7 @@ enum {
     ASKING,  /* The page before an app that declares hosts, see consent.h. */
     OPENING, /* A large app waits for its memory, see s3_launch_step. */
     FILLING, /* The form for an app's account, see account.h. */
+    ALLOWING, /* The page before an app from outside, see sideload.h. */
 };
 enum motion_view { MOTION_OFF, MOTION_IDLE, MOTION_LOADING, MOTION_READING, MOTION_FAILED };
 typedef struct {
@@ -87,7 +88,7 @@ bool s3_portal_turn(desktop_t *d, uint32_t now);
 bool s3_launch(desktop_t *d);
 #ifdef S3_BOOT_APPS
 /* What becomes of an answer of s3_app_open, s3_app_run or s3_app_opening:
- * the app, the page before it, the wait, or home with the reason. False for
+ * the app, a page before it, the wait, or home with the reason. False for
  * a refusal. */
 bool s3_launched(desktop_t *d, int answer);
 /* Once a turn: goes on with an app that waits. True if there is something

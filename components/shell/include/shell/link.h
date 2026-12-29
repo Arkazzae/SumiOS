@@ -297,6 +297,7 @@ typedef struct {
     bool no_weather;     /* No provider for the Weather face. */
     bool internet;       /* The system has a list of what its apps may contact. */
     bool accounts;       /* And one of the accounts they use. */
+    bool outside;        /* And one of the apps from outside that the owner allowed. */
 } link_t;
 
 typedef enum {
@@ -332,6 +333,7 @@ typedef enum {
     LINK_ACCOUNTS,     /* The same for the accounts of apps. */
     LINK_PORTAL_VIEW,  /* Open the portal over USB, one too. */
     LINK_SCRIPT,       /* Wait for one file over the serial port, one too. */
+    LINK_OUTSIDE,      /* Show the switch and the list for apps from outside, one too. */
 } link_ask_t;
 
 typedef struct {

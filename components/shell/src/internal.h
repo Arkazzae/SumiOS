@@ -88,6 +88,7 @@ enum {
     ROW_MOTION,
     ROW_ERROR,
     ROW_AXIS,
+    ROW_OUTSIDE, /* Only where apps from outside SumiOS may start. */
 };
 
 /* Editors over a page. */

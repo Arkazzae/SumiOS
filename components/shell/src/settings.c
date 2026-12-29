@@ -329,6 +329,7 @@ static const struct {
     {TEXT_KEYBOARD, ROW_KEYBOARD, KIND_VALUE},
     {TEXT_MOTION, ROW_MOTION, KIND_PAGE},
     {TEXT_LAST_ERROR, ROW_ERROR, KIND_VALUE}, /* A page once there is one. */
+    {TEXT_OUTSIDE, ROW_OUTSIDE, KIND_ACTION},
     {TEXT_ERASE, ROW_ERASE, KIND_ACTION},
 };
 
@@ -344,6 +345,8 @@ static bool device_row(const shell_t *sh, int what)
         return sh->config->link->device.mhz != 0;
     case ROW_ERROR:
         return sh->config->error != NULL;
+    case ROW_OUTSIDE:
+        return sh->config->link->outside;
     }
     return true;
 }
@@ -822,6 +825,9 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_ACCOUNTS:
         ask(sh, LINK_ACCOUNTS);
+        break;
+    case ROW_OUTSIDE:
+        ask(sh, LINK_OUTSIDE);
         break;
     case ROW_PORTAL_VIEW:
         ask(sh, LINK_PORTAL_VIEW);
