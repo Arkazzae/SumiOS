@@ -127,9 +127,11 @@ void sms_out(sms_t *s, uint8_t p, uint8_t v)
                                      : (g->period[n] & 15) | ((v & 63) << 4);
     } else if (p < 192) {
         if (!(p & 1)) {
-            if (s->code != 3)
+            if (s->code != 3) {
                 s->vram[s->addr] = v;
-            else if (!s->gg)
+                if (s->addr >> 8 == (s->vr[5] & 126u) >> 1)
+                    s->marked = false;
+            } else if (!s->gg)
                 s->palette[s->addr & 31] = color(v, 2);
             else if (s->addr & 1)
                 s->palette[(s->addr >> 1) & 31] = color(s->low | (v << 8), 4);
@@ -147,8 +149,11 @@ void sms_out(sms_t *s, uint8_t p, uint8_t v)
             s->addr = ((v & 63) << 8) | s->latch;
             if (s->code == 0)
                 prefetch(s);
-            if (s->code == 2 && (v & 15) <= 10)
+            if (s->code == 2 && (v & 15) <= 10) {
                 s->vr[v & 15] = s->latch;
+                if ((v & 15) < 2 || (v & 15) == 5)
+                    s->marked = false; /* the height, the sizes and the sprite table */
+            }
         }
     }
 }
