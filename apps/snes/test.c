@@ -105,6 +105,59 @@ static void processor(void)
     CHECK_EQ(snes_read(&s, 0x4216), 1);
 }
 
+/* A program changes one IRQ register on line 0 while its handler counts the IRQs of a frame. */
+static void interrupts(void)
+{
+    static const struct {
+        uint8_t mode, h, reg, value;
+        unsigned count;
+        bool blank; /* Every IRQ comes in horizontal blanking. */
+    } cases[] = {
+        /* Unchanged: every line, one line and one dot of one line. */
+        {0x10, 200, 0x07, 200, 262, false},
+        {0x20, 200, 0x09, 0, 1, false},
+        {0x30, 200, 0x09, 0, 1, false},
+        /* Stopped before the dot. */
+        {0x10, 200, 0x00, 0, 0, false},
+        {0x30, 200, 0x00, 0, 0, false},
+        /* Moved to line 5 or 256. V-IRQ alone has already come at the line's start. */
+        {0x30, 200, 0x09, 5, 1, false},
+        {0x30, 200, 0x0a, 1, 1, false},
+        {0x20, 200, 0x09, 5, 2, false},
+        /* Moved to a later dot, one that has passed and one that no line has. */
+        {0x10, 44, 0x08, 1, 262, true},
+        {0x10, 200, 0x07, 0, 261, false},
+        {0x30, 200, 0x07, 0, 0, false},
+        {0x10, 200, 0x08, 1, 0, false},
+        /* Without H the whole line matches. */
+        {0x30, 200, 0x00, 0x20, 1, false},
+    };
+    memset(cart, 0, sizeof cart);
+    header(cart, false);
+    put_word(cart + 0x7ffe, 0x8010);
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
+        /* LDA #value, STA $42xx, CLI, then WAI in a loop. */
+        const uint8_t program[] = {0xa9, cases[i].value, 0x8d, cases[i].reg, 0x42,
+                                   0x58, 0xcb,           0x80, 0xfd};
+        /* INC $00, LDA $4212, AND $01, STA $01, LDA $4211, RTI */
+        static const uint8_t handler[] = {0xe6, 0, 0xad, 0x12, 0x42, 0x25, 1,
+                                          0x85, 1, 0xad, 0x11, 0x42, 0x40};
+        memcpy(cart, program, sizeof program);
+        memcpy(cart + 16, handler, sizeof handler);
+        CHECK_EQ(boot(32768), SNES_OK);
+        s.ram[1] = 64;
+        snes_write(&s, 0x4207, cases[i].h);
+        snes_write(&s, 0x4200, cases[i].mode);
+        CHECK_EQ(snes_frame(&s, 0, NULL, NULL), SNES_OK);
+        CHECK_EQ(s.ram[0], cases[i].count & 255);
+        CHECK_EQ(s.ram[1] == 64, cases[i].blank || !cases[i].count);
+        if (!cases[i].count)
+            CHECK_EQ(snes_read(&s, 0x4211), 0);
+        CHECK_EQ(snes_read(&s, 0x4210), 0x82);
+        CHECK_EQ(snes_read(&s, 0x4210), 2);
+    }
+}
+
 static uint16_t first[SNES_HEIGHT];
 static void capture(void *user, unsigned y, const uint16_t *pixels)
 {
@@ -358,6 +411,7 @@ int main(void)
 {
     mapping();
     processor();
+    interrupts();
     graphics();
     sky_post();
     nothing();
