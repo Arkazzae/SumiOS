@@ -19,7 +19,7 @@ LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c component
            components/system/src/awake.c components/system/src/keymap.c components/system/src/catalog.c \
            components/system/src/forecast.c components/system/src/album.c components/system/src/chat_wire.c \
            components/system/src/album_jpeg.c \
-           components/system/src/library.c \
+           components/system/src/library.c components/system/src/opener.c \
            components/radio/src/machine.c \
            $(wildcard tools/common/*.c)
 OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
