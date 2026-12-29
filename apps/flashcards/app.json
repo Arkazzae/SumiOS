@@ -5,7 +5,7 @@
     "pl": "Fiszki",
     "ru": "Карточки"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Practice a sample deck or your own TSV cards and review mistakes",
   "opens": ["tsv"],
   "icon": "icon.svg"
