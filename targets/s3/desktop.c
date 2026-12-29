@@ -949,6 +949,17 @@ unsigned s3_strip_piece(void)
            prepared.kind == SHOWS_VIEW || prepared.kind == SHOWS_LOCK ? WINDOW_COLUMNS : 8;
 }
 
+bool s3_plain(const desktop_t *d)
+{
+#ifdef S3_BOOT_APPS
+    if (d->layout_until || d->now < d->banner.until)
+        return false;
+#else
+    (void)d;
+#endif
+    return prepared.kind == SHOWS_APP;
+}
+
 /* A 240 x 135 surface on the window's memory: every pixel of the columns from
  * `x` lands there, and the clip keeps the others out. */
 static void window_at(unsigned x, unsigned columns)
@@ -1679,6 +1690,18 @@ static void compose(const desktop_t *d, const char *name)
     expect(s3_picture_crc(d, strip) == s3_frame_crc(shown), name, "the CRC differs");
     if (prepared.kind == SHOWS_APP) {
         expect(!memcmp(shown, pixels, sizeof shown), name, "not the app's frame");
+        /* CPU1 sends the frame alone (send.c). So whatever lies over it has to
+         * be known to s3_plain. */
+        expect(s3_plain(d), name, "the app's frame alone, and s3_plain says no");
+#ifdef S3_BOOT_APPS
+        state.layout_until = d->now + 1;
+        by_strips(&state, again, 16, false, 0xa5);
+        expect(memcmp(again, pixels, sizeof again) && !s3_plain(&state), name, "s3_plain does not know the badge");
+        state.layout_until = d->layout_until;
+        state.banner.until = d->now + 1;
+        expect(!s3_plain(&state), name, "s3_plain does not know the banner");
+        state.banner.until = d->banner.until;
+#endif
     } else if (prepared.kind == SHOWS_VIEW) {
         s3_whole(d);
         expect(!memcmp(shown, pixels, sizeof shown), name, "strips differ from the whole picture");

@@ -4,7 +4,7 @@ How the system is put together. [targets/s3](../targets/s3/README.md) has the de
 
 ## Foundation
 
-SumiOS is written in C and runs on one core of the ESP32-S3, with no operating system underneath. The loader, the scheduler, the drivers, the file system, the flash store, the network stack, the renderer, the interface and the apps are our own. The Wi-Fi driver is not: it is [Espressif's](../targets/s3/vendor/README.md), closed, and has the second core to itself. The system is built with a plain cross compiler, which also brings the compiler's arithmetic helpers and maths library. The low-level flash calls are in the chip's mask ROM.
+SumiOS is written in C and runs on one core of the ESP32-S3, with no operating system underneath. The loader, the scheduler, the drivers, the file system, the flash store, the network stack, the renderer, the interface and the apps are our own. The Wi-Fi driver is not: it is [Espressif's](../targets/s3/vendor/README.md), closed, and runs on the second core. While a large game is open, that core sends a part of each picture instead. The system is built with a plain cross compiler, which also brings the compiler's arithmetic helpers and maths library. The low-level flash calls are in the chip's mask ROM.
 
 ## Layout
 

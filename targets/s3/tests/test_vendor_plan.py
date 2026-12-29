@@ -55,6 +55,23 @@ class Plan(unittest.TestCase):
         self.assertEqual(sum(placed["small-state"]), placed["stack"][0])
         self.assertEqual(sum(placed["arena"]), placed["pixels"][0])
 
+    def test_pictures_from_cpu1(self):
+        """send.c: 17 blocks of eight rows, in two pieces, as wide as both together
+        allow. None of it is the arena's."""
+        pieces = [self.placed[name] for name in ("send-high", "send-low")]
+        columns = sum(size for _, size in pieces) // 272 // 16 * 16
+        self.assertGreaterEqual(columns, 80)
+        self.assertGreaterEqual(sum(size // (columns * 16) for _, size in pieces), 17)
+        start, size = self.placed["arena"]
+        for name in ("send-high", "send-low", "core1"):
+            self.assertTrue(sum(self.placed[name]) <= start or self.placed[name][0] >= start + size, name)
+        # What the two say to each other, and CPU1's stack, may not lie where the
+        # ROM starts CPU1: it is written before that.
+        at, size = self.placed["core1"]
+        self.assertTrue(at >= ROM_STACK[1] or at + size <= ROM_STACK[0])
+        self.assertEqual(at % 64, 0)
+        for name in ("send-high", "send-low", "core1"):
+            self.assertEqual(self.when[name], {"game"})
 
 
 class Bluetooth(Plan):

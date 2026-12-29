@@ -14,6 +14,7 @@
 #ifndef S3_RECOVERY
 #include "display.h"
 #include "show.h"
+#include "send.h"
 #endif
 #include <string.h>
 #ifdef S3_CARD
@@ -173,7 +174,12 @@ static bool show(const desktop_t *d)
     (void)d;
     return guarded() && s3_panel_draw(pixels);
 #else
-    bool ok = s3_show(d);
+    bool ok = s3_send(d) || s3_show(d);
+#if S3_SEND
+    uint32_t news[3];
+    if (s3_send_news(news))
+        report('D', news[0], news[1], news[2]);
+#endif
     if (way.told && way.cpu != s3_display_by_cpu())
         tell_way();
     return ok && guarded();
@@ -520,6 +526,10 @@ static void light(void *context, uint32_t now)
         state = AWAKE_DIMMED;
     }
 #endif
+#ifndef S3_RECOVERY
+    if (state == AWAKE_DARK)
+        s3_send_pause();
+#endif
     /* A completely dark torch must stay dark even when dimming has a floor. */
     s3_panel_light(level ? awake_level(state, level) : 0);
     if (next != INT64_MAX)
@@ -566,6 +576,10 @@ static void timers(void *context, uint32_t now)
         s3_ram_progress();
     if (now / 1000 != s->previous / 1000)
         send("@tick\n");
+#endif
+#ifndef S3_RECOVERY
+    if (s3_send_lost())
+        redraw(s, now);
 #endif
 #ifdef S3_BOOT_APPS
     s3_ir_poll();
@@ -904,6 +918,7 @@ static void input(void *context, uint32_t now)
 static __attribute__((noinline)) void shoot(session_t *s, uint32_t now)
 {
     s->desktop->shoot = false;
+    s3_send_pause(); /* It works in the display's strips. */
     if (s3_shot_start(s->desktop))
         s3_arm(&s->tasks[SHOT], now, 0, 0);
     else

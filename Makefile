@@ -52,7 +52,7 @@ TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
-TESTS   += $(BUILD)/test_s3_core1
+TESTS   += $(BUILD)/test_s3_send $(BUILD)/test_s3_send_order $(BUILD)/test_s3_core1
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_recorder $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil $(BUILD)/test_s3_notify
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts $(BUILD)/test_s3_sideload
@@ -766,10 +766,26 @@ $(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/displ
 	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src -o $@ $< \
 	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c $(OBJECTS) $(LDLIBS)
 
+# send.c on that board, with a second CPU that takes its turn at any step.
+S3_SENDS := $(addprefix targets/s3/,send.c send.h strips.h core1.h display.h clock.h desktop.h tests/send_model.h) \
+            $(BUILD)/ram/ram_plan.h tests/test.h
+$(BUILD)/test_s3_send: targets/s3/tests/test_send.c targets/s3/tests/display_model.h $(S3_SENDS) \
+                       targets/s3/display.c targets/s3/panel.c targets/s3/panel.h targets/s3/show.c targets/s3/show.h \
+                       components/board/src/sweep.h $(HEADERS) $(OBJECTS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_SEND=1 -DS3_SEND_TEST -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src \
+	    -I$(BUILD)/ram -Itargets/s3 -o $@ $< targets/s3/send.c \
+	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c $(OBJECTS) $(LDLIBS) -lpthread
+
 # Who has CPU1, and the registers that hold it.
 $(BUILD)/test_s3_core1: targets/s3/tests/test_core1.c targets/s3/core1.c targets/s3/core1.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $<
+
+# Every order of the steps of the two, up to two turns taken away.
+$(BUILD)/test_s3_send_order: targets/s3/tests/test_send_order.c $(S3_SENDS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_SEND=1 -DS3_SEND_TEST -DS3_COLD_BOOT -I$(BUILD)/ram -Itargets/s3 -o $@ $< targets/s3/send.c -lpthread
 
 # The chip's RAM ranges and the product's buffers, as the builds take them.
 $(BUILD)/ram/ram_plan.h: tools/ram/plan.py tools/ram/chip.json tools/ram/modes.json tools/ram/buffers.json
@@ -1414,10 +1430,10 @@ $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c tar
 # How a large app starts and ends: app_host.c over a model of the arena.
 $(BUILD)/test_s3_large_ble: S3_WITH := -DS3_BLE
 $(BUILD)/test_s3_large $(BUILD)/test_s3_large_ble: targets/s3/tests/test_large.c targets/s3/ble/words.h targets/s3/tests/arena_model.h targets/s3/app_host.c \
-                        targets/s3/arena.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
+                        targets/s3/arena.h targets/s3/send.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
                         $(wildcard targets/s3/card/*.h targets/s3/svc/*.h targets/s3/net/*.h) $(S3_PREFS) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -Wno-missing-prototypes \
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -DS3_SEND=1 -Wno-missing-prototypes \
 	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 $(S3_WITH) -o $@ $<
 
 # The page before an app that declares hosts, with the real account files.

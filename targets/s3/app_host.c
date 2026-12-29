@@ -12,6 +12,7 @@
 #include "arena.h"
 #include "card/blocks.h"
 #include "large.h"
+#include "send.h"
 #include "card/files.h"
 #include "civil.h"
 #include "home.h"
@@ -531,6 +532,7 @@ int s3_app_opening(int64_t now)
             official = false;
             return S3_APPS_BUSY;
         }
+        s3_send_open();
         memory = s3_arena_state();
     }
     s3_notice_focus(package->id);
@@ -590,8 +592,10 @@ void s3_app_close(void)
             page_back();
         }
 #ifdef S3_LIBRARY
-        else
+        else {
+            s3_send_close();
             s3_arena_give();
+        }
 #endif
 #ifdef S3_GUARD
         s3_crash_app(NULL, NULL);

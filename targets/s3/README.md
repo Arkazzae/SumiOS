@@ -4,7 +4,8 @@ The system boots a five-tool desktop from flash or temporarily over USB.
 The loader, startup, scheduler, flash store, keyboard and display drivers
 live here. It reuses the SumiOS renderer, fonts, icons and QR app.
 It runs on one core with static memory. The other core has
-[Espressif's closed Wi-Fi driver](vendor/README.md) and nothing else. The interactive
+[Espressif's closed Wi-Fi driver](vendor/README.md), or, while a large app is open,
+[sends a part of its pictures](#pictures-from-the-second-core). The interactive
 flash build keeps notes, a timer preset, QR records, volume and display preferences
 across boots. The package build has a [read/write microSD driver](card/README.md)
 and supports [signed native A/B updates](update/README.md) on a disposable
@@ -406,6 +407,47 @@ take. The first two work in the page, which lies in the arena, so nothing
 reads it once the take has begun. Until the app is open the last picture stays,
 after 300 ms with "Opening…" in its place, and no key goes anywhere but Esc and
 `G0`, which cancel. If the USB drive gets the card meanwhile, the launch ends.
+
+### Pictures from the second core
+
+A picture takes 13.4 ms on the wire, and an emulator has 16.7 ms for a frame. So
+while a large app is open, CPU1 sends the right third of each picture and the app
+goes on with the next one 6 ms earlier. No app has to know: [send.c](send.c) stands
+before `s3_show`. The closed driver is off then, as the arena lies over its memory,
+and [core1.c](core1.c) keeps the two users of CPU1 apart.
+
+CPU0 composes the first ten of the 15 strips from the app's frame and sends them.
+On the way it copies the other 80 columns, while it would only wait for a strip.
+When the eighth has left and the last two are queued, it writes the number of the
+picture into a word. CPU1 looks at that word every 50 µs, and the strip on the wire
+takes 0.87 ms. It sends the rest out of the copy and writes the number into a word
+of its own. In between SPI2, the panel, DMA channel 1, the strips, their queue and
+the copy are CPU1's. CPU0 waits only if it has the next picture before that.
+
+CPU1 runs from internal RAM with its caches shut, so CPU0 may write the flash
+meanwhile. `ramcheck.py` follows it from `s3_send_entry`. It changes no register
+that another driver changes too: after an error CPU0 resets the display.
+
+The copy lies in what the plan has free beside the arena (`send-high`, `send-low`),
+so no app gets a smaller block. Its width follows from their size: another
+4,352 bytes are another 16 columns and 0.87 ms.
+
+CPU0 shows a picture itself, as before, when something lies over the app's frame,
+such as the layout's badge, and on a board whose display works by the CPU's FIFO.
+It takes the display back when
+
+- the display reports an error: until the app closes,
+- CPU1 has not finished a picture 20 ms after it was asked, or has faulted: until the
+  system starts again.
+
+A line that begins with `D` says so on the UART. It has the reason (`S3_SEND_...`
+in [send.h](send.h)), and for a fault the address, and the kind over the cause.
+In the dark and before the app closes CPU1 goes into its reset.
+A fault on CPU0 stops it first. `S3_SEND=0` in the environment builds an image
+without all this.
+
+    make build/host/test_s3_send        # with the display driver on a model board
+    make build/host/test_s3_send_order  # the hand-over, its steps in any order
 
 ### IR Remote
 

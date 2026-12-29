@@ -133,7 +133,8 @@ s3_fault:
 
     .data
     .align 16
-    .global ram_ble, answer, count, stack_top, own_top
+    .global ram_ble, ram_core1, answer, count, stack_top, own_top
+ram_core1:
 ram_ble: .space 80
     .word own_top
 count: .word 0

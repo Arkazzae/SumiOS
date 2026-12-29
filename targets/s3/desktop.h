@@ -132,6 +132,9 @@ void render(desktop_t *d, int offset);
 /* `columns` columns from `x`, both multiples of 8, at most 16 columns: GFX_ROWS
  * pixels from the top of each, as gfx_stream writes them. */
 void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out);
+/* The prepared picture is the open app's frame, `pixels`, and nothing lies over
+ * it. Whatever s3_strip learns to put on top has to be asked for here too. */
+bool s3_plain(const desktop_t *d);
 /* The columns s3_strip does best in one call, or 0 with nothing to show. */
 unsigned s3_strip_piece(void);
 #ifdef S3_BOOT_APPS

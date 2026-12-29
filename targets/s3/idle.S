@@ -1,7 +1,9 @@
+#include "core1.h"
 #ifdef S3_BLE
 #include "ble/interrupt.h"
 #endif
-/* CPU0 idle, and with S3_GUARD the vectors of the running system.
+/* CPU0 idle, and with S3_GUARD the vectors of the running system. CPU1 has both
+ * while it sends pictures (send.c).
  * Enter and leave s3_idle_until at interrupt level 5. Switch VECBASE after
  * entry and restore it before retw, so register windows always spill and
  * fill through the ROM's code or the same code below. No calls, loads or
@@ -204,7 +206,20 @@ idle_vectors:
     .align 4
     .type fault, @function
 fault:
-    /* Only this frame is live, on the whole stack from the top. Whatever
+    /* CPU1 leaves a note and stops. CPU0 finds it and goes on without. */
+    rsr.prid a2                 /* 0xcdcd or 0xabab */
+    bbci a2, 13, 1f
+    movi a2, ram_core1
+    s32i a11, a2, S3_CORE1_FAULT + 4
+    s32i a12, a2, S3_CORE1_FAULT + 8
+    s32i a13, a2, S3_CORE1_FAULT + 12
+    s32i a14, a2, S3_CORE1_FAULT + 16
+    memw
+    s32i a10, a2, S3_CORE1_FAULT
+    memw
+2:  waiti 15
+    j 2b
+1:  /* Only this frame is live, on the whole stack from the top. Whatever
      * was there is lost, and may have been the reason. */
     movi a2, 0
     wsr.lcount a2

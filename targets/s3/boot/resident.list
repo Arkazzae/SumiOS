@@ -47,6 +47,12 @@ sweep.c: sweep_wait
 pcm.c: s3_pcm_push s3_pcm_output listener s3_pcm_close s3_pcm_input s3_pcm_queued s3_pcm_active
 
 @sram0
+# CPU1 while it sends pictures: its caches are shut (send.c). Beside them it
+# runs what display.c and idle.S have above.
+send.c: s3_send_core1
+send_s3.S: .text.s3_send_entry .text.s3_send_turn
+display.c: s3_display_take
+panel.c: s3_panel_bus s3_panel_pixels spi_init delay_us
 # The rest of the sound, with the same deadline.
 i2s.c: start stop take release s3_tx_again s3_tx_publish s3_tx_rewrite s3_tx_slot s3_tx_take s3_tx_keep
 i2s.c: s3_tx_start s3_tx_stop s3_rx_take s3_rx_start s3_rx_release s3_rx_stop
