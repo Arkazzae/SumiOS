@@ -640,7 +640,7 @@ def screen_texts(language):
         return [s for v in value for s in strings(v)] if isinstance(value, list) else [value]
 
     return [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text",
-                            "apps/gameboy/text")
+                            "apps/gameboy/text", "apps/sushi/text")
             for s in strings(json.loads((ROOT / folder / f"{language}.json").read_text(encoding="utf-8")))]
 
 
