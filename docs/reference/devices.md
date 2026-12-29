@@ -6,8 +6,11 @@
 | --- | --- |
 | [`os_voice`](#os_voice), [`os_record`](#os_record), [`os_replay`](#os_replay) | `recorder`, `tuner` and `spectrum` for the microphone only, `gameboy`, `nes`, `p8`, `sms`, `pce` and `video` for the speaker only |
 | [`os_ir`](#os_ir) | `remote` |
-| [`os_hid`](#os_hid), [`os_hid_state`](#os_hid_state), [`os_hid_send`](#os_hid_send), [`os_turn`](#os_turn) | `keyboard` |
+| [`os_hid`](#os_hid), [`os_hid_state`](#os_hid_state), [`os_hid_send`](#os_hid_send) | `keyboard`, and `sushi` for the keyboard report only |
+| [`os_turn`](#os_turn) | `keyboard` |
 | [`os_steps`](#os_steps) | `pedometer` |
+
+For `sushi` the id is not enough: the package itself has to be on the signed list of official apps. An app from another source with this id gets `false`.
 
 Foreground devices are released on close. The system can keep counting steps independently of an app.
 
@@ -116,7 +119,12 @@ bool os_hid(int transport);
 
 Makes the Cardputer a keyboard and mouse for a computer, over `OS_HID_BLE` (1) or `OS_HID_USB` (2). `OS_HID_OFF` (0) lets all keys go and disconnects.
 
-**Returns** `true` when that way is now in use. `OS_HID_BLE` gives `false` when Bluetooth is off in Settings.
+**Returns** `true` when that way is now in use. `OS_HID_BLE` gives `false` when Bluetooth is off in Settings. `OS_HID_USB` gives `false` in two cases:
+
+- The [USB Portal](../portal.md) has the port. The system then shows "USB Portal" and what to do over the app, until a key. The app cannot tell the reason.
+- The port was let go a moment ago. It takes up to about 60 ms to go back to the serial connection, so ask again after that before you show an error.
+
+Asking for one way lets go of the other, also when the answer is `false`.
 
 ## os_hid_t
 
@@ -144,12 +152,19 @@ Says how the connection is.
 bool os_hid_send(unsigned report, const uint8_t *bytes, size_t size);
 ```
 
-Sends one report. Any other combination returns `false`.
+Sends one report. Any other combination returns `false`, and so does a connection that is not there or a queue that is full.
 
 - `report` 1, `size` 8: the keyboard. Modifiers, a zero, then up to six key codes of the USB HID tables.
-- `report` 2, `size` 4: the mouse. Buttons, x, y and wheel, the last three signed.
+- `report` 2, `size` 4: the mouse. Buttons, x, y and wheel, the last three signed. Only for `keyboard`.
 
 A key stays down until a report without it, so send eight zeros after each press.
+
+`true` means that the report waits its turn, not that the computer has it. Over USB up to 12 reports wait, and the computer asks for one about every 5 ms. When that queue is full:
+
+- `keyboard` loses what waits, and the system lets all keys and buttons go. That suits somebody who types.
+- `sushi` keeps what waits. Send the same report again later and nothing is lost or doubled.
+
+`os_hid(OS_HID_OFF)`, a change of the way and the end of the app let all keys go. Over USB they also drop the reports that still wait, so give the last ones about 100 ms.
 
 ## os_turn
 
