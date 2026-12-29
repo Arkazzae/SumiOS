@@ -80,11 +80,12 @@ static int question(gfx_surface_t *s, const char *t, unsigned c, bool caret)
 }
 static void scrollbar(gfx_surface_t *s, int x, int y, int room, int scroll, int total)
 {
+    /* A list that kept its place has room below it. */
+    total = total < room + scroll ? room + scroll : total;
     if (total <= room)
         return;
     int size = room * room / total;
     size = size < 8 ? 8 : size;
-    scroll = scroll < total - room ? scroll : total - room;
     fill(s, x, y + (room - size) * scroll / (total - room), 2, size, FOG);
 }
 static void draw_start(gfx_surface_t *s, const search_t *a)
@@ -206,6 +207,24 @@ static int lines(gfx_surface_t *s, int x, int y, const char *t, os_font_t f, uns
     }
     return n;
 }
+/* A host as `room` pixels hold it. Its end says whose it is, so the beginning goes. */
+static const char *host_in(char out[TITLE_SIZE + 4], const char *host, os_font_t f, int room)
+{
+    static const char dots[] = "\u2026";
+    if (width(host, f) <= room)
+        return host;
+    room -= width(dots, f);
+    while (*host && width(host, f) > room)
+        host = next_char(host);
+    snprintf(out, TITLE_SIZE + 4, "%s%s", dots, host);
+    return out;
+}
+static int fit_host(gfx_surface_t *s, int x, int y, const char *host, os_font_t f, unsigned c,
+                    int room)
+{
+    char cut[TITLE_SIZE + 4];
+    return fit(x, y, host_in(cut, host, f, room), f, c, room);
+}
 static void lit_row(gfx_surface_t *s, int y, int h)
 {
     const gfx_point_t p[] = {{FX(0), FX(y + h / 2.0 - 5)}, {FX(11), FX(y)}, {FX(240), FX(y)},
@@ -249,10 +268,13 @@ static void draw_list(gfx_surface_t *s, const search_t *a)
         } else {
             char domain[TITLE_SIZE];
             domain_of(domain, sizeof domain, a->hits[i].url);
-            fit(LEFT, y + 16, a->hits[i].title, SmallB, c, 218);
+            if (a->hits[i].title[0])
+                fit(LEFT, y + 16, a->hits[i].title, SmallB, c, 218);
+            else
+                fit_host(s, LEFT, y + 16, domain, SmallB, c, 218);
             /* The domain says most about a result, so the description gets what is left,
              * and nothing when that is only a word. */
-            int w = fit(LEFT, y + 31, domain, CaptionB, on ? LIT : LIGHT, 214);
+            int w = fit_host(s, LEFT, y + 31, domain, CaptionB, on ? LIT : LIGHT, 214);
             if (w < 135)
                 fit(LEFT + w + 7, y + 31, a->hits[i].about, Caption, q, 207 - w);
         }
@@ -313,15 +335,15 @@ static int draw_text(gfx_surface_t *s, const search_t *a)
     const hit_t *h = &a->hits[a->at < 0 ? 0 : a->at];
     int room = SCREEN_W - panel(a) - X - 10, y = 20 - a->down;
     char domain[TITLE_SIZE];
-    y += 17 * lines(s, X, y, a->at < 0 ? a->summary.title : h->title, RowB, TOWER, room, ALL, 17);
-    if (a->at >= 0)
-        domain_of(domain, sizeof domain, h->url);
+    domain_of(domain, sizeof domain, h->url);
+    const char *title = a->at < 0 ? a->summary.title : h->title[0] ? h->title : domain;
+    y += 17 * lines(s, X, y, title, RowB, TOWER, room, ALL, 17);
     int left = room;
     if (a->coded && !panel(a)) { /* The code is only on the whole screen. */
         R(X + room, y, T(SHOW_CODE), Caption, MIST);
         left -= width(T(SHOW_CODE), Caption) + 10;
     }
-    fit(X, y, a->at < 0 ? wikipedia.name : domain, CaptionB, LIGHT, left);
+    fit_host(s, X, y, a->at < 0 ? wikipedia.name : domain, CaptionB, LIGHT, left);
     y += 18;
     y += 15 * lines(s, X, y, a->at < 0 ? a->summary.about : h->about, Caption, MIST, room, ALL, 15);
     if (!a->coded) {

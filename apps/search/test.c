@@ -52,6 +52,10 @@ static bool same(void)
 {
     return !memcmp(screen, stage_pixels(), 240 * 135 * 2);
 }
+static uint16_t pixel(int x, int y)
+{
+    return stage_pixels()[240 * y + x];
+}
 /* Without the scroll bar and the way the light comes in at the left. */
 static bool same_rows(int y, int end)
 {
@@ -174,7 +178,7 @@ static const char hard[] =
     "[ {\"source\":\"x\",\"extract\":[{\"is_bold\":true,\"value\":\"W \\\"nawiasach\\\" [a] {b} "
     "\"},{\"value\":\"i \\u017c\\u00F3\\u0142w \\ud83d\\ude00, \\ud83d sam \\ude00. \\ud835\\udc00\\n\\tDalej\"}],"
     "\"title\":[{\"value\":{\"value\":\"Nie\"}},{\"value\":\"Żółw \"},[\"Nie\"],{\"value\":\"błotny\",\"is_bold\":true},{\"value\":\" – "
-    "opis\"}],\"url\":\"http://user:pass@WWW.Zolw.Example:8080/a?b=[c]&d={e}#f\"},\r\n"
+    "opis\"}],\"url\":\"http://WWW.Zolw.Example:8080/a?b=[c]&d={e}#f\"},\r\n"
     "{\"score\":-1.5e+3,\"more\":{\"url\":\"https://wrong.example\",\"title\":[{\"value\":"
     "\"Nie\"}],\"list\":[[],{},[1,2,[true,false,null]],\"]}\"]},\"url\":\"https://drugi.example\","
     "\"title\":[],\"extract\":[]},"
@@ -191,30 +195,13 @@ static void reading(void)
     const hit_t *h = parsed.hits;
     CHECK(!strcmp(h[0].title, "Żółw błotny – opis"));
     CHECK(!strcmp(h[0].about, "W \"nawiasach\" [a] {b} i żółw …, … sam …. A Dalej"));
-    CHECK(!strcmp(h[0].url, "http://user:pass@WWW.Zolw.Example:8080/a?b=[c]&d={e}#f"));
+    CHECK(!strcmp(h[0].url, "http://WWW.Zolw.Example:8080/a?b=[c]&d={e}#f"));
     CHECK(domain_of(domain, sizeof domain, h[0].url) && !strcmp(domain, "zolw.example"));
-    /* Without a title there is the domain, and what lies deeper is not taken for it. */
-    CHECK(!strcmp(h[1].title, "drugi.example") && !h[1].about[0]);
+    /* No title, and what lies deeper is not taken for one. */
+    CHECK(!h[1].title[0] && !h[1].about[0]);
     CHECK(!strcmp(h[1].url, "https://drugi.example"));
-    CHECK(!strcmp(h[2].title, "czwarty.example"));
+    CHECK(domain_of(domain, sizeof domain, h[2].url) && !strcmp(domain, "czwarty.example"));
     CHECK(!strcmp(h[2].url, "HTTPS://Czwarty.Example./x%20y"));
-
-    static const char *const domains[][2] = {
-        {"https://a.example\\@b.example/", "a.example"},
-        {"https://a.example/@b.example", "a.example"},
-        {"https://x@y@c.example?q", "c.example"},
-        {"http://[2001:db8::1]:80/", "[2001:db8::1]"},
-        {"https://www.pl", "pl"},
-        {"https://www.example.example:443", "example.example"},
-    };
-    for (size_t i = 0; i < sizeof domains / sizeof *domains; i++) {
-        CHECK(domain_of(domain, sizeof domain, domains[i][0]));
-        CHECK(!strcmp(domain, domains[i][1]));
-    }
-    static const char *const no_web[] = {"",       "http",         "http:/a.example", "httpx://a",
-                                         "https://", "javascript:a", "//a.example",     "https://@:80"};
-    for (size_t i = 0; i < sizeof no_web / sizeof *no_web; i++)
-        CHECK(!domain_of(domain, sizeof domain, no_web[i]));
 
     CHECK(list("[]") && !parsed.count);
     CHECK(list(" [ ] \n") && !parsed.count);
@@ -239,6 +226,103 @@ static void reading(void)
     }
 }
 
+/* One result with the address as it stands in JSON. */
+static bool taken(const char *url)
+{
+    body_size = 0;
+    add_row(url, "Tytu\\u0142", "Opis.");
+    add("]");
+    CHECK(list(body));
+    return parsed.count == 1;
+}
+/* What stands as the domain is the host that the code opens, or there is no result. */
+static void hosts(void)
+{
+    char domain[96], cut[100];
+    static const char *const good[][2] = {
+        {"https://www.pl", "www.pl"},
+        {"https://www.com/", "www.com"},
+        {"https://www.example.example:443", "example.example"},
+        {"https://a.example/@b.example", "a.example"},
+        {"https://c.example?x@y", "c.example"},
+        {"https://c.example#\\\\", "c.example"},
+        {"https://xn--ggle-55da.com/", "xn--ggle-55da.com"},
+        {"https://żółw-1.example", "żółw-1.example"},
+        {"https://пример.рф/", "пример.рф"},
+        {"https://shop.пример.рф/", "shop.пример.рф"},
+    };
+    for (size_t i = 0; i < sizeof good / sizeof *good; i++) {
+        CHECK(taken(good[i][0]) && domain_of(domain, sizeof domain, parsed.hits[0].url));
+        if (strcmp(domain, good[i][1]))
+            printf("%s gives %s\n", good[i][0], domain);
+        CHECK(!strcmp(domain, good[i][1]));
+    }
+    static const char *const bad[] = {
+        "", "http", "http:/a.example", "httpx://a", "https://", "javascript:a", "//a.example",
+        "https://:80", "https://.", "https://.a.example", "https://a..example",
+        /* Characters that would be shown in another way, or not at all. */
+        "https://g\\u1ecdogle.com/", "https://google\\u0301.com/", "https://goog\\u2113e.com/",
+        "https://google.com\\u2215login.evil.example/", "https://\\u200b/", "https://a\\u00adb.example",
+        "https://\\uff47oogle.com", "https://\\u017facebook.com", "https://a\\ud800.example",
+        /* No letters, digits, - or . */
+        "https://google%2ecom%2f.evil.example/", "https://a_b.example", "https://a!b.example",
+        "https://[2001:db8::1]:80/", "https://a.example:x/", "https://a.example:123456/",
+        "https://a.example:80:90/",
+        /* Cyrillic that looks Latin: in a label, and as a whole one. */
+        "https://g\\u043e\\u043egle.com/", "https://\\u0430\\u0440\\u0440\\u04cf\\u0435.com/",
+        "https://\\u0441\\u043e\\u0441\\u0430.com/", "https://a.\\u0441\\u043e\\u0441\\u0430.com/",
+        "https://g\\u043e\\u043egle.\\u0440\\u0444/", "https://a.\\u0440f/",
+        /* A user, a backslash, a space and controls before the path. */
+        "https://user:pass@a.example/", "https://google.com@evil.example/", "https://@a.example",
+        "https://a.example\\\\@b.example/", "https://a.example\\\\b", "https://a.exa mple/",
+        "https://a.exam\\tple/", "https://a.example\\n/", "https://\\u0000a.example/",
+        "https://a.example\\u007f/",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        bool got = taken(bad[i]);
+        if (got)
+            printf("taken: %s\n", bad[i]);
+        CHECK(!got);
+    }
+
+    /* The end of a long host stays, in the buffer and in the room on the screen. */
+    CHECK(taken("https://accounts.google.com.session-7f3a.evil.example/login"));
+    domain_of(domain, sizeof domain, parsed.hits[0].url);
+    CHECK(!strcmp(domain, "accounts.google.com.session-7f3a.evil.example"));
+    const char *shown = host_in(cut, domain, CaptionB, 135);
+    CHECK(strstr(shown, "…") == shown && strstr(shown, ".evil.example"));
+    CHECK(!strstr(shown, "google") && width(shown, CaptionB) <= 135);
+    CHECK(host_in(cut, "a.example", CaptionB, 135)[0] == 'a');
+    char url[600] = "https://google.com.";
+    for (int i = 0; i < 10; i++)
+        strcat(url, "żaaaaaaaaa");
+    strcat(url, ".evil.example/");
+    for (int i = 0; i < 2; i++, memmove(url + 8, url + 9, strlen(url + 8))) {
+        CHECK(taken(url) && domain_of(domain, sizeof domain, parsed.hits[0].url));
+        size_t n = strlen(domain);
+        CHECK(n >= 90 && n < 96 && valid_utf8(domain, n) && strstr(domain, "…") == domain);
+        CHECK(!strcmp(domain + n - 13, ".evil.example"));
+    }
+
+    /* Cut before the host ends, and just behind it. */
+    for (int n = ADDRESS - 2; n <= ADDRESS; n++) {
+        strcpy(url, "https://");
+        while ((int)strlen(url) < n)
+            strcat(url, (int)strlen(url) % 9 ? "a" : ".");
+        strcat(url, ".evil.example/");
+        CHECK(!taken(url));
+        url[n] = 0;
+        url[n - 1] = 'a';
+        strcat(url, "/path");
+        CHECK(taken(url) == (n < ADDRESS - 1));
+    }
+    strcpy(url, "https://google.com:");
+    while (strlen(url) < 390)
+        strcat(url, "a");
+    strcat(url, "@evil.example/");
+    CHECK(!taken(url));
+}
+
 static const char *cleaned(const char *in)
 {
     static char out[64];
@@ -253,15 +337,9 @@ static void cleaning(void)
 {
     static const char *const texts[][2] = {
         {"  a \t\n b\u00a0\u2003c  ", "a b c"},
-        {"a<b>b</b> <EM class=\"x\">c</EM>", "ab c"},
-        {"a<br>b<br/>c</p><p>d", "a b c d"},
-        {"a<!-- b --> c", "a c"},
-        {"1 < 2 <3 a<b", "1 < 2 <3 a<b"},
-        {"vector<int> x", "vector<int> x"},
-        {"end <span title=", "end"},
-        {"Q&amp;A &lt;b&gt; &quot;x&quot; &#8211; &#x142;&nbsp;y", "Q&A <b> \"x\" – ł y"},
-        {"AT&T &unknown; a & b &", "AT&T &unknown; a & b &"},
-        {"&#0;&#xffffffffff;&#xd800;x", "…x"},
+        {"if a<b then swap them", "if a<b then swap them"},
+        {"i<p it holds that", "i<p it holds that"},
+        {"vector<int> <b> &lt; AT&T", "vector<int> <b> &lt; AT&T"},
         {"漢字 漢字", ""},
         {"漢字 x 漢", "… x …"},
         {"\u200b\u00ada\u0301b", "ab"},
@@ -345,6 +423,8 @@ static void article_reading(void)
     CHECK(!strcmp(parsed.summary.about, "Gad ż \"x\"."));
     CHECK(!strcmp(parsed.summary.url, "https://pl.wikipedia.org/wiki/"
                                       "%C5%BB%C3%B3%C5%82w_%28zwierz%C4%99%29_100%25"));
+    CHECK(article(page("Order", "In an order a<b means that a comes first. More.")));
+    CHECK(!strcmp(parsed.summary.about, "In an order a<b means that a comes first. More."));
     CHECK(!article(missing));
     CHECK(!article(page("Pusty", "")));
     CHECK(!article(page("Pusty", " \\n")));
@@ -471,7 +551,9 @@ static void outcomes(void)
     for (size_t i = 0; i < sizeof then / sizeof *then; i++) {
         fresh("pl", true);
         question_asked("zegar");
-        reply(200, "[{\"url\":\"ftp://a.example\"}]");
+        reply(200, i & 1 ? "[{\"url\":\"ftp://a.example\"}]"
+                         : "[{\"url\":\"https://google.com@evil.example/\"},"
+                           "{\"url\":\"https://g\\u1ecdogle.com/\"}]");
         stage_wait(100);
         CHECK(mind->screen == WAITING && mind->from == &wikipedia);
         reply(then[i].status, then[i].body ? then[i].body : page("Zegar", "Tekst."));
@@ -521,6 +603,21 @@ static void on_the_way(void)
         stage_wait(100);
         CHECK(mind->screen == LIST && mind->count == first);
         CHECK(!mind->from && strstr(sent(), "api.mwmbl.org"));
+    }
+    /* An answer that is no list, or breaks, is not read to its end. */
+    for (int i = 0; i < 3; i++) {
+        fresh("pl", true);
+        question_asked("zegar");
+        body_size = 0;
+        add(i == 0   ? "<html>"
+            : i == 1 ? "{\"results\":{\"url\":\"https://a.example\"},\"x\":\""
+                     : "[{\"url\":\"https://a.example\"},{\"url\":\"https://b.example\",\"x\":nul}");
+        while (body_size < 17000)
+            add(" garbage");
+        reply(200, body);
+        stage_wait(30);
+        CHECK_EQ(mind->screen, i < 2 ? FAILED : LIST);
+        CHECK(mind->from == (i < 2 ? NULL : &wikipedia) && mind->count == (i < 2 ? 0 : 1));
     }
     /* More rows are added below. */
     fresh("pl", true);
@@ -660,6 +757,12 @@ static void late_summary(int results, int downs, int ups)
     CHECK_EQ(mind->at, at);
     CHECK_EQ(row_top(mind, at) - mind->scroll, y);
     CHECK(same_rows(0, 135));
+    /* The bar says that there is something above, also when all the rows fit. */
+    CHECK(pixel(237, 26) != rgb(FOG));
+    bool bar = false;
+    for (int i = 26; i < 135; i++)
+        bar |= pixel(237, i) == rgb(FOG);
+    CHECK(bar);
     /* The summary is above, and the first row below it. */
     for (int i = 0; i <= results; i++)
         stage_press(OS_KEY_UP, 0);
@@ -740,10 +843,6 @@ static void moving(void)
 
 /* ---- One result ---- */
 
-static uint16_t pixel(int x, int y)
-{
-    return stage_pixels()[240 * y + x];
-}
 /* The part of the screen from `left` and above `bottom` has the code of `qr` and is white besides.
  * Around the code are four modules of white, or what the screen has left for the largest ones. */
 static bool code_stands(int left, int cell, int bottom)
@@ -939,6 +1038,18 @@ static void asked_before(void)
     CHECK(mind->recents == 2 && !strcmp(mind->recent[0], "nowe"));
     restart();
     CHECK(mind->recents == 1 && !strcmp(mind->recent[0], "stare"));
+    /* What is taken away does not come back, even so. */
+    stage_values_full(false);
+    question_asked("dalej");
+    restart();
+    CHECK_EQ(mind->recents, 2);
+    stage_values_full(true);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK(mind->recents == 1 && !strcmp(mind->recent[0], "stare"));
+    restart();
+    for (int i = 0; i < mind->recents; i++)
+        CHECK(strcmp(mind->recent[i], "dalej"));
     stage_values_full(false);
 }
 
@@ -1002,7 +1113,8 @@ static const sample_t samples[] = {
 static void picture(const sample_t *m, const char *name)
 {
     static const char once[] = " recent-chosen recent-last typing waiting waiting-lower "
-                               "results-first results-end code code-largest no-code-end ";
+                               "results-first results-end code code-largest no-code-end "
+                               "long-host-row long-host ";
     char full[64];
     snprintf(full, sizeof full, " %s ", name);
     if (strcmp(m->language, "pl") && strstr(once, full))
@@ -1106,6 +1218,21 @@ static void pictures(const sample_t *m)
     stage_press(OS_KEY_ESC, 0);
     stage_press(OS_KEY_ESC, 0);
 
+    /* Whose a host is stands at its end. */
+    body_size = 0;
+    add_row("https://accounts.google.com.session-7f3a.evil.example/login", m->rows[0][1],
+            m->rows[0][2]);
+    add_row("https://accounts.google.com.session-7f3a.evil.example/login", "", "");
+    add("]");
+    stage_type("\n");
+    reply(200, body);
+    stage_wait(100);
+    picture(m, "long-host-row");
+    stage_press(OS_KEY_ENTER, 0);
+    picture(m, "long-host");
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ESC, 0);
+
     stage_type("\n");
     reply(200, "[]");
     stage_wait(100);
@@ -1163,6 +1290,7 @@ int main(void)
                                   "hru.wikipedia.org\0";
     stage_declares(section, sizeof section);
     reading();
+    hosts();
     cleaning();
     long_ones();
     article_reading();

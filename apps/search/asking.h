@@ -6,7 +6,7 @@ enum { POLL = 20000, SUMMARY = 55, HIT_ROW = 37 };
 
 /* ---- The last questions ---- */
 
-static void save_recent(const search_t *a)
+static bool save_recent(const search_t *a)
 {
     char all[RECENT * QUESTION];
     size_t n = 0;
@@ -18,9 +18,9 @@ static void save_recent(const search_t *a)
         n += k;
     }
     if (n)
-        os_save("asked", all, n); /* When it is not kept, the list lasts until the app closes. */
-    else
-        os_forget("asked");
+        return os_save("asked", all, n);
+    os_forget("asked");
+    return true;
 }
 static void load_recent(search_t *a)
 {
@@ -44,6 +44,15 @@ static void forget_recent(search_t *a, int i)
 {
     memmove(a->recent[i], a->recent[i + 1], (size_t)(--a->recents - i) * QUESTION);
 }
+/* What somebody takes away must not come back, not even when the storage is full. */
+static void remove_recent(search_t *a, int i)
+{
+    forget_recent(a, i);
+    if (!save_recent(a)) {
+        os_forget("asked");
+        save_recent(a);
+    }
+}
 static void remember(search_t *a, const char *question)
 {
     int i = 0;
@@ -56,7 +65,7 @@ static void remember(search_t *a, const char *question)
     memmove(a->recent[1], a->recent[0], a->recents * sizeof *a->recent);
     copy_text(a->recent[0], QUESTION, question);
     a->recents++;
-    save_recent(a);
+    save_recent(a); /* When it is not kept, the list lasts until the app closes. */
 }
 
 /* ---- Requests ---- */
@@ -138,6 +147,11 @@ static void ends(search_t *a, int result)
     else
         list_ends(a, result, good);
 }
+/* Nothing useful can follow. */
+static bool hopeless(const search_t *a)
+{
+    return a->json.broken || (a->strange && a->json.depth);
+}
 static void receive(search_t *a)
 {
     enum { AT_ONCE = 4 };
@@ -150,13 +164,14 @@ static void receive(search_t *a)
             a->status = meta.status;
         if (n > 0 && a->status == 200) {
             a->from->feed(a, a->piece, (size_t)n);
-            if (a->from == &wikipedia)
+            bool on = !hopeless(a);
+            if (a->from == &wikipedia && on)
                 continue;
             if (a->count >= FEW && a->screen == WAITING)
                 show_list(a);
             if (a->screen == LIST)
                 a->stale = true;
-            if (a->count < HITS)
+            if (a->count < HITS && on)
                 continue;
         }
         if (n > 0)

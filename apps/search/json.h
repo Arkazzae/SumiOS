@@ -186,6 +186,8 @@ static void json_between(json_t *j, uint8_t b)
             return;
         }
         j->broken = !json_good_word(j);
+        if (j->broken)
+            return;
         json_value_ends(j);
     }
     if (b == ' ' || b == '\n' || b == '\r' || b == '\t')
