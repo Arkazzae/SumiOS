@@ -443,6 +443,7 @@ static uint32_t seed = 1;
 void stage_random(uint32_t to)
 {
     seed = to ? to : 1;
+    stage_entropy(to);
 }
 
 uint32_t os_random(void)

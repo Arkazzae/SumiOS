@@ -495,6 +495,68 @@ static void test_reserved(void)
     stage_id(NULL);
 }
 
+/* Sushi may type and gets random numbers. */
+static void test_sushi(void)
+{
+    const uint8_t a[8] = {0, 0, 4}, b[8] = {2, 0, 5}, up[8] = {0}, salt[16] = {0};
+    uint8_t got[8], one[64], two[64], key[32] = {0};
+    int16_t turn[3];
+    os_hid_t state;
+    static const char *const others[] = {"level", "sushis"};
+    for (size_t i = 0; i < 3; i++) {
+        stage_id(i < 2 ? others[i] : "sushi");
+        stage_sushi(i < 2);
+        stage_open(&probe);
+        stage_peer("Laptop");
+        CHECK(!os_hid(OS_HID_BLE) && !os_hid(OS_HID_USB) && !os_hid_send(1, a, 8));
+        os_hid_state(&state);
+        CHECK(state.failed && !state.online);
+        CHECK(!os_entropy(one, sizeof one) && !stage_hid_next(got));
+    }
+    stage_sushi(true);
+    CHECK(os_hid(OS_HID_BLE) && !os_turn(turn) && !os_hid_send(2, a, 4) && !os_hid_send(1, a, 7));
+    os_hid_state(&state);
+    CHECK(state.online && !state.failed && !strcmp(state.peer, "Laptop"));
+
+    /* A refused report does not arrive, and the next one does. */
+    CHECK(os_hid_send(1, a, 8));
+    stage_hid_refuse(2);
+    CHECK(!os_hid_send(1, up, 8) && !os_hid_send(1, up, 8) && os_hid_send(1, up, 8) && os_hid_send(1, b, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, a, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, up, 8));
+    /* A key that is down goes up with the way, and only once. */
+    CHECK(os_hid(OS_HID_USB) && os_hid_send(1, a, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, b, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, up, 8));
+    stage_close();
+    CHECK(stage_hid_next(got) && !memcmp(got, a, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, up, 8) && !stage_hid_next(got));
+
+    stage_open(&probe);
+    stage_hid_ways(false, true);
+    CHECK(!os_hid(OS_HID_BLE) && os_hid(OS_HID_USB) && !os_hid(OS_HID_BLE) && !os_hid_send(1, a, 8));
+    stage_hid_ways(true, false);
+    CHECK(!os_hid(OS_HID_USB) && os_hid(OS_HID_BLE));
+    stage_hid_ways(true, true);
+    stage_peer("");
+    CHECK(!os_hid_send(1, a, 8));
+
+    /* The same for the same seed, and not what os_random gives. */
+    stage_random(7);
+    CHECK(os_entropy(one, 64) && os_entropy(two, 64) && memcmp(one, two, 64));
+    stage_random(7);
+    CHECK(os_entropy(two, 64) && !memcmp(one, two, 64));
+    stage_random(7);
+    uint32_t first = os_random();
+    CHECK(memcmp(one, &first, 4));
+    CHECK(!os_entropy(one, 0) && !os_entropy(one, 65) && !os_entropy(NULL, 1));
+    CHECK(!os_derive("sample", salt) && os_derived(key) == -1 && !os_seal(key, salt, key, 1, one));
+    CHECK(!os_unseal(key, salt, one, 1, key) && !os_totp_mac(key, 32, salt, one));
+    stage_close();
+    stage_random(1);
+    stage_id(NULL);
+}
+
 /* The answers are canned. The refusals are the device's own, from targets/s3/svc/rules.c. */
 static void test_http(void)
 {
@@ -654,6 +716,7 @@ int main(void)
     test_chat();
     test_notes();
     test_reserved();
+    test_sushi();
     test_card();
     test_writers();
     test_folder_as_file();

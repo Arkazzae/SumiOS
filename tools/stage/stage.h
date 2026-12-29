@@ -36,7 +36,7 @@ bool stage_picture(const char *name);
  * os_zone_offset is the zone of `time` now and changes with Warsaw's summer time. */
 void stage_time(const os_time_t *time);
 void stage_tilt(const os_tilt_t *tilt);
-void stage_random(uint32_t seed);
+void stage_random(uint32_t seed); /* Of os_random, and of os_entropy, which Sushi alone gets. */
 void stage_card_in(bool in);
 void stage_card_space(uint32_t free_kb);
 void stage_forget(void); /* Saved values, the card on the home screen, notifications, what plays. */
@@ -122,6 +122,18 @@ void stage_mic(const int16_t *samples, size_t count);
 size_t stage_replayed(void);
 int stage_voice(void);
 unsigned stage_ir(void);
-void stage_peer(const char *name);
+void stage_peer(const char *name); /* The computer that is there, "" for none, as at first. */
 void stage_turn(int16_t x, int16_t y, int16_t z);
+/* The last report that os_hid_send took, and its number, 1 for the keyboard and 2 for the mouse. */
 unsigned stage_report(uint8_t bytes[8]);
+/* The oldest keyboard report that this has not given yet. False when there is none. With them are the
+ * releases that the system sends itself when os_hid changes the way or the app closes. They stay until
+ * they are read, also after the app has closed. Of more than 65,536 the oldest are lost. */
+bool stage_hid_next(uint8_t bytes[8]);
+/* The next `n` reports are refused, as by a full queue. What was taken before still arrives. */
+void stage_hid_refuse(int n);
+/* Which ways os_hid may open. At first both. Without Bluetooth it is off in Settings, without USB the
+ * Portal has the port. */
+void stage_hid_ways(bool bluetooth, bool usb);
+/* False: a system from before Sushi, which gives it neither os_hid nor os_entropy. At first true. */
+void stage_sushi(bool allowed);
