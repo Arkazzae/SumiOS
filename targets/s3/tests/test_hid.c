@@ -322,6 +322,9 @@ static void sushi(void)
     configure();
     tilt = true;
     CHECK(!os_hid_send(2, mouse, 4) && !os_turn(v));
+    /* The first answer is no for Keyboard too, but then the gyro starts. */
+    s3_hid_motion(now, &(bmi270_bus_t){read_gyro, write_gyro});
+    CHECK_EQ(written, 2); /* Those of rotation(). */
     unsigned sent = 0, got = 0, refused = 0;
     while (got < 60) {
         while (sent < 60) {
