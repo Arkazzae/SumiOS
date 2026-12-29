@@ -282,7 +282,7 @@ cold_boot() {
             ram_places "$dir"
             set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c
         else
-            set -- "$@" ram_portal.c -Wl,--defsym=portal_room=0x2000 # memory.ld
+            set -- "$@" ram_portal.c -Wl,--defsym=portal_room=0x4000 # memory.ld
         fi
         set -- "$@" "@${board_objects:-$shared/objects}" "$out"/shell/board/s3shell-*.o -lm
     elif [ "$mode" = --apps ]; then
