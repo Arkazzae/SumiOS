@@ -64,5 +64,8 @@
   "allow": "Acceptez l’accès demandé",
   "make_room": "Supprimez des fichiers",
   "check_card": "Vérifiez la carte",
-  "remove": "Supprimez l’un des 32"
+  "remove": "Supprimez l’un des 32",
+  "kb": "Ko",
+  "mb": "Mo",
+  "gb": "Go"
 }

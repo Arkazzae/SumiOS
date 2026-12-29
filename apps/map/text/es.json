@@ -64,5 +64,8 @@
   "allow": "Permite el acceso a la red",
   "make_room": "Elimina algunos archivos",
   "check_card": "Revisa la tarjeta",
-  "remove": "Elimina uno de los 32"
+  "remove": "Elimina uno de los 32",
+  "kb": "KB",
+  "mb": "MB",
+  "gb": "GB"
 }
