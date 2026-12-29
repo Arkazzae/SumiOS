@@ -536,8 +536,10 @@ def flow(qemu, directory, startup):
               *again, "S3:loader", *begin, "@flow-back", "@flow-removed",
               "S3:loader", *begin, "@flow-over"], persist=True)
         after = disk.read_bytes()
-        # The settings, the two slots' records, the guest's own and its room.
-        room = [(0x9000, 0xB000), (0xF000, 0x20000), (0x2C0000, 0x770000)]
+        # The settings, the two slots' records, the guest's own and its room, and
+        # the shelf, which the system makes with a card in. This guest is small:
+        # the apps stay as they are.
+        room = [(0x9000, 0xB000), (0xF000, 0x20000), (0x2C0000, 0x530000), (0x7F0000, 0x7F1000)]
         at = 0
         for start, end in [*room, (len(before), len(before))]:
             if before[at:start] != after[at:start]:
