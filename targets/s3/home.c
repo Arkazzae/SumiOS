@@ -409,7 +409,7 @@ void s3_home_refuse(const desktop_t *d)
     if (d->refused > S3_APPS_READY && d->refused < (int)(sizeof reasons / sizeof *reasons))
         why = d->refused == S3_APPS_NO_CARD && s3_card_foreign() ? TEXT_CARD_APP_FORMAT :
 #ifdef S3_CARD
-              d->refused == S3_APPS_PORTAL ? s3_home_first() :
+              d->refused == S3_APPS_PORTAL ? s3_home_end_first() :
 #endif
               reasons[d->refused];
     /* The library may have changed while it tried, and the app gone. */
@@ -560,7 +560,7 @@ const char *s3_home_portal(void)
     return s3_portal()->wifi ? "Wi-Fi Portal" : "USB Portal";
 }
 
-text_t s3_home_first(void)
+text_t s3_home_end_first(void)
 {
     return s3_portal()->wifi ? TEXT_CARD_AIR_FIRST : TEXT_CARD_NET_FIRST;
 }
@@ -570,7 +570,7 @@ static bool s3_home_wait(void)
 {
     if (!s3_portal_on())
         return false;
-    shell_refuse(&shell, &(ui_dialog_t){.title = s3_home_portal(), .body = s3_text(s3_home_first()),
+    shell_refuse(&shell, &(ui_dialog_t){.title = s3_home_portal(), .body = s3_text(s3_home_end_first()),
                                        .choices = {"OK"}});
     return true;
 }
@@ -798,7 +798,7 @@ static void s3_home_asked(desktop_t *d)
             s3_home_view(d, s3_sideload_list);
 #ifdef S3_CARD
         else if (request.ask == LINK_DRIVE && request.on && s3_portal_on())
-            shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(s3_home_first()),
+            shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(s3_home_end_first()),
                                                      .choices = {"OK"}});
         else if (request.ask == LINK_DRIVE && request.on)
             s3_drive_give();

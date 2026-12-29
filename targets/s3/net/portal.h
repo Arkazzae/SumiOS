@@ -5,7 +5,7 @@
 typedef struct {
     enum { USB_OFF, USB_START, USB_LISTEN, USB_FAILED } state;
     char code[7], host[24];
-    unsigned paired;
+    uint8_t paired; /* Browsers. */
     bool wifi;        /* Over Wi-Fi and not the cable. */
     bool ended;       /* It ran over Wi-Fi, or could not, and is off for */
     uint8_t why;      /* this link_portal_why_t. */

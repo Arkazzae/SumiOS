@@ -239,7 +239,7 @@ static void air(void)
     s3_home_facts(&d);
     CHECK(links.portal.state == LINK_PORTAL_ON && !links.portal.usb && links.portal.address == 0xc0a80117);
     CHECK(!strcmp(links.portal.code, "482913") && !strcmp(links.portal.host, "sumi.local"));
-    CHECK(!strcmp(s3_home_portal(), "Wi-Fi Portal") && s3_home_first() == TEXT_CARD_AIR_FIRST);
+    CHECK(!strcmp(s3_home_portal(), "Wi-Fi Portal") && s3_home_end_first() == TEXT_CARD_AIR_FIRST);
     s3_home_air(&d, false);
     CHECK_EQ(air_closes, 1);
 
@@ -254,7 +254,7 @@ static void air(void)
     portal_on = true;
     s3_home_facts(&d);
     CHECK(links.portal.state == LINK_PORTAL_ON && links.portal.usb && !links.portal.code[0]);
-    CHECK(!strcmp(s3_home_portal(), "USB Portal") && s3_home_first() == TEXT_CARD_NET_FIRST);
+    CHECK(!strcmp(s3_home_portal(), "USB Portal") && s3_home_end_first() == TEXT_CARD_NET_FIRST);
     s3_home_air(&d, false);
     CHECK_EQ(air_closes, 1);
     portal = (s3_portal_view_t){0};
