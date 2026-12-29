@@ -205,5 +205,14 @@
   "card_acc_upload": "Wysyłanie plików",
   "card_acc_implicit": "TLS od początku",
   "card_acc_pin": "Klucz hosta",
-  "card_acc_key": "Klucz API"
+  "card_acc_key": "Klucz API",
+  "card_acc_ssh_key": "Klucz SSH",
+  "card_acc_either": "Hasło albo klucz SSH",
+  "card_acc_make": "Utwórz",
+  "card_acc_see": "Pokaż",
+  "card_acc_public": "Klucz publiczny",
+  "card_acc_public_line": "Do ~/.ssh/authorized_keys",
+  "card_acc_public_keys": "Enter  Gotowe   Del  Usuń",
+  "card_acc_again_key": "Klucz do starego serwera",
+  "card_acc_again_key_body": "Utwórz nowy do tego serwera."
 }
