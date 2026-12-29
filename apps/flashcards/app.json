@@ -3,7 +3,8 @@
   "name": "Flashcards",
   "names": {
     "pl": "Fiszki",
-    "ru": "Карточки"
+    "ru": "Карточки",
+    "es": "Fichas"
   },
   "version": "1.0.1",
   "summary": "Practice a sample deck or your own TSV cards and review mistakes",

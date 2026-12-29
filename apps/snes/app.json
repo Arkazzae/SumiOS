@@ -1,7 +1,7 @@
 {
   "id": "snes",
   "name": "SNES",
-  "names": {"pl": "SNES", "ru": "SNES"},
+  "names": {"pl": "SNES", "ru": "SNES", "es": "SNES"},
   "version": "0.1.1",
   "summary": "Play Sky Post or try SNES cartridges in /snes on the card. No audio yet.",
   "icon": "icon.svg",

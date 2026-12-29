@@ -10,7 +10,7 @@ enum {
 };
 
 /* The languages of the device, in an order that never changes. */
-enum { PORTAL_LANGUAGES = 3 }; /* Up to 16 fit in the edition of http.c. */
+enum { PORTAL_LANGUAGES = 4 }; /* Up to 16 fit in the edition of http.c. */
 extern const char portal_languages[PORTAL_LANGUAGES][3];
 int portal_language(const char *code); /* -1 for one that is not there. */
 
