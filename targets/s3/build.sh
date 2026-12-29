@@ -79,6 +79,7 @@ if [ "$#" -eq 1 ]; then
             pce) core=../../components/pce ;;
             gba) core=../../components/gba ;;
             p8) core=../../components/p8 ;;
+            files) core=../../components/pictures ;;
         esac
         for src in "../../apps/$id"/*.c "$pkg/text.c" ${core:+"$core"/src/*.c}; do
             if [ "${src##*/}" = test.c ]; then continue; fi

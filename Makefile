@@ -1589,6 +1589,8 @@ $(BUILD)/test_pictures $(BUILD)/pictures_bridge: $(PICTURES) \
                         $(wildcard components/pictures/src/*.h components/pictures/include/pictures/*.h)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DPICTURES_GUARD -Icomponents/pictures/include -o $@ $(filter %.c,$^)
+$(BUILD)/app_files: $(PICTURES) $(wildcard components/pictures/src/*.h components/pictures/include/pictures/*.h)
+$(BUILD)/app_files: CFLAGS += -Icomponents/pictures/include
 $(BUILD)/test_pictures_compare: tests/test_pictures_compare.py $(BUILD)/pictures_bridge
 	printf '#!/bin/sh\nout=$$(%s -B -W ignore $< %s 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" "$(BUILD)/pictures_bridge" > $@

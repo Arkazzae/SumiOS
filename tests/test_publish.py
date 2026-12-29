@@ -90,8 +90,9 @@ class Publish(unittest.TestCase):
         shared.write_text("/* second */")
         self.assertEqual([name for name in before if before[name] != digest(name)], ["sms", "pce"])
 
-    def test_each_emulator_tracks_only_its_private_core(self):
-        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8", "snes": "snes", "sms": "sms", "pce": "pce", "gba": "gba"}
+    def test_an_app_tracks_only_its_own_component(self):
+        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8", "snes": "snes", "sms": "sms", "pce": "pce", "gba": "gba",
+                "files": "pictures"}
         for ident in apps:
             self.app(ident, "1.0.0")
 

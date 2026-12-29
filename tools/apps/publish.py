@@ -117,7 +117,7 @@ def sources(folder, root):
     if folder == root / "apps/map":
         for src in ("components/update/src/json.c", "components/update/include/update/json.h"):
             files[src] = root / src
-    core = build.emulator_core(folder, root)
+    core = build.own_component(folder, root)
     if core:
         files.update((p.relative_to(root).as_posix(), p) for p in core.rglob("*.[ch]"))
     files.update((f"text/{p.name}", p) for p in (folder / "text").glob("*.json"))
