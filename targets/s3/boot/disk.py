@@ -163,7 +163,7 @@ def fixtures(directory, apps=False):
         # The tour and service fixtures exercise optional packages as well.
         data = (OUT / "apps/tour.bin").read_bytes()
         card_apps_fixture(directory)
-        for source in ("voice", "vault", "hid", "portal", "recovery", "start", "arena"):
+        for source in ("voice", "vault", "hid", "portal", "recovery", "start", "flow", "arena"):
             loader, images = programs(OUT / "with-apps" / source)
             images["apps"] = arena_apps() if source == "arena" else data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
