@@ -658,6 +658,11 @@ static void test_store(const char *l)
     fits(l, text_in(l, TEXT_NEW_VERSION), UI_FONT_STATUS, room);
     fits(l, text_in(l, TEXT_UPDATE_ALL), UI_FONT_STATUS, 144);
     fits(l, text_in(l, TEXT_STORE_UPDATE_PAGE), UI_FONT_STATUS, 144);
+    /* In the middle below the last row, with a small arrow. */
+    char more[48];
+    static const uint16_t waiting[] = {1, 2, 5, 999};
+    for (size_t i = 0; i < sizeof waiting / sizeof *waiting; i++)
+        fits(l, text_store_more(l, more, sizeof more, waiting[i]), UI_FONT_STATUS, 216);
     /* The featured app has two lines beside its artwork. */
     for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++) {
         const char *caption = text_in(l, (text_t)id);
