@@ -443,11 +443,14 @@ static void display_fails(unsigned how, unsigned seed, bool late)
     CHECK(!s3_send_lost());
     CHECK(cpus.held);
     CHECK(s3_display_failed());
+    unsigned error = s3_display_error();
+    CHECK(error);
+    CHECK(!show(true));
+    /* The display has started again by then and knows nothing of it. */
     uint32_t news[3];
     CHECK(s3_send_news(news));
     CHECK_EQ(news[0], S3_SEND_DISPLAY);
-    CHECK(news[2] == s3_display_error() && news[2]);
-    CHECK(!show(true));
+    CHECK_EQ(news[2], error);
     CHECK_EQ(s3_display_by_cpu(), how != 0);
     model.stall = model.no_data = model.no_eof = false;
     draw();

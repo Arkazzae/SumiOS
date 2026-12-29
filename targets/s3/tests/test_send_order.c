@@ -32,9 +32,9 @@ static uint32_t now;
 enum { WIRE = 9 };
 static _Alignas(16) uint8_t strips[2][S3_DISPLAY_STRIP], sent[2][S3_DISPLAY_STRIP];
 static struct { unsigned head, queued, taken, arrived; bool flying, handed, lent, failed; uint32_t since; } display;
-static uint16_t panel[STRIPS]; /* the frame each strip came from, or MIXED */
+static uint16_t panel[STRIPS]; /* the pixel that fills each strip, or MIXED */
 enum { MIXED = 0xffff };
-static uint16_t expected; /* the frame of this picture */
+static uint16_t expected; /* the first strip's, each other one has the next number */
 
 static uint32_t *word(void) { return (uint32_t *)(void *)ram_core1; }
 
@@ -84,7 +84,7 @@ void model_put(uint32_t *p, uint32_t v)
         if (display.queued || display.arrived != STRIPS)
             complain("done before the last strip has left");
         for (unsigned i = 0; i < STRIPS; ++i)
-            if (panel[i] != expected)
+            if (panel[i] != expected + i)
                 complain("not the frame that was handed over");
     }
     model_step();
@@ -134,16 +134,16 @@ bool s3_display_poll(void)
     owner();
     if (display.flying && now - display.since >= WIRE) {
         const uint16_t *p = (const uint16_t *)(const void *)strips[display.head];
-        uint16_t frame = p[0];
+        uint16_t pixel = p[0];
         if (memcmp(p, sent[display.head], S3_DISPLAY_STRIP))
             complain("composed into a strip that had been sent");
         for (unsigned i = 0; i < S3_DISPLAY_STRIP / 2; ++i)
-            if (p[i] != frame) {
-                frame = MIXED;
+            if (p[i] != pixel) {
+                pixel = MIXED;
                 break;
             }
         if (display.arrived < STRIPS)
-            panel[display.arrived++] = frame;
+            panel[display.arrived++] = pixel;
         display.flying = false;
         display.head = !display.head;
         --display.queued;
@@ -211,7 +211,7 @@ static void draw(uint16_t frame)
     for (unsigned part = 0; part < 4; ++part) {
         model_step();
         for (unsigned i = 0; i < GFX_W * PIXEL_ROWS / 4; ++i)
-            pixels[part * GFX_W * PIXEL_ROWS / 4 + i] = frame;
+            pixels[part * GFX_W * PIXEL_ROWS / 4 + i] = (uint16_t)(frame << 8 | i % GFX_W / S3_DISPLAY_COLUMNS);
     }
 }
 
