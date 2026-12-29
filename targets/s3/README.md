@@ -448,6 +448,7 @@ without all this.
 
     make build/host/test_s3_send        # with the display driver on a model board
     make build/host/test_s3_send_order  # the hand-over, its steps in any order
+    make test-s3-send-code              # the copy and the turn as assembled, and their cycles
 
 ### IR Remote
 
