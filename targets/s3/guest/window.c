@@ -60,7 +60,18 @@ static bool window(desktop_t *d)
     }
 }
 
-s3_next_t s3_start_screen(desktop_t *d)
+/* Whoever presses Enter at power-on does not mean the tile that the desktop
+ * has selected, nor an answer to a page that was not there yet. What is still
+ * held comes as a release or not at all. */
+static void forget_keys(void)
+{
+    keymap_t keys = {0};
+    os_key_t key;
+    for (unsigned i = 0; i < 2 * S3_KEYS_MOST && s3_keys_waiting(); ++i)
+        s3_key_event(&keys, 0, &key);
+}
+
+static s3_next_t decide(desktop_t *d)
 {
     guest_note_t note;
     guest_note_load(&note);
@@ -75,4 +86,14 @@ s3_next_t s3_start_screen(desktop_t *d)
     s3_watchdog_progress(); /* The loader's, which waits for the desktop. */
     facts.enter = window(d);
     return facts.enter ? s3_start_next(&facts) : START_SYSTEM;
+}
+
+s3_next_t s3_start_screen(desktop_t *d)
+{
+    s3_next_t next = decide(d);
+    if (next >= START_CHOICE && s3_guest_locked()) /* The page that says why waits for the next start. */
+        next = START_SYSTEM;
+    if (d->keyboard)
+        forget_keys();
+    return next;
 }

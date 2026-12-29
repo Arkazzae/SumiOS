@@ -20,7 +20,18 @@ static inline bool s3_guest_here(void)
     return s3_guest_there;
 }
 
-/* Restarts into the guest. False when there is none, or when the system does
- * not run from A or is on trial. Nothing may be open: files, the settings
+/* The place for a lock of the device: while it holds, the choice of system
+ * does not open and no guest is copied, removed or started. */
+#ifdef __XTENSA__
+static inline bool s3_guest_locked(void)
+{
+    return false;
+}
+#else
+bool s3_guest_locked(void); /* A test's own. */
+#endif
+
+/* Restarts into the guest. False when there is none, when the device is
+ * locked, or when the system does not run from A or is on trial. Nothing may be open: files, the settings
  * that wait for their write (s3_store_flush), sound. */
 bool s3_guest_open(void);

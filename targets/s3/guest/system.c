@@ -16,7 +16,7 @@ bool s3_guest_open(void)
     extern __attribute__((noreturn)) void s3_restart(void);
     guest_record_t r;
     const ota_running_t *system = OTA_RUNNING;
-    if (system->slot != OTA_A || (system->state != OTA_STABLE && system->state != OTA_FACTORY) ||
+    if (s3_guest_locked() || system->slot != OTA_A || (system->state != OTA_STABLE && system->state != OTA_FACTORY) ||
         guest_look(&s3_guest_io, &r) != GUEST_HERE)
         return false;
     s3_guest_ask();

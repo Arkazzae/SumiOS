@@ -57,4 +57,14 @@ static inline guest_back_t s3_guest_back(void)
     uint32_t word = GUEST_STORE;
     return (word & 0xfffc0000u) == guest_word_make(GUEST_BACK, 0, 0) ? (guest_back_t)(word & 0xffff) : (guest_back_t)0;
 }
+/* The owner has read it. */
+static inline void s3_guest_seen(void)
+{
+    GUEST_STORE = 0;
+}
+#else
+/* A test's own. */
+void s3_guest_ask(void);
+guest_back_t s3_guest_back(void);
+void s3_guest_seen(void);
 #endif

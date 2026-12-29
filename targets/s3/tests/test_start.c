@@ -11,7 +11,6 @@ static uint32_t watchdog[64];
 static struct { uint32_t pending, digest[8], slot; } trial;
 #define S3_TRIAL ((volatile s3_trial_t *)&trial)
 static unsigned back;
-#define s3_guest_back() ((guest_back_t)back)
 #include "../guest/window.c"
 #include "../guest/choose.c"
 #include "../../../tests/test.h"
@@ -29,6 +28,10 @@ static struct {
 } asked;
 static bool home_editing, before, panel_dead;
 static ui_frac_t bar;
+
+static bool locked;
+bool s3_guest_locked(void) { return locked; }
+guest_back_t s3_guest_back(void) { return (guest_back_t)back; }
 
 uint32_t s3_start_cycles(void)
 {
@@ -167,7 +170,7 @@ static void fresh(void)
     memset(watchdog, 0, sizeof watchdog);
     d = (desktop_t){.keyboard = true, .shell = true};
     running = (ota_running_t){.state = OTA_STABLE};
-    home_editing = before = panel_dead = s3_guest_there = false;
+    locked = home_editing = before = panel_dead = s3_guest_there = false;
     back = scripted = given = down = up = 0;
     length = 0;
     bar = 0;
@@ -265,6 +268,45 @@ static void waits(void)
     CHECK_EQ(asked.show, 1);
 }
 
+/* Keys from before the desktop never reach it, whatever comes next. */
+static void forgotten(void)
+{
+    static const uint16_t codes[] = {S3_KEY_ENTER, 'x'};
+    for (unsigned i = 0; i < 2; ++i)
+        for (unsigned full_ = 0; full_ < 2; ++full_)
+            for (unsigned way = 0; way < 4; ++way) {
+                fresh();
+                for (unsigned k = 0; k < (full_ ? 5 : 1); ++k) {
+                    at(0, codes[i], OS_PRESS);
+                    if (full_)
+                        at(0, codes[i], OS_RELEASE);
+                }
+                s3_guest_there = way > 0;
+                back = way == 2 ? GUEST_BACK_STOPPED : 0;
+                before = way == 3;
+                s3_next_t next = s3_start_screen(&d);
+                CHECK_EQ(next, way == 2 ? START_BACK : way == 3 || (way && !i) ? START_CHOICE : START_SYSTEM);
+                CHECK(given == scripted && !s3_keys_waiting());
+                if (!way)
+                    CHECK(!asked.show && !asked.clock);
+            }
+    fresh(); /* During a picture that ends the window. */
+    s3_guest_there = panel_dead = true;
+    at(10, S3_KEY_ENTER, OS_PRESS);
+    CHECK_EQ(s3_start_screen(&d), START_SYSTEM);
+    CHECK_EQ(given, 1);
+}
+
+static void lock(void)
+{
+    for (unsigned way = 0; way < 2; ++way) {
+        fresh();
+        locked = s3_guest_there = before = true;
+        back = way ? GUEST_BACK_STOPPED : 0;
+        CHECK_EQ(s3_start_screen(&d), START_SYSTEM);
+    }
+}
+
 static void button(void)
 {
     static const struct { uint32_t down, up; s3_next_t want; } cases[] = {
@@ -359,6 +401,8 @@ int main(void)
     decides();
     nothing_to_choose();
     waits();
+    forgotten();
+    lock();
     button();
     record();
     folder();
