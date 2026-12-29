@@ -66,6 +66,15 @@ static const char *answer_ru(const char *keys)
     return answer("");
 }
 
+/* The line after typing `keys`. A key that starts no word the app knows leaves nothing in it. */
+static const char *entered(const char *keys)
+{
+    const char *end = keys + strlen(keys);
+    for (uint32_t c; (c = gfx_utf8(&keys, end));)
+        stage_press(c, 0);
+    return line_after("");
+}
+
 /* Units in Cyrillic, and the answers in Russian. */
 static void russian(void)
 {
@@ -126,6 +135,206 @@ static void russian(void)
     stage_close();
 }
 
+/* Whether `word`, without its mark and up to a space, is read as the unit `u`. */
+static void read_as(int u, const char *word, const char *to)
+{
+    char line[96];
+    int kind = UNITS[u].kind, other = u && UNITS[u - 1].kind == kind ? u - 1 : u + 1;
+    word += (unsigned char)*word < ' ';
+    snprintf(line, sizeof line, "300 %.*s %s %.*s", (int)strcspn(word, " "), word, to,
+             (int)strcspn(UNITS[other].names, " "), UNITS[other].names);
+    double base = 300 * UNITS[u].size + UNITS[u].zero;
+    double want = (base - UNITS[other].zero) / UNITS[other].size;
+    double got = strtod(answer_ru(line), NULL);
+    if (!(fabs(got - want) <= fabs(want) * 1e-9)) {
+        printf("%s is %g, want %g\n", line, got, want);
+        test_failures++;
+    }
+}
+
+/* The letters people leave out, without their accents. */
+static const char *plain(const char *word)
+{
+    static const char *const accents[][2] = {{"é", "e"}, {"è", "e"}, {"á", "a"}, {"í", "i"},
+                                             {"ó", "o"}, {"ñ", "n"}, {"œ", "oe"}};
+    static char out[64];
+    size_t n = 0;
+    while (*word && *word != ' ' && n < sizeof out - 3) {
+        size_t i = 0, size = 0;
+        for (; i < sizeof accents / sizeof *accents; i++)
+            if (!strncmp(word, accents[i][0], size = strlen(accents[i][0])))
+                break;
+        if (i == sizeof accents / sizeof *accents) {
+            out[n++] = *word++;
+            continue;
+        }
+        n += (size_t)snprintf(out + n, sizeof out - n, "%s", accents[i][1]);
+        word += size;
+    }
+    out[n] = 0;
+    return out;
+}
+
+/* The unit written into the lines in a language: the marked name, or the first one. */
+static const char *own_name(int u, char mark)
+{
+    static char out[32];
+    const char *name = strchr(UNITS[u].names, mark);
+    name = name ? name + 1 : UNITS[u].names;
+    snprintf(out, sizeof out, "%.*s", (int)strcspn(name, " "), name);
+    return out;
+}
+
+/* The end of the name of the unit beside the result of `line`, as it is drawn. */
+static void name_end(const char *line, uint16_t out[28][32])
+{
+    stage_type(line);
+    stage_wait(100);
+    for (int y = 0; y < 28; y++)
+        memcpy(out[y], stage_pixels() + (96 + y) * 240 + 196, sizeof out[y]);
+    clear();
+}
+
+/* French says "1,5 mile" and "2,5 miles", Spanish "1,5 millas". */
+static void fractions(void)
+{
+    static uint16_t one[28][32], half[28][32], more[28][32];
+    static const char *const languages[] = {"fr", "es"};
+    for (int l = 0; l < 2; l++) {
+        stage_forget();
+        stage_language(languages[l]);
+        stage_open(&app_calculator);
+        name_end("1 mi en mi", one);
+        name_end("1.5 mi en mi", half);
+        name_end("2.5 mi en mi", more);
+        CHECK(memcmp(one, more, sizeof one));
+        CHECK(!memcmp(half, l ? more : one, sizeof one));
+        stage_close();
+    }
+}
+
+/* French and Spanish: lines as people type them, every name of a unit, the ones the app shows, and
+ * the tape, which is read back as it was written. */
+static void french_spanish(void)
+{
+    static const struct {
+        const char *language, *typed, *want;
+    } lines[] = {
+        {"fr", "10 km en miles", "6.21371192237 mi"},
+        {"fr", "3 pouces en cm", "7.62 cm"},
+        {"fr", "3 POUCES EN CM", "7.62 cm"},
+        {"fr", "5 pieds à mètres", "1.524 m"},
+        {"fr", "5 pieds en metres", "1.524 m"},
+        {"fr", "6 pieds 2 pouces en cm", "187.96 cm"},
+        {"fr", "2 livres en g", "907.18474 g"},
+        {"fr", "10 nœuds en km/h", "18.52 km/h"},
+        {"fr", "10 noeuds en km/h", "18.52 km/h"},
+        {"fr", "2 h 30 min en min", "150 min"},
+        {"fr", "1 Go en Mo", "1000 Mo"},
+        {"fr", "8 Mb en octets", "1000000 o"},
+        {"fr", "3 années en jours", "1095.75 jour"},
+        {"fr", "14 jours en semaines", "2 semaine"},
+        {"fr", "100 ch en kW", "73.549875 kW"},
+        {"fr", "5 km to mi", "3.10685596119 mi"},
+        {"es", "10 km en millas", "6.21371192237 mi"},
+        {"es", "5 pies a metros", "1.524 m"},
+        {"es", "5 PIES A METROS", "1.524 m"},
+        {"es", "5 pulgadas en centímetros", "12.7 cm"},
+        {"es", "5 pulgadas en centimetros", "12.7 cm"},
+        {"es", "2 libras a gramos", "907.18474 g"},
+        {"es", "2 años en días", "730.5 día"},
+        {"es", "2 anos en dias", "730.5 día"},
+        {"es", "90 grados en radianes", "1.57079632679 rad"},
+        {"es", "1 GB en MB", "1000 MB"},
+        {"es", "100 kW en CV", "135.96216173 CV"},
+        {"es", "3 tazas a ml", "750 ml"},
+        {"es", "10 nudos en km/h", "18.52 km/h"},
+    };
+    for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
+        stage_forget();
+        stage_language(lines[i].language);
+        stage_open(&app_calculator);
+        CHECK(same(entered(lines[i].typed), lines[i].typed));
+        CHECK(same(answer_ru(lines[i].typed), lines[i].want));
+        stage_close();
+    }
+    static const char *const usual[][2] = {
+        {"fr", "kilomètre kilomètres mètre mètres centimètre centimètres millimètre millimètres "
+               "mile miles yard yards pied pieds pouce pouces tonne tonnes kilo kilos kilogramme "
+               "kilogrammes livre livres once onces gramme grammes milligramme milligrammes gallon "
+               "gallons litre litres pinte pintes tasse tasses millilitre millilitres nœud nœuds "
+               "noeud noeuds hectare hectares acre acres are ares octet octets kilooctet "
+               "kilooctets mégaoctet mégaoctets gigaoctet gigaoctets téraoctet téraoctets an ans "
+               "année années semaine semaines jour jours heure heures minute minutes seconde "
+               "secondes milliseconde millisecondes calorie calories kilocalorie kilocalories "
+               "joule joules watt watts kilowatt kilowatts"},
+        {"es", "kilómetro kilómetros metro metros centímetro centímetros milímetro milímetros "
+               "milla millas yarda yardas pie pies pulgada pulgadas tonelada toneladas kilo kilos "
+               "kilogramo kilogramos libra libras onza onzas gramo gramos miligramo miligramos "
+               "galón galones litro litros pinta pintas taza tazas mililitro mililitros nudo nudos "
+               "hectárea hectáreas acre acres área áreas byte bytes año años semana semanas día "
+               "días hora horas minuto minutos segundo segundos milisegundo milisegundos caloría "
+               "calorías kilocaloría kilocalorías julio julios vatio vatios kilovatio kilovatios "
+               "caballo caballos"}};
+    for (size_t l = 0; l < 2; l++) {
+        stage_forget();
+        stage_language(usual[l][0]);
+        stage_open(&app_calculator);
+        for (const char *word = usual[l][1]; word; word = strchr(word, ' ')) {
+            char line[32];
+            word += *word == ' ';
+            snprintf(line, sizeof line, "5 %.*s", (int)strcspn(word, " "), word);
+            CHECK(same(entered(line), line));
+        }
+        stage_close();
+    }
+    static const struct {
+        const char *language, *to;
+        char mark;
+    } both[] = {{"fr", "en", 1}, {"es", "a", 2}};
+    for (int l = 0; l < 2; l++) {
+        const char *language = both[l].language;
+        stage_forget();
+        stage_language(language);
+        stage_open(&app_calculator);
+        for (int u = 0; u < UNIT_COUNT; u++) {
+            for (const char *name = UNITS[u].names; name; name = strchr(name, ' ')) {
+                name += *name == ' ';
+                read_as(u, name, both[l].to);
+                read_as(u, plain(name), both[l].to);
+            }
+            /* One word on the screen, singular and plural, can be typed. "US" is said by none. */
+            char shown[48], *space;
+            for (int count = 1; UNITS[u].word && count < 6; count += 4) {
+                UNITS[u].word(language, shown, sizeof shown, count);
+                if ((space = strstr(shown, " US")))
+                    *space = 0;
+                /* "tasse US" and "taza US" are typed as "cup". */
+                if (!strchr(shown, ' ') && strcmp(UNITS[u].names, "cup cups"))
+                    read_as(u, shown, both[l].to);
+            }
+        }
+        stage_close();
+        /* Each unit becomes one the language knows, with a word that is read back. */
+        for (int u = 0; u < UNIT_COUNT; u++) {
+            char line[64], tape[1024], want[80];
+            stage_forget();
+            stage_open(&app_calculator);
+            snprintf(line, sizeof line, "300 %s", own_name(u, both[l].mark));
+            strcpy(want, answer_ru(line));
+            stage_close();
+            CHECK(saved(tape) > strlen(line));
+            tape[strlen(line) + 4] = 0;
+            strcat(line, " en ");
+            CHECK(same(tape, line));
+            stage_open(&app_calculator);
+            strcat(want, "+");
+            CHECK(same(line_after("+"), want));
+            stage_close();
+        }
+    }
+}
+
 /* Keys people press, a few at a time, in any order. */
 static void random_lines(void)
 {
@@ -138,6 +347,7 @@ static void random_lines(void)
         'C',        0x15B,     0x142,       0xF3,         0x119,      0x43A,
         0x43C,      0x432,     0x41C,       0x445,        OS_KEY_BACKSPACE,
         OS_KEY_TAB, OS_KEY_UP, OS_KEY_DOWN, OS_KEY_ENTER, OS_KEY_ESC,
+        0xE9,       0xF1,      0x153,       'e',          's',
     };
     const size_t count = sizeof keys / sizeof *keys;
     stage_random(7);
@@ -454,5 +664,7 @@ int main(void)
     stage_close();
     units();
     russian();
+    french_spanish();
+    fractions();
     TEST_END();
 }
