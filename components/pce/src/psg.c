@@ -60,7 +60,7 @@ void pce_audio_line(pce_t *p, int16_t *pcm)
                               11025;
             c->phase += 3579545;
             unsigned ticks = c->phase / period;
-            c->phase %= period;
+            c->phase -= ticks * period;
             if (noise) {
                 if (!c->seed)
                     c->seed = 1;
