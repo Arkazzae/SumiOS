@@ -167,6 +167,24 @@ static void names(void)
     static const uint8_t game[] = {0x3e, 0xa8, 0xd3, 0x3e, 0x3e, 8,    0x32,
                                    0xfc, 0xff, 0x3e, 7,    0x32, 0, 0x80, 0x76};
     CHECK_EQ(saved("Check (Bios).sms", game, sizeof game), 7);
+    /* Store the vertical counter after 218: 219 on PAL, back to 213 on NTSC. */
+    static const uint8_t counter[] = {0x3e, 8,    0x32, 0xfc, 0xff, 0xdb, 0x7e, 0xfe,
+                                      218,  0x20, 0xfa, 0xdb, 0x7e, 0xfe, 218,  0x28,
+                                      0xfa, 0x32, 0,    0x80, 0x76};
+    static const struct {
+        const char *name;
+        int next;
+    } regions[] = {
+        {"Check (Europe).sms", 219},
+        {"Check (Europe, Brazil) (En).sms", 219},
+        {"Check (E).sms", 219},
+        {"Check (USA, Europe).sms", 213},
+        {"Check (World).sms", 213},
+        {"Check (En,Fr).sms", 213},
+        {"Check.sms", 213},
+    };
+    for (unsigned i = 0; i < sizeof regions / sizeof *regions; i++)
+        CHECK_EQ(saved(regions[i].name, counter, sizeof counter), regions[i].next);
 }
 static void library(void)
 {

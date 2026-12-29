@@ -8,7 +8,8 @@ interrupts, sprite flags and PSG.
 The first version handles Mode 4 graphics, Sega mapping with 32 KiB SRAM, the common
 Codemasters bank registers and SN76489 tones and noise. The Game Gear display is the central
 160 × 144 pixels with a 12-bit palette. The app accepts 8 KiB multiples up to 4 MiB and strips
-an optional 512-byte header. Use `(Europe)` or `(E)` in a Master System filename for PAL.
+an optional 512-byte header. A Master System filename with `(E)`
+or a region list that starts with Europe, like `(Europe, Brazil)`, selects PAL.
 
 No BIOS is needed or included. An image of one with a built-in game starts from the BIOS slot
 when its filename contains `[BIOS]`, as in `[BIOS] Moon.sms`. Any other file is a cartridge.
