@@ -71,10 +71,10 @@ static s3_apps_open_t opens(const char *id, const uint8_t **which)
     if (k < 0)
         return S3_APPS_GONE;
     s3_apps_open_t why = s3_apps_open(k, work, &app, &package);
-    const s3_apps_question_t *q = s3_apps_question();
+    const s3_apps_question_t *q = (const s3_apps_question_t *)(const void *)work;
     if (why == S3_APPS_READY)
         *which = !memcmp(package, old, SMALL) ? old : !memcmp(package, next, SMALL) ? next : NULL;
-    else if (why == S3_APPS_ASKS && q)
+    else if (why == S3_APPS_ASKS)
         *which = !memcmp(q->sha256, sha(old), 32) ? old : !memcmp(q->sha256, sha(next), 32) ? next : NULL;
     return why;
 }
@@ -185,6 +185,12 @@ static void installs(void)
     CHECK(permit_switch(false));
     CHECK_EQ(s3_transfer_says("app", SMALL, sha(next)), S3_APPS_OFF);
     CHECK_EQ(s3_transfer_says("other", SMALL, sha(other)), S3_APPS_READY);
+    /* Other bytes under an official id, a reserved one too. */
+    CHECK_EQ(s3_transfer_says("other", SMALL, sha(old)), S3_APPS_UNLISTED);
+    CHECK(permit_switch(true));
+    CHECK_EQ(s3_transfer_says("other", SMALL, sha(old)), S3_APPS_ASKS);
+    strcpy(official.id, "mail");
+    CHECK_EQ(s3_transfer_says("mail", SMALL, sha(old)), S3_APPS_UNLISTED);
 
     /* The first build, then another in its place. The list has the new one
      * before flash has a byte of it. */
@@ -378,6 +384,7 @@ static void texts(void)
         {TEXT_CARD_OUT_USB, &gfx_font_inter_12_600},
         {TEXT_CARD_OUT_USB_OFF, &gfx_font_inter_15_600},
         {TEXT_CARD_OUT_RESERVED_SHORT, &gfx_font_inter_15_600},
+        {TEXT_CARD_OUT_UNLISTED_SHORT, &gfx_font_inter_15_600},
         {TEXT_FULL, &gfx_font_inter_15_600},
         {TEXT_CARD_CHANGED, &gfx_font_inter_15_600},
     };

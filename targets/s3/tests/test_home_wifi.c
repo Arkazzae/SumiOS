@@ -89,7 +89,8 @@ static void outside(void)
 
     static const struct { int why; text_t says; } refusals[] = {
         {S3_APPS_OFF, TEXT_CARD_OUT_OFF}, {S3_APPS_RESERVED, TEXT_CARD_OUT_RESERVED},
-        {S3_APPS_FOREIGN, TEXT_CARD_APP_FOREIGN}, {S3_APPS_FULL, TEXT_FULL},
+        {S3_APPS_UNLISTED, TEXT_CARD_OUT_UNLISTED}, {S3_APPS_FOREIGN, TEXT_CARD_APP_FOREIGN},
+        {S3_APPS_FULL, TEXT_FULL},
     };
     memcpy(d.app, "tetris", 7);
     for (unsigned i = 0; i < sizeof refusals / sizeof *refusals; ++i) {

@@ -119,9 +119,9 @@ s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app, co
     return s3_apps_open(k, work, app, p);
 }
 
-bool s3_sideload_asks(int64_t now)
+bool s3_sideload_asks(const s3_apps_question_t *question, int64_t now)
 {
-    (void)now;
+    (void)question, (void)now;
     return false;
 }
 

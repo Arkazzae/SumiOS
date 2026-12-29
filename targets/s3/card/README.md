@@ -148,6 +148,14 @@ system's memory, so this protects from accidents and not from a hostile app.
   off the owner's list. With the switch on, the page asks about it and it stays.
   With the switch off it does not start, and it is taken away only if the list
   names its version with other bytes. A damaged one always goes.
+- **An id that an official app has**, by the stored list or the table of the
+  build, gets words of its own. An old version of that app and a build from
+  somewhere else look the same here, so the device does not say where it came
+  from. The page says that this version is not on the Store's list, and in
+  place of a refusal over the switch or a reserved id comes `S3_APPS_UNLISTED`:
+  "This version is not on the Store's list. Update it there."
+- The question takes no memory of its own. The library leaves it in the work
+  page that it was called with, and the page about it copies it from there.
 - Settings lists the allowed builds, the ones in flash first. Removing one
   takes the app out of flash and then off the list. Its file on the card and
   what it saved stay.

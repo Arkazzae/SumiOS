@@ -28,7 +28,9 @@ static bool stuck;           /* An app does not go out of flash. */
 static bool moved;           /* The list has another app first now. */
 static unsigned copies, hashed, removed, servers, launches, homes, yields;
 static int before;           /* Runs before an open, for a file that changes. */
-static s3_apps_question_t question;
+static uint8_t *worked;      /* Where the last question lies. */
+#define question (*(s3_apps_question_t *)(void *)worked)
+static bool titled;          /* An official app has the id. */
 static desktop_t d;
 static const gfx_scene_t *scene;
 static bool portal, verdict;
@@ -52,7 +54,7 @@ static s3_apps_open_t verdict_of(const build_t *b)
 
 static s3_apps_open_t ask(const build_t *b)
 {
-    question = (s3_apps_question_t){.size = b->package.size};
+    question = (s3_apps_question_t){.size = b->package.size, .titled = titled};
     memcpy(question.sha256, b->sha256, SHA);
     memcpy(question.id, b->package.id, 16);
     memcpy(question.version, b->package.version, 16);
@@ -73,7 +75,7 @@ static s3_apps_open_t run(const build_t *b, const os_app_t **app, const os_packa
 s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app, const os_package_t **package)
 {
     memset(work, 0x5a, S3_APPS_WORK);
-    question.size = 0;
+    worked = work;
     CHECK_EQ(k, moved);
     return flash[0].there ? run(&flash[0], app, package) : S3_APPS_GONE;
 }
@@ -81,7 +83,7 @@ s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app, co
 s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app, const os_package_t **package)
 {
     memset(work, 0x5a, S3_APPS_WORK);
-    question.size = 0;
+    worked = work;
     CHECK_EQ(k, moved);
     if (before && !--before)
         card.sha256[0] ^= 0xff;
@@ -106,8 +108,6 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app, const os
     ++copies;
     return run(f, app, package);
 }
-
-const s3_apps_question_t *s3_apps_question(void) { return question.size ? &question : NULL; }
 
 int s3_apps_find(const char *id)
 {
@@ -240,7 +240,7 @@ static void fresh(void)
     stuck = moved = portal = false;
     copies = hashed = removed = servers = launches = homes = yields = opens = app_keys = 0;
     before = 0;
-    question.size = 0;
+    titled = false;
     given = &small_app;
     opened = NULL;
     arena.turns = 0;
@@ -794,7 +794,7 @@ static void reason(const char *name, text_t why)
 
 static void fits(void)
 {
-    static const text_t full[] = {TEXT_CARD_OUT_FROM, TEXT_CARD_OUT_ACCESS, TEXT_CARD_OUT_TRUST, TEXT_CARD_OUT_BUILD,
+    static const text_t full[] = {TEXT_CARD_OUT_FROM, TEXT_CARD_OUT_VERSION, TEXT_CARD_OUT_UPDATE, TEXT_CARD_OUT_ACCESS, TEXT_CARD_OUT_TRUST, TEXT_CARD_OUT_BUILD,
                                   TEXT_CARD_OUT_ALLOWED, TEXT_CARD_OUT_REMOVE_1, TEXT_CARD_OUT_REMOVE_2, TEXT_CARD_NET_UNSAVED};
     const int most = RIGHT - LEFT;
     for (unsigned i = 0; i < sizeof full / sizeof *full; ++i)
@@ -811,7 +811,7 @@ static void fits(void)
     CHECK(wide(UI_FONT_APP, TEXT_CARD_OUT_SWITCH_ASK) <= 162 && wide(UI_FONT_APP, TEXT_CARD_OUT_SWITCH) <= 162);
     CHECK(wide(UI_FONT_VALUE_STRONG, TEXT_CARD_OUT_NOT_NOW) <= 70 && wide(UI_FONT_VALUE_STRONG, TEXT_CARD_OUT_TURN_ON) <= 70);
     CHECK(lines(TEXT_CARD_OUT_WARNING) <= 3 && lines(TEXT_CARD_NET_UNSAVED) <= 3);
-    CHECK(lines(TEXT_CARD_OUT_OFF) <= 3 && lines(TEXT_CARD_OUT_RESERVED) <= 3);
+    CHECK(lines(TEXT_CARD_OUT_OFF) <= 3 && lines(TEXT_CARD_OUT_RESERVED) <= 3 && lines(TEXT_CARD_OUT_UNLISTED) <= 3);
 }
 
 static void pictures(void)
@@ -831,6 +831,19 @@ static void pictures(void)
         CHECK(press(S3_KEY_ENTER));
         picture("unsaved");
         CHECK(press(GO_HOME));
+        /* The same under the id of an official app. */
+        fresh();
+        titled = true;
+        build(&card, "tetris", "A game with a name that is long", "0.1.0-alpha.99", 0x3c);
+        build(&flash[0], "tetris", "Tetris", "0.1.0-alpha.98", 0x11);
+        CHECK(permit_add(flash[0].sha256, NULL));
+        asks();
+        picture("version");
+        store_fails();
+        CHECK(press(S3_KEY_ENTER));
+        picture("version-unsaved");
+        CHECK(press(GO_HOME));
+        reason("unlisted", TEXT_CARD_OUT_UNLISTED);
         reason("off", TEXT_CARD_OUT_OFF);
         reason("reserved", TEXT_CARD_OUT_RESERVED);
 

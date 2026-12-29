@@ -417,7 +417,7 @@ static int open_from(bool flash, int k, const uint8_t *only, int64_t now)
     const os_package_t *p;
     s3_apps_open_t why = flash ? s3_apps_open_flash(k, page.bytes, &app, &p) : s3_apps_open(k, page.bytes, &app, &p);
     if (why == S3_APPS_ASKS)
-        return s3_sideload_asks(now) ? S3_APP_ALLOWS : S3_APPS_GONE;
+        return s3_sideload_asks((const s3_apps_question_t *)(const void *)page.bytes, now) ? S3_APP_ALLOWS : S3_APPS_GONE;
     if (why != S3_APPS_READY)
         return why;
     if (only) {

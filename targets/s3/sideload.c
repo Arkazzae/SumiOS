@@ -36,7 +36,7 @@ typedef struct {
     uint8_t shows;
     uint8_t seen; /* Pictures of the question so far, up to 2, see waits. */
     bool failed;  /* The last answer was not saved. */
-    bool replaces, flash;
+    bool replaces, flash, titled;
     int64_t since;
     char name[NAME], id[16], version[16], old[16];
     uint8_t sha256[SHA], installed[SHA];
@@ -88,10 +88,10 @@ static const os_package_t *in_flash(const char *id)
 
 /* ---- The question ---- */
 
-bool s3_sideload_asks(int64_t now)
+bool s3_sideload_asks(const s3_apps_question_t *question, int64_t now)
 {
-    const s3_apps_question_t *q = s3_apps_question();
-    page_t *c = q ? page() : NULL;
+    const s3_apps_question_t copy = *question, *q = &copy; /* It lies where the page goes. */
+    page_t *c = page();
     if (!c)
         return false;
     memset(c, 0, sizeof *c);
@@ -102,6 +102,7 @@ bool s3_sideload_asks(int64_t now)
     memcpy(c->sha256, q->sha256, SHA);
     c->replaces = q->replaces;
     c->flash = q->flash;
+    c->titled = q->titled;
     if (q->replaces)
         memcpy(c->installed, q->installed, SHA);
     int k = s3_apps_find(c->id);
@@ -157,7 +158,7 @@ static void allow(desktop_t *d, page_t *c)
         permit_undo(&how);
         /* The library is back at the build before. Any other question is about
          * a file that has changed. */
-        const s3_apps_question_t *q = answer == S3_APP_ALLOWS ? s3_apps_question() : NULL;
+        const page_t *q = answer == S3_APP_ALLOWS ? page() : NULL;
         if (answer == S3_APPS_FULL || (q && replaces && !memcmp(q->sha256, installed, SHA))) {
             answer = s3_card_here() ? S3_APPS_FULL : S3_APPS_NO_CARD;
             s3_files_release();
@@ -332,9 +333,12 @@ void s3_sideload_draw(gfx_surface_t *s)
         line(s, 71, TEXT_CARD_OUT_REMOVE_1, DIM);
         line(s, 85, TEXT_CARD_OUT_REMOVE_2, DIM);
     } else {
-        line(s, 35, TEXT_CARD_OUT_FROM, DIM);
-        line(s, 57, TEXT_CARD_OUT_ACCESS, WHITE);
-        line(s, 71, TEXT_CARD_OUT_TRUST, DIM);
+        /* Under the id of an official app it may be an old version of that. */
+        line(s, 35, c->titled ? TEXT_CARD_OUT_VERSION : TEXT_CARD_OUT_FROM, DIM);
+        if (c->titled)
+            line(s, 49, TEXT_CARD_OUT_UPDATE, DIM);
+        line(s, c->titled ? 68 : 57, TEXT_CARD_OUT_ACCESS, WHITE);
+        line(s, c->titled ? 82 : 71, TEXT_CARD_OUT_TRUST, DIM);
         line(s, 113, TEXT_CARD_OUT_BUILD, DIM);
         if (c->replaces && !c->failed) {
             line(s, 99, TEXT_CARD_OUT_REPLACES, DIM);

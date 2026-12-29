@@ -24,8 +24,8 @@ Znajdź komunikat albo to, co widzisz.
 | **Uruchomiono ponownie po błędzie.** | Zatrzymał się sam system | Otwórz **Ustawienia → O urządzeniu → Ostatni błąd** i przepisz go do zgłoszenia |
 | **Potrzebna karta microSD** | Apka nie była jeszcze otwierana na tym urządzeniu | Włóż kartę i otwórz ją raz |
 | **Karta microSD nie jest w FAT32** | Karta ma inny format | [Sformatuj ją](apps.md#przygotuj-kartę). To ją wyczyści |
-| **Zobacz Ustawienia, O urządzeniu, Aplikacje spoza SumiOS.** | Apka nie jest z projektu albo pochodzi z innej kompilacji, a takie apki są wyłączone | [Włącz je](apps.md#apki-spoza-sumios), jeśli jej ufasz, albo [weź pakiet](apps.md#apka-z-karty) dla swojej wersji |
-| **Tej nazwy może używać tylko oficjalna aplikacja.** | Apka pracuje z twoimi kontami, a ten pakiet nie jest z projektu albo jest bardzo starą wersją | Zainstaluj apkę ze Sklepu. Jeśli komunikat zostanie, usuń plik z folderu `apps` na karcie |
+| **Zobacz Ustawienia, O urządzeniu, Aplikacje spoza SumiOS.** | Apka nie jest z projektu, a takie apki są wyłączone | [Włącz je](apps.md#apki-spoza-sumios), jeśli jej ufasz |
+| **Tej wersji nie ma na liście Sklepu. Zaktualizuj ją tam.** | To stara wersja apki ze Sklepu albo pakiet z innego miejsca pod jej nazwą | Zaktualizuj albo zainstaluj apkę w Sklepie. Jeśli komunikat zostanie, usuń jej plik z folderu `apps` na karcie. O własnych kompilacjach przeczytasz w [apkach spoza SumiOS](apps.md#apki-spoza-sumios) |
 | **Nie z oficjalnego źródła** | Kopia w pamięci flash jest uszkodzona | Otwórz apkę ponownie z włożoną kartą albo zainstaluj ją ze Sklepu |
 | Apka ponownie pyta o zgodę | Jej plik się zmienił, doszło po niej 31 nowszych albo to stara wersja apki ze Sklepu | Zaktualizuj ją w Sklepie albo [zezwól](apps.md#apki-spoza-sumios) jeszcze raz, jeśli ufasz nowemu plikowi |
 | **Wymaga nowszego systemu** | Apka potrzebuje nowszego SumiOS | [Zainstaluj nowszy](updates.md) |

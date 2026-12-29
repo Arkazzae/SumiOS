@@ -117,7 +117,8 @@ Such an app gets full access to the device. It can read your saved Wi-Fi passwor
 
 - Your answer counts for this exact build. A new version asks again, and so does the same version built anew. If you have an older one that may open, `Esc` opens that.
 - An app that uses the internet then asks about its servers.
-- Mail, Passwords and other apps that work with your accounts have their names to themselves. A package that takes one says **Only the official app may use this name.**
+- An old version of an app from the **Store** can ask as well. Look for an update there first.
+- Mail, Passwords and other apps that work with your accounts open only in versions that the Store lists. Any other says **This version is not on the Store's list. Update it there.**
 - The apps you allowed are listed under the switch. To take one off the device, press `Enter` on it and `Enter` again. Its file on the card and what it saved stay.
 - The list holds 31 builds. One more pushes out the oldest, and that app asks again the next time you open it.
 - With the switch off, none of these apps opens. They stay on the device and on the list, so they open without a question when you turn it on again.

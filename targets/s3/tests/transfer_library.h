@@ -78,6 +78,16 @@ static bool named(const char *id, uint32_t size)
     return !strcmp(id, official.id) && (!size || size == official.size);
 }
 
+static bool each(void (*entry)(void *context, const official_entry_t *entry), void *context)
+{
+    official_entry_t e = {.kind = OFFICIAL_APP, .size = official.size};
+    memcpy(e.id, official.id, sizeof official.id);
+    memcpy(e.sha256, official.sha256, 32);
+    if (*e.id)
+        entry(context, &e);
+    return true;
+}
+
 static const os_app_t *map(const image_t *pin, uint32_t address)
 {
     static const os_app_t app = {.api = SUMIOS_API};
@@ -93,7 +103,7 @@ static void *memory(void)
 
 static const s3_apps_board_t board = {
     .flash = {part, PAGES, part_read, part_program, part_erase},
-    .map = map, .listed = listed, .named = named, .says = permit_says, .allowed = permit_has,
+    .map = map, .listed = listed, .named = named, .each = each, .says = permit_says, .allowed = permit_has,
     .memory = memory,
 };
 
