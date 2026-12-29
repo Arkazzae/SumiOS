@@ -15,6 +15,7 @@
 #endif
 #ifdef S3_BOOT_APPS
 #include "badge.h"
+#include "banner.h"
 #include "civil.h"
 #include "crash.h"
 #include "home.h"
@@ -882,6 +883,8 @@ void render(desktop_t *d, int offset)
         d->layout_until = 0;
     else if (d->layout_until < d->next_draw)
         d->next_draw = d->layout_until;
+    if (d->now < d->banner.until && d->banner.until < d->next_draw)
+        d->next_draw = d->banner.until;
 #endif
 }
 
@@ -932,6 +935,7 @@ void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
         out -= columns * GFX_ROWS;
     }
 #ifdef S3_BOOT_APPS
+    s3_banner_strip(d, x, columns, out);
     if (d->layout_until)
         s3_badge(d->cyrillic ? "РУС" : "LAT", x, columns, out);
 #endif
@@ -1277,9 +1281,51 @@ static bool take(desktop_t *d, const os_key_t *event)
     return true;
 }
 
+#ifdef S3_BOOT_APPS
+/* What Fn with a letter does, before any screen or app. False when it is
+ * nothing now, and the key goes on as every other. */
+static bool shortcut(desktop_t *d, char letter)
+{
+    switch (letter) {
+    case 'p':
+        d->shoot = true;
+        return true;
+    }
+    return false;
+}
+
+enum { OTHER, HERE, DONE };
+/* The one place for the shortcuts of the system. A press is one with Fn and
+ * without Ctrl, Alt or Opt. Its repeats and its release go nowhere (HERE),
+ * also when Fn is up before the letter. */
+static int system_key(desktop_t *d, const os_key_t *event)
+{
+    unsigned code = event->code >= 'A' && event->code <= 'Z' ? event->code + 32u : event->code;
+    if (code < 'a' || code > 'z')
+        return OTHER;
+    char *down = memchr(d->shortcuts, (int)code, sizeof d->shortcuts);
+    if (event->kind != OS_PRESS) {
+        if (down && event->kind == OS_RELEASE)
+            *down = 0;
+        return down ? HERE : OTHER;
+    }
+    if (down)
+        *down = 0; /* Its release was lost. */
+    char *place = memchr(d->shortcuts, 0, sizeof d->shortcuts);
+    if (!place || !(event->held & OS_FN) || event->held & (OS_CTRL | OS_ALT | OS_OPT) ||
+        !shortcut(d, (char)code))
+        return OTHER;
+    *place = (char)code;
+    return DONE;
+}
+#endif
+
 bool dispatch_event(desktop_t *d, const os_key_t *event)
 {
 #ifdef S3_BOOT_APPS
+    int system = system_key(d, event);
+    if (system != OTHER)
+        return system == DONE;
     /* Behind the shell the view is System only for what Settings opened over
      * the cable. Once that has closed, the shell is back on its row, or on
      * its first screen after G0. */
@@ -1399,6 +1445,7 @@ static void note(const char *line)
 #include "tests/portal_preview.h"
 #include "tests/settings_preview.h"
 #include "tests/start_preview.h"
+#include "tests/shortcut_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1503,7 +1550,7 @@ int main(int argc, char **argv)
         !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) || !portal_preview(&d) ||
         !settings_preview(&d) || !start_preview(&d, argv[15]) || !s3_adjust(PREF_LANGUAGE, -1) || !start_preview(&d, argv[16]) ||
         !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
-        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d))
+        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) || !shortcut_preview(&d))
         return 1;
 #else
     if (argc > 3) {
