@@ -20,6 +20,7 @@ enum {
     GBA_MAX = 32 * 1024 * 1024,
     GBA_SAVE_MAX = 131072,
     GBA_SLOTS = 160,
+    GBA_LINKS = 16,
     /* Pages from and to the card in one frame. Only a guard: at 1.1 ms a page read it
      * is 5.5 s, and the app may run two frames before the watchdog's 15 s are over. */
     GBA_IO_LIMIT = 5000,
@@ -34,27 +35,51 @@ typedef bool (*gba_swap_t)(void *, unsigned offset, void *data, bool write);
 /* BGR555, width 240. May be NULL on a skipped frame. */
 typedef void (*gba_line_t)(void *, unsigned y, const uint16_t *pixels);
 typedef struct {
-    uint32_t r[16], pc, psr, spsr[6], bank[6][2], fiq[5];
+    uint32_t r[16];
+    /* The flags of psr are apart while instructions run, see cpu.c. */
+    uint32_t neg, zero, carry, over, psr, pc;
     uint32_t pipe[2], pipe_pc;
-    bool halted, waiting;
-    bool data_bus;
+    bool halted, waiting, data_bus;
+    uint32_t spsr[6], bank[6][2], fiq[5];
 } gba_cpu_t;
 typedef struct {
     uint32_t src, dst;
 } gba_dma_t;
+/* A page of memory that was used lately: base + address is where it lies. */
 typedef struct {
+    uint32_t tag;
+    uintptr_t base;
+} gba_link_t;
+/* The registers at the last round of a loop that may only be waiting. */
+typedef struct {
+    const uint8_t *at;
+    unsigned left, tries, cycles;
+    bool armed;
+    uint32_t r[15], neg, zero, carry, over;
+} gba_loop_t;
+typedef struct {
+    /* What every instruction needs comes first, within reach of a short load. */
     gba_cpu_t cpu;
+    uint8_t wait[2][2][16];
+    unsigned cycles, limit, stop, timers;
+    const uint8_t *ip, *end, *code;
+    uint32_t code_pc, code_offset;
+    unsigned code_size, fetch[2], jump;
+    gba_link_t link[2][GBA_LINKS];
+    gba_loop_t loop;
+    bool volatile_read;
+    uint32_t single;
     uint8_t iwram[32768], vram[98304];
     uint16_t palette[512], oam[512], io[512];
     gba_dma_t dma[4];
     uint16_t reload[4];
-    uint8_t wait[2][2][16];
-    unsigned ticks[4], cycles, line, penalty, dma_ready, timers;
+    unsigned ticks[4], timed, line, penalty, dma_ready;
     int32_t ref[4];
     uint32_t latch;
     /* A shared pool of cartridge, external work RAM and SRAM pages. */
-    uint8_t *pool, *last;
-    unsigned slots, clock, stamp[GBA_SLOTS], last_tag;
+    uint8_t *pool;
+    unsigned slots;
+    uint16_t clock, stamp[GBA_SLOTS];
     uint16_t tag[GBA_SLOTS], back[GBA_WRITABLE];
     uint8_t resident[GBA_WRITABLE], rom_hint[256];
     bool changed[GBA_SLOTS], dirty;

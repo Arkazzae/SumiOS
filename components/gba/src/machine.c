@@ -79,6 +79,12 @@ static void keypad(gba_t *g)
 }
 void gba_io(gba_t *g, unsigned a, unsigned v, unsigned mask)
 {
+    if (a >= 0xb0) {
+        /* DMA, timers, interrupts or waits: the plan of the inner loop is void. */
+        g->limit = 0;
+        if (a >= 0x100 && a < 0x110)
+            gba_sync(g);
+    }
     unsigned old = REG(a);
     v = (v & mask) | (old & ~mask);
     if (a == 6 || a == 0x130)
@@ -123,20 +129,22 @@ void gba_io(gba_t *g, unsigned a, unsigned v, unsigned mask)
             g->dma_ready |= 1u << i;
     }
 }
-static void advance(gba_t *g, unsigned delta)
+/* Timers count when somebody looks: at a read or a write of theirs and when the
+ * next overflow with an interrupt is due. */
+static const uint8_t prescale[] = {0, 6, 8, 10};
+void gba_sync(gba_t *g)
 {
-    g->cycles += delta;
-    if (!g->timers)
+    unsigned delta = g->cycles - g->timed, over = 0;
+    g->timed = g->cycles;
+    if (!g->timers || !delta)
         return;
-    unsigned over = 0;
-    static const unsigned shift[] = {0, 6, 8, 10};
     for (unsigned i = 0; i < 4; i++) {
         unsigned a = 256 + i * 4, v = REG(a + 2), n = 0;
         if (v & 128) {
             if (i && (v & 4))
                 n = over;
             else {
-                unsigned s = shift[v & 3];
+                unsigned s = prescale[v & 3];
                 g->ticks[i] += delta;
                 n = g->ticks[i] >> s;
                 g->ticks[i] &= (1u << s) - 1;
@@ -156,9 +164,30 @@ static void advance(gba_t *g, unsigned delta)
         REG(a) = n;
     }
 }
+/* Clocks to the next overflow that raises an interrupt, or less when timers are
+ * chained. The timers are in step with the clock. */
+static unsigned due(const gba_t *g)
+{
+    unsigned least = ~0u;
+    for (unsigned i = 0; i < 4; i++) {
+        if ((REG(258 + i * 4) & 192) != 192)
+            continue;
+        unsigned j = i;
+        while (j && (REG(258 + j * 4) & 132) == 132)
+            j--;
+        unsigned v = REG(258 + j * 4);
+        if (!(v & 128))
+            continue;
+        unsigned left = ((65536u - REG(256 + j * 4)) << prescale[v & 3]) - g->ticks[j];
+        if (left < least)
+            least = left;
+    }
+    return least;
+}
 static void run(gba_t *g, unsigned end)
 {
     gba_cpu_t *c = &g->cpu;
+    g->stop = end;
     while (g->cycles < end && !g->error) {
         g->penalty = 0;
         if (g->dma_ready) {
@@ -166,23 +195,29 @@ static void run(gba_t *g, unsigned end)
             while (!(g->dma_ready & (1 << i)))
                 i++;
             dma(g, i);
-            advance(g, 2 + g->penalty);
+            g->cycles += 2 + g->penalty;
             continue;
+        }
+        unsigned left = end - g->cycles, next = ~0u;
+        if (g->timers) {
+            gba_sync(g);
+            next = due(g);
         }
         unsigned irq = REG(0x200) & REG(0x202);
         if (c->halted && !irq) {
-            unsigned left = end - g->cycles;
-            advance(g, g->timers && left > 32 ? 32 : left);
+            /* The clock goes on in steps of 32 while a timer runs. */
+            next = next < left ? (next + 31) & ~31u : left;
+            g->cycles += next < left ? next : left;
             continue;
         }
         c->halted = false;
         if (irq && REG(0x208) && !(c->psr & DISABLE)) {
             gba_irq(g);
-            advance(g, g->penalty);
+            g->cycles += g->penalty;
             continue;
         }
-        unsigned clocks = gba_step(g);
-        advance(g, clocks ? clocks + g->penalty : end - g->cycles);
+        g->limit = next < left ? g->cycles + next : end;
+        gba_execute(g);
     }
 }
 gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
@@ -225,6 +260,7 @@ gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
         if (g->error)
             break;
         g->cycles -= 1232;
+        g->timed -= 1232;
         g->line = y == 227 ? 0 : y + 1;
         if (g->line == 160) {
             REG(4) |= 1;

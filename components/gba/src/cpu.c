@@ -1,6 +1,21 @@
 /* ARM7TDMI interpreter, based on the SolOS ARM and Thumb decoders.
  * pc is the next fetch, r15 the pipelined PC seen by the instruction. */
 #include "internal.h"
+/* The four flags are kept apart while instructions run: neg has N in its top bit,
+ * zero is 0 when Z is set, carry is 0 or 1 and over has V in its top bit. Packing
+ * them into psr costs more than most instructions do. */
+static inline uint32_t packed(const gba_cpu_t *c)
+{
+    return (c->psr & 0x0fffffff) | (c->neg & NEG) | (c->zero ? 0 : ZERO) | c->carry << 29 |
+           (c->over & NEG) >> 3;
+}
+static inline void unpack(gba_cpu_t *c, uint32_t psr)
+{
+    c->neg = psr;
+    c->zero = ~psr & ZERO;
+    c->carry = (psr >> 29) & 1;
+    c->over = psr << 3;
+}
 static unsigned bank(unsigned psr)
 {
     switch (psr & 31) {
@@ -18,8 +33,9 @@ static unsigned bank(unsigned psr)
         return 0;
     }
 }
-static void status(gba_cpu_t *c, uint32_t psr)
+static void status(gba_t *g, uint32_t psr)
 {
+    gba_cpu_t *c = &g->cpu;
     unsigned a = bank(c->psr), b = bank(psr);
     if (a != b) {
         if (a == 1 || b == 1)
@@ -34,93 +50,105 @@ static void status(gba_cpu_t *c, uint32_t psr)
         }
     }
     c->psr = psr;
+    unpack(c, psr);
+    g->limit = 0; /* An interrupt may be allowed now. */
 }
-static void restore(gba_cpu_t *c)
+static void restore(gba_t *g)
 {
-    unsigned b = bank(c->psr);
+    unsigned b = bank(g->cpu.psr);
     if (b)
-        status(c, c->spsr[b]);
+        status(g, g->cpu.spsr[b]);
 }
-static inline bool cond(unsigned p, unsigned n)
+static bool cond(const gba_cpu_t *c, unsigned n)
 {
-    bool z = p & ZERO, carry = p & CARRY, neg = p & NEG, over = p & OVER, pass;
+    bool pass = true, ge = (int32_t)(c->neg ^ c->over) >= 0;
     switch (n >> 1) {
     case 0:
-        pass = z;
+        pass = !c->zero;
         break;
     case 1:
-        pass = carry;
+        pass = c->carry;
         break;
     case 2:
-        pass = neg;
+        pass = c->neg >> 31;
         break;
     case 3:
-        pass = over;
+        pass = c->over >> 31;
         break;
     case 4:
-        pass = carry && !z;
+        pass = c->carry && c->zero;
         break;
     case 5:
-        pass = neg == over;
+        pass = ge;
         break;
     case 6:
-        pass = !z && neg == over;
-        break;
-    default:
-        pass = true;
+        pass = c->zero && ge;
         break;
     }
     return pass ^ (n & 1);
 }
 static inline void nz(gba_cpu_t *c, uint32_t v)
 {
-    c->psr = (c->psr & ~(NEG | ZERO)) | (v & NEG) | (v ? 0 : ZERO);
+    c->neg = c->zero = v;
 }
-static uint32_t sum(gba_cpu_t *c, uint32_t a, uint32_t b, unsigned carry, bool set)
+static inline uint32_t plus(gba_cpu_t *c, uint32_t a, uint32_t b)
 {
-    uint32_t v = a + b + carry;
+    uint32_t v = a + b;
+    c->carry = v < a;
+    c->over = ~(a ^ b) & (a ^ v);
+    nz(c, v);
+    return v;
+}
+static inline uint32_t minus(gba_cpu_t *c, uint32_t a, uint32_t b)
+{
+    uint32_t v = a - b;
+    c->carry = a >= b;
+    c->over = (a ^ b) & (a ^ v);
+    nz(c, v);
+    return v;
+}
+static uint32_t with_carry(gba_cpu_t *c, uint32_t a, uint32_t b, bool set)
+{
+    unsigned in = c->carry;
+    uint32_t v = a + b + in;
     if (set) {
-        c->psr = (c->psr & 0x0fffffff) | (v & NEG) | (v ? 0 : ZERO) |
-                 ((v < a || (carry && v == a)) ? CARRY : 0) | ((~(a ^ b) & (a ^ v) & NEG) >> 3);
+        c->carry = v < a || (in && v == a);
+        c->over = ~(a ^ b) & (a ^ v);
+        nz(c, v);
     }
     return v;
 }
-static uint32_t shift(gba_cpu_t *c, uint32_t v, unsigned kind, unsigned n, bool immediate, bool set)
+/* Shift by a register or by the number in the instruction, where 0 means 32 or,
+ * for a rotation, one bit through the carry. */
+static uint32_t shift(uint32_t v, unsigned kind, unsigned n, bool immediate, uint32_t *carry)
 {
-    unsigned carry = !!(c->psr & CARRY), out = carry;
-    if (!n && (!immediate || !kind))
-        return v;
-    switch (kind) {
-    case 0:
-        out = n > 32 ? 0 : (v >> (32 - n)) & 1;
-        v = n >= 32 ? 0 : v << n;
-        break;
-    case 1:
-        if (!n)
-            n = 32;
-        out = n > 32 ? 0 : (v >> (n - 1)) & 1;
-        v = n >= 32 ? 0 : v >> n;
-        break;
-    case 2:
-        if (!n || n > 32)
-            n = 32;
-        out = (v >> (n - 1)) & 1;
-        v = (int32_t)v >> (n == 32 ? 31 : n);
-        break;
-    default:
-        if (!n) {
-            out = v & 1;
-            v = (v >> 1) | (carry << 31);
-        } else {
-            v = rotate(v, n);
-            out = v >> 31;
+    if (!n) {
+        if (!immediate || !kind)
+            return v;
+        if (kind == 3) {
+            unsigned in = *carry;
+            *carry = v & 1;
+            return v >> 1 | in << 31;
         }
-        break;
+        n = 32;
     }
-    if (set)
-        c->psr = (c->psr & ~CARRY) | (out << 29);
-    return v;
+    if (kind == 3) {
+        v = rotate(v, n);
+        *carry = v >> 31;
+        return v;
+    }
+    if (n < 32) {
+        *carry = (kind ? v >> (n - 1) : v >> (32 - n)) & 1;
+        return !kind ? v << n : kind == 1 ? v >> n : (uint32_t)((int32_t)v >> n);
+    }
+    if (kind == 2) {
+        *carry = v >> 31;
+        return (uint32_t)((int32_t)v >> 31);
+    }
+    *carry = n > 32 ? 0 : kind ? v >> 31 : v & 1;
+    return 0;
 }
+/* The general way for LDM and STM: any region, banked registers, an empty list. */
 static void multiple(gba_t *g, uint32_t base, unsigned rn, unsigned list, bool load, bool up,
                      bool pre, bool write, bool user)
 {
@@ -134,12 +162,12 @@ static void multiple(gba_t *g, uint32_t base, unsigned rn, unsigned list, bool l
     }
     uint32_t end = up ? base + count : base - count;
     uint32_t a = (up ? base : end) + (pre == up ? 4 : 0);
-    unsigned before = c->psr;
+    unsigned before = packed(c);
     bool exception = load && (list & 0x8000);
     if (load)
         g->penalty++;
     if (user && !exception)
-        status(c, (before & ~31u) | 31);
+        status(g, (before & ~31u) | 31);
     bool first = true;
     for (unsigned i = 0; list; i++, list >>= 1) {
         if (!(list & 1))
@@ -150,7 +178,7 @@ static void multiple(gba_t *g, uint32_t base, unsigned rn, unsigned list, bool l
                 g->penalty += cost(g, a, 4, true) - cost(g, a, 4, false);
             if (i == 15) {
                 if (user)
-                    restore(c);
+                    restore(g);
                 jump(c, v);
             } else
                 c->r[i] = v;
@@ -164,378 +192,116 @@ static void multiple(gba_t *g, uint32_t base, unsigned rn, unsigned list, bool l
         a += 4;
     }
     if (user && !exception)
-        status(c, before);
+        status(g, before);
     if (write)
         c->r[rn] = end;
 }
-static void thumb(gba_t *g, unsigned op)
+
+/* Code runs from a window: a page of the cartridge in the pool, or IWRAM. ip
+ * points at the next instruction there, so a fetch is one load, and pc is worked
+ * out only when somebody asks. A window is set at a jump that leaves the one
+ * before, at its end and after every event. */
+_Static_assert(offsetof(gba_t, iwram) % 4 == 0 && offsetof(gba_t, vram) % 4 == 0 &&
+                   offsetof(gba_t, palette) % 4 == 0 && offsetof(gba_t, oam) % 4 == 0 &&
+                   offsetof(gba_t, io) % 4 == 0 && sizeof(gba_t) % 4 == 0,
+               "aligned memory");
+enum { IWRAM_WINDOW = 32768 - 8 };
+static inline uint32_t address(const gba_t *g, const uint8_t *ip)
+{
+    return (uint32_t)(uintptr_t)ip + g->code_offset;
+}
+static inline uint32_t fetch(const uint8_t *p, bool small)
+{
+    return small ? *(const half_t *)p : *(const word_t *)p;
+}
+/* The processor has fetched two instructions ahead. A program in RAM can overwrite
+ * them and still runs the old ones. Keep those when a store or an event may do it. */
+static void keep(gba_t *g, const uint8_t *ip)
 {
     gba_cpu_t *c = &g->cpu;
-    uint32_t *r = c->r;
-    unsigned d = op & 7, s = (op >> 3) & 7, i = (op >> 6) & 7, rd = (op >> 8) & 7, n = op & 255;
-    uint32_t a = r[d], b = r[s], v = 0;
-    bool load = op & 2048;
-    if (op < 0x1800) {
-        r[d] = shift(c, b, op >> 11, (op >> 6) & 31, true, true);
-        nz(c, r[d]);
-    } else if (op < 0x2000) {
-        a = op & 1024 ? i : r[i];
-        r[d] = sum(c, b, op & 512 ? ~a : a, !!(op & 512), true);
-    } else if (op < 0x4000) {
-        switch ((op >> 11) & 3) {
-        case 0:
-            r[rd] = n;
-            nz(c, n);
-            break;
-        case 1:
-            sum(c, r[rd], ~n, 1, true);
-            break;
-        case 2:
-            r[rd] = sum(c, r[rd], n, 0, true);
-            break;
-        default:
-            r[rd] = sum(c, r[rd], ~n, 1, true);
-            break;
-        }
-    } else if (op < 0x4400) {
-        unsigned k = (op >> 6) & 15;
-        switch (k) {
-        case 0:
-            v = a & b;
-            break;
-        case 1:
-            v = a ^ b;
-            break;
-        case 2:
-        case 3:
-        case 4:
-        case 7:
-            v = shift(c, a, k == 7 ? 3 : k - 2, b & 255, false, true);
-            break;
-        case 5:
-            v = sum(c, a, b, !!(c->psr & CARRY), true);
-            break;
-        case 6:
-            v = sum(c, a, ~b, !!(c->psr & CARRY), true);
-            break;
-        case 8:
-            nz(c, a & b);
-            return;
-        case 9:
-            v = sum(c, 0, ~b, 1, true);
-            break;
-        case 10:
-            sum(c, a, ~b, 1, true);
-            return;
-        case 11:
-            sum(c, a, b, 0, true);
-            return;
-        case 12:
-            v = a | b;
-            break;
-        case 13:
-            v = a * b;
-            g->penalty++;
-            break;
-        case 14:
-            v = a & ~b;
-            break;
-        default:
-            v = ~b;
-            break;
-        }
-        r[d] = v;
-        nz(c, v);
-    } else if (op < 0x4800) {
-        d |= (op >> 4) & 8;
-        b = r[(op >> 3) & 15];
-        switch (rd & 3) {
-        case 0:
-            b += r[d];
-            break;
-        case 1:
-            sum(c, r[d], ~b, 1, true);
-            return;
-        case 3:
-            exchange(c, b);
-            return;
-        }
-        if (d == 15)
-            jump(c, b);
-        else
-            r[d] = b;
-    } else if (op < 0x5000) {
-        g->penalty++;
-        r[rd] = gba_read(g, aligned(r[15]) + n * 4, 4);
-    } else if (op < 0x6000) {
-        unsigned k = (op >> 9) & 7;
-        if (k >= 3)
-            g->penalty++;
-        a = b + r[i];
-        switch (k) {
-        case 0:
-        case 1:
-        case 2:
-            gba_write(g, a, r[d], 4 >> k);
-            break;
-        case 3:
-            r[d] = sign_ext(gba_read(g, a, 1), 8);
-            break;
-        case 4:
-            r[d] = read_word(g, a);
-            break;
-        case 5:
-        case 7:
-            r[d] = read_half(g, a, k == 7);
-            break;
-        default:
-            r[d] = gba_read(g, a, 1);
-            break;
-        }
-    } else if (op < 0xa000) {
-        unsigned width = op >= 0x9000 ? 4 : op >= 0x8000 ? 2 : op & 4096 ? 1 : 4;
-        if (op >= 0x9000) {
-            a = r[13] + n * 4;
-            d = rd;
-        } else
-            a = b + ((op >> 6) & 31) * width;
-        if (load) {
-            g->penalty++;
-            r[d] = width == 4   ? read_word(g, a)
-                   : width == 2 ? read_half(g, a, false)
-                                : gba_read(g, a, 1);
-        } else
-            gba_write(g, a, r[d], width);
-    } else if (op < 0xb000)
-        r[rd] = (load ? r[13] : aligned(r[15])) + n * 4;
-    else if ((op >> 8) == 0xb0)
-        r[13] += n & 128 ? 0u - (n & 127) * 4 : n * 4;
-    else if ((op & 0xf600) == 0xb400) {
-        if (op & 256)
-            n |= 1 << (load ? 15 : 14);
-        multiple(g, r[13], 13, n, load, load, !load, true, false);
-    } else if ((op >> 12) == 12) {
-        multiple(g, r[rd], rd, n, load, true, false, !load || !(n & (1 << rd)), false);
-    } else if ((op >> 8) == 0xdf)
-        gba_swi(g, n);
-    else if ((op >> 12) == 13) {
-        if (cond(c->psr, (op >> 8) & 15))
-            jump(c, r[15] + sign_ext(n, 8) * 2);
-    } else if (op < 0xe800 && op >= 0xe000)
-        jump(c, r[15] + sign_ext(op & 2047, 11) * 2);
-    else if (op >= 0xf800) {
-        a = r[14] + (op & 2047) * 2;
-        r[14] = c->pc | 1;
-        jump(c, a);
-    } else if (op >= 0xf000)
-        r[14] = r[15] + (sign_ext(op & 2047, 11) << 12);
-    else
-        g->error = GBA_UNSUPPORTED;
-}
-static uint32_t operand(gba_cpu_t *c, uint32_t op, bool flags)
-{
-    if (op & (1 << 25)) {
-        unsigned n = (op >> 7) & 30;
-        uint32_t v = rotate(op & 255, n);
-        if (n && flags)
-            c->psr = (c->psr & ~CARRY) | ((v & NEG) >> 2);
-        return v;
-    }
-    unsigned m = op & 15;
-    bool reg = op & 16;
-    uint32_t v = c->r[m] + (reg && m == 15 ? 4 : 0);
-    return shift(c, v, (op >> 5) & 3, reg ? c->r[(op >> 8) & 15] & 255 : (op >> 7) & 31, !reg,
-                 flags);
-}
-static void data(gba_cpu_t *c, uint32_t op)
-{
-    unsigned k = (op >> 21) & 15, d = (op >> 12) & 15, n = (op >> 16) & 15;
-    bool flags = op & (1 << 20);
-    unsigned carry = !!(c->psr & CARRY);
-    uint32_t a = c->r[n] + (n == 15 && (op & 0x2000010) == 16 ? 4 : 0), b = operand(c, op, flags),
-             v;
-    switch (k) {
-    case 0:
-    case 8:
-        v = a & b;
-        break;
-    case 1:
-    case 9:
-        v = a ^ b;
-        break;
-    case 2:
-    case 10:
-        v = sum(c, a, ~b, 1, flags);
-        break;
-    case 3:
-        v = sum(c, b, ~a, 1, flags);
-        break;
-    case 4:
-    case 11:
-        v = sum(c, a, b, 0, flags);
-        break;
-    case 5:
-        v = sum(c, a, b, carry, flags);
-        break;
-    case 6:
-        v = sum(c, a, ~b, carry, flags);
-        break;
-    case 7:
-        v = sum(c, b, ~a, carry, flags);
-        break;
-    case 12:
-        v = a | b;
-        break;
-    case 13:
-        v = b;
-        break;
-    case 14:
-        v = a & ~b;
-        break;
-    default:
-        v = ~b;
-        break;
-    }
-    if (flags)
-        nz(c, v);
-    if (k >= 8 && k <= 11) {
-        if (d == 15 && flags)
-            restore(c);
+    bool small = c->psr & THUMB;
+    if (g->code != g->iwram)
         return;
-    }
-    if (d == 15) {
-        if (flags)
-            restore(c);
-        jump(c, v);
-    } else
-        c->r[d] = v;
+    c->pipe[0] = fetch(ip, small);
+    c->pipe[1] = fetch(ip + (small ? 2 : 4), small);
+    c->pipe_pc = address(g, ip);
 }
-static void arm(gba_t *g, uint32_t op)
+static bool window(gba_t *g, const uint8_t *base, uint32_t start, unsigned size)
+{
+    g->code = base;
+    g->code_pc = start;
+    g->code_size = size;
+    g->end = base + size;
+    g->ip = base + (g->cpu.pc - start);
+    g->code_offset = start - (uint32_t)(uintptr_t)base;
+    return true;
+}
+static bool enter(gba_t *g)
 {
     gba_cpu_t *c = &g->cpu;
-    uint32_t *r = c->r;
-    if (!cond(c->psr, op >> 28))
-        return;
-    unsigned group = (op >> 25) & 7, n = (op >> 16) & 15, d = (op >> 12) & 15, s = (op >> 8) & 15,
-             m = op & 15;
-    bool load = op & (1 << 20), wb = op & (1 << 21), flag = op & (1 << 22), up = op & (1 << 23),
-         pre = op & (1 << 24);
-    if (group == 5) {
-        if (pre)
-            r[14] = c->pc;
-        jump(c, r[15] + (sign_ext(op & 0xffffff, 24) << 2));
-        return;
+    uint32_t a = c->pc;
+    bool small = c->psr & THUMB;
+    unsigned region = a >> 24, size = small ? 2 : 4;
+    const uint8_t *first = g->wait[0][!small], *next = g->wait[1][!small];
+    g->fetch[0] = next[region & 15];
+    g->fetch[1] = first[region & 15];
+    g->jump = g->fetch[0] + g->fetch[1];
+    g->loop.at = NULL;
+    if (a & (size - 1)) {
+        gba_fail(g, GBA_UNSUPPORTED);
+        return false;
     }
-    if (group == 4) {
-        unsigned list = op & 65535;
-        multiple(g, r[n], n, list, load, up, pre, wb && (!load || !(list & (1 << n))), flag);
-        return;
+    if (region - 8 < 6 && (a & 0x1ffffff) < g->size) {
+        const uint8_t *page = gba_link(g, a, false);
+        if (!page && !(page = cartridge(g, a)))
+            return false;
+        /* The prefetch buffer of the cartridge hides the waits of straight-line
+         * code. An approximation: a real one runs dry after data accesses. */
+        if (REG(0x204) & 0x4000)
+            g->fetch[0] = g->fetch[1] = small ? 1 : 2;
+        unsigned left = g->size - (a & 0x1fffc00);
+        if (left < GBA_PAGE)
+            left = (left + size - 1) & ~(size - 1);
+        return window(g, page, a & ~1023u, left < GBA_PAGE ? left : GBA_PAGE);
     }
-    if (group >= 6) {
-        if ((op >> 24 & 15) == 15)
-            gba_swi(g, (op >> 16) & 255);
-        else
-            g->error = GBA_UNSUPPORTED;
-        return;
+    if (region != 2 && region != 3 && region != 6) {
+        if (a != 0x138 || (c->psr & 31) != 18)
+            gba_fail(g, GBA_UNSUPPORTED);
+        return false;
     }
-    if ((op & 0x0ffffff0) == 0x012fff10) {
-        exchange(c, r[m]);
-        return;
-    }
-    bool half = !group && (op & 0x90) == 0x90;
-    if (half && !(op & 96)) {
-        if (pre) {
-            unsigned width = flag ? 1 : 4;
-            uint32_t a = r[n], v = flag ? gba_read(g, a, 1) : read_word(g, a);
-            gba_write(g, a, r[m], width);
-            r[d] = v;
-        } else if (up) {
-            uint64_t v =
-                flag ? (uint64_t)((int64_t)(int32_t)r[m] * (int32_t)r[s]) : (uint64_t)r[m] * r[s];
-            if (wb)
-                v += ((uint64_t)r[n] << 32) | r[d];
-            r[n] = v >> 32;
-            r[d] = v;
-            if (load)
-                c->psr = (c->psr & ~(ZERO | NEG)) | (r[n] & NEG) | (v ? 0 : ZERO);
-        } else {
-            r[n] = r[m] * r[s] + (wb ? r[d] : 0);
-            if (load)
-                nz(c, r[n]);
+    if (region == 3 && (a & 32767) < IWRAM_WINDOW) {
+        const uint8_t *p = g->iwram + (a & 32767);
+        if (c->pipe_pc != a ||
+            (c->pipe[0] == fetch(p, small) && c->pipe[1] == fetch(p + size, small))) {
+            c->pipe_pc = 0;
+            return window(g, g->iwram, a & ~32767u, IWRAM_WINDOW);
         }
-        g->penalty += 2;
-        return;
     }
-    if (group <= 1 && !half) {
-        if ((op & 0x01900000) == 0x01000000) {
-            unsigned id = bank(c->psr);
-            if (wb) {
-                uint32_t bits = operand(c, op, false);
-                uint32_t mask = (n & 8 ? 0xf0000000u : 0) | (n & 1 ? 255u : 0);
-                if (flag && id)
-                    c->spsr[id] = (c->spsr[id] & ~mask) | (bits & mask);
-                else {
-                    if ((c->psr & 31) == 16)
-                        mask &= ~255u;
-                    status(c, (c->psr & ~mask) | (bits & mask));
-                }
-            } else
-                r[d] = flag && id ? c->spsr[id] : c->psr;
-        } else
-            data(c, op);
-        return;
+    /* One instruction at a time through the pipeline: external RAM, video RAM,
+     * the end of IWRAM and code that has just been overwritten. */
+    if (c->pipe_pc != a) {
+        c->pipe[0] = gba_data(g, a, size);
+        c->pipe[1] = gba_data(g, a + size, size);
     }
-    unsigned offset = half         ? (flag ? ((op >> 4) & 240) | m : r[m])
-                      : group == 2 ? op & 4095
-                                   : shift(c, r[m], (op >> 5) & 3, (op >> 7) & 31, true, false);
-    unsigned post = r[n] + (up ? offset : 0u - offset), addr = pre ? post : r[n];
-    unsigned size = half ? 2 : flag ? 1 : 4;
-    if (load) {
-        g->penalty++;
-        uint32_t v;
-        if (half)
-            v = (op & 96) == 64 ? sign_ext(gba_read(g, addr, 1), 8) : read_half(g, addr, op & 64);
-        else
-            v = size == 4 ? read_word(g, addr) : gba_read(g, addr, 1);
-        if (d == 15)
-            jump(c, v);
-        else
-            r[d] = v;
-    } else
-        gba_write(g, addr, r[d] + (d == 15 ? 4 : 0), size);
-    if ((!pre || wb) && (!load || n != d))
-        r[n] = post;
+    g->single = c->pipe[0];
+    c->pipe[0] = c->pipe[1];
+    c->pipe[1] = gba_data(g, a + 2 * size, size);
+    c->pipe_pc = a + size;
+    window(g, (const uint8_t *)&g->single, a, size);
+    g->code_size = 0; /* A jump to the same instruction fetches it again. */
+    return true;
 }
-/* BIOS IRQ prologue and epilogue, without a BIOS dump. */
-void gba_irq(gba_t *g)
+/* A whole run of words for LDM, STM, PUSH and POP, or NULL for the general way. */
+static uint8_t *run_of(gba_t *g, uint32_t a, unsigned bytes, bool write)
 {
-    gba_cpu_t *c = &g->cpu;
-    g->latch = 0xe25ef004;
-    c->spsr[2] = c->psr;
-    status(c, (c->psr & ~63u) | 18 | DISABLE);
-    c->r[14] = c->pc + 4;
-    multiple(g, c->r[13], 13, 0x500f, false, false, true, true, false);
-    c->r[0] = 0x04000000;
-    c->r[14] = 0x138;
-    jump(c, rd32(g->iwram + 0x7ffc));
-    g->penalty += 12;
-}
-/* ARM/Thumb program counters and the two executable buffers are aligned.
- * GCC for LX7 otherwise emits four byte loads and shifts per ARM fetch.
- * Bus reads keep the portable, unaligned path. */
-_Static_assert(offsetof(gba_t, iwram) % 4 == 0, "aligned IWRAM");
-static inline unsigned fetch(const uint8_t *p, bool small)
-{
-#ifdef __XTENSA__
-    unsigned op;
-    if (small)
-        __asm__("l16ui %0, %1, 0" : "=a"(op) : "a"(p), "m"(*(const uint8_t (*)[2])p));
-    else
-        __asm__("l32i %0, %1, 0" : "=a"(op) : "a"(p), "m"(*(const uint8_t (*)[4])p));
-    return op;
-#else
-    return small ? rd16(p) : rd32(p);
-#endif
+    if (a & 3)
+        return NULL;
+    if (a >> 24 == 3)
+        return (a & 32767) + bytes <= 32768 ? g->iwram + (a & 32767) : NULL;
+    if ((a & 1023) + bytes > GBA_PAGE)
+        return NULL;
+    uint8_t *page = gba_link(g, a, write);
+    return page ? page + (a & 1023) : NULL;
 }
 
 /* The familiar LDRH / CMP immediate / Bcc back to LDRH loop. The
@@ -550,78 +316,977 @@ static bool polling(const gba_cpu_t *c, const uint8_t *branch)
     unsigned addr = c->r[s] + 2 * ((load >> 6) & 31);
     return addr == 0x4000006 || addr == 0x4000004;
 }
-/* Executable RAM can overwrite the next two instructions. Preserve
- * the pipeline across a store, invalidating it on control transfers.
- * ROM is immutable and needs no lookahead (or extra SD reads). */
-static unsigned ram_fetch(gba_t *g, unsigned addr, bool small)
+/* Loops that wait for an interrupt read a flag and jump back. When such a loop has
+ * no store and no call, and comes round with the same registers, it goes on like
+ * that until the next event: nothing else changes what it reads. Then whole rounds
+ * are taken at once, to the clock. ip is behind the branch, to the target. */
+static bool waits(const uint8_t *to, const uint8_t *ip)
 {
-    if ((addr >> 24) == 3)
-        return fetch(g->iwram + (addr & 32767), small);
-    if ((addr >> 24) == 6)
-        return fetch(g->vram + vaddr(addr), small);
-    unsigned v = gba_read(g, addr, small ? 2 : 4);
-    g->penalty = 0;
-    g->cpu.data_bus = false;
+    for (; to < ip; to += 2) {
+        unsigned op = fetch(to, true), top = op >> 11;
+        bool load = top >= 12 && top <= 19 ? top & 1 : (op >> 12) == 5 && ((op >> 9) & 7) >= 3;
+        bool high = top == 8 && (op >> 8 & 3) != 3 && ((op >> 8 & 3) == 1 || (op & 0x87) != 0x87);
+        if (!(top < 8 || high || top == 9 || load || top == 20 || top == 21 || top == 26 ||
+              (top == 27 && op < 0xde00) || top == 28))
+            return false;
+    }
+    return true;
+}
+static unsigned round_trip(gba_t *g, const uint8_t *to, const uint8_t *ip, unsigned cycles)
+{
+    gba_loop_t *l = &g->loop;
+    uint32_t *r = g->cpu.r;
+    if (l->at != ip) {
+        l->at = ip;
+        l->left = 4;
+        l->armed = false;
+        return cycles;
+    }
+    l->left = UINT32_MAX; /* Not again before the next event. */
+    if (!l->armed) {
+        if (!waits(to, ip))
+            return cycles;
+    } else {
+        unsigned same = r[0] == l->r[0];
+        for (unsigned i = 1; i < 15; i++)
+            same &= r[i] == l->r[i];
+        if (same && !g->volatile_read && g->cpu.neg == l->neg && g->cpu.zero == l->zero &&
+            g->cpu.carry == l->carry && g->cpu.over == l->over && cycles < g->limit) {
+            unsigned period = cycles - l->cycles;
+            return cycles + (g->limit - 1 - cycles) / period * period;
+        }
+        if (++l->tries > 4)
+            return cycles;
+    }
+    memcpy(l->r, r, sizeof l->r);
+    l->neg = g->cpu.neg;
+    l->zero = g->cpu.zero;
+    l->carry = g->cpu.carry;
+    l->over = g->cpu.over;
+    l->cycles = cycles;
+    l->armed = true;
+    l->left = 1;
+    g->volatile_read = false;
+    return cycles;
+}
+
+/* A load or store of the inner loops. IWRAM first, then a page that has been used
+ * before, then everything else. Clocks are added after the access: a timer counts
+ * to the start of the instruction. */
+static inline bool overwrites(const uint8_t *p, const uint8_t *ip)
+{
+    return (uintptr_t)p - (uintptr_t)ip + 3 < 11;
+}
+static inline uint32_t load(gba_t *g, uint32_t a, unsigned w, unsigned *cycles)
+{
+    unsigned region = a >> 24, off = a & (32768 - w);
+    if (region == 3) {
+        const uint8_t *p = g->iwram + off;
+        *cycles += 2;
+        return w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
+    }
+    const gba_link_t *l = &g->link[0][(a >> 10) & (GBA_LINKS - 1)];
+    uint32_t v;
+    if (l->tag == a >> 10) {
+        const uint8_t *p = (const uint8_t *)(l->base + (a & (0u - w)));
+        v = w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
+    } else {
+        g->cycles = *cycles;
+        v = gba_look(g, a, w);
+    }
+    *cycles += 1 + g->wait[0][w == 4][region & 15];
     return v;
 }
-unsigned gba_step(gba_t *g)
+/* False when the program has overwritten what it has already fetched. */
+static inline bool save(gba_t *g, uint32_t a, uint32_t v, unsigned w, unsigned *cycles,
+                        const uint8_t *ip)
+{
+    unsigned region = a >> 24, off = a & (32768 - w);
+    if (region == 3) {
+        uint8_t *p = g->iwram + off;
+        bool code = overwrites(p, ip);
+        if (code)
+            keep(g, ip);
+        if (w == 4)
+            *(word_t *)p = v;
+        else if (w == 2)
+            *(half_t *)p = v;
+        else
+            *p = v;
+        *cycles += 1;
+        return !code;
+    }
+    unsigned clocks = g->wait[0][w == 4][region & 15];
+    const gba_link_t *l = &g->link[1][(a >> 10) & (GBA_LINKS - 1)];
+    if (l->tag == a >> 10 && (w > 1 || region == 2)) {
+        uint8_t *p = (uint8_t *)(l->base + (a & (0u - w)));
+        if (w == 4)
+            *(word_t *)p = v;
+        else if (w == 2)
+            *(half_t *)p = v;
+        else
+            *p = v;
+    } else {
+        g->cycles = *cycles;
+        gba_store(g, a, v, w);
+    }
+    *cycles += clocks;
+    return true;
+}
+static unsigned count_of(unsigned list)
+{
+    unsigned n = 0;
+    for (; list; list &= list - 1)
+        n++;
+    return n;
+}
+/* The plain cases of LDM and STM. False leaves the general way to do it all. */
+static bool run(gba_t *g, uint32_t a, unsigned list, unsigned count, bool load,
+                const uint8_t *ip, unsigned *cycles)
+{
+    uint8_t *p = run_of(g, a, count * 4, !load);
+    if (!p || (!load && p < ip + 8 && p + count * 4 > ip))
+        return false;
+    word_t *w = (word_t *)p;
+    uint32_t *r = g->cpu.r;
+    unsigned first = g->wait[0][1][(a >> 24) & 15];
+    if (load) {
+        *cycles += 1 + first + (count - 1) * g->wait[1][1][(a >> 24) & 15];
+        for (; list; list >>= 1, r++)
+            if (list & 1)
+                *r = *w++;
+    } else {
+        *cycles += count * first;
+        for (; list; list >>= 1, r++)
+            if (list & 1)
+                *w++ = *r;
+    }
+    return true;
+}
+/* What both inner loops do before and after a call that may change anything. */
+static void before_call(gba_t *g, const uint8_t *ip, unsigned cycles)
 {
     gba_cpu_t *c = &g->cpu;
-    uint32_t a = c->pc;
-    if (a == 0x138 && (c->psr & 31) == 18) {
-        multiple(g, c->r[13], 13, 0x500f, true, true, false, true, false);
-        g->latch = 0xe55ec002;
-        unsigned back = c->r[14] - 4;
-        restore(c);
-        jump(c, back);
-        return 15;
-    }
-    bool small = c->psr & THUMB;
-    unsigned size = small ? 2 : 4;
-    c->r[15] = a + 2 * size;
-    c->pc = a + size;
-    unsigned clocks = cost(g, a, size, !c->data_bus);
+    c->pc = address(g, ip);
+    c->r[15] = c->pc + (c->psr & THUMB ? 2 : 4);
+    keep(g, ip);
     c->data_bus = false;
-    uint32_t op;
-    const uint8_t *p = NULL;
-    if ((a >> 24) >= 8 && (a >> 24) <= 13 && (a & 0x1ffffff) < g->size) {
-        const uint8_t *base = cartridge(g, a);
-        if (!base)
-            return 1;
-        /* The prefetch buffer of the cartridge hides the waits of straight-line
-         * code. An approximation: a real one runs dry after data accesses. */
-        if (REG(0x204) & 0x4000)
-            clocks = small ? 1 : 2;
-        p = base + (a & 1023);
-        op = fetch(p, small);
-    } else if ((a >> 24) == 3 || (a >> 24) == 2 || (a >> 24) == 6) {
-        if (c->pipe_pc != a) {
-            c->pipe[0] = ram_fetch(g, a, small);
-            c->pipe[1] = ram_fetch(g, a + size, small);
+    g->penalty = 0;
+    g->cycles = cycles;
+}
+static unsigned jump_cost(const gba_t *g)
+{
+    unsigned word = !(g->cpu.psr & THUMB), region = (g->cpu.pc >> 24) & 15;
+    return g->wait[0][word][region] + g->wait[1][word][region];
+}
+static unsigned after_call(gba_t *g, const uint8_t *ip, unsigned cycles)
+{
+    cycles += g->penalty;
+    if (g->cpu.pc != address(g, ip)) {
+        cycles += jump_cost(g);
+        g->cpu.data_bus = false;
+    }
+    return cycles;
+}
+
+static __attribute__((noinline)) void thumb(gba_t *g)
+{
+    gba_cpu_t *c = &g->cpu;
+    uint32_t *r = c->r, a, v, t;
+    const uint8_t *ip, *end, *to;
+    unsigned cycles = g->cycles, next, op, d;
+    bool bus;
+again:
+    if (!enter(g))
+        return;
+    ip = g->ip;
+    end = g->end;
+    next = g->fetch[c->data_bus];
+dispatch:
+    op = *(const half_t *)ip;
+    ip += 2;
+    d = op & 7;
+    switch (op >> 8) {
+    case 0x00 ... 0x07: {
+        unsigned n = op >> 6;
+        v = r[(op >> 3) & 7];
+        if (n) {
+            c->carry = (v >> (32 - n)) & 1;
+            v <<= n;
         }
-        op = c->pipe[0];
-        c->pipe[0] = c->pipe[1];
-        c->pipe[1] = ram_fetch(g, a + 2 * size, small);
-        c->pipe_pc = a + size;
+        goto result;
+    }
+    case 0x08 ... 0x0f: {
+        unsigned n = ((op >> 6) - 1) & 31;
+        v = r[(op >> 3) & 7] >> n;
+        c->carry = v & 1;
+        v >>= 1;
+        goto result;
+    }
+    case 0x10 ... 0x17: {
+        unsigned n = ((op >> 6) - 1) & 31;
+        v = (uint32_t)((int32_t)r[(op >> 3) & 7] >> n);
+        c->carry = v & 1;
+        v = (uint32_t)((int32_t)v >> 1);
+        goto result;
+    }
+    case 0x18 ... 0x19:
+        r[d] = plus(c, r[(op >> 3) & 7], r[(op >> 6) & 7]);
+        goto plain;
+    case 0x1a ... 0x1b:
+        r[d] = minus(c, r[(op >> 3) & 7], r[(op >> 6) & 7]);
+        goto plain;
+    case 0x1c ... 0x1d:
+        r[d] = plus(c, r[(op >> 3) & 7], (op >> 6) & 7);
+        goto plain;
+    case 0x1e ... 0x1f:
+        r[d] = minus(c, r[(op >> 3) & 7], (op >> 6) & 7);
+        goto plain;
+    case 0x20 ... 0x27:
+        d = (op >> 8) & 7;
+        v = op & 255;
+        goto result;
+    case 0x28 ... 0x2f:
+        minus(c, r[(op >> 8) & 7], op & 255);
+        goto plain;
+    case 0x30 ... 0x37:
+        d = (op >> 8) & 7;
+        r[d] = plus(c, r[d], op & 255);
+        goto plain;
+    case 0x38 ... 0x3f:
+        d = (op >> 8) & 7;
+        r[d] = minus(c, r[d], op & 255);
+        goto plain;
+    case 0x40 ... 0x43: {
+        uint32_t b = r[(op >> 3) & 7];
+        unsigned k = (op >> 6) & 15;
+        v = r[d];
+        switch (k) {
+        case 0:
+            v &= b;
+            break;
+        case 1:
+            v ^= b;
+            break;
+        case 2:
+        case 3:
+        case 4:
+        case 7:
+            v = shift(v, k == 7 ? 3 : k - 2, b & 255, false, &c->carry);
+            break;
+        case 5:
+            r[d] = with_carry(c, v, b, true);
+            goto plain;
+        case 6:
+            r[d] = with_carry(c, v, ~b, true);
+            goto plain;
+        case 8:
+            nz(c, v & b);
+            goto plain;
+        case 9:
+            r[d] = minus(c, 0, b);
+            goto plain;
+        case 10:
+            minus(c, v, b);
+            goto plain;
+        case 11:
+            plus(c, v, b);
+            goto plain;
+        case 12:
+            v |= b;
+            break;
+        case 13:
+            v *= b;
+            cycles++;
+            break;
+        case 14:
+            v &= ~b;
+            break;
+        case 15:
+            v = ~b;
+            break;
+        }
+        goto result;
+    }
+    case 0x44 ... 0x47: {
+        r[15] = address(g, ip) + 2;
+        d |= (op >> 4) & 8;
+        t = r[(op >> 3) & 15];
+        unsigned k = (op >> 8) & 3;
+        if (k == 1) {
+            minus(c, r[d], t);
+            goto plain;
+        }
+        bus = false;
+        if (k == 3) {
+            if (t & 1)
+                goto jump;
+            c->psr &= ~THUMB;
+            goto far;
+        }
+        if (!k)
+            t += r[d];
+        if (d == 15)
+            goto jump;
+        r[d] = t;
+        goto plain;
+    }
+    case 0x48 ... 0x4f:
+        d = (op >> 8) & 7;
+        a = ((address(g, ip) + 2) & ~3u) + (op & 255) * 4;
+        t = a - g->code_pc;
+        if (t < g->code_size) {
+            r[d] = *(const word_t *)(g->code + t);
+            cycles += 1 + g->wait[0][1][(a >> 24) & 15];
+            goto data;
+        }
+        goto load_word;
+    case 0x50 ... 0x51:
+        a = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+        goto store_word;
+    case 0x52 ... 0x53:
+        a = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+        goto store_half;
+    case 0x54 ... 0x55:
+        a = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+        goto store_byte;
+    case 0x56 ... 0x57:
+        a = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+        r[d] = (uint32_t)(int8_t)load(g, a, 1, &cycles);
+        goto data;
+    case 0x58 ... 0x59:
+        a = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+        goto load_word;
+    case 0x5a ... 0x5b:
+        a = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+        goto load_half;
+    case 0x5c ... 0x5d:
+        a = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+        goto load_byte;
+    case 0x5e ... 0x5f:
+        a = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+        r[d] = a & 1 ? (uint32_t)(int8_t)load(g, a, 1, &cycles)
+                     : (uint32_t)(int16_t)load(g, a, 2, &cycles);
+        goto data;
+    case 0x60 ... 0x67:
+        a = r[(op >> 3) & 7] + ((op >> 4) & 124);
+        goto store_word;
+    case 0x68 ... 0x6f:
+        a = r[(op >> 3) & 7] + ((op >> 4) & 124);
+        goto load_word;
+    case 0x70 ... 0x77:
+        a = r[(op >> 3) & 7] + ((op >> 6) & 31);
+        goto store_byte;
+    case 0x78 ... 0x7f:
+        a = r[(op >> 3) & 7] + ((op >> 6) & 31);
+        goto load_byte;
+    case 0x80 ... 0x87:
+        a = r[(op >> 3) & 7] + ((op >> 5) & 62);
+        goto store_half;
+    case 0x88 ... 0x8f:
+        a = r[(op >> 3) & 7] + ((op >> 5) & 62);
+        goto load_half;
+    case 0x90 ... 0x97:
+        d = (op >> 8) & 7;
+        a = r[13] + (op & 255) * 4;
+        goto store_word;
+    case 0x98 ... 0x9f:
+        d = (op >> 8) & 7;
+        a = r[13] + (op & 255) * 4;
+        goto load_word;
+    case 0xa0 ... 0xa7:
+        r[(op >> 8) & 7] = ((address(g, ip) + 2) & ~3u) + (op & 255) * 4;
+        goto plain;
+    case 0xa8 ... 0xaf:
+        r[(op >> 8) & 7] = r[13] + (op & 255) * 4;
+        goto plain;
+    case 0xb0:
+        r[13] += op & 128 ? 0u - (op & 127) * 4 : (op & 127) * 4;
+        goto plain;
+    case 0xb4 ... 0xb5: {
+        unsigned list = (op & 255) | (op & 256) << 6, count = count_of(list);
+        a = r[13] - count * 4;
+        if (list && run(g, a, list, count, false, ip, &cycles)) {
+            r[13] = a;
+            goto data;
+        }
+        before_call(g, ip, cycles);
+        multiple(g, r[13], 13, list, false, false, true, true, false);
+        goto called;
+    }
+    case 0xbc ... 0xbd: {
+        unsigned list = (op & 255) | (op & 256) << 7, count = count_of(list);
+        a = r[13];
+        if (list && run(g, a, list, count, true, ip, &cycles)) {
+            r[13] = a + count * 4;
+            if (!(op & 256))
+                goto data;
+            t = r[15];
+            bus = true;
+            goto jump;
+        }
+        before_call(g, ip, cycles);
+        multiple(g, a, 13, list, true, true, false, true, false);
+        goto called;
+    }
+    case 0xc0 ... 0xcf: {
+        unsigned list = op & 255, count = count_of(list), base = (op >> 8) & 7;
+        bool in = op & 2048, listed = list >> base & 1;
+        a = r[base];
+        if (list && (in || !listed) && run(g, a, list, count, in, ip, &cycles)) {
+            if (!listed)
+                r[base] = a + count * 4;
+            goto data;
+        }
+        before_call(g, ip, cycles);
+        multiple(g, a, base, list, in, true, false, !in || !listed, false);
+        goto called;
+    }
+    case 0xd0:
+        if (!c->zero)
+            goto branch;
+        goto plain;
+    case 0xd1:
+        if (c->zero)
+            goto branch;
+        goto plain;
+    case 0xd2:
+        if (c->carry)
+            goto branch;
+        goto plain;
+    case 0xd3:
+        if (!c->carry)
+            goto branch;
+        goto plain;
+    case 0xda:
+        if ((int32_t)(c->neg ^ c->over) >= 0)
+            goto branch;
+        goto plain;
+    case 0xdb:
+        if ((int32_t)(c->neg ^ c->over) < 0)
+            goto branch;
+        goto plain;
+    case 0xd4 ... 0xd9:
+    case 0xdc ... 0xde:
+        if (cond(c, (op >> 8) & 15))
+            goto branch;
+        goto plain;
+    case 0xdf:
+        before_call(g, ip, cycles);
+        gba_swi(g, op & 255);
+        goto called;
+    case 0xe0 ... 0xe7:
+        to = ip + 2 + (int32_t)sign_ext(op & 2047, 11) * 2;
+        if (op == 0xe7fe && !g->timers)
+            goto still;
+        goto taken;
+    case 0xf0 ... 0xf7:
+        r[14] = address(g, ip) + 2 + (sign_ext(op & 2047, 11) << 12);
+        goto plain;
+    case 0xf8 ... 0xff:
+        t = r[14] + (op & 2047) * 2;
+        r[14] = address(g, ip) | 1;
+        bus = false;
+        goto jump;
+    default:
+        gba_fail(g, GBA_UNSUPPORTED);
+        goto plain;
+    }
+result:
+    r[d] = v;
+    nz(c, v);
+plain:
+    cycles += next;
+    next = g->fetch[0];
+    if (cycles < g->limit && ip != end)
+        goto dispatch;
+    c->data_bus = false;
+    goto leave;
+
+load_word:
+    v = load(g, a, 4, &cycles);
+    if (a & 3)
+        v = rotate(v, 8 * (a & 3));
+    r[d] = v;
+    goto data;
+load_half:
+    v = load(g, a, 2, &cycles);
+    if (a & 1)
+        v = rotate(v, 8);
+    r[d] = v;
+    goto data;
+load_byte:
+    r[d] = load(g, a, 1, &cycles);
+    goto data;
+store_word:
+    if (save(g, a, r[d], 4, &cycles, ip))
+        goto data;
+    goto overwritten;
+store_half:
+    if (save(g, a, r[d], 2, &cycles, ip))
+        goto data;
+    goto overwritten;
+store_byte:
+    if (save(g, a, r[d], 1, &cycles, ip))
+        goto data;
+overwritten:
+    cycles += next;
+    c->data_bus = true;
+    c->pc = address(g, ip);
+    goto left;
+data:
+    cycles += next;
+    next = g->fetch[1];
+    if (cycles < g->limit && ip != end)
+        goto dispatch;
+    c->data_bus = true;
+leave:
+    c->pc = address(g, ip);
+    if (cycles >= g->limit)
+        keep(g, ip);
+left:
+    g->cycles = cycles;
+    if (cycles < g->limit && (c->psr & THUMB))
+        goto again;
+    return;
+called:
+    cycles = after_call(g, ip, cycles) + next;
+    goto left;
+
+branch:
+    to = ip + 2 + (int8_t)op * 2;
+taken:
+    if ((uintptr_t)to - (uintptr_t)g->code >= g->code_size || to == ip) {
+        t = address(g, to);
+        bus = false;
+        goto far;
+    }
+    if ((uintptr_t)ip - (uintptr_t)to - 1 < 34) {
+        if (!g->timers && (op & 0xf0ff) == 0xd0fc && g->code != g->iwram && polling(c, ip - 2))
+            goto still;
+        cycles += next + g->jump;
+        if (cycles < g->limit && (g->loop.at != ip || !--g->loop.left))
+            cycles = round_trip(g, to, ip, cycles);
+        goto arrived;
+    }
+local:
+    cycles += next + g->jump;
+arrived:
+    ip = to;
+    next = g->fetch[0];
+    if (cycles < g->limit)
+        goto dispatch;
+    c->data_bus = false;
+    c->pipe_pc = 0;
+    c->pc = address(g, ip);
+    goto left;
+still: /* Nothing but the next display event can end this. */
+    cycles = g->stop;
+    c->data_bus = false;
+    c->pipe_pc = 0;
+    c->pc = address(g, to);
+    goto left;
+jump:
+    t &= ~1u;
+    if (t - g->code_pc < g->code_size) {
+        to = g->code + (t - g->code_pc);
+        if (to != ip)
+            goto local;
+    }
+far:
+    c->pc = t & (c->psr & THUMB ? ~1u : ~3u);
+    c->pipe_pc = 0;
+    cycles += next;
+    if (c->pc != address(g, ip)) {
+        cycles += jump_cost(g);
+        bus = false;
+    }
+    c->data_bus = bus;
+    goto left;
+}
+
+static uint32_t operand(gba_cpu_t *c, uint32_t op, uint32_t *carry)
+{
+    if (op & (1 << 25)) {
+        unsigned n = (op >> 7) & 30;
+        uint32_t v = rotate(op & 255, n);
+        if (n)
+            *carry = v >> 31;
+        return v;
+    }
+    unsigned m = op & 15;
+    uint32_t v = c->r[m];
+    if (!(op & 0xff0))
+        return v;
+    if (!(op & 16))
+        return shift(v, (op >> 5) & 3, (op >> 7) & 31, true, carry);
+    return shift(v + (m == 15 ? 4 : 0), (op >> 5) & 3, c->r[(op >> 8) & 15] & 255, false, carry);
+}
+static __attribute__((noinline)) void arm(gba_t *g)
+{
+    gba_cpu_t *c = &g->cpu;
+    uint32_t *r = c->r, op, a, v, t;
+    const uint8_t *ip, *end, *to;
+    unsigned cycles = g->cycles, next, n, d;
+    bool bus;
+again:
+    if (!enter(g))
+        return;
+    ip = g->ip;
+    end = g->end;
+    next = g->fetch[c->data_bus];
+dispatch:
+    op = *(const word_t *)ip;
+    ip += 4;
+    if (op >> 28 != 14 && !cond(c, op >> 28))
+        goto plain;
+    n = (op >> 16) & 15;
+    d = (op >> 12) & 15;
+    r[15] = address(g, ip) + 4;
+    switch ((op >> 25) & 7) {
+    case 0:
+        if ((op & 0x90) == 0x90)
+            goto extra;
+        if ((op & 0x0ffffff0) == 0x012fff10) {
+            t = r[op & 15];
+            bus = false;
+            if (t & 1)
+                c->psr |= THUMB;
+            goto far;
+        }
+        /* fall through */
+    case 1: {
+        unsigned k = (op >> 21) & 15;
+        bool set = op & (1 << 20);
+        uint32_t carry = c->carry, b;
+        if (!set && k >= 8 && k < 12)
+            goto special;
+        a = r[n];
+        if (n == 15 && (op & 0x2000010) == 16)
+            a += 4;
+        b = operand(c, op, &carry);
+        switch (k) {
+        case 0:
+        case 8:
+            v = a & b;
+            break;
+        case 1:
+        case 9:
+            v = a ^ b;
+            break;
+        case 2:
+        case 10:
+            v = set ? minus(c, a, b) : a - b;
+            goto counted;
+        case 3:
+            v = set ? minus(c, b, a) : b - a;
+            goto counted;
+        case 4:
+        case 11:
+            v = set ? plus(c, a, b) : a + b;
+            goto counted;
+        case 5:
+            v = with_carry(c, a, b, set);
+            goto counted;
+        case 6:
+            v = with_carry(c, a, ~b, set);
+            goto counted;
+        case 7:
+            v = with_carry(c, b, ~a, set);
+            goto counted;
+        case 12:
+            v = a | b;
+            break;
+        case 13:
+            v = b;
+            break;
+        case 14:
+            v = a & ~b;
+            break;
+        default:
+            v = ~b;
+            break;
+        }
+        if (set) {
+            c->carry = carry;
+            nz(c, v);
+        }
+    counted:
+        if (d != 15) {
+            if (k < 8 || k > 11)
+                r[d] = v;
+            goto plain;
+        }
+        if (set) {
+            before_call(g, ip, cycles);
+            restore(g);
+        }
+        t = v;
+        bus = false;
+        if (k < 8 || k > 11)
+            goto far;
+        if (set)
+            goto called;
+        goto plain;
+    }
+    case 2:
+        t = op & 4095;
+        goto single;
+    case 3: {
+        uint32_t carry = c->carry;
+        t = r[op & 15];
+        if (op & 0xff0)
+            t = shift(t, (op >> 5) & 3, (op >> 7) & 31, true, &carry);
+    }
+    single:
+        if (!(op & (1 << 23)))
+            t = 0u - t;
+        t += r[n];
+        a = op & (1 << 24) ? t : r[n];
+        v = r[d] + (d == 15 ? 4 : 0);
+        if ((op & (1 << 21) || !(op & (1 << 24))) && (!(op & (1 << 20)) || n != d))
+            r[n] = t;
+        if (op & (1 << 20)) {
+            if (op & (1 << 22))
+                v = load(g, a, 1, &cycles);
+            else {
+                v = load(g, a, 4, &cycles);
+                if (a & 3)
+                    v = rotate(v, 8 * (a & 3));
+            }
+            goto loaded;
+        }
+        if (op & (1 << 22) ? save(g, a, v, 1, &cycles, ip) : save(g, a, v, 4, &cycles, ip))
+            goto data;
+        goto overwritten;
+    case 4: {
+        unsigned list = op & 65535, count = count_of(list);
+        bool in = op & (1 << 20), up = op & (1 << 23), pre = op & (1 << 24),
+             listed = list >> n & 1, wb = (op & (1 << 21)) && (!in || !listed);
+        uint32_t low = up ? r[n] : r[n] - count * 4, last = up ? r[n] + count * 4 : low;
+        a = low + (pre == up ? 4 : 0);
+        if (list && !(op & (1 << 22)) && (in || (list < 32768 && !(wb && listed))) &&
+            run(g, a, list, count, in, ip, &cycles)) {
+            if (wb)
+                r[n] = last;
+            if (!in || list < 32768)
+                goto data;
+            t = r[15];
+            bus = true;
+            goto jump;
+        }
+        before_call(g, ip, cycles);
+        multiple(g, r[n], n, list, in, up, pre, wb, op & (1 << 22));
+        goto called;
+    }
+    case 5:
+        if (op & (1 << 24))
+            r[14] = address(g, ip);
+        to = ip + 4 + (int32_t)sign_ext(op & 0xffffff, 24) * 4;
+        if (op == 0xeafffffe && !g->timers)
+            goto still;
+        if ((uintptr_t)to - (uintptr_t)g->code < g->code_size && to != ip)
+            goto local;
+        t = address(g, to);
+        bus = false;
+        goto far;
+    default:
+        if ((op >> 24 & 15) != 15) {
+            gba_fail(g, GBA_UNSUPPORTED);
+            goto plain;
+        }
+        before_call(g, ip, cycles);
+        gba_swi(g, (op >> 16) & 255);
+        goto called;
+    }
+
+extra: {
+    unsigned m = op & 15;
+    if (op & 96) {
+        t = op & (1 << 22) ? ((op >> 4) & 240) | m : r[m];
+        if (!(op & (1 << 23)))
+            t = 0u - t;
+        t += r[n];
+        a = op & (1 << 24) ? t : r[n];
+        v = r[d] + (d == 15 ? 4 : 0);
+        if ((op & (1 << 21) || !(op & (1 << 24))) && (!(op & (1 << 20)) || n != d))
+            r[n] = t;
+        if (!(op & (1 << 20))) {
+            if (save(g, a, v, 2, &cycles, ip))
+                goto data;
+            goto overwritten;
+        }
+        if ((op & 96) == 64 || ((op & 64) && (a & 1)))
+            v = (uint32_t)(int8_t)load(g, a, 1, &cycles);
+        else {
+            v = load(g, a, 2, &cycles);
+            if (op & 64)
+                v = (uint32_t)(int16_t)v;
+            else if (a & 1)
+                v = rotate(v, 8);
+        }
+        goto loaded;
+    }
+    if (op & (1 << 24)) { /* SWP */
+        bool byte = op & (1 << 22);
+        before_call(g, ip, cycles);
+        a = r[n];
+        v = byte ? gba_read(g, a, 1) : read_word(g, a);
+        gba_write(g, a, r[m], byte ? 1 : 4);
+        r[d] = v;
+        g->penalty += 2;
+        goto called;
+    }
+    uint32_t s = r[(op >> 8) & 15];
+    if (op & (1 << 23)) {
+        uint64_t w = op & (1 << 22) ? (uint64_t)((int64_t)(int32_t)r[m] * (int32_t)s)
+                                    : (uint64_t)r[m] * s;
+        if (op & (1 << 21))
+            w += ((uint64_t)r[n] << 32) | r[d];
+        r[n] = w >> 32;
+        r[d] = w;
+        if (op & (1 << 20)) {
+            c->neg = r[n];
+            c->zero = (uint32_t)(w >> 32) | (uint32_t)w;
+        }
     } else {
-        g->error = GBA_UNSUPPORTED;
-        return 1;
+        r[n] = r[m] * s + (op & (1 << 21) ? r[d] : 0);
+        if (op & (1 << 20))
+            nz(c, r[n]);
     }
-    if (small)
-        thumb(g, op);
-    else
-        arm(g, op);
-    if (!g->timers && c->pc <= a) {
-        if (small && (op & 0xf0ff) == 0xd0fc && c->pc == a - 4 && (a & 1023) >= 4 && p &&
-            polling(c, p))
-            return 0;
-        if (c->pc == a && (small ? op == 0xe7fe : op == 0xeafffffe))
-            return 0;
+    cycles += 2;
+    goto plain;
+}
+special: { /* MRS and MSR */
+    unsigned id = bank(c->psr);
+    bool saved = op & (1 << 22);
+    if (!(op & (1 << 21))) {
+        r[d] = saved && id ? c->spsr[id] : packed(c);
+        goto plain;
     }
-    if (c->pc != a + size) {
-        unsigned next = c->psr & THUMB ? 2 : 4;
-        clocks += cost(g, c->pc, next, false) + cost(g, c->pc, next, true);
-        c->data_bus = false;
+    uint32_t carry = c->carry, bits = operand(c, op, &carry);
+    uint32_t mask = (n & 8 ? 0xf0000000u : 0) | (n & 1 ? 255u : 0);
+    if (saved && id)
+        c->spsr[id] = (c->spsr[id] & ~mask) | (bits & mask);
+    else {
+        if ((c->psr & 31) == 16)
+            mask &= ~255u;
+        if (mask & 255) {
+            before_call(g, ip, cycles);
+            status(g, (packed(c) & ~mask) | (bits & mask));
+            goto called;
+        }
+        if (mask)
+            unpack(c, bits);
     }
-    return clocks;
+    goto plain;
+}
+plain:
+    cycles += next;
+    next = g->fetch[0];
+    if (cycles < g->limit && ip != end)
+        goto dispatch;
+    c->data_bus = false;
+    goto leave;
+loaded:
+    if (d == 15) {
+        t = v;
+        bus = true;
+        goto jump;
+    }
+    r[d] = v;
+data:
+    cycles += next;
+    next = g->fetch[1];
+    if (cycles < g->limit && ip != end)
+        goto dispatch;
+    c->data_bus = true;
+leave:
+    c->pc = address(g, ip);
+    if (cycles >= g->limit)
+        keep(g, ip);
+left:
+    g->cycles = cycles;
+    if (cycles < g->limit && !(c->psr & THUMB))
+        goto again;
+    return;
+overwritten:
+    cycles += next;
+    c->data_bus = true;
+    c->pc = address(g, ip);
+    goto left;
+called:
+    cycles = after_call(g, ip, cycles) + next;
+    goto left;
+local:
+    cycles += next + g->jump;
+    ip = to;
+    next = g->fetch[0];
+    if (cycles < g->limit)
+        goto dispatch;
+    c->data_bus = false;
+    c->pipe_pc = 0;
+    c->pc = address(g, ip);
+    goto left;
+still: /* Nothing but the next display event can end this. */
+    cycles = g->stop;
+    c->data_bus = false;
+    c->pipe_pc = 0;
+    c->pc = address(g, to);
+    goto left;
+jump:
+    t &= ~3u;
+    if (t - g->code_pc < g->code_size) {
+        to = g->code + (t - g->code_pc);
+        if (to != ip)
+            goto local;
+    }
+far:
+    c->pc = t & (c->psr & THUMB ? ~1u : ~3u);
+    c->pipe_pc = 0;
+    cycles += next;
+    if (c->pc != address(g, ip)) {
+        cycles += jump_cost(g);
+        bus = false;
+    }
+    c->data_bus = bus;
+    goto left;
+}
+
+/* BIOS IRQ prologue and epilogue, without a BIOS dump. */
+void gba_irq(gba_t *g)
+{
+    gba_cpu_t *c = &g->cpu;
+    g->latch = 0xe25ef004;
+    c->spsr[2] = c->psr;
+    status(g, (c->psr & ~63u) | 18 | DISABLE);
+    c->r[14] = c->pc + 4;
+    multiple(g, c->r[13], 13, 0x500f, false, false, true, true, false);
+    c->r[0] = 0x04000000;
+    c->r[14] = 0x138;
+    jump(c, rd32(g->iwram + 0x7ffc));
+    g->penalty += 12;
+    c->psr = packed(c);
+}
+/* Run until g->limit. A write, a call or a status that may let an interrupt or a
+ * DMA in sets the limit to 0, which ends this after the current instruction. */
+void gba_execute(gba_t *g)
+{
+    gba_cpu_t *c = &g->cpu;
+    unpack(c, c->psr);
+    while (g->cycles < g->limit && !g->error) {
+        if (c->pc == 0x138 && (c->psr & 31) == 18) {
+            g->penalty = 0;
+            multiple(g, c->r[13], 13, 0x500f, true, true, false, true, false);
+            g->latch = 0xe55ec002;
+            unsigned back = c->r[14] - 4;
+            restore(g);
+            jump(c, back);
+            g->cycles += 15 + g->penalty;
+        } else if (c->psr & THUMB)
+            thumb(g);
+        else
+            arm(g);
+    }
+    c->psr = packed(c);
 }

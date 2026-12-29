@@ -7,6 +7,10 @@
 #define OVER  0x10000000u
 enum { THUMB = 32, DISABLE = 128 };
 #define REG(off) g->io[(off) >> 1]
+/* Memory of the console through a pointer that is known to be aligned. The LX7
+ * would load such a word from four bytes if it came from a byte pointer. */
+typedef uint16_t __attribute__((may_alias)) half_t;
+typedef uint32_t __attribute__((may_alias)) word_t;
 static inline uint32_t rd16(const uint8_t *p)
 {
     return p[0] | ((unsigned)p[1] << 8);
@@ -38,19 +42,10 @@ static inline uint32_t sign_ext(uint32_t v, unsigned bits)
 {
     return (uint32_t)((int32_t)(v << (32 - bits)) >> (32 - bits));
 }
-static inline uint32_t aligned(uint32_t pc)
-{
-    return pc & ~3u;
-}
 static inline void jump(gba_cpu_t *c, uint32_t a)
 {
     c->pipe_pc = 0;
     c->pc = a & (c->psr & THUMB ? ~1u : ~3u);
-}
-static inline void exchange(gba_cpu_t *c, uint32_t a)
-{
-    c->psr = (c->psr & ~THUMB) | ((a & 1) << 5);
-    jump(c, a);
 }
 uint32_t gba_read(gba_t *, uint32_t, unsigned width);
 void gba_write(gba_t *, uint32_t, uint32_t, unsigned width);
@@ -60,7 +55,20 @@ static inline unsigned cost(const gba_t *g, unsigned addr, unsigned w, bool sequ
     return g->wait[sequential][w == 4][(addr >> 24) & 15];
 }
 void gba_io(gba_t *, unsigned addr, unsigned value, unsigned mask);
-unsigned gba_step(gba_t *);
+/* Reads and writes without their clocks. gba_link gives the page of an address, or
+ * NULL when it has to go the long way, which gba_data is. */
+uint32_t gba_look(gba_t *, uint32_t, unsigned width);
+uint32_t gba_data(gba_t *, uint32_t, unsigned width);
+void gba_store(gba_t *, uint32_t, uint32_t, unsigned width);
+uint8_t *gba_link(gba_t *, uint32_t, bool write);
+void gba_unlink(gba_t *);
+void gba_sync(gba_t *);
+void gba_execute(gba_t *);
+static inline void gba_fail(gba_t *g, gba_result_t why)
+{
+    g->error = why;
+    g->limit = 0;
+}
 void gba_irq(gba_t *);
 void gba_swi(gba_t *, unsigned fn);
 void gba_render(gba_t *, gba_line_t);
@@ -100,8 +108,5 @@ static inline unsigned rom_tag(uint32_t a)
 }
 static inline const uint8_t *cartridge(gba_t *g, uint32_t a)
 {
-    unsigned tag = rom_tag(a);
-    if (g->last_tag == tag)
-        return g->last;
-    return gba_page(g, tag, false);
+    return gba_page(g, rom_tag(a), false);
 }

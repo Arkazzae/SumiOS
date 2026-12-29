@@ -288,6 +288,102 @@ static void pipeline(void)
     CHECK_EQ(g->cpu.r[0], 7);
     CHECK_EQ(g->cpu.pc, 0x03000006);
 }
+/* Thumb code at the start of IWRAM, with the display and one frame of 160 lines. */
+static void program_ram(const uint16_t *code, unsigned count)
+{
+    CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, NULL), GBA_OK);
+    for (unsigned i = 0; i < count; i++)
+        wr16(g->iwram + 2 * i, code[i]);
+    g->cpu.pc = 0x03000000;
+    g->cpu.psr |= THUMB;
+    g->cpu.r[1] = 0x04000100;
+    g->cpu.r[3] = 0x03001000;
+}
+static void events(void)
+{
+    /* STR r0 starts timer 0, which counts from that instruction on: two clocks of the
+     * store and five of the others until LDRH r2 begins. */
+    static const uint16_t timer[] = {0x6008, 0x1c24, 0x1c24, 0x1c24, 0x1c24,
+                                     0x1c24, 0x880a, 0xe7fe};
+    program_ram(timer, 8);
+    g->cpu.r[0] = 0x00800000;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.r[2], 7);
+    CHECK_EQ(g->cpu.pc, 0x0300000e);
+    CHECK_EQ(gba_read(g, 0x04000100, 2), (160 * 1232 + g->cycles) & 65535);
+
+    /* It waits for a flag with a running timer: LDRH, CMP, BEQ of 7 clocks. The interrupt
+     * of the timer after 50,000 clocks sets the flag, then the loop ends. */
+    static const uint16_t wait[] = {0x6008, 0x8818, 0x2800, 0xd0fc, 0x8821, 0xe7fe};
+    program_ram(wait, 6);
+    g->cpu.r[0] = 0x00c00000 | (65536 - 50000);
+    g->cpu.r[4] = 0x04000100;
+    wr32(g->iwram + 0x7ffc, 0x03000200);
+    static const uint32_t handler[] = {
+        0xe3a03403, 0xe2833a01, /* r3 = 0x03001000, the flag */
+        0xe2800c02, 0xe3a02008, 0xe1c020b2, /* 8 to IF at r0 + 0x202 */
+        0xe3a02001, 0xe1c320b0, /* 1 to the flag */
+        0xe12fff1e};
+    memcpy(g->iwram + 0x200, handler, sizeof handler);
+    gba_write(g, 0x04000200, 8, 2);
+    gba_write(g, 0x04000208, 1, 2);
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.pc, 0x0300000a);
+    CHECK_EQ(g->cpu.r[0], 1);
+    unsigned late = g->cpu.r[1] - (65536 - 50000);
+    CHECK_EQ(late, 60);
+
+    /* The same loop with a counter in it must not be skipped: 8 clocks a round. */
+    static const uint16_t count[] = {0x3201, 0x8818, 0x2800, 0xd0fb};
+    program_ram(count, 4);
+    g->timers = 0;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.r[2], 160 * 1232 / 8);
+    /* Nor one that reads a timer: it leaves when the count passes 40,000. */
+    static const uint16_t poll[] = {0x6008, 0x880a, 0x42a2, 0xd3fc, 0xe7fe};
+    program_ram(poll, 5);
+    g->cpu.r[0] = 0x00800000;
+    g->cpu.r[4] = 40000;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.pc, 0x03000008);
+    CHECK(g->cpu.r[2] >= 40000 && g->cpu.r[2] < 40007);
+
+    /* Also when every round leaves the same registers: LSRS keeps bit 15 alone. */
+    static const uint16_t bit[] = {0x6008, 0x880a, 0x0bd2, 0xd0fc, 0x880d, 0xe7fe};
+    program_ram(bit, 6);
+    g->cpu.r[0] = 0x00800000;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK(g->cpu.r[5] >= 32768 && g->cpu.r[5] < 32768 + 14);
+    /* Nor one that counts in memory, where the registers are the same too. */
+    static const uint16_t memory[] = {0x8818, 0x4440, 0x8018, 0x0b00, 0xd0fa, 0xe7fe};
+    program_ram(memory, 6);
+    g->cpu.r[8] = 1;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.pc, 0x0300000a);
+    CHECK_EQ(rd16(g->iwram + 0x1000), 4096);
+    /* A timer that is stopped keeps its count. */
+    static const uint16_t stop[] = {0x6008, 0x1c24, 0x1c24, 0x1c24, 0x804e,
+                                    0x1c24, 0x1c24, 0x880a, 0xe7fe};
+    program_ram(stop, 9);
+    g->cpu.r[0] = 0x00800000;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.r[2], 5);
+
+    /* A store two instructions ahead comes too late, one three ahead does not. */
+    static const uint16_t change[] = {0x8022, 0x8062, 0x2001, 0x2501, 0x2601, 0xe7fe};
+    program_ram(change, 6);
+    g->cpu.r[2] = 0x2700;
+    g->cpu.r[4] = 0x03000004;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.r[0], 1);
+    CHECK_EQ(g->cpu.r[5], 1);
+    program_ram(change, 6);
+    g->cpu.r[2] = 0x2700;
+    g->cpu.r[4] = 0x03000006;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.r[5], 0);
+    CHECK_EQ(g->cpu.r[6], 0);
+}
 static void press(unsigned code)
 {
     stage_press(code, 0);
@@ -497,6 +593,7 @@ int main(void)
     prefetch();
     bios();
     pipeline();
+    events();
     library();
     chips();
     TEST_END();
