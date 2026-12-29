@@ -10,6 +10,7 @@
 #include "start.h"
 #include "../boot/loader/trial.h"
 #include "../clock.h"
+#include <string.h>
 
 #define REG(a) (*(volatile uint32_t *)(a))
 
@@ -100,6 +101,10 @@ uint32_t stage(void)
     }
     if (guest_image_end(&image) != GUEST_OK || image.size != record.size)
         back(GUEST_BACK_RECORD);
+    uint32_t digest[GUEST_DIGEST / 4];
+    read(record.at + record.size - GUEST_DIGEST, digest, GUEST_DIGEST);
+    if (memcmp(digest, record.digest, GUEST_DIGEST))
+        back(GUEST_BACK_RECORD);
 
     /* After deep sleep an application finds its RTC memory as it left it. */
     bool slept = (REG(0x60008038) & 63) == 5;
@@ -129,6 +134,9 @@ uint32_t stage(void)
     REG(0x600c4064) &= ~3u;
     enable_i(0);
     enable_d(0);
+    /* Again: with ESP-IDF's stage they are clear after this, whatever the ROM does to them. */
+    REG(0x600c4004) &= ~3u;
+    REG(0x600c4064) &= ~3u;
     __asm__ volatile ("memw; isync" ::: "memory");
     return image.entry;
 }

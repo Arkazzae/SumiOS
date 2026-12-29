@@ -3,7 +3,7 @@
     .section .rodata.guest_stage,"a"
     .align 4
 stage_begin:
-    .incbin GUEST_STAGE
+    .incbin "guest_stage.raw"
     .align 4
 stage_end:
 

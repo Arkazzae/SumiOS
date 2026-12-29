@@ -112,6 +112,9 @@ mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $
                 card/apps.c card/permit.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
                 ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c banner.c
                 shot.c -I../../components/shot/include ../../components/shot/src/png.c sideload.c transfer_apps.c"
+# Another firmware in flash. Its partition table takes svc/md5.c, which the
+# services bring along.
+mapped_sources="$mapped_sources guest/system.c guest/install.c guest/file.c guest/image.c guest/record.c guest/move.c"
 # A detached checkout, including a release tag, always defaults to the
 # public Store. Allow building either channel explicitly from a source archive.
 if [ -z "${S3_STORE_CHANNEL:-}" ]; then
@@ -280,7 +283,8 @@ cold_boot() {
         # product with 0, an emulator session with room for its test data.
         if [ -n "${ram_plan:-}" ]; then
             ram_places "$dir"
-            set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c
+            sh guest/build.sh "$dir"
+            set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c guest/enter.c guest/next.c guest/jump.S -Wa,-I"$dir"
         else
             set -- "$@" ram_portal.c -Wl,--defsym=portal_room=0x4000 # memory.ld
         fi

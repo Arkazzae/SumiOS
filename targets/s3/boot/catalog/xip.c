@@ -29,6 +29,7 @@
 #include "app_bind.h"
 #include "../loader/trial.h"
 #include "../mapper.h"
+#include "guest/system.h"
 #include <string.h>
 
 enum { PAGE = (OS_APP_DATA & 0x1ffffff) / OS_APP_PAGE };
@@ -112,6 +113,7 @@ void s3_library_start(void (*send)(const char *))
 {
     /* For good, like the release's view of the partition. */
     map_flash_pages(S3_LIBRARY_ENTRY, S3_APPS, S3_LIBRARY_PAGES);
+    s3_guest_start();
     s3_apps_start(&board, (uint16_t)services.count);
     unsigned n = (unsigned)s3_apps_count();
     char line[] = "@apps 000\n";
