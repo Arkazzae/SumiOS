@@ -39,6 +39,12 @@ static void capture(void *user, unsigned y, const uint16_t *p)
 static void demo(void)
 {
     CHECK_EQ(gba_init(g, 1024, NULL, sizeof sun_rom, read_rom, NULL), GBA_MEMORY);
+    size_t least = sizeof(gba_t) + 34 * GBA_PAGE + 4;
+    CHECK_EQ(gba_init(g, least - 1, NULL, sizeof sun_rom, read_rom, NULL), GBA_MEMORY);
+    CHECK_EQ(gba_init(g, least, NULL, sizeof sun_rom, read_rom, NULL), GBA_OK);
+    CHECK_EQ(g->slots, 34);
+    CHECK_EQ(gba_init(g, least + GBA_PAGE - 1, NULL, sizeof sun_rom, read_rom, NULL), GBA_OK);
+    CHECK_EQ(g->slots, 34);
     CHECK_EQ(gba_init(g, sizeof ram, NULL, 0, read_rom, NULL), GBA_BAD);
     CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, NULL), GBA_OK);
     /* Cumulative BGR555 hashes from the SolOS Rust implementation. */
