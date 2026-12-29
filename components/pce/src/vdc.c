@@ -177,6 +177,18 @@ void pce_video_write(pce_t *p, unsigned a, uint8_t v)
         break;
     }
 }
+/* Words for the video memory, with register 2 selected. */
+void pce_video_words(pce_t *p, const uint8_t *data, unsigned words)
+{
+    unsigned at = p->reg[0], step = increment(p), v = p->reg[2];
+    for (; words; words--, data += 2, at = (at + step) & 0xffff) {
+        v = data[0] | data[1] << 8;
+        if (at < 32768)
+            p->vram[at] = v;
+    }
+    p->reg[0] = at;
+    p->reg[2] = v;
+}
 /* The bits of a byte in the low bits of eight colour numbers, the leftmost dot in the top one. */
 #define DOTS(v)                                                                                    \
     (((v) & 128u) << 21 | ((v) & 64) << 18 | ((v) & 32) << 15 | ((v) & 16) << 12 |                 \

@@ -12,6 +12,7 @@ bool pce_ask(pce_t *, unsigned window);
 void pce_run(pce_t *, unsigned to);
 uint8_t pce_video_read(pce_t *, unsigned);
 void pce_video_write(pce_t *, unsigned, uint8_t);
+void pce_video_words(pce_t *, const uint8_t *, unsigned);
 void pce_video_line(pce_t *, unsigned, unsigned, pce_line_t);
 void pce_audio_write(pce_t *, unsigned, uint8_t);
 void pce_audio_line(pce_t *, int16_t *);

@@ -477,14 +477,60 @@ static unsigned one(pce_t *p)
     }
     return 2;
 }
+/* The two transfers that games use for whole tables, as far as they need no care: from memory to
+ * memory, and words from memory to the data port of the video memory. The last byte, which ends
+ * the transfer, is never among them. */
+static int many(pce_t *p, int left)
+{
+    pce_cpu_t *c = &p->cpu;
+    const uint8_t *in = p->in[c->src >> 13];
+    uint8_t *out = p->out[c->dst >> 13];
+    unsigned src = c->src, n = c->count - 1u, page = 8192 - (src & 8191);
+    if (!in)
+        return 0;
+    if (n > page)
+        n = page;
+    if (c->block == 0x73 && out) {
+        unsigned time = (left + 5) / 6;
+        page = 8192 - (c->dst & 8191);
+        n = n > page ? page : n;
+        n = n > time ? time : n;
+        const uint8_t *from = in + src;
+        uint8_t *to = out + c->dst;
+        for (unsigned i = 0; i < n; i++)
+            to[i] = from[i];
+        c->toggle ^= n & 1;
+        c->src += n;
+        c->dst += n;
+        c->count -= n;
+        return n * 6;
+    }
+    if (c->block == 0xe3 && !c->toggle && p->index == 2 && (c->dst & 0x1c03) == 2 &&
+        c->mpr[c->dst >> 13] == 255) {
+        int each = c->speed == 3 ? 7 : 6;
+        unsigned words = (left + each - 1) / each / 2;
+        words = words > n / 2 ? n / 2 : words;
+        pce_video_words(p, in + src, words);
+        c->src += words * 2;
+        c->count -= words * 2;
+        return words * 2 * each;
+    }
+    return 0;
+}
 /* Bytes of a block transfer until `left` cycles have passed. Gives the cycles it took. A byte from
  * or to hardware that may change what happens next goes alone. */
 static unsigned blocks(pce_t *p, int left)
 {
     pce_cpu_t *c = &p->cpu;
     int spent = 0;
-    bool more = true;
+    bool more = true, tried = false;
     while (more && spent < left) {
+        if (!tried && !c->toggle) {
+            tried = true;
+            spent += many(p, left - spent);
+            if (spent >= left)
+                break;
+        }
         const uint8_t *in = p->in[c->src >> 13];
         uint8_t *out = p->out[c->dst >> 13];
         if (!in && spent)
