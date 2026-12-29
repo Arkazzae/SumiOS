@@ -14,6 +14,7 @@ import zlib
 from flash_layout import FLASH, PAGE, TABLE, apps_identity, compose, partition_table
 
 ROOT = Path(__file__).resolve().parents[1]
+INDEX = ROOT / "sumios.json"  # The published apps.
 sys.path.insert(0, str(ROOT / "targets/s3/boot"))
 from disk import LAYOUT, check_pins
 from image import MAPPED_OFFSET, decode
@@ -117,7 +118,7 @@ def length(raw):
     return end
 
 
-def examine(raw):
+def examine(raw, index=INDEX):
     """Check a full image that comes without its manifest, as a release has it. Every check of an
     archive is made, but the parts and the version are found in the image itself."""
     table = partition_table(LAYOUT)
@@ -142,8 +143,8 @@ def examine(raw):
     # known() also folds in the signed list. Once that list is current,
     # even known(starter) names every optional app. Only the flash pages
     # tell us which packages from the release index are preinstalled.
-    index = json.loads((ROOT / "sumios.json").read_text())
-    extra = {a["id"]: a["versions"][0] for a in index["apps"] if a["id"] not in apps}
+    published = json.loads(index.read_text())["apps"]
+    extra = {a["id"]: a["versions"][0] for a in published if a["id"] not in apps}
     manifest = {
         "format": 1, "channel": "native-factory", "target": "cardputer-adv", "machine": "esp32s3",
         "bytes": len(raw), "sha256": digest(raw),
