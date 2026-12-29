@@ -58,7 +58,8 @@ typedef enum {
     GET_LOOKUP,
     GET_RANGE,
     GET_SWEEP,
-    GET_LEVEL
+    GET_LEVEL,
+    GET_RESOLVE
 } job_t;
 typedef enum { FINE, OFFLINE, FAILED, NO_SUCH_NAME, TOO_FAR } trouble_t;
 typedef enum { UNKNOWN, OFF, ON } link_t;
@@ -118,6 +119,8 @@ typedef struct {
     char host[TYPED_ROOM];
     char found[NET_NAME + 1]; /* A name the reverse lookup gave, empty for none. */
     bool looked;              /* The address has been looked up (or there is nothing to look up). */
+    uint32_t to_name;         /* The address a typed name resolved to, for the picker; 0 for none. */
+    bool resolved;            /* The typed name has been resolved (or there was nothing to resolve). */
     int8_t who; /* The kept device, or -1. */
     int16_t past[HISTORY];
     uint32_t answers;
@@ -328,6 +331,10 @@ static job_t wanted(const toolkit_t *a)
             return GET_INFO;
         if (a->sweeping) /* A sweep of the network was asked for; nothing else until it is done. */
             return a->swept ? NO_JOB : GET_SWEEP;
+        /* A typed name is resolved to its address, shown beside what was typed. A range after a
+         * colon is the Ports tool's own, not a name. */
+        if (!a->resolved && a->host[0] && !strchr(a->typed, ':'))
+            return GET_RESOLVE;
         /* With the network known, put a name to the address under the cursor when it has none. */
         return !a->looked && a->ip && a->who < 0 ? GET_LOOKUP : NO_JOB;
     }
@@ -477,6 +484,17 @@ static bool take(toolkit_t *a, job_t job, size_t size, int64_t now)
             read_name((span_t){a->work, n}, a->found);
         return true; /* take() has set a->due to now, so the waiting ping goes next. */
     }
+    case GET_RESOLVE: {
+        /* One IPv4 with a trailing newline. It only shows what a typed name points at; Enter still
+         * pings the name itself, so a failure here is not the screen's. */
+        size_t n = size - (size && a->work[size - 1] == '\n');
+        uint32_t ip;
+        a->resolved = true;
+        a->to_name = 0;
+        if (n && n == size - 1 && read_ip((span_t){a->work, n}, &ip))
+            a->to_name = ip;
+        return true;
+    }
     case GET_RANGE: {
         /* A single port is a bare word, as for the named tiles; a true range is a line each,
          * lo..hi in order: "port<tab>open|closed|silent". All or nothing. */
@@ -579,6 +597,12 @@ static void failed(toolkit_t *a, job_t job, int why, int64_t now)
         a->due = now;
         return;
     }
+    if (job == GET_RESOLVE) {
+        a->resolved = true; /* No address to show; a name is still pinged by name. */
+        a->to_name = 0;
+        a->due = now;
+        return;
+    }
     if (job == GET_LEVEL) {
         /* Stay on the monitor. Denied once means old firmware without "signal": fall back to the
          * snapshot. Offline is a gap in the graph; anything else waits and tries again. */
@@ -625,12 +649,14 @@ static int send(toolkit_t *a, job_t job, int64_t now)
         RANGE_MOST = PORTS_RANGE * (sizeof "65535\tsilent\n" - 1),
         SWEEP_MOST = SWEEP_HOSTS * (sizeof "255.255.255.255\taa:bb:cc:dd:ee:ff\n" - 1),
     };
-    static const char actions[][7] = {"",     "info",   "scan",  "ping",     "port",
-                                      "wake", "lookup", "ports", "sweep",    "signal"};
-    static const uint16_t limits[] = {0,         INFO_MOST,    SCAN_MOST,  PING_MOST, WORD_MOST,
-                                      WORD_MOST, NET_NAME + 1, RANGE_MOST, SWEEP_MOST, WORD_MOST};
+    enum { ADDRESS_MOST = sizeof "255.255.255.255\n" - 1 };
+    static const char actions[][7] = {"",     "info",   "scan",  "ping",  "port",   "wake",
+                                      "lookup", "ports", "sweep", "signal", "dns"};
+    static const uint16_t limits[] = {0,         INFO_MOST,    SCAN_MOST,  PING_MOST,  WORD_MOST,
+                                      WORD_MOST, NET_NAME + 1, RANGE_MOST, SWEEP_MOST, WORD_MOST,
+                                      ADDRESS_MOST};
     char input[TYPED_ROOM] = "";
-    if (job == GET_PING && !a->ip)
+    if ((job == GET_PING && !a->ip) || job == GET_RESOLVE)
         copy_text(input, sizeof input, a->host);
     else if (job == GET_PING || job == GET_PORT || job == GET_LOOKUP || job == GET_RANGE)
         ip_text(input, a->ip);
@@ -834,12 +860,16 @@ static void aim(toolkit_t *a)
         return; /* A key that left the picker (Esc, Enter) does not re-aim. */
     uint32_t was = a->ip;
     int8_t who = a->who;
+    char host[TYPED_ROOM];
+    copy_text(host, sizeof host, a->host);
     resolve(a);
-    if (a->ip == was && a->who == who)
+    if (a->ip == was && a->who == who && !strcmp(a->host, host))
         return;
     a->looked = false;
     a->found[0] = 0;
-    if (a->job == GET_LOOKUP) {
+    a->resolved = false;
+    a->to_name = 0;
+    if (a->job == GET_LOOKUP || a->job == GET_RESOLVE) {
         os_cancel();
         a->job = NO_JOB;
     }
@@ -1357,8 +1387,8 @@ static void paint_monitor(const toolkit_t *a, gfx_surface_t *s)
     }
     char line[32];
     text_drops(os_language(), line, sizeof line, a->drops);
-    words(s, 12, 129, line, Caption, ink(a->drops ? MON_RED : STATUS), GFX_LEFT, 150);
-    words(s, 228, 129, T(RESET), Caption, ink(STATUS), GFX_RIGHT, 80);
+    words(s, 12, 129, line, Caption, ink(a->drops ? MON_RED : STATUS), GFX_LEFT, 108);
+    words(s, 228, 129, T(RESET), Caption, ink(STATUS), GFX_RIGHT, 112);
 }
 
 /* Choosing an address. */
@@ -1424,6 +1454,13 @@ static void paint_address(const toolkit_t *a, gfx_surface_t *s)
     }
     if (a->typed[0])
         box(s, x + 3, digits ? 35 : 43, 3, digits ? 25 : 19, 1, INK);
+    /* A typed name shows the address it points at, as an address shows its name in the rows. */
+    if (!digits && a->host[0] && a->resolved && a->to_name && !strchr(a->typed, ':')) {
+        char ip[16], line[32];
+        ip_text(ip, a->to_name);
+        text_resolved(os_language(), line, sizeof line, ip);
+        words(s, 228, 42, line, Small, shade(INK, 0.55f), GFX_RIGHT, 216);
+    }
 }
 
 static void paint_pick(const toolkit_t *a, gfx_surface_t *s)
@@ -1915,7 +1952,7 @@ static void show_addresses(toolkit_t *a, gfx_surface_t *s)
     int top = top_row(a->at, rows(a));
     bool typed = a->typed[0];
     if (on->chosen != a->at || strcmp(on->text, a->typed) || on->asking != a->asking ||
-        on->yes != a->yes)
+        on->yes != a->yes || on->info.address != a->to_name)
         refresh(a, s, 0, ADDRESS_TOP, GFX_W, ROW_TOP - ADDRESS_TOP);
     if (on->top != top || on->typed != typed)
         refresh(a, s, 0, ROW_TOP, GFX_W, GFX_H - ROW_TOP);
@@ -2125,6 +2162,7 @@ static void show(toolkit_t *a, gfx_surface_t *s, int64_t now)
         on->chosen = a->at;
         on->top = (int8_t)top_row(a->at, rows(a));
         on->typed = a->typed[0];
+        on->info.address = a->to_name;
         copy_text(on->text, sizeof on->text, a->typed);
         copy_text(on->line, sizeof on->line, a->found);
     } else if (f == PINGING)

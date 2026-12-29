@@ -39,11 +39,12 @@ static int64_t asked_at;
 
 enum { VISIBLE = GFX_W * GFX_H };
 
-/* The picker's reverse lookups are served here, apart from the scripted replies, so they neither
- * hold the one request slot nor take an answer meant for a tool. Each finds no name ("-"), which is
- * enough: the tests below check each action's own traffic, not the name the picker shows. The
- * lookups are not counted among the tool's requests. */
-static bool looking_up; /* A lookup the spy will answer is in flight. */
+/* The picker's name lookups are served here, apart from the scripted replies, so they neither hold
+ * the one request slot nor take an answer meant for a tool. A reverse lookup finds no name ("-") and
+ * a forward one a fixed address; either is enough, as the tests below check each action's own
+ * traffic, not what the picker shows beside it. These are not counted among the tool's requests. */
+static bool looking_up;  /* A reverse lookup the spy will answer is in flight. */
+static bool resolving;   /* A forward resolve the spy will answer is in flight. */
 
 static int spy_request(const char *action, const void *input, size_t length, size_t limit)
 {
@@ -52,6 +53,10 @@ static int spy_request(const char *action, const void *input, size_t length, siz
     if (!strcmp(action, "lookup")) {
         CHECK(limit == NET_NAME + 1); /* A name at most, as the app sizes it. */
         looking_up = true;
+        return OS_PENDING;
+    }
+    if (!strcmp(action, "dns")) { /* The picker resolving a typed name to an address. */
+        resolving = true;
         return OS_PENDING;
     }
     int r = os_request(action, input, length, limit);
@@ -74,6 +79,15 @@ static int spy_response(void *out, size_t capacity)
         memcpy(out, "-", 1);
         return 1;
     }
+    if (resolving) {
+        resolving = false;
+        const char *addr = "198.51.100.9\n";
+        size_t n = strlen(addr);
+        if (!out || capacity < n)
+            return OS_TOO_LARGE;
+        memcpy(out, addr, n);
+        return (int)n;
+    }
     CHECK(open_now);
     int r = os_response(out, capacity);
     open_now = r == OS_PENDING;
@@ -85,6 +99,7 @@ static void spy_cancel(void)
     cancelled += open_now;
     open_now = false;
     looking_up = false;
+    resolving = false;
     os_cancel();
 }
 
@@ -813,6 +828,20 @@ static void test_polish(void)
     }
     CHECK(!strcmp(text_networks("en", text, sizeof text, 1), "1 network"));
     CHECK(!strcmp(text_networks("en", text, sizeof text, 2), "2 networks"));
+    /* The drop tally in both languages, and a resolved address. */
+    static const char *const drops[] = {"0 zanik\u00f3w", "1 zanik", "2 zaniki", "5 zanik\u00f3w"};
+    for (int i = 0; i < 4; i++) {
+        text_drops("pl", text, sizeof text, (unsigned[]){0, 1, 2, 5}[i]);
+        CHECK(!strcmp(text, drops[i]));
+    }
+    text_drops("en", text, sizeof text, 1);
+    CHECK(!strcmp(text, "1 drop"));
+    text_drops("en", text, sizeof text, 3);
+    CHECK(!strcmp(text, "3 drops"));
+    text_resolved("en", text, sizeof text, "198.51.100.9");
+    CHECK(!strcmp(text, "is 198.51.100.9"));
+    text_resolved("pl", text, sizeof text, "198.51.100.9");
+    CHECK(!strcmp(text, "to 198.51.100.9"));
     stage_language("en");
 }
 
@@ -837,6 +866,7 @@ static void test_widths(void)
         {TEXT_PRINT, Caption, 49},     {TEXT_WHO, Title, 113},        {TEXT_FAILED, Title, 113},
         {TEXT_RETRY, SmallB, 216},     {TEXT_UNKNOWN, Title, 113},
         {TEXT_NO_SUCH_NAME, SmallB, 216},
+        {TEXT_WATCHING, Medium, 140},  {TEXT_RESET, Caption, 112},    {TEXT_WATCH_HINT, Caption, 150},
     };
     for (int l = 0; l < 2; l++)
         for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
