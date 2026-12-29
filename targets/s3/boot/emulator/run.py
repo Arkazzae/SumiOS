@@ -520,6 +520,31 @@ def starts(qemu, directory, startup):
             raise RuntimeError("The first setup wrote outside the settings volume")
 
 
+def flow(qemu, directory, startup):
+    """The boot menu by keys alone: a guest copied from the card and started,
+    the page after its three short runs, the removal, and the window."""
+    source = directory / "flow.raw"
+    with tempfile.TemporaryDirectory(prefix="sumi-flow-") as work:
+        disk = Path(work) / source.name
+        shutil.copyfile(source, disk)
+        before = disk.read_bytes()
+        begin = ["F" if line[0] == "F" else line for line in startup]
+        again = ["S3:loader", "S3:primary"]
+        boot(qemu, disk.parent, disk.name,
+             [*product(startup), "@flow-ready", *again, "S3:guest", "@guest 1 cause 03",
+              *again, "S3:guest", "@guest 2 cause 12", *again, "S3:guest", "@guest 3 cause 12",
+              *again, "S3:loader", *begin, "@flow-back", "@flow-removed",
+              "S3:loader", *begin, "@flow-over"], persist=True)
+        after = disk.read_bytes()
+        # The settings, the two slots' records, the guest's own and its room.
+        room = [(0x9000, 0xB000), (0xF000, 0x20000), (0x2C0000, 0x770000)]
+        at = 0
+        for start, end in [*room, (len(before), len(before))]:
+            if before[at:start] != after[at:start]:
+                raise RuntimeError(f"The boot menu changed flash before {start:#x}")
+            at = end
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
@@ -623,6 +648,7 @@ def main():
               "@vault-open", "@vault-ok"])
         recovers(qemu, directory, startup)
         starts(qemu, directory, startup)
+        flow(qemu, directory, startup)
         boot(qemu, directory, "voice.raw",
              [*startup, "@voice-saved", "@voice-paused", "@voice-end", "@voice-offline", "@voice-ok",
               "@player-app", "@player-background", "@player-end"])
