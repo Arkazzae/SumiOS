@@ -18,20 +18,24 @@ microSD. There is no global mutable state.
 - Interpret ARM and Thumb code from the cartridge or RAM. Straight code runs
   through a pointer into its page, with the flags unpacked, until the clock
   reaches the next event: a line, an interrupt of a timer, a DMA. Timers are
-  worked out when a program reads them.
+  worked out when a program reads them. Each handler goes to the next one through a
+  table of labels (GNU C). Six registers of the LX7 outlive a call, so the loops
+  hand over values and take no address of a variable.
+- Sixteen pages each for reads and writes are linked: an access there is a compare
+  and a pointer. DMA, CpuSet and LDM move whole runs within a page.
 - A loop that waits for an interrupt may call functions and use the stack. One round
   of it is watched. When registers, flags and memory come back as they were and it
   read nothing that goes on by itself, the processor sleeps until something happens
   and then makes up for the time in whole rounds, to the clock.
 - The display composes modes 0–5, objects, windows and colour effects one row
   at a time, from the back to the front and eight dots of a tile at once. Only a row
-  with blending keeps the layer of a dot and the dot below it. A skipped frame still advances CPU, DMA, timers and IRQs.
-  Bus timing and BIOS services are approximate. With the prefetch bit of WAITCNT
+  with blending keeps the layer of a dot and the dot below it. A skipped frame still
+  advances CPU, DMA, timers and IRQs. Bus timing and BIOS services are approximate. With the prefetch bit of WAITCNT
   set, straight-line code in the cartridge runs without waits. There is no audio
   emulation, no cartridge clock and no motion sensor.
 
 Run `make build/host/app_gba && build/host/app_gba`. Tests exercise the minimum
-block, timer events and wait loops, 6000 rows of made-up scenes, a working set larger
+block, timer events and wait loops, copies across pages, 6000 rows of made-up scenes, a working set larger
 than RAM, card access, the save chips and a scripted flight.
 [Sun Run](../../games/sunrun.py) has cumulative frame hashes from the Rust core.
 The app and simulator use the checked-in cartridge. Only rebuilding the game
