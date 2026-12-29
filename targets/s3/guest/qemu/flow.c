@@ -135,13 +135,39 @@ static void say(int what)
     }
 }
 
+/* Which step it is, what it waits for, what the page has, and why. */
+static void lost(unsigned want)
+{
+    char line[] = "!flow-lost 00 00 00 00\n";
+    const unsigned values[] = {step, want, view()->state, view()->why};
+    for (unsigned i = 0; i < 4; ++i) {
+        line[11 + 3 * i] = "0123456789abcdef"[values[i] >> 4 & 15];
+        line[12 + 3 * i] = "0123456789abcdef"[values[i] & 15];
+    }
+    wrong(line);
+}
+
+/* A state that never comes. */
+static void waits(unsigned want, int64_t now)
+{
+    static int64_t since;
+    static unsigned at = -1u;
+    if (at != step) {
+        at = step;
+        since = now;
+    }
+    if (now - since >= 60000000)
+        lost(want);
+}
+
 /* The next key, or 0 while the page works or the flash has something to write. */
-static int next(void)
+static int next(int64_t time)
 {
     if (!s3_guard_on() || s3_storage() == S3_PENDING || s3_home_guest_works())
         return 0;
     if (!script) {
-        bool first = s3_home_editing(), here = s3_guest_here();
+        /* The page after the return is one of Settings. */
+        bool first = s3_home_editing() && !s3_home_settings(), here = s3_guest_here();
         script = first ? setup : here ? back : over;
         steps = first ? sizeof setup / sizeof *setup : here ? sizeof back / sizeof *back : 1;
     }
@@ -150,9 +176,11 @@ static int next(void)
     int now = script[step];
     if ((now & 0xf000) == AWAIT) {
         if (view()->state == LINK_GUEST_FAILED)
-            wrong("!flow-failed\n");
-        if (view()->state != (now & 0xff))
+            lost(now & 0xff);
+        if (view()->state != (now & 0xff)) {
+            waits(now & 0xff, time);
             return 0;
+        }
         ++step;
         return 0;
     }
@@ -169,8 +197,7 @@ static int next(void)
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
 {
     (void)map;
-    (void)now;
-    int code = next();
+    int code = next(now);
     *out = (os_key_t){.code = (uint16_t)code, .kind = OS_PRESS};
     return code != 0;
 }
