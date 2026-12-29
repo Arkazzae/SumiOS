@@ -157,8 +157,12 @@ restart. SNTP takes the clock over whenever it answers.
 `download` with the release signatures and results.
 
 * [`conn.c`](conn.c) runs TCP and the [TLS client](../tls/README.md)
-  from the fiber. Key exchange, signatures and path checks yield between
-  budgets. The TLS data callback only
+  from the fiber. Key exchange, signatures and path checks run in budgets
+  of about 3 ms. A turn goes on with them until 10 ms have passed, then it
+  yields, so the last budget may end at about 13 ms. An app that draws all
+  the time leaves about 20 ms between two turns, and with one budget in
+  each a handshake took seconds. While the microphone, the player, an
+  alert or a game runs, a turn is one budget. The TLS data callback only
   records where the plaintext is. The HTTP parser and the service's sink
   run after `tls_read` returns. A TLS stream ends cleanly only with
   close_notify. A bare TCP close is an error.
@@ -198,7 +202,10 @@ restart. SNTP takes the clock over whenever it answers.
   the first static, the second borrowed. A release request up to 10,240
   bytes gets one. A larger request, or a task with no stack left, fails.
 
-Platform hooks: `svc_random`, `svc_utc` and `interrupted()`. Outside a
+Platform hooks: `svc_random`, `svc_utc`, `svc_count`, `svc_turn` and
+`interrupted()`. `svc_count` is a counter that runs within a turn, the
+CPU's cycles on the Cardputer. `svc_turn` says how many of its counts a
+turn may use, 0 for one budget. Outside a
 fiber every wait fails at once.
 
 ## Memory and size
@@ -211,7 +218,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `fiber.c` | 927 | 12 |
 | `fiber_s3.S` | 110 | 0 |
 | `svc/room.c` | 1,582 | 34,680 |
-| `svc/conn.c` | 1,479 | 0 |
+| `svc/conn.c` | 1,937 | 0 |
 | `svc/http.c` | 4,449 | 0 |
 | `svc/rules.c` | 4,313 | 0 |
 | `svc/network.c` | 1,689 | 48 |
@@ -222,7 +229,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/stack.c` | 1,416 | 9,296 |
 | `svc/net.c` | 1,313 | 2,352 |
 | `svc/system.c` | 774 | 2,352 |
-| `svc/board.c` | 180 | 0 |
+| `svc/board.c` | 299 | 1 |
 | `svc/app_store.c` | 8,238 | 57 |
 | `svc/system_update.c` | 3,396 | 718 |
 | `svc/glue.c` | 429 | 36 |
@@ -370,6 +377,7 @@ What the Weather files need beyond the seam, and where it comes from:
 | `settings_current` | | Wi-Fi allowed. With `S3_WIFI`, the manager's stored switch. |
 | `app_hold`, `app_release` | | Nothing: a native app is not unloaded while a service runs. |
 | `svc_random`, `svc_utc` | [`board.c`](board.c): the chip's generator and [`civil.c`](../civil.c) | The QEMU image uses the stack's generator with a fixed seed and its own clock. |
+| `svc_count`, `svc_turn` | [`board.c`](board.c): the cycle counter, and 10 ms without sound or a game | The QEMU image takes one budget a turn. |
 
 Weather uses `download`. News and Nami, later in the same run, use
 `fetch_url`.

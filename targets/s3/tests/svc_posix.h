@@ -11,6 +11,9 @@ unsigned svc_posix_connections(void);
 /* Bind the next connections to this local port, 0 for any. A host may give
  * a port again at once when the other end differs; this makes it happen. */
 void svc_posix_local(uint16_t port);
+/* The hooks of svc.h: what svc_turn answers, 0 at first, and what each call of
+ * svc_count adds, as if the work since the last one had taken it. */
+extern uint32_t svc_posix_turn, svc_posix_tick, svc_posix_count;
 /* Called right before each connect. What it returns is the socket's stamp. */
 extern uint32_t (*svc_posix_stamp)(void);
 /* Socket i, its local port, its stamp and the bytes sent and read on it: 1

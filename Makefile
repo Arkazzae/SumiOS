@@ -762,10 +762,11 @@ $(BUILD)/test_s3_voice: targets/s3/tests/test_voice.c targets/s3/tests/silence.h
                         targets/s3/speaker.c targets/s3/effects.c targets/s3/i2s.c targets/s3/tests/idle.h \
                         $(wildcard targets/s3/card/*.h targets/s3/*.h) components/board/src/es8311.h targets/s3/tests/codec_model.h \
                         components/system/src/synth.h components/system/src/fat.h components/player/include/player/mix.h \
+                        targets/s3/svc/board.c targets/s3/svc/svc.h \
                         sdk/include/sumios/files.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -DS3_FILE_TEST $(S3_IDLE) -Icomponents/portal/src -Icomponents/board/src -Icomponents/system/src \
-		-o $@ $(filter-out targets/s3/i2s.c,$(filter %.c,$^))
+		-o $@ $(filter-out targets/s3/i2s.c targets/s3/svc/board.c,$(filter %.c,$^))
 
 # Recorder on the card's real code, on a card that gets full.
 $(BUILD)/test_s3_recorder: targets/s3/tests/test_recorder.c apps/recorder/app.c $(wildcard apps/common/*.h targets/s3/card/*.h) \

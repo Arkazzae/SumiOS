@@ -18,9 +18,26 @@
 
 #define S3_I2S_TEST
 #include "../i2s.c"
+/* For svc_turn, which asks the real sound code below. */
+#include "../svc/board.c"
 
 static unsigned now;
 static const char *owner = "player";
+static bool in_game;
+
+/* What the rest of board.c links against. */
+bool s3_app_game(void) { return in_game; }
+bool vault_random(uint8_t *out, size_t size) { return memset(out, 0, size) != NULL; }
+void ip_random(ip_stack_t *s, void *out, size_t size) { (void)s, memset(out, 0, size); }
+ip_stack_t *svc_net_stack(void) { return NULL; }
+void svc_net_start(const uint8_t seed[32], void (*set)(void *context, int64_t utc_us), uint32_t at)
+{
+    (void)seed, (void)set, (void)at;
+}
+int64_t s3_wall_utc(void) { return INT64_MIN; }
+void s3_wall_set_us(int64_t us) { (void)us; }
+void weather_start(void) {}
+void svc_play_start(void) {}
 
 const char *s3_app_id(void) { return owner; }
 void s3_app_deny(void) {}
@@ -1036,8 +1053,65 @@ static void memo_stall(void)
     s3_voice_close();
 }
 
+/* A handshake may use 10 ms of a turn, but a single budget as long as the
+ * microphone, the player, an alert or a game needs short passes. */
+static void handshake_turns(void)
+{
+    const uint32_t whole = 10 * 1000 * s3_ticks_us;
+    setup(true);
+    CHECK_EQ(svc_turn(), whole);
+    /* The memo recorder, from the press to the end. */
+    CHECK(s3_voice_key('R'));
+    CHECK_EQ(svc_turn(), 0);
+    CHECK(s3_voice_key(S3_KEY_ESC));
+    CHECK_EQ(svc_turn(), whole);
+    start_memo();
+    CHECK_EQ(svc_turn(), 0);
+    CHECK(s3_voice_key(S3_KEY_ESC));
+    CHECK_EQ(svc_turn(), whole);
+    s3_voice_close();
+    /* The microphone and the speaker of an app. */
+    owner = "recorder";
+    CHECK(os_voice(OS_MICROPHONE) && !s3_voice_capture());
+    CHECK_EQ(svc_turn(), 0);
+    CHECK(os_voice(OS_VOICE_OFF));
+    CHECK_EQ(svc_turn(), whole);
+    int16_t block[64] = {1};
+    CHECK(os_voice(OS_SPEAKER) && os_replay(block, 64));
+    CHECK_EQ(svc_turn(), 0);
+    audio_model.period = 3;
+    drain();
+    s3_pcm_close();
+    CHECK_EQ(svc_turn(), whole);
+    /* An alert, until the last block has left. */
+    os_tone(880, 100);
+    CHECK_EQ(svc_turn(), 0);
+    step(5);
+    CHECK_EQ(svc_turn(), 0);
+    drain();
+    CHECK_EQ(svc_turn(), whole);
+    /* The player, not while it is paused or done. */
+    owner = "player";
+    CHECK(silent_file("/One.MP3", false, 20, 2048));
+    os_track_t track = {.source = "/One.MP3", .title = "One"};
+    CHECK(os_play(&track, 1, 0));
+    CHECK_EQ(svc_turn(), 0);
+    CHECK_EQ(render_blocks(5), 5);
+    CHECK_EQ(s3_play->state, OS_PLAYING);
+    CHECK_EQ(svc_turn(), 0);
+    os_stop();
+    render_blocks(5);
+    CHECK(!s3_play_pending());
+    CHECK_EQ(svc_turn(), whole);
+    in_game = true;
+    CHECK_EQ(svc_turn(), 0);
+    in_game = false;
+    CHECK_EQ(svc_turn(), whole);
+}
+
 int main(void)
 {
+    handshake_turns();
     run(false);
     run(true);
     faults();

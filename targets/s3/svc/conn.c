@@ -89,11 +89,28 @@ static int fill(svc_conn_t *c)
     }
 }
 
+/* The fiber's turn: whether it has worked yet, and since when. An app that
+ * draws all the time leaves about 20 ms between two turns, so a single
+ * budget in each would make a handshake last seconds. */
+typedef struct {
+    uint32_t from;
+    bool worked;
+} turn_t;
+
 /* Sends what tls_poll has and runs its work, one budget at a time, with
- * the other tasks let in between. 0 once it waits for input. */
-static int pump(svc_conn_t *c)
+ * the other tasks let in when the turn is over. 0 once it waits for input. */
+static int pump(svc_conn_t *c, turn_t *turn)
 {
     for (;;) {
+        if (tls_busy(&c->tls)) {
+            if (turn->worked && svc_count() - turn->from >= svc_turn()) {
+                if (!s3_fiber_yield())
+                    return SVC_STOPPED;
+                turn->worked = false;
+            }
+            if (!turn->worked)
+                *turn = (turn_t){svc_count(), true};
+        }
         int n = tls_poll(&c->tls, c->out);
         if (n < 0)
             return SVC_FAILED;
@@ -105,8 +122,6 @@ static int pump(svc_conn_t *c)
         }
         if (!tls_busy(&c->tls))
             return 0;
-        if (!s3_fiber_yield())
-            return SVC_STOPPED;
     }
 }
 
@@ -155,8 +170,9 @@ static int handshake(svc_conn_t *c)
     if (!begun)
         return SVC_REFUSED;
     c->secure = true;
+    turn_t turn = {0};
     for (;;) {
-        int e = pump(c);
+        int e = pump(c, &turn);
         if (e)
             return e;
         if (c->tls.phase == TLS_ACTIVE)
@@ -167,6 +183,7 @@ static int handshake(svc_conn_t *c)
             int got = fill(c);
             if (got <= 0)
                 return got ? got : SVC_FAILED;
+            turn.worked = false; /* It has parked. */
         }
         int used = tls_read(&c->tls, c->rx + c->rx_at, c->rx_size - c->rx_at, NULL, NULL);
         if (used < 0)
@@ -275,11 +292,12 @@ int svc_conn_read(svc_conn_t *c, void *data, size_t size)
         c->rx_at += n;
         return (int)n;
     }
+    turn_t turn = {0};
     for (;;) {
         if (c->plain_size)
             return (int)give(data, &c->plain, &c->plain_size, size);
         /* A KeyUpdate may want an answer before the next record. */
-        int e = pump(c);
+        int e = pump(c, &turn);
         if (e)
             return e;
         if (c->tls.phase == TLS_DONE)

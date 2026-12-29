@@ -260,6 +260,16 @@ int64_t svc_utc(void)
     return utc;
 }
 
+uint32_t svc_count(void)
+{
+    return 0;
+}
+
+uint32_t svc_turn(void)
+{
+    return 0;
+}
+
 static void set_time(void *c, int64_t us)
 {
     (void)c;
