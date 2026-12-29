@@ -21,6 +21,7 @@ enum {
     GBA_SAVE_MAX = 131072,
     GBA_SLOTS = 160,
     GBA_LINKS = 16,
+    GBA_WORDS = 24,
     /* Pages from and to the card in one frame. Only a guard: at 1.1 ms a page read it
      * is 5.5 s, and the app may run two frames before the watchdog's 15 s are over. */
     GBA_IO_LIMIT = 5000,
@@ -50,12 +51,16 @@ typedef struct {
     uint32_t tag;
     uintptr_t base;
 } gba_link_t;
-/* The registers at the last round of a loop that may only be waiting. */
+/* A loop that may only be waiting, see gba_round in cpu.c: the processor at one of its
+ * jumps back, and the words it has changed since then with their old values. */
 typedef struct {
-    const uint8_t *at;
-    unsigned left, tries, cycles;
-    bool armed;
-    uint32_t r[15], neg, zero, carry, over;
+    uint32_t r[15], psr, pc;
+    unsigned next, cycles, first, period, left, wait;
+    bool watch, asleep, looks, events, again;
+    uint8_t words;
+    struct {
+        uint32_t at, old;
+    } word[GBA_WORDS];
 } gba_loop_t;
 typedef struct {
     /* What every instruction needs comes first, within reach of a short load. */
@@ -67,7 +72,6 @@ typedef struct {
     unsigned code_size, fetch[2], jump;
     gba_link_t link[2][GBA_LINKS];
     gba_loop_t loop;
-    bool volatile_read;
     uint32_t single;
     uint8_t iwram[32768], vram[98304];
     uint16_t palette[512], oam[512], io[512];

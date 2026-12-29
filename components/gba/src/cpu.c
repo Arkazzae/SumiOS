@@ -37,6 +37,7 @@ static void status(gba_t *g, uint32_t psr)
 {
     gba_cpu_t *c = &g->cpu;
     unsigned a = bank(c->psr), b = bank(psr);
+    gba_drop(g);
     if (a != b) {
         if (a == 1 || b == 1)
             for (unsigned j = 0; j < 5; j++) {
@@ -246,7 +247,6 @@ static bool enter(gba_t *g)
     g->fetch[0] = next[region & 15];
     g->fetch[1] = first[region & 15];
     g->jump = g->fetch[0] + g->fetch[1];
-    g->loop.at = NULL;
     if (a & (size - 1)) {
         gba_fail(g, GBA_UNSUPPORTED);
         return false;
@@ -316,58 +316,91 @@ static bool polling(const gba_cpu_t *c, const uint8_t *branch)
     unsigned addr = c->r[s] + 2 * ((load >> 6) & 31);
     return addr == 0x4000006 || addr == 0x4000004;
 }
-/* Loops that wait for an interrupt read a flag and jump back. When such a loop has
- * no store and no call, and comes round with the same registers, it goes on like
- * that until the next event: nothing else changes what it reads. Then whole rounds
- * are taken at once, to the clock. ip is behind the branch, to the target. */
-static bool waits(const uint8_t *to, const uint8_t *ip)
-{
-    for (; to < ip; to += 2) {
-        unsigned op = fetch(to, true), top = op >> 11;
-        bool load = top >= 12 && top <= 19 ? top & 1 : (op >> 12) == 5 && ((op >> 9) & 7) >= 3;
-        bool high = top == 8 && (op >> 8 & 3) != 3 && ((op >> 8 & 3) == 1 || (op & 0x87) != 0x87);
-        if (!(top < 8 || high || top == 9 || load || top == 20 || top == 21 || top == 26 ||
-              (top == 27 && op < 0xde00) || top == 28))
-            return false;
-    }
-    return true;
-}
-static unsigned round_trip(gba_t *g, const uint8_t *to, const uint8_t *ip, unsigned cycles)
+/* Most programs spend the rest of a picture in a loop that waits for an interrupt,
+ * often with calls in it. Such a loop is found at a jump back: from there one round
+ * is watched, and when it comes to the same jump with the same registers and flags,
+ * has read nothing that goes on by itself and has left every word of memory as it
+ * was, each further round does the same. Then the processor sleeps until something
+ * happens that it can notice, and gba_wake makes up for the time in whole rounds. */
+enum { ROUND_CLOCKS = 6000, WAIT_MOST = 256 };
+void gba_drop(gba_t *g)
 {
     gba_loop_t *l = &g->loop;
-    uint32_t *r = g->cpu.r;
-    if (l->at != ip) {
-        l->at = ip;
-        l->left = 4;
-        l->armed = false;
-        return cycles;
-    }
-    l->left = UINT32_MAX; /* Not again before the next event. */
-    if (!l->armed) {
-        if (!waits(to, ip))
-            return cycles;
-    } else {
-        unsigned same = r[0] == l->r[0];
-        for (unsigned i = 1; i < 15; i++)
-            same &= r[i] == l->r[i];
-        if (same && !g->volatile_read && g->cpu.neg == l->neg && g->cpu.zero == l->zero &&
-            g->cpu.carry == l->carry && g->cpu.over == l->over && cycles < g->limit) {
-            unsigned period = cycles - l->cycles;
-            return cycles + (g->limit - 1 - cycles) / period * period;
-        }
-        if (++l->tries > 4)
-            return cycles;
-    }
-    memcpy(l->r, r, sizeof l->r);
-    l->neg = g->cpu.neg;
-    l->zero = g->cpu.zero;
-    l->carry = g->cpu.carry;
-    l->over = g->cpu.over;
-    l->cycles = cycles;
-    l->armed = true;
+    if (!l->watch)
+        return;
+    l->watch = false;
+    l->left = l->wait;
+    if (l->wait < WAIT_MOST)
+        l->wait *= 2;
+}
+static __attribute__((noinline)) unsigned round_trip(gba_t *g, uint32_t pc, unsigned next,
+                                                     unsigned cycles)
+{
+    gba_loop_t *l = &g->loop;
+    uint32_t psr = packed(&g->cpu);
     l->left = 1;
-    g->volatile_read = false;
+    if (l->watch) {
+        if (pc != l->pc || psr != l->psr || next != l->next ||
+            memcmp(l->r, g->cpu.r, sizeof l->r)) {
+            if (cycles - l->cycles > ROUND_CLOCKS)
+                gba_drop(g);
+            return cycles;
+        }
+        unsigned i = 0;
+        g->cycles = cycles;
+        while (i < l->words && gba_data(g, l->word[i].at, 4) == l->word[i].old)
+            i++;
+        if (i == l->words) {
+            l->period = cycles - l->cycles;
+            l->watch = false;
+            l->wait = GBA_WAIT;
+            l->left = ~0u;
+            if (!l->looks) {
+                l->asleep = true;
+                l->cycles = cycles;
+                g->limit = 0;
+            } else {
+                l->again = true;
+                if (!l->events && cycles < g->limit)
+                    cycles += (g->limit - 1 - cycles) / l->period * l->period;
+            }
+            return cycles;
+        }
+        /* The first round may differ, by what lay on the stack. */
+        if (cycles - l->first > ROUND_CLOCKS) {
+            gba_drop(g);
+            return cycles;
+        }
+    } else {
+        l->first = cycles;
+        memset(g->link[1], 0xff, sizeof g->link[1]);
+    }
+    memcpy(l->r, g->cpu.r, sizeof l->r);
+    l->psr = psr;
+    l->pc = pc;
+    l->next = next;
+    l->cycles = cycles;
+    l->words = 0;
+    l->looks = l->events = false;
+    l->watch = true;
     return cycles;
+}
+void gba_wake(gba_t *g)
+{
+    gba_loop_t *l = &g->loop;
+    unsigned now = g->cycles, stop = g->stop, slept = now - l->cycles;
+    l->asleep = false;
+    if (slept) {
+        /* The jump may lie in the line before: this clock starts at the last round. */
+        g->cycles = 0;
+        g->limit = g->stop = (slept - 1) % l->period + 1;
+        l->left = ~0u;
+        now -= g->limit;
+        gba_execute(g);
+        g->cycles += now;
+    }
+    g->stop = stop;
+    l->left = 1;
 }
 
 /* A load or store of the inner loops. IWRAM first, then a page that has been used
@@ -397,6 +430,17 @@ static inline uint32_t load(gba_t *g, uint32_t a, unsigned w, unsigned *cycles)
     *cycles += 1 + g->wait[0][w == 4][region & 15];
     return v;
 }
+static __attribute__((noinline)) bool save_near(gba_t *g, uint32_t a, uint32_t v, unsigned w,
+                                                unsigned cycles, const uint8_t *ip, bool code)
+{
+    if (code) {
+        keep(g, ip);
+        gba_drop(g);
+    }
+    g->cycles = cycles;
+    gba_store(g, a, v, w);
+    return !code;
+}
 /* False when the program has overwritten what it has already fetched. */
 static inline bool save(gba_t *g, uint32_t a, uint32_t v, unsigned w, unsigned *cycles,
                         const uint8_t *ip)
@@ -405,16 +449,16 @@ static inline bool save(gba_t *g, uint32_t a, uint32_t v, unsigned w, unsigned *
     if (region == 3) {
         uint8_t *p = g->iwram + off;
         bool code = overwrites(p, ip);
-        if (code)
-            keep(g, ip);
+        *cycles += 1;
+        if (code || g->loop.watch)
+            return save_near(g, a, v, w, *cycles - 1, ip, code);
         if (w == 4)
             *(word_t *)p = v;
         else if (w == 2)
             *(half_t *)p = v;
         else
             *p = v;
-        *cycles += 1;
-        return !code;
+        return true;
     }
     unsigned clocks = g->wait[0][w == 4][region & 15];
     const gba_link_t *l = &g->link[1][(a >> 10) & (GBA_LINKS - 1)];
@@ -444,12 +488,21 @@ static unsigned count_of(unsigned list)
 static bool run(gba_t *g, uint32_t a, unsigned list, unsigned count, bool load,
                 const uint8_t *ip, unsigned *cycles)
 {
-    uint8_t *p = run_of(g, a, count * 4, !load);
-    if (!p || (!load && p < ip + 8 && p + count * 4 > ip))
-        return false;
-    word_t *w = (word_t *)p;
     uint32_t *r = g->cpu.r;
     unsigned first = g->wait[0][1][(a >> 24) & 15];
+    uint8_t *p = run_of(g, a, count * 4, !load && !g->loop.watch);
+    if (!p || (!load && p < ip + 8 && p + count * 4 > ip))
+        return false;
+    if (!load && g->loop.watch) {
+        *cycles += count * first;
+        for (; list; list >>= 1, r++)
+            if (list & 1) {
+                gba_store(g, a, *r, 4);
+                a += 4;
+            }
+        return true;
+    }
+    word_t *w = (word_t *)p;
     if (load) {
         *cycles += 1 + first + (count - 1) * g->wait[1][1][(a >> 24) & 15];
         for (; list; list >>= 1, r++)
@@ -467,6 +520,7 @@ static bool run(gba_t *g, uint32_t a, unsigned list, unsigned count, bool load,
 static void before_call(gba_t *g, const uint8_t *ip, unsigned cycles)
 {
     gba_cpu_t *c = &g->cpu;
+    gba_drop(g);
     c->pc = address(g, ip);
     c->r[15] = c->pc + (c->psr & THUMB ? 2 : 4);
     keep(g, ip);
@@ -856,27 +910,32 @@ called:
 branch:
     to = ip + 2 + (int8_t)op * 2;
 taken:
+    if (to < ip && !--g->loop.left) {
+        cycles = round_trip(g, address(g, ip) - 2, next, cycles);
+        if (g->loop.asleep) {
+            ip -= 2;
+            goto sleep;
+        }
+    }
     if ((uintptr_t)to - (uintptr_t)g->code >= g->code_size || to == ip) {
         t = address(g, to);
         bus = false;
         goto far;
     }
-    if ((uintptr_t)ip - (uintptr_t)to - 1 < 34) {
-        if (!g->timers && (op & 0xf0ff) == 0xd0fc && g->code != g->iwram && polling(c, ip - 2))
-            goto still;
-        cycles += next + g->jump;
-        if (cycles < g->limit && (g->loop.at != ip || !--g->loop.left))
-            cycles = round_trip(g, to, ip, cycles);
-        goto arrived;
-    }
+    if (!g->timers && (op & 0xf0ff) == 0xd0fc && g->code != g->iwram && polling(c, ip - 2))
+        goto still;
 local:
     cycles += next + g->jump;
-arrived:
     ip = to;
     next = g->fetch[0];
     if (cycles < g->limit)
         goto dispatch;
     c->data_bus = false;
+    c->pipe_pc = 0;
+    c->pc = address(g, ip);
+    goto left;
+sleep: /* In front of the jump that closes the round. */
+    c->data_bus = next != g->fetch[0];
     c->pipe_pc = 0;
     c->pc = address(g, ip);
     goto left;
@@ -1085,6 +1144,13 @@ dispatch:
         to = ip + 4 + (int32_t)sign_ext(op & 0xffffff, 24) * 4;
         if (op == 0xeafffffe && !g->timers)
             goto still;
+        if (to < ip && !(op & (1 << 24)) && !--g->loop.left) {
+            cycles = round_trip(g, address(g, ip) - 4, next, cycles);
+            if (g->loop.asleep) {
+                ip -= 4;
+                goto sleep;
+            }
+        }
         if ((uintptr_t)to - (uintptr_t)g->code < g->code_size && to != ip)
             goto local;
         t = address(g, to);
@@ -1225,6 +1291,11 @@ local:
     if (cycles < g->limit)
         goto dispatch;
     c->data_bus = false;
+    c->pipe_pc = 0;
+    c->pc = address(g, ip);
+    goto left;
+sleep: /* In front of the jump that closes the round. */
+    c->data_bus = next != g->fetch[0];
     c->pipe_pc = 0;
     c->pc = address(g, ip);
     goto left;

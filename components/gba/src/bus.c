@@ -253,11 +253,11 @@ uint32_t gba_data(gba_t *g, uint32_t a, unsigned w)
 {
     unsigned high = a >> 24;
     if (high == 14 || high == 15) {
-        g->volatile_read = true;
+        gba_drop(g);
         return (gba_chip_read(g, a) * 0x01010101u) & mask(w);
     }
     if (serial(g, a)) {
-        g->volatile_read = true;
+        gba_drop(g);
         return gba_serial_read(g);
     }
     a &= ~(w - 1);
@@ -278,8 +278,12 @@ uint32_t gba_data(gba_t *g, uint32_t a, unsigned w)
             break;
         if ((a & 0x3f0) == 0x100) {
             gba_sync(g);
-            g->volatile_read = true;
+            gba_drop(g);
         }
+        /* An event changes these: the line and the interrupts that wait. The buttons
+         * change only between two frames, where no loop is asleep. */
+        if ((a & ~3u) == 0x4000004 || (a & ~3u) == 0x4000200)
+            g->loop.looks = true;
         return get((uint8_t *)g->io + (a & 1023), w);
     case 5:
         return get((uint8_t *)g->palette + (a & 1023), w);
@@ -315,9 +319,36 @@ void gba_write(gba_t *g, uint32_t a, uint32_t v, unsigned w)
     g->cpu.data_bus = true;
     gba_store(g, a, v, w);
 }
+/* A store while a loop is watched. True when it changes nothing. */
+static bool watched(gba_t *g, uint32_t a, uint32_t v, unsigned w)
+{
+    gba_loop_t *l = &g->loop;
+    unsigned shift = (a & 3 & (0u - w)) * 8;
+    a &= a >> 24 == 3 ? 0x03007ffc : 0x0203fffc;
+    uint32_t old = gba_data(g, a, 4);
+    if (((old >> shift ^ v) & mask(w)) == 0)
+        return true;
+    unsigned i = 0;
+    while (i < l->words && l->word[i].at != a)
+        i++;
+    if (i == GBA_WORDS)
+        gba_drop(g);
+    else if (i == l->words) {
+        l->word[i].at = a;
+        l->word[i].old = old;
+        l->words++;
+    }
+    return false;
+}
 void gba_store(gba_t *g, uint32_t a, uint32_t v, unsigned w)
 {
     unsigned high = a >> 24;
+    if (g->loop.watch) {
+        if (high != 2 && high != 3)
+            gba_drop(g);
+        else if (watched(g, a, v, w))
+            return;
+    }
     if (high == 14 || high == 15) {
         gba_chip_write(g, a, (v >> ((a & (w - 1)) * 8)) & 255);
         return;
@@ -333,7 +364,7 @@ void gba_store(gba_t *g, uint32_t a, uint32_t v, unsigned w)
         if (!g->resident[tag] && (!g->back[tag] || (g->back[tag] & 0x8000)) &&
             ((v ^ (g->fill[tag] >> ((a & 3) * 8))) & mask(w)) == 0)
             return;
-        uint8_t *p = gba_link(g, a, true);
+        uint8_t *p = g->loop.watch ? gba_page(g, tag, true) : gba_link(g, a, true);
         if (p)
             put(p + (a & 1023), v, w);
         break;
@@ -414,6 +445,7 @@ gba_result_t gba_init(gba_t *g, size_t bytes, void *user, unsigned size, gba_rom
     g->cpu.bank[2][0] = 0x03007fa0;
     g->cpu.bank[3][0] = 0x03007fe0;
     g->latch = 0xe129f000;
+    g->loop.left = g->loop.wait = GBA_WAIT;
     gba_unlink(g);
     gba_io(g, 0x204, 0, 65535);
     REG(0) = 128;
