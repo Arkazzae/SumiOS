@@ -106,6 +106,34 @@ static void processor(void)
     CHECK_EQ(snes_read(&s, 0x4216), 1);
 }
 
+/* Instructions fetched from ports see the beam at the time of the operand read. */
+static void port_operands(void)
+{
+    memset(cart, 0, sizeof cart);
+    header(cart, false);
+    /* $2136 returns $09 (ORA immediate). Reading $2137 latches the beam. */
+    for (unsigned wide = 0; wide <= 1; wide++) {
+        CHECK_EQ(boot(32768), SNES_OK);
+        s.ppu.matrix[0] = 0x2400;
+        s.ppu.matrix[1] = 0x4000;
+        s.cpu.pc = 0x2136;
+        if (wide) {
+            s.cpu.emu = false;
+            s.cpu.p &= ~M;
+        }
+        snes_execute(&s, 1);
+        CHECK_EQ(s.cycles, 2 + wide);
+        CHECK_EQ(s.ppu.latched_h, 2 * s.cycles);
+    }
+    /* $4211 returns $80 (BRA), then $4212 sees horizontal blanking. */
+    CHECK_EQ(boot(32768), SNES_OK);
+    s.irq = true;
+    s.cpu.pc = 0x4211;
+    s.cycles = SNES_HBLANK - 1;
+    snes_execute(&s, SNES_HBLANK);
+    CHECK_EQ(s.cpu.pc, 0x4213 + 64);
+}
+
 /* A program changes one IRQ register on line 0 while its handler counts the IRQs of a frame. */
 static void interrupts(void)
 {
@@ -551,6 +579,7 @@ int main(void)
 {
     mapping();
     processor();
+    port_operands();
     interrupts();
     loops();
     graphics();
