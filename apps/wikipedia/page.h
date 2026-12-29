@@ -11,6 +11,7 @@ enum {
     LAST_LINE = 110,
     PARAGRAPH = 4,
     LOOKAHEAD = 1536, /* More than any line, with the start of the next one. */
+    TEAR_LAST = 64,   /* The lowest line with room for a torn edge and its words below it. */
 };
 
 static size_t title_line(const char *t)
@@ -53,6 +54,15 @@ static bool lay(wiki_t *a, uint32_t from, page_t *p)
         if (!*t) {
             if (!a->done || at < a->total)
                 return false;
+            chain = -1;
+            break;
+        }
+        if (a->cut && at == a->cut_at) {
+            if (p->count && y > TEAR_LAST)
+                break;
+            y += p->count ? 9 : from ? 12 : -7;
+            p->line[p->count++] = (line_t){.at = at, .y = (uint8_t)y, .kind = TEAR};
+            at = a->total;
             chain = -1;
             break;
         }
@@ -128,6 +138,11 @@ static void show_page(wiki_t *a, const page_t *p)
     a->stale = true;
 }
 
+/* The page on the screen ends where the text was cut short. */
+static bool torn(const wiki_t *a)
+{
+    return a->page.count && a->page.line[a->page.count - 1].kind == TEAR;
+}
 static void push(wiki_t *a, uint32_t at)
 {
     if (a->back_count == BACK)

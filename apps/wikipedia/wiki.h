@@ -66,7 +66,9 @@ typedef struct {
     char text[192];
 } index_t;
 
-typedef enum { TEXT_LINE, SECTION, SUBSECTION } kind_t;
+typedef enum { TEXT_LINE, SECTION, SUBSECTION, TEAR } kind_t;
+/* Why the text ends early. */
+typedef enum { WHOLE, LINK_LOST, NO_ROOM } cut_t;
 typedef struct {
     uint32_t at;
     uint16_t size;
@@ -128,6 +130,8 @@ typedef struct {
     uint32_t total;       /* Of the text so far. */
     uint32_t start, size; /* The part in `text`. */
     bool filed;           /* The rest is in the file `path`. */
+    cut_t cut;
+    uint32_t cut_at; /* Where a line stands for what is missing. */
     uint32_t back[BACK];
     uint8_t back_count;
     page_t page;

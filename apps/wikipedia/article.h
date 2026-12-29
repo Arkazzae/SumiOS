@@ -193,8 +193,8 @@ static void emit(wiki_t *a, const char *s, size_t n)
     a->total += (uint32_t)n;
 }
 
-/* Ends the article after what is in memory, with a word about why. */
-static void cut_short(wiki_t *a, const char *why)
+/* Ends the article after what is in memory. The last line stands for the rest. */
+static void cut_short(wiki_t *a, cut_t why)
 {
     uint32_t n = a->size;
     if (n && a->text[n - 1] != '\n') {
@@ -213,8 +213,10 @@ static void cut_short(wiki_t *a, const char *why)
         n = WINDOW;
     if (n && a->text[n - 1] != '\n')
         a->text[n++] = '\n';
-    int more = snprintf(a->text + n, TAIL - 1, "%s\n", why);
-    a->size = a->total = n + (uint32_t)more;
+    a->cut = why;
+    a->cut_at = n;
+    strcpy(a->text + n, "-\n");
+    a->size = a->total = n + 2;
     while (a->head_count && a->heads[a->head_count - 1].at >= n)
         a->head_count--;
     a->overflow = a->filed = false;
@@ -264,6 +266,7 @@ static void clear_article(wiki_t *a)
     a->contents = a->done = a->in_text = a->overflow = a->stuck = a->turning = a->filed = false;
     a->checking = false;
     a->base = a->total = a->start = a->size = 0;
+    a->cut = WHOLE;
     a->head_count = a->back_count = 0;
     a->text[0] = 0;
 }

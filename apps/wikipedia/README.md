@@ -25,7 +25,7 @@ An article that has arrived whole stays in `/wiki/en/Its title.txt`, with a fold
 
 Opening an article from the results downloads it again and replaces the copy. When that fails, the copy opens.
 
-Without a card, or when it is full, a long article ends after about 24 KB.
+Without a card, or when it is full, a long article ends after about 24 KB. The torn page there says why, and Enter loads the article again once there is a card with room. It is the same when the connection breaks off.
 
 ## Your own articles
 

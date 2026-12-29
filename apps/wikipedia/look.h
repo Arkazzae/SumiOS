@@ -114,22 +114,23 @@ static unsigned between(unsigned from, unsigned to, int part)
     }
     return c;
 }
-static void shelf(const wiki_t *a, gfx_surface_t *s, int64_t now)
+/* `how` it went with the word, whose volume is out. */
+static void shelf(const wiki_t *a, gfx_surface_t *s, int64_t now, outcome_t how, const char *word)
 {
     int t = a->slid ? (int)((now - a->slid) * 256 / SLIDE) : 256;
     t = t < 0 ? 0 : t > 256 ? 256 : t;
     int out = 256 - (256 - t) * (256 - t) / 256;
-    bool wrong = a->outcome == BUSY || a->outcome == FAILED;
+    bool wrong = how == BUSY || how == FAILED;
     const uint16_t *label = labels(a);
-    const char *typed = a->query + strspn(a->query, " ");
-    uint32_t wanted = capital(gfx_utf8(&typed, typed + strlen(typed)));
+    word += strspn(word, " ");
+    uint32_t wanted = capital(gfx_utf8(&word, word + strlen(word)));
     for (int i = 0; i < VOLUMES; i++) {
         /* K has Ł in it. The volume that is out shows the letter that was typed. */
-        uint32_t letter = i == a->volume ? wanted : label[i];
+        uint32_t letter = i == a->volume && wanted ? wanted : label[i];
         int part = i == a->volume ? out : i == a->before ? 256 - out : 0;
-        if (a->outcome == OFFLINE)
+        if (how == OFFLINE)
             volume(s, i, PULLED * part / 256, letter, LOST, 0xb9bfc6, SHADE);
-        else if (a->outcome == NOTHING && i == a->volume) {
+        else if (how == NOTHING && i == a->volume) {
             int x = i * 241 / VOLUMES, w = (i + 1) * 241 / VOLUMES - x - 1;
             char text[4];
             size_t n = utf8(text, letter);
@@ -245,7 +246,7 @@ static void draw_search(wiki_t *a, gfx_surface_t *s, int64_t now)
     if (!*a->query) {
         if (count * RECENT_ROW <= SHELF - LIST &&
             (a->scan == SCANNED || now >= a->scan_since + UNSAID))
-            shelf(a, s, now);
+            shelf(a, s, now, a->outcome, a->query);
         if (count)
             draw_recent(a, s);
         else if (a->scan == SCANNED)
@@ -253,7 +254,7 @@ static void draw_search(wiki_t *a, gfx_surface_t *s, int64_t now)
         return;
     }
     if (count * ROW <= SHELF - PULLED - LIST)
-        shelf(a, s, now);
+        shelf(a, s, now, a->outcome, a->query);
     if (count)
         draw_results(a, s);
     else if (a->outcome == NOTHING)
@@ -334,31 +335,59 @@ static int draw_title(const wiki_t *a, gfx_surface_t *s, bool nameless)
     fill(s, LEFT, rule, COLUMN, 1, RULE);
     return rule;
 }
+/* No text: the title, what is the case, and the shelf that the volume comes from. */
+static void draw_absent(const wiki_t *a, gfx_surface_t *s, int64_t now)
+{
+    bool nameless = !a->article.title[0], late = long_wait(a, now);
+    if (a->state == WAITING) {
+        if (nameless && !late)
+            return;
+        int rule = draw_title(a, s, nameless);
+        if (!late)
+            return;
+        shelf(a, s, now, WAITING, a->article.title);
+        if (rule <= 47)
+            L(LEFT, rule + 18, T(LOADING), Small, GREY);
+        return;
+    }
+    style_text(s, LEFT, 24, nameless ? T(RANDOM) : a->article.title, Title, INK, COLUMN);
+    fill(s, LEFT, 33, COLUMN, 1, RULE);
+    shelf(a, s, now, a->state, a->article.title);
+    say_above(s,
+              a->state == NOTHING   ? T(NO_TEXT)
+              : a->state == OFFLINE ? T(OFFLINE)
+              : a->state == BUSY    ? T(BUSY)
+                                    : T(FAILED),
+              a->state != NOTHING ? T(AGAIN)
+              : a->random         ? T(ANOTHER)
+                                  : T(GO_BACK),
+              true);
+}
+/* The page is torn off at `y`. Under it is the cloth of the cover, with what is missing. */
+static void draw_tear(const wiki_t *a, gfx_surface_t *s, int y)
+{
+    static const uint8_t edge[] = {4,  7, 5, 10, 8, 12, 7, 9, 3, 6,  2,  7, 10, 8, 13, 9,
+                                   12, 6, 4, 6,  1, 4,  8, 5, 9, 12, 10, 6, 9,  5, 7};
+    for (int x = 0; x < 240; x++) {
+        int i = x / 8, at = y + (edge[i] * (8 - x % 8) + edge[i + 1] * (x % 8)) / 8;
+        fill(s, x, at, 1, 2, i % 3 ? SHADE : PALE); /* The fibres of the paper. */
+        fill(s, x, at + 2, 1, BOTTOM - at - 2, DEEP);
+    }
+    uint32_t free_kb, total_kb;
+    int middle = (y + 8 + BOTTOM) / 2;
+    L(LEFT, middle - 1, a->cut == NO_ROOM ? T(NO_ROOM) : T(BROKEN_OFF), Medium, PAPER);
+    L(LEFT, middle + 17,
+      a->cut != NO_ROOM               ? T(AGAIN)
+      : os_space(&free_kb, &total_kb) ? T(FREE_CARD)
+                                      : T(INSERT_CARD),
+      Small, PALE);
+}
 static void draw_article(wiki_t *a, gfx_surface_t *s, int64_t now)
 {
     const page_t *p = &a->page;
     clear(s, PAPER);
     if (a->state != FOUND) {
-        bool nameless = !a->article.title[0], waiting = a->state == WAITING,
-             late = long_wait(a, now);
-        if (nameless && waiting && !late)
-            return;
-        int y = draw_title(a, s, nameless) + 18;
-        if (waiting && late)
-            L(LEFT, y, T(LOADING), Small, GREY);
-        if (waiting)
-            return;
-        L(LEFT, y + 4,
-          a->state == NOTHING   ? T(NO_TEXT)
-          : a->state == OFFLINE ? T(OFFLINE)
-          : a->state == BUSY    ? T(BUSY)
-                                : T(FAILED),
-          Medium, INK);
-        L(LEFT, y + 23,
-          a->state != NOTHING ? T(AGAIN)
-          : a->random         ? T(ANOTHER)
-                              : T(GO_BACK),
-          Small, GREY);
+        draw_absent(a, s, now);
         return;
     }
     if (!p->from)
@@ -366,6 +395,10 @@ static void draw_article(wiki_t *a, gfx_surface_t *s, int64_t now)
     static const os_font_t fonts[] = {Small, Medium, SmallB};
     for (int i = 0; i < p->count; i++) {
         const line_t *l = &p->line[i];
+        if (l->kind == TEAR) {
+            draw_tear(a, s, l->y);
+            return;
+        }
         if (l->at < a->start || l->at + l->size > a->start + a->size)
             continue;
         gfx_style_t st = {os_font(fonts[l->kind]), GFX_LEFT, 0, ink(INK)};
