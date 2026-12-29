@@ -166,6 +166,8 @@ A key stays down until a report without it, so send eight zeros after each press
 
 `os_hid(OS_HID_OFF)`, a change of the way and the end of the app let all keys go. Over USB they also drop the reports that still wait, so give the last ones about 100 ms.
 
+When the screen [locks](../owner/lock.md), the system lets all keys go, drops the reports that still wait and closes the connection. The app draws nothing until the PIN is typed. Then `failed` is true: call `os_hid` again, and do not go on with a text by yourself.
+
 ## os_turn
 
 ```c
