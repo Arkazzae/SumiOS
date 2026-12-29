@@ -5,7 +5,7 @@
   "division_by_zero": "Division durch null",
   "not_real": "Keine reelle Zahl",
   "too_large": "Zu groß",
-  "below_absolute_zero": "Unter dem absoluten Nullpunkt",
+  "below_absolute_zero": "Unter 0 Kelvin",
   "length": "Länge",
   "mass": "Masse",
   "temperature": "Temperatur",
