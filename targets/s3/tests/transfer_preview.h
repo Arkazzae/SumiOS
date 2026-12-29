@@ -1,14 +1,14 @@
 #pragma once
 #include "transfer_vectors.h"
 
+static unsigned preview_position;
 static unsigned preview_receive(uint8_t *bytes, unsigned room)
 {
-    static unsigned offset;
-    unsigned n = sizeof sample - offset;
+    unsigned n = sizeof sample - preview_position;
     if (n > room)
         n = room;
-    memcpy(bytes, sample + offset, n);
-    offset += n;
+    memcpy(bytes, sample + preview_position, n);
+    preview_position += n;
     return n;
 }
 

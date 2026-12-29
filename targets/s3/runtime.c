@@ -34,6 +34,7 @@
 #include "ir.h"
 #include "home.h"
 #include "layout.h"
+#include "shot.h"
 #endif
 #ifdef S3_GUARD
 #include "guard.h"
@@ -176,6 +177,9 @@ enum { TIMERS, INPUT, SENSOR, SAVE,
     USB_TASK,
 #endif
     REDRAW, LIGHT,
+#ifdef S3_BOOT_APPS
+    SHOT,
+#endif
 #ifdef S3_FLASH_STORE
     BATTERY, SOUND,
 #endif
@@ -461,6 +465,8 @@ static void light(void *context, uint32_t now)
 #endif
 #ifdef S3_BOOT_APPS
     facts.game = s3_app_game();
+    if (s3_shot_busy())
+        facts.held = s->desktop->now + 1000000;
 #endif
     int64_t next;
     awake_state_t state = awake_at(&s->awake, s->desktop->now, &facts, &next);
@@ -496,7 +502,6 @@ static void timers(void *context, uint32_t now)
     if (now / 1000 != s->previous / 1000)
         send("@tick\n");
 #endif
-    s->previous = now;
 #ifdef S3_BOOT_APPS
     s3_ir_poll();
     if (s3_notice_tick(d->now)) {
@@ -506,7 +511,10 @@ static void timers(void *context, uint32_t now)
         if (d->view == HOME)
             redraw(s, now);
     }
+    if (s3_shot_busy())
+        return; /* What counts on the screen stands still, and then makes up for it. */
 #endif
+    s->previous = now;
     unsigned before = d->elapsed / 100;
     if (d->running)
         d->elapsed = (d->elapsed + ms) % 6000000;
@@ -798,6 +806,10 @@ static void input(void *context, uint32_t now)
 {
     session_t *s = context;
     unsigned taken = 0;
+#ifdef S3_BOOT_APPS
+    if (s3_shot_busy())
+        return;
+#endif
     do {
         take_input(s, now);
     } while (++taken < S3_KEYS_MOST && s->desktop->keyboard && s3_keys_waiting());
@@ -806,6 +818,14 @@ static void input(void *context, uint32_t now)
 static void paint(void *context, uint32_t now)
 {
     session_t *s = context;
+#ifdef S3_BOOT_APPS
+    if (s->awake.state == AWAKE_DARK)
+        s->desktop->shoot = false;
+    if (s3_shot_busy()) {
+        s3_arm(&s->tasks[REDRAW], now, 2, 0);
+        return;
+    }
+#endif
     if (s->awake.state == AWAKE_DARK)
         return;
 #ifdef S3_CARD
@@ -840,7 +860,29 @@ static void paint(void *context, uint32_t now)
     } else if (s->desktop->next_draw != INT64_MAX) {
         s3_arm(&s->tasks[REDRAW], now, s3_draw_delay(s->desktop->now, s->desktop->next_draw), 0);
     }
+#ifdef S3_BOOT_APPS
+    if (s->desktop->shoot && !s->offset && s3_strip_piece()) {
+        s->desktop->shoot = false;
+        if (s3_shot_start(s->desktop))
+            s3_arm(&s->tasks[SHOT], now, 0, 0);
+        else
+            redraw(s, now);
+    }
+#endif
 }
+
+#ifdef S3_BOOT_APPS
+/* A turn of the screenshot, between those of the sound. */
+static void shot(void *context, uint32_t now)
+{
+    session_t *s = context;
+    s3_shot_step(s->desktop);
+    if (s3_shot_busy())
+        s3_arm(&s->tasks[SHOT], now, 0, 0);
+    else
+        redraw(s, now);
+}
+#endif
 
 #ifdef S3_CARD
 static void usb_step(void *context, uint32_t now)
@@ -964,6 +1006,9 @@ static void interact(desktop_t *d)
     s.tasks[USB_TASK].run = usb_step;
 #endif
     s.tasks[LIGHT].run = light;
+#ifdef S3_BOOT_APPS
+    s.tasks[SHOT].run = shot;
+#endif
     s3_arm(&s.tasks[LIGHT], 0, 0, 0);
 #ifdef S3_SERVICES
     s.tasks[SERVICES].run = services;
@@ -1011,7 +1056,7 @@ static void interact(desktop_t *d)
         if (!wait) {
 #ifdef S3_BOOT_APPS
             /* Before the tasks, which then draw what came of it. */
-            if (s3_launch_step(d))
+            if (!s3_shot_busy() && s3_launch_step(d))
                 redraw(&s, now);
 #endif
             s3_run(s.tasks, TASKS, &s, now);

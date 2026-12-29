@@ -66,7 +66,7 @@ blocks.c: blocks_stop blocks_lent
 bmi270.c: put
 civil.c: os_time s3_notice s3_notice_tick s3_notice_focus s3_wall_update s3_notice_at front
 color.c: gfx_grey gfx_rgb
-desktop.c: s3_strip_piece s3_strip label
+desktop.c: s3_strip_piece s3_strip s3_bare_strip label
 files.c: s3_files_release live_stream
 guard.c: s3_guard_pass
 hid.c: s3_hid_pending s3_hid_draining

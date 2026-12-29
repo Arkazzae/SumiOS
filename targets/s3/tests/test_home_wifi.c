@@ -130,5 +130,11 @@ int main(void)
     joined = changed = true;
     level(-62);
     CHECK_EQ(s3_home_bars(), 2);
+
+    /* What a screenshot asks: the editors for a password, pairing and the Portal. */
+    for (uint8_t edit = 0; edit < 8; ++edit) {
+        shell.edit = edit;
+        CHECK_EQ(s3_home_secret(), edit == 1 || edit == 4 || edit == 6);
+    }
     TEST_END();
 }

@@ -90,7 +90,7 @@ if [ "$#" -eq 1 ]; then
         -DHOST -DS3_BOOT_APPS -DS3_CARD -DS3_I2S_TEST -I$board $offline $player boot/loader/sha256.c \
         i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $numbers $package_fonts \
         effects.c $calendar $files $test_files $vault tests/vault_engine.c $hid svc/offline.c \
-        badge.c banner.c consent.c svc/access.c svc/accounts.c svc/rules.c -I../../components/system/src/direct \
+        badge.c banner.c shot.c -I../../components/shot/include ../../components/shot/src/png.c consent.c svc/access.c svc/accounts.c svc/rules.c -I../../components/system/src/direct \
         tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/tour.bin\"" card/apps.c card/install.c boot/catalog/gate.c \
         boot/catalog/absent.c ../../components/system/src/library.c ../../components/system/src/catalog.c \
         $network ../../components/update/src/json.c \

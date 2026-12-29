@@ -31,9 +31,26 @@ static void show(const char *name, shell_t *sh, int64_t at)
 }
 
 /* The same, named for the language, as "first-hello-pl". */
+/* The screens a screenshot is not taken of. */
+static bool secret(const char *name)
+{
+    static const char *const starts[] = {"first-password", "first-wrong", "wifi-first-joining", "wifi-wrong-password",
+                                         "settings-pairing", "portal-code",
+                                         "portal-starting", "portal-usb-code", "portal-usb-starting",
+                                         "portal-usb-failed"};
+    for (size_t i = 0; i < sizeof starts / sizeof *starts; i++)
+        if (!strncmp(name, starts[i], strlen(starts[i])))
+            return true;
+    return false;
+}
+
 static void moment(const char *name, shell_t *sh)
 {
     char full[48];
+    if (shell_secret(sh) != secret(name)) {
+        printf("%s: %s\n", name, secret(name) ? "is not kept secret" : "is kept secret");
+        test_failures++;
+    }
     snprintf(full, sizeof full, "%s-%s", name, language);
     walk += 2000 * MS;
     show(full, sh, walk);

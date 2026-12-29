@@ -205,5 +205,15 @@
   "card_acc_upload": "Wysyłanie plików",
   "card_acc_implicit": "TLS od początku",
   "card_acc_pin": "Klucz hosta",
-  "card_acc_key": "Klucz API"
+  "card_acc_key": "Klucz API",
+  "card_shot_saved": "Zapisano zrzut ekranu",
+  "card_shot_none": "Zrzut się nie udał",
+  "card_shot_private": "Widać na nim hasło albo kod",
+  "card_shot_recording": "Trwa nagrywanie",
+  "card_shot_lent": "Z karty korzysta komputer",
+  "card_shot_busy": "Karta jest zajęta",
+  "card_shot_format": "Karta nie jest w FAT32",
+  "card_shot_full": "Karta jest pełna",
+  "card_shot_failed": "Zapis na karcie się nie udał",
+  "card_shot_moving": "Ekran ciągle się zmieniał"
 }
