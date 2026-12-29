@@ -41,6 +41,7 @@
 #include "shot.h"
 #ifdef S3_CARD
 #include "lock.h"
+#include "torch.h"
 #endif
 #endif
 #ifdef S3_GUARD
@@ -221,7 +222,7 @@ typedef struct {
     card_reader_t reader;
 #endif
     uint32_t previous, button_since, dirty_since;
-    bool raw, pressed, failed;
+    bool raw, pressed, failed, torch;
     int offset;
 #ifdef S3_GUARD
     s3_played_t played;
@@ -496,6 +497,11 @@ static void light(void *context, uint32_t now)
 {
     session_t *s = context;
     awake_facts_t facts = awake_facts(s->desktop->now);
+    uint8_t level = s3_brightness();
+#if defined S3_BOOT_APPS && defined S3_CARD
+    level = s3_torch_light(s3_app_torch(), s->desktop->view == APPS, s3_locked(), s3_lock_set(),
+                           level, s->desktop->now, &facts);
+#endif
     int64_t next;
     awake_state_t state = awake_at(&s->awake, s->desktop->now, &facts, &next);
 #ifdef S3_WIFI
@@ -514,7 +520,8 @@ static void light(void *context, uint32_t now)
         state = AWAKE_DIMMED;
     }
 #endif
-    s3_panel_light(awake_level(state, s3_brightness()));
+    /* A completely dark torch must stay dark even when dimming has a floor. */
+    s3_panel_light(level ? awake_level(state, level) : 0);
     if (next != INT64_MAX)
         s3_arm(&s->tasks[LIGHT], now, s3_draw_delay(s->desktop->now, next), 0);
 }
@@ -935,6 +942,14 @@ static void paint(void *context, uint32_t now)
     enum motion_view before = s->desktop->motion;
 #endif
     prepare(s->desktop, s->offset);
+#if defined S3_BOOT_APPS && defined S3_CARD
+    /* Drawing can turn the backlight off after the hint, without a key.
+     * The next view also needs its own brightness back on its first draw. */
+    bool torch = s3_app_torch() >= 0;
+    if (torch || s->torch)
+        s3_arm(&s->tasks[LIGHT], now, 0, 0);
+    s->torch = torch;
+#endif
 #ifdef S3_COLD_BOOT
     if (before != s->desktop->motion)
         s3_arm(&s->tasks[SENSOR], now, 0, 0);
