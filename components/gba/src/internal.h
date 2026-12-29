@@ -82,6 +82,13 @@ void gba_taken(gba_cpu_t *, uint32_t, uint32_t);
     X(0x7d29, 2, 27, VOICE_R9, 0x2be7c87e, 0x6799e5e1)                                             \
     X(0xdb1e, 0, 15, ECHO, 0x1e30405a, 0xefe3fafa)                                                 \
     X(0x1912, 2, 15, PLAIN, 0x2d219b00, 0xa30c8a7f)                                                \
+    X(0x8c51, 0, 42, CLIP, 0x2b1f6637, 0xdec43346)                                                 \
+    X(0x7858, 0, 46, UPPER_4, 0x70fc2700, 0xbf4e6ce2)                                              \
+    X(0xe51a, 0, 13, UPPER_1, 0xb5b011e4, 0xe29aef00)                                              \
+    X(0xdc6f, 0, 58, FOLD, 0x3ad5e3a7, 0xbe560290)                                                 \
+    X(0x547e, 0, 66, CLIP_128, 0x3c7891af, 0x6835a02c)                                             \
+    X(0xe049, 0, 38, ADD_4, 0xa48c5154, 0x3cf30d3f)                                                \
+    X(0x7f16, 0, 11, ADD_1, 0xaf13d251, 0x97f1d94d)                                                \
     GBA_MORE_LOOPS(X)
 static inline unsigned gba_key(uint32_t op)
 {

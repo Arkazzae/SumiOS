@@ -28,7 +28,7 @@ microSD. There is no global mutable state.
   read nothing that goes on by itself, the processor sleeps until something happens
   and then makes up for the time in whole rounds, to the clock.
 - Many games mix their sound themselves, in a few loops of ARM code in IWRAM that take
-  a quarter to three quarters of the processor's time. [mix.c](src/mix.c) does four
+  a quarter to three quarters of the processor's time. [mix.c](src/mix.c) does eleven
   of these loops in C, whole rounds at a time, with the same registers, flags, memory
   and clocks. A loop is known by its length and a 64-bit hash that is taken at every
   entry, so a game may replace its code at any time. The interpreter has the rounds at

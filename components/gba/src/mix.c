@@ -13,6 +13,7 @@
 /* One frame for all of them would leave each too few registers. */
 #define ALONE __attribute__((noinline))
 typedef const int8_t __attribute__((may_alias)) sound_t;
+typedef int16_t __attribute__((may_alias)) wave_t;
 enum { STEREO = 0x630, HIGH = 0xff00ffff }; /* the other side lies that far on */
 /* What an instruction costs in IWRAM, with its fetch. */
 enum { ONE = 1, MUL = 3, TAKEN = 3, LOAD = 3, SAVE = 2 };
@@ -231,9 +232,188 @@ static ALONE mixed_t echo(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t
     return (mixed_t){left, n ? m.ip : loop + bytes};
 }
 
+/* The other family of mixers adds up in two buffers of 16 bits, one for each side. Its
+ * loops write out one or a few samples in a row, up to a pointer that ends them. */
+static inline void put(gba_t *g, wave_t *at, uint32_t v)
+{
+    if (UNLIKELY(g->loop.watch))
+        logged(g, at, v, 2);
+    *at = v;
+}
+/* Whether bytes from an address of r lie in IWRAM, apart from the loop. */
+static bool plain_ram(const gba_t *g, uint32_t a, uint32_t size, const uint8_t *loop,
+                      unsigned bytes)
+{
+    unsigned at = a & 32767, span = (unsigned)(loop - g->iwram);
+    return a >> 24 == 3 && size <= 32768 - at && (at >= span + bytes + 8 || span >= at + size);
+}
+/* The rounds are over or have to stop: what all loops with a pointer to compare do. */
+static mixed_t leave(gba_t *g, const way_t *way, unsigned n, int left, uint32_t at, uint32_t end,
+                     const uint8_t *next)
+{
+    gba_taken(&g->cpu, at, end);
+    if (!g->loop.watch)
+        g->loop.left -= way->rounds - n - !n;
+    return (mixed_t){left, next};
+}
+/* A voice into both buffers, `many` samples in a round. Games multiply and add at once
+ * or take the upper bits of the product, for which r9 is there. */
+static ALONE mixed_t both(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t m,
+                          unsigned many, bool upper)
+{
+    const gba_loop_t *watch = &g->loop;
+    uint32_t *r = g->cpu.r, position = r[4], step = r[5], v = 0, wet = 0, part = r[9];
+    uint32_t size = r[3] - r[1], n = (size + 2 * many - 1) / (2 * many), rounds = n;
+    size = n * 2 * many;
+    if (r[3] - r[1] > 32768 || !n || step >> 16 || ((r[1] | r[2]) & 1) ||
+        !plain_ram(g, r[1], size, loop, bytes) || !plain_ram(g, r[2], size, loop, bytes))
+        return m;
+    enum { SAMPLE = 3 * ONE + 2 * (MUL + LOAD + SAVE), END = ONE + TAKEN };
+    uint32_t page = ~0u;
+    sound_t *from = NULL;
+    way_t way;
+    int left = m.left, more = upper ? 2 : 0, get = 1 + g->wait[0][0][(r[0] >> 24) & 15];
+    int round = (int)many * (SAMPLE + more + get) + END;
+    if (!plan(g, &way, n, left, round, own(g, loop, bytes) && watch->r[1] > r[1]))
+        return m;
+    wave_t *one = (wave_t *)(g->iwram + (r[1] & 32767)),
+           *two = (wave_t *)(g->iwram + (r[2] & 32767));
+    while (n != way.stop && left > way.least) {
+        uint32_t a = r[0] + (position >> 8), last = r[0] + ((position + (many - 1) * step) >> 8);
+        if (a >> PAGE_BITS != page) {
+            from = linked(g, a);
+            if (!from || (a ^ r[0]) >> 24)
+                break;
+            page = a >> PAGE_BITS;
+        }
+        if (last >> PAGE_BITS != page)
+            break;
+        bool watched = watch->watch;
+        for (unsigned i = many; i; i--) {
+            wet = (uint32_t)from[(r[0] + (position >> 8)) & INSIDE];
+            part = r[6] * wet;
+            put(g, one, v = (uint32_t)*one + (upper ? (uint32_t)((int32_t)part >> 8) : part));
+            one++;
+            part = r[7] * wet;
+            put(g, two, v = (uint32_t)*two + (upper ? (uint32_t)((int32_t)part >> 8) : part));
+            two++;
+            position += step;
+        }
+        left -= round;
+        n--;
+        if (UNLIKELY(watched) && !watch->watch)
+            budget(g, &way, n + 1);
+        if (!n) {
+            left += TAKEN - ONE;
+            break;
+        }
+    }
+    if (n == rounds)
+        return m;
+    GBA_RAN(rounds - n);
+    r[1] += (rounds - n) * 2 * many;
+    r[2] += (rounds - n) * 2 * many;
+    r[4] = position;
+    r[8] = wet;
+    if (upper)
+        r[9] = part;
+    r[12] = v;
+    return leave(g, &way, n, left, r[1], r[3], n ? m.ip : loop + bytes);
+}
+/* Eight samples of 16 bits a round to 8 bits, with what is too loud cut off. Some games
+ * divide by 128 before that. */
+static ALONE mixed_t clip(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t m,
+                          bool divide)
+{
+    const gba_loop_t *watch = &g->loop;
+    uint32_t *r = g->cpu.r, v = 0, high = 0, size = r[2] - r[0], n = size / 16, rounds = n;
+    if (size - 1 >= 32768 || (size & 15) || (r[0] & 1) || r[0] >> 24 != 3 ||
+        (r[0] & 32767) + size > 32768 || !plain_ram(g, r[1], size / 2, loop, bytes))
+        return m;
+    way_t way;
+    int left = m.left, round = 8 * (LOAD + 3 * ONE + SAVE + (divide ? 3 * ONE : 0)) + ONE + TAKEN;
+    if (!plan(g, &way, n, left, round, own(g, loop, bytes) && watch->r[1] > r[1]))
+        return m;
+    const wave_t *from = (const wave_t *)(g->iwram + (r[0] & 32767));
+    uint8_t *out = g->iwram + (r[1] & 32767);
+    while (n != way.stop && left > way.least) {
+        bool watched = watch->watch;
+        for (unsigned i = 8; i; i--) {
+            int32_t wave = *from++;
+            if (divide)
+                wave = (wave < 0 ? wave + 127 : wave) >> 7;
+            v = (uint32_t)wave;
+            high = v & r[5];
+            if (high && high != r[5])
+                v = r[4] + (v >> 31);
+            if (UNLIKELY(watch->watch))
+                logged(g, out, v, 1);
+            *out++ = v;
+        }
+        left -= round;
+        n--;
+        if (UNLIKELY(watched) && !watch->watch)
+            budget(g, &way, n + 1);
+        if (!n) {
+            left += TAKEN - ONE;
+            break;
+        }
+    }
+    if (n == rounds)
+        return m;
+    GBA_RAN(rounds - n);
+    r[0] += (rounds - n) * 16;
+    r[1] += (rounds - n) * 8;
+    r[3] = v;
+    r[12] = high;
+    return leave(g, &way, n, left, r[0], r[2], n ? m.ip : loop + bytes);
+}
+/* The second buffer is added to the first and then made quieter, eight samples a round. */
+static ALONE mixed_t fold(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t m)
+{
+    const gba_loop_t *watch = &g->loop;
+    uint32_t *r = g->cpu.r, sum = 0, v = 0, size = r[2] - r[0], n = (size + 15) / 16, rounds = n;
+    if (size - 1 >= 32768 || ((r[0] | r[1]) & 1) || r[3] - 1 >= 31 ||
+        !plain_ram(g, r[0], n * 16, loop, bytes) || !plain_ram(g, r[1], n * 16, loop, bytes))
+        return m;
+    enum { ROUND = 8 * (2 * LOAD + 3 * ONE + 2 * SAVE) + ONE + TAKEN };
+    way_t way;
+    int left = m.left;
+    if (!plan(g, &way, n, left, ROUND, own(g, loop, bytes) && watch->r[1] > r[1]))
+        return m;
+    wave_t *one = (wave_t *)(g->iwram + (r[0] & 32767)),
+           *two = (wave_t *)(g->iwram + (r[1] & 32767));
+    while (n != way.stop && left > way.least) {
+        bool watched = watch->watch;
+        for (unsigned i = 8; i; i--) {
+            v = (uint32_t)*two;
+            sum = (uint32_t)*one + v;
+            put(g, one++, sum);
+            v = (uint32_t)((int32_t)(v + r[4]) >> r[3]);
+            put(g, two++, v);
+        }
+        left -= ROUND;
+        n--;
+        if (UNLIKELY(watched) && !watch->watch)
+            budget(g, &way, n + 1);
+        if (!n) {
+            left += TAKEN - ONE;
+            break;
+        }
+    }
+    if (n == rounds)
+        return m;
+    GBA_RAN(rounds - n);
+    r[0] += (rounds - n) * 16;
+    r[1] += (rounds - n) * 16;
+    r[5] = sum;
+    r[12] = v;
+    return leave(g, &way, n, left, r[0], r[2], n ? m.ip : loop + bytes);
+}
+
 /* The loops: a key of the jump that closes the round, words in front of its target,
  * words in all, what it does and the hash. */
-enum { PLAIN, VOICE_LR, VOICE_R9, ECHO };
+enum { PLAIN, VOICE_LR, VOICE_R9, ECHO, ADD_1, ADD_4, UPPER_1, UPPER_4, CLIP, CLIP_128, FOLD };
 #define ROW(key, before, words, what, one, two) {key, before, words, what, {one, two}},
 static const struct {
     uint16_t key;
@@ -278,6 +458,17 @@ mixed_t gba_mix(gba_t *g, uint32_t op, const uint8_t *ip, int left)
         switch (what) {
         case ECHO:
             return echo(g, loop, bytes, m);
+        case ADD_1:
+        case UPPER_1:
+            return both(g, loop, bytes, m, 1, what == UPPER_1);
+        case ADD_4:
+        case UPPER_4:
+            return both(g, loop, bytes, m, 4, what == UPPER_4);
+        case CLIP:
+        case CLIP_128:
+            return clip(g, loop, bytes, m, what == CLIP_128);
+        case FOLD:
+            return fold(g, loop, bytes, m);
         default:
             return voice(g, loop, bytes, m, what == PLAIN ? 0 : what == VOICE_LR ? 14 : 9);
         }
