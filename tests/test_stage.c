@@ -709,6 +709,101 @@ static void test_notices(void)
     CHECK(!stage_notice(0, NULL));
 }
 
+/* An app that hands a file over with a key, twice, and notes what it was opened with. */
+static struct {
+    const char *file, *id;
+    bool unread; /* Leaves the file it was opened with. */
+    char opened[OS_PATH_MAX + 1];
+    int asked, first, again;
+} hand;
+
+static void hand_open(void *app, int64_t now)
+{
+    (void)app, (void)now;
+    hand.opened[0] = 0;
+    hand.first = !hand.unread && os_opened(hand.opened, sizeof hand.opened);
+    hand.again = !hand.unread && os_opened(hand.opened, sizeof hand.opened);
+    CHECK(!os_open_with("/a.EPUB", "reader")); /* Not in a key. */
+}
+
+static void no_close(void *app)
+{
+    (void)app;
+}
+
+static int64_t no_draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    (void)app, (void)s, (void)now;
+    return OS_NEVER;
+}
+
+static bool hand_key(void *app, const os_key_t *key, int64_t now)
+{
+    (void)app, (void)now;
+    if (key->kind != OS_PRESS)
+        return false;
+    hand.asked = os_open_with(hand.file, hand.id);
+    CHECK(!hand.asked || !os_open_with(hand.file, hand.id));
+    CHECK(!os_opened(hand.opened, sizeof hand.opened));
+    return true;
+}
+
+static const os_app_t handing = {
+    .api = SUMIOS_API, .memory = 16, .open = hand_open, .close = no_close, .key = hand_key, .draw = no_draw};
+
+static void test_open_with(void)
+{
+    const char *id;
+    os_opener_t o;
+    stage_forget();
+    stage_card_in(true);
+    stage_file("/a.EPUB", "x");
+    stage_file("/b.txt", "x");
+    CHECK(!os_opener("epub", 0, &o) && !stage_asked(NULL));
+    stage_opener("epub", &(os_opener_t){.id = "reader", .name = "Reader"});
+    stage_opener("txt", &(os_opener_t){.id = "reader", .name = "Reader", .state = OS_OPENER_OLD});
+    stage_opener("txt", &(os_opener_t){.id = "words", .name = "Words", .state = OS_OPENER_MISSING});
+    CHECK(os_opener("TXT", 1, &o) && !strcmp(o.id, "words") && o.state == OS_OPENER_MISSING);
+    CHECK(!os_opener("txt", 2, &o) && !os_opener("txt", -1, &o));
+
+    static const char *const bad[][2] = {{"a.epub", "reader"}, {"/none.epub", "reader"}, {"/a.EPUB", "words"},
+                                         {"/x/../a.EPUB", "reader"}, {"/b.txt", "nobody"}};
+    stage_open(&handing);
+    CHECK(!hand.first && !hand.again);
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        hand.file = bad[i][0], hand.id = bad[i][1];
+        stage_press('x', 0);
+        CHECK(!hand.asked && stage_is_open() && !stage_asked(NULL));
+    }
+    hand.file = "/a.EPUB", hand.id = "reader";
+    stage_press('x', 0);
+    CHECK(hand.asked && !stage_is_open());
+    const char *path = stage_asked(&id);
+    CHECK(path && !strcmp(path, "/a.EPUB") && !strcmp(id, "reader") && !stage_asked(NULL));
+
+    /* The other side: once, and only in the app that opens next. */
+    stage_open(&handing);
+    stage_opened("/a.EPUB");
+    stage_open(&handing);
+    CHECK(hand.first && !hand.again && !strcmp(hand.opened, "/a.EPUB"));
+    stage_open(&handing);
+    CHECK(!hand.first);
+    stage_opened("/a.EPUB");
+    hand.unread = true;
+    stage_open(&handing);
+    hand.unread = false;
+    stage_open(&handing);
+    CHECK(!hand.first);
+    stage_opened("/a.EPUB");
+    stage_opened(NULL);
+    stage_open(&handing);
+    CHECK(!hand.first);
+    stage_close();
+    stage_opener(NULL, NULL);
+    CHECK(!os_opener("epub", 0, &o));
+    stage_forget();
+}
+
 int main(void)
 {
     test_http();
@@ -727,5 +822,6 @@ int main(void)
     test_values();
     test_zone();
     test_notices();
+    test_open_with();
     TEST_END();
 }

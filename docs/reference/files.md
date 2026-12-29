@@ -210,3 +210,64 @@ bool os_space(uint32_t *free_kb, uint32_t *total_kb);
 ```
 
 Gives the free and total space on the card in KB. Neither may be `NULL`. `false` without a card.
+
+## os_opener_t
+
+```c type
+typedef enum {
+    OS_OPENER_READY,
+    OS_OPENER_OLD,
+    OS_OPENER_MISSING,
+} os_opener_state_t;
+
+typedef struct {
+    char id[16];
+    char name[32];
+    os_opener_state_t state;
+} os_opener_t;
+```
+
+- `id`: what [`os_open_with`](#os_open_with) takes.
+- `name`: in the owner's language, cut when it is longer.
+- `state`: `OS_OPENER_READY` (0) opens such files now. `OS_OPENER_OLD` (1) is installed in a version that does not say so, and an update may help. `OS_OPENER_MISSING` (2) is not installed.
+
+## os_opener
+
+```c
+bool os_opener(const char *ending, int i, os_opener_t *out);
+```
+
+Gives app `i` for files with this ending, such as `epub`. Capitals make no difference. The best one is number 0: first the ready apps, then the old and then the missing ones, and among equals official apps before others. An app is listed when it names the ending in [`opens`](app-json.md#opens) of its `app.json`. Old and missing ones are only apps of the project.
+
+**Returns** `false` past the last one, at most 12, and for an ending that is not 1 to 4 letters and digits. It looks through all packages each time, so ask when a key asks, not in every `draw`. In the simulator there are no other apps.
+
+## os_open_with
+
+```c
+bool os_open_with(const char *path, const char *id);
+```
+
+Opens a file of the card in another app. Call it in `key`. Once `key` has returned, your app closes as on Esc and the other one opens. Esc there opens your app again, from `open`, so save where you were in `close`. G0 and the lock of the screen forget the way back. For an app that is old or missing its page in the Store opens instead.
+
+**Returns** `true` when the other app is next. `false`, and nothing happens, outside `key`, for a second call in the same `key`, when there is no such file or it is a folder or [reserved](#files), when the path breaks a rule above, and when `os_opener` does not list the app for the ending of the file.
+
+```c
+os_opener_t opener;
+return os_opener("epub", 0, &opener) && os_open_with("/books/emma.epub", opener.id);
+```
+
+## os_opened
+
+```c
+bool os_opened(char *path, size_t room);
+```
+
+Tells which file your app was opened with. Ask in `open`: it answers once. Name the endings in [`opens`](app-json.md#opens).
+
+**Returns** `false` when the app was opened as usual, and when `path` has no room for it with its zero. `OS_PATH_MAX + 1` bytes are always enough. The file was there a moment ago, but opening it can still fail.
+
+```c
+char path[OS_PATH_MAX + 1];
+if (os_opened(path, sizeof path))
+    a->file = os_open(path, OS_READ);
+```

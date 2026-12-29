@@ -450,6 +450,58 @@ const os_package_t *s3_apps_next(unsigned *page)
     return NULL;
 }
 
+/* The shelf's newest package of this id, as the library picks it. */
+static bool shelved(const uint8_t *shelf, uint32_t bytes, const char *id, library_shelved_t *best)
+{
+    library_shelved_t e;
+    bool found = false;
+    for (uint32_t at = 0; library_shelved(shelf, bytes, &at, &e);)
+        if (!strcmp(e.id, id) && (!found || catalog_compare(e.version, best->version) > 0)) {
+            *best = e;
+            found = true;
+        }
+    return found;
+}
+
+static bool in_flash(const char *id)
+{
+    const os_package_t *p;
+    for (unsigned page = 0; (p = s3_apps_next(&page));)
+        if (!strcmp(p->id, id))
+            return true;
+    return false;
+}
+
+static void add_shelved(opener_list_t *list, const library_shelved_t *e)
+{
+    if (opener_wanted(list, e->id, e->opens))
+        opener_add(list, e->id, e->name, e->names, e->opens, named(e->id, e->size));
+}
+
+void s3_apps_openers(opener_list_t *list)
+{
+    if (!board)
+        return;
+    const uint8_t *shelf = board->flash.view + (board->flash.pages - 1u) * OS_APP_PAGE;
+    uint32_t bytes = library_shelf(shelf);
+    library_shelved_t e, best;
+    const os_package_t *p;
+    for (unsigned page = 0; (p = s3_apps_next(&page));) {
+        const char *opens = catalog_opens(p, p->size);
+        uint32_t names = os_package_names(p);
+        if (shelved(shelf, bytes, p->id, &best) && library_newer(best.version, best.crc, p))
+            add_shelved(list, &best);
+        else if (opener_wanted(list, p->id, opens))
+            opener_add(list, p->id, p->name, names ? (const char *)p + names : NULL, opens,
+                       named(p->id, p->size));
+    }
+    for (uint32_t at = 0; library_shelved(shelf, bytes, &at, &e);)
+        if (opener_wanted(list, e.id, e.opens) && !in_flash(e.id) &&
+            shelved(shelf, bytes, e.id, &best) && best.id == e.id)
+            add_shelved(list, &e);
+    opener_missing(list);
+}
+
 const char *s3_apps_network(const os_package_t *p, size_t *room)
 {
     uint32_t at = os_package_network(p);

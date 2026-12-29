@@ -1581,6 +1581,90 @@ static void cut_copy(void)
     CHECK(new_one);
 }
 
+/* An app that opens files, or with no endings one that does not say so. */
+static void opener(uint8_t *out, const char *id, const char *v, uint8_t fill, const char *endings, uint32_t bytes)
+{
+    version(out, id, v, fill);
+    os_package_t *p = (os_package_t *)(void *)out;
+    if (bytes) {
+        p->opens = sizeof *p + 19;
+        CHECK(p->opens + bytes <= 160);
+        memcpy(out + p->opens, endings, bytes);
+    }
+    p->crc = catalog_crc(0, out + 16, SMALL - 16);
+}
+
+/* "id" and + for official, with r, o or m for the state. */
+static const char *openers(const char *ending)
+{
+    static const opener_known_t known[] = {
+        {"txt", "alpha", "Alpha", NULL}, {"txt", "gone", "Gone", NULL}, {NULL, NULL, NULL, NULL}};
+    static char out[200];
+    opener_list_t l;
+    opener_start(&l, ending, known);
+    s3_apps_openers(&l);
+    unsigned n = 0;
+    out[0] = 0;
+    for (int i = 0; i < l.count; ++i)
+        n += (unsigned)snprintf(out + n, sizeof out - n, "%s%s:%c ", l.list[i].id, l.list[i].official ? "+" : "",
+                                "rom"[l.list[i].state]);
+    return out;
+}
+
+/* The apps for an ending, in flash and on the card, with an app open. */
+static void opening_files(void)
+{
+    static _Alignas(4) uint8_t a[SMALL], b[SMALL], c[SMALL], d[SMALL], e[SMALL], f[SMALL];
+    static const char txt[] = "txt\0", both[] = "gb\0txt\0";
+    s3_apps_start(&board, 50);
+    memset(part, 0xff, sizeof part);
+    list_count = file_count = 0;
+    card_in = true;
+
+    /* Flash alone: alpha is from before it named its endings, delta says nothing at all. */
+    opener(a, "alpha", "1.0.0", 1, NULL, 0);
+    opener(b, "beta", "1.0.0", 2, both, sizeof both);
+    opener(d, "delta", "1.0.0", 4, NULL, 0);
+    memcpy(part, a, SMALL);
+    memcpy(part + OS_APP_PAGE, b, SMALL);
+    memcpy(part + 2 * OS_APP_PAGE, d, SMALL);
+    list[list_count++] = (listed_t){a, SMALL, "alpha"};
+    reboot();
+    CHECK(!strcmp(openers("txt"), "beta:r alpha+:o gone+:m "));
+    CHECK(!strcmp(openers("gb"), "beta:r "));
+    CHECK(!strcmp(openers("nes"), ""));
+
+    /* The card: a newer alpha that names it, an older beta that does not, and
+     * gamma in two versions, of which the older one alone opens gb. */
+    opener(c, "alpha", "1.1.0", 5, txt, sizeof txt);
+    opener(e, "gamma", "2.0.0", 6, txt, sizeof txt);
+    opener(f, "gamma", "1.0.0", 7, both, sizeof both);
+    static _Alignas(4) uint8_t g[SMALL];
+    opener(g, "beta", "0.9.0", 8, NULL, 0);
+    put("1.app", f, SMALL);
+    put("2.app", e, SMALL);
+    put("3.app", c, SMALL);
+    put("4.app", g, SMALL);
+    list[list_count++] = (listed_t){e, SMALL, "gamma"};
+    CHECK(s3_apps_look(work, false));
+    page_busy = true; /* As while an app is open: the list is empty, this works. */
+    ++lent;
+    CHECK_EQ(s3_apps_count(), 0);
+    long before = programs + erases;
+    CHECK(!strcmp(openers("txt"), "alpha+:r gamma+:r beta:r gone+:m "));
+    CHECK(!strcmp(openers("gb"), "beta:r "));
+    CHECK_EQ(programs + erases, before);
+    page_busy = false;
+
+    /* With a shelf that was cut off, only flash counts. */
+    part[(PAGES - 1) * OS_APP_PAGE + 40] ^= 1;
+    CHECK(!strcmp(openers("txt"), "beta:r alpha+:o gone+:m "));
+    file_count = 0;
+    list_count = 0;
+    memset(part, 0xff, sizeof part);
+    reboot();
+}
+
 int main(void)
 {
     callbacks();
@@ -1600,7 +1684,8 @@ int main(void)
     no_room();
     changed_file();
     cut_copy();
+    opening_files();
     if (!test_failures)
-        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, superseded versions, installs, the Portal's changes and apps from outside\n");
+        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, superseded versions, installs, the apps for a file, the Portal's changes and apps from outside\n");
     TEST_END();
 }

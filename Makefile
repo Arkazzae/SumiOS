@@ -55,7 +55,7 @@ TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
 TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_recorder $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil $(BUILD)/test_s3_notify
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts $(BUILD)/test_s3_sideload
-TESTS   += $(BUILD)/test_s3_accounts
+TESTS   += $(BUILD)/test_s3_accounts $(BUILD)/test_s3_openwith
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
 TESTS   += $(BUILD)/test_s3_pictures
@@ -218,6 +218,7 @@ $(BUILD)/test_s3_apps: targets/s3/tests/test_apps.c targets/s3/card/apps.c targe
                        targets/s3/update/official.c targets/s3/update/official.h \
                        targets/s3/tests/nor.c targets/s3/tests/nor.h components/system/src/library.c \
                        components/system/src/catalog.c components/system/include/system/library.h \
+                       components/system/src/opener.c components/system/include/system/opener.h \
                        targets/s3/card/permit.c targets/s3/card/permit.h targets/s3/store.c targets/s3/store.h \
                        $(S3_UPDATE) $(S3_UPDATE_HEADERS) tests/test.h $(BUILD)/official/vectors.h
 	$(CC) $(CFLAGS) $(SAN) -Itargets/s3 -I$(BUILD)/official -include $(BUILD)/official/key.h \
@@ -439,7 +440,7 @@ S3_PEM := $(filter-out targets/s3/boot/loader/sha256.c,$(S3_TLS))
 S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) $(S3_PEM) \
                $(addprefix targets/s3/ssh/,key.c keyfile.c ed25519.c) \
                targets/s3/card/apps.c targets/s3/card/install.c targets/s3/boot/catalog/gate.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
-               components/system/src/library.c components/system/src/catalog.c
+               components/system/src/library.c components/system/src/opener.c components/system/src/catalog.c
 $(BUILD)/net_bridge_dev: CFLAGS += -DS3_STORE_DEV
 $(BUILD)/net_bridge: CFLAGS += -DS3_WIFI_SHOWN
 $(BUILD)/net_bridge_dev: targets/s3/update/official.c targets/s3/update/p256.c targets/s3/update/dev_apps_key.h
@@ -462,7 +463,7 @@ $(BUILD)/net_bridge_dev $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c targe
 # settings store are the device's own.
 S3_TRANSFER_APPS := targets/s3/transfer_apps.c $(addprefix targets/s3/card/,apps.c permit.c install.c) $(S3_FILES) \
                     targets/s3/boot/catalog/gate.c targets/s3/boot/loader/sha256.c targets/s3/store.c \
-                    targets/s3/tests/nor.c components/system/src/library.c components/system/src/catalog.c \
+                    targets/s3/tests/nor.c components/system/src/library.c components/system/src/opener.c components/system/src/catalog.c \
                     targets/s3/tests/transfer_library.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
                     targets/s3/tests/nor.h $(wildcard targets/s3/*.h targets/s3/card/*.h targets/s3/boot/loader/*.h \
                     targets/s3/boot/catalog/*.h targets/s3/svc/settings.h)
@@ -558,7 +559,7 @@ $(BUILD)/svc_store/store_summaries.h: targets/s3/svc/summaries.py \
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $@
 S3_SVC_STORE := targets/s3/svc/app_store.c targets/s3/card/install.c targets/s3/card/apps.c targets/s3/update/official.c \
-                targets/s3/boot/catalog/gate.c components/system/src/library.c components/system/src/catalog.c \
+                targets/s3/boot/catalog/gate.c components/system/src/library.c components/system/src/opener.c components/system/src/catalog.c \
                 $(filter %.c,$(S3_FILES)) $(S3_SVC_FETCH)
 $(BUILD)/test_s3_dev_store: CFLAGS += -DS3_STORE_DEV
 $(BUILD)/test_s3_dev_store $(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(S3_SVC_FETCH_HEADERS) \
@@ -1483,6 +1484,13 @@ $(BUILD)/test_s3_accounts: targets/s3/tests/test_accounts.c targets/s3/account.c
 	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -Itargets/s3/tls -I$(<D) -I$(BUILD)/accounts -I$(TEXT)/targets/s3 -o $@ $< \
 	    $(filter-out $< %/account.c %/preferences.c %/store.c,$(filter targets/s3/%.c $(BUILD)/s3_roots.c,$^)) $@_direct.o \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+# A file that one app hands to another, over the card code.
+$(BUILD)/test_s3_openwith: targets/s3/tests/test_openwith.c targets/s3/openwith.c targets/s3/openwith.h $(S3_FILES) \
+                           $(wildcard targets/s3/*.h targets/s3/card/*.h) targets/s3/tests/files_disk.h $(S3_PREFS) \
+                           $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -Wno-missing-prototypes -DS3_BOOT_APPS -DS3_CARD -DS3_FILE_TEST -Icomponents/portal/src \
+	    -I$(TEXT)/targets/s3 -o $@ $< $(filter targets/s3/%.c,$(S3_FILES)) $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi270.c \
                          components/board/src/bmi270_config.c $(HEADERS)

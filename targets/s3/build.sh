@@ -51,6 +51,7 @@ if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/apps/build.py --tour boot/emulator/tour.txt --out "$out/boot/apps"
     "$python" -BS tests/transfer_vectors.py "$out/boot/apps/level.app" > "$out/transfer_vectors.h"
     "$python" -B boot/catalog/bind.py --host-table "$out/boot/apps" > "$out/host_apps.h"
+    "$python" -B ../../tools/apps/openers.py "$out/openers.h"
     texts=../../components/shell/text
     if [ "$vendor_on" = 1 ]; then
         texts="$out/shell-vendor"
@@ -97,6 +98,7 @@ if [ "$#" -eq 1 ]; then
         badge.c banner.c shot.c -I../../components/shot/include ../../components/shot/src/png.c consent.c svc/access.c svc/accounts.c svc/rules.c ssh/key.c \
         -I../../components/system/src/direct \
         tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/tour.bin\"" card/apps.c card/permit.c sideload.c card/install.c boot/catalog/gate.c \
+        openwith.c ../../components/system/src/opener.c \
         boot/catalog/absent.c ../../components/system/src/library.c ../../components/system/src/catalog.c \
         $network ../../components/update/src/json.c \
         "$out"/shell/host/s3shell-*.o "$out"/panel-apps/*.o $objects -lm -o "$out/preview-apps"

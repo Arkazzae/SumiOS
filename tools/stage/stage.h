@@ -115,6 +115,15 @@ void stage_http_text(int status, const char *type, const char *body);
 /* The last request that passed, NULL when there was none, and the header line the system added. */
 const os_http_t *stage_http_sent(const char **auth);
 
+/* The apps that os_opener gives for an ending, in the order of these calls, 16 at most in all. None at
+ * first, and none again after stage_opener(NULL, NULL). */
+void stage_opener(const char *ending, const os_opener_t *opener);
+/* The file the next app is opened with, for os_opened. NULL for none, as at first. */
+void stage_opened(const char *path);
+/* The file the app handed over with os_open_with, and the app it is for. The app is closed then, as on
+ * a device. NULL when there was none. Asking clears it. */
+const char *stage_asked(const char **id);
+
 /* The notes of os_notes that are down now, in the order the app gave them, and their wave. Returns
  * how many. They end when music or the microphone starts and when the app closes. */
 int stage_notes(uint8_t out[OS_NOTES_MAX], os_wave_t *wave);

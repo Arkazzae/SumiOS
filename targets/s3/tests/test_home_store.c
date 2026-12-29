@@ -422,6 +422,27 @@ int main(void)
     CHECK(asked_remove == 1 && app == 2);
     CHECK(s3_home_store(&d));
 
+    /* After an app that closed: the page of the one it named, as soon as the
+     * list is there, and Esc shows the list. */
+    home();
+    unsigned looked_at = asked_look;
+    s3_home_open_store(&d, "beta");
+    CHECK(shell.screen == SHELL_STORE && room_lent && asked_look == looked_at + 1 && fetched && page == 0);
+    ready();
+    CHECK(shell.store_app == 2 && shell.store_view && asked_look == looked_at + 1);
+    key(OS_KEY_ESC);
+    CHECK(shell.screen == SHELL_STORE && !shell.store_view);
+    /* On the second page. */
+    home();
+    s3_home_open_store(&d, "gone");
+    ready();
+    CHECK(page == 1 && !fetched && links.store.state == LINK_STORE_READING);
+    looked_at = asked_look;
+    facts = (link_store_t){.count = 3, .total = 19, .page = 1, .token = ++token, .apps = offers};
+    says(LINK_STORE_READY, 0);
+    CHECK(s3_home_store(&d) && !s3_home_store(&d) && asked_look == looked_at && !shell.store_view);
+    home();
+
     /* What was installed is in the launcher before Open is pressed. */
     enter();
     ready();

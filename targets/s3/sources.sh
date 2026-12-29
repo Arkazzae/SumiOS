@@ -110,6 +110,7 @@ drivers="runtime.c clock.c scheduler.c idle.S bus.c panel.c $awake -I$board -I..
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
                 card/apps.c card/permit.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
+                openwith.c ../../components/system/src/opener.c
                 ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c banner.c
                 shot.c -I../../components/shot/include ../../components/shot/src/png.c sideload.c transfer_apps.c"
 # A detached checkout, including a release tag, always defaults to the
@@ -136,6 +137,7 @@ shared="$out/interactive"
 interactive_objects() (
     mkdir -p "$shared"
     "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$shared/app_bind.h"
+    "$python" -B ../../tools/apps/openers.py "$shared/openers.h"
     flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared"
     sources=
     for arg in $drivers $strips guard.c rtc.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
@@ -158,7 +160,7 @@ interactive_objects() (
                 extra=-Dsnprintf=s3_snprintf ;;
             # The library of apps on the card and the list of official
             # apps. Their writes go through flash.c.
-            card/apps.c|card/permit.c|boot/catalog/gate.c|*/library.c|*/catalog.c|update/official.c)
+            card/apps.c|card/permit.c|boot/catalog/gate.c|*/library.c|*/opener.c|*/catalog.c|update/official.c)
                 obj="$shared/s3shell-lib-$n-${src##*/}.o" ;;
             card/install.c)
                 obj="$shared/s3shell-lib-$n-${src##*/}.o"
