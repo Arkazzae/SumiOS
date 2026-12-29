@@ -64,6 +64,11 @@ uint8_t *gba_link(gba_t *, uint32_t, bool write);
 void gba_unlink(gba_t *);
 void gba_sync(gba_t *);
 void gba_execute(gba_t *);
+enum { GBA_WAIT = 4 }; /* jumps back before a loop is watched again */
+/* Ends the watch over a loop: something happened that a round does not repeat. */
+void gba_drop(gba_t *);
+/* Brings the processor of a loop that sleeps up to the clock. */
+void gba_wake(gba_t *);
 static inline void gba_fail(gba_t *g, gba_result_t why)
 {
     g->error = why;

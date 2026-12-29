@@ -333,6 +333,37 @@ static void events(void)
     unsigned late = g->cpu.r[1] - (65536 - 50000);
     CHECK_EQ(late, 60);
 
+    /* The same with two calls that leave different words in the same place of the stack.
+     * Two timer interrupts come: the first round after one starts anywhere. */
+    static const uint16_t calls[] = {0x6008, 0xf000, 0xf807, 0xf000, 0xf807, 0x8818, 0x2800,
+                                     0xd0f8, 0x8821, 0xe7fe, 0xb508, 0xbd08, 0xb504, 0xbd04};
+    program_ram(calls, 14);
+    g->cpu.r[0] = 0x00c00000 | (65536 - 30001);
+    g->cpu.r[4] = 0x04000100;
+    wr32(g->iwram + 0x7ffc, 0x03000200);
+    static const uint32_t second[] = {
+        0xe3a03403, 0xe2833a01, 0xe2800c02, 0xe3a02008, 0xe1c020b2, /* as before */
+        0xe5932004, 0xe5832000, 0xe3a02001, 0xe5832004, /* the flag is set the second time */
+        0xe12fff1e};
+    memcpy(g->iwram + 0x200, second, sizeof second);
+    gba_write(g, 0x04000200, 8, 2);
+    gba_write(g, 0x04000208, 1, 2);
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.pc, 0x03000012);
+    late = g->cpu.r[1] - (65536 - 30001);
+    CHECK_EQ(late, 73);
+    /* And one that waits for a line. The timer tells when it saw it. */
+    static const uint16_t line[] = {0x6008, 0xf000, 0xf807, 0xf000, 0xf807, 0x8828, 0x2864,
+                                    0xd1f8, 0x8821, 0xe7fe, 0xb508, 0xbd08, 0xb504, 0xbd04};
+    program_ram(line, 14);
+    g->cpu.r[0] = 0x00800000;
+    g->cpu.r[4] = 0x04000100;
+    g->cpu.r[5] = 0x04000006;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.pc, 0x03000012);
+    late = g->cpu.r[1] - (100 * 1232 - 65536);
+    CHECK_EQ(late, 22);
+
     /* The same loop with a counter in it must not be skipped: 8 clocks a round. */
     static const uint16_t count[] = {0x3201, 0x8818, 0x2800, 0xd0fb};
     program_ram(count, 4);
@@ -358,6 +389,14 @@ static void events(void)
     static const uint16_t memory[] = {0x8818, 0x4440, 0x8018, 0x0b00, 0xd0fa, 0xe7fe};
     program_ram(memory, 6);
     g->cpu.r[8] = 1;
+    CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
+    CHECK_EQ(g->cpu.pc, 0x0300000a);
+    CHECK_EQ(rd16(g->iwram + 0x1000), 4096);
+    /* The same with POP and PUSH. */
+    static const uint16_t stack[] = {0xbc01, 0x4440, 0xb401, 0x0b00, 0xd0fa, 0xe7fe};
+    program_ram(stack, 6);
+    g->cpu.r[8] = 1;
+    g->cpu.r[13] = 0x03001000;
     CHECK_EQ(gba_frame(g, 0, NULL), GBA_OK);
     CHECK_EQ(g->cpu.pc, 0x0300000a);
     CHECK_EQ(rd16(g->iwram + 0x1000), 4096);

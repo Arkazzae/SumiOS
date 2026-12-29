@@ -187,10 +187,16 @@ static unsigned due(const gba_t *g)
 static void run(gba_t *g, unsigned end)
 {
     gba_cpu_t *c = &g->cpu;
+    gba_loop_t *l = &g->loop;
     g->stop = end;
     while (g->cycles < end && !g->error) {
         g->penalty = 0;
         if (g->dma_ready) {
+            if (l->asleep) {
+                gba_wake(g);
+                continue;
+            }
+            gba_drop(g);
             unsigned i = 0;
             while (!(g->dma_ready & (1 << i)))
                 i++;
@@ -204,6 +210,14 @@ static void run(gba_t *g, unsigned end)
             next = due(g);
         }
         unsigned irq = REG(0x200) & REG(0x202);
+        bool taken = irq && REG(0x208) && !(c->psr & DISABLE);
+        if (l->asleep) {
+            if (taken)
+                gba_wake(g);
+            else
+                g->cycles = next < left ? g->cycles + next : end;
+            continue;
+        }
         if (c->halted && !irq) {
             /* The clock goes on in steps of 32 while a timer runs. */
             next = next < left ? (next + 31) & ~31u : left;
@@ -211,12 +225,17 @@ static void run(gba_t *g, unsigned end)
             continue;
         }
         c->halted = false;
-        if (irq && REG(0x208) && !(c->psr & DISABLE)) {
+        if (taken) {
+            gba_drop(g);
             gba_irq(g);
             g->cycles += g->penalty;
             continue;
         }
         g->limit = next < left ? g->cycles + next : end;
+        l->events = true;
+        if (l->again)
+            l->left = 1;
+        l->again = false;
         gba_execute(g);
     }
 }
@@ -261,6 +280,8 @@ gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
             break;
         g->cycles -= 1232;
         g->timed -= 1232;
+        g->loop.cycles -= 1232;
+        g->loop.first -= 1232;
         g->line = y == 227 ? 0 : y + 1;
         if (g->line == 160) {
             REG(4) |= 1;
@@ -269,5 +290,10 @@ gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
             request(g, 1);
         }
     } while (g->line != 160);
+    if (g->loop.asleep)
+        gba_wake(g);
+    gba_drop(g);
+    g->loop.left = 1;
+    g->loop.wait = GBA_WAIT;
     return g->error;
 }

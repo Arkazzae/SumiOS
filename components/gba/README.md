@@ -17,8 +17,11 @@ microSD. There is no global mutable state.
 - Interpret ARM and Thumb code from the cartridge or RAM. Straight code runs
   through a pointer into its page, with the flags unpacked, until the clock
   reaches the next event: a line, an interrupt of a timer, a DMA. Timers are
-  worked out when a program reads them. A short loop without stores that comes
-  round with the same registers waits for an event, so whole rounds are skipped.
+  worked out when a program reads them.
+- A loop that waits for an interrupt may call functions and use the stack. One round
+  of it is watched. When registers, flags and memory come back as they were and it
+  read nothing that goes on by itself, the processor sleeps until something happens
+  and then makes up for the time in whole rounds, to the clock.
 - The display composes modes 0–5, objects, windows and colour effects one row
   at a time. A skipped frame still advances CPU, DMA, timers and IRQs.
   Bus timing and BIOS services are approximate. With the prefetch bit of WAITCNT
@@ -26,7 +29,8 @@ microSD. There is no global mutable state.
   emulation, no cartridge clock and no motion sensor.
 
 Run `make build/host/app_gba && build/host/app_gba`. Tests exercise the minimum
-block, timer events and wait loops, a working set larger than RAM, card access, the save chips and a scripted flight.
+block, timer events and wait loops, a working set larger than RAM, card access, the
+save chips and a scripted flight.
 [Sun Run](../../games/sunrun.py) has cumulative frame hashes from the Rust core.
 The app and simulator use the checked-in cartridge. Only rebuilding the game
 needs Clang's ARM assembler.
