@@ -9,9 +9,12 @@ enum {
     KEY_EVENT_A = 0x04,
     KP_GPIO_1 = 0x1d,
     KP_GPIO_2 = 0x1e,
+    OVERFLOW = 8,             /* Of INT_STAT. */
+    ENTER_PRESSED = 128 + 67, /* An event of KEY_EVENT_A. */
 };
 
 static bool lost; /* The last read of the FIFO failed. */
+static bool entered;
 
 static bool put(uint8_t reg, uint8_t value)
 {
@@ -31,14 +34,26 @@ bool s3_keys_init(void)
         get(KP_GPIO_1) != 0x7f || get(KP_GPIO_2) != 0xff || get(CFG) != 0x11)
         return false;
 
-    for (unsigned i = 0; i < S3_KEYS_MOST; i++) {
+    /* After a reset that left the keyboard its power, these may be old. Only
+     * an Enter that nothing followed may still be meant: one that a full
+     * queue ends with has lost what came after it. */
+    int last = 0;
+    unsigned i = 0;
+    for (; i < S3_KEYS_MOST; i++) {
         int event = get(KEY_EVENT_A);
         if (event < 0)
             return false;
         if (!event)
             break;
+        last = event;
     }
+    entered = last == ENTER_PRESSED && i < S3_KEYS_MOST && !(get(INT_STAT) & OVERFLOW);
     return put(INT_STAT, 0x1f);
+}
+
+bool s3_keys_enter(void)
+{
+    return entered;
 }
 
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
