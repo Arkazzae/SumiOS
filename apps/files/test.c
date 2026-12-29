@@ -3,6 +3,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "pictures_made.h"
 #include "stage/stage.h"
 #include "test.h"
 #include "text.h"
@@ -1999,6 +2000,47 @@ static void show_pictures(void)
     stage_forget();
 }
 
+/* The card goes while a large photo with a thumbnail comes, at any moment. No key does harm then,
+ * and the picture is there again when the card is. */
+static void card_out_of_a_photo(void)
+{
+    made_t thumb = {0}, photo = {0};
+    make_jpeg(&thumb, (jpeg_make_t){160, 120, 3, 2, 2, 0, NULL});
+    make_jpeg(&photo, (jpeg_make_t){1600, 1200, 1, 1, 1, 0, &thumb});
+    stage_bytes("/Far/photo.jpg", photo.data, photo.size);
+    free(thumb.data);
+    free(photo.data);
+    stage_forget();
+    stage_open(&app_looked_at);
+    stage_wait(100);
+    stage_type("far");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1100);
+    for (int frames = 0; frames < 12; frames++) {
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(17 * frames);
+        CHECK(opened->screen == SHOW && opened->show.opened);
+        stage_card_in(false);
+        stage_wait(500);
+        stage_type("+");
+        stage_wait(500);
+        stage_type("-");
+        stage_wait(500);
+        stage_type("+");
+        stage_press(OS_KEY_DOWN, 0);
+        stage_wait(500);
+        CHECK(opened->screen == SHOW && opened->show.result != PICTURE_MORE);
+        stage_card_in(true);
+        stage_press(OS_KEY_ESC, 0);
+        stage_wait(1100);
+        CHECK(opened->screen == BROWSE);
+    }
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(3000);
+    CHECK(opened->screen == SHOW && opened->show.result == PICTURE_DONE);
+    stage_close();
+}
+
 int main(void)
 {
     nothing_there();
@@ -2018,6 +2060,7 @@ int main(void)
     editor_random();
     editor_large();
     show_pictures();
+    card_out_of_a_photo();
     stage_forget();
     TEST_END();
 }
