@@ -1,43 +1,94 @@
 /* Cartridge, controller ports and SN76489. Timing follows SolOS emu/sms. */
 #include "internal.h"
 
-static uint8_t rom(sms_t *s, unsigned a)
+/* The pages in use count as asked for just now, so the host keeps them. */
+static const uint8_t *page(sms_t *s, unsigned number)
 {
-    if (a >= s->size)
-        return 0xff;
-    if ((a >> 13) != s->base) {
-        s->base = a >> 13;
-        s->last = s->page(s->user, s->base);
-        if (!s->last)
+    for (unsigned i = 0; i < SMS_PAGES; i++)
+        if (s->held[i] && s->number[i] == number)
+            return s->held[i];
+    unsigned slot;
+    for (;;) {
+        slot = s->oldest;
+        s->oldest = (slot + 1) % SMS_PAGES;
+        const uint8_t *old = s->held[slot];
+        unsigned used = 0;
+        while (old && used < 6 && s->map[used] != old)
+            used++;
+        if (!old || used == 6)
+            break;
+        s->held[slot] = s->page(s->user, s->number[slot]);
+        if (!s->held[slot])
             s->error = true;
     }
-    return s->last ? s->last[a & 8191] : 0xff;
+    s->number[slot] = (uint16_t)number;
+    s->held[slot] = s->page(s->user, number);
+    if (!s->held[slot])
+        s->error = true;
+    return s->held[slot];
+}
+static uint8_t rom(sms_t *s, unsigned a)
+{
+    const uint8_t *p = a < s->size ? page(s, a >> 13) : NULL;
+    return p ? p[a & 8191] : 0xff;
+}
+/* Reads the first byte in a window, and remembers what lies there. */
+static __attribute__((noinline)) uint8_t find(sms_t *s, unsigned a)
+{
+    unsigned window = a >> 13;
+    if (a >= 0xc000) {
+        if (s->mem & 16)
+            return 255;
+        s->map[window] = s->ram;
+    } else if (!s->gg && (s->mem & (s->bios ? 8 : 64)))
+        return 255;
+    else if (a >= 0x8000 && (s->control & 8))
+        s->map[window] = s->save + ((s->control & 4) << 12) + (window & 1) * 8192;
+    else {
+        unsigned bank = s->banks[a >> 14] & s->mask;
+        /* The first 1 KiB always shows the first bank. */
+        bool split = window == 0 && bank && !s->codemasters;
+        if (split && a < 1024)
+            bank = 0;
+        unsigned at = (bank << 14) | (a & 16383);
+        if (split || (at | 8191) >= s->size)
+            return rom(s, at);
+        const uint8_t *p = page(s, at >> 13);
+        if (!p)
+            return 255;
+        s->map[window] = p;
+    }
+    return s->map[window][a & 8191];
 }
 uint8_t sms_read(sms_t *s, uint16_t a)
 {
-    if (a >= 0xc000)
-        return s->mem & 16 ? 255 : s->ram[a & 8191];
-    if (!s->gg && (s->mem & (s->bios ? 8 : 64)))
-        return 255;
-    if (a >= 0x8000 && (s->control & 8))
-        return s->save[((s->control & 4) << 12) | (a & 16383)];
-    unsigned bank = a < 1024 && !s->codemasters ? 0 : s->banks[a >> 14] & s->mask;
-    return rom(s, (bank << 14) | (a & 16383));
+    const uint8_t *p = s->map[a >> 13];
+    return p ? p[a & 8191] : find(s, a);
+}
+static void forget(sms_t *s, unsigned slot)
+{
+    s->map[slot * 2] = s->map[slot * 2 + 1] = NULL;
 }
 void sms_write(sms_t *s, uint16_t a, uint8_t v)
 {
     if (a >= 0xc000) {
-        if (!(s->mem & 16))
+        if (!(s->mem & 16)) {
             s->ram[a & 8191] = v;
-        if (!s->codemasters && a >= 0xfffc) {
-            if (a == 0xfffc)
-                s->control = v;
-            else
-                s->banks[a - 0xfffd] = v;
+            s->map[a >> 13] = s->ram;
         }
-    } else if (s->codemasters && !(a & 16383))
+        if (!s->codemasters && a >= 0xfffc) {
+            if (a == 0xfffc) {
+                s->control = v;
+                forget(s, 2);
+            } else {
+                s->banks[a - 0xfffd] = v;
+                forget(s, a - 0xfffd);
+            }
+        }
+    } else if (s->codemasters && !(a & 16383)) {
         s->banks[a >> 14] = v;
-    else if (a >= 0x8000 && (s->control & 8)) {
+        forget(s, a >> 14);
+    } else if (a >= 0x8000 && (s->control & 8)) {
         uint8_t *b = &s->save[((s->control & 4) << 12) | (a & 16383)];
         if (*b != v) {
             s->dirty = true;
@@ -110,8 +161,10 @@ void sms_out(sms_t *s, uint8_t p, uint8_t v)
                 s->hcount = h > 147 ? h + 85 : h;
             }
             s->io = v;
-        } else
+        } else {
             s->mem = v;
+            memset(s->map, 0, sizeof s->map);
+        }
     } else if (p < 128) {
         sms_psg_t *g = &s->psg;
         if (v & 128)
@@ -246,7 +299,6 @@ bool sms_init(sms_t *s, void *user, sms_page_t page, unsigned bytes, bool gg, bo
     s->user = user;
     s->page = page;
     s->size = bytes;
-    s->base = ~0u;
     s->cpu.sp = 0xdff0;
     s->banks[1] = 1;
     s->banks[2] = 2;
@@ -283,35 +335,25 @@ void sms_bios(sms_t *s)
 {
     s->bios = true;
     s->mem = 0xe0;
-}
-static void run(sms_t *s, unsigned to)
-{
-    while (s->cycles < to && !s->error) {
-        bool irq = (s->hint && (s->vr[0] & 16)) || ((s->status & 128) && (s->vr[1] & 32));
-        if (irq && !s->irq)
-            s->wait = 12;
-        s->irq = irq;
-        unsigned clocks = sms_step(s, irq && !s->wait);
-        s->cycles += clocks;
-        s->wait = s->wait > clocks ? s->wait - clocks : 0;
-    }
+    memset(s->map, 0, sizeof s->map);
 }
 void sms_frame(sms_t *s, unsigned pad, sms_line_t line, int16_t *pcm)
 {
     if (!s->gg && (pad & ~s->pad & SMS_START))
         s->cpu.nmi = true;
     s->pad = pad;
+    s->idle = s->polls = 0;
     s->samples = 0;
     unsigned lines = s->pal ? 313 : 262;
     for (unsigned y = 0; y < lines && !s->error; y++) {
         s->line = y;
-        run(s, 172);
+        sms_run(s, 172);
         if (y < height(s))
             sms_render(s, line);
-        run(s, 211);
+        sms_run(s, 211);
         s->scroll = s->vr[8];
         unsigned next = y + 1 == lines ? 0 : y + 1;
-        run(s, 212);
+        sms_run(s, 212);
         if (next > height(s))
             s->counter = s->vr[10];
         else if (s->counter == 0) {
@@ -321,7 +363,7 @@ void sms_frame(sms_t *s, unsigned pad, sms_line_t line, int16_t *pcm)
             s->counter--;
         if (next == height(s) + 1)
             s->status |= 128;
-        run(s, 228);
+        sms_run(s, 228);
         s->cycles -= 228;
         audio(s, pcm);
     }
