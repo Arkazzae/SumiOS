@@ -3,7 +3,8 @@
   "name": "Pedometer",
   "names": {
     "pl": "Krokomierz",
-    "ru": "Шагомер"
+    "ru": "Шагомер",
+    "es": "Podómetro"
   },
   "version": "1.0.2",
   "summary": "Count steps and estimate distance, optionally in the background",

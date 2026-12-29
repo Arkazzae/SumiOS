@@ -1,7 +1,7 @@
 {
   "id": "synth",
   "name": "Synth",
-  "names": {"pl": "Syntezator", "ru": "Синтезатор"},
+  "names": {"pl": "Syntezator", "ru": "Синтезатор", "es": "Sintetizador"},
   "version": "1.1.2",
   "summary": "Two octaves on the keyboard, with the names of chords",
   "icon": "icon.svg"

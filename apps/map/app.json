@@ -3,7 +3,8 @@
   "name": "Map",
   "names": {
     "pl": "Mapa",
-    "ru": "Карта"
+    "ru": "Карта",
+    "es": "Mapa"
   },
   "version": "1.5.2",
   "summary": "Download city maps over Wi-Fi to microSD and browse them offline",

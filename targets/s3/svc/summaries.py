@@ -15,7 +15,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 TEXTS = HERE.parents[2] / "components/portal/text"
 PREFIX = "shopSummary_"
-LANGUAGES = ("pl", "ru")
+LANGUAGES = ("pl", "ru", "es")
 MOST = 127  # Bytes in UTF-8, LINK_APP_SUMMARY_MAX.
 
 

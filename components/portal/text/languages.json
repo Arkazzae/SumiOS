@@ -1,5 +1,6 @@
 {
   "pl": {"name": "Polski", "locale": "pl-PL"},
   "en": {"name": "English", "locale": "en-GB"},
-  "ru": {"name": "Русский", "locale": "ru-RU"}
+  "ru": {"name": "Русский", "locale": "ru-RU"},
+  "es": {"name": "Español", "locale": "es-ES"}
 }

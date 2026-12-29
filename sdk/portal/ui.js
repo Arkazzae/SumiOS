@@ -46,6 +46,19 @@
       changed: 'Данные изменились. Обновите список и проверьте выбор.',
       discard: 'Отменить несохранённые изменения?',
     },
+    es: {
+      reload: 'Actualizar', account: 'Ajustes de la cuenta', loading: 'Cargando', back: 'Volver',
+      retry: 'Reintentar', profile: 'Perfil activo', setup: 'Completa un perfil para conectarte.',
+      connect: 'No se pudo conectar', search: 'Buscar en la lista', empty: 'Sin resultados',
+      noText: 'No hay vista previa del texto.',
+      failure: 'No se pudo completar la operación. Revisa la cuenta, la tarjeta y la conexión.',
+      offline: 'Revisa la conexión Wi-Fi del Cardputer.',
+      denied: 'Acceso denegado. Revisa los datos y los permisos del perfil.',
+      limit: 'Demasiados datos. Acorta el texto o reduce el número de perfiles.',
+      busy: 'El Cardputer está terminando otra tarea. Reinténtalo en un momento.',
+      changed: 'Los datos han cambiado. Actualiza la lista y revisa la selección.',
+      discard: '¿Descartar los cambios sin guardar?',
+    },
   }
   let texts = COMMON.en
   const t = (key, vars = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')

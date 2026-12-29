@@ -18,7 +18,7 @@
 (() => {
   'use strict'
   const waiting = new Map()
-  const CANCEL = { en: 'Cancel', pl: 'Anuluj', ru: 'Отмена' }
+  const CANCEL = { en: 'Cancel', pl: 'Anuluj', ru: 'Отмена', es: 'Cancelar' }
   let next = 1, words = { ok: 'OK', cancel: CANCEL.en }
 
   addEventListener('message', e => {

@@ -22,6 +22,11 @@ const TEXTS = {
     exists: 'Файл не скачан. Такое имя уже есть в /ftp, или файл изменился. Обновите список.',
     blocked: 'Два отказа подряд. Чтобы передавать файлы, закройте это окно и откройте его снова.',
     b: 'Б', kb: 'КБ' },
+  es: { title: 'Servidor de archivos', get: 'Descargar a la tarjeta', put: 'Subir desde la tarjeta', done: 'Transferencia terminada.',
+    help: 'Los archivos descargados se guardan en /ftp, en la tarjeta, y los que subes salen de ahí. El Portal pregunta antes de cada transferencia.',
+    stopped: 'No se ha subido todo. El Portal muestra abajo el resultado de cada archivo.',
+    exists: 'El archivo no se ha descargado. Ya hay uno con ese nombre en /ftp, o el archivo ha cambiado. Actualiza la lista.',
+    blocked: 'Has dicho que no dos veces seguidas. Para transferir archivos, cierra esta ventana y vuelve a abrirla.', b: 'B', kb: 'KB' },
 }
 const FOLDER = 'M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H8L6.5 3h-4a1 1 0 0 0-1 1z'
 const FILE = 'M4 1.5h5.5L12.5 5v9.5h-9V2zM9 2v3.5h3.5'

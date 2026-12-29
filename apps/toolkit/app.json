@@ -3,7 +3,8 @@
   "name": "Wi-Fi Toolkit",
   "names": {
     "pl": "Toolkit Wi-Fi",
-    "ru": "Wi-Fi Toolkit"
+    "ru": "Wi-Fi Toolkit",
+    "es": "Herramientas Wi-Fi"
   },
   "version": "1.1.0",
   "summary": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",

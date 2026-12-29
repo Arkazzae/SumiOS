@@ -1,7 +1,7 @@
 {
   "id": "weather",
   "name": "Weather",
-  "names": {"pl": "Pogoda", "ru": "Погода"},
+  "names": {"pl": "Pogoda", "ru": "Погода", "es": "Tiempo"},
   "version": "2.1.1",
   "summary": "Hours, seven days and the air of up to 8 places, saved for offline use",
   "icon": "weather.svg",

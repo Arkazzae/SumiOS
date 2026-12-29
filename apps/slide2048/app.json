@@ -1,7 +1,7 @@
 {
   "id": "slide2048",
   "name": "2048",
-  "names": {"pl": "2048", "ru": "2048"},
+  "names": {"pl": "2048", "ru": "2048", "es": "2048"},
   "version": "1.0.0",
   "author": "KikyTokamuro",
   "summary": "Slide and merge the tiles to reach 2048",
