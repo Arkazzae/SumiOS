@@ -28,9 +28,28 @@ static void troubles(const char *l)
     stage_id(NULL);
     stage_card_space(0);
     press(OS_KEY_UP);
+    /* The microphone waits for the card: this sound is there for the next try. */
+    static const int16_t sound[512] = {1};
+    size_t size = 0;
+    stage_mic(sound, 512);
     press(OS_KEY_ENTER);
     shows("full", l);
+    CHECK(!stage_voice() && !stage_file_bytes("/recordings/S0003.tmp", &size));
     stage_card_space(1u << 20);
+    press(OS_KEY_ENTER);
+    CHECK(stage_voice() == OS_MICROPHONE);
+    stage_wait(24);
+    press(OS_KEY_ENTER);
+    CHECK(stage_file_bytes("/recordings/S0003.wav", &size) && size == 44 + 1024);
+    os_remove("/recordings/S0003.wav");
+    /* Refused only after the file was made, which goes again. */
+    press('r');
+    stage_id("level");
+    press(OS_KEY_ENTER);
+    shows("busy", l);
+    CHECK(!stage_voice() && !stage_file_bytes("/recordings/S0003.tmp", &size));
+    stage_id(NULL);
+    press('r');
     stage_close();
     /* Something with the name of the next recording. */
     os_make_folder("/recordings/S0003.wav");

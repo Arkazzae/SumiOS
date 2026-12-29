@@ -129,20 +129,19 @@ static void start(recorder_t *a)
             a->error = card_error();
             return;
         }
-        if (!os_voice(OS_MICROPHONE)) {
-            a->error = T(BUSY);
-            return;
-        }
+        /* The card may take its time, so the microphone comes last. */
         a->file = os_open(a->partial, OS_WRITE);
         header(h, 0);
-        if (!a->file || !os_write(a->file, h, sizeof h)) {
+        if (!a->file || !os_write(a->file, h, sizeof h))
             a->error = card_error();
+        else if (!os_voice(OS_MICROPHONE))
+            a->error = T(BUSY);
+        if (a->error) {
             if (a->file) {
                 os_close(a->file);
                 a->file = NULL;
                 os_remove(a->partial);
             }
-            os_voice(OS_VOICE_OFF);
             return;
         }
         a->screen = RECORD;
