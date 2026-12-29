@@ -154,6 +154,12 @@ static void transfers(void)
     CHECK_EQ(p.vram[12], 0);
     CHECK_EQ(p.reg[0], 12);
     CHECK_EQ(p.reg[2], 0x7300);
+    /* TDD from the video registers down into the cartridge: only its first byte waits. */
+    static const uint8_t down[] = {0xc3, 0, 0, 0, 0x30, 100, 0, 0x80, 0xfe};
+    for (unsigned to = 200; to < 240; to++) {
+        program(down, sizeof down, to);
+        CHECK_EQ(p.cycles, 51 + 3 + (to - 54 + 17) / 18 * 18);
+    }
 }
 static void port(unsigned r, unsigned v)
 {
