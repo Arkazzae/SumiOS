@@ -44,7 +44,7 @@ static bool lock_deaf(desktop_t *d)
     memcpy(frame, pixels, sizeof frame);
     memcpy(&before, d, sizeof before);
     for (unsigned held = 0; held < 3; ++held) {
-        for (unsigned code = 1; code < 0x140; ++code) {
+        for (unsigned code = 0; code < 0x140; ++code) {
             if (held == 1 && code < 128 && strchr("-_=+mM", (int)code))
                 continue; /* The volume, see lock_volume. */
             for (int kind = OS_PRESS; kind <= OS_RELEASE; ++kind)
@@ -274,6 +274,101 @@ static bool lock_opening(desktop_t *d)
     return ok;
 }
 
+/* An event that means no key would end a page of the system that is over. */
+static bool lock_nothing(desktop_t *d)
+{
+    short_press(d, 'l', OS_FN, OS_PRESS);
+    short_press(d, 'l', 0, OS_RELEASE);
+    d->view = SYSTEM;
+    bool ok = true;
+    for (int kind = OS_PRESS; kind <= OS_RELEASE; ++kind)
+        ok = ok && !short_press(d, 0, 0, (os_key_kind_t)kind) && d->view == SYSTEM && s3_locked();
+    d->view = HOME;
+    lock_type(d, "1234");
+    lock_works(d);
+    short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
+    return ok && !s3_locked();
+}
+
+/* A game stays open for more than a minute and is not asked for a picture. The
+ * key that was down reaches it once it is up, or its note would never end. */
+static bool lock_long(desktop_t *d)
+{
+    int64_t now = d->now;
+    render(d, 0);
+    short_press(d, 'a', 0, OS_PRESS);
+    unsigned draws = short_seen.draws, keys = short_seen.keys;
+    short_press(d, 'l', OS_FN, OS_PRESS);
+    short_press(d, 'l', 0, OS_RELEASE);
+    bool ok = !short_press(d, 'a', 0, OS_REPEAT) && short_seen.keys == keys;
+    short_press(d, 'a', 0, OS_RELEASE);
+    ok = ok && short_seen.keys == keys + 1 && short_seen.last.code == 'a' && short_seen.last.kind == OS_RELEASE;
+    for (unsigned i = 0; i < 700; ++i) {
+        d->now += 100000;
+        s3_lock_tick(d->now, -1, s3_lock_waits(d));
+        s3_lock_moved(d);
+        render(d, 0);
+        ok = ok && s3_locked() && d->view == APPS && d->next_draw > d->now;
+    }
+    ok = ok && short_seen.draws == draws && short_seen.keys == keys + 1;
+    d->now = now;
+    lock_type(d, "1234");
+    lock_works(d);
+    short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
+    render(d, 0);
+    return ok && !s3_locked() && d->view == APPS && short_seen.draws == draws + 1;
+}
+
+/* No request of a browser opens an app today. Were one to do it, or anything
+ * else, the app, its question and a refusal all stay behind the PIN. */
+static bool lock_launch(desktop_t *d, const char *app, unsigned view)
+{
+    int64_t now = d->now;
+    short_press(d, 'l', OS_FN, OS_PRESS);
+    short_press(d, 'l', 0, OS_RELEASE);
+    s3_select(d, APPS + (unsigned)s3_apps_find(app));
+    s3_launch(d);
+    bool ok = true;
+    for (unsigned i = 0; i < 200; ++i) {
+        render(d, 0);
+        compose(d, "a launch under the lock");
+        ok = ok && s3_locked() && !memcmp(shown, lock_clock, sizeof shown);
+        if (d->view != OPENING)
+            break;
+        d->now += 10000; /* Within the minute that the clock shows. */
+        s3_launch_step(d);
+    }
+    d->now = now;
+    ok = ok && d->view == view && lock_deaf(d);
+    lock_type(d, "1234");
+    lock_works(d);
+    short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
+    render(d, 0);
+    compose(d, "after a launch under the lock");
+    return ok && !s3_locked() && d->view == view && memcmp(shown, lock_clock, sizeof shown);
+}
+
+static bool lock_launches(desktop_t *d)
+{
+    /* At once and after a wait, then with keys and a picture of its own. */
+    for (int turns = 0; turns <= 40; turns += 40) {
+        arena.turns = turns;
+        host_instead = &large_app;
+        bool ok = lock_launch(d, "calculator", APPS) && large_runs(d, false, "lock-launched");
+        host_instead = NULL;
+        if (!ok)
+            return false;
+    }
+    arena.turns = 2;
+    arena.refuse = true;
+    host_instead = &large_app;
+    bool ok = lock_launch(d, "calculator", HOME) && d->refused == S3_APPS_BUSY && !*s3_app_id();
+    host_instead = NULL;
+    arena.refuse = false;
+    arena.gives = arena.takes;
+    return ok && consent_take() && lock_launch(d, "weather", ASKING) && dispatch(d, GO_HOME) && d->view == HOME;
+}
+
 static bool lock_preview(desktop_t *d)
 {
     static const uint8_t first[S3_HOME_BYTES] = {1, 1, 1, 0, 0, 0};
@@ -305,7 +400,7 @@ static bool lock_preview(desktop_t *d)
     OVER("lock-search");
     STEP(dispatch(d, GO_HOME) && settings_open(d, AT_DEVICE) && dispatch(d, S3_KEY_ENTER));
     OVER("lock-page");
-    STEP(dispatch(d, GO_HOME) && lock_volume(d) && lock_banner(d) && lock_owed(d));
+    STEP(dispatch(d, GO_HOME) && lock_volume(d) && lock_banner(d) && lock_owed(d) && lock_nothing(d));
     STEP(lock_settings(d));
     STEP(s3_app_save(S3_SYSTEM_ID, S3_LOCK_KEY, lock_record, sizeof lock_record));
     s3_app_save(S3_SYSTEM_ID, S3_HOME_KEY, had ? home : NULL, had);
@@ -347,6 +442,8 @@ static bool lock_preview(desktop_t *d)
     s3_select(d, APPS + (unsigned)s3_apps_find("snake"));
     STEP(dispatch(d, S3_KEY_ENTER) && s3_app_game());
     OVER("lock-game");
+    d->now = now;
+    STEP(lock_long(d));
     STEP(dispatch(d, GO_HOME));
     host_instead = NULL;
 
@@ -358,6 +455,8 @@ static bool lock_preview(desktop_t *d)
     STEP(dispatch(d, GO_HOME) && s3_account_list(d));
     OVER("lock-form");
     STEP(dispatch(d, GO_HOME) && d->view == HOME && lock_opening(d));
+    d->now = now;
+    STEP(lock_launches(d));
     STEP(portal_start(d));
     OVER("lock-portal");
     STEP(dispatch(d, GO_HOME) && s3_portal_on());

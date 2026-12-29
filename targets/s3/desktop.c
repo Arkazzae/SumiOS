@@ -1411,6 +1411,8 @@ static bool volume_key(desktop_t *d, const os_key_t *event)
 static int lock_key(desktop_t *d, const os_key_t *event)
 {
     int key = event->code;
+    if (!key) /* No key means this, so nobody hears of it. */
+        return s3_locked() ? 1 + false : 0;
     if (s3_locked() && event->kind == OS_PRESS) {
         if (key == GO_HOME) {
             s3_lock_now(d->now);
@@ -1493,7 +1495,7 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
     if (system != OTHER)
         return system == DONE;
 #ifdef S3_CARD
-    int answer = event->code ? lock_key(d, event) : 0;
+    int answer = lock_key(d, event);
     if (answer)
         return answer - 1;
 #endif
