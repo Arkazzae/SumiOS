@@ -358,6 +358,8 @@ static void look_inbox(app_t *a)
     if (!os_look(INBOX, &e) || e.folder) {
         a->unread = os_error() == OS_NO_CARD;
         a->inbox = 0;
+        if (!a->unread)
+            make_folder("/sushi"); /* `sumi put` makes none, and a new card has none yet. */
         return;
     }
     a->unread = false;
