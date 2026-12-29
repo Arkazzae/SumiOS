@@ -1780,7 +1780,7 @@ static void guest_says(shell_t *sh, link_guest_t facts)
 }
 
 /* Another firmware: the row, the list, every state, the warning and the questions. */
-static void guest(void)
+static void guest(bool all)
 {
     shell_t sh;
     start(&sh, true);
@@ -1800,7 +1800,7 @@ static void guest(void)
     press(&sh, OS_KEY_BACKSPACE, 0);
     moment("guest-remove", &sh);
     press(&sh, OS_KEY_ESC, 0);
-    for (size_t i = 0; i < sizeof guests / sizeof *guests; i++) {
+    for (size_t i = 0; all && i < sizeof guests / sizeof *guests; i++) {
         guest_says(&sh, guests[i].facts);
         moment(guests[i].name, &sh);
     }
@@ -2030,7 +2030,7 @@ int main(void)
         portal();
         usb_portal();
         drive();
-    guest();
+        guest(true);
         store();
         group();
         live();
@@ -2038,8 +2038,10 @@ int main(void)
     strangers();
     for (int i = 0; i < LOCALES; i++) {
         language = locales[i];
-        if (i > 2)
+        if (i > 2) {
             first_start();
+            guest(false);
+        }
         store_catalogue(i);
         store_author(i);
         outside();
