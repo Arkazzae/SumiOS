@@ -12,7 +12,8 @@
  * English March, "sam" is Saturday and a name, "a" leads to an hour and is an English article. Such
  * words count only on a device in their language, or in a line with a word that is surely of it,
  * such as "demain". In such a line "18h" is an hour, while "2h" is how long something takes, unless
- * "à" or "a las" comes before it. */
+ * "à" or "a las" comes before it. German has short days of its own: "Mi" is Wednesday there, and
+ * "So" is Sunday, where in Polish it is Saturday. "Uhr" marks a time, "Stunden" a length. */
 
 /* A line is short, so its reader is built for size: the app stays within one page of flash. */
 #ifdef __XTENSA__
@@ -52,18 +53,21 @@ enum {
     ENDING,      /* "го", as in "5-го мая". */
     COUNTED,     /* The number before it is no hour: "в 5 кабинете", "с 3 друзьями". */
     PREPOSITION, /* May follow an hour. */
-    /* Only in French and Spanish. */
+    /* In French, Spanish or German. */
     LEAD,      /* A small word before a day or an hour, see below. */
     SHORT_DAY, /* "mer": this and the next two are days only in some places, see day_place(). */
     TINY_DAY,  /* "ma", as the calendar shows it. */
     MAR,       /* Tuesday, and March in the other languages. */
-    MANANA,    /* Tomorrow, and after "la" the morning. */
+    MANANA,    /* "mañana" or "morgen": tomorrow and the morning. */
     DAYPART,   /* "soir", which moves "8h" to the evening. */
     NOON,      /* An hour with a name. */
     ONE,       /* "une", as in "dans une heure". */
     HALF,      /* "media": its minutes. */
     AND,       /* "y", as in "9 y media". */
     NEXT,      /* "prochain", after a weekday. */
+    UHR,       /* "Uhr" after a German time. */
+    HALB,      /* "halb 9" is 8:30. */
+    EACH_DAY,  /* "montags" and the like. */
     HEAD,      /* "après": one word with what follows, as in "après-demain". */
 };
 enum { MINUTES = 1, HOURS, DAYS, WEEKS, MONTHS, YEARS };
@@ -78,14 +82,17 @@ enum { ANY_LEAD, AT, OF, THE, THOSE, THIS, ON, BY, FOR, BETWEEN };
 /* What a word says about the language of the line, as a character before it: it tells that the line
  * is in French, it counts only when something else tells so, or it does not count on a device in
  * French. */
-enum { FRENCH = 1, SPANISH = 2, ONLY = 4, NEVER = 8 };
+enum { FRENCH = 1, SPANISH = 2, GERMAN = 4, ONLY = 8, NEVER = 16 };
 #define FR      "\1"
 #define ES      "\2"
-#define FR_ONLY "\5"
-#define ES_ONLY "\6"
-#define FR_ES   "\7" /* Only in either of them. */
-#define NOT_FR  "\11"
-#define NOT_ES  "\12"
+#define DE      "\4"
+#define FR_ONLY "\11"
+#define ES_ONLY "\12"
+#define DE_ONLY "\14"
+#define FR_ES   "\13" /* Only in either of them. */
+#define NOT_FR  "\21"
+#define NOT_ES  "\22"
+#define NOT_DE  "\24"
 
 typedef struct {
     const char *words; /* By spaces. */
@@ -95,6 +102,27 @@ typedef struct {
 
 /* Written without accents, with е for ё, and in lower case, as typed words are compared. */
 static const words_t words[] = {
+    {DE "montag", WEEKDAY, 0},
+    {DE "dienstag", WEEKDAY, 1},
+    {DE "mittwoch", WEEKDAY, 2},
+    {DE "donnerstag", WEEKDAY, 3},
+    {DE "freitag", WEEKDAY, 4},
+    {DE "samstag " DE "sonnabend", WEEKDAY, 5},
+    {DE "sonntag", WEEKDAY, 6},
+    {DE_ONLY "mo", SHORT_DAY, 0},
+    {DE_ONLY "di", SHORT_DAY, 1},
+    {DE_ONLY "mi", SHORT_DAY, 2},
+    {DE_ONLY "do", SHORT_DAY, 3},
+    {DE_ONLY "fr", SHORT_DAY, 4},
+    {DE_ONLY "sa", SHORT_DAY, 5},
+    {DE_ONLY "so", SHORT_DAY, 6},
+    {DE "montags", EACH_DAY, 0},
+    {DE "dienstags", EACH_DAY, 1},
+    {DE "mittwochs", EACH_DAY, 2},
+    {DE "donnerstags", EACH_DAY, 3},
+    {DE "freitags", EACH_DAY, 4},
+    {DE "samstags", EACH_DAY, 5},
+    {DE "sonntags", EACH_DAY, 6},
     {"pn poniedzialek " NOT_ES "pon " NOT_FR "mon monday lun " FR "lundi " ES "lunes понедельник",
      WEEKDAY, 0},
     {"wt wtorek " NOT_FR "tue tues tuesday " FR "mardi " ES "martes вторник", WEEKDAY, 1},
@@ -105,7 +133,7 @@ static const words_t words[] = {
     {NOT_FR "pt piatek fri friday " FR "vendredi " FR_ONLY "ven " ES "viernes " ES_ONLY
             "vie пятница пятницу",
      WEEKDAY, 4},
-    {"so sb sob sobota sobote sat saturday sab " FR "samedi " ES "sabado суббота субботу", WEEKDAY,
+    {NOT_DE "so sb sob sobota sobote sat saturday sab " FR "samedi " ES "sabado суббота субботу", WEEKDAY,
      5},
     {NOT_FR "nd ndz niedz niedziela niedziele sun sunday " FR "dimanche " FR_ONLY "dim " ES_ONLY
             "domingo " ES_ONLY "dom воскресенье",
@@ -134,9 +162,18 @@ static const words_t words[] = {
     {"пятницам " FR "vendredis", WEEKDAYS, 4},
     {"субботам " FR "samedis " ES "sabados", WEEKDAYS, 5},
     {"воскресеньям " FR "dimanches " ES "domingos", WEEKDAYS, 6},
+    {DE "heute", OFFSET, 0},
+    {DE "ubermorgen " DE "uebermorgen", OFFSET, 2},
+    {DE "januar", MONTH, 1},
+    {DE "februar", MONTH, 2},
+    {DE "marz " DE "maerz " DE_ONLY "maer", MONTH, 3},
+    {DE "juni", MONTH, 6},
+    {DE "juli", MONTH, 7},
+    {DE "oktober " DE "okt", MONTH, 10},
+    {DE "dezember " DE "dez", MONTH, 12},
     {"dzis dzisiaj today tonight " FR "aujourdhui " ES "hoy сегодня", OFFSET, 0},
     {"jutro tomorrow tmrw " FR "demain завтра", OFFSET, 1},
-    {ES "manana", MANANA, 1},
+    {ES "manana " DE "morgen", MANANA, 1},
     {"pojutrze " FR "apresdemain " ES "pasadomanana послезавтра", OFFSET, 2},
     {"sty stycznia styczen " FR "janvier janv " ES "enero ene янв январь января", MONTH, 1},
     {"lut lutego luty " FR "fevrier fevr fev " ES "febrero фев февр февраль февраля", MONTH, 2},
@@ -165,6 +202,12 @@ static const words_t words[] = {
     {"oct october", MONTH_FIRST, 10},
     {"nov november", MONTH_FIRST, 11},
     {"dec december", MONTH_FIRST, 12},
+    {DE "minuten", UNIT, MINUTES},
+    {DE "stunde " DE "stunden " DE "std", UNIT, HOURS},
+    {DE_ONLY "tag " DE "tage " DE "tagen", UNIT, DAYS},
+    {DE "woche " DE "wochen", UNIT, WEEKS},
+    {DE "monat " DE "monate " DE "monaten", UNIT, MONTHS},
+    {DE "jahr " DE "jahre " DE "jahren", UNIT, YEARS},
     {"min mins minut minuty minute minutes minuto minutos мин минута минуту минуты минут", UNIT,
      MINUTES},
     {"h hr hrs hour hours godz godzina godzine godziny godzin heure heures hora horas " ES_ONLY
@@ -181,6 +224,26 @@ static const words_t words[] = {
     {"дня", DAYTIME, DAYS},
     {"г года", YEAR, YEARS},
     {"полчаса", HALF_HOUR, HOURS},
+    {DE "jeden " DE "jede " DE "jedes " DE "alle", EVERY, 0},
+    {DE "um " DE "von " DE "ab", FILLER, AN_HOUR},
+    {DE "bis", TO, 0},
+    {DE "uhr", UHR, 0},
+    {DE "halb", HALB, 0},
+    {DE "nachsten " DE "naechsten " DE "kommenden", LEAD, ANY_LEAD},
+    {DE "fur " DE "fuer", LEAD, FOR},
+    {DE "zwischen", LEAD, BETWEEN},
+    {DE "und", AND, 0},
+    {DE "mittags " DE "mittag", NOON, 12},
+    {DE "mitternacht", NOON, 0},
+    {DE "morgens " DE "fruh " DE "frueh " DE "vormittag", DAYPART, BEFORE_NOON},
+    {DE "abend " DE "abends " DE "nachmittag " DE "nachmittags", DAYPART, AFTER_NOON},
+    {DE "nacht " DE "nachts", DAYPART, LATE},
+    {DE "ein " DE "einem " DE "einer " DE "eine", ONE, 0},
+    {DE "halbe " DE "halben", HALF, 30},
+    {DE "taglich " DE "taeglich", REPEAT, DAILY},
+    {DE "wochentlich " DE "woechentlich", REPEAT, WEEKLY},
+    {DE "monatlich", REPEAT, MONTHLY},
+    {DE "jahrlich " DE "jaehrlich", REPEAT, YEARLY},
     {"co every each kazdy kazda kazdego " FR "chaque " FR "tous " FR "toutes " ES "cada " ES
      "todos " ES "todas каждый каждую каждое каждые",
      EVERY, 0},
@@ -239,7 +302,7 @@ static const words_t words[] = {
  *   g the end of 5-го         a the word for a year after its number
  *   In French and Spanish: l "de"   L "la", "les"   P "les"   c "ce"   N "le"   b "por"   1 "une"
  *   X lundi, lundis   q "soir"   x "prochain"   m "demi"   H hours and minutes such as 1h30
- *   B& "entre" and "et"
+ *   B& "entre" and "et"   j "montags"
  * ? makes the letter before it optional. : . / ~ o and g are written without a space before them,
  * and so is whatever follows : . and /. */
 enum {
@@ -278,6 +341,7 @@ static const struct {
     const char *form;
     uint8_t meaning;
 } patterns[] = {
+    {"j", EVERY_DAY},            {"n~l?M~?y?", DAY_MONTH},    {"Nq", PART},
     {"eL?nu", EVERY_N},          {"zvnu", EVERY_N},           {"zvu", EVERY_ONE},
     {"eL?u", EVERY_ONE},         {"eL?X", EVERY_DAY},         {"pS", EVERY_DAY},
     {"PX", EVERY_DAY},           {"eL?q", EVERY_PART},        {"ps", EVERY_SHORT},
@@ -307,7 +371,7 @@ typedef struct {
 typedef struct {
     token_t tokens[TOKENS_MAX];
     int count;
-    uint8_t own, tongue; /* FRENCH or SPANISH: of the device, and of the line. */
+    uint8_t own, tongue; /* Languages of the device and of the line. */
     int16_t values[8];   /* What a pattern found, in the order of its letters. */
     int16_t last;        /* The same for its last letter. */
     int16_t times[2], span;
@@ -555,6 +619,11 @@ static int match_time(parse_t *p, int at, int which)
         p->times[which] = (int16_t)(t[at].value * 60);
         return 1;
     }
+    if (is(p, at, HALB) && at + 1 < p->count && t[at + 1].kind == NUMBER &&
+        t[at + 1].number >= 1 && t[at + 1].number <= 24) {
+        p->times[which] = (int16_t)(t[at + 1].number * 60 - 30);
+        return 2;
+    }
     if (at >= p->count || t[at].kind != NUMBER || t[at].digits > 2)
         return 0;
     int hour = t[at].number, minute = 0, n = 1;
@@ -580,7 +649,9 @@ static int match_time(parse_t *p, int at, int which)
             n = 4;
         }
     }
-    if (p->tongue) {
+    if (is(p, at + n, UHR))
+        n++;
+    else if (p->tongue & (FRENCH | SPANISH)) {
         if (n == 1 && match_span(p, at) == 3) {
             minute = p->span % 60;
             n = 3;
@@ -651,6 +722,8 @@ static bool fits(const token_t *t, char want)
     case 'W':
         return t->word == WEEKDAY || t->word == WEEKDAY_SHORT ||
                (t->word >= SHORT_DAY && t->word <= MAR);
+    case 'j':
+        return t->word == EACH_DAY;
     case 'S':
         return t->word == WEEKDAYS;
     case 's':
@@ -935,7 +1008,8 @@ static bool date_alone(parse_t *p, int at)
     if (at + 1 >= p->count)
         return true;
     return !unit(next) && next->word != ENDING && next->word != COUNTED &&
-           !(next->kind == MARK && at + 2 < p->count && !next[1].space) && !match(p, "nl?M", at);
+           !(next->kind == MARK && at + 2 < p->count && !next[1].space) && !match(p, "nl?M", at) &&
+           !match(p, "n~M", at);
 }
 
 /* Whether a word that may be an ordinary one is a day: before a number, as in "mar 18h30" and "sam
@@ -944,11 +1018,14 @@ static bool date_alone(parse_t *p, int at)
 static bool day_place(parse_t *p, int at)
 {
     int word = p->tokens[at].word, next = at + 1;
-    if (word == MAR && !p->tongue)
+    if (word == MAR && !(p->tongue & (FRENCH | SPANISH)))
         return match_time(p, next, 0) > 2;
     if (lead(p, at - 1, THE)) /* "la mer" */
         return false;
-    while (next < p->count && (p->tokens[next].word == LEAD || p->tokens[next].mark == '.'))
+    if (word == SHORT_DAY && (p->tongue & GERMAN) && lead(p, at - 1, ON))
+        return true; /* "Kino am Fr" */
+    while (next < p->count && (p->tokens[next].word == LEAD || p->tokens[next].mark == '.' ||
+                                (is(p, next, FILLER) && p->tokens[next].value == AN_HOUR)))
         next++;
     bool number = next < p->count && p->tokens[next].kind == NUMBER;
     if (word == TINY_DAY)
@@ -976,13 +1053,16 @@ static bool is_hour(parse_t *p, int at, int led)
 static bool out_of_place(parse_t *p, int at, int n, int meaning, int led)
 {
     const token_t *t = &p->tokens[at], *before = at ? t - 1 : NULL;
+    bool romance = p->tongue & (FRENCH | SPANISH);
     switch (meaning) {
+    case DATE:
+        return is(p, at + n, UHR);
     case MONTH_DAY:
         if (t->word == MAR)
-            return p->tongue || match_time(p, at + 1, 0) > 2;
-        return p->tongue && match_time(p, at + 1, 0) > 1; /* "MAJ 18h" */
+            return romance || match_time(p, at + 1, 0) > 2;
+        return romance && match_time(p, at + 1, 0) > 1; /* "MAJ 18h" */
     case WEEKDAY_DATE:
-        if (!p->tongue || !date_alone(p, at + n - 1))
+        if (!romance || !date_alone(p, at + n - 1))
             return true; /* fall through */
     case WEEKDAY_WORD:
         return t->word >= SHORT_DAY && t->word <= MAR && !day_place(p, at);
@@ -991,6 +1071,11 @@ static bool out_of_place(parse_t *p, int at, int n, int meaning, int led)
     case DAY_WORD:
         return t->word == MANANA && lead(p, at - 1, THE);
     case PART: /* "soir" goes on from a day, and "por la tarde" stands anywhere. */
+        if (n == 2) /* "am Abend" */
+            return !(p->tongue & GERMAN);
+        if ((p->tongue & GERMAN) && t->word == DAYPART &&
+            (p->time >= 0 || is(p, at + 1, FILLER) || is(p, at - 1, EACH_DAY)))
+            return false;
         return n == 1 && !(before && before->used &&
                            (fits(before, 'W') || fits(before, 'D') || fits(before, 'x')));
     case SPAN:
@@ -998,7 +1083,7 @@ static bool out_of_place(parse_t *p, int at, int n, int meaning, int led)
     case TIME:
         if (!p->tongue || t->kind != NUMBER)
             return false;
-        if (hours(p, at + 1))
+        if (romance && hours(p, at + 1))
             return is_hour(p, at, led) == (meaning != TIME);
         /* "table pour 4", "du 5 au 8 mai" */
         return meaning == TIME && n == 1 && (lead(p, at - 1, FOR) || lead(p, at - 1, OF));
@@ -1161,12 +1246,26 @@ void cal_parse(const char *text, int32_t today, int minute, cal_line_t *out)
     memset(&p, 0, sizeof p);
     p.time = p.end = -1;
     p.today = today;
-    p.own = !strcmp(os_language(), "fr") ? FRENCH : !strcmp(os_language(), "es") ? SPANISH : 0;
+    const char *language = os_language();
+    p.own = !strcmp(language, "fr") ? FRENCH
+            : !strcmp(language, "es") ? SPANISH
+            : !strcmp(language, "de") ? GERMAN
+                                      : 0;
     p.tongue = p.own;
     split(&p, text);
     /* Once more when a word told the language, for the ones before it. */
     if (p.tongue != p.own)
         split(&p, text);
+    /* In "am Montag" and "am 12." the word belongs to the date. Keep the English "9am". */
+    if (p.tongue & GERMAN)
+        for (int i = 0; i + 1 < p.count; i++) {
+            token_t *t = &p.tokens[i];
+            if (t->word == AMPM && !t->value && t->space &&
+                (fits(t + 1, 'W') || fits(t + 1, 'q') || t[1].kind == NUMBER || t[1].word == LEAD)) {
+                t->word = LEAD;
+                t->value = ON;
+            }
+        }
     for (int at = 0; at < p.count;) {
         const token_t *t = &p.tokens[at];
         /* Nothing begins in the middle of something else, as the 11 of 31.11 does. */
