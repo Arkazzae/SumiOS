@@ -738,6 +738,30 @@
       ]
     },
     {
+      "id": "pce",
+      "name": "PC Engine",
+      "names": {
+        "pl": "PC Engine",
+        "ru": "PC Engine"
+      },
+      "summary": "Firefly and PC Engine HuCards in /pce",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "api": 4,
+          "needs": 140,
+          "size": 75860,
+          "sha256": "5ceba3889afba7e39ce5288a2a73123b81e24acc4fbcfdd255b7265c74c5810d",
+          "file": "store/pce/0.1.0.app",
+          "icon": [
+            "QTEIgc8Iwd0I3RaB3erB3fjP+IEx+MEj+CPqgSMWwSMIMQhBOx2TO33FfcUdrh2uSKRIpB2SHZJIiEiIHXcdd0htSG0dWx1bSFFIUR1BTqKLTrI+sj7ETsRO1GDUYMRwxHCyYLJgokGSs8SEs4TBhM+Sz6DPoMGgs5KzQbinxKqnqrWqw7jDxsPGtcanuKcA"
+          ],
+          "sources": "e4e6ef91441ec861075fce6831f0f3ae421d9fe75efc7661f67bc43cd60ff272"
+        }
+      ]
+    },
+    {
       "id": "pedometer",
       "name": "Pedometer",
       "names": {
@@ -942,6 +966,30 @@
             "pEG7hIPDhMOcu5xBu2SDw2TDfLt8QcF8g+F84YTBhAA="
           ],
           "sources": "20bd85754067d52c6d230df9efc4dc8bd1f7abac49676876af823f9794b08e3c"
+        }
+      ]
+    },
+    {
+      "id": "sms",
+      "name": "Sega 8-bit",
+      "names": {
+        "pl": "Sega 8-bit",
+        "ru": "Sega 8-bit"
+      },
+      "summary": "Star Tide, Master System and Game Gear in /sms",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "api": 4,
+          "needs": 140,
+          "size": 75728,
+          "sha256": "cdb8c7ab2e530c3b18f9c90570a2f96915a12bf244514ac0afd603b14774e56b",
+          "file": "store/sms/0.1.0.app",
+          "icon": [
+            "QRkzgeczwf0z/UmB/bfB/c3nzYEZzcEDzQO3gQNJwQMzGTNBNFeLNHIZchmONI40qVCpUI5rjmtyUHJQV0GcfMSIfIiQiKScpLCksJCwfJx8QdJ8xL58vpC+pNKk5qTmkOZ80nxBjlWDjmHiYeJVAA=="
+          ],
+          "sources": "e4f9f24445f954ad575650ee75bb5c34e3fb010efcf6a0679354a48f68c7097e"
         }
       ]
     },
