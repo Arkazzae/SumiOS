@@ -20,6 +20,7 @@ enum {
 typedef struct {
     const uint8_t *flash; /* The pages, readable at all times. */
     uint16_t pages;
+    uint16_t taken; /* Of those, the ones at the start that are not for apps now. */
     /* Offsets into `flash`, whole sectors for `erase`. Reading `flash` afterwards gives what was
      * written. */
     bool (*erase)(uint32_t at, uint32_t size);

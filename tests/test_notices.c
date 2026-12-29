@@ -162,6 +162,28 @@ static void opening(void)
     CHECK_EQ(sh.screen, SHELL_SETTINGS);
     shell_open_notices(&sh);
     CHECK_EQ(sh.screen, SHELL_SETTINGS);
+    /* Another firmware is copied to its end. Before and after that its page closes. */
+    for (int copies = 0; copies < 2; copies++) {
+        static link_guest_t guest;
+        link_request_t r;
+        start();
+        link.guest_page = true;
+        sh.asked[0] = (shell_asked_t){.ask = LINK_STOP};
+        sh.asked_count = 1;
+        shell_choose(&sh, false, at);
+        CHECK(shell_request(&sh, &r) && r.ask == LINK_STOP); /* Not lost. */
+        CHECK(shell_request(&sh, &r) && r.ask == LINK_GUEST_OPEN && r.app == LINK_GUEST_CHOICE);
+        CHECK(!shell_request(&sh, &r));
+        guest.state = copies ? LINK_GUEST_COPYING : LINK_GUEST_LIST;
+        link.guest = &guest;
+        shell_link(&sh);
+        shell_open_notices(&sh);
+        CHECK_EQ(shell_notices_shown(&sh), !copies);
+        CHECK_EQ(shell_request(&sh, &r), !copies);
+        CHECK(copies || r.ask == LINK_GUEST_CLOSE);
+        link.guest_page = false;
+        link.guest = NULL;
+    }
 }
 
 static void up_belongs_to_what_runs(void)

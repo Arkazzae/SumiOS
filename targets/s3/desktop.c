@@ -1431,6 +1431,10 @@ static bool records(void)
 bool s3_lock_waits(const desktop_t *d)
 {
     unsigned link = s3_transfer()->state;
+#ifdef S3_GUARD
+    if (s3_home_guest_works())
+        return true;
+#endif
     return records() || (link != LINK_CLOSED && link != LINK_LISTEN) ||
            d->card == CARD_BUSY || d->card == CARD_STAGED;
 }

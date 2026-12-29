@@ -61,6 +61,7 @@ extern const gfx_icon_t gfx_icon_store;
 extern const gfx_icon_t gfx_icon_terminal;
 extern const gfx_icon_t gfx_icon_text;
 extern const gfx_icon_t gfx_icon_timer;
+extern const gfx_icon_t gfx_icon_track;
 extern const gfx_icon_t gfx_icon_weather;
 extern const gfx_icon_t gfx_icon_wifi_1;
 extern const gfx_icon_t gfx_icon_wifi_2;

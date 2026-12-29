@@ -132,9 +132,13 @@ const official_io_t s3_official_io = {official_read, official_program, official_
 
 #ifdef S3_BOOT_APPS
 #include "update/ota.h"
+#include "guest/system.h"
 
-/* Restrict reads to metadata or the inactive system image. Only the
- * confirmation word can be programmed on the running side. */
+bool s3_guest_there;
+
+/* Restrict writes to the inactive system image and its metadata. Only the
+ * confirmation word can be programmed on the running side. A guest has the
+ * place of B, so there is nothing to update while it is there. */
 static bool slot_range(uint32_t at, unsigned n, bool writing)
 {
     const ota_running_t *r = OTA_RUNNING;
@@ -142,8 +146,11 @@ static bool slot_range(uint32_t at, unsigned n, bool writing)
         return false;
     uint32_t other = r->slot == OTA_A ? OTA_B : OTA_A;
     uint32_t meta = ota_meta(other), own = ota_meta(r->slot);
-    if (!writing && at >= own && at < own + OTA_SECTOR && n <= own + OTA_SECTOR - at)
+    if (!writing && ((at >= own && at < own + OTA_SECTOR && n <= own + OTA_SECTOR - at) ||
+                     (at >= r->slot && at < r->slot + OTA_LIMIT && n <= r->slot + OTA_LIMIT - at)))
         return true;
+    if (writing && s3_guest_there && r->state != OTA_TRIAL)
+        return false;
     if (r->state == OTA_TRIAL)
         return at == own + OTA_ACCEPTED && n == 4;
     if (r->state != OTA_STABLE && !(r->slot == OTA_A && r->state == OTA_FACTORY))
@@ -185,6 +192,16 @@ static bool slot_erase(uint32_t at)
 }
 
 const ota_io_t s3_slot_io = {slot_read, slot_program, slot_erase};
+
+/* Anywhere in flash, for the one below that knows where. */
+static __attribute__((noinline)) bool guest_flash(char what, uint32_t at, void *bytes, unsigned n)
+{
+    uint32_t i = alone_i(), d = disable_d();
+    int result = what == 'r' ? rom_read(at, bytes, n) : what == 'w' ? rom_write(at, bytes, n) :
+                 rom_erase_sector(at / S3_SECTOR);
+    restore(i, d);
+    return result == 0;
+}
 
 #include "card/apps.h"
 #include "boot/mapper.h"
@@ -273,4 +290,41 @@ bool s3_library_erase(uint32_t at)
     library_changed(at, S3_SECTOR);
     return result == 0;
 }
+
+/* What install.h asks for. The pages from the library's on are written as
+ * the library writes them, since its view shows them. */
+static bool guest_range(uint32_t at, unsigned n)
+{
+    const ota_running_t *r = OTA_RUNNING;
+    return r->slot == OTA_A && (r->state == OTA_STABLE || r->state == OTA_FACTORY) &&
+           ((at >= GUEST_TABLE && at < GUEST_TABLE + S3_SECTOR && n <= GUEST_TABLE + S3_SECTOR - at) ||
+            (at >= OTA_META_B && at < OTA_META_B + S3_SECTOR && n <= OTA_META_B + S3_SECTOR - at) ||
+            (at >= GUEST_RECORD && at < GUEST_RECORD + S3_SECTOR && n <= GUEST_RECORD + S3_SECTOR - at) ||
+            (at >= GUEST_AT && at < GUEST_LIBRARY && n <= GUEST_LIBRARY - at));
+}
+
+static bool guest_read(uint32_t at, void *out, unsigned n)
+{
+    return at < GUEST_LIBRARY + S3_LIBRARY_BYTES && n <= S3_PAGE && n <= GUEST_LIBRARY + S3_LIBRARY_BYTES - at &&
+           !(at % 4) && transfer_allowed(0, out, n) && guest_flash('r', at, out, n);
+}
+
+static bool guest_program(uint32_t at, const void *bytes, unsigned n)
+{
+    if (at >= GUEST_LIBRARY && at < GUEST_END)
+        return s3_library_program(at - GUEST_LIBRARY, bytes, n);
+    return !(at % 4) && n <= S3_PAGE - at % S3_PAGE && transfer_allowed(0, bytes, n) && guest_range(at, n) &&
+           guest_flash('w', at, (void *)(uintptr_t)bytes, n);
+}
+
+static bool guest_erase(uint32_t at)
+{
+    if (at >= GUEST_LIBRARY && at < GUEST_END)
+        return s3_library_erase(at - GUEST_LIBRARY);
+    return !(at % S3_SECTOR) && guest_range(at, S3_SECTOR) && guest_flash('e', at, NULL, 0);
+}
+
+const ota_io_t s3_guest_io = {guest_read, guest_program, guest_erase};
+_Static_assert((int)GUEST_LIBRARY == (int)S3_APPS && (int)GUEST_LIBRARY_PAGES == (int)S3_LIBRARY_PAGES,
+               "the guest and the library agree on the pages");
 #endif

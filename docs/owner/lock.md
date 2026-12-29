@@ -47,4 +47,5 @@ If the screen says **The PIN record cannot be read**, what was saved is damaged 
 - The memory card is read in any computer. Take it out if it holds something private.
 - With a cable and some time, anybody can copy the flash and read what is in it. The PIN is not kept there as it is, but so few digits can be tried one after another on a computer.
 - Over a cable a system without the lock can be installed.
+- A [firmware you installed](firmware.md) can read everything on the device and does not ask for the PIN. Starting it from the boot menu needs the PIN.
 - A browser you paired before keeps its access to your files while the device is locked.

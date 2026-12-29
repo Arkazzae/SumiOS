@@ -54,6 +54,9 @@ PIECE, MOVED, MOVER = ("flash_moved", "flash_moved_end"), "s3_flash_speed_switch
 # the check also reads from _start, and the way to a restart.
 LOAD, START = "s3_sram0_load", "_start"
 EARLY = ("s3_ram_start", LOAD, "s3_fault_stop", "s3_fault_record", "s3_fault")
+# The start of another firmware (guest/enter.c) runs before the copy too, with the
+# caches as the loader left them, so it may lie in flash. The last does not return.
+GUEST, GONE = {"s3_guest_decide", "guest_next"}, "guest_jump"
 # boot/sram0.ld's. The copy takes these addresses and calls neither.
 BOUNDS = ("sram0_start", "sram0_end")
 # boot/rom.ld: a function that names one of these turns a cache off.
@@ -468,7 +471,10 @@ def too_early(program, symbols, named, functions, vectors, scan, reached, closur
     queue += [functions[t] for t in calls if t in functions]
 
     def early(f):
-        if not within(f.value, WINDOW):
+        mapped = any(within(f.value, span) for span in FLASH)
+        if mapped and f.name == GONE:
+            return []
+        if not within(f.value, WINDOW) and not (mapped and f.name in GUEST):
             wrong.append(f"{f.name} is at 0x{f.value:08X}, not in the window: it may run before SRAM0 is copied")
             return []
         if not f.size:

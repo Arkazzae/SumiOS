@@ -420,9 +420,14 @@ static void work(void *arg)
     worker = NULL;
 }
 
+#ifdef __XTENSA__
+/* An image without the home screen has no boot menu. */
+__attribute__((weak)) bool s3_home_guest_works(void) { return false; }
+#endif
+
 static bool begin(int job, link_update_state_t state)
 {
-    if (!board || busy || (job == JOB_INSTALL && facts.state != LINK_UPDATE_FOUND) ||
+    if (!board || busy || s3_home_guest_works() || (job == JOB_INSTALL && facts.state != LINK_UPDATE_FOUND) ||
         (job == JOB_DAILY && svc_store_busy()))
         return false;
     busy = true;
@@ -489,6 +494,11 @@ void svc_update_stop(void)
 bool svc_update_busy(void)
 {
     return busy;
+}
+
+bool svc_update_holds(void)
+{
+    return busy || facts.state == LINK_UPDATE_RESTARTING;
 }
 
 void svc_update_test_versions(bool on)

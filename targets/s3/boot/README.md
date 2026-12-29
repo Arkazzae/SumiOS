@@ -269,6 +269,8 @@ the ROM banner and ordered UART0 output.
 | trial.raw | Two software resets, the second after a watchdog interrupt | Confirmed primary restarts, then the unconfirmed primary is skipped and rescue starts |
 | stops.raw | A [confirmed primary that resets itself](stops_test.c) on every start | Three starts, then the loader's `S3:stopped three times` and the rescue with its message |
 | rtc.raw | The [clock's record in RTC memory](rtc_test.c) over two resets of the core | The clock starts unset, then goes on twice |
+| guest.raw | [Another firmware's file](../guest/qemu/) in the library's last pages and a writable temporary copy | The system installs it and starts it. Three times it finds its memory, its pages, both caches and the watchdogs as ESP-IDF's second stage leaves them and restarts the CPU. Then the system is back, removes it, and outside its room only the records of B and of the guest have changed |
+| flow.raw | The packaged board, the same guest on a virtual card and a writable temporary copy | Keys go through the first setup, copy the guest from the boot menu and start it. After three short runs the page says why SumiOS is back, the guest is removed, and the next start goes through the window to the home screen |
 | rejected.raw | One bit changed in each program | Loader emits `S3:halt` and remains silent for at least one second |
 
 The [graphics benchmark](../../../tests/device/bench/README.md) probes
