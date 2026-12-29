@@ -19,6 +19,7 @@ static inline void console_fits(void)
         {TEXT_NO_RAM, OS_FONT_17_BOLD, 216, 0},
         {TEXT_CACHE, OS_FONT_17_BOLD, 216, 0},
         {TEXT_TOO_LARGE, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_BAD_ROM, OS_FONT_17_BOLD, 216, 0},
         {TEXT_BAD_SAVE, OS_FONT_17_BOLD, 216, 0},
         {TEXT_BACK, OS_FONT_14, 216, 0},
         /* The menu, and the one after a save that failed. */
@@ -31,9 +32,7 @@ static inline void console_fits(void)
         {TEXT_RETRY, OS_FONT_15_BOLD, 204, 0},
         {TEXT_DISCARD, OS_FONT_15_BOLD, 204, 0},
     };
-    static const text_place_t refused[] = {{TEXT_BAD_ROM, OS_FONT_17_BOLD, 216, 0}};
     WORDS_FIT(places);
-    WORDS_FIT_BUT("ru", refused);
     both_fit(TEXT_SKIP, OS_FONT_15_BOLD, TEXT_AUTO, OS_FONT_14, 204);
     both_fit(TEXT_SKIP, OS_FONT_15_BOLD, TEXT_OFF, OS_FONT_14, 204);
 }

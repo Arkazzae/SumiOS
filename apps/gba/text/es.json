@@ -26,5 +26,6 @@
   "skip": "Saltar fotogramas",
   "auto": "Auto",
   "no_ram": "Memoria insuficiente",
-  "cache": "Demasiados accesos"
+  "cache": "Demasiados accesos",
+  "kb": "KB"
 }
