@@ -1761,6 +1761,111 @@ static void covers(void)
     CHECK(request.size == 30004 && request.crc == in_flash("card")->crc);
 }
 
+/* Two apps on the card and three that are nowhere else, one of them of two pages, in the first
+ * pages of a partition of `n`. The one that lies across page 4 is `wide`. */
+static void lived_in(uint16_t n)
+{
+    fresh(n);
+    install(package("one", "1.0.0", 3000, 1));
+    put_package("two.app", "two", "1.0.0", OS_APP_PAGE + 5, 2);
+    CHECK(look());
+    CHECK_EQ(open_app("two"), LIBRARY_READY);
+    install(package("wide", "1.0.0", OS_APP_PAGE + 100, 3));
+    put_package("five.app", "five", "1.0.0", 9000, 4);
+    CHECK(look());
+    CHECK_EQ(open_app("five"), LIBRARY_READY);
+    install(package("six", "1.0.0", 5000, 5));
+    CHECK(look());
+    CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "wide")], 3);
+    CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "six")], 6);
+}
+
+static bool alone_there(void)
+{
+    static const char *const ids[] = {"one", "wide", "six"};
+    for (int i = 0; i < 3; i++) {
+        int k = catalog_find(&lib.catalog, ids[i]);
+        if (k < 0 || !intact(&lib.catalog, k))
+            return false;
+    }
+    return true;
+}
+
+/* Pages given up for a guest: what is only in flash moves, or the answer says that it cannot. */
+static void yielding(void)
+{
+    lived_in(13);
+    CHECK_EQ(library_yield(&lib, 13, true, work), -1);
+    CHECK_EQ(library_yield(&lib, 0, false, work), 0);
+    CHECK_EQ(lib.catalog.count, 5);
+    CHECK_EQ(library_yield(&lib, 4, false, work), 0);
+    CHECK_EQ(lib.catalog.taken, 4);
+    CHECK(alone_there());
+    CHECK(!in_flash("two") && in_flash("five")); /* No need to take more. */
+    list_sane();
+    for (int i = 0; i < lib.catalog.count; i++)
+        CHECK(lib.catalog.first[i] >= 4);
+    /* Nothing goes back there: a copy, an install, a restart that knows. */
+    memset(flash, 0, 4 * OS_APP_PAGE);
+    CHECK_EQ(open_app("two"), LIBRARY_READY);
+    put_package("last.app", "last", "1.0.0", 2 * OS_APP_PAGE, 7);
+    CHECK(look());
+    CHECK_EQ(open_app("last"), LIBRARY_READY);
+    uint32_t most;
+    CHECK(catalog_room(&lib.catalog, 1, &most) < 0 || catalog_room(&lib.catalog, 1, &most) >= 4);
+    for (uint32_t i = 0; i < 4 * OS_APP_PAGE; i++)
+        if (flash[i]) {
+            CHECK(false);
+            break;
+        }
+    CHECK(alone_there());
+    all_intact();
+
+    /* No room behind: nothing goes, unless the owner says so. */
+    lived_in(9);
+    CHECK_EQ(library_yield(&lib, 7, false, work), 2); /* `one` moved to the last page. */
+    CHECK_EQ(lib.catalog.taken, 0);
+    CHECK_EQ(lib.catalog.count, 5);
+    CHECK(alone_there());
+    all_intact();
+    list_sane();
+    start();
+    CHECK(alone_there());
+    CHECK_EQ(library_yield(&lib, 7, true, work), 0);
+    CHECK_EQ(lib.catalog.count, 1);
+    CHECK(in_flash("one"));
+    list_sane();
+
+    /* The apps behind are on the card, so they make room. A file that changed is no copy. */
+    lived_in(9);
+    find_file("five.app")->data[8999] ^= 1;
+    CHECK_EQ(library_yield(&lib, 3, false, work), 0);
+    CHECK(in_flash("five") && alone_there());
+    lived_in(9);
+    card = false;
+    CHECK_EQ(library_yield(&lib, 3, false, work), 1); /* `two`, and no card to compare with. */
+    CHECK(in_flash("two") && alone_there());
+
+    /* The power goes at every step. */
+    lived_in(13);
+    power(-1);
+    CHECK_EQ(library_yield(&lib, 6, false, work), 0);
+    long all = steps;
+    CHECK(all > 20);
+    for (long cut = 0; cut < all; cut++) {
+        lived_in(13);
+        power(cut);
+        library_yield(&lib, 6, false, work);
+        CHECK(dead);
+        power(-1);
+        start();
+        CHECK(alone_there());
+        all_intact();
+        CHECK(look());
+        CHECK_EQ(open_app("two"), LIBRARY_READY);
+    }
+}
+
 int main(int argc, char **argv)
 {
     uint32_t first = argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 10) : 1;
@@ -1793,6 +1898,7 @@ int main(int argc, char **argv)
     moving();
     last_alone();
     covers();
+    yielding();
     for (uint32_t s = first; s <= last; s++)
         random_steps(s, steps_of, counts);
     printf("info: random steps by kind %d %d %d %d %d %d %d %d\n", counts[0], counts[1], counts[2],
