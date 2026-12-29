@@ -318,8 +318,8 @@ static int draw_text(gfx_surface_t *s, const search_t *a)
         domain_of(domain, sizeof domain, h->url);
     int left = room;
     if (a->coded && !panel(a)) { /* The code is only on the whole screen. */
-        R(X + room, y, T(ENLARGE), Caption, MIST);
-        left -= width(T(ENLARGE), Caption) + 10;
+        R(X + room, y, T(SHOW_CODE), Caption, MIST);
+        left -= width(T(SHOW_CODE), Caption) + 10;
     }
     fit(X, y, a->at < 0 ? wikipedia.name : domain, CaptionB, LIGHT, left);
     y += 18;

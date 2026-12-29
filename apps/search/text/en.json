@@ -9,5 +9,6 @@
   "later": "try again later",
   "failed": "No answer",
   "again": "Enter asks again",
-  "enlarge": "Enter: large"
+  "enlarge": "Enter: large",
+  "show_code": "Enter: code"
 }
