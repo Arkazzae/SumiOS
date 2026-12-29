@@ -151,20 +151,28 @@ static void sort(shell_t *sh)
     }
 }
 
-/* Animate the focus along the shelf. Search results scroll vertically instead. */
+/* Move the selection. On the shelf the bright row is always the one holding the selection and the
+ * spring follows the selected app itself, so the lit tile glides from column to column within a
+ * row. A change of row, by stepping off the grid's edge or turning a page, rests the spring at once
+ * so the new row shows its selected tile fully lit from the first frame rather than sliding in from
+ * the old row. Search results scroll by single rows, the spring holding the first row shown. */
 static void show_row(shell_t *sh, int row, int64_t now)
 {
-    int count = rows(sh);
+    int count = rows(sh), was = sh->store_row;
     sh->store_row = (uint8_t)clamp(row, 0, count ? count - 1 : 0);
-    int top = sh->store_row;
+    float target;
+    bool snap = now < 0;
     if (sh->typed_len) {
-        top = clamp((int)sh->scroll.target, sh->store_row - UI_STORE_ROWS + 1, sh->store_row);
-        top = clamp(top, 0, count > UI_STORE_ROWS ? count - UI_STORE_ROWS : 0);
+        int top = clamp((int)sh->scroll.target, sh->store_row - UI_STORE_ROWS + 1, sh->store_row);
+        target = (float)clamp(top, 0, count > UI_STORE_ROWS ? count - UI_STORE_ROWS : 0);
+    } else {
+        target = (float)sh->store_row;
+        snap = snap || sh->store_row / UI_STORE_TILES != was / UI_STORE_TILES;
     }
-    if (now < 0)
-        ui_spring_rest(&sh->scroll, (float)top);
-    else if (top != (int)sh->scroll.target)
-        ui_spring_to(&sh->scroll, (float)top, now);
+    if (snap)
+        ui_spring_rest(&sh->scroll, target);
+    else if (target != sh->scroll.target)
+        ui_spring_to(&sh->scroll, target, now);
     redraw(sh);
 }
 
@@ -434,17 +442,34 @@ static bool search_key_pressed(shell_t *sh, os_key_t key)
     return true;
 }
 
+/* The shelf is a grid of UI_STORE_TILES columns. Left and Right walk every app on the page;
+ * Down and Up move a whole row, and step to the next or previous page off the grid's edge. */
 static void list_key(shell_t *sh, os_key_t key, int64_t now)
 {
     if (sh->store_rows && search_key_pressed(sh, key))
         return;
     bool vertical = key.code == OS_KEY_UP || key.code == OS_KEY_DOWN;
-    if (!sh->typed_len && vertical) {
-        bool back = key.code == OS_KEY_UP;
-        if (key.kind == OS_PRESS && (back ? previous(sh) : next(sh)))
-            turn_page(sh, back);
-    } else if (rows(sh) && (vertical || key.code == OS_KEY_LEFT || key.code == OS_KEY_RIGHT)) {
-        bool back = key.code == OS_KEY_LEFT || key.code == OS_KEY_UP;
+    bool horizontal = key.code == OS_KEY_LEFT || key.code == OS_KEY_RIGHT;
+    /* Moving the selection follows a held key; only turning a page waits for a fresh press. */
+    bool move = key.kind == OS_PRESS || key.kind == OS_REPEAT;
+    if (sh->typed_len && vertical && move) {
+        /* Search results stay a single scrolling column. */
+        int to = clamp(sh->store_row + (key.code == OS_KEY_UP ? -1 : 1), 0, rows(sh) - 1);
+        if (to != sh->store_row)
+            show_row(sh, to, now);
+    } else if (!sh->typed_len && vertical && move && rows(sh)) {
+        bool up = key.code == OS_KEY_UP;
+        int here = sh->store_row, last = rows(sh) - 1;
+        int to = here + (up ? -UI_STORE_TILES : UI_STORE_TILES);
+        /* Down from the second-to-last row lands on the shorter last row before any page turn. */
+        if (!up && to > last && here / UI_STORE_TILES < last / UI_STORE_TILES)
+            to = last;
+        if (to >= 0 && to <= last && to / UI_STORE_TILES != here / UI_STORE_TILES)
+            show_row(sh, to, now);
+        else if (key.kind == OS_PRESS && (up ? previous(sh) : next(sh)))
+            turn_page(sh, up);
+    } else if (rows(sh) && horizontal && move) {
+        bool back = key.code == OS_KEY_LEFT;
         int to = clamp(sh->store_row + (back ? -1 : 1), 0, rows(sh) - 1);
         if (to != sh->store_row)
             show_row(sh, to, now);
@@ -608,7 +633,7 @@ static void draw_shelf(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, 
     const link_store_t *st = facts(sh);
     int total = rows(sh), selected = row_app(sh, sh->store_row);
     char pages[16] = "", value[32], names[128] = "";
-    gfx_icon_t icons[UI_STORE_TILES], icon;
+    gfx_icon_t icons[UI_STORE_TILES], peek_icons[UI_STORE_PEEK], icon;
     if (st->total > LINK_APPS_MAX)
         snprintf(pages, sizeof pages, "%u/%u", st->page + 1u,
                  (st->total - 1u) / LINK_APPS_MAX + 1u);
@@ -655,16 +680,18 @@ static void draw_shelf(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, 
         else
             shelf.value = text_size_kb(sh->settings.language, value, sizeof value, (int)kb(a->size));
     }
-    /* Follow the selection through the middle slot, stopping at both ends. */
-    int focus = clamp((int)(ui_spring_at(&sh->scroll, at) * UI_ONE), 0, UI_FRAC(total - 1));
-    int offset = total > UI_STORE_TILES
-                     ? clamp(focus - UI_FRAC(UI_STORE_TILES / 2), 0, UI_FRAC(total - UI_STORE_TILES))
-                     : 0;
-    int first = (offset + UI_ONE / 2) / UI_ONE;
-    shelf.focus = focus - UI_FRAC(first);
-    shelf.offset = offset - UI_FRAC(first);
+    /* The grid shows five columns. The bright row is always the one holding the selection, taken
+     * from the row itself so no frame shows the wrong row. The focus is the spring's place within
+     * the row, which glides the lit tile from column to column; it rests at once on a change of row,
+     * so it never wanders outside this row and always names the featured app. */
+    int grid = sh->store_row / UI_STORE_TILES;
+    int first = grid * UI_STORE_TILES;
+    shelf.selected = sh->store_row - first;
+    float focus = ui_spring_at(&sh->scroll, at) - (float)first;
+    shelf.focus = focus < 0 ? 0 : focus > UI_STORE_TILES - 1 ? UI_STORE_TILES - 1 : focus;
     for (int k = 0; k < UI_STORE_TILES && first + k < total; ++k) {
         int i = row_app(sh, first + k);
+        shelf.count = k + 1;
         if (i == UPDATE_PAGE) {
             shelf.tiles[k].id = "@store";
             shelf.tiles[k].icon = &gfx_icon_store;
@@ -673,6 +700,20 @@ static void draw_shelf(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, 
             shelf.tiles[k].id = a->id;
             shelf.tiles[k].icon = icon_of(a, &icons[k]);
         }
+    }
+    /* The next row on the same page, dimmed, so Down lands exactly where it peeks. */
+    for (int k = 0; k < UI_STORE_PEEK && first + UI_STORE_TILES + k < total; ++k) {
+        int i = row_app(sh, first + UI_STORE_TILES + k);
+        shelf.peek[shelf.peek_count++] =
+            i == UPDATE_PAGE ? &gfx_icon_store : icon_of(app_at(sh, i), &peek_icons[k]);
+    }
+    /* On a page's last row, when another page follows, the band counts what still waits. The last
+     * row shows the end of this page, so every one of its apps has been passed; the "update all"
+     * tile is not an app, so the count is against the apps of the page, not its rows. */
+    char more[48] = "";
+    if (!shelf.peek_count && next(sh)) {
+        int shown = (int)(st->page * LINK_APPS_MAX) + st->count;
+        shelf.more = text_store_more(sh->settings.language, more, sizeof more, (int)st->total - shown);
     }
     ui_store_shelf(s, scene, &shelf);
 }
