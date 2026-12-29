@@ -68,6 +68,9 @@ typedef struct {
     bool progressive, rgb, exif, straight, surveyed, damaged, thumb_shown;
     uint8_t have; /* Bits of the quantization tables that came. */
     uint16_t quant[4][64];
+    /* Of each component, as it was at its first scan. The next scan may come with another table. */
+    uint16_t own[3][64];
+    uint8_t owned; /* Bits of the components that have theirs. */
     const uint8_t *table[2][4];
     scan_t *scan[SCANS];
     uint8_t scans;
@@ -226,6 +229,9 @@ static found_t scan(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
             !(j->have >> j->part[k].table & 1))
             return BROKEN;
         s->part[i] = (uint8_t)k;
+        if (!(j->owned >> k & 1))
+            memcpy(j->own[k], j->quant[j->part[k].table], sizeof j->own[k]);
+        j->owned |= (uint8_t)(1 << k);
         s->dc[i] = j->table[0][tables >> 4];
         s->ac[i] = j->table[1][tables & 3];
         if ((!s->first && !s->high && !s->dc[i]) || (s->last && !s->ac[i]))
@@ -331,7 +337,7 @@ static found_t segment(picture_t *p, jpeg_t *j)
     case 0xDA:
         return scan(p, j, at, size);
     case 0xE1:
-        if (!j->base)
+        if (!j->base && !j->scans) /* Behind a scan it is too late to turn the picture. */
             exif(p, j, at, size);
         return p->lost ? BROKEN : WENT_ON;
     case 0xEE:
@@ -718,6 +724,22 @@ static bool rows_fit(picture_t *p, jpeg_t *j)
     return false;
 }
 
+/* Whether the first scan of every component has values that are nearly exact. Bits that come later are
+ * missing in it, and with coarse tables that gives other colours: 40 are 5 of 255 levels. */
+static bool first_scans_do(const jpeg_t *j)
+{
+    enum { COARSE = 40 };
+    int seen = 0;
+    for (int i = 0; i < j->scans; i++)
+        for (int k = 0; k < j->scan[i]->parts && !j->scan[i]->first && !j->scan[i]->high; k++) {
+            int part = j->scan[i]->part[k];
+            if (!(seen >> part & 1) && (uint32_t)j->own[part][0] << j->scan[i]->low > COARSE)
+                return false;
+            seen |= 1 << part;
+        }
+    return true;
+}
+
 static bool plan(picture_t *p, jpeg_t *j)
 {
     sink_t *s = &p->sink;
@@ -749,7 +771,7 @@ static bool plan(picture_t *p, jpeg_t *j)
             return false;
         j->side /= 2;
     }
-    if (small)
+    if (small && first_scans_do(j))
         j->preview = false; /* It is all there is to see. */
     for (int k = 0; k < 64; k++) {
         int x = zigzag[k] & 7, y = zigzag[k] >> 3;
@@ -845,7 +867,7 @@ static picture_result_t paint(picture_t *p, jpeg_t *j)
                 return PICTURE_DAMAGED;
             for (int i = 0; i < j->parts; i++) {
                 const part_t *part = &j->part[s->part[i]];
-                const uint16_t *quant = j->quant[part->table];
+                const uint16_t *quant = j->own[s->part[i]];
                 for (uint32_t k = 0; k < (uint32_t)part->h * part->v; k++) {
                     int more = block(p, j, s, i, shows ? c : NULL, quant);
                     if (more < 0)
@@ -921,7 +943,7 @@ static void to_pixels(picture_t *p, jpeg_t *j)
     uint32_t cell = (uint32_t)(j->side * j->side) * 2;
     for (int i = 0; i < j->parts; i++) {
         const part_t *part = &j->part[i];
-        const uint16_t *quant = j->quant[part->table];
+        const uint16_t *quant = j->own[i];
         uint8_t *at = part->cells;
         for (uint32_t n = part->count * part->v; n; n--, at += cell) {
             const int16_t *from = (const int16_t *)(const void *)at;

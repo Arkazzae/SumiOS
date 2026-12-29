@@ -183,6 +183,73 @@ static inline void make_scans(made_t *m, uint32_t w, uint32_t h, int scans, bool
     put_big(m, 0xFFD9, 2);
 }
 
+/* Colour, with a scan for each component. Their tables for quantization have a place of their own, or
+ * all come in the same one, each in front of its scan. */
+static inline void make_apart(made_t *m, uint32_t w, uint32_t h, bool one_place)
+{
+    uint32_t blocks = ((w + 7) / 8) * ((h + 7) / 8);
+    put_big(m, 0xFFD8, 2);
+    put_codes(m, 0x00, 4, "\0\1\2\3\4\5\6\7\10", 9);
+    put_codes(m, 0x10, 2, "\0\1\xF0", 3);
+    put_marker(m, 0xDB, one_place ? 65 : 3 * 65);
+    for (unsigned i = 0; i < (one_place ? 1 : 3); i++) {
+        put_byte(m, i);
+        put_bytes(m, 16 >> i, 64);
+    }
+    put_marker(m, 0xC0, 15);
+    put_byte(m, 8);
+    put_big(m, h, 2);
+    put_big(m, w, 2);
+    put_byte(m, 3);
+    for (unsigned i = 0; i < 3; i++)
+        put(m, (uint8_t[]){(uint8_t)(i + 1), 0x11, (uint8_t)(one_place ? 0 : i)}, 3);
+    for (unsigned i = 0; i < 3; i++) {
+        int before = 0;
+        if (one_place && i) {
+            put_marker(m, 0xDB, 65);
+            put_byte(m, 0);
+            put_bytes(m, 16 >> i, 64);
+        }
+        put_marker(m, 0xDA, 6);
+        put(m, (uint8_t[]){1, (uint8_t)(i + 1), 0, 0, 63, 0}, 6);
+        for (uint32_t n = 0; n < blocks; n++) {
+            int v = (int)((n * 7 + i * 60) % 60) - 30, d = v - before, c = 0;
+            before = v;
+            while (abs(d) >> c)
+                c++;
+            put_bits(m, (unsigned)c, 4);
+            put_bits(m, (unsigned)(d < 0 ? d + (1 << c) - 1 : d), c);
+            put_bits(m, 0, 2);
+        }
+        end_bits(m);
+    }
+    put_big(m, 0xFFD9, 2);
+}
+
+/* Grey and progressive, every block with the first value 3. Its last bit comes in the second scan.
+ * Gives the place where that begins. */
+static inline uint32_t make_late_bit(made_t *m, uint32_t w, uint32_t h, unsigned quant)
+{
+    jpeg_make_t k = {w, h, 1, 1, 1, 0, NULL};
+    uint32_t blocks = ((w + 7) / 8) * ((h + 7) / 8);
+    put_big(m, 0xFFD8, 2);
+    put_frame(m, &k, 0xC2);
+    m->data[7] = (uint8_t)quant;
+    put_marker(m, 0xDA, 6);
+    put(m, "\1\1\0\0\0\1", 6);
+    for (uint32_t i = 0; i < blocks; i++)
+        put_bits(m, i ? 0 : 3, i ? 4 : 5); /* 1 in the first block, then no difference. */
+    end_bits(m);
+    uint32_t second = m->size;
+    put_marker(m, 0xDA, 6);
+    put(m, "\1\1\0\0\0\x10", 6);
+    for (uint32_t i = 0; i < blocks; i++)
+        put_bits(m, 1, 1);
+    end_bits(m);
+    put_big(m, 0xFFD9, 2);
+    return second;
+}
+
 /* --- PNG, with checksums that nobody reads --- */
 
 static inline void put_chunk(made_t *m, const char *name, const void *data, uint32_t size)
