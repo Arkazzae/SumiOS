@@ -10,6 +10,7 @@
 #include "display.h"
 #include "drive.h"
 #include "gfx/assets.h"
+#include "lock.h"
 #include "pcm.h"
 #include "preferences.h"
 #include "shot/png.h"
@@ -263,6 +264,8 @@ bool s3_shot_busy(void)
 bool s3_shot_start(desktop_t *d)
 {
     size_t size;
+    if (s3_locked())
+        return false; /* It came just before the lock, over which nothing lies. */
     if (s3_private(d)) {
         answer(d, TEXT_CARD_SHOT_NONE, s3_text(TEXT_CARD_SHOT_PRIVATE));
         return false;

@@ -35,7 +35,7 @@ static const uint16_t TITLES[] = {
     [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
     [PAGE_DISPLAY] = TEXT_DISPLAY,         [PAGE_MOTION] = TEXT_MOTION,
     [PAGE_ERROR] = TEXT_LAST_ERROR,        [PAGE_LOCK] = TEXT_LOCK,
-    [PAGE_ERROR] = TEXT_LAST_ERROR,        [PAGE_NOTICES] = TEXT_NOTICES,
+    [PAGE_NOTICES] = TEXT_NOTICES,
 };
 
 text_t row_text(int what)
