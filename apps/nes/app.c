@@ -423,9 +423,11 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             a->retry_sound = now + 1000000;
         }
         /* Display refresh is slightly slower than the console. Catch up by
-         * at most one frame, never replay a long stall or sleep. */
+         * at most one frame, never replay a long stall or sleep. Only the
+         * last frame is seen, the one before it is not drawn. */
         for (int i = 0; i < 2 && now >= a->next; i++) {
-            if (!nes_machine_frame(m, s, a->held | a->tapped)) {
+            bool drawn = i || now < a->next + FRAME_US;
+            if (!nes_machine_frame(m, drawn ? s : NULL, a->held | a->tapped)) {
                 a->error = m->error ? m->error : T(STOPPED);
                 nes_machine_close(m);
                 a->screen = ERROR_SCREEN;
