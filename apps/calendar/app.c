@@ -2224,7 +2224,8 @@ static void draw_preview(cal_t *c, gfx_surface_t *s)
         snprintf(time, sizeof time, "%s", say(TEXT_ALL_DAY));
     } else {
         clock_text(p->minute, time, sizeof time);
-        if (p->length > 0 && !time_locked(c))
+        /* A message has the whole row. */
+        if (p->length > 0 && !time_locked(c) && !c->failed && !p->needs_clock)
             length_text(p->length, length, sizeof length);
     }
     int tw = text(s, 228, 63, time, OS_FONT_15_BOLD, black, GFX_RIGHT, 100);
