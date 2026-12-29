@@ -27,6 +27,8 @@ static bool room;            /* Flash has room for the file. */
 static bool stuck;           /* An app does not go out of flash. */
 static bool moved;           /* The list has another app first now. */
 static unsigned copies, hashed, removed, servers, launches, homes, yields;
+static char silenced[16];    /* Whose notifications went last. */
+void s3_notify_gone(const char *id) { memcpy(silenced, id, strlen(id) + 1); }
 static int before;           /* Runs before an open, for a file that changes. */
 static uint8_t *worked;      /* Where the last question lies. */
 #define question (*(s3_apps_question_t *)(void *)worked)
@@ -857,6 +859,8 @@ static void removing(void)
     some();
     unsigned builds = allowed();
     memcpy(sha, flash[2].sha256, SHA);
+    char id[16];
+    memcpy(id, flash[2].package.id, sizeof id);
     CHECK(s3_sideload_list(&d) && press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
     CHECK(page()->shows == ONE && !strcmp(page()->name, "Maze") && !strcmp(page()->version, "1.0.12"));
     /* The Enter that opened the page is not one for it. */
@@ -866,6 +870,7 @@ static void removing(void)
     CHECK(press(S3_KEY_ESC) && page()->shows == LIST && list()->selected == 3 && allowed() == builds);
     /* Out of flash and off the list. */
     CHECK(press(S3_KEY_ENTER) && press(S3_KEY_ENTER) && removed == 1 && yields && !flash[2].there);
+    CHECK(!strcmp(silenced, id)); /* Its reminders with it. */
     CHECK(!permit_has(sha) && allowed() == builds - 1 && page()->shows == LIST && list()->rows == 4);
     CHECK(list()->selected == 3 && !strcmp(row_name(1), "Tetris"));
     /* One that is not in flash. The last row goes, and the one before is chosen. */
@@ -876,6 +881,7 @@ static void removing(void)
     /* Flash does not let it go: it stays allowed, and the page says so. */
     CHECK(press(S3_KEY_UP) && press(S3_KEY_UP) && press(S3_KEY_ENTER) && !strcmp(page()->name, "Better Notes"));
     stuck = true;
+    *silenced = 0;
     CHECK(press(S3_KEY_ENTER) && page()->shows == ONE && page()->failed && permit_has(flash[1].sha256));
     stuck = false;
     /* Another build of it is there by now: only the permit goes. */
@@ -883,6 +889,7 @@ static void removing(void)
     flash[1].sha256[5] ^= 1;
     removed = 0;
     CHECK(press(S3_KEY_ENTER) && page()->shows == LIST && !removed && flash[1].there && !permit_has(sha));
+    CHECK(!*silenced);
     /* The list does not take it: gone from flash, and the page stays. */
     CHECK(press(GO_HOME) && s3_sideload_list(&d) && press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
     CHECK(!strcmp(page()->name, "Tetris"));

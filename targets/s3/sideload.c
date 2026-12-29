@@ -12,6 +12,7 @@
 #include "gfx/text.h"
 #include "home.h"
 #include "keys.h"
+#include "notify.h"
 #include "preferences.h"
 #include "system/catalog.h"
 #include "ui/dialog.h"
@@ -466,8 +467,11 @@ static void take_away(desktop_t *d, list_t *l)
 #endif
     if (p) {
         s3_apps_digest(p, sha);
-        if (!memcmp(sha, c->sha256, SHA))
+        if (!memcmp(sha, c->sha256, SHA)) {
             gone = s3_apps_remove(c->id);
+            if (gone)
+                s3_notify_gone(c->id); /* Nor do its reminders come any more. */
+        }
         s3_reselect(d);
     }
     if (!gone || !permit_drop(c->sha256)) {

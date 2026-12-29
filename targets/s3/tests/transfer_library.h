@@ -20,6 +20,9 @@ static bool power_back;  /* Only that one failed. */
 static long changes;
 static void (*on_change)(void);
 
+void s3_notify_gone(const char *id);
+void s3_notify_gone(const char *id) { (void)id; }
+
 /* The bytes of a change that still happen. */
 static unsigned powered(unsigned n)
 {
