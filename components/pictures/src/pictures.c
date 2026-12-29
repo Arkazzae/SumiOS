@@ -17,7 +17,7 @@ enum { GAP = 0 };
 void *take(picture_t *p, size_t size)
 {
     size = (size + 7) & ~(size_t)7;
-    if (size > p->room - p->used || p->room - p->used - size < GAP)
+    if (size + GAP > p->room - p->used)
         return NULL;
     void *at = (uint8_t *)(p + 1) + p->used;
     p->used += (uint32_t)size + GAP;
