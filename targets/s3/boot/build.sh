@@ -98,24 +98,23 @@ session="boot/input.c boot/session.c -DS3_ADC_TEST -DS3_I2S_TEST -DS3_AUDIO_SESS
          -Wl,--wrap=s3_battery_step,--wrap=s3_bus_write"
 if [ "$#" -eq 1 ]; then
     # The sessions run the packaged board's services too. The card,
-    # voice and Portal sessions' test files leave no room for them, so
+    # OTA, voice and Portal sessions' test files leave no room for them, so
     # their network calls report offline (svc/offline.c).
     "$python" -B "$unit/native_vectors.py" --file > "$out/update/fixture.update"
     board_boot "$dir/card" --apps --virtual-card boot/input.c boot/card.c boot/card.S \
         -include "$out/update/update_test_key.h"
-    board_objects="$out/services/objects"
-    ram_plan=1536
     ota="$dir/ota"
     "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
-    # Beside itself this image holds a whole update of the product, both in the
-    # room of one system. So it goes without the pages of the Portal, which
-    # it never serves. The update has them.
-    grep -v 'portal_web\.c\.o$' "$board_objects" > "$ota/objects"
+    # The installer and the entire signed update must fit in one system
+    # slot. Like the card session, the installer works offline. Only the
+    # installer omits the Portal pages. The update carries the full board.
+    grep -v 'portal_web\.c\.o$' "$shared/objects" > "$ota/objects"
     board_objects="$ota/objects"
     board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S boot/no_pages.c \
         -DS3_ADC_TEST -include "$ota/key.h" -Wl,--wrap=s3_home_render
     sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
     board_objects="$out/services/objects"
+    ram_plan=1536
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb
     # The model of the USB controller is large.
