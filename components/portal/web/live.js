@@ -1,4 +1,5 @@
 // Only a visible Screen window needs a viewer slot on the Cardputer.
+import { marked } from './api.js'
 import { apply, rgba, W, H } from './codec.js'
 
 export const live = { state: 'off', pixels: new Uint16Array(W * H), frames: 0 }
@@ -20,12 +21,12 @@ function frame() {
 // Draws the latest picture into a 240 x 135 canvas.
 export const draw = canvas => canvas.getContext('2d').putImageData(image, 0, 0)
 
-function open() {
+function open(timer) {
   clearTimeout(retry)
   if (socket || !users.size || document.hidden) return
   live.state = 'connecting'
   tell()
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/screen`)
+  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${marked('/api/screen', timer)}`)
   ws.binaryType = 'arraybuffer'
   socket = ws
   ws.onmessage = e => {
@@ -38,7 +39,7 @@ function open() {
     // 1013: two others are watching. 1008: the session ended, and the next request finds out.
     live.state = e.code === 1013 ? 'busy' : 'off'
     tell()
-    if (users.size && e.code !== 1008) retry = setTimeout(open, e.code === 1013 ? 15000 : 3000)
+    if (users.size && e.code !== 1008) retry = setTimeout(() => open(true), e.code === 1013 ? 15000 : 3000)
   }
 }
 

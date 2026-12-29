@@ -15,6 +15,39 @@ const root = join(__dirname, '..', '..', '..')
 const engine = process.env.BROWSER || 'chromium'
 const SECRET = 's3cret-T0ken'
 
+// Nobody touches the page: whatever its timers ask, 100 times as fast here, says so to the device.
+async function alone(context, base) {
+  const page = await context.newPage()
+  await page.addInitScript(() => {
+    const { setInterval, setTimeout } = window
+    window.setInterval = (f, ms, ...rest) => setInterval(f, ms / 100, ...rest)
+    window.setTimeout = (f, ms, ...rest) => setTimeout(f, ms >= 3000 ? ms / 100 : ms, ...rest)
+  })
+  let asked = []
+  const note = r => { if (r.url().includes('/api/')) asked.push(r.url().slice(base.length)) }
+  page.on('request', note)
+  page.on('websocket', ws => asked.push(new URL(ws.url()).pathname + new URL(ws.url()).search))
+  await page.goto(base)
+  const icons = page.locator('.dock button:has(img[src^="/icons/"])')
+  await icons.first().waitFor()
+  for (const app of ['settings', 'files', 'notes', 'paint', 'terminal'])
+    await page.locator(`.dock img[src="/icons/${app}.svg"]`).click()
+  await page.locator('.win:has(.prefs) .pref-content:not([disabled]):not([hidden])').waitFor()
+  // The screen has a window too, which looks for a new connection on its own.
+  await page.evaluate(async () => (await import('/live.js')).watch(() => {}))
+  await page.waitForTimeout(3000)
+  assert.ok(asked.some(url => !url.includes('auto=1'))) // The first of each is somebody's.
+  const before = asked
+  asked = []
+  await page.waitForTimeout(3000)
+  assert.deepEqual([...new Set(asked.filter(url => !/[?&]auto=1$/.test(url)))], [])
+  for (const path of ['/api/status?', '/api/files?path=%2Fnotes&', '/api/files?path=%2Fdrawings&', '/api/settings?'])
+    assert.ok(asked.some(url => url.startsWith(path)), path)
+  // A browser itself waits longer and longer between connections that fail.
+  assert.ok([...before, ...asked].includes('/api/screen?auto=1'))
+  await page.close()
+}
+
 async function test(browser, language, width, pictures) {
   const { TEXTS } = await import('../../../components/portal/text/load.mjs')
   const t = TEXTS[language]
@@ -26,7 +59,8 @@ async function test(browser, language, width, pictures) {
       proxy.once('exit', () => reject(Error('the bridge ended')))
     })
     const base = 'http://127.0.0.1:' + port
-    const page = await browser.newPage({ viewport: { width, height: 800 } })
+    const browserContext = await browser.newContext({ viewport: { width, height: 800 } })
+    const page = await browserContext.newPage()
     page.setDefaultTimeout(20000)
     const errors = []
     page.on('pageerror', e => errors.push(String(e)))
@@ -96,8 +130,10 @@ async function test(browser, language, width, pictures) {
     assert.equal(await files.locator('a[download]').count(), 0)
     await look('vault')
     assert.equal(await control('seen', 'SV01'), false)
-    assert.deepEqual(errors, [])
     await page.close()
+    if (language === 'en' && width === 1280) await alone(browserContext, base)
+    assert.deepEqual(errors, [])
+    await browserContext.close()
   } finally {
     proxy.kill()
   }

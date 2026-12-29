@@ -270,7 +270,7 @@ export function makeSettings(body, ctx, first) {
       update()
     }
     try {
-      const data = mode === 'save' ? await post(url, { version: base.version, ...changes() }) : await get(url)
+      const data = mode === 'save' ? await post(url, { version: base.version, ...changes() }) : await get(url, poll)
       if (id !== generation || disposed) return
       offline = false
       wifi.textContent = t(data.wifi ? 'prefsOn' : 'prefsDisabled')
