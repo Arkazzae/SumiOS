@@ -46,7 +46,7 @@ void picture_bits_fill(picture_t *p, bits_t *b)
         int c = b->stopped ? -1 : next_byte(p, &b->in);
         if (c == 0xFF) {
             int next = next_byte(p, &b->in);
-            while (next == 0xFF) /* Fill bytes in front of a marker. */
+            for (int i = 0; next == 0xFF && i < 512; i++) /* Fill bytes in front of a marker. */
                 next = next_byte(p, &b->in);
             if (next) {
                 b->marker = next < 0 ? 0 : (uint8_t)next;

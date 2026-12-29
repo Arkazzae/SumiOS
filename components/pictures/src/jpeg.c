@@ -62,7 +62,7 @@ typedef struct {
     uint32_t w, h, units, unit_rows;
     uint32_t interval;
     uint32_t thumb_at, thumb_size;
-    uint32_t kept; /* Of the memory, for all views. */
+    uint32_t kept; /* Of the memory, for all views. 0: the header has to be read again. */
     part_t part[3];
     uint8_t parts, h_most, v_most;
     bool progressive, rgb, exif, straight, surveyed, damaged, thumb_shown;
@@ -72,6 +72,7 @@ typedef struct {
     scan_t *scan[SCANS];
     uint8_t scans;
     pieces_t search;
+    uint32_t segments; /* Read since the end of a scan, 0 while that is looked for. */
     mark_t *marks;
     uint32_t marks_every, marks_have;
 
@@ -81,6 +82,8 @@ typedef struct {
     bool preview;
     uint32_t unit0, unit1, row0, row1; /* Units that show. */
     uint32_t row, unit;
+    uint32_t line; /* Of blocks, where a scan has only one component. */
+    bool reading;  /* In the middle of a scan's part of the row. */
     uint32_t y0, y1;
     codes_t *codes; /* First the DC tables of a scan's parts, then the AC tables. */
     uint8_t place[64];
@@ -97,6 +100,8 @@ static const uint8_t zigzag[64] = {
 static found_t quantization(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 {
     uint8_t b[64];
+    if (size > 2 * 4 * 129) /* There are only four tables. */
+        return BROKEN;
     while (size) {
         if (!picture_read_at(p, at, b, 1))
             return BROKEN;
@@ -120,6 +125,8 @@ static found_t quantization(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 static found_t huffman(picture_t *p, jpeg_t *j, uint32_t at, uint32_t size)
 {
     uint8_t head[17];
+    if (size > 8 * (17 + 256)) /* And eight of these. */
+        return BROKEN;
     while (size) {
         int n;
         if (size < 17 || !picture_read_at(p, at, head, 17))
@@ -392,7 +399,7 @@ void picture_jpeg_view(picture_t *p)
     jpeg_t *j = p->state;
     const picture_view_t *v = &p->view;
     bool all = v->w == v->width && v->h == v->height;
-    if (j->base) /* The last view ended in the thumbnail. */
+    if (j->base || !j->kept) /* The last view ended in the thumbnail, or the card failed. */
         j->stage = REOPEN;
     else if (j->straight && all && j->thumb_at && !j->thumb_shown &&
              (uint64_t)j->w * j->h > THUMB_FROM)
@@ -726,8 +733,9 @@ static bool plan(picture_t *p, jpeg_t *j)
     j->unit1 = (x1 + wide - 1) / wide;
     j->row0 = j->y0 / high;
     j->row1 = (j->y1 + high - 1) / high;
-    j->row = j->unit = 0;
+    j->row = j->unit = j->line = 0;
     j->next_scan = 0;
+    j->reading = false;
 
     /* A size that is a little too small is still fine. */
     j->side = 1;
@@ -868,25 +876,29 @@ static picture_result_t paint(picture_t *p, jpeg_t *j)
 
 /* --- Several scans --- */
 
-/* One scan's part of the row of units. */
-static bool read_part(picture_t *p, jpeg_t *j, scan_t *s, bool shows)
+typedef enum { PART_MORE, PART_READ, PART_BROKEN } part_result_t;
+
+/* Goes on with one scan's part of the row of units. */
+static part_result_t read_part(picture_t *p, jpeg_t *j, scan_t *s, bool shows)
 {
     uint32_t cell = (uint32_t)(j->side * j->side) * 2;
     bool alone = s->parts == 1;
     const part_t *one = &j->part[s->part[0]];
     uint32_t units = alone ? one->across : j->units;
     uint32_t v = alone ? one->v : 1;
-    for (uint32_t line = 0; line < v; line++) {
-        if (alone && j->row * v + line >= one->down)
+    for (; j->line < v; j->line++, j->unit = 0) {
+        if (alone && j->row * v + j->line >= one->down)
             break;
-        for (uint32_t unit = 0; unit < units; unit++) {
+        for (; j->unit < units; j->unit++) {
+            if (p->work <= 0)
+                return PART_MORE;
             if (!unit_begins(p, s))
-                return false;
+                return PART_BROKEN;
             for (int i = 0; i < s->parts; i++) {
                 const part_t *part = &j->part[s->part[i]];
                 uint32_t h = alone ? 1 : part->h, blocks = alone ? 1 : (uint32_t)part->h * part->v;
                 for (uint32_t k = 0; k < blocks; k++) {
-                    uint32_t x = unit * h + k % h, y = line + k / h;
+                    uint32_t x = j->unit * h + k % h, y = j->line + k / h;
                     int16_t *c = NULL;
                     if (shows && x >= part->from && x < part->from + part->count)
                         c = (int16_t *)(void *)(part->cells +
@@ -896,12 +908,12 @@ static bool read_part(picture_t *p, jpeg_t *j, scan_t *s, bool shows)
                     p->work -= 2;
                     if (j->progressive ? !block_part(p, j, s, i, c, nonzero)
                                        : block(p, j, s, i, c, NULL) < 0)
-                        return false;
+                        return PART_BROKEN;
                 }
             }
         }
     }
-    return true;
+    return PART_READ;
 }
 
 static void to_pixels(picture_t *p, jpeg_t *j)
@@ -932,23 +944,31 @@ static picture_result_t paint_rows(picture_t *p, jpeg_t *j)
             scan_t *s = j->scan[j->next_scan];
             if (p->work <= 0)
                 return PICTURE_MORE;
-            if (!j->next_scan)
+            if (!j->next_scan && !j->reading)
                 for (int i = 0; i < j->parts; i++) {
                     part_t *c = &j->part[i];
                     memset(c->cells, 0, (size_t)c->count * c->v * cell);
                     if (j->progressive && j->side > 1)
                         memset(c->known, 0, (size_t)c->columns * c->v * 8);
+                    p->work -= (int32_t)((c->count * cell + c->columns * 8) * c->v / 256 + 4);
                 }
             if (!s->used || s->dead)
                 continue;
-            set_codes(j, s);
-            p->work -= 20 * s->parts;
-            if (!read_part(p, j, s, shows)) {
-                /* The others still give a picture, only a coarser one. */
-                s->dead = j->damaged = true;
-                if (p->lost)
-                    return PICTURE_LOST;
+            if (!j->reading) {
+                set_codes(j, s);
+                p->work -= 20 * s->parts;
+                j->line = j->unit = 0;
+                j->reading = true;
             }
+            part_result_t r = read_part(p, j, s, shows);
+            if (p->lost)
+                return PICTURE_LOST;
+            if (r == PART_MORE)
+                return PICTURE_MORE;
+            /* When this one is broken the others still give a picture, only a coarser one. */
+            if (r == PART_BROKEN)
+                s->dead = j->damaged = true;
+            j->reading = false;
         }
         if (shows) {
             to_pixels(p, j);
@@ -970,17 +990,18 @@ static bool all_begun(const jpeg_t *j)
     return parts == (1 << j->parts) - 1;
 }
 
-/* Skips the data of a scan, then reads up to the next one. True when there is no more. */
+/* Skips the data of a scan, then reads up to the next one. True when there is no more, false after
+ * one, or when the step is over. A view may be drawn in between, so all it needs is kept. */
 static bool survey(picture_t *p, jpeg_t *j)
 {
     pieces_t *in = &j->search;
-    for (;;) {
+    while (!j->segments) {
+        if (p->work <= 0)
+            return false;
         const uint8_t *mark =
             in->next < in->count ? memchr(in->data + in->next, 0xFF, in->count - in->next) : NULL;
         if (!mark) {
             in->next = in->count;
-            if (p->work <= 0)
-                return false;
             if (!picture_pieces_more(p, in))
                 return j->damaged = true; /* Scans may be missing. */
             continue;
@@ -991,27 +1012,32 @@ static bool survey(picture_t *p, jpeg_t *j)
             return j->damaged = true;
         if (c == 0xFF)
             in->next--;
-        else if (c && (c < 0xD0 || c > 0xD7))
-            break;
+        else if (c && (c < 0xD0 || c > 0xD7)) {
+            j->at = pieces_at(in) - 2;
+            j->segments = 1;
+        }
     }
-    j->at = pieces_at(in) - 2;
-    p->used = j->kept;
     found_t r = WENT_ON;
-    for (int i = 0; i < 2000 && r == WENT_ON; i++)
+    p->used = j->kept;
+    while (r == WENT_ON && j->segments <= 2000) {
+        if (p->work <= 0)
+            return false;
         r = segment(p, j);
-    j->kept = p->used;
+        j->kept = p->used;
+        j->segments++;
+    }
     if (r != AT_SCAN) {
-        if (r == BROKEN)
+        if (r != AT_END) /* Broken, or more scans than there is room for. */
             j->damaged = true;
         return true;
     }
+    j->segments = 0;
     pieces_seek(in, j->scan[j->scans - 1]->at);
     return false;
 }
 
-picture_result_t picture_jpeg_step(picture_t *p)
+static picture_result_t step(picture_t *p, jpeg_t *j)
 {
-    jpeg_t *j = p->state;
     while (p->work > 0) {
         picture_result_t r;
         switch (j->stage) {
@@ -1027,14 +1053,14 @@ picture_result_t picture_jpeg_step(picture_t *p)
                 j->stage = REOPEN;
             else
                 begin_paint(j);
-            break;
+            return PICTURE_MORE; /* One header in a step is enough. */
         }
         case REOPEN:
             r = header(p, 0, p->source.size);
             if (r != PICTURE_MORE)
                 return r;
             j->stage = PLAN;
-            break;
+            return PICTURE_MORE;
         case PLAN:
             j->preview = !j->straight && !j->surveyed;
             if (j->preview && (!j->progressive || !all_begun(j))) {
@@ -1061,11 +1087,10 @@ picture_result_t picture_jpeg_step(picture_t *p)
             r = paint(p, j);
             if (r == PICTURE_MORE)
                 return r;
-            if (j->base && !p->lost)
-                j->stage = REOPEN;
-            else
+            if (!j->base || p->lost)
                 return r;
-            break;
+            j->stage = REOPEN;
+            return PICTURE_MORE;
         case WHOLE_PAINT:
             r = paint_rows(p, j);
             if (r != PICTURE_DONE || !j->preview)
@@ -1075,4 +1100,13 @@ picture_result_t picture_jpeg_step(picture_t *p)
         }
     }
     return PICTURE_MORE;
+}
+
+picture_result_t picture_jpeg_step(picture_t *p)
+{
+    jpeg_t *j = p->state;
+    picture_result_t r = step(p, j);
+    if (p->lost)
+        j->kept = 0; /* What was being read is incomplete. The next view starts over. */
+    return r;
 }
