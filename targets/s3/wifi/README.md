@@ -371,6 +371,12 @@ other way round. Of several access points with one name, WPA3 goes before
 WPA2. Known networks that were not heard are
 then asked for by name on the channels where a hidden network sends.
 
+**The list from outside.** The [USB Portal](../net/README.md#networks) reads it with
+`s3_wifi_known` and changes it with `s3_wifi_remember` and `s3_wifi_forget`.
+Flash comes first, and the list in memory changes only after it. A name that
+is there gets the new password in its place and is tried again. The network
+in use ends when it is forgotten. Neither call starts the radio.
+
 **What can go wrong.** A wrong password is told apart from an absent
 network. Other known networks are still tried, and a wrong password is not
 tried again until a service asks anew. After other failures the manager

@@ -27,15 +27,18 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    the same settings. Whoever saves second is told and loads them again.
    The clock's look and format, the always-on clock and the icons come
    from the [shell](../home.c), so they are missing until the
-   first setup is done. Bluetooth, Wi-Fi and the look with the weather are not
-   shown.
+   first setup is done. Bluetooth, the Wi-Fi switch and the look with the weather
+   are not shown. A build with Wi-Fi lists the
+   [networks the Cardputer knows](#networks) under **Connections**, where you
+   can add and forget them.
 5. **Settings**, **App accounts** has the
    [accounts of apps](../svc/README.md#accounts-in-the-usb-portal): Mail,
    Nami, News, GitHub, Docker, FTP and SSH, and every app that
    [declares its hosts](../../../docs/reference/app-json.md#network).
    For such an app it says where the app connects, asks for your consent
    where that is needed, takes it back, and says what changed when an
-   update asks again. A saved password is never sent back. Without a card
+   update asks again. Docker's three files for each profile are chosen there
+   too. A saved password or key is never sent back. Without a card
    you can only change this for official apps with fixed servers. An app
    that is only on the card is listed after you opened it once.
 6. **Store** shows the public catalogue, if the computer has the internet,
@@ -86,7 +89,8 @@ to use [serial transfer](../transfer.md).
   [`pack.py`](../../../tools/portal/pack.py) compresses it for both
   builds, with an ETag for each file. It has hello, pairing, status,
   logout, listings, file GET, PUT and DELETE, new folders, moving and
-  renaming, `/api/settings`, `/api/apps`, [the Store](#the-store), and
+  renaming, `/api/settings`, [`/api/networks`](#networks), `/api/apps`,
+  [the Store](#the-store), and
   `/api/apps?accounts=1` and `/api/service` for the accounts. Everything but
   the web files, hello and pairing needs a paired session. App windows
   and [the live screen](#the-live-screen) answer `missing`. The pages may
@@ -95,6 +99,11 @@ to use [serial transfer](../transfer.md).
   the keys. A POST names the `version` that the browser has seen, which is
   the settings themselves in one number. The answer leaves out what this
   build has no call for, and the window hides it.
+* A GET of a file takes one byte range, `bytes=a-b`, `bytes=a-` or
+  `bytes=-n`, so that the browser can move within a track. The answer is
+  `206` with `Content-Range` and `Accept-Ranges`, or `416` when none of it
+  is in the file. A list of ranges, another unit or an `If-Range` gets the whole
+  file, as does a request without a range. Two `Range` headers are refused.
 * `POST /api/time?utc=&ms=` offers the computer's clock, which the page does
   once when it opens and the device's is more than a second and a half off.
   [`civil.c`](../civil.c) takes it when the clock is not set, or when it is
@@ -148,9 +157,9 @@ cable:
 
 | Measured | |
 |---|---:|
-| Requests from the address to the paired desktop | 58 |
-| With two reloads, which mostly ask whether a file changed | 172 |
-| Most connections at once, one request each | 6 |
+| Requests from the address to the paired desktop | 60 |
+| With two reloads, which mostly ask whether a file changed | 178 |
+| Most connections at once, one request each | 7 |
 | The same with keep-alive in Chromium: six for the page and six for requests without a cookie | 12 |
 | Longest request head | 763 bytes |
 
@@ -278,8 +287,8 @@ changed since, the answer is `409 conflict` and nothing happens.
 * **Without the card** an app stays if its file is there, or if it can have
   files in `/accounts`, and the answer is `no_card`. An app with fixed
   servers counts too, as an older version of it may have had an account.
-* **Certificates for Docker** that you copied to `/accounts` yourself stay.
-  The question before the removal says so if there are any.
+* **Certificates and keys for Docker** in `/accounts` stay, whether they came
+  through Settings or you copied them there. The question before the removal says so if there are any.
 * **Adding** a file from the card reads a sector of it, writes it and reads it back in each
   step, so a step waits for an erase and 16 pages of flash. Only official
   packages are added. The consent and the account stay as they are: when an
@@ -291,6 +300,24 @@ changed since, the answer is `409 conflict` and nothing happens.
 * The work is in the room, 14,112 bytes. [`shop.c`](shop.c) keeps 264 bytes
   between two requests, for a package that is on its way.
 
+## Networks
+
+[`networks.c`](networks.c) has the list of the [Wi-Fi
+manager](../wifi/README.md). `/api/settings` says
+`networks` where a build has Wi-Fi, and elsewhere the answer is `missing`.
+
+| Request | |
+|---|---|
+| `GET /api/networks` | `max` and `networks`, each with `id`, `name` and `locked`. The one connected last is first, and those added here wait at the end. |
+| `POST /api/networks` | `{"name", "password"}`. A new one goes to the end. One that is there gets the password and keeps its place. An open network has no password. |
+| `DELETE /api/networks?id=` | Forgets it, and leaves it if it is the one in use. |
+
+The `id` is the bytes of the name in hexadecimal, as a name need not be text.
+A name has 1 to 32 bytes and a password 8 to 63, else the answer is `400
+network`. A ninth is `409 full`. When flash does not take the change,
+the list stays as it was. No answer has a password. None of this turns the radio on by itself. After the first
+network the clock may, as after the setup on the device.
+
 ## Pace
 
 The keyboard, the sound and the Wi-Fi share one loop with the Portal, so
@@ -300,7 +327,9 @@ packets move, [`s3_portal_wait`](portal.c) asks for the next step at once.
 After 4 ms of that, or 2 ms without a packet, the next one is due in a
 millisecond and the others get their turn.
 
-A step that moves bytes reads at most 9 sectors, and an upload to a card
+A step that moves bytes reads at most 9 sectors. The way to the first byte
+of a range is as short: it goes through at most 8 sectors of the FAT in a
+step, and the others get theirs in between. An upload to a card
 with clusters of 512 bytes takes at most 25 sector operations. Three kinds
 of steps take longer. A write that needs a cluster looks for a free one
 where the card says, and reads a sector for each 128 clusters in use that
@@ -376,7 +405,7 @@ and gets wrong bytes, pieces and tokens. It also counts the sectors and the step
 replacement, a rename, a deletion and a new folder.
 The tests never connect to the host's network or a physical card.
 
-Three browser tests use the same bridge. They need Playwright and are run
+Four browser tests use the same bridge. They need Playwright and are run
 by hand, like the browser tests of the full Portal:
 
 * [`desktop.test.cjs`](../tests/desktop.test.cjs) pairs, loads the desktop
@@ -387,12 +416,17 @@ by hand, like the browser tests of the full Portal:
   WebKit. Firefox has not been tried.
 * [`settings.test.cjs`](../tests/settings.test.cjs) opens Settings at 360
   and 1280 pixels in every language: what is shown and saved, a change on
-  the device meanwhile, consent, saved secrets, a changed app, forgetting,
-  a service's profiles, and that nothing is cut off.
+  the device meanwhile, networks up to the last place and with names that are
+  no text, flash that takes nothing, consent, saved secrets, a changed app,
+  forgetting, a service's profiles, Docker's files, and that nothing is cut off.
 * [`store.test.cjs`](../tests/store.test.cjs) removes and adds apps at the
   same widths, from the menu of the file in Files on, with refused files, an
   account that goes and one that has to stay. Then it installs from a
   catalogue of its own and stops one install in the middle.
+* [`windows.test.cjs`](../tests/windows.test.cjs) opens Calendar, Flashcards,
+  Reader, Radio, Music and Recorder in every language: folders that are not
+  there yet, the longest names, a file that the device changed meanwhile,
+  what the Reader keeps, and a song and a recording that play from the middle.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
 opens the Portal through the keyboard, pairs over USB, checks code rotation,

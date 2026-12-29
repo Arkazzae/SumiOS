@@ -855,8 +855,8 @@ system then draws its page over the app.
 [`accounts.c`](accounts.c) keeps the release's private files on the
 card: `/accounts/<app>.ini` (and Docker's `dockN.*`) through
 `profile_load` and `profile_store`, with the release's `.tmp` and `.bak`
-order, and Chat's `/chat.txt` through `files_chat`. A file counts only
-under its own name, ignoring case. The app file calls never see either:
+order. When a cut left only the `.bak`, that is the account. Chat's
+`/chat.txt` goes through `files_chat`. A file counts only under its own name, ignoring case. The app file calls never see either:
 [`card/volume.c`](../card/volume.c) hides both, and only these calls
 switch the card to its private mode, for their own synchronous work,
 leaving `os_error()` as the app last saw it.
@@ -988,11 +988,24 @@ page is freed. The search runs on the real manager in
 [`settings.c`](settings.c) answers the forms of the [USB
 Portal](../net/README.md): the list of installed official apps with an
 account, and one request each to read, agree, take back, save and forget.
+The list says how many `profiles` each of them has, and the `label` of the first:
+its name, or for an app with a `network` section the first value that is no
+secret. Without a card it leaves both out.
 
 * **The seven services** go through `direct_run` with the release's
   `settings` and `save`. Its accounts are leases, so the end of the
   connection's own buffer is lent to the room for that one call, which
   never parks. `glue.c` takes them off a fiber with `svc_room_scratch`.
+* **Docker's files** are `/accounts/dockN.ca`, `.crt` and `.key`. `keys`
+  says which of them are there, `key` with `N ca` and the PEM text puts one in
+  place, whole or not at all, and without a text it takes one away. A file has at
+  most 3,071 bytes and a certificate or a private key without a password.
+  Nothing gives a file back.
+* **Removing a Docker profile** is one request, `drop` with its number, as the
+  files go by the number: its own go and those of the later profiles
+  move down. The files are set aside first and the list is written before they
+  come back. A power cut leaves a profile without files at worst, never with
+  those of another. A write that fails leaves everything as it was.
 * **Apps with a `network` section** get the section and the values as
   JSON, never a secret. The form sends back the digest of the section it
   showed. If the package changed meanwhile, the word does not count.
@@ -1032,6 +1045,8 @@ of `direct.c`. The fields of the seven services come from their `app.json`
   the page goes back, with the picture.
 * **A stored secret** is not read into the form, which knows only that it
   is there. Leaving it out of the save keeps it.
+* **Removing a profile** saves the list without it. For Docker it is the
+  `drop` above, so that its files go too.
 * **A change meanwhile**, in the Portal, is found before the save, which
   compares what is on the card with what the form opened.
 * **The card has the accounts as plain text**, and the form says so.
