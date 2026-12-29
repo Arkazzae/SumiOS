@@ -248,7 +248,7 @@
   "card_out_unlisted": "Version absente de la boutique. Mettez l’app à jour.",
   "card_out_unlisted_short": "Absente de la boutique",
   "card_out_usb": "Non officielle : accès total",
-  "card_out_usb_off": "Apps hors SumiOS non admises",
+  "card_out_usb_off": "Apps externes bloquées",
   "card_out_reserved_short": "Nom d’une app officielle",
   "card_out": "Apps hors SumiOS",
   "card_shot_saved": "Capture enregistrée",
