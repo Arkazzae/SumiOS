@@ -413,11 +413,11 @@ static void test_last_report(void)
         press(way & 2 ? (way & 1 ? OS_KEY_LEFT : OS_KEY_RIGHT) : OS_KEY_ESC); /* The other way, or leaves. */
         CHECK(!let_go_of());
         int looks = 0;
-        for (; inside->now - inside->moving < 80000; looks++) {
+        for (; looks < 40 && inside->now - inside->moving < 80000; looks++) {
             CHECK(!let_go_of());
             stage_wait(5);
         }
-        CHECK(looks > 2);
+        CHECK(looks > 2 && looks < 40); /* 40: the app has stopped drawing. */
         stage_wait(300);
         CHECK_EQ(let_go_of(), !(way & 2));
         listen(&got);
