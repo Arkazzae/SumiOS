@@ -1,0 +1,236 @@
+/* The owner's list of allowed apps (card/permit.c) in the real settings store
+ * on the NOR model. */
+#include <string.h>
+#include "test.h"
+#include "tests/nor.h"
+#include "card/permit.h"
+#include "store.h"
+#include "direct.h"
+
+/* What direct.c calls. Only its ids are asked for here. */
+int api_request(direct_t *d) { (void)d; return 0; }
+int mail_request(direct_t *d) { (void)d; return 0; }
+int feed_request(direct_t *d, int most) { (void)d; (void)most; return 0; }
+int ftp_request(direct_t *d) { (void)d; return 0; }
+int ssh_request(direct_t *d);
+int ssh_request(direct_t *d) { (void)d; return 0; }
+int music_command(const char *action, const os_track_t *tracks, int count, int first, direct_t *d)
+{
+    (void)action, (void)tracks, (void)count, (void)first, (void)d;
+    return 0;
+}
+bool interrupted(void);
+bool interrupted(void) { return false; }
+int network_ready(void);
+int network_ready(void) { return 0; }
+int profile_load(const char *id, char *out, size_t size);
+int profile_load(const char *id, char *out, size_t size) { (void)id; (void)out; (void)size; return 0; }
+bool profile_store(const char *id, const char *text);
+bool profile_store(const char *id, const char *text) { (void)id; (void)text; return false; }
+
+static _Alignas(4) uint8_t scratch[S3_STORE_SCRATCH];
+
+static bool mount(void)
+{
+    return s3_store_mount(scratch, sizeof scratch);
+}
+
+static void fresh(void)
+{
+    memset(disk, 0xff, sizeof disk);
+    reset_io();
+    CHECK(mount());
+}
+
+/* The SHA-256 of build `n`. They differ in their last byte alone. */
+static const uint8_t *sha(unsigned n)
+{
+    static uint8_t made[4][32];
+    static unsigned next;
+    uint8_t *s = made[next++ % 4];
+    memset(s, 0x5a, 32);
+    s[31] = (uint8_t)n;
+    return s;
+}
+
+static size_t value(uint8_t out[1024])
+{
+    return s3_app_load(S3_SYSTEM_ID, S3_PERMIT_KEY, out, 1024);
+}
+
+static void switching(void)
+{
+    uint8_t bytes[1024];
+    fresh();
+    CHECK(!permit_on() && !permit_has(sha(1)) && !permit_has(NULL));
+    CHECK_EQ(permit_says("mine", NULL), S3_APPS_OFF);
+    CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_OFF);
+    CHECK(permit_switch(false) && permit_drop(sha(1)));
+    CHECK_EQ(value(bytes), 0);
+    CHECK_EQ(s3_storage(), S3_FLASH); /* Nothing to write. */
+
+    CHECK(permit_switch(true) && permit_on() && !permit_has(NULL));
+    CHECK_EQ(permit_says("mine", NULL), S3_APPS_ASKS);
+    CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_ASKS);
+    CHECK(permit_add(sha(1), NULL) && permit_has(sha(1)) && permit_has(NULL) && !permit_has(sha(2)));
+    CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_READY);
+    CHECK_EQ(permit_says("mine", sha(2)), S3_APPS_ASKS);
+    CHECK_EQ(permit_says("mine", NULL), S3_APPS_ASKS);
+
+    /* Off keeps the list, and a restart keeps both. */
+    CHECK(permit_switch(false) && !permit_on() && permit_has(sha(1)) && permit_has(NULL));
+    CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_OFF);
+    CHECK(s3_store_flush() && mount());
+    CHECK(!permit_on() && permit_has(sha(1)));
+    CHECK(permit_switch(true) && s3_store_flush() && mount());
+    CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_READY);
+
+    CHECK(permit_drop(sha(2)) && permit_has(sha(1)));
+    CHECK(permit_drop(sha(1)) && !permit_has(sha(1)) && !permit_has(NULL) && permit_on());
+    CHECK(permit_add(sha(1), NULL) && s3_store_flush() && s3_store_erase());
+    CHECK(!permit_on() && !permit_has(sha(1)));
+}
+
+static void full(void)
+{
+    uint8_t bytes[1024];
+    fresh();
+    CHECK(permit_switch(true));
+    for (unsigned i = 0; i < PERMIT_MAX; ++i)
+        CHECK(permit_add(sha(i), NULL));
+    CHECK_EQ(value(bytes), 1 + PERMIT_MAX * 32);
+    for (unsigned i = 0; i < PERMIT_MAX; ++i)
+        CHECK(permit_has(sha(i)) && !memcmp(bytes + 1 + i * 32, sha(i), 32));
+    /* The oldest goes for a new one. */
+    CHECK(permit_add(sha(100), NULL) && !permit_has(sha(0)) && permit_has(sha(1)) && permit_has(sha(100)));
+    /* One that is there becomes the newest, and nothing goes. */
+    CHECK(permit_add(sha(1), NULL) && permit_has(sha(2)));
+    CHECK(permit_add(sha(101), NULL) && !permit_has(sha(2)) && permit_has(sha(1)));
+    /* A new build takes the place of the one before, wherever that was. */
+    CHECK(permit_add(sha(102), sha(10)) && !permit_has(sha(10)) && permit_has(sha(3)));
+    CHECK_EQ(value(bytes), 1 + PERMIT_MAX * 32);
+    CHECK(!memcmp(bytes + 1 + 30 * 32, sha(102), 32) && !memcmp(bytes + 1, sha(3), 32));
+    CHECK(permit_add(sha(103), sha(99)) && !permit_has(sha(3)));
+    CHECK(permit_add(sha(103), sha(103)) && permit_has(sha(103)));
+    CHECK(s3_store_flush() && mount() && permit_has(sha(103)) && permit_on());
+
+    /* No room in the store: nothing changes. */
+    fresh();
+    CHECK(permit_switch(true) && permit_add(sha(1), NULL));
+    static uint8_t fill[1024];
+    char id[] = "fill-a";
+    for (; s3_store_free() > 1100; ++id[5])
+        CHECK(s3_app_save(id, "x", fill, sizeof fill));
+    CHECK(s3_app_save("rest", "x", fill, s3_store_free() - 34 - 20));
+    CHECK(!permit_add(sha(2), NULL) && permit_has(sha(1)) && !permit_has(sha(2)) && permit_on());
+    CHECK(permit_add(sha(2), sha(1)) && permit_has(sha(2)) && !permit_has(sha(1)));
+}
+
+/* Off, empty and never written over. */
+static void closed(void)
+{
+    CHECK(!permit_on() && !permit_has(sha(1)) && !permit_has(NULL));
+    CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_OFF);
+    CHECK(!permit_switch(true) && !permit_switch(false) && !permit_add(sha(1), NULL) && !permit_drop(sha(1)));
+}
+
+static void unreadable(void)
+{
+    static const size_t sizes[] = {2, 32, 34, 64, 992, 994, 1024, 1 + 32 * 2 - 1};
+    uint8_t bytes[1024], now[1024];
+    for (unsigned i = 0; i < sizeof sizes / sizeof *sizes; ++i) {
+        fresh();
+        memcpy(bytes + 1, sha(1), 32);
+        memset(bytes + 33, 7, sizeof bytes - 33);
+        bytes[0] = 1;
+        CHECK(s3_app_save(S3_SYSTEM_ID, S3_PERMIT_KEY, bytes, sizes[i]));
+        closed();
+        CHECK(value(now) == sizes[i] && !memcmp(now, bytes, sizes[i]));
+    }
+    fresh();
+    bytes[0] = 2;
+    CHECK(s3_app_save(S3_SYSTEM_ID, S3_PERMIT_KEY, bytes, 33));
+    closed();
+
+    /* A store that is not mounted, and one whose flash failed. */
+    fresh();
+    CHECK(permit_switch(true) && permit_add(sha(1), NULL) && s3_store_flush());
+    CHECK(!s3_store_mount(NULL, 0));
+    closed();
+    CHECK(mount() && permit_has(sha(1)) && permit_on());
+    CHECK(permit_add(sha(2), NULL));
+    nor.fail_change = nor.programs + nor.erases + 1;
+    CHECK(!s3_store_flush());
+    closed();
+    reset_io();
+    CHECK(mount() && permit_has(sha(1)) && permit_on() && !permit_has(sha(2)));
+}
+
+/* The switch and the list change together or not at all. */
+static void cut(void)
+{
+    static uint8_t kept[sizeof disk];
+    fresh();
+    CHECK(permit_switch(true));
+    for (unsigned i = 0; i < PERMIT_MAX; ++i)
+        CHECK(permit_add(sha(i), NULL));
+    CHECK(s3_store_flush());
+    memcpy(kept, disk, sizeof disk);
+    bool done = false;
+    unsigned at = 1;
+    for (; !done && at < 200; ++at)
+        for (unsigned partial = 0; partial < 3; ++partial) {
+            memcpy(disk, kept, sizeof disk);
+            reset_io();
+            CHECK(mount());
+            CHECK(permit_add(sha(100), sha(5)));
+            nor.fail_change = at;
+            nor.partial = partial;
+            done = s3_store_flush();
+            reset_io();
+            CHECK(mount() && permit_on());
+            bool now = permit_has(sha(100));
+            CHECK(now != permit_has(sha(5)) && (now || !done));
+            for (unsigned i = 0; i < PERMIT_MAX; ++i)
+                CHECK(i == 5 || permit_has(sha(i)));
+        }
+    CHECK(done && at > 4);
+}
+
+/* The ids of the apps in this repository. */
+static void reserved(void)
+{
+    static const char *const ids[] = {APP_IDS};
+    static const char *const own[] = {"passwords", "chat", "vpn"};
+    unsigned count = 0;
+    for (unsigned i = 0; i < sizeof ids / sizeof *ids; ++i) {
+        bool mine = false;
+        for (unsigned k = 0; k < sizeof own / sizeof *own; ++k)
+            mine |= !strcmp(ids[i], own[k]);
+        if (permit_reserved(ids[i]) != (mine || direct_app(ids[i])))
+            printf("%s\n", ids[i]);
+        CHECK_EQ(permit_reserved(ids[i]), mine || direct_app(ids[i]));
+        count += permit_reserved(ids[i]);
+    }
+    CHECK_EQ(count, 10); /* All of the table are apps. */
+    CHECK(!permit_reserved("") && !permit_reserved("mai") && !permit_reserved("mails") && !permit_reserved("slide2048"));
+
+    fresh();
+    CHECK_EQ(permit_says("mail", NULL), S3_APPS_RESERVED); /* Before the switch. */
+    CHECK(permit_switch(true) && permit_add(sha(1), NULL));
+    CHECK_EQ(permit_says("mail", NULL), S3_APPS_RESERVED);
+    CHECK_EQ(permit_says("vpn", sha(1)), S3_APPS_RESERVED);
+    CHECK_EQ(permit_says("clock", sha(1)), S3_APPS_READY);
+}
+
+int main(void)
+{
+    switching();
+    full();
+    unreadable();
+    cut();
+    reserved();
+    if (!test_failures)
+        printf("ok    the owner's list of allowed apps: the switch, a full list, an unreadable store, a power cut and reserved ids\n");
+    TEST_END();
+}

@@ -58,7 +58,7 @@ void probe(void)
 #ifdef S3_BOOT_APPS
     s3_library_start(emit);
     if (!launch(&d, "qr")) {
-        if (d.view != HOME || d.refused != S3_APPS_FOREIGN) {
+        if (d.view != HOME || d.refused != S3_APPS_OFF) {
             emit("!unexpected-launch\n");
             return;
         }
@@ -94,7 +94,7 @@ void probe(void)
     for (unsigned step = 0; step < FRAME_COUNT; ++step) {
 #ifdef S3_BOOT_APPS
         bool open = exercise(&d, step);
-        if (step == 13 && !open && d.view == HOME && d.refused == S3_APPS_FOREIGN) {
+        if (step == 13 && !open && d.view == HOME && d.refused == S3_APPS_OFF) {
             emit(s3_apps_find("level") < 0 ? "@level-refused\n" : "@level-kept\n");
             emit("@desktop-ok\n");
             return;

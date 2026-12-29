@@ -12,6 +12,7 @@ static uint32_t lent;      /* The board's count when `s` was made. */
 static uint32_t changes;   /* For s3_apps_generation. */
 static bool writable;
 static void *portal;       /* Memory from s3_apps_lend. */
+static s3_apps_question_t question; /* Without a size there is none. */
 
 static void working(void)
 {
@@ -301,6 +302,17 @@ static bool official(const uint8_t sha[32], uint32_t size, const char *id)
     return s3_gate_open(s3_gate(sha, size, id, board->known, board->known_count, board->listed));
 }
 
+/* The owner's answer to a package that is not official, or to its id. */
+static s3_apps_open_t says(const char *id, const uint8_t *sha)
+{
+    return board->says ? board->says(id, sha) : S3_APPS_FOREIGN;
+}
+
+static bool allowed(const uint8_t *sha)
+{
+    return board->allowed && board->allowed(sha);
+}
+
 bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha[32])
 {
     return board && official(sha, size, id);
@@ -367,6 +379,24 @@ bool s3_apps_genuine(const os_package_t *p)
     return official(sha, p->size, p->id);
 }
 
+bool s3_apps_may(const os_package_t *p)
+{
+    uint8_t sha[32];
+    if (!board)
+        return false;
+    digest((const uint8_t *)p, p->size, sha);
+    return official(sha, p->size, p->id) || says(p->id, sha) == S3_APPS_READY;
+}
+
+bool s3_apps_outside(const os_package_t *p)
+{
+    uint8_t sha[32];
+    if (!board || !allowed(NULL))
+        return false;
+    digest((const uint8_t *)p, p->size, sha);
+    return allowed(sha) && !official(sha, p->size, p->id);
+}
+
 const os_package_t *s3_apps_next(unsigned *page)
 {
     while (board && *page < board->flash.pages) {
@@ -404,15 +434,34 @@ static void same_version(void *context, const official_entry_t *e)
                 !strcmp(e->version, l->package->version);
 }
 
-/* Whether bytes that are not official only stand in the way of the right ones:
- * they are damaged, or the list names this version with others. A whole version
- * that a list has dropped stays until another one is there. The build's table
- * has no versions, so it cannot tell. */
-static bool wrong(const os_package_t *p)
+static bool damaged(const os_package_t *p)
+{
+    return catalog_crc(0, (const uint8_t *)p + 16, p->size - 16) != p->crc;
+}
+
+/* Whether whole bytes that are not official only stand in the way of the right
+ * ones: the list names this version with others. A version that a list has
+ * dropped stays until another one is there. The build's table has no versions,
+ * so it cannot tell. */
+static bool superseded(const os_package_t *p)
 {
     lookup_t l = {.package = p};
-    return catalog_crc(0, (const uint8_t *)p + 16, p->size - 16) != p->crc ||
-           (board->each && board->each(same_version, &l) && l.found);
+    return board->each && board->each(same_version, &l) && l.found;
+}
+
+/* Asks about a package that is whole and runs here. `sha` is of all of it. */
+static s3_apps_open_t ask(const os_package_t *p, const uint8_t sha[32])
+{
+    question = (s3_apps_question_t){.size = p->size};
+    memcpy(question.sha256, sha, sizeof question.sha256);
+    memcpy(question.id, p->id, sizeof question.id);
+    memcpy(question.version, p->version, sizeof question.version);
+    return S3_APPS_ASKS;
+}
+
+const s3_apps_question_t *s3_apps_question(void)
+{
+    return question.size ? &question : NULL;
 }
 
 /* App `f` of the catalog through the gate and into the app window. `copied`:
@@ -425,16 +474,26 @@ static s3_apps_open_t launch(int f, bool copied, const os_app_t **app, const os_
     uint32_t at = s->library.catalog.first[f] * OS_APP_PAGE, size = p->size;
     uint8_t sha[32];
     digest((const uint8_t *)p, size, sha);
-    if (!official(sha, size, p->id)) {
+    s3_apps_open_t why = official(sha, size, p->id) ? S3_APPS_READY : says(p->id, sha);
+    if (why != S3_APPS_READY) {
+        /* What the owner allowed stays, also while the switch is off, and so
+         * does what the owner is asked about. A copy of other bytes than those
+         * that were allowed goes like any other: the next open reads the
+         * card's file again, and asks about that one. */
+        bool bad = damaged(p);
+        if (why == S3_APPS_ASKS && !copied && !bad) {
+            s3_apps_open_t runs = s3_apps_runs(p);
+            return runs ? runs : ask(p, sha);
+        }
         /* The copy goes, and the next open copies the card's file again. */
-        if (copied || wrong(p)) {
+        if (bad || (!allowed(sha) && (copied || superseded(p)))) {
             writable = true;
             catalog_forget(&s->library.catalog, f);
             writable = false;
             restart(s);
             ++changes;
         }
-        return S3_APPS_FOREIGN;
+        return why == S3_APPS_ASKS ? S3_APPS_FOREIGN : why;
     }
     image_t pin = {.size = size};
     for (unsigned i = 0; i < 8; ++i)
@@ -446,9 +505,73 @@ static s3_apps_open_t launch(int f, bool copied, const os_app_t **app, const os_
     return *app ? S3_APPS_READY : S3_APPS_GONE;
 }
 
+/* Reads the card's file of app `k` to its end and writes nothing.
+ * S3_APPS_READY: it may be copied. */
+static s3_apps_open_t inspect(int k, const char *id, uint8_t *work)
+{
+    library_cover_file_t f;
+    os_package_t head = {0};
+    s3_sha256_t hash;
+    uint8_t sha[32];
+    uint32_t done = 0, crc = 0;
+    if (!library_card_file(&s->library, k, &f))
+        return S3_APPS_GONE;
+    s3_sha256_begin(&hash);
+    card_start(work);
+    bool ok = f.size && open_file(f.name);
+    while (ok && done < f.size) {
+        uint32_t n = f.size - done < CATALOG_SECTOR ? f.size - done : CATALOG_SECTOR, skip = done ? 0 : 16;
+        ok = read_file(work, n) == n;
+        if (ok && !done) {
+            const os_package_t *p = (const os_package_t *)(const void *)work;
+            ok = !catalog_check(p, f.size, n) && p->size == f.size && !strcmp(p->id, id);
+            memcpy(&head, p, n < sizeof head ? n : sizeof head);
+        }
+        if (ok) {
+            s3_sha256_add(&hash, work, n);
+            crc = catalog_crc(crc, work + skip, n - skip);
+        }
+        done += n;
+    }
+    card_done();
+    if (!ok || crc != head.crc)
+        return S3_APPS_GONE;
+    s3_sha256_end(&hash, sha);
+    if (official(sha, f.size, id))
+        return S3_APPS_READY;
+    s3_apps_open_t why = s3_apps_runs(&head);
+    if (!why)
+        why = says(id, sha);
+    return why == S3_APPS_ASKS ? ask(&head, sha) : why;
+}
+
+/* Adds to the question what is in flash of the app. */
+static void compare(const os_package_t *p)
+{
+    digest((const uint8_t *)p, p->size, question.installed);
+    question.replaces = true;
+    question.flash = !s3_apps_runs(p) && (official(question.installed, p->size, p->id) ||
+                                          says(p->id, question.installed) == S3_APPS_READY);
+}
+
+s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app,
+                                  const os_package_t **package)
+{
+    (void)work; /* Nothing is read from the card. */
+    question.size = 0;
+    *app = NULL;
+    *package = NULL;
+    int f = there(k) ? catalog_find(&s->library.catalog, library_app(&s->library, k, "en").id) : -1;
+    if (f < 0)
+        return S3_APPS_GONE;
+    s3_apps_open_t why = s3_apps_runs(catalog_app(&s->library.catalog, f));
+    return why ? why : launch(f, false, app, package);
+}
+
 s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
                             const os_package_t **package)
 {
+    question.size = 0;
     *app = NULL;
     *package = NULL;
     if (!work || !there(k))
@@ -456,14 +579,37 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
     library_app_t a = library_app(&s->library, k, "en");
     char id[sizeof ((os_package_t *)0)->id];
     memcpy(id, a.id, sizeof id);
-    if (!a.flash) {
+    bool copied = !a.flash;
+    int before = -1; /* The page of the version that is there already. */
+    const s3_apps_open_t answer = a.flash ? S3_APPS_READY : says(id, NULL);
+    if (answer == S3_APPS_ASKS) {
+        /* The folder first, so that what is hashed here is what the library
+         * copies, and not a file that came since the last look. */
+        s3_apps_open_t why = s3_apps_look(work, false) ? S3_APPS_READY : S3_APPS_NO_CARD;
+        k = library_find(&s->library, id);
+        if (k < 0)
+            return S3_APPS_GONE;
+        copied = !library_app(&s->library, k, "en").flash;
+        int installed = catalog_find(&s->library.catalog, id);
+        const os_package_t *p = installed < 0 ? NULL : catalog_app(&s->library.catalog, installed);
+        if (copied && !why)
+            why = inspect(k, id, work);
+        if (copied && why == S3_APPS_ASKS && p)
+            compare(p);
+        if (copied && why == S3_APPS_ASKS)
+            return why;
+        if (copied && why)
+            return p ? launch(installed, false, app, package) : why;
+        if (p)
+            before = s->library.catalog.first[installed];
+    } else if (!a.flash) {
         /* The card's version is copied only if an official app
          * has its id and size. */
         library_cover_file_t f;
         uint32_t size = library_cover_file(&s->library, k, &f) ? f.size : 0;
         if (!named(id, size)) {
             int installed = a.installed ? catalog_find(&s->library.catalog, id) : -1;
-            return installed < 0 ? S3_APPS_FOREIGN : launch(installed, false, app, package);
+            return installed < 0 ? answer : launch(installed, false, app, package);
         }
     }
     int f = -1;
@@ -481,7 +627,9 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
     };
     if (why != LIBRARY_READY)
         return (unsigned)why < sizeof reasons / sizeof *reasons ? reasons[why] : S3_APPS_GONE;
-    return launch(f, !a.flash, app, package);
+    /* Without room for the card's version, the one before opens. */
+    copied &= s->library.catalog.first[f] != before;
+    return launch(f, copied, app, package);
 }
 
 s3_apps_open_t s3_apps_install(const uint8_t *bytes, uint32_t size)
@@ -491,8 +639,11 @@ s3_apps_open_t s3_apps_install(const uint8_t *bytes, uint32_t size)
         return S3_APPS_GONE;
     uint8_t sha[32];
     digest(bytes, size, sha);
-    if (!memchr(p->id, 0, sizeof p->id) || !official(sha, size, p->id))
+    if (!memchr(p->id, 0, sizeof p->id))
         return S3_APPS_FOREIGN;
+    s3_apps_open_t may = official(sha, size, p->id) ? S3_APPS_READY : says(p->id, sha);
+    if (may != S3_APPS_READY)
+        return may;
     uint32_t most;
     const char *why;
     bool room = catalog_room(&s->library.catalog, catalog_pages(p), &most) >= 0;
