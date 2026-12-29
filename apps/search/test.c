@@ -172,8 +172,8 @@ static void cut_everywhere(const source_t *from, const char *text)
 
 static const char hard[] =
     "[ {\"source\":\"x\",\"extract\":[{\"is_bold\":true,\"value\":\"W \\\"nawiasach\\\" [a] {b} "
-    "\"},{\"value\":\"i \\u017c\\u00F3\\u0142w \\ud83d\\ude00, \\ud83d sam \\ude00.\\n\\tDalej\"}],"
-    "\"title\":[{\"value\":\"Żółw \"},{\"value\":\"błotny\",\"is_bold\":true},{\"value\":\" – "
+    "\"},{\"value\":\"i \\u017c\\u00F3\\u0142w \\ud83d\\ude00, \\ud83d sam \\ude00. \\ud835\\udc00\\n\\tDalej\"}],"
+    "\"title\":[{\"value\":{\"value\":\"Nie\"}},{\"value\":\"Żółw \"},[\"Nie\"],{\"value\":\"błotny\",\"is_bold\":true},{\"value\":\" – "
     "opis\"}],\"url\":\"http://user:pass@WWW.Zolw.Example:8080/a?b=[c]&d={e}#f\"},\r\n"
     "{\"score\":-1.5e+3,\"more\":{\"url\":\"https://wrong.example\",\"title\":[{\"value\":"
     "\"Nie\"}],\"list\":[[],{},[1,2,[true,false,null]],\"]}\"]},\"url\":\"https://drugi.example\","
@@ -190,7 +190,7 @@ static void reading(void)
     char domain[96];
     const hit_t *h = parsed.hits;
     CHECK(!strcmp(h[0].title, "Żółw błotny – opis"));
-    CHECK(!strcmp(h[0].about, "W \"nawiasach\" [a] {b} i żółw …, … sam …. Dalej"));
+    CHECK(!strcmp(h[0].about, "W \"nawiasach\" [a] {b} i żółw …, … sam …. A Dalej"));
     CHECK(!strcmp(h[0].url, "http://user:pass@WWW.Zolw.Example:8080/a?b=[c]&d={e}#f"));
     CHECK(domain_of(domain, sizeof domain, h[0].url) && !strcmp(domain, "zolw.example"));
     /* Without a title there is the domain, and what lies deeper is not taken for it. */
