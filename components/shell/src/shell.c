@@ -85,7 +85,9 @@ const char *device_text(const shell_t *sh, char out[LINK_NAME_MAX + 1], int devi
 
 ui_status_t status(const shell_t *sh, const char *left)
 {
-    return (ui_status_t){left, sh->wifi, sh->battery, unread(sh) > 0, false};
+    const link_portal_t *p = &sh->config->link->portal;
+    return (ui_status_t){left, sh->wifi, sh->battery, unread(sh) > 0, false,
+                         p->state == LINK_PORTAL_ON && !p->usb};
 }
 
 int32_t utc_minutes(const shell_t *sh, int64_t at)

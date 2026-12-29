@@ -10,6 +10,7 @@ typedef struct {
     uint8_t battery;  /* Percent, UINT8_MAX until the first reading. */
     bool bell;        /* Something in Notifications is unread. */
     bool locked;      /* A small closed lock beside the battery. */
+    bool portal;      /* The web portal runs over Wi-Fi: a sign beside its icon. */
 } ui_status_t;
 
 /* Pixels for a text that starts at x = 12, up to the first icon. */
