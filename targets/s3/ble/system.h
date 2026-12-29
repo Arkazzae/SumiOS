@@ -86,6 +86,7 @@ void s3_ble_open(unsigned who);
 bool s3_ble_use(bool on);
 void s3_ble_use_state(os_hid_t *out);
 bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size);
+void s3_ble_use_drop(void); /* The reports that still wait here. */
 
 /* True once after a start of the radio that failed, with a line for the log.
  * The closed controller has a log of its own, vendor/log.h. */

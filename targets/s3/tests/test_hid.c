@@ -21,7 +21,7 @@ void s3_app_deny(void) { ++denied; }
 #include "../ble/system.h"
 static struct {
     bool allowed, used, online;
-    unsigned sent;
+    unsigned sent, waits; /* `waits`: reports that the computer does not have yet. */
     uint8_t keys[8], mouse[4]; /* What the computer has. */
 } ble;
 bool s3_ble_use(bool on) { return ble.used = on && ble.allowed; }
@@ -37,6 +37,11 @@ bool s3_ble_use_send(unsigned report, const uint8_t *data, size_t size)
     if (sent)
         memcpy(report == 1 ? ble.keys : ble.mouse, data, size);
     return sent;
+}
+void s3_ble_use_drop(void)
+{
+    if (ble.used)
+        ble.waits = 0;
 }
 #endif
 bool os_tilt(os_tilt_t *sample) { *sample = (os_tilt_t){0}; return tilt; }
@@ -367,6 +372,70 @@ static void sushi(void)
     app = "keyboard";
 }
 
+/* The screen locks over the open app: the runtime closes the connection on every
+ * turn until the PIN is there. `held`: the computer has the key already. */
+static void locked(const char *id, bool held)
+{
+    static const uint8_t keys[8] = {0, 0, 4};
+    os_hid_t state;
+    usb_model_init();
+    app = id;
+    genuine = true;
+    start();
+    configure();
+    CHECK(os_hid_send(1, keys, 8));
+    if (held) {
+        tick();
+        CHECK_EQ(usb_model_take(1, bytes), 9);
+        CHECK_EQ(bytes[3], 4);
+        tick();
+    }
+    for (int i = 0; i < 5; ++i)
+        CHECK(os_hid_send(1, keys, 8));
+    unsigned releases = 0;
+    for (int i = 0; i < 200; ++i) {
+        s3_hid_close();
+        tick();
+        CHECK(!os_hid_send(1, keys, 8));
+        int n = usb_model_take(1, bytes);
+        for (int k = 1; k < n; ++k)
+            CHECK(!bytes[k]); /* None of those that waited. */
+        releases += n > 0;
+        os_hid_state(&state);
+        CHECK(state.failed && !state.online);
+    }
+    CHECK_EQ(releases, 2);
+    CHECK(!s3_hid_pending() && usb_model_restored());
+    /* After the PIN the app asks again, and nothing old comes. */
+    usb_model_init();
+    start();
+    configure();
+    for (int i = 0; i < 20; ++i)
+        tick();
+    CHECK_EQ(usb_model_take(1, bytes), -1);
+    s3_hid_close();
+    finish();
+    app = "keyboard";
+}
+
+/* The Portal or the drive has the port, and the lock leaves it alone. */
+static void others(void)
+{
+    static const otg_function_t other = {0};
+    usb_model_init();
+    CHECK(otg_start(&other));
+    otg_connect(true);
+    for (int i = 0; i < 50; ++i) {
+        s3_hid_close();
+        s3_hid_step(++now);
+        CHECK(usb_model_connected() && !s3_hid_pending());
+    }
+    CHECK(!otg_start(&other)); /* It is still theirs. */
+    otg_connect(false);
+    otg_release();
+    CHECK(usb_model_restored());
+}
+
 #ifdef S3_BLE
 /* One way at a time, and only for the Keyboard app and Sushi. */
 static void bluetooth(void)
@@ -401,9 +470,22 @@ static void bluetooth(void)
     CHECK(os_hid(OS_HID_BLE) && online());
     ble.sent = 0;
     CHECK(!os_hid_send(2, keys, 4) && !ble.sent && os_hid_send(1, keys, 8) && ble.keys[2] == 4);
+    ble.waits = 30;
     s3_hid_close(); /* In the middle of a letter. */
-    CHECK(!ble.keys[2] && !ble.used);
+    CHECK(!ble.keys[2] && !ble.used && !ble.waits);
     app = "keyboard";
+    CHECK(os_hid(OS_HID_BLE) && os_hid_send(1, keys, 8) && os_hid_send(2, keys, 4));
+    ble.waits = 30;
+    s3_hid_close();
+    CHECK(!ble.keys[2] && !ble.mouse[2] && !ble.used && !ble.waits);
+    unsigned sent = ble.sent;
+    for (int i = 0; i < 50; ++i)
+        s3_hid_close();
+    CHECK(ble.sent == sent && !online());
+    /* An app that goes by itself has its last reports sent. */
+    CHECK(os_hid(OS_HID_BLE));
+    ble.waits = 30;
+    CHECK(os_hid(OS_HID_OFF) && ble.waits == 30);
 }
 #endif
 
@@ -448,6 +530,11 @@ int main(void)
     tick();
     finish();
     sushi();
+    for (int held = 0; held < 2; ++held) {
+        locked("keyboard", held);
+        locked(S3_SUSHI, held);
+    }
+    others();
 #ifdef S3_BLE
     bluetooth();
 #endif
