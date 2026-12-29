@@ -20,8 +20,9 @@ enum {
     GBA_MAX = 32 * 1024 * 1024,
     GBA_SAVE_MAX = 131072,
     GBA_SLOTS = 160,
-    /* Pages from and to the card in one frame, about nine seconds. Only a guard. */
-    GBA_IO_LIMIT = 8192,
+    /* Pages from and to the card in one frame. Only a guard: at 1.1 ms a page read it
+     * is 5.5 s, and the app may run two frames before the watchdog's 15 s are over. */
+    GBA_IO_LIMIT = 5000,
     GBA_WRITABLE = 256 + GBA_SAVE_MAX / GBA_PAGE
 };
 /* What the cartridge saves in. The caller has to know it, the header does not say. */
