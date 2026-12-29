@@ -18,7 +18,8 @@ The icon is a file in the folder or in brand/icons. It and the names in other la
 out, and so may "group", which is "games" or "emulators", and "cover", a PNG file in the folder of
 240 x 135 pixels in at most 16 colours. "author" says who made an app that is not one of the
 project's own, for the store. "network" says which hosts the app asks with os_http,
-tools/apps/network.py checks it. sdk/package.h describes the package.
+tools/apps/network.py checks it. "opens" names the endings of the files it opens for other apps,
+tools/apps/opens.py checks it. sdk/package.h describes the package.
 Playlists and cartridges in the app folder get a list of bytes for a C array initializer.
 For example, stations.m3u becomes stations.m3u.inc and glow.p8 becomes glow.p8.inc.
 
@@ -51,10 +52,11 @@ PAGES_MAX = 4  # Pages one app may take, as in components/system/include/system/
 HEADER = struct.Struct("<IHHIIHHIIII16s32s16sB3xII")
 NAMED = struct.Struct("<IHHIIHHIIII16s32s16sB3xI")  # The header before covers, which is read too.
 WIDER = struct.Struct(HEADER.format + "I")  # Only in a package that has a `network` section.
+WIDEST = struct.Struct(WIDER.format + "I")  # Only in one that has `opens`. `network` can be 0 then.
 MAGIC, FORMAT = 0x50504143, 1
 CRC_END = 16  # The CRC covers everything after its own field.
 GROUPS = ["none", "games", "emulators"]  # os_group_t
-HEAD = 4096  # The header, the names and the icon lie in this much, which the shelf reads.
+HEAD = 4096  # The header, the names, the icon and `opens` lie in this much, which the shelf reads.
 
 # _DEFAULT_SOURCE declares the functions of rom.LIBC that are not in C17, such as strlcpy. The
 # Makefile builds the tests with it too.
@@ -325,11 +327,17 @@ def build(folder, out):
         network = declaration.pack(info)
     except declaration.Refused as why:
         raise Refused(f'"network" in app.json cannot be used: {why}')
-    header = WIDER if network else HEADER
+    files = tool(ROOT / "tools" / "apps" / "opens.py")
+    try:
+        opens = files.pack(info)
+    except files.Refused as why:
+        raise Refused(f'"opens" in app.json cannot be used: {why}')
+    header = WIDEST if opens else WIDER if network else HEADER
     icon = b""
     if info.get("icon"):
         icon = icon_bytes(folder, info["icon"])
-    cover = (header.size + len(names) + len(icon) + 3) & ~3
+    endings = header.size + len(names) + len(icon)
+    cover = (endings + len(opens) + 3) & ~3
     if cover > HEAD:
         raise Refused(f"the names and the icon take {cover - header.size} bytes, the most is "
                       f"{HEAD - header.size}")
@@ -401,7 +409,7 @@ def build(folder, out):
 
     raw = elf.contents(const) + elf.contents(text)
     (work / f"{ident}.bin").write_bytes(raw)
-    image = bytearray(header.size) + names + icon
+    image = bytearray(header.size) + names + icon + opens
     image += bytes(cover - len(image)) + picture + network
     image += bytes(start - len(image)) + raw
     if len(image) != code_end:
@@ -425,8 +433,10 @@ def build(folder, out):
             header.size + len(names) if icon else 0, code, code_end, ident.encode(),
             name.encode(), version.encode(), group, header.size if names else 0,
             cover if picture else 0]
-    if network:
-        head.append(section)
+    if network or opens:
+        head.append(section if network else 0)
+    if opens:
+        head.append(endings)
     image[:header.size] = header.pack(*head)
     struct.pack_into("<I", image, 12, zlib.crc32(image[CRC_END:]))
     (out / f"{ident}.app").write_bytes(image)

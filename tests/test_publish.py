@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "apps"))
 import cover  # noqa: E402
+import opens  # noqa: E402
 import publish  # noqa: E402
 import prepare_dev  # noqa: E402
 
@@ -41,11 +42,14 @@ def fake_package(folder, api, icon=fake_icon(2), needs=1):
     names = b"".join(f"{c}\0{n}\0".encode() for c, n in info.get("names", {}).items())
     names += b"\0" if names else b""
     section = publish.declaration.pack(info)
-    header = build.WIDER if section else build.HEADER
+    endings = opens.pack(info)
+    header = build.WIDEST if endings else build.WIDER if section else build.HEADER
     code = b"".join(p.read_bytes() for p in sorted(folder.glob("*.c")) if p.name != "test.c")
     head = header.size + len(names)
-    image = bytearray(header.size) + names + icon + bytes(-(head + len(icon)) % 4) + section + code
-    at = [len(image) - len(code) - len(section)] if section else []
+    image = bytearray(header.size) + names + icon + endings
+    image += bytes(-len(image) % 4) + section + code
+    at = [len(image) - len(code) - len(section)] if section else [0] if endings else []
+    at += [head + len(icon)] if endings else []
     head = header.pack(build.MAGIC, build.FORMAT, header.size, len(image), 0, api, needs,
                              0, head if icon else 0, 0, 0, info["id"].encode(),
                              info["name"].encode(),
@@ -382,6 +386,16 @@ class Publish(unittest.TestCase):
         next(a for a in wrong["apps"] if a["id"] == "snail")["versions"][0].pop("network")
         path.write_text(publish.text(wrong), encoding="utf-8")
         self.assertIn("is not what", self.check()[0])
+
+    def test_a_package_that_opens_files(self):
+        """Its header is longer, and it may have a network section or a 0 in that field."""
+        self.app("fish", "2.2.0", opens=["txt"])
+        self.app("snail", "1.0.0", opens=["txt"], network={"hosts": ["a.example.com"]})
+        self.publish()
+        versions = {a["id"]: a["versions"][-1] for a in self.index()["apps"]}
+        self.assertNotIn("network", versions["fish"])
+        self.assertEqual(versions["snail"]["network"], {"hosts": ["a.example.com"]})
+        self.assertEqual(self.check(), [])
 
     def test_a_network_section_no_device_can_use_is_refused(self):
         self.app("fish", "2.2.0", network={"hosts": ["a.example.com"], "account": "user token*"})

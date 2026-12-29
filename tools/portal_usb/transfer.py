@@ -99,14 +99,14 @@ def finish(port, size, digest):
 
 def package(source, size):
     """The id of the app in an open package, after checking what the device would refuse."""
-    from apps.build import HEADER, WIDER, MAGIC, FORMAT
+    from apps.build import HEADER, WIDER, WIDEST, MAGIC, FORMAT
     source.seek(0)
     head = source.read(HEADER.size)
     if len(head) < HEADER.size:
         raise ValueError("Expected an app package")
     values = HEADER.unpack(head)
     name = values[11].rstrip(b"\0")
-    if (values[:2] != (MAGIC, FORMAT) or values[2] not in (HEADER.size, WIDER.size) or
+    if (values[:2] != (MAGIC, FORMAT) or values[2] not in (HEADER.size, WIDER.size, WIDEST.size) or
             values[3] != size or not re.fullmatch(rb"[a-z0-9-]{1,15}", name)):
         raise ValueError("Expected an app package")
     if size > APP_MAX:

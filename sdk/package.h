@@ -53,7 +53,17 @@ typedef struct {
      * that has them has this field. tools/apps/network.py makes the section and
      * targets/s3/svc/rules.h describes and reads it. */
     uint32_t network;
+    /* Offset of the endings of the files the app opens for other apps, 0 for none: strings such as
+     * "epub", each ended by a zero, and an empty one at the end. They lie before the cover. Only a
+     * package that has them has this field, and `network` is 0 there when it declares no hosts.
+     * catalog_opens in components/system checks and reads the section. */
+    uint32_t opens;
 } os_package_t;
+
+enum {
+    OS_ENDING_MAX = 4, /* Lower case letters and digits of an ending, */
+    OS_OPENS_MAX = 8,  /* and how many an app has at most. */
+};
 
 /* A cover lies after the names and the icon and before the constants, at a multiple of 4. It is
  * OS_COVER_BYTES:
@@ -91,5 +101,10 @@ static inline uint32_t os_package_cover(const os_package_t *p)
 static inline uint32_t os_package_network(const os_package_t *p)
 {
     return p->header >= offsetof(os_package_t, network) + 4 ? p->network : 0;
+}
+
+static inline uint32_t os_package_opens(const os_package_t *p)
+{
+    return p->header >= offsetof(os_package_t, opens) + 4 ? p->opens : 0;
 }
 #endif

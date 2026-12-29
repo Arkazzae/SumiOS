@@ -189,6 +189,13 @@ What follows says which part. The most common ones:
 
 All rules are at [`network`](app-json.md#network).
 
+### `"opens" in app.json cannot be used: …`
+
+- `… is not an ending such as epub`: write it in lower case and without the dot, 1 to 4 letters and digits.
+- `it has … endings, the most is 8` or `it has an ending twice`: name the ones your app is made for.
+
+See [`opens`](app-json.md#opens).
+
 ### `the cover … cannot be used: …`
 
 The end says why. The file is missing, it is not a PNG, it is interlaced, has transparency, is not 240 × 135, or has more than 16 colours. [Icon and cover](../guides/icon-and-cover.md#a-games-cover) has a command that makes it right.

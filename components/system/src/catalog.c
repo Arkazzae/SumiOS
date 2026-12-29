@@ -110,6 +110,30 @@ uint32_t catalog_names_size(const os_package_t *p)
                                : 0;
 }
 
+uint32_t catalog_opens_size(const char *opens, uint32_t room)
+{
+    uint32_t at = 0;
+    for (int n = 0; at < room && opens[at]; n++) {
+        uint32_t size = (uint32_t)strnlen(opens + at, room - at);
+        if (n == OS_OPENS_MAX || size > OS_ENDING_MAX)
+            return 0;
+        for (uint32_t i = at; i < at + size; i++)
+            if (!((opens[i] >= 'a' && opens[i] <= 'z') || (opens[i] >= '0' && opens[i] <= '9')))
+                return 0;
+        at += size + 1;
+    }
+    return at && at < room ? at + 1 : 0;
+}
+
+const char *catalog_opens(const os_package_t *p, uint32_t have)
+{
+    uint32_t at = os_package_opens(p), end = p->code < have ? p->code : have;
+    if (!at || at < p->header || at >= end)
+        return NULL;
+    const char *opens = (const char *)p + at;
+    return catalog_opens_size(opens, end - at) ? opens : NULL;
+}
+
 const char *catalog_name_in(const char *names, const char *language)
 {
     for (const char *at = names; *at; at += 4 + strlen(at + 3))
