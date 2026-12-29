@@ -57,6 +57,19 @@ static const struct {
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
     {TEXT_INTERNET, MAIN, NONE}, /* A result too, without the word for a setting. */
     {TEXT_BRIGHTNESS, FOUND, PERCENT},
+    {TEXT_LOCK, MAIN, TEXT_LOCK_OFF}, /* As above. */
+    {TEXT_LOCK, TITLE, NONE},
+    {TEXT_LOCK_OFF, VALUE, NONE},
+    {TEXT_LOCK_PIN, VALUE, NONE},
+    {TEXT_PIN_SET, ROW, NONE},
+    {TEXT_PIN_NOTE, ROW, NONE},
+    {TEXT_LOCK_WHEN, TEXT, NONE}, /* With what follows, in test_fit. */
+    {TEXT_LOCK_DARK, TEXT, NONE},
+    {TEXT_LOCK_MINUTE, TEXT, NONE},
+    {TEXT_LOCK_FIVE, TEXT, NONE},
+    {TEXT_LOCK_START, TEXT, NONE},
+    {TEXT_PIN_CHANGE, ROW, NONE},
+    {TEXT_PIN_OFF, ROW, NONE},
     {TEXT_VOLUME, FOUND, PERCENT},
     {TEXT_SCREEN_OFF, ROW, CHOSEN},
     {TEXT_DISPLAY, FOUND, CHOSEN},
@@ -790,6 +803,10 @@ static void test_fit(void)
             fits(language, text_in(language, (text_t)id), UI_FONT_ROW, 195 - time);
             fits(language, text_in(language, (text_t)id), UI_FONT_ROW_FOCUS, 199 - time);
         }
+        /* A short name leaves its room to the value. */
+        int lock = width(UI_FONT_ROW_FOCUS, text_in(language, TEXT_LOCK_WHEN));
+        for (int id = TEXT_LOCK_DARK; id <= TEXT_LOCK_START; id++)
+            fits(language, text_in(language, (text_t)id), UI_FONT_VALUE, 199 - lock);
         for (int id = TEXT_WORDS_HOUR_1; id <= TEXT_WORDS_HOUR_OF_12; id++)
             fits(language, text_in(language, (text_t)id), &gfx_font_words_29, 220);
         char line[64];

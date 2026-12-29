@@ -83,7 +83,7 @@ const char *device_text(const shell_t *sh, char out[LINK_NAME_MAX + 1], int devi
 
 ui_status_t status(const shell_t *sh, const char *left)
 {
-    return (ui_status_t){left, sh->wifi, sh->battery};
+    return (ui_status_t){left, sh->wifi, sh->battery, false};
 }
 
 int32_t utc_minutes(const shell_t *sh, int64_t at)
@@ -518,7 +518,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             break;
         case SHELL_SETTINGS:
             if (sh->edit == EDIT_FACE)
-                draw_quiet(sh, s, at, sh->trying, say(sh, (text_t)(TEXT_FACE_1 + sh->trying)));
+                draw_quiet(sh, s, at, sh->trying, say(sh, (text_t)(TEXT_FACE_1 + sh->trying)),
+                           false);
             else if (sh->edit == EDIT_DRIVE)
                 draw_drive(sh, s, at);
             else if (sh->edit)

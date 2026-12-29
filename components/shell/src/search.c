@@ -236,8 +236,9 @@ void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at)
                 (ui_result_t){&gfx_icon_clock, n[0], city_time(sh, times[count], found, at)};
         } else if (found >= SHELL_ROWS) {
             int row = found - SHELL_ROWS;
-            /* This name needs the room of the kind. */
-            results[count] = (ui_result_t){row_icon(row), n[0], row == ROW_INTERNET ? NULL : kinds[1]};
+            /* These names need the room of the kind. */
+            bool alone = row == ROW_INTERNET || row == ROW_LOCK;
+            results[count] = (ui_result_t){row_icon(row), n[0], alone ? NULL : kinds[1]};
         } else {
             ui_app_t tile = entry_tile(sh, found, &icons[count], NULL);
             bool group = found == SHELL_TILE_GAMES || found == SHELL_TILE_EMULATORS;

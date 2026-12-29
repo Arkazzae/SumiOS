@@ -3,7 +3,7 @@
 
 #include "internal.h"
 
-/* The rows of the main page: 13 of 8 bytes. */
+/* The rows of the main page: 14 of 8 bytes. */
 static const struct {
     uint16_t name; /* A text_t. */
     uint8_t kind, page;
@@ -16,6 +16,7 @@ static const struct {
     [ROW_BRIGHTNESS] = {TEXT_BRIGHTNESS, KIND_STEPS, 0, &gfx_icon_settings},
     [ROW_VOLUME] = {TEXT_VOLUME, KIND_STEPS, 0, &gfx_icon_sound},
     [ROW_DISPLAY] = {TEXT_DISPLAY, KIND_PAGE, PAGE_DISPLAY, &gfx_icon_moon},
+    [ROW_LOCK] = {TEXT_LOCK, KIND_PAGE, PAGE_LOCK, &gfx_icon_lock},
     [ROW_TIME] = {TEXT_TIME, KIND_PAGE, PAGE_TIME, &gfx_icon_clock},
     [ROW_LANGUAGE] = {TEXT_LANGUAGE_TITLE, KIND_PAGE, PAGE_LANGUAGE, &gfx_icon_text},
     [ROW_DEVICE] = {TEXT_THIS_DEVICE, KIND_PAGE, PAGE_DEVICE, &gfx_icon_battery},
@@ -32,7 +33,7 @@ static const uint16_t TITLES[] = {
     [PAGE_NETWORKS] = TEXT_ADD_NETWORK,    [PAGE_ZONES] = TEXT_ZONE_TITLE,
     [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
     [PAGE_DISPLAY] = TEXT_DISPLAY,         [PAGE_MOTION] = TEXT_MOTION,
-    [PAGE_ERROR] = TEXT_LAST_ERROR,
+    [PAGE_ERROR] = TEXT_LAST_ERROR,        [PAGE_LOCK] = TEXT_LOCK,
 };
 
 text_t row_text(int what)
@@ -151,6 +152,9 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
         break;
     case ROW_DISPLAY:
         value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face));
+        break;
+    case ROW_LOCK:
+        value = say(sh, link->lock.pin ? TEXT_LOCK_PIN : TEXT_LOCK_OFF);
         break;
     case ROW_SCREEN_OFF:
         if (!sh->settings.screen_off)
@@ -420,6 +424,27 @@ static bool motion_item(const shell_t *sh, int i, item_t *it)
     return true;
 }
 
+_Static_assert(TEXT_LOCK_START == TEXT_LOCK_DARK + LINK_LOCK_START, "the choices are in order in en.json");
+_Static_assert(ROW_PIN_OFF == ROW_PIN_SET + 4, "the rows are in their order on the page");
+
+/* One row and a note until there is a PIN. */
+static bool lock_item(const shell_t *sh, int i, item_t *it)
+{
+    static const uint16_t labels[] = {TEXT_PIN_SET, TEXT_PIN_NOTE, TEXT_LOCK_WHEN, TEXT_PIN_CHANGE,
+                                      TEXT_PIN_OFF};
+    const link_lock_t *lock = &sh->config->link->lock;
+    if (i >= (lock->pin ? 3 : 2))
+        return false;
+    if (lock->pin)
+        i += ROW_LOCK_WHEN - ROW_PIN_SET;
+    int what = ROW_PIN_SET + i;
+    fill(it, what == ROW_PIN_NOTE ? KIND_VALUE : what == ROW_LOCK_WHEN ? KIND_STEPS : KIND_ACTION,
+         what, 0, say(sh, (text_t)labels[i]));
+    if (what == ROW_LOCK_WHEN)
+        it->row.value = say(sh, (text_t)(TEXT_LOCK_DARK + clamp(lock->when, 0, LINK_LOCK_START)));
+    return true;
+}
+
 /* The switch, then the address and the code while it is on, or why it turned itself off. */
 static bool portal_item(const shell_t *sh, int i, item_t *it)
 {
@@ -516,6 +541,8 @@ static bool main_row(const shell_t *sh, int what)
         return (sh->config->portal && !link->fixed_firmware) || link->usb_portal;
     case ROW_DRIVE:
         return link->drive.available;
+    case ROW_LOCK:
+        return link->lock.available;
     }
     return true;
 }
@@ -579,6 +606,8 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return motion_item(sh, i, it);
     case PAGE_ERROR:
         return false;
+    case PAGE_LOCK:
+        return lock_item(sh, i, it);
     default: {
         int city = zone_city(sh, i);
         if (city < 0)
@@ -751,6 +780,14 @@ void choose_city(shell_t *sh, int city, int64_t now)
 
 static void step(shell_t *sh, int what, int by)
 {
+    if (what == ROW_LOCK_WHEN) {
+        int when = clamp(sh->config->link->lock.when + by, 0, LINK_LOCK_START);
+        if (when != sh->config->link->lock.when) {
+            sh->device = (uint8_t)when;
+            ask(sh, LINK_LOCK_WHEN);
+        }
+        return;
+    }
     uint8_t *v = what == ROW_BRIGHTNESS   ? &sh->settings.brightness
                  : what == ROW_VOLUME     ? &sh->settings.volume
                  : what == ROW_ICON_STYLE ? &sh->settings.icon_style
@@ -831,6 +868,15 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_DRIVE:
         open_drive(sh);
+        break;
+    case ROW_PIN_SET:
+        ask(sh, LINK_PIN_SET);
+        break;
+    case ROW_PIN_CHANGE:
+        ask(sh, LINK_PIN_CHANGE);
+        break;
+    case ROW_PIN_OFF:
+        ask(sh, LINK_PIN_OFF);
         break;
     case ROW_KNOWN:
         sh->network = link->wifi.known[it->arg];

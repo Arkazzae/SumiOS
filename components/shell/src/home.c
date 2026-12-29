@@ -143,7 +143,8 @@ static void information(const shell_t *sh, gfx_surface_t *s, int64_t at, int fac
     }
 }
 
-void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice)
+void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice,
+                bool locked)
 {
     if (face == SHELL_WEATHER || face == SHELL_AGENDA) {
         information(sh, s, at, face, notice);
@@ -155,6 +156,7 @@ void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const
     const char *l = sh->settings.language;
     ui_face_t f = {.look = (ui_look_t)face, .twelve = !sh->settings.clock_24, .rest = WEEKEND};
     ui_home_t h = {.status = status(sh, short_date(sh, left, at)), .notice = notice, .face = &f};
+    h.status.locked = locked;
     if (sh->clock_known) {
         int32_t local = local_minutes(sh, at), days = local / 1440;
         date_t d = date_of(days);
@@ -177,6 +179,19 @@ void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const
             f.words[i] = lines[i];
     }
     ui_home(s, &h);
+}
+
+void shell_locked(const shell_t *sh, gfx_surface_t *s, int64_t now)
+{
+    /* The looks with an appointment or the weather would tell of an app. */
+    int face = sh->settings.face >= SHELL_WEATHER ? 0 : sh->settings.face;
+    char low[64];
+    gfx_clear(s, UI_BACKGROUND);
+    draw_quiet(sh, s, now, face,
+               sh->battery < LOW_BATTERY
+                   ? text_battery_low(sh->settings.language, low, sizeof low, sh->battery)
+                   : NULL,
+               true);
 }
 
 int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now)
@@ -208,7 +223,7 @@ void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         line = text_battery_low(sh->settings.language, low, sizeof low, sh->battery);
     else if (!sh->clock_known)
         line = say(sh, TEXT_SET_THE_TIME);
-    draw_quiet(sh, s, at, sh->settings.face, line);
+    draw_quiet(sh, s, at, sh->settings.face, line, false);
 }
 
 bool home_key(shell_t *sh, os_key_t key, int64_t now)
