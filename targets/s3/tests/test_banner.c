@@ -1,5 +1,5 @@
 /* The sheet over a picture: the same from any strips, in its place, for its
- * time, under the badge, and nothing else of the picture is touched. */
+ * time, never beside the badge, and nothing else of the picture is touched. */
 #include <string.h>
 
 #include "../badge.h"
@@ -115,6 +115,13 @@ static void timed(void)
     d.now += 4 * SECOND - 1;
     compose(&d, noise, 16, NULL, shown);
     CHECK(memcmp(shown, bare, sizeof bare));
+    /* The badge of the layout has the place for itself, then the sheet is back. */
+    d.layout_until = d.now + 1;
+    compose(&d, noise, 16, NULL, shown);
+    CHECK(!memcmp(shown, bare, sizeof bare));
+    d.layout_until = 0;
+    compose(&d, noise, 16, NULL, shown);
+    CHECK(memcmp(shown, bare, sizeof bare));
     ++d.now;
     compose(&d, noise, 16, NULL, shown);
     CHECK(!memcmp(shown, bare, sizeof bare));
@@ -158,7 +165,9 @@ int main(void)
     desktop_t d = {.now = SECOND};
     s3_banner(&d, gfx_icon_camera.data, "Zapisano zrzut ekranu", "2026-12-29-140533.png");
     approve("line", &d, NULL);
+    d.layout_until = 2 * SECOND;
     approve("badge", &d, "LAT");
+    d.layout_until = 0;
     s3_banner(&d, gfx_icon_timer.data, "Żółw liczył źdźbła trawy na łące", "Gęś, ćma i jeż poszły spać już o ósmej");
     approve("long", &d, NULL);
     s3_banner(&d, gfx_icon_battery.data, "Battery at 15%", NULL);
