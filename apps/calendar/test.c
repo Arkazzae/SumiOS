@@ -2769,9 +2769,83 @@ static const char *const spanish[][2] = {
     {"viaje 5 días", "2026-12-17 all | Viaje 5 días"},
 };
 
-/* On a device in English: the words that are surely French or Spanish count, and those that mean
- * something else in English or Polish do not, unless one of the first kind stands on the line. */
+/* The calendar in German. */
+static const char *const german[][2] = {
+    {"heute 18 Uhr kino", "2026-12-17 18:00 60 | Kino"},
+    {"morgen um 9:15 Uhr zahnarzt", "2026-12-18 09:15 60 | Zahnarzt"},
+    {"übermorgen 12:00 Kaffee", "2026-12-19 12:00 60 | Kaffee"},
+    {"uebermorgen 12 Uhr kaffee", "2026-12-19 12:00 60 | Kaffee"},
+    {"HEUTE 18.05 Uhr essen", "2026-12-17 18:05 60 | Essen"},
+    {"heute Abend um 8 kino", "2026-12-17 20:00 60 | Kino"},
+    {"jeden Morgen um 7 joggen", "2026-12-18 07:00 60 D1 | Joggen"},
+    {"heute Morgen um 7 joggen", "2026-12-17 07:00 60 | Joggen"},
+    {"abends um 7 lesen", "2026-12-17 19:00 60 | Lesen"},
+    {"um 8 Uhr abends kino", "2026-12-17 20:00 60 | Kino"},
+    {"Kino am Abend um 8", "2026-12-17 20:00 60 | Kino"},
+    {"Kino am Fr", "2026-12-18 all | Kino"},
+    {"Kino Fr um 20 Uhr", "2026-12-18 20:00 60 | Kino"},
+    {"morgen früh um 7 zug", "2026-12-18 07:00 60 | Zug"},
+    {"morgen um halb 9 Kaffee", "2026-12-18 08:30 60 | Kaffee"},
+    {"heute Abend um halb 9 kino", "2026-12-17 20:30 60 | Kino"},
+    {"heute Mitternacht", "2026-12-17 00:00 60 | "},
+    {"Mittag essen", "2026-12-18 12:00 60 | Essen"},
+    {"am Montag um 8 Uhr büro", "2026-12-21 08:00 60 | Büro"},
+    {"Frühstück am Dienstag", "2026-12-22 all | Frühstück"},
+    {"nächsten Mittwoch fahrrad", "2026-12-23 all | Fahrrad"},
+    {"am kommenden Donnerstag um 7 Uhr flug", "2026-12-24 07:00 60 | Flug"},
+    {"abendessen am Freitag", "2026-12-18 all | Abendessen"},
+    {"Samstag um 13 Uhr mittagessen", "2026-12-19 13:00 60 | Mittagessen"},
+    {"Sonntag 19:45 bus", "2026-12-20 19:45 60 | Bus"},
+    {"Mo 10 Uhr yoga", "2026-12-21 10:00 60 | Yoga"},
+    {"Di 10:30 yoga", "2026-12-22 10:30 60 | Yoga"},
+    {"Mi 10:30 yoga", "2026-12-23 10:30 60 | Yoga"},
+    {"Do 10:30 yoga", "2026-12-24 10:30 60 | Yoga"},
+    {"Fr. 10:30 yoga", "2026-12-18 10:30 60 | Yoga"},
+    {"Sa 10:30 yoga", "2026-12-19 10:30 60 | Yoga"},
+    {"So 10:30 yoga", "2026-12-20 10:30 60 | Yoga"},
+    {"Dienstag, 22. Dezember 2026 um 15 Uhr büro", "2026-12-22 15:00 60 | Büro"},
+    {"am 5. März 2027 um 18:30 Uhr yoga", "2027-03-05 18:30 60 | Yoga"},
+    {"am 1. Maerz 2028 um 9 Uhr zug", "2028-03-01 09:00 60 | Zug"},
+    {"am 2. Okt. 2027 urlaub", "2027-10-02 all | Urlaub"},
+    {"am 20.12. um 14 Uhr bus", "2026-12-20 14:00 60 | Bus"},
+    {"konzert am 22.", "2026-12-22 all | Konzert"},
+    {"von 9 bis 11 Uhr büro", "2026-12-18 09:00 120 | Büro"},
+    {"zwischen 14:30 und 15:45 Uhr bus", "2026-12-17 14:30 75 | Bus"},
+    {"heute von 23 Uhr bis 1 Uhr zug", "2026-12-17 23:00 120 | Zug"},
+    {"in 25 Minuten tee", "2026-12-17 14:30 60 | Tee"},
+    {"in einer Stunde anrufen", "2026-12-17 15:05 60 | Anrufen"},
+    {"in einer halben Stunde tee", "2026-12-17 14:35 60 | Tee"},
+    {"in einem Tag prüfung", "2026-12-18 all | Prüfung"},
+    {"in 2 Wochen urlaub", "2026-12-31 all | Urlaub"},
+    {"um 18 Uhr für 2 Stunden yoga", "2026-12-17 18:00 120 | Yoga"},
+    {"18:00 1,5 Stunden üben", "2026-12-17 18:00 90 | Üben"},
+    {"18:00 1 Std 30 Minuten üben", "2026-12-17 18:00 90 | Üben"},
+    {"jeden Tag 7 Uhr wecker", "2026-12-18 07:00 60 D1 | Wecker"},
+    {"jeden Montag 19 Uhr yoga", "2026-12-21 19:00 60 W1 | Yoga"},
+    {"dienstags um 19 Uhr yoga", "2026-12-22 19:00 60 W1 | Yoga"},
+    {"alle 2 Wochen putzen", "2026-12-17 all W2 | Putzen"},
+    {"jede Woche putzen", "2026-12-17 all W1 | Putzen"},
+    {"jedes Jahr am 1. Mai feiern", "2027-05-01 all Y1 | Feiern"},
+    {"täglich um 21 Uhr lernen", "2026-12-17 21:00 60 D1 | Lernen"},
+    {"woechentlich um 21 Uhr lernen", "2026-12-17 21:00 60 W1 | Lernen"},
+    {"ankunft 9am", "2026-12-18 09:00 60 | Ankunft"},
+    {"12:30 am Sonntag essen", "2026-12-20 12:30 60 | Essen"},
+    {"Termin am Bahnhof morgen", "2026-12-18 all | Termin am Bahnhof"},
+    {"Karten für 4 am Samstag", "2026-12-19 all | Karten für 4"},
+    {"mit 2 Freunden essen", "2026-12-17 all | Mit 2 Freunden essen"},
+    {"Reise 5 Tage", "2026-12-17 all | Reise 5 Tage"},
+    {"17. März 18 Uhr Treffen am See", "2027-03-17 18:00 60 | Treffen am See"},
+};
+
+/* On an English device, words that are surely French, Spanish or German count. Ambiguous ones
+ * keep their English or Polish meaning unless the line itself gives the language. */
 static const char *const elsewhere[][2] = {
+    {"morgen um 9 Uhr zahnarzt", "2026-12-18 09:00 60 | Zahnarzt"},
+    {"So um 8 Uhr joggen", "2026-12-20 08:00 60 | Joggen"},
+    {"am 3. Oktober feier", "2027-10-03 all | Feier"},
+    {"so 9:00 basen", "2026-12-19 09:00 60 | Basen"},
+    {"call Mo 5pm", "2026-12-17 17:00 60 | Call Mo"},
+    {"tag 5 photos", "2026-12-17 all | Tag 5 photos"},
     {"demain à 9h dentiste", "2026-12-18 09:00 60 | Dentiste"},
     {"à 9h dentiste lundi", "2026-12-21 09:00 60 | Dentiste"},
     {"le 22 janvier à 9h", "2027-01-22 09:00 60 | "},
@@ -2870,7 +2944,8 @@ static void other_devices(void)
 {
     static const struct {
         const char *language, *words;
-    } devices[] = {{"pl", ""}, {"ru", ""}, {"fr", " pt mon nd maj "}, {"es", " śr o do "}};
+    } devices[] = {{"pl", ""}, {"ru", ""}, {"fr", " pt mon nd maj "}, {"es", " śr o do "},
+                   {"de", " do "}};
     for (size_t l = 0; l < sizeof devices / sizeof *devices; l++) {
         stage_language(devices[l].language);
         for (size_t i = 0; i < sizeof grammar / sizeof *grammar; i++) {
@@ -2909,6 +2984,9 @@ static void grammar_lines(void)
         means(spanish[i][0], spanish[i][1]);
     for (size_t i = 0; i < sizeof foreign / sizeof *foreign; i++)
         means(foreign[i][0], foreign[i][2]);
+    stage_language("de");
+    for (size_t i = 0; i < sizeof german / sizeof *german; i++)
+        means(german[i][0], german[i][1]);
     stage_language("en");
     /* Without the clock only a date with its year says which day. */
     cal_parse("22.12.2027 basen", NO_DAY, 0, &line);
@@ -2940,13 +3018,14 @@ static void any_order(void)
         "noche", "matin", "madrugada", "mañana", "midi", "1", "2", "5", "7", "12", "22", "31",
         "2028", "h", "horas", "min", "días", "media", "demie", "une", "dans", "en", "dentro",
         "tous", "cada", "mai", "enero", "après", "l", "que", "viene", "-", "'", ".", ":", "/", ",",
-        "er", "x", "pm", "jusqu", "santo", "domingo", "на"};
-    static const char *const spoken[] = {"en", "fr", "es"};
+        "er", "x", "pm", "jusqu", "santo", "domingo", "на", "um", "Uhr", "am", "halb", "So",
+        "heute", "März", "morgen", "zwischen", "und", "alle", "Tag", "montags"};
+    static const char *const spoken[] = {"en", "fr", "es", "de"};
     stage_random(11);
     for (int round = 0; round < 60000; round++) {
         char typed[TYPED_MAX + 1] = "";
         cal_line_t l;
-        stage_language(spoken[round % 3]);
+        stage_language(spoken[round % (sizeof spoken / sizeof *spoken)]);
         for (int n = 1 + os_random() % 9; n > 0; n--) {
             strcat(typed, words[os_random() % (sizeof words / sizeof *words)]);
             strcat(typed, os_random() % 3 ? " " : "");
@@ -2990,7 +3069,7 @@ static void reads_part(const char *part, const char *rest, int32_t day, int minu
  * for days, lengths and how far away something is. */
 static void round_trips(void)
 {
-    static const char *const spoken[] = {"en", "pl", "ru", "fr", "es"};
+    static const char *const spoken[] = {"en", "pl", "ru", "fr", "es", "de"};
     cal_t *c = calloc(1, sizeof *c);
     char part[64];
     c->today = cal_day(2026, 12, 17);
@@ -2999,7 +3078,7 @@ static void round_trips(void)
     strcpy(c->title, "Basen");
     for (size_t i = 0; i < sizeof spoken / sizeof *spoken; i++) {
         const char *in = spoken[i];
-        bool romance = i > 2; /* These two also read the short days and "1 h 30 min". */
+        bool extended = i > 2; /* Also reads the short days and "1 h 30 min". */
         stage_language(in);
         for (int ahead = 0; ahead < 400; ahead++) {
             int32_t day = c->today + ahead;
@@ -3021,12 +3100,12 @@ static void round_trips(void)
             long_date(c, day, part, sizeof part, 1000);
             reads_part(part, "Basen", day, -1, DAY);
             short_date(c, day, part, sizeof part);
-            if (romance && ahead < 300) /* It has no year. */
+            if (extended && ahead < 300) /* It has no year. */
                 reads_part(part, "18:00 Basen", day, 1080, 60);
         }
         for (int n = 1; n < 6 * 60; n++) {
             length_text(n, part, sizeof part);
-            if (romance || n < 60 || n % 60 == 0) {
+            if (extended || n < 60 || n % 60 == 0) {
                 strcat(part, " Basen");
                 reads_part("18:00", part, c->today, 1080, n);
             }
@@ -3226,7 +3305,7 @@ static void widths(void)
         {TEXT_NOTHING_PLANNED, OS_FONT_15, GFX_W - 24},
         {TEXT_TYPE_TO_ADD, OS_FONT_14, GFX_W - 24},
     };
-    static const char *const spoken[] = {"en", "pl", "ru", "fr", "es"};
+    static const char *const spoken[] = {"en", "pl", "ru", "fr", "es", "de"};
     char line[96];
     for (size_t l = 0; l < sizeof spoken / sizeof *spoken; l++) {
         const char *lang = spoken[l];
