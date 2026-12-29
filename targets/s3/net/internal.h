@@ -25,9 +25,11 @@ enum {
     QUIET = 30000,        /* ms with no byte moving. */
     BURST = 4,            /* ms of steps without a pause. */
     LINGER = 2,           /* ms without a pause after the last packet. */
-    FORGOTTEN = 600000,   /* ms without a request before Wi-Fi's Portal ends. */
+    FORGOTTEN = 600000,   /* ms without use before Wi-Fi's Portal ends. */
     WRONG_CODES = 10,     /* That end it, however far apart they come. */
 };
+
+enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_SEEK, HTTP_SHOP, HTTP_REPLY };
 
 /* One request and its answer, apart from what carries them. The carrier
  * lends http_input a buffer of SEND bytes that nothing has been sent from
@@ -49,7 +51,8 @@ typedef struct {
     bool posted; /* Settings or a network to change, not only to read, or a file for the Store. */
     bool ranged; /* Only a part of a file: since to place, */
     bool tail;   /* or its last bytes, as many as place says. */
-    enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_SEEK, HTTP_SHOP, HTTP_REPLY } state;
+    bool alone;  /* A timer of the page asks, and not its owner. */
+    uint8_t state; /* HTTP_HEAD and so on. A byte, as the plan of the RAM has no room for more. */
 } http_t;
 
 typedef struct {

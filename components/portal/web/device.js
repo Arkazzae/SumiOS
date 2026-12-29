@@ -3,7 +3,7 @@ import { ApiError, get, post } from './api.js'
 
 export const device = { status: null, skew: 0 }
 const listeners = new Set()
-let timer = null
+let ticking = null
 
 export const onStatus = f => { listeners.add(f); return () => listeners.delete(f) }
 
@@ -21,9 +21,9 @@ export async function needCable() {
 }
 export const overWifi = () => !!device.status && device.status.usb !== true
 
-export async function refresh() {
+export async function refresh(timer) {
   try {
-    const s = await get('/api/status')
+    const s = await get('/api/status', timer)
     device.status = s
     device.skew = s.time ? s.time - Date.now() / 1000 : 0 // A device without a clock says 0.
     for (const f of listeners) f(s)
@@ -45,11 +45,11 @@ async function offerTime() {
 export function startStatus() {
   stopStatus()
   offerTime()
-  timer = setInterval(refresh, 15000)
+  ticking = setInterval(() => refresh(true), 15000)
 }
 export function stopStatus() {
-  clearInterval(timer)
-  timer = null
+  clearInterval(ticking)
+  ticking = null
 }
 
 // Things the windows changed on the card, so that the widgets can look again.

@@ -3433,7 +3433,8 @@ class OverWifi(unittest.TestCase):
                 self.assertFalse(self.refused("/api/service", body, "POST"))
 
     def test_ten_minutes(self):
-        """From the last request of a paired browser. What an open page asks by itself counts for nothing."""
+        """From the last request of a paired browser. What the timers of an open page ask is marked and counts
+        for nothing: the state, the widgets with the pieces of a long folder, Settings, the log and the screen."""
         self.on()
         self.login()
         for _ in range(9):
@@ -3441,12 +3442,32 @@ class OverWifi(unittest.TestCase):
         self.assertEqual(self.w.request("/api/files?path=/", headers=self.auth).status, 200)
         for _ in range(9):
             self.w.command(2017)
-            self.assertEqual(self.w.request("/api/status", headers=self.auth).status, 200)
+            for path in ("status?auto=1", "files?path=/&auto=1", "files?path=/&after=1&auto=1",
+                         "file?path=/info.txt&auto=1", "settings?auto=1"):
+                self.assertEqual(self.w.request("/api/" + path, headers=self.auth).status, 200, path)
+            for path in "files?path=/notes&auto=1", "log?auto=1", "screen?auto=1":
+                self.w.request("/api/" + path, headers=self.auth)
             self.assertEqual(self.w.request("/api/hello").status, 200)
             self.assertEqual(self.w.request("/api/files?path=/").status, 401)
         self.assertTrue(self.w.listens)
         self.w.command(2017)
         self.ended(FORGOTTEN)
+
+    def test_use_is_not_marked(self):
+        """Whatever has no mark keeps the Portal on, and so does a transfer as long as its bytes move."""
+        self.on()
+        self.login()
+        for path in "status", "status?auto=0", "status?auto=x", "settings", "files?path=/":
+            for _ in range(9):
+                self.w.command(2017)
+            self.assertEqual(self.w.request("/api/" + path, headers=self.auth).status, 200)
+        upload = Stream(self.w).ask("/api/file?path=/long.bin", method="PUT", headers=self.auth, length=40)
+        for _ in range(39):
+            upload.send(b"x")
+            for _ in range(18):
+                self.w.second()
+        self.assertTrue(self.w.listens)
+        self.assertEqual(upload.send(b"x").response().status, 200)
 
     def test_ten_wrong_codes(self):
         """Over the whole run, from any host and with right ones between."""

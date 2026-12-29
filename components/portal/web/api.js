@@ -15,6 +15,9 @@ export const onSessionLost = f => { lost = f }
 
 // Paths go in the query with every byte escaped, so that + and spaces mean what they say.
 export const q = path => encodeURIComponent(path)
+// What a timer asks for, and every request that follows from it, carries this mark. The device
+// ends the Portal over Wi-Fi after ten minutes without use, and an open page alone is no use.
+export const marked = (url, timer) => timer ? `${url}${url.includes('?') ? '&' : '?'}auto=1` : url
 export const fileUrl = (path, download) => `/api/file?path=${q(path)}${download ? '&download=1' : ''}`
 
 async function check(res) {
@@ -42,16 +45,16 @@ export async function request(method, url, { json, body, signal } = {}) {
   return check(res)
 }
 
-export const get = async url => (await request('GET', url)).json()
+export const get = async (url, timer) => (await request('GET', marked(url, timer))).json()
 export const post = async (url, json) => (await request('POST', url, { json: json ?? {} })).json()
-export const bytes = async path => new Uint8Array(await (await request('GET', fileUrl(path))).arrayBuffer())
-export const text = async path => (await request('GET', fileUrl(path))).text()
+export const bytes = async (path, timer) => new Uint8Array(await (await request('GET', marked(fileUrl(path), timer))).arrayBuffer())
+export const text = async (path, timer) => (await request('GET', marked(fileUrl(path), timer))).text()
 // A device with little memory gives a long folder in pieces. `next` is where the rest starts.
-export async function list(path) {
+export async function list(path, timer) {
   const url = `/api/files?path=${q(path)}`
-  const { next, ...all } = await get(url)
+  const { next, ...all } = await get(url, timer)
   for (let after = next; after;) {
-    const { next, entries, ...rest } = await get(`${url}&after=${after}`)
+    const { next, entries, ...rest } = await get(`${url}&after=${after}`, timer)
     all.entries.push(...entries)
     Object.assign(all, rest)
     after = next > after ? next : 0

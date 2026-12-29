@@ -71,22 +71,22 @@ export function makeWidgets({ openApp, menu, showGallery, renderPill }) {
     renderPill(device.status)
   }
 
-  async function newest(folder, ending) {
+  async function newest(folder, ending, timer) {
     try {
-      const r = await list(folder)
+      const r = await list(folder, timer)
       return r.entries.filter(e => !e.dir && e.name.toLowerCase().endsWith(ending)).sort((a, b) => b.time - a.time)[0] ?? null
     } catch {
       return null
     }
   }
 
-  async function renderNote() {
+  async function renderNote(timer) {
     if (!note.visible()) return
-    const e = await newest('/notes', '.txt')
+    const e = await newest('/notes', '.txt', timer)
     if (e) {
       const title = e.name.slice(0, -4)
       let body = ''
-      try { body = await text(`/notes/${e.name}`) } catch {}
+      try { body = await text(`/notes/${e.name}`, timer) } catch {}
       noteTile.replaceChildren(
         h('span', { class: 'tile-head' }, h('span', { text: t('notes') }), h('span', { text: when(e.time, localNow()) })),
         h('span', { class: 'tile-title', text: title }), notePreview(body, 3))
@@ -97,11 +97,11 @@ export function makeWidgets({ openApp, menu, showGallery, renderPill }) {
     note.update()
   }
 
-  async function renderPaint() {
+  async function renderPaint(timer) {
     if (!paint.visible()) return
-    const e = await newest('/drawings', '.bmp')
+    const e = await newest('/drawings', '.bmp', timer)
     let pixels = null
-    if (e) try { pixels = decode(await bytes(`/drawings/${e.name}`)) } catch {}
+    if (e) try { pixels = decode(await bytes(`/drawings/${e.name}`, timer)) } catch {}
     if (pixels) {
       const canvas = h('canvas', { width: W, height: H, class: 'thumb' })
       const ctx = canvas.getContext('2d'), img = ctx.createImageData(W, H)
@@ -120,12 +120,12 @@ export function makeWidgets({ openApp, menu, showGallery, renderPill }) {
     paint.update()
   }
 
-  function refresh(folder) {
-    if (!folder || folder.startsWith('/notes')) renderNote()
-    if (!folder || folder.startsWith('/drawings')) renderPaint()
+  function refresh(folder, timer) {
+    if (!folder || folder.startsWith('/notes')) renderNote(timer)
+    if (!folder || folder.startsWith('/drawings')) renderPaint(timer)
   }
   const offStatus = onStatus(renderClock), offCard = onCardChange(refresh)
-  const clockTimer = setInterval(renderClock, 1000), cardTimer = setInterval(refresh, 30000)
+  const clockTimer = setInterval(renderClock, 1000), cardTimer = setInterval(() => refresh('', true), 30000)
   renderClock()
   refresh()
   return {

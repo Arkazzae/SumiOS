@@ -97,11 +97,11 @@ static void moved(const s3_net_t *net, http_t *h)
         h->until = net->now + QUIET;
 }
 
-/* A browser that is paired asked for something, or its bytes still move. An
- * open page asks for the state by itself, which says nothing of its owner. */
+/* A browser that is paired asked for something, or its bytes still move. What
+ * an open page asks for by itself is marked, and says nothing of its owner. */
 static void asked(s3_net_t *net, const http_t *h)
 {
-    if (net->wifi && h->session >= 0 && h->handler != PORTAL_STATUS)
+    if (net->wifi && h->session >= 0 && !h->alone)
         net->air.asked = net->now;
 }
 
@@ -1138,6 +1138,9 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
      * asks for is dropped once the answer is there. */
     h->handler = r.handler;
     h->began = net->now;
+    uint32_t timer = 0;
+    bool marked;
+    h->alone = number(&r, "auto", &timer, &marked) && timer == 1;
     switch (r.handler) {
     case PORTAL_HELLO: return hello(net, h, buffer);
     case PORTAL_STATUS: return status(net, h, buffer);
