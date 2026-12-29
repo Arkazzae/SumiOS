@@ -1,6 +1,7 @@
 #include "test.h"
 #include "sound.h"
 #include "stage/stage.h"
+#include "words.h"
 #include <string.h>
 
 extern const os_app_t app_spectrum;
@@ -474,6 +475,28 @@ static void test_keys(void)
     }
 }
 
+static void refused(const char *language)
+{
+    stage_id("level");
+    stage_language(language);
+    start(VIEW_BARS, 0);
+    CHECK(pictured("refused", language));
+    finish();
+}
+
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_ERROR, OS_FONT_19_BOLD, 218, 0},
+        {TEXT_RETRY, OS_FONT_14, 218, 0},
+    };
+    static const int sides[] = {TEXT_FROZEN, TEXT_BARS, TEXT_WAVE, TEXT_WATERFALL, TEXT_GAIN};
+    WORDS_FIT(places);
+    for (size_t i = 0; i < sizeof sides / sizeof *sides; i++)
+        both_fit(TEXT_QUIET, OS_FONT_19_BOLD, sides[i], OS_FONT_12, 218);
+}
+
 static void test_microphone(void)
 {
     stage_id("level"); /* Has no right to the microphone. */
@@ -503,16 +526,9 @@ static void test_microphone(void)
     stage_press(OS_KEY_ENTER, 0);
     CHECK(same_when_fresh());
     finish();
-    static const char *const languages[] = {"pl", "ru"};
-    for (int i = 0; i < 2; i++) {
-        char name[16];
-        stage_id("level");
-        stage_language(languages[i]);
-        start(VIEW_BARS, 0);
-        snprintf(name, sizeof name, "refused-%s", languages[i]);
-        CHECK(stage_picture(name));
-        finish();
-    }
+    refused("pl");
+    for (int i = 0; i < LANGUAGES; i++)
+        refused(languages[i]);
     stage_language("en");
     stage_id(NULL);
 }
@@ -529,5 +545,6 @@ int main(void)
     test_freeze();
     test_keys();
     test_microphone();
+    words();
     TEST_END();
 }

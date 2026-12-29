@@ -5,6 +5,7 @@
 #include "stage/stage.h"
 #include "test.h"
 #include "text.h"
+#include "words.h"
 
 extern const os_app_t app_vpn;
 
@@ -208,15 +209,37 @@ static void widths(const char *language)
         {TEXT_CHECK_ADDRESS, TEXT_CHECK_ADDRESS, OS_FONT_14, 220},
         {TEXT_CHECK_NETWORK, TEXT_CHECK_NETWORK, OS_FONT_14, 220},
         {TEXT_REJECTED, TEXT_REJECTED, OS_FONT_14, 220},
-        {TEXT_ERASE, TEXT_RETRY, OS_FONT_14_BOLD, 129},
+        {TEXT_ERASE, TEXT_CLOSE, OS_FONT_14_BOLD, 129},
+        {TEXT_CHECK, TEXT_RETRY, OS_FONT_14_BOLD, 129},
         {TEXT_ESC_CANCEL, TEXT_MODE, OS_FONT_14, 87},
         {TEXT_CLOSE, TEXT_CLOSE, OS_FONT_14, 87},
+        {TEXT_DISCONNECTED, TEXT_DISCONNECTED, OS_FONT_19_BOLD, 220},
+        {TEXT_PROFILE_ONLY, TEXT_PROFILE_ONLY, OS_FONT_19_BOLD, 220},
+        {TEXT_CONNECTING, TEXT_CHECKING, OS_FONT_19_BOLD, 220},
+        {TEXT_DISCONNECTING, TEXT_DISCONNECTING, OS_FONT_19_BOLD, 220},
+        {TEXT_NO_WIFI, TEXT_NO_WIFI, OS_FONT_19_BOLD, 220},
+        {TEXT_PORTAL, TEXT_PORTAL, OS_FONT_19_BOLD, 220},
+        {TEXT_LOW_MEMORY, TEXT_LOW_MEMORY, OS_FONT_19_BOLD, 220},
+        {TEXT_UNAVAILABLE, TEXT_UNAVAILABLE, OS_FONT_19_BOLD, 220},
+        {TEXT_MISSING_PROFILE, TEXT_MISSING_PROFILE, OS_FONT_19_BOLD, 220},
+        {TEXT_INVALID_PROFILE, TEXT_INVALID_PROFILE, OS_FONT_19_BOLD, 220},
+        {TEXT_NO_TUNNEL, TEXT_NO_TUNNEL, OS_FONT_19_BOLD, 220},
+        {TEXT_UNSUPPORTED, TEXT_UNSUPPORTED, OS_FONT_19_BOLD, 220},
+        {TEXT_DNS_ERROR, TEXT_DNS_ERROR, OS_FONT_19_BOLD, 220},
+        {TEXT_TIMEOUT, TEXT_TIMEOUT, OS_FONT_19_BOLD, 220},
+        {TEXT_LOGIN_FAILED, TEXT_LOGIN_FAILED, OS_FONT_19_BOLD, 220},
+        {TEXT_VPN_ERROR, TEXT_VPN_ERROR, OS_FONT_19_BOLD, 220},
     };
     for (size_t i = 0; i < sizeof places / sizeof *places; i++)
         for (int id = (int)places[i].first; id <= (int)places[i].last; id++) {
             const char *t = text_in(language, (text_t)id);
             CHECK(gfx_text_width(os_font(places[i].font), t, strlen(t), 0) <= places[i].room);
         }
+    /* Only the shorter "close" stands next to it. */
+    const char *off = text_in(language, TEXT_DISCONNECT), *close = text_in(language, TEXT_CLOSE);
+    CHECK(gfx_text_width(os_font(OS_FONT_14_BOLD), off, strlen(off), 0) + 6 +
+              gfx_text_width(os_font(OS_FONT_14), close, strlen(close), 0) <=
+          216);
     char line[64];
     text_peers(language, line, sizeof line, "999");
     CHECK(gfx_text_width(os_font(OS_FONT_14), line, strlen(line), 0) <= 220);
@@ -232,18 +255,19 @@ int main(void)
     modes("pl");
     compact_tabs("en");
     compact_tabs("pl");
-    stage_language("ru");
-    stage_vpn(NULL);
-    stage_open(&app_vpn);
-    stage_press(OS_KEY_ENTER, 0);
-    stage_wait(1200);
-    CHECK(stage_picture("login-ru"));
-    stage_wait(12500);
-    CHECK(stage_picture("connected-ru"));
-    stage_close();
-    widths("en");
-    widths("pl");
-    widths("ru");
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_language(languages[i]);
+        stage_vpn(NULL);
+        stage_open(&app_vpn);
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(1200);
+        CHECK(pictured("login", languages[i]));
+        stage_wait(12500);
+        CHECK(pictured("connected", languages[i]));
+        stage_close();
+    }
+    for (int i = 0; i < TEXT_LANGUAGES; i++)
+        widths(text_codes[i]);
     CHECK_EQ(stage_changes(), before);
     TEST_END();
 }

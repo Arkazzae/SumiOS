@@ -26,5 +26,6 @@
   "skip": "Frame skip",
   "auto": "Auto",
   "no_ram": "Not enough memory",
-  "cache": "Too much card activity"
+  "cache": "Too much card activity",
+  "kb": "KB"
 }

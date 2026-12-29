@@ -1,7 +1,7 @@
 {
   "id": "reader",
   "name": "Reader",
-  "names": {"pl": "Czytnik", "ru": "Читалка"},
+  "names": {"pl": "Czytnik", "ru": "Читалка", "es": "Lector", "fr": "Liseuse"},
   "version": "1.2.0",
   "summary": "Books in EPUB and TXT from the card",
   "opens": ["epub", "txt"],

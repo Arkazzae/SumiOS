@@ -1,0 +1,9 @@
+{
+  "language": "Español",
+  "space_starts": "Espacio inicia",
+  "space_stops": "Espacio detiene",
+  "enter_sets": "Enter fija el tempo",
+  "per_minute": "{{bpm, number}} por minuto",
+  "accent": "Acento en el uno",
+  "tap": "Marca el ritmo con Espacio"
+}

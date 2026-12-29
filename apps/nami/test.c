@@ -1,5 +1,6 @@
-#include "test.h"
 #include "stage/stage.h"
+#include "test.h"
+#include "vacancy.h"
 #include <string.h>
 extern const os_app_t app_nami;
 static void press(unsigned code)
@@ -40,29 +41,63 @@ static void bare(void)
     stage_open(&app_nami);
     CHECK(stage_picture("failed-pl"));
     stage_close();
-    stage_language("ru");
+}
+/* A server without what one looks for in it. */
+static void bare_server(const char *language)
+{
+    stage_language(language);
     stage_reply_text("Dom\tNavidrome\nStudio\tSubsonic");
     stage_open(&app_nami);
     stage_reply(NULL, OS_FAILED_REQUEST);
     press(OS_KEY_ENTER);
-    CHECK(stage_picture("albums-failed-ru"));
+    CHECK(pictured("albums-failed", language));
     stage_reply_text("");
     press(OS_KEY_ENTER);
-    CHECK(stage_picture("no-albums-ru"));
+    CHECK(pictured("no-albums", language));
     stage_reply_text("52\tMierzeja\tPola K.\t2026");
     press(OS_KEY_ENTER);
     stage_reply_text("");
     press(OS_KEY_ENTER);
-    CHECK(stage_picture("no-tracks-ru"));
+    CHECK(pictured("no-tracks", language));
     press(OS_KEY_UP);
     stage_reply_text("");
     press('n');
-    CHECK(stage_picture("last-page-ru"));
+    CHECK(pictured("last-page", language));
     stage_close();
+}
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_NEEDS_SETUP, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_SETTINGS, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_SETTINGS_HINT, OS_FONT_14, 134, 2},
+        {TEXT_RELOAD, OS_FONT_12_BOLD, 134, 0},
+        {TEXT_ENTER_ADDS, OS_FONT_12_BOLD, 134, 0},
+        {TEXT_SERVERS, OS_FONT_12, 120, 0},
+        {TEXT_ADD_SERVER, OS_FONT_15, 190, 0},
+        {TEXT_LOADING, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_EMPTY, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_EMPTY_HINT, OS_FONT_14, 216, 0},
+        {TEXT_ENTER_AGAIN, OS_FONT_14, 216, 0},
+        {TEXT_OFFLINE_HINT, OS_FONT_14, 216, 0},
+        {TEXT_DENIED_HINT, OS_FONT_14, 216, 0},
+        {TEXT_BUSY_HINT, OS_FONT_14, 216, 0},
+        {TEXT_TRACKS, OS_FONT_14, 216, 0},
+        {TEXT_LAST_PAGE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_PLAY_FAIL, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_PLAY_FAIL, OS_FONT_12_BOLD, 180, 0},
+        {TEXT_LOADING, OS_FONT_12_BOLD, 180, 0},
+    };
+    vacancy_fits();
+    WORDS_FIT(places);
 }
 int main(void)
 {
     bare();
+    for (int i = 0; i < LANGUAGES; i++)
+        bare_server(languages[i]);
+    words();
     stage_language("pl");
     stage_reply_text("Dom\tNavidrome\nStudio\tSubsonic");
     stage_open(&app_nami);

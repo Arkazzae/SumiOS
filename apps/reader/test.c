@@ -8,6 +8,7 @@
 #include "test.h"
 #include "test_pictures.h"
 #include "text.h"
+#include "words.h"
 
 extern const os_app_t app_reader;
 
@@ -769,12 +770,27 @@ static const char text_locked[] =
 
 static void troubles(void)
 {
-    /* What goes wrong is said in one line under the covers. */
-    static const text_t said[] = {TEXT_BROKEN, TEXT_LOCKED, TEXT_NO_CARD, TEXT_CARD_FULL};
-    for (int i = 0; i < 4; i++)
-        for (int l = 0; l < TEXT_LANGUAGES; l++)
-            CHECK(gfx_text_width(os_font(OS_FONT_15_BOLD), text_in(text_codes[l], said[i]),
-                                 strlen(text_in(text_codes[l], said[i])), 0) <= 216);
+    static const text_place_t places[] = {
+        /* What goes wrong is said in one line under the covers. */
+        {TEXT_BROKEN, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_LOCKED, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NO_CARD, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_CARD_FULL, OS_FONT_15_BOLD, 216, 0},
+        /* Beside the pictures of an empty shelf and an empty list of chapters. */
+        {TEXT_NO_BOOKS, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_NO_CARD, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_PUT_CARD, OS_FONT_14, 126, 2},
+        {TEXT_CARD_FULL, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_FREE_SPACE, OS_FONT_14, 126, 2},
+        {TEXT_NO_CONTENTS, OS_FONT_17_BOLD, 134, 2},
+        {TEXT_CONTENTS_BACK, OS_FONT_14, 134, 2},
+        /* Before a book. */
+        {TEXT_PREPARING, OS_FONT_12, 126, 0},
+        {TEXT_READ, OS_FONT_15_BOLD, 114, 0},
+        {TEXT_READ_ON, OS_FONT_15_BOLD, 114, 0},
+        {TEXT_PUT_BOOKS, OS_FONT_14, 126, 2},
+    };
+    WORDS_FIT(places);
     fresh("en");
     stage_card_in(false);
     stage_open(&app_reader);
@@ -785,11 +801,15 @@ static void troubles(void)
     settle();
     CHECK(stage_picture("en-no-books"));
     stage_close();
-    fresh("ru");
-    stage_open(&app_reader);
-    settle();
-    CHECK(stage_picture("ru-no-books"));
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++) {
+        char name[16];
+        snprintf(name, sizeof name, "%s-no-books", languages[i]);
+        fresh(languages[i]);
+        stage_open(&app_reader);
+        settle();
+        CHECK(stage_picture(name));
+        stage_close();
+    }
     fresh("pl");
     stage_card_in(false);
     stage_open(&app_reader);

@@ -873,21 +873,21 @@ static void test_polish(void)
     stage_language("en");
 }
 
-#define RUSSIAN_NET "name\tДом\nrssi\t-44" NET WAY
-
-/* A few screens in Russian: the list, the monitor, and a typed name resolved. */
-static void test_russian(void)
+/* A few screens in the other languages: the list, the monitor, and a typed name resolved. */
+static void test_language(const char *language, const char *net)
 {
+    char name[32];
+#define LOOK(what) (snprintf(name, sizeof name, "%s-" what, language), look(name))
     stage_forget();
-    stage_language("ru");
+    stage_language(language);
     begin();
-    reply(RUSSIAN_NET);
-    CHECK(look("ru-drawer"));
+    reply(net);
+    CHECK(LOOK("drawer"));
     to(WIFI);
     expected = asked_count - 1;
     ASKED("scan", "");
     reply(AROUND);
-    CHECK(look("ru-networks"));
+    CHECK(LOOK("networks"));
     expected = asked_count;
     stage_press(OS_KEY_TAB, 0);
     ASKED("signal", "");
@@ -899,14 +899,15 @@ static void test_russian(void)
         snprintf(dbm, sizeof dbm, "%d", (int[]){-48, -52, -47, -58, -55, -61}[i]);
         reply(dbm);
     }
-    CHECK(look("ru-monitor"));
+    CHECK(LOOK("monitor"));
     press(OS_KEY_ESC, 2); /* Monitor to the list to the drawer. */
     to(PING);
     SILENT();
     stage_type("example.org");
-    CHECK(look("ru-address"));
+    CHECK(LOOK("address"));
     stage_close();
     stage_language("en");
+#undef LOOK
 }
 
 /* Every text that has a place of its own fits it, in every language. */
@@ -940,6 +941,22 @@ static void test_widths(void)
                 printf("\"%s\" is %d wide, there is room for %d\n", t, w, places[i].room);
             CHECK(w <= places[i].room);
         }
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
+        /* The heads of the list, next to the most networks and next to a search. */
+        char title[48], right[48];
+        const char *t = text_in(text_codes[l], TEXT_AGAIN);
+        text_clearest(text_codes[l], title, sizeof title, 13);
+        text_networks(text_codes[l], right, sizeof right, NETS);
+        CHECK(width(title, Medium) <= 140 && width(title, Medium) + 8 + width(right, Small) <= 216);
+        CHECK(width(title, Medium) + 8 + width(t, Small) <= 216);
+        const char *none = text_in(text_codes[l], TEXT_NO_NETWORKS);
+        CHECK(width(none, Medium) + 8 + width(t, Small) <= 216);
+        /* Nobody to wake: two rows under the big words. */
+        int rows = 0;
+        for (t = text_in(text_codes[l], TEXT_WHO_HINT); *t; rows++)
+            t = line_next(t, line_bytes(t, Small, 216));
+        CHECK(rows <= 2);
+    }
 }
 
 /* --- Whole ways through --- */
@@ -2052,7 +2069,9 @@ int main(void)
     test_best();
     test_pictures();
     test_polish();
-    test_russian();
+    test_language("es", "name\tCasa\nrssi\t-44" NET WAY);
+    test_language("fr", "name\tMaison\nrssi\t-44" NET WAY);
+    test_language("ru", "name\tДом\nrssi\t-44" NET WAY);
     test_ping();
     test_refused();
     test_forget();

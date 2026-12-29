@@ -2,6 +2,7 @@
 #include "machine.h"
 #include "orbit.h"
 #include "stage/stage.h"
+#include "cartridge.h"
 #include "test.h"
 #include <string.h>
 
@@ -529,19 +530,24 @@ static void leave(void)
     stage_wait(400);
 }
 
-/* Before the first game is on the card. A long folder gets no word for the first moment, and the
- * places stay as they are while the app looks at the card again. */
-static void nothing(void)
+/* Before the first game is on the card, without one and with one. */
+static void no_games(const char *language)
 {
     stage_card_in(false);
-    stage_language("ru");
+    stage_language(language);
     stage_open(&app_nes);
-    CHECK(stage_picture("no-card-ru"));
+    CHECK(pictured("no-card", language));
     stage_close();
     stage_card_in(true);
     stage_open(&app_nes);
-    CHECK(stage_picture("empty-ru"));
+    CHECK(pictured("empty", language));
     stage_close();
+}
+
+/* A long folder gets no word for the first moment, and the places stay as they are while the app
+ * looks at the card again. */
+static void nothing(void)
+{
     stage_language("en");
     char path[40];
     for (int i = 0; i < 1100; i++) {
@@ -674,26 +680,40 @@ static void library(void)
     CHECK(save && size == NES_SRAM && save[0] == 3);
 }
 
-static void errors(void)
+/* The card holds a save of another size. The app leaves it as it is. */
+static void old_save(const char *language)
 {
-    stage_language("ru");
+    stage_language(language);
     stage_file("/nes/Cypel.sav", "old");
     stage_open(&app_nes);
     start();
-    CHECK(stage_picture("save-ru"));
+    CHECK(pictured("save", language));
     press(OS_KEY_ENTER);
     CHECK(!strcmp(stage_file_text("/nes/Cypel.sav"), "old"));
     stage_close();
     CHECK(os_remove("/nes/Cypel.sav"));
-    size_t size = image(4, 1, 0);
-    stage_bytes("/nes/Cypel.NES", rom, size);
+}
+
+static void other_mapper(const char *language)
+{
+    stage_language(language);
     stage_open(&app_nes);
     start();
-    CHECK(stage_picture("mapper-ru"));
+    CHECK(pictured("mapper", language));
     press(OS_KEY_ESC);
     CHECK(stage_is_open());
     press(OS_KEY_ESC);
     CHECK(!stage_is_open());
+}
+
+static void errors(void)
+{
+    for (int i = 0; i < LANGUAGES; i++)
+        old_save(languages[i]);
+    size_t size = image(4, 1, 0);
+    stage_bytes("/nes/Cypel.NES", rom, size);
+    for (int i = 0; i < LANGUAGES; i++)
+        other_mapper(languages[i]);
 
     stage_language("en");
     stage_file("/nes/Cypel.NES", "too short");
@@ -887,6 +907,20 @@ static void paged(void)
     stage_card_in(true);
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_TOO_LARGE, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_STOPPED, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_LOADING, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_SAVING, OS_FONT_17_BOLD, 140, 2},
+    };
+    cartridge_fits();
+    WORDS_FIT(places);
+    both_fit(TEXT_SOUND, OS_FONT_15_BOLD, TEXT_UNAVAILABLE, OS_FONT_14, 204);
+}
+
 int main(void)
 {
     headers();
@@ -899,6 +933,8 @@ int main(void)
     unseen();
     waits();
     places();
+    for (int i = 0; i < LANGUAGES; i++)
+        no_games(languages[i]);
     nothing();
     library();
     errors();
@@ -920,5 +956,6 @@ int main(void)
     starting();
     boundaries();
     paged();
+    words();
     TEST_END();
 }

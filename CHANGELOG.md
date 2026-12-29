@@ -7,6 +7,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 ### Added
 
 - Open a book anywhere on the card from [Files](docs/owner/apps.md). Press `Enter` on an EPUB or choose Reader with `Tab` on a TXT. `Esc` takes you back to the file.
+- French and Spanish, in the system, every app, the Store and the Portal. Choose them at the first start or under Settings → Language. Calendar and Calculator read them too: `demain 10h dentiste`, `10 km en millas`.
 - Try [GBA](apps/gba) from microSD. Fly through nine crystals in Sun Run or open a `.gba` file from `/gba`. This prototype runs without audio.
 - Apps can use [temporary files](docs/reference/files.md#os_open) on microSD for working data. SumiOS frees the space when the file or app closes.
 - [Sega 8-bit](apps/sms) plays Master System and Game Gear cartridges from `/sms`. Try Star Tide or add `.sms` and `.gg` files.
@@ -48,6 +49,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - Keyboard waits for a paired computer before it asks you to pair one.
 - Loading messages no longer flash for a moment in network apps, Files, Music, Video and the emulators.
 - Games and videos run on without sound when the volume is 0. Before, the emulators and Video closed with "Sound muted".
+- Long texts keep clear of what is around them. In Fishing the rod steps aside for the hint, Passwords shows only the message after a wrong passphrase, Files keeps its hint above the strip of a file on its way, and Clock says in Polish and Russian when a Pomodoro block ends.
 - A cancelled request in a network app says that it was cancelled, not that the list is empty.
 - Emulators open at the first try after an update. With Wi-Fi on, the first start could end with "Memory is still in use".
 - SNES games that move or stop a picture interrupt within a line no longer get the old one.

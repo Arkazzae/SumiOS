@@ -1,6 +1,7 @@
 #include "test.h"
 #include "stage/stage.h"
 #include "text.h"
+#include "words.h"
 #include <string.h>
 extern const os_app_t app_wikipedia;
 
@@ -132,8 +133,10 @@ static void starting(void)
     fresh("en", true);
     CHECK(stage_typing());
     CHECK(stage_picture("start"));
-    fresh("ru", true);
-    CHECK(stage_picture("start-ru"));
+    for (int i = 0; i < LANGUAGES; i++) {
+        fresh(languages[i], true);
+        CHECK(pictured("start", languages[i]));
+    }
     /* A language that Wikipedia is not read in here. */
     fresh("xx", true);
     stage_type("a");
@@ -218,16 +221,31 @@ static void searching(void)
     stage_wait(200);
     CHECK(strstr(url(), "q=7&"));
 
-    fresh("ru", true);
-    stage_type("маяк");
-    json(200, "{\"pages\":[{\"id\":7,\"title\":\"Маяк\",\"description\":\"башня с огнём для "
-              "кораблей\"},{\"id\":8,\"title\":\"Маяк (радиостанция)\",\"description\":"
-              "\"московская радиостанция\"},{\"id\":9,\"title\":\"Маяковская\"}]}");
-    stage_wait(500);
-    CHECK(strstr(url(),
-                 "https://ru.wikipedia.org/w/rest.php/v1/search/title?q=%D0%BC%D0%B0%D1%8F%D0%"
-                 "BA&limit=8"));
-    CHECK(stage_picture("results-ru"));
+    static const struct {
+        const char *type, *url, *answer;
+    } looked[LANGUAGES] = {
+        {"faro", "https://es.wikipedia.org/w/rest.php/v1/search/title?q=faro&limit=8",
+         "{\"pages\":[{\"id\":7,\"title\":\"Faro\",\"description\":\"torre con luz para los "
+         "barcos\"},{\"id\":8,\"title\":\"Faro (Portugal)\",\"description\":\"ciudad de "
+         "Portugal\"},{\"id\":9,\"title\":\"Farola\"}]}"},
+        {"phare", "https://fr.wikipedia.org/w/rest.php/v1/search/title?q=phare&limit=8",
+         "{\"pages\":[{\"id\":7,\"title\":\"Phare\",\"description\":\"tour munie d’une lumière "
+         "pour les navires\"},{\"id\":8,\"title\":\"Phare (automobile)\",\"description\":"
+         "\"éclairage d’un véhicule\"},{\"id\":9,\"title\":\"Pharéole\"}]}"},
+        {"маяк",
+         "https://ru.wikipedia.org/w/rest.php/v1/search/title?q=%D0%BC%D0%B0%D1%8F%D0%BA&limit=8",
+         "{\"pages\":[{\"id\":7,\"title\":\"Маяк\",\"description\":\"башня с огнём для "
+         "кораблей\"},{\"id\":8,\"title\":\"Маяк (радиостанция)\",\"description\":"
+         "\"московская радиостанция\"},{\"id\":9,\"title\":\"Маяковская\"}]}"},
+    };
+    for (int i = 0; i < LANGUAGES; i++) {
+        fresh(languages[i], true);
+        stage_type(looked[i].type);
+        json(200, looked[i].answer);
+        stage_wait(500);
+        CHECK(strstr(url(), looked[i].url));
+        CHECK(pictured("results", languages[i]));
+    }
 
     /* A title of 128 bytes and more is cut at a character. */
     fresh("pl", true);
@@ -334,7 +352,7 @@ static void troubles(void)
     }
 }
 
-static void languages(void)
+static void reading_languages(void)
 {
     fresh("pl", true);
     results();
@@ -454,15 +472,33 @@ static void reading(void)
     CHECK(!strcmp(url(), before));
     stage_close();
 
-    fresh("ru", true);
-    stage_type("маяк");
-    json(200, "{\"pages\":[{\"id\":7,\"title\":\"Маяк\",\"description\":\"башня с огнём для "
-              "кораблей\"}]}");
-    stage_wait(500);
-    stage_press(OS_KEY_ENTER, 0);
-    json(200, page(7, "Маяк", mayak));
-    stage_wait(100);
-    CHECK(stage_picture("article-ru"));
+    static const struct {
+        const char *title, *what, *text;
+    } read[LANGUAGES] = {
+        {"Faro", "torre con luz para los barcos",
+         "Un faro es una torre con una luz potente que de noche enseña a los barcos el camino al "
+         "puerto. Cada faro destella a su manera, y el marinero lo reconoce de lejos.\\n\\n\\n== Luz "
+         "==\\nLa lente reúne los rayos en un haz estrecho."},
+        {"Phare", "tour munie d’une lumière pour les navires",
+         "Un phare est une tour munie d’une forte lumière qui, la nuit, montre aux navires la route "
+         "du port. Chaque phare clignote à sa façon, et le marin le reconnaît de loin.\\n\\n\\n== "
+         "Lumière ==\\nLa lentille rassemble les rayons en un faisceau étroit."},
+        {"Маяк", "башня с огнём для кораблей", mayak},
+    };
+    for (int i = 0; i < LANGUAGES; i++) {
+        char hit[200];
+        snprintf(hit, sizeof hit,
+                 "{\"pages\":[{\"id\":7,\"title\":\"%s\",\"description\":\"%s\"}]}",
+                 read[i].title, read[i].what);
+        fresh(languages[i], true);
+        stage_type(read[i].title);
+        json(200, hit);
+        stage_wait(500);
+        stage_press(OS_KEY_ENTER, 0);
+        json(200, page(7, read[i].title, read[i].text));
+        stage_wait(100);
+        CHECK(pictured("article", languages[i]));
+    }
 }
 
 /* Each byte of a hard text at the end of a piece once. */
@@ -826,7 +862,6 @@ static void many(void)
 /* What stands on one line has room there in every language. */
 static void words(void)
 {
-    static const char *const codes[] = {"en", "pl", "ru"};
     static const struct {
         int text;
         os_font_t font;
@@ -854,9 +889,9 @@ static void words(void)
         {TEXT_ENTER_CONTENTS, OS_FONT_12, 178},
         {TEXT_RANDOM, OS_FONT_15_BOLD, 216},
     };
-    for (size_t l = 0; l < sizeof codes / sizeof *codes; l++)
+    for (size_t l = 0; l < TEXT_LANGUAGES; l++)
         for (size_t i = 0; i < sizeof lines / sizeof *lines; i++) {
-            const char *t = text_in(codes[l], lines[i].text);
+            const char *t = text_in(text_codes[l], lines[i].text);
             int w = gfx_text_width(os_font(lines[i].font), t, strlen(t), 0);
             if (w > lines[i].room)
                 printf("%s takes %d px of %d\n", t, w, lines[i].room);
@@ -878,7 +913,7 @@ int main(void)
     starting();
     searching();
     troubles();
-    languages();
+    reading_languages();
     reading();
     pieces();
     headings();

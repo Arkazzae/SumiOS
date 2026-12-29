@@ -722,9 +722,10 @@ static void picture(const char *name)
         for (unsigned x = 0; x < GFX_W; ++x)
             far += abs((whole[y][x] & 31) - (shown[y][x] & 31)) > 3;
     CHECK_EQ(far, 0);
-    /* Of the Russian ones only those with the longest words are kept. */
-    if (*s3_preferences()->language == 'r' && strcmp(name, "again") && strcmp(name, "wait") && strcmp(name, "erase") &&
-        strcmp(name, "news"))
+    /* Keep the longest texts in every language, and the rest in English and Polish. */
+    const char *code = s3_preferences()->language;
+    if (strcmp(code, "en") && strcmp(code, "pl") && strcmp(name, "again") && strcmp(name, "wait") &&
+        strcmp(name, "erase") && strcmp(name, "news"))
         return;
     snprintf(path, sizeof path, "tests/screens/lock-%s-%.2s.png", name, s3_preferences()->language);
     CHECK(picture_same(path, *shown, GFX_W, GFX_H));
@@ -739,10 +740,11 @@ static void unread(int count)
         inbox_post(&news, count % 2 ? "tea" : "", 0, "Secret title", "Secret line", 0, 0);
 }
 
-static void language(unsigned row)
+static void language(const char *code)
 {
-    while (strcmp(s3_preferences()->language, row == 0 ? "en" : row == 1 ? "pl" : "ru"))
-        s3_adjust(PREF_LANGUAGE, 1);
+    s3_preferences_t p = *s3_preferences();
+    memcpy(p.language, code, sizeof p.language);
+    CHECK(s3_preferences_apply(p));
     static const link_t link;
     static const shell_config_t config = {.link = &link, .inbox = &news};
     shell_settings_t s = {.done = true, .clock_24 = true, .brightness = 7, .volume = 5};
@@ -753,9 +755,9 @@ static void language(unsigned row)
 
 static void pictures(void)
 {
-    for (unsigned l = 0; l < 3; ++l) {
+    for (unsigned l = 0; l < TEXT_LANGUAGES; ++l) {
         fresh();
-        language(l);
+        language(s3_text_codes[l]);
         s3_lock_ask(S3_LOCK_NEW, now);
         type("123");
         picture("new");
@@ -837,7 +839,7 @@ static void pictures(void)
     }
     /* Every look of quiet home, and the two that would tell of an app. */
     fresh();
-    language(0);
+    language("en");
     make("1234");
     s3_lock_now(now);
     for (int face = 0; face < SHELL_LOOKS; ++face) {
@@ -847,7 +849,7 @@ static void pictures(void)
         picture(name);
     }
     /* The longest number of them beside all the signs. */
-    language(1);
+    language("pl");
     shell_status(&shell, 65, 3);
     unread(12);
     for (int face = 0; face < SHELL_WEATHER; ++face) {

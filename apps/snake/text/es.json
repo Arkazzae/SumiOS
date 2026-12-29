@@ -1,0 +1,12 @@
+{
+  "language": "Español",
+  "start": "Empieza con una flecha",
+  "paused": "En pausa",
+  "resume": "Pulsa Enter para seguir",
+  "best_score": "Récord {{score, number}}",
+  "won": "Has llenado el tablero",
+  "new_best": "Nuevo récord",
+  "again": "Enter para jugar otra vez",
+  "score": "Puntos",
+  "best": "Récord"
+}

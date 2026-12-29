@@ -26,7 +26,7 @@ enum {
 /* Of the result, from the largest down, without a unit and with one. */
 static const uint8_t SIZES[2][4] = {{48, 40, 34, 30}, {44, 38, 33, 30}};
 
-static const char KEYWORDS[] = "to in na в";
+static const char KEYWORDS[] = "to in na в en a";
 
 typedef struct {
     uint8_t version;
@@ -63,18 +63,21 @@ static bool among(char ch, const char *set)
     return ch && strchr(set, ch);
 }
 
-/* Polish and Russian letters count as letters, as all of UTF-8 above ASCII does. */
+/* Letters with accents and Russian ones count as letters, as all of UTF-8 above ASCII does. */
 static bool letter(char ch)
 {
     return (unsigned char)ch >= 0x80 || ((ch | 32) >= 'a' && (ch | 32) <= 'z');
 }
 
 /* For Cyrillic and the Latin letters of Europe: capitals in Latin Extended-A come before their
- * small letter, at even code points in some runs and at odd ones in others. */
+ * small letter, at even code points in some runs and at odd ones in others. Those of French and
+ * Spanish also lose their accents, as people leave them out. */
 static uint32_t lower(uint32_t ch)
 {
-    if ((ch >= 'A' && ch <= 'Z') || (ch >= 0xC0 && ch <= 0xDE && ch != 0xD7))
+    if (ch >= 'A' && ch <= 'Z')
         return ch + 32;
+    if (ch >= 0xC0 && ch <= 0xFF)
+        return (unsigned char)"aaaaaaaceeeeiiiidnooooo*ouuuuypy"[ch & 31];
     if (ch >= 0x400 && ch < 0x430)
         return ch + (ch < 0x410 ? 80 : 32);
     bool odd = (ch >= 0x139 && ch <= 0x148) || (ch >= 0x179 && ch <= 0x17E);
@@ -208,6 +211,7 @@ enum { DIFFERENT, START, CASE, SAME };
 /* How a word compares with a name, which ends at a space. START: the word is shorter. */
 static int compare(const char *word, size_t n, const char *name)
 {
+    name += (unsigned char)*name < ' '; /* FR or ES */
     const char *end = word + n, *name_end = name + strcspn(name, " "), *at = name;
     bool same = n <= (size_t)(name_end - name) && !memcmp(word, name, n);
     while (word < end) {
@@ -217,16 +221,18 @@ static int compare(const char *word, size_t n, const char *name)
     return at < name_end ? START : same ? SAME : CASE;
 }
 
-static bool russian(void)
+static bool speaks(const char *language)
 {
-    return !strcmp(os_language(), "ru");
+    return !strcmp(os_language(), language);
 }
 
 /* The name written into the line, up to a space. `n` gets its length. */
 static const char *symbol_of(int unit, int *n)
 {
     const unit_t *u = &UNITS[unit];
-    const char *name = u->ru && russian() ? u->ru : u->names;
+    const char *name = u->ru && speaks("ru") ? u->ru : u->names;
+    const char *own = speaks("fr") ? strchr(name, *FR) : speaks("es") ? strchr(name, *ES) : NULL;
+    name = own ? own + 1 : name;
     *n = (int)strcspn(name, " ");
     return name;
 }
@@ -269,7 +275,7 @@ static int read_unit(parser_t *p, int kind)
     return unit;
 }
 
-/* "to km", "in km", "na km" or "в км" after a unit. False when no word follows. */
+/* "to km", "in km", "na km", "в км", "en km" or "a km" after a unit. False when no word follows. */
 static bool target(parser_t *p)
 {
     const char *word = p->at + (*p->at == ' ');
@@ -399,6 +405,8 @@ static void unit_name(char out[NAME_MAX], int unit, double v)
 {
     const unit_t *u = &UNITS[unit];
     v = fabs(v);
+    if (v < 2 && speaks("fr")) /* "1,5 mile" is singular, "2,5 miles" is not. */
+        v = 1;
     int n;
     const char *name = symbol_of(unit, &n);
     if (!u->word)
@@ -599,9 +607,10 @@ static void finish(calc_t *c)
         const char *name = p.unit < 0 ? NULL : symbol_of(p.target, &length);
         if (name && !p.to && n + 4 + (size_t)length <= LINE_MAX)
             snprintf(line + n, sizeof c->saved.line - n, " %s %.*s",
-                     russian()                    ? "в"
-                     : strcmp(os_language(), "pl") ? "to"
-                                                   : "na",
+                     speaks("ru")                   ? "в"
+                     : speaks("pl")                 ? "na"
+                     : speaks("fr") || speaks("es") ? "en"
+                                                    : "to",
                      length, name);
         append(c, line);
         line[0] = 0;

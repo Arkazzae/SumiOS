@@ -11,7 +11,6 @@ import { makeLauncher } from './launcher.js'
 import { makeMenu } from './menu.js'
 import { handleShortcut, hint, makeShortcuts } from './shortcuts.js'
 import { makeWidgets } from './widgets.js'
-import { makeTerminal } from './win-terminal.js'
 import { makeFiles } from './win-files.js'
 import { makeNotes } from './win-notes.js'
 import { makePaint } from './win-paint.js'
@@ -35,7 +34,7 @@ const CORE = [
   { id: 'sushi', make: later(async () => (await import('./win-sushi.js')).makeSushi, 'win-sushi'), w: 640, h: 440, minW: 340, minH: 320 },
   { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
   { id: 'settings', make: makeSettings, w: 860, h: 540, minW: 348, minH: 348 },
-  { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
+  { id: 'terminal', make: later(async () => (await import('./win-terminal.js')).makeTerminal), w: 704, h: 418, minW: 340, minH: 212, apart: true },
 ]
 // The core windows and the windows the apps brought.
 const windows = () => [...CORE,

@@ -1,0 +1,19 @@
+{
+  "language": "Español",
+  "refresh": "R actualizar",
+  "error": "Error de lectura",
+  "repair": "Vuelve a convertir el vídeo a .svi",
+  "nocard": "Sin tarjeta",
+  "insert": "Inserta una microSD",
+  "empty": "Aún no hay vídeos",
+  "put": "Copia archivos .svi en la carpeta video",
+  "more": "Primeros 32",
+  "title": "Vídeo",
+  "paused": "En pausa",
+  "mute": "Sin sonido",
+  "hint": "Espacio ver    ← → 5 s    M sonido",
+  "reading": "Leyendo la tarjeta",
+  "bench": "B prueba",
+  "stats": "F FPS   S subtítulos",
+  "return": "Enter   Volver"
+}
