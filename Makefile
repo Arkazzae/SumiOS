@@ -1616,6 +1616,15 @@ $(BUILD)/launcher_icons.inc: tests/launcher_icons.py tools/apps/build.py tools/i
 $(BUILD)/test_launcher: tests/test_launcher.c $(OBJECTS) $(HEADERS) $(BUILD)/launcher_icons.inc
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $< $(OBJECTS) $(LDLIBS)
 
+# What Sushi does with data, against what Python, zlib and OpenSSL make of the same inputs.
+SUSHI_OPS := $(addprefix apps/sushi/,ops.c guess.c hash.c inflate.c make.c)
+$(BUILD)/sushi.vectors: tests/sushi_vectors.py apps/sushi/ops.h
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< $@.tmp && mv $@.tmp $@
+$(BUILD)/test_sushi_ops: tests/test_sushi_ops.c $(SUSHI_OPS) apps/sushi/ops.h apps/sushi/parts.h tests/test.h \
+                         $(BUILD)/sushi.vectors
+	$(CC) $(CFLAGS) $(SAN) -DSUSHI_VECTORS='"$(BUILD)/sushi.vectors"' -o $@ $(filter %.c,$^) $(LDLIBS)
+
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
