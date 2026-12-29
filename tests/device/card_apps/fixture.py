@@ -15,7 +15,7 @@ in <folder>:
   card model (card.c), which reads the rest of the card as zeros;
 - apps.bin, an apps partition filled up to six free pages by packages that
   are nowhere else;
-- fixture.h with the sizes the test checks.
+- fixture.h with the sizes and the SHA-256 of foreign that the test checks.
 
 Nothing here is committed or used for a release.
 """
@@ -167,7 +167,8 @@ def main():
         "/* Made by tests/device/card_apps/fixture.py. */\n"
         f"enum {{ WIDE_SIZE = {len(wide)}, NARROW_SIZE = {len(narrow)}, FILLERS = {len(fillers)},"
         f" FREE_PAGES = {FREE}, CARD_PAGES = {-(-len(image) // PAGE)},"
-        f" CARD_SECTORS = {len(image) // 512} }};\n")
+        f" CARD_SECTORS = {len(image) // 512} }};\n"
+        f"#define FOREIGN_SHA {{{','.join(map(str, hashlib.sha256(foreign).digest()))}}}\n")
 
 
 if __name__ == "__main__":

@@ -112,9 +112,11 @@ model, the gate and opening, eviction, installs from memory and a restart
 without the card. It cuts the power at every change of flash while the
 Portal's calls remove, add or update an app.
 [The QEMU test](../../../tests/device/card_apps/native.c) does the same on
-an emulated FAT16 card and checks that only the apps partition and the
-official list change in flash. It also opens an app that imports the VPN
-calls and the album picture.
+an emulated FAT16 card and checks that only the apps partition, the
+official list and the settings change in flash. It also opens an app that
+imports the VPN calls and the album picture. At the end it allows an app
+from outside and starts again without the card: the app opens from flash,
+is refused while the switch is off, and asks again once it is off the list.
 
 ## Apps from outside SumiOS
 
