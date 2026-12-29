@@ -3,6 +3,7 @@
   "title": "Dictaphone",
   "recording": "Enregistrement",
   "start": "Nouvel enregistrement",
+  "ready": "Vérification de la carte",
   "pause": "En pause",
   "playing": "Lecture",
   "empty": "Enter pour enregistrer",
