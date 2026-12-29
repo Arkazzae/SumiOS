@@ -122,6 +122,12 @@ static bool directed(const ip_link_t *l, uint32_t address)
     return !l->tunnel && l->address && l->mask != IP_BROADCAST && address == (l->address | ~l->mask);
 }
 
+bool ip_near(const ip_link_t *link, uint32_t address)
+{
+    return address != link->address && (address & ~link->mask) && on_link(link, address) &&
+           !directed(link, address);
+}
+
 static unsigned mtu(const ip_link_t *l)
 {
     return l->mtu ? l->mtu : IP_MTU;

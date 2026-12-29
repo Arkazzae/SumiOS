@@ -130,6 +130,9 @@ bool ip_neighbour(ip_stack_t *s, const ip_link_t *link, uint32_t address, uint8_
 /* The link that a packet to this address leaves by when its socket is
  * bound to none, or NULL. */
 ip_link_t *ip_way(ip_stack_t *s, uint32_t address);
+/* A host in the link's own subnet: not the link itself, nor the subnet's
+ * first or last address. */
+bool ip_near(const ip_link_t *link, uint32_t address);
 /* Bytes from a generator keyed by the seed. Never fails. */
 void ip_random(ip_stack_t *s, void *out, size_t size);
 
@@ -239,6 +242,9 @@ struct ip_listen {
     ip_tcp_t *const *pool; /* FREE connections take incoming SYNs. */
     unsigned count;
     uint16_t port;
+    /* Set after ip_tcp_listen: hear only hosts of the link's own subnet
+     * (ip_near). Others get no answer at all, not even a refusal. */
+    bool near;
 };
 
 void ip_tcp_init(ip_tcp_t *c, void *rx, size_t rx_size, void *tx, size_t tx_size);
