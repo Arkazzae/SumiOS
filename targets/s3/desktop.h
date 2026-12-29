@@ -53,6 +53,8 @@ typedef struct {
     int64_t layout_until; /* It shows over the picture until then, 0 for not at all. */
     char stopped_app[16]; /* Its id, empty for the system. */
     s3_banner_t banner;
+    char shortcuts[4]; /* Letters whose press with Fn was the system's, until they are up. */
+    bool shoot; /* Fn and P: a picture of the screen is wanted. */
 #endif
     int battery; /* -1 until the first calibrated sample. */
 #ifdef S3_CARD
