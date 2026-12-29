@@ -845,7 +845,43 @@ static void test_polish(void)
     stage_language("en");
 }
 
-/* Every text that has a place of its own fits it, in both languages. */
+#define RUSSIAN_NET "name\tДом\nrssi\t-44" NET WAY
+
+/* A few screens in Russian: the list, the monitor, and a typed name resolved. */
+static void test_russian(void)
+{
+    stage_forget();
+    stage_language("ru");
+    begin();
+    reply(RUSSIAN_NET);
+    CHECK(look("ru-drawer"));
+    to(WIFI);
+    expected = asked_count - 1;
+    ASKED("scan", "");
+    reply(AROUND);
+    CHECK(look("ru-networks"));
+    expected = asked_count;
+    stage_press(OS_KEY_TAB, 0);
+    ASKED("signal", "");
+    reply("-44");
+    for (int i = 0; i < 6; i++) {
+        until_asked(1200);
+        ASKED("signal", "");
+        char dbm[8];
+        snprintf(dbm, sizeof dbm, "%d", (int[]){-48, -52, -47, -58, -55, -61}[i]);
+        reply(dbm);
+    }
+    CHECK(look("ru-monitor"));
+    press(OS_KEY_ESC, 2); /* Monitor to the list to the drawer. */
+    to(PING);
+    SILENT();
+    stage_type("example.org");
+    CHECK(look("ru-address"));
+    stage_close();
+    stage_language("en");
+}
+
+/* Every text that has a place of its own fits it, in every language. */
 static void test_widths(void)
 {
     static const struct {
@@ -868,9 +904,9 @@ static void test_widths(void)
         {TEXT_NO_SUCH_NAME, SmallB, 216},
         {TEXT_WATCHING, Medium, 140},  {TEXT_RESET, Caption, 112},    {TEXT_WATCH_HINT, Caption, 150},
     };
-    for (int l = 0; l < 2; l++)
+    for (int l = 0; l < TEXT_LANGUAGES; l++)
         for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
-            const char *t = text_in(l ? "pl" : "en", (text_t)places[i].text);
+            const char *t = text_in(text_codes[l], (text_t)places[i].text);
             int w = width(t, places[i].font);
             if (w > places[i].room)
                 printf("\"%s\" is %d wide, there is room for %d\n", t, w, places[i].room);
@@ -1988,6 +2024,7 @@ int main(void)
     test_best();
     test_pictures();
     test_polish();
+    test_russian();
     test_ping();
     test_refused();
     test_forget();
