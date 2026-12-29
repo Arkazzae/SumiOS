@@ -1262,12 +1262,30 @@ resume:
             if (at > from)
                 goto next;
         }
-        around:
+        /* A jump backwards. A loop that comes here twice with the same registers has waited:
+         * nothing it can read changes before `left` is used up, as every write, every read with a
+         * consequence and everything in attend() clears `loop`. So leave out all but its last
+         * round. Rare flags are compared as they are held, which at worst finds the loop later. */
+        around: {
             if (at < c->start) {
                 left -= time;
                 goto leave;
             }
+            unsigned regs = a | x << 8 | y << 16 | s << 24;
+            if (at == c->loop && regs == c->loop_regs) {
+                unsigned state = nz | p->io << 16 | p->status << 24, more = carry | flags << 8 | over << 16;
+                int round = c->loop_left - left, rest = left - time - 1;
+                if (state == c->loop_flags && more == c->loop_rest && rest >= round)
+                    left -= rest / round * round;
+                c->loop_flags = state;
+                c->loop_rest = more;
+            } else
+                c->loop_flags = ~0u;
+            c->loop = at;
+            c->loop_regs = regs;
+            c->loop_left = left;
             goto next;
+        }
 
         default:
             goto other;
