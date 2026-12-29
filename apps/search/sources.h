@@ -132,6 +132,24 @@ static bool headless(const hit_t *h)
 
 /* ---- Mwmbl: a list of results, whose texts come in parts of ordinary and bold letters ---- */
 
+/* Mwmbl also keeps what a site shows to a program that it does not let in. Only the whole title
+ * counts, so an article about such an error stays. */
+static bool turned_away(const char *title)
+{
+    static const char *const titles[] = {
+        "attention required! | cloudflare", "just a moment...", "just a moment\u2026", "access denied",
+        "access to this page has been denied", "403 forbidden",
+    };
+    for (size_t i = 0; i < sizeof titles / sizeof *titles; i++) {
+        size_t n = 0;
+        while (title[n] && lower((unsigned char)title[n]) == (unsigned char)titles[i][n])
+            n++;
+        if (!titles[i][n] && (!title[n] || !strcmp(title + n, ".")))
+            return true;
+    }
+    return false;
+}
+
 static bool mwmbl_url(char *out, size_t room, const char *question)
 {
     snprintf(out, room, "https://api.mwmbl.org/api/v1/search/?s=");
@@ -152,7 +170,8 @@ static void mwmbl_event(void *context, const json_t *j, moment_t what, uint32_t 
         *h = (hit_t){0};
     else if (depth == 2 && what == CLOSES) {
         char domain[TITLE_SIZE];
-        if (!json_list(j) && !headless(h) && domain_of(domain, sizeof domain, h->url))
+        if (!json_list(j) && !headless(h) && !turned_away(h->title) &&
+            domain_of(domain, sizeof domain, h->url))
             a->count++;
     } else if (depth == 2 && part == URL) {
         char bytes[5] = "";

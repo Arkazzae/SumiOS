@@ -18,7 +18,7 @@ The device does not open web pages. A result has its title, its site, a descript
 
 ## Where the results come from
 
-The list has up to ten results of [Mwmbl](https://mwmbl.org), an open search engine. It finds names and topics better than whole sentences. A result is left out when the app cannot show exactly which site its code opens. Of a long site name you see the end.
+The list has up to ten results of [Mwmbl](https://mwmbl.org), an open search engine. It finds names and topics better than whole sentences. A result is left out when the app cannot show exactly which site its code opens. Of a long site name you see the end. Pages that only say the site did not let Mwmbl in, such as "Access denied", are left out too.
 
 Above it is the beginning of the Wikipedia article with the question as its title, when there is one. It is in Polish or Russian when the device is, and in English otherwise. The text is by the authors of Wikipedia under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
