@@ -29,7 +29,7 @@ An operation that does not fit is pale. Take it anyway and Sushi shows the chara
 ## Where it goes
 
 - **A QR code**, for up to about 270 bytes of text. Enter saves it as a PNG.
-- **Another computer**, typed by Sushi as a Bluetooth or USB keyboard. Nothing is typed before you press Enter on the screen that shows the computer, and Esc stops at once. The computer needs a US layout, or the Polish one for Polish letters. A character that has no key there is named first, and nothing is typed.
+- **Another computer**, typed by Sushi as a Bluetooth or USB keyboard. Nothing is typed before you press Enter on the screen that shows the computer, and Esc stops it. If the connection goes or the device locks, Sushi says how far it got and never goes on by itself. The computer needs a US layout, or the Polish one for Polish letters. A character that has no key there is named first, and nothing is typed.
 - **The card**, as `/sushi/result-20261217-140500.txt`, or `.bin` when it is no text. A file that is there is never replaced.
 - **My recipes**, which keeps the steps without the data. The next time, choose the recipe first and the data second.
 

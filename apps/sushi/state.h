@@ -91,6 +91,9 @@ typedef struct {
     uint8_t row[OPS + 1], order[OPS + 1], state[OPS + 1];
     char preview[OPS + 1][PEEK];
     uint8_t rows, ordered;
+    bool coming; /* The belt comes in, and its order is being found. */
+    uint8_t tried, batch;
+    int64_t coming_from, last_picture, frame;
     int pick;
     double belt; /* Where it is, in rows. */
     char filter[24];
@@ -104,6 +107,7 @@ typedef struct {
     bill_t bill[VISIBLE];
     bool wiping, only_last;
     bool examples, unread;
+    uint32_t half; /* A session that was being written when the power went, or 0. */
 
     /* Files. */
     char path[OS_PATH_MAX + 1], back_to[NAME_MAX_];
@@ -119,14 +123,14 @@ typedef struct {
 
     /* Serving. */
     int says[4]; /* A text instead of the usual one at the right of a row, 0 for none. */
-    char wrote[NAME_MAX_];
+    char wrote[2][NAME_MAX_]; /* The picture of the code, and the file. */
     char field[NAME_MAX_];
 
     /* Typing into a computer. */
-    uint8_t way, typing;
-    bool allowed, open, down;
+    uint8_t way, typing, tries;
+    bool allowed, open, down, leaving;
     int sent, signs, all, unknown;
-    int64_t drawn, moving;
+    int64_t drawn, moving, ask;
 } app_t;
 
 _Static_assert(sizeof(app_t) <= 44 * 1024, "the app has at most 44 KB");

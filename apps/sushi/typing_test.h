@@ -1,5 +1,4 @@
-/* The tests that need the system's side of Sushi: a stage that reads and refuses the reports of the
- * keyboard and gives this app random numbers. */
+/* The tests of the keyboard and of the random numbers. */
 
 /* --- The computer --- */
 
@@ -59,9 +58,11 @@ static void quiet(got_t *g)
 /* --- To the screen --- */
 
 /* A file with `text` is on the plate, and the screen for typing it is open. */
-static void to_typing(const char *language, const char *text)
+static void to_typing_in(const os_app_t *app, const char *language, const char *text)
 {
     begin(language);
+    stage_close();
+    stage_open(app);
     stage_sushi(true);
     stage_hid_ways(true, true);
     stage_hid_refuse(0);
@@ -75,6 +76,11 @@ static void to_typing(const char *language, const char *text)
     enter();
     down(1);
     press(OS_KEY_ENTER);
+}
+
+static void to_typing(const char *language, const char *text)
+{
+    to_typing_in(&device, language, text);
 }
 
 static const char *all_signs(void)
@@ -104,34 +110,14 @@ static bool got_all(const got_t *g)
 
 static got_t got;
 
-/* Room in the queue of the second app. */
-static int room_left;
-
-static bool slow_send(unsigned id, const uint8_t *bytes, size_t size)
-{
-    if (!room_left)
-        return false;
-    room_left--;
-    return os_hid_send(id, bytes, size);
-}
-
 /* The queue has room for any number of reports in each picture, so that a key is often still down
  * when the next one is refused, or when Esc comes. */
 static void test_slow_queue(void)
 {
     uint32_t r = 3;
     for (int turn = 0; turn < 60; turn++) {
+        room_left = 1000000;
         to_typing("en", all_signs());
-        stage_close();
-        stage_open(&app_slow);
-        down(3);
-        enter();
-        enter();
-        for (int i = 0; i < 3; i++)
-            press(OS_KEY_RIGHT);
-        enter();
-        down(1);
-        press(OS_KEY_ENTER);
         stage_peer("Laptop");
         stage_wait(100);
         quiet(&got);
@@ -158,6 +144,7 @@ static void test_slow_queue(void)
             CHECK(got.n < 100 && !memcmp(got.text, all_signs(), got.n));
         stage_close();
     }
+    room_left = 1000000;
 }
 
 /* Every character arrives once and in order, and every key comes up, also while the queue refuses
@@ -243,6 +230,13 @@ static void in_the_middle(const char *language)
     quiet(&got);
     press(OS_KEY_ENTER);
     stage_wait(1000);
+}
+
+static bool let_go_of(void)
+{
+    os_hid_t state;
+    os_hid_state(&state);
+    return state.failed;
 }
 
 /* What was typed is the beginning, and no key is down. */
@@ -363,6 +357,111 @@ static void test_stops(void)
     text_typed_of("en", says, sizeof says, (int)got.n, (int)sizeof long_text - 1);
     CHECK(strstr(says, " of 2999"));
     CHECK(stage_picture("typing-covered"));
+
+    /* The lock closes the connection too, also with a key held down. The text is still there, and
+     * Enter opens the connection again. */
+    press(OS_KEY_ENTER);
+    stage_wait(200);
+    for (int turn = 0; turn < 4; turn++) {
+        quiet(&got);
+        press(OS_KEY_ENTER);
+        stage_wait(1000);
+        listen(&got);
+        if (turn > 1) { /* The next letter goes down, and stays. */
+            const uint8_t held[8] = {0, 0, (uint8_t)(4 + got.n % 26)};
+            CHECK(!got.down && os_hid_send(1, held, 8));
+        }
+        covered = true;
+        os_hid(OS_HID_OFF);
+        stage_wait(turn % 2 ? 1500 : 300);
+        covered = false;
+        stage_wait(300);
+        check_stopped();
+        CHECK(let_go_of());
+        press(OS_KEY_ENTER);
+        stage_wait(400);
+        CHECK(!let_go_of());
+        listen(&got);
+        CHECK(got.n < 1000);
+    }
+    covered = true; /* Before anything is typed: open again without a key. */
+    os_hid(OS_HID_OFF);
+    stage_wait(1500);
+    covered = false;
+    stage_wait(400);
+    CHECK(!let_go_of());
+    stage_close();
+}
+
+/* The computer needs a moment for the last report, so the app does not let it go before. */
+static void test_last_report(void)
+{
+    for (int way = 0; way < 4; way++) {
+        to_typing("en", "abc");
+        if (way & 1)
+            press(OS_KEY_RIGHT);
+        stage_peer("Laptop");
+        stage_wait(300);
+        quiet(&got);
+        press(OS_KEY_ENTER);
+        for (int i = 0; i < 100 && got.releases < 3; i++) {
+            stage_wait(10);
+            listen(&got);
+        }
+        CHECK(!strcmp(got.text, "abc") && !got.down);
+        press(OS_KEY_ESC);
+        press(way & 2 ? (way & 1 ? OS_KEY_LEFT : OS_KEY_RIGHT) : OS_KEY_ESC); /* The other way, or leaves. */
+        CHECK(!let_go_of());
+        int looks = 0;
+        for (; inside->now - inside->moving < 80000; looks++) {
+            CHECK(!let_go_of());
+            stage_wait(5);
+        }
+        CHECK(looks > 2);
+        stage_wait(300);
+        CHECK_EQ(let_go_of(), !(way & 2));
+        listen(&got);
+        CHECK(!strcmp(got.text, "abc") && !got.down);
+        stage_close();
+    }
+}
+
+/* USB is still closing after the last time: another try, and no words about it. */
+static void test_usb_again(void)
+{
+    to_typing("en", "abc");
+    stage_wait(300);
+    stage_peer("Laptop");
+    stage_hid_ways(true, false);
+    press(OS_KEY_RIGHT);
+    for (int i = 0; i < 200 && !let_go_of(); i++)
+        stage_wait(5);
+    CHECK(let_go_of());
+    stage_hid_ways(true, true);
+    stage_wait(200);
+    CHECK(!let_go_of());
+    quiet(&got);
+    press(OS_KEY_ENTER);
+    stage_wait(500);
+    listen(&got);
+    CHECK(!strcmp(got.text, "abc"));
+    stage_close();
+    /* The Portal has the port, and lets it go later. Enter tries again and types nothing. */
+    to_typing("en", "abc");
+    stage_peer("Laptop");
+    stage_hid_ways(true, false);
+    press(OS_KEY_RIGHT);
+    stage_wait(1000);
+    CHECK(let_go_of());
+    stage_hid_ways(true, true);
+    stage_wait(1000);
+    CHECK(let_go_of()); /* It does not ask all the time. */
+    quiet(&got);
+    press(OS_KEY_ENTER);
+    stage_wait(500);
+    CHECK(!let_go_of());
+    listen(&got);
+    CHECK_EQ(got.presses, 0);
     stage_close();
 }
 
@@ -428,12 +527,15 @@ static void test_typing_screens(const char *language, int which)
     esc();
     stage_hid_ways(false, false);
     press(OS_KEY_ENTER);
+    stage_wait(400);
     shot("typing-no-bluetooth", EN | PL | RU);
     press(OS_KEY_RIGHT);
+    stage_wait(400);
     shot("typing-no-usb", EN | PL | RU);
     esc();
     stage_sushi(false); /* The system from before. */
     press(OS_KEY_ENTER);
+    stage_wait(400);
     shot("typing-newer", EN | PL | RU);
     esc();
     stage_sushi(true);
@@ -447,6 +549,17 @@ static void test_typing_screens(const char *language, int which)
     down(3);
     stage_wait(300);
     shot("makes-more", EN | PL | RU);
+    stage_close();
+}
+
+/* A computer that has a name. */
+static void test_name(void)
+{
+    tongue = PL;
+    to_typing_in(&app_sushi, "pl", "stolik 7 przy oknie");
+    stage_peer("Laptop");
+    stage_wait(400);
+    shot("typing-ready-name", PL);
     stage_close();
 }
 
@@ -533,10 +646,13 @@ static void test_system(void)
     test_typing_screens("en", EN);
     test_typing_screens("ru", RU);
     test_way();
+    test_name();
     test_every_sign();
     test_slow_queue();
     test_only_enter();
     test_stops();
+    test_last_report();
+    test_usb_again();
     test_cannot();
     test_random();
 }

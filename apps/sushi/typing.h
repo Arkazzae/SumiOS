@@ -8,7 +8,8 @@ enum {
     COMES_BACK = 1200000, /* A paired computer is back in a third of this. Nothing is said before. */
     GAP = 1000000,        /* No picture for longer: something came in front, such as the lock. */
     NO_ANSWER = 3000000,  /* The queue takes nothing for this long. */
-    REPORTS = 4,          /* For each picture, so that Esc stops at once. */
+    COLLECTED = 100000,   /* Until the computer has the last report. Before it, nothing is let go or done. */
+    TRIES = 2,            /* USB may still be closing after the last time, for less than COLLECTED. */
 };
 
 /* The next character from byte `at`. A line end is Enter, however it is written. */
@@ -39,19 +40,39 @@ static bool press_of(uint32_t c, uint8_t out[8])
 static void let_go(app_t *a)
 {
     static const uint8_t none[8];
-    if (a->down && os_hid_send(1, none, 8))
+    if (a->down && os_hid_send(1, none, 8)) {
         a->down = false;
+        a->moving = a->now;
+    }
 }
 
+/* The next pictures open this way, once the computer has all that was sent the other way. */
 static void choose_way(app_t *a, int way)
 {
-    uint8_t one;
     a->way = (uint8_t)way;
     a->typing = READY;
+    a->open = a->leaving = false;
+    a->allowed = true;
+    a->tries = 0;
+    a->ask = a->moving + COLLECTED;
+}
+
+static bool seeking(const app_t *a)
+{
+    return !a->open && a->tries < TRIES;
+}
+
+static void seek(app_t *a)
+{
+    uint8_t one;
+    if (!seeking(a) || a->now < a->ask)
+        return;
     a->since = a->now;
-    a->open = os_hid(way);
+    a->ask = a->now + COLLECTED;
+    a->open = os_hid(a->way);
     /* A system from before Sushi gives it neither a keyboard nor random numbers. */
-    a->allowed = a->open || os_entropy(&one, 1);
+    if (!a->open && ++a->tries == TRIES)
+        a->allowed = os_entropy(&one, 1);
 }
 
 static void open_typing(app_t *a)
@@ -60,7 +81,6 @@ static void open_typing(app_t *a)
     os_load("way", &way, 1);
     a->all = 0;
     a->unknown = -1;
-    a->down = false;
     for (int at = 0; at < a->out; a->all++) {
         uint8_t report[8];
         int next;
@@ -77,9 +97,22 @@ static void open_typing(app_t *a)
 static void leave_typing(app_t *a)
 {
     let_go(a);
-    a->down = false;
-    os_hid(OS_HID_OFF); /* The system sends the releases that are still missing. */
+    a->leaving = true;
     go(a, AT_SERVE);
+}
+
+/* After the screen for typing: lets the computer go when it has the last report. */
+static int64_t finish_leaving(app_t *a, int64_t next)
+{
+    if (!a->leaving)
+        return next;
+    let_go(a);
+    int64_t end = a->moving + COLLECTED;
+    if (a->now < end)
+        return next < end ? next : end;
+    os_hid(OS_HID_OFF); /* The system sends a release that is still missing. */
+    a->leaving = a->down = false;
+    return next;
 }
 
 static void stop_typing(app_t *a, int why)
@@ -91,7 +124,15 @@ static void stop_typing(app_t *a, int why)
 static void send_more(app_t *a)
 {
     static const uint8_t none[8];
-    for (int i = 0; i < REPORTS; i++) {
+    if (a->sent == a->out) {
+        if (a->now - a->moving >= COLLECTED) {
+            a->typing = DONE;
+            a->says[BY_COMPUTER] = TEXT_TYPED;
+        }
+        return;
+    }
+    /* One character for each picture, over USB two: what waits is still typed after Esc. */
+    for (int i = a->way == OS_HID_USB ? 4 : 2; i; i--) {
         uint8_t report[8];
         int next;
         uint32_t c = next_sign(a, a->sent, &next);
@@ -107,11 +148,8 @@ static void send_more(app_t *a)
             continue;
         a->sent = next;
         a->signs++;
-        if (a->sent == a->out) {
-            a->typing = DONE;
-            a->says[BY_COMPUTER] = TEXT_TYPED;
+        if (a->sent == a->out)
             return;
-        }
     }
 }
 
@@ -131,12 +169,13 @@ static void typing_key(app_t *a, unsigned c)
         if (way == a->way)
             return;
         let_go(a);
-        a->down = false;
         uint8_t kept = (uint8_t)way;
         os_save("way", &kept, 1);
         choose_way(a, way);
-    } else if (c == OS_KEY_ENTER && a->typing != READY) {
+    } else if (c == OS_KEY_ENTER && (a->typing != READY || !a->open)) {
         a->typing = READY; /* From the beginning, with another Enter. */
+        if (!seeking(a) && (!a->open || state.failed))
+            choose_way(a, a->way);
     } else if (c == OS_KEY_ENTER && a->open && state.online && a->unknown < 0 && !a->down) {
         a->typing = SENDING;
         a->sent = a->signs = 0;
@@ -183,16 +222,23 @@ static void way_pill(gfx_surface_t *s, int x, int w, const char *t, bool on)
 static int64_t draw_typing(app_t *a, gfx_surface_t *s)
 {
     os_hid_t state;
-    if (a->typing == SENDING && a->now - a->drawn > GAP)
-        stop_typing(a, STOPPED);
+    bool gap = a->now - a->drawn > GAP;
     a->drawn = a->now;
     os_hid_state(&state);
+    if (a->typing == SENDING && gap)
+        stop_typing(a, STOPPED);
+    if (a->typing == READY && gap && a->open && state.failed)
+        choose_way(a, a->way); /* The lock was in front and closed the connection. */
+    if (seeking(a)) {
+        seek(a);
+        os_hid_state(&state);
+    }
     bool online = a->open && state.online;
     if (a->typing == SENDING && !online)
         stop_typing(a, LOST);
     if (a->typing == SENDING)
         send_more(a);
-    else if (a->down && online)
+    else if (state.online)
         let_go(a);
 
     char title[64] = "", hint[80] = "";
@@ -210,6 +256,8 @@ static int64_t draw_typing(app_t *a, gfx_surface_t *s)
     } else if (a->typing != READY) {
         copy_text(title, sizeof title, a->typing == LOST ? T(CONNECTION_LOST) : T(TYPING_STOPPED));
         text_typed_of(l, hint, sizeof hint, a->signs, a->all);
+    } else if (seeking(a)) {
+        quiet = true;
     } else if (!a->allowed) {
         copy_text(title, sizeof title, T(NEWER_SYSTEM));
         copy_text(hint, sizeof hint, T(NEWER_HINT));
@@ -265,7 +313,7 @@ static int64_t draw_typing(app_t *a, gfx_surface_t *s)
         fit(62, 107, title, width(title, SmallB) > 168 ? CaptionB : SmallB, WHITE, 168);
         fit(62, 125, hint, Caption, STICK, 168);
     }
-    if (a->typing == SENDING || (a->down && online))
+    if (a->typing == SENDING || (a->down && state.online))
         return a->now;
-    return a->now + 200000;
+    return seeking(a) ? a->ask : a->now + 200000;
 }

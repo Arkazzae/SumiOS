@@ -4,7 +4,8 @@
 
 enum { BY_CODE, BY_COMPUTER, BY_CARD, BY_RECIPE, WAYS };
 enum {
-    QUIET_ZONE = 4, /* Modules around the code. */
+    QUIET_ZONE = 4, /* Modules around the code in the saved picture, */
+    SCREEN_ZONE = 2, /* and on the screen, where larger modules help a phone more. */
     CODE_PIXELS = 8, /* Of a module in the saved picture. */
     /* The largest whose modules are two pixels wide with the quiet zone. A phone does not read
      * smaller ones. */
@@ -23,7 +24,7 @@ static int code_version(const uint8_t *p, int n, int *level)
         for (int v = 1; v <= VERSION_MAX && !found[l]; v++)
             if (qr_bits((const char *)p, (size_t)n, v) <= qr_room(v, l))
                 found[l] = v;
-#define ZOOM(v) (135 / (17 + 4 * (v) + 2 * QUIET_ZONE))
+#define ZOOM(v) (135 / (17 + 4 * (v) + 2 * SCREEN_ZONE))
     bool low = !found[QR_M] || ZOOM(found[QR_L]) > ZOOM(found[QR_M]);
 #undef ZOOM
     *level = low ? QR_L : QR_M;
@@ -166,9 +167,8 @@ static bool free_path(char out[64], const char *ending)
     return false;
 }
 
-static int says_why(void)
+static int says_why(os_error_t why)
 {
-    os_error_t why = os_error();
     return why == OS_NO_CARD ? TEXT_SAYS_NO_CARD : why == OS_FULL ? TEXT_SAYS_FULL : TEXT_SAYS_NOT_SAVED;
 }
 
@@ -181,16 +181,16 @@ static void save_file(app_t *a, bool picture)
     bool ok = make_folder("/sushi") && free_path(path, ending);
     if (ok && !(picture ? write_png(code_of(a), path)
                         : write_whole(path, NULL, 0, a->result, (size_t)a->out))) {
-        a->says[row] = says_why();
+        a->says[row] = says_why(os_error());
         os_remove(path); /* What is left is an empty file. */
         return;
     }
     if (!ok) {
-        a->says[row] = says_why();
+        a->says[row] = says_why(os_error());
         return;
     }
     a->says[row] = TEXT_SAVED;
-    copy_text(a->wrote, sizeof a->wrote, last_part(path));
+    copy_text(a->wrote[!picture], sizeof a->wrote[0], last_part(path));
 }
 
 /* --- The menu --- */
@@ -217,20 +217,23 @@ static void open_serve(app_t *a)
     go(a, AT_SERVE);
 }
 
-/* A name that is too wide keeps its last part: "…-140508.txt". */
+/* A name that is too wide keeps its last part: "…-140508.txt", or "140508.txt" alone. */
 static const char *tail_of(char *t, size_t cap, const char *name, int room)
 {
     const char *dash = strrchr(name, '-');
     if (width(name, Caption) <= room || !dash)
         return name;
     snprintf(t, cap, "…%s", dash);
-    return t;
+    return width(t, Caption) <= room ? t : dash + 1;
 }
 
 static int64_t draw_serve(app_t *a, gfx_surface_t *s)
 {
     static const uint16_t names[WAYS] = {TEXT_BY_CODE, TEXT_BY_COMPUTER, TEXT_BY_CARD,
                                          TEXT_BY_RECIPE};
+    /* Afterwards each row still says what it is. */
+    static const uint16_t done[WAYS] = {TEXT_BY_CODE, TEXT_TYPED_THERE, TEXT_SAVED_THERE,
+                                        TEXT_RECIPE_KEPT};
     static const uint16_t subs[WAYS] = {TEXT_BY_CODE_SUB, TEXT_BY_COMPUTER_SUB, 0, 0};
     clear(s, SALMON);
     if (pieces(a))
@@ -246,10 +249,10 @@ static int64_t draw_serve(app_t *a, gfx_surface_t *s)
         if (why)
             right = T0(why);
         else if (a->says[i] == TEXT_SAVED) {
-            name = T(SAVED);
-            right = i == BY_RECIPE ? a->field : a->wrote;
+            name = T0(done[i]);
+            right = i == BY_RECIPE ? a->field : a->wrote[i == BY_CARD];
         } else if (a->says[i] == TEXT_TYPED) {
-            name = T(TYPED);
+            name = T0(done[i]);
             right = "";
         } else if (a->says[i])
             right = T0(a->says[i]);
@@ -259,7 +262,7 @@ static int64_t draw_serve(app_t *a, gfx_surface_t *s)
         int w = fit(16, y + 16, name, on ? RowB : Row, c, 208);
         char tail[NAME_MAX_ + 4];
         if (a->says[i] == TEXT_SAVED && i != BY_RECIPE) /* The end tells one file from another. */
-            right = tail_of(tail, sizeof tail, right, 200 - w);
+            right = tail_of(tail, sizeof tail, right, 203 - w);
         label(s, 224, y + 16, right, Caption, on ? STICK : why ? FADED : BROWN, GFX_RIGHT,
               203 - w);
     }
@@ -270,8 +273,8 @@ static int64_t draw_serve(app_t *a, gfx_surface_t *s)
 static int64_t draw_code(app_t *a, gfx_surface_t *s)
 {
     const qr_t *q = code_of(a);
-    int m = q->size, z = 135 / (m + 2 * QUIET_ZONE), side = z * m;
-    int x = 240 - QUIET_ZONE * z - side, y = (135 - side) / 2, edge = x - QUIET_ZONE * z;
+    int m = q->size, z = 135 / (m + 2 * SCREEN_ZONE), side = z * m;
+    int x = 240 - SCREEN_ZONE * z - side, y = (135 - side) / 2, edge = x - SCREEN_ZONE * z;
     clear(s, WHITE);
     for (int j = 0; j < m; j++)
         for (int i = 0; i < m;) {
@@ -351,7 +354,8 @@ static void save_recipe(app_t *a)
             a->work[a->used++] = '\n';
         memcpy(a->work + a->used, line, (size_t)n);
         a->used += n;
-        a->says[BY_RECIPE] = write_recipes(a) ? TEXT_SAVED : says_why();
+        os_error_t why = write_recipes(a);
+        a->says[BY_RECIPE] = why == OS_OK ? TEXT_SAVED : says_why(why);
     }
     go(a, AT_SERVE);
 }
