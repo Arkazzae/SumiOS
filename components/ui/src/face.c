@@ -19,7 +19,7 @@ static void status_notice(gfx_surface_t *s, const ui_home_t *home, const char *l
 {
     gfx_style_t notice = ui_style(UI_FONT_STATUS, UI_FOCUS, GFX_LEFT);
     status(s, home, home->notice ? NULL : left);
-    label(s, 12, 17, home->notice, 172, &notice);
+    label(s, 12, 17, home->notice, ui_status_room(&home->status), &notice);
 }
 
 void home_notice(gfx_surface_t *s, int x, int y, int width, const char *text, gfx_align_t align)
@@ -34,8 +34,13 @@ void home_notice(gfx_surface_t *s, int x, int y, int width, const char *text, gf
         gfx_text_ellipsis(s, x, y, text, n, width, &style);
         return;
     }
+    /* A last word too wide for a narrow column is smaller, when that saves it from being cut. */
+    const char *rest = text + cut + 1;
+    if (gfx_text_width(style.font, rest, n - cut - 1, 0) > width &&
+        gfx_text_width(UI_FONT_STATUS, rest, n - cut - 1, 0) <= width)
+        style.font = UI_FONT_STATUS;
     gfx_text(s, x, y - 18, text, cut, &style);
-    gfx_text_ellipsis(s, x, y, text + cut + 1, n - cut - 1, width, &style);
+    gfx_text_ellipsis(s, x, y, rest, n - cut - 1, width, &style);
 }
 
 static void classic(gfx_surface_t *s, const ui_home_t *home)

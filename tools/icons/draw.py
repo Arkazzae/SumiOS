@@ -373,13 +373,19 @@ def moon():
     return solid((_at(cx, cy, r, toward + half), outer + inner))
 
 
+def bell():
+    body = (4, 24), [(7.4, 20.8, 7.4, 14.6), (7.4, 4.4, 16, 4.4), (24.6, 4.4, 24.6, 14.6), (24.6, 20.8, 28, 24)]
+    clapper = (11.2, 24 + GAP), [(20.8, 24 + GAP), (20.2, 30.8, 16, 30.8), (11.8, 30.8, 11.2, 24 + GAP)]
+    return solid(body, clapper, box(16 - LINE / 2, 1.4, 16 + LINE / 2, 6))
+
+
 ICONS = {
     "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake, "games": games, "emulators": emulators,
     "calculator": calculator, "terminal": terminal, "recorder": recorder, "remote": remote, "store": store,
     "settings": settings, "radio": radio, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
     "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,
     "timer": timer, "play": play, "pause": pause, "next": following, "previous": previous, "file": file,
-    "text": text, "send": send, "done": done, "moon": moon, "card": card,
+    "text": text, "send": send, "done": done, "moon": moon, "card": card, "bell": bell,
 }
 
 

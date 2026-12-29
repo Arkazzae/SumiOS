@@ -30,7 +30,7 @@ static void app(int i, const char *language, shell_app_t *out)
 }
 
 static link_t link;
-static shell_config_t config = {app, 0, true, true, true, true, "0.1.0", &link, NULL, NULL, NULL, NULL};
+static shell_config_t config = {app, 0, true, true, true, true, "0.1.0", &link, NULL, NULL, NULL, NULL, NULL};
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 static uint32_t seed = 1;
 
@@ -736,7 +736,7 @@ static void random_steps(const char *language)
 static void styles(void)
 {
     ui_launcher_t row = {
-        .status = {"14:05", 3, 78},
+        .status = {"14:05", 3, 78, false},
         .tiles = {[1] = {"Clock", &gfx_icon_clock},
                   [2] = {"Files", &gfx_icon_files},
                   [3] = {"Games", &gfx_icon_games},

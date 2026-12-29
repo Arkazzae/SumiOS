@@ -28,6 +28,7 @@ extern const gfx_font_t gfx_font_mono_13;
 extern const gfx_font_t gfx_font_words_29;
 
 extern const gfx_icon_t gfx_icon_battery;
+extern const gfx_icon_t gfx_icon_bell;
 extern const gfx_icon_t gfx_icon_bluetooth;
 extern const gfx_icon_t gfx_icon_calculator;
 extern const gfx_icon_t gfx_icon_card;
