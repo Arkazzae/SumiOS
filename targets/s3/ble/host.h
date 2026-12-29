@@ -154,6 +154,8 @@ bool ble_forget(ble_host_t *host, unsigned index);
  * same bytes as USB. False when not online, not subscribed or busy. A
  * release (all zero) may use space kept back for it. */
 bool ble_send(ble_host_t *host, unsigned report, const uint8_t *bytes, size_t size);
+/* Takes back the reports that the controller does not have yet. */
+void ble_drop(ble_host_t *host);
 /* Battery level, 0 to 100, notified to a subscribed host on change. */
 void ble_battery(ble_host_t *host, unsigned percent);
 void ble_facts(const ble_host_t *host, ble_facts_t *out);

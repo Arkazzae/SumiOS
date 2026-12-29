@@ -541,6 +541,12 @@ bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size)
     return true;
 }
 
+void s3_ble_use_drop(void)
+{
+    if (s.used && s.phase == ON)
+        ble_drop(&lent->host);
+}
+
 bool s3_ble_line(char line[S3_BLE_LOG])
 {
 #if S3_VENDOR_BLE

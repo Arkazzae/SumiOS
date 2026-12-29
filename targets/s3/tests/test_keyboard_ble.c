@@ -24,6 +24,7 @@ static struct {
 
 bool s3_ble_use(bool on) { return ble.used = on && !ble.off; }
 void s3_ble_use_state(os_hid_t *out) { *out = (os_hid_t){.online = ble.used && ble.online, .code = -1}; }
+void s3_ble_use_drop(void) {}
 bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size)
 {
     if (!ble.used || !ble.online)

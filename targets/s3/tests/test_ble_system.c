@@ -160,6 +160,19 @@ const s3_ble_facts_t *s3_ble_radio_facts(void)
 /* Ends the event that is due. A central takes everything, and connects when
  * the test wants it to. */
 static bool connects;
+static struct {
+    unsigned reports, keys;  /* All of them, and those with a key down. */
+    uint8_t last[8];
+} computer;
+static void heard(const uint8_t *pdu)
+{
+    const uint8_t *att = pdu + 6; /* After the headers of the link layer and L2CAP. */
+    if (pdu[1] != 15 || att[0] != 0x1b)
+        return;
+    memcpy(computer.last, att + 3, 8);
+    ++computer.reports;
+    computer.keys += att[3 + 2] != 0;
+}
 static void play(void)
 {
     const ble_radio_event_t *e = air.event;
@@ -183,6 +196,8 @@ static void play(void)
         }
     } else {
         ++air.connected;
+        for (unsigned i = 0; !air.gone && i < e->tx_count; ++i)
+            heard(e->tx[i]);
         if (!air.gone)
             r = (ble_radio_result_t){.synced = true, .valid = true, .confirmed = true, .time = e->start + 20,
                                      .acked = e->tx_count};
@@ -416,6 +431,47 @@ static void test_keyboard(void)
     CHECK(state() && air.starts == 2);
 }
 
+/* The lock comes in the middle of a text: what waits is taken back, the key
+ * comes up, and nothing else in the queue is lost. usb/hid.c calls these four. */
+static void test_dropped(void)
+{
+    static const uint8_t a[8] = {0, 0, 4}, up[8];
+    bonds(1);
+    boot(true);
+    online();
+    turns(200);
+    memset(&computer, 0, sizeof computer);
+    unsigned sent = 0;
+    while (sent < 200 && s3_ble_use_send(1, a, 8))
+        ++sent;
+    CHECK(sent > 30 && sent < 200 && m.host.queued > 600);
+    s3_ble_battery(40);
+    s3_ble_use_drop();
+    CHECK_EQ(m.host.queued, 8); /* The battery's. */
+    CHECK(s3_ble_use_send(1, up, 8) && s3_ble_use_send(2, up, 4));
+    s3_ble_use(false);
+    for (int i = 0; i < 500; ++i) {
+        s3_ble_use_drop();
+        s3_ble_use(false);
+        turns(1);
+    }
+    CHECK(computer.keys <= BLE_LL_DATA && computer.reports == computer.keys + 1); /* The radio had those. */
+    CHECK(!computer.last[2] && !m.host.queued && air.on);
+
+    /* A report of which a part is out goes out whole. */
+    CHECK(s3_ble_use(true));
+    turns(5);
+    while (s3_ble_use_send(1, a, 8))
+        ;
+    m.host.sent = 5;
+    s3_ble_use_drop();
+    CHECK_EQ(m.host.queued, 15);
+    m.host.sent = 0;
+    s3_ble_use_drop();
+    CHECK_EQ(m.host.queued, 0);
+    s3_ble_use(false);
+}
+
 static void test_dark(void)
 {
     bonds(1);
@@ -610,6 +666,7 @@ int main(void)
     test_rows();
     test_pairing();
     test_keyboard();
+    test_dropped();
     test_dark();
     test_one_radio();
     test_broken();

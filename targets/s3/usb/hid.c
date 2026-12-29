@@ -275,7 +275,7 @@ static void stop(void)
     h.since = h.now;
 }
 
-void s3_hid_close(void)
+static void leave(void)
 {
     s3_turn_reset();
 #ifdef S3_BLE
@@ -291,12 +291,22 @@ void s3_hid_close(void)
     }
 }
 
+/* The system ends it, for the lock or with the app, so nothing that waits is
+ * typed any more. An app that ends it itself has its last reports sent. */
+void s3_hid_close(void)
+{
+#ifdef S3_BLE
+    s3_ble_use_drop();
+#endif
+    leave();
+}
+
 bool os_hid(int transport)
 {
     if (!caller())
         return false;
     if (transport != OS_HID_USB) {
-        s3_hid_close();
+        leave();
 #ifdef S3_BLE
         if (transport == OS_HID_BLE)
             return s3_ble_use(true);
