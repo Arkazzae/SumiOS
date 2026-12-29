@@ -415,8 +415,9 @@ def official(qemu, directory):
 
 def card_apps(qemu, directory):
     """Apps on the card: copied, refused, run, evicted and run again without
-    the card, one with services no other app imports. Only the apps
-    partition and the official list change."""
+    the card, one with services no other app imports. One from outside starts
+    when the owner allowed it, also at the next start, without the card. Only
+    the apps partition, the official list and the settings change."""
     with tempfile.TemporaryDirectory(prefix="sumi-flash-") as work:
         disk = Path(work) / "card-apps.raw"
         shutil.copyfile(directory / "card-apps.raw", disk)
@@ -424,16 +425,22 @@ def card_apps(qemu, directory):
         boot(qemu, disk.parent, disk.name, ["S3:primary", "@apps-start", "@apps-look",
                                             "@apps-foreign", "@apps-mismatch", "@apps-spare",
                                             "@apps-probe", "@apps-wide", "@apps-evict", "@apps-without-card",
-                                            "@apps-done"],
+                                            "@outside-asks", "@outside-allowed", "@apps-done"],
              persist=True)
         after = disk.read_bytes()
+        boot(qemu, disk.parent, disk.name, ["S3:primary", "@apps-start", "@outside-again", "@outside-off",
+                                            "@outside-dropped", "@apps-done"], persist=True)
+        again = disk.read_bytes()
     sys.path.insert(0, str(ROOT / "tools"))
     from flash_layout import partitions
-    apps = partitions()["apps"]
+    apps, settings = partitions()["apps"], partitions()["settings"]
+    if again[apps.offset:apps.offset + apps.size] != after[apps.offset:apps.offset + apps.size]:
+        raise RuntimeError("An app from outside wrote to the library at its second start")
     end = apps.offset + apps.size
     official = (0xb000, 0xf000)
     changed = [i for i in range(0, len(before), 4096) if before[i:i + 4096] != after[i:i + 4096]]
-    outside = [i for i in changed if not (apps.offset <= i < end or official[0] <= i < official[1])]
+    outside = [i for i in changed if not (apps.offset <= i < end or official[0] <= i < official[1] or
+                                          settings.offset <= i < settings.offset + settings.size)]
     if outside:
         raise RuntimeError(f"Card apps changed flash outside the library: {[hex(i) for i in outside]}")
     if not any(apps.offset <= i < end for i in changed):

@@ -167,9 +167,9 @@ if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/apps/build.py "$cards/probe" --out "$out/card_apps/apps"
     "$python" -B "$cards/fixture.py" "$out/multipage/apps" "$out/card_apps/apps" "$out/card_apps"
     program "$out/card_apps/primary" --cold -I"$out/card_apps" -I"$cards" -I../../tests/device/multipage \
-        -include "$out/card_apps/key.h" -DS3_BOOT_APPS -T boot/rom.ld -I../../sdk \
+        -include "$out/card_apps/key.h" -DS3_BOOT_APPS -DS3_FLASH_STORE -T boot/rom.ld -I../../sdk \
         -I../../components/system/src -I../../components/update/include $files \
-        "$cards/native.c" "$cards/card.c" tests/card_model.c card/apps.c boot/catalog/gate.c \
+        "$cards/native.c" "$cards/card.c" tests/card_model.c card/apps.c card/permit.c store.c boot/catalog/gate.c \
         ../../components/system/src/library.c ../../components/system/src/catalog.c boot/catalog/map.c \
         boot/loader/sha256.c boot/catalog/absent.c update/official.c update/verify.c update/auth.c \
         update/p256.c flash.c \
