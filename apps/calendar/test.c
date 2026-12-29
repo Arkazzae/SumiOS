@@ -2663,6 +2663,42 @@ static const char *const elsewhere[][2] = {
     {"10h basen", "2026-12-17 all | 10h basen"},
 };
 
+/* Polish and English lines on a device in French and in Spanish. A short word that is a day of the
+ * device's language is that day, and stays in the title everywhere else. */
+static const char *const foreign[][3] = {
+    {"basen a potem sauna 18:30", "2026-12-17 18:30 60 | Basen a potem sauna",
+     "2026-12-17 18:30 60 | Basen a potem sauna"},
+    {"book a table 7pm", "2026-12-17 19:00 60 | Book a table",
+     "2026-12-17 19:00 60 | Book a table"},
+    {"buy a gift 20 Dec", "2026-12-20 all | Buy a gift", "2026-12-20 all | Buy a gift"},
+    {"a 18:30 basen", "2026-12-17 18:30 60 | Basen", "2026-12-17 18:30 60 | Basen"},
+    {"5 mar dentysta", "2027-03-05 all | Dentysta", "2027-03-05 all | Dentysta"},
+    {"dentist 5 Mar", "2027-03-05 all | Dentist", "2027-03-05 all | Dentist"},
+    {"dentist Mar 5", "2027-01-05 all | Dentist", "2027-01-05 all | Dentist"},
+    {"Mar Adentro film 20:00", "2026-12-22 20:00 60 | Adentro film",
+     "2026-12-22 20:00 60 | Adentro film"},
+    {"Del Mar trip 20.12", "2026-12-20 all | Del Mar trip", "2026-12-20 all | Del Mar trip"},
+    {"18:00 sam w domu", "2026-12-17 18:00 60 | Sam w domu", "2026-12-17 18:00 60 | Sam w domu"},
+    {"sam w domu 18:00", "2026-12-19 18:00 60 | W domu", "2026-12-17 18:00 60 | Sam w domu"},
+    {"basen sam 18:30", "2026-12-19 18:30 60 | Basen", "2026-12-17 18:30 60 | Basen sam"},
+    {"lunch with Sam 12:30", "2026-12-19 12:30 60 | Lunch with",
+     "2026-12-18 12:30 60 | Lunch with Sam"},
+    {"urodziny Sam 20.12", "2026-12-20 all | Urodziny", "2026-12-20 all | Urodziny Sam"},
+    {"dim sum 18:30", "2026-12-20 18:30 60 | Sum", "2026-12-17 18:30 60 | Dim sum"},
+    {"dom 18:00 sprzątanie", "2026-12-17 18:00 60 | Dom sprzątanie",
+     "2026-12-20 18:00 60 | Sprzątanie"},
+    {"media społecznościowe 10:00", "2026-12-18 10:00 60 | Media społecznościowe",
+     "2026-12-18 10:00 60 | Media społecznościowe"},
+    {"social media post 9am", "2026-12-18 09:00 60 | Social media post",
+     "2026-12-18 09:00 60 | Social media post"},
+    {"media plan 10", "2026-12-18 10:00 60 | Media plan", "2026-12-18 10:00 60 | Media plan"},
+    {"plan y 10:00", "2026-12-18 10:00 60 | Plan y", "2026-12-18 10:00 60 | Plan y"},
+    {"Y combinator call 5pm", "2026-12-17 17:00 60 | Y combinator call",
+     "2026-12-17 17:00 60 | Y combinator call"},
+    {"basen o 18 y sauna", "2026-12-17 18:00 60 | Basen y sauna",
+     "2026-12-17 all | Basen o 18 y sauna"},
+};
+
 static void describe(const cal_line_t *l, char *out, size_t size)
 {
     int y = 0, m = 0, d = 0;
@@ -2729,9 +2765,13 @@ static void grammar_lines(void)
     stage_language("fr");
     for (size_t i = 0; i < sizeof french / sizeof *french; i++)
         means(french[i][0], french[i][1]);
+    for (size_t i = 0; i < sizeof foreign / sizeof *foreign; i++)
+        means(foreign[i][0], foreign[i][1]);
     stage_language("es");
     for (size_t i = 0; i < sizeof spanish / sizeof *spanish; i++)
         means(spanish[i][0], spanish[i][1]);
+    for (size_t i = 0; i < sizeof foreign / sizeof *foreign; i++)
+        means(foreign[i][0], foreign[i][2]);
     stage_language("en");
     /* Without the clock only a date with its year says which day. */
     cal_parse("22.12.2027 basen", NO_DAY, 0, &line);
