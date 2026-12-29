@@ -26,5 +26,6 @@
   "skip": "Saut d’images",
   "auto": "Auto",
   "no_ram": "Mémoire insuffisante",
-  "cache": "Trop d’accès à la carte"
+  "cache": "Trop d’accès à la carte",
+  "kb": "Ko"
 }

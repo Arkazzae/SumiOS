@@ -24,5 +24,6 @@
   "skip": "Pomijaj klatki",
   "auto": "Auto",
   "no_ram": "Za mało pamięci",
-  "cache": "Zbyt wiele odczytów"
+  "cache": "Zbyt wiele odczytów",
+  "kb": "KB"
 }

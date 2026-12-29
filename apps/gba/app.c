@@ -288,7 +288,8 @@ static void games(app_t *a, gfx_surface_t *s)
             L(40, y + 20, GBA_BUILTIN, RowB, focus ? 0 : WHITE);
             R(222, y + 19, T(BUILTIN), CaptionB, focus ? 0x6341aa : ACCENT);
         } else {
-            snprintf(info, sizeof info, "%u KB", (unsigned)(g->size / 1024 + !!(g->size % 1024)));
+            snprintf(info, sizeof info, "%u %s",
+                     (unsigned)(g->size / 1024 + !!(g->size % 1024)), T(KB));
             title(s, g->name, 40, y + 20, 176 - width(info, Caption), focus ? 0 : WHITE);
             R(222, y + 19, info, Caption, focus ? MUTED : DIM);
         }

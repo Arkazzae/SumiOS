@@ -24,5 +24,6 @@
   "skip": "Saut d’images",
   "auto": "Auto",
   "no_ram": "Pas assez de mémoire",
-  "cache": "Trop de lectures de carte"
+  "cache": "Trop de lectures de carte",
+  "kb": "Ko"
 }
