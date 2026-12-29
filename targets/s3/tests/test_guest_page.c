@@ -7,6 +7,7 @@ static ota_running_t running;
 #define OTA_RUNNING (&running)
 #define HOME_APPS
 #define HOME_RECORDS
+#define HOME_LOCK
 #include "../home.c"
 #include "../guest/page.c"
 #include "../guest/choose.c"
@@ -222,6 +223,8 @@ void s3_drive_take(void) {}
 void s3_drive_close(void) {}
 const s3_portal_view_t *s3_portal(void) { return &portal_view; }
 void s3_portal_open(void) {}
+void s3_portal_open_wifi(bool free) { (void)free; }
+bool s3_files_packages(void) { return false; }
 bool s3_portal_on(void) { return other.portal; }
 bool s3_portal_pending(void) { return other.portal_waits; }
 bool s3_portal_writes(void) { return false; }
@@ -256,8 +259,9 @@ const ota_io_t s3_slot_io = {flash_read, flash_program, flash_erase};
 static jmp_buf restarted;
 static unsigned light = 100;
 static guest_back_t back;
-static bool asked, locked;
-bool s3_guest_locked(void) { return locked; }
+static bool asked, locked, tone;
+bool s3_speaker_pending(void) { return tone; }
+bool s3_locked(void) { return locked; }
 guest_back_t s3_guest_back(void) { return back; }
 void s3_guest_seen(void) { back = 0; }
 void s3_guest_ask(void) { asked = true; }
@@ -348,7 +352,7 @@ static void fresh(void)
     memset(&disk, 0, sizeof disk);
     disk.in = disk.folder = true;
     memset(&other, 0, sizeof other);
-    apps = 40, foreign = 0, yield_fails = store_full = false, back = 0, asked = false, stops = 0;
+    apps = 40, foreign = 0, yield_fails = store_full = false, back = 0, asked = locked = tone = false, stops = 0;
 }
 
 /* An application with small partitions, or one that wants all there is. */
@@ -544,7 +548,8 @@ static void refusals(void)
         key(OS_KEY_ENTER);
         CHECK_EQ(view()->state, LINK_GUEST_FAILED);
         CHECK_EQ(view()->why, trial ? LINK_GUEST_SETTLING : LINK_GUEST_BUSY);
-        if (!trial) { /* The page does not open either. */
+        locked = false; /* pin() has the rest. */
+        if (!trial && busy[i] != &locked) { /* The page does not open either. */
             s3_home_choose(&d, false);
             CHECK(!links.guest && shell.dialog_open);
             *busy[i] = false;
@@ -896,9 +901,109 @@ static void settings(void)
     CHECK(shell_update_shown(&shell));
 }
 
+/* What the window chose waits for the PIN, and nothing gets past it. */
+static void pin(void)
+{
+    for (int why = 0; why < 2; ++why) {
+        fresh();
+        make(false);
+        put("Other.bin");
+        if (why) {
+            boot();
+            copy(false);
+            s3_home_guest_close();
+            back = GUEST_BACK_STOPPED;
+        }
+        locked = true;
+        unsigned before = change;
+        CHECK_EQ(boot(), why ? START_BACK : START_CHOICE);
+        CHECK(!links.guest && !disk.open && change == before);
+        d.now += 60000000; /* However long the PIN takes. */
+        draw();
+        CHECK(!links.guest);
+        CHECK_EQ(back, why ? GUEST_BACK_STOPPED : 0);
+        CHECK(!s3_guest_open() && !asked);
+
+        /* A message over the home screen is read first. */
+        shell_refuse_guest(&shell, &(ui_dialog_t){.title = "A", .body = "B", .choices = {"OK"}});
+        locked = false;
+        draw();
+        CHECK(!links.guest && shell.dialog_open);
+        key(OS_KEY_ENTER);
+        CHECK_EQ(view()->state, why ? LINK_GUEST_BACK : LINK_GUEST_LIST);
+        CHECK(!back);
+
+        /* The ten seconds begin with the page. */
+        d.now += 5000000;
+        draw();
+        CHECK(links.guest);
+        key(OS_KEY_ESC);
+        CHECK(!links.guest);
+        draw();
+        CHECK(!links.guest); /* Once. */
+    }
+
+    /* Whoever is elsewhere by then is not called back later. */
+    fresh();
+    make(false);
+    put("Other.bin");
+    locked = true;
+    boot();
+    locked = false;
+    shell.screen = SHELL_LAUNCHER;
+    draw();
+    shell.screen = SHELL_HOME;
+    draw();
+    CHECK(!links.guest);
+
+    /* Locked over an open page: nothing of it goes on. */
+    fresh();
+    make(false);
+    put("Other.bin");
+    boot();
+    copy(false);
+    locked = true;
+    CHECK(!s3_guest_open());
+    if (!setjmp(restarted)) {
+        key(OS_KEY_ENTER);
+        run(-1);
+    } else {
+        CHECK(false);
+    }
+    CHECK(!asked);
+    locked = false;
+}
+
+/* A long step waits for the end of a tone, but not for ever. */
+static void sound(void)
+{
+    for (int ends = 0; ends < 2; ++ends) {
+        fresh();
+        make(false);
+        put("Other.bin");
+        boot();
+        tone = true;
+        key(OS_KEY_DOWN);
+        key(OS_KEY_ENTER);
+        unsigned waited = 0, reads = disk.reads;
+        while (disk.reads == reads && waited < 10000) {
+            if (ends && waited == 1000)
+                tone = false;
+            clock_ms += 50, waited += 50;
+            s3_home_guest_step(&d, clock_ms);
+        }
+        CHECK(ends ? waited >= 1000 && waited <= 1100 : waited >= 2950 && waited <= 3100);
+        tone = false;
+        run(-1);
+        CHECK_EQ(view()->state, LINK_GUEST_FOUND);
+    }
+}
+
 int main(void)
 {
     settings();
+    pin();
+    sound();
     whole_flow();
     refusals();
     the_list();

@@ -91,8 +91,6 @@ static s3_next_t decide(desktop_t *d)
 s3_next_t s3_start_screen(desktop_t *d)
 {
     s3_next_t next = decide(d);
-    if (next >= START_CHOICE && s3_guest_locked()) /* The page that says why waits for the next start. */
-        next = START_SYSTEM;
     if (d->keyboard)
         forget_keys();
     return next;

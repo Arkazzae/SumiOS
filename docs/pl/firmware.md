@@ -29,6 +29,8 @@ Podczas wgrywania apki, Portal i pendrive muszą być zamknięte. Muzyka się za
 
 Gdy w pamięci jest firmware albo w `/firmware` są pliki, SumiOS przed ekranem głównym pokazuje przez dwie sekundy pasek. Naciśnij `Enter` lub `G0`, żeby otworzyć wybór systemu. Bez klawisza startuje SumiOS, a wybór systemu sam przechodzi do niego po 10 sekundach.
 
+Jeśli jest ustawiony [PIN](lock.md), po `Enter` najpierw go wpisz, a potem otworzy się wybór systemu.
+
 ## Powrót
 
 Naciśnij reset albo wyłącz i włącz Cardputera. Jeśli firmware zatrzyma się trzy razy z rzędu krótko po starcie, SumiOS wróci sam i pokaże **SumiOS wrócił**.

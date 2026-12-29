@@ -29,8 +29,6 @@ static struct {
 static bool home_editing, before, panel_dead;
 static ui_frac_t bar;
 
-static bool locked;
-bool s3_guest_locked(void) { return locked; }
 guest_back_t s3_guest_back(void) { return (guest_back_t)back; }
 
 uint32_t s3_start_cycles(void)
@@ -170,7 +168,7 @@ static void fresh(void)
     memset(watchdog, 0, sizeof watchdog);
     d = (desktop_t){.keyboard = true, .shell = true};
     running = (ota_running_t){.state = OTA_STABLE};
-    locked = home_editing = before = panel_dead = s3_guest_there = false;
+    home_editing = before = panel_dead = s3_guest_there = false;
     back = scripted = given = down = up = 0;
     length = 0;
     bar = 0;
@@ -297,16 +295,6 @@ static void forgotten(void)
     CHECK_EQ(given, 1);
 }
 
-static void lock(void)
-{
-    for (unsigned way = 0; way < 2; ++way) {
-        fresh();
-        locked = s3_guest_there = before = true;
-        back = way ? GUEST_BACK_STOPPED : 0;
-        CHECK_EQ(s3_start_screen(&d), START_SYSTEM);
-    }
-}
-
 static void button(void)
 {
     static const struct { uint32_t down, up; s3_next_t want; } cases[] = {
@@ -402,7 +390,6 @@ int main(void)
     nothing_to_choose();
     waits();
     forgotten();
-    lock();
     button();
     record();
     folder();

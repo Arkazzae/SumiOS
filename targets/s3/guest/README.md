@@ -54,7 +54,7 @@ A step erases one sector or reads 16 KB, but for four that run whole behind a pi
 
 The times are counted from 45 ms and 400 ms for a sector and 0.4 ms and 3 ms for a page of 256 bytes. The watchdog waits 15 s, or 8 s until the start is confirmed. The first step feeds it after every 4 KB, the others need not. Before it the settings are saved, three sectors at most, 0.2 s or 1.4 s.
 
-`s3_guest_locked` in [system.h](system.h) is the place for a lock of the device. While it holds, the choice does not open and nothing is copied, removed or started.
+With a PIN set, the window comes first and the PIN after it. It has nothing in it to protect. What was chosen there opens once the PIN was right. `s3_guest_locked` in [system.h](system.h) says that it is still asked: until then the choice does not open and nothing is copied, removed or started. The device does not lock while a file is copied, but right after it.
 
 ## Limits
 

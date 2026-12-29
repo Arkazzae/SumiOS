@@ -7,6 +7,7 @@
 #include "../panel.h"
 #include "../playback.h"
 #include "../preferences.h"
+#include "../speaker.h"
 #include "../store.h"
 #include "../svc/system_update.h"
 #include "../transfer.h"
@@ -20,6 +21,7 @@
 enum {
     SHOWN_MS = 60,    /* A picture first, then a step that holds everything up. */
     RESTART_MS = 1500, LEAVE_MS = 2500,
+    QUIET_MS = 3000,  /* The longest wait for the end of a sound. */
     PIECES = 4,       /* In one turn while a file is only read. */
 };
 
@@ -544,7 +546,8 @@ bool guest_page_step(guest_page_t *p, uint32_t now)
         return true;
     }
     uint32_t wait = p->phase == GUEST_LEAVES ? LEAVE_MS : p->phase == GUEST_RESTARTS ? RESTART_MS : SHOWN_MS;
-    if (now - p->since < wait)
+    /* A tone would go on in the speaker while a long step holds everything up. */
+    if (now - p->since < wait || (s3_speaker_pending() && now - p->since < QUIET_MS))
         return false;
     switch (p->phase) {
     case GUEST_IDLE: break;

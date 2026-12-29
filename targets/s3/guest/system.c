@@ -11,6 +11,11 @@ void s3_guest_start(void)
     s3_apps_taken(s3_guest_there ? guest_pages(&r) : 0);
 }
 
+#ifdef __XTENSA__
+/* An image without the home screen has no PIN either. */
+__attribute__((weak)) bool s3_guest_locked(void) { return false; }
+#endif
+
 bool s3_guest_open(void)
 {
     extern __attribute__((noreturn)) void s3_restart(void);

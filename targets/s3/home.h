@@ -26,7 +26,7 @@ text_t s3_home_end_first(void);
 void s3_home_boot(ui_frac_t progress);
 #ifdef S3_GUARD
 /* The choice of system (guest/page.h) in place of the first picture, or with
- * `back` why the other one ended. */
+ * `back` why the other one ended. Behind the PIN it waits until that is right. */
 void s3_home_choose(desktop_t *d, bool back);
 /* The system is confirmed: goes on with a file for which it moved to slot A. */
 void s3_home_moved(desktop_t *d);

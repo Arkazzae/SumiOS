@@ -65,7 +65,9 @@ const s3_notice_t *s3_notice_at(unsigned i) { (void)i; return &quiet; }
 const char *s3_notice_owner(unsigned i) { (void)i; return ""; }
 void s3_notice_dismiss(unsigned i) { (void)i; }
 /* lock.c, without a PIN. */
+#ifndef HOME_LOCK
 bool s3_locked(void) { return false; }
+#endif
 bool s3_lock_set(void) { return false; }
 enum s3_lock_when s3_lock_when(void) { return S3_LOCK_DARK; }
 bool s3_lock_choose(unsigned when) { (void)when; return false; }
