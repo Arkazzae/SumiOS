@@ -31,6 +31,7 @@ static void after(const char *want)
 int main(void)
 {
     CHECK(s3_core1_start(S3_CORE1_PICTURES, entry));
+    CHECK(!s3_core1_free());
     /* The address is there before the reset ends: its ROM reads it. */
     after("OSA|CC");
     CHECK_EQ(control, 2);
@@ -46,9 +47,11 @@ int main(void)
     after("CCA");
     CHECK_EQ(control, 4);
     CHECK_EQ(address, 0);
+    CHECK(s3_core1_free());
     /* And the other way round. */
     CHECK(s3_core1_start(S3_CORE1_RADIO, entry));
     CHECK(s3_core1_start(S3_CORE1_RADIO, entry));
+    CHECK(!s3_core1_free());
     CHECK(!s3_core1_start(S3_CORE1_PICTURES, entry));
     CHECK_EQ(control, 2);
     /* A fault stops it for both. */

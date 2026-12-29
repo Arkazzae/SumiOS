@@ -23,6 +23,11 @@ void s3_core1_stop(unsigned who)
     user = S3_CORE1_ANY;
 }
 
+bool s3_core1_free(void)
+{
+    return user == S3_CORE1_ANY;
+}
+
 bool s3_core1_start(unsigned who, void (*entry)(void))
 {
     if (user != S3_CORE1_ANY && user != who)

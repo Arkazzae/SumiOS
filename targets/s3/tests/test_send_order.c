@@ -189,6 +189,8 @@ bool s3_display_send(unsigned columns)
     return !display.failed;
 }
 
+bool s3_core1_free(void) { return !cpus.started; }
+
 bool s3_core1_start(unsigned who, void (*entry)(void))
 {
     (void)who;
