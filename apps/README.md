@@ -78,6 +78,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `flashcards` | 1.0.1 | 4 | 0.1.0-alpha.7 |
 | `ftp` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `gameboy` | 1.2.1 | 4 | 0.1.0-alpha.7 |
+| `gba` | 0.1.0 | 4 | 0.1.0-alpha.7 |
 | `github` | 1.1.3 | 4 | 0.1.0-alpha.7 |
 | `keyboard` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `level` | 1.2.1 | 4 | 0.1.0-alpha.7 |
