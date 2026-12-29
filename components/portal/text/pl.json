@@ -527,7 +527,7 @@
   "shopSummary_video": "Odtwarzaj przekonwertowane filmy z dźwiękiem z folderu /video na karcie.",
   "shopSummary_vpn": "Wypróbuj WireGuard i sprawdź profil OpenVPN.",
   "shopSummary_weather": "Prognoza godzinowa i tygodniowa oraz jakość powietrza dla 8 miejsc, także offline.",
-  "shopSummary_wikipedia": "Wyszukuj i czytaj artykuły Wikipedii offline z indeksu na microSD.",
+  "shopSummary_wikipedia": "Szukaj w Wikipedii przez Wi-Fi i zachowuj artykuły na microSD.",
   "moveChoose": "Wybierz pliki z {folder}, najwyżej {n}",
   "moveWhere": "Serwer: {host}, folder: {path}",
   "moveNext": "Dalej",

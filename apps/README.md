@@ -33,7 +33,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`toolkit`](toolkit) | Wi-Fi channels and a live signal graph, ping, a port range, Wake-on-LAN and a sweep of your network |
 | [`video`](video) | Converted SVI videos with sound from the card |
 | [`weather`](weather) | Hours, seven days and the air of up to 8 places |
-| [`wikipedia`](wikipedia) | Offline article search in SWK indexes |
+| [`wikipedia`](wikipedia) | Search Wikipedia over Wi-Fi, read, and keep the articles on the card |
 
 For offline installs, `python3 tools/apps/publish.py --image --tag` makes `build/apps/apps.bin` with the starter apps and `build/apps/optional-sd.zip` with the others. Copy selected files from the archive into `/apps` on a FAT32 card. See [file formats and controls](../docs/owner/apps.md).
 
