@@ -460,12 +460,15 @@ void gba_fill(gba_t *g, unsigned a, unsigned bytes, uint32_t v)
 gba_result_t gba_init(gba_t *g, size_t bytes, void *user, unsigned size, gba_rom_t rom,
                       gba_swap_t swap)
 {
-    if (!g || bytes < sizeof(*g) + 32 * GBA_PAGE)
+    /* The links and the code keep up to 33 pages, so one more can always go. The word
+     * after the last page is for the processor, which reads ahead of the end of its page. */
+    enum { AFTER = 4 };
+    if (!g || bytes < sizeof(*g) + (2 * GBA_LINKS + 2) * GBA_PAGE + AFTER)
         return GBA_MEMORY;
     memset(g, 0, sizeof *g);
     if (size < 192 || size > GBA_MAX || !rom)
         return GBA_BAD;
-    g->slots = (bytes - sizeof *g) / GBA_PAGE;
+    g->slots = (bytes - sizeof *g - AFTER) / GBA_PAGE;
     if (g->slots > GBA_SLOTS)
         g->slots = GBA_SLOTS;
     g->pool = (uint8_t *)(g + 1);
