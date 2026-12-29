@@ -90,8 +90,9 @@ The record is 56 bytes under `!system/lock`: the format, when to lock, the wrong
 
 - The rounds are 40,000, worked 64 at a time between the other tasks. By the count of register accesses in [vault.c](../targets/s3/vault.c) that is about a quarter of a second at 240 MHz. It is an estimate, not a measurement.
 - A try is counted in flash before it is checked, so cutting the power never takes one back. The right PIN sets the count to zero.
+- The record is written whole when the PIN is set and only ever replaced by one of the same size, for which the store has room even when apps have filled it. If the flash itself fails, the count and the waits hold until the next start only, and the right PIN still opens: otherwise a worn flash would cost everything that is stored.
 - The waits run on the time since the start, which setting the clock does not change. After a restart the whole wait begins again.
-- A system from before the lock does not know the record and opens. So does one whose store cannot be read at all: no record can be seen then, and none of the stored data either.
+- A system from before the lock does not know the record and opens. So does one whose store cannot be read at all. It starts as without any settings and shows `RAM only`: no network, no pairing and nothing that apps stored is there to see, and nobody could tell a device that had a PIN from one that never did.
 
 ## System updates
 

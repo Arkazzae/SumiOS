@@ -1360,7 +1360,7 @@ void s3_lock_moved(desktop_t *d)
 {
     const char *id = s3_app_id();
     if (s3_locked()) {
-        d->layout_until = d->banner.until = 0;
+        d->layout_until = 0;
         s3_notice_focus(NULL);
         return;
     }

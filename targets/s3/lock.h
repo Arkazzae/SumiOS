@@ -72,7 +72,7 @@ typedef struct {
     uint8_t typed;     /* Digits, never which. */
     uint8_t left;      /* Tries before the next wait. */
     uint16_t wait;     /* Seconds until the next try, 0 for now. */
-    bool working, broken; /* Checks a PIN; the record cannot be read. */
+    bool working, broken; /* Has checked a PIN for a while; the record cannot be read. */
     bool offers;       /* To erase the device. */
     bool asks, again;  /* The dialog about that, and once more. */
     uint8_t choice;

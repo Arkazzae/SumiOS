@@ -17,7 +17,7 @@ It never locks in the middle of a recording, a transfer or an update, but as soo
 
 ## Unlock
 
-<img src="../../tests/screens/lock-clock-en.png" width="480" alt="The clock with a small lock beside the battery"> <img src="../../tests/screens/lock-typed-en.png" width="480" alt="Four dots for the digits of the PIN">
+<img src="../../tests/screens/lock-clock-en.png" width="480" alt="The clock with a small lock beside the battery"> <img src="../../tests/screens/lock-typed-en.png" width="480" alt="Four white dots, one for each digit of the PIN">
 
 Type the PIN, the first digit opens its screen, and press `Enter`. The app that was open is as it was.
 

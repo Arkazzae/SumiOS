@@ -365,6 +365,11 @@ void s3_home_quiet(gfx_surface_t *s, int64_t now)
     gfx_text(s, GFX_W / 2, 83, time, sizeof time - 1, &style);
 }
 
+const char *s3_home_hour(char out[9], int64_t now)
+{
+    return shell.config ? shell_clock(&shell, out, now) : NULL;
+}
+
 void s3_home_acked(void)
 {
     resume = true;

@@ -39,6 +39,7 @@ const char *s3_app_id(void) { return open_app ? "notes" : ""; }
 const char *s3_app_name(void) { return "Notes"; }
 const char *s3_home_name(const char *id) { return !strcmp(id, "timer") ? s3_text(TEXT_TIMER) : id; }
 void s3_home_quiet(gfx_surface_t *s, int64_t at) { shell_locked(&shell, s, at); }
+const char *s3_home_hour(char out[9], int64_t at) { return shell_clock(&shell, out, at); }
 const s3_notice_t *s3_notice_at(unsigned i) { static const s3_notice_t none; return i ? &none : &notice; }
 const char *s3_notice_owner(unsigned i) { return i ? "" : owner; }
 int64_t s3_wall_utc(void) { return INT64_C(1781256060000000) + now; }
@@ -461,7 +462,7 @@ static void refused(void)
     CHECK(s3_locked() && count() == 6 && view().wait == 60);
     no_sha = false;
 
-    /* The record of a changed PIN that cannot be saved is the old one. */
+    /* A changed PIN that cannot be saved is the old one. */
     fresh();
     make("1234");
     s3_lock_ask(S3_LOCK_CHANGE, now);
@@ -476,6 +477,81 @@ static void refused(void)
     CHECK(view().says == S3_LOCK_SAYS_UNSAVED && s3_lock_set());
     restart();
     enter("1234");
+    CHECK(!s3_locked());
+}
+
+/* An app has taken every byte it can get, and goes on saving. Each try is still
+ * counted in flash, the PIN changes, and the right one opens. */
+static void full(void)
+{
+    static uint8_t filler[1024];
+    fresh();
+    make("1234");
+    char name[] = "a";
+    /* As large as they come, then down to the last byte. */
+    for (size_t n = sizeof filler; n; n = n > 1 ? n / 2 : 0)
+        while (s3_app_save("greedy", name, filler, n))
+            ++*name;
+    CHECK(s3_store_free() < 35 && s3_store_flush());
+    restart();
+    for (unsigned i = 1; i < 5; ++i) {
+        memset(filler, (int)i, sizeof filler);
+        s3_app_save("greedy", "a", filler, sizeof filler);
+        CHECK(!s3_app_save("greedy", "z", filler, 40));
+        type("0000");
+        press(S3_KEY_ENTER);
+        CHECK(s3_storage() == S3_FLASH);
+        restart(); /* The power goes before the answer. */
+        CHECK_EQ(count(), i);
+    }
+    enter("1234");
+    CHECK(!s3_locked() && !count());
+    CHECK(s3_lock_choose(S3_LOCK_FIVE));
+    s3_lock_ask(S3_LOCK_CHANGE, now);
+    enter("1234");
+    enter("87654321");
+    enter("87654321");
+    CHECK(view().shows == S3_LOCK_AWAY && s3_store_flush());
+    restart();
+    enter("87654321");
+    CHECK(!s3_locked() && s3_lock_when() == S3_LOCK_FIVE);
+}
+
+/* The flash itself fails: the count and the wait hold while the device is on,
+ * and the owner is not shut out. */
+static void worn(void)
+{
+    fresh();
+    make("1234");
+    s3_lock_now(now);
+    reset_io();
+    nor.fail_change = 1;
+    for (unsigned i = 0; i < 5; ++i)
+        enter("0000");
+    CHECK(s3_storage() == S3_FAILED && s3_locked() && view().wait == 30);
+    enter("1234");
+    CHECK(s3_locked());
+    now += INT64_C(30) * SECOND;
+    enter("1234");
+    CHECK(!s3_locked());
+}
+
+/* A check that takes no longer than expected says nothing. */
+static void unsaid(void)
+{
+    fresh();
+    make("1234");
+    s3_lock_now(now);
+    type("1234");
+    press(S3_KEY_ENTER);
+    CHECK(s3_lock_working() && !view().working && view().typed == 4);
+    CHECK_EQ(view().next, now + 400000);
+    now += 399999;
+    key('5', OS_PRESS); /* No key puts it off. */
+    CHECK(!view().working);
+    now += 1;
+    CHECK(view().working && view().typed == 4);
+    turns();
     CHECK(!s3_locked());
 }
 
@@ -672,7 +748,9 @@ static void pictures(void)
         s3_lock_ask(S3_LOCK_NEW, now);
         type("123");
         picture("new");
-        enter("4");
+        type("4");
+        picture("next");
+        press(S3_KEY_ENTER);
         picture("again");
         enter("1235");
         picture("differ");
@@ -702,8 +780,14 @@ static void pictures(void)
         notice = (s3_notice_t){0};
         press(S3_KEY_ENTER);
         picture("empty");
-        type("1234");
+        type("12");
+        picture("short");
+        type("34");
         picture("typed");
+        type("5678");
+        picture("eight");
+        for (unsigned i = 0; i < 4; ++i)
+            press(S3_KEY_BACKSPACE);
         press(S3_KEY_ENTER);
         now += SECOND;
         s3_lock_step(now);
@@ -758,6 +842,9 @@ int main(void)
     damaged();
     compare();
     refused();
+    full();
+    worn();
+    unsaid();
     darkness();
     keys();
     erasing();
