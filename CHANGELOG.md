@@ -6,6 +6,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ### Added
 
+- [Torch](apps/torch) lights the screen in white, warm white or red. Use the arrows for colour and brightness, and `Enter` to turn the light off or on.
 - Open a book anywhere on the card from [Files](docs/owner/apps.md). Press `Enter` on an EPUB or choose Reader with `Tab` on a TXT. `Esc` takes you back to the file.
 - From Files, press `Enter` to play an MP3, an SVI video or a game from any folder on the card. Use `Tab` to open a BMP in Paint or a TSV in Flashcards.
 - French, German and Spanish in the system, every app, the Store and the Portal. Choose them at the first start or under Settings → Language. Calendar and Calculator read them too: `demain 10h dentiste`, `morgen 10 Uhr Zahnarzt`, `10 km en millas`.
