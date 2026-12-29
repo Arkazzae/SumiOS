@@ -4,31 +4,54 @@
 
 _Static_assert((int)OS_BLOCK_MAX >= SNES_RAM + 8192, "room for the console and 8 KiB SRAM");
 
-/* One immutable page at a time, including on an unaligned .smc image.
- * The CPU uses the current page directly until it crosses a boundary. */
+/* The pages of the cartridge that are in memory, found through the low bits of their number.
+ * A page that comes again and again collects uses and outlives those that pass by once: games go
+ * round more pages than fit, and there the oldest page is the one that is needed next. */
+static uint8_t *place(machine_t *m, unsigned slot)
+{
+    return slot < OWN_SLOTS ? m->own[slot] : m->cache + (slot - OWN_SLOTS) * SNES_PAGE;
+}
+static unsigned spare_slot(machine_t *m)
+{
+    unsigned slot, code = m->snes.code_page / SNES_PAGE, data = m->snes.data_page / SNES_PAGE;
+    for (;;) {
+        slot = m->hand;
+        m->hand = slot + 1 < m->slots ? slot + 1 : 0;
+        if (m->bank[slot] == code || m->bank[slot] == data)
+            continue;
+        if (!m->uses[slot])
+            break;
+        m->uses[slot]--;
+    }
+    uint8_t *link = &m->head[m->bank[slot] % HEADS];
+    while (*link != NO_SLOT && *link != slot)
+        link = &m->next[*link];
+    if (*link == slot)
+        *link = m->next[slot];
+    return slot;
+}
 static const uint8_t *page(void *user, unsigned offset)
 {
     machine_t *m = user;
     if (!m->rom)
         return sky_rom + offset;
     unsigned bank = offset / SNES_PAGE;
-    unsigned slot = 0;
-    for (unsigned i = 0; i < m->slots; i++) {
-        if (m->age[i] && m->bank[i] == bank) {
-            slot = i;
-            break;
+    for (unsigned slot = m->head[bank % HEADS]; slot != NO_SLOT; slot = m->next[slot])
+        if (m->bank[slot] == bank) {
+            if (m->uses[slot] < MOST_USES)
+                m->uses[slot]++;
+            return place(m, slot);
         }
-        if (m->age[i] < m->age[slot])
-            slot = i;
-    }
-    uint8_t *data = slot < 2 ? m->first[slot] : m->cache + (slot - 2) * SNES_PAGE;
-    if (!m->age[slot] || m->bank[slot] != bank) {
-        if (++m->misses > MAX_MISSES || !os_seek(m->rom, offset + m->offset) ||
-            os_read(m->rom, data, SNES_PAGE) != SNES_PAGE)
-            return NULL;
-        m->bank[slot] = bank;
-    }
-    m->age[slot] = ++m->clock;
+    if (++m->misses > MAX_MISSES)
+        return NULL;
+    unsigned slot = m->used < m->slots ? m->used++ : spare_slot(m);
+    uint8_t *data = place(m, slot);
+    if (!os_seek(m->rom, offset + m->offset) || os_read(m->rom, data, SNES_PAGE) != SNES_PAGE)
+        return NULL;
+    m->uses[slot] = 0;
+    m->bank[slot] = bank;
+    m->next[slot] = m->head[bank % HEADS];
+    m->head[bank % HEADS] = slot;
     return data;
 }
 
@@ -54,7 +77,8 @@ const char *snes_open(machine_t *m, const char *name)
         if (!m->rom)
             return T(READ_FAILED);
     }
-    m->slots = 2;
+    m->slots = OWN_SLOTS;
+    memset(m->head, NO_SLOT, sizeof m->head);
     snes_t *s = &m->snes;
     switch (snes_init(s, ram, bytes, size, page, m)) {
     case SNES_CHIP:
