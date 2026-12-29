@@ -12,11 +12,8 @@ typedef union {
     uint32_t words[2][8];
 } prefixes_t;
 
-static struct {
-    prefixes_t hmac;
-    uint32_t u[8], key[8];
-    unsigned rounds;
-} job;
+static vault_kdf_t job;
+_Static_assert(sizeof(prefixes_t) == sizeof job.hmac, "both HMAC prefixes");
 
 static bool caller(void)
 {
@@ -109,6 +106,40 @@ static bool check_sha(void)
                       "\x9e\x74\xf0\xdb\xbc\xba\xc0\x2a\xc3\x93\x5e\x0e\x4f\xe3\xdf\x9c", 32);
 }
 
+bool vault_kdf_start(vault_kdf_t *k, const char *pass, size_t n, const uint8_t salt[16])
+{
+    prefixes_t hmac;
+    uint8_t first[20] = {[19] = 1};
+    memcpy(first, salt, 16);
+    vault_acquire();
+    bool ok = check_sha() && prefixes(&hmac, false, (const uint8_t *)pass, n) &&
+              mac(&hmac, false, first, sizeof first, (uint8_t *)k->u);
+    vault_release();
+    memcpy(k->hmac, hmac.words, sizeof k->hmac);
+    memcpy(k->key, k->u, sizeof k->u);
+    k->rounds = 1;
+    vault_wipe(&hmac, sizeof hmac);
+    if (!ok)
+        vault_wipe(k, sizeof *k);
+    return ok;
+}
+
+bool vault_kdf_turn(vault_kdf_t *k, unsigned rounds)
+{
+    bool ok = true;
+    vault_acquire();
+    for (unsigned n = 0; ok && n < VAULT_TURN && k->rounds < rounds; ++n) {
+        ok = vault_round(k->hmac, k->u);
+        for (unsigned i = 0; i < 8; ++i)
+            k->key[i] ^= k->u[i];
+        ++k->rounds;
+    }
+    vault_release();
+    if (!ok)
+        vault_wipe(k, sizeof *k);
+    return ok;
+}
+
 bool os_derive(const char *pass, const uint8_t salt[16])
 {
     if (!caller() || job.rounds || !pass || !*pass || !salt)
@@ -119,19 +150,7 @@ bool os_derive(const char *pass, const uint8_t salt[16])
     if (n > 96)
         return false;
 
-    uint8_t first[20] = {[19] = 1};
-    memcpy(first, salt, 16);
-    vault_acquire();
-    bool ok = check_sha() && prefixes(&job.hmac, false, (const uint8_t *)pass, n) &&
-              mac(&job.hmac, false, first, sizeof first, (uint8_t *)job.u);
-    vault_release();
-    if (!ok) {
-        s3_vault_close();
-        return false;
-    }
-    memcpy(job.key, job.u, sizeof job.u);
-    job.rounds = 1;
-    return true;
+    return vault_kdf_start(&job, pass, n, salt);
 }
 
 bool s3_vault_pending(void)
@@ -147,17 +166,7 @@ void s3_vault_step(void)
         s3_vault_close();
         return;
     }
-    vault_acquire();
-    for (unsigned n = 0; n < 64 && job.rounds < OS_KDF_ROUNDS; ++n) {
-        if (!vault_round(job.hmac.words, job.u)) {
-            s3_vault_close();
-            break;
-        }
-        for (unsigned i = 0; i < 8; ++i)
-            job.key[i] ^= job.u[i];
-        ++job.rounds;
-    }
-    vault_release();
+    vault_kdf_turn(&job, OS_KDF_ROUNDS);
 }
 
 int os_derived(uint8_t key[32])

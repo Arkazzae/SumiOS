@@ -16,6 +16,7 @@
 
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
 enum { ROW_FOUND = SHELL_ROWS + 2 }; /* The same in a search, which counts the two hidden rows. */
+enum { ROW_FOUND_LOW = ROW_FOUND + 1 };  /* Below "Screen lock", hidden without a PIN's build. */
 enum { EDIT_DRIVE = 7 }; /* The screen of the USB drive in sh->edit. */
 
 /* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
@@ -770,7 +771,7 @@ static void typos(void)
         {"qqq", -1},
         {"calcualtor", 6},
         {"xy", -1},
-        {"tmie", ROW_FOUND + ROW_TIME},
+        {"tmie", ROW_FOUND_LOW + ROW_TIME},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         shell_t sh;
@@ -2062,7 +2063,7 @@ static void random_keys(void)
         CHECK(sh.asked_count < SHELL_ASKED_MAX);
         link_request_t r;
         while (shell_request(&sh, &r)) {
-            CHECK(r.ask <= LINK_SCRIPT);
+            CHECK(r.ask <= LINK_LOCK_WHEN);
             CHECK(r.ask == LINK_JOIN || !r.password[0]);
             CHECK(r.device < LINK_DEVICES_MAX);
         }
@@ -2540,6 +2541,57 @@ static void internet_row(void)
     }
     link.internet = false;
     config.wifi = config.bluetooth = config.store = config.portal = true;
+}
+
+/* The PIN's row after Display and its page. The system asks for the digits: here only the request
+ * goes out, and nothing is said without the row. */
+static void lock_rows(void)
+{
+    shell_t sh;
+    link_request_t r;
+    start(&sh);
+    type(&sh, "screen lock", 0);
+    CHECK_EQ(sh.found_count, 0);
+    enum { ROW_LOCK = 5 };
+    for (int pin = 0; pin < 2; pin++) {
+        radios(true);
+        link.lock = (link_lock_t){true, pin, LINK_LOCK_MINUTE};
+        start_with(&sh, &set_up);
+        type(&sh, "screen lock", 0);
+        CHECK_EQ(sh.found_count, 1);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(sh.screen == SHELL_SETTINGS && sh.depth == 2 && sh.rows[0] == ROW_LOCK);
+        draw(&sh, 0);
+        CHECK_EQ(asked(&sh, NULL), -1);
+        if (!pin) {
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK_EQ(asked(&sh, NULL), LINK_PIN_SET);
+            press(&sh, OS_KEY_DOWN, 0); /* The note does nothing. */
+            press(&sh, OS_KEY_RIGHT, 0);
+            CHECK_EQ(asked(&sh, NULL), -1);
+            continue;
+        }
+        press(&sh, OS_KEY_RIGHT, 0);
+        CHECK(asked(&sh, &r) == LINK_LOCK_WHEN && r.device == LINK_LOCK_FIVE);
+        press(&sh, OS_KEY_LEFT, 0);
+        CHECK(asked(&sh, &r) == LINK_LOCK_WHEN && r.device == LINK_LOCK_DARK);
+        link.lock.when = LINK_LOCK_START; /* The ends stay. */
+        shell_link(&sh);
+        press(&sh, OS_KEY_RIGHT, 0);
+        CHECK_EQ(asked(&sh, NULL), -1);
+        press(&sh, OS_KEY_DOWN, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_PIN_CHANGE);
+        press(&sh, OS_KEY_DOWN, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_PIN_OFF);
+        /* It is off now: the page is the short one, with a row that exists. */
+        link.lock = (link_lock_t){.available = true};
+        shell_link(&sh);
+        draw(&sh, 0);
+        CHECK(row(&sh) < 2 && sh.depth == 2);
+    }
+    radios(true);
 }
 
 /* The same for the accounts of the apps, one row below when both are there. */
@@ -3111,6 +3163,7 @@ int main(void)
     walk_changing_list();
     fixed_firmware();
     radio_pages();
+    lock_rows();
     erases();
     depth();
     home_from_everywhere();

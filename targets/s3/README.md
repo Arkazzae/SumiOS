@@ -684,6 +684,8 @@ record holds the launcher choice, setup completion, 24-hour format, face,
 idle clock and icon style. Without it the first setup opens. An invalid one
 counts as a finished setup and is replaced by one with the first looks. Where
 the carousel is kept, both select the carousel.
+The 56-byte `!system/lock` record is the [PIN](../../docs/architecture.md#the-pin).
+Without it nothing locks. One that cannot be used locks the device until it is erased.
 `!played` holds the seconds each game was open with the screen lit, written
 once when the game closes.
 

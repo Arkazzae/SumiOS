@@ -28,6 +28,7 @@ enum {
     PAGE_DISPLAY,
     PAGE_MOTION,
     PAGE_ERROR,
+    PAGE_LOCK,
 };
 
 /* What Enter, Left and Right do on a row. */
@@ -42,6 +43,7 @@ enum {
     ROW_BRIGHTNESS,
     ROW_VOLUME,
     ROW_DISPLAY,
+    ROW_LOCK, /* Only where the system can lock. */
     ROW_TIME,
     ROW_LANGUAGE,
     ROW_DEVICE,
@@ -89,6 +91,11 @@ enum {
     ROW_ERROR,
     ROW_AXIS,
     ROW_OUTSIDE, /* Only where apps from outside SumiOS may start. */
+    ROW_PIN_SET,
+    ROW_PIN_NOTE,
+    ROW_LOCK_WHEN,
+    ROW_PIN_CHANGE,
+    ROW_PIN_OFF,
 };
 
 /* Editors over a page. */
@@ -219,8 +226,10 @@ void draw_setup(const shell_t *sh, gfx_surface_t *s, int64_t at);
 /* home.c */
 bool home_key(shell_t *sh, os_key_t key, int64_t now);
 void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
-/* The look `face` of quiet home, with `notice` where that look puts one. */
-void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice);
+/* The look `face` of quiet home, with `notice` where that look puts one, and the sign of the lock
+ * when it stands in front. */
+void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice,
+                bool locked);
 /* The cities of the Cities look, by their numbers in cities.h. */
 enum { HOME_WORLD = 4 };
 extern const uint8_t home_world[HOME_WORLD];

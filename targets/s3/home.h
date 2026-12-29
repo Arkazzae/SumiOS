@@ -24,6 +24,14 @@ void s3_home_changed(void); /* By the Portal: settings or the apps. */
 void s3_home_stopped(desktop_t *d, const char *app);
 const char *s3_home_name(const char *id); /* As the launcher has it, or `id`. */
 void s3_home_erase_failed(void);
+/* For lock_view.c. The first is for a picture of the lock, before any of its
+ * windows: the time and the status of now. The second draws quiet home. */
+void s3_home_quiet_facts(desktop_t *d);
+void s3_home_quiet(gfx_surface_t *s, int64_t now);
+/* For the status bar of the PIN, or NULL while the clock is not set. */
+const char *s3_home_hour(char out[9], int64_t now);
+/* An alert was turned off without the shell. */
+void s3_home_acked(void);
 void s3_home_played(void);
 /* For the Portal, with the clock look, its format, the always-on clock and
  * the icon style. NULL without the shell. */

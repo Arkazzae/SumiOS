@@ -7,6 +7,7 @@
 #include "networks.h"
 #include "../civil.h"
 #include "../home.h"
+#include "../lock.h"
 #include "portal/request.h"
 #include "portal/private.h"
 #include "portal/web.h"
@@ -241,6 +242,10 @@ static void web(s3_net_t *net, http_t *h, uint8_t *buffer, const portal_route_t 
 
 static void pair(s3_net_t *net, http_t *h, uint8_t *buffer)
 {
+    if (s3_locked()) { /* Only whoever knows the PIN lets somebody in. */
+        error(net, h, buffer, "403 Forbidden", "locked");
+        return;
+    }
     char code[PORTAL_CODE_MAX + 1], token[PORTAL_TOKEN_HEX + 1], more[128];
     size_t size = 0;
     if (!portal_read_code(buffer, h->used, code, &size)) {

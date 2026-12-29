@@ -419,6 +419,33 @@ static void settings(void)
     CHECK(sh.dialog_open);
 }
 
+/* The PIN: its row after Display, and its page without one and with one. */
+static void screen_lock(void)
+{
+    shell_t sh;
+    for (int pin = 0; pin < 2; pin++) {
+        start(&sh, true);
+        link.lock = (link_lock_t){true, pin, LINK_LOCK_MINUTE};
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_LEFT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        times(&sh, OS_KEY_DOWN, 5);
+        moment(pin ? "settings-lock-row" : "settings-lock-row-off", &sh);
+        press(&sh, OS_KEY_ENTER, 0);
+        moment(pin ? "settings-lock" : "settings-lock-off", &sh);
+        if (!pin)
+            continue;
+        static const char *const names[] = {"settings-lock-dark", NULL, "settings-lock-five", "settings-lock-start"};
+        for (int i = 0; i <= LINK_LOCK_START; i++) {
+            link.lock.when = (uint8_t)i;
+            shell_link(&sh);
+            if (names[i])
+                moment(names[i], &sh);
+        }
+    }
+    link.lock = (link_lock_t){0};
+}
+
 /* What a build adds that takes its updates from the card: its rows of Settings and their pages. */
 static bool last_error(char id[LIVE_ID], char report[SHELL_REPORT])
 {
@@ -1880,6 +1907,7 @@ int main(void)
         store_catalogue(i);
         store_author(i);
         outside();
+        screen_lock();
     }
     TEST_END();
 }

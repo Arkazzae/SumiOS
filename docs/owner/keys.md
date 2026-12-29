@@ -12,6 +12,7 @@
 | `Fn` + `M` | Sound off and on, in the same places |
 | `Fn` + `A` | The account of the app that is open, if it uses one |
 | `Fn` + `P` | A picture of the screen, see [Screenshots](apps.md#screenshots) |
+| `Fn` + `L` | Locks the device now, once it has a [PIN](lock.md) |
 
 The first key on a dark screen only lights it.
 

@@ -156,7 +156,7 @@ static void arc(void)
             (gfx_ink_t){15, 255});
 }
 
-static const ui_status_t bar = {"14:05", 3, 78};
+static const ui_status_t bar = {"14:05", 3, 78, false};
 /* The tiles around the fourth app of a row, 0.3 of the way to the fifth. */
 static const ui_app_t apps[UI_LAUNCHER_TILES] = {
     {"Clock", &gfx_icon_clock},           {"Weather", &gfx_icon_weather},

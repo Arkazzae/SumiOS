@@ -646,6 +646,20 @@ class Portal(unittest.TestCase):
             self.w.second()
         self.login()
 
+    def test_locked_device(self):
+        """Behind the PIN no browser is paired, not even with the right code, and no try counts."""
+        self.w.command(2013)
+        for code in [self.w.code, b"x"] * 4:
+            refused = self.w.request("/api/pair", b'{"code":"' + code + b'"}', "POST")
+            self.assertEqual((refused.status, json.loads(refused.data)), (403, {"error": "locked"}))
+            self.assertIsNone(refused.getheader("Set-Cookie"))
+        self.w.command(2013)
+        self.login()
+        # A browser that is paired already goes on.
+        self.w.command(2013)
+        self.assertEqual(self.w.request("/api/status", headers=self.auth).status, 200)
+        self.w.command(2013)
+
     def test_cli(self):
         """Route the real CLI and Python HTTP library through the simulated cable."""
         wire = self.w

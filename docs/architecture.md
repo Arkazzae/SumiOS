@@ -81,6 +81,20 @@ The I2S controller plays from a ring of ten blocks of 256 samples, about 58 ms. 
 
 The [settings store](../targets/s3/README.md#persistent-data) keeps a signature sector and five banks of 12 KB. Each save is a whole snapshot with its checksum, written so that the previous one survives an interrupted write. It is not encrypted.
 
+## The PIN
+
+[lock.c](../targets/s3/lock.c) keeps the PIN and its rules, [lock_view.c](../targets/s3/lock_view.c) draws it, and `dispatch_event` in [desktop.c](../targets/s3/desktop.c) gives it every key before the question about an app's hosts, the form of an account, a dialog or the open app. Only the system's own shortcuts come earlier, and they do nothing while the device is locked. `s3_locked()` tells the rest of the system, such as the Portal, which pairs no browser then.
+
+The app in front stays open. Its frame stays in `pixels`, because the lock is composed through the 16-column `window` that the system's own views use, so the RAM plan has the window beside an app and a game too.
+
+The record is 56 bytes under `!system/lock`: the format, when to lock, the wrong tries in a row, a zero, the rounds, a random salt of 16 bytes and 32 bytes of PBKDF2-HMAC-SHA256. A record of another size, format or range locks the device and only lets it be erased.
+
+- The rounds are 40,000, worked 64 at a time between the other tasks. By the count of register accesses in [vault.c](../targets/s3/vault.c) that is about a quarter of a second at 240 MHz. It is an estimate, not a measurement.
+- A try is counted in flash before it is checked, so cutting the power never takes one back. The right PIN sets the count to zero.
+- The record is written whole when the PIN is set and only ever replaced by one of the same size, for which the store has room even when apps have filled it. If the flash itself fails, the count and the waits hold until the next start only, and the right PIN still opens: otherwise a worn flash would cost everything that is stored.
+- The waits run on the time since the start, which setting the clock does not change. After a restart the whole wait begins again.
+- A system from before the lock does not know the record and opens. So does one whose store cannot be read at all. It starts as without any settings and shows `RAM only`: no network, no pairing and nothing that apps stored is there to see, and nobody could tell a device that had a PIN from one that never did.
+
 ## System updates
 
 The running system is never overwritten.
