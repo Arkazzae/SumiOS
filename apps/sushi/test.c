@@ -1481,6 +1481,31 @@ static void test_inbox(void)
     enter();
     CHECK(!strcmp(served(), meeting));
     esc();
+    /* Looked at and left, it is in the history. */
+    int before = files_in("/sushi/history");
+    stage_file("/sushi/inbox.txt", "only here");
+    down(5);
+    enter();
+    stage_wait(1100);
+    esc();
+    CHECK(!stage_file_text("/sushi/inbox.txt"));
+    CHECK_EQ(files_in("/sushi/history"), before + 1);
+    down(2);
+    enter();
+    enter();
+    CHECK(!strcmp(served(), "only here"));
+    esc();
+    /* With no room on the card it stays where it is. */
+    stage_file("/sushi/inbox.txt", "no room");
+    stage_card_space(0);
+    down(5);
+    enter();
+    stage_wait(1100);
+    esc();
+    CHECK(file_is("/sushi/inbox.txt", "no room"));
+    CHECK_EQ(files_in("/sushi/history"), before + 1);
+    stage_card_space(1 << 20);
+    CHECK(os_remove("/sushi/inbox.txt"));
     /* A larger one stays where it is, for its sums. */
     stage_bytes("/sushi/inbox.txt", large, 20000);
     down(5);
@@ -1667,6 +1692,34 @@ static void test_power(void)
         stage_close();
     }
     CHECK(olds > 2 && news > 0);
+    /* What a computer sent is in its file or in the history, whole, and perhaps in both. */
+    int both = 0;
+    last = 0;
+    for (int cut = 1; !last; cut++) {
+        begin("en");
+        stage_close();
+        stage_open(&device);
+        stage_file("/sushi/inbox.txt", "only here");
+        down(5);
+        power = cut;
+        enter();
+        stage_wait(1100);
+        last = power > 0;
+        power = 0;
+        stage_close();
+        power = -1;
+        stage_open(&device);
+        down(2);
+        enter();
+        const char *kept = stage_file_text("/sushi/history/000001.txt");
+        bool there = kept && !strcmp(kept, "sushi 1 \nonly here");
+        bool waits = stage_file_text("/sushi/inbox.txt") != NULL;
+        CHECK(there || waits);
+        both += there && waits;
+        CHECK(!last || (there && !waits));
+        stage_close();
+    }
+    CHECK(both > 0);
 }
 
 /* Any keys, in any order. The sanitizers and the stage look at what happens. */
