@@ -30,7 +30,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
 | [`synth`](synth) | Two octaves on the keyboard, with the names of the chords |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
-| [`toolkit`](toolkit) | Check Wi-Fi signal and channels, ping the gateway, look up DNS and send Wake-on-LAN |
+| [`toolkit`](toolkit) | Wi-Fi channels and a live signal graph, ping, a port range, Wake-on-LAN and a sweep of your network |
 | [`video`](video) | Converted SVI videos with sound from the card |
 | [`weather`](weather) | Hours, seven days and the air of up to 8 places |
 | [`wikipedia`](wikipedia) | Offline article search in SWK indexes |
@@ -111,7 +111,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `ssh` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `synth` | 1.1.2 | 4 | 0.1.0-alpha.7 |
 | `terminal` | 1.1.1 | 4 | 0.1.0-alpha.7 |
-| `toolkit` | 1.0.1 | 4 | 0.1.0-alpha.7 |
+| `toolkit` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `tuner` | 1.1.1 | 4 | 0.1.0-alpha.7 |
 | `video` | 1.0.1 | 4 | 0.1.0-alpha.7 |
 | `vpn` | 1.2.1 | 4 | 0.1.0-alpha.7 |

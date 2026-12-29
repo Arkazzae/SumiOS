@@ -1,39 +1,80 @@
-# Toolkit
+# Wi-Fi Toolkit
 
-Use Left, Right or Tab to change between **Wi-Fi** and **Network**. Up and Down move through the tools, Enter opens one, and Esc returns. The menu starts no network requests.
+A drawer of network tools for the Cardputer: the Wi-Fi around you, its signal
+over time, a ping, a port check, wake-on-LAN, and a look at who is on your own
+network. The drawer starts no requests; each tool asks only its own.
 
-| Wi-Fi | Channels | Signal |
+| Drawer | Wi-Fi | Signal monitor |
 | --- | --- | --- |
-| ![Wi-Fi tools](pictures/wifi-pl.png) | ![Strongest signal on each channel](pictures/channels-pl.png) | ![One gap in the connection](pictures/monitor-pl.png) |
+| ![The five tools](pictures/drawer.png) | ![Channels around you](pictures/networks.png) | ![The signal over time](pictures/monitor.png) |
 
-- **Connection** shows the network name, signal in dBm, channel, security mode, IPv4 address, subnet mask, gateway and DNS server. Enter refreshes the snapshot.
-- **Wi-Fi channels** shows the strongest reported signal on each channel from 1 to 14. Use the arrows to read a bar or Enter to repeat the measurement. A taller bar means a stronger signal. The chart cannot tell how busy a channel is.
-- **Signal monitor** takes another reading about a second after each reply. A red gap marks a sampled loss of connection. A continuous outage counts once. Enter resets the chart and the counter. The monitor runs only on this screen. Short interruptions between readings can go unnoticed.
+Arrows move through the five tools, Enter opens one, Esc goes back.
 
-| Network | Ping | DNS |
-| --- | --- | --- |
-| ![Network tools](pictures/network-pl.png) | ![Four echo attempts](pictures/ping-pl.png) | ![One DNS result](pictures/dns-pl.png) |
+- **Wi-Fi** charts the strongest signal reported on each channel from 1 to 14,
+  and names the clearest. Left and right read a network; Space searches again.
+  **Tab** opens the **signal monitor**, a live graph of your own level, one
+  sample a second. A red band marks a drop, counted once; Backspace clears the
+  graph, Esc returns to the channels. Old firmware without the signal action
+  falls back to the whole snapshot, which may wait for a reconnect.
+- **Ping** takes an address, a number inside your own network, or a name. A name
+  shows the address it resolves to while you type; Enter times four echoes to it
+  and gives the average and the loss. A kept address shows its name, found by a
+  reverse lookup. Esc stops.
+- **Ports** checks the eight usual ports of an address, or a range you type after
+  a colon, up to 32 at once: `nas:8000-8007`, or `:443` for one. Each is open,
+  closed or silent.
+- **Wake** sends one magic packet to a kept computer by its MAC address.
+- **My network** shows your address, mask, gateway, DNS and signal.
 
-- **Ping** with an empty field tests the current gateway. You can also enter your server's host name. Four attempts use the same address. A dash means no reply. Only replies contribute to the average. Esc stops the test.
-- **DNS lookup** asks for one IPv4 address. Ping and DNS share the last name until you close the app. Ctrl + Backspace clears the field.
-- **Wake-on-LAN** takes the twelve hexadecimal digits of your computer's MAC address. The colons appear automatically. Enter shows the address for review. Enter again sends one wake packet. The result confirms only that it was sent.
+The picker keeps the addresses you ping or scan, newest last, and a name you
+give one stays with it. Ctrl + Backspace clears the field.
+
+## Who is on the network
+
+In the Ping or Ports picker, **Tab** sweeps your own subnet — a /24 or narrower
+— one host at a time and lists every one that answers, with its address and MAC.
+Esc stops the sweep where it is. A **trace** (from the service) names each hop to
+a host by its growing TTL. Both walk only inside your own network.
 
 ## Build and test
 
-On the device the service requires a package recognised as official. The standalone build is for development. DNS needs firmware with the new DNS action. On older firmware the monitor falls back to the full connection snapshot, which may wait for a reconnect.
+On the device the service needs a package recognised as official. The standalone
+build is for development.
 
 ```sh
 make build/host/app_toolkit && build/host/app_toolkit
 python3 tools/apps/build.py --out build/toolkit apps/toolkit
 ```
 
-The screenshots and app tests use local fixtures. The two service tests use simulated peers. No traffic goes to your network.
+The screenshots and app tests use local fixtures in three languages. The service
+tests use simulated peers. No traffic goes to your network.
 
 ## Obsługa
 
-Lewo, prawo lub Tab przełącza między **Wi-Fi** i **Siecią**. Góra i dół wybierają narzędzie. Enter otwiera widok, a Esc wraca lub przerywa pomiar.
+Strzałki wybierają jedno z pięciu narzędzi, Enter otwiera, Esc wraca.
 
-- W widoku kanałów strzałki wybierają kanał. Słupki pokazują najsilniejszy sygnał w dBm. Enter ponawia pomiar.
-- Monitor zaznacza przerwy na czerwono. Enter zeruje historię. Wykres nie określa przyczyny rozłączenia.
-- W Ping zostaw pole puste, żeby sprawdzić bramę, albo wpisz nazwę własnego serwera. Cztery próby dają średni czas odpowiedzi i odsetek strat. Zapytanie DNS zwraca adres IPv4 bez wysyłania pingu. Ctrl + Backspace czyści pole.
-- W Wake-on-LAN wpisz 12 cyfr szesnastkowych adresu MAC. Enter pokazuje podgląd, kolejny Enter wysyła pakiet. Esc pozwala poprawić adres.
+- **Wi-Fi** pokazuje najsilniejszy sygnał na każdym kanale i wskazuje
+  najczystszy. Spacja ponawia skan, a **Tab** otwiera **monitor sygnału** —
+  wykres własnego poziomu, próbka co sekundę. Czerwony pasek to przerwa, liczona
+  raz; Backspace czyści wykres.
+- **Ping** przyjmuje adres, numer w Twojej sieci lub nazwę. Nazwa pokazuje adres,
+  na który wskazuje; Enter mierzy cztery echa, średnią i straty.
+- **Porty** sprawdzają osiem typowych portów albo zakres po dwukropku, do 32:
+  `nas:8000-8007`. Każdy jest otwarty, zamknięty lub cichy.
+- **Rozbudź** wysyła pakiet magiczny do komputera po adresie MAC.
+- W pickerze **Tab** przeszukuje Twoją podsieć i wypisuje hosty, które
+  odpowiadają. Esc przerywa. Trasa nazywa kolejne skoki do hosta.
+
+## Русский
+
+Стрелки выбирают один из пяти инструментов, Enter открывает, Esc назад.
+
+- **Wi-Fi** показывает сильнейший сигнал на каждом канале и самый свободный.
+  Пробел повторяет поиск, а **Tab** открывает **монитор сигнала** — график
+  своего уровня, замер раз в секунду. Красная полоса — обрыв, считается один
+  раз; Backspace очищает график.
+- **Пинг** принимает адрес, номер в вашей сети или имя. Имя показывает адрес, на
+  который указывает; Enter измеряет четыре эха, среднее и потери.
+- **Порты** проверяют восемь обычных портов или диапазон после двоеточия, до 32.
+- **Будить** шлёт магический пакет компьютеру по MAC-адресу.
+- В пикере **Tab** обходит вашу подсеть и перечисляет ответившие хосты.

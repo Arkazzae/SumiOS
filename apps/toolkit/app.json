@@ -1,8 +1,11 @@
 {
   "id": "toolkit",
-  "name": "Toolkit",
-  "names": {"pl": "Toolkit", "ru": "Toolkit"},
-  "version": "1.0.1",
-  "summary": "Check Wi-Fi signal, ping your router, look up DNS and wake a computer",
+  "name": "Wi-Fi Toolkit",
+  "names": {
+    "pl": "Toolkit Wi-Fi",
+    "ru": "Wi-Fi Toolkit"
+  },
+  "version": "1.1.0",
+  "summary": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",
   "icon": "icon.svg"
 }

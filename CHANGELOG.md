@@ -9,7 +9,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - [Game Boy](apps/gameboy) now plays Game Boy Color games. Put `.gb` and `.gbc` files in `/gb`.
 - Try [SNES](apps/snes) with the built-in Sky Post or open `.sfc` and `.smc` files from `/snes`. This prototype runs without audio and supports cartridges without extra chips.
 - The page of an app in the Store says who made it. Apps of the project show **Official**.
-- [Toolkit](apps/toolkit) shows Wi-Fi signal over time and marks interruptions. Check the channel chart, ping your router, look up a server name or wake a computer.
+- [Wi-Fi Toolkit](apps/toolkit) grew into a drawer of tools: the Wi-Fi channels and a live signal graph, a ping that names what it reaches, a check of a single port or a typed range, Wake-on-LAN, and a sweep that lists who is on your own network.
 - [2048](apps/slide2048), a new game. Slide with the arrows or WASD, and come back later to the game you left. Thanks to [KikyTokamuro](https://github.com/KikyTokamuro).
 - Set up app accounts in the [Portal](docs/portal.md#settings-and-accounts) over the USB cable, inside Settings. Choose Docker's certificates and key in the browser, and the Portal saves them on the card.
 - See, add and forget saved Wi-Fi networks in the Portal under Settings → Connections.
