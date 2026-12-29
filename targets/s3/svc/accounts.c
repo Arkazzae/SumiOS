@@ -1,8 +1,9 @@
 /* The system's private files on the card, as the release keeps them,
  * on the native FAT:
  *
- * - /accounts/<app>.ini and Docker's dockN.* for the direct services,
- *   read by profile_load and replaced whole by profile_store;
+ * - /accounts/<app>.ini, Docker's dockN.* and SSH's sshN.key for the
+ *   direct services, read by profile_load and replaced whole by
+ *   profile_store;
  * - /accounts/<id>.net, what the owner agreed to and typed for an app that
  *   declares `network` (rules.h), for app_http.c, and beside it <id>.had,
  *   the section agreed to (access.h);
@@ -32,9 +33,11 @@ static void enter(void)
     volume_private = true;
 }
 
+/* No buffer of the card keeps what was read or written here. */
 static void leave(void)
 {
     volume_private = false;
+    s3_files_wipe();
     file_error = before;
 }
 
@@ -346,6 +349,114 @@ int accounts_drop(unsigned n, char *text, char *check, size_t cap)
             }
     leave();
     return 0;
+}
+
+/* ---- The keys for SSH logins ---- */
+
+/* sshN.key has the 32 bytes of the private key and the public one after
+ * them. N is no place in the list, as Docker's is: an account says
+ * "key=N <public key>", and a file with another public key is not its own.
+ * So no change of the list can lead an account to the key of another. A new
+ * key gets a free N, and the list that names it comes after, in one piece. */
+static const char *const ssh_ends[3] = {"key", "ken", "keo"};
+
+static bool ssh_path(char path[40], unsigned n)
+{
+    snprintf(path, 40, "/accounts/ssh%u.key", n);
+    return n >= 1 && n <= SSH_KEY_SLOTS;
+}
+
+/* The slot that a name such as ssh12.key has, with its ending, or 0. */
+static unsigned ssh_slot(const char *name, int *end)
+{
+    unsigned n = 0;
+    if (strncasecmp(name, "ssh", 3) || name[3] < '1' || name[3] > '9')
+        return 0;
+    for (name += 3; *name >= '0' && *name <= '9' && n <= SSH_KEY_SLOTS; ++name)
+        n = n * 10 + (unsigned)(*name - '0');
+    for (*end = 0; *end < 3; ++*end)
+        if (n <= SSH_KEY_SLOTS && *name == '.' && !strcasecmp(name + 1, ssh_ends[*end]))
+            return n;
+    return 0;
+}
+
+/* The files that are there by their ending, a bit for each slot. */
+static bool ssh_look(uint32_t there[3])
+{
+    os_entry_t e;
+    memset(there, 0, 3 * sizeof *there);
+    if (!folder(false))
+        return os_error() == OS_NOT_FOUND;
+    os_folder_t *f = os_folder_open("/accounts");
+    while (f && os_folder_next(f, &e)) {
+        int end;
+        unsigned n = e.folder ? 0 : ssh_slot(e.name, &end);
+        if (n)
+            there[end] |= 1u << n;
+    }
+    bool ok = f && os_error() == OS_OK;
+    if (f)
+        os_folder_close(f);
+    return ok;
+}
+
+unsigned accounts_ssh_put(const uint8_t key[SSH_KEY])
+{
+    uint32_t there[3];
+    enter();
+    bool ok = ssh_look(there);
+    leave();
+    for (unsigned n = 1; ok && n <= SSH_KEY_SLOTS; ++n)
+        if (!((there[0] | there[1] | there[2]) & 1u << n)) {
+            char name[6];
+            snprintf(name, sizeof name, "ssh%u", n);
+            return replace(name, ssh_ends, (const char *)key, SSH_KEY) ? n : 0;
+        }
+    return 0;
+}
+
+bool accounts_ssh_load(unsigned n, const uint8_t public[32], uint8_t key[SSH_KEY])
+{
+    char path[40];
+    enter();
+    os_entry_t e;
+    os_file_t *f = ssh_path(path, n) && folder(false) && os_look(path, &e) && !e.folder && e.size == SSH_KEY ? os_open(path, OS_READ) : NULL;
+    bool ok = f && os_read(f, key, SSH_KEY) == SSH_KEY;
+    if (f)
+        ok = os_close(f) && ok;
+    leave();
+    ok = ok && !memcmp(key + 32, public, 32);
+    if (!ok)
+        wipe(key, SSH_KEY);
+    return ok;
+}
+
+bool accounts_ssh_tidy(char *text, size_t cap)
+{
+    uint32_t named = 0, there[3];
+    int n = text ? profile_load("ssh.ini", text, cap) : 0;
+    /* Without the list nobody knows whose they are. */
+    if (n < 0 && (n != -1 || !volume_live()))
+        return false;
+    for (const char *p = n > 0 ? text : ""; *p; p += strcspn(p, "\n"), p += *p == '\n')
+        if (!strncmp(p, "key=", 4)) {
+            uint8_t public[32];
+            named |= 1u << ssh_key_named(p + 4, public);
+        }
+    if (text)
+        wipe(text, cap);
+    enter();
+    bool ok = ssh_look(there);
+    for (unsigned slot = 1; ok && slot <= SSH_KEY_SLOTS; ++slot)
+        for (int end = 0; ok && end < 3; ++end) {
+            char path[40];
+            if (!(there[end] & 1u << slot) || (!end && named & 1u << slot))
+                continue;
+            snprintf(path, sizeof path, "/accounts/ssh%u.%s", slot, ssh_ends[end]);
+            ok = os_remove(path);
+        }
+    leave();
+    return ok;
 }
 
 /* ---- What the owner gave an app that declares its hosts (access.h) ---- */

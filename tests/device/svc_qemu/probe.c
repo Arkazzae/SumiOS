@@ -783,21 +783,14 @@ static bool docker(void)
 /* ---- SSH ------------------------------------------------------------------- */
 
 /* The runner's sshd through the release direct.c and svc/ssh.c. The
- * logins that must succeed use the test-only public key, as an
- * unprivileged sshd checks no password; the password path is checked as
- * a refusal. The runner judges every line, and skips them without sshd. */
-extern const uint8_t *svc_ssh_test_key;
-#include "ssh_test.h"
-
-static bool ssh_job(const char *marker, const char *input, unsigned limit, bool key)
+ * logins that must succeed use the key on the card, as an unprivileged
+ * sshd checks no password; the password path is checked as a refusal. The
+ * runner judges every line, and skips them without sshd. */
+static bool ssh_job(const char *marker, const char *input, unsigned limit)
 {
-    static const uint8_t seed[32] = SSH_TEST_SEED;
     line_t l = {0};
     int n;
-    svc_ssh_test_key = key ? seed : NULL;
-    bool ok = job(&l, marker, "ssh", "exec", input, limit, &n);
-    svc_ssh_test_key = NULL;
-    if (!ok)
+    if (!job(&l, marker, "ssh", "exec", input, limit, &n))
         return fail("!svc-ssh\n");
     hex(&l, fnv((const uint8_t *)answer.out, n > 0 ? (size_t)n : 0, 2166136261u));
     put(&l, " ");
@@ -808,11 +801,11 @@ static bool ssh_job(const char *marker, const char *input, unsigned limit, bool 
 
 static bool ssh(void)
 {
-    return ssh_job("@svc-ssh-exec", "0\necho hello; echo there", 8191, true) &&
-           ssh_job("@svc-ssh-limit", "0\nhead -c 30000 /dev/zero | tr '\\0' x", 4096, true) &&
-           ssh_job("@svc-ssh-status", "0\necho out; echo err 1>&2; exit 3", 8191, true) &&
-           ssh_job("@svc-ssh-pin", "1\necho never", 8191, true) &&
-           ssh_job("@svc-ssh-password", "0\necho never", 8191, false);
+    return ssh_job("@svc-ssh-exec", "0\necho hello; echo there", 8191) &&
+           ssh_job("@svc-ssh-limit", "0\nhead -c 30000 /dev/zero | tr '\\0' x", 4096) &&
+           ssh_job("@svc-ssh-status", "0\necho out; echo err 1>&2; exit 3", 8191) &&
+           ssh_job("@svc-ssh-pin", "1\necho never", 8191) &&
+           ssh_job("@svc-ssh-password", "2\necho never", 8191);
 }
 
 /* ---- WireGuard ------------------------------------------------------------ */

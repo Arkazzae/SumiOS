@@ -16,7 +16,10 @@
 #include "../fiber.h"
 #include "../svc/glue.h"
 #include "../svc/room.h"
+#include "../svc/settings.h"
 #include "../svc/svc.h"
+#include "../ssh/ed25519.h"
+#include "../ssh/key.h"
 #include "../ssh/ssh.h"
 #include "direct.h"
 #include "sumios/system.h"
@@ -86,6 +89,19 @@ int music_command(const char *action, const os_track_t *tracks, int count, int f
     (void)first;
     (void)d;
     return OS_CHANGED;
+}
+
+/* The key files, one of them, as accounts.c gives it. */
+static uint8_t key[SSH_KEY];
+static unsigned key_slot, loads;
+
+bool accounts_ssh_load(unsigned slot, const uint8_t public[32], uint8_t out[SSH_KEY])
+{
+    ++loads;
+    if (slot != key_slot || memcmp(public, key + 32, 32))
+        return false;
+    memcpy(out, key, SSH_KEY);
+    return true;
 }
 
 /* ---- Fibers ------------------------------------------------------------------ */
@@ -172,6 +188,14 @@ static void profile(const char *pin, const char *password, unsigned to)
     REQUIRE(n > 0 && (size_t)n < sizeof ini);
 }
 
+static void with_key(unsigned slot, const uint8_t public[32])
+{
+    char tail[SSH_KEY_TAIL + 1];
+    ssh_key_tail(public, tail);
+    size_t n = strlen(ini);
+    snprintf(ini + n, sizeof ini - n, "key=%u %s\n", slot, tail);
+}
+
 static server_t plain(void)
 {
     static const char text[] = "line one\n\x1b[31mred\x1b[0m\ttab\nend\n";
@@ -241,6 +265,58 @@ static void results(void)
     CHECK_EQ(svc_posix_connections(), before);
 }
 
+/* The lent page has no trace of the key after a request. */
+static bool traces(void);
+
+static void keys(void)
+{
+    REQUIRE(RAND_bytes(key, 32) == 1);
+    ed_public(key, key + 32);
+    key_slot = 3;
+    /* With a password as well, which stays here. */
+    for (int password = 0; password < 2; ++password) {
+        server_t srv = plain();
+        srv.user_key = key + 32;
+        profile(pin, password ? "pass word" : "", 22);
+        with_key(3, key + 32);
+        CHECK(request(&srv, "exec", "id", 8192, 1) > 0);
+        CHECK(srv.authenticated && !srv.password_seen);
+        CHECK(!traces());
+    }
+    /* The server does not know the key: refused, with no password after it. */
+    uint8_t other[32];
+    REQUIRE(RAND_bytes(other, 32) == 1);
+    server_t srv = plain();
+    srv.user_key = other;
+    CHECK_EQ(request(&srv, "exec", "id", 8192, 1), OS_DENIED);
+    CHECK(srv.logins && !srv.password_seen && !srv.authenticated && !traces());
+    /* A changed host sees neither. */
+    srv = plain();
+    srv.user_key = key + 32;
+    profile("SHA256:0123456789012345678901234567890123456789012", "pass word", 22);
+    with_key(3, key + 32);
+    CHECK_EQ(request(&srv, "exec", "id", 8192, 1), OS_DENIED);
+    CHECK(!srv.logins && !srv.password_seen);
+    /* No file, or the one of another key: refused before any connection. */
+    unsigned before = svc_posix_connections();
+    profile(pin, "pass word", 22);
+    with_key(4, key + 32);
+    CHECK_EQ(request(NULL, "exec", "id", 8192, 1), OS_DENIED);
+    profile(pin, "pass word", 22);
+    with_key(3, other);
+    CHECK_EQ(request(NULL, "exec", "id", 8192, 1), OS_DENIED);
+    /* Neither a password nor a key, and a name that is none. */
+    unsigned asked = loads;
+    profile(pin, "", 22);
+    CHECK_EQ(request(NULL, "exec", "id", 8192, 1), OS_UNCONFIGURED);
+    profile(pin, "pass word", 22);
+    strcat(ini, "key=3 short\n");
+    CHECK(request(NULL, "exec", "id", 8192, 1) < 0);
+    CHECK_EQ(svc_posix_connections(), before);
+    CHECK_EQ(loads, asked);
+    profile(pin, "pass word", 22);
+}
+
 static void waits(void)
 {
     /* 20 s of silence before the output, on virtual time: the release
@@ -268,10 +344,18 @@ static void waits(void)
 enum { LENT = 65536 - 11648 };
 static _Alignas(16) uint8_t page[LENT];
 
+static bool traces(void)
+{
+    for (size_t i = 0; i + 16 <= sizeof page; ++i)
+        if (!memcmp(page + i, key, 16))
+            return true;
+    return false;
+}
+
 static void room(void)
 {
-    CHECK(sizeof(ssh_t) + 4896 + 16 <= LENT);
-    printf("ssh_t takes %zu bytes of the lent page\n", sizeof(ssh_t));
+    CHECK(sizeof(ssh_t) + SSH_KEY + 4896 + 16 <= LENT);
+    printf("ssh_t and the key take %zu bytes of the lent page\n", sizeof(ssh_t) + SSH_KEY);
     REQUIRE(svc_room_recall());
     unsigned before = svc_posix_connections();
     CHECK_EQ(request(NULL, "exec", "id", 8192, 1), OS_FAILED_REQUEST);
@@ -301,6 +385,7 @@ int main(void)
     svc_posix_route("ssh.example.test", DEAD_PORT, ntohs(a.sin_port));
     svc_room_lend(page, sizeof page);
     results();
+    keys();
     waits();
     room();
     if (!test_failures)

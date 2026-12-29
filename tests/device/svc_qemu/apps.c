@@ -8,6 +8,7 @@
 #include "fiber.h"
 #include "freertos/task.h"
 #include "svc/net.h"
+#include "svc/settings.h"
 #include "svc/tasks.h"
 #include "card/files.h"
 #include "card/volume.h"
@@ -64,12 +65,15 @@ static const char mail_ini[] = "[profile]\nname=Home\nhost=mail.example.test\nsm
 static const char ftp_ini[] = "[profile]\nname=Files\nhost=ftp.example.test\nuser=files\n"
                               "password=file-box\nroot=/pub\nupload=1\n";
 /* The runner's sshd: the user who runs it, its host key's pin from the
- * build (ssh_test.h), then the same host with another pin. */
+ * build (ssh_test.h), with a key. Then the same host with another pin, and
+ * with a password, which an unprivileged sshd refuses. */
 #include "ssh_test.h"
 static const char ssh_ini[] = "[profile]\nname=Lab\nhost=ssh.example.test\nuser=" SSH_TEST_USER
-                              "\npassword=not-the-password\npin=" SSH_TEST_PIN "\n"
+                              "\nkey=" SSH_TEST_NAME "\npin=" SSH_TEST_PIN "\n"
                               "[profile]\nname=Other\nhost=ssh.example.test\nuser=" SSH_TEST_USER
-                              "\npassword=not-the-password\npin=" SSH_TEST_OTHER_PIN "\n";
+                              "\nkey=" SSH_TEST_NAME "\npin=" SSH_TEST_OTHER_PIN "\n"
+                              "[profile]\nname=Word\nhost=ssh.example.test\nuser=" SSH_TEST_USER
+                              "\npassword=not-the-password\npin=" SSH_TEST_PIN "\n";
 static const char chat_txt[] = "url=https://chat.example.test/v1/chat\nmodel=demo-1\nkey=test-key";
 
 /* The accounts go through profile_store, as the paired browser saves
@@ -79,7 +83,7 @@ bool app_accounts(void)
 {
     bool ok = profile_store("news", news_ini) && profile_store("nami", nami_ini) &&
               profile_store("mail", mail_ini) && profile_store("ftp", ftp_ini) &&
-              profile_store("ssh", ssh_ini);
+              accounts_ssh_put((const uint8_t[SSH_KEY])SSH_TEST_KEY) == 1 && profile_store("ssh", ssh_ini);
     volume_private = true;
     os_file_t *f = os_open("/chat.txt", OS_WRITE);
     ok = f && os_write(f, chat_txt, sizeof chat_txt - 1) && ok;
@@ -89,7 +93,7 @@ bool app_accounts(void)
     /* An app sees neither. */
     os_entry_t e;
     ok = ok && !os_look("/accounts", &e) && !os_look("/chat.txt", &e) &&
-         !os_open("/accounts/news.ini", OS_READ);
+         !os_open("/accounts/news.ini", OS_READ) && !os_open("/accounts/ssh1.key", OS_READ);
     s3_files_release();
     return ok;
 }
