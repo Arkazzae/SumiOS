@@ -1692,6 +1692,22 @@ static void nothing_there(const char *l)
     CHECK(pictured("empty-folder-menu", l));
     stage_press(OS_KEY_ESC, 0);
     stage_press(OS_KEY_ESC, 0);
+    /* With a file on its way the text stays above the strip, also the longest one. */
+    stage_file("/beach.jpg", "x");
+    stage_close();
+    stage_open(&app_files);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_UP, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(pictured("empty-folder-moving", l));
+    stage_close();
+    os_remove("/beach.jpg");
+    stage_forget();
+    stage_open(&app_files);
     hold_card(true);
     stage_press(OS_KEY_ENTER, 0);
     stage_wait(100);

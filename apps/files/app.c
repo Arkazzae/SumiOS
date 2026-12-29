@@ -2267,7 +2267,8 @@ static void draw_browse(files_t *f, gfx_surface_t *s)
         files_scene(s, f->error == OS_NO_CARD ? FILES_NO_CARD
                        : f->error             ? top ? FILES_CARD_BAD : FILES_FOLDER_BAD
                        : top                  ? FILES_CARD_EMPTY
-                                              : FILES_FOLDER_EMPTY);
+                                              : FILES_FOLDER_EMPTY,
+                    strip_shown(f));
         if (strip_shown(f))
             strip(f, s);
     }
@@ -2441,7 +2442,7 @@ static void draw_card(const files_t *f, gfx_surface_t *s)
         gfx_clear(s, ink(ground).value);
         text(s, 12, 17, say(TEXT_CARD), OS_FONT_12_BOLD, GFX_LEFT, dim);
         if (!f->total_kb) {
-            files_scene(s, FILES_NO_CARD);
+            files_scene(s, FILES_NO_CARD, false);
             return;
         }
         uint64_t free_kb = f->free_kb;

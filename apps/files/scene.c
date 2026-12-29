@@ -22,7 +22,7 @@ static void folder(gfx_surface_t *s, unsigned front, unsigned inside)
     soft_shape(s, flap, 4, 8, front);
 }
 
-void files_scene(gfx_surface_t *s, files_scene_t what)
+void files_scene(gfx_surface_t *s, files_scene_t what, bool strip)
 {
     static const text_t words[][2] = {
         [FILES_FOLDER_EMPTY] = {TEXT_FOLDER_EMPTY, TEXT_MENU},
@@ -40,6 +40,7 @@ void files_scene(gfx_surface_t *s, files_scene_t what)
         crack(s, 146, 40, 80, 70, GROUND);
     } else
         folder(s, ORANGE, INSIDE);
-    beside(s, 12, 58, 126, text_in(os_language(), words[what][0]),
+    /* Four lines of text end above the strip. */
+    beside(s, 12, strip ? 50 : 58, 126, text_in(os_language(), words[what][0]),
            text_in(os_language(), words[what][1]), TEXT_INK, SOFT);
 }
