@@ -17,6 +17,10 @@ NAMES = ("s3_ram_start", "s3_fault_stop", "s3_fault_record", "s3_fault", "s3_clo
 AT = {name: TEXT + 0x100 + 0x40 * i for i, name in enumerate(NAMES)}
 AT["idle_vectors"] = VECTORS = TEXT + 0x400
 FAR = IROM + 0x100  # A function in flash.
+# The piece that the start copies to RAM: a constant, its entry and one more.
+MOVED, MOVED_END = IROM + 0x300, IROM + 0x3C0
+SWITCH, ROUND, MOVER = MOVED + 0x40, MOVED + 0x80, IROM + 0x3C0
+AT |= {"s3_flash_speed_switch": SWITCH, "round_trip": ROUND, "switch_moved": MOVER}
 
 
 def l32r_bytes(at, literal):
@@ -24,13 +28,16 @@ def l32r_bytes(at, literal):
     return bytes((0x81, offset & 255, offset >> 8))
 
 
-def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}, sram=False, marks={}):
+def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}, sram=False, marks={}, piece=()):
     """An ELF with these words at the start of .text and of .irom, the
     functions of 0x40 bytes, the vectors, the table of buffers, data words and
-    the bytes of some instructions by address. sram adds .sram0 with the words
+    the bytes of some instructions by address. piece has the first words of the
+    piece that is copied. sram adds .sram0 with the words
     too, marks more symbols as name: (address, size, kind)."""
     words = b"".join(struct.pack("<I", v) for v in literals)
     text, irom = bytearray(words.ljust(0x800, b"\0")), bytearray(words.ljust(0x400, b"\0"))
+    copied = b"".join(struct.pack("<I", v) for v in piece)[:0x40]
+    irom[MOVED - IROM:MOVED - IROM + len(copied)] = copied
     for at, content in code.items():
         if at < TEXT:
             continue  # Nothing here turns a cache off in SRAM0.
@@ -44,6 +51,7 @@ def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}
         rows.append(("s3_ram_buffers", table, 24, 1))
     if data:
         rows.append(("ways", DROM, 4 * len(data), 1))
+    marks = {"flash_moved": (MOVED, 0, 0), "flash_moved_end": (MOVED_END, 0, 0), **marks}
     rows += [(name, *mark) for name, mark in marks.items()]
     for name, value, size, kind in rows:
         symbols.append(struct.pack("<IIIBBH", len(strings), value, size, 0x10 | kind, 0, 1))
@@ -102,7 +110,7 @@ class Check(unittest.TestCase):
     def wrong(self, part, literals=(), elf={}, between={}, flash={}, planned=True, **bodies):
         """elf has the arguments of image(), but for the words."""
         disassemble, code = objdump(between, bodies, flash)
-        found = ramcheck.check(image(literals, code=code, **elf), disassemble, planned)
+        found = ramcheck.check(image(literals, code=code, piece=literals, **elf), disassemble, planned)
         if part is None:
             self.assertEqual(found, [])
         else:
@@ -195,6 +203,37 @@ class Check(unittest.TestCase):
         self.wrong("helper: loads", [IROM], s3_fault=[("beqz", f"a2, {AT['helper']:x} <helper>")],
                    helper=[l32r("a2", 0)])
 
+    def test_the_piece_that_is_copied(self):
+        def switch(part, literals=(), elf={}, body=(), round=(), mover=()):
+            self.wrong(part, literals, elf=elf, s3_flash_speed_switch=list(body), round_trip=list(round),
+                       switch_moved=list(mover))
+
+        words = [ROM, DISABLE_D, IROM, AT["helper"], ROUND]
+        ok = [l32r("a8", 1, MOVED), ("callx8", "a8"), ("call8", f"{ROUND:x} <round_trip>")]
+        switch(None, words, body=ok, round=[l32r("a8", 0, MOVED), ("callx8", "a8")])
+        for way in ("call8", "j"):
+            for target in (AT["helper"], FAR):  # In RAM too: the distance changes.
+                switch("out of the piece that is copied", words, body=[(way, f"{target:x} <x>")])
+                switch("out of the piece that is copied", words, body=ok, round=[(way, f"{target:x} <x>")])
+        switch("out of the piece that is copied", words, body=[l32r("a8", 3, MOVED), ("callx8", "a8")])
+        # Its own address, where it is linked.
+        switch(f"loads 0x{ROUND:08X}", words, body=[l32r("a8", 4, MOVED), ("callx8", "a8")])
+        switch(f"loads 0x{IROM:08X}", words, body=ok, round=[l32r("a2", 2, MOVED)])
+        # A constant that stays behind.
+        switch("is not in the resident code", words, body=[l32r("a2", 0, IROM)])
+        switch("is not in the resident code", words, body=[l32r("a2", 0, TEXT)])
+        switch("calls through a pointer", words, body=[("callx8", "a8")])
+        # The copy is what runs, not the piece itself.
+        switch("into the piece where it is linked", mover=[("call8", f"{SWITCH:x} <x>")])
+        switch("into the piece where it is linked", mover=[("j", f"{SWITCH:x} <x>")])
+        switch("into the piece where it is linked", [SWITCH], mover=[l32r("a8", 0, IROM), ("callx8", "a8")])
+        switch(None, [SWITCH, IROM], mover=[l32r("a8", 0, IROM), ("add.n", "a8, a8, a9"), ("callx8", "a8")])
+        switch("runs over the end", elf=dict(sizes={"round_trip": 0x41}), body=ok, literals=words)
+        switch("not in the piece", elf=dict(marks={"flash_moved": (SWITCH + 4, 0, 0)}))
+        switch("not in the piece", elf=dict(marks={"flash_moved_end": (MOVED, 0, 0)}))
+        for name in ("s3_flash_speed_switch", "switch_moved"):
+            switch(f"{name} is not linked", elf=dict(functions={n: a for n, a in AT.items() if n != name}))
+
     def test_switching_functions_are_found(self):
         """A function that turns a cache off is a root wherever it is."""
         far = {**AT, "writer": FAR}
@@ -283,6 +322,7 @@ class Check(unittest.TestCase):
         self.wrong("without holding the interrupt", words, helper=off + [("rsil", "a3, 5")], flash=entry, **good)
         # The start turns them off before there is an interrupt.
         self.wrong(None, words, s3_ram_start=off, flash=entry, **good)
+        self.wrong(None, words, s3_flash_speed_switch=[l32r("a8", 1, MOVED), ("callx8", "a8")], flash=entry, **good)
         # Registers that the entry does not keep.
         for mnemonic, operands in (("add.s", "f1, f2, f3"), ("ee.vld.128.ip", "q0, a2, 16"), ("lsi", "f0, a2, 0"),
                                    ("muls.aa.ll", "a2, a3"), ("umul.aa.hh", "a2, a3")):

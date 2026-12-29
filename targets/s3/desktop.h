@@ -2,6 +2,7 @@
 #include "gfx/stream.h"
 #include "sumios/system.h"
 #include "sumios/key.h"
+#include "flash_speed.h"
 #ifdef S3_CARD
 #include "card/read.h"
 #endif
@@ -72,6 +73,7 @@ typedef struct {
     enum motion_view motion;
     os_tilt_t tilt;
     int64_t now, next_draw;
+    s3_flash_speed_t flash; /* For the lines that a start sends. */
 } desktop_t;
 
 /* Packages may write the SDK's padded row directly. Only visible rows

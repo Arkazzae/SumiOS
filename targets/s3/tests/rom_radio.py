@@ -21,7 +21,7 @@ import xtensa_elf  # noqa: E402
 ROM = (0x40000404, 0x40060000)      # below: vectors and the reset entry
 RADIO = range(0x40002A78, 0x40006438, 12)   # the entry of each routine
 KNOWN = {
-    0x400009FC, 0x40000A14, 0x40000A20, 0x40000A50, 0x40000AEC,     # flash
+    0x400009FC, 0x40000A14, 0x40000A20, 0x40000A50, 0x40000A5C, 0x40000AEC, # flash
     0x400011F4,                                                     # memcpy
     0x40001650, 0x400016B0, 0x400016D4, 0x400016E0, 0x4000174C, 0x40001758, 0x40001764,
     0x4000186C, 0x40001878, 0x40001884, 0x40001890, 0x400018B4, 0x400018C0,

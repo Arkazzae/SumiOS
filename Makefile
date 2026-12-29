@@ -43,7 +43,7 @@ TESTS   += $(BUILD)/test_pictures_compare
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_lock
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
+TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_flash_speed $(BUILD)/test_s3_arena
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store $(BUILD)/test_s3_dev_store $(BUILD)/test_s3_svc_update
 TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
@@ -95,7 +95,7 @@ TESTS   += $(BUILD)/test_s3_vendor_wpa_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-lock-mutants test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-ssh-time test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
+.PHONY: test clean test-s3-host test-s3-lock-mutants test-s3-clock-mutants test-s3-flash-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-ssh-time test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
 test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-ssh-time test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
@@ -697,6 +697,16 @@ test-s3-lock-mutants:
 
 test-s3-clock-mutants:
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/clock_mutants.py
+
+# The faster flash, likewise. It includes flash.c too, for writes after each outcome.
+$(BUILD)/test_s3_flash_speed: targets/s3/tests/test_flash_speed.c targets/s3/flash_speed.c targets/s3/flash_speed.h \
+                              targets/s3/flash.c targets/s3/flash.h targets/s3/ram_data.h targets/s3/runtime.c \
+                              targets/s3/vendor/on.h $(BUILD)/ram/ram_plan.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD)/ram -o $@ $<
+
+test-s3-flash-mutants: $(BUILD)/ram/ram_plan.h
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/flash_mutants.py $(BUILD)/ram
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
                             targets/s3/scheduler.h tests/test.h
