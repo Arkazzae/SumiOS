@@ -150,7 +150,7 @@ against that and against other computers there:
 |---|---|
 | The joined network has to be WPA2 or WPA3. In an open one the Portal does not start, and it ends when the Cardputer moves to one. The row says why. | `closed` in [portal.c](portal.c) |
 | Only addresses of the own subnet are heard. A SYN from elsewhere gets no answer. | `near` of the listener in [the stack](../ip/README.md) |
-| A request has to name our address or our mDNS name in `Host`. A page from elsewhere that points its own name here (DNS rebinding) gets `403`. | [http.c](http.c) |
+| A request has to name our address or our mDNS name in `Host`. A page from elsewhere that points its own name here (DNS rebinding) gets `421`. | [http.c](http.c) |
 | Adding a network, every secret of an account and downloads from `/passwords` answer `403 cable`. The page says to use the cable. | `cable`, `typed` and `hidden` in [http.c](http.c) |
 | Three wrong codes delay the next one, as over the cable. The tenth ends the Portal. | `WRONG_CODES` |
 | Ten minutes without a request end it. The page asks for the status by itself, and that does not count. Neither does a request without a session. | `FORGOTTEN` |
@@ -167,7 +167,19 @@ secret. `ssh key` with the text of a private key stays with the cable, so the
 list then has to look past the action.
 
 What is left: whoever knows the password of the network and records its frames
-can read files on their way and take the cookie of a session. HTTPS would need
+can read files on their way and take the cookie of a session. Until the Portal
+ends or that session signs out, the cookie does what the browser may do:
+
+* Read, change and delete files on the card. The vault in `/passwords` cannot be
+  downloaded or changed, and `/accounts` is not served at all.
+* Change the settings and forget a saved network.
+* See the servers and names of app accounts, never a stored secret, and remove
+  accounts, or give and take back an app's permission to connect to its servers.
+* Install, update and [remove apps](#the-store). Only packages that the signed
+  list of official apps names, by size and SHA-256, can be installed, so nobody
+  brings code of their own. Removing an app takes its account too.
+
+HTTPS would need
 [about 18 KB for each connection](../tls/README.md), which is not free beside
 an app and a job of the services.
 
