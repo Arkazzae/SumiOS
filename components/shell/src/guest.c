@@ -48,8 +48,9 @@ void open_guest(shell_t *sh, int why)
 void shell_choose(shell_t *sh, bool back, int64_t now)
 {
     go(sh, SHELL_SETTINGS);
+    uint8_t before = sh->asked_count;
     open_row(sh, ROW_GUEST);
-    sh->asked_count = 0; /* It has asked for the plain page. */
+    sh->asked_count = before; /* It has asked for the plain page. */
     open_guest(sh, back ? LINK_GUEST_CAME_BACK : LINK_GUEST_CHOICE);
     sh->guest.start = true;
     sh->guest.until = back ? 0 : (uint32_t)(now / 1000) + WAIT_MS;
@@ -72,9 +73,10 @@ static void leave(shell_t *sh)
 
 void shell_refuse_guest(shell_t *sh, const ui_dialog_t *dialog)
 {
+    uint8_t before = sh->asked_count;
     if (sh->edit == EDIT_GUEST)
         leave(sh);
-    sh->asked_count = 0;
+    sh->asked_count = before; /* Nothing is open that has to close. */
     shell_refuse(sh, dialog);
 }
 
