@@ -165,6 +165,22 @@ whole 65,280 byte frame, so its memory is free for others when no app runs.
 The rescue and the images without the DMA still draw a whole frame and send
 it with `s3_panel_draw`.
 
+Two things lie over any finished strip, whoever drew it: the
+[badge](badge.c) of the keyboard layout for a second, and the
+[banner](banner.h) with a sign, a title and a line for four. While the badge
+shows, the banner waits underneath, as both use the top of the screen.
+
+A [screenshot](shot.h) is the prepared picture without those two, composed by
+the same code. Its memory is the two strips, which are idle between
+pictures: a kilobyte for the [encoder](../../components/shot/include/shot/png.h),
+one for the open file and eight rows of the picture. A frame of an app is read
+where it lies. A screen of the system has no frame, so it is composed 17
+times for its 135 rows, with a sum each time that shows whether it is still the
+same picture. If not, the file starts again, at most five times. Each turn of the
+scheduler composes once or writes about one sector of data, with the sectors
+of the table that go with it, and the sound runs in between. Drawing, keys
+and the counting views wait until the end.
+
 The host previews compose every picture twice by strips, in another order and
 piece size, and check it against the whole frame where there is one. They send
 it over a model of the board too, with failed transfers.

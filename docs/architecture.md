@@ -15,6 +15,7 @@ SumiOS is written in C and runs on one core of the ESP32-S3, with no operating s
 | `components/gfx/` | Surfaces, drawing, text, layers and streaming; assembly for the hot loops |
 | `components/audio/`, `components/player/` | Decoding and playing music, see [audio.md](audio.md) |
 | `components/ui/` | System look: focus, lists, dialogs, text fields, motion |
+| `components/shot/` | Screenshots as PNG files, a row at a time |
 | `components/shell/` | First start, home, launcher, search and settings as one state machine, without the device |
 | `components/system/` | The library of apps and other logic without hardware |
 | `sdk/` | The app interface: the only headers an app may include |
