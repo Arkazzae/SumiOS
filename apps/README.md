@@ -32,6 +32,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`snake`](snake) | The classic, with a snake that glides |
 | [`snes`](snes) | Play Sky Post or try .sfc and .smc cartridges. Audio is unavailable. |
 | [`spectrum`](spectrum) | The sound around you as bars, a wave or a waterfall |
+| [`sushi`](sushi) | Decode, unpack, hash and convert text, and make passwords and keys |
 | [`synth`](synth) | Two octaves on the keyboard, with the names of the chords |
 | [`terminal`](terminal) | A read-only shell for the card with pipes and command history (in development) |
 | [`toolkit`](toolkit) | Wi-Fi channels and a live signal graph, ping, a port range, Wake-on-LAN and a sweep of your network |
