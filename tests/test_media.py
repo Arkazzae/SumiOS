@@ -103,12 +103,48 @@ class Media(unittest.TestCase):
                 subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi",
                                 "-i", "color=c=red:size=160x90:rate=15", *sound,
                                 "-t", "1", "-c:v", "ffv1", "-y", str(source)], check=True)
-                video.convert(source, dest)
+                video.convert(source, dest, legacy=True)
                 raw = dest.read_bytes()
                 self.assertEqual(raw[:4], b"SVI1")
                 self.assertEqual(len(raw), 4 + 15 * 17790)
                 self.assertGreater(struct.unpack_from("<H", raw, 4 + 120 * 68)[0] >> 11, 28)
                 self.assertEqual(raw[4 + 16320:4 + 17790], bytes(1470))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg needed")
+    def test_video2(self):
+        source, dest = self.root / "tall.mkv", self.root / "tall.svi"
+        srt = self.root / "test.srt"
+        srt.write_text("1\n00:00:00,250 --> 00:00:00,750\nŻółć\n", encoding="utf-8-sig")
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi",
+                        "-i", "testsrc2=size=128x192:rate=24", "-t", "1",
+                        "-c:v", "ffv1", "-y", str(source)], check=True)
+        video.convert(source, dest, silent=True, srt=srt)
+        raw = dest.read_bytes()
+        tag, fps, frames, table = struct.unpack_from("<4sIII", raw)
+        self.assertEqual((tag, fps, frames), (b"SVI2", 24, 24))
+        self.assertEqual(len(raw), table + 4 * frames)
+        pos = 16
+        for i in range(frames):
+            self.assertEqual(struct.unpack_from("<I", raw, table + i * 4)[0], pos)
+            size, length = struct.unpack_from("<HH", raw, pos)
+            pos += 4
+            pcm = 2 * (((i + 1) * 11025 // fps) - (i * 11025 // fps))
+            self.assertEqual(raw[pos:pos + pcm], bytes(pcm))
+            pos += pcm
+            self.assertEqual(raw[pos:pos + length], "Żółć".encode() if 6 <= i < 18 else b"")
+            pos += length
+            frame = raw[pos:pos + size]
+            self.assertTrue(frame.startswith(b"\xff\xd8") and frame.endswith(b"\xff\xd9"))
+            self.assertIn(b"\xff\xc0\x00\x11\x08\x00\x87\x00\xf0\x03\x01\x22", frame)
+            self.assertLessEqual(size, video.JPEG_MAX)
+            pos += size
+        self.assertEqual(pos, table)
+        srt.write_text("1\n00:00:00,250 -->\noops\n")
+        with self.assertRaises(ValueError):
+            video.convert(source, dest, silent=True, srt=srt)
+        self.assertEqual(dest.read_bytes(), raw)
+        with self.assertRaises(ValueError):
+            video.convert(source, dest, fps=14)
 
 
 if __name__ == "__main__":

@@ -12,5 +12,8 @@
   "paused": "Пауза",
   "mute": "Без звука",
   "hint": "Пробел старт   ← → 5 с   M звук",
-  "reading": "Чтение карты"
+  "reading": "Чтение карты",
+  "bench": "B  Тест FPS",
+  "stats": "F FPS   S титры",
+  "return": "Enter   Назад"
 }
