@@ -101,6 +101,9 @@ static void bookmark(movie_t *a, bool done)
 
 static void stop(movie_t *a, bool error)
 {
+    /* Closing the file replaces the error from the last read or seek. */
+    if (error)
+        a->list.no_card = os_error() == OS_NO_CARD;
     sound(a, false);
     if (a->file)
         os_close(a->file);
