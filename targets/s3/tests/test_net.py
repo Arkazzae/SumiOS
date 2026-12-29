@@ -353,7 +353,7 @@ class Air(Cable):
 
     def turn_on(self):
         self.command(2014)
-        self.command(2013)
+        self.command(2025)
         return self
 
     def send(self, data, dest=None):
@@ -3239,7 +3239,7 @@ class OverWifi(unittest.TestCase):
         self.assertEqual([f[47] for f in answer], [20])  # RST and ACK, as for any port.
 
     def test_waits_for_the_network(self):
-        self.w.command(2013)
+        self.w.command(2025)
         self.assertEqual((self.w.state, self.w.code), (1, bytes(6)))
         self.w.second()
         self.assertEqual(self.w.state, 1)
@@ -3248,18 +3248,18 @@ class OverWifi(unittest.TestCase):
         self.assertRegex(self.w.code, b"^[0-9]{6}$")
 
     def test_no_network(self):
-        self.w.command(2013)
+        self.w.command(2025)
         self.w.command(2017)
         self.assertEqual(self.w.state, 1)
         self.w.command(2017)
         self.ended(NO_WIFI)
-        self.w.command(2020)
-        self.w.command(2013)
+        self.w.command(2026)
+        self.w.command(2025)
         self.ended(NO_WIFI)
 
     def test_wifi_is_off(self):
         self.w.command(2018)
-        self.w.command(2013)
+        self.w.command(2025)
         self.ended(WIFI_OFF)
         self.w.command(2018)
         self.on()
