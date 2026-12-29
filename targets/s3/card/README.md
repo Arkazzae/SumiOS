@@ -123,12 +123,26 @@ is refused while the switch is off, and asks again once it is off the list.
 An app that is not official starts after two answers of its owner: the switch
 in Settings, which is off at first, and Enter on a [page](../sideload.h) about
 this exact build. Both are in [`permit.c`](permit.c), one value of the settings
-store: a byte for the switch and the SHA-256 of at most 31 builds. They change
-together, outlast a power cut and go with a factory reset. Apps share the
-system's memory, so this protects from accidents and not from a hostile app.
+store: a byte for the switch and the question, and the SHA-256 of at most 31
+builds. They change together, outlast a power cut and go with a factory reset.
+Apps share the system's memory, so this protects from accidents and not from a
+hostile app.
 
 - `permit_says` answers in this order: a reserved id, the switch, the list.
   Reserved are the ids whose apps get the owner's passwords and accounts.
+- **Without the question**, a second row in Settings that is there while the
+  switch is on, `s3_sideload_answers` gives the yes of the page itself. The
+  rest is the same: the build is hashed, gets on the list and goes off it if
+  it did not get to flash. If there is no room, the version in flash opens.
+  Reserved ids stay refused, and a build that would take the place of an
+  official app in flash still asks. Only keys on the device change the row. No call
+  for apps and no form of the Portal does, and turning the switch off and on
+  brings the question back.
+- **What an app saved belongs to its id**, not to one build: its values, its
+  account and the owner's word on its servers, as long as it names the same
+  ones. So the next build under that id has them, whoever made it. The page
+  is where the owner can stop that. Without the question nothing says so at
+  the start, unless the one in flash is official.
 - **Before the copy** the library hashes the file on the card, up to 256 KB.
   Until the owner says yes, nothing is written and no app leaves flash. After
   the copy the bytes in flash are hashed again.

@@ -5,6 +5,7 @@
 
 /* The value of S3_PERMIT_KEY: the switch, then the builds, oldest first. */
 enum { SHA = 32 };
+enum { OFF, ASK, QUIET }; /* The switch. Quiet is on without the question. */
 typedef struct {
     uint8_t on;
     uint8_t sha256[PERMIT_MAX][SHA];
@@ -24,10 +25,10 @@ static int load(permit_t *p)
 #endif
     size_t size = s3_app_load(S3_SYSTEM_ID, S3_PERMIT_KEY, p, sizeof *p);
     if (!size) {
-        p->on = 0;
+        p->on = OFF;
         return 0;
     }
-    if (size > sizeof *p || size % SHA != 1 || p->on > 1)
+    if (size > sizeof *p || size % SHA != 1 || p->on > QUIET)
         return -1;
     return (int)(size / SHA);
 }
@@ -63,13 +64,29 @@ bool permit_on(void)
     return load(&p) >= 0 && p.on;
 }
 
-/* A value that cannot be read stays as it is in all three below. */
+/* A value that cannot be read stays as it is in all four below. */
 bool permit_switch(bool on)
 {
     permit_t p;
     int count = load(&p);
-    p.on = on;
+    p.on = on ? ASK : OFF;
     return count >= 0 && save(&p, count);
+}
+
+bool permit_asks(void)
+{
+    permit_t p;
+    return load(&p) < 0 || p.on != QUIET;
+}
+
+bool permit_ask(bool on)
+{
+    permit_t p;
+    int count = load(&p);
+    if (count < 0 || !p.on)
+        return false;
+    p.on = on ? ASK : QUIET;
+    return save(&p, count);
 }
 
 bool permit_has(const uint8_t *sha256)

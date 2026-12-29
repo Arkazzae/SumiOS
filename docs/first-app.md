@@ -253,7 +253,7 @@ Your app is not one of the project's, so the device asks you first. Open **Setti
 
 <img src="../tests/screens/outside-app-en.png" width="240" alt="The question before an app from outside SumiOS opens">
 
-Your answer counts for this exact package. After a change build it again, copy it over the old file and allow it once more.
+Your answer counts for this exact package. After a change build it again, copy it over the old file and allow it once more. While you work on an app you can turn off **Ask about new ones** in the same place.
 
 Without taking the card out, you can send the app over the USB cable. On the device open **Settings → Portal → One file from a script**, then run this with the port of your Cardputer in place of `PORT`:
 

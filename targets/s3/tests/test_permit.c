@@ -107,6 +107,35 @@ static void switching(void)
     CHECK(!permit_on() && !permit_has(sha(1)));
 }
 
+/* The question. Without it permit_says still tells who is not on the list, as
+ * it is the screen that answers. */
+static void questions(void)
+{
+    uint8_t bytes[1024];
+    fresh();
+    CHECK(permit_asks() && !permit_ask(false) && !permit_ask(true) && permit_asks() && !permit_on());
+    CHECK_EQ(value(bytes), 0);
+    CHECK(permit_switch(true) && permit_asks() && permit_ask(true) && permit_asks());
+    CHECK(permit_ask(false) && !permit_asks() && permit_on() && !permit_has(NULL));
+    CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_ASKS);
+    CHECK_EQ(permit_says("mail", sha(1)), S3_APPS_RESERVED);
+    CHECK(value(bytes) == 1 && s3_store_flush() && mount() && !permit_asks() && permit_on());
+
+    /* The list changes and the word stays, as does the list when that changes. */
+    permit_try_t how;
+    CHECK(permit_add(sha(1), NULL) && permit_add(sha(2), NULL) && permit_drop(sha(1)) && !permit_asks());
+    CHECK_EQ(permit_says("mine", sha(2)), S3_APPS_READY);
+    CHECK(permit_try(sha(3), sha(2), &how) && !permit_asks());
+    permit_undo(&how);
+    CHECK(!permit_asks() && listed((unsigned[]){2}, 1));
+    CHECK(permit_ask(true) && permit_asks() && permit_on() && listed((unsigned[]){2}, 1));
+
+    /* Off and on again asks again. */
+    CHECK(permit_ask(false) && permit_switch(false) && permit_asks() && !permit_on() && !permit_ask(false));
+    CHECK(permit_switch(true) && permit_asks() && listed((unsigned[]){2}, 1));
+    CHECK(permit_ask(false) && s3_store_flush() && s3_store_erase() && permit_asks());
+}
+
 static void full(void)
 {
     uint8_t bytes[1024];
@@ -181,6 +210,7 @@ static void closed(void)
     CHECK(!permit_on() && !permit_has(sha(1)) && !permit_has(NULL) && listed(NULL, 0));
     CHECK_EQ(permit_says("mine", sha(1)), S3_APPS_OFF);
     CHECK(!permit_switch(true) && !permit_switch(false) && !permit_add(sha(1), NULL) && !permit_drop(sha(1)));
+    CHECK(permit_asks() && !permit_ask(true) && !permit_ask(false));
 }
 
 static void unreadable(void)
@@ -197,7 +227,7 @@ static void unreadable(void)
         CHECK(value(now) == sizes[i] && !memcmp(now, bytes, sizes[i]));
     }
     fresh();
-    bytes[0] = 2;
+    bytes[0] = 3;
     CHECK(s3_app_save(S3_SYSTEM_ID, S3_PERMIT_KEY, bytes, 33));
     closed();
 
@@ -275,12 +305,13 @@ static void reserved(void)
 int main(void)
 {
     switching();
+    questions();
     full();
     undone();
     unreadable();
     cut();
     reserved();
     if (!test_failures)
-        printf("ok    the owner's list of allowed apps: the switch, a full list, an unreadable store, a power cut and reserved ids\n");
+        printf("ok    the owner's list of allowed apps: the switch, the question, a full list, an unreadable store, a power cut and reserved ids\n");
     TEST_END();
 }

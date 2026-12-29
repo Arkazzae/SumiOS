@@ -200,6 +200,8 @@ void chat_end_app(void) {}
 void play_end_app(void) {}
 void svc_room_lend(void *base, size_t size) { (void)base, (void)size; }
 bool svc_room_recall(void) { return true; }
+void *svc_room_scratch(size_t size) { (void)size; return NULL; }
+void svc_room_return(void *lease) { (void)lease; }
 bool direct_app(const char *id) { (void)id; return false; }
 size_t rules_section(const char *section, size_t size) { (void)section, (void)size; return 0; }
 bool os_time(os_time_t *time)
@@ -257,9 +259,12 @@ static void look(void)
     s3_sideload_render(&d);
 }
 
+/* As s3_launch in desktop.c. */
 static void launch(void)
 {
     s3_launched(&d, s3_app_open(moved, d.now));
+    if (d.view == ALLOWING)
+        s3_sideload_answers(&d);
 }
 
 /* The same until the owner can answer. */
@@ -583,6 +588,126 @@ static const char *row_name(unsigned i)
     return l->package[i] ? l->package[i]->name : "";
 }
 
+/* Without the question every start goes as after Enter. */
+static void quiet(void)
+{
+    static uint8_t was[1024], is[1024];
+    /* On the list like any other, so it starts without it too once it is there. */
+    for (int hosts = 0; hosts < 2; ++hosts) {
+        fresh();
+        CHECK(permit_ask(false));
+        servers = (unsigned)hosts;
+        verdict = true;
+        launch();
+        CHECK(d.view == (hosts ? ASKING : APPS) && copies == 1 && permit_has(card.sha256) && allowed() == 1 && !verdict);
+        s3_app_close();
+        CHECK(permit_ask(true));
+        launch();
+        CHECK(d.view == (hosts ? ASKING : APPS) && copies == 1);
+        s3_app_close();
+    }
+    /* A large app waits for its memory as ever. */
+    fresh();
+    CHECK(permit_ask(false));
+    given = &large_app;
+    arena.turns = 2;
+    launch();
+    CHECK(d.view == OPENING && allowed() == 1);
+    s3_app_close();
+
+    /* The switch and the names of official apps come first. */
+    fresh();
+    CHECK(permit_ask(false) && permit_switch(false));
+    launch();
+    CHECK(d.view == HOME && d.refused == S3_APPS_OFF && !copies && !allowed());
+    fresh();
+    CHECK(permit_ask(false));
+    build(&card, "mail", "Mail", "9.0.0", 1);
+    launch();
+    CHECK(d.view == HOME && d.refused == S3_APPS_RESERVED && !copies && !allowed());
+
+    /* A whole build in flash that nobody allowed, and one that takes the place of another. */
+    fresh();
+    CHECK(permit_ask(false));
+    card.there = false;
+    titled = true;
+    build(&flash[0], "tetris", "Tetris", "0.9.0", 0x11);
+    launch();
+    CHECK(d.view == APPS && !memcmp(opened, flash[0].sha256, SHA) && permit_has(flash[0].sha256) && allowed() == 1);
+    s3_app_close();
+    card.there = true;
+    launch();
+    CHECK(d.view == APPS && copies == 1 && !memcmp(opened, card.sha256, SHA) && permit_has(card.sha256) && allowed() == 1);
+    s3_app_close();
+
+    /* In place of an official one it still asks, until that one has gone. */
+    fresh();
+    CHECK(permit_ask(false));
+    build(&flash[0], "tetris", "Tetris", "0.9.0", 0x11);
+    flash[0].official = titled = true;
+    asks();
+    CHECK(!allowed() && !copies && press(S3_KEY_ESC) && d.view == APPS && !memcmp(opened, flash[0].sha256, SHA));
+    s3_app_close();
+    asks();
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && copies == 1 && permit_has(card.sha256) && !permit_asks());
+    s3_app_close();
+    card.sha256[0] ^= 1;
+    launch();
+    CHECK(d.view == APPS && copies == 2 && !memcmp(opened, card.sha256, SHA) && allowed() == 1);
+    s3_app_close();
+
+    /* No room: the one before opens, and the list is as it was. */
+    fresh();
+    CHECK(permit_ask(false));
+    build(&flash[0], "tetris", "Tetris", "0.9.0", 0x11);
+    CHECK(permit_add(flash[0].sha256, NULL));
+    room = false;
+    size_t size = record(was);
+    for (int i = 0; i < 2; ++i) {
+        launches = 0;
+        launch();
+        CHECK(d.view == APPS && !memcmp(opened, flash[0].sha256, SHA) && !copies && !d.refused);
+        CHECK(launches == 2 && record(is) == size && !memcmp(was, is, sizeof was));
+        s3_app_close();
+    }
+    /* After Enter it does not: the owner chose the new one. */
+    CHECK(permit_ask(true));
+    asks();
+    CHECK(press(S3_KEY_ENTER) && d.view == HOME && d.refused == S3_APPS_FULL);
+    /* No room and none before. */
+    fresh();
+    CHECK(permit_ask(false));
+    room = false;
+    launch();
+    CHECK(d.view == HOME && d.refused == S3_APPS_FULL && !allowed() && !opens);
+
+    /* A file that changes on the way: what is there now gets the page. */
+    fresh();
+    CHECK(permit_ask(false));
+    before = 2;
+    launch();
+    CHECK(d.view == ALLOWING && page()->shows == ASKS && !page()->failed && !allowed() && !copies);
+    CHECK(!memcmp(page()->sha256, card.sha256, SHA));
+    look(), look();
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && permit_has(card.sha256));
+    s3_app_close();
+
+    /* The list cannot be saved: the page says so, and Enter tries again. */
+    fresh();
+    CHECK(permit_ask(false));
+    static uint8_t fill[1024];
+    char id[] = "fill-a";
+    for (; s3_store_free() > 1100; ++id[5])
+        CHECK(s3_app_save(id, "x", fill, sizeof fill));
+    CHECK(s3_app_save("rest", "x", fill, s3_store_free() - 34 - 20));
+    launch();
+    CHECK(d.view == ALLOWING && page()->shows == ASKS && page()->failed && !copies && !allowed());
+    CHECK(s3_app_save("rest", "x", fill, 0));
+    look(), look();
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && permit_has(card.sha256));
+    s3_app_close();
+}
+
 static void some(void)
 {
     static const struct { const char *id, *name, *version; } apps[] = {
@@ -606,8 +731,11 @@ static void listing(void)
     build(&flash[0], "tetris", "Tetris", "0.9.0", 0x11);
     CHECK(s3_sideload_listed() && s3_sideload_list(&d) && d.view == ALLOWING && !list()->rows && !hashed && list()->on);
     look();
-    CHECK(!press(S3_KEY_UP) && !press(S3_KEY_DOWN) && !press('x') && !press(S3_KEY_RIGHT));
+    CHECK(!press(S3_KEY_UP) && !press('x') && !press(S3_KEY_RIGHT) && press(S3_KEY_DOWN) && !press(S3_KEY_DOWN));
     CHECK(press(S3_KEY_ESC) && d.view == HOME && !homes);
+    /* The switch alone while it is off. */
+    CHECK(permit_switch(false) && s3_sideload_list(&d) && !press(S3_KEY_UP) && !press(S3_KEY_DOWN) && press(S3_KEY_ESC));
+    CHECK(permit_switch(true));
 
     some();
     CHECK(s3_sideload_list(&d) && list()->rows == 5 && hashed == 5);
@@ -615,10 +743,10 @@ static void listing(void)
     /* Then what is not in flash, the newest first. */
     CHECK(!*row_name(3) && list()->sha256[list()->build[3]][0] == 0x5e);
     CHECK(!*row_name(4) && list()->sha256[list()->build[4]][0] == 0xa7);
-    for (int i = 1; i <= 5; ++i) {
+    for (int i = 1; i <= 6; ++i) {
         CHECK(press(S3_KEY_DOWN) && list()->selected == i);
         look();
-        CHECK_EQ(list()->top, i < 3 ? 0 : i == 3 ? 1 : 2);
+        CHECK_EQ(list()->top, i < 3 ? 0 : i < 5 ? i - 2 : 3);
     }
     CHECK(!press(S3_KEY_DOWN));
     CHECK(press(GO_HOME) && d.view == HOME && homes == 1);
@@ -631,7 +759,7 @@ static void listing(void)
         build(&flash[i], id, id, "1.0.0", (uint8_t)(i + 1));
         CHECK(permit_add(flash[i].sha256, NULL));
     }
-    CHECK(s3_sideload_list(&d) && list()->rows == PERMIT_MAX);
+    CHECK(s3_sideload_list(&d) && list()->rows == PERMIT_MAX && press(S3_KEY_DOWN));
     for (unsigned i = 0; i < PERMIT_MAX; ++i) {
         CHECK(!strcmp(row_name(i), flash[i].package.id) && press(S3_KEY_DOWN));
         look();
@@ -684,6 +812,44 @@ static void switching(void)
     CHECK(list()->dialog == UNSAVED && record(is) == sizeof bad && !memcmp(bad, is, sizeof bad));
 }
 
+/* The row for the question. */
+static void asking(void)
+{
+    fresh();
+    some();
+    unsigned builds = allowed();
+    CHECK(s3_sideload_list(&d) && list()->asks && press(S3_KEY_DOWN));
+    look();
+    /* Off needs a word first, and only the second choice does it. */
+    CHECK(press(S3_KEY_ENTER) && list()->dialog == STOPS && !list()->choice && permit_asks());
+    look();
+    CHECK(!press(S3_KEY_DOWN) && !press(S3_KEY_LEFT));
+    CHECK(press(S3_KEY_ENTER) && !list()->dialog && list()->asks && permit_asks() && d.view == ALLOWING);
+    CHECK(press(S3_KEY_ENTER) && press(S3_KEY_RIGHT) && press(S3_KEY_ESC) && !list()->dialog && permit_asks());
+    CHECK(press(S3_KEY_ENTER) && !list()->choice && press(S3_KEY_RIGHT) && press(S3_KEY_ENTER));
+    CHECK(!list()->dialog && !list()->asks && list()->on && !permit_asks() && permit_on() && list()->selected == 1);
+    look();
+    CHECK(list()->rows == 5 && allowed() == builds);
+    /* On at once. */
+    CHECK(press(S3_KEY_ENTER) && !list()->dialog && list()->asks && permit_asks() && allowed() == builds);
+    /* The switch takes the row away, and brings it back on. */
+    CHECK(permit_ask(false) && s3_sideload_list(&d) && !list()->asks && press(S3_KEY_ENTER) && !list()->on);
+    look();
+    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && page()->shows == ONE && !strcmp(page()->name, "Better Notes"));
+    CHECK(press(S3_KEY_ESC) && press(S3_KEY_UP) && press(S3_KEY_ENTER) && press(S3_KEY_RIGHT) && press(S3_KEY_ENTER));
+    CHECK(list()->on && list()->asks && permit_asks());
+
+    /* A store that fails, either way. */
+    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && press(S3_KEY_RIGHT));
+    store_fails();
+    CHECK(press(S3_KEY_ENTER) && list()->dialog == UNSAVED && press(S3_KEY_ENTER) && !list()->dialog && list()->asks);
+    fresh();
+    CHECK(permit_ask(false) && s3_sideload_list(&d) && press(S3_KEY_DOWN));
+    store_fails();
+    CHECK(press(S3_KEY_ENTER) && list()->dialog == UNSAVED && press(S3_KEY_ESC) && !list()->dialog);
+    look();
+}
+
 static void removing(void)
 {
     uint8_t sha[SHA];
@@ -691,21 +857,21 @@ static void removing(void)
     some();
     unsigned builds = allowed();
     memcpy(sha, flash[2].sha256, SHA);
-    CHECK(s3_sideload_list(&d) && press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
+    CHECK(s3_sideload_list(&d) && press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
     CHECK(page()->shows == ONE && !strcmp(page()->name, "Maze") && !strcmp(page()->version, "1.0.12"));
     /* The Enter that opened the page is not one for it. */
     const os_key_t enter = {.code = S3_KEY_ENTER, .kind = OS_PRESS};
     d.now += HOLD - 1;
     CHECK(!s3_sideload_key(&d, &enter) && !press(S3_KEY_DOWN) && !press(S3_KEY_RIGHT) && !removed);
-    CHECK(press(S3_KEY_ESC) && page()->shows == LIST && list()->selected == 2 && allowed() == builds);
+    CHECK(press(S3_KEY_ESC) && page()->shows == LIST && list()->selected == 3 && allowed() == builds);
     /* Out of flash and off the list. */
     CHECK(press(S3_KEY_ENTER) && press(S3_KEY_ENTER) && removed == 1 && yields && !flash[2].there);
     CHECK(!permit_has(sha) && allowed() == builds - 1 && page()->shows == LIST && list()->rows == 4);
-    CHECK(list()->selected == 2 && !strcmp(row_name(1), "Tetris"));
+    CHECK(list()->selected == 3 && !strcmp(row_name(1), "Tetris"));
     /* One that is not in flash. The last row goes, and the one before is chosen. */
     CHECK(press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && !strcmp(page()->name, s3_text(TEXT_CARD_OUT_GONE)));
     CHECK(!*page()->version && press(S3_KEY_ENTER) && removed == 1 && allowed() == builds - 2 && list()->rows == 3);
-    CHECK_EQ(list()->selected, 3);
+    CHECK_EQ(list()->selected, 4);
 
     /* Flash does not let it go: it stays allowed, and the page says so. */
     CHECK(press(S3_KEY_UP) && press(S3_KEY_UP) && press(S3_KEY_ENTER) && !strcmp(page()->name, "Better Notes"));
@@ -718,7 +884,7 @@ static void removing(void)
     removed = 0;
     CHECK(press(S3_KEY_ENTER) && page()->shows == LIST && !removed && flash[1].there && !permit_has(sha));
     /* The list does not take it: gone from flash, and the page stays. */
-    CHECK(press(GO_HOME) && s3_sideload_list(&d) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
+    CHECK(press(GO_HOME) && s3_sideload_list(&d) && press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
     CHECK(!strcmp(page()->name, "Tetris"));
     store_fails();
     CHECK(press(S3_KEY_ENTER) && page()->shows == ONE && page()->failed);
@@ -807,9 +973,12 @@ static void fits(void)
      * digits, a dialog's title, buttons and three lines. */
     CHECK(wide(UI_FONT_TITLE, TEXT_CARD_OUT) <= 180);
     CHECK(wide(UI_FONT_ROW_FOCUS, TEXT_CARD_OUT_SWITCH) <= 225 - 18 - 8 - 24);
+    CHECK(wide(UI_FONT_ROW_FOCUS, TEXT_CARD_OUT_ASK) <= 225 - 18 - 8 - 24);
     CHECK(wide(UI_FONT_ROW_FOCUS, TEXT_CARD_OUT_GONE) + gfx_text_width(UI_FONT_VALUE, "dddddddd", 8, 0) <= 225 - 18 - 8);
     CHECK(wide(UI_FONT_APP, TEXT_CARD_OUT_SWITCH_ASK) <= 162 && wide(UI_FONT_APP, TEXT_CARD_OUT_SWITCH) <= 162);
     CHECK(wide(UI_FONT_VALUE_STRONG, TEXT_CARD_OUT_NOT_NOW) <= 70 && wide(UI_FONT_VALUE_STRONG, TEXT_CARD_OUT_TURN_ON) <= 70);
+    CHECK(wide(UI_FONT_APP, TEXT_CARD_OUT_QUIET) <= 162 && wide(UI_FONT_APP, TEXT_CARD_OUT) <= 162);
+    CHECK(wide(UI_FONT_VALUE_STRONG, TEXT_CARD_OUT_TURN_OFF) <= 70 && lines(TEXT_CARD_OUT_QUIET_WARNING) <= 3);
     CHECK(lines(TEXT_CARD_OUT_WARNING) <= 3 && lines(TEXT_CARD_NET_UNSAVED) <= 3);
     CHECK(lines(TEXT_CARD_OUT_OFF) <= 3 && lines(TEXT_CARD_OUT_RESERVED) <= 3 && lines(TEXT_CARD_OUT_UNLISTED) <= 3);
 }
@@ -858,7 +1027,7 @@ static void pictures(void)
         some();
         CHECK(s3_sideload_list(&d));
         picture("list");
-        for (int k = 0; k < 5; ++k)
+        for (int k = 0; k < 6; ++k)
             CHECK(press(S3_KEY_DOWN));
         picture("list-end");
         CHECK(press(S3_KEY_ENTER));
@@ -874,6 +1043,12 @@ static void pictures(void)
         store_fails();
         CHECK(press(S3_KEY_ENTER));
         picture("list-unsaved");
+        fresh();
+        some();
+        CHECK(s3_sideload_list(&d) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
+        picture("stop");
+        CHECK(press(S3_KEY_RIGHT) && press(S3_KEY_ENTER));
+        picture("list-quiet");
         fresh();
         CHECK(s3_adjust(PREF_LANGUAGE, 1));
     }
@@ -904,9 +1079,11 @@ int main(void)
     versions();
     undone();
     troubles();
+    quiet();
     names();
     listing();
     switching();
+    asking();
     removing();
     pictures();
     TEST_END();

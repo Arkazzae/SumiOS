@@ -119,7 +119,8 @@ Such an app gets full access to the device. It can read your saved Wi-Fi passwor
 - An app that uses the internet then asks about its servers.
 - An old version of an app from the **Store** can ask as well. Look for an update there first.
 - Mail, Passwords and other apps that work with your accounts open only in versions that the Store lists. Any other says **This version is not on the Store's list. Update it there.**
-- The apps you allowed are listed under the switch. To take one off the device, press `Enter` on it and `Enter` again. Its file on the card and what it saved stay.
+- The apps you allowed are listed under the switches. To take one off the device, press `Enter` on it and `Enter` again. Its file on the card and what it saved stay.
+- To open new apps without the question, press `Enter` on **Ask about new ones** and choose **Turn off**. Any app you open from the card then gets full access at once and joins the list. A new build takes over what the one before it saved, whoever made it. Only a build that would replace an official app still asks. Press `Enter` there again to bring the question back.
 - The list holds 31 builds. One more pushes out the oldest, and that app asks again the next time you open it.
 - With the switch off, none of these apps opens. They stay on the device and on the list, so they open without a question when you turn it on again.
 

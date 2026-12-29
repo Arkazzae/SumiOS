@@ -1047,8 +1047,10 @@ bool s3_launch(desktop_t *d)
 {
     unsigned view = d->selection;
 #ifdef S3_LIBRARY
-    if (view >= APPS)
-        return s3_launched(d, s3_app_open((int)(view - APPS), d->now));
+    if (view >= APPS) {
+        bool shown = s3_launched(d, s3_app_open((int)(view - APPS), d->now));
+        return d->view == ALLOWING ? s3_sideload_answers(d) : shown;
+    }
 #else
     if (view == QR && s3_app_open(0, d->now))
         return false;
