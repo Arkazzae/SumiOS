@@ -1369,6 +1369,41 @@ static void own_build(void)
     CHECK(whole("alpha", mine, SMALL));
 }
 
+/* A whole build in flash that is neither official nor allowed. With the switch
+ * on the owner is asked about it. With the switch off it is as without the
+ * switch: it goes if the list names its version with other bytes, and stays,
+ * refused, if the list does not know it. */
+static void unknown_build(void)
+{
+    static _Alignas(4) uint8_t old[SMALL];
+    uint8_t d[32];
+    make(alpha, "alpha", SMALL, 0x11);
+    make(old, "alpha", SMALL, 0x12);
+    sha(old, SMALL, d);
+    for (int named = 0; named < 2; ++named)
+        for (int card = 0; card < 2; ++card) {
+            owned(true);
+            list[0] = (listed_t){alpha, SMALL, "alpha"};
+            list_count = named;
+            CHECK(permit_add(d, NULL));
+            CHECK_EQ(s3_apps_install(old, SMALL), S3_APPS_READY);
+            CHECK(permit_drop(d) && !permit_has(NULL));
+            look();
+            card_in = card;
+            for (int i = 0; i < 2; ++i) {
+                const s3_apps_question_t *q = asks("alpha", old, SMALL);
+                CHECK(!q->replaces && !q->flash);
+            }
+            CHECK(permit_switch(false));
+            CHECK(refused("alpha", S3_APPS_OFF));
+            CHECK((in_flash("alpha") == NULL) == named);
+            CHECK(named || untouched());
+        }
+    /* Its place is free for the right bytes. */
+    CHECK_EQ(s3_apps_install(alpha, SMALL), S3_APPS_READY);
+    CHECK(opened("alpha", alpha, SMALL));
+}
+
 /* Flash is full, and what could make room goes only after a yes. */
 static void no_room(void)
 {
@@ -1504,6 +1539,7 @@ int main(void)
     asking();
     rebuilt();
     own_build();
+    unknown_build();
     no_room();
     changed_file();
     cut_copy();
