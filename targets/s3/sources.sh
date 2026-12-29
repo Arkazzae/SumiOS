@@ -180,6 +180,10 @@ interactive_objects() (
             # the linker leaves some where it shortens a long call. All calls
             # here stay in the file.
             clock.c) extra="-mno-longcalls -Wa,--no-target-align" ;;
+            # Keep all branches of the screenshot state machine visible to
+            # ramcheck. An indirect jump hides instruction boundaries in the
+            # cases, where part of a shift can look like a cache-off load.
+            shot.c) extra="-fno-jump-tables" ;;
         esac
         "$cc" $flags $extra -c "$src" -o "$obj"
         printf '%s\n' "$obj"
