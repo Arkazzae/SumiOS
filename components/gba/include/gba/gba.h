@@ -68,6 +68,7 @@ typedef struct {
     uint8_t wait[2][2][16];
     unsigned cycles, limit, stop, timers;
     const uint8_t *ip, *end, *code;
+    const uint8_t *strange[2]; /* loops in IWRAM that mix.c did not know in this frame */
     uint32_t code_pc, code_offset;
     unsigned code_size, fetch[2], jump;
     gba_link_t link[2][GBA_LINKS];

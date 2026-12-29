@@ -108,6 +108,14 @@ static inline uint32_t minus(gba_cpu_t *c, uint32_t a, uint32_t b)
     nz(c, v);
     return v;
 }
+void gba_added(gba_cpu_t *c, uint32_t a, uint32_t b)
+{
+    plus(c, a, b);
+}
+void gba_taken(gba_cpu_t *c, uint32_t a, uint32_t b)
+{
+    minus(c, a, b);
+}
 static uint32_t with_carry(gba_cpu_t *c, uint32_t a, uint32_t b, bool set)
 {
     unsigned in = c->carry;
@@ -208,8 +216,6 @@ _Static_assert(offsetof(gba_t, iwram) % 4 == 0 && offsetof(gba_t, vram) % 4 == 0
                    offsetof(gba_t, io) % 4 == 0 && sizeof(gba_t) % 4 == 0,
                "aligned memory");
 #define ALWAYS      inline __attribute__((always_inline))
-#define LIKELY(x)   __builtin_expect_with_probability(!!(x), 1, 0.999)
-#define UNLIKELY(x) __builtin_expect_with_probability(!!(x), 0, 0.999)
 enum { IWRAM_WINDOW = 32768 - 8 };
 static inline uint32_t address(const gba_t *g, const uint8_t *ip)
 {
@@ -347,7 +353,7 @@ static bool polling(gba_t *g, const uint8_t *branch)
  * has read nothing that goes on by itself and has left every word of memory as it
  * was, each further round does the same. Then the processor sleeps until something
  * happens that it can notice, and gba_wake makes up for the time in whole rounds. */
-enum { ROUND_CLOCKS = 6000, WAIT_MOST = 256 };
+enum { WAIT_MOST = 256 };
 void gba_drop(gba_t *g)
 {
     gba_loop_t *l = &g->loop;
@@ -367,7 +373,7 @@ static __attribute__((noinline)) int round_trip(gba_t *g, uint32_t pc, unsigned 
     if (l->watch) {
         if (pc != l->pc || psr != l->psr || next != l->next ||
             memcmp(l->r, g->cpu.r, sizeof l->r)) {
-            if (cycles - l->cycles > ROUND_CLOCKS)
+            if (cycles - l->cycles > GBA_ROUND)
                 gba_drop(g);
             return g->limit - cycles;
         }
@@ -392,7 +398,7 @@ static __attribute__((noinline)) int round_trip(gba_t *g, uint32_t pc, unsigned 
             return g->limit - cycles;
         }
         /* The first round may differ, by what lay on the stack. */
-        if (cycles - l->first > ROUND_CLOCKS) {
+        if (cycles - l->first > GBA_ROUND) {
             gba_drop(g);
             return g->limit - cycles;
         }
@@ -1351,8 +1357,20 @@ branch:
             goto sleep;
         }
     }
-    if ((uintptr_t)to - (uintptr_t)g->code < g->code_size && to != ip)
-        goto local;
+    if ((uintptr_t)to - (uintptr_t)g->code < g->code_size && to != ip) {
+        if (g->code != g->iwram || !gba_mixes(op) || to == g->strange[GBA_ODD(to)])
+            goto local;
+        left -= next + g->jump;
+        next = g->fetch[0];
+        ip = to;
+        if (left > 0) {
+            mixed_t m = gba_mix(g, op, ip, left);
+            left = m.left;
+            ip = m.ip;
+            goto dispatch;
+        }
+        goto over;
+    }
     t = address(g, to);
     bus = false;
     goto far;
@@ -1499,6 +1517,7 @@ local:
     next = g->fetch[0];
     if (left > 0)
         goto dispatch;
+over:
     c->data_bus = false;
     c->pipe_pc = 0;
     c->pc = address(g, ip);

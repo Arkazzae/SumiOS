@@ -256,6 +256,7 @@ static void run(gba_t *g, unsigned end)
 gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
 {
     g->reads = g->writes = 0;
+    g->strange[0] = g->strange[1] = NULL;
     REG(0x130) = ~pad & 1023;
     keypad(g);
     do {

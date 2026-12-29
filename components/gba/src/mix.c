@@ -1,0 +1,288 @@
+/* The inner loops of the games' own sound mixers, in C. A game works out its sound in
+ * ARM code in IWRAM whether anybody hears it or not, and most of them do it with one
+ * of the few loops below: a third of a frame and more. A loop is known by a hash of
+ * its code, taken again at every entry, so code that has changed is no longer known.
+ * Such a loop leaves registers, flags, memory and clocks as the interpreter does. It
+ * stops in front of whatever is not plain: an event, a page that is not linked, the
+ * end of a sample. The interpreter goes on from there. */
+#include "internal.h"
+#ifndef GBA_RAN
+#define GBA_RAN(rounds)
+#define GBA_OFF false
+#endif
+/* One frame for all of them would leave each too few registers. */
+#define ALONE __attribute__((noinline))
+typedef const int8_t __attribute__((may_alias)) sound_t;
+enum { STEREO = 0x630, HIGH = 0xff00ffff }; /* the other side lies that far on */
+/* What an instruction costs in IWRAM, with its fetch. */
+enum { ONE = 1, MUL = 3, TAKEN = 3, LOAD = 3, SAVE = 2 };
+
+/* The page of a sample when a load would find it at once, or NULL. */
+static sound_t *linked(const gba_t *g, uint32_t a)
+{
+    if (a >> 24 == 3)
+        return (sound_t *)g->iwram + (a & 32767 & ~INSIDE);
+    const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
+    return l->tag == a >> PAGE_BITS ? (sound_t *)(l->base + (a & ~INSIDE)) : NULL;
+}
+/* How far a loop may go. Its jumps back count for the watch over loops that wait, see
+ * cpu.c: `stop` is what is left of the rounds when the next jump would begin one. While
+ * a watch is on, stores keep its log. */
+typedef struct {
+    unsigned rounds, stop;
+    int least; /* clocks that have to be left for a round */
+} way_t;
+static void budget(const gba_t *g, way_t *w, unsigned rounds)
+{
+    w->rounds = rounds;
+    w->stop = !g->loop.watch && rounds >= g->loop.left ? rounds - (g->loop.left - 1) : 0;
+}
+/* Whether the watch began at a jump of this loop. */
+static bool own(const gba_t *g, const uint8_t *loop, unsigned bytes)
+{
+    return g->loop.pc - g->code_offset - (uint32_t)(uintptr_t)loop < bytes;
+}
+/* False when the watch could find one of the rounds to be the one it began with. It
+ * cannot when it began at another jump or when this run is past that round already:
+ * `ahead` says that it is not. A watch also ends after a time, and the interpreter gets
+ * the last rounds before that. */
+static bool plan(const gba_t *g, way_t *w, unsigned rounds, int left, int most, bool ahead)
+{
+    const gba_loop_t *l = &g->loop;
+    budget(g, w, rounds);
+    w->least = most;
+    if (!l->watch)
+        return true;
+    int late = (int)(g->limit - l->cycles) - GBA_ROUND;
+    if (g->limit - left - l->cycles > GBA_ROUND || ahead)
+        return false;
+    if (late > 0)
+        w->least += late;
+    return true;
+}
+static ALONE void logged(gba_t *g, const void *at, uint32_t v, unsigned width)
+{
+    gba_store(g, 0x03000000u + (uint32_t)((const uint8_t *)at - g->iwram), v, width);
+}
+/* One voice into a buffer of two sides, four samples to a word, which r5 counts in its
+ * upper bits. With a change of pitch a sample lies between two of the voice: some games
+ * have the position in lr and a spare number in r9, others the other way round. Without
+ * one, `place` is 0 and each sample of the voice is taken as it is. */
+static ALONE mixed_t voice(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t m,
+                           unsigned place)
+{
+    gba_cpu_t *c = &g->cpu;
+    const gba_loop_t *watch = &g->loop;
+    uint32_t *r = c->r, at = r[5], position = r[place], step = r[4], low = r[0], slope = r[1];
+    uint32_t a = r[6], b = r[7], first = r[10], second = r[11], wet = 0, count = r[2];
+    unsigned todo = r[8], off = at & 32767, in = r[3] & INSIDE, on = 0;
+    uint32_t span = (uint32_t)(loop - g->iwram);
+    sound_t *from = linked(g, r[3]);
+    if ((at & 0x3f000003) != 0x03000000 || todo - 1 >= STEREO || !from ||
+        off + STEREO + todo + 4 > 32768 ||
+        (off < span + bytes + 8 && span < off + STEREO + todo + 4))
+        return m;
+    /* The clocks of a sample, of a step in the voice and of a word that is full. */
+    enum {
+        SAMPLE = 3 * MUL + 8 * ONE + 2 * TAKEN,
+        SIMPLE = 2 * MUL + 6 * ONE + TAKEN,
+        STEP = 6 * ONE,
+        WORD = 2 * SAVE + ONE + 2 * LOAD + ONE,
+        LAST = 2 * LOAD + 2
+    };
+    int left = m.left, get = 1 + g->wait[0][0][(r[3] >> 24) & 15];
+    unsigned n = ((todo + 3) & ~3u) - (at >> 30);
+    way_t way;
+    if (!plan(g, &way, n, left, place ? SAMPLE + STEP + 2 * get + WORD : SIMPLE + get + WORD,
+              own(g, loop, bytes) &&
+                  (watch->r[8] < todo ||
+                   (watch->r[8] == todo && watch->r[5] >> 30 > at >> 30))))
+        return m;
+    word_t *out = (word_t *)(g->iwram + off);
+    unsigned rounds = n;
+    while (n != way.stop && left > way.least) {
+        if (place) {
+            uint32_t next = position + step;
+            unsigned skip = next >> 23;
+            if (skip && ((int32_t)count <= (int32_t)skip || in + skip >= GBA_PAGE))
+                break;
+            on = skip;
+            wet = low + (uint32_t)((int32_t)(position * slope) >> 23);
+            position = next & ~0x3f800000u;
+            left -= SAMPLE;
+            if (skip) {
+                in += skip;
+                count -= skip;
+                low += slope;
+                if (skip != 1) {
+                    low = (uint32_t)from[in - 1];
+                    left -= get;
+                }
+                slope = (uint32_t)from[in] - low;
+                left -= STEP + get;
+            }
+        } else {
+            if (in == GBA_PAGE)
+                break;
+            wet = (uint32_t)from[in++];
+            left -= SIMPLE + get;
+        }
+        a = (first * wet & HIGH) + rotate(a, 8);
+        b = (second * wet & HIGH) + rotate(b, 8);
+        if (!(--n & 3)) {
+            left -= WORD;
+            if (UNLIKELY(watch->watch)) {
+                logged(g, out + STEREO / 4, b, 4);
+                logged(g, out, a, 4);
+                if (!watch->watch)
+                    budget(g, &way, n + 1);
+            }
+            out[STEREO / 4] = b;
+            *out++ = a;
+            if (!n) {
+                left += LAST;
+                break;
+            }
+            a = *out;
+            b = out[STEREO / 4];
+        }
+    }
+    if (n == rounds)
+        return m;
+    GBA_RAN(rounds - n);
+    if (place) {
+        r[0] = low;
+        r[1] = slope;
+        r[2] = count;
+        r[12] = second * wet & HIGH;
+        r[place] = position;
+        r[9 + 14 - place] = on ? on - 1 : 0;
+    } else {
+        r[0] = wet;
+        r[1] = second * wet & HIGH;
+    }
+    r[3] += in - (r[3] & INSIDE);
+    r[6] = a;
+    r[7] = b;
+    unsigned moved = (uint32_t)((uint8_t *)out - g->iwram) - off;
+    r[8] = todo - moved;
+    r[5] = ((at & 0x3fffffff) + moved) | -n << 30;
+    if (n & 3)
+        gba_added(c, r[5] - (1u << 30), 1u << 30);
+    else
+        gba_taken(c, r[8] + 4, 4);
+    if (!watch->watch)
+        g->loop.left -= way.rounds - n - !n;
+    return (mixed_t){left, n ? m.ip : loop + bytes};
+}
+
+/* The echo: both sides of a sample now and of one a picture ago, added up and made
+ * quieter, go to both sides. */
+static ALONE mixed_t echo(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t m)
+{
+    const gba_loop_t *watch = &g->loop;
+    uint32_t *r = g->cpu.r, sum = 0, v = 0, factor = r[3];
+    unsigned n = r[4], rounds = n, near = r[5] & 32767, far = (r[5] + r[6]) & 32767,
+             old = r[7] & 32767, older = (r[7] + r[6]) & 32767;
+    unsigned span = (unsigned)(loop - g->iwram), room = 32768 - n;
+    if (n - 1 >= 32767 || (r[5] & r[7] & (r[5] + r[6]) & (r[7] + r[6])) >> 24 != 3 ||
+        (r[5] | r[7] | (r[5] + r[6]) | (r[7] + r[6])) >> 24 != 3 || near > room || far > room ||
+        old > room || older > room || (near < span + bytes + 8 && span < near + n) ||
+        (far < span + bytes + 8 && span < far + n))
+        return m;
+    enum { ROUND = 4 * LOAD + 7 * ONE + MUL + 2 * SAVE + TAKEN };
+    way_t way;
+    int left = m.left;
+    if (!plan(g, &way, n, left, ROUND, own(g, loop, bytes) && watch->r[4] < n))
+        return m;
+    uint8_t *out = g->iwram + near;
+    int to_far = (int)(far - near), to_old = (int)(old - near), to_older = (int)(older - near);
+    while (n != way.stop && left > way.least) {
+        sum = factor * (uint32_t)((int8_t)out[to_far] + (int8_t)out[0] + (int8_t)out[to_older] +
+                                  (int8_t)out[to_old]);
+        v = (uint32_t)((int32_t)sum >> 9);
+        v += v >> 7 & 1;
+        left -= ROUND;
+        n--;
+        if (UNLIKELY(watch->watch)) {
+            logged(g, out + to_far, v, 1);
+            logged(g, out, v, 1);
+            if (!watch->watch)
+                budget(g, &way, n + 1);
+        }
+        out[to_far] = v;
+        *out++ = v;
+        if (!n) {
+            left += TAKEN - ONE;
+            break;
+        }
+    }
+    if (n == rounds)
+        return m;
+    GBA_RAN(rounds - n);
+    r[0] = v;
+    r[1] = sum;
+    r[4] = n;
+    r[5] += rounds - n;
+    r[7] += rounds - n;
+    gba_taken(&g->cpu, n + 1, 1);
+    if (!watch->watch)
+        g->loop.left -= way.rounds - n - !n;
+    return (mixed_t){left, n ? m.ip : loop + bytes};
+}
+
+/* The loops: a key of the jump that closes the round, words in front of its target,
+ * words in all, what it does and the hash. */
+enum { PLAIN, VOICE_LR, VOICE_R9, ECHO };
+#define ROW(key, before, words, what, one, two) {key, before, words, what, {one, two}},
+static const struct {
+    uint16_t key;
+    uint8_t before, words, what;
+    uint32_t hash[2];
+} known[] = {GBA_LOOPS(ROW)};
+typedef struct {
+    uint32_t one, two;
+} hash_t;
+static ALONE hash_t hash(const word_t *w, unsigned words)
+{
+    hash_t h = {0, 0};
+    for (; words; words--) {
+        h.one = h.one * 0x9e3779b1 + *w++;
+        h.two = rotate(h.two + h.one, 15) * 0x85ebca77;
+    }
+    return h;
+}
+mixed_t gba_mix(gba_t *g, uint32_t op, const uint8_t *ip, int left)
+{
+    enum { SHORTEST = 44 }; /* clocks that are worth the hash */
+    mixed_t m = {left, ip};
+    hash_t h = {0, 0};
+    unsigned words = 0, before = 0;
+    if (left < SHORTEST || GBA_OFF)
+        return m;
+    for (unsigned i = 0; i < sizeof known / sizeof *known; i++) {
+        if (known[i].key != gba_key(op))
+            continue;
+        unsigned bytes = known[i].words * 4;
+        const uint8_t *loop = ip - known[i].before * 4;
+        if (loop < g->iwram || (uint32_t)(loop - g->iwram) + bytes > 32768)
+            continue;
+        if (words != known[i].words || before != known[i].before) {
+            words = known[i].words;
+            before = known[i].before;
+            h = hash((const word_t *)(const void *)loop, words);
+        }
+        if (h.one != known[i].hash[0] || h.two != known[i].hash[1])
+            continue;
+        unsigned what = known[i].what;
+        switch (what) {
+        case ECHO:
+            return echo(g, loop, bytes, m);
+        default:
+            return voice(g, loop, bytes, m, what == PLAIN ? 0 : what == VOICE_LR ? 14 : 9);
+        }
+    }
+    if (words)
+        g->strange[GBA_ODD(ip)] = ip;
+    return m;
+}

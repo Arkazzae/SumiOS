@@ -1630,7 +1630,7 @@ $(BUILD)/app_pce: $(wildcard components/pce/src/*.[ch] components/pce/include/pc
 $(BUILD)/app_pce: CFLAGS += -Icomponents/pce/include
 
 $(BUILD)/app_gba: $(wildcard components/gba/src/*.[ch] components/gba/include/gba/*.h)
-$(BUILD)/app_gba: CFLAGS += -Icomponents/gba/include
+$(BUILD)/app_gba: CFLAGS += -Icomponents/gba/include -DGBA_MORE='"../../../apps/gba/loops.h"'
 
 $(BUILD)/app_p8: $(wildcard components/p8/src/*.[ch] components/p8/include/p8/*.h) $(TEXT)/apps/p8/text/glow.p8.inc
 $(BUILD)/app_p8: $(BUILD)/p8_carts.h
