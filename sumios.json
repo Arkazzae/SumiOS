@@ -441,16 +441,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.5.1",
+          "version": "1.5.2",
           "api": 4,
           "needs": 142,
-          "size": 44664,
-          "sha256": "a63e893b87a2cd58a7210e00cbe5422e0072454fd8101d802345042db9d6ccc6",
-          "file": "store/map/1.5.1.app",
+          "size": 44668,
+          "sha256": "349e6ef478d938942bd2b4ffe28b9359d0a73801f14b1e158a9430e550dcc784",
+          "file": "store/map/1.5.2.app",
           "icon": [
             "QRU5g1UcVcUV4kFhHIOgOaDiYcVBrDmD6xzrxaziAA=="
           ],
-          "sources": "53f0166995ed34e7c11b6ae9ded4a9c1ab99f559c60c503529d94a20a138e881",
+          "sources": "12f331b7c6bc86e9b14717cdd73431eb1d78cbae8168a3c6934e946c6ef3cee5",
           "network": {
             "hosts": [
               "geocoding-api.open-meteo.com",

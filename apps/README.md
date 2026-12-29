@@ -79,7 +79,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `level` | 1.2.1 | 4 | 0.1.0-alpha.7 |
 | `level` | 1.0.1 | 3 | 0.1.0-alpha.3 |
 | `mail` | 1.1.3 | 4 | 0.1.0-alpha.7 |
-| `map` | 1.5.1 | 4 | 0.1.0-alpha.7 |
+| `map` | 1.5.2 | 4 | 0.1.0-alpha.7 |
 | `map` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `metronome` | 1.1.0 | 4 | 0.1.0-alpha.7 |
 | `metronome` | 1.0.0 | 3 | 0.1.0-alpha.3 |
