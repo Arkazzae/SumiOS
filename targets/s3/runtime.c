@@ -473,7 +473,7 @@ static __attribute__((noinline)) awake_facts_t awake_facts(int64_t now)
 #endif
 #ifdef S3_GUARD
     if (s3_home_guest_works())
-        facts.held = s->desktop->now + 1000000;
+        facts.held = now + 1000000;
 #endif
 #ifdef S3_BLE
     if (s3_ble_awake())
@@ -978,7 +978,8 @@ static void usb_step(void *context, uint32_t now)
     if (s3_drive_step(now) && s3_home_drive())
         redraw(s, now);
 #ifdef S3_GUARD
-    if (s3_home_guest_step(s->desktop, now))
+    /* A step may take the memory of the picture that a screenshot reads. */
+    if (!s3_shot_busy() && s3_home_guest_step(s->desktop, now))
         redraw(s, now);
     if (s3_home_guest_works())
         s3_arm(&s->tasks[USB_TASK], now, 1, 0);
@@ -1326,15 +1327,23 @@ void probe(unsigned entry)
     }
 #endif
 #ifdef S3_BOOT_APPS
+#ifdef S3_GUARD
+    s3_next_t next = START_SYSTEM;
+#endif
     if (DEMO) {
         d.no_launcher = s3_home_first();
         s3_home_start(&d, false);
 #ifdef S3_GUARD
-        s3_next_t next = s3_start_screen(&d);
-        if (next >= START_CHOICE)
-            s3_home_choose(&d, next == START_BACK);
+        next = s3_start_screen(&d);
 #endif
     }
+#ifdef S3_CARD
+    s3_lock_restore(d.now); /* Nothing of the desktop has been drawn yet. */
+#endif
+#ifdef S3_GUARD
+    if (next >= START_CHOICE)
+        s3_home_choose(&d, next == START_BACK);
+#endif
 #endif
 #ifdef S3_RECOVERY
     d.stopped = *S3_STOPS == s3_stops_word(S3_STOPS_MOST);
@@ -1342,9 +1351,6 @@ void probe(unsigned entry)
 #ifdef S3_GUARD
     if (crashed)
         s3_home_stopped(&d, crash.app);
-#endif
-#if defined S3_BOOT_APPS && defined S3_CARD
-    s3_lock_restore(d.now); /* Nothing has been drawn yet. */
 #endif
     for (unsigned i = 0; i < (DEMO ? 1 : FRAME_COUNT); ++i) {
         /* An interactive build carries no tour. */

@@ -55,6 +55,9 @@ static shell_t shell;
 static gfx_scene_t scene; /* Of the picture that is being shown. */
 static link_t links;
 static bool resume;
+#ifdef S3_GUARD
+static uint8_t chosen; /* At the start, before the PIN: 1 the choice of system, 2 why the other one ended. */
+#endif
 #ifdef S3_WIFI
 static bool wifi_runs;
 static uint8_t bars; /* What the status bar shows, 1 to 3, 0 without a network. */
@@ -690,6 +693,15 @@ static void s3_home_update(desktop_t *d, link_ask_t what)
 #endif
 
 #ifdef S3_GUARD
+bool s3_guest_locked(void)
+{
+#ifdef S3_CARD
+    return s3_locked();
+#else
+    return false;
+#endif
+}
+
 bool s3_home_guest_works(void)
 {
     return guest && guest_page_pending(guest);
@@ -703,7 +715,8 @@ static void s3_home_guest_open(desktop_t *d, unsigned why)
         s3_home_guest_close();
     if (net || !frame || s3_guest_locked() || d->card != CARD_CLOSED || !guest_page_free() || !s3_home_give()) {
         shell_refuse_guest(&shell, &(ui_dialog_t){
-            .title = s3_text(TEXT_BOOT_TITLE), .body = s3_text(net ? TEXT_CARD_NET_FIRST : TEXT_BOOT_BUSY),
+            .title = net ? s3_home_portal() : s3_text(TEXT_BOOT_TITLE),
+            .body = s3_text(net ? s3_home_end_first() : TEXT_BOOT_BUSY),
             .choices = {"OK"},
         });
         return;
@@ -748,8 +761,22 @@ bool s3_home_guest_step(desktop_t *d, uint32_t now)
 
 void s3_home_choose(desktop_t *d, bool back)
 {
+    chosen = s3_guest_locked() ? 1 + back : 0;
+    if (chosen)
+        return;
     shell_choose(&shell, back, d->now);
     s3_home_asked(d);
+}
+
+/* The PIN was right. What was chosen before it opens now, or once a message
+ * over the home screen has been read. */
+static void s3_home_chosen(desktop_t *d)
+{
+    if (!chosen || s3_guest_locked() || shell.dialog_open)
+        return;
+    if (shell.screen == SHELL_HOME)
+        s3_home_choose(d, chosen > 1);
+    chosen = 0;
 }
 
 void s3_home_moved(desktop_t *d)
@@ -1088,6 +1115,7 @@ void s3_home_render(desktop_t *d)
     if (!frame)
         return;
 #ifdef S3_GUARD
+    s3_home_chosen(d);
     if (shell_choice_over(&shell, d->now))
         s3_home_asked(d);
 #endif

@@ -29,6 +29,8 @@ During the copy apps, the Portal and the USB drive have to be closed. Music stop
 
 With a firmware in memory, or files in `/firmware`, SumiOS shows a bar for two seconds before the home screen. Press `Enter` or `G0` to open the boot menu. Without a key SumiOS starts, and the boot menu goes on to it after 10 seconds.
 
+If a [PIN](lock.md) is set, type it after `Enter`. The boot menu opens once it was right.
+
 ## Come back
 
 Press reset, or switch the Cardputer off and on. If the firmware stops three times in a row shortly after its start, SumiOS comes back by itself and says **SumiOS is back**.
