@@ -162,7 +162,7 @@
   "homeTitle": "Tylko przez kabel USB",
   "homeText": "Portal działa teraz przez kabel, więc nikt w sieci go nie otworzy. Używa zwykłego HTTP, dlatego podłączaj zaufany komputer.",
   "airTitle": "Inni w tej sieci Wi-Fi mogą podglądać",
-  "airText": "Portal używa zwykłego HTTP, więc każdy w tej sieci może zobaczyć pliki, które otwierasz i wysyłasz. Hasła, klucze i nowe sieci wymagają kabla USB. Korzystaj z niego tylko w zaufanej sieci.",
+  "airText": "Portal używa zwykłego HTTP, więc każdy w tej sieci może zobaczyć pliki, które otwierasz i wysyłasz. Może też przejąć Twoją sesję i zmieniać lub usuwać pliki i ustawienia, dopóki Portal działa. Hasła, klucze i nowe sieci wymagają kabla USB. Korzystaj z niego tylko w zaufanej sieci.",
   "pairing": "Łączenie",
   "screen": "Ekran na żywo",
   "files": "Pliki",

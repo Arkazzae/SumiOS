@@ -162,7 +162,7 @@
   "homeTitle": "Over the USB cable only",
   "homeText": "The Portal runs over the cable now, so nobody on your network can open it. It uses plain HTTP, so connect a computer you trust.",
   "airTitle": "Others on this Wi-Fi can read along",
-  "airText": "The Portal uses plain HTTP, so whoever is in this network can see the files you open and send. Passwords, keys and new networks need the USB cable. Use it only in a network you trust.",
+  "airText": "The Portal uses plain HTTP, so whoever is in this network can see the files you open and send. They can also take over your session and change or delete files and settings until the Portal ends. Passwords, keys and new networks need the USB cable. Use it only in a network you trust.",
   "pairing": "Connecting",
   "screen": "Live screen",
   "files": "Files",

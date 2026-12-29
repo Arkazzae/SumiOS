@@ -265,6 +265,7 @@
   "portal_address": "Сопряжение",
   "portal_starting": "Соединение…",
   "portal_home": "Только в домашней сети",
+  "portal_plain": "Без шифрования",
   "portal_no_wifi": "Нет знакомых сетей",
   "portal_no_network": "Нет сохранённых сетей",
   "portal_no_memory": "Мало памяти",

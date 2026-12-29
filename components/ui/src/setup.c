@@ -150,8 +150,7 @@ void ui_portal(gfx_surface_t *s, const ui_portal_t *p)
             y += 18;
         }
     }
-    if (!drawn)
-        label(s, 12, y, p->note, 216, &note);
+    label(s, 12, y, p->note, drawn ? 118 : 216, &note);
 }
 
 void ui_code(gfx_surface_t *s, const ui_code_t *c)
