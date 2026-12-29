@@ -35,7 +35,7 @@ enum { WELL = -1 }; /* Or a link_store_why_t. */
 typedef struct {
     char id[16], have[16];
     char newest[16];               /* On the list, whatever its interface. */
-    bool there, card, error, foreign;
+    bool there, card, error, foreign, outside; /* As in s3_installed_t. */
     bool seen, valid;              /* In the index, and as an offer. */
     uint8_t group, rank;           /* The rank is among all that show. */
 } known_t;
@@ -249,7 +249,8 @@ static void line(void *context, const official_entry_t *e)
 
 static uint8_t group(const known_t *k, const char *offered)
 {
-    return !k->there ? NEW : k->have[0] && catalog_compare(offered, k->have) > 0 ? UPDATES : REST;
+    return !k->there ? NEW :
+           k->outside || (k->have[0] && catalog_compare(offered, k->have) > 0) ? UPDATES : REST;
 }
 
 /* The launcher's list with what is on the card now. */
@@ -276,6 +277,7 @@ static bool get_known(bool look)
         k->card = k->there ? it.file.name[0] != 0 : card;
         k->error = it.error;
         k->foreign = it.foreign;
+        k->outside = it.outside;
         memcpy(k->have, it.version, sizeof k->have);
         k->group = group(k, k->newest);
         if (!s3_fiber_yield())
@@ -900,7 +902,7 @@ static int install_app(link_app_t *a)
         s3_apps_lend(NULL);
         if (count >= SHELL_APPS_MAX)
             return LINK_STORE_LIBRARY_FULL;
-    } else if (catalog_compare(a->version, it.version) <= 0) {
+    } else if (!it.outside && catalog_compare(a->version, it.version) <= 0) {
         memcpy(a->have, it.version, sizeof a->have);
         return WELL;
     }
