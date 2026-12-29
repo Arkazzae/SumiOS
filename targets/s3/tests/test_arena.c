@@ -386,15 +386,16 @@ static void after(void)
     }
 }
 
-/* Each owner stays busy: REFUSED after 1,000 ms and not before, and in that
- * call everything goes back. The clock starts where `since` says. */
-static void never(uint32_t since)
+/* Each owner stays busy: REFUSED 1,000 ms after the second call and not before,
+ * and in that call everything goes back. The clock starts where `since` says.
+ * The first call has a time from `before` that, as after a copy from the card. */
+static void never(uint32_t since, uint32_t before)
 {
     for (int k = 0; k < OWNERS; ++k) {
         all_free();
         script(k, 0, INT_MAX);
         fill();
-        CHECK_EQ(s3_arena_take(since, 32), S3_ARENA_WAIT);
+        CHECK_EQ(s3_arena_take(since - before, 32), S3_ARENA_WAIT);
         static const uint32_t at[] = {0, 1, 2, 255, 256, 500, 998, 999};
         for (unsigned i = 0; i < sizeof at / sizeof *at; ++i) {
             forget();
@@ -487,8 +488,9 @@ static void back(void)
         script(k, k == TASKS || k == WIFI, INT_MAX);
         fill();
         CHECK_EQ(s3_arena_take(0, 16), S3_ARENA_WAIT);
-        CHECK_EQ(s3_arena_take(999, 16), S3_ARENA_WAIT);
-        CHECK_EQ(s3_arena_take(1000, 16), S3_ARENA_REFUSED);
+        CHECK_EQ(s3_arena_take(1, 16), S3_ARENA_WAIT);
+        CHECK_EQ(s3_arena_take(1000, 16), S3_ARENA_WAIT);
+        CHECK_EQ(s3_arena_take(1001, 16), S3_ARENA_REFUSED);
         CHECK_EQ(differs(false), NONE);
         none();
     }
@@ -540,7 +542,7 @@ static void rounds(void)
         }
         if (forever) {
             CHECK_EQ(got, S3_ARENA_REFUSED);
-            CHECK_EQ(passes, 12); /* 0 to 990 ms wait, 1080 ms is too late */
+            CHECK_EQ(passes, 13); /* 90 to 1080 ms wait, 1170 ms is too late */
             CHECK_EQ(differs(false), NONE);
             none();
         } else {
@@ -563,8 +565,9 @@ static void bluetooth(void)
     fill();
     ble.busy = true;
     CHECK_EQ(s3_arena_take(0, 0), S3_ARENA_WAIT);
-    CHECK_EQ(s3_arena_take(999, 0), S3_ARENA_WAIT);
-    CHECK_EQ(s3_arena_take(1000, 0), S3_ARENA_REFUSED);
+    CHECK_EQ(s3_arena_take(1, 0), S3_ARENA_WAIT);
+    CHECK_EQ(s3_arena_take(1000, 0), S3_ARENA_WAIT);
+    CHECK_EQ(s3_arena_take(1001, 0), S3_ARENA_REFUSED);
     ble.busy = false;
     ready(1001, 0);
     CHECK(ble.closed);
@@ -579,11 +582,13 @@ int main(void)
     sizes();
     other_size();
     after();
-    never(5000);
-    never(0);
-    never(UINT32_MAX - 500); /* the clock wraps in the middle */
-    never(UINT32_MAX - 999); /* and as the second ends */
-    never(UINT32_MAX);
+    never(5000, 0);
+    never(5000, 1);
+    never(5000, 1500); /* the copy of a large package */
+    never(0, 3000);
+    never(UINT32_MAX - 500, 0); /* the clock wraps in the middle */
+    never(UINT32_MAX - 999, 90); /* and as the second ends */
+    never(UINT32_MAX, 0);
     back();
     given_up();
     rounds();
