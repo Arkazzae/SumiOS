@@ -1,0 +1,235 @@
+/* Display events use master cycles. Service DMA between instructions,
+ * never recursively inside an I/O write. */
+#include "internal.h"
+/* Halfword and word waits for each bus, including the second transfer
+ * on a 16-bit bus. Keep the lookup out of the instruction decoder. */
+static void waitcnt(gba_t *g, unsigned v)
+{
+    static const uint8_t first[] = {5, 4, 3, 9};
+    memset(g->wait, 1, sizeof g->wait);
+    for (unsigned seq = 0; seq < 2; seq++) {
+        uint8_t *h = g->wait[seq][0], *w = g->wait[seq][1];
+        h[2] = 3;
+        w[2] = 6;
+        w[5] = w[6] = 2;
+        h[14] = h[15] = w[14] = w[15] = first[v & 3];
+        for (unsigned i = 0; i < 3; i++) {
+            unsigned shift = 2 + 3 * i, region = 8 + 2 * i;
+            unsigned next = (v & (4 << shift)) ? 2 : 1 + (2 << i);
+            h[region] = h[region + 1] = seq ? next : first[(v >> shift) & 3];
+            w[region] = w[region + 1] = h[region] + next;
+        }
+    }
+}
+static void request(gba_t *g, unsigned timing)
+{
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned off = 0xba + i * 12, v = REG(off);
+        if ((v & 0x8000) && ((v >> 12) & 3) == timing)
+            g->dma_ready |= 1u << i;
+    }
+}
+static void dma(gba_t *g, unsigned i)
+{
+    unsigned a = 0xb0 + 12 * i, ctrl = REG(a + 10);
+    g->dma_ready &= ~(1u << i);
+    if (!(ctrl & 0x8000))
+        return;
+    unsigned count = REG(a + 8) & (i == 3 ? 65535u : 16383u);
+    if (!count)
+        count = i == 3 ? 65536 : 16384;
+    unsigned w = ctrl & 1024 ? 4 : 2;
+    unsigned src = g->dma[i].src & ~(w - 1), dst = g->dma[i].dst & ~(w - 1);
+    unsigned sm = (ctrl >> 7) & 3, dm = (ctrl >> 5) & 3;
+    unsigned ds = sm == 2 ? 0 : sm == 1 ? 0u - w : w, dd = dm == 2 ? 0 : dm == 1 ? 0u - w : w;
+    if ((src >> 24) >= 8 && (src >> 24) < 14)
+        ds = w;
+    unsigned duration = cost(g, src, w, false) + cost(g, dst, w, false) +
+                        (count - 1) * (cost(g, src, w, true) + cost(g, dst, w, true));
+    bool previous = g->cpu.data_bus;
+    if (!ds && !dm && (dst >> 24) == 2 && !(dst & 3) && !((count * w) & 3)) {
+        uint32_t v = gba_read(g, src, w);
+        gba_fill(g, dst, count * w, w == 4 ? v : v * 65537u);
+        dst += count * w;
+    } else {
+        for (unsigned j = 0; j < count && !g->error; j++) {
+            unsigned v = gba_read(g, src, w);
+            gba_write(g, dst, v, w);
+            src += ds;
+            dst += dd;
+        }
+    }
+    g->penalty = duration;
+    g->cpu.data_bus = previous;
+    g->dma[i].src = src;
+    if (dm != 3)
+        g->dma[i].dst = dst;
+    if (ctrl & 0x4000)
+        REG(0x202) |= 256 << i;
+    if (!(ctrl & 512) || !(ctrl & 0x3000))
+        REG(a + 10) &= 32767;
+}
+static void keypad(gba_t *g)
+{
+    unsigned v = REG(0x132), mask = v & 1023, held = ~REG(0x130) & mask;
+    if ((v & 0x4000) && (v & 32768 ? held == mask : held != 0))
+        REG(0x202) |= 4096;
+}
+void gba_io(gba_t *g, unsigned a, unsigned v, unsigned mask)
+{
+    unsigned old = REG(a);
+    v = (v & mask) | (old & ~mask);
+    if (a == 6 || a == 0x130)
+        return;
+    if (a == 4)
+        v = (v & 0xff38) | (old & 7);
+    if (a == 0x202)
+        v = old & ~(v & mask);
+    if (a == 0x204)
+        waitcnt(g, v);
+    if (a == 0x208)
+        v &= 1;
+    if (a == 0x300 && (mask & 0xff00))
+        g->cpu.halted = true;
+    if (a >= 0x100 && a < 0x110) {
+        unsigned i = (a - 256) >> 2;
+        if (!(a & 2)) {
+            g->reload[i] = (g->reload[i] & ~mask) | (v & mask);
+            return;
+        }
+        if ((v & 128) && !(old & 128)) {
+            REG(a - 2) = g->reload[i];
+            g->ticks[i] = 0;
+        }
+        if (v & 128)
+            g->timers |= 1 << i;
+        else
+            g->timers &= ~(1 << i);
+    }
+    REG(a) = v;
+    if (a == 0x132)
+        keypad(g);
+    if ((a >= 0x28 && a <= 0x2e) || (a >= 0x38 && a <= 0x3e)) {
+        unsigned n = ((a & 16) >> 3) + ((a & 4) >> 2);
+        g->ref[n] = (int32_t)sign_ext(io32(g, a & ~3u) & 0xfffffff, 28);
+    }
+    if (a >= 0xba && a <= 0xde && (a - 0xba) % 12 == 0 && (v & ~old & 0x8000)) {
+        unsigned i = (a - 0xba) / 12;
+        g->dma[i].src = io32(g, a - 10) & (i ? 0xfffffff : 0x7ffffff);
+        g->dma[i].dst = io32(g, a - 6) & (i == 3 ? 0xfffffff : 0x7ffffff);
+        if (!(v & 0x3000))
+            g->dma_ready |= 1u << i;
+    }
+}
+static void advance(gba_t *g, unsigned delta)
+{
+    g->cycles += delta;
+    if (!g->timers)
+        return;
+    unsigned over = 0;
+    static const unsigned shift[] = {0, 6, 8, 10};
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned a = 256 + i * 4, v = REG(a + 2), n = 0;
+        if (v & 128) {
+            if (i && (v & 4))
+                n = over;
+            else {
+                unsigned s = shift[v & 3];
+                g->ticks[i] += delta;
+                n = g->ticks[i] >> s;
+                g->ticks[i] &= (1u << s) - 1;
+            }
+        }
+        over = 0;
+        if (!n)
+            continue;
+        n += REG(a);
+        if (n >= 65536) {
+            unsigned period = 65536 - g->reload[i];
+            over = 1 + (n - 65536) / period;
+            n = g->reload[i] + (n - 65536) % period;
+            if (v & 64)
+                REG(0x202) |= 8 << i;
+        }
+        REG(a) = n;
+    }
+}
+static void run(gba_t *g, unsigned end)
+{
+    gba_cpu_t *c = &g->cpu;
+    while (g->cycles < end && !g->error) {
+        g->penalty = 0;
+        if (g->dma_ready) {
+            unsigned i = 0;
+            while (!(g->dma_ready & (1 << i)))
+                i++;
+            dma(g, i);
+            advance(g, 2 + g->penalty);
+            continue;
+        }
+        unsigned irq = REG(0x200) & REG(0x202);
+        if (c->halted && !irq) {
+            unsigned left = end - g->cycles;
+            advance(g, g->timers && left > 32 ? 32 : left);
+            continue;
+        }
+        c->halted = false;
+        if (irq && REG(0x208) && !(c->psr & DISABLE)) {
+            gba_irq(g);
+            advance(g, g->penalty);
+            continue;
+        }
+        unsigned clocks = gba_step(g);
+        advance(g, clocks ? clocks + g->penalty : end - g->cycles);
+    }
+}
+gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
+{
+    g->reads = g->writes = 0;
+    REG(0x130) = ~pad & 1023;
+    keypad(g);
+    do {
+        unsigned y = g->line;
+        REG(6) = y;
+        REG(4) &= ~6;
+        if (y == 227)
+            REG(4) &= ~1;
+        if (!y) {
+            for (unsigned i = 0; i < 4; i++)
+                g->ref[i] =
+                    (int32_t)sign_ext(io32(g, 0x28 + (i / 2) * 16 + (i & 1) * 4) & 0xfffffff, 28);
+        }
+        if ((REG(4) >> 8) == y) {
+            REG(4) |= 4;
+            if (REG(4) & 32)
+                REG(0x202) |= 4;
+        }
+        run(g, 1006);
+        if (g->error)
+            break;
+        if (y < 160) {
+            if (out)
+                gba_render(g, out);
+            for (unsigned i = 0; i < 4; i++) {
+                unsigned off = 0x22 + (i / 2) * 16 + (i & 1) * 4;
+                g->ref[i] = (int32_t)((uint32_t)g->ref[i] + (int16_t)REG(off));
+            }
+            request(g, 2);
+        }
+        REG(4) |= 2;
+        if (REG(4) & 16)
+            REG(0x202) |= 2;
+        run(g, 1232);
+        if (g->error)
+            break;
+        g->cycles -= 1232;
+        g->line = y == 227 ? 0 : y + 1;
+        if (g->line == 160) {
+            REG(4) |= 1;
+            if (REG(4) & 8)
+                REG(0x202) |= 1;
+            request(g, 1);
+        }
+    } while (g->line != 160);
+    return g->error;
+}

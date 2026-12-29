@@ -13,6 +13,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`fishing`](fishing) | Cast, reel in a fish and keep an album |
 | [`flashcards`](flashcards) | A practice deck, custom TSV decks and a review of mistakes |
 | [`gameboy`](gameboy) | Play Flux Flip or open .gb and .gbc files on a microSD card |
+| [`gba`](gba) | Fly through crystals in Sun Run or try .gba files from /gba. No audio yet. |
 | [`level`](level) | A spirit level, on an edge or lying down |
 | [`map`](map) | Download city maps over Wi-Fi to microSD, open maps offline and mark a place |
 | [`metronome`](metronome) | Beats and accents |
@@ -39,7 +40,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 
 For offline installs, `python3 tools/apps/publish.py --image --tag` makes `build/apps/apps.bin` with the starter apps and `build/apps/optional-sd.zip` with the others. Copy selected files from the archive into `/apps` on a FAT32 card. See [file formats and controls](../docs/owner/apps.md).
 
-For local testing, run `python3 tools/apps/build.py` and then `python3 tools/apps/publish.py --image`. This includes unpublished builds in the archive. Use firmware built from the same sources so it recognizes the packages. Put the Game Boy, SNES, Sega 8-bit and PC Engine packages in `/apps` on the card. Their games go in `/gb`, `/snes`, `/sms` and `/pce`, respectively.
+For local testing, run `python3 tools/apps/build.py` and then `python3 tools/apps/publish.py --image`. This includes unpublished builds in the archive. Use firmware built from the same sources so it recognizes the packages. Put the Game Boy, SNES, Sega 8-bit, PC Engine and GBA packages in `/apps` on the card. Their games go in `/gb`, `/snes`, `/sms`, `/pce` and `/gba`, respectively.
 
 For a device with this build and no card, [USB transfer](../targets/s3/transfer.md) also accepts individual packages up to 64,144 bytes. For example, run `python3 tools/portal_usb/transfer.py PORT app store/pedometer/1.0.0.app` on the transfer screen. Pedometer requires the system step counter introduced with this build.
 

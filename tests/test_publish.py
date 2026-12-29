@@ -91,7 +91,7 @@ class Publish(unittest.TestCase):
         self.assertEqual([name for name in before if before[name] != digest(name)], ["sms", "pce"])
 
     def test_each_emulator_tracks_only_its_private_core(self):
-        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8", "snes": "snes", "sms": "sms", "pce": "pce"}
+        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8", "snes": "snes", "sms": "sms", "pce": "pce", "gba": "gba"}
         for ident in apps:
             self.app(ident, "1.0.0")
 
@@ -731,7 +731,7 @@ class Cover(unittest.TestCase):
         self.assertEqual(small[0], cover.rgb565(195, 60, 0))
 
     def test_the_covers_of_the_games(self):
-        for game in ("fishing", "snake", "gameboy", "nes", "p8", "snes", "sms", "pce"):
+        for game in ("fishing", "snake", "gameboy", "nes", "p8", "snes", "sms", "pce", "gba"):
             png = (ROOT / "apps" / game / "cover.png").read_bytes()
             self.assertEqual(len(cover.blob(png)), cover.BYTES)
             self.assertEqual(cover.blob(png), cover.blob(png))

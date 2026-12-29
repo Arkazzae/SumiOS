@@ -30,6 +30,7 @@ typedef enum {
     OS_READ,
     OS_WRITE,  /* Creates the file or empties it. */
     OS_APPEND, /* Creates the file or goes on at its end. */
+    OS_TEMP,   /* os_open("", OS_TEMP). Read/write scratch space released on close or exit. */
 } os_mode_t;
 
 /* NULL on failure. A folder gives OS_NOT_FOUND for OS_READ and OS_FAILED for the others. */

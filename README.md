@@ -13,7 +13,7 @@
 > [!NOTE]
 > **An early system.** It installs and starts on a Cardputer ADV, where little of it has been used yet. [What works](docs/owner/README.md#what-works) says what has run where.
 
-It starts with six apps: Clock, Calculator, QR codes, Level, Keyboard and Mouse, and Snake. Get the other 39 apps in the [Store](docs/owner/apps.md), onto a microSD card or into flash. [Wi-Fi](docs/owner/wifi.md) brings the time, the weather, news and mail. Over a cable, the [Portal](docs/portal.md) shows the memory card in a browser. It speaks English, Polish and Russian.
+It starts with six apps: Clock, Calculator, QR codes, Level, Keyboard and Mouse, and Snake. Get the other 40 apps in the [Store](docs/owner/apps.md), onto a microSD card or into flash. [Wi-Fi](docs/owner/wifi.md) brings the time, the weather, news and mail. Over a cable, the [Portal](docs/portal.md) shows the memory card in a browser. It speaks English, Polish and Russian.
 
 ## Screens
 

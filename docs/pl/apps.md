@@ -40,6 +40,7 @@ Każda aplikacja zawiera [wbudowaną grę](../../games/README.md). Naciśnij `En
 - W Orbit Rush na NES-a sterujesz statkiem za pomocą strzałek. Przytrzymaj `X`, żeby włączyć tarczę. Złote kryształy ją ładują.
 - W grze Flux Flip na Game Boya klawiszem `X` zmieniasz kierunek grawitacji. Omijaj kolce i zbieraj diamenty.
 - W Glow Tide na PICO-8 steruj rybką strzałkami i zbieraj perły. Kiedy niebieski pasek się zapełni, naciśnij `Z` lub `X`, żeby odpędzić meduzy.
+- W Sun Run na GBA leć w górę lub w dół, żeby zebrać dziewięć kryształów z rzędu.
 - W Sky Post na SNES-a steruj samolotem za pomocą strzałek. Zbieraj listy i omijaj burzowe chmury.
 - W Star Tide na Master System i w Firefly na PC Engine używaj strzałek w lewo i w prawo, żeby łapać spadające gwiazdy.
 
@@ -48,6 +49,7 @@ Każda aplikacja zawiera [wbudowaną grę](../../games/README.md). Naciśnij `En
 | [Game Boy / Color](../../apps/gameboy/README.md) | `/gb` | `.gb`, `.gbc` |
 | [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
 | [PICO-8](../../apps/p8/README.md) | `/p8` | `.p8`, `.p8.png` |
+| [GBA](../../apps/gba/README.md) | `/gba` | `.gba` |
 | [SNES](../../apps/snes/README.md) | `/snes` | `.sfc`, `.smc` |
 | [Sega 8-bit (Master System / Game Gear)](../../apps/sms/README.md) | `/sms` | `.sms`, `.gg` |
 | [PC Engine / TurboGrafx-16](../../apps/pce/README.md) | `/pce` | `.pce` (HuCard) |
@@ -63,6 +65,8 @@ Emulator PICO-8 uruchamia małe gry do 160 KiB, które mieszczą się w jednym p
 NES obsługuje też gry NES 2.0 i kartridże MMC3 (mapper 4). Przy grach powyżej 160 KiB emulator doczytuje dane z karty w trakcie rozgrywki.
 
 Game Boy rozpoznaje tryb Color po nagłówku gry. Jeśli dwie gry mają tę samą nazwę, sprawdź [jak rozdzielić ich zapisy](../../apps/gameboy/README.md#saving).
+
+GBA to prototyp bez dźwięku. Klawisze `X` i `Z` to A i B, `Q` i `W` to L i R, `Enter` to Start, a `Tab` to Select. Zapisy SRAM 32 KiB trafiają do plików `.gba.sav`. Gry często odczytujące dane z karty mogą zwalniać lub zatrzymać się.
 
 SNES to prototyp do kartridży LoROM i HiROM bez dodatkowych układów. Działa bez dźwięku. Gry czekające na odpowiedź procesora dźwięku mogą się zatrzymać.
 

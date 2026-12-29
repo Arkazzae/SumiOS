@@ -301,6 +301,7 @@ def emulator_core(folder, root):
             root / "apps/snes": root / "components/snes",
             root / "apps/sms": root / "components/sms",
             root / "apps/pce": root / "components/pce",
+            root / "apps/gba": root / "components/gba",
             root / "apps/p8": root / "components/p8"}.get(folder)
 
 
