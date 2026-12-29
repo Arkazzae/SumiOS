@@ -1,0 +1,12 @@
+{
+  "id": "search",
+  "name": "Web Search",
+  "names": {
+    "pl": "Wyszukiwarka",
+    "ru": "Поиск"
+  },
+  "version": "1.0.0",
+  "summary": "Search the web over Wi-Fi and open a result on your phone",
+  "icon": "icon.svg",
+  "network": {"hosts": ["api.mwmbl.org", "en.wikipedia.org", "pl.wikipedia.org", "ru.wikipedia.org"]}
+}
