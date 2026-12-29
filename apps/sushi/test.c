@@ -1472,8 +1472,12 @@ static void test_files(void)
 static void test_inbox(void)
 {
     begin("en");
+    os_entry_t e;
+    CHECK(!os_look("/sushi", &e));
     down(5);
     enter();
+    stage_wait(600);
+    CHECK(os_look("/sushi", &e) && e.folder); /* The command on the screen works with a new card. */
     stage_file("/sushi/inbox.txt", "U3Bv");
     stage_wait(500);
     CHECK(stage_file_text("/sushi/inbox.txt"));
