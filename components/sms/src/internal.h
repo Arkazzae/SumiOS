@@ -2,6 +2,10 @@
 #include "sms/sms.h"
 #include <string.h>
 
+/* A word and half of one, laid over bytes. */
+typedef uint32_t __attribute__((may_alias)) word_t;
+typedef uint16_t __attribute__((may_alias)) half_t;
+
 uint8_t sms_read(sms_t *s, uint16_t addr);
 void sms_write(sms_t *s, uint16_t addr, uint8_t v);
 uint8_t sms_in(sms_t *s, uint8_t port);

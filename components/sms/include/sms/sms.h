@@ -31,13 +31,19 @@ typedef struct {
 typedef struct {
     sms_cpu_t cpu;
     sms_psg_t psg;
-    uint8_t ram[8192], vram[16384], save[32768];
+    uint8_t ram[8192];
+    _Alignas(4) uint8_t vram[16384];
+    uint8_t save[32768];
     uint16_t palette[32], addr;
     uint8_t vr[16], code, data, latch, low, status, counter, scroll;
     uint8_t banks[3], mask, control, io, mem, pad, hcount, link[5];
     bool second, hint, irq, gg, pal, japan, codemasters, bios, dirty, error;
     unsigned cycles, line, wait, size, base, samples;
     const uint8_t *last;
+    /* The lines that have sprites, and how many sprites there are. */
+    bool marked;
+    uint8_t sprites;
+    uint32_t covered[8];
     sms_page_t page;
     void *user;
 } sms_t;
