@@ -5,6 +5,7 @@
 #include "app.h"
 #include "card/apps.h"
 #include "keys.h"
+#include "notify.h"
 #include "catalog/xip.h"
 #endif
 
@@ -63,6 +64,7 @@ void probe(void)
     desktop_t d = {.battery = -1, .selection = START, .keyboard = true, .panel = true};
 #ifdef S3_BOOT_APPS
     s3_library_start(emit);
+    s3_notify_start();
     if (!launch(&d, "qr")) {
         if (!refused(&d)) {
             emit("!unexpected-launch\n");
