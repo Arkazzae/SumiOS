@@ -10,7 +10,7 @@ SumiOS to system dla M5Stack Cardputer ADV. Nie nadaje się jeszcze do codzienne
 | --- | --- |
 | Na Cardputerze ADV, zainstalowane w pamięci flash | Instalacja, razem z kopią zapisywaną na początku, start, ekran główny i Ustawienia, klawisze, apki i ich dźwięk, [Portal USB](usb.md#pliki-z-przeglądarki) na Macu, zegar po restarcie, [Wi-Fi](wifi.md) z hasłem WPA2, godzina z internetu, Pogoda, [Sklep](apps.md#sklep) z włożoną kartą, [aktualizacja](updates.md) z karty, karta jako [pendrive](usb.md#pendrive) na Macu, [Bluetooth](bluetooth.md) jako klawiatura Maca, [zrzuty ekranu](apps.md#zrzuty-ekranu), [PIN](lock.md), [powiadomienia](keys.md#powiadomienia), [Portal przez Wi-Fi](wifi.md#pliki-przez-wi-fi) na Macu |
 | Na Cardputerze ADV, uruchomione przez USB do pamięci, bez ruszania zainstalowanego systemu | Odczyt baterii i czujnika ruchu, wykrycie karty pamięci |
-| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, powrót po nieudanej aktualizacji, Wi-Fi w sieciach otwartych i WPA3, pozostałe apki, które z niego korzystają, Bluetooth z innymi urządzeniami i jako mysz |
+| Tylko w testach na komputerze lub emulatorze | Przywracanie kopii, mikrofon, dioda podczerwieni, klawiatura i mysz USB, powrót po nieudanej aktualizacji, Wi-Fi w sieciach otwartych i WPA3, pozostałe apki, które z niego korzystają, Bluetooth z innymi urządzeniami i jako mysz, [inny firmware](firmware.md) obok SumiOS |
 | Tego jeszcze nie ma | Aktualizacje systemu przez Wi-Fi |
 
 ## Instalacja
@@ -60,4 +60,5 @@ Gdy **Ustawienia → Czas → Ustaw automatycznie** jest włączone, komputer po
 | [Bluetooth](bluetooth.md) | Cardputer jako klawiatura i mysz bez kabla |
 | [PIN](lock.md) | Blokada ekranu, przed czym chroni PIN, co gdy go zapomnisz |
 | [Aktualizacje i powrót](updates.md) | Nowa wersja, wersja, która nie startuje, kopia zapasowa |
+| [Inny firmware](firmware.md) | Wgranie z karty, uruchomienie, powrót |
 | [Gdy coś nie działa](troubleshooting.md) | Co znaczy komunikat i co zrobić |
