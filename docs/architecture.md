@@ -80,6 +80,12 @@ The I2S controller plays from a ring of ten blocks of 256 samples, about 58 ms. 
 
 The [settings store](../targets/s3/README.md#persistent-data) keeps a signature sector and five banks of 12 KB. Each save is a whole snapshot with its checksum, written so that the previous one survives an interrupted write. It is not encrypted.
 
+## Notifications
+
+An app calls [`os_notify`](reference/system.md#os_notify), the system `s3_notify`, and both end in [`components/inbox`](../components/inbox), which knows no screen, clock or flash. The sixteen that came lie in RAM, 2,240 bytes with the switches, and are gone after a restart. Those that wait for their time have to outlive it, so they are only in the settings store: two records of at most 1,024 bytes under `!system`, `notices-1` and `notices-2`, and `notices` for the switches. They are written only when they change.
+
+[`targets/s3/notify.c`](../targets/s3/notify.c) looks four times a second whether one is due and decides about the banner, the sound and the light. While a game, an emulator or the microphone is in use, it leaves only the entry.
+
 ## System updates
 
 The running system is never overwritten.
