@@ -136,6 +136,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `synth` | 1.1.4 | 4 | 0.1.0-alpha.7 |
 | `terminal` | 1.1.3 | 4 | 0.1.0-alpha.7 |
 | `toolkit` | 1.1.3 | 4 | 0.1.0-alpha.7 |
+| `torch` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `tuner` | 1.1.3 | 4 | 0.1.0-alpha.7 |
 | `video` | 2.0.3 | 4 | 0.1.0-alpha.7 |
 | `video` | 2.0.0 | 4 | 0.1.0-alpha.7 |

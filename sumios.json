@@ -1564,6 +1564,33 @@
       ]
     },
     {
+      "id": "torch",
+      "name": "Torch",
+      "names": {
+        "pl": "Latarka",
+        "ru": "Фонарик",
+        "es": "Linterna",
+        "fr": "Lampe",
+        "de": "Taschenlampe"
+      },
+      "summary": "White, warm or red light with ten brightness levels",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "needs": 91,
+          "size": 3108,
+          "sha256": "bf0aac91ac8bea43cf59f315aaf230eee2e522c81ee6d0947d8f1d453188a0f8",
+          "file": "store/torch/1.0.0.app",
+          "icon": [
+            "QUtNgbVNwb5NvlaDvmqjjKPcwaPtku2Bbu3BXe1d3INdjEJqQlbBQk1LTUFSXYNSZK5krl1BgJfBdJd0o4F0sMJ0vIC8jLyMsIGMo8GMl4CXQXcTg4kTiTt3O0FAI4NQGmM8U0VBsBqDwCOtRZ08AA=="
+          ],
+          "sources": "1845d70d1271119dacfc887ce94c7907f9bc637f16bf70fd9f14df9cf79403f8"
+        }
+      ]
+    },
+    {
       "id": "tuner",
       "name": "Tuner",
       "names": {
