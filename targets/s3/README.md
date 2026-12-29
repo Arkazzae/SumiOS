@@ -291,8 +291,8 @@ test data, `hid` 5,120 and `arena` 2,048 (`plan.py --room`), which moves the
 stack, the service connection and the arena's start. `voice`, `vault`, `portal`, `card` and `recovery` do not link
 the service objects, keep the old layout and do not cover the plan.
 The RAM build requires the 40 MHz crystal of the ROM's download mode. A cold
-boot [sets the CPU clock itself](clock.md) before anything counts cycles.
-The rescue stays on the crystal. Delays and elapsed milliseconds use the
+boot [sets the CPU clock itself](clock.md) before anything counts cycles, then
+the [speed of the flash](flash_speed.md). The rescue stays on the crystal. Delays and elapsed milliseconds use the
 frequency that then runs.
 
 The [scheduler](scheduler.c) runs callbacks cooperatively on the same
@@ -653,7 +653,8 @@ temperature. A factory reset keeps the time.
 
 Before `@sumios-s3-running` the system sends one line over USB serial:
 `C`, the reset cause, the measured period of a tick in us / 2^20 (0 for none)
-and the time in UTC seconds (0 for none), all in hexadecimal.
+and the time in UTC seconds (0 for none), all in hexadecimal. Two more, `M` and
+`N`, say [how it reads the flash](flash_speed.md#what-a-start-says).
 
 What such a clock counts for is in [the services' notes](svc/README.md#what-a-clock-proves).
 
