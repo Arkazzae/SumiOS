@@ -6,7 +6,7 @@
   "needs_setup": "Pas encore d’hôte",
   "setup_hint": "Dans Réglages : Comptes des apps",
   "offline": "Pas de Wi-Fi",
-  "offline_hint": "Vérifiez le réseau dans Réglages",
+  "offline_hint": "Vérifiez le Wi-Fi dans Réglages",
   "denied": "Accès refusé",
   "denied_hint": "Vérifiez les données du compte",
   "link_fail": "Échec de la requête",

@@ -7,7 +7,7 @@
     "es": "FTP",
     "fr": "FTP"
   },
-  "version": "1.1.1",
+  "version": "1.1.2",
   "summary": "Browse a remote folder and transfer files to and from the card",
   "icon": "icon.svg",
   "portal": {

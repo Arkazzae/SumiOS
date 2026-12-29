@@ -23,8 +23,8 @@
   "builtin": "Intégré",
   "skip": "Saut d’images",
   "auto": "Auto",
-  "no_ram": "Trop de RAM de cartouche",
-  "cache": "Trop de lectures sur la carte",
+  "no_ram": "Pas assez de mémoire",
+  "cache": "Trop de lectures de carte",
   "insert": "Insérez une carte microSD",
   "card_error": "Carte illisible",
   "reinsert": "Remettez la carte"
