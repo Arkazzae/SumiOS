@@ -1451,7 +1451,7 @@ $(BUILD)/test_s3_home_ble: targets/s3/tests/test_home_ble.c targets/s3/tests/hom
 
 # Who may connect, with everyone who answers that: the app host, os_http, the
 # page and the Portal's forms, over the real store and account files.
-$(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c targets/s3/consent.c targets/s3/consent.h targets/s3/app_host.c \
+$(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c apps/torch/light.h targets/s3/consent.c targets/s3/consent.h targets/s3/app_host.c \
                         $(addprefix targets/s3/svc/,accounts.c access.c rules.c app_http.c settings.c) targets/s3/ssh/key.c \
                         $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h targets/s3/net/*.h) $(S3_FILES) \
                         targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \
