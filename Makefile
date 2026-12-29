@@ -39,7 +39,7 @@ TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c))
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish media xtensa_elf flash_layout ram_plan s3_flash apps_list shot portal_pack network app_memory release)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
-TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
+TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
@@ -1419,6 +1419,15 @@ $(BUILD)/test_s3_banner: targets/s3/tests/test_banner.c targets/s3/banner.c targ
                          targets/s3/desktop.h $(OBJECTS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
+
+# The screenshot: its turns, the file and every reason for none.
+$(BUILD)/test_s3_shot: targets/s3/tests/test_shot.c targets/s3/shot.c targets/s3/shot.h targets/s3/banner.c targets/s3/banner.h \
+                       targets/s3/desktop.h targets/s3/show.h targets/s3/display.h components/shot/src/png.c \
+                       components/shot/include/shot/png.h $(S3_FILES) $(wildcard targets/s3/card/*.h) \
+                       targets/s3/tests/card_model.h targets/s3/tests/files_disk.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_FILE_TEST -DS3_LARGE_DISK -Icomponents/portal/src -I$(TEXT)/targets/s3 \
+	    -o $@ $(filter-out %/text.c %/path.c,$(filter %.c,$^)) $(OBJECTS) $(LDLIBS)
 
 # Draw the standalone carousel and the system launcher with the same host renderer.
 $(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.c \

@@ -333,6 +333,11 @@ bool shell_typing(const shell_t *sh)
     return shell_text(sh) >= SHELL_TEXT_FIELD;
 }
 
+bool shell_secret(const shell_t *sh)
+{
+    return sh->edit == EDIT_PASSWORD || sh->edit == EDIT_PAIRING || sh->edit == EDIT_PORTAL;
+}
+
 void shell_go_home(shell_t *sh)
 {
     sh->strip = THING_NONE;

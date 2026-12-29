@@ -122,6 +122,14 @@ void render(desktop_t *d, int offset);
 void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out);
 /* The columns s3_strip does best in one call, or 0 with nothing to show. */
 unsigned s3_strip_piece(void);
+#ifdef S3_BOOT_APPS
+/* s3_strip without what lies over the picture: the banner and the badge. */
+void s3_bare_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out);
+/* The prepared picture is the open app's frame, all of it in `pixels`. */
+bool s3_shows_frame(void);
+/* A password or a code is on the screen, or may be. No picture is taken of it. */
+bool s3_private(const desktop_t *d);
+#endif
 /* The whole picture on `pixels`, for an image that keeps a frame. */
 void s3_whole(const desktop_t *d);
 /* The next picture is this scene, which stays until the next render. NULL for

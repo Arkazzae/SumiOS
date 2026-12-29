@@ -909,7 +909,10 @@ static void window_at(unsigned x, unsigned columns)
     screen.clip = (gfx_rect_t){(int16_t)x, 0, (int16_t)columns, GFX_H};
 }
 
-void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+#ifndef S3_BOOT_APPS
+static
+#endif
+void s3_bare_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
 {
 #ifdef HOST
     assert(prepared.kind != SHOWS_NOTHING);
@@ -934,12 +937,34 @@ void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
         }
         out -= columns * GFX_ROWS;
     }
+}
+
+void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+{
+    s3_bare_strip(d, x, columns, out);
 #ifdef S3_BOOT_APPS
     s3_banner_strip(d, x, columns, out);
     if (d->layout_until)
         s3_badge(d->cyrillic ? "РУС" : "LAT", x, columns, out);
 #endif
 }
+
+#ifdef S3_BOOT_APPS
+bool s3_shows_frame(void)
+{
+    return prepared.kind == SHOWS_APP;
+}
+
+bool s3_private(const desktop_t *d)
+{
+#ifdef S3_CARD
+    if (d->portal || s3_transfer()->state == LINK_CONFIRM)
+        return true;
+#endif
+    return d->view == FILLING || !strcmp(s3_app_id(), "passwords") ||
+           (d->view == HOME && d->shell && s3_home_secret());
+}
+#endif
 
 void s3_whole(const desktop_t *d)
 {
@@ -1446,6 +1471,7 @@ static void note(const char *line)
 #include "tests/settings_preview.h"
 #include "tests/start_preview.h"
 #include "tests/shortcut_preview.h"
+#include "tests/shot_preview.h"
 #endif
 
 int main(int argc, char **argv)
@@ -1550,7 +1576,8 @@ int main(int argc, char **argv)
         !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) || !portal_preview(&d) ||
         !settings_preview(&d) || !start_preview(&d, argv[15]) || !s3_adjust(PREF_LANGUAGE, -1) || !start_preview(&d, argv[16]) ||
         !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
-        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) || !shortcut_preview(&d))
+        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) ||
+        !shortcut_preview(&d) || !shot_preview(&d))
         return 1;
 #else
     if (argc > 3) {

@@ -205,5 +205,15 @@
   "card_acc_upload": "Отправка файлов",
   "card_acc_implicit": "TLS с самого начала",
   "card_acc_pin": "Ключ хоста",
-  "card_acc_key": "Ключ API"
+  "card_acc_key": "Ключ API",
+  "card_shot_saved": "Снимок сохранён",
+  "card_shot_none": "Снимок не сделан",
+  "card_shot_private": "На экране пароль или код",
+  "card_shot_recording": "Идёт запись",
+  "card_shot_lent": "Карта занята компьютером",
+  "card_shot_busy": "Карта занята",
+  "card_shot_format": "Карта не в формате FAT32",
+  "card_shot_full": "Карта заполнена",
+  "card_shot_failed": "Не удалось записать",
+  "card_shot_moving": "Экран всё время менялся"
 }

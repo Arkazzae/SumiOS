@@ -205,5 +205,15 @@
   "card_acc_upload": "Allow uploads",
   "card_acc_implicit": "TLS from the start",
   "card_acc_pin": "Host key",
-  "card_acc_key": "API key"
+  "card_acc_key": "API key",
+  "card_shot_saved": "Screenshot saved",
+  "card_shot_none": "No screenshot",
+  "card_shot_private": "Password or code on screen",
+  "card_shot_recording": "Not while recording",
+  "card_shot_lent": "A computer is using the card",
+  "card_shot_busy": "The card is busy",
+  "card_shot_format": "The card is not FAT32",
+  "card_shot_full": "The card is full",
+  "card_shot_failed": "Writing to the card failed",
+  "card_shot_moving": "The screen kept changing"
 }
