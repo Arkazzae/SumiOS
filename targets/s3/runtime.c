@@ -34,6 +34,9 @@
 #include "ir.h"
 #include "home.h"
 #include "layout.h"
+#ifdef S3_CARD
+#include "lock.h"
+#endif
 #endif
 #ifdef S3_GUARD
 #include "guard.h"
@@ -409,7 +412,7 @@ static void sound(void *context, uint32_t now)
     if (package_audio && !s3_pcm_active()) {
         /* A device failure has no representation in os_record's count.
          * Let Recorder finalize the prefix before showing the error. */
-        dispatch(s->desktop, GO_HOME);
+        s3_leave(s->desktop);
         s->desktop->audio_error = volume ? AUDIO_FAILED : AUDIO_MUTED;
         redraw(s, now);
     }
@@ -451,7 +454,8 @@ static void light(void *context, uint32_t now)
     session_t *s = context;
     awake_facts_t facts = {.off = s3_off_time()};
 #ifdef S3_CARD
-    if (s3_voice_capture() || s3_pcm_active() || s3_transfer()->state != LINK_CLOSED ||
+    /* What an app plays holds nothing once the lock hides the app. */
+    if (s3_voice_capture() || s3_pcm_input() || (s3_pcm_active() && !s3_locked()) || s3_transfer()->state != LINK_CLOSED ||
         s3_hid_pending() || s3_portal_pending() || s3_drive_pending())
         facts.held = s->desktop->now + 1000000;
 #endif
@@ -461,6 +465,9 @@ static void light(void *context, uint32_t now)
 #endif
 #ifdef S3_BOOT_APPS
     facts.game = s3_app_game();
+#ifdef S3_CARD
+    facts.game &= !s3_locked();
+#endif
 #endif
     int64_t next;
     awake_state_t state = awake_at(&s->awake, s->desktop->now, &facts, &next);
@@ -483,6 +490,20 @@ static void light(void *context, uint32_t now)
         s3_arm(&s->tasks[LIGHT], now, s3_draw_delay(s->desktop->now, next), 0);
 }
 
+#if defined S3_BOOT_APPS && defined S3_CARD
+/* Whether the screen has been dark for long enough. Before every key too, as
+ * a key ends the dark. */
+static void lock_tick(session_t *s, uint32_t now)
+{
+    desktop_t *d = s->desktop;
+    int64_t dark = s->awake.state == AWAKE_DARK ? d->now - s->awake.dark_from : -1;
+    if (s3_lock_tick(d->now, dark, s3_lock_waits(d)))
+        redraw(s, now);
+    if (s3_locked())
+        s3_lock_moved(d);
+}
+#endif
+
 static void timers(void *context, uint32_t now)
 {
     session_t *s = context;
@@ -497,11 +518,19 @@ static void timers(void *context, uint32_t now)
     s->previous = now;
 #ifdef S3_BOOT_APPS
     s3_ir_poll();
+#ifdef S3_CARD
+    lock_tick(s, now);
+#endif
     if (s3_notice_tick(d->now)) {
         os_tone(880, 400);
         awake_touch(&s->awake, d->now);
         s3_arm(&s->tasks[LIGHT], now, 0, 0);
-        if (d->view == HOME)
+        bool shows = d->view == HOME;
+#ifdef S3_CARD
+        s3_lock_rings();
+        shows |= s3_locked();
+#endif
+        if (shows)
             redraw(s, now);
     }
 #endif
@@ -671,6 +700,13 @@ static void card_request(session_t *s, uint32_t now)
 static __attribute__((noinline)) void lay_out(session_t *s)
 {
     desktop_t *d = s->desktop;
+#ifdef S3_CARD
+    if (s3_lock_view(d->now).shows != S3_LOCK_AWAY) {
+        s3_layout_place(&s->keys, S3_PLACE_NONE); /* Digits, Esc and nothing to switch. */
+        s->keys.typing = false;
+        return;
+    }
+#endif
     bool home = d->view == HOME && d->shell;
     unsigned place = S3_PLACE_NONE, field = d->view == FILLING ? s3_account_typing() : 0;
     if (s3_layout_second(s3_preferences()->language))
@@ -703,6 +739,9 @@ static void take_input(session_t *s, uint32_t now)
 {
     desktop_t *d = s->desktop;
     s->keys.typing = s3_app_typing() || s3_tool_typing(d->view);
+#if defined S3_BOOT_APPS && defined S3_CARD
+    lock_tick(s, now);
+#endif
 #ifdef S3_BOOT_APPS
     lay_out(s);
     bool cyrillic = s->keys.cyrillic;
@@ -860,6 +899,12 @@ static void usb_step(void *context, uint32_t now)
 static void derive(void *context, uint32_t now)
 {
     session_t *s = context;
+    if (s3_lock_step(s->desktop->now)) {
+        s3_lock_moved(s->desktop);
+        redraw(s, now);
+    }
+    if (!s3_vault_pending())
+        return;
     s3_vault_step();
     if (!s3_vault_pending() && *s3_app_id())
         redraw(s, now);
@@ -943,6 +988,7 @@ static void s3_home_erase(session_t *s)
     if (s3_store_erase())
         s3_restart();
     s3_home_erase_failed();
+    s3_lock_erase_failed();
     redraw(s, s->clock.ms);
 }
 #endif
@@ -1027,7 +1073,7 @@ static void interact(desktop_t *d)
             s3_ble_system_arm(&s.tasks[BLE_TASK], now);
 #endif
 #ifdef S3_GUARD
-            s3_played_step(&s.played, s3_app_game() ? s3_app_id() : "", d->now,
+            s3_played_step(&s.played, s3_app_game() && !s3_locked() ? s3_app_id() : "", d->now,
                            awake_dark_us(&s.awake, d->now));
             if (d->erase)
                 s3_home_erase(&s);
@@ -1041,7 +1087,7 @@ static void interact(desktop_t *d)
                                               s3_drive_pending()))
                 s3_arm(&s.tasks[USB_TASK], now, 0, 0);
             /* Run one batch per pass after all input and device work. */
-            if (s3_vault_pending())
+            if (s3_vault_pending() || s3_lock_working())
                 s3_arm(&s.tasks[DERIVE], now, 0, 0);
             if (s3_play_changed()) {
                 if (d->view == HOME && d->shell) {
@@ -1185,6 +1231,9 @@ void probe(unsigned entry)
 #ifdef S3_GUARD
     if (crashed)
         s3_home_stopped(&d, crash.app);
+#endif
+#if defined S3_BOOT_APPS && defined S3_CARD
+    s3_lock_restore(d.now); /* Nothing has been drawn yet. */
 #endif
     for (unsigned i = 0; i < (DEMO ? 1 : FRAME_COUNT); ++i) {
         /* An interactive build carries no tour. */

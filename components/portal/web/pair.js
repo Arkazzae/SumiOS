@@ -75,7 +75,7 @@ export function showPairing(root, paired) {
     } catch (err) {
       go.disabled = false
       if (err instanceof ApiError && err.word === 'wait') return locked(err.body.wait)
-      message.textContent = err.word === 'code' ? t('codeWrong') : t('offline')
+      message.textContent = t({ code: 'codeWrong', locked: 'codeLocked' }[err.word] ?? 'offline')
       for (const d of digits) d.value = ''
       digits[0].focus()
     }
