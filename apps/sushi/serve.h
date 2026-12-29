@@ -202,6 +202,8 @@ static int closed_row(app_t *a, int row)
     bool text = op_text(a->result, (size_t)a->out);
     if (row == BY_RECIPE)
         return a->steps ? 0 : TEXT_SAYS_NO_STEPS;
+    if (!a->out) /* Packed nothing, unpacked. */
+        return TEXT_SAYS_EMPTY;
     if (row == BY_CARD)
         return 0;
     if (!text) /* Beside the longer name there is room for one word. */

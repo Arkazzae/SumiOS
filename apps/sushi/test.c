@@ -284,6 +284,26 @@ static void test_screens(const char *language, int which)
     use("count");
     shot("count", EN | PL | RU);
     esc();
+    stage_type("192.168.1.77/26");
+    use("subnet");
+    shot("subnet", EN | PL | RU);
+    CHECK(!strncmp(served(), "network 192.168.1.64\nbroadcast ", 31)); /* Plain in a file. */
+    esc();
+    stage_type("4539148803436466");
+    use("luhn");
+    shot("card-number", EN | PL | RU);
+    esc();
+    stage_type("Sushi z ogorkiem");
+    use("to-vigenere");
+    stage_type("12");
+    shot("key-refused", EN | PL | RU);
+    enter(); /* It does not go to the board. */
+    press(OS_KEY_BACKSPACE);
+    press(OS_KEY_BACKSPACE);
+    stage_type("ryz");
+    shot("key-vigenere", PL);
+    esc();
+    esc();
 
     /* The card. */
     stage_file("/notes/a.txt", "a");
@@ -497,6 +517,8 @@ static void test_widths(void)
         {TEXT_BY_CODE, RowB, TEXT_SAYS_NO_TEXT, 203},
         {TEXT_BY_COMPUTER, RowB, TEXT_BY_COMPUTER_SUB, 203},
         {TEXT_BY_COMPUTER, RowB, TEXT_FACT_BYTES, 203},
+        {TEXT_BY_COMPUTER, RowB, TEXT_SAYS_EMPTY, 203},
+        {TEXT_BY_CARD, RowB, TEXT_SAYS_EMPTY, 203},
         {TEXT_BY_CARD, RowB, TEXT_SAYS_FULL, 203},
         {TEXT_BY_CARD, RowB, TEXT_SAYS_NOT_SAVED, 203},
         {TEXT_BY_RECIPE, RowB, TEXT_SAYS_NO_STEPS, 203},
@@ -681,6 +703,35 @@ static void test_steps(void)
     enter();
     enter();
     CHECK(stage_picture("recipe-too-long"));
+    stage_close();
+}
+
+/* Packed nothing gives nothing, which is no mistake, and cannot be served. */
+static void test_nothing(void)
+{
+    begin("en");
+    stage_type("H4sIAAAAAAAC/wMAAAAAAAAAAAA=");
+    enter();
+    use("gunzip");
+    CHECK(stage_picture("nothing"));
+    press(OS_KEY_RIGHT);
+    press(OS_KEY_RIGHT);
+    enter();
+    CHECK(stage_picture("nothing-served"));
+    for (int i = 0; i < 3; i++) {
+        enter();
+        down(1);
+    }
+    CHECK_EQ(files_in("/sushi"), 0);
+    esc();
+    use("rev"); /* Nothing to turn round. */
+    esc();
+    esc();
+    CHECK(stage_is_open());
+    down(2);
+    enter();
+    enter();
+    CHECK(stage_picture("nothing"));
     stage_close();
 }
 
@@ -1101,8 +1152,8 @@ static void test_files(void)
     const uint8_t *kept = stage_file_bytes("/sushi/history/000001.txt", &size);
     CHECK(!kept || size <= DATA_MAX + 100);
     /* and each sum of the whole. */
-    static const int sums[] = {CRC32, MD5, SHA1, SHA256};
-    for (int i = 0; i < 4; i++) {
+    static const int sums[] = {CRC32, MD5, SHA1, SHA256, SHA512};
+    for (int i = 0; i < 5; i++) {
         down(3);
         enter();
         enter();
@@ -1373,6 +1424,7 @@ int main(void)
     test_screens("ru", RU);
     test_unpack();
     test_steps();
+    test_nothing();
     test_belt();
     test_serve();
     test_recipes();
