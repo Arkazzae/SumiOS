@@ -672,6 +672,24 @@ static void library(void)
     stage_close();
     save = stage_file_bytes("/nes/Cypel.sav", &size);
     CHECK(save && size == NES_SRAM && save[0] == 3);
+
+    stage_opened("/nes/Cypel.NES");
+    stage_open(&app_nes);
+    stage_wait(600);
+    stage_close();
+    save = stage_file_bytes("/nes/Cypel.sav", &size);
+    CHECK(save && size == NES_SRAM && save[0] == 4);
+    stage_file("/games/set/Cypel.sav", "keep");
+    stage_bytes("/games/set/Cypel.NES", rom, bytes);
+    stage_opened("/games/set/Cypel.NES");
+    stage_open(&app_nes);
+    stage_wait(600);
+    leave();
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
+    save = stage_file_bytes("/games/set/Cypel.NES.sav", &size);
+    CHECK(save && size == NES_SRAM && save[0] == 1);
+    CHECK(!strcmp(stage_file_text("/games/set/Cypel.sav"), "keep"));
 }
 
 static void errors(void)

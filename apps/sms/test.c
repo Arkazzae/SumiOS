@@ -389,6 +389,19 @@ static void library(void)
     CHECK(stage_picture("gear"));
     leave();
     stage_close();
+
+    stage_bytes("/games/[BIOS]/Check.SmS", cart, 8192 + 512);
+    stage_opened("/games/[BIOS]/Check.SmS");
+    stage_open(&app_sms);
+    stage_wait(500);
+    stage_close();
+    save = stage_file_bytes("/games/[BIOS]/Check.SmS.sav", &n);
+    CHECK(save && n == 32768 && save[0] == 1);
+    stage_opened("/sms/Tide.GG");
+    stage_open(&app_sms);
+    stage_wait(350);
+    CHECK(((sms_t *)os_memory(NULL))->gg);
+    stage_close();
 }
 int main(void)
 {

@@ -539,6 +539,26 @@ static void color(void)
     CHECK(save && size == 32768 && save[0] == 1);
     save = stage_file_bytes("/gb/Aurora.gbc.sav", &size);
     CHECK(save && size == 32768 && save[0] == 2);
+
+    /* Files does not scan /gb first. The .gb game still owns its old save. */
+    stage_bytes("/gb/Twin.gb", rom, sizeof rom);
+    stage_bytes("/gb/Twin.gbc", rom, sizeof rom);
+    stage_file("/gb/Twin.sav", "keep");
+    stage_opened("/gb/Twin.gbc");
+    stage_open(&app_gameboy);
+    stage_wait(600);
+    stage_close();
+    CHECK(!strcmp(stage_file_text("/gb/Twin.sav"), "keep"));
+    save = stage_file_bytes("/gb/Twin.gbc.sav", &size);
+    CHECK(save && size == 32768 && save[0] == 1);
+
+    stage_bytes("/games/set/Amber.GbC", rom, sizeof rom);
+    stage_opened("/games/set/Amber.GbC");
+    stage_open(&app_gameboy);
+    stage_wait(600);
+    stage_close();
+    save = stage_file_bytes("/games/set/Amber.GbC.sav", &size);
+    CHECK(save && size == 32768 && save[0] == 1);
 }
 
 int main(void)

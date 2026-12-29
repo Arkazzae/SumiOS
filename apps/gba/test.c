@@ -745,6 +745,17 @@ static void library(void)
     stage_close();
     save = stage_file_bytes("/gba/Counter.GBA.sav", &n);
     CHECK(save && save[0] == 1);
+    stage_bytes("/games/set/Counter.GBA", cart, sizeof cart);
+    for (unsigned i = 0; i < 2; i++) {
+        stage_opened("/games/set/Counter.GBA");
+        stage_open(&app_gba);
+        stage_wait(500);
+        stage_close();
+        save = stage_file_bytes("/games/set/Counter.GBA.sav", &n);
+        CHECK(save && n == 32768 && save[0] == i);
+    }
+    save = stage_file_bytes("/gba/Counter.GBA.sav", &n);
+    CHECK(save && save[0] == 1);
     stage_language("ru");
     stage_file("/gba/Counter.GBA.sav", "bad");
     stage_open(&app_gba);
@@ -752,6 +763,20 @@ static void library(void)
     CHECK(stage_picture("bad-save"));
     stage_close();
     CHECK(!strcmp(stage_file_text("/gba/Counter.GBA.sav"), "bad"));
+    /* A truncated save path could name the cartridge itself. */
+    char path[OS_PATH_MAX + 1];
+    memset(path, 'a', sizeof path);
+    path[0] = path[200] = path[400] = '/';
+    strcpy(path + OS_PATH_MAX - 4, ".gba");
+    stage_bytes(path, cart, sizeof cart);
+    stage_opened(path);
+    stage_open(&app_gba);
+    stage_wait(500);
+    CHECK(stage_picture("bad-save"));
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
+    const uint8_t *intact = stage_file_bytes(path, &n);
+    CHECK(intact && n == sizeof cart && !memcmp(intact, cart, n));
     stage_language("en");
     stage_open(&app_gba);
     machine_t m;

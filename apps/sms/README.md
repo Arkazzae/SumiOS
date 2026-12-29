@@ -7,6 +7,9 @@ Install the app on microSD. Put uncompressed Master System `.sms` and Game Gear 
 Move the boat left or right to catch stars. The [game builder](../../games/retro.py) also makes
 a separate Game Gear version for the smaller screen.
 
+In **Files**, press `Enter` on a `.sms` or `.gg` file to play it from any folder.
+The save stays beside the game.
+
 - Use the arrows for the D-pad, `Z` for 1 and `X` for 2. `Enter` sends Pause on Master System or Start on Game Gear.
 - Press `Esc` for the emulator menu. Save in the game and choose **Save and return** to write cartridge RAM.
   A 32 KiB file such as `Moon.gg.sav` sits next to the game. A failed save can be retried.

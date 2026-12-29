@@ -336,6 +336,15 @@ static void files(void)
     CHECK_EQ(stage_voice(), OS_SPEAKER);
     CHECK_EQ(stage_pixels()[LCD_Y * 240 + LCD_X], gfx_rgb(0, 228, 54));
     stage_close();
+
+    stage_file("/games/set/Counter.p8",
+               CART "function _init() cartdata('abc') dset(0,dget(0)+1) end");
+    stage_opened("/games/set/Counter.p8");
+    stage_open(&app_p8);
+    stage_wait(500);
+    stage_close();
+    save = stage_file_bytes("/games/set/Counter.p8.sav", &n);
+    CHECK(save && n == P8_SAVE && save[2] == 1);
 }
 
 static void long_reads(void)

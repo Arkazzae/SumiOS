@@ -14,6 +14,9 @@ For your own games, put uncompressed `.nes` files in `/nes` at the root of a FAT
 microSD card. Press `Tab` to refresh the list. Orbit Rush stays at the top. Below it the app
 sorts up to 512 files by name and remembers the last game you opened.
 
+In **Files**, press `Enter` on a `.nes` file to play it from any folder.
+Outside `/nes`, the save keeps the game extension, as in `/games/Cypel.nes.sav`.
+
 | Key | List | Game |
 | --- | --- | --- |
 | Up / Down | Previous / next | D-pad up / down |

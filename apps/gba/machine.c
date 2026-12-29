@@ -1,5 +1,5 @@
 #include "machine.h"
-#include "../common/ui.h"
+#include "../common/game_file.h"
 #include "builtin.h"
 
 _Static_assert(sizeof(gba_t) + 96 * GBA_PAGE <= OS_BLOCK_MAX,
@@ -111,21 +111,22 @@ const char *gba_open(machine_t *m, const char *name)
     m->found = !strcmp(name, GBA_BUILTIN);
     if (!m->found) {
         char path[OS_PATH_MAX + 1];
-        snprintf(path, sizeof path, "/gba/%s", name);
+        game_path(path, "/gba", name);
         os_entry_t e;
         if (!os_look(path, &e) || e.folder)
             return T(READ_FAILED);
         if (e.size > GBA_MAX)
             return T(TOO_LARGE);
-        if (strlen(name) + 4 > OS_NAME_MAX)
+        if (!game_save_path(m->save, path, false, ".sav"))
             return T(BAD_SAVE);
         m->size = e.size;
         m->rom = os_open(path, OS_READ);
         if (!m->rom)
             return T(READ_FAILED);
-        snprintf(m->save, sizeof m->save, "/gba/%s.sav", name);
         m->id = 2166136261u ^ m->size;
-        for (const char *c = name; *c; c++)
+        /* A game in the list already has a cache key based on its file name. */
+        const char *key = game_home(path, "/gba") ? game_leaf(path) : path;
+        for (const char *c = key; *c; c++)
             m->id = (m->id ^ (uint8_t)*c) * 16777619u;
         m->id = (m->id & ~3u) | 4;
     }
