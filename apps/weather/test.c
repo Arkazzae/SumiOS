@@ -506,6 +506,18 @@ static void test_places(void)
         CHECK_EQ(read_places(bad[i], strlen(bad[i]), f), -1);
 }
 
+/* A space that does not break stands before the sign where the language wants one. */
+static void test_percent(void)
+{
+    static const char *const languages[][2] = {
+        {"en", "%"}, {"pl", "%"}, {"ru", "\u00A0%"}, {"fr", "\u00A0%"}, {"es", "\u00A0%"}};
+    for (unsigned i = 0; i < sizeof languages / sizeof *languages; i++) {
+        stage_language(languages[i][0]);
+        CHECK(!strcmp(percent(), languages[i][1]));
+    }
+    stage_language("pl");
+}
+
 /* --- Pictures --- */
 
 static char pictured[32];
@@ -1848,6 +1860,7 @@ int main(void)
     test_null();
     test_rows();
     test_places();
+    test_percent();
     test_pictures();
     test_english();
     test_troubles();
