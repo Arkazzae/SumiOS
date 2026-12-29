@@ -1,6 +1,7 @@
 #include "test.h"
 #include "../../components/gba/src/internal.h"
 #include "builtin.h"
+#include "console.h"
 #include "machine.h"
 #include "stage/stage.h"
 
@@ -206,11 +207,36 @@ static void library(void)
     gba_close(&m);
     stage_close();
 }
+/* The list with nothing but the built-in game, in the languages of the other pictures. */
+static void no_games(const char *language)
+{
+    stage_card_in(false);
+    stage_language(language);
+    stage_open(&app_gba);
+    CHECK(pictured("no-card", language));
+    stage_close();
+    stage_card_in(true);
+    stage_language("en");
+}
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_READING, OS_FONT_14, 216, 0},
+        {TEXT_UNSUPPORTED, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_STOPPED, OS_FONT_17_BOLD, 216, 0},
+    };
+    console_fits();
+    WORDS_FIT(places);
+}
 int main(void)
 {
     demo();
     paging();
     pipeline();
     library();
+    for (int i = 0; i < LANGUAGES; i++)
+        no_games(languages[i]);
+    words();
     TEST_END();
 }
