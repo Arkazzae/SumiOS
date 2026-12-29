@@ -186,7 +186,8 @@ n = tls_server_close(&s, out);        /* close_notify */
 ### The Portal on HTTPS
 
 The USB Portal stays on plain HTTP over the cable. [https.c](https.c)
-is how its HTTP layer would sit on the server once Wi-Fi exists:
+is how its HTTP layer would sit on the server. [Over
+Wi-Fi](../net/README.md#over-wi-fi) it is plain HTTP too, for want of memory:
 `https_step` runs one connection between an `ip_tcp_t` and a handler
 with the shape of [net/http.c](../net/http.c), request bytes in like
 `http_input`, answer bytes out like `http_output`, and a call that says

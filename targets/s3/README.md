@@ -76,7 +76,8 @@ A trusted computer with an NCM
 driver can pair at `http://192.168.77.1` and transfer files. G0 keeps it
 running behind the launcher and small apps. Esc on its page closes
 all Portal sessions and restores the serial port. Tests use a simulated
-cable. The Portal is not reachable over Wi-Fi.
+cable. **Wi-Fi Portal** in the same place serves the same pages to the own
+network, [with some of them kept for the cable](net/README.md#over-wi-fi).
 The app partition, `cardputer/with-apps/apps.bin`, holds the six apps in [preinstalled.txt](../../apps/preinstalled.txt). The system recognizes all built packages. The [test tour](boot/emulator/tour.txt) uses a separate image. Use a spare card with
 backed-up data. File operations are experimental and can modify the card.
 

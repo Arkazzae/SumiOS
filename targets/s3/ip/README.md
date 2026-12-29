@@ -3,7 +3,7 @@
 This directory holds a small IPv4 stack in freestanding C. It has no
 heap, no threads and no blocking calls. The caller owns every buffer
 and connection, and a cooperative scheduler polls the stack. The
-[USB Portal](../net/README.md) uses it today. The
+[Portal](../net/README.md) uses it, by cable and over Wi-Fi. The
 [service layer](../svc/README.md) runs on it in the QEMU service test and,
 behind `S3_SERVICES`, in the packaged Cardputer firmware. The
 [Wi-Fi manager](../wifi/README.md#manager) attaches a second link, the

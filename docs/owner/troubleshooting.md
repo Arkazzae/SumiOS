@@ -49,6 +49,8 @@ Find the message or what you see.
 | **The card is in use** | An app or music holds it | Close it and try again |
 | **USB does not work** | The port did not start | Try another cable, then restart |
 | **First end the Portal: Settings, Portal, Esc** | The Portal is still on behind the screen, and this cannot run with it | **Settings → Portal → USB Portal**, then `Esc` |
+| **First turn Wi-Fi Portal off in Settings** | The same, with the Portal over Wi-Fi | **Settings → Portal → Wi-Fi Portal** |
+| **Network has no password** | The Portal over Wi-Fi does not run where everyone could read it | Join a network with a password, or use the [cable](usb.md#files-from-a-browser) |
 | **USB Portal unavailable** | The computer did not take the network connection within 30 seconds | Use a data cable and a computer with a CDC-NCM driver |
 
 Still stuck? [Open an issue](https://github.com/Arkazzae/SumiOS/issues) with your version, what you did and what the screen says. Leave out passwords.
