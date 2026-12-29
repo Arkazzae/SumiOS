@@ -52,6 +52,30 @@ size_t networks_list(void *out, size_t room)
     return portal_json_end(&w);
 }
 
+void network_shown(char *out, size_t room)
+{
+    static const char start[] = "\"usb\":false,\"wifi\":", none[] = "null";
+    memcpy(out, start, sizeof start);
+    char *at = out + sizeof start - 1;
+    room -= sizeof start; /* With the zero at the end. */
+    s3_wifi_net_t net;
+    size_t n = 0;
+    if (s3_wifi_joined(&net)) {
+        portal_json_t w;
+        portal_json_start(&w, at, room);
+        portal_json_object(&w);
+        portal_json_key(&w, "name");
+        portal_json_bytes(&w, net.name.bytes, net.name.len);
+        portal_json_key(&w, "bars");
+        portal_json_int(&w, s3_wifi_bars());
+        portal_json_close(&w);
+        n = portal_json_end(&w);
+        at[n] = 0;
+    }
+    if (!n)
+        memcpy(at, none, sizeof none);
+}
+
 static networks_t said(s3_wifi_kept_t kept, networks_t bad)
 {
     switch (kept) {
@@ -110,6 +134,7 @@ networks_t networks_forget(const portal_route_t *r)
 
 bool networks_there(void) { return false; }
 size_t networks_list(void *out, size_t room) { (void)out, (void)room; return 0; }
+void network_shown(char *out, size_t room) { (void)room; *out = 0; }
 networks_t networks_keep(void *body, size_t size) { vault_wipe(body, size); return NETWORKS_MISSING; }
 networks_t networks_forget(const portal_route_t *r) { (void)r; return NETWORKS_MISSING; }
 

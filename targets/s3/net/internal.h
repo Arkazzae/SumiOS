@@ -2,6 +2,7 @@
 #include "portal.h"
 #include "../ip/ip.h"
 #include "../usb/ncm.h"
+#include "../svc/net.h"
 #include "shop.h"
 #include "portal/auth.h"
 #include "portal/json.h"
@@ -24,6 +25,8 @@ enum {
     QUIET = 30000,        /* ms with no byte moving. */
     BURST = 4,            /* ms of steps without a pause. */
     LINGER = 2,           /* ms without a pause after the last packet. */
+    FORGOTTEN = 600000,   /* ms without a request before Wi-Fi's Portal ends. */
+    WRONG_CODES = 10,     /* That end it, however far apart they come. */
 };
 
 /* One request and its answer, apart from what carries them. The carrier
@@ -58,10 +61,23 @@ typedef struct {
 } client_t;
 
 typedef struct {
-    ncm_t usb;
-    ip_stack_t ip;
-    ip_link_t link;
-    ip_udp_t dhcp, mdns;
+    union { /* What carries the Portal, as `wifi` says. */
+        struct { /* The cable: a stack of its own with one private link. */
+            ncm_t usb;
+            ip_stack_t ip;
+            ip_link_t link;
+            ip_udp_t dhcp;
+        };
+        struct { /* Wi-Fi: the link and the stack of the services. */
+            ip_link_t *link;
+            uint32_t address; /* It had this one when the Portal looked last. */
+            uint32_t from;    /* Who sent what http_input reads. */
+            uint32_t asked;   /* When a browser that is paired last asked for something. */
+            uint8_t wrong;    /* Codes, never forgotten while the Portal runs. */
+            bool waits;       /* For the network. */
+        } air;
+    };
+    ip_udp_t mdns;
     ip_listen_t web;
     ip_tcp_t *pool[CLIENTS];
     portal_auth_t auth;
@@ -74,9 +90,10 @@ typedef struct {
     shop_send_t send; /* A package that the browser sends. */
     uint32_t now, last_dns;
     uint32_t packets, active, burst; /* Seen last, and when they came and the steps began. */
-    unsigned turn; /* The connection the next step begins with. */
-    int battery;
+    uint8_t turn;  /* The connection the next step begins with. */
+    int8_t battery;
     uint8_t mac[6], peer[6];
+    bool wifi;
     bool failed, broken, queued;
     bool full;     /* Every connection is in use. */
     bool counting; /* The free space of the card is not known yet. */
@@ -85,11 +102,18 @@ typedef struct {
     bool app;      /* See s3_portal_step. */
 } s3_net_t;
 
-/* A single direct peer, no routing or forwarding to a second interface. */
+/* The cable: a single direct peer, no routing or forwarding to a second
+ * interface. */
 void net_start(s3_net_t *net, const uint8_t seed[32]);
 void net_begin(s3_net_t *net, uint32_t now);
+/* Wi-Fi: this link of the services, once it has an address. False when
+ * something else has a port of the Portal. */
+bool net_air(s3_net_t *net, ip_link_t *link, uint32_t now);
+void net_air_moved(s3_net_t *net); /* The link has another address. */
 void net_step(s3_net_t *net, uint32_t now);
 void net_stop(s3_net_t *net);
+/* The address that browsers use. */
+static inline uint32_t net_address(const s3_net_t *net) { return net->wifi ? net->air.address : USB_ADDRESS; }
 void http_begin(s3_net_t *net, http_t *h);
 /* What ends without a request, once in each step. */
 void http_tick(s3_net_t *net);

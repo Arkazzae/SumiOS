@@ -115,6 +115,9 @@ typedef enum {
     LINK_PORTAL_NO_MEMORY,   /* Not enough memory to start. */
     LINK_PORTAL_NOT_STARTED, /* The server did not start. */
     LINK_PORTAL_USB_DISCONNECTED,
+    LINK_PORTAL_OPEN_NETWORK, /* The network has no password. */
+    LINK_PORTAL_FORGOTTEN,    /* No browser asked for anything for ten minutes. */
+    LINK_PORTAL_WRONG_CODES,  /* Too many of them. */
 } link_portal_why_t;
 
 enum { LINK_HOST_MAX = 15 }; /* Bytes of the mDNS name the portal holds, such as sumi-2.local. */
