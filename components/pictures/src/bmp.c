@@ -106,8 +106,7 @@ static picture_result_t open(picture_t *p, bmp_t *g)
     g->stride = (p->width * g->depth + 31) / 32 * 4;
     if (g->data > p->source.size || g->data < 14 + head)
         return PICTURE_DAMAGED;
-    g->in = (pieces_t){.data = take(p, BUFFER), .size = BUFFER, .end = p->source.size};
-    return g->in.data ? PICTURE_MORE : PICTURE_LARGE;
+    return pieces_room(p, &g->in, BUFFER, p->source.size) ? PICTURE_MORE : PICTURE_LARGE;
 }
 
 picture_result_t bmp_open(picture_t *p)

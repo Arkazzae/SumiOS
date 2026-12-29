@@ -14,7 +14,8 @@
 enum {
     SCANS = 24,
     MARKS = 48,
-    BUFFER = 512,
+    BUFFER = 512, /* Of each scan when there are several, */
+    ONLY_BUFFER = 4096, /* or of the only one. */
     LEAST_BUFFER = 64,
     THUMB_FROM = 1000000, /* Pixels of a picture whose thumbnail is shown first. */
     NOWHERE = 255,
@@ -419,13 +420,59 @@ static int16_t scaled(int32_t value, uint32_t quant)
     return (int16_t)(v < -16383 ? -16383 : v > 16383 ? 16383 : v);
 }
 
+/* Goes past the values from k to the end of a block. Most of a large picture that is shown small is
+ * read here, so the bits stay in registers. */
+static bool pass_over(picture_t *p, bits_t *b, const codes_t *t, int k)
+{
+    uint32_t bits = b->bits;
+    int32_t left = b->left;
+    while (k < 64) {
+        if (left < 23) { /* A short code and the longest value. */
+            b->bits = bits;
+            b->left = left;
+            bits_fill(p, b);
+            bits = b->bits;
+            left = b->left;
+        }
+        int rs = t->fast[bits >> 24], n = rs >> 8;
+        if (rs) {
+            rs &= 255;
+        } else {
+            b->bits = bits;
+            b->left = left;
+            rs = codes_long(b, t->raw);
+            if (rs < 0)
+                return false;
+            bits_need(p, b);
+            bits = b->bits;
+            left = b->left;
+        }
+        n += rs & 15;
+        bits <<= n;
+        left -= n;
+        if (rs & 15)
+            k += (rs >> 4) + 1;
+        else if (rs == 0xF0)
+            k += 16;
+        else if (rs)
+            return false;
+        else
+            break;
+        if (k > 64 && rs != 0xF0)
+            return false;
+    }
+    b->bits = bits;
+    b->left = left;
+    return true;
+}
+
 /* A whole block with its side x side low coefficients, and whether there is more than the first.
  * NULL for `c` only reads past it. -1 for a mistake in the data. */
 static int block(picture_t *p, jpeg_t *j, scan_t *s, int i, int16_t *c, const uint16_t *quant)
 {
     bits_t *b = &s->bits;
     const codes_t *ac = &j->codes[s->parts + i];
-    int more = 0;
+    int more = 0, reach = !c || j->side == 1 ? 0 : j->side == 2 ? 4 : j->side == 4 ? 24 : 63;
     if (!block_dc(p, s, b, &j->codes[i], i))
         return -1;
     if (c) {
@@ -433,6 +480,11 @@ static int block(picture_t *p, jpeg_t *j, scan_t *s, int i, int16_t *c, const ui
         c[0] = scaled(s->before[i], quant ? quant[0] : 1);
     }
     for (int k = 1; k < 64; k++) {
+        if (k > reach) {
+            if (!pass_over(p, b, ac, k))
+                return -1;
+            break;
+        }
         int rs = symbol(p, b, ac), n = rs & 15;
         if (rs < 0)
             return -1;
@@ -643,7 +695,7 @@ static bool rows_fit(picture_t *p, jpeg_t *j)
             j->part[i].known = none;
     }
     uint32_t before = p->used;
-    for (uint32_t size = BUFFER; size >= LEAST_BUFFER; size /= 2) {
+    for (uint32_t size = j->straight ? ONLY_BUFFER : BUFFER; size >= LEAST_BUFFER; size /= 2) {
         bool fits = true;
         p->used = before;
         for (int i = 0; i < j->scans && fits; i++)
