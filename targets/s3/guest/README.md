@@ -2,7 +2,7 @@
 
 SumiOS can keep one other firmware for the ESP32-S3, the guest, in flash and start it when the owner asks. Power, the reset button and a reset by the USB host always open SumiOS. The loader knows nothing of it and has the same bytes as before.
 
-There is no screen for it yet. What is here is the reader of the file, the plan of its place, the write, the way back and the start.
+How the owner uses it is in [Another firmware](../../../docs/owner/firmware.md). Here are the reader of the file, the plan of its place, the write, the way back, the start and the choice.
 
 ## Where it lies
 
@@ -37,6 +37,25 @@ The word has two uses, the request and the mark that a guest runs. After a resta
 
 `RTC_CNTL_STORE0_REG` is the one that Espressif's `rom/rtc.h` lists as reserved. The other seven have a use there.
 
+## The choice
+
+[choose.h](choose.h) decides in one function what comes after the start of SumiOS: the desktop, the window, the choice, or the page that says why the guest ended. There is something to choose when a guest is in flash or when the last look at the card found a file in `/firmware`, a bit in the settings. Then [window.c](window.c) waits two seconds for `Enter` or `G0`. Otherwise it neither draws nor waits. Keys pressed before the desktop never reach it.
+
+[page.c](page.c) does the work behind the page that [the shell draws](../../../components/shell/src/guest.c): the folder, both readings of the file, the move to slot A, the removal and the start. It works in the part of the app page that holds the shell's pictures, so it has no memory of its own. Nothing is erased before the owner's last yes. The settings say what goes on, so the next start can tell of a copy that was cut, or go on after the move.
+
+A step erases one sector or reads 16 KB, but for four that run whole behind a picture:
+
+| Step | Erases at most | Typical, worst |
+|---|---|---|
+| Apps give up their pages | 128 sectors, in the eight pages that stay | 6.6 s, 57 s and the reading of the card |
+| The install begins, over another guest | 3 | 0.2 s, 1.4 s |
+| The install ends | 1 | 0.1 s, 0.5 s |
+| The removal | 2 | 0.2 s, 1 s |
+
+The times are counted from 45 ms and 400 ms for a sector and 0.4 ms and 3 ms for a page of 256 bytes. The watchdog waits 15 s, or 8 s until the start is confirmed. The first step feeds it after every 4 KB, the others need not. Before it the settings are saved, three sectors at most, 0.2 s or 1.4 s.
+
+`s3_guest_locked` in [system.h](system.h) is the place for a lock of the device. While it holds, the choice does not open and nothing is copied, removed or started.
+
 ## Limits
 
 - The guest can read and write all of flash, the saved Wi-Fi passwords included, and everything on the card. This is no sandbox.
@@ -47,5 +66,7 @@ The word has two uses, the request and the mark that a guest runs. After a resta
 ## Tests
 
 `make build/host/test_s3_guest && build/host/test_s3_guest` makes its own images. It breaks their fields one by one and at random, cuts the power at every change of flash during the write and the removal, and goes through the decision at the start. `make test-s3-guest` starts a small guest ([qemu](qemu/)) in the emulator, through the real loader and with the product's flash code. The guest checks what it finds: its memory, its mapped pages and the unmapped ones, both caches, interrupts, the watchdogs and the second core. Then it restarts three times and SumiOS removes it. The emulator has neither deep sleep nor the flash's real modes.
+
+`make build/host/test_s3_start` has the decision and the window on a clock of its own. `make build/host/test_s3_guest_page` goes from the keys through the shell to the flash: every refusal, `Esc` at every step, and a power cut at every write of a whole copy.
 
 `make test-s3-ota` has the copy from B to A with the real loader.
