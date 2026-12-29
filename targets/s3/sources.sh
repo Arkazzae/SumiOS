@@ -105,7 +105,7 @@ strips="show.c display.c ../../components/board/src/sweep.c"
 render="$desktop $out/labels.c $qr_sources $stream"
 numbers="$gfx/src/number.c $gfx/assets/digits.c"
 board=../../components/board/src
-drivers="runtime.c clock.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
+drivers="runtime.c clock.c flash_speed.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
 mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
@@ -127,7 +127,14 @@ case "$S3_STORE_CHANNEL" in
     *) echo "S3_STORE_CHANNEL must be dev or release" >&2; exit 1 ;;
 esac
 export S3_STORE_CHANNEL
-interactive="$store_flag -DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
+# How fast the system may read its flash, to compare the three on a device: 0 as
+# the loader leaves it, 1 DIO at 80 MHz, 2 QIO at 80 MHz where the chip has it on
+# and its check passes. The product is built without this (flash_speed.h).
+case ${S3_FLASH_SPEED:-2} in
+    0|1|2) speed_flag=${S3_FLASH_SPEED:+-DS3_FLASH_SPEED=$S3_FLASH_SPEED} ;;
+    *) echo "S3_FLASH_SPEED is 0, 1 or 2, not \"$S3_FLASH_SPEED\"" >&2; exit 1 ;;
+esac
+interactive="$store_flag $speed_flag -DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
              -Wl,--wrap=blocks_read,--wrap=blocks_write -DS3_VENDOR_ON=$vendor_on"
 shared="$out/interactive"
 

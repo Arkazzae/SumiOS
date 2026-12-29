@@ -4,6 +4,7 @@
 #include "app.h"
 #include "tools.h"
 #include "clock.h"
+#include "flash_speed.h"
 #include "usb.h"
 #include "scheduler.h"
 #include "store.h"
@@ -1216,6 +1217,17 @@ static void interact(desktop_t *d)
             put_report(line, 'C', s3_rtc_cause(), S3_RTC->period, utc < 0 ? 0 : (unsigned)(utc / 1000000));
             send(line);
             usb_send(line);
+#ifdef S3_MAPPED
+            /* How the flash is read (flash_speed.md). */
+            uint32_t mode[3], chip[3];
+            s3_flash_speed_report(&d->flash, mode, chip);
+            put_report(line, 'M', mode[0], mode[1], mode[2]);
+            send(line);
+            usb_send(line);
+            put_report(line, 'N', chip[0], chip[1], chip[2]);
+            send(line);
+            usb_send(line);
+#endif
 #endif
             usb_send("@sumios-s3-running\n");
 #endif
@@ -1248,6 +1260,10 @@ void probe(unsigned entry)
         send("!clock\n");
         return;
     }
+    s3_flash_speed_t flash = {0};
+#ifdef S3_MAPPED
+    s3_flash_speed_start(&flash, mhz);
+#endif
     send("@ready\n");
 #ifdef S3_GUARD
     s3_guard_boot();
@@ -1297,7 +1313,7 @@ void probe(unsigned entry)
     unsigned id = s3_panel_probe();
     unsigned madctl = s3_panel_madctl();
     desktop_t d = {.battery = -1, .selection = START, .keyboard = s3_keys_init(), .panel = madctl == 0x6c,
-                   .mhz = s3_ticks_us};
+                   .mhz = s3_ticks_us, .flash = flash};
     report('P', id, madctl, d.keyboard);
 #ifndef S3_RECOVERY
     if (!s3_show_start()) {
