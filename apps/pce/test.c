@@ -10,8 +10,16 @@ static int16_t pcm[256];
 static unsigned hash;
 static const uint8_t *page(void *user, unsigned n)
 {
-    CHECK(n < 48);
-    return user ? (const uint8_t *)user + n * 8192 : NULL;
+    static uint8_t turned[8][8192];
+    static unsigned next;
+    unsigned bank = n & ~PCE_TURNED;
+    CHECK(bank < 48);
+    if (!user || bank == n)
+        return user ? (const uint8_t *)user + n * 8192 : NULL;
+    uint8_t *data = turned[next++ % 8];
+    memcpy(data, (const uint8_t *)user + bank * 8192, 8192);
+    pce_turn(data);
+    return data;
 }
 static void picture(void *user, unsigned y, unsigned w, unsigned h, const uint16_t *pixels)
 {
@@ -33,6 +41,7 @@ static void core(void)
     CHECK_EQ(p.map[32], 0);
     CHECK_EQ(p.map[64], 32);
     CHECK_EQ(p.map[127], 47);
+    CHECK_EQ(pce_read(&p, 0xffff), 0xe0);
     cart[8191] = 0xe0;
     /* Decimal ADC, then SET and an ORA into zero page[X]. */
     static const uint8_t code[] = {0xf8, 0x18, 0xa9, 0x99, 0x69, 1,    0xd8,
@@ -40,7 +49,7 @@ static void core(void)
     memcpy(cart, code, sizeof code);
     CHECK(pce_init(&p, cart, page, 8192, false));
     for (unsigned i = 0; i < 8; i++)
-        pce_step(&p);
+        pce_run(&p, p.cycles + 1);
     CHECK_EQ(p.cpu.a, 0);
     CHECK_EQ(p.ram[4], 65);
     CHECK(p.cpu.p & 1);
