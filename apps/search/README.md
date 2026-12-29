@@ -14,7 +14,7 @@ Search the web over Wi-Fi and open a result on your phone.
 
 Esc or a letter also stops a search.
 
-The device does not open web pages. A result has its title, its site, a description and a QR code of its address, so you can read the page on a phone. An address over 367 bytes does not fit in a code, and the app shows it as text. A code for an address over 271 bytes is very fine and some cameras cannot read it.
+The device does not open web pages. A result has its title, its site, a description and a QR code of its address, so you can read the page on a phone. An address over 367 bytes does not fit in a code, and the app shows it as text. The code of an address over 192 bytes is too large to stand beside the text, so it is only on the whole screen, after `Enter`.
 
 ## Where the results come from
 
