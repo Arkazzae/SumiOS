@@ -13,9 +13,10 @@ enum { KINDS = 12, TEMPERATURE = 2 };
  * people say 5.9 ft and not 1.97 yd. Every kind has at least two that are not. */
 enum { METRIC, US, OTHER, RARE = 4 };
 
-/* Before a name: the first one of the unit in French or Spanish. */
+/* Before a name: the first one of the unit in French, Spanish or German. */
 #define FR "\1"
 #define ES "\2"
+#define DE "\3"
 
 typedef struct {
     double size;       /* In the unit each kind is counted in, see units.c. */

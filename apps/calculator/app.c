@@ -76,7 +76,7 @@ static uint32_t lower(uint32_t ch)
 {
     if (ch >= 'A' && ch <= 'Z')
         return ch + 32;
-    if (ch >= 0xC0 && ch <= 0xFF)
+    if (ch >= 0xC0 && ch <= 0xFF && ch != 0xDF)
         return (unsigned char)"aaaaaaaceeeeiiiidnooooo*ouuuuypy"[ch & 31];
     if (ch >= 0x400 && ch < 0x430)
         return ch + (ch < 0x410 ? 80 : 32);
@@ -211,7 +211,7 @@ enum { DIFFERENT, START, CASE, SAME };
 /* How a word compares with a name, which ends at a space. START: the word is shorter. */
 static int compare(const char *word, size_t n, const char *name)
 {
-    name += (unsigned char)*name < ' '; /* FR or ES */
+    name += (unsigned char)*name < ' '; /* FR, ES or DE */
     const char *end = word + n, *name_end = name + strcspn(name, " "), *at = name;
     bool same = n <= (size_t)(name_end - name) && !memcmp(word, name, n);
     while (word < end) {
@@ -231,7 +231,10 @@ static const char *symbol_of(int unit, int *n)
 {
     const unit_t *u = &UNITS[unit];
     const char *name = u->ru && speaks("ru") ? u->ru : u->names;
-    const char *own = speaks("fr") ? strchr(name, *FR) : speaks("es") ? strchr(name, *ES) : NULL;
+    const char *own = speaks("fr")   ? strchr(name, *FR)
+                      : speaks("es") ? strchr(name, *ES)
+                      : speaks("de") ? strchr(name, *DE)
+                                     : NULL;
     name = own ? own + 1 : name;
     *n = (int)strcspn(name, " ");
     return name;
@@ -608,6 +611,7 @@ static void finish(calc_t *c)
         if (name && !p.to && n + 4 + (size_t)length <= LINE_MAX)
             snprintf(line + n, sizeof c->saved.line - n, " %s %.*s",
                      speaks("ru")                   ? "в"
+                     : speaks("de")                 ? "in"
                      : speaks("pl")                 ? "na"
                      : speaks("fr") || speaks("es") ? "en"
                                                     : "to",
