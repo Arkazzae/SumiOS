@@ -17,6 +17,7 @@
 #endif
 #include "crash.h"
 #include "layout.h"
+#include "notify.h"
 #include "s3_version.h"
 #include "store.h"
 #include "card/apps.h"
@@ -179,6 +180,7 @@ void s3_home_start(desktop_t *d, bool requested)
     links.drive.available = links.card_update = links.usb_portal = true;
     config.play = s3_play;
 #endif
+    config.inbox = s3_notify_inbox();
     shell_start(&shell, &config, &s);
     shell_time(&shell, s3_wall_utc(), d->now);
     resume = true;
@@ -314,6 +316,8 @@ void s3_home_stopped(desktop_t *d, const char *app)
 {
     memset(d->stopped_app, 0, sizeof d->stopped_app);
     memcpy(d->stopped_app, app, strnlen(app, sizeof d->stopped_app - 1));
+    if (app[0])
+        s3_notify(S3_NOTIFY_STOPPED, s3_home_name(d->stopped_app));
     if (d->shell)
         s3_home_tell(s3_home_name(d->stopped_app), app[0] ? TEXT_CARD_STOPPED : TEXT_CARD_RESTARTED);
     else
@@ -739,6 +743,32 @@ bool s3_home_store(desktop_t *d)
 #endif
 }
 
+/* What a key in the shell asked for. `device` is whether the page about the
+ * device was open before it. */
+static void after(desktop_t *d, bool device)
+{
+    dismissed();
+    s3_home_asked(d);
+    s3_home_store(d);
+    s3_home_left(d);
+    s3_home_facts(d);
+    s3_home_drive();
+    if (shell_changed(&shell)) {
+        save(d);
+#ifdef S3_WIFI
+        s3_wifi_system_clock(shell.settings.automatic);
+#endif
+    }
+    if (!device && shell_device_shown(&shell)) {
+        uint32_t kb, total;
+        links.flash_free = s3_store_free() / 1024;
+        links.card_free = os_space(&kb, &total) && kb <= INT32_MAX ? (int32_t)kb :
+                          s3_card_foreign() ? LINK_CARD_FOREIGN : LINK_NO_CARD;
+        s3_files_release();
+        shell_link(&shell);
+    }
+}
+
 /* Return true only when the caller should transfer control to a tool
  * or package. Release any borrowed memory before that handoff. */
 bool s3_home_key(desktop_t *d, os_key_t key)
@@ -763,26 +793,7 @@ bool s3_home_key(desktop_t *d, os_key_t key)
         if (shell.screen != before && (shell.screen == SHELL_LAUNCHER || shell.screen == SHELL_SEARCH))
             s3_home_look(d);
     }
-    dismissed();
-    s3_home_asked(d);
-    s3_home_store(d);
-    s3_home_left(d);
-    s3_home_facts(d);
-    s3_home_drive();
-    if (shell_changed(&shell)) {
-        save(d);
-#ifdef S3_WIFI
-        s3_wifi_system_clock(shell.settings.automatic);
-#endif
-    }
-    if (!device && shell_device_shown(&shell)) {
-        uint32_t kb, total;
-        links.flash_free = s3_store_free() / 1024;
-        links.card_free = os_space(&kb, &total) && kb <= INT32_MAX ? (int32_t)kb :
-                          s3_card_foreign() ? LINK_CARD_FOREIGN : LINK_NO_CARD;
-        s3_files_release();
-        shell_link(&shell);
-    }
+    after(d, device);
     int open = shell_open(&shell);
     if (open < 0 || open >= config.count)
         return false;
@@ -792,6 +803,25 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     shell_go_home(&shell);
     resume = true;
     return true;
+}
+
+void s3_home_open_notices(desktop_t *d)
+{
+    restore(d);
+    bool device = shell_device_shown(&shell);
+    shell_open_notices(&shell);
+    after(d, device);
+}
+
+bool s3_home_notices_shown(void)
+{
+    return shell.config && shell_notices_shown(&shell);
+}
+
+void s3_home_notices(void)
+{
+    if (shell.config)
+        shell_notices(&shell);
 }
 
 void s3_home_render(desktop_t *d)

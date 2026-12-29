@@ -205,5 +205,10 @@
   "card_acc_upload": "Wysyłanie plików",
   "card_acc_implicit": "TLS od początku",
   "card_acc_pin": "Klucz hosta",
-  "card_acc_key": "Klucz API"
+  "card_acc_key": "Klucz API",
+  "says_battery": "Bateria jest słaba",
+  "says_battery_line": "Niedługo podłącz ładowarkę",
+  "says_empty": "Bateria prawie pusta",
+  "says_empty_line": "Podłącz ładowarkę",
+  "says_stopped": "Apka przestała działać"
 }

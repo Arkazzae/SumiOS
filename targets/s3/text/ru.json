@@ -205,5 +205,10 @@
   "card_acc_upload": "Отправка файлов",
   "card_acc_implicit": "TLS с самого начала",
   "card_acc_pin": "Ключ хоста",
-  "card_acc_key": "Ключ API"
+  "card_acc_key": "Ключ API",
+  "says_battery": "Батарея разряжается",
+  "says_battery_line": "Скоро подключите зарядку",
+  "says_empty": "Батарея почти разряжена",
+  "says_empty_line": "Подключите зарядку",
+  "says_stopped": "Приложение перестало работать"
 }

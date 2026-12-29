@@ -205,5 +205,10 @@
   "card_acc_upload": "Allow uploads",
   "card_acc_implicit": "TLS from the start",
   "card_acc_pin": "Host key",
-  "card_acc_key": "API key"
+  "card_acc_key": "API key",
+  "says_battery": "Battery is low",
+  "says_battery_line": "Connect the charger soon",
+  "says_empty": "Battery is almost empty",
+  "says_empty_line": "Connect the charger now",
+  "says_stopped": "The app stopped working"
 }
