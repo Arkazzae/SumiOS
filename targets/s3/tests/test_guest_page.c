@@ -817,6 +817,23 @@ static void aside(void)
     CHECK_EQ(view()->state, LINK_GUEST_READY); /* Only once. */
 }
 
+/* A damaged name in the settings is no reason to resume a copy. */
+static void bad_name(void)
+{
+    static const char *const names[] = {"x", "other.txt", "folder/x.bin", "folder\\x.bin"};
+    for (unsigned i = 0; i < COUNT(names); ++i) {
+        fresh();
+        put("Other.bin");
+        guest_note_t note = {.flags = GUEST_NOTE_FILES | (i % 2 ? GUEST_NOTE_MOVE : GUEST_NOTE_COPY)};
+        strcpy(note.name, names[i]);
+        CHECK(guest_note_save(&note) && s3_store_flush());
+        CHECK_EQ(boot(), START_CHOICE);
+        CHECK_EQ(view()->state, LINK_GUEST_LIST);
+        CHECK(!view()->file[0] && !disk.open && view()->count == 1);
+        CHECK_EQ(ram.note[0], GUEST_NOTE_FILES);
+    }
+}
+
 /* The list: the order, what is left out, scrolling, and the seconds. */
 static void the_list(void)
 {
@@ -1006,6 +1023,7 @@ int main(void)
     sound();
     whole_flow();
     refusals();
+    bad_name();
     the_list();
     dark = true;
     stopped();
