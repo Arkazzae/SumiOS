@@ -179,6 +179,12 @@ def squeezed():
             vector("GUNZIP", coded + b"\0" * 9, data)
             vector("GUNZIP", coded + b"\0\0x", None)
             vector("GUNZIP", coded + b"x", None)
+    # A second member that copies from the first one, which would be right if they were one text.
+    first = gzip_member(b"hello hello", 0)
+    engine = zlib.compressobj(9, zlib.DEFLATED, -15, 8, zlib.Z_FIXED, b"hello hello")
+    body = engine.compress(b"hello hello") + engine.flush()
+    vector("GUNZIP", first + first, b"hello hello" * 2)
+    vector("GUNZIP", first + first[:10] + body + first[-8:], None)
     vector("GUNZIP", zlib.compress(b"a" * 8193), b"a" * 8193)
     vector("GUNZIP", zlib.compress(b"a" * 1000000), b"a" * 1000000)
     for _ in range(12000):
