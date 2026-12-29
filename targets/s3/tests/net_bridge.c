@@ -45,10 +45,11 @@ const char *s3_app_id(void) { return app ? "app" : ""; }
 const char *s3_app_waiting(void) { return NULL; }
 void s3_play_refuse(bool refuse) { refused = refuse; }
 void s3_play_stop(void) { stopped = true; }
-/* The card's dates follow the simulated time. */
+/* The card's dates follow the simulated time, and command 2012 moves them on. */
+static unsigned later;
 bool os_time(os_time_t *time)
 {
-    unsigned s = (now + 1100) / 1000;
+    unsigned s = (now + 1100) / 1000 + later;
     *time = (os_time_t){.year = 2023, .month = 11, .day = 14, .hour = s / 3600 % 24,
                         .minute = s / 60 % 60, .second = s % 60};
     return true;
@@ -675,6 +676,8 @@ int main(int argc, char **argv)
             continue;
         } else if (size == 2009) {
             wall = INT64_MIN;
+        } else if (size == 2012) {
+            later += 60;
         } else if (size == 2010) {
             stop(); /* Two hosts that leave the link, and one that stays. */
             leave();
