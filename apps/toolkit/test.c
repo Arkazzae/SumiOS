@@ -921,9 +921,8 @@ static void test_widths(void)
         text_networks(text_codes[l], right, sizeof right, NETS);
         CHECK(width(title, Medium) <= 140 && width(title, Medium) + 8 + width(right, Small) <= 216);
         CHECK(width(title, Medium) + 8 + width(t, Small) <= 216);
-        /* The English one is cut while it searches again. */
         const char *none = text_in(text_codes[l], TEXT_NO_NETWORKS);
-        CHECK(!l || width(none, Medium) + 8 + width(t, Small) <= 216);
+        CHECK(width(none, Medium) + 8 + width(t, Small) <= 216);
         /* Nobody to wake: two rows under the big words. */
         int rows = 0;
         for (t = text_in(text_codes[l], TEXT_WHO_HINT); *t; rows++)
