@@ -24,8 +24,9 @@ static bool game_name(const char *name)
 }
 static bool boot_game(console_t *s, void *user, sms_page_t page, unsigned bytes, const char *name)
 {
+    /* The first region counts: "(Europe, Brazil)" is PAL, "(USA, Europe)" is not. */
     if (!sms_init(s, user, page, bytes, gear(name),
-                  strstr(name, "(Europe)") || strstr(name, "(E)")))
+                  strstr(name, "(Europe") || strstr(name, "(E)")))
         return false;
     /* A BIOS holds the same header as a cartridge, so only its name tells it apart. */
     if (strstr(name, "[BIOS]"))
