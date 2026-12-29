@@ -1,15 +1,17 @@
 /* X25519, RFC 7748 section 5. Each field element uses 17 limbs of
- * 15 bits. Multiplication folds the upper half with 2^255 = 19. */
+ * 15 bits. Multiplication folds the upper half with 2^255 = 19. Every sum
+ * fits 32 bits: this chip has no carry, so the compiler makes a branch of
+ * the one in a 64-bit sum, and the time would depend on the values. */
 #include "crypto.h"
 
 enum { MASK = 32767 };
 
-static void carry(fe_t out, uint64_t t[17])
+static void carry(fe_t out, uint32_t t[17])
 {
     /* After the first pass only limb zero can exceed the mask. The
      * second can wrap once. The last pass absorbs that possible 19. */
     for (unsigned pass = 0; pass < 3; ++pass) {
-        uint64_t c = 0;
+        uint32_t c = 0;
         for (unsigned i = 0; i < 17; ++i) {
             c += t[i];
             t[i] = c & MASK;
@@ -18,34 +20,41 @@ static void carry(fe_t out, uint64_t t[17])
         t[0] += 19 * c;
     }
     for (unsigned i = 0; i < 17; ++i)
-        out[i] = t[i];
+        out[i] = (uint16_t)t[i];
 }
 
 static void sum(fe_t r, const fe_t a, const fe_t b)
 {
-    uint64_t t[17];
+    uint32_t t[17];
     for (unsigned i = 0; i < 17; ++i)
-        t[i] = a[i] + b[i];
+        t[i] = (uint32_t)a[i] + b[i];
     carry(r, t);
 }
 
 static void difference(fe_t r, const fe_t a, const fe_t b)
 {
-    uint64_t t[17];
+    uint32_t t[17];
     for (unsigned i = 0; i < 17; ++i)
-        t[i] = a[i] + 2 * MASK - b[i];
+        t[i] = (uint32_t)a[i] + 2 * MASK - b[i];
     t[0] -= 36; /* Add twice the field modulus before subtraction. */
     carry(r, t);
 }
 
 static void multiply(fe_t r, const fe_t a, const fe_t b)
 {
-    uint64_t t[33] = {0};
+    uint32_t t[34] = {0};
+    /* A limb, a product of two and a carry are below 2^30 + 2^16. */
+    for (unsigned i = 0; i < 17; ++i) {
+        uint32_t c = 0;
+        for (unsigned j = 0; j < 17; ++j) {
+            c += t[i + j] + (uint32_t)a[i] * b[j];
+            t[i + j] = c & MASK;
+            c >>= 15;
+        }
+        t[i + 17] = c;
+    }
     for (unsigned i = 0; i < 17; ++i)
-        for (unsigned j = 0; j < 17; ++j)
-            t[i + j] += (uint32_t)a[i] * b[j];
-    for (unsigned i = 17; i < 33; ++i)
-        t[i - 17] += 19 * t[i];
+        t[i] += 19 * t[i + 17];
     carry(r, t);
 }
 

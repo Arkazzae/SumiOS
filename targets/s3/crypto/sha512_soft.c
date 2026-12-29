@@ -1,6 +1,15 @@
 /* FIPS 180-4 section 6.4.2 with a rolling 16-word message schedule. */
 #include "sha512.h"
 
+/* a + b. The compiler would make a branch of the carry, as bn.h says, and
+ * an Ed25519 key is hashed here. */
+static uint64_t plus(uint64_t a, uint64_t b)
+{
+    uint32_t low = (uint32_t)a + (uint32_t)b;
+    uint32_t high = (uint32_t)(a >> 32) + (uint32_t)(b >> 32) + (uint32_t)(low < (uint32_t)a);
+    return (uint64_t)high << 32 | low;
+}
+
 static uint64_t rotate(uint64_t x, unsigned n)
 {
     return (x >> n) | (x << (64 - n));
@@ -43,29 +52,28 @@ void s3_sha512_blocks(uint64_t state[8], const uint8_t *p, size_t count)
         for (unsigned i = 0; i < 80; ++i) {
             if (i >= 16) {
                 uint64_t x = w[(i + 1) % 16], y = w[(i + 14) % 16];
-                w[i % 16] += (rotate(x, 1) ^ rotate(x, 8) ^ (x >> 7)) + w[(i + 9) % 16] +
-                             (rotate(y, 19) ^ rotate(y, 61) ^ (y >> 6));
+                uint64_t v = plus(rotate(x, 1) ^ rotate(x, 8) ^ (x >> 7), w[(i + 9) % 16]);
+                w[i % 16] = plus(w[i % 16], plus(v, rotate(y, 19) ^ rotate(y, 61) ^ (y >> 6)));
             }
-            uint64_t t = h + (rotate(e, 14) ^ rotate(e, 18) ^ rotate(e, 41)) +
-                         ((e & f) ^ (~e & g)) + k[i] + w[i % 16];
-            uint64_t u = (rotate(a, 28) ^ rotate(a, 34) ^ rotate(a, 39)) +
-                         ((a & b) ^ (b & c) ^ (a & c));
+            uint64_t t = plus(h, rotate(e, 14) ^ rotate(e, 18) ^ rotate(e, 41));
+            t = plus(plus(t, (e & f) ^ (~e & g)), plus(k[i], w[i % 16]));
+            uint64_t u = plus(rotate(a, 28) ^ rotate(a, 34) ^ rotate(a, 39), (a & b) ^ (b & c) ^ (a & c));
             h = g;
             g = f;
             f = e;
-            e = d + t;
+            e = plus(d, t);
             d = c;
             c = b;
             b = a;
-            a = t + u;
+            a = plus(t, u);
         }
-        state[0] += a;
-        state[1] += b;
-        state[2] += c;
-        state[3] += d;
-        state[4] += e;
-        state[5] += f;
-        state[6] += g;
-        state[7] += h;
+        state[0] = plus(state[0], a);
+        state[1] = plus(state[1], b);
+        state[2] = plus(state[2], c);
+        state[3] = plus(state[3], d);
+        state[4] = plus(state[4], e);
+        state[5] = plus(state[5], f);
+        state[6] = plus(state[6], g);
+        state[7] = plus(state[7], h);
     }
 }
