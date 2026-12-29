@@ -286,7 +286,8 @@ cold_boot() {
             sh guest/build.sh "$dir"
             set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c guest/enter.c guest/next.c guest/jump.S -Wa,-I"$dir"
         else
-            set -- "$@" ram_portal.c -Wl,--defsym=portal_room=0x4000 # memory.ld
+            # The guest's file reader needs MD5, which is otherwise a service.
+            set -- "$@" svc/md5.c ram_portal.c -Wl,--defsym=portal_room=0x4000 # memory.ld
         fi
         set -- "$@" "@${board_objects:-$shared/objects}" "$out"/shell/board/s3shell-*.o -lm
     elif [ "$mode" = --apps ]; then
@@ -492,8 +493,10 @@ services_boot() (
     services_objects "$dir"
     ram_plan=0
     ram_places "$dir"
+    sh guest/build.sh "$dir"
     program "$dir/primary" --cold --mapped -T boot/rom.ld -I../../components/system/src \
-        effects.c memory.c "$gfx/src/fill_s3.S" -DS3_RAM_PLAN ram_start.c ram_table.c $interactive -I$board -I../../sdk \
+        effects.c memory.c "$gfx/src/fill_s3.S" -DS3_RAM_PLAN ram_start.c ram_table.c \
+        guest/enter.c guest/next.c guest/jump.S -Wa,-I"$dir" $interactive -I$board -I../../sdk \
         -I../../components/update/include -I../../components/portal/include \
         -I../../components/audio/include -I../../components/player/include \
         battery.c i2s.c update/verify.c update/auth.c keys.c $keymap card/spi.c usb/mmio.c \
