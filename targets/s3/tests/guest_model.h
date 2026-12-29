@@ -186,6 +186,9 @@ static inline unsigned done(unsigned n)
 
 static inline bool flash_program(uint32_t at, const void *from, unsigned n)
 {
+    /* The board writes from RAM only, and a constant lies in flash. Here one
+     * cannot be written, so this stops at it. */
+    *(volatile uint8_t *)(uintptr_t)from = *(const uint8_t *)from;
     CHECK(n <= 256 - at % 256);
     if (!ok(at, n, true))
         return false;

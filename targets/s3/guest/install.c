@@ -21,8 +21,10 @@ static bool erase(const ota_io_t *io, uint32_t sector)
 
 static bool program(const ota_io_t *io, uint32_t at, const void *data, uint32_t n)
 {
-    uint32_t back[GUEST_FLASH_PAGE / 4];
-    return io->program(at, data, n) && io->read(at, back, n) && !memcmp(back, data, n);
+    /* From RAM: a constant lies in the flash that this writes. */
+    uint32_t part[GUEST_FLASH_PAGE / 4];
+    memcpy(part, data, n);
+    return io->program(at, part, n) && io->read(at, part, n) && !memcmp(part, data, n);
 }
 
 /* --- The partition table --- */
