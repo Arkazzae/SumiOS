@@ -3,6 +3,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 #include "fishing.h"
 
@@ -443,6 +444,21 @@ static void test_round(void)
     stage_language("en");
 }
 
+/* The rod makes room for the hint in every language. */
+static void test_hint(const char *language)
+{
+    stage_forget();
+    stage_language(language);
+    at_hour(19);
+    stage_tilt(NULL);
+    stage_open(&app_fishing);
+    stage_wait(1200);
+    CHECK(pictured("cast-keys", language));
+    stage_close();
+    stage_language("en");
+    stage_tilt(&(os_tilt_t){0, 866, 500});
+}
+
 /* Without the sensor: the keys do everything, and the hints name them. */
 static void test_keys(void)
 {
@@ -570,6 +586,43 @@ static void test_esc(void)
     CHECK_EQ(kept().throws, 2);
 }
 
+/* Every text has room where it stands. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        /* Left of the line that hangs from the rod, and the rod steps aside by 30 px at most. */
+        {TEXT_SWING, OS_FONT_19_BOLD, 160, 0},
+        {TEXT_HOLD, OS_FONT_19_BOLD, 160, 0},
+        {TEXT_LET_GO, OS_FONT_14, 158, 0},
+        {TEXT_LET_GO_IN_TIME, OS_FONT_14, 158, 0},
+        {TEXT_SWING_HARDER, OS_FONT_12, 216, 0},
+        {TEXT_HOLD_LONGER, OS_FONT_12, 216, 0},
+        {TEXT_NEW_RECORD, OS_FONT_12, 216, 0},
+        {TEXT_QUIET, OS_FONT_12, 216, 0},
+        {TEXT_BROKE, OS_FONT_12, 216, 0},
+        {TEXT_TOO_LATE, OS_FONT_12, 216, 0},
+        {TEXT_TOO_SOON, OS_FONT_12, 150, 0}, /* Next to the metres at night. */
+        {TEXT_WAIT_FOR_BITE, OS_FONT_12, 150, 0},
+        {TEXT_STRIKE_HOW, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_STRIKE_KEYS, OS_FONT_14_BOLD, 216, 0},
+    };
+    WORDS_FIT(places);
+    both_fit(TEXT_GIVE, OS_FONT_19_BOLD, TEXT_GIVE_KEYS, OS_FONT_14, 216);
+    both_fit(TEXT_GIVE, OS_FONT_19_BOLD, TEXT_GIVE_HOW, OS_FONT_14, 216);
+    both_fit(TEXT_WIND, OS_FONT_15_BOLD, TEXT_WIND_KEYS, OS_FONT_14, 216);
+    both_fit(TEXT_WIND, OS_FONT_15_BOLD, TEXT_WIND_HOW, OS_FONT_14, 216);
+    char line[48];
+    for (int l = 0; l < TEXT_LANGUAGES; l++)
+        for (int k = 0; k < KINDS; k++) {
+            /* In the album, with a large count and the longest one. */
+            const char *lang = text_codes[l], *name = text_in(lang, kinds[k].name);
+            int used = text_wide(name, OS_FONT_19_BOLD) + 8;
+            CHECK(fits(lang, text_in(lang, TEXT_NOT_YET), OS_FONT_14, 216 - used, 0));
+            used += text_wide(text_cm(lang, line, sizeof line, 188), OS_FONT_15_BOLD) + 8;
+            CHECK(fits(lang, text_caught(lang, line, sizeof line, 25), OS_FONT_14, 216 - used, 0));
+        }
+}
+
 int main(void)
 {
     test_kinds();
@@ -579,8 +632,12 @@ int main(void)
     test_swings();
     test_round();
     test_keys();
+    test_hint("pl");
+    for (int i = 0; i < LANGUAGES; i++)
+        test_hint(languages[i]);
     test_day();
     test_saved();
     test_esc();
+    words();
     TEST_END();
 }

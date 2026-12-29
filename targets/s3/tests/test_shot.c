@@ -586,7 +586,7 @@ static void own_file(void)
         CHECK_EQ(room[S3_FILES_OWN + i], 0x5a);
 }
 
-/* Every answer in the three languages, one under another, and none is cut. */
+/* Every answer in every language, one under another, and none is cut. */
 static void answers(void)
 {
     static const text_t lines[] = {TEXT_CARD_SHOT_PRIVATE, TEXT_CARD_SHOT_RECORDING, TEXT_CARD_ACC_NO_CARD,
@@ -594,12 +594,11 @@ static void answers(void)
                                    TEXT_CARD_SHOT_FULL, TEXT_CARD_SHOT_FAILED, TEXT_CARD_SHOT_MOVING};
     enum { SHEET = 56, SHEETS = 1 + sizeof lines / sizeof *lines };
     static uint16_t all[SHEETS * SHEET][GFX_W];
-    static const char *const languages[] = {"en", "pl", "ru"};
-    for (unsigned l = 0; l < 3; ++l) {
+    for (unsigned l = 0; l < TEXT_LANGUAGES; ++l) {
         for (unsigned i = 0; i < SHEETS; ++i) {
             desktop_t d = {0};
-            const char *title = s3_text_in(languages[l], i ? TEXT_CARD_SHOT_NONE : TEXT_CARD_SHOT_SAVED);
-            const char *line = i ? s3_text_in(languages[l], lines[i - 1]) : "2026-12-29-140533-12.png";
+            const char *title = s3_text_in(s3_text_codes[l], i ? TEXT_CARD_SHOT_NONE : TEXT_CARD_SHOT_SAVED);
+            const char *line = i ? s3_text_in(s3_text_codes[l], lines[i - 1]) : "2026-12-29-140533-12.png";
             CHECK(gfx_text_width(&gfx_font_inter_15_600, title, strlen(title), 0) <= 168);
             CHECK(gfx_text_width(&gfx_font_inter_12_500, line, strlen(line), 0) <= 168);
             CHECK(strlen(title) < S3_BANNER_TEXT && strlen(line) < S3_BANNER_TEXT);
@@ -614,7 +613,7 @@ static void answers(void)
             }
         }
         char path[64];
-        snprintf(path, sizeof path, "tests/screens/screenshot-answers-%s.png", languages[l]);
+        snprintf(path, sizeof path, "tests/screens/screenshot-answers-%s.png", s3_text_codes[l]);
         CHECK(picture_same(path, *all, GFX_W, SHEETS * SHEET));
     }
 }

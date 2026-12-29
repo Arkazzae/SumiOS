@@ -790,8 +790,10 @@ static void menu(chat_t *c, gfx_surface_t *s, const palette_t *p)
         for (unsigned i = 0; i < c->count; i++) {
             const thread_t *t = &c->threads[c->order[i]];
             char date[16];
-            row(s, p, 34 + 25 * i, t->damaged ? say(TEXT_DAMAGE) : t->items[0],
-                t->dirty ? "!" : date_label(&t->record, date), c->selected == i, false, 148, 24);
+            const char *when = t->dirty ? "!" : date_label(&t->record, date);
+            int wide = gfx_text_width(os_font(OS_FONT_14), when, strlen(when), 0);
+            row(s, p, 34 + 25 * i, t->damaged ? say(TEXT_DAMAGE) : t->items[0], when,
+                c->selected == i, false, 208 - (wide > 60 ? wide : 60), 24);
         }
         row(s, p, 34 + 25 * c->count, say(TEXT_SETTINGS), NULL, c->selected == c->count, true, 216, 24);
     } else if (c->screen == HELP) {

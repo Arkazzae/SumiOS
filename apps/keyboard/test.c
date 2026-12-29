@@ -1,7 +1,7 @@
+#include "stage/stage.h"
 #include "test.h"
-#include "stage/stage.h"
+#include "words.h"
 #include <string.h>
-#include "stage/stage.h"
 extern const os_app_t app_keyboard;
 /* The place of a key goes out, whatever the layout of the device makes of it. */
 static void key_sends(unsigned code, unsigned held, int mask, int usage)
@@ -54,12 +54,6 @@ static void russian(void)
     key_sends('?', OS_SHIFT, 2, 56);
     stage_close();
 }
-static void shows(const char *what, const char *language)
-{
-    char name[32];
-    snprintf(name, sizeof name, "%s-%s", what, language);
-    CHECK(stage_picture(name));
-}
 /* Until a computer is there. A paired one takes a moment to come back, and nothing is asked then.
  */
 static void alone(const char *l)
@@ -67,21 +61,21 @@ static void alone(const char *l)
     stage_language(l);
     stage_peer("");
     stage_open(&app_keyboard);
-    shows("starting", l);
+    CHECK(pictured("starting", l));
     stage_press('a', 0); /* Not sent, and no reason to say so yet. */
     stage_wait(1100);
-    shows("starting", l);
+    CHECK(pictured("starting", l));
     stage_wait(200);
-    shows("pair", l);
+    CHECK(pictured("pair", l));
     stage_press('a', 0);
-    shows("pair", l);
+    CHECK(pictured("pair", l));
     stage_press('u', OS_CTRL);
     stage_wait(1000);
-    shows("starting-usb", l);
+    CHECK(pictured("starting-usb", l));
     stage_wait(300);
-    shows("usb", l);
+    CHECK(pictured("usb", l));
     stage_press('u', OS_CTRL);
-    shows("starting", l);
+    CHECK(pictured("starting", l));
     stage_wait(300);
     stage_peer("Laptop"); /* It is back in time: the request was never on the screen. */
     stage_wait(200);
@@ -90,9 +84,9 @@ static void alone(const char *l)
     /* No Bluetooth and no USB for this one. */
     stage_id("level");
     stage_open(&app_keyboard);
-    shows("wired", l);
+    CHECK(pictured("wired", l));
     stage_press('u', OS_CTRL);
-    shows("no-usb", l);
+    CHECK(pictured("no-usb", l));
     stage_close();
     stage_id(NULL);
 }
@@ -181,10 +175,40 @@ static void locks(void)
     stage_close();
     stage_hid_ways(true, true);
 }
+
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_KEYBOARD, OS_FONT_19_BOLD, 190, 0},
+        {TEXT_USB, OS_FONT_17_BOLD, 116, 2},
+        {TEXT_USB_OFF, OS_FONT_17_BOLD, 116, 2},
+        {TEXT_WIRED, OS_FONT_17_BOLD, 116, 2},
+        {TEXT_PAIR, OS_FONT_17_BOLD, 116, 2},
+        {TEXT_TOGGLE, OS_FONT_14, 116, 2},
+        {TEXT_TO_BT, OS_FONT_14, 116, 2},
+        {TEXT_TO_USB, OS_FONT_14, 116, 2},
+        {TEXT_SEND, OS_FONT_17_BOLD, 116, 2},
+        {TEXT_HINT, OS_FONT_12, 216, 0},
+        {TEXT_MOUSE, OS_FONT_19_BOLD, 190, 0},
+        {TEXT_PRESENT, OS_FONT_19_BOLD, 190, 0},
+        {TEXT_SHORTCUTS, OS_FONT_19_BOLD, 190, 0},
+        {TEXT_TALK, OS_FONT_14, 216, 0},
+        {TEXT_COPY, OS_FONT_15_BOLD, 140, 0},
+        {TEXT_PASTE, OS_FONT_15_BOLD, 140, 0},
+        {TEXT_UNDO, OS_FONT_15_BOLD, 140, 0},
+        {TEXT_ALL, OS_FONT_15_BOLD, 140, 0},
+    };
+    WORDS_FIT(places);
+    both_fit(TEXT_GYRO, OS_FONT_12, TEXT_CLICK, OS_FONT_12, 216);
+    both_fit(TEXT_MOVE, OS_FONT_12, TEXT_CLICK, OS_FONT_12, 216);
+}
+
 int main(void)
 {
     alone("pl");
-    alone("ru");
+    for (int i = 0; i < LANGUAGES; i++)
+        alone(languages[i]);
     stage_language("pl");
     stage_peer("Laptop");
     stage_open(&app_keyboard);
@@ -221,5 +245,6 @@ int main(void)
     CHECK(stage_report(bytes) == 2 && !bytes[0]);
     russian();
     locks();
+    words();
     TEST_END();
 }

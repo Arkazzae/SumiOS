@@ -24,5 +24,6 @@
   "skip": "Frame skip",
   "auto": "Auto",
   "no_ram": "Too much cartridge RAM",
-  "cache": "Too many card reads"
+  "cache": "Too many card reads",
+  "kb": "KB"
 }

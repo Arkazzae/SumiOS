@@ -213,7 +213,7 @@ static const source_t mwmbl = {"Mwmbl", mwmbl_url, mwmbl_start, feed, whole};
 static const char *wiki_language(void)
 {
     const char *l = os_language();
-    return !strcmp(l, "pl") || !strcmp(l, "ru") ? l : "en";
+    return !strcmp(l, "es") || !strcmp(l, "fr") || !strcmp(l, "pl") || !strcmp(l, "ru") ? l : "en";
 }
 static bool wiki_url(char *out, size_t room, const char *question)
 {

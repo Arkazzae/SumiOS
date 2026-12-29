@@ -1,0 +1,13 @@
+{
+  "language": "Français",
+  "tuned": "Juste",
+  "low": "Tendez",
+  "high": "Détendez",
+  "listen": "Pincez une corde",
+  "error": "Micro occupé",
+  "retry": "Enter pour réessayer",
+  "cents": "%d cents",
+  "chromatic": "Chromatique",
+  "b": "B",
+  "hz": "Hz"
+}

@@ -3,10 +3,12 @@
   "name": "Web Search",
   "names": {
     "pl": "Wyszukiwarka",
-    "ru": "Поиск"
+    "ru": "Поиск",
+    "es": "Buscar en la web",
+    "fr": "Recherche web"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Search the web over Wi-Fi and open a result on your phone",
   "icon": "icon.svg",
-  "network": {"hosts": ["api.mwmbl.org", "en.wikipedia.org", "pl.wikipedia.org", "ru.wikipedia.org"]}
+  "network": {"hosts": ["api.mwmbl.org", "en.wikipedia.org", "es.wikipedia.org", "fr.wikipedia.org", "pl.wikipedia.org", "ru.wikipedia.org"]}
 }

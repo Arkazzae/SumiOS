@@ -2,6 +2,7 @@
 #include "../common/ui.h"
 #include "otp.h"
 #include "stage/stage.h"
+#include "words.h"
 extern const os_app_t app_passwords;
 /* The app again, with a key that takes as long as on a device. */
 static int slow_derived(uint8_t key[32])
@@ -34,18 +35,12 @@ static void searching(void)
     CHECK(contains("Мой Счет", "счёт") && contains("Mail", "AI") && contains("x", ""));
     CHECK(!contains("Почта", "почты") && !contains("", "а") && !contains("Р", "Рр"));
 }
-static void shows(const char *what, const char *language)
-{
-    char name[32];
-    snprintf(name, sizeof name, "%s-%s", what, language);
-    CHECK(stage_picture(name));
-}
 static void troubles(const char *l)
 {
     stage_language(l);
     stage_card_in(false);
     stage_open(&app_passwords);
-    shows("no-card", l);
+    CHECK(pictured("no-card", l));
     stage_card_in(true);
     press('r');
     CHECK(stage_typing());
@@ -53,23 +48,23 @@ static void troubles(const char *l)
     press(OS_KEY_ENTER);
     stage_type(phrase);
     press(OS_KEY_ENTER);
-    shows("empty", l);
+    CHECK(pictured("empty", l));
     stage_close();
     stage_open(&app_slow);
     stage_type(phrase);
     press(OS_KEY_ENTER);
-    shows("unlocking", l);
+    CHECK(pictured("unlocking", l));
     stage_wait(2000);
-    shows("unlocking", l);
+    CHECK(pictured("unlocking", l));
     stage_close();
     stage_bytes("/passwords/vault.bin", "short", 5);
     stage_open(&app_passwords);
-    shows("damaged", l);
+    CHECK(pictured("damaged", l));
     stage_close();
     os_remove("/passwords/vault.bin");
     stage_file("/passwords/vault.tmp", "left behind");
     stage_open(&app_passwords);
-    shows("card", l);
+    CHECK(pictured("card", l));
     stage_close();
     os_remove("/passwords/vault.tmp");
     /* No room for the new vault. */
@@ -79,10 +74,55 @@ static void troubles(const char *l)
     press(OS_KEY_ENTER);
     stage_type(phrase);
     press(OS_KEY_ENTER);
-    shows("not-saved", l);
+    CHECK(pictured("not-saved", l));
     stage_close();
     stage_card_space(1u << 20);
 }
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_REQUIRED, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_INVALID, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_REQUIRE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_MISMATCH, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_FULL, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_BAD, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_NO_CARD, OS_FONT_17_BOLD, 142, 2},
+        {TEXT_CARD, OS_FONT_17_BOLD, 142, 2},
+        {TEXT_DAMAGED, OS_FONT_17_BOLD, 142, 2},
+        {TEXT_FAILED, OS_FONT_17_BOLD, 142, 2},
+        {TEXT_FAIL_WRITE, OS_FONT_17_BOLD, 142, 2},
+        {TEXT_UNLOCKING, OS_FONT_17_BOLD, 142, 2},
+        {TEXT_NONE, OS_FONT_17_BOLD, 142, 2},
+        {TEXT_PUT_CARD, OS_FONT_14, 142, 2},
+        {TEXT_RETRY, OS_FONT_14, 142, 2},
+        {TEXT_WAIT, OS_FONT_14, 142, 2},
+        {TEXT_ADD, OS_FONT_14, 142, 2},
+        {TEXT_CLOCK, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_EDIT, OS_FONT_15_BOLD, 158, 0},
+        {TEXT_SHOW, OS_FONT_15_BOLD, 158, 0},
+        {TEXT_HIDE, OS_FONT_15_BOLD, 158, 0},
+        {TEXT_TITLE, OS_FONT_19_BOLD, 188, 0},
+        {TEXT_AGAIN, OS_FONT_19_BOLD, 188, 0},
+        {TEXT_CREATE, OS_FONT_19_BOLD, 188, 0},
+        {TEXT_REQUIRE, OS_FONT_14, 216, 0},
+        {TEXT_LOCK, OS_FONT_14, 216, 0},
+        {TEXT_WARNING, OS_FONT_12, 216, 0},
+        {TEXT_SEARCH, OS_FONT_15, 151, 0},
+        {TEXT_EMPTY, OS_FONT_15, 216, 0},
+        {TEXT_REMOVE, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_YES, OS_FONT_14, 216, 0},
+        {TEXT_NAME, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_LOGIN, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_PASS, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_SECRET, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_SAVE, OS_FONT_14, 216, 0},
+        {TEXT_NEXT, OS_FONT_14, 216, 0},
+    };
+    WORDS_FIT(places);
+}
+
 int main(void)
 {
     searching();
@@ -130,6 +170,7 @@ int main(void)
     stage_close();
     stage_open(&app_passwords);
     stage_type("wrong passphrase\n");
+    CHECK(stage_picture("wrong"));
     press(OS_KEY_ENTER);
     CHECK(stage_typing());
     stage_close();
@@ -148,6 +189,8 @@ int main(void)
     }
     os_remove("/passwords/vault.bin");
     troubles("pl");
-    troubles("ru");
+    for (int i = 0; i < LANGUAGES; i++)
+        troubles(languages[i]);
+    words();
     TEST_END();
 }

@@ -481,13 +481,14 @@ static void storage_size(char out[24], uint64_t bytes, bool approximate)
     if (bytes < 1000)
         snprintf(out, 24, "%s%u B", prefix, (unsigned)bytes);
     else if (bytes < 1000000)
-        snprintf(out, 24, "%s%u KB", prefix, ((unsigned)bytes + 500) / 1000);
+        snprintf(out, 24, "%s%u %s", prefix, ((unsigned)bytes + 500) / 1000, T(KB));
     else {
         bool gb = bytes >= 1000000000;
         unsigned unit = gb ? 100000000 : 100000;
         unsigned tenths = (bytes + unit / 2) / unit;
         const char *point = !strncmp(os_language(), "en", 2) ? "." : ",";
-        snprintf(out, 24, "%s%u%s%u %s", prefix, tenths / 10, point, tenths % 10, gb ? "GB" : "MB");
+        snprintf(out, 24, "%s%u%s%u %s", prefix, tenths / 10, point, tenths % 10,
+                 gb ? T(GB) : T(MB));
     }
 }
 
@@ -636,8 +637,8 @@ static int64_t download_draw(download_t *d, int *mode, gfx_surface_t *s, int64_t
         notice_draw(d, s);
     } else if (*mode == NEXT_PART) {
         char status[48];
-        snprintf(status, sizeof status, "%d / %d    %u MB", d->compiler.tile, tile_count(selected_area(d)->grid),
-                 (unsigned)d->total / 1000000);
+        snprintf(status, sizeof status, "%d / %d    %u %s", d->compiler.tile,
+                 tile_count(selected_area(d)->grid), (unsigned)d->total / 1000000, T(MB));
         C(120, 28, T(PART), RowB, WHITE);
         C(120, 56, status, Mono, SOFT);
         C(120, 89, T(CONTINUE), SmallB, ACCENT);

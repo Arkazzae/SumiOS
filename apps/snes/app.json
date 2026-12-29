@@ -1,8 +1,8 @@
 {
   "id": "snes",
   "name": "SNES",
-  "names": {"pl": "SNES", "ru": "SNES"},
-  "version": "0.1.2",
+  "names": {"pl": "SNES", "ru": "SNES", "es": "SNES", "fr": "SNES"},
+  "version": "0.1.3",
   "summary": "Play Sky Post or try SNES cartridges in /snes on the card. No audio yet.",
   "icon": "icon.svg",
   "group": "emulators",

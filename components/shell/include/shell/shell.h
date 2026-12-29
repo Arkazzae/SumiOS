@@ -333,6 +333,9 @@ bool shell_notices_shown(const shell_t *sh);
 /* "3 new notifications", in the plural form the language has for it. */
 const char *shell_unread_text(const char *language, char *out, size_t size, int count);
 
+/* The name on the Portal switch and in requests to turn it off. */
+const char *shell_portal_title(const char *language, bool wifi);
+
 /* The notifications have changed. */
 void shell_notices(shell_t *sh);
 

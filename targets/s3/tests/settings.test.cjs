@@ -23,6 +23,12 @@ const words = {
   ru: { hosts: 'Подключается к api.example.com и к серверу, который вы укажете.', secret: 'Пароли и токены отправляются только на сервер, который вы укажете.', there: 'Подключается к a.example.com.',
     changed: ['Это приложение изменилось. Проверьте его и дайте разрешение снова.', /^Новые серверы: very-long-name.*:8443\.$/, 'Больше не используются: api.example.com.', 'Новые поля: region.', /^Удаляемые поля: .*, all\.$/, 'Изменился способ входа.'],
     clear: 'Удалить с устройства: Ключ API', city: 'Токио' },
+  es: { hosts: 'Se conecta a api.example.com y a un servidor que indiques.', secret: 'Las contraseñas y los tokens solo se envían a estos servidores: el servidor que indiques.', there: 'Se conecta a a.example.com.',
+    changed: ['Esta app ha cambiado. Revísala y vuelve a darle permiso.', /^Servidores nuevos: very-long-name.*:8443\.$/, 'Ya no se usan: api.example.com.', 'Campos nuevos: region.', /^Campos que desaparecen: .*, all\.$/, 'Ha cambiado la forma de iniciar sesión.'],
+    clear: 'Eliminar del dispositivo: Clave API', city: 'Tokio' },
+  fr: { hosts: 'Se connecte à api.example.com et à un serveur de votre choix.', secret: 'Les mots de passe et les jetons ne sont envoyés qu’à votre serveur.', there: 'Se connecte à a.example.com.',
+    changed: ['Cette app a changé. Vérifiez-la et donnez de nouveau votre accord.', /^Nouveaux serveurs : very-long-name.*:8443\.$/, 'Serveurs abandonnés : api.example.com.', 'Nouveaux champs : region.', /^Champs supprimés : .*, all\.$/, 'Son mode de connexion a changé.'],
+    clear: 'Supprimer de l’appareil : Clé d’API', city: 'Tokyo' },
 }
 
 async function test(browser, language, width, pictures) {
@@ -443,7 +449,7 @@ async function test(browser, language, width, pictures) {
 async function main() {
   const browser = await playwright[engine].launch({ executablePath: engine === 'chromium' ? process.env.CHROME_BIN : undefined })
   try {
-    for (const language of ['en', 'pl', 'ru']) for (const width of [360, 1280]) await test(browser, language, width, process.argv[2])
+    for (const language of ['en', 'pl', 'ru', 'es', 'fr']) for (const width of [360, 1280]) await test(browser, language, width, process.argv[2])
   } finally {
     await browser.close()
   }

@@ -46,6 +46,32 @@
       changed: 'Данные изменились. Обновите список и проверьте выбор.',
       discard: 'Отменить несохранённые изменения?',
     },
+    es: {
+      reload: 'Actualizar', account: 'Ajustes de la cuenta', loading: 'Cargando', back: 'Volver',
+      retry: 'Reintentar', profile: 'Perfil activo', setup: 'Completa un perfil para conectarte.',
+      connect: 'No se pudo conectar', search: 'Buscar en la lista', empty: 'Sin resultados',
+      noText: 'No hay vista previa del texto.',
+      failure: 'No se pudo completar la operación. Revisa la cuenta, la tarjeta y la conexión.',
+      offline: 'Revisa la conexión Wi-Fi del Cardputer.',
+      denied: 'Acceso denegado. Revisa los datos y los permisos del perfil.',
+      limit: 'Demasiados datos. Acorta el texto o reduce el número de perfiles.',
+      busy: 'El Cardputer está terminando otra tarea. Reinténtalo en un momento.',
+      changed: 'Los datos han cambiado. Actualiza la lista y revisa la selección.',
+      discard: '¿Descartar los cambios sin guardar?',
+    },
+    fr: {
+      reload: 'Actualiser', account: 'Réglages du compte', loading: 'Chargement', back: 'Retour',
+      retry: 'Réessayer', profile: 'Profil actif', setup: 'Remplissez un profil pour vous connecter.',
+      connect: 'Connexion impossible', search: 'Rechercher dans la liste', empty: 'Aucun résultat',
+      noText: 'Aucun aperçu du texte.',
+      failure: 'L’opération a échoué. Vérifiez le compte, la carte et la connexion.',
+      offline: 'Vérifiez la connexion Wi-Fi du Cardputer.',
+      denied: 'Accès refusé. Vérifiez le profil et ses autorisations.',
+      limit: 'Trop de données. Raccourcissez le texte ou réduisez le nombre de profils.',
+      busy: 'Le Cardputer termine une autre tâche. Réessayez dans un instant.',
+      changed: 'Les données ont changé. Actualisez la liste et vérifiez votre choix.',
+      discard: 'Abandonner les modifications non enregistrées ?',
+    },
   }
   let texts = COMMON.en
   const t = (key, vars = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')

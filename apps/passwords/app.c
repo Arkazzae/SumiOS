@@ -462,8 +462,10 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                               : T(TITLE),
           Title, LIGHT);
         field_view(s, v->screen == LOCK ? v->pass : v->repeat, true);
-        L(12, 105, v->creating ? T(REQUIRE) : T(LOCK), Small, LIGHT);
-        L(12, 124, T(WARNING), Caption, MUTED);
+        if (!v->error) {
+            L(12, 105, v->creating ? T(REQUIRE) : T(LOCK), Small, LIGHT);
+            L(12, 124, T(WARNING), Caption, MUTED);
+        }
     } else if (v->screen == LIST) {
         field(s, 12, 26, *v->query ? v->query : T(SEARCH), 154, LIGHT, *v->query);
         if (v->total) {
@@ -495,7 +497,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         L(12, 28, labels[v->part], Title, LIGHT);
         size_t room;
         field_view(s, input(v, &room), v->part >= 2);
-        L(12, 110, v->part == 3 ? T(SAVE) : T(NEXT), Small, LIGHT);
+        if (!v->error)
+            L(12, 110, v->part == 3 ? T(SAVE) : T(NEXT), Small, LIGHT);
     }
     if (v->error) {
         fill(s, 0, 96, 240, 39, BG);

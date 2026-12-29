@@ -26,5 +26,6 @@
   "skip": "Pomijaj klatki",
   "auto": "Auto",
   "no_ram": "Za mało pamięci",
-  "cache": "Za dużo operacji na SD"
+  "cache": "Za dużo operacji na SD",
+  "kb": "KB"
 }

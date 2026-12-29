@@ -7,6 +7,10 @@ const TEXTS = {
   en: { title: 'Host', command: 'Server command', run: 'Run', clear: 'Clear', once: 'Each command runs in a separate SSH session.' },
   pl: { title: 'Host', command: 'Polecenie na serwerze', run: 'Wykonaj', clear: 'Wyczyść', once: 'Każde polecenie uruchamia się w osobnej sesji SSH.' },
   ru: { title: 'Хост', command: 'Команда на сервере', run: 'Выполнить', clear: 'Очистить', once: 'Каждая команда выполняется в отдельном сеансе SSH.' },
+  es: { title: 'Host', command: 'Comando para el servidor', run: 'Ejecutar', clear: 'Borrar',
+    once: 'Cada comando se ejecuta en una sesión SSH distinta.' },
+  fr: { title: 'Hôte', command: 'Commande sur le serveur', run: 'Exécuter', clear: 'Effacer',
+    once: 'Chaque commande s’exécute dans sa propre session SSH.' },
 }
 
 // A host is: profile name, address.

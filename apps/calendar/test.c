@@ -7,6 +7,7 @@
 #include "stage/stage.h"
 #include "test.h"
 #include "text.h"
+#include "words.h"
 
 extern const os_app_t app_calendar;
 
@@ -2557,6 +2558,284 @@ static const char *const grammar[][2] = {
     {"раз два три", "2026-12-17 all | Раз два три"},
 };
 
+/* The same on a device in French, */
+static const char *const french[][2] = {
+    {"demain 10h dentiste", "2026-12-18 10:00 60 | Dentiste"},
+    {"mar 18h30 piscine", "2026-12-22 18:30 60 | Piscine"},
+    {"piscine mar 18h30", "2026-12-22 18:30 60 | Piscine"},
+    {"mar piscine", "2026-12-22 all | Piscine"},
+    {"mar 18 piscine", "2026-12-22 18:00 60 | Piscine"},
+    {"mar 22 piscine", "2026-12-22 all | Piscine"},
+    {"mar. 18 h 30 piscine", "2026-12-22 18:30 60 | Piscine"},
+    {"le 22 janvier à 9h", "2027-01-22 09:00 60 | "},
+    {"dentiste le 22 janvier à 9h", "2027-01-22 09:00 60 | Dentiste"},
+    {"22 janv. 2028 dentiste", "2028-01-22 all | Dentiste"},
+    {"1er mai", "2027-05-01 all | "},
+    {"1ER MAI 2028 défilé", "2028-05-01 all | Défilé"},
+    {"5 mars bilan", "2027-03-05 all | Bilan"},
+    {"15 août fête", "2027-08-15 all | Fête"},
+    {"jeudi 14h-16h", "2026-12-24 14:00 120 | "},
+    {"jeudi 14h-16h réunion", "2026-12-24 14:00 120 | Réunion"},
+    {"réunion de 14h à 16h", "2026-12-18 14:00 120 | Réunion"},
+    {"réunion lundi de 14h30 a 16h", "2026-12-21 14:30 90 | Réunion"},
+    {"réunion 14 à 16h", "2026-12-18 14:00 120 | Réunion"},
+    {"garde de 2h à 4h", "2026-12-18 02:00 120 | Garde"},
+    {"cours de 10h à midi", "2026-12-18 10:00 120 | Cours"},
+    {"travail 9h jusqu’à 17h", "2026-12-18 09:00 480 | Travail"},
+    {"dans 2 jours", "2026-12-19 all | "},
+    {"dans 2h thé", "2026-12-17 16:05 60 | Thé"},
+    {"thé dans une heure", "2026-12-17 15:05 60 | Thé"},
+    {"thé dans une demi-heure", "2026-12-17 14:35 60 | Thé"},
+    {"thé dans 1h30", "2026-12-17 15:35 60 | Thé"},
+    {"dans une semaine bilan", "2026-12-24 all | Bilan"},
+    {"tous les jours", "2026-12-17 all D1 | "},
+    {"tous les jours 21h médicament", "2026-12-17 21:00 60 D1 | Médicament"},
+    {"chaque soir 9h médicament", "2026-12-17 21:00 60 D1 | Médicament"},
+    {"toutes les 2 semaines ménage", "2026-12-17 all W2 | Ménage"},
+    {"tous les mois loyer 5 janvier", "2027-01-05 all M1 | Loyer"},
+    {"anniversaire de Léa 3 mai chaque année", "2027-05-03 all Y1 | Anniversaire de Léa"},
+    {"chaque lundi yoga", "2026-12-21 all W1 | Yoga"},
+    {"tous les lundis yoga 19h", "2026-12-21 19:00 60 W1 | Yoga"},
+    {"yoga les mardis à 19h", "2026-12-22 19:00 60 W1 | Yoga"},
+    {"tous les mar yoga", "2026-12-22 all W1 | Yoga"},
+    {"après-demain", "2026-12-19 all | "},
+    {"apres demain train", "2026-12-19 all | Train"},
+    {"aujourd’hui 18h course", "2026-12-17 18:00 60 | Course"},
+    {"aujourd'hui course", "2026-12-17 all | Course"},
+    {"aujourdhui course", "2026-12-17 all | Course"},
+    {"ce soir", "2026-12-17 all | "},
+    {"ce soir 20h ciné", "2026-12-17 20:00 60 | Ciné"},
+    {"ciné ce soir à 8h", "2026-12-17 20:00 60 | Ciné"},
+    {"cet après-midi à 3h thé", "2026-12-17 15:00 60 | Thé"},
+    {"ce samedi 20h fête", "2026-12-19 20:00 60 | Fête"},
+    {"demain soir 8h dîner", "2026-12-18 20:00 60 | Dîner"},
+    {"demain soir dîner", "2026-12-18 all | Soir dîner"},
+    {"lundi matin 9h train", "2026-12-21 09:00 60 | Train"},
+    {"midi", "2026-12-18 12:00 60 | "},
+    {"demain midi resto", "2026-12-18 12:00 60 | Resto"},
+    {"resto lundi à midi", "2026-12-21 12:00 60 | Resto"},
+    {"8h du matin", "2026-12-18 08:00 60 | "},
+    {"2h du matin train", "2026-12-18 02:00 60 | Train"},
+    {"train à 5h", "2026-12-18 05:00 60 | Train"},
+    {"3h de l'après-midi thé", "2026-12-17 15:00 60 | Thé"},
+    {"9h et demie dentiste", "2026-12-18 09:30 60 | Dentiste"},
+    {"demain à 18 heures piscine", "2026-12-18 18:00 60 | Piscine"},
+    {"lundi prochain dentiste", "2026-12-21 all | Dentiste"},
+    /* An "h" is an hour, a length when there is one already or when it is short. */
+    {"piscine 18h 2h", "2026-12-17 18:00 120 | Piscine"},
+    {"piscine 18h pendant 2h", "2026-12-17 18:00 120 | Piscine"},
+    {"piscine 8h pendant 10h", "2026-12-18 08:00 600 | Piscine"},
+    {"piscine 18h 45 min", "2026-12-17 18:00 45 | Piscine"},
+    {"film de 2h demain à 20h", "2026-12-18 20:00 120 | Film"},
+    {"réunion 1h30 demain 14h", "2026-12-18 14:00 90 | Réunion"},
+    {"réunion 2h à 14h30", "2026-12-17 14:30 120 | Réunion"},
+    {"réunion 2h", "2026-12-17 all | Réunion 2h"},
+    {"dîner 20h 12 personnes", "2026-12-17 20:00 60 | Dîner 12 personnes"},
+    {"travail 9h 8h", "2026-12-18 09:00 480 | Travail"},
+    {"réunion entre 14h et 16h", "2026-12-18 14:00 120 | Réunion"},
+    {"train 0h45", "2026-12-18 00:45 60 | Train"},
+    /* A day and a number are a date when the calendar agrees. */
+    {"mardi 22 dentiste", "2026-12-22 all | Dentiste"},
+    {"mardi 22 à 9h dentiste", "2026-12-22 09:00 60 | Dentiste"},
+    {"mardi 5 dentiste", "2027-01-05 all | Dentiste"},
+    {"mardi 18 piscine", "2026-12-22 18:00 60 | Piscine"},
+    {"le 22 dentiste", "2026-12-22 all | Dentiste"},
+    {"dentiste le 5 à 9h", "2027-01-05 09:00 60 | Dentiste"},
+    /* The short names, also the shortest, which the calendar shows. */
+    {"lun 9h bus", "2026-12-21 09:00 60 | Bus"},
+    {"mer 9h bus", "2026-12-23 09:00 60 | Bus"},
+    {"jeu 9h bus", "2026-12-24 09:00 60 | Bus"},
+    {"ven 9h bus", "2026-12-18 09:00 60 | Bus"},
+    {"sam à 9h bus", "2026-12-19 09:00 60 | Bus"},
+    {"dim de 9h à 10h bus", "2026-12-20 09:00 60 | Bus"},
+    {"bus 9h sam", "2026-12-19 09:00 60 | Bus"},
+    {"ma 22 déc. dentiste", "2026-12-22 all | Dentiste"},
+    {"ma 18h30 piscine", "2026-12-22 18:30 60 | Piscine"},
+    {"24 mar fête", "2027-03-24 all | Fête"},
+    /* Small words and numbers that belong to the title. */
+    {"aller à la mer", "2026-12-17 all | Aller à la mer"},
+    {"jeu de rôle 20h", "2026-12-17 20:00 60 | Jeu de rôle"},
+    {"20h jeu vidéo", "2026-12-17 20:00 60 | Jeu vidéo"},
+    {"mon anniversaire samedi", "2026-12-19 all | Mon anniversaire"},
+    {"appeler ma mère demain", "2026-12-18 all | Appeler ma mère"},
+    {"rappeler Sam demain", "2026-12-18 all | Rappeler Sam"},
+    {"je pars en Espagne dimanche", "2026-12-20 all | Je pars en Espagne"},
+    {"acheter 2 billets à 5 euros", "2026-12-17 all | Acheter 2 billets à 5 euros"},
+    {"cours du soir 18h", "2026-12-17 18:00 60 | Cours du soir"},
+    {"rdv 3e étage demain 9h", "2026-12-18 09:00 60 | Rdv 3e étage"},
+    {"anniversaire 5 ans d’Hugo samedi", "2026-12-19 all | Anniversaire 5 ans d’Hugo"},
+    {"petit pt déj 8h", "2026-12-18 08:00 60 | Petit pt déj"},
+    {"MAJ 22h serveur", "2026-12-17 22:00 60 | MAJ serveur"},
+    {"tous mes amis samedi", "2026-12-19 all | Tous mes amis"},
+    {"après le travail 18h", "2026-12-17 18:00 60 | Après le travail"},
+    {"voir le 3 pièces à louer", "2026-12-17 all | Voir le 3 pièces à louer"},
+    {"dans la salle 5 9h", "2026-12-18 09:00 60 | Dans la salle 5"},
+    {"table pour 4 samedi 20h", "2026-12-19 20:00 60 | Table pour 4"},
+    {"vacances du 5 au 8 janvier", "2027-01-08 all | Vacances du 5"},
+    {"samedi 10h piscine, 14h ciné", "2026-12-19 10:00 60 | Piscine, 14h ciné"},
+    {"toutes les 8 heures médicament", "2026-12-17 all | Toutes les 8 heures médicament"},
+    {"la mer à 18h", "2026-12-17 18:00 60 | La mer"},
+    {"piscine pendant 2h", "2026-12-17 all | Piscine pendant 2h"},
+};
+
+/* and in Spanish. */
+static const char *const spanish[][2] = {
+    {"mañana 10:00 dentista", "2026-12-18 10:00 60 | Dentista"},
+    {"manana 10h dentista", "2026-12-18 10:00 60 | Dentista"},
+    {"mañana por la mañana", "2026-12-18 all | Por la mañana"},
+    {"mañana por la mañana dentista", "2026-12-18 all | Por la mañana dentista"},
+    {"mañana por la mañana a las 9 dentista", "2026-12-18 09:00 60 | Dentista"},
+    {"mañana a las 9 de la mañana dentista", "2026-12-18 09:00 60 | Dentista"},
+    {"dentista a las 9 de la mañana", "2026-12-18 09:00 60 | Dentista"},
+    {"yoga cada mañana a las 8", "2026-12-18 08:00 60 D1 | Yoga"},
+    {"esta mañana dentista", "2026-12-17 all | Dentista"},
+    {"mar 18:30 piscina", "2026-12-22 18:30 60 | Piscina"},
+    {"mar piscina 18:30", "2026-12-22 18:30 60 | Piscina"},
+    {"el 22 de enero a las 9", "2027-01-22 09:00 60 | "},
+    {"el 22 de enero a las 9 dentista", "2027-01-22 09:00 60 | Dentista"},
+    {"22 de enero de 2027", "2027-01-22 all | "},
+    {"dentista 22 de enero de 2028", "2028-01-22 all | Dentista"},
+    {"vuelo 22 de enero de Madrid", "2027-01-22 all | Vuelo de Madrid"},
+    {"5 enero 2028 bus", "2028-01-05 all | Bus"},
+    {"24 mar fiesta", "2027-03-24 all | Fiesta"},
+    {"3 mayo fiesta", "2027-05-03 all | Fiesta"},
+    {"de 14 a 16", "2026-12-18 14:00 120 | "},
+    {"clase de 14 a 16", "2026-12-18 14:00 120 | Clase"},
+    {"clase de las 14 a las 16", "2026-12-18 14:00 120 | Clase"},
+    {"clase desde las 9:30 hasta las 11", "2026-12-18 09:30 90 | Clase"},
+    {"clase de 6 a 8 de la tarde", "2026-12-17 18:00 120 | Clase"},
+    {"esta tarde de 6 a 8 clase", "2026-12-17 18:00 120 | Clase"},
+    {"en 2 días", "2026-12-19 all | "},
+    {"dentro de 2 días examen", "2026-12-19 all | Examen"},
+    {"té en 2 horas", "2026-12-17 16:05 60 | Té"},
+    {"té en una hora", "2026-12-17 15:05 60 | Té"},
+    {"té en media hora", "2026-12-17 14:35 60 | Té"},
+    {"cada día", "2026-12-17 all D1 | "},
+    {"todos los días 21:00 pastilla", "2026-12-17 21:00 60 D1 | Pastilla"},
+    {"cada 2 semanas limpieza", "2026-12-17 all W2 | Limpieza"},
+    {"todas las semanas limpieza", "2026-12-17 all W1 | Limpieza"},
+    {"todos los meses alquiler 5 de enero", "2027-01-05 all M1 | Alquiler"},
+    {"cada año 3 de mayo cumpleaños de Ana", "2027-05-03 all Y1 | Cumpleaños de Ana"},
+    {"todos los lunes yoga", "2026-12-21 all W1 | Yoga"},
+    {"cada lunes yoga a las 19", "2026-12-21 19:00 60 W1 | Yoga"},
+    {"los sábados yoga", "2026-12-19 all W1 | Yoga"},
+    {"los lunes yoga 19:00", "2026-12-21 19:00 60 W1 | Yoga"},
+    {"pasado mañana examen", "2026-12-19 all | Examen"},
+    {"a las 6 de la tarde", "2026-12-17 18:00 60 | "},
+    {"cena mañana a las 9 de la noche", "2026-12-18 21:00 60 | Cena"},
+    {"vuelo a la 1 de la noche", "2026-12-18 01:00 60 | Vuelo"},
+    {"comida a la 1 de la tarde", "2026-12-18 13:00 60 | Comida"},
+    {"dentista a las 9 y media", "2026-12-18 09:30 60 | Dentista"},
+    {"hoy", "2026-12-17 all | "},
+    {"hoy a las 18 cine", "2026-12-17 18:00 60 | Cine"},
+    {"mediodía", "2026-12-18 12:00 60 | "},
+    {"comida el viernes al mediodía", "2026-12-18 12:00 60 | Comida"},
+    {"esta tarde a las 6 cine", "2026-12-17 18:00 60 | Cine"},
+    {"mañana por la tarde a las 6 cine", "2026-12-18 18:00 60 | Cine"},
+    {"sábado noche 10:30 fiesta", "2026-12-19 22:30 60 | Fiesta"},
+    {"cena 21:30 h", "2026-12-17 21:30 60 | Cena"},
+    {"cena a las 9 pm", "2026-12-17 21:00 60 | Cena"},
+    {"cena a las 21 horas", "2026-12-17 21:00 60 | Cena"},
+    {"cena el próximo viernes", "2026-12-18 all | Cena"},
+    {"este viernes cena", "2026-12-18 all | Cena"},
+    {"cena el viernes que viene", "2026-12-18 all | Cena"},
+    {"reunión 2 horas a las 14:30", "2026-12-17 14:30 120 | Reunión"},
+    {"piscina a las 18 durante 2h", "2026-12-17 18:00 120 | Piscina"},
+    {"martes 22 dentista", "2026-12-22 all | Dentista"},
+    {"martes 18 piscina", "2026-12-22 18:00 60 | Piscina"},
+    {"dentista el 5", "2027-01-05 all | Dentista"},
+    {"el día 22 a las 9 dentista", "2026-12-22 09:00 60 | Dentista"},
+    {"reunión entre las 2 y las 4 de la tarde", "2026-12-18 14:00 120 | Reunión"},
+    {"vuelo a las 5 de la madrugada", "2026-12-18 05:00 60 | Vuelo"},
+    {"comida a las 12 de la mañana", "2026-12-18 12:00 60 | Comida"},
+    {"lun 9:00 bus", "2026-12-21 09:00 60 | Bus"},
+    {"mié 9:00 bus", "2026-12-23 09:00 60 | Bus"},
+    {"jue 9:00 bus", "2026-12-24 09:00 60 | Bus"},
+    {"vie 9:00 bus", "2026-12-18 09:00 60 | Bus"},
+    {"sáb 9:00 bus", "2026-12-19 09:00 60 | Bus"},
+    {"dom 9:00 bus", "2026-12-20 09:00 60 | Bus"},
+    {"do 20 dic bus", "2026-12-20 all | Bus"},
+    /* Small words and numbers that belong to the title. */
+    {"paseo por el mar", "2026-12-17 all | Paseo por el mar"},
+    {"fotos de la mañana", "2026-12-17 all | Fotos de la mañana"},
+    {"cita con el Sr. López mañana", "2026-12-18 all | Cita con el Sr. López"},
+    {"comprar 2 o 3 entradas", "2026-12-17 all | Comprar 2 o 3 entradas"},
+    {"pon la lavadora 18:00", "2026-12-17 18:00 60 | Pon la lavadora"},
+    {"vuelo a Santo Domingo el viernes", "2026-12-18 all | Vuelo a Santo Domingo"},
+    {"vuelo a Madrid a las 7", "2026-12-18 07:00 60 | Vuelo a Madrid"},
+    {"cumple de mi madre mañana", "2026-12-18 all | Cumple de mi madre"},
+    {"cena para 4 el sábado", "2026-12-19 all | Cena para 4"},
+    {"carrera a 5 euros", "2026-12-17 all | Carrera a 5 euros"},
+    {"viaje 5 días", "2026-12-17 all | Viaje 5 días"},
+};
+
+/* On a device in English: the words that are surely French or Spanish count, and those that mean
+ * something else in English or Polish do not, unless one of the first kind stands on the line. */
+static const char *const elsewhere[][2] = {
+    {"demain à 9h dentiste", "2026-12-18 09:00 60 | Dentiste"},
+    {"à 9h dentiste lundi", "2026-12-21 09:00 60 | Dentiste"},
+    {"le 22 janvier à 9h", "2027-01-22 09:00 60 | "},
+    {"tous les 2 jours pilule", "2026-12-17 all D2 | Pilule"},
+    {"mar 18h30 piscine", "2026-12-22 18:30 60 | Piscine"},
+    {"mar 18:30 piscina", "2026-12-22 18:30 60 | Piscina"},
+    {"MAJ 22h30 serveur", "2026-12-17 22:30 60 | MAJ serveur"},
+    {"mañana a las 9 dentista", "2026-12-18 09:00 60 | Dentista"},
+    {"22 de enero de 2028", "2028-01-22 all | "},
+    {"todos los lunes", "2026-12-21 all W1 | "},
+    {"Mar 18 party", "2027-03-18 all | Party"},
+    {"party 18 Mar", "2027-03-18 all | Party"},
+    {"Mar 18, 6:30pm party", "2027-03-18 18:30 60 | Party"},
+    {"trip to Mars", "2026-12-17 all | Trip to Mars"},
+    {"buy 5 mars bars", "2026-12-17 all | Buy 5 mars bars"},
+    {"call Sam 5pm", "2026-12-17 17:00 60 | Call Sam"},
+    {"call Al 5pm", "2026-12-17 17:00 60 | Call Al"},
+    {"book a 2h call at 5pm", "2026-12-17 17:00 120 | Book a call"},
+    {"run a 5 km race", "2026-12-17 all | Run a 5 km race"},
+    {"buy midi cable 5pm", "2026-12-17 17:00 60 | Buy midi cable"},
+    {"flight to Santo Domingo 5pm", "2026-12-17 17:00 60 | Flight to Santo Domingo"},
+    {"las 18:00 spacer", "2026-12-17 18:00 60 | Las spacer"},
+    {"dom 18:00 sprzątanie", "2026-12-17 18:00 60 | Dom sprzątanie"},
+    {"sam w domu 18", "2026-12-17 18:00 60 | Sam w domu"},
+    {"basen 2h", "2026-12-17 all | Basen 2h"},
+    {"10h basen", "2026-12-17 all | 10h basen"},
+};
+
+/* Polish and English lines on a device in French and in Spanish. A short word that is a day of the
+ * device's language is that day, and stays in the title everywhere else. */
+static const char *const foreign[][3] = {
+    {"basen a potem sauna 18:30", "2026-12-17 18:30 60 | Basen a potem sauna",
+     "2026-12-17 18:30 60 | Basen a potem sauna"},
+    {"book a table 7pm", "2026-12-17 19:00 60 | Book a table",
+     "2026-12-17 19:00 60 | Book a table"},
+    {"buy a gift 20 Dec", "2026-12-20 all | Buy a gift", "2026-12-20 all | Buy a gift"},
+    {"a 18:30 basen", "2026-12-17 18:30 60 | Basen", "2026-12-17 18:30 60 | Basen"},
+    {"5 mar dentysta", "2027-03-05 all | Dentysta", "2027-03-05 all | Dentysta"},
+    {"dentist 5 Mar", "2027-03-05 all | Dentist", "2027-03-05 all | Dentist"},
+    {"dentist Mar 5", "2027-01-05 all | Dentist", "2027-01-05 all | Dentist"},
+    {"Mar Adentro film 20:00", "2026-12-22 20:00 60 | Adentro film",
+     "2026-12-22 20:00 60 | Adentro film"},
+    {"Del Mar trip 20.12", "2026-12-20 all | Del Mar trip", "2026-12-20 all | Del Mar trip"},
+    {"18:00 sam w domu", "2026-12-17 18:00 60 | Sam w domu", "2026-12-17 18:00 60 | Sam w domu"},
+    {"sam w domu 18:00", "2026-12-19 18:00 60 | W domu", "2026-12-17 18:00 60 | Sam w domu"},
+    {"basen sam 18:30", "2026-12-19 18:30 60 | Basen", "2026-12-17 18:30 60 | Basen sam"},
+    {"lunch with Sam 12:30", "2026-12-19 12:30 60 | Lunch with",
+     "2026-12-18 12:30 60 | Lunch with Sam"},
+    {"urodziny Sam 20.12", "2026-12-20 all | Urodziny", "2026-12-20 all | Urodziny Sam"},
+    {"dim sum 18:30", "2026-12-20 18:30 60 | Sum", "2026-12-17 18:30 60 | Dim sum"},
+    {"dom 18:00 sprzątanie", "2026-12-17 18:00 60 | Dom sprzątanie",
+     "2026-12-20 18:00 60 | Sprzątanie"},
+    {"media społecznościowe 10:00", "2026-12-18 10:00 60 | Media społecznościowe",
+     "2026-12-18 10:00 60 | Media społecznościowe"},
+    {"social media post 9am", "2026-12-18 09:00 60 | Social media post",
+     "2026-12-18 09:00 60 | Social media post"},
+    {"media plan 10", "2026-12-18 10:00 60 | Media plan", "2026-12-18 10:00 60 | Media plan"},
+    {"plan y 10:00", "2026-12-18 10:00 60 | Plan y", "2026-12-18 10:00 60 | Plan y"},
+    {"Y combinator call 5pm", "2026-12-17 17:00 60 | Y combinator call",
+     "2026-12-17 17:00 60 | Y combinator call"},
+    {"basen o 18 y sauna", "2026-12-17 18:00 60 | Basen y sauna",
+     "2026-12-17 all | Basen o 18 y sauna"},
+};
+
 static void describe(const cal_line_t *l, char *out, size_t size)
 {
     int y = 0, m = 0, d = 0;
@@ -2573,24 +2852,75 @@ static void describe(const cal_line_t *l, char *out, size_t size)
     snprintf(out, size, "%04d-%02d-%02d %s%s | %s", y, m, d, when, rule, l->title);
 }
 
-static void grammar_lines(void)
+/* Whether `line` means `want`, on that Thursday. */
+static void means(const char *typed, const char *want)
 {
     cal_line_t line;
     char got[256];
-    int32_t today = cal_day(2026, 12, 17);
-    for (size_t i = 0; i < sizeof grammar / sizeof *grammar; i++) {
-        cal_parse(grammar[i][0], today, 14 * 60 + 5, &line);
-        describe(&line, got, sizeof got);
-        if (strcmp(got, grammar[i][1])) {
-            printf("\"%s\" is \"%s\", want \"%s\"\n", grammar[i][0], got, grammar[i][1]);
-            test_failures++;
+    cal_parse(typed, cal_day(2026, 12, 17), 14 * 60 + 5, &line);
+    describe(&line, got, sizeof got);
+    if (strcmp(got, want)) {
+        printf("%s: \"%s\" is \"%s\", want \"%s\"\n", os_language(), typed, got, want);
+        test_failures++;
+    }
+}
+
+/* A language of the device takes away only the words that are something else in it. */
+static void other_devices(void)
+{
+    static const struct {
+        const char *language, *words;
+    } devices[] = {{"pl", ""}, {"ru", ""}, {"fr", " pt mon nd maj "}, {"es", " śr o do "}};
+    for (size_t l = 0; l < sizeof devices / sizeof *devices; l++) {
+        stage_language(devices[l].language);
+        for (size_t i = 0; i < sizeof grammar / sizeof *grammar; i++) {
+            char line[TYPED_MAX], word[TYPED_MAX + 2];
+            bool taken = false;
+            snprintf(line, sizeof line, "%s", grammar[i][0]);
+            for (char *w = strtok(line, " "); w; w = strtok(NULL, " ")) {
+                snprintf(word, sizeof word, " %s ", w);
+                if (*w >= 'A' && *w <= 'Z')
+                    word[1] = (char)(*w + 32);
+                taken |= strstr(devices[l].words, word) != NULL;
+            }
+            if (!taken)
+                means(grammar[i][0], grammar[i][1]);
         }
     }
+}
+
+static void grammar_lines(void)
+{
+    cal_line_t line;
+    int32_t today = cal_day(2026, 12, 17);
+    stage_language("en");
+    for (size_t i = 0; i < sizeof grammar / sizeof *grammar; i++)
+        means(grammar[i][0], grammar[i][1]);
+    for (size_t i = 0; i < sizeof elsewhere / sizeof *elsewhere; i++)
+        means(elsewhere[i][0], elsewhere[i][1]);
+    other_devices();
+    stage_language("fr");
+    for (size_t i = 0; i < sizeof french / sizeof *french; i++)
+        means(french[i][0], french[i][1]);
+    for (size_t i = 0; i < sizeof foreign / sizeof *foreign; i++)
+        means(foreign[i][0], foreign[i][1]);
+    stage_language("es");
+    for (size_t i = 0; i < sizeof spanish / sizeof *spanish; i++)
+        means(spanish[i][0], spanish[i][1]);
+    for (size_t i = 0; i < sizeof foreign / sizeof *foreign; i++)
+        means(foreign[i][0], foreign[i][2]);
+    stage_language("en");
     /* Without the clock only a date with its year says which day. */
     cal_parse("22.12.2027 basen", NO_DAY, 0, &line);
     CHECK(!line.needs_clock && line.day == cal_day(2027, 12, 22));
     cal_parse("wt basen", NO_DAY, 0, &line);
     CHECK(line.needs_clock && line.day == NO_DAY);
+    stage_language("fr");
+    cal_parse("le 22 dentiste", NO_DAY, 0, &line);
+    CHECK(line.needs_clock && line.day == NO_DAY && !strcmp(line.title, "Dentiste"));
+    cal_parse("mardi 22 dentiste", NO_DAY, 0, &line);
+    CHECK(line.needs_clock && line.day == NO_DAY);
+    stage_language("en");
     /* More words than the line has room for: the last ones stay in the title together. */
     char many[TYPED_MAX + 1] = "";
     for (int i = 0; i < 70; i++)
@@ -2598,6 +2928,120 @@ static void grammar_lines(void)
     strcat(many, " z");
     cal_parse(many, today, 0, &line);
     CHECK(!strcmp(line.title, many));
+}
+
+/* Small words, days and numbers in any order, under the sanitizers: whatever they mean, it is an
+ * event that can be. */
+static void any_order(void)
+{
+    static const char *const words[] = {
+        "a", "à", "las", "la", "de", "du", "le", "el", "les", "los", "por", "pour", "entre", "y",
+        "et", "ce", "esta", "mar", "ma", "jeu", "sam", "do", "lunes", "lundi", "soir", "tarde",
+        "noche", "matin", "madrugada", "mañana", "midi", "1", "2", "5", "7", "12", "22", "31",
+        "2028", "h", "horas", "min", "días", "media", "demie", "une", "dans", "en", "dentro",
+        "tous", "cada", "mai", "enero", "après", "l", "que", "viene", "-", "'", ".", ":", "/", ",",
+        "er", "x", "pm", "jusqu", "santo", "domingo", "на"};
+    static const char *const spoken[] = {"en", "fr", "es"};
+    stage_random(11);
+    for (int round = 0; round < 60000; round++) {
+        char typed[TYPED_MAX + 1] = "";
+        cal_line_t l;
+        stage_language(spoken[round % 3]);
+        for (int n = 1 + os_random() % 9; n > 0; n--) {
+            strcat(typed, words[os_random() % (sizeof words / sizeof *words)]);
+            strcat(typed, os_random() % 3 ? " " : "");
+        }
+        cal_parse(typed, cal_day(2026, 12, 17), (int)(os_random() % DAY), &l);
+        if (l.minute < -1 || l.minute >= DAY || l.length < 1 || l.length > DAY ||
+            l.day < cal_day(1900, 1, 1) || l.day > cal_day(4000, 12, 31) ||
+            strlen(l.title) > strlen(typed)) {
+            printf("\"%s\" is at %d for %d\n", typed, l.minute, (int)l.length);
+            test_failures++;
+        }
+    }
+    stage_language("en");
+}
+
+/* Says what a line of the app itself was read as, when it is not the event it was written for. */
+static void reads(const char *typed, const cal_line_t *l, int32_t day, int minute, int length,
+                  int freq, int interval)
+{
+    if (l->day == day && l->minute == minute && l->length == length && l->freq == freq &&
+        l->interval == interval && !strcmp(l->title, "Basen"))
+        return;
+    char got[256];
+    describe(l, got, sizeof got);
+    printf("%s: \"%s\" is read back as \"%s\"\n", os_language(), typed, got);
+    test_failures++;
+}
+
+/* The same for the text of the app `part` before `rest`, on that Thursday. */
+static void reads_part(const char *part, const char *rest, int32_t day, int minute, int length)
+{
+    char line[160];
+    cal_line_t l;
+    snprintf(line, sizeof line, "%s %s", part, rest);
+    cal_parse(line, cal_day(2026, 12, 17), 14 * 60 + 5, &l);
+    reads(line, &l, day, minute, length, ONCE, 1);
+}
+
+/* Whatever the app writes in a language it reads back in it, with nothing left in the title: the
+ * line of an event being changed, that of a day chosen in the month, and the texts on its screens
+ * for days, lengths and how far away something is. */
+static void round_trips(void)
+{
+    static const char *const spoken[] = {"en", "pl", "ru", "fr", "es"};
+    cal_t *c = calloc(1, sizeof *c);
+    char part[64];
+    c->today = cal_day(2026, 12, 17);
+    c->minute = 14 * 60 + 5;
+    c->clock = true;
+    strcpy(c->title, "Basen");
+    for (size_t i = 0; i < sizeof spoken / sizeof *spoken; i++) {
+        const char *in = spoken[i];
+        bool romance = i > 2; /* These two also read the short days and "1 h 30 min". */
+        stage_language(in);
+        for (int ahead = 0; ahead < 400; ahead++) {
+            int32_t day = c->today + ahead;
+            int freq = ahead % 5, interval = freq ? ahead / 5 % 32 + 1 : 1;
+            int minute = 1080 + ahead % 60, length = ahead % 7 ? ahead % 7 * 25 : 60;
+            c->opened = (cal_event_t){.start = day * DAY + minute,
+                                      .length = length,
+                                      .freq = (uint8_t)freq,
+                                      .interval = (uint8_t)interval};
+            start_change(c);
+            reads(c->line, &c->parsed, day, minute, length, freq, interval);
+            c->opened.flags = ALL_DAY;
+            c->opened.length = DAY;
+            start_change(c);
+            reads(c->line, &c->parsed, day, -1, DAY, freq, interval);
+
+            day_words(c, day, part, sizeof part);
+            reads_part(part, "Basen 18:00", day, 1080, 60);
+            long_date(c, day, part, sizeof part, 1000);
+            reads_part(part, "Basen", day, -1, DAY);
+            short_date(c, day, part, sizeof part);
+            if (romance && ahead < 300) /* It has no year. */
+                reads_part(part, "18:00 Basen", day, 1080, 60);
+        }
+        for (int n = 1; n < 6 * 60; n++) {
+            length_text(n, part, sizeof part);
+            if (romance || n < 60 || n % 60 == 0) {
+                strcat(part, " Basen");
+                reads_part("18:00", part, c->today, 1080, n);
+            }
+            int32_t then = c->minute + n;
+            text_in_minutes(in, part, sizeof part, n);
+            reads_part(part, "Basen", c->today + then / DAY, then % DAY, 60);
+            then = c->minute + n * 60;
+            text_in_hours(in, part, sizeof part, n);
+            reads_part(part, "Basen", c->today + then / DAY, then % DAY, 60);
+            text_in_days(in, part, sizeof part, n);
+            reads_part(part, "Basen", c->today + n, -1, DAY);
+        }
+    }
+    free(c);
+    stage_language("en");
 }
 
 static void count_events(void *context, const cal_found_t *found)
@@ -2782,10 +3226,10 @@ static void widths(void)
         {TEXT_NOTHING_PLANNED, OS_FONT_15, GFX_W - 24},
         {TEXT_TYPE_TO_ADD, OS_FONT_14, GFX_W - 24},
     };
-    static const char *const languages[] = {"en", "pl", "ru"};
+    static const char *const spoken[] = {"en", "pl", "ru", "fr", "es"};
     char line[96];
-    for (size_t l = 0; l < sizeof languages / sizeof *languages; l++) {
-        const char *lang = languages[l];
+    for (size_t l = 0; l < sizeof spoken / sizeof *spoken; l++) {
+        const char *lang = spoken[l];
         for (size_t i = 0; i < sizeof fixed / sizeof fixed[0]; i++) {
             const char *t = text_in(lang, fixed[i].id);
             int w = gfx_text_width(os_font(fixed[i].font), t, strlen(t), 0);
@@ -2804,6 +3248,61 @@ static void widths(void)
     }
 }
 
+/* The same screens in the languages that have no scenes of their own. */
+static void other_languages(void)
+{
+    for (int i = 0; i < LANGUAGES; i++) {
+        const char *in = languages[i];
+        fresh();
+        month_events();
+        open_in(in);
+        CHECK(pictured("month", in));
+        stage_press(OS_KEY_TAB, 0);
+        CHECK(pictured("days", in));
+        stage_press(OS_KEY_TAB, 0);
+        CHECK(pictured("upcoming", in));
+        stage_close();
+
+        fresh();
+        stage_file("/calendar/calendar.ics", repeating);
+        open_in(in);
+        keys(OS_KEY_TAB, 2);
+        stage_press(OS_KEY_DOWN, 0);
+        stage_press(OS_KEY_ENTER, 0);
+        CHECK(pictured("details", in));
+        stage_press(OS_KEY_ENTER, 0);
+        CHECK(pictured("change", in));
+        stage_press(OS_KEY_ESC, 0);
+        stage_press(OS_KEY_BACKSPACE, 0);
+        CHECK(pictured("delete-all", in));
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_card_in(false);
+        enter(0, 0);
+        CHECK(pictured("not-deleted", in));
+        stage_card_in(true);
+        stage_close();
+
+        fresh();
+        stage_card_in(false);
+        open_in(in);
+        CHECK(pictured("no-card", in));
+        stage_type("24.12 18:30-20 lunch");
+        CHECK(pictured("add", in));
+        enter(0, 0);
+        CHECK(pictured("not-saved", in));
+        stage_card_in(true);
+        stage_close();
+
+        fresh();
+        stage_file("/calendar/calendar.ics",
+                   "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:No start\r\n"
+                   "END:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:2026");
+        open_in(in);
+        CHECK(pictured("broken", in));
+        stage_close();
+    }
+}
+
 int main(int argc, char **argv)
 {
     /* A number of changes and a seed run the test of faults alone, for longer. */
@@ -2813,6 +3312,8 @@ int main(int argc, char **argv)
     }
     widths();
     grammar_lines();
+    any_order();
+    round_trips();
     reader();
     meaning();
     rules();
@@ -2839,6 +3340,7 @@ int main(int argc, char **argv)
     same_size();
     cut_end();
     never_the_same();
+    other_languages();
     left_out();
     alone();
     TEST_END();

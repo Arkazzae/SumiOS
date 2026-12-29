@@ -1,6 +1,7 @@
 #include "test.h"
 #include "pitch.h"
 #include "stage/stage.h"
+#include "words.h"
 #include <math.h>
 extern const os_app_t app_tuner;
 static void input(float hz, const char *name)
@@ -13,6 +14,21 @@ static void input(float hz, const char *name)
     stage_wait(65);
     CHECK(stage_picture(name));
 }
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_ERROR, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_RETRY, OS_FONT_14, 150, 0},
+        {TEXT_LISTEN, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_CHROMATIC, OS_FONT_14_BOLD, 216, 0},
+    };
+    WORDS_FIT(places);
+    both_fit(TEXT_TUNED, OS_FONT_19_BOLD, TEXT_CENTS, OS_FONT_14, 216);
+    both_fit(TEXT_LOW, OS_FONT_19_BOLD, TEXT_CENTS, OS_FONT_14, 216);
+    both_fit(TEXT_HIGH, OS_FONT_19_BOLD, TEXT_CENTS, OS_FONT_14, 216);
+}
+
 int main(void)
 {
     stage_language("pl");
@@ -32,12 +48,17 @@ int main(void)
     stage_open(&app_tuner);
     CHECK(stage_picture("busy-pl"));
     stage_close();
-    stage_language("ru");
-    stage_open(&app_tuner);
-    CHECK(stage_picture("busy-ru"));
+    for (int i = 0; i < LANGUAGES; i++) {
+        if (i)
+            stage_close();
+        stage_language(languages[i]);
+        stage_open(&app_tuner);
+        CHECK(pictured("busy", languages[i]));
+    }
     stage_id(NULL);
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_voice() == OS_MICROPHONE);
     stage_close();
+    words();
     TEST_END();
 }

@@ -9,7 +9,7 @@
   "chapter_of": "Rozdział {{at, number}} z {{all, number}}",
   "preparing": "Przygotowuję książkę",
   "no_books": "Nie ma jeszcze książek",
-  "put_books": "Wgraj EPUB lub TXT do folderu books",
+  "put_books": "EPUB i TXT do folderu books",
   "no_card": "Brak karty",
   "put_card": "Włóż kartę microSD",
   "card_full": "Karta jest pełna",

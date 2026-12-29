@@ -3,9 +3,11 @@
   "name": "GitHub",
   "names": {
     "pl": "GitHub",
-    "ru": "GitHub"
+    "ru": "GitHub",
+    "es": "GitHub",
+    "fr": "GitHub"
   },
-  "version": "1.1.3",
+  "version": "1.1.4",
   "summary": "Follow repository activity, read issues and review changes",
   "icon": "icon.svg",
   "portal": {
@@ -14,7 +16,9 @@
     "help": {
       "en": "Enter owner/repo. Use a read-only token for a private repository.",
       "pl": "Podaj repozytorium w formacie właściciel/repo. Do prywatnego repozytorium użyj tokenu z prawem odczytu.",
-      "ru": "Укажите владелец/репозиторий. Для закрытого репозитория нужен токен с правом чтения."
+      "ru": "Укажите владелец/репозиторий. Для закрытого репозитория нужен токен с правом чтения.",
+      "es": "Escribe propietario/repositorio. Para un repositorio privado, usa un token de solo lectura.",
+      "fr": "Saisissez propriétaire/dépôt. Pour un dépôt privé, utilisez un jeton en lecture seule."
     },
     "examples": {"repo": "owner/repo"},
     "window": [896, 556]

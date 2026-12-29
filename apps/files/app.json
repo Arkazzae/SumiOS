@@ -1,8 +1,8 @@
 {
   "id": "files",
   "name": "Files",
-  "names": {"pl": "Pliki", "ru": "Файлы"},
-  "version": "1.4.0",
+  "names": {"pl": "Pliki", "ru": "Файлы", "es": "Archivos", "fr": "Fichiers"},
+  "version": "1.4.1",
   "summary": "What is on the microSD card, what fills it, and an editor for text files",
   "icon": "files.svg"
 }

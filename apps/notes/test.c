@@ -3,6 +3,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 extern const os_app_t app_notes;
 
@@ -499,41 +500,60 @@ static void hold_card(bool hold)
 }
 
 /* The list with nothing in it, for each reason there is. */
-static void nothing_there(void)
+static void nothing_there(const char *language)
 {
     os_make_folder("/notes");
-    static const char *const languages[] = {"pl", "ru"};
-    char name[24];
-    for (int i = 0; i < 2; i++) {
-        stage_language(languages[i]);
-        stage_forget();
-        stage_open(&app_notes);
-        snprintf(name, sizeof name, "empty-%s", languages[i]);
-        CHECK(stage_picture(name));
-        stage_close();
-        hold_card(true);
-        stage_open(&app_notes);
-        snprintf(name, sizeof name, "unreadable-%s", languages[i]);
-        CHECK(stage_picture(name));
-        hold_card(false);
-        stage_wait(2100);
-        snprintf(name, sizeof name, "empty-%s", languages[i]);
-        CHECK(stage_picture(name));
-        stage_close();
-        stage_card_in(false);
-        stage_open(&app_notes);
-        snprintf(name, sizeof name, "no-card-%s", languages[i]);
-        CHECK(stage_picture(name));
-        stage_close();
-        stage_card_in(true);
-    }
+    stage_language(language);
+    stage_forget();
+    stage_open(&app_notes);
+    CHECK(pictured("empty", language));
+    stage_close();
+    hold_card(true);
+    stage_open(&app_notes);
+    CHECK(pictured("unreadable", language));
+    hold_card(false);
+    stage_wait(2100);
+    CHECK(pictured("empty", language));
+    stage_close();
+    stage_card_in(false);
+    stage_open(&app_notes);
+    CHECK(pictured("no-card", language));
+    stage_close();
+    stage_card_in(true);
     stage_language("en");
     stage_forget();
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_SAVE_CARD, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_SAVE_FULL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_RETRY, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_FULL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_DELETE_FAILED, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_INCOMPLETE, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_TOO_LONG, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_TITLE, OS_FONT_19_BOLD, 120, 0},
+        {TEXT_CONFIRM, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NONE, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_NO_CARD, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_UNREADABLE, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_START, OS_FONT_14, 132, 2},
+        {TEXT_PUT_CARD, OS_FONT_14, 132, 2},
+        {TEXT_AGAIN, OS_FONT_14, 132, 2},
+    };
+    WORDS_FIT(places);
+    both_fit(TEXT_KEEP, OS_FONT_12_BOLD, TEXT_DELETE, OS_FONT_12_BOLD, 192);
+}
+
 int main(void)
 {
-    nothing_there();
+    words();
+    nothing_there("pl");
+    for (int i = 0; i < LANGUAGES; i++)
+        nothing_there(languages[i]);
     everyday();
     new_notes();
     moving();

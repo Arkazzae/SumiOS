@@ -2,6 +2,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 #include "2048.h"
 
@@ -136,6 +137,24 @@ static void playing(void)
     CHECK(os_load("game", &saved, sizeof saved) == sizeof saved && saved.version == 0);
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_PAUSED, OS_FONT_12_BOLD, 113, 0},
+        {TEXT_WON, OS_FONT_12_BOLD, 113, 0},
+        {TEXT_GAME_OVER, OS_FONT_12_BOLD, 113, 0},
+        {TEXT_NEW_BEST, OS_FONT_12_BOLD, 113, 0},
+        {TEXT_RESUME, OS_FONT_12, 113, 0},
+        {TEXT_AGAIN, OS_FONT_12, 113, 0},
+        {TEXT_SCORE, OS_FONT_12_BOLD, 91, 0},
+        {TEXT_BEST, OS_FONT_12_BOLD, 91, 0},
+        {TEXT_PAUSE_HINT, OS_FONT_12, 99, 0},
+        {TEXT_RESTART_HINT, OS_FONT_12, 99, 0},
+    };
+    WORDS_FIT(places);
+}
+
 int main(void)
 {
     rules();
@@ -143,6 +162,9 @@ int main(void)
     playing();
     screens("en", "paused", "won", "lost");
     screens("pl", "paused-pl", "won-pl", "lost-pl");
+    screens("es", "paused-es", "won-es", "lost-es");
+    screens("fr", "paused-fr", "won-fr", "lost-fr");
     screens("ru", "paused-ru", "won-ru", "lost-ru");
+    words();
     TEST_END();
 }
