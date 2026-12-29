@@ -1,5 +1,5 @@
 #include "machine.h"
-#include "../common/ui.h"
+#include "../common/game_file.h"
 
 _Static_assert(sizeof(p8_t) <= OS_BLOCK_MAX, "the compiler and VM share one app block");
 _Static_assert((int)OS_VOICE_RATE == P8_RATE && P8_SAMPLES <= 512, "one speaker call per frame");
@@ -41,7 +41,7 @@ bool p8_open(machine_t *m, const char *name)
     if (!strcmp(name, P8_BUILTIN))
         return result(m, p8_load(m->p, glow, sizeof glow, NULL));
     char path[OS_PATH_MAX + 1];
-    snprintf(path, sizeof path, "/p8/%s", name);
+    game_path(path, "/p8", name);
     os_entry_t e;
     if (!os_look(path, &e) || e.folder)
         return failed(m, T(READ_FAILED));
@@ -53,12 +53,8 @@ bool p8_open(machine_t *m, const char *name)
     m->rom = os_open(path, OS_READ);
     if (!m->rom)
         return failed(m, T(READ_FAILED));
-    /* Strip just the last extension. A .p8 and .p8.png with the same title
-     * have independent saves, and both are short enough for a FAT name. */
-    int base = (int)(strrchr(name, '.') - name);
-    if (base + 4 > OS_NAME_MAX)
+    if (!game_save_path(m->save, path, game_home(path, "/p8"), ".sav"))
         return failed(m, T(BAD_SAVE));
-    snprintf(m->save, sizeof m->save, "/p8/%.*s.sav", base, name);
     return true;
 }
 

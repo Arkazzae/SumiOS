@@ -12,6 +12,9 @@ microSD card. Press **Tab** to refresh the list and **Enter** on a title. Keep t
 while playing a game from it. The app reads parts of each game as it needs them and remembers
 the last title you opened.
 
+In **Files**, press **Enter** on a `.gb` or `.gbc` file to play it from any folder.
+Outside `/gb`, the save keeps the game extension, as in `/games/Aurora.gb.sav`.
+
 The list marks `.gbc` files with **GBC**. The cartridge header selects the hardware, so a
 dual-mode game uses Color even if its file ends in `.gb`. Original Game Boy games keep the
 green palette.

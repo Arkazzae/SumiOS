@@ -1,6 +1,7 @@
 /* GBA. The file list and the machine take turns using the large app block. */
 #include "../common/ui.h"
 #include "machine.h"
+#include "../common/game_file.h"
 
 enum { CARD = 0x222222, DIM = 0xbbbbbb, MUTED = 0x555555, ACCENT = 0x66e9e9 };
 enum { ROWS = 3, LIMIT = 513, RETRY_US = 2000000 };
@@ -17,7 +18,7 @@ typedef struct {
     game_t *games;
     os_folder_t *folder;
     int count, selected, screen, option;
-    char name[OS_NAME_MAX + 1];
+    char name[OS_PATH_MAX + 1];
     const char *error;
     bool clipped, started, opened, border, all_frames;
     uint16_t held, tapped;
@@ -98,11 +99,13 @@ static void open_app(void *app, int64_t now)
     app_t *a = app;
     (void)now;
     a->games = os_memory(NULL);
-    os_load("last", a->name, OS_NAME_MAX);
     uint8_t all_frames = 0;
     os_load("all_frames", &all_frames, 1);
     a->all_frames = all_frames != 0;
-    browse(a);
+    if (game_given(a->name))
+        a->screen = LOADING;
+    else
+        browse(a);
 }
 
 static void close_app(void *app)
@@ -233,6 +236,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         break;
     case ERROR_SCREEN:
     case LOADING:
+        if (press && c == OS_KEY_ESC && *a->name == '/')
+            return false;
         if (press && (c == OS_KEY_ESC || (c == OS_KEY_ENTER && a->screen == ERROR_SCREEN)))
             browse(a);
         break;
@@ -313,7 +318,7 @@ static void menu(app_t *a, gfx_surface_t *s)
             C(120, 19, a->error, SmallB, ACCENT);
         C(120, a->error ? 39 : 32, T(SAVE_FAILED), RowB, WHITE);
     } else {
-        title(s, a->name, 12, 21, 148, WHITE);
+        title(s, game_leaf(a->name), 12, 21, 148, WHITE);
         R(228, 20, T(PAUSED), CaptionB, ACCENT);
     }
     const char *options[] = {T(RESUME), T(SKIP),
@@ -384,7 +389,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         }
         if (!m->ready)
             return now;
-        os_save("last", a->name, strlen(a->name) + 1);
+        if (*a->name != '/')
+            os_save("last", a->name, strlen(a->name) + 1);
         play(a, now);
     }
     if (a->screen == PLAY) {

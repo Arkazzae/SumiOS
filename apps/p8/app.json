@@ -2,7 +2,7 @@
   "id": "p8",
   "name": "PICO-8",
   "names": {"pl": "PICO-8", "ru": "PICO-8"},
-  "version": "1.0.1",
+  "version": "1.0.2",
   "summary": "Play Glow Tide or open small PICO-8 cartridges from /p8 on the card",
   "opens": ["p8"],
   "icon": "icon.svg",

@@ -1,6 +1,6 @@
 #include "machine.h"
 #include "flux.h"
-#include "../common/ui.h"
+#include "../common/game_file.h"
 
 enum { CHUNK = 8192, MAX_MISSES = 8 };
 _Static_assert(sizeof(console_t) + 131072 + GB_CLOCK_SAVE + 3 * GB_BANK <= OS_BLOCK_MAX,
@@ -129,23 +129,30 @@ static const char *load_save(machine_t *m, const char *name, bool paired)
 {
     if (!m->cart.battery || !m->ram_end)
         return NULL;
-    size_t base = strrchr(name, '.') - name;
-    if (base + 4 > OS_NAME_MAX)
-        return T(BAD_SAVE);
     os_entry_t e;
-    /* A pair keeps the old .gb save. Keep using the separate Color save
-     * even if its sibling is later removed from the card. */
-    if (name[base + 3] && base + 8 <= OS_NAME_MAX) {
-        snprintf(m->save, sizeof m->save, "/gb/%.*s.gbc.sav", (int)base, name);
-        if (!paired && !os_look(m->save, &e)) {
-            if (os_error() != OS_NOT_FOUND)
+    bool home = game_home(name, "/gb");
+    /* A pair keeps the old .gb save. Files bypasses the list, so look for
+     * the sibling on the card. A separate Color save outlives its sibling. */
+    if (home && lower(name[strlen(name) - 1]) == 'c') {
+        if (!paired) {
+            if (!game_save_path(m->save, name, true, ".gb"))
+                return T(BAD_SAVE);
+            paired = os_look(m->save, &e);
+            if (!paired && os_error() != OS_NOT_FOUND)
                 return T(BAD_SAVE);
             *m->save = 0;
         }
-    } else if (paired)
+        if (game_save_path(m->save, name, true, ".gbc.sav")) {
+            if (!paired && !os_look(m->save, &e)) {
+                if (os_error() != OS_NOT_FOUND)
+                    return T(BAD_SAVE);
+                *m->save = 0;
+            }
+        } else if (paired)
+            return T(BAD_SAVE);
+    }
+    if (!*m->save && !game_save_path(m->save, name, home, ".sav"))
         return T(BAD_SAVE);
-    if (!*m->save)
-        snprintf(m->save, sizeof m->save, "/gb/%.*s.sav", (int)base, name);
     if (!os_look(m->save, &e))
         return os_error() == OS_NOT_FOUND ? NULL : T(BAD_SAVE);
     if (e.folder)
@@ -176,7 +183,7 @@ const char *machine_open(machine_t *m, const char *name, bool paired)
         return result == GB_OK ? NULL : T(BAD_ROM);
     }
     char path[OS_PATH_MAX + 1];
-    snprintf(path, sizeof path, "/gb/%s", name);
+    game_path(path, "/gb", name);
     os_entry_t e;
     uint8_t header[GB_HEADER];
     if (!os_look(path, &e) || e.folder || !(m->rom = os_open(path, OS_READ)))
@@ -205,7 +212,7 @@ const char *machine_open(machine_t *m, const char *name, bool paired)
     error = gb_init(&m->console->gb, &host, m->size, m->console->bytes, m->cart.ram, OS_VOICE_RATE);
     if (error)
         return error == GB_NO_BANK ? T(READ_FAILED) : T(BAD_ROM);
-    return load_save(m, name, paired);
+    return load_save(m, path, paired);
 }
 
 void machine_sound(machine_t *m, bool on)

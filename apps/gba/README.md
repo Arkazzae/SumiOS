@@ -11,6 +11,9 @@ built with the same package and temporary file support. Put uncompressed `.gba`
 files in `/gba`. The app lists up to 512 games, remembers your selection and reads
 pages while you play. Leave the card inserted.
 
+You can also press **Enter** on a `.gba` file in **Files** to play it from any
+folder. The save stays beside the game.
+
 | Key | Game list | Playing |
 | --- | --- | --- |
 | Arrows | Move by a row or a page | D-pad |

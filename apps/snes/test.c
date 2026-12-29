@@ -463,6 +463,20 @@ static void library(void)
     start();
     stage_close();
     check_save(3);
+    stage_bytes("/games/set/First.SMC", cart, 32768 + 512);
+    stage_opened("/games/set/First.SMC");
+    stage_open(&app_snes);
+    stage_wait(500);
+    stage_close();
+    size_t bytes;
+    const uint8_t *saved = stage_file_bytes("/games/set/First.SMC.srm", &bytes);
+    CHECK(saved && bytes == 8192 && saved[0] == 1);
+    check_save(3);
+    stage_opened("/games/set/Gone.sfc");
+    stage_open(&app_snes);
+    stage_wait(500);
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
     /* The cartridge comes at once, and without the card the card stands in its place. */
     stage_open(&app_snes);
     stage_key(OS_KEY_ENTER, 0, OS_PRESS);
