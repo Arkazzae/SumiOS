@@ -21,6 +21,11 @@ typedef struct {
 } machine_t;
 _Static_assert(sizeof(console_t) + 8 * PAGE <= OS_BLOCK_MAX,
                "core leaves room for cartridge pages");
+/* A bit in the number of a page that TURN() has to go over once it is read. */
+#ifndef TURNED
+#define TURNED 0
+#define TURN(data) (void)(data)
+#endif
 
 static const uint8_t *page(void *user, unsigned bank)
 {
@@ -38,9 +43,11 @@ static const uint8_t *page(void *user, unsigned bank)
     }
     uint8_t *data = m->cache + slot * PAGE;
     if (!m->age[slot] || m->bank[slot] != bank) {
-        if (++m->misses > MAX_MISSES || !os_seek(m->rom, bank * PAGE + m->offset) ||
+        if (++m->misses > MAX_MISSES || !os_seek(m->rom, (bank & ~TURNED) * PAGE + m->offset) ||
             os_read(m->rom, data, PAGE) != PAGE)
             return NULL;
+        if (bank & TURNED)
+            TURN(data);
         m->bank[slot] = bank;
     }
     m->age[slot] = ++m->clock;

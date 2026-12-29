@@ -12,13 +12,24 @@ enum {
     PCE_SELECT = 64,
     PCE_RUN = 128
 };
-/* 8 KiB page valid until the next request. RGB565 scanlines. */
+/* Gives an 8 KiB page, valid until eight more requests, so a cache that drops the page asked for
+ * longest ago needs eight of them. With PCE_TURNED in the number the bits of every byte have to be
+ * the other way round, see pce_turn(). */
+enum { PCE_TURNED = 0x8000 };
 typedef const uint8_t *(*pce_page_t)(void *, unsigned);
+/* RGB565 scanlines. */
 typedef void (*pce_line_t)(void *, unsigned, unsigned, unsigned, const uint16_t *);
 typedef struct {
     uint16_t pc, src, dst, count;
     uint8_t a, x, y, s, p, mpr[8], block, speed;
     bool toggle, masked;
+    /* The page the program runs from: `at` is the next instruction, and `at` - `base` is its address.
+     * Instructions from `start` up to `end` have all their bytes in the page. */
+    const uint8_t *at, *base, *start, *end;
+    /* The last jump backwards, and what the processor held there. See around() in cpu.c. */
+    const uint8_t *loop;
+    unsigned loop_regs, loop_flags, loop_rest;
+    int loop_left, left;
 } pce_cpu_t;
 typedef struct {
     uint16_t freq;
@@ -27,19 +38,23 @@ typedef struct {
 } pce_voice_t;
 typedef struct {
     pce_cpu_t cpu;
-    uint8_t ram[8192], save[32768], map[128];
-    uint16_t vram[32768], sat[256], raw[512], rgb[512], reg[32], pixels[1024];
-    uint16_t address, readbuf, scroll;
-    uint8_t vce, index, status, bank, mask, io, lines, pad, pad_port, timer, reload;
+    /* The memory in each 8 KiB of the address space, less its first address. None for hardware,
+     * for a cartridge page not asked for yet, and in `out` for whatever cannot be just stored. */
+    const uint8_t *in[8];
+    uint8_t *out[8];
+    unsigned pages, dma, cycles, elapsed, samples, phase, wait;
+    uint16_t address, readbuf, scroll, reg[32];
+    uint8_t vce, index, status, bank, mask, io, lines, pad, pad_port, timer, reload, selected, pan;
     bool blank, sat_dma, reversed, usa, large, cart_ram, dirty, error, pal, enabled, fired,
         sat_pending, dma_pending;
-    unsigned pages, dma, cycles, elapsed, samples, phase, wait, base;
-    uint8_t selected, pan;
-    pce_voice_t voice[6];
-    const uint8_t *last;
+    unsigned asked, stamp[8]; /* Requests for pages: how many, and the one behind each window. */
     pce_page_t page;
     void *user;
+    pce_voice_t voice[6];
+    uint8_t ram[8192], save[32768], map[128];
+    uint16_t vram[32768], sat[256], raw[512], rgb[512], pixels[1024];
 } pce_t;
 bool pce_init(pce_t *, void *user, pce_page_t, unsigned bytes, bool usa);
+void pce_turn(uint8_t *page);
 /* Pass room for 256 mono samples at 11025 Hz. */
 void pce_frame(pce_t *, unsigned pad, pce_line_t, int16_t *pcm);

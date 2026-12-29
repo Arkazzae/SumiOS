@@ -1,7 +1,12 @@
 /* HuC6280, ported from the SolOS PC Engine core. Cycle counts exclude
- * wait states on the video bus. Block transfers yield between bytes. */
+ * wait states on the video bus. Block transfers yield between bytes.
+ *
+ * pce_run() has the instructions that games use most, for programs and data in plain memory, and
+ * keeps the registers in variables. Anything else goes through one(), which knows every
+ * instruction and reads and writes byte by byte through pce_read() and pce_write(). */
 #include "internal.h"
 enum { C = 1, Z = 2, I = 4, D = 8, B = 16, T = 32, V = 64, N = 128 };
+enum { LONGEST = 7 }; /* Bytes in an instruction, a block transfer. */
 static uint8_t fetch(pce_t *p)
 {
     return pce_read(p, p->cpu.pc++);
@@ -165,22 +170,6 @@ static unsigned alu(pce_t *p, unsigned op, bool transfer)
         c->a = a;
     return time;
 }
-static unsigned move(pce_t *p)
-{
-    pce_cpu_t *c = &p->cpu;
-    pce_write(p, c->dst, pce_read(p, c->src));
-    int inc = c->toggle ? -1 : 1;
-    c->src += c->block == 0xc3 ? -1 : c->block == 0xf3 ? inc : 1;
-    c->dst += c->block == 0xc3 ? -1 : c->block == 0xe3 ? inc : c->block == 0xd3 ? 0 : 1;
-    c->toggle = !c->toggle;
-    if (--c->count == 0) {
-        c->block = 0;
-        c->x = pull(p);
-        c->a = pull(p);
-        c->y = pull(p);
-    }
-    return 6;
-}
 static uint8_t shift(pce_cpu_t *c, unsigned kind, unsigned v)
 {
     if (kind >= 6)
@@ -189,14 +178,10 @@ static uint8_t shift(pce_cpu_t *c, unsigned kind, unsigned v)
     c->p = (c->p & ~C) | (kind < 2 ? v >> 7 : v & 1);
     return nz(c, kind < 2 ? (v << 1) | bit : (v >> 1) | (bit << 7));
 }
-unsigned pce_step(pce_t *p)
+/* One instruction, whatever it is. Takes no interrupts. */
+static unsigned one(pce_t *p)
 {
     pce_cpu_t *c = &p->cpu;
-    if (c->block)
-        return move(p);
-    unsigned irq = pending(p) & ~p->mask;
-    if (!c->masked && irq)
-        return interrupt(p, irq & 4 ? 0xfffa : 0xfff8);
     c->masked = c->p & I;
     bool t = c->p & T;
     c->p &= ~T;
@@ -355,8 +340,8 @@ unsigned pce_step(pce_t *p)
             if (v & (1 << i)) {
                 if (op == 0x43)
                     c->a |= c->mpr[i];
-                else
-                    c->mpr[i] = c->a;
+                else if (c->mpr[i] != c->a)
+                    pce_map(p, i, c->a);
             }
         return op == 0x43 ? 4 : 5;
     case 0x44:
@@ -491,4 +476,820 @@ unsigned pce_step(pce_t *p)
         break;
     }
     return 2;
+}
+/* Bytes of a block transfer until `left` cycles have passed. Gives the cycles it took. A byte from
+ * or to hardware that may change what happens next goes alone. */
+static unsigned blocks(pce_t *p, int left)
+{
+    pce_cpu_t *c = &p->cpu;
+    int spent = 0;
+    bool more = true;
+    while (more && spent < left) {
+        const uint8_t *in = p->in[c->src >> 13];
+        uint8_t *out = p->out[c->dst >> 13];
+        if (!in && spent)
+            break;
+        unsigned v = in ? in[c->src] : pce_read(p, c->src);
+        int wait = 0;
+        if (out)
+            out[c->dst] = v;
+        else if ((wait = pce_place(p, c->dst, v)) < 0) {
+            if (spent)
+                break;
+            pce_write(p, c->dst, v);
+            wait = 0;
+            more = false;
+        }
+        spent += 6 + (wait >> 8);
+        int inc = c->toggle ? -1 : 1;
+        c->src += c->block == 0xc3 ? -1 : c->block == 0xf3 ? inc : 1;
+        c->dst += c->block == 0xc3 ? -1 : c->block == 0xe3 ? inc : c->block == 0xd3 ? 0 : 1;
+        c->toggle = !c->toggle;
+        if (--c->count == 0) {
+            c->block = 0;
+            c->x = pull(p);
+            c->a = pull(p);
+            c->y = pull(p);
+            more = false;
+        }
+    }
+    return spent;
+}
+/* Time that has passed for the transfer and the timer. */
+static void tick(pce_t *p, unsigned clocks)
+{
+    p->cycles += clocks;
+    if (p->dma) {
+        if (clocks >= p->dma) {
+            pce_finish_dma(p);
+            p->cpu.loop = NULL;
+        } else
+            p->dma -= clocks;
+    }
+    if (p->enabled) {
+        p->elapsed += clocks;
+        if (p->elapsed >= 3072) {
+            p->elapsed -= 3072;
+            p->cpu.loop = NULL;
+            if (!p->timer) {
+                p->timer = p->reload;
+                p->fired = true;
+            } else
+                p->timer--;
+        }
+    }
+}
+/* Clocks to the next thing that happens without the program. */
+static unsigned ahead(const pce_t *p, unsigned to)
+{
+    unsigned n = to - p->cycles;
+    if (p->dma && p->dma < n)
+        n = p->dma;
+    if (p->enabled && 3072 - p->elapsed < n)
+        n = 3072 - p->elapsed;
+    return n;
+}
+static bool locate(pce_t *p)
+{
+    pce_cpu_t *c = &p->cpu;
+    unsigned w = c->pc >> 13;
+    if ((c->pc & 8191) > 8192 - LONGEST || (!p->in[w] && !pce_ask(p, w)))
+        return false;
+    c->base = p->in[w];
+    c->at = c->base + c->pc;
+    c->start = c->base + w * 8192;
+    c->end = c->start + 8192 - LONGEST + 1;
+    return true;
+}
+/* Everything between the instructions of pce_run(): what happens in the machine, interrupts and
+ * instructions it does not have, the first of them now if `now`. Gives the cycles pce_run() may
+ * go on for, or 0 at the end. `c->left` is what was left of them, after `clocks`. */
+static int attend(pce_t *p, unsigned to, unsigned clocks, bool now)
+{
+    pce_cpu_t *c = &p->cpu;
+    tick(p, clocks);
+    while (p->cycles < to && !p->error) {
+        unsigned cycles, speed = c->speed;
+        unsigned irq = pending(p) & ~p->mask;
+        if (c->block)
+            cycles = blocks(p, (ahead(p, to) + speed - 1) / speed);
+        else if (!now && irq && !c->masked)
+            cycles = interrupt(p, irq & 4 ? 0xfffa : 0xfff8);
+        else if (!now && !(c->p & T) && (!irq || c->p & I) && locate(p)) {
+            c->masked = c->p & I;
+            int left = (ahead(p, to) + speed - 1) / speed;
+            c->loop_left += left - c->left;
+            c->left = left;
+            return left;
+        } else
+            cycles = one(p);
+        now = false;
+        c->loop = NULL;
+        cycles += p->wait;
+        p->wait = 0;
+        tick(p, cycles * speed);
+    }
+    return 0;
+}
+/* What the flags N and Z come from: Z is no bit in the low byte, N is bit 7 or 15. */
+static unsigned pack(unsigned flags, unsigned carry, unsigned over, unsigned nz)
+{
+    return flags | carry | ((over >> 1) & V) | (nz & 255 ? 0 : Z) | ((nz | nz >> 8) & N);
+}
+#define ZERO(n)  (0x2000 | ((n) & 255))
+#define WORD     (at[1] | at[2] << 8)
+#define FAR(n)   ((WORD + (n)) & 0xffff)
+/* The memory behind an address, or on to one() if there is none. */
+#define SEE(addr)                                                                                  \
+    do {                                                                                           \
+        ea = (addr);                                                                               \
+        in = p->in[ea >> 13];                                                                      \
+        if (!in)                                                                                   \
+            goto other;                                                                            \
+    } while (0)
+#define GET(addr)                                                                                  \
+    do {                                                                                           \
+        SEE(addr);                                                                                 \
+        v = in[ea];                                                                                \
+    } while (0)
+/* An address in page zero. */
+#define POINTER(n)                                                                                 \
+    do {                                                                                           \
+        unsigned n_ = (n);                                                                         \
+        in = p->in[1];                                                                             \
+        if (!in)                                                                                   \
+            goto other;                                                                            \
+        ea = in[ZERO(n_)] | in[ZERO(n_ + 1)] << 8;                                                 \
+    } while (0)
+#define PUSH(value)                                                                                \
+    do {                                                                                           \
+        out = p->out[1];                                                                           \
+        if (!out)                                                                                  \
+            goto other;                                                                            \
+        out[0x2100 | s] = (value);                                                                 \
+        s = (s - 1) & 255;                                                                         \
+        c->loop = NULL;                                                                            \
+    } while (0)
+#define PULL(value)                                                                                \
+    do {                                                                                           \
+        in = p->in[1];                                                                             \
+        if (!in)                                                                                   \
+            goto other;                                                                            \
+        s = (s + 1) & 255;                                                                         \
+        value = in[0x2100 | s];                                                                    \
+    } while (0)
+#define END(length, cycles)                                                                        \
+    {                                                                                              \
+        at += (length);                                                                            \
+        time = (cycles);                                                                           \
+        goto next;                                                                                 \
+    }
+#define STORE(value, length, cycles)                                                               \
+    {                                                                                              \
+        v = (value);                                                                               \
+        size = (length);                                                                           \
+        time = (cycles);                                                                           \
+        goto store;                                                                                \
+    }
+#define BRANCH(yes)                                                                                \
+    {                                                                                              \
+        if (yes)                                                                                   \
+            goto taken;                                                                            \
+        END(2, 2);                                                                                 \
+    }
+/* An addressing mode of the accumulator's instructions: loads and stores have their own code, the
+ * others share it. */
+#define EACH(low, ADDRESS, length, cycles)                                                         \
+    case 0xa0 | low:                                                                               \
+        ADDRESS;                                                                                   \
+        in = p->in[ea >> 13];                                                                      \
+        size = length;                                                                             \
+        time = cycles;                                                                             \
+        if (!in)                                                                                   \
+            goto glance;                                                                           \
+        nz = a = in[ea];                                                                           \
+        at += length;                                                                              \
+        goto next;                                                                                 \
+    case 0x80 | low:                                                                               \
+        ADDRESS;                                                                                   \
+        STORE(a, length, cycles);                                                                  \
+    case low:                                                                                      \
+    case 0x20 | low:                                                                               \
+    case 0x40 | low:                                                                               \
+    case 0x60 | low:                                                                               \
+    case 0xc0 | low:                                                                               \
+    case 0xe0 | low:                                                                               \
+        ADDRESS;                                                                                   \
+        size = length;                                                                             \
+        time = cycles;                                                                             \
+        goto alu;
+
+void pce_run(pce_t *p, unsigned to)
+{
+    pce_cpu_t *c = &p->cpu;
+    if (p->cycles >= to || p->error)
+        return;
+    int budget = attend(p, to, 0, false), left;
+    const uint8_t *at, *in;
+    uint8_t *out;
+    unsigned a, x, y, s, nz, carry, over, flags, ea, v, size, time, op;
+resume:
+    if (!budget)
+        return;
+    left = budget;
+    at = c->at;
+    a = c->a;
+    x = c->x;
+    y = c->y;
+    s = c->s;
+    flags = c->p & (D | I);
+    carry = c->p & C;
+    over = c->p << 1;
+    nz = (c->p & N) << 8 | !(c->p & Z);
+    for (;;) {
+        op = *at;
+        switch (op) {
+            EACH(0x01, POINTER(at[1] + x), 2, 7)
+            EACH(0x05, ea = ZERO(at[1]), 2, 4)
+            EACH(0x0d, ea = WORD, 3, 5)
+            EACH(0x11, POINTER(at[1]); ea = (ea + y) & 0xffff, 2, 7)
+            EACH(0x12, POINTER(at[1]), 2, 7)
+            EACH(0x15, ea = ZERO(at[1] + x), 2, 4)
+            EACH(0x19, ea = FAR(y), 3, 5)
+            EACH(0x1d, ea = FAR(x), 3, 5)
+        case 0xa9:
+            nz = a = at[1];
+            END(2, 2);
+        case 0x09:
+        case 0x29:
+        case 0x49:
+        case 0x69:
+        case 0xc9:
+        case 0xe9:
+            v = at[1];
+            size = time = 2;
+            goto apply;
+        case 0x10:
+            BRANCH(!(nz & 0x8080));
+        case 0x30:
+            BRANCH(nz & 0x8080);
+        case 0x50:
+            BRANCH(!(over & 128));
+        case 0x70:
+            BRANCH(over & 128);
+        case 0x90:
+            BRANCH(!carry);
+        case 0xb0:
+            BRANCH(carry);
+        case 0xd0:
+            BRANCH(nz & 255);
+        case 0xf0:
+            BRANCH(!(nz & 255));
+        case 0x80:
+            goto taken;
+        case 0x0f:
+        case 0x1f:
+        case 0x2f:
+        case 0x3f:
+        case 0x4f:
+        case 0x5f:
+        case 0x6f:
+        case 0x7f:
+        case 0x8f:
+        case 0x9f:
+        case 0xaf:
+        case 0xbf:
+        case 0xcf:
+        case 0xdf:
+        case 0xef:
+        case 0xff:
+            GET(ZERO(at[1]));
+            if (((v >> ((op >> 4) & 7)) ^ (op >> 7) ^ 1) & 1) {
+                time = 8;
+                ea = at - c->base + 3 + (int8_t)at[2];
+                goto jump;
+            }
+            END(3, 6);
+        case 0x07:
+        case 0x17:
+        case 0x27:
+        case 0x37:
+        case 0x47:
+        case 0x57:
+        case 0x67:
+        case 0x77:
+            GET(ZERO(at[1]));
+            STORE(v & ~(1u << (op >> 4)), 2, 7);
+        case 0x87:
+        case 0x97:
+        case 0xa7:
+        case 0xb7:
+        case 0xc7:
+        case 0xd7:
+        case 0xe7:
+        case 0xf7:
+            GET(ZERO(at[1]));
+            STORE(v | 1u << ((op >> 4) & 7), 2, 7);
+        case 0x06:
+        case 0x26:
+        case 0x46:
+        case 0x66:
+        case 0xc6:
+        case 0xe6:
+            GET(ZERO(at[1]));
+            size = 2;
+            time = 6;
+            goto change;
+        case 0x16:
+        case 0x36:
+        case 0x56:
+        case 0x76:
+        case 0xd6:
+        case 0xf6:
+            GET(ZERO(at[1] + x));
+            size = 2;
+            time = 6;
+            goto change;
+        case 0x0e:
+        case 0x2e:
+        case 0x4e:
+        case 0x6e:
+        case 0xce:
+        case 0xee:
+            GET(WORD);
+            size = 3;
+            time = 7;
+            goto change;
+        case 0x1e:
+        case 0x3e:
+        case 0x5e:
+        case 0x7e:
+        case 0xde:
+        case 0xfe:
+            GET(FAR(x));
+            size = 3;
+            time = 7;
+        change:
+            /* Memory that cannot be just stored to: nothing has changed so far. */
+            if (!p->out[ea >> 13])
+                goto other;
+            switch (op >> 5) {
+            case 0:
+                carry = v >> 7;
+                v = (v << 1) & 255;
+                break;
+            case 1:
+                v = v << 1 | carry;
+                carry = v >> 8;
+                v &= 255;
+                break;
+            case 2:
+                carry = v & 1;
+                v >>= 1;
+                break;
+            case 3:
+                v |= carry << 8;
+                carry = v & 1;
+                v >>= 1;
+                break;
+            case 6:
+                v = (v - 1) & 255;
+                break;
+            default:
+                v = (v + 1) & 255;
+                break;
+            }
+            nz = v;
+            goto store;
+        case 0x0a:
+            carry = a >> 7;
+            nz = a = (a << 1) & 255;
+            END(1, 2);
+        case 0x2a:
+            a = a << 1 | carry;
+            carry = a >> 8;
+            nz = a &= 255;
+            END(1, 2);
+        case 0x4a:
+            carry = a & 1;
+            nz = a >>= 1;
+            END(1, 2);
+        case 0x6a:
+            a |= carry << 8;
+            carry = a & 1;
+            nz = a >>= 1;
+            END(1, 2);
+        case 0x04:
+        case 0x14:
+            GET(ZERO(at[1]));
+            size = 2;
+            time = 6;
+            goto bits;
+        case 0x0c:
+        case 0x1c:
+            GET(WORD);
+            size = 3;
+            time = 7;
+        bits:
+            if (!p->out[ea >> 13])
+                goto other;
+            nz = v << 8 | (v & a);
+            over = v << 1;
+            v = op & 16 ? v & ~a : v | a;
+            goto store;
+        case 0x24:
+            GET(ZERO(at[1]));
+            size = 2;
+            time = 4;
+            goto test;
+        case 0x34:
+            GET(ZERO(at[1] + x));
+            size = 2;
+            time = 4;
+            goto test;
+        case 0x2c:
+            ea = WORD;
+            goto bit;
+        case 0x3c:
+            ea = FAR(x);
+        bit:
+            size = 3;
+            time = 5;
+            in = p->in[ea >> 13];
+            if (!in)
+                goto glance;
+            v = in[ea];
+        test:
+            nz = v << 8 | (v & a);
+            over = v << 1;
+            at += size;
+            goto next;
+        case 0x89:
+            v = at[1];
+            size = time = 2;
+            goto test;
+        case 0x83:
+            ea = ZERO(at[2]);
+            size = 3;
+            time = 7;
+            goto mask;
+        case 0xa3:
+            ea = ZERO(at[2] + x);
+            size = 3;
+            time = 7;
+            goto mask;
+        case 0x93:
+            ea = at[2] | at[3] << 8;
+            size = 4;
+            time = 8;
+            goto mask;
+        case 0xb3:
+            ea = ((at[2] | at[3] << 8) + x) & 0xffff;
+            size = 4;
+            time = 8;
+        mask:
+            in = p->in[ea >> 13];
+            if (!in)
+                goto glance;
+            v = in[ea];
+        masked:
+            nz = v << 8 | (v & at[1]);
+            over = v << 1;
+            at += size;
+            goto next;
+        case 0xa2:
+            nz = x = at[1];
+            END(2, 2);
+        case 0xa0:
+            nz = y = at[1];
+            END(2, 2);
+        case 0xa6:
+            GET(ZERO(at[1]));
+            nz = x = v;
+            END(2, 4);
+        case 0xb6:
+            GET(ZERO(at[1] + y));
+            nz = x = v;
+            END(2, 4);
+        case 0xae:
+            GET(WORD);
+            nz = x = v;
+            END(3, 5);
+        case 0xbe:
+            GET(FAR(y));
+            nz = x = v;
+            END(3, 5);
+        case 0xa4:
+            GET(ZERO(at[1]));
+            nz = y = v;
+            END(2, 4);
+        case 0xb4:
+            GET(ZERO(at[1] + x));
+            nz = y = v;
+            END(2, 4);
+        case 0xac:
+            GET(WORD);
+            nz = y = v;
+            END(3, 5);
+        case 0xbc:
+            GET(FAR(x));
+            nz = y = v;
+            END(3, 5);
+        case 0x86:
+            ea = ZERO(at[1]);
+            STORE(x, 2, 4);
+        case 0x96:
+            ea = ZERO(at[1] + y);
+            STORE(x, 2, 4);
+        case 0x8e:
+            ea = WORD;
+            STORE(x, 3, 5);
+        case 0x84:
+            ea = ZERO(at[1]);
+            STORE(y, 2, 4);
+        case 0x94:
+            ea = ZERO(at[1] + x);
+            STORE(y, 2, 4);
+        case 0x8c:
+            ea = WORD;
+            STORE(y, 3, 5);
+        case 0x64:
+            ea = ZERO(at[1]);
+            STORE(0, 2, 4);
+        case 0x74:
+            ea = ZERO(at[1] + x);
+            STORE(0, 2, 4);
+        case 0x9c:
+            ea = WORD;
+            STORE(0, 3, 5);
+        case 0x9e:
+            ea = FAR(x);
+            STORE(0, 3, 5);
+        case 0xe0:
+            carry = x >= at[1];
+            nz = (x - at[1]) & 255;
+            END(2, 2);
+        case 0xe4:
+            GET(ZERO(at[1]));
+            carry = x >= v;
+            nz = (x - v) & 255;
+            END(2, 4);
+        case 0xec:
+            GET(WORD);
+            carry = x >= v;
+            nz = (x - v) & 255;
+            END(3, 5);
+        case 0xc0:
+            carry = y >= at[1];
+            nz = (y - at[1]) & 255;
+            END(2, 2);
+        case 0xc4:
+            GET(ZERO(at[1]));
+            carry = y >= v;
+            nz = (y - v) & 255;
+            END(2, 4);
+        case 0xcc:
+            GET(WORD);
+            carry = y >= v;
+            nz = (y - v) & 255;
+            END(3, 5);
+        case 0xe8:
+            nz = x = (x + 1) & 255;
+            END(1, 2);
+        case 0xca:
+            nz = x = (x - 1) & 255;
+            END(1, 2);
+        case 0xc8:
+            nz = y = (y + 1) & 255;
+            END(1, 2);
+        case 0x88:
+            nz = y = (y - 1) & 255;
+            END(1, 2);
+        case 0x1a:
+            nz = a = (a + 1) & 255;
+            END(1, 2);
+        case 0x3a:
+            nz = a = (a - 1) & 255;
+            END(1, 2);
+        case 0xaa:
+            nz = x = a;
+            END(1, 2);
+        case 0x8a:
+            nz = a = x;
+            END(1, 2);
+        case 0xa8:
+            nz = y = a;
+            END(1, 2);
+        case 0x98:
+            nz = a = y;
+            END(1, 2);
+        case 0x62:
+            a = 0;
+            END(1, 2);
+        case 0x82:
+            x = 0;
+            END(1, 2);
+        case 0xc2:
+            y = 0;
+            END(1, 2);
+        case 0x02:
+            v = x;
+            x = y;
+            y = v;
+            END(1, 3);
+        case 0x22:
+            v = x;
+            x = a;
+            a = v;
+            END(1, 3);
+        case 0x42:
+            v = y;
+            y = a;
+            a = v;
+            END(1, 3);
+        case 0x18:
+            carry = 0;
+            END(1, 2);
+        case 0x38:
+            carry = 1;
+            END(1, 2);
+        case 0xea:
+            END(1, 2);
+        case 0x48:
+            PUSH(a);
+            END(1, 3);
+        case 0xda:
+            PUSH(x);
+            END(1, 3);
+        case 0x5a:
+            PUSH(y);
+            END(1, 3);
+        case 0x68:
+            PULL(a);
+            nz = a;
+            END(1, 4);
+        case 0xfa:
+            PULL(x);
+            nz = x;
+            END(1, 4);
+        case 0x7a:
+            PULL(y);
+            nz = y;
+            END(1, 4);
+        case 0x20:
+            v = at - c->base + 2;
+            ea = WORD;
+            time = 7;
+            goto call;
+        case 0x44:
+            v = at - c->base + 1;
+            ea = v + 1 + (int8_t)at[1];
+            time = 8;
+        call:
+            PUSH((v >> 8) & 255);
+            out[0x2100 | s] = v;
+            s = (s - 1) & 255;
+            goto jump;
+        case 0x60:
+            PULL(ea);
+            s = (s + 1) & 255;
+            ea |= in[0x2100 | s] << 8;
+            ea = (ea + 1) & 0xffff;
+            time = 7;
+            goto jump;
+        case 0x4c:
+            ea = WORD;
+            time = 4;
+            goto jump;
+        case 0x6c:
+            SEE(WORD);
+            goto vector;
+        case 0x7c:
+            SEE(FAR(x));
+        vector:
+            if ((ea & 8191) == 8191)
+                goto other;
+            ea = in[ea] | in[ea + 1] << 8;
+            time = 7;
+            goto jump;
+        case 0x03:
+            p->index = at[1] & 31;
+            c->loop = NULL;
+            END(2, 5);
+        case 0x13:
+        case 0x23:
+            if (p->index == 18)
+                goto other;
+            pce_video_write(p, op == 0x13 ? 2 : 3, at[1]);
+            c->loop = NULL;
+            END(2, 5);
+
+        alu:
+            in = p->in[ea >> 13];
+            if (!in)
+                goto other;
+            v = in[ea];
+        apply:
+            switch (op >> 5) {
+            case 0:
+                nz = a |= v;
+                break;
+            case 1:
+                nz = a &= v;
+                break;
+            case 2:
+                nz = a ^= v;
+                break;
+            case 7:
+                v ^= 255; /* fall through */
+            case 3:
+                if (flags & D)
+                    goto other;
+                ea = a + v + carry;
+                over = (a ^ ea) & (v ^ ea);
+                carry = ea >> 8;
+                nz = a = ea & 255;
+                break;
+            default:
+                carry = a >= v;
+                nz = (a - v) & 255;
+                break;
+            }
+            at += size;
+            goto next;
+
+        store:
+            c->loop = NULL;
+            out = p->out[ea >> 13];
+            if (out)
+                out[ea] = v;
+            else {
+                int wait = pce_place(p, ea, v);
+                if (wait < 0)
+                    goto other;
+                time += wait >> 8;
+            }
+            at += size;
+            goto next;
+
+        /* The programs that wait read hardware with LDA, BIT and TST. */
+        glance: {
+            int seen = pce_glance(p, ea);
+            if (seen < 0)
+                goto other;
+            time += seen >> 8;
+            v = seen & 255;
+            if ((op & 0xcf) == 0x83)
+                goto masked;
+            if (op < 0x80)
+                goto test;
+            nz = a = v;
+            at += size;
+            goto next;
+        }
+
+        taken: {
+            int by = (int8_t)at[1];
+            at += 2 + by;
+            time = 4;
+            if (by < 0)
+                goto around;
+            goto next;
+        }
+        jump: {
+            const uint8_t *from = at;
+            at = c->base + ea;
+            if (at > from)
+                goto next;
+        }
+        around:
+            if (at < c->start) {
+                left -= time;
+                goto leave;
+            }
+            goto next;
+
+        default:
+            goto other;
+        }
+    next:
+        left -= time;
+        if (left <= 0 || at >= c->end)
+            goto leave;
+    }
+other:
+    v = true;
+    goto save;
+leave:
+    v = false;
+save:
+    c->pc = at - c->base;
+    c->a = a;
+    c->x = x;
+    c->y = y;
+    c->s = s;
+    c->p = pack(flags, carry, over, nz);
+    c->left = left;
+    budget = attend(p, to, (budget - left) * c->speed, v);
+    goto resume;
 }

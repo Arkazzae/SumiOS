@@ -9,6 +9,8 @@ typedef pce_t console_t;
 #define FOLDER   "/pce"
 #define DEMO     "Firefly"
 #define FRAME    pce_frame
+#define TURNED   PCE_TURNED
+#define TURN     pce_turn
 enum { MAX_ROM = 0x280000, ACCENT = 0xffac62, HIGHLIGHT = 0x9c4015 };
 static bool game_name(const char *name)
 {
