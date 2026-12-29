@@ -896,9 +896,10 @@ which has no I/O, so the simulator refuses with the same code.
   the mapped package. `app_host.c` finds it for the open app.
 * **What the owner allowed and typed** is `/accounts/<app>.net`, one of
   the private files: the SHA-256 of the section the owner agreed to, then
-  the fields. Any change of the section asks again. Only official
-  packages start, so the id alone names the file. Before packages of
-  other sources may start, the source has to go into that name.
+  the fields. Any change of the section asks again. The id
+  alone names the file. An app [from outside](../card/README.md#apps-from-outside-sumios)
+  under the id of an official one shares it: with the same section, so the
+  same hosts, the owner's word holds for both.
 * **Who may connect** is one answer, `access_word` in
   [`access.c`](access.c). An official app with fixed hosts only may,
   unless its id is in the store under `S3_TAKEN_KEY`, the list of apps
@@ -1014,8 +1015,8 @@ page is freed. The search runs on the real manager in
 ## Accounts in the USB Portal
 
 [`settings.c`](settings.c) answers the forms of the [USB
-Portal](../net/README.md): the list of installed official apps with an
-account, and one request each to read, agree, take back, save and forget.
+Portal](../net/README.md): the list of installed apps with an
+account, official or allowed by the owner, and one request each to read, agree, take back, save and forget.
 The list says how many `profiles` each of them has, and the `label` of the first:
 its name, or for an app with a `network` section the first value that is no
 secret. Without a card it leaves both out.
@@ -1056,7 +1057,7 @@ secret. Without a card it leaves both out.
   that gets the account, every secret has to be typed again or cleared,
   as the release does for the services.
 * **Which apps**: `s3_apps_next` walks the packages in flash and
-  `s3_apps_genuine` hashes the few with an account. The library's own
+  `s3_apps_genuine`, or else `s3_apps_may`, hashes the few with an account. The library's own
   list is empty while the Portal has the page. An app that is only on the
   card shows up after it was opened once.
 * **Without a card** the owner can still agree for an official app with

@@ -68,13 +68,12 @@ back from the card, over [USB](../transfer.md) or with an update.
   `updates/sumios-apps.list`, 52 bytes a row in mapped flash. So a new system
   opens the versions that were installed before it, also with no list and no
   card. Only the [gate](../boot/catalog/gate.h) reads the table. Build
-  with `S3_KNOWN=0` to leave it out. Any other app is listed but
-  says "Not from an official source". A file whose id and size the list
-  does not name is never copied. A copy that has them but other bytes is
-  taken away again, so the right file can still be copied later. An app in
-  flash goes that way only if it is damaged, or if the list names its very
-  version with other bytes. One that a newer list has withdrawn does not open,
-  but stays until its update is there.
+  with `S3_KNOWN=0` to leave it out. Any other app needs the
+  [owner's word](#apps-from-outside-sumios). A copy with other bytes than
+  those that may start is taken away again, so the right file can still be
+  copied later. An app in flash goes that way only if it is damaged, or if
+  the list names its very version with other bytes and nobody allowed it.
+  One that a newer list has withdrawn stays until its update is there.
 - Opening copies the file to flash, verifies every write and commits the
   header last, then maps up to four pages. The
   window is hashed again as it is mapped. Without the card, copied apps
@@ -93,6 +92,7 @@ back from the card, over [USB](../transfer.md) or with an update.
   it is open, so the library lists nothing then. For its Store it lends the
   1,392 bytes for a moment (`s3_apps_lend`). It can take an app out of flash,
   which clears the first word of its header, and add one a sector at a time.
+  These calls take official packages only.
   Until the last byte is in flash and the SHA-256 is on the official list,
   the new pages are no app, whatever is in them, and the old version stays.
   `s3_apps_newest` gives the version that the stored list offers. Unlike opening, adding
@@ -115,6 +115,46 @@ Portal's calls remove, add or update an app.
 an emulated FAT16 card and checks that only the apps partition and the
 official list change in flash. It also opens an app that imports the VPN
 calls and the album picture.
+
+## Apps from outside SumiOS
+
+An app that is not official starts after two answers of its owner: the switch
+in Settings, which is off at first, and Enter on a [page](../sideload.h) about
+this exact build. Both are in [`permit.c`](permit.c), one value of the settings
+store: a byte for the switch and the SHA-256 of at most 31 builds. They change
+together, outlast a power cut and go with a factory reset. Apps share the
+system's memory, so this protects from accidents and not from a hostile app.
+
+- `permit_says` answers in this order: a reserved id, the switch, the list.
+  Reserved are the ids whose apps get the owner's passwords and accounts.
+- **Before the copy** the library hashes the file on the card, up to 256 KB.
+  Until the owner says yes, nothing is written and no app leaves flash. After
+  the copy the bytes in flash are hashed again.
+- **With the switch off or a reserved id** only a file whose id and size the
+  official list names is copied. Any other is not read, and the version in
+  flash opens if that one may start.
+- **The word stays only if the build got to flash.** Without room or without
+  the card, `permit_undo` puts the list back, so the build it was to replace
+  still opens.
+- **Never official.** The gate knows nothing of the list. The app asks for
+  its servers on their own page, and `s3_apps_genuine` stays false. The Store
+  offers the official version over an allowed build of the same id, whatever
+  the versions say.
+- Allowed builds stay in flash and on the list while the switch is off, and do
+  not start.
+- **A whole build in flash that is neither official nor allowed** gets there
+  in three ways: a newer list has withdrawn an official version, the list
+  names its version with other bytes, or 31 newer builds pushed an allowed one
+  off the owner's list. With the switch on, the page asks about it and it stays.
+  With the switch off it does not start, and it is taken away only if the list
+  names its version with other bytes. A damaged one always goes.
+- Settings lists the allowed builds, the ones in flash first. Removing one
+  takes the app out of flash and then off the list. Its file on the card and
+  what it saved stay.
+
+[`test_permit.c`](../tests/test_permit.c) covers the list,
+[`test_apps.c`](../tests/test_apps.c) each rule of the library with a power
+cut at every write, and [`test_sideload.c`](../tests/test_sideload.c) the pages.
 
 ## Files in apps
 

@@ -95,13 +95,32 @@ Gdy działa [Portal USB](usb.md#pliki-z-przeglądarki), użyj Sklepu na jego str
 
 ## Apka z karty
 
-Urządzenie otwiera tylko pakiety projektu. Każdy inny widać na liście, ale dostaje komunikat **Nie z oficjalnego źródła**.
+Pakiety projektu otwierają się od razu. Każdy inny najpierw pyta, zobacz [apki spoza SumiOS](#apki-spoza-sumios).
 
 1. Weź pakiet z folderu [`store`](../../store) w repozytorium, w wersji z [tabeli](../../apps/README.md#published-versions). Dla systemu, który budujesz samodzielnie, `make s3-apps` kładzie pakiety w `build/s3/boot/apps`.
 2. Utwórz folder `apps` w głównym katalogu karty i skopiuj plik `.app` prosto do niego. Podfoldery nie są czytane.
 3. Włóż kartę i otwórz listę apek. Apka może się pojawić dopiero po minucie.
 
 Przy pierwszym otwarciu urządzenie kopiuje apkę do pamięci flash. Potem otwiera się od razu, także bez karty.
+
+## Apki spoza SumiOS
+
+Możesz też uruchamiać apki, które nie pochodzą z projektu: od znajomego albo [własne](../first-app.md). Na początku są wyłączone.
+
+Taka apka dostaje pełny dostęp do urządzenia. Może odczytać zapisane hasła do Wi-Fi i wszystko, co jest na karcie, a SumiOS nie sprawdza, co robi. Zezwalaj tylko na apki od osób, którym ufasz.
+
+<img src="../../tests/screens/outside-app-pl.png" width="240" alt="Pytanie przed otwarciem apki spoza SumiOS">
+
+1. Otwórz **Ustawienia → O urządzeniu → Aplikacje spoza SumiOS** i naciśnij `Enter` na **Zezwalaj na nie**. Po ostrzeżeniu wybierz **Włącz**.
+2. [Skopiuj pakiet na kartę](#apka-z-karty) i otwórz apkę z listy.
+3. Naciśnij `Enter`, żeby na nią zezwolić, albo `Esc`, żeby zrezygnować. Dopóki nie zezwolisz, nic nie trafia do pamięci flash.
+
+- Zgoda dotyczy dokładnie tej kompilacji. Nowa wersja zapyta ponownie, tak samo jak ta sama wersja zbudowana jeszcze raz. Jeśli masz starszą, która może się otworzyć, otworzy ją `Esc`.
+- Apka, która korzysta z internetu, zapyta potem o swoje serwery.
+- Poczta, Hasła i inne apki, które pracują z twoimi kontami, mają swoje nazwy na wyłączność. Pakiet, który użyje takiej nazwy, dostanie komunikat **Tej nazwy może używać tylko oficjalna aplikacja.**
+- Apki, na które zezwolono, są na liście pod przełącznikiem. Żeby zabrać którąś z urządzenia, naciśnij na niej `Enter` i jeszcze raz `Enter`. Jej plik na karcie i to, co zapisała, zostają.
+- Na liście mieści się 31 kompilacji. Następna wypycha najstarszą, a tamta apka przy kolejnym otwarciu zapyta ponownie.
+- Po wyłączeniu przełącznika żadna z tych apek się nie otworzy. Zostają w urządzeniu i na liście, więc po ponownym włączeniu otwierają się bez pytania.
 
 ## Usuń apkę
 

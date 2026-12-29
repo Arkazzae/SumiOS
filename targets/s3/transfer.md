@@ -25,7 +25,10 @@ command per visit to the screen.
 python3 tools/portal_usb/transfer.py PORT put local.txt /notes/Trip.txt
 python3 tools/portal_usb/transfer.py PORT get /notes/Trip.txt copy.txt
 python3 tools/portal_usb/transfer.py PORT app build/s3/boot/apps/level.app
+python3 tools/portal_usb/transfer.py PORT app apps/level
 ```
+
+With a folder, `app` builds the [package](../../tools/apps/build.py) first.
 
 Check the direction, the path or app ID and the six digits on **both**
 screens. Left and Right page through long names. Press Enter on the
@@ -46,8 +49,13 @@ retrying. A completed write may already be visible.
   must support hard links. An upload uses the [card writer](card/README.md)
   and publishes the name after the digest matches. A reset or physical
   removal can still leak clusters. FAT has no journal.
-- An app's ID, length and SHA-256 must be those of an [official
-  package](card/README.md#apps). The [library](card/apps.h) writes it to
+- An [official package](card/README.md#apps) is known by its ID, length and
+  SHA-256. For any other the screen says "Not from SumiOS: full access", and
+  Enter also [allows that build](card/README.md#apps-from-outside-sumios).
+  This needs the switch in Settings on and an ID that is not reserved. The
+  build gets on the owner's list when all of its bytes are here and right,
+  and goes off it again if it cannot be written.
+- The [library](card/apps.h) writes the package to
   free pages of the apps partition and then drops another version of the
   same app. An app that is there already is not written again. Nothing
   else makes room: with too few free pages the transfer is refused. The
@@ -62,7 +70,8 @@ a little-endian 16-bit payload length, up to 1024 payload bytes and
 CRC32 of the entire preceding frame in little-endian order. One request
 has one reply. Replies set bit 7. A refusal uses operation 255, an error
 number and no payload. See [the client](../../tools/portal_usb/transfer.py)
-for the numbers.
+for the numbers. For an app, 9 means that apps from outside are off, 10 a
+reserved ID, 11 no room and 12 another version of the app interface.
 
 | Request | Value | Payload | Reply value and payload |
 | --- | --- | --- | --- |
@@ -81,9 +90,10 @@ operations can still hold up other tasks.
 ## Tests
 
 `make test-s3-host` runs the real Python client against a sanitized
-[C fixture](tests/transfer_bridge.c) with partial reads and writes, FAT32
-and one official package. The [library test](tests/test_apps.c) covers the
-install itself. `make test-s3-apps` checks the [Xtensa
+[C fixture](tests/transfer_bridge.c) with partial reads and writes, FAT32,
+the library, the owner's list and the settings store. The [install
+test](tests/test_transfer_apps.c) cuts the power at every change of flash
+and lets each write fail. `make test-s3-apps` checks the [Xtensa
 session](boot/transfer.c), including confirmation, refusal, installation,
 launch and the exact flash contents across two boots. These tests do
 not open a serial port.

@@ -24,7 +24,10 @@ Znajdź komunikat albo to, co widzisz.
 | **Uruchomiono ponownie po błędzie.** | Zatrzymał się sam system | Otwórz **Ustawienia → O urządzeniu → Ostatni błąd** i przepisz go do zgłoszenia |
 | **Potrzebna karta microSD** | Apka nie była jeszcze otwierana na tym urządzeniu | Włóż kartę i otwórz ją raz |
 | **Karta microSD nie jest w FAT32** | Karta ma inny format | [Sformatuj ją](apps.md#przygotuj-kartę). To ją wyczyści |
-| **Nie z oficjalnego źródła** | Pakiet nie jest z projektu albo pochodzi z innej kompilacji | [Weź pakiet](apps.md#apka-z-karty) dla swojej wersji |
+| **Zobacz Ustawienia, O urządzeniu, Aplikacje spoza SumiOS.** | Apka nie jest z projektu albo pochodzi z innej kompilacji, a takie apki są wyłączone | [Włącz je](apps.md#apki-spoza-sumios), jeśli jej ufasz, albo [weź pakiet](apps.md#apka-z-karty) dla swojej wersji |
+| **Tej nazwy może używać tylko oficjalna aplikacja.** | Apka pracuje z twoimi kontami, a ten pakiet nie jest z projektu albo jest bardzo starą wersją | Zainstaluj apkę ze Sklepu. Jeśli komunikat zostanie, usuń plik z folderu `apps` na karcie |
+| **Nie z oficjalnego źródła** | Kopia w pamięci flash jest uszkodzona | Otwórz apkę ponownie z włożoną kartą albo zainstaluj ją ze Sklepu |
+| Apka ponownie pyta o zgodę | Jej plik się zmienił, doszło po niej 31 nowszych albo to stara wersja apki ze Sklepu | Zaktualizuj ją w Sklepie albo [zezwól](apps.md#apki-spoza-sumios) jeszcze raz, jeśli ufasz nowemu plikowi |
 | **Wymaga nowszego systemu** | Apka potrzebuje nowszego SumiOS | [Zainstaluj nowszy](updates.md) |
 | **Zrobiona dla starszego systemu** | Apka jest za stara | [Weź nowszy pakiet](apps.md#apka-z-karty) |
 | **Pamięć zajęta. Spróbuj ponownie.** | Coś jeszcze nie zwolniło pamięci | Poczekaj chwilę i otwórz apkę ponownie |

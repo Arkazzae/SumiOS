@@ -69,7 +69,7 @@ above [Espressif's controller](vendor/README.md#bluetooth).
 
 In this build, Settings → Update installs a [signed update from the card](update/README.md).
 Settings → Portal has the [USB Portal](net/README.md) and a row to
-[transfer a file or install an official app over USB](transfer.md). The small
+[transfer a file or install an app over USB](transfer.md). The small
 launcher of the test sessions has them under System, C, with a
 [check of the card](card/README.md).
 A trusted computer with an NCM
