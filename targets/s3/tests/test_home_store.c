@@ -15,6 +15,13 @@ static int apps = 2, chosen = -1;
 static uint32_t generation = 1;
 static _Alignas(16) uint8_t work[S3_APPS_WORK];
 static unsigned looks;
+static bool packages; /* The Portal or an app put one on the card. */
+bool s3_files_packages(void)
+{
+    bool was = packages;
+    packages = false;
+    return was;
+}
 static bool room_lent; /* The service has the pictures' part of the page. */
 
 uint8_t *s3_app_buffer(unsigned size)
@@ -216,6 +223,39 @@ static void keyboard(void)
     home();
 }
 
+/* The launcher reads the card once a minute, and at once after a package on it changed. */
+static void card(void)
+{
+    home();
+    key(OS_KEY_ENTER);
+    home();
+    unsigned before = looks;
+    key(OS_KEY_ENTER);
+    CHECK_EQ(looks, before);
+    packages = true;
+    CHECK_EQ(looks, before); /* Not while it stands there. */
+    home();
+    drive_on = true; /* The card is somebody else's, so the look waits. */
+    key(OS_KEY_ENTER);
+    CHECK_EQ(looks, before);
+    drive_on = false;
+    home();
+    key(OS_KEY_ENTER);
+    CHECK_EQ(looks, before + 1);
+    home();
+    key('a'); /* The search looks as well, and only once. */
+    CHECK_EQ(looks, before + 1);
+    packages = true;
+    home();
+    key('a');
+    CHECK_EQ(looks, before + 2);
+    home();
+    d.now += 61000000;
+    key(OS_KEY_ENTER);
+    CHECK_EQ(looks, before + 3);
+    home();
+}
+
 int main(void)
 {
     d.now = 1000000;
@@ -224,6 +264,7 @@ int main(void)
     CHECK(config.store);
     s3_home_render(&d);
     keyboard();
+    card();
 
     /* Opening it lends the room and gets the first page with a new list. */
     enter();

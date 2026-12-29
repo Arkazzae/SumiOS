@@ -2,8 +2,25 @@
  * chain that has not been written and checked. On deletion the order is
  * reversed. FAT has no journal for a multi-sector rename or free pass. */
 #include "directory.h"
+#include "files.h"
 #include "sumios/system.h"
 #include <string.h>
+
+/* A file named .app came, went or changed. The short name says so too, see
+ * choose_alias. */
+static bool packages;
+
+static void note(const uint8_t raw[32])
+{
+    packages |= !memcmp(raw + 8, "APP", 3) && !(raw[11] & 16);
+}
+
+bool s3_files_packages(void)
+{
+    bool was = packages;
+    packages = false;
+    return was;
+}
 
 static void set_first(uint8_t *entry, uint32_t cluster)
 {
@@ -165,6 +182,7 @@ static bool publish(uint32_t parent, const char *leaf, uint8_t raw[32], item_t *
         do {
             uint8_t *entry = b + slot % 16 * 32;
             if (!left) {
+                note(raw);
                 memcpy(entry, raw, 32);
                 if (!volume_commit(lba, b))
                     return false;
@@ -267,6 +285,7 @@ bool directory_replace(const item_t *item, uint32_t first, uint32_t size)
     fat_put(entry + 28, size, 4);
     entry[11] |= 32;
     entry[12] &= ~ENTRY_MOVING; /* These clusters have no other name. */
+    note(entry);
     return volume_commit(lba, b);
 }
 
@@ -287,6 +306,7 @@ static bool unlink_entry(const item_t *item)
     uint8_t *b = current(item, &lba);
     if (!b)
         return false;
+    note(item->raw);
     uint32_t slot = item->slot;
     chain_t dir = {.first = item->parent};
     for (unsigned n = 0; n <= item->parts; ++n, --slot) {
