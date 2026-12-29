@@ -1,5 +1,6 @@
-#include "test.h"
 #include "stage/stage.h"
+#include "test.h"
+#include "vacancy.h"
 #include <string.h>
 extern const os_app_t app_mail;
 static void press(unsigned code)
@@ -29,13 +30,64 @@ static void opened(const os_app_t *app, const char *language, int answer, const 
     CHECK(stage_picture(picture));
     stage_close();
 }
+/* Without a network. */
+static void offline(const char *language)
+{
+    stage_language(language);
+    stage_reply(NULL, OS_OFFLINE);
+    stage_open(&app_mail);
+    CHECK(pictured("offline", language));
+    stage_close();
+}
+static void writes(const char *language)
+{
+    stage_forget();
+    stage_language(language);
+    stage_reply_text("");
+    stage_open(&app_mail);
+    press('c');
+    stage_type("d@example.org\nВстреча\nУвидимся в субботу?");
+    CHECK(pictured("write", language));
+    stage_close();
+}
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_MAIL, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_EMPTY, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_COMPOSE, OS_FONT_14, 134, 2},
+        {TEXT_STORAGE, OS_FONT_14, 134, 2},
+        {TEXT_UNCONFIRMED, OS_FONT_14, 134, 2},
+        {TEXT_DRAFT, OS_FONT_14, 134, 2},
+        {TEXT_SENT, OS_FONT_14, 134, 2},
+        {TEXT_REPLACE, OS_FONT_14, 134, 2},
+        {TEXT_INVALID, OS_FONT_14, 134, 2},
+        {TEXT_STORAGE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_UNCONFIRMED, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_DRAFT, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_SENT, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_REPLACE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_INVALID, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_SELF, OS_FONT_12, 120, 0},
+        {TEXT_TO, OS_FONT_14_BOLD, 60, 0},
+        {TEXT_SEND, OS_FONT_12_BOLD, 130, 0},
+        {TEXT_SUBJECT, OS_FONT_14, 216, 0},
+        {TEXT_CONFIRM, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_DISCARD, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_CANCEL, OS_FONT_14, 216, 0},
+    };
+    vacancy_fits();
+    WORDS_FIT(places);
+}
 int main(void)
 {
     waits(&app_mail);
     opened(&app_mail, "en", 0, "empty");
     opened(&app_mail, "pl", OS_UNCONFIGURED, "setup-pl");
     opened(&app_mail, "pl", OS_FAILED_REQUEST, "failed-pl");
-    opened(&app_mail, "ru", OS_OFFLINE, "offline-ru");
+    for (int i = 0; i < LANGUAGES; i++)
+        offline(languages[i]);
     stage_language("pl");
     stage_reply(NULL, OS_OFFLINE);
     stage_open(&app_mail);
@@ -97,13 +149,8 @@ int main(void)
     stage_close();
     /* The draft is named in the empty inbox. */
     opened(&app_mail, "en", 0, "draft");
-    stage_forget();
-    stage_language("ru");
-    stage_reply_text("");
-    stage_open(&app_mail);
-    press('c');
-    stage_type("d@example.org\nВстреча\nУвидимся в субботу?");
-    CHECK(stage_picture("write-ru"));
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++)
+        writes(languages[i]);
+    words();
     TEST_END();
 }

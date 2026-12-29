@@ -1,5 +1,6 @@
-#include "test.h"
 #include "stage/stage.h"
+#include "test.h"
+#include "vacancy.h"
 #include <string.h>
 extern const os_app_t app_ssh;
 static void press(unsigned code)
@@ -29,11 +30,35 @@ static void opened(const os_app_t *app, const char *language, int answer, const 
     CHECK(stage_picture(picture));
     stage_close();
 }
+/* Without a network. */
+static void offline(const char *language)
+{
+    stage_language(language);
+    stage_reply(NULL, OS_OFFLINE);
+    stage_open(&app_ssh);
+    CHECK(pictured("offline", language));
+    stage_close();
+}
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_HOSTS, OS_FONT_12, 100, 0},
+        {TEXT_ENTER, OS_FONT_14, 216, 0},
+        {TEXT_OFFLINE_HINT, OS_FONT_14, 216, 0},
+        {TEXT_DENIED_HINT, OS_FONT_14, 216, 0},
+        {TEXT_BUSY_HINT, OS_FONT_14, 216, 0},
+        {TEXT_FAIL_HINT, OS_FONT_14, 216, 0},
+    };
+    vacancy_fits();
+    WORDS_FIT(places);
+}
 int main(void)
 {
     waits(&app_ssh);
     opened(&app_ssh, "pl", OS_UNCONFIGURED, "setup-pl");
-    opened(&app_ssh, "ru", OS_OFFLINE, "offline-ru");
+    for (int i = 0; i < LANGUAGES; i++)
+        offline(languages[i]);
     stage_language("pl");
     stage_reply_text("Dom\tNAS\nPracownia\tLinux");
     stage_open(&app_ssh);
@@ -63,5 +88,6 @@ int main(void)
     CHECK(!stage_typing());
     press(OS_KEY_ESC);
     CHECK(!stage_is_open());
+    words();
     TEST_END();
 }

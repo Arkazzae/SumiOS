@@ -1,0 +1,23 @@
+{
+  "language": "Français",
+  "title": "Dictaphone",
+  "recording": "Enregistrement",
+  "start": "Nouvel enregistrement",
+  "ready": "Vérification de la carte",
+  "pause": "En pause",
+  "playing": "Lecture",
+  "empty": "Enter pour enregistrer",
+  "error": "Vérifiez la carte",
+  "retry": "R pour réessayer",
+  "no_card": "Pas de carte",
+  "put_card": "Insérez une carte, puis R",
+  "busy": "Son occupé",
+  "stop": "Arrêtez d’abord la musique",
+  "corrupt": "Ce fichier est endommagé",
+  "to_list": "R pour revenir à la liste",
+  "limit": "Trop d’enregistrements",
+  "delete_old": "Supprimez les plus anciens",
+  "confirm": "Supprimer ce fichier ?",
+  "yes": "Enter pour supprimer",
+  "full": "La carte est pleine"
+}

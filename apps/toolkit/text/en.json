@@ -15,7 +15,7 @@
   "clearest": "Clearest on {{n, number}}",
   "networks_one": "{{count}} network",
   "networks_other": "{{count}} networks",
-  "no_networks": "No networks around",
+  "no_networks": "No networks",
   "channel": "channel {{n, number}}, {{security}}",
   "link": "{{security}}, channel {{n, number}}",
   "open": "open",

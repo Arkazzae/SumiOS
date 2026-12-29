@@ -1,0 +1,14 @@
+{
+  "language": "Español",
+  "quiet": "Silencio",
+  "frozen": "congelado",
+  "gain": "ganancia %s%d dB",
+  "bars": "barras",
+  "wave": "onda",
+  "waterfall": "cascada",
+  "a_sharp": "Bb",
+  "b": "B",
+  "error": "Micrófono ocupado",
+  "retry": "Enter para reintentar",
+  "hz": "Hz"
+}

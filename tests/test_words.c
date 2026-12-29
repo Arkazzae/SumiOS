@@ -25,8 +25,8 @@ static void says(const char *language, int hour, int minute, const char *a, cons
 /* Every five minutes of the day, in every language: one to three lines that fit. */
 static void every_moment_fits(void)
 {
-    static const char *const languages[] = {"en", "pl", "ru"};
-    for (int l = 0; l < 3; l++) {
+    static const char *const languages[] = {"en", "es", "fr", "pl", "ru"};
+    for (int l = 0; l < 5; l++) {
         for (int m = 0; m < 24 * 60; m += 5) {
             char lines[WORDS_LINES][WORDS_LINE];
             int n = words(languages[l], m / 60, m % 60, lines);

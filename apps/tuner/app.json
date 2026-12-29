@@ -3,9 +3,11 @@
   "name": "Tuner",
   "names": {
     "pl": "Stroik",
-    "ru": "Тюнер"
+    "ru": "Тюнер",
+    "es": "Afinador",
+    "fr": "Accordeur"
   },
-  "version": "1.1.1",
+  "version": "1.1.2",
   "summary": "Tune a guitar using the microphone",
   "icon": "icon.svg"
 }

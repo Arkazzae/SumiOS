@@ -557,7 +557,7 @@ bool s3_home_error(void)
 #ifdef S3_CARD
 const char *s3_home_portal(void)
 {
-    return s3_portal()->wifi ? "Wi-Fi Portal" : "USB Portal";
+    return shell_portal_title(s3_preferences()->language, s3_portal()->wifi);
 }
 
 text_t s3_home_end_first(void)

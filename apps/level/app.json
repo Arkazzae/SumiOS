@@ -1,8 +1,8 @@
 {
   "id": "level",
   "name": "Level",
-  "names": {"pl": "Poziomica", "ru": "Уровень"},
-  "version": "1.2.1",
+  "names": {"pl": "Poziomica", "ru": "Уровень", "es": "Nivel", "fr": "Niveau"},
+  "version": "1.2.2",
   "summary": "A spirit level, on an edge or lying down",
   "icon": "icon.svg"
 }

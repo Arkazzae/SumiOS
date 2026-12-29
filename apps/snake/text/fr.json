@@ -1,0 +1,12 @@
+{
+  "language": "Français",
+  "start": "Appuyez sur une flèche",
+  "paused": "Pause",
+  "resume": "Enter pour reprendre",
+  "best_score": "Record {{score, number}}",
+  "won": "Terrain rempli",
+  "new_best": "Nouveau record",
+  "again": "Enter pour rejouer",
+  "score": "Score",
+  "best": "Record"
+}

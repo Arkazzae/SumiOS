@@ -3,6 +3,7 @@
 #include "stage/stage.h"
 #include "test.h"
 #include "text.h"
+#include "words.h"
 
 extern const os_app_t app_clock;
 
@@ -527,6 +528,17 @@ static void texts(void)
         text_total(lang, out, sizeof out, "15:00");
         CHECK(gfx_text_width(middle, out, strlen(out), 0) <= room);
     }
+    /* Without room beside the key the app leaves out when a block ends. */
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
+        const char *lang = text_codes[l];
+        char ends[64];
+        text_ends(lang, ends, sizeof ends, "20:48");
+        CHECK(text_wide(text_in(lang, TEXT_PAUSE), OS_FONT_14_BOLD) + 12 +
+                  text_wide(ends, OS_FONT_14) <=
+              216);
+    }
+    both_fit(TEXT_TIMER, OS_FONT_17_BOLD, TEXT_TAB_STOPWATCH, OS_FONT_12_BOLD, 212);
+    both_fit(TEXT_TIMER, OS_FONT_17_BOLD, TEXT_TIME_UP, OS_FONT_15_BOLD, 212);
 }
 
 int main(void)

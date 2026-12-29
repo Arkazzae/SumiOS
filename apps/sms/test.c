@@ -1,6 +1,7 @@
 #include "test.h"
 #include "../../components/sms/src/internal.h"
 #include "builtin.h"
+#include "console.h"
 #include "star_gear.h"
 #include "stage/stage.h"
 
@@ -390,6 +391,17 @@ static void library(void)
     leave();
     stage_close();
 }
+/* The list with nothing but the built-in game, in the languages of the other pictures. */
+static void no_games(const char *language)
+{
+    stage_card_in(false);
+    stage_language(language);
+    stage_open(&app_sms);
+    CHECK(pictured("no-card", language));
+    stage_close();
+    stage_card_in(true);
+    stage_language("en");
+}
 int main(void)
 {
     core();
@@ -402,5 +414,8 @@ int main(void)
     demo();
     library();
     names();
+    for (int i = 0; i < LANGUAGES; i++)
+        no_games(languages[i]);
+    console_fits();
     TEST_END();
 }

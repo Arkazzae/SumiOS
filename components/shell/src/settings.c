@@ -3,6 +3,11 @@
 
 #include "internal.h"
 
+const char *shell_portal_title(const char *language, bool wifi)
+{
+    return text_in(language, wifi ? TEXT_PORTAL_WIFI : TEXT_PORTAL_USB);
+}
+
 /* The rows of the main page: 14 of 8 bytes. */
 static const struct {
     uint16_t name; /* A text_t. */
@@ -484,7 +489,7 @@ static bool portal_item(const shell_t *sh, int i, item_t *it)
     } else if (link->portal_usb_available) {
         if (i < 2) {
             bool usb = i == 1;
-            const char *label = say(sh, usb ? TEXT_PORTAL_USB : TEXT_PORTAL_WIFI);
+            const char *label = shell_portal_title(sh->settings.language, !usb);
             if (on && usb != p->usb) {
                 /* Switch off the active transport before starting another. */
                 fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, label);

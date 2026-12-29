@@ -258,13 +258,13 @@ static bool weak_save(const char *name, const void *data, size_t n)
 
 /* --- Every screen --- */
 
-enum { EN = 1, PL = 2, RU = 4 };
+enum { EN = 1, PL = 2, RU = 4, ES = 8, FR = 16, ALL = EN | PL | RU | ES | FR };
 static int tongue;
 
 /* A picture in the languages of the mask. English ones have the short name. */
 static void shot(const char *name, int in)
 {
-    static const char *const ending[] = {[EN] = "", [PL] = "-pl", [RU] = "-ru"};
+    static const char *const ending[] = {[EN] = "", [PL] = "-pl", [RU] = "-ru", [ES] = "-es", [FR] = "-fr"};
     char whole[60];
     if (!(in & tongue))
         return;
@@ -283,11 +283,18 @@ static void test_screens(const char *language, int which)
     begin(language);
     for (size_t i = 0; i < sizeof large; i++)
         large[i] = (uint8_t)(i * 7 % 251);
-    shot("start", EN | PL | RU);
+    shot("start", ALL);
     down(1);
     shot("start-row", PL);
     down(4);
-    shot("start-end", EN | PL | RU);
+    shot("start-end", ALL);
+
+    begin(language);
+    down(1);
+    enter();
+    down(1);
+    stage_wait(300);
+    shot("password-row", ES | FR);
 
     /* From Base64 through gzip to JSON. */
     begin(language);
@@ -308,11 +315,11 @@ static void test_screens(const char *language, int which)
     press(OS_KEY_UP);
     press(OS_KEY_LEFT);
     press(OS_KEY_LEFT);
-    shot("steps", EN | PL);
+    shot("steps", EN | PL | ES | FR);
     press(OS_KEY_RIGHT);
     press(' ');
     press(OS_KEY_RIGHT);
-    shot("step-off", EN | PL | RU);
+    shot("step-off", ALL);
     press(OS_KEY_LEFT);
     press(' ');
     enter();
@@ -366,7 +373,7 @@ static void test_screens(const char *language, int which)
     stage_wait(100);
     shot("search", PL);
     stage_type("zzz");
-    shot("nothing-found", EN | PL | RU);
+    shot("nothing-found", ALL);
     esc();
     esc();
     stage_type("Gur frperg vaterqvrag vf jnfnov");
@@ -388,7 +395,7 @@ static void test_screens(const char *language, int which)
     stage_type("base64");
     press(OS_KEY_DOWN);
     stage_wait(400);
-    shot("does-not-fit", EN | PL | RU);
+    shot("does-not-fit", ALL);
     enter();
     shot("broken", EN | PL | RU);
     esc();
@@ -428,7 +435,7 @@ static void test_screens(const char *language, int which)
     enter();
     shot("files", EN | PL | RU);
     enter();
-    shot("empty-folder", EN | PL | RU);
+    shot("empty-folder", ALL);
     press(OS_KEY_BACKSPACE);
     stage_wait(200);
     down(1);
@@ -485,7 +492,7 @@ static void test_screens(const char *language, int which)
     shot("remove-all", EN | PL | RU);
     press(OS_KEY_RIGHT);
     enter();
-    shot("history-empty", EN | PL | RU);
+    shot("history-empty", ALL);
     esc();
 
     /* The recipes. */
@@ -501,13 +508,13 @@ static void test_screens(const char *language, int which)
     stage_file("/sushi/recipes.txt", "");
     down(4);
     enter();
-    shot("no-recipes", EN | PL | RU);
+    shot("no-recipes", ALL);
     esc();
 
     /* A computer's text. */
     down(5);
     enter();
-    shot("inbox", EN | PL | RU);
+    shot("inbox", ALL);
     stage_file("/sushi/inbox.txt", note64);
     stage_wait(1100);
     shot("arrived", PL);
@@ -522,7 +529,7 @@ static void test_screens(const char *language, int which)
     esc();
     down(3);
     enter();
-    shot("no-card", EN | PL | RU);
+    shot("no-card", ALL);
     esc();
     down(5);
     enter();
@@ -1792,6 +1799,8 @@ int main(void)
     test_screens("pl", PL);
     test_screens("en", EN);
     test_screens("ru", RU);
+    test_screens("es", ES);
+    test_screens("fr", FR);
     test_unpack();
     test_steps();
     test_nothing();

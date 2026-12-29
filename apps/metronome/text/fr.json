@@ -1,0 +1,9 @@
+{
+  "language": "Français",
+  "space_starts": "Espace pour démarrer",
+  "space_stops": "Espace pour arrêter",
+  "enter_sets": "Enter pour régler le tempo",
+  "per_minute": "{{bpm, number}} par minute",
+  "accent": "Accent au 1er temps",
+  "tap": "Battez le tempo avec Espace"
+}

@@ -26,6 +26,6 @@ Characters that the fonts of the device do not have are written in another way o
 
 ## What is sent, and when
 
-Nothing while you type. After `Enter` the question goes to `api.mwmbl.org`, and then to `pl.wikipedia.org`, `ru.wikipedia.org` or `en.wikipedia.org`. No one else is asked, and nothing is asked again until you press `Enter`.
+Nothing while you type. After `Enter` the question goes to `api.mwmbl.org`, and then to `es.wikipedia.org`, `fr.wikipedia.org`, `pl.wikipedia.org`, `ru.wikipedia.org` or `en.wikipedia.org`. No one else is asked, and nothing is asked again until you press `Enter`.
 
 The last eight questions stay on the device. To remove one, choose it in the empty field with `Fn` and the arrows and press `Backspace`.

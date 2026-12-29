@@ -1,0 +1,14 @@
+{
+  "language": "Français",
+  "quiet": "Silence",
+  "frozen": "figé",
+  "gain": "gain %s%d dB",
+  "bars": "barres",
+  "wave": "onde",
+  "waterfall": "cascade",
+  "a_sharp": "Bb",
+  "b": "B",
+  "error": "Micro occupé",
+  "retry": "Enter pour réessayer",
+  "hz": "Hz"
+}

@@ -423,7 +423,8 @@ static void language(void)
     type(&sh, "language");
     press(&sh, OS_KEY_ENTER);
     press(&sh, OS_KEY_ENTER);
-    press(&sh, OS_KEY_DOWN);
+    for (int i = 0; i < 3; i++)
+        press(&sh, OS_KEY_DOWN);
     press(&sh, OS_KEY_ENTER);
     CHECK(!strcmp(sh.settings.language, "pl"));
     lang = "pl";
@@ -865,8 +866,8 @@ static void emulators(void)
         {"Other console", "Druga konsola", SHELL_EMULATORS},
         {"Weather", "Pogoda", 0},
     };
-    const char *languages[] = {"en", "pl", "ru"};
-    for (unsigned l = 0; l < 3; ++l) {
+    const char *languages[] = {"en", "pl", "ru", "es", "fr"};
+    for (unsigned l = 0; l < 5; ++l) {
         lang = languages[l];
         memcpy(list, installed, sizeof installed);
         shell_t sh;
