@@ -21,7 +21,7 @@ export const PICK_MAX = 16 // Files of one upload.
 // place of an id. An app's window never has one of them.
 const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
   'calendar', 'flashcards', 'reader',
-  'radio', 'music', 'recorder', 'poll', 'cancel'])
+  'radio', 'music', 'recorder', 'sushi', 'poll', 'cancel'])
 export const extensionIdOk = id => typeof id === 'string' && /^[a-z0-9-]{1,15}$/.test(id) && !RESERVED.has(id)
 const OPS = { ready: ['sumi', 'call', 'op'], account: ['sumi', 'call', 'op'], unsaved: ['sumi', 'call', 'op', 'value'],
   service: ['sumi', 'call', 'op', 'action', 'arg'], send: ['sumi', 'call', 'op', 'profile', 'folder'],

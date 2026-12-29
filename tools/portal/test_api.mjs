@@ -60,7 +60,8 @@ test('what a timer asks for is marked, with everything that follows from it', as
 test('every setInterval marks its requests, or is known to make none', () => {
   const web = new URL('../../components/portal/web/', import.meta.url)
   const quiet = ['pair.js: show', 'widgets.js: renderClock', 'win-calendar.js: () => { if (!busy']
-  const marks = ['device.js: () => refresh(true)', "widgets.js: () => refresh('', true)", "win-settings.js: () => sync('poll')"]
+  const marks = ['device.js: () => refresh(true)', "widgets.js: () => refresh('', true)", "win-settings.js: () => sync('poll')",
+    'win-sushi.js: due, EVERY']
   const found = readdirSync(web).filter(name => name.endsWith('.js')).flatMap(name =>
     [...readFileSync(new URL(name, web), 'utf8').matchAll(/setInterval\((?=([^\n]*))/g)].map(m => `${name}: ${m[1]}`))
   assert.deepEqual(found.filter(line => ![...quiet, ...marks].some(known => line.startsWith(known))), [])
