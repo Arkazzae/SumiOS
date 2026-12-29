@@ -74,7 +74,7 @@ shell_objects() (
             -O2 $options -c "$src" -o "$dir/s3shell-audio-${src##*/}.o"
     done
 )
-calendar="civil.c notify.c ../../components/inbox/src/inbox.c home.c lock.c lock_view.c crash.c played.c ../../components/system/src/city_api.c"
+calendar="civil.c notify.c ../../components/inbox/src/inbox.c home.c lock.c lock_view.c crash.c played.c guest/choose.c ../../components/system/src/city_api.c"
 files="-I../../components/portal/include -I../../components/portal/src ../../components/portal/src/path.c
        card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
 player="playback.c pcm.c notes.c -I../../components/audio/include -I../../components/player/include"
@@ -114,7 +114,7 @@ mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $
                 shot.c -I../../components/shot/include ../../components/shot/src/png.c sideload.c transfer_apps.c"
 # Another firmware in flash. Its partition table takes svc/md5.c, which the
 # services bring along.
-mapped_sources="$mapped_sources guest/system.c guest/install.c guest/file.c guest/image.c guest/record.c guest/move.c"
+mapped_sources="$mapped_sources guest/system.c guest/install.c guest/file.c guest/image.c guest/record.c guest/move.c guest/window.c"
 # A detached checkout, including a release tag, always defaults to the
 # public Store. Allow building either channel explicitly from a source archive.
 if [ -z "${S3_STORE_CHANNEL:-}" ]; then
