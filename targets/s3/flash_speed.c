@@ -60,7 +60,7 @@ static inline void barrier(void)
 extern const uint32_t mapped_start[], mapped_end[];
 
 /* The piece that is copied, with its constants in front (boot/mapped.ld). */
-extern const uint32_t flash_moved[], flash_moved_end[];
+extern const uint32_t flash_moved[], flash_moved_end[], flash_moved_data[];
 #define MOVED __attribute__((section(".text.flash_moved")))
 enum {
     MOVED_WORDS = 160,          /* boot/mapped.ld holds the piece to it */
@@ -237,9 +237,11 @@ static __attribute__((noinline)) bool switch_moved(trial_t *t)
     unsigned bytes = (unsigned)((uintptr_t)flash_moved_end - (uintptr_t)flash_moved);
     if (at < RAM_BOTH || at + sizeof room > RAM_BOTH_END || bytes > sizeof room)
         return false;
-    memcpy(room, flash_moved, bytes);
+    /* Use the data mapping for both calls. A byte load from the instruction
+     * mapping (notably in memcmp) raises LoadStoreError on the S3. */
+    memcpy(room, flash_moved_data, bytes);
     barrier();
-    if (memcmp(room, flash_moved, bytes))
+    if (memcmp(room, flash_moved_data, bytes))
         return false;
     at += TO_CODE + (uintptr_t)s3_flash_speed_switch - (uintptr_t)flash_moved;
     ((void (*)(trial_t *))at)(t);
