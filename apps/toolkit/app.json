@@ -2,9 +2,10 @@
   "id": "toolkit",
   "name": "Wi-Fi Toolkit",
   "names": {
-    "pl": "Toolkit Wi-Fi"
+    "pl": "Toolkit Wi-Fi",
+    "ru": "Wi-Fi Toolkit"
   },
   "version": "1.0.0",
-  "summary": "Look at Wi-Fi channels, ping, check ports, wake a computer and see your network",
+  "summary": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",
   "icon": "icon.svg"
 }
