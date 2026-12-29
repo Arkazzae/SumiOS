@@ -1,6 +1,6 @@
 /* What the parts of the calendar share: days, events and how they repeat, the iCalendar reader and
- * the line that a new event is typed in. Only cal_from_utc touches the system, so the test calls
- * the rest directly. */
+ * the line that a new event is typed in. Only cal_from_utc, for the zone, and cal_parse, for the
+ * language, touch the system, so the test calls the rest directly. */
 #pragma once
 
 #include <stdbool.h>
