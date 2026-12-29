@@ -40,12 +40,12 @@ static const uint16_t TITLES[] = {
 
 text_t row_text(int what)
 {
-    return (text_t)MAIN[what].name;
+    return what == ROW_OUTSIDE ? TEXT_OUTSIDE : (text_t)MAIN[what].name;
 }
 
 const gfx_icon_t *row_icon(int what)
 {
-    return MAIN[what].icon;
+    return MAIN[what == ROW_OUTSIDE ? ROW_DEVICE : what].icon;
 }
 
 /* "78%". `out` has room for 5 bytes. */
@@ -734,10 +734,19 @@ void open_row(shell_t *sh, int what)
 {
     sh->depth = 0;
     sh->edit = EDIT_NONE;
-    int row = 0;
-    for (int before = 0; before < what; before++)
+    int row = 0, top = what == ROW_OUTSIDE ? ROW_DEVICE : what;
+    for (int before = 0; before < top; before++)
         row += main_row(sh, before);
     open_page(sh, PAGE_MAIN, row);
+    if (what == ROW_OUTSIDE) {
+        item_t it;
+        row = 0;
+        while (item(sh, PAGE_DEVICE, row, &it, 0) && it.what != ROW_OUTSIDE)
+            row++;
+        open_page(sh, PAGE_DEVICE, row);
+        ask(sh, LINK_OUTSIDE);
+        return;
+    }
     if (what == ROW_DRIVE)
         open_drive(sh);
     if (what == ROW_INTERNET)

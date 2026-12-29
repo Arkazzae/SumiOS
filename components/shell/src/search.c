@@ -1,12 +1,19 @@
 /* Search for apps and the rows of the main page of settings, or for cities when a time zone is
- * chosen. */
+ * chosen. The row for apps from outside is found as well, since a question of the system names it
+ * and it lies a page deeper. */
 #include "internal.h"
 
 #include "ui/search.h"
 
-_Static_assert(SHELL_ROWS + ROWS_MAIN <= SHELL_FOUND_MAX && SHELL_ROWS + ROWS_MAIN <= 256 &&
+enum { FOUND_OUTSIDE = SHELL_ROWS + ROWS_MAIN };
+_Static_assert(FOUND_OUTSIDE < SHELL_FOUND_MAX && SHELL_FOUND_MAX <= 256 &&
                    (int)CITY_COUNT <= SHELL_FOUND_MAX,
                "a search can find every app, tile and row, or every city, and each fits a byte");
+
+static int row_of(int found)
+{
+    return found == FOUND_OUTSIDE ? ROW_OUTSIDE : found - SHELL_ROWS;
+}
 
 static int main_rows(const shell_t *sh)
 {
@@ -23,7 +30,7 @@ static int tile_count(const shell_t *sh)
 
 int item_count(const shell_t *sh)
 {
-    return sh->cities ? CITY_COUNT : tile_count(sh) + 1 + main_rows(sh);
+    return sh->cities ? CITY_COUNT : tile_count(sh) + 1 + main_rows(sh) + sh->config->link->outside;
 }
 
 /* The item found at place `i` of everything there is to find: the apps in the order of the
@@ -49,6 +56,8 @@ static int item_at(const shell_t *sh, int i)
     }
     if (i == tiles)
         return SHELL_TILE_SETTINGS;
+    if (i == tiles + 1 + main_rows(sh))
+        return FOUND_OUTSIDE;
     item_t it;
     item(sh, PAGE_MAIN, i - tiles - 1, &it, 0);
     return SHELL_ROWS + it.what;
@@ -66,7 +75,7 @@ static void names(const shell_t *sh, int found, const char *out[2])
         out[0] = a.name;
         out[1] = a.english;
     } else {
-        text_t id = found >= SHELL_ROWS         ? row_text(found - SHELL_ROWS)
+        text_t id = found >= SHELL_ROWS         ? row_text(row_of(found))
                     : found == SHELL_TILE_GAMES ? TEXT_GAMES
                     : found == SHELL_TILE_EMULATORS ? TEXT_EMULATORS
                     : found == SHELL_TILE_STORE ? TEXT_STORE
@@ -165,7 +174,7 @@ static void choose(shell_t *sh, int found, int64_t now)
         choose_city(sh, found, now);
     } else if (found >= SHELL_ROWS) {
         choose_entry(sh, SHELL_TILE_SETTINGS);
-        open_row(sh, found - SHELL_ROWS);
+        open_row(sh, row_of(found));
     } else {
         choose_entry(sh, found);
     }
@@ -235,9 +244,9 @@ void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at)
             results[count] =
                 (ui_result_t){&gfx_icon_clock, n[0], city_time(sh, times[count], found, at)};
         } else if (found >= SHELL_ROWS) {
-            int row = found - SHELL_ROWS;
+            int row = row_of(found);
             /* These names need the room of the kind. */
-            bool alone = row == ROW_INTERNET || row == ROW_LOCK || row == ROW_NOTICES;
+            bool alone = row == ROW_INTERNET || row == ROW_LOCK || row == ROW_NOTICES || row == ROW_OUTSIDE;
             results[count] = (ui_result_t){row_icon(row), n[0], alone ? NULL : kinds[1]};
         } else {
             ui_app_t tile = entry_tile(sh, found, &icons[count], NULL);

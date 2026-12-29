@@ -533,6 +533,9 @@ static void outside(void)
     times(&sh, OS_KEY_DOWN, 30);
     press(&sh, OS_KEY_UP, 0);
     moment("device-outside", &sh);
+    shell_go_home(&sh);
+    type(&sh, "outside");
+    moment("search-outside", &sh);
     link.outside = false;
     config.error = NULL;
 }

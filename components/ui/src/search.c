@@ -15,7 +15,7 @@ static void result(gfx_surface_t *s, const ui_result_t *r, int y, bool on)
     if (r->icon)
         gfx_icon(s, r->icon, GFX_FX(25), GFX_FX(y + 14), GFX_FX(17), level(on ? ink : UI_STATUS));
     int used = label(s, 221, y + 19, r->kind, 96, &kind);
-    label(s, 40, y + 19, r->label, 173 - used, &name);
+    label(s, 40, y + 19, r->label, used ? 173 - used : 181, &name);
 }
 
 void ui_search(gfx_surface_t *s, const ui_search_t *search)
