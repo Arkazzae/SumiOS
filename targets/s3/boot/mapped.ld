@@ -20,6 +20,7 @@ SECTIONS {
     }
     /* All of it on the data bus, for the check in flash_speed.c. */
     mapped_start = 0x3c100000;
+    flash_moved_data = ABSOLUTE(mapped_start + (flash_moved - ADDR(.irom)));
     mapped_end = ABSOLUTE(ADDR(.drom) + SIZEOF(.drom));
     ASSERT(flash_moved_end - flash_moved <= 640, "flash_speed.c: more than MOVED_WORDS")
     ASSERT(SIZEOF(.irom) > 0 && SIZEOF(.drom) > 0, "missing mapped content")
