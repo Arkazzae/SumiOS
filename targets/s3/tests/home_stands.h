@@ -1,9 +1,11 @@
 /* What home.c asks of the rest of the system and a test of one part does not
  * look at: a finished first start in the store, no apps, no card, no notices.
- * Include it after home.c. A test that has its own apps defines HOME_APPS. */
+ * Include it after home.c. A test that has its own apps defines HOME_APPS, and
+ * one with its own records and card HOME_RECORDS. */
 #pragma once
 #include "../lock.h"
 
+#ifndef HOME_RECORDS
 static uint8_t record[FIELDS] = {[ENABLED] = 1, [DONE] = 1, [CLOCK_24] = 1};
 size_t s3_app_load(const char *id, const char *key, void *out, size_t size)
 {
@@ -18,6 +20,9 @@ bool s3_app_save(const char *id, const char *key, const void *data, size_t size)
     (void)id, (void)key, (void)data, (void)size;
     return true;
 }
+void guest_note_card(void) {}
+void s3_files_release(void) {}
+#endif
 enum s3_storage s3_storage(void) { return S3_RAM; }
 size_t s3_store_free(void) { return 0; }
 
@@ -44,7 +49,6 @@ library_app_t s3_apps_app(int k, const char *language)
     return (library_app_t){0};
 }
 bool s3_card_foreign(void) { return false; }
-void s3_files_release(void) {}
 bool os_space(uint32_t *a, uint32_t *b) { (void)a, (void)b; return false; }
 bool s3_consent_list(desktop_t *desktop) { (void)desktop; return false; }
 bool s3_consent_listed(void) { return false; }
@@ -61,7 +65,9 @@ const s3_notice_t *s3_notice_at(unsigned i) { (void)i; return &quiet; }
 const char *s3_notice_owner(unsigned i) { (void)i; return ""; }
 void s3_notice_dismiss(unsigned i) { (void)i; }
 /* lock.c, without a PIN. */
+#ifndef HOME_LOCK
 bool s3_locked(void) { return false; }
+#endif
 bool s3_lock_set(void) { return false; }
 enum s3_lock_when s3_lock_when(void) { return S3_LOCK_DARK; }
 bool s3_lock_choose(unsigned when) { (void)when; return false; }

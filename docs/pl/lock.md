@@ -47,4 +47,5 @@ Gdy na ekranie jest **Nie można odczytać PIN-u**, zapis jest uszkodzony albo p
 - Kartę pamięci odczyta każdy komputer. Wyjmij ją, jeśli jest na niej coś prywatnego.
 - Kto ma kabel i trochę czasu, skopiuje pamięć flash i odczyta jej zawartość. PIN nie jest tam zapisany wprost, ale tak mało cyfr komputer sprawdzi po kolei.
 - Przez kabel da się zainstalować system bez blokady.
+- [Firmware, który sam wgrasz](firmware.md), może odczytać wszystko, co jest na urządzeniu, i nie pyta o PIN. Żeby uruchomić go z wyboru systemu, trzeba podać PIN.
 - Przeglądarka sparowana wcześniej ma dostęp do plików także wtedy, gdy urządzenie jest zablokowane.

@@ -22,6 +22,19 @@ void s3_home_refuse(const desktop_t *d);
 /* What has to wait for the Portal's end says so with these two. */
 const char *s3_home_portal(void);
 text_t s3_home_end_first(void);
+/* The window at the start (guest/window.h), as the next picture. */
+void s3_home_boot(ui_frac_t progress);
+#ifdef S3_GUARD
+/* The choice of system (guest/page.h) in place of the first picture, or with
+ * `back` why the other one ended. Behind the PIN it waits until that is right. */
+void s3_home_choose(desktop_t *d, bool back);
+/* The system is confirmed: goes on with a file for which it moved to slot A. */
+void s3_home_moved(desktop_t *d);
+/* One step of its work. True if the shell has to be drawn. */
+bool s3_home_guest_step(desktop_t *d, uint32_t now);
+/* It reads or writes, or waits to restart: nothing else may begin. */
+bool s3_home_guest_works(void);
+#endif
 void s3_home_changed(void); /* By the Portal: settings or the apps. */
 /* After a start that a crash or a hang caused: what stopped, in the shell's
  * dialog or as a line over the small launcher. Nothing is opened again. */

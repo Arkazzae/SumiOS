@@ -13,7 +13,7 @@ SECTION = re.compile(r"^ (\.\S+)(?:\s+|\s*\n\s+)0x([0-9a-f]+)\s+0x[0-9a-f]+ (\S+
 
 
 # What some link names as a source. Its object's name says nothing about it.
-BY_NAME = {"effects.c", "flash.c", "i2s.c", "idle.S", "memory.c", "ram_start.c", "scheduler.c", "start.S"}
+BY_NAME = {"effects.c", "enter.c", "flash.c", "i2s.c", "idle.S", "memory.c", "ram_start.c", "scheduler.c", "start.S"}
 MARK = "@sram0"
 # Where the two output sections may lie (memory.ld).
 WINDOW = (0x40380000, 0x40390000)

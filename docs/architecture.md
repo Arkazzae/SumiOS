@@ -71,13 +71,17 @@ The I2S controller plays from a ring of ten blocks of 256 samples, about 58 ms. 
 | From | Size | Contents |
 | --- | --- | --- |
 | `0x0` | | The [loader](../targets/s3/boot/loader/README.md) |
+| `0x8000` | 4 KB | The partition table, for the tools and for another firmware |
 | `0x9000`, `0xA000` | 4 KB each | One record for each slot: header, tried and accepted marks |
 | `0xB000`, `0xD000` | 8 KB each | Two copies of the list of official apps |
+| `0xF000` | 4 KB | Empty, or the record of [another firmware](../targets/s3/guest/README.md) |
 | `0x10000` | 64 KB | The settings store |
 | `0x20000` | 2,432 KB | System, slot A |
 | `0x2A0000` | 128 KB | Rescue: the built-in tools, without the flash store |
 | `0x2C0000` | 2,432 KB | System, slot B |
 | `0x530000` | 2,880 KB | Apps |
+
+Another firmware takes the place of slot B and, if it is long, the first pages of the apps. The running system is then in slot A.
 
 The [settings store](../targets/s3/README.md#persistent-data) keeps a signature sector and five banks of 12 KB. Each save is a whole snapshot with its checksum, written so that the previous one survives an interrupted write. It is not encrypted.
 

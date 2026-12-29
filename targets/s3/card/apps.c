@@ -21,6 +21,8 @@ static void working(void)
 
 /* --- The catalog's flash --- */
 
+static uint16_t taken; /* Pages from s3_apps_taken. */
+
 void s3_apps_writable(bool on)
 {
     writable = on;
@@ -29,7 +31,7 @@ void s3_apps_writable(bool on)
 static bool inside(uint32_t at, uint32_t size)
 {
     uint32_t end = (uint32_t)board->flash.pages * OS_APP_PAGE;
-    return at <= end && size <= end - at;
+    return at >= (uint32_t)taken * OS_APP_PAGE && at <= end && size <= end - at;
 }
 
 bool s3_apps_erase(uint32_t at, uint32_t size)
@@ -183,7 +185,7 @@ static void keep_used(void)
 
 static catalog_t pages(void)
 {
-    return (catalog_t){.flash = board->flash.view, .pages = board->flash.pages,
+    return (catalog_t){.flash = board->flash.view, .pages = board->flash.pages, .taken = taken,
                        .erase = s3_apps_erase, .write = s3_apps_write};
 }
 
@@ -251,6 +253,29 @@ bool s3_apps_look(uint8_t *work, bool offer)
     keep_used();
     ++changes;
     return found;
+}
+
+void s3_apps_taken(unsigned pages)
+{
+    taken = (uint16_t)pages;
+    s = NULL;
+    ++changes;
+}
+
+int s3_apps_yield(unsigned pages, bool lose, uint8_t *work)
+{
+    if (!work || !ready())
+        return -1;
+    card_start(work);
+    writable = true;
+    int stuck = library_yield(&s->library, pages, lose, work);
+    writable = false;
+    card_done();
+    keep_used();
+    if (!stuck)
+        taken = (uint16_t)pages;
+    ++changes;
+    return stuck;
 }
 
 int s3_apps_count(void)
@@ -436,6 +461,8 @@ bool s3_apps_outside(const os_package_t *p)
 
 const os_package_t *s3_apps_next(unsigned *page)
 {
+    if (*page < taken)
+        *page = taken;
     while (board && *page < board->flash.pages) {
         const os_package_t *p =
             (const os_package_t *)(const void *)(board->flash.view + *page * OS_APP_PAGE);

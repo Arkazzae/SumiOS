@@ -17,7 +17,7 @@
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
 enum { ROW_FOUND = SHELL_ROWS + 2 }; /* The same in a search, which counts the two hidden rows. */
 enum { ROW_FOUND_LOW = ROW_FOUND + 2 };  /* Below "Notifications" and "Screen lock", hidden here. */
-enum { EDIT_DRIVE = 7 }; /* The screen of the USB drive in sh->edit. */
+enum { EDIT_DRIVE = 7, EDIT_GUEST }; /* The screen of the USB drive in sh->edit. */
 
 /* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
  * Żółty kot, then the shell's Store and Settings. */
@@ -1956,6 +1956,27 @@ static void shake_drive(void)
     d->written = rnd(3) ? rnd(1u << 24) * 256 : rnd(3000);
 }
 
+static link_guest_t guest;
+static link_guest_file_t files[32];
+static void shake_guest(void)
+{
+    static const char *const names[] = {"a", "Zażółć gęślą jaźń i jeszcze kawałek długiej nazwy", "synth.bin"};
+    guest = (link_guest_t){
+        .state = (uint8_t)rnd(LINK_GUEST_FAILED + 1), .percent = (uint8_t)rnd(101), .give = (uint8_t)rnd(256),
+        .lose = (uint8_t)rnd(256), .count = (uint8_t)rnd(33), .card = rnd(2), .here = rnd(2), .warned = rnd(2),
+        .aside = rnd(2), .size = rnd(8192), .done = rnd(8192), .takes = rnd(8192), .most = rnd(8192), .files = files,
+    };
+    guest.why = (uint8_t)(guest.state == LINK_GUEST_BACK && rnd(2) ? LINK_GUEST_STOPPED : rnd(LINK_GUEST_NO_START + 1));
+    strcpy(guest.name, names[rnd(3)]);
+    strcpy(guest.file, names[rnd(3)]);
+    for (int i = 0; i < 32; i++) {
+        strcpy(files[i].name, names[rnd(3)]);
+        files[i].size = rnd(1u << 24);
+    }
+    link.guest = rnd(4) ? &guest : NULL;
+    link.guest_here = rnd(2);
+}
+
 /* The last error, of an app or of one that is gone. */
 static bool failed, unknown;
 
@@ -1972,6 +1993,7 @@ static void shake(void)
 {
     shake_store();
     shake_drive();
+    shake_guest();
     link.wifi.on = rnd(4);
     link.wifi.state = (uint8_t)rnd(5);
     link.wifi.reason = (uint8_t)rnd(6);
@@ -2058,7 +2080,7 @@ static void random_keys(void)
     shell_t sh;
     shell_settings_t s = fresh();
     radios(true);
-    link.drive.available = link.internet = link.accounts = link.outside = true;
+    link.drive.available = link.guest_page = link.internet = link.accounts = link.outside = true;
     config.error = last_error;
     start_with(&sh, &s);
     int failures = test_failures;
@@ -2143,7 +2165,7 @@ static void random_keys(void)
         CHECK(sh.asked_count < SHELL_ASKED_MAX);
         link_request_t r;
         while (shell_request(&sh, &r)) {
-            CHECK(r.ask <= LINK_LOCK_WHEN);
+            CHECK(r.ask <= LINK_GUEST_CLOSE);
             CHECK(r.ask == LINK_JOIN || !r.password[0]);
             CHECK(r.device < LINK_DEVICES_MAX);
         }
@@ -2515,6 +2537,144 @@ static void strip(void)
     shell_lend(&sh, lent, sizeof lent / sizeof *lent);
     draw(&sh, 0);
     playing = (live_play_t){0};
+}
+
+/* --- Another firmware --- */
+
+static void start_guest(shell_t *sh, link_guest_t facts)
+{
+    link_request_t r;
+    start(sh);
+    link.guest_page = true;
+    link.guest = NULL;
+    type(sh, "boot", 0);
+    press(sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh->screen, SHELL_SETTINGS);
+    CHECK_EQ(sh->edit, EDIT_GUEST);
+    CHECK(asked(sh, &r) == LINK_GUEST_OPEN && r.app == LINK_GUEST_CHOICE);
+    draw(sh, 0); /* Before the system has answered. */
+    press(sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(sh, NULL), -1);
+    guest = facts;
+    guest.files = files;
+    strcpy(guest.name, "Tools");
+    strcpy(guest.file, "synth.bin");
+    link.guest = &guest;
+    shell_link(sh);
+}
+
+/* The last row, and only where another firmware can start. */
+static void guest_rows(void)
+{
+    for (int i = 0; i < 4; i++) {
+        shell_t sh;
+        radios(false);
+        link.drive.available = i & 1;
+        link.guest_page = i & 2;
+        start_with(&sh, &set_up);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_LEFT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        for (int k = 0; k < 20; k++)
+            press(&sh, OS_KEY_DOWN, 0);
+        int last = row(&sh);
+        CHECK_EQ(last, 6 + (i & 1) + (i >> 1));
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(sh.edit, i & 2 ? EDIT_GUEST : i & 1 ? EDIT_DRIVE : 0);
+        if (i & 2) {
+            CHECK_EQ(asked(&sh, NULL), LINK_GUEST_OPEN);
+            guest = (link_guest_t){0};
+            link.guest = &guest;
+            shell_link(&sh);
+            press(&sh, OS_KEY_ESC, 0);
+            CHECK_EQ(asked(&sh, NULL), LINK_GUEST_CLOSE);
+            CHECK(!sh.edit && row(&sh) == last && sh.screen == SHELL_SETTINGS);
+        }
+    }
+    link.guest_page = false;
+    link.guest = NULL;
+}
+
+/* What Enter, Esc and G0 ask in each state, -1 for nothing. */
+static const struct {
+    link_guest_t facts;
+    int enter, esc, home;
+} guest_states[] = {
+    {{.state = LINK_GUEST_LIST, .card = true, .count = 3}, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_READING}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
+    {{.state = LINK_GUEST_FOUND, .warned = true}, LINK_GUEST_WRITE, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_FOUND}, -1, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_FOUND, .warned = true, .aside = true}, -1, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_COPYING}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
+    {{.state = LINK_GUEST_READY, .here = true}, LINK_GUEST_START, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_LEAVING, .here = true}, -1, -1, -1},
+    {{.state = LINK_GUEST_REMOVING, .here = true}, -1, -1, -1},
+    {{.state = LINK_GUEST_MOVING}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
+    {{.state = LINK_GUEST_RESTARTING}, -1, -1, -1},
+    {{.state = LINK_GUEST_CUT}, LINK_GUEST_READ, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_BACK, .here = true}, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_IN_WAY, .here = true}, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_FAILED}, LINK_GUEST_AGAIN, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+};
+
+static void guest_keys(void)
+{
+    enum { HOME = 1 };
+    static const uint16_t codes[] = {OS_KEY_ENTER, OS_KEY_ESC, HOME, OS_KEY_LEFT, OS_KEY_RIGHT, OS_KEY_UP,
+                                     OS_KEY_BACKSPACE, OS_KEY_TAB, ' ', 'a', '1'};
+    for (size_t i = 0; i < sizeof guest_states / sizeof *guest_states; i++) {
+        for (size_t k = 0; k < sizeof codes / sizeof *codes; k++) {
+            shell_t sh;
+            link_request_t r;
+            int code = codes[k], failures = test_failures;
+            int want = code == OS_KEY_ENTER ? guest_states[i].enter
+                       : code == OS_KEY_ESC ? guest_states[i].esc
+                       : code == HOME       ? guest_states[i].home
+                                            : -1;
+            start_guest(&sh, guest_states[i].facts);
+            if (code == HOME) {
+                shell_go_home(&sh);
+            } else {
+                key(&sh, codes[k], OS_REPEAT, 0);
+                key(&sh, codes[k], OS_RELEASE, 0);
+                CHECK(sh.edit == EDIT_GUEST && asked(&sh, NULL) < 0);
+                key(&sh, codes[k], OS_PRESS, 0);
+            }
+            CHECK_EQ(asked(&sh, &r), want);
+            CHECK_EQ(asked(&sh, NULL), -1);
+            CHECK(want != LINK_GUEST_WRITE || !r.on);
+            CHECK(want != LINK_GUEST_READ || r.app == LINK_GUEST_SAME);
+            CHECK_EQ(sh.edit == EDIT_GUEST, want != LINK_GUEST_CLOSE);
+            CHECK_EQ(sh.screen, want == LINK_GUEST_CLOSE && code == HOME ? SHELL_HOME : SHELL_SETTINGS);
+            CHECK(!sh.dialog_open);
+            draw(&sh, 0);
+            if (test_failures > failures) {
+                printf("in state %zu with key %d\n", i, code);
+                return;
+            }
+        }
+    }
+    /* In both pages with two choices the harmless one comes first. */
+    for (int state = LINK_GUEST_BACK; state <= LINK_GUEST_IN_WAY; state++) {
+        shell_t sh;
+        start_guest(&sh, (link_guest_t){.state = (uint8_t)state, .here = true});
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_GUEST_REMOVE);
+    }
+    /* The warning too, and only its other answer leads on. */
+    for (int yes = 0; yes < 2; yes++) {
+        shell_t sh;
+        start_guest(&sh, (link_guest_t){.state = LINK_GUEST_FOUND});
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), -1);
+        if (yes)
+            press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), yes ? LINK_GUEST_WRITE : LINK_GUEST_AGAIN);
+    }
+    link.guest_page = false;
+    link.guest = NULL;
 }
 
 /* --- The card as a USB drive --- */
@@ -3273,6 +3433,8 @@ int main(void)
     forgets();
     list_plays();
     strip();
+    guest_rows();
+    guest_keys();
     drive_rows();
     internet_row();
     accounts_row();

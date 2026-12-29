@@ -120,6 +120,14 @@ void s3_apps_start(const s3_apps_board_t *board, uint16_t table);
  * S3_APPS_WORK bytes. False when there is no card. */
 bool s3_apps_look(uint8_t *work, bool offer);
 
+/* The first `pages` pages belong to a guest (../guest/README.md) and hold no
+ * app. Told before s3_apps_start, and with 0 when it is gone. */
+void s3_apps_taken(unsigned pages);
+/* Gives them up, see library_yield: 0 when they are free now, how many apps
+ * would be lost when that is not allowed, and -1 without the board's memory.
+ * After s3_apps_look. `work` has S3_APPS_WORK bytes. */
+int s3_apps_yield(unsigned pages, bool lose, uint8_t *work);
+
 /* The apps, ordered by id. Their strings and
  * icons point into flash and stay valid until the generation changes. */
 int s3_apps_count(void);

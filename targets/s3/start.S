@@ -28,6 +28,10 @@ _start:
     addi a2, a2, 4
     bltu a2, a3, .Lzero
 #ifdef S3_RAM_PLAN
+    /* A start that is the guest's ends here (guest/start.h). */
+    mov a5, a10
+    call8 s3_guest_boot
+    mov a10, a5
     /* Cache sizes and the planned buffers (ram_start.c). probe takes the
      * start's cycle count in a10, which a call8 does not keep. */
     mov a5, a10

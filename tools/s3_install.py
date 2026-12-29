@@ -115,13 +115,15 @@ def with_settings(before, after, apps):
     import s3_settings
     layout = partitions()
     table = partition_table(layout)
-    if before[TABLE:TABLE + len(table)] != table:
-        raise ValueError("Settings import requires the SumiOS partition layout")
     start, size, *_ = layout["settings"]
     volume = before[start:start + size]
+    # The native volume names itself. The table is another one while SumiOS
+    # keeps a second firmware (targets/s3/guest).
     if volume.startswith(b"SumiOS S3 KV 01\0"):
         if apps:
             raise ValueError("The native settings volume already includes all saved apps")
+    elif before[TABLE:TABLE + len(table)] != table:
+        raise ValueError("Settings import requires the SumiOS partition layout")
     else:
         volume = s3_settings.convert(volume, apps)
     if len(volume) != size:

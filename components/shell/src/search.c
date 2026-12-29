@@ -246,7 +246,8 @@ void draw_search(const shell_t *sh, gfx_surface_t *s, int64_t at)
         } else if (found >= SHELL_ROWS) {
             int row = row_of(found);
             /* These names need the room of the kind. */
-            bool alone = row == ROW_INTERNET || row == ROW_LOCK || row == ROW_NOTICES || row == ROW_OUTSIDE;
+            bool alone = row == ROW_INTERNET || row == ROW_LOCK || row == ROW_NOTICES || row == ROW_OUTSIDE ||
+                         row == ROW_GUEST;
             results[count] = (ui_result_t){row_icon(row), n[0], alone ? NULL : kinds[1]};
         } else {
             ui_app_t tile = entry_tile(sh, found, &icons[count], NULL);
