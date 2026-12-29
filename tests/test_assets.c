@@ -19,7 +19,7 @@ static const gfx_icon_t *const icons[] = {
     &gfx_icon_notes,     &gfx_icon_pause,      &gfx_icon_play,    &gfx_icon_previous,
     &gfx_icon_radio,     &gfx_icon_recorder,   &gfx_icon_remote,  &gfx_icon_search,
     &gfx_icon_send,      &gfx_icon_settings,   &gfx_icon_snake,   &gfx_icon_sound,
-    &gfx_icon_store,     &gfx_icon_terminal,   &gfx_icon_text,    &gfx_icon_timer,
+    &gfx_icon_store,     &gfx_icon_camera,     &gfx_icon_terminal,   &gfx_icon_text,    &gfx_icon_timer,
     &gfx_icon_weather,   &gfx_icon_wifi_1,     &gfx_icon_wifi_2,  &gfx_icon_wifi,
 };
 

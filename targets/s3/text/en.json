@@ -245,5 +245,15 @@
   "card_out_usb": "Not official: full access",
   "card_out_usb_off": "Outside apps are off",
   "card_out_reserved_short": "Name of an official app",
-  "card_out": "Apps from outside"
+  "card_out": "Apps from outside",
+  "card_shot_saved": "Screenshot saved",
+  "card_shot_none": "No screenshot",
+  "card_shot_private": "Password or code on screen",
+  "card_shot_recording": "Not while recording",
+  "card_shot_lent": "A computer is using the card",
+  "card_shot_busy": "The card is busy",
+  "card_shot_format": "The card is not FAT32",
+  "card_shot_full": "The card is full",
+  "card_shot_failed": "Card write error",
+  "card_shot_moving": "The screen kept changing"
 }

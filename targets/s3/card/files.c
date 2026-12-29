@@ -29,29 +29,46 @@ typedef struct {
 } slot_t;
 static slot_t slots[FILES_OPEN];
 
-static uint8_t used; /* The low half is for `slots`, the high one for `guests`. */
-_Static_assert(2 * FILES_OPEN <= 8, "a bit for each open file");
+static uint16_t used; /* The lowest bits are for `slots`, then `guests`, then `own`. */
 static bool lent; /* The table is somebody else's memory, see s3_files_lend. */
 /* The Portal's own table, which is memory of its mode alone. */
 static slot_t guests[FILES_OPEN];
 static bool guest; /* The caller is the Portal, see s3_files_guest. */
-enum { ALL = 2 * FILES_OPEN, TABLE = (1 << FILES_OPEN) - 1 };
+/* The system's one, in memory it has lent, see s3_files_own. */
+static slot_t *own;
+static bool owner;
+_Static_assert(sizeof(slot_t) <= S3_FILES_OWN && _Alignof(slot_t) <= 8, "room for the system's own file");
+enum { OWN = 2 * FILES_OPEN, ALL, TABLE = (1 << FILES_OPEN) - 1 };
+_Static_assert(ALL <= 16, "a bit for each open file");
 
 static slot_t *slot_at(unsigned i)
 {
-    return i < FILES_OPEN ? &slots[i] : &guests[i - FILES_OPEN];
+    return i < FILES_OPEN ? &slots[i] : i < OWN ? &guests[i - FILES_OPEN] : own;
 }
 
 /* The slots that the caller may use. */
-static uint8_t mine(void)
+static unsigned mine(void)
 {
-    return guest ? TABLE << FILES_OPEN : TABLE;
+    return owner ? 1u << OWN : guest ? TABLE << FILES_OPEN : TABLE;
 }
 
 os_error_t s3_files_guest(bool on, os_error_t error)
 {
     os_error_t before = file_error;
     guest = on;
+    file_error = error;
+    return before;
+}
+
+void s3_files_own(void *room)
+{
+    own = room;
+}
+
+os_error_t s3_files_turn(bool on, os_error_t error)
+{
+    os_error_t before = file_error;
+    owner = on;
     file_error = error;
     return before;
 }
@@ -113,6 +130,8 @@ void s3_files_release(void)
 #endif
         volume_release();
     file_error = OS_OK;
+    if (owner)
+        return;
     if (guest)
         memset(guests, 0, sizeof guests);
     else if (!lent)
@@ -168,14 +187,14 @@ bool file_busy(const item_t *item, bool exclusive)
 
 static int take(bool folder)
 {
-    unsigned first = guest ? FILES_OPEN : 0;
+    unsigned first = owner ? OWN : guest ? FILES_OPEN : 0;
     uint8_t table = (used & mine()) >> first;
-    int slot = lent ? -1 : place_take(&table);
+    int slot = lent || (owner && table) ? -1 : place_take(&table);
     if (slot < 0) {
         file_fail(OS_FULL);
         return -1;
     }
-    used |= table << first;
+    used |= (unsigned)table << first;
     slot += first;
     slot_at(slot)->generation = volume_generation;
     slot_at(slot)->directory = folder;

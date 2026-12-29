@@ -16,6 +16,15 @@ void s3_files_wipe(void);
  * and a file that one has open is busy for both. */
 os_error_t s3_files_guest(bool on, os_error_t error);
 
+/* The system has one file or folder of its own, for a screenshot. Its `room` of
+ * S3_FILES_OWN bytes, aligned to 8, is lent by the caller from before the
+ * first turn until s3_files_release has run in the last one, then NULL. A turn
+ * begins with true and OS_OK and ends with false and what the first call gave,
+ * as for the Portal. None may begin within one of the Portal. */
+enum { S3_FILES_OWN = 928 };
+void s3_files_own(void *room);
+os_error_t s3_files_turn(bool on, os_error_t error);
+
 /* The table of open files as memory for the owner of a lent card, zeroed and
  * aligned to 8 bytes. NULL unless blocks_lend(true) holds and no file is
  * open. Nothing here touches it until s3_files_return, which clears it and
