@@ -120,34 +120,35 @@ static uint32_t with_carry(gba_cpu_t *c, uint32_t a, uint32_t b, bool set)
     return v;
 }
 /* Shift by a register or by the number in the instruction, where 0 means 32 or,
- * for a rotation, one bit through the carry. */
-static uint32_t shift(uint32_t v, unsigned kind, unsigned n, bool immediate, uint32_t *carry)
+ * for a rotation, one bit through the carry. Both results come back in registers:
+ * a pointer to the carry would keep it in memory all through the inner loops. */
+typedef struct {
+    uint32_t v, carry;
+} shifted_t;
+static __attribute__((noinline)) shifted_t shift(uint32_t v, unsigned kind, unsigned n,
+                                                 bool immediate, uint32_t carry)
 {
     if (!n) {
         if (!immediate || !kind)
-            return v;
-        if (kind == 3) {
-            unsigned in = *carry;
-            *carry = v & 1;
-            return v >> 1 | in << 31;
-        }
+            return (shifted_t){v, carry};
+        if (kind == 3)
+            return (shifted_t){v >> 1 | carry << 31, v & 1};
         n = 32;
     }
     if (kind == 3) {
         v = rotate(v, n);
-        *carry = v >> 31;
-        return v;
+        return (shifted_t){v, v >> 31};
     }
     if (n < 32) {
-        *carry = (kind ? v >> (n - 1) : v >> (32 - n)) & 1;
-        return !kind ? v << n : kind == 1 ? v >> n : (uint32_t)((int32_t)v >> n);
+        carry = (kind ? v >> (n - 1) : v >> (32 - n)) & 1;
+        return (shifted_t){!kind       ? v << n
+                           : kind == 1 ? v >> n
+                                       : (uint32_t)((int32_t)v >> n),
+                           carry};
     }
-    if (kind == 2) {
-        *carry = v >> 31;
-        return (uint32_t)((int32_t)v >> 31);
-    }
-    *carry = n > 32 ? 0 : kind ? v >> 31 : v & 1;
-    return 0;
+    if (kind == 2)
+        return (shifted_t){(uint32_t)((int32_t)v >> 31), v >> 31};
+    return (shifted_t){0, n > 32 ? 0 : kind ? v >> 31 : v & 1};
 }
 /* The general way for LDM and STM: any region, banked registers, an empty list. */
 static void multiple(gba_t *g, uint32_t base, unsigned rn, unsigned list, bool load, bool up,
@@ -206,6 +207,7 @@ _Static_assert(offsetof(gba_t, iwram) % 4 == 0 && offsetof(gba_t, vram) % 4 == 0
                    offsetof(gba_t, palette) % 4 == 0 && offsetof(gba_t, oam) % 4 == 0 &&
                    offsetof(gba_t, io) % 4 == 0 && sizeof(gba_t) % 4 == 0,
                "aligned memory");
+#define ALWAYS      inline __attribute__((always_inline))
 #define LIKELY(x)   __builtin_expect_with_probability(!!(x), 1, 0.999)
 #define UNLIKELY(x) __builtin_expect_with_probability(!!(x), 0, 0.999)
 enum { IWRAM_WINDOW = 32768 - 8 };
@@ -433,7 +435,7 @@ static inline bool overwrites(const uint8_t *p, const uint8_t *ip)
 {
     return (uintptr_t)p - (uintptr_t)ip + 3 < 11;
 }
-static inline uint32_t load(gba_t *g, uint32_t a, unsigned w, int *left)
+static ALWAYS uint32_t load(gba_t *g, uint32_t a, unsigned w, int *left)
 {
     unsigned region = a >> 24, off = a & (32768 - w);
     if (region == 3) {
@@ -454,56 +456,47 @@ static inline uint32_t load(gba_t *g, uint32_t a, unsigned w, int *left)
     *left -= 1 + g->wait[0][w == 4][region & 15];
     return v;
 }
-static __attribute__((noinline)) bool save_near(gba_t *g, uint32_t a, uint32_t v, unsigned w,
-                                                unsigned cycles, const uint8_t *ip, bool code)
+typedef struct {
+    int left;
+    bool same; /* False when the program has overwritten what it has already fetched. */
+} saved_t;
+static __attribute__((noinline)) saved_t save_far(gba_t *g, uint32_t a, uint32_t v, unsigned w,
+                                                  int left, const uint8_t *ip)
 {
+    unsigned region = a >> 24, clocks = g->wait[0][w == 4][region & 15];
+    bool code = region == 3 && overwrites(g->iwram + (a & (32768 - w)), ip);
     if (code) {
         keep(g, ip);
         gba_drop(g);
     }
-    g->cycles = cycles;
+    g->cycles = g->limit - left;
     gba_store(g, a, v, w);
-    return !code;
+    return (saved_t){g->limit - g->cycles - clocks, !code};
 }
-/* False when the program has overwritten what it has already fetched. */
-static inline bool save(gba_t *g, uint32_t a, uint32_t v, unsigned w, int *left,
-                        const uint8_t *ip)
+static ALWAYS saved_t save(gba_t *g, uint32_t a, uint32_t v, unsigned w, int left,
+                           const uint8_t *ip)
 {
-    unsigned region = a >> 24, off = a & (32768 - w);
+    unsigned region = a >> 24;
+    uint8_t *p;
     if (region == 3) {
-        uint8_t *p = g->iwram + off;
-        bool code = overwrites(p, ip);
-        if (UNLIKELY(code || g->loop.watch)) {
-            code = !save_near(g, a, v, w, g->limit - *left, ip, code);
-            *left = g->limit - g->cycles - 1;
-            return !code;
-        }
-        *left -= 1;
-        if (w == 4)
-            *(word_t *)p = v;
-        else if (w == 2)
-            *(half_t *)p = v;
-        else
-            *p = v;
-        return true;
-    }
-    unsigned clocks = g->wait[0][w == 4][region & 15];
-    const gba_link_t *l = &g->link[1][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
-    if (LIKELY(l->tag == a >> PAGE_BITS && (w > 1 || region == 2))) {
-        uint8_t *p = (uint8_t *)(l->base + (a & (0u - w)));
-        if (w == 4)
-            *(word_t *)p = v;
-        else if (w == 2)
-            *(half_t *)p = v;
-        else
-            *p = v;
+        p = g->iwram + (a & (32768 - w));
+        if (UNLIKELY(overwrites(p, ip) || g->loop.watch))
+            return save_far(g, a, v, w, left, ip);
+        left -= 1;
     } else {
-        g->cycles = g->limit - *left;
-        gba_store(g, a, v, w);
-        *left = g->limit - g->cycles;
+        const gba_link_t *l = &g->link[1][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
+        if (UNLIKELY(l->tag != a >> PAGE_BITS || (w == 1 && region != 2)))
+            return save_far(g, a, v, w, left, ip);
+        p = (uint8_t *)(l->base + (a & (0u - w)));
+        left -= g->wait[0][w == 4][region & 15];
     }
-    *left -= clocks;
-    return true;
+    if (w == 4)
+        *(word_t *)p = v;
+    else if (w == 2)
+        *(half_t *)p = v;
+    else
+        *p = v;
+    return (saved_t){left, true};
 }
 static unsigned count_of(unsigned list)
 {
@@ -537,7 +530,7 @@ static unsigned run_words(gba_t *g, uint32_t a, unsigned list, unsigned count, b
     }
     return count * first;
 }
-static inline bool run(gba_t *g, uint32_t a, unsigned list, unsigned count, bool load,
+static ALWAYS bool run(gba_t *g, uint32_t a, unsigned list, unsigned count, bool load,
                        const uint8_t *ip, int *left)
 {
     g->cycles = g->limit - *left;
@@ -578,20 +571,25 @@ static unsigned after_call(gba_t *g, const uint8_t *ip)
 #if defined(__GNUC__) && !defined(__clang__)
 #define APART                                                                                      \
     __attribute__((noinline, optimize("no-crossjumping", "no-tree-tail-merge", "no-gcse",          \
-                                      "no-code-hoisting", "no-tree-pre")))
+                                      "no-code-hoisting", "no-tree-pre", "no-tree-dominator-opts")))
 #else
 #define APART __attribute__((noinline))
 #endif
+/* When no clocks are left or the window ends, the next handler is the way out and what
+ * has been read is not used. A move under a condition costs the LX7 less than a branch,
+ * which is taken half of the time or more. The memory after a window can be read. */
+#define GOES_ON(left, ip, end) (((int)((ip) - (end)) & -(left)) < 0)
 #define THUMB_NEXT(after, bus_)                                                                    \
     do {                                                                                           \
         left -= next;                                                                              \
         next = g->fetch[bus_];                                                                     \
-        if (UNLIKELY(left <= 0) || UNLIKELY(ip == end))                                            \
-            goto after;                                                                            \
         op = *(const half_t *)ip;                                                                  \
-        ip += 2;                                                                                   \
         d = op & 7;                                                                                \
-        goto *table[op >> 8];                                                                      \
+        to = table[op >> 8];                                                                       \
+        if (!GOES_ON(left, ip, end))                                                               \
+            to = &&after;                                                                          \
+        ip += 2;                                                                                   \
+        goto *to;                                                                                  \
     } while (0)
 static APART void thumb(gba_t *g)
 {
@@ -655,6 +653,7 @@ static APART void thumb(gba_t *g)
     const uint8_t *ip, *end, *to;
     unsigned next, op, d;
     int left;
+    saved_t s;
     bool bus;
 again:
     if (!enter(g))
@@ -738,9 +737,12 @@ op_40: {
     case 2:
     case 3:
     case 4:
-    case 7:
-        v = shift(v, k == 7 ? 3 : k - 2, b & 255, false, &c->carry);
+    case 7: {
+        shifted_t by = shift(v, k == 7 ? 3 : k - 2, b & 255, false, c->carry);
+        v = by.v;
+        c->carry = by.carry;
         break;
+    }
     case 5:
         r[d] = with_carry(c, v, b, true);
         goto plain;
@@ -964,6 +966,7 @@ op_bad:
 plain:
     THUMB_NEXT(at_plain, 0);
 at_plain:
+    ip -= 2;
     c->data_bus = false;
     goto leave;
 
@@ -983,17 +986,18 @@ load_byte:
     r[d] = load(g, a, 1, &left);
     THUMB_NEXT(at_data, 1);
 store_word:
-    if (save(g, a, r[d], 4, &left, ip))
-        goto data;
-    goto overwritten;
+    s = save(g, a, r[d], 4, left, ip);
+    goto saved;
 store_half:
-    if (save(g, a, r[d], 2, &left, ip))
-        goto data;
-    goto overwritten;
+    s = save(g, a, r[d], 2, left, ip);
+    goto saved;
 store_byte:
-    if (save(g, a, r[d], 1, &left, ip))
+    s = save(g, a, r[d], 1, left, ip);
+    goto saved;
+saved:
+    left = s.left;
+    if (LIKELY(s.same))
         goto data;
-overwritten:
     left -= next;
     c->data_bus = true;
     c->pc = address(g, ip);
@@ -1001,6 +1005,7 @@ overwritten:
 data:
     THUMB_NEXT(at_data, 1);
 at_data:
+    ip -= 2;
     c->data_bus = true;
 leave:
     c->pc = address(g, ip);
@@ -1083,57 +1088,73 @@ far:
     goto stop;
 }
 
-static uint32_t operand(gba_cpu_t *c, uint32_t op, uint32_t *carry)
+/* The second operand of a calculation when it is shifted. By a register that takes a
+ * clock more, and so pc is seen one further. */
+static __attribute__((noinline)) shifted_t operand(gba_cpu_t *c, uint32_t op)
 {
-    if (op & (1 << 25)) {
-        unsigned n = (op >> 7) & 30;
-        uint32_t v = rotate(op & 255, n);
-        if (n)
-            *carry = v >> 31;
-        return v;
+    uint32_t v = c->r[op & 15];
+    unsigned kind = (op >> 5) & 3, n = (op >> 7) & 31;
+    if (op & 16) {
+        n = c->r[(op >> 8) & 15] & 255;
+        if ((op & 15) == 15)
+            v += 4;
+        if (((op >> 16) & 15) == 15)
+            c->r[15] += 4;
+        return shift(v, kind, n, false, c->carry);
     }
-    unsigned m = op & 15;
-    uint32_t v = c->r[m];
-    if (!(op & 0xff0))
-        return v;
-    if (!(op & 16))
-        return shift(v, (op >> 5) & 3, (op >> 7) & 31, true, carry);
-    return shift(v + (m == 15 ? 4 : 0), (op >> 5) & 3, c->r[(op >> 8) & 15] & 255, false, carry);
+    if (n) {
+        if (kind == 0)
+            return (shifted_t){v << n, v << (n - 1) >> 31};
+        if (kind == 1)
+            return (shifted_t){v >> n, v >> (n - 1) & 1};
+    }
+    return shift(v, kind, n, true, c->carry);
 }
+
 #define ARM_NEXT(after, bus_)                                                                      \
     do {                                                                                           \
         left -= next;                                                                              \
         next = g->fetch[bus_];                                                                     \
-        if (UNLIKELY(left <= 0) || UNLIKELY(ip == end))                                            \
-            goto after;                                                                            \
-        goto dispatch;                                                                             \
+        op = *(const word_t *)ip;                                                                  \
+        to = table[(op >> 20) & 255];                                                              \
+        if (op >> 28 != 14)                                                                        \
+            to = &&conditional;                                                                    \
+        if (!GOES_ON(left, ip, end))                                                               \
+            to = &&after;                                                                          \
+        ip += 4;                                                                                   \
+        r[15] = address(g, ip) + 4;                                                                \
+        goto *to;                                                                                  \
     } while (0)
-/* A calculation finds its second operand first, by the kind of shift, and then its
- * handler by the operation and the S bit. */
+/* The registers of an instruction by their place. A variable for the second would take
+ * one of the six registers of the LX7 that outlive a call. */
+#define FIRST  r[(op >> 16) & 15]
+#define SECOND ((op >> 12) & 15)
 static APART void arm(gba_t *g)
 {
     /* The handlers by bits 20 to 27 of the instruction. */
+#define BOTH(at, name)      [at] = &&name##_register, [(at) + 32] = &&name##_number
+#define PAIR(at, name)      BOTH(at, name), BOTH((at) + 1, name##s)
+#define MISC(at, name)      [at] = &&misc, [(at) + 32] = &&special, BOTH((at) + 1, name)
     static const void *const table[256] = {
-        [0x00 ... 0x0f] = &&by_register,
-        [0x10] = &&misc,
-        [0x11] = &&by_register,
-        [0x12] = &&misc,
-        [0x13] = &&by_register,
-        [0x14] = &&misc,
-        [0x15] = &&by_register,
-        [0x16] = &&misc,
-        [0x17] = &&by_register,
-        [0x18 ... 0x1f] = &&by_register,
-        [0x20 ... 0x2f] = &&by_number,
-        [0x30] = &&special,
-        [0x31] = &&by_number,
-        [0x32] = &&special,
-        [0x33] = &&by_number,
-        [0x34] = &&special,
-        [0x35] = &&by_number,
-        [0x36] = &&special,
-        [0x37] = &&by_number,
-        [0x38 ... 0x3f] = &&by_number,
+        PAIR(0x00, and),
+        PAIR(0x02, eor),
+        PAIR(0x04, sub),
+        PAIR(0x06, rsb),
+        PAIR(0x08, add),
+        BOTH(0x0a, adc),
+        BOTH(0x0b, adc),
+        BOTH(0x0c, sbc),
+        BOTH(0x0d, sbc),
+        BOTH(0x0e, rsc),
+        BOTH(0x0f, rsc),
+        MISC(0x10, tst),
+        MISC(0x12, teq),
+        MISC(0x14, cmp),
+        MISC(0x16, cmn),
+        PAIR(0x18, orr),
+        PAIR(0x1a, mov),
+        PAIR(0x1c, bic),
+        PAIR(0x1e, mvn),
         [0x40 ... 0x5f] = &&at_number,
         [0x60 ... 0x7f] = &&at_register,
         [0x80 ... 0x9f] = &&block,
@@ -1141,16 +1162,12 @@ static APART void arm(gba_t *g)
         [0xc0 ... 0xef] = &&bad,
         [0xf0 ... 0xff] = &&service,
     };
-    static const void *const calculate[32] = {
-        &&and, &&ands, &&eor, &&eors, &&sub, &&subs, &&rsb, &&rsbs, &&add,  &&adds, &&adc,
-        &&adc, &&sbc,  &&sbc, &&rsc,  &&rsc, &&bad,  &&tst, &&bad,  &&teq,  &&bad,  &&cmp,
-        &&bad, &&cmn,  &&orr, &&orrs, &&mov, &&movs, &&bic, &&bics, &&mvn,  &&mvns,
-    };
     gba_cpu_t *c = &g->cpu;
-    uint32_t *r = c->r, op, a = 0, b = 0, v, t, carry = 0;
+    uint32_t *r = c->r, op, a, b, v, t;
     const uint8_t *ip, *end, *to;
-    unsigned next, n, d;
+    unsigned next, n;
     int left;
+    saved_t saved;
     bool bus;
 again:
     if (!enter(g))
@@ -1162,12 +1179,13 @@ again:
 dispatch:
     op = *(const word_t *)ip;
     ip += 4;
-    n = op >> 28;
-    if (n != 14 && (n < 2 ? (c->zero != 0) != n : !cond(c, n)))
-        goto plain;
     r[15] = address(g, ip) + 4;
-    n = (op >> 16) & 15;
-    d = (op >> 12) & 15;
+    if (op >> 28 == 14)
+        goto *table[(op >> 20) & 255];
+conditional:
+    n = op >> 28;
+    if (n < 2 ? (c->zero != 0) != n : !cond(c, n))
+        goto plain;
     goto *table[(op >> 20) & 255];
 
 misc: /* TST and the like without S are other instructions. */
@@ -1180,146 +1198,80 @@ misc: /* TST and the like without S are other instructions. */
     if (t & 1)
         c->psr |= THUMB;
     goto far;
-by_number: {
-    unsigned turn = (op >> 7) & 30;
-    b = rotate(op & 255, turn);
-    carry = turn ? b >> 31 : c->carry;
-    a = r[n];
-    goto *calculate[(op >> 20) & 31];
-}
-by_register:
-    b = r[op & 15];
-    carry = c->carry;
-    if ((op & 0x90) == 0x90)
-        goto extra;
-    if (op & 0xff0) {
-        unsigned by = (op >> 7) & 31;
-        switch ((op >> 4) & 7) {
-        case 0:
-            carry = b >> (32 - by) & 1;
-            b <<= by;
-            break;
-        case 2:
-            b >>= (by - 1) & 31;
-            carry = b & 1;
-            b >>= 1;
-            break;
-        case 4:
-            b = (uint32_t)((int32_t)b >> ((by - 1) & 31));
-            carry = b & 1;
-            b = (uint32_t)((int32_t)b >> 1);
-            break;
-        case 6:
-            b = shift(b, 3, by, true, &carry);
-            break;
-        default:
-            /* A shift by a register takes a clock more, and pc is seen one further. */
-            if ((op & 15) == 15)
-                b += 4;
-            b = shift(b, (op >> 5) & 3, r[(op >> 8) & 15] & 255, false, &carry);
-            if (n == 15)
-                r[15] += 4;
-        }
+/* A calculation comes in two shapes: with a register that may be shifted and with a
+ * number. Those that set the flags without counting take the carry of the shift. */
+#define REGISTER(keep_)                                                                            \
+    b = r[op & 15];                                                                                \
+    if (op & 0xff0) {                                                                              \
+        if ((op & 0x90) == 0x90)                                                                   \
+            goto extra;                                                                            \
+        shifted_t by = operand(c, op);                                                             \
+        b = by.v;                                                                                  \
+        if (keep_)                                                                                 \
+            c->carry = by.carry;                                                                   \
     }
-    a = r[n];
-    goto *calculate[(op >> 20) & 31];
+#define NUMBER(keep_)                                                                              \
+    b = rotate(op & 255, (op >> 7) & 30);                                                          \
+    if (keep_ && (op & 0xf00))                                                                     \
+        c->carry = b >> 31;
+#define CALCULATE(name, keep_, calculation, next_)                                                 \
+    name##_register : REGISTER(keep_) b = calculation;                                             \
+    goto next_;                                                                                    \
+    name##_number : NUMBER(keep_) b = calculation;                                                 \
+    goto next_;
+    CALCULATE(and, false, FIRST & b, put)
+    CALCULATE(eor, false, FIRST ^ b, put)
+    CALCULATE(sub, false, FIRST - b, put)
+    CALCULATE(rsb, false, b - FIRST, put)
+    CALCULATE(add, false, FIRST + b, put)
+    CALCULATE(orr, false, FIRST | b, put)
+    CALCULATE(mov, false, b, put)
+    CALCULATE(bic, false, FIRST & ~b, put)
+    CALCULATE(mvn, false, ~b, put)
+    CALCULATE(ands, true, FIRST & b, logic)
+    CALCULATE(eors, true, FIRST ^ b, logic)
+    CALCULATE(orrs, true, FIRST | b, logic)
+    CALCULATE(movs, true, b, logic)
+    CALCULATE(bics, true, FIRST & ~b, logic)
+    CALCULATE(mvns, true, ~b, logic)
+    CALCULATE(subs, false, minus(c, FIRST, b), flagged)
+    CALCULATE(rsbs, false, minus(c, b, FIRST), flagged)
+    CALCULATE(adds, false, plus(c, FIRST, b), flagged)
+    CALCULATE(adc, false, with_carry(c, FIRST, b, op & (1 << 20)), carried)
+    CALCULATE(sbc, false, with_carry(c, FIRST, ~b, op & (1 << 20)), carried)
+    CALCULATE(rsc, false, with_carry(c, b, ~FIRST, op & (1 << 20)), carried)
+    CALCULATE(tst, true, FIRST & b, test)
+    CALCULATE(teq, true, FIRST ^ b, test)
+    CALCULATE(cmp, false, minus(c, FIRST, b), compared)
+    CALCULATE(cmn, false, plus(c, FIRST, b), compared)
 
-ands:
-    b &= a;
-    goto logic;
-eors:
-    b ^= a;
-    goto logic;
-orrs:
-    b |= a;
-    goto logic;
-bics:
-    b = a & ~b;
-    goto logic;
-mvns:
-    b = ~b;
-movs:
+carried:
+    if (!(op & (1 << 20)))
+        goto put;
+    goto flagged;
 logic:
-    c->carry = carry;
     nz(c, b);
-    goto flagged;
-tst:
-    b &= a;
-    goto test;
-teq:
-    b ^= a;
-test:
-    c->carry = carry;
-    nz(c, b);
-    goto compared;
-cmp:
-    b = minus(c, a, b);
-    goto compared;
-cmn:
-    b = plus(c, a, b);
-compared:
-    if (d != 15)
-        goto plain;
-    before_call(g, ip, g->limit - left);
-    restore(g);
-    goto called;
-subs:
-    b = minus(c, a, b);
-    goto flagged;
-rsbs:
-    b = minus(c, b, a);
-    goto flagged;
-adds:
-    b = plus(c, a, b);
 flagged:
-    if (d != 15) {
-        r[d] = b;
-        goto plain;
+    if (SECOND != 15) {
+        r[SECOND] = b;
+        ARM_NEXT(at_plain, 0);
     }
     before_call(g, ip, g->limit - left);
     restore(g);
     left = g->limit - g->cycles;
     goto to_pc;
-rsc:
-    v = b;
-    b = ~a;
-    a = v;
-    goto adc;
-sbc:
-    b = ~b;
-adc:
-    b = with_carry(c, a, b, op & (1 << 20));
-    if (op & (1 << 20))
-        goto flagged;
-    goto put;
-and:
-    b &= a;
-    goto put;
-eor:
-    b ^= a;
-    goto put;
-orr:
-    b |= a;
-    goto put;
-bic:
-    b = a & ~b;
-    goto put;
-sub:
-    b = a - b;
-    goto put;
-rsb:
-    b -= a;
-    goto put;
-add:
-    b += a;
-    goto put;
-mvn:
-    b = ~b;
-mov:
+test:
+    nz(c, b);
+compared:
+    if (SECOND != 15)
+        ARM_NEXT(at_plain, 0);
+    before_call(g, ip, g->limit - left);
+    restore(g);
+    goto called;
 put:
-    if (d != 15) {
-        r[d] = b;
-        goto plain;
+    if (SECOND != 15) {
+        r[SECOND] = b;
+        ARM_NEXT(at_plain, 0);
     }
 to_pc:
     t = b;
@@ -1327,23 +1279,23 @@ to_pc:
     goto far;
 
 at_register: {
-    uint32_t unused = c->carry;
     t = r[op & 15];
     if (op & 0xff0)
-        t = shift(t, (op >> 5) & 3, (op >> 7) & 31, true, &unused);
+        t = shift(t, (op >> 5) & 3, (op >> 7) & 31, true, c->carry).v;
     goto single;
 }
 at_number:
     t = op & 4095;
 single:
+    n = (op >> 16) & 15;
     if (!(op & (1 << 23)))
         t = 0u - t;
     a = r[n];
     t += a;
     if (op & (1 << 24))
         a = t;
-    v = r[d] + (d == 15 ? 4 : 0);
-    if ((op & (1 << 24 | 1 << 21)) != 1 << 24 && (!(op & (1 << 20)) || n != d))
+    v = r[SECOND] + (SECOND == 15 ? 4 : 0);
+    if ((op & (1 << 24 | 1 << 21)) != 1 << 24 && (!(op & (1 << 20)) || n != SECOND))
         r[n] = t;
     if (op & (1 << 20)) {
         if (op & (1 << 22))
@@ -1355,10 +1307,10 @@ single:
         }
         goto loaded;
     }
-    if (op & (1 << 22) ? save(g, a, v, 1, &left, ip) : save(g, a, v, 4, &left, ip))
-        goto data;
-    goto overwritten;
+    saved = op & (1 << 22) ? save(g, a, v, 1, left, ip) : save(g, a, v, 4, left, ip);
+    goto stored;
 block: {
+    n = (op >> 16) & 15;
     unsigned list = op & 65535, count = count_of(list);
     bool in = op & (1 << 20), up = op & (1 << 23), pre = op & (1 << 24),
          listed = list >> n & 1, wb = (op & (1 << 21)) && (!in || !listed);
@@ -1406,19 +1358,19 @@ service:
 
 extra: {
     unsigned m = op & 15;
+    n = (op >> 16) & 15;
     if (op & 96) {
         t = op & (1 << 22) ? ((op >> 4) & 240) | m : r[m];
         if (!(op & (1 << 23)))
             t = 0u - t;
         t += r[n];
         a = op & (1 << 24) ? t : r[n];
-        v = r[d] + (d == 15 ? 4 : 0);
-        if ((op & (1 << 21) || !(op & (1 << 24))) && (!(op & (1 << 20)) || n != d))
+        v = r[SECOND] + (SECOND == 15 ? 4 : 0);
+        if ((op & (1 << 21) || !(op & (1 << 24))) && (!(op & (1 << 20)) || n != SECOND))
             r[n] = t;
         if (!(op & (1 << 20))) {
-            if (save(g, a, v, 2, &left, ip))
-                goto data;
-            goto overwritten;
+            saved = save(g, a, v, 2, left, ip);
+            goto stored;
         }
         if ((op & 96) == 64 || ((op & 64) && (a & 1)))
             v = (uint32_t)(int8_t)load(g, a, 1, &left);
@@ -1437,7 +1389,7 @@ extra: {
         a = r[n];
         v = byte ? gba_read(g, a, 1) : read_word(g, a);
         gba_write(g, a, r[m], byte ? 1 : 4);
-        r[d] = v;
+        r[SECOND] = v;
         g->penalty += 2;
         goto called;
     }
@@ -1446,15 +1398,15 @@ extra: {
         uint64_t w = op & (1 << 22) ? (uint64_t)((int64_t)(int32_t)r[m] * (int32_t)s)
                                     : (uint64_t)r[m] * s;
         if (op & (1 << 21))
-            w += ((uint64_t)r[n] << 32) | r[d];
+            w += ((uint64_t)r[n] << 32) | r[SECOND];
         r[n] = w >> 32;
-        r[d] = w;
+        r[SECOND] = w;
         if (op & (1 << 20)) {
             c->neg = r[n];
             c->zero = (uint32_t)(w >> 32) | (uint32_t)w;
         }
     } else {
-        r[n] = r[m] * s + (op & (1 << 21) ? r[d] : 0);
+        r[n] = r[m] * s + (op & (1 << 21) ? r[SECOND] : 0);
         if (op & (1 << 20))
             nz(c, r[n]);
     }
@@ -1463,15 +1415,15 @@ extra: {
 }
 special: { /* MRS and MSR */
     unsigned id = bank(c->psr);
-    bool saved = op & (1 << 22);
+    n = (op >> 16) & 15;
+    bool banked = op & (1 << 22);
     if (!(op & (1 << 21))) {
-        r[d] = saved && id ? c->spsr[id] : packed(c);
+        r[SECOND] = banked && id ? c->spsr[id] : packed(c);
         goto plain;
     }
-    carry = c->carry;
-    uint32_t bits = operand(c, op, &carry);
+    uint32_t bits = op & (1 << 25) ? rotate(op & 255, (op >> 7) & 30) : operand(c, op).v;
     uint32_t mask = (n & 8 ? 0xf0000000u : 0) | (n & 1 ? 255u : 0);
-    if (saved && id)
+    if (banked && id)
         c->spsr[id] = (c->spsr[id] & ~mask) | (bits & mask);
     else {
         if ((c->psr & 31) == 16)
@@ -1489,18 +1441,20 @@ special: { /* MRS and MSR */
 plain:
     ARM_NEXT(at_plain, 0);
 at_plain:
+    ip -= 4;
     c->data_bus = false;
     goto leave;
 loaded:
-    if (d == 15) {
+    if (SECOND == 15) {
         t = v;
         bus = true;
         goto jump;
     }
-    r[d] = v;
+    r[SECOND] = v;
 data:
     ARM_NEXT(at_data, 1);
 at_data:
+    ip -= 4;
     c->data_bus = true;
 leave:
     c->pc = address(g, ip);
@@ -1520,7 +1474,10 @@ near:
     end = g->end;
     next = g->fetch[c->data_bus];
     goto dispatch;
-overwritten:
+stored:
+    left = saved.left;
+    if (LIKELY(saved.same))
+        goto data;
     left -= next;
     c->data_bus = true;
     c->pc = address(g, ip);
