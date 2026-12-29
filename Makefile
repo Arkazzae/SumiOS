@@ -39,6 +39,7 @@ TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c))
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
 PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish media xtensa_elf flash_layout ram_plan s3_flash apps_list shot portal_pack network app_memory release)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
+TESTS   += $(BUILD)/test_pictures_compare
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_lock
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
@@ -1579,6 +1580,19 @@ $(BUILD)/test_gb $(BUILD)/app_gameboy: CFLAGS += -Icomponents/gb/include
 $(BUILD)/test_gb: tests/test_gb.c tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# The picture decoders of Files, and the same against Pillow and libjpeg where they are installed.
+PICTURES := $(wildcard components/pictures/src/*.c)
+$(BUILD)/test_pictures: tests/test_pictures.c tests/test.h $(wildcard tests/pictures/*.*)
+$(BUILD)/pictures_bridge: tests/pictures_bridge.c
+$(BUILD)/test_pictures $(BUILD)/pictures_bridge: $(PICTURES) \
+                        $(wildcard components/pictures/src/*.h components/pictures/include/pictures/*.h)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DPICTURES_GUARD -Icomponents/pictures/include -o $@ $(filter %.c,$^)
+$(BUILD)/test_pictures_compare: tests/test_pictures_compare.py $(BUILD)/pictures_bridge
+	printf '#!/bin/sh\nout=$$(%s -B -W ignore $< %s 2>&1) || { echo "$$out"; exit 1; }\n' \
+	  "$(PYTHON)" "$(BUILD)/pictures_bridge" > $@
+	@chmod +x $@
 
 $(BUILD)/launcher_icons.inc: tests/launcher_icons.py tools/apps/build.py tools/icons/pack.py \
                              $(wildcard apps/*/app.json apps/*/*.svg brand/icons/*.svg)
