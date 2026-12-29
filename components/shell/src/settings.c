@@ -1052,6 +1052,9 @@ void page_link(shell_t *sh)
             keep(sh);
         return;
     }
+    /* Once the PIN is off the page is shorter, and its last row only a note. */
+    if (sh->pages[sh->depth - 1] == PAGE_LOCK && *row >= items(sh, PAGE_LOCK))
+        *row = 0;
     show_row(sh, -1);
 }
 

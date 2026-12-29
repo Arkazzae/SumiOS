@@ -2585,11 +2585,13 @@ static void lock_rows(void)
         press(&sh, OS_KEY_DOWN, 0);
         press(&sh, OS_KEY_ENTER, 0);
         CHECK_EQ(asked(&sh, NULL), LINK_PIN_OFF);
-        /* It is off now: the page is the short one, with a row that exists. */
+        /* It is off now: the page is the short one, at the row that sets one again. */
         link.lock = (link_lock_t){.available = true};
         shell_link(&sh);
         draw(&sh, 0);
-        CHECK(row(&sh) < 2 && sh.depth == 2);
+        CHECK(row(&sh) == 0 && sh.depth == 2);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_PIN_SET);
     }
     radios(true);
 }
