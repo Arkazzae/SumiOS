@@ -558,6 +558,23 @@ static void extremes(void)
     make_gif(&m, 20000, 20000);
     CHECK_EQ(in_time("GIF 20000 x 20000", &m, 200), PICTURE_MORE);
 
+    /* Its last rows. Strings of 4,000 colours that show nowhere are work as well. */
+    static uint16_t pixels[PIXELS];
+    static const picture_view_t end = {20000, 20000, 0, 19865, 0, 0, 240, 135, true};
+    make_gif(&m, 20000, 20000);
+    card_t card = {m.data, m.size, UINT32_MAX, 0, 0, 0};
+    picture_source_t source = {read_card, &card, m.size};
+    picture_t *p = malloc(MEMORY);
+    CHECK_EQ(picture_open(p, MEMORY, &source), PICTURE_MORE);
+    picture_view(p, &end);
+    int steps = 1;
+    while (picture_step(p, pixels, STEP) == PICTURE_MORE)
+        steps++;
+    CHECK(steps > 1000);
+    free(p);
+    free(m.data);
+    m = (made_t){0};
+
     make_scans(&m, 160, 120, 20, false);
     CHECK_EQ(in_time("20 scans", &m, 100000), PICTURE_DONE);
     make_scans(&m, 160, 120, 40, false);
