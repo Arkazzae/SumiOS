@@ -483,12 +483,15 @@ int main(void)
                                                  "F#", "G", "G#", "A", "Bb", "B"},
                              *const english_kinds[] = {" ", "m", "7", "m7", "maj7",
                                                        "dim", "aug", "sus4", "sus2", "5"},
+                             *const german_kinds[] = {"-Dur", "-Moll", "7", "m7", "maj7",
+                                                      "dim", "aug", "sus4", "sus2", "5"},
                              *const french_kinds[] = {" ", "m", "7", "m7", "maj7",
                                                       " dim", " aug", " sus4", " sus2", "5"};
     names("pl", polish, polish_kinds);
     names("ru", english, english_kinds);
     names("es", english, english_kinds);
     names("fr", english, french_kinds);
+    names("de", polish, german_kinds);
     names("en", english, english_kinds);
     keys();
     at_random();
