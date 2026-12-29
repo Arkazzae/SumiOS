@@ -246,7 +246,9 @@ static int turn(work_t *w, const desktop_t *d)
         w->phase = FINISH;
         break;
     case FINISH:
-        return s3_temp_finish(w->file, w->path) ? SAVED : reason();
+        if (s3_temp_finish(w->file, w->path))
+            return SAVED;
+        return reason();
     }
     return GOING;
 }

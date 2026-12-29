@@ -26,7 +26,7 @@ Wpisz PIN, pierwsza cyfra otwiera jego ekran, i naciśnij `Enter`. Otwarta apka 
 | Działa | Muzyka, która gra, jej głośność z `Fn`, Wi-Fi, Bluetooth, pendrive, który komputer już ma, przeglądarki, które są już sparowane |
 | Nie działa | Każdy inny klawisz, parowanie nowej przeglądarki, kod Portalu |
 
-Minutnik, który się skończy, i tak dzwoni. Na ekranie jest wtedy nazwa jego apki, a `Enter` go wyłącza.
+Minutnik, który się skończy, i tak dzwoni. Na ekranie jest wtedy nazwa jego apki, a `Enter` go wyłącza. Inne [powiadomienia](keys.md#powiadomienia) przychodzą bez dźwięku, a blokada mówi tylko, ile ich jest. Po odblokowaniu są na liście.
 
 ## Zły albo zapomniany PIN
 

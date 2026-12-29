@@ -140,7 +140,7 @@ void s3_files_release(void)
 
 void s3_files_wipe(void)
 {
-    for (unsigned i = 0; i < ALL; ++i)
+    for (unsigned i = 0; i < OWN; ++i) /* The system's own is a picture and seldom there. */
         if (!(used & (1u << i)) && (i >= FILES_OPEN || !lent))
             memset(slot_at(i), 0, sizeof(slot_t));
     volume_wipe();

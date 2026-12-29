@@ -1289,6 +1289,24 @@ static void behind_lock(const char *app, bool game)
     owner = "player";
 }
 
+/* A recording that the card has cut short. What was heard waits for the end of
+ * the app, also with the sound off, which mutes only what is played. */
+static void cut_and_muted(void)
+{
+    listen_as("recorder");
+    CHECK(warm_up());
+    turns(1200);
+    CHECK(!s3_pcm_active() && !s3_pcm_input() && page_taken);
+    hidden(2000, 5, false);
+    hidden(2000, 0, false);
+    CHECK(page_taken);
+    heard_total = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        CHECK(draws());
+    CHECK_EQ(heard_total, 4096);
+    ends();
+}
+
 /* The same for an app with notes, its key held for the whole time or let go. */
 static void notes_behind_lock(bool held)
 {
@@ -1343,6 +1361,7 @@ int main(void)
     behind_lock("p8", true);
     behind_lock("video", true);
     behind_lock("recorder", false);
+    cut_and_muted();
     notes_behind_lock(false);
     notes_behind_lock(true);
     music(false);

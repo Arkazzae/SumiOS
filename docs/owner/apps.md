@@ -139,7 +139,7 @@ There is room for 2.75 MB of apps. When it runs out, the app opened longest ago 
 
 Press `Fn` + `P` anywhere, also in an app. The picture goes to the folder `screenshots` on the card as a PNG file of 240 × 135 pixels, named after the date and time. Before the clock is set the files are numbered. The screen stands still until **Screenshot saved** and the name of the file show at the top. Music plays on.
 
-**No screenshot** comes with the reason, such as no card, a full one or a computer that uses it as a drive. There is no picture of a screen with a password or a code: the password of a network, pairing, the page of the Portal, the fields of an account, the sign-in code of the VPN, and the whole app Passwords and 2FA. The recorder has to finish recording first.
+**No screenshot** comes with the reason, such as no card, a full one or a computer that uses it as a drive. There is no picture of a screen with a password or a code: the password of a network, pairing, the page of the Portal, the fields of an account, the sign-in code of the VPN, a PIN being set, and the whole app Passwords and 2FA. The recorder has to finish recording first. While the device is [locked](lock.md), `Fn` + `P` does nothing.
 
 Everything else on the screen is in the picture, so look at it before you send it to somebody.
 

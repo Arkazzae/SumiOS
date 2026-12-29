@@ -144,6 +144,11 @@ static bool lock_banner(desktop_t *d)
     render(d, 0);
     compose(d, "a banner over the lock");
     ok = ok && !memcmp(was, lock_clock, sizeof was) && !memcmp(shown, was, sizeof was);
+    /* One that comes once the picture is made does not get into its strips. */
+    s3_banner(d, gfx_icon_camera.data, "Title", "And a line");
+    compose(d, "a banner after the lock's picture");
+    ok = ok && !memcmp(shown, was, sizeof was);
+    render(d, 0);
     lock_type(d, "1234");
     lock_works(d);
     short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
