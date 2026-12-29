@@ -1,5 +1,5 @@
 // What the device says about itself, asked again every 15 s, and its clock in between.
-import { get, post } from './api.js'
+import { ApiError, get, post } from './api.js'
 
 export const device = { status: null, skew: 0 }
 const listeners = new Set()
@@ -11,6 +11,15 @@ export const onStatus = f => { listeners.add(f); return () => listeners.delete(f
 export const localNow = () => device.status
   ? Date.now() / 1000 + device.skew + device.status.zone * 60
   : Date.now() / 1000 - new Date().getTimezoneOffset() * 60
+
+// Over Wi-Fi others in the network can read along. The device then refuses passwords and keys, but
+// only once they have travelled, so the page keeps them back itself. It asks anew each time: the
+// name sumi.local may have led to the cable when the page was opened.
+export async function needCable() {
+  const { usb } = await get('/api/status')
+  if (usb !== true) throw new ApiError(403, { error: 'cable' })
+}
+export const overWifi = () => !!device.status && device.status.usb !== true
 
 export async function refresh() {
   try {

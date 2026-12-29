@@ -1068,6 +1068,7 @@ button:disabled { cursor: default; opacity: .45; }
 .account-panel > * { flex: none; }
 .acc-form > p, .account-form > p, .pref-content .nets p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--quiet); overflow-wrap: anywhere; }
 .nets .msg.error { color: #ffba83; }
+.needs-cable { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--quiet); }
 .nets-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; font-size: 13px; }
 .nets h3 { margin-top: 0; }
 .nets + .pref-group { margin-top: 20px; }

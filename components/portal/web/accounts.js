@@ -3,6 +3,7 @@
 import { get } from './api.js'
 import { accountForm, failText, fieldName, serviceForm } from './account-form.js'
 import { deviceIcon } from './device-app.js'
+import { overWifi } from './device.js'
 import { h, icon } from './dom.js'
 import { extensions, iconOf } from './extensions.js'
 import { t } from './i18n.js'
@@ -56,8 +57,9 @@ export function makeAccounts(panel) {
   const status = h('p', { class: 'account-status', role: 'status' })
   const heading = h('h2', { text: t('netAccounts') })
   const list = h('div', { class: 'account-list pref-group' }), form = h('div', { class: 'account-form', hidden: true })
+  const cable = h('p', { class: 'needs-cable', text: t('e_cable'), hidden: true })
   let busy = false, edited = false
-  panel.replaceChildren(status, heading, list, form)
+  panel.replaceChildren(status, cable, heading, list, form)
   form.addEventListener('input', () => { edited = true })
 
   async function run(action) {
@@ -83,6 +85,7 @@ export function makeAccounts(panel) {
       picture(app, 36, 'shop-icon'), h('strong', { text: app.name }), stateOf(app), icon('M6 3l5 5-5 5'))))
     if (!apps.length) list.append(h('p', { class: 'quiet', text: t('accNone') }))
     heading.hidden = list.hidden = false
+    cable.hidden = !overWifi()
     form.hidden = true
     form.replaceChildren()
     edited = false

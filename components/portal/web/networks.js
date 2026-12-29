@@ -1,6 +1,7 @@
 // The saved Wi-Fi networks in Settings. Each change goes to the device at once, apart from the draft
 // of the other settings.
 import { get, post, request } from './api.js'
+import { needCable, overWifi } from './device.js'
 import { h } from './dom.js'
 import { errorText, t } from './i18n.js'
 
@@ -34,6 +35,7 @@ export function makeNetworks(panel) {
       save.disabled = true
       say(wrong, '')
       try {
+        await needCable()
         await post('/api/networks', json)
         close()
         await load()
@@ -51,7 +53,7 @@ export function makeNetworks(panel) {
   })
   function close() {
     form = null
-    space.replaceChildren(add)
+    space.replaceChildren(overWifi() ? h('p', { class: 'needs-cable', text: t('e_cable') }) : add)
   }
 
   async function load() {
@@ -71,6 +73,7 @@ export function makeNetworks(panel) {
       }, '', { 'aria-label': t('netsForgetA', { name: n.name }) }))))
       if (!networks.length) list.append(row(h('span', { class: 'quiet', text: t('netsNone') })))
       add.hidden = networks.length >= max
+      if (!form) close()
     } catch (err) { failed(err) }
   }
   close()
