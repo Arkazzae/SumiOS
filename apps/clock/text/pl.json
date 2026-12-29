@@ -36,7 +36,7 @@
   "long_break": "Długa przerwa",
   "blocks": "{{work, number}} i {{rest, number}} min",
   "block": "{{index, number}} z {{count, number}}",
-  "ends": "koniec {{time}}",
+  "ends": "do {{time}}",
   "start_or_skip": "Enter uruchamia, spacja pomija",
   "break_time": "Czas na przerwę",
   "back_to_work": "Wracamy do pracy",

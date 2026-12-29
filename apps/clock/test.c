@@ -528,12 +528,12 @@ static void texts(void)
         text_total(lang, out, sizeof out, "15:00");
         CHECK(gfx_text_width(middle, out, strlen(out), 0) <= room);
     }
-    /* Without room beside the key the app leaves out when a block ends, as in Polish and Russian. */
-    static const char *const shown[] = {"en", "es", "fr"};
-    for (size_t k = 0; k < sizeof shown / sizeof *shown; k++) {
+    /* Without room beside the key the app leaves out when a block ends. */
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
+        const char *lang = text_codes[l];
         char ends[64];
-        text_ends(shown[k], ends, sizeof ends, "14:05");
-        CHECK(text_wide(text_in(shown[k], TEXT_PAUSE), OS_FONT_14_BOLD) + 12 +
+        text_ends(lang, ends, sizeof ends, "20:48");
+        CHECK(text_wide(text_in(lang, TEXT_PAUSE), OS_FONT_14_BOLD) + 12 +
                   text_wide(ends, OS_FONT_14) <=
               216);
     }
