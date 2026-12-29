@@ -430,7 +430,11 @@ and the effect of long SD writes still need a device check.
 [Recorder](../../apps/recorder/app.c) and [Tuner](../../apps/tuner/app.c)
 share a [foreground PCM service](pcm.c) at 11,025 Hz. Recorder writes
 `/recordings/S0001.wav` and subsequent numbers. Enter starts and stops,
-Space pauses or resumes. Tuner requests microphone input when opened.
+Space pauses or resumes. A recording ends by itself with 128 KiB left on
+the card, since a write that fails would lose all of it. Recorder looks at
+the free space before the microphone starts and after each write. On a card
+without a count of its free clusters the first look can take seconds, so a
+picture says what goes on. Tuner requests microphone input when opened.
 Tab switches between guitar and chromatic modes. Left and Right change
 the reference pitch. Stop background playback before opening either
 app. Closing an app releases its audio device.

@@ -12,6 +12,114 @@ static void shows(const char *what, const char *language)
     snprintf(name, sizeof name, "%s-%s", what, language);
     CHECK(stage_picture(name));
 }
+/* The recording has `count` samples, 1, 2, 3 and so on. */
+static void holds(const char *path, unsigned count)
+{
+    size_t size = 0;
+    const uint8_t *data = stage_file_bytes(path, &size);
+    CHECK(data && size == 44 + count * 2);
+    if (!data || size != 44 + count * 2)
+        return;
+    uint32_t riff, bytes;
+    memcpy(&riff, data + 4, 4);
+    memcpy(&bytes, data + 40, 4);
+    CHECK(riff == 36 + count * 2 && bytes == count * 2);
+    for (unsigned i = 0; i < count; i++) {
+        int16_t sample;
+        memcpy(&sample, data + 44 + i * 2, 2);
+        if (sample != (int16_t)(i + 1)) {
+            CHECK(!"every sample once");
+            return;
+        }
+    }
+}
+/* What waits in the queue as a recording stops, pauses or its app closes. */
+static void last_words(void)
+{
+    static int16_t sound[6000];
+    size_t size = 0;
+    for (int i = 0; i < 6000; i++)
+        sound[i] = (int16_t)(i + 1);
+    os_make_folder("/recordings");
+    for (int end = 0; end < 3; end++) {
+        stage_open(&app_recorder);
+        press(OS_KEY_ENTER);
+        stage_mic(sound, 3000);
+        if (end == 2)
+            stage_close();
+        else
+            press(end ? OS_KEY_ESC : OS_KEY_ENTER);
+        CHECK(!stage_voice());
+        holds("/recordings/S0001.wav", 3000);
+        if (end != 2)
+            stage_close();
+        os_remove("/recordings/S0001.wav");
+    }
+    stage_open(&app_recorder);
+    /* Sound that keeps coming does not hold the stop up. */
+    press(OS_KEY_ENTER);
+    stage_mic(sound, 6000);
+    press(OS_KEY_ENTER);
+    holds("/recordings/S0001.wav", 4096);
+    os_remove("/recordings/S0001.wav");
+    press('r');
+    /* A pause keeps what was said before it, and nothing after. */
+    press(OS_KEY_ENTER);
+    stage_mic(sound, 3000);
+    press(' ');
+    CHECK(!stage_voice());
+    stage_mic(sound, 512);
+    stage_wait(24);
+    press(OS_KEY_ENTER);
+    holds("/recordings/S0001.wav", 3000);
+    os_remove("/recordings/S0001.wav");
+    press('r');
+    /* A card that gets full ends a recording, and all that was heard is in it: at a stop, at a
+     * pause and by itself. */
+    static const unsigned keys[] = {OS_KEY_ENTER, ' ', 0};
+    for (int i = 0; i < 3; i++) {
+        stage_card_space(130);
+        press(OS_KEY_ENTER);
+        CHECK(stage_voice() == OS_MICROPHONE);
+        stage_mic(sound, 3000);
+        if (keys[i])
+            press(keys[i]);
+        else
+            stage_wait(24);
+        CHECK(!stage_voice());
+        shows("full", "pl");
+        holds("/recordings/S0001.wav", 3000);
+        os_remove("/recordings/S0001.wav");
+        press('r');
+    }
+    /* One that fails takes the recording with it, and leaves no empty file. */
+    for (int i = 0; i < 3; i++) {
+        stage_card_space(1u << 20);
+        press(OS_KEY_ENTER);
+        stage_mic(sound, 512);
+        stage_wait(24);
+        stage_mic(sound, 3000);
+        stage_card_space(0);
+        if (keys[i])
+            press(keys[i]);
+        else
+            stage_wait(24);
+        CHECK(!stage_voice());
+        shows("full", "pl");
+        CHECK(!stage_file_bytes("/recordings/S0001.wav", &size) &&
+              !stage_file_bytes("/recordings/S0001.tmp", &size));
+        press('r');
+    }
+    stage_card_space(1u << 20);
+    /* The card is looked at under a picture of its own. Esc gives up before. */
+    stage_key(OS_KEY_ENTER, 0, OS_PRESS);
+    shows("ready", "pl");
+    CHECK(!stage_voice() && !stage_file_bytes("/recordings/S0001.tmp", &size));
+    stage_key(OS_KEY_ESC, 0, OS_PRESS);
+    stage_wait(100);
+    CHECK(stage_is_open() && !stage_voice() && !stage_file_bytes("/recordings/S0001.tmp", &size));
+    stage_close();
+}
 static void troubles(const char *l)
 {
     stage_card_in(false);
@@ -81,6 +189,7 @@ int main(void)
     CHECK(stage_picture("empty-ru"));
     stage_close();
     stage_language("pl");
+    last_words();
     stage_open(&app_recorder);
     CHECK(stage_picture("empty-pl"));
     press(OS_KEY_ENTER);

@@ -3,6 +3,7 @@
   "title": "Recorder",
   "recording": "Recording",
   "start": "New recording",
+  "ready": "Checking the card",
   "pause": "Paused",
   "playing": "Playback",
   "empty": "Press Enter to record",
