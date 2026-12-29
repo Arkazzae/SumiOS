@@ -5,6 +5,7 @@
 #include "stage/stage.h"
 #include "test.h"
 #include "text.h"
+#include "words.h"
 
 extern const os_app_t app_files;
 
@@ -1674,63 +1675,135 @@ static void hold_card(bool hold)
 }
 
 /* A list with nothing in it, for each reason there is. */
-static void nothing_there(void)
+static void nothing_there(const char *l)
 {
-    static const char *const languages[] = {"pl", "ru"};
-    char name[32];
-    for (int i = 0; i < 2; i++) {
-        const char *l = languages[i];
-        stage_language(l);
-        stage_forget();
-        stage_open(&app_files);
-        snprintf(name, sizeof name, "empty-card-%s", l);
-        CHECK(stage_picture(name));
-        os_make_folder("/Empty");
-        stage_close();
-        stage_open(&app_files);
-        stage_press(OS_KEY_ENTER, 0);
-        stage_wait(100);
-        snprintf(name, sizeof name, "empty-folder-%s", l);
-        CHECK(stage_picture(name));
-        /* The key it names does what it says. */
-        stage_press(OS_KEY_TAB, 0);
-        snprintf(name, sizeof name, "empty-folder-menu-%s", l);
-        CHECK(stage_picture(name));
-        stage_press(OS_KEY_ESC, 0);
-        stage_press(OS_KEY_ESC, 0);
-        hold_card(true);
-        stage_press(OS_KEY_ENTER, 0);
-        stage_wait(100);
-        snprintf(name, sizeof name, "unreadable-%s", l);
-        CHECK(stage_picture(name));
-        hold_card(false);
-        stage_press(OS_KEY_ESC, 0);
-        stage_close();
-        os_remove("/Empty");
-        hold_card(true);
-        stage_forget();
-        stage_open(&app_files);
-        snprintf(name, sizeof name, "unreadable-card-%s", l);
-        CHECK(stage_picture(name));
-        hold_card(false);
-        stage_close();
-        stage_card_in(false);
-        stage_open(&app_files);
-        snprintf(name, sizeof name, "no-card-%s", l);
-        CHECK(stage_picture(name));
-        stage_press(OS_KEY_LEFT, 0);
-        snprintf(name, sizeof name, "no-space-%s", l);
-        CHECK(stage_picture(name));
-        stage_close();
-        stage_card_in(true);
-    }
+    stage_language(l);
+    stage_forget();
+    stage_open(&app_files);
+    CHECK(pictured("empty-card", l));
+    os_make_folder("/Empty");
+    stage_close();
+    stage_open(&app_files);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(pictured("empty-folder", l));
+    /* The key it names does what it says. */
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(pictured("empty-folder-menu", l));
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ESC, 0);
+    hold_card(true);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(pictured("unreadable", l));
+    hold_card(false);
+    stage_press(OS_KEY_ESC, 0);
+    stage_close();
+    os_remove("/Empty");
+    hold_card(true);
+    stage_forget();
+    stage_open(&app_files);
+    CHECK(pictured("unreadable-card", l));
+    hold_card(false);
+    stage_close();
+    stage_card_in(false);
+    stage_open(&app_files);
+    CHECK(pictured("no-card", l));
+    stage_press(OS_KEY_LEFT, 0);
+    CHECK(pictured("no-space", l));
+    stage_close();
+    stage_card_in(true);
     stage_language("en");
     stage_forget();
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_RENAME, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_NEW_FOLDER, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_REPLACE, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_DELETE, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_DELETING, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_MOVING, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_READING, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_RENAME, OS_FONT_15, 216, 0},
+        {TEXT_MOVE, OS_FONT_15, 216, 0},
+        {TEXT_DELETE, OS_FONT_15, 216, 0},
+        {TEXT_NEW_FOLDER, OS_FONT_15, 216, 0},
+        {TEXT_PUT_HERE, OS_FONT_15, 216, 0},
+        {TEXT_STOP_MOVING, OS_FONT_15, 216, 0},
+        {TEXT_REPLACE, OS_FONT_15, 216, 0},
+        {TEXT_FILE_EXISTS, OS_FONT_14, 216, 0},
+        {TEXT_CARD_OUT, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_CANNOT_CONTINUE, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_CARD_FULL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_FAILED, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_PATH_OPEN, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_PATH_LONG, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_RECURSIVE, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_EXISTS, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NAME, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_INVALID, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_ENDS, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NAME_LONG, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_TAKEN, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_STOP, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_FOLDER_EMPTY, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_CARD_EMPTY, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_NO_CARD, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_UNREADABLE, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_CARD_BAD, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_MENU, OS_FONT_14, 126, 2},
+        {TEXT_PUT_CARD, OS_FONT_14, 126, 2},
+        {TEXT_BACK, OS_FONT_14, 126, 2},
+        {TEXT_AGAIN, OS_FONT_14, 126, 2},
+        /* The card: what is on it, each with a number like 12.3, and what is free. */
+        {TEXT_MUSIC, OS_FONT_12_BOLD, 66, 0},
+        {TEXT_PHOTOS, OS_FONT_12_BOLD, 66, 0},
+        {TEXT_RECORDINGS, OS_FONT_12_BOLD, 73, 0}, /* 12.3 ends 7 px before the next one. */
+        {TEXT_REST, OS_FONT_12_BOLD, 66, 0},
+        {TEXT_GB_FREE, OS_FONT_17_BOLD, 120, 0},
+        {TEXT_MB_FREE, OS_FONT_17_BOLD, 120, 0},
+        {TEXT_KB_FREE, OS_FONT_17_BOLD, 120, 0},
+        /* The editor, and its question with two buttons and the way back. */
+        {TEXT_SAVED, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_TOO_LONG, OS_FONT_12_BOLD, 120, 0},
+        {TEXT_NOT_SAVED, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_SEARCH, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NONE, OS_FONT_14, 100, 0},
+        {TEXT_SAVE_CHANGES, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_SAVE, OS_FONT_14_BOLD, 72, 0},
+        {TEXT_DISCARD, OS_FONT_14_BOLD, 72, 0},
+        {TEXT_ESC_WRITE, OS_FONT_12, 60, 0},
+        {TEXT_CARD_OUT, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_CARD_FULL, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_FAILED, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_OLD_KEPT, OS_FONT_14, 216, 0},
+    };
+    WORDS_FIT(places);
+    both_fit(TEXT_KEEP, OS_FONT_14_BOLD, TEXT_REPLACE, OS_FONT_14_BOLD, 184);
+    both_fit(TEXT_KEEP, OS_FONT_14_BOLD, TEXT_DELETE, OS_FONT_14_BOLD, 184);
+    /* The longest date, and what a file is. */
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
+        const char *lang = text_codes[l];
+        char line[64];
+        for (int m = 0; m < 12; m++) {
+            text_changed(lang, line, sizeof line, 28, text_in(lang, months[m]), 2026, "20:48");
+            CHECK(fits(lang, line, OS_FONT_14, 216, 0));
+        }
+        text_info(lang, line, sizeof line, text_in(lang, TEXT_PICTURE), "1008,8 KB");
+        CHECK(fits(lang, line, OS_FONT_14, 216, 0));
+    }
+}
+
 int main(void)
 {
-    nothing_there();
+    words();
+    nothing_there("pl");
+    for (int i = 0; i < LANGUAGES; i++)
+        nothing_there(languages[i]);
     deletion_labels();
     browsing();
     reading();

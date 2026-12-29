@@ -1,5 +1,6 @@
 #include "test.h"
 #include "stage/stage.h"
+#include "words.h"
 
 extern const os_app_t app_level;
 
@@ -66,5 +67,11 @@ int main(void)
     lean(0, 0, 1000);
     CHECK(stage_picture("pl-level"));
     stage_close();
+    static const text_place_t places[] = {
+        {TEXT_SENSOR_ERROR, OS_FONT_17_BOLD, 228, 0},
+        {TEXT_SENSOR_AGAIN, OS_FONT_14, 228, 0},
+        {TEXT_LEVEL, OS_FONT_15_BOLD, 228, 0},
+    };
+    WORDS_FIT(places);
     TEST_END();
 }

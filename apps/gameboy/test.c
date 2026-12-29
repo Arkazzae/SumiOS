@@ -2,6 +2,7 @@
 #include <string.h>
 #include "machine.h"
 #include "stage/stage.h"
+#include "cartridge.h"
 #include "test.h"
 
 extern const os_app_t app_gameboy;
@@ -137,19 +138,24 @@ static void leave(void)
     stage_wait(500);
 }
 
-/* Before the first game is on the card. A long folder gets no word for the first moment, and the
- * places stay as they are while the app looks at the card again. */
-static void nothing(void)
+/* Before the first game is on the card, without one and with one. */
+static void no_games(const char *language)
 {
     stage_card_in(false);
-    stage_language("ru");
+    stage_language(language);
     stage_open(&app_gameboy);
-    CHECK(stage_picture("no-card-ru"));
+    CHECK(pictured("no-card", language));
     stage_close();
     stage_card_in(true);
     stage_open(&app_gameboy);
-    CHECK(stage_picture("empty-ru"));
+    CHECK(pictured("empty", language));
     stage_close();
+}
+
+/* A long folder gets no word for the first moment, and the places stay as they are while the app
+ * looks at the card again. */
+static void nothing(void)
+{
     stage_language("en");
     char path[40];
     for (int i = 0; i < 1100; i++) {
@@ -293,28 +299,42 @@ static void play(void)
     CHECK(save && size == 8192 + GB_CLOCK_SAVE && save[0] == 3);
 }
 
-static void failures(void)
+/* The card holds a save of another size. The app leaves it as it is. */
+static void old_save(const char *language)
 {
-    stage_language("ru");
+    stage_language(language);
     stage_file("/gb/Aurora.sav", "old");
     stage_open(&app_gameboy);
     start();
-    CHECK(stage_picture("save-ru"));
+    CHECK(pictured("save", language));
     press(OS_KEY_ENTER);
     CHECK(!strcmp(stage_file_text("/gb/Aurora.sav"), "old"));
     stage_close();
     CHECK(os_remove("/gb/Aurora.sav"));
-    /* A 128 KiB save and the Color banks need more than the stage's 200 KiB. */
-    cartridge(0x1b, 4);
-    rom[0x143] = 0xc0;
-    stage_bytes("/gb/Aurora.GB", rom, sizeof rom);
+}
+
+static void too_large(const char *language)
+{
+    stage_language(language);
     stage_open(&app_gameboy);
     start();
-    CHECK(stage_picture("memory-ru"));
+    CHECK(pictured("memory", language));
     press(OS_KEY_ESC);
     CHECK(stage_is_open());
     press(OS_KEY_ESC);
     CHECK(!stage_is_open());
+}
+
+static void failures(void)
+{
+    for (int i = 0; i < LANGUAGES; i++)
+        old_save(languages[i]);
+    /* A 128 KiB save and the Color banks need more than the stage's 200 KiB. */
+    cartridge(0x1b, 4);
+    rom[0x143] = 0xc0;
+    stage_bytes("/gb/Aurora.GB", rom, sizeof rom);
+    for (int i = 0; i < LANGUAGES; i++)
+        too_large(languages[i]);
 }
 
 static void large_save(void)
@@ -541,8 +561,23 @@ static void color(void)
     CHECK(save && size == 32768 && save[0] == 2);
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_NO_ROOM, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_LOADING, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_SAVING, OS_FONT_17_BOLD, 140, 2},
+    };
+    cartridge_fits();
+    WORDS_FIT(places);
+    both_fit(TEXT_SOUND, OS_FONT_15_BOLD, TEXT_UNAVAILABLE, OS_FONT_14, 204);
+}
+
 int main(void)
 {
+    for (int i = 0; i < LANGUAGES; i++)
+        no_games(languages[i]);
     nothing();
     library();
     play();
@@ -553,5 +588,6 @@ int main(void)
     bad_rom();
     same_name();
     color();
+    words();
     TEST_END();
 }

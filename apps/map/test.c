@@ -1,5 +1,6 @@
 #include "test.h"
 #include <string.h>
+#include "picker.h"
 #include "stage/stage.h"
 extern const os_app_t app_map;
 enum { W = 257, H = 171, ROW = 772 };
@@ -437,19 +438,25 @@ static void detail_levels(void)
     stage_close();
 }
 
-static void nothing(void)
+static void no_maps(const char *language)
 {
     stage_card_in(false);
-    stage_language("ru");
+    stage_language(language);
     stage_open(&app_map);
-    CHECK(stage_picture("no-card-ru"));
+    CHECK(pictured("no-card", language));
     stage_press('d', 0);
-    CHECK(stage_picture("needs-card-ru"));
+    CHECK(pictured("needs-card", language));
     stage_close();
     stage_card_in(true);
     stage_open(&app_map);
-    CHECK(stage_picture("empty-ru"));
+    CHECK(pictured("empty", language));
     stage_close();
+}
+
+static void nothing(void)
+{
+    for (int i = 0; i < LANGUAGES; i++)
+        no_maps(languages[i]);
     stage_language("en");
     stage_open(&app_map);
     CHECK(stage_picture("empty"));
@@ -476,6 +483,70 @@ static void searching(void)
     stage_type("\n");
     CHECK(stage_picture("no-wifi"));
     stage_close();
+}
+
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_NOCARD, OS_FONT_17_BOLD, 148, 2},
+        {TEXT_FULL, OS_FONT_17_BOLD, 148, 2},
+        {TEXT_STORAGE, OS_FONT_17_BOLD, 148, 2},
+        {TEXT_CROWDED, OS_FONT_17_BOLD, 148, 2},
+        {TEXT_INSERT, OS_FONT_14, 148, 2},
+        {TEXT_MAKE_ROOM, OS_FONT_14, 148, 2},
+        {TEXT_CHECK_CARD, OS_FONT_14, 148, 2},
+        {TEXT_REMOVE, OS_FONT_14, 148, 2},
+        {TEXT_NOT_FOUND, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_MISSING, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_AREA_LIMIT, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_LARGE, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_OFFLINE, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_DENIED, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_BUSY, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_FORMAT, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_NETWORK, OS_FONT_17_BOLD, 132, 2},
+        {TEXT_SPELLING, OS_FONT_14, 132, 2},
+        {TEXT_USE_CENTER, OS_FONT_14, 132, 2},
+        {TEXT_LESS, OS_FONT_14, 132, 2},
+        {TEXT_SETTINGS, OS_FONT_14, 132, 2},
+        {TEXT_ALLOW, OS_FONT_14, 132, 2},
+        {TEXT_LATER, OS_FONT_14, 132, 2},
+        {TEXT_AGAIN, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_SAVE, OS_FONT_12_BOLD, 88, 0},
+        {TEXT_PIN, OS_FONT_12_BOLD, 88, 0},
+        {TEXT_JUMP, OS_FONT_12_BOLD, 88, 0},
+        {TEXT_SAVED, OS_FONT_12_BOLD, 88, 0},
+        {TEXT_POSITION, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_MOVE, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_BACK, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_CITY, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_LOOKING, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_FIND, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_CHOOSE, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_RANGE, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_CHECKING, OS_FONT_12, 216, 0},
+        {TEXT_CANCEL, OS_FONT_12_BOLD, 130, 0},
+        {TEXT_DETAIL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_CHECK, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_WHOLE, OS_FONT_15_BOLD, 120, 0},
+        {TEXT_CENTER, OS_FONT_15_BOLD, 120, 0},
+        {TEXT_FULL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_AREA_LIMIT, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_PART, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_CONTINUE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_READY, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_OPEN, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_DRAWING, OS_FONT_14, 216, 0},
+        {TEXT_GETTING, OS_FONT_14, 216, 0},
+    };
+    picker_fits();
+    WORDS_FIT(places);
+    both_fit(TEXT_OVERVIEW, OS_FONT_14_BOLD, TEXT_TOO_WIDE, OS_FONT_14_BOLD, 213);
+    both_fit(TEXT_DETAILED, OS_FONT_14_BOLD, TEXT_TOO_WIDE, OS_FONT_14_BOLD, 213);
+    both_fit_but("ru", TEXT_MAXIMUM, OS_FONT_14_BOLD, TEXT_TOO_WIDE, OS_FONT_14_BOLD,
+                 213);
+    both_fit(TEXT_LOW_SPACE, OS_FONT_12_BOLD, TEXT_GET, OS_FONT_12_BOLD, 218);
 }
 
 int main(void)
@@ -517,5 +588,6 @@ int main(void)
     whole_city();
     detail_levels();
     searching();
+    words();
     TEST_END();
 }

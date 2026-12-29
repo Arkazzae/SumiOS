@@ -2,6 +2,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 extern const os_app_t app_chat;
 
@@ -291,6 +292,56 @@ static void exchanged_card(void)
     stage_close();
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_START, OS_FONT_19_BOLD, 224, 0},
+        {TEXT_ASK, OS_FONT_15, 175, 0},
+        {TEXT_MISSING, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_BUSY, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_OFFLINE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_FAILED, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_AUTH, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_LIMIT, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_LENGTH, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_CANCEL, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_SAVE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_PREFS, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_REMOVE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_ERROR, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_PROFILE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_FULL, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_SHORT, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_PROFILE_SAVE, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_CUSTOM, OS_FONT_12, 105, 0},
+        {TEXT_HINT, OS_FONT_12, 110, 0},
+        {TEXT_GO, OS_FONT_12, 110, 0},
+        {TEXT_NEW, OS_FONT_12, 64, 0},
+        {TEXT_DELETE, OS_FONT_12, 84, 0},
+        {TEXT_DAMAGE, OS_FONT_15_BOLD, 148, 0},
+        {TEXT_TODAY, OS_FONT_14, 60, 0},
+        {TEXT_SETTINGS, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_SETTINGS, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_PROVIDER, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_PROVIDER, OS_FONT_15_BOLD, 87, 0},
+        {TEXT_CUSTOM, OS_FONT_14, 121, 0},
+        {TEXT_THEME, OS_FONT_15_BOLD, 100, 0},
+        {TEXT_LIGHT, OS_FONT_14, 108, 0},
+        {TEXT_DARK, OS_FONT_14, 108, 0},
+        {TEXT_MORE, OS_FONT_14, 216, 0},
+        {TEXT_WARN, OS_FONT_15, 216, 2},
+        {TEXT_RELOAD, OS_FONT_12, 216, 0},
+    };
+    static const text_place_t date[] = {{TEXT_YESTERDAY, OS_FONT_14, 60, 0}};
+    WORDS_FIT(places);
+    WORDS_FIT_BUT("en", date);
+    both_fit(TEXT_KEY, OS_FONT_15_BOLD, TEXT_FROM, OS_FONT_14, 216);
+    both_fit(TEXT_KEY, OS_FONT_15_BOLD, TEXT_NONE, OS_FONT_14, 216);
+    both_fit(TEXT_URL, OS_FONT_15_BOLD, TEXT_UNSET, OS_FONT_14, 216);
+    both_fit(TEXT_MODEL, OS_FONT_15_BOLD, TEXT_UNSET, OS_FONT_14, 216);
+}
+
 int main(void)
 {
     conversation();
@@ -305,5 +356,6 @@ int main(void)
     CHECK_EQ(stage_chat_sent(NULL), 3);
     stage_close();
     exchanged_card();
+    words();
     TEST_END();
 }

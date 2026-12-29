@@ -1,5 +1,6 @@
-#include "test.h"
+#include "picker.h"
 #include "stage/stage.h"
+#include "test.h"
 extern const os_app_t app_video;
 static unsigned char movie[4 + 17790 * 4] = "SVI1";
 /* Every way of having nothing to play, before the first file is on the card. */
@@ -13,10 +14,12 @@ static void nothing(void)
     stage_press('r', 0);
     CHECK(stage_picture("empty-pl"));
     stage_close();
-    stage_language("ru");
-    stage_open(&app_video);
-    CHECK(stage_picture("empty-ru"));
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_language(languages[i]);
+        stage_open(&app_video);
+        CHECK(pictured("empty", languages[i]));
+        stage_close();
+    }
     stage_language("en");
     /* A long folder: no word for the first moment, and never that it is empty. */
     for (int i = 0; i < 750; i++) {
@@ -34,6 +37,18 @@ static void nothing(void)
     CHECK(stage_picture("empty"));
     stage_close();
 }
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_MUTE, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_PAUSED, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_HINT, OS_FONT_12, 216, 0},
+    };
+    picker_fits();
+    WORDS_FIT(places);
+}
+
 int main(void)
 {
     nothing();
@@ -71,5 +86,6 @@ int main(void)
     stage_press(OS_KEY_ENTER, 0);
     CHECK(stage_picture("card-gone"));
     stage_close();
+    words();
     TEST_END();
 }
