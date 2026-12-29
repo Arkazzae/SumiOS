@@ -96,6 +96,8 @@ bool os_replay(const int16_t *samples, size_t count);
 
 Plays up to 512 samples. **Returns** `false` for more, or when the speaker is off. Recorder waits for the previous samples to play. Game Boy, NES, PICO-8 and Video can queue up to 1,024 samples in total so the display can keep updating. A call that would overflow the queue returns `false` and adds nothing.
 
+With the volume at 0, a game or a film runs on without sound. Its samples are taken and dropped, so keep time by the clock and not by the queue. The sound comes back when the volume goes up. Recorder closes with a message instead.
+
 ## os_ir
 
 ```c
