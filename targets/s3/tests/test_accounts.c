@@ -96,7 +96,7 @@ s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **out, co
     return s3_apps_open(k, work, out, package);
 }
 
-bool s3_sideload_asks(int64_t now) { (void)now; abort(); }
+bool s3_sideload_asks(const s3_apps_question_t *question, int64_t now) { (void)question, (void)now; abort(); }
 void s3_apps_digest(const os_package_t *p, uint8_t sha256[32]) { (void)p, (void)sha256; abort(); }
 
 const os_package_t *s3_apps_next(unsigned *at)

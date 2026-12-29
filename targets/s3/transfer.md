@@ -50,7 +50,7 @@ retrying. A completed write may already be visible.
   and publishes the name after the digest matches. A reset or physical
   removal can still leak clusters. FAT has no journal.
 - An [official package](card/README.md#apps) is known by its ID, length and
-  SHA-256. For any other the screen says "Not from SumiOS: full access", and
+  SHA-256. For any other the screen says "Not official: full access", and
   Enter also [allows that build](card/README.md#apps-from-outside-sumios).
   This needs the switch in Settings on and an ID that is not reserved. The
   build gets on the owner's list when all of its bytes are here and right,
@@ -71,7 +71,9 @@ CRC32 of the entire preceding frame in little-endian order. One request
 has one reply. Replies set bit 7. A refusal uses operation 255, an error
 number and no payload. See [the client](../../tools/portal_usb/transfer.py)
 for the numbers. For an app, 9 means that apps from outside are off, 10 a
-reserved ID, 11 no room and 12 another version of the app interface.
+reserved ID, 11 no room and 12 another version of the app interface. 13 stands
+in place of 9 and 10 when an official app has the ID: the Store has the right
+package.
 
 | Request | Value | Payload | Reply value and payload |
 | --- | --- | --- | --- |

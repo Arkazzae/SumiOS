@@ -234,7 +234,11 @@
   "card_out_remove": "Enter  Remove",
   "card_out_off": "See Settings, This device, Apps from outside SumiOS.",
   "card_out_reserved": "Only the official app may use this name.",
-  "card_out_usb": "Not from SumiOS: full access",
+  "card_out_version": "This version is not on the Store's list.",
+  "card_out_update": "The Store may have an update.",
+  "card_out_unlisted": "This version is not on the Store's list. Update it there.",
+  "card_out_unlisted_short": "Not on the Store's list",
+  "card_out_usb": "Not official: full access",
   "card_out_usb_off": "Outside apps are off",
   "card_out_reserved_short": "Name of an official app",
   "card_out": "Apps from outside"

@@ -12,7 +12,6 @@ static uint32_t lent;      /* The board's count when `s` was made. */
 static uint32_t changes;   /* For s3_apps_generation. */
 static bool writable;
 static void *portal;       /* Memory from s3_apps_lend. */
-static s3_apps_question_t question; /* Without a size there is none. */
 
 static void working(void)
 {
@@ -302,10 +301,43 @@ static bool official(const uint8_t sha[32], uint32_t size, const char *id)
     return s3_gate_open(s3_gate(sha, size, id, board->known, board->known_count, board->listed));
 }
 
+typedef struct {
+    const char *id;
+    bool found;
+} naming_t;
+
+static void same_id(void *context, const official_entry_t *e)
+{
+    naming_t *n = context;
+    n->found |= !strcmp(e->id, n->id);
+}
+
+/* Whether an official app has the id, in whatever version. */
+static bool titled(const char *id)
+{
+    for (unsigned i = 0; i < board->known_count; ++i)
+        if (!strncmp(board->known[i].id, id, sizeof board->known[i].id))
+            return true;
+    naming_t n = {.id = id};
+    return board->each && board->each(same_id, &n) && n.found;
+}
+
+/* A refusal, for the owner of an app that the Store has. */
+static s3_apps_open_t refusal(const char *id, s3_apps_open_t why)
+{
+    return titled(id) ? S3_APPS_UNLISTED : why;
+}
+
 /* The owner's answer to a package that is not official, or to its id. */
 static s3_apps_open_t says(const char *id, const uint8_t *sha)
 {
-    return board->says ? board->says(id, sha) : S3_APPS_FOREIGN;
+    s3_apps_open_t why = board->says ? board->says(id, sha) : S3_APPS_FOREIGN;
+    return why == S3_APPS_OFF || why == S3_APPS_RESERVED ? refusal(id, why) : why;
+}
+
+s3_apps_open_t s3_apps_says(const char *id, const uint8_t *sha256)
+{
+    return board ? says(id, sha256) : S3_APPS_FOREIGN;
 }
 
 static bool allowed(const uint8_t *sha)
@@ -454,24 +486,26 @@ static bool superseded(const os_package_t *p)
     return board->each && board->each(same_version, &l) && l.found;
 }
 
-/* Asks about a package that is whole and runs here. `sha` is of all of it. */
-static s3_apps_open_t ask(const os_package_t *p, const uint8_t sha[32])
+static s3_apps_question_t *question(uint8_t *work)
 {
-    question = (s3_apps_question_t){.size = p->size};
-    memcpy(question.sha256, sha, sizeof question.sha256);
-    memcpy(question.id, p->id, sizeof question.id);
-    memcpy(question.version, p->version, sizeof question.version);
-    return S3_APPS_ASKS;
+    return (s3_apps_question_t *)(void *)work;
 }
 
-const s3_apps_question_t *s3_apps_question(void)
+/* Asks about a package that is whole and runs here. `sha` is of all of it.
+ * Neither is in `work`. */
+static s3_apps_open_t ask(const os_package_t *p, const uint8_t sha[32], uint8_t *work)
 {
-    return question.size ? &question : NULL;
+    s3_apps_question_t *q = question(work);
+    *q = (s3_apps_question_t){.size = p->size, .titled = titled(p->id)};
+    memcpy(q->sha256, sha, sizeof q->sha256);
+    memcpy(q->id, p->id, sizeof q->id);
+    memcpy(q->version, p->version, sizeof q->version);
+    return S3_APPS_ASKS;
 }
 
 /* App `f` of the catalog through the gate and into the app window. `copied`:
  * it came from the card just now, so nothing is lost with it. */
-static s3_apps_open_t launch(int f, bool copied, const os_app_t **app, const os_package_t **package)
+static s3_apps_open_t launch(int f, bool copied, uint8_t *work, const os_app_t **app, const os_package_t **package)
 {
     if (f < 0 || f >= s->library.catalog.count)
         return S3_APPS_GONE;
@@ -486,9 +520,10 @@ static s3_apps_open_t launch(int f, bool copied, const os_app_t **app, const os_
          * that were allowed goes like any other: the next open reads the
          * card's file again, and asks about that one. */
         bool bad = damaged(p);
+        s3_apps_open_t refused = refusal(p->id, S3_APPS_FOREIGN); /* While it is there. */
         if (why == S3_APPS_ASKS && !copied && !bad) {
             s3_apps_open_t runs = s3_apps_runs(p);
-            return runs ? runs : ask(p, sha);
+            return runs ? runs : ask(p, sha, work);
         }
         /* The copy goes, and the next open copies the card's file again. */
         if (bad || (!allowed(sha) && (copied || superseded(p)))) {
@@ -498,7 +533,7 @@ static s3_apps_open_t launch(int f, bool copied, const os_app_t **app, const os_
             restart(s);
             ++changes;
         }
-        return why == S3_APPS_ASKS ? S3_APPS_FOREIGN : why;
+        return why == S3_APPS_ASKS ? refused : why;
     }
     image_t pin = {.size = size};
     for (unsigned i = 0; i < 8; ++i)
@@ -547,36 +582,34 @@ static s3_apps_open_t inspect(int k, const char *id, uint8_t *work)
     s3_apps_open_t why = s3_apps_runs(&head);
     if (!why)
         why = says(id, sha);
-    return why == S3_APPS_ASKS ? ask(&head, sha) : why;
+    return why == S3_APPS_ASKS ? ask(&head, sha, work) : why;
 }
 
 /* Adds to the question what is in flash of the app. */
-static void compare(const os_package_t *p)
+static void compare(const os_package_t *p, uint8_t *work)
 {
-    digest((const uint8_t *)p, p->size, question.installed);
-    question.replaces = true;
-    question.flash = !s3_apps_runs(p) && (official(question.installed, p->size, p->id) ||
-                                          says(p->id, question.installed) == S3_APPS_READY);
+    s3_apps_question_t *q = question(work);
+    digest((const uint8_t *)p, p->size, q->installed);
+    q->replaces = true;
+    q->flash = !s3_apps_runs(p) && (official(q->installed, p->size, p->id) ||
+                                    says(p->id, q->installed) == S3_APPS_READY);
 }
 
 s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app,
                                   const os_package_t **package)
 {
-    (void)work; /* Nothing is read from the card. */
-    question.size = 0;
     *app = NULL;
     *package = NULL;
-    int f = there(k) ? catalog_find(&s->library.catalog, library_app(&s->library, k, "en").id) : -1;
+    int f = work && there(k) ? catalog_find(&s->library.catalog, library_app(&s->library, k, "en").id) : -1;
     if (f < 0)
         return S3_APPS_GONE;
     s3_apps_open_t why = s3_apps_runs(catalog_app(&s->library.catalog, f));
-    return why ? why : launch(f, false, app, package);
+    return why ? why : launch(f, false, work, app, package);
 }
 
 s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
                             const os_package_t **package)
 {
-    question.size = 0;
     *app = NULL;
     *package = NULL;
     if (!work || !there(k))
@@ -600,11 +633,11 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
         if (copied && !why)
             why = inspect(k, id, work);
         if (copied && why == S3_APPS_ASKS && p)
-            compare(p);
+            compare(p, work);
         if (copied && why == S3_APPS_ASKS)
             return why;
         if (copied && why)
-            return p ? launch(installed, false, app, package) : why;
+            return p ? launch(installed, false, work, app, package) : why;
         if (p)
             before = s->library.catalog.first[installed];
     } else if (!a.flash) {
@@ -614,7 +647,7 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
         uint32_t size = library_cover_file(&s->library, k, &f) ? f.size : 0;
         if (!named(id, size)) {
             int installed = a.installed ? catalog_find(&s->library.catalog, id) : -1;
-            return installed < 0 ? answer : launch(installed, false, app, package);
+            return installed < 0 ? answer : launch(installed, false, work, app, package);
         }
     }
     int f = -1;
@@ -634,7 +667,7 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
         return (unsigned)why < sizeof reasons / sizeof *reasons ? reasons[why] : S3_APPS_GONE;
     /* Without room for the card's version, the one before opens. */
     copied &= s->library.catalog.first[f] != before;
-    return launch(f, copied, app, package);
+    return launch(f, copied, work, app, package);
 }
 
 s3_apps_open_t s3_apps_install(const uint8_t *bytes, uint32_t size)

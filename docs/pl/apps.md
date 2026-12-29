@@ -117,7 +117,8 @@ Taka apka dostaje pełny dostęp do urządzenia. Może odczytać zapisane hasła
 
 - Zgoda dotyczy dokładnie tej kompilacji. Nowa wersja zapyta ponownie, tak samo jak ta sama wersja zbudowana jeszcze raz. Jeśli masz starszą, która może się otworzyć, otworzy ją `Esc`.
 - Apka, która korzysta z internetu, zapyta potem o swoje serwery.
-- Poczta, Hasła i inne apki, które pracują z twoimi kontami, mają swoje nazwy na wyłączność. Pakiet, który użyje takiej nazwy, dostanie komunikat **Tej nazwy może używać tylko oficjalna aplikacja.**
+- Zapytać może też stara wersja apki ze Sklepu. Najpierw poszukaj tam aktualizacji.
+- Poczta, Hasła i inne apki, które pracują z twoimi kontami, otwierają się tylko w wersjach z listy Sklepu. Każda inna pokaże komunikat **Tej wersji nie ma na liście Sklepu. Zaktualizuj ją tam.**
 - Apki, na które zezwolono, są na liście pod przełącznikiem. Żeby zabrać którąś z urządzenia, naciśnij na niej `Enter` i jeszcze raz `Enter`. Jej plik na karcie i to, co zapisała, zostają.
 - Na liście mieści się 31 kompilacji. Następna wypycha najstarszą, a tamta apka przy kolejnym otwarciu zapyta ponownie.
 - Po wyłączeniu przełącznika żadna z tych apek się nie otworzy. Zostają w urządzeniu i na liście, więc po ponownym włączeniu otwierają się bez pytania.

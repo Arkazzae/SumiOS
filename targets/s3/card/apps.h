@@ -68,12 +68,14 @@ typedef enum {
     S3_APPS_FOREIGN,  /* Not from an official source. */
     S3_APPS_OFF,      /* The same, and the owner's switch for such apps is off. */
     S3_APPS_RESERVED, /* The same, under an id that only official apps may have. */
+    S3_APPS_UNLISTED, /* In place of these three, when an official app has the id: an old
+                       * version of it, or a build from somewhere else. Nobody can tell. */
     /* Only from the app host (../app.h), for a large app. */
     S3_APPS_BUSY,     /* Its memory did not get free in time. */
     S3_APPS_PORTAL,   /* The Portal over USB has its memory. */
     S3_APPS_WAIT,     /* Its memory is not free yet. Not a refusal. */
-    S3_APPS_ASKS,     /* The owner has to allow it first, see s3_apps_question.
-                       * Not a refusal. */
+    S3_APPS_ASKS,     /* The owner has to allow it first. Not a refusal. `work` starts
+                       * with an s3_apps_question_t. */
 } s3_apps_open_t;
 
 typedef struct {
@@ -141,20 +143,24 @@ int s3_apps_find(const char *id); /* Or -1. */
  * away, and the same call copies it once its SHA-256 is allowed. */
 s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
                             const os_package_t **package);
-/* What S3_APPS_ASKS is about. */
+/* What S3_APPS_ASKS is about. The two opens leave it in `work`, which is
+ * aligned to 4 bytes, and s3_apps_install leaves none. */
 typedef struct {
     uint8_t sha256[32], installed[32];
     uint32_t size;
     char id[16], version[16];
     bool replaces; /* `installed` is the build in flash that it would replace. */
     bool flash;    /* And that one may open instead, see s3_apps_open_flash. */
+    bool titled;   /* An official app has the id, see S3_APPS_UNLISTED. */
 } s3_apps_question_t;
-/* NULL unless the last open gave S3_APPS_ASKS. */
-const s3_apps_question_t *s3_apps_question(void);
+_Static_assert(sizeof(s3_apps_question_t) <= S3_APPS_WORK, "the question in the library's work");
 /* Opens the version in flash and leaves the card alone. */
 s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app,
                                   const os_package_t **package);
 
+/* The owner's answer to a package that is not official, or without a SHA-256
+ * to its id: permit_says, with S3_APPS_UNLISTED where that says more. */
+s3_apps_open_t s3_apps_says(const char *id, const uint8_t *sha256);
 /* Whether these are the id, size and SHA-256 of an official package. */
 bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32]);
 /* The same source of offers for the on-device Store and USB Portal. */

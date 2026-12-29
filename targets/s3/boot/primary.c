@@ -45,6 +45,12 @@ static bool launch(desktop_t *d, const char *id)
     s3_select(d, APPS + (unsigned)k);
     return dispatch(d, S3_KEY_ENTER) && d->view == APPS;
 }
+
+/* The build's table knows both apps by their ids. With S3_KNOWN=0 it is empty. */
+static bool refused(const desktop_t *d)
+{
+    return d->view == HOME && (d->refused == S3_APPS_UNLISTED || d->refused == S3_APPS_OFF);
+}
 #endif
 
 void probe(void)
@@ -58,7 +64,7 @@ void probe(void)
 #ifdef S3_BOOT_APPS
     s3_library_start(emit);
     if (!launch(&d, "qr")) {
-        if (d.view != HOME || d.refused != S3_APPS_OFF) {
+        if (!refused(&d)) {
             emit("!unexpected-launch\n");
             return;
         }
@@ -94,7 +100,7 @@ void probe(void)
     for (unsigned step = 0; step < FRAME_COUNT; ++step) {
 #ifdef S3_BOOT_APPS
         bool open = exercise(&d, step);
-        if (step == 13 && !open && d.view == HOME && d.refused == S3_APPS_OFF) {
+        if (step == 13 && !open && refused(&d)) {
             emit(s3_apps_find("level") < 0 ? "@level-refused\n" : "@level-kept\n");
             emit("@desktop-ok\n");
             return;

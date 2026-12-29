@@ -7,7 +7,7 @@
 
 s3_apps_open_t s3_transfer_says(const char *id, uint32_t size, const uint8_t sha256[32])
 {
-    return s3_apps_official(id, size, sha256) ? S3_APPS_READY : permit_says(id, sha256);
+    return s3_apps_official(id, size, sha256) ? S3_APPS_READY : s3_apps_says(id, sha256);
 }
 
 /* The list goes first, because s3_apps_install asks it. Until the store is

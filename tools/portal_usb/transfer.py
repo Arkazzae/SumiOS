@@ -34,6 +34,9 @@ ERRORS = {
     11: "No room on the device. Remove an app there and try again",
     12: "The app does not run on this version of SumiOS. Update the device, or build the app with "
         "the SDK of its version",
+    13: "This version of the app is not on the Store's list. Take the newest one from the Store. "
+        "For a build of your own turn on Settings, This device, Apps from outside SumiOS. Apps that "
+        "work with accounts, such as mail, need another id in app.json",
 }
 
 

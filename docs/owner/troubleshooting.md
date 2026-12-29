@@ -24,8 +24,8 @@ Find the message or what you see.
 | **Restarted after an error.** | The system itself stopped | Open **Settings → This device → Last error** and copy it into a bug report |
 | **Needs the microSD card** | The app was never opened on this device | Put the card in and open it once |
 | **The microSD card is not FAT32** | The card has another format | [Format it](apps.md#prepare-the-card). This erases it |
-| **See Settings, This device, Apps from outside SumiOS.** | The app is not one of the project's, or from another build, and such apps are off | [Turn them on](apps.md#apps-from-outside-sumios) if you trust it, or [take the package](apps.md#add-an-app-from-the-card) made for your version |
-| **Only the official app may use this name.** | The app works with your accounts, and this package is not the project's or is a very old version | Install the app from the **Store**. If the message stays, remove the file from `apps` on the card |
+| **See Settings, This device, Apps from outside SumiOS.** | The app is not one of the project's, and such apps are off | [Turn them on](apps.md#apps-from-outside-sumios) if you trust it |
+| **This version is not on the Store's list. Update it there.** | It is an old version of an app from the Store, or a package from somewhere else under its name | Update or install the app in the **Store**. If the message stays, remove its file from `apps` on the card. For a build of your own, see [apps from outside](apps.md#apps-from-outside-sumios) |
 | **Not from an official source** | The copy in flash is damaged | Open the app again with the card in, or install it from the **Store** |
 | An app asks again if you allow it | Its file has changed, 31 newer ones came after it, or it is an old version of an app from the **Store** | Update it in the **Store**, or [allow it](apps.md#apps-from-outside-sumios) again if you trust the new file |
 | **Needs a newer system** | The app needs a newer SumiOS | [Install a newer one](updates.md) |

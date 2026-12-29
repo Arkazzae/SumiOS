@@ -199,9 +199,10 @@ class Transfers(unittest.TestCase):
             self.assertTrue(self.port.holds("sample", APP))
             self.assertFalse(self.port.permits(APP))
         self.port.switch(False)
-        self.refused(9, APP[:-1] + b"X")
+        # Under its id it may be an old version: the Store has the right one.
+        self.refused(13, APP[:-1] + b"X")
         # The right bytes under another id, or with another size.
-        for size, name, error in ((len(APP), "other", 9), (len(APP) - 4, "sample", 9), (0, "sample", 8)):
+        for size, name, error in ((len(APP), "other", 9), (len(APP) - 4, "sample", 13), (0, "sample", 8)):
             with self.subTest(name=name, size=size), \
                     self.assertRaisesRegex(ValueError, re.escape(usb.ERRORS[error])):
                 usb.offer(self.port, usb.APP, size, DIGEST, name)

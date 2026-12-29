@@ -234,7 +234,11 @@
   "card_out_remove": "Enter  Usuń",
   "card_out_off": "Zobacz Ustawienia, O urządzeniu, Aplikacje spoza SumiOS.",
   "card_out_reserved": "Tej nazwy może używać tylko oficjalna aplikacja.",
-  "card_out_usb": "Spoza SumiOS: pełny dostęp",
+  "card_out_version": "Tej wersji nie ma na liście Sklepu.",
+  "card_out_update": "Sklep może mieć aktualizację.",
+  "card_out_unlisted": "Tej wersji nie ma na liście Sklepu. Zaktualizuj ją tam.",
+  "card_out_unlisted_short": "Brak na liście Sklepu",
+  "card_out_usb": "Nieoficjalna: pełny dostęp",
   "card_out_usb_off": "Aplikacje spoza SumiOS wył.",
   "card_out_reserved_short": "Nazwa oficjalnej aplikacji",
   "card_out": "Spoza SumiOS"

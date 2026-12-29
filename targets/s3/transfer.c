@@ -12,7 +12,7 @@ enum {
     DATA = 4, PULL, FINISH, ERROR_REPLY = 255,
     HEAD = 11, CRC = 4, PAYLOAD = 1024, OFFER = 16 + 32,
     BAD_FRAME = 1, CANCELLED, TIMED_OUT, INVALID_PATH, CARD_IO, EXISTS, WRONG_HASH, PACKAGE,
-    OUTSIDE_OFF, RESERVED_ID, NO_ROOM, NOT_FOR_THIS,
+    OUTSIDE_OFF, RESERVED_ID, NO_ROOM, NOT_FOR_THIS, NOT_LISTED,
 };
 static const uint8_t magic[] = {'S','F','T','1'};
 static struct {
@@ -100,7 +100,7 @@ static void fail(unsigned error)
 static void refuse(s3_apps_open_t why)
 {
     fail(why == S3_APPS_OFF ? OUTSIDE_OFF : why == S3_APPS_RESERVED ? RESERVED_ID :
-         why == S3_APPS_FULL ? NO_ROOM :
+         why == S3_APPS_FULL ? NO_ROOM : why == S3_APPS_UNLISTED ? NOT_LISTED :
          why == S3_APPS_TOO_NEW || why == S3_APPS_TOO_OLD ? NOT_FOR_THIS : PACKAGE);
 }
 

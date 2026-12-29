@@ -396,7 +396,7 @@ static void transfer_view(const desktop_t *d)
             TEXT_CARD_USB_WAIT, TEXT_CARD_USB_FRAME, TEXT_CARD_USB_DECLINED, TEXT_CARD_USB_TIMEOUT,
             TEXT_CARD_USB_PATH, TEXT_CARD_USB_IO, TEXT_CARD_USB_EXISTS, TEXT_CARD_USB_HASH,
             TEXT_CARD_CHANGED, TEXT_CARD_OUT_USB_OFF, TEXT_CARD_OUT_RESERVED_SHORT, TEXT_FULL,
-            TEXT_CARD_CHANGED,
+            TEXT_CARD_CHANGED, TEXT_CARD_OUT_UNLISTED_SHORT,
         };
         label(120, 73, s3_text(errors[v->error]), BODY, GFX_CENTER, v->error ? 0xfaca : WHITE);
         return;
