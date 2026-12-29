@@ -205,7 +205,8 @@ restart. SNTP takes the clock over whenever it answers.
 Platform hooks: `svc_random`, `svc_utc`, `svc_count`, `svc_turn` and
 `interrupted()`. `svc_count` is a counter that runs within a turn, the
 CPU's cycles on the Cardputer. `svc_turn` says how many of its counts a
-turn may use, 0 for one budget. Outside a
+turn may use, 0 for one budget. A film played without sound counts as
+nothing here, so a handshake beside it may make a frame late. Outside a
 fiber every wait fails at once.
 
 ## Memory and size
