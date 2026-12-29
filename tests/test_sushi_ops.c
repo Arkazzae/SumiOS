@@ -617,7 +617,7 @@ static void anything(void)
     static uint8_t large[DATA_MAX];
     for (int kind = 0; kind < 6; kind++) {
         for (size_t i = 0; i < sizeof large; i++)
-            large[i] = (uint8_t)(kind == 0 ? next() : "\n(1a["[kind - 1]);
+            large[i] = kind == 0 ? (uint8_t)next() : (uint8_t)"\n(1a["[kind - 1];
         for (int op = 0; op < OPS; op++) {
             step_t s = step_of(op, 5, op_info[op].parameter == KEY ? "k" : "");
             survives(&s, large, sizeof large);
