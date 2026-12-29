@@ -779,6 +779,23 @@ static bool in_ring(int16_t value)
     return false;
 }
 
+/* The chip does not take the next write, after some pictures if there is a
+ * `value` for them. What the sound task says once the speaker is off. */
+static int broken(int16_t value, unsigned volume)
+{
+    if (value)
+        frames(30, 5, value);
+    codec.nack = codec.writes + 1;
+    audio_model.period = 3;
+    int delay = 0;
+    for (unsigned i = 0; i < 2000 && delay != S3_SPEAKER_ERROR; ++i)
+        delay = step(volume ? 6 : 0);
+    codec.nack = 0;
+    codec.failed = false;
+    audio_model.period = 0;
+    return delay;
+}
+
 /* At volume 0 a game or a film runs on, and the chip sleeps. */
 static void muted(const char *app)
 {
@@ -809,22 +826,35 @@ static void muted(const char *app)
     CHECK(started && !in_ring(OLD));
     frames(30, 5, NEW);
     CHECK(audio_model.audible > audible && !in_ring(OLD));
-    /* A fault of the chip still ends the sound, also on the way to silence. */
-    for (unsigned volume = 0; volume <= 5; volume += 5) {
-        CHECK(os_voice(OS_SPEAKER));
-        frames(30, 5, NEW);
-        CHECK(started);
-        codec.nack = codec.writes + 1;
-        audio_model.period = 3;
-        int delay = 0;
-        for (unsigned i = 0; i < 2000 && delay != S3_SPEAKER_ERROR; ++i)
-            delay = step(volume ? 6 : 0);
-        CHECK_EQ(delay, S3_SPEAKER_ERROR);
-        CHECK(!s3_pcm_active() && !started);
-        codec.nack = 0;
-        codec.failed = false;
-        audio_model.period = 0;
+    /* A fault of the chip ends the app that has sound waiting. */
+    int delay = broken(NEW, 5);
+    CHECK_EQ(delay, S3_SPEAKER_ERROR);
+    CHECK(!s3_pcm_active() && !started);
+    /* On the way to silence it costs nothing. Raised again, the app sounds. */
+    CHECK(os_voice(OS_SPEAKER));
+    delay = broken(NEW, 0);
+    CHECK_EQ(delay, S3_SPEAKER_ERROR);
+    CHECK(s3_pcm_active() && !started);
+    frames(30, 0, OLD);
+    audible = audio_model.audible;
+    frames(30, 5, NEW);
+    CHECK(started && audio_model.audible > audible + 10);
+    /* With nothing waiting it stays too, until what comes next fails as well. */
+    for (unsigned i = 0; i < 40 && s3_pcm_queued(); ++i, now += 6) {
+        retire();
+        s3_voice_step(now, 5);
     }
+    CHECK(!s3_pcm_queued());
+    delay = broken(0, 5);
+    CHECK_EQ(delay, S3_SPEAKER_ERROR);
+    CHECK(s3_pcm_active() && !started);
+    int16_t block[368];
+    for (unsigned i = 0; i < 368; ++i)
+        block[i] = NEW;
+    CHECK(os_replay(block, 368));
+    delay = broken(0, 5);
+    CHECK_EQ(delay, S3_SPEAKER_ERROR);
+    CHECK(!s3_pcm_active() && !started);
     audio_model.period = 3;
     /* The microphone does not depend on the volume. */
     owner = "recorder";
