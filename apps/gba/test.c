@@ -371,7 +371,8 @@ static void chips(void)
     CHECK(stage_picture("stopped"));
     const uint8_t *save = stage_file_bytes("/gba/Chip.gba.sav", &n);
     CHECK(save && n == 65536 && save[0x9234] == 0x42 && save[0x9235] == 255);
-    /* It loads again. Files of another size are refused, but for 32 KiB of 0.1.0. */
+    /* It loads again. Files of another size are refused. 32 KiB
+     * come from 0.1.0, which could not save in Flash: they count as empty and stay. */
     CHECK(!opened(&m, "Chip.gba"));
     CHECK_EQ(gba_read(m.gba, 0x0e009234, 1), 0x42);
     gba_close(&m);
@@ -379,9 +380,11 @@ static void chips(void)
     file[5] = 77;
     stage_bytes("/gba/Chip.gba.sav", file, 32768);
     CHECK(!opened(&m, "Chip.gba"));
-    CHECK_EQ(gba_read(m.gba, 0x0e000005, 1), 77);
-    CHECK_EQ(gba_read(m.gba, 0x0e008000, 1), 255);
+    CHECK_EQ(gba_read(m.gba, 0x0e000005, 1), 255);
+    CHECK(gba_save(&m));
     gba_close(&m);
+    save = stage_file_bytes("/gba/Chip.gba.sav", &n);
+    CHECK(save && n == 32768 && save[5] == 77);
     stage_bytes("/gba/Chip.gba.sav", file, sizeof file);
     CHECK(opened(&m, "Chip.gba"));
     gba_close(&m);

@@ -23,8 +23,9 @@ pages while you play. Leave the card inserted.
 Save in the game and choose **Save and return** in the pause menu. A game called
 `Flight.gba` uses `Flight.gba.sav` in the same folder. The file has 32 KiB for SRAM,
 64 or 128 KiB for Flash and 8 KiB for EEPROM. Saves of another size are refused,
-except 512 bytes of a small EEPROM. Keep backups when testing. If a game stops on
-an error, the app writes the save first.
+except 512 bytes of a small EEPROM. Version 0.1.0 left 32 KiB without a save for
+Flash games. Such a file counts as empty and stays until the game saves. Keep
+backups when testing. If a game stops on an error, the app writes the save first.
 
 The first start of a game searches its file for the kind of save. That takes up to
 20 seconds for 32 MiB. The app remembers it for the last 16 games.
