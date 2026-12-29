@@ -476,11 +476,13 @@ holds every function that turns a cache off to the rule.
 
 [system.c](system.c) runs the stack in the product. The switch in Settings lends
 it `ram_ble` and reads the bonds, and that is all: the radio runs on demand, while
-the Keyboard app sends over Bluetooth or a pairing window is open, and 30 s
+Keyboard or Sushi uses Bluetooth or a pairing window is open, and 30 s
 longer. With the switch off nothing runs. In the dark only a connection that
 somebody types over stays, and that one keeps the display on, as USB does.
 When the screen locks, the reports that still wait are dropped, all keys go up and
-the app has to ask again. What the controller has already still goes out.
+the app has to ask again. The controller can still send up to eight packets
+it already has. Sushi uses two packets per character, one to press the key
+and one to release it.
 
 Wi-Fi and Bluetooth share one PHY, and one of them has it at a time:
 
@@ -538,7 +540,7 @@ bool ble_pair(ble_host_t *);
 void ble_stop_pairing(ble_host_t *);
 bool ble_forget(ble_host_t *, unsigned index);
 bool ble_send(ble_host_t *, unsigned report, const uint8_t *bytes, size_t size);
-void ble_drop(ble_host_t *);
+void ble_drop(ble_host_t *, bool keep_releases);
 void ble_battery(ble_host_t *, unsigned percent);
 void ble_facts(const ble_host_t *, ble_facts_t *);
 uint32_t ble_poll(ble_host_t *);
@@ -549,7 +551,8 @@ USB reports: 1 keyboard (8 octets), 2 mouse (4) and 3 media keys (2, one
 16-bit usage, which USB does not have yet). A report that releases keys may use
 room kept back in the queue, so a full queue never swallows it.
 `ble_drop` takes back the reports that the controller does not have yet, as
-when the screen locks in the middle of a text.
+when the screen locks in the middle of a text. If the keyboard already
+closed, `keep_releases` lets the queued releases through.
 `ble_facts` gives the state, the window, the code, the bonds, the LEDs
 and the last failure, as a `bt_facts_t` of
 [radio.h](../../../components/radio/include/radio/radio.h).
