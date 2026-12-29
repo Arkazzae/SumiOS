@@ -8,6 +8,7 @@
 #include "../consent.c"
 #include "../net/portal.h"
 #include "../store.h"
+#include "../torch.h"
 #include "../svc/jobs.h"
 #include "../svc/room.h"
 #include "../svc/settings.h"
@@ -1033,6 +1034,66 @@ static void sushi(void)
     }
 }
 
+/* The same name on an outside package gives no control over the panel. */
+static torch_light_t *lamp;
+
+static void torch_open(void *memory, int64_t now)
+{
+    (void)now;
+    lamp = memory;
+    *lamp = (torch_light_t){TORCH_V1, TORCH_MAX};
+}
+
+static void torch(void)
+{
+    fresh();
+    PACK(0, S3_TORCH, "")->package.network = 0;
+    PACK(1, S3_TORCH, "")->package.network = 0;
+    PACK(2, "torchlight", "")->package.network = 0;
+    packs[1].genuine = false;
+    os_app_t dummy = app;
+    dummy.open = torch_open;
+    given = &dummy;
+    CHECK_EQ(s3_app_torch(), -1);
+    CHECK(!s3_app_open(0, d.now));
+    CHECK_EQ(lamp->version, TORCH_PWM);
+    CHECK_EQ(s3_app_torch(), 10);
+    lamp->level = 7;
+    CHECK_EQ(s3_app_torch(), 7);
+    lamp->level = 0;
+    CHECK_EQ(s3_app_torch(), 0);
+    lamp->level = 11;
+    CHECK_EQ(s3_app_torch(), -1);
+    lamp->level = 10;
+    s3_app_close();
+    CHECK_EQ(s3_app_torch(), -1);
+    for (int i = 1; i <= 2; ++i) {
+        CHECK(!s3_app_open(i, d.now));
+        CHECK_EQ(lamp->version, TORCH_V1);
+        lamp->version = TORCH_PWM;
+        CHECK_EQ(s3_app_torch(), -1);
+        s3_app_close();
+    }
+    given = &app;
+    CHECK(!s3_app_open(0, d.now)); /* No protocol at the start of the state. */
+    CHECK_EQ(s3_app_torch(), -1);
+    s3_app_close();
+
+    awake_facts_t facts = {.off = 30000000};
+    CHECK_EQ(s3_torch_light(10, true, true, true, 76, 0, &facts), 76);
+    CHECK_EQ(s3_torch_light(0, true, true, true, 76, 0, &facts), 76);
+    CHECK_EQ(s3_torch_light(7, false, false, false, 76, 0, &facts), 76);
+    CHECK_EQ(s3_torch_light(-1, true, false, false, 76, 0, &facts), 76);
+    CHECK_EQ(s3_torch_light(0, true, false, false, 76, 0, &facts), 0);
+    CHECK_EQ(s3_torch_light(7, true, false, true, 76, 0, &facts), 179);
+    CHECK_EQ(facts.held, 0);
+    awake_t screen = {0};
+    int64_t next;
+    CHECK_EQ(awake_at(&screen, facts.off, &facts, &next), AWAKE_DARK);
+    CHECK_EQ(s3_torch_light(10, true, false, false, 76, 0, &facts), 255);
+    CHECK_EQ(facts.held, 1000000);
+}
+
 /* ---- A large app, which first waits for its memory ---- */
 
 /* The rest of a start. Until the app is open nobody may connect, and Settings
@@ -1131,6 +1192,7 @@ int main(void)
     outside();
     toolkit();
     sushi();
+    torch();
     large();
     TEST_END();
 }
