@@ -20,7 +20,9 @@ def build(directory, compiler, openssl, native):
     library = directory / ("native.so" if native else "reference.so")
     if native:
         caller = directory / "caller.c"
-        caller.write_text('const char *s3_app_id(void) { return "passwords"; }\n')
+        caller.write_text('#include <stdbool.h>\n'
+                          'const char *s3_app_id(void) { return "passwords"; }\n'
+                          'bool s3_app_sushi(void) { return false; }\n')
         args = ["-DS3_BOOT_APPS", "-Icomponents/gfx/include", caller,
                 TARGET / "vault.c", TARGET / "vault_gcm.c", TARGET / "crypto/ghash.c", TARGET / "tests/vault_random.c",
                 TARGET / "tests/vault_engine.c", TARGET / "boot/loader/sha256.c"]

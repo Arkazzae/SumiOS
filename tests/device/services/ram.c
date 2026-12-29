@@ -49,6 +49,7 @@ static void result(const char *name, int a, int b, int c, bool ok)
 }
 
 const char *s3_app_id(void) { return "passwords"; }
+bool s3_app_sushi(void) { return false; }
 
 static void vault_probe(void)
 {

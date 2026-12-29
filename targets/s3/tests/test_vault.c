@@ -7,6 +7,8 @@
 static const char *app = "passwords";
 extern bool no_sha, no_aes;
 const char *s3_app_id(void) { return app; }
+static bool genuine; /* The gate's verdict, as app_host.c joins it with the id. */
+bool s3_app_sushi(void) { return genuine && !strcmp(app, S3_SUSHI); }
 
 static bool zeroed(const uint8_t *p, size_t n)
 {
@@ -76,6 +78,29 @@ static void derive(void)
     CHECK_EQ(os_derived(key), -1);
 }
 
+/* Sushi gets the random numbers and nothing else, and its id gives nothing. */
+static void sushi(void)
+{
+    uint8_t salt[16] = {1}, key[32] = {0}, sealed[17], out[20];
+    app = "passwords";
+    CHECK(os_seal(key, salt, key, 1, sealed) && os_derive("sample passphrase", salt));
+    app = S3_SUSHI;
+    CHECK(!os_entropy(key, 32) && zeroed(key, sizeof key));
+    genuine = true;
+    CHECK(os_entropy(key, 32) && !zeroed(key, sizeof key));
+    CHECK(!os_entropy(key, 0) && !os_entropy(key, 65) && !os_entropy(NULL, 32));
+    CHECK_EQ(os_derived(key), -1); /* Not that of another app either. */
+    s3_vault_step();
+    CHECK(!s3_vault_pending() && !os_derive("sample passphrase", salt));
+    CHECK(!os_totp_mac(key, 32, salt, out) && !os_seal(key, salt, key, 1, sealed));
+    memset(key, 0, sizeof key);
+    CHECK(!os_unseal(key, salt, sealed, 1, out));
+    app = "notes";
+    CHECK(!os_entropy(key, 32));
+    genuine = false;
+    app = "passwords";
+}
+
 static void gcm(void)
 {
     uint8_t key[32] = {0}, iv[12] = {0};
@@ -126,5 +151,6 @@ int main(void)
     CHECK(!os_entropy(NULL, 16));
     derive();
     gcm();
+    sushi();
     TEST_END();
 }
