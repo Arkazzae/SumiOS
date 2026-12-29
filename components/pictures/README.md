@@ -27,7 +27,8 @@ A side has at most 65,535 pixels. Files gives the decoders 46,400 bytes, and wit
 - JPEG scales while it decodes, to 1/2, 1/4 or 1/8, so its size hardly matters. A progressive one
   that is wide may be sharpened only to 1/2 or 1/4 when it is zoomed.
 - A JPEG with several scans can have up to 24. With more, what they give is shown and the result is
-  `PICTURE_DAMAGED`. A segment holds each table at most twice.
+  `PICTURE_DAMAGED`. A segment of quantization tables has at most 1,032 bytes, twice what the four
+  take, and one of Huffman codes 2,184, enough for all eight.
 - No call reads the card for longer than a second, or a second more than the work it was given, at
   0.48 ms a read and 0.30 ms a sector. What needs more is `PICTURE_DAMAGED`. The longest opening of
   about 12,500 pictures that come with macOS and its apps takes 35 ms of that, and the photos of 12
