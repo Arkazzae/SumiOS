@@ -102,7 +102,7 @@ class Cable:
     local, there, host = LOCAL, PEER, "192.168.77.1"
 
     def __init__(self, language="en", images=()):
-        self.frames = []
+        self.frames, self.sent = [], []
         self.now = 0  # The device's clock in ms.
         self.redrawn = False
         self.streams = {}
@@ -167,6 +167,8 @@ class Cable:
 
     def exchange(self, frame=b""):
         with self.lock:
+            if 14 <= len(frame) <= 1514:
+                self.sent.append(frame)
             self.p.stdin.write(struct.pack("<H", len(frame)) + (frame if 14 <= len(frame) <= 1514 else b""))
             self.p.stdin.flush()
             return self.read()

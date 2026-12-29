@@ -2,7 +2,7 @@
 import { fileUrl, list, put, q, request } from './api.js'
 import { cardChanged, localNow, onCardChange } from './device.js'
 import { h, icon, PATHS } from './dom.js'
-import { editorFor, fileIcon, join, makeInspector, ordered } from './file-view.js'
+import { editorFor, fileIcon, join, makeInspector, needsCable, ordered } from './file-view.js'
 import { errorText, fold, size, t, when } from './i18n.js'
 import { hint, moveInList } from './shortcuts.js'
 
@@ -201,7 +201,7 @@ export function makeFiles(body, { menu, openApp }, first) {
     }
     const row = h('tr', { onContextmenu: options })
     row.entry = entry
-    const download = { href: fileUrl(full, true), download: name }
+    const download = !dir && !needsCable(full) && { href: fileUrl(full, true), download: name }
     function options(e) {
       if (!available()) return
       const items = dir ? [
@@ -211,7 +211,7 @@ export function makeFiles(body, { menu, openApp }, first) {
         { text: t('filePreview'), run: () => preview(entry) },
         ...(editor ? [{ text: t(editor === 'paint' ? 'filePaint' : 'fileNotes'), run: () => openApp(editor, full) }] : []),
         ...(/\.app$/i.test(name) ? [{ text: t('shopInstall') + '…', run: () => openApp('store', full) }] : []),
-        { text: t('menuDownload'), ...download },
+        ...(download ? [{ text: t('menuDownload'), ...download }] : []),
       ]
       menu(e, [...items, null,
         { text: t('menuRename'), key: 'menuRename', scope: 'files', run: () => rename(entry, row) },
@@ -224,7 +224,7 @@ export function makeFiles(body, { menu, openApp }, first) {
     row.append(h('th', { scope: 'row' }, link),
       h('td', { class: 'col-size', text: dir ? '' : size(entry.size) }),
       h('td', { class: 'col-time', text: when(entry.time, localNow()) }),
-      h('td', { class: 'acts' }, dir ? null : h('a', { class: 'ib', ...download,
+      h('td', { class: 'acts' }, !download ? null : h('a', { class: 'ib', ...download,
         'aria-label': t('download', { name }), title: t('download', { name }) }, icon(PATHS.download)), more))
     return row
   }

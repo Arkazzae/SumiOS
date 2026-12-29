@@ -6,10 +6,12 @@ import { showDesk, hideDesk } from './desk.js'
 import { loadExtensions } from './extensions.js'
 
 const root = document.getElementById('root')
+let usb = true
 
 async function start() {
   let hello = null
   try { hello = await get('/api/hello') } catch {}
+  usb = hello?.usb !== false // Only over Wi-Fi it says so.
   await setLanguage(hello?.language ?? navigator.language.slice(0, 2))
   document.documentElement.lang = language()
   if (hello?.paired) await desk()
@@ -18,7 +20,7 @@ async function start() {
 
 function pair() {
   hideDesk()
-  showPairing(root, desk)
+  showPairing(root, desk, usb)
 }
 
 // The windows the apps brought are asked for once paired, before the desktop shows them.

@@ -3,7 +3,7 @@ import { ApiError, post } from './api.js'
 import { h } from './dom.js'
 import { t } from './i18n.js'
 
-export function showPairing(root, paired) {
+export function showPairing(root, paired, usb) {
   const digits = Array.from({ length: 6 }, (_, i) => h('input', {
     class: 'digit', inputmode: 'numeric', autocomplete: i ? 'off' : 'one-time-code',
     'aria-label': t('digit', { n: i + 1 }),
@@ -96,7 +96,8 @@ export function showPairing(root, paired) {
       form),
     h('div', { class: 'pair-notes' },
       h('section', { class: 'panel' }, h('h2', { text: t('addressTitle') }), h('p', { text: t('addressText') })),
-      h('section', { class: 'panel' }, h('h2', { text: t('homeTitle') }), h('p', { text: t('homeText') })))))
+      h('section', { class: 'panel' }, h('h2', { text: t(usb ? 'homeTitle' : 'airTitle') }),
+        h('p', { text: t(usb ? 'homeText' : 'airText') })))))
   document.title = `SumiOS · ${t('pairing')}`
   digits[0].focus()
 }
