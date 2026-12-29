@@ -17,6 +17,7 @@ PAGES_MAX = 4  # Of one app, CATALOG_PAGES_MAX.
 CLASHES = {
     "fishing": ("kinds",),
     "paint": ("kinds", "say"),
+    "search": ("qr_bits", "qr_encode", "qr_room"),
     "vpn": ("qr_bits", "qr_encode", "qr_room"),
     "slide2048": ("game_new", "game_pause", "game_resume", "game_move", "game_save", "game_load"),
 }
