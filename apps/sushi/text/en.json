@@ -71,6 +71,7 @@
   "subnet": "Subnet",
   "chmod": "File permissions",
   "luhn": "Card number check",
+  "signature": "Signature not checked",
   "head": "Start of the file",
   "head_hint": "the first 8 KB",
   "sum_hint": "of the whole file",

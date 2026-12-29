@@ -104,6 +104,62 @@ static bool got_all(const got_t *g)
 
 static got_t got;
 
+/* Room in the queue of the second app. */
+static int room_left;
+
+static bool slow_send(unsigned id, const uint8_t *bytes, size_t size)
+{
+    if (!room_left)
+        return false;
+    room_left--;
+    return os_hid_send(id, bytes, size);
+}
+
+/* The queue has room for any number of reports in each picture, so that a key is often still down
+ * when the next one is refused, or when Esc comes. */
+static void test_slow_queue(void)
+{
+    uint32_t r = 3;
+    for (int turn = 0; turn < 60; turn++) {
+        to_typing("en", all_signs());
+        stage_close();
+        stage_open(&app_slow);
+        down(3);
+        enter();
+        enter();
+        for (int i = 0; i < 3; i++)
+            press(OS_KEY_RIGHT);
+        enter();
+        down(1);
+        press(OS_KEY_ENTER);
+        stage_peer("Laptop");
+        stage_wait(100);
+        quiet(&got);
+        room_left = 0;
+        press(OS_KEY_ENTER);
+        int stop = turn < 20 ? 100000 : turn - 15;
+        for (int i = 0; i < 2000; i++) {
+            r = r * 1664525 + 1013904223;
+            room_left = (int)(r >> 24) % 5;
+            if (i == stop) {
+                room_left = 0;
+                press(OS_KEY_ESC);
+                stage_wait(200); /* The release does not get through yet. */
+            }
+            stage_wait(17);
+        }
+        listen(&got);
+        CHECK(!got.down);
+        CHECK_EQ(got.presses, got.releases);
+        CHECK_EQ(got.doubles + got.wrong, 0);
+        if (stop == 100000)
+            CHECK(got_all(&got));
+        else
+            CHECK(got.n < 100 && !memcmp(got.text, all_signs(), got.n));
+        stage_close();
+    }
+}
+
 /* Every character arrives once and in order, and every key comes up, also while the queue refuses
  * reports at random. */
 static void test_every_sign(void)
@@ -477,6 +533,7 @@ static void test_system(void)
     test_typing_screens("ru", RU);
     test_way();
     test_every_sign();
+    test_slow_queue();
     test_only_enter();
     test_stops();
     test_cannot();

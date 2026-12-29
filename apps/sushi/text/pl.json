@@ -71,6 +71,7 @@
   "subnet": "Podsieć",
   "chmod": "Prawa pliku",
   "luhn": "Numer karty",
+  "signature": "Podpis niesprawdzony",
   "head": "Początek pliku",
   "head_hint": "pierwsze 8 KB",
   "sum_hint": "z całego pliku",

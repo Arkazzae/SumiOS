@@ -127,6 +127,18 @@ static void draw_plus(gfx_surface_t *s, double x, double y, bool on, bool pale)
         hold_up(s, x, y - 2, 13);
 }
 
+/* The result shows what a token says, and nothing here has checked who wrote it. */
+static bool from_token(const app_t *a)
+{
+    int last = last_op(a);
+    if (a->broke >= 0 || (last != JWT && last != JSON && last != JSON_SMALL))
+        return false;
+    for (int i = 0; i < a->steps; i++)
+        if (a->step[i].op == JWT && !a->step[i].off)
+            return true;
+    return false;
+}
+
 /* What to do next: a guess, any operation, and on a plate with a result, serving it. */
 static void draw_tray(app_t *a, gfx_surface_t *s, bool field)
 {
@@ -162,11 +174,17 @@ static void draw_tray(app_t *a, gfx_surface_t *s, bool field)
             copy_text(t, sizeof t, a->sum != NO_OP ? op_name(a->sum) : *a->name ? a->name : T(DATA));
         if (full && a->act == 0)
             copy_text(b, sizeof b, T(SEVEN_STEPS));
+        bool token = from_token(a) && !(full && a->act == 0);
+        if (token)
+            *b = 0;
         int w = width(b, Caption);
         int edge = a->act == 0 ? 154 : 163; /* The sticks take some room. */
         label(s, edge, top + 22, b, Caption,
               a->broke >= 0 || (full && a->act == 0) ? STICK : PALE, GFX_RIGHT, 150);
-        fit(12, top + 22, t, SmallB, WHITE, edge - 20 - w);
+        if (token)
+            fit(12, top + 22, T(SIGNATURE), Caption, STICK, edge - 14);
+        else
+            fit(12, top + 22, t, SmallB, WHITE, edge - 20 - w);
     }
     int at_plus = a->guessed ? 1 : 0;
     draw_plus(s, plus, cy, a->act == at_plus, full);
