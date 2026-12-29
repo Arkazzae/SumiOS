@@ -1,0 +1,193 @@
+/* BMP without compression, 1 to 32 bits. Rows are read where they lie, so a view reads only what it
+ * needs, and not every row of a picture that is much larger than the screen. */
+#include "internal.h"
+
+enum { BUFFER = 2048, SPAN = 64 };
+
+typedef struct {
+    pieces_t in;
+    uint32_t data, stride, depth;
+    bool upwards, damaged;
+    uint8_t palette[256][3];
+    struct {
+        uint32_t mask;
+        uint8_t shift, bits;
+    } part[3];
+    uint32_t x0, x1, y1, y, step;
+} bmp_t;
+
+static bool masks(bmp_t *g, const uint32_t mask[3])
+{
+    for (int c = 0; c < 3; c++) {
+        uint32_t m = mask[c];
+        int shift = 0, bits = 0;
+        if (!m)
+            return false;
+        while (!(m & 1)) {
+            m >>= 1;
+            shift++;
+        }
+        while (m & 1) {
+            m >>= 1;
+            bits++;
+        }
+        if (m)
+            return false;
+        if (bits > 8) { /* The high ones are enough. */
+            shift += bits - 8;
+            bits = 8;
+        }
+        g->part[c].mask = (1u << bits) - 1;
+        g->part[c].shift = (uint8_t)shift;
+        g->part[c].bits = (uint8_t)bits;
+    }
+    return true;
+}
+
+static picture_result_t open(picture_t *p, bmp_t *g)
+{
+    uint8_t b[66];
+    uint32_t mask[3] = {0xFF0000, 0xFF00, 0xFF}, kind = 0, colours = 0, entry = 4;
+    if (!read_at(p, 0, b, 18))
+        return PICTURE_DAMAGED;
+    g->data = little32(b + 10);
+    uint32_t head = little32(b + 14);
+    if (head == 12) {
+        if (!read_at(p, 18, b + 18, 8))
+            return PICTURE_DAMAGED;
+        p->width = little16(b + 18);
+        p->height = little16(b + 20);
+        g->depth = little16(b + 24);
+        g->upwards = true;
+        entry = 3;
+    } else {
+        if (head < 40 || head > 256 || !read_at(p, 18, b + 18, 36))
+            return PICTURE_DAMAGED;
+        uint32_t h = little32(b + 22);
+        g->upwards = !(h >> 31);
+        p->width = little32(b + 18);
+        p->height = g->upwards ? h : 0u - h;
+        g->depth = little16(b + 28);
+        kind = little32(b + 30);
+        colours = little32(b + 46);
+    }
+    if (!p->width || !p->height || p->width >> 31)
+        return PICTURE_DAMAGED;
+    if (p->width > 0xFFFF || p->height > 0xFFFF)
+        return PICTURE_LARGE;
+    if (kind && (kind != 3 || g->depth < 16))
+        return PICTURE_FOREIGN; /* Run lengths, or a JPEG inside. */
+    if (g->depth == 16 && !kind) {
+        mask[0] = 0x7C00;
+        mask[1] = 0x3E0;
+        mask[2] = 0x1F;
+    }
+    if (kind) {
+        if (!read_at(p, 54, b + 54, 12))
+            return PICTURE_DAMAGED;
+        for (int c = 0; c < 3; c++)
+            mask[c] = little32(b + 54 + 4 * c);
+    }
+    if (g->depth <= 8) {
+        if (!g->depth || g->depth == 2 || (g->depth & (g->depth - 1)))
+            return PICTURE_DAMAGED;
+        if (!colours || colours > 1u << g->depth)
+            colours = 1u << g->depth;
+        for (uint32_t i = 0; i < colours; i++) {
+            if (!read_at(p, 14 + head + i * entry, b, 3))
+                return PICTURE_DAMAGED;
+            g->palette[i][0] = b[2];
+            g->palette[i][1] = b[1];
+            g->palette[i][2] = b[0];
+        }
+    } else if ((g->depth != 16 && g->depth != 24 && g->depth != 32) || !masks(g, mask)) {
+        return PICTURE_DAMAGED;
+    }
+    g->stride = (p->width * g->depth + 31) / 32 * 4;
+    if (g->data > p->source.size || g->data < 14 + head)
+        return PICTURE_DAMAGED;
+    g->in = (pieces_t){.data = take(p, BUFFER), .size = BUFFER, .end = p->source.size};
+    return g->in.data ? PICTURE_MORE : PICTURE_LARGE;
+}
+
+picture_result_t bmp_open(picture_t *p)
+{
+    bmp_t *g = p->state = take(p, sizeof *g);
+    if (!g)
+        return PICTURE_LARGE;
+    memset(g, 0, sizeof *g);
+    return open(p, g);
+}
+
+void bmp_view(picture_t *p)
+{
+    bmp_t *g = p->state;
+    sink_needs(&p->sink, &g->x0, &g->x1, &g->y, &g->y1);
+    g->x0 &= ~7u;
+    g->step = p->height / p->sink.to_h / 2;
+    g->step += !g->step;
+    g->damaged = false;
+}
+
+static bool row(picture_t *p, bmp_t *g)
+{
+    uint8_t rgb[SPAN * 3];
+    uint32_t y = g->upwards ? p->height - 1 - g->y : g->y, size = g->depth / 8;
+    uint64_t at = (uint64_t)y * g->stride + g->x0 * g->depth / 8 + g->data;
+    if (at >= p->source.size)
+        return false;
+    if (at >= g->in.at || at < g->in.at - g->in.count)
+        pieces_seek(&g->in, (uint32_t)at);
+    else
+        g->in.next = (uint16_t)(at - (g->in.at - g->in.count));
+    for (int c = 0; c < 3; c++)
+        sink_begin(&p->sink, c, g->x0, 1);
+    uint32_t held = 0;
+    for (uint32_t x = g->x0; x < g->x1;) {
+        uint32_t n = 0;
+        for (; n < SPAN && x < g->x1; n++, x++) {
+            uint8_t *out = rgb + 3 * n;
+            if (g->depth <= 8) {
+                uint32_t bit = x * g->depth & 7;
+                if (!bit) {
+                    int c = next_byte(p, &g->in);
+                    if (c < 0)
+                        return false;
+                    held = (uint32_t)c;
+                }
+                memcpy(out, g->palette[held >> (8 - g->depth - bit) & ((1u << g->depth) - 1)], 3);
+                continue;
+            }
+            uint32_t v = 0;
+            for (uint32_t i = 0; i < size; i++) {
+                int c = next_byte(p, &g->in);
+                if (c < 0)
+                    return false;
+                v |= (uint32_t)c << 8 * i;
+            }
+            for (int c = 0; c < 3; c++) {
+                uint32_t part = v >> g->part[c].shift & g->part[c].mask;
+                out[c] = (uint8_t)(g->part[c].bits == 8 ? part : part * 255 / g->part[c].mask);
+            }
+        }
+        for (int c = 0; c < 3; c++)
+            sink_feed(&p->sink, c, rgb + c, 3, (int)n);
+        p->work -= (int32_t)(n / 2);
+    }
+    for (int c = 0; c < 3; c++)
+        sink_end(&p->sink, c);
+    sink_down(&p->sink, g->y, g->y + g->step);
+    return true;
+}
+
+picture_result_t bmp_step(picture_t *p)
+{
+    bmp_t *g = p->state;
+    while (p->work > 0 && !g->damaged && g->y < g->y1) {
+        if (row(p, g))
+            g->y += g->step;
+        else
+            g->damaged = true;
+    }
+    return g->damaged ? PICTURE_DAMAGED : g->y >= g->y1 ? PICTURE_DONE : PICTURE_MORE;
+}

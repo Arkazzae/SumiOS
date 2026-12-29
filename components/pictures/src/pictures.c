@@ -1,0 +1,118 @@
+#include "internal.h"
+
+enum { READING = 700 }; /* Microseconds for a sector from the card. */
+
+void *take(picture_t *p, size_t size)
+{
+    size = (size + 7) & ~(size_t)7;
+    if (size > p->room - p->used)
+        return NULL;
+    void *at = (uint8_t *)(p + 1) + p->used;
+    p->used += (uint32_t)size;
+    return at;
+}
+
+bool read_at(picture_t *p, uint32_t at, void *data, size_t size)
+{
+    if (p->lost || at > p->source.size || size > p->source.size - at)
+        return false;
+    p->work -= (int32_t)(size * READING / 512);
+    p->lost = p->source.read(p->source.user, at, data, size) != size;
+    return !p->lost;
+}
+
+/* Reads end where a sector ends, because the card gives whole ones. */
+bool pieces_more(picture_t *p, pieces_t *b)
+{
+    uint32_t size = b->size - b->at % b->size, end = b->end < p->source.size ? b->end : p->source.size;
+    b->next = b->count = 0;
+    if (b->at >= end)
+        return false;
+    if (size > end - b->at)
+        size = end - b->at;
+    if (!read_at(p, b->at, b->data, size))
+        return false;
+    b->at += size;
+    b->count = (uint16_t)size;
+    return true;
+}
+
+static picture_format_t format_of(const uint8_t *head)
+{
+    if (head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF)
+        return PICTURE_JPEG;
+    if (!memcmp(head, "\x89PNG\r\n\x1a\n", 8))
+        return PICTURE_PNG;
+    if (!memcmp(head, "GIF87a", 6) || !memcmp(head, "GIF89a", 6))
+        return PICTURE_GIF;
+    if (!memcmp(head, "BM", 2))
+        return PICTURE_BMP;
+    if (!memcmp(head, "RIFF", 4) && !memcmp(head + 8, "WEBP", 4))
+        return PICTURE_WEBP;
+    if (!memcmp(head + 4, "ftyp", 4))
+        return PICTURE_HEIC;
+    return PICTURE_UNKNOWN;
+}
+
+picture_result_t picture_open(void *memory, size_t size, const picture_source_t *source)
+{
+    picture_t *p = memory;
+    uint8_t head[12];
+    if (size < PICTURE_LEAST)
+        return PICTURE_LARGE;
+    memset(p, 0, sizeof *p);
+    p->source = *source;
+    p->room = (uint32_t)(size - sizeof *p);
+    p->turn = 1;
+    if (!read_at(p, 0, head, sizeof head))
+        return p->lost ? PICTURE_LOST : PICTURE_DAMAGED;
+    p->format = (uint8_t)format_of(head);
+    picture_result_t r = p->format == PICTURE_JPEG  ? jpeg_open(p)
+                         : p->format == PICTURE_PNG ? png_open(p)
+                         : p->format == PICTURE_GIF ? gif_open(p)
+                         : p->format == PICTURE_BMP ? bmp_open(p)
+                                                    : PICTURE_FOREIGN;
+    return p->lost ? PICTURE_LOST : r;
+}
+
+picture_format_t picture_format(const picture_t *p)
+{
+    return (picture_format_t)p->format;
+}
+
+void picture_size(const picture_t *p, uint32_t *width, uint32_t *height)
+{
+    *width = p->turn >= 5 ? p->height : p->width;
+    *height = p->turn >= 5 ? p->width : p->height;
+}
+
+void picture_view(picture_t *p, const picture_view_t *view)
+{
+    p->view = *view;
+    p->lost = false;
+    sink_start(&p->sink, view, p->width, p->height, p->turn);
+    if (p->format == PICTURE_JPEG)
+        jpeg_view(p);
+    else if (p->format == PICTURE_PNG)
+        png_view(p);
+    else if (p->format == PICTURE_GIF)
+        gif_view(p);
+    else
+        bmp_view(p);
+}
+
+picture_result_t picture_step(picture_t *p, uint16_t *pixels, int32_t work)
+{
+    p->work = work;
+    p->sink.pixels = pixels;
+    picture_result_t r = p->format == PICTURE_JPEG  ? jpeg_step(p)
+                         : p->format == PICTURE_PNG ? png_step(p)
+                         : p->format == PICTURE_GIF ? gif_step(p)
+                                                    : bmp_step(p);
+    return p->lost ? PICTURE_LOST : r;
+}
+
+bool picture_painted(const picture_t *p)
+{
+    return p->sink.painted;
+}
