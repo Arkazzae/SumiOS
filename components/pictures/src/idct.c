@@ -84,7 +84,7 @@ static void to_four(const int16_t *c, uint8_t *out)
     }
 }
 
-void idct(int side, const int16_t *c, uint8_t *out)
+void picture_idct(int side, const int16_t *c, uint8_t *out)
 {
     if (side == 8) {
         to_eight(c, out);

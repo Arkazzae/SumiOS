@@ -32,7 +32,7 @@ typedef struct {
 
 typedef enum { INFLATE_MORE, INFLATE_DONE, INFLATE_DAMAGED } inflate_result_t;
 
-void inflate_start(inflate_t *z);
+void picture_inflate_start(inflate_t *z);
 
 /* Writes at least `least` bytes unless the data ends, and at most 257 more. */
-inflate_result_t inflate(picture_t *p, inflate_t *z, uint32_t least);
+inflate_result_t picture_inflate(picture_t *p, inflate_t *z, uint32_t least);

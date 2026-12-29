@@ -27,25 +27,25 @@ typedef struct {
 } sink_t;
 
 /* `turn` is the orientation of Exif, 1 to 8. */
-void sink_start(sink_t *s, const picture_view_t *v, uint32_t w, uint32_t h, int turn);
+void picture_sink_start(sink_t *s, const picture_view_t *v, uint32_t w, uint32_t h, int turn);
 /* The source pixels that the window needs, last ones not included. */
-void sink_needs(const sink_t *s, uint32_t *x0, uint32_t *x1, uint32_t *y0, uint32_t *y1);
+void picture_sink_needs(const sink_t *s, uint32_t *x0, uint32_t *x1, uint32_t *y0, uint32_t *y1);
 
 /* A row of a channel: begin, feed as often as needed, end. Each value covers `unit` pixels of the
  * source, the first one from first * unit. */
-void sink_begin(sink_t *s, int channel, uint32_t first, uint32_t unit);
-void sink_feed(sink_t *s, int channel, const uint8_t *from, int stride, int count);
-void sink_end(sink_t *s, int channel);
+void picture_sink_begin(sink_t *s, int channel, uint32_t first, uint32_t unit);
+void picture_sink_feed(sink_t *s, int channel, const uint8_t *from, int stride, int count);
+void picture_sink_end(sink_t *s, int channel);
 
 /* The line covers the source rows y0 to y1. Rows come in order. */
-void sink_down(sink_t *s, uint32_t y0, uint32_t y1);
+void picture_sink_down(sink_t *s, uint32_t y0, uint32_t y1);
 /* For rows out of order: the line goes to the output rows whose middle lies in source row y. */
-void sink_exact(sink_t *s, uint32_t y);
+void picture_sink_exact(sink_t *s, uint32_t y);
 /* For pixels out of order: the source pixel in the middle of a column or a row of the window, and
  * one pixel of the window. */
-uint32_t sink_column(const sink_t *s, int x);
-uint32_t sink_row(const sink_t *s, int y);
-void sink_put(sink_t *s, int x, int y, const uint8_t rgb[3]);
+uint32_t picture_sink_column(const sink_t *s, int x);
+uint32_t picture_sink_row(const sink_t *s, int y);
+void picture_sink_put(sink_t *s, int x, int y, const uint8_t rgb[3]);
 
 /* --- A picture --- */
 
@@ -63,10 +63,10 @@ struct picture {
 };
 
 /* NULL when there is no room. Aligned to 8 bytes. */
-void *take(picture_t *p, size_t size);
+void *picture_take(picture_t *p, size_t size);
 
 /* Reads exactly `size` bytes. False behind the end, or when the source fails, which sets `lost`. */
-bool read_at(picture_t *p, uint32_t at, void *data, size_t size);
+bool picture_read_at(picture_t *p, uint32_t at, void *data, size_t size);
 
 /* A file read forwards through a buffer. */
 typedef struct {
@@ -76,14 +76,14 @@ typedef struct {
     uint16_t size, next, count;
 } pieces_t;
 
-bool pieces_more(picture_t *p, pieces_t *b);
+bool picture_pieces_more(picture_t *p, pieces_t *b);
 /* A buffer of up to `most` bytes, a power of two, but not less than a sector. */
-bool pieces_room(picture_t *p, pieces_t *b, uint32_t most, uint32_t end);
+bool picture_pieces_room(picture_t *p, pieces_t *b, uint32_t most, uint32_t end);
 
 /* -1 at the end. */
 static inline int next_byte(picture_t *p, pieces_t *b)
 {
-    return b->next < b->count || pieces_more(p, b) ? b->data[b->next++] : -1;
+    return b->next < b->count || picture_pieces_more(p, b) ? b->data[b->next++] : -1;
 }
 
 static inline uint32_t pieces_at(const pieces_t *b)
@@ -120,18 +120,18 @@ static inline uint32_t little32(const uint8_t *p)
 /* What lies under a transparent pixel. White and black drawings are both seen on it. */
 enum { UNDER = 0xBF };
 
-picture_result_t jpeg_open(picture_t *p);
-void jpeg_view(picture_t *p);
-picture_result_t jpeg_step(picture_t *p);
+picture_result_t picture_jpeg_open(picture_t *p);
+void picture_jpeg_view(picture_t *p);
+picture_result_t picture_jpeg_step(picture_t *p);
 
-picture_result_t png_open(picture_t *p);
-void png_view(picture_t *p);
-picture_result_t png_step(picture_t *p);
+picture_result_t picture_png_open(picture_t *p);
+void picture_png_view(picture_t *p);
+picture_result_t picture_png_step(picture_t *p);
 
-picture_result_t gif_open(picture_t *p);
-void gif_view(picture_t *p);
-picture_result_t gif_step(picture_t *p);
+picture_result_t picture_gif_open(picture_t *p);
+void picture_gif_view(picture_t *p);
+picture_result_t picture_gif_step(picture_t *p);
 
-picture_result_t bmp_open(picture_t *p);
-void bmp_view(picture_t *p);
-picture_result_t bmp_step(picture_t *p);
+picture_result_t picture_bmp_open(picture_t *p);
+void picture_bmp_view(picture_t *p);
+picture_result_t picture_bmp_step(picture_t *p);

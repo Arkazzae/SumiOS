@@ -2,7 +2,7 @@
 
 enum { FINE = 22, WHOLE = 1 << FINE, TO_WEIGHT = FINE - 8 };
 
-void sink_start(sink_t *s, const picture_view_t *v, uint32_t w, uint32_t h, int turn)
+void picture_sink_start(sink_t *s, const picture_view_t *v, uint32_t w, uint32_t h, int turn)
 {
     /* How the axes of the file run on the screen. */
     bool swap = turn >= 5, flip_x = turn == 2 || turn == 3 || turn == 7 || turn == 8;
@@ -35,7 +35,7 @@ static uint32_t share(uint32_t n, uint32_t to, uint32_t from, uint32_t most)
     return at < most ? (uint32_t)at : most;
 }
 
-void sink_needs(const sink_t *s, uint32_t *x0, uint32_t *x1, uint32_t *y0, uint32_t *y1)
+void picture_sink_needs(const sink_t *s, uint32_t *x0, uint32_t *x1, uint32_t *y0, uint32_t *y1)
 {
     *x0 = (uint32_t)((uint64_t)s->left * s->w / s->to_w);
     *x1 = share((uint32_t)(s->left + s->columns), s->w, s->to_w, s->w);
@@ -43,7 +43,7 @@ void sink_needs(const sink_t *s, uint32_t *x0, uint32_t *x1, uint32_t *y0, uint3
     *y1 = share((uint32_t)(s->top + s->rows), s->h, s->to_h, s->h);
 }
 
-void sink_begin(sink_t *s, int channel, uint32_t first, uint32_t unit)
+void picture_sink_begin(sink_t *s, int channel, uint32_t first, uint32_t unit)
 {
     int64_t at = (int64_t)(((uint64_t)first * unit * s->to_w << FINE) / s->w);
     s->feed[channel].at = (int32_t)(at - ((int64_t)s->left << FINE));
@@ -51,7 +51,7 @@ void sink_begin(sink_t *s, int channel, uint32_t first, uint32_t unit)
     s->feed[channel].sum = 0;
 }
 
-void sink_feed(sink_t *s, int channel, const uint8_t *from, int stride, int count)
+void picture_sink_feed(sink_t *s, int channel, const uint8_t *from, int stride, int count)
 {
     int32_t at = s->feed[channel].at, step = s->feed[channel].step;
     uint32_t sum = s->feed[channel].sum;
@@ -89,7 +89,7 @@ void sink_feed(sink_t *s, int channel, const uint8_t *from, int stride, int coun
     s->feed[channel].sum = sum;
 }
 
-void sink_end(sink_t *s, int channel)
+void picture_sink_end(sink_t *s, int channel)
 {
     /* Rounding, or a source that ends early, may leave the last columns open. */
     int32_t at = s->feed[channel].at < 0 ? 0 : s->feed[channel].at;
@@ -144,7 +144,7 @@ static int32_t weight_at(const sink_t *s, uint32_t y)
     return at < 0 ? 0 : at > s->rows << 8 ? s->rows << 8 : (int32_t)at;
 }
 
-void sink_down(sink_t *s, uint32_t y0, uint32_t y1)
+void picture_sink_down(sink_t *s, uint32_t y0, uint32_t y1)
 {
     int32_t at = weight_at(s, y0), end = weight_at(s, y1 < s->h ? y1 : s->h);
     while (at < end) {
@@ -172,22 +172,22 @@ void sink_down(sink_t *s, uint32_t y0, uint32_t y1)
     }
 }
 
-uint32_t sink_column(const sink_t *s, int x)
+uint32_t picture_sink_column(const sink_t *s, int x)
 {
     return (uint32_t)((uint64_t)(2 * (uint32_t)(s->left + x) + 1) * s->w / (2 * s->to_w));
 }
 
-uint32_t sink_row(const sink_t *s, int y)
+uint32_t picture_sink_row(const sink_t *s, int y)
 {
     return (uint32_t)((uint64_t)(2 * (uint32_t)(s->top + y) + 1) * s->h / (2 * s->to_h));
 }
 
-void sink_exact(sink_t *s, uint32_t y)
+void picture_sink_exact(sink_t *s, uint32_t y)
 {
     /* The first output row that can have its middle there, or one before it. */
     int64_t row = (int64_t)((uint64_t)y * s->to_h / s->h) - s->top - 1;
     for (row = row < 0 ? 0 : row; row < s->rows; row++) {
-        uint32_t middle = sink_row(s, (int)row);
+        uint32_t middle = picture_sink_row(s, (int)row);
         if (middle > y)
             break;
         if (middle == y)
@@ -195,7 +195,7 @@ void sink_exact(sink_t *s, uint32_t y)
     }
 }
 
-void sink_put(sink_t *s, int x, int y, const uint8_t rgb[3])
+void picture_sink_put(sink_t *s, int x, int y, const uint8_t rgb[3])
 {
     paint(s);
     s->pixels[s->origin + x * s->across + y * s->down] = colour(s, rgb[0], rgb[1], rgb[2]);
