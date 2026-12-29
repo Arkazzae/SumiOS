@@ -579,6 +579,46 @@ static void test_http(void)
     stage_declares(NULL, 0);
 }
 
+static void test_notices(void)
+{
+    static const os_time_t set = {2026, 12, 17, 3, 14, 5, 0, 60};
+    const int64_t utc = 1797512700; /* The same in UTC. */
+    bool waits;
+    stage_forget();
+    stage_time(NULL);
+    CHECK(!os_notify(&(os_notice_t){.title = "a", .at = utc + 60})); /* No clock. */
+    CHECK(os_notify(&(os_notice_t){.title = "a"}));
+    CHECK(!stage_notice(0, NULL)->at);
+    stage_time(&set);
+    CHECK(!os_notify(&(os_notice_t){0}));
+    CHECK(os_notify(&(os_notice_t){.title = "b", .line = "c", .at = utc + 60, .tag = 3}));
+    CHECK(os_notify(&(os_notice_t){.title = "d", .at = utc + 30}));
+    CHECK_EQ(stage_notice(0, &waits)->at, utc + 30);
+    CHECK(waits);
+    CHECK(!strcmp(stage_notice(1, &waits)->line, "c"));
+    CHECK_EQ(stage_notice(1, NULL)->tag, 3);
+    CHECK(!strcmp(stage_notice(2, &waits)->title, "a") && !waits);
+    CHECK(!stage_notice(3, NULL) && !stage_notice(-1, NULL));
+    stage_open(&probe);
+    stage_wait(30000);
+    stage_close();
+    CHECK(!strcmp(stage_notice(1, &waits)->title, "d") && !waits);
+    CHECK(!stage_notice(1, NULL)->line);
+    os_notify_cancel(3);
+    CHECK(!strcmp(stage_notice(0, &waits)->title, "d") && !waits);
+    stage_mute(true);
+    CHECK(!os_notify(&(os_notice_t){.title = "e"}));
+    stage_mute(false);
+    for (int i = 0; i < 8; i++)
+        CHECK(os_notify(&(os_notice_t){.title = "w", .at = utc + 100 + i}));
+    CHECK(!os_notify(&(os_notice_t){.title = "ninth", .at = utc + 100}));
+    os_notify_cancel(0);
+    CHECK(!stage_notice(0, NULL));
+    os_notify(&(os_notice_t){.title = "f"});
+    stage_forget();
+    CHECK(!stage_notice(0, NULL));
+}
+
 int main(void)
 {
     test_http();
@@ -595,5 +635,6 @@ int main(void)
     test_language();
     test_values();
     test_zone();
+    test_notices();
     TEST_END();
 }
