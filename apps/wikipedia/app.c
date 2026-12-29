@@ -214,6 +214,8 @@ static int64_t work(wiki_t *a, int64_t now)
 
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
+    /* While a picture is drawn, the connection waits. */
+    enum { FRAME = 33000 };
     wiki_t *a = app;
     int64_t next = work(a, now);
     if (!a->reading || (a->state != FOUND && (a->state != WAITING || long_wait(a, now)))) {
@@ -236,6 +238,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     if (waits && !late && a->said && now < a->said + UNSAID)
         sooner(&next, a->said + UNSAID);
 
+    bool drawn = a->stale;
     if (a->stale) {
         if (a->contents)
             draw_contents(a, s);
@@ -245,7 +248,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             draw_search(a, s, now);
         a->stale = false;
     }
-    if (late) {
+    if (late && (drawn || now >= a->frame)) {
         int64_t since = now - a->said - UNSAID;
         if (!a->reading)
             runner(s, 13, 34, 214, 2, BAND, since);
@@ -253,8 +256,10 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             runner(s, LEFT, FOOTER, COLUMN, 1, RULE, since);
         else
             runner(s, LEFT, title_rule(&a->article), COLUMN, 1, RULE, since);
-        next = now;
+        a->frame = now + FRAME;
     }
+    if (late)
+        sooner(&next, a->frame);
     return next;
 }
 
