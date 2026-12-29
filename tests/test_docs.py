@@ -771,7 +771,7 @@ int main(void)
                 self.assertIn(code, (ROOT / file).read_text(encoding="utf-8"))
 
     def test_apps_in_the_readme(self):
-        """README.md says how many packages the build has and which its tour leaves out."""
+        """README.md says how many apps the Store has, and the page of the build which its tour leaves out."""
         text = (ROOT / "README.md").read_text(encoding="utf-8")
         tour = (ROOT / "targets/s3/tour.c").read_text(encoding="utf-8")
         ids = sorted(path.parent.name for path in (ROOT / "apps").glob("*/app.json"))
@@ -783,7 +783,8 @@ int main(void)
         self.assertTrue(set(fixture) <= set(ids))
         opened = [name for name in ids if f'"{name}"' in tour]
         self.assertTrue(set(opened) <= set(fixture))
-        self.assertIn(f"tour opens {len(opened)} of {len(fixture)} packages", text)
+        build = " ".join((ROOT / "targets/s3/README.md").read_text(encoding="utf-8").split())
+        self.assertIn(f"tour opens {len(opened)} of {len(fixture)} packages", build)
         self.assertEqual(set(fixture) - set(opened), {"nes", "p8", "radio", "vpn"})
         self.assertTrue({"gameboy", "snes"}.isdisjoint(starter + fixture))
 

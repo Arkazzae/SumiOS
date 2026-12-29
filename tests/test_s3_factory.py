@@ -24,6 +24,15 @@ def checksums(files):
                    for name, data in files.items() if name != "SHA256SUMS").encode()
 
 
+def own_index(manifest, folder):
+    """A sumios.json with the optional packages of this build, as if they were published."""
+    path = folder / "sumios.json"
+    path.write_text(json.dumps({"apps": [
+        {"id": name, "versions": [{"size": size, "sha256": manifest["packages"][name]}]}
+        for name, size in manifest["store_sizes"].items()]}))
+    return path
+
+
 class Factory(Device):
     @classmethod
     def setUpClass(cls):
@@ -71,13 +80,8 @@ class Factory(Device):
         self.assertTrue({"pedometer", "video", "map", "flashcards", "wikipedia"} <=
                         manifest["store_sizes"].keys())
         # A release has the published packages. This build may be ahead of them.
-        index = {"apps": [{"id": name, "versions": [{"size": size, "sha256": manifest["packages"][name]}]}
-                          for name, size in manifest["store_sizes"].items()]}
-        (self.root / "sumios.json").write_text(json.dumps(index))
-        root = patch.object(factory, "ROOT", self.root)
-        root.start()
-        self.addCleanup(root.stop)
-        recovered = factory.examine(self.clean)
+        index = own_index(manifest, self.root)
+        recovered = factory.examine(self.clean, index)
         self.assertEqual(recovered["packages"], manifest["packages"])
         self.assertEqual(recovered["store_sizes"], manifest["store_sizes"])
         # The signed catalogue can still name Snake after its flash page is gone.
@@ -85,7 +89,7 @@ class Factory(Device):
         at = missing.index(initial["snake"], apps.offset)
         missing[at:at + len(initial["snake"])] = b"\xff" * len(initial["snake"])
         with self.assertRaisesRegex(ValueError, "preinstalled"):
-            factory.examine(bytes(missing))
+            factory.examine(bytes(missing), index)
         manifest["packages"]["pedometer"] = "0" * 64
         with self.assertRaisesRegex(ValueError, "table"):
             factory.validate(self.clean, manifest)

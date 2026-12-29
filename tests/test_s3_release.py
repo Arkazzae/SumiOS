@@ -20,6 +20,7 @@ import bundle
 import pack
 import sign
 import test_release
+from test_s3_factory import own_index
 from build import HEADER
 from image import encode
 from public_keys import source_keys
@@ -164,7 +165,7 @@ class Sign(test_release.Keyed):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.files, _ = pack.release(VERSION)
+        cls.files, cls.manifest = pack.release(VERSION)
 
     def setUp(self):
         super().setUp()
@@ -207,8 +208,8 @@ class Sign(test_release.Keyed):
             self.assertIn("refused", self.device(broken))
         # The page takes these files as they are.
         site = self.root / "site"
-        subprocess.run([sys.executable, "-B", ROOT / "tools/site/build.py", "--release", self.folder, "--out", site],
-                       check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([sys.executable, "-B", ROOT / "tools/site/build.py", "--release", self.folder, "--out", site,
+                        "--index", own_index(self.manifest, self.root)], check=True, stdout=subprocess.DEVNULL)
         node = shutil.which("node")
         if node:
             subprocess.run([node, ROOT / "site/test_image.mjs", site], check=True)

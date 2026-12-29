@@ -27,9 +27,8 @@ from pack import REPOSITORY, VERSION  # noqa: E402
 
 SITE = ROOT / "site"
 OUT = ROOT / "build" / "site"
-PAGE = ["index.html", "style.css", "install.js", "page.js", "texts.js", "md5.js", "rom.js"]
-BRAND = {"wordmark-black.svg": "wordmark-black.svg", "wordmark-white.svg": "wordmark-white.svg",
-         "screens/home-quiet.png": "screen.png"}
+PAGE = ["index.html", "style.css", "install.js", "page.js", "texts.js", "md5.js", "rom.js", "screen.png"]
+BRAND = ["wordmark-black.svg", "wordmark-white.svg"]
 
 
 def fail(message):
@@ -74,11 +73,11 @@ def page(out):
     out.mkdir(parents=True)
     for name in PAGE:
         shutil.copyfile(SITE / name, out / name)
-    for source, name in BRAND.items():
-        shutil.copyfile(ROOT / "brand" / source, out / name)
+    for name in BRAND:
+        shutil.copyfile(ROOT / "brand" / name, out / name)
 
 
-def build(folder, out):
+def build(folder, out, index=s3_factory.INDEX):
     image, version = full_image(folder)
     licences = folder / f"sumios-{version}-licences.txt"
     if not licences.is_file():
@@ -86,7 +85,7 @@ def build(folder, out):
     digest = checked(image, folder / "SHA256SUMS")
     checked(licences, folder / "SHA256SUMS")
     try:
-        manifest = s3_factory.examine(image.read_bytes())
+        manifest = s3_factory.examine(image.read_bytes(), index)
     except (ValueError, struct.error) as error:
         fail(f"{image.name} is not a full image of this system: {error}")
     if manifest["source_version"] != version:
@@ -111,13 +110,15 @@ def main():
     which.add_argument("--tag", help="a published release to download, such as v0.1.0-alpha.7")
     which.add_argument("--none", action="store_true", help="no published release: a page that says so")
     parser.add_argument("--out", type=Path, default=OUT, help=argparse.SUPPRESS)
+    # For a test with apps that are not published yet.
+    parser.add_argument("--index", type=Path, default=s3_factory.INDEX, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.none:
         page(args.out)
         (args.out / "release.json").write_text(json.dumps({"version": None, "repository": REPOSITORY}) + "\n")
         return print("build/site: no version")
     if args.release:
-        return build(args.release, args.out)
+        return build(args.release, args.out, args.index)
     with tempfile.TemporaryDirectory() as folder:
         download(args.tag, Path(folder))
         if full_image(Path(folder))[1] != args.tag.removeprefix("v"):
