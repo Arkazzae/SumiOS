@@ -7,7 +7,7 @@ CFLAGS  := -std=c17 -D_DEFAULT_SOURCE -O2 -g $(WARN) \
            -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/shell/include \
            -Icomponents/board/include -Icomponents/system/include -Icomponents/audio/include \
            -Icomponents/player/include -Icomponents/radio/include -Icomponents/update/include \
-           -Icomponents/portal/include \
+           -Icomponents/portal/include -Icomponents/shot/include \
            -Isdk -Isdk/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
@@ -37,7 +37,7 @@ $(BUILD)/test_stage $(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(O
 $(BUILD)/test_stage $(BUILD)/app_passwords: tools/vault/openssl.c
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish media xtensa_elf flash_layout ram_plan s3_flash apps_list portal_pack network app_memory release)
+PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish media xtensa_elf flash_layout ram_plan s3_flash apps_list shot portal_pack network app_memory release)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
 TESTS   += $(BUILD)/test_s3_boot
@@ -1523,6 +1523,12 @@ $(BUILD)/test_s3_ram_map_results: tests/device/ram_map/test_results.py
 	printf '#!/bin/sh\nout=$$(%s -B $< 2>&1) || { echo "$$out"; exit 1; }\n' \
 	  "$(PYTHON)" > $@
 	@chmod +x $@
+
+# The files of screenshots, read with Python's zlib.
+$(BUILD)/shot_png: tests/shot_png.c components/shot/src/png.c components/shot/include/shot/png.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+$(BUILD)/test_shot: $(BUILD)/shot_png
 
 # Offline build tools and the published app index.
 $(PYTESTS): $(BUILD)/%: tests/%.py
