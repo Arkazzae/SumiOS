@@ -116,6 +116,29 @@ static uint32_t make(uint8_t *out, const char *id, const char *version, uint32_t
     return size;
 }
 
+/* The same with the endings of the files it opens, `bytes` of them with the empty string at the end.
+ * They lie after the names, in a longer header's package without a network section. */
+static uint32_t make_opener(uint8_t *out, const char *id, const char *version, uint32_t size,
+                            uint8_t fill, const char *endings, uint32_t bytes)
+{
+    enum { MORE = sizeof(os_package_t) - HEADER_BYTES, TAIL = 27 };
+    os_package_t p;
+    make(out, id, version, size, fill);
+    memcpy(&p, out, HEADER_BYTES);
+    memmove(out + sizeof p, out + HEADER_BYTES, TAIL);
+    p.header = sizeof p;
+    p.icon += MORE;
+    p.names += MORE;
+    p.network = 0;
+    p.opens = sizeof p + TAIL;
+    p.app = OS_APP_DATA + 240;
+    p.code = 264;
+    memcpy(out, &p, sizeof p);
+    memcpy(out + p.opens, endings, bytes);
+    seal(out);
+    return size;
+}
+
 static bool intact(const catalog_t *c, int i)
 {
     const os_package_t *p = catalog_app(c, i);

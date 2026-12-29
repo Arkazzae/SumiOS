@@ -467,6 +467,7 @@ class BuildErrors(unittest.TestCase):
                        put(names={"polish": "Licznik"}), put(name=""), put(names={"ja": "数"}),
                        put(cover="none.png"), put(version=1), put(names=["pl"]), put(icon="no.svg"),
                        put(network={"hosts": ["https://a.example"]}), put(network={}),
+                       put(opens=["EPUB"]), put(opens=[]), put(opens=["txt", "txt"]),
                        put(author=""), put(author="数"), put(author="SumiOS"), put(author=1),
                        lambda app, info: info.pop("version") and None,
                        lambda app, info: (app / "app.json").unlink() or "",
