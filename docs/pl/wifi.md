@@ -40,7 +40,7 @@ Portal pokazuje kartę pamięci w przeglądarce komputera lub telefonu w tej sam
 
 Inni w tej sieci mogliby podejrzeć przesyłane dane. Mogliby też przejąć Twoją sesję i zmieniać lub usuwać pliki i ustawienia, dopóki Portal działa. Dlatego hasła, klucze i pliki w `/passwords` wymagają [kabla](usb.md#pliki-z-przeglądarki), a w sieci bez hasła Portal się nie włączy. Używaj go tylko w sieci, której użytkownikom ufasz.
 
-`Esc` zamyka stronę, a Portal działa dalej: widać to po małym oknie obok ikony Wi-Fi. Wyłączysz go tym samym przełącznikiem. Kończy się też po dziesięciu minutach bez użycia, po dziesięciu błędnych kodach i po utracie Wi-Fi. Po restarcie jest wyłączony. Duże apki, muzyka i pendrive muszą poczekać, aż się skończy.
+`Esc` zamyka stronę, a Portal działa dalej: widać to po małym oknie obok ikony Wi-Fi. Wyłączysz go tym samym przełącznikiem. Kończy się też po dziesięciu minutach bez użycia, po dziesięciu błędnych kodach i po utracie Wi-Fi. Po restarcie jest wyłączony. [PIN](lock.md) go nie kończy: gdy urządzenie jest zablokowane, nowej przeglądarki nikt nie sparuje, ale sparowana wcześniej nadal ma dostęp do plików. Wyłącz Portal, żeby wylogować wszystkie przeglądarki. Duże apki, muzyka i pendrive muszą poczekać, aż się skończy.
 
 ## Czas
 
