@@ -3,7 +3,9 @@
 C port of the SolOS Z80 and Sega 8-bit emulator for the Cardputer. See [sms.h](include/sms/sms.h)
 for the interface and [the app](../../apps/sms) for controls. The host supplies 8 KiB ROM pages,
 receives RGB565 scanlines and plays 11025 Hz mono PCM. A skipped frame still advances the CPU,
-interrupts, sprite flags and PSG.
+interrupts, sprite flags and PSG. The core keeps up to eight pages, so the host's cache must
+hold at least eight and give up the one it was asked for longest ago. A short loop that only
+waits for an interrupt, a status flag or a line is passed over.
 
 The first version handles Mode 4 graphics, Sega mapping with 32 KiB SRAM, the common
 Codemasters bank registers and SN76489 tones and noise. The Game Gear display is the central
