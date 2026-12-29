@@ -813,11 +813,45 @@ static void login_keys(void)
     snprintf(name, sizeof name, "\nkey=2 %s\n", tail);
     CHECK(strstr(file_of("ssh.ini"), name) && strstr(file_of("ssh.ini"), "host=two.example.com"));
 
-    /* Another server: the key goes, and nothing is saved without a new login. */
-    CHECK(held('a', OS_FN) && press(S3_KEY_ENTER) && press(S3_KEY_ENTER));
-    type_in(".org");
-    CHECK(press(S3_KEY_ESC));
-    times(S3_KEY_DOWN, 7);
+    /* A new address, a new port and then a new pin alone: the same server,
+     * and the same key. */
+    static const struct {
+        int row, wipe;
+        const char *text, *saved;
+    } same[] = {{0, 0, ".org", "\nhost=two.example.com.org\n"}, {1, 0, "2222", "\nport=2222\n"},
+                {4, 1, "R", "\npin=SHA256:abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPR\n"}};
+    for (unsigned i = 0; i < sizeof same / sizeof *same; ++i) {
+        CHECK(held('a', OS_FN) && press(S3_KEY_ENTER));
+        times(S3_KEY_DOWN, same[i].row);
+        CHECK(press(S3_KEY_ENTER));
+        times(S3_KEY_BACKSPACE, same[i].wipe);
+        type_in(same[i].text);
+        CHECK(press(S3_KEY_ESC));
+        times(S3_KEY_DOWN, 7 - same[i].row);
+        CHECK(press(S3_KEY_ENTER) && d.view == APPS);
+        CHECK(strstr(file_of("ssh.ini"), same[i].saved) && strstr(file_of("ssh.ini"), name));
+        CHECK(seed_of(2, key) && !memcmp(key, two, SSH_KEY));
+    }
+
+    /* Both at once is another server: the key goes, and nothing is saved
+     * without a new login. The address may be the host or the port. */
+    for (int row = 0; row < 2; ++row) {
+        CHECK(held('a', OS_FN) && press(S3_KEY_ENTER));
+        times(S3_KEY_DOWN, row);
+        CHECK(press(S3_KEY_ENTER));
+        type_in(row ? "1" : ".net");
+        CHECK(press(S3_KEY_ESC));
+        times(S3_KEY_DOWN, 4 - row);
+        CHECK(press(S3_KEY_ENTER) && press(S3_KEY_BACKSPACE));
+        type_in("S");
+        CHECK(press(S3_KEY_ESC));
+        times(S3_KEY_DOWN, 3);
+        if (row)
+            break;
+        CHECK(press(S3_KEY_ENTER) && state()->dialog == TELL && press(S3_KEY_ENTER) && !*state()->field[5].value);
+        CHECK(press(S3_KEY_ESC) && press(S3_KEY_RIGHT) && press(S3_KEY_ENTER) && press(S3_KEY_ESC) && d.view == APPS);
+        CHECK(seed_of(2, key) && strstr(file_of("ssh.ini"), name));
+    }
     CHECK(press(S3_KEY_ENTER) && state()->dialog == TELL && state()->title == TEXT_CARD_ACC_AGAIN_KEY);
     draw("key-again");
     CHECK(press(S3_KEY_ENTER) && state()->shows == FORM && state()->selected == 5 && !*state()->field[5].value);
@@ -828,7 +862,7 @@ static void login_keys(void)
     CHECK(press(S3_KEY_ENTER) && press(S3_KEY_ENTER));
     times(S3_KEY_DOWN, 2);
     CHECK(press(S3_KEY_ENTER) && d.view == APPS && !seed_of(2, key) && seed_of(1, one));
-    CHECK(strstr(file_of("ssh.ini"), "host=two.example.com.org"));
+    CHECK(strstr(file_of("ssh.ini"), "port=22221\n"));
 
     /* Taken away in the form, for a password. The next look has no file. */
     CHECK(held('a', OS_FN) && press(S3_KEY_ENTER));

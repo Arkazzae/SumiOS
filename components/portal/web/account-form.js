@@ -300,10 +300,12 @@ export function accountForm({ id, account = '', examples = {}, help, app, profil
     }
     if (login) {
       const key = loginKey(login, on, () => sync()), password = field('password')
-      const server = () => field('host').value.trim() + ':' + (field('port').value || '22'), was = original >= 0 && server()
+      const address = () => field('host').value.trim() + ':' + (field('port').value || '22'), pin = () => field('pin').value.trim()
+      const was = { address: address(), pin: pin() }
       const sync = () => {
-        // A key stays with the server it was made for. The device refuses anything else.
-        key.draw(!!login.value && login.value === data.key && server() !== was)
+        // A key stays with its server, which has the old pin or the old address. The device refuses
+        // it for a server where both are new.
+        key.draw(!!login.value && login.value === data.key && address() !== was.address && pin() !== was.pin)
         const other = !!login.value && !login.disabled
         if (password.clear) {
           // Without a key the password is the only way in.

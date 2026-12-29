@@ -258,7 +258,26 @@ async function test(browser, language, width) {
     await profile(1).waitFor({ state: 'detached' })
     asked.pop()
     assert.equal(await line(0).innerText(), second)
-    // Another server: the key does not go along, and comes back with the old one.
+    // A new address, a new port or a new fingerprint alone: the same server and the same key.
+    const other = 'SHA256:' + 'b'.repeat(43)
+    for (const [name, text] of [['host', 'moved.example.test'], ['port', '2222'], ['pin', other]]) {
+      await named(0, name).fill(text)
+      assert.deepEqual([await line(0).innerText(), await named(0, 'password').evaluate(e => e.required)], [second, false], name)
+      await save()
+      await openApp('ssh')
+      assert.deepEqual([await line(0).innerText(), await named(0, name).inputValue()], [second, text])
+    }
+    await named(0, 'host').fill('two.example.test')
+    await named(0, 'port').fill('')
+    await save()
+    await openApp('ssh')
+    // Both at once is another server: the key does not go along, and comes back with either of them.
+    await named(0, 'port').fill('2222')
+    await named(0, 'pin').fill(pin)
+    await profile(0).getByText(T.sshKeyMoved).waitFor()
+    assert.equal(await line(0).isVisible(), false)
+    await named(0, 'port').fill('22')
+    assert.equal(await line(0).innerText(), second)
     await named(0, 'host').fill('three.example.test')
     await profile(0).getByText(T.sshKeyMoved).waitFor()
     await look('ssh-moved')

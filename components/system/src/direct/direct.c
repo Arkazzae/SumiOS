@@ -252,9 +252,17 @@ static const char *ssh_port(const profile_t *p)
     return *port ? port : "22";
 }
 
+/* The pin says which server it is, and the client checks it before it sends
+ * anything. So a new address is the same server, and so is a new pin at the
+ * old address, after the server was installed again. */
+static bool other_server(const profile_t *a, const profile_t *b)
+{
+    return !eq(get_field(a, "pin"), get_field(b, "pin")) &&
+           (!eq(get_field(a, "host"), get_field(b, "host")) || !eq(ssh_port(a), ssh_port(b)));
+}
+
 /* Whether a login key would get to another server than it was made for, or
- * to two. Its number says which key it is. The user and the pin may change:
- * the server is the same, and what a key signs is of no use elsewhere. */
+ * to two. Its number says which key it is. */
 static bool key_moved(const profile_t *profiles, int i, const profile_t *old, int count)
 {
     const char *key = get_field(profiles + i, "key");
@@ -267,8 +275,7 @@ static bool key_moved(const profile_t *profiles, int i, const profile_t *old, in
     for (int j = 0; j < count; j++) {
         const char *was = get_field(old + j, "key");
         if (!strncmp(was, key, number))
-            return !eq(was, key) || !eq(get_field(profiles + i, "host"), get_field(old + j, "host")) ||
-                   !eq(ssh_port(profiles + i), ssh_port(old + j));
+            return !eq(was, key) || other_server(profiles + i, old + j);
     }
     return false;
 }

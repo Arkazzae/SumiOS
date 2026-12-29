@@ -274,13 +274,15 @@ static void no_card(account_t *a, bool ends)
 
 static bool add(account_t *a, size_t *at, const char *text, size_t size);
 
-/* The server of an account in the text and in the form. */
+/* Whether the form has another server than the text: by other_server() of
+ * direct.c, both the pin and the address are new. */
 static bool moved(const account_t *a, const char *text)
 {
+    bool pin = false, address = false;
     for (unsigned i = 0; i < a->fields; ++i) {
         const field_t *f = &a->field[i];
-        bool port = named(f, "port");
-        if (!port && !named(f, "host"))
+        bool port = named(f, "port"), host = named(f, "host");
+        if (!port && !host && !named(f, "pin"))
             continue;
         size_t size;
         const char *was = line_of(text, f->name, &size), *is = f->value;
@@ -288,10 +290,10 @@ static bool moved(const account_t *a, const char *text)
             was = "22", size = 2;
         if (port && !*is)
             is = "22";
-        if (!was || strlen(is) != size || memcmp(was, is, size))
-            return true;
+        bool same = was && strlen(is) == size && !memcmp(was, is, size);
+        *(port || host ? &address : &pin) |= !same;
     }
-    return false;
+    return pin && address;
 }
 
 static field_t *login_of(account_t *a)

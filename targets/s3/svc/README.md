@@ -1031,10 +1031,13 @@ secret. Without a card it leaves both out.
   answers with that line, or with `refused=` and `locked`, `rsa`, `ecdsa`, `other`
   or `none`. The list that names it is saved after that, in one piece, so a
   power cut leaves the old list with its keys or the new one with its keys. A
-  save is refused with `OS_CHANGED` when a key would go to another server or
-  port, or to two, or is not there. Keys that no profile names go after a save and
-  with `tidy`, which each form calls when it opens. Nothing gives the private half
-  back, and the buffers of the card are cleared after each of these files.
+  save is refused with `OS_CHANGED` when a key would go to another server, or to
+  two, or is not there. Another server is one where the pin and the address, a
+  host or a port, are both new. With the old pin it is the same server at a new
+  address, and with the old address one that was installed again. Keys that no
+  profile names go after a save and with `tidy`, which each form calls when it
+  opens. Nothing gives the private half back, and the buffers of the card are
+  cleared after each of these files.
 * **Apps with a `network` section** get the section and the values as
   JSON, never a secret. The form sends back the digest of the section it
   showed. If the package changed meanwhile, the word does not count.
@@ -1077,8 +1080,8 @@ of `direct.c`. The fields of the seven services come from their `app.json`
 * **Removing a profile** saves the list without it. For Docker it is the
   `drop` above, so that its files go too.
 * **SSH's key** is a row that makes one with Enter, or shows the whole line for
-  `authorized_keys`. The form has its public half only. A new server or port
-  takes the key out of the form.
+  `authorized_keys`. The form has its public half only. A new address and
+  a new pin together take the key out of the form.
 * **A change meanwhile**, in the Portal, is found before the save, which
   compares what is on the card with what the form opened.
 * **The card has the accounts as plain text**, and the form says so.
@@ -1469,8 +1472,8 @@ is used.
   as the release polls. Key exchange and signatures yield between
   budgets, so other tasks run.
 * **Memory.** The client's state, 7,336 bytes with both packet buffers,
-  and the login key's 64 are one lease on the page the app lends; with none lent the request
-  fails before any connection. The connection is the room's. No new
+  and the login key's 64 are one lease on the page the app lends; with
+  none lent the request fails before any connection. The connection is the room's. No new
   static buffer: the pin adds 224 bytes of `civil.c` notices to the
   packaged board's BSS and nothing else. Text: `ssh/ssh.c` 8,493,
   `ssh/ed25519.c` 4,375, `ssh/packet.c` 939, `ssh/key.c` 355,

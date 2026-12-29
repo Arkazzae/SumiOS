@@ -247,7 +247,7 @@ SSH logs in with a password or with an Ed25519 key. **Create key** makes one on 
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI… cardputer
 ```
 
-On the Cardputer, the row **SSH key** of the account makes a key and shows the same line. The private half stays on the card and is never shown or sent. Each server has its own key: after you change the server or its port, create a new one. With a key the password is not needed, and it is never sent instead. Removing the profile or the app removes the key from the card, but not the line from the server.
+On the Cardputer, the row **SSH key** of the account makes a key and shows the same line. The private half stays on the card and is never shown or sent. Each server has its own key. It stays when the server gets a new address or port, as the fingerprint says that it is the same one, and it stays when only the fingerprint changes. When you change both at once, it is another server and needs a new key. With a key the password is not needed, and it is never sent instead. Removing the profile or the app removes the key from the card, but not the line from the server.
 
 Docker needs three PEM files: the CA certificate, the client certificate and the client key without a password, each at most 3071 bytes. Choose them in the account of Docker and the Portal saves them on the card. **Remove profile** takes a profile away together with its files.
 

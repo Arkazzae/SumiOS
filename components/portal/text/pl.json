@@ -616,7 +616,7 @@
   "sshKey": "Klucz SSH",
   "sshKeyNone": "Brak. Utwórz go albo wybierz plik klucza bez hasła.",
   "sshKeyHas": "Cardputer loguje się tym kluczem. Część prywatna zostaje na jego karcie.",
-  "sshKeyMoved": "Klucz należy do poprzedniego serwera. Utwórz nowy do tego serwera.",
+  "sshKeyMoved": "Zmienił się i adres, i odcisk, więc to inny serwer. Utwórz do niego nowy klucz.",
   "sshKeyMake": "Utwórz klucz",
   "sshKeyFile": "Wybierz plik",
   "sshKeyCopy": "Kopiuj",

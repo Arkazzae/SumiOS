@@ -213,6 +213,6 @@
   "card_acc_public": "Открытый ключ",
   "card_acc_public_line": "В ~/.ssh/authorized_keys",
   "card_acc_public_keys": "Enter  Готово   Del  Удалить",
-  "card_acc_again_key": "Ключ не подходит",
-  "card_acc_again_key_body": "Создайте новый для этого сервера."
+  "card_acc_again_key": "Это другой сервер",
+  "card_acc_again_key_body": "Изменились адрес и ключ хоста. Создайте новый ключ."
 }
