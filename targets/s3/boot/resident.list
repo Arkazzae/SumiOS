@@ -82,7 +82,7 @@ panel.c: send s3_panel_command run command
 path.c: finish to cells gfx_icon row_out blend icon_outline fill
 playback.c: s3_play_ready s3_play_changed s3_play_pending s3_play_time s3_play_live s3_play_scanning
 preferences.c: s3_preferences s3_off_time s3_brightness s3_text s3_text_in
-runtime.c: guarded input show redraw timers light battery schedule_save paint
+runtime.c: guarded input show redraw timers battery schedule_save paint
 scheduler.c: s3_arm s3_clock_update s3_cancel s3_run s3_wait s3_draw_delay
 sd.c: sd_stop
 shape.c: gfx_round edge part reach span side round_rows make_box
