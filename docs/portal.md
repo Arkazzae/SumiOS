@@ -1,8 +1,8 @@
 # Portal
 
-The Portal shows the memory card of the device in a browser, as files, notes and drawings, and changes its settings. It runs over a USB data cable to one computer. The `sumi` command does part of the same from a terminal.
+The Portal shows the memory card of the device in a browser, as files, notes and drawings, and changes its settings. It runs over a USB data cable to one computer, or over Wi-Fi to the devices in your network. The `sumi` command does part of the same from a terminal.
 
-It has run over a real cable on a Mac and on Debian Linux, not on Windows yet. [USB Portal](../targets/s3/net/README.md) has the protocol, the limits and the steps.
+It has run over a real cable on a Mac and on Debian Linux, not on Windows yet. The Portal over Wi-Fi has run only in tests on a computer. [The native Portal](../targets/s3/net/README.md) has the protocol, the limits and the steps.
 
 ## Turning it on
 
@@ -14,6 +14,16 @@ It has run over a real cable on a Mac and on Debian Linux, not on Windows yet. [
 While the Portal runs, small apps open as always. Large apps, music, the USB drive, the USB keyboard and updates from the card have to wait until you end it. While an app is open, the page cannot install or remove apps or change accounts.
 
 The link is plain HTTP on a private network of two addresses, without a gateway or DNS. It does not share the computer's internet connection. Use a trusted computer.
+
+## Over Wi-Fi
+
+1. Join a network with a password under **Settings → Wi-Fi**.
+2. Open **Settings → Portal → Wi-Fi Portal** and press `Enter`.
+3. In the same network open the address on the screen, or read the QR code with a phone. Enter the six digits.
+
+The switch is off after every start. A sign beside the Wi-Fi icon shows that the Portal runs. It ends when you turn it off, when Wi-Fi goes, after ten minutes without use and after ten wrong codes. It does not start in a network without a password. Only one Portal runs, by cable or over Wi-Fi.
+
+The connection is not encrypted, so others in the network could read it. These need the cable, and the page says so: adding a network, passwords and keys of app accounts, and downloads from `/passwords`.
 
 ## Windows that apps bring
 

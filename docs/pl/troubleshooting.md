@@ -49,6 +49,8 @@ Znajdź komunikat albo to, co widzisz.
 | **Karta jest zajęta** | Trzyma ją apka albo muzyka | Zamknij ją i spróbuj ponownie |
 | **USB nie działa** | Port się nie uruchomił | Spróbuj innego kabla, potem uruchom ponownie |
 | **Zakończ Portal: Ustawienia, Portal, Esc** | Portal wciąż działa w tle, a to nie może działać razem z nim | **Ustawienia → Portal → Portal USB**, potem `Esc` |
+| **Najpierw wyłącz Portal Wi-Fi w Ustawieniach** | To samo, gdy Portal działa przez Wi-Fi | **Ustawienia → Portal → Portal Wi-Fi** |
+| **Ta sieć nie ma hasła** | Portal Wi-Fi nie działa tam, gdzie każdy mógłby go podejrzeć | Połącz się z siecią z hasłem albo użyj [kabla](usb.md#pliki-z-przeglądarki) |
 | **Portal USB niedostępny** | Komputer nie przyjął połączenia sieciowego w 30 sekund | Użyj kabla z danymi i komputera ze sterownikiem CDC-NCM |
 
 Nadal nie działa? [Zgłoś problem](https://github.com/Arkazzae/SumiOS/issues): podaj wersję, co robiłeś i co widać na ekranie. Haseł nie wklejaj.

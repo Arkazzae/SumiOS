@@ -1,11 +1,12 @@
-# USB Portal on the native ESP32-S3 build
+# Portal on the native ESP32-S3 build
 
 The experimental `make s3-apps` build can pair with a browser or the
-[sumi command line](../../../tools/sumi/README.md) over one USB cable.
+[sumi command line](../../../tools/sumi/README.md) over one USB cable,
+or [over Wi-Fi](#over-wi-fi) in a build that has it. Only one of the two runs.
 It has its own USB Ethernet, IPv4, TCP and HTTP implementation. Building
 it requires no ESP-IDF, FreeRTOS, TinyUSB, lwIP, Node or external page assets.
 
-**Only the simulated USB host has been tested.** The steps below describe
+**The tests have a simulated USB host and a simulated Wi-Fi link only.** The steps below describe
 the intended behavior on a Cardputer ADV. Use a test card, a trusted
 computer with a CDC-NCM driver and a USB data cable. This link uses
 plaintext HTTP. Keep the computer's connection sharing turned off.
@@ -81,7 +82,8 @@ to use [serial transfer](../transfer.md).
   as a private link. It offers one DHCP lease at `192.168.77.2/30`
   without a gateway or DNS server, and answers local mDNS for
   `sumi.local`. A private link accepts only its own /30 and never routes
-  past it. There is no IP forwarding, Internet service or Wi-Fi.
+  past it. There is no IP forwarding or Internet service. [Wi-Fi](#over-wi-fi)
+  has the same listener and names on another link.
 * [TCP](../ip/tcp.c) listens on port 80 with [eight connections](#connections)
   of one request each. The [scheduler](../runtime.c) polls USB in every
   turn, whatever is on the screen.
@@ -126,6 +128,43 @@ to use [serial transfer](../transfer.md).
   [path rules](../../../components/portal/src/path.c). Three wrong codes
   trigger a delay. A failed random source or lost active link ends the
   session.
+
+## Over Wi-Fi
+
+**Settings → Portal → Wi-Fi Portal** turns it on. It is off after every start.
+The page then has the code, the address and a QR code of the address, and a
+sign in the status bar stays while it runs. The pages, the pairing, the
+connections and the memory are those of the cable, so only one Portal runs at a
+time and the other row says "Unavailable".
+
+It uses the [services' own IP stack and link](../svc/net.c), not a second one.
+The station has one hardware address, one lease and one ARP table. A second
+stack on the same frames would answer the connections of the first with a reset.
+[`IP_TCP_MAX`](../ip/ip.h) has had room for the Portal's eight connections and
+the services' two from the start.
+
+HTTP over the air can be read by whoever is in the network. This is what stands
+against that and against other computers there:
+
+| Rule | Where |
+|---|---|
+| The joined network has to be WPA2 or WPA3. In an open one the Portal does not start, and it ends when the Cardputer moves to one. The row says why. | `closed` in [portal.c](portal.c) |
+| Only addresses of the own subnet are heard. A SYN from elsewhere gets no answer. | `near` of the listener in [the stack](../ip/README.md) |
+| A request has to name our address or our mDNS name in `Host`. A page from elsewhere that points its own name here (DNS rebinding) gets `403`. | [http.c](http.c) |
+| Adding a network, every secret of an account and downloads from `/passwords` answer `403 cable`. The page says to use the cable. | `cable`, `typed` and `hidden` in [http.c](http.c) |
+| Three wrong codes delay the next one, as over the cable. The tenth ends the Portal. | `WRONG_CODES` |
+| Ten minutes without a request end it. The page asks for the status by itself, and that does not count. Neither does a request without a session. | `FORGOTTEN` |
+| It ends when Wi-Fi goes or is turned off, and holds Wi-Fi on until then. | `over_wifi` in [portal.c](portal.c) |
+
+What is left: whoever knows the password of the network and records its frames
+can read files on their way and take the cookie of a session. HTTPS would need
+[about 18 KB for each connection](../tls/README.md), which is not free beside
+an app and a job of the services.
+
+`sumi.local` is announced on this link too, after the same look for a conflict.
+With another Cardputer in the network it is `sumi-2.local`, and so on. A new
+lease moves the Portal to its address. The browser pairs again there, because
+its cookie belongs to the old one.
 
 ## Beside the shell and apps
 
@@ -405,7 +444,11 @@ and gets wrong bytes, pieces and tokens. It also counts the sectors and the step
 replacement, a rename, a deletion and a new folder.
 The tests never connect to the host's network or a physical card.
 
-Four browser tests use the same bridge. They need Playwright and are run
+`OverWifi` in the same file has a simulated access point: the link, its lease,
+its security and its end. Each rule of [the table](#over-wi-fi) has a test
+there that fails without the check.
+
+Five browser tests use the same bridge. They need Playwright and are run
 by hand, like the browser tests of the full Portal:
 
 * [`desktop.test.cjs`](../tests/desktop.test.cjs) pairs, loads the desktop
@@ -427,10 +470,14 @@ by hand, like the browser tests of the full Portal:
   Reader, Radio, Music and Recorder in every language: folders that are not
   there yet, the longest names, a file that the device changed meanwhile,
   what the Reader keeps, and a song and a recording that play from the middle.
+* [`wifi.test.cjs`](../tests/wifi.test.cjs) opens the Portal of the simulated
+  Wi-Fi link at 390 and 1280 pixels in every language: what the page says of the
+  link, and that no password or key leaves it.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
 opens the Portal through the keyboard, pairs over USB, checks code rotation,
 loads a picture and exits before the last reply is acknowledged. The packager rejects the
 test USB controller and deterministic random source in board images.
 Physical enumeration, host compatibility, transfer rates and reconnecting
-USB Serial/JTAG still require hardware testing.
+USB Serial/JTAG still require hardware testing. So do the speed, the range and
+the power of the Portal over Wi-Fi.

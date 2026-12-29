@@ -478,6 +478,12 @@ static void own_device(void)
     shell_link(&sh);
     press(&sh, OS_KEY_DOWN, 0);
     moment("device-portal-on", &sh);
+    strcpy(link.portal.host, "sumi.local");
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("device-portal-code", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_UP, 0);
     static const char *const ends[] = {"device-portal-open", "device-portal-forgotten", "device-portal-codes"};
     for (int i = 0; i < 3; i++) {
         link.portal = (link_portal_t){.state = LINK_PORTAL_FAILED, .why = (uint8_t)(LINK_PORTAL_OPEN_NETWORK + i)};

@@ -80,9 +80,9 @@ table to 127.0.0.1.
   each with a static 2,920-byte receive buffer (the window it offers) and
   a 1,024-byte send buffer, room for two TLS records. A static assert
   keeps eight of the stack's ten TCP slots (`IP_TCP_MAX`) for the
-  Portal's eight clients. Today the Portal runs its own stack in the
-  page it borrows, so the limit only matters once a Wi-Fi link and the
-  cable share one stack.
+  Portal's eight clients. By cable the Portal has a stack of its own.
+  [Over Wi-Fi](../net/README.md#over-wi-fi) it uses this one, and the
+  limit counts.
 * A dotted IPv4 address or a cached name connects at once. Any other
   name starts a lookup that `svc_stack_step` advances on each scheduler
   turn. The status stays 0 until the handshake ends.
