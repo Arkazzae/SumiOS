@@ -42,7 +42,7 @@ static bool secret(const char *name)
     for (size_t i = 0; i < sizeof starts / sizeof *starts; i++)
         if (!strncmp(name, starts[i], strlen(starts[i])))
             return true;
-    return false;
+    return !strcmp(name, "device-portal-code");
 }
 
 static void moment(const char *name, shell_t *sh)
