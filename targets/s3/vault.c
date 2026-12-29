@@ -22,7 +22,7 @@ static bool caller(void)
 
 bool os_entropy(uint8_t *out, size_t size)
 {
-    if (!caller() || !out || !size || size > 64)
+    if (!(caller() || s3_app_sushi()) || !out || !size || size > 64)
         return false;
     if (vault_random(out, size))
         return true;
