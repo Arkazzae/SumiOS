@@ -36,6 +36,7 @@ static bool open_app;
 static s3_notice_t notice;
 static const char *owner = "timer";
 const char *s3_app_id(void) { return open_app ? "notes" : ""; }
+bool s3_app_sushi(void) { return false; }
 const char *s3_app_name(void) { return "Notes"; }
 const char *s3_home_name(const char *id) { return !strcmp(id, "timer") ? s3_text(TEXT_TIMER) : id; }
 void s3_home_quiet(gfx_surface_t *s, int64_t at) { shell_locked(&shell, s, at); }
