@@ -929,8 +929,11 @@ with the hosts and the account of its package.
 | `info` | none | A line each with key, tab and value: `name`, `rssi`, `channel`, `security`, `address`, `mask`, `gateway`, `dns` |
 | `scan` | none | Up to 32 lines, strongest first: channel, rssi, security, name |
 | `ping` | an address or a name | Address, milliseconds or `-`, the neighbour's MAC or nothing |
-| `ports` | address, tab, port | `open`, `closed` or `silent` |
+| `ports` | address, tab, a port, or tab and a last port | One port: `open`, `closed` or `silent`. A range: a line each, `port` tab state |
 | `wake` | `aa:bb:cc:dd:ee:ff` | `sent` |
+| `lookup` | an address | The name of the address, or `-` for none |
+| `sweep` | none | A line each for a live host in our subnet: address, tab, MAC |
+| `trace` | an address or a name | A line each, from TTL 1: the hop's number, tab, its address or `*` |
 | `dns` | a host name | One IPv4 address with a final newline, without sending an echo |
 | `signal` | none | Current RSSI in dBm, or `OS_OFFLINE` immediately if the link is down |
 
@@ -957,6 +960,20 @@ newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
   one of the transport's, so a radio station that plays does not matter.
 * **`wake`** sends the magic packet to the subnet's broadcast address, UDP
   port 9. A busy link is tried again for a second, then it is `OS_IN_USE`.
+* **`ports`** also takes a range of up to 32 ports as `address`, tab, the
+  first, tab, the last. One port keeps its old bare word; a range answers a
+  line each so the whole range, if it fits, comes in one answer.
+* **`lookup`** asks for the PTR name of the address, like any other name,
+  so a VPN may carry the question. A name that does not exist is `-`.
+* **`sweep`** walks our own subnet, a `/24` or narrower, one host at a
+  time: it asks for the neighbour, waits up to 100 ms, and writes a line
+  for each that answers. A wider subnet is `OS_FAILED_REQUEST`. A cancel
+  stops it where it is. It is the only action that sends to more than one
+  address, always inside the lease's subnet.
+* **`trace`** sends an echo with a growing TTL, up to 20, and names what
+  answers each: the router of a Time Exceeded, or the target itself. A hop
+  that says nothing within a second is `*`. It ends at the target or the
+  limit.
 * **`scan`** asks the [Wi-Fi manager](../wifi/README.md#manager) on the
   scheduler's stack, once the job is there, and the worker waits for the
   end, at most 20 s. A search that somebody else started is as good. A
@@ -971,7 +988,7 @@ newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
   transport handle is not in the lease: if a worker breaks during `ports`,
   that one stays taken until the link goes, as with FTP.
 
-`toolkit.c` has 4,277 bytes of code and constants in the Cardputer build. Its fiber uses about
+`toolkit.c` is a few kilobytes of code and constants. Its fiber uses about
 1,440 bytes of stack, and a request about 550 of the scheduler's.
 
 Without `S3_WIFI` `info`, `signal` and `scan` are `OS_OFFLINE`.

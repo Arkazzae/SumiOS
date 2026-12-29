@@ -165,8 +165,27 @@ typedef enum { RIGHT, IDENTIFIER, SEQUENCE, SENDER, PAYLOAD, SHORTER, LONGER, CH
 static struct {
     unsigned arp_delay, echo_delay, dns_delay, tcp_delay;
     forge_t forge;
-    bool deaf; /* The DNS server. */
-} lan = {1, 1, 1, 1, RIGHT, false};
+    bool deaf;      /* The DNS server. */
+    unsigned hops;  /* When set, FAR is this many hops away for a trace. */
+    unsigned quiet; /* A hop of a trace that answers nothing. */
+} lan = {1, 1, 1, 1, RIGHT, false, 0, 0};
+
+/* A domain name as length-prefixed labels, as on the wire. */
+static unsigned put_name(uint8_t *p, const char *name)
+{
+    unsigned at = 0;
+    while (*name) {
+        unsigned n = 0;
+        while (name[n] && name[n] != '.')
+            ++n;
+        p[at++] = (uint8_t)n;
+        memcpy(p + at, name, n);
+        at += n;
+        name += n + (name[n] == '.');
+    }
+    p[at++] = 0;
+    return at;
+}
 
 static struct {
     unsigned arp, echo, syn, rst, magic, dns, other;
@@ -235,7 +254,8 @@ static void on_echo(const uint8_t *f, uint32_t to, const uint8_t *t, unsigned si
     if (!t[0])
         return; /* It answered the forged one. */
     ++sent.echo;
-    REQUIRE(size == 40 && t[0] == 8 && !t[1] && f[14 + 8] > 1);
+    unsigned ttl = f[14 + 8];
+    REQUIRE(size == 40 && t[0] == 8 && !t[1] && ttl >= 1);
     memcpy(echo, t, 40);
     echo_id = wire_be16(t + 4);
     echo_sequence = wire_be16(t + 6);
@@ -243,6 +263,21 @@ static void on_echo(const uint8_t *f, uint32_t to, const uint8_t *t, unsigned si
     /* Nothing in it tells one device from another. */
     for (unsigned i = 0; i < 32; ++i)
         REQUIRE(t[8 + i] == i);
+    /* A trace: the probe dies at a router that quotes it back, unless this
+     * hop is the quiet one, until the TTL reaches the target. */
+    if (lan.hops && to == FAR && ttl < lan.hops) {
+        if (ttl == lan.quiet)
+            return;
+        uint8_t err[8 + 20 + 8] = {0}, rmac[6];
+        err[0] = 11; /* Time Exceeded. */
+        memcpy(err + 8, f + 14, 20);  /* the datagram we sent, header */
+        memcpy(err + 8 + 20, t, 8);   /* and the first bytes of the echo */
+        wire_put16(err + 2, (uint16_t)~wire_sum(err, sizeof err, 0));
+        host_mac(GATEWAY, rmac); /* it arrives by the gateway */
+        after(lan.echo_delay, reply, wire_ipv4(reply, MAC, rmac, 0x0a0a0a00u + ttl, LAN(DEVICE), 1,
+                                               err, sizeof err));
+        return;
+    }
     if ((to & 255) == MUTE)
         return;
     memcpy(body, t, 40);
@@ -310,6 +345,24 @@ static void on_dns(const uint8_t *f, const uint8_t *u, unsigned size)
     m[2] = 0x81;
     m[3] = 0x83;
     size = (unsigned)end + 4;
+    if (wire_be16(m + end) == 12) { /* A PTR query: the name of an address. */
+        unsigned a, b, c, d;
+        if (sscanf(name, "%u.%u.%u.%u.in-addr.arpa", &a, &b, &c, &d) == 4) {
+            uint32_t addr = a | b << 8 | c << 16 | (uint32_t)d << 24;
+            for (unsigned i = 0; i < sizeof names / sizeof *names; ++i)
+                if (names[i].address == addr && !names[i].code) {
+                    m[3] = 0x80;
+                    m[7] = 1;
+                    memcpy(m + size, "\xc0\x0c\0\x0c\0\1\0\0\0\0", 10);
+                    unsigned n = put_name(m + size + 12, names[i].name);
+                    wire_put16(m + size + 10, (uint16_t)n);
+                    size += 12 + n;
+                    break;
+                }
+        }
+        after(lan.dns_delay, reply, wire_udp(reply, MAC, f, LAN(DNS), 53, LAN(DEVICE), wire_be16(u), m, size));
+        return;
+    }
     for (unsigned i = 0; i < sizeof names / sizeof *names; ++i)
         if (!strcmp(name, names[i].name)) {
             m[3] = (uint8_t)(0x80 | names[i].code);
@@ -546,7 +599,8 @@ static void inputs(void)
         {"ping", " 192.0.2.20"}, {"ping", "-a.test"}, {"ping", "a..test"}, {"ping", "\xc3\xa9.test"},
         {"ports", ""}, {"ports", "192.0.2.20"}, {"ports", "192.0.2.20\t"}, {"ports", "192.0.2.20\t0"},
         {"ports", "192.0.2.20\t65536"}, {"ports", "192.0.2.20\t080"}, {"ports", "192.0.2.20\t80 "},
-        {"ports", "192.0.2.20\t80\t81"}, {"ports", "192.0.2.20 80"}, {"ports", "echo.test\t80"},
+        {"ports", "192.0.2.20\t81\t80"}, {"ports", "192.0.2.20\t80\t112"}, {"ports", "192.0.2.20\t80\t"},
+        {"ports", "192.0.2.20\t80\t81\t82"}, {"ports", "192.0.2.20 80"}, {"ports", "echo.test\t80"},
         {"ports", "192.0.2.20\t-1"}, {"ports", "192.0.2.20\t4294967376"}, {"ports", "4294967488.0.2.20\t80"},
         {"wake", ""}, {"wake", "02:00:00:c0:02:1"}, {"wake", "02:00:00:c0:02:14:"}, {"wake", "02-00-00-c0-02-14"},
         {"wake", "02:00:00:c0:02:1g"}, {"wake", "020000c00214"}, {"wake", "02:00:00:c0:02 14"},
@@ -682,6 +736,8 @@ static void knocks(void)
     ANSWER("open", "ports", "192.0.2.20\t83");
     ANSWER("silent", "ports", "192.0.2.20\t82");
     CHECK(took >= 1050 && took < 1060);
+    /* A range answers a line each, in order. */
+    ANSWER("80\topen\n81\tclosed\n", "ports", "192.0.2.20\t80\t81");
     ANSWER("silent", "ports", "192.0.2.30\t80");
     CHECK(!sent.syn);
     ANSWER("open", "ports", "192.0.2.1\t65535");
@@ -709,6 +765,72 @@ static void knocks(void)
     svc_tcp_close(a);
     svc_tcp_close(b);
     CHECK(clean());
+}
+
+static void names_only(void)
+{
+    ANSWER("198.51.100.7\n", "dns", "Far.Test.");
+    CHECK(sent.dns == 1 && !sent.echo && !sent.syn);
+    ERROR(OS_FAILED_REQUEST, "dns", "gone.test");
+    CHECK(!sent.echo && !sent.syn);
+    CHECK_EQ(ask("dns", "own.test", 3), OS_PENDING);
+    CHECK_EQ(wait_answer(), OS_TOO_LARGE);
+    CHECK(clean());
+}
+
+static void reverses(void)
+{
+    /* The name of an address, and a dash when the address has none. */
+    ANSWER("echo.test", "lookup", "192.0.2.20");
+    ANSWER("-", "lookup", "192.0.2.21");
+    /* A name is not an address, and an address must be whole and alone. */
+    ERROR(OS_TOO_LARGE, "lookup", "");
+    ERROR(OS_TOO_LARGE, "lookup", "echo.test");
+    ERROR(OS_TOO_LARGE, "lookup", "192.0.2");
+    ERROR(OS_TOO_LARGE, "lookup", "192.0.2.20\t");
+}
+
+static void sweeps(void)
+{
+    /* A narrow subnet, 192.0.2.0/27, so the walk is short: hosts .1 to .30,
+     * and all answer but ourselves and the one that sleeps. */
+    offers.mask = 0xffffffe0u;
+    detach();
+    attach();
+    char want[900];
+    unsigned w = 0;
+    for (unsigned h = 1; h <= 30; ++h)
+        if (h != DEVICE && h != ASLEEP)
+            w += (unsigned)snprintf(want + w, sizeof want - w, "192.0.2.%u\t02:00:00:c0:02:%02x\n", h, h);
+    ANSWER(want, "sweep", "");
+    /* Wider than a /24 is too much to walk a host at a time. */
+    offers.mask = 0xfffffe00u;
+    detach();
+    attach();
+    ERROR(OS_FAILED_REQUEST, "sweep", "");
+    offers.mask = 0xffffff00u;
+    detach();
+    attach();
+    ERROR(OS_TOO_LARGE, "sweep", "x");
+}
+
+static void traces(void)
+{
+    lan.hops = 3; /* The target is three hops away. */
+    ANSWER("1\t10.10.10.1\n2\t10.10.10.2\n3\t198.51.100.7\n", "trace", "198.51.100.7");
+    ANSWER("1\t10.10.10.1\n2\t10.10.10.2\n3\t198.51.100.7\n", "trace", "far.test");
+    /* A hop that answers nothing within a second is a star. */
+    lan.quiet = 2;
+    ANSWER("1\t10.10.10.1\n2\t*\n3\t198.51.100.7\n", "trace", "198.51.100.7");
+    lan.quiet = 0;
+    lan.hops = 0;
+    /* A neighbour answers at the first hop. */
+    ANSWER("1\t192.0.2.20\n", "trace", "192.0.2.20");
+    /* Ourselves, the broadcast, and addresses that are nobody's are refused. */
+    ERROR(OS_DENIED, "trace", "192.0.2.15");
+    ERROR(OS_DENIED, "trace", "192.0.2.255");
+    ERROR(OS_DENIED, "trace", "127.0.0.1");
+    ERROR(OS_DENIED, "trace", "224.0.0.1");
 }
 
 /* Our own subnet through a tunnel, or on the cable: Toolkit does not go there. */
@@ -806,17 +928,6 @@ static void about_us(void)
     ERROR(OS_OFFLINE, "info", "");
     ERROR(OS_OFFLINE, "signal", "");
 #endif
-}
-
-static void names_only(void)
-{
-    ANSWER("198.51.100.7\n", "dns", "Far.Test.");
-    CHECK(sent.dns == 1 && !sent.echo && !sent.syn);
-    ERROR(OS_FAILED_REQUEST, "dns", "gone.test");
-    CHECK(!sent.echo && !sent.syn);
-    CHECK_EQ(ask("dns", "own.test", 3), OS_PENDING);
-    CHECK_EQ(wait_answer(), OS_TOO_LARGE);
-    CHECK(clean());
 }
 
 #ifdef S3_WIFI
@@ -1134,6 +1245,9 @@ int main(int argc, char **argv)
     pings();
     forged();
     knocks();
+    reverses();
+    sweeps();
+    traces();
     wakes();
     other_ways();
 #ifdef S3_WIFI
