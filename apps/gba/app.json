@@ -2,7 +2,7 @@
   "id": "gba",
   "name": "GBA",
   "names": {"pl": "GBA", "ru": "GBA"},
-  "version": "0.1.0",
+  "version": "0.1.1",
   "summary": "Sun Run and GBA games in /gba. No audio.",
   "icon": "icon.svg",
   "group": "emulators",

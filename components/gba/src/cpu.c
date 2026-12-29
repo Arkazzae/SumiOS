@@ -588,6 +588,10 @@ unsigned gba_step(gba_t *g)
         const uint8_t *base = cartridge(g, a);
         if (!base)
             return 1;
+        /* The prefetch buffer of the cartridge hides the waits of straight-line
+         * code. An approximation: a real one runs dry after data accesses. */
+        if (REG(0x204) & 0x4000)
+            clocks = small ? 1 : 2;
         p = base + (a & 1023);
         op = fetch(p, small);
     } else if ((a >> 24) == 3 || (a >> 24) == 2 || (a >> 24) == 6) {

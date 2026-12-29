@@ -21,10 +21,15 @@ pages while you play. Leave the card inserted.
 | Esc | Exit | Pause or resume |
 
 Save in the game and choose **Save and return** in the pause menu. A game called
-`Flight.gba` uses `Flight.gba.sav` in the same folder. Only 32 KiB SRAM is supported.
-Existing saves with a different size are refused. Keep backups when testing.
+`Flight.gba` uses `Flight.gba.sav` in the same folder. The file has 32 KiB for SRAM,
+64 or 128 KiB for Flash and 8 KiB for EEPROM. Saves of another size are refused,
+except 512 bytes of a small EEPROM. Keep backups when testing. If a game stops on
+an error, the app writes the save first.
+
+The first start of a game searches its file for the kind of save. That takes up to
+20 seconds for 32 MiB. The app remembers it for the last 16 games.
 
 This [experimental core](../../components/gba) runs without audio or a BIOS file.
-Flash, EEPROM, link play and cartridge accessories are unavailable. The file size
-limit is 32 MiB. Speed and compatibility depend on the program. Heavy card traffic
-can stop a game. **Frame skip → Auto** skips drawing when behind.
+Link play, the clock in the cartridge, motion sensors and rumble are unavailable.
+The file size limit is 32 MiB. Speed and compatibility depend on the program. Heavy
+card traffic slows a game down. **Frame skip → Auto** skips drawing when behind.
