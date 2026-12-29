@@ -1,28 +1,12 @@
 /* Binary stdin/stdout test fixture. Exercise the firmware parser against
- * the actual Python client with partial I/O, virtual FAT32 and one
- * official package. */
-#include "../transfer.h"
-#include "files_disk.h"
-#include "sumios/system.h"
-#include <assert.h>
+ * the actual Python client with partial I/O, virtual FAT32, the library of
+ * apps, the owner's list and one official package. */
+#include "transfer_library.h"
 #include <stdio.h>
-#include <string.h>
 
 static uint8_t input[2048], output[2048];
-static _Alignas(4) uint8_t buffer[4096];
-static unsigned used, size, written, staged;
-static struct {
-    char id[16];
-    uint32_t size;
-    uint8_t sha256[32];
-} package;
+static unsigned used, size, written;
 static bool stall;
-
-bool os_time(os_time_t *time)
-{
-    (void)time;
-    return false;
-}
 
 static unsigned receive(uint8_t *bytes, unsigned room)
 {
@@ -45,32 +29,47 @@ static unsigned transmit(const uint8_t *bytes, unsigned count)
     return n;
 }
 
-static bool official(const char *id, uint32_t bytes, const uint8_t sha256[32])
+/* As s3_app_staging. */
+static uint8_t *staging(unsigned count)
 {
-    return !strcmp(id, package.id) && bytes == package.size &&
-           !memcmp(sha256, package.sha256, sizeof package.sha256);
+    return count <= S3_TRANSFER_MAX ? app_page : NULL;
 }
 
-static uint8_t *reserve(unsigned count)
-{
-    return count <= sizeof buffer ? buffer : NULL;
-}
+static const s3_transfer_link_t link = {
+    receive, transmit, s3_transfer_says, staging, s3_transfer_install,
+};
 
-static bool install(const uint8_t *data, uint32_t bytes)
+/* What the test does or asks beside the transfers, by the owner's hand or by
+ * looking at the device. */
+static bool aside(int command)
 {
-    assert(data == buffer && bytes == package.size);
-    ++staged;
+    static const uint8_t none[32];
+    uint8_t sha[32] = {0};
+    if (command == 'O') { /* The switch. */
+        bool ok = permit_switch(input[0]);
+        fputc(ok, stdout);
+    } else if (command == 'P') { /* Whether a build is on the list. */
+        fputc(permit_has(input), stdout);
+    } else if (command == 'F') { /* The build in flash. */
+        input[size] = 0;
+        const os_package_t *p = s3_install_flash((const char *)input);
+        if (p)
+            s3_apps_digest(p, sha);
+        fwrite(p ? sha : none, 1, 32, stdout);
+    } else {
+        return false;
+    }
+    fflush(stdout);
     return true;
 }
-
-static const s3_transfer_link_t link = {receive, transmit, official, reserve, install};
 
 int main(void)
 {
     /* The test names the package before the first transfer. */
-    if (fread(&package, 1, sizeof package, stdin) != sizeof package)
+    if (fread(&official, 1, sizeof official, stdin) != sizeof official)
         return 1;
     files_fixture(true);
+    blank();
     uint32_t now = UINT32_MAX - 100;
     for (;;) {
         int command = getchar();
@@ -80,8 +79,10 @@ int main(void)
         if (fread(length, 1, 2, stdin) != 2)
             return 2;
         size = length[0] + 256u * length[1];
-        if (size > sizeof input || fread(input, 1, size, stdin) != size)
+        if (size >= sizeof input || fread(input, 1, size, stdin) != size)
             return 3;
+        if (aside(command))
+            continue;
         used = written = 0;
         stall = command == 'S';
         const s3_transfer_view_t *v = s3_transfer();
@@ -90,10 +91,13 @@ int main(void)
             s3_transfer_open(now);
         unsigned writes = model.writes;
         unsigned reads = model.reads;
+        long before = changes;
+        bool outside = false;
         for (unsigned i = 0; i < 2048; ++i) {
             int delay = s3_transfer_step(now++, &link);
             if (v->state == LINK_CONFIRM) {
-                assert(model.writes == writes && model.reads == reads);
+                assert(model.writes == writes && model.reads == reads && changes == before);
+                outside = v->outside;
                 assert(!s3_transfer_allow(now));
                 if (command == 'D') {
                     s3_transfer_cancel();
@@ -111,7 +115,7 @@ int main(void)
             }
         }
         assert(!model.fault);
-        uint8_t record[] = {written, written >> 8, v->state, v->error, staged};
+        uint8_t record[] = {written, written >> 8, v->state, v->error, outside};
         fwrite(record, 1, sizeof record, stdout);
         fwrite(v->code, 1, 6, stdout);
         fwrite(output, 1, written, stdout);

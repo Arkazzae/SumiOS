@@ -234,5 +234,8 @@
   "card_out_remove": "Enter  Usuń",
   "card_out_off": "Zobacz Ustawienia, O urządzeniu, Aplikacje spoza SumiOS.",
   "card_out_reserved": "Tej nazwy może używać tylko oficjalna aplikacja.",
+  "card_out_usb": "Spoza SumiOS: pełny dostęp",
+  "card_out_usb_off": "Aplikacje spoza SumiOS wył.",
+  "card_out_reserved_short": "Nazwa oficjalnej aplikacji",
   "card_out": "Spoza SumiOS"
 }

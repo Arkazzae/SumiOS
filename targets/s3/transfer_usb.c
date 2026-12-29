@@ -2,7 +2,6 @@
  * Only the open transfer screen calls these routines. */
 #include "transfer.h"
 #include "app.h"
-#include "card/apps.h"
 #ifdef S3_CARD
 #include "usb/hid.h"
 #include "net/portal.h"
@@ -38,12 +37,10 @@ static unsigned send(const uint8_t *bytes, unsigned count)
     return n;
 }
 
-static bool install(const uint8_t *package, uint32_t size)
-{
-    return s3_apps_install(package, size) == S3_APPS_READY;
-}
+/* What s3_app_staging gives at most. */
+_Static_assert(S3_TRANSFER_MAX == OS_APP_PAGE - S3_APPS_STATE, "also in tools/portal_usb/transfer.py");
 
 const s3_transfer_link_t s3_transfer_usb = {
-    .receive = receive, .send = send, .official = s3_apps_official,
-    .buffer = s3_app_staging, .install = install,
+    .receive = receive, .send = send, .says = s3_transfer_says,
+    .buffer = s3_app_staging, .install = s3_transfer_install,
 };

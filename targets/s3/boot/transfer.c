@@ -39,13 +39,8 @@ static unsigned transmit(const uint8_t *bytes, unsigned count)
     return n;
 }
 
-static bool install(const uint8_t *package, uint32_t size)
-{
-    return s3_apps_install(package, size) == S3_APPS_READY;
-}
-
 const s3_transfer_link_t __wrap_s3_transfer_usb = {
-    receive, transmit, s3_apps_official, s3_app_staging, install,
+    receive, transmit, s3_transfer_says, s3_app_staging, s3_transfer_install,
 };
 
 static bool there(void)

@@ -395,6 +395,7 @@ static void transfer_view(const desktop_t *d)
         static const text_t errors[] = {
             TEXT_CARD_USB_WAIT, TEXT_CARD_USB_FRAME, TEXT_CARD_USB_DECLINED, TEXT_CARD_USB_TIMEOUT,
             TEXT_CARD_USB_PATH, TEXT_CARD_USB_IO, TEXT_CARD_USB_EXISTS, TEXT_CARD_USB_HASH,
+            TEXT_CARD_CHANGED, TEXT_CARD_OUT_USB_OFF, TEXT_CARD_OUT_RESERVED_SHORT, TEXT_FULL,
             TEXT_CARD_CHANGED,
         };
         label(120, 73, s3_text(errors[v->error]), BODY, GFX_CENTER, v->error ? 0xfaca : WHITE);
@@ -411,7 +412,9 @@ static void transfer_view(const desktop_t *d)
         label(12, 42, "<", BODY, GFX_LEFT, DIM);
     if (path[n])
         label(228, 42, ">", BODY, GFX_RIGHT, DIM);
-    if (!confirm || v->op != LINK_GET) {
+    if (confirm && v->outside) {
+        label(120, 60, s3_text(TEXT_CARD_OUT_USB), SMALL, GFX_CENTER, 0xfaca);
+    } else if (!confirm || v->op != LINK_GET) {
         char size[14];
         char *p = size + sizeof size - 3;
         memcpy(p, " B", 3);

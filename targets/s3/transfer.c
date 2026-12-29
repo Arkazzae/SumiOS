@@ -12,6 +12,7 @@ enum {
     DATA = 4, PULL, FINISH, ERROR_REPLY = 255,
     HEAD = 11, CRC = 4, PAYLOAD = 1024, OFFER = 16 + 32,
     BAD_FRAME = 1, CANCELLED, TIMED_OUT, INVALID_PATH, CARD_IO, EXISTS, WRONG_HASH, PACKAGE,
+    OUTSIDE_OFF, RESERVED_ID, NO_ROOM, NOT_FOR_THIS,
 };
 static const uint8_t magic[] = {'S','F','T','1'};
 static struct {
@@ -96,6 +97,13 @@ static void fail(unsigned error)
         t.sending = 0;
 }
 
+static void refuse(s3_apps_open_t why)
+{
+    fail(why == S3_APPS_OFF ? OUTSIDE_OFF : why == S3_APPS_RESERVED ? RESERVED_ID :
+         why == S3_APPS_FULL ? NO_ROOM :
+         why == S3_APPS_TOO_NEW || why == S3_APPS_TOO_OLD ? NOT_FOR_THIS : PACKAGE);
+}
+
 void s3_transfer_cancel(void)
 {
     if (t.view.state == LINK_CONFIRM || t.view.state == LINK_BUSY)
@@ -123,10 +131,12 @@ static void offer(unsigned op, uint32_t size, unsigned n, uint32_t now,
     t.view.name[n - OFFER] = 0;
     memcpy(t.expected, payload + 16, 32);
     if (op == LINK_APP) {
-        if (!size || !link->official(t.view.name, size, t.expected)) {
-            fail(PACKAGE);
+        s3_apps_open_t why = size ? link->says(t.view.name, size, t.expected) : S3_APPS_GONE;
+        if (why != S3_APPS_READY && why != S3_APPS_ASKS) {
+            refuse(why);
             return;
         }
+        t.view.outside = why == S3_APPS_ASKS;
     } else {
         static const uint8_t zero[32] = {0};
         if (!portal_path_ok(t.view.name, n - OFFER) || portal_path_owned(t.view.name, n - OFFER) ||
@@ -193,8 +203,10 @@ static void finish(const s3_transfer_link_t *link)
         return;
     }
     if (t.app) {
-        if (!link->install(t.app, t.view.size)) {
-            fail(PACKAGE);
+        /* Only now, with all of its bytes here, is Enter also the permit. */
+        s3_apps_open_t why = link->install(t.view.name, t.app, t.view.size, t.view.outside ? t.expected : NULL);
+        if (why != S3_APPS_READY) {
+            refuse(why);
             return;
         }
     } else {

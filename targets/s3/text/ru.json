@@ -234,5 +234,8 @@
   "card_out_remove": "Enter  Удалить",
   "card_out_off": "См. Настройки, Устройство, Внешние приложения.",
   "card_out_reserved": "Это имя только для официального приложения.",
+  "card_out_usb": "Не из SumiOS: полный доступ",
+  "card_out_usb_off": "Внешние выключены",
+  "card_out_reserved_short": "Официальное имя",
   "card_out": "Не из SumiOS"
 }
