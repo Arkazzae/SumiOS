@@ -158,6 +158,36 @@ static void check_bus(void)
     CHECK(!s3_keys_waiting()); /* A key held down repeats, but nothing waits. */
 }
 
+/* What the queue held before the setup, and whether its Enter counts. */
+static bool found(const uint8_t *events, unsigned n, int status)
+{
+    stuck = 0;
+    configuration(17);
+    for (unsigned i = 0; i < n; ++i)
+        transaction(4, events[i], true);
+    if (n < S3_KEYS_MOST)
+        transaction(4, 0, true);
+    if (status >= 0)
+        transaction(2, (unsigned)status, true);
+    transaction(2, 31, false);
+    CHECK(s3_keys_init());
+    CHECK(pos == nbits && drive == 0);
+    return s3_keys_enter();
+}
+
+static void queue(void)
+{
+    enum { DOWN = 128 + 67, UP = 67 };
+    static const uint8_t full[S3_KEYS_MOST] = {1, 1, 1, 1, 1, 1, 1, 1, 1, DOWN};
+    CHECK(!found(NULL, 0, -1)); /* As many transactions as without the question. */
+    CHECK(found((uint8_t[]){DOWN}, 1, 1));
+    CHECK(found(full + 1, S3_KEYS_MOST - 1, 1));
+    CHECK(!found((uint8_t[]){DOWN, UP}, 2, -1));
+    CHECK(!found((uint8_t[]){DOWN, UP, 128 + 1}, 3, -1));
+    CHECK(!found((uint8_t[]){DOWN}, 1, 1 | 8)); /* It ran over. */
+    CHECK(!found(full, S3_KEYS_MOST, -1));
+}
+
 static int expected(int code, bool typing, unsigned held)
 {
     keymap_t map = {.typing = typing, .held = (uint8_t)held};
@@ -334,6 +364,7 @@ int main(void)
     check_bus();
     stuck = 0;
     blocks();
+    queue();
     held_keys();
     places();
     for (int mode = 0; mode < 2; mode++)
