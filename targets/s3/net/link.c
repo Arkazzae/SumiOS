@@ -313,8 +313,8 @@ void net_step(s3_net_t *net, uint32_t now)
     ip_output(stack(net), now);
     if (net->queued) {
         announce(net, &net->pending);
-        if (net->queued)
-            return;
+        if (net->queued && net->pending.address == PORTAL_MDNS_GROUP)
+            return; /* An answer to a host that ARP does not find waits for nobody. */
     }
     uint32_t elapsed = now - net->last_dns;
     net->last_dns = now;
