@@ -319,6 +319,11 @@ def install():
     return solid(box(14, 3.4, 18, 18.6), head, box(5, 25, 27, 29))
 
 
+def track():
+    """A line with a siding."""
+    return solid(line((2, 24.4), (30, 24.4), width=4.4), line((4, 24.4), (10, 22), (19.6, 9.6), (24, 7.6), (30, 7.6), width=4.4))
+
+
 def timer():
     return solid(circle(16, 18, 11.6), box(12, 1.8, 20, 4.8)) + cut(line((16, 10.4), (16, 19.6), width=CUT))
 
@@ -389,7 +394,7 @@ ICONS = {
     "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake, "games": games, "emulators": emulators,
     "calculator": calculator, "terminal": terminal, "recorder": recorder, "remote": remote, "store": store,
     "settings": settings, "radio": radio, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
-    "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,
+    "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install, "track": track,
     "timer": timer, "play": play, "pause": pause, "next": following, "previous": previous, "file": file,
     "text": text, "send": send, "done": done, "moon": moon, "card": card, "camera": camera, "bell": bell,
 }
