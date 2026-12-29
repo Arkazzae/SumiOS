@@ -313,6 +313,30 @@
       ]
     },
     {
+      "id": "gba",
+      "name": "GBA",
+      "names": {
+        "pl": "GBA",
+        "ru": "GBA"
+      },
+      "summary": "Sun Run and GBA games in /gba. No audio.",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "api": 4,
+          "needs": 140,
+          "size": 74200,
+          "sha256": "6e5ba3323d85300717fcdba5a952898167c27df1aa2ee09f3056ba694ae81f27",
+          "file": "store/gba/0.1.0.app",
+          "icon": [
+            "QUIugb4uwckuzjmB5jnB+Dn8XIH8nsH4vt6+gcq+wcPQrdCBU9DBPdA2voEivsEIvgSegQRcwQg5GjmBMjnBNy5CLkFISoNIprimuEpBHVyLHW0MbQx+HX4djy6PLn4/fj9tLm0uXEHNc8TBc8F/wYvNi9mL2X/Zc81zQehexNxe3Grcduh29Hb0avRe6F4A"
+          ],
+          "sources": "78e350eaf49c90db607c3d114e5295b6fa59247cb1c9082e6554ccaef59f9cf2"
+        }
+      ]
+    },
+    {
       "id": "github",
       "name": "GitHub",
       "names": {
