@@ -55,8 +55,9 @@ Paint, Reader, Music, IR Remote, Recorder, Tuner, [Passwords](app.md#passwords-a
 [Keyboard and Mouse](usb/README.md), Weather, News, Nami, Chat, Mail, FTP,
 GitHub, Docker, Radio, SSH and VPN from packages. The system has no list
 of them: it shows the apps it [finds in flash and on the card](card/README.md#apps).
-The last eleven use the [network services](svc/README.md) over Wi-Fi. The tour
-runs without a network and does not open Radio and VPN yet. Use only
+The last eleven use the [network services](svc/README.md) over Wi-Fi. The
+tour opens 30 of 35 packages. It runs without a network, so Radio and VPN stay
+closed. Game Boy, NES and PICO-8 have a test of their own. Use only
 disposable test credentials in the native vault.
 
 Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
