@@ -94,11 +94,14 @@ The record is 56 bytes under `!system/lock`: the format, when to lock, the wrong
 - The record is written whole when the PIN is set and only ever replaced by one of the same size, for which the store has room even when apps have filled it. If the flash itself fails, the count and the waits hold until the next start only, and the right PIN still opens: otherwise a worn flash would cost everything that is stored.
 - The waits run on the time since the start, which setting the clock does not change. After a restart the whole wait begins again.
 - A system from before the lock does not know the record and opens. So does one whose store cannot be read at all. It starts as without any settings and shows `RAM only`: no network, no pairing and nothing that apps stored is there to see, and nobody could tell a device that had a PIN from one that never did.
+
+Behind it the notifications come in as always. The lock draws only [how many nobody has seen](#notifications), and a battery warning takes that line first. No banner lies over the lock and no screenshot is taken of it, nor of the same screen where Settings asks for a PIN.
+
 ## Notifications
 
 An app calls [`os_notify`](reference/system.md#os_notify), the system `s3_notify`, and both end in [`components/inbox`](../components/inbox), which knows no screen, clock or flash. The twelve that came lie in RAM, 1,744 bytes with the switches, and are gone after a restart. Those that wait for their time, at most sixteen, have to outlive it, so they are only in the settings store: two records of at most 1,024 bytes under `!system`, `notices-1` and `notices-2`, and `notices` for the switches. They are written only when they change.
 
-[`targets/s3/notify.c`](../targets/s3/notify.c) looks four times a second whether one is due and decides about the banner, the sound and the light. While a game, an emulator or the microphone is in use, it leaves only the entry.
+[`targets/s3/notify.c`](../targets/s3/notify.c) looks four times a second whether one is due and decides about the banner, the sound and the light. While a game, an emulator or the microphone is in use, or the device is [locked](#the-pin), it leaves only the entry. A timer that ends then rings and stands on the lock, and turning it off there marks its entry as seen.
 
 ## System updates
 

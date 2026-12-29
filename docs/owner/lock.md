@@ -26,7 +26,7 @@ Type the PIN, the first digit opens its screen, and press `Enter`. The app that 
 | Works | Music that plays, its volume with `Fn`, Wi-Fi, Bluetooth, a USB drive the computer already has, browsers that are already paired |
 | Does not | Every other key, pairing a new browser, the code of the Portal |
 
-A timer that ends still rings. The screen then says the name of its app, and `Enter` turns it off.
+A timer that ends still rings. The screen then says the name of its app, and `Enter` turns it off. Other [notifications](keys.md#notifications) come without a sound, and the lock says only how many there are. Once it is open they are in the list.
 
 ## A wrong or forgotten PIN
 

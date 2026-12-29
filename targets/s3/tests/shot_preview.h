@@ -2,6 +2,7 @@
  * to the model of the card, with the turns of the runtime. */
 #pragma once
 #include "shortcut_preview.h"
+#include "portal_preview.h"
 #include "transfer_preview.h"
 #include "../shot.h"
 #include "shot/png.h"
@@ -116,6 +117,8 @@ static bool shot_preview(desktop_t *d)
     STEP(dispatch(d, S3_KEY_ESC) && dispatch(d, S3_KEY_ESC) && s3_transfer()->state == LINK_CLOSED);
     STEP(dispatch(d, 'P') && d->portal && shot_refused(d, "the Portal"));
     STEP(dispatch(d, S3_KEY_ESC) && !d->portal && dispatch(d, GO_HOME) && d->view == HOME);
+    portal_turns(d, 30); /* It lets go of the port in turns. */
+    STEP(!s3_portal_pending());
     s3_select(d, STOPWATCH);
     STEP(dispatch(d, S3_KEY_ENTER) && dispatch(d, S3_KEY_ENTER) && d->running && shot_taken(d, "the stopwatch"));
     STEP(dispatch(d, S3_KEY_ENTER) && !d->running && dispatch(d, GO_HOME));
