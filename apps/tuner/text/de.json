@@ -1,0 +1,13 @@
+{
+  "language": "Deutsch",
+  "tuned": "Gestimmt",
+  "low": "Spannen",
+  "high": "Lockern",
+  "listen": "Saite anschlagen",
+  "error": "Mikrofon belegt",
+  "retry": "Enter: erneut",
+  "cents": "%d Cent",
+  "chromatic": "Chromatisch",
+  "b": "H",
+  "hz": "Hz"
+}

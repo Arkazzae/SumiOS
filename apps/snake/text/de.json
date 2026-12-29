@@ -1,0 +1,12 @@
+{
+  "language": "Deutsch",
+  "start": "Start mit Pfeiltaste",
+  "paused": "Pause",
+  "resume": "Weiter mit Enter",
+  "best_score": "Rekord {{score, number}}",
+  "won": "Das Spielfeld ist voll!",
+  "new_best": "Neuer Rekord",
+  "again": "Enter: Neustart",
+  "score": "Punkte",
+  "best": "Rekord"
+}

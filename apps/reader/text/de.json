@@ -1,0 +1,21 @@
+{
+  "language": "Deutsch",
+  "read": "Lesen",
+  "read_on": "Weiterlesen",
+  "contents": "Inhalt",
+  "chapters_one": "{{count}} Kapitel",
+  "chapters_other": "{{count}} Kapitel",
+  "chapter_of": "Kapitel {{at, number}} von {{all, number}}",
+  "preparing": "Bereite Buch vor",
+  "no_books": "Keine Bücher",
+  "put_books": "EPUB oder TXT nach /books",
+  "no_card": "Keine Karte",
+  "put_card": "microSD-Karte einlegen",
+  "card_full": "Karte voll",
+  "free_space": "Dateien löschen",
+  "broken": "Datei nicht lesbar",
+  "locked": "Vom Shop gesperrt",
+  "no_contents": "Keine Kapitelliste",
+  "contents_back": "Esc zurück zum Buch",
+  "incomplete": "Teile des Buchs sind nicht lesbar."
+}

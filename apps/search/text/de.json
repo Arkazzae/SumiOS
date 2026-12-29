@@ -1,0 +1,14 @@
+{
+  "language": "Deutsch",
+  "ask": "Im Web suchen",
+  "nothing": "Nichts gefunden",
+  "other_words": "Anders suchen",
+  "offline": "Kein WLAN",
+  "check": "Einstellungen prüfen",
+  "refused": "Anfrage abgelehnt",
+  "later": "später erneut",
+  "failed": "Keine Antwort",
+  "again": "Enter sucht erneut",
+  "enlarge": "Enter: größer",
+  "show_code": "Enter: Code"
+}

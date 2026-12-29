@@ -1,0 +1,9 @@
+{
+  "language": "Deutsch",
+  "space_starts": "Leertaste startet",
+  "space_stops": "Leertaste stoppt",
+  "enter_sets": "Enter legt Tempo fest",
+  "per_minute": "{{bpm, number}} pro Minute",
+  "accent": "Betonung auf Eins",
+  "tap": "Takt mit Leertaste vorgeben"
+}

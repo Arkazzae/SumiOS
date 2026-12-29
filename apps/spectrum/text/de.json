@@ -1,0 +1,14 @@
+{
+  "language": "Deutsch",
+  "quiet": "Leise",
+  "frozen": "angehalten",
+  "gain": "Pegel %s%d dB",
+  "bars": "Balken",
+  "wave": "Welle",
+  "waterfall": "Wasserfall",
+  "a_sharp": "B",
+  "b": "H",
+  "error": "Mikrofon belegt",
+  "retry": "Enter: erneut",
+  "hz": "Hz"
+}
