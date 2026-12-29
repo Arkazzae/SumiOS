@@ -29,7 +29,10 @@ handler must have no instruction whose registers idle.S does not keep.
 With a closed radio driver in the image CPU1 runs from flash. Then every such
 function has to call vx_hold first, and vx_release after (vendor/across.h).
 CPU1's vectors, and all of vendor/ that vendor/ram.list keeps in internal RAM,
-must not reach flash either: CPU1 stands there while the caches are off."""
+must not reach flash either: CPU1 stands there while the caches are off.
+
+Where CPU1 sends the pictures of a large app (send.c), its caches are shut and
+CPU0 may erase the flash meanwhile. So nothing that it reaches may lie there."""
 import argparse
 import bisect
 import re
@@ -73,6 +76,8 @@ UNKEPT = re.compile(r"(ee\.|[a-z]+\.s$|lsi|ssi|lsx|ssx|wfr|rfr|u?mul[as]?\.|ld(i
 # CPU1 with a closed radio driver: its start, where it stands, its vectors
 # (vendor/port_s3.S), and the calls around a change of the flash.
 DRIVER, STAND, VECTORS_1, HOLD, RELEASE = "vp_start", "vx_stand", "vp_vectors", "vx_hold", "vx_release"
+# CPU1 while it sends pictures: who asks for it, and what runs there (send.c).
+SEND, SENDER = "s3_send", ("s3_send_entry", "s3_send_core1")
 # The functions of vendor/ go by these names. Four of them call through a
 # pointer, by design: the driver's start, an interrupt's handler, a task's
 # function, and the heap for the memory of a task that has ended. Those run
@@ -350,6 +355,11 @@ def check(elf, disassemble, planned=True, alone=False):
         queue.append(vectors)
     elif planned:
         wrong.append(f"{VECTORS} is not linked")
+    for name in SENDER:
+        if name in named:
+            queue.append(named[name])
+        elif SEND in named:
+            wrong.append(f"{name} is not linked")
     if DRIVER in named:
         for name in (VECTORS_1, STAND, HOLD, RELEASE):
             if name in named:

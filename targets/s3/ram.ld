@@ -10,6 +10,8 @@ SECTIONS {
          * as the plan does, and ram_portal.c brings what is missing. */
         . = ALIGN(16);
         PROVIDE(ram_portal_net = .);
+        /* idle.S names it. CPU1 never runs in an image without a plan. */
+        PROVIDE(ram_core1 = .);
         *playback.c*.o(.bss.work) KEEP(*(.bss.ram_portal_rest))
         *(.bss*) *(COMMON)
         /* A watchpoint covers 64 bytes on a 64-byte boundary (guard.c). */

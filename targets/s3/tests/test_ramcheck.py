@@ -384,6 +384,24 @@ class Check(unittest.TestCase):
         calls = {**elf, "functions": {"vp_dispatch" if n == "vk_send" else n: at for n, at in names.items()}}
         self.wrong(None, words, **{**good, "elf": calls}, flash={**rest, send: [("callx8", "a3")]})
 
+    def test_cpu1_that_sends_pictures(self):
+        entry, sends, core1 = TEXT + 0x280, IROM + 0x200, TEXT + 0x2C0
+        names = {**AT, "s3_send": sends, "s3_send_entry": entry, "s3_send_core1": core1}
+        good = dict(elf=dict(functions=names))
+        start = {entry: [l32r("a8", 1), ("callx8", "a8")], core1: [("retw.n", "")], sends: [("retw.n", "")]}
+        words = [IROM, core1]
+        self.wrong(None, words, flash=start, **good)
+        # s3_send itself runs from flash and may reach it. What CPU1 runs may not.
+        self.wrong(None, words, flash={**start, sends: [l32r("a2", 0)]}, **good)
+        self.wrong("s3_send_core1: loads", words, flash={**start, core1: [l32r("a2", 0)]}, **good)
+        self.wrong("s3_send_core1: calls through a pointer", words, flash={**start, core1: [("callx8", "a3")]}, **good)
+        self.wrong("helper: loads", words, helper=[l32r("a2", 0)],
+                   flash={**start, core1: [("call8", f"{AT['helper']:x} <helper>")]}, **good)
+        self.wrong("s3_send_core1 is at", words, flash=start, elf=dict(functions={**names, "s3_send_core1": FAR + 0x40}))
+        for name in ramcheck.SENDER:
+            self.wrong(f"{name} is not linked", words, flash=start,
+                       elf=dict(functions={n: at for n, at in names.items() if n != name}))
+
     def test_the_driver_alone(self):
         few = {name: at for name, at in AT.items() if name == "helper"}
         for alone, faults in ((True, 1), (False, 0)):

@@ -29,6 +29,12 @@ case $vendor_on$vendor_ble in
     01) vendor_ble=0 ;;
     *) echo "S3_VENDOR_BLE is 0 or 1, not \"$vendor_ble\"" >&2; exit 1 ;;
 esac
+# CPU1 sends the pictures of a large app, 0 or 1 (send.h).
+send_on=${S3_SEND:-1}
+case $send_on in
+    0|1) ;;
+    *) echo "S3_SEND is 0 or 1, not \"$send_on\"" >&2; exit 1 ;;
+esac
 ram_data=
 case $vendor_on in
     0) ;;
@@ -107,7 +113,7 @@ numbers="$gfx/src/number.c $gfx/assets/digits.c"
 board=../../components/board/src
 drivers="runtime.c clock.c flash_speed.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
-# core1.c stands where its byte takes what was filler behind notes.c, as
+# core1.c stands where its two bytes take what was filler behind notes.c, as
 # small-state is full.
 mapped_sources="$calendar $files $player core1.c $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
@@ -216,6 +222,10 @@ program() {
                 listed="$base.resident.list"
                 cat vendor/ram.list boot/resident.list >"$listed"
                 driver="-T vendor/system.ld"
+            fi
+            if [ "$send_on" = 0 ]; then
+                grep -v '^send' "$listed" >"$base.waits.list"
+                listed="$base.waits.list"
             fi
             # A planned image has SRAM0 too, and says where its bytes are.
             "$python" -B boot/resident.py "$listed" ${ram_dir:+--sram0} >"$resident"
@@ -408,11 +418,15 @@ services_objects() (
            -I../../components/system/src -I../../sdk -I../../components/update/include
            -I../../components/portal/include -I../../components/portal/src -I../../components/audio/include
            -I../../components/player/include -I../../components/radio/include -Isvc/compat -Itls
-           -DS3_SERVICES -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod
+           -DS3_SERVICES -DS3_SEND=$send_on -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod
            -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include vendor/on.h -include wifi/on.h $ble_flags"
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
     "$python" -B ../../tools/apps/accounts.py "$dir/account_fields.h"
     "$python" -B svc/summaries.py "$dir/store_summaries.h"
+    if [ "$send_on" = 1 ]; then # For internal RAM, so not a name of the shell's.
+        "$cc" $flags -c send.c -o "$dir/obj/send.o"
+        "$cc" $flags -c send_s3.S -o "$dir/obj/send_s3.S.o"
+    fi
     again="$served"
     # The fault handler silences the radio first, which only these flags tell it.
     if [ "$wifi_on$vendor_on" != 00 ]; then again="$again guard.c"; fi

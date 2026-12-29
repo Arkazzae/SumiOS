@@ -1,0 +1,269 @@
+/* See send.h. The two CPUs share a copy of the picture's right side and two words.
+ * CPU0 composes and sends the first strips. Then it writes `asked`, the number of
+ * the picture that CPU1 may finish. CPU1 writes `done`, the same number when all
+ * of it has left, with FAILED if the display did not take it.
+ *
+ * When `asked` is written, of the two strips in show.c one is on the wire and the
+ * other is queued behind it, both full. (If CPU0 was late the first has left.) None
+ * is out to be filled, and all that comes after them is in the copy. From there to `done` the copy, the strips, their
+ * queue, SPI2, the DMA's channel, the panel and the state of display.c are CPU1's,
+ * and CPU0 reads nothing of them but `done`. When the two words agree they are
+ * CPU0's, and CPU1 reads nothing but `asked`.
+ *
+ * What CPU1 runs is in boot/resident.list. It reaches neither flash nor a
+ * register that a driver on CPU0 writes, so CPU0 may erase the flash meanwhile.
+ * ramcheck.py follows it from s3_send_entry. */
+#include "send.h"
+
+#include <string.h>
+
+#include "clock.h"
+#include "core1.h"
+#include "display.h"
+#include "ram_plan.h"
+
+/* Only the host tests replace the registers, the clock and the other CPU. */
+#ifdef S3_SEND_TEST
+#include "tests/send_model.h"
+#else
+#define SHUT(address) (*(volatile uint32_t *)(address) |= 2u)
+static inline uint32_t cycles(void)
+{
+    uint32_t now;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(now));
+    return now;
+}
+/* The memw that these bring keeps every other access on its side of the word. */
+static inline __attribute__((always_inline)) uint32_t get(const uint32_t *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+static inline __attribute__((always_inline)) void put(uint32_t *p, uint32_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+#endif
+
+#include "strips.h"
+
+/* CPU1's part is as wide as the memory for its copy allows. The copy has blocks of
+ * eight rows, so that it can lie in two pieces. */
+enum {
+    COPIED = (RAM_SEND_HIGH_SIZE + RAM_SEND_LOW_SIZE) / (GFX_ROWS * 2) / S3_DISPLAY_COLUMNS * S3_DISPLAY_COLUMNS,
+    SPLIT = GFX_W - COPIED, /* the first column in the copy */
+    STRIDE = COPIED * 2,
+    BLOCK = 8 * STRIDE,
+    BLOCKS = GFX_ROWS / 8,
+    HIGH = RAM_SEND_HIGH_SIZE / BLOCK,
+    LOW = BLOCKS - HIGH,
+    COPY_AT = 2 * S3_DISPLAY_COLUMNS, /* both strips are full then and CPU0 would only wait */
+};
+_Static_assert(HIGH < BLOCKS && LOW * BLOCK <= RAM_SEND_LOW_SIZE && GFX_ROWS % 8 == 0, "the pieces hold the copy");
+_Static_assert(COPIED > 0 && COPY_AT < SPLIT, "the copy is made on the way to it");
+
+/* For CPU1's part: 0.87 ms a strip, seven strips, and 10 ms for one that hangs. */
+enum { LIMIT_US = 20000 };
+_Static_assert((COPIED / S3_DISPLAY_COLUMNS + 2) * 870 + 10000 < LIMIT_US, "the strips and one that hangs");
+/* CPU1 looks for the next picture as often. The strip on the wire has just begun
+ * when CPU0 asks, so there are 0.8 ms until the queued one is due. */
+enum { NAP_US = 50 };
+#define FAILED (1u << 31)
+#define NOT_UP UINT32_MAX
+
+/* At ram_core1, behind it the stack of CPU1 (send_s3.S). */
+typedef struct {
+    uint32_t asked, done;
+    uint32_t since;          /* CPU0's: when it asked, */
+    uint8_t why, told, error; /* and what it has to say */
+    volatile uint32_t fault; /* idle.S: the kind, */
+    uint32_t pc, caller, cause, address;
+} shared_t;
+_Static_assert(offsetof(shared_t, fault) == S3_CORE1_FAULT && sizeof(shared_t) <= 64, "idle.S and send_s3.S");
+#define S ((shared_t *)(void *)ram_core1)
+
+/* The memory at ram_core1 is this file's from OPEN on. */
+enum {
+    CLOSED,
+    GONE,   /* and CPU1 is not started again */
+    OPEN,   /* CPU1 is in its reset */
+    RESTS,  /* it waits for a picture */
+    SENDS,
+    OFF,    /* no more until the app closes */
+    DEAD,   /* nor after that */
+};
+#define step s3_core1_pictures
+
+void s3_send_entry(void);
+void s3_send_core1(void);
+
+#ifdef __XTENSA__
+/* send_s3.S. Turns `columns` columns, a multiple of 8, as gfx_transpose does. */
+void s3_send_turn(const uint16_t *in, unsigned columns, uint16_t *out, unsigned stride, unsigned blocks);
+void s3_send_copy(const uint16_t *from, void *to, unsigned rows, unsigned columns);
+#else
+static void s3_send_turn(const uint16_t *in, unsigned columns, uint16_t *out, unsigned stride, unsigned blocks)
+{
+    for (unsigned y = 0; y < blocks * 8; ++y, in += stride / 2) {
+        ROW(y);
+        for (unsigned x = 0; x < columns; ++x)
+            out[x * GFX_ROWS + y] = in[x];
+    }
+}
+
+static void s3_send_copy(const uint16_t *from, void *to, unsigned rows, unsigned columns)
+{
+    for (unsigned y = 0; y < rows; ++y, from += GFX_W) {
+        ROW(y);
+        memcpy((uint8_t *)to + y * columns * 2, from, columns * 2);
+    }
+}
+#endif
+
+/* ---- CPU1 */
+
+static inline __attribute__((always_inline)) void from_copy(const void *of, unsigned x, uint16_t *strip)
+{
+    (void)of;
+    x = (x - SPLIT) * 2;
+    s3_send_turn((const uint16_t *)(const void *)(ram_send_high + x), S3_DISPLAY_COLUMNS, strip, STRIDE, HIGH);
+    s3_send_turn((const uint16_t *)(const void *)(ram_send_low + x), S3_DISPLAY_COLUMNS, strip + HIGH * 8, STRIDE, LOW);
+}
+
+/* From s3_send_entry, and never back. It sleeps by the timer of its own, as CPU0
+ * does, so nothing has to wake it. */
+void s3_send_core1(void)
+{
+    uint32_t last = 0;
+    put(&S->done, last);
+    for (;;) {
+        uint32_t n = get(&S->asked);
+        if (n == last) {
+            s3_idle_until(cycles() + NAP_US * s3_ticks_us);
+            continue;
+        }
+        last = n;
+        s3_display_take();
+        bool ok = s3_strips(from_copy, NULL, SPLIT, GFX_W);
+        put(&S->done, ok ? n : n | FAILED);
+    }
+}
+
+/* ---- CPU0 */
+
+/* With CPU1 in its reset the display is CPU0's again, whatever became of a picture
+ * on its way. */
+static void stop(unsigned next, unsigned why)
+{
+    s3_core1_stop(S3_CORE1_PICTURES);
+    if (step == SENDS)
+        s3_display_back(why == S3_SEND_DISPLAY);
+    step = (uint8_t)next;
+    S->why = (uint8_t)why;
+    S->error = (uint8_t)s3_display_error();
+}
+
+/* What became of the picture on its way. SENDS for as long as nothing did. */
+static void look(void)
+{
+    uint32_t done = get(&S->done);
+    if (done == S->asked) {
+        s3_display_back(true);
+        step = RESTS;
+        return;
+    }
+    bool failed = done == (S->asked | FAILED);
+    if (!failed && !S->fault && cycles() - S->since < LIMIT_US * s3_ticks_us)
+        return;
+    stop(failed ? OFF : DEAD, failed ? S3_SEND_DISPLAY : S->fault ? S3_SEND_FAULT : S3_SEND_DEAF);
+}
+
+static void settle(void)
+{
+    while (step == SENDS)
+        look();
+}
+
+static bool start(void)
+{
+    S->asked = 0;
+    S->done = NOT_UP;
+    S->fault = 0;
+    /* EXTMEM_DCACHE_SHUT_CORE1_BUS, and the other cache's: the driver opens them. */
+    SHUT(0x600c4004);
+    SHUT(0x600c4064);
+    if (!s3_core1_start(S3_CORE1_PICTURES, s3_send_entry)) {
+        step = OFF;
+        S->why = S3_SEND_TAKEN;
+        return false;
+    }
+    /* The ROM's stack for CPU1 lies in the copy until then. */
+    uint32_t from = cycles();
+    while (get(&S->done))
+        if (S->fault || cycles() - from >= LIMIT_US * s3_ticks_us) {
+            stop(DEAD, S->fault ? S3_SEND_FAULT : S3_SEND_DEAF);
+            return false;
+        }
+    step = RESTS;
+    return true;
+}
+
+static inline __attribute__((always_inline)) void from_frame(const void *of, unsigned x, uint16_t *strip)
+{
+    const uint16_t *frame = of;
+    if (x == COPY_AT) {
+        s3_send_copy(frame + SPLIT, ram_send_high, HIGH * 8, COPIED);
+        s3_send_copy(frame + HIGH * 8 * GFX_W + SPLIT, ram_send_low, LOW * 8, COPIED);
+    }
+    s3_send_turn(frame + x, S3_DISPLAY_COLUMNS, strip, GFX_W * 2, BLOCKS);
+}
+
+bool s3_send(const desktop_t *d)
+{
+    settle();
+    if ((step != OPEN && step != RESTS) || !s3_plain(d) || s3_display_failed() || s3_display_by_cpu() ||
+        (step == OPEN && !start()))
+        return false;
+    if (!s3_strips(from_frame, pixels, 0, SPLIT) || !s3_display_lend()) {
+        stop(OFF, S3_SEND_DISPLAY);
+        return false;
+    }
+    S->since = cycles();
+    step = SENDS;
+    put(&S->asked, S->asked + 1);
+    return true;
+}
+
+bool s3_send_lost(void)
+{
+    if (step != SENDS)
+        return false;
+    look();
+    return step == OFF || step == DEAD;
+}
+
+void s3_send_pause(void)
+{
+    settle();
+    if (step == RESTS)
+        stop(OPEN, S3_SEND_FINE);
+}
+
+void s3_send_open(void)
+{
+    if (step != CLOSED || s3_display_by_cpu())
+        return;
+    memset(S, 0, sizeof *S);
+    S->told = UINT8_MAX;
+    step = OPEN;
+}
+
+void s3_send_close(void)
+{
+    s3_send_pause();
+    step = step == DEAD || step == GONE ? GONE : CLOSED;
+}
+
+bool s3_send_news(uint32_t out[3])
+{
+    if (step <= OPEN || S->told == S->why)
+        return false;
+    S->told = S->why;
+    out[0] = S->why;
+    out[1] = S->fault ? S->pc : 0;
+    out[2] = S->fault ? S->fault << 8 | S->cause : S->error;
+    return true;
+}
