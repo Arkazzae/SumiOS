@@ -52,9 +52,10 @@ retrying. A completed write may already be visible.
 - An [official package](card/README.md#apps) is known by its ID, length and
   SHA-256. For any other the screen says "Not official: full access", and
   Enter also [allows that build](card/README.md#apps-from-outside-sumios).
-  This needs the switch in Settings on and an ID that is not reserved. The
-  build gets on the owner's list when all of its bytes are here and right,
-  and goes off it again if it cannot be written.
+  This needs the switch in Settings on and an ID that is not reserved. The code
+  and Enter are there also when the owner has turned the question about new
+  apps off. The build gets on the owner's list when all of its bytes are here
+  and right, and goes off it again if it cannot be written.
 - The [library](card/apps.h) writes the package to
   free pages of the apps partition and then drops another version of the
   same app. An app that is there already is not written again. Nothing

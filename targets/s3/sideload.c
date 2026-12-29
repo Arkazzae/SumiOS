@@ -30,7 +30,7 @@ enum { SHA = 32, DIGITS = 8, NAME = 64, SHOWN = 4 };
 
 /* The page before an app, one build of the list, and the list. */
 enum { ASKS, ONE, LIST };
-enum { NOTHING, TURNS_ON, UNSAVED }; /* The dialog over the list. */
+enum { NOTHING, TURNS_ON, STOPS, UNSAVED }; /* The dialog over the list. */
 
 typedef struct {
     uint8_t shows;
@@ -46,8 +46,8 @@ typedef struct {
 typedef struct {
     page_t page;
     uint8_t builds, rows, selected, top, dialog, choice;
-    bool on;
-    uint8_t build[PERMIT_MAX];                 /* Of each row below the switch. */
+    bool on, asks;
+    uint8_t build[PERMIT_MAX];                 /* Of each row below the switches. */
     const os_package_t *package[PERMIT_MAX];   /* In flash, or NULL. */
     uint8_t sha256[PERMIT_MAX][SHA];           /* The owner's list, the newest first. */
     gfx_scene_t scene;
@@ -135,23 +135,23 @@ static bool arrived(const char *id, const uint8_t *sha256)
 }
 
 /* The app again by its id, as the library may have moved it. The page is the
- * library's meanwhile. The word stays only if the build got to flash. */
-static void allow(desktop_t *d, page_t *c)
+ * library's meanwhile. The word stays only if the build got to flash. If it
+ * did not fit, `older` opens the one in flash that may start. */
+static bool allow(desktop_t *d, page_t *c, bool older)
 {
-    if (blocks_lent()) { /* It would not open, and the list stays as it is. */
-        s3_launched(d, S3_APPS_NO_CARD);
-        return;
-    }
+    if (blocks_lent()) /* It would not open, and the list stays as it is. */
+        return s3_launched(d, S3_APPS_NO_CARD);
     permit_try_t how;
     uint8_t installed[SHA];
     char id[sizeof c->id];
     bool replaces = c->replaces;
+    older = older && c->flash;
     memcpy(id, c->id, sizeof id);
     memcpy(installed, c->installed, SHA);
     if (!permit_try(c->sha256, replaces ? installed : NULL, &how)) {
         c->failed = true;
         c->since = d->now;
-        return;
+        return true;
     }
     int k = s3_apps_find(id), answer = k < 0 ? S3_APPS_GONE : s3_app_open_only(k, how.added, d->now);
     if (answer != S3_APPS_READY && answer != S3_APPS_WAIT && answer != S3_APP_ASKS && !arrived(id, how.added)) {
@@ -162,9 +162,27 @@ static void allow(desktop_t *d, page_t *c)
         if (answer == S3_APPS_FULL || (q && replaces && !memcmp(q->sha256, installed, SHA))) {
             answer = s3_card_here() ? S3_APPS_FULL : S3_APPS_NO_CARD;
             s3_files_release();
+            k = older ? s3_apps_find(id) : -1;
+            if (k >= 0)
+                answer = s3_app_open_flash(k, d->now);
         }
     }
-    s3_launched(d, answer);
+    return s3_launched(d, answer);
+}
+
+/* An official app is in flash, and this build would get its place and all that
+ * it saved. That is no new app. */
+static bool ousts(const page_t *c)
+{
+    const os_package_t *p = c->replaces ? in_flash(c->id) : NULL;
+    return p && s3_apps_official(p->id, p->size, c->installed);
+}
+
+/* Only once for a start: a file that changes meanwhile gets the page. */
+bool s3_sideload_answers(desktop_t *d)
+{
+    page_t *c = page();
+    return !c || permit_asks() || ousts(c) || allow(d, c, true);
 }
 
 /* ---- The list ---- */
@@ -185,13 +203,26 @@ static void add(list_t *l, unsigned at, unsigned build, const os_package_t *pack
     l->package[at] = package;
 }
 
+static void read_switches(list_t *l)
+{
+    l->on = permit_on();
+    l->asks = permit_asks();
+}
+
+/* The rows above the builds: the switch, and the one for the question while
+ * apps from outside may start. */
+static int heads(const list_t *l)
+{
+    return l->on ? 2 : 1;
+}
+
 /* The allowed builds in flash by name, then the others, the newest first. A
  * build that has become official is no longer one of them. */
 static void read_list(list_t *l)
 {
     uint32_t seen = 0;
     _Static_assert(PERMIT_MAX <= 32, "a bit for each build");
-    l->on = permit_on();
+    read_switches(l);
     l->rows = l->builds = 0;
     while (l->builds < PERMIT_MAX && permit_at(l->builds, l->sha256[l->builds]))
         ++l->builds;
@@ -220,10 +251,17 @@ static void read_list(list_t *l)
 /* As in Settings: the next row shows too, if there is one. */
 static void show(list_t *l, int to)
 {
-    int last = l->rows + 1 > SHOWN ? l->rows + 1 - SHOWN : 0;
+    int count = heads(l) + l->rows, last = count > SHOWN ? count - SHOWN : 0;
     int top = l->top > to ? to : l->top < to + 2 - SHOWN ? to + 2 - SHOWN : l->top;
     l->selected = (uint8_t)to;
     l->top = (uint8_t)(top > last ? last : top);
+}
+
+/* The same row after a build went, or the last one. */
+static void stay(list_t *l)
+{
+    int last = heads(l) + l->rows - 1;
+    show(l, l->selected > last ? last : l->selected);
 }
 
 bool s3_sideload_list(desktop_t *d)
@@ -261,18 +299,18 @@ bool s3_sideload_render(desktop_t *d)
     gfx_surface_init(&s, l->white, GFX_W, GFX_H, GFX_WHITE4);
     char text[SHOWN][DIGITS + 1];
     ui_row_t rows[SHOWN];
-    int n = 0;
-    for (unsigned i = l->top; i <= l->rows && n < SHOWN; ++i, ++n) {
-        const os_package_t *p = i ? l->package[i - 1] : NULL;
+    int n = 0, first = heads(l);
+    for (int i = l->top; i < first + l->rows && n < SHOWN; ++i, ++n) {
+        const os_package_t *p = i < first ? NULL : l->package[i - first];
         rows[n] = (ui_row_t){0};
-        if (!i) {
-            rows[n].label = s3_text(TEXT_CARD_OUT_SWITCH);
-            rows[n].toggle = l->on ? UI_SWITCH_ON : UI_SWITCH_OFF;
+        if (i < first) {
+            rows[n].label = s3_text(i ? TEXT_CARD_OUT_ASK : TEXT_CARD_OUT_SWITCH);
+            rows[n].toggle = (i ? l->asks : l->on) ? UI_SWITCH_ON : UI_SWITCH_OFF;
         } else if (p) {
             rows[n].label = app_name(p);
             rows[n].value = p->version;
         } else {
-            digits(text[n], l->sha256[l->build[i - 1]]);
+            digits(text[n], l->sha256[l->build[i - first]]);
             rows[n].label = s3_text(TEXT_CARD_OUT_GONE);
             rows[n].value = text[n];
         }
@@ -284,12 +322,14 @@ bool s3_sideload_render(desktop_t *d)
     ui_list(&s, &(ui_list_t){.status = status, .title = s3_text(TEXT_CARD_OUT), .rows = rows,
                              .count = n, .selected = l->selected - l->top});
     if (l->dialog) {
-        bool asks = l->dialog == TURNS_ON;
+        bool on = l->dialog == TURNS_ON, asks = l->dialog != UNSAVED;
         gfx_rect(&s, 0, 0, GFX_W, GFX_H, (gfx_ink_t){UI_BACKGROUND, UI_DIM_ALPHA});
         ui_dialog(&s, &(ui_dialog_t){
-            .title = s3_text(asks ? TEXT_CARD_OUT_SWITCH_ASK : TEXT_CARD_OUT_SWITCH),
-            .body = s3_text(asks ? TEXT_CARD_OUT_WARNING : TEXT_CARD_NET_UNSAVED),
-            .choices = {asks ? s3_text(TEXT_CARD_OUT_NOT_NOW) : "OK", asks ? s3_text(TEXT_CARD_OUT_TURN_ON) : NULL},
+            .title = s3_text(on ? TEXT_CARD_OUT_SWITCH_ASK : asks ? TEXT_CARD_OUT_QUIET :
+                             l->selected ? TEXT_CARD_OUT : TEXT_CARD_OUT_SWITCH),
+            .body = s3_text(on ? TEXT_CARD_OUT_WARNING : asks ? TEXT_CARD_OUT_QUIET_WARNING : TEXT_CARD_NET_UNSAVED),
+            .choices = {asks ? s3_text(TEXT_CARD_OUT_NOT_NOW) : "OK",
+                        asks ? s3_text(on ? TEXT_CARD_OUT_TURN_ON : TEXT_CARD_OUT_TURN_OFF) : NULL},
             .selected = l->choice,
         });
     }
@@ -355,7 +395,7 @@ void s3_sideload_draw(gfx_surface_t *s)
 
 static bool dialog_key(list_t *l, int key)
 {
-    if (l->dialog == TURNS_ON && (key == S3_KEY_LEFT || key == S3_KEY_RIGHT)) {
+    if (l->dialog != UNSAVED && (key == S3_KEY_LEFT || key == S3_KEY_RIGHT)) {
         uint8_t to = key == S3_KEY_RIGHT;
         bool moved = to != l->choice;
         l->choice = to;
@@ -363,10 +403,11 @@ static bool dialog_key(list_t *l, int key)
     }
     if (key != S3_KEY_ESC && key != S3_KEY_ENTER)
         return false;
-    bool on = l->dialog == TURNS_ON && key == S3_KEY_ENTER && l->choice;
-    l->dialog = on && !permit_switch(true) ? UNSAVED : NOTHING;
+    bool yes = l->dialog != UNSAVED && key == S3_KEY_ENTER && l->choice;
+    bool saved = !yes || (l->dialog == TURNS_ON ? permit_switch(true) : permit_ask(false));
+    l->dialog = saved ? NOTHING : UNSAVED;
     l->choice = 0;
-    l->on = permit_on();
+    read_switches(l);
     return true;
 }
 
@@ -376,7 +417,7 @@ static bool list_key(desktop_t *d, list_t *l, const os_key_t *event)
     if (l->dialog)
         return event->kind == OS_PRESS && dialog_key(l, key);
     if (to != l->selected) {
-        if (to < 0 || to > l->rows)
+        if (to < 0 || to >= heads(l) + l->rows)
             return false;
         show(l, to);
         return true;
@@ -387,13 +428,17 @@ static bool list_key(desktop_t *d, list_t *l, const os_key_t *event)
         d->view = HOME;
         return true;
     }
-    if (!l->selected) {
+    int i = l->selected - heads(l);
+    if (i < 0) {
+        /* Less care needs a word first, more care does not. */
         l->choice = 0;
-        l->dialog = !l->on ? TURNS_ON : permit_switch(false) ? NOTHING : UNSAVED;
-        l->on = permit_on();
+        if (!l->selected)
+            l->dialog = !l->on ? TURNS_ON : permit_switch(false) ? NOTHING : UNSAVED;
+        else
+            l->dialog = l->asks ? STOPS : permit_ask(true) ? NOTHING : UNSAVED;
+        read_switches(l);
         return true;
     }
-    unsigned i = l->selected - 1u;
     const os_package_t *p = l->package[i];
     page_t *c = &l->page;
     memset(c, 0, sizeof *c);
@@ -432,7 +477,7 @@ static void take_away(desktop_t *d, list_t *l)
     }
     c->shows = LIST;
     read_list(l);
-    show(l, l->selected > l->rows ? l->rows : l->selected);
+    stay(l);
 }
 
 bool s3_sideload_key(desktop_t *d, const os_key_t *event)
@@ -454,7 +499,7 @@ bool s3_sideload_key(desktop_t *d, const os_key_t *event)
     if (key == S3_KEY_ESC && c->shows == ONE) {
         c->shows = LIST;
         read_list(l); /* A removal that failed halfway changed it. */
-        show(l, l->selected > l->rows ? l->rows : l->selected);
+        stay(l);
         return true;
     }
     if (key == S3_KEY_ESC) {
@@ -470,6 +515,6 @@ bool s3_sideload_key(desktop_t *d, const os_key_t *event)
     if (c->shows == ONE)
         take_away(d, l);
     else
-        allow(d, c);
+        allow(d, c, false);
     return true;
 }

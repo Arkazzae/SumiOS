@@ -119,7 +119,8 @@ Taka apka dostaje pełny dostęp do urządzenia. Może odczytać zapisane hasła
 - Apka, która korzysta z internetu, zapyta potem o swoje serwery.
 - Zapytać może też stara wersja apki ze Sklepu. Najpierw poszukaj tam aktualizacji.
 - Poczta, Hasła i inne apki, które pracują z twoimi kontami, otwierają się tylko w wersjach z listy Sklepu. Każda inna pokaże komunikat **Tej wersji nie ma na liście Sklepu. Zaktualizuj ją tam.**
-- Apki, na które zezwolono, są na liście pod przełącznikiem. Żeby zabrać którąś z urządzenia, naciśnij na niej `Enter` i jeszcze raz `Enter`. Jej plik na karcie i to, co zapisała, zostają.
+- Apki, na które zezwolono, są na liście pod przełącznikami. Żeby zabrać którąś z urządzenia, naciśnij na niej `Enter` i jeszcze raz `Enter`. Jej plik na karcie i to, co zapisała, zostają.
+- Żeby nowe apki otwierały się bez pytania, naciśnij `Enter` na **Pytaj o każdą nową** i wybierz **Wyłącz**. Każda apka otwarta z karty od razu dostaje wtedy pełny dostęp i trafia na listę. Nowa kompilacja przejmuje to, co zapisała poprzednia, bez względu na to, kto ją zrobił. Nadal pyta tylko taka, która zastąpiłaby oficjalną apkę. Ponowny `Enter` w tym miejscu przywraca pytanie.
 - Na liście mieści się 31 kompilacji. Następna wypycha najstarszą, a tamta apka przy kolejnym otwarciu zapyta ponownie.
 - Po wyłączeniu przełącznika żadna z tych apek się nie otworzy. Zostają w urządzeniu i na liście, więc po ponownym włączeniu otwierają się bez pytania.
 

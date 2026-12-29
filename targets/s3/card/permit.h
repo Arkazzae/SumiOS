@@ -16,8 +16,15 @@ enum { PERMIT_MAX = 31 }; /* What fits a value of the store. */
 /* Whether apps from outside may start at all. Off at first, and with a store
  * that cannot be read. */
 bool permit_on(void);
-/* Off keeps the list. False when it could not be saved. */
+/* Off keeps the list. On starts with the question before each new build, also
+ * when it was off before. False when it could not be saved. */
 bool permit_switch(bool on);
+/* Whether the owner is asked about a build that is not on the list. Without
+ * the question the screen gives the owner's yes itself (sideload.h), so the
+ * build gets on the list all the same. True with a store that cannot be
+ * read. The second is only for while apps from outside may start. */
+bool permit_asks(void);
+bool permit_ask(bool on);
 
 /* Whether the build is on the list, whatever the switch says. NULL asks
  * whether anything is on it. */
