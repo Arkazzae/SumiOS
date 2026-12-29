@@ -193,7 +193,8 @@ async function main() {
       try {
         await page.goto('http://127.0.0.1:' + PORT)
         await page.locator('.digit').first().fill(portal.code)
-        await page.locator(`.dt[data-shortcut=${id}]`).click()
+        await page.locator('.dt[data-shortcut=launcher]').click()
+        await page.locator(`.app-tile:has(img[src="/icons/${id}.svg"])`).click()
         const pane = page.locator(`.${id}-pane`)
         await run({ page, card, portal, pane, t, button: key => pane.getByRole('button', { name: t(key), exact: true }),
           saved: () => page.getByText(t('saved'), { exact: true }).waitFor() })
