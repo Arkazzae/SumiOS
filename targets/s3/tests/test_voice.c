@@ -748,6 +748,94 @@ static void busy_frames(const char *app, bool input, bool game)
     owner = "player";
 }
 
+/* `frames` pictures of a game or a film, each with SAMPLES of `value`. The sound
+ * task runs between them as the main loop arms it, and the DMA by the clock. */
+static void frames(unsigned count, unsigned volume, int16_t value)
+{
+    enum { SAMPLES = 368 };
+    int16_t block[SAMPLES];
+    for (int i = 0; i < SAMPLES; ++i)
+        block[i] = value;
+    for (; count; --count) {
+        uint32_t start = now;
+        bool room = os_replay(block, SAMPLES);
+        CHECK(room || volume); /* Full while the chip wakes. In silence never. */
+        for (; now - start < 33; ++now) {
+            if (now % 6 == 0)
+                retire();
+            if (s3_voice_pending())
+                s3_voice_step(now, volume);
+        }
+        CHECK(s3_pcm_active() && !s3_pcm_wait());
+    }
+}
+
+static bool in_ring(int16_t value)
+{
+    for (unsigned n = 0; n < S3_BUFFERS; ++n)
+        for (unsigned i = 0; i < S3_FRAMES; ++i)
+            if (blocks[n][i] == value)
+                return true;
+    return false;
+}
+
+/* At volume 0 a game or a film runs on, and the chip sleeps. */
+static void muted(const char *app)
+{
+    enum { OLD = 1000, NEW = 2000 };
+    setup(true);
+    s3_voice_close();
+    owner = app;
+    audio_model.period = 0;
+    unsigned writes = codec.writes;
+    CHECK(os_voice(OS_SPEAKER));
+    frames(60, 0, OLD);
+    CHECK(!started && !audio_model.retired);
+    CHECK_EQ(codec.writes, writes);
+    /* Raised while it runs: only what is new sounds. */
+    frames(30, 5, NEW);
+    CHECK(started && audio_model.audible && in_ring(NEW) && !in_ring(OLD));
+    /* Lowered with a queue and a ring full of sound, then raised again. */
+    frames(10, 5, OLD);
+    CHECK(in_ring(OLD));
+    frames(60, 0, OLD);
+    CHECK(!started && !s3_pcm_queued());
+    unsigned audible = audio_model.audible;
+    writes = codec.writes;
+    frames(10, 0, OLD);
+    CHECK_EQ(audio_model.audible, audible);
+    CHECK_EQ(codec.writes, writes);
+    frames(1, 5, NEW);
+    CHECK(started && !in_ring(OLD));
+    frames(30, 5, NEW);
+    CHECK(audio_model.audible > audible && !in_ring(OLD));
+    /* A fault of the chip still ends the sound, also on the way to silence. */
+    for (unsigned volume = 0; volume <= 5; volume += 5) {
+        CHECK(os_voice(OS_SPEAKER));
+        frames(30, 5, NEW);
+        CHECK(started);
+        codec.nack = codec.writes + 1;
+        audio_model.period = 3;
+        int delay = 0;
+        for (unsigned i = 0; i < 2000 && delay != S3_SPEAKER_ERROR; ++i)
+            delay = step(volume ? 6 : 0);
+        CHECK_EQ(delay, S3_SPEAKER_ERROR);
+        CHECK(!s3_pcm_active() && !started);
+        codec.nack = 0;
+        codec.failed = false;
+        audio_model.period = 0;
+    }
+    audio_model.period = 3;
+    /* The microphone does not depend on the volume. */
+    owner = "recorder";
+    CHECK(os_voice(OS_MICROPHONE));
+    for (unsigned i = 0; i < 10; ++i)
+        step(0);
+    CHECK(s3_pcm_input() && started);
+    s3_pcm_close();
+    owner = "player";
+}
+
 /* ---- Pauses while a package has the microphone ---------------------------- */
 
 enum { BLOCK_US = S3_FRAMES * 1000000u / AUDIO_RATE, WARM = 200, PART = 512 };
@@ -1123,6 +1211,12 @@ int main(void)
     busy_frames("pce", false, true);
     busy_frames("nes", false, true);
     busy_frames("p8", false, true);
+    muted("gameboy");
+    muted("nes");
+    muted("p8");
+    muted("pce");
+    muted("sms");
+    muted("video");
     notes();
     pauses();
     memo_stall();

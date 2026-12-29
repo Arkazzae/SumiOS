@@ -370,8 +370,11 @@ int s3_voice_step(uint32_t now, unsigned volume)
         scan();
     if (!volume && memo.ui.state == VOICE_PLAY)
         stop(VOICE_MUTED);
-    if (!volume && s3_pcm_queued())
+    /* A game or a film runs on in silence. A recording has nothing else to give. */
+    if (!volume && s3_pcm_wait())
         s3_pcm_close();
+    else if (!volume)
+        s3_pcm_clear();
     int delay = s3_speaker_step(now, volume);
     if (delay == S3_SPEAKER_ERROR && s3_pcm_active())
         s3_pcm_close();

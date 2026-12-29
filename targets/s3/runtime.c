@@ -410,7 +410,8 @@ static void sound(void *context, uint32_t now)
         /* A device failure has no representation in os_record's count.
          * Let Recorder finalize the prefix before showing the error. */
         dispatch(s->desktop, GO_HOME);
-        s->desktop->audio_error = volume ? AUDIO_FAILED : AUDIO_MUTED;
+        s->desktop->audio_error = volume || delay == S3_SPEAKER_ERROR ? AUDIO_FAILED
+                                                                    : AUDIO_MUTED;
         redraw(s, now);
     }
     if (delay == S3_SPEAKER_ERROR)
