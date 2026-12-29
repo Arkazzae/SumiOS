@@ -41,7 +41,7 @@ PYTESTS := $(addprefix $(BUILD)/test_,app_rom app_names publish media xtensa_elf
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_pictures_compare
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
-TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_guest $(BUILD)/test_s3_start $(BUILD)/test_s3_lock
+TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_guest $(BUILD)/test_s3_guest_page $(BUILD)/test_s3_start $(BUILD)/test_s3_lock
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
@@ -1536,9 +1536,19 @@ $(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.
 # Another firmware in flash: its file, its place, power cuts and the start.
 S3_GUEST := $(addprefix targets/s3/guest/,file.c image.c record.c install.c next.c)
 $(BUILD)/test_s3_guest: targets/s3/tests/test_guest.c $(S3_GUEST) targets/s3/svc/md5.c targets/s3/boot/loader/sha256.c \
-                        $(wildcard targets/s3/guest/*.h) targets/s3/update/ota.h targets/s3/boot/loader/trial.h tests/test.h
+                        $(wildcard targets/s3/guest/*.h) targets/s3/update/ota.h targets/s3/boot/loader/trial.h targets/s3/tests/guest_model.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# The choice of system from the keys to the flash.
+$(BUILD)/test_s3_guest_page: targets/s3/tests/test_guest_page.c targets/s3/tests/home_stands.h targets/s3/tests/guest_model.h \
+                             targets/s3/home.c $(wildcard targets/s3/guest/*.[ch] targets/s3/*.h targets/s3/net/*.h) \
+                             $(wildcard targets/s3/card/*.h) $(S3_GUEST) targets/s3/svc/md5.c targets/s3/boot/loader/sha256.c \
+                             $(S3_PREFS) $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_CARD -DS3_GUARD -DS3_FLASH_STORE -DS3_BOOT_APPS -Wno-missing-prototypes \
+	    -I$(TEXT)/targets/s3 -o $@ $< $(S3_GUEST) targets/s3/guest/move.c targets/s3/svc/md5.c \
+	    targets/s3/boot/loader/sha256.c targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
 
 # The window at the start, on a clock of its own.
 $(BUILD)/test_s3_start: targets/s3/tests/test_start.c $(addprefix targets/s3/guest/,window.c choose.c) \

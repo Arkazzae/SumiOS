@@ -471,6 +471,10 @@ static __attribute__((noinline)) awake_facts_t awake_facts(int64_t now)
         s3_hid_pending() || s3_portal_pending() || s3_drive_pending())
         facts.held = now + 1000000;
 #endif
+#ifdef S3_GUARD
+    if (s3_home_guest_works())
+        facts.held = s->desktop->now + 1000000;
+#endif
 #ifdef S3_BLE
     if (s3_ble_awake())
         facts.held = now + 1000000;
@@ -628,6 +632,10 @@ static void health(void *context, uint32_t now)
     s3_confirm_boot();
     s3_guard_start();
     send("@native-confirmed\n");
+#ifdef S3_GUARD
+    s3_home_moved(s->desktop);
+    redraw(s, now);
+#endif
 }
 
 static void transfer(void *context, uint32_t now)
@@ -969,6 +977,12 @@ static void usb_step(void *context, uint32_t now)
     }
     if (s3_drive_step(now) && s3_home_drive())
         redraw(s, now);
+#ifdef S3_GUARD
+    if (s3_home_guest_step(s->desktop, now))
+        redraw(s, now);
+    if (s3_home_guest_works())
+        s3_arm(&s->tasks[USB_TASK], now, 1, 0);
+#endif
     if (s3_drive_pending())
         s3_arm(&s->tasks[USB_TASK], now, s3_drive_wait(), 0);
     else if (s3_hid_pending() || s3_portal_runs())
@@ -1168,6 +1182,10 @@ static void interact(desktop_t *d)
             if (!s.tasks[USB_TASK].armed && (s3_hid_pending() || s3_portal_runs() ||
                                               s3_drive_pending()))
                 s3_arm(&s.tasks[USB_TASK], now, 0, 0);
+#ifdef S3_GUARD
+            if (!s.tasks[USB_TASK].armed && s3_home_guest_works())
+                s3_arm(&s.tasks[USB_TASK], now, 0, 0);
+#endif
             /* Run one batch per pass after all input and device work. */
             if (s3_vault_pending() || s3_lock_working())
                 s3_arm(&s.tasks[DERIVE], now, 0, 0);
@@ -1311,7 +1329,11 @@ void probe(unsigned entry)
     if (DEMO) {
         d.no_launcher = s3_home_first();
         s3_home_start(&d, false);
-        s3_start_screen(&d);
+#ifdef S3_GUARD
+        s3_next_t next = s3_start_screen(&d);
+        if (next >= START_CHOICE)
+            s3_home_choose(&d, next == START_BACK);
+#endif
     }
 #endif
 #ifdef S3_RECOVERY
