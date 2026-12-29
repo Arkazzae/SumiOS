@@ -1468,13 +1468,14 @@ is used.
   output is awaited until the job's 60 s are up, checked every second,
   as the release polls. Key exchange and signatures yield between
   budgets, so other tasks run.
-* **Memory.** The client's state, 7,360 bytes with both packet buffers,
-  is one lease on the page the app lends; with none lent the request
+* **Memory.** The client's state, 7,336 bytes with both packet buffers,
+  and the login key's 64 are one lease on the page the app lends; with none lent the request
   fails before any connection. The connection is the room's. No new
   static buffer: the pin adds 224 bytes of `civil.c` notices to the
-  packaged board's BSS and nothing else. Text: `ssh/ssh.c` 8,035,
-  `ssh/ed25519.c` 3,030, `ssh/packet.c` 939, `svc/ssh.c` 665. The
-  whole SSH fiber peaks at 2,336 bytes in QEMU.
+  packaged board's BSS and nothing else. Text: `ssh/ssh.c` 8,493,
+  `ssh/ed25519.c` 4,375, `ssh/packet.c` 939, `ssh/key.c` 355,
+  `ssh/keyfile.c` 1,147, `svc/ssh.c` 789. The whole SSH fiber peaked at
+  2,336 bytes in QEMU before the login with a key was added.
 
 Tests:
 
