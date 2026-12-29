@@ -3,7 +3,7 @@
   "scan": "Zum Login",
   "phone": "mit Handy",
   "sign_in": "scannen",
-  "cancel": "Enter Abbrechen",
+  "cancel": "Enter Abbruch",
   "forget_device": "Gerät vergessen?",
   "erase_local": "Nur lokale Schlüssel löschen.",
   "peers": "Verbunden   /   Peers  {{peers}}",

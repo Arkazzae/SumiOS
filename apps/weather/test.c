@@ -511,7 +511,7 @@ static void test_places(void)
 static void test_percent(void)
 {
     static const char *const spoken[][2] = {
-        {"en", "%"}, {"pl", "%"}, {"ru", "\u00A0%"}, {"fr", "\u00A0%"}, {"es", "\u00A0%"}};
+        {"en", "%"}, {"de", "\u00A0%"}, {"pl", "%"}, {"ru", "\u00A0%"}, {"fr", "\u00A0%"}, {"es", "\u00A0%"}};
     for (unsigned i = 0; i < sizeof spoken / sizeof *spoken; i++) {
         stage_language(spoken[i][0]);
         CHECK(!strcmp(percent(), spoken[i][1]));
