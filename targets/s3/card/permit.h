@@ -29,6 +29,16 @@ bool permit_at(unsigned i, uint8_t sha256[32]);
 bool permit_add(const uint8_t sha256[32], const uint8_t *instead);
 bool permit_drop(const uint8_t sha256[32]);
 
+/* permit_add for a build that is not on the list and still has to get to
+ * flash. permit_undo is for when it did not: it takes the build off again and
+ * puts back, as the newest, the one that went for it. */
+typedef struct {
+    uint8_t added[32], lost[32];
+    bool pushed; /* `lost` is a build. */
+} permit_try_t;
+bool permit_try(const uint8_t sha256[32], const uint8_t *instead, permit_try_t *how);
+void permit_undo(const permit_try_t *how);
+
 /* Ids whose apps work with saved passwords and accounts, which the system
  * gives them by the id alone. Only official packages open under them. */
 bool permit_reserved(const char *id);

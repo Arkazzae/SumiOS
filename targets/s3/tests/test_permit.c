@@ -142,6 +142,39 @@ static void full(void)
     CHECK(permit_add(sha(2), sha(1)) && permit_has(sha(2)) && !permit_has(sha(1)));
 }
 
+/* What a build that never got to flash took from the list comes back. */
+static void undone(void)
+{
+    permit_try_t how;
+    fresh();
+    CHECK(permit_switch(true) && permit_add(sha(1), NULL) && permit_add(sha(2), NULL));
+    CHECK(permit_try(sha(3), NULL, &how) && listed((unsigned[]){3, 2, 1}, 3));
+    permit_undo(&how);
+    CHECK(listed((unsigned[]){2, 1}, 2));
+    CHECK(permit_try(sha(3), sha(1), &how) && listed((unsigned[]){3, 2}, 2));
+    permit_undo(&how);
+    CHECK(listed((unsigned[]){1, 2}, 2));
+    /* One that was not allowed is not allowed afterwards. */
+    CHECK(permit_try(sha(3), sha(9), &how) && listed((unsigned[]){3, 1, 2}, 3));
+    permit_undo(&how);
+    CHECK(listed((unsigned[]){1, 2}, 2) && permit_on());
+    /* A full list. */
+    for (unsigned i = 3; i <= PERMIT_MAX; ++i)
+        CHECK(permit_add(sha(i), NULL));
+    for (unsigned other = 9; other < 100; other += 90) {
+        CHECK(permit_try(sha(100), sha(other), &how) && permit_has(sha(100)));
+        permit_undo(&how);
+        uint8_t last[32];
+        CHECK(permit_at(PERMIT_MAX - 1, last) && !permit_has(sha(100)));
+        for (unsigned i = 1; i <= PERMIT_MAX; ++i)
+            CHECK(permit_has(sha(i)));
+    }
+    /* The one that came back last is the newest, so another goes now. */
+    CHECK(permit_try(sha(100), NULL, &how) && !permit_has(sha(1)) && permit_has(sha(2)));
+    permit_undo(&how);
+    CHECK(permit_has(sha(1)) && !permit_has(sha(100)));
+}
+
 /* Off, empty and never written over. */
 static void closed(void)
 {
@@ -243,6 +276,7 @@ int main(void)
 {
     switching();
     full();
+    undone();
     unreadable();
     cut();
     reserved();
