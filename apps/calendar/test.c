@@ -673,6 +673,19 @@ static void reminders(void)
     reopen("en");
     CHECK_EQ(waiting(), 8);
 
+    /* When summer time begins the hour on the clock stays, and in UTC it moves. */
+    fresh();
+    stage_time(&(os_time_t){2027, 3, 27, 5, 14, 5, 0, 60});
+    end_file("/calendar/calendar.ics");
+    reopen("en");
+    CHECK(stage_notice(0, NULL)->at % 86400 == (4 * 60 + 50) * 60);
+    fresh();
+    stage_time(&(os_time_t){2027, 3, 26, 4, 14, 5, 0, 60});
+    end_file("/calendar/calendar.ics");
+    reopen("en");
+    CHECK(stage_notice(0, NULL)->at % 86400 == (5 * 60 + 50) * 60);
+    CHECK(stage_notice(1, NULL)->at % 86400 == (4 * 60 + 50) * 60);
+
     /* Muted: nothing waits, and the app works. */
     fresh();
     stage_mute(true);
