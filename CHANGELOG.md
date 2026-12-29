@@ -29,6 +29,8 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ### Fixed
 
+- Recorder no longer stops with a sound error right after `Enter`. It gets the file ready before it turns the microphone on, and short waits for the memory card no longer end a recording.
+- Tuner and Analyser keep listening after a longer pause instead of closing with a sound error.
 - Level, Pedometer and Fishing no longer flash a sensor error while the motion sensor starts. If the sensor stops answering, SumiOS keeps trying to reach it.
 - Keyboard waits for a paired computer before it asks you to pair one.
 - Loading messages no longer flash for a moment in network apps, Files, Music, Video and the emulators.

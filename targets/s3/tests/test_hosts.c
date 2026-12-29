@@ -117,6 +117,8 @@ void chat_end_app(void) {}
 void play_end_app(void) {}
 void svc_room_lend(void *base, size_t size) { (void)base, (void)size; }
 bool svc_room_recall(void) { return true; }
+void *svc_room_scratch(size_t size) { (void)size; return NULL; }
+void svc_room_return(void *lease) { (void)lease; }
 svc_room_stats_t svc_room_stats(void) { return (svc_room_stats_t){0}; }
 bool direct_app(const char *id) { (void)id; return false; }
 const char *direct_fault(const char *id, const profile_t *p) { (void)id, (void)p; abort(); }

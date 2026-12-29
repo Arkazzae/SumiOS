@@ -30,4 +30,7 @@ bool s3_tx_rewrite(unsigned back, const int16_t *samples);
 bool s3_rx_start(void);
 int s3_rx_take(const int16_t **samples);
 void s3_rx_release(void);
+/* After -1: the DMA only came round to a block that was not released in
+ * time. A stop and a start put that right. */
+bool s3_rx_overrun(void);
 void s3_rx_stop(void);

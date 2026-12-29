@@ -31,6 +31,16 @@ static uint32_t milliseconds(unsigned start)
 #endif
 }
 
+__attribute__((weak)) void blocks_meanwhile(void) {}
+
+/* Also after the last step: a quick card is never waited for, but many
+ * blocks in a row take as long as a slow one. */
+static bool waits(enum sd_result result)
+{
+    blocks_meanwhile();
+    return result == SD_WAIT;
+}
+
 bool blocks_lend(bool on)
 {
     if (on && (card.phase || reserved))
@@ -66,7 +76,7 @@ uint64_t blocks_start(void)
     enum sd_result result;
     do {
         result = sd_init(&card, milliseconds(start));
-    } while (result == SD_WAIT);
+    } while (waits(result));
     return result == SD_READY ? card.sectors : 0;
 }
 
@@ -76,7 +86,7 @@ bool blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES])
     enum sd_result result;
     do {
         result = sd_read(&card, milliseconds(start), lba, bytes);
-    } while (result == SD_WAIT);
+    } while (waits(result));
     return result == SD_READY;
 }
 
@@ -86,7 +96,7 @@ bool blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
     enum sd_result result;
     do {
         result = sd_write(&card, milliseconds(start), lba, bytes);
-    } while (result == SD_WAIT);
+    } while (waits(result));
     uint8_t check[SD_BYTES];
     return result == SD_READY && blocks_read(lba, check) && !memcmp(bytes, check, SD_BYTES);
 }

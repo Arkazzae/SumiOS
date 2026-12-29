@@ -57,6 +57,10 @@ uint32_t s3_app_page_lent(void);
 uint8_t *s3_app_buffer(unsigned size);
 /* Room for a package to install, clear of the library's state, or NULL. */
 uint8_t *s3_app_staging(unsigned size);
+/* `size` bytes of the page above the open app's memory, not cleared, or NULL.
+ * They go back before the app has closed: s3_app_close calls s3_pcm_close. */
+void *s3_app_spare(size_t size);
+void s3_app_spare_back(void *spare);
 const char *s3_app_id(void);
 const char *s3_app_name(void); /* In the owner's language. */
 bool s3_app_game(void); /* The open app is a game, by its package. */
