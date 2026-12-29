@@ -35,13 +35,13 @@ Natywne gry znajdziesz pod kafelkiem **Gry**. Otwórz **Emulatory**, wybierz ok�
 
 <img src="../../tests/screens/emulators-gameboy-pl.png" width="240" alt="Game Boy na liście emulatorów">
 
-Każda konsola ma [wbudowaną grę](../../games/README.md), którą uruchomisz bez karty.
-Naciśnij `Enter` na pierwszej pozycji listy i ponownie na ekranie tytułowym.
+Każda aplikacja zawiera [wbudowaną grę](../../games/README.md). Naciśnij `Enter` na pierwszej pozycji listy. Jeśli pojawi się ekran tytułowy, naciśnij `Enter` ponownie.
 
 - W Orbit Rush na NES-a sterujesz statkiem za pomocą strzałek. Przytrzymaj `X`, żeby włączyć tarczę. Złote kryształy ją ładują.
 - W grze Flux Flip na Game Boya klawiszem `X` zmieniasz kierunek grawitacji. Omijaj kolce i zbieraj diamenty.
 - W Glow Tide na PICO-8 steruj rybką strzałkami i zbieraj perły. Kiedy niebieski pasek się zapełni, naciśnij `Z` lub `X`, żeby odpędzić meduzy.
 - W Sky Post na SNES-a steruj samolotem za pomocą strzałek. Zbieraj listy i omijaj burzowe chmury.
+- W Star Tide na Master System i w Firefly na PC Engine używaj strzałek w lewo i w prawo, żeby łapać spadające gwiazdy.
 
 | Emulator | Folder na karcie microSD | Plik |
 | --- | --- | --- |
@@ -49,10 +49,14 @@ Naciśnij `Enter` na pierwszej pozycji listy i ponownie na ekranie tytułowym.
 | [NES](../../apps/nes/README.md) | `/nes` | `.nes` |
 | [PICO-8](../../apps/p8/README.md) | `/p8` | `.p8`, `.p8.png` |
 | [SNES](../../apps/snes/README.md) | `/snes` | `.sfc`, `.smc` |
+| [Sega 8-bit (Master System / Game Gear)](../../apps/sms/README.md) | `/sms` | `.sms`, `.gg` |
+| [PC Engine / TurboGrafx-16](../../apps/pce/README.md) | `/pce` | `.pce` (HuCard) |
 
 Skopiuj własne rozpakowane pliki do folderu odpowiedniej konsoli. Strzałkami wybierz grę i naciśnij `Enter`, żeby ją uruchomić. Zostaw kartę w urządzeniu do wyjścia z gry.
 
 W grze strzałki działają jak krzyżak. Na Game Boyu, NES-ie i SNES-ie `X` to A, `Z` to B, `Enter` to Start, a `Tab` to Select. Na SNES-ie `A` i `S` to Y i X, a `Q` i `W` to L i R. Na PICO-8 klawisz `Z` odpowiada przyciskowi O, a `X` i `Enter` przyciskowi X. `Esc` otwiera pauzę. Jeśli gra obsługuje zapisy, najpierw zapisz postępy w grze, a potem wybierz **Zapisz i wróć**. Zapis znajdziesz obok pliku gry. Game Boy i NES używają rozszerzenia `.sav`, a SNES używa `.srm`.
+
+Na konsolach Segi `Z` i `X` odpowiadają przyciskom 1 i 2. `Enter` wysyła Pause na Master System lub Start na Game Gear. Na PC Engine `X` to I, `Z` to II, `Enter` to Run, a `Tab` to Select. Obie aplikacje dopisują `.sav` do pełnej nazwy gry, np. `Moon.gg.sav`. PC Engine obsługuje kartridże HuCard bez rozszerzeń CD i SuperGrafx.
 
 Emulator PICO-8 uruchamia małe gry do 160 KiB, które mieszczą się w jednym pliku. Obsługuje część funkcji Lua z PICO-8. [Lista ograniczeń](../../components/p8/README.md) jest po angielsku.
 

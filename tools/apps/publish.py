@@ -110,6 +110,8 @@ def sources(folder, root):
     files = {p.name: p for p in folder.glob("*.[ch]") if p.name != "test.c"}
     if any(b'"../common/picker.h"' in p.read_bytes() for p in files.values()):
         files["../common/picker.h"] = folder.parent / "common/picker.h"
+    if any(b'"../common/console.h"' in p.read_bytes() for p in files.values()):
+        files["../common/console.h"] = folder.parent / "common/console.h"
     files.update((p.name, p) for p in folder.glob("*.m3u"))
     files.update((p.name, p) for p in folder.glob("*.p8"))
     if folder == root / "apps/map":

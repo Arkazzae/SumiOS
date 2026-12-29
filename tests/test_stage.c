@@ -446,8 +446,9 @@ static void test_reserved(void)
     CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
     stage_id("spectrum");
     CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
-    for (int i = 0; i < 3; i++) {
-        stage_id(i == 2 ? "p8" : i ? "nes" : "gameboy");
+    static const char *const players[] = {"gameboy", "nes", "p8", "pce", "sms"};
+    for (size_t i = 0; i < sizeof players / sizeof *players; i++) {
+        stage_id(players[i]);
         CHECK(!os_voice(OS_MICROPHONE) && !os_voice(3) && os_voice(OS_SPEAKER));
         CHECK(!os_record(samples, 4) && os_replay(samples, 4) && os_voice(OS_VOICE_OFF));
     }

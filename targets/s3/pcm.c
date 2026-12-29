@@ -21,7 +21,8 @@ static struct {
 
 static bool queued_player(const char *id)
 {
-    return !strcmp(id, "gameboy") || !strcmp(id, "nes") || !strcmp(id, "p8") || !strcmp(id, "video");
+    return !strcmp(id, "gameboy") || !strcmp(id, "nes") || !strcmp(id, "p8") ||
+           !strcmp(id, "pce") || !strcmp(id, "sms") || !strcmp(id, "video");
 }
 
 bool s3_pcm_input(void) { return pcm.mode == OS_MICROPHONE; }

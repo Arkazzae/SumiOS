@@ -569,13 +569,11 @@ def main():
         boot(qemu, directory, "hid.raw",
              [*startup, "@hid-local", "@hid-online", "@hid-key", "@motion-offline",
               "@hid-mouse", "@hid-ok", "@hid-news"])
-        # A mark every 12 rounds, so that each wait covers a quarter. Its flash
-        # has one more app, the large one (disk.py).
-        larger = [f"@apps {len(apps) + 1}" if line.startswith("@apps") else line for line in startup]
+        # Arena swaps Radio for the large package, keeping the same count.
         boot(qemu, directory, "arena.raw",
-             [*larger, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20",
+             [*startup, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20",
               "@arena-card-apps", "@arena-gbc", "@arena-gameboy", "@arena-nes", "@arena-p8",
-              "@arena-snes", "@arena-ok"])
+              "@arena-snes", "@arena-sms-gg", "@arena-pce", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",
                      [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-beside", "@portal-ok"])
         loads = re.findall(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M)

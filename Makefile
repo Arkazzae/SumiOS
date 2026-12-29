@@ -1449,6 +1449,16 @@ $(BUILD)/app_nes: CFLAGS += -Icomponents/nes/include
 $(BUILD)/app_snes: $(wildcard components/snes/src/*.[ch] components/snes/include/snes/*.h)
 $(BUILD)/app_snes: CFLAGS += -Icomponents/snes/include
 
+$(BUILD)/app_sms: $(wildcard components/sms/src/*.[ch] components/sms/include/sms/*.h)
+$(BUILD)/app_sms: $(BUILD)/star_gear.h
+$(BUILD)/app_sms: CFLAGS += -Icomponents/sms/include -I$(BUILD)
+$(BUILD)/star_gear.h: games/retro.py games/build.py
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< --gear-header $@.tmp && mv $@.tmp $@
+
+$(BUILD)/app_pce: $(wildcard components/pce/src/*.[ch] components/pce/include/pce/*.h)
+$(BUILD)/app_pce: CFLAGS += -Icomponents/pce/include
+
 $(BUILD)/app_p8: $(wildcard components/p8/src/*.[ch] components/p8/include/p8/*.h) $(TEXT)/apps/p8/text/glow.p8.inc
 $(BUILD)/app_p8: $(BUILD)/p8_carts.h
 $(BUILD)/app_p8: CFLAGS += -Icomponents/p8/include -I$(BUILD)

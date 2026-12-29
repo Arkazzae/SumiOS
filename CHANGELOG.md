@@ -6,6 +6,8 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ### Added
 
+- [Sega 8-bit](apps/sms) plays Master System and Game Gear cartridges from `/sms`. Try Star Tide or add `.sms` and `.gg` files.
+- [PC Engine](apps/pce) comes with Firefly and reads `.pce` HuCards from `/pce`. Install both new emulators on microSD.
 - [Game Boy](apps/gameboy) now plays Game Boy Color games. Put `.gb` and `.gbc` files in `/gb`.
 - Try [SNES](apps/snes) with the built-in Sky Post or open `.sfc` and `.smc` files from `/snes`. This prototype runs without audio and supports cartridges without extra chips.
 - [Wikipedia](apps/wikipedia) now searches the real Wikipedia over Wi-Fi, in eight languages. Type a topic and pick an article, or press `Enter` for a random one. Long articles have contents and sections. With a card in, what you read stays there for reading without a network.

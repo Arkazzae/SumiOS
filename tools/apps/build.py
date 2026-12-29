@@ -299,6 +299,8 @@ def emulator_core(folder, root):
     return {root / "apps/gameboy": root / "components/gb",
             root / "apps/nes": root / "components/nes",
             root / "apps/snes": root / "components/snes",
+            root / "apps/sms": root / "components/sms",
+            root / "apps/pce": root / "components/pce",
             root / "apps/p8": root / "components/p8"}.get(folder)
 
 
