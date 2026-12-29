@@ -13,7 +13,7 @@
 > [!NOTE]
 > **An early system.** It's an early version - bugs are expected.
 
-It starts with six apps: Clock, Calculator, QR codes, Level, Keyboard and Mouse, and Snake. Get the other 40 apps in the [Store](docs/owner/apps.md), onto a microSD card or into flash. [Wi-Fi](docs/owner/wifi.md) brings the time, the weather, news and mail. Over a cable, the [Portal](docs/portal.md) shows the memory card in a browser. It speaks English, Polish and Russian.
+It starts with six apps: Clock, Calculator, QR codes, Level, Keyboard and Mouse, and Snake. Get the other 41 apps in the [Store](docs/owner/apps.md), onto a microSD card or into flash. [Wi-Fi](docs/owner/wifi.md) brings the time, the weather, news and mail. Over a cable, the [Portal](docs/portal.md) shows the memory card in a browser. It speaks English, Polish and Russian.
 
 ## Screens
 

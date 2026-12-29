@@ -613,6 +613,7 @@ static const preview_t previews[] = {
     {"reader", TEXT_SHELF_READER, UI_STORE_SUNSET},
     {"recorder", TEXT_SHELF_RECORDER, UI_STORE_SUNSET},
     {"remote", TEXT_SHELF_REMOTE, UI_STORE_SUNSET},
+    {"search", TEXT_SHELF_SEARCH, UI_STORE_OCEAN},
     {"slide2048", TEXT_SHELF_SLIDE2048, UI_STORE_SUNSET},
     {"snake", TEXT_SHELF_SNAKE, UI_STORE_LAGOON},
     {"spectrum", TEXT_SHELF_SPECTRUM, UI_STORE_ORBIT},
