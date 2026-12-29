@@ -3,16 +3,21 @@
 
 static const char magic[] = "SUMIGST1"; /* Its first eight. */
 
-static uint32_t crc(const guest_record_t *r)
+uint32_t guest_crc(uint32_t crc, const void *data, uint32_t size)
 {
-    const uint8_t *p = (const uint8_t *)r;
-    uint32_t crc = UINT32_MAX;
-    for (unsigned i = 0; i < offsetof(guest_record_t, check); ++i) {
-        crc ^= p[i];
+    const uint8_t *p = data;
+    crc = ~crc;
+    while (size--) {
+        crc ^= *p++;
         for (unsigned bit = 0; bit < 8; ++bit)
             crc = crc >> 1 ^ (crc & 1 ? 0xedb88320u : 0);
     }
     return ~crc;
+}
+
+static uint32_t crc(const guest_record_t *r)
+{
+    return guest_crc(0, r, offsetof(guest_record_t, check));
 }
 
 void guest_record_seal(guest_record_t *r)
