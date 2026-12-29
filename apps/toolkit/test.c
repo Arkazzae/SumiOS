@@ -389,6 +389,43 @@ static void test_pictures(void)
     SILENT();
     CHECK(look("networks-none"));
 
+    /* The signal monitor, a second Wi-Fi screen. Tab opens it; it polls our level once a second. */
+    stage_press(' ', 0);
+    ASKED("scan", "");
+    reply(AROUND);
+    stage_press(OS_KEY_TAB, 0);
+    ASKED("signal", "");
+    reply("-44");
+    CHECK(look("monitor-one"));
+    static const int levels[] = {-47, -52, -49, -58, -55, -61, -67, -63, -70, -66, -72, -60};
+    for (size_t i = 0; i < sizeof levels / sizeof *levels; i++) {
+        until_asked(1200);
+        ASKED("signal", "");
+        char dbm[8];
+        snprintf(dbm, sizeof dbm, "%d", levels[i]);
+        reply(dbm);
+    }
+    CHECK(look("monitor"));
+    /* A disconnect is a gap in the line and counts as a drop; the poll keeps asking the level. */
+    until_asked(1200);
+    ASKED("signal", "");
+    refuse(OS_OFFLINE);
+    CHECK_EQ(mind->drops, 1u);
+    until_asked(1200);
+    ASKED("signal", ""); /* Still polling while the link is down. */
+    reply("-69");        /* Back again: the line resumes after the gap. */
+    CHECK(look("monitor-drop"));
+    /* Backspace clears the graph and the drops. */
+    stage_press(OS_KEY_BACKSPACE, 0);
+    CHECK_EQ(mind->mon_count, 0u);
+    CHECK_EQ(mind->drops, 0u);
+    CHECK(look("monitor-reset"));
+    /* Esc returns to the channels. */
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!mind->watching);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK_EQ(mind->view, DRAWER);
+
     /* Choosing. */
     put("NAS", 12);
     put("Desk", 57);
@@ -660,9 +697,23 @@ static void test_polish(void)
     CHECK(look("pl-networks"));
     press(OS_KEY_RIGHT, 5);
     CHECK(look("pl-network"));
+    stage_press(OS_KEY_ESC, 0); /* Back to the list before opening the monitor. */
+    expected = asked_count;
+    stage_press(OS_KEY_TAB, 0);
+    ASKED("signal", "");
+    reply("-44");
+    for (int i = 0; i < 6; i++) {
+        until_asked(1200);
+        ASKED("signal", "");
+        char dbm[8];
+        snprintf(dbm, sizeof dbm, "%d", (int[]){-50, -47, -58, -53, -64, -60}[i]);
+        reply(dbm);
+    }
+    CHECK(look("pl-monitor"));
+    stage_press(OS_KEY_ESC, 0); /* Monitor to the list, which is already on no network. */
     put("NAS", 12);
     put("Łazienka", 57);
-    press(OS_KEY_ESC, 2);
+    stage_press(OS_KEY_ESC, 0); /* The list to the drawer. */
     reply(POLISH_NET);
     stage_press(OS_KEY_RIGHT, 0);
     stage_press(OS_KEY_ENTER, 0);

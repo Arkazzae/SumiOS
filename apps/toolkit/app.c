@@ -29,6 +29,8 @@ enum {
     SWEEP_TOP = 52,
     SWEEP_H = 16,
     SWEEP_ROWS = 5,
+    MON_HISTORY = 54, /* Signal samples the monitor keeps, one a second, oldest dropped. */
+    MON_GAP = -128,   /* A sample taken while the link was down. */
     BIG_W = 116, /* A word of 19 px, drawn at twice the size. */
     BIG_H = 30,
     BIG_BASE = 20,
@@ -55,7 +57,8 @@ typedef enum {
     GET_WAKE,
     GET_LOOKUP,
     GET_RANGE,
-    GET_SWEEP
+    GET_SWEEP,
+    GET_LEVEL
 } job_t;
 typedef enum { FINE, OFFLINE, FAILED, NO_SUCH_NAME, TOO_FAR } trouble_t;
 typedef enum { UNKNOWN, OFF, ON } link_t;
@@ -97,6 +100,14 @@ typedef struct {
     net_t nets[NETS];
     int8_t count, net, best; /* No picture yet at -1, all networks at -1. */
     bool searching;
+
+    /* The signal monitor: a second Wi-Fi screen. A rolling graph of our own RSSI, one sample a
+     * second, with a gap drawn where the link was down and a count of the drops since it opened. */
+    bool watching, mon_slow, mon_offline; /* On the monitor screen; old firmware; the link is down. */
+    int8_t mon_rssi;                      /* The last level, for the heading. */
+    uint8_t mon_count;
+    uint32_t drops;
+    int8_t samples[MON_HISTORY]; /* The oldest first; MON_GAP for a drop. */
 
     int8_t at; /* The row in the list of addresses, or of devices to wake. */
     bool moved, asking, yes;
@@ -323,7 +334,12 @@ static job_t wanted(const toolkit_t *a)
     if (a->view == NAMING || a->trouble == NO_SUCH_NAME || a->trouble == TOO_FAR)
         return NO_JOB;
     switch ((tool_t)a->tool) {
-    case WIFI: /* A search interrupts the connection, so it has to be known whether there is one. */
+    case WIFI:
+        /* The monitor polls our own level once a second; old firmware without "signal" falls back
+         * to the whole connection snapshot. A search interrupts the connection, so it has to be
+         * known whether there is one. */
+        if (a->watching)
+            return a->mon_slow ? GET_INFO : GET_LEVEL;
         return !a->searching ? NO_JOB : a->link == UNKNOWN ? GET_INFO : GET_SCAN;
     case PING:
         return GET_PING;
@@ -409,6 +425,22 @@ static bool take_echo(toolkit_t *a, size_t size, int64_t now)
     return true;
 }
 
+/* Push one signal sample into the monitor's rolling graph. MON_GAP is a drop, and the first drop
+ * of a run, when the graph already has a sample, is counted. */
+static void mon_sample(toolkit_t *a, int level)
+{
+    if (a->mon_count == MON_HISTORY) {
+        memmove(a->samples, a->samples + 1, MON_HISTORY - 1);
+        a->mon_count--;
+    }
+    if (level == MON_GAP && a->mon_count && !a->mon_offline)
+        a->drops++;
+    a->mon_offline = level == MON_GAP;
+    a->samples[a->mon_count++] = (int8_t)level;
+    if (level != MON_GAP)
+        a->mon_rssi = (int8_t)level;
+}
+
 static bool take(toolkit_t *a, job_t job, size_t size, int64_t now)
 {
     if (memchr(a->work, 0, size))
@@ -478,6 +510,25 @@ static bool take(toolkit_t *a, job_t job, size_t size, int64_t now)
         a->ranged = true;
         return true;
     }
+    case GET_LEVEL: {
+        /* A bare RSSI in dBm, or the whole snapshot on old firmware. Sample it, then the monitor
+         * waits a second. */
+        if (a->mon_slow) {
+            info_t info;
+            memset(&info, 0, sizeof info);
+            if (!read_info(a->work, size, &info))
+                return false;
+            take_info(a, &info);
+            mon_sample(a, info.net.rssi);
+        } else {
+            int r;
+            if (!read_number((span_t){a->work, size}, -127, 0, &r))
+                return false;
+            mon_sample(a, r);
+        }
+        a->due = now + 1000 * 1000;
+        return true;
+    }
     case GET_SWEEP: {
         /* One line a host that answered: "address<tab>aa:bb:cc:dd:ee:ff". In order, each in our
          * network, no repeats. An empty answer is a network with only us on it. */
@@ -528,6 +579,21 @@ static void failed(toolkit_t *a, job_t job, int why, int64_t now)
         a->due = now;
         return;
     }
+    if (job == GET_LEVEL) {
+        /* Stay on the monitor. Denied once means old firmware without "signal": fall back to the
+         * snapshot. Offline is a gap in the graph; anything else waits and tries again. */
+        if (why == OS_DENIED && !a->mon_slow) {
+            a->mon_slow = true;
+            a->due = now;
+        } else {
+            if (why == OS_OFFLINE) {
+                a->link = OFF;
+                mon_sample(a, MON_GAP);
+            }
+            a->due = now + 1000 * 1000;
+        }
+        return;
+    }
     if (job == GET_SWEEP) {
         /* Stay on the sweep's own screen. Too many to keep says so; offline leaves the sweep. */
         if (why == OS_OFFLINE) {
@@ -559,10 +625,10 @@ static int send(toolkit_t *a, job_t job, int64_t now)
         RANGE_MOST = PORTS_RANGE * (sizeof "65535\tsilent\n" - 1),
         SWEEP_MOST = SWEEP_HOSTS * (sizeof "255.255.255.255\taa:bb:cc:dd:ee:ff\n" - 1),
     };
-    static const char actions[][7] = {"",     "info", "scan",   "ping",  "port",
-                                      "wake", "lookup", "ports", "sweep"};
+    static const char actions[][7] = {"",     "info",   "scan",  "ping",     "port",
+                                      "wake", "lookup", "ports", "sweep",    "signal"};
     static const uint16_t limits[] = {0,         INFO_MOST,    SCAN_MOST,  PING_MOST, WORD_MOST,
-                                      WORD_MOST, NET_NAME + 1, RANGE_MOST, SWEEP_MOST};
+                                      WORD_MOST, NET_NAME + 1, RANGE_MOST, SWEEP_MOST, WORD_MOST};
     char input[TYPED_ROOM] = "";
     if (job == GET_PING && !a->ip)
         copy_text(input, sizeof input, a->host);
@@ -640,6 +706,7 @@ static void open_tool(toolkit_t *a, tool_t tool)
     a->typed[0] = 0;
     a->count = a->net = a->waking = -1;
     a->searching = tool == WIFI;
+    a->watching = false;
     memset(a->wake, ASLEEP, sizeof a->wake);
     go(a, tool == PING || tool == PORT ? PICK : TOOL);
 }
@@ -909,13 +976,28 @@ static void name_key(toolkit_t *a, const os_key_t *k)
 static void tool_key(toolkit_t *a, int code, bool held)
 {
     if (code == OS_KEY_ESC && !held) {
-        if (a->tool == WIFI && a->net >= 0 && !a->trouble)
+        if (a->tool == WIFI && a->watching) {
+            a->watching = false; /* Esc leaves the monitor for the channels first. */
+            a->due = 0;
+            a->full = true;
+        } else if (a->tool == WIFI && a->net >= 0 && !a->trouble)
             a->net = -1;
         else
             go_home(a);
     } else if (a->trouble)
         return;
-    else if (a->tool == WIFI && a->count >= 0) {
+    else if (a->tool == WIFI && a->watching) {
+        if (code == OS_KEY_BACKSPACE && !held) { /* Clear the graph and the drop count. */
+            a->mon_count = 0;
+            a->drops = 0;
+            a->mon_offline = false;
+            a->full = true;
+        } else if ((code == OS_KEY_TAB || code == OS_KEY_UP) && !held) {
+            a->watching = false;
+            a->due = 0;
+            a->full = true;
+        }
+    } else if (a->tool == WIFI && a->count >= 0) {
         if (code == OS_KEY_LEFT && a->net >= 0)
             a->net--;
         else if (code == OS_KEY_RIGHT && a->net < a->count - 1)
@@ -923,6 +1005,15 @@ static void tool_key(toolkit_t *a, int code, bool held)
         else if (code == ' ' && !held && !a->searching) {
             a->searching = true;
             a->due = 0;
+        } else if ((code == OS_KEY_TAB || code == OS_KEY_DOWN) && !held) {
+            /* Into the live signal monitor, from a fresh graph. */
+            a->watching = true;
+            a->mon_count = 0;
+            a->drops = 0;
+            a->mon_offline = a->mon_slow = false;
+            a->net = -1;
+            a->due = 0;
+            a->full = true;
         }
     } else if (a->tool == PING && code == OS_KEY_ENTER && !held && a->who >= 0) {
         copy_text(a->name, sizeof a->name, a->is.device[a->who].name);
@@ -1210,6 +1301,64 @@ static void paint_wifi(const toolkit_t *a, gfx_surface_t *s)
     if (a->count)
         text_clearest(os_language(), title, sizeof title, a->best);
     head(s, a->count ? title : T(NO_NETWORKS), right);
+}
+
+/* The live signal monitor: our own RSSI over the last MON_HISTORY seconds. */
+
+enum { MON_LEFT = 12, MON_STEP = 4, MON_TOP = 55, MON_FLOOR = 110, MON_RED = 0xb23b32 };
+
+/* A sample's height above the floor, -100 dBm flat, -30 and up at the ceiling. */
+static int mon_height(int dbm)
+{
+    int span = MON_FLOOR - MON_TOP;
+    if (dbm <= -100)
+        return 2;
+    return dbm >= -30 ? span : 2 + (dbm + 100) * (span - 2) / 70;
+}
+
+static void paint_monitor(const toolkit_t *a, gfx_surface_t *s)
+{
+    char right[24];
+    if (a->mon_offline || !a->mon_count)
+        head(s, T(WIFI), T(WATCHING));
+    else {
+        dbm(right, sizeof right, a->mon_rssi);
+        head(s, T(WATCHING), right);
+    }
+    for (int i = 0; i <= 3; i++) /* Four faint gridlines across the plot. */
+        gfx_rect(s, MON_LEFT, MON_TOP + (MON_FLOOR - MON_TOP) * i / 3, GFX_W - 2 * MON_LEFT, 1,
+                 shade(INK, 0.12f));
+    /* The trace, broken at every gap so the line never spans a disconnect. */
+    gfx_point_t run[MON_HISTORY + 2];
+    int n = 0, first_x = 0;
+    for (int i = 0; i < a->mon_count; i++) {
+        int x = MON_LEFT + 2 + MON_STEP * (MON_HISTORY - a->mon_count + i);
+        if (a->samples[i] == MON_GAP) {
+            gfx_rect(s, x - 1, MON_TOP, MON_STEP, MON_FLOOR - MON_TOP, shade(MON_RED, 0.18f));
+            fill(s, x - 1, MON_FLOOR - 2, MON_STEP, 2, MON_RED);
+            n = 0;
+            continue;
+        }
+        int y = MON_FLOOR - mon_height(a->samples[i]);
+        if (!n)
+            first_x = x;
+        run[n++] = (gfx_point_t){FX(x), FX(y)};
+        bool last = i + 1 == a->mon_count || a->samples[i + 1] == MON_GAP;
+        if (!last)
+            continue;
+        if (n > 1) {
+            run[n] = (gfx_point_t){FX(x), FX(MON_FLOOR)};
+            run[n + 1] = (gfx_point_t){FX(first_x), FX(MON_FLOOR)};
+            gfx_polygon(s, run, n + 2, shade(INK, 0.14f));
+            gfx_polyline(s, run, n, FX(2), ink(INK));
+        } else
+            circle(s, x, y, 2.5, INK);
+        n = 0;
+    }
+    char line[32];
+    text_drops(os_language(), line, sizeof line, a->drops);
+    words(s, 12, 129, line, Caption, ink(a->drops ? MON_RED : STATUS), GFX_LEFT, 150);
+    words(s, 228, 129, T(RESET), Caption, ink(STATUS), GFX_RIGHT, 80);
 }
 
 /* Choosing an address. */
@@ -1643,6 +1792,7 @@ typedef enum {
     TROUBLE,
     LOOKING,
     NETWORKS,
+    WATCHING,
     ADDRESSES,
     PINGING,
     PORT_TILES,
@@ -1664,7 +1814,7 @@ static face_t face(const toolkit_t *a)
         return a->view != PICK ? A_NAME : a->sweeping ? SWEEPING : ADDRESSES;
     switch ((tool_t)a->tool) {
     case WIFI:
-        return a->count < 0 ? LOOKING : NETWORKS;
+        return a->watching ? WATCHING : a->count < 0 ? LOOKING : NETWORKS;
     case PING:
         return PINGING;
     case PORT:
@@ -1696,6 +1846,9 @@ static void refresh(toolkit_t *a, gfx_surface_t *s, int x, int y, int w, int h)
         break;
     case NETWORKS:
         paint_wifi(a, s);
+        break;
+    case WATCHING:
+        paint_monitor(a, s);
         break;
     case ADDRESSES:
         paint_pick(a, s);
@@ -1857,6 +2010,20 @@ static void show_range(toolkit_t *a, gfx_surface_t *s)
         refresh(a, s, 0, RANGE_TOP, GFX_W, RANGE_ROWS * RANGE_H);
 }
 
+/* The monitor shifts its whole graph on every new sample, so any change in the count, the last
+ * level, the drop tally or the link repaints the plot, the heading and the footer together. */
+static uint32_t mon_sign(const toolkit_t *a)
+{
+    return (uint32_t)a->mon_count | (uint32_t)(uint8_t)a->mon_rssi << 8 |
+           (uint32_t)a->mon_offline << 16 | a->drops << 17;
+}
+
+static void show_monitor(toolkit_t *a, gfx_surface_t *s)
+{
+    if (a->on.info.address != mon_sign(a))
+        refresh(a, s, 0, 0, GFX_W, GFX_ROWS);
+}
+
 /* The sweep: its state is the done flags, the count, and the first row shown. */
 static uint32_t sweep_sign(const toolkit_t *a)
 {
@@ -1920,6 +2087,8 @@ static void show(toolkit_t *a, gfx_surface_t *s, int64_t now)
         show_drawer(a, s);
     else if (f == NETWORKS)
         show_networks(a, s);
+    else if (f == WATCHING)
+        show_monitor(a, s);
     else if (f == ADDRESSES)
         show_addresses(a, s);
     else if (f == PINGING)
@@ -1950,6 +2119,8 @@ static void show(toolkit_t *a, gfx_surface_t *s, int64_t now)
         on->chosen = a->tile;
     else if (f == NETWORKS)
         on->chosen = a->net;
+    else if (f == WATCHING)
+        on->info.address = mon_sign(a);
     else if (f == ADDRESSES) {
         on->chosen = a->at;
         on->top = (int8_t)top_row(a->at, rows(a));
