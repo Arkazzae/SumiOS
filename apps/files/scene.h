@@ -9,4 +9,5 @@ typedef enum {
     FILES_FOLDER_BAD,
     FILES_CARD_BAD
 } files_scene_t;
-void files_scene(gfx_surface_t *s, files_scene_t what);
+/* `strip` says that the blue or black strip lies at the bottom. */
+void files_scene(gfx_surface_t *s, files_scene_t what, bool strip);
