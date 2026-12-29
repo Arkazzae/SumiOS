@@ -174,6 +174,15 @@ static void searching(void)
     stage_wait(500);
     CHECK(!same());
     CHECK(stage_picture("waiting"));
+    /* It moves about 30 times in a second. More often, drawing would take the time that the
+     * connection needs. */
+    int moves = 0;
+    for (int i = 0; i < 125; i++) {
+        look();
+        stage_wait(8);
+        moves += !same();
+    }
+    CHECK(moves >= 20 && moves <= 31);
     CHECK(!drawn_between(37, 73));
 
     /* A key drops the request, and the answer to it with it. */

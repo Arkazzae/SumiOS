@@ -138,9 +138,10 @@ typedef struct {
     uint16_t out_size;
     char out_text[1024];
 
-    int64_t said; /* Since when something is awaited on the screen. */
-    bool late;    /* It has taken long enough to say so. */
-    bool stale;   /* The screen shows something older. */
+    int64_t said;  /* Since when something is awaited on the screen. */
+    int64_t frame; /* When the piece that runs along moves again. */
+    bool late;     /* It has taken long enough to say so. */
+    bool stale;    /* The screen shows something older. */
     char piece[PIECE];
     union {
         char text[WINDOW + TAIL + 1];
