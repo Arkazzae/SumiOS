@@ -18,8 +18,12 @@ static inline unsigned half(const uint8_t *p)
 {
     return *(const snes_half_t *)p;
 }
+typedef uint32_t __attribute__((may_alias)) snes_word_t;
+/* The cycle of a line at which horizontal blanking starts. */
+enum { SNES_HBLANK = 137 };
 uint8_t snes_read(snes_t *s, unsigned address);
 void snes_write(snes_t *s, unsigned address, uint8_t value);
+void snes_code(snes_t *s, unsigned address);
 void snes_execute(snes_t *s, unsigned until);
 void snes_interrupt(snes_t *s, bool nmi);
 uint8_t snes_ppu_read(snes_t *s, unsigned r);
