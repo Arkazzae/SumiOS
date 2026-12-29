@@ -116,6 +116,7 @@ typedef struct {
     /* The file. */
     char name[OS_NAME_MAX + 1]; /* The file, empty while the drawing has none. */
     bool touched, dirty, saving_wanted;
+    bool opened, failed; /* Opened from Files, and whether that drawing failed to load. */
     os_error_t problem;
     int64_t changed_at, retry_at;
     save_t save;
@@ -153,6 +154,7 @@ void drawing_path(char out[PATH], const char *file, const char *ending);
 /* True when it changed the folder. */
 bool repair(const char *file);
 bool load_start(paint_t *p, const char *file, uint8_t purpose);
+bool load_path(paint_t *p, const char *path, uint8_t purpose);
 /* True when it is done; then `ok` says whether the spare canvas holds the picture. */
 bool load_step(paint_t *p, bool *ok);
 void load_stop(paint_t *p);

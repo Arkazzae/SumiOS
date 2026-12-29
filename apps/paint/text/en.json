@@ -39,6 +39,8 @@
   "not_saved_yet": "Not saved yet. Trying again",
   "refused": "Only 240 x 135 in 16 colours",
   "not_opened": "The last drawing could not be opened",
+  "open_failed": "Cannot open drawing",
+  "opened_copy": "Edits go to /drawings",
   "delete": "Delete this drawing?",
   "keep": "Keep",
   "delete_it": "Delete",

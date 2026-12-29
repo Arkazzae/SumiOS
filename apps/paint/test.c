@@ -843,6 +843,58 @@ static void nothing_yet(void)
     stage_language("en");
 }
 
+static void from_files(void)
+{
+    const char *path = "/art/trip/lake.BMP";
+    stage_language("ru");
+    stage_forget();
+    stage_bytes(path, file, own_bmp(6, 3));
+    stage_file("/drawings/lake.BMP", "leave me alone");
+    stage_file("/drawings/Рисунок 1.new", "another program");
+    int before = files_in("/drawings");
+    stage_opened(path);
+    stage_open(&app_paint);
+    stage_wait(250);
+    CHECK_EQ(screen_at(5, 5), rgb565(palette[6]));
+    tap(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open() && files_in("/drawings") == before);
+
+    stage_opened(path);
+    stage_open(&app_paint);
+    stage_wait(250);
+    tap(' ', 0);
+    stage_card_in(false);
+    tap(OS_KEY_ESC, 0);
+    CHECK(stage_is_open()); /* Keep the edit until it can be saved. */
+    stage_card_in(true);
+    tap(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open() && files_in("/drawings") == before + 1);
+    size_t size;
+    const void *original = stage_file_bytes(path, &size);
+    CHECK(original && size == BMP_SIZE && !memcmp(original, file, size));
+    const void *saved = stage_file_bytes("/drawings/Рисунок 2.bmp", &size);
+    CHECK(saved && size == BMP_SIZE && memcmp(saved, file, size));
+    CHECK(!strcmp(stage_file_text("/drawings/lake.BMP"), "leave me alone"));
+    CHECK(!strcmp(stage_file_text("/drawings/Рисунок 1.new"), "another program"));
+
+    /* A gallery drawing is edited in place, an unreadable one never is. */
+    stage_bytes("/drawings/known.bmp", file, BMP_SIZE);
+    stage_opened("/drawings/known.bmp");
+    stage_open(&app_paint);
+    stage_wait(250);
+    tap(' ', 0);
+    tap(OS_KEY_ESC, 0);
+    saved = stage_file_bytes("/drawings/known.bmp", &size);
+    CHECK(saved && size == BMP_SIZE && memcmp(saved, file, size));
+    stage_opened("/drawings/lake.BMP");
+    stage_open(&app_paint);
+    stage_wait(250);
+    tap(' ', 0);
+    tap(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open() && files_in("/drawings") == before + 2);
+    CHECK(!strcmp(stage_file_text("/drawings/lake.BMP"), "leave me alone"));
+}
+
 int main(void)
 {
     parse_strangers();
@@ -863,5 +915,6 @@ int main(void)
     gallery();
     card_trouble();
     time_going_back();
+    from_files();
     TEST_END();
 }
