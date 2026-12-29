@@ -1078,6 +1078,10 @@ button:disabled { cursor: default; opacity: .45; }
 .acc-profile { border: 0; margin: 0; padding: 0; min-width: 0; }
 .acc-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .acc-head h3 { margin: 0; }
+@media (max-width: 700px) { .key-login .two-lines { flex-basis: 100%; } }
+.key-there { padding: 0 0 12px; }
+.key-line { display: block; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.key-there p { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--quiet); overflow-wrap: anywhere; }
 .account-head { display: flex; align-items: center; gap: 12px; }
 .account-head .ib { width: 40px; height: 40px; margin-left: -8px; color: var(--soft); }
 .panel-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

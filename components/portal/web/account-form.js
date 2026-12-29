@@ -43,6 +43,10 @@ async function readPem(file, kind) {
   return text
 }
 
+// The line for authorized_keys, from what the device calls a key: its place on the card and the end of
+// its public half (targets/s3/ssh/key.h).
+const LOGIN_LINE = key => `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${key.split(' ')[1]} cardputer`
+
 // The account of a service with what the device keeps. `send(action, rest)` asks the service.
 // `run(task)` does one task at a time and says how it went. `done` follows a save and `cancel`
 // closes the form.
@@ -61,6 +65,8 @@ export async function serviceForm(spec, send, { run, done, cancel }) {
   }
   const source = await saved()
   let kept = readProfiles(source)
+  // Keys of forms that nobody saved go.
+  if (id === 'ssh') await ask('tidy')
   const keys = docker ? JSON.parse(await ask('keys')).keys : null
 
   // Takes one saved profile away at once. Docker's goes with its files.
@@ -101,6 +107,13 @@ export async function serviceForm(spec, send, { run, done, cancel }) {
     }),
     // A file for a profile that is there goes to the card at once.
     file: (group, kind, text) => ask('key', `${group.original + 1} ${kind}\n${text}`), run,
+    // A new login key, or the one in a file. It counts once the profile is saved.
+    async login(file) {
+      if (file?.size >= LIMIT) throw said(t('sshKeyNo_none'))
+      const [, word, value] = /^(key|refused)=(.+)\n$/.exec(await ask('key', file ? await file.text() : 'new')) ?? []
+      if (word !== 'key') throw said(t('sshKeyNo_' + (value ?? 'none')))
+      return value
+    },
   })
   form.kept = () => kept.length
   return form
@@ -161,6 +174,45 @@ function keyFiles(group, there, { file, run }) {
   return { store, node: [h('h3', { text: t('pem') }), el('pref-group', ...lines.map(line => line.node))] }
 }
 
+// The key that an SSH host logs in with. The device makes it or takes it from a file, and gives only
+// its public half. `input` has its name, for the profile.
+function loginKey(input, { login, run }, changed) {
+  const text = h('code', { class: 'key-line', tabindex: '0', 'aria-label': t('sshKeyLine') }), state = h('span')
+  const take = file => run(async () => {
+    input.value = await login(file)
+    changed()
+    copy.focus()
+  })
+  const picker = h('input', { type: 'file', hidden: true, 'aria-label': t('sshKeyFile'), onChange: () => {
+    const [file] = picker.files
+    if (file) take(file)
+    picker.value = ''
+  } })
+  const make = button(t('sshKeyMake'), () => take(), 'btn'), pick = button(t('sshKeyFile'), () => picker.click(), 'btn')
+  const copy = button(t('sshKeyCopy'), () => {
+    // The page comes over http, where the browser has no clipboard for scripts.
+    getSelection().selectAllChildren(text)
+    copy.textContent = t(document.execCommand('copy') ? 'sshKeyCopied' : 'sshKeyCopy')
+  }, 'btn')
+  const drop = button(t('sshKeyDrop'), () => {
+    input.value = ''
+    changed()
+    make.focus()
+  }, 'btn')
+  const there = el('key-there', text, h('p', { text: t('sshKeyAdd') }))
+  return { node: [h('h3', { text: t('sshKey') }), el('pref-group key-login',
+    h('div', { class: 'pref-row', role: 'group', 'aria-label': t('sshKey') }, h('span', { class: 'two-lines grow' }, state), make, pick, copy, drop, picker, input),
+    there)], draw(moved) {
+    const has = !!input.value && !moved
+    input.disabled = moved
+    state.textContent = t(moved ? 'sshKeyMoved' : has ? 'sshKeyHas' : 'sshKeyNone')
+    text.textContent = has ? LOGIN_LINE(input.value) : ''
+    copy.textContent = t('sshKeyCopy')
+    there.hidden = copy.hidden = drop.hidden = !has
+    make.hidden = pick.hidden = has
+  } }
+}
+
 // `spec` has the id, the field list `account` as in app.json, `examples` and `help`, and what the
 // device keeps without the secrets: `profiles` of a service, with `keys` for Docker's files, or
 // with `app` one object of `values`, where `stored` lists the fields that the device keeps to itself.
@@ -172,7 +224,7 @@ export function accountForm({ id, account = '', examples = {}, help, app, profil
   const specs = ((app ? '' : 'name ') + account).split(' ').filter(Boolean)
   // Fields that keep a stored secret when they stay the same, as same_account() in the device has
   // them: all but the secrets, the switches that say what an account may do, and FTP's folder.
-  const kept = app ? app.kept : specs.filter(f => f === 'implicit!' || !/[!*]|^(name|password|token|root)\b/.test(f))
+  const kept = app ? app.kept : specs.filter(f => f === 'implicit!' || !/[!*]|^(name|password|token|root|key)\b/.test(f))
     .map(f => f.replace(/[?!]/, ''))
   const single = id === 'mail' || !!app
   const fields = el('acc-profiles')
@@ -192,6 +244,7 @@ export function accountForm({ id, account = '', examples = {}, help, app, profil
     const field = name => group.querySelector('input[name="' + name + '"]')
     const title = () => data.name || t('netNew')
     group.original = original
+    const login = id === 'ssh' && !app && h('input', { type: 'hidden', name: 'key', value: data.key || '' })
     group.leave = () => {
       if (group.original >= 0) on.drop(group, title())
       else form.removed(group)
@@ -202,6 +255,7 @@ export function accountForm({ id, account = '', examples = {}, help, app, profil
     for (const spec of specs) {
       const name = spec.replace(/[?!*]/g, ''), check = spec.endsWith('!')
       if (id === 'mail' && name === 'name') continue // There is one mailbox, and its address names it.
+      if (login && name === 'key') continue // It has a part of its own below.
       const secret = ['password', 'token'].includes(name) || spec.includes('*')
       const url = !app && name === 'url', port = !app && name === 'port', server = app?.servers.includes(name)
       const type = check ? 'checkbox' : secret ? 'password' : url ? 'url' : port ? 'number' : 'text'
@@ -222,13 +276,14 @@ export function accountForm({ id, account = '', examples = {}, help, app, profil
     const syncs = stored.map(input => {
       // A needed secret of an app goes only with the whole account.
       const clear = h('input', { type: 'checkbox', role: 'switch' })
-      if (app ? !input.required : input.name === 'token')
+      if (app ? !input.required : input.name === 'token' || login)
         input.closest('label').after(h('label', { class: 'pref-row' }, label(input.name === 'token' ? t('netClearToken') : t('netClear', { name: fieldName(input.name) })), clear))
       return same => {
         input.retain = same && !clear.checked && !input.value
         input.placeholder = same && !clear.checked ? t('accSaved') : ''
         input.required = !same && !clear.checked
         input.disabled = clear.checked
+        input.clear = clear
       }
     })
     if (syncs.length) {
@@ -243,13 +298,36 @@ export function accountForm({ id, account = '', examples = {}, help, app, profil
       group.addEventListener('input', sync)
       sync()
     }
+    if (login) {
+      const key = loginKey(login, on, () => sync()), password = field('password')
+      const server = () => field('host').value.trim() + ':' + (field('port').value || '22'), was = original >= 0 && server()
+      const sync = () => {
+        // A key stays with the server it was made for. The device refuses anything else.
+        key.draw(!!login.value && login.value === data.key && server() !== was)
+        const other = !!login.value && !login.disabled
+        if (password.clear) {
+          // Without a key the password is the only way in.
+          password.clear.disabled = !other
+          if (!other && password.clear.checked) {
+            password.clear.checked = password.disabled = false
+            group.dispatchEvent(new Event('input'))
+            return
+          }
+        }
+        password.required = !other && !password.retain && !password.disabled
+        if (!password.retain) password.placeholder = other ? t('netOptional') : ''
+      }
+      group.addEventListener('input', sync)
+      group.append(...key.node)
+      sync()
+    }
     const smtp = !app && field('smtp')
     if (smtp) {
       const sync = () => { smtp.required = field('send').checked }
       group.addEventListener('change', sync)
       sync()
     }
-    const inputs = () => [...rows.querySelectorAll('input[name]')]
+    const inputs = () => [...rows.querySelectorAll('input[name]'), ...login ? [login] : []]
     const value = input => input.type === 'checkbox' ? String(Number(input.checked)) : input.disabled ? ''
       : input.type === 'password' ? input.value : input.value.trim()
     group.values = () => {
