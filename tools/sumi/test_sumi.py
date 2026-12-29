@@ -7,6 +7,9 @@ Each test starts its own mock on a free port with an empty card and gives sumi a
 its own, so nothing here touches the real ~/.config/sumi. Needs Node 20.
 """
 
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import queue
@@ -19,8 +22,10 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -212,6 +217,18 @@ class Test(unittest.TestCase):
         self.ok("put", str(sent / names[0]), "/inny plik.txt")
         self.assertEqual(self.ok("get", "/inny plik.txt", "-"), data[names[0]].decode())
         self.assertIn("inny plik.txt", self.ok("ls"))
+
+    def test_ls_says_the_space_once_it_is_known(self):
+        """The device answers 0 of 0 while it still counts the card."""
+        spec = importlib.util.spec_from_file_location("sumi", SUMI)
+        sumi = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sumi)
+        for free, total, said in (0, 0, ""), (0, 2048, "0 bytes free of 2.0 KB\n"), (1024, 2048, "1.0 KB free of 2.0 KB\n"):
+            device = types.SimpleNamespace(call=lambda *_, **__: {"entries": [], "free": free, "total": total})
+            out = io.StringIO()
+            with patch.object(sumi, "connect", lambda _: device), contextlib.redirect_stdout(out):
+                sumi.cmd_ls(types.SimpleNamespace(path="/"))
+            self.assertEqual(out.getvalue(), said)
 
     def test_rm_mkdir_mv(self):
         self.pair()

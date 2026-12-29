@@ -383,8 +383,8 @@ def cmd_ls(args):
         if type(after) is not int or not query.get("after", 0) < after <= 0xffffffff:
             raise Failure("The device returned an invalid folder position.")
         query["after"] = after
-    if "free" in listing:
-        print(f"{size_words(listing['free'])} free of {size_words(listing.get('total', 0))}")
+    if listing.get("total"):  # 0 while the card is still being counted.
+        print(f"{size_words(listing.get('free', 0))} free of {size_words(listing['total'])}")
 
 
 def cmd_get(args):
