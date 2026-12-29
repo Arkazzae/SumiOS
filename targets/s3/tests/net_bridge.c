@@ -61,12 +61,13 @@ bool os_time(os_time_t *time)
 /* A clock set by hand that nothing may correct, until command 2009 takes it
  * away. civil.c's rules have a test of their own. */
 static int64_t wall = INT64_C(1700000000000000);
+static bool follows; /* Or one that anybody may, from command 2024 on. */
 int64_t s3_wall_utc(void) { return wall; }
 static bool behind_pin; /* The device is locked. */
 bool s3_locked(void) { return behind_pin; }
 bool s3_wall_offer(int64_t utc_us, int64_t earliest)
 {
-    if (wall != INT64_MIN || utc_us < earliest * 1000000)
+    if ((wall != INT64_MIN && !follows) || utc_us < earliest * 1000000)
         return false;
     wall = utc_us;
     return true;
@@ -812,6 +813,8 @@ int main(int argc, char **argv)
             wall = INT64_MIN;
         } else if (size == 2013) {
             behind_pin = !behind_pin;
+        } else if (size == 2024) {
+            follows = true;
         } else if (size == 2012) {
             later += 60;
         } else if (size == 2010) {
