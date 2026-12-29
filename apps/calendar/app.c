@@ -7,6 +7,11 @@
  * steps between pictures. When the records run out, the events furthest from the day in view go
  * first and the window shrinks, so what is shown is always complete; moving beyond the window
  * reads the files again around the new day. */
+/* Keep all six languages in the same page as the calendar. */
+#ifdef __XTENSA__
+#pragma GCC optimize("Os")
+#endif
+
 #include <stdio.h>
 #include <string.h>
 

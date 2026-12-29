@@ -27,7 +27,7 @@ async function visit(browser, language, id, run, { width = 1280, height = 800, c
   if (seeded) seed(folder, language)
   const portal = createPortal({ card: folder, language })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
-  const context = await browser.newContext({ viewport: { width, height }, locale: { en: 'en-GB', pl: 'pl-PL', ru: 'ru-RU', es: 'es-ES', fr: 'fr-FR' }[language] })
+  const context = await browser.newContext({ viewport: { width, height }, locale: { en: 'en-GB', pl: 'pl-PL', ru: 'ru-RU', es: 'es-ES', fr: 'fr-FR', de: 'de-DE' }[language] })
   const page = await context.newPage()
   page.setDefaultTimeout(6000)
   const errors = []

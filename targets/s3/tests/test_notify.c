@@ -160,7 +160,7 @@ static void several(void)
         const char *language;
         int count;
         const char *says;
-    } forms[] = {{"en", 2, "2 new notifications"}, {"es", 2, "2 notificaciones nuevas"},
+    } forms[] = {{"en", 2, "2 new notifications"}, {"de", 2, "2 neue Mitteilungen"}, {"es", 2, "2 notificaciones nuevas"},
                  {"fr", 2, "2 notifications"}, {"pl", 2, "2 nowe powiadomienia"},
                  {"pl", 5, "5 nowych powiadomień"}, {"ru", 3, "3 новых уведомления"},
                  {"ru", 5, "5 новых уведомлений"}};

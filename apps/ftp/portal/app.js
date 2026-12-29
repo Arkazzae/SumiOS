@@ -32,6 +32,11 @@ const TEXTS = {
     stopped: 'L’envoi n’est pas allé au bout. Le portail indique ci-dessous le résultat pour chaque fichier.',
     exists: 'Le fichier n’a pas été téléchargé. Ce nom existe déjà dans /ftp, ou le fichier a changé. Actualisez la liste.',
     blocked: 'Vous avez refusé deux fois de suite. Pour transférer des fichiers, fermez cette fenêtre et rouvrez-la.', b: 'o', kb: 'Ko' },
+  de: { title: 'Dateiserver', get: 'Auf Karte laden', put: 'Von Karte hochladen', done: 'Übertragung abgeschlossen.',
+    help: 'Downloads landen unter /ftp auf der Karte. Von dort lädst du auch Dateien hoch. Das Portal fragt vor jeder Übertragung nach.',
+    stopped: 'Upload unterbrochen. Unten siehst du den Status jeder Datei.',
+    exists: 'Download abgebrochen. Der Name ist in /ftp schon vergeben oder die Datei wurde geändert. Aktualisiere die Liste.',
+    blocked: 'Du hast zweimal hintereinander abgelehnt. Schließe dieses Fenster und öffne es erneut, um Dateien zu übertragen.', b: 'B', kb: 'KB' },
 }
 const FOLDER = 'M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1H8L6.5 3h-4a1 1 0 0 0-1 1z'
 const FILE = 'M4 1.5h5.5L12.5 5v9.5h-9V2zM9 2v3.5h3.5'

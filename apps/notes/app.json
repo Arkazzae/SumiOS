@@ -1,8 +1,8 @@
 {
   "id": "notes",
   "name": "Notes",
-  "names": {"pl": "Notatki", "ru": "Заметки", "es": "Notas", "fr": "Notes"},
-  "version": "1.2.2",
+  "names": {"pl": "Notatki", "ru": "Заметки", "es": "Notas", "fr": "Notes", "de": "Notizen"},
+  "version": "1.2.3",
   "summary": "Notes and lists to tick off, saved as plain text files",
   "icon": "notes.svg"
 }

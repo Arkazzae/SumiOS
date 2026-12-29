@@ -2,7 +2,7 @@
  * stranger: every number in it is checked before it is used, and a line of any length costs only
  * the bytes kept of it. */
 
-/* Keep the calendar and its five dictionaries in one page of flash. */
+/* Keep the calendar and its dictionaries in one page of flash. */
 #ifdef __XTENSA__
 #pragma GCC optimize("Os")
 #endif

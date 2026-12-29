@@ -16,8 +16,8 @@
 #define NOW_UTC ((int64_t)(city_days(2026, 12, 17) * 1440 + 13 * 60 + 5) * MINUTE)
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
-enum { LOCALES = 5 };
-static const char *const locales[LOCALES] = {"en", "pl", "ru", "es", "fr"};
+enum { LOCALES = 6 };
+static const char *const locales[LOCALES] = {"en", "pl", "ru", "es", "fr", "de"};
 static const char *language = "en";
 /* The time of the walks. Keys come at it, and every moment lets 2 s pass first, so that what moves
  * has come to rest. */
@@ -1092,22 +1092,22 @@ static void store_catalogue(int locale)
         const char *id, *names[LOCALES];
         int kb;
     } catalog[] = {
-        {"chat", {"AI Chat", "Czat AI", "ИИ-чат", "Chat IA", "Chat IA"}, 14},
-        {"docker", {"Docker", "Docker", "Docker", "Docker", "Docker"}, 10},
-        {"calendar", {"Calendar", "Kalendarz", "Календарь", "Calendario", "Calendrier"}, 58},
-        {"fishing", {"Fishing", "Wędkowanie", "Рыбалка", "Pesca", "Pêche"}, 53},
-        {"gameboy", {"Game Boy", "Game Boy", "Game Boy", "Game Boy", "Game Boy"}, 81},
-        {"radio", {"Radio", "Radio", "Радио", "Radio", "Radio"}, 204},
-        {"mail", {"Mail", "Poczta", "Почта", "Correo", "Mail"}, 13},
-        {"keyboard", {"Keyboard and mouse", "Klawiatura i mysz", "Клавиатура, мышь", "Teclado y ratón", "Clavier et souris"}, 10},
-        {"flashcards", {"Flashcards", "Fiszki", "Карточки", "Fichas", "Fiches"}, 9},
-        {"github", {"GitHub", "GitHub", "GitHub", "GitHub", "GitHub"}, 10},
-        {"ftp", {"FTP", "FTP", "FTP", "FTP", "FTP"}, 11},
-        {"level", {"Level", "Poziomica", "Уровень", "Nivel", "Niveau"}, 3},
-        {"map", {"Map", "Mapa", "Карта", "Mapa", "Plans"}, 6},
-        {"metronome", {"Metronome", "Metronom", "Метроном", "Metrónomo", "Métronome"}, 5},
-        {"nami", {"Nami", "Nami", "Nami", "Nami", "Nami"}, 21},
-        {"nes", {"NES", "NES", "NES", "NES", "NES"}, 69},
+        {"chat", {"AI Chat", "Czat AI", "ИИ-чат", "Chat IA", "Chat IA", "KI-Chat"}, 14},
+        {"docker", {"Docker", "Docker", "Docker", "Docker", "Docker", "Docker"}, 10},
+        {"calendar", {"Calendar", "Kalendarz", "Календарь", "Calendario", "Calendrier", "Kalender"}, 58},
+        {"fishing", {"Fishing", "Wędkowanie", "Рыбалка", "Pesca", "Pêche", "Angeln"}, 53},
+        {"gameboy", {"Game Boy", "Game Boy", "Game Boy", "Game Boy", "Game Boy", "Game Boy"}, 81},
+        {"radio", {"Radio", "Radio", "Радио", "Radio", "Radio", "Radio"}, 204},
+        {"mail", {"Mail", "Poczta", "Почта", "Correo", "Mail", "Mail"}, 13},
+        {"keyboard", {"Keyboard and mouse", "Klawiatura i mysz", "Клавиатура, мышь", "Teclado y ratón", "Clavier et souris", "Tastatur und Maus"}, 10},
+        {"flashcards", {"Flashcards", "Fiszki", "Карточки", "Fichas", "Fiches", "Lernkarten"}, 9},
+        {"github", {"GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub"}, 10},
+        {"ftp", {"FTP", "FTP", "FTP", "FTP", "FTP", "FTP"}, 11},
+        {"level", {"Level", "Poziomica", "Уровень", "Nivel", "Niveau", "Wasserwaage"}, 3},
+        {"map", {"Map", "Mapa", "Карта", "Mapa", "Plans", "Karte"}, 6},
+        {"metronome", {"Metronome", "Metronom", "Метроном", "Metrónomo", "Métronome", "Metronom"}, 5},
+        {"nami", {"Nami", "Nami", "Nami", "Nami", "Nami", "Nami"}, 21},
+        {"nes", {"NES", "NES", "NES", "NES", "NES", "NES"}, 69},
     };
     /* The test offers carry no packed icon of their own, so stand a real icon from the test set
      * in each place. The device's listing carries every app's own icon, so the shelf there shows
@@ -1128,6 +1128,7 @@ static void store_catalogue(int locale)
         "Разговоры с выбранным ИИ, чаты хранятся на карте.",
         "Pregunta a tu proveedor de IA y guarda los chats en la tarjeta",
         "Interrogez le fournisseur d’IA de votre choix et gardez les chats sur la carte",
+        "Frage deinen KI-Anbieter und speichere Chats auf der Karte",
     };
     static const char *const docker[] = {
         "Inspect containers and logs and control their state",
@@ -1135,6 +1136,7 @@ static void store_catalogue(int locale)
         "Просмотр журналов, запуск и остановка контейнеров.",
         "Consulta contenedores y registros, y controla su estado",
         "Consultez les conteneurs et leurs journaux, démarrez-les ou arrêtez-les",
+        "Container prüfen, starten, stoppen und Logs lesen",
     };
     static const char *const description[] = {
         "Stations from the internet on a dial of covers",
@@ -1142,6 +1144,7 @@ static void store_catalogue(int locale)
         "Интернет-радио с обложками станций.",
         "Emisoras de internet en un dial de portadas",
         "Des stations d’Internet sur un cadran de pochettes",
+        "Internetradio mit Senderbildern",
     };
     enum { COUNT = sizeof catalog / sizeof *catalog, ARTS = sizeof art / sizeof *art };
     static link_app_t offers[COUNT];
@@ -1293,6 +1296,7 @@ static void store_author(int locale)
         "Сдвигайте плитки и складывайте числа до 2048",
         "Desliza y une las fichas hasta llegar a 2048",
         "Faites glisser et fusionnez les tuiles jusqu’à 2048",
+        "Gleiche Steine verschieben und bis 2048 verbinden",
     };
     static link_app_t game;
     shell_t sh;

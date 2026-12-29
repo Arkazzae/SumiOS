@@ -11,6 +11,7 @@ const TEXTS = {
     once: 'Cada comando se ejecuta en una sesión SSH distinta.' },
   fr: { title: 'Hôte', command: 'Commande sur le serveur', run: 'Exécuter', clear: 'Effacer',
     once: 'Chaque commande s’exécute dans sa propre session SSH.' },
+  de: { title: 'Host', command: 'Serverbefehl', run: 'Ausführen', clear: 'Leeren', once: 'Jeder Befehl läuft in einer eigenen SSH-Sitzung.' },
 }
 
 // A host is: profile name, address.

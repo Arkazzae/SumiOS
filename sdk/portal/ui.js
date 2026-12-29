@@ -72,6 +72,19 @@
       changed: 'Les données ont changé. Actualisez la liste et vérifiez votre choix.',
       discard: 'Abandonner les modifications non enregistrées ?',
     },
+    de: {
+      reload: 'Aktualisieren', account: 'Kontoeinstellungen', loading: 'Lade', back: 'Zurück',
+      retry: 'Erneut versuchen', profile: 'Aktives Profil',
+      setup: 'Vervollständige ein Profil, um dich zu verbinden.', connect: 'Verbindung fehlgeschlagen',
+      search: 'Liste durchsuchen', empty: 'Keine Treffer', noText: 'Keine Textvorschau verfügbar.',
+      failure: 'Vorgang fehlgeschlagen. Prüfe Konto, Karte und Verbindung.',
+      offline: 'Prüfe die WLAN-Verbindung des Cardputers.',
+      denied: 'Zugriff verweigert. Prüfe Profil und Berechtigungen.',
+      limit: 'Zu viele Daten. Kürze den Text oder verwende weniger Profile.',
+      busy: 'Der Cardputer ist noch beschäftigt. Versuche es gleich erneut.',
+      changed: 'Daten geändert. Aktualisiere die Liste und prüfe deine Auswahl.',
+      discard: 'Ungespeicherte Änderungen verwerfen?',
+    },
   }
   let texts = COMMON.en
   const t = (key, vars = {}) => (texts[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '')

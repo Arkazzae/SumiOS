@@ -11,8 +11,8 @@
 #include "text.h"
 
 /* The languages with pictures of their own, besides English and Polish. */
-enum { LANGUAGES = 3 };
-static const char *const languages[LANGUAGES] = {"es", "fr", "ru"};
+enum { LANGUAGES = 4 };
+static const char *const languages[LANGUAGES] = {"es", "fr", "ru", "de"};
 
 /* The screen looks exactly like <name>-<language>.png. */
 static inline bool pictured(const char *name, const char *language)

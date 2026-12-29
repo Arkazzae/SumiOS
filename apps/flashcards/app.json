@@ -5,9 +5,10 @@
     "pl": "Fiszki",
     "ru": "Карточки",
     "es": "Fichas",
-    "fr": "Fiches"
+    "fr": "Fiches",
+    "de": "Lernkarten"
   },
-  "version": "1.0.3",
+  "version": "1.0.4",
   "summary": "Practice a sample deck or your own TSV cards and review mistakes",
   "opens": ["tsv"],
   "icon": "icon.svg"
