@@ -73,6 +73,7 @@ Each version is built once, by `python tools/apps/publish.py`, and kept in `stor
 | `clock` | 1.3.0 | 4 | 0.1.0-alpha.7 |
 | `clock` | 1.0.2 | 3 | 0.1.0-alpha.3 |
 | `docker` | 1.1.1 | 4 | 0.1.0-alpha.7 |
+| `files` | 1.4.0 | 4 | 0.1.0-alpha.7 |
 | `files` | 1.3.1 | 4 | 0.1.0-alpha.7 |
 | `files` | 1.0.2 | 3 | 0.1.0-alpha.3 |
 | `fishing` | 1.2.2 | 4 | 0.1.0-alpha.7 |
