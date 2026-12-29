@@ -1,0 +1,23 @@
+{
+  "language": "Deutsch",
+  "title": "Rekorder",
+  "recording": "Aufnahme",
+  "start": "Neue Aufnahme",
+  "ready": "Prüfe Karte",
+  "pause": "Pause",
+  "playing": "Wiedergabe",
+  "empty": "Enter zum Aufnehmen",
+  "error": "Karte prüfen",
+  "retry": "R für neuen Versuch",
+  "no_card": "Keine Karte",
+  "put_card": "Karte einlegen und R drücken",
+  "busy": "Audio belegt",
+  "stop": "Erst Musik stoppen",
+  "corrupt": "Datei beschädigt",
+  "to_list": "R zurück zur Liste",
+  "limit": "Zu viele Aufnahmen",
+  "delete_old": "Alte Aufnahmen löschen",
+  "confirm": "Aufnahme löschen?",
+  "yes": "Enter löscht",
+  "full": "Karte voll"
+}

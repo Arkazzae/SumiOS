@@ -1,0 +1,15 @@
+{
+  "language": "Deutsch",
+  "play_fail": "Wiedergabefehler",
+  "loading": "Lade…",
+  "empty": "Keine Musik",
+  "put": "MP3s nach /music kopieren",
+  "no_card": "Keine Karte",
+  "put_card": "microSD-Karte einlegen",
+  "tracks": "Keine Titel",
+  "root": "Auf der Karte",
+  "again": "R lädt neu",
+  "lyrics": "Keine Textdatei",
+  "limit": "Einige Titel passen nicht",
+  "card": "Karte prüfen"
+}
