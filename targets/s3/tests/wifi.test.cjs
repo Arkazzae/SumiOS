@@ -116,20 +116,18 @@ async function test(browser, language, width, pictures) {
     assert.equal(await control('sent', SECRET), false)
     assert.equal(await control('sent', 'GET /api/status'), true) // The frames are kept, so it could tell.
 
-    // No download of the vault, and the reason instead of its preview.
+    // The folder of the vault shows the reason and no name.
     await win.locator('.wx').click()
     await page.locator('.dock img[src="/icons/files.svg"]').click()
     const files = page.locator('.win:has(.files-pane)')
     await files.locator('tr', { hasText: 'info.txt' }).locator('a[download]').waitFor({ state: 'attached' })
     await files.getByRole('button', { name: t.openFolder.replace('{name}', 'passwords'), exact: true }).click()
-    const vault = files.locator('tr', { hasText: 'vault.bin' })
-    await vault.waitFor()
-    assert.equal(await files.locator('a[download]').count(), 0)
-    await vault.locator('.name').click()
-    await files.locator('.file-preview').getByText(t.e_cable, { exact: true }).waitFor()
-    assert.equal(await files.locator('a[download]').count(), 0)
+    await files.locator('.empty').getByText(t.e_cable, { exact: true }).waitFor()
+    assert.equal(await files.locator('.crumb[aria-current=page]').textContent(), 'passwords')
+    assert.equal(await files.locator('tbody tr').count(), 0)
     await look('vault')
     assert.equal(await control('seen', 'SV01'), false)
+    assert.equal(await control('seen', 'vault.bin'), false)
     await page.close()
     if (language === 'en' && width === 1280) await alone(browserContext, base)
     assert.deepEqual(errors, [])

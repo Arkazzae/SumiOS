@@ -3429,6 +3429,10 @@ class OverWifi(unittest.TestCase):
                      "/passwords/vault.bin&download=1"):
             with self.subTest(path=path):
                 self.assertTrue(self.refused("/api/file?path=" + path))
+        for path in "/passwords", "/PassWords", f"/f{short & 0xfffffff:07x}", "/passwords&after=1", "/passwords&auto=1":
+            with self.subTest(folder=path):
+                self.assertTrue(self.refused("/api/files?path=" + path))
+        self.assertEqual(self.w.request("/api/files?path=/", headers=self.auth).status, 200)
         self.assertEqual(self.w.request("/api/file?path=/info.txt", headers=self.auth).status, 200)
 
     def test_accounts_need_the_cable(self):
