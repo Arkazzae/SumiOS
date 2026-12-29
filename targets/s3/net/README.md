@@ -156,6 +156,16 @@ against that and against other computers there:
 | Ten minutes without a request end it. The page asks for the status by itself, and that does not count. Neither does a request without a session. | `FORGOTTEN` |
 | It ends when Wi-Fi goes or is turned off, and holds Wi-Fi on until then. | `over_wifi` in [portal.c](portal.c) |
 
+Calls to `/api/service` go by a list of what is allowed: `settings`, `keys`,
+`drop`, `access`, `fields`, `withdraw`, `forget`, and `agree` without a typed
+line. None carries a secret, in the request or in the answer. Every other
+action, of any app and also of a later version, answers `cable` until somebody
+adds it to `typed` in [http.c](http.c) and to `PLAIN` in
+[service.js](../../../components/portal/web/service.js). With keys made on the
+device, `ssh key new` and `ssh tidy` may join the list, as neither carries a
+secret. `ssh key` with the text of a private key stays with the cable, so the
+list then has to look past the action.
+
 What is left: whoever knows the password of the network and records its frames
 can read files on their way and take the cookie of a session. HTTPS would need
 [about 18 KB for each connection](../tls/README.md), which is not free beside
