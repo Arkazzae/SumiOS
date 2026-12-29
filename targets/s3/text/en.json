@@ -205,5 +205,14 @@
   "card_acc_upload": "Allow uploads",
   "card_acc_implicit": "TLS from the start",
   "card_acc_pin": "Host key",
-  "card_acc_key": "API key"
+  "card_acc_key": "API key",
+  "card_acc_ssh_key": "SSH key",
+  "card_acc_either": "A password or an SSH key",
+  "card_acc_make": "Create",
+  "card_acc_see": "Show",
+  "card_acc_public": "Public key",
+  "card_acc_public_line": "Add to ~/.ssh/authorized_keys",
+  "card_acc_public_keys": "Enter  Done   Del  Remove",
+  "card_acc_again_key": "Key is for the old server",
+  "card_acc_again_key_body": "Create a new one for this server."
 }

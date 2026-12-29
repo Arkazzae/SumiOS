@@ -205,5 +205,14 @@
   "card_acc_upload": "Отправка файлов",
   "card_acc_implicit": "TLS с самого начала",
   "card_acc_pin": "Ключ хоста",
-  "card_acc_key": "Ключ API"
+  "card_acc_key": "Ключ API",
+  "card_acc_ssh_key": "Ключ SSH",
+  "card_acc_either": "Пароль или ключ SSH",
+  "card_acc_make": "Создать",
+  "card_acc_see": "Показать",
+  "card_acc_public": "Открытый ключ",
+  "card_acc_public_line": "В ~/.ssh/authorized_keys",
+  "card_acc_public_keys": "Enter  Готово   Del  Удалить",
+  "card_acc_again_key": "Ключ не подходит",
+  "card_acc_again_key_body": "Создайте новый для этого сервера."
 }

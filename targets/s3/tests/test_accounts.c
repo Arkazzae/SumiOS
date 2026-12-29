@@ -5,6 +5,7 @@
  * settings_call that net/http.c makes, so what one side saves the other
  * has to read. Pictures go to the folder in S3_RECOVERY_FRAMES. */
 #include "../account.c"
+#include "../card/volume.h"
 #include "../net/portal.h"
 #include "../store.h"
 #include "../svc/access.h"
@@ -149,6 +150,13 @@ int music_command(const char *a, const os_track_t *t, int n, int f, direct_t *q)
     abort();
 }
 int network_ready(void) { abort(); }
+bool vault_random(uint8_t *out, size_t size)
+{
+    static uint8_t next;
+    for (size_t i = 0; i < size; ++i)
+        out[i] = (uint8_t)(++next * 29 + 3);
+    return true;
+}
 bool interrupted(void) { return false; }
 void svc_conn_close(svc_conn_t *c) { (void)c; }
 void svc_tcp_close(int handle) { (void)handle; }
@@ -435,7 +443,7 @@ static void services(void)
     fill_in("zażółć");
     draw("pin");
     fill_in(fingerprint + 7); /* What ssh-keygen prints after the colon is enough. */
-    fill_in("");
+    CHECK(state()->shows == FORM && state()->selected == 5 && press(S3_KEY_DOWN) && press(S3_KEY_DOWN));
     CHECK(press(S3_KEY_ENTER) && app_is_back(before));
     const char *ssh = file_of("ssh.ini");
     CHECK(ssh && strstr(ssh, "password=zażółć\n") && strstr(ssh, fingerprint));
@@ -457,11 +465,12 @@ static void wrong_values(void)
         {"nami", "music.example.com\n\nhunter2\n", 1, TEXT_CARD_ACC_NEED},
         {"nami", "music.example.com\nola\n\n", 2, TEXT_CARD_ACC_NEED},
         {"news", "ola@example.com\n\n", 0, TEXT_CARD_ACC_BAD_URL},
-        {"ssh", "a b\n\nola\nhunter2\nx\n\n", 0, TEXT_CARD_ACC_BAD_HOST},
-        {"ssh", "a.example.com\n0\nola\nhunter2\nx\n\n", 1, TEXT_CARD_ACC_BAD_PORT},
-        {"ssh", "a.example.com\n70000\nola\nhunter2\nx\n\n", 1, TEXT_CARD_ACC_BAD_PORT},
-        {"ssh", "a.example.com\nssh\nola\nhunter2\nx\n\n", 1, TEXT_CARD_ACC_BAD_PORT},
-        {"ssh", "a.example.com\n\nola\nhunter2\nMD5:00\n\n", 4, TEXT_CARD_ACC_BAD_PIN},
+        {"ssh", "a b\n\nola\nhunter2\nx\n", 0, TEXT_CARD_ACC_BAD_HOST},
+        {"ssh", "a.example.com\n0\nola\nhunter2\nx\n", 1, TEXT_CARD_ACC_BAD_PORT},
+        {"ssh", "a.example.com\n70000\nola\nhunter2\nx\n", 1, TEXT_CARD_ACC_BAD_PORT},
+        {"ssh", "a.example.com\nssh\nola\nhunter2\nx\n", 1, TEXT_CARD_ACC_BAD_PORT},
+        {"ssh", "a.example.com\n\nola\nhunter2\nMD5:00\n", 4, TEXT_CARD_ACC_BAD_PIN},
+        {"ssh", "a.example.com\n\nola\n\nabcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ\n", 3, TEXT_CARD_ACC_EITHER},
         {"github", "octo\n", 0, TEXT_CARD_ACC_BAD_REPO},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
@@ -724,6 +733,127 @@ static void stored(void)
         CHECK(!!strstr(file_of("github.ini"), "token=t0psecret") == !k);
         CHECK(strstr(file_of("github.ini"), "actions=1"));
     }
+}
+
+/* The seed in slot n, from the file itself, or false without the file. */
+static bool seed_of(unsigned n, uint8_t key[SSH_KEY])
+{
+    char file[32];
+    snprintf(file, sizeof file, "/accounts/ssh%u.key", n);
+    volume_private = true;
+    os_file_t *f = os_open(file, OS_READ);
+    bool there = f && os_read(f, key, SSH_KEY) == SSH_KEY;
+    if (f)
+        os_close(f);
+    volume_private = false;
+    s3_files_release();
+    return there;
+}
+
+static bool within(const void *memory, size_t size, const void *what, size_t n)
+{
+    for (size_t i = 0; i + n <= size; ++i)
+        if (!memcmp((const uint8_t *)memory + i, what, n))
+            return true;
+    return false;
+}
+
+/* An SSH host from nothing to a login with a key, which the form makes and
+ * shows, and whose private half it never has. */
+static void login_keys(void)
+{
+    uint8_t one[SSH_KEY], two[SSH_KEY], key[SSH_KEY];
+    char name[80], want[400], tail[SSH_KEY_TAIL + 1];
+    opened("ssh", '1');
+    unsigned before = starts;
+    CHECK(press(S3_KEY_ENTER));
+    fill_in("shell.example.com");
+    fill_in("");
+    fill_in("ola");
+    fill_in("");
+    fill_in(fingerprint + 7);
+    CHECK(state()->shows == FORM && state()->selected == 5 && !seed_of(1, one));
+    draw("key-none");
+    CHECK(press(S3_KEY_ENTER) && state()->shows == PUBLIC && seed_of(1, one));
+    draw("key");
+    ssh_key_tail(one + 32, tail);
+    snprintf(name, sizeof name, "1 %s", tail);
+    CHECK(!strcmp(state()->field[5].value, name) && !within(state(), OS_APP_PAGE, one, 32));
+    CHECK(!press('x') && press(S3_KEY_ENTER) && state()->shows == FORM && state()->selected == 5);
+    draw("key-there");
+    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && app_is_back(before));
+    snprintf(want, sizeof want, "[profile]\nhost=shell.example.com\nport=\nuser=ola\npassword=\npin=%s\nkey=%s\n"
+                                "name=shell.example.com\n", fingerprint, name);
+    CHECK(file_is("ssh.ini", want) && !within(app_page, OS_APP_PAGE, one, 32));
+
+    /* It shows again, as the same key. The usual port is no other server. */
+    CHECK(held('a', OS_FN) && press(S3_KEY_ENTER) && state()->shows == FORM && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
+    fill_in("22");
+    CHECK(press(S3_KEY_ESC));
+    times(S3_KEY_DOWN, 3);
+    CHECK(press(S3_KEY_ENTER) && state()->shows == PUBLIC && press(S3_KEY_ESC) && !strcmp(state()->field[5].value, name));
+    times(S3_KEY_DOWN, 2);
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && seed_of(1, key) && !memcmp(key, one, SSH_KEY));
+
+    /* A second host has a key of its own, and keeps it when the first goes. */
+    CHECK(held('a', OS_FN) && press(S3_KEY_DOWN) && press(S3_KEY_ENTER));
+    fill_in("two.example.com");
+    fill_in("");
+    fill_in("jan");
+    fill_in("");
+    fill_in(fingerprint + 7);
+    CHECK(press(S3_KEY_ENTER) && press(S3_KEY_ENTER));
+    times(S3_KEY_DOWN, 2);
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && seed_of(2, two) && memcmp(one, two, 32));
+    CHECK(held('a', OS_FN) && press(S3_KEY_ENTER));
+    times(S3_KEY_DOWN, 8);
+    CHECK(press(S3_KEY_ENTER) && state()->dialog == GONE && press(S3_KEY_RIGHT) && press(S3_KEY_ENTER) && d.view == APPS);
+    CHECK(!seed_of(1, key) && seed_of(2, key) && !memcmp(key, two, SSH_KEY));
+    ssh_key_tail(two + 32, tail);
+    snprintf(name, sizeof name, "\nkey=2 %s\n", tail);
+    CHECK(strstr(file_of("ssh.ini"), name) && strstr(file_of("ssh.ini"), "host=two.example.com"));
+
+    /* Another server: the key goes, and nothing is saved without a new login. */
+    CHECK(held('a', OS_FN) && press(S3_KEY_ENTER) && press(S3_KEY_ENTER));
+    type_in(".org");
+    CHECK(press(S3_KEY_ESC));
+    times(S3_KEY_DOWN, 7);
+    CHECK(press(S3_KEY_ENTER) && state()->dialog == TELL && state()->title == TEXT_CARD_ACC_AGAIN_KEY);
+    draw("key-again");
+    CHECK(press(S3_KEY_ENTER) && state()->shows == FORM && state()->selected == 5 && !*state()->field[5].value);
+    times(S3_KEY_DOWN, 2);
+    CHECK(press(S3_KEY_ENTER) && state()->shows == EDIT && state()->fault == TEXT_CARD_ACC_EITHER);
+    CHECK(seed_of(2, key) && press(S3_KEY_ESC));
+    times(S3_KEY_DOWN, 2);
+    CHECK(press(S3_KEY_ENTER) && press(S3_KEY_ENTER));
+    times(S3_KEY_DOWN, 2);
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && !seed_of(2, key) && seed_of(1, one));
+    CHECK(strstr(file_of("ssh.ini"), "host=two.example.com.org"));
+
+    /* Taken away in the form, for a password. The next look has no file. */
+    CHECK(held('a', OS_FN) && press(S3_KEY_ENTER));
+    times(S3_KEY_DOWN, 5);
+    CHECK(press(S3_KEY_ENTER) && press(S3_KEY_BACKSPACE) && !*state()->field[5].value && seed_of(1, key));
+    CHECK(press(S3_KEY_UP) && press(S3_KEY_UP) && press(S3_KEY_ENTER));
+    type_in("hunter2");
+    CHECK(press(S3_KEY_ESC));
+    times(S3_KEY_DOWN, 4);
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && !seed_of(1, key));
+
+    /* One that is made and not saved goes with the next form. */
+    CHECK(held('a', OS_FN) && press(S3_KEY_ENTER));
+    times(S3_KEY_DOWN, 5);
+    CHECK(press(S3_KEY_ENTER) && seed_of(1, key) && press(S3_KEY_ESC) && press(S3_KEY_ESC) && state()->dialog == DROP);
+    CHECK(press(S3_KEY_RIGHT) && press(S3_KEY_ENTER) && press(S3_KEY_ESC) && d.view == APPS && seed_of(1, key) && !strstr(file_of("ssh.ini"), "key=1"));
+    CHECK(held('a', OS_FN) && press(S3_KEY_ENTER) && !seed_of(1, key));
+    /* No card, no key. */
+    times(S3_KEY_DOWN, 5);
+    s3_files_release();
+    model.disconnected = true;
+    CHECK(press(S3_KEY_ENTER) && state()->dialog == TELL && state()->title == TEXT_CARD_ACC_NO_CARD);
+    CHECK(press(S3_KEY_ENTER) && state()->shows == FORM && !*state()->field[5].value);
+    model.disconnected = false;
+    CHECK(press(GO_HOME));
 }
 
 #define PEM(kind, text) "-----BEGIN " kind "-----\n" text "\n-----END " kind "-----\n"
@@ -1043,7 +1173,7 @@ static void words(void)
         TEXT_CARD_ACC_BAD_PORT, TEXT_CARD_ACC_BAD_REPO, TEXT_CARD_ACC_BAD_PIN, TEXT_CARD_ACC_PLAIN, TEXT_CARD_ACC_SHOW,
         TEXT_CARD_ACC_HIDE, TEXT_CARD_ACC_NEXT, TEXT_CARD_ACC_ABOUT_DOCKER, TEXT_CARD_ACC_ABOUT_IMAP,
         TEXT_CARD_ACC_ABOUT_SMTP, TEXT_CARD_ACC_ABOUT_PIN, TEXT_CARD_ACC_ABOUT_NAME, TEXT_CARD_ACC_EMPTY,
-        TEXT_CARD_ACC_KEPT,
+        TEXT_CARD_ACC_KEPT, TEXT_CARD_ACC_EITHER, TEXT_CARD_ACC_PUBLIC_LINE, TEXT_CARD_ACC_PUBLIC_KEYS,
     };
     for (size_t i = 0; i < sizeof line / sizeof *line; ++i)
         if (wide(UI_FONT_VALUE, (text_t)line[i]) > 216) {
@@ -1053,10 +1183,12 @@ static void words(void)
     CHECK(wide(UI_FONT_APP, TEXT_CARD_ACC_OPTIONAL) <= 181);
     CHECK(wide(UI_FONT_TITLE, TEXT_CARD_ACC_TITLE) <= 180);
     CHECK(wide(UI_FONT_VALUE, TEXT_CARD_ACC_SET) <= 100 && wide(UI_FONT_VALUE, TEXT_CARD_ACC_UNSET) <= 100 &&
-          wide(UI_FONT_VALUE, TEXT_CARD_ACC_STORED) <= 100 && wide(UI_FONT_VALUE, TEXT_CARD_ACC_OPTIONAL) <= 100);
+          wide(UI_FONT_VALUE, TEXT_CARD_ACC_STORED) <= 100 && wide(UI_FONT_VALUE, TEXT_CARD_ACC_OPTIONAL) <= 100 &&
+          wide(UI_FONT_VALUE, TEXT_CARD_ACC_MAKE) <= 100 && wide(UI_FONT_VALUE, TEXT_CARD_ACC_SEE) <= 100);
+    CHECK(wide(UI_FONT_APP, TEXT_CARD_ACC_AGAIN_KEY) <= 208 && wide(UI_FONT_TITLE, TEXT_CARD_ACC_PUBLIC) <= 180);
     CHECK(wide(UI_FONT_APP, TEXT_CARD_ACC_NO_CARD) <= 208 && wide(UI_FONT_APP, TEXT_CARD_ACC_BROKEN) <= 208 &&
           wide(UI_FONT_APP, TEXT_CARD_ACC_DROP) <= 208 && wide(UI_FONT_APP, TEXT_CARD_ACC_GONE) <= 208);
-    for (int t = TEXT_CARD_ACC_NAME; t <= TEXT_CARD_ACC_KEY; ++t) {
+    for (int t = TEXT_CARD_ACC_NAME; t <= TEXT_CARD_ACC_SSH_KEY; ++t) {
         bool toggle = t == TEXT_CARD_ACC_SEND || t == TEXT_CARD_ACC_ACTIONS || t == TEXT_CARD_ACC_CONTROL ||
                       t == TEXT_CARD_ACC_UPLOAD || t == TEXT_CARD_ACC_IMPLICIT;
         if (wide(toggle ? UI_FONT_ROW_FOCUS : UI_FONT_TITLE, (text_t)t) > (toggle ? 175 : 180)) {
@@ -1082,6 +1214,7 @@ int main(void)
         typing();
         escape();
         stored();
+        login_keys();
         certificates();
         meanwhile();
         cards();
