@@ -179,14 +179,15 @@ export function makeAccounts({ ids, accounts = {}, answers = {}, card, now }) {
   const said = samples(card, now)
   const logins = new Map() // SSH's keys by their places on the card, only the public halves.
 
-  // As key_moved and ssh_named: a key stays with its server, and a new one has to be there.
+  // As key_moved and ssh_named: a key goes only where the address or the pin is the old one,
+  // and a new key has to be there.
   function keyed(next, old) {
     const at = p => p.host + ':' + (p.port || '22'), place = p => p.key?.split(' ')[0]
     for (const [i, p] of next.entries()) {
       if (!p.key) continue
       const was = old.find(o => o.key && place(o) === place(p))
       if (next.slice(0, i).some(o => o.key && place(o) === place(p)) ||
-        (was ? was.key !== p.key || at(was) !== at(p) : logins.get(+place(p)) !== p.key.split(' ')[1])) stop(CHANGED)
+        (was ? was.key !== p.key || at(was) !== at(p) && was.pin !== p.pin : logins.get(+place(p)) !== p.key.split(' ')[1])) stop(CHANGED)
     }
   }
   function tidy() {

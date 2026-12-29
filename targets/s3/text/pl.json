@@ -213,6 +213,6 @@
   "card_acc_public": "Klucz publiczny",
   "card_acc_public_line": "Do ~/.ssh/authorized_keys",
   "card_acc_public_keys": "Enter  Gotowe   Del  Usuń",
-  "card_acc_again_key": "Klucz do starego serwera",
-  "card_acc_again_key_body": "Utwórz nowy do tego serwera."
+  "card_acc_again_key": "To inny serwer",
+  "card_acc_again_key_body": "Zmienił się adres i klucz hosta. Utwórz nowy klucz."
 }

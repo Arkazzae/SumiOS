@@ -1862,9 +1862,6 @@ class Docker(unittest.TestCase):
         self.assertEqual((self.names(), self.keys()), (["A", "B"], ["2ca"]))
 
 
-PIN = "SHA256:" + "A" * 43
-
-
 def ssh_keygen(kind, password="", *options):
     """A key file of OpenSSH and its public line without the comment."""
     with tempfile.TemporaryDirectory() as folder:
@@ -1885,9 +1882,10 @@ class SshKeys(unittest.TestCase):
         self.login()
         self.signed_in = len(self.w.frames)  # The session is such a number too.
 
-    def host(self, name, key="", user="ola", port="22", password="", keep=None):
-        return f"[profile]\nname={name}\nhost={name}.example.com\nport={port}\nuser={user}\npassword={password}\n" \
-               f"pin={PIN}\nkey={key}\n" + ("" if keep is None else f"keep={keep}\n")
+    def host(self, name, key="", user="ola", port="22", password="", keep=None, at=None, pin=None):
+        """Each host has a pin of its own, by its name."""
+        return f"[profile]\nname={name}\nhost={at or name}.example.com\nport={port}\nuser={user}\npassword={password}\n" \
+               f"pin=SHA256:{(pin or name) * 43}\nkey={key}\n" + ("" if keep is None else f"keep={keep}\n")
 
     def save(self, *hosts, code=None):
         return self.call("ssh", "save", "".join(hosts), code=code)
@@ -1930,7 +1928,7 @@ class SshKeys(unittest.TestCase):
         self.save(self.host("c", c), self.host("b", b))  # Another order is no other host.
         self.assertEqual(self.keys(), [c, b])
         for hosts in ((self.host("c", b), self.host("b", c)), (self.host("c", b),), (self.host("c", c), self.host("d", c)),
-                      (self.host("d", c),), (self.host("c", c, port="2222"),), (self.host("c", b[:2] + c[2:]),),
+                      (self.host("d", c),), (self.host("c", b[:2] + c[2:]),),
                       (self.host("c", a),), (self.host("c", "9 " + c[2:]),)):
             self.save(*hosts, code=-8)
         for bad in ("3", "0 " + c[2:], "17 " + c[2:], c + "A", c[:-1], "x " + c[2:], c[:-1] + "=", "3  " + c[3:]):
@@ -1945,6 +1943,20 @@ class SshKeys(unittest.TestCase):
         self.assertEqual(again[:2], "1 ")
         self.save("")
         self.assertEqual(self.files(), [])
+
+    def test_same_server(self):
+        """A key goes only where the pin or the address is the old one."""
+        key = self.new()
+        self.save(self.host("a", key))
+        for change, works in (({"at": "b"}, True), ({"port": "2222"}, True), ({"pin": "z"}, True), ({}, True),
+                              ({"at": "b", "pin": "z"}, False), ({"port": "2222", "pin": "z"}, False),
+                              ({"port": "", "pin": "z"}, True)):
+            with self.subTest(change):
+                self.save(self.host("a", key))  # From the same place each time, in two saves if need be.
+                before = self.call("ssh", "settings")
+                self.save(self.host("a", key, **change), code=None if works else -8)
+                self.assertEqual((self.keys(), self.files()), ([key], ["ssh.ini", "ssh1.key"]))
+                self.assertEqual(self.call("ssh", "settings") == before, not works or not change)
 
     def test_password_beside(self):
         key = self.new()

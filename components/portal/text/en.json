@@ -614,7 +614,7 @@
   "sshKey": "SSH key",
   "sshKeyNone": "None. Create one, or choose a key file without a password.",
   "sshKeyHas": "The Cardputer logs in with this key. The private half stays on its card.",
-  "sshKeyMoved": "The key belongs to the previous server. Create a new one for this server.",
+  "sshKeyMoved": "The address and the fingerprint both changed, so this is another server. Create a new key for it.",
   "sshKeyMake": "Create key",
   "sshKeyFile": "Choose file",
   "sshKeyCopy": "Copy",
