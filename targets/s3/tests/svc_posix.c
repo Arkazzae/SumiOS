@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 #include "svc_posix.h"
+#include "../svc/svc.h"
 #include "../svc/transport.h"
 
 enum { SOCKETS = 8, ROUTES = 12 };
@@ -27,6 +28,17 @@ static struct {
 static unsigned opened;
 static uint16_t local;
 uint32_t (*svc_posix_stamp)(void);
+uint32_t svc_posix_turn, svc_posix_tick, svc_posix_count;
+
+uint32_t svc_count(void)
+{
+    return svc_posix_count += svc_posix_tick;
+}
+
+uint32_t svc_turn(void)
+{
+    return svc_posix_turn;
+}
 
 void svc_posix_local(uint16_t port)
 {

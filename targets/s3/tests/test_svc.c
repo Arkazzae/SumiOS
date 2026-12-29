@@ -977,6 +977,69 @@ static void limits(void)
     CHECK_EQ(fetch_case(OK, 1), DOWNLOAD_FAILED);
 }
 
+/* A download with one count for each look at the counter: one as a turn
+ * begins and one before each further budget. The most in one turn, and the
+ * turns that worked. stop > 0 cancels after that many of them. */
+typedef struct {
+    uint32_t most;
+    unsigned turns, after;
+    int result;
+} turns_t;
+
+static turns_t turns_of(uint32_t limit, unsigned stop)
+{
+    turns_t t = {0};
+    shared->scenario = OK;
+    memset(&got, 0, sizeof got);
+    svc_posix_turn = limit;
+    svc_posix_tick = 1;
+    svc_posix_count = UINT32_MAX - 7; /* it wraps on the way */
+    REQUIRE(s3_fiber_start(&fiber, stack, sizeof stack, run_download, NULL));
+    uint32_t start = real_ms();
+    for (;;) {
+        uint32_t before = svc_posix_count;
+        s3_fiber_state_t s = s3_fiber_step(&fiber, ++virtual_ms);
+        uint32_t used = svc_posix_count - before;
+        t.turns += used > 0;
+        t.after += fiber.cancelled;
+        if (used > t.most)
+            t.most = used;
+        if (s != S3_FIBER_PARKED && s != S3_FIBER_READY)
+            break;
+        REQUIRE(real_ms() - start < 30000);
+        if (stop && t.turns == stop)
+            s3_fiber_cancel(&fiber);
+        if (!used)
+            usleep(500);
+    }
+    CHECK_EQ(fiber.state, S3_FIBER_DONE);
+    CHECK_EQ(svc_posix_open_count(), 0);
+    t.result = fiber.result;
+    svc_posix_turn = svc_posix_tick = 0;
+    return t;
+}
+
+/* A handshake takes as many budgets a turn as svc_turn allows, by a counter
+ * that runs within the turn, and then lets the others in. */
+static void turns(void)
+{
+    turns_t one = turns_of(0, 0), four = turns_of(4, 0), ten = turns_of(10, 0);
+    CHECK_EQ(one.result, DOWNLOAD_DONE);
+    CHECK_EQ(four.result, DOWNLOAD_DONE);
+    CHECK_EQ(ten.result, DOWNLOAD_DONE);
+    CHECK_EQ(one.most, 2);
+    CHECK_EQ(four.most, 5);
+    CHECK_EQ(ten.most, 11);
+    CHECK(one.turns > 20);
+    CHECK(four.turns * 2 < one.turns && four.turns * 5 > one.turns);
+    CHECK(ten.turns < four.turns);
+    /* A cancel in the middle ends it in the next turn, without more work. */
+    turns_t cut = turns_of(4, 3);
+    CHECK(cut.result != DOWNLOAD_DONE);
+    CHECK_EQ(cut.turns, 3);
+    CHECK_EQ(cut.after, 1);
+}
+
 int main(void)
 {
     signal(SIGPIPE, SIG_IGN);
@@ -1030,6 +1093,7 @@ int main(void)
     fetches();
     streams();
     weather();
+    turns();
     limits();
     printf("connections made %u\n", svc_posix_connections());
 

@@ -77,6 +77,17 @@ void svc_random(void *out, size_t size)
     ip_random(svc_net_stack(), out, size);
 }
 
+/* One piece of a handshake a turn. */
+uint32_t svc_count(void)
+{
+    return 0;
+}
+
+uint32_t svc_turn(void)
+{
+    return 0;
+}
+
 /* ---- Output ------------------------------------------------------------ */
 
 typedef struct {
