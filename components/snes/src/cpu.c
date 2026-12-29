@@ -305,8 +305,14 @@ static const uint8_t *enter(snes_t *s)
     unsigned op = s->edge[0] = snes_read(s, at), bytes = cost[op] >> 4;
     if (bytes > 4)
         bytes = c->p & (bytes == 5 ? M : X) ? 2 : 3;
+    /* An operand fetched from $2137 or $4212 sees the time of this instruction,
+     * including the extra cycle for a wide accumulator. run() charges it below. */
+    unsigned cycles = s->cycles;
+    bool alu = ((op & 1) && (op & 15) != 11 && op != 0x89) || (op & 31) == 0x12;
+    s->cycles += (cost[op] & 15) + (alu && !(c->p & M));
     for (unsigned i = 1; i < bytes; i++)
         s->edge[i] = snes_read(s, c->pb << 16 | ((c->pc + i) & 65535));
+    s->cycles = cycles;
     return ip;
 }
 
@@ -514,7 +520,13 @@ static void run(snes_t *s)
             ip += 2;
         taken: {
             int by = (int8_t)ip[-1];
-            ip += by;
+            /* A branch can leave this page or the four bytes of edge. */
+            unsigned offset = (unsigned)(ip - s->start) + by;
+            if (offset >= (unsigned)(s->stop - s->start)) {
+                c->pc = PC() + by;
+                ip = jump(s);
+            } else
+                ip = s->start + offset;
             if (by < 0)
                 goto back;
             break;
@@ -535,10 +547,6 @@ static void run(snes_t *s)
                 s->still = false;
             } else
                 again(s, ip);
-            if (ip < s->start) {
-                c->pc = PC();
-                ip = jump(s);
-            }
             break;
 
         SHIFTS(0x06):
