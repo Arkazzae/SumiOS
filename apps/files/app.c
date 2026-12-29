@@ -8,12 +8,17 @@
  * A text file of up to 32 KB opens in an editor. Its text lies in one gap buffer, in the memory of
  * the list, which is read again afterwards. Rows are wrapped from the first row on the screen
  * down, so a key never wraps the whole text. Longer files, and files that are not UTF-8 text, open
- * in a viewer that changes nothing. */
+ * in a viewer that changes nothing.
+ *
+ * A picture is decoded from the card straight to the screen, a little in each frame, see show.c. Its
+ * memory is that of the list too. The pictures before and after it are looked up in the folder
+ * meanwhile. */
 #include <stdio.h>
 #include <string.h>
 
 #include "../common/russian.h"
 #include "scene.h"
+#include "show.h"
 #include "sumios.h"
 #include "text.h"
 
@@ -63,9 +68,9 @@ enum {
     BLINK_FOR = 10000000, /* and then it stays. */
 };
 
-/* The last four are the editor's: reading the file, writing, the question about changes that are
+/* SHOW is a picture. The last four are the editor's: reading the file, writing, the question about changes that are
  * not saved, and why a save failed. */
-enum { BROWSE, MENU, FIELD, ASK, INFO, VIEW, CARD, DELETING, LOAD, EDIT, UNSAVED, PROBLEM };
+enum { BROWSE, MENU, FIELD, ASK, INFO, VIEW, CARD, DELETING, SHOW, LOAD, EDIT, UNSAVED, PROBLEM };
 enum { NO_NOTE, NOTE_SAVED, NOTE_LONG };
 enum { MONO, PROSE, PROSE_BOLD, EDIT_FONTS };
 enum { FOLDER, TEXT, PDF, SOUND, PICTURE, OTHER };
@@ -191,13 +196,21 @@ typedef struct {
     bool view_again; /* The file that was open when the app closed opens once the folder is read. */
     os_error_t error; /* Why the folder could not be read. */
 
-    /* The list and the text are never needed together. */
+    /* The list, the text and a picture are never needed together. */
     union {
         struct {
             uint16_t order[ENTRIES_MAX]; /* Offsets in the pool, in the order shown. */
             uint8_t pool[POOL];
+            /* For screens that go back to the list. */
+            walk_t walk;
+            char window[WINDOW];
+            char field[OS_NAME_MAX + 1];
         };
         editor_t edit;
+        struct {
+            show_t show;
+            char previous[OS_NAME_MAX + 1], next[OS_NAME_MAX + 1]; /* Empty when there is none. */
+        };
     };
     uint16_t count, used;
     uint32_t hidden;
@@ -215,7 +228,6 @@ typedef struct {
 
     uint8_t menu[4], menu_size, menu_selected, action;
     bool yes; /* The second answer is chosen in the question. */
-    char field[OS_NAME_MAX + 1];
     uint16_t field_cursor;
     const char *field_problem;
     char carry[OS_PATH_MAX + 1];
@@ -224,10 +236,13 @@ typedef struct {
 
     os_file_t *file;
     uint32_t view_top, file_size, file_changed;
-    char window[WINDOW];
     uint16_t window_size;
+    bool neighbours; /* The pictures before and after this one are known. */
+    int8_t turning;  /* The one to open as soon as they are. */
+    uint8_t info_kind;
+    bool info_shown;         /* INFO was opened from the picture. */
+    uint32_t info_w, info_h; /* Of the picture, 0 when not known. */
 
-    walk_t walk;
     bool walk_done;
     uint32_t deleted;
     uint64_t kinds[4];
@@ -240,7 +255,7 @@ typedef struct {
     uint8_t ascii[EDIT_FONTS][95]; /* Widths of the printable ASCII characters. */
 } files_t;
 
-_Static_assert(sizeof(files_t) < 44 * 1024, "the text and the list share their memory");
+_Static_assert(sizeof(files_t) <= OS_MEMORY_MAX, "the picture gets what an app can have at most");
 
 typedef struct {
     uint8_t version, screen;
@@ -685,10 +700,9 @@ static void jump(files_t *f, const char *typed, size_t size, int64_t now)
 
 /* --- Walking the card --- */
 
+/* The last one was stopped. A text or a picture may have been in its memory since. */
 static void walk_start(walk_t *w, const char *path)
 {
-    if (w->folder)
-        os_folder_close(w->folder);
     memset(w, 0, sizeof *w);
     snprintf(w->path, sizeof w->path, "%s", path);
 }
@@ -1926,19 +1940,118 @@ static void editor_key(files_t *f, const os_key_t *key, const char *typed, size_
     }
 }
 
-static void open_file(files_t *f, const entry_t *e, uint32_t top)
+/* --- Pictures --- */
+
+/* Opens the picture `select` of the folder. The screen keeps what it shows until there is more. */
+static void open_picture(files_t *f, int64_t now)
+{
+    char path[OS_PATH_MAX + 1];
+    os_entry_t found = {.size = 0};
+    stop_counting(f);
+    if (f->folder)
+        os_folder_close(f->folder);
+    if (f->file)
+        os_close(f->file);
+    f->folder = NULL;
+    f->file = NULL;
+    f->listed = f->neighbours = f->info_shown = f->slow = false;
+    f->count = f->used = 0;
+    f->turning = 0;
+    *f->previous = *f->next = 0;
+    bool there = join(path, f->path, f->select) && os_look(path, &found);
+    f->file_size = found.size;
+    f->file_changed = found.changed;
+    if (there)
+        f->file = os_open(path, OS_READ);
+    if (f->file)
+        show_start(&f->show, f->file, found.size, now);
+    else
+        f->show.opened = false;
+    if (!f->file)
+        f->show.result = PICTURE_LOST;
+    go(f, SHOW);
+}
+
+/* Looks through a part of the folder for the pictures next to this one. The files that macOS puts
+ * beside each of its own are none. */
+static void neighbour_step(files_t *f)
+{
+    os_entry_t found;
+    if (!f->folder && !(f->folder = os_folder_open(f->path))) {
+        f->neighbours = true;
+        return;
+    }
+    for (int i = 0; i < READ_STEP; i++) {
+        if (!os_folder_next(f->folder, &found)) {
+            os_folder_close(f->folder);
+            f->folder = NULL;
+            f->neighbours = true;
+            return;
+        }
+        if (kind_of(found.name, found.folder) != PICTURE || !strncmp(found.name, "._", 2))
+            continue;
+        int order = natural(found.name, f->select);
+        if (order < 0 && (!*f->previous || natural(found.name, f->previous) > 0))
+            strcpy(f->previous, found.name);
+        if (order > 0 && (!*f->next || natural(found.name, f->next) < 0))
+            strcpy(f->next, found.name);
+    }
+}
+
+/* The next picture, or the one before, when it is known and there is one. */
+static void turn(files_t *f, int64_t now)
+{
+    const char *name = f->turning < 0 ? f->previous : f->next;
+    if (!f->turning || !f->neighbours)
+        return;
+    f->turning = 0;
+    if (!*name)
+        return;
+    memmove(f->select, name, strlen(name) + 1);
+    open_picture(f, now);
+}
+
+static void picture_info(files_t *f)
+{
+    f->info_kind = PICTURE;
+    f->info_w = f->show.opened ? f->show.width : 0;
+    f->info_h = f->show.opened ? f->show.height : 0;
+    f->info_shown = true;
+    go(f, INFO);
+}
+
+static void show_key_down(files_t *f, int code, int64_t now)
+{
+    if (code == OS_KEY_ESC)
+        return show_folder(f);
+    if (code == OS_KEY_ENTER)
+        return picture_info(f);
+    if (show_key(&f->show, code) || (code != OS_KEY_LEFT && code != OS_KEY_RIGHT))
+        return;
+    f->turning = code == OS_KEY_LEFT ? -1 : 1;
+    turn(f, now);
+}
+
+static void open_file(files_t *f, const entry_t *e, uint32_t top, int64_t now)
 {
     char path[OS_PATH_MAX + 1];
     os_entry_t found;
     if (!join(path, f->path, e->name) || !os_look(path, &found))
         return;
+    if (e->kind == PICTURE) {
+        snprintf(f->select, sizeof f->select, "%s", e->name);
+        return open_picture(f, now);
+    }
+    f->info_kind = e->kind;
+    f->info_w = f->info_h = 0;
+    f->info_shown = false;
     f->file_size = found.size;
     f->file_changed = found.changed;
     f->screen = INFO;
     f->full = true;
+    snprintf(f->select, sizeof f->select, "%s", e->name);
     if (e->kind != TEXT || !(f->file = os_open(path, OS_READ)))
         return;
-    snprintf(f->select, sizeof f->select, "%s", e->name);
     f->view_top = top < found.size ? top : 0;
     if (found.size <= TEXT_MAX)
         return open_text(f);
@@ -1977,7 +2090,7 @@ static bool browse_key(files_t *f, int code, const char *typed, size_t size, int
     else if ((code == OS_KEY_ENTER || code == OS_KEY_RIGHT) && e && e->kind == FOLDER)
         go_into(f, e->name, now);
     else if ((code == OS_KEY_ENTER || code == OS_KEY_RIGHT) && e)
-        open_file(f, e, 0);
+        open_file(f, e, 0, now);
     else if (code == OS_KEY_TAB)
         open_menu(f);
     else if (code == OS_KEY_BACKSPACE && e && !f->carrying)
@@ -2056,8 +2169,15 @@ static bool take_key(files_t *f, const os_key_t *key, int64_t now)
         editor_key(f, key, typed, size, now);
         return true;
     case INFO:
-        if (code == OS_KEY_ESC || code == OS_KEY_LEFT || code == OS_KEY_ENTER)
+        if (code != OS_KEY_ESC && code != OS_KEY_LEFT && code != OS_KEY_ENTER)
+            return true;
+        if (f->info_shown)
+            open_picture(f, now);
+        else
             back(f);
+        return true;
+    case SHOW:
+        show_key_down(f, code, now);
         return true;
     case CARD:
         if (code == OS_KEY_ESC || code == OS_KEY_RIGHT) {
@@ -2119,7 +2239,7 @@ static void close(void *app)
         if (f->screen >= EDIT)
             keep_mark(f);
     }
-    bool reading = f->screen == VIEW || f->screen >= LOAD;
+    bool reading = f->screen == VIEW || f->screen >= SHOW;
     place_t place = {PLACE_VERSION, reading ? VIEW : BROWSE, f->view_top, "", "", {{0, 0}}};
     memcpy(place.marks, f->marks, sizeof place.marks);
     snprintf(place.path, sizeof place.path, "%s", f->path);
@@ -2132,7 +2252,8 @@ static void close(void *app)
     if (f->file)
         os_close(f->file);
     stop_counting(f);
-    walk_stop(&f->walk);
+    if (f->screen == CARD || f->screen == DELETING)
+        walk_stop(&f->walk);
     os_save("place", &place, sizeof place);
 }
 
@@ -2325,15 +2446,12 @@ static void draw_info(const files_t *f, gfx_surface_t *s)
 {
     static const text_t kinds[] = {TEXT_FOLDER, TEXT_TEXT,    TEXT_PDF,
                                    TEXT_SOUND,  TEXT_PICTURE, TEXT_FILE};
-    const entry_t *e = selected(f);
     const gfx_font_t *font = os_font(OS_FONT_17_BOLD);
     gfx_style_t style = {font, GFX_LEFT, 0, ink(ink_text)};
-    char line[48], size[24];
+    char line[64], size[24];
     int y = 28;
     gfx_clear(s, ink(ground).value);
-    if (!e)
-        return;
-    for (const char *p = e->name, *end = p + strlen(p); p < end; y += 22) {
+    for (const char *p = f->select, *end = p + strlen(p); p < end; y += 22) {
         size_t n = gfx_text_fit(font, p, (size_t)(end - p), 0, GFX_W - 24);
         if (y == 28 + 2 * 22) {
             middle(s, 12, y, p, GFX_W - 24, &style);
@@ -2344,7 +2462,10 @@ static void draw_info(const files_t *f, gfx_surface_t *s)
         }
     }
     bytes(f->file_size, size, sizeof size);
-    text_info(os_language(), line, sizeof line, say(kinds[e->kind]), size);
+    if (f->info_w)
+        text_pixels(os_language(), line, sizeof line, (int)f->info_w, (int)f->info_h, size);
+    else
+        text_info(os_language(), line, sizeof line, say(kinds[f->info_kind]), size);
     text(s, 12, y + 6, line, OS_FONT_14, GFX_LEFT, ink_text);
     if (f->file_changed) {
         uint32_t days = f->file_changed / 86400, minutes = f->file_changed / 60 % 1440;
@@ -2367,6 +2488,41 @@ static void draw_info(const files_t *f, gfx_surface_t *s)
                      time);
         text(s, 12, y + 26, line, OS_FONT_14, GFX_LEFT, dim);
     }
+}
+
+/* A step of the picture, or why there is none. Returns when to go on. */
+static int64_t draw_show(files_t *f, gfx_surface_t *s, int64_t now)
+{
+    static const files_scene_t why[] = {
+        [PICTURE_DAMAGED] = FILES_PICTURE_BAD,
+        [PICTURE_LARGE] = FILES_PICTURE_LARGE,
+        [PICTURE_FOREIGN] = FILES_PICTURE_FOREIGN,
+        [PICTURE_LOST] = FILES_PICTURE_BAD,
+    };
+    show_state_t state = show_draw(&f->show, s, now);
+    uint32_t free_kb, total_kb;
+    if (state == SHOW_BUSY)
+        return now;
+    if (state == SHOW_WHOLE)
+        return OS_NEVER;
+    if (state == SHOW_BROKEN) {
+        gfx_style_t style = {os_font(OS_FONT_12_BOLD), GFX_LEFT, 0, ink(white)};
+        gfx_rect(s, 0, 114, GFX_W, GFX_ROWS - 114, ink(ink_text));
+        middle(s, 12, 129,
+               say(f->show.result == PICTURE_LOST && !os_space(&free_kb, &total_kb) ? TEXT_CARD_OUT
+                                                                                    : TEXT_PICTURE_BAD),
+               GFX_W - 24, &style);
+        return OS_NEVER;
+    }
+    if (!f->slow || state == SHOW_FAILED) {
+        f->slow = true; /* Said once. */
+        gfx_clear(s, ink(ground).value);
+        heading(s, f->select, "");
+        files_scene(s, state == SHOW_WAITS                                                 ? FILES_PICTURE_WAITS
+                       : f->show.result == PICTURE_LOST && !os_space(&free_kb, &total_kb) ? FILES_NO_CARD
+                                                                                          : why[f->show.result]);
+    }
+    return state == SHOW_WAITS ? now : OS_NEVER;
 }
 
 static void draw_view(const files_t *f, gfx_surface_t *s)
@@ -2772,6 +2928,11 @@ static int64_t step(files_t *f, int64_t now)
     case LOAD:
     case EDIT:
         return editor_step(f, now);
+    case SHOW:
+        if (!f->neighbours)
+            neighbour_step(f);
+        turn(f, now);
+        return f->neighbours ? OS_NEVER : now;
     default:
         return OS_NEVER;
     }
@@ -2788,7 +2949,7 @@ static int64_t step(files_t *f, int64_t now)
         if (f->listed)
             f->view_again = false;
         if (again && selected(f) && !strcmp(selected(f)->name, f->select))
-            open_file(f, selected(f), f->view_top);
+            open_file(f, selected(f), f->view_top, now);
         return now;
     }
     if (counting_needed(f)) {
@@ -2826,6 +2987,11 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     case VIEW:
         draw_view(f, s);
         break;
+    case SHOW: {
+        int64_t more = draw_show(f, s, now);
+        next = more < next ? more : next;
+        break;
+    }
     case CARD:
         draw_card(f, s);
         break;

@@ -96,5 +96,12 @@
   "discard": "Нет",
   "esc_write": "Esc назад",
   "search": "Поиск",
-  "none": "нет"
+  "none": "нет",
+  "opening": "Открытие",
+  "picture_bad": "Изображение повреждено",
+  "picture_large": "Изображение слишком большое",
+  "no_memory": "Для него не хватает памяти",
+  "picture_foreign": "Этот формат здесь не открыть",
+  "picture_kinds": "Подойдут JPEG, PNG, GIF и BMP",
+  "pixels": "{{w, number}} × {{h, number}}, {{amount}}"
 }

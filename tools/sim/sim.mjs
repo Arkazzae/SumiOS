@@ -20,6 +20,7 @@ const core = new Map([
   [join(root, 'apps/pce'), 'components/pce'],
   [join(root, 'apps/gba'), 'components/gba'],
   [join(root, 'apps/p8'), 'components/p8'],
+  [join(root, 'apps/files'), 'components/pictures'],
 ]).get(folder)
 const out = resolve('build/sim', name), lib = resolve('build/sim/lib')
 const cc = process.env.CC || 'cc', python = process.env.PYTHON || 'python3'

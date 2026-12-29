@@ -294,15 +294,17 @@ def check_code(symbols, code, image):
     return list(stubs.values())
 
 
-def emulator_core(folder, root):
-    """Only the bundled emulator apps compile their cores into their packages."""
+def own_component(folder, root):
+    """The component that only this app uses and compiles into its package: the core of a bundled
+    emulator, or the picture decoders of Files."""
     return {root / "apps/gameboy": root / "components/gb",
             root / "apps/nes": root / "components/nes",
             root / "apps/snes": root / "components/snes",
             root / "apps/sms": root / "components/sms",
             root / "apps/pce": root / "components/pce",
             root / "apps/gba": root / "components/gba",
-            root / "apps/p8": root / "components/p8"}.get(folder)
+            root / "apps/p8": root / "components/p8",
+            root / "apps/files": root / "components/pictures"}.get(folder)
 
 
 def build(folder, out):
@@ -346,7 +348,7 @@ def build(folder, out):
     for asset in [*folder.glob("*.m3u"), *folder.glob("*.p8")]:
         tool(Path(__file__).with_name("embed.py")).embed(asset, work / (asset.name + ".inc"))
     sources = sorted(p for p in folder.glob("*.c") if p.name != "test.c")
-    core = emulator_core(folder, ROOT)
+    core = own_component(folder, ROOT)
     extra = []
     if folder == ROOT / "apps/map":
         sources.append(ROOT / "components/update/src/json.c")
