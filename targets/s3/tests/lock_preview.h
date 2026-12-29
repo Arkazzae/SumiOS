@@ -407,6 +407,72 @@ static bool lock_launches(desktop_t *d)
     return ok && consent_take() && lock_launch(d, "weather", ASKING) && dispatch(d, GO_HOME) && d->view == HOME;
 }
 
+/* The step of the runtime, and what the computer gets of it: a keyboard report's
+ * first key, 0 for a release, -1 for nothing. */
+static int lock_usb(void)
+{
+    static uint32_t ms = 1;
+    uint8_t packet[64];
+    s3_hid_step(++ms);
+    int n = usb_model_take(1, packet);
+    return n == 9 && packet[0] == 1 ? packet[3] : -1;
+}
+
+static void lock_request(unsigned code)
+{
+    uint8_t packet[64];
+    usb_model_setup(0, code, 1, 0, 0);
+    lock_usb();
+    usb_model_take(0, packet);
+    lock_usb();
+}
+
+/* Keyboard has a key down on a computer. The lock lets it go, takes the port
+ * away, and the app has it again after the PIN. */
+static bool lock_types(desktop_t *d)
+{
+    os_hid_t link;
+    usb_model_init();
+    s3_select(d, APPS + (unsigned)s3_apps_find("keyboard"));
+    bool ok = dispatch(d, S3_KEY_ENTER) && d->view == APPS;
+    short_press(d, 'u', OS_CTRL, OS_PRESS);
+    short_press(d, 'u', OS_CTRL, OS_RELEASE);
+    for (unsigned i = 0; i < 30; ++i)
+        lock_usb();
+    usb_model_event(3u << 12);
+    lock_usb();
+    lock_request(5);
+    lock_request(9);
+    os_hid_state(&link);
+    ok = ok && link.online;
+    render(d, 0);
+    short_press(d, 'a', 0, OS_PRESS);
+    ok = ok && lock_usb() == 4;
+    lock_usb();
+    short_press(d, 'b', 0, OS_PRESS); /* Still waits when the lock comes. */
+    short_press(d, 'l', OS_FN, OS_PRESS);
+    short_press(d, 'l', 0, OS_RELEASE);
+    ok = ok && s3_locked() && s3_hid_draining();
+    unsigned up = 0;
+    for (unsigned i = 0; i < 200; ++i) {
+        s3_lock_moved(d);
+        int key = lock_usb();
+        ok = ok && key <= 0;
+        up += key == 0;
+    }
+    ok = ok && up == 1 && !s3_hid_pending() && usb_model_restored();
+    short_press(d, 'a', 0, OS_RELEASE);
+    d->now += 1000000;
+    lock_type(d, "1234");
+    lock_works(d);
+    short_press(d, S3_KEY_ENTER, 0, OS_RELEASE);
+    render(d, 0);
+    ok = ok && !s3_locked() && s3_hid_pending() && dispatch(d, GO_HOME) && d->view == HOME;
+    for (unsigned i = 0; i < 100; ++i)
+        ok = lock_usb() < 0 && ok;
+    return ok && !s3_hid_pending() && usb_model_restored();
+}
+
 static bool lock_preview(desktop_t *d)
 {
     static const uint8_t first[S3_HOME_BYTES] = {1, 1, 1, 0, 0, 0};
@@ -484,6 +550,8 @@ static bool lock_preview(desktop_t *d)
     STEP(lock_long(d));
     STEP(dispatch(d, GO_HOME));
     host_instead = NULL;
+    STEP(lock_types(d));
+    d->now = now;
 
     /* The question before an app, the form of an account, an app on its way. */
     STEP(consent_take());

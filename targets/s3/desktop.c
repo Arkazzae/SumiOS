@@ -27,6 +27,7 @@
 #ifdef S3_CARD
 #include "lock.h"
 #include "lock_view.h"
+#include "usb/hid.h"
 #endif
 #endif
 #include <string.h>
@@ -1435,6 +1436,8 @@ void s3_lock_moved(desktop_t *d)
     if (s3_locked()) {
         d->layout_until = 0;
         s3_notice_focus(NULL);
+        if (*id)
+            s3_hid_close(); /* Nobody sees what it types, and a key that is down would repeat. */
         return;
     }
     if (!*id)
