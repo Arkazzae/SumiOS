@@ -22,6 +22,15 @@ enum {
     FILLING, /* The form for an app's account, see account.h. */
 };
 enum motion_view { MOTION_OFF, MOTION_IDLE, MOTION_LOADING, MOTION_READING, MOTION_FAILED };
+#ifdef S3_BOOT_APPS
+/* What s3_banner shows, see banner.h. */
+enum { S3_BANNER_TEXT = 48 };
+typedef struct {
+    int64_t until; /* As `now` below, 0 for never. */
+    const uint8_t *icon;
+    char title[S3_BANNER_TEXT], line[S3_BANNER_TEXT];
+} s3_banner_t;
+#endif
 typedef struct {
     unsigned view, selection, elapsed, mhz;
     bool running, keyboard, panel;
@@ -43,6 +52,7 @@ typedef struct {
     bool cyrillic; /* The layout the keyboard was switched to. */
     int64_t layout_until; /* It shows over the picture until then, 0 for not at all. */
     char stopped_app[16]; /* Its id, empty for the system. */
+    s3_banner_t banner;
 #endif
     int battery; /* -1 until the first calibrated sample. */
 #ifdef S3_CARD

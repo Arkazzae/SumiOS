@@ -473,6 +473,8 @@ static void light(void *context, uint32_t now)
 #ifdef S3_BOOT_APPS
     if (state == AWAKE_DARK && s3_home_idle(s->desktop)) {
         next = s3_home_clock(s->desktop->now);
+        if (s->desktop->now < s->desktop->banner.until && s->desktop->banner.until < next)
+            next = s->desktop->banner.until;
         if (!show(s->desktop))
             s->failed = true;
         state = AWAKE_DIMMED;

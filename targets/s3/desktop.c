@@ -15,6 +15,7 @@
 #endif
 #ifdef S3_BOOT_APPS
 #include "badge.h"
+#include "banner.h"
 #include "civil.h"
 #include "crash.h"
 #include "home.h"
@@ -882,6 +883,8 @@ void render(desktop_t *d, int offset)
         d->layout_until = 0;
     else if (d->layout_until < d->next_draw)
         d->next_draw = d->layout_until;
+    if (d->now < d->banner.until && d->banner.until < d->next_draw)
+        d->next_draw = d->banner.until;
 #endif
 }
 
@@ -932,6 +935,7 @@ void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
         out -= columns * GFX_ROWS;
     }
 #ifdef S3_BOOT_APPS
+    s3_banner_strip(d, x, columns, out);
     if (d->layout_until)
         s3_badge(d->cyrillic ? "РУС" : "LAT", x, columns, out);
 #endif
