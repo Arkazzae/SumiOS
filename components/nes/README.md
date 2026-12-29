@@ -5,18 +5,22 @@ headers. Call `nes_init` with a contiguous file, or `nes_init_paged` with the he
 trainer, total file size and a callback for mapped ROM windows. On success, the caller can load
 `NES_SRAM` bytes of battery RAM into `sram`. Each `nes_frame` receives the first controller's
 button mask. The host can collect 240 lines of 256 palette indices and up to 184 mono PCM
-samples at 11,025 Hz. A CPU stop opcode sets `jam` and ends the frame.
+samples at 11,025 Hz. Without a line callback the frame takes less than half the time and runs
+the same: of the picture only the hit of sprite 0 and the overflow flag are worked out. A CPU
+stop opcode sets `jam` and ends the frame.
 
 The [app](../../apps/nes) keeps the console and 160 KiB of ROM in its 200 KiB block. Larger
 games share this space between two caches for 8 KiB program pages and 1 KiB pattern pages.
 Each mapped slot pins its page until the next successful mapping. A failed read sets
-`page_error` and stops the CPU. The line callback filters the picture to 180 × 135.
+`page_error` and stops the CPU. The line callback filters the picture to 180 × 135. When the
+app is late it runs two frames and draws the second one.
 The core itself allocates nothing and requires no boot image.
 
 ## Hardware model
 
 - A 2A03 interpreter implements the official 6502 instruction set, binary arithmetic, stack
   and interrupt vectors, common unofficial instructions, indexed page penalties and OAM DMA.
+  A short loop that only waits for an interrupt is passed over to the end of its line.
   The controller port shifts A, B, Select, Start, Up, Down, Left and Right.
 - The PPU renders by scanline with scroll and name table mirroring, CHR ROM or RAM, palettes,
   8 × 8 and 8 × 16 sprites, priority and a timed sprite-zero hit. Each CPU cycle advances the
