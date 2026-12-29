@@ -2148,8 +2148,60 @@ static void card_out_of_a_photo(void)
     stage_close();
 }
 
+static void open_in_app(void)
+{
+    const char *path, *id;
+    stage_language("pl");
+    stage_opener("epub", &(os_opener_t){.id = "reader", .name = "Czytnik"});
+    stage_opener("txt", &(os_opener_t){.id = "reader", .name = "Czytnik"});
+    stage_opener("mp3", &(os_opener_t){.id = "music", .name = "Muzyka", .state = OS_OPENER_OLD});
+    stage_file("/Trip/a.EPUB", "a");
+    stage_file("/Trip/b.txt", "b");
+    stage_file("/Trip/c.mp3", "c");
+    stage_open(&app_files);
+    stage_wait(100);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    stage_press(OS_KEY_ENTER, 0);
+    path = stage_asked(&id);
+    CHECK(!stage_is_open() && path && !strcmp(path, "/Trip/a.EPUB") && !strcmp(id, "reader"));
+    stage_open(&app_files);
+    stage_wait(100);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(stage_is_open() && !stage_asked(NULL));
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(100);
+    stage_press(OS_KEY_TAB, 0);
+    keys(OS_KEY_DOWN, 4);
+    keys(OS_KEY_UP, 4);
+    stage_press(OS_KEY_ENTER, 0);
+    path = stage_asked(&id);
+    CHECK(!stage_is_open() && path && !strcmp(path, "/Trip/b.txt") && !strcmp(id, "reader"));
+    stage_open(&app_files);
+    stage_wait(100);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_is_open() && !stage_asked(NULL));
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    path = stage_asked(&id);
+    CHECK(!stage_is_open() && path && !strcmp(path, "/Trip/c.mp3") && !strcmp(id, "music"));
+    stage_close();
+    stage_opener(NULL, NULL);
+    stage_forget();
+    os_remove("/Trip/a.EPUB");
+    os_remove("/Trip/b.txt");
+    os_remove("/Trip/c.mp3");
+    os_remove("/Trip");
+    stage_language("en");
+}
+
 int main(void)
 {
+    open_in_app();
     nothing_there();
     deletion_labels();
     browsing();

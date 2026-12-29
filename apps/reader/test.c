@@ -1927,9 +1927,36 @@ static void russian_order(void)
     }
 }
 
+static void from_files(void)
+{
+    fresh("en");
+    info_t info;
+    stage_file("/Trips/notes.txt", "Read on the road.");
+    stage_opened("/Trips/notes.txt");
+    stage_open(&app_reader);
+    settle();
+    CHECK(info_load(book_of("/Trips/notes.txt"), &info) && info.stage == STAGE_READY);
+    CHECK(!strcmp(info.title, "notes"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+    make_book("/books/lake.epub", &lake);
+    stage_opened("/books/lake.epub");
+    stage_open(&app_reader);
+    settle();
+    CHECK(info_load(book_of("lake.epub"), &info) && info.stage == STAGE_READY);
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+    stage_open(&app_reader);
+    settle();
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+}
+
 int main(void)
 {
     make_png(lake_png, 2);
+    from_files();
     everyday();
     russian_order();
     english();

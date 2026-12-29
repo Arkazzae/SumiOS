@@ -6,6 +6,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ### Added
 
+- Open a book anywhere on the card from [Files](docs/owner/apps.md). Press `Enter` on an EPUB or choose Reader with `Tab` on a TXT. `Esc` takes you back to the file.
 - Try [GBA](apps/gba) from microSD. Fly through nine crystals in Sun Run or open a `.gba` file from `/gba`. This prototype runs without audio.
 - Apps can use [temporary files](docs/reference/files.md#os_open) on microSD for working data. SumiOS frees the space when the file or app closes.
 - [Sega 8-bit](apps/sms) plays Master System and Game Gear cartridges from `/sms`. Try Star Tide or add `.sms` and `.gg` files.
