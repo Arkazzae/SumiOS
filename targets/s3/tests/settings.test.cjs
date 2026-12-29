@@ -14,6 +14,9 @@ const root = join(__dirname, '..', '..', '..')
 const engine = process.env.BROWSER || 'chromium'
 const SECRET = 's3cret-T0ken'
 const words = {
+  de: { hosts: 'Verbindet sich mit api.example.com und einem von dir festgelegten Server.', secret: 'Passwörter und Token gehen nur an den von dir festgelegten Server.', there: 'Verbindet sich mit a.example.com.',
+    changed: ['Diese App hat sich geändert. Prüfe sie und stimme erneut zu.', /^Neue Server · very-long-name.*:8443$/, 'Nicht mehr verwendet · api.example.com', 'Neue Felder · region', 'Entfallende Felder · Benutzername, all', 'Das Anmeldeverfahren hat sich geändert.'],
+    clear: 'API-Schlüssel vom Gerät entfernen', city: 'Tokio' },
   en: { hosts: 'Connects to api.example.com and to a server you set.', secret: 'Passwords and tokens go only to the server you set.', there: 'Connects to a.example.com.',
     changed: ['This app changed. Check it and agree again.', /^New servers: very-long-name.*:8443\.$/, 'No longer used: api.example.com.', 'New fields: region.', 'Fields that go away: Username, all.', 'The way it signs in changed.'],
     clear: 'Remove from device: API key', city: 'Tokyo' },

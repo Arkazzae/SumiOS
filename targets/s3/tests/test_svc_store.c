@@ -462,10 +462,11 @@ static void offers(void)
           !strcmp(offer("clock")->summary, "Мировое время, таймер, секундомер и Pomodoro."));
     CHECK(!strcmp(offer("radio")->summary, "My own words"));
 
-    /* A language without translations, and English stays as the index has it. */
+    /* A name from the index and a translated summary. English keeps the source. */
     svc_store_look(room, "de", 0, false);
     drive(NULL);
-    CHECK(!strcmp(offer("clock")->name, "Uhr") && !strncmp(offer("clock")->summary, "The time", 8));
+    CHECK(!strcmp(offer("clock")->name, "Uhr") &&
+          !strcmp(offer("clock")->summary, "Weltuhr, Timer, Stoppuhr und Pomodoro"));
     svc_store_look(room, "en", 0, false);
     drive(NULL);
     CHECK(!strcmp(offer("clock")->name, "The clock") && !strncmp(offer("clock")->summary, "The time", 8));

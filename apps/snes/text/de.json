@@ -3,7 +3,7 @@
   "no_card": "Keine Karte",
   "empty": "Keine Spiele",
   "put_games": ".sfc oder .smc nach /snes",
-  "refresh": "Tab  Neu laden",
+  "refresh": "Tab  Laden",
   "reading": "Lese Karte",
   "read_failed": "Karte nicht lesbar",
   "bad_rom": "Ungültige SNES-Datei",

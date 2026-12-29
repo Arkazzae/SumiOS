@@ -333,6 +333,7 @@ static void files(void)
     stage_file("/p8/Unknown.p8", CART "function _init(\n");
     for (int i = 0; i < LANGUAGES; i++)
         syntax(languages[i]);
+    stage_language("ru");
     stage_file("/p8/Glow Tide.sav", "bad");
     stage_open(&app_p8);
     press(OS_KEY_UP);
