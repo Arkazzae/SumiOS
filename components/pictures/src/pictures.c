@@ -85,7 +85,8 @@ picture_result_t picture_open(void *memory, size_t size, const picture_source_t 
                          : p->format == PICTURE_PNG ? png_open(p)
                          : p->format == PICTURE_GIF ? gif_open(p)
                          : p->format == PICTURE_BMP ? bmp_open(p)
-                                                    : PICTURE_FOREIGN;
+                         : p->format                ? PICTURE_FOREIGN
+                                                    : PICTURE_DAMAGED;
     return p->lost ? PICTURE_LOST : r;
 }
 
