@@ -11,6 +11,9 @@
    none, and refuses a target build with only some of them.
 5. Nothing in the tree turns a switch on except on.h and the host tests,
    and sources.sh compiles what sends only with the switch.
+6. sources.sh compiles the board's files that ask for the services, Wi-Fi or
+   Bluetooth once more with these switches. One that it left out would keep
+   the half without them, and no host test sees that.
 
 Each check is also run on a build with the switch on, where it must
 fail. test_wifi_mac.c checks the other half: which registers the
@@ -27,6 +30,7 @@ not:
 """
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -160,6 +164,36 @@ def guarded(script):
         all(script.count(name) == 1 for name in ("wifi/mac_tx.c", "phy/txpower.c", "phy/txdata.c"))
 
 
+def forgotten(script):
+    """The files of interactive_objects() that ask for a switch which only the
+    services have, and that services_objects() does not compile again."""
+    values = {}
+    for name, quoted, plain in re.findall(r'^ *(\w+)=(?:"([^"]*)"|(\S*))(?: ;;)?$', script, re.M):
+        values.setdefault(name, []).append(quoted or plain)
+
+    def words(text):
+        for _ in range(9):
+            text = re.sub(r"\$(\w+)", lambda m: " ".join(values.get(m[1], [])[:1]), text)
+        return {w for w in text.split() if w.endswith(".c") and not w.startswith("-")}
+
+    board = words(re.search(r"interactive_objects\(\).*?for arg in (.*?); do", script, re.S)[1])
+    assert {"runtime.c", "lock_view.c", "net/portal.c", "usb/hid.c"} <= board, "the board's list has moved"
+    again = words(" ".join(values["served"] + values["ble_again"])) | {"guard.c"}
+    asks = re.compile(r"^\s*#\s*(?:el)?if.*\b(?:S3_SERVICES|S3_WIFI|S3_BLE|S3_VENDOR_(?!ON\b))|\bWIFI_SCAN_MAX\b", re.M)
+    files = {w: ROOT / "targets/s3" / w for w in board if not w.startswith("$")}
+    return sorted(w for w, path in files.items() if path.exists() and asks.search(path.read_text()) and w not in again)
+
+
+def rebuilt():
+    script = (ROOT / "targets/s3/sources.sh").read_text()
+    assert not forgotten(script), f"sources.sh: $served lacks {forgotten(script)}"
+    served = re.search(r'^served="(.*)"$', script, re.M)[1]
+    for name in served.split():
+        less = script.replace(f'served="{served}"', f'served="{served.replace(name, "")}"')
+        assert forgotten(less) == [name], f"nobody misses {name}"
+    print(f"board: {len(served.split())} files know the services")
+
+
 def product():
     """The switch in on.h, and what sources.sh compiles with it."""
     cc = os.environ.get("CC", "cc")
@@ -266,6 +300,7 @@ def main():
         device(Path(tmp))
         radio(Path(tmp))
     product()
+    rebuilt()
     tree()
 
 
