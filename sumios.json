@@ -186,6 +186,18 @@
       "group": "none",
       "versions": [
         {
+          "version": "1.4.0",
+          "api": 4,
+          "needs": 103,
+          "size": 78492,
+          "sha256": "b49114cc7b72963f9053ee29fd65789f26b2a66bb1f05a02b2fc40bd4107278c",
+          "file": "store/files/1.4.0.app",
+          "icon": [
+            "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
+          ],
+          "sources": "502bb8ba68c8b1296a6ca6c7caebe26c6536f9c44e420cb17f66f4e9df9748cc"
+        },
+        {
           "version": "1.3.1",
           "api": 4,
           "needs": 91,
