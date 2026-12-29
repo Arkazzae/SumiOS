@@ -12,7 +12,7 @@ from unittest.mock import patch
 from test_s3_flash import Board
 import s3_flash as flash
 import s3_install as installer
-from flash_layout import FLASH, SECTOR, TABLE
+from flash_layout import FLASH, SECTOR, TABLE, partition_table, partitions
 
 
 class Device(unittest.TestCase):
@@ -27,6 +27,27 @@ class Device(unittest.TestCase):
                      patch.object(flash.wire.time, "sleep")):
             mock.start()
             self.addCleanup(mock.stop)
+
+
+class Settings(unittest.TestCase):
+    def test_native_volume_under_another_table(self):
+        start, size, *_ = partitions()["settings"]
+        ours = partition_table(partitions())
+        after = bytes(FLASH)
+        for table in (ours, bytes([ours[0] ^ 1]) + ours[1:], b"\xff" * len(ours)):
+            before = bytearray(b"\xff" * FLASH)
+            before[TABLE:TABLE + len(table)] = table
+            volume = b"SumiOS S3 KV 01\0".ljust(size, b"\x5a")
+            before[start:start + size] = volume
+            got = installer.with_settings(bytes(before), after, ())
+            self.assertEqual(got, after[:start] + volume + after[start + size:])
+            with self.assertRaisesRegex(ValueError, "already includes"):
+                installer.with_settings(bytes(before), after, ("level",))
+            # An older volume says nothing of itself, so its table has to.
+            if table != ours:
+                before[start] ^= 1
+                with self.assertRaisesRegex(ValueError, "partition layout"):
+                    installer.with_settings(bytes(before), after, ())
 
 
 class Recovery(Device):
