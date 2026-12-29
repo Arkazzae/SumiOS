@@ -19,7 +19,9 @@ Nie blokuje się w trakcie nagrywania, przesyłania ani aktualizacji, tylko zara
 
 <img src="../../tests/screens/lock-clock-pl.png" width="480" alt="Zegar z małą kłódką obok baterii"> <img src="../../tests/screens/lock-typed-pl.png" width="480" alt="Cztery kropki zamiast cyfr PIN-u">
 
-Wpisz PIN, pierwsza cyfra otwiera jego ekran, i naciśnij `Enter`. Otwarta apka jest taka jak przedtem. Jeśli pisała na komputerze, puściła tam wszystkie klawisze i się rozłączyła: Klawiatura i mysz łączy się ponownie, a Sushi samo nie dokończy tekstu. Przez Bluetooth tuż po zablokowaniu ekranu mogą jeszcze dojść do komputera najwyżej cztery znaki, bo radio już je ma.
+Wpisz PIN i naciśnij `Enter`. Pierwsza cyfra otwiera ekran PIN-u. Wrócisz do poprzednio otwartej apki.
+
+Gdy ekran się blokuje, Cardputer przestaje pisać na komputerze i puszcza klawisze. Przez Bluetooth może jeszcze wysłać do czterech znaków z Sushi, które wcześniej trafiły do radia. Po odblokowaniu ekranu Klawiatura i mysz łączy się ponownie. W Sushi trzeba jeszcze raz uruchomić wpisywanie tekstu.
 
 | Gdy jest zablokowany | |
 | --- | --- |

@@ -23,6 +23,6 @@ Open the app Keyboard and Mouse. The paired device connects by itself, also afte
 
 ## When it is on
 
-Bluetooth sends only on the pairing page, in the app Keyboard and Mouse, and for up to half a minute after either. With **Bluetooth** off in Settings it sends nothing.
+Bluetooth sends only on the pairing page, while Keyboard and Mouse or Sushi uses Bluetooth, and for up to half a minute afterwards. With **Bluetooth** off in Settings it sends nothing.
 
 Bluetooth and Wi-Fi take turns. "Wi-Fi is using the radio" means that an app still needs the network: close it and try again. While Bluetooth runs, apps get nothing over Wi-Fi.

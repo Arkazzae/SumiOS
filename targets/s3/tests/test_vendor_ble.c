@@ -330,6 +330,46 @@ static void test_turns(void)
     CHECK(!online());
 }
 
+/* Lock while Sushi types, also just after it switched from Bluetooth to USB.
+ * The controller offers many buffers, or enough to end with a key down.
+ * It has not sent any yet. */
+static void test_lock(void)
+{
+    static const uint8_t a[8] = {0, 0, 4}, up[8];
+    for (int left = 0; left < 2; ++left) {
+        one_device();
+        boot(true);
+        CHECK(s3_ble_use(true));
+        turns(TAKES / 2);
+        CHECK(!chip.in_reset);
+        m.acl_size = 27;
+        m.acl_count = left ? 7 : 32;
+        turns(TAKES + 60);
+        comes_back();
+        unsigned before = m.sent_size;
+        for (int i = 0; i < 20; ++i)
+            CHECK(s3_ble_use_send(1, a, 8) && s3_ble_use_send(1, up, 8));
+        if (!left)
+            s3_ble_use_drop();
+        CHECK(s3_ble_use_send(1, up, 8) && s3_ble_use_send(2, up, 4));
+        s3_ble_use(false);
+        for (int i = 0; i < 100; ++i) {
+            s3_ble_use_drop();
+            turns(1);
+        }
+        unsigned keys = 0;
+        bool down = false;
+        for (unsigned at = before; at + 7 <= m.sent_size; at += 4 + m.sent[at]) {
+            if (m.sent[at] == 11 && at + 15 <= m.sent_size) {
+                down = m.sent[at + 9] != 0;
+                keys += down;
+            }
+        }
+        CHECK_EQ(keys, 4);
+        CHECK(!down && !task_memory.host.queued);
+    }
+}
+
 static void test_one_radio(void)
 {
     one_device();
@@ -472,6 +512,7 @@ int main(void)
 {
     test_from_settings();
     test_turns();
+    test_lock();
     test_one_radio();
     test_arena();
     test_broken();

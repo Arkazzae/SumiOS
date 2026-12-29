@@ -19,7 +19,9 @@ It never locks in the middle of a recording, a transfer or an update, but as soo
 
 <img src="../../tests/screens/lock-clock-en.png" width="480" alt="The clock with a small lock beside the battery"> <img src="../../tests/screens/lock-typed-en.png" width="480" alt="Four white dots, one for each digit of the PIN">
 
-Type the PIN, the first digit opens its screen, and press `Enter`. The app that was open is as it was. If it was typing on a computer, all keys went up there and the connection closed: Keyboard and Mouse connects again, and Sushi does not go on with its text by itself. Over Bluetooth, up to four characters can still reach the computer just after the screen locks, because the radio already has them.
+Type your PIN and press `Enter`. The first digit opens the PIN screen. You return to the app you were using.
+
+Locking the screen stops typing on a computer and releases the keys. Over Bluetooth, the radio can still send up to four characters from Sushi that it already has. After you unlock the screen, Keyboard and Mouse reconnects automatically. Sushi waits for you to start typing again.
 
 | While it is locked | |
 | --- | --- |
