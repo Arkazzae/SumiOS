@@ -38,6 +38,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - Level, Pedometer and Fishing no longer flash a sensor error while the motion sensor starts. If the sensor stops answering, SumiOS keeps trying to reach it.
 - Keyboard waits for a paired computer before it asks you to pair one.
 - Loading messages no longer flash for a moment in network apps, Files, Music, Video and the emulators.
+- Long texts keep clear of what is around them. In Fishing the rod steps aside for the hint, Passwords shows only the message after a wrong passphrase, Files keeps its hint above the strip of a file on its way, and Clock says in Polish and Russian when a Pomodoro block ends.
 - A cancelled request in a network app says that it was cancelled, not that the list is empty.
 
 ## 0.1.0-alpha.9 (2026-12-27)
