@@ -61,6 +61,14 @@ void s3_pcm_fail(void)
 
 void s3_pcm_clear(void) { pcm.first = pcm.count = 0; }
 
+void s3_pcm_mute(void)
+{
+    if (s3_pcm_wait())
+        s3_pcm_close();
+    else if (s3_pcm_queued())
+        pcm.count = 0;
+}
+
 /* These apps look at the sound as it comes and keep none of it. */
 static bool listener(const char *id)
 {
