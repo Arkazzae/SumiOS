@@ -847,6 +847,13 @@ enum {
     VOICE_LR,
     VOICE_R9,
     ECHO,
+    ADD_1,
+    ADD_4,
+    UPPER_1,
+    UPPER_4,
+    CLIP,
+    CLIP_128,
+    FOLD,
     MIXERS
 };
 enum { MIX_CODE = 0x2000, MIX_ROM = 1 << 20 };
@@ -882,14 +889,41 @@ static const uint32_t echo[] = {
     0xe0010390, 0xe1a004c1, 0xe3100080, 0x12800001, /* mul r1, r0, r3; asr #9; tst; addne */
     0xe7c50006, 0xe4c50001, 0xe2544001, 0xcafffff0, /* strb, strb, subs r4, r4, #1; bgt */
 };
+/* The others repeat these. The last two words are the comparison and the jump. */
+static const uint32_t add[] = {
+    0xe080c424, 0xe0844005, 0xe1dc80d0, /* add r12, r0, r4, lsr #8; add r4, r4, r5; ldrsb r8 */
+    0xe1d1c0f0, 0xe02cc896, 0xe0c1c0b2, /* ldrsh r12, [r1]; mla r12, r6, r8, r12; strh */
+    0xe1d2c0f0, 0xe02cc897, 0xe0c2c0b2, 0xe1510003, 0x3a000000,
+};
+static const uint32_t upper[] = {
+    0xe080c424, 0xe0844005, 0xe1dc80d0, 0xe0090698, 0xe1d1c0f0, /* ...; mul r9, r8, r6; ldrsh */
+    0xe08cc449, 0xe0c1c0b2, 0xe0090798, 0xe1d2c0f0,             /* add r12, r12, r9, asr #8 */
+    0xe08cc449, 0xe0c2c0b2, 0xe1510003, 0x3a000000,
+};
+static const uint32_t cut[] = {
+    0xe0d030f2, 0xe013c005, 0x113c0005, /* ldrsh r3, [r0], #2; ands r12, r3, r5; teqne */
+    0x10843fa3, 0xe4c13001,             /* addne r3, r4, r3, lsr #31; strb r3, [r1], #1 */
+    0xe1500002, 0x1a000000,
+};
+static const uint32_t cut_128[] = {
+    0xe0d030f2, 0xe3330000, 0x4283307f, 0xe1a033c3, /* ...; teq r3, #0; addmi; asr #7 */
+    0xe013c005, 0x113c0005, 0x10843fa3, 0xe4c13001, 0xe1500002, 0x1a000000,
+};
+static const uint32_t half[] = {
+    0xe1d1c0f0, 0xe1d050f0, 0xe085500c, 0xe0c050b2, /* ldrsh r12; ldrsh r5; add; strh r5 */
+    0xe08cc004, 0xe1a0c35c, 0xe0c1c0b2,             /* add r12; asr r12, r12, r3; strh r12 */
+    0xe1500002, 0x3a000000,
+};
 static const struct {
     const uint32_t *code;
-    uint8_t words, changed; /* a word that may be another, see mix */
+    uint8_t words, times, changed; /* a word that may be another, see mix */
 } mixers[] = {
-    [PLAIN] = {plain, 15, 6},
-    [VOICE_LR] = {voice_lr, 27, 8},
-    [VOICE_R9] = {voice_r9, 27, 8},
-    [ECHO] = {echo, 15, 2},
+    [PLAIN] = {plain, 15, 0, 6},      [VOICE_LR] = {voice_lr, 27, 0, 8},
+    [VOICE_R9] = {voice_r9, 27, 0, 8}, [ECHO] = {echo, 15, 0, 2},
+    [ADD_1] = {add, 11, 1, 5},        [ADD_4] = {add, 11, 4, 5},
+    [UPPER_1] = {upper, 13, 1, 6},    [UPPER_4] = {upper, 13, 4, 6},
+    [CLIP] = {cut, 7, 8, 2},          [CLIP_128] = {cut_128, 10, 8, 3},
+    [FOLD] = {half, 9, 8, 2},
 };
 static bool read_noise(void *user, unsigned off, void *data, unsigned bytes)
 {
@@ -901,8 +935,17 @@ static bool read_noise(void *user, unsigned off, void *data, unsigned bytes)
 }
 static unsigned install(unsigned what, uint32_t *at)
 {
-    unsigned n = mixers[what].words;
-    memcpy(at, mixers[what].code, n * 4);
+    const uint32_t *code = mixers[what].code;
+    unsigned words = mixers[what].words, n = 0;
+    if (!mixers[what].times)
+        memcpy(at, code, (n = words) * 4);
+    else {
+        for (unsigned i = 0; i < mixers[what].times; i++, n += words - 2)
+            memcpy(at + n, code, (words - 2) * 4);
+        at[n++] = code[words - 2];
+        at[n] = code[words - 1] | ((0u - n - 2) & 0xffffff);
+        n++;
+    }
     at[n] = 0xe28dd004; /* add sp, sp, #4; b */
     at[n + 1] = 0xeafffffd;
     return n;
@@ -934,7 +977,7 @@ static uint32_t voice_at(void)
 static void voice_of(unsigned what)
 {
     uint32_t *r = g->cpu.r;
-    uint32_t one = 0x03000000 + 0x4000 + below(1024) * 4;
+    uint32_t one = 0x03000000 + 0x4000 + below(1024) * 4, two = one + 0x630;
     unsigned loud = below(4) ? 128 : 1; /* silence changes nothing in memory */
     for (unsigned i = 0; i < 15; i++)
         r[i] = below(1 << 20);
@@ -966,6 +1009,34 @@ static void voice_of(unsigned what)
             r[4] = 0x03000000 + MIX_CODE + 64 - r[5];
         }
         break;
+    case ADD_1:
+    case ADD_4:
+    case UPPER_1:
+    case UPPER_4:
+        r[0] = voice_at();
+        r[1] = one;
+        r[2] = below(8) ? two : one + 2;
+        r[3] = one + 2 * (1 + below(400));
+        r[4] = below(4096);
+        r[5] = below(4) ? below(512) : below(70000);
+        r[6] = below(loud) * (what >= UPPER_1 ? 256 : 1);
+        r[7] = below(loud);
+        break;
+    case CLIP:
+    case CLIP_128:
+        r[0] = one;
+        r[1] = one + 0x1000 + below(4);
+        r[2] = one + 16 * (1 + below(40));
+        r[4] = 127;
+        r[5] = 0xff80;
+        break;
+    case FOLD:
+        r[0] = one;
+        r[1] = two;
+        r[2] = one + 2 * (1 + below(700));
+        r[3] = 1 + below(8);
+        r[4] = 1u << (r[3] - 1);
+        break;
     }
 }
 enum { MIX_TIMES = 3000 };
@@ -993,7 +1064,7 @@ static unsigned mix(unsigned what, bool native, uint32_t *log)
             g->cpu.pipe_pc = 0;
             g->cpu.data_bus = false;
         } else if (!below(12)) /* The game rewrites its loop: another volume or a shift. */
-            code[mixers[what].changed] ^= what == ECHO ? 1u << 12 : 1;
+            code[mixers[what].changed] ^= what <= VOICE_R9 ? 1 : 1u << 12;
         g->limit = g->cycles + 1 + below(below(4) ? 700 : 3000);
         gba_execute(g);
         uint32_t h = noted(g->cycles, g->cpu.r, sizeof g->cpu.r);
