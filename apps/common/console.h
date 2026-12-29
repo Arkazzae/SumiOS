@@ -1,6 +1,8 @@
 /* Shared browser, cartridge cache, scaling and pause menu for SMS/GG and PC Engine.
  * Included once by each app after its machine-specific bindings. */
 #pragma once
+#include "game_file.h"
+
 enum { PAGE = 8192, SLOTS = 24, MAX_MISSES = 24, LCD_W = 180, KEPT = 352 };
 typedef struct {
     console_t *core;
@@ -64,10 +66,10 @@ static const char *load_game(machine_t *m, const char *name)
     m->slots = (bytes - sizeof(console_t)) / PAGE;
     if (m->slots > SLOTS)
         m->slots = SLOTS;
+    char path[OS_PATH_MAX + 1];
     unsigned size = sizeof builtin_rom;
     if (strcmp(name, DEMO)) {
-        char path[OS_PATH_MAX + 1];
-        snprintf(path, sizeof path, FOLDER "/%s", name);
+        game_path(path, FOLDER, name);
         os_entry_t e;
         if (!os_look(path, &e) || e.folder)
             return T(READ_FAILED);
@@ -82,13 +84,12 @@ static const char *load_game(machine_t *m, const char *name)
             return T(READ_FAILED);
     }
     console_t *s = m->core;
-    if (!boot_game(s, m, page, size, name))
+    if (!boot_game(s, m, page, size, game_leaf(name)))
         return s->error ? T(READ_FAILED) : T(BAD_ROM);
     if (!m->rom || !has_save(s))
         return NULL;
-    if (strlen(name) + 4 > OS_NAME_MAX)
+    if (!game_save_path(m->save, path, false, ".sav"))
         return T(BAD_SAVE);
-    snprintf(m->save, sizeof m->save, FOLDER "/%s.sav", name);
     os_entry_t e;
     if (!os_look(m->save, &e))
         return os_error() == OS_NOT_FOUND ? NULL : T(READ_FAILED);
@@ -263,7 +264,7 @@ typedef struct {
     game_t *games;
     os_folder_t *folder;
     int count, selected, screen, option;
-    char name[OS_NAME_MAX + 1];
+    char name[OS_PATH_MAX + 1];
     const char *error;
     bool clipped, started, border, all_frames;
     uint16_t held, tapped;
@@ -337,11 +338,13 @@ static void open_app(void *app, int64_t now)
     app_t *a = app;
     (void)now;
     a->games = os_memory(NULL);
-    os_load("last", a->name, OS_NAME_MAX);
     uint8_t all_frames = 0;
     os_load("all_frames", &all_frames, 1);
     a->all_frames = all_frames != 0;
-    browse(a);
+    if (game_given(a->name))
+        a->screen = LOADING;
+    else
+        browse(a);
 }
 
 static void close_app(void *app)
@@ -446,6 +449,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         break;
     case ERROR_SCREEN:
     case LOADING:
+        if (press && c == OS_KEY_ESC && *a->name == '/')
+            return false;
         if (press && (c == OS_KEY_ESC || (c == OS_KEY_ENTER && a->screen == ERROR_SCREEN)))
             browse(a);
         break;
@@ -524,7 +529,7 @@ static void menu(app_t *a, gfx_surface_t *s)
     if (failed)
         C(120, 32, a->error ? a->error : T(SAVE_FAILED), RowB, WHITE);
     else {
-        title(s, a->name, 12, 21, 148, WHITE);
+        title(s, game_leaf(a->name), 12, 21, 148, WHITE);
         R(228, 20, T(PAUSED), CaptionB, ACCENT);
     }
     const char *options[] = {T(RESUME), T(SKIP),
@@ -592,7 +597,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             a->screen = ERROR_SCREEN;
             return now;
         }
-        os_save("last", a->name, strlen(a->name) + 1);
+        if (*a->name != '/')
+            os_save("last", a->name, strlen(a->name) + 1);
         play(a, now);
     }
     if (a->screen == PLAY) {
