@@ -79,6 +79,11 @@ static void keypad(gba_t *g)
 }
 void gba_io(gba_t *g, unsigned a, unsigned v, unsigned mask)
 {
+    /* The registers of the picture and of the sound are only kept. */
+    if (a < 0x28 ? a > 6 || !a : a >= 0x40 && a < 0xb0) {
+        REG(a) = (v & mask) | (REG(a) & ~mask);
+        return;
+    }
     if (a >= 0xb0) {
         /* DMA, timers, interrupts or waits: the plan of the inner loop is void. */
         g->limit = 0;
@@ -139,16 +144,18 @@ void gba_sync(gba_t *g)
     if (!g->timers || !delta)
         return;
     for (unsigned i = 0; i < 4; i++) {
+        if (!(g->timers >> i & 1)) {
+            over = 0;
+            continue;
+        }
         unsigned a = 256 + i * 4, v = REG(a + 2), n = 0;
-        if (v & 128) {
-            if (i && (v & 4))
-                n = over;
-            else {
-                unsigned s = prescale[v & 3];
-                g->ticks[i] += delta;
-                n = g->ticks[i] >> s;
-                g->ticks[i] &= (1u << s) - 1;
-            }
+        if (i && (v & 4))
+            n = over;
+        else {
+            unsigned s = prescale[v & 3];
+            g->ticks[i] += delta;
+            n = g->ticks[i] >> s;
+            g->ticks[i] &= (1u << s) - 1;
         }
         over = 0;
         if (!n)
@@ -170,7 +177,7 @@ static unsigned due(const gba_t *g)
 {
     unsigned least = ~0u;
     for (unsigned i = 0; i < 4; i++) {
-        if ((REG(258 + i * 4) & 192) != 192)
+        if (!(g->timers >> i & 1) || !(REG(258 + i * 4) & 64))
             continue;
         unsigned j = i;
         while (j && (REG(258 + j * 4) & 132) == 132)

@@ -293,6 +293,19 @@ static bool enter(gba_t *g)
     g->code_size = 0; /* A jump to the same instruction fetches it again. */
     return true;
 }
+/* The short way from one page of the cartridge to another that is linked: the region
+ * and so the clocks stay. NULL leaves it to enter. */
+static __attribute__((noinline)) const uint8_t *hop(gba_t *g, uint32_t a)
+{
+    const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
+    if (l->tag != a >> PAGE_BITS || g->code_size != GBA_PAGE || (a ^ g->code_pc) >> 24)
+        return NULL;
+    g->code_pc = a & ~INSIDE;
+    g->code = (const uint8_t *)(l->base + g->code_pc);
+    g->code_offset = 0u - (uint32_t)l->base;
+    g->end = g->code + GBA_PAGE;
+    return g->code + (a & INSIDE);
+}
 /* A whole run of words for LDM, STM, PUSH and POP, or NULL for the general way. */
 static uint8_t *run_of(gba_t *g, uint32_t a, unsigned bytes, bool write)
 {
@@ -494,38 +507,34 @@ static inline bool save(gba_t *g, uint32_t a, uint32_t v, unsigned w, int *left,
 }
 static unsigned count_of(unsigned list)
 {
-    unsigned n = 0;
-    for (; list; list &= list - 1)
-        n++;
-    return n;
+    list -= list >> 1 & 0x5555;
+    list = (list & 0x3333) + (list >> 2 & 0x3333);
+    list = (list + (list >> 4)) & 0x0f0f;
+    return (list + (list >> 8)) & 31;
 }
 /* The plain cases of LDM and STM, and their clocks. 0 leaves the general way to do it. */
 static unsigned run_words(gba_t *g, uint32_t a, unsigned list, unsigned count, bool load,
                           const uint8_t *ip)
 {
     uint32_t *r = g->cpu.r;
-    unsigned first = g->wait[0][1][(a >> 24) & 15];
-    uint8_t *p = run_of(g, a, count * 4, !load && !g->loop.watch);
+    unsigned region = (a >> 24) & 15, first = g->wait[0][1][region];
+    bool watch = g->loop.watch && !load;
+    uint8_t *p = run_of(g, a, count * 4, !load && !watch);
     if (!p || (!load && p < ip + 8 && p + count * 4 > ip))
         return 0;
-    if (!load && g->loop.watch) {
-        for (; list; list >>= 1, r++)
-            if (list & 1) {
-                gba_store(g, a, *r, 4);
-                a += 4;
-            }
-        return count * first;
-    }
     word_t *w = (word_t *)p;
     if (load) {
-        for (unsigned bits = list; bits; bits >>= 1, r++)
-            if (bits & 1)
-                *r = *w++;
-        return 1 + first + (count - 1) * g->wait[1][1][(a >> 24) & 15];
+        for (; list; list &= list - 1)
+            r[__builtin_ctz(list)] = *w++;
+        return 1 + first + (count - 1) * g->wait[1][1][region];
     }
-    for (; list; list >>= 1, r++)
-        if (list & 1)
-            *w++ = *r;
+    for (; list; list &= list - 1, a += 4, w++) {
+        uint32_t v = r[__builtin_ctz(list)];
+        if (!watch)
+            *w = v;
+        else if (*w != v) /* What stays as it was needs no entry in the log. */
+            gba_store(g, a, v, 4);
+    }
     return count * first;
 }
 static inline bool run(gba_t *g, uint32_t a, unsigned list, unsigned count, bool load,
@@ -997,11 +1006,20 @@ leave:
     c->pc = address(g, ip);
     if (left <= 0)
         keep(g, ip);
+    else if (ip == end)
+        goto near;
 stop:
     g->cycles = g->limit - left;
     if (left > 0 && (c->psr & THUMB))
         goto again;
     return;
+near:
+    ip = hop(g, c->pc);
+    if (!ip)
+        goto stop;
+    end = g->end;
+    next = g->fetch[c->data_bus];
+    goto dispatch;
 called:
     left = g->limit - after_call(g, ip) - next;
     goto stop;
@@ -1060,6 +1078,8 @@ far:
         bus = false;
     }
     c->data_bus = bus;
+    if (left > 0 && (c->psr & THUMB))
+        goto near;
     goto stop;
 }
 
@@ -1142,7 +1162,8 @@ again:
 dispatch:
     op = *(const word_t *)ip;
     ip += 4;
-    if (op >> 28 != 14 && !cond(c, op >> 28))
+    n = op >> 28;
+    if (n != 14 && (n < 2 ? (c->zero != 0) != n : !cond(c, n)))
         goto plain;
     r[15] = address(g, ip) + 4;
     n = (op >> 16) & 15;
@@ -1169,6 +1190,8 @@ by_number: {
 by_register:
     b = r[op & 15];
     carry = c->carry;
+    if ((op & 0x90) == 0x90)
+        goto extra;
     if (op & 0xff0) {
         unsigned by = (op >> 7) & 31;
         switch ((op >> 4) & 7) {
@@ -1190,8 +1213,6 @@ by_register:
             b = shift(b, 3, by, true, &carry);
             break;
         default:
-            if (op & 128)
-                goto extra;
             /* A shift by a register takes a clock more, and pc is seen one further. */
             if ((op & 15) == 15)
                 b += 4;
@@ -1485,11 +1506,20 @@ leave:
     c->pc = address(g, ip);
     if (left <= 0)
         keep(g, ip);
+    else if (ip == end)
+        goto near;
 stop:
     g->cycles = g->limit - left;
     if (left > 0 && !(c->psr & THUMB))
         goto again;
     return;
+near:
+    ip = hop(g, c->pc);
+    if (!ip)
+        goto stop;
+    end = g->end;
+    next = g->fetch[c->data_bus];
+    goto dispatch;
 overwritten:
     left -= next;
     c->data_bus = true;
@@ -1535,6 +1565,8 @@ far:
         bus = false;
     }
     c->data_bus = bus;
+    if (left > 0 && !(c->psr & THUMB))
+        goto near;
     goto stop;
 }
 
