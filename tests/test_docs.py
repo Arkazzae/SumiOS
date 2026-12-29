@@ -50,7 +50,8 @@ HEADERS = [ROOT / "sdk/include/sumios.h", *sorted((ROOT / "sdk/include/sumios").
              for name in ("types", "color", "surface", "shape", "path", "text", "number"))]
 CC = os.environ.get("CC", "cc").split()
 INCLUDE = [f"-I{ROOT / folder}" for folder in
-           ("components/gfx/include", "components/player/include", "sdk/include", "tools", "tests")]
+           ("components/gfx/include", "components/player/include", "components/inbox/include",
+            "sdk/include", "tools", "tests")]
 FLAGS = ["-std=c17", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", *INCLUDE]
 SAN = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
 
@@ -162,7 +163,7 @@ class Reference(unittest.TestCase):
 
     def test_the_headers_are_understood(self):
         self.assertEqual((sum(n.startswith("os_") for n in EXPORTS),
-                          sum(n.startswith("gfx_") for n in EXPORTS)), (74, 23))
+                          sum(n.startswith("gfx_") for n in EXPORTS)), (76, 23))
         self.assertEqual([name for name in EXPORTS if name not in FUNCTIONS], [])
 
     def test_apps_see_only_what_the_device_has(self):
@@ -582,6 +583,7 @@ LETTER = "a letter or digit"
 G0 = ("targets/s3/runtime.c", "event = (os_key_t){.code = GO_HOME, .kind = OS_PRESS}")
 # The tables of docs/owner/keys.md in their order, up to the one about typing, which
 # test_typing runs. For each row its keys, and for each key the file that handles it.
+NOTICES, DESKTOP = "components/shell/src/notices.c", "targets/s3/desktop.c"
 KEYS = [
     [("G0", {"G0": G0}), ("Esc", {"Esc": SETTINGS}),
      ("Fn - Fn =", {"Fn": (LIVE, "(key.held & OS_FN) && (volume_step(key.code)"),
@@ -589,16 +591,20 @@ KEYS = [
      ("Fn M", {"Fn": LIVE, "M": (LIVE, "key.code == 'M'")}),
      ("Fn A", {"Fn": (ACCOUNT, "event->held & OS_FN"), "A": (ACCOUNT, "event->code == 'A'")}),
      ("Fn P", {"Fn": (DESKTOP, "!(event->held & OS_FN)"), "P": (DESKTOP, "case 'p':")}),
-     ("Fn L", {"Fn": (DESKTOP, "event->held & OS_FN"), "L": (DESKTOP, "case 'l':")})],
+     ("Fn L", {"Fn": (DESKTOP, "event->held & OS_FN"), "L": (DESKTOP, "case 'l':")}),
+     ("Fn N", {"Fn": (DESKTOP, "event->held & OS_FN"), "N": (DESKTOP, "case 'n':")})],
     [("Enter →", {"Enter": HOME, "→": HOME}), ("", {LETTER: (HOME, "start_search(")}),
      ("- =", {"-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
-     ("← →", {"←": LIVE, "→": LIVE}), ("↓", {"↓": LIVE}), ("Space", {"Space": (LIVE, "case ' ':")})],
+     ("← →", {"←": LIVE, "→": LIVE}), ("↓", {"↓": LIVE}), ("Space", {"Space": (LIVE, "case ' ':")}),
+     ("↑", {"↑": HOME})],
     [("← →", {"←": LIVE, "→": LIVE}), ("Enter Space", {"Enter": LIVE, "Space": (LIVE, "case ' ':")}),
      ("↓", {"↓": LIVE}), ("↑ Esc", {"↑": LIVE, "Esc": LIVE})],
     [("← →", {"←": LAUNCHER, "→": LAUNCHER}), ("Enter", {"Enter": LAUNCHER}),
      ("", {LETTER: (LAUNCHER, "start_search(")}), ("Esc", {"Esc": LAUNCHER})],
     [("↑ ↓", {"↑": SEARCH, "↓": SEARCH}), ("Enter", {"Enter": SEARCH}),
      ("Backspace", {"Backspace": SEARCH}), ("Esc", {"Esc": SEARCH})],
+    [("↑ ↓", {"↑": NOTICES, "↓": NOTICES}), ("Enter", {"Enter": NOTICES}),
+     ("Backspace", {"Backspace": NOTICES}), ("M", {"M": (NOTICES, "case 'M':")}), ("Esc", {"Esc": NOTICES})],
     [("↑ ↓", {"↑": SETTINGS, "↓": SETTINGS}), ("← →", {"←": SETTINGS, "→": SETTINGS}),
      ("Enter", {"Enter": SETTINGS}), ("Esc", {"Esc": SETTINGS})],
 ]

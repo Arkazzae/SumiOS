@@ -51,6 +51,8 @@ bool settings_forget(const char *id, const os_package_t *p)
     return may_forget;
 }
 void settings_gone(const char *id) { snprintf(gone, sizeof gone, "%s", id); }
+void s3_notify_gone(const char *id);
+void s3_notify_gone(const char *id) { CHECK(!strcmp(id, gone)); }
 bool settings_files(const char *id, const os_package_t *p) { (void)id; (void)p; return has_files; }
 
 enum { PAGES = 44 };

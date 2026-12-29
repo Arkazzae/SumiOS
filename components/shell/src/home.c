@@ -50,6 +50,14 @@ const char *short_date(const shell_t *sh, char out[32], int64_t at)
                            first(month, sizeof month, month_name(sh, &d), 3));
 }
 
+const char *short_day(const shell_t *sh, char out[32], int32_t days)
+{
+    char month[16];
+    date_t d = date_of(days);
+    return text_day_month(sh->settings.language, out, 32, d.day,
+                          first(month, sizeof month, month_name(sh, &d), 3));
+}
+
 static const ui_city_t *world(const shell_t *sh, ui_city_t out[3], int64_t at)
 {
     int32_t utc = utc_minutes(sh, at), offset[3];
@@ -89,7 +97,7 @@ static void line(gfx_surface_t *s, int x, int y, const char *text, int width, co
 }
 
 static void information(const shell_t *sh, gfx_surface_t *s, int64_t at, int face,
-                        const char *notice)
+                        const char *notice, bool bell)
 {
     char time[9], date[32], value[32];
     const os_forecast_t *f = &sh->forecast;
@@ -98,6 +106,7 @@ static void information(const shell_t *sh, gfx_surface_t *s, int64_t at, int fac
     if (weather && f->first)
         left = f->place.name;
     ui_status_t top = status(sh, notice ? notice : left);
+    top.bell = bell;
     ui_status(s, &top);
     gfx_style_t clock = ui_style(UI_FONT_CLOCK_LIVE, UI_FOCUS, GFX_LEFT);
     clock.track = UI_TRACK_CLOCK_LIVE;
@@ -143,11 +152,11 @@ static void information(const shell_t *sh, gfx_surface_t *s, int64_t at, int fac
     }
 }
 
-void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice,
-                bool locked)
+static void quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice,
+                  bool bell, bool locked)
 {
     if (face == SHELL_WEATHER || face == SHELL_AGENDA) {
-        information(sh, s, at, face, notice);
+        information(sh, s, at, face, notice, bell);
         return;
     }
     char time[9], date[64], day_month[48], left[32], letters[7][5];
@@ -156,6 +165,7 @@ void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const
     const char *l = sh->settings.language;
     ui_face_t f = {.look = (ui_look_t)face, .twelve = !sh->settings.clock_24, .rest = WEEKEND};
     ui_home_t h = {.status = status(sh, short_date(sh, left, at)), .notice = notice, .face = &f};
+    h.status.bell = bell;
     h.status.locked = locked;
     if (sh->clock_known) {
         int32_t local = local_minutes(sh, at), days = local / 1440;
@@ -181,17 +191,26 @@ void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const
     ui_home(s, &h);
 }
 
+/* What the system says of itself stands before how many notifications are unread. */
+static const char *says_first(const shell_t *sh, char *out, size_t size, int news)
+{
+    const char *l = sh->settings.language;
+    return sh->battery < LOW_BATTERY ? text_battery_low(l, out, size, sh->battery) :
+           news ? shell_unread_text(l, out, size, news) : NULL;
+}
+
 void shell_locked(const shell_t *sh, gfx_surface_t *s, int64_t now)
 {
     /* The looks with an appointment or the weather would tell of an app. */
     int face = sh->settings.face >= SHELL_WEATHER ? 0 : sh->settings.face;
-    char low[64];
+    char says[64];
     gfx_clear(s, UI_BACKGROUND);
-    draw_quiet(sh, s, now, face,
-               sh->battery < LOW_BATTERY
-                   ? text_battery_low(sh->settings.language, low, sizeof low, sh->battery)
-                   : NULL,
-               true);
+    quiet(sh, s, now, face, says_first(sh, says, sizeof says, unread(sh)), false, true);
+}
+
+void draw_quiet(const shell_t *sh, gfx_surface_t *s, int64_t at, int face, const char *notice)
+{
+    quiet(sh, s, at, face, notice, unread(sh) > 0, false);
 }
 
 int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now)
@@ -212,18 +231,18 @@ int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now)
 
 void draw_home(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
 {
-    char time[9], low[64];
+    char time[9], says[64];
     if (sh->thing_count && !(sh->settings.face == SHELL_AGENDA && appointment(sh))) {
         draw_live(sh, s, scene,
                   sh->clock_known ? clock_text(sh, time, local_minutes(sh, at)) : NULL, at);
         return;
     }
-    const char *line = NULL;
-    if (sh->battery < LOW_BATTERY)
-        line = text_battery_low(sh->settings.language, low, sizeof low, sh->battery);
-    else if (!sh->clock_known)
+    int news = unread(sh);
+    const char *line = says_first(sh, says, sizeof says, news);
+    if (!line && !sh->clock_known)
         line = say(sh, TEXT_SET_THE_TIME);
-    draw_quiet(sh, s, at, sh->settings.face, line, false);
+    /* The bell only where no words say it. */
+    quiet(sh, s, at, sh->settings.face, line, news && sh->battery < LOW_BATTERY, false);
 }
 
 bool home_key(shell_t *sh, os_key_t key, int64_t now)
@@ -243,7 +262,9 @@ bool home_key(shell_t *sh, os_key_t key, int64_t now)
             choose_entry(sh, SHELL_TILE_STORE);
         return true;
     }
-    if (key.code == OS_KEY_ENTER || key.code == OS_KEY_RIGHT)
+    if (key.code == OS_KEY_UP && sh->config->inbox)
+        shell_open_notices(sh);
+    else if (key.code == OS_KEY_ENTER || key.code == OS_KEY_RIGHT)
         go(sh, SHELL_LAUNCHER);
     else
         start_search(sh, key, false);

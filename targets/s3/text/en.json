@@ -278,5 +278,10 @@
   "lock_erase_body": "Settings, networks, app data and the PIN go. Card and apps stay.",
   "lock_erase_keep": "Keep",
   "lock_erase_yes": "Erase",
-  "lock_erase_again": "Again"
+  "lock_erase_again": "Again",
+  "says_battery": "Battery is low",
+  "says_battery_line": "Connect the charger soon",
+  "says_empty": "Battery is almost empty",
+  "says_empty_line": "Connect the charger now",
+  "says_stopped": "The app stopped working"
 }

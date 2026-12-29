@@ -8,7 +8,7 @@ enum { FIELD_X = 38, FIELD_W = 184 };
 static void title(gfx_surface_t *s, const ui_status_t *status, const char *text)
 {
     gfx_style_t style = ui_style(UI_FONT_TITLE, UI_FOCUS, GFX_LEFT);
-    label(s, 12, 22, text, 180, &style);
+    label(s, 12, 22, text, ui_status_room(status) + 8, &style);
     ui_status(s, status);
 }
 

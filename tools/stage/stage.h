@@ -39,7 +39,7 @@ void stage_tilt(const os_tilt_t *tilt);
 void stage_random(uint32_t seed);
 void stage_card_in(bool in);
 void stage_card_space(uint32_t free_kb);
-void stage_forget(void); /* Saved values, the card on the home screen and what plays. */
+void stage_forget(void); /* Saved values, the card on the home screen, notifications, what plays. */
 void stage_values_full(bool full); /* While it is, os_save says false and keeps nothing. */
 
 /* The language os_language gives, such as "pl". At first "en". Not while an app is open. */
@@ -63,6 +63,12 @@ bool stage_playing(os_playing_t *out); /* As os_playing, for whichever app it is
 /* What the app did. */
 const char *stage_file_text(const char *path); /* NULL when there is no such file. */
 const os_card_t *stage_home_card(void);        /* NULL when there is none. */
+/* What it posted with os_notify, the texts as they are kept. From 0 the ones that wait, soonest
+ * first, then the ones that came, newest first. NULL after the last. `at` is always the time in UTC,
+ * and `*waits` (or NULL) tells the two apart. Good until the next call. */
+const os_notice_t *stage_notice(int i, bool *waits);
+unsigned stage_notice_writes(void); /* How often what waits was written, to flash on a device. */
+void stage_mute(bool mute); /* As when the owner has muted the app. */
 unsigned stage_tone(void);  /* The last tone in Hz, 0 for none. Asking clears it. */
 unsigned stage_drawn(void); /* How often it has drawn since it opened. */
 bool stage_typing(void);

@@ -67,3 +67,5 @@ enum s3_lock_when s3_lock_when(void) { return S3_LOCK_DARK; }
 bool s3_lock_choose(unsigned when) { (void)when; return false; }
 void s3_lock_ask(enum s3_lock_ask what, int64_t now) { (void)what, (void)now; }
 bool s3_wall_local(unsigned city, os_time_t *out) { (void)city, (void)out; return false; }
+inbox_t *s3_notify_inbox(void) { return NULL; }
+void s3_notify(s3_notify_t kind, const char *detail) { (void)kind, (void)detail; }

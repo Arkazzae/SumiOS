@@ -192,6 +192,11 @@ bool s3_app_game(void)
 {
     return active && os_package_group(package) == OS_GROUP_GAMES;
 }
+
+bool s3_app_playing(void)
+{
+    return s3_app_game() || (active && os_package_group(package) == OS_GROUP_EMULATORS);
+}
 #endif
 
 #ifdef S3_SERVICES

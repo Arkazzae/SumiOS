@@ -15,6 +15,7 @@ static const struct {
     [ROW_ACCOUNTS] = {TEXT_ACCOUNTS, KIND_ACTION, 0, &gfx_icon_notes},
     [ROW_BRIGHTNESS] = {TEXT_BRIGHTNESS, KIND_STEPS, 0, &gfx_icon_settings},
     [ROW_VOLUME] = {TEXT_VOLUME, KIND_STEPS, 0, &gfx_icon_sound},
+    [ROW_NOTICES] = {TEXT_NOTICES, KIND_PAGE, PAGE_NOTICES, &gfx_icon_bell},
     [ROW_DISPLAY] = {TEXT_DISPLAY, KIND_PAGE, PAGE_DISPLAY, &gfx_icon_moon},
     [ROW_LOCK] = {TEXT_LOCK, KIND_PAGE, PAGE_LOCK, &gfx_icon_lock},
     [ROW_TIME] = {TEXT_TIME, KIND_PAGE, PAGE_TIME, &gfx_icon_clock},
@@ -34,6 +35,7 @@ static const uint16_t TITLES[] = {
     [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
     [PAGE_DISPLAY] = TEXT_DISPLAY,         [PAGE_MOTION] = TEXT_MOTION,
     [PAGE_ERROR] = TEXT_LAST_ERROR,        [PAGE_LOCK] = TEXT_LOCK,
+    [PAGE_ERROR] = TEXT_LAST_ERROR,        [PAGE_NOTICES] = TEXT_NOTICES,
 };
 
 text_t row_text(int what)
@@ -182,6 +184,9 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
     }
     case ROW_PORTAL:
         value = text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
+        break;
+    case ROW_NOTICES:
+        value = sh->config->inbox->quiet ? say(sh, TEXT_NOTICES_QUIET) : NULL;
         break;
     case ROW_INTERNET:
     case ROW_ACCOUNTS:
@@ -525,6 +530,21 @@ static bool network_item(const shell_t *sh, int i, item_t *it)
     return true;
 }
 
+/* The two switches, then the muted apps. */
+static bool notices_item(const shell_t *sh, int i, item_t *it)
+{
+    const inbox_t *in = sh->config->inbox;
+    if (i == 0)
+        return switch_row(it, ROW_QUIET, say(sh, TEXT_NOT_DISTURB), in->quiet);
+    if (i == 1)
+        return switch_row(it, ROW_SOUND, say(sh, TEXT_NOTICES_SOUND), !in->silent);
+    if (i - 2 >= in->muted_n)
+        return false;
+    fill(it, KIND_ACTION, ROW_MUTED, i - 2, notices_app(sh, in->muted[i - 2]));
+    it->row.value = say(sh, TEXT_UNMUTE);
+    return true;
+}
+
 /* Whether the main page has the row `what`. */
 static bool main_row(const shell_t *sh, int what)
 {
@@ -534,6 +554,8 @@ static bool main_row(const shell_t *sh, int what)
         return sh->config->wifi;
     case ROW_BLUETOOTH:
         return sh->config->bluetooth;
+    case ROW_NOTICES:
+        return sh->config->inbox;
     case ROW_INTERNET:
         return link->internet;
     case ROW_ACCOUNTS:
@@ -611,6 +633,8 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return false;
     case PAGE_LOCK:
         return lock_item(sh, i, it);
+    case PAGE_NOTICES:
+        return notices_item(sh, i, it);
     default: {
         int city = zone_city(sh, i);
         if (city < 0)
@@ -760,6 +784,8 @@ void answer_dialog(shell_t *sh, int choice)
         ask(sh, LINK_ERASE);
     } else if (sh->asking == ASK_DRIVE && choice == 1) {
         drive_take(sh);
+    } else if (sh->asking == ASK_MUTE && choice == 1) {
+        notices_mute(sh);
     } else if (sh->asking == ASK_REMOVE && choice == 1) {
         store_remove_app(sh);
     }
@@ -830,6 +856,18 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_VOLUME:
         mute_volume(sh, now);
+        break;
+    case ROW_QUIET:
+        inbox_set(sh->config->inbox, !sh->config->inbox->quiet, sh->config->inbox->silent);
+        redraw(sh);
+        break;
+    case ROW_SOUND:
+        inbox_set(sh->config->inbox, sh->config->inbox->quiet, !sh->config->inbox->silent);
+        redraw(sh);
+        break;
+    case ROW_MUTED:
+        inbox_unmute(sh->config->inbox, sh->config->inbox->muted[it->arg]);
+        show_row(sh, now);
         break;
     case ROW_ICON_STYLE:
         sh->settings.icon_style = (sh->settings.icon_style + 1) % SHELL_ICON_STYLES;

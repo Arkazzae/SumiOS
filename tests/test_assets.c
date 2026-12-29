@@ -13,6 +13,7 @@ static const gfx_font_t *const fonts[] = {
 };
 
 static const gfx_icon_t *const icons[] = {
+    &gfx_icon_bell,
     &gfx_icon_bluetooth, &gfx_icon_calculator, &gfx_icon_clock,   &gfx_icon_done,
     &gfx_icon_file,      &gfx_icon_files,      &gfx_icon_install, &gfx_icon_lock,
     &gfx_icon_moon,      &gfx_icon_music,      &gfx_icon_mute,    &gfx_icon_next,

@@ -194,6 +194,58 @@ os_card(&(os_card_t){.title = "Tea", .line = line, .colour = gfx_rgb(220, 120, 4
                      .start = now, .end = now + a->count * 60000000LL, .alert = "Tea is ready"});
 ```
 
+## os_notice_t
+
+```c type
+typedef struct {
+    const char *title;
+    const char *line;
+    int64_t at;
+    uint16_t tag;
+} os_notice_t;
+```
+
+Something to tell the owner. Start from zeros and set what you need, so that a field added later has a value.
+
+- `title`: required. The system shows at most 47 bytes of each text, cut at a whole character.
+- `line`: the second line, or `NULL`.
+- `at`: when, in seconds since 1970 in **UTC**, or 0 for now. It is not the clock of `now`. The time of the day in [`os_time`](#os_time) is local: take off [`os_zone_offset`](#os_zone_offset) minutes.
+- `tag`: your number for it. A later one with the same tag takes the place of this one, also when this one has already come. 0 for none.
+
+## os_notify
+
+```c
+bool os_notify(const os_notice_t *notice);
+```
+
+Posts a notification. With `at` it is kept while the app is closed and the device is off. When it comes, a banner shows for a moment over whatever is on the screen, with a short sound, and the notification stays in **Notifications** until it is read or the device restarts. The texts are copied.
+
+**Returns** `false` when it is not kept: no title, `at` while the time is not known, eight of this app waiting already, sixteen of all apps together, no room to save it, or the owner has muted the app.
+
+- A time that has passed counts as now, and the notification keeps that time. One that was due while the device was off comes at the start.
+- While your app is open, one for now goes only to the list: the owner is looking at the app. One with a time shows its banner.
+- An app gets one banner with a sound in 30 seconds. What comes sooner goes only to the list, and an app that posts in a loop pushes out only its own.
+- There is no banner and no sound while a game or an emulator is open, while the microphone records, and when the owner chose **Do not disturb**. The notification is in the list all the same.
+- Posting the same one again changes nothing, so an app may post all it knows whenever it opens.
+
+In tests [`stage_notice()`](../../tools/stage/stage.h) gives back what waits and what came, and the simulator lists it under **Notifications**. Neither shows a banner.
+
+A function of 0.1.0-alpha.10 and later: an app that calls it does not start on an older system.
+
+```c
+os_notify(&(os_notice_t){.title = "All pages are saved", .line = "Read them without Wi-Fi", .tag = 1});
+```
+
+[A reminder at a time of day](../guides/cards-and-reminders.md#a-reminder-at-a-time-of-day) has one with `at`.
+
+## os_notify_cancel
+
+```c
+void os_notify_cancel(uint16_t tag);
+```
+
+Takes back the notifications of this app with the tag, whether they wait or have come, or all of them with 0. What a [card](#os_card_t) said at its end stays.
+
 ## os_tone
 
 ```c

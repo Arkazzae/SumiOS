@@ -17,6 +17,9 @@ void stage_card_release(void);
 /* Counts a change to the card for stage_changes(). */
 void stage_changed(void);
 
+/* Forgets every notification. */
+void stage_notices_forget(void);
+
 /* The app that is open, NULL when none is. */
 const os_app_t *stage_app(void);
 

@@ -49,6 +49,8 @@ static void status(void)
     } cases[] = {
         {"status-weak", {"Thu 17 Dec", 1, 0, false}},
         {"status-fair", {"A very long line of text that has to end before the icons", 2, 100, false}},
+        {"status-bell", {"A very long line of text that has to end before the icons", 2, 100, true}},
+        {"status-bell-offline", {"14:05", 0, 100, true}},
         {"status-offline", {NULL, 0, 150, false}},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {

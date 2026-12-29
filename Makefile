@@ -7,7 +7,7 @@ CFLAGS  := -std=c17 -D_DEFAULT_SOURCE -O2 -g $(WARN) \
            -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/shell/include \
            -Icomponents/board/include -Icomponents/system/include -Icomponents/audio/include \
            -Icomponents/player/include -Icomponents/radio/include -Icomponents/update/include \
-           -Icomponents/portal/include -Icomponents/shot/include \
+           -Icomponents/portal/include -Icomponents/shot/include -Icomponents/inbox/include \
            -Isdk -Isdk/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
@@ -15,7 +15,7 @@ LDLIBS  := -lm
 LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c components/ui/src/*.c) \
            $(wildcard components/shell/src/*.c components/audio/src/*.c) components/board/src/sweep.c \
            $(wildcard components/player/src/*.c) $(wildcard components/update/src/*.c) \
-           $(wildcard components/portal/src/*.c) \
+           $(wildcard components/portal/src/*.c) components/inbox/src/inbox.c \
            components/system/src/awake.c components/system/src/keymap.c components/system/src/catalog.c \
            components/system/src/forecast.c components/system/src/album.c components/system/src/chat_wire.c \
            components/system/src/album_jpeg.c \
@@ -52,7 +52,7 @@ TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
 TESTS   += $(BUILD)/test_s3_clock_probe
-TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_recorder $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
+TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_recorder $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil $(BUILD)/test_s3_notify
 TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts $(BUILD)/test_s3_sideload
 TESTS   += $(BUILD)/test_s3_accounts
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
@@ -1376,6 +1376,14 @@ $(BUILD)/test_s3_civil: targets/s3/tests/test_civil.c targets/s3/civil.c targets
                         components/system/src/city_api.c components/shell/include/shell/date.h \
                         $(S3_PREFS) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/targets/s3 -o $@ $< targets/s3/civil.c \
+	    components/system/src/city_api.c targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+# Notifications on the board, with the real store, civil time and banner.
+$(BUILD)/test_s3_notify: targets/s3/tests/test_notify.c targets/s3/notify.c targets/s3/civil.c targets/s3/banner.c \
+                         components/system/src/city_api.c $(wildcard targets/s3/*.h targets/s3/card/*.h) \
+                         $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -I$(TEXT)/targets/s3 -o $@ $< $(addprefix targets/s3/,notify.c civil.c banner.c) \
 	    components/system/src/city_api.c targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
 # What an app may ask of os_http, without a network or a card.
