@@ -58,5 +58,6 @@ Gdy **Ustawienia → Czas → Ustaw automatycznie** jest włączone, komputer po
 | [USB](usb.md) | Karta jako pendrive, pliki z przeglądarki, klawiatura i mysz |
 | [Wi-Fi](wifi.md) | Łączenie z siecią, kiedy działa, czas |
 | [Bluetooth](bluetooth.md) | Cardputer jako klawiatura i mysz bez kabla |
+| [PIN](lock.md) | Blokada ekranu, przed czym chroni PIN, co gdy go zapomnisz |
 | [Aktualizacje i powrót](updates.md) | Nowa wersja, wersja, która nie startuje, kopia zapasowa |
 | [Gdy coś nie działa](troubleshooting.md) | Co znaczy komunikat i co zrobić |

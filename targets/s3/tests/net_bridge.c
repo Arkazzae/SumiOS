@@ -10,6 +10,7 @@
 #include "../net/portal.c" /* For its memory. */
 #include "../civil.h"
 #include "../home.h"
+#include "../lock.h"
 #include "../preferences.h"
 #include "../store.h"
 #include "../vault.h"
@@ -58,6 +59,8 @@ bool os_time(os_time_t *time)
  * away. civil.c's rules have a test of their own. */
 static int64_t wall = INT64_C(1700000000000000);
 int64_t s3_wall_utc(void) { return wall; }
+static bool behind_pin; /* The device is locked. */
+bool s3_locked(void) { return behind_pin; }
 bool s3_wall_offer(int64_t utc_us, int64_t earliest)
 {
     if (wall != INT64_MIN || utc_us < earliest * 1000000)
@@ -676,6 +679,8 @@ int main(int argc, char **argv)
             continue;
         } else if (size == 2009) {
             wall = INT64_MIN;
+        } else if (size == 2013) {
+            behind_pin = !behind_pin;
         } else if (size == 2012) {
             later += 60;
         } else if (size == 2010) {

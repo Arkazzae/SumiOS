@@ -577,6 +577,7 @@ SHELL = "components/shell/src/"
 LIVE, HOME, LAUNCHER = SHELL + "live.c", SHELL + "home.c", SHELL + "launcher.c"
 SEARCH, SETTINGS = SHELL + "search.c", SHELL + "settings.c"
 ACCOUNT = "targets/s3/account.c"
+DESKTOP = "targets/s3/desktop.c"
 LETTER = "a letter or digit"
 G0 = ("targets/s3/runtime.c", "event = (os_key_t){.code = GO_HOME, .kind = OS_PRESS}")
 # The tables of docs/owner/keys.md in their order, up to the one about typing, which
@@ -586,7 +587,8 @@ KEYS = [
      ("Fn - Fn =", {"Fn": (LIVE, "(key.held & OS_FN) && (volume_step(key.code)"),
                     "-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
      ("Fn M", {"Fn": LIVE, "M": (LIVE, "key.code == 'M'")}),
-     ("Fn A", {"Fn": (ACCOUNT, "event->held & OS_FN"), "A": (ACCOUNT, "event->code == 'A'")})],
+     ("Fn A", {"Fn": (ACCOUNT, "event->held & OS_FN"), "A": (ACCOUNT, "event->code == 'A'")}),
+     ("Fn L", {"Fn": (DESKTOP, "event->held & OS_FN"), "L": (DESKTOP, "case 'l':")})],
     [("Enter →", {"Enter": HOME, "→": HOME}), ("", {LETTER: (HOME, "start_search(")}),
      ("- =", {"-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
      ("← →", {"←": LIVE, "→": LIVE}), ("↓", {"↓": LIVE}), ("Space", {"Space": (LIVE, "case ' ':")})],
@@ -613,6 +615,11 @@ NUMBERS = [
      "components/portal/include/portal/auth.h", "PORTAL_WRONG_TO_LOCK = 3,"),
     ("usb.md", "wait 30 seconds", "odczekać 30 sekund",
      "components/portal/include/portal/auth.h", "PORTAL_FIRST_WAIT = 30,"),
+    ("lock.md", "4 to 8 digits", "od 4 do 8 cyfr", "targets/s3/lock.h", "S3_PIN_LEAST = 4, S3_PIN_MOST = 8,"),
+    ("lock.md", "After five wrong ones", "Po pięciu złych", "targets/s3/lock.h", "S3_LOCK_TRIES = 5 "),
+    ("lock.md", "wait 30 seconds, and after each one more 1, 2, 5 and then 15 minutes",
+     "czekasz 30 sekund, a po każdym kolejnym 1, 2, 5 i potem 15 minut",
+     "targets/s3/lock.c", "{30, 60, 120, 300, 900}"),
     ("troubleshooting.md", "for 15 seconds", "przez 15 sekund",
      "targets/s3/guard.h", "S3_GUARD_LIMIT = 15000,"),
 ]

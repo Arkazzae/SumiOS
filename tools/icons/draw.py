@@ -373,13 +373,19 @@ def moon():
     return solid((_at(cx, cy, r, toward + half), outer + inner))
 
 
+def camera():
+    """The lens is a disc in a cut ring, a gap wide."""
+    return solid(tile(3, 8, 29, 27, 4.6), tile(10.5, 4.6, 21.5, 12, 2.2, "ne")) + \
+        cut(circle(16, 17.4, 6.2)) + solid(circle(16, 17.4, 3.2))
+
+
 ICONS = {
     "clock": clock, "weather": weather, "files": files, "music": music, "notes": notes, "snake": snake, "games": games, "emulators": emulators,
     "calculator": calculator, "terminal": terminal, "recorder": recorder, "remote": remote, "store": store,
     "settings": settings, "radio": radio, "wifi": wifi, "wifi-2": lambda: wifi(2), "wifi-1": lambda: wifi(1),
     "battery": battery, "bluetooth": bluetooth, "lock": lock, "search": search, "sound": sound, "mute": mute, "install": install,
     "timer": timer, "play": play, "pause": pause, "next": following, "previous": previous, "file": file,
-    "text": text, "send": send, "done": done, "moon": moon, "card": card,
+    "text": text, "send": send, "done": done, "moon": moon, "card": card, "camera": camera,
 }
 
 

@@ -11,6 +11,7 @@
 | `Fn` + `-`, `Fn` + `=` | Ciszej, głośniej. Na ekranie głównym, liście apek i w Ustawieniach, nie w apce |
 | `Fn` + `M` | Wyłącza i włącza dźwięk, w tych samych miejscach |
 | `Fn` + `A` | Konto otwartej apki, jeśli go używa |
+| `Fn` + `L` | Od razu blokuje urządzenie, gdy ma [PIN](lock.md) |
 
 Gdy ekran jest ciemny, pierwszy klawisz tylko go zapala.
 

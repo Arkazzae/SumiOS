@@ -11,6 +11,7 @@
 | `Fn` + `-`, `Fn` + `=` | Quieter, louder. On the home screen, the launcher and Settings, not inside an app |
 | `Fn` + `M` | Sound off and on, in the same places |
 | `Fn` + `A` | The account of the app that is open, if it uses one |
+| `Fn` + `L` | Locks the device now, once it has a [PIN](lock.md) |
 
 The first key on a dark screen only lights it.
 

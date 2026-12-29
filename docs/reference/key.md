@@ -31,7 +31,7 @@ typedef struct {
 | Alt + a c e l n o s x z | ą ć ę ł ń ó ś ź ż, capitals with Shift |
 | Ctrl + c | `'c'`, with `OS_CTRL` in `held` |
 
-Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app.
+Fn + Shift, pressed and let go, turns Caps on and off. G0 never reaches the app, nor does Fn + L once the owner has set a PIN: it locks the device. While it is locked an app gets no key but the release of one that was already down.
 
 ### Two layouts
 
