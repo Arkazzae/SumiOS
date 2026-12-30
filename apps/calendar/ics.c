@@ -1,6 +1,12 @@
 /* iCalendar, RFC 5545, read a few bytes at a time and written line by line. A file comes from a
  * stranger: every number in it is checked before it is used, and a line of any length costs only
  * the bytes kept of it. */
+
+/* Keep the calendar and its dictionaries in one page of flash. */
+#ifdef __XTENSA__
+#pragma GCC optimize("Os")
+#endif
+
 #include <stdio.h>
 #include <string.h>
 

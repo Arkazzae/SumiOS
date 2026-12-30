@@ -40,6 +40,7 @@
 #define VP_LEVEL 5              /* an interrupt that is never enabled */
 #define VP_STACK 6              /* a task left its stack */
 #define VP_DEAF 7               /* it did not stand still for the flash (across.h) */
+#define VP_TAKEN 8              /* it never ran: a large app's pictures have CPU1 (../core1.h) */
 
 #ifndef __ASSEMBLER__
 #include <stdbool.h>
@@ -64,7 +65,8 @@ typedef struct {
     volatile uint32_t done;
 } vp_shot_t;
 
-/* From CPU0. main() starts the kernel's tasks and ends in vk_run(). */
+/* From CPU0. main() starts the kernel's tasks and ends in vk_run(). While the
+ * other user of CPU1 has it, vp_fault says VP_TAKEN and nothing runs. */
 void vp_start(void (*main)(void));
 void vp_stop(void);
 /* Stops CPU1 where it is, also behind its mask, and gets its registers. False

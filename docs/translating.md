@@ -1,6 +1,6 @@
 # Translating
 
-SumiOS speaks English, Polish and Russian. Adding a language is one file, and you can do it in the browser.
+SumiOS speaks English, French, German, Polish, Russian and Spanish. Adding a language is one file, and you can do it in the browser.
 
 ## Where the texts are
 
@@ -14,7 +14,7 @@ The format is i18next JSON v4, flat, which translation sites such as Weblate and
 
 ### Web Portal
 
-The [Portal dictionaries](../components/portal/text) support English, Polish and Russian. They use single braces such as `{name}`, ordered arrays for choices, and objects for plural forms. Keep every file complete. See [Translating the Portal](portal.md#translating-the-portal) for details. The instructions below apply to the system and apps.
+The [Portal dictionaries](../components/portal/text) support the same languages. They use single braces such as `{name}`, ordered arrays for choices, and objects for plural forms. Keep every file complete. See [Translating the Portal](portal.md#translating-the-portal) for details. The instructions below apply to the system and apps.
 
 ## Adding a language in the browser
 
@@ -63,4 +63,4 @@ A number that can be a fraction is written `{{count, fraction}}`. A fraction tak
 ## What is not automatic
 
 - The fonts cover Latin script (Western and Central Europe, Turkish, Romanian and the Baltic languages) and the Cyrillic of Russian, Ukrainian, Belarusian, Bulgarian, Serbian and Macedonian. Greek and others need new fonts first.
-- Search ignores case, also in Cyrillic, the marks of Polish letters and the dots of `ё`, so `zolty` finds `Żółty`. Marks of other languages have to be typed. The rule is in [`components/shell/src/find.c`](../components/shell/src/find.c).
+- Search ignores case, also in Cyrillic, the marks of Polish and Western European letters and the dots of `ё`, so `zolty` finds `Żółty` and `reglages` finds `Réglages`. Other marks have to be typed. The rule is in [`components/shell/src/find.c`](../components/shell/src/find.c).

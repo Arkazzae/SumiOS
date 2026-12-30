@@ -415,8 +415,9 @@ def official(qemu, directory):
 
 def card_apps(qemu, directory):
     """Apps on the card: copied, refused, run, evicted and run again without
-    the card, one with services no other app imports. Only the apps
-    partition and the official list change."""
+    the card, one with services no other app imports. One from outside starts
+    when the owner allowed it, also at the next start, without the card. Only
+    the apps partition, the official list and the settings change."""
     with tempfile.TemporaryDirectory(prefix="sumi-flash-") as work:
         disk = Path(work) / "card-apps.raw"
         shutil.copyfile(directory / "card-apps.raw", disk)
@@ -424,16 +425,22 @@ def card_apps(qemu, directory):
         boot(qemu, disk.parent, disk.name, ["S3:primary", "@apps-start", "@apps-look",
                                             "@apps-foreign", "@apps-mismatch", "@apps-spare",
                                             "@apps-probe", "@apps-wide", "@apps-evict", "@apps-without-card",
-                                            "@apps-done"],
+                                            "@outside-asks", "@outside-allowed", "@apps-done"],
              persist=True)
         after = disk.read_bytes()
+        boot(qemu, disk.parent, disk.name, ["S3:primary", "@apps-start", "@outside-again", "@outside-off",
+                                            "@outside-dropped", "@apps-done"], persist=True)
+        again = disk.read_bytes()
     sys.path.insert(0, str(ROOT / "tools"))
     from flash_layout import partitions
-    apps = partitions()["apps"]
+    apps, settings = partitions()["apps"], partitions()["settings"]
+    if again[apps.offset:apps.offset + apps.size] != after[apps.offset:apps.offset + apps.size]:
+        raise RuntimeError("An app from outside wrote to the library at its second start")
     end = apps.offset + apps.size
     official = (0xb000, 0xf000)
     changed = [i for i in range(0, len(before), 4096) if before[i:i + 4096] != after[i:i + 4096]]
-    outside = [i for i in changed if not (apps.offset <= i < end or official[0] <= i < official[1])]
+    outside = [i for i in changed if not (apps.offset <= i < end or official[0] <= i < official[1] or
+                                          settings.offset <= i < settings.offset + settings.size)]
     if outside:
         raise RuntimeError(f"Card apps changed flash outside the library: {[hex(i) for i in outside]}")
     if not any(apps.offset <= i < end for i in changed):
@@ -466,6 +473,30 @@ def recovers(qemu, directory, startup):
             raise RuntimeError("The factory reset left values in flash")
 
 
+def guest(qemu, directory):
+    """Another firmware's whole stay: written, started, back after three short runs, removed."""
+    source = directory / "guest.raw"
+    with tempfile.TemporaryDirectory(prefix="sumi-guest-") as work:
+        disk = Path(work) / source.name
+        shutil.copyfile(source, disk)
+        before = disk.read_bytes()
+        again = ["S3:loader", "S3:primary"]
+        boot(qemu, disk.parent, disk.name,
+             ["S3:primary", "@pages", "@pages", "@installed", *again, "S3:guest", "@guest 1 cause 03",
+              *again, "S3:guest", "@guest 2 cause 12", *again, "S3:guest", "@guest 3 cause 12",
+              # The guest restarts the CPU alone. The system wants a whole reset for itself.
+              *again, *again, "@pages", "@back", "@pages", "@removed"], persist=True)
+        after = disk.read_bytes()
+        # The table is the old one again. The sectors that may differ are
+        # the two slots' records, the guest's own and its room.
+        room = [(0x9000, 0xB000), (0xF000, 0x10000), (0x2C0000, 0x770000)]
+        at = 0
+        for start, end in [*room, (len(before), len(before))]:
+            if before[at:start] != after[at:start]:
+                raise RuntimeError(f"The guest's stay changed flash before {start:#x}")
+            at = end
+
+
 def product(startup):
     """The packaged board as delivered starts in its first setup."""
     frame = first_picture("start-apps")[-1]
@@ -489,16 +520,47 @@ def starts(qemu, directory, startup):
             raise RuntimeError("The first setup wrote outside the settings volume")
 
 
+def flow(qemu, directory, startup):
+    """The boot menu by keys alone: a guest copied from the card and started,
+    the page after its three short runs, the removal, and the window."""
+    source = directory / "flow.raw"
+    with tempfile.TemporaryDirectory(prefix="sumi-flow-") as work:
+        disk = Path(work) / source.name
+        shutil.copyfile(source, disk)
+        before = disk.read_bytes()
+        begin = ["F" if line[0] == "F" else line for line in startup]
+        again = ["S3:loader", "S3:primary"]
+        boot(qemu, disk.parent, disk.name,
+             [*product(startup), "@flow-ready", *again, "S3:guest", "@guest 1 cause 03",
+              *again, "S3:guest", "@guest 2 cause 12", *again, "S3:guest", "@guest 3 cause 12",
+              *again, "S3:loader", *begin, "@flow-back", "@flow-removed",
+              "S3:loader", *begin, "@flow-over"], persist=True)
+        after = disk.read_bytes()
+        # The settings, the two slots' records, the guest's own and its room, and
+        # the shelf, which the system makes with a card in. This guest is small:
+        # the apps stay as they are.
+        room = [(0x9000, 0xB000), (0xF000, 0x20000), (0x2C0000, 0x530000), (0x7F0000, 0x7F1000)]
+        at = 0
+        for start, end in [*room, (len(before), len(before))]:
+            if before[at:start] != after[at:start]:
+                raise RuntimeError(f"The boot menu changed flash before {start:#x}")
+            at = end
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
     parser.add_argument("--apps", action="store_true")
+    parser.add_argument("--guest", action="store_true", help="only the start of another firmware")
     args = parser.parse_args()
     directory = args.directory.resolve(strict=True)
     qemu = shutil.which(os.environ.get("QEMU_XTENSA", "qemu-system-xtensa"))
     if not qemu:
         sys.exit("Set QEMU_XTENSA to Espressif qemu-system-xtensa with the esp32s3 machine")
     qemu = os.path.abspath(qemu)
+    guest(qemu, directory)
+    if args.guest:
+        return
     boot(qemu, directory, "update.raw", ["S3:primary", "@update-vector", "@update-public",
                                           "@update-file", "@update-done"])
     official(qemu, directory)
@@ -569,12 +631,11 @@ def main():
         boot(qemu, directory, "hid.raw",
              [*startup, "@hid-local", "@hid-online", "@hid-key", "@motion-offline",
               "@hid-mouse", "@hid-ok", "@hid-news"])
-        # A mark every 12 rounds, so that each wait covers a quarter. Its flash
-        # has one more app, the large one (disk.py).
-        larger = [f"@apps {len(apps) + 1}" if line.startswith("@apps") else line for line in startup]
+        # Arena swaps Radio and Files for Large and Search, keeping the same count.
         boot(qemu, directory, "arena.raw",
-             [*larger, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20",
-              "@arena-gameboy", "@arena-nes", "@arena-p8", "@arena-ok"])
+             [*startup, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20",
+              "@arena-card-apps", "@arena-gbc", "@arena-gameboy", "@arena-nes", "@arena-p8",
+              "@arena-snes", "@arena-sms-gg", "@arena-pce", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",
                      [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-beside", "@portal-ok"])
         loads = re.findall(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M)
@@ -589,6 +650,7 @@ def main():
               "@vault-open", "@vault-ok"])
         recovers(qemu, directory, startup)
         starts(qemu, directory, startup)
+        flow(qemu, directory, startup)
         boot(qemu, directory, "voice.raw",
              [*startup, "@voice-saved", "@voice-paused", "@voice-end", "@voice-offline", "@voice-ok",
               "@player-app", "@player-background", "@player-end"])

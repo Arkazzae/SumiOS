@@ -9,6 +9,31 @@ let TEXTS
 // The element shows a text of the page, up to its first placeholder.
 const shows = async (element, text) => assert((await element.innerText()).includes(text.split('{')[0].trim()), text)
 
+// The terminal comes in two steps, its window on open and the command interpreter on first use.
+async function terminalLoading(page, strings) {
+  const script = '**/win-terminal.js*', wasm = '**/terminal.wasm'
+  let release
+  const slow = new Promise(resolve => { release = resolve })
+  await page.route(script, async route => { await slow; await route.abort() }, { times: 1 })
+  await page.locator('.dt:has(img[src="/icons/terminal.svg"])').click()
+  const status = page.locator('.win .empty[role=status]')
+  await shows(status, strings.loading)
+  release()
+  await status.locator('button').waitFor()
+  await shows(status, strings.e_offline)
+  await status.locator('button').click()
+  const input = page.locator('.term-input')
+  await input.waitFor()
+  await page.route(wasm, route => route.abort(), { times: 1 })
+  await input.fill('pwd')
+  await input.press('Enter')
+  await shows(page.locator('.term-output .error'), strings.termFailed)
+  await input.fill('pwd')
+  await input.press('Enter')
+  await page.locator('.term-output').getByText('/', { exact: true }).waitFor()
+  await page.locator('.win:has(.terminal) .wx').click()
+}
+
 async function desktop(page, portal, language, shot) {
   const strings = TEXTS[language]
   const dock = id => page.locator(`.dt:has(img[src="/icons/${id}.svg"])`)
@@ -132,7 +157,7 @@ async function desktop(page, portal, language, shot) {
   await search.fill('blue')
   await search.press('Enter')
   assert(await page.locator('[name=bluetooth]').evaluate(node => node === document.activeElement))
-  await search.fill({ en: 'volume', pl: 'glosnosc', ru: 'ГРОМКОСТЬ' }[language])
+  await search.fill({ en: 'volume', es: 'volumen', fr: 'volume', de: 'Lautstärke', pl: 'glosnosc', ru: 'ГРОМКОСТЬ' }[language])
   await shot('settings-search')
   await search.press('Enter')
   assert(await volume.evaluate(node => node === document.activeElement))
@@ -273,7 +298,7 @@ const fulfil = (route, answer) => route.fulfill({ headers: { 'Access-Control-All
 async function test(browser, language, storeFlash) {
   const { createPortal, seed } = await import('./mock.mjs')
   const card = mkdtempSync(join(tmpdir(), 'sumi-card-'))
-  seed(card, language)
+  seed(card, language, 'en')
   const portal = createPortal({ card, language, storeFlash, dev: language !== 'en', screen: process.env.PORTAL_TEST_APP || 'test' })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -318,7 +343,7 @@ async function test(browser, language, storeFlash) {
     await click('.dt:has(img[src="/icons/launcher.svg"])')
     await wait('.app-icon svg')
     await one('.launcher-search input').fill('radio')
-    assert.equal(await page.locator('.app-tile').count(), expected)
+    assert.equal(await page.locator('.app-tile[data-device]').count(), expected)
     await page.keyboard.press('Escape')
     await wait(ready)
   }
@@ -330,6 +355,7 @@ async function test(browser, language, storeFlash) {
     await wait(store)
     await wait('.pill .pill-part:text-is("USB")')
     if (started) await started
+    await terminalLoading(page, TEXTS[language])
     await desktop(page, portal, language, shot)
     assert.deepEqual(calls, [])
     await click(store)
@@ -777,11 +803,11 @@ async function noteEditor(page, card, language, press, shot) {
   await writing
   await page.keyboard.insertText('Hel')
   release()
-  await pane.getByText(strings.unsaved).waitFor()
+  await pane.getByText(strings.unsaved, { exact: true }).waitFor()
   assert.equal(readFileSync(file, 'utf8'), sent)
   assert.equal(await area.inputValue(), sent + 'Hel')
   await press('Control+s')
-  await pane.getByText(strings.saved).waitFor()
+  await pane.getByText(strings.saved, { exact: true }).waitFor()
   assert.equal(readFileSync(file, 'utf8'), sent + 'Hel')
   await page.unroute('**/api/file?*Port.txt*')
   await press('Control+f')
@@ -796,12 +822,12 @@ async function noteEditor(page, card, language, press, shot) {
   await pane.locator('.note-banner').waitFor()
   assert.equal(readFileSync(file, 'utf8'), 'Device edit')
   await button('saveCopy').click()
-  await pane.getByText(strings.saved).waitFor()
+  await pane.getByText(strings.saved, { exact: true }).waitFor()
   assert.equal(readFileSync(join(card, 'notes/New port (' + strings.copySuffix + ').txt'), 'utf8'), sent + 'Hel')
   await title.fill('Harbour')
   await press('Control+s')
   await rows.getByText('Harbour', { exact: true }).waitFor()
-  await pane.getByText(strings.saved).waitFor()
+  await pane.getByText(strings.saved, { exact: true }).waitFor()
   assert.equal(readFileSync(join(card, 'notes/Harbour.txt'), 'utf8'), sent + 'Hel')
 
   // The oldest note is outside the initial set of previews. Larger files are title-only.
@@ -911,6 +937,10 @@ async function paintEditor(page, language, press, shot) {
   await press('Control+s')
   await pane.locator('.paint-alert .link').waitFor()
   assert((await pane.locator('.paint-alert').innerText()).includes(strings.drawingTaken))
+  await pane.locator('.paint-name').fill('☕'.repeat(120))
+  await press('Control+s')
+  await pane.locator(`option[value="${'☕'.repeat(80)}.bmp"]`).waitFor({ state: 'attached' })
+  await pane.locator('.paint-name').fill(original)
   page.once('dialog', d => d.accept())
   await pane.locator('select').selectOption({ value: original + '.bmp' })
   await pane.locator('.paint-save button:enabled').first().waitFor()
@@ -1091,6 +1121,31 @@ async function desktopInteractions(page, language, press, shot) {
   await page.mouse.up()
   await press('Escape')
   assert.equal(await page.locator('.win').count(), 0)
+
+  // The other windows have an icon in the dock only while they are open.
+  const seen = () => dock.locator('.dt:visible').evaluateAll(buttons => buttons.map(el => el.dataset.shortcut))
+  const always = await seen(), radio = dock.locator('[data-shortcut=radio]')
+  assert.deepEqual(always, ['launcher', 'screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal'])
+  const open = async id => {
+    await dock.locator('[data-shortcut=launcher]').click()
+    await page.locator(`.app-tile:has(img[src$="/${id}.svg"])`).click()
+  }
+  await open('radio')
+  await page.locator('.radio-pane').waitFor()
+  assert.deepEqual(await seen(), [...always.slice(0, -1), 'radio', 'terminal'])
+  await page.locator('.win:has(.radio-pane) .wc[data-shortcut=minimize]').click()
+  assert(await radio.evaluate(el => el === document.activeElement))
+  assert.equal(await dock.locator('.dock-item:has([data-shortcut=radio]) .mark').getAttribute('data-state'), 'min')
+  await radio.press('Shift+ArrowLeft')
+  assert.deepEqual(await seen(), [...always.slice(0, -2), 'radio', 'settings', 'terminal'])
+  await radio.click()
+  await page.locator('.radio-pane').waitFor()
+  await press('Alt+w')
+  assert.deepEqual(await seen(), always)
+  assert(await dock.locator('[data-shortcut=launcher]').evaluate(el => el === document.activeElement))
+  await dock.locator('[data-shortcut=launcher]').click({ button: 'right' })
+  await item('restoreDock').click()
+  assert.deepEqual(await order(), first)
   await button('.tb-system').hover()
   await page.mouse.down()
   await item('settings').hover()
@@ -1206,7 +1261,7 @@ async function touchDesktop(browser, desktop, language) {
 async function shortcuts(browser, language) {
   const { createPortal, seed } = await import('./mock.mjs')
   const card = mkdtempSync(join(tmpdir(), 'sumi-keys-'))
-  seed(card, language)
+  seed(card, language, 'en')
   const portal = createPortal({ card, language })
   await new Promise(resolve => portal.server.listen(0, '127.0.0.1', resolve))
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
@@ -1339,7 +1394,7 @@ async function shortcuts(browser, language) {
 async function main() {
   // Exercise ordinary device HTTP without Web Crypto. All device traffic stays on loopback.
   ;({ TEXTS } = await import('../../components/portal/text/load.mjs'))
-  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_BIN, args: ['--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_BIN, args: ['--mute-audio', '--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
   try {
     const languages = Object.keys(TEXTS)
     for (const l of languages) await shortcuts(browser, l)

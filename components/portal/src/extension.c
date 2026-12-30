@@ -94,7 +94,8 @@ bool portal_extension_card_path(const char *id, char path[PORTAL_EXTENSION_CARD_
  * components/portal/web/ext-bridge.js leaves out the services whose windows are carried. */
 static const char *const reserved[] = {
     "screen", "files", "notes", "paint", "store", "settings", "terminal", "launcher",
-    "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel",
+    "calendar", "flashcards", "reader",
+    "radio", "music", "recorder", "sushi", "mail", "nami", "news", "docker", "ftp", "ssh", "poll", "cancel",
 };
 
 const portal_extension_file_t *portal_extension_carried(const portal_extension_t *window,

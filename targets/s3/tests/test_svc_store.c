@@ -51,6 +51,8 @@ bool settings_forget(const char *id, const os_package_t *p)
     return may_forget;
 }
 void settings_gone(const char *id) { snprintf(gone, sizeof gone, "%s", id); }
+void s3_notify_gone(const char *id);
+void s3_notify_gone(const char *id) { CHECK(!strcmp(id, gone)); }
 bool settings_files(const char *id, const os_package_t *p) { (void)id; (void)p; return has_files; }
 
 enum { PAGES = 44 };
@@ -117,10 +119,24 @@ static void *memory(void) { return s3_fiber_self() ? NULL : library_memory; }
 static const os_app_t running = {.api = SUMIOS_API};
 static const os_app_t *map(const image_t *pin, uint32_t at) { (void)pin; (void)at; return &running; }
 
+/* The one build from outside that the owner allowed, if any. */
+static const uint8_t *permitted;
+static bool allowed(const uint8_t *sha256)
+{
+    if (!permitted || !sha256)
+        return permitted;
+    uint8_t d[32];
+    s3_sha256_t h;
+    s3_sha256_begin(&h);
+    s3_sha256_add(&h, permitted, ((const os_package_t *)(const void *)permitted)->size);
+    s3_sha256_end(&h, d);
+    return !memcmp(d, sha256, sizeof d);
+}
+
 static const s3_apps_board_t board = {
     .flash = {part, PAGES, part_read, part_program, part_erase}, .map = map,
     .listed = s3_official, .named = s3_official_named, .memory = memory,
-    .each = s3_official_each,
+    .each = s3_official_each, .allowed = allowed,
 };
 
 /* ---- Packages and what the source says of them ----------------------------- */
@@ -414,7 +430,7 @@ static void offers(void)
     on_list("radio", "2.0.0", PACKAGE, g);
     snprintf(versions, sizeof versions, "%s,%s", says("2.0.0", SUMIOS_API - 1, PACKAGE, g, "store/radio/2.0.0.app"),
              says("3.0.0", SUMIOS_API + 1, PACKAGE, e, "store/radio/3.0.0.app"));
-    in_index("radio", "\"summary\":\"My own words\",", versions);
+    in_index("radio", "\"summary\":\"My own words\",\"author\":\"KikyTokamuro\",", versions);
     publish();
 
     link_store_t f = look();
@@ -432,6 +448,7 @@ static void offers(void)
     o = offer("radio");
     REQUIRE(o);
     CHECK(o->state == LINK_APP_TOO_NEW && !strcmp(o->version, "3.0.0") && !strcmp(o->summary, "My own words"));
+    CHECK(!strcmp(o->author, "KikyTokamuro") && !offer("clock")->author[0]);
     CHECK(!strcmp(offer("level")->name, "The level"));
     /* What does not run here does not install, whatever asks. */
     unsigned before = shared->requests;
@@ -445,10 +462,11 @@ static void offers(void)
           !strcmp(offer("clock")->summary, "Мировое время, таймер, секундомер и Pomodoro."));
     CHECK(!strcmp(offer("radio")->summary, "My own words"));
 
-    /* A language without translations, and English stays as the index has it. */
+    /* A name from the index and a translated summary. English keeps the source. */
     svc_store_look(room, "de", 0, false);
     drive(NULL);
-    CHECK(!strcmp(offer("clock")->name, "Uhr") && !strncmp(offer("clock")->summary, "The time", 8));
+    CHECK(!strcmp(offer("clock")->name, "Uhr") &&
+          !strcmp(offer("clock")->summary, "Weltuhr, Timer, Stoppuhr und Pomodoro"));
     svc_store_look(room, "en", 0, false);
     drive(NULL);
     CHECK(!strcmp(offer("clock")->name, "The clock") && !strncmp(offer("clock")->summary, "The time", 8));
@@ -523,6 +541,37 @@ static void disagreement(void)
     publish();
     CHECK_EQ(look().total, 1);
     CHECK(offer("snake") && !offer("snake")->icon_size);
+}
+
+/* An app without an author is official, so a broken one is no offer. */
+static void authors(void)
+{
+    static const struct {
+        const char *json;
+        bool good;
+    } all[] = {
+        {"\"author\":\"Zażółć gęślą jaźń Olaa\",", true}, /* 31 bytes. */
+        {"\"author\":\"Zażółć gęślą jaźń Olaaa\",", false},
+        {"\"author\":\"\",", false},
+        {"\"author\":null,", false},
+        {"\"author\":7,", false},
+        {"\"author\":[\"Ola\"],", false},
+        {"\"author\":{\"pl\":\"Ola\"},", false},
+        {"\"author\":\"Ola\",\"author\":\"Ala\",", false},
+    };
+    for (unsigned i = 0; i < sizeof all / sizeof *all; ++i) {
+        nothing();
+        device(false);
+        simple("level", "1.1.0");
+        uint8_t *a = make("snake", "1.0.0", PACKAGE, SUMIOS_API);
+        on_list("snake", "1.0.0", PACKAGE, a);
+        in_index("snake", all[i].json, says("1.0.0", SUMIOS_API, PACKAGE, a, "store/snake/1.0.0.app"));
+        publish();
+        CHECK_EQ(look().total, 1 + all[i].good);
+        CHECK(offer("level") && !offer("level")->author[0]);
+        const link_app_t *o = offer("snake");
+        CHECK(!o == !all[i].good && (!o || strlen(o->author) == 31));
+    }
 }
 
 /* The list alone says it, and only with its signature. */
@@ -1254,6 +1303,68 @@ static void pages(void)
     CHECK(state_of("app-18") == LINK_APP_INSTALLED && state_of("app-00") == LINK_APP_INSTALLED);
 }
 
+/* Flash has a build from outside that the owner allowed, newer than the
+ * official version or the same. The Store offers the official one all the
+ * same, and it takes that place, also when flash has no room for both. */
+static void outside(bool card, bool same, bool full)
+{
+    char v[16];
+    nothing();
+    device(card);
+    uint8_t *theirs = simple("level", "1.1.0");
+    publish();
+    package("level", "1.1.0", theirs);
+    const char *version_of_mine = same ? "1.1.0" : "2.0.0";
+    uint8_t *mine = make("level", version_of_mine, PACKAGE, SUMIOS_API);
+    mine[PACKAGE - 1] ^= 1;
+    ((os_package_t *)(void *)mine)->crc = catalog_crc(0, mine + 16, PACKAGE - 16);
+    put_in_flash(0, mine);
+    for (unsigned i = 1; full && i < PAGES - 1; ++i) {
+        char id[16];
+        snprintf(id, sizeof id, "fill-%02u", i);
+        put_in_flash(i, make(id, "1.0.0", 1024, SUMIOS_API));
+    }
+    s3_apps_start(&board, 200);
+
+    /* Not allowed, so it is only an app of that version. */
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    CHECK_EQ(state_of("level"), LINK_APP_INSTALLED);
+    permitted = mine;
+    CHECK_EQ(look().state, LINK_STORE_READY);
+    const link_app_t *a = offer("level");
+    CHECK(a && a->state == LINK_APP_UPDATE && !strcmp(a->have, version_of_mine) && !strcmp(a->version, "1.1.0"));
+    if (full && !card) {
+        FAILED(install("level", NULL), LINK_STORE_NO_ROOM);
+        CHECK(!strcmp(in_flash("level"), version_of_mine));
+    } else {
+        CHECK_EQ(install("level", NULL).state, LINK_STORE_DONE);
+        CHECK(s3_install_flash("level") && !memcmp(s3_install_flash("level"), theirs, PACKAGE));
+        CHECK_EQ(on_card("level", v), card);
+        CHECK_EQ(look().state, LINK_STORE_READY);
+        CHECK(state_of("level") == LINK_APP_INSTALLED && !strcmp(offer("level")->have, "1.1.0"));
+    }
+
+    /* A file on the card that is not the Store's is in the way as ever. */
+    if (card) {
+        os_file_t *file = os_open("/apps/mine.app", OS_WRITE);
+        REQUIRE(file && os_write(file, mine, PACKAGE) && os_close(file));
+        os_entry_t e;
+        os_folder_t *f = os_folder_open("/apps");
+        char own[sizeof "/apps/" + sizeof e.name] = "";
+        while (f && os_folder_next(f, &e))
+            if (!strncmp(e.name, "sumi-level-", 11))
+                snprintf(own, sizeof own, "/apps/%s", e.name);
+        os_folder_close(f);
+        REQUIRE(own[0] && os_remove(own));
+        s3_files_release();
+        put_in_flash(0, mine);
+        CHECK_EQ(look().state, LINK_STORE_READY);
+        CHECK(offer("level")->card_foreign);
+        FAILED(install("level", NULL), LINK_STORE_STOPPED);
+    }
+    permitted = NULL;
+}
+
 /* A cache hit needs neither the network nor a write. Only an entire, parsed
  * index may replace the old one. A new list still changes the offers. */
 static void cached_pages(void)
@@ -1465,6 +1576,7 @@ int main(void)
 #endif
     offers();
     disagreement();
+    authors();
     lists();
     from_one_to_the_next(false);
     from_one_to_the_next(true);
@@ -1476,6 +1588,8 @@ int main(void)
     rooms();
     pages();
     cached_pages();
+    for (int i = 0; i < 8; ++i)
+        outside(i & 1, i & 2, i & 4);
     power_cuts(false);
     power_cuts(true);
     card_cuts();

@@ -317,11 +317,14 @@ int rom_erase_sector(uint32_t sector)
 
 static void transfers(unsigned n)
 {
+    unsigned writes = wrote, reads = was_read;
     /* transfer_allowed() wants an address in data RAM. Nothing reads there. */
     void *data = (void *)(uintptr_t)0x3fc92000;
     CHECK(s3_flash_erase(S3_SECTOR * (1 + n % 4)));
     CHECK(s3_flash_program(S3_SECTOR, data, S3_PAGE));
     CHECK(s3_flash_read(S3_SECTOR, data, 64));
+    CHECK_EQ(wrote, writes + 1);
+    CHECK_EQ(was_read, reads + 1);
 }
 
 static void while_it_works(void)

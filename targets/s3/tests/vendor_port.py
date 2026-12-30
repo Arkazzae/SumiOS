@@ -54,7 +54,7 @@ class Image:
                         "-Wextra", "-Werror", "-ffreestanding", "-nostdlib", "-ffunction-sections",
                         "-Wl,--wrap=vk_switch", "-I", str(v),
                         "-T", str(folder / "port.ld"), "-o", str(elf), str(port),
-                        str(v / "port_s3.c"), str(v / "across.c"), str(v / "kernel.c"), str(v / "heap.c"),
+                        str(v / "port_s3.c"), str(v.parent / "core1.c"), str(v / "across.c"), str(v / "kernel.c"), str(v / "heap.c"),
                         str(t / "vendor_port_test.c"), str(t / "vendor_port_spoil.S"), "-lgcc", "-lc"], check=True)
         self.elf = elf
         self.symbol, self.size = {}, {}
@@ -753,6 +753,7 @@ OF_THE_PORT = [
     ("the request is taken and not followed", "port_s3.c", "            vx_stand();\n",
      "            SET(intenable, GET(intenable) & ~(1u << STILL));\n"),
     ("CPU1's way to the caches stays shut", "port_s3.c", "    REG(0x600c4064) &= ~2u;", "    ;"),
+    ("a stall that software asked for stays", "../core1.c", "    CORE1_REG(0x60008000) &= ~3u;\n", ""),
     ("no answer while it waits for the bus", "across.c", "        if (get(&x.asked) & 1)\n            vx_stand();", "        ;"),
     ("CPU1 goes on by the caller's code", "across.c", "        put(&x.stands, n);\n", "        put(&x.stands, n), vk_now();\n"),
 ]
@@ -763,6 +764,8 @@ def mutants_of_the_port(folder):
     for name, file, old, new in OF_THE_PORT:
         vendor = folder / "vendor"
         shutil.copytree(ROOT / "targets/s3/vendor", vendor, dirs_exist_ok=True)
+        for beside in ("core1.c", "core1.h"):
+            shutil.copy(ROOT / "targets/s3" / beside, folder)
         text = (vendor / file).read_text()
         if text.count(old) != 1:
             sys.exit(f"{name}: {file} has changed")

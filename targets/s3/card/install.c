@@ -1,5 +1,6 @@
 /* One installer for the Portal and the device. See install.h. */
 #include "install.h"
+#include "../notify.h"
 #include "../svc/settings.h"
 #include "sumios/system.h"
 #include <stdio.h>
@@ -114,6 +115,7 @@ bool s3_install_find(s3_install_room_t *r, const char *id, s3_installed_t *it)
     }
     s3_apps_lend(NULL);
     if (it->flash) {
+        it->outside = s3_apps_outside(it->flash);
         it->api = it->flash->api;
         it->size = it->flash->size;
         memcpy(it->version, it->flash->version, sizeof it->version);
@@ -150,6 +152,7 @@ s3_install_why_t s3_install_remove(const char *id, const s3_installed_t *it)
     if (it->flash && !s3_apps_remove(id))
         return S3_INSTALL_WRITE;
     settings_gone(id);
+    s3_notify_gone(id);
     return S3_INSTALL_OK;
 }
 
@@ -248,8 +251,15 @@ s3_install_why_t s3_install_end(s3_install_room_t *r, s3_install_t *in, os_file_
     s3_sha256_end(&all, sha);
     if (in->done != in->size || memcmp(sha, in->sha256, sizeof sha))
         return S3_INSTALL_DAMAGED;
-    if (*file)
-        return publish(r, in, file, path);
+    if (*file) {
+        s3_install_why_t why = publish(r, in, file, path);
+        /* A build from outside would go on opening if its version is newer,
+         * or if flash has no room for both. */
+        const os_package_t *old = why ? NULL : s3_install_flash(in->id);
+        if (old && s3_apps_outside(old))
+            s3_apps_remove(in->id);
+        return why;
+    }
     s3_apps_lend(r->library);
     s3_apps_open_t why = s3_apps_add_end(&in->add);
     s3_apps_lend(NULL);

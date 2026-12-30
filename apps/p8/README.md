@@ -16,6 +16,9 @@ Copy self-contained `.p8` or `.p8.png` cartridges to `/p8` at the root of a FAT1
 or FAT32 microSD card. The list sorts up to 512 files by name and remembers the
 last selection. An ordinary PNG or a screenshot contains no playable program.
 
+In **Files**, press `Enter` on a `.p8` file to play it from any folder.
+Use the cartridge list for `.p8.png` files.
+
 | Key | List | Game |
 | --- | --- | --- |
 | Up / Down | Previous / next | Up / down |
@@ -31,10 +34,11 @@ the speaker. On firmware without speaker access for P8, play continues silently.
 Opening the emulator stops background music and takes the device offline.
 
 Keep the card inserted for saving. When a game has written persistent data,
-choose **Save and return**. The 256-byte save replaces the last extension, so
-`Reef.p8` uses `Reef.sav` and `Reef.p8.png` uses `Reef.p8.sav`. Each file has
-its own save, even when two games use the same cartdata identifier. Keep room
-for a second copy during a save. On error, retry or leave without saving.
+choose **Save and return**. In `/p8`, the 256-byte save replaces the last extension, so
+`Reef.p8` uses `Reef.sav` and `Reef.p8.png` uses `Reef.p8.sav`. In other folders,
+`Reef.p8` uses `Reef.p8.sav`. Each file has its own save, even when two games use
+the same cartdata identifier. Keep room for a second copy during a save. On error,
+retry or leave without saving.
 The built-in game's best score lasts until you return to the list.
 
 ## Compatibility

@@ -21,6 +21,7 @@ typedef enum {
     KIND,   /* search.c, what a result is. */
     LINE,   /* search.c and setup.c, a line of text across the screen. */
     NOTICE, /* home.c, the line below the clock. */
+    QR,     /* setup.c, beside the code of the portal. */
     HINT,   /* setup.c, in an empty field. */
     KEY,    /* setup.c, what a key does. */
     LAYOUT, /* setup.c, the same beside two keys. */
@@ -56,7 +57,37 @@ static const struct {
     {TEXT_WIFI, MAIN, CHOSEN},
     {TEXT_BLUETOOTH, MAIN, CHOSEN},
     {TEXT_INTERNET, MAIN, NONE}, /* A result too, without the word for a setting. */
+    {TEXT_ACCOUNTS, MAIN, NONE},
     {TEXT_BRIGHTNESS, FOUND, PERCENT},
+    {TEXT_LOCK, MAIN, TEXT_LOCK_OFF}, /* As above. */
+    {TEXT_LOCK, TITLE, NONE},
+    {TEXT_LOCK_OFF, VALUE, NONE},
+    {TEXT_LOCK_PIN, VALUE, NONE},
+    {TEXT_PIN_SET, ROW, NONE},
+    {TEXT_PIN_NOTE, ROW, NONE},
+    {TEXT_LOCK_WHEN, TEXT, NONE}, /* With what follows, in test_fit. */
+    {TEXT_LOCK_DARK, TEXT, NONE},
+    {TEXT_LOCK_MINUTE, TEXT, NONE},
+    {TEXT_LOCK_FIVE, TEXT, NONE},
+    {TEXT_LOCK_START, TEXT, NONE},
+    {TEXT_PIN_CHANGE, ROW, NONE},
+    {TEXT_PIN_OFF, ROW, NONE},
+    {TEXT_NOTICES, MAIN, TEXT_NOTICES_QUIET}, /* As TEXT_INTERNET. */
+    {TEXT_NOTICES, TITLE, NONE},
+    {TEXT_NOTICES_QUIET, VALUE, NONE},
+    {TEXT_NOT_DISTURB, ROW, SWITCH},
+    {TEXT_NOTICES_SOUND, ROW, SWITCH},
+    {TEXT_NOTICES_EMPTY, TEXT, NONE}, /* In test_notices, with the rest of that screen. */
+    {TEXT_NOTICES_EMPTY_LINE, TEXT, NONE},
+    {TEXT_NOTICES_CLEAR, TEXT, NONE},
+    {TEXT_MUTE, CHOICE, NONE},
+    {TEXT_UNMUTE, CHOICE, NONE},
+    {TEXT_UNMUTE, VALUE, NONE},
+    {TEXT_MUTE_BODY, TEXT, NONE},
+    {TEXT_UNMUTE_BODY, TEXT, NONE},
+    {TEXT_MUTE_SYSTEM, TEXT, NONE},
+    {TEXT_MUTE_FULL, TEXT, NONE},
+    {TEXT_NOTICES_APP_GONE, TEXT, NONE},
     {TEXT_VOLUME, FOUND, PERCENT},
     {TEXT_SCREEN_OFF, ROW, CHOSEN},
     {TEXT_DISPLAY, FOUND, CHOSEN},
@@ -174,10 +205,17 @@ static const struct {
     {TEXT_PORTAL_ADDRESS, ROW, CHOSEN},
     {TEXT_PORTAL_STARTING, VALUE, NONE},
     {TEXT_PORTAL_HOME, LINE, NONE},
+    {TEXT_PORTAL_PLAIN, QR, NONE},
     {TEXT_PORTAL_NO_WIFI, ROW, NONE},
     {TEXT_PORTAL_NO_NETWORK, ROW, NONE},
     {TEXT_PORTAL_NO_MEMORY, ROW, NONE},
     {TEXT_PORTAL_NOT_STARTED, ROW, NONE},
+    {TEXT_PORTAL_OPEN_NETWORK, ROW, NONE},
+    {TEXT_PORTAL_OPEN_NETWORK, LINE, NONE},
+    {TEXT_PORTAL_FORGOTTEN, ROW, NONE},
+    {TEXT_PORTAL_FORGOTTEN, LINE, NONE},
+    {TEXT_PORTAL_WRONG_CODES, ROW, NONE},
+    {TEXT_PORTAL_WRONG_CODES, LINE, NONE},
     {TEXT_DRIVE, FOUND, NONE},
     {TEXT_DRIVE_COMPUTER, HALF, NONE},
     {TEXT_DRIVE_OFF, DRIVE, NONE},
@@ -209,6 +247,62 @@ static const struct {
     {TEXT_DRIVE_ASK_BODY, TEXT, NONE},
     {TEXT_DRIVE_ASK_LEAVE, CHOICE, NONE},
     {TEXT_DRIVE_ASK_TAKE, CHOICE, NONE},
+    {TEXT_GUEST, MAIN, NONE}, /* A result too, without the word for a setting. */
+    {TEXT_GUEST_RUNS, TEXT, NONE}, /* This and the others in test_guest. */
+    {TEXT_GUEST_HERE, TEXT, NONE},
+    {TEXT_GUEST_PUT_1, TEXT, NONE},
+    {TEXT_GUEST_PUT_2, TEXT, NONE},
+    {TEXT_GUEST_PUT_3, TEXT, NONE},
+    {TEXT_GUEST_INSERT, TEXT, NONE},
+    {TEXT_GUEST_GIVE_NONE, UNDER, NONE},
+    {TEXT_GUEST_COPY, TEXT, NONE},
+    {TEXT_GUEST_WARNING, TEXT, NONE},
+    {TEXT_GUEST_WARNING_BODY, TEXT, NONE},
+    {TEXT_GUEST_WARNING_NOTE, TEXT, NONE},
+    {TEXT_GUEST_LOSE_BODY, TEXT, NONE},
+    {TEXT_GUEST_REPLACE_BODY, TEXT, NONE},
+    {TEXT_GUEST_FREE, TEXT, NONE},
+    {TEXT_GUEST_RESTART, DRIVE, NONE},
+    {TEXT_GUEST_RESTART_LINE, UNDER, NONE},
+    {TEXT_GUEST_RESTART_BUTTON, TEXT, NONE},
+    {TEXT_GUEST_MOVING_LINE, UNDER, NONE},
+    {TEXT_GUEST_RESTARTS, DRIVE, NONE},
+    {TEXT_GUEST_RESTARTS_LINE, UNDER, NONE},
+    {TEXT_GUEST_UNCHANGED, UNDER, NONE},
+    {TEXT_GUEST_STOPS, UNDER, NONE},
+    {TEXT_GUEST_READY, DRIVE, NONE},
+    {TEXT_GUEST_READY_LINE, UNDER, NONE},
+    {TEXT_GUEST_START, TEXT, NONE},
+    {TEXT_GUEST_LEAVING_1, UNDER, NONE},
+    {TEXT_GUEST_LEAVING_2, UNDER, NONE},
+    {TEXT_GUEST_REMOVING, DRIVE, NONE},
+    {TEXT_GUEST_REMOVE_BODY, TEXT, NONE},
+    {TEXT_GUEST_CUT, DRIVE, NONE},
+    {TEXT_GUEST_CUT_LINE, UNDER, NONE},
+    {TEXT_GUEST_CUT_BUTTON, TEXT, NONE},
+    {TEXT_GUEST_BACK, DRIVE, NONE},
+    {TEXT_GUEST_BACK_STOPPED, UNDER, NONE},
+    {TEXT_GUEST_BACK_BROKEN, UNDER, NONE},
+    {TEXT_GUEST_IN_WAY, DRIVE, NONE},
+    {TEXT_GUEST_IN_WAY_LINE, UNDER, NONE},
+    {TEXT_GUEST_NOT, DRIVE, NONE},
+    {TEXT_GUEST_NOT_LINE, UNDER, NONE},
+    {TEXT_GUEST_CHIP, DRIVE, NONE},
+    {TEXT_GUEST_CHIP_LINE, UNDER, NONE},
+    {TEXT_GUEST_CHIP_OURS, UNDER, NONE},
+    {TEXT_GUEST_DAMAGED, DRIVE, NONE},
+    {TEXT_GUEST_DAMAGED_LINE, UNDER, NONE},
+    {TEXT_GUEST_ENCRYPTED, DRIVE, NONE},
+    {TEXT_GUEST_ENCRYPTED_LINE, UNDER, NONE},
+    {TEXT_GUEST_UNSUPPORTED, DRIVE, NONE},
+    {TEXT_GUEST_UNSUPPORTED_LINE, UNDER, NONE},
+    {TEXT_GUEST_LARGE, DRIVE, NONE},
+    {TEXT_GUEST_FLASH, DRIVE, NONE},
+    {TEXT_GUEST_FLASH_LINE, UNDER, NONE},
+    {TEXT_GUEST_SETTLING, DRIVE, NONE},
+    {TEXT_GUEST_SETTLING_LINE, UNDER, NONE},
+    {TEXT_GUEST_BUSY, DRIVE, NONE},
+    {TEXT_GUEST_NO_START, DRIVE, NONE},
     {TEXT_TEST_VERSIONS, ROW, SWITCH},
     {TEXT_INSTALL_NOW, TEXT, NONE},
     {TEXT_INSTALL_AGAIN, TEXT, NONE},
@@ -251,6 +345,7 @@ static const struct {
     {TEXT_MOTION_STARTING, ROW, NONE},
     {TEXT_LAST_ERROR, ROW, CHOSEN},
     {TEXT_LAST_ERROR, TITLE, NONE},
+    {TEXT_OUTSIDE, ROW, NONE},
     {TEXT_NO_ERROR, VALUE, NONE},
     {TEXT_ERROR_NOTE, LINE, NONE},
     /* The store. Lines with numbers and buttons are checked in test_store. */
@@ -269,6 +364,7 @@ static const struct {
     {TEXT_UPDATE_ALL, MAIN, NONE},
     {TEXT_NEW_VERSION, VALUE, NONE},
     {TEXT_APP_INSTALLED, VALUE, NONE},
+    {TEXT_APP_OFFICIAL, VALUE, NONE},
     {TEXT_INSTALL, BUTTON, NONE},
     {TEXT_INSTALL_CARD, BUTTON, NONE},
     {TEXT_STORE_CARD, TEXT, NONE},
@@ -446,8 +542,10 @@ static int used(const char *l, int i)
         return max(width(UI_FONT_VALUE, "23:59"), width(UI_FONT_VALUE, text_in(l, TEXT_NOT_SET)));
     case PERCENT:
         return width(UI_FONT_VALUE, "100%");
-    default:
+    case CHOSEN:
         return chosen(l, places[i].id);
+    default:
+        return width(UI_FONT_VALUE, text_in(l, (text_t)places[i].value));
     }
 }
 
@@ -495,6 +593,9 @@ static void fit(const char *l, int i)
         break;
     case LINE:
         fits(l, s, UI_FONT_VALUE, 216);
+        break;
+    case QR:
+        fits(l, s, UI_FONT_VALUE, 118);
         break;
     case NOTICE:
         fits(l, s, UI_FONT_VALUE_STRONG, 216);
@@ -553,16 +654,13 @@ static void fit(const char *l, int i)
     }
 }
 
-/* Lines of `body` as ui_dialog wraps it under a title as wide as `title`. More than three are cut.
- */
-static int dialog_lines(const char *title, const char *body)
+/* Lines of `body` as ui_wrap breaks it, without its end at three. */
+static int wrapped(const char *body, int w)
 {
-    int w = (width(UI_FONT_APP, title) + 23) & ~1;
-    w = w < 184 ? 184 : w > 232 ? 232 : w;
     int lines = 0;
     const char *p = body, *end = body + strlen(body);
     while (p < end) {
-        size_t n = gfx_text_fit(UI_FONT_VALUE, p, (size_t)(end - p), 0, w - 24);
+        size_t n = gfx_text_fit(UI_FONT_VALUE, p, (size_t)(end - p), 0, w);
         if (p + n < end) {
             size_t k = n;
             while (k && p[k] != ' ')
@@ -574,6 +672,14 @@ static int dialog_lines(const char *title, const char *body)
         lines++;
     }
     return lines;
+}
+
+/* Lines of `body` as ui_dialog wraps it under a title as wide as `title`. More than three are cut.
+ */
+static int dialog_lines(const char *title, const char *body)
+{
+    int w = (width(UI_FONT_APP, title) + 23) & ~1;
+    return wrapped(body, (w < 184 ? 184 : w > 232 ? 232 : w) - 24);
 }
 
 /* The longest name of an app that is one word. */
@@ -655,6 +761,11 @@ static void test_store(const char *l)
     fits(l, text_in(l, TEXT_NEW_VERSION), UI_FONT_STATUS, room);
     fits(l, text_in(l, TEXT_UPDATE_ALL), UI_FONT_STATUS, 144);
     fits(l, text_in(l, TEXT_STORE_UPDATE_PAGE), UI_FONT_STATUS, 144);
+    /* In the middle below the last row, with a small arrow. */
+    char more[48];
+    static const uint16_t waiting[] = {1, 2, 5, 999};
+    for (size_t i = 0; i < sizeof waiting / sizeof *waiting; i++)
+        fits(l, text_store_more(l, more, sizeof more, waiting[i]), UI_FONT_STATUS, 216);
     /* The featured app has two lines beside its artwork. */
     for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++) {
         const char *caption = text_in(l, (text_t)id);
@@ -669,12 +780,13 @@ static void test_store(const char *l)
     static const char version[] = "10.12.10-alpha.10";
     char line[96], title[64], body[192];
     /* Beside the icon, right of x 58. */
-    fits(l, text_app_version_size(l, line, sizeof line, "10.12.10", 999), UI_FONT_VALUE, 170);
+    fits(l, text_app_version_size(l, line, sizeof line, "10.12.10", 999), UI_FONT_STATUS, 170);
+    fits(l, text_in(l, TEXT_APP_OFFICIAL), UI_FONT_STATUS, 170);
     const char *storage = text_in(l, TEXT_STORE_FLASH);
-    fits(l, text_app_version(l, line, sizeof line, storage, version), UI_FONT_VALUE, 170);
+    fits(l, text_app_version(l, line, sizeof line, storage, version), UI_FONT_STATUS, 170);
     fits(l, text_app_versions(l, line, sizeof line, storage, "10.12.10", "10.12.11"),
-         UI_FONT_VALUE, 170);
-    fits(l, text_in(l, TEXT_APP_DONE), UI_FONT_VALUE, 170);
+         UI_FONT_STATUS, 170);
+    fits(l, text_in(l, TEXT_APP_DONE), UI_FONT_STATUS, 170);
     /* Two buttons side by side, and the line of an install over the bar. */
     static const text_t pair[] = {TEXT_UPDATE_APP, TEXT_OPEN, TEXT_REMOVE};
     for (int i = 0; i < 3; i++)
@@ -706,6 +818,24 @@ static void test_store(const char *l)
     CHECK(dialog_lines(text_in(l, TEXT_FILE_MISMATCH), text_in(l, TEXT_FILE_MISMATCH_BODY)) <= 3);
 }
 
+/* The notifications, in components/ui/src/notices.c, their dialogs under the shortest title, and
+ * how many are new, on the clock and the lock. */
+static void test_notices(const char *l)
+{
+    fits(l, text_in(l, TEXT_NOTICES_EMPTY), UI_FONT_APP, 224);
+    fits(l, text_in(l, TEXT_NOTICES_EMPTY_LINE), UI_FONT_VALUE, 224);
+    fits(l, text_in(l, TEXT_NOTICES_CLEAR), UI_FONT_VALUE, 222 - 45);
+    fits(l, text_in(l, TEXT_MUTE), UI_FONT_APP, 210);
+    static const text_t bodies[] = {TEXT_MUTE_BODY, TEXT_UNMUTE_BODY, TEXT_MUTE_SYSTEM,
+                                    TEXT_MUTE_FULL, TEXT_NOTICES_APP_GONE};
+    for (size_t i = 0; i < sizeof bodies / sizeof *bodies; i++)
+        CHECK(dialog_lines("", text_in(l, bodies[i])) <= 3);
+    char line[64];
+    static const uint8_t counts[] = {1, 2, 5, 12};
+    for (size_t i = 0; i < sizeof counts; i++)
+        fits(l, text_unread(l, line, sizeof line, counts[i]), UI_FONT_VALUE_STRONG, 216);
+}
+
 /* The card as a USB drive, in components/ui/src/drive.c: the most MB there can be, and the dialog. */
 static void test_drive(const char *l)
 {
@@ -714,6 +844,47 @@ static void test_drive(const char *l)
     fits(l, text_drive_written(l, line, sizeof line, (int)(UINT32_MAX >> 10)), UI_FONT_APP, 232);
     fits(l, text_in(l, TEXT_DRIVE_ASK), UI_FONT_APP, 210);
     CHECK(dialog_lines(text_in(l, TEXT_DRIVE_ASK), text_in(l, TEXT_DRIVE_ASK_BODY)) <= 2);
+}
+
+/* The choice of system, in components/ui/src/track.c and components/shell/src/guest.c. Names of files
+ * are cut, so the texts around them are measured alone. */
+static void test_guest(const char *l)
+{
+    char line[96];
+    fits(l, text_in(l, TEXT_GUEST), UI_FONT_TITLE, 170);
+    static const uint16_t values[] = {TEXT_GUEST_RUNS, TEXT_GUEST_HERE};
+    for (int i = 0; i < 2; i++)
+        fits(l, text_in(l, (text_t)values[i]), UI_FONT_VALUE, 80);
+    fits(l, text_guest_in(l, line, sizeof line, 10), UI_FONT_VALUE, 80);
+    static const uint16_t hints[] = {TEXT_GUEST_PUT_1, TEXT_GUEST_PUT_2, TEXT_GUEST_PUT_3, TEXT_DRIVE_NO_CARD,
+                                     TEXT_GUEST_INSERT};
+    for (int i = 0; i < 5; i++)
+        fits(l, text_in(l, (text_t)hints[i]), UI_FONT_VALUE, 188);
+    fits(l, text_in(l, TEXT_GUEST_FREE), UI_FONT_VALUE_STRONG, 104);
+    fits(l, text_guest_takes(l, line, sizeof line, "2.9 MB"), UI_FONT_VALUE, 104);
+    static const uint8_t counts[] = {1, 2, 5, 99};
+    for (int i = 0; i < 4; i++) {
+        fits(l, text_guest_give(l, line, sizeof line, counts[i]), UI_FONT_VALUE, 232);
+        fits(l, text_guest_lose(l, line, sizeof line, counts[i]), UI_FONT_APP, 210);
+    }
+    fits(l, text_guest_moving(l, line, sizeof line, 100), UI_FONT_APP, 232);
+    fits(l, text_guest_reading(l, line, sizeof line, 100), UI_FONT_APP, 232);
+    fits(l, text_guest_copying(l, line, sizeof line, 100), UI_FONT_APP, 232);
+    fits(l, text_guest_of(l, line, sizeof line, "2.9 MB", "2.9 MB"), UI_FONT_VALUE, 232);
+    fits(l, text_guest_large_line(l, line, sizeof line, "15.9 MB", "2.9 MB"), UI_FONT_VALUE, 232);
+    static const uint16_t two[] = {TEXT_KEEP, TEXT_REMOVE, TEXT_CANCEL, TEXT_GUEST_COPY};
+    for (int i = 0; i < 4; i++)
+        fits(l, text_in(l, (text_t)two[i]), UI_FONT_VALUE_STRONG, 99);
+    fits(l, text_in(l, TEXT_GUEST_COPY), UI_FONT_VALUE_STRONG, (184 - 12 - 16) / 2 - 8);
+    static const uint16_t one[] = {TEXT_GUEST_RESTART_BUTTON, TEXT_GUEST_CUT_BUTTON, TEXT_GUEST_START};
+    for (int i = 0; i < 3; i++)
+        fits(l, text_in(l, (text_t)one[i]), UI_FONT_VALUE_STRONG, 220);
+    fits(l, text_in(l, TEXT_GUEST_WARNING), UI_FONT_TITLE, 216);
+    fits(l, text_in(l, TEXT_GUEST_WARNING_NOTE), &gfx_font_inter_12_500, 224);
+    CHECK(wrapped(text_in(l, TEXT_GUEST_WARNING_BODY), 224) <= 3);
+    static const uint16_t bodies[] = {TEXT_GUEST_LOSE_BODY, TEXT_GUEST_REPLACE_BODY, TEXT_GUEST_REMOVE_BODY};
+    for (int i = 0; i < 3; i++)
+        CHECK(dialog_lines("", text_in(l, (text_t)bodies[i])) <= 3);
 }
 
 /* The Games screen, in components/ui/src/games.c: the word on the button, which grows with it,
@@ -767,7 +938,7 @@ static void test_fit(void)
     for (size_t i = 0; i < sizeof places / sizeof *places; i++)
         placed[places[i].id] = true;
     /* The cities, as rows of the list of time zones with the time at the right. */
-    for (int id = TEXT_CITY_WARSAW; id < TEXT_COUNT; id++)
+    for (int id = TEXT_CITY_WARSAW; id <= TEXT_CITY_SAMOA; id++)
         placed[id] = true;
     for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++)
         placed[id] = true;
@@ -784,10 +955,14 @@ static void test_fit(void)
         for (size_t i = 0; i < sizeof places / sizeof *places; i++)
             fit(language, (int)i);
         int time = width(UI_FONT_VALUE, "23:59");
-        for (int id = TEXT_CITY_WARSAW; id < TEXT_COUNT; id++) {
+        for (int id = TEXT_CITY_WARSAW; id <= TEXT_CITY_SAMOA; id++) {
             fits(language, text_in(language, (text_t)id), UI_FONT_ROW, 195 - time);
             fits(language, text_in(language, (text_t)id), UI_FONT_ROW_FOCUS, 199 - time);
         }
+        /* A short name leaves its room to the value. */
+        int lock = width(UI_FONT_ROW_FOCUS, text_in(language, TEXT_LOCK_WHEN));
+        for (int id = TEXT_LOCK_DARK; id <= TEXT_LOCK_START; id++)
+            fits(language, text_in(language, (text_t)id), UI_FONT_VALUE, 199 - lock);
         for (int id = TEXT_WORDS_HOUR_1; id <= TEXT_WORDS_HOUR_OF_12; id++)
             fits(language, text_in(language, (text_t)id), &gfx_font_words_29, 220);
         char line[64];
@@ -805,7 +980,9 @@ static void test_fit(void)
               country[1] <= 'Z');
         test_dialogs(language);
         test_store(language);
+        test_notices(language);
         test_drive(language);
+        test_guest(language);
         test_games(language);
         test_hello(language);
         test_world(language);

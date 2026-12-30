@@ -116,7 +116,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             const words_t w = trouble(h->status);
             L(12, 42, w.title, Small, h->status == OS_PENDING ? MUTED : 0xff9f86);
             if (w.hint)
-                L(12, 61, w.hint, Small, MUTED);
+                wrapped(s, 12, 61, w.hint, Small, MUTED, 216, 2, 17);
         } else if (!*a->output)
             L(12, 95, T(ENTER), Small, MUTED);
         else

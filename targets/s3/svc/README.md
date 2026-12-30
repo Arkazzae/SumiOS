@@ -80,9 +80,9 @@ table to 127.0.0.1.
   each with a static 2,920-byte receive buffer (the window it offers) and
   a 1,024-byte send buffer, room for two TLS records. A static assert
   keeps eight of the stack's ten TCP slots (`IP_TCP_MAX`) for the
-  Portal's eight clients. Today the Portal runs its own stack in the
-  page it borrows, so the limit only matters once a Wi-Fi link and the
-  cable share one stack.
+  Portal's eight clients. By cable the Portal has a stack of its own.
+  [Over Wi-Fi](../net/README.md#over-wi-fi) it uses this one, and the
+  limit counts.
 * A dotted IPv4 address or a cached name connects at once. Any other
   name starts a lookup that `svc_stack_step` advances on each scheduler
   turn. The status stays 0 until the handshake ends.
@@ -157,8 +157,12 @@ restart. SNTP takes the clock over whenever it answers.
 `download` with the release signatures and results.
 
 * [`conn.c`](conn.c) runs TCP and the [TLS client](../tls/README.md)
-  from the fiber. Key exchange, signatures and path checks yield between
-  budgets. The TLS data callback only
+  from the fiber. Key exchange, signatures and path checks run in budgets
+  of about 3 ms. A turn goes on with them until 10 ms have passed, then it
+  yields, so the last budget may end at about 13 ms. An app that draws all
+  the time leaves about 20 ms between two turns, and with one budget in
+  each a handshake took seconds. While the microphone, the player, an
+  alert or a game runs, a turn is one budget. The TLS data callback only
   records where the plaintext is. The HTTP parser and the service's sink
   run after `tls_read` returns. A TLS stream ends cleanly only with
   close_notify. A bare TCP close is an error.
@@ -198,7 +202,11 @@ restart. SNTP takes the clock over whenever it answers.
   the first static, the second borrowed. A release request up to 10,240
   bytes gets one. A larger request, or a task with no stack left, fails.
 
-Platform hooks: `svc_random`, `svc_utc` and `interrupted()`. Outside a
+Platform hooks: `svc_random`, `svc_utc`, `svc_count`, `svc_turn` and
+`interrupted()`. `svc_count` is a counter that runs within a turn, the
+CPU's cycles on the Cardputer. `svc_turn` says how many of its counts a
+turn may use, 0 for one budget. A film played without sound counts as
+nothing here, so a handshake beside it may make a frame late. Outside a
 fiber every wait fails at once.
 
 ## Memory and size
@@ -211,7 +219,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `fiber.c` | 927 | 12 |
 | `fiber_s3.S` | 110 | 0 |
 | `svc/room.c` | 1,582 | 34,680 |
-| `svc/conn.c` | 1,479 | 0 |
+| `svc/conn.c` | 1,937 | 0 |
 | `svc/http.c` | 4,449 | 0 |
 | `svc/rules.c` | 4,313 | 0 |
 | `svc/network.c` | 1,689 | 48 |
@@ -222,7 +230,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2). Sizes are from
 | `svc/stack.c` | 1,416 | 9,296 |
 | `svc/net.c` | 1,313 | 2,352 |
 | `svc/system.c` | 774 | 2,352 |
-| `svc/board.c` | 180 | 0 |
+| `svc/board.c` | 299 | 1 |
 | `svc/app_store.c` | 8,238 | 57 |
 | `svc/system_update.c` | 3,396 | 718 |
 | `svc/glue.c` | 429 | 36 |
@@ -370,6 +378,7 @@ What the Weather files need beyond the seam, and where it comes from:
 | `settings_current` | | Wi-Fi allowed. With `S3_WIFI`, the manager's stored switch. |
 | `app_hold`, `app_release` | | Nothing: a native app is not unloaded while a service runs. |
 | `svc_random`, `svc_utc` | [`board.c`](board.c): the chip's generator and [`civil.c`](../civil.c) | The QEMU image uses the stack's generator with a fixed seed and its own clock. |
+| `svc_count`, `svc_turn` | [`board.c`](board.c): the cycle counter, and 10 ms without sound or a game | The QEMU image takes one budget a turn. |
 
 Weather uses `download`. News and Nami, later in the same run, use
 `fetch_url`.
@@ -461,6 +470,8 @@ So the room has two parts, in [`room.c`](room.c):
   run, the recall says so and the page stays withheld: the shell's
   frame, the Portal, staging and app opening get NULL or false and ask
   again on their next call. A recall from a fiber is refused.
+  Recorder's 8 KiB of sound are a lease without a fiber (`s3_app_spare`),
+  which goes back before the recall as the app closes.
 
 The rules of the static part:
 
@@ -588,9 +599,11 @@ for the shell. Only a build with Wi-Fi has the tile.
   `.sig` and hands them to `s3_official_offer`, which keeps a newer one. With
   the same or an older one the Store goes on with the list in flash. With no
   list, or a check that failed, it says that the source cannot be reached.
-* **The index**, `sumios.json`, adds the name, the summary, the icon, the
-  interface and the file. A version is an offer only if a line of the list has
-  the same id, version, size and SHA-256. Otherwise that app is not shown and
+* **The index**, `sumios.json`, adds the name, the summary, the author, the
+  icon, the interface and the file. An author that is empty, too long or not
+  a text leaves no offer, as the shell calls an app without one official. A
+  version is an offer only if a line of the list has the same id, version,
+  size and SHA-256. Otherwise that app is not shown and
   the others are.
 * **The offer** of an app is its newest version for this API that uses at
   most the SDK slots available on this system. An app that has none is `TOO_NEW`, and nothing installs. An app that
@@ -623,7 +636,7 @@ state and page. Typing searches this directory without network traffic.
 Selecting a result on another page loads its full offers and checks the ID
 again before showing details. Installation uses the new page's token.
 
-[`summaries.py`](summaries.py) puts the summaries in Polish and Russian into
+[`summaries.py`](summaries.py) puts the summaries in the other languages into
 the build. Both stores use the [Portal dictionaries](../../../components/portal/text),
 looking up each summary by its app and the checksum of
 the English text. An app whose text has changed since shows it in English, and
@@ -853,8 +866,8 @@ system then draws its page over the app.
 [`accounts.c`](accounts.c) keeps the release's private files on the
 card: `/accounts/<app>.ini` (and Docker's `dockN.*`) through
 `profile_load` and `profile_store`, with the release's `.tmp` and `.bak`
-order, and Chat's `/chat.txt` through `files_chat`. A file counts only
-under its own name, ignoring case. The app file calls never see either:
+order. When a cut left only the `.bak`, that is the account. Chat's
+`/chat.txt` goes through `files_chat`. A file counts only under its own name, ignoring case. The app file calls never see either:
 [`card/volume.c`](../card/volume.c) hides both, and only these calls
 switch the card to its private mode, for their own synchronous work,
 leaving `os_error()` as the app last saw it.
@@ -883,9 +896,10 @@ which has no I/O, so the simulator refuses with the same code.
   the mapped package. `app_host.c` finds it for the open app.
 * **What the owner allowed and typed** is `/accounts/<app>.net`, one of
   the private files: the SHA-256 of the section the owner agreed to, then
-  the fields. Any change of the section asks again. Only official
-  packages start, so the id alone names the file. Before packages of
-  other sources may start, the source has to go into that name.
+  the fields. Any change of the section asks again. The id
+  alone names the file. An app [from outside](../card/README.md#apps-from-outside-sumios)
+  under the id of an official one shares it: with the same section, so the
+  same hosts, the owner's word holds for both.
 * **Who may connect** is one answer, `access_word` in
   [`access.c`](access.c). An official app with fixed hosts only may,
   unless its id is in the store under `S3_TAKEN_KEY`, the list of apps
@@ -927,8 +941,13 @@ with the hosts and the account of its package.
 | `info` | none | A line each with key, tab and value: `name`, `rssi`, `channel`, `security`, `address`, `mask`, `gateway`, `dns` |
 | `scan` | none | Up to 32 lines, strongest first: channel, rssi, security, name |
 | `ping` | an address or a name | Address, milliseconds or `-`, the neighbour's MAC or nothing |
-| `ports` | address, tab, port | `open`, `closed` or `silent` |
+| `ports` | address, tab, a port, or tab and a last port | One port: `open`, `closed` or `silent`. A range: a line each, `port` tab state |
 | `wake` | `aa:bb:cc:dd:ee:ff` | `sent` |
+| `lookup` | an address | The name of the address, or `-` for none |
+| `sweep` | none | A line each for a live host in our subnet: address, tab, MAC |
+| `trace` | an address or a name | A line each, from TTL 1: the hop's number, tab, its address or `*` |
+| `dns` | a host name | One IPv4 address with a final newline, without sending an echo |
+| `signal` | none | Current RSSI in dBm, or `OS_OFFLINE` immediately if the link is down |
 
 Fields are split by a tab and the lines of the first three end with a
 newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
@@ -937,7 +956,7 @@ newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
   id alone opens nothing. [`consent.c`](../consent.c) asks the gate for
   this app too, although it declares no network section. If the verdict is
   gone at the next request, the job that runs ends as well.
-* **A pause** of 50 ms comes before anything is sent for `ping`, `ports`
+* **A pause** of 50 ms comes before anything is sent for `dns`, `ping`, `ports`
   and `wake`. An app that asks and cancels in a loop sends nothing, or
   20 packets a second at most. There is one job, so one echo and one
   connection at a time. A neighbour that sleeps is asked for by the
@@ -953,6 +972,20 @@ newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
   one of the transport's, so a radio station that plays does not matter.
 * **`wake`** sends the magic packet to the subnet's broadcast address, UDP
   port 9. A busy link is tried again for a second, then it is `OS_IN_USE`.
+* **`ports`** also takes a range of up to 32 ports as `address`, tab, the
+  first, tab, the last. One port keeps its old bare word; a range answers a
+  line each so the whole range, if it fits, comes in one answer.
+* **`lookup`** asks for the PTR name of the address, like any other name,
+  so a VPN may carry the question. A name that does not exist is `-`.
+* **`sweep`** walks our own subnet, a `/24` or narrower, one host at a
+  time: it asks for the neighbour, waits up to 100 ms, and writes a line
+  for each that answers. A wider subnet is `OS_FAILED_REQUEST`. A cancel
+  stops it where it is. It is the only action that sends to more than one
+  address, always inside the lease's subnet.
+* **`trace`** sends an echo with a growing TTL, up to 20, and names what
+  answers each: the router of a Time Exceeded, or the target itself. A hop
+  that says nothing within a second is `*`. It ends at the target or the
+  limit.
 * **`scan`** asks the [Wi-Fi manager](../wifi/README.md#manager) on the
   scheduler's stack, once the job is there, and the worker waits for the
   end, at most 20 s. A search that somebody else started is as good. A
@@ -967,10 +1000,10 @@ newline. An answer that does not fit is `OS_TOO_LARGE` and never cut.
   transport handle is not in the lease: if a worker breaks during `ports`,
   that one stays taken until the link goes, as with FTP.
 
-`toolkit.c` has 4,073 bytes of code and constants. Its fiber uses about
+`toolkit.c` is a few kilobytes of code and constants. Its fiber uses about
 1,440 bytes of stack, and a request about 550 of the scheduler's.
 
-Without `S3_WIFI` `info` and `scan` are `OS_OFFLINE`.
+Without `S3_WIFI` `info`, `signal` and `scan` are `OS_OFFLINE`.
 
 [`test_svc_toolkit.c`](../tests/test_svc_toolkit.c) runs it on the real
 job layer, room, transport, resolver and stack against a made-up LAN, and
@@ -982,13 +1015,41 @@ page is freed. The search runs on the real manager in
 ## Accounts in the USB Portal
 
 [`settings.c`](settings.c) answers the forms of the [USB
-Portal](../net/README.md): the list of installed official apps with an
-account, and one request each to read, agree, take back, save and forget.
+Portal](../net/README.md): the list of installed apps with an
+account, official or allowed by the owner, and one request each to read, agree, take back, save and forget.
+The list says how many `profiles` each of them has, and the `label` of the first:
+its name, or for an app with a `network` section the first value that is no
+secret. Without a card it leaves both out.
 
 * **The seven services** go through `direct_run` with the release's
   `settings` and `save`. Its accounts are leases, so the end of the
   connection's own buffer is lent to the room for that one call, which
   never parks. `glue.c` takes them off a fiber with `svc_room_scratch`.
+* **Docker's files** are `/accounts/dockN.ca`, `.crt` and `.key`. `keys`
+  says which of them are there, `key` with `N ca` and the PEM text puts one in
+  place, whole or not at all, and without a text it takes one away. A file has at
+  most 3,071 bytes and a certificate or a private key without a password.
+  Nothing gives a file back.
+* **Removing a Docker profile** is one request, `drop` with its number, as the
+  files go by the number: its own go and those of the later profiles
+  move down. The files are set aside first and the list is written before they
+  come back. A power cut leaves a profile without files at worst, never with
+  those of another. A write that fails leaves everything as it was.
+* **SSH's login keys** are `/accounts/sshN.key`, 64 bytes: the private half and
+  the public one. N is no place in the list of hosts. A profile has the line
+  `key=N` with the public half after it, and a file with another public half is
+  not its own, so no change of the list leads a host to the key of another.
+  `key` with `new` or with the text of an OpenSSH file puts a key in a free N and
+  answers with that line, or with `refused=` and `locked`, `rsa`, `ecdsa`, `other`
+  or `none`. The list that names it is saved after that, in one piece, so a
+  power cut leaves the old list with its keys or the new one with its keys. A
+  save is refused with `OS_CHANGED` when a key would go to another server, or to
+  two, or is not there. Another server is one where the pin and the address, a
+  host or a port, are both new. With the old pin it is the same server at a new
+  address, and with the old address one that was installed again. Keys that no
+  profile names go after a save and with `tidy`, which each form calls when it
+  opens. Nothing gives the private half back, and the buffers of the card are
+  cleared after each of these files.
 * **Apps with a `network` section** get the section and the values as
   JSON, never a secret. The form sends back the digest of the section it
   showed. If the package changed meanwhile, the word does not count.
@@ -996,7 +1057,7 @@ account, and one request each to read, agree, take back, save and forget.
   that gets the account, every secret has to be typed again or cleared,
   as the release does for the services.
 * **Which apps**: `s3_apps_next` walks the packages in flash and
-  `s3_apps_genuine` hashes the few with an account. The library's own
+  `s3_apps_genuine`, or else `s3_apps_may`, hashes the few with an account. The library's own
   list is empty while the Portal has the page. An app that is only on the
   card shows up after it was opened once.
 * **Without a card** the owner can still agree for an official app with
@@ -1028,6 +1089,11 @@ of `direct.c`. The fields of the seven services come from their `app.json`
   the page goes back, with the picture.
 * **A stored secret** is not read into the form, which knows only that it
   is there. Leaving it out of the save keeps it.
+* **Removing a profile** saves the list without it. For Docker it is the
+  `drop` above, so that its files go too.
+* **SSH's key** is a row that makes one with Enter, or shows the whole line for
+  `authorized_keys`. The form has its public half only. A new address and
+  a new pin together take the key out of the form.
 * **A change meanwhile**, in the Portal, is found before the save, which
   compares what is on the card with what the form opened.
 * **The card has the accounts as plain text**, and the form says so.
@@ -1368,9 +1434,10 @@ All are below two thirds of the 10,240-byte slot. The release asks
 
 [`ssh.c`](ssh.c) is the release `ssh_request` on SumiOS's own client in
 [`../ssh`](../ssh), with no libssh. Same checks, results and answer as the
-release: one exec channel, the command at most 512 bytes on one line,
-password login only, no agent, forwarding or shell. The host key must
-match the profile's OpenSSH `SHA256:` pin before any password is sent.
+release: one exec channel, the command at most 512 bytes on one line, no
+agent, forwarding or shell. It logs in with a password or an Ed25519 key.
+The host key must match the profile's OpenSSH `SHA256:` pin before either
+is used.
 
 * **Transport.** Written from RFC 4253, 4252, 4254, 8731, 8709, 8332
   and 5656 and OpenSSH's notes on chacha20-poly1305 and AES-GCM.
@@ -1388,6 +1455,18 @@ match the profile's OpenSSH `SHA256:` pin before any password is sent.
   denies it. Ed25519 verification ([`ed25519.c`](../ssh/ed25519.c)) runs
   on the X25519 field arithmetic of the TLS client, cofactorless as in
   OpenSSH, and refuses S at or above L and non-canonical keys.
+* **Login key.** `publickey` with `ssh-ed25519`, signed in the first
+  request, as there is one key to try. A profile with a key never sends its
+  password: when the server refuses the key, or the file is missing, the
+  request is denied. The key is in the room's lease for the length of the
+  connection and wiped after it. Signing works the public key out of the seed
+  and refuses a file whose halves do not belong together.
+* **Constant time.** Signing doubles and adds for every bit and selects with
+  masks. [`ssh_time.py`](../tests/ssh_time.py) runs the code compiled for the
+  chip and compares every instruction and address for 16 keys. The compiler had
+  made branches of the 64-bit carries in the X25519 field and in SHA-512, which
+  TLS and WireGuard share, so both now add in 32 bits. It counts 54 million
+  instructions for a signature. Nobody has measured the time on a device.
 * **Sizes.** A packet up to 4,096 bytes, length and tag included, is
   accepted. OpenSSH's largest before the channel is its KEXINIT, about
   1,700 bytes; a KEX reply with a 4096-bit RSA key is about 1,150. RFC
@@ -1404,13 +1483,14 @@ match the profile's OpenSSH `SHA256:` pin before any password is sent.
   output is awaited until the job's 60 s are up, checked every second,
   as the release polls. Key exchange and signatures yield between
   budgets, so other tasks run.
-* **Memory.** The client's state, 7,360 bytes with both packet buffers,
-  is one lease on the page the app lends; with none lent the request
-  fails before any connection. The connection is the room's. No new
+* **Memory.** The client's state, 7,336 bytes with both packet buffers,
+  and the login key's 64 are one lease on the page the app lends; with
+  none lent the request fails before any connection. The connection is the room's. No new
   static buffer: the pin adds 224 bytes of `civil.c` notices to the
-  packaged board's BSS and nothing else. Text: `ssh/ssh.c` 8,035,
-  `ssh/ed25519.c` 3,030, `ssh/packet.c` 939, `svc/ssh.c` 665. The
-  whole SSH fiber peaks at 2,336 bytes in QEMU.
+  packaged board's BSS and nothing else. Text: `ssh/ssh.c` 8,493,
+  `ssh/ed25519.c` 4,375, `ssh/packet.c` 939, `ssh/key.c` 355,
+  `ssh/keyfile.c` 1,147, `svc/ssh.c` 789. The whole SSH fiber peaked at
+  2,336 bytes in QEMU before the login with a key was added.
 
 Tests:
 
@@ -1438,8 +1518,15 @@ Tests:
   unknown user, output over the limit on stdout and stderr, and a
   command that exits 3 or is killed. An unprivileged `sshd` logs in only
   the user who runs it and checks no password, so logins that must
-  succeed use a test-only Ed25519 public key login (`SSH_TEST_KEY`,
-  never in a release build); passwords are checked as refusals.
+  succeed use a key: one made from a seed as on the device, and one that
+  `ssh-keygen` wrote and the client imported. Passwords are checked as
+  refusals. A key that the server does not know is refused with no password
+  after it, and files of `ssh-keygen` with RSA, ECDSA or a password are
+  refused with their reason.
+* [`test_ssh_key.c`](../tests/test_ssh_key.c): the names of keys against
+  OpenSSL's base64, and key files that are cut or changed at every byte.
+* `make test-s3-ssh-time` is the check of constant time above. It skips without
+  the Xtensa compiler.
 * The [QEMU test](../../../tests/device/svc_qemu/run.py) runs SSH jobs
   through `os_request` and `os_response` against the same kind of
   `sshd` through the hub: a command, an answer cut at 4,096, a failing

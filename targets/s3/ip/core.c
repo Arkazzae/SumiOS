@@ -5,7 +5,7 @@
 #include "../boot/loader/sha256.h"
 
 enum { ARP_FREE, ARP_PENDING, ARP_READY, ARP_STATIC };
-enum { ECHO_REPLY = 0, ECHO_REQUEST = 8 };
+enum { ECHO_REPLY = 0, ECHO_REQUEST = 8, UNREACHABLE = 3, TIME_EXCEEDED = 11 };
 enum { ARP_LIFE = 300000, ARP_RETRY = 1000, ARP_ASKED = 3000 };
 
 static const uint8_t broadcast[6] = {255, 255, 255, 255, 255, 255};
@@ -120,6 +120,12 @@ static bool on_link(const ip_link_t *l, uint32_t address)
 static bool directed(const ip_link_t *l, uint32_t address)
 {
     return !l->tunnel && l->address && l->mask != IP_BROADCAST && address == (l->address | ~l->mask);
+}
+
+bool ip_near(const ip_link_t *link, uint32_t address)
+{
+    return address != link->address && (address & ~link->mask) && on_link(link, address) &&
+           !directed(link, address);
 }
 
 static unsigned mtu(const ip_link_t *l)
@@ -370,7 +376,7 @@ uint8_t *ip_frame(ip_stack_t *s, ip_link_t **link, uint32_t destination, int *er
 }
 
 bool ip_send(ip_stack_t *s, ip_link_t *link, uint8_t *frame, uint32_t source,
-             uint32_t destination, unsigned protocol, unsigned size)
+             uint32_t destination, unsigned protocol, unsigned size, uint8_t ttl)
 {
     uint8_t *p = frame + 14, *payload = frame + HEADERS;
     p[0] = 0x45;
@@ -378,8 +384,9 @@ bool ip_send(ip_stack_t *s, ip_link_t *link, uint8_t *frame, uint32_t source,
     put16(p + 2, size + 20);
     put16(p + 4, s->ident++);
     put16(p + 6, 0x4000); /* Never fragmented. */
-    /* RFC 6762 asks for 255 on link-local multicast. */
-    p[8] = (destination >> 8) == 0xe00000 ? 255 : 64;
+    /* A caller's own TTL, else the default: RFC 6762 asks 255 on
+     * link-local multicast, 64 otherwise. */
+    p[8] = ttl ? ttl : (destination >> 8) == 0xe00000 ? 255 : 64;
     p[9] = protocol;
     put16(p + 10, 0);
     put32(p + 12, source);
@@ -396,7 +403,7 @@ bool ip_send(ip_stack_t *s, ip_link_t *link, uint8_t *frame, uint32_t source,
 
 /* An echo request or reply. */
 static int echo_send(ip_stack_t *s, ip_link_t *link, uint32_t to, unsigned type, unsigned identifier,
-                     unsigned sequence, const uint8_t *data, unsigned size)
+                     unsigned sequence, const uint8_t *data, unsigned size, uint8_t ttl)
 {
     int error;
     uint8_t *f = ip_frame(s, &link, to, &error);
@@ -410,25 +417,40 @@ static int echo_send(ip_stack_t *s, ip_link_t *link, uint32_t to, unsigned type,
     put16(p + 6, sequence);
     memcpy(p + 8, data, size);
     put16(p + 2, ~ip_sum(p, size + 8, 0));
-    return ip_send(s, link, f, link->address, to, PROTO_ICMP, size + 8) ? IP_OK : IP_AGAIN;
+    return ip_send(s, link, f, link->address, to, PROTO_ICMP, size + 8, ttl) ? IP_OK : IP_AGAIN;
 }
 
 static void icmp_input(ip_stack_t *s, ip_link_t *link, uint32_t source, const uint8_t *p, unsigned size)
 {
-    if (size < 8 || (p[0] != ECHO_REQUEST && p[0] != ECHO_REPLY) || p[1])
+    unsigned type = size >= 8 ? p[0] : 0;
+    bool echo = type == ECHO_REQUEST || type == ECHO_REPLY;
+    bool error = type == TIME_EXCEEDED || type == UNREACHABLE;
+    if (size < 8 || (!echo && !error) || (echo && p[1]))
         return;
     if (ip_sum(p, size, 0) != 65535) {
         ++s->stats.checksum;
         return;
     }
-    if (p[0] == ECHO_REQUEST) {
-        echo_send(s, link, source, ECHO_REPLY, be16(p + 4), be16(p + 6), p + 8, size - 8);
+    if (type == ECHO_REQUEST) {
+        echo_send(s, link, source, ECHO_REPLY, be16(p + 4), be16(p + 6), p + 8, size - 8, 0);
         return;
+    }
+    uint16_t identifier = be16(p + 4), sequence = be16(p + 6);
+    if (error) {
+        /* The report starts with the datagram it concerns: an IPv4 header
+         * and the first bytes of the echo we sent. Match it to ours. */
+        const uint8_t *q = p + 8;
+        unsigned left = size - 8, header = left >= 20 ? (q[0] & 15) * 4 : 0;
+        if (header < 20 || left < header + 8 || q[9] != PROTO_ICMP || q[header] != ECHO_REQUEST)
+            return;
+        identifier = be16(q + header + 4);
+        sequence = be16(q + header + 6);
     }
     for (ip_udp_t *u = s->udp; u; u = u->next) {
         if (u->port || u->link != link)
             continue;
-        ip_datagram_t d = {link, source, link->address, be16(p + 4), be16(p + 6), p + 8, size - 8};
+        ip_datagram_t d = {link, source, link->address, identifier, sequence,
+                           error ? NULL : p + 8, error ? 0 : size - 8, (uint8_t)type};
         u->receive(u->context, u, &d);
         return;
     }
@@ -453,7 +475,7 @@ static void udp_input(ip_stack_t *s, ip_link_t *link, uint32_t source, uint32_t 
         /* Port 0 is an echo socket. */
         if (!port || u->port != port || (u->link && u->link != link) || (group && u->link != link))
             continue;
-        ip_datagram_t d = {link, source, destination, be16(p), port, p + 8, length - 8};
+        ip_datagram_t d = {link, source, destination, be16(p), port, p + 8, length - 8, 0};
         u->receive(u->context, u, &d);
         return;
     }
@@ -638,12 +660,18 @@ int ip_echo_open(ip_stack_t *s, ip_udp_t *u, ip_link_t *link, ip_udp_fn *receive
     return IP_OK;
 }
 
-int ip_echo_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t identifier,
-                 uint16_t sequence, const void *data, size_t size)
+int ip_echo_send_ttl(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t identifier,
+                     uint16_t sequence, const void *data, size_t size, uint8_t ttl)
 {
     if (size + 28 > mtu(u->link))
         return IP_EINVAL;
-    return echo_send(s, u->link, address, ECHO_REQUEST, identifier, sequence, data, size);
+    return echo_send(s, u->link, address, ECHO_REQUEST, identifier, sequence, data, size, ttl);
+}
+
+int ip_echo_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t identifier,
+                 uint16_t sequence, const void *data, size_t size)
+{
+    return ip_echo_send_ttl(s, u, address, identifier, sequence, data, size, 0);
 }
 
 int ip_udp_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, const void *data,
@@ -663,7 +691,7 @@ int ip_udp_send(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, con
     put16(p + 2, port);
     put16(p + 4, size + 8);
     memcpy(p + 8, data, size);
-    return ip_send(s, link, f, link->address, address, PROTO_UDP, size + 8) ? IP_OK : IP_AGAIN;
+    return ip_send(s, link, f, link->address, address, PROTO_UDP, size + 8, 0) ? IP_OK : IP_AGAIN;
 }
 
 uint8_t *ip_udp_space(ip_stack_t *s, ip_udp_t *u, uint32_t address, int *error)
@@ -688,5 +716,5 @@ int ip_udp_commit(ip_stack_t *s, ip_udp_t *u, uint32_t address, uint16_t port, s
     put16(p, u->port);
     put16(p + 2, port);
     put16(p + 4, size + 8);
-    return ip_send(s, link, f, link->address, address, PROTO_UDP, size + 8) ? IP_OK : IP_AGAIN;
+    return ip_send(s, link, f, link->address, address, PROTO_UDP, size + 8, 0) ? IP_OK : IP_AGAIN;
 }

@@ -1,8 +1,8 @@
 {
   "id": "snake",
   "name": "Snake",
-  "names": {"pl": "Wąż", "ru": "Змейка"},
-  "version": "1.3.0",
+  "names": {"pl": "Wąż", "ru": "Змейка", "es": "Serpiente", "fr": "Snake", "de": "Snake"},
+  "version": "1.3.2",
   "summary": "The classic, with a snake that glides",
   "icon": "snake.svg",
   "group": "games",

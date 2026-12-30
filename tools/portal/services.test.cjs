@@ -63,7 +63,7 @@ async function test(browser, language, mobile) {
   const base = 'http://127.0.0.1:' + portal.server.address().port
   const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1360, height: 840 }, reducedMotion: 'reduce' })
   const errors = [], sent = [], ticket = '00aabbcc11223344'
-  let reply = '', locked = false, missing = false, taken = ''
+  let reply = '', missing = false, taken = ''
   page.on('pageerror', e => { errors.push(String(e)); console.error(e.message) })
   // The Portal's own questions. A window from an app asks inside its frame.
   let asked = 0, agree = true
@@ -73,7 +73,6 @@ async function test(browser, language, mobile) {
     const body = route.request().postData()
     const [id, action] = body.split('\n')
     assert.equal(route.request().url(), base + '/api/service')
-    if (locked) return route.fulfill({ status: 403, json: { error: 'https' } })
     if (id === 'poll') {
       assert.equal(action, ticket)
       return route.fulfill({ status: 200, body: reply })
@@ -151,12 +150,12 @@ async function test(browser, language, mobile) {
       parent: 'SecurityError', answers: ['denied', 'denied', 'denied', 'too-large'] })
     assert.deepEqual(sent.slice(before), [])
     await gh.locator('.svc-top > .svc-tool').last().click()
-    await get('.svc-ext .svc-profile [name=repo]').waitFor()
-    assert.equal(await get('.svc-ext .svc-profile [name=repo]').getAttribute('placeholder'), 'owner/repo')
-    assert.equal(await get('.svc-ext .svc-profile [name=token]').getAttribute('type'), 'password')
-    await get('.svc-ext .svc-profile [name=name]').fill('Projekt')
-    await get('.svc-ext .svc-profile [name=repo]').fill('Arkazzae/SumiOS')
-    await get('.svc-ext .svc-settings [type=submit]').click()
+    await get('.ext .acc-profile [name=repo]').waitFor()
+    assert.equal(await get('.ext .acc-profile [name=repo]').getAttribute('placeholder'), 'owner/repo')
+    assert.equal(await get('.ext .acc-profile [name=token]').getAttribute('type'), 'password')
+    await get('.ext .acc-profile [name=name]').fill('Projekt')
+    await get('.ext .acc-profile [name=repo]').fill('Arkazzae/SumiOS')
+    await get('.ext .acc-form [type=submit]').click()
     await gh.locator('.svc:not([aria-busy]) .svc-entry').first().waitFor()
     assert(sent.includes('github\nsave\n[profile]\nname=Projekt\nrepo=Arkazzae/SumiOS\ntoken=\nactions=0\n'))
     // A window that leaves its page loses it: the Portal says so, and the device sees no cookie.
@@ -334,10 +333,10 @@ async function test(browser, language, mobile) {
     assert.equal(moves().length, total + 1)
     // Loading the page again in the same window does not help. Opening the window again does.
     await inside('.svc-top > .svc-tool').last().click()
-    await get('.svc-ext .svc-profile [name=host]').waitFor()
-    assert.equal(await get('.svc-ext .svc-profile [name=port]').getAttribute('placeholder'), '21')
+    await get('.ext .acc-profile [name=host]').waitFor()
+    assert.equal(await get('.ext .acc-profile [name=port]').getAttribute('placeholder'), '21')
     // The stored password goes with the server it was given for, as the device checks.
-    const field = name => get('.svc-ext .svc-profile [name=' + name + ']')
+    const field = name => get('.ext .acc-profile [name=' + name + ']')
     const retyped = () => field('password').evaluate(e => e.required)
     assert.equal(await retyped(), false)
     await field('root').fill('/inny')
@@ -345,7 +344,7 @@ async function test(browser, language, mobile) {
     assert.equal(await retyped(), false)
     await field('implicit').check()
     assert.equal(await retyped(), true)
-    await get('.svc-ext .svc-top button').click()
+    await get('.ext .account-head button').click()
     await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
     await inside('.ftp-item').nth(1).click()
     await status(WORDS[language].twice)
@@ -354,22 +353,10 @@ async function test(browser, language, mobile) {
     await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
     await inside('.ftp-item').nth(1).click()
     await view.waitFor()
-    // A question that goes away with its page means no, whether the account opens or the window closes.
-    if (!mobile) {
-      await get('.dock [data-shortcut=settings]').click()
-      await get('.pref-tabs button').nth(4).click()
-      await get('.account-list button:has(img[src="/x/ftp/icon.svg"])').click()
-      await get('.svc-ext .svc-profile').waitFor()
-      assert.equal(await view.count(), 0)
-      await get('.svc-ext .svc-top button').click()
-      await inside('.svc:not([aria-busy]) .ftp-item').first().waitFor()
-      await inside('.ftp-item').nth(1).click()
-      await view.waitFor()
-    }
+    // A question that goes away with its window means no.
     await leave()
     await page.waitForTimeout(200)
     assert.equal(moves().length, total + 1)
-    if (!mobile) await get('.win .wx').click()
   }
 
   try {
@@ -454,41 +441,39 @@ async function test(browser, language, mobile) {
     await inside('.svc-labelbar button').click()
     assert.equal(await inside('.ssh-output pre').count(), 0)
     await inside('.svc-top > .svc-tool').last().click()
-    await get('.svc-ext .svc-profile [name=pin]').waitFor()
-    assert.equal(await get('.svc-ext .svc-profile [name=pin]').getAttribute('placeholder'), 'SHA256:…')
-    assert.equal(await get('.svc-ext .svc-profile [name=password]').getAttribute('type'), 'password')
-    assert(await get('.svc-ext .svc-profile [name=pin]').evaluate(e => e.required))
+    await get('.ext .acc-profile [name=pin]').waitFor()
+    assert.equal(await get('.ext .acc-profile [name=pin]').getAttribute('placeholder'), 'SHA256:…')
+    assert.equal(await get('.ext .acc-profile [name=password]').getAttribute('type'), 'password')
+    assert(await get('.ext .acc-profile [name=pin]').evaluate(e => e.required))
     await leave()
     missing = true
     await enter('news')
-    await get('.svc-profile [name=name]').fill('Serwis')
-    await get('.svc-profile [name=url]').fill('https://example.test/feed')
+    await get('.ext .acc-profile [name=name]').fill('Serwis')
+    await get('.ext .acc-profile [name=url]').fill('https://example.test/feed')
     missing = false
-    await get('.svc-settings [type=submit]').click()
+    await get('.ext .acc-form [type=submit]').click()
     await inside('.svc:not([aria-busy]) .svc-entry').first().waitFor()
     assert(sent.some(x => x.startsWith('news\nsave\n[profile]\nname=Serwis\nurl=https://example.test/feed\n')))
     await leave()
-    locked = true
-    await enter('ssh')
-    assert.equal(await inside('.svc-guide code').innerText(), 'https://127.0.0.1')
-    await leave()
-    locked = false
+    // The same account inside Settings, which stays there.
     await get('.dock [data-shortcut=settings]').click()
     await get('.pref-tabs button').nth(4).click()
-    await get('.account-list button:has(img[src="/x/mail/icon.svg"])').click()
-    await get('.svc-profile [name=password]').waitFor()
-    assert.equal(await get('.svc-profile [name=password]').inputValue(), '')
-    assert.equal(await get('.svc-add').isVisible(), false)
-    assert.match(await get('.svc-profile').innerText(), /IMAP/)
-    assert.equal(await get('.svc-profile [name=smtp]').evaluate(e => e.required), false)
-    await get('.svc-profile [name=send]').check()
-    assert.equal(await get('.svc-profile [name=smtp]').evaluate(e => e.required), true)
-    await get('.svc-profile [name=send]').uncheck()
-    await shot('accounts')
-    await get('.svc-profile [name=name]').fill('Renamed')
-    await get('.svc-settings [type=submit]').click()
-    await inside('.svc:not([aria-busy]) .svc-entry').first().waitFor()
-    assert(sent.some(x => x.startsWith('mail\nsave\n[profile]\nname=Renamed') && x.includes('\nkeep=0\n')))
+    await get('.account-list [data-app=mail]').click()
+    const own = name => get('.prefs .acc-profile [name=' + name + ']')
+    await own('password').waitFor()
+    assert.equal(await own('password').inputValue(), '')
+    assert.equal(await own('password').evaluate(e => e.required), false)
+    assert.equal(await own('name').count(), 0)
+    assert.equal(await get('.prefs .acc-form button:visible').filter({ hasText: TEXTS[language].netAdd }).count(), 0)
+    assert.match(await get('.prefs .acc-profile').innerText(), /IMAP/)
+    assert.equal(await own('smtp').evaluate(e => e.required), false)
+    await own('send').check()
+    assert.equal(await own('smtp').evaluate(e => e.required), true)
+    if (process.env.SUMI_SHOTS) await get('.win:has(.prefs)').screenshot({ animations: 'disabled',
+      path: join(process.env.SUMI_SHOTS, (language === 'ru' ? 'ru-' : '') + (mobile ? 'mobile-' : '') + 'accounts.png') })
+    await get('.prefs .acc-form [type=submit]').click()
+    await get('.account-list').waitFor()
+    assert(sent.some(x => x.startsWith('mail\nsave\n[profile]\nname=Praca\n') && x.includes('\nsend=1\n') && x.includes('\nkeep=0\n')))
     assert.deepEqual(errors, [])
     console.log('ok', language, mobile ? 'mobile' : 'desktop', sent.length, 'actions')
   } catch (e) {
@@ -502,7 +487,7 @@ async function test(browser, language, mobile) {
   }
 }
 async function main() {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, headless: true })
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || undefined, headless: true, args: ['--mute-audio'] })
   try {
     await test(browser, 'pl', false)
     await test(browser, 'en', true)

@@ -12,6 +12,7 @@
 #include "ui/launcher.h"
 #include "ui/list.h"
 #include "ui/search.h"
+#include "ui/track.h"
 
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 
@@ -29,7 +30,7 @@ static void show(const char *name, gfx_scene_t scene)
     approve(name, &scene);
 }
 
-static const ui_status_t bar = {"14:05", 3, 78}, plain = {NULL, 3, 78};
+static const ui_status_t bar = {"14:05", 3, 78, false, false, false}, plain = {NULL, 3, 78, false, false, false};
 
 static void boot(void)
 {
@@ -47,9 +48,15 @@ static void status(void)
         const char *name;
         ui_status_t status;
     } cases[] = {
-        {"status-weak", {"Thu 17 Dec", 1, 0}},
-        {"status-fair", {"A very long line of text that has to end before the icons", 2, 100}},
-        {"status-offline", {NULL, 0, 150}},
+        {"status-weak", {"Thu 17 Dec", 1, 0, false, false, false}},
+        {"status-fair", {"A very long line of text that has to end before the icons", 2, 100, false, false, false}},
+        {"status-bell", {"A very long line of text that has to end before the icons", 2, 100, true, false, false}},
+        {"status-bell-offline", {"14:05", 0, 100, true, false, false}},
+        {"status-lock-bell", {"A very long line of text that has to end before the icons", 2, 100, true, true, false}},
+        {"status-lock-bell-offline", {"A very long line of text that has to end before the icons", 0, 100, true, true, false}},
+        {"status-offline", {NULL, 0, 150, false, false, false}},
+        {"status-portal", {"A very long line of text that has to end before the icons", 3, 78, false, false, true}},
+        {"status-portal-bell", {"A very long line of text that has to end before the icons", 3, 78, true, true, true}},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         gfx_surface_t s = blank();
@@ -97,7 +104,7 @@ static void homes(void)
         timer.picture, NULL, "A title much too long for the card", "Second line, also long", -1,
         false,         NULL};
     ui_home_t h = {
-        .status = {"Thu 17 Dec", 3, 78}, .time = "14:05", .date = "Thursday, 17 December"};
+        .status = {"Thu 17 Dec", 3, 78, false, false, false}, .time = "14:05", .date = "Thursday, 17 December"};
     home("home-quiet", &h);
     h.notice = "Battery low, 10%";
     h.status.battery = 10;
@@ -109,7 +116,7 @@ static void homes(void)
     home("home-timer", &h);
     h.next = &timer;
     home("home-next", &h);
-    h = (ui_home_t){.status = {"Thu 17 Dec", 2, 40},
+    h = (ui_home_t){.status = {"Thu 17 Dec", 2, 40, false, false, false},
                     .time = "9:41",
                     .date = "Thursday, 17 December",
                     .notice = "Ignored",
@@ -270,6 +277,67 @@ static void dialogs(void)
     show("dialog-long", (gfx_scene_t){.app = &app, .dim = UI_DIM, .sheet = &sheet});
 }
 
+static void track(const char *name, ui_track_t t)
+{
+    gfx_surface_t s = blank();
+    t.main = t.main ? t.main : "SumiOS";
+    ui_track(&s, &t);
+    show(name, (gfx_scene_t){0});
+}
+
+static void tracks(void)
+{
+    static const ui_track_row_t rows[] = {
+        {"SumiOS", "running"}, {"Tools", "in memory"}, {"synth.bin", "1.4 MB"}, {"A name far too long for its row.bin", "2.1 MB"}};
+    ui_track_list_t list = {plain, "Boot menu", rows, 4, 1, {0}};
+    gfx_surface_t s = blank();
+    ui_track_list(&s, &list);
+    show("track-list", (gfx_scene_t){0});
+    list.selected = 3;
+    s = blank();
+    ui_track_list(&s, &list);
+    show("track-list-last", (gfx_scene_t){0});
+    list = (ui_track_list_t){plain, "Boot menu", rows, 1, 0, {"Copy a .bin file", "to the firmware folder", "on the card"}};
+    s = blank();
+    ui_track_list(&s, &list);
+    show("track-list-empty", (gfx_scene_t){0});
+
+    s = blank();
+    ui_track_warning(&s, &(ui_track_warning_t){"This is not an app",
+                     "It takes over the whole device. It can read all of its memory, Wi-Fi passwords too.",
+                     "Copy only what you trust.", {"Cancel", "Copy"}, 0});
+    show("track-warning", (gfx_scene_t){0});
+    s = blank();
+    ui_boot(&s, UI_FRAC(0.45));
+    ui_boot_key(&s, "Enter", "boot menu");
+    show("boot-key", (gfx_scene_t){0});
+
+    track("track-file", (ui_track_t){UI_TRACK_FILE, 0, NULL, "takes 2.3 MB", "Tools.bin",
+          {"3 apps make room"}, {"Copy"}, 0});
+    track("track-read", (ui_track_t){UI_TRACK_READ, UI_FRAC(0.62), NULL, NULL, "Checking 62%", {"One", "Two"}, {0}, 0});
+    track("track-copy", (ui_track_t){UI_TRACK_COPY, UI_FRAC(0.46), NULL, NULL, "Copying 46%", {"One", "Two"}, {0}, 0});
+    track("track-cut", (ui_track_t){UI_TRACK_CUT, UI_FRAC(0.3), NULL, NULL, "Cut off", {"One"}, {"Again"}, 0});
+    track("track-ready", (ui_track_t){UI_TRACK_READY, 0, NULL, "Tools", "Ready", {"One"}, {"Start"}, 0});
+    track("track-leave", (ui_track_t){UI_TRACK_LEAVE, 0, NULL, "Tools", "Starting", {"One", "Two"}, {0}, 0});
+    track("track-aside", (ui_track_t){UI_TRACK_ASIDE, 0, "free track", "SumiOS", "Restart", {"One"}, {"Restart"}, 0});
+    track("track-busy", (ui_track_t){UI_TRACK_BUSY, 0, "0.1.0-alpha.10", "Tools", "Occupied", {"One"}, {"Keep", "Remove"}, 1});
+    track("track-back", (ui_track_t){UI_TRACK_BACK, 0, NULL, "A name far too long for a plate", "Back", {"One"}, {"Keep", "Remove"}, 0});
+    track("track-gauge", (ui_track_t){UI_TRACK_GAUGE, 0, NULL, NULL, "Another chip", {"One", "Two"}, {0}, 0});
+    track("track-long", (ui_track_t){UI_TRACK_LONG, 0, NULL, NULL, "Too long", {"One"}, {0}, 0});
+    track("track-broken", (ui_track_t){UI_TRACK_BROKEN, 0, NULL, NULL, "Damaged", {"One"}, {0}, 0});
+    track("track-locked", (ui_track_t){UI_TRACK_LOCKED, 0, NULL, NULL, "Encrypted", {"One"}, {0}, 0});
+
+    /* The ends of the progress. Past them it stays as it is there. */
+    static uint8_t last[sizeof layer];
+    for (int show = UI_TRACK_READ; show <= UI_TRACK_COPY; show += UI_TRACK_COPY - UI_TRACK_READ)
+        for (int i = -1; i <= 9; i++) {
+            s = blank();
+            ui_track(&s, &(ui_track_t){.show = (ui_track_show_t)show, .amount = i * UI_ONE / 8});
+            CHECK_EQ(i > -1 && !memcmp(last, layer, sizeof last), i == 0 || i == 9);
+            memcpy(last, layer, sizeof last);
+        }
+}
+
 int main(void)
 {
     boot();
@@ -279,5 +347,6 @@ int main(void)
     searches();
     lists();
     dialogs();
+    tracks();
     TEST_END();
 }

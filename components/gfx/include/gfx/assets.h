@@ -28,8 +28,10 @@ extern const gfx_font_t gfx_font_mono_13;
 extern const gfx_font_t gfx_font_words_29;
 
 extern const gfx_icon_t gfx_icon_battery;
+extern const gfx_icon_t gfx_icon_bell;
 extern const gfx_icon_t gfx_icon_bluetooth;
 extern const gfx_icon_t gfx_icon_calculator;
+extern const gfx_icon_t gfx_icon_camera;
 extern const gfx_icon_t gfx_icon_card;
 extern const gfx_icon_t gfx_icon_clock;
 extern const gfx_icon_t gfx_icon_done;
@@ -59,6 +61,7 @@ extern const gfx_icon_t gfx_icon_store;
 extern const gfx_icon_t gfx_icon_terminal;
 extern const gfx_icon_t gfx_icon_text;
 extern const gfx_icon_t gfx_icon_timer;
+extern const gfx_icon_t gfx_icon_track;
 extern const gfx_icon_t gfx_icon_weather;
 extern const gfx_icon_t gfx_icon_wifi_1;
 extern const gfx_icon_t gfx_icon_wifi_2;

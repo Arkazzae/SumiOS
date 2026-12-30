@@ -2,6 +2,7 @@
  * large one (OS_LARGE) has its state and its block in the arena instead. */
 #include <string.h>
 #include "app.h"
+#include "g0.h"
 #include "keys.h"
 #include "store.h"
 #include "preferences.h"
@@ -12,6 +13,7 @@
 #include "arena.h"
 #include "card/blocks.h"
 #include "large.h"
+#include "send.h"
 #include "card/files.h"
 #include "civil.h"
 #include "home.h"
@@ -42,8 +44,10 @@
 #endif
 #ifdef S3_LIBRARY
 #include "card/apps.h"
+#include "../../apps/torch/light.h"
 #include "account.h"
 #include "consent.h"
+#include "sideload.h"
 #include "system/catalog.h"
 #else
 extern const os_app_t app_qr;
@@ -66,21 +70,21 @@ static const os_package_t *package; /* The open app, in the library's view. */
 static const os_app_t *active;
 static void *state; /* Its state: the page, or in the arena for a large app. */
 #ifdef S3_LIBRARY
-/* The gate's verdict on the open app's package, for os_http. Set only as an
- * app is started, also for a large one that waits for its memory first, and
- * false again after every refusal, cancelled wait and close. It is safe to
- * keep: Settings and the store never run beside an app that is open or
- * waits, and the Portal then refuses to change the apps, so nothing replaces
- * its package meanwhile. What the owner took back is not in it: os_http
- * reads that list each time. When apps from other sources may start, they
- * come here with false. */
+/* The gate's verdict on the open app's package, for os_http, Toolkit and
+ * Sushi and Torch. Set only as an app is started, also for a large one that waits for
+ * its memory first, and false again after every refusal, cancelled wait and
+ * close. It is safe to keep: Settings and the store never run beside an app
+ * that is open or waits, and the Portal then refuses to change the apps, so
+ * nothing replaces its package meanwhile. What the owner took back is not in
+ * it: os_http reads that list each time. An app from outside that the owner
+ * allowed to start comes here with false. */
 static bool official;
 #endif
 static const os_tilt_t *reading;
 static bool typing, tilted, keyed;
 #ifdef S3_BOOT_APPS
 static struct {
-    bool closing : 1, lost : 1, denied : 1;
+    bool closing : 1, lost : 1, denied : 1, torch : 1;
     uint8_t account : 2; /* An S3_APP_ACCOUNT. */
 } flags;
 #endif
@@ -127,6 +131,25 @@ static void page_lend(uint32_t memory)
 }
 
 #ifdef S3_BOOT_APPS
+void *s3_app_spare(size_t size)
+{
+#ifdef S3_SERVICES
+    return active ? svc_room_scratch(size) : NULL;
+#else
+    (void)size;
+    return NULL;
+#endif
+}
+
+void s3_app_spare_back(void *spare)
+{
+#ifdef S3_SERVICES
+    svc_room_return(spare);
+#else
+    (void)spare;
+#endif
+}
+
 const char *s3_app_id(void)
 {
     return active ? package->id : "";
@@ -168,9 +191,32 @@ bool s3_app_account_ask(void)
     return true;
 }
 
+bool s3_app_keyed(void)
+{
+    return active && keyed;
+}
+
 bool s3_app_game(void)
 {
     return active && os_package_group(package) == OS_GROUP_GAMES;
+}
+
+bool s3_app_playing(void)
+{
+    return s3_app_game() || (active && os_package_group(package) == OS_GROUP_EMULATORS);
+}
+
+bool s3_app_sushi(void)
+{
+    return active && official && !strcmp(package->id, S3_SUSHI);
+}
+
+int s3_app_torch(void)
+{
+    if (!flags.torch)
+        return -1;
+    const torch_light_t *light = state;
+    return light->version == TORCH_PWM && light->level <= TORCH_MAX ? light->level : -1;
 }
 #endif
 
@@ -216,7 +262,10 @@ bool os_save(const char *name, const void *data, size_t size)
 #ifdef S3_BOOT_APPS
     if (!package)
         return false;
+    bool resume = s3_g0_leave();
     bool fits = s3_app_save(package->id, name, data, size);
+    if (resume)
+        s3_g0_enter();
     flags.lost |= flags.closing && !fits;
     return fits && s3_storage() != S3_FAILED; /* Then it is gone with the next restart. */
 #else
@@ -332,6 +381,21 @@ static bool usable(const os_app_t *app)
     return app && app->api == SUMIOS_API && os_asks(app->memory, &asks);
 }
 
+bool os_frame_bgr555(unsigned y, const uint16_t *line)
+{
+    return s3_send_line(y, line);
+}
+
+bool os_frame_ready(void)
+{
+    return s3_send_ready();
+}
+
+void os_frame_acquire(void)
+{
+    s3_send_acquire();
+}
+
 void *os_memory(size_t *size)
 {
     size_t room;
@@ -366,7 +430,19 @@ static void hand_over(const os_app_t *app, void *memory)
 static void start(const os_app_t *app, void *memory, int64_t now)
 {
     hand_over(app, memory);
+    s3_g0_enter();
     app->open(state, now);
+    s3_g0_leave();
+#ifdef S3_LIBRARY
+    if (official && memory == page.bytes && app->memory >= sizeof(torch_light_t) &&
+        !strcmp(package->id, S3_TORCH)) {
+        torch_light_t *light = memory;
+        if (light->version == TORCH_V1) {
+            light->version = TORCH_PWM;
+            flags.torch = true;
+        }
+    }
+#endif
 }
 
 #ifdef S3_LIBRARY
@@ -383,7 +459,7 @@ static bool portal_has_it(const os_app_t *app)
 #endif
 }
 
-int s3_app_open(int k, int64_t now)
+static int open_from(bool flash, int k, const uint8_t *only, int64_t now)
 {
     if (blocks_lent())
         return S3_APPS_NO_CARD; /* The computer has it, and the drive's screen stays. */
@@ -395,9 +471,17 @@ int s3_app_open(int k, int64_t now)
     /* The library works in the page before the app gets it. */
     const os_app_t *app;
     const os_package_t *p;
-    s3_apps_open_t why = s3_apps_open(k, page.bytes, &app, &p);
+    s3_apps_open_t why = flash ? s3_apps_open_flash(k, page.bytes, &app, &p) : s3_apps_open(k, page.bytes, &app, &p);
+    if (why == S3_APPS_ASKS)
+        return s3_sideload_asks((const s3_apps_question_t *)(const void *)page.bytes, now) ? S3_APP_ALLOWS : S3_APPS_GONE;
     if (why != S3_APPS_READY)
         return why;
+    if (only) {
+        uint8_t sha[32];
+        s3_apps_digest(p, sha);
+        if (memcmp(sha, only, sizeof sha))
+            return S3_APPS_FULL;
+    }
     if (!usable(app))
         return S3_APPS_GONE;
     if (portal_has_it(app))
@@ -406,6 +490,21 @@ int s3_app_open(int k, int64_t now)
     if (s3_consent_due(app, p, &genuine, now))
         return S3_APP_ASKS;
     return s3_app_run(app, p, genuine, now);
+}
+
+int s3_app_open(int k, int64_t now)
+{
+    return open_from(false, k, NULL, now);
+}
+
+int s3_app_open_flash(int k, int64_t now)
+{
+    return open_from(true, k, NULL, now);
+}
+
+int s3_app_open_only(int k, const uint8_t sha256[32], int64_t now)
+{
+    return open_from(false, k, sha256, now);
 }
 
 int s3_app_run(const os_app_t *app, const os_package_t *p, bool genuine, int64_t now)
@@ -454,6 +553,7 @@ int s3_app_opening(int64_t now)
             official = false;
             return S3_APPS_BUSY;
         }
+        s3_send_open(os_package_group(package) == OS_GROUP_EMULATORS);
         memory = s3_arena_state();
     }
     s3_notice_focus(package->id);
@@ -486,7 +586,9 @@ void s3_app_close(void)
     if (active) {
 #ifdef S3_BOOT_APPS
         flags.closing = true;
+        s3_g0_enter();
         active->close(state);
+        s3_g0_leave();
         flags.closing = false;
 #else
         active->close(state);
@@ -513,8 +615,10 @@ void s3_app_close(void)
             page_back();
         }
 #ifdef S3_LIBRARY
-        else
+        else {
+            s3_send_close();
             s3_arena_give();
+        }
 #endif
 #ifdef S3_GUARD
         s3_crash_app(NULL, NULL);
@@ -527,6 +631,7 @@ void s3_app_close(void)
     active = NULL;
     typing = tilted = false;
 #ifdef S3_BOOT_APPS
+    flags.torch = false;
     flags.denied = false;
     flags.account = S3_APP_ACCOUNT_FINE;
 #endif
@@ -542,7 +647,9 @@ bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
 #endif
     reading = sample;
     keyed = true;
+    s3_g0_enter();
     bool handled = active && active->key(state, key, now);
+    s3_g0_leave();
     keyed = false;
     reading = NULL;
     return handled;
@@ -559,7 +666,9 @@ int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample
     if (!active)
         return OS_NEVER;
     reading = sample;
+    s3_g0_enter();
     int64_t next = active->draw(state, surface, now);
+    s3_g0_leave();
     reading = NULL;
 #ifdef S3_LIBRARY
     s3_account_cover(surface);

@@ -29,6 +29,11 @@ enum {
  * seconds since 1970 for certificate dates, 0 while the clock is unset. */
 void svc_random(void *out, size_t size);
 int64_t svc_utc(void);
+/* A counter that runs within a fiber's turn, modulo 2^32, and how many of
+ * its counts one turn may spend on a handshake. 0 for a single piece of work
+ * a turn, while sound or a game needs the passes to stay short. */
+uint32_t svc_count(void);
+uint32_t svc_turn(void);
 /* A server's own CA with this side's certificate and private key, all
  * DER, for mutual TLS. The buffers stay valid until the connection closes. */
 typedef struct {

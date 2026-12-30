@@ -1129,7 +1129,8 @@ class Room(Base):
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
             self.assertEqual(plan.main(["--room", "1536"]), 3)
-        self.assertEqual(err.getvalue(), "planner bug: chat-shown: --room changed it, and nothing covers it\n")
+        self.assertEqual(err.getvalue(), "planner bug: chat-shown: overlaps send-high in mode game\n"
+                                         "planner bug: chat-shown: --room changed it, and nothing covers it\n")
 
     def test_every_kind_of_stray_change(self):
         files = self.files(buf("sized", 64), buf("edge", 64, at=f"0x{BASE + 128 + 64 + 128:X}"))
@@ -1215,7 +1216,7 @@ class Shipped(unittest.TestCase):
                 if placed[a][0] < sum(placed[b]) and placed[b][0] < sum(placed[a])]
 
     def test_plan(self):
-        """Only the arena and the Portal lie over others, and the buffers that code still finds by itself stay put."""
+        """Only the arena, the Portal and the copy for CPU1 lie over others, and the buffers that code still finds by itself stay put."""
         model = plan.load(TOOL.parent)
         placed = plan.place(model)
         self.assertEqual(plan.check(model, placed), [])
@@ -1223,7 +1224,10 @@ class Shipped(unittest.TestCase):
         flags = json.loads((TOOL.parent / "buffers.json").read_text())["buffers"]
         when = {b["name"]: set(b["when"]) for b in flags}
         under = {a if b == "arena" else b for a, b in self.shared(placed) if "arena" in (a, b)}
-        self.assertEqual([p for p in self.shared(placed) if "arena" not in p], [("player-work", "portal-net")])
+        # What the copy for CPU1 lies over has no owner in a game: jobs and music have ended.
+        self.assertEqual([p for p in self.shared(placed) if "arena" not in p],
+                         [("file-stream", "send-low"), ("player-work", "portal-net"),
+                          ("send-low", "svc-heap-large"), ("send-low", "svc-heap-small")])
         for name in under:
             self.assertFalse({"game", "always"} & when[name], name)
         self.assertLessEqual({"player-work", "page"}, under)
@@ -1258,7 +1262,11 @@ class Shipped(unittest.TestCase):
         self.assertIn(f"ram_arena = 0x{sum(placed['stack']):08X};\n    ram_arena_end = 0x3FCD9800;\n", ld)
         self.assertIn("extern unsigned char ram_arena_end[];\n", header)
         # What ram.ld places has a fixed entry that the linker checks, with no gap between data and stack.
+        # The parts for CPU1 are addresses alone, and one of them goes wherever there is room.
         linked = {b.name: b for b in model.buffers if not b.symbols and not b.grow}
+        sends = {name: linked.pop(name) for name in ("core1", "send-high", "send-low")}
+        self.assertEqual([n for n, b in sends.items() if b.at is None], ["send-low"])
+        self.assertIn(f"ram_send_low = 0x{placed['send-low'][0]:08X};\n", ld)
         self.assertEqual(sorted(linked), ["ble", "portal-net", "resident-code", "resident-sram0", "small-state", "stack"])
         self.assertTrue(all(b.at is not None for b in linked.values()))
         self.assertEqual([n for n, b in linked.items() if not b.check], ["ble", "portal-net"])

@@ -1,8 +1,8 @@
 # Portal
 
-The Portal shows the memory card of the device in a browser, as files, notes and drawings, and changes its settings. It runs over a USB data cable to one computer. The `sumi` command does part of the same from a terminal.
+The Portal shows the memory card of the device in a browser, as files, notes and drawings, and changes its settings. It runs over a USB data cable to one computer, or over Wi-Fi to the devices in your network. The `sumi` command does part of the same from a terminal.
 
-It has run over a real cable on a Mac and on Debian Linux, not on Windows yet. [USB Portal](../targets/s3/net/README.md) has the protocol, the limits and the steps.
+It has run over a real cable on a Mac and on Debian Linux, not on Windows yet. The Portal over Wi-Fi has run in a home network from a Mac. [The native Portal](../targets/s3/net/README.md) has the protocol, the limits and the steps.
 
 ## Turning it on
 
@@ -14,6 +14,16 @@ It has run over a real cable on a Mac and on Debian Linux, not on Windows yet. [
 While the Portal runs, small apps open as always. Large apps, music, the USB drive, the USB keyboard and updates from the card have to wait until you end it. While an app is open, the page cannot install or remove apps or change accounts.
 
 The link is plain HTTP on a private network of two addresses, without a gateway or DNS. It does not share the computer's internet connection. Use a trusted computer.
+
+## Over Wi-Fi
+
+1. Join a network with a password under **Settings → Wi-Fi**.
+2. Open **Settings → Portal → Wi-Fi Portal** and press `Enter`.
+3. In the same network open the address on the screen, or read the QR code with a phone. Enter the six digits.
+
+The switch is off after every start. A sign beside the Wi-Fi icon shows that the Portal runs. It ends when you turn it off, when Wi-Fi goes, after ten minutes without use and after ten wrong codes. It does not start in a network without a password. Only one Portal runs, by cable or over Wi-Fi.
+
+The connection is not encrypted, so others in the network could read it. They could also take over your session and change or delete files and settings until the Portal ends. These need the cable, and the page says so: adding a network, passwords and keys of app accounts, and the files in `/passwords`.
 
 ## Windows that apps bring
 
@@ -112,7 +122,6 @@ Service calls run one at a time and wait for each other in `sumi.js`. A failed c
 | `denied` | The call is not declared, or the message is malformed |
 | `too-large` | The argument or a binary answer is over the limit |
 | `busy` | Another call or a question is still open |
-| `https` | The Portal runs without HTTPS, so services are off |
 | `closed` | The window closed while the call ran |
 | `failed` | The device could not do it. `code` says why: `-2` no complete account, `-3` no network, `-4` not allowed, `-5` the request failed, `-6` too much data, `-7` busy, `-8` the data changed |
 | `blocked` | FTP's window only: two questions about files were declined in a row |
@@ -144,13 +153,13 @@ python3 tools/apps/portal.py apps/hello build/portal/card/apps/hello.portal
 node tools/portal/mock.mjs --app apps/hello --lang en --answers build/answers.json
 ```
 
-Open the printed address, type the printed code and choose **Applications → Web desktop**. `--app` makes the app count as installed. A window on the card shows only then. `--answers` gives the text your service would return, by app and call. A call that is not in the file fails with code `-4`, except `settings` and `save`, so the account form opens empty. Without `--answers` every call fails with `https`. After a change, make the `.portal` file again and reload the page. `python3 tools/apps/portal.py --show <file>` lists what is inside.
+Open the printed address, type the printed code and choose **Applications → Web desktop**. `--app` makes the app count as installed. A window on the card shows only then. `--answers` gives the text your service would return, by app and call. A call that is not in the file fails with code `-4`. Docker, FTP, GitHub, Mail, Nami, News and SSH have sample answers of their own, and the accounts you save for them last until the mock stops. After a change, make the `.portal` file again and reload the page. `python3 tools/apps/portal.py --show <file>` lists what is inside.
 
 **6. Make the package.** `python3 tools/apps/build.py apps/hello` makes the package and `hello.portal` in `build/apps/`. The files in `portal/` are part of the app's sources, so a change to them needs a higher `version`.
 
 ## In the browser
 
-The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store** and **Settings**. Live screen and opening an app on the device are not available.
+The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store**, **Settings** and windows of single apps. Live screen and opening an app on the device are not available.
 
 Open **Widgets** from the top bar or by right-clicking the desktop. Choose which of the clock, latest note and latest drawing to display. The browser remembers these choices for this address.
 
@@ -158,6 +167,16 @@ Open **Widgets** from the top bar or by right-clicking the desktop. Choose which
 - **Notes**: the text files in `/notes`, the same ones the Notes app opens.
 - **Paint**: drawings in `/drawings`, 240 × 135 in the device's 16 colours, saved in the same format as the Paint app.
 - **Terminal** runs the SumiOS shell against the same card as Files. It has read-only access. Click the path in the toolbar to open that folder in Files. Type `help` for commands, Tab for completion or Ctrl+C to cancel. **History** puts a previous command back at the prompt for editing. Reading a file transfers it to the browser, even for `head` and `tail`. Closing the window clears command history.
+
+The windows of single apps open from **Applications → Web desktop** and have an icon in the dock while they are open. They work on the files of the app of the same name, which need not be installed:
+
+- **Calendar** shows a month, the chosen day and what comes next from the `.ics` files in `/calendar`. You add, change and delete events in `calendar.ics`, as on the device. The other files are only shown. A change replaces the lines of what you changed and leaves the rest of the file as another program wrote it. When a repeat rule or moved days would stop agreeing with a new date, the date cannot be changed.
+- **Flashcards** edits the decks in `/flashcards`. A deck is a `.tsv` file with a question, a tab and an answer on every line. Tab goes to the answer and Enter to the next card, and you can paste rows from a spreadsheet. The window shows how much of the app's limits a deck takes, which are 256 cards and 30 KB, and does not save a deck that the app would refuse.
+- **Reader** is the shelf of `/books`, with the books read lately first. Covers, titles and progress come from what the app keeps in `/books/.reader`. For a book the app has not opened yet they come from the book itself, if it is an EPUB of up to 2 MB. Drop EPUB and TXT files on the window to add them. The window says when the app could not open a file and asks before it sends one. A deleted book leaves its place in `/books/.reader`, so it opens there again when you put it back.
+- **Radio** edits the stations of `/radio/stations.m3u`: add, rename, delete, and drag them into the order of the dial (**Alt+Up**, **Alt+Down**). It keeps the lines of other programs as they are and marks the stations past the limit of the Radio app. It does not play them.
+- **Music** shows the albums in `/music` with their sleeves, and titles, artists and lengths read from the start of each MP3. You can create an album, drop MP3 files on it, delete, download and listen in the browser. Drag the bar to move within a track. Tracks past the limits of the Music app are dimmed.
+- **Sushi** sends one text to the Sushi app, up to 8,192 bytes. Paste it, type it or drop a text file on the window, and choose **Send to Sushi**. Then open Sushi on the Cardputer and choose **From a computer**. The window says when the app has the text, asks before it replaces one that still waits, and empties the field once it is sent. The browser keeps none of it. Over Wi-Fi it warns you not to send passwords, since the connection is not encrypted.
+- **Recorder** groups the recordings in `/recordings` by day, with the numbers the Recorder app gives them and their lengths. You can listen, move within a recording, download and delete. Recording itself happens on the Cardputer.
 
 Right-click the desktop, a widget, a dock icon, a window title bar, a note in the list or an item in Files for actions. In Files, right-click a folder and choose **Open in Terminal** to start there. Shift+F10 opens the menu for a focused item. Use the arrow keys to navigate, Enter to select or Esc to dismiss.
 
@@ -217,7 +236,7 @@ The default shortcuts include the following.
 
 ### Store
 
-**Store** shows the public catalogue and what is installed. The computer needs the internet for it, the Cardputer does not: the browser downloads the package and sends it over the cable. Keep the window open meanwhile. With a card in, the app is saved in `/apps` and copied to flash. Without one it goes straight to flash. If you stop it or pull the cable, the version you had stays.
+**Store** shows the public catalogue and what is installed. The computer needs the internet for it, the Cardputer does not: the browser downloads the package and sends it over the cable. Keep the window open meanwhile. With a card in, the app is saved in `/apps` and copied to flash. Without one it goes straight to flash. If you stop it or pull the cable, the version you had stays. An app's page says who made it, or **Official** for the project's own. For an app that is only on the Cardputer it says neither.
 
 The Cardputer installs only what its [signed list](versioning.md#the-list-of-official-apps) names, whatever the browser sends.
 
@@ -229,9 +248,23 @@ When you open the page it offers the Cardputer the computer's time. The Cardpute
 
 **Settings** has the brightness, the volume, when the screen turns off, the time zone and the language. With the home screen it also has the clock's look and format, the always-on clock and the icons.
 
-**Settings → App accounts** holds the accounts of Mail, Nami, News, GitHub, Docker, FTP and SSH and of apps that [declare their hosts](reference/app-json.md#network). The account editor never returns stored secrets. The Cardputer has the same accounts under **Settings → App accounts**, and `Fn` + `A` opens the one of the app you are in. You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Passwords, tokens and keys on the microSD are readable to anyone with the card. Pair only trusted clients.
+**Settings → Connections** lists the saved Wi-Fi networks, up to eight. Add one with its name and password, or type a new password for a name that is there. **Forget** removes it. The page never shows a saved password.
 
-Nothing in the Portal shows or changes `/accounts`, `/vpn`, `/chat.txt` or `/link.txt`.
+**Settings → App accounts** holds the accounts of Mail, Nami, News, GitHub, Docker, FTP and SSH and of apps that [declare their hosts](reference/app-json.md#network). A profile keeps its password while you change its name. After you change the server or the login, type the password again. Saved passwords and keys are never sent back to the browser. The Cardputer has the same accounts under **Settings → App accounts**, and `Fn` + `A` opens the one of the app you are in.
+
+SSH logs in with a password or with an Ed25519 key. **Create key** makes one on the Cardputer, and **Choose file** brings a private key of OpenSSH without a password. RSA and ECDSA keys do not work. Then add the line that the form shows to `~/.ssh/authorized_keys` on the server. **Copy** takes it as it is:
+
+```text
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI… cardputer
+```
+
+On the Cardputer, the row **SSH key** of the account makes a key and shows the same line. The private half stays on the card and is never shown or sent. Each server has its own key. It stays when the server gets a new address or port, as the fingerprint says that it is the same one, and it stays when only the fingerprint changes. When you change both at once, it is another server and needs a new key. With a key the password is not needed, and it is never sent instead. Removing the profile or the app removes the key from the card, but not the line from the server.
+
+Docker needs three PEM files: the CA certificate, the client certificate and the client key without a password, each at most 3071 bytes. Choose them in the account of Docker and the Portal saves them on the card. **Remove profile** takes a profile away together with its files.
+
+You can also edit the [sample profiles](../examples/accounts/) and copy the ones you need to `/accounts` on the card. Passwords, tokens and keys on the microSD are readable to anyone with the card. Pair only trusted clients.
+
+Files and Terminal neither show nor change `/accounts`, `/vpn`, `/chat.txt` or `/link.txt`.
 
 ## From a terminal
 
@@ -252,7 +285,7 @@ To work on the web pages without a device:
 node tools/portal/mock.mjs --app apps/snake
 ```
 
-It prints an address and a code: open the address and type the code. The mock has more than the device serves: the live screen and app windows. Its Store works as on the device and trusts the `sumios.json` of the checkout. It shows the app on a simulated screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
+It prints an address and a code: open the address and type the code. `--code 123456` makes every code the same. A few accounts of apps and networks are there at the start, unless you add `--empty`. The mock has more than the device serves: the live screen and app windows. Its Store works as on the device and trusts the `sumios.json` of the checkout. It shows the app on a simulated screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
 
 ### Updating Terminal
 
@@ -260,9 +293,9 @@ The browser runs the parser, shell and translations from [apps/terminal](../apps
 
 ### Translating the Portal
 
-The texts are in [components/portal/text](../components/portal/text), one file per language. Every file has the same keys as [en.json](../components/portal/text/en.json), the same named placeholders such as `{version}` and the same number of items in each list. A plural has the forms that the language needs and `other`: `one` and `other` in English, `one`, `few`, `many` and `other` in Polish and Russian. The Store takes its summaries from `shopSummary_`. They apply only while the English summary in the catalogue is the one in `en.json` and the catalogue has no translation of its own. Keep each one within two lines.
+The texts are in [components/portal/text](../components/portal/text), one file per language. Every file has the same keys as [en.json](../components/portal/text/en.json), the same named placeholders such as `{version}` and the same number of items in each list. A plural has the forms that the language needs and `other`: `one` and `other` in English, French, German and Spanish, `one`, `few`, `many` and `other` in Polish and Russian. The Store takes its summaries from `shopSummary_`. They apply only while the English summary in the catalogue is the one in `en.json` and the catalogue has no translation of its own. Keep each one within two lines.
 
-`/i18n.js` carries the English texts. The page fetches the others as `/text/<language>.json` before it shows anything, so a browser loads one language and not all of them. If that fails, the page is in English. A new language of the device shows after a reload. The budget in `tools/portal/pack.py` counts the page with its largest language.
+`/i18n.js` carries the English texts. The page fetches the others as `/text/<language>.json` before it shows anything, so a browser loads one language and not all of them. If that fails, the page is in English. A new language of the device shows after a reload. The budget in `tools/portal/pack.py` counts what the page starts with, in its largest language. What it fetches with `import()` when a window opens has a budget of its own.
 
 To add a language:
 
@@ -275,6 +308,6 @@ Run `make test-portal` to check the texts and to compare what the firmware and t
 
 ### Testing against the mock
 
-Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_radio.mjs tools/portal/test_sounds.mjs` for the station list, the tags and the recordings, and `node tools/portal/sound.test.cjs [radio|music|recorder]` with Playwright for their windows. Run `node --test tools/portal/test_app_files.mjs` for the files that the windows of single apps write, and `node tools/portal/app-windows.test.cjs [calendar] [flashcards] [reader] [sushi]` with Playwright for those windows. Run `node tools/portal/accounts.test.cjs` for the accounts of apps, Docker's files and the Wi-Fi networks in Settings, in every language and at 1280, 390 and 360 px; `BROWSER=webkit` uses WebKit. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
 
 By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and Snake package download. Uploads still go only to the loopback mock.

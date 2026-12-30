@@ -760,9 +760,12 @@ static void finish(job_t *j)
 
 static void open_book(job_t *j)
 {
-    char path[PATH_MAX_ + 8];
+    char path[OS_PATH_MAX + 1];
     os_entry_t e;
-    snprintf(path, sizeof path, "/books/%s", j->name);
+    if (*j->name == '/')
+        strcpy(path, j->name);
+    else
+        snprintf(path, sizeof path, "/books/%.*s", OS_NAME_MAX, j->name);
     if (!os_look(path, &e) || e.folder) {
         fail(j, os_error() == OS_NO_CARD ? NO_CARD : BROKEN);
         return;
@@ -774,6 +777,8 @@ static void open_book(job_t *j)
         read_failed(j);
         return;
     }
+    if (*j->name == '/')
+        os_make_folder("/books");
     os_make_folder("/books/.reader");
     cache_path(path, j->book, NULL);
     os_make_folder(path);
@@ -810,7 +815,8 @@ void job_start(job_t *j, const char *name, uint32_t book, int mode)
     j->info.version = txt ? TXT_VERSION : INFO_VERSION;
     j->phase = OPEN;
     j->total = 1;
-    title_from_name(j->info.title, sizeof j->info.title, name);
+    const char *leaf = strrchr(name, '/');
+    title_from_name(j->info.title, sizeof j->info.title, leaf ? leaf + 1 : name);
 }
 
 flow_t job_run(job_t *j)

@@ -4,19 +4,70 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+## 0.1.0-alpha.10 (2026-12-31)
+
+Choose from 49 apps, including nine new ones. Six come preinstalled. This update adds notifications, a screen lock and four new emulators.
+
+### Added
+
+- [Torch](apps/torch) lights the screen in white, warm white or red. Use the arrows for colour and brightness, and `Enter` to turn the light off or on.
+- Open a book anywhere on the card from [Files](docs/owner/apps.md). Press `Enter` on an EPUB or choose Reader with `Tab` on a TXT. `Esc` takes you back to the file.
+- From Files, press `Enter` to play an MP3, an SVI video or a game from any folder on the card. Use `Tab` to open a BMP in Paint or a TSV in Flashcards.
+- French, German and Spanish in the system, every app, the Store and the Portal. Choose them at the first start or under Settings → Language. Calendar and Calculator read them too: `demain 10h dentiste`, `morgen 10 Uhr Zahnarzt`, `10 km en millas`.
+- Try [GBA](apps/gba) from microSD. Fly through nine crystals in Sun Run or open a `.gba` file from `/gba`. This prototype runs without audio.
+- Apps can use [temporary files](docs/reference/files.md#os_open) on microSD for working data. SumiOS frees the space when the file or app closes.
+- [Sega 8-bit](apps/sms) plays Master System and Game Gear cartridges from `/sms`. Try Star Tide or add `.sms` and `.gg` files.
+- [PC Engine](apps/pce) comes with Firefly and reads `.pce` HuCards from `/pce`. Install both new emulators on microSD.
+- [Game Boy](apps/gameboy) now plays Game Boy Color games. Put `.gb` and `.gbc` files in `/gb`.
+- Try [SNES](apps/snes) with the built-in Sky Post or open `.sfc` and `.smc` files from `/snes`. This prototype runs without audio and supports cartridges without extra chips.
+- [Wikipedia](apps/wikipedia) now searches the real Wikipedia over Wi-Fi, in eight languages. Type a topic and pick an article, or press `Enter` for a random one. Long articles have contents and sections. With a card in, what you read stays there for reading without a network.
+- [Web Search](apps/search), a new app. Type a question and get up to ten results from [Mwmbl](https://mwmbl.org), with the beginning of a Wikipedia article on top when one fits. Each result has a QR code that opens the page on your phone.
+- [Sushi](apps/sushi), a new app that takes unreadable text apart one bite at a time. Paste or type Base64, gzip, JSON, a token or a shifted alphabet, and it suggests the next step. There are 44 operations, and it also makes passwords, PINs, keys and UUIDs. Scan the result as a QR code, save it on the card, or let Sushi type it into a computer over USB or Bluetooth. It works the other way too: send a text from the computer in the new Sushi window of the [Portal](docs/portal.md#in-the-browser).
+- Notifications. Calendar reminds you of an event, also from inside another app, and every reminder, finished timer and low battery is listed under `Fn` + `N`. Mute single apps or turn on **Do not disturb** in Settings → Notifications. Apps from others can [use them too](docs/reference/system.md#os_notify).
+- [Lock the screen with a PIN](docs/owner/lock.md) under Settings → Screen lock. It locks at every start, when the screen goes dark if you like, and at once with `Fn` + `L`. Music plays on, timers still ring, and the lock says only how many notifications wait.
+- `Fn` + `P` saves [a picture of the screen](docs/owner/apps.md#screenshots) to `/screenshots` on the card, in any app. Screens with a password or a code are left out.
+- Run apps from outside SumiOS, your own too. Turn on [Apps from outside SumiOS](docs/owner/apps.md#apps-from-outside-sumios) under Settings → This device, then open the app from the card and allow it once. Such an app gets full access to the device, so the switch is off at first and every new build asks again. You can turn that question off too.
+- Send your app over the USB cable: `transfer.py PORT app` takes its folder, builds it and installs it. See [your first app](docs/first-app.md#7-put-it-on-the-cardputer).
+- Keep [another firmware](docs/owner/firmware.md) for the ESP32-S3 beside SumiOS. Put its `.bin` file in `/firmware` on the card and install it under **Settings → Boot menu**. Press `Enter` while the bar runs at the start to choose which one opens. Reset always brings SumiOS back.
+- The page of an app in the Store says who made it. Apps of the project show **Official**.
+- [Wi-Fi Toolkit](apps/toolkit) grew into a drawer of tools: the Wi-Fi channels and a live signal graph, a ping that names what it reaches, a check of a single port or a typed range, Wake-on-LAN, and a sweep that lists who is on your own network.
+- [Files](apps/files) opens JPEG, PNG, BMP and GIF pictures from the memory card. `+` and `-` zoom, the arrows move a zoomed picture, and `←` and `→` go to the next one in the folder.
+- [SSH](apps/ssh) can log in with a key instead of a password. Make one on the Cardputer, or bring an Ed25519 key file in the Portal, and add the line it shows to `~/.ssh/authorized_keys` on the server.
+- [2048](apps/slide2048), a new game. Slide with the arrows or WASD, and come back later to the game you left. Thanks to [KikyTokamuro](https://github.com/KikyTokamuro).
+- Set up app accounts in the [Portal](docs/portal.md#settings-and-accounts) over the USB cable, inside Settings. Choose Docker's certificates and key in the browser, and the Portal saves them on the card.
+- See, add and forget saved Wi-Fi networks in the Portal under Settings → Connections.
+- The Portal also works over [Wi-Fi](docs/owner/wifi.md), in the browser of a computer or a phone in the same network. Turn it on in **Settings → Portal → Wi-Fi Portal** and scan the QR code. Passwords and keys still need the cable.
+- New windows in the Portal: Calendar, Flashcards, Reader, Radio, Music and Recorder. Plan events, type or paste whole decks, add books, arrange stations, send albums and listen to recordings, all on the computer. Open them from Applications, and the dock shows their icons while they are open. Drag the bar to move within a track or a recording.
+
 ### Changed
 
 - When there is nothing to show, each app now draws a screen in its own style and says what to do next. Music shows an empty record sleeve, Reader an empty book, Paint its gallery and the emulators a cartridge.
 - Music notices the card and the first album by itself.
 - Recorder and Passwords tell apart a missing card, a card that fails and a damaged file. Recorder also says when the card is full.
 - Keyboard says whether `Ctrl` + `U` goes to USB or Bluetooth.
+- Wikipedia, GitHub and other services with long certificate chains connect faster. SumiOS does the heavy part of checking such a chain once and remembers it until the restart.
 
 ### Fixed
 
+- Apps installed from the previous release keep opening offline after the Store refreshes its list.
+- Notes keeps the hint on an empty list after Tab and waits for a pause in typing before retrying a failed save.
+- Backspace at the start of a note keeps the text out of the filename. If the file changed on the card, Notes saves edits in a numbered copy.
+- When a move fails while replacing a file, Files keeps the previous contents. If the card is removed during the move, look for a backup named `SUMI0.BAK` through `SUMI9.BAK` in the destination folder.
+- Calendar keeps the last week of the month visible when it asks for a memory card.
+
+- Recorder no longer stops with a sound error right after `Enter`. It gets the file ready before it turns the microphone on, and short waits for the memory card no longer end a recording. The last words before you stop or pause are kept, and so is a recording that fills up the card.
+- Tuner and Analyser keep listening after a longer pause instead of closing with a sound error.
+- The clock in the Portal follows the city you set on the Cardputer. It showed UTC before.
 - Level, Pedometer and Fishing no longer flash a sensor error while the motion sensor starts. If the sensor stops answering, SumiOS keeps trying to reach it.
 - Keyboard waits for a paired computer before it asks you to pair one.
 - Loading messages no longer flash for a moment in network apps, Files, Music, Video and the emulators.
+- Games and videos run on without sound when the volume is 0. Before, the emulators and Video closed with "Sound muted".
+- Long texts keep clear of what is around them. In Fishing the rod steps aside for the hint, Passwords shows only the message after a wrong passphrase, Files keeps its hint above the strip of a file on its way, and Clock says in Polish and Russian when a Pomodoro block ends.
 - A cancelled request in a network app says that it was cancelled, not that the list is empty.
+- Emulators open at the first try after an update. With Wi-Fi on, the first start could end with "Memory is still in use".
+- SNES games that move or stop a picture interrupt within a line no longer get the old one.
+- Sega 8-bit starts a Master System BIOS with a built-in game when its file name contains `[BIOS]`.
+- Master System games marked `(Europe, Brazil)` and the like run at the European speed.
 
 ## 0.1.0-alpha.9 (2026-12-27)
 

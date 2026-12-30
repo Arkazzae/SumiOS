@@ -7,6 +7,11 @@
  * steps between pictures. When the records run out, the events furthest from the day in view go
  * first and the window shrinks, so what is shown is always complete; moving beyond the window
  * reads the files again around the new day. */
+/* Keep all six languages in the same page as the calendar. */
+#ifdef __XTENSA__
+#pragma GCC optimize("Os")
+#endif
+
 #include <stdio.h>
 #include <string.h>
 
@@ -425,9 +430,9 @@ static void long_date(const cal_t *c, int32_t day, char *out, size_t size, int r
     }
     /* Drop the weekday for narrow rows and after "until", which changes its case. */
     if (y == this_year)
-        snprintf(out, size, "%d %s", d, month);
+        text_day_month(os_language(), out, size, d, month);
     else
-        snprintf(out, size, "%d %s %d", d, month, y);
+        text_day_month_year(os_language(), out, size, d, month, y);
 }
 
 /* "dziś", "jutro" or "wt 22 gru". */
@@ -1078,11 +1083,72 @@ static void job_step(cal_t *c)
 
 /* --- The card on the home screen --- */
 
-/* The next event, with an alert ten minutes before it. Worked out again from the events each
- * time, so nothing depends on a card set earlier. */
+/* What waits in the system for one occurrence of an event, saved as "reminders". */
+typedef struct {
+    uint32_t at; /* Seconds since 1970 in UTC. */
+    uint16_t tag;
+    uint16_t zero;
+} reminder_t;
+enum { REMINDERS = 8, BEFORE = 10 /* Minutes. */ };
+
+/* One of its own for each event and day, that stays the same while neither changes. */
+static uint16_t tag_of(const seen_t *seen, const cal_event_t *e, const reminder_t *others, int n)
+{
+    uint32_t both[] = {e->uid, (uint32_t)seen->start};
+    uint32_t hash = cal_hash((const char *)both, sizeof both);
+    uint16_t tag = (uint16_t)(hash ^ hash >> 16);
+    for (int i = 0; i < n; i++)
+        if (!tag || others[i].tag == tag) {
+            tag++;
+            i = -1;
+        }
+    return tag ? tag : 1;
+}
+
+/* A reminder before each of the next events with a time. One that waits already is left alone. */
+static void post_reminders(const cal_t *c)
+{
+    reminder_t was[REMINDERS] = {0}, next[REMINDERS] = {0};
+    int32_t now = c->today * DAY + c->minute;
+    int n = 0;
+    const seen_t *of[REMINDERS];
+    size_t had = os_load("reminders", was, sizeof was) / sizeof *was;
+    had = had < REMINDERS ? had : REMINDERS;
+    for (int i = 0; i < c->seen_count && n < REMINDERS; i++) {
+        const cal_event_t *e = &c->events[c->seen[i].event];
+        if (e->flags & ALL_DAY || c->seen[i].start - BEFORE <= now)
+            continue;
+        next[n].tag = tag_of(&c->seen[i], e, next, n);
+        next[n].at = (uint32_t)((int64_t)cal_to_utc(c->seen[i].start - BEFORE) * 60);
+        of[n++] = &c->seen[i];
+    }
+    /* First what is no longer true, which makes room. What has come stays in the list. */
+    uint32_t utc = (uint32_t)((int64_t)cal_to_utc(now) * 60);
+    for (size_t k = 0; k < had; k++) {
+        bool still = was[k].at <= utc;
+        for (int i = 0; i < n; i++)
+            still |= next[i].tag == was[k].tag;
+        if (!still)
+            os_notify_cancel(was[k].tag);
+    }
+    int kept = 0;
+    for (int i = 0; i < n; i++) {
+        char title[TITLE_KEEP + 1], time[16], line[48];
+        const cal_event_t *e = &c->events[of[i]->event];
+        snprintf(title, sizeof title, "%.*s", (int)e->title, title_of(c, e));
+        clock_text(of[i]->start % DAY, time, sizeof time);
+        text_starts_at(os_language(), line, sizeof line, time);
+        if (os_notify(&(os_notice_t){.title = title, .line = line, .at = next[i].at, .tag = next[i].tag}))
+            next[kept++] = next[i];
+    }
+    os_save("reminders", next, (size_t)kept * sizeof *next);
+}
+
+/* The next event as the card on the home screen, and the reminders. Worked out again from the
+ * events each time, so nothing depends on a card set earlier. */
 static void remind(cal_t *c)
 {
-    char title[TITLE_KEEP + 1], day[32], time[16], line[64], alert[96];
+    char title[TITLE_KEEP + 1], day[32], time[16], line[64];
     if (!c->clock) {
         os_card(NULL);
         return;
@@ -1091,6 +1157,8 @@ static void remind(cal_t *c)
     if (c->reading != IDLE || c->today < c->low || c->today > c->high)
         return;
     upcoming(c);
+    if (!c->problem) /* Without the card or a file nothing says that an event is gone. */
+        post_reminders(c);
     if (!c->seen_count) {
         os_card(NULL);
         return;
@@ -1105,15 +1173,9 @@ static void remind(cal_t *c)
     else
         clock_text(start % DAY, time, sizeof time);
     text_day_time(os_language(), line, sizeof line, day, time);
-    text_alert(os_language(), alert, sizeof alert, title);
     os_card_t card = {title, line, NULL, ink(palette[e->colour]).value, c->last_now, 0, NULL};
-    if (e->flags & ALL_DAY || start - 10 <= now) {
-        int32_t end = e->flags & ALL_DAY && start > now ? start : start + e->length;
-        card.end = base + (int64_t)(end - now) * 60 * SECOND;
-    } else {
-        card.end = base + (int64_t)(start - 10 - now) * 60 * SECOND;
-        card.alert = alert;
-    }
+    int32_t end = e->flags & ALL_DAY && start > now ? start : start + e->length;
+    card.end = base + (int64_t)(end - now) * 60 * SECOND;
     if (card.end <= card.start)
         card.end = card.start + SECOND;
     os_card(&card);
@@ -1141,8 +1203,11 @@ static size_t day_words(const cal_t *c, int32_t day, char *out, size_t size)
         return (size_t)snprintf(out, size, "%s ", say(TEXT_TODAY));
     if (c->clock && day == c->today + 1)
         return (size_t)snprintf(out, size, "%s ", say(TEXT_TOMORROW));
-    if (c->clock && day > c->today && day < c->today + 300)
-        return (size_t)snprintf(out, size, "%d %s ", d, say((text_t)(TEXT_OF_MONTH_1 + m - 1)));
+    if (c->clock && day > c->today && day < c->today + 300) {
+        char date[32];
+        text_day_month(os_language(), date, sizeof date, d, say((text_t)(TEXT_OF_MONTH_1 + m - 1)));
+        return (size_t)snprintf(out, size, "%s ", date);
+    }
     return (size_t)snprintf(out, size, "%d.%02d.%d ", d, m, y);
 }
 
@@ -1664,6 +1729,8 @@ static bool key(void *app, const os_key_t *key, int64_t now)
 
 /* --- Drawing --- */
 
+enum { MONTH_TOP = 35, NOTICE_TOP = 113 };
+
 static void strip(const cal_t *c, gfx_surface_t *s)
 {
     char line[96];
@@ -1689,8 +1756,8 @@ static void strip(const cal_t *c, gfx_surface_t *s)
     default:
         text_too_many_files(l, line, sizeof line, FILES_MAX);
     }
-    gfx_rect(s, 0, 113, GFX_W, GFX_ROWS - 113, ink(white));
-    gfx_rect(s, 0, 113, GFX_W, 1, ink(line_grey));
+    gfx_rect(s, 0, NOTICE_TOP, GFX_W, GFX_ROWS - NOTICE_TOP, ink(white));
+    gfx_rect(s, 0, NOTICE_TOP, GFX_W, 1, ink(line_grey));
     text(s, 12, 129, line, OS_FONT_12_BOLD, red, GFX_LEFT, GFX_W - 24);
 }
 
@@ -1770,24 +1837,29 @@ static void month_layout(const cal_t *c, month_t *g)
     int before = cal_weekday(first), rows = (before + cal_month_days(y, m) + 6) / 7;
     g->grid = first - before;
     g->rows = rows < 5 ? 5 : rows;
-    g->row_height = g->rows == 6 ? 16 : 20;
+    int bottom = notice(c) == QUIET ? GFX_ROWS : NOTICE_TOP;
+    g->row_height = (bottom - MONTH_TOP) / g->rows;
     g->month = m;
 }
 
 static void draw_cell(const cal_t *c, gfx_surface_t *s, const month_t *g, const marks_t *m,
                       int cell)
 {
-    int col = cell % 7, row = cell / 7, x0 = 1 + 34 * col, top = 35 + g->row_height * row;
+    int col = cell % 7, row = cell / 7, x0 = 1 + 34 * col, top = MONTH_TOP + g->row_height * row;
     int32_t day = g->grid + cell;
     int y, mo, d;
-    bool six = g->rows == 6, today = c->clock && day == c->today, chosen = day == c->chosen;
+    bool compact = g->row_height < 16, six = g->rows == 6;
+    bool today = c->clock && day == c->today, chosen = day == c->chosen;
     char number[4];
     cal_date(day, &y, &mo, &d);
     snprintf(number, sizeof number, "%d", d);
     gfx_rect(s, x0 + 1, top + 1, 33, g->row_height - 1, ink(white));
-    int baseline = top + (six ? 11 : 13), x = x0 + 17;
+    int baseline = top + (compact ? (g->row_height + 7) / 2 : six ? 11 : 13), x = x0 + 17;
     if (chosen) {
-        circle(s, (float)x, baseline - 4.3f, six ? 6.8f : 7.6f, today ? blue : black);
+        if (compact)
+            round_rect(s, x - 10, top + 1, 20, g->row_height - 2, 5, today ? blue : black);
+        else
+            circle(s, (float)x, baseline - 4.3f, six ? 6.8f : 7.6f, today ? blue : black);
         text(s, x, baseline, number, OS_FONT_12_BOLD, white, GFX_CENTER, 34);
     } else {
         uint32_t colour = today ? blue : mo != g->month ? outside : black;
@@ -1795,7 +1867,9 @@ static void draw_cell(const cal_t *c, gfx_surface_t *s, const month_t *g, const 
     }
     int n = m->count[cell];
     float bar_y = six ? top + 13.5f : chosen ? top + 17.0f : top + 16.0f;
-    float bar_h = six ? 2.0f : chosen ? 2.6f : 3.0f;
+    if (compact)
+        bar_y = top + g->row_height - 2;
+    float bar_h = compact || six ? 2.0f : chosen ? 2.6f : 3.0f;
     for (int k = 0; k < n; k++) {
         float w = n == 1 ? 28 : n == 2 ? 14 : 8, left = n == 2 ? 3 + k * 15.0f : 3 + k * 10.0f;
         round_rect(s, (float)x0 + left, bar_y, w, bar_h, 1, palette[m->colour[cell][k]]);
@@ -1838,9 +1912,9 @@ static void draw_month(cal_t *c, gfx_surface_t *s)
              now ? blue : grey, GFX_CENTER, 34);
     }
     for (int r = 0; r < g.rows; r++)
-        gfx_rect(s, 0, 35 + g.row_height * r, GFX_W, 1, ink(line_grey));
+        gfx_rect(s, 0, MONTH_TOP + g.row_height * r, GFX_W, 1, ink(line_grey));
     for (int i = 1; i < 7; i++)
-        gfx_rect(s, 1 + 34 * i, 35, 1, 101, ink(line_grey));
+        gfx_rect(s, 1 + 34 * i, MONTH_TOP, 1, GFX_ROWS - MONTH_TOP, ink(line_grey));
     for (int cell = 0; cell < cells; cell++)
         draw_cell(c, s, &g, m, cell);
     strip(c, s);
@@ -2224,7 +2298,8 @@ static void draw_preview(cal_t *c, gfx_surface_t *s)
         snprintf(time, sizeof time, "%s", say(TEXT_ALL_DAY));
     } else {
         clock_text(p->minute, time, sizeof time);
-        if (p->length > 0 && !time_locked(c))
+        /* A message has the whole row. */
+        if (p->length > 0 && !time_locked(c) && !c->failed && !p->needs_clock)
             length_text(p->length, length, sizeof length);
     }
     int tw = text(s, 228, 63, time, OS_FONT_15_BOLD, black, GFX_RIGHT, 100);

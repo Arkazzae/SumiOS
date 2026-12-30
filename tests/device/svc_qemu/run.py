@@ -39,8 +39,8 @@ client certificate on the card. The daemon refuses a client without one.
 SSH runs against OpenSSH's sshd, started here unprivileged on 127.0.0.1
 with the host keys build.sh made (ssh_keys.py), through guestfwd port 22.
 An unprivileged sshd logs in only the user who runs it and checks no
-password, so the image logs in with its test-only Ed25519 key, listed in
-an authorized_keys file in the build directory; the password path is
+password, so the image logs in with an Ed25519 key from its card, listed
+in an authorized_keys file in the build directory; the password path is
 checked as a refusal. Without sshd the SSH checks are skipped.
 """
 import atexit

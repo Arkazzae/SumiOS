@@ -7,6 +7,10 @@
 #include "../vault.h"
 #include "../card/blocks.h"
 #include "../boot/loader/sha256.h"
+#include "shell/link.h"
+#ifdef S3_WIFI_SHOWN
+#include "../wifi/manager.h"
+#endif
 #ifdef __XTENSA__
 #include "ram_plan.h"
 #endif
@@ -24,6 +28,11 @@ static s3_net_t *net; /* While it is the Portal's. */
 static s3_portal_view_t view;
 static enum { IDLE, OPENED, DETACHED, LISTEN, STOP, RESTORE } phase;
 static uint32_t since;
+
+enum {
+    WIFI_PATIENCE = 90000, /* ms for the search, the join and the address. */
+    WIFI_LOOK = 50,        /* ms between two looks at how far they are. */
+};
 
 static void random_bytes(void *context, void *out, size_t size)
 {
@@ -58,12 +67,18 @@ bool s3_portal_pending(void)
     return phase != IDLE;
 }
 
+bool s3_portal_runs(void)
+{
+    return net || phase != IDLE;
+}
+
 void s3_portal_close(void)
 {
     memset(&view, 0, sizeof view);
     if (!net)
         return;
-    if (phase != IDLE) {
+    const bool wifi = net->wifi;
+    if (!wifi && phase != IDLE) {
         ncm_close();
         phase = STOP;
     }
@@ -74,6 +89,10 @@ void s3_portal_close(void)
     vault_wipe(net, sizeof *net);
     net = NULL;
     s3_play_refuse(false);
+#ifdef S3_WIFI_SHOWN
+    if (wifi)
+        s3_wifi_release();
+#endif
 }
 
 static void fail(void)
@@ -82,19 +101,60 @@ static void fail(void)
     view.state = USB_FAILED;
 }
 
-void s3_portal_open(void)
+/* Off, and the switch in Settings says why. */
+static void end(link_portal_why_t why)
 {
-    static const portal_io_t io = {.random = random_bytes, .sha256 = hash};
-    if (phase != IDLE || view.state != USB_OFF)
-        return;
-    if (blocks_lent() || *s3_app_id() || s3_app_waiting()) {
-        view.state = USB_FAILED;
-        return;
-    }
+    s3_portal_close();
+    view.ended = true;
+    view.why = why;
+}
+
+/* The memory, which nothing else that has it uses now. */
+static bool begin(void)
+{
+    if (blocks_lent() || *s3_app_id() || s3_app_waiting())
+        return false;
     s3_play_refuse(true);
     s3_play_stop();
     net = &memory;
     memset(net, 0, sizeof *net);
+    return true;
+}
+
+static const portal_io_t io = {.random = random_bytes, .sha256 = hash};
+
+void s3_portal_open_wifi(bool free)
+{
+    if (net || view.state != USB_OFF)
+        return;
+    memset(&view, 0, sizeof view);
+#ifdef S3_WIFI_SHOWN
+    if (!s3_wifi_allowed())
+        return end(LINK_PORTAL_WIFI_OFF);
+    if (!free || !begin())
+        return end(LINK_PORTAL_NOT_STARTED);
+    net->wifi = true;
+    s3_wifi_hold();
+    portal_auth_start(&net->auth, &io);
+    if (net->failed)
+        return end(LINK_PORTAL_NOT_STARTED);
+    view.wifi = true;
+    view.state = USB_START;
+#else
+    (void)free;
+    end(LINK_PORTAL_NOT_STARTED);
+#endif
+}
+
+void s3_portal_open(void)
+{
+    if (phase != IDLE || view.state != USB_OFF)
+        return;
+    memset(&view, 0, sizeof view);
+    if (!begin()) {
+        view.state = USB_FAILED;
+        return;
+    }
     /* Independent, locally administered addresses for this private link.
      * The host sees its own address in iMACAddress. */
     random_bytes(NULL, net->mac, 6);
@@ -126,10 +186,87 @@ static void refresh(void)
         view.paired += net->auth.sessions[i].on;
 }
 
+/* One step of what carries the Portal, and whether the screen shows less or
+ * more than before. */
+static bool turn(uint32_t now, int battery, bool app)
+{
+    s3_portal_view_t before;
+    memcpy(&before, &view, sizeof view);
+    net->battery = battery;
+    net->app = app;
+    net_step(net, now);
+    if (net->failed || net->broken) {
+        if (net->wifi)
+            end(LINK_PORTAL_NOT_STARTED);
+        else
+            fail();
+        return true;
+    }
+    refresh();
+    bool changed = net->changed;
+    net->changed = false;
+    return changed || memcmp(&before, &view, sizeof view) != 0;
+}
+
+#ifdef S3_WIFI_SHOWN
+/* What anybody can read and change the owner has to know as open. */
+static bool closed(const s3_wifi_net_t *in)
+{
+    return in->security == S3_WIFI_WPA2 || in->security == S3_WIFI_WPA3;
+}
+
+/* The network may go, and come back as another one, between any two steps. */
+static bool over_wifi(uint32_t now, int battery, bool app)
+{
+    s3_wifi_net_t in;
+    ip_link_t *link = svc_net_link();
+    bool there = s3_wifi_joined(&in) && link && link->up && link->address;
+    if (!s3_wifi_allowed())
+        return end(LINK_PORTAL_WIFI_OFF), true;
+    if (there && !closed(&in))
+        return end(LINK_PORTAL_OPEN_NETWORK), true;
+    if (view.state == USB_START) {
+        if (!net->air.waits)
+            since = now;
+        net->air.waits = true;
+        if (!there) {
+            bool failed = s3_wifi_state() == LINK_FAILED;
+            if (!failed && now - since < WIFI_PATIENCE)
+                return false;
+            end(failed && s3_wifi_reason() == LINK_NO_MEMORY ? LINK_PORTAL_NO_MEMORY : LINK_PORTAL_NO_WIFI);
+            return true;
+        }
+        if (!net_air(net, link, now))
+            return end(LINK_PORTAL_NOT_STARTED), true;
+        view.state = USB_LISTEN;
+        view.address = link->address;
+        turn(now, battery, app);
+        return true;
+    }
+    if (!there || link != net->air.link)
+        return end(LINK_PORTAL_NO_WIFI), true;
+    const bool moved = link->address != net->air.address;
+    if (moved)
+        net_air_moved(net);
+    if (now - net->air.asked >= FORGOTTEN)
+        return end(LINK_PORTAL_FORGOTTEN), true;
+    view.address = link->address;
+    bool changed = turn(now, battery, app);
+    if (net && net->air.wrong >= WRONG_CODES)
+        return end(LINK_PORTAL_WRONG_CODES), true;
+    return changed || moved;
+}
+#endif
+
 static bool work(uint32_t now, int battery, bool app)
 {
     switch (phase) {
-    case IDLE: return false;
+    case IDLE:
+#ifdef S3_WIFI_SHOWN
+        if (net)
+            return over_wifi(now, battery, app);
+#endif
+        return false;
     case STOP: case OPENED:
         since = now;
         phase = phase == OPENED ? DETACHED : RESTORE;
@@ -165,28 +302,17 @@ static bool work(uint32_t now, int battery, bool app)
         return false;
     }
     since = now;
-    s3_portal_view_t before;
-    memcpy(&before, &view, sizeof view);
-    if (view.state == USB_START) {
+    bool found = view.state == USB_START;
+    if (found) {
         net_begin(net, now);
         view.state = USB_LISTEN;
     }
-    net->battery = battery;
-    net->app = app;
-    net_step(net, now);
-    if (net->failed || net->broken) {
-        fail();
-        return true;
-    }
-    refresh();
-    bool changed = net->changed;
-    net->changed = false;
-    return changed || memcmp(&before, &view, sizeof view) != 0;
+    return turn(now, battery, app) || found;
 }
 
 bool s3_portal_step(uint32_t now, int battery, bool app)
 {
-    if (phase == IDLE)
+    if (!s3_portal_runs())
         return false;
     const uint32_t library = s3_apps_generation();
     os_error_t before = s3_files_guest(true, OS_OK);
@@ -211,5 +337,10 @@ bool s3_portal_writes(void)
 
 uint32_t s3_portal_wait(void)
 {
-    return net && net->eager ? 0 : 1;
+    if (net && net->eager)
+        return 0;
+    /* Nothing of the port, which has a buffer for a millisecond. */
+    if (net && net->wifi && phase == IDLE)
+        return view.state == USB_START ? WIFI_LOOK : SVC_NET_POLL;
+    return 1;
 }

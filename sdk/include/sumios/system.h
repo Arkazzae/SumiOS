@@ -85,6 +85,23 @@ typedef struct {
 /* One card per app. NULL takes it away. */
 void os_card(const os_card_t *card);
 
+/* Something to tell the owner. It shows for a moment over whatever is on the screen, with a sound,
+ * and stays in Notifications until it is read. */
+typedef struct {
+    const char *title; /* Required. The system shows at most 47 bytes of each text. */
+    const char *line;  /* Or NULL. */
+    int64_t at;        /* When, in seconds since 1970 in UTC, or 0 for now. Kept while the app is
+                        * closed and the device off. */
+    uint16_t tag;      /* A later one with the same tag takes the place of this one. 0 for none. */
+} os_notice_t;
+
+/* False when it is not kept: no title, no clock for `at`, eight waiting already, no room to save
+ * it, or the owner has muted the app. While the app itself is open, one for now only goes to the
+ * list. An app that posts many gets one banner with a sound in 30 seconds. */
+bool os_notify(const os_notice_t *notice);
+/* Takes back those of this app with the tag, waiting or shown, or all of them with 0. */
+void os_notify_cancel(uint16_t tag);
+
 /* Plays a tone and comes back at once. A new tone replaces the last one. */
 void os_tone(unsigned hz, unsigned ms);
 

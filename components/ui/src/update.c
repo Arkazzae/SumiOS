@@ -13,7 +13,7 @@ void ui_update(gfx_surface_t *s, const ui_update_t *u)
     gfx_style_t line = ui_style(UI_FONT_VALUE, 13, GFX_LEFT);
     gfx_style_t note =
         ui_style(&gfx_font_inter_12_500, u->alert ? UI_FOCUS : UI_SECONDARY, GFX_LEFT);
-    title(s, u->title, 180);
+    title(s, u->title, ui_status_room(&u->status) + 8);
     ui_status(s, &u->status);
     int y = 45;
     const char *first = u->lines[0];

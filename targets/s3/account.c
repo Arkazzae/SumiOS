@@ -33,10 +33,11 @@ enum { LISTED = S3_LIBRARY_PAGES, SHOWN = 4, TITLE = 49 };
 enum { ANSWER = 64 }; /* Where the text of settings_call begins. */
 _Static_assert((int)ACCOUNT_VALUE >= (int)RULES_VALUE && (int)ACCOUNT_FIELDS > (int)RULES_FIELDS, "a field of an app");
 
-/* The apps, the accounts of one service, one account and one of its fields. */
-enum { LIST, SEVERAL, FORM, EDIT };
+/* The apps, the accounts of one service, one account, one of its fields, and
+ * the public half of a key. */
+enum { LIST, SEVERAL, FORM, EDIT, PUBLIC };
 enum { NOTHING, DROP, GONE, TELL };
-enum { SERVER = 8, ADDRESS = 16 }; /* Beside the marks of rules.h. */
+enum { SERVER = 8, ADDRESS = 16, LOGIN = 32 }; /* Beside the marks of rules.h. */
 
 #define DOT "\xe2\x80\xa2" /* U+2022 */
 #define DOTS DOT DOT DOT DOT DOT DOT
@@ -130,6 +131,8 @@ static void declare(account_t *a, const char *name, size_t size, uint8_t marks)
         marks |= ADDRESS;
     if (!a->section && (named(f, "host") || named(f, "smtp")))
         marks |= SERVER;
+    if (!a->section && named(f, "key"))
+        marks |= LOGIN; /* The device makes it, nobody types it. */
     f->marks = marks;
 }
 
@@ -269,6 +272,78 @@ static void no_card(account_t *a, bool ends)
     tell(a, TEXT_CARD_ACC_NO_CARD, s3_card_foreign() ? TEXT_CARD_APP_FORMAT : TEXT_CARD_ACC_NO_CARD_BODY, ends);
 }
 
+static bool add(account_t *a, size_t *at, const char *text, size_t size);
+
+/* Whether the form has another server than the text: by other_server() of
+ * direct.c, both the pin and the address are new. */
+static bool moved(const account_t *a, const char *text)
+{
+    bool pin = false, address = false;
+    for (unsigned i = 0; i < a->fields; ++i) {
+        const field_t *f = &a->field[i];
+        bool port = named(f, "port"), host = named(f, "host");
+        if (!port && !host && !named(f, "pin"))
+            continue;
+        size_t size;
+        const char *was = line_of(text, f->name, &size), *is = f->value;
+        if (port && (!was || !size))
+            was = "22", size = 2;
+        if (port && !*is)
+            is = "22";
+        bool same = was && strlen(is) == size && !memcmp(was, is, size);
+        *(port || host ? &address : &pin) |= !same;
+    }
+    return pin && address;
+}
+
+static field_t *login_of(account_t *a)
+{
+    for (unsigned i = 0; i < a->fields; ++i)
+        if (a->field[i].marks & LOGIN)
+            return &a->field[i];
+    return NULL;
+}
+
+/* A key is for the server it was made for. One that the card has for this
+ * account goes when the account gets another server. */
+static bool outdated(account_t *a)
+{
+    field_t *f = login_of(a);
+    size_t size, n;
+    if (!f || !f->value[0] || a->fresh)
+        return false;
+    char *text = block(a->text, a->account, &size), was = text[size];
+    text[size] = 0;
+    const char *old = line_of(text, f->name, &n);
+    bool same = old && strlen(f->value) == n && !memcmp(old, f->value, n), gone = same && moved(a, text);
+    text[size] = was;
+    if (gone)
+        f->value[0] = 0;
+    return gone;
+}
+
+/* A new key, which counts once the account is saved. */
+static void make_key(account_t *a, field_t *f)
+{
+    bool json;
+    size_t at = request(a, "key"), size;
+    add(a, &at, "new", 3);
+    int n = settings_call(a->call, sizeof a->call, at, ANSWER, &json);
+    a->call[ANSWER + (n < 0 ? 0 : n)] = 0;
+    const char *key = n > 0 ? line_of((char *)a->call + ANSWER, "key", &size) : NULL;
+    s3_files_release();
+    if (key) {
+        set(f, key, size);
+        a->dirty = true;
+        a->shows = PUBLIC;
+    } else if (n == SETTINGS_NO_CARD) {
+        no_card(a, false);
+    } else {
+        tell(a, TEXT_CARD_ACC_UNSAVED, TEXT_CARD_ACC_UNSAVED_BODY, false);
+    }
+    vault_wipe(a->call, sizeof a->call);
+}
+
 /* What the card has for the app. False when there is nothing to show. */
 static bool load(account_t *a)
 {
@@ -327,6 +402,13 @@ static bool has_account(const os_package_t *p, const char **section)
     return *section && rules_section(*section, room) && **section == 'f';
 }
 
+/* Whether it may start: official, or from outside and allowed. The gate is
+ * asked first, so that an official one is read once. */
+static bool may_start(const os_package_t *p)
+{
+    return s3_apps_genuine(p) || s3_apps_may(p);
+}
+
 static bool begin(account_t *a, const os_package_t *package, const char *section)
 {
     a->package = package;
@@ -334,6 +416,8 @@ static bool begin(account_t *a, const os_package_t *package, const char *section
     a->dialog = NOTHING;
     a->shows = FORM;
     a->fields = a->selected = a->top = 0;
+    if (!section && !strcmp(package->id, "ssh"))
+        fetch(a, "tidy", a->text, sizeof a->text); /* Keys of forms that nobody saved. */
     return load(a);
 }
 
@@ -353,7 +437,7 @@ static void list_apps(account_t *a)
     const os_package_t *p;
     for (unsigned at = 0; a->apps < LISTED && (p = s3_apps_next(&at));) {
         const char *section;
-        if (!has_account(p, &section) || !s3_apps_genuine(p))
+        if (!has_account(p, &section) || !may_start(p))
             continue;
         const char *language = s3_preferences()->language, *name = catalog_name(p, language);
         unsigned i = a->apps++;
@@ -424,7 +508,7 @@ static bool replace_app(desktop_t *d, int why)
     s3_reselect(d);
     const os_package_t *p;
     for (unsigned at = 0; (p = s3_apps_next(&at));)
-        if (!strcmp(p->id, id) && s3_apps_genuine(p)) {
+        if (!strcmp(p->id, id) && may_start(p)) {
             open_for(d, p, why);
             return true;
         }
@@ -553,12 +637,12 @@ static void edit(account_t *a, unsigned i, text_t fault)
     a->cursor = (uint16_t)strlen(a->field[i].value);
     a->fault = fault;
     a->plain = false;
-    a->shows = a->field[i].marks & RULES_SWITCH ? FORM : EDIT;
+    a->shows = a->field[i].marks & (RULES_SWITCH | LOGIN) ? FORM : EDIT;
 }
 
-static text_t reason(const field_t *f)
+static text_t reason(account_t *a, const field_t *f)
 {
-    return !f->value[0] ? TEXT_CARD_ACC_NEED : f->marks & ADDRESS ? TEXT_CARD_ACC_BAD_URL
+    return !f->value[0] ? named(f, "password") && login_of(a) ? TEXT_CARD_ACC_EITHER : TEXT_CARD_ACC_NEED : f->marks & ADDRESS ? TEXT_CARD_ACC_BAD_URL
          : f->marks & SERVER ? TEXT_CARD_ACC_BAD_HOST : named(f, "port") ? TEXT_CARD_ACC_BAD_PORT
          : named(f, "repo") ? TEXT_CARD_ACC_BAD_REPO : named(f, "pin") ? TEXT_CARD_ACC_BAD_PIN : TEXT_CARD_ACC_BAD;
 }
@@ -670,6 +754,15 @@ static int store(account_t *a, bool with)
             return n == SETTINGS_NO_CARD ? n : OS_IN_USE;
         if (!a->broken && strcmp((char *)a->white, a->text))
             return OS_IN_USE;
+        /* Docker's files go with their places in the list. */
+        if (!with && !a->broken && !strcmp(a->package->id, "docker")) {
+            const char place = (char)('1' + a->account);
+            at = request(a, "drop");
+            add(a, &at, &place, 1);
+            n = settings_call(a->call, sizeof a->call, at, SETTINGS_BODY, &json);
+            s3_files_release();
+            return n;
+        }
         at = request(a, "save");
         unsigned count = a->fresh ? a->accounts + 1u : a->accounts;
         for (unsigned i = 0; i < count; ++i)
@@ -681,13 +774,36 @@ static int store(account_t *a, bool with)
     return n;
 }
 
+static unsigned rows_of(const account_t *a)
+{
+    return a->shows == LIST ? a->apps
+         : a->shows == SEVERAL ? a->accounts + (a->accounts < PROFILES ? 1u : 0u)
+         : !a->fields ? 0 /* Only the reason why shows. */
+         : a->fields + (a->fresh && !a->broken ? 1u : 2u);
+}
+
+static void show(account_t *a)
+{
+    /* As in Settings: the next row shows too, if there is one. */
+    int to = a->selected, count = (int)rows_of(a), last = count > SHOWN ? count - SHOWN : 0;
+    int top = a->top > to ? to : a->top < to + 2 - SHOWN ? to + 2 - SHOWN : a->top;
+    a->top = (uint8_t)(top > last ? last : top);
+}
+
 static void save(desktop_t *d, account_t *a, bool with)
 {
     a->dialog = NOTHING;
     a->fault = 0;
     int at = with ? wrong(a) : -1;
     if (at >= 0) {
-        edit(a, (unsigned)at, reason(&a->field[at]));
+        edit(a, (unsigned)at, reason(a, &a->field[at]));
+        return;
+    }
+    if (with && outdated(a)) {
+        a->selected = (uint8_t)(login_of(a) - a->field);
+        a->shows = FORM;
+        show(a);
+        tell(a, TEXT_CARD_ACC_AGAIN_KEY, TEXT_CARD_ACC_AGAIN_KEY_BODY, false);
         return;
     }
     int n = store(a, with);
@@ -731,6 +847,8 @@ static text_t label_of(const account_t *a, const field_t *f, bool *known)
         {"key", TEXT_CARD_ACC_KEY},
     };
     *known = true;
+    if (f->marks & LOGIN)
+        return TEXT_CARD_ACC_SSH_KEY;
     if (!strcmp(a->package->id, "mail") && named(f, "host"))
         return TEXT_CARD_ACC_IMAP;
     for (size_t i = 0; i < sizeof labels / sizeof *labels; ++i)
@@ -773,6 +891,8 @@ static const char *hint(const account_t *a, const field_t *f, char *out, size_t 
 /* The value in a row of the form. */
 static const char *shown(const account_t *a, const field_t *f, char *out, size_t cap)
 {
+    if (f->marks & LOGIN)
+        return s3_text(f->value[0] ? TEXT_CARD_ACC_SEE : TEXT_CARD_ACC_MAKE);
     if (f->marks & RULES_SECRET && f->value[0])
         return DOTS;
     if (f->value[0])
@@ -784,14 +904,6 @@ static const char *shown(const account_t *a, const field_t *f, char *out, size_t
     /* A usual value is what an empty field means, an example is not. */
     return named(f, "name") || named(f, "port") || named(f, "root") ? hint(a, f, out, cap)
                                                                    : s3_text(TEXT_CARD_ACC_OPTIONAL);
-}
-
-static unsigned rows_of(const account_t *a)
-{
-    return a->shows == LIST ? a->apps
-         : a->shows == SEVERAL ? a->accounts + (a->accounts < PROFILES ? 1u : 0u)
-         : !a->fields ? 0 /* Only the reason why shows. */
-         : a->fields + (a->fresh && !a->broken ? 1u : 2u);
 }
 
 static const char *app_name(const account_t *a)
@@ -870,6 +982,28 @@ static void draw_field(gfx_surface_t *s, account_t *a, const ui_status_t *status
     ui_field(s, &view);
 }
 
+/* The line for the server, whole. The rows are short enough for the space in
+ * front of its last word to stay inside one. */
+static void draw_public(gfx_surface_t *s, account_t *a, const ui_status_t *status)
+{
+    enum { ROW = 26, TOP = 44, STEP = 15 };
+    char line[sizeof SSH_KEY_LINE SSH_KEY_COMMENT + SSH_KEY_TAIL];
+    const char *tail = strchr(a->field[a->selected].value, ' ');
+    snprintf(line, sizeof line, "%s%s%s", SSH_KEY_LINE, tail ? tail + 1 : "", SSH_KEY_COMMENT);
+    ui_field(s, &(ui_field_t){.status = *status, .title = s3_text(TEXT_CARD_ACC_PUBLIC), .line = "", .note = ""});
+    gfx_style_t mono = ui_style(&gfx_font_mono_13, UI_FOCUS, GFX_LEFT), first = ui_style(UI_FONT_VALUE, UI_STATUS, GFX_LEFT),
+                second = ui_style(UI_FONT_VALUE, UI_SECONDARY, GFX_LEFT);
+    size_t left = strlen(line);
+    for (unsigned i = 0; left; ++i) {
+        size_t n = left < ROW ? left : ROW;
+        gfx_text(s, 12, TOP + STEP * (int)i, line + ROW * i, n, &mono);
+        left -= n;
+    }
+    const char *add_to = s3_text(TEXT_CARD_ACC_PUBLIC_LINE), *keys = s3_text(TEXT_CARD_ACC_PUBLIC_KEYS);
+    gfx_text(s, 12, 108, add_to, strlen(add_to), &first);
+    gfx_text(s, 12, 126, keys, strlen(keys), &second);
+}
+
 static void draw_dialog(gfx_surface_t *s, const account_t *a)
 {
     ui_dialog_t dialog = {.selected = a->choice};
@@ -904,6 +1038,8 @@ void s3_account_render(const desktop_t *d)
 #endif
     if (a->shows == EDIT)
         draw_field(&s, a, &status);
+    else if (a->shows == PUBLIC)
+        draw_public(&s, a, &status);
     else
         draw_list(&s, a, &status);
     if (a->dialog)
@@ -998,14 +1134,6 @@ static bool type(account_t *a, field_t *f, const os_key_t *event)
     return true;
 }
 
-static void show(account_t *a)
-{
-    /* As in Settings: the next row shows too, if there is one. */
-    int to = a->selected, count = (int)rows_of(a), last = count > SHOWN ? count - SHOWN : 0;
-    int top = a->top > to ? to : a->top < to + 2 - SHOWN ? to + 2 - SHOWN : a->top;
-    a->top = (uint8_t)(top > last ? last : top);
-}
-
 static bool edit_key(desktop_t *d, account_t *a, const os_key_t *event)
 {
     unsigned i = a->selected;
@@ -1091,8 +1219,12 @@ static void enter(desktop_t *d, account_t *a)
         a->field[i].value[0] = a->field[i].value[0] == '1' ? '0' : '1';
         a->field[i].value[1] = 0;
         a->dirty = true;
-    } else {
+    } else if (!(a->field[i].marks & LOGIN)) {
         edit(a, i, 0);
+    } else if (a->field[i].value[0]) {
+        a->shows = PUBLIC;
+    } else {
+        make_key(a, &a->field[i]);
     }
 }
 
@@ -1115,6 +1247,16 @@ bool s3_account_key(desktop_t *d, const os_key_t *event)
         return dialog_key(d, a, event);
     if (a->shows == EDIT)
         return edit_key(d, a, event);
+    if (a->shows == PUBLIC) {
+        if (event->kind != OS_PRESS || (key != S3_KEY_ESC && key != S3_KEY_ENTER && key != S3_KEY_BACKSPACE))
+            return false;
+        if (key == S3_KEY_BACKSPACE) {
+            a->field[a->selected].value[0] = 0;
+            a->dirty = true;
+        }
+        a->shows = FORM;
+        return true;
+    }
     int to = a->selected + (key == S3_KEY_DOWN) - (key == S3_KEY_UP);
     if (to != a->selected) {
         if (to < 0 || to >= (int)rows_of(a))

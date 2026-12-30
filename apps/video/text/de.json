@@ -1,0 +1,19 @@
+{
+  "language": "Deutsch",
+  "refresh": "R neu laden",
+  "error": "Lesefehler",
+  "repair": "Video erneut in .svi umwandeln",
+  "nocard": "Keine Karte",
+  "insert": "microSD-Karte einlegen",
+  "empty": "Noch keine Videos",
+  "put": ".svi nach /video kopieren",
+  "more": "Erste 32 Dateien",
+  "title": "Video",
+  "paused": "Pause",
+  "mute": "Stumm",
+  "hint": "Leertaste Start   ← → 5 s   M Ton",
+  "reading": "Lese Karte",
+  "bench": "B Benchmark",
+  "stats": "F FPS   S Untertitel",
+  "return": "Enter   Zurück"
+}

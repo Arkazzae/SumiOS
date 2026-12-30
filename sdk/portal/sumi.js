@@ -14,11 +14,11 @@
 //                                           // Portal asks, then moves files from or to /ftp
 //
 // A refused or failed call rejects with an Error whose `word` says why: denied, too-large,
-// busy, https, closed, blocked or failed. A device error also has the device's `code`.
+// busy, closed, blocked or failed. A device error also has the device's `code`.
 (() => {
   'use strict'
   const waiting = new Map()
-  const CANCEL = { en: 'Cancel', pl: 'Anuluj', ru: 'Отмена' }
+  const CANCEL = { en: 'Cancel', pl: 'Anuluj', ru: 'Отмена', es: 'Cancelar', fr: 'Annuler', de: 'Abbrechen' }
   let next = 1, words = { ok: 'OK', cancel: CANCEL.en }
 
   addEventListener('message', e => {

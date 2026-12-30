@@ -1,6 +1,7 @@
 #include "test.h"
 #include "machine.h"
 #include "p8_carts.h"
+#include "cartridge.h"
 #include "stage/stage.h"
 #include <string.h>
 
@@ -195,19 +196,24 @@ static void leave(void)
     stage_wait(250);
 }
 
-/* Before the first game is on the card. A long folder gets no word for the first moment, and the
- * places stay as they are while the app looks at the card again. */
-static void nothing(void)
+/* Before the first game is on the card, without one and with one. */
+static void no_games(const char *language)
 {
     stage_card_in(false);
-    stage_language("ru");
+    stage_language(language);
     stage_open(&app_p8);
-    CHECK(stage_picture("no-card-ru"));
+    CHECK(pictured("no-card", language));
     stage_close();
     stage_card_in(true);
     stage_open(&app_p8);
-    CHECK(stage_picture("empty-ru"));
+    CHECK(pictured("empty", language));
     stage_close();
+}
+
+/* A long folder gets no word for the first moment, and the places stay as they are while the app
+ * looks at the card again. */
+static void nothing(void)
+{
     stage_language("en");
     char path[40];
     for (int i = 0; i < 1100; i++) {
@@ -266,6 +272,17 @@ static void builtin(void)
     stage_card_in(true);
 }
 
+/* A cartridge the player does not understand. */
+static void syntax(const char *language)
+{
+    stage_language(language);
+    stage_open(&app_p8);
+    press(OS_KEY_DOWN);
+    start();
+    CHECK(pictured("syntax", language));
+    stage_close();
+}
+
 static void files(void)
 {
     stage_language("en");
@@ -313,13 +330,10 @@ static void files(void)
     press(OS_KEY_ENTER);
     press(OS_KEY_ESC);
     CHECK(!stage_is_open());
-    stage_language("ru");
     stage_file("/p8/Unknown.p8", CART "function _init(\n");
-    stage_open(&app_p8);
-    press(OS_KEY_DOWN);
-    start();
-    CHECK(stage_picture("syntax-ru"));
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++)
+        syntax(languages[i]);
+    stage_language("ru");
     stage_file("/p8/Glow Tide.sav", "bad");
     stage_open(&app_p8);
     press(OS_KEY_UP);
@@ -336,6 +350,15 @@ static void files(void)
     CHECK_EQ(stage_voice(), OS_SPEAKER);
     CHECK_EQ(stage_pixels()[LCD_Y * 240 + LCD_X], gfx_rgb(0, 228, 54));
     stage_close();
+
+    stage_file("/games/set/Counter.p8",
+               CART "function _init() cartdata('abc') dset(0,dget(0)+1) end");
+    stage_opened("/games/set/Counter.p8");
+    stage_open(&app_p8);
+    stage_wait(500);
+    stage_close();
+    save = stage_file_bytes("/games/set/Counter.p8.sav", &n);
+    CHECK(save && n == P8_SAVE && save[2] == 1);
 }
 
 static void long_reads(void)
@@ -378,15 +401,35 @@ static void long_reads(void)
     CHECK(!stage_is_open());
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_TOO_LARGE, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_RUNTIME, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_BUDGET, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_FULL, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_LOADING, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_SAVING, OS_FONT_17_BOLD, 140, 2},
+        {TEXT_PAUSE, OS_FONT_12, 48, 0},
+    };
+    cartridge_fits();
+    WORDS_FIT(places);
+    both_fit(TEXT_SOUND, OS_FONT_15_BOLD, TEXT_UNAVAILABLE, OS_FONT_14, 204);
+}
+
 int main(void)
 {
     interpreter();
     cartridge();
     pngs();
     limits();
+    for (int i = 0; i < LANGUAGES; i++)
+        no_games(languages[i]);
     nothing();
     builtin();
     files();
     long_reads();
+    words();
     TEST_END();
 }

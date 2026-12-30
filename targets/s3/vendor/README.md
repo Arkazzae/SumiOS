@@ -30,7 +30,9 @@ its clock and opened TLS connections in 0.8 to 1.0 s each.
 The library wants tasks that interrupt each other. The system has none: it is
 one cooperative scheduler on CPU0. So the library gets CPU1 to itself, with a
 small preemptive kernel, a heap of its own and its own vectors. The rest of the
-system is never interrupted by it, and a fault on CPU1 stops CPU1 alone.
+system is never interrupted by it, and a fault on CPU1 stops CPU1 alone. While a
+large app is open the driver is off and CPU1 sends pictures
+([core1.c](../core1.c), [send.c](../send.c)).
 
 | File | What it does |
 |---|---|

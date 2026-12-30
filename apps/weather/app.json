@@ -1,8 +1,8 @@
 {
   "id": "weather",
   "name": "Weather",
-  "names": {"pl": "Pogoda", "ru": "Погода"},
-  "version": "2.1.1",
+  "names": {"pl": "Pogoda", "ru": "Погода", "es": "Tiempo", "fr": "Météo", "de": "Wetter"},
+  "version": "2.1.3",
   "summary": "Hours, seven days and the air of up to 8 places, saved for offline use",
   "icon": "weather.svg",
   "network": {"hosts": ["api.open-meteo.com", "air-quality-api.open-meteo.com", "geocoding-api.open-meteo.com"]}

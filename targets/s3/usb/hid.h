@@ -8,6 +8,8 @@
 bool s3_hid_pending(void);
 bool s3_hid_draining(void);
 void s3_hid_step(uint32_t now);
+/* All keys go up and what waits is dropped. The app sees `failed` and has to ask
+ * again. Nothing happens to a port that is somebody else's, also on every turn. */
 void s3_hid_close(void);
 void s3_hid_motion(uint32_t now, const bmi270_bus_t *bus);
 void s3_turn_reset(void);

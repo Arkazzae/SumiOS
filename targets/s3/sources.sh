@@ -29,6 +29,12 @@ case $vendor_on$vendor_ble in
     01) vendor_ble=0 ;;
     *) echo "S3_VENDOR_BLE is 0 or 1, not \"$vendor_ble\"" >&2; exit 1 ;;
 esac
+# CPU1 sends the pictures of a large app, 0 or 1 (send.h).
+send_on=${S3_SEND:-1}
+case $send_on in
+    0|1) ;;
+    *) echo "S3_SEND is 0 or 1, not \"$send_on\"" >&2; exit 1 ;;
+esac
 ram_data=
 case $vendor_on in
     0) ;;
@@ -43,7 +49,7 @@ esac
 # The addresses of the large static buffers (tools/ram). Every image takes the
 # chip's data ranges from ram_plan.h, so it is written before any compile.
 "$python" -B ../../tools/ram/plan.py $ram_data --write "$out/ram" >/dev/null || return 1
-common="-I../../components/shell/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -I$out/ram -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
+common="-I../../components/shell/include -I../../components/inbox/include -I../../components/ui/include -I../../sdk/include -I../../components/board/include -I../../components/system/include -I$out -I$out/qr -I$out/ram -Os -Wall -Wextra -Werror -I$gfx/include -ffunction-sections -fdata-sections"
 # Host and board use the release shell and the same generated strings.
 # The names keep their functions apart from those of boot/resident.list.
 shell_objects() (
@@ -74,7 +80,7 @@ shell_objects() (
             -O2 $options -c "$src" -o "$dir/s3shell-audio-${src##*/}.o"
     done
 )
-calendar="civil.c home.c crash.c played.c ../../components/system/src/city_api.c"
+calendar="civil.c notify.c ../../components/inbox/src/inbox.c home.c lock.c lock_view.c crash.c played.c guest/choose.c ../../components/system/src/city_api.c"
 files="-I../../components/portal/include -I../../components/portal/src ../../components/portal/src/path.c
        card/sd.c card/fat.c card/blocks.c card/names.c card/volume.c card/directory.c card/files.c"
 player="playback.c pcm.c notes.c -I../../components/audio/include -I../../components/player/include"
@@ -83,7 +89,7 @@ test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c tests/vault_ran
 vault="vault.c vault_gcm.c crypto/ghash.c"
 hid="usb/hid.c usb/otg.c usb/turn.c"
 portal="../../components/portal/src"
-network="usb/ncm.c usb/msc.c drive.c net/portal.c net/link.c net/http.c net/shop.c $out/portal_web.c ip/core.c ip/tcp.c
+network="usb/ncm.c usb/msc.c drive.c net/portal.c net/link.c net/http.c net/networks.c net/shop.c $out/portal_web.c ip/core.c ip/tcp.c
          $portal/auth.c $portal/request.c $portal/name.c $portal/json.c $portal/mdns.c $portal/store.c"
 awake=../../components/system/src/awake.c
 keymap=../../components/system/src/keymap.c
@@ -105,12 +111,19 @@ strips="show.c display.c ../../components/board/src/sweep.c"
 render="$desktop $out/labels.c $qr_sources $stream"
 numbers="$gfx/src/number.c $gfx/assets/digits.c"
 board=../../components/board/src
-drivers="runtime.c clock.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
+drivers="runtime.c clock.c flash_speed.c scheduler.c idle.S bus.c panel.c $awake -I$board -I../../components/system/src
          $board/bmi270.c $board/bmi270_config.c"
-mapped_sources="$calendar $files $player $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
+# core1.c stands where its two bytes take what was filler behind notes.c, as
+# small-state is full.
+mapped_sources="$calendar $files $player core1.c $desktop ir.c $numbers $package_fonts $vault vault_engine.c $hid svc/offline.c -I../../sdk
                 boot/catalog/map.c boot/catalog/xip.c boot/catalog/absent.c boot/loader/sha256.c
-                card/apps.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
-                ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c"
+                card/apps.c card/permit.c card/install.c boot/catalog/gate.c ../../components/system/src/library.c
+                openwith.c ../../components/system/src/opener.c
+                ../../components/system/src/catalog.c flash.c format.c decimal.c layout.c badge.c banner.c
+                shot.c -I../../components/shot/include ../../components/shot/src/png.c sideload.c transfer_apps.c"
+# Another firmware in flash. Its partition table takes svc/md5.c, which the
+# services bring along.
+mapped_sources="$mapped_sources guest/system.c guest/install.c guest/file.c guest/image.c guest/record.c guest/move.c guest/window.c"
 # A detached checkout, including a release tag, always defaults to the
 # public Store. Allow building either channel explicitly from a source archive.
 if [ -z "${S3_STORE_CHANNEL:-}" ]; then
@@ -125,7 +138,14 @@ case "$S3_STORE_CHANNEL" in
     *) echo "S3_STORE_CHANNEL must be dev or release" >&2; exit 1 ;;
 esac
 export S3_STORE_CHANNEL
-interactive="$store_flag -DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
+# How fast the system may read its flash, to compare the three on a device: 0 as
+# the loader leaves it, 1 DIO at 80 MHz, 2 QIO at 80 MHz where the chip has it on
+# and its check passes. The product is built without this (flash_speed.h).
+case ${S3_FLASH_SPEED:-2} in
+    0|1|2) speed_flag=${S3_FLASH_SPEED:+-DS3_FLASH_SPEED=$S3_FLASH_SPEED} ;;
+    *) echo "S3_FLASH_SPEED is 0, 1 or 2, not \"$S3_FLASH_SPEED\"" >&2; exit 1 ;;
+esac
+interactive="$store_flag $speed_flag -DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
              -Wl,--wrap=blocks_read,--wrap=blocks_write -DS3_VENDOR_ON=$vendor_on"
 shared="$out/interactive"
 
@@ -135,11 +155,12 @@ shared="$out/interactive"
 interactive_objects() (
     mkdir -p "$shared"
     "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$shared/app_bind.h"
+    "$python" -B ../../tools/apps/openers.py "$shared/openers.h"
     flags="$common $freestanding -I. $interactive -DS3_MAPPED -DS3_COLD_BOOT -I$shared"
     sources=
     for arg in $drivers $strips guard.c rtc.c speaker.c $offline transfer_usb.c vault_random.c radio/phy/analog.c -I../../components/update/include \
                card/read.c update/p256.c update/ota.c ../../components/update/src/update.c \
-               ../../components/update/src/json.c update/official.c $mapped_sources $network; do
+               ../../components/update/src/json.c update/official.c guest/page.c $mapped_sources $network; do
         case "$arg" in
             -I*) flags="$flags $arg" ;;
             *.c|*.S) sources="$sources $arg" ;;
@@ -157,7 +178,7 @@ interactive_objects() (
                 extra=-Dsnprintf=s3_snprintf ;;
             # The library of apps on the card and the list of official
             # apps. Their writes go through flash.c.
-            card/apps.c|boot/catalog/gate.c|*/library.c|*/catalog.c|update/official.c)
+            card/apps.c|card/permit.c|boot/catalog/gate.c|*/library.c|*/opener.c|*/catalog.c|update/official.c)
                 obj="$shared/s3shell-lib-$n-${src##*/}.o" ;;
             card/install.c)
                 obj="$shared/s3shell-lib-$n-${src##*/}.o"
@@ -167,6 +188,10 @@ interactive_objects() (
             # the linker leaves some where it shortens a long call. All calls
             # here stay in the file.
             clock.c) extra="-mno-longcalls -Wa,--no-target-align" ;;
+            # Keep all branches of the screenshot state machine visible to
+            # ramcheck. An indirect jump hides instruction boundaries in the
+            # cases, where part of a shift can look like a cache-off load.
+            shot.c) extra="-fno-jump-tables" ;;
         esac
         "$cc" $flags $extra -c "$src" -o "$obj"
         printf '%s\n' "$obj"
@@ -197,6 +222,10 @@ program() {
                 listed="$base.resident.list"
                 cat vendor/ram.list boot/resident.list >"$listed"
                 driver="-T vendor/system.ld"
+            fi
+            if [ "$send_on" = 0 ]; then
+                grep -v '^send' "$listed" >"$base.waits.list"
+                listed="$base.waits.list"
             fi
             # A planned image has SRAM0 too, and says where its bytes are.
             "$python" -B boot/resident.py "$listed" ${ram_dir:+--sram0} >"$resident"
@@ -279,9 +308,11 @@ cold_boot() {
         # product with 0, an emulator session with room for its test data.
         if [ -n "${ram_plan:-}" ]; then
             ram_places "$dir"
-            set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c
+            sh guest/build.sh "$dir"
+            set -- "$@" -DS3_RAM_PLAN ram_start.c ram_table.c guest/enter.c guest/next.c guest/jump.S -Wa,-I"$dir"
         else
-            set -- "$@" ram_portal.c -Wl,--defsym=portal_room=0x2000 # memory.ld
+            # The guest's file reader needs MD5, which is otherwise a service.
+            set -- "$@" svc/md5.c ram_portal.c -Wl,--defsym=portal_room=0x4000 # memory.ld
         fi
         set -- "$@" "@${board_objects:-$shared/objects}" "$out"/shell/board/s3shell-*.o -lm
     elif [ "$mode" = --apps ]; then
@@ -367,8 +398,13 @@ if [ "$vendor_ble" = 1 ]; then
     ble_again="boot/catalog/xip.c usb/hid.c"
 fi
 
+# The interactive files that ask for S3_SERVICES or for a part of Wi-Fi. The shared
+# objects know neither, so the services build these again. A file that is missing here
+# would be linked without its half: tests/wifi_quiet.py looks for one.
+served="runtime.c app_host.c home.c sideload.c lock_view.c net/networks.c net/portal.c net/link.c"
+
 # The service layer (S3_SERVICES) for the interactive board: the shared
-# interactive objects with runtime.c and app_host.c rebuilt (the hook, the
+# interactive objects with those of $served rebuilt (the hook, the
 # page lent to the service room and the app's jobs ended at exit) and
 # offline.c replaced by the services, listed in $dir/objects: the job
 # layer, Weather, News, Nami, Mail, FTP, SSH and Chat with the network under
@@ -382,20 +418,26 @@ services_objects() (
            -I../../components/system/src -I../../sdk -I../../components/update/include
            -I../../components/portal/include -I../../components/portal/src -I../../components/audio/include
            -I../../components/player/include -I../../components/radio/include -Isvc/compat -Itls
-           -DS3_SERVICES -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod
+           -DS3_SERVICES -DS3_SEND=$send_on -Dsnprintf=s3_snprintf -Dstrtod=s3_strtod
            -DS3_WIFI -DWIFI_SCAN_MAX=4 -DS3_WIFI_ON=$wifi_on -include vendor/on.h -include wifi/on.h $ble_flags"
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
     "$python" -B ../../tools/apps/accounts.py "$dir/account_fields.h"
     "$python" -B svc/summaries.py "$dir/store_summaries.h"
-    "$cc" $flags -c runtime.c -o "$dir/obj/runtime.o"
-    "$cc" $flags -c app_host.c -o "$dir/obj/app_host.o"
-    "$cc" $flags -c home.c -o "$dir/obj/home.o"
-    # The fault handler silences the radio first, which only these flags tell it.
-    guard=
-    if [ "$wifi_on$vendor_on" != 00 ]; then
-        guard='-guard\.c\.o$'
-        "$cc" $flags -c guard.c -o "$dir/obj/guard.o"
+    if [ "$send_on" = 1 ]; then # For internal RAM, so not a name of the shell's.
+        "$cc" $flags -c send.c -o "$dir/obj/send.o"
+        "$cc" $flags -c send_s3.S -o "$dir/obj/send_s3.S.o"
     fi
+    again="$served"
+    # The fault handler silences the radio first, which only these flags tell it.
+    if [ "$wifi_on$vendor_on$send_on" != 000 ]; then again="$again guard.c"; fi
+    replaced="-e -offline\\.c\\.o\$"
+    for file in $again; do
+        name=${file##*/}
+        # What boot/resident.list keeps in RAM is never from net/, see resident.py.
+        case $file in net/*) obj=s3shell-net-$name.o ;; *) obj=${name%.c}.o ;; esac
+        "$cc" $flags -c "$file" -o "$dir/obj/$obj"
+        replaced="$replaced -e -${name%.c}\\.c\\.o\$"
+    done
     n=0
     # ip/core.c, ip/tcp.c, json.c, the store, civil time and the number
     # formats are already in the interactive objects. arena.c is here as it
@@ -410,7 +452,7 @@ services_objects() (
                 "$system/chat_wire.c" "$system/album_jpeg.c" svc/play.c svc/player.c svc/album_fetch.c consent.c \
                 "$system/album.c" ../../components/player/src/http.c ../../components/player/src/icy.c \
                 ../../components/player/src/playlist.c ../../components/player/src/ring.c \
-                ../../components/player/src/url.c ssh/ssh.c ssh/packet.c ssh/ed25519.c arena.c; do
+                ../../components/player/src/url.c ssh/ssh.c ssh/packet.c ssh/ed25519.c ssh/key.c ssh/keyfile.c arena.c; do
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
@@ -451,8 +493,7 @@ services_objects() (
         n=$((n + 1))
         "$cc" $flags -c "$file" -o "$dir/obj/s3shell-svc-$n-${file##*/}.o"
     done
-    grep -v -e '-runtime\.c\.o$' -e '-app_host\.c\.o$' -e '-home\.c\.o$' -e '-offline\.c\.o$' ${guard:+-e "$guard"} \
-        "$shared/objects" > "$dir/objects"
+    grep -v $replaced "$shared/objects" > "$dir/objects"
     for file in $ble_again; do
         "$cc" $flags -c "$file" -o "$dir/obj/0-${file##*/}.o"
         grep -v -e "-${file##*/}\.o\$" "$dir/objects" > "$dir/others"
@@ -481,8 +522,10 @@ services_boot() (
     services_objects "$dir"
     ram_plan=0
     ram_places "$dir"
+    sh guest/build.sh "$dir"
     program "$dir/primary" --cold --mapped -T boot/rom.ld -I../../components/system/src \
-        effects.c memory.c "$gfx/src/fill_s3.S" -DS3_RAM_PLAN ram_start.c ram_table.c $interactive -I$board -I../../sdk \
+        effects.c memory.c "$gfx/src/fill_s3.S" -DS3_RAM_PLAN ram_start.c ram_table.c \
+        guest/enter.c guest/next.c guest/jump.S -Wa,-I"$dir" $interactive -I$board -I../../sdk \
         -I../../components/update/include -I../../components/portal/include \
         -I../../components/audio/include -I../../components/player/include \
         battery.c i2s.c update/verify.c update/auth.c keys.c $keymap card/spi.c usb/mmio.c \

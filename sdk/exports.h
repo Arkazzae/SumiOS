@@ -173,3 +173,17 @@ EXPORT(os_steps)
 
 /* Bounded HTTPS responses in pieces. */
 EXPORT(os_http_stream)
+
+/* Notifications, also for a later time. */
+EXPORT(os_notify)
+EXPORT(os_notify_cancel)
+
+/* A file in the app made for it. */
+EXPORT(os_opener)
+EXPORT(os_open_with)
+EXPORT(os_opened)
+
+/* Let the display finish reading the preceding frame. */
+EXPORT(os_frame_acquire)
+EXPORT(os_frame_bgr555)
+EXPORT(os_frame_ready)

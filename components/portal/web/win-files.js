@@ -11,7 +11,7 @@ const columns = { name: 'colName', size: 'colSize', time: 'colTime' }
 const viewKey = 'sumios.files.view'
 
 export function makeFiles(body, { menu, openApp }, first) {
-  let path = '/', entries = [], busy = false, disposed = false, loading = false
+  let path = '/', entries = [], busy = false, disposed = false, loading = false, kept = false
   let selected, total = 0, free = 0, sort = 'name', reverse = false, grid = false
   let history = [], index = -1
   try { grid = localStorage.getItem(viewKey) === 'grid' } catch {}
@@ -129,7 +129,7 @@ export function makeFiles(body, { menu, openApp }, first) {
     }
     count.textContent = t('fileCount', { n: matches })
     empty.hidden = !!matches || !!rows.querySelector('.inline')
-    empty.textContent = t(query ? 'keyNoFiles' : 'emptyFolder')
+    empty.textContent = t(kept ? 'e_cable' : query ? 'keyNoFiles' : 'emptyFolder')
     if (selected) navigation()
   }
   function jump(step) {
@@ -146,7 +146,13 @@ export function makeFiles(body, { menu, openApp }, first) {
     if (!keepMessage) say(t('loading'))
     let missing = false
     try {
-      const r = await list(to)
+      // The folder of the vault opens over the cable only. Over Wi-Fi it holds the reason.
+      kept = false
+      const r = await list(to).catch(e => {
+        if (e.word !== 'cable') throw e
+        kept = true
+        return { path: to, entries: [], total, free }
+      })
       if (disposed) return
       if (path !== r.path) { search.value = ''; box.scrollTop = 0 }
       path = r.path
@@ -201,7 +207,7 @@ export function makeFiles(body, { menu, openApp }, first) {
     }
     const row = h('tr', { onContextmenu: options })
     row.entry = entry
-    const download = { href: fileUrl(full, true), download: name }
+    const download = !dir && { href: fileUrl(full, true), download: name }
     function options(e) {
       if (!available()) return
       const items = dir ? [
@@ -211,7 +217,7 @@ export function makeFiles(body, { menu, openApp }, first) {
         { text: t('filePreview'), run: () => preview(entry) },
         ...(editor ? [{ text: t(editor === 'paint' ? 'filePaint' : 'fileNotes'), run: () => openApp(editor, full) }] : []),
         ...(/\.app$/i.test(name) ? [{ text: t('shopInstall') + '…', run: () => openApp('store', full) }] : []),
-        { text: t('menuDownload'), ...download },
+        ...(download ? [{ text: t('menuDownload'), ...download }] : []),
       ]
       menu(e, [...items, null,
         { text: t('menuRename'), key: 'menuRename', scope: 'files', run: () => rename(entry, row) },
@@ -224,7 +230,7 @@ export function makeFiles(body, { menu, openApp }, first) {
     row.append(h('th', { scope: 'row' }, link),
       h('td', { class: 'col-size', text: dir ? '' : size(entry.size) }),
       h('td', { class: 'col-time', text: when(entry.time, localNow()) }),
-      h('td', { class: 'acts' }, dir ? null : h('a', { class: 'ib', ...download,
+      h('td', { class: 'acts' }, !download ? null : h('a', { class: 'ib', ...download,
         'aria-label': t('download', { name }), title: t('download', { name }) }, icon(PATHS.download)), more))
     return row
   }

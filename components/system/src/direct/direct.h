@@ -31,6 +31,9 @@ bool direct_app(const char *id);
 int direct_run(direct_t *d);
 const char *get_field(const profile_t *p, const char *name);
 const char *direct_fault(const char *id, const profile_t *p);
+/* The profiles in the text of a service's file, which they then point into.
+ * Their number, or -1 for a file that the service cannot use. */
+int direct_profiles(const char *id, char *ini, profile_t profiles[PROFILES]);
 static inline bool eq(const char *a, const char *b)
 {
     return a && b && !strcmp(a, b);

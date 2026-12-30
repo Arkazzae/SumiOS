@@ -56,6 +56,10 @@ static void give(unsigned n)
     ring[n].flags = OWNER | SIZE | (receiving ? 0 : EOF_FLAG | (SIZE << 12));
 }
 
+#ifdef S3_I2S_TEST
+/* Model register calls make the inlined pin setup too large for SRAM0 in QEMU. */
+__attribute__((noinline))
+#endif
 static void connect(void)
 {
     output = GPIO(0x2c) & PAD_MASK;
@@ -279,4 +283,17 @@ int s3_rx_take(const int16_t **samples)
     if (slot > 0)
         *samples = blocks[head];
     return slot;
+}
+
+/* The owner check stops the inlink with a descriptor error (bit 3) when it comes round to a block
+ * that is not released, so then every block is complete. A link that is broken stops it with some
+ * still the DMA's. A FIFO that ran over meanwhile (bits 6 and 8) belongs to an overrun. */
+bool s3_rx_overrun(void)
+{
+    if (!started || !receiving || claimed || (DMA(0x08) & 0x29c) != BIT(3))
+        return false;
+    for (unsigned i = 0; i < S3_BUFFERS; ++i)
+        if ((ring[i].flags & OWNER) || ((ring[i].flags >> 12) & 4095) != SIZE)
+            return false;
+    return true;
 }

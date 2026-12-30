@@ -71,36 +71,60 @@ static uint32_t cycles(void)
     return now;
 }
 
-static bool run(unsigned request)
+static bool completed(unsigned request, uint32_t start)
 {
-    uint32_t start = cycles();
-    SPI(0) = request;
     while (SPI(0) & request)
         if (cycles() - start >= 2000u * s3_ticks_us)
             return false;
     return true;
 }
 
+static bool run(unsigned request)
+{
+    uint32_t start = cycles();
+    SPI(0) = request;
+    return completed(request, start);
+}
+
+static void receive(uint8_t *rx, unsigned n)
+{
+    unsigned words = n / 4, extra = n % 4;
+    for (unsigned i = 0; i < words; ++i) {
+        uint32_t word = WORD(i);
+        __builtin_memcpy(rx + 4 * i, &word, 4);
+    }
+    if (extra) {
+        uint32_t word = WORD(words);
+        for (unsigned j = 0; j < extra; ++j)
+            rx[4 * words + j] = word >> (j * 8);
+    }
+}
+
 bool card_spi_transfer(const uint8_t *tx, uint8_t *rx, unsigned count)
 {
     while (count) {
         unsigned n = count < 64 ? count : 64;
-        for (unsigned i = 0; i < n; i += 4) {
+        /* SPI registers require word accesses. The buffers can start
+         * at any byte, especially after reading a token and a prefix. */
+        unsigned words = n / 4, extra = n % 4;
+        for (unsigned i = 0; i < words; ++i) {
             uint32_t word = ~0u;
             if (tx)
-                for (unsigned j = 0; j < 4 && i + j < n; ++j)
-                    ((uint8_t *)&word)[j] = tx[i + j];
-            WORD(i / 4) = word;
+                __builtin_memcpy(&word, tx + 4 * i, 4);
+            WORD(i) = word;
+        }
+        if (extra) {
+            uint32_t word = ~0u;
+            if (tx)
+                for (unsigned j = 0; j < extra; ++j)
+                    ((uint8_t *)&word)[j] = tx[4 * words + j];
+            WORD(words) = word;
         }
         SPI(0x1c) = n * 8 - 1;
         if (!run(UPDATE) || !run(START))
             return false;
         if (rx) {
-            for (unsigned i = 0; i < n; i += 4) {
-                uint32_t word = WORD(i / 4);
-                for (unsigned j = 0; j < 4 && i + j < n; ++j)
-                    rx[i + j] = word >> (j * 8);
-            }
+            receive(rx, n);
             rx += n;
         }
         if (tx)
@@ -108,6 +132,31 @@ bool card_spi_transfer(const uint8_t *tx, uint8_t *rx, unsigned count)
         count -= n;
     }
     return true;
+}
+
+/* While SPI3 clocks in the next 64 bytes, check the bytes already
+ * received. SPI3 and the CRC loop never touch the same storage. */
+int card_spi_block(uint8_t *dst, unsigned got, unsigned size)
+{
+    unsigned checked = 0;
+    uint16_t crc = 0;
+    while (got < size) {
+        unsigned n = size - got < 64 ? size - got : 64;
+        for (unsigned i = 0; i < (n + 3) / 4; ++i)
+            WORD(i) = ~0u;
+        SPI(0x1c) = n * 8 - 1;
+        if (!run(UPDATE))
+            return -1;
+        uint32_t start = cycles();
+        SPI(0) = START;
+        crc = card_crc16(crc, dst + checked, got - checked);
+        if (!completed(START, start))
+            return -1;
+        checked = got;
+        receive(dst + got, n);
+        got += n;
+    }
+    return card_crc16(crc, dst + checked, size - checked);
 }
 
 void card_spi_stop(void)

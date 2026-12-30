@@ -678,6 +678,22 @@ class Update(Signed):
             self.assertEqual(quiet(look + ["--key", str(self.key)]), 0)
             self.assertEqual(quiet(look), 0)
 
+    def test_previous_public_snapshot(self):
+        self.update()
+        self.commit("First public list")
+        previous = self.root / apps_list.PREVIOUS
+        previous.parent.mkdir()
+        shutil.copyfile(self.list, previous)
+        signature = apps_list.signature_of(previous)
+        shutil.copyfile(apps_list.signature_of(self.list), signature)
+        self.publish("level", "1.1.0")
+        self.update()
+        self.commit("Next public list")
+        self.assertEqual(apps_list.published(self.root, [self.point]), 2)
+        signature.write_bytes(apps_list.signature_of(self.list).read_bytes())
+        with self.assertRaisesRegex(ValueError, "signature"):
+            apps_list.published(self.root, [self.point])
+
     def test_published(self):
         def number(root=self.root):
             return apps_list.published(root, [self.point])
@@ -946,6 +962,13 @@ class InTheRepository(unittest.TestCase):
             self.assertEqual(len(apps_list.signature_of(path).read_bytes()), 66)
             if CRYPTOGRAPHY:
                 apps_list.current(path, apps_list.source_keys())
+
+    def test_previous_list(self):
+        path = ROOT / apps_list.PREVIOUS
+        self.assertTrue(apps_list.parse(path.read_bytes())[1])
+        self.assertEqual(len(apps_list.signature_of(path).read_bytes()), 66)
+        if CRYPTOGRAPHY:
+            apps_list.current(path, apps_list.source_keys())
 
     @unittest.skipUnless(CRYPTOGRAPHY, "needs the Python package cryptography")
     def test_dev_signature_is_separate(self):

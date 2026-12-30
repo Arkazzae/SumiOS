@@ -6,7 +6,7 @@
 #include "ui/status.h"
 #include "ui/theme.h"
 
-enum { UI_STORE_ROWS = 3, UI_STORE_TILES = 5 };
+enum { UI_STORE_ROWS = 3, UI_STORE_TILES = 5, UI_STORE_PEEK = 5 };
 
 typedef struct {
     const char *id, *name, *value;
@@ -20,7 +20,8 @@ typedef enum {
     UI_STORE_ORBIT,
 } ui_store_theme_t;
 
-/* A selected app and the five nearest places on the shelf below it. */
+/* The featured app above a grid of five columns: the selected row, bright, with the next row
+ * dimmed below it. On the last row of a page the band says how many apps the next page holds. */
 typedef struct {
     ui_status_t status;
     const char *title, *search, *pages;
@@ -32,8 +33,13 @@ typedef struct {
         const char *id;
         const gfx_icon_t *icon;
     } tiles[UI_STORE_TILES];
-    ui_frac_t focus; /* In tile positions relative to tiles[0]. */
-    ui_frac_t offset; /* Of the left edge, in the same units. */
+    int count;    /* Apps in the bright row (1..UI_STORE_TILES). */
+    int selected; /* The chosen column in the bright row (0..count-1). */
+    float focus;  /* Where the light sits between columns while it glides (0..count-1). */
+    /* The dimmed next row on the same page; empty when the row is the last of the page. */
+    const gfx_icon_t *peek[UI_STORE_PEEK];
+    int peek_count;
+    const char *more; /* "Jeszcze N aplikacji" on a page's last row when another page follows. */
 } ui_store_shelf_t;
 
 void ui_store_shelf(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_shelf_t *shelf);
@@ -51,7 +57,7 @@ void ui_store_list(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_list_t *
 typedef struct {
     ui_status_t status;
     const gfx_icon_t *icon;
-    const char *id, *name, *line;
+    const char *id, *name, *author, *line;
     const char *summary, *note, *hint; /* Description, warning or completion hint. */
     const char *buttons[2];
     int selected;
@@ -62,7 +68,7 @@ void ui_store_app(gfx_surface_t *s, gfx_scene_t *scene, const ui_store_app_t *ap
 typedef struct {
     ui_status_t status;
     const gfx_icon_t *icon;
-    const char *id, *name, *line;
+    const char *id, *name, *author, *line;
     const char *what, *esc;
     int percent;
 } ui_store_progress_t;

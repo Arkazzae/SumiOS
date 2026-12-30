@@ -8,6 +8,7 @@
 #pragma once
 
 #include "gfx/stream.h"
+#include "inbox/inbox.h"
 #include "shell/link.h"
 #include "shell/live.h"
 #include "sumios/key.h"
@@ -22,7 +23,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 217, /* Apps, the four tiles and the rows of the main page of settings. */
+    SHELL_FOUND_MAX = 221, /* Apps, the four tiles, the main page of settings and one row more. */
     /* Bytes of typed text, where a letter of Cyrillic counts as one. More do not fit the field. */
     SHELL_TYPED_MAX = 20,
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
@@ -89,7 +90,13 @@ typedef struct {
      * lines. False when there is none. Asked while its row or its page shows. Or NULL, and there is
      * no row. */
     bool (*error)(char id[LIVE_ID], char report[SHELL_REPORT]);
+    /* The notifications, which the shell shows, marks as read, takes away and mutes. Or NULL,
+     * and there are none. */
+    inbox_t *inbox;
 } shell_config_t;
+
+/* The tags of the system's own notifications, which decide about the icon and where Enter leads. */
+enum { SHELL_SAYS_BATTERY = 1, SHELL_SAYS_EMPTY, SHELL_SAYS_STOPPED };
 
 /* Launcher styles, in the order stored in settings. */
 enum { SHELL_ICONS_CLASSIC, SHELL_ICONS_DARK, SHELL_ICONS_LIGHT, SHELL_ICON_STYLES };
@@ -158,6 +165,7 @@ typedef enum {
     SHELL_SETTINGS,
     SHELL_SETUP,
     SHELL_STORE,
+    SHELL_NOTICES,
 } shell_screen_t;
 
 typedef struct {
@@ -210,7 +218,8 @@ typedef struct {
     /* A password or a name of a network, or the date and time being set. */
     union {
         char field[LINK_PASSWORD_MAX + 1];
-        char store_wanted[16]; /* Result to open when another Store page arrives. */
+        char store_wanted[16]; /* App to open when the list, or another page of it, arrives. */
+        char muting[LIVE_ID];  /* The app the dialog about it is about. */
     };
     uint8_t field_len, cursor; /* In bytes. */
     union {
@@ -220,6 +229,14 @@ typedef struct {
             uint8_t asked; /* A request the state does not show yet. */
             bool stop;     /* Enter stops the music too: the screen has said so. */
         } drive;           /* The card as a USB drive, see drive.c. */
+        struct {
+            uint32_t until;           /* At the start it goes on then, in ms of `now`. 0: it waits. */
+            uint8_t row, top;         /* Of the list. */
+            uint8_t state, view;      /* The state that the page has followed, and the question. */
+            uint8_t about, pick : 1;  /* The dialog, and which of two choices is selected. */
+            bool start : 1;           /* The desktop has not been shown yet. */
+            bool update : 1;          /* It opened in place of the update's page. */
+        } guest;           /* The choice of system, see guest.c. */
     };
     uint8_t part, digits;      /* Which of them, and how many digits are typed into it. */
     uint8_t trying;            /* The look of home being chosen. */
@@ -234,12 +251,15 @@ typedef struct {
     link_store_request_t store;
     bool store_back;
 
+    uint8_t notice;       /* The row selected in Notifications, */
+    uint16_t notice_held; /* and the one there, 0 for the last row, that clears all. */
+
     char typed[2 * SHELL_TYPED_MAX + 1];
     uint8_t typed_len;
     uint8_t found[SHELL_FOUND_MAX]; /* See SHELL_ROWS, or cities. */
     uint8_t found_count, found_selected;
-    bool suggestion; /* The one found is a guess at a typo. */
-    bool cities;     /* What search looks for. */
+    bool suggestion : 1; /* The one found is a guess at a typo. */
+    bool cities : 1;     /* What search looks for. */
 
     uint8_t battery, wifi;
     int64_t utc; /* Microseconds since 1970 in UTC when `now` was 0. */
@@ -314,6 +334,22 @@ bool shell_volume_shortcut(const shell_t *sh, os_key_t key);
  * press went, also when the app came or the strip went in between. */
 bool shell_key(shell_t *sh, os_key_t key, int64_t now);
 
+/* Shows Notifications, as Fn+N does. Not in the first start and not while a computer has the card.
+ * An app in front has to be closed first. */
+void shell_open_notices(shell_t *sh);
+/* The Store at the page of this app, once its list has come. The list stays when it does not have the
+ * app. */
+void shell_open_store(shell_t *sh, const char *id);
+bool shell_notices_shown(const shell_t *sh);
+/* "3 new notifications", in the plural form the language has for it. */
+const char *shell_unread_text(const char *language, char *out, size_t size, int count);
+
+/* The name on the Portal switch and in requests to turn it off. */
+const char *shell_portal_title(const char *language, bool wifi);
+
+/* The notifications have changed. */
+void shell_notices(shell_t *sh);
+
 /* A short press of G0. Over an app it shows the strip with what runs in the background, then the
  * next thing, then hides it. */
 void shell_button(shell_t *sh, int64_t now);
@@ -357,6 +393,8 @@ unsigned shell_text(const shell_t *sh);
 
 /* The shell wants characters from the keys that are arrows too, as an app does with os_typing. */
 bool shell_typing(const shell_t *sh);
+/* An editor for a password or a code is open: no picture of the screen is taken. */
+bool shell_secret(const shell_t *sh);
 
 /* The caller can refresh the storage counters when this page opens. */
 bool shell_device_shown(const shell_t *sh);
@@ -387,6 +425,14 @@ void shell_refuse(shell_t *sh, const ui_dialog_t *dialog);
 /* The same instead of lending the card, once shell_request asked for that. */
 void shell_refuse_drive(shell_t *sh, const ui_dialog_t *dialog);
 
+/* At the start, before the first picture: the choice of system, or with `back` why the other one
+ * ended. The choice goes on to home by itself after 10 seconds without a key. */
+void shell_choose(shell_t *sh, bool back, int64_t now);
+/* Those seconds have run out, and the page has asked to be closed. Before each shell_draw. */
+bool shell_choice_over(shell_t *sh, int64_t now);
+/* Instead of the page that LINK_GUEST_OPEN asked for. */
+void shell_refuse_guest(shell_t *sh, const ui_dialog_t *dialog);
+
 /* The choice taken in the last dialog of the caller, 0 or 1, once. -1 when there is none, or it
  * was left with Esc. */
 int shell_answer(shell_t *sh);
@@ -410,6 +456,11 @@ int64_t shell_screen_off(const shell_t *sh);
 /* A clock with no app content. Returns the next minute, or INT64_MAX without a time. */
 int64_t shell_idle_clock(const shell_t *sh, gfx_surface_t *s, int64_t now);
 
+/* The quiet home for a locked screen, on a clear surface: its look, the clock and the battery with
+ * a closed lock. Nothing of an app, a card or the list that plays. Changes nothing in `sh`. */
+void shell_locked(const shell_t *sh, gfx_surface_t *s, int64_t now);
+/* The time in the owner's city as the status bar has it, or NULL while it is not known. */
+const char *shell_clock(const shell_t *sh, char out[9], int64_t now);
 /* When the next frame is needed: at or before `now` for at once, INT64_MAX for never. */
 int64_t shell_due(const shell_t *sh);
 

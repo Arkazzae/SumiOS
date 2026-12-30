@@ -228,21 +228,20 @@ class Output(Tool):
                 continue  # An app may have no text.
             with self.subTest(app=manifest.parent.name):
                 order, _, missing = make.load(folder)
-                for code in ("en", "pl", "ru"):
+                for code in ("en", "de", "es", "fr", "pl", "ru"):
                     self.assertIn(code, order)
                     self.assertEqual(missing[code], 0, code)
 
     def test_shell(self):
         order, texts, missing = make.load(make.ROOT / "components" / "shell" / "text")
         self.assertEqual(order[0], "en")
-        self.assertEqual((missing["en"], missing["pl"], missing["ru"]), (0, 0, 0),
-                         "pl and ru are complete")
+        self.assertEqual(missing, dict.fromkeys(("en", "de", "es", "fr", "pl", "ru"), 0))
 
     def test_built_in(self):
         for folder in ("targets/s3/text", "targets/s3/vendor/text"):
             with self.subTest(folder=folder):
                 order, _, missing = make.load(make.ROOT / folder)
-                self.assertEqual(order, ["en", "pl", "ru"])
+                self.assertEqual(order, ["en", "de", "es", "fr", "pl", "ru"])
                 self.assertEqual(set(missing.values()), {0})
 
 

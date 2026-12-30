@@ -24,10 +24,28 @@ Wi-Fi turns on when an app needs it, and off about half a minute after the last 
 
 To keep Wi-Fi off, open **Settings → Wi-Fi** and turn **Wi-Fi** off. The networks stay saved.
 
+## From a computer
+
+The [USB Portal](usb.md#files-from-a-browser) lists the saved networks under **Settings → Connections**. Add or forget one there without typing the password on the small keyboard.
+
+## Files over Wi-Fi
+
+The Portal shows the memory card in the browser of a computer or phone in the same network. It has not been tried from a phone yet.
+
+1. Open **Settings → Portal → Wi-Fi Portal** and press `Enter`.
+2. In the browser open the address on the screen, or read the QR code with a phone.
+3. Type the six digits from the Cardputer.
+
+<img src="../../tests/screens/device-portal-code-en.png" width="240" alt="The pairing code, the address and its QR code">
+
+Others in the network could read what goes through it. They could also take over your session and change or delete files and settings until the Portal ends. So passwords, keys and the files in `/passwords` need the [cable](usb.md#files-from-a-browser), and the Portal does not start in a network without a password. Use it only in a network whose users you trust.
+
+`Esc` leaves the page and the Portal stays on: a small window beside the Wi-Fi icon shows it. Turn it off with the same switch. It also ends after ten minutes without use, after ten wrong codes, and when Wi-Fi goes. After a restart it is off. The [PIN](lock.md) does not end it: while the device is locked nobody new can pair, but a browser that is already paired keeps its access to the files. Turn the Portal off to sign every browser out. Large apps, music and the USB drive have to wait until it ends.
+
 ## The time
 
 With **Settings → Time → Set automatically** on, the time comes from the internet after a join, once a day, for the city in **Time zone**. The clock goes on when Wi-Fi is off. **Sync now** asks for the time at once.
 
 ## Not there yet
 
-System updates and the Portal over Wi-Fi. The [USB Portal](usb.md#files-from-a-browser) works without Wi-Fi.
+System updates over Wi-Fi. They come [from the card](updates.md).

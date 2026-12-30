@@ -7,22 +7,25 @@
       "name": "Calculator",
       "names": {
         "pl": "Kalkulator",
-        "ru": "Калькулятор"
+        "ru": "Калькулятор",
+        "es": "Calculadora",
+        "fr": "Calculette",
+        "de": "Rechner"
       },
       "summary": "A calculator that works like a paper tape",
       "group": "none",
       "versions": [
         {
-          "version": "1.2.0",
+          "version": "1.2.2",
           "api": 4,
           "needs": 91,
-          "size": 28096,
-          "sha256": "32a55225b8560b6cee0a3ddd8a81b88da4bae4d071a47a5b6362c2a9710247c3",
-          "file": "store/calculator/1.2.0.app",
+          "size": 33552,
+          "sha256": "db10437c75af5223c58a4090e0fbbc4576acc43592f1d6a93829fd369ed75ce7",
+          "file": "store/calculator/1.2.2.app",
           "icon": [
             "QShEwigqMyA+FVcVgakVwsIVzSDYKthEgdi8wtjWzeDC66nrgVfrwj7rM+Ao1ii8QU9gg7FgsTpPOkFPloN0lnR4T3hBT82DdM10rk+uQYyWg7GWsXiMeEGMzYOxzbGujK4A"
           ],
-          "sources": "241e0ca3f5a77c313639e666ae2769508b38bcefbd5f3c028794badf1ba07d45"
+          "sources": "d179ce378b4f1220794c91c0aa1580ccfc9cbb6c884e2ecd08c1b855e5c12b0f"
         },
         {
           "version": "1.1.0",
@@ -43,11 +46,26 @@
       "name": "Calendar",
       "names": {
         "pl": "Kalendarz",
-        "ru": "Календарь"
+        "ru": "Календарь",
+        "es": "Calendario",
+        "fr": "Calendrier",
+        "de": "Kalender"
       },
       "summary": "Events typed in one line, kept as iCalendar files on the card",
       "group": "none",
       "versions": [
+        {
+          "version": "1.2.3",
+          "api": 4,
+          "needs": 144,
+          "size": 62340,
+          "sha256": "88eb5cb7ac45d721ca3778938b9f85800bd02c2c99c164629eeeb3fc0864e244",
+          "file": "store/calendar/1.2.3.app",
+          "icon": [
+            "QRtEwhs1Ii4oKDcogckowtgo3i7lNeVEguVgG2BBG3WC5XXlwsLl1tze1ObA5oFA5sIs5iTeG9YbwkFFEINiEGI4RThBnhCDuxC7OJ44QUW2g2i2aJNFkwA="
+          ],
+          "sources": "5aed85ab4b38e11aef4d09848e348c81772eac37e57b43e70367bf857d0e55e4"
+        },
         {
           "version": "1.1.1",
           "api": 4,
@@ -79,22 +97,25 @@
       "name": "AI Chat",
       "names": {
         "pl": "Czat AI",
-        "ru": "ИИ-чат"
+        "ru": "ИИ-чат",
+        "es": "Chat IA",
+        "fr": "Chat IA",
+        "de": "KI-Chat"
       },
       "summary": "Ask your own AI provider and keep conversations on the card",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.3",
           "api": 4,
           "needs": 112,
-          "size": 14128,
-          "sha256": "78556be1f14e691815affee5594e5b0469e58feb54eee9b46cb666570ad717f9",
-          "file": "store/chat/1.1.1.app",
+          "size": 17164,
+          "sha256": "8f207697b25d88dac5b2a42ca823e08ea198d64ab715923ef79a612dd451d3f3",
+          "file": "store/chat/1.1.3.app",
           "icon": [
             "QRZTwhY3IiwuIEoggbYgwtIg3izqN+pTgeqIwuqk3q/Su7a7gUq7wi67Iq8WpBaIQTumwTugQqCBeqDBgKB8pYE/68E78DvqQUNlg71lvU1DTUFDkoOTkpN6Q3oA"
           ],
-          "sources": "dc8ef20e2ed2f8e9f450c2b9a37cf4c0e5bb01f172c9558f03e824ca7d35b0fb"
+          "sources": "7ea35cca5bc87d8395f4bfcbecb214022d79a59db8e96fc0e39dc9405c98b7f3"
         }
       ]
     },
@@ -103,22 +124,25 @@
       "name": "Clock",
       "names": {
         "pl": "Zegar",
-        "ru": "Часы"
+        "ru": "Часы",
+        "es": "Reloj",
+        "fr": "Horloge",
+        "de": "Uhr"
       },
       "summary": "The time in other cities, a timer, a stopwatch and Pomodoro",
       "group": "none",
       "versions": [
         {
-          "version": "1.3.0",
+          "version": "1.3.2",
           "api": 4,
           "needs": 102,
-          "size": 22252,
-          "sha256": "285665453c5a4416dac20f94285144b9cbf484729800b317b843c662cabcaeb5",
-          "file": "store/clock/1.3.0.app",
+          "size": 24968,
+          "sha256": "e8ed81940606e620a5273a77e73c58005d01073baec46c06f336e6262394e333",
+          "file": "store/clock/1.3.2.app",
           "icon": [
             "QYAYyKsYyjboVeiA6KvKyqvogOhV6DbKGKsYgBhVNjZVGIAYQXQ+hXSUupS6fIx8jD4A"
           ],
-          "sources": "7a61248292b8f9fabd67f9de3c4e6ec431249d33022ef3c4f226a90b2ec3e5b1"
+          "sources": "df33186cef00bc8e94d1e905d7fa725b7aa832b180690dc8491d9f973c67fefa"
         },
         {
           "version": "1.0.2",
@@ -139,26 +163,29 @@
       "name": "Docker",
       "names": {
         "pl": "Docker",
-        "ru": "Docker"
+        "ru": "Docker",
+        "es": "Docker",
+        "fr": "Docker",
+        "de": "Docker"
       },
       "summary": "Inspect containers and logs and control their state",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.3",
           "api": 4,
           "needs": 121,
-          "size": 9700,
-          "sha256": "a9146a2154710e61ed43ac10c380f472611a3287cc6ced83f4e19c4e3dc007e3",
-          "file": "store/docker/1.1.0.app",
+          "size": 14468,
+          "sha256": "c98edea0e0c55ce6098b2d2a02363ff7ae6aadf7eda128a5ebfa040b6fdee760",
+          "file": "store/docker/1.1.3.app",
           "icon": [
             "QQ16gb56wc962WiB9GjD74XSkrfUb9Qb1A16QShKg01KTXAocEFXSoN8SnxwV3BBhkqDq0qrcIZwQVccg3wcfEJXQgA="
           ],
-          "sources": "ebd2f47aeff4c177656aa4d07fd72038e5b0c1587475de5d35e0818a9f4bac51",
+          "sources": "cd5705e5cc92fe829a9f261534c316724f1ac6a5b7d839e319c7279e62102c78",
           "portal": {
-            "file": "store/docker/1.1.0.portal",
-            "size": 12437,
-            "sha256": "5e28cb21860edad13ffee46bd53b6ca2fee37116bfaab9fc5d0530da21ea3496"
+            "file": "store/docker/1.1.3.portal",
+            "size": 13609,
+            "sha256": "b34ff83a28475056ae743e3dc1a0a5b3e96554a5ce3abd5f240e2f534e328538"
           }
         }
       ]
@@ -168,22 +195,49 @@
       "name": "Files",
       "names": {
         "pl": "Pliki",
-        "ru": "Файлы"
+        "ru": "Файлы",
+        "es": "Archivos",
+        "fr": "Fichiers",
+        "de": "Dateien"
       },
       "summary": "What is on the microSD card, what fills it, and an editor for text files",
       "group": "none",
       "versions": [
         {
-          "version": "1.3.0",
+          "version": "1.5.2",
           "api": 4,
-          "needs": 91,
-          "size": 42712,
-          "sha256": "07c6249c58e894f1c5d82737b2a9373ef0c30c57f92b2c573562146d7d550480",
-          "file": "store/files/1.3.0.app",
+          "needs": 146,
+          "size": 85380,
+          "sha256": "2302f831c469338fe4f112c8ca1d025152171fd1315affa19e94f9d811157843",
+          "file": "store/files/1.5.2.app",
           "icon": [
             "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
           ],
-          "sources": "848911ecb562b6f1ce295a15b247e8ec35da75682c627c8a0de582ba81d18c65"
+          "sources": "bbc076c0e288cc9720fefa83becd0dd83f516821c59d9516541cfc6783562c6e"
+        },
+        {
+          "version": "1.4.0",
+          "api": 4,
+          "needs": 103,
+          "size": 78492,
+          "sha256": "b49114cc7b72963f9053ee29fd65789f26b2a66bb1f05a02b2fc40bd4107278c",
+          "file": "store/files/1.4.0.app",
+          "icon": [
+            "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
+          ],
+          "sources": "502bb8ba68c8b1296a6ca6c7caebe26c6536f9c44e420cb17f66f4e9df9748cc"
+        },
+        {
+          "version": "1.3.1",
+          "api": 4,
+          "needs": 91,
+          "size": 47652,
+          "sha256": "f5783f5bc7c2fe42a16fee8bc1ff15a1e6b21186fd09f0bc1e20519196683167",
+          "file": "store/files/1.3.1.app",
+          "icon": [
+            "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
+          ],
+          "sources": "265e2c54f58ed37a0e2813c5e2a663b71aac3e96ee0bcc35e26b317e05daa730"
         },
         {
           "version": "1.0.2",
@@ -204,22 +258,25 @@
       "name": "Fishing",
       "names": {
         "pl": "Wędkowanie",
-        "ru": "Рыбалка"
+        "ru": "Рыбалка",
+        "es": "Pesca",
+        "fr": "Pêche",
+        "de": "Angeln"
       },
       "summary": "Cast by swinging the device, strike at the bite, wind in by leaning",
       "group": "games",
       "versions": [
         {
-          "version": "1.2.1",
+          "version": "1.2.4",
           "api": 4,
           "needs": 91,
-          "size": 53260,
-          "sha256": "66a609177c8af01a9201dd22fa9e5eb2d0d98e181fc1d5b465e4095d4cab2c17",
-          "file": "store/fishing/1.2.1.app",
+          "size": 55956,
+          "sha256": "94b38a8453279e1f9dbd6f2de5871aeada036d9a233b0b23e2af51c9423715fc",
+          "file": "store/fishing/1.2.4.app",
           "icon": [
             "QRqHwROAGnmBMWLBOFtBWIFfTMFoSHFKgY9RwZhTn1qBuXLBwHjHcYHmU8HtTetWgeV3weOA5YmB66rB7bPmrYHHj8HAiLmOgZ+mwZitj6+BcbbBaLhftIFBqME4pTGeQWBRwVhQXUqBcDLBdSt9LIGNLsGVLpQ2gZRQwZNYi1dBQ2jIPmg6bDZvNnU2ejp+PoJDgkmCTH5QelB1UG9MbEloQ2hBY12DY6Nzo3NdAA=="
           ],
-          "sources": "d0d58bd6c89bc37491a76613d26c5de54886d3eac4ae26579df702da67f2f65e"
+          "sources": "db9ab4a099e9e4987e3c21d2ddd7a7f53f3f2b4ffe1d881de936465f7387dcab"
         },
         {
           "version": "1.1.0",
@@ -240,22 +297,37 @@
       "name": "Flashcards",
       "names": {
         "pl": "Fiszki",
-        "ru": "Карточки"
+        "ru": "Карточки",
+        "es": "Fichas",
+        "fr": "Fiches",
+        "de": "Lernkarten"
       },
       "summary": "Practice a sample deck or your own TSV cards and review mistakes",
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.4",
           "api": 4,
-          "needs": 91,
-          "size": 8428,
-          "sha256": "38b546aa24cbe7ba8674bb61df94b04c3b8c8969401bb9fd9e527d44a868cca8",
-          "file": "store/flashcards/1.0.0.app",
+          "needs": 147,
+          "size": 14984,
+          "sha256": "5717ff1916cfd2f79349751a4649b06b7ad79be9d89a759ba9dcb415c5b4282d",
+          "file": "store/flashcards/1.0.4.app",
           "icon": [
             "QSRDhqUcqi45UDmwJLYPVsEMSiRDQVJDgdlDwexD7FaB7MfB7NrZ2oFS2sE/2j/HgT9WwT9DUkNBll2JiH5kgn+aebyWq7S8rZrJgqR+AA=="
           ],
-          "sources": "d58d3a083c5c027464fe3e92450540e8d261c9e78f52d854a2f00c10719ccacd"
+          "sources": "7cec7a7194d8258d1da8bb482d4a81b01981d2e4852d73a03f834c8bf7c74726"
+        },
+        {
+          "version": "1.0.1",
+          "api": 4,
+          "needs": 91,
+          "size": 12824,
+          "sha256": "f46e8c15e9a3ad0fb9bf4366f1686e01e845ae916ed770ed866fb49ecf7e74b4",
+          "file": "store/flashcards/1.0.1.app",
+          "icon": [
+            "QSRDhqUcqi45UDmwJLYPVsEMSiRDQVJDgdlDwexD7FaB7MfB7NrZ2oFS2sE/2j/HgT9WwT9DUkNBll2JiH5kgn+aebyWq7S8rZrJgqR+AA=="
+          ],
+          "sources": "67bf4b4185c33156e5501beea1a9626c629485fd3a140b22ec8dba9590e23a3c"
         }
       ]
     },
@@ -264,26 +336,29 @@
       "name": "FTP",
       "names": {
         "pl": "FTP",
-        "ru": "FTP"
+        "ru": "FTP",
+        "es": "FTP",
+        "fr": "FTP",
+        "de": "FTP"
       },
       "summary": "Browse a remote folder and transfer files to and from the card",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.3",
           "api": 4,
           "needs": 121,
-          "size": 10532,
-          "sha256": "e634887bb1fb2b1cd7f4da9250fb872bc8aa6a5a9100883282991528eed00b09",
-          "file": "store/ftp/1.1.0.app",
+          "size": 16272,
+          "sha256": "5872f6e86fec13a4fa6573170d96d96df5a3272346ebd66987060845302acc6d",
+          "file": "store/ftp/1.1.3.app",
           "icon": [
             "QRI4hWQ4ekzuTO7QEtBBKIKGWVtZdMZ0xopZilmiQdOnhqeKp5c3lzeup66nwQA="
           ],
-          "sources": "4c65e176e1bf83d2778b4dba6d23f33aae3b7788105865cea17c0be5b6264a8d",
+          "sources": "7cd8effe9493fd807f07af8d62f752e00641f5af92f6bab46125cbacc85b3f9e",
           "portal": {
-            "file": "store/ftp/1.1.0.portal",
-            "size": 12912,
-            "sha256": "5ea9cadb65884492e9aaaa3218b33b38095688710ed9f678a6d546325452f8a1"
+            "file": "store/ftp/1.1.3.portal",
+            "size": 14560,
+            "sha256": "43e83c05140d4a8dd7af110c936e3aa49427577a7a61204831e5448106737a74"
           }
         }
       ]
@@ -293,22 +368,100 @@
       "name": "Game Boy",
       "names": {
         "pl": "Game Boy",
-        "ru": "Game Boy"
+        "ru": "Game Boy",
+        "es": "Game Boy",
+        "fr": "Game Boy",
+        "de": "Game Boy"
       },
-      "summary": "Play Flux Flip right away or load your own Game Boy .gb files from /gb on the card",
+      "summary": "Play Flux Flip or open Game Boy and Game Boy Color files in /gb on the card",
       "group": "emulators",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.2.4",
           "api": 4,
-          "needs": 140,
-          "size": 82896,
-          "sha256": "23b398fe7fbdf4fa166c805d10e5be0e4351bf73af5c68fa340a52024e5d8d65",
-          "file": "store/gameboy/1.1.0.app",
+          "needs": 147,
+          "size": 93360,
+          "sha256": "fc58aeaac0a4e9ad2ee79a6faf0e98d784338bc8f07d651d470f97208cd962b1",
+          "file": "store/gameboy/1.2.4.app",
           "icon": [
             "QUIUgb4UwdIU0iiB0rzB0uyi7IFC7MEu7C7YgS4owS4UQhRBSyzBRCxEM4FEeMFEf0t/gbV/wbx/vHiBvDPBvCy1LEFTkotTokOiQ7NTs1PDZMNks3SzdKJkomSSQZ2zxJ2mkKaDpoOzg8CQwJ3AnbNBvp/EvpKxkqSSpJ+krLGsvqy+n0Fr0cJm0WbWZttr24F828KB24HWgdF80QA="
           ],
-          "sources": "c747746f86b0c906047b572e0f83773a03cfe740472633dab2bfbb3d918228c6"
+          "sources": "dfb0a9bbc5eddc988b5f3a7ee452124041e983b02c2ebfd115cb19c595859b6f"
+        },
+        {
+          "version": "1.2.1",
+          "api": 4,
+          "needs": 140,
+          "size": 90924,
+          "sha256": "54651cfe3628ca66604fbe114b2204f6c064d0fa09c388599bf988b41ee3d6e6",
+          "file": "store/gameboy/1.2.1.app",
+          "icon": [
+            "QUIUgb4UwdIU0iiB0rzB0uyi7IFC7MEu7C7YgS4owS4UQhRBSyzBRCxEM4FEeMFEf0t/gbV/wbx/vHiBvDPBvCy1LEFTkotTokOiQ7NTs1PDZMNks3SzdKJkomSSQZ2zxJ2mkKaDpoOzg8CQwJ3AnbNBvp/EvpKxkqSSpJ+krLGsvqy+n0Fr0cJm0WbWZttr24F828KB24HWgdF80QA="
+          ],
+          "sources": "c7fa20e227f5b8b64e6a7e8e6dda9864fd818e917ae240a4407786b83a0acbeb"
+        }
+      ]
+    },
+    {
+      "id": "gba",
+      "name": "GBA",
+      "names": {
+        "pl": "GBA",
+        "ru": "GBA",
+        "es": "GBA",
+        "fr": "GBA",
+        "de": "GBA"
+      },
+      "summary": "Sun Run and GBA games in /gba. No audio.",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "0.1.21",
+          "api": 4,
+          "needs": 150,
+          "size": 121408,
+          "sha256": "cefff30603eda7c4f8db0fe8270e72a9451d69db6021b9d76adc85e34bfe85cb",
+          "file": "store/gba/0.1.21.app",
+          "icon": [
+            "QUIugb4uwckuzjmB5jnB+Dn8XIH8nsH4vt6+gcq+wcPQrdCBU9DBPdA2voEivsEIvgSegQRcwQg5GjmBMjnBNy5CLkFISoNIprimuEpBHVyLHW0MbQx+HX4djy6PLn4/fj9tLm0uXEHNc8TBc8F/wYvNi9mL2X/Zc81zQehexNxe3Grcduh29Hb0avRe6F4A"
+          ],
+          "sources": "83370e3b0f30d1f270db4f4a09ac8861692d7a88b5e0c9d18edc25533bc16c98"
+        },
+        {
+          "version": "0.1.8",
+          "api": 4,
+          "needs": 149,
+          "size": 110196,
+          "sha256": "0ca40610b62f64686063082dd5279499713f618c624d8fe4fb7ccef3f6bd759e",
+          "file": "store/gba/0.1.8.app",
+          "icon": [
+            "QUIugb4uwckuzjmB5jnB+Dn8XIH8nsH4vt6+gcq+wcPQrdCBU9DBPdA2voEivsEIvgSegQRcwQg5GjmBMjnBNy5CLkFISoNIprimuEpBHVyLHW0MbQx+HX4djy6PLn4/fj9tLm0uXEHNc8TBc8F/wYvNi9mL2X/Zc81zQehexNxe3Grcduh29Hb0avRe6F4A"
+          ],
+          "sources": "25235f0a7a0b8c120087bcf7733e4399a2652360e69a624e46e424bfbdfacee9"
+        },
+        {
+          "version": "0.1.7",
+          "api": 4,
+          "needs": 147,
+          "size": 108396,
+          "sha256": "5c8a524001410080b7782cf2bce805294216f0b5746550dc4b8e21ef6b01a7bf",
+          "file": "store/gba/0.1.7.app",
+          "icon": [
+            "QUIugb4uwckuzjmB5jnB+Dn8XIH8nsH4vt6+gcq+wcPQrdCBU9DBPdA2voEivsEIvgSegQRcwQg5GjmBMjnBNy5CLkFISoNIprimuEpBHVyLHW0MbQx+HX4djy6PLn4/fj9tLm0uXEHNc8TBc8F/wYvNi9mL2X/Zc81zQehexNxe3Grcduh29Hb0avRe6F4A"
+          ],
+          "sources": "8bb8bb97863341191282fb5d36e9a85b35c693010f50c961b4f777a79639d202"
+        },
+        {
+          "version": "0.1.0",
+          "api": 4,
+          "needs": 140,
+          "size": 74200,
+          "sha256": "6e5ba3323d85300717fcdba5a952898167c27df1aa2ee09f3056ba694ae81f27",
+          "file": "store/gba/0.1.0.app",
+          "icon": [
+            "QUIugb4uwckuzjmB5jnB+Dn8XIH8nsH4vt6+gcq+wcPQrdCBU9DBPdA2voEivsEIvgSegQRcwQg5GjmBMjnBNy5CLkFISoNIprimuEpBHVyLHW0MbQx+HX4djy6PLn4/fj9tLm0uXEHNc8TBc8F/wYvNi9mL2X/Zc81zQehexNxe3Grcduh29Hb0avRe6F4A"
+          ],
+          "sources": "78e350eaf49c90db607c3d114e5295b6fa59247cb1c9082e6554ccaef59f9cf2"
         }
       ]
     },
@@ -317,26 +470,29 @@
       "name": "GitHub",
       "names": {
         "pl": "GitHub",
-        "ru": "GitHub"
+        "ru": "GitHub",
+        "es": "GitHub",
+        "fr": "GitHub",
+        "de": "GitHub"
       },
       "summary": "Follow repository activity, read issues and review changes",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.2",
+          "version": "1.1.5",
           "api": 4,
           "needs": 121,
-          "size": 9344,
-          "sha256": "09a1f80d6e90c911c234736ce4d38dd65a8a713018db2b90eed296813ccf0734",
-          "file": "store/github/1.1.2.app",
+          "size": 13160,
+          "sha256": "6952f11553afe0282f087c33f8bd14cf1dc79ca81fa261265dc49ed610c37acf",
+          "file": "store/github/1.1.5.app",
           "icon": [
             "QT0kwSckJzqBJ7zBJ9I90odT0lOlPaU9UFBQUIx9jMGkjKRlg6RQuFC4ZcG4oH2gg2egZ9LC0sHa0tq6gdo6wdokwyRBNjuDVjtWUzZTQZ47g747vlOeUwA="
           ],
-          "sources": "4bd8f1be3df3e5a3b26dd276dc6864d8eae2d5b5812c0a05aabe7db14333702a",
+          "sources": "dcdecbcc7c8ce0ad859515d68aee1e91aedf6d26bedc431cbfde4861bb5da7a4",
           "portal": {
-            "file": "store/github/1.1.2.portal",
-            "size": 12429,
-            "sha256": "a818dbb222143ae844834112441fe3a2070a7cef7019faed47e1521caced9649"
+            "file": "store/github/1.1.5.portal",
+            "size": 13332,
+            "sha256": "b1e1a5487ef13f69aac85db98b89156ab2592c4bc33be60b42a3d28fb0533cac"
           }
         }
       ]
@@ -346,22 +502,25 @@
       "name": "Keyboard and mouse",
       "names": {
         "pl": "Klawiatura i mysz",
-        "ru": "Клавиатура, мышь"
+        "ru": "Клавиатура, мышь",
+        "es": "Teclado y ratón",
+        "fr": "Clavier et souris",
+        "de": "Tastatur und Maus"
       },
       "summary": "Type, move the pointer and change slides",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.4",
           "api": 4,
           "needs": 129,
-          "size": 9596,
-          "sha256": "03791b61f4f10c158615cf71e12fcc839e89345259f46daa7c3f594bdb16ec4a",
-          "file": "store/keyboard/1.1.0.app",
+          "size": 13676,
+          "sha256": "a48b030428170d1d576a0de604acbe7dcd6a454803f92d4e705587f1b2bde636",
+          "file": "store/keyboard/1.1.4.app",
           "icon": [
             "QRNgwhNIHj4oM0AzgcAzwtgz4j7tSO1gge2gwu244sLYzcDNgUDNwijNHsITuBOgQTNwg05wTlUzVUFecIN5cHlVXlVBiHCDo3CjVYhVQbJwg81wzVWyVUFIq4O4q7iQSJAA"
           ],
-          "sources": "73b2843742810bacf3a422d77b7751fae3eb6270327af02c5a6d08eb3d307e6e"
+          "sources": "b1d708c9a4a688d0a46c83783ef73b3f9c8695b230d95b4f1b265d00646cb0fe"
         }
       ]
     },
@@ -370,22 +529,25 @@
       "name": "Level",
       "names": {
         "pl": "Poziomica",
-        "ru": "Уровень"
+        "ru": "Уровень",
+        "es": "Nivel",
+        "fr": "Niveau",
+        "de": "Wasserwaage"
       },
       "summary": "A spirit level, on an edge or lying down",
       "group": "none",
       "versions": [
         {
-          "version": "1.2.0",
+          "version": "1.2.3",
           "api": 4,
           "needs": 91,
-          "size": 2148,
-          "sha256": "bdfda994d4645ad93d8e6708a5a5b2342380c0777673da4a0782c11d77967eaf",
-          "file": "store/level/1.2.0.app",
+          "size": 3004,
+          "sha256": "0827b61ef2a1215a34fb77635dc8fb4ef3612f5cb236e1c40287fdf0f18e35cd",
+          "file": "store/level/1.2.3.app",
           "icon": [
             "QUBQgcBQxNRQ4l7wbPCA8JTiotSwwLCBQLDELLAeohCUEIAQbB5eLFBAUEFOZINOnFucW2RBpWSDpZyynLJkQYBoyHZob29odmiAaIpvkXaYgJiKmJGRmIqYgJh2kW+KaIBoAA=="
           ],
-          "sources": "9231c5d1ca69c1db55bd282c21d77e7fa889d8faddd90fa7edebe57804570c60"
+          "sources": "4ae24922300a164e32eaf72e25e4bec609c21f635456dc410b00a5b6aa0d58a6"
         },
         {
           "version": "1.0.1",
@@ -406,26 +568,29 @@
       "name": "Mail",
       "names": {
         "pl": "Poczta",
-        "ru": "Почта"
+        "ru": "Почта",
+        "es": "Correo",
+        "fr": "Mail",
+        "de": "Mail"
       },
       "summary": "Read mail, write replies and send messages",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.2",
+          "version": "1.1.5",
           "api": 4,
           "needs": 121,
-          "size": 12996,
-          "sha256": "c4fb3a81c0e361b58577d6e431373a8b0a9a9c701436aa98c6416d23c497dd8e",
-          "file": "store/mail/1.1.2.app",
+          "size": 17944,
+          "sha256": "9cc75a0f6835b69f9c6199579b671a37b8d310cd42bb60eb4edf978171f5f0bb",
+          "file": "store/mail/1.1.5.app",
           "icon": [
             "QSsrgdUrwfIr8kiB8rjB8tXV1YEr1cEO1Q64gQ5IwQ4rKytBJUnBHlIoWoFtkcGAoJORgdhawuJS20nUQMpIgYZ9wYCCen2BNkjBLEAlSQA="
           ],
-          "sources": "1ef1a39bf5b1b85eb58b461275e9849ba30086112effd99dfbef17031b7b1a86",
+          "sources": "d54cc23726d503c565a270cce233df41ddca9ef34846492ed30421be0f5f0d14",
           "portal": {
-            "file": "store/mail/1.1.2.portal",
-            "size": 13378,
-            "sha256": "018f202584da61ff02fc980b5c3385d960b0737d5ba0fa3157b08f7d752fdf18"
+            "file": "store/mail/1.1.5.portal",
+            "size": 14741,
+            "sha256": "d04c9f63794c5b17a3d1c9b06f0aa433a883f617d92fe8bd612d5b4014e843ed"
           }
         }
       ]
@@ -435,22 +600,25 @@
       "name": "Map",
       "names": {
         "pl": "Mapa",
-        "ru": "Карта"
+        "ru": "Карта",
+        "es": "Mapa",
+        "fr": "Plans",
+        "de": "Karte"
       },
       "summary": "Download city maps over Wi-Fi to microSD and browse them offline",
       "group": "none",
       "versions": [
         {
-          "version": "1.5.0",
+          "version": "1.5.4",
           "api": 4,
           "needs": 142,
-          "size": 39828,
-          "sha256": "379a1611d5e1786ce2934cea1b39874de0835657b25742b38771858e63237b3f",
-          "file": "store/map/1.5.0.app",
+          "size": 49424,
+          "sha256": "c8d4838000e1f2371829f8ed99ba8a446646db3bc65d4945a9a5881035a2cd8a",
+          "file": "store/map/1.5.4.app",
           "icon": [
             "QRU5g1UcVcUV4kFhHIOgOaDiYcVBrDmD6xzrxaziAA=="
           ],
-          "sources": "aea312eb1729233efcd27813e65e7c286e1e1037b78c36e4e498d8b126208a97",
+          "sources": "124239008b058e784cb2b4092c811cc89151cc34e704f6879a97c645cd18430f",
           "network": {
             "hosts": [
               "geocoding-api.open-meteo.com",
@@ -478,22 +646,25 @@
       "name": "Metronome",
       "names": {
         "pl": "Metronom",
-        "ru": "Метроном"
+        "ru": "Метроном",
+        "es": "Metrónomo",
+        "fr": "Métronome",
+        "de": "Metronom"
       },
       "summary": "Keeps the beat, with a tempo you type or tap",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.2",
           "api": 4,
           "needs": 91,
-          "size": 5004,
-          "sha256": "52d6cd9eeb9b332d3798fa7cc5b266d53dca4c9579ff407c9ba3860dff6663c2",
-          "file": "store/metronome/1.1.0.app",
+          "size": 5564,
+          "sha256": "fd132ad7c2b862135f99e7200b0c535f3301fd5069f0cad39a4300661cad868f",
+          "file": "store/metronome/1.1.2.app",
           "icon": [
             "QVkhwVsVaBWBmBXBpRWnIYG/mMHCpbWlgUulwT6lQZhBN8jBOr1FvYG7vcHGvcnIgc7gwdDrxeuBO+vBMOsy4EGFp4OfNocxbqIA"
           ],
-          "sources": "3b39587c821a057ac1d68f70ed658a2519ea74e1f49fe3b0a8c2e5c3ed591a9f"
+          "sources": "ccbe49ec6a85365c65575f7f2a46aada423db4c00854d49bdad13443b20d416b"
         },
         {
           "version": "1.0.0",
@@ -514,22 +685,37 @@
       "name": "Music",
       "names": {
         "pl": "Muzyka",
-        "ru": "Музыка"
+        "ru": "Музыка",
+        "es": "Música",
+        "fr": "Musique",
+        "de": "Musik"
       },
       "summary": "Browse albums and play MP3 files on your card",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.4",
           "api": 4,
-          "needs": 107,
-          "size": 18020,
-          "sha256": "ce431ab652b496bbe4a11bc6f465a6c4e13137e7819e70ce20a5e04e97a1f330",
-          "file": "store/music/1.1.0.app",
+          "needs": 147,
+          "size": 22820,
+          "sha256": "4946f06bd4a3da8980af9ff41271e5ef8f1a3000216c7361b0a3addccc8bf442",
+          "file": "store/music/1.1.4.app",
           "icon": [
             "QVBCwVA7VjqB2h3B4BvgIoHgSMHgTtpQgVZtwVBuUGhBUEiDbUhtw1DDQcMwg+Aw4KjDqEFGm8hWm2KmbbJtwm3SYt1W6EboNugr3SDSIMIgsiumNptGm0G6gMjKgNWL4JbgpuC21cLKzbrNqs2ewpO2k6aTlp6LqoC6gAA="
           ],
-          "sources": "ee13f75ebe0356751e0626a000758a069fc2b84e1d9ac9834238d1eeff6df78e"
+          "sources": "51bc110dece7ce3f768c6c659af5ef8dc6d94ce6a1548f174f3a540db34fa7e1"
+        },
+        {
+          "version": "1.1.1",
+          "api": 4,
+          "needs": 107,
+          "size": 20992,
+          "sha256": "9fe5c17c288cbf1744100bbbcf16a0d3a1977bddbfee28c65331cfdb311260a6",
+          "file": "store/music/1.1.1.app",
+          "icon": [
+            "QVBCwVA7VjqB2h3B4BvgIoHgSMHgTtpQgVZtwVBuUGhBUEiDbUhtw1DDQcMwg+Aw4KjDqEFGm8hWm2KmbbJtwm3SYt1W6EboNugr3SDSIMIgsiumNptGm0G6gMjKgNWL4JbgpuC21cLKzbrNqs2ewpO2k6aTlp6LqoC6gAA="
+          ],
+          "sources": "ea60974b02c1752185421b3232a68db6b5937e08a3d08c39d527d441f37f8521"
         }
       ]
     },
@@ -538,26 +724,29 @@
       "name": "Nami",
       "names": {
         "pl": "Nami",
-        "ru": "Nami"
+        "ru": "Nami",
+        "es": "Nami",
+        "fr": "Nami",
+        "de": "Nami"
       },
       "summary": "Browse and stream your music from Subsonic servers",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.3",
           "api": 4,
           "needs": 121,
-          "size": 20860,
-          "sha256": "344905ac4dfb5e03cd92bb7b73232589652886188cf6f13a502a2f915640f934",
-          "file": "store/nami/1.1.0.app",
+          "size": 28664,
+          "sha256": "8866a5217c36633621e10df67becc5442ce666fb7d32d79fed679c8c638c5f38",
+          "file": "store/nami/1.1.3.app",
           "icon": [
             "QRJpwSFOMGmBMKjBIcESqEFBQsFQJ19CgV++wVDaQb5BcCLBfweOIoGO3sF/+XDeQZ9bwa5AvVuBvaTBrr+fpEHOQMHdJexAgey9wd3Yzr0A"
           ],
-          "sources": "393a5e533b772e8aa2ee56a071701d7e7b13439f42302a4f075de4a97c3673ff",
+          "sources": "4d1265d7961d1cec3527476769420ed3a6f38be0af0ff27a54795946c35be92b",
           "portal": {
-            "file": "store/nami/1.1.0.portal",
-            "size": 17302,
-            "sha256": "bdfddb84d17aa6221952520efdb242025fc57c24e64eba0f68fc1ebe0b85e0e5"
+            "file": "store/nami/1.1.3.portal",
+            "size": 18439,
+            "sha256": "fcc39c5b89e20f954d15e55e3992b565831983ca8ba31becfb3eb9b52bf4b631"
           }
         }
       ]
@@ -567,22 +756,37 @@
       "name": "NES",
       "names": {
         "pl": "NES",
-        "ru": "NES"
+        "ru": "NES",
+        "es": "NES",
+        "fr": "NES",
+        "de": "NES"
       },
       "summary": "Play Orbit Rush right away or load your own NES .nes files from /nes on the card",
       "group": "emulators",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.6",
           "api": 4,
-          "needs": 140,
-          "size": 69768,
-          "sha256": "4f16ee2da3a73f5db178ce4b388e39045f4f6dbe6cacf202474d39b2100ecb39",
-          "file": "store/nes/1.1.1.app",
+          "needs": 147,
+          "size": 83776,
+          "sha256": "36387733391c0d6f25264834332609c0dca6eba7d86129e378a2bbb4313ecaf7",
+          "file": "store/nes/1.1.6.app",
           "icon": [
             "QSA2geA2wfg2+E6B+LLB+MrgyoEgysEIygiygQhOwQg2IDZBMmKLMngceByQMpAypkqmSpBgkGB4SnhKYkG4j8S4fqd+ln6Wj5agp6C4oLiPQeSPxOR+037CfsKPwqDToOSg5I9Bc13CbF1sZWxtc22Bh23Cjm2OZY5dh11Bc4nCbIlskWyZc5mBh5nCjpmOkY6Jh4kA"
           ],
-          "sources": "57461800e09faed344aec74af58c68ccba0a9789ee6b7279ac160ec56368abce"
+          "sources": "4f2e21f4048552f390a7e212aab407d69f47b22796524a89126e33bda7cfbb04"
+        },
+        {
+          "version": "1.1.2",
+          "api": 4,
+          "needs": 140,
+          "size": 73672,
+          "sha256": "66c0da13b194eb007054e8a1a521f783e44f9934c3c01caf887cda4999ee59e5",
+          "file": "store/nes/1.1.2.app",
+          "icon": [
+            "QSA2geA2wfg2+E6B+LLB+MrgyoEgysEIygiygQhOwQg2IDZBMmKLMngceByQMpAypkqmSpBgkGB4SnhKYkG4j8S4fqd+ln6Wj5agp6C4oLiPQeSPxOR+037CfsKPwqDToOSg5I9Bc13CbF1sZWxtc22Bh23Cjm2OZY5dh11Bc4nCbIlskWyZc5mBh5nCjpmOkY6Jh4kA"
+          ],
+          "sources": "57af3cfec9cd31dfe89c4a6a58c4d3243e5fc4ad88c9d7130534190b9ec328be"
         }
       ]
     },
@@ -591,26 +795,29 @@
       "name": "RSS News",
       "names": {
         "pl": "Wiadomości RSS",
-        "ru": "RSS-новости"
+        "ru": "RSS-новости",
+        "es": "Noticias RSS",
+        "fr": "Actus RSS",
+        "de": "RSS-Nachrichten"
       },
       "summary": "Read RSS and Atom feeds offline",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.4",
           "api": 4,
           "needs": 121,
-          "size": 8592,
-          "sha256": "29a70eced6686b49099e9fd7215de035384aca7c08c0f51a629150888cde5c30",
-          "file": "store/news/1.1.1.app",
+          "size": 13220,
+          "sha256": "92bee462dafe7a11758a374f2c818eabd83e1091710dd45b457436b97c0143a0",
+          "file": "store/news/1.1.4.app",
           "icon": [
             "QRhKwhg2IC0pJT0lgcMlwtcl4C3oNuhKgei2wujK4NPX28PbgT3bwinbINMYyhi2QThjg8hjyEg4SEE4uIN1uHV9OH1BjZWDyJXIfY19QY26g8i6yKONowA="
           ],
-          "sources": "6f04edd0904f53d1a2f42db66394c69bcbc3e749a5c12710b1a1086e3feb2327",
+          "sources": "628305555116c828c6eabad0c5d6677a6bc8f1921421f5f2b4975a0473a0bf75",
           "portal": {
-            "file": "store/news/1.1.1.portal",
-            "size": 11196,
-            "sha256": "17b50aa4a590cd734df9cc78983d287b1dbfef4b54e7d8d661bb3926c53051e9"
+            "file": "store/news/1.1.4.portal",
+            "size": 12040,
+            "sha256": "6b6eeffc99abdaabf2ea5ace781aea0b7ab8e0d2d3e8979e1d48cc3e7f9a9c2b"
           }
         }
       ]
@@ -620,22 +827,25 @@
       "name": "Notes",
       "names": {
         "pl": "Notatki",
-        "ru": "Заметки"
+        "ru": "Заметки",
+        "es": "Notas",
+        "fr": "Notes",
+        "de": "Notizen"
       },
       "summary": "Notes and lists to tick off, saved as plain text files",
       "group": "none",
       "versions": [
         {
-          "version": "1.2.0",
+          "version": "1.2.4",
           "api": 4,
           "needs": 91,
-          "size": 21760,
-          "sha256": "47b8d343398e1b4dd95e11cb42a2accf3563686684530bbf783167c545146c76",
-          "file": "store/notes/1.2.0.app",
+          "size": 27588,
+          "sha256": "1c101f30fad263f6f23a4eaa798e91c3fd6bf1db75908492ed1cc25d2c1b98b0",
+          "file": "store/notes/1.2.4.app",
           "icon": [
             "QcQRwcoL0BGB7zDB9TbvPIHoQ8HjSN1Dgb0jwbgdvRhBqC2D01h/rFSBQUWVwUeOS5OBbbXBcrlru4E+xsE4yDrCQYjNg+jN6OqI6gA="
           ],
-          "sources": "20ee8dbf23bdabc8dd020aff943c3e62c9c3c31b1be951ad6b24d0383cb8b411"
+          "sources": "919c287928f3835de4516fed76f080dbd8fd2e7b012c186e7c300ce60cda835b"
         },
         {
           "version": "1.0.2",
@@ -656,22 +866,37 @@
       "name": "PICO-8",
       "names": {
         "pl": "PICO-8",
-        "ru": "PICO-8"
+        "ru": "PICO-8",
+        "es": "PICO-8",
+        "fr": "PICO-8",
+        "de": "PICO-8"
       },
       "summary": "Play Glow Tide or open small PICO-8 cartridges from /p8 on the card",
       "group": "emulators",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "1.0.4",
           "api": 4,
-          "needs": 140,
-          "size": 76368,
-          "sha256": "865444237c000328061170035d0214f7d66cd138047a3221d04f6426a983ad9b",
-          "file": "store/p8/1.0.0.app",
+          "needs": 147,
+          "size": 82128,
+          "sha256": "e13c05953b86d50061e4cdc9d33afd754c24731d9b3595093693b693dfa0a4f1",
+          "file": "store/p8/1.0.4.app",
           "icon": [
             "QTgMgcgMweQM5CiB5NjB5PTI9IE49MEc9BzYgRwowRwMOAxBNiqDNqTKpMoqQWxAi5RAlFSoVKh8lHyUkGyQbHxYfFhUbFRBbl6DbnKScpJeQUqyi0rAPMA80ErQSt5a3lrQaNBowFrAWrJBqc/EqcGbwY3Bjc+N3Zvdqd2pz0HMwMTMsr6ysLKwwLDOvs7MzszAAA=="
           ],
-          "sources": "19cf3ba5ef6c1c2ce83cd8769056db46f0b196a89da0b967fb4ace477222058d"
+          "sources": "edcbab84289f1eee03b4c2efc904f01d8e118dc39c43fa6df12f69f29fe59923"
+        },
+        {
+          "version": "1.0.1",
+          "api": 4,
+          "needs": 140,
+          "size": 79672,
+          "sha256": "386444da556c49171d979fc41132800b73fd6cecffa92e962e296ac79345407b",
+          "file": "store/p8/1.0.1.app",
+          "icon": [
+            "QTgMgcgMweQM5CiB5NjB5PTI9IE49MEc9BzYgRwowRwMOAxBNiqDNqTKpMoqQWxAi5RAlFSoVKh8lHyUkGyQbHxYfFhUbFRBbl6DbnKScpJeQUqyi0rAPMA80ErQSt5a3lrQaNBowFrAWrJBqc/EqcGbwY3Bjc+N3Zvdqd2pz0HMwMTMsr6ysLKwwLDOvs7MzszAAA=="
+          ],
+          "sources": "f7973b00053601fcd6ac960847a8a6ee7f3e3a20bdaecd9835a2b15d6a01e8e5"
         }
       ]
     },
@@ -680,23 +905,39 @@
       "name": "Paint",
       "names": {
         "pl": "Rysowanie",
-        "ru": "Рисование"
+        "ru": "Рисование",
+        "es": "Dibujar",
+        "fr": "Dessin",
+        "de": "Zeichnen"
       },
       "summary": "Draw with the arrows, keep every picture as a BMP",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.5",
           "api": 4,
-          "needs": 91,
-          "size": 28256,
-          "sha256": "19eb18e3c85e52a9577c18d1b0e9414403ac0b2d2f81f3a85a0cf4bbc9ebb58a",
-          "file": "store/paint/1.1.1.app",
+          "needs": 147,
+          "size": 34000,
+          "sha256": "dee835c0e4db5ae40f24c0026f198059e18c4ddf0018356f9103914efec46f05",
+          "file": "store/paint/1.1.5.app",
           "icon": [
             "QYAVyKwVzDTrVOuA66zMzKzrgOtU6zTMFawVgBVUNDRUFYAVQUuWyEOWPZw4oTipOLE9t0O9S71TvVm3XrFeqV6hWZxTlkuWQT9dyDddMWIsaCxwLHgxfTeDP4NHg0x9UnhScFJoTGJHXT9dQWUvyF0vVzVRO1FDUUtXUF1WZVZtVnJQeEt4Q3g7cjVtL2UvQaAxyJgxkjeMPYxFjE2SUphYoFioWK1Ss02zRbM9rTeoMaAxQcJhyLphtWev",
             "bK90r3y1grqIwojKiNCC1XzVdNVs0GfKYcJhQZuVyI+Vh51+pn6yfr6Hxo/Om86nzrDGuL64srimsJ2nlZuVAA=="
           ],
-          "sources": "b652ce57f461999c3d229e73f36873fee338d2ac82aea23b014771527202b1ee"
+          "sources": "c2b0dd50bacd3a14b6cbf476b3683855e6ec59af22eb94130eaa44a777916923"
+        },
+        {
+          "version": "1.1.2",
+          "api": 4,
+          "needs": 91,
+          "size": 30036,
+          "sha256": "dff44641b1962c47e992793a4c9e5366ece9b9b8d27c44fd535fdde62bc86692",
+          "file": "store/paint/1.1.2.app",
+          "icon": [
+            "QYAVyKwVzDTrVOuA66zMzKzrgOtU6zTMFawVgBVUNDRUFYAVQUuWyEOWPZw4oTipOLE9t0O9S71TvVm3XrFeqV6hWZxTlkuWQT9dyDddMWIsaCxwLHgxfTeDP4NHg0x9UnhScFJoTGJHXT9dQWUvyF0vVzVRO1FDUUtXUF1WZVZtVnJQeEt4Q3g7cjVtL2UvQaAxyJgxkjeMPYxFjE2SUphYoFioWK1Ss02zRbM9rTeoMaAxQcJhyLphtWev",
+            "bK90r3y1grqIwojKiNCC1XzVdNVs0GfKYcJhQZuVyI+Vh51+pn6yfr6Hxo/Om86nzrDGuL64srimsJ2nlZuVAA=="
+          ],
+          "sources": "d68525a8d40fabe980fbf8f37d04c4021a3a09bd10b8539e9b0eff64994485a6"
         },
         {
           "version": "1.0.1",
@@ -718,22 +959,64 @@
       "name": "Passwords and 2FA",
       "names": {
         "pl": "Hasła i 2FA",
-        "ru": "Пароли и 2FA"
+        "ru": "Пароли и 2FA",
+        "es": "Contraseñas y 2FA",
+        "fr": "Mots de passe, 2FA",
+        "de": "Passwörter und 2FA"
       },
       "summary": "Unlock an encrypted vault and read one-time codes",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.4",
           "api": 4,
           "needs": 135,
-          "size": 14524,
-          "sha256": "98d9f6a383a7444a7b6292908c482d279dcfa993aef151c8775ee717183f2690",
-          "file": "store/passwords/1.1.1.app",
+          "size": 19788,
+          "sha256": "b51fd81d96b3f69a0af9ff7fe58c5f390ecff434c205872a678ae044740e4969",
+          "file": "store/passwords/1.1.4.app",
           "icon": [
             "QVU+yHA+g1KWZZaAlpuDrnDCVcI6wiauE5sTgBNlJlI6PlU+QYBwg/Bw8JKAkkHFgIPmgOa9xb1BVWXISmVCbTp1OoA6i0KTSptVm2CbaJNwi3CAcHVobWBlVWUA"
           ],
-          "sources": "1b7f15efa36032907b6acf3b6160fd2da40898dd8339b2a5921fad16494b6e44"
+          "sources": "70ebec694ace3a14bdcaf8fb919850903f569bae01d9effe8337c5233441f6e4"
+        }
+      ]
+    },
+    {
+      "id": "pce",
+      "name": "PC Engine",
+      "names": {
+        "pl": "PC Engine",
+        "ru": "PC Engine",
+        "es": "PC Engine",
+        "fr": "PC Engine",
+        "de": "PC Engine"
+      },
+      "summary": "Firefly and PC Engine HuCards in /pce",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "0.1.4",
+          "api": 4,
+          "needs": 147,
+          "size": 86580,
+          "sha256": "b7d27a46798d78f45c98748de4c00ae6e0d4e29c70701009104b911a084e9e5f",
+          "file": "store/pce/0.1.4.app",
+          "icon": [
+            "QTEIgc8Iwd0I3RaB3erB3fjP+IEx+MEj+CPqgSMWwSMIMQhBOx2TO33FfcUdrh2uSKRIpB2SHZJIiEiIHXcdd0htSG0dWx1bSFFIUR1BTqKLTrI+sj7ETsRO1GDUYMRwxHCyYLJgokGSs8SEs4TBhM+Sz6DPoMGgs5KzQbinxKqnqrWqw7jDxsPGtcanuKcA"
+          ],
+          "sources": "974499c78e9117eda87888796c44e2595a16d34fbd56a906e33e3bf09f7e174f"
+        },
+        {
+          "version": "0.1.0",
+          "api": 4,
+          "needs": 140,
+          "size": 75860,
+          "sha256": "5ceba3889afba7e39ce5288a2a73123b81e24acc4fbcfdd255b7265c74c5810d",
+          "file": "store/pce/0.1.0.app",
+          "icon": [
+            "QTEIgc8Iwd0I3RaB3erB3fjP+IEx+MEj+CPqgSMWwSMIMQhBOx2TO33FfcUdrh2uSKRIpB2SHZJIiEiIHXcdd0htSG0dWx1bSFFIUR1BTqKLTrI+sj7ETsRO1GDUYMRwxHCyYLJgokGSs8SEs4TBhM+Sz6DPoMGgs5KzQbinxKqnqrWqw7jDxsPGtcanuKcA"
+          ],
+          "sources": "e4e6ef91441ec861075fce6831f0f3ae421d9fe75efc7661f67bc43cd60ff272"
         }
       ]
     },
@@ -742,22 +1025,25 @@
       "name": "Pedometer",
       "names": {
         "pl": "Krokomierz",
-        "ru": "Шагомер"
+        "ru": "Шагомер",
+        "es": "Podómetro",
+        "fr": "Podomètre",
+        "de": "Schrittzähler"
       },
       "summary": "Count steps and estimate distance, optionally in the background",
       "group": "none",
       "versions": [
         {
-          "version": "1.0.1",
+          "version": "1.0.4",
           "api": 4,
           "needs": 141,
-          "size": 3096,
-          "sha256": "deb70e29210b23af4d9acd0faf403de5548f57d518c38ff17c081adbb44385b3",
-          "file": "store/pedometer/1.0.1.app",
+          "size": 4036,
+          "sha256": "41358b35e96e30c2ffff5f1ccfd5f84e64734819b0f4abe8fb0358d660927864",
+          "file": "store/pedometer/1.0.4.app",
           "icon": [
             "QTaiwhhdQkJtLnJpgWmdQTixgmisbcvCa+FV5D7kOLFBk3jCfi6hGtYH01GBxn5Bk4aCw428rsKzwpu2jbCThgA="
           ],
-          "sources": "b8277e63100bc713962b7a7d05cd3aacf98dd1e25307c8b1e6cf1df2cd7c9c37"
+          "sources": "be006db5a414d1c2543f887b27a2b92f443c8ef8293ef325dfd1ed7a2824a894"
         }
       ]
     },
@@ -766,23 +1052,26 @@
       "name": "QR codes",
       "names": {
         "pl": "Kody QR",
-        "ru": "QR-коды"
+        "ru": "QR-коды",
+        "es": "Códigos QR",
+        "fr": "Codes QR",
+        "de": "QR-Codes"
       },
       "summary": "Type a link, a Wi-Fi network or a contact and show it to a phone",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.2",
           "api": 4,
           "needs": 91,
-          "size": 16364,
-          "sha256": "ee279f281befa91ee58beda7b6dc43f9c4fd894634d23e4895f56fe305a4fd41",
-          "file": "store/qr/1.1.0.app",
+          "size": 17412,
+          "sha256": "3e28c8229e5816845dbaf57b8b01e62d574c8b91342359ef8579c8254a6195e6",
+          "file": "store/qr/1.1.2.app",
           "icon": [
             "QRs0whsmISEmGzQbgV8bwm0bciF4Jng0gXhfwnhtcnJteF94gTR4wiZ4IXIbbRtfQTVeg15eXjU1NUGINMKIJo4hkxuhG4HMG8LaG98h5SblNIHlX8Llbd9y2njMeIGheMKTeI5yiG2IX0GiXoPLXss1ojVBG6HCG5MhjiaINIiBX4jCbYhyjniTeKGBeMzCeNpy323lX+WBNOXCJuUh3xvaG8xBNcuDXsteojWiQYiIg62Ira2IrUHAiIPl",
             "iOWtwK1BiMCDrcCt5YjlQcDAg+XA5eXA5QA="
           ],
-          "sources": "31932acae276e5abe3cba155a988100758dca6b1246faa460fe7ff03e5bbffd7"
+          "sources": "c3f50e7ca3cc79955fab5dca3d592882e1198a22a5415829d058914341e3f058"
         },
         {
           "version": "1.0.1",
@@ -804,22 +1093,25 @@
       "name": "Radio",
       "names": {
         "pl": "Radio",
-        "ru": "Радио"
+        "ru": "Радио",
+        "es": "Radio",
+        "fr": "Radio",
+        "de": "Radio"
       },
       "summary": "Stations from the internet on a dial of covers",
       "group": "none",
       "versions": [
         {
-          "version": "1.3.0",
+          "version": "1.3.3",
           "api": 4,
           "needs": 107,
-          "size": 208616,
-          "sha256": "27dc1d2501a06bf112af6d2f3363e42ed8ee53586dcaa10c50e108131f60da4a",
-          "file": "store/radio/1.3.0.app",
+          "size": 212648,
+          "sha256": "bb3fc9412c245c42ab213b469eabd18caf9b6b7f6705d7a65eacf7cf2ea505f4",
+          "file": "store/radio/1.3.3.app",
           "icon": [
             "QR19wh1pJWAuWEJYgb5YwtJY22DjaeN9geO2wuPK29PS277bgULbwi7bJdMdyh22QUpbwUBbSFeBsR7Buhq+IoHCKcHGMr42gX1XwXVba1tBW3XITHVBgDaKNpo2qUG0TL5bvmq+dbSAqYCagIp1gGp1W3VBmo6Dyo7Kdpp2QZq+g8q+yqaapgA="
           ],
-          "sources": "9c2eb5cf5632594e1d0cc98bd3f38d2ee0c40a8a657ccf518ac76c09613c4995"
+          "sources": "c5111db50052684835d34a9b05b605501c5e874ae6fce3ea3586fb67243a636a"
         },
         {
           "version": "1.0.0",
@@ -840,22 +1132,37 @@
       "name": "Reader",
       "names": {
         "pl": "Czytnik",
-        "ru": "Читалка"
+        "ru": "Читалка",
+        "es": "Lector",
+        "fr": "Liseuse",
+        "de": "Lesen"
       },
       "summary": "Books in EPUB and TXT from the card",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.2.1",
           "api": 4,
-          "needs": 91,
-          "size": 48144,
-          "sha256": "1302b0882e5a0e237fd69acc17091cda661f61afea3cbbaf8c1451f301a7fe99",
-          "file": "store/reader/1.1.1.app",
+          "needs": 147,
+          "size": 52668,
+          "sha256": "b2801c441ebd6bfee8c48df4cb71e34c3506706814a97def253febdc6577141e",
+          "file": "store/reader/1.2.1.app",
           "icon": [
             "QRg9wRgwJTCBVjDBYzBsOIFsOMF0QHRNgXTOwXTba9SBa9TBYs1VzYElzcEYzRjAQejAwejN282Bq83Bns2V1IGV1MGM24zOgYxNwYxAlDiBlDjBnTCqMIHbMMHoMOg9QaNwg8twy1ijWEGjoIPLoMuIo4gA"
           ],
-          "sources": "dd5188d499d7c2c341669e7445cea7439e09cc53d9eb6ca4700ebee15a02b5fb"
+          "sources": "cd20f4d83f64b5ea91838c2ec44ca6ec049b6a07ab2d9552077388550092fe7b"
+        },
+        {
+          "version": "1.1.2",
+          "api": 4,
+          "needs": 91,
+          "size": 50988,
+          "sha256": "0a91df52aa0cd26f31042d1efa3722382c0f03e817e188a580714280630a7a71",
+          "file": "store/reader/1.1.2.app",
+          "icon": [
+            "QRg9wRgwJTCBVjDBYzBsOIFsOMF0QHRNgXTOwXTba9SBa9TBYs1VzYElzcEYzRjAQejAwejN282Bq83Bns2V1IGV1MGM24zOgYxNwYxAlDiBlDjBnTCqMIHbMMHoMOg9QaNwg8twy1ijWEGjoIPLoMuIo4gA"
+          ],
+          "sources": "e0b3031eae3d72e5c30c4ca3afe0eddd137ce6233c504b51ff3e44107963554b"
         },
         {
           "version": "1.0.0",
@@ -876,22 +1183,25 @@
       "name": "Recorder",
       "names": {
         "pl": "Dyktafon",
-        "ru": "Диктофон"
+        "ru": "Диктофон",
+        "es": "Grabadora",
+        "fr": "Dictaphone",
+        "de": "Rekorder"
       },
       "summary": "Record voice notes to the card and listen to them",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.4",
           "api": 4,
           "needs": 124,
-          "size": 7328,
-          "sha256": "0f98860657cb1da24f803fc01b340c80afa26130f6c2b265c477f395f43cb0fb",
-          "file": "store/recorder/1.1.0.app",
+          "size": 10728,
+          "sha256": "d39757ad47fe08c9a27e82af12f4404dbdd9dbcbd281e8b34d46fd4811b386ee",
+          "file": "store/recorder/1.1.4.app",
           "icon": [
             "QVo6wlolYhxrE4ATgYATwpUTnhymJaY6gaZtwqaCnoqVk4CTgYCTwmuTYopaglptQdZtxNaRvaqkw4DDXMNDqiqRKm2BQ23EQ4ZVmGeqgKqZqquYvYa9bUFyuIOOuI7tcu0A"
           ],
-          "sources": "2005bddf2f1a2a27694186c30d662213061b684cc4202bac1e4bcfc5f57041c0"
+          "sources": "85e5067797193fdf346135649063dc5a4682cc6bee1ce1064adb9e7b1ce5bca7"
         }
       ]
     },
@@ -900,22 +1210,131 @@
       "name": "IR Remote",
       "names": {
         "pl": "Pilot IR",
-        "ru": "ИК-пульт"
+        "ru": "ИК-пульт",
+        "es": "Control remoto IR",
+        "fr": "Télécommande",
+        "de": "IR-Fernbedienung"
       },
       "summary": "Control appliances with the infrared LED",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.3",
           "api": 4,
           "needs": 125,
-          "size": 9524,
-          "sha256": "7b09a09806c876d94f76661d385217d6cf7a67d4a1e34be895d295607a285ca9",
-          "file": "store/remote/1.1.0.app",
+          "size": 12344,
+          "sha256": "51546eb34d77cb7653b4282dfaf0674aba00518f784505448f0d58a4cab6cfbe",
+          "file": "store/remote/1.1.3.app",
           "icon": [
             "QTpEwjoqRR5QE2sTgZUTwrATux7GKsZEgca8wsbWu+Kw7ZXtgWvtwlDtReI61jq8QYAxyHYxcDhpPmlIaVJwWHZfgF+KX5BYl1KXSJc+kDiKMYAxQVqVg3OVc3tae0FaxoNzxnOtWq1BjZWDppWme417QY3Gg6bGpq2NrQA="
           ],
-          "sources": "bd074c7e4a4115db9891168c97e24cc1b738949dd6a0cd0778055feed818095d"
+          "sources": "511cb0a3ba06605350a839d2418475be75601fe452ad83161ce9a9e87d672fee"
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "name": "Web Search",
+      "names": {
+        "pl": "Wyszukiwarka",
+        "ru": "Поиск",
+        "es": "Buscar en la web",
+        "fr": "Recherche web",
+        "de": "Websuche"
+      },
+      "summary": "Search the web over Wi-Fi and open a result on your phone",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.3",
+          "api": 4,
+          "needs": 142,
+          "size": 27860,
+          "sha256": "b6475e73630634cc970dab368555bbd91f26f9e5f669e444d7ef612e127ff40c",
+          "file": "store/search/1.0.3.app",
+          "icon": [
+            "QS5ChEYkXkJeaC5oQSRyg2hyaIAkgEEvioNdimjiJOJBbEiD8CLwhmxiAA=="
+          ],
+          "sources": "50491af518171dd54865db02af718d82fae3e7257facd7273db88e5715b63623",
+          "network": {
+            "hosts": [
+              "api.mwmbl.org",
+              "en.wikipedia.org",
+              "de.wikipedia.org",
+              "es.wikipedia.org",
+              "fr.wikipedia.org",
+              "pl.wikipedia.org",
+              "ru.wikipedia.org"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "slide2048",
+      "name": "2048",
+      "names": {
+        "pl": "2048",
+        "ru": "2048",
+        "es": "2048",
+        "fr": "2048",
+        "de": "2048"
+      },
+      "summary": "Slide and merge the tiles to reach 2048",
+      "author": "KikyTokamuro",
+      "group": "games",
+      "versions": [
+        {
+          "version": "1.0.2",
+          "api": 4,
+          "needs": 91,
+          "size": 25224,
+          "sha256": "ec348612fb5790c04e302be5f349176056cfe751a6c7323884929081070aabaa",
+          "file": "store/slide2048/1.0.2.app",
+          "icon": [
+            "QR9cgz9cP2QfZEE9ZINFZEV8PXxBH3yDP3w/hB+EQRmEgyGEIZwZnEEfnIM/nD+kH6RBVVyDdVx1ZFVkQXNkg3tke3xzfEFzhIN7hHucc5xBVZyDdZx1pFWkQU+Eg1eEV5xPnEFPZINXZFd8T3xBhWSDjWSNfIV8QYt8g6t8q4SLhEGpZIOxZLF8qXxBqYSDsYSxnKmcQcFcg+Fc4WTBZEHfZIPnZOd833xB34SD54TnnN+cQcGcg+Gc4aTB",
+            "pEG7hIPDhMOcu5xBu2SDw2TDfLt8QcF8g+F84YTBhAA="
+          ],
+          "sources": "9f9b699d793668e003f510f66cd9885471c9893c9fb23fdafe526875337132ad"
+        }
+      ]
+    },
+    {
+      "id": "sms",
+      "name": "Sega 8-bit",
+      "names": {
+        "pl": "Sega 8-bit",
+        "ru": "Sega 8-bit",
+        "es": "Sega 8-bit",
+        "fr": "Sega 8 bits",
+        "de": "Sega 8-Bit"
+      },
+      "summary": "Star Tide, Master System and Game Gear in /sms",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "0.1.5",
+          "api": 4,
+          "needs": 147,
+          "size": 91964,
+          "sha256": "0e6ed8655bee975dff01fd719594c2f3311892154f6facd3a26d71371d1876ee",
+          "file": "store/sms/0.1.5.app",
+          "icon": [
+            "QRkzgeczwf0z/UmB/bfB/c3nzYEZzcEDzQO3gQNJwQMzGTNBNFeLNHIZchmONI40qVCpUI5rjmtyUHJQV0GcfMSIfIiQiKScpLCksJCwfJx8QdJ8xL58vpC+pNKk5qTmkOZ80nxBjlWDjmHiYeJVAA=="
+          ],
+          "sources": "639d5ad8d7e8c6af5f1b74ed82fc1ddff6c8c8cd524dd04bde490d4518682a6f"
+        },
+        {
+          "version": "0.1.0",
+          "api": 4,
+          "needs": 140,
+          "size": 75728,
+          "sha256": "cdb8c7ab2e530c3b18f9c90570a2f96915a12bf244514ac0afd603b14774e56b",
+          "file": "store/sms/0.1.0.app",
+          "icon": [
+            "QRkzgeczwf0z/UmB/bfB/c3nzYEZzcEDzQO3gQNJwQMzGTNBNFeLNHIZchmONI40qVCpUI5rjmtyUHJQV0GcfMSIfIiQiKScpLCksJCwfJx8QdJ8xL58vpC+pNKk5qTmkOZ80nxBjlWDjmHiYeJVAA=="
+          ],
+          "sources": "e4f9f24445f954ad575650ee75bb5c34e3fb010efcf6a0679354a48f68c7097e"
         }
       ]
     },
@@ -924,23 +1343,26 @@
       "name": "Snake",
       "names": {
         "pl": "Wąż",
-        "ru": "Змейка"
+        "ru": "Змейка",
+        "es": "Serpiente",
+        "fr": "Snake",
+        "de": "Snake"
       },
       "summary": "The classic, with a snake that glides",
       "group": "games",
       "versions": [
         {
-          "version": "1.3.0",
+          "version": "1.3.2",
           "api": 4,
           "needs": 91,
-          "size": 30088,
-          "sha256": "8f758973849df340119be3576dac14384478a94811dddcf5eeef81a0dcc1e82a",
-          "file": "store/snake/1.3.0.app",
+          "size": 30680,
+          "sha256": "a60f508c4d059e8ef480443f1059b6aeb80049a740e69cbc18eba65cd3dbe92b",
+          "file": "store/snake/1.3.2.app",
           "icon": [
             "QRa3gaa3wqu3rrSxsbGtgbGjwrGfrpyrmaaZgVqZwkGZL4cedh5dgR5Wwh4+LyxBGloag4gaiExaTMJVTFJPT1JPVoFPXcJPYVJkVWdaZ4GmZ8K/Z9F54orio4HircLixtHXv+mm6YEW6UGLDsiaDqUZsCSwM7BCpU2aWItYfFhxTWZCZjNmJHEZfA6LDkHbHsjkHuok8SrxM/E86kLkSdtJ0knMQsY8xjPGKswk0h7bHkGTHsiOHoshhyWH",
             "KocvizKONpM2mDacMp8vnyqfJZwhmB6THgA="
           ],
-          "sources": "3f16a5d68464780a738f56af31a56b6c937e5672050f14bcd5eb15f265f898d6"
+          "sources": "01951f323747af772a8676897da174d7fce4871c6a36d9dfc0a8527d5c346660"
         },
         {
           "version": "1.1.0",
@@ -958,27 +1380,69 @@
       ]
     },
     {
+      "id": "snes",
+      "name": "SNES",
+      "names": {
+        "pl": "SNES",
+        "ru": "SNES",
+        "es": "SNES",
+        "fr": "SNES",
+        "de": "SNES"
+      },
+      "summary": "Play Sky Post or try SNES cartridges in /snes on the card. No audio yet.",
+      "group": "emulators",
+      "versions": [
+        {
+          "version": "0.1.6",
+          "api": 4,
+          "needs": 147,
+          "size": 93776,
+          "sha256": "0400bed4a53f9e1444c2b43aa7e171a5792beb21e7eef7e47996c1ece4515c47",
+          "file": "store/snes/0.1.6.app",
+          "icon": [
+            "QUI6gb46w/46/oD+xr7GnsaMrIF0rMNixkLGAsYCgAI6QjpBNlyLNnQedB6MNow2pE6kToxmjGZ0TnROXEG/VMS0VLRftGq/aspqyl/KVL9UQaByxJVylX2ViKCIq4irfatyoHJB3nLE03LTfdOI3ojpiOl96XLeckG/kMS0kLSbtKa/psqmypvKkL+QAA=="
+          ],
+          "sources": "bde975d130e690b45ed30c934892aaf36222a4ed84efa218650d640b06a11fe4"
+        },
+        {
+          "version": "0.1.1",
+          "api": 4,
+          "needs": 140,
+          "size": 85820,
+          "sha256": "16a71dd5c6e0f119b781f078fef7842f795cdf2c392fd04ab0202ca5ed6d8663",
+          "file": "store/snes/0.1.1.app",
+          "icon": [
+            "QUI6gb46w/46/oD+xr7GnsaMrIF0rMNixkLGAsYCgAI6QjpBNlyLNnQedB6MNow2pE6kToxmjGZ0TnROXEG/VMS0VLRftGq/aspqyl/KVL9UQaByxJVylX2ViKCIq4irfatyoHJB3nLE03LTfdOI3ojpiOl96XLeckG/kMS0kLSbtKa/psqmypvKkL+QAA=="
+          ],
+          "sources": "21a128ee8317e56c4c4bb37feff279def1d11066fb89af29fec8fa37d753c5fc"
+        }
+      ]
+    },
+    {
       "id": "spectrum",
       "name": "Analyser",
       "names": {
         "pl": "Analizator",
-        "ru": "Анализатор"
+        "ru": "Анализатор",
+        "es": "Analizador",
+        "fr": "Analyseur",
+        "de": "Analysator"
       },
       "summary": "See the sound around you as bars, a wave or a waterfall",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.3",
           "api": 4,
           "needs": 123,
-          "size": 8952,
-          "sha256": "4be23cf7652b16de63c01941f3c4d7072f40c66a5850ffeaf428a6cd81524a8d",
-          "file": "store/spectrum/1.1.0.app",
+          "size": 9412,
+          "sha256": "a00e79dea8c6f4a525df3558af86a04b143d9b11671eae806c03420675491698",
+          "file": "store/spectrum/1.1.3.app",
           "icon": [
             "QRRowhRiF18aXCBcgSVcwitcLl8xYjFogTGYwjGeLqErpCWkgSCkwhqkF6EUnhSYQUREwkQ+RztKOFA4gVU4wls4XjthPmFEgWG8wmHCXsVbyFXIgVDIwkrIR8VEwkS8QXQownQidx96HIAcgYUcwoscjh+RIpEogZHYwpHejuGL5IXkgYDkwnrkd+F03nTYQaRUwqROp0uqSLBIgbVIwrtIvkvBTsFUgcGswsGyvrW7uLW4gbC4wqq4p7Wk",
             "sqSsQdRwwtRq12faZOBkgeVkwutk7mfxavFwgfGQwvGW7pnrnOWcgeCcwtqc15nUltSQAA=="
           ],
-          "sources": "51be840a414e4c99765b1e88ba13fcf8b838c8522faff42545b2a4a88623295c"
+          "sources": "ce7b842c223f784255ee2ce9886220a5e23f0c68276c5fa2cdc2b392c2666d01"
         }
       ]
     },
@@ -987,27 +1451,58 @@
       "name": "SSH",
       "names": {
         "pl": "SSH",
-        "ru": "SSH"
+        "ru": "SSH",
+        "es": "SSH",
+        "fr": "SSH",
+        "de": "SSH"
       },
       "summary": "Run commands on a configured SSH host",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.4",
           "api": 4,
           "needs": 121,
-          "size": 7312,
-          "sha256": "a1354edfef8b3d2917e2677dd9b6e402a3698017b289eb4e5696c3460c1d8918",
-          "file": "store/ssh/1.1.0.app",
+          "size": 10368,
+          "sha256": "02e182f5f5044edd9395708f099a797291e1645610f610002fda02a337c5b588",
+          "file": "store/ssh/1.1.4.app",
           "icon": [
             "QRQxg+wx7M8Uz0EuYIVOgC6gPK5rgDxSQXiXg3iqzarNlwA="
           ],
-          "sources": "f30d377e546b3e3a0ef4840d5462f01399e4c9772ebe0ab659d5f78d668e4f66",
+          "sources": "893aa13b429e78f46887d6ae1678cd8e1887068989ff937dd0cfabe549cb1616",
           "portal": {
-            "file": "store/ssh/1.1.0.portal",
-            "size": 11885,
-            "sha256": "c10ba175be395f3e5fc2f10befd8cc38ce3205d8502430c4c9a481596552365f"
+            "file": "store/ssh/1.1.4.portal",
+            "size": 13077,
+            "sha256": "1de81bd6695f6a1ad48d69c3f92f2ac707dc1990e9b5a016e7817ad3b7ddc3b1"
           }
+        }
+      ]
+    },
+    {
+      "id": "sushi",
+      "name": "Sushi",
+      "names": {
+        "pl": "Sushi",
+        "ru": "Sushi",
+        "es": "Sushi",
+        "fr": "Sushi",
+        "de": "Sushi"
+      },
+      "summary": "Decode, unpack, hash and convert text one bite at a time",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.3",
+          "api": 4,
+          "needs": 130,
+          "size": 142776,
+          "sha256": "fa4f24513759adec33f41b71a41a2515de58e07ebc1013fac13d6a411e1a5699",
+          "file": "store/sushi/1.0.3.app",
+          "icon": [
+            "QcCYyMC8ptaM8GjwRPAq1hC8EJgQdCpaREBoQIxAplrAdMCYQZlnyIVTaFNLUzdnI3sjmCO1N8lL3Wjdhd2Zya21rZite5lnQUdvgVtvwWVvZXmBZYvBZZVblYFHlcE9lT2LgT15wT1vR29Bd3OBhXPBj3OPfYGPjcGPl4WXgXeXwW2XbY2BbX3BbXN3c0FNnoFbnsFlnmWogWW2wWXAW8CBTcDBQ8BDtoFDqMFDnk2eQXeggYegwZGgkaqB",
+            "kbbBkcCHwIF3wMFtwG22gW2qwW2gd6BB5AODMyw1OOgVQeoeg8bJ0sv8IgA="
+          ],
+          "sources": "b7e72466300b6ae41d04de2c8fb9f40661d0f64ca7f66b5bf2ce72abd34f5bd5"
         }
       ]
     },
@@ -1016,22 +1511,25 @@
       "name": "Synth",
       "names": {
         "pl": "Syntezator",
-        "ru": "Синтезатор"
+        "ru": "Синтезатор",
+        "es": "Sintetizador",
+        "fr": "Synthé",
+        "de": "Synth"
       },
       "summary": "Two octaves on the keyboard, with the names of chords",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.4",
           "api": 4,
           "needs": 139,
-          "size": 9628,
-          "sha256": "3fb4aaec34788dc416c20e4470f47fd0e62acf430f59764ceefeda73bef8d63a",
-          "file": "store/synth/1.1.1.app",
+          "size": 10364,
+          "sha256": "1440bf247f4fb5421c5a642c27c36c2b03a02f27365caa1226389cced69f70b6",
+          "file": "store/synth/1.1.4.app",
           "icon": [
             "QRhRwhg7ITErKEEohUMoQ41SjVLYQdjCK9ghzxjFGK9BeCiHiCiIjZaNlthq2GqNeI1Bro2DvY29KL8owtUo3zHoO+hRgeivwujF38/V2L/Yga7YAA=="
           ],
-          "sources": "d385bead6e9b05272ff1b71389d237a60a75a3530953425922570e336410b225"
+          "sources": "d4b2a89bbde63d301445897756055a3b4f8cbb3225ef4a803b88690ca892e2cb"
         }
       ]
     },
@@ -1040,22 +1538,79 @@
       "name": "Terminal",
       "names": {
         "pl": "Terminal",
-        "ru": "Терминал"
+        "ru": "Терминал",
+        "es": "Terminal",
+        "fr": "Terminal",
+        "de": "Terminal"
       },
       "summary": "A local shell to browse the card and filter text with pipes",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.1",
+          "version": "1.1.3",
           "api": 4,
           "needs": 91,
-          "size": 18476,
-          "sha256": "72600b172b47be841410f40e14f3909248df7a3f0e765c8338ab561fdf7014b9",
-          "file": "store/terminal/1.1.1.app",
+          "size": 22568,
+          "sha256": "f8e56c4cdb1c56137efac6bc7a0f4eca2151ac3c825b653cd95bf19eb273fffc",
+          "file": "store/terminal/1.1.3.app",
           "icon": [
             "QRZYwhY8IjEuJUolgbYlwtIl3jHqPOpYgeqowurE3s/S27bbgUrbwi7bIs8WxBaoQTtdhV2AO6NMtH+ATExBha6Dvq6+loWWAA=="
           ],
-          "sources": "a35cf9cae84ac016b2ea6f4d0a9c584af86c28f3899faca087e09e1f8e7addc1"
+          "sources": "c89a01676c801c2ba0213b588022b86dfa5b07e67426b1f4d4bd9f439bfa3b05"
+        }
+      ]
+    },
+    {
+      "id": "toolkit",
+      "name": "Wi-Fi Toolkit",
+      "names": {
+        "pl": "Toolkit Wi-Fi",
+        "ru": "Wi-Fi Toolkit",
+        "es": "Herramientas Wi-Fi",
+        "fr": "Outils Wi-Fi",
+        "de": "WLAN-Toolkit"
+      },
+      "summary": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.1.3",
+          "api": 4,
+          "needs": 121,
+          "size": 52384,
+          "sha256": "a957368d27d4e254269e4506499eab8f3feeabe65304d6814e63bdae2c882a4f",
+          "file": "store/toolkit/1.1.3.app",
+          "icon": [
+            "QRh7whhoIGAoWDtYgcVYwthY4GDoaOh7gei1wujI4NDY2MXYgTvYwijYINAYyBi1QRigg2uga4gYiEGVoIPooOiIlYhBUEfCUDZXL14obyiBkSjCoiipL7A2sEeBsFHCsGKpaaJwkXCBb3DCXnBXaVBiUFFBaE7CaFNqVm1YcliBjljCk1iWVphTmE6BmErCmEWWQpNAjkCBckDCbUBqQmhFaEoA"
+          ],
+          "sources": "5c54bc40a21ba8337a96decc969dc28435e8f603825e894749ecd18f46156a0d"
+        }
+      ]
+    },
+    {
+      "id": "torch",
+      "name": "Torch",
+      "names": {
+        "pl": "Latarka",
+        "ru": "Фонарик",
+        "es": "Linterna",
+        "fr": "Lampe",
+        "de": "Taschenlampe"
+      },
+      "summary": "White, warm or red light with ten brightness levels",
+      "group": "none",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "needs": 91,
+          "size": 3108,
+          "sha256": "bf0aac91ac8bea43cf59f315aaf230eee2e522c81ee6d0947d8f1d453188a0f8",
+          "file": "store/torch/1.0.0.app",
+          "icon": [
+            "QUtNgbVNwb5NvlaDvmqjjKPcwaPtku2Bbu3BXe1d3INdjEJqQlbBQk1LTUFSXYNSZK5krl1BgJfBdJd0o4F0sMJ0vIC8jLyMsIGMo8GMl4CXQXcTg4kTiTt3O0FAI4NQGmM8U0VBsBqDwCOtRZ08AA=="
+          ],
+          "sources": "1845d70d1271119dacfc887ce94c7907f9bc637f16bf70fd9f14df9cf79403f8"
         }
       ]
     },
@@ -1064,22 +1619,25 @@
       "name": "Tuner",
       "names": {
         "pl": "Stroik",
-        "ru": "Тюнер"
+        "ru": "Тюнер",
+        "es": "Afinador",
+        "fr": "Accordeur",
+        "de": "Stimmgerät"
       },
       "summary": "Tune a guitar using the microphone",
       "group": "none",
       "versions": [
         {
-          "version": "1.1.0",
+          "version": "1.1.3",
           "api": 4,
           "needs": 123,
-          "size": 5488,
-          "sha256": "6f119d20eb397c17372e1584bf07a24f6306c832de0f929f9439304a0b6a6a75",
-          "file": "store/tuner/1.1.0.app",
+          "size": 6360,
+          "sha256": "998f4d33ef3539ee29e4578204cae67264ba93f1af4ac462bd42206c87d6746d",
+          "file": "store/tuner/1.1.3.app",
           "icon": [
             "QWMVgWNjwmNua3Zzfn5+gYJ+wo1+lXadbp1jg50VwBXAY8LAfa6Pm6KCooF+osJlolKPQH1AY4FAFUFukIOSkJLwbvAA"
           ],
-          "sources": "dfd76526a620ce063a4d1eee95bf45c2acab1a585683497ea071a3dacb395a29"
+          "sources": "651aa4d3b659ad6d47d15db7b087f8b3a2b17133dcc6a184eaf1e9ef4756b748"
         }
       ]
     },
@@ -1088,22 +1646,37 @@
       "name": "Video",
       "names": {
         "pl": "Wideo",
-        "ru": "Видео"
+        "ru": "Видео",
+        "es": "Vídeo",
+        "fr": "Vidéo",
+        "de": "Video"
       },
-      "summary": "Play converted videos with sound from /video on the card",
+      "summary": "Full-screen video with sound, subtitles and an FPS counter",
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "2.0.3",
           "api": 4,
-          "needs": 124,
-          "size": 5148,
-          "sha256": "0ef1f3f4f39fb3314aa9a37c434054c882e03da0f3a58b52642fa9f4de3b5b7d",
-          "file": "store/video/1.0.0.app",
+          "needs": 147,
+          "size": 20440,
+          "sha256": "b8d059c3e3a057d120a771104e6fe5d51e3dae11a5b9e3cfb5c245c68176759d",
+          "file": "store/video/2.0.3.app",
           "icon": [
             "QTEsgc8swfAs8E2B8LPB8NTP1IEx1MEQ1BCzgRBNwRAsMSxBZFKCZK6zgAA="
           ],
-          "sources": "b78ef5be9b033e5bbad47b32f80c9af739753dcbf1d54b8495f59ceead0fc69c"
+          "sources": "048a455189ca5c7edf73da6ef7770838acee489ddff4d0fcf81cf859984cd9d0"
+        },
+        {
+          "version": "2.0.0",
+          "api": 4,
+          "needs": 124,
+          "size": 18312,
+          "sha256": "642d2ad51a15f2942c9aa572f991dcee0e56f07fdd6ae5365e76a8ed92cf285f",
+          "file": "store/video/2.0.0.app",
+          "icon": [
+            "QTEsgc8swfAs8E2B8LPB8NTP1IEx1MEQ1BCzgRBNwRAsMSxBZFKCZK6zgAA="
+          ],
+          "sources": "09bd2d96d2cfe6721863c7c19387c7b05a63ff28841cbf3029fce05b632b6b45"
         }
       ]
     },
@@ -1112,22 +1685,25 @@
       "name": "VPN",
       "names": {
         "pl": "VPN",
-        "ru": "VPN"
+        "ru": "VPN",
+        "es": "VPN",
+        "fr": "VPN",
+        "de": "VPN"
       },
       "summary": "Try WireGuard and check an OpenVPN profile",
       "group": "none",
       "versions": [
         {
-          "version": "1.2.1",
+          "version": "1.2.3",
           "api": 4,
           "needs": 118,
-          "size": 13352,
-          "sha256": "fdd05802011d722d3de2dcda03b59face59e45111a9738c1115f0bdf96b68537",
-          "file": "store/vpn/1.2.1.app",
+          "size": 16992,
+          "sha256": "9d6e0d570a858788cefe200a36dfcaf036463f0262c14cbbc67395eda288a842",
+          "file": "store/vpn/1.2.3.app",
           "icon": [
             "QYAIwawk6CyB6HDC6MiA/BjIGHCBGCzBVCSACEGAJMFYPDBAgTBwwjC4gODQuNBwgdBAwag8gCRBWmeFgJOmX7JpgK1OcUFobMhodGJ6XIBUgEyARnpAdEBsQGRGXkxYVFhcWGJeaGRobEGUoMiUqI6uiLSAtHi0cq5sqGygbJhykniMgIyIjI6SlJiUoEHAZMjAbLpytHiseKR4nnKYbJhkmFyeVqRQrFC0ULpWwFzAZAA="
           ],
-          "sources": "1c232e9390449c0bafcd50b90bc70b6bbfdd67a5a6b555ef6f8b66c31ba6a160"
+          "sources": "6f7e59c1ed17e8afd07213610eeea94cea2c00a5e0a947fbcddaafb06aae6461"
         }
       ]
     },
@@ -1136,22 +1712,25 @@
       "name": "Weather",
       "names": {
         "pl": "Pogoda",
-        "ru": "Погода"
+        "ru": "Погода",
+        "es": "Tiempo",
+        "fr": "Météo",
+        "de": "Wetter"
       },
       "summary": "Hours, seven days and the air of up to 8 places, saved for offline use",
       "group": "none",
       "versions": [
         {
-          "version": "2.1.1",
+          "version": "2.1.3",
           "api": 4,
           "needs": 137,
-          "size": 54892,
-          "sha256": "491c86c4ef205c761692d47fd274110c00d2906c176f2cc2d3b0b97219510162",
-          "file": "store/weather/2.1.1.app",
+          "size": 60220,
+          "sha256": "33b6fb3cc1a109c668f830573b9e0a3bcea6861bae635519fcc7c5f16575c0fb",
+          "file": "store/weather/2.1.3.app",
           "icon": [
             "QU5DyGRDdFODYoN4g450nWStTq05rSmdGo4aeBpiKVM5Q05DQZUTyLETxCfYO9hW2HLEhrGalZp5mmWGUnJSVlI7ZSd5E5UTQb5TyNFT3mDrbeuA65PeoNGtvq2srZ+gkpOSgJJtn2CsU75TQU5gg75gvq1OrUFuxYNY8kLnWLtBocWDi/J154y7QdTFg77yqOe/uwA="
           ],
-          "sources": "79f0774c78ff54cd900a84bdf1a4856553b38018a63e107bb265c292b165e7d2",
+          "sources": "8460f015490b23bb13550528b3066cb1c15d80a6eb21157cd2320e097351cd3f",
           "network": {
             "hosts": [
               "api.open-meteo.com",
@@ -1167,22 +1746,49 @@
       "name": "Wikipedia",
       "names": {
         "pl": "Wikipedia",
-        "ru": "Википедия"
+        "ru": "Википедия",
+        "es": "Wikipedia",
+        "fr": "Wikipédia",
+        "de": "Wikipedia"
       },
-      "summary": "Search and read Wikipedia articles offline from an index on microSD",
+      "summary": "Search Wikipedia over Wi-Fi and keep articles on microSD",
       "group": "none",
       "versions": [
         {
-          "version": "1.0.0",
+          "version": "2.0.4",
           "api": 4,
-          "needs": 91,
-          "size": 7328,
-          "sha256": "6ccb174d1a260ff1fbc034e836f7995df1db0f24ebe0cd69c7d9ed3d0a3fdcf1",
-          "file": "store/wikipedia/1.0.0.app",
+          "needs": 142,
+          "size": 39340,
+          "sha256": "4da82057670e737a1bffd811f6393d59dea24e760d66550e29162e735b328c16",
+          "file": "store/wikipedia/2.0.4.app",
           "icon": [
             "QRAtwUUYdjqBdt7BRbwQ0UGKOsG7GPAtgfDRwbu8it5BKFGDKGBfaV9aQSh5gyiIX5FfgkGjWoOjadhg2FFBo4KDo5HYiNh5AA=="
           ],
-          "sources": "e1fc039aaea57acdbe3f892a5edecca9bfef80e23c4f27eb5c0eaa1581973402"
+          "sources": "f615bbe7a2e1e7de0f1309d0173a0a1f88c44bb968e828208df780f3f1f29adc",
+          "network": {
+            "hosts": [
+              "en.wikipedia.org",
+              "pl.wikipedia.org",
+              "de.wikipedia.org",
+              "fr.wikipedia.org",
+              "es.wikipedia.org",
+              "it.wikipedia.org",
+              "uk.wikipedia.org",
+              "ru.wikipedia.org"
+            ]
+          }
+        },
+        {
+          "version": "1.0.1",
+          "api": 4,
+          "needs": 91,
+          "size": 11148,
+          "sha256": "a03fe7515fbb3e6c90f4a43bf7599e587299d6e6a120dd209b37029c982ea95a",
+          "file": "store/wikipedia/1.0.1.app",
+          "icon": [
+            "QRAtwUUYdjqBdt7BRbwQ0UGKOsG7GPAtgfDRwbu8it5BKFGDKGBfaV9aQSh5gyiIX5FfgkGjWoOjadhg2FFBo4KDo5HYiNh5AA=="
+          ],
+          "sources": "a4f0d59ac6a74be247031d229926e9334f59d811a5044c340374604cd442b739"
         }
       ]
     }

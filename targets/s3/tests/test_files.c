@@ -26,7 +26,7 @@ bool profile_store(const char *id, const char *contents);
 
 bool direct_app(const char *id)
 {
-    return !strcmp(id, "news") || !strcmp(id, "mail");
+    return !strcmp(id, "news") || !strcmp(id, "mail") || !strcmp(id, "docker") || !strcmp(id, "ssh");
 }
 
 static const char name[] = "Dziennik łodzi 🌲.txt";
@@ -80,7 +80,11 @@ static void read_volume(bool wide)
     CHECK_EQ(os_read(file, bytes, 16), 16);
     CHECK(!memcmp(bytes, "aaaaaaaa\nDrugi f", 16));
     CHECK(os_seek(file, UINT32_MAX) && !os_read(file, bytes, 1) && os_error() == OS_OK);
-    CHECK(os_seek(file, 0));
+    CHECK_EQ(file_reach(file, 513), 1);
+    CHECK_EQ(os_read(file, bytes, 1), 1);
+    CHECK_EQ(bytes[0], 'r');
+    CHECK_EQ(file_reach(file, UINT32_MAX), 1);
+    CHECK_EQ(file_reach(file, 0), 1);
     CHECK_EQ(os_read(file, bytes, sizeof bytes), 529);
     CHECK(os_close(file));
     os_folder_close(root);
@@ -115,6 +119,7 @@ static void failure(void)
     model.disconnected = false;
     CHECK(os_look(path, &e));
     CHECK(!os_seek(file, 0) && os_error() == OS_NO_CARD);
+    CHECK(file_reach(file, 512) == -1 && os_error() == OS_NO_CARD);
     CHECK(!os_folder_next(folder, &e) && os_error() == OS_NO_CARD);
     CHECK(!os_close(file) && os_error() == OS_NO_CARD);
     os_folder_close(folder);
@@ -128,6 +133,7 @@ static void failure(void)
         CHECK(file);
         CHECK_EQ(os_read(file, bytes, sizeof bytes), 512);
         CHECK_EQ(os_error(), OS_FAILED);
+        CHECK(file_reach(file, 511) == 1 && file_reach(file, 512) == -1 && os_error() == OS_FAILED);
         s3_files_release();
     }
     files_fixture(true);
@@ -714,11 +720,35 @@ static void temporary(bool wide)
     uint8_t before[sizeof files_disk.fat];
     memcpy(before, files_disk.fat, sizeof before);
     os_entry_t entry;
-    uint8_t body[1050] = {1, 2, 3};
+    uint8_t body[1050] = {1, 2, 3, [513] = 0x7d};
     os_file_t *f = s3_temp_open();
     CHECK(f && os_write(f, body, sizeof body));
     CHECK(!os_look("/voice.wav", &entry) && os_error() == OS_NOT_FOUND);
     CHECK(s3_temp_finish(f, NULL));
+    CHECK(!memcmp(before, files_disk.fat, sizeof before));
+    /* A swap page replaces a complete sector. With a cold cache there
+     * is no read of its old contents. A partial write still needs them. */
+    f = os_open("", OS_TEMP);
+    CHECK(f && os_write(f, body, sizeof body));
+    uint8_t sector[512], copy[sizeof body];
+    memset(sector, 0x5a, sizeof sector);
+    CHECK(s3_temp_read(f, 0, copy, sizeof copy));
+    volume_wipe();
+    unsigned reads = model.reads;
+    CHECK(os_seek(f, 0) && os_write(f, sector, sizeof sector));
+    CHECK_EQ(model.reads, reads);
+    CHECK(s3_temp_read(f, 0, copy, sizeof copy));
+    CHECK(!memcmp(copy, sector, sizeof sector));
+    CHECK(!memcmp(copy + 512, body + 512, sizeof body - 512));
+    volume_wipe();
+    reads = model.reads;
+    CHECK(os_seek(f, 1) && os_write(f, body, 512));
+    CHECK(model.reads > reads);
+    CHECK(s3_temp_read(f, 0, copy, sizeof copy));
+    CHECK_EQ(copy[0], 0x5a);
+    CHECK(!memcmp(copy + 1, body, 512));
+    CHECK(!memcmp(copy + 513, body + 513, sizeof body - 513));
+    CHECK(os_close(f));
     CHECK(!memcmp(before, files_disk.fat, sizeof before));
     f = s3_temp_open();
     CHECK(f && os_write(f, body, sizeof body));
@@ -1040,7 +1070,8 @@ static void accounts(bool wide)
     CHECK(f && os_write(f, "url=https://chat.example.test\n", 30) && os_close(f));
     volume_private = false;
     s3_files_release();
-    CHECK_EQ(profile_load("news.ini", out, sizeof out), -1);
+    CHECK_EQ(profile_load("news.ini", out, sizeof out), 19);
+    CHECK_EQ(profile_load("news.in", out, sizeof out), -1);
     CHECK(profile_store("mail", "[profile]\nname=Home\n"));
     CHECK(profile_store("news", "[profile]\nname=Three\n"));
     CHECK_EQ(profile_load("news.ini", out, sizeof out), 21);
@@ -1207,6 +1238,18 @@ static void left_open(bool wide)
     memset(bytes, 'n', sizeof bytes);
     clean_fixture(wide);
     unsigned before = clusters_used();
+
+    CHECK(!os_open("/named", OS_TEMP));
+    os_file_t *scratch = os_open("", OS_TEMP);
+    char sample[5];
+    CHECK(scratch && os_write(scratch, bytes, 1200));
+    CHECK(os_seek(scratch, 510) && os_write(scratch, "hello", 5));
+    CHECK(os_seek(scratch, 510) && os_read(scratch, sample, 5) == 5);
+    CHECK(!memcmp(sample, "hello", 5));
+    CHECK(os_seek(scratch, 2048) && os_seek(scratch, 2043));
+    CHECK(os_read(scratch, sample, 5) == 5 && !memcmp(sample, (char[5]){0}, 5));
+    CHECK(os_close(scratch));
+    CHECK_EQ(clusters_used(), before);
 
     /* Over an old file, with whole pages written and one waiting. */
     os_file_t *f = os_open("/info.txt", OS_WRITE);
@@ -1382,6 +1425,421 @@ static void lent(bool wide)
     s3_files_release();
 }
 
+/* The list of three profiles with Docker's files, where the first letter of
+ * each file says whose it is. */
+enum { PLACES = 8 }; /* PROFILES of direct.h */
+
+static void docker_put(const char *file, char whose)
+{
+    char at[40], bytes[600];
+    snprintf(at, sizeof at, "/accounts/%s", file);
+    memset(bytes, whose, sizeof bytes);
+    volume_private = true;
+    os_file_t *f = os_open(at, OS_WRITE);
+    CHECK(f && os_write(f, bytes, sizeof bytes) && os_close(f));
+    volume_private = false;
+}
+
+static const char docker_list[] = "[profile]\r\nname=A\r\n# two\n[profile]\nname=B\n[profile]\nname=C\n";
+
+static void docker_fixture(bool wide)
+{
+    static const char *const files[] = {"dock1.ca", "dock1.key", "dock2.ca", "dock2.crt", "dock2.key",
+                                        "DOCK3.CA", "dock3.key", "dock4.crt"};
+    s3_files_release();
+    files_fixture(wide);
+    CHECK(profile_store("docker", docker_list));
+    for (unsigned i = 0; i < sizeof files / sizeof *files; ++i)
+        docker_put(files[i], "AABBBCCD"[i]);
+}
+
+/* No profile has the file of another, whatever is missing. How many there
+ * are, and in `whose` the letters of the list. */
+static unsigned docker_right(char whose[PLACES + 2])
+{
+    static const char *const kinds[] = {"ca", "crt", "key"};
+    char text[700], at[40];
+    unsigned found = 0, n = 0;
+    memset(whose, 0, PLACES + 2);
+    int size = profile_load("docker.ini", text, sizeof text);
+    for (const char *p = size > 0 ? text : ""; (p = strstr(p, "name=")); p += 5)
+        whose[n++] = p[5];
+    /* The owner's file for a fourth profile waits behind the list. */
+    whose[n] = n ? 'D' : 0;
+    for (unsigned i = 1; i <= PLACES; ++i)
+        for (unsigned kind = 0; kind < 3; ++kind) {
+            snprintf(at, sizeof at, "dock%u.%s", i, kinds[kind]);
+            size = profile_load(at, text, sizeof text);
+            if (size == -1)
+                continue;
+            CHECK(size == 600 && i <= n + 1 && text[0] == whose[i - 1] && text[599] == text[0]);
+            ++found;
+        }
+    whose[n] = 0;
+    return found;
+}
+
+static unsigned docker_names(void)
+{
+    volume_private = true;
+    unsigned count = 0;
+    os_entry_t e;
+    os_folder_t *f = os_folder_open("/accounts");
+    while (f && os_folder_next(f, &e))
+        count += strncasecmp(e.name, "docker", 6) && (e.name[0] | 32) != 'h';
+    if (f)
+        os_folder_close(f);
+    volume_private = false;
+    return count;
+}
+
+static void docker_drop(bool wide)
+{
+    static char one[4096], two[4096];
+    static const struct { unsigned n; const char *left; unsigned files; } cases[] = {{1, "BC", 6}, {2, "AC", 5}, {3, "AB", 6}};
+    char whose[PLACES + 2];
+    uint32_t there;
+    for (unsigned i = 0; i < 3; ++i) {
+        docker_fixture(wide);
+        CHECK_EQ(docker_right(whose), 8);
+        CHECK(accounts_drop(4, one, two, sizeof one) == OS_DENIED && docker_right(whose) == 8 && !strcmp(whose, "ABC"));
+        CHECK_EQ(accounts_drop(cases[i].n, one, two, sizeof one), 0);
+        CHECK_EQ(docker_right(whose), cases[i].files);
+        CHECK(!strcmp(whose, cases[i].left) && docker_names() == cases[i].files);
+    }
+    /* To the last, which takes the list away. What belongs to nobody stays. */
+    CHECK(!accounts_drop(1, one, two, sizeof one) && !accounts_drop(1, one, two, sizeof one));
+    CHECK_EQ(profile_load("docker.ini", one, sizeof one), -1);
+    CHECK(accounts_drop(1, one, two, sizeof one) == OS_DENIED && docker_names() == 1);
+    CHECK(accounts_keys(&there) && there == docker_bit(1, DOCKER_CRT));
+    s3_files_release();
+
+    /* A write that fails, and the power that goes at each write. */
+    for (unsigned n = 1; n <= 3; ++n)
+        for (int power_cut = 0; power_cut < 2; ++power_cut) {
+            unsigned writes = 0, whole = 0, gone = 0;
+            for (unsigned cut = 0; cut <= writes; ++cut) {
+                docker_fixture(wide);
+                model.writes = 0;
+                *(power_cut ? &model.last_write : &model.fail_write) = cut;
+                int done = accounts_drop(n, one, two, sizeof one);
+                s3_files_release();
+                if (!cut)
+                    writes = model.writes;
+                model.last_write = model.fail_write = 0;
+                CHECK(done == 0 || (cut && done == OS_FAILED_REQUEST));
+                unsigned files = docker_right(whose);
+                /* The answer tells what became of the list, but for a cut that nobody hears of. */
+                bool stays = !strcmp(whose, "ABC");
+                CHECK(stays || !strcmp(whose, cases[n - 1].left));
+                CHECK(power_cut || stays == (done != 0) || !*whose);
+                whole += stays && files == 8;
+                gone += !stays && files == cases[n - 1].files;
+                /* The next look clears up, and is right as well. */
+                CHECK(accounts_keys(&there));
+                files = docker_right(whose);
+                if (split()) { /* Nobody writes to such a card, and nothing is mixed up on it. */
+                    CHECK_EQ(files, (unsigned)__builtin_popcount(there));
+                    s3_files_release();
+                    continue;
+                }
+                CHECK_EQ(docker_names(), files);
+                CHECK_EQ(files, (unsigned)__builtin_popcount(there));
+                CHECK(stays == !strcmp(whose, "ABC"));
+                /* And the same again goes through. */
+                CHECK(accounts_drop(1, one, two, sizeof one) == 0 && docker_right(whose) == docker_names());
+                CHECK(!strcmp(whose, stays ? "BC" : cases[n - 1].left + 1));
+                s3_files_release();
+                CHECK(!model.fault);
+            }
+            CHECK(writes > 20 && whole && gone);
+        }
+}
+
+static void docker_key(bool wide)
+{
+    static char was[700], pem[DOCKER_PEM];
+    uint32_t there;
+    char whose[PLACES + 2];
+    files_fixture(wide);
+    CHECK(accounts_keys(&there) && !there && !accounts_docker());
+    CHECK(accounts_key(1, DOCKER_CA, "", 0) && accounts_keys(&there) && !there);
+    memset(pem, 'A', sizeof pem);
+    CHECK(accounts_key(8, DOCKER_KEY, pem, sizeof pem) && accounts_docker());
+    CHECK(accounts_keys(&there) && there == docker_bit(8, DOCKER_KEY));
+    CHECK(accounts_key(8, DOCKER_KEY, "", 0) && accounts_keys(&there) && !there);
+    /* A file that network.c would not take is none, but it is there. */
+    volume_private = true;
+    os_file_t *f = os_open("/accounts/dock1.ca", OS_WRITE);
+    CHECK(f && os_close(f));
+    f = os_open("/accounts/dock1.crt", OS_WRITE);
+    CHECK(f && os_write(f, pem, sizeof pem) && os_write(f, "A", 1) && os_close(f));
+    volume_private = false;
+    CHECK(accounts_keys(&there) && !there && accounts_docker());
+    s3_files_release();
+    /* A cut leaves the old file or the new one, whole. */
+    for (int power_cut = 0; power_cut < 2; ++power_cut) {
+        unsigned writes = 0, news = 0, olds = 0;
+        for (unsigned cut = 0; cut <= writes; ++cut) {
+            docker_fixture(wide);
+            memset(pem, 'x', sizeof pem);
+            model.writes = 0;
+            *(power_cut ? &model.last_write : &model.fail_write) = cut;
+            bool ok = accounts_key(2, DOCKER_CRT, pem, 650);
+            s3_files_release();
+            if (!cut)
+                writes = model.writes;
+            CHECK(ok || cut);
+            model.last_write = model.fail_write = 0;
+            CHECK(accounts_keys(&there) && there & docker_bit(2, DOCKER_CRT));
+            int n = profile_load("dock2.crt", was, sizeof was);
+            CHECK((n == 650 && was[0] == 'x' && was[649] == 'x') || (n == 600 && was[0] == 'B' && was[599] == 'B'));
+            news += n == 650;
+            olds += n == 600;
+            CHECK(!ok || n == 650);
+            CHECK_EQ(docker_names(), 8);
+            if (split()) {
+                s3_files_release();
+                continue;
+            }
+            /* Even one that waits for its place goes with its own profile. */
+            CHECK(!accounts_drop(1, was, pem, sizeof was));
+            n = profile_load("dock1.crt", was, sizeof was);
+            CHECK(n == 650 || (n == 600 && was[0] == 'B'));
+            s3_files_release();
+        }
+        CHECK(writes > 5 && news && olds);
+    }
+    /* The card goes. */
+    docker_fixture(wide);
+    model.disconnected = true;
+    CHECK(!accounts_keys(&there) && !accounts_key(1, DOCKER_CA, "x", 1) && accounts_drop(1, was, pem, sizeof was));
+    model.disconnected = false;
+    CHECK(docker_right(whose) == 8 && !strcmp(whose, "ABC"));
+    s3_files_release();
+}
+
+/* The keys of SSH logins: slots on the card, and a list that names them. */
+static void ssh_make(uint8_t key[SSH_KEY], char whose)
+{
+    memset(key, whose, SSH_KEY);
+    key[32] ^= 0x80; /* not the same halves */
+}
+
+static size_t ssh_name(char *out, unsigned slot, char whose)
+{
+    uint8_t key[SSH_KEY];
+    char tail[SSH_KEY_TAIL + 1];
+    ssh_make(key, whose);
+    ssh_key_tail(key + 32, tail);
+    return (size_t)snprintf(out, 80, "[profile]\nname=%c\nkey=%u %s\n", whose, slot, tail);
+}
+
+static bool ssh_has(unsigned slot, char whose)
+{
+    uint8_t want[SSH_KEY], got[SSH_KEY], none[SSH_KEY] = {0};
+    ssh_make(want, whose);
+    memset(got, 7, sizeof got);
+    if (accounts_ssh_load(slot, want + 32, got)) {
+        CHECK(!memcmp(got, want, SSH_KEY));
+        return true;
+    }
+    CHECK(!memcmp(got, none, SSH_KEY));
+    return false;
+}
+
+/* How many files of keys are there, whole or not. */
+static unsigned ssh_files(void)
+{
+    volume_private = true;
+    unsigned count = 0;
+    os_entry_t e;
+    os_folder_t *f = os_folder_open("/accounts");
+    while (f && os_folder_next(f, &e))
+        count += !strncasecmp(e.name, "ssh", 3) && e.name[3] != '.'; /* not the list */
+    if (f)
+        os_folder_close(f);
+    volume_private = false;
+    return count;
+}
+
+static void ssh_put(const char *file, const void *bytes, size_t size)
+{
+    volume_private = true;
+    os_file_t *f = os_open(file, OS_WRITE);
+    CHECK(f && os_write(f, bytes, size) && os_close(f));
+    volume_private = false;
+}
+
+static void ssh_slots(bool wide)
+{
+    static char text[4096], list[2000];
+    uint8_t key[SSH_KEY];
+    files_fixture(wide);
+    CHECK(!ssh_has(1, 'a') && accounts_ssh_tidy(text, sizeof text)); /* no folder yet */
+    for (unsigned i = 0; i < SSH_KEY_SLOTS; ++i) {
+        ssh_make(key, (char)('a' + i));
+        CHECK_EQ(accounts_ssh_put(key), i + 1);
+    }
+    CHECK(!accounts_ssh_put(key) && ssh_files() == SSH_KEY_SLOTS);
+    /* Each opens for its own public half only, and no slot is outside. */
+    for (unsigned i = 0; i < SSH_KEY_SLOTS; ++i)
+        for (unsigned j = 0; j < SSH_KEY_SLOTS; ++j)
+            CHECK(ssh_has(i + 1, (char)('a' + j)) == (i == j));
+    CHECK(!ssh_has(0, 'a') && !ssh_has(SSH_KEY_SLOTS + 1, 'a'));
+    /* The list keeps those it names, and a name in a comment is none. */
+    size_t n = ssh_name(list, 3, 'c');
+    n += ssh_name(list + n, 16, 'p');
+    snprintf(list + n, sizeof list - n, "# key=5\nkey=99 x\n");
+    CHECK(profile_store("ssh", list) && accounts_ssh_tidy(text, sizeof text));
+    CHECK(ssh_files() == 2 && ssh_has(3, 'c') && ssh_has(16, 'p'));
+    for (unsigned i = 0; i < sizeof text; ++i)
+        CHECK(!text[i]);
+    /* The first free slot is taken, also after what a cut left. */
+    ssh_put("/accounts/ssh1.ken", "x", 1);
+    ssh_put("/accounts/SSH2.KEO", "x", 1);
+    ssh_put("/accounts/ssh3.ken", "x", 1);
+    ssh_make(key, 'z');
+    CHECK(accounts_ssh_put(key) == 4 && ssh_has(4, 'z'));
+    /* Files that are no keys of ours, a list that cannot be read. */
+    ssh_put("/accounts/ssh17.key", "x", 1);
+    ssh_put("/accounts/ssh01.key", "x", 1);
+    ssh_put("/accounts/ssh5.pem", "x", 1);
+    CHECK(!accounts_ssh_tidy(text, 8) && ssh_has(3, 'c') && ssh_has(4, 'z'));
+    CHECK(accounts_ssh_tidy(text, sizeof text) && ssh_files() == 5 && !ssh_has(4, 'z'));
+    /* A short file, and a long one. */
+    ssh_make(key, 'c');
+    ssh_put("/accounts/ssh3.key", key, SSH_KEY - 1);
+    CHECK(!ssh_has(3, 'c'));
+    ssh_put("/accounts/ssh3.key", list, SSH_KEY + 1);
+    CHECK(!ssh_has(3, 'c'));
+    ssh_put("/accounts/ssh3.key", key, SSH_KEY);
+    CHECK(ssh_has(3, 'c'));
+    /* Without a card nothing is taken for an empty list. */
+    s3_files_release();
+    model.disconnected = true;
+    CHECK(!accounts_ssh_put(key) && !ssh_has(3, 'c') && !accounts_ssh_tidy(text, sizeof text));
+    model.disconnected = false;
+    CHECK(ssh_has(3, 'c') && ssh_has(16, 'p'));
+    /* No program and no listing gets to them. */
+    os_entry_t e;
+    CHECK(!os_look("/accounts/ssh3.key", &e) && !os_open("/accounts/ssh3.key", OS_READ));
+    /* With the app all go. */
+    CHECK(profile_store("ssh", "") && accounts_ssh_tidy(NULL, 0));
+    CHECK_EQ(ssh_files(), 3);
+    s3_files_release();
+}
+
+/* The buffers of the card after a key went through them. */
+static void ssh_traces(bool wide)
+{
+    uint8_t key[SSH_KEY], got[SSH_KEY];
+    files_fixture(wide);
+    for (unsigned i = 0; i < SSH_KEY; ++i)
+        key[i] = (uint8_t)(i * 37 + 11);
+    /* Where they are: open files are in the table of files.c, with the bytes
+     * near the beginning, and a key is at the start of its file. */
+    const uint8_t *places[4];
+    os_file_t *open[3] = {os_open("/info.txt", OS_READ), os_open("/new.txt", OS_WRITE), os_open("/other.txt", OS_WRITE)};
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(open[i]);
+        places[i + 1] = (const uint8_t *)open[i];
+    }
+    CHECK(os_write(open[1], "a", 1) && os_write(open[2], "b", 1));
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK(os_close(open[i]));
+    places[0] = volume_read(0);
+    CHECK(places[0]);
+    unsigned slot = accounts_ssh_put(key);
+    for (int turn = 0; turn < 2; ++turn) {
+        for (unsigned i = 0; i < 4; ++i)
+            for (unsigned at = 0; at + 16 <= 512; ++at)
+                CHECK(memcmp(places[i] + at, key, 16));
+        CHECK(accounts_ssh_load(slot, key + 32, got) && !memcmp(got, key, SSH_KEY));
+    }
+    s3_files_release();
+}
+
+/* The change of a list: a second host gets a key, and the first one goes with
+ * its own. The power goes at each write. */
+static void ssh_cut(bool wide)
+{
+    static char text[4096], before[200], after[200];
+    uint8_t key[SSH_KEY];
+    ssh_name(before, 1, 'a');
+    ssh_name(after, 2, 'b');
+    for (int power_cut = 0; power_cut < 2; ++power_cut) {
+        unsigned writes = 0, olds = 0, news = 0;
+        for (unsigned cut = 0; cut <= writes; ++cut) {
+            s3_files_release();
+            files_fixture(wide);
+            ssh_make(key, 'a');
+            CHECK(accounts_ssh_put(key) == 1 && profile_store("ssh", before));
+            s3_files_release();
+            model.writes = 0;
+            *(power_cut ? &model.last_write : &model.fail_write) = cut;
+            ssh_make(key, 'b');
+            unsigned slot = accounts_ssh_put(key);
+            /* As settings.c: the list is saved only with a key that is there. */
+            bool saved = slot == 2 && ssh_has(2, 'b') && profile_store("ssh", after);
+            if (saved)
+                accounts_ssh_tidy(text, sizeof text);
+            s3_files_release();
+            if (!cut)
+                writes = model.writes;
+            CHECK(saved || cut);
+            model.last_write = model.fail_write = 0;
+            for (int look = 0; look < 2; ++look) {
+                int n = profile_load("ssh.ini", text, sizeof text);
+                bool was = n > 0 && !strcmp(text, before), new = n > 0 && !strcmp(text, after);
+                CHECK(was != new);
+                /* The key that the list names is there and whole. */
+                CHECK(was ? ssh_has(1, 'a') : ssh_has(2, 'b'));
+                if (look)
+                    olds += was, news += new;
+                if (split())
+                    break;
+                CHECK(accounts_ssh_tidy(text, sizeof text));
+                CHECK_EQ(ssh_files(), 1);
+            }
+            CHECK(!model.fault);
+        }
+        CHECK(writes > 10 && news && olds);
+    }
+    s3_files_release();
+}
+
+static bool put(const char *target, bool replace)
+{
+    os_file_t *f = replace ? s3_temp_open() : os_open(target, OS_WRITE);
+    return f && os_write(f, "CAPP", 4) && (replace ? s3_temp_replace(f, target) : os_close(f));
+}
+
+/* Each way a package comes, goes or changes is told once, and nothing else is. */
+static void packages_change(bool wide)
+{
+    files_fixture(wide);
+    s3_files_packages();
+    CHECK(os_make_folder("/apps") && put("/apps/notes.txt", false) && put("/apps/my app", true));
+    CHECK(os_make_folder("/apps/old.app") && os_remove("/apps/old.app"));
+    CHECK(!s3_files_packages());
+    CHECK(put("/apps/tally.app", true) && s3_files_packages() && !s3_files_packages()); /* New, */
+    CHECK(put("/apps/tally.app", true) && s3_files_packages());                       /* replaced, */
+    CHECK(put("/apps/tally.app", false) && s3_files_packages());                      /* and by an app. */
+    CHECK(put("/apps/A longer name of it.app", true) && s3_files_packages());
+    CHECK(os_rename("/apps/tally.app", "/apps/tally.txt") && s3_files_packages());
+    CHECK(os_rename("/apps/tally.txt", "/apps/Tally counter.app") && s3_files_packages());
+    CHECK(os_rename("/apps/Tally counter.app", "/tally.app") && s3_files_packages());
+    CHECK(os_remove("/apps/A longer name of it.app") && s3_files_packages());
+    /* Reading, and a write that is given up, change nothing. */
+    os_file_t *f = os_open("/tally.app", OS_READ);
+    CHECK(f && os_close(f));
+    f = s3_temp_open();
+    CHECK(f && os_write(f, "CAPP", 4) && os_close(f));
+    CHECK(!s3_files_packages());
+    s3_files_release();
+}
+
 int main(void)
 {
     if (TEST_FAT > 1) { /* The large disk is for what needs more than one sector of links. */
@@ -1408,6 +1866,18 @@ int main(void)
     removed(true);
     certificates(false);
     certificates(true);
+    docker_drop(false);
+    docker_drop(true);
+    docker_key(false);
+    docker_key(true);
+    ssh_slots(false);
+    ssh_slots(true);
+    ssh_traces(false);
+    ssh_traces(true);
+    ssh_cut(false);
+    ssh_cut(true);
+    packages_change(false);
+    packages_change(true);
     agreed(false);
     agreed(true);
     forms();

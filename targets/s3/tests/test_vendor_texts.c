@@ -39,10 +39,16 @@ int main(void)
     } said[] = {
         {"en", "Wrong password or poor signal", "Signal too weak, move closer", "The router is busy (5)",
          "The router refused (17)", "That password does not work"},
+        {"de", "Passwort oder Signal prüfen", "Signal schwach, näher heran", "Router belegt (5)",
+         "Router lehnt ab (17)", "Passwort falsch"},
         {"pl", "Złe hasło albo słaby sygnał", "Za słaby sygnał, podejdź bliżej", "Router jest zajęty (5)",
          "Router odmówił (17)", "To hasło nie pasuje"},
         {"ru", "Неверный пароль или помехи", "Сигнал слаб, подойдите ближе", "Роутер занят (5)",
          "Роутер отказал (17)", "Пароль не подходит"},
+        {"es", "Falla la contraseña o la señal", "Señal muy débil, acércate más", "Router ocupado (5)",
+         "El router lo rechazó (17)", "Contraseña incorrecta"},
+        {"fr", "Mot de passe ou signal à revoir", "Signal faible, rapprochez-vous", "Routeur occupé (5)",
+         "Le routeur a refusé (17)", "Ce mot de passe est refusé"},
     };
     for (size_t i = 0; i < sizeof said / sizeof *said; i++) {
         const char *l = said[i].language;

@@ -1,11 +1,12 @@
-# USB Portal on the native ESP32-S3 build
+# Portal on the native ESP32-S3 build
 
 The experimental `make s3-apps` build can pair with a browser or the
-[sumi command line](../../../tools/sumi/README.md) over one USB cable.
+[sumi command line](../../../tools/sumi/README.md) over one USB cable,
+or [over Wi-Fi](#over-wi-fi) in a build that has it. Only one of the two runs.
 It has its own USB Ethernet, IPv4, TCP and HTTP implementation. Building
 it requires no ESP-IDF, FreeRTOS, TinyUSB, lwIP, Node or external page assets.
 
-**Only the simulated USB host has been tested.** The steps below describe
+**The tests have a simulated USB host and a simulated Wi-Fi link only.** The steps below describe
 the intended behavior on a Cardputer ADV. Use a test card, a trusted
 computer with a CDC-NCM driver and a USB data cable. This link uses
 plaintext HTTP. Keep the computer's connection sharing turned off.
@@ -27,15 +28,18 @@ plaintext HTTP. Keep the computer's connection sharing turned off.
    the same settings. Whoever saves second is told and loads them again.
    The clock's look and format, the always-on clock and the icons come
    from the [shell](../home.c), so they are missing until the
-   first setup is done. Bluetooth, Wi-Fi and the look with the weather are not
-   shown.
+   first setup is done. Bluetooth, the Wi-Fi switch and the look with the weather
+   are not shown. A build with Wi-Fi lists the
+   [networks the Cardputer knows](#networks) under **Connections**, where you
+   can add and forget them.
 5. **Settings**, **App accounts** has the
    [accounts of apps](../svc/README.md#accounts-in-the-usb-portal): Mail,
    Nami, News, GitHub, Docker, FTP and SSH, and every app that
    [declares its hosts](../../../docs/reference/app-json.md#network).
    For such an app it says where the app connects, asks for your consent
    where that is needed, takes it back, and says what changed when an
-   update asks again. A saved password is never sent back. Without a card
+   update asks again. Docker's three files for each profile are chosen there
+   too. A saved password or key is never sent back. Without a card
    you can only change this for official apps with fixed servers. An app
    that is only on the card is listed after you opened it once.
 6. **Store** shows the public catalogue, if the computer has the internet,
@@ -78,7 +82,8 @@ to use [serial transfer](../transfer.md).
   as a private link. It offers one DHCP lease at `192.168.77.2/30`
   without a gateway or DNS server, and answers local mDNS for
   `sumi.local`. A private link accepts only its own /30 and never routes
-  past it. There is no IP forwarding, Internet service or Wi-Fi.
+  past it. There is no IP forwarding or Internet service. [Wi-Fi](#over-wi-fi)
+  has the same listener and names on another link.
 * [TCP](../ip/tcp.c) listens on port 80 with [eight connections](#connections)
   of one request each. The [scheduler](../runtime.c) polls USB in every
   turn, whatever is on the screen.
@@ -86,7 +91,8 @@ to use [serial transfer](../transfer.md).
   [`pack.py`](../../../tools/portal/pack.py) compresses it for both
   builds, with an ETag for each file. It has hello, pairing, status,
   logout, listings, file GET, PUT and DELETE, new folders, moving and
-  renaming, `/api/settings`, `/api/apps`, [the Store](#the-store), and
+  renaming, `/api/settings`, [`/api/networks`](#networks), `/api/apps`,
+  [the Store](#the-store), and
   `/api/apps?accounts=1` and `/api/service` for the accounts. Everything but
   the web files, hello and pairing needs a paired session. App windows
   and [the live screen](#the-live-screen) answer `missing`. The pages may
@@ -95,6 +101,11 @@ to use [serial transfer](../transfer.md).
   the keys. A POST names the `version` that the browser has seen, which is
   the settings themselves in one number. The answer leaves out what this
   build has no call for, and the window hides it.
+* A GET of a file takes one byte range, `bytes=a-b`, `bytes=a-` or
+  `bytes=-n`, so that the browser can move within a track. The answer is
+  `206` with `Content-Range` and `Accept-Ranges`, or `416` when none of it
+  is in the file. A list of ranges, another unit or an `If-Range` gets the whole
+  file, as does a request without a range. Two `Range` headers are refused.
 * `POST /api/time?utc=&ms=` offers the computer's clock, which the page does
   once when it opens and the device's is more than a second and a half off.
   [`civil.c`](../civil.c) takes it when the clock is not set, or when it is
@@ -107,8 +118,8 @@ to use [serial transfer](../transfer.md).
   `/link.txt`, and no listing names them. The
   [card layer](../card/README.md) refuses them to everyone but the
   services, under their short names as well.
-* `/passwords` is listed and its files can be downloaded, so that you can
-  keep a copy of the encrypted vault. No
+* Over the cable `/passwords` is listed and its files can be downloaded, so
+  that you can keep a copy of the encrypted vault. No
   request changes anything there: no upload, new folder, deletion or move
   in or out. HTTP looks up what the first folder of a path is really
   called, since the folder answers to a short name too.
@@ -117,6 +128,67 @@ to use [serial transfer](../transfer.md).
   [path rules](../../../components/portal/src/path.c). Three wrong codes
   trigger a delay. A failed random source or lost active link ends the
   session.
+
+## Over Wi-Fi
+
+**Settings → Portal → Wi-Fi Portal** turns it on. It is off after every start.
+The page then has the code, the address and a QR code of the address, and a
+sign in the status bar stays while it runs. The pages, the pairing, the
+connections and the memory are those of the cable, so only one Portal runs at a
+time and the other row says "Unavailable".
+
+It uses the [services' own IP stack and link](../svc/net.c), not a second one.
+The station has one hardware address, one lease and one ARP table. A second
+stack on the same frames would answer the connections of the first with a reset.
+[`IP_TCP_MAX`](../ip/ip.h) has had room for the Portal's eight connections and
+the services' two from the start.
+
+HTTP over the air can be read by whoever is in the network. This is what stands
+against that and against other computers there:
+
+| Rule | Where |
+|---|---|
+| The joined network has to be WPA2 or WPA3. In an open one the Portal does not start, and it ends when the Cardputer moves to one. The row says why. | `closed` in [portal.c](portal.c) |
+| Only addresses of the own subnet are heard. A SYN from elsewhere gets no answer. | `near` of the listener in [the stack](../ip/README.md) |
+| A request has to name our address or our mDNS name in `Host`. A page from elsewhere that points its own name here (DNS rebinding) gets `421`. | [http.c](http.c) |
+| Adding a network, every secret of an account and the list and the files of `/passwords` answer `403 cable`. The page says to use the cable. | `cable`, `typed` and `hidden` in [http.c](http.c) |
+| Three wrong codes delay the next one, as over the cable. The tenth ends the Portal. | `WRONG_CODES` |
+| Ten minutes without a request end it. What a timer of the open page asks for has `auto=1` in its query, with every request that follows from it, and does not count. Neither does a request without a session. Whatever has no mark counts, so a timer that lacks it keeps the Portal on and cuts nobody off. | `FORGOTTEN` |
+| A connection without a session ends 30 seconds after its request, however its bytes come. So no host keeps the eight places from the owner. The largest file of the page, 33 KB, needs 1.1 KB/s for that. | `moved` in [http.c](http.c) |
+| The clock of a browser is taken only while the device has none. Over the cable it also corrects one that is wrong. | `take_time` in [http.c](http.c) |
+| It ends when Wi-Fi goes or is turned off, and holds Wi-Fi on until then. | `over_wifi` in [portal.c](portal.c) |
+
+Calls to `/api/service` go by a list of what is allowed: `settings`, `keys`,
+`drop`, `access`, `fields`, `withdraw`, `forget`, and `agree` without a typed
+line. None carries a secret, in the request or in the answer. Every other
+action, of any app and also of a later version, answers `cable` until somebody
+adds it to `typed` in [http.c](http.c) and to `PLAIN` in
+[service.js](../../../components/portal/web/service.js). With keys made on the
+device, `ssh key new` and `ssh tidy` may join the list, as neither carries a
+secret. `ssh key` with the text of a private key stays with the cable, so the
+list then has to look past the action.
+
+What is left: whoever knows the password of the network and records its frames
+can read files on their way and take the cookie of a session. Until the Portal
+ends or that session signs out, the cookie does what the browser may do:
+
+* Read, change and delete files on the card. The vault in `/passwords` cannot be
+  listed, downloaded or changed, and `/accounts` is not served at all.
+* Change the settings and forget a saved network.
+* See the servers and names of app accounts, never a stored secret, and remove
+  accounts, or give and take back an app's permission to connect to its servers.
+* Install, update and [remove apps](#the-store). Only packages that the signed
+  list of official apps names, by size and SHA-256, can be installed, so nobody
+  brings code of their own. Removing an app takes its account too.
+
+HTTPS would need
+[about 18 KB for each connection](../tls/README.md), which is not free beside
+an app and a job of the services.
+
+`sumi.local` is announced on this link too, after the same look for a conflict.
+With another Cardputer in the network it is `sumi-2.local`, and so on. A new
+lease moves the Portal to its address. The browser pairs again there, because
+its cookie belongs to the old one.
 
 ## Beside the shell and apps
 
@@ -148,9 +220,9 @@ cable:
 
 | Measured | |
 |---|---:|
-| Requests from the address to the paired desktop | 58 |
-| With two reloads, which mostly ask whether a file changed | 172 |
-| Most connections at once, one request each | 6 |
+| Requests from the address to the paired desktop | 60 |
+| With two reloads, which mostly ask whether a file changed | 178 |
+| Most connections at once, one request each | 7 |
 | The same with keep-alive in Chromium: six for the page and six for requests without a cookie | 12 |
 | Longest request head | 763 bytes |
 
@@ -278,8 +350,8 @@ changed since, the answer is `409 conflict` and nothing happens.
 * **Without the card** an app stays if its file is there, or if it can have
   files in `/accounts`, and the answer is `no_card`. An app with fixed
   servers counts too, as an older version of it may have had an account.
-* **Certificates for Docker** that you copied to `/accounts` yourself stay.
-  The question before the removal says so if there are any.
+* **Certificates and keys for Docker** in `/accounts` stay, whether they came
+  through Settings or you copied them there. The question before the removal says so if there are any.
 * **Adding** a file from the card reads a sector of it, writes it and reads it back in each
   step, so a step waits for an erase and 16 pages of flash. Only official
   packages are added. The consent and the account stay as they are: when an
@@ -291,6 +363,24 @@ changed since, the answer is `409 conflict` and nothing happens.
 * The work is in the room, 14,112 bytes. [`shop.c`](shop.c) keeps 264 bytes
   between two requests, for a package that is on its way.
 
+## Networks
+
+[`networks.c`](networks.c) has the list of the [Wi-Fi
+manager](../wifi/README.md). `/api/settings` says
+`networks` where a build has Wi-Fi, and elsewhere the answer is `missing`.
+
+| Request | |
+|---|---|
+| `GET /api/networks` | `max` and `networks`, each with `id`, `name` and `locked`. The one connected last is first, and those added here wait at the end. |
+| `POST /api/networks` | `{"name", "password"}`. A new one goes to the end. One that is there gets the password and keeps its place. An open network has no password. |
+| `DELETE /api/networks?id=` | Forgets it, and leaves it if it is the one in use. |
+
+The `id` is the bytes of the name in hexadecimal, as a name need not be text.
+A name has 1 to 32 bytes and a password 8 to 63, else the answer is `400
+network`. A ninth is `409 full`. When flash does not take the change,
+the list stays as it was. No answer has a password. None of this turns the radio on by itself. After the first
+network the clock may, as after the setup on the device.
+
 ## Pace
 
 The keyboard, the sound and the Wi-Fi share one loop with the Portal, so
@@ -300,7 +390,9 @@ packets move, [`s3_portal_wait`](portal.c) asks for the next step at once.
 After 4 ms of that, or 2 ms without a packet, the next one is due in a
 millisecond and the others get their turn.
 
-A step that moves bytes reads at most 9 sectors, and an upload to a card
+A step that moves bytes reads at most 9 sectors. The way to the first byte
+of a range is as short: it goes through at most 8 sectors of the FAT in a
+step, and the others get theirs in between. An upload to a card
 with clusters of 512 bytes takes at most 25 sector operations. Three kinds
 of steps take longer. A write that needs a cluster looks for a free one
 where the card says, and reads a sector for each 128 clusters in use that
@@ -376,7 +468,11 @@ and gets wrong bytes, pieces and tokens. It also counts the sectors and the step
 replacement, a rename, a deletion and a new folder.
 The tests never connect to the host's network or a physical card.
 
-Three browser tests use the same bridge. They need Playwright and are run
+`OverWifi` in the same file has a simulated access point: the link, its lease,
+its security and its end. Each rule of [the table](#over-wi-fi) has a test
+there that fails without the check.
+
+Five browser tests use the same bridge. They need Playwright and are run
 by hand, like the browser tests of the full Portal:
 
 * [`desktop.test.cjs`](../tests/desktop.test.cjs) pairs, loads the desktop
@@ -387,16 +483,25 @@ by hand, like the browser tests of the full Portal:
   WebKit. Firefox has not been tried.
 * [`settings.test.cjs`](../tests/settings.test.cjs) opens Settings at 360
   and 1280 pixels in every language: what is shown and saved, a change on
-  the device meanwhile, consent, saved secrets, a changed app, forgetting,
-  a service's profiles, and that nothing is cut off.
+  the device meanwhile, networks up to the last place and with names that are
+  no text, flash that takes nothing, consent, saved secrets, a changed app,
+  forgetting, a service's profiles, Docker's files, and that nothing is cut off.
 * [`store.test.cjs`](../tests/store.test.cjs) removes and adds apps at the
   same widths, from the menu of the file in Files on, with refused files, an
   account that goes and one that has to stay. Then it installs from a
   catalogue of its own and stops one install in the middle.
+* [`windows.test.cjs`](../tests/windows.test.cjs) opens Calendar, Flashcards,
+  Reader, Radio, Music and Recorder in every language: folders that are not
+  there yet, the longest names, a file that the device changed meanwhile,
+  what the Reader keeps, and a song and a recording that play from the middle.
+* [`wifi.test.cjs`](../tests/wifi.test.cjs) opens the Portal of the simulated
+  Wi-Fi link at 390 and 1280 pixels in every language: what the page says of the
+  link, and that no password or key leaves it.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
 opens the Portal through the keyboard, pairs over USB, checks code rotation,
 loads a picture and exits before the last reply is acknowledged. The packager rejects the
 test USB controller and deterministic random source in board images.
 Physical enumeration, host compatibility, transfer rates and reconnecting
-USB Serial/JTAG still require hardware testing.
+USB Serial/JTAG still require hardware testing. So do the speed, the range and
+the power of the Portal over Wi-Fi.

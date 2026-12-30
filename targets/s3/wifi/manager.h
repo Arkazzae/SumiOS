@@ -107,6 +107,23 @@ unsigned s3_wifi_holds(void);
  * any other. The password is wiped in either case. LINK_WIFI may stop the
  * radio, so never call this from a fiber. */
 bool s3_wifi_ask(link_request_t *request);
+/* The networks it knows, for the Portal. The first is the one that was
+ * connected last. False past the end. */
+bool s3_wifi_known(unsigned i, link_name_t *name, bool *locked);
+/* Remember a network without joining it, or a new password for one it knows,
+ * which is "" for an open one. A new one goes to the end of the list, and a
+ * ninth is refused. The store comes first: whatever is not S3_WIFI_KEPT has
+ * changed nothing. A connection stays and nothing is sent. */
+typedef enum {
+    S3_WIFI_KEPT,
+    S3_WIFI_BAD,     /* no name or password that can be one, or nothing to forget */
+    S3_WIFI_FULL,    /* eight already */
+    S3_WIFI_UNSAVED, /* the store took no more */
+} s3_wifi_kept_t;
+s3_wifi_kept_t s3_wifi_remember(const link_name_t *name, const char *password);
+/* As LINK_FORGET, which leaves the network if it is the one in use, but only
+ * once the store has let it go. */
+s3_wifi_kept_t s3_wifi_forget(const link_name_t *name);
 /* Right after the start: stay off until the next one, whatever the stored
  * switch says. It writes nothing. */
 void s3_wifi_keep_off(void);

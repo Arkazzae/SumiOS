@@ -2,6 +2,7 @@
 PROVIDE(rom_read = 0x40000a20);
 PROVIDE(rom_write = 0x40000a14);
 PROVIDE(rom_erase_sector = 0x400009fc);
+PROVIDE(rom_flash_status = 0x40000a5c); /* flash_speed.c: reads one status byte */
 PROVIDE(disable_i = 0x4000186c);
 PROVIDE(enable_i = 0x40001878);
 PROVIDE(disable_d = 0x40001884);

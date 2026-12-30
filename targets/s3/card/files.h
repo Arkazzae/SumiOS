@@ -6,6 +6,8 @@
  * the caller's own files are closed, and the volume stays mounted while the
  * Portal or the rest of the system has any open. */
 void s3_files_release(void);
+/* Clears the buffers that no open file needs, after a file with a secret. */
+void s3_files_wipe(void);
 
 /* The Portal works between the turns of the shell and an app, and has a table
  * of open files of its own. In front of its work it calls this with true and
@@ -13,6 +15,15 @@ void s3_files_release(void);
  * os_error() has for the others. Neither side can use a handle of the other,
  * and a file that one has open is busy for both. */
 os_error_t s3_files_guest(bool on, os_error_t error);
+
+/* The system has one file or folder of its own, for a screenshot. Its `room` of
+ * S3_FILES_OWN bytes, aligned to 8, is lent by the caller from before the
+ * first turn until s3_files_release has run in the last one, then NULL. A turn
+ * begins with true and OS_OK and ends with false and what the first call gave,
+ * as for the Portal. None may begin within one of the Portal. */
+enum { S3_FILES_OWN = 928 };
+void s3_files_own(void *room);
+os_error_t s3_files_turn(bool on, os_error_t error);
 
 /* The table of open files as memory for the owner of a lent card, zeroed and
  * aligned to 8 bytes. NULL unless blocks_lend(true) holds and no file is
@@ -27,6 +38,10 @@ bool s3_card_foreign(void);
 /* Reads from the card now. Looking at "/" need not, and so may miss that the
  * card was taken out. os_error() is OS_NO_CARD without one. */
 bool s3_card_here(void);
+
+/* Whether a file named .app came, went or changed on the card since the last
+ * call, whoever did it: the Portal, an app or the system. */
+bool s3_files_packages(void);
 
 /* Private writer without a directory entry. Only finish with a free
  * path publishes the chain. Closing or passing NULL discards it. */
@@ -43,6 +58,12 @@ bool s3_temp_replace(os_file_t *file, const char *path);
  * go: 0 at the start, else what file_place gave between two entries. */
 uint32_t file_place(const os_folder_t *folder);
 void file_resume(os_folder_t *folder, uint32_t place);
+/* os_seek for a file that is read, in steps: reading at a place far into a
+ * file of many small clusters first looks up each one before it. A call
+ * reads at most FILE_REACH sectors of the table. 1 once it is there, 0 to be
+ * called again, -1 with os_error(). */
+enum { FILE_REACH = 8 };
+int file_reach(os_file_t *file, uint32_t position);
 /* An open file keeps this one from being changed. */
 bool file_held(const char *path);
 /* Whether the card can store every name on this path. */

@@ -11,8 +11,21 @@
 | `Fn` + `-`, `Fn` + `=` | Quieter, louder. On the home screen, the launcher and Settings, not inside an app |
 | `Fn` + `M` | Sound off and on, in the same places |
 | `Fn` + `A` | The account of the app that is open, if it uses one |
+| `Fn` + `P` | A picture of the screen, see [Screenshots](apps.md#screenshots) |
+| `Fn` + `L` | Locks the device now, once it has a [PIN](lock.md) |
+| `Fn` + `N` | Opens [Notifications](#notifications). Closes the app first |
 
 The first key on a dark screen only lights it.
+
+### If an emulator freezes
+
+Press `G0` once. If the emulator still does not respond, **hold `G0` for
+3 seconds and release it**. The second core can then restart SumiOS.
+Unsaved progress can be lost. In a responsive game, save in the game first
+and exit through the pause menu.
+
+The monitor runs while the second core handles the emulator's display. If
+the system is still accessing the card, let the transfer finish and retry.
 
 ## Home
 
@@ -24,6 +37,7 @@ The first key on a dark screen only lights it.
 | `←` `→` | Switches between the things that are running |
 | `↓` | Moves to the controls of what is running, or opens its app |
 | `Space` | Pauses and resumes. Turns off a timer that rings |
+| `↑` | Opens [Notifications](#notifications) |
 
 In the controls:
 
@@ -53,6 +67,24 @@ With the **Agenda** clock face and nothing running, `↓` opens Calendar.
 | `Enter` | Opens it |
 | `Backspace` | Deletes a letter. With none left, goes back |
 | `Esc` | Back |
+
+## Notifications
+
+Reminders of Calendar, messages from other apps, timers that have rung and a low battery all come here. A new one shows at the top of the screen for four seconds with a short sound. Until you have seen it, a small bell stands next to the battery.
+
+<img src="../../tests/screens/notices-list-en.png" width="240" alt="The list of notifications">
+
+| Key | What it does |
+| --- | --- |
+| `↑` `↓` | Moves in the list |
+| `Enter` | Opens the app it came from. On **Clear all** below the last one, clears the list |
+| `Backspace` | Takes one away |
+| `M` | Mutes the app, or lets it notify you again. Its timers still ring |
+| `Esc` | Goes home |
+
+The list keeps the newest twelve, at most eight from one app, until the Cardputer restarts. Reminders for later survive a restart. One that was due while the device was off comes when it starts.
+
+A game, an emulator and a recording are not disturbed: the notification only goes to the list. A timer rings all the same. **Settings → Notifications** has **Do not disturb**, the sound and the muted apps.
 
 ## Lists and questions
 

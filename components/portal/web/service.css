@@ -1,17 +1,6 @@
 /* App windows share the desktop chrome. Resize the app against its own pane. */
 .ext { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--deep); }
 .ext-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; }
-.account-panel { flex: 1; min-height: 0; overflow: auto; }
-.account-list { padding: 0 24px 24px; }
-.account-list button {
-  width: 100%; padding: 13px 0; color: inherit; background: none; display: flex;
-  gap: 14px; align-items: center; border: 0; border-bottom: 1px solid var(--line); text-align: left;
-}
-.account-list button:hover strong { text-decoration: underline; }
-.account-list span { min-width: 0; flex: 1; }
-.account-list .shop-icon { flex: none; }
-.account-list small { display: block; color: var(--quiet); margin-top: 3px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-
 .svc {
   --bg: #101317; --pane: #171b20; --rule: #30373f; --faint: #abb5c0; --accent: #9ecbff;
   --selected: #203851; --fg: #f3f5f8; --action: #9ecbff; --on-action: #10233a;
@@ -50,32 +39,16 @@
 .svc-guide, .svc-settings { max-width: 690px; padding: 24px; width: 100%; margin: 0 auto; }
 .svc-guide h2 { margin-top: 26px; }
 .svc-guide p { line-height: 1.6; }
-.svc-guide code { color: var(--accent); }
 .svc-settings .svc-help { margin-top: 9px; }
 .svc-profile { border: 0; padding: 0; margin: 22px 0; min-width: 0; }
-.svc-profile legend { margin-bottom: 7px; padding: 0; font-size: 16px; font-weight: 650; width: 100%; line-height: 34px; overflow-wrap: anywhere; }
-.svc-profile .remove { float: right; color: var(--faint); font-size: 13px; margin-right: -10px; }
 .svc-profile label { display: flex; align-items: center; gap: 16px; border-top: 1px solid var(--rule); padding: 8px 0; }
 .svc-profile label span { width: 33%; }
 .svc-profile label:not(.check) input { flex: 1; }
-.svc-profile label.check span { width: auto; flex: 1; }
 .svc-profile input[type=checkbox] { width: 18px; height: 18px; }
 .svc-settings .svc-actions {
   position: sticky; bottom: -1px; padding: 12px 0; background: var(--bg); border-top: 1px solid var(--rule);
 }
 .svc-settings .svc-actions button:first-child { margin-right: auto; }
-
-/* An account of an app, in Settings. */
-.account-status { position: sticky; top: 0; z-index: 1; margin: 0; padding: 0 24px; font-size: 13px; color: var(--quiet); background: var(--win); }
-.account-status[data-error=true] { color: #ffba83; }
-.account-status:not(:empty) { padding-block: 10px; }
-.svc.account-form { background: none; padding: 16px 24px; }
-.account-form p { margin: 10px 0 0; line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
-.account-form .svc-settings { margin: 0; padding: 0; }
-.account-form .svc-profile .remove { margin-right: 0; }
-.account-form .svc-settings .svc-actions { position: static; background: none; }
-.account-form .svc-actions { margin-top: 12px; }
-.account-form > button { align-self: start; margin-top: 12px; border: 1px solid var(--rule); }
 
 /* A question about files, in the place of the window's frame, and how each upload went, under it.
    Names keep their spaces, so that none can push the end of a name out of sight. */

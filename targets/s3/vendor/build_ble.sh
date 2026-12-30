@@ -29,7 +29,7 @@ ours="$freestanding $common -std=c17 -DS3_BOOT_APPS -DS3_VENDOR_BLE ${S3_VENDOR_
 objects="$dir/ble/phy_init_data.o"
 mute=vendor/ble_mute.c wrap=,--wrap=r_sch_prog_push speaks=
 [ "${S3_VENDOR_SPEAKS:-0}" = 0 ] || mute='' wrap='' speaks=speaks
-for src in vendor/kernel.c vendor/heap.c vendor/port_s3.c vendor/port_s3.S vendor/across.c vendor/radio.c \
+for src in vendor/kernel.c vendor/heap.c vendor/port_s3.c core1.c vendor/port_s3.S vendor/across.c vendor/radio.c \
            vendor/ble_osi.c vendor/ble_parts.c vendor/bluetooth.c vendor/ring.c vendor/hci.c vendor/watch.c vendor/data.c $mute \
            memory.c app_string.c; do
     obj="$dir/ble/vendor-${src##*/}.o"          # the name that ram.list goes by

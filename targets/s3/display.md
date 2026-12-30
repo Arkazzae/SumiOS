@@ -24,7 +24,8 @@ its pictures this way, through [show.c](show.c) with two strips.
 keeps 128 bytes of its own. Between start and stop only the calls of
 `display.h` may use the panel. `s3_panel_probe` and `s3_panel_madctl` are
 allowed between pictures, never from `s3_display_window` to the last strip:
-they raise CS.
+they raise CS. Between pictures the memory of the strips is free, which the
+[screenshot](shot.h) uses. `s3_show_lend` gives it out.
 
 There are no interrupts. A queued strip starts at the next call of
 `s3_display_send`, `_strip`, `_window` or `_poll`. No call waits for the wire
@@ -119,6 +120,14 @@ a missing end of transfer or a command that does not finish stops both ends,
 resets SPI2 and channel 1 and sets `s3_display_failed` until the next
 `s3_display_start` or `s3_display_again`. `s3_display_error` says which. `memory` is not read after
 that. The panel stays in column order until stop or start.
+
+## The other CPU
+
+While a large app is open CPU1 sends the end of each picture ([send.c](send.c)).
+CPU0 calls `s3_display_lend` between two strips, with those that are queued. CPU1
+calls `s3_display_take` first, as the limit of the strip on the wire counts the
+cycles of the CPU that calls. A failure on CPU1 only stops the queue. The resets
+write registers that the sound's driver writes too, so `s3_display_back` does them.
 
 ## Tests
 

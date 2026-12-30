@@ -3,6 +3,7 @@
 #include "voice.h"
 #include "board/audio.h"
 #include "bus.h"
+#include "card/blocks.h"
 #include "card/files.h"
 #include "es8311.h"
 #include "i2s.h"
@@ -52,6 +53,33 @@ bool s3_voice_pending(void)
 static bool put(uint8_t reg, uint8_t value)
 {
     return s3_bus_write(ES_ADDRESS, reg, &value, 1);
+}
+
+/* A finished block of a package's microphone: for nobody during the warm-up,
+ * then for the queue, which has room. */
+static void keep(const int16_t *samples)
+{
+    if (memo.next == WAKE) {
+        if (memo.skip)
+            --memo.skip;
+        else
+            s3_pcm_push(samples);
+    }
+    s3_rx_release();
+}
+
+/* While the card is busy, from below the app's file calls. Only moves
+ * blocks: the codec, a fault and an overrun wait for record(). The built-in
+ * recorder writes to the card with a block in its hands, so it is left out. */
+void blocks_meanwhile(void)
+{
+    const int16_t *samples;
+    if (!memo.mic || !s3_pcm_input())
+        return;
+    for (unsigned i = 0; i < S3_BUFFERS && !s3_pcm_full() && s3_rx_take(&samples) > 0; ++i) {
+        keep(samples);
+        memo.began = false; /* The ring may be empty at the next step. */
+    }
 }
 
 bool s3_voice_input_start(void)
@@ -235,12 +263,27 @@ bool s3_voice_key(unsigned key)
 
 static int input_failure(void)
 {
-    /* A package owns its open files. Only stop the device in that case. */
+    /* A package owns its open files and what it has not read yet. Only stop
+     * the device in that case. */
     if (s3_pcm_input())
-        s3_pcm_close();
+        s3_pcm_fail();
     else
         stop(VOICE_AUDIO_ERROR);
     return S3_SILENT;
+}
+
+/* Nobody took the blocks for a whole ring. A listener goes on with the newest
+ * sound, without what waits from before the gap, and in the warm-up nothing is
+ * lost. A recording would have a gap. The codec keeps its registers. */
+static bool restart(void)
+{
+    if (!s3_rx_overrun() || !(s3_pcm_newest() || memo.next < WAKE || memo.skip))
+        return false;
+    s3_pcm_clear();
+    s3_rx_stop();
+    memo.began = false;
+    memo.mic = s3_rx_start(); /* Without its clock the codec cannot be told to stop. */
+    return memo.mic;
 }
 
 static int record(uint32_t now)
@@ -262,22 +305,34 @@ static int record(uint32_t now)
     memo.began = true;
     /* Catch up after a package draw without holding the scheduler through
      * multiple SD writes in the built-in recorder. */
-    unsigned limit = s3_pcm_input() ? S3_BUFFERS : 1;
+    bool package = s3_pcm_input();
+    unsigned limit = package ? S3_BUFFERS : 1;
     int slot;
     do {
         const int16_t *samples;
+        if (package && s3_pcm_full() && !s3_rx_overrun()) {
+            /* The ring holds the next blocks until the app has read some. */
+            memo.last = now;
+            slot = 0;
+            break;
+        }
         slot = s3_rx_take(&samples);
+        if (slot < 0 && package && restart()) {
+            slot = 0;
+            break;
+        }
         if (slot < 0 || (!slot && now - memo.last > 60))
             return input_failure();
         if (!slot)
             break;
         memo.last = now;
+        if (package) {
+            keep(samples);
+            continue;
+        }
         if (memo.next == WAKE) {
             if (memo.skip) {
                 --memo.skip;
-            } else if (s3_pcm_input()) {
-                if (!s3_pcm_push(samples))
-                    return input_failure();
             } else {
                 if (!os_write(memo.file, samples, BLOCK)) {
                     stop(VOICE_CARD_ERROR);
@@ -315,10 +370,12 @@ int s3_voice_step(uint32_t now, unsigned volume)
         scan();
     if (!volume && memo.ui.state == VOICE_PLAY)
         stop(VOICE_MUTED);
-    if (!volume && s3_pcm_queued())
-        s3_pcm_close();
+    if (!volume)
+        s3_pcm_mute();
     int delay = s3_speaker_step(now, volume);
-    if (delay == S3_SPEAKER_ERROR && s3_pcm_active())
+    /* An app with nothing queued, as behind the lock, has lost nothing. Its
+     * next samples try the speaker again. */
+    if (delay == S3_SPEAKER_ERROR && s3_pcm_queued())
         s3_pcm_close();
     if (delay == S3_SPEAKER_ERROR && memo.ui.state == VOICE_PLAY)
         stop(VOICE_AUDIO_ERROR);

@@ -54,6 +54,8 @@
   "day_7": "воскресенье",
   "date": "{{weekday}}, {{date, number}} {{month}}",
   "date_year": "{{weekday}}, {{date, number}} {{month}} {{year, number}}",
+  "day_month": "{{date, number}} {{month}}",
+  "day_month_year": "{{date, number}} {{month}} {{year, number}}",
   "until": "до {{day}}",
   "day_time": "{{day}}, {{time}}",
   "today": "сегодня",
@@ -112,5 +114,5 @@
   "too_many_files_one": "Показан только {{count}} файл",
   "too_many_files_few": "Показаны только {{count}} файла",
   "too_many_files_many": "Показаны только {{count}} файлов",
-  "alert": "Через 10 мин: {{title}}"
+  "starts_at": "Начало в {{time}}"
 }

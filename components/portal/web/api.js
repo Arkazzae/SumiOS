@@ -15,6 +15,9 @@ export const onSessionLost = f => { lost = f }
 
 // Paths go in the query with every byte escaped, so that + and spaces mean what they say.
 export const q = path => encodeURIComponent(path)
+// What a timer asks for, and every request that follows from it, carries this mark. The device
+// ends the Portal over Wi-Fi after ten minutes without use, and an open page alone is no use.
+export const marked = (url, timer) => timer ? `${url}${url.includes('?') ? '&' : '?'}auto=1` : url
 export const fileUrl = (path, download) => `/api/file?path=${q(path)}${download ? '&download=1' : ''}`
 
 async function check(res) {
@@ -42,16 +45,16 @@ export async function request(method, url, { json, body, signal } = {}) {
   return check(res)
 }
 
-export const get = async url => (await request('GET', url)).json()
+export const get = async (url, timer) => (await request('GET', marked(url, timer))).json()
 export const post = async (url, json) => (await request('POST', url, { json: json ?? {} })).json()
-export const bytes = async path => new Uint8Array(await (await request('GET', fileUrl(path))).arrayBuffer())
-export const text = async path => (await request('GET', fileUrl(path))).text()
+export const bytes = async (path, timer) => new Uint8Array(await (await request('GET', marked(fileUrl(path), timer))).arrayBuffer())
+export const text = async (path, timer) => (await request('GET', marked(fileUrl(path), timer))).text()
 // A device with little memory gives a long folder in pieces. `next` is where the rest starts.
-export async function list(path) {
+export async function list(path, timer) {
   const url = `/api/files?path=${q(path)}`
-  const { next, ...all } = await get(url)
+  const { next, ...all } = await get(url, timer)
   for (let after = next; after;) {
-    const { next, entries, ...rest } = await get(`${url}&after=${after}`)
+    const { next, entries, ...rest } = await get(`${url}&after=${after}`, timer)
     all.entries.push(...entries)
     Object.assign(all, rest)
     after = next > after ? next : 0
@@ -90,8 +93,9 @@ export function freeName(taken, make, start = 1) {
 }
 
 // What a card can store in a name: characters it refuses become a dash, spaces and dots at the
-// ends go, as the device's apps do it.
-export function cleanName(s, max = 240) {
+// ends go, as the device's apps do it. A whole path has at most 255 bytes, and the default leaves
+// room for the folder of an app, an ending, and what tells a copy from the first.
+export function cleanName(s, max = 220) {
   let out = s.replace(/[\x00-\x1f\x7f\\/:*?"<>|]/g, '-').replace(/^[ .]+/, '').replace(/[ .]+$/, '')
   while (new TextEncoder().encode(out).length > max) out = [...out].slice(0, -1).join('')
   return out.replace(/[ .]+$/, '')

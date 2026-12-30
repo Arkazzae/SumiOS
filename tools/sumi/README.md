@@ -1,6 +1,6 @@
 # sumi
 
-The command line for the web portal. It pairs with a device on the home network and moves files to and from its card.
+The command line for the web portal. It pairs with a device over its USB cable and moves files to and from its card.
 
 On the experimental [native USB Portal](../../targets/s3/net/README.md), open Settings → Portal → USB Portal and run `sumi pair 192.168.77.1`. The supported commands are `pair`, `status`, `ls`, `get`, `put` to a new name, and `logout`. Pair again each time you reopen the Portal. The other examples below require the full Portal.
 
@@ -15,7 +15,7 @@ ln -s "$PWD/tools/sumi/sumi" ~/.local/bin/sumi
 While the portal is on, the device's screen shows its address and a 6-digit code.
 
 ```sh
-sumi pair 192.168.1.20      # or sumi.local; asks for the code
+sumi pair 192.168.77.1      # or sumi.local; asks for the code
 ```
 
 The token goes in `~/.config/sumi/devices.json`, readable only by you, and the device becomes the default. `-d <address>` or `SUMI_DEVICE` picks another one. `sumi logout` ends this computer's session; `sumi logout --all` ends every session on the device, browsers too.

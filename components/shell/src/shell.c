@@ -26,6 +26,8 @@ void redraw(shell_t *sh)
 
 void go(shell_t *sh, shell_screen_t screen)
 {
+    if (sh->screen == SHELL_NOTICES && screen != SHELL_NOTICES)
+        inbox_left(sh->config->inbox);
     sh->screen = (uint8_t)screen;
     redraw(sh);
 }
@@ -83,7 +85,9 @@ const char *device_text(const shell_t *sh, char out[LINK_NAME_MAX + 1], int devi
 
 ui_status_t status(const shell_t *sh, const char *left)
 {
-    return (ui_status_t){left, sh->wifi, sh->battery};
+    const link_portal_t *p = &sh->config->link->portal;
+    return (ui_status_t){left, sh->wifi, sh->battery, unread(sh) > 0, false,
+                         p->state == LINK_PORTAL_ON && !p->usb};
 }
 
 int32_t utc_minutes(const shell_t *sh, int64_t at)
@@ -222,6 +226,10 @@ void shell_link(shell_t *sh)
         drive_link(sh);
         return;
     }
+    if (sh->edit == EDIT_GUEST) {
+        guest_link(sh);
+        return;
+    }
     editor_link(sh);
     page_link(sh);
     redraw(sh);
@@ -271,6 +279,9 @@ static bool take(shell_t *sh, os_key_t key, int64_t now)
         break;
     case SHELL_STORE:
         store_key(sh, key, now);
+        break;
+    case SHELL_NOTICES:
+        notices_key(sh, key, now);
         break;
     }
     return true;
@@ -333,6 +344,11 @@ bool shell_typing(const shell_t *sh)
     return shell_text(sh) >= SHELL_TEXT_FIELD;
 }
 
+bool shell_secret(const shell_t *sh)
+{
+    return sh->edit == EDIT_PASSWORD || sh->edit == EDIT_PAIRING || sh->edit == EDIT_PORTAL;
+}
+
 void shell_go_home(shell_t *sh)
 {
     sh->strip = THING_NONE;
@@ -349,6 +365,12 @@ void shell_go_home(shell_t *sh)
     }
     if (sh->edit == EDIT_DRIVE && sh->config->link->drive.state != LINK_DRIVE_OFF)
         ask(sh, LINK_DRIVE_CLOSE);
+    if (guest_holds(sh)) {
+        guest_key(sh, (os_key_t){OS_KEY_ESC, 0, OS_PRESS}, 0);
+        return;
+    }
+    if (sh->edit == EDIT_GUEST)
+        ask(sh, LINK_GUEST_CLOSE);
     sh->controls = false;
     if (sh->joining == 1)
         ask(sh, LINK_STOP);
@@ -474,6 +496,7 @@ static bool clock_shown(const shell_t *sh)
     case SHELL_HOME:
         return true;
     case SHELL_LAUNCHER:
+    case SHELL_NOTICES: /* Today becomes yesterday. */
         return true;
     case SHELL_SEARCH:
         return sh->cities;
@@ -521,6 +544,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
                 draw_quiet(sh, s, at, sh->trying, say(sh, (text_t)(TEXT_FACE_1 + sh->trying)));
             else if (sh->edit == EDIT_DRIVE)
                 draw_drive(sh, s, at);
+            else if (sh->edit == EDIT_GUEST)
+                draw_guest(sh, s, at);
             else if (sh->edit)
                 draw_editor(sh, s);
             else
@@ -531,6 +556,9 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             break;
         case SHELL_STORE:
             draw_store(sh, s, scene, at);
+            break;
+        case SHELL_NOTICES:
+            draw_notices(sh, s, scene, at);
             break;
         }
     }
@@ -543,6 +571,10 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         ui_dialog_t dialog = sh->dialog;
         if (sh->asking >= ASK_REMOVE)
             store_dialog(sh, &dialog, text);
+        else if (sh->asking == ASK_MUTE)
+            dialog.title = notices_app(sh, sh->muting);
+        else if (sh->asking == ASK_GUEST)
+            guest_dialog(sh, &dialog, text, sizeof text);
         else if (sh->asking == ASK_DEVICE)
             dialog.title = device_text(sh, name, sh->device);
         else if (sh->asking && !dialog.title)
@@ -582,7 +614,8 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
     const ui_spring_t *moves =
         sh->over >= 0                  ? NULL
         : sh->screen == SHELL_LAUNCHER ? &sh->launcher
-        : sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP || sh->screen == SHELL_STORE
+        : sh->screen == SHELL_SETTINGS || sh->screen == SHELL_SETUP || sh->screen == SHELL_STORE ||
+                sh->screen == SHELL_NOTICES
             ? &sh->scroll
             : NULL;
     bool games = sh->over < 0 && sh->screen == SHELL_LAUNCHER && sh->group;
@@ -592,7 +625,9 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
         sh->due = (floor_div(at + sh->utc, MINUTE_US) + 1) * MINUTE_US - sh->utc;
     else
         sh->due = INT64_MAX;
-    int64_t live = live_due(sh, at);
+    int64_t live = live_due(sh, at), choice = guest_due(sh, at);
+    if (choice < sh->due)
+        sh->due = choice;
     if (live < sh->due)
         sh->due = live;
     if (sh->again && sh->again < sh->due)

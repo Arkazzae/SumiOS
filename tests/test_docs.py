@@ -50,7 +50,8 @@ HEADERS = [ROOT / "sdk/include/sumios.h", *sorted((ROOT / "sdk/include/sumios").
              for name in ("types", "color", "surface", "shape", "path", "text", "number"))]
 CC = os.environ.get("CC", "cc").split()
 INCLUDE = [f"-I{ROOT / folder}" for folder in
-           ("components/gfx/include", "components/player/include", "sdk/include", "tools", "tests")]
+           ("components/gfx/include", "components/player/include", "components/inbox/include",
+            "components/system/include", "sdk/include", "tools", "tests")]
 FLAGS = ["-std=c17", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror", *INCLUDE]
 SAN = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
 
@@ -162,7 +163,7 @@ class Reference(unittest.TestCase):
 
     def test_the_headers_are_understood(self):
         self.assertEqual((sum(n.startswith("os_") for n in EXPORTS),
-                          sum(n.startswith("gfx_") for n in EXPORTS)), (74, 23))
+                          sum(n.startswith("gfx_") for n in EXPORTS)), (82, 23))
         self.assertEqual([name for name in EXPORTS if name not in FUNCTIONS], [])
 
     def test_apps_see_only_what_the_device_has(self):
@@ -466,6 +467,8 @@ class BuildErrors(unittest.TestCase):
                        put(names={"polish": "Licznik"}), put(name=""), put(names={"ja": "数"}),
                        put(cover="none.png"), put(version=1), put(names=["pl"]), put(icon="no.svg"),
                        put(network={"hosts": ["https://a.example"]}), put(network={}),
+                       put(opens=["EPUB"]), put(opens=[]), put(opens=["txt", "txt"]),
+                       put(author=""), put(author="数"), put(author="SumiOS"), put(author=1),
                        lambda app, info: info.pop("version") and None,
                        lambda app, info: (app / "app.json").unlink() or "",
                        lambda app, info: '{\n  "id": "tally"\n  "name": "Tally"\n}',
@@ -576,25 +579,33 @@ SHELL = "components/shell/src/"
 LIVE, HOME, LAUNCHER = SHELL + "live.c", SHELL + "home.c", SHELL + "launcher.c"
 SEARCH, SETTINGS = SHELL + "search.c", SHELL + "settings.c"
 ACCOUNT = "targets/s3/account.c"
+DESKTOP = "targets/s3/desktop.c"
 LETTER = "a letter or digit"
 G0 = ("targets/s3/runtime.c", "event = (os_key_t){.code = GO_HOME, .kind = OS_PRESS}")
 # The tables of docs/owner/keys.md in their order, up to the one about typing, which
 # test_typing runs. For each row its keys, and for each key the file that handles it.
+NOTICES, DESKTOP = "components/shell/src/notices.c", "targets/s3/desktop.c"
 KEYS = [
     [("G0", {"G0": G0}), ("Esc", {"Esc": SETTINGS}),
      ("Fn - Fn =", {"Fn": (LIVE, "(key.held & OS_FN) && (volume_step(key.code)"),
                     "-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
      ("Fn M", {"Fn": LIVE, "M": (LIVE, "key.code == 'M'")}),
-     ("Fn A", {"Fn": (ACCOUNT, "event->held & OS_FN"), "A": (ACCOUNT, "event->code == 'A'")})],
+     ("Fn A", {"Fn": (ACCOUNT, "event->held & OS_FN"), "A": (ACCOUNT, "event->code == 'A'")}),
+     ("Fn P", {"Fn": (DESKTOP, "!(event->held & OS_FN)"), "P": (DESKTOP, "case 'p':")}),
+     ("Fn L", {"Fn": (DESKTOP, "event->held & OS_FN"), "L": (DESKTOP, "case 'l':")}),
+     ("Fn N", {"Fn": (DESKTOP, "event->held & OS_FN"), "N": (DESKTOP, "case 'n':")})],
     [("Enter →", {"Enter": HOME, "→": HOME}), ("", {LETTER: (HOME, "start_search(")}),
      ("- =", {"-": (LIVE, "code == '-'"), "=": (LIVE, "code == '='")}),
-     ("← →", {"←": LIVE, "→": LIVE}), ("↓", {"↓": LIVE}), ("Space", {"Space": (LIVE, "case ' ':")})],
+     ("← →", {"←": LIVE, "→": LIVE}), ("↓", {"↓": LIVE}), ("Space", {"Space": (LIVE, "case ' ':")}),
+     ("↑", {"↑": HOME})],
     [("← →", {"←": LIVE, "→": LIVE}), ("Enter Space", {"Enter": LIVE, "Space": (LIVE, "case ' ':")}),
      ("↓", {"↓": LIVE}), ("↑ Esc", {"↑": LIVE, "Esc": LIVE})],
     [("← →", {"←": LAUNCHER, "→": LAUNCHER}), ("Enter", {"Enter": LAUNCHER}),
      ("", {LETTER: (LAUNCHER, "start_search(")}), ("Esc", {"Esc": LAUNCHER})],
     [("↑ ↓", {"↑": SEARCH, "↓": SEARCH}), ("Enter", {"Enter": SEARCH}),
      ("Backspace", {"Backspace": SEARCH}), ("Esc", {"Esc": SEARCH})],
+    [("↑ ↓", {"↑": NOTICES, "↓": NOTICES}), ("Enter", {"Enter": NOTICES}),
+     ("Backspace", {"Backspace": NOTICES}), ("M", {"M": (NOTICES, "case 'M':")}), ("Esc", {"Esc": NOTICES})],
     [("↑ ↓", {"↑": SETTINGS, "↓": SETTINGS}), ("← →", {"←": SETTINGS, "→": SETTINGS}),
      ("Enter", {"Enter": SETTINGS}), ("Esc", {"Esc": SETTINGS})],
 ]
@@ -612,21 +623,31 @@ NUMBERS = [
      "components/portal/include/portal/auth.h", "PORTAL_WRONG_TO_LOCK = 3,"),
     ("usb.md", "wait 30 seconds", "odczekać 30 sekund",
      "components/portal/include/portal/auth.h", "PORTAL_FIRST_WAIT = 30,"),
+    ("lock.md", "4 to 8 digits", "od 4 do 8 cyfr", "targets/s3/lock.h", "S3_PIN_LEAST = 4, S3_PIN_MOST = 8,"),
+    ("lock.md", "After five wrong ones", "Po pięciu złych", "targets/s3/lock.h", "S3_LOCK_TRIES = 5 "),
+    ("lock.md", "wait 30 seconds, and after each one more 1, 2, 5 and then 15 minutes",
+     "czekasz 30 sekund, a po każdym kolejnym 1, 2, 5 i potem 15 minut",
+     "targets/s3/lock.c", "{30, 60, 120, 300, 900}"),
     ("troubleshooting.md", "for 15 seconds", "przez 15 sekund",
      "targets/s3/guard.h", "S3_GUARD_LIMIT = 15000,"),
 ]
 
 
 def screen_texts(language):
-    """Texts quoted from the system, the Portal and the Game Boy pause menu."""
+    """Texts quoted from the system, the Portal and individual apps."""
     def strings(value):
         if isinstance(value, dict):
             value = list(value.values())
         return [s for v in value for s in strings(v)] if isinstance(value, list) else [value]
 
-    return [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text",
-                            "apps/gameboy/text")
+    texts = [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text",
+                            "apps/gameboy/text", "apps/sushi/text")
             for s in strings(json.loads((ROOT / folder / f"{language}.json").read_text(encoding="utf-8")))]
+    files = json.loads((ROOT / "apps/files/text" / f"{language}.json").read_text(encoding="utf-8"))
+    reader = json.loads((ROOT / "apps/reader/app.json").read_text(encoding="utf-8"))
+    name = reader["names"].get(language, reader["name"])
+    texts.append(files["open_with"].replace("{{app}}", name))
+    return texts
 
 
 def on_screen(quote, texts):
@@ -784,7 +805,8 @@ int main(void)
         self.assertTrue(set(opened) <= set(fixture))
         build = " ".join((ROOT / "targets/s3/README.md").read_text(encoding="utf-8").split())
         self.assertIn(f"tour opens {len(opened)} of {len(fixture)} packages", build)
-        self.assertEqual(set(fixture) - set(opened), {"gameboy", "nes", "p8", "radio", "vpn"})
+        self.assertEqual(set(fixture) - set(opened), {"nes", "p8", "radio", "vpn"})
+        self.assertTrue({"gameboy", "snes", "sms", "pce", "gba"}.isdisjoint(starter + fixture))
 
 
 class Links(unittest.TestCase):

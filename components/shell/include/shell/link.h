@@ -115,6 +115,9 @@ typedef enum {
     LINK_PORTAL_NO_MEMORY,   /* Not enough memory to start. */
     LINK_PORTAL_NOT_STARTED, /* The server did not start. */
     LINK_PORTAL_USB_DISCONNECTED,
+    LINK_PORTAL_OPEN_NETWORK, /* The network has no password. */
+    LINK_PORTAL_FORGOTTEN,    /* No browser asked for anything for ten minutes. */
+    LINK_PORTAL_WRONG_CODES,  /* Too many of them. */
 } link_portal_why_t;
 
 enum { LINK_HOST_MAX = 15 }; /* Bytes of the mDNS name the portal holds, such as sumi-2.local. */
@@ -159,10 +162,70 @@ typedef struct {
     uint32_t written;   /* KB the card has got from the computer. */
 } link_drive_t;
 
+/* Another firmware from the memory card, in the place of the system's second slot. */
+typedef enum {
+    LINK_GUEST_LIST,
+    LINK_GUEST_READING,    /* A file, for the first time. Nothing has changed yet. */
+    LINK_GUEST_FOUND,      /* It can be copied. */
+    LINK_GUEST_LOSE,       /* It can, but `lose` apps would be gone: asked before the copy. */
+    LINK_GUEST_COPYING,
+    LINK_GUEST_READY,      /* In flash, and one key from its start. */
+    LINK_GUEST_LEAVING,    /* It starts in a moment. */
+    LINK_GUEST_REMOVING,
+    LINK_GUEST_MOVING,     /* The system copies itself to its first slot, */
+    LINK_GUEST_RESTARTING, /* and starts from there. */
+    LINK_GUEST_CUT,        /* The copy of `file` was stopped, or the power went. Said once. */
+    LINK_GUEST_BACK,       /* The one in flash ended by itself, for `why`. */
+    LINK_GUEST_IN_WAY,     /* A system update needs its place. */
+    LINK_GUEST_FAILED,     /* For `why`. */
+} link_guest_state_t;
+
+typedef enum {
+    LINK_GUEST_NOT_FIRMWARE,
+    LINK_GUEST_OTHER_CHIP,
+    LINK_GUEST_DAMAGED,
+    LINK_GUEST_ENCRYPTED,
+    LINK_GUEST_UNSUPPORTED, /* Whole, but not laid out as the system can start it. */
+    LINK_GUEST_TOO_LARGE,   /* `takes` and `most` say how much. */
+    LINK_GUEST_NO_CARD,
+    LINK_GUEST_CARD_ERROR,
+    LINK_GUEST_FLASH,
+    LINK_GUEST_SETTLING,    /* The system is still on trial after an update. */
+    LINK_GUEST_BUSY,
+    LINK_GUEST_NO_START,
+    LINK_GUEST_STOPPED,     /* BACK: three short runs in a row. */
+} link_guest_why_t;
+
+enum { LINK_GUEST_NAME = 64 }; /* Bytes of a name, the zero included. */
+typedef struct {
+    char name[LINK_GUEST_NAME];
+    uint32_t size;
+} link_guest_file_t;
+
+typedef struct {
+    uint8_t state, why;  /* link_guest_state_t, and link_guest_why_t with BACK and FAILED. */
+    uint8_t percent;     /* READING, COPYING and MOVING. */
+    uint8_t give, lose;  /* Apps that make room, and those of them that are nowhere else. */
+    uint8_t count;       /* Of `files`. */
+    bool card;           /* There is one. */
+    bool here;           /* One is in flash, `name`. */
+    bool warned;         /* The owner has once read what it may do. */
+    bool aside;          /* The system has to move first. */
+    uint32_t size, done; /* KB of `file`, and how many of them are in flash. */
+    uint32_t takes, most; /* KB it takes in flash, and that there are. */
+    char name[LINK_GUEST_NAME], file[LINK_GUEST_NAME];
+    const link_guest_file_t *files; /* By name. Until the next change. */
+} link_guest_t;
+
+/* With LINK_GUEST_OPEN, why the page opens. */
+enum { LINK_GUEST_CHOICE, LINK_GUEST_CAME_BACK, LINK_GUEST_FOR_UPDATE };
+/* With LINK_GUEST_READ, `file` once more instead of one of the list. */
+enum { LINK_GUEST_SAME = 255 };
+
 enum {
     LINK_APPS_MAX = 16,      /* One page of the store. */
     LINK_APP_ICON_MAX = 512, /* Bytes of a packed icon, as tools/apps/publish.py allows. */
-    LINK_APP_FILE_MAX = 95,
+    LINK_APP_FILE_MAX = 63, /* tools/apps/publish.py makes at most 41 bytes. */
     LINK_APP_SUMMARY_MAX = 127,
 };
 
@@ -177,6 +240,7 @@ typedef enum {
 typedef struct {
     char id[16];
     char name[32]; /* In the language of the device. */
+    char author[32]; /* Empty for the project's own apps. */
     char summary[LINK_APP_SUMMARY_MAX + 1];
     char version[16], have[16]; /* Offered, and installed or "". */
     uint8_t state;              /* link_app_state_t */
@@ -257,6 +321,15 @@ typedef struct {
     int16_t tilt[3];       /* In LINK_MOTION_ON, in thousandths of g. */
 } link_device_t;
 
+/* The PIN. The system asks for it on a screen of its own, so no digit comes through here. */
+typedef enum { LINK_LOCK_DARK, LINK_LOCK_MINUTE, LINK_LOCK_FIVE, LINK_LOCK_START } link_lock_when_t;
+
+typedef struct {
+    bool available; /* Offered only by builds that can lock. */
+    bool pin;       /* One is set. */
+    uint8_t when;   /* link_lock_when_t */
+} link_lock_t;
+
 typedef struct {
     struct {
         bool on;        /* The switch in Settings. */
@@ -288,14 +361,19 @@ typedef struct {
     bool portal_usb_available; /* Offered only by builds with USB Ethernet. */
     link_portal_t portal;
     link_drive_t drive;
+    bool guest_page;           /* Another firmware can be started, see LINK_GUEST_OPEN. */
+    bool guest_here;           /* One is in flash, so there is no room for an update. */
+    const link_guest_t *guest; /* While its page is open, else NULL. */
     link_store_t store;
     link_device_t device;
+    link_lock_t lock;
     bool fixed_firmware; /* No update channel. */
     bool card_update;    /* But a file on the card can bring one. */
     bool usb_portal;     /* The portal over USB is a view of the system's own, which starts it. */
     bool no_weather;     /* No provider for the Weather face. */
     bool internet;       /* The system has a list of what its apps may contact. */
     bool accounts;       /* And one of the accounts they use. */
+    bool outside;        /* And one of the apps from outside that the owner allowed. */
 } link_t;
 
 typedef enum {
@@ -331,6 +409,20 @@ typedef enum {
     LINK_ACCOUNTS,     /* The same for the accounts of apps. */
     LINK_PORTAL_VIEW,  /* Open the portal over USB, one too. */
     LINK_SCRIPT,       /* Wait for one file over the serial port, one too. */
+    LINK_OUTSIDE,      /* Show the switch and the list for apps from outside, one too. */
+    LINK_PIN_SET,      /* Ask for a new PIN twice, a view of the system's own. */
+    LINK_PIN_CHANGE,   /* The present one first. */
+    LINK_PIN_OFF,      /* The present one, then there is none. */
+    LINK_LOCK_WHEN,    /* `device` is a link_lock_when_t. */
+    LINK_GUEST_OPEN,   /* The choice of system, for the reason in `app`. */
+    LINK_GUEST_READ,   /* The file `app` of its list. */
+    LINK_GUEST_WRITE,  /* Copy what was found. With `on`, apps may be lost. */
+    LINK_GUEST_MOVE,
+    LINK_GUEST_STOP,   /* Reading, copying or moving. */
+    LINK_GUEST_START,  /* Shows READY first. */
+    LINK_GUEST_REMOVE,
+    LINK_GUEST_AGAIN,  /* Back to LIST, with the card read again. */
+    LINK_GUEST_CLOSE,
 } link_ask_t;
 
 typedef struct {

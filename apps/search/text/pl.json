@@ -1,0 +1,14 @@
+{
+  "language": "Polski",
+  "ask": "Czego szukasz?",
+  "nothing": "Nic nie znaleziono",
+  "other_words": "Spróbuj innych słów",
+  "offline": "Brak Wi-Fi",
+  "check": "Zajrzyj do Ustawień",
+  "refused": "Serwis odmówił",
+  "later": "spróbuj później",
+  "failed": "Brak odpowiedzi",
+  "again": "Enter pyta ponownie",
+  "enlarge": "Enter: duży",
+  "show_code": "Enter: kod"
+}

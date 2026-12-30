@@ -13,9 +13,18 @@
 /* What System's microSD screen looks for. Apps open from the launcher. */
 enum { S3_CARD_NATIVE, S3_CARD_RELEASE, S3_CARD_ITEMS };
 /* Opens app `k` of the library, see s3_apps_open, or the linked one.
- * Gives an s3_apps_open_t, 0 when it is open, or S3_APP_ASKS (consent.h).
+ * Gives an s3_apps_open_t, 0 when it is open, or a page that comes first:
+ * S3_APP_ALLOWS (sideload.h), then S3_APP_ASKS (consent.h).
  * After S3_APPS_WAIT ask s3_app_opening once a turn. */
 int s3_app_open(int k, int64_t now);
+#ifdef S3_BOOT_APPS
+/* The same for the version in flash, without a look at the card. */
+int s3_app_open_flash(int k, int64_t now);
+/* The same as s3_app_open for these bytes alone, which the owner has just
+ * allowed. With no room for them in flash the library opens the version
+ * before, and here that is S3_APPS_FULL. */
+int s3_app_open_only(int k, const uint8_t sha256[32], int64_t now);
+#endif
 /* Closes the open app, or gives up on the one that waits. */
 void s3_app_close(void);
 #ifdef S3_BOOT_APPS
@@ -57,7 +66,20 @@ uint32_t s3_app_page_lent(void);
 uint8_t *s3_app_buffer(unsigned size);
 /* Room for a package to install, clear of the library's state, or NULL. */
 uint8_t *s3_app_staging(unsigned size);
+/* `size` bytes of the page above the open app's memory, not cleared, or NULL.
+ * They go back before the app has closed: s3_app_close calls s3_pcm_close. */
+void *s3_app_spare(size_t size);
+void s3_app_spare_back(void *spare);
 const char *s3_app_id(void);
 const char *s3_app_name(void); /* In the owner's language. */
+bool s3_app_keyed(void); /* Inside key() of the open app. */
 bool s3_app_game(void); /* The open app is a game, by its package. */
+bool s3_app_playing(void); /* Or an emulator. */
+/* The open app is Sushi by the gate's verdict and not by its id alone. It may
+ * type (usb/hid.c) and has random numbers fit for keys (vault.c). */
+#define S3_SUSHI "sushi"
+bool s3_app_sushi(void);
+/* The official Torch asks for a temporary backlight. -1 for no request. */
+#define S3_TORCH "torch"
+int s3_app_torch(void);
 #endif

@@ -1,5 +1,5 @@
 // Dev mode: whether it is on, a system pushed over Wi-Fi, and the device's log as it comes.
-import { get, send } from './api.js'
+import { get, marked, send } from './api.js'
 import { download, h, icon, PATHS } from './dom.js'
 import { errorText, fold, t } from './i18n.js'
 
@@ -100,9 +100,9 @@ export function makeDev(body) {
     updateCount()
     if (stick) log.scrollTop = log.scrollHeight
   }
-  function connect() {
+  function connect(timer) {
     if (!visible) return
-    const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/log`)
+    const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${marked('/api/log', timer)}`)
     ws = s
     s.onopen = () => {
       if (ws !== s) return
@@ -125,7 +125,7 @@ export function makeDev(body) {
       if (e.code === 1008) return
       held.push(t('logClosed'))
       if (!paused) flush()
-      retry = setTimeout(connect, 3000)
+      retry = setTimeout(() => connect(true), 3000)
     }
   }
 

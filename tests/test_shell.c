@@ -16,7 +16,8 @@
 
 enum { ROW_BRIGHTNESS = 2, ROW_TIME = 5, ROW_DEVICE = 7 }; /* Rows of the main page, with radios. */
 enum { ROW_FOUND = SHELL_ROWS + 2 }; /* The same in a search, which counts the two hidden rows. */
-enum { EDIT_DRIVE = 7 }; /* The screen of the USB drive in sh->edit. */
+enum { ROW_FOUND_LOW = ROW_FOUND + 2 };  /* Below "Notifications" and "Screen lock", hidden here. */
+enum { EDIT_DRIVE = 7, EDIT_GUEST }; /* The screen of the USB drive in sh->edit. */
 
 /* By name: Calculator, Clock, Files, Music, Notes, Recorder, Remote, Snake, Terminal, Weather,
  * Żółty kot, then the shell's Store and Settings. */
@@ -34,7 +35,7 @@ static void app(int i, const char *language, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 11, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL};
+static shell_config_t config = {app, 11, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL, NULL};
 static const shell_settings_t set_up = {
     "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
@@ -363,6 +364,84 @@ static void store_search(void)
     link.store = (link_store_t){0};
 }
 
+/* The Store at an app that another one named. */
+static void store_wanted(void)
+{
+    shell_t sh;
+    link_request_t r;
+    static const link_store_item_t names[] = {
+        {"fishing", "Fishing", LINK_APP_NEW, 0}, {"notes", "Notes", LINK_APP_INSTALLED, 0},
+        {"mail", "Mail", LINK_APP_NEW, 1}, {"liar", "Liar", LINK_APP_NEW, 0}};
+    static const link_app_t here[] = {{.id = "fishing", .name = "Fishing"}, {.id = "notes", .name = "Notes"}};
+    static const link_app_t there[] = {{.id = "mail", .name = "Mail"}, {.id = "other", .name = "Other"}};
+    const link_store_t first = {.state = LINK_STORE_READY, .token = 10, .count = 2, .total = 4, .apps = here,
+                                .directory = names};
+    link_store_t second = first;
+    second.apps = there, second.page = 1, second.token = 11;
+
+    /* On the first page: nothing until the list is there, then the app, and Enter installs it. */
+    start(&sh);
+    link.store = (link_store_t){.state = LINK_STORE_CHECKING};
+    shell_open_store(&sh, "notes");
+    CHECK(sh.screen == SHELL_STORE && asked(&sh, NULL) == LINK_STORE_LOOK);
+    shell_link(&sh);
+    CHECK(asked(&sh, NULL) < 0);
+    link.store = first;
+    shell_link(&sh);
+    CHECK_EQ(sh.store_app, 1);
+    CHECK(shell_text(&sh) == SHELL_TEXT_NONE && asked(&sh, NULL) < 0); /* Its page, not the list. */
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(shell_text(&sh) == SHELL_TEXT_BEGINS && sh.screen == SHELL_STORE);
+    shell_link(&sh); /* Only once. */
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
+
+    /* On another page, which the names of the whole list tell, or by turning them all. */
+    for (int all = 1; all >= 0; all--) {
+        start(&sh);
+        shell_open_store(&sh, "mail");
+        drain(&sh);
+        link.store = first;
+        link.store.directory = all ? names : NULL;
+        link.store.total = all ? 4 : 257;
+        shell_link(&sh);
+        CHECK(asked(&sh, &r) == LINK_STORE_PAGE && r.store.page == 1 && r.store.token == 10);
+        link.store = (link_store_t){.state = LINK_STORE_READING, .page = 1};
+        shell_link(&sh);
+        link.store = second;
+        shell_link(&sh);
+        CHECK(sh.store_app == 0 && shell_text(&sh) == SHELL_TEXT_NONE && asked(&sh, NULL) < 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(asked(&sh, &r) == LINK_STORE_INSTALL && r.app == 0 && r.store.token == 11);
+    }
+
+    /* Not in the source, or not where its name says: the list, without an end of requests. */
+    static const char *const none[] = {"nosuch", "liar"};
+    for (int i = 0; i < 2; i++) {
+        start(&sh);
+        shell_open_store(&sh, none[i]);
+        drain(&sh);
+        link.store = first;
+        shell_link(&sh);
+        CHECK(shell_text(&sh) == SHELL_TEXT_BEGINS && asked(&sh, NULL) < 0);
+    }
+
+    /* A name left from before does not come back with the next visit. */
+    start(&sh);
+    shell_open_store(&sh, "notes");
+    drain(&sh);
+    shell_go_home(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    drain(&sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    drain(&sh);
+    link.store = first;
+    shell_link(&sh);
+    CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
+    link.store = (link_store_t){0};
+}
+
 static void store_pages(void)
 {
     shell_t sh;
@@ -389,7 +468,13 @@ static void store_pages(void)
     CHECK(asked(&sh, NULL) < 0);
     press(&sh, OS_KEY_RIGHT, 0);
     CHECK_EQ(sh.store_row, 1);
-    CHECK(asked(&sh, NULL) < 0);
+    /* Down goes row by row, also to the short last one, and only from there to the next page. */
+    static const uint8_t down[] = {6, 11, LINK_APPS_MAX - 1};
+    for (int i = 0; i < 3; i++) {
+        press(&sh, OS_KEY_DOWN, 0);
+        CHECK_EQ(sh.store_row, down[i]);
+        CHECK(asked(&sh, NULL) < 0);
+    }
     press(&sh, OS_KEY_DOWN, 0);
     CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
     CHECK_EQ(r.store.page, 1);
@@ -764,7 +849,7 @@ static void typos(void)
         {"qqq", -1},
         {"calcualtor", 6},
         {"xy", -1},
-        {"tmie", ROW_FOUND + ROW_TIME},
+        {"tmie", ROW_FOUND_LOW + ROW_TIME},
     };
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
         shell_t sh;
@@ -1087,8 +1172,8 @@ static void language_step(shell_t *sh, const char *code)
 {
     CHECK_EQ(sh->screen, SHELL_SETUP);
     CHECK_EQ(sh->step, 0);
-    static const char *const codes[] = {"en", "pl", "ru"}; /* The rows. */
-    while (row(sh) < 2 && strcmp(codes[row(sh)], code))
+    static const char *const codes[] = {"en", "de", "es", "fr", "pl", "ru"}; /* The rows. */
+    while (row(sh) < 5 && strcmp(codes[row(sh)], code))
         press(sh, OS_KEY_DOWN, 0);
     press(sh, OS_KEY_ENTER, 0);
     CHECK(!strcmp(sh->settings.language, code));
@@ -1107,7 +1192,8 @@ static void walk_straight(void)
     CHECK_EQ(row(&sh), 0);
     CHECK(!shell_typing(&sh));
     /* Down to Polish, which changes the language at once. */
-    press(&sh, OS_KEY_DOWN, 0);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_DOWN, 0);
     CHECK(!strcmp(sh.settings.language, "en"));
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(!strcmp(sh.settings.language, "pl"));
@@ -1344,8 +1430,8 @@ static void walk_wrong_password(void)
 /* The language alone says the first zone, when the networks in reach name no country. */
 static void zone_of_language(void)
 {
-    static const char *const known[][2] = {{"en", "GB"}, {"pl", "PL"}, {"ru", "RU"}};
-    for (int i = 0; i < 3; i++) {
+    static const char *const known[][2] = {{"en", "GB"}, {"de", "DE"}, {"es", "ES"}, {"fr", "FR"}, {"pl", "PL"}, {"ru", "RU"}};
+    for (size_t i = 0; i < sizeof known / sizeof *known; i++) {
         shell_t sh;
         shell_settings_t s = fresh();
         radios(true);
@@ -1376,7 +1462,7 @@ static void walk_back(void)
     language_step(&sh, "pl");
     press(&sh, OS_KEY_ESC, 0);
     CHECK_EQ(sh.step, 0);
-    CHECK_EQ(row(&sh), 1);
+    CHECK_EQ(row(&sh), 4);
     press(&sh, OS_KEY_ENTER, 0);
     press(&sh, OS_KEY_ENTER, 0);
     type(&sh, "abc", 0);
@@ -1416,7 +1502,7 @@ static void walk_back(void)
     /* A restart before the end starts from the language again, and G0 does the same. */
     start_with(&sh, &sh.settings);
     CHECK_EQ(sh.step, 0);
-    CHECK_EQ(row(&sh), 1);
+    CHECK_EQ(row(&sh), 4);
     press(&sh, OS_KEY_ENTER, 0);
     shell_go_home(&sh);
     CHECK_EQ(sh.screen, SHELL_SETUP);
@@ -1715,7 +1801,8 @@ static void depth(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(page(&sh), 4);
     /* A language applies at once and goes back. */
-    press(&sh, OS_KEY_DOWN, 0);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_DOWN, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(!strcmp(sh.settings.language, "pl"));
     CHECK(shell_changed(&sh));
@@ -1841,6 +1928,7 @@ static void shake_store(void)
         link_name_t n = broken();
         memcpy(a->name, n.bytes, n.len < 31 ? n.len : 31);
         a->name[n.len < 31 ? n.len : 31] = 0;
+        memcpy(a->author, a->name, sizeof a->author);
         a->state = (uint8_t)rnd(LINK_APP_TOO_NEW + 1);
         a->card = rnd(2);
         a->card_error = a->card && !rnd(8);
@@ -1868,6 +1956,27 @@ static void shake_drive(void)
     d->written = rnd(3) ? rnd(1u << 24) * 256 : rnd(3000);
 }
 
+static link_guest_t guest;
+static link_guest_file_t files[32];
+static void shake_guest(void)
+{
+    static const char *const names[] = {"a", "Zażółć gęślą jaźń i jeszcze kawałek długiej nazwy", "synth.bin"};
+    guest = (link_guest_t){
+        .state = (uint8_t)rnd(LINK_GUEST_FAILED + 1), .percent = (uint8_t)rnd(101), .give = (uint8_t)rnd(256),
+        .lose = (uint8_t)rnd(256), .count = (uint8_t)rnd(33), .card = rnd(2), .here = rnd(2), .warned = rnd(2),
+        .aside = rnd(2), .size = rnd(8192), .done = rnd(8192), .takes = rnd(8192), .most = rnd(8192), .files = files,
+    };
+    guest.why = (uint8_t)(guest.state == LINK_GUEST_BACK && rnd(2) ? LINK_GUEST_STOPPED : rnd(LINK_GUEST_NO_START + 1));
+    strcpy(guest.name, names[rnd(3)]);
+    strcpy(guest.file, names[rnd(3)]);
+    for (int i = 0; i < 32; i++) {
+        strcpy(files[i].name, names[rnd(3)]);
+        files[i].size = rnd(1u << 24);
+    }
+    link.guest = rnd(4) ? &guest : NULL;
+    link.guest_here = rnd(2);
+}
+
 /* The last error, of an app or of one that is gone. */
 static bool failed, unknown;
 
@@ -1884,6 +1993,7 @@ static void shake(void)
 {
     shake_store();
     shake_drive();
+    shake_guest();
     link.wifi.on = rnd(4);
     link.wifi.state = (uint8_t)rnd(5);
     link.wifi.reason = (uint8_t)rnd(6);
@@ -1970,7 +2080,7 @@ static void random_keys(void)
     shell_t sh;
     shell_settings_t s = fresh();
     radios(true);
-    link.drive.available = link.internet = link.accounts = true;
+    link.drive.available = link.guest_page = link.internet = link.accounts = link.outside = true;
     config.error = last_error;
     start_with(&sh, &s);
     int failures = test_failures;
@@ -2055,7 +2165,7 @@ static void random_keys(void)
         CHECK(sh.asked_count < SHELL_ASKED_MAX);
         link_request_t r;
         while (shell_request(&sh, &r)) {
-            CHECK(r.ask <= LINK_SCRIPT);
+            CHECK(r.ask <= LINK_GUEST_CLOSE);
             CHECK(r.ask == LINK_JOIN || !r.password[0]);
             CHECK(r.device < LINK_DEVICES_MAX);
         }
@@ -2429,6 +2539,144 @@ static void strip(void)
     playing = (live_play_t){0};
 }
 
+/* --- Another firmware --- */
+
+static void start_guest(shell_t *sh, link_guest_t facts)
+{
+    link_request_t r;
+    start(sh);
+    link.guest_page = true;
+    link.guest = NULL;
+    type(sh, "boot", 0);
+    press(sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh->screen, SHELL_SETTINGS);
+    CHECK_EQ(sh->edit, EDIT_GUEST);
+    CHECK(asked(sh, &r) == LINK_GUEST_OPEN && r.app == LINK_GUEST_CHOICE);
+    draw(sh, 0); /* Before the system has answered. */
+    press(sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(sh, NULL), -1);
+    guest = facts;
+    guest.files = files;
+    strcpy(guest.name, "Tools");
+    strcpy(guest.file, "synth.bin");
+    link.guest = &guest;
+    shell_link(sh);
+}
+
+/* The last row, and only where another firmware can start. */
+static void guest_rows(void)
+{
+    for (int i = 0; i < 4; i++) {
+        shell_t sh;
+        radios(false);
+        link.drive.available = i & 1;
+        link.guest_page = i & 2;
+        start_with(&sh, &set_up);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_LEFT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        for (int k = 0; k < 20; k++)
+            press(&sh, OS_KEY_DOWN, 0);
+        int last = row(&sh);
+        CHECK_EQ(last, 6 + (i & 1) + (i >> 1));
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(sh.edit, i & 2 ? EDIT_GUEST : i & 1 ? EDIT_DRIVE : 0);
+        if (i & 2) {
+            CHECK_EQ(asked(&sh, NULL), LINK_GUEST_OPEN);
+            guest = (link_guest_t){0};
+            link.guest = &guest;
+            shell_link(&sh);
+            press(&sh, OS_KEY_ESC, 0);
+            CHECK_EQ(asked(&sh, NULL), LINK_GUEST_CLOSE);
+            CHECK(!sh.edit && row(&sh) == last && sh.screen == SHELL_SETTINGS);
+        }
+    }
+    link.guest_page = false;
+    link.guest = NULL;
+}
+
+/* What Enter, Esc and G0 ask in each state, -1 for nothing. */
+static const struct {
+    link_guest_t facts;
+    int enter, esc, home;
+} guest_states[] = {
+    {{.state = LINK_GUEST_LIST, .card = true, .count = 3}, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_READING}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
+    {{.state = LINK_GUEST_FOUND, .warned = true}, LINK_GUEST_WRITE, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_FOUND}, -1, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_FOUND, .warned = true, .aside = true}, -1, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_COPYING}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
+    {{.state = LINK_GUEST_READY, .here = true}, LINK_GUEST_START, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_LEAVING, .here = true}, -1, -1, -1},
+    {{.state = LINK_GUEST_REMOVING, .here = true}, -1, -1, -1},
+    {{.state = LINK_GUEST_MOVING}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
+    {{.state = LINK_GUEST_RESTARTING}, -1, -1, -1},
+    {{.state = LINK_GUEST_CUT}, LINK_GUEST_READ, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_BACK, .here = true}, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_IN_WAY, .here = true}, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE, LINK_GUEST_CLOSE},
+    {{.state = LINK_GUEST_FAILED}, LINK_GUEST_AGAIN, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
+};
+
+static void guest_keys(void)
+{
+    enum { HOME = 1 };
+    static const uint16_t codes[] = {OS_KEY_ENTER, OS_KEY_ESC, HOME, OS_KEY_LEFT, OS_KEY_RIGHT, OS_KEY_UP,
+                                     OS_KEY_BACKSPACE, OS_KEY_TAB, ' ', 'a', '1'};
+    for (size_t i = 0; i < sizeof guest_states / sizeof *guest_states; i++) {
+        for (size_t k = 0; k < sizeof codes / sizeof *codes; k++) {
+            shell_t sh;
+            link_request_t r;
+            int code = codes[k], failures = test_failures;
+            int want = code == OS_KEY_ENTER ? guest_states[i].enter
+                       : code == OS_KEY_ESC ? guest_states[i].esc
+                       : code == HOME       ? guest_states[i].home
+                                            : -1;
+            start_guest(&sh, guest_states[i].facts);
+            if (code == HOME) {
+                shell_go_home(&sh);
+            } else {
+                key(&sh, codes[k], OS_REPEAT, 0);
+                key(&sh, codes[k], OS_RELEASE, 0);
+                CHECK(sh.edit == EDIT_GUEST && asked(&sh, NULL) < 0);
+                key(&sh, codes[k], OS_PRESS, 0);
+            }
+            CHECK_EQ(asked(&sh, &r), want);
+            CHECK_EQ(asked(&sh, NULL), -1);
+            CHECK(want != LINK_GUEST_WRITE || !r.on);
+            CHECK(want != LINK_GUEST_READ || r.app == LINK_GUEST_SAME);
+            CHECK_EQ(sh.edit == EDIT_GUEST, want != LINK_GUEST_CLOSE);
+            CHECK_EQ(sh.screen, want == LINK_GUEST_CLOSE && code == HOME ? SHELL_HOME : SHELL_SETTINGS);
+            CHECK(!sh.dialog_open);
+            draw(&sh, 0);
+            if (test_failures > failures) {
+                printf("in state %zu with key %d\n", i, code);
+                return;
+            }
+        }
+    }
+    /* In both pages with two choices the harmless one comes first. */
+    for (int state = LINK_GUEST_BACK; state <= LINK_GUEST_IN_WAY; state++) {
+        shell_t sh;
+        start_guest(&sh, (link_guest_t){.state = (uint8_t)state, .here = true});
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_GUEST_REMOVE);
+    }
+    /* The warning too, and only its other answer leads on. */
+    for (int yes = 0; yes < 2; yes++) {
+        shell_t sh;
+        start_guest(&sh, (link_guest_t){.state = LINK_GUEST_FOUND});
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), -1);
+        if (yes)
+            press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), yes ? LINK_GUEST_WRITE : LINK_GUEST_AGAIN);
+    }
+    link.guest_page = false;
+    link.guest = NULL;
+}
+
 /* --- The card as a USB drive --- */
 
 /* The screen of the drive, from the search, with the card here and nothing playing. */
@@ -2535,6 +2783,59 @@ static void internet_row(void)
     config.wifi = config.bluetooth = config.store = config.portal = true;
 }
 
+/* The PIN's row after Display and its page. The system asks for the digits: here only the request
+ * goes out, and nothing is said without the row. */
+static void lock_rows(void)
+{
+    shell_t sh;
+    link_request_t r;
+    start(&sh);
+    type(&sh, "screen lock", 0);
+    CHECK_EQ(sh.found_count, 0);
+    enum { ROW_LOCK = 5 };
+    for (int pin = 0; pin < 2; pin++) {
+        radios(true);
+        link.lock = (link_lock_t){true, pin, LINK_LOCK_MINUTE};
+        start_with(&sh, &set_up);
+        type(&sh, "screen lock", 0);
+        CHECK_EQ(sh.found_count, 1);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(sh.screen == SHELL_SETTINGS && sh.depth == 2 && sh.rows[0] == ROW_LOCK);
+        draw(&sh, 0);
+        CHECK_EQ(asked(&sh, NULL), -1);
+        if (!pin) {
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK_EQ(asked(&sh, NULL), LINK_PIN_SET);
+            press(&sh, OS_KEY_DOWN, 0); /* The note does nothing. */
+            press(&sh, OS_KEY_RIGHT, 0);
+            CHECK_EQ(asked(&sh, NULL), -1);
+            continue;
+        }
+        press(&sh, OS_KEY_RIGHT, 0);
+        CHECK(asked(&sh, &r) == LINK_LOCK_WHEN && r.device == LINK_LOCK_FIVE);
+        press(&sh, OS_KEY_LEFT, 0);
+        CHECK(asked(&sh, &r) == LINK_LOCK_WHEN && r.device == LINK_LOCK_DARK);
+        link.lock.when = LINK_LOCK_START; /* The ends stay. */
+        shell_link(&sh);
+        press(&sh, OS_KEY_RIGHT, 0);
+        CHECK_EQ(asked(&sh, NULL), -1);
+        press(&sh, OS_KEY_DOWN, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_PIN_CHANGE);
+        press(&sh, OS_KEY_DOWN, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_PIN_OFF);
+        /* It is off now: the page is the short one, at the row that sets one again. */
+        link.lock = (link_lock_t){.available = true};
+        shell_link(&sh);
+        draw(&sh, 0);
+        CHECK(row(&sh) == 0 && sh.depth == 2);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_PIN_SET);
+    }
+    radios(true);
+}
+
 /* The same for the accounts of the apps, one row below when both are there. */
 static void accounts_row(void)
 {
@@ -2567,6 +2868,65 @@ static void accounts_row(void)
     }
     link.internet = link.accounts = false;
     config.wifi = config.bluetooth = config.store = config.portal = true;
+}
+
+/* The row for apps from outside is before the last of This device, asks the system for its view and
+ * stays selected. Only where the system has one. */
+static void outside_row(void)
+{
+    for (int i = 0; i < 4; i++) {
+        bool there = i & 1;
+        shell_t sh;
+        radios(true);
+        link.outside = there;
+        link.device.mhz = i & 2 ? 240 : 0;
+        config.error = i & 2 ? last_error : NULL;
+        start_with(&sh, &set_up);
+        type(&sh, "this dev", 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(shell_device_shown(&sh));
+        int rows = 0;
+        while (press(&sh, OS_KEY_DOWN, 0), row(&sh) > rows)
+            rows = row(&sh);
+        while (asked(&sh, NULL) >= 0) {
+        }
+        if (there) {
+            /* The question about everything stays the last one. */
+            press(&sh, OS_KEY_UP, 0);
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK_EQ(asked(&sh, NULL), LINK_OUTSIDE);
+            CHECK(shell_device_shown(&sh) && row(&sh) == rows - 1 && !sh.edit && !sh.dialog_open);
+            press(&sh, OS_KEY_DOWN, 0);
+        } else {
+            press(&sh, OS_KEY_UP, 0);
+            press(&sh, OS_KEY_ENTER, 0);
+            CHECK(asked(&sh, NULL) != LINK_OUTSIDE);
+            continue;
+        }
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK(sh.dialog_open && sh.dialog.twice && asked(&sh, NULL) == -1);
+    }
+    /* The search finds it too and opens it in its place: Esc goes back to the rows around it. */
+    for (int there = 0; there < 2; there++) {
+        shell_t sh;
+        link.outside = there;
+        start_with(&sh, &set_up);
+        type(&sh, "outside", 0);
+        CHECK_EQ(sh.found_count && !sh.suggestion, there);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), there ? LINK_OUTSIDE : -1);
+        if (!there)
+            continue;
+        CHECK(shell_device_shown(&sh) && sh.depth == 2 && !sh.dialog_open);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asked(&sh, NULL), LINK_OUTSIDE);
+        press(&sh, OS_KEY_ESC, 0);
+        CHECK(sh.depth == 1 && row(&sh) == ROW_DEVICE);
+        CHECK_EQ(asked(&sh, NULL), -1);
+    }
+    link.outside = false;
+    link.device.mhz = 0;
+    config.error = NULL;
 }
 
 /* Cards of views the system no longer has do no harm: down opens nothing, and they can go. */
@@ -3042,6 +3402,7 @@ int main(void)
     icon_style(SHELL_ICONS_LIGHT);
     opens();
     store_search();
+    store_wanted();
     store_pages();
     empty_store();
     searches();
@@ -3063,6 +3424,7 @@ int main(void)
     walk_changing_list();
     fixed_firmware();
     radio_pages();
+    lock_rows();
     erases();
     depth();
     home_from_everywhere();
@@ -3071,9 +3433,12 @@ int main(void)
     forgets();
     list_plays();
     strip();
+    guest_rows();
+    guest_keys();
     drive_rows();
     internet_row();
     accounts_row();
+    outside_row();
     old_cards();
     drive_keys();
     drive_asks();

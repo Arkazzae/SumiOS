@@ -33,6 +33,10 @@ jobs:
         run: |
           tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
           if [ -n "$tag" ]; then
+            # Keep the page code on main. Check the image against the exact
+            # inputs used to build its package table, even after a Store refresh.
+            git fetch --no-tags --depth=1 origin "refs/tags/$tag"
+            git restore --source=FETCH_HEAD --worktree -- sumios.json apps/preinstalled.txt updates
             python3 tools/site/build.py --tag "$tag"
           else
             python3 tools/site/build.py --none

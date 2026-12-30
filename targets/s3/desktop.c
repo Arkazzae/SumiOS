@@ -1,6 +1,7 @@
 #include "desktop.h"
 #include "keys.h"
 #ifdef S3_CARD
+#include "pcm.h"
 #include "voice.h"
 #include "playback.h"
 #include "transfer.h"
@@ -12,13 +13,23 @@
 #include "card/apps.h"
 #include "account.h"
 #include "consent.h"
+#include "openwith.h"
+#include "sideload.h"
 #endif
 #ifdef S3_BOOT_APPS
 #include "badge.h"
+#include "banner.h"
 #include "civil.h"
 #include "crash.h"
 #include "home.h"
+#include "notify.h"
 #include "shell/cities.h"
+#include "sumios/vpn.h"
+#ifdef S3_CARD
+#include "lock.h"
+#include "lock_view.h"
+#include "usb/hid.h"
+#endif
 #endif
 #include <string.h>
 #ifdef HOST
@@ -26,6 +37,7 @@
 #include <assert.h>
 #endif
 #include "gfx/assets.h"
+#include "gfx/color.h"
 #include "gfx/shape.h"
 #include "launcher.h"
 #include "tools.h"
@@ -39,7 +51,7 @@ enum { WINDOW_COLUMNS = 16 };
 static _Alignas(16) uint16_t window[WINDOW_COLUMNS * GFX_ROWS];
 /* What render prepared. */
 static struct {
-    enum { SHOWS_NOTHING, SHOWS_VIEW, SHOWS_APP, SHOWS_SCENE } kind;
+    enum { SHOWS_NOTHING, SHOWS_VIEW, SHOWS_APP, SHOWS_SCENE, SHOWS_LOCK } kind;
     const gfx_scene_t *scene;
     const uint8_t *layer; /* The small launcher's. */
     const char *name;     /* The app that stopped, or that of the last error. */
@@ -394,7 +406,8 @@ static void transfer_view(const desktop_t *d)
         static const text_t errors[] = {
             TEXT_CARD_USB_WAIT, TEXT_CARD_USB_FRAME, TEXT_CARD_USB_DECLINED, TEXT_CARD_USB_TIMEOUT,
             TEXT_CARD_USB_PATH, TEXT_CARD_USB_IO, TEXT_CARD_USB_EXISTS, TEXT_CARD_USB_HASH,
-            TEXT_CARD_CHANGED,
+            TEXT_CARD_CHANGED, TEXT_CARD_OUT_USB_OFF, TEXT_CARD_OUT_RESERVED_SHORT, TEXT_FULL,
+            TEXT_CARD_CHANGED, TEXT_CARD_OUT_UNLISTED_SHORT,
         };
         label(120, 73, s3_text(errors[v->error]), BODY, GFX_CENTER, v->error ? 0xfaca : WHITE);
         return;
@@ -410,7 +423,9 @@ static void transfer_view(const desktop_t *d)
         label(12, 42, "<", BODY, GFX_LEFT, DIM);
     if (path[n])
         label(228, 42, ">", BODY, GFX_RIGHT, DIM);
-    if (!confirm || v->op != LINK_GET) {
+    if (confirm && v->outside) {
+        label(120, 60, s3_text(TEXT_CARD_OUT_USB), SMALL, GFX_CENTER, 0xfaca);
+    } else if (!confirm || v->op != LINK_GET) {
         char size[14];
         char *p = size + sizeof size - 3;
         memcpy(p, " B", 3);
@@ -466,17 +481,35 @@ static bool transfer_key(desktop_t *d, int key)
     return true;
 }
 
+/* At most 16 bytes with the zero. */
+static void dotted(char *out, uint32_t address)
+{
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        unsigned part = address >> shift & 255;
+        if (part > 99)
+            *out++ = (char)('0' + part / 100);
+        if (part > 9)
+            *out++ = (char)('0' + part / 10 % 10);
+        *out++ = (char)('0' + part % 10);
+        *out++ = shift ? '.' : 0;
+    }
+}
+
 static void portal_view(void)
 {
     const s3_portal_view_t *p = s3_portal();
-    label(10, 19, "USB Portal", BODY, GFX_LEFT, WHITE);
+    label(10, 19, s3_home_portal(), BODY, GFX_LEFT, WHITE);
     label(230, 18, s3_text(p->state == USB_FAILED ? TEXT_BACK : TEXT_CARD_NET_KEYS), SMALL, GFX_RIGHT, DIM);
     if (p->state != USB_LISTEN) {
-        label(120, 74, s3_text(p->state == USB_FAILED ? TEXT_CARD_NET_FAILED : TEXT_CARD_USB_WAIT),
+        label(120, 74, s3_text(p->state == USB_FAILED ? TEXT_CARD_NET_FAILED :
+                              p->wifi ? TEXT_CARD_AIR_WAIT : TEXT_CARD_USB_WAIT),
               BODY, GFX_CENTER, DIM);
         return;
     }
-    label(120, 46, "http://192.168.77.1", BODY, GFX_CENTER, WHITE);
+    char address[24] = "http://192.168.77.1";
+    if (p->wifi)
+        dotted(address + 7, p->address);
+    label(120, 46, address, BODY, GFX_CENTER, WHITE);
     label(120, 92, p->code, &gfx_font_clock_44, GFX_CENTER, 0x67d5);
     label(10, 124, s3_text(p->paired ? TEXT_CARD_NET_PAIRED : TEXT_CARD_NET_PAIR),
           SMALL, GFX_LEFT, DIM);
@@ -538,6 +571,7 @@ bool s3_portal_turn(desktop_t *d, uint32_t now)
     bool changed = s3_portal_step(now, d->battery, d->view >= APPS);
     if (!d->portal && s3_portal()->state == USB_FAILED)
         s3_portal_close(); /* Its page is not there to say so. */
+    d->portal &= !s3_portal()->ended; /* The one over Wi-Fi says it in Settings. */
     if (changed && d->view < APPS) {
         s3_home_changed();
         s3_reselect(d);
@@ -647,8 +681,8 @@ static void view(const desktop_t *d)
     }
     if (d->denied) {
         gfx_clear(&screen, 0);
-        label(120, 56, "USB Portal", BODY, GFX_CENTER, WHITE);
-        label(120, 78, s3_text(TEXT_CARD_NET_FIRST), SMALL, GFX_CENTER, WHITE);
+        label(120, 56, s3_home_portal(), BODY, GFX_CENTER, WHITE);
+        label(120, 78, s3_text(s3_home_end_first()), SMALL, GFX_CENTER, WHITE);
         label(120, 111, s3_text(TEXT_BACK), SMALL, GFX_CENTER, DIM);
         return;
     }
@@ -680,6 +714,10 @@ static void view(const desktop_t *d)
 #ifdef S3_LIBRARY
     if (d->view == ASKING) {
         s3_consent_draw(&screen);
+        return;
+    }
+    if (d->view == ALLOWING) {
+        s3_sideload_draw(&screen);
         return;
     }
     if (d->view == OPENING) {
@@ -794,6 +832,15 @@ static void prepare(desktop_t *d, int offset)
     prepared.kind = SHOWS_VIEW;
     prepared.name = NULL;
 #ifdef S3_CARD
+#ifdef S3_BOOT_APPS
+    if (s3_lock_view(d->now).shows != S3_LOCK_AWAY) {
+        s3_wall_update(d->now);
+        s3_home_quiet_facts(d);
+        d->next_draw = s3_lock_prepare(d);
+        prepared.kind = SHOWS_LOCK;
+        return;
+    }
+#endif
     if (d->audio_error != AUDIO_OK)
         return;
     /* Beside an app, a view of the system has its memory only while the
@@ -859,6 +906,8 @@ static void prepare(desktop_t *d, int offset)
 #ifdef S3_LIBRARY
     if (d->view == ASKING && s3_consent_render(d))
         return;
+    if (d->view == ALLOWING && s3_sideload_render(d))
+        return;
     if (d->view == FILLING) {
         s3_account_render(d);
         return;
@@ -878,10 +927,13 @@ void render(desktop_t *d, int offset)
 {
     prepare(d, offset);
 #ifdef S3_BOOT_APPS
+    s3_notify_look(d);
     if (d->now >= d->layout_until)
         d->layout_until = 0;
     else if (d->layout_until < d->next_draw)
         d->next_draw = d->layout_until;
+    if (d->now < d->banner.until && d->banner.until < d->next_draw)
+        d->next_draw = d->banner.until;
 #endif
 }
 
@@ -893,7 +945,19 @@ void s3_prepare_scene(const gfx_scene_t *scene)
 
 unsigned s3_strip_piece(void)
 {
-    return prepared.kind == SHOWS_NOTHING ? 0 : prepared.kind == SHOWS_VIEW ? WINDOW_COLUMNS : 8;
+    return prepared.kind == SHOWS_NOTHING ? 0 :
+           prepared.kind == SHOWS_VIEW || prepared.kind == SHOWS_LOCK ? WINDOW_COLUMNS : 8;
+}
+
+bool s3_plain(const desktop_t *d)
+{
+#ifdef S3_BOOT_APPS
+    if (d->layout_until || d->now < d->banner.until)
+        return false;
+#else
+    (void)d;
+#endif
+    return prepared.kind == SHOWS_APP;
 }
 
 /* A 240 x 135 surface on the window's memory: every pixel of the columns from
@@ -906,7 +970,34 @@ static void window_at(unsigned x, unsigned columns)
     screen.clip = (gfx_rect_t){(int16_t)x, 0, (int16_t)columns, GFX_H};
 }
 
-void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+#if defined S3_BOOT_APPS && defined S3_CARD
+/* The lock is made of the shell's parts, which draw levels of white. Shown
+ * too rarely for a place in internal RAM, unlike what calls it. */
+static __attribute__((noinline)) void lock_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+{
+    gfx_surface_t s;
+    uint8_t *levels = (uint8_t *)window;
+    gfx_surface_init(&s, levels, GFX_W, GFX_H, GFX_WHITE4);
+    s.stride = (uint16_t)(columns / 2);
+    s.pixels = (void *)((uintptr_t)levels - x / 2);
+    s.clip = (gfx_rect_t){(int16_t)x, 0, (int16_t)columns, GFX_H};
+    s3_lock_draw(&s, d);
+    uint16_t grey[16];
+    for (unsigned i = 0; i < 16; ++i)
+        grey[i] = gfx_grey(i);
+    for (unsigned i = 0; i < columns; ++i, out += GFX_ROWS) {
+        for (unsigned y = 0; y < GFX_H; ++y)
+            out[y] = grey[levels[(y * columns + i) / 2] >> (i & 1) * 4 & 15];
+        for (unsigned y = GFX_H; y < GFX_ROWS; ++y)
+            out[y] = 0;
+    }
+}
+#endif
+
+#ifndef S3_BOOT_APPS
+static
+#endif
+void s3_bare_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
 {
 #ifdef HOST
     assert(prepared.kind != SHOWS_NOTHING);
@@ -931,11 +1022,51 @@ void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
         }
         out -= columns * GFX_ROWS;
     }
+#if defined S3_BOOT_APPS && defined S3_CARD
+    if (prepared.kind == SHOWS_LOCK)
+        lock_strip(d, x, columns, out);
+#endif
+}
+
+void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+{
+    s3_bare_strip(d, x, columns, out);
+#if defined S3_BOOT_APPS && defined S3_CARD
+    if (s3_locked())
+        return; /* Nothing lies over the lock. */
+#endif
 #ifdef S3_BOOT_APPS
+    s3_banner_strip(d, x, columns, out);
     if (d->layout_until)
         s3_badge(d->cyrillic ? "РУС" : "LAT", x, columns, out);
 #endif
 }
+
+#ifdef S3_BOOT_APPS
+bool s3_shows_frame(void)
+{
+    return prepared.kind == SHOWS_APP;
+}
+
+bool s3_private(const desktop_t *d)
+{
+#ifdef S3_CARD
+    if (d->portal || s3_transfer()->state == LINK_CONFIRM)
+        return true;
+    /* The lock, and the same screen where Settings asks for a PIN. */
+    if (s3_locked() || s3_lock_view(d->now).shows != S3_LOCK_AWAY)
+        return true;
+#endif
+    if (d->view == FILLING || !strcmp(s3_app_id(), "passwords") ||
+        (d->view == HOME && d->shell && s3_home_secret()))
+        return true;
+    if (strcmp(s3_app_id(), "vpn"))
+        return false;
+    os_vpn_status_t vpn; /* Whoever opens its address can add a device to the account. */
+    os_vpn_status(&vpn);
+    return vpn.state == OS_VPN_LOGIN;
+}
+#endif
 
 void s3_whole(const desktop_t *d)
 {
@@ -1008,8 +1139,8 @@ bool s3_launched(desktop_t *d, int answer)
         return true;
     }
     s3_reselect(d); /* Trying may have changed the list. */
-    if (answer == S3_APP_ASKS) {
-        d->view = ASKING;
+    if (answer == S3_APP_ASKS || answer == S3_APP_ALLOWS) {
+        d->view = answer == S3_APP_ASKS ? ASKING : ALLOWING;
         return true;
     }
     d->view = HOME;
@@ -1029,6 +1160,8 @@ bool s3_launch_step(desktop_t *d)
         return false;
     int answer = s3_app_opening(d->now);
     s3_launched(d, answer);
+    if (d->view == HOME)
+        s3_open_forget();
     return answer != S3_APPS_WAIT;
 }
 #endif
@@ -1036,9 +1169,14 @@ bool s3_launch_step(desktop_t *d)
 bool s3_launch(desktop_t *d)
 {
     unsigned view = d->selection;
+#if defined S3_BOOT_APPS && defined S3_CARD
+    s3_lock_names();
+#endif
 #ifdef S3_LIBRARY
-    if (view >= APPS)
-        return s3_launched(d, s3_app_open((int)(view - APPS), d->now));
+    if (view >= APPS) {
+        bool shown = s3_launched(d, s3_app_open((int)(view - APPS), d->now));
+        return d->view == ALLOWING ? s3_sideload_answers(d) : shown;
+    }
 #else
     if (view == QR && s3_app_open(0, d->now))
         return false;
@@ -1121,6 +1259,8 @@ static bool take(desktop_t *d, const os_key_t *event)
         return s3_consent_key(d, event);
     if (d->view == FILLING)
         return s3_account_key(d, event);
+    if (d->view == ALLOWING)
+        return s3_sideload_key(d, event);
     if (running(d->view) && d->held) {
         if (event->kind != OS_PRESS)
             return false;
@@ -1141,7 +1281,7 @@ static bool take(desktop_t *d, const os_key_t *event)
 #endif
         bool handled = s3_app_event(event, d->now, sample);
 #ifdef S3_LIBRARY
-        if (s3_account_asked(d))
+        if (s3_open_asked(d) || s3_account_asked(d))
             return true;
 #endif
         sense(d);
@@ -1247,6 +1387,10 @@ static bool take(desktop_t *d, const os_key_t *event)
             d->motion = MOTION_IDLE;
     }
     if (key == S3_KEY_ESC || key == GO_HOME) {
+#ifdef S3_LIBRARY
+        if (app && key == S3_KEY_ESC && s3_open_back(d))
+            return true;
+#endif
         if (app) {
             s3_app_close();
 #ifdef S3_BOOT_APPS
@@ -1277,9 +1421,206 @@ static bool take(desktop_t *d, const os_key_t *event)
     return true;
 }
 
+#ifdef S3_BOOT_APPS
+/* ---- In front of all that ---- */
+
+static bool route(desktop_t *d, const os_key_t *event);
+#endif
+
+#if defined S3_BOOT_APPS && defined S3_CARD
+
+void s3_leave(desktop_t *d)
+{
+    route(d, &(os_key_t){.code = GO_HOME, .kind = OS_PRESS});
+}
+
+static bool records(void)
+{
+    return s3_voice_capture() || s3_pcm_input();
+}
+
+bool s3_lock_waits(const desktop_t *d)
+{
+    unsigned link = s3_transfer()->state;
+#ifdef S3_GUARD
+    if (s3_home_guest_works())
+        return true;
+#endif
+    return records() || (link != LINK_CLOSED && link != LINK_LISTEN) ||
+           d->card == CARD_BUSY || d->card == CARD_STAGED;
+}
+
+/* A card of the open app ends unseen while the lock is there, so it rings as
+ * any other. The app hears of it when it draws again. */
+void s3_lock_moved(desktop_t *d)
+{
+    const char *id = s3_app_id();
+    if (s3_locked()) {
+        d->layout_until = 0;
+        s3_notice_focus(NULL);
+        if (*id)
+            s3_hid_close(); /* Nobody sees what it types, and a key that is down would repeat. */
+        s3_open_locked();
+        return;
+    }
+    if (!*id)
+        return;
+    s3_notice_focus(id);
+    for (unsigned i = 0; i < S3_NOTICES; ++i)
+        if (s3_notice_at(i)->expired && !strcmp(s3_notice_owner(i), id))
+            s3_notice_dismiss(i);
+}
+
+/* Fn with L. */
+static void lock_up(desktop_t *d)
+{
+    /* As G0, past anything that takes the first of them. */
+    for (unsigned i = 0; i < 3 && records(); ++i)
+        s3_leave(d);
+    if (s3_lock_waits(d))
+        s3_lock_later();
+    else
+        s3_lock_now(d->now);
+    s3_lock_moved(d);
+}
+
+/* The keys of the volume, as the shell has them with Fn. */
+static bool volume_key(desktop_t *d, const os_key_t *event)
+{
+    int key = event->code;
+    int by = key == '-' || key == '_' ? -1 : key == '=' || key == '+' ? 1 : 0;
+    bool mute = key == 'm' || key == 'M';
+    if (!(event->held & OS_FN) || event->kind == OS_RELEASE || !(by || (mute && event->kind == OS_PRESS)))
+        return false;
+    s3_preferences_t p = *s3_preferences();
+    if (mute) {
+        uint8_t loud = d->loud ? d->loud : 5;
+        d->loud = p.volume ? p.volume : loud;
+        p.volume = p.volume ? 0 : loud;
+        d->unsaved = !s3_preferences_apply(p);
+    } else {
+        d->unsaved = !s3_adjust(PREF_VOLUME, by);
+    }
+    s3_lock_swallow(event->code);
+    s3_home_changed();
+    return true;
+}
+
+/* 0 for a key that goes on, else what dispatch_event answers, plus one. */
+static int lock_key(desktop_t *d, const os_key_t *event)
+{
+    int key = event->code;
+    if (!key) /* No key means this, so nobody hears of it. */
+        return s3_locked() ? 1 + false : 0;
+    if (s3_locked() && event->kind == OS_PRESS) {
+        if (key == GO_HOME) {
+            s3_lock_now(d->now);
+            return 1 + true;
+        }
+        if (key == S3_KEY_ENTER && s3_notice()->expired &&
+            s3_lock_view(d->now).shows == S3_LOCK_CLOCK) {
+            s3_lock_swallow(event->code);
+            s3_notice_ack();
+            s3_home_acked();
+            return 1 + true;
+        }
+    }
+    if (s3_locked() && volume_key(d, event))
+        return 1 + true;
+    if (key == GO_HOME) {
+        s3_lock_drop(); /* Settings asked for a PIN. */
+        return 0;
+    }
+    int answer = s3_lock_key(event, d->now);
+    d->erase |= s3_lock_erases();
+    return answer == S3_LOCK_PASS ? 0 : 1 + (answer == S3_LOCK_DID);
+}
+#endif
+
+#ifdef S3_BOOT_APPS
+/* Over an app, or a view that Settings opened, first as G0 does. The small
+ * launcher has no such screen. */
+static bool open_notices(desktop_t *d)
+{
+    if (!d->shell)
+        return false;
+#ifdef S3_CARD
+    s3_lock_drop(); /* Settings asked for a PIN. */
+#endif
+    for (unsigned i = 0; i < 4 && d->view != HOME; ++i) /* A message in front takes a key. */
+        dispatch(d, GO_HOME);
+    if (d->view == HOME)
+        s3_home_open_notices(d);
+    return true;
+}
+
+/* What Fn with a letter does, before any screen or app. False when it is
+ * nothing now, and the key goes on as every other. */
+static bool shortcut(desktop_t *d, char letter)
+{
+#ifdef S3_CARD
+    if (s3_locked())
+        return false; /* None of them works behind the PIN. */
+#endif
+    switch (letter) {
+    case 'p':
+        d->shoot = true;
+        return true;
+#ifdef S3_CARD
+    case 'l':
+        if (!s3_lock_set())
+            return false;
+        lock_up(d);
+        return true;
+#endif
+    case 'n':
+        return open_notices(d);
+    }
+    return false;
+}
+
+enum { OTHER, HERE, DONE };
+/* The one place for the shortcuts of the system. A press is one with Fn and
+ * without Ctrl, Alt or Opt. Its repeats and its release go nowhere (HERE),
+ * also when Fn is up before the letter. */
+static int system_key(desktop_t *d, const os_key_t *event)
+{
+    unsigned code = event->code >= 'A' && event->code <= 'Z' ? event->code + 32u : event->code;
+    if (code < 'a' || code > 'z')
+        return OTHER;
+    char *down = memchr(d->shortcuts, (int)code, sizeof d->shortcuts);
+    if (event->kind != OS_PRESS) {
+        if (down && event->kind == OS_RELEASE)
+            *down = 0;
+        return down ? HERE : OTHER;
+    }
+    if (down)
+        *down = 0; /* Its release was lost. */
+    char *place = memchr(d->shortcuts, 0, sizeof d->shortcuts);
+    if (!place || !(event->held & OS_FN) || event->held & (OS_CTRL | OS_ALT | OS_OPT) ||
+        !shortcut(d, (char)code))
+        return OTHER;
+    *place = (char)code;
+    return DONE;
+}
+#endif
+
 bool dispatch_event(desktop_t *d, const os_key_t *event)
 {
 #ifdef S3_BOOT_APPS
+    int system = system_key(d, event);
+    if (system != OTHER)
+        return system == DONE;
+#ifdef S3_CARD
+    int answer = lock_key(d, event);
+    if (answer)
+        return answer - 1;
+#endif
+    return route(d, event);
+}
+
+static bool route(desktop_t *d, const os_key_t *event)
+{
     /* Behind the shell the view is System only for what Settings opened over
      * the cable. Once that has closed, the shell is back on its row, or on
      * its first screen after G0. */
@@ -1289,6 +1630,8 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
         d->view = HOME;
     if (opened && d->view == HOME && event->code == GO_HOME)
         s3_home_leave();
+    if (d->view == HOME)
+        s3_open_forget();
     return taken;
 #else
     return take(d, event);
@@ -1338,10 +1681,6 @@ static void compose(const desktop_t *d, const char *name)
         return; /* The panel keeps its picture. */
     static uint16_t again[GFX_W * GFX_H], before[GFX_W * PIXEL_ROWS], strip[16 * GFX_ROWS];
     static desktop_t state;
-#ifdef S3_BOOT_APPS
-    /* `window` is not planned for the modes with an app (tools/ram/buffers.json). */
-    expect(prepared.kind != SHOWS_VIEW || !*s3_app_id() || s3_portal_on(), name, "a view is drawn while an app is open");
-#endif
     memcpy(before, pixels, sizeof pixels);
     memcpy(&state, d, sizeof state);
     by_strips(d, shown, s3_strip_piece(), false, 0xa5);
@@ -1351,6 +1690,18 @@ static void compose(const desktop_t *d, const char *name)
     expect(s3_picture_crc(d, strip) == s3_frame_crc(shown), name, "the CRC differs");
     if (prepared.kind == SHOWS_APP) {
         expect(!memcmp(shown, pixels, sizeof shown), name, "not the app's frame");
+        /* CPU1 sends the frame alone (send.c). So whatever lies over it has to
+         * be known to s3_plain. */
+        expect(s3_plain(d), name, "the app's frame alone, and s3_plain says no");
+#ifdef S3_BOOT_APPS
+        state.layout_until = d->now + 1;
+        by_strips(&state, again, 16, false, 0xa5);
+        expect(memcmp(again, pixels, sizeof again) && !s3_plain(&state), name, "s3_plain does not know the badge");
+        state.layout_until = d->layout_until;
+        state.banner.until = d->now + 1;
+        expect(!s3_plain(&state), name, "s3_plain does not know the banner");
+        state.banner.until = d->banner.until;
+#endif
     } else if (prepared.kind == SHOWS_VIEW) {
         s3_whole(d);
         expect(!memcmp(shown, pixels, sizeof shown), name, "strips differ from the whole picture");
@@ -1399,13 +1750,29 @@ static void note(const char *line)
 #include "tests/portal_preview.h"
 #include "tests/settings_preview.h"
 #include "tests/start_preview.h"
+#include "tests/shortcut_preview.h"
+#include "tests/shot_preview.h"
+#include "tests/lock_preview.h"
+#include "tests/open_preview.h"
 #endif
+
+static bool preview_language(desktop_t *d, const char *code)
+{
+    for (unsigned i = 0; i < TEXT_LANGUAGES; ++i) {
+        if (!strcmp(s3_preferences()->language, code))
+            return true;
+        if (!(d ? dispatch(d, S3_KEY_RIGHT) : s3_adjust(PREF_LANGUAGE, 1)))
+            return false;
+    }
+    return false;
+}
 
 int main(int argc, char **argv)
 {
     desktop_t d = {.battery = -1, .selection = START, .keyboard = true, .panel = true};
 #ifdef S3_LIBRARY
     s3_library_start(note);
+    s3_notify_start();
 #endif
     if (argc > 1 && !preview(argv[1], &d, "Flash"))
         return 1;
@@ -1466,7 +1833,7 @@ int main(int argc, char **argv)
     render(&d, 0);
     if (!preview(argv[3], &d, NULL) || !dispatch(&d, S3_KEY_RIGHT) ||
         !dispatch(&d, S3_KEY_ENTER) || d.card != CARD_BUSY || dispatch(&d, S3_KEY_LEFT) ||
-        !s3_adjust(PREF_LANGUAGE, 1))
+        !preview_language(NULL, "pl"))
         return 1;
     d.card = CARD_NO_UPDATE;
     render(&d, 0);
@@ -1501,14 +1868,18 @@ int main(int argc, char **argv)
     d.battery = -1;
     if (!preview(argv[14], &d, "Flash") || !recovery_preview(&d) ||
         !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) || !portal_preview(&d) ||
-        !settings_preview(&d) || !start_preview(&d, argv[15]) || !s3_adjust(PREF_LANGUAGE, -1) || !start_preview(&d, argv[16]) ||
+        !settings_preview(&d) || !start_preview(&d, argv[15]) ||
+        !preview_language(NULL, "en") || !start_preview(&d, argv[16]) ||
         !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
-        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d))
+        !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) ||
+        !shortcut_preview(&d) || !shot_preview(&d) || !lock_preview(&d) ||
+        !open_preview(&d) || !preview_language(NULL, "pl") || !lock_preview(&d) ||
+        !open_preview(&d) || !preview_language(NULL, "en"))
         return 1;
 #else
     if (argc > 3) {
         if (!dispatch(&d, S3_KEY_RIGHT) || !dispatch(&d, S3_KEY_ENTER) ||
-            !dispatch(&d, 's') || !dispatch(&d, S3_KEY_RIGHT) ||
+            !dispatch(&d, 's') || !preview_language(&d, "pl") ||
             !dispatch(&d, S3_KEY_DOWN) || !dispatch(&d, S3_KEY_RIGHT) ||
             !dispatch(&d, S3_KEY_DOWN) || !dispatch(&d, S3_KEY_RIGHT) ||
             !d.settings || d.unsaved || s3_preferences()->brightness != 8 ||

@@ -3,6 +3,7 @@
 #include "xip.h"
 #include "app.h"
 #include "card/apps.h"
+#include "card/permit.h"
 #include "store.h"
 #ifdef S3_FLASH_STORE
 #include "update/official.h"
@@ -28,6 +29,7 @@
 #include "app_bind.h"
 #include "../loader/trial.h"
 #include "../mapper.h"
+#include "guest/system.h"
 #include <string.h>
 
 enum { PAGE = (OS_APP_DATA & 0x1ffffff) / OS_APP_PAGE };
@@ -102,6 +104,7 @@ static const s3_apps_board_t board = {
 #ifdef S3_FLASH_STORE /* Otherwise a test image with the table alone. */
     .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .offer = offer,
 #endif
+    .says = permit_says, .allowed = permit_has,
     .load = load, .save = save, .working = progress,
     .memory = s3_app_library_memory, .lent = s3_app_page_lent,
 };
@@ -110,6 +113,7 @@ void s3_library_start(void (*send)(const char *))
 {
     /* For good, like the release's view of the partition. */
     map_flash_pages(S3_LIBRARY_ENTRY, S3_APPS, S3_LIBRARY_PAGES);
+    s3_guest_start();
     s3_apps_start(&board, (uint16_t)services.count);
     unsigned n = (unsigned)s3_apps_count();
     char line[] = "@apps 000\n";

@@ -14,8 +14,6 @@
       reload: 'Refresh', account: 'Account settings', loading: 'Loading', back: 'Back', retry: 'Try again',
       profile: 'Active profile', setup: 'Complete a profile to connect.', connect: 'Could not connect',
       search: 'Search this list', empty: 'No results', noText: 'No text preview available.',
-      https: 'Enable HTTPS for Portal',
-      tls: 'Create a certificate with portal-tls.sh from the SumiOS package. Put portal.crt and portal.key in /accounts on the microSD. Restart Portal and pair the browser at the address below.',
       failure: 'The operation failed. Check your account, card and connection.',
       offline: 'Check the Cardputer’s Wi-Fi connection.',
       denied: 'Access denied. Check the profile and permissions.',
@@ -28,8 +26,6 @@
       reload: 'Odśwież', account: 'Ustawienia konta', loading: 'Wczytywanie', back: 'Wróć', retry: 'Spróbuj ponownie',
       profile: 'Aktywny profil', setup: 'Uzupełnij profil, aby nawiązać połączenie.', connect: 'Nie udało się połączyć',
       search: 'Szukaj na liście', empty: 'Brak wyników', noText: 'Brak podglądu tekstu.',
-      https: 'Włącz HTTPS w Portalu',
-      tls: 'Utwórz certyfikat narzędziem portal-tls.sh z paczki SumiOS. Umieść portal.crt i portal.key w /accounts na microSD. Uruchom Portal ponownie i sparuj przeglądarkę pod poniższym adresem.',
       failure: 'Nie udało się wykonać operacji. Sprawdź konto, kartę i połączenie.',
       offline: 'Sprawdź połączenie Wi-Fi Cardputera.',
       denied: 'Odmowa dostępu. Sprawdź dane i uprawnienia profilu.',
@@ -42,8 +38,6 @@
       reload: 'Обновить', account: 'Настройки аккаунта', loading: 'Загрузка', back: 'Назад', retry: 'Повторить',
       profile: 'Активный профиль', setup: 'Заполните профиль, чтобы подключиться.', connect: 'Не удалось подключиться',
       search: 'Поиск в списке', empty: 'Ничего не найдено', noText: 'Нет текста для просмотра.',
-      https: 'Включите HTTPS в Портале',
-      tls: 'Создайте сертификат с помощью portal-tls.sh из пакета SumiOS. Положите portal.crt и portal.key в /accounts на microSD. Перезапустите Портал и свяжите с ним браузер по адресу ниже.',
       failure: 'Операция не удалась. Проверьте аккаунт, карту и соединение.',
       offline: 'Проверьте подключение Cardputer к Wi-Fi.',
       denied: 'Доступ запрещён. Проверьте данные и разрешения профиля.',
@@ -51,6 +45,45 @@
       busy: 'Cardputer заканчивает другую задачу. Повторите чуть позже.',
       changed: 'Данные изменились. Обновите список и проверьте выбор.',
       discard: 'Отменить несохранённые изменения?',
+    },
+    es: {
+      reload: 'Actualizar', account: 'Ajustes de la cuenta', loading: 'Cargando', back: 'Volver',
+      retry: 'Reintentar', profile: 'Perfil activo', setup: 'Completa un perfil para conectarte.',
+      connect: 'No se pudo conectar', search: 'Buscar en la lista', empty: 'Sin resultados',
+      noText: 'No hay vista previa del texto.',
+      failure: 'No se pudo completar la operación. Revisa la cuenta, la tarjeta y la conexión.',
+      offline: 'Revisa la conexión Wi-Fi del Cardputer.',
+      denied: 'Acceso denegado. Revisa los datos y los permisos del perfil.',
+      limit: 'Demasiados datos. Acorta el texto o reduce el número de perfiles.',
+      busy: 'El Cardputer está terminando otra tarea. Reinténtalo en un momento.',
+      changed: 'Los datos han cambiado. Actualiza la lista y revisa la selección.',
+      discard: '¿Descartar los cambios sin guardar?',
+    },
+    fr: {
+      reload: 'Actualiser', account: 'Réglages du compte', loading: 'Chargement', back: 'Retour',
+      retry: 'Réessayer', profile: 'Profil actif', setup: 'Remplissez un profil pour vous connecter.',
+      connect: 'Connexion impossible', search: 'Rechercher dans la liste', empty: 'Aucun résultat',
+      noText: 'Aucun aperçu du texte.',
+      failure: 'L’opération a échoué. Vérifiez le compte, la carte et la connexion.',
+      offline: 'Vérifiez la connexion Wi-Fi du Cardputer.',
+      denied: 'Accès refusé. Vérifiez le profil et ses autorisations.',
+      limit: 'Trop de données. Raccourcissez le texte ou réduisez le nombre de profils.',
+      busy: 'Le Cardputer termine une autre tâche. Réessayez dans un instant.',
+      changed: 'Les données ont changé. Actualisez la liste et vérifiez votre choix.',
+      discard: 'Abandonner les modifications non enregistrées ?',
+    },
+    de: {
+      reload: 'Aktualisieren', account: 'Kontoeinstellungen', loading: 'Lade', back: 'Zurück',
+      retry: 'Erneut versuchen', profile: 'Aktives Profil',
+      setup: 'Vervollständige ein Profil, um dich zu verbinden.', connect: 'Verbindung fehlgeschlagen',
+      search: 'Liste durchsuchen', empty: 'Keine Treffer', noText: 'Keine Textvorschau verfügbar.',
+      failure: 'Vorgang fehlgeschlagen. Prüfe Konto, Karte und Verbindung.',
+      offline: 'Prüfe die WLAN-Verbindung des Cardputers.',
+      denied: 'Zugriff verweigert. Prüfe Profil und Berechtigungen.',
+      limit: 'Zu viele Daten. Kürze den Text oder verwende weniger Profile.',
+      busy: 'Der Cardputer ist noch beschäftigt. Versuche es gleich erneut.',
+      changed: 'Daten geändert. Aktualisiere die Liste und prüfe deine Auswahl.',
+      discard: 'Ungespeicherte Änderungen verwerfen?',
     },
   }
   let texts = COMMON.en
@@ -144,12 +177,7 @@
     try {
       say((await task()) ?? '')
     } catch (e) {
-      if (e.word === 'https') {
-        clear()
-        panel.append(el('svc-guide', h('h2', { text: t('https') }), h('p', { text: t('tls') }),
-          h('code', { text: 'https://' + location.hostname })))
-        say('')
-      } else if (e.code === -2) {
+      if (e.code === -2) {
         say(t('setup'))
         sumi.account()
       } else {

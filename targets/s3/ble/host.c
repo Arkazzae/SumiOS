@@ -693,6 +693,32 @@ bool ble_send(ble_host_t *host, unsigned report, const uint8_t *bytes, size_t si
     return ble_att_notify(host, HANDLE[r], bytes, (uint16_t)size, false);
 }
 
+/* Only reports: answers and what the pairing sends stay in the queue. */
+static bool holds_report(const uint8_t *pdu)
+{
+    enum { NOTIFY = 0x1B };
+    unsigned handle = pdu[5] | (unsigned)pdu[6] << 8;
+    return pdu[2] == CID_ATT && !pdu[3] && pdu[4] == NOTIFY &&
+           (handle == H_KEYBOARD || handle == H_MOUSE || handle == H_MEDIA);
+}
+
+void ble_drop(ble_host_t *host, bool keep_releases)
+{
+    unsigned at = 0;
+    while (at < host->queued) {
+        uint8_t *pdu = host->queue + at;
+        unsigned size = 4u + (pdu[0] | (unsigned)pdu[1] << 8);
+        /* The rest of a PDU has to follow its beginning. */
+        if ((at || !host->sent) && size >= 7 && holds_report(pdu) &&
+            !(keep_releases && zero(pdu + 7, size - 7))) {
+            host->queued = (uint16_t)(host->queued - size);
+            memmove(pdu, pdu + size, host->queued - at);
+        } else {
+            at += size;
+        }
+    }
+}
+
 void ble_battery(ble_host_t *host, unsigned percent)
 {
     uint8_t level = (uint8_t)(percent > 100 ? 100 : percent);

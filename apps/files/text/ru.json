@@ -45,6 +45,9 @@
   "again": "Выньте её и вставьте снова",
   "folder_empty": "Папка пуста",
   "card_empty": "Карта пуста",
+  "open_with": "Открыть в {{app}}",
+  "get_app": "Enter: скачать из Магазина",
+  "update_app": "Enter: обновить в Магазине",
   "menu": "Tab открывает меню",
   "replace": "Заменить",
   "file_exists": "Такой файл уже есть",
@@ -96,5 +99,12 @@
   "discard": "Нет",
   "esc_write": "Esc назад",
   "search": "Поиск",
-  "none": "нет"
+  "none": "нет",
+  "opening": "Открытие",
+  "picture_bad": "Изображение повреждено",
+  "picture_large": "Изображение велико",
+  "no_memory": "Для него не хватает памяти",
+  "picture_foreign": "Этот формат не открыть",
+  "picture_kinds": "Подойдут JPEG, PNG, GIF и BMP",
+  "pixels": "{{w, number}} × {{h, number}}, {{amount}}"
 }

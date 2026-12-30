@@ -4,15 +4,15 @@
 #include "gb/gb.h"
 #include "sumios.h"
 
-/* Files on the card always have the .gb suffix, even one named Flux Flip.gb. */
+/* Files on the card always have a .gb or .gbc suffix, even one named Flux Flip.gb. */
 #define GB_BUILTIN "Flux Flip"
 
 enum { GB_PAGES = (OS_BLOCK_MAX - sizeof(gb_t)) / GB_BANK, LCD_W = 150, LCD_X = 45 };
 
 typedef struct {
     gb_t gb;
-    /* Battery RAM, optional clock, then as many 16 KiB ROM pages as fit. */
-    uint8_t bytes[OS_BLOCK_MAX - sizeof(gb_t)];
+    /* Battery RAM, optional clock, cached ROM pages and optional Color banks. */
+    uint8_t bytes[];
 } console_t;
 
 typedef struct {
@@ -26,14 +26,21 @@ typedef struct {
     bool writing, sound;
     int16_t pcm[GB_FRAME_SAMPLES(OS_VOICE_RATE)];
     gfx_surface_t *surface;
-    uint16_t colour[3 * 16 * 16 + 1];
-    uint8_t previous[LCD_W];
+    union {
+        struct {
+            uint16_t colour[3 * 16 * 16 + 1];
+            uint8_t previous[LCD_W];
+        };
+        struct {
+            uint32_t palette[65], previous_rgb[LCD_W];
+        };
+    };
 } machine_t;
 
 typedef enum { IO_DONE, IO_MORE, IO_FAILED } transfer_t;
 
 /* A message on failure. Finish reading a save with machine_transfer before playing. */
-const char *machine_open(machine_t *m, const char *name);
+const char *machine_open(machine_t *m, const char *name, bool paired);
 void machine_close(machine_t *m);
 bool machine_frame(machine_t *m, gfx_surface_t *s, uint8_t buttons);
 void machine_sound(machine_t *m, bool on);

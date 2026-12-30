@@ -8,6 +8,7 @@ import io
 import json
 import re
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
@@ -58,13 +59,13 @@ def transport(proto, data, src=PEER, dst=LOCAL):
     return data[:offset] + struct.pack("!H", value) + data[offset + 2:]
 
 
-def verify(frame):
+def verify(frame, local=LOCAL):
     assert 60 <= len(frame) <= 1514
     if frame[12:14] != b"\x08\0":
         return
     size = u16(frame, 16)
     assert 20 <= size <= len(frame) - 14
-    assert frame[26:30] == LOCAL and checksum(frame[14:34]) == 0
+    assert frame[26:30] == local and checksum(frame[14:34]) == 0
     data = frame[34:14 + size]
     proto = frame[23]
     if proto in (6, 17):
@@ -98,8 +99,10 @@ def partition(*packages):
 class Cable:
     """The host's end of the cable. Every frame from the device is checked and TCP goes to its Stream."""
 
+    local, there, host = LOCAL, PEER, "192.168.77.1"
+
     def __init__(self, language="en", images=()):
-        self.frames = []
+        self.frames, self.sent = [], []
         self.now = 0  # The device's clock in ms.
         self.redrawn = False
         self.streams = {}
@@ -142,7 +145,7 @@ class Cable:
             if not size:
                 break
             frame = self.p.stdout.read(size)
-            verify(frame)
+            verify(frame, self.local)
             self.frames.append(frame)
             out.append(frame)
         self.code = self.p.stdout.read(6)
@@ -151,15 +154,21 @@ class Cable:
         self.now += (clock - self.now) & 0xffff
         for frame in out:
             if frame[12:14] == b"\x08\0" and frame[23] == 6:
-                assert frame[:6] == self.peer and frame[30:34] == PEER
+                assert frame[:6] == self.mac(frame[30:34])
                 segment = frame[34:14 + u16(frame, 16)]
                 stream = self.streams.get(u16(segment, 2))
                 if stream:
                     stream.arrive(segment)
         return out
 
+    def mac(self, address):
+        assert address == PEER
+        return self.peer
+
     def exchange(self, frame=b""):
         with self.lock:
+            if 14 <= len(frame) <= 1514:
+                self.sent.append(frame)
             self.p.stdin.write(struct.pack("<H", len(frame)) + (frame if 14 <= len(frame) <= 1514 else b""))
             self.p.stdin.flush()
             return self.read()
@@ -198,8 +207,8 @@ class Cable:
 class Stream:
     """One TCP connection of the host. Many can be open on the cable."""
 
-    def __init__(self, wire, tries=8):
-        self.wire = wire
+    def __init__(self, wire, tries=8, source=None):
+        self.wire, self.source = wire, source or wire.there
         with wire.lock:
             wire.port += 1
             self.port = wire.port
@@ -245,7 +254,7 @@ class Stream:
     def packet(self, data=b"", flags=16, options=b""):
         seg = struct.pack("!HHIIBBHHH", self.port, 80, self.seq, self.ack or 0,
                           (20 + len(options)) * 4, flags, 8192, 0, 0) + options + data
-        return ip(6, transport(6, seg))
+        return ip(6, transport(6, seg, self.source, self.wire.local), self.source, self.wire.local)
 
     def step(self):
         """Acknowledge what came, or let time pass."""
@@ -311,14 +320,47 @@ class Stream:
         assert "frame-ancestors 'none'" in response.getheader("Content-Security-Policy")
         return response
 
-    def ask(self, path, body=b"", method="GET", headers="", host="192.168.77.1", split=1460, length=None):
+    def ask(self, path, body=b"", method="GET", headers="", host=None, split=1460, length=None):
         """Send a request, and the answer is for later."""
         size = len(body) if length is None else length
-        return self.send((f"{method} {path} HTTP/1.1\r\nHost: {host}\r\n{headers}"
+        return self.send((f"{method} {path} HTTP/1.1\r\nHost: {self.wire.host if host is None else host}\r\n{headers}"
                           f"Content-Length: {size}\r\n\r\n").encode() + body, split)
 
     def request(self, *args, **kwargs):
         return self.ask(*args, **kwargs).response()
+
+
+class Air(Cable):
+    """The same over Wi-Fi, once start() turned the Portal on there. The device is 192.168.1.23."""
+
+    ROUTER = bytes([192, 168, 1, 1])
+
+    def start(self, command):
+        super().start(command)
+        self.command(2023)
+        self.local, self.there, self.host = bytes([192, 168, 1, 23]), bytes([192, 168, 1, 50]), "192.168.1.23"
+        self.device, self.peer = bytes([2, 0, 0, 0, 0, 9]), self.mac(self.there)
+
+    def mac(self, address):
+        """What is not in the subnet, or for everyone, goes by the router or the group."""
+        if address == GROUP:
+            return bytes.fromhex("01005e0000fb")
+        return bytes([2, 0, 0, 0, 0, address[3] if address[:3] == self.local[:3] else 1])
+
+    def close(self):
+        self.command(2021)  # Its goodbye has to have a reader.
+        super().close()
+
+    def turn_on(self):
+        self.command(2014)
+        self.command(2025)
+        return self
+
+    def send(self, data, dest=None):
+        return self.exchange((dest or self.device) + self.mac(data[12:16]) + b"\x08\0" + data)
+
+    listens = property(lambda self: self.state & 7 == 2)
+    why = property(lambda self: (self.state >> 3) & 15 if self.state >> 7 else None)
 
 
 PROTECTION = {"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"}
@@ -493,7 +535,7 @@ class Portal(unittest.TestCase):
         """The computer's clock, from a paired page of the device only."""
         w = self.w
         # Noon of the last day it may be, and the very day of the build.
-        good, built = 4102401600, int(re.search(r"INT64_C\((\d+)\)", (ROOT / "build/host/s3_version.h").read_text())[1])
+        good, built = 4102401600, int(re.search(r"INT64_C\((\d+)\)", BRIDGE.with_name("s3_version.h").read_text())[1])
 
         def ask(query, headers=None, status=200, method="POST"):
             reply = w.request("/api/time" + query, method=method, headers=self.auth if headers is None else headers)
@@ -522,6 +564,23 @@ class Portal(unittest.TestCase):
         self.assertEqual(w.request("/api/status", headers=self.auth).status, 401)
         self.login()
         self.assertEqual(json.loads(w.request("/api/status", headers=self.auth).data)["time"], good)
+
+    def test_zone(self):
+        """The city's offset in minutes, with its summer time."""
+        for city, offsets in (("Warsaw", (60, 120)), ("New York", (-300, -240)), ("Delhi", (330, 330)), ("London", (0, 60))):
+            with self.subTest(city=city):
+                w = self.w = Cable()
+                self.addCleanup(w.close)
+                self.login()
+                settings = json.loads(w.request("/api/settings", headers=self.auth).data)
+                patch = json.dumps({"version": settings["version"], "city": settings["cities"].index(city)}).encode()
+                self.assertEqual(w.request("/api/settings", patch, "POST", self.auth).status, 200)
+                for utc, zone in zip((1799496000, 1815134400), offsets):  # 9 January and 9 July 2027.
+                    w.command(2009)
+                    self.assertEqual(w.request(f"/api/time?utc={utc}", method="POST", headers=self.auth).status, 200)
+                    self.login()  # Months went by, so the session is over.
+                    status = json.loads(w.request("/api/status", headers=self.auth).data)
+                    self.assertEqual((status["time"], status["zone"]), (utc, zone))
 
     def test_routes(self):
         """What this build does not have says so in the words the desktop knows."""
@@ -558,13 +617,14 @@ class Portal(unittest.TestCase):
         first = ask()
         cities, version = first.pop("cities"), first.pop("version")
         self.assertEqual(first, {"language": "en", "brightness": 7, "volume": 5, "screen_off": 1, "city": 0,
-                                 "face": 0, "icon_style": 0, "clock_24": True, "always_on": False, "accounts": True})
+                                 "face": 0, "icon_style": 0, "clock_24": True, "always_on": False, "accounts": True,
+                                 "networks": True})
         self.assertEqual((len(cities), cities[0]), (85, "Warsaw"))
         self.assertEqual(json.loads(w.request("/api/settings", b"{}", headers=self.auth).data)["version"], version)
         w.redrawn = False
         for patch in (b"{}", b"x", {"version": version}, {"brightness": 3}, {"version": version, "brightness": 11},
                       {"version": version, "brightness": 0}, {"version": version, "city": 85},
-                      {"version": version, "screen_off": 5}, {"version": version, "language": "de"},
+                      {"version": version, "screen_off": 5}, {"version": version, "language": "it"},
                       {"version": version, "always_on": 1}, {"version": version, "brightness": 3, "automatic": False},
                       {"version": version, "bluetooth": True}, {"version": version, "wifi": True},
                       {"version": version, "face": 9}, {"version": version, "face": 7}, {"version": version, "icon_style": 3},
@@ -626,6 +686,20 @@ class Portal(unittest.TestCase):
         for _ in range(31):
             self.w.second()
         self.login()
+
+    def test_locked_device(self):
+        """Behind the PIN no browser is paired, not even with the right code, and no try counts."""
+        self.w.command(2013)
+        for code in [self.w.code, b"x"] * 4:
+            refused = self.w.request("/api/pair", b'{"code":"' + code + b'"}', "POST")
+            self.assertEqual((refused.status, json.loads(refused.data)), (403, {"error": "locked"}))
+            self.assertIsNone(refused.getheader("Set-Cookie"))
+        self.w.command(2013)
+        self.login()
+        # A browser that is paired already goes on.
+        self.w.command(2013)
+        self.assertEqual(self.w.request("/api/status", headers=self.auth).status, 200)
+        self.w.command(2013)
 
     def test_cli(self):
         """Route the real CLI and Python HTTP library through the simulated cable."""
@@ -1007,6 +1081,76 @@ class Files(unittest.TestCase):
         self.put("/large.bin", data[::-1])
         self.assertEqual(self.get("/large.bin"), data[::-1])
 
+    def part(self, path, wanted, *headers, status=206, **query):
+        """A request with a Range and what it brings: the bytes and where they lie."""
+        target = "/api/file?" + urllib.parse.urlencode({"path": path, **query})
+        answer = self.w.request(target, headers=self.auth + "".join(h + "\r\n" for h in (f"Range: {wanted}", *headers)))
+        self.assertEqual(answer.status, status, (wanted, answer.data[:80]))
+        return answer
+
+    def test_ranges(self):
+        data = b"".join(hashlib.sha256(struct.pack("<I", i)).digest() for i in range(3000))
+        size = len(data)
+        self.put("/song.mp3", data)
+        for wanted, a, b in (("bytes=0-1", 0, 1), ("bytes=0-0", 0, 0), ("bytes=0-", 0, size - 1), ("bytes=511-512", 511, 512),
+                             ("bytes=70001-", 70001, size - 1), (f"bytes={size - 1}-", size - 1, size - 1),
+                             ("bytes=5000-9000", 5000, 9000), (f"bytes=5-{size}", 5, size - 1), ("Bytes=6-7 ", 6, 7),
+                             ("bytes=9-99999999999999999999", 9, size - 1), ("bytes=-1", size - 1, size - 1),
+                             ("bytes=-700", size - 700, size - 1), (f"bytes=-{size}", 0, size - 1),
+                             ("bytes=-99999999999", 0, size - 1)):
+            answer = self.part("/song.mp3", wanted)
+            self.assertEqual(answer.data, data[a:b + 1], wanted)
+            self.assertEqual([answer.getheader(k) for k in ("Content-Range", "Accept-Ranges", "Content-Length", "Content-Type")],
+                             [f"bytes {a}-{b}/{size}", "bytes", str(b - a + 1), "audio/mpeg"], wanted)
+        # None of it is there.
+        self.put("/empty.txt", b"")
+        for path, wanted, all_of in (("/song.mp3", f"bytes={size}-", size), ("/song.mp3", "bytes=99999999999-", size),
+                                     ("/song.mp3", "bytes=-0", size), ("/empty.txt", "bytes=0-", 0), ("/empty.txt", "bytes=-5", 0)):
+            answer = self.part(path, wanted, status=416)
+            self.assertEqual((answer.getheader("Content-Range"), json.loads(answer.data)),
+                             (f"bytes */{all_of}", {"error": "bad_request"}))
+        # What it does not understand is no range, and without one nothing says that there are any.
+        for wanted in ("bytes=5-4", "bytes=1-2,4-5", "bytes=-", "bytes=", "bytes=a-b", "items=0-1", "bytes 0-1", "0-1",
+                       "bytes=1-2x", "bytes=1 -2", "bytes=--1", ""):
+            answer = self.part("/song.mp3", wanted, status=200)
+            self.assertEqual((answer.data, answer.getheader("Content-Range")), (data, None), wanted)
+        answer = self.part("/song.mp3", "bytes=0-1", 'If-Range: "a"', status=200)
+        self.assertEqual((answer.data, answer.getheader("Accept-Ranges")), (data, None))
+        self.part("/song.mp3", "bytes=0-1", "Range: bytes=2-3", status=400)
+        answer = self.part("/song.mp3", "bytes=3-", download=1)
+        self.assertEqual((answer.data, answer.getheader("Content-Disposition")),
+                         (data[3:], "attachment; filename*=UTF-8''song.mp3"))
+        self.part("/nothing.mp3", "bytes=0-", status=404)
+        self.part("/DOCS", "bytes=0-", status=400)
+        # A range is for a file and nothing else.
+        self.assertEqual(self.w.request("/api/status", headers=self.auth + "Range: bytes=0-1\r\n").status, 200)
+        self.assertEqual(self.w.request("/", headers="Range: bytes=0-1\r\n").status, 200)
+
+    def test_range_of_a_long_file(self):
+        """The clusters before it are looked up in steps, and net_bridge has a bound for each. The file closes
+        when the browser leaves, as it does to move within a track."""
+        data = b"".join(hashlib.sha256(struct.pack("<I", i)).digest() for i in range(30000))
+        self.put("/long.wav", data)
+        for at in (len(data) - 5, 200000, 700000):
+            self.assertEqual(self.part("/long.wav", f"bytes={at}-{at + 3999}").data, data[at:at + 4000])
+        for i in range(6):
+            s = Stream(self.w).ask("/api/file?path=/long.wav", headers=self.auth + f"Range: bytes={i * 100000}-\r\n")
+            s.abort()
+        both = [Stream(self.w).ask("/api/file?path=/long.wav", headers=self.auth + f"Range: bytes={at}-\r\n")
+                for at in (900000, 100000, 500000)]
+        together(both)
+        self.assertEqual([s.response().data for s in both], [data[at:] for at in (900000, 100000, 500000)])
+        self.call("DELETE", "file", path="/long.wav")
+
+    def test_range_without_the_card(self):
+        self.put("/song.mp3", bytes(300000))
+        s = Stream(self.w).ask("/api/file?path=/song.mp3", headers=self.auth + "Range: bytes=250000-\r\n")
+        self.w.command(4)
+        self.assertEqual(json.loads(self.part("/song.mp3", "bytes=1-2", status=503).data), {"error": "card"})
+        self.w.command(4)
+        self.assertEqual(self.part("/song.mp3", "bytes=299999-").data, b"\0")
+        s.abort()
+
     def test_pace(self):
         """Bytes do not wait for the next millisecond, which is 64 KB/s, and nobody waits for the others."""
         data = bytes(range(256)) * 600
@@ -1373,9 +1517,38 @@ class Accounts(unittest.TestCase):
 
     def test_list(self):
         self.assertEqual(self.list(), [
-            {"id": "news", "name": "News", "account": "service"},
-            {"id": "shop", "name": "Shop", "account": "app", "agreed": False},
-            {"id": "open", "name": "Open", "account": "app", "agreed": True}])
+            {"id": "news", "name": "News", "account": "service", "profiles": 0},
+            {"id": "shop", "name": "Shop", "account": "app", "agreed": False, "profiles": 0},
+            {"id": "open", "name": "Open", "account": "app", "agreed": True, "profiles": 0}])
+
+    def test_profiles(self):
+        """How many accounts there are and what the first is called, without a secret."""
+        def said(ident):
+            app = {app["id"]: app for app in self.list()}[ident]
+            return app.get("profiles"), app.get("label")
+        news = "[profile]\nname=%s\nurl=https://example.com/feed.xml\n"
+        self.call("news", "save", news % 'Kawa "ł"' + news % "Two")
+        self.assertEqual(said("news"), (2, 'Kawa "ł"'))
+        self.call("news", "save", news % ("ż" * 24) * 8)
+        self.assertEqual(said("news"), (8, "ż" * 24))
+        self.call("news", "save")
+        self.assertEqual(said("news"), (0, None))
+        # The first plain value of an app: no secret and no switch.
+        self.agree(f"token={SECRET}", "all=1")
+        self.assertEqual(said("shop"), (1, None))
+        self.agree("user=" + "a" + "ł" * 60)
+        self.assertEqual(said("shop"), (1, "a" + "ł" * 23))
+        self.agree("server=home.example.com", f"token={SECRET}")
+        self.assertEqual(said("shop"), (1, "home.example.com"))
+        self.assertEqual(said("open"), (0, None))
+        # Without a card nobody can tell, but for servers that are fixed.
+        self.w.command(4)
+        self.assertEqual([said(i) for i in ("news", "shop", "open")], [(None, None), (None, None), (0, None)])
+        self.w.command(4)
+        self.assertEqual(said("shop"), (1, "home.example.com"))
+        self.call("shop", "forget")
+        self.assertEqual(said("shop"), (0, None))
+        self.never_sent(SECRET)
 
     def test_session(self):
         for headers in ("", "Cookie: sumi=" + "0" * 32 + "\r\nOrigin: http://192.168.77.1\r\n"):
@@ -1621,8 +1794,401 @@ class Accounts(unittest.TestCase):
         self.assertEqual(listed(), {"news": None, "shop": True, "open": False})
 
 
+def pem(label="CERTIFICATE", size=600, ends="\n", fill=b"\x30\x82"):
+    data = base64.b64encode((fill * size)[:size]).decode()
+    lines = [f"-----BEGIN {label}-----", *(data[i:i + 64] for i in range(0, len(data), 64)), f"-----END {label}-----", ""]
+    return ends.join(lines)
+
+
+class Docker(unittest.TestCase):
+    """The three files of each profile. Cuts at every write are in test_files.c."""
+    login = Portal.login
+    raw, call, list, never_sent = Accounts.raw, Accounts.call, Accounts.list, Accounts.never_sent
+
+    def setUp(self):
+        self.w = Cable(images=[partition(package("docker"), package("news"))])
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def save(self, *names):
+        self.call("docker", "save", *(f"[profile]\nname={n}\nhost={n.lower()}.example.com" for n in names), "")
+
+    def key(self, n, kind, text, code=None):
+        return self.call("docker", "key", f"{n} {kind}", text, code=code)
+
+    def keys(self):
+        """The files that are there, as 1ca."""
+        found = json.loads(self.call("docker", "keys"))
+        self.assertEqual((set(found), [list(k) for k in found["keys"]]), ({"keys"}, [["ca", "crt", "key"]] * 8))
+        return [f"{i}{kind}" for i, k in enumerate(found["keys"], 1) for kind in k if k[kind]]
+
+    def names(self):
+        text = self.call("docker", "settings")
+        return re.findall("name=(.*)", text)
+
+    def files(self):
+        self.w.command(13)
+        return sorted(self.w.request("/api/file?path=/accounts.txt", headers=self.auth).data.decode().split())
+
+    def test_files(self):
+        self.assertEqual(self.keys(), [])
+        secret = pem("PRIVATE KEY", fill=b"secret bytes")
+        self.save("Home", "Work")
+        for n, kind, text in ((1, "ca", pem()), (1, "crt", "Bag Attributes\n" + pem(ends="\r\n")), (1, "key", secret),
+                              (2, "key", pem("RSA PRIVATE KEY")), (8, "key", pem("EC PRIVATE KEY")), (2, "ca", pem() + pem())):
+            self.assertEqual(self.key(n, kind, text), "")
+        self.assertEqual(self.keys(), ["1ca", "1crt", "1key", "2ca", "2key", "8key"])
+        self.key(1, "ca", pem(size=900))
+        self.key(1, "crt", "")
+        self.key(1, "crt", "")  # Nothing to take away.
+        self.assertEqual(self.keys(), ["1ca", "1key", "2ca", "2key", "8key"])
+        self.assertEqual(self.files(), ["dock1.ca", "dock1.key", "dock2.ca", "dock2.key", "dock8.key", "docker.ini"])
+        # Nothing brings them back.
+        for path in ("/accounts/dock1.key", "/ACCOUN~1/dock1.key"):
+            self.assertNotEqual(self.w.request("/api/file?path=" + path, headers=self.auth + "Range: bytes=0-9\r\n").status, 206)
+        for action in ("settings", "hosts", "access"):
+            self.raw("docker", action)
+        self.never_sent(*secret.split("\n")[1:3], "BEGIN")
+
+    def test_refused(self):
+        self.key(1, "key", pem("PRIVATE KEY"))
+        for kind, text in (("key", pem()), ("ca", pem("PRIVATE KEY")), ("crt", pem("PUBLIC KEY")),
+                           ("key", pem("ENCRYPTED PRIVATE KEY")),
+                           ("key", pem("RSA PRIVATE KEY").replace("\n", "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n\n", 1)),
+                           ("ca", "x"), ("ca", " "), ("ca", "-----BEGIN CERTIFICATE-----\nMIIB"),
+                           ("ca", "-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----"),
+                           ("ca", "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----"),
+                           ("ca", pem()[:-60] + "\0" + pem()[-59:])):
+            self.key(1, kind, text, code=-4)
+        for head in ("", "1", "0 ca", "9 ca", "1 CA", "1 pem", "1  ca", "1 ca ", "11 ca", "1ca", "x ca", "-1 ca", "1 " + "c" * 30):
+            self.call("docker", "key", head, pem(), code=-4)
+        self.call("docker", "key", code=-4)
+        self.assertEqual(self.keys(), ["1key"])
+        self.assertEqual(self.raw("news", "keys").status, 409)
+        self.assertEqual(self.raw("news", "drop", "1").status, 409)
+        self.assertEqual(self.raw("docker", "keys", headers="Origin: http://192.168.77.1\r\n").status, 401)
+        self.assertEqual(self.files(), ["dock1.key"])
+
+    def test_longest(self):
+        text = pem(size=2220)
+        text = "#" * (3071 - len(text)) + text
+        self.key(8, "crt", text)
+        self.assertEqual(self.keys(), ["8crt"])
+        self.key(1, "crt", "#" + text, code=-6)
+        self.key(1, "crt", "#" * 2000 + text, code=-6)
+        self.assertEqual(self.keys(), ["8crt"])
+
+    def test_drop(self):
+        self.save("A", "B", "C")
+        for name in ("1ca", "1key", "2ca", "2crt", "2key", "3ca", "4crt"):
+            self.key(name[0], name[1:], pem("PRIVATE KEY" if name[1:] == "key" else "CERTIFICATE"))
+        for rest in ("", "0", "9", "4", "x", "1 ", "11", "1\n"):
+            self.call("docker", "drop", rest, code=-4)
+        self.assertEqual(len(self.keys()), 7)
+        self.assertEqual(self.call("docker", "drop", "2"), "")
+        self.assertEqual((self.names(), self.keys()), (["A", "C"], ["1ca", "1key", "2ca", "3crt"]))
+        self.assertEqual({a["id"]: a for a in self.list()}["docker"],
+                         {"id": "docker", "name": "Docker", "account": "service", "profiles": 2, "label": "A"})
+        self.call("docker", "drop", "1")
+        self.assertEqual((self.names(), self.keys()), (["C"], ["1ca", "2crt"]))
+        self.call("docker", "drop", "1")
+        self.assertEqual((self.names(), self.keys(), self.files()), ([], ["1crt"], ["dock1.crt"]))
+        self.call("docker", "drop", "1", code=-4)
+
+    def test_eight(self):
+        """The longest of everything still fits, also the answer to `drop` for a full list."""
+        names = ["n" * 47 + str(i) for i in range(8)]
+        self.save(*names)
+        for i in range(1, 9):
+            for kind in ("ca", "crt", "key"):
+                self.key(i, kind, pem("PRIVATE KEY" if kind == "key" else "CERTIFICATE", size=60 + i))
+        self.assertEqual(len(self.keys()), 24)
+        self.call("docker", "drop", "1")
+        self.assertEqual((self.names(), len(self.keys()), len(self.files())), (names[1:], 21, 22))
+
+    def test_card(self):
+        self.save("A", "B")
+        self.key(2, "ca", pem())
+        self.w.command(4)
+        for request in (("keys",), ("key", "1 ca", pem()), ("key", "2 ca", ""), ("drop", "1")):
+            answer = self.raw("docker", *request)
+            self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}), request)
+        self.w.command(4)
+        self.assertEqual((self.names(), self.keys()), (["A", "B"], ["2ca"]))
+
+
+def ssh_keygen(kind, password="", *options):
+    """A key file of OpenSSH and its public line without the comment."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder, "key"))
+        subprocess.run(["ssh-keygen", "-q", "-t", kind, "-N", password, "-C", "somebody", *options, "-f", path],
+                       check=True, stdin=subprocess.DEVNULL)
+        return Path(path).read_text(), Path(path + ".pub").read_text().rsplit(" ", 1)[0]
+
+
+class SshKeys(unittest.TestCase):
+    """The login keys of SSH hosts. The files and cuts are in test_files.c, the key files in test_ssh_key.c."""
+    login = Portal.login
+    raw, call, list, never_sent, files = Accounts.raw, Accounts.call, Accounts.list, Accounts.never_sent, Docker.files
+
+    def setUp(self):
+        self.w = Cable(images=[partition(package("ssh"), package("news"))])
+        self.addCleanup(self.w.close)
+        self.login()
+        self.signed_in = len(self.w.frames)  # The session is such a number too.
+
+    def host(self, name, key="", user="ola", port="22", password="", keep=None, at=None, pin=None):
+        """Each host has a pin of its own, by its name."""
+        return f"[profile]\nname={name}\nhost={at or name}.example.com\nport={port}\nuser={user}\npassword={password}\n" \
+               f"pin=SHA256:{(pin or name) * 43}\nkey={key}\n" + ("" if keep is None else f"keep={keep}\n")
+
+    def save(self, *hosts, code=None):
+        return self.call("ssh", "save", "".join(hosts), code=code)
+
+    def new(self, text="new"):
+        answer = self.call("ssh", "key", text)
+        self.assertRegex(answer, r"^key=[1-9][0-9]? [A-Za-z0-9+/]{43}\n$")
+        return answer[4:-1]
+
+    def keys(self):
+        return re.findall("\nkey=(.+)", self.call("ssh", "settings"))
+
+    def nothing_private(self):
+        """The bridge's random numbers count up, so any part of a private key would show."""
+        sent, run = b"".join(frame[54:] for frame in self.w.frames[self.signed_in:]), bytes(range(256)) * 2
+        self.assertGreater(len(sent), 1000)
+        for i in range(256):
+            part = run[i:i + 12]
+            self.assertFalse(part in sent or base64.b64encode(part) in sent or part.hex().encode() in sent.lower())
+
+    def test_new(self):
+        first = self.new()
+        self.assertEqual(self.save(self.host("a", first)), "")
+        second = self.new()
+        self.assertEqual((first[:2], second[:2], first[2:] == second[2:]), ("1 ", "2 ", False))
+        self.save(self.host("a", first), self.host("b", second))
+        self.assertEqual((self.keys(), self.files()), ([first, second], ["ssh.ini", "ssh1.key", "ssh2.key"]))
+        for path in ("/accounts/ssh1.key", "/ACCOUN~1/ssh1.key"):
+            self.assertNotEqual(self.w.request("/api/file?path=" + path, headers=self.auth + "Range: bytes=0-9\r\n").status, 206)
+        for action in ("hosts", "access", "tidy", "keys"):
+            self.raw("ssh", action)
+        self.nothing_private()
+
+    def test_places_shift(self):
+        """What is removed takes its key along, and nobody else gets it."""
+        a, b, c = self.new(), self.new(), self.new()
+        self.save(self.host("a", a), self.host("b", b), self.host("c", c))
+        self.save(self.host("b", b), self.host("c", c))
+        self.assertEqual((self.keys(), self.files()), ([b, c], ["ssh.ini", "ssh2.key", "ssh3.key"]))
+        self.save(self.host("c", c), self.host("b", b))  # Another order is no other host.
+        self.assertEqual(self.keys(), [c, b])
+        for hosts in ((self.host("c", b), self.host("b", c)), (self.host("c", b),), (self.host("c", c), self.host("d", c)),
+                      (self.host("d", c),), (self.host("c", b[:2] + c[2:]),),
+                      (self.host("c", a),), (self.host("c", "9 " + c[2:]),)):
+            self.save(*hosts, code=-8)
+        for bad in ("3", "0 " + c[2:], "17 " + c[2:], c + "A", c[:-1], "x " + c[2:], c[:-1] + "=", "3  " + c[3:]):
+            self.save(self.host("c", bad), code=-4)
+        self.assertEqual((self.keys(), self.files()), ([c, b], ["ssh.ini", "ssh2.key", "ssh3.key"]))
+        # The user may change, and an empty port is 22.
+        self.save(self.host("c", c, user="jan", port=""), self.host("b"), code=-4)  # Neither key nor password.
+        self.save(self.host("c", c, user="jan", port=""), self.host("b", password="x"))
+        self.assertEqual((self.keys(), self.files()), ([c], ["ssh.ini", "ssh3.key"]))
+        # A free place is used again, for another key.
+        again = self.new()
+        self.assertEqual(again[:2], "1 ")
+        self.save("")
+        self.assertEqual(self.files(), [])
+
+    def test_same_server(self):
+        """A key goes only where the pin or the address is the old one."""
+        key = self.new()
+        self.save(self.host("a", key))
+        for change, works in (({"at": "b"}, True), ({"port": "2222"}, True), ({"pin": "z"}, True), ({}, True),
+                              ({"at": "b", "pin": "z"}, False), ({"port": "2222", "pin": "z"}, False),
+                              ({"port": "", "pin": "z"}, True)):
+            with self.subTest(change):
+                self.save(self.host("a", key))  # From the same place each time, in two saves if need be.
+                before = self.call("ssh", "settings")
+                self.save(self.host("a", key, **change), code=None if works else -8)
+                self.assertEqual((self.keys(), self.files()), ([key], ["ssh.ini", "ssh1.key"]))
+                self.assertEqual(self.call("ssh", "settings") == before, not works or not change)
+
+    def test_password_beside(self):
+        key = self.new()
+        self.save(self.host("a", key, password=SECRET))
+        self.save(self.host("a", key, keep=0))
+        self.assertIn("stored=1", self.call("ssh", "settings"))
+        self.save(self.host("a", key, port="2222", keep=0), code=-8)
+        self.never_sent(SECRET)
+
+    def test_orphans(self):
+        """Keys that nobody saved go with the next form, and never stand in the way of a new one."""
+        kept = self.new()
+        self.save(self.host("a", kept))
+        for _ in range(40):
+            last = self.new()
+        self.save(self.host("a", kept), self.host("b", last))
+        self.assertEqual((self.keys(), len(self.files())), ([kept, last], 3))
+        gone = self.new()
+        self.assertEqual((len(self.files()), self.call("ssh", "tidy"), len(self.files())), (4, "", 3))
+        self.save(self.host("a", kept), self.host("b", last), self.host("c", gone), code=-8)
+
+    @unittest.skipUnless(shutil.which("ssh-keygen"), "no ssh-keygen")
+    def test_import(self):
+        text, line = ssh_keygen("ed25519")
+        for ends in ("\n", "\r\n"):
+            key = self.new(text.replace("\n", ends))
+            self.assertEqual("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI" + key[2:], line)
+        self.save(self.host("a", key))
+        self.assertEqual(self.keys(), [key])
+        body = base64.b64decode("".join(text.split("\n")[1:-2]))
+        seed = body[body.rindex(b"\0\0\0\x40") + 4:][:32]
+        self.assertNotIn(seed, b"".join(frame[54:] for frame in self.w.frames))
+        self.never_sent(*text.split("\n")[1:-2], "OPENSSH")
+        files = self.files()
+        for file, why in ((ssh_keygen("ed25519", "a password")[0], "locked"), (ssh_keygen("rsa", "", "-b", "2048")[0], "rsa"),
+                          (ssh_keygen("ecdsa")[0], "ecdsa"), (pem("RSA PRIVATE KEY"), "rsa"), (pem("EC PRIVATE KEY"), "ecdsa"),
+                          (pem("ENCRYPTED PRIVATE KEY"), "locked"), (pem("PRIVATE KEY"), "none"), (line, "none"), ("", "none"),
+                          ("new\n", "none"), (text[:200], "none"), (text.replace("OPENSSH", "OTHER"), "none")):
+            self.assertEqual(self.call("ssh", "key", file), f"refused={why}\n")
+        self.assertEqual(self.files(), files)
+
+    def test_refused(self):
+        self.assertEqual(self.raw("news", "key", "new").status, 409)
+        self.assertEqual(self.raw("news", "tidy").status, 409)
+        self.assertEqual(self.raw("ssh", "key", "new", headers="Origin: http://192.168.77.1\r\n").status, 401)
+        key = self.new()
+        self.save(self.host("a", key))
+        self.w.command(4)
+        for request in (("key", "new"), ("tidy",), ("save", self.host("a", key))):
+            answer = self.raw("ssh", *request)
+            self.assertEqual((answer.status, json.loads(answer.data)), (503, {"error": "card"}), request)
+        self.w.command(4)
+        self.w.command(2)  # No random numbers from here on, and so no key.
+        self.call("ssh", "key", "new", code=-5)
+        self.assertEqual((self.keys(), self.files()), ([key], ["ssh.ini", "ssh1.key"]))
+
+
 # A move and a line, as gfx/path.h packs them.
 ICON = b"\x41\x08\x08\x81\xf8\xf8\x00"
+
+
+class Networks(unittest.TestCase):
+    """What Settings has of Wi-Fi. The rules of the list itself are in test_wifi_manager.py."""
+    login = Portal.login
+
+    def setUp(self):
+        self.w = Cable()
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def add(self, name, password=None, status=200, word=None, **more):
+        body = {"name": name} if password is None else {"name": name, "password": password}
+        self.send(json.dumps(body, ensure_ascii=False).encode(), status, word, **more)
+
+    def send(self, body, status=200, word=None, **more):
+        answer = self.w.request("/api/networks", body, "POST", self.auth, **more)
+        self.assertEqual((answer.status, json.loads(answer.data)), (status, {"error": word} if word else {}), body)
+
+    def forget(self, ident, status=200, word=None):
+        answer = self.w.request("/api/networks" + ident, b"", "DELETE", self.auth)
+        self.assertEqual((answer.status, json.loads(answer.data)), (status, {"error": word} if word else {}), ident)
+
+    def list(self):
+        answer = self.w.request("/api/networks", headers=self.auth)
+        self.assertEqual((answer.status, answer.getheader("Cache-Control")), (200, "no-store"))
+        data = json.loads(answer.data)
+        self.assertEqual((set(data), data["max"]), ({"max", "networks"}, 8))
+        for n in data["networks"]:
+            self.assertEqual(set(n), {"id", "name", "locked"})
+        return [(n["id"], n["name"], n["locked"]) for n in data["networks"]]
+
+    def test_life(self):
+        self.assertEqual(self.list(), [])
+        self.add("Dom", SECRET)
+        self.add("Café ☕", "")
+        self.add("Open")
+        found = [("446f6d", "Dom", True), ("Café ☕".encode().hex(), "Café ☕", False), ("4f70656e", "Open", False)]
+        self.assertEqual(self.list(), found)
+        self.add("Dom", "another key")  # In its place.
+        self.assertEqual(self.list(), found)
+        self.forget("?id=" + found[1][0])
+        self.assertEqual(self.list(), [found[0], found[2]])
+        self.forget("?id=" + found[1][0], 404, "missing")
+        sent = b"".join(frame[54:] for frame in self.w.frames)
+        for secret in (SECRET, "another key"):
+            self.assertNotIn(secret.encode(), sent)
+
+    def test_session(self):
+        for method, body in (("GET", b""), ("POST", b'{"name":"a"}'), ("DELETE", b"")):
+            for headers, status in (("", 401 if method == "GET" else 403),
+                                    ("Origin: http://192.168.77.1\r\n", 401),
+                                    (self.cookie + "Origin: http://evil.example\r\n", 200 if method == "GET" else 403)):
+                answer = self.w.request("/api/networks?id=61", body, method, headers)
+                self.assertEqual(answer.status, status, (method, headers))
+        self.assertEqual(self.list(), [])
+
+    def test_limits(self):
+        self.add("a" * 32, "p" * 63)
+        self.add("ż" * 16, "12345678")
+        for name, password in (("", ""), ("a" * 33, ""), ("ż" * 16 + "a", ""), ("b", "1234567"), ("b", "p" * 64),
+                               ("b", "p" * 200)):
+            self.add(name, password, 400, "network")
+        for body in (b"{}", b"x", b"[]", b'{"name":1}', b'{"name":"b","password":null}', b'{"name":"b","name":"c"}',
+                     b'{"name":"b","password":"12345678"', b'{"name":"b\\u0000c"}',
+                     b'{"password":"12345678"}', b'{"name":"b"}' + b" " * 501):
+            self.send(body, 400, "bad_request")
+        self.assertEqual(self.w.request("/api/networks", method="POST", headers=self.auth).status, 400)
+        self.assertEqual(len(self.list()), 2)
+        self.send(b'{"name":"\xff\xfe"}')  # A name is bytes, whatever they are.
+        self.assertEqual(self.list()[2], ("fffe", "\ufffd\ufffd", False))
+        self.forget("?id=fffe")
+        self.send(b'{"name":"b"}' + b" " * 500, split=100)
+        for i in range(5):
+            self.add(f"n{i}")
+        self.add("ninth", "12345678", 409, "full")
+        self.add("n4", "12345678")  # One that it knows still takes a new password.
+        self.assertEqual([n[1] for n in self.list()], ["a" * 32, "ż" * 16, "b", "n0", "n1", "n2", "n3", "n4"])
+        self.assertTrue(self.list()[7][2])
+
+    def test_ids(self):
+        self.w.command(2011)
+        found = self.list()
+        self.assertEqual(found[0], ("ff004122", '\ufffd\0A"', True))
+        self.assertEqual(found[1], ("01" * 32, "\1" * 32, False))
+        for ident, status, word in (("", 400, "bad_request"), ("?id=", 404, "missing"), ("?id=f", 404, "missing"),
+                                    ("?id=FF004122", 404, "missing"), ("?id=ff00412", 404, "missing"),
+                                    ("?id=ff0041220", 404, "missing"), ("?id=" + "01" * 33, 404, "missing"),
+                                    ("?id=zz", 404, "missing"), ("?id=ff004122&id=ff004122", 404, "missing")):
+            self.forget(ident, status, word)
+        self.assertEqual(self.list(), found)
+        self.forget("?id=ff004122")
+        self.assertEqual(self.list(), found[1:])
+        # The longest answer there can be.
+        for i in range(7):
+            self.add(json.loads('"' + "\\u0001" * 31 + chr(97 + i) + '"'))
+        self.assertEqual(len(self.list()), 8)
+
+    def test_not_saved(self):
+        self.add("Dom", SECRET)
+        before = self.list()
+        self.w.command(9)
+        self.add("Other", SECRET, 507, "full")
+        self.add("Dom", "", 507, "full")
+        self.forget("?id=446f6d", 507, "full")
+        self.assertEqual(self.list(), before)
+        self.w.command(9)
+        self.forget("?id=446f6d")
+        self.assertEqual(self.list(), [])
+
+    def test_signed_out(self):
+        """Signed out in the middle of a request: nothing is kept."""
+        body = json.dumps({"name": "Dom", "password": SECRET}).encode()
+        stream = Stream(self.w).ask("/api/networks", body[:-4], "POST", self.auth, length=len(body))
+        self.w.request("/api/logout-all", method="POST", headers=self.auth)
+        self.assertEqual(stream.send(body[-4:]).response().status, 401)
+        self.login()
+        self.assertEqual(self.list(), [])
 
 
 class Store(unittest.TestCase):
@@ -2131,6 +2697,25 @@ class Catalogue(unittest.TestCase):
         self.assertEqual(self.remove("snake")["state"], "done")
         self.assertEqual((self.ids(), self.files()), (["extra", "news", "shop"], [self.own(self.extra)]))
 
+    def test_replaces_outside(self):
+        """A build from outside that the owner allowed gives way to the official one, whatever its version."""
+        for version in ("9.0.0", "1.10.0"):
+            for card in (True, False):
+                self.start(package("news"), package("snake", "Foreign", version=version, code=4096))
+                if not card:
+                    self.w.command(4)
+                have = self.store("select", "snake")["apps"][0]
+                self.assertEqual((have["state"], have["have"]), ("installed", version))
+                self.w.command(2020)
+                offer = self.store("select", "snake")["apps"][0]
+                self.assertEqual((offer["state"], offer["have"], offer["version"]), ("update", version, "1.10.0"))
+                self.install(self.newer, "snake")
+                chosen = self.store("select", "snake")["apps"][0]
+                self.assertEqual((chosen["state"], chosen["have"], chosen["size"]), ("installed", "1.10.0", len(self.newer)))
+                if not card:
+                    self.w.command(4)
+                self.assertEqual(self.files(), [self.own(self.newer)] if card else [])
+
     def test_replaces_on_card(self):
         """The Store's own file goes with the update. A file with the owner's name stops it."""
         self.call("POST", "folder", path="/apps")
@@ -2576,6 +3161,13 @@ class DevStore(unittest.TestCase):
             "https://raw.githubusercontent.com/Arkazzae/SumiOS/",
         ])
 
+    def test_no_wifi(self):
+        """This build has none, so it lists no networks and Settings has no place for them."""
+        self.assertNotIn("networks", json.loads(self.w.request("/api/settings", headers=self.auth).data))
+        for method, body in (("GET", b""), ("POST", b'{"name":"a"}'), ("DELETE", b"")):
+            answer = self.w.request("/api/networks?id=61", body, method, self.auth)
+            self.assertEqual((answer.status, json.loads(answer.data)["error"]), (404, "missing"))
+
     def test_signed_list(self):
         def signed(channel):
             path = ROOT / channel / "sumios-apps.list"
@@ -2604,6 +3196,379 @@ class DevStore(unittest.TestCase):
             after = self.post(query, f"select {ident}".encode())["apps"][0]
             self.assertEqual((after["state"], after["have"]), ("installed", v["version"]))
 
+
+# As link_portal_why_t counts them.
+NO_WIFI, WIFI_OFF, OPEN_NETWORK, FORGOTTEN, WRONG_CODES = 0, 1, 5, 6, 7
+
+
+@unittest.skipIf("_dev" in BRIDGE.name, "a build without Wi-Fi")
+class OverWifi(unittest.TestCase):
+    """The Portal on the link of the services. Each of its rules has a test here."""
+
+    login = Portal.login
+
+    def setUp(self):
+        self.w = Air()
+        self.addCleanup(self.w.close)
+
+    def on(self):
+        self.w.turn_on()
+        self.assertTrue(self.w.listens)
+        return self.w
+
+    def ended(self, why):
+        """By itself, for this reason. Nobody hears it then, and nothing of it is left."""
+        self.assertEqual((self.w.why, self.w.state & 7), (why, 0))
+        self.w.command(2022)
+
+    def question(self, source):
+        data = bytes(5) + b"\1" + bytes(6) + b"\x04sumi\x05local\0\0\1\0\1"
+        udp = struct.pack("!HHHH", 5353, 5353, 8 + len(data), 0) + data
+        return self.w.send(ip(17, udp, source, GROUP), bytes.fromhex("01005e0000fb"))
+
+    def syn(self, source, dst=None, port=41000):
+        dst = dst or self.w.local
+        return self.w.send(ip(6, transport(6, struct.pack("!HHIIBBHHH", port, 80, 7, 0, 80, 2, 8192, 0, 0), source, dst),
+                              source, dst))
+
+    def test_off_until_asked(self):
+        """Joined to a network, nothing listens and nothing says the name."""
+        self.w.command(2014)
+        self.assertEqual([f for _ in range(5) for f in self.w.second()], [])
+        answer = [f for f in self.syn(self.w.there) if f[23] == 6]
+        self.assertEqual([f[47] for f in answer], [20])  # RST and ACK, as for any port.
+
+    def test_waits_for_the_network(self):
+        self.w.command(2025)
+        self.assertEqual((self.w.state, self.w.code), (1, bytes(6)))
+        self.w.second()
+        self.assertEqual(self.w.state, 1)
+        self.w.command(2014)
+        self.assertTrue(self.w.listens)
+        self.assertRegex(self.w.code, b"^[0-9]{6}$")
+
+    def test_no_network(self):
+        self.w.command(2025)
+        self.w.command(2017)
+        self.assertEqual(self.w.state, 1)
+        self.w.command(2017)
+        self.ended(NO_WIFI)
+        self.w.command(2026)
+        self.w.command(2025)
+        self.ended(NO_WIFI)
+
+    def test_wifi_is_off(self):
+        self.w.command(2018)
+        self.w.command(2025)
+        self.ended(WIFI_OFF)
+        self.w.command(2018)
+        self.on()
+        self.w.command(2018)
+        self.ended(WIFI_OFF)
+
+    def test_closed_networks_only(self):
+        """Only WPA2 and WPA3 count as a password. The others are open, WEP, WPA and one with no name."""
+        heard = {}
+        for security in (3, 4, 5, 0, 1, 2):
+            self.w.turn_on()
+            heard[security] = self.w.listens
+            if self.w.listens:
+                self.w.command(2021)
+            else:
+                self.ended(OPEN_NETWORK)
+            self.w.command(2015)
+            self.w.command(2016)
+        self.assertEqual(heard, {3: True, 4: True, 5: False, 0: False, 1: False, 2: False})
+
+    def test_network_becomes_another(self):
+        """The link stays, but the network behind it has no password."""
+        self.on()
+        for _ in range(3):
+            self.w.command(2016)
+        self.ended(OPEN_NETWORK)
+
+    def test_wifi_goes(self):
+        self.on()
+        self.login()
+        stream = Stream(self.w).send(b"GET /api/hello HTTP/1.1\r\n")
+        self.w.command(2015)
+        self.ended(NO_WIFI)
+        self.assertFalse(stream.ended)
+        self.on()
+        self.login()
+
+    def test_device_ends_it(self):
+        """The name says goodbye, open connections are cut and the stack goes on without the Portal."""
+        self.on()
+        for _ in range(5):
+            self.w.second()
+        stream = Stream(self.w)
+        last = self.w.command(2021)
+        self.assertTrue(stream.reset)
+        goodbye = [f for f in last if f[23] == 17]
+        self.assertEqual(len(goodbye), 1)
+        self.assertIn(b"\0\1\0\1\0\0\0\0\0\4" + self.w.local, goodbye[0])
+        self.assertEqual([f[47] for f in self.syn(self.w.there)], [20])
+        self.assertEqual(self.question(self.w.there), [])
+
+    def test_only_the_subnet(self):
+        """Nothing answers hosts behind the router, nor the subnet's own two other addresses."""
+        self.on()
+        for _ in range(5):
+            self.w.second()
+        self.assertTrue(any(self.w.local in f[42:] for f in self.question(self.w.there)))
+        for other in ((8, 8, 8, 8), (192, 168, 2, 50), (10, 0, 0, 1), (192, 168, 1, 0), (192, 168, 1, 255), (192, 168, 1, 23)):
+            with self.subTest(source=other):
+                for again in range(9):  # More than there are places.
+                    self.assertEqual(self.syn(bytes(other), port=42000 + again), [])
+                self.assertEqual(self.question(bytes(other)), [])
+                self.assertEqual([f for f in self.w.second() if f[30:34] == bytes(other)], [])
+        for destination in ((192, 168, 1, 255), (255,) * 4):
+            self.assertEqual(self.syn(self.w.there, bytes(destination)), [])
+        self.assertEqual(self.w.request("/api/hello").status, 200)
+        self.assertEqual(self.w.unanswered, 0)
+
+    def test_only_its_names(self):
+        """A page of somewhere else whose name was pointed here sends that name."""
+        self.on()
+        for _ in range(5):
+            self.w.second()
+        self.login()
+        for host in ("", "192.168.77.1", "192.168.1.2", "192.168.1.23:8080", "192.168.1.23.example.com", "example.com",
+                     "sumi", "sumi-2.local", "sumi.local.example.com", "localhost", "x@192.168.1.23"):
+            for path in ("/", "/api/hello", "/api/status"):
+                answer = self.w.request(path, headers=self.auth, host=host)
+                self.assertIn((answer.status, host), ((421, host), (400, "")), path)
+        for host in "192.168.1.23", "192.168.1.23:80", "sumi.local", "SUMI.local":
+            self.assertEqual(self.w.request("/api/status", headers=self.auth, host=host).status, 200, host)
+
+    def test_name_is_taken(self):
+        """Another device answers for sumi.local, so this one takes the next name."""
+        self.w.turn_on()
+        taken = (bytes(2) + b"\x84\0\0\0\0\1\0\0\0\0" + b"\x04sumi\x05local\0\0\1\x80\1\0\0\0\x78\0\4" +
+                 bytes([192, 168, 1, 51]))
+        udp = struct.pack("!HHHH", 5353, 5353, 8 + len(taken), 0) + taken
+        self.w.send(ip(17, udp, bytes([192, 168, 1, 51]), GROUP), bytes.fromhex("01005e0000fb"))
+        for _ in range(6):
+            self.w.second()
+        self.assertEqual(self.w.request("/api/hello", host="sumi.local").status, 421)
+        self.assertEqual(self.w.request("/api/hello", host="sumi-2.local").status, 200)
+
+    def test_second_announcement(self):
+        """A host asks for the name and then does not answer ARP. The announcement does not wait for it."""
+        def announcements():
+            return [f for f in self.w.second() if f[30:34] == GROUP and f[44] & 0x80]
+
+        self.w.turn_on()
+        while not announcements():
+            pass
+        data = bytes(5) + b"\1" + bytes(6) + b"\x04sumi\x05local\0\0\1\0\1"
+        udp = struct.pack("!HHHH", 5000, 5353, 8 + len(data), 0) + data
+        missing = bytes([192, 168, 1, 99])
+        out = self.w.send(ip(17, udp, missing, GROUP), bytes.fromhex("01005e0000fb"))
+        self.assertEqual([f[38:42] for f in out if f[12:14] == b"\x08\x06"], [missing])
+        self.assertEqual(len(announcements()), 1)
+
+    def test_another_address(self):
+        """A new lease: the page has it, the old one is no name of the device any more."""
+        self.on()
+        self.login()
+        self.w.command(2019)
+        self.assertTrue(self.w.listens)
+        self.w.local, old = bytes([192, 168, 1, 24]), self.w.host
+        self.w.host = "192.168.1.24"
+        self.assertEqual(self.w.request("/api/status", headers=self.auth).status, 200)
+        self.assertEqual(self.w.request("/api/status", headers=self.auth, host=old).status, 421)
+
+    def test_says_what_it_is(self):
+        self.on()
+        hello = json.loads(self.w.request("/api/hello").data)
+        self.assertEqual((hello["paired"], hello["usb"]), (False, False))
+        self.login()
+        status = json.loads(self.w.request("/api/status", headers=self.auth).data)
+        self.assertEqual((status["usb"], status["wifi"]), (False, {"name": 'Home "', "bars": 2}))
+
+    def test_files(self):
+        """The same requests as over the cable, of several browsers at once."""
+        self.on()
+        self.login()
+        data = bytes(range(256)) * 300
+        self.assertEqual(self.w.request("/api/file?path=/air.bin", data, "PUT", self.auth).status, 200)
+        streams = [Stream(self.w, source=bytes([192, 168, 1, 50 + i % 3])) for i in range(6)]
+        for stream in streams[:3]:
+            stream.ask("/api/file?path=/air.bin", headers=self.auth)
+        for stream in streams[3:]:
+            stream.ask("/api/files?path=/", headers=self.auth)
+        for stream in streams[:3]:
+            self.assertEqual(stream.response().data, data)
+        for stream in streams[3:]:
+            self.assertIn(b'"air.bin"', stream.response().data)
+
+    def refused(self, *args):
+        answer = self.w.request(*args, headers=self.auth)
+        return (answer.status, json.loads(answer.data) if answer.status == 403 else None) == (403, {"error": "cable"})
+
+    def test_networks_need_the_cable(self):
+        self.on()
+        self.login()
+        body = json.dumps({"name": "Home", "password": "correct horse"}).encode()
+        self.assertTrue(self.refused("/api/networks", body, "POST"))
+        self.assertEqual(json.loads(self.w.request("/api/networks", headers=self.auth).data)["networks"], [])
+        # Before the body, which then never has to come.
+        stream = Stream(self.w).ask("/api/networks", method="POST", headers=self.auth, length=len(body))
+        self.assertEqual(stream.response().status, 403)
+
+    def test_vault_needs_the_cable(self):
+        self.on()
+        self.login()
+        self.w.command(7)
+        short = 2166136261  # As in test_vault.
+        for c in b"passwords":
+            short = (short ^ c) * 16777619 & 0xffffffff
+        for path in ("/passwords/vault.bin", "/PASSWORDS/vault.bak", f"/f{short & 0xfffffff:07x}/vault.bin",
+                     "/passwords/vault.bin&download=1"):
+            with self.subTest(path=path):
+                self.assertTrue(self.refused("/api/file?path=" + path))
+        for path in "/passwords", "/PassWords", f"/f{short & 0xfffffff:07x}", "/passwords&after=1", "/passwords&auto=1":
+            with self.subTest(folder=path):
+                self.assertTrue(self.refused("/api/files?path=" + path))
+        self.assertEqual(self.w.request("/api/files?path=/", headers=self.auth).status, 200)
+        self.assertEqual(self.w.request("/api/file?path=/info.txt", headers=self.auth).status, 200)
+
+    def test_accounts_need_the_cable(self):
+        """What somebody typed is refused, also in an action this build does not know. The rest works."""
+        self.on()
+        self.login()
+        for body in (b"mail\nsave\n[profile]\npassword=x\n", b"docker\nkey\n1 key\nPEM", b"notes\nfill\ndigest\ntoken=x",
+                     b"notes\nagree\ndigest\ntoken=x", b"notes\nnew\nx", b"notes\nsettingsx\n", b"notes\nset\n", b"notes",
+                     b"mail\ninvented\n", b"ssh\ninvented", b"later\ninvented\nx", b"ssh\nkey\n-----BEGIN",
+                     b"ssh\nkey\nnew", b"ssh\ntidyx"):
+            with self.subTest(body=body):
+                self.assertTrue(self.refused("/api/service", body, "POST"))
+        for body in (b"mail\nsettings\n", b"mail\nsettings", b"docker\nkeys\n", b"docker\ndrop\n1", b"notes\naccess\n",
+                     b"notes\nfields\n", b"notes\nwithdraw\n", b"notes\nforget\n", b"notes\nagree\ndigest\n",
+                     b"notes\nagree\ndigest", b"ssh\ntidy", b"ssh\ntidy\n"):
+            with self.subTest(body=body):
+                self.assertFalse(self.refused("/api/service", body, "POST"))
+
+    def test_ten_minutes(self):
+        """From the last request of a paired browser. What the timers of an open page ask is marked and counts
+        for nothing: the state, the widgets with the pieces of a long folder, Settings, the log and the screen."""
+        self.on()
+        self.login()
+        for _ in range(9):
+            self.w.command(2017)
+        self.assertEqual(self.w.request("/api/files?path=/", headers=self.auth).status, 200)
+        for _ in range(9):
+            self.w.command(2017)
+            for path in ("status?auto=1", "files?path=/&auto=1", "files?path=/&after=1&auto=1",
+                         "file?path=/info.txt&auto=1", "settings?auto=1"):
+                self.assertEqual(self.w.request("/api/" + path, headers=self.auth).status, 200, path)
+            for path in "files?path=/notes&auto=1", "log?auto=1", "screen?auto=1":
+                self.w.request("/api/" + path, headers=self.auth)
+            self.assertEqual(self.w.request("/api/hello").status, 200)
+            self.assertEqual(self.w.request("/api/files?path=/").status, 401)
+        self.assertTrue(self.w.listens)
+        self.w.command(2017)
+        self.ended(FORGOTTEN)
+
+    def test_use_is_not_marked(self):
+        """Whatever has no mark keeps the Portal on, and so does a transfer as long as its bytes move."""
+        self.on()
+        self.login()
+        for path in "status", "status?auto=0", "status?auto=x", "settings", "files?path=/":
+            for _ in range(9):
+                self.w.command(2017)
+            self.assertEqual(self.w.request("/api/" + path, headers=self.auth).status, 200)
+        upload = Stream(self.w).ask("/api/file?path=/long.bin", method="PUT", headers=self.auth, length=40)
+        for _ in range(39):
+            upload.send(b"x")
+            for _ in range(18):
+                self.w.second()
+        self.assertTrue(self.w.listens)
+        self.assertEqual(upload.send(b"x").response().status, 200)
+
+    def test_clock(self):
+        """A browser gives the time to a device without one, and never changes it. By cable it may."""
+        def offer(utc):
+            return json.loads(self.w.request(f"/api/time?utc={utc}", method="POST", headers=self.auth).data)["taken"]
+
+        self.on()
+        self.login()
+        self.w.command(2024)
+        self.assertFalse(offer(4102401600))
+        self.w.command(2009)
+        self.assertTrue(offer(4102401600))
+        cable = self.w = Cable()
+        self.addCleanup(cable.close)
+        self.login()
+        cable.command(2024)
+        self.assertTrue(offer(4102401600))
+
+    def test_places_come_back(self):
+        """A host without a session whose bytes trickle holds each place for a fixed time. A transfer with
+        one goes on."""
+        self.on()
+        self.login()
+        held = [Stream(self.w, source=bytes([192, 168, 1, 51])).ask("/api/pair", method="POST", length=256,
+                                                                   headers="Origin: http://192.168.1.23\r\n")
+                for _ in range(7)]
+        upload = Stream(self.w).ask("/api/file?path=/slow.bin", method="PUT", headers=self.auth, length=9)
+        for _ in range(8):
+            for _ in range(5):
+                self.w.second()
+            for s in held + [upload]:
+                if not s.reset:
+                    s.send(b" ")
+        self.assertTrue(all(s.reset for s in held))
+        self.assertEqual(upload.send(b" ").response().status, 200)
+        self.assertEqual(self.w.request("/api/hello").status, 200)
+
+    def test_slow_link(self):
+        """The largest file of the page at two segments a second, and pairing with a byte each second."""
+        self.on()
+        page = Stream(self.w).ask("/wallpaper.jpg")
+        while not page.ended:
+            self.assertFalse(page.reset)
+            page.step()
+            self.w.second()
+        self.assertEqual(page.response().status, 200)
+        body = json.dumps({"code": self.w.code.decode()}).encode()
+        pair = Stream(self.w).ask("/api/pair", method="POST", length=len(body), headers="Origin: http://192.168.1.23\r\n")
+        for at in body:
+            pair.send(bytes([at]))
+            self.w.second()
+        self.assertEqual(pair.response().status, 200)
+
+    def test_ten_wrong_codes(self):
+        """Over the whole run, from any host and with right ones between."""
+        self.on()
+        wrong = 0
+        for host in 50, 51, 52, 50:
+            for _ in range(3 if host != 50 or not wrong else 1):
+                stream = Stream(self.w, source=bytes([192, 168, 1, host]))
+                body = b'{"code":"%06d"}' % ((int(self.w.code) + 1) % 1000000)
+                stream.ask("/api/pair", body, "POST")
+                wrong += 1
+                if wrong < 10:
+                    self.assertEqual(stream.response().status, 401)
+                    self.assertTrue(self.w.listens)
+            if wrong == 9:
+                # The right one is taken, and makes nothing undone.
+                for _ in range(31):
+                    self.w.second()
+                self.login()
+        self.assertEqual(wrong, 10)
+        self.assertTrue(stream.reset)
+        self.ended(WRONG_CODES)
+
+    def test_waits_count_for_each_host(self):
+        self.on()
+        body = b'{"code":"%06d"}' % ((int(self.w.code) + 1) % 1000000)
+        host = bytes([192, 168, 1, 51])
+        answers = [Stream(self.w, source=host).ask("/api/pair", body, "POST").response().status for _ in range(5)]
+        self.assertEqual(answers, [401, 401, 401, 429, 429])
+        self.login()  # From another one.
 
 if __name__ == "__main__":
     unittest.main()

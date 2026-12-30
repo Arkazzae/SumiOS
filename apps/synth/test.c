@@ -1,5 +1,6 @@
 #include "test.h"
 #include "stage/stage.h"
+#include "words.h"
 /* The test looks inside, so it has a copy of the app here and counts the pixels that it paints. The
  * stage runs the app itself. */
 static unsigned painted;
@@ -451,6 +452,27 @@ static void costs(void)
     printf("memory of the app: %zu bytes\n", sizeof(synth_t));
 }
 
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_ERROR, OS_FONT_17_BOLD, 126, 0},
+        {TEXT_RETRY, OS_FONT_14, 126, 0},
+        {TEXT_PLAY, OS_FONT_19_BOLD, 114, 0},
+        {TEXT_LETTERS, OS_FONT_14, 114, 0},
+        {TEXT_HOLD, OS_FONT_12_BOLD, 100, 0},
+    };
+    WORDS_FIT(places);
+    static const int waves[] = {TEXT_SINE, TEXT_TRIANGLE, TEXT_SQUARE, TEXT_SAW};
+    for (int l = 0; l < TEXT_LANGUAGES; l++)
+        for (int i = 0; i < 4; i++) {
+            const char *lang = text_codes[l];
+            char line[48];
+            text_sound(lang, line, sizeof line, text_in(lang, (text_t)waves[i]), 4);
+            CHECK(fits(lang, line, OS_FONT_12_BOLD, 140, 0));
+        }
+}
+
 int main(void)
 {
     static const char *const polish[] = {"C", "Cis", "D", "Dis", "E", "F",
@@ -460,9 +482,16 @@ int main(void)
                              *const english[] = {"C", "C#", "D", "D#", "E", "F",
                                                  "F#", "G", "G#", "A", "Bb", "B"},
                              *const english_kinds[] = {" ", "m", "7", "m7", "maj7",
-                                                       "dim", "aug", "sus4", "sus2", "5"};
+                                                       "dim", "aug", "sus4", "sus2", "5"},
+                             *const german_kinds[] = {"-Dur", "-Moll", "7", "m7", "maj7",
+                                                      "dim", "aug", "sus4", "sus2", "5"},
+                             *const french_kinds[] = {" ", "m", "7", "m7", "maj7",
+                                                      " dim", " aug", " sus4", " sus2", "5"};
     names("pl", polish, polish_kinds);
     names("ru", english, english_kinds);
+    names("es", english, english_kinds);
+    names("fr", english, french_kinds);
+    names("de", polish, german_kinds);
     names("en", english, english_kinds);
     keys();
     at_random();
@@ -472,13 +501,16 @@ int main(void)
     stage_language("pl");
     steps_equal_fresh();
     pictures("");
-    stage_language("ru");
-    stage_forget();
-    stage_open(&app_synth);
-    os_play(&(os_track_t){.source = "/a.mp3", .title = "A"}, 1, 0);
-    stage_press('v', 0);
-    CHECK(stage_picture("busy-ru"));
-    os_stop();
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_language(languages[i]);
+        stage_forget();
+        stage_open(&app_synth);
+        os_play(&(os_track_t){.source = "/a.mp3", .title = "A"}, 1, 0);
+        stage_press('v', 0);
+        CHECK(pictured("busy", languages[i]));
+        os_stop();
+        stage_close();
+    }
+    words();
     TEST_END();
 }

@@ -58,7 +58,9 @@ static void row(gfx_surface_t *s, const ui_row_t *r, int x_text, int y, bool on)
         toggle(s, right, y, r->toggle == UI_SWITCH_ON, on);
         used = SWITCH_W;
     } else {
-        used = label(s, right, y + 17, r->value, VALUE_W, &value);
+        /* A short name leaves its room to a long value. */
+        int left = right - x_text - 8 - gfx_text_width(name.font, r->label, strlen(r->label), name.track);
+        used = label(s, right, y + 17, r->value, max(VALUE_W, left), &value);
     }
     label(s, x_text, y + 17, r->label, right - x_text - 8 - used, &name);
 }
@@ -89,7 +91,7 @@ static void rows(gfx_surface_t *s, const ui_list_t *list, int top)
 void ui_list(gfx_surface_t *s, const ui_list_t *list)
 {
     gfx_style_t title = ui_style(UI_FONT_TITLE, UI_FOCUS, GFX_LEFT);
-    label(s, 12, 22, list->title, 180, &title);
+    label(s, 12, 22, list->title, ui_status_room(&list->status) + 8, &title);
     ui_status(s, &list->status);
     rows(s, list, TOP);
 }

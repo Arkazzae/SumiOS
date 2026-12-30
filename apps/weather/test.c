@@ -8,6 +8,7 @@
 #include "samples.h"
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 extern const os_app_t app_weather;
 
@@ -506,15 +507,30 @@ static void test_places(void)
         CHECK_EQ(read_places(bad[i], strlen(bad[i]), f), -1);
 }
 
-/* --- Pictures --- */
+/* A space that does not break stands before the sign where the language wants one. */
+static void test_percent(void)
+{
+    static const char *const spoken[][2] = {
+        {"en", "%"}, {"de", "\u00A0%"}, {"pl", "%"}, {"ru", "\u00A0%"}, {"fr", "\u00A0%"}, {"es", "\u00A0%"}};
+    for (unsigned i = 0; i < sizeof spoken / sizeof *spoken; i++) {
+        stage_language(spoken[i][0]);
+        CHECK(!strcmp(percent(), spoken[i][1]));
+    }
+    stage_language("pl");
+}
 
-static char pictured[32];
+/* --- Pictures --- */
 
 static bool look(const char *name)
 {
-    snprintf(pictured, sizeof pictured, "%s%s", strcmp(os_language(), "pl") ? "en-" : "", name);
+    char picture[32];
+    const char *in = os_language();
+    if (!strcmp(in, "pl"))
+        snprintf(picture, sizeof picture, "%s", name);
+    else
+        snprintf(picture, sizeof picture, "%s-%s", in, name);
     CHECK(as_new());
-    return stage_picture(pictured);
+    return stage_picture(picture);
 }
 
 /* The states of the design page in its order, and those it does not show. */
@@ -645,9 +661,10 @@ static void test_pictures(void)
     stage_close();
 }
 
-static void test_english(void)
+/* In the languages other than Polish. The city is typed as its name starts there. */
+static void test_language(const char *in, const char *city)
 {
-    stage_language("en");
+    stage_language(in);
     fresh();
     clock_at(2026, 12, 22, 1, 14, 5, 60);
     begin();
@@ -664,7 +681,7 @@ static void test_english(void)
     CHECK(look("air-winter"));
     press(OS_KEY_DOWN, 1);
     CHECK(look("places"));
-    stage_type("lisbon");
+    stage_type(city);
     CHECK(look("search"));
     stage_agrees(false);
     stage_press(OS_KEY_ENTER, 0);
@@ -674,6 +691,10 @@ static void test_english(void)
     stage_press(OS_KEY_ENTER, 0);
     CHECK(look("denied"));
     stage_agrees(true);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_http(0, NULL, NULL, OS_OFFLINE);
+    stage_wait(150);
+    CHECK(look("offline"));
     stage_close();
     fresh();
     clock_at(2026, 6, 22, 0, 14, 5, 120);
@@ -1848,8 +1869,11 @@ int main(void)
     test_null();
     test_rows();
     test_places();
+    test_percent();
     test_pictures();
-    test_english();
+    test_language("en", "lisbon");
+    for (int i = 0; i < LANGUAGES; i++)
+        test_language(languages[i], "lis");
     test_troubles();
     test_times();
     test_zones();

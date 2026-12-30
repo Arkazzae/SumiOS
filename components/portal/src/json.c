@@ -252,6 +252,57 @@ bool portal_json_is_object(const void *body, size_t size)
 }
 
 typedef struct {
+    portal_field_t *fields;
+    int count;
+    bool object;
+} form_reader_t;
+
+static bool on_field(void *context, const json_t *j, json_kind_t kind, const char *text, size_t size)
+{
+    form_reader_t *r = context;
+    if (j->depth == 0) {
+        r->object = kind == JSON_OBJECT || (r->object && kind == JSON_CLOSE);
+        return r->object;
+    }
+    for (int i = 0; j->depth == 1 && i < r->count; i++) {
+        portal_field_t *f = &r->fields[i];
+        if (strcmp(json_key(j), f->name))
+            continue;
+        if (f->given || (f->text ? kind != JSON_STRING : kind != JSON_TRUE && kind != JSON_FALSE))
+            return false;
+        f->given = true;
+        f->yes = kind == JSON_TRUE;
+        f->size = (uint16_t)size;
+        if (f->text && size < f->room)
+            memcpy(f->text, text, size + 1);
+    }
+    return true;
+}
+
+bool portal_read_form(const void *body, size_t size, portal_field_t *fields, int count)
+{
+    json_t j;
+    form_reader_t r = {.fields = fields, .count = count};
+    for (int i = 0; i < count; i++) {
+        fields[i].given = fields[i].yes = false;
+        fields[i].size = 0;
+        if (fields[i].text)
+            fields[i].text[0] = 0;
+    }
+    json_start(&j, on_field, &r);
+    bool ok = json_feed(&j, body, size) && json_end(&j) && r.object;
+    /* A password may be among the strings, and the reader keeps the last one. */
+    for (volatile uint8_t *p = (volatile uint8_t *)&j, *end = p + sizeof j; p < end;)
+        *p++ = 0;
+    for (int i = 0; !ok && i < count; i++) {
+        for (volatile char *p = fields[i].text; p && p < fields[i].text + fields[i].room;)
+            *p++ = 0;
+        fields[i].given = false;
+    }
+    return ok;
+}
+
+typedef struct {
     uint32_t code, held;
     int kind;
     uint8_t have; /* Bits: key, held, kind. */
@@ -312,7 +363,7 @@ bool portal_read_key(const void *message, size_t size, uint16_t *code, uint8_t *
 
 /* --- Paired system settings --- */
 
-const char portal_languages[PORTAL_LANGUAGES][3] = {"en", "pl", "ru"};
+const char portal_languages[PORTAL_LANGUAGES][3] = {"en", "pl", "ru", "es", "fr", "de"};
 
 int portal_language(const char *code)
 {
@@ -386,6 +437,10 @@ size_t portal_settings_json(void *out, size_t size, const portal_settings_t *s,
     }
     if (s->accounts) {
         portal_json_key(&w, "accounts");
+        portal_json_bool(&w, true);
+    }
+    if (s->networks) {
+        portal_json_key(&w, "networks");
         portal_json_bool(&w, true);
     }
     portal_json_key(&w, "cities");

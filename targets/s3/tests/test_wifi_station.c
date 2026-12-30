@@ -529,6 +529,7 @@ int main(void)
     noise(&s, 20000);
     CHECK(s.state != WIFI_CONNECTED);
     CHECK_EQ(installs, 0);
+    CHECK_EQ(delivered, 0);
 
     /* Open network with keys offloaded to the driver. */
     offload = true;
@@ -542,6 +543,7 @@ int main(void)
     unsigned before = sent;
     CHECK(wifi_send(&s, ether, sizeof ether));
     CHECK_EQ(sent, before + 1);
+    CHECK(last_size >= sizeof ether);
     CHECK_EQ(last[1], WIFI_TO_DS);
     CHECK(!wifi_send(&s, ether, 13));
     noise(&s, 20000);

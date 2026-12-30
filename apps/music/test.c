@@ -1,11 +1,36 @@
-#include "test.h"
 #include "stage/stage.h"
+#include "test.h"
+#include "words.h"
 #include <string.h>
 extern const os_app_t app_music;
 static void press(unsigned code)
 {
     stage_press(code, 0);
 }
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_LOADING, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_NO_CARD, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_EMPTY, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_PUT_CARD, OS_FONT_14, 216, 0},
+        {TEXT_AGAIN, OS_FONT_14, 216, 0},
+        {TEXT_PUT, OS_FONT_14, 216, 0},
+        {TEXT_CARD, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_TRACKS, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_CARD, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_TRACKS, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_LIMIT, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_LYRICS, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_PLAY_FAIL, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_LOADING, OS_FONT_14_BOLD, 216, 0},
+        {TEXT_PLAY_FAIL, OS_FONT_12_BOLD, 180, 0},
+        {TEXT_ROOT, OS_FONT_17_BOLD, 174, 0},
+    };
+    WORDS_FIT(places);
+}
+
 int main(void)
 {
     stage_language("pl");
@@ -55,9 +80,30 @@ int main(void)
     CHECK(stage_picture("root"));
     stage_close();
     stage_card_in(false);
-    stage_language("ru");
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_language(languages[i]);
+        stage_open(&app_music);
+        CHECK(pictured("no-card", languages[i]));
+        stage_close();
+    }
+    stage_card_in(true);
+    stage_file("/mix/live/Nurt.MP3", "");
+    stage_file("/mix/live/Nurt.txt", "Intro");
+    stage_opened("/mix/live/Nurt.MP3");
     stage_open(&app_music);
-    CHECK(stage_picture("no-card-ru"));
-    stage_close();
+    CHECK_EQ(stage_tracks(&t), 1);
+    CHECK(t && !strcmp(t[0].source, "/mix/live/Nurt.MP3") && !strcmp(t[0].title, "Nurt"));
+    press('l');
+    press(OS_KEY_ESC);
+    CHECK(stage_is_open());
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
+    stage_opened("/gone.mp3");
+    stage_open(&app_music);
+    CHECK_EQ(stage_tracks(&t), 1);
+    CHECK(t && !strcmp(t[0].source, "/mix/live/Nurt.MP3"));
+    press(OS_KEY_ESC);
+    CHECK(!stage_is_open());
+    words();
     TEST_END();
 }

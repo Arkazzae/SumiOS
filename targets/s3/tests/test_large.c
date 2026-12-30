@@ -37,6 +37,7 @@ static bool same(void *app)
 static void app_open(void *app, int64_t now)
 {
     CHECK_EQ(now, clock_us);
+    CHECK(arena.in_call == arena.emulator);
     CHECK(!strcmp(s3_app_id(), crash_id ? crash_id : "?"));
     seen.state = app;
     seen.block = os_memory(&seen.size);
@@ -47,6 +48,7 @@ static void app_open(void *app, int64_t now)
 static void app_close(void *app)
 {
     CHECK(same(app));
+    CHECK(arena.in_call == arena.emulator);
     ++seen.closes;
     released = 0;
 }
@@ -55,6 +57,7 @@ static bool app_key(void *app, const os_key_t *key, int64_t now)
 {
     (void)now;
     CHECK(same(app));
+    CHECK(arena.in_call == arena.emulator);
     ++seen.keys;
     return key->code != S3_KEY_ESC;
 }
@@ -63,6 +66,11 @@ static int64_t app_draw(void *app, gfx_surface_t *s, int64_t now)
 {
     (void)s;
     CHECK(same(app));
+    CHECK(arena.in_call == arena.emulator);
+    if (arena.emulator) {
+        CHECK(os_save("pause", "1", 1));
+        CHECK(arena.in_call);
+    }
     ++seen.draws;
     return now;
 }
@@ -114,6 +122,23 @@ bool s3_consent_due(const os_app_t *app, const os_package_t *p, bool *verdict, i
     return ask;
 }
 
+s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app, const os_package_t **p)
+{
+    return s3_apps_open(k, work, app, p);
+}
+
+bool s3_sideload_asks(const s3_apps_question_t *question, int64_t now)
+{
+    (void)question, (void)now;
+    return false;
+}
+
+void s3_apps_digest(const os_package_t *p, uint8_t sha256[32])
+{
+    (void)p, (void)sha256;
+    abort();
+}
+
 const char *catalog_name(const os_package_t *p, const char *language)
 {
     CHECK(!strcmp(language, "en"));
@@ -122,8 +147,11 @@ const char *catalog_name(const os_package_t *p, const char *language)
 
 bool blocks_lent(void) { return drive; }
 
+static void *spare; /* What s3_app_spare gave the microphone. */
+
 bool svc_room_recall(void)
 {
+    CHECK(!spare); /* It has no holder that a recall could cancel. */
     if (!stuck)
         lent_room = 0;
     return !stuck;
@@ -133,6 +161,18 @@ void svc_room_lend(void *base, size_t size)
 {
     CHECK((uint8_t *)base + size == page.bytes + sizeof page.bytes);
     lent_room = (uint32_t)size;
+}
+
+void *svc_room_scratch(size_t size)
+{
+    CHECK(!spare);
+    return spare = size <= lent_room ? page.bytes + sizeof page.bytes - size : NULL;
+}
+
+void svc_room_return(void *lease)
+{
+    CHECK(lease && lease == spare);
+    spare = NULL;
 }
 
 /* What ends with the open app ends while its memory is still its own. */
@@ -147,7 +187,12 @@ void play_end_app(void) { ends(); }
 void s3_ir_close(void) { ends(); }
 void s3_hid_close(void) { ends(); }
 void s3_vault_close(void) { ends(); }
-void s3_pcm_close(void) { ends(); }
+void s3_pcm_close(void)
+{
+    ends();
+    if (spare)
+        s3_app_spare_back(spare);
+}
 void s3_notes_close(void) { ends(); }
 void s3_play_forget(void) { ends(); }
 void s3_files_release(void) { ends(); }
@@ -180,6 +225,7 @@ size_t s3_app_load(const char *id, const char *name, void *data, size_t size)
 bool s3_app_save(const char *id, const char *name, const void *data, size_t size)
 {
     (void)id, (void)name, (void)data, (void)size;
+    CHECK(!arena.in_call);
     return true;
 }
 bool s3_save(unsigned key, const void *data, size_t size)
@@ -251,6 +297,7 @@ static void runs(int k)
     CHECK(seen.state == arena.state && seen.block == arena.block && seen.size >= block);
     CHECK(zeros(seen.state, own) && zeros(seen.block, seen.size));
     CHECK_EQ(arena.asked, own);
+    CHECK(!arena.in_call && arena.emulator == (k == LARGEST));
     CHECK_EQ(lent_room, 0); /* No part of the page for a service. */
     CHECK(network(true));
     memset(seen.state, 0x5A, own);
@@ -275,7 +322,9 @@ static void small(void)
     CHECK_EQ(lent_room, OS_APP_PAGE - 3008);
     CHECK(network(true));
     CHECK(lends(false) && s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == clock_us);
+    CHECK(s3_app_spare(8192) == page.bytes + sizeof page.bytes - 8192);
     s3_app_close();
+    CHECK(!spare && !s3_app_spare(8192));
     CHECK_EQ(released, 10);
     CHECK(zeros(page.bytes, 3000));
     CHECK_EQ(arena.takes, takes);
@@ -500,6 +549,8 @@ static void message(void)
 
 int main(void)
 {
+    packages[LARGEST].header = sizeof(os_package_t);
+    packages[LARGEST].group = OS_GROUP_EMULATORS;
 #ifdef S3_BLE
     message();
 #endif

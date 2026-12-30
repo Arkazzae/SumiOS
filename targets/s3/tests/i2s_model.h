@@ -85,6 +85,9 @@ static uint32_t *audio_register(uint32_t address)
     if (poll && audio_model.period && ++audio_model.ticks % audio_model.period == 0)
         receiving ? capture() : retire();
 #endif
+    /* What was written to IN_INT_CLR since. */
+    audio_model.dma[2] &= ~audio_model.dma[5];
+    audio_model.dma[5] = 0;
     if ((address == 0x6003f060 || address == 0x6003f000) && !started)
         audio_model.tail = 0;
     if (address == 0x600041b8)

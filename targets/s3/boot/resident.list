@@ -15,7 +15,7 @@
 # all of each such function and what it reaches.
 flash.c: s3_flash_read s3_flash_program s3_flash_erase official_read official_program official_erase
 flash.c: slot_read slot_program slot_erase s3_library_read s3_library_program s3_library_erase
-flash.c: library_unmap restore map_flash_pages map_app_window
+flash.c: guest_flash library_unmap restore map_flash_pages map_app_window
 xip.c: map_flash_pages
 # The range checks run before the caches go off, and library_changed after
 # they are on again: ramcheck.py holds all of such a function to the rule.
@@ -24,6 +24,7 @@ flash.c: transfer_allowed official_range slot_range library_range library_change
 clock.c: s3_clock_switch set command now crystal wait_us
 # Flash off: the cache sizes change at the start, and the first instructions.
 start.S: boot
+enter.c: s3_guest_boot
 ram_start.c: s3_ram_start s3_sram0_load start_failed
 # Flash off: the compiler calls these wherever it likes.
 memory.c: memcpy memset
@@ -32,20 +33,29 @@ memory.c: memcpy memset
 idle.S: .idle_vectors s3_idle s3_fault_entry
 crash.c: s3_fault_record s3_fault_check
 guard.c: reset_core s3_fault s3_fault_stop
+core1.c: s3_core1_stop
 
 # Deadline: the next strip within 0.87 ms of the last, the first one within
 # 147 us of the panel's refresh.
 display.c: s3_display_poll s3_display_window s3_display_send s3_display_start s3_display_strip s3_display_again
-display.c: s3_display_fault s3_display_failed s3_display_by_cpu fail begin channel arrived intact
+display.c: s3_display_fault s3_display_failed s3_display_by_cpu fail halt begin channel arrived intact
 show.c: s3_show s3_show_crc s3_show_start
 sweep.c: sweep_wait
 
 # Deadline: ten sound blocks of 256 samples, 58 ms. The rest of the group is
 # behind the marker, so that both places have room left.
-pcm.c: s3_pcm_push s3_pcm_output listener s3_pcm_close s3_pcm_input s3_pcm_queued s3_pcm_active
+pcm.c: s3_pcm_push s3_pcm_output listener s3_pcm_input s3_pcm_queued s3_pcm_active
 
+panel.c: spi_init delay_us
 @sram0
+# CPU1 while it sends pictures: its caches are shut (send.c). Beside them it
+# runs what display.c and idle.S have above.
+send.c: s3_send_core1
+send_s3.S: .text.s3_send_entry .text.s3_send_turn
+display.c: s3_display_take
+panel.c: s3_panel_bus s3_panel_pixels s3_panel_register
 # The rest of the sound, with the same deadline.
+pcm.c: s3_pcm_close
 i2s.c: start stop take release s3_tx_again s3_tx_publish s3_tx_rewrite s3_tx_slot s3_tx_take s3_tx_keep
 i2s.c: s3_tx_start s3_tx_stop s3_rx_take s3_rx_start s3_rx_release s3_rx_stop
 effects.c: s3_effect_fill s3_effect_pending s3_effect_clear
@@ -60,38 +70,31 @@ runtime.c: sound
 # when the count is done again.
 analog.c: analog_host analog_mmio_write analog_read
 app_host.c: s3_app_typing s3_home_frame s3_app_page_lent s3_app_game s3_app_library_memory os_language s3_app_tilted
-app_string.c: strncmp strcmp strnlen memmove memchr
-awake.c: awake_level awake_at awake_dark_us
+app_string.c: strncmp strcmp strnlen memmove
+awake.c: awake_level awake_dark_us
 blocks.c: blocks_stop blocks_lent
-bmi270.c: put
 civil.c: os_time s3_notice s3_notice_tick s3_notice_focus s3_wall_update s3_notice_at front
 color.c: gfx_grey gfx_rgb
-desktop.c: s3_strip_piece s3_strip label
-files.c: s3_files_release live_stream
+desktop.c: s3_strip_piece s3_strip s3_bare_strip label
 guard.c: s3_guard_pass
 hid.c: s3_hid_pending s3_hid_draining
 ir.c: s3_ir_poll
-launcher.c: box s3_launcher_layer
 libgcc:_ashldi3.o
 libgcc:_bswapsi2.o
 libgcc:_lshrdi3.o
-map.c: in_code
 notes.c: s3_notes_open s3_notes_sound
 panel.c: send s3_panel_command run command
 path.c: finish to cells gfx_icon row_out blend icon_outline fill
 playback.c: s3_play_ready s3_play_changed s3_play_pending s3_play_time s3_play_live s3_play_scanning
-preferences.c: s3_preferences s3_off_time s3_brightness s3_text s3_text_in
-runtime.c: guarded input show redraw timers light battery schedule_save paint
+preferences.c: s3_preferences s3_off_time s3_brightness s3_text_in
+runtime.c: guarded input show redraw timers paint
 scheduler.c: s3_arm s3_clock_update s3_cancel s3_run s3_wait s3_draw_delay
-sd.c: sd_stop
 shape.c: gfx_round edge part reach span side round_rows make_box
-store.c: s3_storage start s3_store_flush checksum
+store.c: s3_storage start
 surface.c: mix_level gfx_clear gfx_surface_init
 text.c: advance gfx_text_width blend8 gfx_text_ellipsis gfx_text glyph
 tiles.c: along
 tools.c: s3_tool_typing
 transfer.c: s3_transfer
-vault.c: s3_vault_pending s3_vault_close
+vault.c: s3_vault_pending
 voice.c: s3_voice_capture s3_voice_pending
-volume.c: volume_lookup
-xip.c: window progress

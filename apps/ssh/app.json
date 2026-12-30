@@ -3,18 +3,24 @@
   "name": "SSH",
   "names": {
     "pl": "SSH",
-    "ru": "SSH"
+    "ru": "SSH",
+    "es": "SSH",
+    "fr": "SSH",
+    "de": "SSH"
   },
-  "version": "1.1.1",
+  "version": "1.1.4",
   "summary": "Run commands on a configured SSH host",
   "icon": "icon.svg",
   "portal": {
     "service": ["hosts", "exec"],
-    "account": "host port? user password pin",
+    "account": "host port? user password? pin key?",
     "help": {
-      "en": "Enter the SHA256 fingerprint obtained from the server administrator. Cardputer verifies it before sending the password.",
-      "pl": "Wpisz odcisk SHA256 uzyskany od administratora serwera. Cardputer zweryfikuje go przed wysłaniem hasła.",
-      "ru": "Введите отпечаток SHA256 от администратора сервера. Cardputer проверит его перед отправкой пароля."
+      "en": "Enter the SHA256 fingerprint from the server's administrator. Cardputer checks it before it logs in, with a password or an SSH key. Add the key's line to ~/.ssh/authorized_keys on the server.",
+      "pl": "Wpisz odcisk SHA256 od administratora serwera. Cardputer sprawdzi go, zanim się zaloguje hasłem albo kluczem SSH. Linię klucza dopisz do ~/.ssh/authorized_keys na serwerze.",
+      "ru": "Введите отпечаток SHA256 сервера: Cardputer проверит его до входа. Строку ключа добавьте в ~/.ssh/authorized_keys на сервере.",
+      "es": "Escribe la huella SHA256 que te dé el administrador del servidor. El Cardputer la comprueba antes de enviar la contraseña.",
+      "fr": "Saisissez l’empreinte SHA256 fournie par l’administrateur du serveur. Le Cardputer la vérifie avant d’envoyer le mot de passe.",
+      "de": "Gib den SHA256-Fingerabdruck vom Serveradministrator ein. Der Cardputer prüft ihn vor der Anmeldung mit Passwort oder SSH-Schlüssel. Füge die Schlüsselzeile auf dem Server in ~/.ssh/authorized_keys ein."
     },
     "examples": {"port": "22", "pin": "SHA256:…"},
     "window": [896, 556]

@@ -447,6 +447,45 @@ static void covers(void)
     CHECK(!strcmp(check(p, have), "accepted"));
 }
 
+/* The endings a package opens. Broken ones count as none, and the package is still an app. */
+static void endings(void)
+{
+    static uint8_t p[1000];
+    const os_package_t *h = (const os_package_t *)(const void *)p;
+    static const char good[] = "epub\0txt\0", most[] = "a\0b\0c\0d\0e\0f\0g\0007z\0";
+    make_opener(p, "reader", "1.0.0", sizeof p, 4, good, sizeof good);
+    CHECK(!strcmp(check(p, CATALOG_SECTOR), "accepted"));
+    CHECK_EQ(os_package_network(h), 0);
+    CHECK_EQ(catalog_names_size(h), 18);
+    CHECK(catalog_opens(h, CATALOG_SECTOR) && !memcmp(catalog_opens(h, CATALOG_SECTOR), good, 10));
+    CHECK(catalog_opens(h, h->opens + 10));
+    CHECK(!catalog_opens(h, h->opens + 9)); /* Past what was read. */
+    CHECK_EQ(catalog_opens_size(good, sizeof good), 10);
+    CHECK_EQ(catalog_opens_size(most, sizeof most), 18);
+
+    static const struct {
+        const char *bytes;
+        uint32_t size;
+    } bad[] = {{"", 1},         {"EPUB\0", 6}, {"epub2\0", 7}, {"t.t\0", 5},
+               {"txt", 4},      {"\xc5\x82\0", 4}, {"a b\0", 5},
+               {"a\0b\0c\0d\0e\0f\0g\0h\0i\0", 19}};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        make_opener(p, "reader", "1.0.0", sizeof p, 4, bad[i].bytes, bad[i].size);
+        CHECK(!catalog_opens(h, CATALOG_SECTOR));
+        CHECK(!strcmp(check(p, CATALOG_SECTOR), "accepted"));
+    }
+    os_package_t *change = (os_package_t *)(void *)p;
+    const uint32_t outside[] = {offsetof(os_package_t, id), 4, sizeof *h - 1, 264, 100000, 0xffffffff};
+    for (size_t i = 0; i < sizeof outside / sizeof *outside; i++) {
+        make_opener(p, "abc", "1.0.0", sizeof p, 4, good, sizeof good);
+        change->opens = outside[i];
+        CHECK(!catalog_opens(h, CATALOG_SECTOR));
+    }
+    /* An older header ends before the field, whatever lies there. */
+    make(p, "reader", "1.0.0", sizeof p, 4);
+    CHECK(!catalog_opens(h, CATALOG_SECTOR));
+}
+
 int main(void)
 {
     make(a1, "snake", "1.0.0", OS_APP_PAGE + 4000, 1);
@@ -462,5 +501,6 @@ int main(void)
     cutting();
     told();
     covers();
+    endings();
     TEST_END();
 }

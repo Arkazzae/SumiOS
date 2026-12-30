@@ -51,6 +51,7 @@ if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/apps/build.py --tour boot/emulator/tour.txt --out "$out/boot/apps"
     "$python" -BS tests/transfer_vectors.py "$out/boot/apps/level.app" > "$out/transfer_vectors.h"
     "$python" -B boot/catalog/bind.py --host-table "$out/boot/apps" > "$out/host_apps.h"
+    "$python" -B ../../tools/apps/openers.py "$out/openers.h"
     texts=../../components/shell/text
     if [ "$vendor_on" = 1 ]; then
         texts="$out/shell-vendor"
@@ -74,7 +75,12 @@ if [ "$#" -eq 1 ]; then
         case "$id" in
             gameboy) core=../../components/gb ;;
             nes) core=../../components/nes ;;
+            snes) core=../../components/snes ;;
+            sms) core=../../components/sms ;;
+            pce) core=../../components/pce ;;
+            gba) core=../../components/gba ;;
             p8) core=../../components/p8 ;;
+            files) core=../../components/pictures ;;
         esac
         for src in "../../apps/$id"/*.c "$pkg/text.c" ${core:+"$core"/src/*.c}; do
             if [ "${src##*/}" = test.c ]; then continue; fi
@@ -89,8 +95,10 @@ if [ "$#" -eq 1 ]; then
         -DHOST -DS3_BOOT_APPS -DS3_CARD -DS3_I2S_TEST -I$board $offline $player boot/loader/sha256.c \
         i2s.c speaker.c -DS3_IR_MODEL ir.c $desktop $numbers $package_fonts \
         effects.c $calendar $files $test_files $vault tests/vault_engine.c $hid svc/offline.c \
-        badge.c consent.c svc/access.c svc/accounts.c svc/rules.c -I../../components/system/src/direct \
-        tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/tour.bin\"" card/apps.c card/install.c boot/catalog/gate.c \
+        badge.c banner.c shot.c -I../../components/shot/include ../../components/shot/src/png.c consent.c svc/access.c svc/accounts.c svc/rules.c ssh/key.c \
+        -I../../components/system/src/direct \
+        tests/host_apps.c -DS3_HOST_APPS="\"$out/boot/apps/tour.bin\"" card/apps.c card/permit.c sideload.c card/install.c boot/catalog/gate.c \
+        openwith.c ../../components/system/src/opener.c \
         boot/catalog/absent.c ../../components/system/src/library.c ../../components/system/src/catalog.c \
         $network ../../components/update/src/json.c \
         "$out"/shell/host/s3shell-*.o "$out"/panel-apps/*.o $objects -lm -o "$out/preview-apps"

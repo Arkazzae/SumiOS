@@ -66,6 +66,11 @@ static const uint8_t *read_sector(sector_t *buffer, uint32_t lba)
     return buffer->bytes;
 }
 
+void volume_wipe(void)
+{
+    data = (sector_t){0};
+}
+
 const uint8_t *volume_read(uint32_t lba)
 {
     return read_sector(&data, lba);

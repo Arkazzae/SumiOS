@@ -6,7 +6,6 @@ docker
 files
 fishing
 ftp
-gameboy
 github
 keyboard
 level

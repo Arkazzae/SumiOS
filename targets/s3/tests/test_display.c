@@ -499,6 +499,46 @@ static void stop_and_start(void)
 }
 
 /* The pixels the probe reads back on the device. */
+/* Half a picture is lent. No CPU has a strip out to be filled at that moment. */
+static void lent_in_a_picture(void)
+{
+    boot();
+    CHECK(!s3_display_lend());
+    CHECK(s3_display_start(arena, 2));
+    CHECK_EQ(s3_display_by_cpu(), refuse);
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(wait_window(0, W));
+        for (unsigned x = 0; x < W; x += 16) {
+            if (x == 160) {
+                CHECK(s3_display_lend());
+                s3_display_take();
+            }
+            uint16_t *p = wait_strip();
+            assert(p);
+            if (x < 160)
+                CHECK(!s3_display_lend());
+            paint(p, i, x, 16);
+            CHECK(s3_display_send(16));
+        }
+        drain();
+        s3_display_back(true);
+        CHECK(!s3_display_failed());
+        CHECK_EQ(wrong_marks(i, 0, W), 0);
+    }
+    /* Taken back in the middle: failed, and as good as new after that. */
+    CHECK(wait_window(0, W));
+    paint(wait_strip(), 5, 0, 16);
+    CHECK(s3_display_send(16));
+    CHECK(s3_display_lend());
+    s3_display_back(false);
+    CHECK(s3_display_failed());
+    CHECK(!s3_display_lend());
+    CHECK(s3_display_again());
+    CHECK(show_marks(6, 0, W, 16));
+    CHECK_EQ(wrong_marks(6, 0, W), 0);
+    down();
+}
+
 static void reads_in_row_order(void)
 {
     boot();
@@ -1125,6 +1165,7 @@ int main(void)
     composing_adds_no_gap();
     asks_the_sweep();
     stop_and_start();
+    lent_in_a_picture();
     reads_in_row_order();
     arguments();
     stalls();

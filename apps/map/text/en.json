@@ -64,5 +64,8 @@
   "allow": "Allow it when asked",
   "make_room": "Remove some files",
   "check_card": "Check the card",
-  "remove": "Remove one of the 32"
+  "remove": "Remove one of the 32",
+  "kb": "KB",
+  "mb": "MB",
+  "gb": "GB"
 }

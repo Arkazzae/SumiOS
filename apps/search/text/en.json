@@ -1,0 +1,14 @@
+{
+  "language": "English",
+  "ask": "Search the web",
+  "nothing": "Nothing found",
+  "other_words": "Try other words",
+  "offline": "No Wi-Fi",
+  "check": "Look in Settings",
+  "refused": "The service refused",
+  "later": "try again later",
+  "failed": "No answer",
+  "again": "Enter asks again",
+  "enlarge": "Enter: large",
+  "show_code": "Enter: code"
+}

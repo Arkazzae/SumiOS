@@ -156,7 +156,7 @@ static bool raw_segment(ip_stack_t *s, ip_link_t *link, uint32_t local, uint32_t
     t[12] = 5 << 4;
     t[13] = flags;
     put16(t + 14, window);
-    return ip_send(s, link, f, local, remote, PROTO_TCP, 20);
+    return ip_send(s, link, f, local, remote, PROTO_TCP, 20, 0);
 }
 
 static bool segment(ip_stack_t *s, ip_tcp_t *c, uint32_t seq, unsigned flags, unsigned offset,
@@ -184,7 +184,7 @@ static bool segment(ip_stack_t *s, ip_tcp_t *c, uint32_t seq, unsigned flags, un
     }
     if (size)
         copy_out(c, t + header, offset, size);
-    if (!ip_send(s, link, f, c->local, c->remote, PROTO_TCP, header + size))
+    if (!ip_send(s, link, f, c->local, c->remote, PROTO_TCP, header + size, 0))
         return false;
     if (flags & ACK)
         c->flags &= ~ACK_NOW;
@@ -354,7 +354,7 @@ int ip_tcp_listen(ip_stack_t *s, ip_listen_t *l, ip_link_t *link, uint16_t port,
     for (const ip_listen_t *o = s->listeners; o; o = o->next)
         if (o->port == port)
             return IP_EINUSE;
-    *l = (ip_listen_t){s->listeners, link, pool, count, port};
+    *l = (ip_listen_t){.next = s->listeners, .link = link, .pool = pool, .count = count, .port = port};
     s->listeners = l;
     return IP_OK;
 }
@@ -747,6 +747,8 @@ static void listen_input(ip_stack_t *s, ip_link_t *link, uint32_t local, uint32_
         refuse(s, link, local, remote, p, size, header);
         return;
     }
+    if (l->near && !ip_near(link, remote))
+        return;
     if (flags & RST)
         return;
     if (flags & ACK) {

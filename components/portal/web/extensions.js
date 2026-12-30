@@ -11,14 +11,16 @@ export async function loadExtensions() {
   let ids = [], folders
   try { ({ extensions: ids = [], folders } = await get('/api/extensions')) } catch {}
   if (!Array.isArray(ids)) return
-  await Promise.all(ids.slice(0, 16).map(async id => {
+  const found = await Promise.all(ids.slice(0, 16).map(async id => {
     if (!extensionIdOk(id)) return
     try {
       const res = await fetch('/x/' + id + '/portal.json', { cache: 'no-store', credentials: 'omit' })
       const declared = res.ok ? readDeclaration(id, await res.json()) : null
-      if (declared && nameApp(id, declared)) extensions.set(id, grant(declared, folders))
+      if (declared && nameApp(id, declared)) return [id, grant(declared, folders)]
     } catch {}
   }))
+  // In the device's order, and not in the one the answers came.
+  for (const one of found) if (one) extensions.set(...one)
 }
 
 export const iconOf = id => extensions.has(id) ? `/x/${id}/icon.svg` : `/icons/${id}.svg`

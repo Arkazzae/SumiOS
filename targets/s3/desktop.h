@@ -2,6 +2,7 @@
 #include "gfx/stream.h"
 #include "sumios/system.h"
 #include "sumios/key.h"
+#include "flash_speed.h"
 #ifdef S3_CARD
 #include "card/read.h"
 #endif
@@ -20,8 +21,18 @@ enum {
     ASKING,  /* The page before an app that declares hosts, see consent.h. */
     OPENING, /* A large app waits for its memory, see s3_launch_step. */
     FILLING, /* The form for an app's account, see account.h. */
+    ALLOWING, /* The page before an app from outside, see sideload.h. */
 };
 enum motion_view { MOTION_OFF, MOTION_IDLE, MOTION_LOADING, MOTION_READING, MOTION_FAILED };
+#ifdef S3_BOOT_APPS
+/* What s3_banner shows, see banner.h. */
+enum { S3_BANNER_TEXT = 48 };
+typedef struct {
+    int64_t until; /* As `now` below, 0 for never. */
+    const uint8_t *icon;
+    char title[S3_BANNER_TEXT], line[S3_BANNER_TEXT];
+} s3_banner_t;
+#endif
 typedef struct {
     unsigned view, selection, elapsed, mhz;
     bool running, keyboard, panel;
@@ -43,6 +54,10 @@ typedef struct {
     bool cyrillic; /* The layout the keyboard was switched to. */
     int64_t layout_until; /* It shows over the picture until then, 0 for not at all. */
     char stopped_app[16]; /* Its id, empty for the system. */
+    s3_banner_t banner;
+    char shortcuts[4]; /* Letters whose press with Fn was the system's, until they are up. */
+    uint8_t loud; /* The volume before Fn and M behind the lock, 0 for none yet. */
+    bool shoot; /* Fn and P: a picture of the screen is wanted. */
 #endif
     int battery; /* -1 until the first calibrated sample. */
 #ifdef S3_CARD
@@ -58,6 +73,7 @@ typedef struct {
     enum motion_view motion;
     os_tilt_t tilt;
     int64_t now, next_draw;
+    s3_flash_speed_t flash; /* For the lines that a start sends. */
 } desktop_t;
 
 /* Packages may write the SDK's padded row directly. Only visible rows
@@ -85,9 +101,17 @@ bool dispatch(desktop_t *d, int key);
 bool s3_portal_turn(desktop_t *d, uint32_t now);
 #endif
 bool s3_launch(desktop_t *d);
+#if defined S3_BOOT_APPS && defined S3_CARD
+/* G0 for what is in front, also behind the lock, where nothing else can close it. */
+void s3_leave(desktop_t *d);
+/* Something here has to end before the device may lock. */
+bool s3_lock_waits(const desktop_t *d);
+/* After any call that may have locked or opened the device. */
+void s3_lock_moved(desktop_t *d);
+#endif
 #ifdef S3_BOOT_APPS
 /* What becomes of an answer of s3_app_open, s3_app_run or s3_app_opening:
- * the app, the page before it, the wait, or home with the reason. False for
+ * the app, a page before it, the wait, or home with the reason. False for
  * a refusal. */
 bool s3_launched(desktop_t *d, int answer);
 /* Once a turn: goes on with an app that waits. True if there is something
@@ -108,8 +132,19 @@ void render(desktop_t *d, int offset);
 /* `columns` columns from `x`, both multiples of 8, at most 16 columns: GFX_ROWS
  * pixels from the top of each, as gfx_stream writes them. */
 void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out);
+/* The prepared picture is the open app's frame, `pixels`, and nothing lies over
+ * it. Whatever s3_strip learns to put on top has to be asked for here too. */
+bool s3_plain(const desktop_t *d);
 /* The columns s3_strip does best in one call, or 0 with nothing to show. */
 unsigned s3_strip_piece(void);
+#ifdef S3_BOOT_APPS
+/* s3_strip without what lies over the picture: the banner and the badge. */
+void s3_bare_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out);
+/* The prepared picture is the open app's frame, all of it in `pixels`. */
+bool s3_shows_frame(void);
+/* A password or a code is on the screen, or may be. No picture is taken of it. */
+bool s3_private(const desktop_t *d);
+#endif
 /* The whole picture on `pixels`, for an image that keeps a frame. */
 void s3_whole(const desktop_t *d);
 /* The next picture is this scene, which stays until the next render. NULL for

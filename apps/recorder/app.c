@@ -1,12 +1,15 @@
 /* 11,025 Hz, mono, signed PCM. Only a completely closed WAV is listed. */
 #include "../common/scene.h"
-enum { LIST, RECORD, PLAY, CONFIRM };
-enum { RED = 0xc32014, BG = 0x270e0f, LIGHT = 0xffc7ba, TAPE = 0xe2503c, MAX = 64, HEADER = 44 };
+enum { LIST, READY, RECORD, PLAY, CONFIRM };
+enum { RED = 0xc32014, BG = 0x270e0f, LIGHT = 0xffc7ba, TAPE = 0xe2503c };
+/* A write that fails takes the whole file with it. So a recording ends with SPARE KiB left: two of the
+ * largest clusters, for what waits then and for a longer folder. */
+enum { MAX = 64, HEADER = 44, WAITING = 4096, SPARE = 128 };
 typedef struct {
     int screen, total, row, number;
     unsigned ids[MAX], seconds[MAX], data, position;
     uint8_t wave[34];
-    bool paused;
+    bool paused, shown, broken;
     char path[44], partial[44];
     os_file_t *file;
     int16_t block[512];
@@ -79,10 +82,58 @@ static void open_app(void *app, int64_t now)
     (void)now;
     listing(app);
 }
+/* A part that is written or about to be heard: the tape and the time move on. */
+static void moved(recorder_t *a, size_t n)
+{
+    int peak = 0;
+    for (size_t i = 0; i < n; i++)
+        if (abs(a->block[i]) > peak)
+            peak = abs(a->block[i]);
+    memmove(a->wave, a->wave + 1, sizeof a->wave - 1);
+    a->wave[33] = (uint8_t)(peak > 2880 ? 30 : peak / 96);
+    a->position += (unsigned)n * 2;
+}
+/* On a card that does not say how much is free this counts all of it once. After that the system
+ * keeps the number. */
+static void look_at_space(recorder_t *a)
+{
+    uint32_t free_kb, total_kb;
+    if (!os_space(&free_kb, &total_kb))
+        a->error = card_error();
+    else if (free_kb < SPARE)
+        a->error = T(FULL);
+}
+/* The samples written of what the microphone has heard, less than 512 at the end. The error can also
+ * come with samples that are written: then they are among the last. */
+static size_t keep(recorder_t *a)
+{
+    if (a->position >= 0xfff00000u) {
+        a->error = T(FULL);
+        return 0;
+    }
+    size_t n = os_record(a->block, 512);
+    if (!n)
+        return 0;
+    if (!os_write(a->file, a->block, n * 2)) {
+        a->error = card_error();
+        a->broken = true;
+        return 0;
+    }
+    moved(a, n);
+    look_at_space(a); /* Each time: the Portal may write too. */
+    return n;
+}
+/* What still waits as the microphone goes off, at most a full queue: more comes while the card writes. */
+static void keep_rest(recorder_t *a)
+{
+    if (a->screen == RECORD && !a->paused && !a->broken)
+        for (int left = WAITING; left > 0 && keep(a) == 512; left -= 512) {}
+}
 static void stop(recorder_t *a)
 {
     if (!a->file)
         return;
+    keep_rest(a);
     os_voice(OS_VOICE_OFF);
     bool write = a->screen == RECORD;
     bool ok = true;
@@ -96,7 +147,10 @@ static void stop(recorder_t *a)
     if (write) {
         if (!a->position)
             os_remove(a->partial);
-        else if (!ok || !os_rename(a->partial, a->path))
+        else if (!ok) {
+            a->error = card_error();
+            os_remove(a->partial); /* The name is there from the start, with nothing in it. */
+        } else if (!os_rename(a->partial, a->path))
             a->error = card_error();
     }
     a->screen = LIST;
@@ -113,9 +167,6 @@ static void path(recorder_t *a, unsigned id)
 }
 static void start(recorder_t *a)
 {
-    a->paused = false;
-    a->data = a->position = 0;
-    memset(a->wave, 0, sizeof a->wave);
     uint8_t h[HEADER];
     if (!a->row) {
         if (a->number >= 9999) {
@@ -129,20 +180,21 @@ static void start(recorder_t *a)
             a->error = card_error();
             return;
         }
-        if (!os_voice(OS_MICROPHONE)) {
-            a->error = T(BUSY);
-            return;
-        }
+        /* The card may take its time, so the microphone comes last. */
         a->file = os_open(a->partial, OS_WRITE);
         header(h, 0);
-        if (!a->file || !os_write(a->file, h, sizeof h)) {
+        if (!a->file || !os_write(a->file, h, sizeof h))
             a->error = card_error();
+        else
+            look_at_space(a);
+        if (!a->error && !os_voice(OS_MICROPHONE))
+            a->error = T(BUSY);
+        if (a->error) {
             if (a->file) {
                 os_close(a->file);
                 a->file = NULL;
                 os_remove(a->partial);
             }
-            os_voice(OS_VOICE_OFF);
             return;
         }
         a->screen = RECORD;
@@ -187,10 +239,20 @@ static bool key(void *app, const os_key_t *k, int64_t now)
             listing(a);
         if (arrow(c))
             a->row = step(a->row, arrow(c), a->total + 1);
-        if (c == OS_KEY_ENTER || c == ' ')
-            start(a);
+        if (c == OS_KEY_ENTER || c == ' ') {
+            a->shown = a->paused = a->broken = false;
+            a->data = a->position = 0;
+            memset(a->wave, 0, sizeof a->wave);
+            if (a->row)
+                start(a);
+            else
+                a->screen = READY;
+        }
         if (c == OS_KEY_DELETE && a->row)
             a->screen = CONFIRM;
+    } else if (a->screen == READY) {
+        if (c == OS_KEY_ESC)
+            a->screen = LIST;
     } else if (a->screen == CONFIRM) {
         if (c == OS_KEY_ENTER) {
             path(a, a->ids[a->row - 1]);
@@ -200,7 +262,11 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         } else if (c == OS_KEY_ESC)
             a->screen = LIST;
     } else if (c == ' ') {
-        if (os_voice(a->paused ? (a->screen == RECORD ? OS_MICROPHONE : OS_SPEAKER) : OS_VOICE_OFF))
+        keep_rest(a);
+        if (a->error) {
+            stop(a);
+            listing(a);
+        } else if (os_voice(a->paused ? (a->screen == RECORD ? OS_MICROPHONE : OS_SPEAKER) : OS_VOICE_OFF))
             a->paused = !a->paused;
         else
             a->error = T(BUSY);
@@ -215,14 +281,9 @@ static void pump(recorder_t *a)
     for (int tries = 0; tries < 3; tries++) {
         size_t n;
         if (a->screen == RECORD) {
-            n = os_record(a->block, 512);
-            if (!n)
-                return;
-            bool most = a->position >= 0xfff00000u;
-            if (most || !os_write(a->file, a->block, n * 2)) {
-                a->error = most ? T(FULL) : card_error();
+            n = keep(a);
+            if (a->error)
                 break;
-            }
         } else {
             uint32_t left = a->data - a->position;
             if (!left)
@@ -232,14 +293,8 @@ static void pump(recorder_t *a)
                 a->error = card_error();
                 break;
             }
+            moved(a, n);
         }
-        int peak = 0;
-        for (size_t i = 0; i < n; i++)
-            if (abs(a->block[i]) > peak)
-                peak = abs(a->block[i]);
-        memmove(a->wave, a->wave + 1, sizeof a->wave - 1);
-        a->wave[33] = (uint8_t)(peak > 2880 ? 30 : peak / 96);
-        a->position += (unsigned)n * 2;
         if (a->screen == PLAY || n < 512)
             return;
     }
@@ -275,19 +330,25 @@ static void failed(gfx_surface_t *s, const char *error)
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     recorder_t *a = app;
+    /* To look at the card can take seconds, so its picture comes first. */
+    if (a->screen == READY && a->shown) {
+        a->screen = LIST;
+        start(a);
+    }
+    a->shown = a->screen == READY;
     if (a->file && !a->paused)
         pump(a);
     char b[64];
     if (a->screen == CONFIRM)
         message(s, RED, WHITE, T(CONFIRM), T(YES));
-    else if (a->file) {
-        clear(s, a->screen == RECORD ? RED : BG);
+    else if (a->file || a->shown) {
+        clear(s, a->screen == PLAY ? BG : RED);
         snprintf(b, sizeof b, "%s %u",
                  a->paused           ? T(PAUSE)
                  : a->screen == PLAY ? T(PLAYING)
                                      : T(RECORDING),
                  a->screen == PLAY ? a->ids[a->row - 1] : (unsigned)a->number + 1);
-        L(12, 17, b, CaptionB, WHITE);
+        L(12, 17, a->shown ? T(READY) : b, CaptionB, WHITE);
         unsigned sec = a->position / (2 * OS_VOICE_RATE);
         snprintf(b, sizeof b, "%u:%02u", sec / 60, sec % 60);
         gfx_number(s, FX(10), FX(64), b,
@@ -329,6 +390,6 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     }
     if (a->error)
         failed(s, a->error);
-    return a->file && !a->paused ? now + 12000 : OS_NEVER;
+    return a->shown ? now : a->file && !a->paused ? now + 12000 : OS_NEVER;
 }
 const os_app_t app_recorder = {SUMIOS_API, sizeof(recorder_t), open_app, close_app, key, draw};

@@ -82,12 +82,15 @@ Time stands still between the calls, so a test gives the same pictures on every 
 | No room for saved values, a new user | `stage_values_full(true)`, `stage_forget()` |
 | Another language, clock or position | `stage_language("pl")`, `stage_time(NULL)`, `stage_tilt(&tilt)` |
 | The network going away | `stage_network(false)` |
+| A file from another app, an app for `os_opener` | `stage_opened("/books/a.epub")` before `stage_open`, `stage_opener("epub", &reader)` |
 | An answer to `os_http` | `stage_http_text(200, "text/plain", "text")`, [more](internet.md#test-it) |
 
 | To check | Call |
 | --- | --- |
 | What the app wrote | `stage_file_text("/notes/a.txt")` |
 | Its card on the home screen | `stage_home_card()` |
+| What it posted with `os_notify` | `stage_notice(0, &waits)`, `stage_mute(true)` for an app the owner has muted |
+| What it handed over with `os_open_with` | `stage_asked(&id)`, and the app is closed |
 | The last tone, the notes of `os_notes` | `stage_tone()`, `stage_notes(notes, &wave)` |
 
 [`stage.h`](../../tools/stage/stage.h) has the rest, and [`apps/level/test.c`](../../apps/level/test.c) is a short example with a sensor and two languages. `make test` runs the tests of all apps and of the system.

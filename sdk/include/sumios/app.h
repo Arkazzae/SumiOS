@@ -50,3 +50,20 @@ typedef struct {
 /* The block of a large app, the same from open() to close(), full of zeros when it opens. `size`
  * gets its bytes, at least as many as the app asked for. NULL and 0 in an app that is not large. */
 void *os_memory(size_t *size);
+
+/* Optional for apps that do work before drawing. Once called, the system may
+ * read the last picture in parallel with that work. Call this before the
+ * first access to the pixels in EVERY subsequent draw, including menus and
+ * errors. Do not retain the pixels beyond draw. Does nothing on a synchronous
+ * display. */
+void os_frame_acquire(void);
+
+/* Stream a 240 x 160 BGR555 picture into the centre 202 x 135 pixels.
+ * Submit rows in order starting at zero. True copies the row. If the first
+ * call returns false use software scaling. Acquire before touching the
+ * pixels directly. Returning from draw also completes the queued rows. */
+bool os_frame_bgr555(unsigned y, const uint16_t *line);
+
+/* A scheduling hint for starting a picture. A line queue can accept
+ * work before the previous transfer finishes. Never waits or acquires. */
+bool os_frame_ready(void);

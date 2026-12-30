@@ -1,6 +1,7 @@
 /* NES. The file list and the machine take turns using the large app block. */
 #include "../common/cartridge.h"
 #include "machine.h"
+#include "../common/game_file.h"
 
 enum { CARD = 0x222222, DIM = 0xbbbbbb, MUTED = 0x555555, ACCENT = 0xffabb0 };
 enum { ROWS = 3, LIMIT = 513, RETRY_US = 2000000, FRAME_US = 16639 };
@@ -17,7 +18,7 @@ typedef struct {
     game_t *games;
     os_folder_t *folder;
     int count, selected, screen, option;
-    char name[OS_NAME_MAX + 1];
+    char name[OS_PATH_MAX + 1];
     const char *error;
     seen_t seen;
     bool clipped, started, told, border, muted, no_audio;
@@ -102,11 +103,13 @@ static void open_app(void *app, int64_t now)
     app_t *a = app;
     (void)now;
     a->games = os_memory(NULL);
-    os_load("last", a->name, OS_NAME_MAX);
     uint8_t muted = 0;
     os_load("muted", &muted, 1);
     a->muted = muted != 0;
-    browse(a);
+    if (game_given(a->name))
+        a->screen = LOADING;
+    else
+        browse(a);
 }
 
 static void close_app(void *app)
@@ -232,6 +235,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         break;
     case ERROR_SCREEN:
     case LOADING:
+        if (press && c == OS_KEY_ESC && *a->name == '/')
+            return false;
         if (press && (c == OS_KEY_ESC || (c == OS_KEY_ENTER && a->screen == ERROR_SCREEN)))
             browse(a);
         break;
@@ -313,10 +318,10 @@ static void menu(app_t *a, gfx_surface_t *s)
     clear(s, 0);
     bool failed = a->screen == SAVE_FAILED;
     if (failed)
-        cart_unsaved(s, a->name, strcmp(a->name, NES_BUILTIN),
+        cart_unsaved(s, game_leaf(a->name), strcmp(a->name, NES_BUILTIN),
                      a->error ? a->error : T(SAVE_FAILED));
     else {
-        title(s, a->name, 12, 21, 148, WHITE);
+        title(s, game_leaf(a->name), 12, 21, 148, WHITE);
         R(228, 20, T(PAUSED), CaptionB, ACCENT);
     }
     const char *options[] = {T(RESUME), T(SOUND), *a->machine.save ? T(SAVE_LEAVE) : T(LEAVE)};
@@ -372,14 +377,14 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     if (a->screen == LOADING || a->screen == SAVING) {
         bool loading = a->screen == LOADING;
         if (!a->started) {
-            cart_waits(s, a->name, file, NULL);
+            cart_waits(s, game_leaf(a->name), file, NULL);
             a->started = true;
             a->told = false;
             a->since = now;
             return now;
         }
         if (!a->told && now >= a->since + UNSAID) {
-            cart_waits(s, a->name, file, loading ? T(LOADING) : T(SAVING));
+            cart_waits(s, game_leaf(a->name), file, loading ? T(LOADING) : T(SAVING));
             a->told = true;
         }
         if (loading && !m->rom) {
@@ -409,7 +414,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             browse(a);
             return now;
         }
-        os_save("last", a->name, strlen(a->name) + 1);
+        if (*a->name != '/')
+            os_save("last", a->name, strlen(a->name) + 1);
         play(a, now);
     }
     if (a->screen == PLAY) {
@@ -423,9 +429,11 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             a->retry_sound = now + 1000000;
         }
         /* Display refresh is slightly slower than the console. Catch up by
-         * at most one frame, never replay a long stall or sleep. */
+         * at most one frame, never replay a long stall or sleep. Only the
+         * last frame is seen, the one before it is not drawn. */
         for (int i = 0; i < 2 && now >= a->next; i++) {
-            if (!nes_machine_frame(m, s, a->held | a->tapped)) {
+            bool drawn = i || now < a->next + FRAME_US;
+            if (!nes_machine_frame(m, drawn ? s : NULL, a->held | a->tapped)) {
                 a->error = m->error ? m->error : T(STOPPED);
                 nes_machine_close(m);
                 a->screen = ERROR_SCREEN;
@@ -439,7 +447,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         return a->next;
     }
     if (a->screen == ERROR_SCREEN)
-        cart_refused(s, a->name, file, a->error, NULL, ACCENT);
+        cart_refused(s, game_leaf(a->name), file, a->error, NULL, ACCENT);
     else
         menu(a, s);
     return OS_NEVER;

@@ -224,6 +224,9 @@ void editor_key(shell_t *sh, os_key_t key, int64_t now)
     case EDIT_DRIVE:
         drive_key(sh, key);
         break;
+    case EDIT_GUEST:
+        guest_key(sh, key, now);
+        break;
     }
 }
 
@@ -371,8 +374,9 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
     }
     case EDIT_PORTAL: {
         const link_portal_t *p = &link->portal;
-        char address[24], host[LINK_HOST_MAX + 9];
-        ui_portal_t v = {.status = bar, .title = say(sh, p->usb ? TEXT_PORTAL_USB : TEXT_PORTAL)};
+        char address[24], host[LINK_HOST_MAX + 9], code_link[24];
+        ui_portal_t v = {.status = bar,
+                         .title = say(sh, p->usb ? TEXT_PORTAL_USB : link->usb_portal ? TEXT_PORTAL_WIFI : TEXT_PORTAL)};
         if (p->state == LINK_PORTAL_ON) {
             v.code = code_text(code, (uint32_t)atoi(p->code));
             /* The name first, when it is held: it is easier to type than the address. */
@@ -383,6 +387,16 @@ void draw_editor(const shell_t *sh, gfx_surface_t *s)
             }
             v.addresses[i] = portal_address(p, address);
             v.note = say(sh, p->usb ? TEXT_PORTAL_USB_RETURN : TEXT_PORTAL_HOME);
+            if (!p->usb && !p->https) {
+                /* A phone reads the address as a QR code, whose set has capitals only. Beside it
+                 * the addresses do without the scheme. */
+                memcpy(code_link, "HTTP", 4);
+                memcpy(code_link + 4, address + 4, sizeof address - 4);
+                v.link = code_link;
+                v.note = say(sh, TEXT_PORTAL_PLAIN);
+                for (i = 0; i < 2; i++)
+                    v.addresses[i] = v.addresses[i] ? v.addresses[i] + 7 : NULL;
+            }
         } else if (p->state == LINK_PORTAL_FAILED) {
             v.line = say(sh, portal_why(sh->config->link));
             v.note = say(sh, TEXT_ESC_TO_LIST);

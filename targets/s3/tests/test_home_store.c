@@ -15,6 +15,13 @@ static int apps = 2, chosen = -1;
 static uint32_t generation = 1;
 static _Alignas(16) uint8_t work[S3_APPS_WORK];
 static unsigned looks;
+static bool packages; /* The Portal or an app put one on the card. */
+bool s3_files_packages(void)
+{
+    bool was = packages;
+    packages = false;
+    return was;
+}
 static bool room_lent; /* The service has the pictures' part of the page. */
 
 uint8_t *s3_app_buffer(unsigned size)
@@ -43,7 +50,7 @@ void s3_select(desktop_t *desktop, unsigned selection)
 /* ---- What else has the card, the cable or the network ---- */
 
 static bool portal_on, drive_on;
-static const s3_portal_view_t portal;
+static s3_portal_view_t portal;
 static const link_drive_t drive;
 static const live_play_t silent;
 const live_play_t *const s3_play = &silent;
@@ -55,6 +62,10 @@ void s3_drive_close(void) {}
 const s3_portal_view_t *s3_portal(void) { return &portal; }
 void s3_portal_open(void) { CHECK(!room_lent); }
 bool s3_portal_on(void) { return portal_on; }
+static int air_opens, air_closes;
+static bool air_free;
+void s3_portal_open_wifi(bool free) { ++air_opens, air_free = free; }
+void s3_portal_close(void) { ++air_closes; }
 bool s3_portal_writes(void) { return false; }
 void s3_transfer_open(uint32_t now) { (void)now; }
 bool s3_play_scanning(void) { return false; }
@@ -194,6 +205,70 @@ static void row(int place)
     CHECK_EQ(shell.store_row, place);
 }
 
+/* The switch of the Portal over Wi-Fi, what the shell knows of it, and what the
+ * one by cable shows as before. */
+static void air(void)
+{
+    CHECK(config.portal && config.wifi);
+    /* From the row in Settings, through the search. */
+    home();
+    for (const char *c = "portal"; *c; ++c)
+        key(*c);
+    key(OS_KEY_ENTER);
+    key(OS_KEY_DOWN);
+    key(OS_KEY_ENTER);
+    CHECK(air_opens == 1 && air_free);
+    /* The card is the drive's or the update's: it says so and does not start. */
+    drive_on = true;
+    s3_home_air(&d, true);
+    CHECK(air_opens == 2 && !air_free);
+    drive_on = false;
+    d.card = CARD_BUSY;
+    s3_home_air(&d, true);
+    CHECK(air_opens == 3 && !air_free);
+    d.card = CARD_CLOSED;
+
+    portal = (s3_portal_view_t){.state = USB_START, .wifi = true};
+    portal_on = true;
+    s3_home_facts(&d);
+    CHECK(links.portal.state == LINK_PORTAL_STARTING && !links.portal.usb && !links.portal.address);
+    portal.state = USB_LISTEN;
+    portal.address = 0xc0a80117;
+    memcpy(portal.code, "482913", 6);
+    strcpy(portal.host, "sumi.local");
+    s3_home_facts(&d);
+    CHECK(links.portal.state == LINK_PORTAL_ON && !links.portal.usb && links.portal.address == 0xc0a80117);
+    CHECK(!strcmp(links.portal.code, "482913") && !strcmp(links.portal.host, "sumi.local"));
+    CHECK(!strcmp(s3_home_portal(), "Wi-Fi Portal") && s3_home_end_first() == TEXT_CARD_AIR_FIRST);
+    s3_preferences_t english = *s3_preferences(), french = english;
+    strcpy(french.language, "fr");
+    CHECK(s3_preferences_apply(french));
+    CHECK(!strcmp(s3_home_portal(), "Portail Wi-Fi"));
+    s3_home_air(&d, false);
+    CHECK_EQ(air_closes, 1);
+
+    portal = (s3_portal_view_t){.ended = true, .why = LINK_PORTAL_FORGOTTEN};
+    portal_on = false;
+    s3_home_facts(&d);
+    CHECK(links.portal.state == LINK_PORTAL_FAILED && links.portal.why == LINK_PORTAL_FORGOTTEN);
+    CHECK(!links.portal.code[0] && !links.portal.address);
+
+    /* By cable the code stays on its own page, and this switch cannot end it. */
+    portal = (s3_portal_view_t){.state = USB_LISTEN, .code = "111111"};
+    portal_on = true;
+    s3_home_facts(&d);
+    CHECK(links.portal.state == LINK_PORTAL_ON && links.portal.usb && !links.portal.code[0]);
+    CHECK(!strcmp(s3_home_portal(), "Portail USB"));
+    CHECK(s3_preferences_apply(english));
+    CHECK(!strcmp(s3_home_portal(), "USB Portal") && s3_home_end_first() == TEXT_CARD_NET_FIRST);
+    s3_home_air(&d, false);
+    CHECK_EQ(air_closes, 1);
+    portal = (s3_portal_view_t){0};
+    portal_on = false;
+    s3_home_facts(&d);
+    CHECK_EQ(links.portal.state, LINK_PORTAL_OFF);
+}
+
 /* What the keyboard is told, from the launcher to a field. */
 static void keyboard(void)
 {
@@ -216,6 +291,39 @@ static void keyboard(void)
     home();
 }
 
+/* The launcher reads the card once a minute, and at once after a package on it changed. */
+static void card(void)
+{
+    home();
+    key(OS_KEY_ENTER);
+    home();
+    unsigned before = looks;
+    key(OS_KEY_ENTER);
+    CHECK_EQ(looks, before);
+    packages = true;
+    CHECK_EQ(looks, before); /* Not while it stands there. */
+    home();
+    drive_on = true; /* The card is somebody else's, so the look waits. */
+    key(OS_KEY_ENTER);
+    CHECK_EQ(looks, before);
+    drive_on = false;
+    home();
+    key(OS_KEY_ENTER);
+    CHECK_EQ(looks, before + 1);
+    home();
+    key('a'); /* The search looks as well, and only once. */
+    CHECK_EQ(looks, before + 1);
+    packages = true;
+    home();
+    key('a');
+    CHECK_EQ(looks, before + 2);
+    home();
+    d.now += 61000000;
+    key(OS_KEY_ENTER);
+    CHECK_EQ(looks, before + 3);
+    home();
+}
+
 int main(void)
 {
     d.now = 1000000;
@@ -224,6 +332,7 @@ int main(void)
     CHECK(config.store);
     s3_home_render(&d);
     keyboard();
+    card();
 
     /* Opening it lends the room and gets the first page with a new list. */
     enter();
@@ -319,6 +428,27 @@ int main(void)
     CHECK(asked_remove == 1 && app == 2);
     CHECK(s3_home_store(&d));
 
+    /* After an app that closed: the page of the one it named, as soon as the
+     * list is there, and Esc shows the list. */
+    home();
+    unsigned looked_at = asked_look;
+    s3_home_open_store(&d, "beta");
+    CHECK(shell.screen == SHELL_STORE && room_lent && asked_look == looked_at + 1 && fetched && page == 0);
+    ready();
+    CHECK(shell.store_app == 2 && shell.store_view && asked_look == looked_at + 1);
+    key(OS_KEY_ESC);
+    CHECK(shell.screen == SHELL_STORE && !shell.store_view);
+    /* On the second page. */
+    home();
+    s3_home_open_store(&d, "gone");
+    ready();
+    CHECK(page == 1 && !fetched && links.store.state == LINK_STORE_READING);
+    looked_at = asked_look;
+    facts = (link_store_t){.count = 3, .total = 19, .page = 1, .token = ++token, .apps = offers};
+    says(LINK_STORE_READY, 0);
+    CHECK(s3_home_store(&d) && !s3_home_store(&d) && asked_look == looked_at && !shell.store_view);
+    home();
+
     /* What was installed is in the launcher before Open is pressed. */
     enter();
     ready();
@@ -334,6 +464,7 @@ int main(void)
     CHECK_EQ(shell.apps, 3);
     CHECK(key(OS_KEY_ENTER));
     CHECK(chosen == 2 && !room_lent);
+    air();
     if (!test_failures)
         puts("ok    the Store on the home screen: its memory, its pages, its updates and what waits");
     TEST_END();

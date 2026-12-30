@@ -36,9 +36,12 @@ class Summaries(unittest.TestCase):
 
     def test_portal(self):
         row = f'{{"level", 0x{summaries.fnv1a("A level"):08x}, '
-        self.assertIn(row + '{"Poziomica", 0}}', self.made(en="A level", pl="Poziomica"))
-        self.assertIn(row + '{"Poziomica", "Uroven"}}', self.made(en="A level", pl="Poziomica", ru="Uroven"))
-        self.assertIn(row + '{0, 0}}', self.made(en="A level"))
+        for translations in ({}, {"pl": "Poziomica"}, {"pl": "Poziomica", "ru": "Uroven"},
+                             {lang: lang.upper() for lang in summaries.LANGUAGES}):
+            with self.subTest(translations=translations):
+                columns = [f'"{translations[lang]}"' if lang in translations else "0"
+                           for lang in summaries.LANGUAGES]
+                self.assertIn(row + "{" + ", ".join(columns) + "}}", self.made(en="A level", **translations))
         self.assertIn(summaries.c_string("Уровень"), self.made(en="A level", ru="Уровень"))
 
     def test_bounds(self):

@@ -30,7 +30,7 @@ static void app(int i, const char *language, shell_app_t *out)
 }
 
 static link_t link;
-static shell_config_t config = {app, 0, true, true, true, true, "0.1.0", &link, NULL, NULL, NULL, NULL};
+static shell_config_t config = {app, 0, true, true, true, true, "0.1.0", &link, NULL, NULL, NULL, NULL, NULL};
 static uint8_t layer[GFX_STRIDE_WHITE4(GFX_W) * GFX_H];
 static uint32_t seed = 1;
 
@@ -423,7 +423,8 @@ static void language(void)
     type(&sh, "language");
     press(&sh, OS_KEY_ENTER);
     press(&sh, OS_KEY_ENTER);
-    press(&sh, OS_KEY_DOWN);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_DOWN);
     press(&sh, OS_KEY_ENTER);
     CHECK(!strcmp(sh.settings.language, "pl"));
     lang = "pl";
@@ -736,7 +737,7 @@ static void random_steps(const char *language)
 static void styles(void)
 {
     ui_launcher_t row = {
-        .status = {"14:05", 3, 78},
+        .status = {"14:05", 3, 78, false, false, false},
         .tiles = {[1] = {"Clock", &gfx_icon_clock},
                   [2] = {"Files", &gfx_icon_files},
                   [3] = {"Games", &gfx_icon_games},
@@ -865,8 +866,8 @@ static void emulators(void)
         {"Other console", "Druga konsola", SHELL_EMULATORS},
         {"Weather", "Pogoda", 0},
     };
-    const char *languages[] = {"en", "pl", "ru"};
-    for (unsigned l = 0; l < 3; ++l) {
+    const char *languages[] = {"en", "pl", "ru", "es", "fr", "de"};
+    for (unsigned l = 0; l < sizeof languages / sizeof *languages; ++l) {
         lang = languages[l];
         memcpy(list, installed, sizeof installed);
         shell_t sh;

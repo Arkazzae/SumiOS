@@ -54,6 +54,8 @@
   "day_7": "Sunday",
   "date": "{{weekday}} {{date, number}} {{month}}",
   "date_year": "{{weekday}} {{date, number}} {{month}} {{year, number}}",
+  "day_month": "{{date, number}} {{month}}",
+  "day_month_year": "{{date, number}} {{month}} {{year, number}}",
   "until": "until {{day}}",
   "day_time": "{{day}}, {{time}}",
   "today": "today",
@@ -105,5 +107,5 @@
   "too_many": "Not all events fit in memory",
   "too_many_files_one": "Only {{count}} file is shown",
   "too_many_files_other": "Only {{count}} files are shown",
-  "alert": "In 10 min: {{title}}"
+  "starts_at": "Starts at {{time}}"
 }

@@ -5,7 +5,12 @@
 #include <string.h>
 static const int16_t *pcm;
 static size_t available, replayed;
-static int voice, transport;
+static int voice, transport, refusals;
+static bool no_bluetooth, no_usb, no_sushi;
+/* The keyboard reports that the computer got, as a ring: the oldest go first. */
+enum { SENT = 1 << 16 };
+static uint8_t sent[SENT][8];
+static unsigned sent_first, sent_count;
 static unsigned ir, last;
 static uint8_t report[8];
 static char peer[33];
@@ -28,7 +33,8 @@ int stage_voice(void)
 }
 bool os_voice(int mode)
 {
-    bool player = stage_is("gameboy") || stage_is("nes") || stage_is("p8") || stage_is("video");
+    bool player = stage_is("gameboy") || stage_is("nes") || stage_is("p8") ||
+                  stage_is("pce") || stage_is("sms") || stage_is("video");
     bool listener = stage_is("tuner") || stage_is("spectrum");
     if (mode < OS_VOICE_OFF || mode > OS_SPEAKER)
         return false;
@@ -109,9 +115,59 @@ unsigned stage_ir(void)
     ir = 0;
     return code;
 }
+void stage_sushi(bool allowed)
+{
+    no_sushi = !allowed;
+}
+bool stage_is_sushi(void)
+{
+    return !no_sushi && stage_is("sushi");
+}
+void stage_hid_ways(bool bluetooth, bool usb)
+{
+    no_bluetooth = !bluetooth;
+    no_usb = !usb;
+}
+void stage_hid_refuse(int n)
+{
+    refusals = n;
+}
+static void arrives(const uint8_t bytes[8])
+{
+    memcpy(sent[(sent_first + sent_count) % SENT], bytes, 8);
+    if (sent_count < SENT)
+        sent_count++;
+    else
+        sent_first = (sent_first + 1) % SENT;
+}
+bool stage_hid_next(uint8_t bytes[8])
+{
+    if (!sent_count)
+        return false;
+    memcpy(bytes, sent[sent_first], 8);
+    sent_first = (sent_first + 1) % SENT;
+    sent_count--;
+    return true;
+}
+static bool typist(void)
+{
+    return stage_is("keyboard") || stage_is_sushi();
+}
 bool os_hid(int mode)
 {
-    if (!stage_is("keyboard"))
+    if (!typist()) {
+        transport = OS_HID_OFF; /* The test gave the app another id. */
+        return false;
+    }
+    if (mode != transport) {
+        /* The system lets the keys go before it leaves a computer. */
+        static const uint8_t up[8];
+        if (transport && *peer && sent_count && memcmp(sent[(sent_first + sent_count - 1) % SENT], up, 8))
+            arrives(up);
+        transport = OS_HID_OFF;
+    }
+    if (mode < OS_HID_OFF || mode > OS_HID_USB || (mode == OS_HID_BLE && no_bluetooth) ||
+        (mode == OS_HID_USB && no_usb))
         return false;
     transport = mode;
     return true;
@@ -122,14 +178,22 @@ void stage_peer(const char *name)
 }
 void os_hid_state(os_hid_t *out)
 {
-    *out = (os_hid_t){.code = -1, .failed = !stage_is("keyboard"), .online = transport && peer[0]};
+    *out = (os_hid_t){.code = -1, .failed = !typist() || !transport,
+                       .online = typist() && transport && peer[0]};
     if (out->online)
         strcpy(out->peer, peer);
 }
 bool os_hid_send(unsigned id, const uint8_t *bytes, size_t size)
 {
-    if (!transport || !*peer || !bytes || !((id == 1 && size == 8) || (id == 2 && size == 4)))
+    if (!transport || !*peer || !bytes ||
+        !((id == 1 && size == 8 && typist()) || (id == 2 && size == 4 && stage_is("keyboard"))))
         return false;
+    if (refusals > 0) {
+        refusals--;
+        return false;
+    }
+    if (id == 1)
+        arrives(bytes);
     last = id;
     memset(report, 0, sizeof report);
     memcpy(report, bytes, size);

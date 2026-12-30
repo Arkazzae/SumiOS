@@ -6,11 +6,11 @@ import { device, localNow, refresh, startStatus, stopStatus } from './device.js'
 import { dockGestures } from './dock.js'
 import { batteryIcon, h, icon, PATHS, wifiIcon } from './dom.js'
 import { clock, longDate, t } from './i18n.js'
+import { later } from './later.js'
 import { makeLauncher } from './launcher.js'
 import { makeMenu } from './menu.js'
 import { handleShortcut, hint, makeShortcuts } from './shortcuts.js'
 import { makeWidgets } from './widgets.js'
-import { makeTerminal } from './win-terminal.js'
 import { makeFiles } from './win-files.js'
 import { makeNotes } from './win-notes.js'
 import { makePaint } from './win-paint.js'
@@ -25,15 +25,25 @@ const CORE = [
   { id: 'files', make: makeFiles, w: 960, h: 524, minW: 340, minH: 310 },
   { id: 'notes', make: makeNotes, w: 900, h: 530, minW: 360, minH: 320 },
   { id: 'paint', make: makePaint, w: 1040, h: 580, minW: 460, minH: 410 },
+  { id: 'calendar', make: later(async () => (await import('./win-calendar.js')).makeCalendar, 'win-calendar'), w: 1000, h: 590, minW: 340, minH: 360 },
+  { id: 'flashcards', make: later(async () => (await import('./win-flashcards.js')).makeFlashcards, 'win-flashcards'), w: 940, h: 560, minW: 340, minH: 340 },
+  { id: 'reader', make: later(async () => (await import('./win-reader.js')).makeReader, 'win-reader'), w: 960, h: 570, minW: 340, minH: 360 },
+  { id: 'radio', make: later(async () => (await import('./win-radio.js')).makeRadio, 'win-radio'), w: 860, h: 540, minW: 340, minH: 380 },
+  { id: 'music', make: later(async () => (await import('./win-music.js')).makeMusic, 'win-music', 'sounds'), w: 900, h: 560, minW: 340, minH: 380 },
+  { id: 'recorder', make: later(async () => (await import('./win-recorder.js')).makeRecorder, 'win-recorder', 'sounds'), w: 700, h: 560, minW: 340, minH: 360 },
+  { id: 'sushi', make: later(async () => (await import('./win-sushi.js')).makeSushi, 'win-sushi'), w: 640, h: 440, minW: 340, minH: 320 },
   { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
-  { id: 'settings', make: makeSettings, w: 810, h: 516, minW: 348, minH: 348 },
-  { id: 'terminal', make: makeTerminal, w: 704, h: 418, minW: 340, minH: 212, apart: true },
+  { id: 'settings', make: makeSettings, w: 860, h: 540, minW: 348, minH: 348 },
+  { id: 'terminal', make: later(async () => (await import('./win-terminal.js')).makeTerminal), w: 704, h: 418, minW: 340, minH: 212, apart: true },
 ]
 // The core windows and the windows the apps brought.
 const windows = () => [...CORE,
   ...[...extensions].map(([id, declared]) => ({ id, service: true, w: declared.window[0], h: declared.window[1],
     minW: 326, minH: 322, make: makeExtension(id, declared) }))]
 let APPS = windows()
+// These always have an icon in the dock. The other windows have one while they are open.
+const PINNED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal'])
+const dockPlace = app => app.apart ? 2 : PINNED.has(app.id) ? 0 : 1
 const START = { store: [0, 0], settings: [0, 0], screen: [800, 120], files: [400, 60], notes: [760, 36], paint: [300, 30], terminal: [740, 96] }
 const BAR = 46
 
@@ -181,12 +191,16 @@ export function showDesk(root, loggedOut) {
     activeName.textContent = t(a ? a.app.id : page)
     activeName.setAttribute('aria-label', t('appActions', { name: activeName.textContent }))
     document.title = page !== 'desk' || a ? `${activeName.textContent} · SumiOS` : 'SumiOS'
+    let shown = 1 // The launcher.
     for (const app of APPS) {
-      if (app.service) continue
       const w = wins[app.id], item = dockItems[app.id]
+      item.slot.hidden = !w && !PINNED.has(app.id)
+      if (!item.slot.hidden) shown++
       item.mark.dataset.state = !w ? 'closed' : w.min ? 'min' : 'open'
       item.button.setAttribute('aria-label', !w ? t('open', { name: t(app.id) }) : t(w.min ? 'minState' : 'openState', { name: t(app.id) }))
     }
+    dock.style.setProperty('--icons', shown)
+    dock.classList.toggle('many', shown > 8)
     for (const w of Object.values(wins)) {
       const el = w.el
       const visible = page === 'desk' && !w.min
@@ -404,8 +418,9 @@ export function showDesk(root, loggedOut) {
     w.el.remove()
     delete wins[id]
     render()
+    const { slot, button } = dockItems[id]
     if (active()) focusWindow(active())
-    else dockItems[id].button.focus({ preventScroll: true })
+    else (slot.hidden ? launchButton : button).focus({ preventScroll: true })
   }
 
   function build(w) {
@@ -483,28 +498,25 @@ export function showDesk(root, loggedOut) {
       { text: t('launcher'), run: showLauncher }, { text: t('store'), run: () => openApp('store') }, ...resetDock(),
     ]) }, h('img', { src: '/icons/launcher.svg', alt: '', draggable: 'false', width: 54, height: 54 }))
   dock.append(h('div', { class: 'dock-item' }, hint(launchButton, 'launcher', 'dock')))
-  for (const app of APPS) {
-    if (app.service) {
-      dockItems[app.id] = { button: launchButton }
-      continue
-    }
+  for (const app of [...APPS].sort((a, b) => dockPlace(a) - dockPlace(b))) {
     if (app.apart) dock.append(h('span', { class: 'dock-sep', 'aria-hidden': 'true' }))
     const button = h('button', { type: 'button', class: 'dt', onContextmenu: e => appMenu(e, app.id), onClick: () => {
       const w = wins[app.id]
       // The focused app goes down to the dock; any other comes up.
       if (w && !w.min && w === active()) minimize(w)
       else openFromKeys(app.id)
-    } }, h('img', { src: `/icons/${app.id}.svg`, alt: '', draggable: 'false', width: 54, height: 54 }))
+    } }, h('img', { loading: PINNED.has(app.id) ? null : 'lazy', src: iconOf(app.id), alt: '', draggable: 'false', width: 54, height: 54 }))
     const mark = h('span', { class: 'mark', 'aria-hidden': 'true' })
-    dockItems[app.id] = { button, mark }
+    const slot = h('div', { class: 'dock-item', hidden: !PINNED.has(app.id) }, button, mark)
+    dockItems[app.id] = { slot, button, mark }
     hint(button, app.id, 'dock')
-    dock.append(h('div', { class: 'dock-item' }, button, mark))
+    dock.append(slot)
   }
   const motion = desktopMotion(dock), gestures = dockGestures(dock)
   stops.push(motion.dispose, gestures.dispose)
   dock.addEventListener('keydown', e => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-    const buttons = [...dock.querySelectorAll('button')]
+    const buttons = [...dock.querySelectorAll('.dock-item:not([hidden]) button')]
     const i = buttons.indexOf(e.target)
     const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: buttons.length - 1 }[e.key]
     if (i < 0 || next === undefined) return
@@ -537,6 +549,11 @@ export function showDesk(root, loggedOut) {
     files: ['newFolder', 'upload', 'keyFind', 'prefsReload'],
     notes: ['newNote', 'save', 'saveCopy', 'noteSearch'],
     paint: ['newDrawing', 'saveDevice', 'saveCopy', 'undo', 'redo'],
+    calendar: ['calNew', 'calToday', 'prefsReload'],
+    flashcards: ['cardsNew', 'save', 'saveCopy', 'prefsReload'],
+    reader: ['bookAdd', 'bookSearch', 'prefsReload'],
+    radio: ['radioAdd', 'save', 'undo', 'radioUp', 'radioDown'],
+    music: ['musicNew', 'upload', 'prefsReload'], recorder: ['prefsReload'], sushi: ['sushiSend'],
     settings: ['prefsSearch'], store: ['shopSearch', 'shopRefresh'],
     screen: ['screenPause', 'screenPad', 'shot'],
   }

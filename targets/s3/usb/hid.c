@@ -1,5 +1,6 @@
-/* USB 2.0 chapter 9 and HID 1.11. Only the foreground keyboard can
- * enable the port or supply input. Host output is limited to five LEDs. */
+/* USB 2.0 chapter 9 and HID 1.11. Only the foreground keyboard, or Sushi with
+ * its keys alone, can enable the port or supply input. Host output is limited
+ * to five LEDs. */
 #include "hid.h"
 #include "otg.h"
 #include "../app.h"
@@ -244,10 +245,27 @@ static bool hid_output(const uint8_t *packet, unsigned count)
     return true;
 }
 
-static bool caller(void)
+static bool keyboard(void)
 {
     return !strcmp(s3_app_id(), "keyboard");
 }
+
+static bool caller(void)
+{
+    return keyboard() || s3_app_sushi();
+}
+
+#ifdef S3_BLE
+/* The connection stays for a while after its user, and a key that is down
+ * would repeat on the computer all that time. */
+static void bluetooth_off(void)
+{
+    static const uint8_t up[8];
+    s3_ble_use_send(1, up, 8);
+    s3_ble_use_send(2, up, 4);
+    s3_ble_use(false);
+}
+#endif
 
 static void stop(void)
 {
@@ -257,11 +275,11 @@ static void stop(void)
     h.since = h.now;
 }
 
-void s3_hid_close(void)
+static void leave(void)
 {
     s3_turn_reset();
 #ifdef S3_BLE
-    s3_ble_use(false);
+    bluetooth_off();
 #endif
     if (h.phase == OFF || h.phase > ATTACHED)
         return;
@@ -273,12 +291,22 @@ void s3_hid_close(void)
     }
 }
 
+/* The system ends it, for the lock or with the app, so nothing that waits is
+ * typed any more. An app that ends it itself has its last reports sent. */
+void s3_hid_close(void)
+{
+#ifdef S3_BLE
+    s3_ble_use_drop();
+#endif
+    leave();
+}
+
 bool os_hid(int transport)
 {
     if (!caller())
         return false;
     if (transport != OS_HID_USB) {
-        s3_hid_close();
+        leave();
 #ifdef S3_BLE
         if (transport == OS_HID_BLE)
             return s3_ble_use(true);
@@ -286,7 +314,7 @@ bool os_hid(int transport)
         return transport == OS_HID_OFF;
     }
 #ifdef S3_BLE
-    s3_ble_use(false);
+    bluetooth_off();
 #endif
     if (h.phase != OFF)
         return h.phase <= ATTACHED;
@@ -316,16 +344,21 @@ void os_hid_state(os_hid_t *out)
 
 bool os_hid_send(unsigned id, const uint8_t *data, size_t size)
 {
+    /* The mouse is the keyboard app's alone. */
+    if (!data || !(id == 1 ? caller() : id == 2 && keyboard()))
+        return false;
 #ifdef S3_BLE
-    if (caller() && data && (id == 1 || id == 2) && s3_ble_use_send(id, data, size))
+    if (s3_ble_use_send(id, data, size))
         return true;
 #endif
-    if (!caller() || !data || h.phase != ATTACHED || !online() ||
+    if (h.phase != ATTACHED || !online() ||
         !((id == 1 && size == 8) || (id == 2 && size == 4)))
         return false;
     if (h.count == QUEUE) {
-        /* A full queue must never swallow the only release. */
-        neutral();
+        /* A full queue must never swallow the only release. Sushi types a
+         * text: what waits stays, and it sends the refused report again. */
+        if (keyboard())
+            neutral();
         return false;
     }
     report_t *r = h.queue + (h.first + h.count++) % QUEUE;

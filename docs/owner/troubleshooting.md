@@ -24,7 +24,10 @@ Find the message or what you see.
 | **Restarted after an error.** | The system itself stopped | Open **Settings → This device → Last error** and copy it into a bug report |
 | **Needs the microSD card** | The app was never opened on this device | Put the card in and open it once |
 | **The microSD card is not FAT32** | The card has another format | [Format it](apps.md#prepare-the-card). This erases it |
-| **Not from an official source** | The package is not one of the project's, or from another build | [Take the package](apps.md#add-an-app-from-the-card) made for your version |
+| **See Settings, This device, Apps from outside SumiOS.** | The app is not one of the project's, and such apps are off | [Turn them on](apps.md#apps-from-outside-sumios) if you trust it |
+| **This version is not on the Store's list. Update it there.** | It is an old version of an app from the Store, or a package from somewhere else under its name | Update the app in the **Store**. If there is no update, choose **Remove** and install it again. If the message stays, remove its file from `apps` on the card. For a build of your own, see [apps from outside](apps.md#apps-from-outside-sumios) |
+| **Not from an official source** | The copy in flash is damaged | Open the app again with the card in, or install it from the **Store** |
+| An app asks again if you allow it | Its file has changed, 31 newer ones came after it, or it is an old version of an app from the **Store** | Update it in the **Store**, or [allow it](apps.md#apps-from-outside-sumios) again if you trust the new file |
 | **Needs a newer system** | The app needs a newer SumiOS | [Install a newer one](updates.md) |
 | **Made for an older system** | The app is too old | [Take a newer package](apps.md#add-an-app-from-the-card) |
 | **Memory is still in use. Try again.** | Something has not let go of memory yet | Wait a moment and open the app again |
@@ -46,6 +49,8 @@ Find the message or what you see.
 | **The card is in use** | An app or music holds it | Close it and try again |
 | **USB does not work** | The port did not start | Try another cable, then restart |
 | **First end the Portal: Settings, Portal, Esc** | The Portal is still on behind the screen, and this cannot run with it | **Settings → Portal → USB Portal**, then `Esc` |
+| **First turn Wi-Fi Portal off in Settings** | The same, with the Portal over Wi-Fi | **Settings → Portal → Wi-Fi Portal** |
+| **Network has no password** | The Portal over Wi-Fi does not run where everyone could read it | Join a network with a password, or use the [cable](usb.md#files-from-a-browser) |
 | **USB Portal unavailable** | The computer did not take the network connection within 30 seconds | Use a data cable and a computer with a CDC-NCM driver |
 
 Still stuck? [Open an issue](https://github.com/Arkazzae/SumiOS/issues) with your version, what you did and what the screen says. Leave out passwords.

@@ -28,14 +28,16 @@ typedef struct {
 } nes_channel_t;
 
 typedef struct {
-    /* CPU and controller port. */
-    uint8_t ram[2048], a, x, y, sp, flags, buttons, shift;
+    /* CPU and controller port. idle is the length of the loop in which the
+     * program waits for an interrupt, or 0. */
+    uint8_t a, x, y, sp, flags, buttons, shift, idle;
     uint16_t pc;
     bool strobe, nmi, jam;
     int dot;
     uint32_t cycles;
     /* Four 8 KiB CPU windows and eight 1 KiB pattern windows. */
     const uint8_t *program, *prg[4], *chr[8];
+    uint8_t ram[2048];
     nes_page_t page;
     void *user;
     uint8_t sram[NES_SRAM], chr_ram[8192];
@@ -47,7 +49,12 @@ typedef struct {
         bool enabled, pending;
     } mmc3;
     /* PPU. A line with margins for fine scrolling. */
-    uint8_t names[4096], palette[32], sprites[256], line[NES_WIDTH + 8];
+    uint8_t names[4096], palette[32], sprites[256];
+    _Alignas(4) uint8_t line[NES_WIDTH + 8];
+    /* One bit a dot: background that is not transparent, dots a sprite has.
+     * covered has one bit a line that a sprite of the marked height touches. */
+    uint8_t solid[NES_WIDTH / 8 + 2], taken[NES_WIDTH / 8 + 2], marked;
+    uint32_t covered[8];
     uint8_t ctrl, mask, status, oam, latch, buffer, fine_x;
     uint16_t v, t;
     int hit;
@@ -69,6 +76,7 @@ nes_result_t nes_init_paged(nes_t *n, const uint8_t *header, size_t size, nes_pa
                             void *user);
 
 /* One frame. The line callback, if given, receives NES_WIDTH indices 0..63.
+ * Without it the picture is not made, everything the game sees stays the same.
  * The optional mono buffer holds NES_FRAME_SAMPLES. Returns samples elapsed.
  * On a CPU stop instruction, jam is set and the function returns zero. */
 size_t nes_frame(nes_t *n, uint8_t buttons, nes_scanline_t line, void *user, int16_t *pcm);

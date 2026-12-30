@@ -23,7 +23,7 @@ Gdy zatrzyma się trzy razy z rzędu, startuje mały system ratunkowy z komunika
 
 ## Zacznij od nowa
 
-**Ustawienia → O urządzeniu → Wymaż wszystko** czyści ustawienia i to, co apki zapisały w urządzeniu. Karta i zainstalowane apki zostają.
+**Ustawienia → O urządzeniu → Wymaż wszystko** czyści ustawienia, sieci, sparowane urządzenia Bluetooth, [PIN](lock.md) i to, co apki zapisały w urządzeniu. Karta i zainstalowane apki zostają.
 
 ## Kopia i przywracanie
 

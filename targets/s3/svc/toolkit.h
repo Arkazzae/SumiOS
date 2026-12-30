@@ -1,5 +1,5 @@
-/* The service behind os_request for the official app Toolkit: what Wi-Fi
- * says about itself, a search, one echo, one port, one magic packet.
+/* The service behind os_request for the official app Toolkit: Wi-Fi status,
+ * channel measurements, DNS, one echo, one port, one magic packet.
  * README.md, "Toolkit", has the rules it keeps whatever the app asks. */
 #pragma once
 #include <stddef.h>

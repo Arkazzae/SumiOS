@@ -100,7 +100,9 @@ static void mmc3_fetch(nes_t *n, int y)
     if (n->ctrl & 32) {
         high = 255;
         unsigned slot = 0;
-        for (int i = 0; i < 256 && slot < 8; i += 4) {
+        /* A sprite fetched on line y is drawn on the line below. */
+        int end = y < NES_HEIGHT - 1 && !nes_covered(n, y + 1) ? 0 : 256;
+        for (int i = 0; i < end && slot < 8; i += 4) {
             if ((unsigned)(y - n->sprites[i]) >= 16 || y == 261)
                 continue;
             if (!(n->sprites[i + 1] & 1))
@@ -292,6 +294,7 @@ size_t nes_frame(nes_t *n, uint8_t buttons, nes_scanline_t line, void *user, int
 {
     size_t count = 0;
     n->buttons = buttons;
+    n->idle = 0;
     for (int y = 0; y < 262; y++) {
         n->hit = 0;
         if (y < NES_HEIGHT)

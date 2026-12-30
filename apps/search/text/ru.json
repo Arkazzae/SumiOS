@@ -1,0 +1,14 @@
+{
+  "language": "Русский",
+  "ask": "Что ищем?",
+  "nothing": "Ничего не найдено",
+  "other_words": "Измените запрос",
+  "offline": "Нет Wi-Fi",
+  "check": "Загляните в Настройки",
+  "refused": "Сервис отказал",
+  "later": "подождите",
+  "failed": "Нет ответа",
+  "again": "Enter спросит снова",
+  "enlarge": "Enter: крупно",
+  "show_code": "Enter: код"
+}

@@ -3,6 +3,6 @@ import { readFileSync } from 'node:fs'
 
 const load = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
 export const SERVICES = Object.fromEntries(load('../extensions.json').map(id => {
-  const { account = '', examples = {}, help = {} } = load(`../../../apps/${id}/app.json`).portal
-  return [id, { account, examples, help }]
+  const { account = '', examples = {} } = load(`../../../apps/${id}/app.json`).portal
+  return [id, { account, examples }]
 }))

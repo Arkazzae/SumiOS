@@ -1,14 +1,16 @@
 """A local web address for the Portal of net_bridge, for the browser tests.
 
-    python3 net_proxy.py build/host/net_bridge pl
+    python3 net_proxy.py build/host/net_bridge pl [air]
 
+With `air` the Portal runs over the simulated Wi-Fi and not the cable.
 Each connection of the browser is one over the simulated cable, with its bytes as they come, so
 opening, waiting, ending and cutting reach the browser as they would. Only Host and Origin change.
 Under /test/ the test reaches past the cable: `code` is what the device's screen shows, `update`
 puts the other version of the apps in place, `card` pulls the card out or puts it back, `volume`
-turns the volume down with the device's keys, `unset` takes its time away, `look` shows the launcher what is on the card,
-`open` and `close` stand for an app on the device, `docker` copies certificates to /accounts, `list` puts the signed list in flash, `seen` says whether a text was in any frame from the
-device, `package` gives the file of an app in base64, and `stats` what the connections went
+turns the volume down with the device's keys, `unset` takes its time away, `later` dates files a minute later from then on, `look` shows the launcher what is on the card,
+`open` and `close` stand for an app on the device, `docker` copies certificates to /accounts, `list` puts the signed list in flash, `joined`
+adds two networks on the device, `full` leaves flash without room or gives it back, `seen` says whether a text was in any frame from the
+device, `sent` in any that was on its way there, `vault` makes the files of Passwords, `package` gives the file of an app in base64, and `stats` what the connections went
 through."""
 import base64
 import json
@@ -21,7 +23,9 @@ import sys
 import threading
 import time
 
-LANGUAGE = sys.argv.pop(2)
+AIR = sys.argv[3:] == ["air"]
+LANGUAGE = sys.argv[2]
+del sys.argv[2:]
 import test_net as net
 
 LONG = "very-long-name-of-a-server-somewhere.on-a-really-long-domain-name.example.com:8443"
@@ -31,8 +35,9 @@ NEWER = {"hosts": [LONG, "{server}"], "account": "server token* key?* region?",
          "auth": {"header": "X-Token", "value": "{token}", "hosts": ["{server}"]}}
 PLAIN = net.package("weather-of-15ch", "Weather", {"hosts": ["a.example.com"]})
 SERVICES = [net.package(name) for name in ("mail", "nami", "news")]
+DOCKER = net.package("docker")
 FILES = {"shop": net.package("shop", version="1.1.0", declares=NEWER), "large": net.package("large", code=100032),
-         "docker": net.package("docker"),
+         "docker": DOCKER,
          "other": net.package("other", "Foreign")}
 stats = {"open": 0, "most": 0, "requests": 0, "cut": 0}
 counting = threading.Lock()
@@ -101,8 +106,8 @@ class Relay(socketserver.BaseRequestHandler):
             return self.control(line, data)
         head, body = data.split(b"\r\n\r\n", 1)
         address = b"127.0.0.1:%d" % server.server_address[1]
-        head = head.replace(b"Host: " + address, b"Host: 192.168.77.1").replace(
-            b"Origin: http://" + address, b"Origin: http://192.168.77.1")
+        head = head.replace(b"Host: " + address, b"Host: " + cable.host.encode()).replace(
+            b"Origin: http://" + address, b"Origin: http://" + cable.host.encode())
         self.dial()
         count(requests=1)
         s, sock = self.stream, self.request
@@ -147,16 +152,18 @@ class Relay(socketserver.BaseRequestHandler):
         what = line.split()[1].split("/")[2]
         if what == "code":
             answer = cable.code.decode()
-        elif what in ("update", "card", "volume", "clock", "unset", "small", "look", "docker", "list", "open", "close"):
+        elif what in ("update", "card", "volume", "clock", "unset", "small", "look", "docker", "list", "open", "close",
+                      "joined", "full", "later", "vault"):
             cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "unset": 2009, "small": 11, "look": 12, "docker": 2000,
-                           "list": 2001, "open": 2004, "close": 2006}[what])
+                           "list": 2001, "open": 2004, "close": 2006, "joined": 2011, "full": 9, "later": 2012,
+                           "vault": 7}[what])
             answer = True
         elif what == "package":
             answer = base64.b64encode(FILES[body.decode()]).decode()
         elif what == "stats":
             answer = {**stats, "unanswered": cable.unanswered}
         else:
-            answer = any(body in frame for frame in cable.frames)
+            answer = any(body in frame for frame in (cable.sent if what == "sent" else cable.frames))
         answer = json.dumps(answer).encode()
         self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
                              b"Content-Length: %d\r\n\r\n" % len(answer) + answer)
@@ -167,8 +174,10 @@ class Server(socketserver.ThreadingTCPServer):
     request_queue_size = 64
 
 
-cable = net.Cable(LANGUAGE, [net.partition(net.package("shop", declares=SHOP), PLAIN, *SERVICES),
-                             net.partition(FILES["shop"], PLAIN, *SERVICES), net.partition(FILES["large"], FILES["docker"])])
+cable = (net.Air if AIR else net.Cable)(LANGUAGE, [net.partition(net.package("shop", declares=SHOP), PLAIN, *SERVICES),
+                             net.partition(FILES["shop"], PLAIN, *SERVICES), net.partition(FILES["large"], DOCKER)])
+if AIR:
+    cable.turn_on()
 server = Server(("127.0.0.1", 0), Relay)
 print(server.server_address[1], flush=True)
 server.serve_forever()

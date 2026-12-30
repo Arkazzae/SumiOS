@@ -17,18 +17,6 @@ static uint8_t crc7(const uint8_t *p, unsigned n)
     return c | 1;
 }
 
-/* CRC-16 with the polynomial 0x1021, a byte at a time and without a table. */
-static uint16_t crc16(const uint8_t *p, unsigned size)
-{
-    unsigned crc = 0;
-    while (size--) {
-        unsigned x = (crc >> 8 & 255) ^ *p++;
-        x ^= x >> 4;
-        crc = crc << 8 ^ x << 12 ^ x << 5 ^ x;
-    }
-    return (uint16_t)crc;
-}
-
 static bool deselect(void)
 {
     card_spi_select(false);
@@ -70,18 +58,25 @@ static enum sd_result error(sd_t *card)
 static enum sd_result data(sd_t *card, uint32_t now, uint8_t *dst, unsigned size)
 {
     /* Leave CS asserted between polls. Never wait here for the entire
-     * access timeout on a removed or slow card. */
-    for (unsigned i = 0; i < 16; ++i) {
-        uint8_t token;
-        if (!card_spi_transfer(NULL, &token, 1))
-            return error(card);
-        if (token == 0xff)
+     * access timeout on a removed or slow card. Read 16 bytes at once.
+     * Even the shortest reply (CSD or CID) has 16 bytes, so this poll
+     * cannot pass the end of the data. Keep any bytes after the token. */
+    uint8_t bytes[16];
+    if (!card_spi_transfer(NULL, bytes, sizeof bytes))
+        return error(card);
+    for (unsigned i = 0; i < sizeof bytes; ++i) {
+        if (bytes[i] == 0xff)
             continue;
-        uint8_t check[2];
-        if (token != 0xfe || !card_spi_transfer(NULL, dst, size) ||
-            !card_spi_transfer(NULL, check, 2) || !deselect())
+        if (bytes[i] != 0xfe)
             return error(card);
-        if (crc16(dst, size) != (check[0] << 8 | check[1]))
+        unsigned got = sizeof bytes - i - 1;
+        for (unsigned j = 0; j < got; ++j)
+            dst[j] = bytes[i + 1 + j];
+        uint8_t check[2];
+        int crc = card_spi_block(dst, got, size);
+        if (crc < 0 || !card_spi_transfer(NULL, check, 2) || !deselect())
+            return error(card);
+        if (crc != (check[0] << 8 | check[1]))
             return error(card);
         card->phase = READY;
         return SD_READY;
@@ -222,7 +217,7 @@ enum sd_result sd_write(sd_t *card, uint32_t now, uint32_t lba, const uint8_t in
     if (!in || lba >= card->sectors)
         return error(card);
     if (card->phase == READY) {
-        uint16_t crc = crc16(in, SD_BYTES);
+        uint16_t crc = card_crc16(0, in, SD_BYTES);
         const uint8_t token[] = {0xff, 0xfe}, check[] = {crc >> 8, crc};
         uint8_t reply = 0xff;
         if (command(24, card->block ? lba : lba * SD_BYTES) ||

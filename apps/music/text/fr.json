@@ -1,0 +1,15 @@
+{
+  "language": "Français",
+  "play_fail": "Lecture impossible",
+  "loading": "Chargement…",
+  "empty": "Pas encore de musique",
+  "put": "Copiez vos MP3 dans music",
+  "no_card": "Pas de carte",
+  "put_card": "Insérez une carte microSD",
+  "tracks": "Aucun titre",
+  "root": "Sur la carte",
+  "again": "R pour actualiser",
+  "lyrics": "Pas de paroles",
+  "limit": "Certains titres manquent",
+  "card": "Vérifiez la carte"
+}

@@ -371,6 +371,12 @@ other way round. Of several access points with one name, WPA3 goes before
 WPA2. Known networks that were not heard are
 then asked for by name on the channels where a hidden network sends.
 
+**The list from outside.** The [USB Portal](../net/README.md#networks) reads it with
+`s3_wifi_known` and changes it with `s3_wifi_remember` and `s3_wifi_forget`.
+Flash comes first, and the list in memory changes only after it. A name that
+is there gets the new password in its place and is tried again. The network
+in use ends when it is forgotten. Neither call starts the radio.
+
 **What can go wrong.** A wrong password is told apart from an absent
 network. Other known networks are still tried, and a wrong password is not
 tried again until a service asks anew. After other failures the manager
@@ -432,8 +438,8 @@ nobody could switch it off. The stored switches and networks are not changed.
 **The switch.** `S3_WIFI_ON` in [on.h](on.h) is the one switch of the
 product, and it is off. `S3_WIFI_ON=1 sh build.sh --apps` turns on the
 manager, the rows, sending in `radio.c`, `mac_tx.c` and `txpower.c` together. It
-shows Wi-Fi alone: Bluetooth, the store and the Portal over Wi-Fi have flags of
-their own in the shell and stay hidden. A build for the chip with only some
+shows Wi-Fi and what needs it, the Store and the [Portal over
+Wi-Fi](../net/README.md#over-wi-fi). Bluetooth has a flag of its own. A build for the chip with only some
 of the parts stops with an error, and `wifi_quiet.py` checks the linked image.
 
 **Memory.** A buffer of its own, 31,792 bytes, that the radio's DMA reaches.

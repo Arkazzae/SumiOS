@@ -1,6 +1,6 @@
-/* DNS stub resolver (RFC 1035) for IPv4 addresses. A records only,
- * over UDP. CNAME chains are followed to a bounded depth. Each attempt
- * uses a fresh random query ID and source port (RFC 5452). A truncated
+/* DNS stub resolver (RFC 1035) for IPv4 addresses: A records, and a PTR
+ * for the reverse, over UDP. CNAME chains are followed to a bounded depth.
+ * Each attempt uses a fresh random query ID and source port (RFC 5452). A truncated
  * answer fails: there is no TCP fallback. Poll dns_step after ip_input. */
 #pragma once
 #include "ip.h"
@@ -37,12 +37,12 @@ typedef struct {
 typedef struct {
     dns_t *dns;
     ip_udp_t socket;
-    char name[DNS_NAME + 1];   /* As asked, lower case, for the cache. */
-    char target[DNS_NAME + 1]; /* The name queried now, after CNAMEs. */
+    char name[DNS_NAME + 1];   /* As asked, lower case, for the cache; the found name in reverse. */
+    char target[DNS_NAME + 1]; /* The name queried now, after CNAMEs, or the .arpa name in reverse. */
     uint32_t address, ttl, now, due;
     uint16_t id;
     uint8_t attempt, depth, failures;
-    bool open, pending, next;
+    bool open, pending, next, reverse;
     int8_t result; /* IP_AGAIN while running. */
 } dns_query_t;
 
@@ -57,6 +57,10 @@ bool dns_valid(const char *name);
 /* IP_OK with q->address from a literal a.b.c.d or the cache, IP_AGAIN
  * while a query runs, or an error. */
 int dns_resolve(dns_t *d, dns_query_t *q, const char *name, uint32_t now);
+/* The name of an address, by a PTR query of its in-addr.arpa name.
+ * IP_AGAIN while it runs, then IP_OK with the name in q->name, or an
+ * error as dns_resolve has them. Not cached. */
+int dns_reverse(dns_t *d, dns_query_t *q, uint32_t address, uint32_t now);
 /* IP_AGAIN, IP_OK with q->address, or a negative error. */
 int dns_step(dns_query_t *q, uint32_t now);
 void dns_cancel(dns_query_t *q);

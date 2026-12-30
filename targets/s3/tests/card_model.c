@@ -25,9 +25,10 @@ static unsigned crc(const uint8_t *p, unsigned n, unsigned bits, unsigned polyno
 
 static void block(const uint8_t *p, unsigned n)
 {
-    /* Force at least one scheduler yield between command and token. */
-    memset(response + end, 0xff, 18);
-    end += 18;
+    /* The default delay forces a scheduler yield before the token. */
+    unsigned delay = model.token_early < 18 ? 18 - model.token_early : 0;
+    memset(response + end, 0xff, delay);
+    end += delay;
     response[end++] = model.bad_token ? 0x0b : 0xfe;
     memcpy(response + end, p, n);
     end += n;
@@ -50,7 +51,8 @@ static bool program(const uint8_t *p, unsigned n)
         if (n != 2 || (unsigned)(p[0] << 8 | p[1]) != crc(payload, 512, 16, 0x1021))
             return false;
         ++model.writes;
-        bool ok = !model.reject_write && model.writes != model.fail_write && model.program &&
+        bool ok = !model.reject_write && model.writes != model.fail_write &&
+                  !(model.last_write && model.writes >= model.last_write) && model.program &&
                   model.program(model.standard ? model.last / 512 : model.last, payload);
         cursor = 0;
         end = 20 + model.slow;
@@ -194,9 +196,12 @@ bool card_spi_transfer(const uint8_t *tx, uint8_t *rx, unsigned count)
     if (!model.selected)
         model.idle_bytes += count;
     if (rx)
-        for (unsigned i = 0; i < count; ++i)
-            rx[i] = cursor < end ? response[cursor++] :
-                    model.program_busy && model.writes ? 0 : 0xff;
+        for (unsigned i = 0; i < count; ++i) {
+            bool busy = cursor >= end && model.program_busy && model.writes;
+            rx[i] = cursor < end ? response[cursor++] : busy ? 0 : 0xff;
+            if (busy && model.busy_byte)
+                model.busy_byte();
+        }
     return !model.fault;
 }
 
@@ -204,4 +209,11 @@ void card_spi_stop(void)
 {
     model.fault |= !model.started || model.selected;
     model.started = false;
+}
+
+int card_spi_block(uint8_t *dst, unsigned got, unsigned size)
+{
+    if (!card_spi_transfer(NULL, dst + got, size - got))
+        return -1;
+    return card_crc16(0, dst, size);
 }

@@ -17,6 +17,12 @@ bool svc_store_busy(void)
     return false;
 }
 
+static bool guest_works;
+bool s3_home_guest_works(void)
+{
+    return guest_works;
+}
+
 enum { FLASH = 8 << 20 };
 static uint8_t *flash;
 static bool flash_broken;
@@ -196,6 +202,7 @@ static void updates(void)
     CHECK(meta_blank());
     f = install(NULL);
     CHECK_EQ(f.state, LINK_UPDATE_RESTARTING);
+    CHECK(!svc_update_busy() && svc_update_holds()); /* The slot is taken until the restart. */
     CHECK_EQ(f.percent, 100);
     CHECK(!memcmp(flash + OTA_META_B, file, OTA_PAGE));
     CHECK(!memcmp(flash + OTA_B, file + OTA_PAGE, IMAGE));
@@ -347,6 +354,19 @@ static void updates(void)
     svc_update_daily(2000); /* not a day later */
     CHECK(!svc_update_busy());
     CHECK(meta_blank());
+    /* Nothing begins while the boot menu works. The daily look comes back in an hour. */
+    CHECK(!svc_update_holds());
+    guest_works = true;
+    CHECK(!svc_update_look() && !svc_update_install() && !svc_update_holds());
+    svc_update_daily(100000);
+    CHECK(!svc_update_busy() && meta_blank());
+    guest_works = false;
+    svc_update_daily(103599);
+    CHECK(!svc_update_busy());
+    svc_update_daily(103600);
+    CHECK(svc_update_busy() && svc_update_holds());
+    drive(NULL);
+    CHECK(!svc_update_holds());
 }
 
 int main(void)

@@ -283,7 +283,8 @@ export function makePaint(body, { menu }, first) {
     try {
       try { await request('POST', '/api/folder?path=/drawings') } catch (e) { if (e.word !== 'exists') throw e }
       await refreshList()
-      let base = cleanName(nameInput.value, 251) || freeName(drawings.map(e => e.name), n => t('drawingN', { n }) + '.bmp').slice(0, -4)
+      // With /drawings/ and .bmp a name of 241 bytes fills a path. A copy gets a word more.
+      let base = cleanName(nameInput.value, copy ? 220 : 241) || freeName(drawings.map(e => e.name), n => t('drawingN', { n }) + '.bmp').slice(0, -4)
       if (copy) base = freeName(drawings.map(e => e.name.slice(0, -4)), n => base + ' (' + t('copySuffix') + (n > 1 ? ' ' + n : '') + ')')
       const name = base + '.bmp'
       const same = file && !copy && file.name.toLowerCase() === name.toLowerCase()

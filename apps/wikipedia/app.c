@@ -1,275 +1,266 @@
-#include "../common/picker.h"
+/* Wikipedia: search over Wi-Fi, read, and keep what was read on the card. */
+#include "look.h"
 
-enum { ACCENT = 0x9ac4ff, ARTICLE = 24576, ROWS = 3, LINES = 5 };
-typedef struct {
-    char title[96];
-    uint32_t offset, size;
-} entry_t;
-_Static_assert(sizeof(entry_t) == 104, "SWK index");
-typedef struct {
-    picker_t list;
-    os_file_t *file;
-    uint32_t bytes, count, selected;
-    entry_t results[ROWS];
-    char query[96], body[ARTICLE + 1];
-    uint16_t pages[ARTICLE / LINES + 2];
-    int row, page, matches;
-    bool reading, more;
-} wiki_t;
+static const char languages[][3] = {"en", "pl", "de", "fr", "es", "it", "uk", "ru"};
+enum { LANGUAGES = sizeof languages / sizeof *languages };
+
+/* What a request needs beside the app, from docs/reference/http.md. */
+_Static_assert(sizeof(wiki_t) + URL + sizeof AGENT + PIECE <= 55000, "no room for a request");
+_Static_assert(sizeof(wiki_t) <= OS_MEMORY_MAX, "too much memory");
+
+static int language_index(const char *code)
+{
+    for (int i = 0; i < LANGUAGES; i++)
+        if (!strncmp(languages[i], code, 2))
+            return i;
+    return -1;
+}
 
 static void start(void *app, int64_t now)
 {
-    (void)now;
     wiki_t *a = app;
-    browse(&a->list, "/wiki", ".swk", NULL);
+    char code[3] = "";
+    int i = os_load("lang", code, 2) == 2 ? language_index(code) : -1;
+    if (i < 0)
+        i = language_index(os_language());
+    strcpy(a->lang, languages[i < 0 ? 0 : i]);
+    a->outcome = EMPTY;
+    a->volume = a->before = -1;
+    a->stale = true;
+    rescan(a, now);
+    os_typing(true);
 }
 static void finish(void *app)
 {
     wiki_t *a = app;
-    stop_scan(&a->list);
-    if (a->file)
-        os_close(a->file);
-    a->file = NULL;
+    cancel(a);
+    clear_article(a);
+    if (a->folder)
+        os_folder_close(a->folder);
+    a->folder = NULL;
     os_typing(false);
 }
 
-static uint32_t letter(const char **p, const char *end)
+/* ---- Keys ---- */
+
+static void next_language(wiki_t *a, int64_t now)
 {
-    uint32_t c = folded(gfx_utf8(p, end));
-    switch (c) {
-    case 0x104:
-    case 0x106:
-    case 0x118:
-    case 0x141:
-    case 0x143:
-    case 0x15a:
-    case 0x179:
-    case 0x17b:
-        return c + 1;
-    case 0xd3:
-        return 0xf3;
-    default:
-        return c;
-    }
+    strcpy(a->lang, languages[step(language_index(a->lang), 1, LANGUAGES)]);
+    os_save("lang", a->lang, 2);
+    a->nets = 0; /* Their numbers are those of the other Wikipedia. */
+    a->asked[0] = 0;
+    a->offline = false;
+    a->volume = a->before = -1;
+    rescan(a, now);
+    typed(a, now);
 }
-/* Zero also includes longer titles with the requested prefix. */
-static int compare(const char *title, const char *query)
+static void enter(wiki_t *a, int64_t now)
 {
-    const char *x = title + strlen(title), *y = query + strlen(query);
-    while (query < y) {
-        if (title == x)
-            return -1;
-        int diff = (int)letter(&title, x) - (int)letter(&query, y);
-        if (diff)
-            return diff;
-    }
-    return 0;
+    char query[QUERY];
+    if (trimmed(a, query)) {
+        if (a->rows)
+            open_row(a, row_at(a, a->row), now);
+        else if (!a->request)
+            search(a, now);
+    } else if (a->row && a->row <= a->recents) {
+        row_t r = {.copy = true, .set = -1};
+        copy_text(r.title, sizeof r.title, a->recent[a->row - 1].title);
+        open_row(a, &r, now);
+    } else
+        open_row(a, NULL, now);
 }
-static bool entry(wiki_t *a, uint32_t i, entry_t *e)
+static bool search_key(wiki_t *a, const os_key_t *k, int64_t now)
 {
-    return i < a->count && os_seek(a->file, 8 + i * sizeof *e) &&
-           os_read(a->file, e, sizeof *e) == sizeof *e && e->title[0] && !e->title[95] &&
-           valid_utf8(e->title, strlen(e->title)) && e->size && e->size <= ARTICLE &&
-           e->offset >= 8 + a->count * sizeof *e && e->offset <= a->bytes &&
-           e->size <= a->bytes - e->offset;
-}
-static bool search(wiki_t *a)
-{
-    uint32_t lo = 0, hi = a->count;
-    while (lo < hi && *a->query) {
-        uint32_t mid = lo + (hi - lo) / 2;
-        entry_t e;
-        if (!entry(a, mid, &e))
+    bool press = k->kind == OS_PRESS;
+    int dir = arrow(k->code);
+    if (k->code == OS_KEY_ESC) {
+        if (press && !*a->query)
             return false;
-        if (compare(e.title, a->query) < 0)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
-    a->selected = lo;
-    a->row = a->matches = 0;
-    for (int i = 0; i < ROWS && lo + i < a->count; i++) {
-        if (!entry(a, lo + i, &a->results[i]))
-            return false;
-        if (compare(a->results[i].title, a->query))
-            break;
-        a->matches++;
-    }
-    return true;
-}
-static bool move(wiki_t *a, int dir)
-{
-    if (!a->matches)
-        return true;
-    if (a->row + dir >= 0 && a->row + dir < a->matches) {
-        a->row += dir;
-        a->selected += dir;
-        return true;
-    }
-    if (dir < 0) {
-        if (!a->selected)
-            return true;
-        entry_t prev;
-        if (!entry(a, a->selected - 1, &prev))
-            return false;
-        if (!compare(prev.title, a->query)) {
-            memmove(a->results + 1, a->results, (ROWS - 1) * sizeof prev);
-            a->results[0] = prev;
-            a->selected--;
+        if (press) {
+            a->query[0] = 0;
+            typed(a, now);
         }
-        return true;
-    }
-    if (a->matches < ROWS || a->selected + 1 >= a->count)
-        return true;
-    entry_t e;
-    if (!entry(a, a->selected + 1, &e))
-        return false;
-    if (!compare(e.title, a->query)) {
-        memmove(a->results, a->results + 1, (ROWS - 1) * sizeof e);
-        a->results[ROWS - 1] = e;
-        a->selected++;
-    }
+    } else if (k->code == OS_KEY_TAB) {
+        if (press)
+            next_language(a, now);
+    } else if (k->code == OS_KEY_ENTER) {
+        if (press)
+            enter(a, now);
+    } else if (dir) {
+        int row = a->row + dir;
+        if (row >= 0 && row < list_count(a)) {
+            a->row = row;
+            a->stale = true;
+        }
+    } else if (edit(a->query, sizeof a->query, k, false))
+        typed(a, now);
     return true;
 }
-static bool open_index(wiki_t *a)
+static void contents_key(wiki_t *a, const os_key_t *k)
 {
-    char magic[4];
-    a->file = pick_file(&a->list, &a->bytes);
-    if (!a->file || os_read(a->file, magic, 4) != 4 || memcmp(magic, "SWK1", 4) ||
-        os_read(a->file, &a->count, 4) != 4 || !a->count ||
-        a->count > (a->bytes - 8) / sizeof(entry_t))
-        return false;
-    a->query[0] = 0;
-    a->reading = false;
-    os_typing(true);
-    return search(a);
+    int dir = arrow(k->code), row = a->pick + dir;
+    if (dir) {
+        if (row >= 0 && row <= listed_count(a))
+            a->pick = row;
+    } else if (k->kind != OS_PRESS)
+        return;
+    else if (k->code == OS_KEY_ESC || k->code == OS_KEY_TAB)
+        a->contents = false;
+    else if (k->code == OS_KEY_ENTER) {
+        const head_t *h = listed_at(a, a->pick);
+        a->contents = false;
+        jump(a, h ? h->at : 0);
+    }
+    a->stale = true;
 }
-static bool read_page(wiki_t *a)
+static void article_key(wiki_t *a, const os_key_t *k, int64_t now)
 {
-    entry_t *e = &a->results[a->row];
-    if (!os_seek(a->file, e->offset) || os_read(a->file, a->body, e->size) != e->size ||
-        !valid_utf8(a->body, e->size))
-        return false;
-    a->body[e->size] = 0;
-    a->reading = true;
-    a->page = 0;
-    os_typing(false);
-    return true;
+    bool press = k->kind == OS_PRESS;
+    if (k->code == OS_KEY_ESC) {
+        if (press)
+            leave_article(a);
+    } else if (a->state != FOUND) {
+        if (press && k->code == OS_KEY_ENTER && a->state != WAITING &&
+            (a->state != NOTHING || a->random))
+            get_article(a, now);
+    } else if (press && k->code == OS_KEY_ENTER && torn(a)) {
+        a->random &= !a->article.id; /* The same one again. */
+        get_article(a, now);
+    } else if (arrow(k->code) > 0 || k->code == ' ')
+        forward(a, now);
+    else if (arrow(k->code) < 0)
+        backward(a);
+    else if (press && k->code == OS_KEY_ENTER && listed_count(a)) {
+        a->contents = a->stale = true;
+        a->turning = false;
+        a->pick = section_now(a);
+    }
 }
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
-    (void)now;
     wiki_t *a = app;
-    bool ok = true;
-    if (!a->file) {
-        if (pick_key(&a->list, k))
-            return true;
-        if (k->code != OS_KEY_ENTER)
-            return false;
-        if (a->list.count)
-            ok = open_index(a);
-    } else if (k->kind == OS_RELEASE)
+    if (k->kind == OS_RELEASE)
         return true;
-    else if (a->reading) {
-        if (k->code == OS_KEY_ESC) {
-            a->reading = false;
-            os_typing(true);
-        } else if (arrow(k->code) < 0 && a->page)
-            a->page--;
-        else if ((arrow(k->code) > 0 || k->code == ' ') && a->more)
-            a->page++;
-    } else if (k->code == OS_KEY_ESC)
-        finish(a);
-    else if (k->code == OS_KEY_ENTER && a->matches)
-        ok = read_page(a);
-    else if (arrow(k->code))
-        ok = move(a, arrow(k->code));
-    else if (edit(a->query, sizeof a->query, k, false))
-        ok = search(a);
-    if (!ok) {
-        finish(a);
-        a->list.failed = true;
-    }
+    if (!a->reading)
+        return search_key(a, k, now);
+    if (a->contents)
+        contents_key(a, k);
+    else
+        article_key(a, k, now);
     return true;
 }
 
-/* A page as the reader draws it, `y` its top. The colours differ on a page that is not there. */
-static void sheet(gfx_surface_t *s, int y, bool there)
+/* ---- The picture ---- */
+
+static void sooner(int64_t *next, int64_t at)
 {
-    enum { X = 152 };
-    faint(s, X, y, 100, there ? 80 : 100, 6, there ? 0xf5f2eb : WHITE, there ? 255 : 24);
-    faint(s, X + 10, y + 10, 44, 7, 2, there ? 0x195395 : ACCENT, there ? 255 : 110);
-    faint(s, X + 10, y + 22, 90, 1, 0, there ? 0xbed0dd : WHITE, there ? 255 : 40);
-    static const uint8_t longest[] = {36, 33, 37, 28, 78, 78, 78};
-    for (int i = 0; i < 7; i++)
-        faint(s, X + 10, y + 28 + i * 7, longest[i], 3, 1.5, there ? 0x8a94a3 : WHITE,
-              there ? 255 : 40);
-    if (!there)
-        return;
-    /* The picture beside the text. */
-    fill(s, X + 54, y + 28, 40, 25, 0x9ac4ff);
-    circle(s, X + 65, y + 35, 3.5, 0xffe08a);
-    tri(s, X + 54, y + 53, X + 70, y + 38, X + 85, y + 53, 0x3d7a5c);
-    tri(s, X + 69, y + 53, X + 84, y + 34, X + 103, y + 53, 0x195395);
+    if (at < *next)
+        *next = at;
 }
-static void open_article(gfx_surface_t *s, bool broken)
+/* The volume of the first letter that was typed, or of the article that is awaited. Until a random
+ * one has a name, one volume after another comes out. */
+static void pull_volume(wiki_t *a, int64_t now)
 {
-    sheet(s, 32, true);
-    if (!broken)
-        return;
-    /* Torn off below the first lines. */
-    static const uint8_t edge[][2] = {{150, 113}, {150, 99}, {160, 90}, {169, 98},
-                                      {181, 87},  {191, 95}, {204, 82}, {214, 91},
-                                      {227, 80},  {240, 87}, {240, 113}};
-    enum { POINTS = sizeof edge / sizeof *edge };
-    gfx_point_t p[POINTS];
-    for (int i = 0; i < POINTS; i++)
-        p[i] = (gfx_point_t){FX(edge[i][0]), FX(edge[i][1])};
-    gfx_polygon(s, p, POINTS, ink(NIGHT));
+    static const uint8_t any[] = {4, 9, 1, 7, 11, 3, 8, 0, 6, 2, 10, 5};
+    char query[QUERY];
+    outcome_t how = a->reading ? a->state : a->outcome;
+    int v = -1;
+    if (how == OFFLINE)
+        v = -1;
+    else if (!a->reading)
+        v = trimmed(a, query) ? volume_of(a, query) : -1;
+    else if (a->article.title[0])
+        v = volume_of(a, a->article.title);
+    else if (how == WAITING)
+        v = any[(now - a->said) / 320000 % 12];
+    if (v != a->volume) {
+        a->before = a->volume;
+        a->volume = (int8_t)v;
+        a->slid = now;
+    }
+}
+
+/* What there is to do before drawing. Returns when to come back for it. */
+static int64_t work(wiki_t *a, int64_t now)
+{
+    int64_t next = OS_NEVER;
+    for (int i = 0; i < 3 && a->scan != SCANNED; i++)
+        scan_card(a);
+    if (a->scan != SCANNED)
+        next = now;
+    if (a->look)
+        look_on_card(a);
+    if (a->due && !a->reading) {
+        if (now >= a->due)
+            search(a, now);
+        else
+            next = a->due < next ? a->due : next;
+    }
+    if (a->request)
+        sooner(&next, receive(a) ? now : now + POLL);
+    if (a->reading && a->state == WAITING) {
+        page_t p;
+        if (lay(a, 0, &p))
+            show_page(a, &p);
+    }
+    if (a->turning)
+        forward(a, now);
+    if (a->checking) {
+        check_file(a);
+        sooner(&next, now);
+    }
+    return next;
 }
 
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
+    /* While a picture is drawn, the connection waits. */
+    enum { FRAME = 33000 };
     wiki_t *a = app;
-    if (!a->file)
-        return pick_draw(&a->list, s, now, T(TITLE), ACCENT, open_article);
-    if (a->reading) {
-        clear(s, 0xf5f2eb);
-        fit(12, 21, a->results[a->row].title, Medium, 0x195395, 176);
-        char number[16];
-        snprintf(number, sizeof number, "%d", a->page + 1);
-        R(228, 20, number, CaptionB, 0x47617e);
-        const char *p = a->body + a->pages[a->page];
-        gfx_style_t st = {os_font(Small), GFX_LEFT, 0, ink(NIGHT)};
-        for (int i = 0; i < LINES && *p; i++) {
-            size_t n = line_bytes(p, Small, 216);
-            gfx_text(s, 12, 42 + 17 * i, p, n, &st);
-            p = line_next(p, n);
+    int64_t next = work(a, now);
+    if (!a->reading || (a->state != FOUND && (a->state != WAITING || long_wait(a, now)))) {
+        pull_volume(a, now);
+        if (a->slid) {
+            a->stale = true;
+            if (now >= a->slid + SLIDE)
+                a->slid = 0;
+            else
+                sooner(&next, now);
         }
-        a->pages[a->page + 1] = (uint16_t)(p - a->body);
-        a->more = *p != 0;
-        fill(s, 12, 117, 216, 1, 0xbed0dd);
-        L(12, 131, T(TITLE), CaptionB, 0x47617e);
-        if (a->page || a->more)
-            R(228, 131, T(NEXT), Caption, 0x47617e);
-    } else {
-        clear(s, NIGHT);
-        box(s, 8, 7, 224, 29, 7, 0x263552);
-        if (*a->query)
-            field(s, 15, 27, a->query, 209, WHITE, true);
-        else
-            L(15, 27, T(SEARCH), Row, SOFT);
-        if (!a->matches) {
-            sheet(s, 46, false);
-            beside(s, 88, BESIDE, T(NONE), T(SHORTER), WHITE, SOFT);
-        }
-        for (int i = 0; i < a->matches; i++) {
-            int y = 43 + i * 29;
-            if (i == a->row)
-                box(s, 8, y, 224, 28, 6, ACCENT);
-            fit(15, y + 19, a->results[i].title, RowB, i == a->row ? NIGHT : WHITE, 209);
-        }
+        if (!a->reading && !*a->query && a->scan != SCANNED)
+            a->stale = true;
     }
-    return OS_NEVER;
+    bool waits = a->reading ? a->turning || a->request : a->request != NO_REQUEST;
+    bool late = long_wait(a, now);
+    if (late != a->late)
+        a->stale = true;
+    a->late = late;
+    if (waits && !late && a->said && now < a->said + UNSAID)
+        sooner(&next, a->said + UNSAID);
+
+    bool drawn = a->stale;
+    if (a->stale) {
+        if (a->contents)
+            draw_contents(a, s);
+        else if (a->reading)
+            draw_article(a, s, now);
+        else
+            draw_search(a, s, now);
+        a->stale = false;
+    }
+    if (late && (drawn || now >= a->frame)) {
+        int64_t since = now - a->said - UNSAID;
+        if (!a->reading)
+            runner(s, 13, 34, 214, 2, BAND, since);
+        else if (a->turning)
+            runner(s, LEFT, FOOTER, COLUMN, 1, RULE, since);
+        else
+            runner(s, LEFT, title_rule(&a->article), COLUMN, 1, RULE, since);
+        a->frame = now + FRAME;
+    }
+    if (late)
+        sooner(&next, a->frame);
+    return next;
 }
+
 const os_app_t app_wikipedia = {SUMIOS_API, sizeof(wiki_t), start, finish, key, draw};

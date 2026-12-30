@@ -10,7 +10,7 @@ enum {
 };
 
 /* The languages of the device, in an order that never changes. */
-enum { PORTAL_LANGUAGES = 3 }; /* Up to 16 fit in the edition of http.c. */
+enum { PORTAL_LANGUAGES = 6 }; /* Up to 16 fit in the edition of http.c. */
 extern const char portal_languages[PORTAL_LANGUAGES][3];
 int portal_language(const char *code); /* -1 for one that is not there. */
 
@@ -22,6 +22,7 @@ typedef struct {
     uint32_t fields, value[PS_COUNT], lacks;
     const char *vpn; /* NULL on a device without one. */
     bool accounts;   /* It lists the accounts of apps at /api/apps?accounts=1. */
+    bool networks;   /* It has Wi-Fi, and /api/networks. */
 } portal_settings_t;
 
 bool portal_read_settings(const void *body, size_t size, portal_settings_t *patch);

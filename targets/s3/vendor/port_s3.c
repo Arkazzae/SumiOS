@@ -1,5 +1,6 @@
 #include "port_s3.h"
 #include "across.h"
+#include "../core1.h"
 #include "kernel.h"
 #include "osi.h"
 #include <string.h>
@@ -143,16 +144,11 @@ void vp_main(void)
 
 /* ---- From CPU0 */
 
-#define CORE1 0x600c0000        /* SYSTEM_CORE_1_CONTROL_0 */
-#define CORE1_ADDRESS 0x600c0004
 #define ASK 0x600c003c          /* SYSTEM_CPU_INTR_FROM_CPU_3 */
-enum { STALL = 1, CLOCK = 2, RESET = 4 };
 
 void vp_stop(void)
 {
-    REG(CORE1) = RESET | CLOCK;
-    REG(CORE1) = RESET;
-    REG(CORE1_ADDRESS) = 0;
+    s3_core1_stop(S3_CORE1_RADIO);
     /* Its interrupts lead nowhere: 16 is an internal one. */
     for (uint32_t source = 0; source < 99; ++source)
         REG(ROUTE(source)) = 16;
@@ -190,11 +186,6 @@ void vp_start(void (*main)(void))
      * only those of CPU0. */
     REG(0x600c4004) &= ~2u;                     /* EXTMEM_DCACHE_SHUT_CORE1_BUS */
     REG(0x600c4064) &= ~2u;                     /* EXTMEM_ICACHE_SHUT_CORE1_BUS */
-    /* A stall that software asked for outlasts a reset. */
-    REG(0x60008000) &= ~3u;
-    REG(0x600080bc) &= ~(0x3fu << 20);
-    REG(CORE1_ADDRESS) = (uint32_t)(uintptr_t)vp_entry;
-    __asm__ volatile ("memw");
-    REG(CORE1) = RESET | CLOCK;
-    REG(CORE1) = CLOCK;
+    if (!s3_core1_start(S3_CORE1_RADIO, vp_entry))
+        vp_fault.kind = VP_TAKEN;
 }

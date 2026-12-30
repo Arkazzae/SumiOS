@@ -54,6 +54,8 @@
   "day_7": "niedziela",
   "date": "{{weekday}}, {{date, number}} {{month}}",
   "date_year": "{{weekday}}, {{date, number}} {{month}} {{year, number}}",
+  "day_month": "{{date, number}} {{month}}",
+  "day_month_year": "{{date, number}} {{month}} {{year, number}}",
   "until": "do {{day}}",
   "day_time": "{{day}}, {{time}}",
   "today": "dziś",
@@ -112,5 +114,5 @@
   "too_many_files_one": "Widać tylko {{count}} plik z /calendar",
   "too_many_files_few": "Widać tylko {{count}} pliki z /calendar",
   "too_many_files_many": "Widać tylko {{count}} plików z /calendar",
-  "alert": "Za 10 min: {{title}}"
+  "starts_at": "Początek o {{time}}"
 }

@@ -36,6 +36,21 @@ static bool verify(const uint8_t key[32], const uint8_t sig[64], const void *m, 
     return ed_verify_result(&v);
 }
 
+/* In steps of a budget, with the public key that came out. */
+static void sign(const uint8_t seed[32], const void *m, size_t n, unsigned budget, uint8_t key[32], uint8_t sig[64])
+{
+    static const ed_sign_t zero;
+    ed_sign_t j;
+    unsigned calls = 1;
+    ed_sign_start(&j, seed);
+    while (!ed_sign_step(&j, m, n, budget))
+        ++calls;
+    REQUIRE(calls >= 512 / budget && calls <= 512 / budget + 3);
+    CHECK(ed_sign_result(&j, m, n, key, sig));
+    CHECK(!memcmp(&j, &zero, sizeof j));
+    CHECK(!ed_sign_result(&j, m, n, key, sig));
+}
+
 /* RFC 8032 section 7.1, tests 1 to 3 and SHA(abc). */
 static void rfc8032(void)
 {
@@ -68,8 +83,11 @@ static void rfc8032(void)
         CHECK(verify(key, sig, m, n, 300));
         ed_public(seed, pub);
         CHECK(!memcmp(pub, key, 32));
-        ed_sign(seed, m, n, mine);
-        CHECK(!memcmp(mine, sig, 64));
+        for (unsigned budget = 1; budget <= 1000; budget = budget * 3 + 7) {
+            memset(pub, 0, 32);
+            sign(seed, m, n, budget, pub, mine);
+            CHECK(!memcmp(mine, sig, 64) && !memcmp(pub, key, 32));
+        }
         /* One flipped bit anywhere in the signature, key or message. */
         for (unsigned bit = 0; bit < 512; bit += 37) {
             uint8_t bad[64];
@@ -99,7 +117,7 @@ static void malleable(void)
     uint8_t seed[32], key[32], sig[64], m[5] = {104, 101, 108, 108, 111};
     RAND_bytes(seed, 32);
     ed_public(seed, key);
-    ed_sign(seed, m, sizeof m, sig);
+    sign(seed, m, sizeof m, 64, key, sig);
     CHECK(verify(key, sig, m, sizeof m, 64));
     unsigned carry = 0;
     for (unsigned i = 0; i < 32; ++i) {
@@ -136,7 +154,7 @@ static void openssl(void)
         ed_public(seed, mine);
         CHECK(!memcmp(mine, key, 32));
         CHECK(verify(key, sig, m, n, 16));
-        ed_sign(seed, m, n, ours);
+        sign(seed, m, n, 10, mine, ours);
         CHECK(!memcmp(ours, sig, 64));
         sig[round % 64] ^= 0x40;
         CHECK(!verify(key, sig, m, n, 16));

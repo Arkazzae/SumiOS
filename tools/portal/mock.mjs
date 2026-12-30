@@ -5,11 +5,14 @@
 //
 //   node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] [--app apps/snake | --app none]
 //                              [--lang pl|en] [--dev] [--auto-accept] [--lan] [--store-flash]
-//                              [--answers answers.json]
+//                              [--answers answers.json] [--code 123456] [--empty]
 //
-// --answers gives what the apps' services say, as {"app": {"call": "text"}}. Without it they need HTTPS.
+// Open the address it prints (an IPv4 address, as on the device) and type the code it prints. --code
+// makes every code the same, for a mock that runs without a terminal in sight.
 //
-// Open the address it prints (an IPv4 address, as on the device) and type the code it prints.
+// Accounts of apps and networks live in memory until the mock stops. A few are there at the start,
+// unless --empty is given. The apps' services answer with samples; --answers puts others before them,
+// as {"app": {"call": "text"}}.
 import { randomBytes, randomInt, createHash } from 'node:crypto'
 import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
 import { lstat, mkdir, readdir, readFile, rename, rm, rmdir, stat, unlink } from 'node:fs/promises'
@@ -22,14 +25,17 @@ import { encode as encodeBmp, W as BW, H as BH } from '../../components/portal/w
 import { LANGUAGES, TEXTS } from '../../components/portal/text/load.mjs'
 import { SERVICES } from '../../components/portal/text/services.mjs'
 import { encodeGroup, SimScreen, TestPicture, W, H, GROUP } from './screen.mjs'
+import { sampleApps } from './sample-apps.mjs'
 import { acceptSocket } from './ws.mjs'
 import { EXTENSION_HEADERS, TYPES as EXTENSION_TYPES, parseExtension } from './extension.mjs'
 import { execFileSync } from 'node:child_process'
+import { EXAMPLES, makeAccounts, ServiceError } from './accounts.mjs'
+import { seedSounds } from './sample-sounds.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..')
 
 export const SLOT = 0x280000 // The size of a system slot in partitions.csv.
-const JSON_MAX = 1024, LOG_KEEP = 8 * 1024, SESSIONS = 8, ADDRESSES = 16, VIEWERS = 2
+const JSON_MAX = 1024, NETWORK_JSON_MAX = 512, SERVICE_MAX = 6143, NETWORKS = 8, LOG_KEEP = 8 * 1024, SESSIONS = 8, ADDRESSES = 16, VIEWERS = 2
 const DAY = 86400000, FPS = 15
 
 export const TYPES = {
@@ -69,7 +75,16 @@ function send(res, status, body, headers = {}) {
 }
 const api = (res, status, body, headers = {}) =>
   send(res, status, body, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers })
-const fail = (res, status, word, extra = {}) => api(res, status, { error: word, ...extra })
+const fail = (res, status, word, extra = {}, headers = {}) => api(res, status, { error: word, ...extra }, headers)
+
+// The one range the device answers: bytes=a-b, bytes=a- or bytes=-n. Null for anything else, which is
+// then ignored, and { none } when the file has no byte of it.
+export function byteRange(header, size) {
+  const [, a, b] = /^bytes=(\d*)-(\d*)[ \t]*$/i.exec(header) ?? []
+  if (a === undefined || a + b === '' || (a && b && +b < +a)) return null
+  const from = a ? +a : Math.max(0, size - b), to = a && b ? Math.min(+b, size - 1) : size - 1
+  return from >= size ? { none: true } : { from, to }
+}
 
 // The query as URLSearchParams reads it, + as a space. A parameter given twice makes it null.
 function query(url) {
@@ -87,10 +102,11 @@ const privateRoot = name => /^(?:vpn(?:~[0-9]{1,4})?|accounts|accoun~[0-9]|(?:ch
 export function cardPath(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || Buffer.byteLength(path) > 255) return null
   if (path === '/') return []
-  if (path.endsWith('/') || /[\\\x00-\x1f\x7f\uFFFD]/.test(path)) return null
+  if (path.endsWith('/') || /[\\\x00-\x1f\x7f-\x9f\uFFFD]/.test(path)) return null
   const parts = path.slice(1).split('/')
   if (privateRoot(parts[0])) return null
-  return parts.every(p => p && p !== '.' && p !== '..') ? parts : null
+  // FAT has no names with these characters, nor with a dot or a space at the end.
+  return parts.every(p => p && !/[:*?"<>|]|[. ]$/.test(p)) ? parts : null
 }
 
 // "Chrome on Mac", "Firefox on Windows", or "sumi" for the command line, at most 31 bytes.
@@ -143,7 +159,7 @@ export function createPortal(options = {}) {
 
   let code = ''
   function newCode() {
-    code = String(randomInt(0, 1000000)).padStart(6, '0')
+    code = o.code || String(randomInt(0, 1000000)).padStart(6, '0')
     o.print(`pairing code: ${code}`)
   }
   newCode()
@@ -227,6 +243,31 @@ export function createPortal(options = {}) {
       for (const v of set) if (v.session === key) v.ws.close(1008)
   }
 
+  // --- Wi-Fi networks ---
+
+  const networks = (o.networks ?? []).map(name => ({ name, password: 'example-key' }))
+  const hex = name => Buffer.from(name).toString('hex')
+  async function addNetwork(req, res) {
+    const body = await readJson(req, NETWORK_JSON_MAX)
+    if (typeof body?.name !== 'string' || !['string', 'undefined'].includes(typeof body.password)) return fail(res, 400, 'bad_request')
+    const { name, password = '' } = body, size = Buffer.byteLength(password)
+    if ((name + password).includes('\0')) return fail(res, 400, 'bad_request')
+    if (!name || Buffer.byteLength(name) > 32 || (size && (size < 8 || size > 63))) return fail(res, 400, 'network')
+    const known = networks.find(n => n.name === name)
+    if (known) known.password = password
+    else if (networks.length >= NETWORKS) return fail(res, 409, 'full')
+    else networks.push({ name, password })
+    return api(res, 200, {})
+  }
+  function forgetNetwork(req, res, q) {
+    req.resume()
+    if (!q.has('id')) return fail(res, 400, 'bad_request')
+    const at = networks.findIndex(n => hex(n.name) === q.get('id'))
+    if (at < 0) return fail(res, 404, 'missing')
+    networks.splice(at, 1)
+    return api(res, 200, {})
+  }
+
   // --- Host and Origin ---
 
   function hostAllowed(host) {
@@ -279,7 +320,8 @@ export function createPortal(options = {}) {
   // desktop asks for the list, then those in /apps on the card, as the device looks for them: only
   // an installed app's, and never under an id of the Portal's own, as portal_extension_card_id.
   const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
-    'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
+    'calendar', 'flashcards', 'reader',
+    'radio', 'music', 'recorder', 'sushi', 'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])
   const installedIds = () => new Set([...packages.keys(), ...(initialApp ? [initialApp] : [])])
   const builtin = JSON.parse(readFileSync(join(root, 'components/portal/extensions.json'), 'utf8'))
   let carried = new Map()
@@ -320,16 +362,19 @@ export function createPortal(options = {}) {
     res.end(req.method === 'HEAD' ? undefined : file)
   }
 
-  // The canned answers of --answers. An account is empty and saving it does nothing.
+  // The device answers a call with a ticket at first. Here the answer comes at once.
+  const services = makeAccounts({ ids: builtin, accounts: o.accounts, answers: o.answers ?? {}, card: o.card, now })
   async function service(req, res) {
     const parts = []
     for await (const part of req) parts.push(part)
-    if (!o.answers) return api(res, 403, { error: 'https' })
-    const [id, action] = Buffer.concat(parts).toString().split('\n')
-    const own = Object.hasOwn(o.answers, id) ? o.answers[id] : {}
-    const text = Object.hasOwn(own, action) ? own[action] : ['settings', 'save'].includes(action) ? '' : null
-    if (typeof text !== 'string') return api(res, 409, { error: 'service', code: -4 })
-    return send(res, 200, text, { 'Content-Type': 'application/octet-stream' })
+    const body = Buffer.concat(parts)
+    if (body.length > SERVICE_MAX) return fail(res, 413, 'too_large')
+    try {
+      return send(res, 200, services.call(body.toString()), { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' })
+    } catch (e) {
+      if (!(e instanceof ServiceError)) throw e
+      return fail(res, 409, 'service', { code: e.code })
+    }
   }
 
   function serveStatic(req, res, path) {
@@ -430,7 +475,12 @@ export function createPortal(options = {}) {
     const headers = { 'Content-Type': FILE_TYPES[extension(name)] ?? 'application/octet-stream', 'Cache-Control': 'no-store' }
     if (q.get('download') === '1')
       headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`
-    send(res, 200, data, headers)
+    const range = req.headers['if-range'] === undefined && byteRange(req.headers.range ?? '', data.length)
+    if (!range) return send(res, 200, data, headers)
+    if (range.none) return fail(res, 416, 'bad_request', {}, { 'Content-Range': `bytes */${data.length}` })
+    const { from, to } = range
+    send(res, 206, data.subarray(from, to + 1),
+      { ...headers, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${to}/${data.length}` })
   }
 
   // Refuses a write before its body is read; the body is then thrown away.
@@ -448,7 +498,7 @@ export function createPortal(options = {}) {
     const length = req.headers['content-length']
     if (!/^\d+$/.test(length ?? '')) return refuse(req, res, 400, 'bad_request')
     const since = q.get('since')
-    if (since !== undefined && !/^\d+$/.test(since ?? '')) return refuse(req, res, 400, 'bad_request')
+    if (since !== undefined && !(/^\d+$/.test(since ?? '') && +since <= 0xffffffff)) return refuse(req, res, 400, 'bad_request')
     if (await kind(dirname(path)) !== 'dir') return refuse(req, res, 404, 'missing')
     const k = await kind(path)
     if (k === 'dir') return refuse(req, res, 409, 'exists')
@@ -482,7 +532,8 @@ export function createPortal(options = {}) {
   async function deleteFile(req, res, q) {
     const parts = cardPath(q.get('path')), path = parts && await place(parts)
     if (!path) return fail(res, 400, 'path')
-    if (!parts.length || reserved(parts)) return fail(res, 403, 'path')
+    if (!parts.length) return fail(res, 400, 'path')
+    if (reserved(parts)) return fail(res, 403, 'path')
     const k = await kind(path)
     if (!k) return fail(res, 404, 'missing')
     if (k === 'dir') {
@@ -579,7 +630,7 @@ export function createPortal(options = {}) {
     return Object.hasOwn(limits, key) && Number.isInteger(value) &&
       value >= limits[key][0] && value <= limits[key][1]
   }
-  const snapshot = () => ({ ...settings, cities: cities[settings.language] })
+  const snapshot = () => ({ ...settings, accounts: true, networks: true, cities: cities[settings.language] })
   async function changeSettings(req, res) {
     const { version, ...patch } = await readJson(req) || {}
     if (!Number.isInteger(version) || !Object.keys(patch).length || !Object.entries(patch).every(allowed))
@@ -732,6 +783,10 @@ export function createPortal(options = {}) {
   async function apps(req, res, q) {
     if (starting) return refuse(req, res, 503, 'busy')
     const installed = installedIds()
+    if (req.method === 'GET' && q.get('accounts') === '1' && q.size === 1) {
+      const all = builtin.map(id => ({ id, name: nameOf(catalogue.find(a => a.id === id) ?? { name: id }), ...services.about(id) }))
+      return api(res, 200, { apps: all.sort((a, b) => a.name.localeCompare(b.name)) })
+    }
     if (req.method === 'GET') {
       const offset = q.get('offset') ?? '0'
       if (q.size > +q.has('offset') || !/^(0|[1-9][0-9]{0,9})$/.test(offset) || +offset > installed.size)
@@ -802,14 +857,14 @@ export function createPortal(options = {}) {
 
   // --- Requests ---
 
-  async function readJson(req) {
+  async function readJson(req, most = JSON_MAX) {
     let size = 0
     const chunks = []
     for await (const d of req) {
       size += d.length
-      if (size <= JSON_MAX) chunks.push(d)
+      if (size <= most) chunks.push(d)
     }
-    if (size > JSON_MAX) return null
+    if (size > most) return null
     try {
       const v = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
       return v && typeof v === 'object' && !Array.isArray(v) ? v : null
@@ -821,6 +876,7 @@ export function createPortal(options = {}) {
   // Each path and its methods. The sockets answer plain requests as a wrong method.
   const ROUTES = {
     '/api/hello': ['GET'], '/api/pair': ['POST'], '/api/logout': ['POST'], '/api/logout-all': ['POST'],
+    '/api/networks': ['GET', 'POST', 'DELETE'],
     '/api/apps': ['GET', 'POST'], '/api/extensions': ['GET'],
     '/api/service': ['POST'], '/api/settings': ['GET', 'POST'],
     '/api/store/package': ['PUT'], '/api/store': ['GET', 'POST'],
@@ -837,7 +893,8 @@ export function createPortal(options = {}) {
     if (!Object.hasOwn(ROUTES, path)) return refuse(req, res, 404, 'missing')
     if (!ROUTES[path].includes(method)) return refuse(req, res, 405, 'bad_request')
     const q = query(req.url)
-    if (!q) return refuse(req, res, 400, 'bad_request')
+    // A path that is too long is not read at all.
+    if (!q || ['path', 'from', 'to'].some(name => Buffer.byteLength(q.get(name) ?? '') > 255)) return refuse(req, res, 400, 'bad_request')
     const route = `${method} ${path}`
     if (route === 'GET /api/hello')
       return api(res, 200, { name: 'SumiOS', version: o.version, language: o.language, paired: !!session(req, res) })
@@ -859,6 +916,10 @@ export function createPortal(options = {}) {
         for (const key of [...sessions.keys()]) endSession(key)
         note('every session ended')
         return api(res, 200, {}, { 'Set-Cookie': 'sumi=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' })
+      case 'GET /api/networks':
+        return api(res, 200, { max: NETWORKS, networks: networks.map(n => ({ id: hex(n.name), name: n.name, locked: !!n.password })) })
+      case 'POST /api/networks': return addNetwork(req, res)
+      case 'DELETE /api/networks': return forgetNetwork(req, res, q)
       case 'PUT /api/store/package':
       case 'GET /api/store': case 'POST /api/store':
         return shop(req, res, s, path, q)
@@ -957,18 +1018,31 @@ function seedDrawing() {
   return encodeBmp(px)
 }
 
-export function seed(card, language) {
+// The notes on the card: the name, the text and how many minutes old it is.
+const NOTES = {
+  en: [['Weekend', '- [x] Return the library books\n- [ ] Fix the bike light\n- [ ] Call Ewa about Sunday\n', 30],
+    ['Bike shop', 'Rear light, spare inner tube\n', 60 * 26],
+    ['Gift ideas', 'A good tea set, warm socks\nA scarf for Ola\n', 60 * 24 * 5]],
+  pl: [['Weekend', '- [x] Oddać książki do biblioteki\n- [ ] Naprawić lampkę w rowerze\n- [ ] Zadzwonić do Ewy w sprawie niedzieli\n', 30],
+    ['Sklep rowerowy', 'Tylna lampka, zapasowa dętka\n', 60 * 26],
+    ['Pomysły na prezenty', 'Dobry zestaw do herbaty, ciepłe skarpety\nSzalik dla Oli\n', 60 * 24 * 5]],
+  ru: [['Выходные', '- [x] Вернуть книги в библиотеку\n- [ ] Починить фонарь на велосипеде\n- [ ] Позвонить Еве насчёт воскресенья\n', 30],
+    ['Веломагазин', 'Задний фонарь, запасная камера\n', 60 * 26],
+    ['Идеи подарков', 'Хороший чайный набор, тёплые носки\nШарф для Оли\n', 60 * 24 * 5]],
+}
+
+export function seed(card, language, notes = language) {
   const ago = minutes => (Date.now() - minutes * 60000) / 1000
   const file = (path, data, minutes) => {
     mkdirSync(dirname(join(card, path)), { recursive: true })
     writeFileSync(join(card, path), data)
     utimesSync(join(card, path), ago(minutes), ago(minutes))
   }
-  file('/notes/Weekend.txt', '- [x] Return the library books\n- [ ] Fix the bike light\n- [ ] Call Ewa about Sunday\n', 30)
-  file('/notes/Bike shop.txt', 'Rear light, spare inner tube\n', 60 * 26)
-  file('/notes/Gift ideas.txt', 'A good tea set, warm socks\nA scarf for Ola\n', 60 * 24 * 5)
+  for (const [name, text, minutes] of NOTES[notes] ?? NOTES.en) file(`/notes/${name}.txt`, text, minutes)
   file(`/drawings/${TEXTS[language].drawingN.replace('{n}', 1)}.bmp`, seedDrawing(), 90)
-  mkdirSync(join(card, 'music'), { recursive: true })
+  file('/radio/stations.m3u', readFileSync(join(root, 'apps/radio/stations.m3u')), 60 * 24 * 3)
+  seedSounds(file)
+  sampleApps(file, language)
   file('/system/readme.txt', 'Kept by the system. The portal lists it but does not write here.\n', 60 * 24 * 30)
 }
 
@@ -976,19 +1050,25 @@ export function seed(card, language) {
 
 function main(argv) {
   const args = { port: 8080, card: 'build/portal/card', app: 'apps/snake', lang: 'pl', dev: false,
-    'auto-accept': false, lan: false, 'store-flash': false, answers: '' }
+    'auto-accept': false, lan: false, 'store-flash': false, answers: '', code: '', empty: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i].replace(/^--/, '')
     if (!(a in args) || !argv[i].startsWith('--')) {
       console.error('usage: node tools/portal/mock.mjs [--port 8080] [--card build/portal/card] ' +
         `[--app apps/snake | --app none] [--lang ${Object.keys(LANGUAGES).join('|')}] ` +
-        '[--dev] [--auto-accept] [--lan] [--store-flash] [--answers answers.json]')
+        '[--dev] [--auto-accept] [--lan] [--store-flash] [--answers answers.json]\n' +
+        '       [--code 123456]  every code is this one\n' +
+        '       [--empty]        no accounts of apps and no networks at the start')
       process.exit(2)
     }
     args[a] = typeof args[a] === 'boolean' ? true : argv[++i]
   }
   if (!Object.hasOwn(LANGUAGES, args.lang)) {
     console.error('mock.mjs: no language called ' + args.lang)
+    process.exit(2)
+  }
+  if (args.code && !/^\d{6}$/.test(args.code)) {
+    console.error('mock.mjs: a code has six digits')
     process.exit(2)
   }
   let answer = null
@@ -1006,6 +1086,8 @@ function main(argv) {
   const portal = createPortal({
     card: resolve(args.card), language: args.lang, dev: args.dev, storeFlash: args['store-flash'],
     answers: args.answers ? JSON.parse(readFileSync(args.answers, 'utf8')) : null,
+    code: args.code,
+    ...!args.empty && { accounts: EXAMPLES, networks: ['Dom', 'Biuro', 'Telefon Oli'] },
     simPort: +args.port > 0 && +args.port <= 65435 ? +args.port + 100 : 4710,
     screen: args.app === 'none' ? 'test' : args.app,
     print: line => console.log(line),

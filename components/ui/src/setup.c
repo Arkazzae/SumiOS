@@ -8,7 +8,7 @@ enum { FIELD_X = 38, FIELD_W = 184 };
 static void title(gfx_surface_t *s, const ui_status_t *status, const char *text)
 {
     gfx_style_t style = ui_style(UI_FONT_TITLE, UI_FOCUS, GFX_LEFT);
-    label(s, 12, 22, text, 180, &style);
+    label(s, 12, 22, text, ui_status_room(status) + 8, &style);
     ui_status(s, status);
 }
 
@@ -37,7 +37,10 @@ void ui_field(gfx_surface_t *s, const ui_field_t *f)
         int shift = max(before - (FIELD_W - 3), 0);
         gfx_style_t text = ui_style(UI_FONT_APP, UI_FOCUS, GFX_LEFT);
         gfx_rect_t clip = s->clip;
-        gfx_surface_clip(s, &(gfx_rect_t){FIELD_X, 36, FIELD_W, 34});
+        /* Within what may be drawn already: a view can come a few columns at a time. */
+        int left = max(clip.x, FIELD_X), right = min(clip.x + clip.w, FIELD_X + FIELD_W);
+        int top = max(clip.y, 36), bottom = min(clip.y + clip.h, 36 + 34);
+        s->clip = (gfx_rect_t){(int16_t)left, (int16_t)top, (int16_t)max(0, right - left), (int16_t)max(0, bottom - top)};
         gfx_text(s, FIELD_X - shift, 59, f->text, len, &text);
         s->clip = clip;
         x += before - shift;
@@ -126,18 +129,28 @@ void ui_portal(gfx_surface_t *s, const ui_portal_t *p)
         lines(s, 52, p->line, p->note, p->alert);
         return;
     }
-    gfx_number(s, GFX_FX(120), GFX_FX(56), p->code,
-               &(gfx_number_style_t){GFX_FX(34), GFX_CENTER, true, level(UI_FOCUS)});
+    uint32_t rows[UI_QR];
+    const bool drawn = p->link && ui_qr(rows, p->link);
+    if (drawn) {
+        enum { SIDE = 4, QUIET = 8, X = 134, Y = 30 };
+        box(s, GFX_FX(X), GFX_FX(Y), GFX_FX(UI_QR * SIDE + 2 * QUIET), GFX_FX(UI_QR * SIDE + 2 * QUIET), 0, UI_FOCUS);
+        for (int y = 0; y < UI_QR; y++)
+            for (int x = 0; x < UI_QR; x++)
+                if (rows[y] >> x & 1)
+                    gfx_rect(s, X + QUIET + x * SIDE, Y + QUIET + y * SIDE, SIDE, SIDE, level(UI_BACKGROUND));
+    }
+    gfx_number(s, drawn ? GFX_FX(12) : GFX_FX(120), GFX_FX(56), p->code,
+               &(gfx_number_style_t){drawn ? GFX_FX(27) : GFX_FX(34), drawn ? GFX_LEFT : GFX_CENTER, true, level(UI_FOCUS)});
     gfx_style_t address = ui_style(UI_FONT_VALUE, UI_STATUS, GFX_LEFT);
     gfx_style_t note = ui_style(UI_FONT_VALUE, UI_SECONDARY, GFX_LEFT);
     int y = 91;
     for (int i = 0; i < 2; i++) {
         if (p->addresses[i]) {
-            label(s, 12, y, p->addresses[i], 216, &address);
+            label(s, 12, y, p->addresses[i], drawn ? 118 : 216, &address);
             y += 18;
         }
     }
-    label(s, 12, y, p->note, 216, &note);
+    label(s, 12, y, p->note, drawn ? 118 : 216, &note);
 }
 
 void ui_code(gfx_surface_t *s, const ui_code_t *c)

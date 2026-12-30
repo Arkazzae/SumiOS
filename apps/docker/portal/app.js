@@ -10,6 +10,14 @@ const TEXTS = {
     ask: '{action} „{name}”?', running: 'Działa', exited: 'Zatrzymany', paused: 'Wstrzymany', created: 'Utworzony', restarting: 'Uruchamia się' },
   ru: { title: 'Контейнеры', hint: 'Нажмите «Журнал», чтобы увидеть последние записи.', logs: 'Журнал', start: 'Запустить', stop: 'Остановить', restart: 'Перезапустить',
     ask: '{action} «{name}»?', running: 'Работает', exited: 'Остановлен', paused: 'На паузе', created: 'Создан', restarting: 'Запускается' },
+  es: { title: 'Contenedores', hint: 'Elige Registros para ver las últimas entradas.', logs: 'Registros', start: 'Iniciar', stop: 'Detener',
+    restart: 'Reiniciar', ask: '¿{action} «{name}»?', running: 'En marcha', exited: 'Detenido', paused: 'En pausa', created: 'Creado',
+    restarting: 'Reiniciando' },
+  fr: { title: 'Conteneurs', hint: 'Choisissez Journal pour lire les dernières entrées.', logs: 'Journal', start: 'Démarrer', stop: 'Arrêter',
+    restart: 'Redémarrer', ask: '{action} « {name} » ?', running: 'En marche', exited: 'Arrêté', paused: 'En pause', created: 'Créé',
+    restarting: 'Redémarrage' },
+  de: { title: 'Container', hint: 'Wähle Logs für die neuesten Einträge.', logs: 'Logs', start: 'Starten', stop: 'Stoppen', restart: 'Neu starten',
+    ask: '„{name}“: {action}?', running: 'Läuft', exited: 'Beendet', paused: 'Pausiert', created: 'Erstellt', restarting: 'Neustart' },
 }
 const STATES = ['running', 'exited', 'paused', 'created', 'restarting']
 

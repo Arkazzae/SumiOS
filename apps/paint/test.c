@@ -2,6 +2,7 @@
 
 #include "stage/stage.h"
 #include "test.h"
+#include "words.h"
 
 #include "paint.h"
 
@@ -810,37 +811,126 @@ static void hold_card(bool hold)
     }
 }
 
-/* The gallery before there is a drawing, in the languages with longer words. */
-static void nothing_yet(void)
+/* The gallery before there is a drawing. */
+static void nothing_yet(const char *language)
 {
     os_make_folder("/drawings");
-    static const char *const languages[] = {"pl", "ru"};
-    char name[24];
-    for (int i = 0; i < 2; i++) {
-        stage_language(languages[i]);
-        stage_open(&app_paint);
-        to_gallery(0);
-        snprintf(name, sizeof name, "empty-%s", languages[i]);
-        CHECK(stage_picture(name));
-        stage_close();
-        hold_card(true);
-        stage_open(&app_paint);
-        to_gallery(0);
-        snprintf(name, sizeof name, "unreadable-%s", languages[i]);
-        CHECK(stage_picture(name));
-        hold_card(false);
-        stage_wait(2100);
-        snprintf(name, sizeof name, "empty-%s", languages[i]);
-        CHECK(stage_picture(name));
-        stage_close();
-    }
-    stage_card_in(false);
+    stage_language(language);
     stage_open(&app_paint);
     to_gallery(0);
-    CHECK(stage_picture("no-card-gallery-ru"));
+    CHECK(pictured("empty", language));
+    stage_close();
+    hold_card(true);
+    stage_open(&app_paint);
+    to_gallery(0);
+    CHECK(pictured("unreadable", language));
+    hold_card(false);
+    stage_wait(2100);
+    CHECK(pictured("empty", language));
+    stage_close();
+}
+
+static void no_card(const char *language)
+{
+    stage_card_in(false);
+    stage_language(language);
+    stage_open(&app_paint);
+    to_gallery(0);
+    CHECK(pictured("no-card-gallery", language));
     stage_close();
     stage_card_in(true);
-    stage_language("en");
+}
+
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_HINT, OS_FONT_14, 216, 0},
+        {TEXT_DRAWINGS, OS_FONT_19_BOLD, 130, 0},
+        {TEXT_PENCIL, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_BRUSH, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_SPRAY, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_BUCKET, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_SHAPE, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_STAMP, OS_FONT_15_BOLD, 204, 0},
+        {TEXT_NOT_KEPT, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NOT_SAVED_CARD, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NOT_SAVED_FULL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NOT_SAVED_YET, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NOT_SAVED_CARD, OS_FONT_14, 216, 0},
+        {TEXT_NOT_SAVED_FULL, OS_FONT_14, 216, 0},
+        {TEXT_NOT_SAVED_YET, OS_FONT_14, 216, 0},
+        {TEXT_REFUSED, OS_FONT_14, 216, 0},
+        {TEXT_UNREADABLE, OS_FONT_14, 216, 0},
+        {TEXT_NOT_DELETED, OS_FONT_14, 216, 0},
+        {TEXT_TAKEN, OS_FONT_14, 216, 0},
+        {TEXT_NOT_RENAMED, OS_FONT_14, 216, 0},
+        {TEXT_LOSE_NEW, OS_FONT_14, 216, 0},
+        {TEXT_START, OS_FONT_14, 216, 0},
+        {TEXT_PUT_CARD, OS_FONT_14, 216, 0},
+        {TEXT_AGAIN, OS_FONT_14, 216, 0},
+        {TEXT_LOSE, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_EMPTY, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NO_CARD, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_UNREADABLE, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_DELETE, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NOT_OPENED, OS_FONT_12_BOLD, 216, 0},
+    };
+    WORDS_FIT(places);
+    both_fit(TEXT_KEEP, OS_FONT_12_BOLD, TEXT_OPEN_INSTEAD, OS_FONT_12_BOLD, 192);
+    both_fit(TEXT_KEEP, OS_FONT_12_BOLD, TEXT_DELETE_IT, OS_FONT_12_BOLD, 192);
+}
+
+static void from_files(void)
+{
+    const char *path = "/art/trip/lake.BMP";
+    stage_language("ru");
+    stage_forget();
+    stage_bytes(path, file, own_bmp(6, 3));
+    stage_file("/drawings/lake.BMP", "leave me alone");
+    stage_file("/drawings/Рисунок 1.new", "another program");
+    int before = files_in("/drawings");
+    stage_opened(path);
+    stage_open(&app_paint);
+    stage_wait(250);
+    CHECK_EQ(screen_at(5, 5), rgb565(palette[6]));
+    tap(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open() && files_in("/drawings") == before);
+
+    stage_opened(path);
+    stage_open(&app_paint);
+    stage_wait(250);
+    tap(' ', 0);
+    stage_card_in(false);
+    tap(OS_KEY_ESC, 0);
+    CHECK(stage_is_open()); /* Keep the edit until it can be saved. */
+    stage_card_in(true);
+    tap(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open() && files_in("/drawings") == before + 1);
+    size_t size;
+    const void *original = stage_file_bytes(path, &size);
+    CHECK(original && size == BMP_SIZE && !memcmp(original, file, size));
+    const void *saved = stage_file_bytes("/drawings/Рисунок 2.bmp", &size);
+    CHECK(saved && size == BMP_SIZE && memcmp(saved, file, size));
+    CHECK(!strcmp(stage_file_text("/drawings/lake.BMP"), "leave me alone"));
+    CHECK(!strcmp(stage_file_text("/drawings/Рисунок 1.new"), "another program"));
+
+    /* A gallery drawing is edited in place, an unreadable one never is. */
+    stage_bytes("/drawings/known.bmp", file, BMP_SIZE);
+    stage_opened("/drawings/known.bmp");
+    stage_open(&app_paint);
+    stage_wait(250);
+    tap(' ', 0);
+    tap(OS_KEY_ESC, 0);
+    saved = stage_file_bytes("/drawings/known.bmp", &size);
+    CHECK(saved && size == BMP_SIZE && memcmp(saved, file, size));
+    stage_opened("/drawings/lake.BMP");
+    stage_open(&app_paint);
+    stage_wait(250);
+    tap(' ', 0);
+    tap(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open() && files_in("/drawings") == before + 2);
+    CHECK(!strcmp(stage_file_text("/drawings/lake.BMP"), "leave me alone"));
 }
 
 int main(void)
@@ -856,12 +946,22 @@ int main(void)
     CHECK(stage_picture("empty"));
     tap(OS_KEY_ESC, 0);
     CHECK(!stage_is_open());
-    nothing_yet();
+    words();
+    nothing_yet("pl");
+    os_time_t time;
+    os_time(&time);
+    for (int i = 0; i < LANGUAGES; i++) {
+        stage_time(&time); /* The pictures of the gallery show it. */
+        nothing_yet(languages[i]);
+        no_card(languages[i]);
+    }
+    stage_language("en");
 
     approved_screens();
     drawing();
     gallery();
     card_trouble();
     time_going_back();
+    from_files();
     TEST_END();
 }

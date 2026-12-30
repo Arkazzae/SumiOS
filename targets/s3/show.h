@@ -14,3 +14,6 @@ bool s3_show_start(void);
 bool s3_show(const desktop_t *d);
 /* s3_picture_crc in one of the strips, between pictures. */
 uint32_t s3_show_crc(const desktop_t *d);
+/* The strips as memory between two pictures, aligned to 16. Until the owner is
+ * done with it, neither of the two above may be called. */
+void *s3_show_lend(size_t *size);

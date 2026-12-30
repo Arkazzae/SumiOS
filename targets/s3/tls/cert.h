@@ -80,11 +80,13 @@ typedef struct {
     uint16_t next;                           /* next issuer candidate */
 } tls_chain_t;
 enum { TLS_CHAIN_FAIL = -1, TLS_CHAIN_DONE, TLS_CHAIN_CHECK };
-/* Checks the leaf, then returns what tls_chain_next would. */
+/* Checks the leaf, then returns what tls_chain_next would. CHECK means that
+ * v is ready to run. */
 int tls_chain_begin(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_verify_t *v);
 /* The key of the issuer being checked, for tls_verify_step. */
 void tls_chain_key(const tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_public_t *key);
-/* After a check finished: accept or try the next candidate. */
+/* After a check finished: accept or try the next candidate. A signature
+ * that verified since the start is not computed again (cert.c). */
 int tls_chain_next(tls_chain_t *c, const tls_peer_t *peer, const uint8_t *base, tls_verify_t *v, bool ok);
 /* The leaf's public key, once the chain is done. */
 bool tls_chain_leaf(const tls_chain_t *c, const uint8_t *base, tls_key_t *key);

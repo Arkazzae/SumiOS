@@ -7,7 +7,7 @@ CFLAGS  := -std=c17 -D_DEFAULT_SOURCE -O2 -g $(WARN) \
            -Icomponents/gfx/include -Icomponents/ui/include -Icomponents/shell/include \
            -Icomponents/board/include -Icomponents/system/include -Icomponents/audio/include \
            -Icomponents/player/include -Icomponents/radio/include -Icomponents/update/include \
-           -Icomponents/portal/include \
+           -Icomponents/portal/include -Icomponents/shot/include -Icomponents/inbox/include \
            -Isdk -Isdk/include -Itests -Itools
 SAN     := -fsanitize=address,undefined -fno-sanitize-recover=undefined
 LDLIBS  := -lm
@@ -15,11 +15,11 @@ LDLIBS  := -lm
 LIB     := $(wildcard components/gfx/src/*.c components/gfx/assets/*.c components/ui/src/*.c) \
            $(wildcard components/shell/src/*.c components/audio/src/*.c) components/board/src/sweep.c \
            $(wildcard components/player/src/*.c) $(wildcard components/update/src/*.c) \
-           $(wildcard components/portal/src/*.c) \
+           $(wildcard components/portal/src/*.c) components/inbox/src/inbox.c \
            components/system/src/awake.c components/system/src/keymap.c components/system/src/catalog.c \
            components/system/src/forecast.c components/system/src/album.c components/system/src/chat_wire.c \
            components/system/src/album_jpeg.c \
-           components/system/src/library.c \
+           components/system/src/library.c components/system/src/opener.c \
            components/radio/src/machine.c \
            $(wildcard tools/common/*.c)
 OBJECTS := $(LIB:%.c=$(BUILD)/%.o)
@@ -33,16 +33,17 @@ OBJECTS += $(SHELL_TEXT)/text.o
 STAGE   := $(filter-out tools/stage/cities.c,$(wildcard tools/stage/*.c)) \
            targets/s3/svc/rules.c $(BUILD)/stage/cities.o
 OPENSSL_ROOT ?= $(firstword $(wildcard /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@3))
-$(BUILD)/test_stage $(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include -L$(OPENSSL_ROOT)/lib) -lcrypto
-$(BUILD)/test_stage $(BUILD)/app_passwords: tools/vault/openssl.c
+$(BUILD)/app_passwords: LDLIBS += $(if $(OPENSSL_ROOT),-I$(OPENSSL_ROOT)/include -L$(OPENSSL_ROOT)/lib) -lcrypto
+$(BUILD)/app_passwords: tools/vault/openssl.c
 TESTS   := $(patsubst tests/test_%.c,$(BUILD)/test_%,$(wildcard tests/test_*.c)) \
            $(patsubst apps/%/test.c,$(BUILD)/app_%,$(wildcard apps/*/test.c))
-PYTESTS := $(addprefix $(BUILD)/test_,app_rom publish media xtensa_elf flash_layout ram_plan s3_flash apps_list portal_pack network app_memory release)
+PYTESTS := $(addprefix $(BUILD)/test_,app_rom app_names publish media xtensa_elf flash_layout ram_plan s3_flash apps_list shot portal_pack network opens openers app_memory release)
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
-TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
-TESTS   += $(BUILD)/test_s3_boot
+TESTS   += $(BUILD)/test_pictures_compare
+TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
+TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_guest $(BUILD)/test_s3_guest_page $(BUILD)/test_s3_start $(BUILD)/test_s3_lock
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
-TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_arena
+TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_flash_speed $(BUILD)/test_s3_arena
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
 TESTS   += $(BUILD)/test_s3_svc_store $(BUILD)/test_s3_dev_store $(BUILD)/test_s3_svc_update
 TESTS   += $(BUILD)/test_s3_lockstep $(BUILD)/test_s3_svc_apps $(BUILD)/test_s3_svc_mail $(BUILD)/test_s3_svc_jobs $(BUILD)/test_s3_svc_play
@@ -51,15 +52,17 @@ TESTS   += $(BUILD)/test_s3_svc_github
 TESTS   += $(BUILD)/test_s3_svc_ssh
 TESTS   += $(BUILD)/test_s3_svc_vpn
 TESTS   += $(BUILD)/test_s3_display $(BUILD)/test_s3_display_probe
+TESTS   += $(BUILD)/test_s3_send $(BUILD)/test_s3_send_order $(BUILD)/test_s3_core1
 TESTS   += $(BUILD)/test_s3_clock_probe
-TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil
-TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts
-TESTS   += $(BUILD)/test_s3_accounts
+TESTS   += $(BUILD)/test_s3_speaker $(BUILD)/test_s3_notes $(BUILD)/test_s3_voice $(BUILD)/test_s3_recorder $(BUILD)/test_s3_calculator $(BUILD)/test_s3_civil $(BUILD)/test_s3_notify
+TESTS   += $(BUILD)/test_s3_rules $(BUILD)/test_s3_svc_http $(BUILD)/test_s3_consent $(BUILD)/test_s3_home_wifi $(BUILD)/test_s3_home_store $(BUILD)/test_s3_hosts $(BUILD)/test_s3_sideload
+TESTS   += $(BUILD)/test_s3_accounts $(BUILD)/test_s3_openwith
 TESTS   += $(BUILD)/test_s3_large $(BUILD)/test_s3_svc_held $(BUILD)/test_large_app
 TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $(BUILD)/test_s3_fat $(BUILD)/test_s3_files
+TESTS   += $(BUILD)/test_s3_pictures
 TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
-TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps
+TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps $(BUILD)/test_s3_permit $(BUILD)/test_s3_transfer_apps
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
@@ -85,7 +88,7 @@ TESTS   += $(BUILD)/test_s3_ble_core
 TESTS   += $(BUILD)/test_s3_ble_peripheral $(BUILD)/test_s3_ble_board $(BUILD)/test_s3_ble_txpath $(BUILD)/test_s3_ble_system
 TESTS   += $(BUILD)/test_s3_hid_ble $(BUILD)/test_s3_arena_ble $(BUILD)/test_s3_home_ble $(BUILD)/test_s3_keyboard_ble $(BUILD)/test_s3_large_ble
 TESTS   += $(BUILD)/test_s3_tls_ec
-TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh
+TESTS   += $(BUILD)/test_s3_ssh_crypto $(BUILD)/test_s3_ssh_key $(BUILD)/test_s3_ssh
 TESTS   += $(BUILD)/test_s3_wg
 TESTS   += $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn
 TESTS   += $(BUILD)/test_s3_ram_map $(BUILD)/test_s3_ram_map_results
@@ -93,8 +96,8 @@ TESTS   += $(BUILD)/test_s3_vendor_wpa_crypto
 HEADERS := $(wildcard components/*/include/*/*.h components/*/src/*.h tests/*.h tools/*/*.h \
            sdk/*.h sdk/include/*.h sdk/include/*/*.h)
 
-.PHONY: test clean test-s3-host test-s3-clock-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
-test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
+.PHONY: test clean test-s3-host test-s3-lock-mutants test-s3-clock-mutants test-s3-flash-mutants test-s3-ota test-s3-interop test-s3-ssh-interop test-s3-ssh-time test-s3-wg-interop test-s3-wifi test-s3-wifi-mutants test-s3-ble test-s3-ble-mutants s3-ble test-s3-isolated test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
+test: $(TESTS) test-s3-phy-quiet test-s3-host test-s3-interop test-s3-ssh-time test-s3-wifi test-s3-ble test-s3-vectors test-s3-vendor-wpa test-s3-vendor-network
 	@fail=0; for t in $(TESTS); do \
 	  if $$t; then echo "ok    $$(basename $$t)"; else echo "FAIL  $$(basename $$t)"; fail=1; fi; \
 	done; exit $$fail
@@ -142,7 +145,7 @@ test-s3-ota: $(BUILD)/loader_vectors.h
 	    targets/s3/boot/loader/sha256.c targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c
 	$(BUILD)/test_s3_ota $(BUILD)/ota/first.s3u $(BUILD)/ota/second.s3u
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DS3_AB_BOOT -include $(BUILD)/ota/key.h -o $(BUILD)/test_s3_boot_ab \
-	    targets/s3/tests/test_boot.c targets/s3/boot/loader/slots.c targets/s3/boot/loader/image.c \
+	    targets/s3/tests/test_boot.c targets/s3/guest/move.c targets/s3/boot/loader/slots.c targets/s3/boot/loader/image.c \
 	    targets/s3/boot/loader/sha256.c targets/s3/update/ota.c targets/s3/update/auth.c targets/s3/update/p256.c
 	$(BUILD)/test_s3_boot_ab $(BUILD)/ota/first.s3u $(BUILD)/ota/second.s3u
 
@@ -216,9 +219,23 @@ $(BUILD)/test_s3_apps: targets/s3/tests/test_apps.c targets/s3/card/apps.c targe
                        targets/s3/update/official.c targets/s3/update/official.h \
                        targets/s3/tests/nor.c targets/s3/tests/nor.h components/system/src/library.c \
                        components/system/src/catalog.c components/system/include/system/library.h \
+                       components/system/src/opener.c components/system/include/system/opener.h \
+                       targets/s3/card/permit.c targets/s3/card/permit.h targets/s3/store.c targets/s3/store.h \
                        $(S3_UPDATE) $(S3_UPDATE_HEADERS) tests/test.h $(BUILD)/official/vectors.h
 	$(CC) $(CFLAGS) $(SAN) -Itargets/s3 -I$(BUILD)/official -include $(BUILD)/official/key.h \
 	    -o $@ $(filter %.c,$^)
+
+comma := ,
+
+# The owner's list of allowed apps in the settings store. The reserved ids are
+# compared with direct.c for every app here.
+$(BUILD)/test_s3_permit: targets/s3/tests/test_permit.c targets/s3/card/permit.c targets/s3/card/permit.h \
+                         targets/s3/card/apps.h targets/s3/store.c targets/s3/store.h targets/s3/tests/nor.c \
+                         targets/s3/tests/nor.h components/system/src/direct/direct.c \
+                         components/system/src/direct/direct.h tests/test.h $(wildcard apps/*/app.json)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -Itargets/s3 -Icomponents/system/src/direct \
+	    -DAPP_IDS='$(patsubst apps/%/app.json,"%"$(comma),$(sort $(wildcard apps/*/app.json)))' -o $@ $(filter %.c,$^)
 
 $(BUILD)/test_s3_card: targets/s3/tests/test_card.c targets/s3/tests/card_disk.c targets/s3/tests/card_model.c \
                       targets/s3/tests/card_disk.h targets/s3/tests/card_model.h tests/test.h \
@@ -263,7 +280,7 @@ $(BUILD)/test_s3_msc_fat: targets/s3/tests/test_msc_fat.c $(S3_MSC) \
 # The test includes files.c to look into its table.
 $(BUILD)/test_s3_drive: targets/s3/tests/test_drive.c targets/s3/drive.c targets/s3/drive.h $(S3_MSC) $(S3_FILES) \
                        targets/s3/card/read.c targets/s3/playback.c targets/s3/transfer.c \
-                       $(addprefix targets/s3/svc/,card.c accounts.c access.c rules.c) \
+                       $(addprefix targets/s3/svc/,card.c accounts.c access.c rules.c) targets/s3/ssh/key.c \
                        targets/s3/boot/loader/sha256.c $(wildcard components/audio/src/*.c) \
                        $(addprefix components/player/src/,machine.c resample.c tracks.c) targets/s3/tests/silence.h \
                        $(wildcard targets/s3/*.h targets/s3/card/*.h targets/s3/svc/*.h targets/s3/tests/*.h) $(HEADERS)
@@ -290,7 +307,14 @@ S3_SSH_CRYPTO := targets/s3/ssh/ed25519.c targets/s3/tls/aead.c targets/s3/tls/c
 $(BUILD)/test_s3_ssh_crypto: targets/s3/tests/test_ssh_crypto.c $(S3_SSH_CRYPTO) targets/s3/ssh/ed25519.h \
                              $(S3_CRYPTO_HEADERS) targets/s3/tls/crypto.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -o $@ $< $(S3_SSH_CRYPTO) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< $(S3_SSH_CRYPTO) -lcrypto
+
+# The names of login keys and OpenSSH's private key files.
+S3_SSH_KEY := $(addprefix targets/s3/ssh/,key.c keyfile.c ed25519.c) $(filter-out targets/s3/ssh/%,$(S3_SSH_CRYPTO))
+$(BUILD)/test_s3_ssh_key: targets/s3/tests/test_ssh_key.c $(S3_SSH_KEY) targets/s3/tls/cert.c targets/s3/tls/rsa.c $(BUILD)/s3_roots.c \
+                          $(wildcard targets/s3/ssh/*.h) $(S3_CRYPTO_HEADERS) $(wildcard targets/s3/tls/*.h) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter %.c,$^) -lcrypto
 
 # The SSH client against a scripted server on OpenSSL, one break at a time.
 S3_SSH := targets/s3/ssh/ssh.c targets/s3/ssh/packet.c targets/s3/tls/rsa.c $(S3_SSH_CRYPTO)
@@ -298,7 +322,7 @@ $(BUILD)/test_s3_ssh: targets/s3/tests/test_ssh.c targets/s3/tests/ssh_server.c 
                       $(wildcard targets/s3/ssh/*.h) targets/s3/tests/ssh_server.h $(S3_CRYPTO_HEADERS) \
                       targets/s3/tls/crypto.h tests/test.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -DSSH_TEST_KEY -o $@ $< \
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -o $@ $< \
 	    targets/s3/tests/ssh_server.c $(S3_SSH) -lcrypto -lpthread
 
 # WireGuard (wg/): BLAKE2s and HChaCha20 vectors, then the handshake,
@@ -333,12 +357,18 @@ $(BUILD)/test_vpn_sdk $(BUILD)/test_vpn_wg $(BUILD)/test_vpn_openvpn:
 
 # The SSH client against OpenSSH's sshd, run unprivileged on 127.0.0.1
 # with its own config and keys in $(BUILD)/ssh_interop. Skips without sshd.
-$(BUILD)/ssh_try: targets/s3/tests/ssh_try.c $(S3_SSH) $(wildcard targets/s3/ssh/*.h)
+$(BUILD)/ssh_try: targets/s3/tests/ssh_try.c $(S3_SSH) $(addprefix targets/s3/ssh/,key.c keyfile.c) targets/s3/tls/cert.c \
+                  $(BUILD)/s3_roots.c $(wildcard targets/s3/ssh/*.h targets/s3/tls/*.h)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DED25519_SIGN -DSSH_TEST_KEY -o $@ $< $(S3_SSH) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter %.c,$^) -lcrypto
 
 test-s3-ssh-interop: $(BUILD)/ssh_try targets/s3/tests/ssh_interop.py
 	$(PYTHON) -BS targets/s3/tests/ssh_interop.py $(BUILD)/ssh_try $(BUILD)/ssh_interop
+
+# Signing in the code of the chip takes the same way for every key. Skips
+# without its compiler.
+test-s3-ssh-time:
+	CC="$(CC)" OPENSSL_FLAGS="$(OPENSSL_FLAGS)" $(PYTHON) -BS targets/s3/tests/ssh_time.py $(BUILD)/ssh_time
 
 $(BUILD)/test_s3_tls_vectors: targets/s3/tests/test_tls_vectors.c $(S3_CRYPTO) $(S3_CRYPTO_HEADERS) tests/test.h
 	@mkdir -p $(@D)
@@ -366,7 +396,7 @@ $(BUILD)/test_s3_tls_interop: targets/s3/tests/test_tls_interop.c $(S3_TLS) $(S3
 
 $(BUILD)/test_s3_tls_cert: targets/s3/tests/test_tls_cert.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter %.c,$^) -lcrypto
+	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -Itargets/s3/tls -o $@ $(filter-out targets/s3/tls/cert.c,$(filter %.c,$^)) -lcrypto
 
 $(BUILD)/test_s3_tls: targets/s3/tests/test_tls.c targets/s3/tls/client.c $(S3_TLS_CHAIN) $(S3_TLS) $(S3_TLS_HEADERS)
 	@mkdir -p $(@D)
@@ -407,34 +437,53 @@ $(BUILD)/portal_web.c: tools/portal/pack.py components/portal/extensions.json \
 
 # The Portal with the real account files, forms and direct.c. Its heap goes
 # to the room as on the board.
-S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) \
+S3_PEM := $(filter-out targets/s3/boot/loader/sha256.c,$(S3_TLS))
+S3_SETTINGS := $(addprefix targets/s3/svc/,settings.c access.c accounts.c rules.c room.c glue.c) $(S3_PEM) \
+               $(addprefix targets/s3/ssh/,key.c keyfile.c ed25519.c) \
                targets/s3/card/apps.c targets/s3/card/install.c targets/s3/boot/catalog/gate.c targets/s3/fiber.c targets/s3/tests/fiber_host.c \
-               components/system/src/library.c components/system/src/catalog.c
+               components/system/src/library.c components/system/src/opener.c components/system/src/catalog.c
 $(BUILD)/net_bridge_dev: CFLAGS += -DS3_STORE_DEV
+$(BUILD)/net_bridge: CFLAGS += -DS3_WIFI_SHOWN
 $(BUILD)/net_bridge_dev: targets/s3/update/official.c targets/s3/update/p256.c targets/s3/update/dev_apps_key.h
 $(BUILD)/net_bridge_dev $(BUILD)/net_bridge: targets/s3/tests/net_bridge.c targets/s3/store_source.h $(S3_SETTINGS) components/system/src/direct/direct.c \
-                     $(wildcard targets/s3/svc/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_version.h \
+                     $(S3_TLS_HEADERS) $(wildcard targets/s3/svc/*.h targets/s3/wifi/*.h) targets/s3/fiber.h $(S3_NCM) $(S3_FILES) $(BUILD)/s3_version.h \
                      $(BUILD)/portal_web.c \
                      $(wildcard targets/s3/net/*.[ch] targets/s3/ip/*.[ch] targets/s3/card/*.h) $(HEADERS) \
                      targets/s3/boot/loader/sha256.c targets/s3/boot/loader/sha256.h \
                      targets/s3/vault.h targets/s3/civil.h targets/s3/tests/files_disk.h \
                      targets/s3/net/usb_dhcp.h components/portal/src/utf8.h \
                      $(addprefix components/portal/src/,auth.c request.c name.c json.c mdns.c store.c) \
-                     $(S3_PREFS) $(BUILD)/components/shell/src/cities.o $(SHELL_TEXT)/text.o components/update/src/json.c
+                     $(S3_PREFS) $(BUILD)/components/shell/src/cities.o components/system/src/city_api.c $(SHELL_TEXT)/text.o components/update/src/json.c
 	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
 	    -c components/system/src/direct/direct.c -o $@_direct.o
 	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_LARGE_DISK -DS3_FLASH_STORE -DS3_BOOT_APPS -Icomponents/portal/src -Icomponents/system/src/direct -I$(BUILD) \
-	    -I$(TEXT)/targets/s3 -o $@ \
+	    -Itargets/s3/tls -I$(TEXT)/targets/s3 -o $@ \
 	    $(filter-out targets/s3/ip/opencores.c targets/s3/net/portal.c targets/s3/store.c %/text.c %/direct.c,$(filter %.c,$^)) $(filter %.o,$^) $@_direct.o
 
-$(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c $(S3_FILES) targets/s3/transfer.c targets/s3/transfer.h \
-                         targets/s3/boot/loader/sha256.c targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
-                         $(wildcard targets/s3/card/*.h targets/s3/boot/loader/*.h) $(HEADERS)
+# What a package from USB goes through: the library, the owner's list and the
+# settings store are the device's own.
+S3_TRANSFER_APPS := targets/s3/transfer_apps.c $(addprefix targets/s3/card/,apps.c permit.c install.c) $(S3_FILES) \
+                    targets/s3/boot/catalog/gate.c targets/s3/boot/loader/sha256.c targets/s3/store.c \
+                    targets/s3/tests/nor.c components/system/src/library.c components/system/src/opener.c components/system/src/catalog.c \
+                    targets/s3/tests/transfer_library.h targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
+                    targets/s3/tests/nor.h $(wildcard targets/s3/*.h targets/s3/card/*.h targets/s3/boot/loader/*.h \
+                    targets/s3/boot/catalog/*.h targets/s3/svc/settings.h)
+$(BUILD)/transfer_bridge: targets/s3/tests/transfer_bridge.c targets/s3/transfer.c $(S3_TRANSFER_APPS) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -Icomponents/portal/src -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_FLASH_STORE -Icomponents/portal/src -o $@ $(filter %.c,$^)
+
+# Its install, with flash that fails or stops at every step, and the texts of
+# the transfer screen in every language.
+$(BUILD)/test_s3_transfer_apps: targets/s3/tests/test_transfer_apps.c $(S3_TRANSFER_APPS) $(TEXT)/targets/s3/text/text.c \
+                                $(addprefix components/gfx/src/,text.c color.c surface.c) \
+                                $(addprefix components/gfx/assets/,latin.c font_inter_12_600.c font_inter_15_600.c) \
+                                tests/test.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_FLASH_STORE -Icomponents/portal/src -I$(TEXT)/targets/s3 \
+	    -o $@ $(filter %.c,$^)
 
 # The large disk keeps more than one sector of links.
-$(BUILD)/test_s3_files $(BUILD)/test_s3_files_large: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/svc/accounts.c targets/s3/svc/access.c targets/s3/svc/rules.c \
+$(BUILD)/test_s3_files $(BUILD)/test_s3_files_large: targets/s3/tests/test_files.c $(S3_FILES) targets/s3/ssh/key.c targets/s3/svc/accounts.c targets/s3/svc/access.c targets/s3/svc/rules.c \
                        targets/s3/store.c targets/s3/store.h targets/s3/boot/loader/sha256.c targets/s3/svc/access.h targets/s3/svc/rules.h $(wildcard targets/s3/card/*.h) \
                        targets/s3/tests/card_model.h targets/s3/tests/files_disk.h components/system/src/fat.h \
                        components/portal/include/portal/private.h components/portal/src/utf8.h \
@@ -511,7 +560,7 @@ $(BUILD)/svc_store/store_summaries.h: targets/s3/svc/summaries.py \
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $@
 S3_SVC_STORE := targets/s3/svc/app_store.c targets/s3/card/install.c targets/s3/card/apps.c targets/s3/update/official.c \
-                targets/s3/boot/catalog/gate.c components/system/src/library.c components/system/src/catalog.c \
+                targets/s3/boot/catalog/gate.c components/system/src/library.c components/system/src/opener.c components/system/src/catalog.c \
                 $(filter %.c,$(S3_FILES)) $(S3_SVC_FETCH)
 $(BUILD)/test_s3_dev_store: CFLAGS += -DS3_STORE_DEV
 $(BUILD)/test_s3_dev_store $(BUILD)/test_s3_svc_store: targets/s3/tests/test_svc_store.c $(S3_SVC_STORE) $(S3_SVC_FETCH_HEADERS) \
@@ -632,7 +681,7 @@ $(BUILD)/test_s3_svc_ssh: targets/s3/tests/test_svc_ssh.c targets/s3/svc/ssh.c t
 	done
 	$(CC) $(CFLAGS) $(SAN) $(OPENSSL_FLAGS) -DSVC_TEST_TRUST -Itargets/s3/tls -Itargets/s3/svc/compat \
 	    -Icomponents/system/src/direct -Icomponents/portal/src -Itargets/s3/tests -o $@ $< targets/s3/svc/ssh.c \
-	    targets/s3/tests/ssh_server.c targets/s3/ssh/ssh.c targets/s3/ssh/packet.c targets/s3/ssh/ed25519.c \
+	    targets/s3/tests/ssh_server.c $(addprefix targets/s3/ssh/,ssh.c packet.c ed25519.c key.c) \
 	    $(filter-out %/music.c,$(S3_SVC_MAIL)) $(addprefix $(@D)/svc_apps/ssh-,direct.o feeds.o api.o ftp.o mail.o) \
 	    $(S3_TLS) $(OBJECTS) $(LDLIBS) -lssl -lcrypto -lpthread
 
@@ -644,8 +693,21 @@ $(BUILD)/test_s3_clock: targets/s3/tests/test_clock.c targets/s3/clock.c targets
 	$(CC) $(CFLAGS) $(SAN) -o $@ $<
 
 # Breaks the clock start in a copy and expects its test to fail.
+test-s3-lock-mutants:
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/lock_mutants.py
+
 test-s3-clock-mutants:
 	CC="$(CC)" $(PYTHON) -B targets/s3/tests/clock_mutants.py
+
+# The faster flash, likewise. It includes flash.c too, for writes after each outcome.
+$(BUILD)/test_s3_flash_speed: targets/s3/tests/test_flash_speed.c targets/s3/flash_speed.c targets/s3/flash_speed.h \
+                              targets/s3/flash.c targets/s3/flash.h targets/s3/ram_data.h targets/s3/runtime.c \
+                              targets/s3/vendor/on.h $(BUILD)/ram/ram_plan.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD)/ram -o $@ $<
+
+test-s3-flash-mutants: $(BUILD)/ram/ram_plan.h
+	CC="$(CC)" $(PYTHON) -B targets/s3/tests/flash_mutants.py $(BUILD)/ram
 
 $(BUILD)/test_s3_scheduler: targets/s3/tests/test_scheduler.c targets/s3/scheduler.c \
                             targets/s3/scheduler.h tests/test.h
@@ -659,7 +721,15 @@ $(BUILD)/test_s3_store: targets/s3/tests/test_store.c $(S3_PREFS) targets/s3/fla
 	$(CC) $(CFLAGS) $(SAN) -DS3_FLASH_STORE -I$(TEXT)/targets/s3 -o $@ $< \
 	    targets/s3/store.c targets/s3/preferences.c targets/s3/tests/nor.c
 
-$(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets/s3/guard.h \
+# The PIN, on the store over the model flash, and its pictures.
+$(BUILD)/test_s3_lock: targets/s3/tests/test_lock.c targets/s3/lock.c targets/s3/lock_view.c targets/s3/vault.c \
+                       targets/s3/tests/vault_engine.c targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c \
+                       $(wildcard targets/s3/*.h) targets/s3/tests/nor.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FLASH_STORE -DS3_VAULT_TEST -DS3_LOCK_ROUNDS=1000 -I$(TEXT)/targets/s3 \
+	    -o $@ $(filter targets/s3/%.c,$^) $(OBJECTS) $(LDLIBS)
+
+$(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets/s3/guard.h targets/s3/g0.h \
                         targets/s3/crash.c targets/s3/crash.h targets/s3/played.c targets/s3/played.h \
                         targets/s3/scheduler.c targets/s3/scheduler.h targets/s3/boot/loader/trial.h \
                         targets/s3/store.c targets/s3/store.h targets/s3/tests/nor.c \
@@ -695,6 +765,27 @@ $(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/displ
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src -o $@ $< \
 	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c $(OBJECTS) $(LDLIBS)
+
+# send.c on that board, with a second CPU that takes its turn at any step.
+S3_SENDS := $(addprefix targets/s3/,send.c send.h g0.h boot/loader/trial.h strips.h core1.h display.h clock.h desktop.h tests/send_model.h) \
+            $(BUILD)/ram/ram_plan.h tests/test.h
+$(BUILD)/test_s3_send: targets/s3/tests/test_send.c targets/s3/tests/display_model.h $(S3_SENDS) \
+                       targets/s3/display.c targets/s3/panel.c targets/s3/panel.h targets/s3/show.c targets/s3/show.h \
+                       components/board/src/sweep.h $(HEADERS) $(OBJECTS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_SEND=1 -DS3_SEND_TEST -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src \
+	    -I$(BUILD)/ram -Itargets/s3 -o $@ $< targets/s3/send.c \
+	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c $(OBJECTS) $(LDLIBS) -lpthread
+
+# Who has CPU1, and the registers that hold it.
+$(BUILD)/test_s3_core1: targets/s3/tests/test_core1.c targets/s3/core1.c targets/s3/core1.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $<
+
+# Every order of the steps of the two, up to two turns taken away.
+$(BUILD)/test_s3_send_order: targets/s3/tests/test_send_order.c $(S3_SENDS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_SEND=1 -DS3_SEND_TEST -DS3_COLD_BOOT -I$(BUILD)/ram -Itargets/s3 -o $@ $< targets/s3/send.c -lpthread
 
 # The chip's RAM ranges and the product's buffers, as the builds take them.
 $(BUILD)/ram/ram_plan.h: tools/ram/plan.py tools/ram/chip.json tools/ram/modes.json tools/ram/buffers.json
@@ -746,10 +837,20 @@ $(BUILD)/test_s3_voice: targets/s3/tests/test_voice.c targets/s3/tests/silence.h
                         targets/s3/speaker.c targets/s3/effects.c targets/s3/i2s.c targets/s3/tests/idle.h \
                         $(wildcard targets/s3/card/*.h targets/s3/*.h) components/board/src/es8311.h targets/s3/tests/codec_model.h \
                         components/system/src/synth.h components/system/src/fat.h components/player/include/player/mix.h \
+                        targets/s3/svc/board.c targets/s3/svc/svc.h \
                         sdk/include/sumios/files.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -DS3_FILE_TEST $(S3_IDLE) -Icomponents/portal/src -Icomponents/board/src -Icomponents/system/src \
-		-o $@ $(filter-out targets/s3/i2s.c,$(filter %.c,$^))
+		-o $@ $(filter-out targets/s3/i2s.c targets/s3/svc/board.c,$(filter %.c,$^))
+
+# Recorder on the card's real code, on a card that gets full.
+$(BUILD)/test_s3_recorder: targets/s3/tests/test_recorder.c apps/recorder/app.c $(wildcard apps/common/*.h targets/s3/card/*.h) \
+                           $(S3_FILES) targets/s3/tests/card_model.h targets/s3/tests/files_disk.h components/system/src/fat.h \
+                           components/system/src/fonts.c $(TEXT)/apps/recorder/text/text.c $(TEXT)/apps/recorder/text/text.h \
+                           $(OBJECTS) $(HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -DS3_LARGE_DISK -Icomponents/portal/src -I$(TEXT)/apps/recorder/text -o $@ \
+		$(filter-out %/path.c,$(filter %.c,$^)) $(APP_OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_ir: targets/s3/tests/test_ir.c targets/s3/ir.c targets/s3/ir.h targets/s3/app.h \
                      targets/s3/clock.h components/board/include/board/pins.h sdk/include/sumios/devices.h tests/test.h
@@ -1024,11 +1125,15 @@ test-s3-vendor-ble-mutants:
 # The task switch on CPU1 as the compiler made it, in a model of the CPU, with
 # interrupts after every few instructions. Needs the Xtensa toolchain. The
 # mutants leave out one line of port_s3.S at a time.
-.PHONY: test-s3-vendor-port test-s3-vendor-port-mutants
+.PHONY: test-s3-vendor-port test-s3-vendor-port-mutants test-s3-send-code
 test-s3-vendor-port:
 	$(PYTHON) -B targets/s3/tests/vendor_port.py
 test-s3-vendor-port-mutants:
 	$(PYTHON) -B targets/s3/tests/vendor_port.py --mutants
+
+# The copy and the turn of send_s3.S as assembled, and their cycles.
+test-s3-send-code:
+	$(PYTHON) -B targets/s3/tests/send_s3.py
 
 # The closed Wi-Fi driver compiled and linked apart from the system. The first
 # run fetches Espressif's libraries by the hashes in vendor/libs.json.
@@ -1312,6 +1417,14 @@ $(BUILD)/test_s3_civil: targets/s3/tests/test_civil.c targets/s3/civil.c targets
 	$(CC) $(CFLAGS) $(SAN) -I$(TEXT)/targets/s3 -o $@ $< targets/s3/civil.c \
 	    components/system/src/city_api.c targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
+# Notifications on the board, with the real store, civil time and banner.
+$(BUILD)/test_s3_notify: targets/s3/tests/test_notify.c targets/s3/notify.c targets/s3/civil.c targets/s3/banner.c \
+                         components/system/src/city_api.c $(wildcard targets/s3/*.h targets/s3/card/*.h) \
+                         $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_CARD -DS3_BOOT_APPS -I$(TEXT)/targets/s3 -o $@ $< $(addprefix targets/s3/,notify.c civil.c banner.c) \
+	    components/system/src/city_api.c targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
 # What an app may ask of os_http, without a network or a card.
 $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c targets/s3/svc/rules.h \
                         sdk/include/sumios/http.h sdk/include/sumios/connect.h tests/test.h
@@ -1321,20 +1434,20 @@ $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c tar
 # How a large app starts and ends: app_host.c over a model of the arena.
 $(BUILD)/test_s3_large_ble: S3_WITH := -DS3_BLE
 $(BUILD)/test_s3_large $(BUILD)/test_s3_large_ble: targets/s3/tests/test_large.c targets/s3/ble/words.h targets/s3/tests/arena_model.h targets/s3/app_host.c \
-                        targets/s3/arena.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
+                        targets/s3/arena.h targets/s3/send.h targets/s3/g0.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
                         $(wildcard targets/s3/card/*.h targets/s3/svc/*.h targets/s3/net/*.h) $(S3_PREFS) $(HEADERS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -Wno-missing-prototypes \
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -DS3_SEND=1 -Wno-missing-prototypes \
 	    -Icomponents/portal/src -Itargets/s3/svc/compat -Icomponents/system/src -I$(TEXT)/targets/s3 $(S3_WITH) -o $@ $<
 
 # The page before an app that declares hosts, with the real account files.
 $(BUILD)/test_s3_consent: targets/s3/tests/test_consent.c targets/s3/consent.c targets/s3/consent.h \
-                          targets/s3/desktop.h $(S3_FILES) $(addprefix targets/s3/svc/,accounts.c access.c rules.c) \
+                          targets/s3/desktop.h $(S3_FILES) $(addprefix targets/s3/svc/,accounts.c access.c rules.c) targets/s3/ssh/key.c \
                           $(wildcard targets/s3/svc/*.h targets/s3/card/*.h) targets/s3/boot/loader/sha256.c \
                           targets/s3/tests/card_model.h targets/s3/tests/files_disk.h \
                           components/system/src/direct/direct.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FILE_TEST -Icomponents/portal/src -Icomponents/system/src/direct \
-	    -I$(TEXT)/targets/s3 -o $@ $< $(filter targets/s3/svc/%.c targets/s3/card/%.c targets/s3/boot/%.c \
+	    -I$(TEXT)/targets/s3 -o $@ $< $(filter targets/s3/svc/%.c targets/s3/ssh/%.c targets/s3/card/%.c targets/s3/boot/%.c \
 	    targets/s3/tests/files_disk.c targets/s3/tests/card_model.c,$^) \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
@@ -1364,8 +1477,8 @@ $(BUILD)/test_s3_home_ble: targets/s3/tests/test_home_ble.c targets/s3/tests/hom
 
 # Who may connect, with everyone who answers that: the app host, os_http, the
 # page and the Portal's forms, over the real store and account files.
-$(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c targets/s3/consent.c targets/s3/consent.h targets/s3/app_host.c \
-                        $(addprefix targets/s3/svc/,accounts.c access.c rules.c app_http.c settings.c) \
+$(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c apps/torch/light.h targets/s3/consent.c targets/s3/consent.h targets/s3/app_host.c \
+                        $(addprefix targets/s3/svc/,accounts.c access.c rules.c app_http.c settings.c) targets/s3/ssh/key.c \
                         $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h targets/s3/net/*.h) $(S3_FILES) \
                         targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \
                         targets/s3/tests/card_model.h targets/s3/tests/files_disk.h targets/s3/tests/arena_model.h \
@@ -1376,6 +1489,18 @@ $(BUILD)/test_s3_hosts: targets/s3/tests/test_hosts.c targets/s3/consent.c targe
 	    $(filter-out $< %/consent.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
 
+# The question before an app from outside starts, and its list in Settings,
+# over the app host, the owner's list and the store.
+$(BUILD)/test_s3_sideload: targets/s3/tests/test_sideload.c targets/s3/sideload.c targets/s3/sideload.h targets/s3/app_host.c \
+                           targets/s3/card/permit.c $(wildcard targets/s3/*.h targets/s3/card/*.h targets/s3/net/*.h targets/s3/svc/*.h) \
+                           $(S3_FILES) targets/s3/tests/nor.c targets/s3/tests/nor.h targets/s3/tests/arena_model.h \
+                           targets/s3/tests/files_disk.h sdk/large.h tests/screen.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
+	    -Icomponents/portal/src -Isdk -I$(TEXT)/targets/s3 -o $@ $< \
+	    $(filter-out $< %/sideload.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) \
+	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
 # The form for an app's account on the device, against the Portal's own calls:
 # settings.c, direct.c and the room as in net_bridge.
 $(BUILD)/accounts/account_fields.h: tools/apps/accounts.py components/portal/extensions.json $(wildcard apps/*/app.json)
@@ -1383,7 +1508,8 @@ $(BUILD)/accounts/account_fields.h: tools/apps/accounts.py components/portal/ext
 
 $(BUILD)/test_s3_accounts: targets/s3/tests/test_accounts.c targets/s3/account.c targets/s3/account.h targets/s3/app_host.c \
                            $(BUILD)/accounts/account_fields.h components/system/src/direct/direct.c \
-                           $(addprefix targets/s3/svc/,accounts.c access.c rules.c settings.c room.c glue.c) \
+                           $(addprefix targets/s3/svc/,accounts.c access.c rules.c settings.c room.c glue.c) $(S3_PEM) $(S3_TLS_HEADERS) \
+                           $(addprefix targets/s3/ssh/,key.c keyfile.c ed25519.c) \
                            targets/s3/fiber.c targets/s3/tests/fiber_host.c targets/s3/net/portal.h \
                            $(wildcard targets/s3/*.h targets/s3/svc/*.h targets/s3/card/*.h) $(S3_FILES) \
                            targets/s3/boot/loader/sha256.c targets/s3/tests/nor.c targets/s3/tests/nor.h \
@@ -1391,9 +1517,16 @@ $(BUILD)/test_s3_accounts: targets/s3/tests/test_accounts.c targets/s3/account.c
 	$(CC) $(CFLAGS) $(SAN) -Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free \
 	    -c components/system/src/direct/direct.c -o $@_direct.o
 	$(CC) $(CFLAGS) -Wno-missing-prototypes $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_FLASH_STORE -DS3_FILE_TEST \
-	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -I$(<D) -I$(BUILD)/accounts -I$(TEXT)/targets/s3 -o $@ $< \
-	    $(filter-out $< %/account.c %/preferences.c %/store.c,$(filter targets/s3/%.c,$^)) $@_direct.o \
+	    -Icomponents/portal/src -Icomponents/system/src/direct -Isdk -Itargets/s3/tls -I$(<D) -I$(BUILD)/accounts -I$(TEXT)/targets/s3 -o $@ $< \
+	    $(filter-out $< %/account.c %/preferences.c %/store.c,$(filter targets/s3/%.c $(BUILD)/s3_roots.c,$^)) $@_direct.o \
 	    targets/s3/preferences.c targets/s3/store.c $(OBJECTS) $(LDLIBS)
+
+# A file that one app hands to another, over the card code.
+$(BUILD)/test_s3_openwith: targets/s3/tests/test_openwith.c targets/s3/openwith.c targets/s3/openwith.h $(S3_FILES) \
+                           $(wildcard targets/s3/*.h targets/s3/card/*.h) targets/s3/tests/files_disk.h $(S3_PREFS) \
+                           $(OBJECTS) $(HEADERS)
+	$(CC) $(CFLAGS) $(SAN) -Wno-missing-prototypes -DS3_BOOT_APPS -DS3_CARD -DS3_FILE_TEST -Icomponents/portal/src \
+	    -I$(TEXT)/targets/s3 -o $@ $< $(filter targets/s3/%.c,$(S3_FILES)) $(OBJECTS) $(LDLIBS)
 
 $(BUILD)/test_s3_motion: targets/s3/tests/test_motion.c components/board/src/bmi270.c \
                          components/board/src/bmi270_config.c $(HEADERS)
@@ -1412,6 +1545,21 @@ $(BUILD)/test_s3_badge: targets/s3/tests/test_badge.c targets/s3/badge.c targets
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
 
+# The sheet that shows over any picture for a few seconds.
+$(BUILD)/test_s3_banner: targets/s3/tests/test_banner.c targets/s3/banner.c targets/s3/banner.h targets/s3/badge.c targets/s3/badge.h \
+                         targets/s3/desktop.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -o $@ $(filter %.c,$^) $(OBJECTS) $(LDLIBS)
+
+# The screenshot: its turns, the file and every reason for none.
+$(BUILD)/test_s3_shot: targets/s3/tests/test_shot.c targets/s3/shot.c targets/s3/shot.h targets/s3/banner.c targets/s3/banner.h \
+                       targets/s3/desktop.h targets/s3/show.h targets/s3/display.h components/shot/src/png.c \
+                       components/shot/include/shot/png.h $(S3_FILES) $(wildcard targets/s3/card/*.h) \
+                       targets/s3/tests/card_model.h targets/s3/tests/files_disk.h $(S3_PREFS) $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_FILE_TEST -DS3_LARGE_DISK -Icomponents/portal/src -I$(TEXT)/targets/s3 \
+	    -o $@ $(filter-out %/text.c %/path.c,$(filter %.c,$^)) $(OBJECTS) $(LDLIBS)
+
 # Draw the standalone carousel and the system launcher with the same host renderer.
 $(BUILD)/test_s3_launcher: targets/s3/tests/test_launcher.c targets/s3/launcher.c \
                            targets/s3/launcher.h targets/s3/desktop.h $(OBJECTS) $(HEADERS) $(S3_PREFS)
@@ -1429,6 +1577,30 @@ $(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.
                          $(BUILD)/loader_vectors.h tests/test.h
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
 
+# Another firmware in flash: its file, its place, power cuts and the start.
+S3_GUEST := $(addprefix targets/s3/guest/,file.c image.c record.c install.c next.c)
+$(BUILD)/test_s3_guest: targets/s3/tests/test_guest.c $(S3_GUEST) targets/s3/svc/md5.c targets/s3/boot/loader/sha256.c \
+                        $(wildcard targets/s3/guest/*.h) targets/s3/update/ota.h targets/s3/boot/loader/trial.h targets/s3/tests/guest_model.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+
+# The choice of system from the keys to the flash.
+$(BUILD)/test_s3_guest_page: targets/s3/tests/test_guest_page.c targets/s3/tests/home_stands.h targets/s3/tests/guest_model.h \
+                             targets/s3/home.c $(wildcard targets/s3/guest/*.[ch] targets/s3/*.h targets/s3/net/*.h) \
+                             $(wildcard targets/s3/card/*.h) $(S3_GUEST) targets/s3/svc/md5.c targets/s3/boot/loader/sha256.c \
+                             $(S3_PREFS) $(BUILD)/s3_version.h $(OBJECTS) $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -DHOST -DS3_CARD -DS3_GUARD -DS3_FLASH_STORE -DS3_BOOT_APPS -Wno-missing-prototypes \
+	    -I$(TEXT)/targets/s3 -o $@ $< $(S3_GUEST) targets/s3/guest/move.c targets/s3/svc/md5.c \
+	    targets/s3/boot/loader/sha256.c targets/s3/preferences.c $(OBJECTS) $(LDLIBS)
+
+# The window at the start, on a clock of its own.
+$(BUILD)/test_s3_start: targets/s3/tests/test_start.c $(addprefix targets/s3/guest/,window.c choose.c) \
+                        $(wildcard targets/s3/guest/*.h targets/s3/*.h) targets/s3/scheduler.c targets/s3/update/ota.h \
+                        targets/s3/boot/loader/trial.h $(S3_PREFS) $(HEADERS) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FLASH_STORE -DS3_COLD_BOOT -I$(TEXT)/targets/s3 -o $@ $< targets/s3/scheduler.c
+
 # The whole second stage, start after start. test-s3-ota builds it with A/B slots.
 $(BUILD)/test_s3_boot: targets/s3/tests/test_boot.c $(addprefix $(S3_LOADER)/,image.c sha256.c boot.c image.h trial.h sha256.h) \
                        $(BUILD)/loader_vectors.h tests/test.h
@@ -1443,6 +1615,22 @@ $(BUILD)/test_direct: tests/test_direct.c $(DIRECT) components/update/src/json.c
 # The bundled emulators link their respective cores directly into the app.
 $(BUILD)/app_nes: $(wildcard components/nes/src/*.[ch] components/nes/include/nes/*.h)
 $(BUILD)/app_nes: CFLAGS += -Icomponents/nes/include
+
+$(BUILD)/app_snes: $(wildcard components/snes/src/*.[ch] components/snes/include/snes/*.h)
+$(BUILD)/app_snes: CFLAGS += -Icomponents/snes/include
+
+$(BUILD)/app_sms: $(wildcard components/sms/src/*.[ch] components/sms/include/sms/*.h)
+$(BUILD)/app_sms: $(BUILD)/star_gear.h
+$(BUILD)/app_sms: CFLAGS += -Icomponents/sms/include -I$(BUILD)
+$(BUILD)/star_gear.h: games/retro.py games/build.py
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< --gear-header $@.tmp && mv $@.tmp $@
+
+$(BUILD)/app_pce: $(wildcard components/pce/src/*.[ch] components/pce/include/pce/*.h)
+$(BUILD)/app_pce: CFLAGS += -Icomponents/pce/include
+
+$(BUILD)/app_gba: $(wildcard components/gba/src/*.[ch] components/gba/include/gba/*.h)
+$(BUILD)/app_gba: CFLAGS += -Icomponents/gba/include -DGBA_JIT_MODEL -DGBA_MORE='"../../../apps/gba/loops.h"'
 
 $(BUILD)/app_p8: $(wildcard components/p8/src/*.[ch] components/p8/include/p8/*.h) $(TEXT)/apps/p8/text/glow.p8.inc
 $(BUILD)/app_p8: $(BUILD)/p8_carts.h
@@ -1462,6 +1650,32 @@ $(BUILD)/test_gb: tests/test_gb.c tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
 
+# The picture decoders of Files, and the same against Pillow and libjpeg where they are installed.
+PICTURES := $(wildcard components/pictures/src/*.c)
+$(BUILD)/test_pictures: tests/test_pictures.c tests/test.h $(wildcard tests/pictures/*.*)
+$(BUILD)/pictures_bridge: tests/pictures_bridge.c
+$(BUILD)/test_pictures $(BUILD)/pictures_bridge: $(PICTURES) \
+                        $(wildcard components/pictures/src/*.h components/pictures/include/pictures/*.h)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DPICTURES_GUARD -Icomponents/pictures/include -o $@ $(filter %.c,$^)
+$(BUILD)/app_files: $(PICTURES) $(wildcard components/pictures/src/*.h components/pictures/include/pictures/*.h)
+$(BUILD)/app_files: CFLAGS += -Icomponents/pictures/include
+# And on the card code of the device, for the time that a call may take.
+S3_PICTURES := $(PICTURES) $(addprefix targets/s3/card/,fat.c names.c volume.c directory.c files.c) \
+               components/portal/src/path.c
+$(BUILD)/test_s3_pictures: targets/s3/tests/test_pictures.c $(S3_PICTURES) tests/pictures_made.h tests/test.h \
+                          $(wildcard components/pictures/src/*.h components/pictures/include/pictures/*.h) \
+                          $(wildcard targets/s3/card/*.h) components/system/src/fat.h \
+                          components/portal/src/utf8.h components/portal/include/portal/path.h \
+                          components/portal/include/portal/private.h \
+                          sdk/include/sumios/files.h sdk/include/sumios/system.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Icomponents/pictures/include -Icomponents/portal/src -o $@ $(filter %.c,$^)
+$(BUILD)/test_pictures_compare: tests/test_pictures_compare.py $(BUILD)/pictures_bridge
+	printf '#!/bin/sh\nout=$$(%s -B -W ignore $< %s 2>&1) || { echo "$$out"; exit 1; }\n' \
+	  "$(PYTHON)" "$(BUILD)/pictures_bridge" > $@
+	@chmod +x $@
+
 $(BUILD)/launcher_icons.inc: tests/launcher_icons.py tools/apps/build.py tools/icons/pack.py \
                              $(wildcard apps/*/app.json apps/*/*.svg brand/icons/*.svg)
 	@mkdir -p $(@D)
@@ -1469,6 +1683,15 @@ $(BUILD)/launcher_icons.inc: tests/launcher_icons.py tools/apps/build.py tools/i
 
 $(BUILD)/test_launcher: tests/test_launcher.c $(OBJECTS) $(HEADERS) $(BUILD)/launcher_icons.inc
 	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $< $(OBJECTS) $(LDLIBS)
+
+# What Sushi does with data, against what Python, zlib and OpenSSL make of the same inputs.
+SUSHI_OPS := $(addprefix apps/sushi/,ops.c guess.c hash.c inflate.c make.c)
+$(BUILD)/sushi.vectors: tests/sushi_vectors.py apps/sushi/ops.h
+	@mkdir -p $(@D)
+	$(PYTHON) -BS $< $@.tmp && mv $@.tmp $@
+$(BUILD)/test_sushi_ops: tests/test_sushi_ops.c $(SUSHI_OPS) apps/sushi/ops.h apps/sushi/parts.h tests/test.h \
+                         $(BUILD)/sushi.vectors
+	$(CC) $(CFLAGS) $(SAN) -DSUSHI_VECTORS='"$(BUILD)/sushi.vectors"' -o $@ $(filter %.c,$^) $(LDLIBS)
 
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
@@ -1513,6 +1736,12 @@ $(BUILD)/test_s3_ram_map_results: tests/device/ram_map/test_results.py
 	  "$(PYTHON)" > $@
 	@chmod +x $@
 
+# The files of screenshots, read with Python's zlib.
+$(BUILD)/shot_png: tests/shot_png.c components/shot/src/png.c components/shot/include/shot/png.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -o $@ $(filter %.c,$^)
+$(BUILD)/test_shot: $(BUILD)/shot_png
+
 # Offline build tools and the published app index.
 $(PYTESTS): $(BUILD)/%: tests/%.py
 	@mkdir -p $(@D)
@@ -1556,9 +1785,11 @@ $(BUILD)/stage/cities.o: tools/stage/cities.c components/system/src/city_api.c $
 # Keep the objects, so that a change to one app builds only that app.
 .SECONDARY: $(OBJECTS)
 
-# vpn/encoder.c includes the QR encoder, so rebuild when either source changes.
-$(BUILD)/app_vpn: INCLUDED := apps/qr/qr.c
-$(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
+# The encoder.c of these includes the QR encoder, so rebuild when either source changes.
+$(BUILD)/app_vpn $(BUILD)/app_search $(BUILD)/app_sushi: INCLUDED := apps/qr/qr.c
+$(BUILD)/app_vpn $(BUILD)/app_search $(BUILD)/app_sushi: apps/qr/qr.c apps/qr/qr.h
+# The tables of characters of Wikipedia.
+$(BUILD)/app_search: apps/wikipedia/plain.h
 
 # The bundled playlist is also available on the host without a card.
 $(BUILD)/app_radio: $(TEXT)/apps/radio/text/stations.m3u.inc
@@ -1626,7 +1857,8 @@ test-sim:
 test-portal: $(BUILD)/test_portal_cross
 	$(BUILD)/test_portal_cross
 	node --test tools/portal/test_api.mjs tools/portal/test_mock.mjs tools/portal/test_codec.mjs tools/portal/test_cross.mjs \
-	    tools/portal/test_extensions.mjs
+	    tools/portal/test_extensions.mjs tools/portal/test_radio.mjs tools/portal/test_sounds.mjs \
+	    tools/portal/test_app_files.mjs
 	$(PYTHON) tools/portal/pack.py
 
 # The portal's command line, tried against the mock. Needs Node 20 and python3.
@@ -1752,6 +1984,11 @@ s3-release: s3-factory
 
 test-s3:
 	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh
+
+# The start of another firmware alone, in the emulator. test-s3 has it too.
+.PHONY: test-s3-guest
+test-s3-guest:
+	cd targets/s3 && . ./sources.sh && sh guest/qemu/build.sh && "$(PYTHON)" -B boot/disk.py --guest
 
 test-s3-apps: $(BUILD)/settings_image
 	PYTHON="$(PYTHON)" sh targets/s3/boot/build.sh --apps

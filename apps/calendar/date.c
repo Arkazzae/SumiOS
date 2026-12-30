@@ -55,6 +55,12 @@ int32_t cal_from_utc(int32_t minute)
     return minute + os_zone_offset((int64_t)minute * 60);
 }
 
+int32_t cal_to_utc(int32_t minute)
+{
+    int32_t near = minute - os_zone_offset((int64_t)minute * 60);
+    return minute - os_zone_offset((int64_t)near * 60);
+}
+
 static int32_t floor_div(int32_t a, int32_t b)
 {
     return a / b - (a % b < 0);

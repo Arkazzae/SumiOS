@@ -1,5 +1,6 @@
 #pragma once
 #include "desktop.h"
+#include "preferences.h"
 #include "shell/shell.h"
 
 /* The shell, a running package and a package transfer never draw on
@@ -18,12 +19,36 @@ const uint8_t *s3_home_cover(int index, uint8_t *room);
 void s3_home_start(desktop_t *d, bool requested);
 bool s3_home_key(desktop_t *d, os_key_t key);
 void s3_home_refuse(const desktop_t *d);
+/* What has to wait for the Portal's end says so with these two. */
+const char *s3_home_portal(void);
+text_t s3_home_end_first(void);
+/* The window at the start (guest/window.h), as the next picture. */
+void s3_home_boot(ui_frac_t progress);
+#ifdef S3_GUARD
+/* The choice of system (guest/page.h) in place of the first picture, or with
+ * `back` why the other one ended. Behind the PIN it waits until that is right. */
+void s3_home_choose(desktop_t *d, bool back);
+/* The system is confirmed: goes on with a file for which it moved to slot A. */
+void s3_home_moved(desktop_t *d);
+/* One step of its work. True if the shell has to be drawn. */
+bool s3_home_guest_step(desktop_t *d, uint32_t now);
+/* It reads or writes, or waits to restart: nothing else may begin. */
+bool s3_home_guest_works(void);
+#endif
 void s3_home_changed(void); /* By the Portal: settings or the apps. */
 /* After a start that a crash or a hang caused: what stopped, in the shell's
  * dialog or as a line over the small launcher. Nothing is opened again. */
 void s3_home_stopped(desktop_t *d, const char *app);
 const char *s3_home_name(const char *id); /* As the launcher has it, or `id`. */
 void s3_home_erase_failed(void);
+/* For lock_view.c. The first is for a picture of the lock, before any of its
+ * windows: the time and the status of now. The second draws quiet home. */
+void s3_home_quiet_facts(desktop_t *d);
+void s3_home_quiet(gfx_surface_t *s, int64_t now);
+/* For the status bar of the PIN, or NULL while the clock is not set. */
+const char *s3_home_hour(char out[9], int64_t now);
+/* An alert was turned off without the shell. */
+void s3_home_acked(void);
 void s3_home_played(void);
 /* For the Portal, with the clock look, its format, the always-on clock and
  * the icon style. NULL without the shell. */
@@ -40,6 +65,14 @@ void s3_home_ble(void);
 bool s3_home_ble_step(bool shell);
 uint8_t s3_home_bars(void); /* For the status bar: 1 to 3, or 0. */
 #endif
+/* Notifications, as Fn+N opens them. An app or a view of the system has been
+ * closed before. */
+void s3_home_open_notices(desktop_t *d);
+/* The page of an app in the Store, which reads its list first. An app has been
+ * closed before. A build without the Store says that the app is missing. */
+void s3_home_open_store(desktop_t *d, const char *id);
+bool s3_home_notices_shown(void);
+void s3_home_notices(void); /* They have changed. */
 /* Tells the shell what the drive says. True when that changed. */
 bool s3_home_drive(void);
 /* After a turn of the services: passes on what the Store has done and answers
@@ -52,6 +85,7 @@ bool s3_home_error(void);
 unsigned s3_home_place(void); /* For the keyboard, see layout.h. */
 bool s3_home_typing(bool cyrillic);
 bool s3_home_editing(void);
+bool s3_home_secret(void); /* See shell_secret. */
 void s3_home_render(desktop_t *d);
 bool s3_home_idle(const desktop_t *d);
 int64_t s3_home_clock(int64_t now);

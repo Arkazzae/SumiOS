@@ -211,9 +211,9 @@ void s3_notice_dismiss(unsigned i)
         notices[i].expired = false;
 }
 
-bool s3_notice_tick(int64_t now)
+unsigned s3_notice_tick(int64_t now)
 {
-    bool alert = false;
+    unsigned alert = 0;
     for (unsigned i = 0; i < S3_NOTICES; ++i) {
         s3_notice_t *n = &notices[i];
         /* The open app sees the end of its own card, as in the release.
@@ -223,7 +223,7 @@ bool s3_notice_tick(int64_t now)
             continue;
         n->active = false;
         n->expired = n->alert[0] != 0;
-        alert |= n->expired;
+        alert |= (unsigned)n->expired << i;
     }
     return alert;
 }

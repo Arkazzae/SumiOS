@@ -10,6 +10,8 @@
  * the pending flag cleared, so it picks this system again, until it has
  * counted three stops in a row (boot/loader/trial.h). */
 #include "guard.h"
+#include "g0.h"
+#include "core1.h"
 #include "boot/loader/trial.h"
 #include "card/sd.h"
 
@@ -121,11 +123,12 @@ __attribute__((noreturn)) static void reset_core(void)
 /* First of all, whatever comes next. */
 static inline __attribute__((always_inline)) void off_the_air(void)
 {
+    s3_core1_stop(S3_CORE1_ANY); /* It may be sending a picture (send.c). */
 #if S3_WIFI_TX
     s3_wifi_silence(S3_SYSCON);
 #endif
 #if S3_VENDOR_ON
-    /* CPU1 first: its driver would take the modem out of its reset again. */
+    /* With CPU1 in reset: its driver would take the modem out of its own again. */
     vp_stop();
     REG(0x60026018) |= 0x2a1f; /* SYSCON_WIFI_RST_EN, as in vendor/across.c */
 #endif
@@ -185,7 +188,11 @@ bool __wrap_blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES]);
 bool __wrap_blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES])
 {
     s3_guard_working();
-    return __real_blocks_read(lba, bytes);
+    bool resume = s3_g0_leave();
+    bool ok = __real_blocks_read(lba, bytes);
+    if (resume)
+        s3_g0_enter();
+    return ok;
 }
 
 bool __real_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES]);
@@ -193,5 +200,9 @@ bool __wrap_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES]);
 bool __wrap_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
 {
     s3_guard_working();
-    return __real_blocks_write(lba, bytes);
+    bool resume = s3_g0_leave();
+    bool ok = __real_blocks_write(lba, bytes);
+    if (resume)
+        s3_g0_enter();
+    return ok;
 }

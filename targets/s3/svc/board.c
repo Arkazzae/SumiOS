@@ -5,8 +5,16 @@
 #include "svc.h"
 #include "play.h"
 #include "system/services.h"
+#include "../app.h"
 #include "../civil.h"
+#include "../clock.h"
+#include "../playback.h"
+#include "../voice.h"
 #include "../vault.h"
+
+/* A budget of the TLS client takes about 3 ms, and the last one may start
+ * just before the limit. */
+enum { TURN = 10 }; /* ms */
 
 static bool seeded;
 
@@ -23,6 +31,23 @@ int64_t svc_utc(void)
 {
     int64_t us = s3_wall_utc();
     return us == INT64_MIN ? 0 : us / 1000000;
+}
+
+#ifdef __XTENSA__
+uint32_t svc_count(void)
+{
+    uint32_t count;
+    __asm__ volatile ("rsr.ccount %0" : "=a"(count));
+    return count;
+}
+#endif
+
+uint32_t svc_turn(void)
+{
+    /* The first covers the microphone, the alerts and the sound of an app. */
+    if (s3_voice_pending() || s3_play_pending() || s3_app_game())
+        return 0;
+    return TURN * 1000u * s3_ticks_us;
 }
 
 static void set_time(void *context, int64_t utc_us)

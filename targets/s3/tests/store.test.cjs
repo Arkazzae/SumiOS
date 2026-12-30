@@ -34,12 +34,12 @@ async function test(browser, language, width, pictures) {
     const control = async (what, body = '') => (await fetch(base + '/test/' + what, { method: 'POST', body })).json()
     // The catalogue is there from the last part on.
     const published = new Map()
-    const publish = async (id, name, version) => {
+    const publish = async (id, name, version, author) => {
       const body = Buffer.from(await control('package', id), 'base64')
       const file = `store/${id}/${version}.app`, sha256 = createHash('sha256').update(body).digest('hex')
       published.set(file, { body })
       const { json } = published.get('sumios.json') ?? { json: { format: 1, apps: [] } }
-      json.apps.push({ id, name, summary: '', versions: [{ version, api: 4, size: body.length, file, sha256 }] })
+      json.apps.push({ id, name, summary: '', author, versions: [{ version, api: 4, size: body.length, file, sha256 }] })
       published.set('sumios.json', { json })
     }
     await page.route(url => url.origin !== base, route => {
@@ -209,14 +209,20 @@ async function test(browser, language, width, pictures) {
     await state(w.shopDone)
 
     // From the catalogue, onto the card and into flash.
-    await publish('shop', 'Shop', '1.1.0')
+    await publish('shop', 'Shop', '1.1.0', 'W'.repeat(31))
     await publish('large', 'Large', '1.0.0')
     await control('list')
     await list()
     await win.getByRole('button', { name: w.shopRefresh, exact: true }).first().click()
     await win.locator('.shop-row', { hasText: 'Shop' }).waitFor()
     assert.deepEqual(await rows(), ['Large', 'Mail', 'Nami', 'News', 'Shop'])
+    await open('Large')
+    await state(w.shopOfficial + ' · ' + w.shopVersion + ' 1.0.0 · large')
+    // The device alone knows Mail, and not who made it.
+    await open('Mail')
+    assert.equal(await win.getByText(w.shopOfficial).count(), 0)
     await open('Shop')
+    await state('W'.repeat(31) + ' · ' + w.shopVersion + ' 1.1.0 · shop')
     await fits('catalogue')
     await press(w.shopInstall + '…')
     await state(w.shopSD)
@@ -277,7 +283,7 @@ async function test(browser, language, width, pictures) {
 async function main() {
   const browser = await playwright[engine].launch({ executablePath: process.env.CHROME_BIN })
   try {
-    for (const language of ['en', 'pl', 'ru']) for (const width of [1280, 360]) await test(browser, language, width, process.argv[2])
+    for (const language of ['en', 'pl', 'ru', 'es', 'fr', 'de']) for (const width of [1280, 360]) await test(browser, language, width, process.argv[2])
   } finally {
     await browser.close()
   }

@@ -8,6 +8,7 @@
 #include "../consent.c"
 #include "../net/portal.h"
 #include "../store.h"
+#include "../torch.h"
 #include "../svc/jobs.h"
 #include "../svc/room.h"
 #include "../svc/settings.h"
@@ -28,7 +29,7 @@ enum { PACKS = 6 };
 static struct pack {
     _Alignas(16) os_package_t package;
     char section[RULES_SECTION + 8];
-    bool there, genuine;
+    bool there, genuine, permitted;
 } packs[PACKS];
 static unsigned gates;    /* How often the gate read a package. */
 static int refuse;        /* What s3_apps_open gives, 0 for the app. */
@@ -71,6 +72,14 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **out, const os
     return S3_APPS_READY;
 }
 
+s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **out, const os_package_t **package)
+{
+    return s3_apps_open(k, work, out, package);
+}
+
+bool s3_sideload_asks(const s3_apps_question_t *question, int64_t now) { (void)question, (void)now; abort(); }
+void s3_apps_digest(const os_package_t *p, uint8_t sha256[32]) { (void)p, (void)sha256; abort(); }
+
 const os_package_t *s3_apps_next(unsigned *at)
 {
     while (*at < PACKS)
@@ -83,6 +92,16 @@ bool s3_apps_genuine(const os_package_t *package)
 {
     ++gates;
     return ((const struct pack *)(const void *)package)->genuine;
+}
+
+/* From outside and allowed by the owner. An official one is not asked about
+ * again, as the answer reads the whole package. */
+bool s3_apps_may(const os_package_t *package)
+{
+    const struct pack *p = (const struct pack *)(const void *)package;
+    ++gates;
+    CHECK(!p->genuine);
+    return p->genuine || p->permitted;
 }
 
 const char *s3_apps_network(const os_package_t *package, size_t *size)
@@ -117,10 +136,18 @@ void chat_end_app(void) {}
 void play_end_app(void) {}
 void svc_room_lend(void *base, size_t size) { (void)base, (void)size; }
 bool svc_room_recall(void) { return true; }
+void *svc_room_scratch(size_t size) { (void)size; return NULL; }
+void svc_room_return(void *lease) { (void)lease; }
 svc_room_stats_t svc_room_stats(void) { return (svc_room_stats_t){0}; }
 bool direct_app(const char *id) { (void)id; return false; }
 const char *direct_fault(const char *id, const profile_t *p) { (void)id, (void)p; abort(); }
 int direct_run(direct_t *job) { (void)job; abort(); }
+int direct_profiles(const char *id, char *ini, profile_t profiles[PROFILES]) { (void)id, (void)ini, (void)profiles; abort(); }
+const char *get_field(const profile_t *p, const char *name) { (void)p, (void)name; abort(); }
+int tls_pem(uint8_t *text, size_t size, const char *label) { (void)text, (void)size, (void)label; abort(); }
+int ssh_key_read(uint8_t *text, size_t size, uint8_t key[SSH_KEY]) { (void)text, (void)size, (void)key; abort(); }
+void ed_public(const uint8_t seed[32], uint8_t key[32]) { (void)seed, (void)key; abort(); }
+bool vault_random(uint8_t *out, size_t size) { (void)out, (void)size; abort(); }
 int network_ready(void) { abort(); }
 int svc_http_open(svc_http_t *h, const svc_request_t *r) { (void)h, (void)r; abort(); }
 int svc_http_follow(svc_http_t *h) { (void)h; abort(); }
@@ -317,7 +344,7 @@ static bool everyone(int i, bool may, const char *says)
     CHECK_EQ(request(), may ? OS_PENDING : OS_DENIED);
     s3_app_close();
     CHECK(!verdict());
-    if (packs[i].genuine) {
+    if (packs[i].genuine || packs[i].permitted) {
         CHECK_EQ(listed(id), may);
         CHECK_EQ(on_device(i), may);
         const char *is = state(id);
@@ -900,6 +927,51 @@ static void kept(void)
     refuse = 0;
 }
 
+/* An app from outside that the owner allowed to start. It is in every list
+ * and asks for its servers, also fixed ones, as it is no official app. */
+static void outside(void)
+{
+    fresh();
+    PACK(0, "tetris", FIXED)->genuine = false;
+    PACK(1, "stranger", FIXED)->genuine = false;
+    PACK(2, "prices", FIXED);
+    packs[0].permitted = true;
+    CHECK(everyone(0, false, "new"));
+    CHECK(everyone(1, false, "-"));
+    CHECK(everyone(2, true, "official"));
+    /* The word is a file on the card, not a row of the store. */
+    CHECK(portal_agrees(0) && everyone(0, true, "agreed"));
+    CHECK(access_load("tetris", work, sizeof work) > 0);
+    CHECK(!s3_app_open(0, d.now) && !verdict() && asked == OS_PENDING);
+    s3_app_close();
+    CHECK(portal_does("tetris", "withdraw") && everyone(0, false, "new"));
+    CHECK(!portal_does("stranger", "withdraw") && !portal_agrees(1));
+
+    /* The same from the page before it, */
+    CHECK_EQ(s3_app_open(0, d.now), S3_APP_ASKS);
+    CHECK(list()->page.state == FIRST && !list()->page.official);
+    d.view = ASKING;
+    CHECK(press(S3_KEY_ENTER) && d.view == APPS && !verdict() && asked == OS_PENDING);
+    s3_app_close();
+    /* and from the list, which shows it as an ordinary one. */
+    CHECK(s3_consent_list(&d) && list()->count == 2 && !strcmp(list()->package[1]->id, "tetris"));
+    CHECK(!list()->official[1] && list()->official[0] && list()->allowed[1]);
+    CHECK(press(S3_KEY_DOWN) && press(S3_KEY_ENTER) && list()->page.shows == ONE);
+    CHECK(!list()->page.official && list()->page.word == ACCESS_ORDINARY && list()->page.state == AGREED);
+    draw_page();
+    CHECK(press(S3_KEY_ENTER) && list()->page.state == FIRST && press(GO_HOME) && everyone(0, false, "new"));
+    /* Without a card it has no word, and an official one needs none. */
+    CHECK(agree_file(0));
+    s3_files_release();
+    model.disconnected = true;
+    CHECK(s3_app_open(0, d.now) == S3_APP_ASKS && list()->page.state == NO_CARD);
+    CHECK(s3_consent_list(&d) && !list()->allowed[1] && list()->allowed[0] && press(GO_HOME));
+    model.disconnected = false;
+    /* The switch goes off, or the build off the list. */
+    packs[0].permitted = false;
+    CHECK(listed("tetris") == -1 && on_device(0) == -1 && !strcmp(state("tetris"), "-"));
+}
+
 /* Toolkit has no network section, and its service still needs the verdict.
  * The id alone gives none: a package of another source, or one put on the
  * card by hand, may have it. */
@@ -934,6 +1006,92 @@ static void toolkit(void)
     /* No page, and no row in a list. */
     packs[4].there = false;
     CHECK(listed(SVC_TOOLKIT) == -1 && on_device(0) == -1);
+}
+
+/* What Sushi may do hangs on the same verdict. An app from outside that calls
+ * itself sushi opens here, as if the owner had let it, and is not the one. */
+static void sushi(void)
+{
+    fresh();
+    PACK(0, S3_SUSHI, "")->package.network = 0;
+    PACK(1, S3_SUSHI, "")->package.network = 0;
+    PACK(2, "sushis", "")->package.network = 0;
+    PACK(3, SVC_TOOLKIT, "")->package.network = 0; /* Official and asked for, with another id. */
+    packs[1].genuine = false;
+    CHECK(!s3_app_sushi());
+    for (int i = 0; i < 2; ++i) {
+        gates = 0;
+        CHECK(!s3_app_open(0, d.now) && s3_app_sushi() && gates == 1);
+        CHECK(request() == OS_DENIED); /* No network with it. */
+        s3_app_close();
+        CHECK(!s3_app_sushi());
+        CHECK(!s3_app_open(1, d.now) && !strcmp(s3_app_id(), S3_SUSHI) && !s3_app_sushi() && gates == 2);
+        s3_app_close();
+        CHECK(!s3_app_open(2, d.now) && !s3_app_sushi() && gates == 2);
+        s3_app_close();
+        CHECK(!s3_app_open(3, d.now) && verdict() && !s3_app_sushi());
+        s3_app_close();
+    }
+}
+
+/* The same name on an outside package gives no control over the panel. */
+static torch_light_t *lamp;
+
+static void torch_open(void *memory, int64_t now)
+{
+    (void)now;
+    lamp = memory;
+    *lamp = (torch_light_t){TORCH_V1, TORCH_MAX};
+}
+
+static void torch(void)
+{
+    fresh();
+    PACK(0, S3_TORCH, "")->package.network = 0;
+    PACK(1, S3_TORCH, "")->package.network = 0;
+    PACK(2, "torchlight", "")->package.network = 0;
+    packs[1].genuine = false;
+    os_app_t dummy = app;
+    dummy.open = torch_open;
+    given = &dummy;
+    CHECK_EQ(s3_app_torch(), -1);
+    CHECK(!s3_app_open(0, d.now));
+    CHECK_EQ(lamp->version, TORCH_PWM);
+    CHECK_EQ(s3_app_torch(), 10);
+    lamp->level = 7;
+    CHECK_EQ(s3_app_torch(), 7);
+    lamp->level = 0;
+    CHECK_EQ(s3_app_torch(), 0);
+    lamp->level = 11;
+    CHECK_EQ(s3_app_torch(), -1);
+    lamp->level = 10;
+    s3_app_close();
+    CHECK_EQ(s3_app_torch(), -1);
+    for (int i = 1; i <= 2; ++i) {
+        CHECK(!s3_app_open(i, d.now));
+        CHECK_EQ(lamp->version, TORCH_V1);
+        lamp->version = TORCH_PWM;
+        CHECK_EQ(s3_app_torch(), -1);
+        s3_app_close();
+    }
+    given = &app;
+    CHECK(!s3_app_open(0, d.now)); /* No protocol at the start of the state. */
+    CHECK_EQ(s3_app_torch(), -1);
+    s3_app_close();
+
+    awake_facts_t facts = {.off = 30000000};
+    CHECK_EQ(s3_torch_light(10, true, true, true, 76, 0, &facts), 76);
+    CHECK_EQ(s3_torch_light(0, true, true, true, 76, 0, &facts), 76);
+    CHECK_EQ(s3_torch_light(7, false, false, false, 76, 0, &facts), 76);
+    CHECK_EQ(s3_torch_light(-1, true, false, false, 76, 0, &facts), 76);
+    CHECK_EQ(s3_torch_light(0, true, false, false, 76, 0, &facts), 0);
+    CHECK_EQ(s3_torch_light(7, true, false, true, 76, 0, &facts), 179);
+    CHECK_EQ(facts.held, 0);
+    awake_t screen = {0};
+    int64_t next;
+    CHECK_EQ(awake_at(&screen, facts.off, &facts, &next), AWAKE_DARK);
+    CHECK_EQ(s3_torch_light(10, true, false, false, 76, 0, &facts), 255);
+    CHECK_EQ(facts.held, 1000000);
 }
 
 /* ---- A large app, which first waits for its memory ---- */
@@ -1031,7 +1189,10 @@ int main(void)
     device();
     pictures();
     kept();
+    outside();
     toolkit();
+    sushi();
+    torch();
     large();
     TEST_END();
 }

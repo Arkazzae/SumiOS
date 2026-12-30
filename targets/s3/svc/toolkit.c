@@ -27,21 +27,26 @@ enum {
     WAKE_TIME = 1000,  /* for a busy link */
     JOIN_TIME = 1000,  /* the manager takes a moment to notice its address */
     SEARCH_TIME = 20000,
+    HOP_TIME = 1000,   /* for one hop of a trace to answer */
+    SWEEP_WAIT = 100,  /* for a neighbour to answer the ARP of a sweep */
     LINES = 32,        /* of a search */
     CHANNELS = 14,
     ECHO_BYTES = 32,
+    PORTS_MOST = 32,   /* ports of one range */
+    HOPS_MOST = 20,    /* hops of one trace */
+    SWEEP_MOST = 255,  /* hosts of one sweep: a /24 or narrower subnet */
     DISCARD = 9,       /* the port of a magic packet */
     MAGIC = 6 + 16 * 6,
 };
 
-typedef enum { INFO, SCAN, PING, PORTS, WAKE, ACTIONS } action_t;
+typedef enum { INFO, SCAN, PING, PORTS, WAKE, LOOKUP, SWEEP, TRACE, RESOLVE, SIGNAL, ACTIONS } action_t;
 
 /* What was asked, read from the input. */
 typedef struct {
     action_t action;
     bool named; /* A name in place of the address. */
     uint32_t address;
-    uint16_t port;
+    uint16_t port, last; /* A range of ports, last == port for one. */
     uint8_t mac[6];
 } asked_t;
 
@@ -52,10 +57,10 @@ typedef struct {
     ip_udp_t socket;
     dns_query_t query;
     int handle;
-    uint32_t target, begun, sent;
+    uint32_t target, begun, sent, hop;
     uint16_t identifier, sequence;
     uint16_t took; /* ms */
-    bool waiting, answered, full;
+    bool waiting, answered, full, hopped, arrived;
     char name[DNS_NAME + 2];
     char out[];
 } toolkit_t;
@@ -116,29 +121,42 @@ static bool single(const uint8_t mac[6])
 
 static int understand(const char *action, const char *text, size_t length, asked_t *q)
 {
-    static const char words[ACTIONS][6] = {"info", "scan", "ping", "ports", "wake"};
+    static const char words[ACTIONS][7] = {"info",  "scan",   "ping",  "ports", "wake",
+                                            "lookup", "sweep", "trace", "dns",   "signal"};
     const char *at = text, *end = text + length;
-    unsigned port = 0;
+    unsigned port = 0, last = 0;
     *q = (asked_t){0};
     while (q->action < ACTIONS && strcmp(action, words[q->action]))
         ++q->action;
     switch (q->action) {
     case INFO:
+    case SIGNAL:
     case SCAN:
+    case SWEEP:
         return length ? OS_TOO_LARGE : 0;
+    case RESOLVE:
     case PING:
-        if (length && dotted(&at, end, &q->address) && at == end)
+    case TRACE:
+        if (q->action != RESOLVE && length && dotted(&at, end, &q->address) && at == end)
             return 0;
         /* An address with a mistake in it is no name. */
         for (at = text; at < end && (*at == '.' || (*at >= '0' && *at <= '9')); ++at)
             ;
         q->named = true;
         return at == end || length > DNS_NAME + 1 ? OS_TOO_LARGE : 0;
+    case LOOKUP:
+        return length && dotted(&at, end, &q->address) && at == end ? 0 : OS_TOO_LARGE;
     case PORTS:
         if (!length || !dotted(&at, end, &q->address) || at == end || *at++ != '\t' ||
-            !number(&at, end, 65535, &port) || at != end || !port)
+            !number(&at, end, 65535, &port) || !port)
+            return OS_TOO_LARGE;
+        last = port;
+        if (at != end && (*at++ != '\t' || !number(&at, end, 65535, &last)))
+            return OS_TOO_LARGE;
+        if (at != end || last < port || last - port + 1 > PORTS_MOST)
             return OS_TOO_LARGE;
         q->port = (uint16_t)port;
+        q->last = (uint16_t)last;
         return 0;
     case WAKE:
         if (!length || !mac_from(text, length, q->mac))
@@ -311,6 +329,22 @@ static int look_up(toolkit_t *t)
     return 0;
 }
 
+static int look_back(toolkit_t *t)
+{
+    dns_query_t *q = &t->query;
+    int e = dns_reverse(svc_net_dns(), q, t->asked.address, s3_fiber_now());
+    while (e == IP_AGAIN && s3_fiber_sleep(TURN) && svc_net_online())
+        e = dns_step(q, s3_fiber_now());
+    dns_cancel(q); /* Its socket is in the lease. */
+    if (!svc_net_online())
+        return OS_OFFLINE;
+    if (e == IP_OK)
+        return word(t, q->name);
+    if (e == DNS_ENXDOMAIN || e == DNS_ENODATA)
+        return word(t, "-"); /* The address is fine; it just has no name. */
+    return OS_FAILED_REQUEST;
+}
+
 /* The same bytes from every device. */
 static uint8_t filler(unsigned i)
 {
@@ -393,6 +427,34 @@ static bool settled(void *context)
     return svc_tcp_status(((toolkit_t *)context)->handle) != 0;
 }
 
+/* A peer that hangs up at once was open as well. */
+static const char *port_word(int status)
+{
+    return status > 0 || status == SVC_TCP_RESET ? "open" : status ? "closed" : "silent";
+}
+
+/* One connection to a port: its state, or a negative error with done set,
+ * when nothing was sent and the port says nothing. */
+static int probe_port(toolkit_t *t, const char *host, unsigned port, bool *done)
+{
+    *done = false;
+    t->handle = svc_tcp_open(host, (uint16_t)port);
+    int status = t->handle < 0 ? t->handle : svc_tcp_status(t->handle);
+    if (status < 0) {
+        svc_tcp_close(t->handle);
+        *done = true;
+        return status == SVC_TCP_NO_ROOM ? OS_IN_USE : OS_OFFLINE;
+    }
+    s3_fiber_park(settled, t, PORT_TIME);
+    status = svc_tcp_status(t->handle);
+    svc_tcp_close(t->handle);
+    if (!svc_net_online() || status == SVC_TCP_FAILED) {
+        *done = true;
+        return OS_OFFLINE;
+    }
+    return status;
+}
+
 static int ports(toolkit_t *t)
 {
     const ip_link_t *link = svc_net_link();
@@ -406,19 +468,22 @@ static int ports(toolkit_t *t)
     char host[16];
     snprintf(host, sizeof host, "%u.%u.%u.%u", (unsigned)(to >> 24), (unsigned)(to >> 16 & 255),
              (unsigned)(to >> 8 & 255), (unsigned)(to & 255));
-    t->handle = svc_tcp_open(host, t->asked.port);
-    int status = t->handle < 0 ? t->handle : svc_tcp_status(t->handle);
-    if (status < 0) { /* Before anything was sent, so it says nothing about the port. */
-        svc_tcp_close(t->handle);
-        return status == SVC_TCP_NO_ROOM ? OS_IN_USE : OS_OFFLINE;
+    bool done;
+    /* One port is a bare word; a range is a line each, and a range that
+     * does not fit is OS_TOO_LARGE through result and never cut. */
+    if (t->asked.port == t->asked.last) {
+        int status = probe_port(t, host, t->asked.port, &done);
+        return done ? status : word(t, port_word(status));
     }
-    s3_fiber_park(settled, t, PORT_TIME);
-    status = svc_tcp_status(t->handle);
-    svc_tcp_close(t->handle);
-    if (!svc_net_online() || status == SVC_TCP_FAILED)
-        return OS_OFFLINE;
-    /* A peer that hangs up at once was open as well. */
-    return word(t, status > 0 || status == SVC_TCP_RESET ? "open" : status ? "closed" : "silent");
+    for (unsigned p = t->asked.port; p <= t->asked.last && !t->full; ++p) {
+        int status = probe_port(t, host, p, &done);
+        if (done)
+            return status;
+        char line[16];
+        int n = snprintf(line, sizeof line, "%u\t%s\n", p, port_word(status));
+        add(t, line, (size_t)n);
+    }
+    return result(t);
 }
 
 static void ignore(void *context, ip_udp_t *socket, const ip_datagram_t *d)
@@ -452,6 +517,122 @@ static int wake(toolkit_t *t)
     }
 }
 
+/* A host is alive when its ARP resolves; a line names it and its MAC. One
+ * neighbour request at a time, scoped to our own subnet, a /24 at most. */
+static int sweep(toolkit_t *t)
+{
+    ip_stack_t *stack = svc_net_stack();
+    ip_link_t *link = svc_net_link();
+    uint32_t net = link->address & link->mask, span = ~link->mask;
+    if (span < 2 || span > SWEEP_MOST)
+        return OS_FAILED_REQUEST;
+    uint8_t data[ECHO_BYTES];
+    for (unsigned i = 0; i < ECHO_BYTES; ++i)
+        data[i] = filler(i);
+    ip_random(stack, &t->identifier, sizeof t->identifier);
+    ip_random(stack, &t->sequence, sizeof t->sequence);
+    if (ip_echo_open(stack, &t->socket, link, ignore, t) != IP_OK)
+        return OS_IN_USE;
+    bool running = true;
+    for (uint32_t h = 1; h < span && running && !t->full; ++h) {
+        uint32_t a = net | h;
+        if (a == link->address)
+            continue;
+        uint8_t mac[6];
+        bool found = ip_neighbour(stack, link, a, mac) && single(mac);
+        for (uint32_t begun = s3_fiber_now(); !found;) {
+            ip_echo_send(stack, &t->socket, a, t->identifier, t->sequence, data, sizeof data);
+            found = ip_neighbour(stack, link, a, mac) && single(mac);
+            if (found || s3_fiber_now() - begun >= SWEEP_WAIT)
+                break;
+            if (!s3_fiber_sleep(TURN)) {
+                running = false;
+                break;
+            }
+            if (!svc_net_online()) {
+                ip_udp_close(stack, &t->socket);
+                return OS_OFFLINE;
+            }
+        }
+        if (found) {
+            add_address(t, "", a, '\t');
+            char line[20];
+            int n = snprintf(line, sizeof line, "%02x:%02x:%02x:%02x:%02x:%02x\n", mac[0], mac[1],
+                             mac[2], mac[3], mac[4], mac[5]);
+            add(t, line, (size_t)n);
+        }
+    }
+    ip_udp_close(stack, &t->socket);
+    return svc_net_online() ? result(t) : OS_OFFLINE;
+}
+
+/* A reply to the probe with the current TTL: an echo reply (icmp 0) or an
+ * unreachable from the target ends the trace; anything else is a hop. */
+static void traced(void *context, ip_udp_t *socket, const ip_datagram_t *d)
+{
+    (void)socket;
+    toolkit_t *t = context;
+    if (t->hopped || d->source_port != t->identifier || d->destination_port != t->sequence)
+        return;
+    t->hop = d->source;
+    t->hopped = true;
+    if (d->source == t->target && (d->icmp == 0 || d->icmp == 3)) /* a reply, or unreachable */
+        t->arrived = true;
+}
+
+static bool hopped(void *context)
+{
+    return ((toolkit_t *)context)->hopped || !svc_net_online();
+}
+
+static int trace(toolkit_t *t)
+{
+    t->target = t->asked.address;
+    int e = t->asked.named ? look_up(t) : 0;
+    if (e)
+        return e;
+    ip_stack_t *stack = svc_net_stack();
+    ip_link_t *link = svc_net_link();
+    if (t->target == link->address || nobody(link, t->target))
+        return OS_DENIED;
+    uint8_t data[ECHO_BYTES];
+    for (unsigned i = 0; i < ECHO_BYTES; ++i)
+        data[i] = filler(i);
+    ip_random(stack, &t->identifier, sizeof t->identifier);
+    if (ip_echo_open(stack, &t->socket, link, traced, t) != IP_OK)
+        return OS_IN_USE;
+    for (unsigned ttl = 1; ttl <= HOPS_MOST && !t->arrived && !t->full; ++ttl) {
+        t->hopped = false;
+        t->sequence = (uint16_t)ttl;
+        t->begun = s3_fiber_now();
+        while ((e = ip_echo_send_ttl(stack, &t->socket, t->target, t->identifier, t->sequence, data,
+                                     sizeof data, (uint8_t)ttl)) == IP_AGAIN &&
+               s3_fiber_sleep(TURN) && svc_net_online() && s3_fiber_now() - t->begun < HOP_TIME)
+            ;
+        if (!svc_net_online()) {
+            ip_udp_close(stack, &t->socket);
+            return OS_OFFLINE;
+        }
+        if (e == IP_OK) {
+            t->sent = s3_fiber_now();
+            s3_fiber_park(hopped, t, HOP_TIME - (t->sent - t->begun));
+        }
+        if (!svc_net_online()) {
+            ip_udp_close(stack, &t->socket);
+            return OS_OFFLINE;
+        }
+        char line[8];
+        int n = snprintf(line, sizeof line, "%u\t", ttl);
+        add(t, line, (size_t)n);
+        if (t->hopped)
+            add_address(t, "", t->hop, '\n');
+        else
+            add(t, "*\n", 2);
+    }
+    ip_udp_close(stack, &t->socket);
+    return result(t);
+}
+
 /* ---- The job -------------------------------------------------------------- */
 
 int svc_toolkit_run(job_t *job)
@@ -460,6 +641,15 @@ int svc_toolkit_run(job_t *job)
 #ifdef S3_WIFI
     if (t->asked.action == SCAN)
         return scan(t);
+    /* A monitor needs to see a lost link before network_ready waits for a rejoin. */
+    if (t->asked.action == SIGNAL) {
+        s3_wifi_net_t net;
+        if (!settings_current()->wifi || !joined(&net) || !svc_net_online())
+            return OS_OFFLINE;
+        char level[8];
+        snprintf(level, sizeof level, "%d", net.rssi);
+        return word(t, level);
+    }
 #endif
     if (t->asked.action != INFO && !s3_fiber_sleep(PAUSE))
         return OS_FAILED_REQUEST;
@@ -477,6 +667,18 @@ int svc_toolkit_run(job_t *job)
         return ports(t);
     case WAKE:
         return wake(t);
+    case LOOKUP:
+        return look_back(t);
+    case SWEEP:
+        return sweep(t);
+    case TRACE:
+        return trace(t);
+    case RESOLVE:
+        e = look_up(t);
+        if (e)
+            return e;
+        add_address(t, "", t->target, '\n');
+        return result(t);
     default:
         return OS_OFFLINE;
     }

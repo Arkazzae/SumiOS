@@ -2,12 +2,15 @@
  * (boot/catalog/gate.c), on the host. The catalog's flash callbacks run on
  * the NOR model, the gate on the stored list of official packages signed
  * by a key made for this build, and opening on a partition in memory with
- * a card of files in memory. */
+ * a card of files in memory. What the owner allowed is the real list
+ * (card/permit.c) in a settings store in RAM. */
 #include <string.h>
 #include "test.h"
 #include "tests/nor.h"
 #include "card/apps.h"
 #include "card/files.h"
+#include "card/permit.h"
+#include "store.h"
 #include "boot/catalog/gate.h"
 #include "boot/loader/sha256.h"
 #include "update/official.h"
@@ -64,6 +67,8 @@ static int releases;
  * it is copied. */
 static const uint8_t *swapped;
 static uint32_t swapped_from;
+/* Files opened so far, and how many of them come before `swapped`. */
+static int opens, swapped_after;
 
 struct os_folder {
     int unused;
@@ -118,6 +123,7 @@ os_file_t *os_open(const char *path, os_mode_t mode)
     if (!reading)
         return NULL;
     file_open = true;
+    ++opens;
     offset = 0;
     return &the_file;
 }
@@ -128,7 +134,7 @@ size_t os_read(os_file_t *f, void *data, size_t size)
     if (!card_in)
         return 0;
     size_t n = reading->size - offset < size ? reading->size - offset : size;
-    memcpy(data, (swapped && offset >= swapped_from ? swapped : reading->data) + offset, n);
+    memcpy(data, (swapped && opens > swapped_after && offset >= swapped_from ? swapped : reading->data) + offset, n);
     offset += (uint32_t)n;
     return n;
 }
@@ -1032,6 +1038,683 @@ static void portal(void)
     page_busy = false;
 }
 
+/* --- Apps from outside, with the owner's list --- */
+
+static s3_apps_board_t owner;
+static uint8_t before_all[sizeof part];
+
+/* An empty partition, these files on the card, and the owner's switch. */
+static void owned(bool on)
+{
+    s3_app_save(S3_SYSTEM_ID, S3_PERMIT_KEY, NULL, 0);
+    CHECK(permit_switch(on));
+    owner = board;
+    owner.says = permit_says;
+    owner.allowed = permit_has;
+    memset(part, 0xff, sizeof part);
+    memset(used_kept, 0, sizeof used_kept);
+    file_count = list_count = 0;
+    card_in = true;
+    swapped = NULL;
+    swapped_after = 0;
+    ++lent;
+    s3_apps_start(&owner, 50);
+}
+
+static void restarted(void)
+{
+    power = -1;
+    ++lent;
+    s3_apps_start(&owner, 50);
+}
+
+static void look(void)
+{
+    CHECK(s3_apps_look(work, false));
+    memcpy(before_all, part, sizeof part);
+}
+
+/* Nothing in flash has changed since the last look, a byte. */
+static bool untouched(void)
+{
+    return !memcmp(part, before_all, sizeof part);
+}
+
+/* Opening gives the question, about exactly these bytes. */
+static const s3_apps_question_t *asks(const char *id, const uint8_t *data, uint32_t size)
+{
+    static s3_apps_question_t asked; /* The next open works where it was. */
+    const os_app_t *app;
+    uint8_t d[32];
+    int was = maps;
+    CHECK_EQ(open_app(id, &app), S3_APPS_ASKS);
+    CHECK(maps == was && untouched());
+    memcpy(&asked, work, sizeof asked);
+    sha(data, size, d);
+    CHECK(!memcmp(asked.sha256, d, 32) && asked.size == size && !strcmp(asked.id, id) &&
+          !strcmp(asked.version, ((const os_package_t *)(const void *)data)->version));
+    return &asked;
+}
+
+/* As Enter at the question. */
+static bool yes(const s3_apps_question_t *q)
+{
+    return permit_add(q->sha256, q->replaces ? q->installed : NULL);
+}
+
+static void allow(const uint8_t *data, uint32_t size)
+{
+    uint8_t d[32];
+    sha(data, size, d);
+    CHECK(permit_add(d, NULL));
+}
+
+static bool opened(const char *id, const uint8_t *data, uint32_t size)
+{
+    const os_app_t *app;
+    int was = maps;
+    s3_apps_open_t why = open_app(id, &app);
+    return why == S3_APPS_READY && maps == was + 1 && pin_of(data, size);
+}
+
+static bool refused(const char *id, s3_apps_open_t why)
+{
+    const os_app_t *app;
+    int was = maps;
+    s3_apps_open_t got = open_app(id, &app);
+    CHECK_EQ(got, why);
+    return got == why && maps == was;
+}
+
+static const os_package_t *in_flash(const char *id)
+{
+    const os_package_t *p;
+    for (unsigned page = 0; (p = s3_apps_next(&page));)
+        if (!strcmp(p->id, id))
+            break;
+    return p;
+}
+
+static void outside_off(void)
+{
+    static _Alignas(4) uint8_t chat[SMALL], other[SMALL];
+    make(alpha, "alpha", SMALL, 0x11);
+    make(beta, "beta", SMALL, 0x22);
+    make(gamma_, "gamma", SMALL, 0x33);
+    make(other, "gamma", SMALL, 0x34);
+    make(chat, "chat", SMALL, 0x44);
+    for (int on = 0; on < 2; ++on) {
+        owned(on);
+        list[0] = (listed_t){alpha, SMALL, "alpha"};
+        list[1] = (listed_t){other, SMALL, "gamma"};
+        list_count = 2;
+        put("beta.app", beta, SMALL);
+        put("chat.app", chat, SMALL);
+        put("gamma.app", gamma_, SMALL);
+        put("alpha.app", alpha, SMALL);
+        look();
+        int before = opens;
+        /* A reserved id, also with the bytes on the list, and its file is not
+         * even read. */
+        allow(chat, SMALL);
+        CHECK(refused("chat", S3_APPS_RESERVED) && untouched() && opens == before);
+        CHECK_EQ(s3_apps_install(chat, SMALL), S3_APPS_RESERVED);
+        CHECK(untouched());
+        if (on)
+            continue;
+        allow(beta, SMALL);
+        CHECK(refused("beta", S3_APPS_OFF) && untouched() && opens == before);
+        CHECK_EQ(s3_apps_install(beta, SMALL), S3_APPS_OFF);
+        CHECK(untouched());
+        /* As without the switch: copied, refused and taken away. */
+        CHECK(refused("gamma", S3_APPS_UNLISTED) && !in_flash("gamma"));
+        CHECK(opened("alpha", alpha, SMALL));
+    }
+
+    /* An official app under a reserved id opens as ever. */
+    list[2] = (listed_t){chat, SMALL, "chat"};
+    list_count = 3;
+    CHECK(opened("chat", chat, SMALL));
+}
+
+static void asking(void)
+{
+    make(alpha, "alpha", SMALL, 0x11);
+    make(beta, "beta", SMALL, 0x22);
+    make(gamma_, "gamma", SMALL, 0x33);
+    static _Alignas(4) uint8_t other[SMALL];
+    make(other, "gamma", SMALL, 0x34);
+    owned(true);
+    list[0] = (listed_t){alpha, SMALL, "alpha"};
+    list[1] = (listed_t){other, SMALL, "gamma"};
+    list_count = 2;
+    put("alpha.app", alpha, SMALL);
+    put("beta.app", beta, SMALL);
+    put("gamma.app", gamma_, SMALL);
+    look();
+    /* Declined any number of times it writes nothing. The list names gamma
+     * with this size, and it is asked about like the other. */
+    const s3_apps_question_t *q = NULL;
+    for (int i = 0; i < 3; ++i) {
+        q = asks("gamma", gamma_, SMALL);
+        CHECK(!q->replaces && !q->flash && q->titled);
+        q = asks("beta", beta, SMALL);
+        CHECK(!q->replaces && !q->flash && !q->titled);
+    }
+    CHECK(s3_apps_install(beta, SMALL) == S3_APPS_ASKS && untouched());
+    CHECK(yes(q));
+    CHECK(opened("beta", beta, SMALL));
+    memcpy(before_all, part, sizeof part);
+    asks("gamma", gamma_, SMALL); /* The word was about the other one. */
+    CHECK(opened("alpha", alpha, SMALL));
+
+    /* It may start, and is not official. */
+    const os_package_t *p = in_flash("beta");
+    uint8_t d[32];
+    sha(beta, SMALL, d);
+    uint8_t own[32] = {0};
+    if (p)
+        s3_apps_digest(p, own);
+    CHECK(!memcmp(own, d, 32));
+    CHECK(p && s3_apps_may(p) && !s3_apps_genuine(p) && !s3_apps_official("beta", SMALL, d) && s3_apps_outside(p));
+    const os_package_t *o = in_flash("alpha");
+    CHECK(o && s3_apps_may(o) && s3_apps_genuine(o) && !s3_apps_outside(o));
+    sha(alpha, SMALL, d); /* Also with its bytes on the list. */
+    CHECK(permit_add(d, NULL) && s3_apps_genuine(o) && !s3_apps_outside(o) && permit_drop(d));
+    CHECK_EQ(add(beta, SMALL, 4096), S3_APPS_FOREIGN); /* The Store's way in. */
+
+    /* From flash, after a restart without the card. */
+    card_in = false;
+    restarted();
+    memcpy(before_all, part, sizeof part);
+    CHECK(opened("beta", beta, SMALL) && untouched());
+    CHECK(refused("gamma", S3_APPS_NO_CARD) && untouched());
+    /* With the switch off it stays, and does not open. */
+    CHECK(permit_switch(false));
+    CHECK(refused("beta", S3_APPS_OFF) && untouched());
+    CHECK(!s3_apps_may(p) && s3_apps_outside(p));
+    CHECK(permit_switch(true) && opened("beta", beta, SMALL) && untouched());
+    /* A list that cannot be read is the same as off, and stays as it is. */
+    static const uint8_t broken[34] = {1};
+    uint8_t good[64], now[64];
+    size_t size = s3_app_load(S3_SYSTEM_ID, S3_PERMIT_KEY, good, sizeof good);
+    CHECK(s3_app_save(S3_SYSTEM_ID, S3_PERMIT_KEY, broken, sizeof broken));
+    CHECK(refused("beta", S3_APPS_OFF) && untouched() && !s3_apps_may(p) && !s3_apps_outside(p));
+    CHECK(s3_app_load(S3_SYSTEM_ID, S3_PERMIT_KEY, now, sizeof now) == sizeof broken && !memcmp(now, broken, sizeof broken));
+    CHECK(s3_app_save(S3_SYSTEM_ID, S3_PERMIT_KEY, good, size) && opened("beta", beta, SMALL));
+
+    /* When 31 others were allowed since, it asks again and stays. */
+    for (uint8_t i = 0; i < PERMIT_MAX; ++i) {
+        CHECK(opened("beta", beta, SMALL));
+        memset(d, i, sizeof d);
+        CHECK(permit_add(d, NULL));
+    }
+    q = asks("beta", beta, SMALL);
+    CHECK(!q->replaces && !q->flash && !s3_apps_may(p));
+    /* Also if the list has this version with other bytes. */
+    make(other, "beta", SMALL, 0x23);
+    list[1] = (listed_t){other, SMALL, "beta"};
+    q = asks("beta", beta, SMALL);
+    CHECK(yes(q) && opened("beta", beta, SMALL) && untouched());
+    /* Damaged bytes go, whatever was allowed. */
+    part[mapped_at - S3_APPS + CATALOG_SECTOR + 9] ^= 1;
+    CHECK(refused("beta", S3_APPS_UNLISTED) && !in_flash("beta"));
+}
+
+/* Another build of the same version and size on the card. */
+static void rebuilt(void)
+{
+    static _Alignas(4) uint8_t next_one[SMALL], third[SMALL];
+    const os_app_t *app;
+    const os_package_t *package;
+    uint8_t d[32], old[32];
+    make(beta, "beta", SMALL, 0x22);
+    make(next_one, "beta", SMALL, 0x23);
+    make(third, "beta", SMALL, 0x24);
+    owned(true);
+    put("beta.app", beta, SMALL);
+    look();
+    CHECK(yes(asks("beta", beta, SMALL)) && opened("beta", beta, SMALL));
+    file_count = 0;
+    put("beta-2.app", next_one, SMALL);
+    look();
+    sha(beta, SMALL, old);
+    for (int i = 0; i < 2; ++i) {
+        const s3_apps_question_t *q = asks("beta", next_one, SMALL);
+        CHECK(q->replaces && q->flash && !memcmp(q->installed, old, 32));
+        /* Esc. */
+        CHECK_EQ(s3_apps_open_flash(find("beta"), work, &app, &package), S3_APPS_READY);
+        CHECK(app && package && pin_of(beta, SMALL) && untouched());
+    }
+    CHECK(yes(asks("beta", next_one, SMALL)));
+    sha(next_one, SMALL, d);
+    CHECK(permit_has(d) && !permit_has(old));
+    CHECK(opened("beta", next_one, SMALL) && whole("beta", next_one, SMALL));
+
+    /* The one in flash is not allowed any more, so there is no other way. */
+    CHECK(permit_drop(d));
+    file_count = 0;
+    put("beta-3.app", third, SMALL);
+    look();
+    const s3_apps_question_t *q = asks("beta", third, SMALL);
+    CHECK(q->replaces && !q->flash && !memcmp(q->installed, d, 32));
+    CHECK_EQ(s3_apps_open_flash(find("beta"), work, &app, &package), S3_APPS_ASKS);
+    CHECK(!app && !package && untouched());
+    q = (const s3_apps_question_t *)(const void *)work;
+    CHECK(!memcmp(q->sha256, d, 32) && !q->replaces);
+    CHECK_EQ(s3_apps_open_flash(-1, work, &app, &package), S3_APPS_GONE);
+
+    /* With the card out it is about the one in flash. */
+    CHECK(permit_add(d, NULL));
+    card_in = false;
+    CHECK(opened("beta", next_one, SMALL) && untouched());
+    card_in = true;
+
+    /* A file that is damaged or too new is not asked about. The version in
+     * flash opens, and without one the reason is the file's. */
+    static _Alignas(4) uint8_t bad[SMALL];
+    memcpy(bad, third, SMALL);
+    bad[SMALL - 1] ^= 1;
+    files[0].data = bad;
+    CHECK(opened("beta", next_one, SMALL) && untouched());
+    make(bad, "gamma", SMALL, 0x25);
+    bad[SMALL - 1] ^= 1;
+    put("gamma.app", bad, SMALL);
+    make(third, "delta", SMALL, 0x26);
+    ((os_package_t *)(void *)third)->needs = 51;
+    ((os_package_t *)(void *)third)->crc = catalog_crc(0, third + 16, SMALL - 16);
+    put("delta.app", third, SMALL);
+    look();
+    CHECK(refused("gamma", S3_APPS_GONE) && refused("delta", S3_APPS_TOO_NEW) && untouched());
+}
+
+/* The author's case: a build of one's own of the version on the list. */
+static void own_build(void)
+{
+    static _Alignas(4) uint8_t mine[SMALL];
+    const os_app_t *app;
+    const os_package_t *package;
+    make(alpha, "alpha", SMALL, 0x11);
+    make(mine, "alpha", SMALL, 0x12);
+    owned(true);
+    list[0] = (listed_t){alpha, SMALL, "alpha"};
+    list_count = 1;
+    CHECK_EQ(s3_apps_install(alpha, SMALL), S3_APPS_READY);
+    put("mine.app", mine, SMALL);
+    look();
+    /* The official one is not lost for the question. */
+    const s3_apps_question_t *q = asks("alpha", mine, SMALL);
+    CHECK(q->replaces && q->flash);
+    CHECK_EQ(s3_apps_open_flash(find("alpha"), work, &app, &package), S3_APPS_READY);
+    CHECK(pin_of(alpha, SMALL) && untouched());
+    CHECK(yes(asks("alpha", mine, SMALL)) && opened("alpha", mine, SMALL) && whole("alpha", mine, SMALL));
+    for (int card = 1; card >= 0; --card) {
+        card_in = card;
+        restarted();
+        memcpy(before_all, part, sizeof part);
+        CHECK(permit_switch(false));
+        for (int i = 0; i < 2; ++i)
+            CHECK(refused("alpha", S3_APPS_UNLISTED) && untouched());
+        CHECK(permit_switch(true) && opened("alpha", mine, SMALL) && untouched());
+        CHECK(s3_apps_outside(in_flash("alpha")) && !s3_apps_genuine(in_flash("alpha")));
+    }
+    /* The official bytes take its place, though the version is the same. */
+    CHECK_EQ(add(alpha, SMALL, 4096), S3_APPS_READY);
+    CHECK(whole("alpha", alpha, SMALL) && !s3_apps_outside(in_flash("alpha")));
+    /* And an allowed package from memory takes it again. */
+    CHECK_EQ(s3_apps_install(mine, SMALL), S3_APPS_READY);
+    CHECK(whole("alpha", mine, SMALL));
+}
+
+/* A whole build in flash that is neither official nor allowed. With the switch
+ * on the owner is asked about it. With the switch off it is as without the
+ * switch: it goes if the list names its version with other bytes, and stays,
+ * refused, if the list does not know it. */
+static void unknown_build(void)
+{
+    static _Alignas(4) uint8_t old[SMALL];
+    uint8_t d[32];
+    make(alpha, "alpha", SMALL, 0x11);
+    make(old, "alpha", SMALL, 0x12);
+    sha(old, SMALL, d);
+    for (int named = 0; named < 2; ++named)
+        for (int card = 0; card < 2; ++card) {
+            owned(true);
+            list[0] = (listed_t){alpha, SMALL, "alpha"};
+            list_count = named;
+            CHECK(permit_add(d, NULL));
+            CHECK_EQ(s3_apps_install(old, SMALL), S3_APPS_READY);
+            CHECK(permit_drop(d) && !permit_has(NULL));
+            look();
+            card_in = card;
+            for (int i = 0; i < 2; ++i) {
+                const s3_apps_question_t *q = asks("alpha", old, SMALL);
+                CHECK(!q->replaces && !q->flash);
+            }
+            CHECK(permit_switch(false));
+            CHECK(refused("alpha", named ? S3_APPS_UNLISTED : S3_APPS_OFF));
+            CHECK((in_flash("alpha") == NULL) == named);
+            CHECK(named || untouched());
+        }
+    /* Its place is free for the right bytes. */
+    CHECK_EQ(s3_apps_install(alpha, SMALL), S3_APPS_READY);
+    CHECK(opened("alpha", alpha, SMALL));
+}
+
+/* An old version of an official app and a build of someone else under its id
+ * look the same here, so they get the same answer, which points to the Store.
+ * Only an id that no official app has is from outside. */
+static void titles(void)
+{
+    static _Alignas(4) uint8_t old[SMALL], mine[SMALL], mail[SMALL], letters[SMALL];
+    static s3_known_t rows[2];
+    const uint8_t *const builds[] = {old, mine};
+    version(alpha, "alpha", "2.0.0", 0x11);
+    version(old, "alpha", "1.0.0", 0x12);
+    version(mine, "alpha", "3.0.0", 0x13);
+    version(mail, "mail", "2.0.0", 0x44);
+    version(letters, "mail", "1.0.0", 0x45);
+    make(large, "alpha", LARGE, 0x55);
+    make(beta, "beta", SMALL, 0x22);
+    row(&rows[0], "mail", mail, SMALL);
+    row(&rows[1], "alpha", alpha, SMALL);
+    /* The stored list names the id, with this size or another, or only the
+     * system's own table does. */
+    for (int from = 0; from < 3; ++from)
+        for (int i = 0; i < 2; ++i) {
+            const uint8_t *build = builds[i];
+            owned(true);
+            list[0] = (listed_t){mail, SMALL, "mail"};
+            list[1] = from ? (listed_t){large, LARGE, "alpha"} : (listed_t){alpha, SMALL, "alpha"};
+            list_count = from < 2 ? 2 : 0;
+            owner.known = rows;
+            owner.known_count = from < 2 ? 0 : 2;
+            put("alpha.app", build, SMALL);
+            put("beta.app", beta, SMALL);
+            put("mail.app", letters, SMALL);
+            look();
+            CHECK(asks("alpha", build, SMALL)->titled && !asks("beta", beta, SMALL)->titled);
+            CHECK(refused("mail", S3_APPS_UNLISTED));
+            CHECK(permit_switch(false));
+            CHECK(refused("alpha", S3_APPS_UNLISTED) && !in_flash("alpha"));
+            CHECK(refused("beta", S3_APPS_OFF) && refused("mail", S3_APPS_UNLISTED));
+            uint8_t d[32];
+            sha(build, SMALL, d);
+            CHECK(s3_apps_says("alpha", d) == S3_APPS_UNLISTED && s3_apps_install(build, SMALL) == S3_APPS_UNLISTED);
+            /* The same for the one in flash, which stays. */
+            CHECK(permit_switch(true) && permit_add(d, NULL));
+            CHECK(s3_apps_says("alpha", d) == S3_APPS_READY && s3_apps_install(build, SMALL) == S3_APPS_READY);
+            CHECK(permit_drop(d));
+            card_in = false;
+            restarted();
+            memcpy(before_all, part, sizeof part);
+            CHECK(asks("alpha", build, SMALL)->titled);
+            CHECK(permit_switch(false) && refused("alpha", S3_APPS_UNLISTED) && untouched());
+            /* Damaged, it goes, and the advice is the same. */
+            CHECK(permit_switch(true));
+            const os_package_t *p = in_flash("alpha");
+            CHECK(p);
+            if (p)
+                part[(const uint8_t *)p - part + CATALOG_SECTOR + 9] ^= 1;
+            CHECK(refused("alpha", S3_APPS_UNLISTED) && !in_flash("alpha"));
+        }
+}
+
+/* Flash is full, and what could make room goes only after a yes. */
+static void no_room(void)
+{
+    static const char *const ids[] = {"a", "b", "c", "d", "e"};
+    static _Alignas(4) uint8_t small[5][SMALL], newer[SMALL];
+    make(beta, "beta", SMALL, 0x22);
+    for (int card = 1; card >= 0; --card) {
+        owned(true);
+        for (int i = 0; i < PAGES - 1; ++i) {
+            make(small[i], ids[i], SMALL, (uint8_t)(0x70 + i));
+            allow(small[i], SMALL);
+            CHECK_EQ(s3_apps_install(small[i], SMALL), S3_APPS_READY);
+        }
+        if (card)
+            put("a.app", small[0], SMALL);
+        put("beta.app", beta, SMALL);
+        look();
+        const s3_apps_question_t *q = asks("beta", beta, SMALL);
+        CHECK(yes(q));
+        if (card) {
+            CHECK(opened("beta", beta, SMALL) && !in_flash("a") && in_flash("b"));
+        } else {
+            CHECK(refused("beta", S3_APPS_FULL) && untouched());
+            /* A new build without room: the one before opens, or is asked
+             * about when it may not. It is not lost. */
+            make(newer, "c", SMALL, 0x7f);
+            put("c.app", newer, SMALL);
+            allow(newer, SMALL);
+            look();
+            CHECK(opened("c", small[2], SMALL) && untouched());
+            uint8_t d[32];
+            sha(small[2], SMALL, d);
+            CHECK(permit_drop(d));
+            asks("c", small[2], SMALL);
+        }
+    }
+}
+
+/* The file changes between the question and the end of the copy. */
+static void changed_file(void)
+{
+    static uint8_t twin[SMALL], other[SMALL];
+    static const uint8_t polynomial[] = {0x41, 0x06, 0x71, 0xdb, 0x01};
+    make(beta, "beta", SMALL, 0x22);
+    make(other, "beta", SMALL, 0x23);
+    /* The same CRC-32 too, see replaced. */
+    memcpy(twin, beta, SMALL);
+    for (unsigned i = 0; i < sizeof polynomial; ++i)
+        twin[CATALOG_SECTOR + 100 + i] ^= polynomial[i];
+    for (int i = 0; i < 2; ++i) {
+        const uint8_t *data = i ? twin : other;
+        owned(true);
+        put("beta.app", beta, SMALL);
+        look();
+        CHECK(yes(asks("beta", beta, SMALL)));
+        /* Same name, size and time, so only its bytes tell. */
+        files[0].data = data;
+        CHECK(yes(asks("beta", data, SMALL)));
+        CHECK(opened("beta", data, SMALL));
+    }
+    /* After it was hashed: the copy is checked again and goes. */
+    owned(true);
+    put("beta.app", beta, SMALL);
+    look();
+    CHECK(yes(asks("beta", beta, SMALL)));
+    swapped = twin;
+    swapped_from = CATALOG_SECTOR;
+    swapped_after = opens + 1;
+    CHECK(refused("beta", S3_APPS_FOREIGN) && !in_flash("beta"));
+    memcpy(before_all, part, sizeof part);
+    static uint8_t mixed[SMALL];
+    memcpy(mixed, twin, SMALL);
+    asks("beta", mixed, SMALL);
+    swapped = NULL;
+    swapped_after = 0;
+    CHECK(opened("beta", beta, SMALL));
+}
+
+/* Cut at any change, the old build or the new one is there, whole, and
+ * nothing opens that was not allowed. */
+static void cut_copy(void)
+{
+    static _Alignas(4) uint8_t newer[SMALL], a[SMALL];
+    static uint8_t kept[sizeof part];
+    const os_app_t *app;
+    version(beta, "beta", "1.0.0", 0x22);
+    version(newer, "beta", "1.1.0", 0x23);
+    make(a, "a", SMALL, 0x70);
+    owned(true);
+    allow(beta, SMALL);
+    allow(newer, SMALL);
+    allow(a, SMALL);
+    CHECK_EQ(s3_apps_install(a, SMALL), S3_APPS_READY);
+    CHECK_EQ(s3_apps_install(beta, SMALL), S3_APPS_READY);
+    put("beta.app", newer, SMALL);
+    look();
+    memcpy(kept, part, sizeof part);
+    long all = programs + erases;
+    CHECK(opened("beta", newer, SMALL));
+    all = programs + erases - all;
+    CHECK(all > 80);
+    bool new_one = false;
+    for (long at = 0; at <= all; ++at) {
+        memcpy(part, kept, sizeof part);
+        restarted();
+        power = at;
+        s3_apps_open_t why = open_app("beta", &app);
+        CHECK(at < all || why == S3_APPS_READY);
+        card_in = false;
+        restarted();
+        CHECK(whole("a", a, SMALL));
+        bool now = whole("beta", newer, SMALL);
+        CHECK(now || (!new_one && whole("beta", beta, SMALL)));
+        CHECK(opened("beta", now ? newer : beta, SMALL));
+        new_one = now;
+        card_in = true;
+        CHECK(opened("beta", newer, SMALL));
+    }
+    CHECK(new_one);
+}
+
+/* An app that opens files, or with no endings one that does not say so. */
+static void opener(uint8_t *out, const char *id, const char *v, uint8_t fill, const char *endings, uint32_t bytes)
+{
+    version(out, id, v, fill);
+    os_package_t *p = (os_package_t *)(void *)out;
+    if (bytes) {
+        p->opens = sizeof *p + 19;
+        CHECK(p->opens + bytes <= 160);
+        memcpy(out + p->opens, endings, bytes);
+    }
+    p->crc = catalog_crc(0, out + 16, SMALL - 16);
+}
+
+/* "id" and + for official, with r, o or m for the state. */
+static const char *openers(const char *ending)
+{
+    static const opener_known_t known[] = {
+        {"txt", "alpha", "Alpha", NULL}, {"txt", "gone", "Gone", NULL}, {NULL, NULL, NULL, NULL}};
+    static char out[200];
+    opener_list_t l;
+    opener_start(&l, ending, known);
+    s3_apps_openers(&l);
+    unsigned n = 0;
+    out[0] = 0;
+    for (int i = 0; i < l.count; ++i)
+        n += (unsigned)snprintf(out + n, sizeof out - n, "%s%s:%c ", l.list[i].id, l.list[i].official ? "+" : "",
+                                "rom"[l.list[i].state]);
+    return out;
+}
+
+/* The apps for an ending, in flash and on the card, with an app open. */
+static void opening_files(void)
+{
+    static _Alignas(4) uint8_t a[SMALL], b[SMALL], c[SMALL], d[SMALL], e[SMALL], f[SMALL];
+    static const char txt[] = "txt\0", both[] = "gb\0txt\0";
+    s3_apps_start(&board, 50);
+    memset(part, 0xff, sizeof part);
+    list_count = file_count = 0;
+    card_in = true;
+
+    /* Flash alone: alpha is from before it named its endings, delta says nothing at all. */
+    opener(a, "alpha", "1.0.0", 1, NULL, 0);
+    opener(b, "beta", "1.0.0", 2, both, sizeof both);
+    opener(d, "delta", "1.0.0", 4, NULL, 0);
+    memcpy(part, a, SMALL);
+    memcpy(part + OS_APP_PAGE, b, SMALL);
+    memcpy(part + 2 * OS_APP_PAGE, d, SMALL);
+    list[list_count++] = (listed_t){a, SMALL, "alpha"};
+    reboot();
+    CHECK(!strcmp(openers("txt"), "beta:r alpha+:o gone+:m "));
+    CHECK(!strcmp(openers("gb"), "beta:r "));
+    CHECK(!strcmp(openers("nes"), ""));
+
+    /* The card: a newer alpha that names it, an older beta that does not, and
+     * gamma in two versions, of which the older one alone opens gb. */
+    opener(c, "alpha", "1.1.0", 5, txt, sizeof txt);
+    opener(e, "gamma", "2.0.0", 6, txt, sizeof txt);
+    opener(f, "gamma", "1.0.0", 7, both, sizeof both);
+    static _Alignas(4) uint8_t g[SMALL];
+    opener(g, "beta", "0.9.0", 8, NULL, 0);
+    put("1.app", f, SMALL);
+    put("2.app", e, SMALL);
+    put("3.app", c, SMALL);
+    put("4.app", g, SMALL);
+    list[list_count++] = (listed_t){e, SMALL, "gamma"};
+    CHECK(s3_apps_look(work, false));
+    page_busy = true; /* As while an app is open: the list is empty, this works. */
+    ++lent;
+    CHECK_EQ(s3_apps_count(), 0);
+    long before = programs + erases;
+    CHECK(!strcmp(openers("txt"), "alpha+:r gamma+:r beta:r gone+:m "));
+    CHECK(!strcmp(openers("gb"), "beta:r "));
+    CHECK_EQ(programs + erases, before);
+    page_busy = false;
+
+    /* With a shelf that was cut off, only flash counts. */
+    part[(PAGES - 1) * OS_APP_PAGE + 40] ^= 1;
+    CHECK(!strcmp(openers("txt"), "beta:r alpha+:o gone+:m "));
+    file_count = 0;
+    list_count = 0;
+    memset(part, 0xff, sizeof part);
+    reboot();
+}
+
+/* Pages given up for a guest, and its pages after a restart. */
+static void yielding(void)
+{
+    static _Alignas(4) uint8_t room[S3_APPS_WORK];
+    static _Alignas(16) uint8_t own[S3_APPS_STATE];
+    make(alpha, "alpha", SMALL, 0x11);
+    make(beta, "beta", SMALL, 0x22);
+    list[0] = (listed_t){alpha, SMALL, "alpha"};
+    list[1] = (listed_t){beta, SMALL, "beta"};
+    list_count = 2;
+    memset(part, 0xff, sizeof part);
+    file_count = 0;
+    reboot();
+    CHECK_EQ(s3_apps_install(alpha, SMALL), S3_APPS_READY);
+    CHECK_EQ(s3_apps_install(beta, SMALL), S3_APPS_READY);
+    CHECK_EQ(s3_apps_yield(PAGES, true, room), -1);
+    CHECK_EQ(s3_apps_yield(4, false, room), 1);
+    CHECK_EQ(s3_apps_count(), 2);
+    uint32_t before = s3_apps_generation();
+    CHECK_EQ(s3_apps_yield(3, false, room), 0);
+    CHECK(s3_apps_generation() != before && s3_apps_count() == 2);
+    CHECK(whole("alpha", alpha, SMALL) && whole("beta", beta, SMALL));
+    /* The guest may look like an app. It is none, also after a restart. */
+    memcpy(part, alpha, SMALL);
+    strcpy(((os_package_t *)(void *)part)->id, "guest");
+    s3_apps_writable(true);
+    CHECK(!s3_apps_erase(2 * OS_APP_PAGE, CATALOG_SECTOR) && s3_apps_erase(5 * OS_APP_PAGE, CATALOG_SECTOR));
+    CHECK(!s3_apps_write(3 * OS_APP_PAGE - 4, alpha, 4));
+    s3_apps_writable(false);
+    s3_apps_taken(3);
+    reboot();
+    CHECK(s3_apps_count() == 2 && s3_apps_find("guest") < 0);
+    unsigned page = 0;
+    CHECK(s3_apps_next(&page) == (const void *)(part + 3 * OS_APP_PAGE));
+    CHECK_EQ(s3_apps_room(), 0);
+    /* It is gone, and the pages are back. */
+    memset(part, 0, 4);
+    s3_apps_taken(0);
+    CHECK(s3_apps_count() == 2 && s3_apps_room() == 3 * OS_APP_PAGE);
+    /* No memory, no answer. */
+    page_busy = true;
+    reboot();
+    CHECK_EQ(s3_apps_yield(3, false, room), -1);
+    s3_apps_lend(own);
+    CHECK_EQ(s3_apps_yield(3, false, room), 0);
+    s3_apps_lend(NULL);
+    page_busy = false;
+    s3_apps_taken(0);
+}
+
 int main(void)
 {
     callbacks();
@@ -1042,7 +1725,18 @@ int main(void)
     installing();
     newest();
     portal();
+    outside_off();
+    asking();
+    rebuilt();
+    own_build();
+    unknown_build();
+    titles();
+    no_room();
+    changed_file();
+    cut_copy();
+    opening_files();
+    yielding();
     if (!test_failures)
-        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, superseded versions, installs and the Portal's changes\n");
+        printf("ok    the apps on the card: flash callbacks, gate, opening, replaced files, superseded versions, installs, the apps for a file, the Portal's changes and apps from outside\n");
     TEST_END();
 }

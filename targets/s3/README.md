@@ -4,7 +4,8 @@ The system boots a five-tool desktop from flash or temporarily over USB.
 The loader, startup, scheduler, flash store, keyboard and display drivers
 live here. It reuses the SumiOS renderer, fonts, icons and QR app.
 It runs on one core with static memory. The other core has
-[Espressif's closed Wi-Fi driver](vendor/README.md) and nothing else. The interactive
+[Espressif's closed Wi-Fi driver](vendor/README.md), or, while a large app is open,
+[sends a part of its pictures](#pictures-from-the-second-core). The interactive
 flash build keeps notes, a timer preset, QR records, volume and display preferences
 across boots. The package build has a [read/write microSD driver](card/README.md)
 and supports [signed native A/B updates](update/README.md) on a disposable
@@ -56,9 +57,10 @@ Paint, Reader, Music, IR Remote, Recorder, Tuner, [Passwords](app.md#passwords-a
 GitHub, Docker, Radio, SSH and VPN from packages. The system has no list
 of them: it shows the apps it [finds in flash and on the card](card/README.md#apps).
 The last eleven use the [network services](svc/README.md) over Wi-Fi. The
-tour opens 30 of 35 packages. It runs without a network, so Radio and VPN stay
-closed. Game Boy, NES and PICO-8 have a test of their own. Use only
-disposable test credentials in the native vault.
+tour opens 30 of 34 packages. It runs without a network, so Radio and VPN stay
+closed. NES and PICO-8 have a test of their own, which also installs Game Boy
+and SNES from a virtual microSD card. Use only disposable test credentials in
+the native vault.
 
 Keyboard and Mouse starts disconnected. Ctrl+U switches the USB port
 between serial and wired HID. Tab cycles through typing, mouse, slides
@@ -68,14 +70,15 @@ above [Espressif's controller](vendor/README.md#bluetooth).
 
 In this build, Settings → Update installs a [signed update from the card](update/README.md).
 Settings → Portal has the [USB Portal](net/README.md) and a row to
-[transfer a file or install an official app over USB](transfer.md). The small
+[transfer a file or install an app over USB](transfer.md). The small
 launcher of the test sessions has them under System, C, with a
 [check of the card](card/README.md).
 A trusted computer with an NCM
 driver can pair at `http://192.168.77.1` and transfer files. G0 keeps it
 running behind the launcher and small apps. Esc on its page closes
 all Portal sessions and restores the serial port. Tests use a simulated
-cable. The Portal is not reachable over Wi-Fi.
+cable. **Wi-Fi Portal** in the same place serves the same pages to the own
+network, [with some of them kept for the cable](net/README.md#over-wi-fi).
 The app partition, `cardputer/with-apps/apps.bin`, holds the six apps in [preinstalled.txt](../../apps/preinstalled.txt). The system recognizes all built packages. The [test tour](boot/emulator/tour.txt) uses a separate image. Use a spare card with
 backed-up data. File operations are experimental and can modify the card.
 
@@ -164,6 +167,22 @@ whole 65,280 byte frame, so its memory is free for others when no app runs.
 The rescue and the images without the DMA still draw a whole frame and send
 it with `s3_panel_draw`.
 
+Two things lie over any finished strip, whoever drew it: the
+[badge](badge.c) of the keyboard layout for a second, and the
+[banner](banner.h) with a sign, a title and a line for four. While the badge
+shows, the banner waits underneath, as both use the top of the screen.
+
+A [screenshot](shot.h) is the prepared picture without those two, composed by
+the same code. Its memory is the two strips, which are idle between
+pictures: a kilobyte for the [encoder](../../components/shot/include/shot/png.h),
+one for the open file and eight rows of the picture. A frame of an app is read
+where it lies. A screen of the system has no frame, so it is composed 17
+times for its 135 rows, with a sum each time that shows whether it is still the
+same picture. If not, the file starts again, at most five times. Each turn of the
+scheduler composes once or writes about one sector of data, with the sectors
+of the table that go with it, and the sound runs in between. Drawing, keys
+and the counting views wait until the end.
+
 The host previews compose every picture twice by strips, in another order and
 piece size, and check it against the whole frame where there is one. They send
 it over a model of the board too, with failed transfers.
@@ -173,8 +192,7 @@ it over a model of the board too, with failed transfers.
 The package build starts in the [SumiOS shell](home.c), the first time with
 its setup. Choose a language, a time and a city. Press Enter without editing
 the time to skip it. The next boot opens the home screen. Press Enter to see
-the apps, or type part of a name in English, Polish or Russian to find an app or a
-setting. In a build with Wi-Fi the [Store](svc/README.md#store) stands before
+the apps, or type part of a name to find an app or a setting. In a build with Wi-Fi the [Store](svc/README.md#store) stands before
 Settings and installs, updates and removes official apps. Games opens the two
 cover images from the same packages. G0 returns from an app or a settings page
 and does nothing on quiet home. In an unfinished setup it goes back to the
@@ -273,8 +291,8 @@ test data, `hid` 5,120 and `arena` 2,048 (`plan.py --room`), which moves the
 stack, the service connection and the arena's start. `voice`, `vault`, `portal`, `card` and `recovery` do not link
 the service objects, keep the old layout and do not cover the plan.
 The RAM build requires the 40 MHz crystal of the ROM's download mode. A cold
-boot [sets the CPU clock itself](clock.md) before anything counts cycles.
-The rescue stays on the crystal. Delays and elapsed milliseconds use the
+boot [sets the CPU clock itself](clock.md) before anything counts cycles, then
+the [speed of the flash](flash_speed.md). The rescue stays on the crystal. Delays and elapsed milliseconds use the
 frequency that then runs.
 
 The [scheduler](scheduler.c) runs callbacks cooperatively on the same
@@ -315,7 +333,8 @@ Both run in the background. The stopwatch wraps at 100 minutes. System shows the
 In System press S for Settings. Select a row with Up or Down and change it
 with Left, Right or Enter. Defaults are English, brightness 7/10 and a
 one-minute screen timeout. The primary desktop also has a volume control
-from 0 (muted) to 10, initially 5. Polish and Russian are also available. The [backlight](panel.md)
+from 0 (muted) to 10, initially 5. The other languages are French, German,
+Polish, Russian and Spanish. The [backlight](panel.md)
 dims ten seconds before shutdown. The first key wakes a dark screen without
 acting on the current selection. Choose Never to keep the display on.
 See `settings-pl.png`, `flash-pl.png` and `rescue.png` in `build/s3`.
@@ -389,6 +408,103 @@ reads it once the take has begun. Until the app is open the last picture stays,
 after 300 ms with "Opening…" in its place, and no key goes anywhere but Esc and
 `G0`, which cancel. If the USB drive gets the card meanwhile, the launch ends.
 
+### Pictures from the second core
+
+A picture takes 13.4 ms on the wire, and an emulator has 16.7 ms for a frame.
+[send.c](send.c) lets CPU1 finish the transfer while CPU0 starts emulating
+the next frame. The closed radio driver is off while an app holds the arena.
+[core1.c](core1.c) keeps the two users of CPU1 apart.
+
+**Direct display.** GBA calls [os_frame_acquire](../../sdk/include/sumios/app.h)
+before touching the surface, including menus. Normally CPU0 sends two strips. CPU1
+reads the rest directly while CPU0 runs the game and polls the keyboard.
+If nothing touched the surface, an unobstructed frame stays on screen.
+
+CPU0 queues lines of the next 240 × 160 picture with `os_frame_bgr555`.
+CPU1 finishes reading the preceding picture before it scales these lines
+into the same surface. Once the last two strips are in DMA buffers,
+CPU1 can scale queued lines between polls, before the panel finishes
+the transfer. The ring holds 30 entries in the space normally used for
+the copy. While the previous surface is busy, CPU0 can pack up to eight
+identical consecutive rows into one entry before publishing it. CPU1
+scales the first row and repeats the filtered result for the remaining
+output rows. The limit keeps G0 polling frequent.
+The gap in the ring keeps the preceding source row readable,
+so identical rows can reuse the previous horizontal pass. For a changed
+line CPU1 expands each source colour once into scratch space. Both passes
+keep the same five fractional bits as GBA's software scaler.
+
+Each group of six or seven input rows starts with a row that only
+initializes the horizontal filter. When fewer than seven slots remain
+and CPU1 has finished reading the old picture, CPU0 scales a whole
+group instead of waiting. It uses separate history and writes disjoint
+output rows. CPU1 publishes the picture number as soon as both final
+strips are in DMA buffers.
+
+GBA in Auto checks `os_frame_ready` after VBlank. If CPU1 still needs
+the old surface the game can advance without drawing. At least one in
+five emulated frames still draws. If a plain picture still has
+queued rows at presentation, CPU0 publishes the end of that picture in
+the ring and lends the idle panel to CPU1. CPU1 scales up to this boundary,
+opens the window and sends all the strips before consuming any rows from
+the next picture. Overlays still need the finished surface on CPU0.
+
+After an unobstructed frame the game can update just the middle
+208 columns by streaming lines without acquiring the surface. Any direct
+pixel access through acquire, a badge or a restart restores the full
+240-column window. Without CPU1, GBA scales the picture itself.
+
+**Copied display.** Other large apps can overwrite their frame immediately.
+CPU0 composes the first ten of the 15 strips from the app's frame and sends them.
+On the way it copies the other 80 columns, while it would only wait for a strip.
+When the eighth has left and the last two are queued, it writes the number of the
+picture into a word. CPU1 looks at that word every 50 µs, and the strip on the wire
+takes 0.87 ms. It sends the rest out of the copy and writes the number into a word
+of its own. In between SPI2, the panel, DMA channel 1, the strips, their queue and
+the copy are CPU1's. CPU0 waits only if it has the next picture before that.
+
+CPU1 runs from internal RAM with its caches shut, so CPU0 may write the flash
+meanwhile. `ramcheck.py` follows it from `s3_send_entry`. CPU0 handles display
+resets after errors.
+
+For large emulators CPU1 starts before the first app callback. Between
+pictures it [samples G0](g0.h) independently. CPU0 consumes a debounced
+press once, even if a single call outlasts the whole tap. It still runs
+the normal home and close paths. A button held at startup needs a release
+first.
+
+A forced restart requires two seconds of uninterrupted hold within the
+same emulator callback, followed by a debounced release. CPU0 changes an
+odd generation to even on return, before each card sector transfer and
+before saving settings. It resumes with a new generation. CPU1 can claim
+only the exact odd generation it observed. The atomic exchange lets either
+the return or the reset proceed. CPU1 marks the restart as requested in
+RTC memory and resets the digital core without running app code. There
+is no final save on this path. If CPU1 is unavailable, the ordinary G0
+poll and the hardware watchdog still work.
+
+The copy lies in what the plan has free beside the arena (`send-high`, `send-low`),
+so no app gets a smaller block. Its width follows from their size: another
+4,352 bytes are another 16 columns and 0.87 ms.
+
+CPU0 shows a picture itself, as before, when something lies over the app's frame,
+such as the layout's badge, and on a board whose display works by the CPU's FIFO.
+It takes the display back when
+
+- the display reports an error: until the app closes,
+- CPU1 faults or exceeds the 20 ms transfer limit (25 ms for direct display).
+  It stays off until the next system start.
+
+A line that begins with `D` says so on the UART. It has the reason (`S3_SEND_...`
+in [send.h](send.h)), and for a fault the address, and the kind over the cause.
+In the dark and before the app closes CPU1 goes into its reset.
+A fault on CPU0 stops it first. `S3_SEND=0` in the environment builds an image
+without all this.
+
+    make build/host/test_s3_send        # with the display driver on a model board
+    make build/host/test_s3_send_order  # the hand-over, its steps in any order
+    make test-s3-send-code              # the copy and the turn as assembled, and their cycles
+
 ### IR Remote
 
 The [Remote app](../../apps/remote/app.c) reads optional presets from
@@ -429,7 +545,11 @@ and the effect of long SD writes still need a device check.
 [Recorder](../../apps/recorder/app.c) and [Tuner](../../apps/tuner/app.c)
 share a [foreground PCM service](pcm.c) at 11,025 Hz. Recorder writes
 `/recordings/S0001.wav` and subsequent numbers. Enter starts and stops,
-Space pauses or resumes. Tuner requests microphone input when opened.
+Space pauses or resumes. A recording ends by itself with 128 KiB left on
+the card, since a write that fails would lose all of it. Recorder looks at
+the free space before the microphone starts and after each write. On a card
+without a count of its free clusters the first look can take seconds, so a
+picture says what goes on. Tuner requests microphone input when opened.
 Tab switches between guitar and chromatic modes. Left and Right change
 the reference pitch. Stop background playback before opening either
 app. Closing an app releases its audio device.
@@ -439,8 +559,25 @@ output sample four times. It accepts up to 512 samples per call.
 The microphone and DAC share a DMA ring. One block lasts about 5.8 ms,
 so several blocks can finish while the app draws a single frame. Each
 turn of the foreground audio task processes the available blocks, up to
-one full ring. Recorder waits for the previous playback chunk to enter
-that ring before the next draw. Game Boy, NES, PICO-8 and Video also refill free DMA
+one full ring, which is 58 ms.
+
+A memory card may stay busy for 250 ms, and nothing else runs while a file
+call waits for it. So the [waits for the card](card/blocks.c) move finished
+blocks into the queue of the package. Recorder's queue holds 4096 samples,
+371 ms. It lies in the page above the app's memory for as long as the
+microphone is on. If no 8 KiB are free there, the queue has 1024 samples,
+93 ms. A full queue leaves the next blocks in the ring. When the ring is
+full too, or a pause of 58 ms has no file call in it, the microphone goes
+off. The queue stays until the app closes, so Recorder still writes what
+is in it to the file. Tuner and Analyser want the newest sound: the ring
+starts again with an empty queue, and the codec is left as it is. The same
+holds for every package during the warm-up, when nothing is heard yet. A
+codec that does not answer, 60 ms without a block, and a DMA link that
+stops before all blocks of the ring are full remain errors. The built-in
+voice notes have the ring alone.
+
+Recorder waits for the previous playback chunk to enter that ring before
+the next draw. Game Boy, NES, PICO-8 and Video also refill free DMA
 blocks when queuing samples during a draw. The [SDK](../../sdk/include/sumios/devices.h) and the
 built-in voice notes use different sample rates and file paths.
 
@@ -544,6 +681,7 @@ that the system uses is stored as 0, as it may be a piece of data.
 | 0x50000080, 108 bytes | The loader's handoff |
 | 0x50000100, 188 bytes | The last crash and the current run |
 | 0x500001C0, 40 bytes | [The clock](#the-clock-over-a-restart) |
+| 0x50000200, 552 bytes | [A file on its way to another app](#a-file-for-another-app), cleared at every start |
 
 The confirmed system's restarts are not failed trials: the pending flag is
 already clear. An app that crashes is never opened by itself. For a system
@@ -613,9 +751,25 @@ temperature. A factory reset keeps the time.
 
 Before `@sumios-s3-running` the system sends one line over USB serial:
 `C`, the reset cause, the measured period of a tick in us / 2^20 (0 for none)
-and the time in UTC seconds (0 for none), all in hexadecimal.
+and the time in UTC seconds (0 for none), all in hexadecimal. Two more, `M` and
+`N`, say [how it reads the flash](flash_speed.md#what-a-start-says).
 
 What such a clock counts for is in [the services' notes](svc/README.md#what-a-clock-proves).
+
+## A file for another app
+
+[`openwith.c`](openwith.c) hands a file from one app to another: `os_opener`,
+`os_open_with` and `os_opened` of the SDK. The path, the app it is for and the
+app that asked lie in RTC slow memory, as 552 bytes are too much for the RAM.
+Unlike the records before it the note does not count after a restart:
+`probe` clears it before the library starts. It is also cleared whenever home
+is in front, so G0, a refusal and a wait that was given up end it. A lock keeps
+the file for an app that has not asked for it yet, and forgets the way back.
+
+The order of the apps, the rules for a path and the note itself are in
+[`opener.c`](../../components/system/src/opener.c), which knows no hardware. The
+apps come from the packages in flash and the shelf behind them, read in place,
+as the library has no memory while an app is open.
 
 ## Factory reset
 
@@ -646,6 +800,8 @@ record holds the launcher choice, setup completion, 24-hour format, face,
 idle clock and icon style. Without it the first setup opens. An invalid one
 counts as a finished setup and is replaced by one with the first looks. Where
 the carousel is kept, both select the carousel.
+The 56-byte `!system/lock` record is the [PIN](../../docs/architecture.md#the-pin).
+Without it nothing locks. One that cannot be used locks the device until it is erased.
 `!played` holds the seconds each game was open with the screen lit, written
 once when the game closes.
 

@@ -140,6 +140,16 @@ Bytes, not letters: `ą` takes two.
 
 The fonts have the Latin letters of Europe. Emoji, Cyrillic and Chinese are not in them.
 
+### `the author … has to have 1 to 31 bytes`
+
+### `the author … has characters the fonts do not have: …`
+
+The same rules as for the name.
+
+### `the author … would pass for the project. …`
+
+The Store calls the project's own apps official. Put your name or nickname in `author`.
+
 ### `the icon … is neither in the app's folder nor in brand/icons`
 
 `icon` is the name of a file, such as `icon.svg`.
@@ -178,6 +188,13 @@ What follows says which part. The most common ones:
 - `"value" of "auth" needs fields`: a key or a password does not belong in `app.json`, where anyone can read it. Name a field, such as `Bearer {token}`, and the owner types it.
 
 All rules are at [`network`](app-json.md#network).
+
+### `"opens" in app.json cannot be used: …`
+
+- `… is not an ending such as epub`: write it in lower case and without the dot, 1 to 4 letters and digits.
+- `it has … endings, the most is 8` or `it has an ending twice`: name the ones your app is made for.
+
+See [`opens`](app-json.md#opens).
 
 ### `the cover … cannot be used: …`
 

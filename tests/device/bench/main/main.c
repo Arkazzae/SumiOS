@@ -156,7 +156,7 @@ static void arc(void)
             (gfx_ink_t){15, 255});
 }
 
-static const ui_status_t bar = {"14:05", 3, 78};
+static const ui_status_t bar = {"14:05", 3, 78, false, false, false};
 /* The tiles around the fourth app of a row, 0.3 of the way to the fifth. */
 static const ui_app_t apps[UI_LAUNCHER_TILES] = {
     {"Clock", &gfx_icon_clock},           {"Weather", &gfx_icon_weather},
@@ -168,7 +168,7 @@ static const ui_app_t apps[UI_LAUNCHER_TILES] = {
 static void home(void)
 {
     clear_layer();
-    ui_home(&layer, &(ui_home_t){.status = {"Thu 17 Dec", 3, 78},
+    ui_home(&layer, &(ui_home_t){.status = {"Thu 17 Dec", 3, 78, false, false},
                                  .time = "14:05",
                                  .date = "Thursday, 17 December"});
 }
@@ -211,7 +211,7 @@ static const ui_row_t rows[] = {
 static void settings(void)
 {
     clear_layer();
-    ui_list(&layer, &(ui_list_t){{NULL, 3, 78}, "Settings", rows, 5, 0, 0});
+    ui_list(&layer, &(ui_list_t){{NULL, 3, 78, false, false, false}, "Settings", rows, 5, 0, 0});
 }
 
 static const ui_dialog_t question = {

@@ -140,13 +140,18 @@ bool repair(const char *file)
 
 bool load_start(paint_t *p, const char *file, uint8_t purpose)
 {
-    load_t *l = &p->load;
     char path[PATH];
+    drawing_path(path, file, NULL);
+    return load_path(p, path, purpose);
+}
+
+bool load_path(paint_t *p, const char *path, uint8_t purpose)
+{
+    load_t *l = &p->load;
     uint8_t head[HEAD_MAX];
     os_entry_t entry;
     load_stop(p);
     l->refused = false;
-    drawing_path(path, file, NULL);
     if (!os_look(path, &entry) || !(l->file = os_open(path, OS_READ)))
         return false;
     size_t got = os_read(l->file, head, sizeof head);
@@ -220,14 +225,24 @@ uint32_t clock_seconds(void)
 /* "Drawing 1.bmp", or the first number that is free. */
 static bool free_name(char out[OS_NAME_MAX + 1])
 {
-    char path[PATH];
+    char path[PATH], name[OS_NAME_MAX + 1];
     os_entry_t entry;
     for (int n = 1; n < 1000; n++) {
-        text_new_name(os_language(), out, NAME_MAX + 1, n);
-        strcat(out, ".bmp");
-        drawing_path(path, out, NULL);
-        if (!os_look(path, &entry))
-            return os_error() == OS_NOT_FOUND;
+        text_new_name(os_language(), name, NAME_MAX + 1, n);
+        strcat(name, ".bmp");
+        drawing_path(path, name, NULL);
+        if (os_look(path, &entry))
+            continue;
+        if (os_error() != OS_NOT_FOUND)
+            return false;
+        /* There may already be a whole drawing waiting for a rename. */
+        drawing_path(path, name, ".new");
+        if (os_look(path, &entry))
+            continue;
+        if (os_error() != OS_NOT_FOUND)
+            return false;
+        strcpy(out, name);
+        return true;
     }
     return false;
 }
@@ -261,6 +276,9 @@ static bool save_begin(paint_t *p)
     /* After a swap that failed half way the new file is the only copy on the card. */
     repair(p->name);
     drawing_path(path, p->name, ".new");
+    os_entry_t entry;
+    if (os_look(path, &entry) || os_error() != OS_NOT_FOUND)
+        return false;
     p->save.file = os_open(path, OS_WRITE);
     p->save.row = GFX_H - 1;
     bmp_header(head);

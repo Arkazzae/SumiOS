@@ -8,6 +8,20 @@ The system is installed on one Cardputer ADV: [what works](owner/README.md#what-
 
 `version.txt` holds the version. The tag is the same with a `v` in front, and the [changelog](../CHANGELOG.md) has a heading with the same number.
 
+## Keep installed apps working offline
+
+Before each release, copy the public list and signature from the previous release into
+`updates/previous/`. For alpha.10 the previous tag is `v0.1.0-alpha.9`.
+
+```sh
+previous=v0.1.0-alpha.9
+git show "$previous:updates/sumios-apps.list" > updates/previous/sumios-apps.list
+git show "$previous:updates/sumios-apps.list.sig" > updates/previous/sumios-apps.list.sig
+python3 -B tools/release/apps_list.py --published
+```
+
+Commit both files. The check verifies the signatures and confirms that the snapshot came from the public history. After merging the catalogue into main, wait for the Apps list workflow to finish and check the commit to tag with `python3 tools/release/apps_list.py --check updates/sumios-apps.list`. This also gives the next release a snapshot that includes all of today's apps.
+
 ## The files
 
 | File | For |

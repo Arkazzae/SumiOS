@@ -90,14 +90,35 @@ def card_apps_fixture(directory):
     (directory / "card-apps.raw").write_bytes(compose(LAYOUT, loader, images))
 
 
-def with_large(data):
-    """The apps partition with the large test package after the release's own.
-    The last page is the shelf."""
-    large = (OUT / "with-apps/arena/apps/large.app").read_bytes()
-    at = len(data.rstrip(b"\xff") + b"\0") + 65535 & ~65535
-    if at + len(large) > len(data) - 65536:
-        raise ValueError("No room for the large test package")
-    return data[:at] + large + data[at + len(large):]
+def guest_fixture(directory):
+    """The file of another firmware where the library's last pages would be, and its length before it."""
+    root = OUT.parent / "guest"
+    loader, images = programs(root)
+    raw = bytearray(compose(LAYOUT, loader, images, table=True))
+    file, at = (root / "file.bin").read_bytes(), 0x780000
+    raw[at - 4:at] = struct.pack("<I", len(file))
+    raw[at:at + len(file)] = file
+    (directory / "guest.raw").write_bytes(raw)
+
+
+def arena_apps():
+    """Give each card app its own cache pages. QEMU keeps translated code
+    when a second package reuses a physical flash page in the same boot.
+    Only this fixture swaps Radio for the large test app and the two-page
+    Files for Search. Neither replaced app is used in this session."""
+    from apps.build import PAGE, image
+
+    names = (HERE / "emulator/tour.txt").read_text().split()
+    names.remove("radio")
+    names[names.index("files")] = "search"
+    packages = [(OUT / f"apps/{name}.app").read_bytes() for name in names]
+    packages.append((OUT / "with-apps/arena/apps/large.app").read_bytes())
+    cards = ("gameboy", "snes", "sms", "pce")
+    sizes = [len(pkg) for pkg in packages] + [(OUT / f"apps/{name}.app").stat().st_size for name in cards]
+    size = LAYOUT["apps"].size
+    if sum((n + PAGE - 1) // PAGE for n in sizes) + 1 > size // PAGE:
+        raise ValueError("Arena needs room for its four microSD packages and the shelf")
+    return image(packages, size)
 
 
 def fixtures(directory, apps=False):
@@ -129,6 +150,7 @@ def fixtures(directory, apps=False):
     (directory / "trial.raw").write_bytes(compose(LAYOUT, *trial))
     stops = programs(OUT / ("with-apps" if apps else "") / "stops")
     (directory / "stops.raw").write_bytes(compose(LAYOUT, *stops))
+    guest_fixture(directory)
     rtc = programs(OUT / ("with-apps" if apps else "") / "rtc")
     (directory / "rtc.raw").write_bytes(compose(LAYOUT, *rtc))
     # Change one byte of payload data in each failed slot. The loader, headers
@@ -143,9 +165,9 @@ def fixtures(directory, apps=False):
         # The tour and service fixtures exercise optional packages as well.
         data = (OUT / "apps/tour.bin").read_bytes()
         card_apps_fixture(directory)
-        for source in ("voice", "vault", "hid", "portal", "recovery", "start", "arena"):
+        for source in ("voice", "vault", "hid", "portal", "recovery", "start", "flow", "arena"):
             loader, images = programs(OUT / "with-apps" / source)
-            images["apps"] = with_large(data) if source == "arena" else data
+            images["apps"] = arena_apps() if source == "arena" else data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
         # The card test looks for an update only. In the USB test Level has to
         # be installed first.
@@ -184,9 +206,13 @@ def fixtures(directory, apps=False):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apps", action="store_true")
+    parser.add_argument("--guest", action="store_true", help="only the start of another firmware")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sumi-qemu-") as directory:
-        fixtures(Path(directory), args.apps)
+        if args.guest:
+            guest_fixture(Path(directory))
+        else:
+            fixtures(Path(directory), args.apps)
         subprocess.run([sys.executable, "-B", HERE / "emulator/run.py", directory, *sys.argv[1:]], check=True)
 
 

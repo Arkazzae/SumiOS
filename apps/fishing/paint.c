@@ -206,6 +206,25 @@ static void note(gfx_surface_t *s, const game_t *g, uint32_t colour, int room)
 
 /* --- Casting --- */
 
+static const char *cast_title(const game_t *g)
+{
+    return say(g->sensor ? TEXT_SWING : TEXT_HOLD);
+}
+
+static const char *cast_line(const game_t *g)
+{
+    return say(g->sensor ? TEXT_LET_GO : TEXT_LET_GO_IN_TIME);
+}
+
+/* How far the rod stands to the right, so that its line hangs clear of long words. */
+static int aside(const game_t *g)
+{
+    const char *title = cast_title(g), *line = cast_line(g);
+    int a = gfx_text_width(os_font(OS_FONT_19_BOLD), title, strlen(title), 0) - 130;
+    int b = gfx_text_width(os_font(OS_FONT_14), line, strlen(line), 0) - 128;
+    return a > b ? a > 0 ? a : 0 : b > 0 ? b : 0;
+}
+
 /* The rod turns around its handle, below the right edge, and bends at the tip. */
 static int rod(const game_t *g, gfx_point_t *out)
 {
@@ -215,7 +234,7 @@ static int rod(const game_t *g, gfx_point_t *out)
     for (int i = 0; i < 4; i++)
         d[i] = (dot_t){d[i].x + bent[i].x * g->bend / 1000, d[i].y + bent[i].y * g->bend / 1000};
     int n = shape_smooth(d, 4, false, 10, line);
-    frame_t f = frame_at(GFX_FX(252), GFX_FX(140), PX, g->rod);
+    frame_t f = frame_at(GFX_FX(252 + aside(g)), GFX_FX(140), PX, g->rod);
     for (int i = 0; i < n; i++)
         out[i] = shape_point(&f, line[i]);
     return n;
@@ -250,10 +269,8 @@ static void draw_cast(game_t *g, gfx_surface_t *s, int64_t now)
     frame_t f = frame_at(0, 0, PX, 0);
     shape_line(s, &f, out, shape_smooth(d, 3, false, 6, out), 256, ink(pal->line));
     bob(s, g, tip.x - GFX_FX(11), tip.y + GFX_FX(50), PX * 8 / 10, 0, false);
-    text(s, 12, 25, say(g->sensor ? TEXT_SWING : TEXT_HOLD), OS_FONT_19_BOLD, pal->ink, GFX_LEFT,
-         216);
-    text(s, 12, 43, say(g->sensor ? TEXT_LET_GO : TEXT_LET_GO_IN_TIME), OS_FONT_14, pal->ink,
-         GFX_LEFT, 216);
+    text(s, 12, 25, cast_title(g), OS_FONT_19_BOLD, pal->ink, GFX_LEFT, 216);
+    text(s, 12, 43, cast_line(g), OS_FONT_14, pal->ink, GFX_LEFT, 216);
     note(s, g, pal->foam, 216);
 }
 

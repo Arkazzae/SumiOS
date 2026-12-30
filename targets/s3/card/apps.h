@@ -16,6 +16,7 @@
 #pragma once
 
 #include "system/library.h"
+#include "system/opener.h"
 #include "sumios/app.h"
 #include "../boot/loader/image.h"
 #include "../boot/loader/sha256.h"
@@ -58,6 +59,26 @@ typedef struct {
     bool (*erase)(uint32_t at);
 } s3_apps_flash_t;
 
+typedef enum {
+    S3_APPS_READY,
+    S3_APPS_NO_CARD,  /* Only on the card, and the card is out. */
+    S3_APPS_GONE,     /* Its file is gone or damaged. */
+    S3_APPS_FULL,     /* Flash holds only apps that are nowhere else. */
+    S3_APPS_TOO_NEW,  /* It needs a newer system. */
+    S3_APPS_TOO_OLD,  /* It was built for an older interface. */
+    S3_APPS_FOREIGN,  /* Not from an official source. */
+    S3_APPS_OFF,      /* The same, and the owner's switch for such apps is off. */
+    S3_APPS_RESERVED, /* The same, under an id that only official apps may have. */
+    S3_APPS_UNLISTED, /* In place of these three, when an official app has the id: an old
+                       * version of it, or a build from somewhere else. Nobody can tell. */
+    /* Only from the app host (../app.h), for a large app. */
+    S3_APPS_BUSY,     /* Its memory did not get free in time. */
+    S3_APPS_PORTAL,   /* The Portal over USB has its memory. */
+    S3_APPS_WAIT,     /* Its memory is not free yet. Not a refusal. */
+    S3_APPS_ASKS,     /* The owner has to allow it first. Not a refusal. `work` starts
+                       * with an s3_apps_question_t. */
+} s3_apps_open_t;
+
 typedef struct {
     s3_apps_flash_t flash;
     /* The build's table of official packages, see gate.h. May be empty. */
@@ -70,6 +91,10 @@ typedef struct {
      * s3_official_named in update/official.h. */
     bool (*listed)(const uint8_t *sha256, uint32_t size, char *id);
     bool (*named)(const char *id, uint32_t size);
+    /* What the owner says to an app from outside: permit_says and permit_has
+     * in permit.h. Without them, NULL, each is S3_APPS_FOREIGN. */
+    s3_apps_open_t (*says)(const char *id, const uint8_t *sha256);
+    bool (*allowed)(const uint8_t *sha256);
     /* Store offers from the signed list via s3_official_each. Or NULL. */
     bool (*each)(void (*entry)(void *context, const official_entry_t *entry), void *context);
     /* Offers the card's list in `work`, see s3_official_card. Or NULL. */
@@ -95,6 +120,14 @@ void s3_apps_start(const s3_apps_board_t *board, uint16_t table);
  * S3_APPS_WORK bytes. False when there is no card. */
 bool s3_apps_look(uint8_t *work, bool offer);
 
+/* The first `pages` pages belong to a guest (../guest/README.md) and hold no
+ * app. Told before s3_apps_start, and with 0 when it is gone. */
+void s3_apps_taken(unsigned pages);
+/* Gives them up, see library_yield: 0 when they are free now, how many apps
+ * would be lost when that is not allowed, and -1 without the board's memory.
+ * After s3_apps_look. `work` has S3_APPS_WORK bytes. */
+int s3_apps_yield(unsigned pages, bool lose, uint8_t *work);
+
 /* The apps, ordered by id. Their strings and
  * icons point into flash and stay valid until the generation changes. */
 int s3_apps_count(void);
@@ -105,30 +138,38 @@ const uint8_t *s3_apps_cover(int k);
 bool s3_apps_file(int k, library_cover_file_t *file);
 int s3_apps_find(const char *id); /* Or -1. */
 
-typedef enum {
-    S3_APPS_READY,
-    S3_APPS_NO_CARD,  /* Only on the card, and the card is out. */
-    S3_APPS_GONE,     /* Its file is gone or damaged. */
-    S3_APPS_FULL,     /* Flash holds only apps that are nowhere else. */
-    S3_APPS_TOO_NEW,  /* It needs a newer system. */
-    S3_APPS_TOO_OLD,  /* It was built for an older interface. */
-    S3_APPS_FOREIGN,  /* Not from an official source. */
-    /* Only from the app host (../app.h), for a large app. */
-    S3_APPS_BUSY,     /* Its memory did not get free in time. */
-    S3_APPS_PORTAL,   /* The Portal over USB has its memory. */
-    S3_APPS_WAIT,     /* Its memory is not free yet. Not a refusal. */
-} s3_apps_open_t;
-
 /* Copies app `k` to flash if it is only on the card, or if the card has
  * a newer version, checks it against the gate (boot/catalog/gate.h) and
  * maps it. A newer version on the card that is not on the official list
  * is not copied: the version in flash opens. A copy with the id and size
  * of an app on the list but other bytes is taken away again. `work` has
  * S3_APPS_WORK bytes. `package` is its header in the view, which stays
- * readable while the app is open. */
+ * readable while the app is open.
+ *
+ * With the owner's switch for apps from outside on, the card's file is
+ * hashed before anything is copied. One that is not official opens if it is
+ * allowed, and otherwise gives S3_APPS_ASKS: no app was written or taken
+ * away, and the same call copies it once its SHA-256 is allowed. */
 s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
                             const os_package_t **package);
+/* What S3_APPS_ASKS is about. The two opens leave it in `work`, which is
+ * aligned to 4 bytes, and s3_apps_install leaves none. */
+typedef struct {
+    uint8_t sha256[32], installed[32];
+    uint32_t size;
+    char id[16], version[16];
+    bool replaces; /* `installed` is the build in flash that it would replace. */
+    bool flash;    /* And that one may open instead, see s3_apps_open_flash. */
+    bool titled;   /* An official app has the id, see S3_APPS_UNLISTED. */
+} s3_apps_question_t;
+_Static_assert(sizeof(s3_apps_question_t) <= S3_APPS_WORK, "the question in the library's work");
+/* Opens the version in flash and leaves the card alone. */
+s3_apps_open_t s3_apps_open_flash(int k, uint8_t *work, const os_app_t **app,
+                                  const os_package_t **package);
 
+/* The owner's answer to a package that is not official, or without a SHA-256
+ * to its id: permit_says, with S3_APPS_UNLISTED where that says more. */
+s3_apps_open_t s3_apps_says(const char *id, const uint8_t *sha256);
 /* Whether these are the id, size and SHA-256 of an official package. */
 bool s3_apps_official(const char *id, uint32_t size, const uint8_t sha256[32]);
 /* The same source of offers for the on-device Store and USB Portal. */
@@ -144,13 +185,30 @@ uint16_t s3_apps_services(void);
  * used and nothing is written, so this works while an app has the board's
  * memory and the list above is empty. */
 const os_package_t *s3_apps_next(unsigned *page);
+/* The apps for the ending of a list that opener_start has begun, with the
+ * table's. They come from flash and the shelf in it, so this works while an
+ * app is open too, and of each app the version counts that would open. The
+ * strings point into flash. An app is official here if its id and size are
+ * on the list, which is enough for the order. Opening it checks all of it. */
+void s3_apps_openers(opener_list_t *list);
+/* The SHA-256 of a package in flash. Reads all of it. */
+void s3_apps_digest(const os_package_t *package, uint8_t sha256[32]);
 /* Whether a package in flash is official. Reads all of it. */
 bool s3_apps_genuine(const os_package_t *package);
+/* Whether it may start: official, or from outside and allowed, with the
+ * switch on. Reads all of it. */
+bool s3_apps_may(const os_package_t *package);
+/* Whether it is from outside and on the owner's list, whatever the switch
+ * says. The Stores offer the official version in its place. Reads all of it,
+ * but nothing while that list is empty. */
+bool s3_apps_outside(const os_package_t *package);
 /* The network section of a package and the most bytes it can have, or
  * NULL. rules_section checks what is there. */
 const char *s3_apps_network(const os_package_t *package, size_t *room);
-/* Writes a whole official package from memory to free pages, in place of
- * another version of the app. `package` is not the board's memory. */
+/* Writes a whole package, official or allowed, from memory to free pages, in
+ * place of another version of the app. For any other it gives the owner's
+ * answer, also S3_APPS_ASKS, and writes nothing. `package` is not the
+ * board's memory. */
 s3_apps_open_t s3_apps_install(const uint8_t *package, uint32_t size);
 
 /* The Portal reads the list and adds packages while the shell or an app has

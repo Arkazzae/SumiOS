@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "apps"))
 import cover  # noqa: E402
+import opens  # noqa: E402
 import publish  # noqa: E402
 import prepare_dev  # noqa: E402
 
@@ -41,11 +42,14 @@ def fake_package(folder, api, icon=fake_icon(2), needs=1):
     names = b"".join(f"{c}\0{n}\0".encode() for c, n in info.get("names", {}).items())
     names += b"\0" if names else b""
     section = publish.declaration.pack(info)
-    header = build.WIDER if section else build.HEADER
+    endings = opens.pack(info)
+    header = build.WIDEST if endings else build.WIDER if section else build.HEADER
     code = b"".join(p.read_bytes() for p in sorted(folder.glob("*.c")) if p.name != "test.c")
     head = header.size + len(names)
-    image = bytearray(header.size) + names + icon + bytes(-(head + len(icon)) % 4) + section + code
-    at = [len(image) - len(code) - len(section)] if section else []
+    image = bytearray(header.size) + names + icon + endings
+    image += bytes(-len(image) % 4) + section + code
+    at = [len(image) - len(code) - len(section)] if section else [0] if endings else []
+    at += [head + len(icon)] if endings else []
     head = header.pack(build.MAGIC, build.FORMAT, header.size, len(image), 0, api, needs,
                              0, head if icon else 0, 0, 0, info["id"].encode(),
                              info["name"].encode(),
@@ -75,8 +79,24 @@ class Publish(unittest.TestCase):
     def tearDown(self):
         self.dir.cleanup()
 
-    def test_each_emulator_tracks_only_its_private_core(self):
-        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8"}
+    def test_console_header_changes_only_its_two_apps(self):
+        shared = self.root / "apps/common/console.h"
+        shared.parent.mkdir()
+        shared.write_text("/* first */")
+        for name in ("sms", "pce"):
+            self.app(name, "1.0.0")
+            (self.root / "apps" / name / "app.c").write_text('#include "../common/console.h"')
+
+        def digest(name):
+            return publish.sources(self.root / "apps" / name, self.root)
+
+        before = {name: digest(name) for name in ("sms", "pce", "snake")}
+        shared.write_text("/* second */")
+        self.assertEqual([name for name in before if before[name] != digest(name)], ["sms", "pce"])
+
+    def test_an_app_tracks_only_its_own_component(self):
+        apps = {"gameboy": "gb", "nes": "nes", "p8": "p8", "snes": "snes", "sms": "sms", "pce": "pce", "gba": "gba",
+                "files": "pictures"}
         for ident in apps:
             self.app(ident, "1.0.0")
 
@@ -367,6 +387,16 @@ class Publish(unittest.TestCase):
         path.write_text(publish.text(wrong), encoding="utf-8")
         self.assertIn("is not what", self.check()[0])
 
+    def test_a_package_that_opens_files(self):
+        """Its header is longer, and it may have a network section or a 0 in that field."""
+        self.app("fish", "2.2.0", opens=["txt"])
+        self.app("snail", "1.0.0", opens=["txt"], network={"hosts": ["a.example.com"]})
+        self.publish()
+        versions = {a["id"]: a["versions"][-1] for a in self.index()["apps"]}
+        self.assertNotIn("network", versions["fish"])
+        self.assertEqual(versions["snail"]["network"], {"hosts": ["a.example.com"]})
+        self.assertEqual(self.check(), [])
+
     def test_a_network_section_no_device_can_use_is_refused(self):
         self.app("fish", "2.2.0", network={"hosts": ["a.example.com"], "account": "user token*"})
         data = fake_package(self.root / "apps" / "fish", 3)
@@ -423,6 +453,37 @@ class Publish(unittest.TestCase):
         self.assertEqual([(v["version"], v["needs"]) for v in versions], [("1.2.0", 3), ("1.0.0", 1)])
         self.assertEqual(self.check(tag=True), [])
 
+    def test_since_tracks_the_service_table_within_one_interface(self):
+        for slots, release in ((0, 7), (140, 7), (141, 9), (142, 9), (143, 10), (150, 10)):
+            with self.subTest(slots=slots):
+                self.assertEqual(publish.since(4, slots), f"0.1.0-alpha.{release}")
+        self.assertEqual(publish.SINCE[build.API][-1][0], len(build.EXPORTS))
+
+    def test_every_package_has_its_own_first_release_in_both_lists(self):
+        def make(folder, out):
+            image = fake_package(folder, 4, needs=slots)
+            (out / f"{folder.name}.app").write_bytes(image)
+
+        for slots, version in ((140, "1.0.0"), (142, "1.1.0"), (150, "1.2.0")):
+            self.version("snake", version)
+            publish.publish(self.root, make)
+        table = (self.root / "apps" / "README.md").read_text()
+        listing = [line.split() for line in publish.listing(self.root) if line.startswith("snake ")]
+        self.assertEqual(len(listing), 3)
+        for row, (version, release) in zip(listing, (("1.2.0", 10), ("1.1.0", 9), ("1.0.0", 7))):
+            self.assertIn(f"| `snake` | {version} | 4 | 0.1.0-alpha.{release} |", table)
+            self.assertEqual(row[:4], ["snake", version, "4", f"0.1.0-alpha.{release}"])
+
+    def test_unknown_service_count_is_refused_before_writing_packages(self):
+        def make(folder, out):
+            image = fake_package(folder, build.API, needs=len(build.EXPORTS) + 1)
+            (out / f"{folder.name}.app").write_bytes(image)
+
+        before = self.files()
+        with self.assertRaisesRegex(publish.Refused, "no release in SINCE"):
+            publish.publish(self.root, make)
+        self.assertEqual(self.files(), before)
+
     def test_a_new_interface_keeps_the_old_package(self):
         self.api = 2
         self.publish()
@@ -456,6 +517,47 @@ class Publish(unittest.TestCase):
         with self.assertRaisesRegex(publish.Refused, "more than 127 bytes"):
             self.publish()
         self.assertEqual(self.built, [])
+        self.assertFalse((self.root / "store").exists())
+
+    def test_the_author_is_in_the_index_only_when_an_app_has_one(self):
+        longest = "Ż" * 15 + "y"
+        self.app("snake", "1.0.0", author="KikyTokamuro")
+        self.app("tiles", "1.0.0", author=longest)
+        self.publish()
+        fish, snake, tiles = self.index()["apps"]
+        self.assertNotIn("author", fish)
+        self.assertEqual(list(snake), ["id", "name", "names", "summary", "author", "group", "versions"])
+        self.assertEqual((snake["author"], tiles["author"]), ("KikyTokamuro", longest))
+        self.assertEqual(self.check(tag=True), [])
+
+        path = self.root / publish.INDEX
+        good = path.read_text(encoding="utf-8")
+        for bad in (good.replace("KikyTokamuro", "Somebody"),
+                    good.replace('      "author": "KikyTokamuro",\n', "")):
+            path.write_text(bad, encoding="utf-8")
+            self.assertEqual(self.check(), ["snake: the author in sumios.json is not the one in app.json"])
+        path.write_text(good, encoding="utf-8")
+
+        # It is part of the sources, so a change goes out with a higher version.
+        self.app("snake", "1.0.0")
+        self.assertIn("so the version goes up", self.check()[0])
+        self.app("snake", "1.0.1")
+        self.publish()
+        self.assertNotIn("author", self.index()["apps"][1])
+
+    def test_an_author_that_nobody_can_be_is_refused(self):
+        for author, why in (("", "1 to 31 bytes"), ("  ", "1 to 31 bytes"), ("x" * 32, "1 to 31 bytes"),
+                            ("数", "characters the fonts do not have"), (None, "a text in quotes"),
+                            (["Ola"], "a text in quotes"), ("Official", "pass for the project"),
+                            (" oFFicial ", "pass for the project"), ("OFICJALNA", "pass for the project"),
+                            ("официальное", "pass for the project"), ("sumios", "pass for the project"),
+                            ("arkazzae ", "pass for the project")):
+            with self.subTest(author):
+                self.app("fish", "2.1.0", author=author)
+                self.assertRegex(self.check()[0], f"^fish: .*{why}")
+                with self.assertRaisesRegex(publish.Refused, why):
+                    self.publish()
+                self.assertEqual(self.built, [])
         self.assertFalse((self.root / "store").exists())
 
     def test_icons_travel_in_pieces_a_device_reads_whole(self):
@@ -675,7 +777,7 @@ class Cover(unittest.TestCase):
         self.assertEqual(small[0], cover.rgb565(195, 60, 0))
 
     def test_the_covers_of_the_games(self):
-        for game in ("fishing", "snake", "gameboy", "nes", "p8"):
+        for game in ("fishing", "snake", "gameboy", "nes", "p8", "snes", "sms", "pce", "gba"):
             png = (ROOT / "apps" / game / "cover.png").read_bytes()
             self.assertEqual(len(cover.blob(png)), cover.BYTES)
             self.assertEqual(cover.blob(png), cover.blob(png))

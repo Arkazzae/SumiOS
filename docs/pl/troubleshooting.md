@@ -24,7 +24,10 @@ Znajdź komunikat albo to, co widzisz.
 | **Uruchomiono ponownie po błędzie.** | Zatrzymał się sam system | Otwórz **Ustawienia → O urządzeniu → Ostatni błąd** i przepisz go do zgłoszenia |
 | **Potrzebna karta microSD** | Apka nie była jeszcze otwierana na tym urządzeniu | Włóż kartę i otwórz ją raz |
 | **Karta microSD nie jest w FAT32** | Karta ma inny format | [Sformatuj ją](apps.md#przygotuj-kartę). To ją wyczyści |
-| **Nie z oficjalnego źródła** | Pakiet nie jest z projektu albo pochodzi z innej kompilacji | [Weź pakiet](apps.md#apka-z-karty) dla swojej wersji |
+| **Zobacz Ustawienia, O urządzeniu, Aplikacje spoza SumiOS.** | Apka nie jest z projektu, a takie apki są wyłączone | [Włącz je](apps.md#apki-spoza-sumios), jeśli jej ufasz |
+| **Tej wersji nie ma na liście Sklepu. Zaktualizuj ją tam.** | To stara wersja apki ze Sklepu albo pakiet z innego miejsca pod jej nazwą | Zaktualizuj apkę w Sklepie. Jeśli nie ma aktualizacji, wybierz **Usuń** i zainstaluj ją ponownie. Jeśli komunikat zostanie, usuń jej plik z folderu `apps` na karcie. O własnych kompilacjach przeczytasz w [apkach spoza SumiOS](apps.md#apki-spoza-sumios) |
+| **Nie z oficjalnego źródła** | Kopia w pamięci flash jest uszkodzona | Otwórz apkę ponownie z włożoną kartą albo zainstaluj ją ze Sklepu |
+| Apka ponownie pyta o zgodę | Jej plik się zmienił, doszło po niej 31 nowszych albo to stara wersja apki ze Sklepu | Zaktualizuj ją w Sklepie albo [zezwól](apps.md#apki-spoza-sumios) jeszcze raz, jeśli ufasz nowemu plikowi |
 | **Wymaga nowszego systemu** | Apka potrzebuje nowszego SumiOS | [Zainstaluj nowszy](updates.md) |
 | **Zrobiona dla starszego systemu** | Apka jest za stara | [Weź nowszy pakiet](apps.md#apka-z-karty) |
 | **Pamięć zajęta. Spróbuj ponownie.** | Coś jeszcze nie zwolniło pamięci | Poczekaj chwilę i otwórz apkę ponownie |
@@ -46,6 +49,8 @@ Znajdź komunikat albo to, co widzisz.
 | **Karta jest zajęta** | Trzyma ją apka albo muzyka | Zamknij ją i spróbuj ponownie |
 | **USB nie działa** | Port się nie uruchomił | Spróbuj innego kabla, potem uruchom ponownie |
 | **Zakończ Portal: Ustawienia, Portal, Esc** | Portal wciąż działa w tle, a to nie może działać razem z nim | **Ustawienia → Portal → Portal USB**, potem `Esc` |
+| **Najpierw wyłącz Portal Wi-Fi w Ustawieniach** | To samo, gdy Portal działa przez Wi-Fi | **Ustawienia → Portal → Portal Wi-Fi** |
+| **Ta sieć nie ma hasła** | Portal Wi-Fi nie działa tam, gdzie każdy mógłby go podejrzeć | Połącz się z siecią z hasłem albo użyj [kabla](usb.md#pliki-z-przeglądarki) |
 | **Portal USB niedostępny** | Komputer nie przyjął połączenia sieciowego w 30 sekund | Użyj kabla z danymi i komputera ze sterownikiem CDC-NCM |
 
 Nadal nie działa? [Zgłoś problem](https://github.com/Arkazzae/SumiOS/issues): podaj wersję, co robiłeś i co widać na ekranie. Haseł nie wklejaj.

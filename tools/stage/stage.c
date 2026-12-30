@@ -100,7 +100,7 @@ static uint16_t *pixels;
 static gfx_surface_t screen;
 static int64_t now = 5000000, drawn_at, next_at;
 static unsigned drawn, tone, tone_ms, changes;
-static bool typing;
+static bool typing, in_key;
 static steps_t walker;
 static void sample_steps(void);
 
@@ -144,6 +144,7 @@ void stage_open(const os_app_t *which)
     gfx_surface_init(&screen, pixels, GFX_W, GFX_ROWS, GFX_RGB565);
     typing = false;
     drawn = 0;
+    stage_handed_start();
     app->open(memory, now);
     draw();
 }
@@ -165,6 +166,24 @@ void stage_close(void)
     memory = block = pixels = NULL;
     block_size = 0;
     app = NULL;
+    stage_handed_end();
+}
+
+bool os_frame_bgr555(unsigned y, const uint16_t *line)
+{
+    (void)y;
+    (void)line;
+    return false;
+}
+
+bool os_frame_ready(void)
+{
+    return true;
+}
+
+void os_frame_acquire(void)
+{
+    /* Frame presentation is synchronous on the host. */
 }
 
 void *os_memory(size_t *size)
@@ -215,6 +234,11 @@ void stage_wait(int ms)
     stage_run(now + (int64_t)ms * 1000);
 }
 
+bool stage_in_key(void)
+{
+    return in_key;
+}
+
 void stage_key(unsigned code, unsigned held, os_key_kind_t kind)
 {
     if (!app)
@@ -224,8 +248,10 @@ void stage_key(unsigned code, unsigned held, os_key_kind_t kind)
     if ((code > 0x400 && code < 0x452) || code == 0x2116)
         held |= OS_CYRILLIC;
     os_key_t event = {(uint16_t)code, (uint8_t)held, kind};
+    in_key = true;
     bool used = app->key(memory, &event, now);
-    if (!used && code == OS_KEY_ESC && kind == OS_PRESS)
+    in_key = false;
+    if (stage_hands() || (!used && code == OS_KEY_ESC && kind == OS_PRESS))
         stage_close();
     else
         draw();
@@ -443,6 +469,7 @@ static uint32_t seed = 1;
 void stage_random(uint32_t to)
 {
     seed = to ? to : 1;
+    stage_entropy(to);
 }
 
 uint32_t os_random(void)
@@ -593,6 +620,7 @@ void stage_forget(void)
     walker = (steps_t){0};
     memset(values, 0, sizeof values);
     has_card = false;
+    stage_notices_forget();
     stage_album(0, NULL, NULL);
     stage_play_forget();
     stage_vpn(NULL);

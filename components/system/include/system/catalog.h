@@ -20,6 +20,7 @@ enum {
 typedef struct {
     const uint8_t *flash; /* The pages, readable at all times. */
     uint16_t pages;
+    uint16_t taken; /* Of those, the ones at the start that are not for apps now. */
     /* Offsets into `flash`, whole sectors for `erase`. Reading `flash` afterwards gives what was
      * written. */
     bool (*erase)(uint32_t at, uint32_t size);
@@ -64,6 +65,15 @@ const uint8_t *catalog_icon_end(const uint8_t *p, const uint8_t *end);
 /* Bytes of the icon and of the names of a package that catalog_check accepted, 0 for none. */
 uint32_t catalog_icon_size(const os_package_t *p);
 uint32_t catalog_names_size(const os_package_t *p);
+
+/* Bytes of the endings at `opens` with the empty string that ends them, or 0 when they break a rule
+ * of tools/apps/opens.py or go on past `room`. */
+uint32_t catalog_opens_size(const char *opens, uint32_t room);
+
+/* The endings of the files the package opens for other apps, or NULL when it names none. Broken ones
+ * count as none, as an app runs as well without them. `have` is as for catalog_check, which has
+ * accepted the package. */
+const char *catalog_opens(const os_package_t *p, uint32_t have);
 
 /* The name in `language` from the names of a package, or NULL. */
 const char *catalog_name_in(const char *names, const char *language);

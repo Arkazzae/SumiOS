@@ -54,13 +54,22 @@ typedef struct {
 
 void ui_code(gfx_surface_t *s, const ui_code_t *code);
 
+/* The smallest QR code, version 1 with error correction L, for up to 25 digits, capital letters and
+ * the signs of an address. */
+enum { UI_QR = 21, UI_QR_TEXT = 25 };
+
+/* A row in each word, its left end in bit 0. False when the text has another character or is too
+ * long. */
+bool ui_qr(uint32_t rows[UI_QR], const char *text);
+
 /* Where to open the web portal: a smaller code, up to two addresses under it and a note. */
 typedef struct {
     ui_status_t status;
     const char *title;
     const char *code;          /* Digits and spaces, or NULL while there is none. */
     const char *addresses[2];  /* Such as http://sumi.local and http://192.168.1.23, or NULL. */
-    const char *note;          /* A quieter line at the bottom, or NULL. */
+    const char *link;          /* Beside them as a QR code, for ui_qr, or NULL. */
+    const char *note;          /* A quieter line at the bottom, or NULL. 118 px beside a QR code. */
     const char *line;          /* Instead of the code and the addresses, such as a reason. */
     bool alert;                /* The line is white. */
 } ui_portal_t;

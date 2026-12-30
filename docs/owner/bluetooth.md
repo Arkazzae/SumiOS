@@ -19,10 +19,10 @@ The Cardputer remembers four devices. To remove one, pick it in **Settings → B
 
 ## Type and point
 
-Open the app Keyboard and Mouse. The paired device connects by itself. `Tab` changes between typing, mouse, slides and shortcuts. `Ctrl` + `U` changes to the [USB cable](usb.md#keyboard-and-mouse) and back.
+Open the app Keyboard and Mouse. The paired device connects by itself, also after you [unlock](lock.md) the Cardputer. `Tab` changes between typing, mouse, slides and shortcuts. `Ctrl` + `U` changes to the [USB cable](usb.md#keyboard-and-mouse) and back.
 
 ## When it is on
 
-Bluetooth sends only on the pairing page, in the app Keyboard and Mouse, and for up to half a minute after either. With **Bluetooth** off in Settings it sends nothing.
+Bluetooth sends only on the pairing page, while Keyboard and Mouse or Sushi uses Bluetooth, and for up to half a minute afterwards. With **Bluetooth** off in Settings it sends nothing.
 
 Bluetooth and Wi-Fi take turns. "Wi-Fi is using the radio" means that an app still needs the network: close it and try again. While Bluetooth runs, apps get nothing over Wi-Fi.

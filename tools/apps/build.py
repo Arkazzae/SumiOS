@@ -16,8 +16,10 @@ which is not part of the app:
      "names": {"pl": "Notatki"}}
 The icon is a file in the folder or in brand/icons. It and the names in other languages may be left
 out, and so may "group", which is "games" or "emulators", and "cover", a PNG file in the folder of
-240 x 135 pixels in at most 16 colours. "network" says which hosts the app asks with os_http,
-tools/apps/network.py checks it. sdk/package.h describes the package.
+240 x 135 pixels in at most 16 colours. "author" says who made an app that is not one of the
+project's own, for the store. "network" says which hosts the app asks with os_http,
+tools/apps/network.py checks it. "opens" names the endings of the files it opens for other apps,
+tools/apps/opens.py checks it. sdk/package.h describes the package.
 Playlists and cartridges in the app folder get a list of bytes for a C array initializer.
 For example, stations.m3u becomes stations.m3u.inc and glow.p8 becomes glow.p8.inc.
 
@@ -50,10 +52,11 @@ PAGES_MAX = 4  # Pages one app may take, as in components/system/include/system/
 HEADER = struct.Struct("<IHHIIHHIIII16s32s16sB3xII")
 NAMED = struct.Struct("<IHHIIHHIIII16s32s16sB3xI")  # The header before covers, which is read too.
 WIDER = struct.Struct(HEADER.format + "I")  # Only in a package that has a `network` section.
+WIDEST = struct.Struct(WIDER.format + "I")  # Only in one that has `opens`. `network` can be 0 then.
 MAGIC, FORMAT = 0x50504143, 1
 CRC_END = 16  # The CRC covers everything after its own field.
 GROUPS = ["none", "games", "emulators"]  # os_group_t
-HEAD = 4096  # The header, the names and the icon lie in this much, which the shelf reads.
+HEAD = 4096  # The header, the names, the icon and `opens` lie in this much, which the shelf reads.
 
 # _DEFAULT_SOURCE declares the functions of rom.LIBC that are not in C17, such as strlcpy. The
 # Makefile builds the tests with it too.
@@ -162,6 +165,33 @@ def icon_bytes(folder, name):
         raise Refused(f"the icon {name} has a path that cannot be read: {why}")
 
 
+def check_text(what, text, drawable):
+    if not text or len(text.encode()) > 31:
+        raise Refused(f"the {what} {text!r} has to have 1 to 31 bytes")
+    missing = sorted({c for c in text if ord(c) not in drawable})
+    if missing:
+        raise Refused(f"the {what} {text!r} has characters the fonts do not have: "
+                      f"{' '.join(missing)}")
+
+
+def author(info):
+    """Who made the app, after checking it. None for one of the project's own, which the Store
+    calls official, so nobody else may take that word or the project's names."""
+    if "author" not in info:
+        return None
+    name = info["author"]
+    if not isinstance(name, str):
+        raise Refused('"author" in app.json has to be a text in quotes')
+    text = tool(ROOT / "tools" / "text" / "make.py")
+    check_text("author", name.strip() and name, text.drawable())
+    official = {json.loads(path.read_text(encoding="utf-8"))["app_official"]
+                for path in (ROOT / "components" / "shell" / "text").glob("*.json")}
+    if name.strip().casefold() in {word.casefold() for word in official | {"SumiOS", "Arkazzae"}}:
+        raise Refused(f"the author {name!r} would pass for the project. Write your own name, and "
+                      'leave "author" out only for an app of the project')
+    return name
+
+
 def names_bytes(info):
     """The names in other languages as the package has them, after checking them."""
     names = info.get("names", {})
@@ -169,12 +199,7 @@ def names_bytes(info):
     for code, name in [("en", info["name"]), *names.items()]:
         if not re.fullmatch(r"[a-z]{2}", code):
             raise Refused(f"{code!r} is not a language code of two lower case letters")
-        if not name or len(name.encode()) > 31:
-            raise Refused(f"the name {name!r} has to have 1 to 31 bytes")
-        missing = sorted({c for c in name if ord(c) not in drawable})
-        if missing:
-            raise Refused(f"the name {name!r} has characters the fonts do not have: "
-                          f"{' '.join(missing)}")
+        check_text("name", name, drawable)
     if not names:
         return b""
     return b"".join(f"{code}\0{name}\0".encode() for code, name in names.items()) + b"\0"
@@ -271,11 +296,73 @@ def check_code(symbols, code, image):
     return list(stubs.values())
 
 
-def emulator_core(folder, root):
-    """Only the bundled emulator apps compile their cores into their packages."""
+def direct_dispatch(assembly):
+    """Fold a jump to a computed goto into that same computed goto.
+
+    GCC can share one jx among all handlers. Its callers already have
+    the next handler in the right register. Both instructions occupy
+    three bytes on the LX7. Keep the target for other edges. A .loc
+    directive contributes no instructions or padding. If the assembler
+    format changes, retain the original instruction sequence.
+    """
+    lines = assembly.splitlines(keepends=True)
+    jumps = {}
+    for i, line in enumerate(lines):
+        label = re.fullmatch(r'(\.L[0-9]+):\n', line)
+        if not label:
+            continue
+        j = i + 1
+        while j < len(lines) and re.fullmatch(r'\t\.loc [0-9 a-zA-Z_.]+\n', lines[j]):
+            j += 1
+        if j < len(lines) and re.fullmatch(r'\tjx\ta(?:1[0-5]|[0-9])\n', lines[j]):
+            jumps[label[1]] = lines[j]
+    for i, line in enumerate(lines):
+        target = re.fullmatch(r'\tj\t(\.L[0-9]+)\n', line)
+        if target and target[1] in jumps:
+            lines[i] = jumps[target[1]]
+    return ''.join(lines)
+
+
+def check_iram(audit, elf, names, decoded, image):
+    """Prove that the two address ranges adjusted in the GBA app contain
+    only genuine pointers at the locations the runtime will rewrite."""
+    for name in (".rodata", ".text"):
+        expected, actual = elf.section(name), audit.section(name)
+        if expected.address != actual.address or elf.contents(expected) != audit.contents(actual):
+            raise Refused("the IRAM audit and the release disagree")
+    data, end = names["__app_iram_data"], names["__app_iram_data_end"]
+    pool, first, last = names["__app_iram_start"], names["instructions"], names["__app_iram_end"]
+    if not (data < end and pool < first <= names["gba_frame_body"] < last
+            and not (data | end | pool | first | last) & 3):
+        raise Refused("invalid IRAM layout")
+    pointers = {offset for section, offset, kind, _, _ in audit.relocations()
+                if kind == 1 and section.name in (".text", ".rodata")}  # R_XTENSA_32
+    for start, stop, base in ((data, end, DATA), (pool, first, CODE)):
+        for address in range(start, stop, 4):
+            value, = struct.unpack_from("<I", image, address - base)
+            if (data <= value < end or pool <= value < last) and address not in pointers:
+                raise Refused(f"constant at {address:#x} looks like an IRAM pointer")
+    for address, op, args in decoded:
+        if first <= address < last:
+            if op == "call8":
+                raise Refused("a direct call could leave the IRAM copy")
+            if op == "l32r":
+                literal = int(args.split(",")[1].split()[0], 16)
+                if not pool <= literal < first or literal & 3:
+                    raise Refused("IRAM instruction uses a literal outside its pool")
+
+
+def own_component(folder, root):
+    """The component that only this app uses and compiles into its package: the core of a bundled
+    emulator, or the picture decoders of Files."""
     return {root / "apps/gameboy": root / "components/gb",
             root / "apps/nes": root / "components/nes",
-            root / "apps/p8": root / "components/p8"}.get(folder)
+            root / "apps/snes": root / "components/snes",
+            root / "apps/sms": root / "components/sms",
+            root / "apps/pce": root / "components/pce",
+            root / "apps/gba": root / "components/gba",
+            root / "apps/p8": root / "components/p8",
+            root / "apps/files": root / "components/pictures"}.get(folder)
 
 
 def build(folder, out):
@@ -289,17 +376,24 @@ def build(folder, out):
     if info.get("group", "none") not in GROUPS:
         raise Refused(f"the group is one of {', '.join(GROUPS)}")
     group = GROUPS.index(info.get("group", "none"))
+    author(info)
     names = names_bytes(info)
     declaration = tool(ROOT / "tools" / "apps" / "network.py")
     try:
         network = declaration.pack(info)
     except declaration.Refused as why:
         raise Refused(f'"network" in app.json cannot be used: {why}')
-    header = WIDER if network else HEADER
+    files = tool(ROOT / "tools" / "apps" / "opens.py")
+    try:
+        opens = files.pack(info)
+    except files.Refused as why:
+        raise Refused(f'"opens" in app.json cannot be used: {why}')
+    header = WIDEST if opens else WIDER if network else HEADER
     icon = b""
     if info.get("icon"):
         icon = icon_bytes(folder, info["icon"])
-    cover = (header.size + len(names) + len(icon) + 3) & ~3
+    endings = header.size + len(names) + len(icon)
+    cover = (endings + len(opens) + 3) & ~3
     if cover > HEAD:
         raise Refused(f"the names and the icon take {cover - header.size} bytes, the most is "
                       f"{HEAD - header.size}")
@@ -318,7 +412,7 @@ def build(folder, out):
     for asset in [*folder.glob("*.m3u"), *folder.glob("*.p8")]:
         tool(Path(__file__).with_name("embed.py")).embed(asset, work / (asset.name + ".inc"))
     sources = sorted(p for p in folder.glob("*.c") if p.name != "test.c")
-    core = emulator_core(folder, ROOT)
+    core = own_component(folder, ROOT)
     extra = []
     if folder == ROOT / "apps/map":
         sources.append(ROOT / "components/update/src/json.c")
@@ -331,12 +425,26 @@ def build(folder, out):
              str(work)], "tools/text/make.py")
         sources.append(work / "text.c")
     sources += [SDK / "libc.c", SDK / "stubs.S"]
+    fast = folder == ROOT / "apps/gba"
+    if fast:
+        extra.append("-DGBA_IRAM")
     objects = []
     for source in sources:
         prefix = core.name + "-" if core and source.parent == core / "src" else ""
-        obj = work / (prefix + source.name + ".o")
-        run([CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}", "-c", str(source), "-o", str(obj)],
-            f"compiling {source.name}")
+        # Leave the mixer in flash. A title typically uses only a few
+        # of its kernels, and the cartridge cache can use the space.
+        hot = fast and prefix and source.name in ("cpu.c", "machine.c", "bus.c")
+        obj = work / (prefix + source.name + ("-iram.o" if hot else ".o"))
+        command = [CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}"]
+        if hot and source.name == "cpu.c":
+            assembly = work / "dispatch.s"
+            run([*command, "-S", str(source), "-o", str(assembly)], "compiling cpu.c")
+            assembly.write_text(direct_dispatch(assembly.read_text(encoding="utf-8")),
+                                encoding="utf-8")
+            run([CC, "-mlongcalls", "--specs=picolibc.specs", "-c", str(assembly), "-o", str(obj)],
+                "assembling cpu.c")
+        else:
+            run([*command, "-c", str(source), "-o", str(obj)], f"compiling {source.name}")
         objects.append(obj)
     changing(objects[:-2])
 
@@ -344,13 +452,16 @@ def build(folder, out):
     has_table(table, ident, objects[:-2])
     rom = tool(Path(__file__).with_name("rom.py"))
     elf_path = work / f"{ident}.elf"
-    run([CC, "-nostdlib", "-nostartfiles", *map(str, objects), "-o", str(elf_path),
-         f"-Wl,-T,{SDK / 'app.ld'}",
-         f"-Wl,--defsym=os_app_data={DATA:#x}", f"-Wl,--defsym=os_app_code={CODE:#x}",
-         f"-Wl,--defsym=os_app_size={PAGES_MAX * PAGE:#x}", f"-Wl,--defsym=start={start:#x}",
-         *(f"-Wl,--defsym={name}={address:#x}"
-           for symbols in (rom.LIBGCC, rom.LIBC) for name, address in symbols.items()),
-         "-Wl,--gc-sections", f"-Wl,-u,{table}", f"-Wl,-Map={work / 'map.txt'}"], "linking")
+    # Keep long calls through the literal pool in the movable routines.
+    link = [CC, "-nostdlib", "-nostartfiles", *map(str, objects),
+            *(["-Wl,--no-relax"] if fast else []),
+            f"-Wl,-T,{SDK / 'app.ld'}",
+            f"-Wl,--defsym=os_app_data={DATA:#x}", f"-Wl,--defsym=os_app_code={CODE:#x}",
+            f"-Wl,--defsym=os_app_size={PAGES_MAX * PAGE:#x}", f"-Wl,--defsym=start={start:#x}",
+            *(f"-Wl,--defsym={name}={address:#x}"
+              for symbols in (rom.LIBGCC, rom.LIBC) for name, address in symbols.items()),
+            "-Wl,--gc-sections", f"-Wl,-u,{table}", f"-Wl,-Map={work / 'map.txt'}"]
+    run([*link, "-o", str(elf_path)], "linking")
 
     elf = read_elf(elf_path)
     allocated = [s for s in elf.sections if s.flags & 2 and s.size]
@@ -371,12 +482,17 @@ def build(folder, out):
 
     raw = elf.contents(const) + elf.contents(text)
     (work / f"{ident}.bin").write_bytes(raw)
-    image = bytearray(header.size) + names + icon
+    image = bytearray(header.size) + names + icon + opens
     image += bytes(cover - len(image)) + picture + network
     image += bytes(start - len(image)) + raw
     if len(image) != code_end:
         raise Refused(f"the image has {len(image)} bytes, but the code ends at {code_end}")
-    stubs = check_code(symbols, disassembly(elf_path, first), image)
+    decoded = disassembly(elf_path, first)
+    stubs = check_code(symbols, decoded, image)
+    if fast:
+        audit = work / "iram.elf"
+        run([*link, "-Wl,--emit-relocs", "-o", str(audit)], "checking IRAM references")
+        check_iram(read_elf(audit), elf, symbols, decoded, image)
 
     if not start <= app - DATA <= code - 24:
         raise Refused(f"{table} is not among the constants")
@@ -395,8 +511,10 @@ def build(folder, out):
             header.size + len(names) if icon else 0, code, code_end, ident.encode(),
             name.encode(), version.encode(), group, header.size if names else 0,
             cover if picture else 0]
-    if network:
-        head.append(section)
+    if network or opens:
+        head.append(section if network else 0)
+    if opens:
+        head.append(endings)
     image[:header.size] = header.pack(*head)
     struct.pack_into("<I", image, 12, zlib.crc32(image[CRC_END:]))
     (out / f"{ident}.app").write_bytes(image)

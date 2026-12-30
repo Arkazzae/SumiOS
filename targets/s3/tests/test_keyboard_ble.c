@@ -23,7 +23,8 @@ static struct {
 } ble;
 
 bool s3_ble_use(bool on) { return ble.used = on && !ble.off; }
-void s3_ble_use_state(os_hid_t *out) { *out = (os_hid_t){.online = ble.used && ble.online, .code = -1}; }
+void s3_ble_use_state(os_hid_t *out) { *out = (os_hid_t){.online = ble.used && ble.online, .failed = !ble.used, .code = -1}; }
+void s3_ble_use_drop(void) {}
 bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size)
 {
     if (!ble.used || !ble.online)
@@ -36,6 +37,7 @@ bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size)
 s3_ble_says_t s3_ble_says(void) { return ble.says; }
 
 const char *s3_app_id(void) { return "keyboard"; }
+bool s3_app_sushi(void) { return false; }
 void s3_app_deny(void) {}
 const char *os_language(void) { return s3_preferences()->language; }
 void os_typing(bool on) { (void)on; }
@@ -126,6 +128,69 @@ static void screens(void)
     app_keyboard.close(state);
 }
 
+static os_hid_t link_now(void)
+{
+    os_hid_t h;
+    os_hid_state(&h);
+    return h;
+}
+
+static void looks(int64_t after)
+{
+    static uint16_t pixels[GFX_W * GFX_H];
+    gfx_surface_t s;
+    now += after;
+    gfx_surface_init(&s, pixels, GFX_W, GFX_H, GFX_RGB565);
+    app_keyboard.draw(state, &s, now);
+}
+
+/* The screen locks with a key down. Behind the PIN the app draws nothing and
+ * hears only that the key came up. Then it connects again and types nothing. */
+static void locks(void)
+{
+    static uint32_t ms = 1000;
+    for (int turn = 0; turn < 8; ++turn) {
+        bool usb = turn & 1, later = turn & 2;
+        memset(&ble, 0, sizeof ble);
+        ble.online = true;
+        usb_model_init();
+        memset(state, 0, sizeof state);
+        app_keyboard.open(state, now);
+        looks(50000);
+        if (usb) {
+            press('u', OS_CTRL, OS_PRESS);
+            press('u', OS_CTRL, OS_RELEASE);
+            looks(50000);
+        }
+        CHECK(usb ? s3_hid_pending() : link_now().online);
+        press('a', 0, OS_PRESS);
+        CHECK(usb || ble.last[2] == 4);
+        for (int i = 0; i < 700; ++i) { /* Every turn of the runtime. */
+            s3_hid_close();
+            s3_hid_step(++ms);
+            now += 1000;
+            if (i == 300 && !later)
+                press('a', 0, OS_RELEASE);
+        }
+        CHECK(link_now().failed && !s3_hid_pending() && !ble.used && !ble.last[2]);
+        unsigned sent = ble.sent;
+        if (turn & 4)
+            press('b', 0, OS_PRESS); /* Before the first picture. */
+        looks(1000);
+        CHECK(!link_now().failed && s3_hid_pending() == usb && ble.used == !usb);
+        if (later)
+            press('a', 0, OS_RELEASE);
+        looks(50000);
+        CHECK(!ble.last[2] && ble.sent <= sent + 1);
+        press('c', 0, OS_PRESS);
+        CHECK(usb || (ble.last[2] == 6 && !ble.last[3]));
+        app_keyboard.close(state);
+        s3_hid_close();
+        for (uint32_t i = 0; i < 200; ++i)
+            s3_hid_step(++ms);
+    }
+}
+
 int main(void)
 {
     static const char *const languages[] = {"en", "pl"};
@@ -135,5 +200,6 @@ int main(void)
         CHECK(s3_preferences_apply(p));
         screens();
     }
+    locks();
     TEST_END();
 }

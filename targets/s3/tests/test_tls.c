@@ -187,11 +187,15 @@ static bool server_step(server_t *s)
 /* The client under test. Its output goes to outbound when that is set. */
 static tls_client_t client, spare;
 static BIO *outbound;
+/* Budgets that went into the path and into the server's own signature. */
+static unsigned chain_work, verify_work;
 
 static bool pump(tls_client_t *t)
 {
     uint8_t out[TLS_SEND];
     for (unsigned i = 0; i < 1000000; ++i) {
+        chain_work += t->job == J_CHAIN;
+        verify_work += t->job == J_VERIFY;
         int n = tls_poll(t, out);
         if (n < 0)
             return false;
@@ -1029,6 +1033,8 @@ static void retries(void)
 
 /* TLS 1.2 flights changed, cut and forged. */
 static tls_client_t hello12;
+static uint8_t flight12_kept[1 << 15]; /* the server's answer to it */
+static size_t flight12_size;
 
 /* Feeds a first flight, then answers as the server with a Finished that
  * matches whatever the client saw. True when the client accepts it. */
@@ -1059,6 +1065,8 @@ static void robust12(void)
     server_close(&s);
     outbound = NULL;
     hello12 = before[0];
+    flight12_size = flight_size[0];
+    memcpy(flight12_kept, flights[0], flight12_size);
     size_t n = 0, at[10];
     for (size_t i = 0; i < flight_size[0];) {
         size_t size = word(flights[0] + i + 3);
@@ -1209,6 +1217,57 @@ static void robust12(void)
 }
 
 /* Large transfers both ways and the write limit. */
+/* The second connection to a chain computes no signature of the path, and
+ * the server's own in both versions as before. */
+static void remembered_chains(void)
+{
+    chain_spec_t spec = {
+        .name = HOST, .san = "DNS:tls.example.test", .basic = "critical,CA:FALSE",
+        .usage = "critical,digitalSignature,keyEncipherment", .purpose = "serverAuth",
+        .from = now - DAY, .until = now + 90 * DAY,
+    };
+    tls_peer_t peer = trusting();
+    static const int versions[] = {TLS1_3_VERSION, TLS1_2_VERSION};
+    for (unsigned v = 0; v < 2; ++v) {
+        chain_cert_t fresh;
+        REQUIRE(chain_make(&fresh, &spec, &mid));
+        config_t c = {.version = versions[v], .groups = "X25519", .cert = &fresh, .extra = &mid,
+                      .ciphers = v ? "ECDHE-ECDSA-AES128-GCM-SHA256" : suites13[1]};
+        chain_work = verify_work = 0;
+        CHECK(connection(&c, &peer, WHOLE));
+        unsigned first = verify_work;
+        CHECK(chain_work > 10 && first > 10);
+        for (unsigned again = 0; again < 2; ++again) {
+            chain_work = verify_work = 0;
+            CHECK(connection(&c, &peer, WHOLE));
+            CHECK_EQ(chain_work, 0);
+            CHECK(verify_work > 10 && verify_work + 2 >= first);
+        }
+        chain_free(&fresh);
+    }
+
+    /* 1.3: a flight with a matching Finished, signed by the leaf's key and
+     * then by another one. */
+    forgery_t f = {.certs = {&servers[RSA2048]}, .count = 1, .signer = servers[RSA2048].key,
+                   .salt = 32, .scheme = 0x0804};
+    CHECK(forged(&f));
+    chain_work = verify_work = 0;
+    CHECK(forged(&f) && !chain_work && verify_work);
+    f.signer = clients[0].key;
+    verify_work = 0;
+    CHECK(!forged(&f) && !chain_work && verify_work);
+
+    /* 1.2: the flight again for a client with another random, so only the
+     * signature of the key exchange is wrong. */
+    CHECK(finish12(flight12_kept, flight12_size));
+    chain_work = verify_work = 0;
+    CHECK(finish12(flight12_kept, flight12_size) && !chain_work && verify_work);
+    hello12.random[5] ^= 1;
+    verify_work = 0;
+    CHECK(!finish12(flight12_kept, flight12_size) && !chain_work && verify_work);
+    hello12.random[5] ^= 1;
+}
+
 static void transfers(void)
 {
     for (int version = TLS1_2_VERSION; version <= TLS1_3_VERSION; ++version) {
@@ -1544,6 +1603,7 @@ int main(void)
     retries();
     key_updates();
     robust12();
+    remembered_chains();
     transfers();
     loopback();
 

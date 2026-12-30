@@ -15,14 +15,19 @@ const folder = resolve(process.argv[2] ?? '.'), name = id()
 const core = new Map([
   [join(root, 'apps/gameboy'), 'components/gb'],
   [join(root, 'apps/nes'), 'components/nes'],
+  [join(root, 'apps/snes'), 'components/snes'],
+  [join(root, 'apps/sms'), 'components/sms'],
+  [join(root, 'apps/pce'), 'components/pce'],
+  [join(root, 'apps/gba'), 'components/gba'],
   [join(root, 'apps/p8'), 'components/p8'],
+  [join(root, 'apps/files'), 'components/pictures'],
 ]).get(folder)
 const out = resolve('build/sim', name), lib = resolve('build/sim/lib')
 const cc = process.env.CC || 'cc', python = process.env.PYTHON || 'python3'
 const FILE_MAX = 64 << 20
 
 const include = ['components/gfx/include', 'components/player/include', 'components/system/include',
-  'components/board/include', 'components/update/include', 'sdk/include', 'tools']
+  'components/board/include', 'components/update/include', 'components/inbox/include', 'sdk/include', 'tools']
   .map(i => '-I' + join(root, i))
 const san = ['-fsanitize=address,undefined', '-fno-sanitize-recover=undefined']
 const warn = ['-Wall', '-Wextra', '-Wshadow', '-Wstrict-prototypes', '-Wmissing-prototypes', '-Wpointer-arith']
@@ -90,11 +95,12 @@ async function cities(headers) {
 // The system's part is built once and again only when a source is newer than its object.
 async function library() {
   const headers = Math.max(newest(['components/gfx', 'components/player', 'sdk/include', 'tools/stage',
-    'tools/common', 'components/system/include', 'components/board/include', 'components/update/include']), statSync(join(root, 'targets/s3/svc/rules.h')).mtimeMs)
+    'tools/common', 'components/system/include', 'components/board/include', 'components/update/include', 'components/inbox']), statSync(join(root, 'targets/s3/svc/rules.h')).mtimeMs)
   const all = ['components/gfx/src', 'components/gfx/assets', 'components/player/src',
     'tools/common', 'tools/stage'].flatMap(sources)
     .filter(c => !c.endsWith('/cities.c')).concat(join(root, 'targets/s3/svc/rules.c'),
-      join(root, 'components/system/src/keymap.c'), join(root, 'components/update/src/json.c'))
+      join(root, 'components/system/src/keymap.c'), join(root, 'components/system/src/opener.c'),
+      join(root, 'components/update/src/json.c'), join(root, 'components/inbox/src/inbox.c'))
   mkdirSync(lib, { recursive: true })
   return Promise.all([cities(headers), ...all.map(async c => {
     const o = join(lib, c.slice(root.length + 1).replaceAll('/', '_').replace(/\.c$/, '.o'))

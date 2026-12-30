@@ -929,8 +929,8 @@ static void squeezing(void)
 }
 
 /* The shelf as library.c lays it out: a header of four words, then entries that start with their
- * length, with the id at 24 and the file's name at 88. */
-enum { SHELF_HEAD = 16, ENTRY_ID = 24, ENTRY_FILE = 88 };
+ * length, with the id at 24 and the file's name at 92. */
+enum { SHELF_HEAD = 16, ENTRY_ID = 24, ENTRY_FILE = 92 };
 
 static uint8_t *shelf_page(void)
 {
@@ -957,7 +957,7 @@ static void reseal_shelf(void)
         set_shelf_word(1, catalog_crc(0, shelf_page() + SHELF_HEAD, bytes - SHELF_HEAD));
 }
 
-/* A long file name and a 254-byte icon. With translations the entry needs 424 bytes:
+/* A long file name and a 250-byte icon. With translations the entry needs 424 bytes:
  * after 154 of them the page has room for the name but not the icon. */
 static void crowded_file(int i, bool translated)
 {
@@ -973,8 +973,8 @@ static void crowded_file(int i, bool translated)
     h->icon = 136;
     p[136] = GFX_PATH_MOVE << 6 | 1;
     p[139] = GFX_PATH_LINE << 6 | 63;
-    p[266] = GFX_PATH_LINE << 6 | 61;
-    p[389] = GFX_PATH_END;
+    p[266] = GFX_PATH_LINE << 6 | 59;
+    p[385] = GFX_PATH_END;
     if (translated) {
         h->names = 392;
         uint8_t *at = p + h->names;
@@ -988,7 +988,7 @@ static void crowded_file(int i, bool translated)
     h->app = OS_APP_DATA + 740;
     h->code = 764;
     seal(p);
-    CHECK_EQ(catalog_icon_size(h), 254);
+    CHECK_EQ(catalog_icon_size(h), 250);
     put_file(name, p, sizeof p);
 }
 
@@ -1270,7 +1270,7 @@ static void built(void)
     CHECK(look());
     CHECK_EQ(library_count(&lib), 5);
     CHECK_EQ(lib.catalog.first[3], 4);
-    CHECK(lib.shelf && !memcmp(shelf_page(), "SHLF", 4));
+    CHECK(lib.shelf && !memcmp(shelf_page(), "SHL2", 4));
     library_app_t files_app = library_app(&lib, entry_of("files"), "pl");
     CHECK(!strcmp(files_app.name, "Name") && files_app.group == OS_GROUP_NONE && files_app.flash);
     all_intact();
@@ -1761,6 +1761,235 @@ static void covers(void)
     CHECK(request.size == 30004 && request.crc == in_flash("card")->crc);
 }
 
+static void put_opener(const char *name, const char *id, const char *version, const char *endings,
+                       uint32_t bytes)
+{
+    static uint8_t p[3000];
+    make_opener(p, id, version, sizeof p, 1, endings, bytes);
+    put_file(name, p, sizeof p);
+}
+
+/* What the shelf in flash says `id` opens, read without the library, and how many entries it has. */
+static const char *shelved(const char *id, int *count)
+{
+    uint32_t at = 0, bytes = library_shelf(shelf_page());
+    const char *found = NULL;
+    library_shelved_t e;
+    for (*count = 0; library_shelved(shelf_page(), bytes, &at, &e); ++*count)
+        if (!strcmp(e.id, id))
+            found = e.opens;
+    return found;
+}
+
+/* The endings of the apps that are only on the card are on the shelf. */
+static void opens_on_the_shelf(void)
+{
+    static const char books[] = "epub\0txt\0", most[] = "aaaa\0bbbb\0cccc\0dddd\0eeee\0ffff\0gggg\0hhhh\0";
+    int n;
+    fresh(13);
+    CHECK_EQ(library_shelf(shelf_page()), 0);
+    put_opener("books.app", "books", "1.0.0", books, sizeof books);
+    put_opener("many.app", "many", "2.0.0", most, sizeof most);
+    put_opener("wrong.app", "wrong", "1.0.0", "EPUB\0", 6);
+    put_package("plain.app", "plain", "1.0.0", 3000, 2);
+    put_file("notes.app", (const uint8_t *)"not an app", 10);
+    CHECK(look());
+    CHECK_EQ(library_count(&lib), 4);
+    const char *found = shelved("books", &n);
+    CHECK_EQ(n, 4); /* Without the file that is no app. */
+    CHECK(found && !memcmp(found, books, sizeof books));
+    found = shelved("many", &n);
+    CHECK(found && !memcmp(found, most, sizeof most));
+    CHECK(!shelved("wrong", &n) && !shelved("plain", &n));
+    CHECK(!strcmp(library_app(&lib, entry_of("books"), "pl").name, "Nazwa"));
+    CHECK(library_app(&lib, entry_of("books"), "pl").icon);
+    start();
+    CHECK_EQ(library_count(&lib), 4);
+    CHECK(!strcmp(library_app(&lib, entry_of("many"), "pl").name, "Nazwa"));
+
+    /* A new version changes them, and one kept from the last shelf stays. */
+    put_opener("books.app", "books", "1.1.0", "fb2\0", 5);
+    CHECK(look());
+    found = shelved("books", &n);
+    CHECK(found && !strcmp(found, "fb2"));
+    CHECK(shelved("many", &n));
+
+    /* The shelf of the system before: the same bytes under the old mark are no shelf, and it is
+     * made again. */
+    set_shelf_word(0, 0x464C4853);
+    CHECK_EQ(library_shelf(shelf_page()), 0);
+    start();
+    CHECK_EQ(library_count(&lib), 0);
+    CHECK(look());
+    CHECK_EQ(library_count(&lib), 4);
+    CHECK(library_shelf(shelf_page()) && shelved("many", &n));
+
+    /* Endings that go on into the names, or lie outside the entry. */
+    for (int i = 0; i < 5; i++) {
+        uint32_t whole = shelf_word(2);
+        uint8_t *first = shelf_page() + SHELF_HEAD;
+        while (strcmp((char *)first + ENTRY_ID, "books")) {
+            uint16_t length;
+            memcpy(&length, first, 2);
+            first += length;
+        }
+        uint16_t at;
+        memcpy(&at, first + ENTRY_FILE - 4, 2);
+        CHECK(!strcmp((char *)first + at, "fb2"));
+        /* The fourth one is "Nazwa" of the names, the last one an ending in capitals. */
+        const uint16_t wrong[] = {ENTRY_FILE - 2, ENTRY_FILE, 2000, (uint16_t)(at + 5 + 3), at};
+        if (i == 4)
+            first[at] = 'F';
+        memcpy(first + ENTRY_FILE - 4, &wrong[i], 2);
+        reseal_shelf();
+        CHECK_EQ(library_shelf(shelf_page()), 0);
+        start();
+        CHECK(look());
+        CHECK_EQ(shelf_word(2), whole);
+    }
+
+    /* When the page is full, icons go first, then names, and endings stay. */
+    fresh(13);
+    for (int i = 0; i < LIBRARY_SHELF_MAX; i++) {
+        char name[64], id[16];
+        snprintf(name, sizeof name, "%040d.app", i);
+        snprintf(id, sizeof id, "f-%03d", i);
+        put_opener(name, id, "1.0.0", books, sizeof books);
+    }
+    CHECK(look());
+    int with = 0, named = 0, drawn = 0;
+    for (int i = 0; i < library_count(&lib); i++) {
+        library_app_t a = library_app(&lib, i, "pl");
+        with += shelved(a.id, &n) != NULL;
+        named += !strcmp(a.name, "Nazwa");
+        drawn += a.icon != NULL;
+    }
+    CHECK_EQ(n, LIBRARY_SHELF_MAX);
+    CHECK(library_shelf(shelf_page()) <= OS_APP_PAGE);
+    CHECK_EQ(with, LIBRARY_SHELF_MAX);
+    CHECK(named < LIBRARY_SHELF_MAX && drawn <= named);
+
+    /* The longest names and endings: every app is still there, and some keep their endings. */
+    fresh(13);
+    for (int i = 0; i < LIBRARY_SHELF_MAX; i++) {
+        char name[NAME], id[16];
+        CHECK_EQ(snprintf(name, sizeof name, "%059d.app", i), LIBRARY_NAME_MAX);
+        snprintf(id, sizeof id, "f-%03d", i);
+        put_opener(name, id, "1.0.0", most, sizeof most);
+    }
+    CHECK(look());
+    with = 0;
+    for (int i = 0; i < library_count(&lib); i++)
+        with += shelved(library_app(&lib, i, "en").id, &n) != NULL;
+    CHECK_EQ(n, LIBRARY_SHELF_MAX);
+    CHECK_EQ(with, (OS_APP_PAGE - SHELF_HEAD - LIBRARY_SHELF_MAX * (ENTRY_FILE + 64)) / 44);
+}
+
+/* Two apps on the card and three that are nowhere else, one of them of two pages, in the first
+ * pages of a partition of `n`. The one that lies across page 4 is `wide`. */
+static void lived_in(uint16_t n)
+{
+    fresh(n);
+    install(package("one", "1.0.0", 3000, 1));
+    put_package("two.app", "two", "1.0.0", OS_APP_PAGE + 5, 2);
+    CHECK(look());
+    CHECK_EQ(open_app("two"), LIBRARY_READY);
+    install(package("wide", "1.0.0", OS_APP_PAGE + 100, 3));
+    put_package("five.app", "five", "1.0.0", 9000, 4);
+    CHECK(look());
+    CHECK_EQ(open_app("five"), LIBRARY_READY);
+    install(package("six", "1.0.0", 5000, 5));
+    CHECK(look());
+    CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "wide")], 3);
+    CHECK_EQ(lib.catalog.first[catalog_find(&lib.catalog, "six")], 6);
+}
+
+static bool alone_there(void)
+{
+    static const char *const ids[] = {"one", "wide", "six"};
+    for (int i = 0; i < 3; i++) {
+        int k = catalog_find(&lib.catalog, ids[i]);
+        if (k < 0 || !intact(&lib.catalog, k))
+            return false;
+    }
+    return true;
+}
+
+/* Pages given up for a guest: what is only in flash moves, or the answer says that it cannot. */
+static void yielding(void)
+{
+    lived_in(13);
+    CHECK_EQ(library_yield(&lib, 13, true, work), -1);
+    CHECK_EQ(library_yield(&lib, 0, false, work), 0);
+    CHECK_EQ(lib.catalog.count, 5);
+    CHECK_EQ(library_yield(&lib, 4, false, work), 0);
+    CHECK_EQ(lib.catalog.taken, 4);
+    CHECK(alone_there());
+    CHECK(!in_flash("two") && in_flash("five")); /* No need to take more. */
+    list_sane();
+    for (int i = 0; i < lib.catalog.count; i++)
+        CHECK(lib.catalog.first[i] >= 4);
+    /* Nothing goes back there: a copy, an install, a restart that knows. */
+    memset(flash, 0, 4 * OS_APP_PAGE);
+    CHECK_EQ(open_app("two"), LIBRARY_READY);
+    put_package("last.app", "last", "1.0.0", 2 * OS_APP_PAGE, 7);
+    CHECK(look());
+    CHECK_EQ(open_app("last"), LIBRARY_READY);
+    uint32_t most;
+    CHECK(catalog_room(&lib.catalog, 1, &most) < 0 || catalog_room(&lib.catalog, 1, &most) >= 4);
+    for (uint32_t i = 0; i < 4 * OS_APP_PAGE; i++)
+        if (flash[i]) {
+            CHECK(false);
+            break;
+        }
+    CHECK(alone_there());
+    all_intact();
+
+    /* No room behind: nothing goes, unless the owner says so. */
+    lived_in(9);
+    CHECK_EQ(library_yield(&lib, 7, false, work), 2); /* `one` moved to the last page. */
+    CHECK_EQ(lib.catalog.taken, 0);
+    CHECK_EQ(lib.catalog.count, 5);
+    CHECK(alone_there());
+    all_intact();
+    list_sane();
+    start();
+    CHECK(alone_there());
+    CHECK_EQ(library_yield(&lib, 7, true, work), 0);
+    CHECK_EQ(lib.catalog.count, 1);
+    CHECK(in_flash("one"));
+    list_sane();
+
+    /* The apps behind are on the card, so they make room. A file that changed is no copy. */
+    lived_in(9);
+    find_file("five.app")->data[8999] ^= 1;
+    CHECK_EQ(library_yield(&lib, 3, false, work), 0);
+    CHECK(in_flash("five") && alone_there());
+    lived_in(9);
+    card = false;
+    CHECK_EQ(library_yield(&lib, 3, false, work), 1); /* `two`, and no card to compare with. */
+    CHECK(in_flash("two") && alone_there());
+
+    /* The power goes at every step. */
+    lived_in(13);
+    power(-1);
+    CHECK_EQ(library_yield(&lib, 6, false, work), 0);
+    long all = steps;
+    CHECK(all > 20);
+    for (long cut = 0; cut < all; cut++) {
+        lived_in(13);
+        power(cut);
+        library_yield(&lib, 6, false, work);
+        CHECK(dead);
+        power(-1);
+        start();
+        CHECK(alone_there());
+        all_intact();
+        CHECK(look());
+        CHECK_EQ(open_app("two"), LIBRARY_READY);
+    }
+}
+
 int main(int argc, char **argv)
 {
     uint32_t first = argc > 1 ? (uint32_t)strtoul(argv[1], NULL, 10) : 1;
@@ -1793,6 +2022,8 @@ int main(int argc, char **argv)
     moving();
     last_alone();
     covers();
+    opens_on_the_shelf();
+    yielding();
     for (uint32_t s = first; s <= last; s++)
         random_steps(s, steps_of, counts);
     printf("info: random steps by kind %d %d %d %d %d %d %d %d\n", counts[0], counts[1], counts[2],

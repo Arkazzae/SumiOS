@@ -19,10 +19,10 @@ Cardputer pamięta cztery urządzenia. Aby usunąć jedno z nich, wskaż je w **
 
 ## Pisanie i wskaźnik
 
-Otwórz apkę Klawiatura i mysz. Sparowane urządzenie łączy się samo. `Tab` przełącza pisanie, mysz, slajdy i skróty. `Ctrl` + `U` przechodzi na [kabel USB](usb.md#klawiatura-i-mysz) i z powrotem.
+Otwórz apkę Klawiatura i mysz. Sparowane urządzenie łączy się samo, także po [odblokowaniu](lock.md) Cardputera. `Tab` przełącza pisanie, mysz, slajdy i skróty. `Ctrl` + `U` przechodzi na [kabel USB](usb.md#klawiatura-i-mysz) i z powrotem.
 
 ## Kiedy jest włączony
 
-Bluetooth nadaje tylko na stronie parowania, w apce Klawiatura i mysz oraz do pół minuty po nich. Gdy **Bluetooth** jest wyłączony w Ustawieniach, nie nadaje nic.
+Bluetooth nadaje na stronie parowania i wtedy, gdy korzysta z niego Klawiatura i mysz lub Sushi. Może też nadawać do pół minuty później. Gdy **Bluetooth** jest wyłączony w Ustawieniach, nie nadaje nic.
 
 Bluetooth i Wi-Fi działają na zmianę. Komunikat „Radia używa teraz Wi-Fi” oznacza, że jakaś apka jeszcze potrzebuje sieci: zamknij ją i spróbuj ponownie. Gdy działa Bluetooth, apki nie dostają nic przez Wi-Fi.

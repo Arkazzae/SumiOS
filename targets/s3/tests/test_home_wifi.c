@@ -65,6 +65,43 @@ static void level(int rssi)
     turns(10);
 }
 
+static void press(unsigned code)
+{
+    s3_home_key(&d, (os_key_t){.code = (uint16_t)code, .kind = OS_PRESS});
+}
+
+/* The row in Settings opens the system's list, and a refusal says why. */
+static void outside(void)
+{
+    for (const char *p = "this dev"; *p; ++p)
+        press((unsigned char)*p);
+    press(OS_KEY_ENTER);
+    CHECK(shell_device_shown(&shell));
+    for (int i = 0; i < 30; ++i)
+        press(OS_KEY_DOWN);
+    press(OS_KEY_UP);
+    CHECK(!outside_lists && d.view == HOME);
+    press(OS_KEY_ENTER);
+    CHECK(outside_lists == 1 && d.view == ALLOWING && resume);
+    d.view = HOME;
+    s3_home_render(&d);
+    CHECK(shell_device_shown(&shell)); /* Back on the row it came from. */
+
+    static const struct { int why; text_t says; } refusals[] = {
+        {S3_APPS_OFF, TEXT_CARD_OUT_OFF}, {S3_APPS_RESERVED, TEXT_CARD_OUT_RESERVED},
+        {S3_APPS_UNLISTED, TEXT_CARD_OUT_UNLISTED}, {S3_APPS_FOREIGN, TEXT_CARD_APP_FOREIGN},
+        {S3_APPS_FULL, TEXT_FULL},
+    };
+    memcpy(d.app, "tetris", 7);
+    for (unsigned i = 0; i < sizeof refusals / sizeof *refusals; ++i) {
+        d.refused = refusals[i].why;
+        s3_home_refuse(&d);
+        CHECK(shell.dialog_open && !strcmp(shell.dialog.body, s3_text(refusals[i].says)));
+        press(OS_KEY_ENTER);
+        CHECK(!shell.dialog_open);
+    }
+}
+
 int main(void)
 {
     d.now = 1000000;
@@ -130,5 +167,12 @@ int main(void)
     joined = changed = true;
     level(-62);
     CHECK_EQ(s3_home_bars(), 2);
+    outside();
+
+    /* What a screenshot asks: the editors for a password, pairing and the Portal. */
+    for (uint8_t edit = 0; edit < 8; ++edit) {
+        shell.edit = edit;
+        CHECK_EQ(s3_home_secret(), edit == 1 || edit == 4 || edit == 6);
+    }
     TEST_END();
 }

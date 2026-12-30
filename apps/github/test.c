@@ -1,5 +1,6 @@
-#include "test.h"
 #include "stage/stage.h"
+#include "test.h"
+#include "vacancy.h"
 #include <string.h>
 extern const os_app_t app_github;
 static void press(unsigned code)
@@ -29,13 +30,46 @@ static void opened(const os_app_t *app, const char *language, int answer, const 
     CHECK(stage_picture(picture));
     stage_close();
 }
+/* Without a network. */
+static void offline(const char *language)
+{
+    stage_language(language);
+    stage_reply(NULL, OS_OFFLINE);
+    stage_open(&app_github);
+    CHECK(pictured("offline", language));
+    stage_close();
+}
+static void long_names(const char *language)
+{
+    stage_language(language);
+    stage_reply_text("a-long-owner/SumiOS\ti\tКлавиатура\t#7\t7\t@ola\t1 ч\n"
+                     "a-long-owner/SumiOS\tp\tИсправить поиск в Календаре\t#8\t8\t@ola\t1 ч\n"
+                     "a-long-owner/SumiOS\tx\tСборка\tmain\t123\t@ola\t1 ч\n"
+                     "a-long-owner/SumiOS\ti\tРадио\t#9\t9\t@ola\t2 ч");
+    stage_open(&app_github);
+    press(OS_KEY_DOWN);
+    CHECK(pictured("list", language));
+    stage_close();
+}
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_EMPTY, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_EMPTY_HINT, OS_FONT_14, 134, 2},
+        {TEXT_INBOX, OS_FONT_12_BOLD, 100, 0},
+    };
+    vacancy_fits();
+    WORDS_FIT(places);
+}
 int main(void)
 {
     waits(&app_github);
     opened(&app_github, "en", 0, "empty");
     opened(&app_github, "pl", OS_UNCONFIGURED, "setup-pl");
     opened(&app_github, "pl", OS_FAILED_REQUEST, "failed-pl");
-    opened(&app_github, "ru", OS_OFFLINE, "offline-ru");
+    for (int i = 0; i < LANGUAGES; i++)
+        offline(languages[i]);
     stage_language("pl");
     stage_reply(NULL, OS_OFFLINE);
     stage_open(&app_github);
@@ -76,14 +110,8 @@ int main(void)
     CHECK(!strcmp(stage_request(NULL, NULL), "1"));
     press(OS_KEY_ESC);
     CHECK(!stage_is_open());
-    stage_language("ru");
-    stage_reply_text("a-long-owner/SumiOS\ti\tКлавиатура\t#7\t7\t@ola\t1 ч\n"
-                     "a-long-owner/SumiOS\tp\tИсправить поиск в Календаре\t#8\t8\t@ola\t1 ч\n"
-                     "a-long-owner/SumiOS\tx\tСборка\tmain\t123\t@ola\t1 ч\n"
-                     "a-long-owner/SumiOS\ti\tРадио\t#9\t9\t@ola\t2 ч");
-    stage_open(&app_github);
-    press(OS_KEY_DOWN);
-    CHECK(stage_picture("list-ru"));
-    stage_close();
+    for (int i = 0; i < LANGUAGES; i++)
+        long_names(languages[i]);
+    words();
     TEST_END();
 }

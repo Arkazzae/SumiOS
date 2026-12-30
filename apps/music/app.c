@@ -9,7 +9,7 @@ typedef struct {
     int scroll;
     os_folder_t *scan;
     int64_t since; /* When the scan started. */
-    bool tracks, root, more;
+    bool tracks, root, more, opened;
     bool looked, no_card; /* The card has been read through once, and there was none. */
     const char *notice;
 } music_t;
@@ -116,6 +116,25 @@ static void advance_scan(music_t *a)
 static void open_app(void *app, int64_t now)
 {
     music_t *a = app;
+    char file[OS_PATH_MAX + 1];
+    if (os_opened(file, sizeof file)) {
+        /* A single track, even when it is outside the album folders. */
+        player_t *m = &a->p;
+        const char *name = strrchr(file, '/') + 1;
+        char title[OS_NAME_MAX + 1];
+        copy_text(title, sizeof title, name);
+        if (mp3(title))
+            title[strlen(title) - 4] = 0;
+        a->opened = true;
+        album_title(m, title, "MP3", "");
+        illustration(m->cover, 96, 0);
+        m->albums = 1;
+        m->screen = SONGS;
+        os_entry_t entry;
+        if (!song(m, title, file, 0) || !os_look(file, &entry) || entry.folder || !play_song(m))
+            a->notice = T(PLAY_FAIL);
+        return;
+    }
     uint8_t last = 0;
     if (os_load("album", &last, 1) == 1 && last < 28)
         a->p.album = last;
@@ -124,6 +143,8 @@ static void open_app(void *app, int64_t now)
 static void close_app(void *app)
 {
     music_t *a = app;
+    if (a->opened)
+        return;
     if (a->scan)
         os_folder_close(a->scan);
     uint8_t last = (uint8_t)a->p.album;
@@ -161,6 +182,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     if (k->kind == OS_RELEASE)
         return true;
     int c = lower(k->code), d = arrow(c);
+    if (a->opened && c == OS_KEY_ESC && m->screen != LYRICS)
+        return false;
     if (a->scan)
         return c != OS_KEY_ESC;
     a->notice = NULL;

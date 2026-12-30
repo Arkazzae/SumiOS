@@ -1,6 +1,6 @@
 #include "machine.h"
 #include "orbit.h"
-#include "../common/ui.h"
+#include "../common/game_file.h"
 
 _Static_assert(sizeof(console_t) <= OS_BLOCK_MAX, "cache and console must fit together");
 _Static_assert(CACHE_SLOTS <= UINT8_MAX, "one byte per mapping, including the empty slot");
@@ -34,26 +34,66 @@ static inline uint32_t mix(uint32_t a, uint32_t b, unsigned weight)
     return ((((a << 5) + (b - a) * weight) >> 5) & 0x07e0f81fu);
 }
 
+/* Two dots of one colour need no mixing, and most dots of a game do. */
+static inline uint32_t across(const machine_t *m, const uint8_t *line, int x)
+{
+    const uint8_t *p = line + m->index[x];
+    unsigned left = p[0], right = p[1];
+    uint32_t c = colours[left];
+    return left == right ? c : mix(c, colours[right], m->weight[x]);
+}
+
+typedef uint32_t __attribute__((may_alias)) word_t;
+
 /* Scale 256 x 240 to 180 x 135 (4:3) around pixel centres. Keep one
- * filtered line, then interpolate with the next as it comes from the PPU. */
+ * filtered line, then interpolate with the next as it comes from the PPU.
+ * Tiles repeat from line to line, so the line goes in blocks of 16 dots. A
+ * block with the same dots as in the line before is already filtered. */
 static void scanline(void *user, int y, const uint8_t *line)
 {
     machine_t *m = user;
-    if ((unsigned)y == (m->next_y >> 5)) {
-        for (int x = 0; x < LCD_W; x++) {
-            const uint8_t *p = line + m->index[x];
-            m->previous[x] = mix(colours[p[0]], colours[p[1]], m->weight[x]);
+    unsigned shift = (uintptr_t)line & 3;
+    const word_t *in = (const word_t *)(line - shift);
+    uint32_t *kept = m->kept, moved = m->shift != shift;
+    uint32_t next = in[0] ^ kept[0];
+    m->shift = (uint8_t)shift;
+    bool upper = (unsigned)y == (m->next_y >> 5);
+    uint16_t *out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride) +
+                    LCD_X;
+    unsigned w = m->next_y & 31;
+    for (int b = 0; b < BLOCKS; b++, in += 4, kept += 4) {
+        int x = m->first[b], end = m->first[b + 1];
+        uint32_t a0 = in[0], a1 = in[1], a2 = in[2], a3 = in[3];
+        /* The last dot is mixed with the first one of the next block. */
+        uint32_t changed = moved | next | (a1 ^ kept[1]) | (a2 ^ kept[2]) | (a3 ^ kept[3]);
+        next = in[4] ^ kept[4];
+        if (!(changed | next)) {
+            for (; !upper && x < end; x++) {
+                uint32_t c = m->previous[x];
+                out[x] = (uint16_t)(c | (c >> 16));
+            }
+            continue;
         }
-    } else {
-        uint16_t *out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride);
-        unsigned w = m->next_y & 31;
-        for (int x = 0; x < LCD_W; x++) {
-            const uint8_t *p = line + m->index[x];
-            uint32_t bottom = mix(colours[p[0]], colours[p[1]], m->weight[x]);
-            uint32_t c = mix(m->previous[x], bottom, w);
-            out[LCD_X + x] = (uint16_t)(c | (c >> 16));
-            m->previous[x] = bottom;
+        kept[0] = a0;
+        kept[1] = a1;
+        kept[2] = a2;
+        kept[3] = a3;
+        if (upper) {
+            for (; x < end; x++)
+                m->previous[x] = across(m, line, x);
+            continue;
         }
+        for (; x < end; x++) {
+            uint32_t c = across(m, line, x), top = m->previous[x];
+            if (top != c) {
+                m->previous[x] = c;
+                c = mix(top, c, w);
+            }
+            out[x] = (uint16_t)(c | (c >> 16));
+        }
+    }
+    kept[0] = in[0];
+    if (!upper) {
         m->row++;
         m->next_y = ((m->row * 32 + 16) * NES_HEIGHT) / 135 - 16;
     }
@@ -67,13 +107,15 @@ const char *nes_machine_open(machine_t *m, const char *name)
         unsigned u = (x * 32 + 16) * NES_WIDTH / LCD_W - 16;
         m->index[x] = (uint8_t)(u >> 5);
         m->weight[x] = u & 31;
+        m->first[(u >> 9) + 1] = (uint8_t)(x + 1);
     }
+    m->shift = 4; /* no line kept yet */
     if (!strcmp(name, NES_BUILTIN)) {
         nes_result_t result = nes_init(&m->console->nes, orbit_rom, sizeof orbit_rom);
         return result == NES_OK ? NULL : T(BAD_ROM);
     }
     char path[OS_PATH_MAX + 1];
-    snprintf(path, sizeof path, "/nes/%s", name);
+    game_path(path, "/nes", name);
     os_entry_t e;
     if (!os_look(path, &e) || e.folder)
         return T(READ_FAILED);
@@ -86,7 +128,8 @@ const char *nes_machine_open(machine_t *m, const char *name)
         return T(READ_FAILED);
     m->reading = true;
     m->size = e.size;
-    snprintf(m->save, sizeof m->save, "/nes/%.*s.sav", (int)strlen(name) - 4, name);
+    if (!game_save_path(m->save, path, game_home(path, "/nes"), ".sav"))
+        return T(BAD_SAVE);
     return NULL;
 }
 
@@ -118,7 +161,8 @@ bool nes_machine_frame(machine_t *m, gfx_surface_t *s, uint8_t buttons)
     m->surface = s;
     m->row = 0;
     m->next_y = 16 * NES_HEIGHT / 135 - 16;
-    size_t count = nes_frame(&m->console->nes, buttons, scanline, m, m->sound ? m->pcm : NULL);
+    size_t count = nes_frame(&m->console->nes, buttons, s ? scanline : NULL, m,
+                             m->sound ? m->pcm : NULL);
     m->surface = NULL;
     if (!count) {
         if (m->console->nes.page_error)
@@ -127,7 +171,8 @@ bool nes_machine_frame(machine_t *m, gfx_surface_t *s, uint8_t buttons)
     }
     if (m->sound && !os_replay(m->pcm, count))
         m->sound = os_voice(OS_SPEAKER);
-    gfx_surface_dirty(s, LCD_X, LCD_X + LCD_W);
+    if (s)
+        gfx_surface_dirty(s, LCD_X, LCD_X + LCD_W);
     return true;
 }
 

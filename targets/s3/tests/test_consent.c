@@ -52,6 +52,12 @@ bool s3_apps_genuine(const os_package_t *package)
     return package != &pack.package;
 }
 
+bool s3_apps_may(const os_package_t *package)
+{
+    (void)package;
+    return false;
+}
+
 const os_package_t *s3_apps_next(unsigned *at)
 {
     (void)at;
@@ -375,9 +381,11 @@ static void words(void)
         DECLARE("fserver\0ftoken*\0H{server}\0hcdn.example.com\0aX-Key: {token}\0");
         CHECK(!opened() && host(0, "H{server}", NEW_HOST | NEW_ACCOUNT) && !begin(shown(), 0));
         const char *text = name(shown()->host[0]);
-        char first = s3_preferences()->language[0];
-        CHECK(!strcmp(text, first == 'p' ? "serwer, który ustawisz" : first == 'r' ? "ваш сервер"
-                                                                                  : "a server you set"));
+        static const char *const own[][2] = {{"en", "a server you set"}, {"de", "eigener Server"},
+                                             {"es", "tu servidor"},
+                                             {"fr", "votre serveur"}, {"pl", "serwer, który ustawisz"},
+                                             {"ru", "ваш сервер"}};
+        CHECK(!strcmp(own[i][0], s3_preferences()->language) && !strcmp(own[i][1], text));
         /* No text is wider than the room for it. */
         for (text_t t = TEXT_CARD_ASK; t <= TEXT_CARD_NET_TAKE; ++t)
             CHECK(width(s3_text(t), strlen(s3_text(t))) <= RIGHT - LEFT);

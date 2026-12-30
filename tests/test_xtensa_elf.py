@@ -31,6 +31,21 @@ def fixture(section=b".rodata", kind=1, index=2):
 
 
 class Xtensa(unittest.TestCase):
+    def test_gba_dispatch(self):
+        # Both outcomes of the branch still land on the original labels.
+        jumps = "\tj\t.L1\n\tbnez\ta2, .L1\n\tj\t.L2\n\tj\t.L1\n"
+        targets = ".L1:\n\t.loc 3 750 8 view .LVU1354\n\tjx\ta9\n.L2:\n\tjx\ta10\n"
+        expected = "\tjx\ta9\n\tbnez\ta2, .L1\n\tjx\ta10\n\tjx\ta9\n" + targets
+        self.assertEqual(build.direct_dispatch(jumps + targets), expected)
+        self.assertEqual(build.direct_dispatch(expected), expected)
+
+    def test_gba_dispatch_keeps_other_targets(self):
+        for other in ("\tmov.n\ta9, a2\n", "\t.align\t4\n", "\t.byte\t0\n", ".L2:\n"):
+            source = "\tj\t.L1\n.L1:\n" + other + "\tjx\ta9\n"
+            self.assertEqual(build.direct_dispatch(source), source)
+        source = "\tj\t.L12\n.L1:\n\tjx\ta8\n.L12:\n\tjx\ta16\n"
+        self.assertEqual(build.direct_dispatch(source), source)
+
     def test_sections_and_signed_relocations(self):
         obj = elf.Elf(fixture(), elf.OBJECT)
         section = obj.section(".rodata")

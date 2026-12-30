@@ -6,10 +6,13 @@
  * An image is what the apps partition holds, and it can be written. The
  * packages in all of them are official, but for those with the name Foreign.
  * The test counts the size of a frame, and a size under 14 or from 2000 on is
- * one of the commands in main. */
+ * one of the commands in main. After command 2023 the same frames travel over
+ * Wi-Fi: its link and the stack of the services, without the cable. */
 #include "../net/portal.c" /* For its memory. */
 #include "../civil.h"
 #include "../home.h"
+#include "../lock.h"
+#include "../notify.h"
 #include "../preferences.h"
 #include "../store.h"
 #include "../vault.h"
@@ -20,6 +23,7 @@
 #include "../flash.h"
 #include "../svc/room.h"
 #include "../svc/transport.h"
+#include "../wifi/manager.h"
 #include "../../../components/system/src/album_jpeg.h"
 #include "../../../components/system/src/direct/direct.h"
 #include "../../../components/system/src/fat.h"
@@ -44,10 +48,12 @@ const char *s3_app_id(void) { return app ? "app" : ""; }
 const char *s3_app_waiting(void) { return NULL; }
 void s3_play_refuse(bool refuse) { refused = refuse; }
 void s3_play_stop(void) { stopped = true; }
-/* The card's dates follow the simulated time. */
+void s3_notify_gone(const char *id) { (void)id; }
+/* The card's dates follow the simulated time, and command 2012 moves them on. */
+static unsigned later;
 bool os_time(os_time_t *time)
 {
-    unsigned s = (now + 1100) / 1000;
+    unsigned s = (now + 1100) / 1000 + later;
     *time = (os_time_t){.year = 2023, .month = 11, .day = 14, .hour = s / 3600 % 24,
                         .minute = s / 60 % 60, .second = s % 60};
     return true;
@@ -55,15 +61,18 @@ bool os_time(os_time_t *time)
 /* A clock set by hand that nothing may correct, until command 2009 takes it
  * away. civil.c's rules have a test of their own. */
 static int64_t wall = INT64_C(1700000000000000);
+static bool follows; /* Or one that anybody may, from command 2024 on. */
 int64_t s3_wall_utc(void) { return wall; }
+static bool behind_pin; /* The device is locked. */
+bool s3_locked(void) { return behind_pin; }
 bool s3_wall_offer(int64_t utc_us, int64_t earliest)
 {
-    if (wall != INT64_MIN || utc_us < earliest * 1000000)
+    if ((wall != INT64_MIN && !follows) || utc_us < earliest * 1000000)
         return false;
     wall = utc_us;
     return true;
 }
-int os_zone_offset(int64_t utc) { (void)utc; return 60; }
+int os_zone_offset(int64_t utc) { return os_city_offset(s3_preferences()->city, utc); }
 const char *os_language(void) { return s3_preferences()->language; }
 
 /* The settings, and a flash that takes no more writes after command 9. */
@@ -82,6 +91,86 @@ bool s3_home_change(const shell_settings_t *next)
     shell = *next;
     return true;
 }
+
+/* The network of the services, as svc/net.c and wifi/manager.c have it. */
+static ip_stack_t services;
+static ip_link_t station;
+static bool on_air; /* The Portal runs over Wi-Fi, or did. */
+static unsigned arrived_size;
+
+static void write16(unsigned value)
+{
+    putchar(value & 255);
+    putchar(value >> 8);
+}
+
+ip_stack_t *svc_net_stack(void) { return &services; }
+ip_link_t *svc_net_link(void) { return station.up ? &station : NULL; }
+
+#ifdef S3_WIFI_SHOWN
+static const uint8_t *arrived;
+static uint8_t leaving[IP_FRAME];
+static uint8_t *air_buffer(void *context) { (void)context; return leaving; }
+static bool air_submit(void *context, unsigned size)
+{
+    static uint8_t pad[60];
+    (void)context;
+    assert(size <= sizeof leaving);
+    write16(size < sizeof pad ? sizeof pad : size);
+    fwrite(leaving, 1, size, stdout);
+    if (size < sizeof pad)
+        fwrite(pad, 1, sizeof pad - size, stdout);
+    return true;
+}
+static unsigned air_receive(void *context, const uint8_t **frame)
+{
+    (void)context;
+    unsigned size = arrived_size;
+    *frame = arrived;
+    arrived_size = 0;
+    return size;
+}
+static const ip_link_ops_t air_ops = {air_buffer, air_submit, air_receive};
+
+static bool network, allowed = true, unreachable;
+static uint8_t security = S3_WIFI_WPA2;
+static unsigned holds;
+void s3_wifi_hold(void) { ++holds; }
+void s3_wifi_release(void) { assert(holds--); }
+bool s3_wifi_allowed(void) { return allowed; }
+uint8_t s3_wifi_state(void) { return unreachable ? LINK_FAILED : network ? LINK_ONLINE : LINK_SEARCHING; }
+uint8_t s3_wifi_reason(void) { return unreachable ? LINK_OUT_OF_REACH : 0; }
+uint8_t s3_wifi_bars(void) { return network ? 2 : 0; }
+bool s3_wifi_joined(s3_wifi_net_t *out)
+{
+    *out = (s3_wifi_net_t){.name = {.len = 6, .bytes = "Home \""}, .security = security, .rssi = -70};
+    return network;
+}
+
+/* 192.168.1.23/24, a router, and three hosts whose addresses it has. */
+#define AIR_ADDRESS 0xc0a80117u
+#define AIR_ROUTER  0xc0a80101u
+static void join(uint32_t address)
+{
+    static const uint8_t hosts[] = {1, 50, 51, 52}, mac[6] = {2, 0, 0, 0, 0, 9}, seed[32] = {7};
+    if (!services.links[0]) {
+        ip_init(&services, seed, now);
+        station = (ip_link_t){.ops = &air_ops, .up = true};
+        memcpy(station.mac, mac, 6);
+        assert(ip_attach(&services, &station));
+    }
+    station.up = network = true;
+    ip_configure(&services, &station, address, 0xffffff00, AIR_ROUTER);
+    for (unsigned i = 0; i < sizeof hosts; ++i)
+        ip_arp_add(&services, &station, (AIR_ROUTER & ~255u) | hosts[i], (uint8_t[]){2, 0, 0, 0, 0, hosts[i]});
+}
+
+static void lose(void)
+{
+    ip_detach(&services, &station);
+    station.up = network = false;
+}
+#endif
 
 static uint8_t kept[16];
 static uint8_t taken[256]; /* The apps that may not connect, see svc/access.h. */
@@ -110,6 +199,57 @@ size_t s3_app_load(const char *id, const char *name, void *data, size_t size)
     memcpy(data, taken, taken_size < size ? taken_size : size);
     return taken_size;
 }
+
+#ifdef S3_WIFI_SHOWN
+/* The networks as manager.c keeps them, which has tests of its own. net_bridge_dev
+ * is a build without Wi-Fi. */
+static struct { link_name_t name; char password[LINK_PASSWORD_MAX + 1]; } joined[LINK_KNOWN_MAX];
+static unsigned joined_count;
+
+static unsigned joined_at(const link_name_t *name)
+{
+    unsigned i = 0;
+    while (i < joined_count && (joined[i].name.len != name->len || memcmp(joined[i].name.bytes, name->bytes, name->len)))
+        ++i;
+    return i;
+}
+
+bool s3_wifi_known(unsigned i, link_name_t *name, bool *locked)
+{
+    if (i >= joined_count)
+        return false;
+    *name = joined[i].name;
+    *locked = joined[i].password[0];
+    return true;
+}
+
+s3_wifi_kept_t s3_wifi_remember(const link_name_t *name, const char *password)
+{
+    size_t n = strlen(password);
+    unsigned i = joined_at(name);
+    if (!name->len || name->len > LINK_NAME_MAX || (n && n < 8) || n > LINK_PASSWORD_MAX)
+        return S3_WIFI_BAD;
+    if (i == LINK_KNOWN_MAX)
+        return S3_WIFI_FULL;
+    if (store_full)
+        return S3_WIFI_UNSAVED;
+    joined_count += i == joined_count;
+    joined[i].name = *name;
+    strcpy(joined[i].password, password);
+    return S3_WIFI_KEPT;
+}
+
+s3_wifi_kept_t s3_wifi_forget(const link_name_t *name)
+{
+    unsigned i = joined_at(name);
+    if (i == joined_count)
+        return S3_WIFI_BAD;
+    if (store_full)
+        return S3_WIFI_UNSAVED;
+    memmove(&joined[i], &joined[i + 1], (--joined_count - i) * sizeof joined[0]);
+    return S3_WIFI_KEPT;
+}
+#endif
 
 /* Nobody searches for a city here. */
 bool find_starts(const char *text, const char *typed) { (void)text; (void)typed; abort(); }
@@ -217,6 +357,13 @@ static bool each(void (*entry)(void *context, const official_entry_t *entry), vo
     return true;
 }
 
+/* As if the owner had allowed every package from outside. */
+static bool all_allowed(const uint8_t *sha256)
+{
+    (void)sha256;
+    return true;
+}
+
 static void show_image(unsigned i)
 {
     shown = i;
@@ -280,18 +427,12 @@ bool vault_random(uint8_t *out, size_t size)
     return true;
 }
 
-static void write16(unsigned value)
-{
-    putchar(value & 255);
-    putchar(value >> 8);
-}
-
 /* How far the requests are. */
 static unsigned states(void)
 {
     unsigned all = 0;
     for (unsigned i = 0; i < CLIENTS; ++i)
-        all = all * 6 + memory.clients[i].http.state;
+        all = all * 7 + memory.clients[i].http.state;
     return all;
 }
 
@@ -307,14 +448,17 @@ static void pump(void)
     enum { PASSES = 10, MOST_MS = 5, MOST_READ = 9, MOST_WRITTEN = 25, MOUNT = 9 };
     static unsigned passes, hurried;
     static uint32_t written, mounted;
-    if (s3_portal_wait()) {
-        ++now;
+    uint32_t wait = s3_portal_wait();
+    if (wait) {
+        now += wait;
         passes = hurried = 0;
     } else if (++passes == PASSES) {
         ++now;
         passes = 0;
         assert(++hurried < MOST_MS);
     }
+    if (on_air)
+        ip_poll(&services, now); /* The services' own turn. */
     unsigned before = states(), reads = model.reads, writes = model.writes;
     redrawn |= s3_portal_step(now, 67, app);
     assert(!app || os_error() == heard);
@@ -354,8 +498,10 @@ static bool shopping(void)
 static bool busy(void)
 {
     for (unsigned i = 0; i < CLIENTS; ++i)
-        if (memory.clients[i].http.state == HTTP_LIST)
+        if (memory.clients[i].http.state == HTTP_LIST || memory.clients[i].http.state == HTTP_SEEK)
             return true;
+    if (on_air)
+        return arrived_size || (memory.wifi && now - memory.active < LINGER);
     return memory.usb.queued || memory.usb.count || now - memory.active < LINGER;
 }
 
@@ -377,7 +523,7 @@ static void finish(void)
 {
     write16(0);
     fwrite(s3_portal()->code, 1, 6, stdout);
-    putchar(s3_portal()->state);
+    putchar(s3_portal()->state | s3_portal()->ended << 7 | s3_portal()->why << 3);
     putchar(s3_portal()->paired);
     write16(now);
     putchar(redrawn);
@@ -478,10 +624,50 @@ static void stop(void)
     s3_portal_close();
     for (unsigned i = 0; i < 30; ++i)
         pump();
-    assert(!s3_portal_pending() && usb_model_restored() && !s3_portal_on() && !refused);
+    assert(!s3_portal_pending() && !s3_portal_runs() && usb_model_restored() && !s3_portal_on() && !refused);
     for (size_t i = 0; i < sizeof memory; ++i)
         assert(!((uint8_t *)&memory)[i]);
 }
+
+#ifdef S3_WIFI_SHOWN
+/* The cable is out. */
+static void unplug(void)
+{
+    stop();
+    usb_model_init();
+    on_air = true;
+}
+
+/* On the cable's port never, and only one. */
+static void open_air(void)
+{
+    stopped = false;
+    assert(on_air && !s3_portal_on() && !holds);
+    s3_portal_open_wifi(false);
+    assert(s3_portal()->ended && !s3_portal_on() && !holds);
+    s3_portal_open_wifi(true);
+    if (!allowed || app)
+        return;
+    assert(s3_portal()->state == USB_START && s3_portal()->wifi && holds == 1 && refused && stopped);
+    s3_portal_open(); /* The cable has to wait for its end. */
+    pump();
+    if (s3_portal()->ended)
+        return;
+    assert(s3_portal()->wifi && !s3_portal_pending() && !usb_model_connected());
+    if (!network)
+        assert(s3_portal()->state == USB_START && !s3_portal()->code[0]);
+    drain();
+}
+
+/* Nothing of the Portal is left, in its memory or on the stack. */
+static void ended(void)
+{
+    assert(!s3_portal_on() && !s3_portal_runs() && !holds && !refused);
+    assert(!services.listeners && !services.udp && !services.tcp && !station.group);
+    for (size_t i = 0; i < sizeof memory; ++i)
+        assert(!((uint8_t *)&memory)[i]);
+}
+#endif
 
 /* A host that chose the interface without data has 30 seconds to come back. One that reset the bus
  * has left. */
@@ -600,6 +786,8 @@ int main(int argc, char **argv)
             assert(f && os_write(f, names, strlen(names)) && os_close(f));
         } else if (size == 2001) {
             library.each = library.each ? NULL : each;
+        } else if (size == 2020) {
+            library.allowed = library.allowed ? NULL : all_allowed;
         } else if (size == 2002) {
             stop(); /* The cable, out and in again. */
             open_link();
@@ -623,10 +811,47 @@ int main(int argc, char **argv)
             continue;
         } else if (size == 2009) {
             wall = INT64_MIN;
+        } else if (size == 2013) {
+            behind_pin = !behind_pin;
+        } else if (size == 2024) {
+            follows = true;
+        } else if (size == 2012) {
+            later += 60;
         } else if (size == 2010) {
             stop(); /* Two hosts that leave the link, and one that stays. */
             leave();
             open_link();
+#ifdef S3_WIFI_SHOWN
+        } else if (size == 2011) {
+            /* Joined on the device: a name that is no text, and an open one. */
+            const link_name_t odd = {.len = 4, .bytes = "\xff\0A\""};
+            link_name_t open = {.len = LINK_NAME_MAX};
+            memset(open.bytes, 1, LINK_NAME_MAX);
+            assert(!s3_wifi_remember(&odd, "long enough") && !s3_wifi_remember(&open, ""));
+        } else if (size == 2025) {
+            open_air();
+        } else if (size == 2023) {
+            unplug();
+        } else if (size == 2014) {
+            join(AIR_ADDRESS);
+        } else if (size == 2015) {
+            lose();
+        } else if (size == 2016) {
+            security = (security + 1) % (S3_WIFI_OTHER + 1);
+        } else if (size == 2017) {
+            now += 60000;
+        } else if (size == 2018) {
+            allowed = !allowed;
+        } else if (size == 2019) {
+            join(station.address + 1); /* Another lease. */
+        } else if (size == 2026) {
+            unreachable = !unreachable;
+        } else if (size == 2021) {
+            s3_portal_close();
+            ended();
+        } else if (size == 2022) {
+            ended(); /* By itself. */
+#endif
         } else if (size == 2000) {
             /* The owner copied two files for Docker there, on a computer. */
             volume_private = true;
@@ -635,6 +860,12 @@ int main(int argc, char **argv)
                 assert(f && os_write(f, "-----", 5) && os_close(f));
             }
             volume_private = false;
+#ifdef S3_WIFI_SHOWN
+        } else if (on_air) {
+            assert(size >= 14 && size <= IP_FRAME && fread(input, 1, size, stdin) == size);
+            arrived = input;
+            arrived_size = size;
+#endif
         } else {
             /* With the top bit, one more frame follows in the same block. */
             enum { FIRST = 12 + 8 + 4 * (NCM_FRAMES + 1) };
@@ -674,6 +905,13 @@ int main(int argc, char **argv)
         drain();
         finish();
     }
+#ifdef S3_WIFI_SHOWN
+    if (on_air) {
+        s3_portal_close();
+        ended();
+        return 0;
+    }
+#endif
     stop();
     return 0;
 }

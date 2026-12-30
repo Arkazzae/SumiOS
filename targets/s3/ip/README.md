@@ -3,7 +3,7 @@
 This directory holds a small IPv4 stack in freestanding C. It has no
 heap, no threads and no blocking calls. The caller owns every buffer
 and connection, and a cooperative scheduler polls the stack. The
-[USB Portal](../net/README.md) uses it today. The
+[Portal](../net/README.md) uses it, by cable and over Wi-Fi. The
 [service layer](../svc/README.md) runs on it in the QEMU service test and,
 behind `S3_SERVICES`, in the packaged Cardputer firmware. The
 [Wi-Fi manager](../wifi/README.md#manager) attaches a second link, the
@@ -71,7 +71,8 @@ uses the stack yet. Tests cover the client features.
 UDP sockets and TCP connections are caller-owned structures.
 
 * `ip_tcp_connect` opens a connection.
-* `ip_tcp_listen` hands incoming SYNs to free connections from a pool.
+* `ip_tcp_listen` hands incoming SYNs to free connections from a pool. With
+  `near` set it hears only hosts of the link's own subnet.
 * `ip_tcp_read`, `ip_tcp_peek` and `ip_tcp_consume` take received bytes.
   The receive window follows the free space in the caller's buffer.
 * `ip_tcp_write` and `ip_tcp_space` with `ip_tcp_commit` queue bytes.

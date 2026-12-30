@@ -53,6 +53,7 @@ export function t(key, vars = {}) {
 // The message for an error from the API.
 export function errorText(e) {
   if (e.word === 'path' && e.status === 403) return t('e_path403')
+  if (e.status === 507) return t('e_memory')
   const key = 'e_' + e.word
   return EN[key] ? t(key) : t('e_other', { word: e.word })
 }

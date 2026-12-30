@@ -1,7 +1,8 @@
 // The page's own requests, without a browser. Run: node --test tools/portal
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
-import { list } from '../../components/portal/web/api.js'
+import { readdirSync, readFileSync } from 'node:fs'
+import { bytes, get, list, text } from '../../components/portal/web/api.js'
 
 const own = globalThis.fetch
 afterEach(() => { globalThis.fetch = own })
@@ -39,4 +40,30 @@ test('a piece that fails fails the folder, and one that goes back ends it', asyn
   const asked = serve([{ path: '/', entries: [], next: 3 }, { path: '/', entries: [], next: 3 }])
   await list('/')
   assert.equal(asked.length, 2)
+})
+
+test('what a timer asks for is marked, with everything that follows from it', async () => {
+  const pages = () => [{ path: '/n', entries: [], next: 7 }, { path: '/n', entries: [] }, {}, {}, {}]
+  const all = async timer => {
+    const asked = serve(pages())
+    await list('/n', timer)
+    await get('/api/status', timer)
+    await text('/a', timer)
+    await bytes('/a', timer)
+    return asked
+  }
+  const plain = await all()
+  assert.ok(plain.length === 5 && plain.every(url => !url.includes('auto')))
+  assert.deepEqual(await all(true), plain.map(url => url + (url.includes('?') ? '&' : '?') + 'auto=1'))
+})
+
+test('every setInterval marks its requests, or is known to make none', () => {
+  const web = new URL('../../components/portal/web/', import.meta.url)
+  const quiet = ['pair.js: show', 'widgets.js: renderClock', 'win-calendar.js: () => { if (!busy']
+  const marks = ['device.js: () => refresh(true)', "widgets.js: () => refresh('', true)", "win-settings.js: () => sync('poll')",
+    'win-sushi.js: due, EVERY']
+  const found = readdirSync(web).filter(name => name.endsWith('.js')).flatMap(name =>
+    [...readFileSync(new URL(name, web), 'utf8').matchAll(/setInterval\((?=([^\n]*))/g)].map(m => `${name}: ${m[1]}`))
+  assert.deepEqual(found.filter(line => ![...quiet, ...marks].some(known => line.startsWith(known))), [])
+  assert.equal(found.length, quiet.length + marks.length)
 })

@@ -235,6 +235,10 @@ static void starting(void)
 #if !S3_VENDOR_BLE
         ble_ll_init(&lent->ll, &lent->radio, &services, &lent->host, &lent->controller);
 #endif
+        /* The lock can take reports back only until the controller has them.
+         * Eight packets hold at most four of Sushi's press/release pairs. */
+        if (lent->controller.acl_count > 8)
+            lent->controller.acl_count = 8;
         if (s.battery >= 0)
             ble_battery(&lent->host, (unsigned)s.battery);
         if (ble_on(&lent->host) && (!s.pairing || ble_pair(&lent->host))) {
@@ -539,6 +543,14 @@ bool s3_ble_use_send(unsigned report, const uint8_t *bytes, size_t size)
         return false;
     s.poke = true;
     return true;
+}
+
+void s3_ble_use_drop(void)
+{
+    /* A keyboard that already left may still have reports in the queue.
+     * Keep its releases: bluetooth_off() can no longer send them again. */
+    if (s.phase == ON)
+        ble_drop(&lent->host, !s.used);
 }
 
 bool s3_ble_line(char line[S3_BLE_LOG])

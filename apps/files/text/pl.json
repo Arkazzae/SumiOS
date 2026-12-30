@@ -45,6 +45,9 @@
   "again": "Wyjmij ją i włóż ponownie",
   "folder_empty": "Ten folder jest pusty",
   "card_empty": "Karta jest pusta",
+  "open_with": "Otwórz w: {{app}}",
+  "get_app": "Enter: pobierz ze Sklepu",
+  "update_app": "Enter: zaktualizuj w Sklepie",
   "menu": "Tab otwiera menu",
   "replace": "Zastąp",
   "file_exists": "Plik o tej nazwie już istnieje",
@@ -96,5 +99,12 @@
   "discard": "Odrzuć",
   "esc_write": "Esc: pisz",
   "search": "Szukaj",
-  "none": "brak"
+  "none": "brak",
+  "opening": "Otwieranie",
+  "picture_bad": "Obraz jest uszkodzony",
+  "picture_large": "Obraz jest za duży",
+  "no_memory": "Brakuje na niego pamięci",
+  "picture_foreign": "Ten format się tu nie otworzy",
+  "picture_kinds": "Tylko JPEG, PNG, GIF i BMP",
+  "pixels": "{{w, number}} × {{h, number}}, {{amount}}"
 }

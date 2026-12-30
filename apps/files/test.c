@@ -1,10 +1,13 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
+#include "pictures_made.h"
 #include "stage/stage.h"
 #include "test.h"
 #include "text.h"
+#include "words.h"
 
 extern const os_app_t app_files;
 
@@ -566,13 +569,89 @@ static bool fault_look(const char *path, os_entry_t *found)
 static bool fault_rename(const char *from, const char *to)
 {
     CHECK(!watched); /* A save needs no other name. */
-    return os_rename(from, to);
+    bool faulty = fault(), ok = os_rename(from, to);
+    fault_over(faulty);
+    return ok;
 }
 
 static bool fault_remove(const char *path)
 {
     CHECK(!watched);
-    return os_remove(path);
+    bool faulty = fault(), ok = os_remove(path);
+    fault_over(faulty);
+    return ok;
+}
+
+static void replacing(void)
+{
+    static files_t f;
+    const char *from = "/Take/a.txt", *to = "/Keep/a.txt", *backup = "/Keep/SUMI1.BAK";
+    heal();
+    stage_file(from, "new");
+    stage_file(to, "old");
+    stage_file("/Keep/SUMI0.BAK", "other");
+    strcpy(f.carry, from);
+    strcpy(f.path, "/take");
+    f.carrying = true;
+    put_down(&f, 0);
+    CHECK(!f.carrying && holds_bytes(from, "new", 3));
+    strcpy(f.path, "/Keep");
+
+    /* A file can become busy after the question is shown. Neither one may vanish. */
+    for (int i = 0; i < 2; i++) {
+        f.carrying = true;
+        put_down(&f, 0);
+        CHECK(f.screen == ASK && f.action == REPLACE);
+        os_file_t *busy = os_open(i ? from : to, OS_APPEND);
+        CHECK(busy);
+        answer(&f, 0);
+        CHECK(f.carrying && holds_bytes(from, "new", 3) && holds_bytes(to, "old", 3));
+        CHECK(!exists(backup));
+        CHECK(os_close(busy));
+    }
+
+    put_down(&f, 0);
+    stage_file(to, "changed");
+    answer(&f, 0);
+    CHECK(f.carrying && holds_bytes(to, "changed", 7));
+    put_down(&f, 0);
+    os_remove(to);
+    answer(&f, 0);
+    CHECK(f.carrying && !exists(to) && holds_bytes(from, "new", 3));
+
+    /* Interrupt every card call, including the move and the cleanup. A card that
+     * stays out may prevent the rollback, but the old bytes must still be there. */
+    for (int kind = OUT_ONCE; kind <= OUT; kind++) {
+        for (int step = 1;; step++) {
+            stage_file(from, "new");
+            stage_file(to, "old");
+            f.carrying = true;
+            put_down(&f, 0);
+            CHECK(f.screen == ASK && f.action == REPLACE);
+            fault_kind = kind;
+            fault_in = step;
+            answer(&f, 0);
+            bool done = fault_in != 0;
+            heal();
+            CHECK(holds_bytes("/Keep/SUMI0.BAK", "other", 5));
+            if (f.carrying) {
+                CHECK(holds_bytes(from, "new", 3));
+                CHECK(holds_bytes(to, "old", 3) || (kind == OUT && holds_bytes(backup, "old", 3)));
+            } else {
+                CHECK(!exists(from) && holds_bytes(to, "new", 3));
+                CHECK(!exists(backup) || holds_bytes(backup, "old", 3));
+            }
+            if (done) {
+                CHECK(!f.carrying && !exists(backup));
+                break;
+            }
+            os_remove(backup);
+        }
+    }
+    os_remove(to);
+    os_remove("/Keep/SUMI0.BAK");
+    os_remove("/Keep");
+    os_remove("/Take");
 }
 
 /* Every picture of the editor equals one that is drawn from nothing. */
@@ -1674,63 +1753,642 @@ static void hold_card(bool hold)
 }
 
 /* A list with nothing in it, for each reason there is. */
-static void nothing_there(void)
+static void nothing_there(const char *l)
 {
-    static const char *const languages[] = {"pl", "ru"};
-    char name[32];
-    for (int i = 0; i < 2; i++) {
-        const char *l = languages[i];
-        stage_language(l);
-        stage_forget();
-        stage_open(&app_files);
-        snprintf(name, sizeof name, "empty-card-%s", l);
-        CHECK(stage_picture(name));
-        os_make_folder("/Empty");
-        stage_close();
-        stage_open(&app_files);
-        stage_press(OS_KEY_ENTER, 0);
-        stage_wait(100);
-        snprintf(name, sizeof name, "empty-folder-%s", l);
-        CHECK(stage_picture(name));
-        /* The key it names does what it says. */
-        stage_press(OS_KEY_TAB, 0);
-        snprintf(name, sizeof name, "empty-folder-menu-%s", l);
-        CHECK(stage_picture(name));
-        stage_press(OS_KEY_ESC, 0);
-        stage_press(OS_KEY_ESC, 0);
-        hold_card(true);
-        stage_press(OS_KEY_ENTER, 0);
-        stage_wait(100);
-        snprintf(name, sizeof name, "unreadable-%s", l);
-        CHECK(stage_picture(name));
-        hold_card(false);
-        stage_press(OS_KEY_ESC, 0);
-        stage_close();
-        os_remove("/Empty");
-        hold_card(true);
-        stage_forget();
-        stage_open(&app_files);
-        snprintf(name, sizeof name, "unreadable-card-%s", l);
-        CHECK(stage_picture(name));
-        hold_card(false);
-        stage_close();
-        stage_card_in(false);
-        stage_open(&app_files);
-        snprintf(name, sizeof name, "no-card-%s", l);
-        CHECK(stage_picture(name));
+    stage_language(l);
+    stage_forget();
+    stage_open(&app_files);
+    CHECK(pictured("empty-card", l));
+    os_make_folder("/Empty");
+    stage_close();
+    stage_open(&app_files);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(pictured("empty-folder", l));
+    /* The key it names does what it says. */
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(pictured("empty-folder-menu", l));
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ESC, 0);
+    /* With a file on its way the text stays above the strip, also the longest one. */
+    stage_file("/beach.jpg", "x");
+    stage_close();
+    stage_open(&app_files);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_UP, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(pictured("empty-folder-moving", l));
+    stage_close();
+    os_remove("/beach.jpg");
+    stage_forget();
+    stage_open(&app_files);
+    hold_card(true);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(pictured("unreadable", l));
+    hold_card(false);
+    stage_press(OS_KEY_ESC, 0);
+    stage_close();
+    os_remove("/Empty");
+    hold_card(true);
+    stage_forget();
+    stage_open(&app_files);
+    CHECK(pictured("unreadable-card", l));
+    hold_card(false);
+    stage_close();
+    stage_card_in(false);
+    stage_open(&app_files);
+    CHECK(pictured("no-card", l));
+    stage_press(OS_KEY_LEFT, 0);
+    CHECK(pictured("no-space", l));
+    stage_close();
+    stage_card_in(true);
+    stage_language("en");
+    stage_forget();
+}
+
+/* --- Pictures --- */
+
+/* Puts a part of a file of tests/pictures on the card. */
+static void fixture(const char *path, const char *name, int percent)
+{
+    static char data[128 * 1024];
+    char from[64];
+    snprintf(from, sizeof from, "tests/pictures/%s", name);
+    FILE *in = fopen(from, "rb");
+    CHECK(in);
+    if (!in)
+        return;
+    size_t size = fread(data, 1, sizeof data, in);
+    fclose(in);
+    CHECK(size && size < sizeof data);
+    stage_bytes(path, data, size * (size_t)percent / 100);
+}
+
+/* Decodes so little at a time, and so late, that the screen says it is waiting. */
+static int64_t draw_slowly(void *app, gfx_surface_t *s, int64_t now)
+{
+    files_t *f = app;
+    if (f->screen == SHOW && !f->show.seen) {
+        f->show.work = 1;
+        f->show.last = 0;
+        f->show.since = now - 1000000;
+    }
+    return draw(app, s, now);
+}
+
+static const os_app_t app_slow = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
+                                  draw_slowly};
+
+/* A place on the card cannot be read: at once, or as soon as something is on the screen. */
+static int64_t draw_unreadable(void *app, gfx_surface_t *s, int64_t now)
+{
+    files_t *f = app;
+    if (f->screen == SHOW) {
+        f->show.result = PICTURE_LOST;
+        f->show.opened = false;
+    }
+    return draw(app, s, now);
+}
+
+static int64_t draw_half_readable(void *app, gfx_surface_t *s, int64_t now)
+{
+    files_t *f = app;
+    if (f->screen == SHOW && f->show.seen)
+        f->show.result = PICTURE_LOST;
+    return draw(app, s, now);
+}
+
+static const os_app_t app_unreadable = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
+                                        draw_unreadable};
+static const os_app_t app_half_readable = {SUMIOS_API, sizeof(files_t), open_looked_at, close, key,
+                                           draw_half_readable};
+
+static bool screen_is(const uint16_t *want)
+{
+    return !memcmp(stage_pixels(), want, GFX_W * GFX_H * sizeof *want);
+}
+
+static void keep_screen(uint16_t *to)
+{
+    memcpy(to, stage_pixels(), GFX_W * GFX_H * sizeof *to);
+}
+
+/* Into the folder and onto a name, without opening it. */
+static void to_picture(const os_app_t *app, const char *letters)
+{
+    stage_forget();
+    stage_open(app);
+    stage_wait(100);
+    stage_type("trip");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1100);
+    stage_type(letters);
+    stage_wait(1100);
+}
+
+/* Moves a zoomed picture, and before any of it is decoded again looks for what was on the screen in
+ * its new place. */
+static void moves_at_once(unsigned code, int right, int down)
+{
+    static uint16_t before[GFX_W * GFX_H];
+    int moved = 0;
+    stage_wait(1000);
+    keep_screen(before);
+    opened->show.work = 1;
+    stage_press(code, 0);
+    for (int y = 0; y < GFX_H; y++)
+        for (int x = 0; x < GFX_W; x++) {
+            int from_x = x + right, from_y = y + down;
+            if (from_x >= 0 && from_x < GFX_W && from_y >= 0 && from_y < GFX_H)
+                moved += stage_pixels()[y * GFX_W + x] != before[from_y * GFX_W + from_x];
+        }
+    CHECK_EQ(moved, 0);
+    CHECK(!screen_is(before) && opened->show.result == PICTURE_MORE);
+}
+
+static void show_pictures(void)
+{
+    static uint16_t first[GFX_W * GFX_H], second[GFX_W * GFX_H];
+    static const uint8_t large[] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0x4e,
+                                    0x20, 0, 0, 0x3a, 0x98, 8, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'I', 'D', 'A', 'T'};
+    static const char webp[] = "RIFF\x20\0\0\0WEBPVP8 ", heic[] = "\0\0\0\x18" "ftypheic\0\0\0\0mif1heic";
+    fixture("/Trip/1 valley.jpg", "valley.jpg", 100);
+    fixture("/Trip/2 ticket.png", "ticket.png", 100);
+    fixture("/Trip/10 fish.png", "fish.png", 100);
+    stage_file("/Trip/._2 ticket.png", "no picture");
+    stage_file("/Trip/3 notes.txt", "Between the pictures\n");
+    fixture("/Trip/broken.jpg", "valley.jpg", 70);
+    stage_file("/Trip/empty.jpg", "This is no picture.");
+    stage_bytes("/Trip/huge.png", large, sizeof large);
+    stage_bytes("/Trip/phone.heic", heic, sizeof heic - 1);
+    stage_bytes("/Trip/sticker.webp", webp, sizeof webp - 1);
+
+    /* Fitted. Keys that mean nothing there change nothing. */
+    to_picture(&app_looked_at, "1 valley");
+    CHECK(stage_picture("picture-list"));
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    CHECK(opened->screen == SHOW && opened->show.result == PICTURE_DONE);
+    CHECK(stage_picture("picture"));
+    keep_screen(first);
+    stage_type("-x");
+    stage_press(OS_KEY_UP, 0);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_LEFT, 0); /* It is the first one. */
+    stage_wait(500);
+    CHECK(screen_is(first) && !strcmp(opened->select, "1 valley.jpg"));
+
+    /* Nothing is drawn while a whole picture stays. */
+    unsigned drawn = stage_drawn();
+    stage_wait(5000);
+    CHECK(stage_drawn() == drawn);
+
+    /* Closer, moved, up to the edges, and back. */
+    stage_type("+");
+    CHECK(!screen_is(first)); /* At once, coarse. */
+    stage_wait(1000);
+    CHECK(stage_picture("picture-zoomed"));
+    stage_type("+");
+    keys(OS_KEY_RIGHT, 40);
+    keys(OS_KEY_UP, 40);
+    stage_wait(1000);
+    CHECK(opened->show.view.top == 0 && opened->show.view.left == opened->show.view.width - GFX_W);
+    CHECK(!strcmp(opened->select, "1 valley.jpg"));
+    keys(OS_KEY_LEFT, 6);
+    keys(OS_KEY_DOWN, 4);
+    stage_wait(1000);
+    CHECK(stage_picture("picture-moved"));
+    stage_type("++++++++++");
+    stage_wait(2000);
+    CHECK(opened->show.view.width <= 1920 && opened->show.result == PICTURE_DONE);
+    stage_type("----------");
+    stage_wait(1000);
+    CHECK(screen_is(first));
+
+    stage_type("++");
+    moves_at_once(OS_KEY_RIGHT, 48, 0);
+    moves_at_once(OS_KEY_DOWN, 0, 48);
+    moves_at_once(OS_KEY_LEFT, -48, 0);
+    moves_at_once(OS_KEY_UP, 0, -48);
+    stage_type("--");
+
+    /* Panning in small steps leaves the same pixels as going there at once. */
+    stage_type("++");
+    stage_wait(1000);
+    keys(OS_KEY_RIGHT, 3);
+    stage_wait(1000);
+    keep_screen(second);
+    stage_type("--");
+    stage_wait(1000);
+    stage_type("++");
+    stage_wait(1000);
+    for (int i = 0; i < 3; i++) {
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_wait(1000);
+    }
+    CHECK(screen_is(second));
+    stage_type("--");
+    stage_wait(1000);
+
+    /* What it is, and back to it. */
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_picture("picture-info"));
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(1000);
+    CHECK(opened->screen == SHOW && screen_is(first));
+
+    /* The next ones are in the order of the list, without texts and what macOS leaves. */
+    static const char *const order[] = {"2 ticket.png", "10 fish.png",  "broken.jpg",
+                                        "empty.jpg",    "huge.png",     "phone.heic",
+                                        "sticker.webp", "sticker.webp"};
+    static const char *const looks[] = {"picture-tall",  "picture-small", "picture-broken",
+                                        "picture-bad",   "picture-large", NULL,
+                                        "picture-other", "picture-other"};
+    for (int i = 0; i < 8; i++) {
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_wait(1000);
+        CHECK(!strcmp(opened->select, order[i]));
+        CHECK(!looks[i] || stage_picture(looks[i]));
+    }
+    stage_press(OS_KEY_ENTER, 0); /* A size in pixels is not known here. */
+    CHECK(opened->screen == INFO && !opened->info_w);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_type("+-");
+    stage_press(OS_KEY_UP, 0);
+    stage_wait(100);
+    CHECK(stage_picture("picture-other"));
+
+    /* A held key turns one, as it cannot be seen how many more are meant. */
+    stage_hold(OS_KEY_LEFT, 6000);
+    CHECK(!strcmp(opened->select, "phone.heic"));
+    for (int i = 0; i < 6; i++) {
         stage_press(OS_KEY_LEFT, 0);
-        snprintf(name, sizeof name, "no-space-%s", l);
-        CHECK(stage_picture(name));
+        stage_wait(1000);
+    }
+    CHECK(!strcmp(opened->select, "1 valley.jpg") && screen_is(first));
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_wait(1000);
+
+    /* Esc goes to the row of the picture that was shown last. */
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(200);
+    CHECK(opened->screen == BROWSE && selected(opened) && !strcmp(selected(opened)->name, "2 ticket.png"));
+    CHECK(stage_picture("picture-back"));
+
+    /* It is there again when the app opens. */
+    stage_press(OS_KEY_ENTER, 0);
+    stage_close();
+    stage_open(&app_looked_at);
+    stage_wait(1000);
+    CHECK(opened->screen == SHOW && stage_picture("picture-tall"));
+
+    /* The card goes: what is on the screen stays, the next one says why it cannot come. */
+    stage_card_in(false);
+    stage_wait(500);
+    CHECK(stage_picture("picture-tall"));
+    stage_press(OS_KEY_RIGHT, 0);
+    stage_wait(500);
+    CHECK(stage_picture("picture-no-card"));
+    stage_card_in(true);
+    stage_close();
+
+    /* It goes in the middle of a picture. */
+    to_picture(&app_looked_at, "1 valley");
+    stage_press(OS_KEY_ENTER, 0);
+    for (int i = 0; i < 100 && !opened->show.seen; i++)
+        stage_wait(17);
+    stage_wait(50);
+    CHECK(opened->show.seen && opened->show.result == PICTURE_MORE);
+    stage_card_in(false);
+    stage_wait(1000);
+    CHECK(stage_picture("picture-card-out"));
+    stage_card_in(true);
+    stage_close();
+
+    /* A slow one says that it is opening, and then it comes. Nothing keeps Esc waiting. */
+    for (int i = 0; i < TEXT_LANGUAGES; i++) {
+        const char *code = text_codes[i];
+        bool english = !strcmp(code, "en");
+        stage_language(code);
+        to_picture(&app_slow, "1 valley");
+        stage_press(OS_KEY_ENTER, 0);
+        CHECK(english ? stage_picture("picture-waits") : pictured("picture-waits", code));
+        stage_wait(20000);
+        CHECK(opened->show.result == PICTURE_DONE && screen_is(first));
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_press(OS_KEY_ESC, 0);
+        CHECK(opened->screen == BROWSE);
         stage_close();
-        stage_card_in(true);
+        if (english)
+            continue;
+        to_picture(&app_looked_at, "empty");
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(100);
+        CHECK(pictured("picture-bad", code));
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_wait(100);
+        CHECK(pictured("picture-large", code));
+        stage_press(OS_KEY_RIGHT, 0);
+        stage_wait(100);
+        CHECK(pictured("picture-other", code));
+        stage_close();
     }
     stage_language("en");
     stage_forget();
 }
 
+/* The strip under a damaged picture does not move with it. */
+static void strip_stays_behind(void)
+{
+    int left = 0;
+    to_picture(&app_looked_at, "broken");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    stage_type("+");
+    stage_wait(1000);
+    CHECK(opened->show.result == PICTURE_DAMAGED && stage_pixels()[114 * GFX_W]);
+    opened->show.work = 1;
+    stage_press(OS_KEY_DOWN, 0);
+    CHECK(opened->show.result == PICTURE_MORE);
+    for (int i = (114 - 48) * GFX_W; i < (GFX_H - 48) * GFX_W; i++)
+        left += stage_pixels()[i] != 0;
+    CHECK_EQ(left, 0);
+    stage_close();
+}
+
+/* The card is out for a while. What was open stays without one, so the picture is opened again. */
+static void card_was_out(void)
+{
+    static uint16_t first[GFX_W * GFX_H];
+    static const char *const typed[] = {"+", "-", "x"};
+    static const unsigned pressed[] = {OS_KEY_UP, OS_KEY_DOWN, OS_KEY_ENTER};
+    to_picture(&app_looked_at, "1 valley");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1000);
+    CHECK(opened->show.result == PICTURE_DONE);
+    keep_screen(first);
+
+    /* Nothing was read meanwhile, and the first key is enough. */
+    stage_card_in(false);
+    stage_card_in(true);
+    stage_type("+");
+    stage_wait(1000);
+    CHECK(opened->screen == SHOW && opened->show.result == PICTURE_DONE && screen_is(first));
+
+    for (int i = 0; i < 6; i++) {
+        stage_card_in(false);
+        stage_type("+");
+        stage_wait(500);
+        CHECK(opened->show.result == PICTURE_LOST && opened->show.opened && !screen_is(first));
+        stage_type("+");
+        stage_wait(500);
+        CHECK(opened->show.result == PICTURE_LOST && !opened->show.opened);
+        CHECK(stage_picture("picture-no-card-first"));
+        stage_card_in(true);
+        if (i < 3)
+            stage_type(typed[i]);
+        else
+            stage_press(pressed[i - 3], 0);
+        stage_wait(1000);
+        CHECK(opened->screen == SHOW && opened->show.result == PICTURE_DONE && screen_is(first));
+    }
+
+    /* The card is there, but a place on it cannot be read: opened once more, then said. */
+    opened->show.result = PICTURE_LOST;
+    stage_press(OS_KEY_LEFT, 0);
+    stage_wait(1000);
+    CHECK(opened->again && opened->show.result == PICTURE_DONE && screen_is(first));
+    stage_close();
+    for (int i = 0; i < 2; i++) {
+        stage_language(i ? "pl" : "en");
+        to_picture(&app_unreadable, "1 valley");
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(1000);
+        CHECK(stage_picture(i ? "picture-unreadable-pl" : "picture-unreadable"));
+        stage_close();
+        to_picture(&app_half_readable, "1 valley");
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(1000);
+        CHECK(stage_picture(i ? "picture-half-readable-pl" : "picture-half-readable"));
+        stage_card_in(false);
+        stage_press(OS_KEY_UP, 0);
+        stage_wait(500);
+        CHECK(stage_picture(i ? "picture-no-card-first-pl" : "picture-no-card-first"));
+        stage_card_in(true);
+        stage_close();
+    }
+    stage_language("en");
+}
+
+/* The card goes while a large photo with a thumbnail comes, at any moment. No key does harm then,
+ * and the picture is there again when the card is. */
+static void card_out_of_a_photo(void)
+{
+    made_t thumb = {0}, photo = {0};
+    make_jpeg(&thumb, (jpeg_make_t){160, 120, 3, 2, 2, 0, NULL});
+    make_jpeg(&photo, (jpeg_make_t){1600, 1200, 1, 1, 1, 0, &thumb});
+    stage_bytes("/Far/photo.jpg", photo.data, photo.size);
+    free(thumb.data);
+    free(photo.data);
+    stage_forget();
+    stage_open(&app_looked_at);
+    stage_wait(100);
+    stage_type("far");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(1100);
+    for (int frames = 0; frames < 12; frames++) {
+        stage_press(OS_KEY_ENTER, 0);
+        stage_wait(17 * frames);
+        CHECK(opened->screen == SHOW && opened->show.opened);
+        stage_card_in(false);
+        stage_wait(500);
+        stage_type("+");
+        stage_wait(500);
+        stage_type("-");
+        stage_wait(500);
+        stage_type("+");
+        stage_press(OS_KEY_DOWN, 0);
+        stage_wait(500);
+        CHECK(opened->screen == SHOW && opened->show.result != PICTURE_MORE);
+        stage_card_in(true);
+        stage_press(OS_KEY_ESC, 0);
+        stage_wait(1100);
+        CHECK(opened->screen == BROWSE);
+    }
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(3000);
+    CHECK(opened->screen == SHOW && opened->show.result == PICTURE_DONE);
+    stage_close();
+}
+
+/* The card leaves after listing, just before the key that hands over the file. */
+static void hand_over_without_card(const char *name)
+{
+    os_time_t before;
+    CHECK(os_time(&before));
+    stage_card_in(false);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(stage_is_open() && !stage_asked(NULL));
+    CHECK(opened->screen == BROWSE && opened->error == OS_NO_CARD && !selected(opened));
+    stage_wait(2100); /* One automatic retry without the card. */
+    stage_card_in(true);
+    stage_wait(2100);
+    CHECK(!opened->error && selected(opened) && !strcmp(selected(opened)->name, name));
+    stage_time(&before); /* Retry delays must not change later files' timestamps. */
+}
+
+static void open_in_app(void)
+{
+    const char *path, *id;
+    stage_language("pl");
+    stage_opener("epub", &(os_opener_t){.id = "reader", .name = "Czytnik"});
+    stage_opener("txt", &(os_opener_t){.id = "reader", .name = "Czytnik"});
+    stage_opener("mp3", &(os_opener_t){.id = "music", .name = "Muzyka", .state = OS_OPENER_OLD});
+    stage_file("/Trip/a.EPUB", "a");
+    stage_file("/Trip/b.txt", "b");
+    stage_file("/Trip/c.mp3", "c");
+    stage_open(&app_looked_at);
+    stage_wait(100);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    hand_over_without_card("a.EPUB");
+    stage_press(OS_KEY_ENTER, 0);
+    path = stage_asked(&id);
+    CHECK(!stage_is_open() && path && !strcmp(path, "/Trip/a.EPUB") && !strcmp(id, "reader"));
+    stage_open(&app_looked_at);
+    stage_wait(100);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(100);
+    CHECK(stage_is_open() && !stage_asked(NULL));
+    stage_press(OS_KEY_ESC, 0);
+    stage_wait(100);
+    stage_press(OS_KEY_TAB, 0);
+    keys(OS_KEY_DOWN, 4);
+    keys(OS_KEY_UP, 4);
+    hand_over_without_card("b.txt");
+    stage_press(OS_KEY_TAB, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    path = stage_asked(&id);
+    CHECK(!stage_is_open() && path && !strcmp(path, "/Trip/b.txt") && !strcmp(id, "reader"));
+    stage_open(&app_looked_at);
+    stage_wait(100);
+    stage_press(OS_KEY_DOWN, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(stage_is_open() && !stage_asked(NULL));
+    stage_press(OS_KEY_ESC, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    hand_over_without_card("c.mp3");
+    stage_press(OS_KEY_ENTER, 0);
+    stage_press(OS_KEY_ENTER, 0);
+    path = stage_asked(&id);
+    CHECK(!stage_is_open() && path && !strcmp(path, "/Trip/c.mp3") && !strcmp(id, "music"));
+    stage_close();
+    stage_opener(NULL, NULL);
+    stage_forget();
+    os_remove("/Trip/a.EPUB");
+    os_remove("/Trip/b.txt");
+    os_remove("/Trip/c.mp3");
+    os_remove("/Trip");
+    stage_language("en");
+}
+
+/* The texts at fixed places have room there in every language. */
+static void words(void)
+{
+    static const text_place_t places[] = {
+        {TEXT_GET_APP, OS_FONT_14, 216, 0},
+        {TEXT_UPDATE_APP, OS_FONT_14, 216, 0},
+        {TEXT_RENAME, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_NEW_FOLDER, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_REPLACE, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_DELETE, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_DELETING, OS_FONT_19_BOLD, 216, 0},
+        {TEXT_MOVING, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_READING, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_RENAME, OS_FONT_15, 216, 0},
+        {TEXT_MOVE, OS_FONT_15, 216, 0},
+        {TEXT_DELETE, OS_FONT_15, 216, 0},
+        {TEXT_NEW_FOLDER, OS_FONT_15, 216, 0},
+        {TEXT_PUT_HERE, OS_FONT_15, 216, 0},
+        {TEXT_STOP_MOVING, OS_FONT_15, 216, 0},
+        {TEXT_REPLACE, OS_FONT_15, 216, 0},
+        {TEXT_FILE_EXISTS, OS_FONT_14, 216, 0},
+        {TEXT_CARD_OUT, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_CANNOT_CONTINUE, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_CARD_FULL, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_FAILED, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_PATH_OPEN, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_PATH_LONG, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_RECURSIVE, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_EXISTS, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NAME, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_INVALID, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_ENDS, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_NAME_LONG, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_TAKEN, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_STOP, OS_FONT_12_BOLD, 216, 0},
+        {TEXT_FOLDER_EMPTY, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_CARD_EMPTY, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_NO_CARD, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_UNREADABLE, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_CARD_BAD, OS_FONT_17_BOLD, 126, 2},
+        {TEXT_MENU, OS_FONT_14, 126, 2},
+        {TEXT_PUT_CARD, OS_FONT_14, 126, 2},
+        {TEXT_BACK, OS_FONT_14, 126, 2},
+        {TEXT_AGAIN, OS_FONT_14, 126, 2},
+        /* The card: what is on it, each with a number like 12.3, and what is free. */
+        {TEXT_MUSIC, OS_FONT_12_BOLD, 66, 0},
+        {TEXT_PHOTOS, OS_FONT_12_BOLD, 66, 0},
+        {TEXT_RECORDINGS, OS_FONT_12_BOLD, 73, 0}, /* 12.3 ends 7 px before the next one. */
+        {TEXT_REST, OS_FONT_12_BOLD, 66, 0},
+        {TEXT_GB_FREE, OS_FONT_17_BOLD, 120, 0},
+        {TEXT_MB_FREE, OS_FONT_17_BOLD, 120, 0},
+        {TEXT_KB_FREE, OS_FONT_17_BOLD, 120, 0},
+        /* The editor, and its question with two buttons and the way back. */
+        {TEXT_SAVED, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_TOO_LONG, OS_FONT_12_BOLD, 120, 0},
+        {TEXT_NOT_SAVED, OS_FONT_12_BOLD, 100, 0},
+        {TEXT_SEARCH, OS_FONT_15_BOLD, 216, 0},
+        {TEXT_NONE, OS_FONT_14, 100, 0},
+        {TEXT_SAVE_CHANGES, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_SAVE, OS_FONT_14_BOLD, 72, 0},
+        {TEXT_DISCARD, OS_FONT_14_BOLD, 72, 0},
+        {TEXT_ESC_WRITE, OS_FONT_12, 60, 0},
+        {TEXT_CARD_OUT, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_CARD_FULL, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_FAILED, OS_FONT_17_BOLD, 216, 0},
+        {TEXT_OLD_KEPT, OS_FONT_14, 216, 0},
+    };
+    WORDS_FIT(places);
+    both_fit(TEXT_KEEP, OS_FONT_14_BOLD, TEXT_REPLACE, OS_FONT_14_BOLD, 184);
+    both_fit(TEXT_KEEP, OS_FONT_14_BOLD, TEXT_DELETE, OS_FONT_14_BOLD, 184);
+    /* The longest date, and what a file is. */
+    for (int l = 0; l < TEXT_LANGUAGES; l++) {
+        const char *lang = text_codes[l];
+        char line[64];
+        for (int m = 0; m < 12; m++) {
+            text_changed(lang, line, sizeof line, 28, text_in(lang, months[m]), 2026, "20:48");
+            CHECK(fits(lang, line, OS_FONT_14, 216, 0));
+        }
+        text_info(lang, line, sizeof line, text_in(lang, TEXT_PICTURE), "1008,8 KB");
+        CHECK(fits(lang, line, OS_FONT_14, 216, 0));
+    }
+}
+
 int main(void)
 {
-    nothing_there();
+    open_in_app();
+    words();
+    nothing_there("pl");
+    for (int i = 0; i < LANGUAGES; i++)
+        nothing_there(languages[i]);
     deletion_labels();
     browsing();
     reading();
@@ -1746,6 +2404,11 @@ int main(void)
     editor_leaving();
     editor_random();
     editor_large();
+    show_pictures();
+    strip_stays_behind();
+    card_was_out();
+    card_out_of_a_photo();
+    replacing();
     stage_forget();
     TEST_END();
 }

@@ -309,6 +309,22 @@ static void describe(char *to)
             (long long)((c->end - c->start) / 1000000), c->picture ? "true" : "false");
 }
 
+/* The notifications of the app as JSON: those that wait, then those that came. */
+static void notices(char *to)
+{
+    const os_notice_t *n;
+    bool waits;
+    to += sprintf(to, "{\"notices\":[");
+    for (int i = 0; (n = stage_notice(i, &waits)); i++) {
+        to += sprintf(to, "%s{\"title\":", i ? "," : "");
+        to += quote(to, n->title);
+        to += sprintf(to, ",\"line\":");
+        to += quote(to, n->line);
+        to += sprintf(to, ",\"at\":%lld,\"waits\":%s}", (long long)n->at, waits ? "true" : "false");
+    }
+    strcpy(to, "]}");
+}
+
 /* --- Time and keys --- */
 
 static int speed = 100; /* Percent of real time. */
@@ -316,6 +332,8 @@ static int64_t at, next = OS_NEVER;
 static unsigned sent, changes;
 static bool typing, open_sent, full, cyrillic;
 static char card_sent[3072];
+/* 32 notifications with two texts of 47 bytes, each at most six characters in JSON. */
+static char notices_sent[32 * (2 * 47 * 6 + 80)];
 
 static struct {
     unsigned from, to, held;
@@ -564,6 +582,12 @@ static void report(void)
     if (strcmp(json, card_sent)) {
         strcpy(card_sent, json);
         event(json);
+    }
+    static char list[sizeof notices_sent];
+    notices(list);
+    if (strcmp(list, notices_sent)) {
+        strcpy(notices_sent, list);
+        event(list);
     }
 }
 

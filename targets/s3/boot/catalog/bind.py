@@ -9,12 +9,19 @@ import sys
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[4] / "tools" / name) for name in ("apps", "release")]
 from build import API, CODE, DATA, EXPORTS, HEADER, PAGE, ROOT, image, read_elf
-from apps_list import parse
+from apps_list import PREVIOUS, PUBLISHED, compare, parse, withdrawals
 
-LIST = ROOT / "updates/sumios-apps.list"
+LIST = ROOT / PUBLISHED
 PAGES_MAX = 4  # Of one app, CATALOG_PAGES_MAX.
 # Names that two apps use for their own. Only a host program links them together.
-CLASHES = {"fishing": ("kinds",), "paint": ("kinds", "say"), "vpn": ("qr_bits", "qr_encode", "qr_room")}
+CLASHES = {
+    "fishing": ("kinds",),
+    "paint": ("kinds", "say"),
+    "search": ("qr_bits", "qr_encode", "qr_room"),
+    "sushi": ("qr_bits", "qr_encode", "qr_room"),
+    "vpn": ("qr_bits", "qr_encode", "qr_room"),
+    "slide2048": ("game_new", "game_pause", "game_resume", "game_move", "game_save", "game_load"),
+}
 
 
 def imports(folder, name, raw):
@@ -47,19 +54,33 @@ def released(folder):
     return apps
 
 
-def known(apps, wanted=os.environ.get("S3_KNOWN", "1") != "0", published=LIST, extra=()):
+def previous_apps(path):
+    """Keep the newest app per id from the last release, even if the live list ran out of room."""
+    newest = {}
+    for entry in parse(path.read_bytes())[1]:
+        kind, name, version, _, _ = entry
+        if kind == "app" and (name not in newest or compare(version, newest[name][2]) > 0):
+            newest[name] = entry
+    return newest.values()
+
+
+def known(apps, wanted=os.environ.get("S3_KNOWN", "1") != "0", published=LIST, extra=(), *, root=ROOT):
     """The rows of the gate's second source (gate.h): the packages of this
-    build, and the app versions of the published list in the tree, so a new
-    system runs what devices installed before it. An id may have many rows.
+    build, the published list and the last release's newest packages.
+    The release checks both public signatures. An id may have many rows.
     A list that does not parse stops the build. Build with S3_KNOWN=0 to
     leave them all out: then only the stored signed list counts."""
     if not wanted:
         return b""
     rows = {(name, len(raw), hashlib.sha256(raw).hexdigest()) for name, raw in apps.items()}
     rows.update(extra)
-    if published.is_file():
-        rows |= {(name, size, sha) for kind, name, _, size, sha in parse(published.read_bytes())[1]
-                 if kind == "app"}
+    entries = parse(published.read_bytes())[1] if published.is_file() else []
+    previous = root / PREVIOUS
+    if previous.is_file():
+        entries.extend(previous_apps(previous))
+    gone = withdrawals(root / "sumios.json", root)
+    rows.update((name, size, sha) for kind, name, version, size, sha in entries
+                if kind == "app" and (name, version) not in gone)
     return b"".join(struct.pack("<16s9I", name.encode(), size, *struct.unpack(">8I", bytes.fromhex(sha)))
                     for name, size, sha in sorted(rows))
 

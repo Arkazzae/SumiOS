@@ -213,6 +213,8 @@ could print it on UART0.
   adjusts the flash timing only for its tuned modes [header]. Ours is not
   one of them. A line fetch in flight sees the clock change between
   edges. No fetch is started by the switch itself [static].
+- With the CPU at its speed the system reads the flash
+  [faster than the header says](flash_speed.md), after a check.
 
 ## The loader
 
@@ -269,7 +271,7 @@ instead of twice saves just as much without its waits and failures.
 | Digital ADC, `vault_random.c` | APB / 4 / 3 | 3.3 to 6.7 MHz, the limit is 5 MHz | divide the APB clock by 8 when it is 80 MHz |
 | RTC ADC, battery | RTC fast clock | same | nothing |
 | Temperature sensor | RTC fast clock by default | same | nothing. Read with the radio only |
-| SPI0, flash and cache | see above | 40 to 80 MHz, the wire half of it | nothing |
+| SPI0, flash and cache | see above | 40 to 80 MHz, the wire half of it | nothing. Right after, the system [takes the wire to 80 MHz](flash_speed.md) |
 | SPI1, flash writes by the ROM | see above | same as SPI0 | nothing. No flash call of ours reaches the ROM's delay, which counts cycles |
 | PHY, `analog_delay` | a loop of 8 instructions, 80 a microsecond | shorter, still 2.6 us per us | the comment, which claims less |
 | Wi-Fi driver | reads the speed itself | runs at all | nothing. It refuses anything below 80 MHz |

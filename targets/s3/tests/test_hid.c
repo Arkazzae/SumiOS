@@ -12,6 +12,8 @@ static uint32_t now;
 static uint8_t bytes[64];
 static bool tilt;
 const char *s3_app_id(void) { return app; }
+static bool genuine; /* The gate's verdict, as app_host.c joins it with the id. */
+bool s3_app_sushi(void) { return genuine && !strcmp(app, S3_SUSHI); }
 static unsigned denied;
 void s3_app_deny(void) { ++denied; }
 #ifdef S3_BLE
@@ -19,7 +21,8 @@ void s3_app_deny(void) { ++denied; }
 #include "../ble/system.h"
 static struct {
     bool allowed, used, online;
-    unsigned sent;
+    unsigned sent, waits; /* `waits`: reports that the computer does not have yet. */
+    uint8_t keys[8], mouse[4]; /* What the computer has. */
 } ble;
 bool s3_ble_use(bool on) { return ble.used = on && ble.allowed; }
 void s3_ble_use_state(os_hid_t *out)
@@ -31,7 +34,14 @@ bool s3_ble_use_send(unsigned report, const uint8_t *data, size_t size)
     bool sent = ble.used && ble.online && size == (report == 1 ? 8 : 4);
     CHECK(data);
     ble.sent += sent;
+    if (sent)
+        memcpy(report == 1 ? ble.keys : ble.mouse, data, size);
     return sent;
+}
+void s3_ble_use_drop(void)
+{
+    if (ble.used)
+        ble.waits = 0;
 }
 #endif
 bool os_tilt(os_tilt_t *sample) { *sample = (os_tilt_t){0}; return tilt; }
@@ -279,6 +289,17 @@ static void rotation(void)
     CHECK(os_turn(v) && v[0] == 1100 && v[1] == 0 && v[2] == -550);
 }
 
+/* Whether the open app gets nothing at all from the devices of this file. */
+static bool closed(void)
+{
+    static const uint8_t keys[8] = {0, 0, 4};
+    os_hid_t state;
+    int16_t v[3];
+    os_hid_state(&state);
+    return !os_hid(OS_HID_USB) && !os_hid(OS_HID_BLE) && !os_hid(OS_HID_OFF) && state.failed && !state.online &&
+           !os_hid_send(1, keys, 8) && !os_hid_send(2, keys, 4) && !os_turn(v);
+}
+
 static void finish_usb(void)
 {
     for (unsigned i = 0; i < 65 && s3_hid_pending(); ++i)
@@ -292,8 +313,131 @@ static void finish(void)
     CHECK(!online());
 }
 
+/* Sushi types a text: every report comes once and in order, however full the
+ * queue is, and the last key goes up when the app closes. */
+static void sushi(void)
+{
+    uint8_t keys[8] = {0}, mouse[4] = {1};
+    int16_t v[3];
+    usb_model_init();
+    app = S3_SUSHI;
+    CHECK(closed() && !s3_hid_pending()); /* A package from outside with this id. */
+    genuine = true;
+    start();
+    configure();
+    tilt = true;
+    CHECK(!os_hid_send(2, mouse, 4) && !os_turn(v));
+    /* The first answer is no for Keyboard too, but then the gyro starts. */
+    s3_hid_motion(now, &(bmi270_bus_t){read_gyro, write_gyro});
+    CHECK_EQ(written, 2); /* Those of rotation(). */
+    unsigned sent = 0, got = 0, refused = 0;
+    while (got < 60) {
+        while (sent < 60) {
+            keys[2] = (uint8_t)(4 + sent);
+            if (!os_hid_send(1, keys, 8)) {
+                ++refused;
+                break;
+            }
+            ++sent;
+        }
+        tick();
+        CHECK_EQ(usb_model_take(1, bytes), 9);
+        CHECK(bytes[0] == 1 && bytes[3] == 4 + got);
+        ++got;
+        if (test_failures)
+            return;
+    }
+    CHECK(refused > 40);
+    /* Closed with keys that still wait: none of them comes, and all go up. So
+     * it is when the app closes, and when the system stops an app that stays
+     * open, which then sends nothing more and is told. */
+    for (int open = 0; open < 2; ++open) {
+        CHECK(os_hid_send(1, keys, 8) && os_hid_send(1, keys, 8));
+        s3_hid_close();
+        app = open ? S3_SUSHI : "";
+        CHECK(s3_hid_draining() && !os_hid_send(1, keys, 8));
+        s3_hid_close(); /* Again, on every turn. */
+        tick();
+        neutral();
+        os_hid_t state;
+        os_hid_state(&state);
+        CHECK(state.failed && !state.online);
+        finish_usb();
+        app = S3_SUSHI;
+        if (!open) {
+            start();
+            configure();
+        }
+    }
+    app = "keyboard";
+}
+
+/* The screen locks over the open app: the runtime closes the connection on every
+ * turn until the PIN is there. `held`: the computer has the key already. */
+static void locked(const char *id, bool held)
+{
+    static const uint8_t keys[8] = {0, 0, 4};
+    os_hid_t state;
+    usb_model_init();
+    app = id;
+    genuine = true;
+    start();
+    configure();
+    CHECK(os_hid_send(1, keys, 8));
+    if (held) {
+        tick();
+        CHECK_EQ(usb_model_take(1, bytes), 9);
+        CHECK_EQ(bytes[3], 4);
+        tick();
+    }
+    for (int i = 0; i < 5; ++i)
+        CHECK(os_hid_send(1, keys, 8));
+    unsigned releases = 0;
+    for (int i = 0; i < 200; ++i) {
+        s3_hid_close();
+        tick();
+        CHECK(!os_hid_send(1, keys, 8));
+        int n = usb_model_take(1, bytes);
+        for (int k = 1; k < n; ++k)
+            CHECK(!bytes[k]); /* None of those that waited. */
+        releases += n > 0;
+        os_hid_state(&state);
+        CHECK(state.failed && !state.online);
+    }
+    CHECK_EQ(releases, 2);
+    CHECK(!s3_hid_pending() && usb_model_restored());
+    /* After the PIN the app asks again, and nothing old comes. */
+    usb_model_init();
+    start();
+    configure();
+    for (int i = 0; i < 20; ++i)
+        tick();
+    CHECK_EQ(usb_model_take(1, bytes), -1);
+    s3_hid_close();
+    finish();
+    app = "keyboard";
+}
+
+/* The Portal or the drive has the port, and the lock leaves it alone. */
+static void others(void)
+{
+    static const otg_function_t other = {0};
+    usb_model_init();
+    CHECK(otg_start(&other));
+    otg_connect(true);
+    for (int i = 0; i < 50; ++i) {
+        s3_hid_close();
+        s3_hid_step(++now);
+        CHECK(usb_model_connected() && !s3_hid_pending());
+    }
+    CHECK(!otg_start(&other)); /* It is still theirs. */
+    otg_connect(false);
+    otg_release();
+    CHECK(usb_model_restored());
+}
+
 #ifdef S3_BLE
-/* One way at a time, and only for the Keyboard app. */
+/* One way at a time, and only for the Keyboard app and Sushi. */
 static void bluetooth(void)
 {
     static const uint8_t keys[8] = {0, 0, 4};
@@ -307,8 +451,10 @@ static void bluetooth(void)
     app = "notes";
     CHECK(!online() && !os_hid_send(1, keys, 8) && !os_hid(OS_HID_BLE) && ble.sent == 2);
     app = "keyboard";
+    CHECK(ble.keys[2] == 4 && ble.mouse[2] == 4);
     CHECK(os_hid(OS_HID_USB) && !ble.used && s3_hid_pending() && !online());
-    CHECK(!os_hid_send(1, keys, 8) && ble.sent == 2);
+    CHECK(!ble.keys[2] && !ble.mouse[2]); /* They would repeat over a connection that stays. */
+    CHECK(!os_hid_send(1, keys, 8) && ble.sent == 4);
     CHECK(os_hid(OS_HID_BLE) && ble.used && online());
     finish_usb();
     CHECK(online()); /* the port's end is not Bluetooth's */
@@ -316,6 +462,30 @@ static void bluetooth(void)
     CHECK(!ble.used && !online());
     os_hid(OS_HID_BLE);
     CHECK(os_hid(OS_HID_OFF) && !ble.used);
+
+    genuine = false;
+    app = S3_SUSHI;
+    CHECK(closed() && !ble.used);
+    genuine = true;
+    CHECK(os_hid(OS_HID_BLE) && online());
+    ble.sent = 0;
+    CHECK(!os_hid_send(2, keys, 4) && !ble.sent && os_hid_send(1, keys, 8) && ble.keys[2] == 4);
+    ble.waits = 30;
+    s3_hid_close(); /* In the middle of a letter. */
+    CHECK(!ble.keys[2] && !ble.used && !ble.waits);
+    app = "keyboard";
+    CHECK(os_hid(OS_HID_BLE) && os_hid_send(1, keys, 8) && os_hid_send(2, keys, 4));
+    ble.waits = 30;
+    s3_hid_close();
+    CHECK(!ble.keys[2] && !ble.mouse[2] && !ble.used && !ble.waits);
+    unsigned sent = ble.sent;
+    for (int i = 0; i < 50; ++i)
+        s3_hid_close();
+    CHECK(ble.sent == sent && !online());
+    /* An app that goes by itself has its last reports sent. */
+    CHECK(os_hid(OS_HID_BLE));
+    ble.waits = 30;
+    CHECK(os_hid(OS_HID_OFF) && ble.waits == 30);
 }
 #endif
 
@@ -359,6 +529,12 @@ int main(void)
     usb_model_event(1 << 12);
     tick();
     finish();
+    sushi();
+    for (int held = 0; held < 2; ++held) {
+        locked("keyboard", held);
+        locked(S3_SUSHI, held);
+    }
+    others();
 #ifdef S3_BLE
     bluetooth();
 #endif

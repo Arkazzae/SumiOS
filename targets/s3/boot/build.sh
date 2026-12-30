@@ -89,6 +89,7 @@ mkdir -p "$dir/stops"
 program "$dir/stops/primary" --cold boot/stops_test.c
 cp "$dir/rescue.bin" "$dir/stops/rescue.bin"
 sh boot/loader/build.sh "$dir/stops/primary.bin" "$dir/stops/rescue.bin" "$dir/stops"
+sh guest/qemu/build.sh
 mkdir -p "$dir/rtc"
 program "$dir/rtc/primary" --cold boot/rtc_test.c rtc.c clock.c memory.c
 cp "$dir/rescue.bin" "$dir/rtc/rescue.bin"
@@ -97,18 +98,23 @@ session="boot/input.c boot/session.c -DS3_ADC_TEST -DS3_I2S_TEST -DS3_AUDIO_SESS
          -Wl,--wrap=s3_battery_step,--wrap=s3_bus_write"
 if [ "$#" -eq 1 ]; then
     # The sessions run the packaged board's services too. The card,
-    # voice and Portal sessions' test files leave no room for them, so
+    # OTA, voice and Portal sessions' test files leave no room for them, so
     # their network calls report offline (svc/offline.c).
     "$python" -B "$unit/native_vectors.py" --file > "$out/update/fixture.update"
     board_boot "$dir/card" --apps --virtual-card boot/input.c boot/card.c boot/card.S \
         -include "$out/update/update_test_key.h"
-    board_objects="$out/services/objects"
-    ram_plan=1536
     ota="$dir/ota"
     "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
-    board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S \
+    # The installer and the entire signed update must fit in one system
+    # slot. Like the card session, the installer works offline. Only the
+    # installer omits the Portal pages. The update carries the full board.
+    grep -v 'portal_web\.c\.o$' "$shared/objects" > "$ota/objects"
+    board_objects="$ota/objects"
+    board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S boot/no_pages.c \
         -DS3_ADC_TEST -include "$ota/key.h" -Wl,--wrap=s3_home_render
     sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
+    board_objects="$out/services/objects"
+    ram_plan=1536
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb
     # The model of the USB controller is large.
@@ -153,6 +159,10 @@ if [ "$#" -eq 1 ]; then
     board_objects="$out/services/objects"
     ram_plan=1536
     board_boot "$dir/session" --apps $session -Wl,--wrap=s3_bus_read
+    # The boot menu with a guest on the card. The keys and the card are its own.
+    ram_plan=2048
+    board_boot "$dir/flow" --apps --virtual-card guest/qemu/flow.c guest/qemu/flow.S \
+        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=model_sector
     board_objects=
     ram_plan=
     # Apps on an emulated card through the board's library, gate and flash.
@@ -161,10 +171,10 @@ if [ "$#" -eq 1 ]; then
     "$python" -B ../../tools/apps/build.py "$cards/probe" --out "$out/card_apps/apps"
     "$python" -B "$cards/fixture.py" "$out/multipage/apps" "$out/card_apps/apps" "$out/card_apps"
     program "$out/card_apps/primary" --cold -I"$out/card_apps" -I"$cards" -I../../tests/device/multipage \
-        -include "$out/card_apps/key.h" -DS3_BOOT_APPS -T boot/rom.ld -I../../sdk \
+        -include "$out/card_apps/key.h" -DS3_BOOT_APPS -DS3_FLASH_STORE -T boot/rom.ld -I../../sdk \
         -I../../components/system/src -I../../components/update/include $files \
-        "$cards/native.c" "$cards/card.c" tests/card_model.c card/apps.c boot/catalog/gate.c \
-        ../../components/system/src/library.c ../../components/system/src/catalog.c boot/catalog/map.c \
+        "$cards/native.c" "$cards/card.c" tests/card_model.c card/apps.c card/permit.c store.c boot/catalog/gate.c \
+        ../../components/system/src/library.c ../../components/system/src/opener.c ../../components/system/src/catalog.c boot/catalog/map.c \
         boot/loader/sha256.c boot/catalog/absent.c update/official.c update/verify.c update/auth.c \
         update/p256.c flash.c \
         ../../components/update/src/update.c ../../components/update/src/json.c memory.c app_string.c

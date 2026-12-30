@@ -10,34 +10,63 @@
 #endif
 #include <string.h>
 
-enum { CHUNK = 512, QUEUE = 2 * CHUNK, RATIO = 4 };
+/* A card may stay busy for 250 ms in the middle of a recording, and LONG samples are 371. They lie
+ * in the page above the app, which is lent out only while an app is open, so nothing is set aside
+ * for them. Without that room the short queue has to do. */
+enum { CHUNK = 512, QUEUE = 2 * CHUNK, LONG = 8 * CHUNK, RATIO = 4 };
+/* The microphone failed, and what it heard until then waits for the app. */
+enum { HEARD = OS_VOICE_OFF - 1 };
 _Static_assert(OS_VOICE_RATE * RATIO == 44100 && !(S3_FRAMES % RATIO), "voice rate");
 
 static struct {
     int mode;
-    unsigned first, count;
+    unsigned first, count, size;
+    int16_t *at; /* samples, or LONG of them in the page. */
     int16_t samples[QUEUE];
 } pcm;
 
 static bool queued_player(const char *id)
 {
-    return !strcmp(id, "gameboy") || !strcmp(id, "nes") || !strcmp(id, "p8") || !strcmp(id, "video");
+    return !strcmp(id, "gameboy") || !strcmp(id, "nes") || !strcmp(id, "p8") ||
+           !strcmp(id, "pce") || !strcmp(id, "sms") || !strcmp(id, "video");
 }
 
 bool s3_pcm_input(void) { return pcm.mode == OS_MICROPHONE; }
-bool s3_pcm_active(void) { return pcm.mode != OS_VOICE_OFF; }
+bool s3_pcm_active(void) { return pcm.mode > OS_VOICE_OFF; }
 bool s3_pcm_queued(void) { return pcm.mode == OS_SPEAKER && pcm.count; }
 bool s3_pcm_wait(void) { return s3_pcm_queued() && !queued_player(s3_app_id()); }
 
 void s3_pcm_close(void)
 {
-    if (!s3_pcm_active())
+    if (pcm.mode == OS_VOICE_OFF)
         return;
 #ifdef S3_CARD
     if (s3_pcm_input())
         s3_voice_input_stop();
 #endif
+    if (pcm.at != pcm.samples) {
+        memset(pcm.at, 0, LONG * sizeof *pcm.at);
+        s3_app_spare_back(pcm.at);
+    }
     memset(&pcm, 0, sizeof pcm);
+}
+
+void s3_pcm_fail(void)
+{
+#ifdef S3_CARD
+    s3_voice_input_stop();
+#endif
+    pcm.mode = HEARD;
+}
+
+void s3_pcm_clear(void) { pcm.first = pcm.count = 0; }
+
+void s3_pcm_mute(void)
+{
+    if (s3_pcm_wait())
+        s3_pcm_close();
+    else if (s3_pcm_queued())
+        pcm.count = 0;
 }
 
 /* These apps look at the sound as it comes and keep none of it. */
@@ -66,23 +95,35 @@ bool os_voice(int mode)
             return false;
 #endif
     }
+    pcm.at = pcm.samples;
+    pcm.size = QUEUE;
+    int16_t *spare = mode == OS_MICROPHONE && !listener(id) ? s3_app_spare(LONG * sizeof *spare) : NULL;
+    if (spare) {
+        pcm.at = spare;
+        pcm.size = LONG;
+    }
     pcm.mode = mode;
     return true;
 }
 
+bool s3_pcm_newest(void) { return listener(s3_app_id()); }
+
+/* A listener wants the newest window. A recorder must stop rather
+ * than silently drop part of an utterance when a draw falls behind. */
+bool s3_pcm_full(void)
+{
+    return pcm.count + S3_FRAMES / RATIO > pcm.size && !s3_pcm_newest();
+}
+
 bool s3_pcm_push(const int16_t *samples)
 {
-    if (!s3_pcm_input())
-        return false;
-    /* A listener wants the newest window. A recorder must stop rather
-     * than silently drop part of an utterance when a draw falls behind. */
-    if (pcm.count + S3_FRAMES / RATIO > QUEUE && !listener(s3_app_id()))
+    if (!s3_pcm_input() || s3_pcm_full())
         return false;
     for (unsigned i = 0; i < S3_FRAMES; i += RATIO) {
         int sum = samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3];
-        pcm.samples[(pcm.first + pcm.count) % QUEUE] = sum / RATIO;
-        if (pcm.count == QUEUE)
-            pcm.first = (pcm.first + 1) % QUEUE;
+        pcm.at[(pcm.first + pcm.count) % pcm.size] = sum / RATIO;
+        if (pcm.count == pcm.size)
+            pcm.first = (pcm.first + 1) % pcm.size;
         else
             ++pcm.count;
     }
@@ -91,13 +132,13 @@ bool s3_pcm_push(const int16_t *samples)
 
 size_t os_record(int16_t *samples, size_t count)
 {
-    if (!s3_pcm_input() || !samples || count > CHUNK)
+    if ((!s3_pcm_input() && pcm.mode != HEARD) || !samples || count > CHUNK)
         return 0;
     if (count > pcm.count)
         count = pcm.count;
     for (unsigned i = 0; i < count; ++i)
-        samples[i] = pcm.samples[(pcm.first + i) % QUEUE];
-    pcm.first = (pcm.first + count) % QUEUE;
+        samples[i] = pcm.at[(pcm.first + i) % pcm.size];
+    pcm.first = (pcm.first + count) % pcm.size;
     pcm.count -= count;
     return count;
 }

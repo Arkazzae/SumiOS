@@ -14,6 +14,11 @@ such a function counts, not only the part between off and on.
 Each function is read along its branches. Between a jump and the next label
 lies filler, which a listing from start to end takes for instructions.
 
+The switch of the flash's speed runs from RAM too, but is linked in flash: the
+start copies one piece of code to its stack (flash_speed.c). Every way and
+constant in that piece has to stay inside it, or lead to the ROM by a constant.
+The function that copies it must not call into the piece where it is linked.
+
 The start also has to turn on both coprocessors before its first call. The
 emulator runs a vector instruction without that, the chip faults.
 
@@ -24,7 +29,10 @@ handler must have no instruction whose registers idle.S does not keep.
 With a closed radio driver in the image CPU1 runs from flash. Then every such
 function has to call vx_hold first, and vx_release after (vendor/across.h).
 CPU1's vectors, and all of vendor/ that vendor/ram.list keeps in internal RAM,
-must not reach flash either: CPU1 stands there while the caches are off."""
+must not reach flash either: CPU1 stands there while the caches are off.
+
+Where CPU1 sends the pictures of a large app (send.c), its caches are shut and
+CPU0 may erase the flash meanwhile. So nothing that it reaches may lie there."""
 import argparse
 import bisect
 import re
@@ -43,10 +51,15 @@ DATA = (0x3FC88000, 0x3FD00000)
 ROM = (0x40000000, 0x40060000)
 FLASH = ((0x3C000000, 0x3E000000), (0x42000000, 0x44000000))
 ROOTS = ("s3_ram_start", "s3_clock_switch", "s3_fault_stop", "s3_fault_record", "s3_fault")
+# boot/mapped.ld's bounds of the piece that is copied, its entry, and who copies it.
+PIECE, MOVED, MOVER = ("flash_moved", "flash_moved_end"), "s3_flash_speed_switch", "switch_moved"
 # What must not lie in SRAM0, and what it reaches: the way to the copy, which
 # the check also reads from _start, and the way to a restart.
 LOAD, START = "s3_sram0_load", "_start"
 EARLY = ("s3_ram_start", LOAD, "s3_fault_stop", "s3_fault_record", "s3_fault")
+# The start of another firmware (guest/enter.c) runs before the copy too, with the
+# caches as the loader left them, so it may lie in flash. The last does not return.
+GUEST, GONE = {"s3_guest_decide", "guest_next"}, "guest_jump"
 # boot/sram0.ld's. The copy takes these addresses and calls neither.
 BOUNDS = ("sram0_start", "sram0_end")
 # boot/rom.ld: a function that names one of these turns a cache off.
@@ -54,13 +67,17 @@ OFF = {0x4000186C: "disable_i", 0x40001884: "disable_d"}
 VECTORS, VECTOR, VECTORS_SIZE = "idle_vectors", 0x40, 0x400  # idle.S
 TABLE = "s3_ram_buffers"
 COPROCESSORS = 1 << 0 | 1 << 3  # The FPU and the vector unit, start.S.
-# idle.S's way to the handler, and that handler. The start is before any interrupt.
-ENTRY, HANDLER, UNINTERRUPTED = "ble_interrupt", "s3_ble_interrupt", "s3_ram_start"
+# idle.S's way to the handler, and that handler.
+ENTRY, HANDLER = "ble_interrupt", "s3_ble_interrupt"
+# The start alone calls these: every interrupt is masked and CPU1 is in reset.
+UNINTERRUPTED = ("s3_ram_start", "s3_flash_speed_switch", "s3_flash_speed_round")
 TASK_ONLY = {"s3_ble_line", "s3_ble_cover"}  # a text for the log, and a picture
 UNKEPT = re.compile(r"(ee\.|[a-z]+\.s$|lsi|ssi|lsx|ssx|wfr|rfr|u?mul[as]?\.|ld(inc|dec))")
 # CPU1 with a closed radio driver: its start, where it stands, its vectors
 # (vendor/port_s3.S), and the calls around a change of the flash.
 DRIVER, STAND, VECTORS_1, HOLD, RELEASE = "vp_start", "vx_stand", "vp_vectors", "vx_hold", "vx_release"
+# CPU1 while it sends pictures: who asks for it, and what runs there (send.c).
+SEND, SENDER = "s3_send", ("s3_send_entry", "s3_send_core1")
 # The functions of vendor/ go by these names. Four of them call through a
 # pointer, by design: the driver's start, an interrupt's handler, a task's
 # function, and the heap for the memory of a task that has ended. Those run
@@ -225,6 +242,7 @@ def check(elf, disassemble, planned=True, alone=False):
     piece = named.get(VECTORS_1) if DRIVER in named else None
     inside = [at for at in functions if piece and piece.value < at < piece.value + piece.size]
     objects = [s for s in symbols if s.kind == OBJECT]
+    moved = tuple(named[n].value if n in named else 0 for n in PIECE)
     roots, wrong = switching(program, functions, objects, word, disassemble)
     table = named.get(TABLE)
     if planned:
@@ -254,7 +272,7 @@ def check(elf, disassemble, planned=True, alone=False):
                 literal = int(operands[1], 16)
                 value = word(literal)
                 loaded[operands[0]] = value
-                if value is None or not resident(literal, 4):
+                if value is None or not (within(literal, moved) if within(f.value, moved) else resident(literal, 4)):
                     wrong.append((at, FLASHED, f"{f.name}: constant at 0x{literal:08X} is not in the resident code"))
                     continue
                 # A constant of what runs before the copy is not there either.
@@ -317,6 +335,18 @@ def check(elf, disassemble, planned=True, alone=False):
             queue.append(named[name])
         elif planned:
             wrong.append(f"{name} is not linked")
+    if MOVED in named:
+        queue.append(named[MOVED])
+        if not within(named[MOVED].value, moved):
+            wrong.append(f"{MOVED} is at 0x{named[MOVED].value:08X}, not in the piece that is copied")
+        mover = named.get(MOVER)
+        if not (mover and mover.size):
+            wrong.append(f"{MOVER} is not linked")
+        else:
+            wrong += [f"{MOVER} goes to 0x{target:08X}, into the piece where it is linked"
+                      for _, _, target in scan(mover)[0] if target is not None and within(target, moved)]
+    elif planned:
+        wrong.append(f"{MOVED} is not linked")
     queue += roots
     vectors = named.get(VECTORS)
     if vectors:
@@ -325,6 +355,11 @@ def check(elf, disassemble, planned=True, alone=False):
         queue.append(vectors)
     elif planned:
         wrong.append(f"{VECTORS} is not linked")
+    for name in SENDER:
+        if name in named:
+            queue.append(named[name])
+        elif SEND in named:
+            wrong.append(f"{name} is not linked")
     if DRIVER in named:
         for name in (VECTORS_1, STAND, HOLD, RELEASE):
             if name in named:
@@ -337,13 +372,19 @@ def check(elf, disassemble, planned=True, alone=False):
         wrong.append(f"{DRIVER} is not linked")
 
     def held(f):
-        if not resident(f.value, f.size):
+        copied = within(f.value, moved)
+        if copied and f.value + f.size > moved[1]:
+            wrong.append(f"{f.name} runs over the end of the piece that is copied")
+        if not (copied or resident(f.value, f.size)):
             wrong.append(f"{f.name} is at 0x{f.value:08X}, not in the resident code")
             return []
         if not f.size:
             wrong.append(f"{f.name}: no size, so nothing to check")
             return []
         targets, problems = scan(f)
+        if copied:  # A distance to anything else changes with the copy.
+            problems += [(at, LOST, f"{f.name}: goes to 0x{target:08X}, out of the piece that is copied")
+                         for at, _, target in targets if target is not None and not within(target, moved)]
         found = reached(f, targets, problems)
         wrong.extend(text for _, _, text in problems)
         return found
@@ -371,7 +412,7 @@ def parked(roots, named, word, scan, reached, closure, disassemble):
     """The functions that turn a cache off while CPU1 may read flash."""
     wrong = []
     for f in roots:
-        if f.name == UNINTERRUPTED:  # CPU1 is in reset.
+        if f.name in UNINTERRUPTED:  # CPU1 is in reset.
             continue
         held = [at for at, _, target in scan(f)[0] if target == named[HOLD].value]
         for at in switches(f, word, disassemble):
@@ -388,7 +429,7 @@ def interruptible(roots, functions, word, scan, reached, closure, disassemble):
     """What is wrong with the handler that runs from flash."""
     wrong = []
     for f in roots:
-        if f.name == UNINTERRUPTED:
+        if f.name in UNINTERRUPTED:
             continue
         body = follow(f.value, f.value + f.size, disassemble)[0]
         # The literal may be loaded early: the call is what counts.
@@ -440,7 +481,10 @@ def too_early(program, symbols, named, functions, vectors, scan, reached, closur
     queue += [functions[t] for t in calls if t in functions]
 
     def early(f):
-        if not within(f.value, WINDOW):
+        mapped = any(within(f.value, span) for span in FLASH)
+        if mapped and f.name == GONE:
+            return []
+        if not within(f.value, WINDOW) and not (mapped and f.name in GUEST):
             wrong.append(f"{f.name} is at 0x{f.value:08X}, not in the window: it may run before SRAM0 is copied")
             return []
         if not f.size:

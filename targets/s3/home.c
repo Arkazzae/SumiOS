@@ -5,6 +5,7 @@
 #include "app.h"
 #include "account.h"
 #include "consent.h"
+#include "sideload.h"
 #include "card/files.h"
 #include "civil.h"
 #include "played.h"
@@ -16,10 +17,21 @@
 #include "transfer.h"
 #endif
 #include "crash.h"
+#ifdef S3_CARD
+#include "lock.h"
+#endif
 #include "layout.h"
+#include "notify.h"
 #include "s3_version.h"
 #include "store.h"
 #include "card/apps.h"
+#include "guest/choose.h"
+#ifdef S3_GUARD
+#include "guest/page.h"
+#include "guest/system.h"
+#endif
+#include "ui/boot.h"
+#include "ui/track.h"
 #ifdef S3_WIFI
 #include "wifi/system.h"
 #endif
@@ -31,14 +43,21 @@
 #define HOME_STORE
 #include "svc/app_store.h"
 #endif
+#include "gfx/assets.h"
+#include "gfx/text.h"
+#include "ui/status.h"
 #include <string.h>
 
 static uint32_t s3_home_time(int index);
+static void restore(desktop_t *d);
 static bool s3_home_crash(char id[LIVE_ID], char report[SHELL_REPORT]);
 static shell_t shell;
 static gfx_scene_t scene; /* Of the picture that is being shown. */
 static link_t links;
 static bool resume;
+#ifdef S3_GUARD
+static uint8_t chosen; /* At the start, before the PIN: 1 the choice of system, 2 why the other one ended. */
+#endif
 #ifdef S3_WIFI
 static bool wifi_runs;
 static uint8_t bars; /* What the status bar shows, 1 to 3, 0 without a network. */
@@ -47,7 +66,10 @@ static shell_config_t config = {
     .app = s3_home_app, .version = S3_VERSION, .link = &links, .cover = s3_home_cover,
     .played = s3_home_time, .error = s3_home_crash,
 #ifdef S3_WIFI_SHOWN
-    .wifi = true, /* Nothing answers for the Portal over Wi-Fi. */
+    .wifi = true,
+#endif
+#if defined S3_WIFI_SHOWN && defined S3_CARD
+    .portal = true,
 #endif
 #ifdef HOME_STORE
     .store = true,
@@ -63,10 +85,34 @@ _Static_assert((int)SVC_STORE_ROOM <= (int)sizeof ((s3_home_frame_t *)0)->pictur
                "the Store works where the shell's pictures are");
 #endif
 
+#ifdef S3_GUARD
+/* The choice of system works where the shell's pictures are, which its page
+ * does not show. NULL while it is closed. */
+static guest_page_t *guest;
+_Static_assert(sizeof *guest <= sizeof ((s3_home_frame_t *)0)->pictures, "the choice of system");
+
+static void s3_home_guest_close(void)
+{
+    if (!guest)
+        return;
+    guest_page_close(guest);
+    guest = NULL;
+    links.guest = NULL;
+    s3_files_release();
+    resume = true; /* The apps may be fewer. */
+}
+#endif
+
 /* The page is about to go to something else. False while a job of the Store
- * is still in it, which is not longer than its last piece takes. */
+ * is still in it, which is not longer than its last piece takes, or while the
+ * other system is read or written. */
 static bool s3_home_give(void)
 {
+#ifdef S3_GUARD
+    if (s3_home_guest_works())
+        return false;
+    s3_home_guest_close();
+#endif
 #ifdef HOME_STORE
     if (!svc_store_close())
         return false;
@@ -92,11 +138,16 @@ static void s3_home_list(bool tell)
 }
 
 /* As the launcher or search slides in: at most once a minute with a card,
- * every 10 s without one. The work borrows the page of the shell's frame,
+ * every 10 s without one, and at once after a package on the card changed.
+ * The work borrows the page of the shell's frame,
  * so the shell draws everything again. */
 static void s3_home_look(desktop_t *d)
 {
     int64_t wait = card_seen ? INT64_C(60000000) : INT64_C(10000000);
+#ifdef S3_CARD
+    if (s3_files_packages())
+        looked = 0;
+#endif
     if (looked && d->now - looked < wait)
         return;
 #ifdef S3_CARD
@@ -116,6 +167,8 @@ static void s3_home_look(desktop_t *d)
     bool offer = true;
 #endif
     card_seen = s3_apps_look(work, offer);
+    if (card_seen)
+        guest_note_card();
     if (s3_apps_generation() != listed)
         s3_home_list(true);
     shell_redraw(&shell);
@@ -175,10 +228,17 @@ void s3_home_start(desktop_t *d, bool requested)
     s3_home_list(false);
     links.internet = s3_consent_listed();
     links.accounts = s3_account_listed();
+    links.outside = s3_sideload_listed();
 #ifdef S3_CARD
+    links.lock = (link_lock_t){true, s3_lock_set(), (uint8_t)s3_lock_when()};
     links.drive.available = links.card_update = links.usb_portal = true;
+#ifdef S3_GUARD
+    links.guest_page = true;
+    links.guest_here = s3_guest_here();
+#endif
     config.play = s3_play;
 #endif
+    config.inbox = s3_notify_inbox();
     shell_start(&shell, &config, &s);
     shell_time(&shell, s3_wall_utc(), d->now);
     resume = true;
@@ -314,10 +374,59 @@ void s3_home_stopped(desktop_t *d, const char *app)
 {
     memset(d->stopped_app, 0, sizeof d->stopped_app);
     memcpy(d->stopped_app, app, strnlen(app, sizeof d->stopped_app - 1));
+    if (app[0])
+        s3_notify(S3_NOTIFY_STOPPED, s3_home_name(d->stopped_app));
     if (d->shell)
         s3_home_tell(s3_home_name(d->stopped_app), app[0] ? TEXT_CARD_STOPPED : TEXT_CARD_RESTARTED);
     else
         d->stopped = true;
+}
+
+/* Behind anything but itself the shell keeps its own state until that closes,
+ * so only the clock moves. */
+void s3_home_quiet_facts(desktop_t *d)
+{
+    if (!shell.config)
+        return;
+    if (d->view == HOME && d->shell)
+        restore(d);
+    shell_time(&shell, s3_wall_utc(), d->now);
+#ifdef S3_WIFI
+    shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, bars);
+#else
+    shell_status(&shell, d->battery < 0 ? UINT8_MAX : d->battery, 0);
+#endif
+}
+
+void s3_home_quiet(gfx_surface_t *s, int64_t now)
+{
+    if (shell.config) {
+        shell_locked(&shell, s, now);
+        return;
+    }
+    /* Behind the small launcher the shell has not started. */
+    os_time_t local;
+    char time[] = "--:--";
+    if (s3_wall_local(s3_preferences()->city, &local)) {
+        time[0] = '0' + local.hour / 10;
+        time[1] = '0' + local.hour % 10;
+        time[3] = '0' + local.minute / 10;
+        time[4] = '0' + local.minute % 10;
+    }
+    gfx_clear(s, 0);
+    ui_status(s, &(ui_status_t){.battery = UINT8_MAX, .locked = true});
+    gfx_style_t style = {&gfx_font_clock_44, GFX_CENTER, 0, {15, 255}};
+    gfx_text(s, GFX_W / 2, 83, time, sizeof time - 1, &style);
+}
+
+const char *s3_home_hour(char out[9], int64_t now)
+{
+    return shell.config ? shell_clock(&shell, out, now) : NULL;
+}
+
+void s3_home_acked(void)
+{
+    resume = true;
 }
 
 void s3_home_erase_failed(void)
@@ -331,12 +440,17 @@ void s3_home_refuse(const desktop_t *d)
         [S3_APPS_NO_CARD] = TEXT_CARD_APP_CARD, [S3_APPS_GONE] = TEXT_CARD_MISSING,
         [S3_APPS_FULL] = TEXT_FULL, [S3_APPS_TOO_NEW] = TEXT_CARD_APP_NEWER,
         [S3_APPS_TOO_OLD] = TEXT_CARD_APP_OLDER, [S3_APPS_FOREIGN] = TEXT_CARD_APP_FOREIGN,
+        [S3_APPS_OFF] = TEXT_CARD_OUT_OFF, [S3_APPS_RESERVED] = TEXT_CARD_OUT_RESERVED,
+        [S3_APPS_UNLISTED] = TEXT_CARD_OUT_UNLISTED,
         [S3_APPS_BUSY] = TEXT_CARD_APP_BUSY, [S3_APPS_PORTAL] = TEXT_CARD_NET_FIRST,
     };
     _Static_assert(sizeof reasons / sizeof *reasons == S3_APPS_WAIT, "waiting is no reason");
     text_t why = TEXT_UNAVAILABLE;
     if (d->refused > S3_APPS_READY && d->refused < (int)(sizeof reasons / sizeof *reasons))
         why = d->refused == S3_APPS_NO_CARD && s3_card_foreign() ? TEXT_CARD_APP_FORMAT :
+#ifdef S3_CARD
+              d->refused == S3_APPS_PORTAL ? s3_home_end_first() :
+#endif
               reasons[d->refused];
     /* The library may have changed while it tried, and the app gone. */
     if (s3_apps_generation() != listed)
@@ -358,6 +472,22 @@ void s3_home_changed(void)
     shell_settings_t now = shell.settings;
     display(&now);
     resume |= memcmp(&now, &shell.settings, sizeof now) != 0 || s3_apps_generation() != listed;
+    shell_redraw(&shell);
+}
+
+void s3_home_boot(ui_frac_t progress)
+{
+    s3_home_frame_t *frame = s3_home_frame();
+    s3_prepare_scene(NULL);
+    if (!frame)
+        return;
+    gfx_surface_t layer;
+    gfx_surface_init(&layer, frame->white, GFX_W, GFX_H, GFX_WHITE4);
+    gfx_clear(&layer, 0);
+    ui_boot(&layer, progress);
+    ui_boot_key(&layer, "Enter", s3_text(TEXT_BOOT_CHOICE));
+    scene = (gfx_scene_t){.white = frame->white};
+    s3_prepare_scene(&scene);
     shell_redraw(&shell);
 }
 
@@ -449,8 +579,8 @@ void s3_home_leave(void)
         shell_go_home(&shell);
 }
 
-/* What each app may contact, or its account. The view borrows the page of
- * the shell's frame, and the shell stays on its row. */
+/* What each app may contact, its account, or the apps from outside. The view
+ * borrows the page of the shell's frame, and the shell stays on its row. */
 static void s3_home_view(desktop_t *d, bool (*list)(desktop_t *))
 {
 #ifdef S3_CARD
@@ -481,12 +611,22 @@ bool s3_home_error(void)
 }
 
 #ifdef S3_CARD
+const char *s3_home_portal(void)
+{
+    return shell_portal_title(s3_preferences()->language, s3_portal()->wifi);
+}
+
+text_t s3_home_end_first(void)
+{
+    return s3_portal()->wifi ? TEXT_CARD_AIR_FIRST : TEXT_CARD_NET_FIRST;
+}
+
 /* An update and a transfer have to wait for the Portal's end (tools/ram). */
 static bool s3_home_wait(void)
 {
     if (!s3_portal_on())
         return false;
-    shell_refuse(&shell, &(ui_dialog_t){.title = "USB Portal", .body = s3_text(TEXT_CARD_NET_FIRST),
+    shell_refuse(&shell, &(ui_dialog_t){.title = s3_home_portal(), .body = s3_text(s3_home_end_first()),
                                        .choices = {"OK"}});
     return true;
 }
@@ -508,6 +648,15 @@ static void s3_home_usb(desktop_t *d, bool portal)
     } else {
         s3_transfer_open(d->now / 1000);
     }
+}
+
+/* The switch of the one over Wi-Fi, which stays behind the shell and apps. */
+static void s3_home_air(const desktop_t *d, bool on)
+{
+    if (on)
+        s3_portal_open_wifi(!s3_drive_pending() && d->card == CARD_CLOSED);
+    else if (s3_portal()->wifi)
+        s3_portal_close();
 }
 
 /* The card's reader is the runtime's, which follows d->card. */
@@ -540,6 +689,103 @@ static void s3_home_update(desktop_t *d, link_ask_t what)
     default:
         break;
     }
+}
+#endif
+
+#ifdef S3_GUARD
+bool s3_guest_locked(void)
+{
+#ifdef S3_CARD
+    return s3_locked();
+#else
+    return false;
+#endif
+}
+
+bool s3_home_guest_works(void)
+{
+    return guest && guest_page_pending(guest);
+}
+
+static void s3_home_guest_open(desktop_t *d, unsigned why)
+{
+    s3_home_frame_t *frame = s3_home_frame();
+    bool net = s3_portal_on();
+    if (!s3_home_guest_works())
+        s3_home_guest_close();
+    if (net || !frame || s3_guest_locked() || d->card != CARD_CLOSED || !guest_page_free() || !s3_home_give()) {
+        shell_refuse_guest(&shell, &(ui_dialog_t){
+            .title = net ? s3_home_portal() : s3_text(TEXT_BOOT_TITLE),
+            .body = s3_text(net ? s3_home_end_first() : TEXT_BOOT_BUSY),
+            .choices = {"OK"},
+        });
+        return;
+    }
+    guest = (guest_page_t *)(void *)frame->pictures;
+    guest_page_open(guest, why == LINK_GUEST_CAME_BACK ? GUEST_PAGE_BACK :
+                           why == LINK_GUEST_FOR_UPDATE ? GUEST_PAGE_UPDATE : GUEST_PAGE_LIST);
+    links.guest = &guest->view;
+}
+
+static void s3_home_guest(desktop_t *d, const link_request_t *q)
+{
+    if (q->ask == LINK_GUEST_OPEN)
+        s3_home_guest_open(d, q->app);
+    else if (q->ask == LINK_GUEST_CLOSE)
+        s3_home_guest_close();
+    if (!guest)
+        return;
+    switch (q->ask) {
+    case LINK_GUEST_READ: guest_page_read(guest, q->app); break;
+    case LINK_GUEST_WRITE: guest_page_write(guest, q->on); break;
+    case LINK_GUEST_MOVE: guest_page_move(guest); break;
+    case LINK_GUEST_STOP: guest_page_stop(guest); break;
+    case LINK_GUEST_START: guest_page_start(guest); break;
+    case LINK_GUEST_REMOVE: guest_page_remove(guest); break;
+    case LINK_GUEST_AGAIN: guest_page_list(guest); break;
+    default: break;
+    }
+    shell_link(&shell);
+}
+
+static void s3_home_asked(desktop_t *d);
+bool s3_home_guest_step(desktop_t *d, uint32_t now)
+{
+    if (!guest || !guest_page_step(guest, now))
+        return false;
+    links.guest_here = s3_guest_here();
+    shell_link(&shell);
+    s3_home_asked(d);
+    return true;
+}
+
+void s3_home_choose(desktop_t *d, bool back)
+{
+    chosen = s3_guest_locked() ? 1 + back : 0;
+    if (chosen)
+        return;
+    shell_choose(&shell, back, d->now);
+    s3_home_asked(d);
+}
+
+/* The PIN was right. What was chosen before it opens now, or once a message
+ * over the home screen has been read. */
+static void s3_home_chosen(desktop_t *d)
+{
+    if (!chosen || s3_guest_locked() || shell.dialog_open)
+        return;
+    if (shell.screen == SHELL_HOME)
+        s3_home_choose(d, chosen > 1);
+    chosen = 0;
+}
+
+void s3_home_moved(desktop_t *d)
+{
+    guest_note_t note;
+    guest_note_load(&note);
+    if (note.flags & GUEST_NOTE_MOVE && d->shell && d->view == HOME && shell.screen == SHELL_HOME &&
+        !shell.dialog_open)
+        s3_home_choose(d, false);
 }
 #endif
 
@@ -598,9 +844,23 @@ static void s3_home_facts(const desktop_t *d)
     bool changed = memcmp(&now, &links.device, sizeof now) != 0;
     links.device = now;
 #ifdef S3_CARD
-    uint8_t portal = s3_portal_on() ? LINK_PORTAL_ON : LINK_PORTAL_OFF;
-    changed |= links.portal.state != portal;
-    links.portal.state = portal;
+    link_lock_t lock = {true, s3_lock_set(), (uint8_t)s3_lock_when()};
+    changed |= links.lock.pin != lock.pin || links.lock.when != lock.when;
+    links.lock = lock;
+    const s3_portal_view_t *p = s3_portal();
+    link_portal_t portal;
+    memset(&portal, 0, sizeof portal); /* Its gaps are compared too. */
+    portal.state = p->ended ? LINK_PORTAL_FAILED : !s3_portal_on() ? LINK_PORTAL_OFF :
+                   p->wifi && p->state != USB_LISTEN ? LINK_PORTAL_STARTING : LINK_PORTAL_ON;
+    portal.why = p->why;
+    portal.usb = portal.state == LINK_PORTAL_ON && !p->wifi; /* Its code is on its own page. */
+    if (portal.state == LINK_PORTAL_ON && p->wifi) {
+        portal.address = p->address;
+        memcpy(portal.code, p->code, sizeof portal.code);
+        memcpy(portal.host, p->host, strnlen(p->host, sizeof portal.host - 1));
+    }
+    changed |= memcmp(&portal, &links.portal, sizeof portal) != 0;
+    memcpy(&links.portal, &portal, sizeof portal);
     static const struct {
         uint8_t state, why;
     } says[] = {
@@ -629,6 +889,10 @@ static void s3_home_facts(const desktop_t *d)
             u->version[sizeof u->version - 1] = 0;
         }
     }
+#endif
+#ifdef S3_GUARD
+    changed |= links.guest_here != s3_guest_here();
+    links.guest_here = s3_guest_here();
 #endif
     if (changed)
         shell_link(&shell);
@@ -665,6 +929,11 @@ bool s3_home_typing(bool cyrillic)
     return shell_typing(&shell) || (cyrillic && shell_text(&shell) == SHELL_TEXT_SEARCH);
 }
 
+bool s3_home_secret(void)
+{
+    return shell_secret(&shell);
+}
+
 bool s3_home_editing(void)
 {
     return shell.screen == SHELL_SETUP || shell.screen == SHELL_SETTINGS;
@@ -682,9 +951,11 @@ static void s3_home_asked(desktop_t *d)
             s3_home_view(d, s3_consent_list);
         else if (request.ask == LINK_ACCOUNTS)
             s3_home_view(d, s3_account_list);
+        else if (request.ask == LINK_OUTSIDE)
+            s3_home_view(d, s3_sideload_list);
 #ifdef S3_CARD
         else if (request.ask == LINK_DRIVE && request.on && s3_portal_on())
-            shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(TEXT_CARD_NET_FIRST),
+            shell_refuse_drive(&shell, &(ui_dialog_t){.title = "USB", .body = s3_text(s3_home_end_first()),
                                                      .choices = {"OK"}});
         else if (request.ask == LINK_DRIVE && request.on)
             s3_drive_give();
@@ -692,10 +963,20 @@ static void s3_home_asked(desktop_t *d)
             s3_drive_take();
         else if (request.ask == LINK_DRIVE_CLOSE)
             s3_drive_close();
+        else if (request.ask == LINK_PORTAL)
+            s3_home_air(d, request.on);
         else if (request.ask == LINK_PORTAL_VIEW || request.ask == LINK_SCRIPT)
             s3_home_usb(d, request.ask == LINK_PORTAL_VIEW);
+        else if (request.ask >= LINK_PIN_SET && request.ask <= LINK_PIN_OFF)
+            s3_lock_ask(request.ask - LINK_PIN_SET, d->now);
+        else if (request.ask == LINK_LOCK_WHEN)
+            d->unsaved = !s3_lock_choose(request.device);
         else if (request.ask >= LINK_UPDATE_LOOK && request.ask <= LINK_UPDATE_STOP)
             s3_home_update(d, request.ask);
+#endif
+#ifdef S3_GUARD
+        else if (request.ask >= LINK_GUEST_OPEN && request.ask <= LINK_GUEST_CLOSE)
+            s3_home_guest(d, &request);
 #endif
 #ifdef HOME_STORE
         else if (request.ask >= LINK_STORE_LOOK && request.ask <= LINK_STORE_CLOSE)
@@ -739,6 +1020,32 @@ bool s3_home_store(desktop_t *d)
 #endif
 }
 
+/* What a key in the shell asked for. `device` is whether the page about the
+ * device was open before it. */
+static void after(desktop_t *d, bool device)
+{
+    dismissed();
+    s3_home_asked(d);
+    s3_home_store(d);
+    s3_home_left(d);
+    s3_home_facts(d);
+    s3_home_drive();
+    if (shell_changed(&shell)) {
+        save(d);
+#ifdef S3_WIFI
+        s3_wifi_system_clock(shell.settings.automatic);
+#endif
+    }
+    if (!device && shell_device_shown(&shell)) {
+        uint32_t kb, total;
+        links.flash_free = s3_store_free() / 1024;
+        links.card_free = os_space(&kb, &total) && kb <= INT32_MAX ? (int32_t)kb :
+                          s3_card_foreign() ? LINK_CARD_FOREIGN : LINK_NO_CARD;
+        s3_files_release();
+        shell_link(&shell);
+    }
+}
+
 /* Return true only when the caller should transfer control to a tool
  * or package. Release any borrowed memory before that handoff. */
 bool s3_home_key(desktop_t *d, os_key_t key)
@@ -763,26 +1070,7 @@ bool s3_home_key(desktop_t *d, os_key_t key)
         if (shell.screen != before && (shell.screen == SHELL_LAUNCHER || shell.screen == SHELL_SEARCH))
             s3_home_look(d);
     }
-    dismissed();
-    s3_home_asked(d);
-    s3_home_store(d);
-    s3_home_left(d);
-    s3_home_facts(d);
-    s3_home_drive();
-    if (shell_changed(&shell)) {
-        save(d);
-#ifdef S3_WIFI
-        s3_wifi_system_clock(shell.settings.automatic);
-#endif
-    }
-    if (!device && shell_device_shown(&shell)) {
-        uint32_t kb, total;
-        links.flash_free = s3_store_free() / 1024;
-        links.card_free = os_space(&kb, &total) && kb <= INT32_MAX ? (int32_t)kb :
-                          s3_card_foreign() ? LINK_CARD_FOREIGN : LINK_NO_CARD;
-        s3_files_release();
-        shell_link(&shell);
-    }
+    after(d, device);
     int open = shell_open(&shell);
     if (open < 0 || open >= config.count)
         return false;
@@ -792,6 +1080,40 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     shell_go_home(&shell);
     resume = true;
     return true;
+}
+
+void s3_home_open_notices(desktop_t *d)
+{
+    restore(d);
+    bool device = shell_device_shown(&shell);
+    shell_open_notices(&shell);
+    after(d, device);
+}
+
+void s3_home_open_store(desktop_t *d, const char *id)
+{
+    restore(d);
+#ifdef HOME_STORE
+    bool device = shell_device_shown(&shell);
+    shell_open_store(&shell, id);
+    after(d, device);
+#else
+    s3_select(d, SYSTEM);
+    memcpy(d->app, id, strnlen(id, sizeof d->app - 1));
+    d->refused = S3_APPS_GONE;
+    s3_home_refuse(d);
+#endif
+}
+
+bool s3_home_notices_shown(void)
+{
+    return shell.config && shell_notices_shown(&shell);
+}
+
+void s3_home_notices(void)
+{
+    if (shell.config)
+        shell_notices(&shell);
 }
 
 void s3_home_render(desktop_t *d)
@@ -807,6 +1129,11 @@ void s3_home_render(desktop_t *d)
     s3_home_frame_t *frame = s3_home_frame();
     if (!frame)
         return;
+#ifdef S3_GUARD
+    s3_home_chosen(d);
+    if (shell_choice_over(&shell, d->now))
+        s3_home_asked(d);
+#endif
     restore(d);
     s3_home_facts(d);
 #ifdef S3_WIFI

@@ -1,0 +1,22 @@
+{
+  "language": "Español",
+  "title": "Control remoto",
+  "add": "Añadir aparato",
+  "test": "Probar el apagado",
+  "worked": "¿Se ha apagado?",
+  "yes": "Sí",
+  "next": "Siguiente",
+  "power": "Encender",
+  "level": "Volumen",
+  "channel": "Canal",
+  "mute": "Mute",
+  "tv": "Televisor",
+  "name": "Nombre del aparato",
+  "error": "Fallo del LED infrarrojo",
+  "retry": "Enter para reintentar",
+  "full": "Sin guardar",
+  "lost": "El cambio se pierde al cerrar la app",
+  "remove": "¿Eliminar este control?",
+  "confirm": "Enter para confirmar",
+  "send": "Enter envía la señal"
+}

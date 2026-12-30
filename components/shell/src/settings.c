@@ -3,7 +3,12 @@
 
 #include "internal.h"
 
-/* The rows of the main page: 13 of 8 bytes. */
+const char *shell_portal_title(const char *language, bool wifi)
+{
+    return text_in(language, wifi ? TEXT_PORTAL_WIFI : TEXT_PORTAL_USB);
+}
+
+/* The rows of the main page: 14 of 8 bytes. */
 static const struct {
     uint16_t name; /* A text_t. */
     uint8_t kind, page;
@@ -15,13 +20,16 @@ static const struct {
     [ROW_ACCOUNTS] = {TEXT_ACCOUNTS, KIND_ACTION, 0, &gfx_icon_notes},
     [ROW_BRIGHTNESS] = {TEXT_BRIGHTNESS, KIND_STEPS, 0, &gfx_icon_settings},
     [ROW_VOLUME] = {TEXT_VOLUME, KIND_STEPS, 0, &gfx_icon_sound},
+    [ROW_NOTICES] = {TEXT_NOTICES, KIND_PAGE, PAGE_NOTICES, &gfx_icon_bell},
     [ROW_DISPLAY] = {TEXT_DISPLAY, KIND_PAGE, PAGE_DISPLAY, &gfx_icon_moon},
+    [ROW_LOCK] = {TEXT_LOCK, KIND_PAGE, PAGE_LOCK, &gfx_icon_lock},
     [ROW_TIME] = {TEXT_TIME, KIND_PAGE, PAGE_TIME, &gfx_icon_clock},
     [ROW_LANGUAGE] = {TEXT_LANGUAGE_TITLE, KIND_PAGE, PAGE_LANGUAGE, &gfx_icon_text},
     [ROW_DEVICE] = {TEXT_THIS_DEVICE, KIND_PAGE, PAGE_DEVICE, &gfx_icon_battery},
     [ROW_UPDATE] = {TEXT_UPDATE, KIND_PAGE, PAGE_UPDATE, &gfx_icon_install},
     [ROW_PORTAL] = {TEXT_PORTAL, KIND_PAGE, PAGE_PORTAL, &gfx_icon_remote},
     [ROW_DRIVE] = {TEXT_DRIVE, KIND_ACTION, 0, &gfx_icon_card},
+    [ROW_GUEST] = {TEXT_GUEST, KIND_ACTION, 0, &gfx_icon_track},
 };
 
 /* The titles of the pages, as text_t. */
@@ -32,17 +40,18 @@ static const uint16_t TITLES[] = {
     [PAGE_NETWORKS] = TEXT_ADD_NETWORK,    [PAGE_ZONES] = TEXT_ZONE_TITLE,
     [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
     [PAGE_DISPLAY] = TEXT_DISPLAY,         [PAGE_MOTION] = TEXT_MOTION,
-    [PAGE_ERROR] = TEXT_LAST_ERROR,
+    [PAGE_ERROR] = TEXT_LAST_ERROR,        [PAGE_LOCK] = TEXT_LOCK,
+    [PAGE_NOTICES] = TEXT_NOTICES,
 };
 
 text_t row_text(int what)
 {
-    return (text_t)MAIN[what].name;
+    return what == ROW_OUTSIDE ? TEXT_OUTSIDE : (text_t)MAIN[what].name;
 }
 
 const gfx_icon_t *row_icon(int what)
 {
-    return MAIN[what].icon;
+    return MAIN[what == ROW_OUTSIDE ? ROW_DEVICE : what].icon;
 }
 
 /* "78%". `out` has room for 5 bytes. */
@@ -117,6 +126,9 @@ text_t portal_why(const link_t *link)
         [LINK_PORTAL_NO_MEMORY] = TEXT_PORTAL_NO_MEMORY,
         [LINK_PORTAL_NOT_STARTED] = TEXT_PORTAL_NOT_STARTED,
         [LINK_PORTAL_USB_DISCONNECTED] = TEXT_PORTAL_USB_DISCONNECTED,
+        [LINK_PORTAL_OPEN_NETWORK] = TEXT_PORTAL_OPEN_NETWORK,
+        [LINK_PORTAL_FORGOTTEN] = TEXT_PORTAL_FORGOTTEN,
+        [LINK_PORTAL_WRONG_CODES] = TEXT_PORTAL_WRONG_CODES,
     };
     if (p->why == LINK_PORTAL_NO_WIFI && !link->wifi.known_count)
         return TEXT_PORTAL_NO_NETWORK;
@@ -152,6 +164,9 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
     case ROW_DISPLAY:
         value = say(sh, (text_t)(TEXT_FACE_1 + sh->settings.face));
         break;
+    case ROW_LOCK:
+        value = say(sh, link->lock.pin ? TEXT_LOCK_PIN : TEXT_LOCK_OFF);
+        break;
     case ROW_SCREEN_OFF:
         if (!sh->settings.screen_off)
             text_seconds(l, v, sizeof it->value, 30);
@@ -179,9 +194,13 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
     case ROW_PORTAL:
         value = text_in(l, portal_on(link) ? TEXT_WIFI_ON : TEXT_WIFI_OFF);
         break;
+    case ROW_NOTICES:
+        value = sh->config->inbox->quiet ? say(sh, TEXT_NOTICES_QUIET) : NULL;
+        break;
     case ROW_INTERNET:
     case ROW_ACCOUNTS:
     case ROW_DRIVE:
+    case ROW_GUEST:
         value = NULL;
         break;
     }
@@ -329,6 +348,7 @@ static const struct {
     {TEXT_KEYBOARD, ROW_KEYBOARD, KIND_VALUE},
     {TEXT_MOTION, ROW_MOTION, KIND_PAGE},
     {TEXT_LAST_ERROR, ROW_ERROR, KIND_VALUE}, /* A page once there is one. */
+    {TEXT_OUTSIDE, ROW_OUTSIDE, KIND_ACTION},
     {TEXT_ERASE, ROW_ERASE, KIND_ACTION},
 };
 
@@ -344,6 +364,8 @@ static bool device_row(const shell_t *sh, int what)
         return sh->config->link->device.mhz != 0;
     case ROW_ERROR:
         return sh->config->error != NULL;
+    case ROW_OUTSIDE:
+        return sh->config->link->outside;
     }
     return true;
 }
@@ -420,6 +442,27 @@ static bool motion_item(const shell_t *sh, int i, item_t *it)
     return true;
 }
 
+_Static_assert(TEXT_LOCK_START == TEXT_LOCK_DARK + LINK_LOCK_START, "the choices are in order in en.json");
+_Static_assert(ROW_PIN_OFF == ROW_PIN_SET + 4, "the rows are in their order on the page");
+
+/* One row and a note until there is a PIN. */
+static bool lock_item(const shell_t *sh, int i, item_t *it)
+{
+    static const uint16_t labels[] = {TEXT_PIN_SET, TEXT_PIN_NOTE, TEXT_LOCK_WHEN, TEXT_PIN_CHANGE,
+                                      TEXT_PIN_OFF};
+    const link_lock_t *lock = &sh->config->link->lock;
+    if (i >= (lock->pin ? 3 : 2))
+        return false;
+    if (lock->pin)
+        i += ROW_LOCK_WHEN - ROW_PIN_SET;
+    int what = ROW_PIN_SET + i;
+    fill(it, what == ROW_PIN_NOTE ? KIND_VALUE : what == ROW_LOCK_WHEN ? KIND_STEPS : KIND_ACTION,
+         what, 0, say(sh, (text_t)labels[i]));
+    if (what == ROW_LOCK_WHEN)
+        it->row.value = say(sh, (text_t)(TEXT_LOCK_DARK + clamp(lock->when, 0, LINK_LOCK_START)));
+    return true;
+}
+
 /* The switch, then the address and the code while it is on, or why it turned itself off. */
 static bool portal_item(const shell_t *sh, int i, item_t *it)
 {
@@ -427,16 +470,28 @@ static bool portal_item(const shell_t *sh, int i, item_t *it)
     const link_portal_t *p = &link->portal;
     bool on = portal_on(link);
     if (link->usb_portal) {
-        if (i > 1)
+        /* The switch for Wi-Fi and its state stand between the system's two views. Only one
+         * portal runs at a time. */
+        const int rows = !sh->config->portal ? 0 : p->state == LINK_PORTAL_OFF || p->usb ? 1 : 2;
+        if (i > rows + 1)
             return false;
-        fill(it, KIND_ACTION, i ? ROW_SCRIPT : ROW_PORTAL_VIEW, 0,
-             say(sh, i ? TEXT_PORTAL_SCRIPT : TEXT_PORTAL_USB));
-        return true;
-    }
-    if (link->portal_usb_available) {
+        if (rows && ((i == 0 && on && !p->usb) || (i == 1 && on && p->usb))) {
+            fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, say(sh, i ? TEXT_PORTAL_WIFI : TEXT_PORTAL_USB));
+            it->row.value = say(sh, TEXT_PORTAL_INACTIVE);
+            return true;
+        }
+        if (i == 0 || i == rows + 1) {
+            fill(it, KIND_ACTION, i ? ROW_SCRIPT : ROW_PORTAL_VIEW, 0,
+                 say(sh, i ? TEXT_PORTAL_SCRIPT : TEXT_PORTAL_USB));
+            return true;
+        }
+        if (i == 1)
+            return switch_row(it, ROW_PORTAL_SWITCH, say(sh, TEXT_PORTAL_WIFI), on);
+        i = 1;
+    } else if (link->portal_usb_available) {
         if (i < 2) {
             bool usb = i == 1;
-            const char *label = say(sh, usb ? TEXT_PORTAL_USB : TEXT_PORTAL_WIFI);
+            const char *label = shell_portal_title(sh->settings.language, !usb);
             if (on && usb != p->usb) {
                 /* Switch off the active transport before starting another. */
                 fill(it, KIND_VALUE, ROW_PORTAL_WHY, 0, label);
@@ -497,6 +552,21 @@ static bool network_item(const shell_t *sh, int i, item_t *it)
     return true;
 }
 
+/* The two switches, then the muted apps. */
+static bool notices_item(const shell_t *sh, int i, item_t *it)
+{
+    const inbox_t *in = sh->config->inbox;
+    if (i == 0)
+        return switch_row(it, ROW_QUIET, say(sh, TEXT_NOT_DISTURB), in->quiet);
+    if (i == 1)
+        return switch_row(it, ROW_SOUND, say(sh, TEXT_NOTICES_SOUND), !in->silent);
+    if (i - 2 >= in->muted_n)
+        return false;
+    fill(it, KIND_ACTION, ROW_MUTED, i - 2, notices_app(sh, in->muted[i - 2]));
+    it->row.value = say(sh, TEXT_UNMUTE);
+    return true;
+}
+
 /* Whether the main page has the row `what`. */
 static bool main_row(const shell_t *sh, int what)
 {
@@ -506,6 +576,8 @@ static bool main_row(const shell_t *sh, int what)
         return sh->config->wifi;
     case ROW_BLUETOOTH:
         return sh->config->bluetooth;
+    case ROW_NOTICES:
+        return sh->config->inbox;
     case ROW_INTERNET:
         return link->internet;
     case ROW_ACCOUNTS:
@@ -516,6 +588,10 @@ static bool main_row(const shell_t *sh, int what)
         return (sh->config->portal && !link->fixed_firmware) || link->usb_portal;
     case ROW_DRIVE:
         return link->drive.available;
+    case ROW_LOCK:
+        return link->lock.available;
+    case ROW_GUEST:
+        return link->guest_page;
     }
     return true;
 }
@@ -579,6 +655,10 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return motion_item(sh, i, it);
     case PAGE_ERROR:
         return false;
+    case PAGE_LOCK:
+        return lock_item(sh, i, it);
+    case PAGE_NOTICES:
+        return notices_item(sh, i, it);
     default: {
         int city = zone_city(sh, i);
         if (city < 0)
@@ -678,17 +758,30 @@ void open_row(shell_t *sh, int what)
 {
     sh->depth = 0;
     sh->edit = EDIT_NONE;
-    int row = 0;
-    for (int before = 0; before < what; before++)
+    int row = 0, top = what == ROW_OUTSIDE ? ROW_DEVICE : what;
+    for (int before = 0; before < top; before++)
         row += main_row(sh, before);
     open_page(sh, PAGE_MAIN, row);
+    if (what == ROW_OUTSIDE) {
+        item_t it;
+        row = 0;
+        while (item(sh, PAGE_DEVICE, row, &it, 0) && it.what != ROW_OUTSIDE)
+            row++;
+        open_page(sh, PAGE_DEVICE, row);
+        ask(sh, LINK_OUTSIDE);
+        return;
+    }
     if (what == ROW_DRIVE)
         open_drive(sh);
+    if (what == ROW_GUEST)
+        open_guest(sh, LINK_GUEST_CHOICE);
     if (what == ROW_INTERNET)
         ask(sh, LINK_INTERNET);
     if (what == ROW_ACCOUNTS)
         ask(sh, LINK_ACCOUNTS);
-    if (MAIN[what].kind == KIND_PAGE)
+    if (what == ROW_UPDATE && sh->config->link->guest_here)
+        open_guest(sh, LINK_GUEST_FOR_UPDATE);
+    else if (MAIN[what].kind == KIND_PAGE)
         open_page(sh, MAIN[what].page, first_row(sh, MAIN[what].page));
 }
 
@@ -728,6 +821,10 @@ void answer_dialog(shell_t *sh, int choice)
         ask(sh, LINK_ERASE);
     } else if (sh->asking == ASK_DRIVE && choice == 1) {
         drive_take(sh);
+    } else if (sh->asking == ASK_MUTE && choice == 1) {
+        notices_mute(sh);
+    } else if (sh->asking == ASK_GUEST) {
+        guest_answer(sh, choice);
     } else if (sh->asking == ASK_REMOVE && choice == 1) {
         store_remove_app(sh);
     }
@@ -751,6 +848,14 @@ void choose_city(shell_t *sh, int city, int64_t now)
 
 static void step(shell_t *sh, int what, int by)
 {
+    if (what == ROW_LOCK_WHEN) {
+        int when = clamp(sh->config->link->lock.when + by, 0, LINK_LOCK_START);
+        if (when != sh->config->link->lock.when) {
+            sh->device = (uint8_t)when;
+            ask(sh, LINK_LOCK_WHEN);
+        }
+        return;
+    }
     uint8_t *v = what == ROW_BRIGHTNESS   ? &sh->settings.brightness
                  : what == ROW_VOLUME     ? &sh->settings.volume
                  : what == ROW_ICON_STYLE ? &sh->settings.icon_style
@@ -791,6 +896,18 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
     case ROW_VOLUME:
         mute_volume(sh, now);
         break;
+    case ROW_QUIET:
+        inbox_set(sh->config->inbox, !sh->config->inbox->quiet, sh->config->inbox->silent);
+        redraw(sh);
+        break;
+    case ROW_SOUND:
+        inbox_set(sh->config->inbox, sh->config->inbox->quiet, !sh->config->inbox->silent);
+        redraw(sh);
+        break;
+    case ROW_MUTED:
+        inbox_unmute(sh->config->inbox, sh->config->inbox->muted[it->arg]);
+        show_row(sh, now);
+        break;
     case ROW_ICON_STYLE:
         sh->settings.icon_style = (sh->settings.icon_style + 1) % SHELL_ICON_STYLES;
         change(sh);
@@ -823,6 +940,9 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
     case ROW_ACCOUNTS:
         ask(sh, LINK_ACCOUNTS);
         break;
+    case ROW_OUTSIDE:
+        ask(sh, LINK_OUTSIDE);
+        break;
     case ROW_PORTAL_VIEW:
         ask(sh, LINK_PORTAL_VIEW);
         break;
@@ -831,6 +951,18 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         break;
     case ROW_DRIVE:
         open_drive(sh);
+        break;
+    case ROW_PIN_SET:
+        ask(sh, LINK_PIN_SET);
+        break;
+    case ROW_PIN_CHANGE:
+        ask(sh, LINK_PIN_CHANGE);
+        break;
+    case ROW_PIN_OFF:
+        ask(sh, LINK_PIN_OFF);
+        break;
+    case ROW_GUEST:
+        open_guest(sh, LINK_GUEST_CHOICE);
         break;
     case ROW_KNOWN:
         sh->network = link->wifi.known[it->arg];
@@ -926,7 +1058,9 @@ void page_key(shell_t *sh, os_key_t key, int64_t now)
     case OS_KEY_ENTER:
         if (!press || !item(sh, page, *row, &it, now))
             return;
-        if (it.kind == KIND_PAGE)
+        if (it.kind == KIND_PAGE && it.arg == PAGE_UPDATE && sh->config->link->guest_here)
+            open_guest(sh, LINK_GUEST_FOR_UPDATE); /* The other system is where it would go. */
+        else if (it.kind == KIND_PAGE)
             open_page(sh, it.arg, first_row(sh, it.arg));
         else
             act(sh, &it, now);
@@ -962,6 +1096,9 @@ void page_link(shell_t *sh)
             keep(sh);
         return;
     }
+    /* Once the PIN is off the page is shorter, and its last row only a note. */
+    if (sh->pages[sh->depth - 1] == PAGE_LOCK && *row >= items(sh, PAGE_LOCK))
+        *row = 0;
     show_row(sh, -1);
 }
 

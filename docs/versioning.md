@@ -33,12 +33,14 @@ The interface is one whole number. The system supports a range, from `api_min` t
 - `api_min` goes up only with a major system version.
 - An app outside the range stays installed and says what it needs: a newer SumiOS or a newer version of itself.
 
-| Interface | Since | Added |
-| --- | --- | --- |
-| 1 | 0.1.0-alpha.1 | |
-| 2 | 0.1.0-alpha.2 | Cities: `os_city_name`, `os_city_offset`, `os_city_find`. Sound that goes on: `os_play` to `os_stop` |
-| 3 | 0.1.0-alpha.3 | `os_forget`, `os_zone_offset`, `gfx_surface_dirty` |
-| 4 | 0.1.0-alpha.7 | `os_weather_request`, `os_weather_read`, `os_play_album`, `os_play_compact`, `os_chat_settings` through `os_chat_select`, `os_vpn_status` through `os_vpn_mode`, and everything from `os_request` to `os_memory` |
+| Interface | Since | SDK slots | Added |
+| --- | --- | --- | --- |
+| 1 | 0.1.0-alpha.1 | 91 | |
+| 2 | 0.1.0-alpha.2 | 100 | `os_city_name`, `os_city_offset`, `os_city_find` and `os_play` through `os_stop` |
+| 3 | 0.1.0-alpha.3 | 103 | `os_forget`, `os_zone_offset`, `gfx_surface_dirty` |
+| 4 | 0.1.0-alpha.7 | 140 | `os_weather_request`, `os_weather_read`, `os_play_album`, `os_play_compact`, `os_chat_settings` through `os_chat_select`, `os_vpn_status` through `os_vpn_mode`, and everything from `os_request` to `os_memory` |
+| 4 | 0.1.0-alpha.9 | 142 | `os_steps`, `os_http_stream` |
+| 4 | 0.1.0-alpha.10 | 150 | `os_notify`, `os_notify_cancel`, `os_opener`, `os_open_with`, `os_opened`, `os_frame_acquire`, `os_frame_bgr555`, `os_frame_ready` |
 
 ## Settings
 
@@ -92,7 +94,7 @@ A test version is only in the test list. A list expires 180 days after it was si
 
 ## The list of official apps
 
-The system launches only official packages until apps run in their own memory. It knows them from one signed list, not from a hash of each app in the firmware. A new app or app version then needs a new list, not a new system.
+Official packages start without a question, and [any other](apps.md#trust) only when the owner allowed it. The system knows the official ones from one signed list, not from a hash of each app in the firmware. A new app or app version then needs a new list, not a new system.
 
 ```text
 sumios-apps 1 7
@@ -125,7 +127,7 @@ The system keeps the newest valid list in two copies of 8 KB at 0xb000 and 0xd00
 - Every version in `sumios.json` for interface 4 or higher. No system that reads the list runs an app for an older interface.
 - Superseded versions, those that `sumios.json` has no more, so that a new list does not stop an app that is not updated yet. The newest two of each app stay, in the order that the device compares versions in. A version's `portal` line stays and goes with it.
 
-An installed official app opens offline as long as the list on the device, or the system's own table, names its version. A third update of an app therefore ends the version from before the first one, on devices that take the new list.
+An installed official app opens offline as long as the list on the device or the system's own table names its version. The table includes the packages built with the system and the public list at build time. It also keeps the newest app per id from the previous release's signed public list in `updates/previous/`. Refreshing the Store can then drop a superseded version from the list without preventing an offline start after a system update. The snapshot adds no Portal windows or Store offers.
 
 Superseded versions come from the list before, after its signature was checked, and need no file in `store/`. If the list would have more than 7680 bytes, some of them go: the second one of each app first, by id, then the only one left. If it still does not fit, it is not signed.
 
@@ -136,7 +138,7 @@ Superseded versions come from the list before, after its signature was checked, 
 radio 1.0.0  # why
 ```
 
-The next list leaves the version out, and it stays out while the line is there. A system that has the version in its own table still opens it. A line for a version that is still in `sumios.json`, or that no list ever named, is a mistake, and nothing is signed. Being absent from `sumios.json` does not withdraw a version.
+The next list leaves the version out, and it stays out while the line is there. New builds exclude it from both public lists when constructing their table. A system that already has the version in its own table still opens it. A line for a version that is still in `sumios.json`, or that no list ever named, is a mistake, and nothing is signed. Being absent from `sumios.json` does not withdraw a version.
 
 ### Where it is published
 

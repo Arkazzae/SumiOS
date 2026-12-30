@@ -21,14 +21,16 @@ Describes an app to the package builder and the store. It lies next to `app.c`. 
 | `name` | yes | In English, 1 to 31 bytes, in characters the [fonts](gfx-text.md) have |
 | `version` | yes | Three numbers, `1.2.0`, at most 15 bytes. A suffix such as `1.2.0-beta.1` comes before `1.2.0`. The store offers an update only for a higher version |
 | `summary` | for the store | One line, at most 127 bytes |
+| `author` | no | Who made the app, 1 to 31 bytes in characters the fonts have. The Store shows it on the app's page. An app without it is one of the project's own and shows **Official**, so `Official`, its translations, `SumiOS` and `Arkazzae` are refused |
 | `names` | no | The name in other languages by two-letter code, each 1 to 31 bytes. A language without one shows `name` |
 | `icon` | no | An SVG in the app's folder or in [`brand/icons`](../../brand/icons). The rules are in [Icon and cover](../guides/icon-and-cover.md) |
 | `group` | no | `none`, `games` for native games or `emulators` for console emulators |
 | `cover` | no | A PNG of 240 × 135 pixels for the Games or Emulators screen, see [Icon and cover](../guides/icon-and-cover.md#a-games-cover) |
 | `portal` | no | The app's [window in the Portal](../portal.md#write-a-window) |
 | `network` | no | The hosts the app asks with [`os_http`](http.md#os_http), see [below](#network) |
+| `opens` | no | The endings of the files the app opens for other apps, see [below](#opens) |
 
-The names and the icon together take less than 4 KB. A key the builder does not know is ignored, so check the spelling when one seems to have no effect.
+The names, the icon and `opens` together take less than 4 KB. A key the builder does not know is ignored, so check the spelling when one seems to have no effect.
 
 ## network
 
@@ -72,3 +74,13 @@ A mark behind a field says what it is:
 | `hosts` | no | The ones of `hosts` that get the header. Without it all do |
 
 The builder puts this into the package, and the device believes only the package. Unlike elsewhere in `app.json`, a key under `network` that the builder does not know is an error. Changing anything here in an update makes the system ask the owner again. What was typed stays for the fields that are still there.
+
+## opens
+
+```json
+{
+  "opens": ["epub", "txt"]
+}
+```
+
+1 to 8 endings of file names, each 1 to 4 of `a-z` and `0-9`, without the dot. When the owner chooses such a file in another app, for example in Files, that app can [hand it over](files.md#os_open_with), and yours asks for it with [`os_opened`](files.md#os_opened). An app that never asks starts as always, so name only what `app.c` really opens. A capital letter in the name of a file makes no difference: `BOOK.EPUB` ends in `epub`.

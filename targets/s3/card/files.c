@@ -29,29 +29,46 @@ typedef struct {
 } slot_t;
 static slot_t slots[FILES_OPEN];
 
-static uint8_t used; /* The low half is for `slots`, the high one for `guests`. */
-_Static_assert(2 * FILES_OPEN <= 8, "a bit for each open file");
+static uint16_t used; /* The lowest bits are for `slots`, then `guests`, then `own`. */
 static bool lent; /* The table is somebody else's memory, see s3_files_lend. */
 /* The Portal's own table, which is memory of its mode alone. */
 static slot_t guests[FILES_OPEN];
 static bool guest; /* The caller is the Portal, see s3_files_guest. */
-enum { ALL = 2 * FILES_OPEN, TABLE = (1 << FILES_OPEN) - 1 };
+/* The system's one, in memory it has lent, see s3_files_own. */
+static slot_t *own;
+static bool owner;
+_Static_assert(sizeof(slot_t) <= S3_FILES_OWN && _Alignof(slot_t) <= 8, "room for the system's own file");
+enum { OWN = 2 * FILES_OPEN, ALL, TABLE = (1 << FILES_OPEN) - 1 };
+_Static_assert(ALL <= 16, "a bit for each open file");
 
 static slot_t *slot_at(unsigned i)
 {
-    return i < FILES_OPEN ? &slots[i] : &guests[i - FILES_OPEN];
+    return i < FILES_OPEN ? &slots[i] : i < OWN ? &guests[i - FILES_OPEN] : own;
 }
 
 /* The slots that the caller may use. */
-static uint8_t mine(void)
+static unsigned mine(void)
 {
-    return guest ? TABLE << FILES_OPEN : TABLE;
+    return owner ? 1u << OWN : guest ? TABLE << FILES_OPEN : TABLE;
 }
 
 os_error_t s3_files_guest(bool on, os_error_t error)
 {
     os_error_t before = file_error;
     guest = on;
+    file_error = error;
+    return before;
+}
+
+void s3_files_own(void *room)
+{
+    own = room;
+}
+
+os_error_t s3_files_turn(bool on, os_error_t error)
+{
+    os_error_t before = file_error;
+    owner = on;
     file_error = error;
     return before;
 }
@@ -113,10 +130,20 @@ void s3_files_release(void)
 #endif
         volume_release();
     file_error = OS_OK;
+    if (owner)
+        return;
     if (guest)
         memset(guests, 0, sizeof guests);
     else if (!lent)
         memset(slots, 0, sizeof slots);
+}
+
+void s3_files_wipe(void)
+{
+    for (unsigned i = 0; i < OWN; ++i) /* The system's own is a picture and seldom there. */
+        if (!(used & (1u << i)) && (i >= FILES_OPEN || !lent))
+            memset(slot_at(i), 0, sizeof(slot_t));
+    volume_wipe();
 }
 
 void *s3_files_lend(unsigned size)
@@ -160,14 +187,14 @@ bool file_busy(const item_t *item, bool exclusive)
 
 static int take(bool folder)
 {
-    unsigned first = guest ? FILES_OPEN : 0;
+    unsigned first = owner ? OWN : guest ? FILES_OPEN : 0;
     uint8_t table = (used & mine()) >> first;
-    int slot = lent ? -1 : place_take(&table);
+    int slot = lent || (owner && table) ? -1 : place_take(&table);
     if (slot < 0) {
         file_fail(OS_FULL);
         return -1;
     }
-    used |= table << first;
+    used |= (unsigned)table << first;
     slot += first;
     slot_at(slot)->generation = volume_generation;
     slot_at(slot)->directory = folder;
@@ -248,7 +275,7 @@ static bool flush(os_file_t *f)
 
 /* The writer builds an independent chain. Never expose old cluster
  * contents, even when seeking forward across multiple pages. */
-static bool write_page(os_file_t *f)
+static bool write_page(os_file_t *f, size_t count)
 {
     uint32_t page = f->position / 512;
     if (f->dirty && f->page == page)
@@ -260,13 +287,17 @@ static bool write_page(os_file_t *f)
             !volume_sector(&f->chain, page, &f->lba))
             return false;
     }
-    if (page * 512 < f->size) {
-        const uint8_t *old = volume_read(f->lba);
-        if (!old)
-            return false;
-        memcpy(f->bytes, old, 512);
-    } else {
-        memset(f->bytes, 0, 512);
+    /* The caller immediately replaces all 512 bytes on a full sector
+     * write to a scratch file. Keep the existing flush and verification. */
+    if (!f->temporary || count < 512) {
+        if (page * 512 < f->size) {
+            const uint8_t *old = volume_read(f->lba);
+            if (!old)
+                return false;
+            memcpy(f->bytes, old, 512);
+        } else {
+            memset(f->bytes, 0, 512);
+        }
     }
     f->page = page;
     f->dirty = true;
@@ -283,14 +314,14 @@ static bool write_bytes(os_file_t *f, const uint8_t *source, size_t size)
         return file_fail(OS_FULL);
     }
     while (size) {
-        if (!write_page(f)) {
-            f->failed = file_error == OS_OK ? OS_FAILED : file_error;
-            return file_fail(f->failed);
-        }
         unsigned offset = f->position % 512;
         size_t n = 512 - offset;
         if (n > size)
             n = size;
+        if (!write_page(f, n)) {
+            f->failed = file_error == OS_OK ? OS_FAILED : file_error;
+            return file_fail(f->failed);
+        }
         if (source) {
             memcpy(f->bytes + offset, source, n);
             source += n;
@@ -329,6 +360,8 @@ static bool copy_original(os_file_t *f)
 
 os_file_t *os_open(const char *path, os_mode_t mode)
 {
+    if (mode == OS_TEMP && path && !*path)
+        return s3_temp_open();
     bool writer = mode != OS_READ;
     if (writer && mode != OS_APPEND && mode != OS_WRITE) {
         file_fail(OS_FAILED);
@@ -412,10 +445,16 @@ size_t os_read(os_file_t *file, void *data, size_t size)
 {
     if (!handle(file, false, false))
         return 0;
-    if (file->writer || (size && !data)) {
+    if ((file->writer && !file->temporary) || (size && !data)) {
         file_fail(OS_FAILED);
         return 0;
     }
+    if (file->temporary && file->failed) {
+        file_fail(file->failed);
+        return 0;
+    }
+    if (file->temporary && !flush(file))
+        return 0;
     return read_file(file, data, size);
 }
 
@@ -443,6 +482,30 @@ bool os_seek(os_file_t *file, uint32_t position)
     }
     file->position = position > file->size ? file->size : position;
     return true;
+}
+
+int file_reach(os_file_t *file, uint32_t position)
+{
+    if (!os_seek(file, position))
+        return -1;
+    chain_t *chain = &file->chain;
+    uint32_t lba, target = file->position / 512 / volume.span, last = UINT32_MAX;
+    if (file->position == file->size)
+        return 1;
+    if ((!chain->current || target < chain->index) && !volume_sector(chain, 0, &lba))
+        return -1;
+    for (unsigned read = 0; chain->index < target;) {
+        uint32_t table = chain->current / (volume.wide ? 128 : 256);
+        if (table != last && read++ == FILE_REACH)
+            return 0;
+        last = table;
+        if (!volume_sector(chain, (chain->index + 1) * volume.span, &lba)) {
+            if (file_error == OS_OK)
+                file_fail(OS_FAILED); /* end of chain before end of file */
+            return -1;
+        }
+    }
+    return 1;
 }
 
 os_file_t *s3_temp_open(void)

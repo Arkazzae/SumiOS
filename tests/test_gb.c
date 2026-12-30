@@ -39,7 +39,7 @@ static void take_line(void *user, int y, const uint8_t *shades)
     lines++;
 }
 
-static const gb_host_t host = {rom, give_bank, take_line, NULL};
+static const gb_host_t host = {.user = rom, .bank = give_bank, .line = take_line};
 
 /* A cartridge of this type. Each bank starts with 0xb0 and its number. */
 static void cartridge(uint8_t type, uint8_t ram)
@@ -407,20 +407,198 @@ static void headers(void)
     CHECK_EQ(gb_run_frame(&gb, 0, pcm, 10), 0);
 }
 
+static gb_color_t color;
+
+static gb_error_t start_color(void)
+{
+    gb_host_t h = host;
+    h.color = &color;
+    lines = next_line = out_of_order = 0;
+    return gb_init(&gb, &h, sizeof rom, cart_ram, sizeof cart_ram, RATE);
+}
+
+static void color_banks(void)
+{
+    cartridge(0, 0);
+    CHECK_EQ(start_color(), GB_OK);
+    CHECK(!gb.link.host.color);
+    rom[0x143] = 0x80;
+    CHECK_EQ(start(), GB_OK);
+    CHECK_EQ(gb.r[7], 1); /* Dual-mode game on a DMG. */
+    PROGRAM(0x150,
+            0xaf, 0xe0, 0x40,                      /* LCD off */
+            0x3e, 0x13, 0xea, 0x00, 0xd0,          /* bank 1 */
+            0x3e, 7, 0xe0, 0x70,                   /* SVBK=7 */
+            0x3e, 0x72, 0xea, 0x00, 0xf0,          /* write through the echo */
+            0xfa, 0x00, 0xd0, 0xea, 0x00, 0xc0,    /* read the ordinary address */
+            0xaf, 0xe0, 0x70,                      /* SVBK=0 selects 1 */
+            0x3e, 0x12, 0xea, 0x01, 0x80,          /* video bank 0 */
+            0x3e, 1, 0xe0, 0x4f,
+            0x3e, 0x34, 0xea, 0x01, 0x80,          /* video bank 1 */
+            0x3e, 0xbf, 0xe0, 0x68,                /* BG index 63, increment */
+            0x3e, 0x56, 0xe0, 0x69, 0x3c, 0xe0, 0x69,
+            0x3e, 0x80, 0xe0, 0x6a,                /* OBJ index 0, increment */
+            0x3e, 0x78, 0xe0, 0x6b, 0x76);
+    CHECK_EQ(start_color(), GB_OK);
+    CHECK_EQ(gb.r[7], 0x11);
+    run(1);
+    CHECK_EQ(gb_peek(&gb, 0xc000), 0x72);
+    CHECK_EQ(gb_peek(&gb, 0xf000), 0x13);
+    CHECK_EQ(gb.vram[1], 0x12);
+    CHECK_EQ(color.vram[1], 0x34);
+    CHECK_EQ(color.palette[63], 0x56);
+    CHECK_EQ(color.palette[0], 0x57);
+    CHECK_EQ(color.palette[64], 0x78);
+    CHECK_EQ(gb.palette_index[0], 0x81);
+    CHECK_EQ(gb.palette_index[1], 0x81);
+    CHECK_EQ(picture[0][0], 64); /* White with the display disabled. */
+
+    /* A palette write in mode 3 is ignored but still advances BGPI. */
+    PROGRAM(0x150, 0x3e, 0x80, 0xe0, 0x68, 0x06, 3, 0x05, 0x20, 0xfd,
+            0xaf, 0xe0, 0x69, 0xf0, 0x69, 0xea, 0x00, 0xc0, 0x76);
+    CHECK_EQ(start_color(), GB_OK);
+    run(1);
+    CHECK_EQ(gb.palette_index[0], 0x81);
+    CHECK_EQ(color.palette[0], 0xff);
+    CHECK_EQ(gb_peek(&gb, 0xc000), 0xff);
+}
+
+static void color_dma(void)
+{
+    cartridge(0, 0);
+    rom[0x143] = 0xc0;
+    for (int i = 0; i < 80; i++)
+        rom[0x200 + i] = 1 + i;
+    PROGRAM(0x150, 0x3e, 1, 0xe0, 0x4f,                  /* video bank 1 */
+            0x3e, 2, 0xe0, 0x51, 0x3e, 9, 0xe0, 0x52,   /* 0209 rounds to 0200 */
+            0x3e, 0xef, 0xe0, 0x54,                      /* destination 80e0 */
+            0x3e, 1, 0xe0, 0x55,                         /* two blocks immediately */
+            0xf0, 0x55, 0xea, 0x00, 0xc0,                /* completed before next read */
+            0x3e, 0x82, 0xe0, 0x55,                      /* three more in HBlank */
+            0x18, 0xfe);
+    CHECK_EQ(start_color(), GB_OK);
+    run(1);
+    CHECK_EQ(gb_peek(&gb, 0xc000), 0xff);
+    CHECK_EQ(gb.hdma, 0xff);
+    CHECK_EQ(gb.vram[0xe0], 0);
+    CHECK(!memcmp(color.vram + 0xe0, rom + 0x200, 80));
+
+    /* Arm then cancel before the first HBlank. */
+    PROGRAM(0x150, 0x3e, 2, 0xe0, 0x51, 0x3e, 0x82, 0xe0, 0x55,
+            0xaf, 0xe0, 0x55, 0x18, 0xfe);
+    CHECK_EQ(start_color(), GB_OK);
+    run(1);
+    CHECK_EQ(gb.hdma, 0x80);
+    CHECK_EQ(gb.vram[0], 0);
+
+    /* With LCD off, a new HBlank transfer copies just its first block. */
+    PROGRAM(0x150, 0xaf, 0xe0, 0x40, 0x3e, 2, 0xe0, 0x51,
+            0x3e, 0x81, 0xe0, 0x55, 0x18, 0xfe);
+    CHECK_EQ(start_color(), GB_OK);
+    run(1);
+    CHECK_EQ(gb.hdma, 0);
+    CHECK_EQ(gb.vram[0], 1);
+    CHECK_EQ(gb.vram[16], 0);
+
+    /* A two-block general transfer wraps within the selected video bank. */
+    PROGRAM(0x150, 0xaf, 0xe0, 0x40, 0x3e, 2, 0xe0, 0x51, 0x3e, 0xff,
+            0xe0, 0x53, 0xe0, 0x54, 0x3e, 1, 0xe0, 0x55, 0x76);
+    CHECK_EQ(start_color(), GB_OK);
+    run(1);
+    CHECK_EQ(gb.hdma, 0xff);
+    CHECK_EQ(gb.vram[0x1ff0], 1);
+    CHECK_EQ(gb.vram[0], 17);
+}
+
+static void color_pixels(void)
+{
+    cartridge(0, 0);
+    rom[0x143] = 0xc0;
+    PROGRAM(0x150, 0x76);
+    CHECK_EQ(start_color(), GB_OK);
+    gb.ppu.lcdc |= 2;
+    color.vram[0x1800] = 0xeb; /* BG priority, both flips, bank 1, palette 3. */
+    color.vram[14] = 1;
+    color.vram[17] = 0xff;
+    memcpy(gb.oam, (uint8_t[]){16, 8, 1, 0x0d}, 4); /* bank 1, palette 5, colour 2 */
+    run(1);
+    CHECK_EQ(picture[0][0], 13); /* BG colour 1 covers OBJ. */
+    CHECK_EQ(picture[0][1], 54); /* BG colour 0 leaves OBJ visible. */
+    gb.ppu.lcdc &= ~1;
+    run(1);
+    CHECK_EQ(picture[0][0], 54); /* Master priority off. */
+    memcpy(gb.oam, (uint8_t[]){16, 9, 1, 0x09, 16, 8, 1, 0x0d}, 8);
+    run(1);
+    CHECK_EQ(picture[0][1], 38); /* Earlier entry has priority. */
+    gb.opri = 1;
+    run(1);
+    CHECK_EQ(picture[0][1], 54); /* Leftmost sprite has priority. */
+}
+
+static void color_audio(void)
+{
+    cartridge(0, 0);
+    rom[0x143] = 0xc0;
+    PROGRAM(0x150, 0xaf, 0xe0, 0x26,             /* power off */
+            0x3e, 0x3f, 0xe0, 0x16,              /* cannot change length */
+            0x3e, 0x47, 0xe0, 0x30,              /* wave RAM remains writable */
+            0x3e, 0x80, 0xe0, 0x26, 0xe0, 0x1a, 0xe0, 0x1e, /* start wave */
+            0xf0, 0x3f, 0xea, 0, 0xc0,           /* read current byte at any address */
+            0x3e, 0x67, 0xe0, 0x3a,              /* write current byte */
+            0xaf, 0xe0, 0x1a, 0xf0, 0x77, 0xea, 1, 0xc0, 0x76);
+    CHECK_EQ(start_color(), GB_OK);
+    run(1);
+    CHECK_EQ(gb.apu.pulse[1].length.count, 0);
+    CHECK_EQ(gb_peek(&gb, 0xc000), 0x47);
+    CHECK_EQ(gb.apu.wave_ram[0], 0x67);
+    CHECK_EQ(gb_peek(&gb, 0xc001), 0); /* PCM34, both channels silent. */
+}
+
+static void color_speed(void)
+{
+    cartridge(0x10, 3);
+    rom[0x143] = 0x80;
+    PROGRAM(0x150, 0x3e, 1, 0xe0, 0x4d, 0x10, 0, /* KEY1 and STOP */
+            0xf0, 0x4d, 0xea, 0x00, 0xc0,
+            0x3e, 0x83, 0xe0, 2,                  /* fast internal serial */
+            0x06, 10, 0x05, 0x20, 0xfd,
+            0xf0, 1, 0xea, 0x01, 0xc0, 0x18, 0xfe);
+    CHECK_EQ(start_color(), GB_OK);
+    run(1);
+    CHECK_EQ(gb_peek(&gb, 0xc000), 0xfe);
+    CHECK_EQ(gb_peek(&gb, 0xc001), 0xff);
+    CHECK_EQ(gb.cycle, 1);
+    CHECK_EQ(gb.requested & 8, 8);
+    for (int i = 0; i < 59; i++) {
+        uint32_t samples = gb_run_frame(&gb, 0, pcm, sizeof pcm / sizeof *pcm);
+        CHECK(samples == 184 || samples == 185);
+    }
+    CHECK_EQ(lines, 60 * GB_HEIGHT);
+    CHECK_EQ(out_of_order, 0);
+    uint8_t clock[GB_CLOCK_SAVE];
+    gb_clock_save(&gb, 0, clock);
+    CHECK_EQ(clock[0], 1); /* Neither audio nor the MBC3 clock doubles. */
+    PROGRAM(0x156, 0x3e, 1, 0xe0, 0x4d, 0x10, 0, 0xf0, 0x4d, 0xea, 0x00, 0xc0, 0x76);
+    CHECK_EQ(start_color(), GB_OK);
+    run(1);
+    CHECK_EQ(gb.cycle, 2);
+    CHECK_EQ(gb_peek(&gb, 0xc000), 0x7e);
+}
+
 /* Random bytes as a game. The sanitizers watch. */
 static void junk(void)
 {
     static const uint8_t types[] = {0x00, 0x03, 0x06, 0x10, 0x1b, 0x1e};
     uint32_t x = 1;
-    for (int i = 0; i < 60; i++) {
+    for (int i = 0; i < 120; i++) {
         for (size_t k = 0; k < sizeof rom; k++) {
             x ^= x << 13, x ^= x >> 17, x ^= x << 5;
             rom[k] = (uint8_t)(x >> 24);
         }
-        rom[0x143] = 0;
+        rom[0x143] = i < 60 ? 0 : 0xc0;
         rom[0x147] = types[i % 6];
         rom[0x149] = 3;
-        CHECK_EQ(start(), GB_OK);
+        CHECK_EQ(i < 60 ? start() : start_color(), GB_OK);
         for (int f = 0; f < 20; f++) {
             uint32_t room = f & 1 ? 100 : sizeof pcm / sizeof *pcm;
             CHECK(gb_run_frame(&gb, (uint8_t)(x >> f), pcm, room) <= room);
@@ -440,6 +618,11 @@ int main(void)
     screen();
     sound();
     headers();
+    color_banks();
+    color_dma();
+    color_pixels();
+    color_audio();
+    color_speed();
     junk();
     free(slots[0]);
     free(slots[1]);

@@ -129,6 +129,18 @@ static void test_writers(void)
     stage_file("/w/more", "one ");
     CHECK(os_space(&before, &total));
 
+    CHECK(!os_open("/named", OS_TEMP));
+    os_file_t *scratch = os_open("", OS_TEMP);
+    char sample[5];
+    CHECK(scratch && os_write(scratch, data, 1200));
+    CHECK(os_seek(scratch, 510) && os_write(scratch, "hello", 5));
+    CHECK(os_seek(scratch, 510) && os_read(scratch, sample, 5) == 5);
+    CHECK(!memcmp(sample, "hello", 5));
+    CHECK(os_seek(scratch, 2048) && os_seek(scratch, 2043));
+    CHECK(os_read(scratch, sample, 5) == 5 && !memcmp(sample, (char[5]){0}, 5));
+    CHECK(os_close(scratch));
+    CHECK(os_space(&now, &total) && now == before);
+
     /* The old content and its space stay until os_close. */
     os_file_t *file = os_open("/w/old", OS_WRITE);
     size_t size;
@@ -158,6 +170,21 @@ static void test_writers(void)
     stage_card_in(false);
     stage_card_in(true);
     CHECK(!os_write(file, "y", 1) && !os_close(file) && os_error() == OS_NO_CARD);
+
+    /* So is everything else that was open, until it is opened again. */
+    os_entry_t found;
+    file = os_open("/w/old", OS_READ);
+    os_folder_t *folder = os_folder_open("/w");
+    CHECK(file && os_read(file, data, 1) == 1 && folder && os_folder_next(folder, &found));
+    stage_card_in(false);
+    stage_card_in(true);
+    CHECK(!os_read(file, data, 1) && os_error() == OS_NO_CARD);
+    CHECK(!os_seek(file, 0) && os_error() == OS_NO_CARD);
+    CHECK(!os_folder_next(folder, &found) && os_error() == OS_NO_CARD);
+    CHECK(!os_close(file) && os_error() == OS_NO_CARD);
+    os_folder_close(folder);
+    file = os_open("/w/old", OS_READ);
+    CHECK(file && os_read(file, data, 1) == 1 && os_close(file));
     CHECK(stage_file_bytes("/w/old", &size) && size == 3072);
 
     /* An app that closes nothing. */
@@ -446,8 +473,9 @@ static void test_reserved(void)
     CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
     stage_id("spectrum");
     CHECK(os_voice(OS_MICROPHONE) && !os_voice(OS_SPEAKER) && os_voice(OS_VOICE_OFF));
-    for (int i = 0; i < 3; i++) {
-        stage_id(i == 2 ? "p8" : i ? "nes" : "gameboy");
+    static const char *const players[] = {"gameboy", "nes", "p8", "pce", "sms"};
+    for (size_t i = 0; i < sizeof players / sizeof *players; i++) {
+        stage_id(players[i]);
         CHECK(!os_voice(OS_MICROPHONE) && !os_voice(3) && os_voice(OS_SPEAKER));
         CHECK(!os_record(samples, 4) && os_replay(samples, 4) && os_voice(OS_VOICE_OFF));
     }
@@ -464,6 +492,68 @@ static void test_reserved(void)
     stage_close();
     stage_services(false);
     stage_forget();
+    stage_id(NULL);
+}
+
+/* Sushi may type and gets random numbers. */
+static void test_sushi(void)
+{
+    const uint8_t a[8] = {0, 0, 4}, b[8] = {2, 0, 5}, up[8] = {0}, salt[16] = {0};
+    uint8_t got[8], one[64], two[64], key[32] = {0};
+    int16_t turn[3];
+    os_hid_t state;
+    static const char *const others[] = {"level", "sushis"};
+    for (size_t i = 0; i < 3; i++) {
+        stage_id(i < 2 ? others[i] : "sushi");
+        stage_sushi(i < 2);
+        stage_open(&probe);
+        stage_peer("Laptop");
+        CHECK(!os_hid(OS_HID_BLE) && !os_hid(OS_HID_USB) && !os_hid_send(1, a, 8));
+        os_hid_state(&state);
+        CHECK(state.failed && !state.online);
+        CHECK(!os_entropy(one, sizeof one) && !stage_hid_next(got));
+    }
+    stage_sushi(true);
+    CHECK(os_hid(OS_HID_BLE) && !os_turn(turn) && !os_hid_send(2, a, 4) && !os_hid_send(1, a, 7));
+    os_hid_state(&state);
+    CHECK(state.online && !state.failed && !strcmp(state.peer, "Laptop"));
+
+    /* A refused report does not arrive, and the next one does. */
+    CHECK(os_hid_send(1, a, 8));
+    stage_hid_refuse(2);
+    CHECK(!os_hid_send(1, up, 8) && !os_hid_send(1, up, 8) && os_hid_send(1, up, 8) && os_hid_send(1, b, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, a, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, up, 8));
+    /* A key that is down goes up with the way, and only once. */
+    CHECK(os_hid(OS_HID_USB) && os_hid_send(1, a, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, b, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, up, 8));
+    stage_close();
+    CHECK(stage_hid_next(got) && !memcmp(got, a, 8));
+    CHECK(stage_hid_next(got) && !memcmp(got, up, 8) && !stage_hid_next(got));
+
+    stage_open(&probe);
+    stage_hid_ways(false, true);
+    CHECK(!os_hid(OS_HID_BLE) && os_hid(OS_HID_USB) && !os_hid(OS_HID_BLE) && !os_hid_send(1, a, 8));
+    stage_hid_ways(true, false);
+    CHECK(!os_hid(OS_HID_USB) && os_hid(OS_HID_BLE));
+    stage_hid_ways(true, true);
+    stage_peer("");
+    CHECK(!os_hid_send(1, a, 8));
+
+    /* The same for the same seed, and not what os_random gives. */
+    stage_random(7);
+    CHECK(os_entropy(one, 64) && os_entropy(two, 64) && memcmp(one, two, 64));
+    stage_random(7);
+    CHECK(os_entropy(two, 64) && !memcmp(one, two, 64));
+    stage_random(7);
+    uint32_t first = os_random();
+    CHECK(memcmp(one, &first, 4));
+    CHECK(!os_entropy(one, 0) && !os_entropy(one, 65) && !os_entropy(NULL, 1));
+    CHECK(!os_derive("sample", salt) && os_derived(key) == -1 && !os_seal(key, salt, key, 1, one));
+    CHECK(!os_unseal(key, salt, one, 1, key) && !os_totp_mac(key, 32, salt, one));
+    stage_close();
+    stage_random(1);
     stage_id(NULL);
 }
 
@@ -579,6 +669,141 @@ static void test_http(void)
     stage_declares(NULL, 0);
 }
 
+static void test_notices(void)
+{
+    static const os_time_t set = {2026, 12, 17, 3, 14, 5, 0, 60};
+    const int64_t utc = 1797512700; /* The same in UTC. */
+    bool waits;
+    stage_forget();
+    stage_time(NULL);
+    CHECK(!os_notify(&(os_notice_t){.title = "a", .at = utc + 60})); /* No clock. */
+    CHECK(os_notify(&(os_notice_t){.title = "a"}));
+    CHECK(!stage_notice(0, NULL)->at);
+    stage_time(&set);
+    CHECK(!os_notify(&(os_notice_t){0}));
+    CHECK(os_notify(&(os_notice_t){.title = "b", .line = "c", .at = utc + 60, .tag = 3}));
+    CHECK(os_notify(&(os_notice_t){.title = "d", .at = utc + 30}));
+    CHECK_EQ(stage_notice(0, &waits)->at, utc + 30);
+    CHECK(waits);
+    CHECK(!strcmp(stage_notice(1, &waits)->line, "c"));
+    CHECK_EQ(stage_notice(1, NULL)->tag, 3);
+    CHECK(!strcmp(stage_notice(2, &waits)->title, "a") && !waits);
+    CHECK(!stage_notice(3, NULL) && !stage_notice(-1, NULL));
+    stage_open(&probe);
+    stage_wait(30000);
+    stage_close();
+    CHECK(!strcmp(stage_notice(1, &waits)->title, "d") && !waits);
+    CHECK(!stage_notice(1, NULL)->line);
+    os_notify_cancel(3);
+    CHECK(!strcmp(stage_notice(0, &waits)->title, "d") && !waits);
+    stage_mute(true);
+    CHECK(!os_notify(&(os_notice_t){.title = "e"}));
+    stage_mute(false);
+    for (int i = 0; i < 8; i++)
+        CHECK(os_notify(&(os_notice_t){.title = "w", .at = utc + 100 + i}));
+    CHECK(!os_notify(&(os_notice_t){.title = "ninth", .at = utc + 100}));
+    os_notify_cancel(0);
+    CHECK(!stage_notice(0, NULL));
+    os_notify(&(os_notice_t){.title = "f"});
+    stage_forget();
+    CHECK(!stage_notice(0, NULL));
+}
+
+/* An app that hands a file over with a key, twice, and notes what it was opened with. */
+static struct {
+    const char *file, *id;
+    bool unread; /* Leaves the file it was opened with. */
+    char opened[OS_PATH_MAX + 1];
+    int asked, first, again;
+} hand;
+
+static void hand_open(void *app, int64_t now)
+{
+    (void)app, (void)now;
+    hand.opened[0] = 0;
+    hand.first = !hand.unread && os_opened(hand.opened, sizeof hand.opened);
+    hand.again = !hand.unread && os_opened(hand.opened, sizeof hand.opened);
+    CHECK(!os_open_with("/a.EPUB", "reader")); /* Not in a key. */
+}
+
+static void no_close(void *app)
+{
+    (void)app;
+}
+
+static int64_t no_draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    (void)app, (void)s, (void)now;
+    return OS_NEVER;
+}
+
+static bool hand_key(void *app, const os_key_t *key, int64_t now)
+{
+    (void)app, (void)now;
+    if (key->kind != OS_PRESS)
+        return false;
+    hand.asked = os_open_with(hand.file, hand.id);
+    CHECK(!hand.asked || !os_open_with(hand.file, hand.id));
+    CHECK(!os_opened(hand.opened, sizeof hand.opened));
+    return true;
+}
+
+static const os_app_t handing = {
+    .api = SUMIOS_API, .memory = 16, .open = hand_open, .close = no_close, .key = hand_key, .draw = no_draw};
+
+static void test_open_with(void)
+{
+    const char *id;
+    os_opener_t o;
+    stage_forget();
+    stage_card_in(true);
+    stage_file("/a.EPUB", "x");
+    stage_file("/b.txt", "x");
+    CHECK(!os_opener("epub", 0, &o) && !stage_asked(NULL));
+    stage_opener("epub", &(os_opener_t){.id = "reader", .name = "Reader"});
+    stage_opener("txt", &(os_opener_t){.id = "reader", .name = "Reader", .state = OS_OPENER_OLD});
+    stage_opener("txt", &(os_opener_t){.id = "words", .name = "Words", .state = OS_OPENER_MISSING});
+    CHECK(os_opener("TXT", 1, &o) && !strcmp(o.id, "words") && o.state == OS_OPENER_MISSING);
+    CHECK(!os_opener("txt", 2, &o) && !os_opener("txt", -1, &o));
+
+    static const char *const bad[][2] = {{"a.epub", "reader"}, {"/none.epub", "reader"}, {"/a.EPUB", "words"},
+                                         {"/x/../a.EPUB", "reader"}, {"/b.txt", "nobody"}};
+    stage_open(&handing);
+    CHECK(!hand.first && !hand.again);
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        hand.file = bad[i][0], hand.id = bad[i][1];
+        stage_press('x', 0);
+        CHECK(!hand.asked && stage_is_open() && !stage_asked(NULL));
+    }
+    hand.file = "/a.EPUB", hand.id = "reader";
+    stage_press('x', 0);
+    CHECK(hand.asked && !stage_is_open());
+    const char *path = stage_asked(&id);
+    CHECK(path && !strcmp(path, "/a.EPUB") && !strcmp(id, "reader") && !stage_asked(NULL));
+
+    /* The other side: once, and only in the app that opens next. */
+    stage_open(&handing);
+    stage_opened("/a.EPUB");
+    stage_open(&handing);
+    CHECK(hand.first && !hand.again && !strcmp(hand.opened, "/a.EPUB"));
+    stage_open(&handing);
+    CHECK(!hand.first);
+    stage_opened("/a.EPUB");
+    hand.unread = true;
+    stage_open(&handing);
+    hand.unread = false;
+    stage_open(&handing);
+    CHECK(!hand.first);
+    stage_opened("/a.EPUB");
+    stage_opened(NULL);
+    stage_open(&handing);
+    CHECK(!hand.first);
+    stage_close();
+    stage_opener(NULL, NULL);
+    CHECK(!os_opener("epub", 0, &o));
+    stage_forget();
+}
+
 int main(void)
 {
     test_http();
@@ -586,6 +811,7 @@ int main(void)
     test_chat();
     test_notes();
     test_reserved();
+    test_sushi();
     test_card();
     test_writers();
     test_folder_as_file();
@@ -595,5 +821,7 @@ int main(void)
     test_language();
     test_values();
     test_zone();
+    test_notices();
+    test_open_with();
     TEST_END();
 }

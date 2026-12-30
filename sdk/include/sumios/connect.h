@@ -1,7 +1,7 @@
-/* One asynchronous request for the foreground app. The system owns the TLS
- * connection and credentials. Only the server configured by the owner is used.
- *
- * Only for the apps docker, ftp, github, mail, nami, news and ssh. Others get OS_DENIED. */
+/* One asynchronous request for the foreground app. For the account services
+ * (docker, ftp, github, mail, nami, news and ssh) the system owns the connection
+ * and credentials and uses only servers configured by the owner.
+ * The official toolkit app uses a separate diagnostics service. Other apps get OS_DENIED. */
 #pragma once
 #include <stddef.h>
 

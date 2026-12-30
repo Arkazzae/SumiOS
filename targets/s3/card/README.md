@@ -30,7 +30,9 @@ removed during a write or an interrupted power supply can leak clusters.
    from the CSD. It sends CRC7 on commands and verifies CRC16 for each
    block. Some cards leave the CRC7 inside the CSD and the CID empty, so
    only the end bit after it is checked. The scheduler retries activation
-   and data tokens separately.
+   and data tokens separately. Each data poll reads 16 bytes at once.
+   If a token arrives before the last byte, the driver keeps the start
+   of the payload and reads only the remaining bytes before the CRC.
    Card startup times out in 1.5 s, the data token in 100 ms and a stalled
    controller transaction in 2 ms. The driver asks the card before it
    counts the time, so a pause in the system does not fail a card that has
@@ -68,13 +70,12 @@ back from the card, over [USB](../transfer.md) or with an update.
   `updates/sumios-apps.list`, 52 bytes a row in mapped flash. So a new system
   opens the versions that were installed before it, also with no list and no
   card. Only the [gate](../boot/catalog/gate.h) reads the table. Build
-  with `S3_KNOWN=0` to leave it out. Any other app is listed but
-  says "Not from an official source". A file whose id and size the list
-  does not name is never copied. A copy that has them but other bytes is
-  taken away again, so the right file can still be copied later. An app in
-  flash goes that way only if it is damaged, or if the list names its very
-  version with other bytes. One that a newer list has withdrawn does not open,
-  but stays until its update is there.
+  with `S3_KNOWN=0` to leave it out. Any other app needs the
+  [owner's word](#apps-from-outside-sumios). A copy with other bytes than
+  those that may start is taken away again, so the right file can still be
+  copied later. An app in flash goes that way only if it is damaged, or if
+  the list names its very version with other bytes and nobody allowed it.
+  One that a newer list has withdrawn stays until its update is there.
 - Opening copies the file to flash, verifies every write and commits the
   header last, then maps up to four pages. The
   window is hashed again as it is mapped. Without the card, copied apps
@@ -93,6 +94,7 @@ back from the card, over [USB](../transfer.md) or with an update.
   it is open, so the library lists nothing then. For its Store it lends the
   1,392 bytes for a moment (`s3_apps_lend`). It can take an app out of flash,
   which clears the first word of its header, and add one a sector at a time.
+  These calls take official packages only.
   Until the last byte is in flash and the SHA-256 is on the official list,
   the new pages are no app, whatever is in them, and the old version stays.
   `s3_apps_newest` gives the version that the stored list offers. Unlike opening, adding
@@ -112,9 +114,74 @@ model, the gate and opening, eviction, installs from memory and a restart
 without the card. It cuts the power at every change of flash while the
 Portal's calls remove, add or update an app.
 [The QEMU test](../../../tests/device/card_apps/native.c) does the same on
-an emulated FAT16 card and checks that only the apps partition and the
-official list change in flash. It also opens an app that imports the VPN
-calls and the album picture.
+an emulated FAT16 card and checks that only the apps partition, the
+official list and the settings change in flash. It also opens an app that
+imports the VPN calls and the album picture. At the end it allows an app
+from outside and starts again without the card: the app opens from flash,
+is refused while the switch is off, and asks again once it is off the list.
+
+## Apps from outside SumiOS
+
+An app that is not official starts after two answers of its owner: the switch
+in Settings, which is off at first, and Enter on a [page](../sideload.h) about
+this exact build. Both are in [`permit.c`](permit.c), one value of the settings
+store: a byte for the switch and the question, and the SHA-256 of at most 31
+builds. They change together, outlast a power cut and go with a factory reset.
+Apps share the system's memory, so this protects from accidents and not from a
+hostile app.
+
+- `permit_says` answers in this order: a reserved id, the switch, the list.
+  Reserved are the ids whose apps get the owner's passwords and accounts, and
+  `keyboard`, which types into a computer as if the owner did.
+- **Without the question**, a second row in Settings that is there while the
+  switch is on, `s3_sideload_answers` gives the yes of the page itself. The
+  rest is the same: the build is hashed, gets on the list and goes off it if
+  it did not get to flash. If there is no room, the version in flash opens.
+  Reserved ids stay refused, and a build that would take the place of an
+  official app in flash still asks. Only keys on the device change the row. No call
+  for apps and no form of the Portal does, and turning the switch off and on
+  brings the question back.
+- **What an app saved belongs to its id**, not to one build: its values, its
+  account and the owner's word on its servers, as long as it names the same
+  ones. So the next build under that id has them, whoever made it. The page
+  is where the owner can stop that. Without the question nothing says so at
+  the start, unless the one in flash is official.
+- **Before the copy** the library hashes the file on the card, up to 256 KB.
+  Until the owner says yes, nothing is written and no app leaves flash. After
+  the copy the bytes in flash are hashed again.
+- **With the switch off or a reserved id** only a file whose id and size the
+  official list names is copied. Any other is not read, and the version in
+  flash opens if that one may start.
+- **The word stays only if the build got to flash.** Without room or without
+  the card, `permit_undo` puts the list back, so the build it was to replace
+  still opens.
+- **Never official.** The gate knows nothing of the list. The app asks for
+  its servers on their own page, and `s3_apps_genuine` stays false. The Store
+  offers the official version over an allowed build of the same id, whatever
+  the versions say.
+- Allowed builds stay in flash and on the list while the switch is off, and do
+  not start.
+- **A whole build in flash that is neither official nor allowed** gets there
+  in three ways: a newer list has withdrawn an official version, the list
+  names its version with other bytes, or 31 newer builds pushed an allowed one
+  off the owner's list. With the switch on, the page asks about it and it stays.
+  With the switch off it does not start, and it is taken away only if the list
+  names its version with other bytes. A damaged one always goes.
+- **An id that an official app has**, by the stored list or the table of the
+  build, gets words of its own. An old version of that app and a build from
+  somewhere else look the same here, so the device does not say where it came
+  from. The page says that this version is not on the Store's list, and in
+  place of a refusal over the switch or a reserved id comes `S3_APPS_UNLISTED`:
+  "This version is not on the Store's list. Update it there."
+- The question takes no memory of its own. The library leaves it in the work
+  page that it was called with, and the page about it copies it from there.
+- Settings lists the allowed builds, the ones in flash first. Removing one
+  takes the app out of flash and then off the list. Its file on the card and
+  what it saved stay.
+
+[`test_permit.c`](../tests/test_permit.c) covers the list,
+[`test_apps.c`](../tests/test_apps.c) each rule of the library with a power
+cut at every write, and [`test_sideload.c`](../tests/test_sideload.c) the pages.
 
 ## Files in apps
 
@@ -127,6 +194,11 @@ split long jobs across draw calls. A free space query can still scan the
 entire active table if the FAT32 FSInfo hint is missing. The Portal asks
 with `volume_space`, which counts a few sectors in each call and follows
 the changes made meanwhile.
+
+The system has a handle of its own for a [screenshot](../shot.c), in memory
+that the screenshot lends to it (`s3_files_own`). The four of the app, its
+last error and the Portal's files stay as they are meanwhile. The picture has
+no name until its last byte is there, as an upload of the Portal.
 
 The [name decoder](names.c) accepts the CP437 short names,
 checks long-name order, padding and checksum, and converts UTF-16

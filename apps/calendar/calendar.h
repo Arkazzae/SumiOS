@@ -1,6 +1,6 @@
 /* What the parts of the calendar share: days, events and how they repeat, the iCalendar reader and
- * the line that a new event is typed in. Only cal_from_utc touches the system, so the test calls
- * the rest directly. */
+ * the line that a new event is typed in. Only cal_from_utc and cal_to_utc for the zone, and
+ * cal_parse for the language, touch the system, so the test calls the rest directly. */
 #pragma once
 
 #include <stdbool.h>
@@ -15,9 +15,12 @@ void cal_date(int32_t day, int *year, int *month, int *date);
 int cal_weekday(int32_t day); /* 0 is Monday. */
 int cal_month_days(int year, int month);
 
-/* The one place where a time in UTC becomes local time, with the offset of the zone in Settings at
- * that moment. Minutes since 1970. */
+/* The one place where a time in UTC becomes local time or back, with the offset of the zone in
+ * Settings at that moment. Minutes since 1970. */
 int32_t cal_from_utc(int32_t minute);
+/* And back. Of an hour that comes twice in autumn the second, of one left out in spring the time
+ * the clock shows instead. */
+int32_t cal_to_utc(int32_t minute);
 
 enum { ONCE, DAILY, WEEKLY, MONTHLY, YEARLY };
 /* ODD_RULE: a rule this app cannot follow, shown once. CANCELLED: STATUS:CANCELLED. MOVED: some
