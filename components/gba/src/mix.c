@@ -47,15 +47,19 @@ static bool own(const gba_t *g, const uint8_t *loop, unsigned bytes)
  * cannot when it began at another jump or when this run is past that round already:
  * `ahead` says that it is not. A watch also ends after a time, and the interpreter gets
  * the last rounds before that. */
-static bool plan(const gba_t *g, way_t *w, unsigned rounds, int left, int most, bool ahead)
+static bool plan(const gba_t *g, way_t *w, unsigned rounds, int left, int most, bool same,
+                 bool ahead)
 {
     const gba_loop_t *l = &g->loop;
     budget(g, w, rounds);
     w->least = most;
     if (!l->watch)
         return true;
-    int late = (int)(g->limit - l->cycles) - GBA_ROUND;
-    if (g->limit - left - l->cycles > GBA_ROUND || ahead)
+    /* Let round_trip see the first return that can end this watch.
+     * A jump elsewhere cannot revisit the watched branch here. */
+    unsigned window = same ? GBA_REVISIT : GBA_ROUND;
+    int late = (int)(g->limit - l->cycles) - (int)window;
+    if (g->limit - left - l->cycles > window || (same && ahead))
         return false;
     if (late > 0)
         w->least += late;
@@ -95,9 +99,8 @@ static ALONE mixed_t voice(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_
     unsigned n = ((todo + 3) & ~3u) - (at >> 30);
     way_t way;
     if (!plan(g, &way, n, left, place ? SAMPLE + STEP + 2 * get + WORD : SIMPLE + get + WORD,
-              own(g, loop, bytes) &&
-                  (watch->r[8] < todo ||
-                   (watch->r[8] == todo && watch->r[5] >> 30 > at >> 30))))
+              own(g, loop, bytes),
+              watch->r[8] < todo || (watch->r[8] == todo && watch->r[5] >> 30 > at >> 30)))
         return m;
     word_t *out = (word_t *)(g->iwram + off);
     unsigned rounds = n;
@@ -194,7 +197,7 @@ static ALONE mixed_t echo(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t
     enum { ROUND = 4 * LOAD + 7 * ONE + MUL + 2 * SAVE + TAKEN };
     way_t way;
     int left = m.left;
-    if (!plan(g, &way, n, left, ROUND, own(g, loop, bytes) && watch->r[4] < n))
+    if (!plan(g, &way, n, left, ROUND, own(g, loop, bytes), watch->r[4] < n))
         return m;
     uint8_t *out = g->iwram + near;
     int to_far = (int)(far - near), to_old = (int)(old - near), to_older = (int)(older - near);
@@ -274,7 +277,7 @@ static ALONE mixed_t both(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t
     way_t way;
     int left = m.left, more = upper ? 2 : 0, get = 1 + g->wait[0][0][(r[0] >> 24) & 15];
     int round = (int)many * (SAMPLE + more + get) + END;
-    if (!plan(g, &way, n, left, round, own(g, loop, bytes) && watch->r[1] > r[1]))
+    if (!plan(g, &way, n, left, round, own(g, loop, bytes), watch->r[1] > r[1]))
         return m;
     wave_t *one = (wave_t *)(g->iwram + (r[1] & 32767)),
            *two = (wave_t *)(g->iwram + (r[2] & 32767));
@@ -332,7 +335,7 @@ static ALONE mixed_t clip(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t
         return m;
     way_t way;
     int left = m.left, round = 8 * (LOAD + 3 * ONE + SAVE + (divide ? 3 * ONE : 0)) + ONE + TAKEN;
-    if (!plan(g, &way, n, left, round, own(g, loop, bytes) && watch->r[1] > r[1]))
+    if (!plan(g, &way, n, left, round, own(g, loop, bytes), watch->r[1] > r[1]))
         return m;
     const wave_t *from = (const wave_t *)(g->iwram + (r[0] & 32767));
     uint8_t *out = g->iwram + (r[1] & 32767);
@@ -379,7 +382,7 @@ static ALONE mixed_t fold(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t
     enum { ROUND = 8 * (2 * LOAD + 3 * ONE + 2 * SAVE) + ONE + TAKEN };
     way_t way;
     int left = m.left;
-    if (!plan(g, &way, n, left, ROUND, own(g, loop, bytes) && watch->r[1] > r[1]))
+    if (!plan(g, &way, n, left, ROUND, own(g, loop, bytes), watch->r[1] > r[1]))
         return m;
     wave_t *one = (wave_t *)(g->iwram + (r[0] & 32767)),
            *two = (wave_t *)(g->iwram + (r[1] & 32767));

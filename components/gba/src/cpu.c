@@ -401,7 +401,12 @@ static __attribute__((noinline)) int round_trip(gba_t *g, uint32_t pc, unsigned 
     if (l->watch) {
         if (pc != l->pc || psr != l->psr || next != l->next ||
             !registers_match(g)) {
-            if (cycles - l->cycles > GBA_ROUND)
+            /* A repeated branch with the same fetch timing but changing
+             * registers or flags is often a copy or a countdown. After
+             * 64 clocks let it run normally and sample it again later.
+             * Other branches still get the full window for nested loops. */
+            if (cycles - l->cycles > GBA_ROUND ||
+                (l->pc == pc && l->next == next && cycles - l->cycles > GBA_REVISIT))
                 gba_drop(g);
             return g->limit - cycles;
         }

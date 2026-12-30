@@ -6,7 +6,7 @@ return to the title. This [original cartridge](../../games/sunrun.s) is built in
 
 ![Title screen](pictures/sun-run.png) ![Flying](pictures/flight.png)
 
-Put the local package in `/apps` on a FAT16 or FAT32 microSD card. GBA 0.1.11 needs
+Put the local package in `/apps` on a FAT16 or FAT32 microSD card. GBA needs
 firmware with `os_frame_ready`, line scaling and temporary file support.
 Update the system first. Put uncompressed `.gba`
 files in `/gba`. The app lists up to 512 games, remembers your selection and reads

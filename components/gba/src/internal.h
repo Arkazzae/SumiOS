@@ -146,7 +146,7 @@ typedef struct {
  * jump. Clocks and place stay when there is none. */
 mixed_t gba_mix(gba_t *, uint32_t op, const uint8_t *ip, int left);
 /* Jumps back before a loop is watched again, and the clocks that a round may take. */
-enum { GBA_WAIT = 4, GBA_ROUND = 6000 };
+enum { GBA_WAIT = 4, GBA_REVISIT = 64, GBA_ROUND = 6000 };
 /* Ends the watch over a loop: something happened that a round does not repeat. */
 void gba_drop(gba_t *);
 /* Brings the processor of a loop that sleeps up to the clock. */
