@@ -37,6 +37,7 @@ static bool same(void *app)
 static void app_open(void *app, int64_t now)
 {
     CHECK_EQ(now, clock_us);
+    CHECK(arena.in_call == arena.emulator);
     CHECK(!strcmp(s3_app_id(), crash_id ? crash_id : "?"));
     seen.state = app;
     seen.block = os_memory(&seen.size);
@@ -47,6 +48,7 @@ static void app_open(void *app, int64_t now)
 static void app_close(void *app)
 {
     CHECK(same(app));
+    CHECK(arena.in_call == arena.emulator);
     ++seen.closes;
     released = 0;
 }
@@ -55,6 +57,7 @@ static bool app_key(void *app, const os_key_t *key, int64_t now)
 {
     (void)now;
     CHECK(same(app));
+    CHECK(arena.in_call == arena.emulator);
     ++seen.keys;
     return key->code != S3_KEY_ESC;
 }
@@ -63,6 +66,11 @@ static int64_t app_draw(void *app, gfx_surface_t *s, int64_t now)
 {
     (void)s;
     CHECK(same(app));
+    CHECK(arena.in_call == arena.emulator);
+    if (arena.emulator) {
+        CHECK(os_save("pause", "1", 1));
+        CHECK(arena.in_call);
+    }
     ++seen.draws;
     return now;
 }
@@ -217,6 +225,7 @@ size_t s3_app_load(const char *id, const char *name, void *data, size_t size)
 bool s3_app_save(const char *id, const char *name, const void *data, size_t size)
 {
     (void)id, (void)name, (void)data, (void)size;
+    CHECK(!arena.in_call);
     return true;
 }
 bool s3_save(unsigned key, const void *data, size_t size)
@@ -288,6 +297,7 @@ static void runs(int k)
     CHECK(seen.state == arena.state && seen.block == arena.block && seen.size >= block);
     CHECK(zeros(seen.state, own) && zeros(seen.block, seen.size));
     CHECK_EQ(arena.asked, own);
+    CHECK(!arena.in_call && arena.emulator == (k == LARGEST));
     CHECK_EQ(lent_room, 0); /* No part of the page for a service. */
     CHECK(network(true));
     memset(seen.state, 0x5A, own);
@@ -539,6 +549,8 @@ static void message(void)
 
 int main(void)
 {
+    packages[LARGEST].header = sizeof(os_package_t);
+    packages[LARGEST].group = OS_GROUP_EMULATORS;
 #ifdef S3_BLE
     message();
 #endif

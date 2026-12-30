@@ -1,6 +1,7 @@
 #include "desktop.h"
 #include "panel.h"
 #include "keys.h"
+#include "g0.h"
 #include "app.h"
 #include "tools.h"
 #include "clock.h"
@@ -824,8 +825,12 @@ static void take_input(session_t *s, uint32_t now)
     if (sample != s->raw) {
         s->button_since = now;
         s->raw = sample;
-    } else if (s->pressed != s->raw && now - s->button_since >= 25) {
-        s->pressed = s->raw;
+    }
+    /* CPU1 can see a whole tap during one frame. Merge it with the
+     * physical level so a held button cannot close the next screen. */
+    bool tap = s3_g0_home() && !s->pressed;
+    if (tap || (s->pressed != s->raw && now - s->button_since >= G0_DEBOUNCE_MS)) {
+        s->pressed = tap || s->raw;
         if (s->pressed) {
             event = (os_key_t){.code = GO_HOME, .kind = OS_PRESS};
             input_ready = true;

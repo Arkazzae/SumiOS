@@ -429,7 +429,7 @@ services_objects() (
     fi
     again="$served"
     # The fault handler silences the radio first, which only these flags tell it.
-    if [ "$wifi_on$vendor_on" != 00 ]; then again="$again guard.c"; fi
+    if [ "$wifi_on$vendor_on$send_on" != 000 ]; then again="$again guard.c"; fi
     replaced="-e -offline\\.c\\.o\$"
     for file in $again; do
         name=${file##*/}

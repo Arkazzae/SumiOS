@@ -17,6 +17,16 @@
 
 The first key on a dark screen only lights it.
 
+### If an emulator freezes
+
+Press `G0` once. If the emulator still does not respond, **hold `G0` for
+3 seconds and release it**. The second core can then restart SumiOS.
+Unsaved progress can be lost. In a responsive game, save in the game first
+and exit through the pause menu.
+
+The monitor runs while the second core handles the emulator's display. If
+the system is still accessing the card, let the transfer finish and retry.
+
 ## Home
 
 | Key | What it does |

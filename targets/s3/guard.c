@@ -10,6 +10,7 @@
  * the pending flag cleared, so it picks this system again, until it has
  * counted three stops in a row (boot/loader/trial.h). */
 #include "guard.h"
+#include "g0.h"
 #include "core1.h"
 #include "boot/loader/trial.h"
 #include "card/sd.h"
@@ -187,7 +188,11 @@ bool __wrap_blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES]);
 bool __wrap_blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES])
 {
     s3_guard_working();
-    return __real_blocks_read(lba, bytes);
+    bool resume = s3_g0_leave();
+    bool ok = __real_blocks_read(lba, bytes);
+    if (resume)
+        s3_g0_enter();
+    return ok;
 }
 
 bool __real_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES]);
@@ -195,5 +200,9 @@ bool __wrap_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES]);
 bool __wrap_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
 {
     s3_guard_working();
-    return __real_blocks_write(lba, bytes);
+    bool resume = s3_g0_leave();
+    bool ok = __real_blocks_write(lba, bytes);
+    if (resume)
+        s3_g0_enter();
+    return ok;
 }
