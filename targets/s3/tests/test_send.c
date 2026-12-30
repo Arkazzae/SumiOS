@@ -625,9 +625,98 @@ static void monitor(void)
     low = false;
 }
 
+/* A cooperating app keeps the pixels untouched across the hand-over.
+ * The next acquisition must finish every row before returning. */
+static void direct(void)
+{
+    boot();
+    plan.chance = 100000;
+    s3_send_open(true);
+    s3_g0_enter();
+    for (unsigned i = 0; i < 10; i++) {
+        s3_send_acquire();
+        CHECK_EQ(whole, i);
+        CHECK(!lent());
+        draw();
+        unsigned before = model.dma_transfers;
+        CHECK(show(true));
+        CHECK_EQ(model.dma_transfers, before + 1);
+        unsigned asked = word()[ASKED];
+        CHECK(s3_send(NULL));
+        CHECK_EQ(word()[ASKED], asked);
+    }
+    s3_send_acquire();
+    CHECK_EQ(whole, 10);
+    CHECK_EQ(differences(), 0);
+    CHECK(s3_g0_leave());
+    s3_send_close();
+    healthy();
+}
+
+/* Independent per-channel reference for the two 5-bit interpolations.
+ * Start the next conversion while CPU1 still owns the preceding picture. */
+static unsigned lerp(unsigned a, unsigned b, unsigned w)
+{
+    return (a * (32 - w) + b * w) >> 5;
+}
+
+static unsigned component(unsigned c, unsigned k)
+{
+    unsigned v = (c >> (k * 5)) & 31;
+    return k == 1 ? 2 * v + v / 16 : v;
+}
+
+static void scaled(void)
+{
+    static uint16_t src[160][W];
+    boot();
+    plan.chance = 4;
+    s3_send_open(true);
+    s3_g0_enter();
+    CHECK(!s3_send_line(0, src[0]));
+    s3_send_acquire();
+    CHECK(!s3_send_line(160, src[0]));
+    CHECK(!s3_send_line(0, NULL));
+    draw();
+    for (unsigned frame = 0; frame < 4; ++frame) {
+        for (unsigned y = 0; y < 160; ++y) {
+            uint16_t line[W];
+            for (unsigned x = 0; x < W; ++x)
+                src[y][x] = line[x] = (uint16_t)rand() & 32767;
+            CHECK(s3_send_line(y, line));
+            memset(line, 0, sizeof line);
+        }
+        s3_send_acquire();
+        CHECK_EQ(whole, frame);
+        for (unsigned y = 0; y < H; ++y) {
+            unsigned v = (32 * y + 16) * 160 / H - 16;
+            for (unsigned x = 0; x < 202; ++x) {
+                unsigned u = (32 * x + 16) * W / 202 - 16;
+                unsigned expected = 0;
+                for (unsigned k = 0; k < 3; ++k) {
+                    unsigned h[2];
+                    for (unsigned j = 0; j < 2; ++j) {
+                        const uint16_t *q = &src[(v >> 5) + j][u >> 5];
+                        h[j] = lerp(component(q[0], k), component(q[1], k), u & 31);
+                    }
+                    expected |= lerp(h[0], h[1], v & 31) << (k == 0 ? 11 : k == 1 ? 5 : 0);
+                }
+                CHECK_EQ(pixels[y * W + x + 19], expected);
+            }
+        }
+        CHECK(show(true));
+    }
+    CHECK(s3_g0_leave());
+    s3_send_close();
+    CHECK_EQ(whole, 4);
+    healthy();
+}
+
 int main(void)
 {
     monitor();
+    scaled();
+    direct();
     for (unsigned seed = 1; seed <= 24; ++seed)
         pictures(seed, (unsigned[]){10, 40, 300, 5000}[seed % 4], 4);
     for (unsigned seed = 1; seed <= 6; ++seed)

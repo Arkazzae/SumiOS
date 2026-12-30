@@ -6,8 +6,9 @@ return to the title. This [original cartridge](../../games/sunrun.s) is built in
 
 ![Title screen](pictures/sun-run.png) ![Flying](pictures/flight.png)
 
-Put the local package in `/apps` on a FAT16 or FAT32 microSD card. Use firmware
-built with the same package and temporary file support. Put uncompressed `.gba`
+Put the local package in `/apps` on a FAT16 or FAT32 microSD card. GBA 0.1.8 needs
+firmware with the two new frame services and temporary file support.
+Update the system first. Put uncompressed `.gba`
 files in `/gba`. The app lists up to 512 games, remembers your selection and reads
 pages while you play. Leave the card inserted.
 
@@ -41,5 +42,11 @@ card traffic slows a game down.
 **Frame skip → Auto** is the default. When the game falls behind, the emulator
 can advance up to five frames per display update. It draws the last one and
 still runs the processor, timers and interrupts for every frame. This keeps
-the game closer to its original pace. Busy scenes can still run slowly. Choose
+the game closer to its original pace. The keyboard gets a turn after each
+emulated frame. A slow card or a busy scene can still delay input. Choose
 **Off** in the pause menu to draw every frame.
+
+On a dual-core Cardputer, CPU1 scales the image and sends the last 208 columns
+while CPU0 runs the game. If GBA stops responding, press G0 once. If it stays
+stuck, hold G0 for three seconds and release it. An emergency restart loses
+unsaved progress.

@@ -1,12 +1,12 @@
 /* The pictures of a large app leave from CPU1 for a good part, and CPU0 goes on
- * with the next one meanwhile. s3_send shows the left side as show.h does, copies
- * the rest of the app's frame and hands it over, so no app has to know. Every other
- * picture goes through show.h, on CPU0.
+ * with the next one meanwhile. CPU0 sends the left side. CPU1 takes a copy
+ * of the rest, or reads the frame directly when the app opts in by acquiring
+ * its pixels before writing. Every other picture goes through show.h, on CPU0.
  *
- * The display has one owner at a time. s3_send gives it to CPU1 in the middle of a
- * picture, and each call here but s3_send_lost waits until it is back. So whoever
- * uses the panel, the strips of show.c or SPI2 while a large app is open calls
- * s3_send first, or s3_send_pause. All calls are for the scheduler's stack on CPU0. */
+ * The display has one owner at a time. s3_send gives it to CPU1 in the middle
+ * of a picture. Before reusing the panel, the strips of show.c or SPI2 while a
+ * large app is open, call s3_send_pause or wait for s3_send to return false.
+ * All calls are for the scheduler's stack on CPU0. */
 #pragma once
 
 #include <stdbool.h>
@@ -25,6 +25,10 @@
  * other owners. Nothing here does anything until the next app if the pictures leave
  * by the CPU's FIFO. */
 void s3_send_open(bool emulator);
+/* The app will acquire the pixels before writing. Until close CPU1 can
+ * read them directly between presentation and the next acquisition. */
+void s3_send_acquire(void);
+bool s3_send_line(unsigned y, const uint16_t *line);
 /* Before the arena is given back: the last picture has left and CPU1 is in its
  * reset. */
 void s3_send_close(void);
@@ -52,6 +56,8 @@ bool s3_send_news(uint32_t out[3]);
 #else
 static inline void s3_send_open(bool emulator) { (void)emulator; }
 static inline void s3_send_close(void) {}
+static inline void s3_send_acquire(void) {}
+static inline bool s3_send_line(unsigned y, const uint16_t *line) { (void)y; (void)line; return false; }
 static inline bool s3_send(const desktop_t *d) { (void)d; return false; }
 static inline void s3_send_pause(void) {}
 static inline bool s3_send_lost(void) { return false; }

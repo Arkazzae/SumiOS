@@ -410,12 +410,26 @@ after 300 ms with "Opening…" in its place, and no key goes anywhere but Esc an
 
 ### Pictures from the second core
 
-A picture takes 13.4 ms on the wire, and an emulator has 16.7 ms for a frame. So
-while a large app is open, CPU1 sends the right third of each picture and the app
-goes on with the next one 6 ms earlier. No app has to know: [send.c](send.c) stands
-before `s3_show`. The closed driver is off then, as the arena lies over its memory,
-and [core1.c](core1.c) keeps the two users of CPU1 apart.
+A picture takes 13.4 ms on the wire, and an emulator has 16.7 ms for a frame.
+[send.c](send.c) lets CPU1 finish the transfer while CPU0 starts emulating
+the next frame. The closed radio driver is off while an app holds the arena.
+[core1.c](core1.c) keeps the two users of CPU1 apart.
 
+**Direct display.** GBA 0.1.8 calls [os_frame_acquire](../../sdk/include/sumios/app.h)
+before touching the surface, including menus. This lets CPU0 hand off the
+picture after just two strips. CPU1 reads the remaining 208 columns directly.
+Until the next acquisition, CPU0 can run the game and poll the keyboard. If
+nothing touched the surface, an unobstructed frame stays on screen.
+
+CPU0 can also queue source lines of the next 240 × 160 picture with
+`os_frame_bgr555`. CPU1 finishes reading the preceding picture before it
+scales these lines into the same surface. The queue holds up to 27 pending
+lines in the space normally used for the copy. The filter uses the same
+two passes and five fractional bits as GBA's software scaler. The app
+acquires the completed surface before returning from draw. Without a
+second CPU it uses its own scaler.
+
+**Copied display.** Other large apps can overwrite their frame immediately.
 CPU0 composes the first ten of the 15 strips from the app's frame and sends them.
 On the way it copies the other 80 columns, while it would only wait for a strip.
 When the eighth has left and the last two are queued, it writes the number of the
@@ -453,8 +467,8 @@ such as the layout's badge, and on a board whose display works by the CPU's FIFO
 It takes the display back when
 
 - the display reports an error: until the app closes,
-- CPU1 has not finished a picture 20 ms after it was asked, or has faulted: until the
-  system starts again.
+- CPU1 faults or exceeds the 20 ms transfer limit (25 ms for direct display).
+  It stays off until the next system start.
 
 A line that begins with `D` says so on the UART. It has the reason (`S3_SEND_...`
 in [send.h](send.h)), and for a fault the address, and the kind over the cause.

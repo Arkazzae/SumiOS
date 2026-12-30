@@ -1,11 +1,11 @@
-/* See send.h. The two CPUs share a copy of the picture's right side.
+/* See send.h. CPU1 reads either a copy or the app's acquired frame.
  * CPU0 composes and sends the first strips. Then it writes `asked`, the number of
  * the picture that CPU1 may finish. CPU1 writes `done`, the same number when all
  * of it has left, with FAILED if the display did not take it.
  *
  * When `asked` is written, of the two strips in show.c one is on the wire and the
  * other is queued behind it, both full. (If CPU0 was late the first has left.) None
- * is out to be filled, and all that comes after them is in the copy. From there to `done` the copy, the strips, their
+ * is out to be filled. From there to `done` the picture, the strips, their
  * queue, SPI2, the DMA's channel, the panel and the state of display.c are CPU1's,
  * and CPU0 reads nothing of them but `done`. When the two words agree they are
  * CPU0's. CPU1 also checks G0 independently of the picture hand-over.
@@ -59,8 +59,9 @@ enum {
 _Static_assert(HIGH < BLOCKS && LOW * BLOCK <= RAM_SEND_LOW_SIZE && GFX_ROWS % 8 == 0, "the pieces hold the copy");
 _Static_assert(COPIED > 0 && COPY_AT < SPLIT, "the copy is made on the way to it");
 
-/* For CPU1's part: 0.87 ms a strip, seven strips, and 10 ms for one that hangs. */
-enum { LIMIT_US = 20000 };
+/* 0.87 ms a strip, up to 7 queued or 15 in direct mode, and 10 ms for one that hangs. */
+enum { LIMIT_US = 20000, DIRECT_US = 25000 };
+_Static_assert(GFX_W / S3_DISPLAY_COLUMNS * 870 + 10000 < DIRECT_US, "a full frame and one timeout");
 _Static_assert((COPIED / S3_DISPLAY_COLUMNS + 2) * 870 + 10000 < LIMIT_US, "the strips and one that hangs");
 /* CPU1 looks for the next picture as often. The strip on the wire has just begun
  * when CPU0 asks, so there are 0.8 ms until the queued one is due. */
@@ -77,6 +78,9 @@ typedef struct {
     uint32_t pc, caller, cause, address;
     uint32_t call;          /* CPU0's generation, or CLAIMED by CPU1 */
     uint32_t presses, seen; /* CPU1 publishes, CPU0 consumes */
+    uint32_t head, tail;      /* CPU0 queues scanlines, CPU1 consumes them */
+    bool mapped, repeat;
+    bool direct;             /* CPU0 changes it only at rest */
     bool monitor;           /* immutable while CPU1 runs */
 } shared_t;
 _Static_assert(offsetof(shared_t, fault) == S3_CORE1_FAULT && sizeof(shared_t) <= 64, "idle.S and send_s3.S");
@@ -129,6 +133,58 @@ static inline __attribute__((always_inline)) bool change(uint32_t from, uint32_t
     return __atomic_compare_exchange_n(&S->call, &from, to, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 }
 
+/* Direct display leaves the whole copy unused. Reuse its high part for
+ * a bounded line queue and the bilinear filter. Each slot contains a copy,
+ * so the producer can immediately recycle its own stack and video memory. */
+enum { LINES = 28, WIDTH = 202, OFFSET = (GFX_W - WIDTH) / 2 };
+typedef struct {
+    uint16_t pixels[GFX_W], y;
+} source_t;
+typedef struct {
+    uint8_t x[WIDTH], wx[WIDTH];
+    uint32_t colours[1024], last[WIDTH], row;
+    source_t incoming[LINES];
+} scale_t;
+#define Q ((scale_t *)(void *)ram_send_high)
+
+static inline __attribute__((always_inline)) uint32_t mix(uint32_t a, uint32_t b, uint32_t w)
+{
+    return (((a << 5) + (b - a) * w) >> 5) & 0x07e0f81fu;
+}
+
+static inline __attribute__((always_inline)) void scale(const source_t *src)
+{
+    if (!src->y)
+        Q->row = 0;
+    unsigned row = Q->row;
+    if (row >= GFX_H)
+        return;
+    unsigned at = (row * 32 + 16) * 160 / GFX_H - 16;
+    bool emit = src->y == (at >> 5) + 1;
+    uint16_t *out = pixels + row * GFX_W + OFFSET;
+    unsigned left = src->pixels[0];
+    uint32_t right = Q->colours[left & 1023] | (left >> 10);
+    unsigned old = 0;
+    for (unsigned x = 0; x < WIDTH; ++x) {
+        unsigned i = Q->x[x];
+        uint32_t a = right;
+        if (old != i) {
+            unsigned c = src->pixels[i];
+            a = Q->colours[c & 1023] | (c >> 10);
+        }
+        old = i + 1;
+        unsigned c = src->pixels[old];
+        right = Q->colours[c & 1023] | (c >> 10);
+        uint32_t bottom = mix(a, right, Q->wx[x]);
+        if (emit) {
+            uint32_t v = mix(Q->last[x], bottom, at & 31);
+            out[x] = v | (v >> 16);
+        }
+        Q->last[x] = bottom;
+    }
+    Q->row = row + emit;
+}
+
 /* ---- CPU1 */
 
 static inline __attribute__((always_inline)) void button(g0_t *g)
@@ -160,6 +216,10 @@ static inline __attribute__((always_inline)) void button(g0_t *g)
 static inline __attribute__((always_inline)) void from_copy(const void *of, unsigned x, uint16_t *strip)
 {
     (void)of;
+    if (S->direct) {
+        s3_send_turn(pixels + x, S3_DISPLAY_COLUMNS, strip, GFX_W * 2, BLOCKS);
+        return;
+    }
     x = (x - SPLIT) * 2;
     s3_send_turn((const uint16_t *)(const void *)(ram_send_high + x), S3_DISPLAY_COLUMNS, strip, STRIDE, HIGH);
     s3_send_turn((const uint16_t *)(const void *)(ram_send_low + x), S3_DISPLAY_COLUMNS, strip + HIGH * 8, STRIDE, LOW);
@@ -177,12 +237,22 @@ void s3_send_core1(void)
             button(&g);
         uint32_t n = get(&S->asked);
         if (n == last) {
+            uint32_t head = get(&S->head);
+            /* A new picture can have arrived between the first read of
+             * asked and the producer's release of a row of the next one.
+             * Always finish scanning the old pixels before replacing them. */
+            if (head != S->tail && get(&S->asked) == last) {
+                unsigned i = S->tail;
+                scale(&Q->incoming[i]);
+                put(&S->tail, i + 1 == LINES ? 0 : i + 1);
+                continue;
+            }
             s3_idle_until(cycles() + NAP_US * s3_ticks_us);
             continue;
         }
         last = n;
         s3_display_take();
-        bool ok = s3_strips(from_copy, NULL, SPLIT, GFX_W);
+        bool ok = s3_strips(from_copy, NULL, S->direct ? COPY_AT : SPLIT, GFX_W);
         put(&S->done, ok ? n : n | FAILED);
     }
 }
@@ -211,15 +281,72 @@ static void look(void)
         return;
     }
     bool failed = done == (S->asked | FAILED);
-    if (!failed && !S->fault && cycles() - S->since < LIMIT_US * s3_ticks_us)
+    if (!failed && !S->fault && cycles() - S->since < (S->direct ? DIRECT_US : LIMIT_US) * s3_ticks_us)
         return;
     stop(failed ? OFF : DEAD, failed ? S3_SEND_DISPLAY : S->fault ? S3_SEND_FAULT : S3_SEND_DEAF);
+}
+
+static bool space_for(unsigned avoid, bool drain)
+{
+    uint32_t since = cycles();
+    while (step == RESTS || step == SENDS) {
+        uint32_t tail = get(&S->tail);
+        if (drain ? tail == S->head : tail != avoid)
+            return true;
+        if (S->fault || cycles() - since >= DIRECT_US * s3_ticks_us) {
+            stop(DEAD, S->fault ? S3_SEND_FAULT : S3_SEND_DEAF);
+            break;
+        }
+    }
+    return false;
 }
 
 static void settle(void)
 {
     while (step == SENDS)
         look();
+    if (step == RESTS && S->mapped)
+        space_for(0, true);
+}
+
+bool s3_send_line(unsigned y, const uint16_t *line)
+{
+    if (sizeof *Q > RAM_SEND_HIGH_SIZE || y >= 160 || !line ||
+        (step != RESTS && step != SENDS) || !S->direct)
+        return false;
+    if (!S->mapped) {
+        if (y)
+            return false;
+        for (unsigned x = 0; x < WIDTH; x++) {
+            unsigned at = (x * 32 + 16) * GFX_W / WIDTH - 16;
+            Q->x[x] = at >> 5;
+            Q->wx[x] = at & 31;
+        }
+        for (unsigned i = 0; i < 1024; i++) {
+            unsigned green = i >> 5;
+            Q->colours[i] = ((i & 31) << 11) | ((2 * green + (green >> 4)) << 21);
+        }
+        S->mapped = true;
+    }
+    unsigned i = S->head;
+    unsigned next = i + 1 == LINES ? 0 : i + 1;
+    if (!space_for(next, false))
+        return false;
+    S->repeat = false;
+    source_t *slot = &Q->incoming[i];
+    memcpy(slot->pixels, line, sizeof slot->pixels);
+    slot->y = y;
+    put(&S->head, next);
+    return true;
+}
+
+void s3_send_acquire(void)
+{
+    settle();
+    if (step == OPEN || step == RESTS) {
+        S->direct = true;
+        S->repeat = false;
+    }
 }
 
 static bool start(void)
@@ -232,6 +359,8 @@ static bool start(void)
     S->asked = 0;
     S->done = NOT_UP;
     S->fault = 0;
+    S->head = S->tail = 0;
+    S->mapped = S->repeat = false;
     /* EXTMEM_DCACHE_SHUT_CORE1_BUS, and the other cache's: the driver opens them. */
     SHUT(0x600c4004);
     SHUT(0x600c4064);
@@ -302,14 +431,22 @@ static inline __attribute__((always_inline)) void from_frame(const void *of, uns
 
 bool s3_send(const desktop_t *d)
 {
+    /* An app that owns the surface only after acquire may have used its
+     * entire turn for emulation. Keep a plain picture in flight instead of
+     * waiting and sending it twice. Never retain overlays across a redraw. */
+    if ((step == SENDS || step == RESTS) && S->repeat && s3_plain(d))
+        return true;
     settle();
+    if (step == RESTS)
+        S->repeat = false;
     if ((step != OPEN && step != RESTS) || !s3_plain(d) || s3_display_failed() || s3_display_by_cpu() ||
         (step == OPEN && !start()))
         return false;
-    if (!s3_strips(from_frame, pixels, 0, SPLIT) || !s3_display_lend()) {
+    if (!s3_strips(from_frame, pixels, 0, S->direct ? COPY_AT : SPLIT) || !s3_display_lend()) {
         stop(OFF, S3_SEND_DISPLAY);
         return false;
     }
+    S->repeat = S->direct;
     S->since = cycles();
     step = SENDS;
     put(&S->asked, S->asked + 1);

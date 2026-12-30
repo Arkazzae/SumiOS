@@ -277,10 +277,16 @@ void gba_flush_rows(gba_t *g)
     gba_view_t now;
     snapshot(g, &now);
     g->queued = 0;
+    uint8_t objects[129];
+    const uint8_t *list = NULL;
     for (unsigned i = 0; i < count; i++) {
         apply_view(g, &rows->view[i]);
         g->line = rows->first + i;
-        gba_render(g, rows->out);
+        if (!list && count - i >= 2 && (REG(0) & 0x1080) == 0x1000) {
+            gba_objects(g, objects, g->line, count - i);
+            list = objects;
+        }
+        gba_render_list(g, rows->out, list);
     }
     g->line = line;
     apply_view(g, &now);

@@ -272,9 +272,20 @@ static void stretch(machine_t *m, const uint16_t *line, uint16_t *out, unsigned 
 static void scanline(void *user, unsigned y, const uint16_t *line)
 {
     machine_t *m = user;
+    if (!y || m->scaling) {
+        m->scaling = os_frame_bgr555(y, line);
+        if (m->scaling)
+            return;
+        if (y)
+            return; /* A failed second CPU. Redraw in software next frame. */
+    }
     if (y == m->next_y >> 5)
         stretch(m, line, NULL, 0);
     else if (y == (m->next_y >> 5) + 1 && m->row < 135) {
+        /* Leave the preceding picture to the other CPU until we really
+         * need the surface. The skipped frames and VBlank run in parallel. */
+        if (!m->row)
+            os_frame_acquire();
         uint16_t *out = (uint16_t *)((uint8_t *)m->surface->pixels + m->row * m->surface->stride);
         stretch(m, line, out + LCD_X, m->next_y & 31);
         m->row++;
@@ -289,6 +300,12 @@ const char *gba_play(machine_t *m, gfx_surface_t *screen, uint16_t buttons)
     m->row = 0;
     m->next_y = 16 * 160 / 135 - 16;
     gba_result_t result = gba_frame(m->gba, buttons, screen ? scanline : NULL);
+    if (m->scaling) {
+        os_frame_acquire();
+        m->scaling = false;
+    }
+    if (result == GBA_OK)
+        m->frames++;
     m->surface = NULL;
     if (screen)
         gfx_surface_dirty(screen, LCD_X, LCD_X + LCD_W);

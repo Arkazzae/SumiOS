@@ -182,3 +182,7 @@ EXPORT(os_notify_cancel)
 EXPORT(os_opener)
 EXPORT(os_open_with)
 EXPORT(os_opened)
+
+/* Let the display finish reading the preceding frame. */
+EXPORT(os_frame_acquire)
+EXPORT(os_frame_bgr555)

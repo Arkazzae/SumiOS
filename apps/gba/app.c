@@ -22,6 +22,7 @@ typedef struct {
     const char *error;
     bool clipped, started, opened, border, all_frames;
     uint16_t held, tapped;
+    uint32_t shown;
     int64_t next;
 } app_t;
 _Static_assert(sizeof(app_t) <= OS_STATE_MAX, "state beside the block");
@@ -122,6 +123,7 @@ static void close_app(void *app)
 static void play(app_t *a, int64_t now)
 {
     a->held = a->tapped = 0;
+    a->shown = a->machine.frames;
     a->border = true;
     a->screen = PLAY;
     a->next = now;
@@ -355,6 +357,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 {
     app_t *a = app;
     machine_t *m = &a->machine;
+    if (a->screen != PLAY || a->border)
+        os_frame_acquire();
     if (a->screen == LIST) {
         if (a->folder)
             scan(a);
@@ -400,12 +404,11 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             a->border = false;
         }
         int period = 16743;
-        /* A busy game can owe more than one frame by the time the panel is free.
-         * In Auto run the machine for each one due, drawing only the last. Bound
-         * the work between key polls even after a slow cartridge read. */
-        int limit = a->all_frames ? 2 : 5;
+        /* In Auto return to the keyboard between individual machine frames.
+         * A frame without video never acquires the LCD surface. */
+        int limit = a->all_frames ? 2 : 1;
         for (int i = 0; i < limit && now >= a->next; i++) {
-            bool skip = !a->all_frames && i + 1 < limit && now >= a->next + period;
+            bool skip = !a->all_frames && m->frames - a->shown < 4 && now >= a->next + period;
             a->error = gba_play(m, skip ? NULL : s, a->held | a->tapped);
             if (a->error) {
                 /* Keep what the game has saved so far. */
@@ -418,12 +421,20 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                 }
                 return now;
             }
+            if (!skip)
+                a->shown = m->frames;
             a->tapped = 0;
             a->next += period;
         }
-        if (now >= a->next)
-            a->next = now + period;
-        return a->next;
+        /* A short card stall should not throw away the machine's clock.
+         * Keep at most a quarter second in Auto. */
+        if (now >= a->next) {
+            if (a->all_frames)
+                a->next = now + period;
+            else if (now - a->next > 15 * period)
+                a->next = now - 15 * period;
+        }
+        return a->next > now ? a->next : now + 1;
     }
     if (a->screen == ERROR_SCREEN)
         message(s, 0, WHITE, a->error, T(BACK));

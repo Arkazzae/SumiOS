@@ -770,7 +770,18 @@ static void scenes(void)
             REG(0x20) = 256, REG(0x24) = 0;
         for (unsigned i = 0; i < 4; i++)
             g->ref[i] = (int32_t)dice() >> (kind & 32 ? 4 : 15);
+        uint32_t initial = hash;
         gba_render(g, capture);
+        uint32_t expected = hash;
+        hash = initial;
+        /* Compare each line with and without the batch filter. Include
+         * every offset into a batch without changing the random stream. */
+        uint8_t list[129];
+        unsigned offset = n % GBA_ROWS;
+        unsigned first = offset < g->line ? g->line - offset : 0;
+        gba_objects(g, list, first, GBA_ROWS);
+        gba_render_list(g, capture, list);
+        CHECK_EQ(hash, expected);
     }
     CHECK_EQ(hash, 2675162056u);
 }
@@ -813,6 +824,11 @@ static uint32_t paced(unsigned batch, bool every)
             unsigned steps = 5 - n < batch ? 5 - n : batch;
             now = next + (steps - 1) * PERIOD;
             next = app_gba.draw(session, &surface, now);
+            if (!every)
+                for (unsigned j = 1; j < steps; j++) {
+                    CHECK_EQ(next, now + 1);
+                    next = app_gba.draw(session, &surface, now);
+                }
             CHECK_EQ(next, now + PERIOD);
             n += steps;
         }

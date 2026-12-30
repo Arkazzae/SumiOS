@@ -77,21 +77,44 @@ static inline void dot(line_t *l, const sprite_t *s, int x, const uint16_t *pal,
     else if (l->obj[x] >> 24 > s->key >> 24)
         l->obj[x] = s->key | (pal[index] & 32767);
 }
-static void sprites(gba_t *g, line_t *l, unsigned ctrl)
+static const uint8_t sizes[][2] = {{8, 8},   {16, 16}, {32, 32}, {64, 64}, {16, 8},  {32, 8},
+                                   {32, 16}, {64, 32}, {8, 16},  {8, 32},  {16, 32}, {32, 64}};
+
+/* OAM writes flush the batch. Keep hardware order, horizontal clipping
+ * and the per-line cost of objects outside the visible columns. */
+void gba_objects(const gba_t *g, uint8_t *list, unsigned first, unsigned count)
 {
-    static const uint8_t sizes[][2] = {{8, 8},   {16, 16}, {32, 32}, {64, 64}, {16, 8},  {32, 8},
-                                       {32, 16}, {64, 32}, {8, 16},  {8, 32},  {16, 32}, {32, 64}};
+    for (unsigned i = 0; i < 128; i++) {
+        const uint16_t *o = g->oam + 4 * i;
+        unsigned a = o[0], shape = a >> 14;
+        if ((a & 0x300) == 0x200 || shape == 3 || ((a >> 10) & 3) == 3)
+            continue;
+        unsigned height = sizes[shape * 4 + (o[1] >> 14)][1] << ((a >> 9) & 1);
+        /* Y wraps at 256. The top lies in this batch or an earlier top
+         * still covers the first row. */
+        if (((first - a) & 255) < height || ((a - first) & 255) < count)
+            *list++ = i;
+    }
+    *list = 128;
+}
+
+static void sprites(gba_t *g, line_t *l, unsigned ctrl, const uint8_t *list)
+{
     int budget = ctrl & 32 ? 954 : 1210;
     unsigned shown = REG(0x4a) >> 8;
     const uint8_t *tiles = g->vram + 65536;
-    for (const uint16_t *o = g->oam; o < g->oam + 512; o += 4) {
+    for (unsigned cursor = 0;; ++cursor) {
+        unsigned i = list ? list[cursor] : cursor;
+        if (i == 128)
+            break;
+        const uint16_t *o = g->oam + 4 * i;
         unsigned a = o[0];
         int y = (g->line - a) & 255;
         if (y >= 128 || (a & 0x300) == 0x200 || (y >= 64 && !(a & 512))) {
             /* Unused objects often share their first attribute. None can reach
              * this line, regardless of size, so the rest of the run costs no dots. */
-            while (o < g->oam + 512 - 16 && o[4] == a && o[8] == a && o[12] == a && o[16] == a)
-                o += 16;
+            while (!list && cursor < 124 && o[4] == a && o[8] == a && o[12] == a && o[16] == a)
+                o += 16, cursor += 4;
             continue;
         }
         unsigned b = o[1], t = o[2], shape = a >> 14, mode = (a >> 10) & 3;
@@ -393,6 +416,11 @@ static void effect(gba_t *g, line_t *l, unsigned effects, unsigned kind)
 }
 void gba_render(gba_t *g, gba_line_t out)
 {
+    gba_render_list(g, out, NULL);
+}
+
+void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
+{
     line_t l;
     unsigned ctrl = REG(0), mode = ctrl & 7;
     if (ctrl & 128) {
@@ -408,7 +436,7 @@ void gba_render(gba_t *g, gba_line_t out)
     if (split)
         memset(l.window, REG(0x4a) & ALL, WIDTH);
     if (ctrl & 4096)
-        sprites(g, &l, ctrl);
+        sprites(g, &l, ctrl, list);
     for (int i = 1; i >= 0; i--) {
         if (!(ctrl & (8192 << i)) || !within(g->line, REG(0x44 + 2 * i)))
             continue;
