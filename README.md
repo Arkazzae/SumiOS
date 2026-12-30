@@ -44,7 +44,7 @@ It starts with six apps: Clock, Calculator, QR codes, Level, Keyboard and Mouse,
   <img src="brand/apps.webp" width="100%" alt="The Cardputer turns over like a card between five apps. Its keys play chords in Synth, it tilts while Level shows the angle, its keys steer a ship in a NES game, a swing casts the line in Fishing, and the arrows turn the dial in Radio.">
 </picture>
 
-[Game Boy](apps/gameboy) with Game Boy Color, [NES](apps/nes), [SNES](apps/snes), [PICO-8](apps/p8), [Sega 8-bit](apps/sms) and [PC Engine](apps/pce) play cartridges from the card and come with [six games of our own](games). [Passwords](targets/s3/app.md#passwords-and-2fa) keeps logins and 2FA codes. [Keyboard and Mouse](targets/s3/usb/README.md) works over USB and [Bluetooth](docs/owner/bluetooth.md).
+[Game Boy](apps/gameboy) with Game Boy Color, [GBA](apps/gba), [NES](apps/nes), [SNES](apps/snes), [PICO-8](apps/p8), [Sega 8-bit](apps/sms) and [PC Engine](apps/pce) play cartridges from the card and come with [seven games of our own](games). [Passwords](targets/s3/app.md#passwords-and-2fa) keeps logins and 2FA codes. [Keyboard and Mouse](targets/s3/usb/README.md) works over USB and [Bluetooth](docs/owner/bluetooth.md).
 
 <table>
   <tr>

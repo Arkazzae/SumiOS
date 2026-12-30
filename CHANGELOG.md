@@ -4,6 +4,10 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+## 0.1.0-alpha.10 (2026-12-31)
+
+Choose from 49 apps, including nine new ones. Six come preinstalled. This update adds notifications, a screen lock and four new emulators.
+
 ### Added
 
 - [Torch](apps/torch) lights the screen in white, warm white or red. Use the arrows for colour and brightness, and `Enter` to turn the light off or on.
@@ -44,6 +48,12 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - Wikipedia, GitHub and other services with long certificate chains connect faster. SumiOS does the heavy part of checking such a chain once and remembers it until the restart.
 
 ### Fixed
+
+- Apps installed from the previous release keep opening offline after the Store refreshes its list.
+- Notes keeps the hint on an empty list after Tab and waits for a pause in typing before retrying a failed save.
+- Backspace at the start of a note keeps the text out of the filename. If the file changed on the card, Notes saves edits in a numbered copy.
+- When a move fails while replacing a file, Files keeps the previous contents. If the card is removed during the move, look for a backup named `SUMI0.BAK` through `SUMI9.BAK` in the destination folder.
+- Calendar keeps the last week of the month visible when it asks for a memory card.
 
 - Recorder no longer stops with a sound error right after `Enter`. It gets the file ready before it turns the microphone on, and short waits for the memory card no longer end a recording. The last words before you stop or pause are kept, and so is a recording that fills up the card.
 - Tuner and Analyser keep listening after a longer pause instead of closing with a sound error.
