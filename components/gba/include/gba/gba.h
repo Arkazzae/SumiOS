@@ -74,7 +74,7 @@ typedef struct {
     gba_line_t out;
     unsigned first;
 } gba_rows_t;
-typedef struct {
+typedef struct gba {
     /* What every instruction needs comes first, within reach of a short load. */
     gba_cpu_t cpu;
     uint8_t wait[2][2][16];
@@ -116,6 +116,10 @@ typedef struct {
     void *user;
     gba_rows_t *rows;
     unsigned queued;
+    struct gba_jit *jit;
+#ifdef GBA_IRAM
+    gba_result_t (*resident_frame)(struct gba *, unsigned, gba_line_t);
+#endif
 } gba_t;
 gba_result_t gba_init(gba_t *, size_t bytes, void *user, unsigned rom_size, gba_rom_t, gba_swap_t);
 gba_result_t gba_frame(gba_t *, unsigned pad, gba_line_t);

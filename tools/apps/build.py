@@ -296,6 +296,35 @@ def check_code(symbols, code, image):
     return list(stubs.values())
 
 
+def check_iram(audit, elf, names, decoded, image):
+    """Prove that the two address ranges adjusted in the GBA app contain
+    only genuine pointers at the locations the runtime will rewrite."""
+    for name in (".rodata", ".text"):
+        expected, actual = elf.section(name), audit.section(name)
+        if expected.address != actual.address or elf.contents(expected) != audit.contents(actual):
+            raise Refused("the IRAM audit and the release disagree")
+    data, end = names["__app_iram_data"], names["__app_iram_data_end"]
+    pool, first, last = names["__app_iram_start"], names["instructions"], names["__app_iram_end"]
+    if not (data < end and pool < first <= names["gba_frame_body"] < last
+            and not (data | end | pool | first | last) & 3):
+        raise Refused("invalid IRAM layout")
+    pointers = {offset for section, offset, kind, _, _ in audit.relocations()
+                if kind == 1 and section.name in (".text", ".rodata")}  # R_XTENSA_32
+    for start, stop, base in ((data, end, DATA), (pool, first, CODE)):
+        for address in range(start, stop, 4):
+            value, = struct.unpack_from("<I", image, address - base)
+            if (data <= value < end or pool <= value < last) and address not in pointers:
+                raise Refused(f"constant at {address:#x} looks like an IRAM pointer")
+    for address, op, args in decoded:
+        if first <= address < last:
+            if op == "call8":
+                raise Refused("a direct call could leave the IRAM copy")
+            if op == "l32r":
+                literal = int(args.split(",")[1].split()[0], 16)
+                if not pool <= literal < first or literal & 3:
+                    raise Refused("IRAM instruction uses a literal outside its pool")
+
+
 def own_component(folder, root):
     """The component that only this app uses and compiles into its package: the core of a bundled
     emulator, or the picture decoders of Files."""
@@ -369,10 +398,14 @@ def build(folder, out):
              str(work)], "tools/text/make.py")
         sources.append(work / "text.c")
     sources += [SDK / "libc.c", SDK / "stubs.S"]
+    fast = folder == ROOT / "apps/gba"
+    if fast:
+        extra.append("-DGBA_IRAM")
     objects = []
     for source in sources:
         prefix = core.name + "-" if core and source.parent == core / "src" else ""
-        obj = work / (prefix + source.name + ".o")
+        hot = fast and prefix and source.name in ("cpu.c", "machine.c", "bus.c", "mix.c")
+        obj = work / (prefix + source.name + ("-iram.o" if hot else ".o"))
         run([CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}", "-c", str(source), "-o", str(obj)],
             f"compiling {source.name}")
         objects.append(obj)
@@ -382,13 +415,16 @@ def build(folder, out):
     has_table(table, ident, objects[:-2])
     rom = tool(Path(__file__).with_name("rom.py"))
     elf_path = work / f"{ident}.elf"
-    run([CC, "-nostdlib", "-nostartfiles", *map(str, objects), "-o", str(elf_path),
-         f"-Wl,-T,{SDK / 'app.ld'}",
-         f"-Wl,--defsym=os_app_data={DATA:#x}", f"-Wl,--defsym=os_app_code={CODE:#x}",
-         f"-Wl,--defsym=os_app_size={PAGES_MAX * PAGE:#x}", f"-Wl,--defsym=start={start:#x}",
-         *(f"-Wl,--defsym={name}={address:#x}"
-           for symbols in (rom.LIBGCC, rom.LIBC) for name, address in symbols.items()),
-         "-Wl,--gc-sections", f"-Wl,-u,{table}", f"-Wl,-Map={work / 'map.txt'}"], "linking")
+    # Keep long calls through the literal pool in the movable routines.
+    link = [CC, "-nostdlib", "-nostartfiles", *map(str, objects),
+            *(["-Wl,--no-relax"] if fast else []),
+            f"-Wl,-T,{SDK / 'app.ld'}",
+            f"-Wl,--defsym=os_app_data={DATA:#x}", f"-Wl,--defsym=os_app_code={CODE:#x}",
+            f"-Wl,--defsym=os_app_size={PAGES_MAX * PAGE:#x}", f"-Wl,--defsym=start={start:#x}",
+            *(f"-Wl,--defsym={name}={address:#x}"
+              for symbols in (rom.LIBGCC, rom.LIBC) for name, address in symbols.items()),
+            "-Wl,--gc-sections", f"-Wl,-u,{table}", f"-Wl,-Map={work / 'map.txt'}"]
+    run([*link, "-o", str(elf_path)], "linking")
 
     elf = read_elf(elf_path)
     allocated = [s for s in elf.sections if s.flags & 2 and s.size]
@@ -414,7 +450,12 @@ def build(folder, out):
     image += bytes(start - len(image)) + raw
     if len(image) != code_end:
         raise Refused(f"the image has {len(image)} bytes, but the code ends at {code_end}")
-    stubs = check_code(symbols, disassembly(elf_path, first), image)
+    decoded = disassembly(elf_path, first)
+    stubs = check_code(symbols, decoded, image)
+    if fast:
+        audit = work / "iram.elf"
+        run([*link, "-Wl,--emit-relocs", "-o", str(audit)], "checking IRAM references")
+        check_iram(read_elf(audit), elf, symbols, decoded, image)
 
     if not start <= app - DATA <= code - 24:
         raise Refused(f"{table} is not among the constants")

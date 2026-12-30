@@ -1,6 +1,21 @@
 #pragma once
 #include "gba/gba.h"
 #include <string.h>
+#if defined(__XTENSA__) || defined(GBA_JIT_MODEL)
+#define GBA_JIT 1
+#ifdef GBA_IRAM
+gba_result_t gba_frame_body(gba_t *, unsigned, gba_line_t);
+#endif
+size_t gba_jit_init(gba_t *, size_t);
+typedef struct {
+    const uint8_t *ip;
+    int left;
+    unsigned next;
+} gba_chunk_t;
+gba_chunk_t gba_jit_run(gba_t *, const uint8_t *, int, unsigned, bool);
+#else
+#define GBA_JIT 0
+#endif
 #define NEG   0x80000000u
 #define ZERO  0x40000000u
 #define CARRY 0x20000000u

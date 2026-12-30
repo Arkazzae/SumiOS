@@ -22,6 +22,20 @@ microSD. There is no global mutable state.
   table of labels (GNU C). It can run common Thumb pairs together, checking
   the event deadline and the end of the code window between instructions.
   The two halves of a long call can still be interrupted.
+- On the ESP32-S3 a [block compiler](src/jit.c) translates frequently
+  reached runs of 5–24 ARM or Thumb instructions into Xtensa LX7 code.
+  It keeps low guest registers in native registers and omits flag updates
+  overwritten before the end of the run. The code has no guest-controlled
+  branches. The interpreter retains control of jumps, I/O and exceptions.
+  Before entry, the core checks the original instruction bytes, resolves up
+  to six memory transfers to checked pointers and verifies the cycle budget.
+  A stale block, a page miss or a pending event falls back to the interpreter.
+- The compiler uses a fixed 8 KiB arena at the end of the caller's block
+  when enough internal SRAM is available. The S3 app can also copy the CPU,
+  bus, machine and mixer routines and their literal pool to internal SRAM.
+  The package builder checks relocations against a second link of the same
+  bytes before allowing this. Both optimizations trade cartridge cache
+  space for faster execution. Smaller allocations can run without either.
 - The ARM and Thumb handlers share the memory access code to keep more
   instructions in the LX7's 16 KiB instruction cache. Reads return both
   the value and the remaining clocks. The common interrupt path saves and
@@ -56,7 +70,10 @@ block, interrupted instruction pairs, IRQ stacks and registers, timer events,
 wait loops, copies across pages, 6000 rows of made-up scenes, writes between
 rows, a working set larger than RAM, card access, the save chips and a scripted
 flight. The loops in C run against the interpreter with a mixer made up for
-the test.
+the test. The host tests also decode the generated Xtensa instructions and
+compare register and flag results against the interpreter for 2048 randomized
+blocks. Separate checks cover modified code, event deadlines, memory accesses
+and returning to the launcher from the game list after saving.
 [Sun Run](../../games/sunrun.py) has cumulative frame hashes from the Rust core.
 The app and simulator use the checked-in cartridge. Only rebuilding the game
 needs Clang's ARM assembler.

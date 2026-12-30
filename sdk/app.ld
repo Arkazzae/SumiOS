@@ -9,6 +9,11 @@ SECTIONS
 {
     .rodata os_app_data + start : AT(os_app_data + start)
     {
+        /* Optional SRAM copy. Its byte-addressed constants stay together. */
+        __app_iram_data = .;
+        *-iram.o(.rodata .rodata.*)
+        . = ALIGN(4);
+        __app_iram_data_end = .;
         *(.rodata .rodata.*)
         . = ALIGN(4);
     }
@@ -17,8 +22,16 @@ SECTIONS
     code = LOADADDR(.rodata) + SIZEOF(.rodata);
     .text code - os_app_data + os_app_code : AT(code)
     {
-        *(.literal .literal.*)
+        /* Keep the movable literal pool adjacent to its instructions.
+           Both move by the same amount, preserving L32R displacements. */
+        *(EXCLUDE_FILE (*-iram.o) .literal EXCLUDE_FILE (*-iram.o) .literal.*)
+        . = ALIGN(4);
+        __app_iram_start = .;
+        *-iram.o(.literal .literal.*)
         instructions = .;
+        *-iram.o(.text .text.*)
+        . = ALIGN(4);
+        __app_iram_end = .;
         *(.text .text.*)
         . = ALIGN(4);
     }

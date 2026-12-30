@@ -300,7 +300,17 @@ static void draw_line(gba_t *g, gba_line_t out)
     if (g->queued == GBA_ROWS || g->line == 159)
         gba_flush_rows(g);
 }
+#ifdef GBA_IRAM
 gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
+{
+    if (g->resident_frame)
+        return g->resident_frame(g, pad, out);
+    return gba_frame_body(g, pad, out);
+}
+gba_result_t gba_frame_body(gba_t *g, unsigned pad, gba_line_t out)
+#else
+gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
+#endif
 {
     g->reads = g->writes = 0;
     g->strange[0] = g->strange[1] = NULL;
