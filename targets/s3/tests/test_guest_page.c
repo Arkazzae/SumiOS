@@ -619,8 +619,10 @@ static void refusals(void)
     fresh();
     put("Other.bin");
     boot();
+    unsigned before_yield = yields_asked;
     yield_fails = true;
     copy(false);
+    CHECK_EQ(yields_asked, before_yield + 1);
     refused(LINK_GUEST_FLASH);
     yield_fails = false;
     store_full = true;

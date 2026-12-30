@@ -258,6 +258,7 @@ static _Alignas(4) uint8_t scratch[S3_STORE_SCRATCH];
 static void fresh(void)
 {
     s3_app_close();
+    CHECK_EQ(stops, starts);
     s3_files_release();
     memset(disk, 0xff, sizeof disk);
     reset_io();

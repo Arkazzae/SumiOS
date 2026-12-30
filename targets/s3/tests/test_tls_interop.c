@@ -245,17 +245,14 @@ static size_t sign(EVP_PKEY *key, const EVP_MD *md, int salt, const uint8_t *tex
     return n;
 }
 
-static unsigned calls;
-
 static bool check(const uint8_t *n, size_t n_size, uint32_t e, const uint8_t *sig, size_t sig_size,
                   int salt, unsigned hash_size, const uint8_t *hash)
 {
     tls_rsa_job_t job;
     if (!tls_rsa_start(&job, n, n_size, e, sig, sig_size))
         return false;
-    calls = 1;
     while (!tls_rsa_step(&job, n, n_size, 40000))
-        ++calls;
+        continue;
     return tls_rsa_result(&job, n, n_size, salt, hash_size, hash);
 }
 

@@ -159,6 +159,7 @@ static bool clean(const svc_conn_t *c)
 /* Outside a fiber nothing waits. */
 static void outside(void)
 {
+    unsigned closes = closed_conn;
     svc_room_stats_t before = svc_room_stats();
     svc_conn_t *a = svc_conn_take();
     REQUIRE_CONN(a);
@@ -171,10 +172,12 @@ static void outside(void)
     svc_conn_give(a);
     CHECK_EQ(svc_room_stats().used, 0);
     svc_conn_give(NULL);
+    CHECK_EQ(closed_conn, closes + 1);
     svc_conn_t *b = svc_conn_take();
     CHECK(b == a);
     CHECK(clean(b));
     svc_conn_give(b);
+    CHECK_EQ(closed_conn, closes + 2);
 }
 
 /* First come, first served, and a later arrival does not jump the line

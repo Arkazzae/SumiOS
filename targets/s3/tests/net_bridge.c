@@ -96,7 +96,6 @@ bool s3_home_change(const shell_settings_t *next)
 static ip_stack_t services;
 static ip_link_t station;
 static bool on_air; /* The Portal runs over Wi-Fi, or did. */
-static const uint8_t *arrived;
 static unsigned arrived_size;
 
 static void write16(unsigned value)
@@ -109,6 +108,7 @@ ip_stack_t *svc_net_stack(void) { return &services; }
 ip_link_t *svc_net_link(void) { return station.up ? &station : NULL; }
 
 #ifdef S3_WIFI_SHOWN
+static const uint8_t *arrived;
 static uint8_t leaving[IP_FRAME];
 static uint8_t *air_buffer(void *context) { (void)context; return leaving; }
 static bool air_submit(void *context, unsigned size)
@@ -860,10 +860,12 @@ int main(int argc, char **argv)
                 assert(f && os_write(f, "-----", 5) && os_close(f));
             }
             volume_private = false;
+#ifdef S3_WIFI_SHOWN
         } else if (on_air) {
             assert(size >= 14 && size <= IP_FRAME && fread(input, 1, size, stdin) == size);
             arrived = input;
             arrived_size = size;
+#endif
         } else {
             /* With the top bit, one more frame follows in the same block. */
             enum { FIRST = 12 + 8 + 4 * (NCM_FRAMES + 1) };

@@ -320,7 +320,6 @@ static void service(void *arg)
 
 /* ---- Toolkit's requests, through the real job layer ----------------------------- */
 
-static bool hidden; /* As a build in which the rows are not shown. */
 static _Alignas(16) uint8_t app_page[16384];
 
 void s3_app_account(int says);
@@ -366,6 +365,7 @@ void erase_bytes(void *memory, size_t count)
 
 #ifndef WIFI_PATH
 /* As in system.c, which this test does without. */
+static bool hidden; /* As a build in which the rows are not shown. */
 bool s3_wifi_system_ask(link_request_t *request);
 bool s3_wifi_system_ask(link_request_t *request)
 {
@@ -748,7 +748,9 @@ int main(void)
             os_cancel();
             break;
         case 'h':
+#ifndef WIFI_PATH
             hidden = in[0];
+#endif
             break;
         default:
             return 1;
