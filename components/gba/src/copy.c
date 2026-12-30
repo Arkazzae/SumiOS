@@ -7,18 +7,43 @@
 #include "flags.h"
 
 /* A copy must run forward byte by byte, including when a previously
- * written byte is the next source. Stay inside two already mapped pages.
+ * written byte is the next source. Stay inside each page.
  * Leave the last iteration, the next loop observation and any instruction
  * crossing the event boundary to the interpreter. IWRAM contains the code,
  * so the EWRAM store cannot affect a pending instruction. */
 static unsigned copy_run(gba_t *g, uint32_t from, uint32_t to, unsigned count, int *left,
-                         unsigned core)
+                         unsigned core, uint32_t *last)
 {
     if (to >> 24 != 2 || count < 3 || g->loop.watch || g->loop.left < 3)
         return 0;
-    const gba_link_t *out = &g->link[1][(to >> PAGE_BITS) & (GBA_LINKS - 1)];
-    if (out->tag != to >> PAGE_BITS)
+    /* The caller counts fetches, refills and interlocks. Add both data waits. */
+    unsigned clocks = core + cost(g, from, 1, false) + 3;
+    unsigned n = (*left - 1) / clocks;
+    if (n >= count)
+        n = count - 1;
+    if (n >= g->loop.left)
+        n = g->loop.left - 1;
+    if (n > GBA_PAGE - (from & INSIDE))
+        n = GBA_PAGE - (from & INSIDE);
+    if (n > GBA_PAGE - (to & INSIDE))
+        n = GBA_PAGE - (to & INSIDE);
+    if (n < 2)
         return 0;
+    const gba_link_t *out = &g->link[1][(to >> PAGE_BITS) & (GBA_LINKS - 1)];
+    if (out->tag != to >> PAGE_BITS) {
+        /* A back reference within a uniform page often copies zeroes
+         * into zeroes. If the distance preserves its repeating word,
+         * no load or store would allocate a slot or change the page. */
+        unsigned tag = (to >> PAGE_BITS) & (WORK_PAGES - 1);
+        uint32_t v = g->fill[tag];
+        if (((from ^ to) >> PAGE_BITS) || g->resident[tag] ||
+            (g->back[tag] && !(g->back[tag] & 0x8000)) || rotate(v, (to - from) * 8) != v)
+            return 0;
+        *last = (v >> (((from + n - 1) & 3) * 8)) & 255;
+        g->loop.left -= n;
+        *left -= n * clocks;
+        return n;
+    }
     const uint8_t *read;
     uint32_t pattern = ~0u;
     unsigned src = from >> 24;
@@ -43,19 +68,6 @@ static unsigned copy_run(gba_t *g, uint32_t from, uint32_t to, unsigned count, i
             return 0;
         read = (const uint8_t *)(in->base + from);
     }
-    /* The caller counts fetches, refills and interlocks. Add both data waits. */
-    unsigned clocks = core + cost(g, from, 1, false) + 3;
-    unsigned n = (*left - 1) / clocks;
-    if (n >= count)
-        n = count - 1;
-    if (n >= g->loop.left)
-        n = g->loop.left - 1;
-    if (n > GBA_PAGE - (from & INSIDE))
-        n = GBA_PAGE - (from & INSIDE);
-    if (n > GBA_PAGE - (to & INSIDE))
-        n = GBA_PAGE - (to & INSIDE);
-    if (n < 2)
-        return 0;
     uint8_t *write = (uint8_t *)(out->base + to);
     if (read)
         for (unsigned i = 0; i < n; i++)
@@ -63,6 +75,7 @@ static unsigned copy_run(gba_t *g, uint32_t from, uint32_t to, unsigned count, i
     else
         for (unsigned i = 0; i < n; i++)
             write[i] = pattern >> (((from + i) & 3) * 8);
+    *last = write[n - 1];
     g->loop.left -= n;
     *left -= n * clocks;
     return n;
@@ -79,11 +92,9 @@ int gba_arm_copy(gba_t *g, const uint8_t *ip, int left)
         a == t || a == d || a == n || t == d || t == n || d == n)
         return left;
     uint32_t *r = g->cpu.r;
-    unsigned k = copy_run(g, r[a] - r[d], r[a], r[n], &left, 7);
+    unsigned k = copy_run(g, r[a] - r[d], r[a], r[n], &left, 7, &r[t]);
     if (k) {
         r[a] += k;
-        const gba_link_t *l = &g->link[1][((r[a] - 1) >> PAGE_BITS) & (GBA_LINKS - 1)];
-        r[t] = *(const uint8_t *)(l->base + r[a] - 1);
         r[n] = minus(&g->cpu, r[n] - k + 1, 1);
     }
     return left;
@@ -158,12 +169,10 @@ int gba_thumb_copy(gba_t *g, const uint8_t *ip, int left)
         t == n || t == end || n == end)
         return left;
     uint32_t *r = g->cpu.r;
-    unsigned k = copy_run(g, r[a], r[b], r[n] - r[end], &left, 10);
+    unsigned k = copy_run(g, r[a], r[b], r[n] - r[end], &left, 10, &r[t]);
     if (k) {
         r[a] += k;
         r[b] += k;
-        const gba_link_t *l = &g->link[1][((r[b] - 1) >> PAGE_BITS) & (GBA_LINKS - 1)];
-        r[t] = *(const uint8_t *)(l->base + r[b] - 1);
         r[n] -= k;
         minus(&g->cpu, r[n], r[end]);
     }
@@ -193,14 +202,12 @@ int gba_stack_copy(gba_t *g, const uint8_t *ip, int left)
         return left;
     unsigned from = args[0], to = args[1];
     /* 17 fetches, two refills, four interlocks and six IWRAM accesses. */
-    unsigned k = copy_run(g, from, to, args[2], &left, 31);
+    unsigned k = copy_run(g, from, to, args[2], &left, 31, &r[3]);
     if (k) {
         args[0] = r[2] = from + k;
         args[1] = r[1] = plus_small(&g->cpu, to + k - 1, 1);
         args[2] -= k;
         r[0] = frame + 4;
-        const gba_link_t *l = &g->link[1][((to + k - 1) >> PAGE_BITS) & (GBA_LINKS - 1)];
-        r[3] = *(const uint8_t *)(l->base + to + k - 1);
     }
     return left;
 }

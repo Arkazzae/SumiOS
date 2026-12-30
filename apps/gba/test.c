@@ -1496,15 +1496,27 @@ static void byte_loops(void)
         0x6801, 0x6832, 0x7813, 0x700b, 0x3201, 0x6032, 0x3101, 0x6001, 0xe7ed,
     };
     static const uint16_t wait[] = {0x881a, 0x2a03, 0xd9fc}; /* LDRH, CMP #3, BLS */
-    for (unsigned trial = 0; trial < 24; trial++)
+    for (unsigned trial = 0; trial < 48; trial++)
         for (unsigned limit = 40; limit < 1233; limit += 17) {
             unsigned kind = trial % 12;
+            bool uniform = trial >= 24;
+            if (uniform)
+                kind = trial % 3 == 2 ? 7 : trial % 3;
             uint32_t expect = 0;
             for (unsigned single = 0; single < 2; single++) {
                 CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
                 unsigned to = kind == 6 ? 0x030011cc : 0x020001cc;
-                for (unsigned i = 0; i < 7; i++)
-                    gba_store(g, to - 7 + i, 69 + i, 1);
+                unsigned distance = 7;
+                if (uniform) {
+                    /* One, two and four byte periods, then a misaligned
+                     * back reference that has to materialize the page. */
+                    static const uint32_t fill[] = {0, 0x9d579d57, 0x12345678, 0x12345678};
+                    unsigned variant = trial / 3 % 4;
+                    distance = variant == 3 ? 1 : 1u << variant;
+                    gba_uniform(g, 0, fill[variant]);
+                } else
+                    for (unsigned i = 0; i < 7; i++)
+                        gba_store(g, to - 7 + i, 69 + i, 1);
                 gba_chip(g, GBA_FLASH128);
                 g->bank = 1;
                 g->identify = kind == 4;
@@ -1528,7 +1540,7 @@ static void byte_loops(void)
                 } else if (kind == 7) {
                     g->cpu.psr |= THUMB;
                     g->cpu.r[6] = 0x03001000;
-                    wr32(g->iwram + 4096, to - 7);
+                    wr32(g->iwram + 4096, to - distance);
                     wr32(g->iwram + 4100, to);
                     wr32(g->iwram + 4104, 17);
                     memcpy(g->iwram, spilled, sizeof spilled);
@@ -1542,15 +1554,15 @@ static void byte_loops(void)
                         memcpy(g->iwram, each, sizeof each);
                 } else if (kind) {
                     g->cpu.psr |= THUMB;
-                    g->cpu.r[4] = kind == 1 ? to - 7 : 0x0e000000;
+                    g->cpu.r[4] = kind == 1 ? to - distance : 0x0e000000;
                     memcpy(g->iwram, thumb, sizeof thumb);
                 } else {
-                    g->cpu.r[4] = 7;
+                    g->cpu.r[4] = distance;
                     memcpy(g->iwram, arm, sizeof arm);
                 }
                 /* Start observing at the first back edge as well as running
                  * uninterrupted. A moving pointer must never put the CPU to sleep. */
-                g->loop.left = trial < 12 ? 250 : 1;
+                g->loop.left = trial % 24 < 12 ? 250 : 1;
                 g->stop = limit;
                 while (g->cycles < limit && !g->error) {
                     g->limit = single ? g->cycles + 1 : limit;
@@ -1571,6 +1583,8 @@ static void byte_loops(void)
                 h = noted(h, g->io, sizeof g->io);
                 h = noted(h, &g->timed, sizeof g->timed);
                 h = noted(h, g->ticks, sizeof g->ticks);
+                h = noted(h, g->resident, sizeof g->resident);
+                h = noted(h, g->fill, sizeof g->fill);
                 h = noted(h, g->pool, g->used * GBA_PAGE);
                 if (single)
                     CHECK_EQ(h, expect);
