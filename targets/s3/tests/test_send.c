@@ -680,11 +680,14 @@ static void scaled(void)
     draw();
     for (unsigned frame = 0; frame < 4; ++frame) {
         for (unsigned y = 0; y < 160; ++y) {
-            uint16_t line[W];
-            for (unsigned x = 0; x < W; ++x)
-                src[y][x] = line[x] = (uint16_t)rand() & 32767;
+            _Alignas(4) uint16_t buffer[W + 1];
+            uint16_t *line = buffer + (y & 1);
+            for (unsigned x = 0; x < W; ++x) {
+                unsigned c = rand() & 32767;
+                src[y][x] = line[x] = y && frame && y % 7 ? src[y - 1][x] : c;
+            }
             CHECK(s3_send_line(y, line));
-            memset(line, 0, sizeof line);
+            memset(buffer, 0, sizeof buffer);
         }
         s3_send_acquire();
         CHECK_EQ(whole, frame);
@@ -712,8 +715,54 @@ static void scaled(void)
     healthy();
 }
 
+/* Let presentation drain the last rows. Only the central strips are
+ * needed until someone touches the surface or an overlay is shown. */
+static void centre(void)
+{
+    boot();
+    CHECK(s3_send_ready());
+    s3_send_open(true);
+    s3_g0_enter();
+    s3_send_acquire();
+    draw();
+    memcpy(handed, pixels, sizeof handed);
+    for (unsigned frame = 0; frame < 8; ++frame) {
+        if (frame == 3) {
+            s3_send_acquire();
+            draw();
+            memcpy(handed, pixels, sizeof handed);
+        }
+        if (frame == 5) {
+            plan.plain = false;
+            CHECK(!show(true));
+            plan.plain = true;
+        }
+        unsigned before = model.dma_transfers;
+        uint16_t line[W];
+        for (unsigned x = 0; x < W; ++x)
+            line[x] = frame;
+        for (unsigned y = 0; y < 160; ++y)
+            CHECK(s3_send_line(y, line));
+        for (unsigned y = 0; y < H; ++y)
+            for (unsigned x = 19; x < W - 19; ++x)
+                handed[y][x] = (uint16_t)(frame << 11);
+        CHECK(s3_send(NULL));
+        CHECK(!s3_send_ready());
+        left();
+        CHECK(s3_send_ready());
+        CHECK_EQ(differences(), 0);
+        CHECK_EQ(model.dma_transfers - before, frame == 0 || frame == 3 || frame == 5 ? 15 : 13);
+        CHECK(!s3_send_lost());
+    }
+    CHECK(s3_g0_leave());
+    s3_send_close();
+    CHECK(s3_send_ready());
+    healthy();
+}
+
 int main(void)
 {
+    centre();
     monitor();
     scaled();
     direct();

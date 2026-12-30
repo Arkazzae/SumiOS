@@ -155,12 +155,6 @@ const char *gba_load(machine_t *m)
         m->index[x] = pos >> 5;
         m->weight[x] = pos & 31;
     }
-    /* The low ten bits hold red and green. Leave space for the five
-     * fractional bits of each channel during bilinear interpolation. */
-    for (unsigned i = 0; i < 1024; i++) {
-        unsigned green = i >> 5;
-        m->colours[i] = ((i & 31) << 11) | ((2 * green + (green >> 4)) << 21);
-    }
     m->ready = true;
     os_entry_t e;
     if (!m->rom)
@@ -229,9 +223,12 @@ void gba_close(machine_t *m)
 
 /* Five spare bits per component for bilinear scaling into the LCD surface.
  * Keep just the first horizontal pass for the next pair of lines. */
-static inline uint32_t expand(const machine_t *m, unsigned c)
+static inline uint32_t expand(unsigned c)
 {
-    return m->colours[c & 1023] | (c >> 10);
+    /* The fast path has a colour table beside its line queue. Keeping a
+     * second table here would cost the cartridge cache eight pages. */
+    unsigned green = (c >> 5) & 31;
+    return ((c & 31) << 11) | ((2 * green + (green >> 4)) << 21) | (c >> 10);
 }
 static inline uint32_t mix(uint32_t a, uint32_t b, unsigned w)
 {
@@ -255,12 +252,12 @@ static void stretch(machine_t *m, const uint16_t *line, uint16_t *out, unsigned 
     memcpy(m->source, line, sizeof m->source);
     const uint16_t *at = line;
     const uint8_t *index = m->index, *weight = m->weight;
-    uint32_t right = expand(m, *at), *previous = m->previous, *end = previous + LCD_W;
+    uint32_t right = expand(*at), *previous = m->previous, *end = previous + LCD_W;
     while (previous < end) {
         const uint16_t *pair = line + *index++;
-        uint32_t left = pair == at ? right : expand(m, *pair);
+        uint32_t left = pair == at ? right : expand(*pair);
         at = pair + 1;
-        right = expand(m, *at);
+        right = expand(*at);
         uint32_t bottom = mix(left, right, *weight++);
         if (out) {
             uint32_t c = mix(*previous, bottom, w);
@@ -272,6 +269,8 @@ static void stretch(machine_t *m, const uint16_t *line, uint16_t *out, unsigned 
 static void scanline(void *user, unsigned y, const uint16_t *line)
 {
     machine_t *m = user;
+    if (!y)
+        m->drawn = true;
     if (!y || m->scaling) {
         m->scaling = os_frame_bgr555(y, line);
         if (m->scaling)
@@ -295,19 +294,18 @@ static void scanline(void *user, unsigned y, const uint16_t *line)
 
 const char *gba_play(machine_t *m, gfx_surface_t *screen, uint16_t buttons)
 {
+    m->drawn = false;
     m->surface = screen;
     m->gba->rows = &m->rows;
     m->row = 0;
     m->next_y = 16 * 160 / 135 - 16;
     gba_result_t result = gba_frame(m->gba, buttons, screen ? scanline : NULL);
-    if (m->scaling) {
-        os_frame_acquire();
-        m->scaling = false;
-    }
+    /* Only mark the range below. Presentation will join the last rows. */
+    m->scaling = false;
     if (result == GBA_OK)
         m->frames++;
     m->surface = NULL;
-    if (screen)
+    if (m->drawn)
         gfx_surface_dirty(screen, LCD_X, LCD_X + LCD_W);
     return report(result);
 }

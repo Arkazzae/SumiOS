@@ -28,6 +28,8 @@ void s3_send_open(bool emulator);
 /* The app will acquire the pixels before writing. Until close CPU1 can
  * read them directly between presentation and the next acquisition. */
 void s3_send_acquire(void);
+/* A hint before starting a picture. No wait and no ownership change. */
+bool s3_send_ready(void);
 bool s3_send_line(unsigned y, const uint16_t *line);
 /* Before the arena is given back: the last picture has left and CPU1 is in its
  * reset. */
@@ -57,6 +59,7 @@ bool s3_send_news(uint32_t out[3]);
 static inline void s3_send_open(bool emulator) { (void)emulator; }
 static inline void s3_send_close(void) {}
 static inline void s3_send_acquire(void) {}
+static inline bool s3_send_ready(void) { return true; }
 static inline bool s3_send_line(unsigned y, const uint16_t *line) { (void)y; (void)line; return false; }
 static inline bool s3_send(const desktop_t *d) { (void)d; return false; }
 static inline void s3_send_pause(void) {}

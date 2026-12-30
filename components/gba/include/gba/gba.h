@@ -117,6 +117,9 @@ typedef struct gba {
     gba_rows_t *rows;
     unsigned queued;
     struct gba_jit *jit;
+    /* Optional presentation check at the start of visible lines, after
+     * VBlank has run. False skips only the display of this frame. */
+    bool (*video_ready)(void);
 #ifdef GBA_IRAM
     gba_result_t (*resident_frame)(struct gba *, unsigned, gba_line_t);
 #endif

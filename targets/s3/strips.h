@@ -8,12 +8,12 @@
 /* Sixteen columns from `x`, from what `of` points to. */
 typedef void s3_compose_t(const void *of, unsigned x, uint16_t *strip);
 
-/* The columns from `x` up to `end`. From 0 it starts the picture, up to GFX_W it
- * waits until all of it has left. Between two parts of a picture the last two
- * strips are still queued. False if the picture failed.
- *
- * Inlined, so that no call goes through a pointer: ramcheck.py follows CPU1. */
-static inline __attribute__((always_inline)) bool s3_strips(s3_compose_t *compose, const void *of, unsigned x, unsigned end)
+/* A region can leave an equal margin untouched on both sides. The
+ * opening part sets the panel window and the closing part waits for the
+ * last strip. At hand-over two strips may still be queued. Keep the two
+ * parts inlined so ramcheck can follow CPU1 without a callback. */
+static inline __attribute__((always_inline)) bool s3_region(
+    s3_compose_t *compose, const void *of, unsigned x, unsigned end, unsigned margin, bool open, bool close)
 {
     for (; x < end; x += S3_DISPLAY_COLUMNS) {
         uint16_t *strip;
@@ -23,9 +23,9 @@ static inline __attribute__((always_inline)) bool s3_strips(s3_compose_t *compos
         compose(of, x, strip);
         /* The window is asked for with the first strip ready, as the
          * refresh does not wait for a late start. */
-        if (!x) {
+        if (open && x == margin) {
             int us;
-            while ((us = s3_display_window(0, GFX_W)) > 0)
+            while ((us = s3_display_window(margin, GFX_W - 2 * margin)) > 0)
                 for (uint32_t from = cycles(); cycles() - from < (uint32_t)us * s3_ticks_us;) {}
             if (us < 0)
                 return false;
@@ -33,7 +33,12 @@ static inline __attribute__((always_inline)) bool s3_strips(s3_compose_t *compos
         if (!s3_display_send(S3_DISPLAY_COLUMNS))
             return false;
     }
-    if (end == GFX_W)
+    if (close)
         while (s3_display_poll()) {}
     return !s3_display_failed();
+}
+
+static inline __attribute__((always_inline)) bool s3_strips(s3_compose_t *compose, const void *of, unsigned x, unsigned end)
+{
+    return s3_region(compose, of, x, end, 0, x == 0, end == GFX_W);
 }

@@ -26,11 +26,17 @@ static void waitcnt(gba_t *g, unsigned v)
 }
 static void request(gba_t *g, unsigned timing)
 {
-    for (unsigned i = 0; i < 4; i++) {
-        unsigned off = 0xba + i * 12, v = REG(off);
-        if ((v & 0x8000) && ((v >> 12) & 3) == timing)
-            g->dma_ready |= 1u << i;
-    }
+    /* Each channel has one enable bit and a two-bit start condition.
+     * Check the four control registers without walking their address fields. */
+    unsigned match = 0x8000 | (timing << 12);
+    if ((REG(0xba) & 0xb000) == match)
+        g->dma_ready |= 1;
+    if ((REG(0xc6) & 0xb000) == match)
+        g->dma_ready |= 2;
+    if ((REG(0xd2) & 0xb000) == match)
+        g->dma_ready |= 4;
+    if ((REG(0xde) & 0xb000) == match)
+        g->dma_ready |= 8;
 }
 static void dma(gba_t *g, unsigned i)
 {
@@ -153,8 +159,8 @@ void gba_sync(gba_t *g)
     g->timed = g->cycles;
     if (!g->timers || !delta)
         return;
-    for (unsigned i = 0; i < 4; i++) {
-        if (!(g->timers >> i & 1)) {
+    for (unsigned i = 0, active = g->timers; active; ++i, active >>= 1) {
+        if (!(active & 1)) {
             over = 0;
             continue;
         }
@@ -186,8 +192,8 @@ void gba_sync(gba_t *g)
 static unsigned due(const gba_t *g)
 {
     unsigned least = ~0u;
-    for (unsigned i = 0; i < 4; i++) {
-        if (!(g->timers >> i & 1) || !(REG(258 + i * 4) & 64))
+    for (unsigned i = 0, active = g->timers; active; ++i, active >>= 1) {
+        if (!(active & 1) || !(REG(258 + i * 4) & 64))
             continue;
         unsigned j = i;
         while (j && (REG(258 + j * 4) & 132) == 132)
@@ -329,6 +335,8 @@ gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
         if (y == 227)
             REG(4) &= ~1;
         if (!y) {
+            if (out && g->video_ready && !g->video_ready())
+                out = NULL;
             for (unsigned i = 0; i < 4; i++)
                 g->ref[i] =
                     (int32_t)sign_ext(io32(g, 0x28 + (i / 2) * 16 + (i & 1) * 4) & 0xfffffff, 28);

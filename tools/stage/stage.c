@@ -176,6 +176,11 @@ bool os_frame_bgr555(unsigned y, const uint16_t *line)
     return false;
 }
 
+bool os_frame_ready(void)
+{
+    return true;
+}
+
 void os_frame_acquire(void)
 {
     /* Frame presentation is synchronous on the host. */

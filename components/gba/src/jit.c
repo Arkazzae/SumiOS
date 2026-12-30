@@ -458,6 +458,24 @@ static block_t *compile(jit_t *j, unsigned pc, const uint8_t *ip, unsigned bytes
 #if defined(GBA_JIT_MODEL)
 void gba_jit_model(const uint8_t *, gba_cpu_t *, uint8_t *const *);
 #endif
+/* Recheck every instruction. Blocks and their saved words are aligned,
+ * but a Thumb target can start on the second halfword. */
+static bool unchanged(const uint8_t *ip, const uint8_t *source, unsigned size)
+{
+    if (!((uintptr_t)ip & 3)) {
+        while (size >= 4) {
+            if (*(const word_t *)ip != *(const word_t *)source)
+                return false;
+            ip += 4;
+            source += 4;
+            size -= 4;
+        }
+    }
+    for (unsigned i = 0; i < size; i += 2)
+        if (*(const half_t *)(ip + i) != *(const half_t *)(source + i))
+            return false;
+    return true;
+}
 static bool execute(gba_t *g, const block_t *b, const uint8_t *ip, unsigned step, int *left,
                     unsigned next)
 {
@@ -466,7 +484,7 @@ static bool execute(gba_t *g, const block_t *b, const uint8_t *ip, unsigned step
     unsigned size = b->count * step;
     unsigned cycles = next + (b->count - 1u) * g->fetch[0] + b->extra;
     if (size >= (unsigned)(g->end - ip) || cycles >= (unsigned)*left ||
-        memcmp(ip, source, size))
+        !unchanged(ip, source, size))
         return false;
     uint8_t *p[REFS];
     for (unsigned i = 0; i < b->refs; i++) {

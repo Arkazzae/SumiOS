@@ -106,6 +106,7 @@ bool s3_g0_leave(void)
 }
 bool s3_send_line(unsigned y, const uint16_t *line) { (void)y; (void)line; return false; }
 void s3_send_acquire(void) {}
+bool s3_send_ready(void) { return true; }
 
 void s3_send_open(bool emulator)
 {

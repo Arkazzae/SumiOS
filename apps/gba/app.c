@@ -408,7 +408,9 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
          * A frame without video never acquires the LCD surface. */
         int limit = a->all_frames ? 2 : 1;
         for (int i = 0; i < limit && now >= a->next; i++) {
-            bool skip = !a->all_frames && m->frames - a->shown < 4 && now >= a->next + period;
+            bool optional = !a->all_frames && m->frames - a->shown < 4;
+            bool skip = optional && now >= a->next + period;
+            m->gba->video_ready = optional ? os_frame_ready : NULL;
             a->error = gba_play(m, skip ? NULL : s, a->held | a->tapped);
             if (a->error) {
                 /* Keep what the game has saved so far. */
@@ -421,7 +423,7 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
                 }
                 return now;
             }
-            if (!skip)
+            if (m->drawn)
                 a->shown = m->frames;
             a->tapped = 0;
             a->next += period;
