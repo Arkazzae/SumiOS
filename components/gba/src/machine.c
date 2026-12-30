@@ -163,9 +163,13 @@ void gba_sync(gba_t *g)
             over = 0;
             continue;
         }
-        unsigned a = 256 + i * 4, v = REG(a + 2), n = 0;
+        unsigned a = 256 + i * 4, v = REG(a + 2), n;
         if (i && (v & 4))
             n = over;
+        else if (!(v & 3)) {
+            n = delta + g->ticks[i];
+            g->ticks[i] = 0;
+        }
         else {
             unsigned s = gba_prescale(v);
             g->ticks[i] += delta;
@@ -190,9 +194,12 @@ void gba_sync(gba_t *g)
  * chained. The timers are in step with the clock. */
 static unsigned due(const gba_t *g)
 {
+    if (!((REG(258) | REG(262) | REG(266) | REG(270)) & 64))
+        return ~0u;
     unsigned least = ~0u;
-    for (unsigned i = 0, active = g->timers; active; ++i, active >>= 1) {
-        if (!(active & 1) || !(REG(258 + i * 4) & 64))
+    for (unsigned mask = g->timers; mask; mask &= mask - 1) {
+        unsigned i = __builtin_ctz(mask);
+        if (!(REG(258 + i * 4) & 64))
             continue;
         unsigned j = i;
         while (j && (REG(258 + j * 4) & 132) == 132)

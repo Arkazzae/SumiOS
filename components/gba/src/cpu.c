@@ -675,8 +675,13 @@ static __attribute__((noinline)) void thumb(gba_t *g)
         [0x28 ... 0x2f] = &&op_28,
         [0x30 ... 0x37] = &&op_30,
         [0x38 ... 0x3f] = &&op_38,
-        [0x40 ... 0x43] = &&op_40,
-        [0x44 ... 0x47] = &&op_44,
+        [0x40 ... 0x41] = &&op_40,
+        [0x42] = &&op_42,
+        [0x43] = &&op_40,
+        [0x44] = &&op_44,
+        [0x45] = &&op_45,
+        [0x46] = &&op_46,
+        [0x47] = &&op_47,
         [0x48 ... 0x4f] = &&op_48,
         [0x50 ... 0x51] = &&op_50,
         [0x52 ... 0x53] = &&op_52,
@@ -807,6 +812,11 @@ op_38:
     d = (op >> 8) & 7;
     r[d] = minus_small(c, r[d], op & 255);
     THUMB_NEXT(at_plain, 0);
+op_42:
+    if ((op & 192) == 128) {
+        minus(c, r[d], r[(op >> 3) & 7]);
+        goto compared;
+    }
 op_40: {
     uint32_t b = r[(op >> 3) & 7];
     unsigned k = (op >> 6) & 15;
@@ -839,9 +849,6 @@ op_40: {
     case 9:
         r[d] = minus(c, 0, b);
         goto plain;
-    case 10:
-        minus(c, v, b);
-        goto compared;
     case 11:
         plus(c, v, b);
         goto plain;
@@ -861,29 +868,34 @@ op_40: {
     }
     goto result;
 }
-op_44: {
+op_45:
+    r[15] = address(g, ip) + 2;
+    minus(c, r[d | ((op >> 4) & 8)], r[(op >> 3) & 15]);
+    goto compared;
+op_47:
+    r[15] = address(g, ip) + 2;
+    t = r[(op >> 3) & 15];
+    bus = false;
+    if (t & 1)
+        goto jump;
+    c->psr &= ~THUMB;
+    goto far;
+op_44:
+    r[15] = address(g, ip) + 2;
+    d |= (op >> 4) & 8;
+    t = r[(op >> 3) & 15] + r[d];
+    goto move;
+op_46:
     r[15] = address(g, ip) + 2;
     d |= (op >> 4) & 8;
     t = r[(op >> 3) & 15];
-    unsigned k = (op >> 8) & 3;
-    if (k == 1) {
-        minus(c, r[d], t);
-        goto plain;
-    }
-    bus = false;
-    if (k == 3) {
-        if (t & 1)
-            goto jump;
-        c->psr &= ~THUMB;
-        goto far;
-    }
-    if (!k)
-        t += r[d];
-    if (d == 15)
+move:
+    if (d == 15) {
+        bus = false;
         goto jump;
+    }
     r[d] = t;
-    goto plain;
-}
+    THUMB_NEXT(at_plain, 0);
 op_48:
     d = (op >> 8) & 7;
     a = ((address(g, ip) + 2) & ~3u) + (op & 255) * 4;
@@ -990,7 +1002,7 @@ op_bc: {
             ip += 2;
             left -= next;
             next = g->fetch[1];
-            goto op_44;
+            goto op_47;
         }
         goto data;
     }
@@ -1023,11 +1035,12 @@ compared:
     op = fetch(ip, true);
     d = op & 7;
     ip += 2;
-    if (op >> 10 != 0x34)
-        goto *table[op >> 8];
-    if ((op & 512 ? c->carry : !c->zero) != ((op >> 8) & 1))
-        goto branch;
-    goto plain;
+    if (op >> 9 == 0x68) {
+        if ((!c->zero) != ((op >> 8) & 1))
+            goto branch;
+        THUMB_NEXT(at_plain, 0);
+    }
+    goto *table[op >> 8];
 op_d0:
     if (!c->zero)
         goto branch;
@@ -1155,6 +1168,12 @@ called:
 branch:
     to = ip + 2 + (int8_t)op * 2;
 taken:
+    /* The polling and copy loops all branch backwards. */
+    if ((uintptr_t)to > (uintptr_t)ip && (uintptr_t)to < (uintptr_t)end) {
+        left -= next + g->jump;
+        next = g->fetch[0];
+        goto arrived;
+    }
     if (to < ip && !--g->loop.left) {
         left = round_trip(g, address(g, ip) - 2, next, left);
         if (g->loop.asleep) {
@@ -1186,6 +1205,7 @@ local:
         next = block.next;
     }
 #endif
+arrived:
     ip = to;
     if (left > 0)
         goto dispatch;

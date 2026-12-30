@@ -638,6 +638,8 @@ static void pairs(void)
     static const uint16_t code[][2] = {
         {0x2800, 0xd002}, {0x2801, 0xd101}, {0x4288, 0xd202}, {0x2801, 0xd301},
         {0x0400, 0x0c01}, {0x0600, 0x1601}, {0xf000, 0xf803}, {0xbc01, 0x4700},
+        {0x4508, 0xd000}, {0x4580, 0xd102}, {0x4288, 0xd001}, {0x4288, 0xd101},
+        {0x4680, 0x4642}, {0x4408, 0x4641}, {0x4288, 0xd3ff}, {0x4288, 0xd0fe},
         {0x0040, 0x1840}, {0x0001, 0x1808}, {0x07c1, 0x1848}, {0x0040, 0x1a08},
     };
     for (unsigned i = 0; i < sizeof code / sizeof *code; i++)
@@ -1270,6 +1272,67 @@ static void wrapped_tiles(void)
             CHECK_EQ(hash, want);
         }
     }
+}
+
+/* Half speed and reverse scaling. The left edge can start outside
+ * the bitmap. Index zero leaves the backdrop visible. */
+static void scaled_bitmap(void)
+{
+    begin(GBA_SRAM);
+    g->line = 0;
+    REG(0) = 4 | (1 << 10);
+    g->ref[1] = 9 << 8;
+    REG(0x24) = 0;
+    for (unsigned i = 0; i < 256; i++)
+        g->palette[i] = 0x8000 | (5 + i);
+    for (unsigned page = 0; page < 2; page++) {
+        REG(0) = 4 | (page << 4) | (1 << 10);
+        uint8_t *row = g->vram + page * 40960 + 9 * 240;
+        for (unsigned x = 0; x < 240; x++)
+            row[x] = x % 9 ? x + page : 0;
+        for (int step = -512; step <= 512; step += 64) {
+            REG(0x20) = step;
+            int first = step < 0 ? 249 : -10;
+            g->ref[0] = first * 256;
+            uint16_t expected[240];
+            for (int x = 0; x < 240; x++) {
+                int pos = first * 256 + step * x;
+                expected[x] = 5 + (pos < 0 || pos >= 240 * 256 ? 0 : row[pos / 256]);
+            }
+            hash = 0;
+            capture(NULL, 0, expected);
+            uint32_t want = hash;
+            hash = 0;
+            gba_render(g, capture);
+            CHECK_EQ(hash, want);
+        }
+    }
+}
+
+/* A change to an undivided clock keeps ticks already accumulated.
+ * The next enabled timer may be separated from it by an inactive one. */
+static void timer_change(void)
+{
+    begin(GBA_SRAM);
+    g->cycles = g->timed = 0;
+    gba_io(g, 0x100, 0xfff0, 0xffff);
+    gba_io(g, 0x102, 129, 0xffff);
+    gba_io(g, 0x108, 0xff00, 0xffff);
+    gba_io(g, 0x10a, 192, 0xffff);
+    g->cycles = 15;
+    gba_sync(g);
+    CHECK_EQ(g->ticks[0], 15);
+    gba_io(g, 0x102, 128, 0xffff);
+    g->cycles = 19;
+    gba_sync(g);
+    CHECK_EQ(g->ticks[0], 0);
+    CHECK_EQ(REG(0x100), 0xfff3);
+    CHECK_EQ(REG(0x108), 0xff13);
+    CHECK_EQ(REG(0x202) & 32, 0);
+    g->cycles = 256;
+    gba_sync(g);
+    CHECK_EQ(REG(0x108), 0xff00);
+    CHECK_EQ(REG(0x202) & 32, 32);
 }
 
 /* Lines of scenes made up at random: tiles, sprites, windows, mosaic and blending in
@@ -2118,6 +2181,8 @@ int main(void)
     fades();
     solid_tiles();
     wrapped_tiles();
+    scaled_bitmap();
+    timer_change();
     pacing();
     library();
     chips();

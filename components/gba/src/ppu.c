@@ -424,6 +424,60 @@ static void transform(gba_t *g, line_t *l, unsigned n, unsigned cfg, unsigned mo
     bool isdeep = l->deep, wrap = cfg & 8192, mosaic = (cfg & 64) && mx > 1;
     a += from * pa;
     b += from * pc;
+    /* Horizontal scaling of an indexed bitmap stays on one source row.
+     * Zero is transparent, even over a lower-priority object. */
+    if (mode == 4 && !mosaic && !pc) {
+        if ((b >> 8) >= 160)
+            return;
+        const uint8_t *row = page + (b >> 8) * WIDTH;
+        for (int x = from; x < to; x++, a += pa) {
+            unsigned u = a >> 8;
+            if (u < WIDTH && row[u])
+                put(l, x, layer | (g->palette[row[u]] & 32767), isdeep);
+        }
+        return;
+    }
+    /* An unrotated tile row needs one map lookup per tile. */
+    if (mode < 3 && !mosaic && !pc && pa == 256) {
+        unsigned v = b >> 8;
+        if (v >= size && !wrap)
+            return;
+        v &= size - 1;
+        unsigned base = (unsigned)(map - g->vram) + (v >> 3) * (size >> 3);
+        block += 8 * (v & 7);
+        for (int x = from; x < to;) {
+            unsigned u = a >> 8;
+            int width = 8 - (u & 7);
+            if (width > to - x)
+                width = to - x;
+            a += width * 256;
+            if (u < size || wrap) {
+                unsigned entry = base + ((u & (size - 1)) >> 3);
+                const uint8_t *p = g->vram + block + 64 * g->vram[entry & 65535] + (u & 7);
+                for (int i = 0; i < width; i++)
+                    if (p[i])
+                        put(l, x + i, layer | (g->palette[p[i]] & 32767), isdeep);
+            }
+            x += width;
+        }
+        return;
+    }
+    if (mode < 3 && !mosaic) {
+        unsigned base = (unsigned)(map - g->vram);
+        const uint8_t *tiles = g->vram + block;
+        for (int x = from; x < to; x++, a += pa, b += pc) {
+            unsigned u = a >> 8, v = b >> 8;
+            if (!wrap && (u | v) >= size)
+                continue;
+            u &= size - 1;
+            v &= size - 1;
+            unsigned entry = base + (v >> 3) * (size >> 3) + (u >> 3);
+            unsigned at = 64 * g->vram[entry & 65535] + 8 * (v & 7) + (u & 7);
+            if (tiles[at])
+                put(l, x, layer | (g->palette[tiles[at]] & 32767), isdeep);
+        }
+        return;
+    }
     for (int x = from; x < to; x++, a += pa, b += pc) {
         unsigned u = a >> 8, v = b >> 8, color;
         if (mosaic) {
