@@ -5,7 +5,12 @@
 #endif
 #include "internal.h"
 
-static bool transfer(gba_t *g, unsigned tag, uint8_t *page, bool write)
+/* The low bits of back are a one-based sector number. A temporary
+ * sector may hold two compressed pages. For such pages fill holds
+ * the other tag and a checksum of this half, never a pointer. */
+enum { SLOT = 0xfff, BOTH = 0x2000, SECOND = 0x1000 };
+_Static_assert(GBA_WRITABLE <= (int)SLOT, "one sector per writable page fits");
+static bool io_page(gba_t *g, unsigned slot, uint8_t *page, bool write)
 {
     if (!g->swap) {
         gba_fail(g, GBA_MEMORY);
@@ -19,22 +24,30 @@ static bool transfer(gba_t *g, unsigned tag, uint8_t *page, bool write)
         gba_fail(g, GBA_BUSY);
         return false;
     }
-    if (!g->back[tag])
-        g->back[tag] = ++g->swapped;
-    if (g->swap(g->user, (g->back[tag] - 1) * GBA_PAGE, page, write))
+    if (g->swap(g->user, (slot - 1) * GBA_PAGE, page, write))
         return true;
     gba_fail(g, GBA_IO);
     return false;
+}
+static bool transfer(gba_t *g, unsigned tag, uint8_t *page, bool write)
+{
+    unsigned slot = g->back[tag];
+    if (!io_page(g, slot ? slot : g->swapped + 1, page, write))
+        return false;
+    if (!slot)
+        g->back[tag] = ++g->swapped;
+    return true;
 }
 /* What a slot holds. */
 enum { WRITABLE = 1, CHANGED = 2, REUSED = 4 };
 /* A packed record is a tag and a byte count (16 bits each), then groups
  * of up to eight tokens. A set bit in the group header selects a two-byte
- * match (distance minus one, length minus three). Only our encoder writes
- * this private buffer. Neither the cartridge nor the card supplies tokens.
+ * match (distance minus one, length minus three). The last record has a fixed
+ * address. It holds a page waiting for a second half of a sector.
  * Each packed page keeps its old file slot, if any, in the low bits of
  * back. While PACKED is set, fill is a byte offset instead of a pattern. */
-enum { PACKED = 0x4000, MAX_PACK = GBA_PAGE / 2 };
+enum { PACKED = 0x4000, MAX_PACK = GBA_PAGE / 2,
+       PENDING = GBA_PACK_PENDING };
 
 static unsigned encode(const uint8_t *in, uint8_t *dst)
 {
@@ -74,33 +87,120 @@ static unsigned encode(const uint8_t *in, uint8_t *dst)
         dst[at++] = 0;
     return at <= MAX_PACK ? at : 0;
 }
-void gba_unpack_page(const gba_t *g, unsigned tag, uint8_t *out)
+/* Data from the scratch file has to stay inside its half even if
+ * the medium fails. Check match distance and length before copying. */
+static bool decode(const uint8_t *p, const uint8_t *end, uint8_t *out)
 {
-    const uint8_t *p = g->pack + g->fill[tag] + 4;
     for (unsigned i = 0; i < GBA_PAGE;) {
+        if (p == end)
+            return false;
         unsigned mask = *p++;
         for (unsigned k = 1; k < 256 && i < GBA_PAGE; k <<= 1) {
             if (mask & k) {
+                if (end - p < 2)
+                    return false;
                 unsigned d = *p++ + 1, n = *p++ + 3;
+                if (d > i || n > GBA_PAGE - i)
+                    return false;
                 for (unsigned t = 0; t < n; t++, i++)
                     out[i] = out[i - d];
-            } else
+            } else {
+                if (p == end)
+                    return false;
                 out[i++] = *p++;
+            }
         }
     }
+    return true;
+}
+void gba_unpack_page(const gba_t *g, unsigned tag, uint8_t *out)
+{
+    const uint8_t *p = g->pack + g->fill[tag];
+    decode(p + 4, p + rd16(p + 2), out);
+}
+static uint16_t page_check(const uint8_t *p)
+{
+    unsigned v = 1;
+    for (unsigned i = 0; i < MAX_PACK; ++i)
+        v = (v * 31 + p[i]) & 65535;
+    return v;
+}
+bool gba_unpack_half(const gba_t *g, unsigned tag, const uint8_t *block, uint8_t *out)
+{
+    const uint8_t *p = block + ((g->back[tag] & SECOND) ? MAX_PACK : 0);
+    return page_check(p) == (g->fill[tag] >> 16) && decode(p, p + MAX_PACK, out);
+}
+static bool reload(gba_t *g, unsigned tag, uint8_t *page)
+{
+    unsigned back = g->back[tag];
+    if (!(back & BOTH))
+        return transfer(g, tag, page, false);
+    uint8_t data[GBA_PAGE];
+    if (!io_page(g, back & SLOT, data, false))
+        return false;
+    if (gba_unpack_half(g, tag, data, page))
+        return true;
+    gba_fail(g, GBA_IO);
+    return false;
 }
 static void forget(gba_t *g, unsigned tag)
 {
+    if (g->back[tag] & BOTH) {
+        /* Leave a shared sector to its other owner. The last to
+         * detach can reuse the sector for a later write. */
+        unsigned buddy = g->fill[tag] & 65535;
+        unsigned slot = g->back[tag] & SLOT;
+        g->back[tag] = (g->back[buddy] & (BOTH | SLOT)) == (BOTH | slot) ? 0 : slot;
+    }
     if (!(g->back[tag] & PACKED))
         return;
     unsigned at = g->fill[tag];
     unsigned n = rd16(g->pack + at + 2);
+    if (at == PENDING) {
+        wr16(g->pack + at + 2, 0);
+        g->back[tag] &= ~PACKED;
+        return;
+    }
     g->pack_end -= n;
     memmove(g->pack + at, g->pack + at + n, g->pack_end - at);
     g->back[tag] &= ~PACKED;
     for (; at < g->pack_end; at += rd16(g->pack + at + 2))
         g->fill[rd16(g->pack + at)] = at;
 }
+/* Only a page with no reserved sector can wait here. Its partner
+ * may have one already. Publish both halves only after a successful
+ * write so the pending copy survives an error. */
+static bool spill_pair(gba_t *g, unsigned tag, uint8_t *page, const uint8_t *bytes, unsigned n)
+{
+    uint8_t *pending = g->pack + PENDING;
+    unsigned old = rd16(pending + 2);
+    if (!old) {
+        if (g->back[tag])
+            return transfer(g, tag, page, true);
+        wr16(pending, tag);
+        wr16(pending + 2, n);
+        memcpy(pending + 4, bytes, n - 4);
+        g->back[tag] = PACKED;
+        g->fill[tag] = PENDING;
+        return true;
+    }
+    unsigned mate = rd16(pending);
+    uint8_t block[GBA_PAGE] = {0};
+    memcpy(block, bytes, n - 4);
+    memcpy(block + MAX_PACK, pending + 4, old - 4);
+    unsigned number = g->back[tag];
+    if (!io_page(g, number ? number : g->swapped + 1, block, true))
+        return false;
+    if (!number)
+        number = ++g->swapped;
+    forget(g, mate);
+    g->back[tag] = BOTH | number;
+    g->back[mate] = BOTH | SECOND | number;
+    g->fill[tag] = (unsigned)page_check(block) << 16 | mate;
+    g->fill[mate] = (unsigned)page_check(block + MAX_PACK) << 16 | tag;
+    return true;
+}
+
 /* Make room with at most one write. Keep the smaller pages. */
 static bool packed_write(gba_t *g, unsigned tag, uint8_t *page)
 {
@@ -110,7 +210,7 @@ static bool packed_write(gba_t *g, unsigned tag, uint8_t *page)
     if (!n)
         return transfer(g, tag, page, true);
     n += 4;
-    if (g->pack_end + n > GBA_PACK_BYTES) {
+    if (g->pack_end + n > PENDING) {
         unsigned biggest = n, victim = ~0u;
         for (unsigned at = 0; at < g->pack_end;) {
             unsigned len = rd16(g->pack + at + 2);
@@ -121,7 +221,7 @@ static bool packed_write(gba_t *g, unsigned tag, uint8_t *page)
             at += len;
         }
         if (victim == ~0u)
-            return transfer(g, tag, page, true);
+            return spill_pair(g, tag, page, bytes, n);
         /* A resident copy already has the latest bytes. Mark it dirty
          * because its packed backing is about to disappear. */
         if (g->resident[victim])
@@ -291,7 +391,7 @@ uint8_t *gba_page(gba_t *g, unsigned tag, bool write)
             if (g->back[tag] && !(g->back[tag] & 0x8000)) {
                 if (g->back[tag] & PACKED)
                     gba_unpack_page(g, tag, p);
-                else if (!transfer(g, tag, p, false))
+                else if (!reload(g, tag, p))
                     return NULL;
             } else {
                 uint32_t v = g->fill[tag];
@@ -342,7 +442,7 @@ bool gba_save_page(gba_t *g, unsigned i, void *data, bool load)
     } else if (!g->resident[tag] && g->back[tag] && !(g->back[tag] & 0x8000)) {
         /* A save reads the backing directly and leaves the pool alone. */
         if (!(g->back[tag] & PACKED))
-            return transfer(g, tag, data, false);
+            return reload(g, tag, data);
         gba_unpack_page(g, tag, data);
     } else {
         const uint8_t *p = gba_page(g, tag, false);

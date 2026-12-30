@@ -121,6 +121,54 @@ static void packed_pages(void)
     }
     gba_fill(p, 0x02000000, 262144, 0);
     CHECK_EQ(p->pack_end, 0);
+
+    /* Force several pairs of half sectors. A save is a read, not an
+     * eviction. Neither half can lose its owner on repeated saves. */
+    CHECK_EQ(gba_init(p, sizeof large, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
+    gba_chip(p, GBA_FLASH128);
+    for (unsigned i = 0; i < 256; i++) {
+        memset(expected[i], 0, GBA_PAGE);
+        for (unsigned j = 0; j < 104; j++)
+            expected[i][j] = i + j;
+        CHECK(gba_save_page(p, i, expected[i], true));
+    }
+    unsigned pairs = 0;
+    for (unsigned i = 0; i < 256; i++) {
+        unsigned tag = SAVE_BASE + i, b = p->back[tag];
+        if ((b & 0x3000) != 0x2000 || p->resident[tag])
+            continue;
+        unsigned other = p->fill[tag] & 65535;
+        CHECK(other >= SAVE_BASE && other < GBA_WRITABLE && other != tag);
+        CHECK_EQ(p->back[other], b | 0x1000);
+        unsigned mate = other - SAVE_BASE;
+        for (unsigned j = 0; j < 2; j++) {
+            CHECK(gba_save_page(p, i, got, false));
+            CHECK(!memcmp(got, expected[i], GBA_PAGE));
+            CHECK(gba_save_page(p, mate, got, false));
+            CHECK(!memcmp(got, expected[mate], GBA_PAGE));
+            CHECK_EQ(p->back[tag], b);
+        }
+        /* Corruption of the first half must be reported before a save.
+         * The other half has its own check. */
+        size_t at = ((b & 0xfff) - 1) * GBA_PAGE;
+        pages[at] ^= 1;
+        CHECK(!gba_save_page(p, i, got, false));
+        CHECK_EQ(p->error, GBA_IO);
+        p->error = GBA_OK;
+        CHECK(gba_save_page(p, mate, got, false));
+        CHECK(!memcmp(got, expected[mate], GBA_PAGE));
+        pages[at] ^= 1;
+        memset(expected[i], 0xff, GBA_PAGE);
+        CHECK(gba_save_page(p, i, expected[i], true));
+        CHECK(gba_save_page(p, mate, got, false));
+        CHECK(!memcmp(got, expected[mate], GBA_PAGE));
+        pairs++;
+    }
+    CHECK(pairs > 1);
+    for (unsigned i = 0; i < 256; i++) {
+        CHECK(gba_save_page(p, i, got, false));
+        CHECK(!memcmp(got, expected[i], GBA_PAGE));
+    }
 }
 static void paging(void)
 {
@@ -1171,6 +1219,59 @@ static void solid_tiles(void)
         }
 }
 
+/* Transparent tile runs cross a 32-column boundary. The last map
+ * block wraps to VRAM offset zero, while a narrow map repeats itself.
+ * Cover both horizontal scroll directions and a clipped OBJ layer. */
+static void wrapped_tiles(void)
+{
+    begin(GBA_SRAM);
+    g->line = 0;
+    REG(0) = 0x3100;
+    REG(0x40) = (18 << 8) | 212;
+    REG(0x44) = 1;
+    REG(0x48) = 17;
+    REG(0x4a) = 1;
+    g->palette[0] = 9;
+    g->palette[1] = 3;
+    g->palette[17] = 6;
+    g->palette[257] = 24;
+    g->palette[258] = 25;
+    wr32(g->vram + 16384 + 28, 0x11111111);
+    for (unsigned m = 0; m < 2; m++) {
+        unsigned base = m ? 0 : 31 * 2048;
+        for (unsigned i = 0; i < 32; i++) {
+            unsigned flip = (i == 0 || i == 29) ? 2048 : 0;
+            wr16(g->vram + base + 2 * i, flip | (m << 12) | ((i & 1) << 10));
+        }
+    }
+    wr32(g->vram + 65536, 0x21111111);
+    for (unsigned i = 0; i < 128; i++) {
+        g->oam[4 * i] = i < 4 ? 0 : 512;
+        g->oam[4 * i + 1] = (16 + 64 * i) | ((i & 1) << 12);
+        g->oam[4 * i + 2] = (i & 3) << 10;
+    }
+    for (unsigned wide = 0; wide < 2; wide++) {
+        REG(8) = (wide << 14) | (31 << 8) | 4 | 3;
+        for (unsigned off = 0; off < 512; off++) {
+            REG(0x10) = off;
+            uint16_t expected[240];
+            for (unsigned x = 0; x < 240; x++) {
+                unsigned i = (x + off) >> 3;
+                unsigned c = wide && (i & 32) ? 6 : 3;
+                expected[x] = (i % 32 == 0 || i % 32 == 29) ? c : 9;
+                if (x >= 18 && x < 212 && (x - 16) % 64 < 8)
+                    expected[x] = 24 + (x % 8 == ((x / 64) & 1 ? 0 : 7));
+            }
+            hash = 0;
+            capture(NULL, 0, expected);
+            uint32_t want = hash;
+            hash = 0;
+            gba_render(g, capture);
+            CHECK_EQ(hash, want);
+        }
+    }
+}
+
 /* Lines of scenes made up at random: tiles, sprites, windows, mosaic and blending in
  * all modes. The hash is that of the renderer that worked dot by dot. */
 static void scenes(void)
@@ -2016,6 +2117,7 @@ int main(void)
     scenes();
     fades();
     solid_tiles();
+    wrapped_tiles();
     pacing();
     library();
     chips();

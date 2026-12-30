@@ -210,3 +210,10 @@ void card_spi_stop(void)
     model.fault |= !model.started || model.selected;
     model.started = false;
 }
+
+int card_spi_block(uint8_t *dst, unsigned got, unsigned size)
+{
+    if (!card_spi_transfer(NULL, dst + got, size - got))
+        return -1;
+    return card_crc16(0, dst, size);
+}
