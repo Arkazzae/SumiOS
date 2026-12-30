@@ -40,18 +40,21 @@ microSD. There is no global mutable state.
   instructions in the LX7's 16 KiB instruction cache. Reads return both
   the value and the remaining clocks. The common interrupt path saves and
   restores six registers directly when the stack fits on one IWRAM page.
-- For two byte-copy loops in IWRAM the interpreter can run several whole
-  iterations at once. The ARM loop reads at a fixed distance behind the
-  destination. The Thumb loop advances both addresses and can read a
-  mapped or uniform page of save memory. Both copy forward, including
-  overlaps. The next page, event, watched round and final branch stay
-  with the ordinary handlers.
+- [Copy loops](src/copy.c) in ARM and Thumb code can run several iterations
+  at once. The handlers stay in flash, leaving more SRAM for page data.
+  Copies advance byte by byte, including when a later load reads an earlier
+  store. A copy within a uniform page needs no slot if its distance preserves
+  the repeating word. The interpreter handles page boundaries, events, watched
+  rounds and the last iteration.
 - Sixteen pages each for reads and writes are linked: an access there is a compare
   and a pointer. DMA, CpuSet and LDM move whole runs within a page.
 - A loop that waits for an interrupt may call functions and use the stack. One round
   of it is watched. When registers, flags and memory come back as they were and it
   read nothing that goes on by itself, the processor sleeps until something happens
   and then makes up for the time in whole rounds, to the clock.
+  If the same branch returns with the same fetch timing and changed registers
+  or flags after 64 clocks, the interpreter stops watching and samples again
+  later. Other branches in nested loops retain the longer observation window.
 - Many games mix their sound themselves, in a few loops of ARM code in IWRAM that take
   a quarter to three quarters of the processor's time. [mix.c](src/mix.c) does fourteen
   of these loops in C, whole rounds at a time, with the same registers, flags, memory
