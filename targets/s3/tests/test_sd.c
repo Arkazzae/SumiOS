@@ -1,6 +1,7 @@
 #include "test.h"
 #include "card_model.h"
 #include "../card/sd.h"
+#include "../card/spi.h"
 #include <string.h>
 
 static sd_t card;
@@ -134,8 +135,28 @@ static void stopped(void)
     sd_stop(&card);
 }
 
+static void split_crc(void)
+{
+    static const uint8_t digits[] = "123456789";
+    CHECK_EQ(card_crc16(0, digits, 9), 0x31c3);
+    for (unsigned i = 0; i < SD_BYTES; ++i)
+        out[i] = (uint8_t)(i * 43 + (i >> 4));
+    /* The token poll may have collected any prefix of zero to 15 bytes.
+     * Each subsequent FIFO transfer supplies up to 64 bytes. */
+    for (unsigned size = 16; size <= SD_BYTES; size += SD_BYTES - 16) {
+        uint16_t all = card_crc16(0, out, size);
+        for (unsigned prefix = 0; prefix < 16; ++prefix) {
+            uint16_t crc = card_crc16(0, out, prefix);
+            for (unsigned i = prefix; i < size; i += 64)
+                crc = card_crc16(crc, out + i, size - i < 64 ? size - i : 64);
+            CHECK_EQ(crc, all);
+        }
+    }
+}
+
 int main(void)
 {
+    split_crc();
     for (unsigned n = 0; n < 2; ++n) {
         CHECK(start((card_model_t){.standard = n, .program = program}));
         CHECK_EQ(card.sectors, n ? 16384 : 67108864);

@@ -19,11 +19,15 @@ microSD. There is no global mutable state.
   spans several frames.
 - With a backing file and room for more than 112 pages, [pages.c](src/pages.c)
   reserves 3 KiB for compressed copies of evicted EWRAM and save pages.
-  It keeps short pages in RAM and sends the others to the temporary file,
-  which can grow to 384 KiB. Replacing a larger compressed record takes at
-  most one file write. A resident copy whose backing is removed becomes
-  dirty again. A save can read a compressed page without displacing another
-  page. The 5000-transfer guard still counts actual page transfers.
+  It keeps the shortest records in RAM. The last 260 bytes can hold a
+  pending record until a second compressed page fits beside it in one
+  512-byte temporary sector. A failed write leaves the pending page in RAM.
+  A checksum per half and bounds on every match protect reads from damaged
+  records. Replacing one page leaves the sector with the other owner.
+  The temporary file can grow to 384 KiB. Each eviction writes at most
+  one sector. A resident copy whose backing is removed becomes dirty
+  again. Saves read the backing without releasing either half or displacing
+  another page. The 5000-transfer guard counts actual page transfers.
 - Save in 32 KiB SRAM, Flash of 64 or 128 KiB or a serial EEPROM of 512 bytes or
   8 KiB. The header does not name the chip: the caller tells `gba_chip`. The app
   looks for the version text of Nintendo's save library in the file.
@@ -98,6 +102,10 @@ microSD. There is no global mutable state.
   at a time, from the back to the front and eight dots of a tile at once. Only a row
   with blending keeps the layer of a dot and the dot below it. A solid
   four-bit tile row needs one palette lookup for all eight pixels.
+  A run of transparent tiles can skip two entries at once within the same
+  map row. The key ignores palette changes and horizontal flips, but keeps
+  the vertical flip. Each object priority covers only the columns between
+  its first and last visible object, still clipped by the windows.
   On S3, vector instructions fill the compositing buffers and clear bit
   15 on eight pixels at once. The buffers are local and 16-byte aligned.
   When the caller supplies `gba_rows_t`, the core can draw up to ten rows

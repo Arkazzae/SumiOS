@@ -16,7 +16,7 @@ typedef struct {
     bool semi, deep;
     uint8_t all, some; /* layers that every dot shows and that any dot shows */
     uint8_t orders;    /* of the sprites on this line, and the dots they cover */
-    uint8_t from, to;
+    uint8_t from[4], to[4];
 } line_t;
 /* Each span lies in the aligned scratch line. The S3 vector unit rounds
  * addresses down, so do not pass pixels or buffers owned by the caller. */
@@ -170,18 +170,18 @@ static void sprites(gba_t *g, line_t *l, unsigned ctrl, const uint8_t *list)
             continue;
         if (!l->orders) {
             paint(l->obj, WIDTH, ~0u);
-            l->from = WIDTH;
-            l->to = 0;
+            memset(l->from, WIDTH, 4);
+            memset(l->to, 0, 4);
         }
         unsigned order = (t >> 10) & 3;
         l->orders |= mode == 2 ? 16 : 1 << order;
         l->semi |= mode == 1;
         sprite_t s = {order << 27 | OBJ << 16 | (mode == 1 ? SEMI : 0), left < 0 ? 0 : left,
                       left + boxw > WIDTH ? WIDTH : left + boxw, mode == 2};
-        if (s.from < l->from)
-            l->from = s.from;
-        if (s.to > l->to)
-            l->to = s.to;
+        if (s.from < l->from[order])
+            l->from[order] = s.from;
+        if (s.to > l->to[order])
+            l->to[order] = s.to;
         const uint16_t *pal = g->palette + 256 + (wide ? 0 : (t >> 12) * 16);
         unsigned step = wide ? 2 : 1, pitch = ctrl & 64 ? (w / 8) * step : 32;
         unsigned first = (t & 1023) & (wide && !(ctrl & 64) ? ~1u : ~0u);
@@ -201,6 +201,13 @@ static void sprites(gba_t *g, line_t *l, unsigned ctrl, const uint8_t *list)
                     continue;
                 const word_t *p = (const word_t *)(tiles + (at & 32764));
                 int d = flip ? x + 7 : x;
+                if (!wide && !s.window && x >= s.from && x + 8 <= s.to) {
+                    uint32_t bits = *p;
+                    for (; bits; bits >>= 4, d += go)
+                        if ((bits & 15) && l->obj[d] >> 24 > s.key >> 24)
+                            l->obj[d] = s.key | (pal[bits & 15] & 32767);
+                    continue;
+                }
                 for (unsigned half = 0; half <= wide; half++) {
                     uint32_t bits = p[half];
                     if (wide) {
@@ -262,11 +269,28 @@ HOT void tiles(gba_t *g, line_t *l, unsigned n, unsigned cfg, int from, int to, 
     /* A transparent row stays transparent across palette changes and
      * horizontal flips. Keep the vertical flip as part of its key. */
     unsigned blank = ~0u;
-    for (int x = from - (int)(u & 7); x < to; x += 8, u += 8) {
-        unsigned addr = base + ((u >> 3) & 31) * 2 + (u & 256 ? turn : 0);
-        unsigned t = *(const half_t *)(g->vram + (addr & 65535));
-        if ((t & 0xbff) == blank)
+    /* The span is narrower than one 32-tile map block. Resolve
+     * the two possible rows here, and wrap at most once. */
+    unsigned col = (u >> 3) & 31;
+    const half_t *map = (const half_t *)(g->vram + ((base + (u & 256 ? turn : 0)) & 65535));
+    const half_t *wrap = map + 32;
+    map += col;
+    for (int x = from - (int)(u & 7); x < to; x += 8) {
+        if (map == wrap)
+            map = (const half_t *)(g->vram + ((base + (u & 256 ? 0 : turn)) & 65535));
+        unsigned t = *map++;
+        if ((t & 0xbff) == blank) {
+            /* Skip another pair in the same row when it is also transparent. */
+            if (!((uintptr_t)map & 3)) {
+                uint32_t same = blank * 65537u;
+                while (map != wrap && x + 16 < to &&
+                       (*(const word_t *)map & 0x0bff0bffu) == same) {
+                    map += 2;
+                    x += 16;
+                }
+            }
             continue;
+        }
         unsigned dy = (t & 2048 ? ~y : y) & 7;
         unsigned at = block + ((t & 1023) * 8 + dy) * size;
         if (at >= 65536)
@@ -517,7 +541,7 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
         return;
     }
     l.semi = false;
-    l.orders = l.from = l.to = 0;
+    l.orders = 0;
     l.all = l.some = ALL;
     bool split = ctrl & 0xe000;
     if (split)
@@ -564,7 +588,6 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
                   REG(0x20) == 256 && !REG(0x24) && (unsigned)g->ref[0] < 256 &&
                   (unsigned)g->ref[1] < 160 * 256 && !(l.orders & (14u << (REG(12) & 3)) & 15);
     unsigned back = g->palette[0] & 32767;
-    int from = l.from, to = l.to;
     if (l.deep) {
         paint(l.top, WIDTH, BACK << 16 | back);
         paint(l.below, WIDTH, 0);
@@ -598,10 +621,18 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
         unsigned bit = 31 - __builtin_clz(draw);
         draw ^= 1u << bit;
         if (!(bit & 7)) {
-            for (int x, end = from; end < to && span(&l, OBJ, &x, &end);)
-                for (; x < end && x < to; x++)
-                    if ((l.obj[x] >> 27) == (bit >> 3))
-                        put(&l, x, l.obj[x] & 0xffffff, l.deep);
+            int from = l.from[bit >> 3], to = l.to[bit >> 3];
+            for (int x, end = from; end < to && span(&l, OBJ, &x, &end);) {
+                int stop = end < to ? end : to;
+                if (l.deep) {
+                    for (; x < stop; x++)
+                        if ((l.obj[x] >> 27) == (bit >> 3))
+                            put(&l, x, l.obj[x] & 0xffffff, true);
+                } else
+                    for (; x < stop; x++)
+                        if ((l.obj[x] >> 27) == (bit >> 3))
+                            l.row[x] = l.obj[x];
+            }
             continue;
         }
         unsigned n = (bit & 7) - 1, cfg = REG(8 + 2 * n);
