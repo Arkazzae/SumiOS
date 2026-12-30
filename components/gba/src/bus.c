@@ -64,7 +64,10 @@ static bool evict(gba_t *g, unsigned i)
  * miss marks the linked ones as fresh and lets them be linked again. */
 void gba_unlink(gba_t *g)
 {
-    memset(g->link, 0xff, sizeof g->link);
+    /* A link is usable only on a tag match. Leave the base alone
+     * instead of clearing both arrays one byte at a time. */
+    for (unsigned i = 0; i < GBA_LINKS; i++)
+        g->link[0][i].tag = g->link[1][i].tag = ~0u;
 }
 static void refresh(gba_t *g)
 {

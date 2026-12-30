@@ -530,6 +530,13 @@ static void check_row(void *user, unsigned y, const uint16_t *p)
     for (unsigned x = 0; x < 240; x++)
         CHECK_EQ(p[x], expected);
 }
+static unsigned checks;
+static bool visible(void)
+{
+    CHECK_EQ(g->line, 0);
+    return ++checks == 1;
+}
+
 static void raster(void)
 {
     /* HBlank DMA changes the backdrop, then the forced blank bit.
@@ -546,13 +553,28 @@ static void raster(void)
         gba_store(g, 0x040000b0, 0x03000000, 4);
         gba_store(g, 0x040000b4, target_kind ? 0x04000000 : 0x05000000, 4);
         gba_store(g, 0x040000b8, 0xa2400001, 4);
-        drawn_rows = 0;
+        drawn_rows = checks = 0;
+        g->video_ready = visible;
         CHECK_EQ(gba_frame(g, 0, check_row), GBA_OK);
+        CHECK_EQ(checks, 1);
         CHECK_EQ(g->queued, 0);
         CHECK_EQ(drawn_rows, 160);
         CHECK_EQ(g->line, 160);
         CHECK_EQ(REG(0), 0);
         CHECK_EQ(g->palette[0], target_kind ? 0 : 160);
+        /* Declining a picture must still sample the keys and run to
+         * VBlank. A frame without video never calls the hook. */
+        drawn_rows = 0;
+        CHECK_EQ(gba_frame(g, 1, check_row), GBA_OK);
+        CHECK_EQ(checks, 2);
+        CHECK_EQ(drawn_rows, 0);
+        CHECK_EQ(g->queued, 0);
+        CHECK_EQ(g->line, 160);
+        CHECK_EQ(REG(0x130), 1022);
+        CHECK_EQ(gba_frame(g, 2, NULL), GBA_OK);
+        CHECK_EQ(checks, 2);
+        CHECK_EQ(REG(0x130), 1021);
+        g->video_ready = NULL;
         g->rows = NULL;
     }
 }

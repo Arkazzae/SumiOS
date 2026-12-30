@@ -186,3 +186,4 @@ EXPORT(os_opened)
 /* Let the display finish reading the preceding frame. */
 EXPORT(os_frame_acquire)
 EXPORT(os_frame_bgr555)
+EXPORT(os_frame_ready)

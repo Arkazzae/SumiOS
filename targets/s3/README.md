@@ -415,19 +415,27 @@ A picture takes 13.4 ms on the wire, and an emulator has 16.7 ms for a frame.
 the next frame. The closed radio driver is off while an app holds the arena.
 [core1.c](core1.c) keeps the two users of CPU1 apart.
 
-**Direct display.** GBA 0.1.8 calls [os_frame_acquire](../../sdk/include/sumios/app.h)
-before touching the surface, including menus. This lets CPU0 hand off the
-picture after just two strips. CPU1 reads the remaining 208 columns directly.
-Until the next acquisition, CPU0 can run the game and poll the keyboard. If
-nothing touched the surface, an unobstructed frame stays on screen.
+**Direct display.** GBA calls [os_frame_acquire](../../sdk/include/sumios/app.h)
+before touching the surface, including menus. CPU0 sends two strips. CPU1
+reads the rest directly while CPU0 runs the game and polls the keyboard.
+If nothing touched the surface, an unobstructed frame stays on screen.
 
-CPU0 can also queue source lines of the next 240 × 160 picture with
-`os_frame_bgr555`. CPU1 finishes reading the preceding picture before it
-scales these lines into the same surface. The queue holds up to 27 pending
-lines in the space normally used for the copy. The filter uses the same
-two passes and five fractional bits as GBA's software scaler. The app
-acquires the completed surface before returning from draw. Without a
-second CPU it uses its own scaler.
+CPU0 queues lines of the next 240 × 160 picture with `os_frame_bgr555`.
+CPU1 finishes reading the preceding picture before it scales these lines
+into the same surface. Once the last two strips are in DMA buffers,
+CPU1 can scale queued lines between polls, before the panel finishes
+the transfer. Up to 31 rows fit in the space normally used for the copy.
+The gap in the ring keeps the preceding source row readable,
+so identical rows can reuse the previous horizontal pass. Both passes
+keep the same five fractional bits as GBA's software scaler.
+
+GBA 0.1.9 in Auto checks `os_frame_ready` after VBlank. If it is too early
+to start filling the queue, the game can advance without drawing. At least
+one in five emulated frames still draws. Presentation waits for the last
+rows. After an unobstructed frame the game can update just the middle
+208 columns by streaming lines without acquiring the surface. Any direct
+pixel access through acquire, a badge or a restart restores the full
+240-column window. Without CPU1, GBA scales the picture itself.
 
 **Copied display.** Other large apps can overwrite their frame immediately.
 CPU0 composes the first ten of the 15 strips from the app's frame and sends them.

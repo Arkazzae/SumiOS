@@ -136,7 +136,8 @@ static void sprites(gba_t *g, line_t *l, unsigned ctrl, const uint8_t *list)
         if (mode == 2 && !(ctrl & 32768))
             continue;
         if (!l->orders) {
-            memset(l->obj, NONE, sizeof l->obj);
+            for (unsigned x = 0; x < WIDTH; x++)
+                l->obj[x] = NONE * 0x01010101u;
             l->from = WIDTH;
             l->to = 0;
         }
@@ -226,9 +227,14 @@ HOT void tiles(gba_t *g, line_t *l, unsigned n, unsigned cfg, int from, int to, 
     bool wide = cfg & 128;
     unsigned size = wide ? 8 : 4, last = wide ? 255 : 15;
     unsigned u = scroll + from, turn = cfg & 16384 ? 2048 : 0;
+    /* A transparent row stays transparent across palette changes and
+     * horizontal flips. Keep the vertical flip as part of its key. */
+    unsigned blank = ~0u;
     for (int x = from - (int)(u & 7); x < to; x += 8, u += 8) {
         unsigned addr = base + ((u >> 3) & 31) * 2 + (u & 256 ? turn : 0);
         unsigned t = *(const half_t *)(g->vram + (addr & 65535));
+        if ((t & 0xbff) == blank)
+            continue;
         unsigned dy = (t & 2048 ? ~y : y) & 7;
         unsigned at = block + ((t & 1023) * 8 + dy) * size;
         if (at >= 65536)
@@ -251,7 +257,11 @@ HOT void tiles(gba_t *g, line_t *l, unsigned n, unsigned cfg, int from, int to, 
     if (bits >> (shift) & (mask))                                                                  \
     put(l, x + (at), layer | (pal[bits >> (shift) & (mask)] & (deep ? 32767 : 65535)), deep)
         uint32_t bits = *p;
-        if (!wide && bits) {
+        if (!bits && (!wide || !p[1])) {
+            blank = t & 0xbff;
+            continue;
+        }
+        if (!wide) {
             if (go > 0) {
                 DOT(0, 0, 15);
                 DOT(1, 4, 15);
@@ -271,7 +281,7 @@ HOT void tiles(gba_t *g, line_t *l, unsigned n, unsigned cfg, int from, int to, 
                 DOT(1, 24, 15);
                 DOT(0, 28, 15);
             }
-        } else if (wide)
+        } else
             for (unsigned half = 0; half < 2; half++, bits = p[1]) {
                 if (!bits)
                     continue;
@@ -424,8 +434,8 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
     line_t l;
     unsigned ctrl = REG(0), mode = ctrl & 7;
     if (ctrl & 128) {
-        for (unsigned x = 0; x < WIDTH; x++)
-            l.row[x] = 32767;
+        for (unsigned x = 0; x < WIDTH; x += 2)
+            *(word_t *)(l.row + x) = 0x7fff7fff;
         out(g->user, g->line, l.row);
         return;
     }
@@ -434,7 +444,8 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
     l.all = l.some = ALL;
     bool split = ctrl & 0xe000;
     if (split)
-        memset(l.window, REG(0x4a) & ALL, WIDTH);
+        for (unsigned x = 0; x < WIDTH; x += 4)
+            *(word_t *)(l.window + x) = (REG(0x4a) & ALL) * 0x01010101u;
     if (ctrl & 4096)
         sprites(g, &l, ctrl, list);
     for (int i = 1; i >= 0; i--) {
@@ -455,11 +466,22 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
         l.some = some | some >> 8;
     }
     unsigned effects = REG(0x50), kind = (effects >> 6) & 3;
-    /* Is there a dot that blending changes? */
-    l.deep = l.semi || (effects & ALL && (kind == 1 ? effects >> 8 & ALL
-                                                    : kind && REG(0x54) & 31));
     static const uint8_t backgrounds[] = {15, 7, 12, 4, 4, 4, 0, 0};
     unsigned layers = (ctrl >> 8) & backgrounds[mode] & l.some;
+    unsigned visible = layers | BACK | (l.orders & 15 ? OBJ : 0);
+    unsigned second = (effects >> 8) & visible;
+    bool first = (l.some & 32) && (effects & visible);
+    /* Only carry two layers through the compositor when they can interact.
+     * With full brightness or darkness the original colours do not matter. */
+    if (kind >= 2 && (REG(0x54) & 16) && (l.all & 32) && (effects & visible) == visible &&
+        !(l.semi && second)) {
+        uint32_t colour = kind == 2 ? 0x7fff7fff : 0;
+        for (unsigned x = 0; x < WIDTH; x += 2)
+            *(word_t *)(l.row + x) = colour;
+        out(g->user, g->line, l.row);
+        return;
+    }
+    l.deep = (l.semi && second) || (first && (kind == 1 ? second : kind && REG(0x54) & 31));
     bool bitmap = mode == 4 && layers && (l.all & 4) && !l.deep && !(REG(12) & 64) &&
                   REG(0x20) == 256 && !REG(0x24) && (unsigned)g->ref[0] < 256 &&
                   (unsigned)g->ref[1] < 160 * 256 && !(l.orders & (14u << (REG(12) & 3)) & 15);
@@ -491,7 +513,7 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
      * Draw the highest set bit first: BG3 to BG0, then objects at that priority. */
     /* Copy the four sprite bits at shifts 0, 7, 14 and 21 and take bit 0 of each byte. */
     uint32_t draw = ((l.orders & 15) * 0x00204081u) & 0x01010101u;
-    bool mask = layers && mode < 2; /* Only regular tiles can leave bit 15 set. */
+    bool mask = l.semi || (layers && mode < 2); /* SEMI or a palette bit. */
     while (layers) {
         unsigned n = 31 - __builtin_clz(layers);
         layers ^= 1u << n;

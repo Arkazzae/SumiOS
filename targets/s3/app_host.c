@@ -386,6 +386,11 @@ bool os_frame_bgr555(unsigned y, const uint16_t *line)
     return s3_send_line(y, line);
 }
 
+bool os_frame_ready(void)
+{
+    return s3_send_ready();
+}
+
 void os_frame_acquire(void)
 {
     s3_send_acquire();

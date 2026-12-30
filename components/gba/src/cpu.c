@@ -385,6 +385,13 @@ void gba_drop(gba_t *g)
     if (l->wait < WAIT_MOST)
         l->wait *= 2;
 }
+static inline bool registers_match(const gba_t *g)
+{
+    for (unsigned i = 0; i < 15; i++)
+        if (g->loop.r[i] != g->cpu.r[i])
+            return false;
+    return true;
+}
 static __attribute__((noinline)) int round_trip(gba_t *g, uint32_t pc, unsigned next, int left)
 {
     unsigned cycles = g->limit - left;
@@ -393,7 +400,7 @@ static __attribute__((noinline)) int round_trip(gba_t *g, uint32_t pc, unsigned 
     l->left = 1;
     if (l->watch) {
         if (pc != l->pc || psr != l->psr || next != l->next ||
-            memcmp(l->r, g->cpu.r, sizeof l->r)) {
+            !registers_match(g)) {
             if (cycles - l->cycles > GBA_ROUND)
                 gba_drop(g);
             return g->limit - cycles;
@@ -425,7 +432,8 @@ static __attribute__((noinline)) int round_trip(gba_t *g, uint32_t pc, unsigned 
         }
     } else {
         l->first = cycles;
-        memset(g->link[1], 0xff, sizeof g->link[1]);
+        for (unsigned i = 0; i < GBA_LINKS; i++)
+            g->link[1][i].tag = ~0u;
     }
     memcpy(l->r, g->cpu.r, sizeof l->r);
     l->psr = psr;
@@ -495,9 +503,10 @@ static COMPACT loaded_t read_bus(gba_t *g, uint32_t a, unsigned w, int left)
 static ALWAYS uint32_t load(gba_t *g, uint32_t a, unsigned w, int *left)
 {
     const uint8_t *p;
-    if (a >> 24 == 3)
+    if (a >> 24 == 3) {
         p = g->iwram + (a & (32768 - w));
-    else {
+        *left -= 2; /* IWRAM takes one bus cycle at every width. */
+    } else {
         const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
         if (UNLIKELY(l->tag != a >> PAGE_BITS)) {
             loaded_t got = read_bus(g, a, w, *left);
@@ -505,8 +514,8 @@ static ALWAYS uint32_t load(gba_t *g, uint32_t a, unsigned w, int *left)
             return got.value;
         }
         p = (const uint8_t *)(l->base + (a & (0u - w)));
+        *left -= 1 + cost(g, a, w, false);
     }
-    *left -= 1 + cost(g, a, w, false);
     return w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
 }
 typedef struct {

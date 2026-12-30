@@ -142,6 +142,14 @@ A large app can let the display finish reading the preceding picture while it pr
 
 A turn spent entirely on computation can return without acquiring the surface. The device can then keep the last picture on the display. Keys still reach the app between turns.
 
+## os_frame_ready
+
+```c
+bool os_frame_ready(void);
+```
+
+Check before starting a picture. Returns false when the previous display transfer is likely to block the producer. With line scaling, the queue can accept work shortly before that transfer ends. This is a timing estimate. A large app can then skip rendering and use its turn for simulation or input. This check never waits. It returns true on a synchronous display. You still need [os_frame_acquire](#os_frame_acquire) before accessing the pixels.
+
 ## os_frame_bgr555
 
 ```c
@@ -150,7 +158,7 @@ bool os_frame_bgr555(unsigned y, const uint16_t *line);
 
 After opting in with [os_frame_acquire](#os_frame_acquire), a large app can submit a 240 × 160 picture one line at a time. Pass 240 pixels in BGR555 order, red in bits 0 through 4 and bit 15 clear. Start at `y = 0` and finish at `y = 159`. A successful call copies the input before returning, so the app can reuse its line buffer immediately.
 
-The second CPU scales the picture with bilinear interpolation into columns 19 through 220 and rows 0 through 134. Acquire the frame again before touching the pixels or returning from `draw`. If the first call returns false, draw the picture in software. If the second CPU fails mid-picture, abandon that picture and use the software path on the next turn.
+The second CPU scales the picture with bilinear interpolation into columns 19 through 220 and rows 0 through 134. Acquire the frame again before touching the pixels. If your app only streams lines, return from `draw` directly. The system finishes scaling before presentation and can omit unchanged side panels. If the first call returns false, draw the picture in software. If the second CPU fails mid-picture, abandon that picture and use the software path on the next turn.
 
 ## No global variables
 

@@ -11,9 +11,9 @@ typedef struct {
     char save[OS_PATH_MAX + 1];
     uint32_t size, searched, id;
     gba_chip_t chip;
-    bool found, ready, scaling;
+    bool found, ready, scaling, drawn;
     gfx_surface_t *surface;
-    uint32_t previous[LCD_W], colours[1024];
+    uint32_t previous[LCD_W];
     uint16_t source[240];
     uint8_t index[LCD_W], weight[LCD_W];
     unsigned next_y, row;
