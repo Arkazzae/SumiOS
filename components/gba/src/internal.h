@@ -111,6 +111,9 @@ void gba_taken(gba_cpu_t *, uint32_t, uint32_t);
     X(0x547e, 0, 66, CLIP_128, 0x3c7891af, 0x6835a02c)                                             \
     X(0xe049, 0, 38, ADD_4, 0xa48c5154, 0x3cf30d3f)                                                \
     X(0x7f16, 0, 11, ADD_1, 0xaf13d251, 0x97f1d94d)                                                \
+    X(0xd64d, 0, 40, PACKED_1, 0x9c94e941, 0x94309e2a)                                             \
+    X(0xd64d, 0, 40, PACKED_2, 0x90b2e04d, 0x06032520)                                             \
+    X(0xa725, 0, 19, SINGLE, 0x49247437, 0xd0a19eeb)                                               \
     GBA_MORE_LOOPS(X)
 static inline unsigned gba_key(uint32_t op)
 {

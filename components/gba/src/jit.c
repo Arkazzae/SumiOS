@@ -64,7 +64,7 @@ static size_t resident(gba_t *g, size_t room)
 
 size_t gba_jit_init(gba_t *g, size_t bytes)
 {
-    size_t space = 8192;
+    size_t space = 6144;
     if (bytes < sizeof *g + 4 + 96 * GBA_PAGE + space)
         return bytes;
     size_t at = (bytes - space) & ~(size_t)3;

@@ -411,9 +411,153 @@ static ALONE mixed_t fold(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t
     return leave(g, &way, n, left, r[0], r[2], n ? m.ip : loop + bytes);
 }
 
+/* Four packed multiply-accumulates between an LDM and an STM. The
+ * accumulator of each multiply is the register loaded for that sample.
+ * Advance input only within a linked page. Each group consumes at most
+ * four bytes in the first form, eight in the second. */
+static ALONE mixed_t packed(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t m, bool twice)
+{
+    uint32_t *r = g->cpu.r;
+    unsigned src = r[3] >> 24, off = r[5] & 32767, pc = loop - g->iwram;
+    if (r[5] >> 24 != 3 || (off & 3) || (src != 3 && (src < 8 || src > 13)) ||
+        g->loop.watch || g->loop.left < 2 || r[8] - 5u >= 32768)
+        return m;
+    const sound_t *data = linked(g, r[3]);
+    if (!data)
+        return m;
+    unsigned pos = r[3] & INSIDE;
+    unsigned wait = 1 + g->wait[0][0][src];
+    unsigned capacity = twice ? 8 : 4;
+    int worst = 40 + 9 + 2 + 16 + capacity * wait;
+    uint32_t a = r[6], slope = r[12], phase = r[7], step = r[4], level = r[11];
+    uint32_t mask = ~((int32_t)r[2] >> 1), tmp = r[9];
+    unsigned groups = 0;
+    while (m.left > worst && pos + capacity < GBA_PAGE && off <= 32768 - 16 &&
+           (off + 16 <= pc || off >= pc + bytes + 8) &&
+           r[8] > 4 && g->loop.left > 1) {
+        word_t *p = (word_t *)(void *)(g->iwram + off);
+        unsigned begin = pos;
+        bool multiply = true;
+        m.left -= 40 + 9 + 2;
+        for (unsigned j = 0; j < 4; ++j) {
+            if (multiply) {
+                tmp = phase * slope;
+                m.left -= 2;
+            }
+            if (twice) {
+                tmp = a + ((int32_t)tmp >> 23);
+                a += slope;
+            } else {
+                tmp = (a << 1) + ((int32_t)tmp >> 22);
+            }
+            unsigned reg = j < 2 ? j : j == 2 ? 10 : 14;
+            r[reg] = p[j] + level * tmp;
+            if (tmp)
+                m.left -= 2;
+            phase += step;
+            bool advance = (int32_t)phase >= 0;
+            if (twice && advance)
+                a = data[++pos];
+            if (twice || advance) {
+                if (!twice)
+                    a += slope;
+                slope = data[++pos] - a;
+                multiply = slope != 0;
+            } else
+                multiply = true;
+            phase &= mask;
+        }
+        m.left -= (pos - begin) * wait;
+        p[0] = r[0];
+        p[1] = r[1];
+        p[2] = r[10];
+        p[3] = r[14];
+        off += 16;
+        r[8] -= 4;
+        g->loop.left--;
+        groups++;
+    }
+    if (groups) {
+        r[3] += pos - (r[3] & INSIDE);
+        r[5] += groups * 16;
+        r[6] = a;
+        r[7] = phase;
+        r[9] = tmp;
+        r[12] = slope;
+        gba_taken(&g->cpu, r[8] + 4, 4);
+        GBA_RAN(groups);
+    }
+    return m;
+}
+
+/* A single packed accumulator, addressed backwards from a fixed end.
+ * The branch into the refill routine stays with the interpreter. */
+static ALONE mixed_t single(gba_t *g, const uint8_t *loop, unsigned bytes, mixed_t m)
+{
+    uint32_t *r = g->cpu.r;
+    unsigned src = r[3] >> 24, pc = loop - g->iwram;
+    unsigned n = r[8], start = r[5] - 4 * n, off = start & 32767;
+    if (start >> 24 != 3 || (off & 3) || (src != 3 && (src < 8 || src > 13)) ||
+        g->loop.watch || g->loop.left < 2 || n - 2u >= 8192)
+        return m;
+    const sound_t *data = linked(g, r[3]);
+    if (!data)
+        return m;
+    unsigned pos = r[3] & INSIDE;
+    unsigned wait = 1 + g->wait[0][0][src];
+    uint32_t a = r[6], slope = r[12], phase = r[7], step = r[4], level = r[11];
+    uint32_t count = r[2], tmp = r[9], v = r[0];
+    while (m.left > (int)(28 + 2 * wait) && n > 1 && g->loop.left > 1 && off <= 32768 - 4 &&
+           (off + 4 <= pc || off >= pc + bytes + 8)) {
+        uint32_t next = phase + step;
+        unsigned advance = next >> 23;
+        if (advance && (pos + advance >= GBA_PAGE || (int32_t)count <= (int32_t)advance))
+            break;
+        uint32_t gain = (a << 1) + ((int32_t)(phase * slope) >> 22);
+        if (gain) {
+            word_t *p = (word_t *)(void *)(g->iwram + off);
+            v = *p + level * gain;
+            *p = v;
+            m.left -= 5;
+        }
+        tmp = 0;
+        phase = next;
+        if (advance) {
+            count -= advance;
+            tmp = advance - 1;
+            pos += advance;
+            if (tmp) {
+                a = data[pos - 1];
+                m.left -= wait;
+            } else
+                a += slope;
+            slope = data[pos] - a;
+            phase &= ~0x3f800000u;
+            m.left -= 23 + wait;
+        } else
+            m.left -= 17;
+        off += 4;
+        n--;
+        g->loop.left--;
+    }
+    if (n != r[8]) {
+        GBA_RAN(r[8] - n);
+        r[0] = v;
+        r[2] = count;
+        r[3] += pos - (r[3] & INSIDE);
+        r[6] = a;
+        r[7] = phase;
+        r[8] = n;
+        r[9] = tmp;
+        r[12] = slope;
+        gba_taken(&g->cpu, n + 1, 1);
+    }
+    return m;
+}
+
 /* The loops: a key of the jump that closes the round, words in front of its target,
  * words in all, what it does and the hash. */
-enum { PLAIN, VOICE_LR, VOICE_R9, ECHO, ADD_1, ADD_4, UPPER_1, UPPER_4, CLIP, CLIP_128, FOLD };
+enum { PLAIN, VOICE_LR, VOICE_R9, ECHO, ADD_1, ADD_4, UPPER_1, UPPER_4, CLIP, CLIP_128, FOLD, PACKED_1, PACKED_2, SINGLE };
 #define ROW(key, before, words, what, one, two) {key, before, words, what, {one, two}},
 static const struct {
     uint16_t key;
@@ -457,6 +601,11 @@ mixed_t gba_mix(gba_t *g, uint32_t op, const uint8_t *ip, int left)
             continue;
         unsigned what = known[i].what;
         switch (what) {
+        case SINGLE:
+            return single(g, loop, bytes, m);
+        case PACKED_1:
+        case PACKED_2:
+            return packed(g, loop, bytes, m, what == PACKED_2);
         case ECHO:
             return echo(g, loop, bytes, m);
         case ADD_1:
