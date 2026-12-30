@@ -38,6 +38,7 @@ _Alignas(16) uint16_t pixels[W * PIXEL_ROWS];
 
 static struct {
     bool plain, taken, deaf; /* the badge; the radio has CPU1; it never runs */
+    unsigned hold; /* keep CPU0 for a bounded run of shared reads */
     unsigned chance;       /* one step in so many loses the turn, 0 for none but where a CPU waits */
     unsigned die;          /* CPU1 stops at this step of its own, 1 based */
     bool fault;            /* and says so, as idle.S does */
@@ -110,6 +111,10 @@ uint32_t model_get(const uint32_t *p)
 {
     model_step();
     uint32_t v = *p;
+    if (!cpu && plan.hold) {
+        --plan.hold;
+        return v;
+    }
     /* Somebody waits for the other one here. */
     if (!cpu && p == word() + DONE && lent())
         stays = (unsigned)rand() % 1000;
@@ -680,6 +685,18 @@ static void scaled(void)
     draw();
     for (unsigned frame = 0; frame < 4; ++frame) {
         for (unsigned y = 0; y < 160; ++y) {
+            /* Stall the consumer for more than a ring, then let it
+             * catch up. Compare both handovers with the scalar filter. */
+            if (frame < 2 && y == 23) {
+                s3_send_acquire();
+                plan.chance = 0;
+                plan.hold = 256;
+            }
+            if (frame < 2 && y == 98) {
+                CHECK(plan.hold);
+                plan.hold = 0;
+                plan.chance = 4;
+            }
             _Alignas(4) uint16_t buffer[W + 1];
             uint16_t *line = buffer + (y & 1);
             for (unsigned x = 0; x < W; ++x) {
@@ -760,9 +777,87 @@ static void centre(void)
     healthy();
 }
 
+/* CPU0 can enqueue the start of picture two while the last lines of
+ * picture one still await scaling. The consumer must stop at the exact
+ * hand-over, including when those two batches wrap around the ring. */
+static void handover(void)
+{
+    boot();
+    s3_send_open(true);
+    s3_g0_enter();
+    s3_send_acquire();
+    draw();
+    memcpy(handed, pixels, sizeof handed);
+    uint16_t line[W];
+    for (unsigned frame = 0; frame < 5; frame++) {
+        unsigned colour = frame + 1;
+        for (unsigned x = 0; x < W; x++)
+            line[x] = colour;
+        for (unsigned y = frame ? 10 : 0; y < 150; y++)
+            CHECK(s3_send_line(y, line));
+        s3_send_acquire();
+        plan.chance = 0;
+        plan.hold = 60;
+        for (unsigned y = 150; y < 160; y++)
+            CHECK(s3_send_line(y, line));
+        for (unsigned y = 0; y < H; y++)
+            for (unsigned x = 19; x < W - 19; x++)
+                handed[y][x] = colour << 11;
+        unsigned before = model.dma_transfers;
+        CHECK(s3_send(NULL));
+        CHECK_EQ(model.dma_transfers, before);
+        if (frame < 4) {
+            for (unsigned x = 0; x < W; x++)
+                line[x] = colour + 1;
+            for (unsigned y = 0; y < 10; y++)
+                CHECK(s3_send_line(y, line));
+        }
+        CHECK(plan.hold);
+        plan.hold = 0;
+        plan.chance = 11;
+        left();
+        CHECK_EQ(whole, frame + 1);
+        CHECK_EQ(differences(), 0);
+    }
+    CHECK(s3_g0_leave());
+    s3_send_close();
+    healthy();
+}
+
+/* Picture numbers restart at one after a pause. The prior release of
+ * picture one must not allow CPU0 to write over the new one. */
+static void restart_stream(void)
+{
+    boot();
+    s3_send_open(true);
+    uint16_t line[W] = {0};
+    for (unsigned i = 0; i < 2; i++) {
+        s3_g0_enter();
+        s3_send_acquire();
+        draw();
+        plan.chance = 0;
+        plan.hold = 60;
+        CHECK(show(true));
+        CHECK(s3_send_line(0, line));
+        CHECK(!s3_send_ready());
+        CHECK(plan.hold);
+        plan.hold = 0;
+        plan.chance = 11;
+        left();
+        CHECK(s3_send_ready());
+        CHECK(s3_g0_leave());
+        s3_send_pause();
+    }
+    s3_send_close();
+    CHECK_EQ(whole, 2);
+    healthy();
+}
+
 int main(void)
 {
+    restart_stream();
     centre();
+    handover();
     monitor();
     scaled();
     direct();

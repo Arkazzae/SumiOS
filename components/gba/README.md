@@ -40,6 +40,12 @@ microSD. There is no global mutable state.
   instructions in the LX7's 16 KiB instruction cache. Reads return both
   the value and the remaining clocks. The common interrupt path saves and
   restores six registers directly when the stack fits on one IWRAM page.
+- For two byte-copy loops in IWRAM the interpreter can run several whole
+  iterations at once. The ARM loop reads at a fixed distance behind the
+  destination. The Thumb loop advances both addresses and can read a
+  mapped or uniform page of save memory. Both copy forward, including
+  overlaps. The next page, event, watched round and final branch stay
+  with the ordinary handlers.
 - Sixteen pages each for reads and writes are linked: an access there is a compare
   and a pointer. DMA, CpuSet and LDM move whole runs within a page.
 - A loop that waits for an interrupt may call functions and use the stack. One round

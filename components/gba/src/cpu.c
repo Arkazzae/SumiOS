@@ -690,6 +690,113 @@ static unsigned after_call(gba_t *g, const uint8_t *ip)
         ip += 2;                                                                                   \
         goto *to;                                                                                  \
     } while (0)
+/* A copy must run forward byte by byte, including when a previously
+ * written byte is the next source. Stay inside two already mapped pages.
+ * Leave the last iteration, the next loop observation and any instruction
+ * crossing the event boundary to the interpreter. IWRAM contains the code,
+ * so the EWRAM store cannot affect a pending instruction. */
+static unsigned copy_run(gba_t *g, uint32_t from, uint32_t to, unsigned count, int *left)
+{
+    if (to >> 24 != 2 || count < 3 || g->loop.watch || g->loop.left < 3)
+        return 0;
+    const gba_link_t *out = &g->link[1][(to >> PAGE_BITS) & (GBA_LINKS - 1)];
+    if (out->tag != to >> PAGE_BITS)
+        return 0;
+    const uint8_t *read;
+    uint32_t pattern = ~0u;
+    unsigned src = from >> 24;
+    if (src == 14 || src == 15) {
+        if (g->identify || g->chip == GBA_EEPROM)
+            return 0;
+        unsigned offset = g->chip == GBA_SRAM ? from & 32767 : (from & 65535) + 65536 * g->bank;
+        unsigned tag = SAVE_BASE + (offset >> PAGE_BITS);
+        unsigned slot = g->resident[tag];
+        if (slot) {
+            read = g->pool + (slot - 1) * GBA_PAGE + (offset & INSIDE);
+            g->stamp[slot - 1] = g->clock;
+        } else {
+            if (g->back[tag] && !(g->back[tag] & 0x8000))
+                return 0;
+            pattern = g->fill[tag];
+            read = NULL;
+        }
+    } else {
+        const gba_link_t *in = &g->link[0][(from >> PAGE_BITS) & (GBA_LINKS - 1)];
+        if (src != 2 || in->tag != from >> PAGE_BITS)
+            return 0;
+        read = (const uint8_t *)(in->base + from);
+    }
+    /* IWRAM fetches, two refill cycles, load interlock and data waits. */
+    unsigned clocks = (g->cpu.psr & THUMB ? 7 : 4) + 2 + 1 + cost(g, from, 1, false) + 3;
+    unsigned n = (*left - 1) / clocks;
+    if (n >= count)
+        n = count - 1;
+    if (n >= g->loop.left)
+        n = g->loop.left - 1;
+    if (n > GBA_PAGE - (from & INSIDE))
+        n = GBA_PAGE - (from & INSIDE);
+    if (n > GBA_PAGE - (to & INSIDE))
+        n = GBA_PAGE - (to & INSIDE);
+    if (n < 2)
+        return 0;
+    uint8_t *write = (uint8_t *)(out->base + to);
+    if (read)
+        for (unsigned i = 0; i < n; i++)
+            write[i] = read[i];
+    else
+        for (unsigned i = 0; i < n; i++)
+            write[i] = pattern >> (((from + i) & 3) * 8);
+    g->loop.left -= n;
+    *left -= n * clocks;
+    return n;
+}
+
+/* LDRB [address, -distance], STRB [address], #1, SUBS #1, BNE */
+static __attribute__((noinline)) int arm_copy(gba_t *g, const uint8_t *ip, int left)
+{
+    const word_t *p = (const word_t *)ip;
+    unsigned src = p[0], sub = p[2];
+    unsigned a = src >> 16 & 15, t = src >> 12 & 15, d = src & 15, n = sub >> 12 & 15;
+    if ((src & 0xfff00ff0) != 0xe7500000 || p[1] != (0xe4c00001 | (src & 0xff000)) ||
+        sub != (0xe2500001 | n << 16 | n << 12) || a == 15 || t == 15 || d == 15 || n == 15 ||
+        a == t || a == d || a == n || t == d || t == n || d == n)
+        return left;
+    uint32_t *r = g->cpu.r;
+    unsigned k = copy_run(g, r[a] - r[d], r[a], r[n], &left);
+    if (k) {
+        r[a] += k;
+        const gba_link_t *l = &g->link[1][((r[a] - 1) >> PAGE_BITS) & (GBA_LINKS - 1)];
+        r[t] = *(const uint8_t *)(l->base + r[a] - 1);
+        r[n] = minus(&g->cpu, r[n] - k + 1, 1);
+    }
+    return left;
+}
+
+/* LDRB, STRB, ADDS #1 to both pointers, SUBS #1, CMP, BNE */
+static __attribute__((noinline)) int thumb_copy(gba_t *g, const uint8_t *ip, int left)
+{
+    const half_t *p = (const half_t *)ip;
+    unsigned t = p[0] & 7, a = p[0] >> 3 & 7, b = p[1] >> 3 & 7;
+    unsigned n = p[4] >> 8 & 7, end = p[5] >> 3 & 7;
+    if ((p[0] & 0xffc0) != 0x7800 || (p[1] & 0xffc7) != (0x7000 | t) ||
+        p[2] != (0x3001 | a << 8) || p[3] != (0x3001 | b << 8) ||
+        p[4] != (0x3801 | n << 8) || (p[5] & 0xffc7) != (0x4280 | n) ||
+        a == b || a == t || a == n || a == end || b == t || b == n || b == end ||
+        t == n || t == end || n == end)
+        return left;
+    uint32_t *r = g->cpu.r;
+    unsigned k = copy_run(g, r[a], r[b], r[n] - r[end], &left);
+    if (k) {
+        r[a] += k;
+        r[b] += k;
+        const gba_link_t *l = &g->link[1][((r[b] - 1) >> PAGE_BITS) & (GBA_LINKS - 1)];
+        r[t] = *(const uint8_t *)(l->base + r[b] - 1);
+        r[n] -= k;
+        minus(&g->cpu, r[n], r[end]);
+    }
+    return left;
+}
+
 static __attribute__((noinline)) void thumb(gba_t *g)
 {
     /* The handlers by the upper byte of the instruction. */
@@ -1200,6 +1307,8 @@ taken:
         bus = false;
         goto far;
     }
+    if (op == 0xd1f8 && left > 40 && g->code == g->iwram && g->loop.left > 2)
+        left = thumb_copy(g, to, left);
 local:
     left -= next + g->jump;
     next = g->fetch[0];
@@ -1545,6 +1654,8 @@ branch:
         }
     }
     if ((uintptr_t)to - (uintptr_t)g->code < g->code_size && to != ip) {
+        if (op == 0x1afffffb && left > 40 && g->code == g->iwram && g->loop.left > 2)
+            left = arm_copy(g, to, left);
         if (g->code != g->iwram || !gba_mixes(op) || to == g->strange[GBA_ODD(to)])
             goto local;
         left -= next + g->jump;

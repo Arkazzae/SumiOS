@@ -1,9 +1,9 @@
 /* The pictures of a large app leave from CPU1 for a good part, and CPU0 goes on
- * with the next one meanwhile. CPU0 sends the left side. CPU1 takes a copy
+ * with the next one meanwhile. CPU0 usually starts the transfer. CPU1 takes a copy
  * of the rest, or reads the frame directly when the app opts in by acquiring
  * its pixels before writing. Every other picture goes through show.h, on CPU0.
  *
- * The display has one owner at a time. s3_send gives it to CPU1 in the middle
+ * The display has one owner at a time. s3_send gives it to CPU1 for the rest
  * of a picture. Before reusing the panel, the strips of show.c or SPI2 while a
  * large app is open, call s3_send_pause or wait for s3_send to return false.
  * All calls are for the scheduler's stack on CPU0. */
