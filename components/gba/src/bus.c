@@ -475,6 +475,9 @@ gba_result_t gba_init(gba_t *g, size_t bytes, void *user, unsigned size, gba_rom
     memset(g, 0, sizeof *g);
     if (size < 192 || size > GBA_MAX || !rom)
         return GBA_BAD;
+#if GBA_JIT
+    bytes = gba_jit_init(g, bytes);
+#endif
     g->slots = (bytes - sizeof *g - AFTER) / GBA_PAGE;
     if (g->slots > GBA_SLOTS)
         g->slots = GBA_SLOTS;

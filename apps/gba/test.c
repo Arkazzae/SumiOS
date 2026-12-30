@@ -3,6 +3,10 @@
 #include "builtin.h"
 #include "console.h"
 #include "machine.h"
+#include "xtensa.h"
+#if GBA_JIT
+#include "blocks.h"
+#endif
 #include "stage/stage.h"
 
 extern const os_app_t app_gba;
@@ -952,7 +956,9 @@ static void library(void)
 {
     stage_language("pl");
     stage_card_in(false);
-    stage_open(&app_gba);
+    os_app_t test = app_gba;
+    test.open = capture_open;
+    stage_open(&test);
     CHECK(stage_picture("no-card"));
     start();
     CHECK(stage_picture("sun-run"));
@@ -983,6 +989,9 @@ static void library(void)
     size_t n;
     const uint8_t *save = stage_file_bytes("/gba/Counter.GBA.sav", &n);
     CHECK(save && n == 32768 && save[0] == 0 && save[1] == 255);
+    /* Esc on the library hands control back to the system. */
+    os_key_t esc = {.code = OS_KEY_ESC, .kind = OS_PRESS};
+    CHECK(!app_gba.key(session, &esc, stage_now()));
     start();
     stage_close();
     save = stage_file_bytes("/gba/Counter.GBA.sav", &n);
@@ -1333,6 +1342,10 @@ static void mixing(void)
 }
 int main(void)
 {
+#if GBA_JIT
+    blocks(g, sizeof ram, 2048);
+    block_memory(g, sizeof ram);
+#endif
     demo();
     paging();
     flash();

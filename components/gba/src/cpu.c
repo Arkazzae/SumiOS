@@ -1187,8 +1187,16 @@ taken:
     }
 local:
     left -= next + g->jump;
-    ip = to;
     next = g->fetch[0];
+#if GBA_JIT
+    if ((uintptr_t)ip - (uintptr_t)to - 10u <= 40u && left > 12 && g->jit) {
+        gba_chunk_t block = gba_jit_run(g, to, left, next, true);
+        to = block.ip;
+        left = block.left;
+        next = block.next;
+    }
+#endif
+    ip = to;
     if (left > 0)
         goto dispatch;
     c->data_bus = false;
@@ -1326,8 +1334,21 @@ dispatch:
 conditional:
     n = op >> 28;
     if (n < 2) {
-        if ((c->zero != 0) != n)
+        if ((c->zero != 0) != n) {
+#if GBA_JIT
+            /* A conditional branch not taken in an IWRAM routine can
+             * introduce a long straight run of ARM data processing. */
+            if ((op & 0x0f000000) == 0x0a000000 && left > 12 && ip < end &&
+                g->code == g->iwram && g->jit) {
+                gba_chunk_t block = gba_jit_run(g, ip, left - next, g->fetch[0], false);
+                ip = block.ip;
+                left = block.left;
+                next = block.next;
+                goto dispatch;
+            }
+#endif
             goto plain;
+        }
     } else if (n >> 1 == 2) {
         if (c->neg >> 31 == (n & 1))
             goto plain;
@@ -1669,8 +1690,16 @@ called:
     goto stop;
 local:
     left -= next + g->jump;
-    ip = to;
     next = g->fetch[0];
+#if GBA_JIT
+    if ((uintptr_t)ip - (uintptr_t)to - 20u <= 80u && left > 12 && g->jit) {
+        gba_chunk_t block = gba_jit_run(g, to, left, next, false);
+        to = block.ip;
+        left = block.left;
+        next = block.next;
+    }
+#endif
+    ip = to;
     if (left > 0)
         goto dispatch;
 over:
