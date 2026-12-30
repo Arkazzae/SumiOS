@@ -87,8 +87,13 @@ static void sprites(gba_t *g, line_t *l, unsigned ctrl)
     for (const uint16_t *o = g->oam; o < g->oam + 512; o += 4) {
         unsigned a = o[0];
         int y = (g->line - a) & 255;
-        if (y >= 128 || (a & 0x300) == 0x200)
+        if (y >= 128 || (a & 0x300) == 0x200 || (y >= 64 && !(a & 512))) {
+            /* Unused objects often share their first attribute. None can reach
+             * this line, regardless of size, so the rest of the run costs no dots. */
+            while (o < g->oam + 512 - 16 && o[4] == a && o[8] == a && o[12] == a && o[16] == a)
+                o += 16;
             continue;
+        }
         unsigned b = o[1], t = o[2], shape = a >> 14, mode = (a >> 10) & 3;
         bool affine = a & 256, dbl = a & 512, wide = a & 8192, mosaic = a & 4096;
         if (shape == 3 || mode == 3 || ((ctrl & 7) >= 3 && (t & 1023) < 512))
@@ -311,6 +316,21 @@ static void transform(gba_t *g, line_t *l, unsigned n, unsigned cfg, unsigned mo
     unsigned b = g->ref[(n - 2) * 2 + 1] - sy * (int16_t)REG(offset + 6);
     uint32_t layer = 1u << (16 + n);
     bool isdeep = l->deep, wrap = cfg & 8192, mosaic = (cfg & 64) && mx > 1;
+    /* A mode 4 bitmap with no horizontal transform. Zero in its palette
+     * is the backdrop itself, unless a lower-priority sprite is behind it. */
+    if (mode == 4 && !isdeep && !mosaic && pa == 256 && !pc && a < 256 && b < 160 * 256 &&
+        from == 0 && to == WIDTH && !(l->orders & (14u << (cfg & 3)) & 15)) {
+        const word_t *src = (const word_t *)(page + (b >> 8) * WIDTH);
+        const uint16_t *pal = g->palette;
+        for (int x = 0; x < WIDTH; x += 4) {
+            uint32_t v = *src++;
+            l->row[x] = pal[v & 255];
+            l->row[x + 1] = pal[(v >> 8) & 255];
+            l->row[x + 2] = pal[(v >> 16) & 255];
+            l->row[x + 3] = pal[v >> 24];
+        }
+        return;
+    }
     a += from * pa;
     b += from * pc;
     for (int x = from; x < to; x++, a += pa, b += pc) {
