@@ -52,6 +52,7 @@ ROOT = Path(__file__).resolve().parents[2]
 INDEX = ROOT / "sumios.json"
 OUT = ROOT / "build/apps/sumios-apps.list"
 PUBLISHED = "updates/sumios-apps.list"  # In the repository, where devices read it.
+PREVIOUS = "updates/previous/sumios-apps.list"  # Signed public snapshot for offline upgrades.
 WITHDRAWN = "updates/withdrawn.txt"  # Lines `<id> <version>`. It need not be there.
 TAG = "sumios-apps"
 FORMAT = 1
@@ -449,8 +450,13 @@ def numbers(root, name=PUBLISHED):
 
 def published(root=ROOT, keys=None):
     """Checks the list in the repository at `root`. Returns its number, 0 without a list."""
-    sequence, _ = current(root / PUBLISHED, source_keys() if keys is None else keys)
+    if keys is None:
+        keys = source_keys()
+    sequence, _ = current(root / PUBLISHED, keys)
+    previous, _ = current(root / PREVIOUS, keys)
     whole_history(root)
+    if previous and (previous > sequence or (root / PREVIOUS).read_bytes() not in committed(root)):
+        raise ValueError(f"{PREVIOUS} must be a previously published public list")
     problems = numbers(root)
     if problems:
         raise ValueError("; ".join(problems))
