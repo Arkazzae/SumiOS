@@ -1273,43 +1273,61 @@ misc: /* TST and the like without S are other instructions. */
     goto far;
 /* A calculation comes in two shapes: with a register that may be shifted and with a
  * number. Those that set the flags without counting take the carry of the shift. */
-#define REGISTER(keep_)                                                                            \
+#define REGISTER(keep_, fast_)                                                                     \
     b = r[op & 15];                                                                                \
     if (op & 0xff0) {                                                                              \
         if ((op & 0x90) == 0x90)                                                                   \
             goto extra;                                                                            \
-        shifted_t by = operand(c, op);                                                             \
-        b = by.v;                                                                                  \
-        if (keep_)                                                                                 \
-            c->carry = by.carry;                                                                   \
+        unsigned shift_by = (op >> 7) & 31;                                                        \
+        if (fast_ && !(op & 16) && shift_by) {                                                     \
+            unsigned kind = (op >> 5) & 3;                                                         \
+            if (keep_)                                                                             \
+                c->carry = (b >> (kind ? shift_by - 1 : 32 - shift_by)) & 1;                       \
+            if (kind == 2)                                                                         \
+                b = (uint32_t)((int32_t)b >> shift_by);                                            \
+            else if (!kind)                                                                        \
+                b <<= shift_by;                                                                    \
+            else                                                                                   \
+                b = kind == 1 ? b >> shift_by : rotate(b, shift_by);                               \
+        } else {                                                                                   \
+            shifted_t by = operand(c, op);                                                         \
+            b = by.v;                                                                              \
+            if (keep_)                                                                             \
+                c->carry = by.carry;                                                               \
+        }                                                                                          \
     }
 #define NUMBER(keep_)                                                                              \
     b = rotate(op & 255, (op >> 7) & 30);                                                          \
     if (keep_ && (op & 0xf00))                                                                     \
         c->carry = b >> 31;
-#define CALCULATE(name, keep_, calculation, next_)                                                 \
-    name##_register : REGISTER(keep_) b = calculation;                                             \
+/* Keep the common immediate shifts in the handlers that use them most.
+ * A zero field, register shifts and the extra instruction formats still go
+ * through the general path. */
+#define CALCULATE_(name, keep_, calculation, next_, fast_)                                         \
+    name##_register : REGISTER(keep_, fast_) b = calculation;                                      \
     goto next_;                                                                                    \
     name##_number : NUMBER(keep_) b = calculation;                                                 \
     goto next_;
+#define CALCULATE(...) CALCULATE_(__VA_ARGS__, false)
+#define DIRECT(...)    CALCULATE_(__VA_ARGS__, true)
     CALCULATE(and, false, FIRST & b, put)
     CALCULATE(eor, false, FIRST ^ b, put)
     CALCULATE(sub, false, FIRST - b, put)
     CALCULATE(rsb, false, b - FIRST, put)
     CALCULATE(add, false, FIRST + b, put)
     CALCULATE(orr, false, FIRST | b, put)
-    CALCULATE(mov, false, b, put)
-    CALCULATE(bic, false, FIRST & ~b, put)
+    DIRECT(mov, false, b, put)
+    DIRECT(bic, false, FIRST & ~b, put)
     CALCULATE(mvn, false, ~b, put)
     CALCULATE(ands, true, FIRST & b, logic)
     CALCULATE(eors, true, FIRST ^ b, logic)
     CALCULATE(orrs, true, FIRST | b, logic)
-    CALCULATE(movs, true, b, logic)
+    DIRECT(movs, true, b, logic)
     CALCULATE(bics, true, FIRST & ~b, logic)
     CALCULATE(mvns, true, ~b, logic)
-    CALCULATE(subs, false, minus(c, FIRST, b), flagged)
+    DIRECT(subs, false, minus(c, FIRST, b), flagged)
     CALCULATE(rsbs, false, minus(c, b, FIRST), flagged)
-    CALCULATE(adds, false, plus(c, FIRST, b), flagged)
+    DIRECT(adds, false, plus(c, FIRST, b), flagged)
     CALCULATE(adc, false, with_carry(c, FIRST, b, op & (1 << 20)), carried)
     CALCULATE(sbc, false, with_carry(c, FIRST, ~b, op & (1 << 20)), carried)
     CALCULATE(rsc, false, with_carry(c, b, ~FIRST, op & (1 << 20)), carried)
