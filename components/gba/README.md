@@ -9,7 +9,10 @@ microSD. There is no global mutable state.
   peripheral state, palettes, OAM and a shared pool of pages of 512 bytes, a
   sector of the card. A game touches 170 to 250 of them in a frame.
 - A repeating 32-bit pattern stands in for a uniform page. Unchanged cartridge
-  data is discarded. Other dirty pages of the 256 KiB EWRAM and of the save
+  data is discarded. Once a page has survived 28 cache misses without a
+  second use, the cache prefers to evict it over a reused page of similar
+  age. This protects working memory during sequential reads.
+  Other dirty pages of the 256 KiB EWRAM and of the save
   move to a temporary file only on eviction. It can grow to 384 KiB. A frame that
   needs many pages takes longer. The guard of 5000 transfers is no working limit.
 - Save in 32 KiB SRAM, Flash of 64 or 128 KiB or a serial EEPROM of 512 bytes or
@@ -40,10 +43,14 @@ microSD. There is no global mutable state.
   instructions in the LX7's 16 KiB instruction cache. Reads return both
   the value and the remaining clocks. The common interrupt path saves and
   restores six registers directly when the stack fits on one IWRAM page.
+  [HBlank dispatch](src/hblank.c) can batch a register save and priority
+  checks when all instructions match and there is time before the next
+  event. Interrupt acknowledgment and the handler run as usual.
 - [Copy loops](src/copy.c) in ARM and Thumb code can run several iterations
   at once. The handlers stay in flash, leaving more SRAM for page data.
-  Copies advance byte by byte, including when a later load reads an earlier
-  store. A copy within a uniform page needs no slot if its distance preserves
+  Byte copies and strided ARM halfword stores preserve forward overlap.
+  The halfword path accounts for the conditional adjustment of each value.
+  A copy within a uniform page needs no slot if its distance preserves
   the repeating word. The interpreter handles page boundaries, events, watched
   rounds and the last iteration.
 - Sixteen pages each for reads and writes are linked: an access there is a compare
@@ -54,7 +61,8 @@ microSD. There is no global mutable state.
   and then makes up for the time in whole rounds, to the clock.
   If the same branch returns with the same fetch timing and changed registers
   or flags after 64 clocks, the interpreter stops watching and samples again
-  later. Other branches in nested loops retain the longer observation window.
+  later. A keypad read shortens the delay before the next observation.
+  Other branches in nested loops retain the longer observation window.
 - Many games mix their sound themselves, in a few loops of ARM code in IWRAM that take
   a quarter to three quarters of the processor's time. [mix.c](src/mix.c) does fourteen
   of these loops in C, whole rounds at a time, with the same registers, flags, memory
@@ -65,7 +73,8 @@ microSD. There is no global mutable state.
   change, a write to the loop itself or a watched round.
 - The display composes modes 0–5, objects, windows and colour effects one row
   at a time, from the back to the front and eight dots of a tile at once. Only a row
-  with blending keeps the layer of a dot and the dot below it.
+  with blending keeps the layer of a dot and the dot below it. A solid
+  four-bit tile row needs one palette lookup for all eight pixels.
   When the caller supplies `gba_rows_t`, the core can draw up to ten rows
   together. Each row keeps its own display registers and affine origins.
   A write to the palette, video RAM or object memory first draws the

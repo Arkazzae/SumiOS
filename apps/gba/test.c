@@ -124,6 +124,30 @@ static void paging(void)
     g->error = GBA_OK;
     CHECK_EQ(gba_read(g, 0x02000004, 4), 1);
 }
+/* A second access after a miss keeps a working page through a stream,
+ * including a wrap of the 16-bit age counter. After a longer absence it
+ * must still be evicted and read back with its most recent change. */
+static void streamed_pages(void)
+{
+    size_t bytes = sizeof(gba_t) + 40 * GBA_PAGE + 4;
+    CHECK_EQ(gba_init(g, bytes, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
+    CHECK_EQ(g->slots, 40);
+    g->clock = 65520;
+    g->stamp[0] = g->clock;
+    for (unsigned i = 0; i < 40; i++)
+        gba_store(g, 0x02000000 + i * GBA_PAGE, i + 1, 4);
+    unsigned at = 0x02000000 + 4 * GBA_PAGE;
+    CHECK_EQ(gba_data(g, at, 4), 5);
+    gba_store(g, at, 0x12345678, 4);
+    for (unsigned i = 40; i < 132; i++)
+        gba_store(g, 0x02000000 + i * GBA_PAGE, i + 1, 4);
+    CHECK(g->resident[4]);
+    for (unsigned i = 132; i < 250; i++)
+        gba_store(g, 0x02000000 + i * GBA_PAGE, i + 1, 4);
+    CHECK(!g->resident[4]);
+    CHECK_EQ(gba_data(g, at, 4), 0x12345678);
+    CHECK_EQ(g->error, GBA_OK);
+}
 static void unlock(unsigned command)
 {
     gba_write(g, 0x0e005555, 0xaa, 1);
@@ -491,6 +515,90 @@ static void irq_io(void)
             CHECK_EQ(g->loop.looks, i < 2);
         }
 }
+static void poll_keys(void)
+{
+    static const uint16_t code[] = {0x880a}; /* LDRH r2, [r1] */
+    static const unsigned pending[] = {1, GBA_WAIT, 256, ~0u};
+    for (unsigned i = 0; i < 4; i++) {
+        program_ram(code, 1);
+        g->cpu.r[1] = 0x04000130;
+        g->loop.left = pending[i];
+        REG(0x130) = 0x3fe;
+        g->limit = 1;
+        gba_execute(g);
+        CHECK_EQ(g->cpu.r[2], 0x3fe);
+        CHECK_EQ(g->cycles, 3);
+        CHECK_EQ(g->loop.left, i == 2 ? GBA_WAIT : pending[i]);
+        CHECK(!g->loop.watch && !g->loop.asleep);
+    }
+}
+/* Stop before and after each possible HBlank dispatch deadline.
+ * A one-clock slice executes a single instruction even for a slow bus.
+ * Change the mask, instruction or stack to exercise the general path. */
+static void check_dispatch(void)
+{
+    for (unsigned variant = 0; variant < 20; variant++)
+        for (unsigned end = 15; end < 34; end++) {
+            gba_cpu_t expected = {0};
+            uint8_t stack[16];
+            unsigned elapsed = 0;
+            for (unsigned pass = 0; pass < 2; pass++) {
+                begin(GBA_SRAM);
+                word_t *p = (word_t *)g->iwram;
+                if (variant & 1) {
+                    *p++ = 0xe59f30f8; /* LDR r3, [pc, #248] */
+                    wr32(g->iwram + 256, 0x04000200);
+                } else {
+                    *p++ = 0xe3a03301;
+                    *p++ = 0xe2833c02;
+                }
+                *p++ = 0xe5932000;
+                *p++ = 0xe1a01802;
+                *p++ = 0xe1a01821;
+                *p++ = 0xe14f0000;
+                *p++ = 0xe92d400b;
+                *p++ = 0xe0021822;
+                if (variant & 2) {
+                    *p++ = 0xe2110a02;
+                    *p++ = 0x1afffffe;
+                }
+                *p++ = 0xe3a02000;
+                *p++ = 0xe2110001;
+                *p++ = 0x1a000007;
+                *p++ = variant / 4 == 2 ? 0xe2822008 : 0xe2822004;
+                *p++ = 0xe2110002;
+                *p++ = 0x1a000002;
+                p[3] = 0xe1c300b2; /* STRH r0 to IF */
+                REG(0x200) = 0x2003;
+                REG(0x202) = variant / 4 == 1 ? 3 : 2;
+                g->cpu.pc = 0x03000000;
+                g->cpu.psr = CARRY | OVER | NEG | DISABLE | 18;
+                g->cpu.spsr[2] = 31 | THUMB;
+                unsigned at = variant / 4 == 3 ? 0 : 0x7100;
+                g->cpu.r[13] = 0x03000010 + at;
+                g->cpu.r[14] = 0x138;
+                g->loop.watch = variant / 4 == 4;
+                g->stop = end;
+                do {
+                    g->limit = pass ? end : g->cycles + 1;
+                    gba_execute(g);
+                } while (g->limit && g->cycles < end && !g->error);
+                CHECK_EQ(g->error, GBA_OK);
+                if (!pass) {
+                    expected = g->cpu;
+                    memcpy(stack, g->iwram + at, sizeof stack);
+                    elapsed = g->cycles;
+                } else {
+                    CHECK_EQ(g->cycles, elapsed);
+                    CHECK_EQ(g->cpu.pc, expected.pc);
+                    CHECK_EQ(g->cpu.psr, expected.psr);
+                    CHECK_EQ(g->cpu.data_bus, expected.data_bus);
+                    CHECK(!memcmp(g->cpu.r, expected.r, 15 * sizeof(uint32_t)));
+                    CHECK(!memcmp(stack, g->iwram + at, sizeof stack));
+                }
+            }
+        }
+}
 static void irq_stack_test(void)
 {
     /* A plain stack and a save whose six words lie on two pages. */
@@ -788,6 +896,39 @@ static void fades(void)
                         channel -= (channel * fade) >> 4;
                     expected[x] |= channel << shift;
                 }
+            }
+            hash = 0;
+            capture(NULL, 0, expected);
+            uint32_t want = hash;
+            hash = 0;
+            gba_render(g, capture);
+            CHECK_EQ(hash, want);
+        }
+}
+
+/* Rows of solid tiles with two palettes. Include flipped tiles,
+ * odd and even starting pixels, clipped ends and alpha blending. */
+static void solid_tiles(void)
+{
+    begin(GBA_SRAM);
+    REG(0) = 1 << 8;
+    REG(8) = 1 << 8;
+    g->line = 0;
+    g->palette[0] = 16;
+    g->palette[3] = 0x8004;
+    g->palette[19] = 12;
+    wr32(g->vram, 0x33333333);
+    for (unsigned i = 0; i < 32; i++)
+        wr16(g->vram + 2048 + i * 2, ((i & 1) << 12) | ((i & 2) << 9));
+    for (unsigned blend = 0; blend < 2; blend++)
+        for (unsigned off = 0; off < 8; off++) {
+            REG(0x10) = off;
+            REG(0x50) = blend ? 0x2041 : 0;
+            REG(0x52) = 0x0808;
+            uint16_t expected[240];
+            for (unsigned x = 0; x < 240; x++) {
+                unsigned c = (x + off) & 8 ? 12 : 4;
+                expected[x] = blend ? (c + 16) / 2 : c;
             }
             hash = 0;
             capture(NULL, 0, expected);
@@ -1496,10 +1637,16 @@ static void byte_loops(void)
         0x6801, 0x6832, 0x7813, 0x700b, 0x3201, 0x6032, 0x3101, 0x6001, 0xe7ed,
     };
     static const uint16_t wait[] = {0x881a, 0x2a03, 0xd9fc}; /* LDRH, CMP #3, BLS */
-    for (unsigned trial = 0; trial < 48; trial++)
+    /* Read r5 from r3 and store it at alternate halfwords through r6.
+     * Bias the entries whose low byte matches the key after shifting. */
+    static const uint32_t stride[] = {
+        0xe0d350b2, 0xe1510c05, 0x1a000002, 0xe0855004, 0xe3540000,
+        0x12844001, 0xe0c650b4, 0xe2577001, 0x1afffff6,
+    };
+    for (unsigned trial = 0; trial < 56; trial++)
         for (unsigned limit = 40; limit < 1233; limit += 17) {
             unsigned kind = trial % 12;
-            bool uniform = trial >= 24;
+            bool uniform = trial >= 24 && trial < 48;
             if (uniform)
                 kind = trial % 3 == 2 ? 7 : trial % 3;
             uint32_t expect = 0;
@@ -1529,7 +1676,15 @@ static void byte_loops(void)
                 g->cpu.pc = 0x03000000;
                 g->cpu.r[6] = to;
                 g->cpu.r[7] = 128;
-                if (kind >= 8) {
+                if (trial >= 48) {
+                    unsigned from = to + (trial & 1 ? 8 : 512);
+                    g->cpu.r[1] = trial & 2 ? 0x02000000 : 0;
+                    g->cpu.r[3] = from;
+                    g->cpu.r[4] = trial & 4 ? 0 : ~1u;
+                    for (unsigned j = 0; j < 128; j++)
+                        gba_store(g, from + j * 2, 0x9000 + (j & 3), 2);
+                    memcpy(g->iwram, stride, sizeof stride);
+                } else if (kind >= 8) {
                     g->cpu.psr |= THUMB;
                     g->cpu.r[3] = 0x04000100;
                     memcpy(g->iwram, wait, sizeof wait);
@@ -1602,6 +1757,7 @@ int main(void)
 #endif
     demo();
     paging();
+    streamed_pages();
     flash();
     eeprom(6);
     eeprom(14);
@@ -1612,6 +1768,8 @@ int main(void)
     pipeline();
     pairs();
     irq_io();
+    poll_keys();
+    check_dispatch();
     irq_stack_test();
     raster();
     video_store();
@@ -1619,6 +1777,7 @@ int main(void)
     events();
     scenes();
     fades();
+    solid_tiles();
     pacing();
     library();
     chips();

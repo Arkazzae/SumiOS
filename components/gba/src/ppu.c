@@ -136,8 +136,7 @@ static void sprites(gba_t *g, line_t *l, unsigned ctrl, const uint8_t *list)
         if (mode == 2 && !(ctrl & 32768))
             continue;
         if (!l->orders) {
-            for (unsigned x = 0; x < WIDTH; x++)
-                l->obj[x] = NONE * 0x01010101u;
+            memset(l->obj, NONE, sizeof l->obj);
             l->from = WIDTH;
             l->to = 0;
         }
@@ -259,6 +258,23 @@ HOT void tiles(gba_t *g, line_t *l, unsigned n, unsigned cfg, int from, int to, 
         uint32_t bits = *p;
         if (!bits && (!wide || !p[1])) {
             blank = t & 0xbff;
+            continue;
+        }
+        /* All eight dots select one nonzero entry. A horizontal flip
+         * keeps the colour. With effects the previous layer still matters. */
+        if (!wide && bits == (bits & 15) * 0x11111111u) {
+            uint32_t v = pal[bits & 15];
+            if (deep) {
+                v = layer | (v & 32767);
+                for (int j = x; j < x + 8; j++)
+                    put(l, j, v, true);
+            } else if (x & 1) {
+                for (int j = x; j < x + 8; j++)
+                    l->row[j] = v;
+            } else {
+                word_t *out = (word_t *)(l->row + x);
+                out[0] = out[1] = out[2] = out[3] = v * 65537u;
+            }
             continue;
         }
         if (!wide) {

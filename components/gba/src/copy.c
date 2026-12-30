@@ -211,3 +211,69 @@ int gba_stack_copy(gba_t *g, const uint8_t *ip, int left)
     }
     return left;
 }
+
+/* LDRH post #2, CMP against a shifted field, BNE to STRH, conditional
+ * adjustment of the index and its bias, STRH post #4, SUBS, BNE.
+ * Both the halfword and the word stride can overlap earlier writes. */
+int gba_arm_weave(gba_t *g, const uint8_t *ip, int left)
+{
+    const word_t *p = (const word_t *)ip;
+    unsigned a = p[0] >> 16 & 15, t = p[0] >> 12 & 15;
+    unsigned b = p[6] >> 16 & 15, n = p[7] >> 12 & 15;
+    unsigned key = p[1] >> 16 & 15, shift = p[1] >> 7 & 31, bias = p[3] & 15;
+    if (p[0] != (0xe0d000b2 | a << 16 | t << 12) ||
+        p[1] != (0xe1500000 | key << 16 | shift << 7 | t) || p[2] != 0x1a000002 ||
+        p[3] != (0xe0800000 | t << 16 | t << 12 | bias) ||
+        p[4] != (0xe3500000 | bias << 16) ||
+        p[5] != (0x12800001 | bias << 16 | bias << 12) ||
+        p[6] != (0xe0c000b4 | b << 16 | t << 12) ||
+        p[7] != (0xe2500001 | n << 16 | n << 12) || g->loop.watch)
+        return left;
+    unsigned regs = (1u << a) | (1u << b) | (1u << t) | (1u << n) | (1u << key) | (1u << bias);
+    unsigned bits = regs;
+    for (unsigned j = 0; j < 5; j++)
+        bits &= bits - 1;
+    if ((regs & 0x8000) || !bits)
+        return left;
+    uint32_t *r = g->cpu.r;
+    unsigned from = r[a], to = r[b];
+    if (((from | to) & 1) || from >> 24 != 2 || to >> 24 != 2 || r[n] < 3)
+        return left;
+    const gba_link_t *in = &g->link[0][(from >> PAGE_BITS) & (GBA_LINKS - 1)];
+    const gba_link_t *out = &g->link[1][(to >> PAGE_BITS) & (GBA_LINKS - 1)];
+    if (in->tag != from >> PAGE_BITS || out->tag != to >> PAGE_BITS)
+        return left;
+    const half_t *read = (const half_t *)(in->base + from);
+    half_t *write = (half_t *)(out->base + to);
+    unsigned k = (GBA_PAGE - (from & INSIDE)) / 2;
+    unsigned space = (GBA_PAGE + 2 - (to & INSIDE)) / 4;
+    if (k > space)
+        k = space;
+    if (k >= g->loop.left)
+        k = g->loop.left - 1;
+    if (k >= r[n])
+        k = r[n] - 1;
+    uint32_t adjust = r[bias], field = r[key], v = 0;
+    unsigned i = 0;
+    /* Six fetches, two refills, an interlock and two data waits.
+     * A match trades the first refill for three instructions. */
+    while (i < k && left > 18) {
+        v = read[i];
+        if ((v << shift) == field) {
+            v += adjust;
+            adjust += adjust != 0;
+            left--;
+        }
+        write[2 * i++] = v;
+        left -= 17;
+    }
+    if (i) {
+        r[a] += i * 2;
+        r[b] += i * 4;
+        r[t] = v;
+        r[bias] = adjust;
+        r[n] = minus(&g->cpu, r[n] - i + 1, 1);
+        g->loop.left -= i;
+    }
+    return left;
+}
