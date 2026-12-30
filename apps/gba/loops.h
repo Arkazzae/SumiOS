@@ -15,4 +15,7 @@ extern bool gba_off;
     X(0x7858, 0, 46, UPPER_4, 0xd4058040, 0x990a571d)                                              \
     X(0x8c51, 0, 42, CLIP, 0xe21f6637, 0x057327d0)                                                 \
     X(0x547e, 0, 66, CLIP_128, 0x7a7891af, 0xa56f219f)                                             \
-    X(0xdc6f, 0, 58, FOLD, 0xca7de3a7, 0x8a930fc6)
+    X(0xdc6f, 0, 58, FOLD, 0xca7de3a7, 0x8a930fc6)                                                 \
+    X(0xd64d, 0, 40, PACKED_1, 0xfa9936a8, 0xc5fa33d5)                                             \
+    X(0xd64d, 0, 40, PACKED_2, 0x2a326d79, 0x40bf8c96)                                             \
+    X(0xa725, 0, 19, SINGLE, 0xa65cbe0f, 0x8d35f3ef)

@@ -1378,6 +1378,54 @@ static void mixing(void)
         CHECK_EQ(same, MIX_TIMES);
     }
 }
+/* The extra test-only table entries in loops.h describe these artificial
+ * inputs. Call the mixer directly, with room for one complete iteration.
+ * Check packed samples, signed deltas, pointer changes and cycle debits. */
+static void packed_samples(void)
+{
+    static const unsigned clocks[] = {75, 83, 30};
+    static const unsigned advance[] = {4, 8, 1};
+    static const unsigned gains[][4] = {{2, 4, 6, 8}, {1, 2, 4, 6}, {2}};
+    for (unsigned kind = 0; kind < 3; kind++) {
+        CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
+        unsigned count = kind == 2 ? 19 : 40;
+        unsigned op = 0xca000000u | ((0u - count - 1) & 0xffffff);
+        uint32_t *code = (uint32_t *)(void *)(g->iwram + MIX_CODE);
+        memset(code, 0, count * 4);
+        code[0] = kind + 1;
+        code[count - 1] = op;
+        const uint8_t *ip = (const uint8_t *)code;
+        uint32_t *r = g->cpu.r;
+        r[2] = kind == 2 ? 9 : 0xff000000;
+        r[3] = 0x03003000;
+        r[4] = kind == 2 ? 1u << 23 : 0;
+        r[5] = 0x03004000 + (kind == 2 ? 20 : 0);
+        r[6] = r[12] = 1;
+        r[7] = 0;
+        r[8] = 5;
+        r[11] = 0x20003;
+        for (unsigned i = 0; i <= 8; i++)
+            g->iwram[0x3000 + i] = 1 + i + (kind == 0);
+        uint32_t *out = (uint32_t *)(void *)(g->iwram + 0x4000);
+        for (unsigned i = 0; i < 4; i++)
+            out[i] = 13 + i;
+        g->loop.left = 2;
+        g->loop.watch = true;
+        CHECK_EQ(gba_mix(g, op, ip, 400).left, 400);
+        g->loop.watch = false;
+        CHECK_EQ(gba_mix(g, op, ip, 28).left, 28);
+        mixed_t m = gba_mix(g, op, ip, 400);
+        CHECK(m.ip == ip);
+        CHECK_EQ(m.left, 400 - clocks[kind]);
+        CHECK_EQ(g->loop.left, 1);
+        CHECK_EQ(r[3], 0x03003000 + advance[kind]);
+        CHECK_EQ(r[5], kind == 2 ? 0x03004014 : 0x03004010);
+        CHECK_EQ(r[8], kind == 2 ? 4 : 1);
+        for (unsigned i = 0; i < 4; i++)
+            CHECK_EQ(out[i], 13 + i + gains[kind][i] * r[11]);
+    }
+}
+
 /* Compare a whole slice against stopping after every instruction. The
  * destination crosses a page. An overlapping source must see earlier stores. */
 static void byte_loops(void)
@@ -1479,5 +1527,6 @@ int main(void)
         no_games(languages[i]);
     words();
     mixing();
+    packed_samples();
     TEST_END();
 }

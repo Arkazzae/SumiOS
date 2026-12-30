@@ -30,7 +30,7 @@ microSD. There is no global mutable state.
   Before entry, the core checks the original instruction bytes, resolves up
   to six memory transfers to checked pointers and verifies the cycle budget.
   A stale block, a page miss or a pending event falls back to the interpreter.
-- The compiler uses a fixed 8 KiB arena at the end of the caller's block
+- The compiler uses a fixed 6 KiB arena at the end of the caller's block
   when enough internal SRAM is available. The S3 app can also copy the CPU,
   bus, machine and mixer routines and their literal pool to internal SRAM.
   The package builder checks relocations against a second link of the same
@@ -53,11 +53,13 @@ microSD. There is no global mutable state.
   read nothing that goes on by itself, the processor sleeps until something happens
   and then makes up for the time in whole rounds, to the clock.
 - Many games mix their sound themselves, in a few loops of ARM code in IWRAM that take
-  a quarter to three quarters of the processor's time. [mix.c](src/mix.c) does eleven
+  a quarter to three quarters of the processor's time. [mix.c](src/mix.c) does fourteen
   of these loops in C, whole rounds at a time, with the same registers, flags, memory
   and clocks. A loop is known by its length and a 64-bit hash that is taken at every
   entry, so a game may replace its code at any time. The interpreter has the rounds at
-  an event, at the end of a page and at the end of a sample.
+  an event, at the end of a page and at the end of a sample. Three
+  loops accumulate packed samples in IWRAM. These stop before a page
+  change, a write to the loop itself or a watched round.
 - The display composes modes 0–5, objects, windows and colour effects one row
   at a time, from the back to the front and eight dots of a tile at once. Only a row
   with blending keeps the layer of a dot and the dot below it.
