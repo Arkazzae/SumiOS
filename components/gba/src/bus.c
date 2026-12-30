@@ -94,13 +94,26 @@ static unsigned victim(gba_t *g)
     unsigned most = 0, slot = 0;
     refresh(g);
     unsigned any = g->clock * 0x9e3779b1u >> 8;
-    if (g->reads > 64)
+    if (g->reads > 64 || (g->reads > 48 && !g->writes)) {
+        /* Repeated ROM walks may touch more pages than the pool holds.
+         * On read-only bursts look a little farther for a clean page
+         * seen just once. Keep the first clean choice as a fallback. */
+        unsigned first = ~0u;
         for (unsigned i = 0, at = any % g->used; i < g->used; i++, at++) {
             if (at == g->used)
                 at = 0;
-            if (g->stamp[at] != g->clock && !(g->kind[at] & CHANGED))
+            if (g->stamp[at] == g->clock || (g->kind[at] & CHANGED))
+                continue;
+            if (first == ~0u)
+                first = at;
+            if (!(g->kind[at] & REUSED))
                 return at;
+            if (g->writes || i >= 16)
+                return first;
         }
+        if (first != ~0u)
+            return first;
+    }
     for (unsigned i = 0; i < g->used; i++) {
         unsigned age = (uint16_t)(g->clock - g->stamp[i]);
         if (age >= 28 && !(g->kind[i] & REUSED))

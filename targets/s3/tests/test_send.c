@@ -706,6 +706,13 @@ static void scaled(void)
             CHECK(s3_send_line(y, line));
             memset(buffer, 0, sizeof buffer);
         }
+        if (frame == 3) {
+            /* The previous frame is still frozen. All 160 lines of
+             * this one fit as 23 runs, even across a ring wrap. */
+            CHECK(plan.hold && !s3_send_ready());
+            plan.hold = 0;
+            plan.chance = 4;
+        }
         s3_send_acquire();
         CHECK_EQ(whole, frame);
         for (unsigned y = 0; y < H; ++y) {
@@ -724,7 +731,11 @@ static void scaled(void)
                 CHECK_EQ(pixels[y * W + x + 19], expected);
             }
         }
+        if (frame == 2)
+            plan.chance = 0;
         CHECK(show(true));
+        if (frame == 2)
+            plan.hold = 512;
     }
     CHECK(s3_g0_leave());
     s3_send_close();

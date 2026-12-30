@@ -6,6 +6,27 @@
 #ifdef GBA_IRAM
 gba_result_t gba_frame_body(gba_t *, unsigned, gba_line_t);
 #endif
+enum { GBA_SITES = 512 };
+typedef struct gba_jit {
+    unsigned used, size;
+    uint32_t translated[2];
+    uint16_t at[GBA_SITES];
+    uint8_t heat[GBA_SITES];
+    uint8_t data[];
+} jit_t;
+
+static inline unsigned gba_site(uint32_t pc)
+{
+    return ((pc >> 1) ^ (pc >> 10)) & (GBA_SITES - 1);
+}
+/* Avoid crossing into flash on every back edge of an untranslatable
+ * loop. A failed collision may leave another block in the same slot. */
+static inline bool gba_candidate(const gba_t *g, const uint8_t *ip)
+{
+    const jit_t *j = g->jit;
+    unsigned site = gba_site((uint32_t)(uintptr_t)ip + g->code_offset);
+    return j && (j->heat[site] != 255 || j->at[site]);
+}
 size_t gba_jit_init(gba_t *, size_t);
 typedef struct {
     const uint8_t *ip;

@@ -142,12 +142,13 @@ static inline __attribute__((always_inline)) bool change(uint32_t from, uint32_t
 enum { LINES = 31, WIDTH = 202, OFFSET = (GFX_W - WIDTH) / 2 };
 typedef struct {
     uint16_t pixels[GFX_W];
-    uint32_t y; /* Also keep every copy aligned for word transfers. */
+    uint16_t y, last; /* Up to eight identical inputs in one aligned slot. */
 } source_t;
 typedef struct {
     uint32_t expanded[GFX_W];
     uint8_t x[WIDTH], wx[WIDTH];
     uint32_t last[WIDTH];
+    unsigned pending; /* CPU0 owns this unpublished slot until commit. */
     uint32_t released; /* CPU1 finished reading the surface, even if DMA is busy */
 } filter_t;
 #define FILTER ((filter_t *)(void *)ram_send_low)
@@ -269,6 +270,18 @@ static inline __attribute__((always_inline)) void consume(void)
 {
     unsigned i = S->tail;
     scale(i);
+    const source_t *src = &Q->incoming[i];
+    if (src->last != src->y) {
+        /* After the first input, both neighbours are identical. Bound
+         * each run so CPU1 still samples G0 between small batches. */
+        for (unsigned r = output_row(src->y + 1); r < output_row(src->last + 1); r++) {
+            uint16_t *out = pixels + r * GFX_W + OFFSET;
+            for (unsigned x = 0; x < WIDTH; x++) {
+                uint32_t v = FILTER->last[x];
+                out[x] = v | (v >> 16);
+            }
+        }
+    }
     put(&S->tail, i + 1 == LINES ? 0 : i + 1);
 }
 
@@ -359,12 +372,25 @@ static bool space_for(unsigned avoid, bool drain)
     return false;
 }
 
+/* Never extend a published slot. The producer owns one free slot
+ * while the previous picture is still being scanned. Flush it before
+ * any operation which inspects the end of the picture. */
+static void commit_lines(void)
+{
+    if (FILTER->pending) {
+        put(&S->head, FILTER->pending - 1);
+        FILTER->pending = 0;
+    }
+}
+
 static void settle(void)
 {
     while (step == SENDS)
         look();
-    if (step == RESTS && S->mapped)
+    if (step == RESTS && S->mapped) {
+        commit_lines();
         space_for(0, true);
+    }
 }
 
 /* CPU0 can take a whole group instead of waiting for slots. CPU1
@@ -405,7 +431,18 @@ bool s3_send_line(unsigned y, const uint16_t *line)
             unsigned green = i >> 5;
             Q->colours[i] = ((i & 31) << 11) | ((2 * green + (green >> 4)) << 21);
         }
+        FILTER->pending = 0;
         S->mapped = true;
+    }
+    if (FILTER->pending) {
+        source_t *prev = &Q->incoming[S->head];
+        if (y == prev->last + 1u && !memcmp(prev->pixels, line, sizeof prev->pixels)) {
+            prev->last = y;
+            if (y == prev->y + 7u || y == 159)
+                commit_lines();
+            return true;
+        }
+        commit_lines();
     }
     unsigned i = S->head;
     if (!y)
@@ -438,8 +475,11 @@ bool s3_send_line(unsigned y, const uint16_t *line)
             out[x + 3] = d;
         }
     }
-    slot->y = y;
-    put(&S->head, next);
+    slot->y = slot->last = y;
+    if (step == SENDS && y < 159 && get(&FILTER->released) != S->asked)
+        FILTER->pending = next + 1;
+    else
+        put(&S->head, next);
     return true;
 }
 
@@ -559,6 +599,8 @@ bool s3_send(const desktop_t *d)
     while (step == SENDS)
         look();
     if (step == RESTS) {
+        if (S->mapped)
+            commit_lines();
         S->cropped = S->centre;
         S->centre = S->repeat = false;
         /* Freeze the end of this picture before the next one can enter

@@ -275,7 +275,7 @@ static bool flush(os_file_t *f)
 
 /* The writer builds an independent chain. Never expose old cluster
  * contents, even when seeking forward across multiple pages. */
-static bool write_page(os_file_t *f)
+static bool write_page(os_file_t *f, size_t count)
 {
     uint32_t page = f->position / 512;
     if (f->dirty && f->page == page)
@@ -287,13 +287,17 @@ static bool write_page(os_file_t *f)
             !volume_sector(&f->chain, page, &f->lba))
             return false;
     }
-    if (page * 512 < f->size) {
-        const uint8_t *old = volume_read(f->lba);
-        if (!old)
-            return false;
-        memcpy(f->bytes, old, 512);
-    } else {
-        memset(f->bytes, 0, 512);
+    /* The caller immediately replaces all 512 bytes on a full sector
+     * write to a scratch file. Keep the existing flush and verification. */
+    if (!f->temporary || count < 512) {
+        if (page * 512 < f->size) {
+            const uint8_t *old = volume_read(f->lba);
+            if (!old)
+                return false;
+            memcpy(f->bytes, old, 512);
+        } else {
+            memset(f->bytes, 0, 512);
+        }
     }
     f->page = page;
     f->dirty = true;
@@ -310,14 +314,14 @@ static bool write_bytes(os_file_t *f, const uint8_t *source, size_t size)
         return file_fail(OS_FULL);
     }
     while (size) {
-        if (!write_page(f)) {
-            f->failed = file_error == OS_OK ? OS_FAILED : file_error;
-            return file_fail(f->failed);
-        }
         unsigned offset = f->position % 512;
         size_t n = 512 - offset;
         if (n > size)
             n = size;
+        if (!write_page(f, n)) {
+            f->failed = file_error == OS_OK ? OS_FAILED : file_error;
+            return file_fail(f->failed);
+        }
         if (source) {
             memcpy(f->bytes + offset, source, n);
             source += n;
