@@ -12,7 +12,8 @@ typedef struct {
     gba_chip_t chip;
     bool found, ready;
     gfx_surface_t *surface;
-    uint32_t previous[LCD_W];
+    uint32_t previous[LCD_W], colours[1024];
+    uint16_t source[240];
     uint8_t index[LCD_W], weight[LCD_W];
     unsigned next_y, row;
 } machine_t;

@@ -400,9 +400,12 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             a->border = false;
         }
         int period = 16743;
-        /* Catch up at most one frame. Only the displayed frame needs pixels. */
-        for (int i = 0; i < 2 && now >= a->next; i++) {
-            bool skip = !i && !a->all_frames && now >= a->next + period;
+        /* A busy game can owe more than one frame by the time the panel is free.
+         * In Auto run the machine for each one due, drawing only the last. Bound
+         * the work between key polls even after a slow cartridge read. */
+        int limit = a->all_frames ? 2 : 5;
+        for (int i = 0; i < limit && now >= a->next; i++) {
+            bool skip = !a->all_frames && i + 1 < limit && now >= a->next + period;
             a->error = gba_play(m, skip ? NULL : s, a->held | a->tapped);
             if (a->error) {
                 /* Keep what the game has saved so far. */

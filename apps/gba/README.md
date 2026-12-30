@@ -36,4 +36,10 @@ The first start of a game searches its file for the kind of save. That takes up 
 This [experimental core](../../components/gba) runs without audio or a BIOS file.
 Link play, the clock in the cartridge, motion sensors and rumble are unavailable.
 The file size limit is 32 MiB. Speed and compatibility depend on the program. Heavy
-card traffic slows a game down. **Frame skip → Auto** skips drawing when behind.
+card traffic slows a game down.
+
+**Frame skip → Auto** is the default. When the game falls behind, the emulator
+can advance up to five frames per display update. It draws the last one and
+still runs the processor, timers and interrupts for every frame. This keeps
+the game closer to its original pace. Busy scenes can still run slowly. Choose
+**Off** in the pause menu to draw every frame.
