@@ -40,6 +40,10 @@ microSD. There is no global mutable state.
   flag updates if a following right shift or register addition replaces
   them. ARM can handle a one-bit shift and carry branch together, or a
   byte load and pre-incrementing store through the usual bus helpers.
+  In the S3 build the assembler can receive a direct register jump at
+  the end of a handler. The build tool folds a jump to a local label only
+  if its first instruction is that register jump. Other branches can still
+  use the original label.
   Thumb moves, comparisons and indirect jumps through high registers have
   separate handlers. A forward branch within its fetch window bypasses
   the checks for loops. The two halves of a long call can still be interrupted.
