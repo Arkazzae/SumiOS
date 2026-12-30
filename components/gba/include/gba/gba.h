@@ -115,7 +115,9 @@ typedef struct gba {
     gba_swap_t swap;
     void *user;
     gba_rows_t *rows;
-    unsigned queued, pack_end;
+    unsigned queued;
+    uint16_t pack_end;
+    bool read_burst;
     struct gba_jit *jit;
     /* Optional presentation check at the start of visible lines, after
      * VBlank has run. False skips only the display of this frame. */

@@ -213,7 +213,8 @@ static unsigned victim(gba_t *g)
     unsigned most = 0, slot = 0;
     refresh(g);
     unsigned any = g->clock * 0x9e3779b1u >> 8;
-    if (g->reads > 64 || (g->reads > 48 && !g->writes)) {
+    unsigned threshold = g->read_burst ? 2 : 48;
+    if (g->reads > 64 || (g->reads > threshold && !g->writes)) {
         /* Repeated ROM walks may touch more pages than the pool holds.
          * On read-only bursts look a little farther for a clean page
          * seen just once. Keep the first clean choice as a fallback. */
@@ -227,7 +228,7 @@ static unsigned victim(gba_t *g)
                 first = at;
             if (!(g->kind[at] & REUSED))
                 return at;
-            if (g->writes || i >= 16)
+            if (g->writes || i >= 48)
                 return first;
         }
         if (first != ~0u)

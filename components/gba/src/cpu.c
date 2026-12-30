@@ -647,64 +647,19 @@ static unsigned after_call(gba_t *g, const uint8_t *ip)
     return cycles;
 }
 
-/* When no clocks are left or the window ends, the next handler is the way out and what
- * has been read is not used. A move under a condition costs the LX7 less than a branch,
- * which is taken half of the time or more. The memory after a window can be read. */
+/* Continue only while both the time and code windows are open. */
 #define GOES_ON(left, ip, end) (((int)((ip) - (end)) & -(left)) < 0)
 #define THUMB_NEXT(after, bus_)                                                                    \
     do {                                                                                           \
         left -= next;                                                                              \
+        if (UNLIKELY(!GOES_ON(left, ip, end)))                                                     \
+            goto after;                                                                            \
         next = g->fetch[bus_];                                                                     \
         op = *(const half_t *)ip;                                                                  \
         d = op & 7;                                                                                \
-        to = table[op >> 8];                                                                       \
-        if (!GOES_ON(left, ip, end))                                                               \
-            to = &&after;                                                                          \
         ip += 2;                                                                                   \
-        goto *to;                                                                                  \
+        goto *table[op >> 8];                                                                      \
     } while (0)
-/* LDRH timer, CMP immediate, BLS back. A free-running counter advances
- * predictably until the comparison fails. Run only whole taken rounds
- * before that change, the next event and the next loop observation.
- * Sync every timer to the last load, just as the individual reads would. */
-static __attribute__((noinline)) int timer_wait(gba_t *g, const uint8_t *ip, int left)
-{
-    const half_t *p = (const half_t *)ip;
-    unsigned op = p[0], d = op & 7, s = op >> 3 & 7;
-    if ((op & 0xf800) != 0x8800 || s == d || (p[1] >> 8) != 40 + d || g->loop.watch)
-        return left;
-    unsigned off = g->cpu.r[s] + 2 * (op >> 6 & 31) - 0x04000100u;
-    if (off & ~12u)
-        return left;
-    unsigned i = off / 4, control = REG(258 + off);
-    unsigned value = REG(256 + off), last = p[1] & 255;
-    if (!(g->timers & (1u << i)) || (control & 4) || value > last)
-        return left;
-    unsigned now = g->limit - left, elapsed = now - g->timed;
-    unsigned shift = gba_prescale(control);
-    if (g->ticks[i] >= (1u << shift))
-        return left;
-    unsigned until = ((last + 1 - value) << shift) - g->ticks[i];
-    if (until <= elapsed)
-        return left;
-    unsigned room = until - elapsed;
-    if (room > (unsigned)left)
-        room = left;
-    unsigned jump = g->fetch[0] + g->jump;
-    unsigned period = jump + g->fetch[0] + 2 + g->fetch[1];
-    unsigned n = (room - 1) / period;
-    if (n >= g->loop.left)
-        n = g->loop.left - 1;
-    if (n < 2)
-        return left;
-    g->cycles = now + (n - 1) * period + jump;
-    gba_sync(g);
-    g->cpu.r[d] = REG(256 + off);
-    minus_small(&g->cpu, g->cpu.r[d], last);
-    g->loop.left -= n;
-    return left - n * period;
-}
-
 static __attribute__((noinline)) void thumb(gba_t *g)
 {
     /* The handlers by the upper byte of the instruction. */
@@ -784,16 +739,12 @@ dispatch:
 op_00: {
     unsigned n = op >> 6;
     v = r[(op >> 3) & 7];
-    if (n) {
-        c->carry = (v >> (32 - n)) & 1;
-        v <<= n;
-    }
-    r[d] = v;
-    nz(c, v);
-    /* Extend a byte or halfword with a pair of shifts. */
+    r[d] = v << n;
+    /* A following right shift or register add replaces N, Z and C without reading
+     * them. Only omit the first flag write inside this fetch and time window. */
     if (left > (int)next && ip < end) {
         unsigned following = fetch(ip, true);
-        if (following - 0x0800u < 0x1000u) {
+        if (following - 0x0800u < 0x1200u) {
             left -= next;
             next = g->fetch[0];
             op = following;
@@ -801,9 +752,14 @@ op_00: {
             ip += 2;
             if (op < 0x1000)
                 goto op_08;
-            goto op_10;
+            if (op < 0x1800)
+                goto op_10;
+            goto op_18;
         }
     }
+    if (n)
+        c->carry = (v >> (32 - n)) & 1;
+    nz(c, r[d]);
     THUMB_NEXT(at_plain, 0);
 }
 op_08: {
@@ -1135,7 +1091,6 @@ op_bad:
 plain:
     THUMB_NEXT(at_plain, 0);
 at_plain:
-    ip -= 2;
     c->data_bus = false;
     goto leave;
 
@@ -1174,7 +1129,6 @@ saved:
 data:
     THUMB_NEXT(at_data, 1);
 at_data:
-    ip -= 2;
     c->data_bus = true;
 leave:
     c->pc = address(g, ip);
@@ -1216,7 +1170,7 @@ taken:
         goto far;
     }
     if (op == 0xd9fc && left > 16 && next == g->fetch[0] && g->loop.left > 2)
-        left = timer_wait(g, to, left);
+        left = gba_timer_wait(g, to, left);
     if (op == 0xd1f8 && left > 40 && g->code == g->iwram && g->loop.left > 2)
         left = gba_thumb_copy(g, to, left);
     if (op == 0xe7ed && left > 70 && g->code == g->iwram && g->loop.left > 2)
@@ -1299,16 +1253,15 @@ static __attribute__((noinline)) shifted_t operand(gba_cpu_t *c, uint32_t op)
 #define ARM_NEXT(after, bus_)                                                                      \
     do {                                                                                           \
         left -= next;                                                                              \
+        r[15] = address(g, ip) + 8;                                                                \
+        if (UNLIKELY(!GOES_ON(left, ip, end)))                                                     \
+            goto after;                                                                            \
         next = g->fetch[bus_];                                                                     \
         op = *(const word_t *)ip;                                                                  \
-        to = table[(op >> 20) & 255];                                                              \
-        if (op >> 28 != 14)                                                                        \
-            to = &&conditional;                                                                    \
-        if (!GOES_ON(left, ip, end))                                                               \
-            to = &&after;                                                                          \
         ip += 4;                                                                                   \
-        r[15] = address(g, ip) + 4;                                                                \
-        goto *to;                                                                                  \
+        if (op >> 28 != 14)                                                                        \
+            goto conditional;                                                                      \
+        goto *table[(op >> 20) & 255];                                                             \
     } while (0)
 /* The registers of an instruction by their place. A variable for the second would take
  * one of the six registers of the LX7 that outlive a call. */
@@ -1341,7 +1294,9 @@ static COMPACT void arm(gba_t *g)
         PAIR(0x1c, bic),
         PAIR(0x1e, mvn),
         [0x40 ... 0x5f] = &&at_number,
-        [0x60 ... 0x7f] = &&at_register,
+        [0x60 ... 0x74] = &&at_register,
+        [0x75] = &&back_byte,
+        [0x76 ... 0x7f] = &&at_register,
         [0x80 ... 0x9f] = &&block,
         [0xa0 ... 0xbf] = &&branch,
         [0xc0 ... 0xef] = &&bad,
@@ -1453,7 +1408,32 @@ misc: /* TST and the like without S are other instructions. */
     CALCULATE(ands, true, FIRST & b, logic)
     CALCULATE(eors, true, FIRST ^ b, logic)
     CALCULATE(orrs, true, FIRST | b, logic)
-    DIRECT(movs, true, b, logic)
+movs_register:
+    /* Shift one bit into carry and test it immediately. */
+    if ((op & 0xff0) == 0xa0 && SECOND != 15) {
+        b = r[op & 15];
+        c->carry = b & 1;
+        r[SECOND] = b >> 1;
+        nz(c, b >> 1);
+        if (left > (int)next && ip < end) {
+            uint32_t following = *(const word_t *)ip;
+            if ((following & 0xef000000u) == 0x2a000000u) {
+                left -= next;
+                next = g->fetch[0];
+                ip += 4;
+                r[15] = address(g, ip) + 4;
+                op = following;
+                if (c->carry != (op >> 28 & 1))
+                    goto branch;
+            }
+        }
+        goto plain;
+    }
+    REGISTER(true, true)
+    goto logic;
+movs_number:
+    NUMBER(true)
+    goto logic;
     CALCULATE(bics, true, FIRST & ~b, logic)
     CALCULATE(mvns, true, ~b, logic)
     DIRECT(subs, false, minus(c, FIRST, b), flagged)
@@ -1500,6 +1480,24 @@ to_pc:
     bus = false;
     goto far;
 
+back_byte:
+    /* LDRB Rd, [Rn, -Rm] and STRB Rd, [Rn, #1]! are also common
+     * outside whole copy loops. Let both use the usual bus helpers. */
+    if (!(op & 0xff0) && SECOND != 15) {
+        n = (op >> 16) & 15;
+        v = load(g, r[n] - r[op & 15], 1, &left);
+        r[SECOND] = v;
+        if (left > (int)next && ip < end && n != 15 && n != SECOND &&
+            *(const word_t *)ip == (0xe5e00001u | (op & 0xff000))) {
+            left -= next;
+            next = g->fetch[1];
+            ip += 4;
+            r[15] = address(g, ip) + 4;
+            saved = save(g, ++r[n], v, 1, left, ip);
+            goto stored;
+        }
+        goto data;
+    }
 at_register: {
     t = r[op & 15];
     if (op & 0xff0)
@@ -1705,7 +1703,6 @@ special: { /* MRS and MSR */
 plain:
     ARM_NEXT(at_plain, 0);
 at_plain:
-    ip -= 4;
     c->data_bus = false;
     goto leave;
 loaded:
@@ -1718,7 +1715,6 @@ loaded:
 data:
     ARM_NEXT(at_data, 1);
 at_data:
-    ip -= 4;
     c->data_bus = true;
 leave:
     c->pc = address(g, ip);
