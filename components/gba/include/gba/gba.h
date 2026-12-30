@@ -115,7 +115,7 @@ typedef struct gba {
     gba_swap_t swap;
     void *user;
     gba_rows_t *rows;
-    unsigned queued;
+    unsigned queued, pack_end;
     struct gba_jit *jit;
     /* Optional presentation check at the start of visible lines, after
      * VBlank has run. False skips only the display of this frame. */
@@ -123,6 +123,7 @@ typedef struct gba {
 #ifdef GBA_IRAM
     gba_result_t (*resident_frame)(struct gba *, unsigned, gba_line_t);
 #endif
+    uint8_t *pack; /* Optional backing for short, compressed pages. */
 } gba_t;
 gba_result_t gba_init(gba_t *, size_t bytes, void *user, unsigned rom_size, gba_rom_t, gba_swap_t);
 gba_result_t gba_frame(gba_t *, unsigned pad, gba_line_t);

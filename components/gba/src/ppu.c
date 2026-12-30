@@ -6,18 +6,51 @@ enum { OBJ = 16, BACK = 32, ALL = 63, SEMI = 32768, WIDTH = 240, NONE = 255 };
 typedef struct {
     /* With blending: the colour, SEMI and the layer from bit 16. The colours of the line
      * then come to lie over the dots that are done. */
-    union {
+    _Alignas(16) union {
         half_t row[WIDTH];
         word_t top[WIDTH];
     };
     /* A sprite has its order in the top byte. */
     uint32_t below[WIDTH], obj[WIDTH];
-    _Alignas(4) uint8_t window[WIDTH];
+    _Alignas(16) uint8_t window[WIDTH];
     bool semi, deep;
     uint8_t all, some; /* layers that every dot shows and that any dot shows */
     uint8_t orders;    /* of the sprites on this line, and the dots they cover */
     uint8_t from, to;
 } line_t;
+/* Each span lies in the aligned scratch line. The S3 vector unit rounds
+ * addresses down, so do not pass pixels or buffers owned by the caller. */
+static inline void paint(word_t *p, unsigned words, uint32_t value)
+{
+#if defined(__XTENSA__) && defined(GBA_IRAM)
+    __asm__ volatile ("ee.vldbc.32 q0, %1\n\t"
+                      "loop %2, 1f\n\t"
+                      "ee.vst.128.ip q0, %0, 16\n"
+                      "1:" : "+&a"(p) : "a"(&value), "a"(words / 4) : "memory");
+#else
+    for (unsigned i = 0; i < words; i++)
+        p[i] = value;
+#endif
+}
+static inline void strip(word_t *p)
+{
+#if defined(__XTENSA__) && defined(GBA_IRAM)
+    const word_t *read = p;
+    uint32_t mask = 0x7fff7fff;
+    __asm__ volatile ("ee.vldbc.32 q0, %2\n\t"
+                      "loop %3, 1f\n\t"
+                      "ee.vld.128.ip q1, %1, 16\n\t"
+                      "ee.vld.128.ip q2, %1, 16\n\t"
+                      "ee.andq q1, q1, q0\n\t"
+                      "ee.andq q2, q2, q0\n\t"
+                      "ee.vst.128.ip q1, %0, 16\n\t"
+                      "ee.vst.128.ip q2, %0, 16\n"
+                      "1:" : "+&a"(p), "+&a"(read) : "a"(&mask), "a"(WIDTH / 16) : "memory");
+#else
+    for (unsigned i = 0; i < WIDTH / 2; i++)
+        p[i] &= 0x7fff7fff;
+#endif
+}
 #define HOT static inline __attribute__((always_inline))
 HOT void put(line_t *l, int x, uint32_t v, bool deep)
 {
@@ -136,7 +169,7 @@ static void sprites(gba_t *g, line_t *l, unsigned ctrl, const uint8_t *list)
         if (mode == 2 && !(ctrl & 32768))
             continue;
         if (!l->orders) {
-            memset(l->obj, NONE, sizeof l->obj);
+            paint(l->obj, WIDTH, ~0u);
             l->from = WIDTH;
             l->to = 0;
         }
@@ -479,8 +512,7 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
     line_t l;
     unsigned ctrl = REG(0), mode = ctrl & 7;
     if (ctrl & 128) {
-        for (unsigned x = 0; x < WIDTH; x += 2)
-            *(word_t *)(l.row + x) = 0x7fff7fff;
+        paint((word_t *)l.row, WIDTH / 2, 0x7fff7fff);
         out(g->user, g->line, l.row);
         return;
     }
@@ -489,8 +521,7 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
     l.all = l.some = ALL;
     bool split = ctrl & 0xe000;
     if (split)
-        for (unsigned x = 0; x < WIDTH; x += 4)
-            *(word_t *)(l.window + x) = (REG(0x4a) & ALL) * 0x01010101u;
+        paint((word_t *)l.window, WIDTH / 4, (REG(0x4a) & ALL) * 0x01010101u);
     if (ctrl & 4096)
         sprites(g, &l, ctrl, list);
     for (int i = 1; i >= 0; i--) {
@@ -521,8 +552,7 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
     if (kind >= 2 && (REG(0x54) & 16) && (l.all & 32) && (effects & visible) == visible &&
         !(l.semi && second)) {
         uint32_t colour = kind == 2 ? 0x7fff7fff : 0;
-        for (unsigned x = 0; x < WIDTH; x += 2)
-            *(word_t *)(l.row + x) = colour;
+        paint((word_t *)l.row, WIDTH / 2, colour);
         out(g->user, g->line, l.row);
         return;
     }
@@ -535,12 +565,10 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
                   (unsigned)g->ref[1] < 160 * 256 && !(l.orders & (14u << (REG(12) & 3)) & 15);
     unsigned back = g->palette[0] & 32767;
     int from = l.from, to = l.to;
-    if (l.deep)
-        for (unsigned x = 0; x < WIDTH; x++) {
-            l.top[x] = BACK << 16 | back;
-            l.below[x] = 0;
-        }
-    else if (bitmap) {
+    if (l.deep) {
+        paint(l.top, WIDTH, BACK << 16 | back);
+        paint(l.below, WIDTH, 0);
+    } else if (bitmap) {
         /* No lower-priority sprite: palette index zero is the backdrop.
          * The bitmap fills the entire row, so no separate clear is needed. */
         const uint8_t *page = g->vram + (ctrl & 16 ? 40960 : 0);
@@ -555,8 +583,7 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
         }
         layers = 0;
     } else
-        for (word_t *p = (word_t *)l.row; p < (word_t *)(l.row + WIDTH); p++)
-            *p = back * 65537u;
+        paint((word_t *)l.row, WIDTH / 2, back * 65537u);
     /* Each byte is one priority, with the backgrounds above the sprite bit.
      * Draw the highest set bit first: BG3 to BG0, then objects at that priority. */
     /* Copy the four sprite bits at shifts 0, 7, 14 and 21 and take bit 0 of each byte. */
@@ -593,7 +620,6 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
     if (l.deep)
         effect(g, &l, effects, kind);
     else if (mask)
-        for (unsigned x = 0; x < WIDTH; x += 2)
-            *(word_t *)(l.row + x) &= 0x7fff7fff;
+        strip((word_t *)l.row);
     out(g->user, g->line, l.row);
 }

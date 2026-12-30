@@ -14,9 +14,13 @@ microSD. There is no global mutable state.
   age. This protects working memory during sequential reads. After 48
   reads in a frame without writes the cache scans for a clean page
   seen only once, keeping the first clean candidate as a fallback.
-  Other dirty pages of the 256 KiB EWRAM and of the save
-  move to a temporary file only on eviction. It can grow to 384 KiB. A frame that
-  needs many pages takes longer. The guard of 5000 transfers is no working limit.
+- With a backing file and room for more than 112 pages, [pages.c](src/pages.c)
+  reserves 3 KiB for compressed copies of evicted EWRAM and save pages.
+  It keeps short pages in RAM and sends the others to the temporary file,
+  which can grow to 384 KiB. Replacing a larger compressed record takes at
+  most one file write. A resident copy whose backing is removed becomes
+  dirty again. A save can read a compressed page without displacing another
+  page. The 5000-transfer guard still counts actual page transfers.
 - Save in 32 KiB SRAM, Flash of 64 or 128 KiB or a serial EEPROM of 512 bytes or
   8 KiB. The header does not name the chip: the caller tells `gba_chip`. The app
   looks for the version text of Nintendo's save library in the file.
@@ -39,8 +43,8 @@ microSD. There is no global mutable state.
   holds a compiled block with a colliding key.
 - The compiler uses a fixed 6 KiB arena at the end of the caller's block
   when enough internal SRAM is available. The S3 app can also copy the CPU,
-  bus and machine routines and their literal pool to internal SRAM.
-  The mixer stays in flash to leave more room for cartridge pages.
+  bus access and machine routines and their literal pool to internal SRAM.
+  Page replacement and the mixer stay in flash to leave more room for cartridge pages.
   The package builder checks relocations against a second link of the same
   bytes before allowing this. Both optimizations trade cartridge cache
   space for faster execution. Smaller allocations can run without either.
@@ -87,6 +91,8 @@ microSD. There is no global mutable state.
   at a time, from the back to the front and eight dots of a tile at once. Only a row
   with blending keeps the layer of a dot and the dot below it. A solid
   four-bit tile row needs one palette lookup for all eight pixels.
+  On S3, vector instructions fill the compositing buffers and clear bit
+  15 on eight pixels at once. The buffers are local and 16-byte aligned.
   When the caller supplies `gba_rows_t`, the core can draw up to ten rows
   together. Each row keeps its own display registers and affine origins.
   A write to the palette, video RAM or object memory first draws the
