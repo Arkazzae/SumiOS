@@ -25,9 +25,10 @@ static unsigned crc(const uint8_t *p, unsigned n, unsigned bits, unsigned polyno
 
 static void block(const uint8_t *p, unsigned n)
 {
-    /* Force at least one scheduler yield between command and token. */
-    memset(response + end, 0xff, 18);
-    end += 18;
+    /* The default delay forces a scheduler yield before the token. */
+    unsigned delay = model.token_early < 18 ? 18 - model.token_early : 0;
+    memset(response + end, 0xff, delay);
+    end += delay;
     response[end++] = model.bad_token ? 0x0b : 0xfe;
     memcpy(response + end, p, n);
     end += n;

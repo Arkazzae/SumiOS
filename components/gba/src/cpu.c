@@ -1795,8 +1795,16 @@ far:
         bus = false;
     }
     c->data_bus = bus;
-    if (left > 0 && !(c->psr & THUMB) && c->pc != 0x138)
+    if (left > 0 && !(c->psr & THUMB) && c->pc != 0x138) {
+        /* Register returns and computed branches can stay inside the
+         * same IWRAM window. The pipeline has already been refilled. */
+        if (g->code == g->iwram && c->pc - g->code_pc < g->code_size) {
+            ip = g->code + (c->pc - g->code_pc);
+            next = g->fetch[c->data_bus];
+            goto dispatch;
+        }
         goto near;
+    }
     goto stop;
 }
 

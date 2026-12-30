@@ -30,7 +30,9 @@ removed during a write or an interrupted power supply can leak clusters.
    from the CSD. It sends CRC7 on commands and verifies CRC16 for each
    block. Some cards leave the CRC7 inside the CSD and the CID empty, so
    only the end bit after it is checked. The scheduler retries activation
-   and data tokens separately.
+   and data tokens separately. Each data poll reads 16 bytes at once.
+   If a token arrives before the last byte, the driver keeps the start
+   of the payload and reads only the remaining bytes before the CRC.
    Card startup times out in 1.5 s, the data token in 100 ms and a stalled
    controller transaction in 2 ms. The driver asks the card before it
    counts the time, so a pause in the system does not fail a card that has

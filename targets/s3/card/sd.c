@@ -70,15 +70,22 @@ static enum sd_result error(sd_t *card)
 static enum sd_result data(sd_t *card, uint32_t now, uint8_t *dst, unsigned size)
 {
     /* Leave CS asserted between polls. Never wait here for the entire
-     * access timeout on a removed or slow card. */
-    for (unsigned i = 0; i < 16; ++i) {
-        uint8_t token;
-        if (!card_spi_transfer(NULL, &token, 1))
-            return error(card);
-        if (token == 0xff)
+     * access timeout on a removed or slow card. Read 16 bytes at once.
+     * Even the shortest reply (CSD or CID) has 16 bytes, so this poll
+     * cannot pass the end of the data. Keep any bytes after the token. */
+    uint8_t bytes[16];
+    if (!card_spi_transfer(NULL, bytes, sizeof bytes))
+        return error(card);
+    for (unsigned i = 0; i < sizeof bytes; ++i) {
+        if (bytes[i] == 0xff)
             continue;
+        if (bytes[i] != 0xfe)
+            return error(card);
+        unsigned got = sizeof bytes - i - 1;
+        for (unsigned j = 0; j < got; ++j)
+            dst[j] = bytes[i + 1 + j];
         uint8_t check[2];
-        if (token != 0xfe || !card_spi_transfer(NULL, dst, size) ||
+        if (!card_spi_transfer(NULL, dst + got, size - got) ||
             !card_spi_transfer(NULL, check, 2) || !deselect())
             return error(card);
         if (crc16(dst, size) != (check[0] << 8 | check[1]))
