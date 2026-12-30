@@ -416,16 +416,16 @@
       "group": "emulators",
       "versions": [
         {
-          "version": "0.1.12",
+          "version": "0.1.13",
           "api": 4,
           "needs": 150,
-          "size": 115500,
-          "sha256": "f20ec6f726a5927834f88f7ef58c67af4b07db4943ece4458d33f29af1bbc899",
-          "file": "store/gba/0.1.12.app",
+          "size": 115620,
+          "sha256": "0ab7bd0e7253cd103197ad152afa86983cb93511e4e326db201b0c3abb058726",
+          "file": "store/gba/0.1.13.app",
           "icon": [
             "QUIugb4uwckuzjmB5jnB+Dn8XIH8nsH4vt6+gcq+wcPQrdCBU9DBPdA2voEivsEIvgSegQRcwQg5GjmBMjnBNy5CLkFISoNIprimuEpBHVyLHW0MbQx+HX4djy6PLn4/fj9tLm0uXEHNc8TBc8F/wYvNi9mL2X/Zc81zQehexNxe3Grcduh29Hb0avRe6F4A"
           ],
-          "sources": "a63fa18793991cf5b0769fec151f08770479c98f6d7601347301817894d800d5"
+          "sources": "fc0dd410f1ea49791896fc56000f8136cb8944f24b10b8cf98fb70d259531693"
         },
         {
           "version": "0.1.8",
