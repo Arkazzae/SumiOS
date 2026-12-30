@@ -56,6 +56,10 @@ static void give(unsigned n)
     ring[n].flags = OWNER | SIZE | (receiving ? 0 : EOF_FLAG | (SIZE << 12));
 }
 
+#ifdef S3_I2S_TEST
+/* Model register calls make the inlined pin setup too large for SRAM0 in QEMU. */
+__attribute__((noinline))
+#endif
 static void connect(void)
 {
     output = GPIO(0x2c) & PAD_MASK;

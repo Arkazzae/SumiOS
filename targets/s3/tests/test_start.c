@@ -8,14 +8,21 @@ static ota_running_t running;
 #define OTA_RUNNING (&running)
 static uint32_t watchdog[64];
 #define S3_TG0(offset) (watchdog[(offset) / 4])
-static struct { uint32_t pending, digest[8], slot; } trial;
-#define S3_TRIAL ((volatile s3_trial_t *)&trial)
+static void *trial_record(void);
+#define S3_TRIAL ((volatile s3_trial_t *)trial_record())
 static unsigned back;
 #include "../guest/window.c"
 #include "../guest/choose.c"
 #include "../../../tests/test.h"
 #include "sumios/files.h"
 #include <stdio.h>
+
+/* The loader header above defines the record after the register macros. */
+static void *trial_record(void)
+{
+    static s3_trial_t trial;
+    return &trial;
+}
 
 /* ---- The board ---- */
 

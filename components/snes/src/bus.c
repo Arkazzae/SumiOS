@@ -399,16 +399,16 @@ static int header(snes_t *s, unsigned base, uint8_t out[64])
     return score;
 }
 
-snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned size, snes_page_t page,
+snes_result_t snes_init(snes_t *s, uint8_t *memory, size_t bytes, unsigned size, snes_page_t read_page,
                         void *user)
 {
     memset(s, 0, sizeof *s);
     if (!memory || bytes < SNES_RAM)
         return s->error = SNES_NO_RAM;
-    if (!page || !size || size > SNES_MAX || (size & 32767))
+    if (!read_page || !size || size > SNES_MAX || (size & 32767))
         return s->error = SNES_BAD_ROM;
     s->user = user;
-    s->page = page;
+    s->page = read_page;
     s->rom_size = size;
     s->code_page = s->data_page = s->data_at = NO_PAGE;
     uint8_t low[64], high[64];

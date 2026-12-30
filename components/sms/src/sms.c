@@ -291,13 +291,13 @@ static void audio(sms_t *s, int16_t *pcm)
     }
     g->output = (uint8_t)output;
 }
-bool sms_init(sms_t *s, void *user, sms_page_t page, unsigned bytes, bool gg, bool pal)
+bool sms_init(sms_t *s, void *user, sms_page_t read_page, unsigned bytes, bool gg, bool pal)
 {
     memset(s, 0, sizeof(*s));
     if (bytes < 8192 || bytes > 4194304)
         return false;
     s->user = user;
-    s->page = page;
+    s->page = read_page;
     s->size = bytes;
     s->cpu.sp = 0xdff0;
     s->banks[1] = 1;
