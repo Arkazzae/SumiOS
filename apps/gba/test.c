@@ -1496,8 +1496,9 @@ static void byte_loops(void)
         0x6801, 0x6832, 0x7813, 0x700b, 0x3201, 0x6032, 0x3101, 0x6001, 0xe7ed,
     };
     static const uint16_t wait[] = {0x881a, 0x2a03, 0xd9fc}; /* LDRH, CMP #3, BLS */
-    for (unsigned kind = 0; kind < 12; kind++)
+    for (unsigned trial = 0; trial < 24; trial++)
         for (unsigned limit = 40; limit < 1233; limit += 17) {
+            unsigned kind = trial % 12;
             uint32_t expect = 0;
             for (unsigned single = 0; single < 2; single++) {
                 CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
@@ -1547,7 +1548,9 @@ static void byte_loops(void)
                     g->cpu.r[4] = 7;
                     memcpy(g->iwram, arm, sizeof arm);
                 }
-                g->loop.left = 250;
+                /* Start observing at the first back edge as well as running
+                 * uninterrupted. A moving pointer must never put the CPU to sleep. */
+                g->loop.left = trial < 12 ? 250 : 1;
                 g->stop = limit;
                 while (g->cycles < limit && !g->error) {
                     g->limit = single ? g->cycles + 1 : limit;
