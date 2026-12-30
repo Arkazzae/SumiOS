@@ -92,7 +92,7 @@ static unsigned victim(gba_t *g)
     unsigned most = 0, slot = 0;
     refresh(g);
     unsigned any = g->clock * 0x9e3779b1u >> 8;
-    if (g->reads > 16)
+    if (g->reads > 64)
         for (unsigned i = 0, at = any % g->used; i < g->used; i++, at++) {
             if (at == g->used)
                 at = 0;

@@ -80,6 +80,11 @@ void gba_store(gba_t *, uint32_t, uint32_t, unsigned width);
 uint8_t *gba_link(gba_t *, uint32_t, bool write);
 void gba_unlink(gba_t *);
 void gba_sync(gba_t *);
+static inline unsigned gba_prescale(unsigned control)
+{
+    static const uint8_t shifts[] = {0, 6, 8, 10};
+    return shifts[control & 3];
+}
 void gba_execute(gba_t *);
 void gba_flush_rows(gba_t *);
 /* A write to the palette, VRAM or OAM cannot pass an earlier scanline. */

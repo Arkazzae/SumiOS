@@ -759,6 +759,45 @@ static uint32_t dice(void)
     v ^= v >> 17;
     return v ^= v << 5;
 }
+/* Reference each five-bit channel separately, including the ignored
+ * high bit and the saturation endpoints of the brightness factors. */
+static void fades(void)
+{
+    begin(GBA_SRAM);
+    REG(0) = 3 | (1 << 10);
+    REG(0x20) = 256;
+    REG(0x24) = 0;
+    g->line = g->ref[0] = g->ref[1] = 0;
+    for (unsigned x = 0; x < 240; x++)
+        wr16(g->vram + x * 2, (x * 8191) ^ 0xf369);
+    for (unsigned kind = 1; kind <= 3; kind++)
+        for (unsigned k = 0; k <= 31; k++) {
+            REG(0x50) = (kind << 6) | 4 | (32 << 8);
+            REG(0x52) = 16 + (k & 15);
+            REG(0x54) = k;
+            unsigned fade = k > 16 ? 16 : k;
+            uint16_t expected[240];
+            for (unsigned x = 0; x < 240; x++) {
+                unsigned c = rd16(g->vram + x * 2);
+                expected[x] = 0;
+                for (unsigned shift = 0; shift < 15; shift += 5) {
+                    unsigned channel = (c >> shift) & 31;
+                    if (kind == 2)
+                        channel += ((31 - channel) * fade) >> 4;
+                    if (kind == 3)
+                        channel -= (channel * fade) >> 4;
+                    expected[x] |= channel << shift;
+                }
+            }
+            hash = 0;
+            capture(NULL, 0, expected);
+            uint32_t want = hash;
+            hash = 0;
+            gba_render(g, capture);
+            CHECK_EQ(hash, want);
+        }
+}
+
 /* Lines of scenes made up at random: tiles, sprites, windows, mosaic and blending in
  * all modes. The hash is that of the renderer that worked dot by dot. */
 static void scenes(void)
@@ -1442,12 +1481,27 @@ static void byte_loops(void)
         0x3401, 0x3601, 0x3f01, /* increment both pointers and decrement r7 */
         0x428f, 0xd1f8, /* cmp r7, r1 and bne */
     };
-    for (unsigned kind = 0; kind < 5; kind++)
+    /* The pointer trails the destination by one byte. Both shapes
+     * have forward overlap. The second can leave after a single byte. */
+    static const uint32_t two[] = {
+        0xe7565004, 0xe5e65001, 0xe7565004, 0xe5e65001, 0xe2577001, 0x1afffff9,
+    };
+    static const uint32_t each[] = {
+        0xe7565004, 0xe5e65001, 0xe2577001, 0x0a000003,
+        0xe7565004, 0xe5e65001, 0xe2577001, 0x1afffff7,
+    };
+    /* Spilled pointers at [r6] and [r6+4], count at [r6+8]. */
+    static const uint16_t spilled[] = {
+        0x68b0, 0x1e41, 0x1c08, 0x60b0, 0x2101, 0x42c8, 0xd100, 0xe009, 0x1d30,
+        0x6801, 0x6832, 0x7813, 0x700b, 0x3201, 0x6032, 0x3101, 0x6001, 0xe7ed,
+    };
+    static const uint16_t wait[] = {0x881a, 0x2a03, 0xd9fc}; /* LDRH, CMP #3, BLS */
+    for (unsigned kind = 0; kind < 12; kind++)
         for (unsigned limit = 40; limit < 1233; limit += 17) {
             uint32_t expect = 0;
             for (unsigned single = 0; single < 2; single++) {
                 CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
-                const unsigned to = 0x020001cc;
+                unsigned to = kind == 6 ? 0x030011cc : 0x020001cc;
                 for (unsigned i = 0; i < 7; i++)
                     gba_store(g, to - 7 + i, 69 + i, 1);
                 gba_chip(g, GBA_FLASH128);
@@ -1462,7 +1516,30 @@ static void byte_loops(void)
                 g->cpu.pc = 0x03000000;
                 g->cpu.r[6] = to;
                 g->cpu.r[7] = 128;
-                if (kind) {
+                if (kind >= 8) {
+                    g->cpu.psr |= THUMB;
+                    g->cpu.r[3] = 0x04000100;
+                    memcpy(g->iwram, wait, sizeof wait);
+                    gba_io(g, 0x102, 128 | (kind - 8), 0xffff);
+                    /* A second timer can overflow during the wait. */
+                    gba_io(g, 0x104, 0xffc0, 0xffff);
+                    gba_io(g, 0x106, 192, 0xffff);
+                } else if (kind == 7) {
+                    g->cpu.psr |= THUMB;
+                    g->cpu.r[6] = 0x03001000;
+                    wr32(g->iwram + 4096, to - 7);
+                    wr32(g->iwram + 4100, to);
+                    wr32(g->iwram + 4104, 17);
+                    memcpy(g->iwram, spilled, sizeof spilled);
+                } else if (kind == 5 || kind == 6) {
+                    g->cpu.r[4] = 6;
+                    g->cpu.r[6]--;
+                    g->cpu.r[7] = 59;
+                    if (kind == 5)
+                        memcpy(g->iwram, two, sizeof two);
+                    else
+                        memcpy(g->iwram, each, sizeof each);
+                } else if (kind) {
                     g->cpu.psr |= THUMB;
                     g->cpu.r[4] = kind == 1 ? to - 7 : 0x0e000000;
                     memcpy(g->iwram, thumb, sizeof thumb);
@@ -1487,6 +1564,10 @@ static void byte_loops(void)
                     h = noted(h, g->cpu.pipe, sizeof g->cpu.pipe);
                 h ^= g->cpu.data_bus;
                 h = noted(h, &g->loop, sizeof g->loop);
+                h = noted(h, g->iwram, sizeof g->iwram);
+                h = noted(h, g->io, sizeof g->io);
+                h = noted(h, &g->timed, sizeof g->timed);
+                h = noted(h, g->ticks, sizeof g->ticks);
                 h = noted(h, g->pool, g->used * GBA_PAGE);
                 if (single)
                     CHECK_EQ(h, expect);
@@ -1520,6 +1601,7 @@ int main(void)
     multiply();
     events();
     scenes();
+    fades();
     pacing();
     library();
     chips();

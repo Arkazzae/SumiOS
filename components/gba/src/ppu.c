@@ -408,6 +408,35 @@ static void effect(gba_t *g, line_t *l, unsigned effects, unsigned kind)
 {
     unsigned a = limit(REG(0x52) & 31), b = limit((REG(0x52) >> 8) & 31),
              fade = limit(REG(0x54) & 31);
+    /* With effects allowed across the whole line and no translucent
+     * object, the selection masks are constant. For a fade the layer
+     * underneath is irrelevant. For alpha, only load it on a hit. */
+    if (!l->semi && (l->all & 32)) {
+        uint32_t first = (effects & ALL) << 16;
+        if (kind == 1) {
+            uint32_t second = (effects & 0x3f00) << 8;
+            for (unsigned x = 0; x < WIDTH; x++) {
+                uint32_t p = l->top[x], c = p & 32767;
+                if ((p & first) && (l->below[x] & second))
+                    c = blend(c, l->below[x] & 32767, a, b);
+                l->row[x] = c;
+            }
+        } else {
+            /* The weights sum to 16, so no channel can saturate. */
+            unsigned scale = kind == 2 ? 16 - fade : fade;
+            uint32_t white = kind == 2 ? spread(32767) * fade : 0;
+            for (unsigned x = 0; x < WIDTH; x++) {
+                uint32_t p = l->top[x], c = p & 32767;
+                if (p & first) {
+                    uint32_t v = ((spread(c) * scale + white) >> 4) & 0x03e07c1f;
+                    unsigned dot = (v | v >> 16) & 32767;
+                    c = kind == 2 ? dot : c - dot;
+                }
+                l->row[x] = c;
+            }
+        }
+        return;
+    }
     for (unsigned x = 0; x < WIDTH; x++) {
         uint32_t p = l->top[x], q = l->below[x];
         unsigned c = p & 32767;
@@ -482,6 +511,9 @@ void gba_render_list(gba_t *g, gba_line_t out, const uint8_t *list)
         return;
     }
     l.deep = (l.semi && second) || (first && (kind == 1 ? second : kind && REG(0x54) & 31));
+    /* At full weight on the front and zero on the back, even a translucent object is opaque. */
+    if (l.deep && kind == 1 && (REG(0x52) & 0x1f10) == 16)
+        l.deep = false;
     bool bitmap = mode == 4 && layers && (l.all & 4) && !l.deep && !(REG(12) & 64) &&
                   REG(0x20) == 256 && !REG(0x24) && (unsigned)g->ref[0] < 256 &&
                   (unsigned)g->ref[1] < 160 * 256 && !(l.orders & (14u << (REG(12) & 3)) & 15);

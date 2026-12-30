@@ -695,7 +695,8 @@ static unsigned after_call(gba_t *g, const uint8_t *ip)
  * Leave the last iteration, the next loop observation and any instruction
  * crossing the event boundary to the interpreter. IWRAM contains the code,
  * so the EWRAM store cannot affect a pending instruction. */
-static unsigned copy_run(gba_t *g, uint32_t from, uint32_t to, unsigned count, int *left)
+static unsigned copy_run(gba_t *g, uint32_t from, uint32_t to, unsigned count, int *left,
+                         unsigned core)
 {
     if (to >> 24 != 2 || count < 3 || g->loop.watch || g->loop.left < 3)
         return 0;
@@ -726,8 +727,8 @@ static unsigned copy_run(gba_t *g, uint32_t from, uint32_t to, unsigned count, i
             return 0;
         read = (const uint8_t *)(in->base + from);
     }
-    /* IWRAM fetches, two refill cycles, load interlock and data waits. */
-    unsigned clocks = (g->cpu.psr & THUMB ? 7 : 4) + 2 + 1 + cost(g, from, 1, false) + 3;
+    /* The caller counts fetches, refills and interlocks. Add both data waits. */
+    unsigned clocks = core + cost(g, from, 1, false) + 3;
     unsigned n = (*left - 1) / clocks;
     if (n >= count)
         n = count - 1;
@@ -762,7 +763,7 @@ static __attribute__((noinline)) int arm_copy(gba_t *g, const uint8_t *ip, int l
         a == t || a == d || a == n || t == d || t == n || d == n)
         return left;
     uint32_t *r = g->cpu.r;
-    unsigned k = copy_run(g, r[a] - r[d], r[a], r[n], &left);
+    unsigned k = copy_run(g, r[a] - r[d], r[a], r[n], &left, 7);
     if (k) {
         r[a] += k;
         const gba_link_t *l = &g->link[1][((r[a] - 1) >> PAGE_BITS) & (GBA_LINKS - 1)];
@@ -770,6 +771,62 @@ static __attribute__((noinline)) int arm_copy(gba_t *g, const uint8_t *ip, int l
         r[n] = minus(&g->cpu, r[n] - k + 1, 1);
     }
     return left;
+}
+
+/* Two back-reference bytes per branch, with a pre-incrementing STRB.
+ * The countdown is per pair or per byte. In the latter form a BEQ after
+ * the first byte can exit the loop. Leave that exit to the interpreter. */
+static __attribute__((noinline)) int arm_pairs(gba_t *g, const uint8_t *ip, int left, bool each)
+{
+    const word_t *p = (const word_t *)ip;
+    unsigned src = p[0], sub = p[each ? 6 : 4], pair = each ? 4 : 2;
+    unsigned a = src >> 16 & 15, t = src >> 12 & 15, d = src & 15, n = sub >> 12 & 15;
+    if ((src & 0xfff00ff0) != 0xe7500000 || p[1] != (0xe5e00001 | (src & 0xff000)) ||
+        p[pair] != src || p[pair + 1] != p[1] || sub != (0xe2500001 | n << 16 | n << 12) ||
+        (each && (p[2] != sub || p[3] >> 24 != 0x0a)) ||
+        a == 15 || t == 15 || d == 15 || n == 15 || a == t || a == d || a == n || t == d ||
+        t == n || d == n || g->loop.watch)
+        return left;
+    uint32_t *r = g->cpu.r;
+    unsigned from = r[a] - r[d], to = r[a] + 1;
+    unsigned region = to >> 24;
+    if ((region != 2 && region != 3) || from >> 24 != region || r[n] < 3)
+        return left;
+    /* Six or eight fetches, one refill, two load interlocks, four data accesses. */
+    unsigned clocks = 10 + 2 * each + (region == 2 ? 12 : 4);
+    unsigned k = (left - 1) / clocks;
+    if (k >= g->loop.left)
+        k = g->loop.left - 1;
+    if (k > ((r[n] - 1) >> each))
+        k = (r[n] - 1) >> each;
+    const uint8_t *read;
+    uint8_t *write;
+    if (region == 3) {
+        unsigned src_at = from & 32767, at = to & 32767;
+        if (at + 2 * k > 32768 || src_at + 2 * k > 32768)
+            return left;
+        write = g->iwram + at;
+        read = g->iwram + src_at;
+        if (write < ip + (each ? 32 : 24) && write + 2 * k > ip)
+            return left;
+    } else {
+        const gba_link_t *in = &g->link[0][(from >> PAGE_BITS) & (GBA_LINKS - 1)];
+        const gba_link_t *out = &g->link[1][(to >> PAGE_BITS) & (GBA_LINKS - 1)];
+        if (in->tag != from >> PAGE_BITS || out->tag != to >> PAGE_BITS ||
+            (from & INSIDE) + 2 * k > GBA_PAGE || (to & INSIDE) + 2 * k > GBA_PAGE)
+            return left;
+        read = (const uint8_t *)(in->base + from);
+        write = (uint8_t *)(out->base + to);
+    }
+    if (k < 2)
+        return left;
+    for (unsigned i = 0; i < 2 * k; i++)
+        write[i] = read[i];
+    r[a] += 2 * k;
+    r[t] = write[2 * k - 1];
+    r[n] = minus(&g->cpu, r[n] - (k << each) + 1, 1);
+    g->loop.left -= k;
+    return left - k * clocks;
 }
 
 /* LDRB, STRB, ADDS #1 to both pointers, SUBS #1, CMP, BNE */
@@ -785,7 +842,7 @@ static __attribute__((noinline)) int thumb_copy(gba_t *g, const uint8_t *ip, int
         t == n || t == end || n == end)
         return left;
     uint32_t *r = g->cpu.r;
-    unsigned k = copy_run(g, r[a], r[b], r[n] - r[end], &left);
+    unsigned k = copy_run(g, r[a], r[b], r[n] - r[end], &left, 10);
     if (k) {
         r[a] += k;
         r[b] += k;
@@ -795,6 +852,83 @@ static __attribute__((noinline)) int thumb_copy(gba_t *g, const uint8_t *ip, int
         minus(&g->cpu, r[n], r[end]);
     }
     return left;
+}
+
+/* A Thumb byte copy with the source, destination and countdown spilled
+ * to three consecutive words on the stack. The internal BNE passes the
+ * exit while the old count is nonzero. Neither stack nor destination may
+ * change the instruction stream. Recheck all executed halfwords at entry. */
+static __attribute__((noinline)) int stack_copy(gba_t *g, const uint8_t *ip, int left)
+{
+    const half_t *p = (const half_t *)ip;
+    unsigned base = p[0] >> 3 & 7;
+    if (base < 4 || p[0] != (0x6880 | base << 3) || p[1] != 0x1e41 || p[2] != 0x1c08 ||
+        p[3] != (0x6080 | base << 3) || p[4] != 0x2101 || p[5] != 0x42c8 || p[6] != 0xd100 ||
+        p[8] != (0x1d00 | base << 3) || p[9] != 0x6801 || p[10] != (0x6802 | base << 3) ||
+        p[11] != 0x7813 || p[12] != 0x700b || p[13] != 0x3201 || p[14] != (0x6002 | base << 3) ||
+        p[15] != 0x3101 || p[16] != 0x6001)
+        return left;
+    uint32_t *r = g->cpu.r;
+    unsigned frame = r[base], at = frame & 32767;
+    if (frame >> 24 != 3 || (at & 3) || at > 32768 - 12)
+        return left;
+    word_t *args = (word_t *)(g->iwram + at);
+    if ((uintptr_t)args + 12 > (uintptr_t)ip && (uintptr_t)args < (uintptr_t)ip + 36)
+        return left;
+    unsigned from = args[0], to = args[1];
+    /* 17 fetches, two refills, four interlocks and six IWRAM accesses. */
+    unsigned k = copy_run(g, from, to, args[2], &left, 31);
+    if (k) {
+        args[0] = r[2] = from + k;
+        args[1] = r[1] = plus_small(&g->cpu, to + k - 1, 1);
+        args[2] -= k;
+        r[0] = frame + 4;
+        const gba_link_t *l = &g->link[1][((to + k - 1) >> PAGE_BITS) & (GBA_LINKS - 1)];
+        r[3] = *(const uint8_t *)(l->base + to + k - 1);
+    }
+    return left;
+}
+
+/* LDRH timer, CMP immediate, BLS back. A free-running counter advances
+ * predictably until the comparison fails. Run only whole taken rounds
+ * before that change, the next event and the next loop observation.
+ * Sync every timer to the last load, just as the individual reads would. */
+static __attribute__((noinline)) int timer_wait(gba_t *g, const uint8_t *ip, int left)
+{
+    const half_t *p = (const half_t *)ip;
+    unsigned op = p[0], d = op & 7, s = op >> 3 & 7;
+    if ((op & 0xf800) != 0x8800 || s == d || (p[1] >> 8) != 40 + d || g->loop.watch)
+        return left;
+    unsigned off = g->cpu.r[s] + 2 * (op >> 6 & 31) - 0x04000100u;
+    if (off & ~12u)
+        return left;
+    unsigned i = off / 4, control = REG(258 + off);
+    unsigned value = REG(256 + off), last = p[1] & 255;
+    if (!(g->timers & (1u << i)) || (control & 4) || value > last)
+        return left;
+    unsigned now = g->limit - left, elapsed = now - g->timed;
+    unsigned shift = gba_prescale(control);
+    if (g->ticks[i] >= (1u << shift))
+        return left;
+    unsigned until = ((last + 1 - value) << shift) - g->ticks[i];
+    if (until <= elapsed)
+        return left;
+    unsigned room = until - elapsed;
+    if (room > (unsigned)left)
+        room = left;
+    unsigned jump = g->fetch[0] + g->jump;
+    unsigned period = jump + g->fetch[0] + 2 + g->fetch[1];
+    unsigned n = (room - 1) / period;
+    if (n >= g->loop.left)
+        n = g->loop.left - 1;
+    if (n < 2)
+        return left;
+    g->cycles = now + (n - 1) * period + jump;
+    gba_sync(g);
+    g->cpu.r[d] = REG(256 + off);
+    minus_small(&g->cpu, g->cpu.r[d], last);
+    g->loop.left -= n;
+    return left - n * period;
 }
 
 static __attribute__((noinline)) void thumb(gba_t *g)
@@ -1307,8 +1441,12 @@ taken:
         bus = false;
         goto far;
     }
+    if (op == 0xd9fc && left > 16 && next == g->fetch[0] && g->loop.left > 2)
+        left = timer_wait(g, to, left);
     if (op == 0xd1f8 && left > 40 && g->code == g->iwram && g->loop.left > 2)
         left = thumb_copy(g, to, left);
+    if (op == 0xe7ed && left > 70 && g->code == g->iwram && g->loop.left > 2)
+        left = stack_copy(g, to, left);
 local:
     left -= next + g->jump;
     next = g->fetch[0];
@@ -1654,8 +1792,12 @@ branch:
         }
     }
     if ((uintptr_t)to - (uintptr_t)g->code < g->code_size && to != ip) {
-        if (op == 0x1afffffb && left > 40 && g->code == g->iwram && g->loop.left > 2)
-            left = arm_copy(g, to, left);
+        if (g->code == g->iwram && left > 28 && g->loop.left > 2) {
+            if (op == 0x1afffffb && left > 40)
+                left = arm_copy(g, to, left);
+            if (op == 0x1afffff9 || op == 0x1afffff7)
+                left = arm_pairs(g, to, left, op == 0x1afffff7);
+        }
         if (g->code != g->iwram || !gba_mixes(op) || to == g->strange[GBA_ODD(to)])
             goto local;
         left -= next + g->jump;
