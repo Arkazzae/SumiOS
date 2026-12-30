@@ -316,21 +316,6 @@ static void transform(gba_t *g, line_t *l, unsigned n, unsigned cfg, unsigned mo
     unsigned b = g->ref[(n - 2) * 2 + 1] - sy * (int16_t)REG(offset + 6);
     uint32_t layer = 1u << (16 + n);
     bool isdeep = l->deep, wrap = cfg & 8192, mosaic = (cfg & 64) && mx > 1;
-    /* A mode 4 bitmap with no horizontal transform. Zero in its palette
-     * is the backdrop itself, unless a lower-priority sprite is behind it. */
-    if (mode == 4 && !isdeep && !mosaic && pa == 256 && !pc && a < 256 && b < 160 * 256 &&
-        from == 0 && to == WIDTH && !(l->orders & (14u << (cfg & 3)) & 15)) {
-        const word_t *src = (const word_t *)(page + (b >> 8) * WIDTH);
-        const uint16_t *pal = g->palette;
-        for (int x = 0; x < WIDTH; x += 4) {
-            uint32_t v = *src++;
-            l->row[x] = pal[v & 255];
-            l->row[x + 1] = pal[(v >> 8) & 255];
-            l->row[x + 2] = pal[(v >> 16) & 255];
-            l->row[x + 3] = pal[v >> 24];
-        }
-        return;
-    }
     a += from * pa;
     b += from * pc;
     for (int x = from; x < to; x++, a += pa, b += pc) {
@@ -445,6 +430,11 @@ void gba_render(gba_t *g, gba_line_t out)
     /* Is there a dot that blending changes? */
     l.deep = l.semi || (effects & ALL && (kind == 1 ? effects >> 8 & ALL
                                                     : kind && REG(0x54) & 31));
+    static const uint8_t backgrounds[] = {15, 7, 12, 4, 4, 4, 0, 0};
+    unsigned layers = (ctrl >> 8) & backgrounds[mode] & l.some;
+    bool bitmap = mode == 4 && layers && (l.all & 4) && !l.deep && !(REG(12) & 64) &&
+                  REG(0x20) == 256 && !REG(0x24) && (unsigned)g->ref[0] < 256 &&
+                  (unsigned)g->ref[1] < 160 * 256 && !(l.orders & (14u << (REG(12) & 3)) & 15);
     unsigned back = g->palette[0] & 32767;
     int from = l.from, to = l.to;
     if (l.deep)
@@ -452,37 +442,60 @@ void gba_render(gba_t *g, gba_line_t out)
             l.top[x] = BACK << 16 | back;
             l.below[x] = 0;
         }
+    else if (bitmap) {
+        /* No lower-priority sprite: palette index zero is the backdrop.
+         * The bitmap fills the entire row, so no separate clear is needed. */
+        const uint8_t *page = g->vram + (ctrl & 16 ? 40960 : 0);
+        const word_t *src = (const word_t *)(page + (g->ref[1] >> 8) * WIDTH);
+        const uint16_t *pal = g->palette;
+        for (int x = 0; x < WIDTH; x += 4) {
+            uint32_t v = *src++;
+            l.row[x] = pal[v & 255] & 32767;
+            l.row[x + 1] = pal[(v >> 8) & 255] & 32767;
+            l.row[x + 2] = pal[(v >> 16) & 255] & 32767;
+            l.row[x + 3] = pal[v >> 24] & 32767;
+        }
+        layers = 0;
+    }
     else
         for (word_t *p = (word_t *)l.row; p < (word_t *)(l.row + WIDTH); p++)
             *p = back * 65537u;
-    for (int order = 3; order >= 0; order--) {
-        for (int n = 3; n >= 0; n--) {
-            unsigned cfg = REG(8 + 2 * n);
-            if (!(ctrl & (256 << n)) || (int)(cfg & 3) != order)
-                continue;
-            bool text = mode == 0 || (mode == 1 && n < 2);
-            if (!text && !((mode == 2 && n >= 2) || (n == 2 && mode <= 5)))
-                continue;
-            for (int x, end = 0; span(&l, 1 << n, &x, &end);) {
-                if (!text)
-                    transform(g, &l, n, cfg, mode, x, end);
-                else if (cfg & 64 && REG(0x4c) & 255)
-                    blocks(g, &l, n, cfg, x, end);
-                else if (l.deep)
-                    deep(g, &l, n, cfg, x, end);
-                else
-                    plain(g, &l, n, cfg, x, end);
-            }
-        }
-        if (l.orders & 1 << order)
+    /* Each byte is one priority, with the backgrounds above the sprite bit.
+     * Draw the highest set bit first: BG3 to BG0, then objects at that priority. */
+    /* Copy the four sprite bits at shifts 0, 7, 14 and 21 and take bit 0 of each byte. */
+    uint32_t draw = ((l.orders & 15) * 0x00204081u) & 0x01010101u;
+    bool mask = layers && mode < 2; /* Only regular tiles can leave bit 15 set. */
+    while (layers) {
+        unsigned n = 31 - __builtin_clz(layers);
+        layers ^= 1u << n;
+        draw |= (2u << n) << (8 * (REG(8 + 2 * n) & 3));
+    }
+    while (draw) {
+        unsigned bit = 31 - __builtin_clz(draw);
+        draw ^= 1u << bit;
+        if (!(bit & 7)) {
             for (int x, end = from; end < to && span(&l, OBJ, &x, &end);)
                 for (; x < end && x < to; x++)
-                    if (l.obj[x] >> 27 == (unsigned)order)
+                    if ((l.obj[x] >> 27) == (bit >> 3))
                         put(&l, x, l.obj[x] & 0xffffff, l.deep);
+            continue;
+        }
+        unsigned n = (bit & 7) - 1, cfg = REG(8 + 2 * n);
+        bool text = mode == 0 || (mode == 1 && n < 2);
+        for (int x, end = 0; span(&l, 1 << n, &x, &end);) {
+            if (!text)
+                transform(g, &l, n, cfg, mode, x, end);
+            else if (cfg & 64 && REG(0x4c) & 255)
+                blocks(g, &l, n, cfg, x, end);
+            else if (l.deep)
+                deep(g, &l, n, cfg, x, end);
+            else
+                plain(g, &l, n, cfg, x, end);
+        }
     }
     if (l.deep)
         effect(g, &l, effects, kind);
-    else
+    else if (mask)
         for (unsigned x = 0; x < WIDTH; x += 2)
             *(word_t *)(l.row + x) &= 0x7fff7fff;
     out(g->user, g->line, l.row);
