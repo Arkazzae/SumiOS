@@ -296,6 +296,33 @@ def check_code(symbols, code, image):
     return list(stubs.values())
 
 
+def direct_dispatch(assembly):
+    """Fold a jump to a computed goto into that same computed goto.
+
+    GCC can share one jx among all handlers. Its callers already have
+    the next handler in the right register. Both instructions occupy
+    three bytes on the LX7. Keep the target for other edges. A .loc
+    directive contributes no instructions or padding. If the assembler
+    format changes, retain the original instruction sequence.
+    """
+    lines = assembly.splitlines(keepends=True)
+    jumps = {}
+    for i, line in enumerate(lines):
+        label = re.fullmatch(r'(\.L[0-9]+):\n', line)
+        if not label:
+            continue
+        j = i + 1
+        while j < len(lines) and re.fullmatch(r'\t\.loc [0-9 a-zA-Z_.]+\n', lines[j]):
+            j += 1
+        if j < len(lines) and re.fullmatch(r'\tjx\ta(?:1[0-5]|[0-9])\n', lines[j]):
+            jumps[label[1]] = lines[j]
+    for i, line in enumerate(lines):
+        target = re.fullmatch(r'\tj\t(\.L[0-9]+)\n', line)
+        if target and target[1] in jumps:
+            lines[i] = jumps[target[1]]
+    return ''.join(lines)
+
+
 def check_iram(audit, elf, names, decoded, image):
     """Prove that the two address ranges adjusted in the GBA app contain
     only genuine pointers at the locations the runtime will rewrite."""
@@ -408,8 +435,16 @@ def build(folder, out):
         # of its kernels, and the cartridge cache can use the space.
         hot = fast and prefix and source.name in ("cpu.c", "machine.c", "bus.c")
         obj = work / (prefix + source.name + ("-iram.o" if hot else ".o"))
-        run([CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}", "-c", str(source), "-o", str(obj)],
-            f"compiling {source.name}")
+        command = [CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}"]
+        if hot and source.name == "cpu.c":
+            assembly = work / "dispatch.s"
+            run([*command, "-S", str(source), "-o", str(assembly)], "compiling cpu.c")
+            assembly.write_text(direct_dispatch(assembly.read_text(encoding="utf-8")),
+                                encoding="utf-8")
+            run([CC, "-mlongcalls", "--specs=picolibc.specs", "-c", str(assembly), "-o", str(obj)],
+                "assembling cpu.c")
+        else:
+            run([*command, "-c", str(source), "-o", str(obj)], f"compiling {source.name}")
         objects.append(obj)
     changing(objects[:-2])
 
