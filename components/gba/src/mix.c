@@ -444,9 +444,10 @@ mixed_t gba_mix(gba_t *g, uint32_t op, const uint8_t *ip, int left)
         if (known[i].key != gba_key(op))
             continue;
         unsigned bytes = known[i].words * 4;
-        const uint8_t *loop = ip - known[i].before * 4;
-        if (loop < g->iwram || (uint32_t)(loop - g->iwram) + bytes > 32768)
+        unsigned start = (unsigned)(ip - g->iwram) - known[i].before * 4;
+        if (start > sizeof g->iwram - bytes)
             continue;
+        const uint8_t *loop = g->iwram + start;
         if (words != known[i].words || before != known[i].before) {
             words = known[i].words;
             before = known[i].before;

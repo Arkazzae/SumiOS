@@ -456,8 +456,7 @@ void gba_render(gba_t *g, gba_line_t out)
             l.row[x + 3] = pal[v >> 24] & 32767;
         }
         layers = 0;
-    }
-    else
+    } else
         for (word_t *p = (word_t *)l.row; p < (word_t *)(l.row + WIDTH); p++)
             *p = back * 65537u;
     /* Each byte is one priority, with the backgrounds above the sprite bit.
