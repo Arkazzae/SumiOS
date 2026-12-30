@@ -453,6 +453,37 @@ class Publish(unittest.TestCase):
         self.assertEqual([(v["version"], v["needs"]) for v in versions], [("1.2.0", 3), ("1.0.0", 1)])
         self.assertEqual(self.check(tag=True), [])
 
+    def test_since_tracks_the_service_table_within_one_interface(self):
+        for slots, release in ((0, 7), (140, 7), (141, 9), (142, 9), (143, 10), (150, 10)):
+            with self.subTest(slots=slots):
+                self.assertEqual(publish.since(4, slots), f"0.1.0-alpha.{release}")
+        self.assertEqual(publish.SINCE[build.API][-1][0], len(build.EXPORTS))
+
+    def test_every_package_has_its_own_first_release_in_both_lists(self):
+        def make(folder, out):
+            image = fake_package(folder, 4, needs=slots)
+            (out / f"{folder.name}.app").write_bytes(image)
+
+        for slots, version in ((140, "1.0.0"), (142, "1.1.0"), (150, "1.2.0")):
+            self.version("snake", version)
+            publish.publish(self.root, make)
+        table = (self.root / "apps" / "README.md").read_text()
+        listing = [line.split() for line in publish.listing(self.root) if line.startswith("snake ")]
+        self.assertEqual(len(listing), 3)
+        for row, (version, release) in zip(listing, (("1.2.0", 10), ("1.1.0", 9), ("1.0.0", 7))):
+            self.assertIn(f"| `snake` | {version} | 4 | 0.1.0-alpha.{release} |", table)
+            self.assertEqual(row[:4], ["snake", version, "4", f"0.1.0-alpha.{release}"])
+
+    def test_unknown_service_count_is_refused_before_writing_packages(self):
+        def make(folder, out):
+            image = fake_package(folder, build.API, needs=len(build.EXPORTS) + 1)
+            (out / f"{folder.name}.app").write_bytes(image)
+
+        before = self.files()
+        with self.assertRaisesRegex(publish.Refused, "no release in SINCE"):
+            publish.publish(self.root, make)
+        self.assertEqual(self.files(), before)
+
     def test_a_new_interface_keeps_the_old_package(self):
         self.api = 2
         self.publish()

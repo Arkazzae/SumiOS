@@ -50,8 +50,14 @@ SUMMARY_MAX = 127  # Bytes, so that a device reads an entry into a small buffer.
 ICON_MAX = 512
 ICON_PIECE = 189
 TEXT_MAX = 255  # Bytes of any string in the index, or a device refuses all of it.
-# The first SumiOS with each app interface. Whoever raises the interface adds it here.
-SINCE = {1: "0.1.0-alpha.1", 2: "0.1.0-alpha.2", 3: "0.1.0-alpha.3", 4: "0.1.0-alpha.7"}
+# Number of entries in sdk/exports.h and the first release offering them, by interface.
+# Append a boundary when a release extends the table even if the interface stays the same.
+SINCE = {
+    1: ((91, "0.1.0-alpha.1"),),
+    2: ((100, "0.1.0-alpha.2"),),
+    3: ((103, "0.1.0-alpha.3"),),
+    4: ((140, "0.1.0-alpha.7"), (142, "0.1.0-alpha.9"), (150, "0.1.0-alpha.10")),
+}
 TABLE = ("<!-- versions: made by tools/apps/publish.py -->", "<!-- end of versions -->")
 
 
@@ -70,6 +76,16 @@ COVER_BYTES = module(HERE / "cover.py").BYTES
 
 class Refused(Exception):
     """A sentence that says what is wrong."""
+
+
+def since(api, needs):
+    """First release with this interface and enough SDK services for this package."""
+    if api not in SINCE:
+        raise Refused(f"interface {api} is not in SINCE in tools/apps/publish.py")
+    for slots, version in SINCE[api]:
+        if needs <= slots:
+            return version
+    raise Refused(f"no release in SINCE in tools/apps/publish.py has {needs} slots for interface {api}")
 
 
 def compare(a, b):
@@ -295,12 +311,10 @@ def readme(root, index):
     start, end = old.find(TABLE[0]), old.find(TABLE[1])
     if start < 0 or end < start:
         raise Refused(f"apps/README.md has no {TABLE[0]} and {TABLE[1]}")
-    rows = [(a["id"], v["version"], v["api"]) for a in index["apps"] for v in a["versions"]]
-    for _, _, api in rows:
-        if api not in SINCE:
-            raise Refused(f"interface {api} is not in SINCE in tools/apps/publish.py")
+    rows = [(a["id"], v["version"], v["api"], v["needs"])
+            for a in index["apps"] for v in a["versions"]]
     lines = ["| App | Version | Interface | SumiOS since |", "| --- | --- | --- | --- |"]
-    lines += [f"| `{i}` | {v} | {api} | {SINCE[api]} |" for i, v, api in rows]
+    lines += [f"| `{i}` | {v} | {api} | {since(api, needs)} |" for i, v, api, needs in rows]
     table = "\n".join(lines) if rows else "Nothing is published yet."
     return path, old[:start + len(TABLE[0])] + f"\n{table}\n" + old[end:]
 
@@ -415,8 +429,7 @@ def publish(root, make):
                 raise Refused(f"{info['id']}: {why}")
             data = (Path(out) / f"{info['id']}.app").read_bytes()
             head = package(data, f"the package of {info['id']}")
-            if head["api"] not in SINCE:
-                raise Refused(f"interface {head['api']} is not in SINCE in tools/apps/publish.py")
+            since(head["api"], head["needs"])
             window = None
             if (folder / "portal").is_dir():
                 try:
@@ -466,7 +479,7 @@ def listing(root):
     for a in index["apps"]:
         for v in a["versions"]:
             lines.append(f"{a['id']:<12}{v['version']:<16}{v['api']:<11}"
-                         f"{SINCE.get(v['api'], '?'):<16}{v['size']:>8}")
+                         f"{since(v['api'], v['needs']):<16}{v['size']:>8}")
     for folder in apps(root):
         info, now = state(folder, root, index)
         if now == "new":

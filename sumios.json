@@ -55,16 +55,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.2.2",
+          "version": "1.2.3",
           "api": 4,
           "needs": 144,
-          "size": 62204,
-          "sha256": "5ad88a231b8565b24515de0ea209b26a7477b8a8b00dd1ed884db5c86380ad81",
-          "file": "store/calendar/1.2.2.app",
+          "size": 62340,
+          "sha256": "88eb5cb7ac45d721ca3778938b9f85800bd02c2c99c164629eeeb3fc0864e244",
+          "file": "store/calendar/1.2.3.app",
           "icon": [
             "QRtEwhs1Ii4oKDcogckowtgo3i7lNeVEguVgG2BBG3WC5XXlwsLl1tze1ObA5oFA5sIs5iTeG9YbwkFFEINiEGI4RThBnhCDuxC7OJ44QUW2g2i2aJNFkwA="
           ],
-          "sources": "fc94cd3332b43c45689138d8e083c56b711bbd13d2b19a11a9832e7c7d28aee0"
+          "sources": "5aed85ab4b38e11aef4d09848e348c81772eac37e57b43e70367bf857d0e55e4"
         },
         {
           "version": "1.1.1",
@@ -204,16 +204,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.5.1",
+          "version": "1.5.2",
           "api": 4,
           "needs": 146,
-          "size": 85168,
-          "sha256": "b30af8194f639690a1853f815a2e4081d72ea031feb7a37f958b55b05238e756",
-          "file": "store/files/1.5.1.app",
+          "size": 85380,
+          "sha256": "2302f831c469338fe4f112c8ca1d025152171fd1315affa19e94f9d811157843",
+          "file": "store/files/1.5.2.app",
           "icon": [
             "QSZYwRhYGEqBGDbBGCgmKIFWKMFlKG8ygXM2wX1Ai0CB2kDB6EDoTIHoTMHoWNpYQRiTwhiAIHgocDtwgcVwwthw4HjogOiTgei4wujL4NPY28XbgTvbwijbINMYyxi4AA=="
           ],
-          "sources": "522df77348072b7a7745b2d171a6c49f92881679b04e7d173a7996090da5125d"
+          "sources": "bbc076c0e288cc9720fefa83becd0dd83f516821c59d9516541cfc6783562c6e"
         },
         {
           "version": "1.4.0",
@@ -836,16 +836,16 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.2.3",
+          "version": "1.2.4",
           "api": 4,
           "needs": 91,
-          "size": 26480,
-          "sha256": "d20858b7f9a27eb5e766d1bfd1094b6ee46b3d390523c1b7c5b0073248634007",
-          "file": "store/notes/1.2.3.app",
+          "size": 27588,
+          "sha256": "1c101f30fad263f6f23a4eaa798e91c3fd6bf1db75908492ed1cc25d2c1b98b0",
+          "file": "store/notes/1.2.4.app",
           "icon": [
             "QcQRwcoL0BGB7zDB9TbvPIHoQ8HjSN1Dgb0jwbgdvRhBqC2D01h/rFSBQUWVwUeOS5OBbbXBcrlru4E+xsE4yDrCQYjNg+jN6OqI6gA="
           ],
-          "sources": "1385333f21190c99f1b5e78451c5497ef9d7717abc66042a7383a09b382c852f"
+          "sources": "919c287928f3835de4516fed76f080dbd8fd2e7b012c186e7c300ce60cda835b"
         },
         {
           "version": "1.0.2",
@@ -1313,16 +1313,16 @@
       "group": "emulators",
       "versions": [
         {
-          "version": "0.1.4",
+          "version": "0.1.5",
           "api": 4,
           "needs": 147,
           "size": 91964,
-          "sha256": "848ceb8ca305a03819d65fd93ed7bf4f4707aff2c84de7eb790e7ad70b2e0c06",
-          "file": "store/sms/0.1.4.app",
+          "sha256": "0e6ed8655bee975dff01fd719594c2f3311892154f6facd3a26d71371d1876ee",
+          "file": "store/sms/0.1.5.app",
           "icon": [
             "QRkzgeczwf0z/UmB/bfB/c3nzYEZzcEDzQO3gQNJwQMzGTNBNFeLNHIZchmONI40qVCpUI5rjmtyUHJQV0GcfMSIfIiQiKScpLCksJCwfJx8QdJ8xL58vpC+pNKk5qTmkOZ80nxBjlWDjmHiYeJVAA=="
           ],
-          "sources": "8e661f9613f03fd464d76d8fe0a138360c07b45667a7166b7d3f4a181c1f3ded"
+          "sources": "639d5ad8d7e8c6af5f1b74ed82fc1ddff6c8c8cd524dd04bde490d4518682a6f"
         },
         {
           "version": "0.1.0",
@@ -1393,16 +1393,16 @@
       "group": "emulators",
       "versions": [
         {
-          "version": "0.1.5",
+          "version": "0.1.6",
           "api": 4,
           "needs": 147,
           "size": 93776,
-          "sha256": "0d907ce789053b317ffe8ba0021383546f4564db1cbbc9da0db0f6263bcf87b7",
-          "file": "store/snes/0.1.5.app",
+          "sha256": "0400bed4a53f9e1444c2b43aa7e171a5792beb21e7eef7e47996c1ece4515c47",
+          "file": "store/snes/0.1.6.app",
           "icon": [
             "QUI6gb46w/46/oD+xr7GnsaMrIF0rMNixkLGAsYCgAI6QjpBNlyLNnQedB6MNow2pE6kToxmjGZ0TnROXEG/VMS0VLRftGq/aspqyl/KVL9UQaByxJVylX2ViKCIq4irfatyoHJB3nLE03LTfdOI3ojpiOl96XLeckG/kMS0kLSbtKa/psqmypvKkL+QAA=="
           ],
-          "sources": "23f5cba68b52cf101c6a4024ad00436f50a69afb309deb5740e58c6d4da8b534"
+          "sources": "bde975d130e690b45ed30c934892aaf36222a4ed84efa218650d640b06a11fe4"
         },
         {
           "version": "0.1.1",
