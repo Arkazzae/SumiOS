@@ -590,6 +590,67 @@ static void scenes(void)
     }
     CHECK_EQ(hash, 2675162056u);
 }
+/* Give the app the same input at the same emulated frames. A late display
+ * call must deliver exactly the picture of the last frame, even after a tap
+ * that has already been released. */
+static void *session;
+static void capture_open(void *app, int64_t now)
+{
+    session = app;
+    app_gba.open(app, now);
+}
+static uint32_t paced(unsigned batch, bool every)
+{
+    enum { PERIOD = 16743 };
+    static uint16_t pixels[GFX_W * GFX_ROWS];
+    gfx_surface_t surface;
+    gfx_surface_init(&surface, pixels, GFX_W, GFX_ROWS, GFX_RGB565);
+    memset(pixels, 0, sizeof pixels);
+    os_app_t test = app_gba;
+    test.open = capture_open;
+    uint8_t all = every;
+    os_save("all_frames", &all, 1);
+    stage_open(&test);
+    int64_t now = stage_now();
+    os_key_t enter = {.code = OS_KEY_ENTER, .kind = OS_PRESS};
+    CHECK(app_gba.key(session, &enter, now));
+    int64_t next = now;
+    for (int i = 0; i < 5 && next == now; i++)
+        next = app_gba.draw(session, &surface, now);
+    CHECK_EQ(next, now + PERIOD);
+    uint32_t sum = 2166136261u;
+    for (unsigned i = 0; i < 10; i++) {
+        if (i == 2) {
+            CHECK(app_gba.key(session, &enter, next));
+            enter.kind = OS_RELEASE;
+            CHECK(app_gba.key(session, &enter, next));
+        }
+        for (unsigned n = 0; n < 5;) {
+            unsigned steps = 5 - n < batch ? 5 - n : batch;
+            now = next + (steps - 1) * PERIOD;
+            next = app_gba.draw(session, &surface, now);
+            CHECK_EQ(next, now + PERIOD);
+            n += steps;
+        }
+        for (unsigned x = 0; x < GFX_W * GFX_H; x++)
+            sum = (sum ^ pixels[x]) * 16777619u;
+    }
+    stage_close();
+    return sum;
+}
+static void pacing(void)
+{
+    stage_card_in(false);
+    uint32_t normal = paced(1, false);
+    CHECK_EQ(normal, 0xc4cd326eu); /* Bilinear output of 0.1.4. */
+    CHECK_EQ(paced(2, false), normal);
+    CHECK_EQ(paced(3, false), normal);
+    CHECK_EQ(paced(5, false), normal);
+    CHECK_EQ(paced(2, true), normal);
+    CHECK(paced(5, true) != normal);
+    os_forget("all_frames");
+    stage_card_in(true);
+}
 static void press(unsigned code)
 {
     stage_press(code, 0);
@@ -1103,6 +1164,7 @@ int main(void)
     pipeline();
     events();
     scenes();
+    pacing();
     library();
     chips();
     for (int i = 0; i < LANGUAGES; i++)

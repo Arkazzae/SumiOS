@@ -155,6 +155,12 @@ const char *gba_load(machine_t *m)
         m->index[x] = pos >> 5;
         m->weight[x] = pos & 31;
     }
+    /* The low ten bits hold red and green. Leave space for the five
+     * fractional bits of each channel during bilinear interpolation. */
+    for (unsigned i = 0; i < 1024; i++) {
+        unsigned green = i >> 5;
+        m->colours[i] = ((i & 31) << 11) | ((2 * green + (green >> 4)) << 21);
+    }
     m->ready = true;
     os_entry_t e;
     if (!m->rom)
@@ -223,10 +229,9 @@ void gba_close(machine_t *m)
 
 /* Five spare bits per component for bilinear scaling into the LCD surface.
  * Keep just the first horizontal pass for the next pair of lines. */
-static inline uint32_t expand(unsigned c)
+static inline uint32_t expand(const machine_t *m, unsigned c)
 {
-    unsigned g = (c >> 5) & 31;
-    return ((c & 31) << 11) | (c >> 10) | ((2 * g + (g >> 4)) << 21);
+    return m->colours[c & 1023] | (c >> 10);
 }
 static inline uint32_t mix(uint32_t a, uint32_t b, unsigned w)
 {
@@ -237,14 +242,25 @@ static inline uint32_t mix(uint32_t a, uint32_t b, unsigned w)
  * write, it comes from the line before, which makes room for this one. */
 static void stretch(machine_t *m, const uint16_t *line, uint16_t *out, unsigned w)
 {
+    /* The same source row needs neither pass. The horizontal result
+     * stays in previous even when the LCD did not need the row itself. */
+    if (m->row && !memcmp(m->source, line, sizeof m->source)) {
+        if (out)
+            for (int x = 0; x < LCD_W; x++) {
+                uint32_t c = m->previous[x];
+                out[x] = c | (c >> 16);
+            }
+        return;
+    }
+    memcpy(m->source, line, sizeof m->source);
     const uint16_t *at = line;
     const uint8_t *index = m->index, *weight = m->weight;
-    uint32_t right = expand(*at), *previous = m->previous, *end = previous + LCD_W;
+    uint32_t right = expand(m, *at), *previous = m->previous, *end = previous + LCD_W;
     while (previous < end) {
         const uint16_t *pair = line + *index++;
-        uint32_t left = pair == at ? right : expand(*pair);
+        uint32_t left = pair == at ? right : expand(m, *pair);
         at = pair + 1;
-        right = expand(*at);
+        right = expand(m, *at);
         uint32_t bottom = mix(left, right, *weight++);
         if (out) {
             uint32_t c = mix(*previous, bottom, w);
