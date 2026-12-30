@@ -108,6 +108,24 @@ static inline uint32_t minus(gba_cpu_t *c, uint32_t a, uint32_t b)
     nz(c, v);
     return v;
 }
+/* A Thumb immediate has no sign bit. Only a change of sign from positive to
+ * negative on addition, or the reverse on subtraction, can set V. */
+static inline uint32_t plus_small(gba_cpu_t *c, uint32_t a, unsigned b)
+{
+    uint32_t v = a + b;
+    c->carry = v < a;
+    c->over = ~a & v;
+    nz(c, v);
+    return v;
+}
+static inline uint32_t minus_small(gba_cpu_t *c, uint32_t a, unsigned b)
+{
+    uint32_t v = a - b;
+    c->carry = a >= b;
+    c->over = a & ~v;
+    nz(c, v);
+    return v;
+}
 void gba_added(gba_cpu_t *c, uint32_t a, uint32_t b)
 {
     plus(c, a, b);
@@ -544,6 +562,41 @@ static ALWAYS bool run(gba_t *g, uint32_t a, unsigned list, unsigned count, bool
     *left = g->limit - g->cycles - clocks;
     return clocks;
 }
+/* Thumb PUSH and POP move up to eight low registers and LR or PC. For
+ * a stack in IWRAM the words cost one clock each. Walk the list in stack
+ * order so there is no need to count the registers first. Leave a wrap,
+ * a write under watch or a possible change to the pipeline to run_words. */
+static ALWAYS bool stack(gba_t *g, unsigned list, bool load, const uint8_t *ip, int *left)
+{
+    enum { BYTES = 9 * 4 };
+    uint32_t *r = g->cpu.r;
+    unsigned a = r[13], off = a & 32767;
+    if (UNLIKELY(a >> 24 != 3 || (a & 3) || (load ? off > 32768 - BYTES : off < BYTES)))
+        return false;
+    word_t *p = (word_t *)(g->iwram + off);
+    if (load) {
+        (*left)--;
+        do {
+            r[__builtin_ctz(list)] = *p++;
+            list &= list - 1;
+            a += 4;
+            (*left)--;
+        } while (list);
+    } else {
+        if (UNLIKELY(g->loop.watch || ((uintptr_t)p > (uintptr_t)ip &&
+                                       (uintptr_t)p - BYTES < (uintptr_t)ip + 8)))
+            return false;
+        do {
+            unsigned i = 31 - __builtin_clz(list);
+            *--p = r[i];
+            list ^= 1u << i;
+            a -= 4;
+            (*left)--;
+        } while (list);
+    }
+    r[13] = a;
+    return true;
+}
 /* What both inner loops do before and after a call that may change anything. */
 static void before_call(gba_t *g, const uint8_t *ip, unsigned cycles)
 {
@@ -707,10 +760,10 @@ op_1a:
     r[d] = minus(c, r[(op >> 3) & 7], r[(op >> 6) & 7]);
     goto plain;
 op_1c:
-    r[d] = plus(c, r[(op >> 3) & 7], (op >> 6) & 7);
+    r[d] = plus_small(c, r[(op >> 3) & 7], (op >> 6) & 7);
     THUMB_NEXT(at_plain, 0);
 op_1e:
-    r[d] = minus(c, r[(op >> 3) & 7], (op >> 6) & 7);
+    r[d] = minus_small(c, r[(op >> 3) & 7], (op >> 6) & 7);
     THUMB_NEXT(at_plain, 0);
 op_20:
     d = (op >> 8) & 7;
@@ -719,15 +772,15 @@ op_20:
     nz(c, v);
     THUMB_NEXT(at_plain, 0);
 op_28:
-    minus(c, r[(op >> 8) & 7], op & 255);
+    minus_small(c, r[(op >> 8) & 7], op & 255);
     THUMB_NEXT(at_plain, 0);
 op_30:
     d = (op >> 8) & 7;
-    r[d] = plus(c, r[d], op & 255);
+    r[d] = plus_small(c, r[d], op & 255);
     THUMB_NEXT(at_plain, 0);
 op_38:
     d = (op >> 8) & 7;
-    r[d] = minus(c, r[d], op & 255);
+    r[d] = minus_small(c, r[d], op & 255);
     THUMB_NEXT(at_plain, 0);
 op_40: {
     uint32_t b = r[(op >> 3) & 7];
@@ -879,7 +932,10 @@ op_b0:
     r[13] += op & 128 ? 0u - (op & 127) * 4 : (op & 127) * 4;
     goto plain;
 op_b4: {
-    unsigned list = (op & 255) | (op & 256) << 6, count = count_of(list);
+    unsigned list = (op & 255) | (op & 256) << 6;
+    if (list && stack(g, list, false, ip, &left))
+        goto data;
+    unsigned count = count_of(list);
     a = r[13] - count * 4;
     if (list && run(g, a, list, count, false, ip, &left)) {
         r[13] = a;
@@ -890,19 +946,22 @@ op_b4: {
     goto called;
 }
 op_bc: {
-    unsigned list = (op & 255) | (op & 256) << 7, count = count_of(list);
-    a = r[13];
-    if (list && run(g, a, list, count, true, ip, &left)) {
+    unsigned list = (op & 255) | (op & 256) << 7;
+    if (!list || !stack(g, list, true, ip, &left)) {
+        unsigned count = count_of(list);
+        a = r[13];
+        if (!list || !run(g, a, list, count, true, ip, &left)) {
+            before_call(g, ip, g->limit - left);
+            multiple(g, a, 13, list, true, true, false, true, false);
+            goto called;
+        }
         r[13] = a + count * 4;
-        if (!(op & 256))
-            goto data;
-        t = r[15];
-        bus = true;
-        goto jump;
     }
-    before_call(g, ip, g->limit - left);
-    multiple(g, a, 13, list, true, true, false, true, false);
-    goto called;
+    if (!(op & 256))
+        goto data;
+    t = r[15];
+    bus = true;
+    goto jump;
 }
 op_c0: {
     unsigned list = op & 255, count = count_of(list), base = (op >> 8) & 7;
