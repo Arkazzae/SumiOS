@@ -40,7 +40,11 @@ microSD. There is no global mutable state.
   flag updates if a following right shift or register addition replaces
   them. ARM can handle a one-bit shift and carry branch together, or a
   byte load and pre-incrementing store through the usual bus helpers.
-  The two halves of a long call can still be interrupted.
+  Thumb moves, comparisons and indirect jumps through high registers have
+  separate handlers. A forward branch within its fetch window bypasses
+  the checks for loops. The two halves of a long call can still be interrupted.
+  A timer switched to the undivided clock includes any ticks left over
+  from its old divisor. Only active timers can set the next deadline.
 - On the ESP32-S3 a [block compiler](src/jit.c) translates frequently
   reached runs of 5–24 ARM or Thumb instructions into Xtensa LX7 code.
   It keeps low guest registers in native registers and omits flag updates
@@ -106,6 +110,9 @@ microSD. There is no global mutable state.
   map row. The key ignores palette changes and horizontal flips, but keeps
   the vertical flip. Each object priority covers only the columns between
   its first and last visible object, still clipped by the windows.
+  Unrotated affine layers look up each tile once per span at unit scale.
+  Horizontal scaling in mode 4 uses a single source row and keeps index
+  zero transparent, including when a window clips the bitmap.
   On S3, vector instructions fill the compositing buffers and clear bit
   15 on eight pixels at once. The buffers are local and 16-byte aligned.
   When the caller supplies `gba_rows_t`, the core can draw up to ten rows
