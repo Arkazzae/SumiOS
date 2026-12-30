@@ -150,7 +150,7 @@ Each version is built once by `python3 tools/apps/publish.py`. A device takes th
 | `snes` | 0.1.1 | 4 | 0.1.0-alpha.7 |
 | `spectrum` | 1.1.3 | 4 | 0.1.0-alpha.7 |
 | `ssh` | 1.1.4 | 4 | 0.1.0-alpha.7 |
-| `sushi` | 1.0.2 | 4 | 0.1.0-alpha.7 |
+| `sushi` | 1.0.3 | 4 | 0.1.0-alpha.7 |
 | `synth` | 1.1.4 | 4 | 0.1.0-alpha.7 |
 | `terminal` | 1.1.3 | 4 | 0.1.0-alpha.7 |
 | `toolkit` | 1.1.3 | 4 | 0.1.0-alpha.7 |

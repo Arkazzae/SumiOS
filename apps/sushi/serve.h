@@ -291,7 +291,7 @@ static int64_t draw_code(app_t *a, gfx_surface_t *s)
     for (int i = 0; i < all && i < shown; i++) {
         int k = i - (a->sum != NO_OP);
         if (i == shown - 1 && all > shown) {
-            char more[8];
+            char more[16];
             snprintf(more, sizeof more, "+%d", all - i);
             maki(s, 20 + i * 30, 22, 13, 0xe9e2d3, INK, more, false);
         } else

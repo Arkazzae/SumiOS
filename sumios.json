@@ -1492,17 +1492,17 @@
       "group": "none",
       "versions": [
         {
-          "version": "1.0.2",
+          "version": "1.0.3",
           "api": 4,
           "needs": 130,
           "size": 142776,
-          "sha256": "65c575a47c2276af7e5ebad5bc05c194e7f1a743b8514c7daa7c6e938494e941",
-          "file": "store/sushi/1.0.2.app",
+          "sha256": "fa4f24513759adec33f41b71a41a2515de58e07ebc1013fac13d6a411e1a5699",
+          "file": "store/sushi/1.0.3.app",
           "icon": [
             "QcCYyMC8ptaM8GjwRPAq1hC8EJgQdCpaREBoQIxAplrAdMCYQZlnyIVTaFNLUzdnI3sjmCO1N8lL3Wjdhd2Zya21rZite5lnQUdvgVtvwWVvZXmBZYvBZZVblYFHlcE9lT2LgT15wT1vR29Bd3OBhXPBj3OPfYGPjcGPl4WXgXeXwW2XbY2BbX3BbXN3c0FNnoFbnsFlnmWogWW2wWXAW8CBTcDBQ8BDtoFDqMFDnk2eQXeggYegwZGgkaqB",
             "kbbBkcCHwIF3wMFtwG22gW2qwW2gd6BB5AODMyw1OOgVQeoeg8bJ0sv8IgA="
           ],
-          "sources": "63e77b1e2955aa1c6490457b65081ec0575357a39a00827ddf7636b7815a5bad"
+          "sources": "b7e72466300b6ae41d04de2c8fb9f40661d0f64ca7f66b5bf2ce72abd34f5bd5"
         }
       ]
     },

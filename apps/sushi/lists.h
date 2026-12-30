@@ -24,7 +24,7 @@ static void draw_bill(gfx_surface_t *s, int y, bool on, const char *name, const 
     for (int i = 0; i < shown; i++)
         piece(s, 220 - (all - 1 - i) * 27, y + 15.5, 12.5, b->op[i], b->off[i]);
     if (shown < all) {
-        char more[8];
+        char more[16];
         snprintf(more, sizeof more, "+%d", b->steps - shown);
         maki(s, 220, y + 15.5, 12.5, 0xe9e2d3, INK, more, false);
     }
