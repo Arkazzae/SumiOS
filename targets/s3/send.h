@@ -24,7 +24,7 @@
 /* The arena is taken and an app opens next. Before that the memory of the copy has
  * other owners. Nothing here does anything until the next app if the pictures leave
  * by the CPU's FIFO. */
-void s3_send_open(void);
+void s3_send_open(bool emulator);
 /* Before the arena is given back: the last picture has left and CPU1 is in its
  * reset. */
 void s3_send_close(void);
@@ -50,7 +50,7 @@ enum {
  * The reason, and of a fault the address, and the kind (crash.h) over the cause. */
 bool s3_send_news(uint32_t out[3]);
 #else
-static inline void s3_send_open(void) {}
+static inline void s3_send_open(bool emulator) { (void)emulator; }
 static inline void s3_send_close(void) {}
 static inline bool s3_send(const desktop_t *d) { (void)d; return false; }
 static inline void s3_send_pause(void) {}

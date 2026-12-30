@@ -12,6 +12,8 @@
 #include "send_model.h"
 #include <string.h>
 
+bool model_g0(void) { abort(); }
+void model_restart(void) { abort(); }
 unsigned s3_ticks_us = 1;
 uint8_t s3_core1_pictures;
 _Alignas(16) unsigned char ram_send_high[RAM_SEND_HIGH_SIZE], ram_send_low[RAM_SEND_LOW_SIZE];
@@ -224,7 +226,7 @@ static unsigned game(void)
     died = 3;
     memset(&display, 0, sizeof display);
     s3_core1_pictures = 0;
-    s3_send_open();
+    s3_send_open(false);
     draw(1);
     bool fine = s3_send(NULL);
     draw(2);

@@ -10,6 +10,7 @@
 #include "../app.h"
 #include "../arena.h"
 #include "../send.h"
+#include "../g0.h"
 #include "package.h"
 #include "sumios/app.h"
 
@@ -22,7 +23,7 @@ static struct {
     int64_t clock; /* The latest `now`: a turn asks once. */
     size_t asked;
     int left, takes, gives, readies;
-    bool taking, taken, sends;
+    bool taking, taken, sends, emulator, in_call;
     _Alignas(16) uint8_t block[OS_BLOCK_MAX + ARENA_GUARD], state[S3_ARENA_STATE + ARENA_GUARD];
 } arena = {.clock = -1};
 
@@ -92,8 +93,20 @@ void *s3_arena(size_t *size)
 
 #if S3_SEND
 /* send.h. Its memory has other owners until the arena is taken. */
-void s3_send_open(void)
+void s3_g0_enter(void)
 {
+    arena_must(!arena.in_call, "nested emulator call");
+    arena.in_call = arena.emulator;
+}
+bool s3_g0_leave(void)
+{
+    bool resume = arena.in_call;
+    arena.in_call = false;
+    return resume;
+}
+void s3_send_open(bool emulator)
+{
+    arena.emulator = emulator;
     arena_must(arena.taken && !arena.sends, "CPU1 may not send yet");
     arena.sends = true;
 }
@@ -101,6 +114,8 @@ void s3_send_open(void)
 void s3_send_close(void)
 {
     arena_must(arena.sends, "closed twice");
+    arena_must(!arena.in_call, "monitor still armed on close");
+    arena.emulator = false;
     arena.sends = false;
 }
 #endif

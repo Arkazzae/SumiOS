@@ -17,6 +17,16 @@
 
 Gdy ekran jest ciemny, pierwszy klawisz tylko go zapala.
 
+### Gdy emulator się zawiesi
+
+Naciśnij `G0` raz. Jeśli emulator nadal nie reaguje, **przytrzymaj `G0`
+przez 3 sekundy i puść**. Drugi rdzeń może wtedy ponownie uruchomić SumiOS.
+Niezapisany postęp może przepaść. Gdy gra działa, najpierw użyj zapisu w grze
+i wyjdź przez menu pauzy.
+
+Monitor działa, gdy drugi rdzeń obsługuje ekran emulatora. Jeśli system wciąż
+obsługuje kartę, poczekaj na zakończenie operacji i spróbuj ponownie.
+
 ## Ekran główny
 
 | Klawisz | Co robi |

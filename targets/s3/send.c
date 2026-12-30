@@ -1,4 +1,4 @@
-/* See send.h. The two CPUs share a copy of the picture's right side and two words.
+/* See send.h. The two CPUs share a copy of the picture's right side.
  * CPU0 composes and sends the first strips. Then it writes `asked`, the number of
  * the picture that CPU1 may finish. CPU1 writes `done`, the same number when all
  * of it has left, with FAILED if the display did not take it.
@@ -8,16 +8,20 @@
  * is out to be filled, and all that comes after them is in the copy. From there to `done` the copy, the strips, their
  * queue, SPI2, the DMA's channel, the panel and the state of display.c are CPU1's,
  * and CPU0 reads nothing of them but `done`. When the two words agree they are
- * CPU0's, and CPU1 reads nothing but `asked`.
+ * CPU0's. CPU1 also checks G0 independently of the picture hand-over.
  *
- * What CPU1 runs is in boot/resident.list. It reaches neither flash nor a
- * register that a driver on CPU0 writes, so CPU0 may erase the flash meanwhile.
+ * What CPU1 runs is in boot/resident.list. It reaches no flash. During
+ * normal operation it only reads G0. A forced restart also uses the RTC
+ * reset register and the loader's word for a requested restart.
  * ramcheck.py follows it from s3_send_entry. */
 #include "send.h"
 
 #include <string.h>
 
 #include "clock.h"
+#include "g0.h"
+#include "board/pins.h"
+#include "boot/loader/trial.h"
 #include "core1.h"
 #include "display.h"
 #include "ram_plan.h"
@@ -71,6 +75,9 @@ typedef struct {
     uint8_t why, told, error; /* and what it has to say */
     volatile uint32_t fault; /* idle.S: the kind, */
     uint32_t pc, caller, cause, address;
+    uint32_t call;          /* CPU0's generation, or CLAIMED by CPU1 */
+    uint32_t presses, seen; /* CPU1 publishes, CPU0 consumes */
+    bool monitor;           /* immutable while CPU1 runs */
 } shared_t;
 _Static_assert(offsetof(shared_t, fault) == S3_CORE1_FAULT && sizeof(shared_t) <= 64, "idle.S and send_s3.S");
 #define S ((shared_t *)(void *)ram_core1)
@@ -114,7 +121,41 @@ static void s3_send_copy(const uint16_t *from, void *to, unsigned rows, unsigned
 }
 #endif
 
+/* A return or a storage operation races the decision to restart. Only
+ * one can win the same generation. Never write the card after losing. */
+#define CLAIMED UINT32_MAX
+static inline __attribute__((always_inline)) bool change(uint32_t from, uint32_t to)
+{
+    return __atomic_compare_exchange_n(&S->call, &from, to, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+
 /* ---- CPU1 */
+
+static inline __attribute__((always_inline)) void button(g0_t *g)
+{
+#ifdef S3_SEND_TEST
+    bool low = model_g0();
+#else
+    /* Same active-low input as bus.c. No pin configuration or bus calls. */
+    bool low = !(*(volatile uint32_t *)0x6000403cu & (1u << PIN_BUTTON));
+#endif
+    uint32_t call = __atomic_load_n(&S->call, __ATOMIC_ACQUIRE);
+    unsigned action = g0_sample(g, low, cycles(), s3_ticks_us * 1000u, call);
+    if (action == G0_HOME)
+        put(&S->presses, S->presses + 1);
+    else if (action == G0_RESTART && change(call, CLAIMED)) {
+#ifdef S3_SEND_TEST
+        model_restart();
+#else
+        /* The radio is down in the arena. No CPU0 stack, flash, file
+         * handles or application callbacks are safe to use here. Restart
+         * only after G0 is released and mark it as requested by the user. */
+        *S3_STOPS = s3_stops_word(S3_WANTED);
+        *(volatile uint32_t *)0x60008000u |= 1u << 31;
+        for (;;) {}
+#endif
+    }
+}
 
 static inline __attribute__((always_inline)) void from_copy(const void *of, unsigned x, uint16_t *strip)
 {
@@ -128,9 +169,12 @@ static inline __attribute__((always_inline)) void from_copy(const void *of, unsi
  * does, so nothing has to wake it. */
 void s3_send_core1(void)
 {
+    g0_t g = {.edge = cycles()};
     uint32_t last = 0;
     put(&S->done, last);
     for (;;) {
+        if (S->monitor)
+            button(&g);
         uint32_t n = get(&S->asked);
         if (n == last) {
             s3_idle_until(cycles() + NAP_US * s3_ticks_us);
@@ -207,6 +251,45 @@ static bool start(void)
     return true;
 }
 
+static bool watching(void)
+{
+    return (step == RESTS || step == SENDS) && S->monitor;
+}
+
+void s3_g0_enter(void)
+{
+    /* The first open can hang before there is a picture to send. */
+    if (step == OPEN && S->monitor)
+        start();
+    if (watching()) {
+        uint32_t n = __atomic_load_n(&S->call, __ATOMIC_RELAXED);
+        put(&S->call, n == CLAIMED - 1 ? 1 : n + 1);
+    }
+}
+
+bool s3_g0_leave(void)
+{
+    if (!watching())
+        return false;
+    uint32_t n = __atomic_load_n(&S->call, __ATOMIC_ACQUIRE);
+    if (!(n & 1))
+        return false;
+    if (n == CLAIMED || !change(n, n + 1))
+        for (;;) {} /* CPU1 won. The hardware watchdog remains armed. */
+    return true;
+}
+
+bool s3_g0_home(void)
+{
+    if (!watching())
+        return false;
+    uint32_t n = get(&S->presses);
+    if (S->seen == n)
+        return false;
+    S->seen = n;
+    return true;
+}
+
 static inline __attribute__((always_inline)) void from_frame(const void *of, unsigned x, uint16_t *strip)
 {
     const uint16_t *frame = of;
@@ -248,7 +331,7 @@ void s3_send_pause(void)
         stop(OPEN, S3_SEND_FINE);
 }
 
-void s3_send_open(void)
+void s3_send_open(bool emulator)
 {
     if (step != CLOSED || s3_display_by_cpu())
         return;
@@ -257,6 +340,7 @@ void s3_send_open(void)
         return;
     }
     memset(S, 0, sizeof *S);
+    S->monitor = emulator;
     S->told = UINT8_MAX;
     step = OPEN;
 }

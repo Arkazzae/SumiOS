@@ -729,7 +729,7 @@ $(BUILD)/test_s3_lock: targets/s3/tests/test_lock.c targets/s3/lock.c targets/s3
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FLASH_STORE -DS3_VAULT_TEST -DS3_LOCK_ROUNDS=1000 -I$(TEXT)/targets/s3 \
 	    -o $@ $(filter targets/s3/%.c,$^) $(OBJECTS) $(LDLIBS)
 
-$(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets/s3/guard.h \
+$(BUILD)/test_s3_guard: targets/s3/tests/test_guard.c targets/s3/guard.c targets/s3/guard.h targets/s3/g0.h \
                         targets/s3/crash.c targets/s3/crash.h targets/s3/played.c targets/s3/played.h \
                         targets/s3/scheduler.c targets/s3/scheduler.h targets/s3/boot/loader/trial.h \
                         targets/s3/store.c targets/s3/store.h targets/s3/tests/nor.c \
@@ -767,7 +767,7 @@ $(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/displ
 	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c $(OBJECTS) $(LDLIBS)
 
 # send.c on that board, with a second CPU that takes its turn at any step.
-S3_SENDS := $(addprefix targets/s3/,send.c send.h strips.h core1.h display.h clock.h desktop.h tests/send_model.h) \
+S3_SENDS := $(addprefix targets/s3/,send.c send.h g0.h boot/loader/trial.h strips.h core1.h display.h clock.h desktop.h tests/send_model.h) \
             $(BUILD)/ram/ram_plan.h tests/test.h
 $(BUILD)/test_s3_send: targets/s3/tests/test_send.c targets/s3/tests/display_model.h $(S3_SENDS) \
                        targets/s3/display.c targets/s3/panel.c targets/s3/panel.h targets/s3/show.c targets/s3/show.h \
@@ -1434,7 +1434,7 @@ $(BUILD)/test_s3_rules: targets/s3/tests/test_rules.c targets/s3/svc/rules.c tar
 # How a large app starts and ends: app_host.c over a model of the arena.
 $(BUILD)/test_s3_large_ble: S3_WITH := -DS3_BLE
 $(BUILD)/test_s3_large $(BUILD)/test_s3_large_ble: targets/s3/tests/test_large.c targets/s3/ble/words.h targets/s3/tests/arena_model.h targets/s3/app_host.c \
-                        targets/s3/arena.h targets/s3/send.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
+                        targets/s3/arena.h targets/s3/send.h targets/s3/g0.h targets/s3/consent.h targets/s3/app.h sdk/large.h sdk/package.h \
                         $(wildcard targets/s3/card/*.h targets/s3/svc/*.h targets/s3/net/*.h) $(S3_PREFS) $(HEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_CARD -DS3_SERVICES -DS3_GUARD -DS3_SEND=1 -Wno-missing-prototypes \

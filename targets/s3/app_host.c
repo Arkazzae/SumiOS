@@ -2,6 +2,7 @@
  * large one (OS_LARGE) has its state and its block in the arena instead. */
 #include <string.h>
 #include "app.h"
+#include "g0.h"
 #include "keys.h"
 #include "store.h"
 #include "preferences.h"
@@ -261,7 +262,10 @@ bool os_save(const char *name, const void *data, size_t size)
 #ifdef S3_BOOT_APPS
     if (!package)
         return false;
+    bool resume = s3_g0_leave();
     bool fits = s3_app_save(package->id, name, data, size);
+    if (resume)
+        s3_g0_enter();
     flags.lost |= flags.closing && !fits;
     return fits && s3_storage() != S3_FAILED; /* Then it is gone with the next restart. */
 #else
@@ -411,7 +415,9 @@ static void hand_over(const os_app_t *app, void *memory)
 static void start(const os_app_t *app, void *memory, int64_t now)
 {
     hand_over(app, memory);
+    s3_g0_enter();
     app->open(state, now);
+    s3_g0_leave();
 #ifdef S3_LIBRARY
     if (official && memory == page.bytes && app->memory >= sizeof(torch_light_t) &&
         !strcmp(package->id, S3_TORCH)) {
@@ -532,7 +538,7 @@ int s3_app_opening(int64_t now)
             official = false;
             return S3_APPS_BUSY;
         }
-        s3_send_open();
+        s3_send_open(os_package_group(package) == OS_GROUP_EMULATORS);
         memory = s3_arena_state();
     }
     s3_notice_focus(package->id);
@@ -565,7 +571,9 @@ void s3_app_close(void)
     if (active) {
 #ifdef S3_BOOT_APPS
         flags.closing = true;
+        s3_g0_enter();
         active->close(state);
+        s3_g0_leave();
         flags.closing = false;
 #else
         active->close(state);
@@ -624,7 +632,9 @@ bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
 #endif
     reading = sample;
     keyed = true;
+    s3_g0_enter();
     bool handled = active && active->key(state, key, now);
+    s3_g0_leave();
     keyed = false;
     reading = NULL;
     return handled;
@@ -641,7 +651,9 @@ int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample
     if (!active)
         return OS_NEVER;
     reading = sample;
+    s3_g0_enter();
     int64_t next = active->draw(state, surface, now);
+    s3_g0_leave();
     reading = NULL;
 #ifdef S3_LIBRARY
     s3_account_cover(surface);

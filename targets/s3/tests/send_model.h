@@ -9,6 +9,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+bool model_g0(void);
+void model_restart(void);
 uint32_t model_cycles(void);
 void model_step(void);
 void model_row(unsigned y);

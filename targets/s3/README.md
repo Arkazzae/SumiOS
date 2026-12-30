@@ -425,8 +425,24 @@ of its own. In between SPI2, the panel, DMA channel 1, the strips, their queue a
 the copy are CPU1's. CPU0 waits only if it has the next picture before that.
 
 CPU1 runs from internal RAM with its caches shut, so CPU0 may write the flash
-meanwhile. `ramcheck.py` follows it from `s3_send_entry`. It changes no register
-that another driver changes too: after an error CPU0 resets the display.
+meanwhile. `ramcheck.py` follows it from `s3_send_entry`. CPU0 handles display
+resets after errors.
+
+For large emulators CPU1 starts before the first app callback. Between
+pictures it [samples G0](g0.h) independently. CPU0 consumes a debounced
+press once, even if a single call outlasts the whole tap. It still runs
+the normal home and close paths. A button held at startup needs a release
+first.
+
+A forced restart requires two seconds of uninterrupted hold within the
+same emulator callback, followed by a debounced release. CPU0 changes an
+odd generation to even on return, before each card sector transfer and
+before saving settings. It resumes with a new generation. CPU1 can claim
+only the exact odd generation it observed. The atomic exchange lets either
+the return or the reset proceed. CPU1 marks the restart as requested in
+RTC memory and resets the digital core without running app code. There
+is no final save on this path. If CPU1 is unavailable, the ordinary G0
+poll and the hardware watchdog still work.
 
 The copy lies in what the plan has free beside the arena (`send-high`, `send-low`),
 so no app gets a smaller block. Its width follows from their size: another

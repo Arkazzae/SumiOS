@@ -6,6 +6,7 @@
 #include "../panel.h"
 #include "../show.h"
 #include "../send.h"
+#include "../g0.h"
 #include "../core1.h"
 #include "ram_plan.h"
 
@@ -121,7 +122,7 @@ void model_put(uint32_t *p, uint32_t v)
 {
     model_step();
     *p = v;
-    if (cpu && v && !(v >> 31)) { /* CPU1 says that this picture has arrived. */
+    if (cpu && p == word() + DONE && v && !(v >> 31)) { /* CPU1 says that this picture has arrived. */
         ++whole;
         mixed += differences() != 0;
     }
@@ -282,7 +283,7 @@ static void pictures(unsigned seed, unsigned chance, unsigned count)
     boot();
     srand(seed);
     plan.chance = chance;
-    s3_send_open();
+    s3_send_open(false);
     draw();
     unsigned before = 0;
     for (unsigned i = 0; i < count; ++i) {
@@ -315,7 +316,7 @@ static void back_to_back(unsigned seed)
 {
     boot();
     srand(seed);
-    s3_send_open();
+    s3_send_open(false);
     draw();
     memcpy(handed, pixels, sizeof handed);
     /* The same frame again and again, else `handed` would be ahead. */
@@ -335,7 +336,7 @@ static void without_tearing(void)
 {
     boot();
     plan.chance = 1;
-    s3_send_open();
+    s3_send_open(false);
     for (unsigned i = 0; i < 12; ++i) {
         draw();
         memset(model.written, 0, sizeof model.written);
@@ -354,7 +355,7 @@ static void without_tearing(void)
 static void other_pictures(void)
 {
     boot();
-    s3_send_open();
+    s3_send_open(false);
     CHECK(frame());
     left();
     plan.plain = false;
@@ -389,7 +390,7 @@ static void old_way(void)
      * Even the error report must leave its state alone. */
     for (unsigned dark = 0; dark < 2; ++dark) {
         if (dark) {
-            s3_send_open();
+            s3_send_open(false);
             CHECK(frame());
             s3_send_pause();
             shut = 0;
@@ -400,7 +401,7 @@ static void old_way(void)
         memset(other, 0xa5, sizeof other);
         memcpy(ram_core1, other, sizeof other);
         if (!dark)
-            s3_send_open();
+            s3_send_open(false);
         draw();
         CHECK(!show(true));
         why(S3_SEND_TAKEN, 0, 0);
@@ -411,7 +412,7 @@ static void old_way(void)
         CHECK(!memcmp(ram_core1, other, sizeof other));
         plan.taken = false;
     }
-    s3_send_open();
+    s3_send_open(false);
     CHECK(frame());
     s3_send_close();
     healthy();
@@ -423,7 +424,7 @@ static void old_way(void)
     CHECK(s3_show_start());
     CHECK(s3_display_by_cpu());
     unsigned starts = cpus.starts;
-    s3_send_open();
+    s3_send_open(false);
     draw();
     CHECK(!show(true));
     s3_send_close();
@@ -437,7 +438,7 @@ static void display_fails(unsigned how, unsigned seed, bool late)
 {
     boot();
     srand(seed);
-    s3_send_open();
+    s3_send_open(false);
     CHECK(frame());
     left();
     CHECK(!s3_send_lost());
@@ -477,7 +478,7 @@ static void display_fails(unsigned how, unsigned seed, bool late)
     CHECK(!show(true));
     /* The next app has CPU1 again, unless the DMA is gone for good. */
     s3_send_close();
-    s3_send_open();
+    s3_send_open(false);
     draw();
     CHECK_EQ(show(true), how == 0);
     s3_send_close();
@@ -491,7 +492,7 @@ static void cpu1_stops(unsigned step, bool fault, bool waits)
 {
     boot();
     srand(step);
-    s3_send_open();
+    s3_send_open(false);
     if (!step)
         plan.deaf = true;
     else
@@ -515,7 +516,7 @@ static void cpu1_stops(unsigned step, bool fault, bool waits)
     CHECK(!s3_display_by_cpu());
     s3_send_close();
     unsigned starts = cpus.starts;
-    s3_send_open();
+    s3_send_open(false);
     draw();
     CHECK(!show(true));
     s3_send_close();
@@ -524,8 +525,109 @@ static void cpu1_stops(unsigned step, bool fault, bool waits)
     CHECK_EQ(wrong_cpu + shared_writes + mixed, 0);
 }
 
+static bool low;
+static unsigned polls, resets;
+
+bool model_g0(void)
+{
+    CHECK_EQ(cpu, 1);
+    ++polls;
+    return low;
+}
+
+void model_restart(void)
+{
+    CHECK_EQ(cpu, 1);
+    ++resets;
+    for (;;)
+        cpus_switch();
+}
+
+/* CPU0 does no work here. Move CPU1's clock and let it observe the pin. */
+static void sample(bool level, unsigned ms)
+{
+    low = level;
+    model_advance(ms * 1000u * s3_ticks_us);
+    unsigned before = polls;
+    for (unsigned i = 0; i < 12 && polls == before && !resets; ++i) {
+        cpus_switch();
+        model_run(60);
+    }
+    CHECK(polls != before || resets);
+}
+
+static void monitor(void)
+{
+    boot();
+    plan.chance = 0;
+    low = true; /* already down at launch */
+    s3_send_open(true);
+    s3_g0_enter();
+    CHECK(cpus.started);
+    sample(true, 1);
+    sample(true, 3000);
+    sample(false, 1);
+    sample(false, 30);
+    CHECK(!resets && !s3_g0_home());
+
+    /* A bounce, then an entire press between two input passes. */
+    sample(true, 1);
+    sample(false, 10);
+    sample(false, 40);
+    CHECK(!s3_g0_home());
+    sample(true, 1);
+    sample(true, 30);
+    sample(false, 10);
+    sample(false, 30);
+    CHECK(s3_g0_leave());
+    CHECK(s3_g0_home() && !s3_g0_home() && !resets);
+
+    /* A sector transfer can take long. Neither that time nor a completed
+     * call may count against the next call. */
+    s3_g0_enter();
+    sample(true, 1);
+    sample(true, 30);
+    sample(true, 2050);
+    CHECK(s3_g0_leave());
+    CHECK(!s3_g0_leave());
+    sample(true, 3000);
+    s3_g0_enter();
+    sample(false, 1);
+    sample(false, 30);
+    CHECK(!resets && s3_g0_home());
+    sample(true, 1);
+    sample(true, 30);
+    sample(true, 2100);
+    sample(false, 1);
+    CHECK(s3_g0_leave());
+    s3_g0_enter();
+    sample(false, 30);
+    CHECK(!resets && s3_g0_home());
+
+    /* Across a CCOUNT wrap. Only a stable release permits the reset. */
+    model.budget = 0;
+    /* Advance without skipping more than half of the 32-bit clock in
+     * one step, as the CPU's 50 us timer uses a signed difference. */
+    while (model.now + 1000000000u < UINT32_MAX - BEHIND - 100000u * s3_ticks_us)
+        sample(false, 1000);
+    model.now = UINT32_MAX - BEHIND - 100000u * s3_ticks_us;
+    sample(true, 1);
+    sample(true, 30);
+    sample(true, 2010);
+    sample(false, 1);
+    sample(true, 10);
+    sample(false, 1);
+    CHECK(!resets);
+    sample(false, 30);
+    CHECK_EQ(resets, 1);
+    s3_send_close();
+    CHECK(!s3_g0_home() && !s3_g0_leave());
+    low = false;
+}
+
 int main(void)
 {
+    monitor();
     for (unsigned seed = 1; seed <= 24; ++seed)
         pictures(seed, (unsigned[]){10, 40, 300, 5000}[seed % 4], 4);
     for (unsigned seed = 1; seed <= 6; ++seed)
