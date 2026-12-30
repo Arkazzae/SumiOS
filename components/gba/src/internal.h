@@ -95,6 +95,7 @@ static inline void video_write(gba_t *g, unsigned region)
 }
 /* Optional whole rounds of IWRAM copy loops. The interpreter checks
  * the closing branch and passes its local target and remaining clocks. */
+int gba_arm_weave(gba_t *g, const uint8_t *ip, int left);
 int gba_arm_copy(gba_t *g, const uint8_t *ip, int left);
 int gba_arm_pairs(gba_t *g, const uint8_t *ip, int left, bool each);
 int gba_thumb_copy(gba_t *g, const uint8_t *ip, int left);
@@ -163,6 +164,7 @@ static inline void gba_fail(gba_t *g, gba_result_t why)
     g->limit = 0;
 }
 void gba_irq(gba_t *);
+void gba_hblank(gba_t *);
 void gba_swi(gba_t *, unsigned fn);
 void gba_render(gba_t *, gba_line_t);
 void gba_render_list(gba_t *, gba_line_t, const uint8_t *);

@@ -455,6 +455,11 @@ typedef struct {
 static COMPACT loaded_t read_bus(gba_t *g, uint32_t a, unsigned w, int left)
 {
     g->cycles = g->limit - left;
+    /* Input polls often follow a long stretch of changing loops. Look
+     * for a stable round sooner, keeping the sentinel used by gba_wake.
+     * This is only a hint. Every read and the usual proof still run. */
+    if ((a & ~3u) == 0x04000130 && g->loop.left > GBA_WAIT && g->loop.left != ~0u)
+        g->loop.left = GBA_WAIT;
     uint32_t v;
     if ((a & ~3u) == 0x04000200 || (a & ~3u) == 0x04000004) {
         g->loop.looks = true;
@@ -1562,6 +1567,8 @@ branch:
     }
     if ((uintptr_t)to - (uintptr_t)g->code < g->code_size && to != ip) {
         if (g->code == g->iwram && left > 28 && g->loop.left > 2) {
+            if (op == 0x1afffff6 && left > 36)
+                left = gba_arm_weave(g, to, left);
             if (op == 0x1afffffb && left > 40)
                 left = gba_arm_copy(g, to, left);
             if (op == 0x1afffff9 || op == 0x1afffff7)
@@ -1832,6 +1839,8 @@ void gba_execute(gba_t *g)
 {
     gba_cpu_t *c = &g->cpu;
     unpack(c, c->psr);
+    if (c->r[14] == 0x138 && g->cycles < g->limit && !g->error)
+        gba_hblank(g);
     while (g->cycles < g->limit && !g->error) {
         if (c->pc == 0x138 && (c->psr & 31) == 18) {
             g->penalty = 0;
