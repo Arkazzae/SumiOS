@@ -93,6 +93,12 @@ static inline void video_write(gba_t *g, unsigned region)
     if (region - 5 < 3 && g->queued)
         gba_flush_rows(g);
 }
+/* Optional whole rounds of IWRAM copy loops. The interpreter checks
+ * the closing branch and passes its local target and remaining clocks. */
+int gba_arm_copy(gba_t *g, const uint8_t *ip, int left);
+int gba_arm_pairs(gba_t *g, const uint8_t *ip, int left, bool each);
+int gba_thumb_copy(gba_t *g, const uint8_t *ip, int left);
+int gba_stack_copy(gba_t *g, const uint8_t *ip, int left);
 /* The flags of an addition and of a subtraction, for the loops of mix.c. */
 void gba_added(gba_cpu_t *, uint32_t, uint32_t);
 void gba_taken(gba_cpu_t *, uint32_t, uint32_t);
