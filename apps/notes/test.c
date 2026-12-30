@@ -256,6 +256,107 @@ static void failures(void)
     stage_close();
 }
 
+/* An edit after a failed save moves the next write past the old retry time. */
+static void edit_during_retry(void)
+{
+    stage_forget();
+    stage_open(&app_notes);
+    stage_type("Retry\na");
+    stage_card_in(false);
+    stage_wait(2200);
+    stage_type("b");
+    stage_card_in(true);
+    stage_wait(1800);
+    CHECK(!stage_file_text("/notes/Retry.txt"));
+    stage_wait(400);
+    const char *saved = stage_file_text("/notes/Retry.txt");
+    CHECK(saved && !strcmp(saved, "ab"));
+    stage_close();
+    os_remove("/notes/Retry.txt");
+}
+
+/* Backspace and Delete cannot turn the first paragraph into a truncated filename. */
+static void title_boundary(void)
+{
+    stage_forget();
+    empty_card();
+    char body[1001];
+    memset(body, 'a', sizeof body - 1);
+    body[sizeof body - 1] = 0;
+    stage_file("/notes/Plan.txt", body);
+    stage_open(&app_notes);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_wait(500);
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_press(OS_KEY_LEFT, 0);
+    stage_press(OS_KEY_DELETE, 0);
+    stage_wait(2200);
+    const char *saved = stage_file_text("/notes/Plan.txt");
+    CHECK(saved && !strcmp(saved, body));
+    stage_close();
+
+    /* A rejected character at the title limit never moves the cursor. */
+    stage_forget();
+    stage_open(&app_notes);
+    keys('a', 240);
+    stage_type("b");
+    stage_press(OS_KEY_BACKSPACE, 0);
+    stage_type("c\nbody");
+    stage_press(OS_KEY_ESC, 0);
+    char path[260];
+    snprintf(path, sizeof path, "/notes/%.239sc.txt", body);
+    saved = stage_file_text(path);
+    CHECK(saved && !strcmp(saved, "body"));
+    stage_close();
+    empty_card();
+}
+
+/* A different card may have the same title, file size and modification time. */
+static void another_card(void)
+{
+    stage_forget();
+    stage_file("/notes/Plan.txt", "old");
+    stage_open(&app_notes);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_type("new ");
+    stage_card_in(false);
+    stage_wait(2200);
+    stage_card_in(true);
+    stage_file("/notes/Plan.txt", "abc");
+    stage_wait(2200);
+    stage_type("more ");
+    stage_wait(2200);
+    const char *saved = stage_file_text("/notes/Plan.txt");
+    CHECK(saved && !strcmp(saved, "abc"));
+    saved = stage_file_text("/notes/Plan 2.txt");
+    CHECK(saved && !strcmp(saved, "new more old"));
+    CHECK(!stage_file_text("/notes/Plan 3.txt"));
+    stage_close();
+    empty_card();
+}
+
+/* During a retry, an interrupted swap's only copy must survive a full card. */
+static void retry_swap(void)
+{
+    stage_forget();
+    stage_file("/notes/Plan.txt", "old");
+    stage_open(&app_notes);
+    stage_press(OS_KEY_ENTER, 0);
+    stage_type("new ");
+    CHECK(os_rename("/notes/Plan.txt", "/notes/Plan.new"));
+    stage_card_space(0);
+    stage_wait(2200);
+    const char *saved = stage_file_text("/notes/Plan.txt");
+    CHECK(saved && !strcmp(saved, "old"));
+    stage_card_space(1 << 20);
+    stage_wait(2200);
+    saved = stage_file_text("/notes/Plan.txt");
+    CHECK(saved && !strcmp(saved, "new old"));
+    CHECK(!stage_file_text("/notes/Plan.new"));
+    stage_close();
+    empty_card();
+}
+
 /* A swap that was cut short: the new file alone is whole, next to the note it is not. */
 static void repairs(void)
 {
@@ -507,6 +608,8 @@ static void nothing_there(const char *language)
     stage_forget();
     stage_open(&app_notes);
     CHECK(pictured("empty", language));
+    stage_press(OS_KEY_TAB, 0);
+    CHECK(pictured("empty", language));
     stage_close();
     hold_card(true);
     stage_open(&app_notes);
@@ -554,10 +657,14 @@ int main(void)
     nothing_there("pl");
     for (int i = 0; i < LANGUAGES; i++)
         nothing_there(languages[i]);
+    title_boundary();
+    another_card();
+    retry_swap();
     everyday();
     new_notes();
     moving();
     failures();
+    edit_during_retry();
     repairs();
     deleting();
     large();

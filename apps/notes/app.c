@@ -75,6 +75,8 @@ typedef struct {
     uint16_t top, top_line;
     int16_t want_x; /* Up and down keep this column, -1 when it follows the cursor. */
     uint16_t done;  /* Bytes read or written so far. */
+    uint32_t original, checksum; /* Last complete file, and the one being checked or written. */
+    bool checking;
     os_file_t *file;
     shown_t shown[ROWS];
     int8_t shown_rows, shown_cursor_row;
@@ -573,14 +575,18 @@ static void changed(notes_t *n, int64_t now)
     if (e->file) {
         os_close(e->file);
         e->file = NULL;
+        e->checking = false;
     }
 }
 
 static bool insert(notes_t *n, const char *bytes, uint16_t size)
 {
     editor_t *e = &n->edit;
-    uint16_t total = length(e) + size, title = e->title_end + 1;
-    if (total > BUFFER || (total > title && total - title > TEXT_MAX)) {
+    uint16_t total = length(e) + size, title = e->title_end;
+    if (e->gap <= title)
+        title = *bytes == '\n' ? e->gap : title + size;
+    if (total > BUFFER || total > title + 1 + TEXT_MAX ||
+        (title > TITLE_MAX && title > e->title_end)) {
         n->notice = NOTE_FULL;
         return false;
     }
@@ -625,7 +631,8 @@ static bool tab(notes_t *n)
 static bool backspace(editor_t *e)
 {
     uint16_t p = e->gap;
-    if (!p)
+    /* The title is a file name. Joining a paragraph to it would lose the text on save. */
+    if (!p || p == e->title_end + 1)
         return false;
     erase(e, after_box(e, p) ? p - 6 : before(e, p), p);
     return true;
@@ -635,7 +642,7 @@ static bool delete_next(editor_t *e)
 {
     char c[4];
     uint16_t p = e->gap;
-    if (p == length(e))
+    if (p == length(e) || p == e->title_end)
         return false;
     erase(e, p, at(e, p) == '\n' && item_at(e, p + 1) ? p + 7 : p + character(e, p, c));
     return true;
@@ -684,6 +691,14 @@ static void up_down(notes_t *n, int way)
 
 /* --- Reading and saving --- */
 
+/* A different card can have a note with the same name, length and date. */
+static uint32_t add_byte(uint32_t sum, char byte)
+{
+    return (sum ^ (uint8_t)byte) * 16777619u;
+}
+
+#define EMPTY_NOTE 2166136261u
+
 static void open_note(notes_t *n, const char *name)
 {
     editor_t *e = &n->edit;
@@ -691,6 +706,7 @@ static void open_note(notes_t *n, const char *name)
     os_entry_t entry = {0};
     memset(e, 0, sizeof *e);
     e->after = BUFFER;
+    e->original = EMPTY_NOTE;
     e->want_x = -1;
     e->shown_cursor_row = -1;
     snprintf(n->name, sizeof n->name, "%s", name);
@@ -717,6 +733,8 @@ static void load_step(notes_t *n)
     editor_t *e = &n->edit;
     uint16_t room = TEXT_MAX - e->done, want = room < CHUNK ? room : CHUNK;
     size_t got = os_read(e->file, e->text + e->gap, want);
+    for (size_t i = 0; i < got; i++)
+        e->original = add_byte(e->original, e->text[e->gap + i]);
     e->gap += (uint16_t)got;
     e->done += (uint16_t)got;
     if (got == want && e->done < TEXT_MAX)
@@ -750,8 +768,14 @@ static void stop_saving(notes_t *n, int64_t now)
         return;
     os_close(e->file);
     e->file = NULL;
-    note_path(path, n->name, ".new");
-    os_remove(path);
+    if (e->checking) {
+        e->checking = false;
+        return;
+    }
+    if (n->problem != OS_NO_CARD) {
+        note_path(path, n->name, ".new");
+        os_remove(path);
+    }
 }
 
 /* The name a note gets from its first line, or from the first line with text in it. */
@@ -784,6 +808,12 @@ static bool free_name(const notes_t *n, const char *wanted, char out[OS_NAME_MAX
             return true;
         }
         note_path(path, out, NULL);
+        if (os_look(path, &entry))
+            continue;
+        if (os_error() != OS_NOT_FOUND)
+            return false;
+        /* A .new without its .txt may be another note's only copy. */
+        note_path(path, out, ".new");
         if (!os_look(path, &entry))
             return os_error() == OS_NOT_FOUND;
     }
@@ -802,6 +832,56 @@ static void repair(const char *name)
         os_remove(path);
     else if (os_error() == OS_NOT_FOUND)
         os_rename(path, note);
+}
+
+/* Read at most one chunk per frame before replacing the file. If somebody else changed
+ * it, save our edits as a new note instead. Restore an interrupted swap before reusing .new. */
+static bool check_original(notes_t *n)
+{
+    editor_t *e = &n->edit;
+    char path[PATH], pending[PATH], bytes[1024];
+    if (!e->file) {
+        note_path(path, n->name, NULL);
+        e->file = os_open(path, OS_READ);
+        if (!e->file && os_error() == OS_NOT_FOUND) {
+            note_path(pending, n->name, ".new");
+            os_entry_t entry;
+            if (!os_look(pending, &entry)) {
+                if (os_error() != OS_NOT_FOUND)
+                    return false;
+                *n->name = 0;
+                return true;
+            }
+            if (!os_rename(pending, path))
+                return false;
+            e->file = os_open(path, OS_READ);
+        }
+        if (!e->file)
+            return false;
+        e->checking = true;
+        e->checksum = EMPTY_NOTE;
+        e->done = 0;
+    }
+    for (size_t read = 0; read < CHUNK; read += sizeof bytes) {
+        size_t got = os_read(e->file, bytes, sizeof bytes);
+        if (got < sizeof bytes && os_error() != OS_OK)
+            return false;
+        for (size_t i = 0; i < got; i++)
+            e->checksum = add_byte(e->checksum, bytes[i]);
+        e->done += (uint16_t)got;
+        if (got < sizeof bytes || e->done > TEXT_MAX)
+            break;
+        if (read + got == CHUNK)
+            return true;
+    }
+    bool closed = os_close(e->file);
+    e->file = NULL;
+    e->checking = false;
+    if (!closed)
+        return false;
+    if (e->done > TEXT_MAX || e->checksum != e->original)
+        *n->name = 0;
+    return true;
 }
 
 /* Gives the file the name of the title, or makes it, then opens name.new for the text. */
@@ -823,6 +903,7 @@ static bool start_saving(notes_t *n)
             os_file_t *file = os_open(to, OS_WRITE);
             if (!file || !os_close(file))
                 return false;
+            e->original = EMPTY_NOTE;
             strcpy(n->name, name);
         } else if (strcmp(name, n->name)) {
             note_path(from, n->name, NULL);
@@ -832,10 +913,9 @@ static bool start_saving(notes_t *n)
                 return false;
         }
     }
-    /* After a swap that failed half way the new file is the only copy on the card. */
-    repair(n->name);
     note_path(to, n->name, ".new");
     e->file = os_open(to, OS_WRITE);
+    e->checksum = EMPTY_NOTE;
     e->done = e->title_end < length(e) ? e->title_end + 1 : length(e);
     return e->file;
 }
@@ -855,6 +935,12 @@ static void save_step(notes_t *n, int64_t now)
 {
     editor_t *e = &n->edit;
     char path[PATH], new_path[PATH];
+    if (*n->name && (!e->file || e->checking)) {
+        if (!check_original(n))
+            return stop_saving(n, now);
+        if (e->checking)
+            return;
+    }
     if (!e->file && !start_saving(n))
         return stop_saving(n, now);
     if (!e->file)
@@ -862,6 +948,8 @@ static void save_step(notes_t *n, int64_t now)
     uint16_t end = length(e), to = end - e->done > CHUNK ? e->done + CHUNK : end;
     if (!write_part(e, e->done, to))
         return stop_saving(n, now);
+    for (uint16_t i = e->done; i < to; i++)
+        e->checksum = add_byte(e->checksum, at(e, i));
     e->done = to;
     if (to < end)
         return;
@@ -869,7 +957,10 @@ static void save_step(notes_t *n, int64_t now)
     e->file = NULL;
     note_path(path, n->name, NULL);
     note_path(new_path, n->name, ".new");
-    if (!written || (!os_remove(path) && os_error() != OS_NOT_FOUND) || !os_rename(new_path, path))
+    if (!written || (!os_remove(path) && os_error() != OS_NOT_FOUND))
+        return stop_saving(n, now);
+    e->original = e->checksum;
+    if (!os_rename(new_path, path))
         return stop_saving(n, now);
     n->dirty = false;
     n->problem = OS_OK;
@@ -877,7 +968,7 @@ static void save_step(notes_t *n, int64_t now)
 
 static bool save_now(notes_t *n, int64_t now)
 {
-    for (int i = 0; n->dirty && !n->read_only && i < BUFFER / CHUNK + 2; i++) {
+    for (int i = 0; n->dirty && !n->read_only && i < 2 * (BUFFER / CHUNK + 2); i++) {
         save_step(n, now);
         if (n->problem && !n->edit.file)
             break;
@@ -1473,9 +1564,10 @@ static void draw_list(notes_t *n, gfx_surface_t *s)
             text(s, GFX_W - 12, 24, count, OS_FONT_12_BOLD, GFX_RIGHT, dim);
         l->shown[3] = head;
     }
-    if (l->state == READY && !l->count && n->full) {
-        notes_scene(s, NOTES_NONE);
-    } else if (l->state == UNREADABLE && n->full) {
+    if (l->state == READY && !l->count) {
+        if (drew)
+            notes_scene(s, NOTES_NONE);
+    } else if (l->state == UNREADABLE && drew) {
         notes_scene(s, l->error == OS_NO_CARD ? NOTES_NO_CARD : NOTES_UNREADABLE);
     } else if (l->state == READY) {
         for (int row = 0; row < 3; row++) {
@@ -1498,6 +1590,13 @@ static void draw_list(notes_t *n, gfx_surface_t *s)
 static int64_t sooner(int64_t a, int64_t b)
 {
     return a < b ? a : b;
+}
+
+/* Another edit may move the end of the typing pause past the retry time. */
+static int64_t save_due(const notes_t *n)
+{
+    int64_t after_typing = n->edited + SAVE_AFTER;
+    return after_typing > n->retry_at ? after_typing : n->retry_at;
 }
 
 static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
@@ -1530,14 +1629,13 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             return now;
         }
     }
-    if (n->dirty && !n->read_only && now >= n->retry_at &&
-        (n->edit.file || now >= n->edited + SAVE_AFTER))
+    if (n->dirty && !n->read_only && (n->edit.file || now >= save_due(n)))
         save_step(n, now);
     draw_editor(n, s, now);
     if (n->edit.file)
         return now;
     if (n->dirty && !n->read_only)
-        next = sooner(next, n->problem ? n->retry_at : n->edited + SAVE_AFTER);
+        next = sooner(next, save_due(n));
     int64_t idle = now - n->key_at - STEADY;
     if (idle < BLINK_FOR && !n->read_only)
         next = sooner(next, idle < 0 ? now - idle : now + BLINK - idle % BLINK);
