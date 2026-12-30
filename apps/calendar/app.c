@@ -1729,6 +1729,8 @@ static bool key(void *app, const os_key_t *key, int64_t now)
 
 /* --- Drawing --- */
 
+enum { MONTH_TOP = 35, NOTICE_TOP = 113 };
+
 static void strip(const cal_t *c, gfx_surface_t *s)
 {
     char line[96];
@@ -1754,8 +1756,8 @@ static void strip(const cal_t *c, gfx_surface_t *s)
     default:
         text_too_many_files(l, line, sizeof line, FILES_MAX);
     }
-    gfx_rect(s, 0, 113, GFX_W, GFX_ROWS - 113, ink(white));
-    gfx_rect(s, 0, 113, GFX_W, 1, ink(line_grey));
+    gfx_rect(s, 0, NOTICE_TOP, GFX_W, GFX_ROWS - NOTICE_TOP, ink(white));
+    gfx_rect(s, 0, NOTICE_TOP, GFX_W, 1, ink(line_grey));
     text(s, 12, 129, line, OS_FONT_12_BOLD, red, GFX_LEFT, GFX_W - 24);
 }
 
@@ -1835,24 +1837,29 @@ static void month_layout(const cal_t *c, month_t *g)
     int before = cal_weekday(first), rows = (before + cal_month_days(y, m) + 6) / 7;
     g->grid = first - before;
     g->rows = rows < 5 ? 5 : rows;
-    g->row_height = g->rows == 6 ? 16 : 20;
+    int bottom = notice(c) == QUIET ? GFX_ROWS : NOTICE_TOP;
+    g->row_height = (bottom - MONTH_TOP) / g->rows;
     g->month = m;
 }
 
 static void draw_cell(const cal_t *c, gfx_surface_t *s, const month_t *g, const marks_t *m,
                       int cell)
 {
-    int col = cell % 7, row = cell / 7, x0 = 1 + 34 * col, top = 35 + g->row_height * row;
+    int col = cell % 7, row = cell / 7, x0 = 1 + 34 * col, top = MONTH_TOP + g->row_height * row;
     int32_t day = g->grid + cell;
     int y, mo, d;
-    bool six = g->rows == 6, today = c->clock && day == c->today, chosen = day == c->chosen;
+    bool compact = g->row_height < 16, six = g->rows == 6;
+    bool today = c->clock && day == c->today, chosen = day == c->chosen;
     char number[4];
     cal_date(day, &y, &mo, &d);
     snprintf(number, sizeof number, "%d", d);
     gfx_rect(s, x0 + 1, top + 1, 33, g->row_height - 1, ink(white));
-    int baseline = top + (six ? 11 : 13), x = x0 + 17;
+    int baseline = top + (compact ? (g->row_height + 7) / 2 : six ? 11 : 13), x = x0 + 17;
     if (chosen) {
-        circle(s, (float)x, baseline - 4.3f, six ? 6.8f : 7.6f, today ? blue : black);
+        if (compact)
+            round_rect(s, x - 10, top + 1, 20, g->row_height - 2, 5, today ? blue : black);
+        else
+            circle(s, (float)x, baseline - 4.3f, six ? 6.8f : 7.6f, today ? blue : black);
         text(s, x, baseline, number, OS_FONT_12_BOLD, white, GFX_CENTER, 34);
     } else {
         uint32_t colour = today ? blue : mo != g->month ? outside : black;
@@ -1860,7 +1867,9 @@ static void draw_cell(const cal_t *c, gfx_surface_t *s, const month_t *g, const 
     }
     int n = m->count[cell];
     float bar_y = six ? top + 13.5f : chosen ? top + 17.0f : top + 16.0f;
-    float bar_h = six ? 2.0f : chosen ? 2.6f : 3.0f;
+    if (compact)
+        bar_y = top + g->row_height - 2;
+    float bar_h = compact || six ? 2.0f : chosen ? 2.6f : 3.0f;
     for (int k = 0; k < n; k++) {
         float w = n == 1 ? 28 : n == 2 ? 14 : 8, left = n == 2 ? 3 + k * 15.0f : 3 + k * 10.0f;
         round_rect(s, (float)x0 + left, bar_y, w, bar_h, 1, palette[m->colour[cell][k]]);
@@ -1903,9 +1912,9 @@ static void draw_month(cal_t *c, gfx_surface_t *s)
              now ? blue : grey, GFX_CENTER, 34);
     }
     for (int r = 0; r < g.rows; r++)
-        gfx_rect(s, 0, 35 + g.row_height * r, GFX_W, 1, ink(line_grey));
+        gfx_rect(s, 0, MONTH_TOP + g.row_height * r, GFX_W, 1, ink(line_grey));
     for (int i = 1; i < 7; i++)
-        gfx_rect(s, 1 + 34 * i, 35, 1, 101, ink(line_grey));
+        gfx_rect(s, 1 + 34 * i, MONTH_TOP, 1, GFX_ROWS - MONTH_TOP, ink(line_grey));
     for (int cell = 0; cell < cells; cell++)
         draw_cell(c, s, &g, m, cell);
     strip(c, s);

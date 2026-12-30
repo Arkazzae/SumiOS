@@ -713,6 +713,17 @@ static void reminders(void)
 
 static void trouble(void)
 {
+    /* A notice must leave the selected day visible in the fifth or sixth week. */
+    for (int march = 0; march < 2; march++) {
+        fresh();
+        stage_time(&(os_time_t){2026, march ? 3 : 12, 30, march ? 0 : 2, 14, 5, 0, 60});
+        stage_card_in(false);
+        open_in("pl");
+        stage_wait(6000);
+        CHECK(stage_picture(march ? "no-card-six-weeks" : "no-card-five-weeks"));
+        stage_close();
+    }
+
     /* No card. */
     fresh();
     stage_card_in(false);
