@@ -169,6 +169,18 @@ void stage_close(void)
     stage_handed_end();
 }
 
+bool os_frame_bgr555(unsigned y, const uint16_t *line)
+{
+    (void)y;
+    (void)line;
+    return false;
+}
+
+void os_frame_acquire(void)
+{
+    /* Frame presentation is synchronous on the host. */
+}
+
 void *os_memory(size_t *size)
 {
     if (size)

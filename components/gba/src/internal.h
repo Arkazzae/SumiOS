@@ -151,6 +151,8 @@ static inline void gba_fail(gba_t *g, gba_result_t why)
 void gba_irq(gba_t *);
 void gba_swi(gba_t *, unsigned fn);
 void gba_render(gba_t *, gba_line_t);
+void gba_render_list(gba_t *, gba_line_t, const uint8_t *);
+void gba_objects(const gba_t *, uint8_t *, unsigned first, unsigned count);
 void gba_uniform(gba_t *, unsigned tag, uint32_t value);
 unsigned gba_chip_read(gba_t *, unsigned addr);
 void gba_chip_write(gba_t *, unsigned addr, unsigned byte);

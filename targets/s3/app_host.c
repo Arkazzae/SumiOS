@@ -381,6 +381,16 @@ static bool usable(const os_app_t *app)
     return app && app->api == SUMIOS_API && os_asks(app->memory, &asks);
 }
 
+bool os_frame_bgr555(unsigned y, const uint16_t *line)
+{
+    return s3_send_line(y, line);
+}
+
+void os_frame_acquire(void)
+{
+    s3_send_acquire();
+}
+
 void *os_memory(size_t *size)
 {
     size_t room;

@@ -6,11 +6,12 @@
 enum { LCD_W = 202, LCD_X = 19 };
 typedef struct {
     gba_t *gba;
+    uint32_t frames;
     os_file_t *rom, *scratch;
     char save[OS_PATH_MAX + 1];
     uint32_t size, searched, id;
     gba_chip_t chip;
-    bool found, ready;
+    bool found, ready, scaling;
     gfx_surface_t *surface;
     uint32_t previous[LCD_W], colours[1024];
     uint16_t source[240];

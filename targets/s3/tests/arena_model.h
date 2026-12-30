@@ -104,6 +104,9 @@ bool s3_g0_leave(void)
     arena.in_call = false;
     return resume;
 }
+bool s3_send_line(unsigned y, const uint16_t *line) { (void)y; (void)line; return false; }
+void s3_send_acquire(void) {}
+
 void s3_send_open(bool emulator)
 {
     arena.emulator = emulator;

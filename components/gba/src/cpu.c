@@ -478,30 +478,36 @@ typedef struct {
 } loaded_t;
 static COMPACT loaded_t read_bus(gba_t *g, uint32_t a, unsigned w, int left)
 {
-    unsigned region = a >> 24;
-    const uint8_t *p;
-    const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
+    g->cycles = g->limit - left;
+    uint32_t v;
     if ((a & ~3u) == 0x04000200 || (a & ~3u) == 0x04000004) {
         g->loop.looks = true;
-        g->cycles = g->limit - left;
-        p = (const uint8_t *)g->io + (a & (1024 - w));
-    } else if (region == 3)
-        p = g->iwram + (a & (32768 - w));
-    else if (l->tag == a >> PAGE_BITS)
-        p = (const uint8_t *)(l->base + (a & (0u - w)));
-    else {
-        g->cycles = g->limit - left;
-        uint32_t v = gba_look(g, a, w);
-        return (loaded_t){v, g->limit - g->cycles - 1 - cost(g, a, w, false)};
-    }
-    uint32_t v = w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
-    return (loaded_t){v, left - 1 - cost(g, a, w, false)};
+        const uint8_t *p = (const uint8_t *)g->io + (a & (1024 - w));
+        v = w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
+    } else
+        v = gba_look(g, a, w);
+    return (loaded_t){v, g->limit - g->cycles - 1 - cost(g, a, w, false)};
 }
+/* Every caller knows the width. Let the hot loads in the interpreters
+ * issue a single byte, halfword or word read. Only a miss needs a call.
+ * The page links never cover I/O, so a timer or display read still sees
+ * the cycle at which the instruction started. */
 static ALWAYS uint32_t load(gba_t *g, uint32_t a, unsigned w, int *left)
 {
-    loaded_t got = read_bus(g, a, w, *left);
-    *left = got.left;
-    return got.value;
+    const uint8_t *p;
+    if (a >> 24 == 3)
+        p = g->iwram + (a & (32768 - w));
+    else {
+        const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
+        if (UNLIKELY(l->tag != a >> PAGE_BITS)) {
+            loaded_t got = read_bus(g, a, w, *left);
+            *left = got.left;
+            return got.value;
+        }
+        p = (const uint8_t *)(l->base + (a & (0u - w)));
+    }
+    *left -= 1 + cost(g, a, w, false);
+    return w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
 }
 typedef struct {
     int left;
@@ -520,7 +526,7 @@ static __attribute__((noinline)) saved_t save_far(gba_t *g, uint32_t a, uint32_t
     gba_store(g, a, v, w);
     return (saved_t){g->limit - g->cycles - clocks, !code};
 }
-static COMPACT saved_t save(gba_t *g, uint32_t a, uint32_t v, unsigned w, int left,
+static ALWAYS saved_t save(gba_t *g, uint32_t a, uint32_t v, unsigned w, int left,
                            const uint8_t *ip)
 {
     unsigned region = a >> 24;

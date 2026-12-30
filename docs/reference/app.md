@@ -132,6 +132,26 @@ All apps run in the same loop as the system. While one of your functions runs, n
 
 The stack has 12 KB and is shared with the system, so keep larger arrays in the app's memory.
 
+## os_frame_acquire
+
+```c
+void os_frame_acquire(void);
+```
+
+A large app can let the display finish reading the preceding picture while it prepares the next one. After the first call, call this function before reading or writing any surface pixels in every subsequent `draw`, including menus and errors. The call waits for pending display and scaling work. The simulator draws synchronously.
+
+A turn spent entirely on computation can return without acquiring the surface. The device can then keep the last picture on the display. Keys still reach the app between turns.
+
+## os_frame_bgr555
+
+```c
+bool os_frame_bgr555(unsigned y, const uint16_t *line);
+```
+
+After opting in with [os_frame_acquire](#os_frame_acquire), a large app can submit a 240 × 160 picture one line at a time. Pass 240 pixels in BGR555 order, red in bits 0 through 4 and bit 15 clear. Start at `y = 0` and finish at `y = 159`. A successful call copies the input before returning, so the app can reuse its line buffer immediately.
+
+The second CPU scales the picture with bilinear interpolation into columns 19 through 220 and rows 0 through 134. Acquire the frame again before touching the pixels or returning from `draw`. If the first call returns false, draw the picture in software. If the second CPU fails mid-picture, abandon that picture and use the software path on the next turn.
+
 ## No global variables
 
 A variable outside a function has to be `const`. The package builder refuses an app with any other, `static` ones inside functions included. There is no `malloc`. Put everything that changes into the app's memory. The simulator accepts globals, so the first sign of one is the [build error](build-errors.md).
