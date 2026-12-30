@@ -152,7 +152,6 @@ void gba_io(gba_t *g, unsigned a, unsigned v, unsigned mask)
 }
 /* Timers count when somebody looks: at a read or a write of theirs and when the
  * next overflow with an interrupt is due. */
-static const uint8_t prescale[] = {0, 6, 8, 10};
 void gba_sync(gba_t *g)
 {
     unsigned delta = g->cycles - g->timed, over = 0;
@@ -168,7 +167,7 @@ void gba_sync(gba_t *g)
         if (i && (v & 4))
             n = over;
         else {
-            unsigned s = prescale[v & 3];
+            unsigned s = gba_prescale(v);
             g->ticks[i] += delta;
             n = g->ticks[i] >> s;
             g->ticks[i] &= (1u << s) - 1;
@@ -201,7 +200,7 @@ static unsigned due(const gba_t *g)
         unsigned v = REG(258 + j * 4);
         if (!(v & 128))
             continue;
-        unsigned left = ((65536u - REG(256 + j * 4)) << prescale[v & 3]) - g->ticks[j];
+        unsigned left = ((65536u - REG(256 + j * 4)) << gba_prescale(v)) - g->ticks[j];
         if (left < least)
             least = left;
     }
