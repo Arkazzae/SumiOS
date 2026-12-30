@@ -424,7 +424,11 @@ CPU0 queues lines of the next 240 × 160 picture with `os_frame_bgr555`.
 CPU1 finishes reading the preceding picture before it scales these lines
 into the same surface. Once the last two strips are in DMA buffers,
 CPU1 can scale queued lines between polls, before the panel finishes
-the transfer. Up to 30 rows fit in the space normally used for the copy.
+the transfer. The ring holds 30 entries in the space normally used for
+the copy. While the previous surface is busy, CPU0 can pack up to eight
+identical consecutive rows into one entry before publishing it. CPU1
+scales the first row and repeats the filtered result for the remaining
+output rows. The limit keeps G0 polling frequent.
 The gap in the ring keeps the preceding source row readable,
 so identical rows can reuse the previous horizontal pass. For a changed
 line CPU1 expands each source colour once into scratch space. Both passes

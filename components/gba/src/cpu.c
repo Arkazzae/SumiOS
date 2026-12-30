@@ -1225,7 +1225,7 @@ local:
     left -= next + g->jump;
     next = g->fetch[0];
 #if GBA_JIT
-    if ((uintptr_t)ip - (uintptr_t)to - 10u <= 40u && left > 12 && g->jit) {
+    if ((uintptr_t)ip - (uintptr_t)to - 10u <= 40u && left > 12 && gba_candidate(g, to)) {
         gba_chunk_t block = gba_jit_run(g, to, left, next, true);
         to = block.ip;
         left = block.left;
@@ -1375,7 +1375,7 @@ conditional:
             /* A conditional branch not taken in an IWRAM routine can
              * introduce a long straight run of ARM data processing. */
             if ((op & 0x0f000000) == 0x0a000000 && left > 12 && ip < end &&
-                g->code == g->iwram && g->jit) {
+                g->code == g->iwram && gba_candidate(g, ip)) {
                 gba_chunk_t block = gba_jit_run(g, ip, left - next, g->fetch[0], false);
                 ip = block.ip;
                 left = block.left;
@@ -1666,6 +1666,23 @@ special: { /* MRS and MSR */
     bool banked = op & (1 << 22);
     if (!(op & (1 << 21))) {
         r[SECOND] = banked && id ? c->spsr[id] : packed(c);
+        /* A common IRQ mode switch adjusts just the low control byte
+         * of CPSR with BIC and ORR before MSR. Both immediates must be
+         * unrotated. Reuse status() at the same clock as the full path. */
+        if ((op & 0xffff0fff) == 0xe10f0000 && SECOND < 13 && left > 3 &&
+            g->code == g->iwram && end - ip >= 12 && (c->psr & 31) != 16) {
+            const word_t *p = (const word_t *)ip;
+            unsigned temp = SECOND, pair = temp << 16 | temp << 12;
+            if ((p[0] & ~255u) == (0xe3c00000 | pair) &&
+                (p[1] & ~255u) == (0xe3800000 | pair) && p[2] == (0xe129f000 | temp)) {
+                r[temp] = (r[temp] & ~(p[0] & 255)) | (p[1] & 255);
+                ip += 12;
+                left -= 3;
+                before_call(g, ip, g->limit - left);
+                status(g, r[temp]);
+                goto called;
+            }
+        }
         goto plain;
     }
     uint32_t bits = op & (1 << 25) ? rotate(op & 255, (op >> 7) & 30) : operand(c, op).v;
@@ -1736,7 +1753,7 @@ local:
     left -= next + g->jump;
     next = g->fetch[0];
 #if GBA_JIT
-    if ((uintptr_t)ip - (uintptr_t)to - 20u <= 80u && left > 12 && g->jit) {
+    if ((uintptr_t)ip - (uintptr_t)to - 20u <= 80u && left > 12 && gba_candidate(g, to)) {
         gba_chunk_t block = gba_jit_run(g, to, left, next, false);
         to = block.ip;
         left = block.left;

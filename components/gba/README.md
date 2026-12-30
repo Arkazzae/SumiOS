@@ -11,7 +11,9 @@ microSD. There is no global mutable state.
 - A repeating 32-bit pattern stands in for a uniform page. Unchanged cartridge
   data is discarded. Once a page has survived 28 cache misses without a
   second use, the cache prefers to evict it over a reused page of similar
-  age. This protects working memory during sequential reads.
+  age. This protects working memory during sequential reads. After 48
+  reads in a frame without writes the cache scans for a clean page
+  seen only once, keeping the first clean candidate as a fallback.
   Other dirty pages of the 256 KiB EWRAM and of the save
   move to a temporary file only on eviction. It can grow to 384 KiB. A frame that
   needs many pages takes longer. The guard of 5000 transfers is no working limit.
@@ -33,6 +35,8 @@ microSD. There is no global mutable state.
   Before entry, the core checks the original instruction bytes, resolves up
   to six memory transfers to checked pointers and verifies the cycle budget.
   A stale block, a page miss or a pending event falls back to the interpreter.
+  The interpreter skips the compiler for a rejected site unless it still
+  holds a compiled block with a colliding key.
 - The compiler uses a fixed 6 KiB arena at the end of the caller's block
   when enough internal SRAM is available. The S3 app can also copy the CPU,
   bus, machine and mixer routines and their literal pool to internal SRAM.
@@ -45,7 +49,9 @@ microSD. There is no global mutable state.
   restores six registers directly when the stack fits on one IWRAM page.
   [HBlank dispatch](src/hblank.c) can batch a register save and priority
   checks when all instructions match and there is time before the next
-  event. Interrupt acknowledgment and the handler run as usual.
+  event. A direct halfword store to IF acknowledges HBlank and ends the
+  slice. A matching MRS, BIC, ORR and MSR sequence in privileged IWRAM
+  code uses the normal status and bank switch at the same clock.
 - [Copy loops](src/copy.c) in ARM and Thumb code can run several iterations
   at once. The handlers stay in flash, leaving more SRAM for page data.
   Byte copies and strided ARM halfword stores preserve forward overlap.

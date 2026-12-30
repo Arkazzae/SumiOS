@@ -1,6 +1,6 @@
 /* Common ARM interrupt dispatch in IWRAM. Run the register save and
- * priority tests up to the taken HBlank branch. Leave the acknowledgment,
- * any bank change and the handler to the interpreter. */
+ * priority tests up to the taken HBlank branch. Handle a direct IF
+ * acknowledgment. Leave bank changes and the handler to the interpreter. */
 #if defined(__XTENSA__) && defined(__GNUC__) && !defined(__clang__)
 #pragma GCC optimize("Os")
 #endif
@@ -71,4 +71,19 @@ void gba_hblank(gba_t *g)
     c->data_bus = false;
     g->loop.looks = true;
     g->cycles += clocks;
+
+    /* Acknowledgement via STRH r0,[r3,#2] ends this CPU slice.
+     * Fetch after saving the stack in case it overlaps the branch target. */
+    const word_t *to = (const word_t *)(g->iwram + target);
+    if (*to == 0xe1c300b2) {
+        REG(0x202) &= ~2u;
+        g->cycles += 2;
+        g->limit = 0;
+        c->data_bus = true;
+        c->pc += 4;
+        c->r[15] = c->pc + 8;
+        c->pipe_pc = c->pc;
+        c->pipe[0] = to[1];
+        c->pipe[1] = to[2];
+    }
 }

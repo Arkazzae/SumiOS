@@ -148,6 +148,44 @@ static void streamed_pages(void)
     CHECK_EQ(gba_data(g, at, 4), 0x12345678);
     CHECK_EQ(g->error, GBA_OK);
 }
+/* At clock 2 the cyclic scan starts at slot 3 in a 40-slot pool.
+ * A read burst should keep that reused page and discard its neighbour.
+ * A mixed burst still picks the first clean page. */
+static void burst_pages(void)
+{
+    for (unsigned variant = 0; variant < 3; variant++) {
+        size_t bytes = sizeof(gba_t) + 40 * GBA_PAGE + 4;
+        CHECK_EQ(gba_init(g, bytes, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
+        for (unsigned i = 0; i < 39; i++) {
+            CHECK(gba_page(g, i, true));
+            gba_uniform(g, i, i + 1);
+        }
+        g->clock = 1;
+        CHECK(gba_page(g, 2, false) == g->pool + 3 * GBA_PAGE);
+        g->reads = variant == 0 ? 48 : variant == 1 ? 49 : 65;
+        g->writes = variant == 2;
+        unsigned victim = variant == 0 ? 0 : variant == 1 ? 4 : 3;
+        CHECK(gba_page(g, 39, true) == g->pool + victim * GBA_PAGE);
+        CHECK_EQ(gba_data(g, 0x02000000 + 2 * GBA_PAGE, 4), 3);
+        CHECK_EQ(gba_data(g, 0x02000000 + 3 * GBA_PAGE, 4), 4);
+        CHECK_EQ(g->error, GBA_OK);
+    }
+}
+#if GBA_JIT
+static void rejected_site(void)
+{
+    begin(GBA_SRAM);
+    const uint8_t *ip = g->iwram + 8;
+    g->code_offset = 0x03000000 - (uint32_t)(uintptr_t)g->iwram;
+    unsigned site = gba_site(0x03000008);
+    jit_t *j = g->jit;
+    CHECK(j && gba_candidate(g, ip));
+    j->heat[site] = 255;
+    CHECK(!gba_candidate(g, ip));
+    j->at[site] = 4; /* Another block with a colliding key. */
+    CHECK(gba_candidate(g, ip));
+}
+#endif
 static void unlock(unsigned command)
 {
     gba_write(g, 0x0e005555, 0xaa, 1);
@@ -532,16 +570,56 @@ static void poll_keys(void)
         CHECK(!g->loop.watch && !g->loop.asleep);
     }
 }
+/* Compare an IWRAM mode switch with the same code stopped after each
+ * instruction, including the user-mode case and a banked FIQ register. */
+static void mode_switch(void)
+{
+    for (unsigned variant = 0; variant < 8; variant++)
+        for (unsigned end = 1; end <= 5; end++) {
+            gba_cpu_t expected = {0};
+            unsigned elapsed = 0;
+            for (unsigned pass = 0; pass < 2; pass++) {
+                begin(GBA_SRAM);
+                word_t *p = (word_t *)g->iwram;
+                unsigned k = variant & 1 ? 12 : 0, pair = k << 16 | k << 12;
+                p[0] = 0xe10f0000 | (k << 12);
+                p[1] = 0xe3c000df | pair;
+                p[2] = 0xe3800000 | pair | (variant & 2 ? 17 : 31);
+                p[3] = 0xe129f000 | k;
+                p[4] = 0xeafffffe;
+                g->cpu.pc = 0x03000000;
+                g->cpu.psr = NEG | CARRY | OVER | DISABLE | (variant & 4 ? 16 : 18);
+                g->cpu.fiq[4] = 0x12345678;
+                g->stop = end;
+                do {
+                    g->limit = pass ? end : g->cycles + 1;
+                    gba_execute(g);
+                } while (g->limit && g->cycles < end && !g->error);
+                CHECK_EQ(g->error, GBA_OK);
+                if (!pass) {
+                    expected = g->cpu;
+                    elapsed = g->cycles;
+                } else {
+                    CHECK_EQ(g->cycles, elapsed);
+                    CHECK_EQ(g->cpu.pc, expected.pc);
+                    CHECK_EQ(g->cpu.psr, expected.psr);
+                    CHECK(!memcmp(g->cpu.r, expected.r, sizeof expected.r));
+                    CHECK(!memcmp(g->cpu.bank, expected.bank, sizeof expected.bank));
+                    CHECK(!memcmp(g->cpu.fiq, expected.fiq, sizeof expected.fiq));
+                }
+            }
+        }
+}
 /* Stop before and after each possible HBlank dispatch deadline.
  * A one-clock slice executes a single instruction even for a slow bus.
  * Change the mask, instruction or stack to exercise the general path. */
 static void check_dispatch(void)
 {
-    for (unsigned variant = 0; variant < 20; variant++)
+    for (unsigned variant = 0; variant < 24; variant++)
         for (unsigned end = 15; end < 34; end++) {
             gba_cpu_t expected = {0};
             uint8_t stack[16];
-            unsigned elapsed = 0;
+            unsigned elapsed = 0, pending = 0;
             for (unsigned pass = 0; pass < 2; pass++) {
                 begin(GBA_SRAM);
                 word_t *p = (word_t *)g->iwram;
@@ -568,7 +646,7 @@ static void check_dispatch(void)
                 *p++ = variant / 4 == 2 ? 0xe2822008 : 0xe2822004;
                 *p++ = 0xe2110002;
                 *p++ = 0x1a000002;
-                p[3] = 0xe1c300b2; /* STRH r0 to IF */
+                p[3] = variant / 4 == 5 ? 0xe1a00000 : 0xe1c300b2; /* STRH r0 to IF */
                 REG(0x200) = 0x2003;
                 REG(0x202) = variant / 4 == 1 ? 3 : 2;
                 g->cpu.pc = 0x03000000;
@@ -588,8 +666,15 @@ static void check_dispatch(void)
                     expected = g->cpu;
                     memcpy(stack, g->iwram + at, sizeof stack);
                     elapsed = g->cycles;
+                    pending = REG(0x202);
                 } else {
                     CHECK_EQ(g->cycles, elapsed);
+                    CHECK_EQ(REG(0x202), pending);
+                    CHECK_EQ(g->cpu.pipe_pc, expected.pipe_pc);
+                    if (expected.pipe_pc) {
+                        CHECK_EQ(g->cpu.r[15], expected.r[15]);
+                        CHECK(!memcmp(g->cpu.pipe, expected.pipe, sizeof expected.pipe));
+                    }
                     CHECK_EQ(g->cpu.pc, expected.pc);
                     CHECK_EQ(g->cpu.psr, expected.psr);
                     CHECK_EQ(g->cpu.data_bus, expected.data_bus);
@@ -1752,12 +1837,14 @@ static void byte_loops(void)
 int main(void)
 {
 #if GBA_JIT
+    rejected_site();
     blocks(g, sizeof ram, 2048);
     block_memory(g, sizeof ram);
 #endif
     demo();
     paging();
     streamed_pages();
+    burst_pages();
     flash();
     eeprom(6);
     eeprom(14);
@@ -1769,6 +1856,7 @@ int main(void)
     pairs();
     irq_io();
     poll_keys();
+    mode_switch();
     check_dispatch();
     irq_stack_test();
     raster();

@@ -4,7 +4,7 @@
 #include "internal.h"
 #if GBA_JIT
 
-enum { OPS = 24, REFS = 6, SITES = 512, HOT = 32, MAX_CODE = 480 };
+enum { OPS = 24, REFS = 6, HOT = 32, MAX_CODE = 480 };
 typedef struct {
     uint8_t base, width;
     int16_t offset;
@@ -16,14 +16,6 @@ typedef struct {
     /* Followed by refs memory descriptors, a copy of the source and,
      * at the next word boundary, the Xtensa function. */
 } block_t;
-typedef struct gba_jit {
-    unsigned used, size;
-    uint32_t translated[2];
-    uint16_t at[SITES];
-    uint8_t heat[SITES];
-    uint8_t data[];
-} jit_t;
-
 #ifdef GBA_IRAM
 /* The linker groups the CPU's constants, literal pool and code. Calls
  * use literal addresses. Preserve relative branches and L32R offsets by
@@ -526,7 +518,7 @@ gba_chunk_t gba_jit_run(gba_t *g, const uint8_t *ip, int left, unsigned next, bo
 {
     jit_t *j = g->jit;
     unsigned pc = (uint32_t)(uintptr_t)ip + g->code_offset;
-    unsigned key = pc | small, site = ((pc >> 1) ^ (pc >> 10)) & (SITES - 1);
+    unsigned key = pc | small, site = gba_site(pc);
     unsigned step = small ? 2 : 4;
     unsigned at = j->at[site];
     block_t *b = (block_t *)(j->data + at);

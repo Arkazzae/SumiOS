@@ -720,11 +720,35 @@ static void temporary(bool wide)
     uint8_t before[sizeof files_disk.fat];
     memcpy(before, files_disk.fat, sizeof before);
     os_entry_t entry;
-    uint8_t body[1050] = {1, 2, 3};
+    uint8_t body[1050] = {1, 2, 3, [513] = 0x7d};
     os_file_t *f = s3_temp_open();
     CHECK(f && os_write(f, body, sizeof body));
     CHECK(!os_look("/voice.wav", &entry) && os_error() == OS_NOT_FOUND);
     CHECK(s3_temp_finish(f, NULL));
+    CHECK(!memcmp(before, files_disk.fat, sizeof before));
+    /* A swap page replaces a complete sector. With a cold cache there
+     * is no read of its old contents. A partial write still needs them. */
+    f = os_open("", OS_TEMP);
+    CHECK(f && os_write(f, body, sizeof body));
+    uint8_t sector[512], copy[sizeof body];
+    memset(sector, 0x5a, sizeof sector);
+    CHECK(s3_temp_read(f, 0, copy, sizeof copy));
+    volume_wipe();
+    unsigned reads = model.reads;
+    CHECK(os_seek(f, 0) && os_write(f, sector, sizeof sector));
+    CHECK_EQ(model.reads, reads);
+    CHECK(s3_temp_read(f, 0, copy, sizeof copy));
+    CHECK(!memcmp(copy, sector, sizeof sector));
+    CHECK(!memcmp(copy + 512, body + 512, sizeof body - 512));
+    volume_wipe();
+    reads = model.reads;
+    CHECK(os_seek(f, 1) && os_write(f, body, 512));
+    CHECK(model.reads > reads);
+    CHECK(s3_temp_read(f, 0, copy, sizeof copy));
+    CHECK_EQ(copy[0], 0x5a);
+    CHECK(!memcmp(copy + 1, body, 512));
+    CHECK(!memcmp(copy + 513, body + 513, sizeof body - 513));
+    CHECK(os_close(f));
     CHECK(!memcmp(before, files_disk.fat, sizeof before));
     f = s3_temp_open();
     CHECK(f && os_write(f, body, sizeof body));
