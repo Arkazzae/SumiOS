@@ -17,6 +17,10 @@ gba_result_t gba_init(gba_t *g, size_t bytes, void *user, unsigned size, gba_rom
     bytes = gba_jit_init(g, bytes);
 #endif
     g->slots = (bytes - sizeof *g - AFTER) / GBA_PAGE;
+    if (g->slots > 112 && swap) {
+        g->slots -= GBA_PACK_BYTES / GBA_PAGE;
+        g->pack = (uint8_t *)(g + 1) + g->slots * GBA_PAGE + AFTER;
+    }
     if (g->slots > GBA_SLOTS)
         g->slots = GBA_SLOTS;
     g->pool = (uint8_t *)(g + 1);

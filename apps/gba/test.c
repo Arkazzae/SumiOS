@@ -71,6 +71,57 @@ static void begin(gba_chip_t chip)
     CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
     gba_chip(g, chip);
 }
+/* A large allocation, as on hardware. Check that the packed copy and
+ * the ordinary file can exchange ownership without losing a dirty page. */
+static void packed_pages(void)
+{
+    static _Alignas(gba_t) uint8_t large[240 * 1024];
+    gba_t *p = (gba_t *)(void *)large;
+    CHECK_EQ(gba_init(p, sizeof large, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
+    CHECK(p->pack && p->pack_end == 0);
+    CHECK(p->pack >= p->pool + p->slots * GBA_PAGE + 4);
+    CHECK(p->pack + GBA_PACK_BYTES <= large + sizeof large);
+    gba_chip(p, GBA_FLASH128);
+    uint8_t page[GBA_PAGE], got[GBA_PAGE];
+    memset(page, 0xff, sizeof page);
+    page[3] = 55;
+    CHECK(gba_save_page(p, 0, page, true));
+    for (unsigned i = 0; i < p->slots + 12; i++)
+        gba_store(p, 0x02000004 + i * GBA_PAGE, i + 1, 4);
+    CHECK(!p->resident[SAVE_BASE]);
+    CHECK(p->pack_end && p->pack_end <= GBA_PACK_BYTES);
+    CHECK_EQ(p->writes, 0);
+    CHECK(gba_save_page(p, 0, got, false));
+    CHECK(!memcmp(got, page, sizeof page));
+    CHECK_EQ(p->reads, 1); /* Cartridge header only. */
+    /* Alternate short and long matches, incompressible data and fills. */
+    static uint8_t expected[256][GBA_PAGE];
+    for (unsigned pass = 0; pass < 3; pass++) {
+        p->reads = p->writes = 0;
+        for (unsigned i = 0; i < 256; i++) {
+            uint8_t *data = expected[i];
+            unsigned seed = 113 * (i + 1) + pass;
+            memset(data, pass * 51, GBA_PAGE);
+            unsigned count = pass == 2 ? 0 : (i % 5 == 0 ? GBA_PAGE : (seed & 127));
+            for (unsigned n = 0; n < count; n++) {
+                seed = seed * 1664525u + 1013904223u;
+                data[n] = seed >> 24;
+            }
+            CHECK(gba_save_page(p, i, data, true));
+        }
+        if (pass == 0)
+            CHECK(p->writes && p->pack_end);
+        for (unsigned i = 0; i < 256; i++) {
+            unsigned k = (i * 97) & 255;
+            CHECK(gba_save_page(p, k, got, false));
+            CHECK(!memcmp(got, expected[k], GBA_PAGE));
+        }
+        CHECK_EQ(p->error, GBA_OK);
+        CHECK(p->pack_end <= GBA_PACK_BYTES);
+    }
+    gba_fill(p, 0x02000000, 262144, 0);
+    CHECK_EQ(p->pack_end, 0);
+}
 static void paging(void)
 {
     CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
@@ -1884,6 +1935,7 @@ int main(void)
 #endif
     demo();
     paging();
+    packed_pages();
     streamed_pages();
     burst_pages();
     flash();

@@ -100,6 +100,8 @@ uint32_t gba_data(gba_t *, uint32_t, unsigned width);
 void gba_store(gba_t *, uint32_t, uint32_t, unsigned width);
 uint8_t *gba_link(gba_t *, uint32_t, bool write);
 void gba_unlink(gba_t *);
+enum { GBA_PACK_BYTES = 6 * GBA_PAGE };
+void gba_unpack_page(const gba_t *, unsigned, uint8_t *);
 void gba_sync(gba_t *);
 static inline unsigned gba_prescale(unsigned control)
 {
