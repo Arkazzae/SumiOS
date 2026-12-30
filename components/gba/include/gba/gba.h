@@ -62,6 +62,18 @@ typedef struct {
         uint32_t at, old;
     } word[GBA_WORDS];
 } gba_loop_t;
+/* Optional space for drawing several rows together. Each keeps its own
+ * display registers and affine origins. The graphics memory is shared. */
+enum { GBA_ROWS = 10 };
+typedef struct {
+    uint16_t io[44];
+    int32_t ref[4];
+} gba_view_t;
+typedef struct {
+    gba_view_t view[GBA_ROWS];
+    gba_line_t out;
+    unsigned first;
+} gba_rows_t;
 typedef struct {
     /* What every instruction needs comes first, within reach of a short load. */
     gba_cpu_t cpu;
@@ -102,6 +114,8 @@ typedef struct {
     gba_rom_t rom;
     gba_swap_t swap;
     void *user;
+    gba_rows_t *rows;
+    unsigned queued;
 } gba_t;
 gba_result_t gba_init(gba_t *, size_t bytes, void *user, unsigned rom_size, gba_rom_t, gba_swap_t);
 gba_result_t gba_frame(gba_t *, unsigned pad, gba_line_t);

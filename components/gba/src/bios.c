@@ -191,6 +191,8 @@ static void unpack(gba_t *g, unsigned src, unsigned dst, unsigned fn)
 }
 void gba_swi(gba_t *g, unsigned fn)
 {
+    if (g->queued)
+        gba_flush_rows(g);
     gba_cpu_t *c = &g->cpu;
     uint32_t *r = c->r, a = r[0], b = r[1], cnt = r[2];
     g->penalty += 20;

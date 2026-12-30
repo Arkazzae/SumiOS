@@ -16,6 +16,7 @@ typedef struct {
     uint16_t source[240];
     uint8_t index[LCD_W], weight[LCD_W];
     unsigned next_y, row;
+    gba_rows_t rows;
 } machine_t;
 
 /* Open the game, then call gba_load until it is ready or returns an error. */

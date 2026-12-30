@@ -1,5 +1,8 @@
 /* ARM7TDMI interpreter, based on the SolOS ARM and Thumb decoders.
  * pc is the next fetch, r15 the pipelined PC seen by the instruction. */
+#if defined(__XTENSA__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("Os")
+#endif
 #include "internal.h"
 /* The four flags are kept apart while instructions run: neg has N in its top bit,
  * zero is 0 when Z is set, carry is 0 or 1 and over has V in its top bit. Packing
@@ -459,26 +462,46 @@ static inline bool overwrites(const uint8_t *p, const uint8_t *ip)
 {
     return (uintptr_t)p - (uintptr_t)ip + 3 < 11;
 }
+/* Keep one copy of each bus path for both interpreters on the LX7.
+ * On a scanline IRQ, ARM, Thumb and the renderer can all run before
+ * the next line. They share just 16 KiB of instruction cache. */
+#if defined(__XTENSA__) && defined(__GNUC__) && !defined(__clang__)
+#define COMPACT __attribute__((noinline, noclone, optimize("Os")))
+#else
+#define COMPACT __attribute__((noinline))
+#endif
+/* Return the bus value and the remaining clocks together. Keeping a
+ * pointer to the clocks across calls would put them on the stack. */
+typedef struct {
+    uint32_t value;
+    int left;
+} loaded_t;
+static COMPACT loaded_t read_bus(gba_t *g, uint32_t a, unsigned w, int left)
+{
+    unsigned region = a >> 24;
+    const uint8_t *p;
+    const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
+    if ((a & ~3u) == 0x04000200 || (a & ~3u) == 0x04000004) {
+        g->loop.looks = true;
+        g->cycles = g->limit - left;
+        p = (const uint8_t *)g->io + (a & (1024 - w));
+    } else if (region == 3)
+        p = g->iwram + (a & (32768 - w));
+    else if (l->tag == a >> PAGE_BITS)
+        p = (const uint8_t *)(l->base + (a & (0u - w)));
+    else {
+        g->cycles = g->limit - left;
+        uint32_t v = gba_look(g, a, w);
+        return (loaded_t){v, g->limit - g->cycles - 1 - cost(g, a, w, false)};
+    }
+    uint32_t v = w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
+    return (loaded_t){v, left - 1 - cost(g, a, w, false)};
+}
 static ALWAYS uint32_t load(gba_t *g, uint32_t a, unsigned w, int *left)
 {
-    unsigned region = a >> 24, off = a & (32768 - w);
-    if (region == 3) {
-        const uint8_t *p = g->iwram + off;
-        *left -= 2;
-        return w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
-    }
-    const gba_link_t *l = &g->link[0][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
-    uint32_t v;
-    if (LIKELY(l->tag == a >> PAGE_BITS)) {
-        const uint8_t *p = (const uint8_t *)(l->base + (a & (0u - w)));
-        v = w == 4 ? *(const word_t *)p : w == 2 ? *(const half_t *)p : *p;
-    } else {
-        g->cycles = g->limit - *left;
-        v = gba_look(g, a, w);
-        *left = g->limit - g->cycles;
-    }
-    *left -= 1 + g->wait[0][w == 4][region & 15];
-    return v;
+    loaded_t got = read_bus(g, a, w, *left);
+    *left = got.left;
+    return got.value;
 }
 typedef struct {
     int left;
@@ -497,11 +520,22 @@ static __attribute__((noinline)) saved_t save_far(gba_t *g, uint32_t a, uint32_t
     gba_store(g, a, v, w);
     return (saved_t){g->limit - g->cycles - clocks, !code};
 }
-static ALWAYS saved_t save(gba_t *g, uint32_t a, uint32_t v, unsigned w, int left,
+static COMPACT saved_t save(gba_t *g, uint32_t a, uint32_t v, unsigned w, int left,
                            const uint8_t *ip)
 {
     unsigned region = a >> 24;
     uint8_t *p;
+    if (region == 4 && w == 2 && !g->loop.watch &&
+        ((a & ~3u) == 0x04000200 || (a & ~1u) == 0x04000208)) {
+        /* Writes to IE, IF or IME end this instruction group. */
+        if (a & 2)
+            REG(0x202) &= ~v;
+        else
+            REG(a & 1022) = a & 8 ? v & 1 : v;
+        g->cycles = g->limit - left;
+        g->limit = 0;
+        return (saved_t){-g->cycles - 1, true};
+    }
     if (region == 3) {
         p = g->iwram + (a & (32768 - w));
         if (UNLIKELY(overwrites(p, ip) || g->loop.watch))
@@ -511,6 +545,7 @@ static ALWAYS saved_t save(gba_t *g, uint32_t a, uint32_t v, unsigned w, int lef
         const gba_link_t *l = &g->link[1][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
         if (UNLIKELY(l->tag != a >> PAGE_BITS || (w == 1 && region != 2)))
             return save_far(g, a, v, w, left, ip);
+        video_write(g, region);
         p = (uint8_t *)(l->base + (a & (0u - w)));
         left -= g->wait[0][w == 4][region & 15];
     }
@@ -624,16 +659,6 @@ static unsigned after_call(gba_t *g, const uint8_t *ip)
     return cycles;
 }
 
-/* The end of an instruction and the way to the next one. The most frequent handlers
- * have it in place of a jump to a common end: that saves two of three jumps. GCC would
- * join them again, and would work out before the jump what only some handlers need. */
-#if defined(__GNUC__) && !defined(__clang__)
-#define APART                                                                                      \
-    __attribute__((noinline, optimize("no-crossjumping", "no-tree-tail-merge", "no-gcse",          \
-                                      "no-code-hoisting", "no-tree-pre", "no-tree-dominator-opts")))
-#else
-#define APART __attribute__((noinline))
-#endif
 /* When no clocks are left or the window ends, the next handler is the way out and what
  * has been read is not used. A move under a condition costs the LX7 less than a branch,
  * which is taken half of the time or more. The memory after a window can be read. */
@@ -650,7 +675,7 @@ static unsigned after_call(gba_t *g, const uint8_t *ip)
         ip += 2;                                                                                   \
         goto *to;                                                                                  \
     } while (0)
-static APART void thumb(gba_t *g)
+static __attribute__((noinline)) void thumb(gba_t *g)
 {
     /* The handlers by the upper byte of the instruction. */
     static const void *const table[256] = {
@@ -735,6 +760,20 @@ op_00: {
     }
     r[d] = v;
     nz(c, v);
+    /* Extend a byte or halfword with a pair of shifts. */
+    if (left > (int)next && ip < end) {
+        unsigned following = fetch(ip, true);
+        if (following - 0x0800u < 0x1000u) {
+            left -= next;
+            next = g->fetch[0];
+            op = following;
+            d = op & 7;
+            ip += 2;
+            if (op < 0x1000)
+                goto op_08;
+            goto op_10;
+        }
+    }
     THUMB_NEXT(at_plain, 0);
 }
 op_08: {
@@ -773,7 +812,7 @@ op_20:
     THUMB_NEXT(at_plain, 0);
 op_28:
     minus_small(c, r[(op >> 8) & 7], op & 255);
-    THUMB_NEXT(at_plain, 0);
+    goto compared;
 op_30:
     d = (op >> 8) & 7;
     r[d] = plus_small(c, r[d], op & 255);
@@ -816,7 +855,7 @@ op_40: {
         goto plain;
     case 10:
         minus(c, v, b);
-        goto plain;
+        goto compared;
     case 11:
         plus(c, v, b);
         goto plain;
@@ -957,8 +996,18 @@ op_bc: {
         }
         r[13] = a + count * 4;
     }
-    if (!(op & 256))
+    if (!(op & 256)) {
+        /* POP followed by BX, including the usual return via a low
+         * register. Check the deadline with POP's data cycles paid. */
+        if (left > (int)next && ip < end && (fetch(ip, true) & 0xff87) == 0x4700) {
+            op = fetch(ip, true);
+            ip += 2;
+            left -= next;
+            next = g->fetch[1];
+            goto op_44;
+        }
         goto data;
+    }
     t = r[15];
     bus = true;
     goto jump;
@@ -976,6 +1025,23 @@ op_c0: {
     multiple(g, a, base, list, in, true, false, !in || !listed, false);
     goto called;
 }
+/* The most frequent consumers of a comparison are short branches.
+ * Reuse the flags and fetch without a second indirect dispatch. */
+compared:
+    left -= next;
+    next = g->fetch[0];
+    if (!GOES_ON(left, ip, end)) {
+        c->data_bus = false;
+        goto leave;
+    }
+    op = fetch(ip, true);
+    d = op & 7;
+    ip += 2;
+    if (op >> 10 != 0x34)
+        goto *table[op >> 8];
+    if ((op & 512 ? c->carry : !c->zero) != ((op >> 8) & 1))
+        goto branch;
+    goto plain;
 op_d0:
     if (!c->zero)
         goto branch;
@@ -1016,6 +1082,14 @@ op_e0:
     goto taken;
 op_f0:
     r[14] = address(g, ip) + 2 + (sign_ext(op & 2047, 11) << 12);
+    /* Both halves of a long call when no event falls between them. */
+    if (left > (int)next && ip < end && fetch(ip, true) >= 0xf800) {
+        op = fetch(ip, true);
+        left -= next;
+        next = g->fetch[0];
+        ip += 2;
+        goto op_f8;
+    }
     goto plain;
 op_f8:
     t = r[14] + (op & 2047) * 2;
@@ -1196,7 +1270,7 @@ static __attribute__((noinline)) shifted_t operand(gba_cpu_t *c, uint32_t op)
  * one of the six registers of the LX7 that outlive a call. */
 #define FIRST  r[(op >> 16) & 15]
 #define SECOND ((op >> 12) & 15)
-static APART void arm(gba_t *g)
+static COMPACT void arm(gba_t *g)
 {
     /* The handlers by bits 20 to 27 of the instruction. */
 #define BOTH(at, name)      [at] = &&name##_register, [(at) + 32] = &&name##_number
@@ -1462,6 +1536,11 @@ service:
 extra: {
     unsigned m = op & 15;
     n = (op >> 16) & 15;
+    if (!(op & 0x01900060)) {
+        r[n] = r[m] * r[(op >> 8) & 15] + (op & (1 << 21) ? r[SECOND] : 0);
+        left -= 2;
+        goto plain;
+    }
     if (op & 96) {
         t = op & (1 << 22) ? ((op >> 4) & 240) | m : r[m];
         if (!(op & (1 << 23)))
@@ -1567,7 +1646,7 @@ leave:
         goto near;
 stop:
     g->cycles = g->limit - left;
-    if (left > 0 && !(c->psr & THUMB))
+    if (left > 0 && !(c->psr & THUMB) && c->pc != 0x138)
         goto again;
     return;
 near:
@@ -1626,9 +1705,44 @@ far:
         bus = false;
     }
     c->data_bus = bus;
-    if (left > 0 && !(c->psr & THUMB))
+    if (left > 0 && !(c->psr & THUMB) && c->pc != 0x138)
         goto near;
     goto stop;
+}
+
+/* The BIOS can save the same six registers on every scanline.
+ * In IWRAM the six words take six cycles. On return
+ * the ordinary reads would also link this page. Keep their effect on the
+ * page table, including the general path for a stack crossing a page. */
+static COMPACT void irq_stack(gba_t *g, bool load)
+{
+    uint32_t *r = g->cpu.r;
+    unsigned a = r[13] - (load ? 0 : 24);
+    if (UNLIKELY(a >> 24 != 3 || (a & 3) || (a & INSIDE) > GBA_PAGE - 24)) {
+        multiple(g, r[13], 13, 0x500f, load, load, !load, true, false);
+        return;
+    }
+    word_t *p = (word_t *)(g->iwram + (a & 32767));
+    if (load) {
+        gba_link(g, a, false);
+        r[0] = p[0];
+        r[1] = p[1];
+        r[2] = p[2];
+        r[3] = p[3];
+        r[12] = p[4];
+        r[14] = p[5];
+        r[13] += 24;
+    } else {
+        p[0] = r[0];
+        p[1] = r[1];
+        p[2] = r[2];
+        p[3] = r[3];
+        p[4] = r[12];
+        p[5] = r[14];
+        r[13] = a;
+    }
+    g->cpu.data_bus = true;
+    g->penalty += 6 + load;
 }
 
 /* BIOS IRQ prologue and epilogue, without a BIOS dump. */
@@ -1639,7 +1753,7 @@ void gba_irq(gba_t *g)
     c->spsr[2] = c->psr;
     status(g, (c->psr & ~63u) | 18 | DISABLE);
     c->r[14] = c->pc + 4;
-    multiple(g, c->r[13], 13, 0x500f, false, false, true, true, false);
+    irq_stack(g, false);
     c->r[0] = 0x04000000;
     c->r[14] = 0x138;
     jump(c, rd32(g->iwram + 0x7ffc));
@@ -1655,7 +1769,7 @@ void gba_execute(gba_t *g)
     while (g->cycles < g->limit && !g->error) {
         if (c->pc == 0x138 && (c->psr & 31) == 18) {
             g->penalty = 0;
-            multiple(g, c->r[13], 13, 0x500f, true, true, false, true, false);
+            irq_stack(g, true);
             g->latch = 0xe55ec002;
             unsigned back = c->r[14] - 4;
             restore(g);
