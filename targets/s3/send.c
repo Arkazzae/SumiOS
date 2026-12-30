@@ -1,11 +1,11 @@
 /* See send.h. CPU1 reads either a copy or the app's acquired frame.
- * CPU0 composes and sends the first strips. Then it writes `asked`, the number of
+ * CPU0 usually sends the first strips. It writes `asked`, the number of
  * the picture that CPU1 may finish. CPU1 writes `done`, the same number when all
  * of it has left, with FAILED if the display did not take it.
  *
- * When `asked` is written, of the two strips in show.c one is on the wire and the
- * other is queued behind it, both full. (If CPU0 was late the first has left.) None
- * is out to be filled. From there to `done` the picture, the strips, their
+ * At handover both strips are queued (one may have left), or both are free
+ * and CPU1 must first scale the pending lines through the published boundary
+ * and open the window. Until `done` the picture, the strips, their
  * queue, SPI2, the DMA's channel, the panel and the state of display.c are CPU1's,
  * and CPU0 reads nothing of them but `done`. When the two words agree they are
  * CPU0's. CPU1 also checks G0 independently of the picture hand-over.
@@ -79,7 +79,8 @@ typedef struct {
     uint32_t call;          /* CPU0's generation, or CLAIMED by CPU1 */
     uint32_t presses, seen; /* CPU1 publishes, CPU0 consumes */
     uint32_t head, tail;      /* CPU0 queues scanlines, CPU1 consumes them */
-    bool mapped, repeat;
+    uint8_t through; /* ring index plus one, or zero when CPU0 opened the window */
+    bool mapped, repeat, assist;
     bool centre; /* CPU0 has only submitted lines since the preceding plain frame */
     bool cropped; /* published to CPU1 alongside asked */
     bool direct;             /* CPU0 changes it only at rest */
@@ -138,25 +139,29 @@ static inline __attribute__((always_inline)) bool change(uint32_t from, uint32_t
 /* Direct display leaves the whole copy unused. Reuse both parts for
  * a bounded line queue and the bilinear filter. Each slot contains a copy,
  * so the producer can immediately recycle its own stack and video memory. */
-enum { LINES = 32, WIDTH = 202, OFFSET = (GFX_W - WIDTH) / 2 };
+enum { LINES = 31, WIDTH = 202, OFFSET = (GFX_W - WIDTH) / 2 };
 typedef struct {
     uint16_t pixels[GFX_W];
     uint32_t y; /* Also keep every copy aligned for word transfers. */
 } source_t;
 typedef struct {
+    uint32_t expanded[GFX_W];
     uint8_t x[WIDTH], wx[WIDTH];
-    uint32_t last[WIDTH], row;
+    uint32_t last[WIDTH];
+    uint32_t released; /* CPU1 finished reading the surface, even if DMA is busy */
 } filter_t;
 #define FILTER ((filter_t *)(void *)ram_send_low)
 typedef struct {
     uint32_t colours[1024];
     source_t incoming[LINES];
+    uint32_t local[WIDTH];
 } scale_t;
 #define Q ((scale_t *)(void *)ram_send_high)
 
 static inline __attribute__((always_inline)) uint32_t mix(uint32_t a, uint32_t b, uint32_t w)
 {
-    return (((a << 5) + (b - a) * w) >> 5) & 0x07e0f81fu;
+    /* The high five bits drop out under the mask, also when b < a. */
+    return (a + (((b - a) * w) >> 5)) & 0x07e0f81fu;
 }
 
 typedef uint32_t __attribute__((may_alias)) pair_t;
@@ -173,14 +178,19 @@ static inline __attribute__((always_inline)) bool same_row(unsigned index)
     return true;
 }
 
+/* Source y completes output r when y = floor((32*r + 29)/27).
+ * Invert that map to count all outputs completed before y. Each
+ * non-emitting line starts an independent group of six or seven. */
+static inline __attribute__((always_inline)) unsigned output_row(unsigned y)
+{
+    _Static_assert(GFX_H == 135, "vertical filter ratio");
+    return (27 * y + 2) >> 5;
+}
+
 static inline __attribute__((always_inline)) void scale(unsigned index)
 {
     const source_t *src = &Q->incoming[index];
-    if (!src->y)
-        FILTER->row = 0;
-    unsigned row = FILTER->row;
-    if (row >= GFX_H)
-        return;
+    unsigned row = output_row(src->y);
     unsigned at = (row * 32 + 16) * 160 / GFX_H - 16;
     bool emit = src->y == (at >> 5) + 1;
     uint16_t *out = pixels + row * GFX_W + OFFSET;
@@ -190,30 +200,29 @@ static inline __attribute__((always_inline)) void scale(unsigned index)
                 uint32_t v = FILTER->last[x];
                 out[x] = v | (v >> 16);
             }
-        FILTER->row = row + emit;
         return;
     }
-    unsigned left = src->pixels[0];
-    uint32_t right = Q->colours[left & 1023] | (left >> 10);
-    unsigned old = 0;
-    for (unsigned x = 0; x < WIDTH; ++x) {
-        unsigned i = FILTER->x[x];
-        uint32_t a = right;
-        if (old != i) {
-            unsigned c = src->pixels[i];
-            a = Q->colours[c & 1023] | (c >> 10);
-        }
-        old = i + 1;
-        unsigned c = src->pixels[old];
-        right = Q->colours[c & 1023] | (c >> 10);
-        uint32_t bottom = mix(a, right, FILTER->wx[x]);
-        if (emit) {
-            uint32_t v = mix(FILTER->last[x], bottom, at & 31);
-            out[x] = v | (v >> 16);
-        }
-        FILTER->last[x] = bottom;
+    /* Each input dot participates in one or two pairs. Expand it once,
+     * so the horizontal pass needs no branch at the skipped columns. */
+    for (unsigned i = 0; i < GFX_W; i++) {
+        unsigned c = src->pixels[i];
+        FILTER->expanded[i] = Q->colours[c & 1023] | (c >> 10);
     }
-    FILTER->row = row + emit;
+    if (emit) {
+        for (unsigned x = 0; x < WIDTH; ++x) {
+            const uint32_t *p = FILTER->expanded + FILTER->x[x];
+            uint32_t bottom = mix(p[0], p[1], FILTER->wx[x]);
+            uint32_t top = FILTER->last[x];
+            uint32_t v = mix(top, bottom, at & 31);
+            out[x] = v | (v >> 16);
+            FILTER->last[x] = bottom;
+        }
+    } else {
+        for (unsigned x = 0; x < WIDTH; ++x) {
+            const uint32_t *p = FILTER->expanded + FILTER->x[x];
+            FILTER->last[x] = mix(p[0], p[1], FILTER->wx[x]);
+        }
+    }
 }
 
 /* ---- CPU1 */
@@ -275,16 +284,20 @@ void s3_send_core1(void)
         if (S->monitor)
             button(&g);
         uint32_t n = get(&S->asked);
-        if (n != last) {
+        if (n != last && (!S->through || S->tail + 1 == S->through)) {
+            unsigned through = S->through;
             last = n;
             s3_display_take();
             unsigned margin = S->cropped ? S3_DISPLAY_COLUMNS : 0;
-            finishing = s3_region(from_copy, NULL, S->direct ? COPY_AT + margin : SPLIT,
-                                  GFX_W - margin, margin, false, false);
+            unsigned begin = through ? margin : S->direct ? COPY_AT + margin : SPLIT;
+            finishing = s3_region(from_copy, NULL, begin, GFX_W - margin, margin,
+                                  through != 0, false);
             if (!finishing) {
                 put(&S->done, n | FAILED);
                 continue;
             }
+            if (S->direct)
+                put(&FILTER->released, n);
         }
         /* DMA now reads only its two private strips. Reuse the surface
          * immediately, but keep the display until the last byte leaves. */
@@ -295,7 +308,7 @@ void s3_send_core1(void)
         /* A new picture can have arrived between the first read of
          * asked and the producer's release of a row of the next one.
          * Always finish scanning the old pixels before replacing them. */
-        if (get(&S->head) != S->tail && get(&S->asked) == last)
+        if (get(&S->head) != S->tail && get(&S->asked) == n)
             consume();
         else if (!finishing)
             s3_idle_until(cycles() + NAP_US * s3_ticks_us);
@@ -354,6 +367,27 @@ static void settle(void)
         space_for(0, true);
 }
 
+/* CPU0 can take a whole group instead of waiting for slots. CPU1
+ * reads only the common, immutable weights and colour table here.
+ * Separate horizontal history and disjoint output rows need no lock. */
+static void local_line(unsigned y, const uint16_t *line, bool emit)
+{
+    unsigned row = output_row(y);
+    unsigned at = (row * 32 + 16) * 160 / GFX_H - 16;
+    uint16_t *out = pixels + row * GFX_W + OFFSET;
+    for (unsigned x = 0; x < WIDTH; x++) {
+        const uint16_t *p = line + FILTER->x[x];
+        uint32_t a = Q->colours[p[0] & 1023] | (p[0] >> 10);
+        uint32_t b = Q->colours[p[1] & 1023] | (p[1] >> 10);
+        uint32_t bottom = mix(a, b, FILTER->wx[x]);
+        if (emit) {
+            uint32_t v = mix(Q->local[x], bottom, at & 31);
+            out[x] = v | (v >> 16);
+        }
+        Q->local[x] = bottom;
+    }
+}
+
 bool s3_send_line(unsigned y, const uint16_t *line)
 {
     if (sizeof *Q > RAM_SEND_HIGH_SIZE || sizeof *FILTER > RAM_SEND_LOW_SIZE || y >= 160 || !line ||
@@ -374,12 +408,22 @@ bool s3_send_line(unsigned y, const uint16_t *line)
         S->mapped = true;
     }
     unsigned i = S->head;
-    unsigned next = i + 1 == LINES ? 0 : i + 1;
-    if (!space_for(next, false))
-        return false;
     if (!y)
         S->centre = S->repeat;
     S->repeat = false;
+    bool emit = output_row(y) != output_row(y + 1);
+    if (!emit) {
+        unsigned tail = get(&S->tail);
+        unsigned free = (tail <= i ? tail + LINES : tail) - i - 1;
+        S->assist = free < 7 && (step == RESTS || get(&FILTER->released) == S->asked);
+    }
+    if (S->assist) {
+        local_line(y, line, emit);
+        return true;
+    }
+    unsigned next = i + 1 == LINES ? 0 : i + 1;
+    if (!space_for(next, false))
+        return false;
     source_t *slot = &Q->incoming[i];
     if ((uintptr_t)line & 3)
         memcpy(slot->pixels, line, sizeof slot->pixels);
@@ -403,10 +447,9 @@ bool s3_send_ready(void)
 {
     if (step != SENDS || get(&S->done) == S->asked)
         return true;
-    /* The producer can queue a few milliseconds of work without
-     * touching the surface, even while the last strips are on the wire. */
-    unsigned strips = GFX_W / S3_DISPLAY_COLUMNS - (S->cropped ? 2 : 0);
-    return S->direct && S->mapped && cycles() - S->since >= (strips - 3) * 870 * s3_ticks_us;
+    /* The last pair of DMA strips no longer uses the surface.
+     * CPU0 can now handle a whole group even if the ring fills. */
+    return S->direct && S->mapped && get(&FILTER->released) == S->asked;
 }
 
 void s3_send_acquire(void)
@@ -414,6 +457,8 @@ void s3_send_acquire(void)
     settle();
     if (step == OPEN || step == RESTS) {
         S->centre = false;
+        if (step == RESTS && !S->direct)
+            FILTER->released = S->asked;
         S->direct = true;
         S->repeat = false;
     }
@@ -429,6 +474,7 @@ static bool start(void)
     S->asked = 0;
     S->done = NOT_UP;
     S->fault = 0;
+    S->through = 0;
     S->head = S->tail = 0;
     S->mapped = S->repeat = S->centre = S->cropped = false;
     /* EXTMEM_DCACHE_SHUT_CORE1_BUS, and the other cache's: the driver opens them. */
@@ -446,6 +492,10 @@ static bool start(void)
             stop(DEAD, S->fault ? S3_SEND_FAULT : S3_SEND_DEAF);
             return false;
         }
+    /* The ROM is done with its stack. Picture numbers restart at one,
+     * so a release from before a pause must not survive the restart. */
+    FILTER->released = 0;
+    S->assist = false;
     step = RESTS;
     return true;
 }
@@ -506,10 +556,21 @@ bool s3_send(const desktop_t *d)
      * waiting and sending it twice. Never retain overlays across a redraw. */
     if ((step == SENDS || step == RESTS) && S->repeat && s3_plain(d))
         return true;
-    settle();
+    while (step == SENDS)
+        look();
     if (step == RESTS) {
         S->cropped = S->centre;
         S->centre = S->repeat = false;
+        /* Freeze the end of this picture before the next one can enter
+         * the ring. CPU1 scales up to that point and opens its own window. */
+        if (S->mapped && S->head != get(&S->tail)) {
+            if (s3_plain(d) && !s3_display_failed() && !s3_display_by_cpu()) {
+                S->through = S->head + 1;
+                goto lend;
+            }
+            if (!space_for(0, true))
+                return false;
+        }
     }
     if ((step != OPEN && step != RESTS) || !s3_plain(d) || s3_display_failed() || s3_display_by_cpu() ||
         (step == OPEN && !start()))
@@ -519,7 +580,13 @@ bool s3_send(const desktop_t *d)
     _Static_assert((int)OFFSET >= S3_DISPLAY_COLUMNS, "both edges keep one whole strip");
     unsigned margin = S->cropped ? S3_DISPLAY_COLUMNS : 0;
     unsigned split = S->direct ? COPY_AT + margin : SPLIT;
-    if (!s3_region(from_frame, pixels, margin, split, margin, true, false) || !s3_display_lend()) {
+    S->through = 0;
+    if (!s3_region(from_frame, pixels, margin, split, margin, true, false)) {
+        stop(OFF, S3_SEND_DISPLAY);
+        return false;
+    }
+lend:
+    if (!s3_display_lend()) {
         stop(OFF, S3_SEND_DISPLAY);
         return false;
     }

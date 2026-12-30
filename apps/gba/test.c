@@ -1378,6 +1378,76 @@ static void mixing(void)
         CHECK_EQ(same, MIX_TIMES);
     }
 }
+/* Compare a whole slice against stopping after every instruction. The
+ * destination crosses a page. An overlapping source must see earlier stores. */
+static void byte_loops(void)
+{
+    static const uint32_t arm[] = {
+        0xe7565004, /* ldrb r5, [r6, -r4] */
+        0xe4c65001, /* strb r5, [r6], #1 */
+        0xe2577001, /* subs r7, r7, #1 */
+        0x1afffffb, /* bne */
+    };
+    static const uint16_t thumb[] = {
+        0x7825, /* ldrb r5, [r4] */
+        0x7035, /* strb r5, [r6] */
+        0x3401, 0x3601, 0x3f01, /* increment both pointers and decrement r7 */
+        0x428f, 0xd1f8, /* cmp r7, r1 and bne */
+    };
+    for (unsigned kind = 0; kind < 5; kind++)
+        for (unsigned limit = 40; limit < 1233; limit += 17) {
+            uint32_t expect = 0;
+            for (unsigned single = 0; single < 2; single++) {
+                CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
+                const unsigned to = 0x020001cc;
+                for (unsigned i = 0; i < 7; i++)
+                    gba_store(g, to - 7 + i, 69 + i, 1);
+                gba_chip(g, GBA_FLASH128);
+                g->bank = 1;
+                g->identify = kind == 4;
+                if (kind == 2 || kind == 4) {
+                    uint8_t *page = gba_page(g, SAVE_BASE + 128, true);
+                    CHECK(page);
+                    for (unsigned i = 0; i < GBA_PAGE; ++i)
+                        page[i] = i * 19;
+                }
+                g->cpu.pc = 0x03000000;
+                g->cpu.r[6] = to;
+                g->cpu.r[7] = 128;
+                if (kind) {
+                    g->cpu.psr |= THUMB;
+                    g->cpu.r[4] = kind == 1 ? to - 7 : 0x0e000000;
+                    memcpy(g->iwram, thumb, sizeof thumb);
+                } else {
+                    g->cpu.r[4] = 7;
+                    memcpy(g->iwram, arm, sizeof arm);
+                }
+                g->loop.left = 250;
+                g->stop = limit;
+                while (g->cycles < limit && !g->error) {
+                    g->limit = single ? g->cycles + 1 : limit;
+                    gba_execute(g);
+                }
+                CHECK_EQ(g->error, GBA_OK);
+                /* Each call unpacks PSR into scratch flags. Only the packed
+                 * bits are architectural. A pipeline is live at pipe_pc. */
+                uint32_t h = noted(g->cycles, g->cpu.r, sizeof g->cpu.r);
+                h = noted(h, &g->cpu.psr, sizeof g->cpu.psr);
+                h = noted(h, &g->cpu.pc, sizeof g->cpu.pc);
+                h = noted(h, &g->cpu.pipe_pc, sizeof g->cpu.pipe_pc);
+                if (g->cpu.pipe_pc)
+                    h = noted(h, g->cpu.pipe, sizeof g->cpu.pipe);
+                h ^= g->cpu.data_bus;
+                h = noted(h, &g->loop, sizeof g->loop);
+                h = noted(h, g->pool, g->used * GBA_PAGE);
+                if (single)
+                    CHECK_EQ(h, expect);
+                else
+                    expect = h;
+            }
+        }
+}
+
 int main(void)
 {
 #if GBA_JIT
@@ -1392,6 +1462,7 @@ int main(void)
     prefetch();
     bios();
     copies();
+    byte_loops();
     pipeline();
     pairs();
     irq_io();

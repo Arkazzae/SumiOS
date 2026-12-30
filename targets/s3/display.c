@@ -359,7 +359,13 @@ int s3_display_window(unsigned x, unsigned columns)
     state.waiting = false;
     state.misses = 0;
     unsigned first = FIRST_LINE + x, last = first + columns - 1;
-    const uint8_t rows[] = {0, FIRST_ROW, LAST_ROW >> 8, LAST_ROW & 255};
+    /* CPU1 has no flash mapping. Build the command here so it needs
+     * no read from a constant array in flash. */
+    uint8_t rows[4];
+    rows[0] = 0;
+    rows[1] = FIRST_ROW;
+    rows[2] = LAST_ROW >> 8;
+    rows[3] = LAST_ROW & 255;
     const uint8_t lines[] = {(uint8_t)(first >> 8), (uint8_t)first, (uint8_t)(last >> 8), (uint8_t)last};
     select_panel(true);
     if (!command(0x2a, rows, sizeof rows) || !command(0x2b, lines, sizeof lines) || !command(0x2c, 0, 0)) {

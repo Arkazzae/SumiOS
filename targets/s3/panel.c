@@ -229,7 +229,7 @@ bool s3_panel_draw(const uint16_t *pixels)
     return true;
 }
 
-static uint32_t read_register(uint8_t code, unsigned clocks)
+uint32_t s3_panel_register(uint8_t code, unsigned clocks)
 {
     /* ST7789V2 section 8.4.3. Release SDA before the last falling edge
      * of the command. The first response bit is shifted on that edge. */
@@ -267,13 +267,13 @@ static uint32_t read_register(uint8_t code, unsigned clocks)
 
 uint32_t s3_panel_probe(void)
 {
-    uint32_t id = read_register(0x04, 25) & 0xffffffu;
+    uint32_t id = s3_panel_register(0x04, 25) & 0xffffffu;
     return id == 0xffffffu ? 0 : id;
 }
 
 uint8_t s3_panel_madctl(void)
 {
-    return (uint8_t)read_register(0x0b, 8);
+    return (uint8_t)s3_panel_register(0x0b, 8);
 }
 
 bool s3_panel_read(unsigned x, unsigned y, uint32_t *raw)
@@ -284,7 +284,7 @@ bool s3_panel_read(unsigned x, unsigned y, uint32_t *raw)
     if (!window(x, y))
         return false;
     SET = MASK(CS);
-    uint32_t value = read_register(0x2e, 32);
+    uint32_t value = s3_panel_register(0x2e, 32);
     CLEAR = MASK(CS);
     if (!window(0, 0))
         return false;
@@ -301,9 +301,4 @@ void s3_panel_bus(void)
 bool s3_panel_command(uint8_t code, const uint8_t *args, unsigned count)
 {
     return command(code, args, count);
-}
-
-uint32_t s3_panel_register(uint8_t code, unsigned clocks)
-{
-    return read_register(code, clocks);
 }
