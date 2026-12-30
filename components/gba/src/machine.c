@@ -1,5 +1,8 @@
 /* Display events use master cycles. Service DMA between instructions,
  * never recursively inside an I/O write. */
+#if defined(__XTENSA__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("Os")
+#endif
 #include "internal.h"
 /* Halfword and word waits for each bus, including the second transfer
  * on a 16-bit bus. Keep the lookup out of the instruction decoder. */
@@ -253,6 +256,50 @@ static void run(gba_t *g, unsigned end)
         gba_execute(g);
     }
 }
+/* HBlank handlers often run both ARM and Thumb code on every line.
+ * Alternating both interpreters and the pixel renderer 160 times can
+ * evict the same instructions on every line. Save only what the renderer
+ * reads from the registers. A write to graphics memory ends a batch. */
+static inline void snapshot(const gba_t *g, gba_view_t *v)
+{
+    memcpy(v->io, g->io, sizeof v->io);
+    memcpy(v->ref, g->ref, sizeof v->ref);
+}
+static inline void apply_view(gba_t *g, const gba_view_t *v)
+{
+    memcpy(g->io, v->io, sizeof v->io);
+    memcpy(g->ref, v->ref, sizeof v->ref);
+}
+void gba_flush_rows(gba_t *g)
+{
+    gba_rows_t *rows = g->rows;
+    unsigned line = g->line, count = g->queued;
+    gba_view_t now;
+    snapshot(g, &now);
+    g->queued = 0;
+    for (unsigned i = 0; i < count; i++) {
+        apply_view(g, &rows->view[i]);
+        g->line = rows->first + i;
+        gba_render(g, rows->out);
+    }
+    g->line = line;
+    apply_view(g, &now);
+}
+static void draw_line(gba_t *g, gba_line_t out)
+{
+    gba_rows_t *rows = g->rows;
+    if (!rows) {
+        gba_render(g, out);
+        return;
+    }
+    if (!g->queued) {
+        rows->out = out;
+        rows->first = g->line;
+    }
+    snapshot(g, &rows->view[g->queued++]);
+    if (g->queued == GBA_ROWS || g->line == 159)
+        gba_flush_rows(g);
+}
 gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
 {
     g->reads = g->writes = 0;
@@ -280,7 +327,7 @@ gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
             break;
         if (y < 160) {
             if (out)
-                gba_render(g, out);
+                draw_line(g, out);
             for (unsigned i = 0; i < 4; i++) {
                 unsigned off = 0x22 + (i / 2) * 16 + (i & 1) * 4;
                 g->ref[i] = (int32_t)((uint32_t)g->ref[i] + (int16_t)REG(off));
@@ -305,6 +352,8 @@ gba_result_t gba_frame(gba_t *g, unsigned pad, gba_line_t out)
             request(g, 1);
         }
     } while (g->line != 160);
+    if (g->queued)
+        gba_flush_rows(g);
     if (g->loop.asleep)
         gba_wake(g);
     gba_drop(g);

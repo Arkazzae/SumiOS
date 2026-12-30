@@ -285,6 +285,7 @@ static void scanline(void *user, unsigned y, const uint16_t *line)
 const char *gba_play(machine_t *m, gfx_surface_t *screen, uint16_t buttons)
 {
     m->surface = screen;
+    m->gba->rows = &m->rows;
     m->row = 0;
     m->next_y = 16 * 160 / 135 - 16;
     gba_result_t result = gba_frame(m->gba, buttons, screen ? scanline : NULL);

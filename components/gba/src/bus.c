@@ -1,5 +1,8 @@
 /* Pages of 512 bytes. Uniform work RAM (including the BIOS clear) needs only
  * a 32-bit pattern. The ROM and work RAM share every other free byte. */
+#if defined(__XTENSA__) && defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("Os")
+#endif
 #include "internal.h"
 
 static bool transfer(gba_t *g, unsigned tag, uint8_t *page, bool write)
@@ -222,6 +225,8 @@ static unsigned mask(unsigned width)
 }
 uint8_t *gba_link(gba_t *g, uint32_t a, bool write)
 {
+    if (write)
+        video_write(g, a >> 24);
     gba_link_t *l = &g->link[write][(a >> PAGE_BITS) & (GBA_LINKS - 1)];
     uint8_t *p = NULL;
     if (l->tag == a >> PAGE_BITS)
@@ -355,6 +360,8 @@ static bool watched(gba_t *g, uint32_t a, uint32_t v, unsigned w)
 void gba_store(gba_t *g, uint32_t a, uint32_t v, unsigned w)
 {
     unsigned high = a >> 24;
+    if (w == 1)
+        video_write(g, high);
     if (g->loop.watch) {
         if (high != 2 && high != 3)
             gba_drop(g);

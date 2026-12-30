@@ -422,6 +422,186 @@ static void program_ram(const uint16_t *code, unsigned count)
     g->cpu.r[1] = 0x04000100;
     g->cpu.r[3] = 0x03001000;
 }
+/* Each pair must have exactly the same effect with an event between
+ * the instructions as without one. A POP also pays its data clocks. */
+static void pairs(void)
+{
+    static const uint16_t code[][2] = {
+        {0x2800, 0xd002}, {0x2801, 0xd101}, {0x4288, 0xd202}, {0x2801, 0xd301},
+        {0x0400, 0x0c01}, {0x0600, 0x1601}, {0xf000, 0xf803}, {0xbc01, 0x4700},
+    };
+    for (unsigned i = 0; i < sizeof code / sizeof *code; i++)
+        for (unsigned v = 0; v < 6; v++) {
+            gba_cpu_t expected = {0};
+            unsigned clocks = 0;
+            for (unsigned split = 0; split < 2; split++) {
+                program_ram(code[i], 2);
+                REG(4) = v >= 3 ? 16 : 0;
+                g->cpu.r[0] = v % 3 == 2 ? 0x1280ffff : v % 3;
+                wr32(g->iwram + 0x7f00, 0x03000040 | (v & 1));
+                unsigned cost1 = i == 7 ? 3 : 1;
+                if (split) {
+                    g->limit = cost1;
+                    gba_execute(g);
+                    CHECK_EQ(g->cpu.pc, 0x03000002);
+                    CHECK_EQ(g->cycles, cost1);
+                }
+                g->limit = cost1 + 1;
+                gba_execute(g);
+                if (!split) {
+                    expected = g->cpu;
+                    clocks = g->cycles;
+                } else {
+                    CHECK_EQ(g->cpu.pc, expected.pc);
+                    CHECK_EQ(g->cpu.psr, expected.psr);
+                    CHECK_EQ(g->cpu.data_bus, expected.data_bus);
+                    CHECK(!memcmp(g->cpu.r, expected.r, 15 * sizeof(uint32_t)));
+                    CHECK_EQ(g->cycles, clocks);
+                }
+            }
+        }
+}
+/* Interrupt writes have to stop the interpreter before the next
+ * instruction. The bus path is also used when watching a wait loop. */
+static void irq_io(void)
+{
+    static const uint16_t code[] = {0x8008, 0x880a}; /* STRH r0, [r1] then LDRH r2, [r1] */
+    static const unsigned offsets[] = {0x200, 0x202, 0x208};
+    static const unsigned expected[] = {0x35, 0xca, 1};
+    for (unsigned i = 0; i < 3; i++)
+        for (unsigned watch = 0; watch < 2; watch++) {
+            program_ram(code, 2);
+            REG(offsets[i]) = 0xff;
+            g->cpu.r[0] = 0x35;
+            g->cpu.r[1] = 0x04000000 + offsets[i];
+            g->loop.watch = watch;
+            g->limit = 50;
+            gba_execute(g);
+            CHECK_EQ(g->cpu.pc, 0x03000002);
+            CHECK_EQ(g->cycles, 2);
+            CHECK_EQ(REG(offsets[i]), expected[i]);
+            g->limit = 3;
+            gba_execute(g);
+            CHECK_EQ(g->cpu.r[2], expected[i]);
+            CHECK_EQ(g->cycles, 5);
+            CHECK_EQ(g->loop.looks, i < 2);
+        }
+}
+static void irq_stack_test(void)
+{
+    /* A plain stack and a save whose six words lie on two pages. */
+    for (unsigned i = 0; i < 2; i++) {
+        unsigned top = i ? 0x03007e08 : 0x03007fa0;
+        begin(GBA_SRAM);
+        g->cpu.bank[2][0] = top;
+        g->cpu.pc = 0x0800000a;
+        g->cpu.psr |= THUMB | CARRY;
+        g->cpu.r[0] = 123;
+        g->cpu.r[12] = 456;
+        wr32(g->iwram + 0x7ffc, 0x138);
+        gba_irq(g);
+        CHECK_EQ(g->penalty, 18);
+        CHECK_EQ(g->cpu.r[13], top - 24);
+        CHECK_EQ(gba_data(g, top - 24, 4), 123);
+        CHECK_EQ(gba_data(g, top - 8, 4), 456);
+        CHECK_EQ(gba_data(g, top - 4, 4), 0x0800000e);
+        g->cpu.r[12] = 0;
+        g->limit = 1;
+        gba_execute(g);
+        CHECK_EQ(g->cpu.pc, 0x0800000a);
+        CHECK_EQ(g->cpu.psr, 31 | THUMB | CARRY);
+        CHECK_EQ(g->cpu.r[0], 123);
+        CHECK_EQ(g->cpu.r[12], 456);
+        CHECK_EQ(g->cpu.bank[2][0], top);
+        CHECK_EQ(g->cycles, 22);
+    }
+}
+static unsigned drawn_rows, target_kind;
+static void check_row(void *user, unsigned y, const uint16_t *p)
+{
+    (void)user;
+    CHECK_EQ(y, drawn_rows);
+    drawn_rows++;
+    unsigned expected = target_kind ? (y & 1 ? 32767 : 0) : y;
+    for (unsigned x = 0; x < 240; x++)
+        CHECK_EQ(p[x], expected);
+}
+static void raster(void)
+{
+    /* HBlank DMA changes the backdrop, then the forced blank bit.
+     * Palette writes have to drain the queue. Register writes need not. */
+    gba_rows_t rows;
+    for (target_kind = 0; target_kind < 2; target_kind++) {
+        begin(GBA_SRAM);
+        g->rows = &rows;
+        REG(4) |= 16;
+        g->cpu.halted = true;
+        REG(0) = 0;
+        for (unsigned i = 0; i < 160; i++)
+            wr16(g->iwram + 2 * i, target_kind ? ((i + 1) & 1) * 128 : i + 1);
+        gba_store(g, 0x040000b0, 0x03000000, 4);
+        gba_store(g, 0x040000b4, target_kind ? 0x04000000 : 0x05000000, 4);
+        gba_store(g, 0x040000b8, 0xa2400001, 4);
+        drawn_rows = 0;
+        CHECK_EQ(gba_frame(g, 0, check_row), GBA_OK);
+        CHECK_EQ(g->queued, 0);
+        CHECK_EQ(drawn_rows, 160);
+        CHECK_EQ(g->line, 160);
+        CHECK_EQ(REG(0), 0);
+        CHECK_EQ(g->palette[0], target_kind ? 0 : 160);
+        g->rows = NULL;
+    }
+}
+/* A Thumb store to an already linked video page has to render the
+ * pending row with the old palette before writing either halfword. */
+static void video_store(void)
+{
+    static const uint16_t code[] = {0x8008}; /* STRH r0, [r1] */
+    gba_rows_t rows = {0};
+    program_ram(code, 1);
+    REG(4) = 16;
+    g->cpu.r[0] = 37;
+    g->cpu.r[1] = 0x05000000;
+    CHECK(gba_link(g, g->cpu.r[1], true));
+    g->rows = &rows;
+    g->queued = 1;
+    g->line = 1;
+    rows.out = check_row;
+    target_kind = drawn_rows = 0;
+    g->limit = 1;
+    gba_execute(g);
+    CHECK_EQ(drawn_rows, 1);
+    CHECK_EQ(g->queued, 0);
+    CHECK_EQ(g->line, 1);
+    CHECK_EQ(REG(0), 128);
+    CHECK_EQ(REG(4), 16);
+    CHECK_EQ(g->palette[0], 37);
+    g->rows = NULL;
+}
+static void multiply(void)
+{
+    for (unsigned irq = 0; irq < 2; irq++) {
+        begin(GBA_SRAM);
+        REG(4) = irq << 4;
+        g->cpu.pc = 0x03000000;
+        g->cpu.r[0] = 0x80000002;
+        g->cpu.r[1] = 3;
+        g->cpu.r[2] = 5;
+        g->cpu.psr |= CARRY | OVER;
+        wr32(g->iwram, 0xe0232190);     /* MLA r3, r0, r1, r2 */
+        wr32(g->iwram + 4, 0xe0140190); /* MULS r4, r0, r1 */
+        g->limit = 3;
+        gba_execute(g);
+        CHECK_EQ(g->cpu.r[3], 0x8000000b);
+        CHECK_EQ(g->cpu.psr, 31 | CARRY | OVER);
+        CHECK_EQ(g->cpu.pc, 0x03000004);
+        g->limit = 6;
+        gba_execute(g);
+        CHECK_EQ(g->cpu.r[4], 0x80000006);
+        CHECK_EQ(g->cpu.psr, 31 | NEG | CARRY | OVER);
+        CHECK_EQ(g->cycles, 6);
+    }
+}
 static void events(void)
 {
     /* STR r0 starts timer 0, which counts from that instruction on: two clocks of the
@@ -1162,6 +1342,12 @@ int main(void)
     bios();
     copies();
     pipeline();
+    pairs();
+    irq_io();
+    irq_stack_test();
+    raster();
+    video_store();
+    multiply();
     events();
     scenes();
     pacing();

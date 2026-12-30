@@ -18,9 +18,14 @@ microSD. There is no global mutable state.
 - Interpret ARM and Thumb code from the cartridge or RAM. Straight code runs
   through a pointer into its page, with the flags unpacked, until the clock
   reaches the next event: a line, an interrupt of a timer, a DMA. Timers are
-  worked out when a program reads them. Each handler goes to the next one through a
-  table of labels (GNU C). Six registers of the LX7 outlive a call, so the loops
-  hand over values and take no address of a variable.
+  worked out when a program reads them. [The decoder](src/cpu.c) uses a
+  table of labels (GNU C). It can run common Thumb pairs together, checking
+  the event deadline and the end of the code window between instructions.
+  The two halves of a long call can still be interrupted.
+- The ARM and Thumb handlers share the memory access code to keep more
+  instructions in the LX7's 16 KiB instruction cache. Reads return both
+  the value and the remaining clocks. The common interrupt path saves and
+  restores six registers directly when the stack fits on one IWRAM page.
 - Sixteen pages each for reads and writes are linked: an access there is a compare
   and a pointer. DMA, CpuSet and LDM move whole runs within a page.
 - A loop that waits for an interrupt may call functions and use the stack. One round
@@ -35,15 +40,23 @@ microSD. There is no global mutable state.
   an event, at the end of a page and at the end of a sample.
 - The display composes modes 0–5, objects, windows and colour effects one row
   at a time, from the back to the front and eight dots of a tile at once. Only a row
-  with blending keeps the layer of a dot and the dot below it. A skipped frame still
-  advances CPU, DMA, timers and IRQs. Bus timing and BIOS services are approximate. With the prefetch bit of WAITCNT
-  set, straight-line code in the cartridge runs without waits. There is no audio
-  emulation, no cartridge clock and no motion sensor.
+  with blending keeps the layer of a dot and the dot below it.
+  When the caller supplies `gba_rows_t`, the core can draw up to ten rows
+  together. Each row keeps its own display registers and affine origins.
+  A write to the palette, video RAM or object memory first draws the
+  pending rows. The last visible line drains the queue. A skipped
+  frame still advances CPU, DMA, timers and IRQs.
+
+Bus timing and BIOS services are approximate. With the prefetch bit of WAITCNT
+set, straight-line code in the cartridge runs without waits. There is no audio
+emulation, no cartridge clock and no motion sensor.
 
 Run `make build/host/app_gba && build/host/app_gba`. Tests exercise the minimum
-block, timer events and wait loops, copies across pages, 6000 rows of made-up scenes, a working set larger
-than RAM, card access, the save chips and a scripted flight. The loops in C run against the
-interpreter with a mixer made up for the test.
+block, interrupted instruction pairs, IRQ stacks and registers, timer events,
+wait loops, copies across pages, 6000 rows of made-up scenes, writes between
+rows, a working set larger than RAM, card access, the save chips and a scripted
+flight. The loops in C run against the interpreter with a mixer made up for
+the test.
 [Sun Run](../../games/sunrun.py) has cumulative frame hashes from the Rust core.
 The app and simulator use the checked-in cartridge. Only rebuilding the game
 needs Clang's ARM assembler.

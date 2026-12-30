@@ -66,6 +66,13 @@ uint8_t *gba_link(gba_t *, uint32_t, bool write);
 void gba_unlink(gba_t *);
 void gba_sync(gba_t *);
 void gba_execute(gba_t *);
+void gba_flush_rows(gba_t *);
+/* A write to the palette, VRAM or OAM cannot pass an earlier scanline. */
+static inline void video_write(gba_t *g, unsigned region)
+{
+    if (region - 5 < 3 && g->queued)
+        gba_flush_rows(g);
+}
 /* The flags of an addition and of a subtraction, for the loops of mix.c. */
 void gba_added(gba_cpu_t *, uint32_t, uint32_t);
 void gba_taken(gba_cpu_t *, uint32_t, uint32_t);
