@@ -11,9 +11,12 @@ microSD. There is no global mutable state.
 - A repeating 32-bit pattern stands in for a uniform page. Unchanged cartridge
   data is discarded. Once a page has survived 28 cache misses without a
   second use, the cache prefers to evict it over a reused page of similar
-  age. This protects working memory during sequential reads. After 48
-  reads in a frame without writes the cache scans for a clean page
-  seen only once, keeping the first clean candidate as a fallback.
+  age. This protects working memory during sequential reads. After more
+  than 48 reads in a frame without writes the cache looks for a clean page
+  seen only once. It keeps the first clean candidate as a fallback. If the
+  previous frame also ended with more than 48 reads and no writes, the search
+  starts after just two reads. This limits repeated reads when a ROM traversal
+  spans several frames.
 - With a backing file and room for more than 112 pages, [pages.c](src/pages.c)
   reserves 3 KiB for compressed copies of evicted EWRAM and save pages.
   It keeps short pages in RAM and sends the others to the temporary file,
@@ -28,8 +31,11 @@ microSD. There is no global mutable state.
   through a pointer into its page, with the flags unpacked, until the clock
   reaches the next event: a line, an interrupt of a timer, a DMA. Timers are
   worked out when a program reads them. [The decoder](src/cpu.c) uses a
-  table of labels (GNU C). It can run common Thumb pairs together, checking
-  the event deadline and the end of the code window between instructions.
+  table of labels (GNU C). It checks the event deadline and code window
+  before fetching the next instruction. A Thumb left shift can defer its
+  flag updates if a following right shift or register addition replaces
+  them. ARM can handle a one-bit shift and carry branch together, or a
+  byte load and pre-incrementing store through the usual bus helpers.
   The two halves of a long call can still be interrupted.
 - On the ESP32-S3 a [block compiler](src/jit.c) translates frequently
   reached runs of 5–24 ARM or Thumb instructions into Xtensa LX7 code.
@@ -44,7 +50,8 @@ microSD. There is no global mutable state.
 - The compiler uses a fixed 6 KiB arena at the end of the caller's block
   when enough internal SRAM is available. The S3 app can also copy the CPU,
   bus access and machine routines and their literal pool to internal SRAM.
-  Page replacement and the mixer stay in flash to leave more room for cartridge pages.
+  Page replacement, the mixer and the [timer polling path](src/timer.c)
+  stay in flash to leave more room for cartridge pages.
   The package builder checks relocations against a second link of the same
   bytes before allowing this. Both optimizations trade cartridge cache
   space for faster execution. Smaller allocations can run without either.

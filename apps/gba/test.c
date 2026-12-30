@@ -204,7 +204,9 @@ static void streamed_pages(void)
  * A mixed burst still picks the first clean page. */
 static void burst_pages(void)
 {
-    for (unsigned variant = 0; variant < 3; variant++) {
+    static const unsigned reads[] = {48, 49, 65, 2, 3, 3};
+    static const unsigned expected[] = {0, 4, 3, 0, 4, 0};
+    for (unsigned variant = 0; variant < 6; variant++) {
         size_t bytes = sizeof(gba_t) + 40 * GBA_PAGE + 4;
         CHECK_EQ(gba_init(g, bytes, NULL, sizeof sun_rom, read_rom, spill), GBA_OK);
         for (unsigned i = 0; i < 39; i++) {
@@ -213,9 +215,10 @@ static void burst_pages(void)
         }
         g->clock = 1;
         CHECK(gba_page(g, 2, false) == g->pool + 3 * GBA_PAGE);
-        g->reads = variant == 0 ? 48 : variant == 1 ? 49 : 65;
-        g->writes = variant == 2;
-        unsigned victim = variant == 0 ? 0 : variant == 1 ? 4 : 3;
+        g->reads = reads[variant];
+        g->writes = variant == 2 || variant == 5;
+        g->read_burst = variant >= 3;
+        unsigned victim = expected[variant];
         CHECK(gba_page(g, 39, true) == g->pool + victim * GBA_PAGE);
         CHECK_EQ(gba_data(g, 0x02000000 + 2 * GBA_PAGE, 4), 3);
         CHECK_EQ(gba_data(g, 0x02000000 + 3 * GBA_PAGE, 4), 4);
@@ -587,6 +590,7 @@ static void pairs(void)
     static const uint16_t code[][2] = {
         {0x2800, 0xd002}, {0x2801, 0xd101}, {0x4288, 0xd202}, {0x2801, 0xd301},
         {0x0400, 0x0c01}, {0x0600, 0x1601}, {0xf000, 0xf803}, {0xbc01, 0x4700},
+        {0x0040, 0x1840}, {0x0001, 0x1808}, {0x07c1, 0x1848}, {0x0040, 0x1a08},
     };
     for (unsigned i = 0; i < sizeof code / sizeof *code; i++)
         for (unsigned v = 0; v < 6; v++) {
@@ -615,6 +619,57 @@ static void pairs(void)
                     CHECK_EQ(g->cpu.data_bus, expected.data_bus);
                     CHECK(!memcmp(g->cpu.r, expected.r, 15 * sizeof(uint32_t)));
                     CHECK_EQ(g->cycles, clocks);
+                }
+            }
+        }
+}
+/* Stop just after the load or shift. On resumption the next instruction
+ * must see the same flags and registers as in a single run. */
+static void arm_pairs(void)
+{
+    static const uint32_t code[][2] = {
+        {0xe1b020a2, 0x2a000001}, /* MOVS r2, r2, LSR #1 then BCS */
+        {0xe1b020a2, 0x3a000001}, /* BCC */
+        {0xe7531002, 0xe5e31001}, /* LDRB r1, [r3, -r2] then STRB r1, [r3, #1]! */
+    };
+    for (unsigned i = 0; i < 3; i++)
+        for (unsigned x = 0; x < 4; x++) {
+            gba_cpu_t expected = {0};
+            unsigned clocks = 0;
+            for (unsigned split = 0; split < 2; split++) {
+                CHECK_EQ(gba_init(g, sizeof ram, NULL, sizeof sun_rom, read_rom, NULL), GBA_OK);
+                wr32(g->iwram, code[i][0]);
+                wr32(g->iwram + 4, code[i][1]);
+                g->cpu.pc = 0x03000000;
+                g->cpu.r[2] = x;
+                g->cpu.r[3] = 0x03001000;
+                g->iwram[0x1000 - x] = 0x84;
+                unsigned first = i == 2 ? 3 : 1;
+                if (split) {
+                    g->limit = first;
+                    gba_execute(g);
+                    CHECK_EQ(g->cpu.pc, 0x03000004);
+                    CHECK_EQ(g->cycles, first);
+                    CHECK_EQ(g->iwram[0x1001], 0);
+                }
+                g->limit = first + 1;
+                gba_execute(g);
+                CHECK_EQ(g->error, GBA_OK);
+                if (i == 2) {
+                    CHECK_EQ(g->iwram[0x1001], 0x84);
+                    CHECK_EQ(g->cpu.r[3], 0x03001001);
+                } else {
+                    CHECK_EQ(g->cpu.r[2], x >> 1);
+                    CHECK_EQ(g->cpu.pc, (x & 1) != i ? 0x03000010 : 0x03000008);
+                }
+                if (!split) {
+                    expected = g->cpu;
+                    clocks = g->cycles;
+                } else {
+                    CHECK_EQ(g->cycles, clocks);
+                    CHECK_EQ(g->cpu.psr, expected.psr);
+                    CHECK_EQ(g->cpu.data_bus, expected.data_bus);
+                    CHECK(!memcmp(g->cpu.r, expected.r, sizeof expected.r));
                 }
             }
         }
@@ -1948,6 +2003,7 @@ int main(void)
     register_jump();
     pipeline();
     pairs();
+    arm_pairs();
     irq_io();
     poll_keys();
     mode_switch();

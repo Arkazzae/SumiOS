@@ -121,6 +121,7 @@ static inline void video_write(gba_t *g, unsigned region)
 int gba_arm_weave(gba_t *g, const uint8_t *ip, int left);
 int gba_arm_copy(gba_t *g, const uint8_t *ip, int left);
 int gba_arm_pairs(gba_t *g, const uint8_t *ip, int left, bool each);
+int gba_timer_wait(gba_t *g, const uint8_t *ip, int left);
 int gba_thumb_copy(gba_t *g, const uint8_t *ip, int left);
 int gba_stack_copy(gba_t *g, const uint8_t *ip, int left);
 /* The flags of an addition and of a subtraction, for the loops of mix.c. */
