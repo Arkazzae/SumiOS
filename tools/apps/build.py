@@ -404,7 +404,9 @@ def build(folder, out):
     objects = []
     for source in sources:
         prefix = core.name + "-" if core and source.parent == core / "src" else ""
-        hot = fast and prefix and source.name in ("cpu.c", "machine.c", "bus.c", "mix.c")
+        # Leave the mixer in flash. A title typically uses only a few
+        # of its kernels, and the cartridge cache can use the space.
+        hot = fast and prefix and source.name in ("cpu.c", "machine.c", "bus.c")
         obj = work / (prefix + source.name + ("-iram.o" if hot else ".o"))
         run([CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}", "-c", str(source), "-o", str(obj)],
             f"compiling {source.name}")

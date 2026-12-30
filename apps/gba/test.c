@@ -426,7 +426,9 @@ static void copies(void)
         CHECK_EQ(gba_data(g, 0x03000022, 2), mode == 1 ? 0x1120u : 0u);
     }
     /* LZ77: eight literals, then runs that repeat the last three bytes. */
-    for (unsigned to = 0x02003ffe; to; to = to == 0x02003ffe ? 0x060001fe : 0) {
+    static const unsigned destinations[] = {0x02003ffe, 0x060001fe, 0x06017ff4, 0x0601fff4};
+    for (unsigned q = 0; q < sizeof destinations / sizeof *destinations; q++) {
+        unsigned to = destinations[q];
         begin(GBA_SRAM);
         unsigned at = 0x020001f0, size = 8 + 18 * 100;
         gba_store(g, at, 0x10 | size << 8, 4);
@@ -450,6 +452,45 @@ static void copies(void)
         unsigned stream = at - 0x020001f4, wait = to >> 24 == 2 ? 3 : 1;
         CHECK_EQ(g->penalty, 20 + 6 + 3 * stream + (size - 8) * wait + (wait == 3 ? 3 * size : 0));
     }
+}
+/* BX and writes to PC may stay in ARM IWRAM or cross the end of
+ * the instruction window. Compare with stopping at each instruction. */
+static void register_jump(void)
+{
+    static const uint32_t ops[] = {0xe12fff16, 0xe1a0f006, 0xe286f000};
+    static const unsigned offsets[] = {4, 128, 32756, 32760};
+    for (unsigned op = 0; op < 3; op++)
+        for (unsigned i = 0; i < 4; i++)
+            for (unsigned end = 1; end <= 6; end++) {
+                gba_cpu_t expected = {0};
+                unsigned elapsed = 0;
+                for (unsigned pass = 0; pass < 2; pass++) {
+                    begin(GBA_SRAM);
+                    unsigned off = offsets[i];
+                    g->cpu.pc = 0x03ff8000;
+                    g->cpu.r[6] = g->cpu.pc + off;
+                    wr32(g->iwram, ops[op]);
+                    wr32(g->iwram + off, 0xe2877001); /* ADD r7, r7, #1 */
+                    wr32(g->iwram + off + 4, 0xeafffffe);
+                    g->stop = end;
+                    do {
+                        g->limit = pass ? end : g->cycles + 1;
+                        gba_execute(g);
+                    } while (g->limit && g->cycles < end && !g->error);
+                    CHECK_EQ(g->error, GBA_OK);
+                    if (!pass) {
+                        expected = g->cpu;
+                        elapsed = g->cycles;
+                    } else {
+                        CHECK_EQ(g->cycles, elapsed);
+                        CHECK_EQ(g->cpu.pc, expected.pc);
+                        CHECK_EQ(g->cpu.psr, expected.psr);
+                        CHECK_EQ(g->cpu.data_bus, expected.data_bus);
+                        CHECK_EQ(g->cpu.pipe_pc, expected.pipe_pc);
+                        CHECK(!memcmp(g->cpu.r, expected.r, sizeof expected.r));
+                    }
+                }
+            }
 }
 static void pipeline(void)
 {
@@ -1852,6 +1893,7 @@ int main(void)
     bios();
     copies();
     byte_loops();
+    register_jump();
     pipeline();
     pairs();
     irq_io();

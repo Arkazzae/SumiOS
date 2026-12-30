@@ -85,21 +85,34 @@ bool card_spi_transfer(const uint8_t *tx, uint8_t *rx, unsigned count)
 {
     while (count) {
         unsigned n = count < 64 ? count : 64;
-        for (unsigned i = 0; i < n; i += 4) {
+        /* SPI registers require word accesses. The buffers can start
+         * at any byte, especially after reading a token and a prefix. */
+        unsigned words = n / 4, extra = n % 4;
+        for (unsigned i = 0; i < words; ++i) {
             uint32_t word = ~0u;
             if (tx)
-                for (unsigned j = 0; j < 4 && i + j < n; ++j)
-                    ((uint8_t *)&word)[j] = tx[i + j];
-            WORD(i / 4) = word;
+                __builtin_memcpy(&word, tx + 4 * i, 4);
+            WORD(i) = word;
+        }
+        if (extra) {
+            uint32_t word = ~0u;
+            if (tx)
+                for (unsigned j = 0; j < extra; ++j)
+                    ((uint8_t *)&word)[j] = tx[4 * words + j];
+            WORD(words) = word;
         }
         SPI(0x1c) = n * 8 - 1;
         if (!run(UPDATE) || !run(START))
             return false;
         if (rx) {
-            for (unsigned i = 0; i < n; i += 4) {
-                uint32_t word = WORD(i / 4);
-                for (unsigned j = 0; j < 4 && i + j < n; ++j)
-                    rx[i + j] = word >> (j * 8);
+            for (unsigned i = 0; i < words; ++i) {
+                uint32_t word = WORD(i);
+                __builtin_memcpy(rx + 4 * i, &word, 4);
+            }
+            if (extra) {
+                uint32_t word = WORD(words);
+                for (unsigned j = 0; j < extra; ++j)
+                    rx[4 * words + j] = word >> (j * 8);
             }
             rx += n;
         }

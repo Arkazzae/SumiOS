@@ -155,6 +155,23 @@ static void unpack(gba_t *g, unsigned src, unsigned dst, unsigned fn)
                 flags <<= 1;
                 bits--;
             }
+            /* A VRAM match within two pages needs one source lookup.
+             * Keep the read link and charge every byte. Forward stores
+             * are visible to later bytes of an overlapping match. */
+            if (back && !g->error && (dst >> 24) == 6 && ((dst - back) >> 24) == 6 &&
+                run <= left && (dst & INSIDE) + run <= GBA_PAGE &&
+                ((dst - back) & INSIDE) + run <= GBA_PAGE) {
+                unsigned from = dst - back;
+                const uint8_t *in = gba_link(g, from, false) + (from & INSIDE);
+                uint8_t *out = g->vram + vaddr(dst);
+                for (unsigned i = 0; i < run; i++)
+                    out[i] = in[i];
+                g->penalty += run * cost(g, from, 1, false);
+                left -= run;
+                dst += run;
+                run = 0;
+                continue;
+            }
             value = byte_at(g, back ? dst - back : src++);
             run--;
         } else if (fn <= 0x15) {

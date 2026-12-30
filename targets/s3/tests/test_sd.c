@@ -199,5 +199,20 @@ int main(void)
         stopped();
     }
     identities();
+    for (unsigned early = 0; early <= 18; ++early) {
+        uint8_t cid[16];
+        CHECK(start((card_model_t){.token_early = early, .serial = 0x12345678}));
+        CHECK(identity(cid) && cid[9] == 0x12 && cid[12] == 0x78);
+        unsigned before = model.transfers;
+        CHECK(read_block(254));
+        /* Four command transfers, one or two token polls, data, CRC
+         * and the final clocks after deselecting the card. */
+        CHECK_EQ(model.transfers - before, 8 + (early <= 2));
+        for (unsigned i = 0; i < SD_BYTES; ++i)
+            CHECK_EQ(out[i], (uint8_t)(i + 254));
+        model.damaged = true;
+        CHECK(!read_block(5));
+        stopped();
+    }
     TEST_END();
 }

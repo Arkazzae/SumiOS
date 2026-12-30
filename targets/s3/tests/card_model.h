@@ -15,6 +15,7 @@ typedef struct {
     unsigned bytes; /* on the bus */
     unsigned serial, slow; /* in the CID; status bytes until a write is done */
     bool bad_cid, no_cid;
+    unsigned token_early; /* Reduce the usual delay of 18 bytes. */
     bool powered; /* a card just put in: it answers nothing before CMD0 */
 } card_model_t;
 extern card_model_t model;

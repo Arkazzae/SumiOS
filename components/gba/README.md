@@ -39,7 +39,8 @@ microSD. There is no global mutable state.
   holds a compiled block with a colliding key.
 - The compiler uses a fixed 6 KiB arena at the end of the caller's block
   when enough internal SRAM is available. The S3 app can also copy the CPU,
-  bus, machine and mixer routines and their literal pool to internal SRAM.
+  bus and machine routines and their literal pool to internal SRAM.
+  The mixer stays in flash to leave more room for cartridge pages.
   The package builder checks relocations against a second link of the same
   bytes before allowing this. Both optimizations trade cartridge cache
   space for faster execution. Smaller allocations can run without either.
@@ -47,6 +48,8 @@ microSD. There is no global mutable state.
   instructions in the LX7's 16 KiB instruction cache. Reads return both
   the value and the remaining clocks. The common interrupt path saves and
   restores six registers directly when the stack fits on one IWRAM page.
+  ARM register branches inside the same IWRAM window can keep the
+  current mapping after paying the pipeline refill cost.
   [HBlank dispatch](src/hblank.c) can batch a register save and priority
   checks when all instructions match and there is time before the next
   event. A direct halfword store to IF acknowledges HBlank and ends the
@@ -61,6 +64,9 @@ microSD. There is no global mutable state.
   rounds and the last iteration.
 - Sixteen pages each for reads and writes are linked: an access there is a compare
   and a pointer. DMA, CpuSet and LDM move whole runs within a page.
+  BIOS LZ77 matches between two VRAM pages reuse a source lookup when
+  neither range crosses a page boundary. Copies still proceed forward
+  for overlapping ranges, with one read charged per byte.
 - A loop that waits for an interrupt may call functions and use the stack. One round
   of it is watched. When registers, flags and memory come back as they were and it
   read nothing that goes on by itself, the processor sleeps until something happens
