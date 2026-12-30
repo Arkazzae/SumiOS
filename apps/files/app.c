@@ -875,6 +875,8 @@ static void ask(files_t *f, int action)
     f->yes = false;
 }
 
+static bool same_letters(const char *a, const char *b);
+
 static void put_down(files_t *f, int64_t now)
 {
     const char *name = last_part(f->carry);
@@ -884,7 +886,7 @@ static void put_down(files_t *f, int64_t now)
     back(f);
     if (!join(to, f->path, name))
         return notice(f, say(TEXT_PATH_LONG), now);
-    if (!strcmp(to, f->carry)) {
+    if (same_letters(to, f->carry)) {
         f->carrying = false;
         return;
     }
@@ -893,8 +895,12 @@ static void put_down(files_t *f, int64_t now)
     if (os_look(to, &there)) {
         if (there.folder || !os_look(f->carry, &moving) || moving.folder)
             return notice(f, say(TEXT_EXISTS), now);
+        f->file_size = there.size;
+        f->file_changed = there.changed;
         return ask(f, REPLACE);
     }
+    if (os_error() != OS_NOT_FOUND)
+        return notice(f, failure(), now);
     if (!os_rename(f->carry, to))
         return notice(f, failure(), now);
     f->carrying = false;
@@ -1037,18 +1043,48 @@ static void field_key(files_t *f, int code, const char *typed, size_t size)
     f->full = true;
 }
 
+/* A busy or read-only source can still refuse the move. Keep the old file under a
+ * free name in its own folder until the new one has actually taken its place. */
+static void replace_file(files_t *f, int64_t now)
+{
+    char to[OS_PATH_MAX + 1], backup[OS_PATH_MAX + 1];
+    os_entry_t item;
+    if (!join(to, f->path, last_part(f->carry)))
+        return notice(f, say(TEXT_PATH_LONG), now);
+    if (!os_look(f->carry, &item) || item.folder || !os_look(to, &item) || item.folder ||
+        item.size != f->file_size || item.changed != f->file_changed)
+        return notice(f, failure(), now);
+    for (unsigned i = 0; i < 10; i++) {
+        char name[] = "SUMI0.BAK";
+        name[4] += i;
+        if (!join(backup, f->path, name))
+            return notice(f, say(TEXT_PATH_LONG), now);
+        if (os_look(backup, &item))
+            continue;
+        if (os_error() != OS_NOT_FOUND || !os_rename(to, backup))
+            return notice(f, failure(), now);
+        if (!os_rename(f->carry, to)) {
+            const char *why = failure();
+            /* A card failure may interrupt the rollback too. Leave the backup intact. */
+            os_rename(backup, to);
+            relist(f, last_part(to));
+            return notice(f, why, now);
+        }
+        f->carrying = false;
+        if (!os_remove(backup))
+            notice(f, failure(), now);
+        return relist(f, last_part(to));
+    }
+    notice(f, say(TEXT_EXISTS), now);
+}
+
 static void answer(files_t *f, int64_t now)
 {
-    char path[OS_PATH_MAX + 1], to[OS_PATH_MAX + 1];
+    char path[OS_PATH_MAX + 1];
     const entry_t *e = selected(f);
     back(f);
-    if (f->action == REPLACE) {
-        if (join(to, f->path, last_part(f->carry)) && os_remove(to) && os_rename(f->carry, to)) {
-            f->carrying = false;
-            return relist(f, last_part(to));
-        }
-        return notice(f, failure(), now);
-    }
+    if (f->action == REPLACE)
+        return replace_file(f, now);
     if (!e || !join(path, f->path, e->name))
         return;
     if (os_remove(path))

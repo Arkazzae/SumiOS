@@ -569,13 +569,89 @@ static bool fault_look(const char *path, os_entry_t *found)
 static bool fault_rename(const char *from, const char *to)
 {
     CHECK(!watched); /* A save needs no other name. */
-    return os_rename(from, to);
+    bool faulty = fault(), ok = os_rename(from, to);
+    fault_over(faulty);
+    return ok;
 }
 
 static bool fault_remove(const char *path)
 {
     CHECK(!watched);
-    return os_remove(path);
+    bool faulty = fault(), ok = os_remove(path);
+    fault_over(faulty);
+    return ok;
+}
+
+static void replacing(void)
+{
+    static files_t f;
+    const char *from = "/Take/a.txt", *to = "/Keep/a.txt", *backup = "/Keep/SUMI1.BAK";
+    heal();
+    stage_file(from, "new");
+    stage_file(to, "old");
+    stage_file("/Keep/SUMI0.BAK", "other");
+    strcpy(f.carry, from);
+    strcpy(f.path, "/take");
+    f.carrying = true;
+    put_down(&f, 0);
+    CHECK(!f.carrying && holds_bytes(from, "new", 3));
+    strcpy(f.path, "/Keep");
+
+    /* A file can become busy after the question is shown. Neither one may vanish. */
+    for (int i = 0; i < 2; i++) {
+        f.carrying = true;
+        put_down(&f, 0);
+        CHECK(f.screen == ASK && f.action == REPLACE);
+        os_file_t *busy = os_open(i ? from : to, OS_APPEND);
+        CHECK(busy);
+        answer(&f, 0);
+        CHECK(f.carrying && holds_bytes(from, "new", 3) && holds_bytes(to, "old", 3));
+        CHECK(!exists(backup));
+        CHECK(os_close(busy));
+    }
+
+    put_down(&f, 0);
+    stage_file(to, "changed");
+    answer(&f, 0);
+    CHECK(f.carrying && holds_bytes(to, "changed", 7));
+    put_down(&f, 0);
+    os_remove(to);
+    answer(&f, 0);
+    CHECK(f.carrying && !exists(to) && holds_bytes(from, "new", 3));
+
+    /* Interrupt every card call, including the move and the cleanup. A card that
+     * stays out may prevent the rollback, but the old bytes must still be there. */
+    for (int kind = OUT_ONCE; kind <= OUT; kind++) {
+        for (int step = 1;; step++) {
+            stage_file(from, "new");
+            stage_file(to, "old");
+            f.carrying = true;
+            put_down(&f, 0);
+            CHECK(f.screen == ASK && f.action == REPLACE);
+            fault_kind = kind;
+            fault_in = step;
+            answer(&f, 0);
+            bool done = fault_in != 0;
+            heal();
+            CHECK(holds_bytes("/Keep/SUMI0.BAK", "other", 5));
+            if (f.carrying) {
+                CHECK(holds_bytes(from, "new", 3));
+                CHECK(holds_bytes(to, "old", 3) || (kind == OUT && holds_bytes(backup, "old", 3)));
+            } else {
+                CHECK(!exists(from) && holds_bytes(to, "new", 3));
+                CHECK(!exists(backup) || holds_bytes(backup, "old", 3));
+            }
+            if (done) {
+                CHECK(!f.carrying && !exists(backup));
+                break;
+            }
+            os_remove(backup);
+        }
+    }
+    os_remove(to);
+    os_remove("/Keep/SUMI0.BAK");
+    os_remove("/Keep");
+    os_remove("/Take");
 }
 
 /* Every picture of the editor equals one that is drawn from nothing. */
@@ -2332,6 +2408,7 @@ int main(void)
     strip_stays_behind();
     card_was_out();
     card_out_of_a_photo();
+    replacing();
     stage_forget();
     TEST_END();
 }
