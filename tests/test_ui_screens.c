@@ -310,7 +310,7 @@ static void tracks(void)
     s = blank();
     ui_boot(&s, UI_FRAC(0.92));
     ui_boot_key(&s, "Esc", "boot menu");
-    show("boot-key", (gfx_scene_t){0});
+    show("boot-key-en", (gfx_scene_t){0});
     s = blank();
     ui_boot(&s, UI_FRAC(0.92));
     ui_boot_key(&s, "Esc", "wybór systemu");

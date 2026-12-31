@@ -27,9 +27,9 @@ During the copy apps, the Portal and the USB drive have to be closed. Music stop
 
 ## At every start
 
-<img src="../../tests/screens/boot-key.png" width="240" alt="The SumiOS logo, progress bar and Esc shortcut for the boot menu">
+<img src="../../tests/screens/boot-key-en.png" width="240" alt="The SumiOS logo, progress bar and Esc shortcut for the boot menu">
 
-Press `Esc` when you see **Esc boot menu** below the progress bar. This opens the list even if you just put your first `.bin` file in `/firmware`. If you have a [PIN](lock.md), enter it to see the list. Opening the list installs nothing.
+Press `Esc` when you see **boot menu** below the progress bar. This opens the list even if you just put your first `.bin` file in `/firmware`. If you have a [PIN](lock.md), enter it to see the list. Opening the list installs nothing.
 
 You have 1.5 seconds to press `Esc`. If a second system is in memory or SumiOS has already seen a file on the card, you have 2 seconds and can also use `Enter` or `G0`. Without a key SumiOS starts. A menu opened at startup returns to SumiOS after 10 seconds of inactivity.
 

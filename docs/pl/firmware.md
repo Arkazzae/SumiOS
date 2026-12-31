@@ -29,7 +29,7 @@ Podczas wgrywania apki, Portal i pendrive muszą być zamknięte. Muzyka się za
 
 <img src="../../tests/screens/boot-key-pl.png" width="240" alt="Logo SumiOS, pasek postępu i klawisz Esc do wyboru systemu">
 
-Gdy pod paskiem z logo SumiOS zobaczysz **Esc wybór systemu**, naciśnij `Esc`. Otworzysz listę, nawet jeśli pierwszy plik `.bin` dopiero trafił do `/firmware`. Jeśli masz [PIN](lock.md), wpisz go, żeby zobaczyć listę. Samo otwarcie listy niczego nie wgrywa.
+Gdy pod paskiem z logo SumiOS zobaczysz **wybór systemu**, naciśnij `Esc`. Otworzysz listę, nawet jeśli pierwszy plik `.bin` dopiero trafił do `/firmware`. Jeśli masz [PIN](lock.md), wpisz go, żeby zobaczyć listę. Samo otwarcie listy niczego nie wgrywa.
 
 Na naciśnięcie `Esc` masz 1,5 sekundy. Jeśli drugi system jest w pamięci lub SumiOS widział już plik na karcie, masz 2 sekundy i działają też `Enter` oraz `G0`. Bez naciśnięcia klawisza uruchomi się SumiOS. Z otwartej przy starcie listy wrócisz do niego po 10 sekundach bezczynności.
 
