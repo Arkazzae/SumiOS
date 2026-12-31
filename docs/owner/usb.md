@@ -30,6 +30,8 @@ You can use **Files**, **Notes**, **Paint**, **Terminal** and **Settings**, and 
 
 `G0` leaves the Portal running while you use the Cardputer. The same row shows its page and the code again, and `Esc` there ends every session. While it runs, large apps, music, the USB drive, the USB keyboard and updates from the card do not start. While an app is open on the Cardputer, the page cannot install or remove apps or change accounts.
 
+The black tile in the dock opens the [live screen](../portal.md#live-screen): you see the Cardputer in the browser and can control it from the computer's keyboard. Codes and passwords do not show there.
+
 The same pages also work [over Wi-Fi](wifi.md#files-over-wi-fi), without a cable.
 
 ## Keyboard and mouse

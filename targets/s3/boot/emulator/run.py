@@ -639,7 +639,8 @@ def main():
               "@arena-card-apps", "@arena-gbc", "@arena-gameboy", "@arena-nes", "@arena-p8",
               "@arena-snes", "@arena-sms-gg", "@arena-pce", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",
-                     [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-beside", "@portal-ok"])
+                     [*startup, "@portal-link", "@portal-paired", "@portal-loaded", "@portal-private", "@portal-live",
+                      "@portal-keys", "@portal-beside", "@portal-ok"])
         loads = re.findall(rb"^R([0-9a-f]{8}) ([0-9a-f]{8})\r?$", trace, re.M)
         if len(loads) != 2:
             raise SystemExit(f"portal.raw: {len(loads)} timed loads, not 2")

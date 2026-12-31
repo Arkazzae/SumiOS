@@ -12,8 +12,11 @@
 #include "../civil.h"
 #include "../home.h"
 #include "../lock.h"
+#include "../mirror.h"
 #include "../notify.h"
 #include "../preferences.h"
+#include "../shot.h"
+#include "../show.h"
 #include "../store.h"
 #include "../vault.h"
 #include "../boot/loader/sha256.h"
@@ -74,6 +77,59 @@ bool s3_wall_offer(int64_t utc_us, int64_t earliest)
 }
 int os_zone_offset(int64_t utc) { return os_city_offset(s3_preferences()->city, utc); }
 const char *os_language(void) { return s3_preferences()->language; }
+
+/* The screen, for the real mirror.c: a slope, columns that no run makes
+ * shorter, and a square that the arrows move. Another key gives the slope its
+ * colour. From command 2030 on every turn has another picture. */
+static struct {
+    desktop_t desktop;
+    unsigned x, y, colour, time;
+    bool secret, dark, moves, shooting, down[0x10000]; /* Keys that are, by code. */
+    uint16_t held[S3_PORTAL_HELD];
+} glass = {.x = 112, .y = 60};
+static _Alignas(16) uint8_t strips[2 * 4352];
+void *s3_show_lend(size_t *size) { *size = sizeof strips; return strips; }
+bool s3_shot_busy(void) { return glass.shooting; }
+unsigned s3_strip_piece(void) { return 8; }
+bool s3_private(const desktop_t *d) { assert(d == &glass.desktop); return glass.secret; }
+void s3_strip(const desktop_t *d, unsigned x, unsigned columns, uint16_t *out)
+{
+    assert(!glass.secret && !glass.shooting && !glass.dark && d == &glass.desktop);
+    assert(columns == 8 && x % 8 == 0 && x + columns <= GFX_W && (uint8_t *)out == strips);
+    for (unsigned i = 0; i < columns; ++i)
+        for (unsigned y = 0; y < GFX_ROWS; ++y) {
+            unsigned at = x + i;
+            bool square = at - glass.x < 16 && y - glass.y < 16;
+            *out++ = y >= GFX_H ? 0xdead : square ? 0xffff :
+                     at / 16 == 4 ? (uint16_t)((at * 211 + y) * 40503u) :
+                     at / 16 == 12 ? (uint16_t)glass.time : (uint16_t)(y / 9 * 2 + glass.colour * 64);
+        }
+}
+
+/* What the runtime does with a picture and with the keys. */
+static void screen_turn(void)
+{
+    os_key_t key;
+    bool draws = glass.moves;
+    while (s3_portal_key(glass.held, &key)) {
+        if (key.kind == OS_RELEASE)
+            glass.down[key.code] = false;
+        if (glass.secret || key.kind == OS_RELEASE)
+            continue;
+        glass.down[key.code] = true;
+        draws = true;
+        if (key.code == OS_KEY_LEFT || key.code == OS_KEY_RIGHT)
+            glass.x += key.code == OS_KEY_LEFT ? -8u : 8u;
+        else if (key.code == OS_KEY_UP || key.code == OS_KEY_DOWN)
+            glass.y += key.code == OS_KEY_UP ? -8u : 8u;
+        else
+            glass.colour = key.code + key.held;
+    }
+    if (!draws || glass.dark)
+        return;
+    ++glass.time;
+    s3_mirror_shown(&glass.desktop);
+}
 
 /* The settings, and a flash that takes no more writes after command 9. */
 static bool store_full;
@@ -461,6 +517,7 @@ static void pump(void)
         ip_poll(&services, now); /* The services' own turn. */
     unsigned before = states(), reads = model.reads, writes = model.writes;
     redrawn |= s3_portal_step(now, 67, app);
+    screen_turn();
     assert(!app || os_error() == heard);
     reads = model.reads - reads;
     writes = model.writes - writes;
@@ -725,6 +782,7 @@ int main(int argc, char **argv)
     pump();
     assert(s3_portal()->state == USB_FAILED);
     stop();
+    s3_mirror_shown(&glass.desktop);
     open_link();
     finish();
     while (true) {
@@ -813,6 +871,25 @@ int main(int argc, char **argv)
             wall = INT64_MIN;
         } else if (size == 2013) {
             behind_pin = !behind_pin;
+        } else if (size == 2030) {
+            glass.moves = !glass.moves;
+        } else if (size == 2031) {
+            /* A page with a code comes up, or goes: its picture is there first. */
+            glass.secret = !glass.secret;
+            s3_mirror_moved();
+            s3_mirror_shown(&glass.desktop);
+        } else if (size == 2032) {
+            glass.dark = !glass.dark;
+            if (glass.dark)
+                s3_mirror_dark();
+            else
+                s3_mirror_shown(&glass.desktop);
+        } else if (size == 2033) {
+            glass.shooting = !glass.shooting;
+        } else if (size == 2034) {
+            for (unsigned i = 0; i < sizeof glass.down; ++i)
+                assert(!glass.down[i]); /* Every key that went down is up again. */
+            assert(!s3_portal_keys(glass.held));
         } else if (size == 2024) {
             follows = true;
         } else if (size == 2012) {

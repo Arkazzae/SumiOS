@@ -344,3 +344,13 @@ uint32_t s3_portal_wait(void)
         return view.state == USB_START ? WIFI_LOOK : SVC_NET_POLL;
     return 1;
 }
+
+bool s3_portal_key(uint16_t held[S3_PORTAL_HELD], os_key_t *out)
+{
+    return watch_key(net, held, out);
+}
+
+bool s3_portal_keys(const uint16_t held[S3_PORTAL_HELD])
+{
+    return watch_keys(net, held);
+}

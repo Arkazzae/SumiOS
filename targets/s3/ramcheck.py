@@ -158,7 +158,8 @@ def switching(program, functions, objects, word, disassemble):
     too far for a call, so code gets it with l32r. The bytes are searched, not
     a listing, in which filler can swallow the start of an instruction. Three
     bytes that would read as such an l32r count, unless the function's own
-    reading has them inside another instruction."""
+    reading has them inside another instruction, or they lie outside any
+    function in a constant that is an address of the program itself."""
     found, wrong, read = {}, [], {}
     starts = sorted(functions)
     literals, code = {}, []
@@ -182,6 +183,14 @@ def switching(program, functions, objects, word, disassemble):
                 name = OFF.get(word(at))
                 if name:
                     wrong.append(f"{o.name} holds the address of {name}, a way that cannot be followed")
+    def constant(address, content, i):
+        """Whether the three bytes lie in one word of a pool of constants."""
+        first = i - (address + i) % 4
+        if first < 0 or i + 3 > first + 4 or first + 4 > len(content):
+            return False
+        value = struct.unpack_from("<I", content, first)[0]
+        return any(s.flags & 2 and s.address <= value < s.address + s.size for s in program.sections)
+
     for address, content in code:
         for i in range(len(content) - 2):
             if content[i] & 15 != 1:
@@ -192,7 +201,8 @@ def switching(program, functions, objects, word, disassemble):
                 k = bisect.bisect_right(starts, at) - 1
                 f = functions[starts[k]] if k >= 0 else None
                 if not (f and at < f.value + f.size):
-                    wrong.append(f"0x{at:08X} turns a cache off ({name}) outside any function")
+                    if not constant(address, content, i):
+                        wrong.append(f"0x{at:08X} turns a cache off ({name}) outside any function")
                     continue
                 if f.value not in read:
                     read[f.value] = follow(f.value, f.value + f.size, disassemble)[0]

@@ -220,6 +220,41 @@ async function test(browser, language, pictures) {
     assert.equal(await onCard('/Zdjęcia/large.bin'), sha(large))
     await smooth('the card')
 
+    // The Cardputer's own screen, live, and its keys.
+    await page.locator('.dock-item.wide button').click()
+    const live = page.locator('.screen-pane')
+    // What net_bridge draws: a white square that the arrows move.
+    const lit = (x, y) => page.waitForFunction(([x, y]) =>
+      document.querySelector('.screen-pane canvas').getContext('2d').getImageData(x, y, 1, 1).data.join() === '255,255,255,255', [x, y])
+    await live.locator('.live-state.on').waitFor()
+    await lit(113, 61)
+    await live.getByRole('button', { name: w.kbdOff, exact: true }).click()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowDown')
+    await lit(135, 83)
+    await shot('live')
+    await control('private')
+    await live.getByText(w.screenPrivate, { exact: true }).waitFor()
+    assert.equal(await live.getByRole('button', { name: w.kbdOff, exact: true }).isEnabled(), false)
+    await shot('live-private')
+    await control('private')
+    await live.locator('.live-state.on').waitFor()
+    await control('dark')
+    await live.getByText(w.screenDark, { exact: true }).waitFor()
+    await control('dark')
+    await live.locator('.live-state.on').waitFor()
+    await close('screen-pane')
+    // Only one may watch. The window says so while somebody else does.
+    await page.evaluate(() => new Promise(done => {
+      window.other = new WebSocket(`ws://${location.host}/api/screen`)
+      window.other.onmessage = done
+    }))
+    await page.locator('.dock-item.wide button').click()
+    await live.getByText(w.busyLong, { exact: true }).waitFor()
+    await close('screen-pane')
+    await page.evaluate(() => window.other.close())
+    await smooth('the live screen')
+
     await page.locator('.tb-status').click()
     await page.locator('.panel-state').getByRole('button', { name: w.logout, exact: true }).click()
     await page.locator('.pair-form').waitFor()

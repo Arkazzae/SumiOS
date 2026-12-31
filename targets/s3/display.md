@@ -25,7 +25,8 @@ keeps 128 bytes of its own. Between start and stop only the calls of
 `display.h` may use the panel. `s3_panel_probe` and `s3_panel_madctl` are
 allowed between pictures, never from `s3_display_window` to the last strip:
 they raise CS. Between pictures the memory of the strips is free, which the
-[screenshot](shot.h) uses. `s3_show_lend` gives it out.
+[screenshot](shot.h) and the [live screen](mirror.h) use. `s3_show_lend` gives
+it out.
 
 There are no interrupts. A queued strip starts at the next call of
 `s3_display_send`, `_strip`, `_window` or `_poll`. No call waits for the wire

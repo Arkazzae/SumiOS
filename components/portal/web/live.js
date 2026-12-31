@@ -2,7 +2,8 @@
 import { marked } from './api.js'
 import { apply, rgba, W, H } from './codec.js'
 
-export const live = { state: 'off', pixels: new Uint16Array(W * H), frames: 0 }
+// `screen` is on, private while a code or a password is there, or off. Only then it has a picture.
+export const live = { state: 'off', screen: 'on', pixels: new Uint16Array(W * H), frames: 0 }
 const users = new Set(), others = new Set()
 let socket = null, retry = null
 const image = typeof ImageData === 'undefined' ? null : new ImageData(W, H)
@@ -30,13 +31,18 @@ function open(timer) {
   ws.binaryType = 'arraybuffer'
   socket = ws
   ws.onmessage = e => {
-    if (socket !== ws || typeof e.data === 'string') return
+    if (socket !== ws) return
+    if (typeof e.data === 'string') {
+      live.screen = JSON.parse(e.data).screen
+      if (live.screen !== 'on') live.state = 'live'
+      return tell()
+    }
     if (apply(new Uint8Array(e.data), live.pixels) > 0) frame()
   }
   ws.onclose = e => {
     if (socket !== ws) return
     socket = null
-    // 1013: two others are watching. 1008: the session ended, and the next request finds out.
+    // 1013: somebody else is watching. 1008: the session ended, and the next request finds out.
     live.state = e.code === 1013 ? 'busy' : 'off'
     tell()
     if (users.size && e.code !== 1008) retry = setTimeout(() => open(true), e.code === 1013 ? 15000 : 3000)
@@ -49,6 +55,7 @@ function close() {
   socket = null
   ws?.close()
   live.state = 'off'
+  live.screen = 'on'
   live.frames = 0
 }
 

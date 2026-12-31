@@ -28,12 +28,13 @@ def l32r_bytes(at, literal):
     return bytes((0x81, offset & 255, offset >> 8))
 
 
-def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}, sram=False, marks={}, piece=()):
+def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}, sram=False, marks={}, piece=(), far=None):
     """An ELF with these words at the start of .text and of .irom, the
     functions of 0x40 bytes, the vectors, the table of buffers, data words and
     the bytes of some instructions by address. piece has the first words of the
     piece that is copied. sram adds .sram0 with the words
-    too, marks more symbols as name: (address, size, kind)."""
+    too, marks more symbols as name: (address, size, kind). far is one more
+    section of code, as (address, bytes)."""
     words = b"".join(struct.pack("<I", v) for v in literals)
     text, irom = bytearray(words.ljust(0x800, b"\0")), bytearray(words.ljust(0x400, b"\0"))
     copied = b"".join(struct.pack("<I", v) for v in piece)[:0x40]
@@ -61,6 +62,8 @@ def image(literals=(), functions=AT, table=DATA + 16, sizes={}, data=(), code={}
              (".drom", 1, 2, DROM, b"".join(struct.pack("<I", v) for v in data), 0, 0)]
     if sram:
         parts.append((".sram0", 1, 6, SRAM, words.ljust(0x200, b"\0"), 0, 0))
+    if far:
+        parts.append((".far", 1, 6, *far, 0, 0))
     names, body, sections = b"\0", b"", [bytes(40)]
     for title, kind, flags, address, content, link, stride in parts + [(".shstrtab", 3, 0, 0, None, 0, 0)]:
         start = len(names)
@@ -261,6 +264,21 @@ class Check(unittest.TestCase):
                    helper=[("nop", ""), l32r("a8", 0)])
         self.wrong("ways holds the address of disable_d", elf=dict(data=[0, DISABLE_D]))
         self.wrong(None, elf=dict(data=[0, DISABLE_D] + [0] * ramcheck.TABLE_LIMIT))
+
+    def test_switch_in_a_constant(self):
+        """Outside the functions an address can hold the bytes of the l32r. Only
+        one of the program is taken for that, and only whole in its word."""
+        base, at = 0x42100000, 0x2F800
+        disassemble, _ = objdump({}, {})
+        for value, shift, what in ((0x42108100, 0, None), (0x42208100, 0, "outside any function"),
+                                   (0x42108100, 1, "outside any function")):
+            with self.subTest(value=hex(value), shift=shift):
+                content = bytearray(0x30000)
+                struct.pack_into("<I", content, at + shift, value)
+                place, low = at + shift + 1, value >> 16
+                struct.pack_into("<I", content, (place + 3 & ~3) - (0x10000 - low << 2), DISABLE_D)
+                found = ramcheck.check(image([ROM], far=(base, bytes(content))), disassemble)
+                self.assertEqual([what in line for line in found] if what else found, [True] if what else [])
 
     def test_bytes_inside_an_instruction(self):
         """What reads as a switch from the middle of an instruction is none."""

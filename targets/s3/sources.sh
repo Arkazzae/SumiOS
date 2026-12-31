@@ -92,7 +92,7 @@ test_files="-DS3_FILE_TEST tests/card_model.c tests/files_disk.c tests/vault_ran
 vault="vault.c vault_gcm.c crypto/ghash.c"
 hid="usb/hid.c usb/otg.c usb/turn.c"
 portal="../../components/portal/src"
-network="usb/ncm.c usb/msc.c drive.c net/portal.c net/link.c net/http.c net/networks.c net/shop.c $out/portal_web.c ip/core.c ip/tcp.c
+network="usb/ncm.c usb/msc.c drive.c net/portal.c net/link.c net/http.c net/networks.c net/shop.c $out/portal_web.c ip/core.c ip/tcp.c net/watch.c $portal/screen.c mirror.c
          $portal/auth.c $portal/request.c $portal/name.c $portal/json.c $portal/mdns.c $portal/store.c"
 awake=../../components/system/src/awake.c
 keymap=../../components/system/src/keymap.c

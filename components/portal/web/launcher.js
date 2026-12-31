@@ -3,17 +3,17 @@
 import { onCardChange } from './device.js'
 import { h } from './dom.js'
 import { fold, locale, t } from './i18n.js'
-import { deviceApps, deviceIcon, hasWebApp, launchDeviceApp } from './device-app.js'
+import { colourIcons, deviceApps, deviceIcon, hasWebApp, launchDeviceApp } from './device-app.js'
 import { iconOf } from './extensions.js'
 
-const appIcon = app => app.web
+const appIcon = (app, icons) => app.web
   ? h('img', { src: iconOf(app.id), width: 52, height: 52, alt: '' })
-  : deviceIcon(app, 'app-icon')
+  : deviceIcon(app, 'app-icon', icons[app.id])
 
 export function makeLauncher({ apps, openApp, popups, menu }) {
   const web = apps().map(({ id }) => ({ id, name: t(id), web: true }))
   const order = new Intl.Collator(locale(), { numeric: true })
-  let installed = [], generation = 0, pending = false, loading = false, device = false, open = false
+  let installed = [], icons = {}, generation = 0, pending = false, loading = false, device = false, open = false
   const input = h('input', { type: 'search', 'aria-label': t('launcherSearch'), placeholder: t('launcherSearch'),
     autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onInput: draw })
   const tabs = [['launcherWeb', false], ['launcherDevice', true]].map(([key, there]) =>
@@ -53,7 +53,7 @@ export function makeLauncher({ apps, openApp, popups, menu }) {
               { text: t('shopRun'), run: () => launch(remote) },
             ])
           } },
-        appIcon(app), h('span', { class: 'app-name', text: app.name })))
+        appIcon(app, icons), h('span', { class: 'app-name', text: app.name })))
       }
       list.append(h('section', { 'aria-label': t(title) }, query ? h('h2', { text: t(title) }) : null, grid))
     }
@@ -75,8 +75,9 @@ export function makeLauncher({ apps, openApp, popups, menu }) {
     loading = true
     status.textContent = t('launcherLoading')
     try {
-      const found = await deviceApps()
+      const [found, drawn] = await Promise.all([deviceApps(), colourIcons()])
       if (generation !== ticket) return
+      icons = drawn
       installed = [...found.values()].sort((a, b) => order.compare(a.name, b.name))
     } catch (e) {
       if (ticket === generation) problem(e.status === 503 ? 'launcherBusy' : 'launcherError')

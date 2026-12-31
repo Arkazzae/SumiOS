@@ -512,7 +512,7 @@ describe('live screen', () => {
     return new Promise((done, fail) => {
       let seen = 0
       ws.onMessage = (data, binary) => {
-        assert.ok(binary)
+        if (!binary) return assert.deepEqual(JSON.parse(data), { screen: 'on' })
         if (data[0] === 1) for (let x = data[1]; x < data[1] + data[2]; x++) columns?.add(x)
         const n = apply(data, pixels)
         if (n < 0) fail(new Error('a broken message'))
@@ -541,7 +541,7 @@ describe('live screen', () => {
     ws.binaryType = 'arraybuffer'
     const pixels = new Uint16Array(W * H)
     await new Promise((done, fail) => {
-      ws.onmessage = e => { if (apply(new Uint8Array(e.data), pixels) > 0) done() }
+      ws.onmessage = e => { if (typeof e.data !== 'string' && apply(new Uint8Array(e.data), pixels) > 0) done() }
       ws.onclose = e => fail(new Error(`closed ${e.code}`))
     })
     ws.onclose = null
@@ -549,13 +549,11 @@ describe('live screen', () => {
     ws.close()
   })
 
-  test('a third viewer is refused with 1013', async () => {
+  test('a second viewer is refused with 1013', async () => {
     const a = await open(), b = await open()
-    const c = await open()
-    const code = await new Promise(done => { c.onClose = done })
+    const code = await new Promise(done => { b.onClose = done })
     assert.equal(code, 1013)
     a.close()
-    b.close()
   })
 
   test('logging out closes the sockets of that session', async () => {

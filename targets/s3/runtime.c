@@ -43,6 +43,7 @@
 #include "shot.h"
 #ifdef S3_CARD
 #include "lock.h"
+#include "mirror.h"
 #include "torch.h"
 #endif
 #endif
@@ -183,6 +184,9 @@ static bool show(const desktop_t *d)
 #endif
     if (way.told && way.cpu != s3_display_by_cpu())
         tell_way();
+#if defined S3_BOOT_APPS && defined S3_CARD
+    s3_mirror_shown(d);
+#endif
     return ok && guarded();
 #endif
 }
@@ -231,6 +235,9 @@ typedef struct {
     uint32_t previous, button_since, dirty_since;
     bool raw, pressed, failed, torch;
     int offset;
+#if defined S3_BOOT_APPS && defined S3_CARD
+    uint16_t held[S3_PORTAL_HELD]; /* Keys that are down in the live screen. */
+#endif
 #ifdef S3_GUARD
     s3_played_t played;
 #endif
@@ -238,6 +245,9 @@ typedef struct {
 
 static void redraw(session_t *s, uint32_t now)
 {
+#if defined S3_BOOT_APPS && defined S3_CARD
+    s3_mirror_moved();
+#endif
     s3_arm(&s->tasks[REDRAW], now, 0, 0);
 }
 
@@ -539,6 +549,10 @@ static void light(void *context, uint32_t now)
     if (state == AWAKE_DARK)
         s3_send_pause();
 #endif
+#if defined S3_BOOT_APPS && defined S3_CARD
+    if (state == AWAKE_DARK)
+        s3_mirror_dark();
+#endif
     /* A completely dark torch must stay dark even when dimming has a floor. */
     s3_panel_light(level ? awake_level(state, level) : 0);
     if (next != INT64_MAX)
@@ -812,6 +826,20 @@ static __attribute__((noinline)) void switched(session_t *s, uint32_t now)
 }
 #endif
 
+#if defined S3_BOOT_APPS && defined S3_CARD
+/* The next key from the live screen in a browser. None reaches a private page,
+ * so that whoever watches can not guess the PIN or pair another browser, and
+ * none lets an app from outside in: that takes the owner at the device. */
+static __attribute__((noinline)) bool remote_key(session_t *s, os_key_t *event)
+{
+    const desktop_t *d = s->desktop;
+    while (s3_portal_key(s->held, event))
+        if (event->kind == OS_RELEASE || (!s3_private(d) && d->view != ALLOWING))
+            return true;
+    return false;
+}
+#endif
+
 static void take_input(session_t *s, uint32_t now)
 {
     desktop_t *d = s->desktop;
@@ -844,6 +872,10 @@ static void take_input(session_t *s, uint32_t now)
             input_ready = true;
         }
     }
+#if defined S3_BOOT_APPS && defined S3_CARD
+    if (!input_ready)
+        input_ready = remote_key(s, &event);
+#endif
     if (!input_ready)
         return;
     if (event.kind != OS_RELEASE)
@@ -920,9 +952,14 @@ static void input(void *context, uint32_t now)
     if (s3_shot_busy())
         return;
 #endif
+    bool more;
     do {
         take_input(s, now);
-    } while (++taken < S3_KEYS_MOST && s->desktop->keyboard && s3_keys_waiting());
+        more = s->desktop->keyboard && s3_keys_waiting();
+#if defined S3_BOOT_APPS && defined S3_CARD
+        more |= s3_portal_keys(s->held);
+#endif
+    } while (++taken < S3_KEYS_MOST && more);
 }
 
 #ifdef S3_BOOT_APPS

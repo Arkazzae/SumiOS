@@ -104,12 +104,12 @@ export function showDesk(root, loggedOut) {
     return slot
   }
   // The Cardputer itself: its clock, and its picture while the Screen window gets one. The dock
-  // asks for none, as only two viewers may watch.
+  // asks for none, as only one viewer may watch.
   let tick
   function glance() {
     const time = h('b'), canvas = h('canvas', { width: 240, height: 135, hidden: true })
     stops.push(peek(() => {
-      canvas.hidden = live.state !== 'live' || !live.frames
+      canvas.hidden = live.state !== 'live' || live.screen !== 'on' || !live.frames
       if (!canvas.hidden) draw(canvas)
     }))
     tick = () => { time.textContent = clock(localNow()) }

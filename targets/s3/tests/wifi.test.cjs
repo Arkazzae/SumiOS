@@ -33,8 +33,12 @@ async function alone(context, base) {
   for (const app of ['settings', 'files', 'notes', 'paint', 'terminal'])
     await page.locator(`.dock img[src="/icons/${app}.svg"]`).click()
   await page.locator('.win:has(.prefs) .pref-content:not([disabled]):not([hidden])').waitFor()
-  // The screen has a window too, which looks for a new connection on its own.
-  await page.evaluate(async () => (await import('/live.js')).watch(() => {}))
+  // The screen has a window too, which asks again on its own while somebody else watches.
+  await page.evaluate(async () => {
+    const other = new WebSocket(`ws://${location.host}/api/screen`)
+    await new Promise(done => { other.onmessage = done })
+    ;(await import('/live.js')).watch(() => {})
+  })
   await page.waitForTimeout(3000)
   assert.ok(asked.some(url => !url.includes('auto=1'))) // The first of each is somebody's.
   const before = asked
@@ -128,6 +132,15 @@ async function test(browser, language, width, pictures) {
     await look('vault')
     assert.equal(await control('seen', 'SV01'), false)
     assert.equal(await control('seen', 'vault.bin'), false)
+
+    // The screen shows, and nothing there sends a key.
+    await files.locator('.wx').click()
+    await page.locator('.dock-item.wide button').click()
+    const live = page.locator('.screen-pane')
+    await live.locator('.live-state.on').getByText(t.screenAir, { exact: true }).waitFor()
+    for (const name of ['kbdOff', 'screenPad'])
+      assert.equal(await live.getByRole('button', { name: t[name], exact: true }).count(), 0)
+    await look('live')
     await page.close()
     if (language === 'en' && width === 1280) await alone(browserContext, base)
     assert.deepEqual(errors, [])

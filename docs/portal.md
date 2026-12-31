@@ -159,7 +159,7 @@ Open the printed address, type the printed code and choose **Applications → We
 
 ## In the browser
 
-The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store**, **Settings** and windows of single apps. Live screen and opening an app on the device are not available.
+The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store**, **Settings** and windows of single apps, and the [live screen](#live-screen) of the Cardputer. Opening an app on the device from **Applications** is not available. Start it in the live screen with the keyboard.
 
 Open **Widgets** from the **View** menu or by right-clicking the desktop. Choose which of the clock, latest note and latest drawing to display. The browser remembers these choices for this address.
 
@@ -252,6 +252,14 @@ The default shortcuts include the following.
 - Use **Ctrl+F** to search Files, Notes, Settings or Store, **Ctrl+Enter** to create a folder, note or drawing and **Ctrl+S** to save. On Mac these also work with Command. In Files, focus a row with the arrow keys, then use **F2** to rename, **Delete** to request deletion or **Alt+T** to open the folder in Terminal.
 - Browser and system shortcuts may take priority.
 
+### Live screen
+
+Click the black tile in the dock or press **Alt+2** to see the screen of the Cardputer as it changes. **Control with keyboard** sends your keys to it. Press **Esc** twice to stop. **Controls** has the arrows, Enter and Esc for a mouse, and **Screenshot** saves a PNG.
+
+- Codes and passwords stay on the Cardputer. While one is on its screen, the window shows a note in its place and sends no keys. This is also so right after you pair a browser, as the code is still there: press `G0` on the Cardputer to go home.
+- One window at a time can watch.
+- Over Wi-Fi you see the picture and cannot send keys, because others in the network could send them too. Use the cable for that.
+
 ### Store
 
 **Store** shows the public catalogue and what is installed. **Discover** has the featured apps, the emulators and what the latest release brought. The categories are those of the Store on the Cardputer, **All** lists every app and **Installed** what the Cardputer has. Search finds an app by its name, its ID, a word of its description or its category. An app's page has pictures of its screens and says who made it, or **Official** for the project's own. For an app that is only on the Cardputer it says neither.
@@ -309,7 +317,7 @@ To work on the web pages without a device:
 node tools/portal/mock.mjs --app apps/snake
 ```
 
-It prints an address and a code: open the address and type the code. `--code 123456` makes every code the same. A few accounts of apps and networks are there at the start, unless you add `--empty`. The mock has more than the device serves: the live screen and app windows. Its Store works as on the device and trusts the `sumios.json` of the checkout. It shows the app on a simulated screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
+It prints an address and a code: open the address and type the code. `--code 123456` makes every code the same. A few accounts of apps and networks are there at the start, unless you add `--empty`. The mock has more than the device serves: app windows. Its Store works as on the device and trusts the `sumios.json` of the checkout. It shows the app on a simulated screen and keeps its card in `build/portal/card`. `make test-portal` and `make test-sumi` test the pages' code and the command line against it.
 
 ### Updating Terminal
 

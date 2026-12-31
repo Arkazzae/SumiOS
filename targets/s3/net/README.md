@@ -93,9 +93,10 @@ to use [serial transfer](../transfer.md).
   logout, listings, file GET, PUT and DELETE, new folders, moving and
   renaming, `/api/settings`, [`/api/networks`](#networks), `/api/apps`,
   [the Store](#the-store), and
-  `/api/apps?accounts=1` and `/api/service` for the accounts. Everything but
+  `/api/apps?accounts=1` and `/api/service` for the accounts, and
+  [the live screen](#the-live-screen). Everything but
   the web files, hello and pairing needs a paired session. App windows
-  and [the live screen](#the-live-screen) answer `missing`. The pages may
+  answer `missing`. The pages may
   reach two addresses outside the cable, the catalogue and its packages.
 * `/api/settings` goes through [`preferences.c`](../preferences.c), like
   the keys. A POST names the `version` that the browser has seen, which is
@@ -152,9 +153,10 @@ against that and against other computers there:
 | Only addresses of the own subnet are heard. A SYN from elsewhere gets no answer. | `near` of the listener in [the stack](../ip/README.md) |
 | A request has to name our address or our mDNS name in `Host`. A page from elsewhere that points its own name here (DNS rebinding) gets `421`. | [http.c](http.c) |
 | Adding a network, every secret of an account and the list and the files of `/passwords` answer `403 cable`. The page says to use the cable. | `cable`, `typed` and `hidden` in [http.c](http.c) |
+| The live screen shows the picture and takes no key. Watching does not count as use. | `message` in [watch.c](watch.c) |
 | Three wrong codes delay the next one, as over the cable. The tenth ends the Portal. | `WRONG_CODES` |
 | Ten minutes without a request end it. What a timer of the open page asks for has `auto=1` in its query, with every request that follows from it, and does not count. Neither does a request without a session. Whatever has no mark counts, so a timer that lacks it keeps the Portal on and cuts nobody off. | `FORGOTTEN` |
-| A connection without a session ends 30 seconds after its request, however its bytes come. So no host keeps the eight places from the owner. The largest file of the page, 33 KB, needs 1.1 KB/s for that. | `moved` in [http.c](http.c) |
+| A connection without a session ends 30 seconds after its request, however its bytes come. So no host keeps the eight places from the owner. The largest file of the page, 24 KB, needs 0.8 KB/s for that. | `moved` in [http.c](http.c) |
 | The clock of a browser is taken only while the device has none. Over the cable it also corrects one that is wrong. | `take_time` in [http.c](http.c) |
 | It ends when Wi-Fi goes or is turned off, and holds Wi-Fi on until then. | `over_wifi` in [portal.c](portal.c) |
 
@@ -175,6 +177,7 @@ ends or that session signs out, the cookie does what the browser may do:
 * Read, change and delete files on the card. The vault in `/passwords` cannot be
   listed, downloaded or changed, and `/accounts` is not served at all.
 * Change the settings and forget a saved network.
+* See the screen, except for [private pages](#the-live-screen). No key works there.
 * See the servers and names of app accounts, never a stored secret, and remove
   accounts, or give and take back an app's permission to connect to its servers.
 * Install, update and [remove apps](#the-store). Only packages that the signed
@@ -427,28 +430,28 @@ rate on a real cable has not been measured.
 
 ## The live screen
 
-`/api/screen` answers `missing`. This is what it will need, so that other
-work leaves room for it:
+`GET /api/screen` becomes a WebSocket for one browser, in [`watch.c`](watch.c).
+It sends the picture of the device and takes keys. The messages are those of
+[`screen.c`](../../../components/portal/src/screen.c).
 
-* The WebSocket keeps one of the eight connections for as long as it is
-  open. The desktop needs six, so there is room for one viewer.
-* A picture is 64,800 bytes and the Portal has no room for it. It goes out
-  in columns between two pictures of the device and is never whole in memory.
-* The pairing code is only on the Portal's own page, Settings, Portal. No notice, no
-  other page and no answer has it. So the live screen sends an empty picture
-  while that page is in front (`portal` in [`desktop.h`](../desktop.h)):
-  whoever watches must not be able to pair another browser. A key from the
-  browser must not reach that page either.
-* The Portal calls the shell for three things. None of them exists yet.
-
-```c
-/* Draws columns of the screen into out, 135 pixels each. Changes nothing. */
-bool s3_screen_strip(unsigned x, unsigned columns, uint16_t *out);
-/* Another number means another picture. */
-uint32_t s3_screen_version(void);
-/* A key from the browser. Called in a step, never while drawing. */
-void s3_screen_key(int key);
-```
+* It keeps one of the eight connections for as long as it is open. The desktop
+  needs six, so there is one viewer. The next one is told so with `1013`.
+* A picture is 64,800 bytes and the Portal has no room for it. So
+  [`mirror.c`](../mirror.c) composes it again between two pictures of the
+  device, eight columns at a time, in the [strips](../display.md) that are free
+  then. A checksum for each group says whether the browser has it already. Only
+  groups that changed go out, at most 15 times a second.
+* A text message says what is on the screen: `{"screen":"on"}`, `"private"` or
+  `"off"`. `private` stands for every page that the [screenshot](../shot.h)
+  leaves out as well, such as the code of the Portal, a PIN or the password of a
+  network. No picture and no key goes through meanwhile, so whoever watches can
+  not pair another browser. A key does not answer the question whether an app
+  from elsewhere may run either.
+* Keys wait in a queue of eight, and the runtime takes them like those of the
+  keyboard. It keeps which of them are down. When the browser goes away, they
+  are released.
+* The connection pings every 10 seconds. One without an answer ends like any
+  other.
 
 ## Tests
 
@@ -478,7 +481,9 @@ by hand, like the browser tests of the full Portal:
 * [`desktop.test.cjs`](../tests/desktop.test.cjs) pairs, loads the desktop
   three times and uses Files as a person would, in every language: a
   file there and back, replaced, renamed and refused, a folder in pieces,
-  the card pulled out during an upload. It fails when one connection was
+  the card pulled out during an upload. In the live screen it moves a square
+  with the arrows and meets a private page, a dark screen and another viewer.
+  It fails when one connection was
   not answered at once or one request failed. `BROWSER=webkit` runs it in
   WebKit. Firefox has not been tried.
 * [`settings.test.cjs`](../tests/settings.test.cjs) opens Settings at 360
@@ -496,11 +501,13 @@ by hand, like the browser tests of the full Portal:
   what the Reader keeps, and a song and a recording that play from the middle.
 * [`wifi.test.cjs`](../tests/wifi.test.cjs) opens the Portal of the simulated
   Wi-Fi link at 390 and 1280 pixels in every language: what the page says of the
-  link, and that no password or key leaves it.
+  link, that no password or key leaves it, and the live screen without keys.
 
 `make test-s3-apps` boots [a separate QEMU disk](../boot/portal_session.c),
 opens the Portal through the keyboard, pairs over USB, checks code rotation,
-loads a picture and exits before the last reply is acknowledged. The packager rejects the
+loads a font and exits before the last reply is acknowledged. The live screen
+runs there on the real desktop: private beside the code, then whole on the home
+screen, and an app opens with keys from the browser. The packager rejects the
 test USB controller and deterministic random source in board images.
 Physical enumeration, host compatibility, transfer rates and reconnecting
 USB Serial/JTAG still require hardware testing. So do the speed, the range and

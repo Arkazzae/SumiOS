@@ -237,11 +237,14 @@ static bool serve(s3_net_t *net, client_t *c)
     if (net->failed || silent(net, c))
         return worked;
     /* A client may half-close after its request, not before. */
-    bool early = (ip_tcp_events(t) & IP_TCP_EOF) && (h->state == HTTP_HEAD || h->state == HTTP_BODY);
+    bool early = (ip_tcp_events(t) & IP_TCP_EOF) && !c->closing &&
+                 (h->state == HTTP_HEAD || h->state == HTTP_BODY || h->state == HTTP_WATCH);
     if (c->cut || early || (int32_t)(net->now - h->until) >= 0) {
         cut(net, c);
         return worked;
     }
+    if (h->state == HTTP_WATCH && !c->closing)
+        worked |= watch_step(net, c);
     while (h->state == HTTP_REPLY && !c->closing) {
         uint8_t *space;
         size_t room = ip_tcp_space(t, &space);
@@ -265,10 +268,11 @@ static bool serve(s3_net_t *net, client_t *c)
     return worked;
 }
 
+/* Nobody waits for anything. Who watches the screen may do so for hours. */
 static bool idle(const s3_net_t *net)
 {
     for (unsigned i = 0; i < CLIENTS; ++i)
-        if (net->clients[i].tcp.state != IP_TCP_FREE)
+        if (net->clients[i].tcp.state != IP_TCP_FREE && net->clients[i].http.state != HTTP_WATCH)
             return false;
     return true;
 }

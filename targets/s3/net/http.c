@@ -133,7 +133,7 @@ bool http_done(const http_t *h)
 
 bool http_over(const http_t *h)
 {
-    return h->state == HTTP_REPLY && http_done(h) && h->used == h->expected;
+    return h->state == HTTP_WATCH || (h->state == HTTP_REPLY && http_done(h) && h->used == h->expected);
 }
 
 /* --- Answers --- */
@@ -1089,11 +1089,13 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
     portal_method_t verb = portal_method(method);
     portal_route_t r = portal_route(verb, target, strlen(target));
     char *host = NULL, *origin = NULL, *auth = NULL, *cookie = NULL, *length = NULL, *match = NULL,
-         *agent = NULL, *coding = NULL, *range = NULL, *condition = NULL;
+         *agent = NULL, *coding = NULL, *range = NULL, *condition = NULL,
+         *upgrade = NULL, *key_given = NULL, *protocol = NULL;
     const struct { const char *name; char **value; } known[] = {
         {"Host", &host}, {"Origin", &origin}, {"Authorization", &auth}, {"Cookie", &cookie},
         {"Content-Length", &length}, {"If-None-Match", &match}, {"User-Agent", &agent},
         {"Transfer-Encoding", &coding}, {"Range", &range}, {"If-Range", &condition},
+        {"Upgrade", &upgrade}, {"Sec-WebSocket-Key", &key_given}, {"Sec-WebSocket-Version", &protocol},
     };
     for (;;) {
         char *key = line(&cursor);
@@ -1298,7 +1300,12 @@ static void request(s3_net_t *net, http_t *h, uint8_t *buffer)
             move(net, h, buffer, to);
         return;
     }
-    default: /* The live screen. */
+    case PORTAL_SCREEN:
+        if (!upgrade || !same(upgrade, "websocket") || !protocol || strcmp(protocol, "13") ||
+            !key_given || strlen(key_given) != 24 || h->expected)
+            return invalid(net, h, buffer);
+        return watch_open(net, h, buffer, key_given);
+    default:
         return missing(net, h, buffer);
     }
 }
@@ -1394,6 +1401,16 @@ static unsigned body(s3_net_t *net, http_t *h, const uint8_t *data, unsigned siz
 unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size, uint8_t *buffer)
 {
     unsigned took = size; /* Bytes after the request are dropped, never parsed again. */
+    if (h->state == HTTP_WATCH) {
+        /* Its answers to our pings say that it is there. Watching is no use of
+         * the Portal over Wi-Fi, which asked() counts. */
+        if (!current(net, h) && !h->live.end)
+            h->live.end = 1008;
+        took = watch_input(net, h, data, size);
+        if (took)
+            h->until = net->now + QUIET;
+        return took;
+    }
     if (h->state != HTTP_HEAD && h->state != HTTP_REPLY && !current(net, h)) {
         h->session = -1;
         error(net, h, buffer, "401 Unauthorized", "auth");
@@ -1405,7 +1422,7 @@ unsigned http_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size
     case HTTP_LIST: list(net, h, buffer); break;
     case HTTP_SEEK: seek(net, h, buffer); break;
     case HTTP_SHOP: shopped(net, h, buffer, shop_step(net->room, h->file)); break;
-    case HTTP_REPLY: return took;
+    default: return took;
     }
     if (took || h->state == HTTP_REPLY) {
         moved(net, h);

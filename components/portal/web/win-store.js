@@ -4,7 +4,7 @@
 // an app from a file on the card.
 import { get, q, request } from './api.js'
 import { devStore, download, packageURL, revision, signedList, storeRoot } from './store-package.js'
-import { deviceApps, deviceIcon, unpack } from './device-app.js'
+import { colourIcons, deviceApps, deviceIcon, unpack } from './device-app.js'
 import { cardChanged } from './device.js'
 import { h, icon } from './dom.js'
 import { EN, errorText, fold, language, locale, t } from './i18n.js'
@@ -414,9 +414,7 @@ export function makeStore(body, { frame }, first) {
     clearTimeout(quiet)
     quiet = setTimeout(() => { toast.hidden = true }, bad ? 8000 : 4500)
   }
-  const ico = (a, size = '') => icons[a.id]
-    ? h('span', { class: 'shop-ico ' + size, 'aria-hidden': 'true' }, h('img', { src: 'data:image/svg+xml,' + encodeURIComponent(icons[a.id]), alt: '' }))
-    : deviceIcon(a, 'shop-ico ' + size)
+  const ico = (a, size = '') => deviceIcon(a, 'shop-ico ' + size, icons[a.id])
   const shots = a => ids(shown[a.id]?.[language()] ?? shown[a.id]?.en).filter(path => /^(pictures\/)?[a-z0-9-]+\.png$/.test(path))
   // A screen of the app from the catalogue, or its icon while there is none.
   function pic(a, i = 0, alt = '', tinted) {
@@ -483,7 +481,7 @@ export function makeStore(body, { frame }, first) {
       opener(lead, 'shop-shot', pic(lead, 0, t('shopScreen', { name: lead.name }), box)))
       out.push(box)
     }
-    if (picks.length) out.push(h('div', { class: 'shop-tiles' }, picks.map(id => tile(apps.get(id)))))
+    if (picks.length) out.push(h('div', { class: 'shop-tiles shop-picks' }, picks.map(id => tile(apps.get(id)))))
     const emulators = shelf('emulators')
     if (emulators.length) out.push(reel(t('shopGames'), emulators.map(a => tile(a, shown[a.id]?.game && t('shopGame', { name: shown[a.id].game })))))
     if (fresh) out.push(section(t('shopNewIn', { version: fresh.version }), null, h('div', { class: 'shop-minis' }, fresh.apps.map(id => mini(apps.get(id))))))
@@ -577,7 +575,7 @@ export function makeStore(body, { frame }, first) {
     if (facts.length) out.push(h('dl', { class: 'shop-facts' }, facts))
     const more = a.category ? shelf(a.category) : []
     if (more.length > 1) out.push(section(t('shopSame'), btn(`${t('shopCat_' + a.category)} (${more.length})`, () => go(a.category), 'shop-link', { 'data-key': 'more' }),
-      h('div', { class: 'shop-tiles' }, more.filter(b => b !== a).slice(0, 3).map(b => tile(b)))))
+      h('div', { class: 'shop-tiles shop-picks' }, more.filter(b => b !== a).slice(0, 4).map(b => tile(b)))))
     return out
   }
   function fromFile(f) {
@@ -686,7 +684,7 @@ export function makeStore(body, { frame }, first) {
       api = device.api
       sha = await revision()
       const [index, more, mine, drawn] = await Promise.all([catalogue(sha).catch(() => null), published('apps/showcase.json', sha, 8000).catch(() => null),
-        deviceApps(), Object.keys(icons).length ? icons : get('/app-icons.json').catch(() => ({}))])
+        deviceApps(), colourIcons()])
       try { listed = offers(index, api, device.services) } catch { listed = null }
       shown = more ?? {}
       icons = drawn
@@ -694,8 +692,10 @@ export function makeStore(body, { frame }, first) {
       for (const [id, a] of added) installed.set(id, { ...installed.get(id), ...a })
       gather()
       featured = ids(index?.featured).filter(id => apps.has(id) && !apps.get(id).incompatible)
-      picks = featured.slice(1).filter(id => !installed.has(id)).slice(0, 3)
       const news = ids(index?.new?.apps).filter(id => apps.has(id))
+      // The new ones fill the row up where the owner has some of the featured already.
+      picks = [...new Set([...featured.slice(1), ...news])]
+        .filter(id => id !== featured[0] && !installed.has(id) && !apps.get(id).incompatible).slice(0, 4)
       fresh = listed && news.length && typeof index.new.version === 'string' ? { version: index.new.version.replace(/^[\d.]+-/, ''), apps: news } : null
     } catch (e) {
       if (!disposed) body.replaceChildren(h('div', { class: 'shop-loading', role: 'alert' }, error(e), btn(t('shopRefresh'), load)))

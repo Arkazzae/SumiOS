@@ -372,10 +372,13 @@ progress::-moz-progress-bar { background: var(--main); }
   border-radius: 12px; font-weight: 500; font-size: 13.5px; line-height: 1.25; text-align: center; outline-offset: -2px;
 }
 .app-tile:is(:hover, :focus-visible) { background: var(--ctl); }
-.app-tile img, .app-icon { width: 52px; height: 52px; }
+.app-tile > img, .app-icon { width: 52px; height: 52px; }
 .app-name { max-width: 100%; overflow-wrap: anywhere; }
 .device-icon { border-radius: 26%; display: grid; place-items: center; color: #fff; font-size: 24px; background: linear-gradient(160deg, var(--top), var(--bottom)); }
 .device-icon svg { width: 68%; height: auto; }
+.colour-icon { border-radius: 26%; display: grid; place-items: center; background: var(--deep); }
+.colour-icon img { width: 72%; height: 72%; display: block; }
+:is(.app-tile, .hit) .colour-icon { background: var(--row); }
 .device-icon.blue { --top: #44bdff; --bottom: #064ad9; }
 .device-icon.green { --top: #58de96; --bottom: #087c57; }
 .device-icon.violet { --top: #b081ff; --bottom: #4a43d0; }
@@ -506,6 +509,8 @@ progress::-moz-progress-bar { background: var(--main); }
   border-radius: 8px; outline: 2px solid transparent; outline-offset: 3px;
 }
 .live.ring { outline-color: var(--ink); }
+.live-box:has(.live-note:not([hidden])) .live { filter: brightness(0); }
+.live-note { position: absolute; margin: 0; padding: 20px; max-width: 42ch; text-align: center; line-height: 1.5; color: #d6d8dc; }
 .hint { font-size: 12px; line-height: 1.35; color: var(--dim); text-align: right; max-width: 190px; }
 .live-pad, .live-actions { justify-content: center; }
 .live-actions .btn { padding-inline: 12px; }

@@ -8,6 +8,8 @@
 #include "portal/json.h"
 #include "portal/mdns.h"
 #include "portal/path.h"
+#include "portal/screen.h"
+#include "sumios/key.h"
 #include "usb_dhcp.h"
 
 /* Fixed working set, in memory that only the Portal's mode has. A
@@ -29,13 +31,32 @@ enum {
     WRONG_CODES = 10,     /* That end it, however far apart they come. */
 };
 
-enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_SEEK, HTTP_SHOP, HTTP_REPLY };
+enum { HTTP_HEAD, HTTP_WAIT, HTTP_BODY, HTTP_LIST, HTTP_SEEK, HTTP_SHOP, HTTP_REPLY, HTTP_WATCH };
+
+/* The browser that watches the screen, see watch.c. */
+enum { LIVE_KEYS = 8 };
+typedef struct {
+    portal_tracker_t sent; /* What it has of the picture. */
+    uint32_t began;        /* The look at the columns. */
+    uint32_t pinged;
+    struct { uint16_t code; uint8_t held, kind; } keys[LIVE_KEYS]; /* For the shell. */
+    uint16_t end;             /* Why it is to end, a code of WebSocket. */
+    uint8_t first, count;     /* In keys. */
+    uint8_t at;               /* The next eight columns, 0 between two looks. */
+    uint8_t told;             /* An s3_mirror_t, plus one. */
+    bool looked, some, echo;  /* At any picture, something changed, and frame goes back. */
+    bool met;                 /* The shell has asked it for keys. */
+    uint8_t used, frame[64];  /* What has come of a message. */
+} watch_t;
 
 /* One request and its answer, apart from what carries them. The carrier
  * lends http_input a buffer of SEND bytes that nothing has been sent from
  * yet: the head is read there and the answer begins there. */
 typedef struct {
-    char path[PORTAL_PATH_MAX + 1]; /* The browser's name while it pairs. */
+    union {
+        char path[PORTAL_PATH_MAX + 1]; /* The browser's name while it pairs. */
+        watch_t live;                    /* In HTTP_WATCH, which has no path. */
+    };
     uint8_t hash[32];
     os_file_t *file;
     const uint8_t *from; /* What follows the buffer when it is no file. */
@@ -54,6 +75,7 @@ typedef struct {
     bool alone;  /* A timer of the page asks, and not its owner. */
     uint8_t state; /* HTTP_HEAD and so on. A byte, as the plan of the RAM has no room for more. */
 } http_t;
+_Static_assert(sizeof(watch_t) <= PORTAL_PATH_MAX + 1, "a viewer in the place of a path");
 
 typedef struct {
     ip_tcp_t tcp;
@@ -131,6 +153,15 @@ int http_output(s3_net_t *net, http_t *h, uint8_t *out, unsigned room);
 bool http_done(const http_t *h); /* The answer is out. */
 bool http_over(const http_t *h); /* And the request had come to its end. */
 void http_end(s3_net_t *net, http_t *h);
+
+/* The live screen. The answer to `key` of the browser, into `buffer`. */
+void watch_open(s3_net_t *net, http_t *h, uint8_t *buffer, const char *key);
+unsigned watch_input(s3_net_t *net, http_t *h, const uint8_t *data, unsigned size);
+/* At most one message goes out. True when there was work. */
+bool watch_step(s3_net_t *net, client_t *c);
+/* As s3_portal_keys and s3_portal_key, with `net` NULL after the end. */
+bool watch_keys(const s3_net_t *net, const uint16_t held[S3_PORTAL_HELD]);
+bool watch_key(s3_net_t *net, uint16_t held[S3_PORTAL_HELD], os_key_t *out);
 
 static inline unsigned be16(const uint8_t *p) { return p[0] * 256u + p[1]; }
 static inline uint32_t be32(const uint8_t *p) { return (be16(p) << 16) | be16(p + 2); }

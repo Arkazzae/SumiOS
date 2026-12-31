@@ -63,8 +63,6 @@
 
 /* Colour icons on the dark tile of the launcher, and the plain ones that apps bring themselves */
 .shop-ico { flex: none; width: 44px; height: 44px; border-radius: 26%; display: grid; place-items: center; }
-.shop-ico:not(.device-icon) { background: var(--tile); }
-.shop-ico img { width: 72%; height: 72%; display: block; }
 .shop-ico.device-icon { font-size: 20px; font-weight: 700; }
 .shop-ico.s { width: 36px; height: 36px; }
 .shop-ico.l { width: 72px; height: 72px; }
@@ -85,7 +83,7 @@
 .shop-lead > div { flex: 1; min-width: 0; padding: 24px; display: flex; flex-direction: column; align-items: flex-start; }
 .shop-lead h3 { font-size: 27px; line-height: 1.12; letter-spacing: -.03em; font-weight: 700; margin: 14px 0 8px; overflow-wrap: anywhere; }
 .shop-lead p { font-size: 15px; line-height: 1.45; }
-.shop-lead .shop-ico:not(.device-icon) { background: #00000047; }
+.shop-lead .colour-icon { background: #00000047; }
 .shop-foot { margin-top: auto; padding-top: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .shop-foot > span:last-child { font-size: 13px; color: #ffffffd9; font-variant-numeric: tabular-nums; }
 .shop-shot { flex: none; width: 480px; max-width: 100%; padding: 0; border: 0; border-radius: 0 16px 16px 0; background: none; align-self: flex-start; }
@@ -156,6 +154,17 @@
 .shop-ask p { color: var(--soft); line-height: 1.5; }
 .shop-ask form { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 
+/* Three apps in a row, or two rows of two. A large window has four in a row and the first
+   picture three times its size. */
+.shop-picks > :nth-child(4) { display: none; }
+@container ((min-width: 554px) and (max-width: 817px)) or ((min-width: 901px) and (max-width: 1053px)) { .shop-picks > :nth-child(4) { display: block; } }
+@container (min-width: 1330px) {
+  .shop-view { width: calc(4 * var(--col) + 3 * var(--gap)); }
+  .shop-shot, .shop-stage > .shop-pic { width: 720px; }
+  .shop-lead h3 { font-size: 34px; }
+  .shop-lead p { font-size: 16px; }
+  .shop-picks > :nth-child(4) { display: block; }
+}
 @container (max-width: 900px) {
   .shop-frame { flex-direction: column; }
   .shop-side { width: auto; }

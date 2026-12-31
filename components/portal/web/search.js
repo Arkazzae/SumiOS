@@ -1,7 +1,7 @@
 // The search over the desktop: apps, the apps of the Cardputer and what is on the card by name,
 // and the text of notes. Only the field shows until something is typed.
 import { list, text } from './api.js'
-import { deviceApps, deviceIcon, launchDeviceApp } from './device-app.js'
+import { colourIcons, deviceApps, deviceIcon, launchDeviceApp } from './device-app.js'
 import { onCardChange } from './device.js'
 import { h, icon } from './dom.js'
 import { iconOf } from './extensions.js'
@@ -27,9 +27,12 @@ export function makeSearch({ apps, openApp, popups }) {
 
   // The card is read when the search first opens and after something on it changed.
   async function read() {
-    const now = found = { files: [], device: [], since: Date.now() }
+    const now = found = { files: [], device: [], icons: {}, since: Date.now() }
     const fresh = () => found === now
-    deviceApps().then(all => { now.device = [...all.values()]; if (fresh()) draw() }, () => {})
+    Promise.all([deviceApps(), colourIcons()]).then(([all, icons]) => {
+      Object.assign(now, { device: [...all.values()], icons })
+      if (fresh()) draw()
+    }, () => {})
     for (const [folder, app, ending] of KINDS) {
       let entries = []
       try { ({ entries } = await list(folder)) } catch {}
@@ -68,7 +71,7 @@ export function makeSearch({ apps, openApp, popups }) {
       icon: () => h('img', { src: iconOf(f.app), alt: '', width: 32, height: 32 }),
       run: () => openApp(f.app, f.path) })).sort(first)
     const device = (found?.device ?? []).filter(a => named(a.id, a.name)).map(a => ({ title: a.name, about: t('launcherDevice'),
-      icon: () => deviceIcon(a, 'hit-icon'), run: async () => {
+      icon: () => deviceIcon(a, 'hit-icon', found?.icons[a.id]), run: async () => {
         try {
           await launchDeviceApp(a.id)
           openApp('screen', 'resume')

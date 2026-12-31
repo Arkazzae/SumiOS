@@ -1,4 +1,4 @@
-// Apps installed on the Cardputer share their icons and launch action in Store and Applications.
+// Apps installed on the Cardputer share their icons and launch action in Store, Applications and search.
 import { get, request } from './api.js'
 import { refresh } from './device.js'
 import { h, icon } from './dom.js'
@@ -25,7 +25,14 @@ export function unpack(parts) {
 
 const colours = ['blue', 'green', 'violet', 'pink', 'orange', 'cyan']
 
-export function deviceIcon(app, cls) {
+// The colour icons that the Cardputer's launcher has too, by app ID.
+let colour = null
+export const colourIcons = () => colour ??= get('/app-icons.json').catch(() => { colour = null; return {} })
+
+// The colour icon on a dark tile, or the plain one that the app brings itself.
+export function deviceIcon(app, cls, svg) {
+  if (svg) return h('span', { class: cls + ' colour-icon', 'aria-hidden': 'true' },
+    h('img', { src: 'data:image/svg+xml,' + encodeURIComponent(svg), alt: '' }))
   const index = [...app.id].reduce((n, c) => n + c.charCodeAt(0), 0) % colours.length
   const path = app.path ?? unpack([app.icon || ''])
   return h('span', { class: cls + ' device-icon ' + colours[index], 'aria-hidden': 'true' },

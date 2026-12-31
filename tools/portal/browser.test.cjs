@@ -88,7 +88,7 @@ async function desktop(page, portal, language, shot) {
   assert(await page.locator('.app-tile').count() >= 14)
   assert.equal(await deviceApp.count(), 0)
   await page.getByRole('button', { name: strings.launcherDevice, exact: true }).click()
-  await page.locator('.app-icon svg').first().waitFor()
+  await page.locator('.app-icon.colour-icon img').first().waitFor()
   assert(await deviceApp.count() >= 2)
   assert.equal(await page.locator('.app-tile').count(), await deviceApp.count())
   await shot('launcher')
@@ -377,7 +377,7 @@ async function test(browser, language, storeFlash) {
     assert.equal(await one('.shop-lead h3').innerText(), nameOf(index.featured[0]))
     await page.waitForFunction(() => document.querySelector('.shop-lead img[width]')?.naturalWidth === 240 &&
       document.querySelector('.shop-lead').style.getPropertyValue('--g1'))
-    assert.equal(await count('.shop-lead + .shop-tiles .shop-tile'), 3)
+    assert.equal(await count('.shop-lead + .shop-tiles .shop-tile'), 4)
     assert.equal(await count('.shop-mini'), index.new.apps.length)
     assert.equal(await number('updates'), '2')
     for (const id of ['calculator', 'level']) assert((await one('.shop-notice').innerText()).includes(nameOf(id)))

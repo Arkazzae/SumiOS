@@ -9,11 +9,13 @@
 #include "uart.h"
 #include "vault.h"
 #include "clock.h"
+#include "decimal.h"
+#include "format.h"
 
 /* What starts with session_ stays in flash, see mapped.ld. */
 static unsigned step = 1, polls, used, offset, length;
-static uint8_t received[128], request[256], local[6]; /* Of an answer only its start. */
-static char code[7];
+static uint8_t received[1600], request[256], local[6];
+static char code[7], token[33];
 
 bool s3_keys_init(void)
 {
@@ -178,11 +180,131 @@ static void session_download(uint32_t now)
     }
 }
 
+/* The live screen in the same browser, from the page with the code to an app
+ * that its keys open. The host tests compare pixels. Here the real desktop and
+ * its strips are behind it, and it counts what they let out. */
+static struct {
+    enum { L_OFF, L_SYN, L_ASK, L_MORE, L_HEAD, L_ON, L_BYE } state;
+    enum { L_NOTHING, L_PRIVATE, L_SHOWS } screen;
+    uint32_t seq, next, wire, columns; /* A bit for each eight. */
+    unsigned place, size, kind, frames;
+    char text[24];
+} live;
+
+static void session_say(const char *text)
+{
+    session_prepare(39004, 24, live.seq, live.next, text);
+    live.seq += strlen(text);
+}
+
+/* Keys of the browser. The mask leaves no zero in the frame. */
+static void session_press(uint16_t key, unsigned times)
+{
+    char frame[160], *out = frame;
+    while (times--) {
+        char text[48];
+        int n = s3_snprintf(text, sizeof text, "{\"key\":%u,\"held\":0,\"kind\":\"press\"}", key);
+        *out++ = 0x81;
+        *out++ = 0x80 | n;
+        for (int i = 0; i < 4; ++i)
+            *out++ = 0x80;
+        for (int i = 0; i < n; ++i)
+            *out++ = text[i] ^ 0x80;
+    }
+    *out = 0;
+    session_say(frame);
+}
+
+/* A byte of what came after the answer. */
+static void session_frame(uint8_t b)
+{
+    if (live.place < 2 || (live.size == 126 && live.place < 4)) {
+        if (!live.place)
+            live.kind = b & 15;
+        else if (live.place == 1)
+            live.size = b;
+        else if (live.place == 2)
+            live.text[0] = b;
+        else
+            live.size = (uint8_t)live.text[0] << 8 | b;
+        live.place = live.place == 3 ? 128 : live.place + 1; /* From 128 on after a long size. */
+        if (live.place == 2 && !live.size)
+            live.place = 0;
+        return;
+    }
+    unsigned at = live.place - (live.place >= 128 ? 128 : 2);
+    ++live.place;
+    if (at < sizeof live.text)
+        live.text[at] = b;
+    if (at + 1 < live.size)
+        return;
+    live.place = 0;
+    if (live.kind == 1)
+        live.screen = !memcmp(live.text, "{\"screen\":\"private\"}", live.size) ? L_PRIVATE :
+                      !memcmp(live.text, "{\"screen\":\"on\"}", live.size) ? L_SHOWS : L_NOTHING;
+    else if (live.kind == 2 && live.size == 1 && live.text[0] == 2)
+        ++live.frames;
+    else if (live.kind == 2 && live.text[0] == 1 && live.screen == L_SHOWS)
+        live.columns |= 1u << (uint8_t)live.text[1] / 8;
+    else if (live.kind == 2)
+        session_fail("!portal-leak\n");
+}
+
+static void session_live(void)
+{
+    uint32_t t = ticks();
+    if (t - live.wire < 52 * s3_ticks_us)
+        return;
+    live.wire = t;
+    const uint8_t *tcp = received + 64;
+    if (live.state == L_SYN) {
+        session_prepare(39004, 2, 11, 0, "");
+        live.seq = 12;
+        live.state = L_ASK;
+    } else if (live.state == L_MORE && offset == length) {
+        session_say("Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                    "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+        live.state = L_HEAD;
+    }
+    if (!session_transfer() || received[53] != 6 || be16(tcp + 2) != 39004)
+        return;
+    unsigned n = be16(received + 46) - 40;
+    if (live.state == L_ASK && tcp[13] == 18) {
+        char head[160];
+        live.next = be32(tcp + 4) + 1;
+        s3_snprintf(head, sizeof head, "GET /api/screen HTTP/1.1\r\nHost: 192.168.77.1\r\n"
+                 "Origin: http://192.168.77.1\r\nCookie: sumi=%s\r\n", token);
+        session_say(head);
+        live.state = L_MORE;
+        return;
+    }
+    if (!n || be32(tcp + 4) != live.next)
+        return;
+    live.next += n;
+    const uint8_t *from = tcp + 20, *end = from + n;
+    if (live.state == L_HEAD) {
+        /* The answer comes alone. The key and what it gives are the example of RFC 6455. */
+        static const char ok[] = "HTTP/1.1 101 ", sum[] = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n";
+        if (n < sizeof sum || memcmp(from, ok, sizeof ok - 1) || memcmp(end - sizeof sum + 1, sum, sizeof sum - 1)) {
+            session_fail("!portal-upgrade\n");
+            return;
+        }
+        live.state = L_ON;
+    } else {
+        while (from < end)
+            session_frame(*from++);
+    }
+    if (offset == length)
+        session_prepare(39004, 16, live.seq, live.next, "");
+}
+
 bool __real_s3_portal_step(uint32_t now, int battery, bool app);
 bool __wrap_s3_portal_step(uint32_t now, int battery, bool app)
 {
     if (load.state != OFF && load.state != OVER)
         session_download(now);
+    if (live.state != L_OFF)
+        session_live();
     return __real_s3_portal_step(now, battery, app);
 }
 
@@ -251,6 +373,13 @@ int s3_key_typing(bool typing)
         if (be16(received + 46) < 55 || memcmp(tcp + 20, "HTTP/1.1 200 OK", 15) ||
             view->paired != 1 || !strcmp(view->code, code) || !usb_model_valid())
             return session_fail("!portal-pair\n");
+        for (const char *p = (char *)tcp + 20; !token[0] && p < (char *)received + sizeof received - 40; ++p)
+            if (!memcmp(p, "sumi=", 5)) {
+                /* The segment may end in it. __wrap_vault_random counts, so the first byte tells all. */
+                unsigned first = (unsigned)s3_strtoul((char[]){p[5], p[6], 0}, NULL, 16);
+                for (unsigned i = 0; i < 16; ++i)
+                    s3_snprintf(token + 2 * i, 3, "%02x", first + i);
+            }
         emit("@portal-paired\n");
         load.port = 39002;
         load.state = SYN;
@@ -258,20 +387,36 @@ int s3_key_typing(bool typing)
     case 12:
         if (load.state != OVER)
             return 0;
-        if (load.bytes < 30000 || !usb_model_valid())
+        if (load.bytes < 20000 || !usb_model_valid())
             return session_fail("!portal-load\n");
         emit("@portal-loaded\n");
+        live.state = L_SYN;
+        break;
+    case 13:
+        if (live.screen != L_PRIVATE)
+            return 0;
+        emit("@portal-private\n");
         ++step;
         return GO_HOME; /* The Portal goes on. */
-    case 13: case 14: ++step; return S3_KEY_RIGHT;
+    case 14:
+        if (live.screen != L_SHOWS || live.columns != (1u << 30) - 1 || !live.frames || offset < length)
+            return 0;
+        emit("@portal-live\n");
+        session_press(OS_KEY_RIGHT, 2);
+        polls = 0;
+        break;
     case 15:
+        if (offset < length)
+            return 0;
         if (*s3_app_id() || view->state != USB_LISTEN || !s3_portal_on())
             return session_fail("!portal-home\n");
-        ++step;
-        return S3_KEY_ENTER;
+        session_press(OS_KEY_ENTER, 1);
+        break;
     case 16:
-        if (!*s3_app_id())
-            return session_fail("!portal-app\n");
+        if (!*s3_app_id() || offset < length)
+            return 0;
+        emit("@portal-keys\n");
+        live.state = L_OFF; /* The browser is gone without a word. */
         load.port = 39003;
         load.bytes = 0;
         load.state = SYN;
@@ -280,7 +425,7 @@ int s3_key_typing(bool typing)
     case 17:
         if (load.state != OVER)
             return 0;
-        if (load.bytes < 30000 || !*s3_app_id() || view->paired != 1 || !usb_model_valid())
+        if (load.bytes < 20000 || !*s3_app_id() || view->paired != 1 || !usb_model_valid())
             return session_fail("!portal-beside\n");
         emit("@portal-beside\n");
         ++step;

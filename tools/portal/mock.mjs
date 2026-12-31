@@ -35,7 +35,7 @@ import { seedSounds } from './sample-sounds.mjs'
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..')
 
 export const SLOT = 0x280000 // The size of a system slot in partitions.csv.
-const JSON_MAX = 1024, NETWORK_JSON_MAX = 512, SERVICE_MAX = 6143, NETWORKS = 8, LOG_KEEP = 8 * 1024, SESSIONS = 8, ADDRESSES = 16, VIEWERS = 2
+const JSON_MAX = 1024, NETWORK_JSON_MAX = 512, SERVICE_MAX = 6143, NETWORKS = 8, LOG_KEEP = 8 * 1024, SESSIONS = 8, ADDRESSES = 16, VIEWERS = 1
 const DAY = 86400000, FPS = 15
 
 export const TYPES = {
@@ -982,6 +982,7 @@ export function createPortal(options = {}) {
     if (viewers.size >= VIEWERS) return ws.close(1013)
     const v = { ws, session: s.key, sent: null }
     viewers.add(v)
+    ws.text(JSON.stringify({ screen: 'on' })) // Or private or off, which this one never is.
     ws.onMessage = (data, binary) => { if (!binary) keyMessage(data) }
     ws.onClose = () => viewers.delete(v)
     if (!simulator) picture = test.draw(now())

@@ -30,6 +30,8 @@ Masz okna **Pliki**, **Notatki**, **Rysowanie**, **Terminal** i **Ustawienia**, 
 
 `G0` zostawia Portal włączony, gdy używasz Cardputera. Ten sam wiersz znów pokazuje jego stronę i kod, a `Esc` na niej kończy wszystkie sesje. Gdy Portal działa, nie uruchomisz dużych apek, muzyki, pendrive'a, klawiatury USB ani aktualizacji z karty. Gdy na Cardputerze jest otwarta apka, strona nie zainstaluje ani nie usunie apek i nie zmieni kont.
 
+Czarny kafelek w docku otwiera [ekran na żywo](../portal.md#live-screen) (po angielsku): widzisz Cardputera w przeglądarce i sterujesz nim z klawiatury komputera. Kodów i haseł tam nie widać.
+
 Te same strony działają też [przez Wi-Fi](wifi.md#pliki-przez-wi-fi), bez kabla.
 
 ## Klawiatura i mysz

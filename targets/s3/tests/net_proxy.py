@@ -10,7 +10,8 @@ puts the other version of the apps in place, `card` pulls the card out or puts i
 turns the volume down with the device's keys, `unset` takes its time away, `later` dates files a minute later from then on, `look` shows the launcher what is on the card,
 `open` and `close` stand for an app on the device, `docker` copies certificates to /accounts, `list` puts the signed list in flash, `joined`
 adds two networks on the device, `full` leaves flash without room or gives it back, `seen` says whether a text was in any frame from the
-device, `sent` in any that was on its way there, `vault` makes the files of Passwords, `package` gives the file of an app in base64, and `stats` what the connections went
+device, `sent` in any that was on its way there, `vault` makes the files of Passwords,
+`private` puts a page with a code on the device's screen or takes it away, `dark` turns the screen off or on, `package` gives the file of an app in base64, and `stats` what the connections went
 through."""
 import base64
 import json
@@ -153,10 +154,10 @@ class Relay(socketserver.BaseRequestHandler):
         if what == "code":
             answer = cable.code.decode()
         elif what in ("update", "card", "volume", "clock", "unset", "small", "look", "docker", "list", "open", "close",
-                      "joined", "full", "later", "vault"):
+                      "joined", "full", "later", "vault", "private", "dark"):
             cable.command({"update": 3, "card": 4, "volume": 8, "clock": 10, "unset": 2009, "small": 11, "look": 12, "docker": 2000,
                            "list": 2001, "open": 2004, "close": 2006, "joined": 2011, "full": 9, "later": 2012,
-                           "vault": 7}[what])
+                           "vault": 7, "private": 2031, "dark": 2032}[what])
             answer = True
         elif what == "package":
             answer = base64.b64encode(FILES[body.decode()]).decode()

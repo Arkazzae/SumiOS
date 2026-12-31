@@ -597,7 +597,7 @@ class Portal(unittest.TestCase):
                 ("GET", "/api/store", 200, {"usb": True, "api": 4, "state": "idle", "why": "", "id": "", "token": 0,
                                             "apps": []}),
                 ("GET", "/api/store/installed", 404, {"error": "missing"}),
-                ("GET", "/api/screen", 404, {"error": "missing"}),
+                ("GET", "/api/screen", 400, {"error": "bad_request"}), # No WebSocket.
                 ("GET", "/api/nothing", 404, {"error": "missing"}),
                 ("PUT", "/api/status", 405, {"error": "bad_request"}),
                 ("HEAD", "/api/hello", 405, {"error": "bad_request"})):
@@ -964,6 +964,277 @@ class Connections(unittest.TestCase):
         with self.assertRaises(ConnectionResetError):
             s.response()
         self.assertEqual(waits.response().status, 401)
+
+
+class Socket:
+    """The live screen as a browser has it: the messages, and the picture they make."""
+
+    KEY = b"dGhlIHNhbXBsZSBub25jZQ=="
+
+    def __init__(self, wire, cookie, path="/api/screen"):
+        self.stream, self.rest = Stream(wire), b""
+        self.pixels, self.known = [None] * (240 * 135), set()
+        self.said, self.ends, self.groups, self.pings, self.code = [], 0, 0, 0, None
+        self.stream.send((f"GET {path} HTTP/1.1\r\nHost: {wire.host}\r\nOrigin: http://{wire.host}\r\n{cookie}"
+                          "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                          f"Sec-WebSocket-Key: {self.KEY.decode()}\r\n\r\n").encode())
+        while b"\r\n\r\n" not in self.stream.data:
+            self.stream.step()
+        self.head, self.stream.data = self.stream.data.split(b"\r\n\r\n", 1)
+
+    def frame(self, kind, data=b"", first=0x80, mask=b"\x5a\x01\xff\x37"):
+        self.stream.send(bytes([first | kind, 0x80 | len(data)]) + mask +
+                         bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+
+    def key(self, code, *kinds, held=0):
+        for kind in kinds or ("press", "release"):
+            self.frame(1, json.dumps({"key": code, "held": held, "kind": kind}).encode())
+
+    def group(self, data):
+        x, n, runs = data[1:4]
+        self.groups += 1
+        values, at = [], 4
+        while at < len(data):
+            count, repeat = (n * 135, False) if not runs else (data[at] - 126, True) if data[at] > 127 else (data[at] + 1, False)
+            at += bool(runs)
+            size = 1 if repeat else count
+            values += list(struct.unpack_from(f"<{size}H", data, at)) * (count if repeat else 1)
+            at += 2 * size
+        assert len(values) == n * 135 and at == len(data)
+        for i, value in enumerate(values):
+            self.pixels[i % 135 * 240 + x + i // 135] = value
+        self.known.update(range(x, x + n))
+
+    def turn(self, answers=True):
+        self.stream.step()
+        self.rest, self.stream.data = self.rest + self.stream.data, b""
+        while len(self.rest) >= 2:
+            at, size = 2, self.rest[1]
+            assert self.rest[0] & 0xf0 == 0x80 and size < 127
+            if size == 126:
+                at, size = 4, u16(self.rest, 2) if len(self.rest) > 3 else 1 << 16
+            if len(self.rest) < at + size:
+                break
+            kind, data, self.rest = self.rest[0] & 15, self.rest[at:at + size], self.rest[at + size:]
+            if kind == 1:
+                self.said.append(json.loads(data)["screen"])
+            elif kind == 2 and data == b"\2":
+                self.ends += 1
+            elif kind == 2:
+                self.group(data)
+            elif kind == 8:
+                self.code = u16(data, 0)
+            elif kind == 9:
+                self.pings += 1
+                if answers:
+                    self.frame(10, data)
+            else:
+                self.said.append((kind, data))
+        return self
+
+    def wait(self, true, patience=3000):
+        while not true():
+            self.turn()
+            patience -= 1
+            assert patience and not self.stream.reset, "it did not come"
+        return self
+
+    def picture(self):
+        """The next one that is complete."""
+        before = self.ends
+        return self.wait(lambda: self.ends > before)
+
+    def rests(self, turns=60):
+        for _ in range(turns):
+            self.turn()
+        return self
+
+
+def glass(x=112, y=60, colour=0, time=0):
+    """What net_bridge has on its screen."""
+    def at(column, row):
+        if 0 <= column - x < 16 and 0 <= row - y < 16:
+            return 0xffff
+        if column // 16 == 4:
+            return (column * 211 + row) * 40503 & 0xffff
+        return time & 0xffff if column // 16 == 12 else (row // 9 * 2 + colour * 64) & 0xffff
+    return [at(column, row) for row in range(135) for column in range(240)]
+
+
+class LiveScreen(unittest.TestCase):
+    PRIVATE, MOVES, DARK, SHOOTING, UP = 2031, 2030, 2032, 2033, 2034
+    login = Portal.login
+
+    def setUp(self):
+        self.w = Cable()
+        self.addCleanup(self.w.close)
+        self.login()
+
+    def open(self):
+        return Socket(self.w, self.cookie)
+
+    def test_picture(self):
+        live = self.open()
+        self.assertTrue(live.head.startswith(b"HTTP/1.1 101 "))
+        self.assertIn(b"Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", live.head)
+        live.picture()
+        self.assertEqual((live.said, live.known), (["on"], set(range(240))))
+        self.assertEqual(live.pixels, glass())
+        groups = live.groups
+        live.rests()
+        self.assertEqual((live.ends, live.groups), (1, groups))  # It stands, so nothing travels.
+
+    def test_keys(self):
+        live = self.open().picture()
+        live.known.clear()
+        live.key(0xF703)
+        live.picture().rests()
+        self.assertEqual(live.pixels, glass(x=120, time=1))
+        self.assertLessEqual(live.known, {*range(112, 136), *range(192, 208)})  # Only what changed.
+        self.w.command(self.UP)
+        live.key(ord("a"), "press", "repeat", "release", held=1)
+        live.picture().rests()
+        self.assertEqual(live.pixels, glass(x=120, colour=98, time=3))
+        for _ in range(30):  # More than the device keeps: the rest waits with the computer.
+            live.key(0xF701)
+        live.rests(200)
+        self.assertEqual(live.pixels, glass(x=120, y=(60 + 240) , colour=98, time=33))
+        self.w.command(self.UP)
+
+    def test_keys_in_pieces(self):
+        live = self.open().picture()
+        text = b'{"key":63234,"held":0,"kind":"press"}'
+        frame = bytes([0x81, 0x80 | len(text), 0, 0, 0, 0]) + text
+        live.stream.send(frame + frame.replace(b'"press"', b'"other"') + frame, split=3)
+        live.rests(100)
+        self.assertEqual(live.pixels, glass(x=96, time=2))
+
+    def test_key_left_down(self):
+        for end in ("abort", "close", "frame"):
+            live = self.open().picture()
+            live.key(ord("x"), "press")
+            live.key(ord("y"), "press")
+            live.rests(5)
+            live.frame(8, b"\x03\xe8") if end == "frame" else getattr(live.stream, end)()
+            for _ in range(5):
+                self.w.tick()
+            self.w.command(self.UP)
+
+    def test_private(self):
+        live = self.open().picture()
+        groups = live.groups
+        self.w.command(self.PRIVATE)
+        live.key(0xF703)
+        live.rests()
+        self.assertEqual((live.said, live.groups), (["on", "private"], groups))
+        self.w.command(self.PRIVATE)
+        live.rests()
+        self.assertEqual(live.said, ["on", "private", "on"])
+        self.assertEqual(live.pixels, glass())  # The key is gone.
+        self.w.command(self.PRIVATE)
+        other = Stream(self.w)
+        live.stream.close()
+        other.close()
+        live = self.open().rests()
+        self.assertEqual((live.said, live.groups), (["private"], 0))
+
+    def test_dark_and_screenshot(self):
+        live = self.open().picture()
+        self.w.command(self.DARK)
+        self.assertEqual(live.rests().said, ["on", "off"])
+        self.w.command(self.DARK)
+        self.assertEqual(live.rests().said, ["on", "off", "on"])
+        self.w.command(self.SHOOTING)  # It has the memory.
+        self.w.command(self.MOVES)
+        groups = live.groups
+        self.assertEqual(live.rests().groups, groups)
+        self.w.command(self.SHOOTING)
+        live.picture()
+
+    def test_moving(self):
+        self.w.command(self.MOVES)
+        live = self.open().picture()
+        began, ends = self.w.now, live.ends
+        live.wait(lambda: self.w.now - began > 1000)
+        self.assertLessEqual(live.ends - ends, 17)
+        self.assertGreater(live.ends - ends, 9)
+        data = bytes(range(256)) * 120  # A file on its way beside it.
+        self.assertEqual(self.w.request("/api/file?path=/live.bin", data, "PUT", self.auth).status, 200)
+        ends = live.ends
+        self.assertEqual(self.w.request("/api/file?path=/live.bin", headers=self.auth).data, data)
+        live.rests()
+        self.assertGreater(live.ends, ends)
+        self.w.command(self.MOVES)
+        live.rests(100)
+        self.assertEqual(live.pixels, glass(time=live.pixels[200]))
+
+    def test_one_viewer(self):
+        live = self.open().picture()
+        other = self.open()
+        other.wait(lambda: other.code is not None)
+        self.assertEqual((other.code, other.groups, other.said), (1013, 0, []))
+        other.stream.close()
+        live.key(0xF703)
+        live.picture()
+        live.frame(8)
+        live.wait(lambda: live.code is not None)
+        self.assertEqual(live.code, 1000)
+        self.open().picture()
+
+    def test_logout(self):
+        live = self.open().picture()
+        self.assertEqual(self.w.request("/api/logout", method="POST", headers=self.auth).status, 200)
+        live.wait(lambda: live.code is not None)
+        self.assertEqual(live.code, 1008)
+
+    def test_gone(self):
+        live = self.open().picture()
+        for _ in range(65):  # A browser that is there answers, for as long as it likes.
+            self.w.second()
+            live.turn().turn()
+        self.assertGreaterEqual(live.pings, 5)
+        self.assertFalse(live.stream.reset)
+        for _ in range(45):
+            self.w.second()
+            live.turn(answers=False)
+        self.assertTrue(live.stream.reset)
+
+    def test_refusals(self):
+        for lines, status in (("", 400), ("Upgrade: websocket\r\n", 400),
+                              ("Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: c2hvcnQ=\r\n", 400),
+                              ("Upgrade: h2c\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n", 400)):
+            answer = self.w.request("/api/screen", headers=f"{self.cookie}Origin: http://{self.w.host}\r\n{lines}")
+            self.assertEqual(answer.status, status, lines)
+        self.assertEqual(self.w.request("/api/screen", headers=self.cookie).status, 403)
+        self.assertEqual(self.w.request("/api/screen", headers=f"Origin: http://{self.w.host}\r\n").status, 401)
+        for kind, data, first, code in ((2, b"x", 0x80, 1003), (1, b"x", 0, 1002), (1, b"x" * 100, 0x80, 1009),
+                                        (1, b"x", 0xc0, 1002), (3, b"", 0x80, 1003)):
+            live = self.open()
+            live.frame(kind, data, first)
+            live.wait(lambda: live.code is not None)
+            self.assertEqual(live.code, code)
+        live = self.open().picture()
+        live.stream.send(b"\x81\x01x")  # Without a mask.
+        live.wait(lambda: live.code is not None)
+        self.assertEqual(live.code, 1002)
+        live = self.open().picture()
+        live.frame(9, b"there?")
+        live.frame(1, b"no key")
+        live.key(0xF703)
+        live.rests()
+        self.assertIn((10, b"there?"), live.said)
+        self.assertEqual(live.pixels, glass(x=120, time=1))
+
+    def test_free_space(self):
+        """It is counted while somebody watches."""
+        def free():
+            return json.loads(self.w.request("/api/files?path=/", headers=self.auth).data)["free"]
+        self.w.command(6)
+        self.assertEqual(free(), 0)
+        self.open().picture()
+        for _ in range(100):
+            self.w.tick()
+        self.assertGreater(free(), 0)
 
 
 class Files(unittest.TestCase):
@@ -3453,6 +3724,25 @@ class OverWifi(unittest.TestCase):
                      b"notes\nagree\ndigest", b"ssh\ntidy", b"ssh\ntidy\n"):
             with self.subTest(body=body):
                 self.assertFalse(self.refused("/api/service", body, "POST"))
+
+    def test_live_screen(self):
+        """It shows, takes no key, and watching keeps the Portal on no longer."""
+        self.on()
+        self.login()
+        began = self.w.now
+        live = Socket(self.w, self.cookie, "/api/screen?auto=1").picture()
+        live.key(0xF703)
+        live.key(ord("a"), "press")
+        live.rests()
+        self.assertEqual((live.pixels, live.ends), (glass(), 1))
+        self.w.command(2034)
+        while self.w.now - began < 590000:
+            self.w.second()
+            live.turn()
+        self.assertTrue(self.w.listens)
+        while self.w.listens and self.w.now - began < 610000:
+            self.w.second()
+        self.ended(FORGOTTEN)
 
     def test_ten_minutes(self):
         """From the last request of a paired browser. What the timers of an open page ask is marked and counts

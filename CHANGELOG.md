@@ -5,9 +5,10 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 ## Unreleased
 
 - The [Portal](docs/portal.md#using-the-desktop) has a new desktop. Windows arrange themselves side by side or as tabs, there are workspaces, and every app has its menus in the top bar. Press `Alt+Space` to search apps, notes and files. Choose the dark or light mode, a wallpaper and an accent colour under Settings → Appearance.
+- See the screen of the Cardputer live in the [Portal](docs/portal.md#live-screen) and control it from the computer's keyboard over the USB cable. Over Wi-Fi you see the picture only. Codes and passwords stay hidden.
 - The [Store](docs/owner/apps.md#the-store) has shelves: featured apps, updates, new apps and eight categories. Move between them with `↑` and `↓`, or press `←` on the first app for the list of all shelves.
 - Update all apps at once in the Store. If one fails, the others still update. If space runs out, the Store shows which apps to remove and then goes on.
-- The [Store in the USB Portal](docs/portal.md#store) has the same categories, featured apps, pictures of each app and **Update all**.
+- The [Store in the USB Portal](docs/portal.md#store) has the same categories, featured apps, pictures of each app and **Update all**. In a large window it shows four apps in a row and a larger featured picture.
 
 ## 0.1.0-alpha.11 (2026-12-31)
 

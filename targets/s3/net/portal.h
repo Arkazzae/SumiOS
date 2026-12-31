@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <stdbool.h>
+#include "sumios/key.h"
 
 typedef struct {
     enum { USB_OFF, USB_START, USB_LISTEN, USB_FAILED } state;
@@ -41,3 +42,10 @@ void s3_portal_yield(void);
 bool s3_portal_writes(void);
 /* Milliseconds from this step to the next, 0 while bytes move. */
 uint32_t s3_portal_wait(void);
+/* The next key from the live screen in a browser, once a turn before the next
+ * picture. Over Wi-Fi there are none. `held` belongs to the caller and begins
+ * with zeros: the keys that are down. When the browser goes away they come as
+ * released, also after the end of the Portal. */
+enum { S3_PORTAL_HELD = 4 };
+bool s3_portal_key(uint16_t held[S3_PORTAL_HELD], os_key_t *out);
+bool s3_portal_keys(const uint16_t held[S3_PORTAL_HELD]); /* There is one. */

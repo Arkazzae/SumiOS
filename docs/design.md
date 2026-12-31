@@ -192,7 +192,7 @@ The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a han
 
 Both colour styles use [separate artwork](../components/ui/icons/) for launcher tiles. The system matches it by app ID so changing the language keeps the same icon. Apps still provide their usual outline.
 
-The Portal shows the same colour artwork for its windows. Only the live screen has an icon of its own, [`screen.svg`](../components/portal/web/icons/screen.svg), in that style.
+The Portal shows the same colour artwork for its windows. Apps of the Cardputer have it on a tile there, in the Store, in Applications and in the search. Only the live screen has an icon of its own, [`screen.svg`](../components/portal/web/icons/screen.svg), in that style.
 
 To rebuild the colour artwork after editing an SVG, run `python3 components/ui/icons/pack.py` with Pillow 11.3.0 and resvg-py 0.3.2. The generated images are in the repository, so regular builds need neither package. Then run `python3 components/ui/icons/skies.py`, which takes the backdrops of the Store from the colours of the icons.
 

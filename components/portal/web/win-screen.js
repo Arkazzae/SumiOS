@@ -1,5 +1,5 @@
 // The live screen, with keys sent to the device while "Steruj klawiaturą" is on.
-import { device, localNow, onStatus } from './device.js'
+import { device, localNow, onStatus, overWifi } from './device.js'
 import { download, h, icon } from './dom.js'
 import { t } from './i18n.js'
 import { draw, sendKey, watch } from './live.js'
@@ -23,9 +23,10 @@ export function makeScreen(body, { frame: join }) {
   const canvas = h('canvas', { width: 240, height: 135, class: 'live', role: 'img', 'aria-label': t('liveAlt') })
   const app = h('strong')
   const status = h('span', { role: 'status' })
+  const note = h('p', { class: 'live-note', hidden: true })
   const state = h('div', { class: 'live-state' }, app, status)
-  let keys = false, focused = false, visible = false, paused = false, lastEsc = 0
-  let stop = null, connection = ''
+  let keys = false, focused = false, drawn = false, visible = false, paused = false, lastEsc = 0
+  let stop = null, connection = '', screen = 'on'
   const down = new Map()
   const label = (button, id) => {
     button.setAttribute('aria-label', t(id))
@@ -51,15 +52,27 @@ export function makeScreen(body, { frame: join }) {
         sendKey(NAMED[key], 0, 'release')
       } })))
   const shot = action('shot', 'M1 5h3l1-2h6l1 2h3v8H1zM10.5 9a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0', screenshot)
-  shot.disabled = true
-  const showApp = s => { if (!paused) app.textContent = s?.app?.name || 'Cardputer' }
+  const showApp = s => {
+    if (!paused) app.textContent = s?.app?.name || 'Cardputer'
+    describe()
+  }
   const unsubscribe = onStatus(showApp)
 
+  // Over Wi-Fi the device takes no keys, as others there could send them.
   function describe() {
-    const live = connection === 'live' && !paused
+    const air = overWifi(), live = connection === 'live' && !paused && screen === 'on'
+    const hidden = connection === 'live' && !paused && !live && (screen === 'off' ? 'screenDark' : 'screenPrivate')
     state.classList.toggle('on', live)
-    toggle.disabled = pad.inert = !live
-    status.textContent = t(paused ? 'screenPaused' : live ? keys ? 'kbdHintOn' : 'kbdHintOff'
+    toggle.hidden = padButton.hidden = air
+    if (air) pad.hidden = true
+    pad.inert = !live
+    toggle.disabled = !live || air
+    padButton.disabled = air
+    note.hidden = !hidden
+    note.textContent = hidden ? t(hidden) : ''
+    shot.disabled = !!hidden || !drawn
+    status.textContent = t(paused ? 'screenPaused' : hidden ? hidden + 'Short'
+      : live ? keys ? 'kbdHintOn' : air ? 'screenAir' : 'kbdHintOff'
       : connection === 'busy' ? 'busyLong' : connection === 'off' ? 'offlineShort' : 'connecting')
   }
 
@@ -140,19 +153,21 @@ export function makeScreen(body, { frame: join }) {
   }
 
   function frame(l) {
+    const fresh = l.frames && !drawn
     if (l.frames) {
       draw(canvas)
-      if (shot.disabled) shot.disabled = false
+      drawn = true
     }
-    if (connection === l.state) return
+    if (connection === l.state && screen === l.screen && !fresh) return
     connection = l.state
-    if (keys && connection !== 'live') setKeys(false)
+    screen = l.screen
+    if (keys && (connection !== 'live' || screen !== 'on')) setKeys(false)
     else describe()
   }
 
   setKeys(false)
   body.classList.add('screen-pane')
-  body.append(state, h('div', { class: 'live-box' }, canvas), pad,
+  body.append(state, h('div', { class: 'live-box' }, canvas, note), pad,
     h('div', { class: 'live-actions' }, pause, toggle, padButton, shot))
   join({ bar: state })
 
