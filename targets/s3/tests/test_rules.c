@@ -485,8 +485,39 @@ static void fixed(void)
         CHECK(!rules_fixed(no[i]));
 }
 
+static void web(void)
+{
+    static const char section[] = "h*\0";
+    CHECK_EQ(rules_section(section, sizeof section), sizeof section);
+    CHECK(!rules_fixed(section));
+    CHECK(!rules_section(SECTION("ha.example\0h*\0")));
+    CHECK(!rules_section(SECTION("fserver\0h*\0")));
+    CHECK(!rules_section(SECTION("H*\0aX-Test: value\0")));
+    CHECK(!rules_section(SECTION("h*\0ha.example\0")));
+    CHECK_EQ(rules_redirect(section, "", "https://a.org/", "https://b.org/test"), RULES_HOST);
+    CHECK_EQ(rules_redirect(section, "", "https://a.org/", "http://b.org/"), RULES_NO);
+    rules_sizes_t sizes;
+    os_http_t r = {.method = "GET", .limit = 512, .url = "https://two.example/a?b"};
+    CHECK_EQ(rules_request(section, "", &r, &sizes), 0);
+    CHECK_EQ(rules_request("hone.example\0", "", &r, &sizes), OS_DENIED);
+    r.method = "POST";
+    CHECK_EQ(rules_request(section, "", &r, &sizes), OS_DENIED);
+    r.method = "HEAD";
+    CHECK_EQ(rules_request(section, "", &r, &sizes), 0);
+    r.flags = OS_HTTP_ACCOUNT;
+    CHECK_EQ(rules_request(section, "", &r, &sizes), OS_DENIED);
+    r.flags = 0;
+    r.headers = "Authorization: none\r\n";
+    CHECK_EQ(rules_request(section, "", &r, &sizes), OS_DENIED);
+    const char *bad[] = {"https://127.0.0.1/", "https://localhost/", "https://a..org/",
+                         "https://a.org@b.org/", "https://x.org/a\\b", "http://one.example/"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++)
+        CHECK_EQ(rules_url(section, "", bad[i]), RULES_NO);
+}
+
 int main(void)
 {
+    web();
     sections();
     fixed();
     urls();

@@ -357,6 +357,13 @@ class Publish(unittest.TestCase):
         with self.assertRaisesRegex(publish.Refused, "it has a cover outside its place"):
             publish.package(bytes(data), "it")
 
+    def test_web_access_in_the_index(self):
+        self.app("fish", "1.0.0", network={"web": True})
+        self.publish()
+        versions = {a["id"]: a["versions"][0] for a in self.index()["apps"]}
+        self.assertEqual(versions["fish"]["network"], {"web": True})
+        self.assertEqual(self.check(), [])
+
     def test_hosts_and_fields_are_in_the_index(self):
         network = {"hosts": ["api.example.com", "{server}"], "account": "server token* all!",
                    "auth": {"header": "X-Key", "value": "{token}", "hosts": ["{server}"]}}

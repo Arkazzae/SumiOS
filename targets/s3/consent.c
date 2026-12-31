@@ -269,6 +269,8 @@ static void label(gfx_surface_t *s, int x, int y, const char *text, gfx_align_t 
 
 static const char *name(const char *host)
 {
+    if (host[1] == '*')
+        return s3_text(TEXT_CARD_ASK_WEB);
     return host[1] == '{' ? s3_text(TEXT_CARD_ASK_SERVER) : host + 1;
 }
 

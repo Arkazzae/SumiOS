@@ -96,6 +96,15 @@ HOSTS = ["https://a.example", "a.example/x", "*.example", "A.example", "a..examp
 
 
 class Network(unittest.TestCase):
+    def test_web(self):
+        manifest = {"web": True}
+        self.assertEqual(network.pack({"network": manifest}), b"h*\0\0")
+        self.assertEqual(network.unpack(b"h*\0\0"), manifest)
+        for obj in ({"web": False}, {"web": 1}, {"hosts": ["*"]},
+                    {"web": True, "account": "token"}, {"web": True, "hosts": ["a.example"]}):
+            with self.assertRaises(network.Refused):
+                network.pack({"network": obj})
+
     def test_the_section(self):
         self.assertEqual(network.pack({"id": "x"}), b"")
         self.assertEqual(network.pack({"network": FULL}),

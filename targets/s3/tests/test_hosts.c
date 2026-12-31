@@ -705,6 +705,13 @@ static void takes_back(void)
 /* An app with an account: the word goes and what was typed stays. */
 static void ordinary(void)
 {
+    /* The web permission always asks, even for an official package. */
+    fresh();
+    PACK(0, "browser", "h*\0")->genuine = true;
+    CHECK(everyone(0, false, "new"));
+    CHECK(agree_file(0) && everyone(0, true, "agreed"));
+    CHECK(portal_does("browser", "withdraw") && everyone(0, false, "new"));
+
     static const char typed[] = "server=nas.example.org\ntoken*=t0psecret\n";
     fresh();
     PACK(0, "prices", ACCOUNT);

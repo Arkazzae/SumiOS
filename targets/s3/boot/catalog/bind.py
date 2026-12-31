@@ -15,6 +15,16 @@ LIST = ROOT / "updates/sumios-apps.list"
 PAGES_MAX = 4  # Of one app, CATALOG_PAGES_MAX.
 # Names that two apps use for their own. Only a host program links them together.
 CLASHES = {
+    "browser": (
+        "hash", "sum", "cache_path", "card_trouble",
+        "replace_file", "load_file", "info_load", "info_save",
+        "is_book", "title_from_name", "input_start", "input_shared",
+        "input_byte", "input_skip", "inflate_start", "inflate_run",
+        "zip_find_end", "zip_rewind", "zip_next", "zip_local",
+        "sink_start", "sink_add", "sink_rows_done", "sink_end",
+        "cover_name", "shrink_start", "shrink_step", "jpeg_start", "jpeg_step",
+        "png_unpack", "png_unpacked", "png_start", "png_step",
+    ),
     "fishing": ("kinds",),
     "paint": ("kinds", "say"),
     "search": ("qr_bits", "qr_encode", "qr_room"),

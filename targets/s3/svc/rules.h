@@ -64,6 +64,10 @@ bool svc_url_split(const char *url, bool *tls, char *host, uint16_t *port, const
  * rule. Everything below takes a section that passed. */
 size_t rules_section(const char *section, size_t room);
 
+/* h* and the final terminator, alone. Always requires explicit consent.
+ * Never accompanied by an account or app-supplied headers. */
+bool rules_web(const char *section);
+
 /* Only hosts by name that get nothing of the owner's: no field, no host
  * that the owner sets and no auth header. */
 bool rules_fixed(const char *section);

@@ -20,6 +20,7 @@ const plain = field => field.replace(/[?!*]/g, '')
 // "api.example.com, cdn.example.com", with a word for the hosts that the owner types: `words` has
 // it after other names and alone.
 function hostWords(hosts, [joined, alone]) {
+  if (hosts.includes('*')) return t('accAnyWeb')
   const fixed = hosts.filter(host => !setBy(host)).join(', ')
   return fixed + (hosts.some(setBy) ? fixed ? joined : alone : '')
 }

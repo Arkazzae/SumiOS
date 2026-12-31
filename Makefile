@@ -1687,6 +1687,11 @@ $(BUILD)/app_vpn: apps/qr/qr.c apps/qr/qr.h
 $(BUILD)/app_search: INCLUDED := apps/qr/qr.c
 $(BUILD)/app_search: apps/qr/qr.c apps/qr/qr.h apps/wikipedia/plain.h
 
+# The browser reuses the Reader image decoders through its own translation units.
+BROWSER_CODE := $(addprefix apps/reader/,files.c zip.c scale.c png.c jpeg.c)
+$(BUILD)/app_browser: INCLUDED := $(BROWSER_CODE)
+$(BUILD)/app_browser: $(BROWSER_CODE) apps/reader/reader.h apps/reader/picture.h apps/reader/test_pictures.h apps/search/json.h
+
 # The bundled playlist is also available on the host without a card.
 $(BUILD)/app_radio: $(TEXT)/apps/radio/text/stations.m3u.inc
 $(TEXT)/apps/radio/text/stations.m3u.inc: apps/radio/stations.m3u tools/apps/embed.py

@@ -779,6 +779,37 @@ static void chain(const char *want, int result)
     settled();
 }
 
+static void web_redirects(void)
+{
+    static const char web[] = "h*\0";
+    declares = web;
+    declares_size = sizeof web;
+    missing = true;
+    char work[RULES_ACCOUNT];
+    REQUIRE(access_agree("shop", web, sizeof web, work));
+    redirect(0, "GET a.example.test/0", "302 Found", "/read/1");
+    CHECK_EQ(get(A "/0", 0), strlen(A "/read/1"));
+    CHECK_EQ(meta.status, 302);
+    CHECK(!memcmp(out, A "/read/1", strlen(A "/read/1")));
+    CHECK(!strcmp(shared->log, "GET a.example.test/0 []\n"));
+    settled();
+    fresh();
+    redirect(0, "GET a.example.test/0", "307 Temporary", B "/next");
+    os_http_t stream = {.method = "GET", .url = A "/0", .limit = 2048};
+    CHECK_EQ(os_http_stream(&stream, 2 << 20), OS_PENDING);
+    CHECK_EQ(finish_read(), strlen(B "/next"));
+    CHECK_EQ(meta.status, 307);
+    CHECK(!memcmp(out, B "/next", strlen(B "/next")));
+    os_cancel();
+    settled();
+    redirect(0, "GET a.example.test/0", "301 Moved", "http://b.example.test/");
+    CHECK_EQ(get(A "/0", 0), OS_DENIED);
+    settled();
+    declares = section;
+    declares_size = sizeof section;
+    type_account(ACCOUNT);
+}
+
 static void redirects(void)
 {
 #define WITH " [Bearer " TOKEN "]\n"
@@ -1208,6 +1239,7 @@ int main(void)
     answers();
     refusals();
     redirects();
+    web_redirects();
     failures();
     one_job();
     stops();
