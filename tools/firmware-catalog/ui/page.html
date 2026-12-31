@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Katalog firmware · SumiOS</title>
+<link rel="icon" href="data:image/svg+xml;base64,@@ICON@@">
+<style>@@CSS@@</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img alt="SumiOS" width="93" height="20" src="data:image/svg+xml;base64,@@BRAND@@"><span>Cardputer ADV</span></div>
+  <nav aria-label="Widok">
+    <button id="simulation" aria-current="page">Symulator</button>
+    <button id="evidence">Wyniki testów</button>
+  </nav>
+</header>
+<main>
+<section id="sim">
+  <div class="head">
+    <h1>Katalog firmware</h1>
+    <button id="reset" class="plain"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg>Od nowa</button>
+  </div>
+  <div class="desk">
+    <div>
+      <div class="plate" role="group" aria-label="Cardputer ADV" tabindex="0">
+        <div class="glass">
+          <canvas width="240" height="135" id="screen" aria-describedby="spoken" aria-label="Ekran urządzenia"></canvas>
+          <div class="hits" id="hits"></div>
+        </div>
+        <div class="keys" aria-label="Klawisze">
+          <button data-key="Escape" class="esc">Esc</button>
+          <div>
+            <button data-key="ArrowLeft" aria-label="W lewo"><svg viewBox="0 0 16 13"><path d="M13 0v13L2 6.5z"/></svg></button>
+            <button data-key="ArrowUp" aria-label="W górę"><svg viewBox="0 0 16 13"><path d="M8 1l7 11H1z"/></svg></button>
+            <button data-key="ArrowDown" aria-label="W dół"><svg viewBox="0 0 16 13"><path d="M8 12L1 1h14z"/></svg></button>
+            <button data-key="ArrowRight" aria-label="W prawo"><svg viewBox="0 0 16 13"><path d="M3 0v13l11-6.5z"/></svg></button>
+          </div>
+          <button data-key="Enter">Enter</button>
+        </div>
+      </div>
+      <p class="instruction">Klikaj wiersze lub użyj strzałek i klawisza Enter. Esc cofa o jeden ekran.</p>
+      <p class="sr" id="spoken" aria-live="polite"></p>
+      <p id="crash" role="alert" hidden></p>
+    </div>
+    <aside>
+      <section class="context" aria-labelledby="contextTitle">
+        <h2 id="contextTitle">Wybór systemu</h2>
+        <p id="explain">Uruchamianie symulatora…</p>
+      </section>
+      <div class="control">
+        <label for="scenario">Scenariusz</label>
+        <select id="scenario">
+          <option value="normal">Przykładowy katalog</option>
+          <option value="real" id="current">Nasz katalog</option>
+          <option value="full">Pełna karta microSD</option>
+          <option value="lost">Brak połączenia</option>
+          <option value="signature">Zły podpis listy</option>
+          <option value="hash">Uszkodzone pobranie</option>
+          <option value="existing">Inny system w pamięci</option>
+          <option value="slot">SumiOS na partycji B</option>
+          <option value="noBackup">Apki bez kopii na karcie</option>
+        </select>
+      </div>
+      <button role="switch" aria-checked="false" class="control switch" id="wifi"><span>Wi-Fi</span><span id="wifiState"></span><i></i></button>
+      <button role="switch" aria-checked="true" class="control switch" id="sd"><span>Karta microSD</span><span id="sdState"></span><i></i></button>
+      <div class="control" id="installed"><span>Drugi system</span><span id="guest"></span></div>
+      <button id="restart" class="action"><svg viewBox="0 0 24 24"><path d="M12 2v10M7 5a9 9 0 1 0 10 0"/></svg>Symuluj rozruch</button>
+      <p id="simulationNote">Pobieranie i wgrywanie są symulowane. Urządzenie i karta pozostają bez zmian.</p>
+    </aside>
+  </div>
+  <section id="files">
+    <div class="head">
+      <h2>@@CARD@@Pliki na karcie</h2>
+      <button class="action" id="choose"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>Sprawdź własny plik</button>
+      <input type="file" id="input" accept=".app,.bin" hidden>
+    </div>
+    <p id="localHint">Możesz przeciągnąć tutaj plik .bin lub .app. Przeglądarka sprawdzi go lokalnie, bez wysyłania.</p>
+    <div id="diagnostic" role="status" hidden></div>
+    <ul id="fileList"></ul>
+  </section>
+  <noscript>Włącz JavaScript, aby skorzystać z symulatora.</noscript>
+</section>
+<section id="lab" hidden>
+  <div class="head"><h1>Wyniki testów</h1></div>
+  <p id="intro"></p>
+  <div id="results"></div>
+  <p class="footnote">Jedna strona pamięci apek ma 64 KiB. Liczba apek, które muszą ustąpić, zależy od ich rozmiaru i rozmieszczenia w pamięci konkretnego urządzenia.</p>
+  <div class="head"><h2>Nasza lista online</h2><button class="action" id="tryActual">Pokaż w symulatorze</button></div>
+  <p>Ten szkic JSON zawiera tylko zaakceptowane pozycje. Zespół musi jeszcze podpisać listę przed udostępnieniem.</p>
+  <pre id="preview"></pre>
+</section>
+</main>
+<footer><span>Prototyp SumiOS</span><span>240 × 135 px</span><details><summary>Licencje</summary><pre>@@LICENSE@@</pre></details></footer>
+<script>
+'use strict';
+const REPORT = @@REPORT@@;
+const CATALOG = @@CATALOG@@;
+const WASM = '@@WASM@@';
+@@MODEL@@
+@@MAIN@@
+</script>
+</body>
+</html>

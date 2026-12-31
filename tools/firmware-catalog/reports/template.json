@@ -1,0 +1,27 @@
+{
+  "id": "",
+  "version": "",
+  "repo": "",
+  "asset": "",
+  "sha256": "",
+  "board": "cardputer-adv",
+  "sumios": "",
+  "commit": "",
+  "tester": "",
+  "tested_on": "",
+  "notes": "",
+  "tests": {
+    "install": false,
+    "boot_twice": false,
+    "display": false,
+    "keyboard": false,
+    "main_feature": false,
+    "sd": false,
+    "reset_to_sumios": false,
+    "data_intact": false,
+    "remove": false,
+    "update_slot_restored": false
+  },
+  "redistribution_basis": "",
+  "approved": false
+}
