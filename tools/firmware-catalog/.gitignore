@@ -1,0 +1,5 @@
+/private/
+/index.html
+/*.zip
+*.pyc
+__pycache__/

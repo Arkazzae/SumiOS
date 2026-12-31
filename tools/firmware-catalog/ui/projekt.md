@@ -1,0 +1,7 @@
+# Projekt wyboru systemu
+
+Najpierw pokażemy działanie na ekranie 240 × 135. Zamiast strony promocyjnej głównym elementem jest interaktywny Cardputer z działającymi klawiszami. Zamiast kafli o identycznej wadze stosujemy listy znane z SumiOS. Zamiast plakietek i ozdobnych teł podajemy wynik testu tekstem i pokazujemy faktyczny plik. Ścieżki rozgałęziają się jak tory w obecnym wyborze systemu. Gdy zaznaczenie się przesuwa, przełączamy też tor. Poza ekranem jako akcent służy wyłącznie kolor nadruków klawiatury.
+
+Kolory bazowe z Portalu i obudowy to atrament #F4F5F7, opis #A9ADB7, tło #090A0E, powierzchnia #15171C, płyta #C4C5C8 i klawisz #E8582F. Na wyświetlaczu zostają szarości systemu. Promienie 22, 12 i 8 px odpowiadają obudowie, szybie i wierszowi. Odstępy w przeglądarce mają 6, 12, 20, 32 i 64 px. Stosujemy systemowy krój przeglądarki oraz gotowe fonty i ikony SumiOS z repozytorium. Próba polskich glifów obejmuje „Zażółć gęślą jaźń” i „ĄĆĘŁŃÓŚŹŻ”. Nie dołączamy nowego zestawu fontów ani biblioteki ikon.
+
+Na dużym ekranie obok urządzenia są warunki próby i stan karty, na telefonie będą pod nim. Klawisze, strzałki, Enter i Esc pełnią te same funkcje co na urządzeniu. Tab przechodzi między kontrolkami strony. Kliknięcie wiersza działa jak Enter. Ruch ma służyć wyłącznie wskazaniu wyboru i postępu, z uwzględnieniem ograniczenia animacji. W trybie demonstracyjnym dane przykładowe są wyraźnie oznaczone. Oddzielny widok opiekuna pokazuje wyniki dla prawdziwych plików.

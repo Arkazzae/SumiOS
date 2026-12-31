@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "sequence": 1,
+  "board": "cardputer-adv",
+  "sumios": "0.1.0-alpha.11",
+  "commit": "3a6708132cf7031c6092d10dd9befeb72213c154",
+  "withdrawn": [],
+  "candidates": [
+    {
+      "id": "m5-demo",
+      "name": "M5Stack User Demo",
+      "version": "ADV-V0.4",
+      "repo": "m5stack/M5Cardputer-UserDemo",
+      "asset": "K132-Adv-Cardputer-Adv-UserDemo-V0.4_0x0.bin",
+      "bytes": 2701024,
+      "sha256": "cb2e9e8e7c6d7f90ac035ce7013413965d0fbfc38f4de5a4da740f627f7d0663",
+      "policy": "review",
+      "purpose": "Fabryczne demo urządzenia",
+      "note": "Pierwszy do próby na osobnym ADV. Sprawdzić klawiaturę, ekran, dźwięk, kartę oraz powrót po resecie."
+    },
+    {
+      "id": "microhydra",
+      "name": "MicroHydra",
+      "version": "v2.6-preview",
+      "repo": "echo-lalia/MicroHydra",
+      "asset": "CARDPUTER_ADV.bin",
+      "bytes": 2433920,
+      "sha256": "2ef98f063470004d8e9a1241e2b4957f4358b266337f8921b21d31a4cda13732",
+      "policy": "review",
+      "purpose": "Środowisko MicroPython",
+      "note": "Autor opisuje obsługę ADV jako częściową. Sprawdzić klawiaturę, zapis plików po zmianie rozmiaru partycji i powrót do SumiOS."
+    },
+    {
+      "id": "launcher",
+      "name": "Launcher",
+      "version": "3.1.0",
+      "repo": "bmorcelli/Launcher",
+      "asset": "Launcher-m5stack-cardputer.bin",
+      "bytes": 1386928,
+      "sha256": "5f3f74c8db15e83af428aaed6e51bfe7d7d2b11f555838293a4e13e18fecb25a",
+      "policy": "reference",
+      "purpose": "Instalator innych systemów",
+      "note": "Tylko do porównania. Instalator może zmieniać partycje używane przez SumiOS. Nie udostępniamy go jako drugiego systemu."
+    }
+  ]
+}
