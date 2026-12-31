@@ -20,6 +20,12 @@ header and samples are on the card. The final directory lookup rejects
 name collisions. Cancellation frees the chain on a live volume. A card
 removed during a write or an interrupted power supply can leak clusters.
 
+## Memory in Settings
+
+[Memory](../../../docs/owner/keys.md#memory) reads the card through the file layer, counting the FAT in steps when the free count is unknown. A format takes exclusive control of the card and borrows the idle file table for two sectors and the state of the operation. [storage.c](storage.c) checks the card identity and capacity again before the first write. Each write is read back before the next, with no retry on a new card.
+
+[format.c](format.c) creates one MBR partition starting at 1 MiB. Cards from 4 MiB to under 512 MiB get FAT16. From 512 MiB to 2 TiB they get FAT32. It writes the MBR last and remounts the volume before reporting success. This quick format can destroy files as soon as it starts. A power cut may leave an unusable volume. The SPI model in [test_storage.c](../tests/test_storage.c) covers both formats, a card swap and failed writes. Physical formatting remains untested.
+
 ## From the slot to the launcher
 
 1. [SPI3](spi.c) uses CS on GPIO12, MOSI on 14, MISO on 39 with a pull-up

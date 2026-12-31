@@ -80,6 +80,16 @@ uint64_t blocks_start(void)
     return result == SD_READY ? card.sectors : 0;
 }
 
+bool blocks_identity(uint8_t cid[16])
+{
+    unsigned start = elapsed();
+    enum sd_result result;
+    do {
+        result = sd_identity(&card, milliseconds(start), cid);
+    } while (waits(result));
+    return result == SD_READY;
+}
+
 bool blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES])
 {
     unsigned start = elapsed();

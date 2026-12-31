@@ -5,8 +5,8 @@
  * file matched the description and the native verifier.
  *
  * Calls return at once. One job runs at a time on a task from the pool in
- * tasks.c, and none begins while the boot menu reads or writes
- * (s3_home_guest_works); the daily look then tries again in an hour.
+ * tasks.c. While the boot menu works or Settings formats a card, the daily
+ * check waits another hour (s3_home_storage_busy).
  * Only the core updates itself: nothing here touches apps. */
 #pragma once
 #include <stdbool.h>
@@ -50,5 +50,5 @@ bool svc_update_busy(void);
  * is not free. */
 bool svc_update_holds(void);
 /* ../home.c, or false in an image without it. */
-bool s3_home_guest_works(void);
+bool s3_home_storage_busy(void);
 void svc_update_test_versions(bool on);

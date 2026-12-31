@@ -482,7 +482,7 @@ static __attribute__((noinline)) awake_facts_t awake_facts(int64_t now)
         facts.held = now + 1000000;
 #endif
 #ifdef S3_GUARD
-    if (s3_home_guest_works())
+    if (s3_home_storage_busy())
         facts.held = now + 1000000;
 #endif
 #ifdef S3_BLE
@@ -1016,9 +1016,9 @@ static void usb_step(void *context, uint32_t now)
         redraw(s, now);
 #ifdef S3_GUARD
     /* A step may take the memory of the picture that a screenshot reads. */
-    if (!s3_shot_busy() && s3_home_guest_step(s->desktop, now))
+    if (!s3_shot_busy() && s3_home_storage_step(s->desktop, now))
         redraw(s, now);
-    if (s3_home_guest_works())
+    if (s3_home_storage_pending())
         s3_arm(&s->tasks[USB_TASK], now, 1, 0);
 #endif
     if (s3_drive_pending())
@@ -1221,7 +1221,7 @@ static void interact(desktop_t *d)
                                               s3_drive_pending()))
                 s3_arm(&s.tasks[USB_TASK], now, 0, 0);
 #ifdef S3_GUARD
-            if (!s.tasks[USB_TASK].armed && s3_home_guest_works())
+            if (!s.tasks[USB_TASK].armed && s3_home_storage_pending())
                 s3_arm(&s.tasks[USB_TASK], now, 0, 0);
 #endif
             /* Run one batch per pass after all input and device work. */

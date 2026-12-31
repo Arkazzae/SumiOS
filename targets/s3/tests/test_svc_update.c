@@ -18,7 +18,7 @@ bool svc_store_busy(void)
 }
 
 static bool guest_works;
-bool s3_home_guest_works(void)
+bool s3_home_storage_busy(void)
 {
     return guest_works;
 }

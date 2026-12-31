@@ -20,6 +20,34 @@ static ota_running_t running;
 static desktop_t d = {.battery = 80, .no_launcher = true, .keyboard = true};
 static uint32_t clock_ms;
 
+bool s3_shot_busy(void) { return false; }
+bool s3_apps_pages(uint8_t *used, uint8_t *other, uint8_t *index)
+{
+    *used = *other = 0;
+    *index = 1;
+    return true;
+}
+void storage_init(link_memory_t *m) { m->ram = 400; }
+void storage_look(link_memory_t *m)
+{
+    m->target = 32;
+    m->state = LINK_SD_OTHER;
+}
+void storage_cancel_count(link_memory_t *m) { (void)m; }
+void storage_format(link_memory_t *m, uint32_t now)
+{
+    (void)now;
+    CHECK_EQ(m->state, LINK_SD_OTHER);
+    m->state = LINK_SD_FORMATTING;
+}
+bool storage_step(link_memory_t *m, uint32_t now)
+{
+    (void)now;
+    CHECK_EQ(m->state, LINK_SD_FORMATTING);
+    m->state = LINK_SD_DONE;
+    return true;
+}
+
 /* ---- The settings ---- */
 
 typedef struct {
@@ -296,16 +324,16 @@ static void key(int code)
 static void run(int state)
 {
     unsigned turns = 0;
-    while (s3_home_guest_works() && view()->state != state) {
+    while (s3_home_storage_busy() && view()->state != state) {
         unsigned before = change, reads = disk.reads;
         clock_ms += 50;
         d.now += 50000;
         int phase = guest->phase;
-        if (s3_home_guest_step(&d, clock_ms))
+        if (s3_home_storage_step(&d, clock_ms))
             draw();
         if (phase == GUEST_FEEDS || phase == GUEST_BLANKS || phase == GUEST_READS)
             CHECK(change - before <= 17 && disk.reads - reads <= 4); /* A sector and its pages. */
-        CHECK(!s3_home_guest_works() || !s3_home_give());
+        CHECK(!s3_home_storage_busy() || !s3_home_give());
         CHECK(++turns < 20000);
         if (turns == 20000)
             return;
@@ -466,7 +494,7 @@ static void whole_flow(void)
     key(OS_KEY_BACKSPACE);
     CHECK(shell.dialog_open);
     key(OS_KEY_ENTER);
-    CHECK(!s3_home_guest_works() && s3_guest_here());
+    CHECK(!s3_home_storage_busy() && s3_guest_here());
     key(OS_KEY_BACKSPACE);
     key(OS_KEY_RIGHT), key(OS_KEY_ENTER);
     CHECK_EQ(view()->state, LINK_GUEST_REMOVING);
@@ -482,7 +510,7 @@ static void refused(link_guest_why_t why)
 {
     CHECK_EQ(view()->state, LINK_GUEST_FAILED);
     CHECK_EQ(view()->why, why);
-    CHECK(!s3_home_guest_works() && !disk.open);
+    CHECK(!s3_home_storage_busy() && !disk.open);
     key(OS_KEY_ENTER);
     CHECK_EQ(view()->state, LINK_GUEST_LIST);
 }
@@ -580,7 +608,7 @@ static void refusals(void)
         default: guest_page_remove(guest);
         }
         CHECK(view()->state == LINK_GUEST_FAILED && view()->why == LINK_GUEST_BUSY);
-        CHECK(!s3_home_guest_works() && !disk.open);
+        CHECK(!s3_home_storage_busy() && !disk.open);
         other.update = false;
         s3_home_choose(&d, false);
         CHECK_EQ(view()->state, LINK_GUEST_LIST);
@@ -650,7 +678,7 @@ static void stopped(void)
     boot();
     key(OS_KEY_DOWN);
     key(OS_KEY_ENTER);
-    s3_home_guest_step(&d, clock_ms += 100);
+    s3_home_storage_step(&d, clock_ms += 100);
     key(OS_KEY_ESC);
     CHECK_EQ(view()->state, LINK_GUEST_LIST);
     CHECK(!disk.open && !change);
@@ -662,14 +690,14 @@ static void stopped(void)
         key(OS_KEY_DOWN), key(OS_KEY_ENTER);
         run(-1);
         key(OS_KEY_ENTER), key(OS_KEY_RIGHT), key(OS_KEY_ENTER);
-        for (unsigned i = 0; i < turn && s3_home_guest_works(); ++i)
-            s3_home_guest_step(&d, clock_ms += 100);
-        if (!s3_home_guest_works())
+        for (unsigned i = 0; i < turn && s3_home_storage_busy(); ++i)
+            s3_home_storage_step(&d, clock_ms += 100);
+        if (!s3_home_storage_busy())
             break;
         ++most;
         key(turn % 2 ? OS_KEY_ESC : GO_HOME);
         CHECK_EQ(view()->state, LINK_GUEST_CUT);
-        CHECK(!s3_home_guest_works() && !disk.open && !s3_guest_here() && !taken);
+        CHECK(!s3_home_storage_busy() && !disk.open && !s3_guest_here() && !taken);
         untouched();
         CHECK_EQ(installed_size(), 0);
         /* Said once. */
@@ -901,6 +929,7 @@ static void settings(void)
     CHECK_EQ(shell.screen, SHELL_SETTINGS);
     for (unsigned i = 0; i < 20; ++i)
         key(OS_KEY_DOWN);
+    key(OS_KEY_UP); /* Boot menu, above Memory. */
     key(OS_KEY_ENTER);
     d.now += 20000000; /* It waits as long as anyone likes. */
     draw();
@@ -1020,7 +1049,7 @@ static void sound(void)
             if (ends && waited == 1000)
                 tone = false;
             clock_ms += 50, waited += 50;
-            s3_home_guest_step(&d, clock_ms);
+            s3_home_storage_step(&d, clock_ms);
         }
         CHECK(ends ? waited >= 1000 && waited <= 1100 : waited >= 2950 && waited <= 3100);
         tone = false;
@@ -1029,8 +1058,42 @@ static void sound(void)
     }
 }
 
+/* Search, a card in use, and giving the card to the formatter only when idle. */
+static void memory_page(void)
+{
+    fresh();
+    CHECK_EQ(boot_with_key(0), START_WINDOW);
+    other.portal = true;
+    const char *name = "memory";
+    while (*name)
+        key(*name++);
+    key(OS_KEY_ENTER);
+    CHECK(shell_memory_shown(&shell) && links.memory.state == LINK_SD_BUSY);
+    key(OS_KEY_DOWN), key(OS_KEY_ENTER);
+    key(OS_KEY_DOWN), key(OS_KEY_ENTER);
+    CHECK(!shell.dialog_open && links.memory.state == LINK_SD_BUSY);
+    other.portal = false;
+    key(OS_KEY_ENTER);
+    CHECK_EQ(links.memory.state, LINK_SD_OTHER);
+    key(OS_KEY_DOWN), key(OS_KEY_ENTER);
+    CHECK(shell.dialog_open);
+    other.drive = true;
+    key(OS_KEY_RIGHT), key(OS_KEY_ENTER), key(OS_KEY_ENTER);
+    CHECK(!s3_home_storage_busy() && links.memory.state == LINK_SD_BUSY);
+    other.drive = false;
+    key(OS_KEY_ENTER);
+    key(OS_KEY_DOWN), key(OS_KEY_ENTER);
+    key(OS_KEY_RIGHT), key(OS_KEY_ENTER), key(OS_KEY_ENTER);
+    CHECK(s3_home_formatting() && s3_home_storage_pending() && !s3_home_give());
+    CHECK(s3_home_storage_step(&d, clock_ms));
+    CHECK(!s3_home_storage_pending() && links.memory.state == LINK_SD_DONE);
+    CHECK(!looked && !(ram.note[0] & GUEST_NOTE_FILES));
+    key(OS_KEY_ESC), key(OS_KEY_ESC);
+}
+
 int main(void)
 {
+    memory_page();
     settings();
     pin();
     sound();

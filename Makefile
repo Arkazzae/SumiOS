@@ -41,7 +41,7 @@ PYTESTS := $(addprefix $(BUILD)/test_,app_rom app_names publish media xtensa_elf
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_pictures_compare
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
-TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_guest $(BUILD)/test_s3_guest_page $(BUILD)/test_s3_start $(BUILD)/test_s3_lock
+TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_guest $(BUILD)/test_s3_guest_page $(BUILD)/test_s3_storage $(BUILD)/test_s3_start $(BUILD)/test_s3_lock
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_flash_speed $(BUILD)/test_s3_arena
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
@@ -275,6 +275,12 @@ $(BUILD)/test_s3_msc_fat: targets/s3/tests/test_msc_fat.c $(S3_MSC) \
                          $(wildcard targets/s3/card/*.h) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DMSC_DISK_BLOCKS=4137 -Icomponents/portal/src -o $@ $(filter %.c,$^)
+
+$(BUILD)/test_s3_storage: targets/s3/tests/test_storage.c targets/s3/card/storage.c targets/s3/card/format.c \
+                         $(filter-out targets/s3/tests/files_disk.c,$(S3_FILES)) $(wildcard targets/s3/card/*.h) \
+                         targets/s3/tests/card_model.h $(BUILD)/ram/ram_plan.h $(HEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -DS3_FILE_TEST -I$(BUILD)/ram -Icomponents/portal/src -o $@ $(filter %.c,$^)
 
 # The card lent and taken back, with what else in the system reads the card.
 # The test includes files.c to look into its table.

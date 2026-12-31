@@ -1700,6 +1700,9 @@ static void yielding(void)
     unsigned page = 0;
     CHECK(s3_apps_next(&page) == (const void *)(part + 3 * OS_APP_PAGE));
     CHECK_EQ(s3_apps_room(), 0);
+    uint8_t used, other, index;
+    CHECK(s3_apps_pages(&used, &other, &index));
+    CHECK(used == 2 && other == 3 && index == 1);
     /* It is gone, and the pages are back. */
     memset(part, 0, 4);
     s3_apps_taken(0);
@@ -1708,6 +1711,7 @@ static void yielding(void)
     page_busy = true;
     reboot();
     CHECK_EQ(s3_apps_yield(3, false, room), -1);
+    CHECK(!s3_apps_pages(&used, &other, &index));
     s3_apps_lend(own);
     CHECK_EQ(s3_apps_yield(3, false, room), 0);
     s3_apps_lend(NULL);

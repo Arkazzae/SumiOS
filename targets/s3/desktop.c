@@ -1443,7 +1443,7 @@ bool s3_lock_waits(const desktop_t *d)
 {
     unsigned link = s3_transfer()->state;
 #ifdef S3_GUARD
-    if (s3_home_guest_works())
+    if (s3_home_storage_busy())
         return true;
 #endif
     return records() || (link != LINK_CLOSED && link != LINK_LISTEN) ||
@@ -1607,6 +1607,10 @@ static int system_key(desktop_t *d, const os_key_t *event)
 
 bool dispatch_event(desktop_t *d, const os_key_t *event)
 {
+#ifdef S3_GUARD
+    if (s3_home_formatting())
+        return false;
+#endif
 #ifdef S3_BOOT_APPS
     int system = system_key(d, event);
     if (system != OTHER)

@@ -23,7 +23,7 @@
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
     SHELL_APPS_MAX = 200,
-    SHELL_FOUND_MAX = 221, /* Apps, the four tiles, the main page of settings and one row more. */
+    SHELL_FOUND_MAX = 222, /* Apps, the four tiles, the main page of settings and one row more. */
     /* Bytes of typed text, where a letter of Cyrillic counts as one. More do not fit the field. */
     SHELL_TYPED_MAX = 20,
     SHELL_DEPTH = 3,       /* Pages of settings open at once. */
@@ -398,6 +398,7 @@ bool shell_secret(const shell_t *sh);
 
 /* The caller can refresh the storage counters when this page opens. */
 bool shell_device_shown(const shell_t *sh);
+bool shell_memory_shown(const shell_t *sh);
 /* The motion sensor runs while its page shows, and an update from the card goes on. */
 bool shell_motion_shown(const shell_t *sh);
 bool shell_update_shown(const shell_t *sh);

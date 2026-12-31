@@ -179,7 +179,7 @@ static void waits(unsigned want, int64_t now)
 /* The next key, or 0 while the page works or the flash has something to write. */
 static int next(int64_t time)
 {
-    if (!s3_guard_on() || s3_storage() == S3_PENDING || s3_home_guest_works())
+    if (!s3_guard_on() || s3_storage() == S3_PENDING || s3_home_storage_busy())
         return 0;
     if (!script) {
         /* The page after the return is one of Settings. */

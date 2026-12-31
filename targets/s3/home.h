@@ -30,10 +30,12 @@ void s3_home_boot(ui_frac_t progress, bool choice);
 void s3_home_choose(desktop_t *d, bool back);
 /* The system is confirmed: goes on with a file for which it moved to slot A. */
 void s3_home_moved(desktop_t *d);
-/* One step of its work. True if the shell has to be drawn. */
-bool s3_home_guest_step(desktop_t *d, uint32_t now);
-/* It reads or writes, or waits to restart: nothing else may begin. */
-bool s3_home_guest_works(void);
+/* One step of the boot menu, a space count or a format. True to redraw. */
+bool s3_home_storage_step(desktop_t *d, uint32_t now);
+/* Only the count can be abandoned on leaving the page. */
+bool s3_home_storage_busy(void);
+bool s3_home_storage_pending(void);
+bool s3_home_formatting(void);
 #endif
 void s3_home_changed(void); /* By the Portal: settings or the apps. */
 /* After a start that a crash or a hang caused: what stopped, in the shell's
