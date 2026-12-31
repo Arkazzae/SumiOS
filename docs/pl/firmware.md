@@ -2,9 +2,9 @@
 
 [In English](../owner/firmware.md)
 
-SumiOS może trzymać w pamięci flash, obok siebie, jeden inny firmware dla ESP32-S3 i uruchomić go, gdy o to poprosisz. Na razie działało to tylko w testach na komputerze i w emulatorze.
+SumiOS może trzymać w pamięci flash, obok siebie, jeden inny firmware dla ESP32-S3 i uruchomić go, gdy o to poprosisz. Uruchamianie drugiego systemu sprawdziliśmy dotąd w emulatorze. Na Cardputerze ADV przetestowaliśmy samo menu w RAM.
 
-Włączenie zasilania, przycisk reset i komputer, który resetuje Cardputera przez USB, zawsze otwierają SumiOS.
+Po włączeniu zasilania lub resecie przyciskiem albo przez USB domyślnie uruchamia się SumiOS.
 
 <img src="../../tests/screens/guest-list-pl.png" width="240" alt="Wybór systemu: SumiOS, firmware w pamięci i pliki na karcie">
 
@@ -27,17 +27,24 @@ Podczas wgrywania apki, Portal i pendrive muszą być zamknięte. Muzyka się za
 
 ## Przy każdym starcie
 
-<img src="../../tests/screens/boot-key-pl.png" width="240" alt="Logo SumiOS, pasek postępu i klawisz Esc do wyboru systemu">
+<img src="../../tests/screens/boot-hint-pl.png" width="240" alt="Logo SumiOS, pasek postępu i klawisz Esc do wyboru systemu">
 
-Gdy pod paskiem z logo SumiOS zobaczysz **wybór systemu**, naciśnij `Esc`. Otworzysz listę, nawet jeśli pierwszy plik `.bin` dopiero trafił do `/firmware`. Jeśli masz [PIN](lock.md), wpisz go, żeby zobaczyć listę. Samo otwarcie listy niczego nie wgrywa.
+Gdy pod paskiem z logo SumiOS zobaczysz **Rozruch**, naciśnij `Esc`. Jeśli masz [PIN](lock.md), wpisz go, żeby wejść do menu. Strzałkami wybierasz pozycję, a `Enter` ją otwiera.
 
-Na naciśnięcie `Esc` masz 1,5 sekundy. Jeśli drugi system jest w pamięci lub SumiOS widział już plik na karcie, masz 2 sekundy i działają też `Enter` oraz `G0`. Bez naciśnięcia klawisza uruchomi się SumiOS. Z otwartej przy starcie listy wrócisz do niego po 10 sekundach bezczynności.
+<img src="../../tests/screens/boot-menu-pl.png" width="240" alt="Rozruch z zaznaczoną pozycją Drugi system">
 
-Podczas pierwszej konfiguracji i próbnego startu po aktualizacji SumiOS pomija skrót. Po pełnej instalacji przez USB logo widać już podczas sprawdzania systemu. Aktualizacja z pliku `.s3u` zachowuje dotychczasowy program rozruchowy, więc na starszej instalacji logo pojawi się później.
+- **SumiOS** przechodzi do pulpitu. Tak samo działa `Esc` w głównym menu rozruchu.
+- **Drugi system** pojawia się po wgraniu firmware. Na ekranie **Start za chwilę** masz jeszcze prawie sekundę, żeby wrócić klawiszem `Esc`. Na urządzeniu bez PIN-u system startuje bez otwierania pulpitu i kolejnego resetu.
+- **Pliki z karty** otwiera wybór systemu z plikami `.bin` z folderu `/firmware`. Możesz tu wejść nawet z pierwszym plikiem na karcie. Samo otwarcie listy niczego nie wgrywa.
+- **Ustawienia** otwierają ustawienia SumiOS. Z ich głównego ekranu i z listy plików `Esc` wraca do rozruchu.
+
+Na naciśnięcie `Esc` masz 1,5 sekundy. Jeśli drugi system jest w pamięci lub SumiOS widział już plik na karcie, masz 2 sekundy i działają też `Enter` oraz `G0`. Bez naciśnięcia klawisza uruchomi się SumiOS. Po 10 sekundach bezczynności w menu rozruchu przejdziesz do pulpitu.
+
+Podczas pierwszej konfiguracji i próbnego startu po aktualizacji SumiOS pomija skrót. Nowe menu wymaga instalacji programu rozruchowego przez USB. Aktualizacja z pliku `.s3u` zachowuje dotychczasowy program rozruchowy. Na starszej instalacji `Esc` przy napisie **wybór systemu** nadal otwiera listę firmware.
 
 ## Powrót
 
-Naciśnij reset albo wyłącz i włącz Cardputera. Jeśli firmware zatrzyma się trzy razy z rzędu krótko po starcie, SumiOS wróci sam i pokaże **SumiOS wrócił**.
+Gdy drugi system już działa, przejmuje klawiaturę. Naciśnij reset albo wyłącz i włącz Cardputera. Jeśli firmware zatrzyma się trzy razy z rzędu krótko po starcie, SumiOS wróci sam i pokaże **SumiOS wrócił**.
 
 ## Usuwanie
 

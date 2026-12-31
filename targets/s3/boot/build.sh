@@ -107,11 +107,11 @@ if [ "$#" -eq 1 ]; then
     "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
     # The installer and the entire signed update must fit in one system
     # slot. Like the card session, the installer works offline. Only the
-    # installer omits the Portal pages. The update carries the full board.
+    # installer omits the Portal pages and the sensor program. The update carries the full board.
     grep -v 'portal_web\.c\.o$' "$shared/objects" > "$ota/objects"
     board_objects="$ota/objects"
     board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S boot/no_pages.c \
-        -DS3_ADC_TEST -include "$ota/key.h" -Wl,--wrap=s3_home_render
+        -DS3_ADC_TEST -include "$ota/key.h" -Wl,--wrap=s3_home_render,--wrap=bmi270_step
     sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
     board_objects="$out/services/objects"
     ram_plan=1536
@@ -163,6 +163,8 @@ if [ "$#" -eq 1 ]; then
     ram_plan=2048
     board_boot "$dir/flow" --apps --virtual-card guest/qemu/flow.c guest/qemu/flow.S \
         -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=model_sector,--wrap=s3_home_boot
+    # The same system once with the loader keyboard, once without it.
+    sh boot/loader/build.sh "$dir/flow/primary.bin" "$dir/flow/rescue.bin" "$dir/early" --ota --qemu-menu
     board_objects=
     ram_plan=
     # Apps on an emulated card through the board's library, gate and flash.

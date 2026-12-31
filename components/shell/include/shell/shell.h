@@ -260,6 +260,7 @@ typedef struct {
     uint8_t found_count, found_selected;
     bool suggestion : 1; /* The one found is a guess at a typo. */
     bool cities : 1;     /* What search looks for. */
+    uint8_t boot : 2;    /* Page opened from the boot menu, until leaving Settings. */
 
     uint8_t battery, wifi;
     int64_t utc; /* Microseconds since 1970 in UTC when `now` was 0. */
@@ -429,6 +430,9 @@ void shell_refuse_drive(shell_t *sh, const ui_dialog_t *dialog);
 /* At the start, before the first picture: the choice of system, or with `back` why the other one
  * ended. The choice goes on to home by itself after 10 seconds without a key. */
 void shell_choose(shell_t *sh, bool back, int64_t now);
+typedef enum { SHELL_BOOT_NONE, SHELL_BOOT_MENU, SHELL_BOOT_FILES, SHELL_BOOT_SETTINGS } shell_boot_t;
+/* Resume a choice from the loader, after any unlock. Esc returns one level. */
+void shell_boot(shell_t *sh, shell_boot_t page, int64_t now);
 /* Those seconds have run out, and the page has asked to be closed. Before each shell_draw. */
 bool shell_choice_over(shell_t *sh, int64_t now);
 /* Instead of the page that LINK_GUEST_OPEN asked for. */

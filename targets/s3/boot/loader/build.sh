@@ -11,7 +11,16 @@ cc -std=c17 -Os -Wall -Wextra -Werror -I"$3" "$src/check.c" "$src/image.c" \
 ota=
 if [ "${4:-}" = --ota ]; then
     components="$src/../../../../components"
-    ota="-DS3_AB_BOOT -I$components/update/include
+    "$python" -B "$src/letters.py" > "$3/letters.h"
+    keys="$src/../../keys.c $src/../../bus.c $components/system/src/keymap.c"
+    if [ "${5:-}" = --qemu-menu ]; then
+        keys="$src/../../guest/qemu/menu.c -Wl,--wrap=loader_draw,--wrap=loader_menu_pick"
+    fi
+    ota="-DS3_BOOT_PICKER -DS3_FLASH_STORE -D_POSIX_C_SOURCE=200809L -I$components/system/include -I$components/../sdk/include
+         $src/menu.c $src/menu_draw.c $src/pick.c $keys
+         $src/../../store.c $src/../../app_string.c
+         $src/../../guest/record.c $src/../../guest/install.c
+         -DS3_AB_BOOT -I$components/update/include
          -DS3_BOOT_SCREEN -DSUMI_PORTABLE_REFERENCE -I$components/board/include
          -I$components/gfx/include -I$components/ui/include
          $src/screen.c $src/../../panel.c
@@ -19,7 +28,7 @@ if [ "${4:-}" = --ota ]; then
          $components/gfx/src/surface.c $components/gfx/src/path.c $components/gfx/src/shape.c
          $src/slots.c $src/../../memory.c $src/../../update/ota.c
          $src/../../update/auth.c $src/../../update/p256.c"
-    if [ "$#" = 5 ]; then
+    if [ "$#" = 5 ] && [ "$5" != --qemu-menu ]; then
         ota="$ota -include $5"
     fi
 fi

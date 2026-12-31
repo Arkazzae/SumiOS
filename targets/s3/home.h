@@ -1,5 +1,6 @@
 #pragma once
 #include "desktop.h"
+#include "guest/choose.h"
 #include "preferences.h"
 #include "shell/shell.h"
 
@@ -22,12 +23,13 @@ void s3_home_refuse(const desktop_t *d);
 /* What has to wait for the Portal's end says so with these two. */
 const char *s3_home_portal(void);
 text_t s3_home_end_first(void);
-/* Only the window in guest/window.h offers the boot menu. */
+/* Continue the loader bar. Older loaders leave the shortcut to guest/window.h. */
 void s3_home_boot(ui_frac_t progress, bool choice);
 #ifdef S3_GUARD
 /* The choice of system (guest/page.h) in place of the first picture, or with
  * `back` why the other one ended. Behind the PIN it waits until that is right. */
 void s3_home_choose(desktop_t *d, bool back);
+void s3_home_route(desktop_t *d, s3_next_t next);
 /* The system is confirmed: goes on with a file for which it moved to slot A. */
 void s3_home_moved(desktop_t *d);
 /* One step of the boot menu, a space count or a format. True to redraw. */

@@ -29,6 +29,7 @@ static int get(uint8_t reg)
 
 bool s3_keys_init(void)
 {
+    lost = false;
     boot_key = 0;
     s3_bus_init();
     if (!put(KP_GPIO_1, 0x7f) || !put(KP_GPIO_2, 0xff) || !put(CFG, 0x11) ||
@@ -84,4 +85,9 @@ bool s3_keys_waiting(void)
 bool s3_button(void)
 {
     return s3_bus_button();
+}
+
+bool s3_keys_lost(void)
+{
+    return lost;
 }

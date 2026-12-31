@@ -1,5 +1,6 @@
 #include "window.h"
 #include "system.h"
+#include "../boot/loader/pick.h"
 #include "../boot/loader/trial.h"
 #include "../boot/loader/screen.h"
 #include "../clock.h"
@@ -9,6 +10,9 @@
 #include "../preferences.h"
 #include "../scheduler.h"
 #include "../show.h"
+
+/* The shared shell is also linked to diagnostics without the extension in start.S. */
+__attribute__((weak)) volatile uint32_t s3_boot_pick;
 
 enum { HINT_MS = 1500, WINDOW_MS = 2000, FRAME_MS = 33, BOUNCE_MS = 25 };
 
@@ -74,6 +78,8 @@ static void forget_keys(void)
 
 static s3_next_t decide(desktop_t *d)
 {
+    uint32_t pick = s3_boot_pick;
+    s3_boot_pick = PICK_LATER;
     guest_note_t note;
     guest_note_load(&note);
     s3_start_t facts = {
@@ -82,6 +88,16 @@ static s3_next_t decide(desktop_t *d)
         .setup = !d->shell || s3_home_editing(), .back = s3_guest_back(),
     };
     s3_next_t next = s3_start_next(&facts);
+    /* The loader has already offered the shortcut. Today's setup and
+     * recovery still win, even if a key arrived on the way here. */
+    if (facts.keyboard && !facts.trial && !facts.setup && next != START_BACK) {
+        switch (pick) {
+        case PICK_MENU: return START_MENU;
+        case PICK_FILES: return START_FILES;
+        case PICK_SETTINGS: return START_SETTINGS;
+        case PICK_HOME: case PICK_GUEST: return START_SYSTEM;
+        }
+    }
     if (next != START_WINDOW)
         return next;
     s3_watchdog_progress(); /* The loader's, which waits for the desktop. */

@@ -1221,7 +1221,9 @@ void page_key(shell_t *sh, os_key_t key, int64_t now)
             act(sh, &it, now);
         return;
     case OS_KEY_ESC:
-        if (press)
+        if (press && sh->depth == 1 && sh->boot == SHELL_BOOT_SETTINGS)
+            shell_boot(sh, SHELL_BOOT_MENU, now);
+        else if (press)
             page_back(sh);
         return;
     }

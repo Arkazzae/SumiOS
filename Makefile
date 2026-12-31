@@ -41,7 +41,7 @@ PYTESTS := $(addprefix $(BUILD)/test_,app_rom app_names publish media xtensa_elf
 TESTS   += $(BUILD)/test_make $(BUILD)/test_site $(BUILD)/test_docs $(PYTESTS)
 TESTS   += $(BUILD)/test_pictures_compare
 TESTS   += $(BUILD)/test_s3_keys $(BUILD)/test_s3_badge $(BUILD)/test_s3_banner $(BUILD)/test_s3_shot $(BUILD)/test_s3_launcher $(BUILD)/test_s3_loader
-TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_guest $(BUILD)/test_s3_guest_page $(BUILD)/test_s3_storage $(BUILD)/test_s3_start $(BUILD)/test_s3_lock
+TESTS   += $(BUILD)/test_s3_boot $(BUILD)/test_s3_guest $(BUILD)/test_s3_guest_page $(BUILD)/test_s3_storage $(BUILD)/test_s3_start $(BUILD)/test_s3_menu $(BUILD)/test_s3_lock
 TESTS   += $(BUILD)/test_s3_scheduler $(BUILD)/test_s3_store $(BUILD)/test_s3_motion $(BUILD)/test_s3_battery
 TESTS   += $(BUILD)/test_s3_guard $(BUILD)/test_s3_rtc $(BUILD)/test_s3_ram_start $(BUILD)/test_s3_clock $(BUILD)/test_s3_flash_speed $(BUILD)/test_s3_arena
 TESTS   += $(BUILD)/test_s3_ir $(BUILD)/test_s3_fiber $(BUILD)/test_s3_svc $(BUILD)/test_s3_svc_stack $(BUILD)/test_s3_svc_room
@@ -766,12 +766,13 @@ $(BUILD)/test_s3_clock_probe: tests/device/clock/test_results.py tests/device/cl
 # display.c, panel.c and show.c against a model of the pads, SPI2, GDMA and the panel.
 $(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/display_model.h \
                           targets/s3/boot/loader/screen.c targets/s3/boot/loader/screen.h targets/s3/boot/loader/image.h \
+                          targets/s3/boot/loader/menu_draw.c targets/s3/boot/loader/menu.h targets/s3/boot/loader/pick.h $(BUILD)/menu/letters.h \
                           targets/s3/display.c targets/s3/display.h targets/s3/panel.c targets/s3/panel.h \
                           targets/s3/show.c targets/s3/show.h targets/s3/desktop.h \
                           targets/s3/clock.h components/board/src/sweep.h tests/test.h $(HEADERS) $(OBJECTS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -DS3_BOOT_SCREEN -Icomponents/board/src -o $@ $< \
-	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c targets/s3/boot/loader/screen.c $(OBJECTS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -DS3_BOOT_SCREEN -Icomponents/board/src -I$(BUILD)/menu -o $@ $< \
+	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c targets/s3/boot/loader/screen.c targets/s3/boot/loader/menu_draw.c $(OBJECTS) $(LDLIBS)
 
 # send.c on that board, with a second CPU that takes its turn at any step.
 S3_SENDS := $(addprefix targets/s3/,send.c send.h g0.h boot/loader/trial.h strips.h core1.h display.h clock.h desktop.h tests/send_model.h) \
@@ -1580,9 +1581,9 @@ $(BUILD)/loader_vectors.h: $(S3_LOADER)/vectors.py $(S3_LOADER)/cases.py $(S3_LO
 	@mkdir -p $(@D)
 	$(PYTHON) -B $< > $@.tmp && mv $@.tmp $@
 
-$(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.c image.h trial.h sha256.h) \
+$(BUILD)/test_s3_loader: $(addprefix $(S3_LOADER)/,test_loader.c image.c sha256.c image.h trial.h sha256.h pick.h) \
                          $(BUILD)/loader_vectors.h tests/test.h
-	$(CC) $(CFLAGS) $(SAN) -I$(BUILD) -o $@ $(filter %.c,$^)
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_PICKER -I$(BUILD) -o $@ $(filter %.c,$^)
 
 # Another firmware in flash: its file, its place, power cuts and the start.
 S3_GUEST := $(addprefix targets/s3/guest/,file.c image.c record.c install.c next.c)
@@ -1604,9 +1605,21 @@ $(BUILD)/test_s3_guest_page: targets/s3/tests/test_guest_page.c targets/s3/tests
 # The window at the start, on a clock of its own.
 $(BUILD)/test_s3_start: targets/s3/tests/test_start.c $(addprefix targets/s3/guest/,window.c choose.c) \
                         $(wildcard targets/s3/guest/*.h targets/s3/*.h) targets/s3/scheduler.c targets/s3/update/ota.h \
-                        targets/s3/boot/loader/trial.h targets/s3/boot/loader/screen.h $(S3_PREFS) $(HEADERS) tests/test.h
+                        targets/s3/boot/loader/trial.h targets/s3/boot/loader/screen.h $(S3_LOADER)/pick.h $(S3_PREFS) $(HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FLASH_STORE -DS3_COLD_BOOT -I$(TEXT)/targets/s3 -o $@ $< targets/s3/scheduler.c
+
+$(BUILD)/menu/letters.h: $(S3_LOADER)/letters.py $(S3_LOADER)/prompt.json components/gfx/assets/font_inter_15_600.c \
+                        $(wildcard components/shell/text/*.json)
+	@mkdir -p $(@D)
+	$(PYTHON) -B $< > $@
+
+$(BUILD)/test_s3_menu: targets/s3/tests/test_menu.c $(addprefix $(S3_LOADER)/,menu.c menu_draw.c menu.h pick.h screen.h) \
+                       targets/s3/keys.h targets/s3/store.c targets/s3/store.h $(S3_LOADER)/pick.c \
+                       $(wildcard targets/s3/guest/*.h) $(BUILD)/menu/letters.h tests/test.h \
+                       tools/common/picture.c tools/common/picture.h tools/common/png.c tools/common/png.h
+	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_SCREEN -DS3_BOOT_PICKER -DS3_FLASH_STORE -I$(BUILD)/menu -o $@ \
+	    $(filter-out %/pick.c,$(filter %.c,$^))
 
 # The whole second stage, start after start. test-s3-ota builds it with A/B slots.
 $(BUILD)/test_s3_boot: targets/s3/tests/test_boot.c $(addprefix $(S3_LOADER)/,image.c sha256.c boot.c image.h trial.h sha256.h) \

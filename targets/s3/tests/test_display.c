@@ -3,6 +3,8 @@
 #include "gfx/stream.h"
 #include "ui/boot.h"
 #include "../boot/loader/image.h"
+#include "../boot/loader/menu.h"
+#include "common/picture.h"
 #include "../display.h"
 #include "../panel.h"
 #define pixels desktop_pixels /* The test has a frame of its own. */
@@ -179,6 +181,30 @@ static void boot_screen(void)
     CHECK_EQ(route(M_LIGHT), 73);
     for (unsigned i = 0; i < IMAGE_LIMIT / 4; ++i)
         CHECK_EQ(scratch[i], 0x55555555u);
+    healthy();
+
+    /* The shortcut coexists with the progress bar. At handoff the menu
+     * has replaced the logo and neither stage may paint over it. */
+    model_reset();
+    model.budget = 2000000ull * s3_ticks_us;
+    loader_screen_begin(scratch);
+    loader_screen_set(S3_BOOT_MAPPED);
+    loader_menu_t menu = {.language = "pl", .guest = true};
+    CHECK(loader_draw(&menu, MENU_HINT));
+    loader_screen_set(S3_BOOT_READY);
+    capture(reference);
+    CHECK(picture_same("tests/screens/boot-hint-pl.png", reference[0], W, H));
+    memcpy(menu.language, "en", 3);
+    CHECK(loader_draw(&menu, MENU_HINT));
+    capture(reference);
+    CHECK(picture_same("tests/screens/boot-hint-en.png", reference[0], W, H));
+    CHECK(loader_draw(&menu, MENU_SECOND));
+    S3_PANEL_HANDOFF = 100;
+    loader_screen_finish();
+    CHECK_EQ(S3_PANEL_HANDOFF, S3_PANEL_LIT);
+    CHECK(s3_panel_resume());
+    capture(reference);
+    CHECK(picture_same("tests/screens/boot-menu-en.png", reference[0], W, H));
     healthy();
 
     /* A stale hint or a timeout is never permission to skip panel init. */

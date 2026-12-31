@@ -44,6 +44,16 @@ guest_way_t guest_next(uint32_t word, uint32_t cause, uint32_t now, uint32_t *ne
 
 #ifdef __XTENSA__
 #define GUEST_STORE (*(volatile uint32_t *)0x60008050)
+/* A restart by ESP-IDF can leave the RTC watchdog running across a
+ * CPU reset. Stop it before an interactive wait or handing over. */
+static inline void guest_watchdog_stop(void)
+{
+    volatile uint32_t *key = (volatile uint32_t *)0x600080b0;
+    *key = 0x50d83aa1;
+    *(volatile uint32_t *)0x60008098 = 0;
+    *key = 0;
+}
+
 /* From start.S. Does not come back when the guest starts. */
 void s3_guest_boot(void);
 /* The next restart starts the guest in flash, once. */
@@ -64,6 +74,7 @@ static inline void s3_guest_seen(void)
 }
 #else
 /* A test's own. */
+void guest_watchdog_stop(void);
 void s3_guest_ask(void);
 guest_back_t s3_guest_back(void);
 void s3_guest_seen(void);

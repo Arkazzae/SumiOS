@@ -56,6 +56,49 @@ void shell_choose(shell_t *sh, bool back, int64_t now)
     sh->guest.until = back ? 0 : (uint32_t)(now / 1000) + WAIT_MS;
 }
 
+/* The same destinations remain available after unlocking or going back
+ * from a page. Actual guest starts here use the normal shutdown and restart. */
+void shell_boot(shell_t *sh, shell_boot_t page, int64_t now)
+{
+    sh->depth = 0;
+    sh->edit = EDIT_NONE;
+    sh->boot = page;
+    go(sh, SHELL_SETTINGS);
+    if (page == SHELL_BOOT_SETTINGS) {
+        open_page(sh, PAGE_MAIN, 0);
+    } else if (page == SHELL_BOOT_FILES) {
+        shell_choose(sh, false, now);
+        sh->guest.until = 0;
+    } else {
+        sh->edit = EDIT_BOOT;
+        memset(&sh->guest, 0, sizeof sh->guest);
+        sh->guest.until = (uint32_t)(now / 1000) + WAIT_MS;
+    }
+}
+
+static void boot_key(shell_t *sh, os_key_t key, int64_t now)
+{
+    int last = sh->config->link->guest_here ? 3 : 2;
+    int row = clamp(sh->guest.row, 0, last);
+    sh->guest.until = (uint32_t)(now / 1000) + WAIT_MS;
+    if (key.code == OS_KEY_UP || key.code == OS_KEY_LEFT)
+        sh->guest.row = (uint8_t)clamp(row - 1, 0, last);
+    else if (key.code == OS_KEY_DOWN || key.code == OS_KEY_RIGHT)
+        sh->guest.row = (uint8_t)clamp(row + 1, 0, last);
+    else if (key.kind == OS_PRESS && (key.code == OS_KEY_ESC || (key.code == OS_KEY_ENTER && !row)))
+        shell_go_home(sh);
+    else if (key.kind == OS_PRESS && key.code == OS_KEY_ENTER) {
+        if (row == last)
+            shell_boot(sh, SHELL_BOOT_SETTINGS, now);
+        else {
+            shell_boot(sh, SHELL_BOOT_FILES, now);
+            if (row == last - 2)
+                ask(sh, LINK_GUEST_START); /* Ready to start, with a second confirmation. */
+        }
+    }
+    redraw(sh);
+}
+
 /* Back to the row it was opened from, or at the start on to the desktop. */
 static void leave(shell_t *sh)
 {
@@ -82,15 +125,19 @@ void shell_refuse_guest(shell_t *sh, const ui_dialog_t *dialog)
 
 bool shell_choice_over(shell_t *sh, int64_t now)
 {
-    if (sh->edit != EDIT_GUEST || !sh->guest.until || (int32_t)((uint32_t)(now / 1000) - sh->guest.until) < 0)
+    if ((sh->edit != EDIT_GUEST && sh->edit != EDIT_BOOT) || !sh->guest.until ||
+        (int32_t)((uint32_t)(now / 1000) - sh->guest.until) < 0)
         return false;
-    leave(sh);
+    if (sh->edit == EDIT_BOOT)
+        shell_go_home(sh);
+    else
+        leave(sh);
     return true;
 }
 
 int64_t guest_due(const shell_t *sh, int64_t at)
 {
-    if (sh->edit != EDIT_GUEST || !sh->guest.until)
+    if ((sh->edit != EDIT_GUEST && sh->edit != EDIT_BOOT) || !sh->guest.until)
         return INT64_MAX;
     int32_t left = (int32_t)(sh->guest.until - (uint32_t)(at / 1000));
     return left <= 0 ? at : at + ((left - 1) % 1000 + 1) * INT64_C(1000);
@@ -112,6 +159,11 @@ bool guest_holds(const shell_t *sh)
 
 void guest_link(shell_t *sh)
 {
+    if (sh->edit == EDIT_BOOT) {
+        sh->guest.row = (uint8_t)clamp(sh->guest.row, 0, sh->config->link->guest_here ? 3 : 2);
+        redraw(sh);
+        return;
+    }
     const link_guest_t *g = facts(sh);
     if (!g)
         return;
@@ -194,6 +246,10 @@ static void list_key(shell_t *sh, const link_guest_t *g, os_key_t key)
 
 void guest_key(shell_t *sh, os_key_t key, int64_t now)
 {
+    if (sh->edit == EDIT_BOOT) {
+        boot_key(sh, key, now);
+        return;
+    }
     const link_guest_t *g = facts(sh);
     if (sh->guest.until)
         sh->guest.until = (uint32_t)(now / 1000) + WAIT_MS;
@@ -201,6 +257,11 @@ void guest_key(shell_t *sh, os_key_t key, int64_t now)
         return;
     redraw(sh);
     if (g->state == LINK_GUEST_LIST) {
+        if (sh->boot == SHELL_BOOT_FILES && key.kind == OS_PRESS && key.code == OS_KEY_ESC) {
+            ask(sh, LINK_GUEST_CLOSE);
+            shell_boot(sh, SHELL_BOOT_MENU, now);
+            return;
+        }
         list_key(sh, g, key);
         return;
     }
@@ -216,6 +277,7 @@ void guest_key(shell_t *sh, os_key_t key, int64_t now)
     switch (g->state) {
     case LINK_GUEST_READING:
     case LINK_GUEST_MOVING:
+    case LINK_GUEST_LEAVING:
     case LINK_GUEST_COPYING:
         if (esc)
             ask(sh, LINK_GUEST_STOP);
@@ -326,6 +388,17 @@ void guest_dialog(const shell_t *sh, ui_dialog_t *d, char *out, size_t size)
 
 void draw_guest(const shell_t *sh, gfx_surface_t *s, int64_t at)
 {
+    if (sh->edit == EDIT_BOOT) {
+        ui_track_row_t rows[4] = {{"SumiOS", NULL}};
+        int n = 1;
+        if (sh->config->link->guest_here)
+            rows[n++].name = say(sh, TEXT_MEMORY_GUEST);
+        rows[n++].name = say(sh, TEXT_BOOT_FILES);
+        rows[n++].name = say(sh, TEXT_SETTINGS);
+        ui_track_list(s, &(ui_track_list_t){.status = status(sh, NULL), .title = say(sh, TEXT_BOOT_MENU),
+                                            .rows = rows, .count = n, .selected = sh->guest.row});
+        return;
+    }
     const link_guest_t *g = facts(sh);
     if (!g)
         return;

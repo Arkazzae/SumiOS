@@ -28,6 +28,8 @@ void go(shell_t *sh, shell_screen_t screen)
 {
     if (sh->screen == SHELL_NOTICES && screen != SHELL_NOTICES)
         inbox_left(sh->config->inbox);
+    if (screen != SHELL_SETTINGS)
+        sh->boot = SHELL_BOOT_NONE;
     sh->screen = (uint8_t)screen;
     redraw(sh);
 }
@@ -226,7 +228,7 @@ void shell_link(shell_t *sh)
         drive_link(sh);
         return;
     }
-    if (sh->edit == EDIT_GUEST) {
+    if (sh->edit == EDIT_GUEST || sh->edit == EDIT_BOOT) {
         guest_link(sh);
         return;
     }
@@ -544,7 +546,7 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
                 draw_quiet(sh, s, at, sh->trying, say(sh, (text_t)(TEXT_FACE_1 + sh->trying)));
             else if (sh->edit == EDIT_DRIVE)
                 draw_drive(sh, s, at);
-            else if (sh->edit == EDIT_GUEST)
+            else if (sh->edit == EDIT_GUEST || sh->edit == EDIT_BOOT)
                 draw_guest(sh, s, at);
             else if (sh->edit)
                 draw_editor(sh, s);

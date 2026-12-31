@@ -2,6 +2,7 @@
  * It starts from the small launcher's card view, or with a note on flash that
  * begins with "Settings" from Settings, Update. */
 #include "keys.h"
+#include "bmi270.h"
 #include "desktop.h"
 #include "store.h"
 #include "bus.h"
@@ -9,6 +10,16 @@
 #include "tests/card_model.h"
 #include "uart.h"
 #include <string.h>
+
+/* There is no accelerometer in the installer fixture. Keep its 8 KiB
+ * program out of the slot holding both the installer and the update. */
+int __wrap_bmi270_step(bmi270_t *sensor, const bmi270_bus_t *bus, int16_t out[3])
+{
+    (void)sensor;
+    (void)bus;
+    (void)out;
+    return BMI270_ERROR;
+}
 
 extern const uint8_t native_file[], native_end[];
 static bool settings, prompted;

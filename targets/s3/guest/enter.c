@@ -1,5 +1,6 @@
 /* The system's part of the start: decide, and hand over to the stage. */
 #include "start.h"
+#include "../boot/loader/pick.h"
 #include "../boot/loader/trial.h"
 #include "../update/ota.h"
 
@@ -10,7 +11,7 @@ extern __attribute__((noreturn)) void guest_jump(void);
 
 /* Runs from flash, which the loader has mapped, on the system's stack.
  * Nothing is set up yet but BSS. */
-__attribute__((noinline)) void s3_guest_decide(uint32_t word)
+__attribute__((noinline)) void s3_guest_decide(uint32_t word, uint32_t pick)
 {
     enum { UPDATE = 0x6000800c, TAKE = 1u << 31, LOW = 0x60008010, HIGH = 0x60008014,
            CAUSE = 0x60008038, OPTIONS = 0x60008000 };
@@ -19,18 +20,25 @@ __attribute__((noinline)) void s3_guest_decide(uint32_t word)
     for (unsigned tries = 10000; --tries;)
         (void)REG(UPDATE);
     uint32_t now = REG(LOW) >> 16 | REG(HIGH) << 16, next;
-    guest_way_t way = guest_next(word, REG(CAUSE) & 63, now, &next);
+    guest_way_t way;
+    if (pick == PICK_GUEST) {
+        /* A fresh selection in this very boot, not an RTC restart request. */
+        way = GUEST_TO_GUEST;
+        next = guest_word_make(GUEST_RUNS, 1, now);
+    } else if (pick == PICK_HOME || pick == PICK_SETTINGS || pick == PICK_FILES || pick == PICK_MENU) {
+        /* Esc intercepted a restart. Still disarm the guest's watchdog. */
+        way = GUEST_TO_SYSTEM;
+        next = 0;
+    } else {
+        way = guest_next(word, REG(CAUSE) & 63, now, &next);
+    }
     const ota_running_t *r = OTA_RUNNING;
     if (way == GUEST_TO_GUEST && (r->slot != OTA_A || (r->state != OTA_STABLE && r->state != OTA_FACTORY))) {
         way = GUEST_TO_SYSTEM;
         next = guest_word_make(GUEST_BACK, 0, GUEST_BACK_TRIAL);
     }
     GUEST_STORE = next;
-    /* The guest may have left the RTC's watchdog on: a restart by ESP-IDF
-     * arms it, and a reset of the CPU does not stop it. */
-    REG(0x600080b0) = 0x50d83aa1;
-    REG(0x60008098) = 0;
-    REG(0x600080b0) = 0;
+    guest_watchdog_stop(); /* Also for older loaders and starts without a menu. */
     if (way == GUEST_TO_SYSTEM)
         return;
     s3_confirm_boot(); /* And its watchdog off. */
@@ -44,6 +52,10 @@ __attribute__((noinline)) void s3_guest_decide(uint32_t word)
 void s3_guest_boot(void)
 {
     uint32_t word = GUEST_STORE;
-    if (word)
-        s3_guest_decide(word);
+    uint32_t pick = PICK_LATER;
+#ifdef S3_RAM_PLAN
+    pick = s3_boot_pick;
+#endif
+    if (word || pick == PICK_GUEST)
+        s3_guest_decide(word, pick);
 }

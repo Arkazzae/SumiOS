@@ -34,17 +34,36 @@ stack and clears BSS.
 
 The package loader (`--ota`) draws the [SumiOS logo and bar](screen.c) at
 40 MHz before checking the images. The first frame uses 81,000 bytes of the
-staging area before the first read. Later draws use only stack buffers for
-rows 93–96. The bar advances with the bytes checked in a signed slot and
-the mapped payload. Trying a fallback keeps the furthest point reached.
+staging area before the first read. Later draws use stack buffers of four
+display rows at a time. The bar advances with the bytes checked in a signed
+slot and the mapped payload. Trying a fallback keeps the furthest point reached.
 
 The word at `0x5000002C` in RTC slow RAM holds progress until a primary
 image passes the checks. A successful draw then leaves a single-use hint.
 The [panel driver](../../panel.c) consumes it and checks MADCTL before
 reusing the lit panel. If the check fails or an older loader left no hint,
 the system resets the display and draws the logo before scanning the app
-catalogue. The system fills the last part of the bar during the
-[boot menu shortcut](../../guest/README.md#the-choice).
+catalogue.
+
+## Early boot menu
+
+A compatible primary adds `S3PICK01` and a zero word after the 44 bytes of
+`S3MAP001`. [image.c](image.c) checks the resident digest and the bounds of
+this extension before [pick.c](pick.c) reads the settings and guest record.
+The keyboard can queue a short press of Esc during the mapped hash. Its
+duration counts towards the [shortcut](../../guest/README.md#the-choice).
+Only after the mapping passes does [menu.c](menu.c) act on the keys.
+The loader puts the result in the primary's RAM copy at data offset 52.
+A new boot always starts with a fresh word. An older primary has no extension,
+and an older loader leaves the word at zero for the system's own shortcut.
+
+The menu reads flash only. Setup, trial, recovery and an interrupted copy
+take precedence. A PIN leaves the menu request for the system to handle
+after unlocking. The loader checks a guest's record again before handing a
+direct start to the [verified primary](../../guest/enter.c). Settings and
+card access also belong to the primary. The normal confirmation watchdog
+starts after the menu. Run `make build/host/test_s3_menu` and
+`build/host/test_s3_menu` to test the timing, settings and display.
 
 ## Memory while loading
 
@@ -55,6 +74,7 @@ every check has passed.
 | --- | --- |
 | 0x3fc90000 to 0x3fca0000 | The image's code, written through its instruction address 0x40380000. Its data may start above the code's end |
 | 0x3fca0000 to 0x3fcc0000 | The staged file. Its data may stay at 0x3fca0000 |
+| 0x3fcc0000 to 0x3fcc8000 | Up to 32 KiB of zeroed menu workspace, including the read-only settings scan. The system can reuse it after the jump |
 | 0x3fcdb700 to 0x3fce2700 | The loader's code, at 0x403cb700 |
 | 0x3fce2700 to 0x3fce7700 | The loader's data and its stack |
 | From 0x3fceee34 | The ROM's own data |
@@ -148,7 +168,7 @@ abbreviated interrupt stage and triggers software resets in QEMU. Automatic
 watchdog reset and RTC retention still need a physical test. There is no
 deadline for a stuck ROM call before the trial.
 Replacing the loader would also replace the hashes.
-This design does not implement secure boot or the installed OTA protocol.
+The loader checks signed [system updates](../../update/README.md). It does not implement hardware secure boot.
 
 The [boot test](../../tests/test_boot.c) runs the whole `boot()` on the host
 with every reset cause, damaged counts, one system and two signed slots.

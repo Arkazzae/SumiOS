@@ -1,0 +1,9 @@
+{
+  "system": "SumiOS",
+  "de": ["Startet…", "Esc bricht ab"],
+  "en": ["Starting…", "Esc cancels"],
+  "es": ["Iniciando…", "Esc para cancelar"],
+  "fr": ["Démarrage…", "Esc pour annuler"],
+  "pl": ["Start za chwilę", "Esc wraca do menu"],
+  "ru": ["Запуск…", "Esc для отмены"]
+}

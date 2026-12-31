@@ -1,12 +1,12 @@
 #pragma once
 /* What comes after the system's own start: the desktop, the window
  * in which Esc asks for the choice of system, the choice itself, or
- * the page that says why another firmware ended. Only s3_start_next decides,
- * so a start of the guest without a question would be one more answer here. */
+ * the page that says why another firmware ended. The last three answers
+ * resume a choice made by a compatible loader (window.c). */
 #include "record.h"
 #include "start.h"
 
-typedef enum { START_SYSTEM, START_WINDOW, START_CHOICE, START_BACK } s3_next_t;
+typedef enum { START_SYSTEM, START_WINDOW, START_CHOICE, START_BACK, START_MENU, START_FILES, START_SETTINGS } s3_next_t;
 
 typedef struct {
     bool guest;    /* One is in flash. */

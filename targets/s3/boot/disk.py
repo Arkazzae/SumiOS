@@ -169,6 +169,11 @@ def fixtures(directory, apps=False):
             loader, images = programs(OUT / "with-apps" / source)
             images["apps"] = arena_apps() if source == "arena" else data
             (directory / f"{source}.raw").write_bytes(compose(LAYOUT, loader, images))
+        early = checked(OUT / "with-apps/early", "loader")
+        _, images = programs(OUT / "with-apps/flow")
+        check_pins(early, images["system_a"], images["system_b"])
+        images["apps"] = data
+        (directory / "early.raw").write_bytes(compose(LAYOUT, early, images))
         # The card test looks for an update only. In the USB test Level has to
         # be installed first.
         level = (OUT / "apps/level.app").read_bytes()

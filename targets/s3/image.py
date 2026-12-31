@@ -240,6 +240,13 @@ def encode(elf, *, cold=False):
         raw = raw.ljust(MAPPED_OFFSET, bytes([255])) + payload
     decode(raw, loader=loader, cold=cold)
     expected = []
+    if loader and bss:
+        # The menu clears its own workspace, above staging and below loader code.
+        base = DRAM + MAPPED_OFFSET
+        end = bss[0][1]
+        if end % 4 or not base < end <= base + 32768:
+            raise ValueError("Loader menu outside its workspace")
+        expected = [(base, end)]
     if not loader:
         top, start = struct.unpack_from("<II", segments[1].data)
         expected.append((start, top))

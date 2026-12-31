@@ -520,21 +520,23 @@ def starts(qemu, directory, startup):
             raise RuntimeError("The first setup wrote outside the settings volume")
 
 
-def flow(qemu, directory, startup):
+def flow(qemu, directory, startup, early=False):
     """The boot menu by keys alone: a guest copied from the card and started,
     the page after its three short runs, the removal, and the window."""
-    source = directory / "flow.raw"
+    source = directory / ("early.raw" if early else "flow.raw")
     with tempfile.TemporaryDirectory(prefix="sumi-flow-") as work:
         disk = Path(work) / source.name
         shutil.copyfile(source, disk)
         before = disk.read_bytes()
         begin = ["F" if line[0] == "F" else line for line in startup]
         again = ["S3:loader", "S3:primary"]
+        direct = ["@pick-cancel", "@pick-direct"] if early else []
+        settings = ["@pick-settings"] if early else []
         boot(qemu, disk.parent, disk.name,
-             [*product(startup), "@flow-ready", *again, "S3:guest", "@guest 1 cause 03",
+             [*product(startup), "@flow-ready", "S3:loader", *direct, "S3:primary", "S3:guest", "@guest 1 cause 03",
               *again, "S3:guest", "@guest 2 cause 12", *again, "S3:guest", "@guest 3 cause 12",
               *again, "S3:loader", *begin, "@flow-back", "@flow-removed",
-              "S3:loader", *begin, "@flow-list", "@flow-over"], persist=True)
+              "S3:loader", *settings, *begin, "@flow-list", "@flow-over"], persist=True)
         after = disk.read_bytes()
         # The settings, the two slots' records, the guest's own and its room, and
         # the shelf, which the system makes with a card in. This guest is small:
@@ -651,6 +653,7 @@ def main():
         recovers(qemu, directory, startup)
         starts(qemu, directory, startup)
         flow(qemu, directory, startup)
+        flow(qemu, directory, startup, early=True)
         boot(qemu, directory, "voice.raw",
              [*startup, "@voice-saved", "@voice-paused", "@voice-end", "@voice-offline", "@voice-ok",
               "@player-app", "@player-background", "@player-end"])

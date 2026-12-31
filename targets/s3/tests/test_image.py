@@ -229,6 +229,18 @@ class Images(unittest.TestCase):
             with self.subTest(offset=offset), self.assertRaises(ValueError):
                 image.encode(broken)
 
+    def test_menu_workspace(self):
+        def loader_with_workspace(base, size):
+            elf = bytearray(executable(True))
+            struct.pack_into("<6I", elf, 52 + 3 * 40, 0, 8, 3, base, 0, size)
+            return image.encode(bytes(elf))
+
+        for size in (4, 24620, 32768):
+            self.assertEqual(loader_with_workspace(0x3FCC0000, size), LOADER)
+        for base, size in ((0x3FCBFFFC, 12), (0x3FCC0004, 100), (0x3FCC0000, 32772), (0x3FCC0000, 5)):
+            with self.subTest(base=base, size=size), self.assertRaises(ValueError):
+                loader_with_workspace(base, size)
+
     def test_cold_stack_reclaims_loader_but_stays_below_rom(self):
         for top in (0x3fcc8000, 0x3fcc8010, 0x3fcdb700, 0x3fce2700, 0x3fce7000,
                     0x3fce7010, 0x3fce9700):

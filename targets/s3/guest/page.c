@@ -20,7 +20,7 @@
 
 enum {
     SHOWN_MS = 60,    /* A picture first, then a step that holds everything up. */
-    RESTART_MS = 1500, LEAVE_MS = 2500,
+    RESTART_MS = 1500, LEAVE_MS = 1000,
     QUIET_MS = 3000,  /* The longest wait for the end of a sound. */
     PIECES = 4,       /* In one turn while a file is only read. */
 };
@@ -514,6 +514,10 @@ static void removes(guest_page_t *p)
 void guest_page_stop(guest_page_t *p)
 {
     switch (p->phase) {
+    case GUEST_LEAVES: /* Before the last flush and restart, Esc still works. */
+        rest(p);
+        say(p, LINK_GUEST_READY);
+        break;
     case GUEST_READS:
         rest(p);
         guest_page_list(p);

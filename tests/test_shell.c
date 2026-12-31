@@ -2607,7 +2607,7 @@ static const struct {
     {{.state = LINK_GUEST_FOUND, .warned = true, .aside = true}, -1, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
     {{.state = LINK_GUEST_COPYING}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
     {{.state = LINK_GUEST_READY, .here = true}, LINK_GUEST_START, LINK_GUEST_AGAIN, LINK_GUEST_CLOSE},
-    {{.state = LINK_GUEST_LEAVING, .here = true}, -1, -1, -1},
+    {{.state = LINK_GUEST_LEAVING, .here = true}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
     {{.state = LINK_GUEST_REMOVING, .here = true}, -1, -1, -1},
     {{.state = LINK_GUEST_MOVING}, -1, LINK_GUEST_STOP, LINK_GUEST_STOP},
     {{.state = LINK_GUEST_RESTARTING}, -1, -1, -1},

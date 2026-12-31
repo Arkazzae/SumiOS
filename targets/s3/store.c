@@ -336,8 +336,13 @@ bool s3_store_mount(void *scratch, size_t capacity)
             next = BANK;
     }
     /* A reset was cut short. Nothing from before it is valid any more. */
-    if (s3_app_load(S3_SYSTEM_ID, ERASE_KEY, NULL, 0))
+    if (s3_app_load(S3_SYSTEM_ID, ERASE_KEY, NULL, 0)) {
+#ifdef S3_BOOT_PICKER
+        return false; /* Only the system may finish a pending reset. */
+#else
         return finish();
+#endif
+    }
     mode = S3_FLASH;
     return true;
 }

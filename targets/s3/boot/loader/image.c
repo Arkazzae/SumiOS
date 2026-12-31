@@ -1,4 +1,9 @@
 #include "image.h"
+#include "pick.h"
+#ifdef S3_BOOT_PICKER
+#include <string.h>
+enum { MAP_WORDS = 11, PICK_WORD = MAP_WORDS + 2 };
+#endif
 
 /* Only the two-segment, little-endian ROM images produced for this target.
  * The jump target and the code's place are fixed. The data's place is the one
@@ -47,6 +52,9 @@ bool s3_load_image(const image_t *image, uint32_t slot, read_fn read_flash, map_
         end > STACK_LIMIT - 64 - 12288 || top != end + 64 + 12288)
         return false;
 
+#ifdef S3_BOOT_PICKER
+    bool picker = false;
+#endif
     /* "S3MAP001" at the head of the authenticated data segment. Offset
      * within a slot and virtual base stay fixed when the active slot changes. */
     if (dlen >= 8 && data[8] == 0x414d3353 && data[9] == 0x31303050) {
@@ -55,6 +63,15 @@ bool s3_load_image(const image_t *image, uint32_t slot, read_fn read_flash, map_
         uint32_t length = data[10];
         if (!length || length > MAPPED_LIMIT || length % 16)
             return false;
+#ifdef S3_BOOT_PICKER
+        /* The resident digest already covers the tag and its empty word.
+         * Start listening while the mapped payload is still being checked. */
+        const uint32_t *resident = data + 8;
+        picker = dlen >= 4 * (PICK_WORD + 1) && !memcmp(resident + MAP_WORDS, "S3PICK01", 8) &&
+                 !resident[PICK_WORD];
+        if (picker)
+            loader_menu_hint(slot);
+#endif
         const uint8_t *mapped = map(slot + IMAGE_LIMIT, length);
         if (!mapped || !sha256_matches(mapped, length, data + 11))
             return false;
@@ -66,6 +83,10 @@ bool s3_load_image(const image_t *image, uint32_t slot, read_fn read_flash, map_
     uint32_t *to = data - (RAM_DATA - at) / 4;
     for (uint32_t i = 0; i < dlen / 4; ++i)
         to[i] = data[i + 8];
+#ifdef S3_BOOT_PICKER
+    if (picker)
+        to[PICK_WORD] = loader_menu_pick();
+#endif
     return true;
 }
 

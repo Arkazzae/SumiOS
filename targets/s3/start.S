@@ -61,4 +61,11 @@ _start:
     .section .mapped,"a"
     .ascii "S3MAP001"
     .space 36
+#ifdef S3_RAM_PLAN
+    /* Loaded anew, never inherited from RTC memory. See boot/loader/pick.h. */
+    .ascii "S3PICK01"
+    .global s3_boot_pick
+s3_boot_pick:
+    .long 0
+#endif
 #endif

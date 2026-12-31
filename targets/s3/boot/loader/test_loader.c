@@ -1,4 +1,5 @@
 #include "image.h"
+#include "pick.h"
 #include "trial.h"
 #include "test.h"
 #include <string.h>
@@ -63,6 +64,49 @@ static const uint8_t *map(uint32_t offset, uint32_t size)
     return payload;
 }
 
+static unsigned hints, picks;
+void loader_menu_hint(uint32_t slot)
+{
+    CHECK_EQ(slot, PRIMARY);
+    ++hints;
+}
+
+uint32_t loader_menu_pick(void)
+{
+    CHECK(hints > picks);
+    ++picks;
+    return PICK_SETTINGS;
+}
+
+static void handoff(void)
+{
+    /* An older primary, an incomplete tag and a word already in use
+     * must all boot without the loader touching that primary's data. */
+    CHECK(!hints && !picks);
+    memcpy(first, short_tag_bytes, sizeof first);
+    CHECK_EQ(choose_image(&short_tag, &rescue, flash, map, data, code), PRIMARY);
+    CHECK(!memcmp(data, first + 32, 52));
+    memcpy(first, reserved_bytes, sizeof first);
+    CHECK_EQ(choose_image(&reserved, &rescue, flash, map, data, code), PRIMARY);
+    CHECK(!memcmp(data, first + 32, 56));
+    CHECK(!hints && !picks);
+
+    memcpy(first, picker_bytes, sizeof first);
+    first[76] ^= 1;
+    CHECK_EQ(choose_image(&picker, &rescue, flash, map, data, code), RESCUE);
+    CHECK(!hints && !picks);
+    first[76] ^= 1;
+    payload[0] ^= 1;
+    CHECK_EQ(choose_image(&picker, &rescue, flash, map, data, code), RESCUE);
+    CHECK(hints == 1 && !picks);
+    payload[0] ^= 1;
+    CHECK_EQ(choose_image(&picker, &rescue, flash, map, data, code), PRIMARY);
+    CHECK(hints == 2 && picks == 1);
+    CHECK(!memcmp(data, first + 32, 52));
+    CHECK_EQ(data[13], PICK_SETTINGS);
+    CHECK(!memcmp(first, picker_bytes, sizeof first));
+}
+
 static void mapping(void)
 {
     memcpy(first, mapped_bytes, sizeof first);
@@ -77,6 +121,7 @@ static void mapping(void)
         CHECK_EQ(choose_image(&mapped, &rescue, flash, map, data, code), RESCUE);
         payload[i] ^= 1;
     }
+    handoff();
     memcpy(second, mapped_bytes, sizeof second);
     CHECK_EQ(choose_image(NULL, &mapped, flash, map, data, code), 0);
 }

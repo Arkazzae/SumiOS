@@ -58,7 +58,7 @@ static gfx_scene_t scene; /* Of the picture that is being shown. */
 static link_t links;
 static bool resume;
 #ifdef S3_GUARD
-static uint8_t chosen; /* At the start, before the PIN: 1 the choice of system, 2 why the other one ended. */
+static uint8_t chosen; /* The page waiting for the PIN. START_SYSTEM means none. */
 #endif
 #ifdef S3_WIFI
 static bool wifi_runs;
@@ -811,13 +811,26 @@ bool s3_home_storage_step(desktop_t *d, uint32_t now)
     return true;
 }
 
+void s3_home_route(desktop_t *d, s3_next_t next)
+{
+    chosen = s3_guest_locked() ? next : START_SYSTEM;
+    if (chosen != START_SYSTEM)
+        return;
+    switch (next) {
+    case START_CHOICE: case START_BACK:
+        shell_choose(&shell, next == START_BACK, d->now);
+        break;
+    case START_MENU: shell_boot(&shell, SHELL_BOOT_MENU, d->now); break;
+    case START_FILES: shell_boot(&shell, SHELL_BOOT_FILES, d->now); break;
+    case START_SETTINGS: shell_boot(&shell, SHELL_BOOT_SETTINGS, d->now); break;
+    default: return;
+    }
+    s3_home_asked(d);
+}
+
 void s3_home_choose(desktop_t *d, bool back)
 {
-    chosen = s3_guest_locked() ? 1 + back : 0;
-    if (chosen)
-        return;
-    shell_choose(&shell, back, d->now);
-    s3_home_asked(d);
+    s3_home_route(d, back ? START_BACK : START_CHOICE);
 }
 
 /* The PIN was right. What was chosen before it opens now, or once a message
@@ -827,8 +840,8 @@ static void s3_home_chosen(desktop_t *d)
     if (!chosen || s3_guest_locked() || shell.dialog_open)
         return;
     if (shell.screen == SHELL_HOME)
-        s3_home_choose(d, chosen > 1);
-    chosen = 0;
+        s3_home_route(d, chosen);
+    chosen = START_SYSTEM;
 }
 
 void s3_home_moved(desktop_t *d)

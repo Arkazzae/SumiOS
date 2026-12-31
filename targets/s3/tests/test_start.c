@@ -409,9 +409,46 @@ static void folder(void)
     CHECK_EQ(closes, 3);
 }
 
+/* Once the loader has handled a key, no second wait or stale input.
+ * The system checks setup, a trial, and the report again before routing. */
+static void from_loader(void)
+{
+    static const struct { uint32_t pick; s3_next_t want; } cases[] = {
+        {PICK_HOME, START_SYSTEM}, {PICK_MENU, START_MENU}, {PICK_FILES, START_FILES},
+        {PICK_SETTINGS, START_SETTINGS}, {PICK_GUEST, START_SYSTEM},
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        for (unsigned mode = 0; mode < 6; ++mode) {
+            fresh();
+            s3_boot_pick = cases[i].pick;
+            before = S3_KEY_ESC;
+            if (mode == 1)
+                back = GUEST_BACK_STOPPED, s3_guest_there = true;
+            if (mode == 2)
+                running.state = OTA_TRIAL;
+            if (mode == 3)
+                home_editing = true;
+            if (mode == 4)
+                d.keyboard = false;
+            if (mode == 5)
+                d.shell = false;
+            if (d.keyboard)
+                at(0, S3_KEY_ENTER, OS_PRESS);
+            CHECK_EQ(s3_start_screen(&d), !mode ? cases[i].want : mode == 1 ? START_BACK : START_SYSTEM);
+            CHECK(!asked.boot && !asked.clock && !asked.show && given == scripted);
+            CHECK_EQ(s3_boot_pick, PICK_LATER);
+        }
+    }
+    fresh();
+    s3_boot_pick = 0xffffffff;
+    CHECK_EQ(s3_start_screen(&d), START_SYSTEM);
+    CHECK(asked.show && ms() >= 1500);
+}
+
 int main(void)
 {
     decides();
+    from_loader();
     nothing_to_choose();
     waits();
     forgotten();

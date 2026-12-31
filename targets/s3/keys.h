@@ -28,3 +28,6 @@ enum { S3_KEYS_MOST = 10 }; /* The depth of the FIFO. */
 
 /* Raw level, true while G0 is held. Available even if keyboard setup failed. */
 bool s3_button(void);
+
+/* A lost FIFO transaction cancels a pending boot choice. */
+bool s3_keys_lost(void);

@@ -6,8 +6,8 @@
 #include "gfx/color.h"
 #include "ui/boot.h"
 
-/* The loader has no writable globals. Until handoff, its RTC word holds
- * the percentage on the glass, or OFF after an SPI timeout. */
+/* Until handoff the RTC word holds the percentage on the glass,
+ * or OFF after an SPI timeout. */
 enum { OFF = 101 };
 
 static void expand(uint16_t *pixels, const uint8_t *white, unsigned count)
@@ -66,5 +66,6 @@ unsigned loader_screen_percent(void)
 void loader_screen_finish(void)
 {
     loader_screen_set(S3_BOOT_READY);
-    S3_PANEL_HANDOFF = S3_PANEL_HANDOFF == S3_BOOT_READY ? S3_PANEL_LIT : 0;
+    unsigned shown = S3_PANEL_HANDOFF;
+    S3_PANEL_HANDOFF = shown >= S3_BOOT_READY && shown <= 100 ? S3_PANEL_LIT : 0;
 }

@@ -1,6 +1,7 @@
 /* ESP32-S3. ROM has already set up SPI flash, UART0 and CPU0. */
 #include "image.h"
 #include "screen.h"
+#include "pick.h"
 #include "trial.h"
 #ifdef S3_AB_BOOT
 #include "slots.h"
@@ -86,6 +87,11 @@ uint32_t boot(void)
         return 0;
     }
     uint32_t cause = REG(0x60008038) & 63;
+#ifdef S3_BOOT_PICKER
+    extern uint8_t menu_begin[], menu_end[];
+    memset(menu_begin, 0, (uintptr_t)menu_end - (uintptr_t)menu_begin);
+    loader_menu_init(cause);
+#endif
     bool often = s3_stopped_often(S3_STOPS, cause);
     if (often)
         marker("S3:stopped three times\n");
@@ -105,6 +111,9 @@ uint32_t boot(void)
         marker("S3:primary\n");
         return ENTRY;
     }
+#endif
+#ifdef S3_BOOT_PICKER
+    loader_trial = false; /* A failed signed slot can fall back to factory A. */
 #endif
     bool failed = !often && S3_TRIAL->slot == PRIMARY && s3_unconfirmed(S3_TRIAL, cause, &primary_image);
     if (failed)

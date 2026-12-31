@@ -75,13 +75,13 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
 
 /* The boot after removal offers the file on the card. Press Esc after
  * the first frame with the shortcut, before the next keyboard poll. */
-static bool esc;
+static bool esc, late;
 void __real_s3_home_boot(ui_frac_t progress, bool choice);
 void __wrap_s3_home_boot(ui_frac_t progress, bool choice)
 {
     __real_s3_home_boot(progress, choice);
     if (choice)
-        esc = true;
+        esc = late = true;
 }
 
 bool s3_button(void) { return false; }
@@ -106,6 +106,10 @@ static const int back[] = {
     S3_KEY_BACKSPACE, S3_KEY_RIGHT, S3_KEY_ENTER, AWAIT | LINK_GUEST_LIST, SAY | 2, RESTART,
 };
 static const int over[] = {AWAIT | LINK_GUEST_LIST, SAY | 3, S3_KEY_ESC, SAY | 4};
+
+/* The loader opened Settings. Back, Files on SD, back, home. */
+static const int early[] = {S3_KEY_ESC, S3_KEY_DOWN, S3_KEY_ENTER, AWAIT | LINK_GUEST_LIST,
+                            SAY | 3, S3_KEY_ESC, S3_KEY_ESC, SAY | 4};
 
 static const int *script;
 static unsigned step, steps;
@@ -184,8 +188,8 @@ static int next(int64_t time)
     if (!script) {
         /* The page after the return is one of Settings. */
         bool first = s3_home_editing() && !s3_home_settings(), here = s3_guest_here();
-        script = first ? setup : here ? back : over;
-        steps = first ? sizeof setup / sizeof *setup : here ? sizeof back / sizeof *back : sizeof over / sizeof *over;
+        script = first ? setup : here ? back : late ? over : early;
+        steps = (first ? sizeof setup : here ? sizeof back : late ? sizeof over : sizeof early) / sizeof *script;
     }
     if (step == steps)
         return 0;

@@ -69,19 +69,31 @@ for offset in (-1, -33, -34):
         raise ValueError(f"Invalid trailer accepted at {offset}")
 
 
-# Keep the same total length as primary_bytes. Replace 32 code bytes
-# with the extra data needed for an independently pinned mapping.
-payload = bytes(range(96))
-words = struct.unpack(">8I", hashlib.sha256(payload).digest())
-prefix = make(1)[:28] + struct.pack("<I8sI8I4x", 48, b"S3MAP001", len(payload), *words)
-prefix += struct.pack("<5I", 0x40380000, 992, 0x3fca3080, 0x3fca0030, 0x3fca0040)
-resident = seal(prefix + bytes(980))
-assert len(resident) == len(a)
-size, digest = pin(resident.ljust(0x20000, bytes([255])) + payload, "mapped")
-assert size == len(a) and digest == hashlib.sha256(resident).digest()
-words = ", ".join(hex(x) for x in struct.unpack(">8I", digest))
-print(f"static const image_t mapped = {{{size}, {{{words}}}}};")
-print("static const uint8_t mapped_bytes[] = {" + ",".join(map(str, resident)) + "};")
+# Keep the size of primary_bytes. The mapping and any extension take
+# space from the end of the code. Each variant has its own resident pin.
+def mapping(name, extension):
+    payload = bytes(range(96))
+    words = struct.unpack(">8I", hashlib.sha256(payload).digest())
+    length = 44 + len(extension)
+    code = 1040 - length
+    begin = 0x3fca0000 + ((length + 15) & ~15)
+    prefix = make(1)[:28] + struct.pack("<I8sI8I", length, b"S3MAP001", len(payload), *words) + extension
+    prefix += struct.pack("<5I", 0x40380000, code, begin + 0x3050, begin, begin + 16)
+    resident = seal(prefix + bytes(code - 12))
+    assert len(resident) == len(a)
+    size, digest = pin(resident.ljust(0x20000, bytes([255])) + payload, name)
+    assert size == len(a) and digest == hashlib.sha256(resident).digest()
+    words = ", ".join(hex(x) for x in struct.unpack(">8I", digest))
+    print(f"static const image_t {name} = {{{size}, {{{words}}}}};")
+    print(f"static const uint8_t {name}_bytes[] = {{" + ",".join(map(str, resident)) + "};")
+
+
+mapping("mapped", bytes(4))
+print("#ifdef S3_BOOT_PICKER")
+mapping("picker", b"S3PICK01" + bytes(4))
+mapping("short_tag", b"S3PICK01")
+mapping("reserved", b"S3PICK01" + bytes([1, 0, 0, 0]))
+print("#endif")
 
 # cases.py, as image.py and the loader must both see them.
 print("#ifdef LOADER_CASES")

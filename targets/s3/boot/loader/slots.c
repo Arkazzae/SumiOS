@@ -1,5 +1,6 @@
 #include "slots.h"
 #include "screen.h"
+#include "pick.h"
 #include <string.h>
 
 typedef struct {
@@ -72,6 +73,9 @@ bool s3_load_slot(ota_running_t *r, const ota_io_t *io, read_fn read_flash,
             continue;
         if (c->state == OTA_TRIAL && !ota_mark(io, ota_meta(c->slot) + OTA_TRIED))
             continue;
+#ifdef S3_BOOT_PICKER
+        loader_trial = c->state == OTA_TRIAL;
+#endif
         if (!s3_load_image(image, c->slot, read_flash, map, data, code))
             continue;
         r->slot = c->slot;

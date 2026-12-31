@@ -1419,7 +1419,7 @@ void probe(unsigned entry)
 #endif
 #ifdef S3_GUARD
     if (next >= START_CHOICE)
-        s3_home_choose(&d, next == START_BACK);
+        s3_home_route(&d, next);
 #endif
 #endif
 #ifdef S3_RECOVERY

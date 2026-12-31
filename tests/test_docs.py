@@ -643,6 +643,8 @@ def screen_texts(language):
     texts = [s for folder in ("components/shell/text", "components/portal/text", "targets/s3/text",
                             "apps/gameboy/text", "apps/sushi/text")
             for s in strings(json.loads((ROOT / folder / f"{language}.json").read_text(encoding="utf-8")))]
+    boot = json.loads((ROOT / "targets/s3/boot/loader/prompt.json").read_text(encoding="utf-8"))
+    texts.extend([boot["system"], *boot[language]])
     files = json.loads((ROOT / "apps/files/text" / f"{language}.json").read_text(encoding="utf-8"))
     reader = json.loads((ROOT / "apps/reader/app.json").read_text(encoding="utf-8"))
     name = reader["names"].get(language, reader["name"])

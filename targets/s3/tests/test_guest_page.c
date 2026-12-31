@@ -448,7 +448,11 @@ static void whole_flow(void)
     if (!setjmp(restarted)) {
         key(OS_KEY_ENTER);
         CHECK_EQ(view()->state, LINK_GUEST_LEAVING);
-        key(OS_KEY_ESC); /* Too late. */
+        key(OS_KEY_ESC);
+        run(-1);
+        CHECK_EQ(view()->state, LINK_GUEST_READY);
+        CHECK(!asked && !s3_home_storage_busy());
+        key(OS_KEY_ENTER);
         run(-1);
         CHECK(false);
     }
@@ -1091,8 +1095,64 @@ static void memory_page(void)
     key(OS_KEY_ESC), key(OS_KEY_ESC);
 }
 
+static void early_menu(void)
+{
+    fresh();
+    make(false);
+    put("Other.bin");
+    CHECK_EQ(boot_with_key(0), START_WINDOW);
+    locked = true;
+    s3_home_route(&d, START_MENU);
+    draw();
+    CHECK(shell.screen == SHELL_HOME && !links.guest && !disk.open);
+    locked = false;
+    draw();
+    CHECK(shell.boot == SHELL_BOOT_MENU && shell.screen == SHELL_SETTINGS && !links.guest);
+    key(OS_KEY_DOWN);
+    key(OS_KEY_ENTER);
+    CHECK(shell.boot == SHELL_BOOT_FILES && view()->state == LINK_GUEST_LIST && view()->count == 1);
+    key(OS_KEY_ESC);
+    CHECK(shell.boot == SHELL_BOOT_MENU && !links.guest && !disk.open);
+    key(OS_KEY_DOWN);
+    key(OS_KEY_DOWN);
+    key(OS_KEY_ENTER);
+    CHECK(shell.boot == SHELL_BOOT_SETTINGS && shell.depth == 1 && !shell.edit);
+    for (unsigned i = 0; i < 20; ++i)
+        key(OS_KEY_DOWN);
+    key(OS_KEY_ENTER); /* Memory, below Boot menu. */
+    CHECK(shell.depth == 2 && shell_memory_shown(&shell));
+    key(OS_KEY_ESC);
+    CHECK(shell.boot == SHELL_BOOT_SETTINGS && shell.depth == 1);
+    key(OS_KEY_ESC);
+    CHECK(shell.boot == SHELL_BOOT_MENU && !links.guest);
+    key(OS_KEY_ESC);
+    CHECK(shell.screen == SHELL_HOME && !shell.boot);
+
+    s3_home_route(&d, START_FILES);
+    CHECK(shell.boot == SHELL_BOOT_FILES && view()->count == 1);
+    copy(false);
+    s3_home_guest_close();
+    CHECK_EQ(boot_with_key(0), START_WINDOW);
+    s3_home_route(&d, START_SETTINGS);
+    CHECK(shell.boot == SHELL_BOOT_SETTINGS && shell.depth == 1);
+    key(OS_KEY_ESC);
+    key(OS_KEY_DOWN);
+    key(OS_KEY_ENTER);
+    CHECK(view()->state == LINK_GUEST_READY && !asked);
+    key(OS_KEY_ESC);
+    if (links.guest)
+        key(OS_KEY_ESC);
+    CHECK(!links.guest && !asked);
+
+    s3_home_route(&d, START_MENU);
+    d.now += 10000000;
+    draw();
+    CHECK(shell.screen == SHELL_HOME && !shell.boot && !links.guest);
+}
+
 int main(void)
 {
+    early_menu();
     memory_page();
     settings();
     pin();

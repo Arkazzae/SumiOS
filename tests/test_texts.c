@@ -280,6 +280,8 @@ static const struct {
     {TEXT_DRIVE_ASK_BODY, TEXT, NONE},
     {TEXT_DRIVE_ASK_LEAVE, CHOICE, NONE},
     {TEXT_DRIVE_ASK_TAKE, CHOICE, NONE},
+    {TEXT_BOOT_MENU, TITLE, NONE},
+    {TEXT_BOOT_FILES, ROW, NONE},
     {TEXT_GUEST, MAIN, NONE}, /* A result too, without the word for a setting. */
     {TEXT_GUEST_RUNS, TEXT, NONE}, /* This and the others in test_guest. */
     {TEXT_GUEST_HERE, TEXT, NONE},
@@ -903,6 +905,10 @@ static void test_guest(const char *l)
 {
     char line[96];
     fits(l, text_in(l, TEXT_GUEST), UI_FONT_TITLE, 170);
+    fits(l, text_in(l, TEXT_BOOT_MENU), UI_FONT_TITLE, 170);
+    fits(l, text_in(l, TEXT_BOOT_FILES), UI_FONT_APP, 169);
+    fits(l, text_in(l, TEXT_MEMORY_GUEST), UI_FONT_APP, 169);
+    fits(l, text_in(l, TEXT_SETTINGS), UI_FONT_APP, 169);
     static const uint16_t values[] = {TEXT_GUEST_RUNS, TEXT_GUEST_HERE};
     for (int i = 0; i < 2; i++)
         fits(l, text_in(l, (text_t)values[i]), UI_FONT_VALUE, 80);

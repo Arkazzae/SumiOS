@@ -1,6 +1,6 @@
 # Another firmware beside SumiOS
 
-SumiOS can keep one other firmware for the ESP32-S3, the guest, in flash and start it when the owner asks. Power, the reset button and a reset by the USB host always open SumiOS. SumiOS handles the guest after the loader has checked SumiOS itself.
+SumiOS can keep one other firmware for the ESP32-S3, the guest, in flash and start it when the owner asks. SumiOS is the default after power-up, a press of the reset button or a reset by the USB host. SumiOS handles the guest after the loader has checked SumiOS itself.
 
 How the owner uses it is in [Another firmware](../../../docs/owner/firmware.md). Here are the reader of the file, the plan of its place, the write, the way back, the start and the choice.
 
@@ -28,20 +28,20 @@ The file is then read a second time and written. The table goes last but one and
 
 ## The start
 
-1. `s3_guest_open` leaves a word in `RTC_CNTL_STORE0_REG` and restarts.
-2. The loader starts SumiOS as always. Its first code ([enter.c](enter.c)) sees the word before anything of the chip is set up.
+1. The [early boot menu](../boot/loader/README.md#early-boot-menu) passes `PICK_GUEST` directly in RAM. Starting from the running system instead calls `s3_guest_open`, which leaves a word in `RTC_CNTL_STORE0_REG` and restarts.
+2. The verified primary reads the choice in [enter.c](enter.c) before starting the desktop or services. A fresh choice takes precedence over a restart request.
 3. It counts the start, tells the loader's counter that the restart was wanted, stops the watchdogs and jumps to the stage.
 4. The [stage](stage.c) lies at `0x403D0000`, above all memory that ESP-IDF gives an application. It checks the record and the image's headers again, loads the RAM segments, maps constants and code, and calls the application on the stack that ESP-IDF's own second stage leaves.
 
-The word has two uses, the request and the mark that a guest runs. After a restart by software, a watchdog or deep sleep the same way starts the guest again. A run shorter than about half a minute counts as a failed start, and the third in a row ends in SumiOS. `s3_guest_back` says why.
+The RTC word has two uses, the request and the mark that a guest runs. After a restart by software, a watchdog or deep sleep the same way starts the guest again. A run shorter than about half a minute counts as a failed start, and the third in a row ends in SumiOS. `s3_guest_back` says why.
 
 `RTC_CNTL_STORE0_REG` is the one that Espressif's `rom/rtc.h` lists as reserved. The other seven have a use there.
 
 ## The choice
 
-[choose.h](choose.h) decides whether to open the desktop, show the shortcut under the progress bar, open the boot menu or explain why a guest stopped. Setup, a trial update and a missing keyboard skip the shortcut. A report about a stopped guest takes priority over a boot key.
+[The loader](../boot/loader/menu.c) offers Esc for 1.5 seconds, even before a first file appears in `/firmware`. Enter or G0 continues to the desktop. With a guest in flash or a file seen on the last scan the shortcut lasts two seconds and all three keys open the menu. Esc there, or ten seconds of inactivity, continues to SumiOS. The menu shows a guest only in slot A with a valid record. Esc during the 950 ms before handoff cancels that start. A running guest restarting itself has no extra wait.
 
-[window.c](window.c) offers `Esc` for 1.5 seconds even before SumiOS knows about the first file in `/firmware`. In this case `Enter` or `G0` continues to the desktop. With a guest in flash or a file seen on the last scan, the window lasts two seconds and all three keys open the menu. The system drains boot events before passing control to the shell. A locked device opens the menu only after the owner unlocks it.
+[window.c](window.c) consumes the choice once. Settings and Files open their real pages, with Esc back to the menu. A PIN delays the menu until unlock. Setup, trial updates and reports of a stopped guest still take priority. With an older loader or a zero word, [choose.c](choose.c) and the system's own shortcut handle the choice as before. Keyboard events are drained before passing control to the shell.
 
 [page.c](page.c) does the work behind the page that [the shell draws](../../../components/shell/src/guest.c): the folder, both readings of the file, the move to slot A, the removal and the start. It works in the part of the app page that holds the shell's pictures, so it has no memory of its own. Nothing is erased before the owner's last yes. The settings say what goes on, so the next start can tell of a copy that was cut, or go on after the move.
 
@@ -56,7 +56,7 @@ A step erases one sector or reads 16 KB, but for four that run whole behind a pi
 
 The times are counted from 45 ms and 400 ms for a sector and 0.4 ms and 3 ms for a page of 256 bytes. The watchdog waits 15 s, or 8 s until the start is confirmed. The first step feeds it after every 4 KB, the others need not. Before it the settings are saved, three sectors at most, 0.2 s or 1.4 s.
 
-With a PIN set, the window comes first and the PIN after it. It has nothing in it to protect. What was chosen there opens once the PIN was right. `s3_guest_locked` in [system.h](system.h) says that it is still asked: until then the choice does not open and nothing is copied, removed or started. The device does not lock while a file is copied, but right after it.
+`s3_guest_locked` in [system.h](system.h) says that it is still asked: until then the choice does not open and nothing is copied, removed or started. The device does not lock while a file is copied, but right after it.
 
 ## Limits
 
@@ -71,6 +71,6 @@ With a PIN set, the window comes first and the PIN after it. It has nothing in i
 
 `make build/host/test_s3_start` has the decision and the window on a clock of its own. `make build/host/test_s3_guest_page` goes from the keys through the shell to the flash: every refusal, `Esc` at every step, and a power cut at every write of a whole copy.
 
-`make test-s3-apps` runs [the menu in QEMU](qemu/flow.c). After removing the guest it restarts, presses `Esc` at the first frame with the shortcut, checks for the file still on the card and presses `Esc` again to return home.
+`make test-s3-apps` runs [the menu in QEMU](qemu/flow.c) twice. One run uses the primary's shortcut. The other scripts [the loader keyboard](qemu/menu.c), cancels a start and chooses the guest again with the RTC request cleared. It checks for a direct start, then Settings and the return to Files after removing the guest.
 
 `make test-s3-ota` has the copy from B to A with the real loader.

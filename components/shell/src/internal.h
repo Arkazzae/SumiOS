@@ -118,6 +118,7 @@ enum {
     EDIT_PORTAL,
     EDIT_DRIVE,
     EDIT_GUEST,
+    EDIT_BOOT,
 };
 
 /* Steps of the first start. */

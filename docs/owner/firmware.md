@@ -2,9 +2,9 @@
 
 [Po polsku](../pl/firmware.md)
 
-SumiOS can keep one other firmware for the ESP32-S3 in flash, beside itself, and start it when you ask. So far this has only run in tests on a computer and in an emulator.
+SumiOS can keep one other firmware for the ESP32-S3 in flash, beside itself, and start it when you ask. We tested the second firmware in the emulator and the menu itself in RAM on a Cardputer ADV.
 
-Power, the reset button and a computer that resets the Cardputer over USB always open SumiOS.
+SumiOS starts by default on power-up, a press of the reset button or a reset over USB.
 
 <img src="../../tests/screens/guest-list-en.png" width="240" alt="The boot menu: SumiOS, a firmware in memory and files on the card">
 
@@ -27,21 +27,28 @@ During the copy apps, the Portal and the USB drive have to be closed. Music stop
 
 ## At every start
 
-<img src="../../tests/screens/boot-key-en.png" width="240" alt="The SumiOS logo, progress bar and Esc shortcut for the boot menu">
+<img src="../../tests/screens/boot-hint-en.png" width="240" alt="The SumiOS logo, progress bar and Esc shortcut for the boot menu">
 
-Press `Esc` when you see **boot menu** below the progress bar. This opens the list even if you just put your first `.bin` file in `/firmware`. If you have a [PIN](lock.md), enter it to see the list. Opening the list installs nothing.
+Press `Esc` when you see **Boot menu** below the progress bar. If you have a [PIN](lock.md), enter it to see the menu. Use the arrows to choose a row and press `Enter` to open it.
 
-You have 1.5 seconds to press `Esc`. If a second system is in memory or SumiOS has already seen a file on the card, you have 2 seconds and can also use `Enter` or `G0`. Without a key SumiOS starts. A menu opened at startup returns to SumiOS after 10 seconds of inactivity.
+<img src="../../tests/screens/boot-menu-en.png" width="240" alt="Boot menu with Other system selected">
 
-SumiOS skips this shortcut during initial setup and the trial start after an update. A full USB installation shows the logo while the loader checks the system. An `.s3u` update keeps the existing loader, so older installations show the logo later.
+- **SumiOS** opens the desktop. Pressing `Esc` in the boot menu does the same.
+- **Other system** appears once a firmware is installed. While **Starting…** is on screen you have just under a second to press `Esc` to return to the menu. On a device without a PIN the firmware starts before the desktop loads, with no extra reset.
+- **Files on SD** opens the firmware list, including `.bin` files in `/firmware`. You can open it even with your first file on the card. Opening the list installs nothing.
+- **Settings** opens the SumiOS settings. Press `Esc` in the main settings page or in the file list to return to the boot menu.
+
+You have 1.5 seconds to press `Esc`. If a second system is in memory or SumiOS has already seen a file on the card, you have 2 seconds and can also use `Enter` or `G0`. Without a key SumiOS starts. The boot menu returns to the desktop after 10 seconds of inactivity.
+
+SumiOS skips this shortcut during initial setup and the trial start after an update. The new menu requires a loader installed over USB. An `.s3u` update keeps the existing loader. On older installations pressing `Esc` at the boot menu prompt still opens the firmware list.
 
 ## Come back
 
-Press reset, or switch the Cardputer off and on. If the firmware stops three times in a row shortly after its start, SumiOS comes back by itself and says **SumiOS is back**.
+Once the other firmware is running it controls the keyboard. Press reset, or switch the Cardputer off and on. If the firmware stops three times in a row shortly after its start, SumiOS comes back by itself and says **SumiOS is back**.
 
 ## Remove it
 
-In the boot menu pick the firmware in memory and press `Del`, then choose **Remove**. Its data goes too, and apps get the place back.
+In the firmware list pick the firmware in memory and press `Del`, then choose **Remove**. Its data goes too, and apps get the place back.
 
 **Settings → Update** needs the same place. With a firmware in memory it shows **The second track is taken** and asks whether to remove it first.
 

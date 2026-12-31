@@ -224,7 +224,7 @@ void editor_key(shell_t *sh, os_key_t key, int64_t now)
     case EDIT_DRIVE:
         drive_key(sh, key);
         break;
-    case EDIT_GUEST:
+    case EDIT_GUEST: case EDIT_BOOT:
         guest_key(sh, key, now);
         break;
     }
