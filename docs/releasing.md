@@ -11,10 +11,10 @@ The system is installed on one Cardputer ADV: [what works](owner/README.md#what-
 ## Keep installed apps working offline
 
 Before each release, copy the public list and signature from the previous release into
-`updates/previous/`. For alpha.10 the previous tag is `v0.1.0-alpha.9`.
+`updates/previous/`. For alpha.11 the previous tag is `v0.1.0-alpha.10`.
 
 ```sh
-previous=v0.1.0-alpha.9
+previous=v0.1.0-alpha.10
 git show "$previous:updates/sumios-apps.list" > updates/previous/sumios-apps.list
 git show "$previous:updates/sumios-apps.list.sig" > updates/previous/sumios-apps.list.sig
 python3 -B tools/release/apps_list.py --published
