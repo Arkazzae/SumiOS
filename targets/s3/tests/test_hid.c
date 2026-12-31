@@ -287,6 +287,14 @@ static void rotation(void)
     CHECK(!os_turn(v));
     s3_hid_motion(34, &bus);
     CHECK(os_turn(v) && v[0] == 1100 && v[1] == 0 && v[2] == -550);
+    CHECK(!s3_turn_fast());
+    app = "nightsky";
+    CHECK(os_turn(v) && s3_turn_fast());
+    CHECK(!os_hid(OS_HID_USB) && !os_hid(OS_HID_BLE));
+    s3_turn_reset();
+    CHECK(!s3_turn_fast() && !os_turn(v));
+    s3_turn_reset();
+    app = "keyboard";
 }
 
 /* Whether the open app gets nothing at all from the devices of this file. */

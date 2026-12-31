@@ -254,7 +254,7 @@ async function rebuild() {
 // --- The page ---
 
 const localhost = port => [`localhost:${port}`, `127.0.0.1:${port}`]
-const commands = /^((key|board) \d{1,5} \d{1,2} [02]|layout|step|g0|open|speed (0|25|100)|(card|full|clock|sensor) [01]|tilt -?\d{1,4} -?\d{1,4} -?\d{1,4}|language [a-z]{2})$/
+const commands = /^((key|board) \d{1,5} \d{1,2} [02]|layout|step|g0|open|speed (0|25|100)|(card|full|clock|sensor) [01]|(tilt|turn) -?\d{1,4} -?\d{1,4} -?\d{1,4}|language [a-z]{2})$/
 
 function command(line) {
   if (!commands.test(line)) return false

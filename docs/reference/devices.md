@@ -7,7 +7,7 @@
 | [`os_voice`](#os_voice), [`os_record`](#os_record), [`os_replay`](#os_replay) | `recorder`, `tuner` and `spectrum` for the microphone only, `gameboy`, `nes`, `p8`, `sms`, `pce` and `video` for the speaker only |
 | [`os_ir`](#os_ir) | `remote` |
 | [`os_hid`](#os_hid), [`os_hid_state`](#os_hid_state), [`os_hid_send`](#os_hid_send) | `keyboard`, and `sushi` for the keyboard report only |
-| [`os_turn`](#os_turn) | `keyboard` |
+| [`os_turn`](#os_turn) | `keyboard`, `nightsky` |
 | [`os_steps`](#os_steps) | `pedometer` |
 
 For `sushi` the id is not enough: the package itself has to be on the signed list of official apps. An app from another source with this id gets `false`.

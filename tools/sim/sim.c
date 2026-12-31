@@ -362,6 +362,7 @@ static void open_app(void)
     open_network();
     memset(down, 0, sizeof down);
     repeating = 0;
+    stage_turn(0, 0, 0);
     stage_id(APP_ID);
     stage_open(&APP);
     if (!strcmp(APP_ID, "passwords"))
@@ -496,6 +497,8 @@ static void command(const char *line)
         set_clock(a);
     else if (sscanf(line, "tilt %d %d %d", &x, &y, &z) == 3)
         stage_tilt(&(os_tilt_t){(int16_t)x, (int16_t)y, (int16_t)z});
+    else if (sscanf(line, "turn %d %d %d", &x, &y, &z) == 3)
+        stage_turn((int16_t)x, (int16_t)y, (int16_t)z);
     else if (!strcmp(line, "tilt none"))
         stage_tilt(NULL);
     else if (sscanf(line, "language %2[a-z]%n", name, &n) == 1 && n == 11 && !line[n]) {

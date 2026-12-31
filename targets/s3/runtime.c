@@ -332,6 +332,9 @@ static void motion(void *context, uint32_t now)
     int result = !s->ready ? bmi270_step(&s->sensor, &bus, chip) :
                  bmi270_read(&bus, chip) ? BMI270_READY : BMI270_ERROR;
     if (result == BMI270_ERROR) {
+#ifdef S3_CARD
+        s3_turn_reset(); /* The sensor's reset also turns off the gyro. */
+#endif
         bmi270_stop(&s->sensor, &bus);
         s->ready = false;
 #ifdef S3_BOOT_APPS
@@ -368,6 +371,11 @@ static void motion(void *context, uint32_t now)
         if (first || page)
             redraw(s, now);
         result = page && !counting ? 100 : 25;
+#ifdef S3_CARD
+        /* Read close to the gyro's 100 Hz rate while tracking the sky. */
+        if (s3_turn_fast())
+            result = 9;
+#endif
     }
     /* Minimum waits start after the last I2C byte. A zero-delay upload
      * chunk yields to other tasks before continuing. */

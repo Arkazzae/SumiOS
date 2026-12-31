@@ -12,4 +12,5 @@ void s3_hid_step(uint32_t now);
  * again. Nothing happens to a port that is somebody else's, also on every turn. */
 void s3_hid_close(void);
 void s3_hid_motion(uint32_t now, const bmi270_bus_t *bus);
+bool s3_turn_fast(void);
 void s3_turn_reset(void);

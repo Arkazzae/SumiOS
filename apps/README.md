@@ -27,6 +27,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`nami`](nami) | Browse and stream your music from Subsonic servers |
 | [`nes`](nes) | Play Orbit Rush or open .nes files on a microSD card |
 | [`news`](news) | Read RSS and Atom feeds offline |
+| [`nightsky`](nightsky) | Find stars, planets and constellations offline and align the map with the Moon |
 | [`notes`](notes) | Notes and lists to tick off, saved as plain text files |
 | [`p8`](p8) | Play Glow Tide or open small PICO-8 cartridges from /p8 on the card |
 | [`paint`](paint) | Draw, stamp and save pictures |

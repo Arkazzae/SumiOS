@@ -1,0 +1,15 @@
+{
+  "id": "nightsky",
+  "name": "Night Sky",
+  "names": {
+    "pl": "Nocne niebo",
+    "ru": "Ночное небо",
+    "es": "Cielo nocturno",
+    "fr": "Ciel nocturne",
+    "de": "Nachthimmel"
+  },
+  "version": "1.0.0",
+  "summary": "Explore the sky offline and point at the Moon or a bright star to follow your movements",
+  "icon": "icon.svg",
+  "category": "knowledge"
+}

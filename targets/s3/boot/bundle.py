@@ -121,7 +121,7 @@ def notices(elf):
     licenses = Path(compiler).resolve().parents[1] / "share/licenses"
     files = [ROOT / "LICENSE", *(ROOT / "LICENSES" / name for name in (
         "AtkinsonHyperlegibleMono-OFL.txt", "BMI270-BSD-3-Clause.txt", "Inter-OFL.txt", "JetBrainsMono-OFL.txt",
-        "Mozilla-CA-MPL-2.0.txt"))]
+        "Mozilla-CA-MPL-2.0.txt", "D3-Celestial-BSD-3-Clause.txt"))]
     files += [licenses / name for name in ("gcc/COPYING3", "gcc/COPYING.RUNTIME",
                                            "newlib/COPYING.NEWLIB", "picolibc/COPYING.picolibc")]
     parts = [(path.relative_to(next(p for p in (licenses, ROOT) if p in path.parents)),

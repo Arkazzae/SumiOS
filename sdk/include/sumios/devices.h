@@ -4,7 +4,7 @@
  *   os_voice, os_record, os_replay   recorder, tuner and spectrum (mic), gameboy, nes, p8, sms, pce and video (speaker)
  *   os_ir                            remote
  *   os_hid, os_hid_send              keyboard, and sushi for report 1 alone
- *   os_turn                          keyboard
+ *   os_turn                          keyboard, nightsky
  * os_notes is for every app. */
 #pragma once
 #include <stdbool.h>

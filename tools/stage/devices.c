@@ -212,7 +212,8 @@ void stage_turn(int16_t x, int16_t y, int16_t z)
 }
 bool os_turn(int16_t xyz[3])
 {
-    if (!stage_is("keyboard"))
+    os_tilt_t sample;
+    if (!xyz || (!stage_is("keyboard") && !stage_is("nightsky")) || !os_tilt(&sample))
         return false;
     memcpy(xyz, turn, sizeof turn);
     return true;

@@ -69,6 +69,13 @@
       <label><input type="checkbox" id="sound"> Sound</label>
       <p class="note">Tilt: drag the dot, double click to lie flat.</p>
       <div id="pad" tabindex="0" aria-label="Tilt, arrows move it"><div id="dot"></div></div>
+      <div id="sighting" hidden>
+        <label>Elevation <output id="angle"></output>
+          <input type="range" min="0" max="90" value="0" id="elevation">
+        </label>
+        <button id="left">Turn left</button> <button id="right">Turn right</button>
+        <p class="note">Press C on the screen. Match the angle, press Enter, then hold a turn button.</p>
+      </div>
     </section>
     <section>
       <h2>Problems</h2>
@@ -181,6 +188,10 @@ function render() {
   const [x, y] = (set.tilt ?? '0 0').split(' ').map(Number)
   $('dot').style.left = 50 + x / 20 + '%'
   $('dot').style.top = 50 + y / 20 + '%'
+  $('sighting').hidden = s.name !== 'nightsky'
+  const elevation = Math.round(Math.asin(Math.min(1, Math.max(-1, y / 1000))) * 180 / Math.PI)
+  $('angle').value = elevation + '°'
+  if (document.activeElement !== $('elevation')) $('elevation').value = elevation
 
   const languages = s.languages ?? []
   $('language-label').hidden = languages.length < 2
@@ -376,6 +387,21 @@ const drag = e => {
 pad.onpointerdown = e => { pad.setPointerCapture(e.pointerId); drag(e) }
 pad.onpointermove = drag
 pad.ondblclick = () => tiltTo(0, 0)
+$('elevation').oninput = e => tiltTo(0, Math.sin(Number(e.target.value) * Math.PI / 180))
+$('elevation').onchange = () => screen.focus()
+// A 45 degree/s turn around the vertical, resolved in the sensor's axes.
+function turn(direction) {
+  const [x, y, z] = state.settings.tilt.split(' ').map(Number)
+  send('turn ' + [-x, y, z].map(v => Math.round(v * direction * .738)).join(' '))
+}
+for (const [id, direction] of [['left', 1], ['right', -1]]) {
+  const button = $(id)
+  button.onpointerdown = e => { button.setPointerCapture(e.pointerId); turn(direction) }
+  button.onlostpointercapture = () => { turn(0); screen.focus() }
+  button.onkeydown = e => { if (!e.repeat && e.key === ' ') turn(direction) }
+  button.onkeyup = e => { if (e.key === ' ') turn(0) }
+  button.onblur = () => turn(0)
+}
 pad.onkeydown = e => {
   const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
   if (!step) return

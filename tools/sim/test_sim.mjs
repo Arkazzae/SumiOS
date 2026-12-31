@@ -182,6 +182,9 @@ test('an app made here, from its first picture to the end', async t => {
       assert.equal(await s.ask('POST', '/do', 'step', { origin: 'http://example.com' }), 403)
       assert.equal(await s.ask('POST', '/do', 'step', { origin: '' }), 403)
       assert.equal(await s.ask('POST', '/do', 'shutdown'), 400)
+      assert.equal(await s.send('turn 0 -369 -639'), 204)
+      assert.equal(await s.send('turn 0 0'), 400)
+      assert.equal(await s.send('turn 0 0 0'), 204)
       assert.equal(await s.ask('GET', '/'), 200)
     })
 
