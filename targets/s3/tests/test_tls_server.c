@@ -293,7 +293,7 @@ static void client_open(peer_t *c, const options_t *o)
         SSL_CTX_clear_options(c->ctx, SSL_OP_ENABLE_MIDDLEBOX_COMPAT);
     c->ssl = SSL_new(c->ctx);
     REQUIRE(c->ssl);
-    REQUIRE(SSL_set1_host(c->ssl, HOST));
+    REQUIRE(X509_VERIFY_PARAM_set1_host(SSL_get0_param(c->ssl), HOST, 0));
     REQUIRE(SSL_set_tlsext_host_name(c->ssl, HOST));
     if (o->alpn)
         REQUIRE(!SSL_set_alpn_protos(c->ssl, o->alpn, (unsigned)o->alpn_size));
@@ -839,9 +839,13 @@ static void try_hello(const uint8_t *m, size_t n, tally_t *t, bool finish)
 
 static void fuzz(void)
 {
-    /* A real ClientHello with SNI, ALPN, a session ID and an X25519 share. */
+    /* A real ClientHello with SNI, ALPN, a session ID and an X25519 share.
+     * The signature algorithms are named: each OpenSSL offers more of them,
+     * and a flip in one the server has no use for is rightly accepted. */
     peer_t c;
-    client_open(&c, &(options_t){.alpn = ALPN_BOTH, .alpn_size = sizeof ALPN_BOTH - 1});
+    client_open(&c, &(options_t){.alpn = ALPN_BOTH,
+                                 .alpn_size = sizeof ALPN_BOTH - 1,
+                                 .sigalgs = "ECDSA+SHA256:ECDSA+SHA384:rsa_pss_rsae_sha256:RSA+SHA256"});
     uint8_t first[4096];
     REQUIRE(SSL_do_handshake(c.ssl) != 1);
     size_t size = take(c.out, first, sizeof first);

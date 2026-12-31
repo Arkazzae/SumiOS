@@ -174,8 +174,13 @@ static void handle(SSL_CTX *ctx, int fd, bool docker)
             shared->refused++;
             goto done;
         }
-        X509_NAME_get_text_by_NID(X509_get_subject_name(peer), NID_commonName, shared->peer,
-                                  sizeof shared->peer);
+        const X509_NAME *subject = X509_get_subject_name(peer);
+        const X509_NAME_ENTRY *entry =
+            X509_NAME_get_entry(subject, X509_NAME_get_index_by_NID(subject, NID_commonName, -1));
+        unsigned char *name = NULL;
+        if (entry && ASN1_STRING_to_UTF8(&name, X509_NAME_ENTRY_get_data(entry)) >= 0)
+            snprintf(shared->peer, sizeof shared->peer, "%s", (const char *)name);
+        OPENSSL_free(name);
         X509_free(peer);
     }
     if (!read_request(ssl))

@@ -67,12 +67,14 @@ bool chain_make(chain_cert_t *out, const chain_spec_t *spec, const chain_cert_t 
     if (!out->key || !c)
         return false;
     X509 *signer = issuer ? issuer->cert : c;
-    X509_NAME *name = X509_get_subject_name(c);
-    bool ok = X509_set_version(c, 2) && ASN1_INTEGER_set(X509_get_serialNumber(c), serial++) &&
+    /* Not the certificate's own name, which OpenSSL 4 gives out to read only. */
+    X509_NAME *name = X509_NAME_new();
+    bool ok = name && X509_set_version(c, 2) && ASN1_INTEGER_set(X509_get_serialNumber(c), serial++) &&
               X509_NAME_add_entry_by_txt(name, "O", MBSTRING_ASC, (const unsigned char *)"SumiOS tests",
                                          -1, -1, 0) &&
               X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, (const unsigned char *)spec->name,
                                          -1, -1, 0) &&
+              X509_set_subject_name(c, name) &&
               X509_set_issuer_name(c, X509_get_subject_name(signer)) &&
               ASN1_TIME_set(X509_getm_notBefore(c), (time_t)spec->from) &&
               ASN1_TIME_set(X509_getm_notAfter(c), (time_t)spec->until) &&
@@ -85,6 +87,7 @@ bool chain_make(chain_cert_t *out, const chain_spec_t *spec, const chain_cert_t 
               extension(c, signer, NID_subject_alt_name, spec->san) &&
               extension(c, signer, NID_name_constraints, spec->names) && (!spec->unknown || unknown(c)) &&
               sign(c, issuer ? issuer->key : out->key, spec);
+    X509_NAME_free(name);
     return ok && chain_encode(out);
 }
 
