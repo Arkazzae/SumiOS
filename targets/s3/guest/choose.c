@@ -1,4 +1,5 @@
 #include "choose.h"
+#include "../keys.h"
 #include "../store.h"
 #include "sumios/files.h"
 #include <string.h>
@@ -11,9 +12,13 @@ s3_next_t s3_start_next(const s3_start_t *f)
      * where it is asked. That is no news of the guest. */
     if (f->guest && f->back && f->back != GUEST_BACK_TRIAL)
         return START_BACK;
-    if (!f->guest && !f->files)
-        return START_SYSTEM;
-    return f->enter ? START_CHOICE : START_WINDOW;
+    /* Esc also finds firmware copied since the last look at the card.
+     * Keep Enter and G0 as shortcuts when there was something to choose. */
+    if (f->key == S3_KEY_ESC)
+        return START_CHOICE;
+    if (f->key == S3_KEY_ENTER)
+        return f->guest || f->files ? START_CHOICE : START_SYSTEM;
+    return START_WINDOW;
 }
 
 void guest_note_load(guest_note_t *note)

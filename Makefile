@@ -759,19 +759,20 @@ $(BUILD)/test_s3_clock_probe: tests/device/clock/test_results.py tests/device/cl
 
 # display.c, panel.c and show.c against a model of the pads, SPI2, GDMA and the panel.
 $(BUILD)/test_s3_display: targets/s3/tests/test_display.c targets/s3/tests/display_model.h \
+                          targets/s3/boot/loader/screen.c targets/s3/boot/loader/screen.h targets/s3/boot/loader/image.h \
                           targets/s3/display.c targets/s3/display.h targets/s3/panel.c targets/s3/panel.h \
                           targets/s3/show.c targets/s3/show.h targets/s3/desktop.h \
                           targets/s3/clock.h components/board/src/sweep.h tests/test.h $(HEADERS) $(OBJECTS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src -o $@ $< \
-	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c $(OBJECTS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(SAN) -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -DS3_BOOT_SCREEN -Icomponents/board/src -o $@ $< \
+	    targets/s3/display.c targets/s3/panel.c targets/s3/show.c targets/s3/boot/loader/screen.c $(OBJECTS) $(LDLIBS)
 
 # send.c on that board, with a second CPU that takes its turn at any step.
 S3_SENDS := $(addprefix targets/s3/,send.c send.h g0.h boot/loader/trial.h strips.h core1.h display.h clock.h desktop.h tests/send_model.h) \
             $(BUILD)/ram/ram_plan.h tests/test.h
 $(BUILD)/test_s3_send: targets/s3/tests/test_send.c targets/s3/tests/display_model.h $(S3_SENDS) \
                        targets/s3/display.c targets/s3/panel.c targets/s3/panel.h targets/s3/show.c targets/s3/show.h \
-                       components/board/src/sweep.h $(HEADERS) $(OBJECTS)
+                       targets/s3/boot/loader/screen.h components/board/src/sweep.h $(HEADERS) $(OBJECTS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_SEND=1 -DS3_SEND_TEST -DS3_PANEL_TEST -DS3_DISPLAY_TEST -DS3_COLD_BOOT -Icomponents/board/src \
 	    -I$(BUILD)/ram -Itargets/s3 -o $@ $< targets/s3/send.c \
@@ -1597,7 +1598,7 @@ $(BUILD)/test_s3_guest_page: targets/s3/tests/test_guest_page.c targets/s3/tests
 # The window at the start, on a clock of its own.
 $(BUILD)/test_s3_start: targets/s3/tests/test_start.c $(addprefix targets/s3/guest/,window.c choose.c) \
                         $(wildcard targets/s3/guest/*.h targets/s3/*.h) targets/s3/scheduler.c targets/s3/update/ota.h \
-                        targets/s3/boot/loader/trial.h $(S3_PREFS) $(HEADERS) tests/test.h
+                        targets/s3/boot/loader/trial.h targets/s3/boot/loader/screen.h $(S3_PREFS) $(HEADERS) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -DS3_BOOT_APPS -DS3_FLASH_STORE -DS3_COLD_BOOT -I$(TEXT)/targets/s3 -o $@ $< targets/s3/scheduler.c
 

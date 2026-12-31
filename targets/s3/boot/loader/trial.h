@@ -2,7 +2,8 @@
 
 #include "image.h"
 
-/* The first 44 bytes of RTC slow RAM belong to the cold boot loader.
+/* The first 48 bytes of RTC slow RAM belong to the cold boot loader
+ * (including the panel hint in screen.h).
  * A digital reset preserves these words. Never trust them on power-up. */
 typedef struct {
     uint32_t pending, digest[8], slot;

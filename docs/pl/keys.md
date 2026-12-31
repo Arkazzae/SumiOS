@@ -7,7 +7,7 @@
 | Klawisz | Co robi |
 | --- | --- |
 | `G0` | Wraca z każdego miejsca na ekran główny i zamyka apkę. Wystarczy nacisnąć, nie trzeba trzymać |
-| `Esc` | Krok wstecz |
+| `Esc` | Krok wstecz. Podczas startu, gdy pod paskiem widać skrót, otwiera [Wybór systemu](firmware.md#przy-każdym-starcie) |
 | `Fn` + `-`, `Fn` + `=` | Ciszej, głośniej. Na ekranie głównym, liście apek i w Ustawieniach, nie w apce |
 | `Fn` + `M` | Wyłącza i włącza dźwięk, w tych samych miejscach |
 | `Fn` + `A` | Konto otwartej apki, jeśli go używa |
@@ -51,6 +51,8 @@ W sterowaniu:
 Gdy nic nie działa, a zegar ma wygląd **Plan dnia**, `↓` otwiera Kalendarz.
 
 ## Lista apek i Gry
+
+Gdy zamkniesz apkę klawiszem `Esc`, wrócisz do jej kafelka na liście apek, w Grach lub w Emulatorach. Klawisz `G0` przenosi od razu na ekran główny.
 
 | Klawisz | Co robi |
 | --- | --- |

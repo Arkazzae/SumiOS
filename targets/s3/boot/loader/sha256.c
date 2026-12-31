@@ -1,6 +1,7 @@
 /* FIPS 180-4, section 6.2. One bounded buffer at a time, no heap or hardware engine. */
 #include "image.h"
 #include "sha256.h"
+#include "screen.h"
 
 static uint32_t rotate(uint32_t x, unsigned n)
 {
@@ -121,7 +122,22 @@ bool sha256_matches(const uint8_t *input, uint32_t size, const uint32_t expected
         return false;
     s3_sha256_t hash;
     s3_sha256_begin(&hash);
+#ifdef S3_BOOT_SCREEN
+    /* Only the mapped payload can exceed the resident image limit. A
+     * signed slot has already passed a separate read of the entire file. */
+    unsigned start = loader_screen_percent();
+    for (uint32_t pos = 0; pos < size;) {
+        unsigned n = size - pos;
+        if (n > 16384)
+            n = 16384;
+        s3_sha256_add(&hash, input + pos, n);
+        pos += n;
+        if (size > IMAGE_LIMIT && start < S3_BOOT_MAPPED)
+            loader_screen_set(start + (S3_BOOT_MAPPED - start) * pos / size);
+    }
+#else
     s3_sha256_add(&hash, input, size);
+#endif
     finish(&hash);
     for (unsigned i = 0; i < 8; ++i)
         if (hash.state[i] != expected[i])

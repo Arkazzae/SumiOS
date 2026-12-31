@@ -1,5 +1,6 @@
 /* Cardputer ADV only. SPI2 writes and a shared data pin for ST7789V2 reads. */
 #include "panel.h"
+#include "boot/loader/screen.h"
 #include "clock.h"
 #include "board/backlight.h"
 
@@ -66,11 +67,16 @@ void s3_panel_light(uint8_t level)
         DIVIDER = (40000000ULL << 8) / (BACKLIGHT_HZ << BACKLIGHT_BITS),
         TIMER = BIT(25) | (DIVIDER << 4) | BACKLIGHT_BITS,
     };
+#ifdef S3_BOOT_SCREEN
+    /* Once, with the first picture. The loader has only constants and stack. */
+    bool ready = false;
+#else
     static int last = -1;
     static bool ready;
     if (level == last)
         return;
     last = level;
+#endif
     if (level != 0 && level != 255 && !ready) {
         CLOCK_ENABLE |= PWM;
         RESET_ENABLE |= PWM;
@@ -229,6 +235,18 @@ bool s3_panel_draw(const uint16_t *pixels)
     return true;
 }
 
+bool s3_panel_rows(unsigned y, unsigned rows, const uint16_t *pixels)
+{
+    if (!pixels || y >= HEIGHT || !rows || rows > HEIGHT - y)
+        return false;
+    CLEAR = MASK(CS);
+    if (!window(0, y) || !command(0x2c, 0, 0) || !s3_panel_pixels(pixels, WIDTH * rows) ||
+        !window(0, 0))
+        return false;
+    SET = MASK(CS);
+    return true;
+}
+
 uint32_t s3_panel_register(uint8_t code, unsigned clocks)
 {
     /* ST7789V2 section 8.4.3. Release SDA before the last falling edge
@@ -274,6 +292,16 @@ uint32_t s3_panel_probe(void)
 uint8_t s3_panel_madctl(void)
 {
     return (uint8_t)s3_panel_register(0x0b, 8);
+}
+
+bool s3_panel_resume(void)
+{
+    uint32_t hint = S3_PANEL_HANDOFF;
+    S3_PANEL_HANDOFF = 0;
+    if (hint != S3_PANEL_LIT)
+        return false;
+    spi_init();
+    return s3_panel_madctl() == 0x6c;
 }
 
 bool s3_panel_read(unsigned x, unsigned y, uint32_t *raw)

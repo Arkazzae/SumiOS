@@ -10,7 +10,13 @@ cc -std=c17 -Os -Wall -Wextra -Werror -I"$3" "$src/check.c" "$src/image.c" \
 "$3/check-loader" "$1" "$2"
 ota=
 if [ "${4:-}" = --ota ]; then
-    ota="-DS3_AB_BOOT -I$src/../../../../components/update/include
+    components="$src/../../../../components"
+    ota="-DS3_AB_BOOT -I$components/update/include
+         -DS3_BOOT_SCREEN -DSUMI_PORTABLE_REFERENCE -I$components/board/include
+         -I$components/gfx/include -I$components/ui/include
+         $src/screen.c $src/../../panel.c
+         $components/ui/src/boot.c $components/ui/src/wordmark.c
+         $components/gfx/src/surface.c $components/gfx/src/path.c $components/gfx/src/shape.c
          $src/slots.c $src/../../memory.c $src/../../update/ota.c
          $src/../../update/auth.c $src/../../update/p256.c"
     if [ "$#" = 5 ]; then

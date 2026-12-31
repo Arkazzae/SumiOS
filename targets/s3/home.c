@@ -475,7 +475,7 @@ void s3_home_changed(void)
     shell_redraw(&shell);
 }
 
-void s3_home_boot(ui_frac_t progress)
+void s3_home_boot(ui_frac_t progress, bool choice)
 {
     s3_home_frame_t *frame = s3_home_frame();
     s3_prepare_scene(NULL);
@@ -485,7 +485,8 @@ void s3_home_boot(ui_frac_t progress)
     gfx_surface_init(&layer, frame->white, GFX_W, GFX_H, GFX_WHITE4);
     gfx_clear(&layer, 0);
     ui_boot(&layer, progress);
-    ui_boot_key(&layer, "Enter", s3_text(TEXT_BOOT_CHOICE));
+    if (choice)
+        ui_boot_key(&layer, "Esc", s3_text(TEXT_BOOT_CHOICE));
     scene = (gfx_scene_t){.white = frame->white};
     s3_prepare_scene(&scene);
     shell_redraw(&shell);
@@ -1077,7 +1078,9 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     if (!s3_home_give())
         return false;
     s3_select(d, APPS + (unsigned)open);
-    shell_go_home(&shell);
+    /* The launcher holds the app's tile and its group for Esc. */
+    if (shell.screen != SHELL_LAUNCHER)
+        shell_go_home(&shell);
     resume = true;
     return true;
 }

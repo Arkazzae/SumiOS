@@ -158,8 +158,8 @@ static void check_bus(void)
     CHECK(!s3_keys_waiting()); /* A key held down repeats, but nothing waits. */
 }
 
-/* What the queue held before the setup, and whether its Enter counts. */
-static bool found(const uint8_t *events, unsigned n, int status)
+/* Which boot key, if any, survived in the queue before setup. */
+static uint16_t found(const uint8_t *events, unsigned n, int status)
 {
     stuck = 0;
     configuration(17);
@@ -172,7 +172,7 @@ static bool found(const uint8_t *events, unsigned n, int status)
     transaction(2, 31, false);
     CHECK(s3_keys_init());
     CHECK(pos == nbits && drive == 0);
-    return s3_keys_enter();
+    return s3_keys_boot();
 }
 
 static void queue(void)
@@ -180,10 +180,13 @@ static void queue(void)
     enum { DOWN = 128 + 67, UP = 67 };
     static const uint8_t full[S3_KEYS_MOST] = {1, 1, 1, 1, 1, 1, 1, 1, 1, DOWN};
     CHECK(!found(NULL, 0, -1)); /* As many transactions as without the question. */
-    CHECK(found((uint8_t[]){DOWN}, 1, 1));
+    CHECK_EQ(found((uint8_t[]){DOWN}, 1, 1), S3_KEY_ENTER);
     CHECK(found(full + 1, S3_KEYS_MOST - 1, 1));
     CHECK(!found((uint8_t[]){DOWN, UP}, 2, -1));
-    CHECK(!found((uint8_t[]){DOWN, UP, 128 + 1}, 3, -1));
+    CHECK(!found((uint8_t[]){DOWN, UP, 128 + 2}, 3, -1));
+    CHECK_EQ(found((uint8_t[]){DOWN, UP, 128 + 1}, 3, 1), S3_KEY_ESC);
+    CHECK(!found((uint8_t[]){128 + 1, 1}, 2, -1));
+    CHECK(!found((uint8_t[]){128 + 1}, 1, 1 | 8));
     CHECK(!found((uint8_t[]){DOWN}, 1, 1 | 8)); /* It ran over. */
     CHECK(!found(full, S3_KEYS_MOST, -1));
 }

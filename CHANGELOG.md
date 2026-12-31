@@ -4,6 +4,9 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+- The SumiOS logo and progress bar appear while the loader checks the system after a full USB installation. Press `Esc` when the [boot menu](docs/owner/firmware.md#at-every-start) shortcut appears, even on the first start after adding a file to `/firmware`.
+- Close an app with `Esc` to return to its tile in the launcher, Games or Emulators. `G0` still takes you straight home.
+
 ## 0.1.0-alpha.10 (2026-12-31)
 
 Choose from 49 apps, including nine new ones. Six come preinstalled. This update adds notifications, a screen lock and four new emulators.

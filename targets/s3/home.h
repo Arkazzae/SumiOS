@@ -22,8 +22,8 @@ void s3_home_refuse(const desktop_t *d);
 /* What has to wait for the Portal's end says so with these two. */
 const char *s3_home_portal(void);
 text_t s3_home_end_first(void);
-/* The window at the start (guest/window.h), as the next picture. */
-void s3_home_boot(ui_frac_t progress);
+/* Only the window in guest/window.h offers the boot menu. */
+void s3_home_boot(ui_frac_t progress, bool choice);
 #ifdef S3_GUARD
 /* The choice of system (guest/page.h) in place of the first picture, or with
  * `back` why the other one ended. Behind the PIN it waits until that is right. */

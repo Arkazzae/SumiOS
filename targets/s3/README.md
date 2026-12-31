@@ -191,7 +191,8 @@ it over a model of the board too, with failed transfers.
 
 The package build starts in the [SumiOS shell](home.c), the first time with
 its setup. Choose a language, a time and a city. Press Enter without editing
-the time to skip it. The next boot opens the home screen. Press Enter to see
+the time to skip it. On later starts, press Esc when prompted under the bar to
+open the [boot menu](guest/README.md#the-choice), or wait for the home screen. Press Enter to see
 the apps, or type part of a name to find an app or a setting. In a build with Wi-Fi the [Store](svc/README.md#store) stands before
 Settings and installs, updates and removes official apps. Games opens the two
 cover images from the same packages. G0 returns from an app or a settings page
@@ -677,6 +678,7 @@ that the system uses is stored as 0, as it may be a piece of data.
 | --- | --- |
 | 0x50000000, 40 bytes | The loader's trial record |
 | 0x50000028, 4 bytes | The loader's count of stops |
+| 0x5000002C, 4 bytes | Boot progress, then a single-use hint that the panel is lit |
 | 0x50000040 | Test images only |
 | 0x50000080, 108 bytes | The loader's handoff |
 | 0x50000100, 188 bytes | The last crash and the current run |

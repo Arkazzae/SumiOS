@@ -313,7 +313,7 @@ static void run(int state)
 }
 
 /* The system starts, with what flash and the record hold. */
-static s3_next_t boot(void)
+static s3_next_t boot_with_key(uint16_t code)
 {
     s3_home_guest_close();
     disk.open = 0;
@@ -331,13 +331,18 @@ static s3_next_t boot(void)
     guest_note_t note;
     guest_note_load(&note);
     s3_next_t next = s3_start_next(&(s3_start_t){
-        .guest = s3_guest_here(), .files = note.flags & GUEST_NOTE_FILES, .keyboard = true, .enter = true,
+        .guest = s3_guest_here(), .files = note.flags & GUEST_NOTE_FILES, .keyboard = true, .key = code,
         .trial = running.state == OTA_TRIAL, .back = back,
     });
     if (next >= START_CHOICE)
         s3_home_choose(&d, next == START_BACK);
     draw();
     return next;
+}
+
+static s3_next_t boot(void)
+{
+    return boot_with_key(OS_KEY_ENTER);
 }
 
 static void fresh(void)
@@ -932,10 +937,14 @@ static void pin(void)
             copy(false);
             s3_home_guest_close();
             back = GUEST_BACK_STOPPED;
+        } else {
+            /* The first file arrived since the last scan of the card. */
+            ram.noted = 0;
+            stored = ram;
         }
         locked = true;
         unsigned before = change;
-        CHECK_EQ(boot(), why ? START_BACK : START_CHOICE);
+        CHECK_EQ(boot_with_key(OS_KEY_ESC), why ? START_BACK : START_CHOICE);
         CHECK(!links.guest && !disk.open && change == before);
         d.now += 60000000; /* However long the PIN takes. */
         draw();
@@ -950,6 +959,8 @@ static void pin(void)
         CHECK(!links.guest && shell.dialog_open);
         key(OS_KEY_ENTER);
         CHECK_EQ(view()->state, why ? LINK_GUEST_BACK : LINK_GUEST_LIST);
+        if (!why)
+            CHECK_EQ(view()->count, 1);
         CHECK(!back);
 
         /* The ten seconds begin with the page. */

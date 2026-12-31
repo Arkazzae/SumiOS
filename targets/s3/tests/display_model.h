@@ -23,9 +23,12 @@ static inline uint32_t cycles(void) { return model_cycles(); }
 
 #ifdef DISPLAY_MODEL
 #include "../clock.h"
+#include "../boot/loader/screen.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+volatile uint32_t s3_panel_handoff;
 
 #define MBIT(n) (1u << (n))
 enum {
@@ -37,7 +40,7 @@ typedef struct { uint32_t flags, address, next; } model_descriptor_t;
 
 static struct {
     /* Registers. */
-    uint32_t sys[16], gpio[0x600 / 4], mux[64], spi[0x100 / 4], dma[0x400 / 4];
+    uint32_t sys[16], gpio[0x600 / 4], mux[64], spi[0x100 / 4], dma[0x400 / 4], ledc[0x100 / 4];
     uint32_t pending;  /* the address of the last access, 0 for none */
     uint32_t spare, found; /* the DMA reset bits as the last access saw them */
     uint32_t out, enable; /* pins 32 and up */
@@ -572,6 +575,8 @@ volatile uint32_t *model_register(uint32_t a)
         model.found = model.sys[0x24 / 4];
     if (a >= 0x600c0000u && a < 0x600c0040u)
         return model.sys + (a - 0x600c0000u) / 4;
+    if (a >= 0x60019000u && a < 0x60019100u)
+        return model.ledc + (a - 0x60019000u) / 4;
     if (a >= 0x6003f000u && a < 0x6003f400u) {
         uint32_t off = a - 0x6003f000u;
         if (off < 0xc0)

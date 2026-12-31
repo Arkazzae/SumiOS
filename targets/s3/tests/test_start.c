@@ -1,5 +1,5 @@
 /* What comes after the system's own start: the decision for every combination,
- * and the window of two seconds on a clock, a keyboard and a panel of the
+ * and the boot window on a clock, a keyboard and a panel of the
  * test, with what each of them was asked. */
 #include "../update/ota.h"
 #include "../boot/loader/image.h"
@@ -33,7 +33,8 @@ static uint32_t clock_now, began;
 static struct {
     unsigned clock, keys, button, boot, show, light, other;
 } asked;
-static bool home_editing, before, panel_dead;
+static bool home_editing, panel_dead;
+static uint16_t before;
 static ui_frac_t bar;
 
 guest_back_t s3_guest_back(void) { return (guest_back_t)back; }
@@ -66,17 +67,18 @@ bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
     ++given;
     return true;
 }
-bool s3_keys_enter(void) { return before; }
+uint16_t s3_keys_boot(void) { return before; }
 static uint32_t down, up; /* G0 is held from the one to the other. */
 bool s3_button(void)
 {
     ++asked.button;
     return ms() >= down && ms() < up;
 }
-void s3_home_boot(ui_frac_t progress)
+void s3_home_boot(ui_frac_t progress, bool choice)
 {
     ++asked.boot;
-    CHECK(progress >= bar && progress < UI_ONE);
+    CHECK(choice);
+    CHECK(progress >= S3_BOOT_READY * UI_ONE / 100 && progress >= bar && progress < UI_ONE);
     bar = progress;
 }
 bool s3_show(const desktop_t *d)
@@ -145,21 +147,22 @@ void os_folder_close(os_folder_t *folder) { (void)folder; ++closes; }
 static void decides(void)
 {
     unsigned seen[4] = {0};
-    for (unsigned bits = 0; bits < 64; ++bits)
+    for (unsigned bits = 0; bits < 96; ++bits)
         for (unsigned why = 0; why <= GUEST_BACK_FLASH; ++why) {
             s3_start_t f = {
                 .guest = bits & 1, .files = bits & 2, .keyboard = bits & 4,
-                .enter = bits & 8, .trial = bits & 16, .setup = bits & 32, .back = (guest_back_t)why,
+                .trial = bits & 8, .setup = bits & 16, .back = (guest_back_t)why,
+                .key = bits < 32 ? 0 : bits < 64 ? S3_KEY_ENTER : S3_KEY_ESC,
             };
             s3_next_t want;
             if (!f.keyboard || f.trial || f.setup)
                 want = START_SYSTEM;
             else if (f.guest && (why == GUEST_BACK_STOPPED || why == GUEST_BACK_RECORD || why == GUEST_BACK_FLASH))
                 want = START_BACK;
-            else if (f.guest || f.files)
-                want = f.enter ? START_CHOICE : START_WINDOW;
+            else if (!f.key)
+                want = START_WINDOW;
             else
-                want = START_SYSTEM;
+                want = f.guest || f.files || f.key == S3_KEY_ESC ? START_CHOICE : START_SYSTEM;
             CHECK_EQ(s3_start_next(&f), want);
             ++seen[want];
         }
@@ -175,7 +178,8 @@ static void fresh(void)
     memset(watchdog, 0, sizeof watchdog);
     d = (desktop_t){.keyboard = true, .shell = true};
     running = (ota_running_t){.state = OTA_STABLE};
-    home_editing = before = panel_dead = s3_guest_there = false;
+    home_editing = panel_dead = s3_guest_there = false;
+    before = 0;
     back = scripted = given = down = up = 0;
     length = 0;
     bar = 0;
@@ -200,9 +204,13 @@ static void nothing_to_choose(void)
 {
     fresh();
     CHECK_EQ(s3_start_screen(&d), START_SYSTEM);
+    CHECK(ms() >= 1500 && ms() < 1530 && asked.show && !folders && !saves);
+    fresh(); /* Esc can ask for a new file, even without a previous listing. */
+    before = S3_KEY_ESC;
+    CHECK_EQ(s3_start_screen(&d), START_CHOICE);
     untouched();
-    fresh(); /* Not even with Enter. */
-    before = true;
+    fresh(); /* Enter still goes on to the desktop in that case. */
+    before = S3_KEY_ENTER;
     note(GUEST_NOTE_WARNED);
     CHECK_EQ(s3_start_screen(&d), START_SYSTEM);
     untouched();
@@ -214,7 +222,8 @@ static void nothing_to_choose(void)
     untouched();
     fresh(); /* a system on trial, */
     running.state = OTA_TRIAL;
-    s3_guest_there = before = true;
+    s3_guest_there = true;
+    before = S3_KEY_ESC;
     CHECK_EQ(s3_start_screen(&d), START_SYSTEM);
     untouched();
     fresh(); /* and one that nobody has set up. */
@@ -229,7 +238,7 @@ static void nothing_to_choose(void)
     untouched();
     /* These have an answer without a window. */
     fresh();
-    before = true;
+    before = S3_KEY_ENTER;
     note(GUEST_NOTE_FILES);
     CHECK_EQ(s3_start_screen(&d), START_CHOICE);
     untouched();
@@ -242,6 +251,14 @@ static void nothing_to_choose(void)
 
 static void waits(void)
 {
+    fresh();
+    at(300, S3_KEY_ESC, OS_RELEASE);
+    at(400, S3_KEY_ESC, OS_REPEAT);
+    at(1300, S3_KEY_ESC, OS_PRESS);
+    at(1300, S3_KEY_ESC, OS_RELEASE);
+    CHECK_EQ(s3_start_screen(&d), START_CHOICE);
+    CHECK(ms() >= 1300 && ms() < 1330 && given == scripted);
+
     fresh();
     note(GUEST_NOTE_FILES);
     at(100, 'x', OS_PRESS);
@@ -276,8 +293,8 @@ static void waits(void)
 /* Keys from before the desktop never reach it, whatever comes next. */
 static void forgotten(void)
 {
-    static const uint16_t codes[] = {S3_KEY_ENTER, 'x'};
-    for (unsigned i = 0; i < 2; ++i)
+    static const uint16_t codes[] = {S3_KEY_ENTER, S3_KEY_ESC, 'x'};
+    for (unsigned i = 0; i < 3; ++i)
         for (unsigned full_ = 0; full_ < 2; ++full_)
             for (unsigned way = 0; way < 4; ++way) {
                 fresh();
@@ -288,12 +305,13 @@ static void forgotten(void)
                 }
                 s3_guest_there = way > 0;
                 back = way == 2 ? GUEST_BACK_STOPPED : 0;
-                before = way == 3;
+                before = way == 3 ? S3_KEY_ENTER : 0;
                 s3_next_t next = s3_start_screen(&d);
-                CHECK_EQ(next, way == 2 ? START_BACK : way == 3 || (way && !i) ? START_CHOICE : START_SYSTEM);
+                bool choice = way == 3 || codes[i] == S3_KEY_ESC || (way && codes[i] == S3_KEY_ENTER);
+                CHECK_EQ(next, way == 2 ? START_BACK : choice ? START_CHOICE : START_SYSTEM);
                 CHECK(given == scripted && !s3_keys_waiting());
-                if (!way)
-                    CHECK(!asked.show && !asked.clock);
+                if (!way && codes[i] != 'x')
+                    CHECK(!asked.show);
             }
     fresh(); /* During a picture that ends the window. */
     s3_guest_there = panel_dead = true;

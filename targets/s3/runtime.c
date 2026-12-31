@@ -1357,14 +1357,13 @@ void probe(unsigned entry)
         send(text);
     }
 #endif
-#ifdef S3_LIBRARY
-    s3_open_start(); /* RTC memory outlived the restart. */
-    s3_library_start(send);
-#endif
-    /* Before the panel, whose reset takes a quarter of a second: a key pressed
-     * meanwhile counts. */
+    /* A key pressed during the panel reset or catalogue scan counts. */
     bool keyboard = s3_keys_init();
-    if (!s3_panel_init()) {
+    bool lit = false;
+#ifdef S3_GUARD
+    lit = s3_panel_resume();
+#endif
+    if (!lit && !s3_panel_init()) {
         send("!panel\n");
         return;
     }
@@ -1372,13 +1371,26 @@ void probe(unsigned entry)
     unsigned madctl = s3_panel_madctl();
     desktop_t d = {.battery = -1, .selection = START, .keyboard = keyboard, .panel = madctl == 0x6c,
                    .mhz = s3_ticks_us, .flash = flash};
-    report('P', id, madctl, d.keyboard);
 #ifndef S3_RECOVERY
     if (!s3_show_start()) {
         send("!panel\n");
         return;
     }
 #endif
+#ifdef S3_GUARD
+    /* An update keeps the old loader. Give those boards a picture as
+     * soon as the system can draw, before it loads the app catalogue. */
+    if (!lit) {
+        s3_home_boot(UI_ONE / 8, false);
+        if (s3_show(&d))
+            s3_panel_light(s3_brightness());
+    }
+#endif
+#ifdef S3_LIBRARY
+    s3_open_start(); /* RTC memory outlived the restart. */
+    s3_library_start(send);
+#endif
+    report('P', id, madctl, d.keyboard);
 #ifdef S3_BOOT_APPS
 #ifdef S3_GUARD
     s3_next_t next = START_SYSTEM;
@@ -1388,6 +1400,10 @@ void probe(unsigned entry)
         s3_home_start(&d, false);
 #ifdef S3_GUARD
         next = s3_start_screen(&d);
+        if (next == START_SYSTEM) {
+            s3_home_boot(UI_ONE, false);
+            s3_show(&d);
+        }
 #endif
     }
 #ifdef S3_CARD

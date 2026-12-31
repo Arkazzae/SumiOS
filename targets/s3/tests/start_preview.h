@@ -27,6 +27,20 @@ static bool start_home(desktop_t *d, const uint8_t *want)
            dispatch(d, GO_HOME) && d->shell && d->view == HOME && !*s3_app_id();
 }
 
+/* Find an app from the launcher. Esc comes back to the same tile, so Enter
+ * alone opens it again. G0 leaves the launcher as well as the app. */
+static bool start_back(desktop_t *d, const char *name)
+{
+    if (!dispatch(d, S3_KEY_RIGHT) || !recovery_type(d, name) || !dispatch(d, S3_KEY_ENTER) ||
+        strcmp(s3_app_id(), name) || !dispatch(d, S3_KEY_ESC) || *s3_app_id())
+        return false;
+    render(d, 0);
+    compose(d, "the selected tile after Esc");
+    return dispatch(d, S3_KEY_ENTER) && !strcmp(s3_app_id(), name) &&
+           dispatch(d, GO_HOME) && !*s3_app_id() && dispatch(d, S3_KEY_ENTER) &&
+           !*s3_app_id() && dispatch(d, S3_KEY_ESC);
+}
+
 static bool start_preview(desktop_t *d, const char *path)
 {
     static const uint8_t first[] = {1, 1, 1, 0, 0, 0}, small[] = {0, 1, 0, 1, 1, 0}, kept[] = {1, 1, 0, 1, 1, 0},
@@ -53,6 +67,8 @@ static bool start_preview(desktop_t *d, const char *path)
     /* A restart in the middle of it. */
     STEP(start_with(d, halfway, sizeof halfway) && s3_home_editing() && !s3_home_settings());
     STEP(start_with(d, first, sizeof first) && start_home(d, first));
+    STEP(start_back(d, "level"));
+    STEP(start_back(d, "snake")); /* In Games. */
     /* Somebody left for the small launcher with an older system. */
     STEP(start_with(d, small, sizeof small) && start_home(d, kept));
     /* Damaged: a look that does not exist, a short record and a long one. */

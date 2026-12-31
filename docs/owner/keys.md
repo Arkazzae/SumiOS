@@ -7,7 +7,7 @@
 | Key | What it does |
 | --- | --- |
 | `G0` | Goes home from anywhere and closes the app. Press it once, there is no need to hold |
-| `Esc` | One step back |
+| `Esc` | One step back. At startup, opens the [boot menu](firmware.md#at-every-start) while the shortcut appears below the bar |
 | `Fn` + `-`, `Fn` + `=` | Quieter, louder. On the home screen, the launcher and Settings, not inside an app |
 | `Fn` + `M` | Sound off and on, in the same places |
 | `Fn` + `A` | The account of the app that is open, if it uses one |
@@ -51,6 +51,8 @@ In the controls:
 With the **Agenda** clock face and nothing running, `↓` opens Calendar.
 
 ## Launcher and Games
+
+When you close an app with `Esc`, you return to its tile in the launcher, Games or Emulators. Press `G0` to go straight home.
 
 | Key | What it does |
 | --- | --- |

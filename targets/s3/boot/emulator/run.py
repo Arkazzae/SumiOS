@@ -534,7 +534,7 @@ def flow(qemu, directory, startup):
              [*product(startup), "@flow-ready", *again, "S3:guest", "@guest 1 cause 03",
               *again, "S3:guest", "@guest 2 cause 12", *again, "S3:guest", "@guest 3 cause 12",
               *again, "S3:loader", *begin, "@flow-back", "@flow-removed",
-              "S3:loader", *begin, "@flow-over"], persist=True)
+              "S3:loader", *begin, "@flow-list", "@flow-over"], persist=True)
         after = disk.read_bytes()
         # The settings, the two slots' records, the guest's own and its room, and
         # the shelf, which the system makes with a card in. This guest is small:

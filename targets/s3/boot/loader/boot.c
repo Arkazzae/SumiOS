@@ -1,5 +1,6 @@
 /* ESP32-S3. ROM has already set up SPI flash, UART0 and CPU0. */
 #include "image.h"
+#include "screen.h"
 #include "trial.h"
 #ifdef S3_AB_BOOT
 #include "slots.h"
@@ -75,6 +76,9 @@ uint32_t boot(void)
     REG(0x600080b8) = 0;
 
     marker("S3:loader\n");
+#ifdef S3_BOOT_SCREEN
+    loader_screen_begin(STAGE);
+#endif
     /* Update the ROM's RAM descriptor for the 8 MiB chip. Its
      * initial read limit may exclude RESCUE even with an 8 MiB image header. */
     if (!rom_flash || rom_config(rom_flash[0], 8u << 20, 65536, 4096, 256, 0xffff)) {
@@ -93,6 +97,9 @@ uint32_t boot(void)
     memcpy(OTA_RUNNING->version, ota_identity, 32);
     memcpy(OTA_RUNNING->apps, ota_identity + 32, 32);
     if (!often && s3_load_slot(OTA_RUNNING, &io, rom_read, map, STAGE, CODE, S3_TRIAL, cause)) {
+#ifdef S3_BOOT_SCREEN
+        loader_screen_finish();
+#endif
         marker(OTA_RUNNING->slot == OTA_A ? "S3:slot-a\n" : "S3:slot-b\n");
         s3_begin_boot(&OTA_RUNNING->resident, OTA_RUNNING->slot);
         marker("S3:primary\n");
@@ -104,8 +111,12 @@ uint32_t boot(void)
         marker("S3:unconfirmed\n");
     uint32_t slot = choose_image(often || failed ? NULL : &primary_image, &rescue_image, rom_read,
                                  map, STAGE, CODE);
-    if (slot == PRIMARY)
+    if (slot == PRIMARY) {
+#ifdef S3_BOOT_SCREEN
+        loader_screen_finish();
+#endif
         s3_begin_boot(&primary_image, PRIMARY);
+    }
     marker(slot == PRIMARY ? "S3:primary\n" : slot == RESCUE ? "S3:rescue\n" : "S3:halt\n");
     return slot ? ENTRY : 0;
 }

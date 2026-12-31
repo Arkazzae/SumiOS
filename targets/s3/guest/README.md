@@ -1,6 +1,6 @@
 # Another firmware beside SumiOS
 
-SumiOS can keep one other firmware for the ESP32-S3, the guest, in flash and start it when the owner asks. Power, the reset button and a reset by the USB host always open SumiOS. The loader knows nothing of it and has the same bytes as before.
+SumiOS can keep one other firmware for the ESP32-S3, the guest, in flash and start it when the owner asks. Power, the reset button and a reset by the USB host always open SumiOS. SumiOS handles the guest after the loader has checked SumiOS itself.
 
 How the owner uses it is in [Another firmware](../../../docs/owner/firmware.md). Here are the reader of the file, the plan of its place, the write, the way back, the start and the choice.
 
@@ -39,7 +39,9 @@ The word has two uses, the request and the mark that a guest runs. After a resta
 
 ## The choice
 
-[choose.h](choose.h) decides in one function what comes after the start of SumiOS: the desktop, the window, the choice, or the page that says why the guest ended. There is something to choose when a guest is in flash or when the last look at the card found a file in `/firmware`, a bit in the settings. Then [window.c](window.c) waits two seconds for `Enter` or `G0`. Otherwise it neither draws nor waits. Keys pressed before the desktop never reach it.
+[choose.h](choose.h) decides whether to open the desktop, show the shortcut under the progress bar, open the boot menu or explain why a guest stopped. Setup, a trial update and a missing keyboard skip the shortcut. A report about a stopped guest takes priority over a boot key.
+
+[window.c](window.c) offers `Esc` for 1.5 seconds even before SumiOS knows about the first file in `/firmware`. In this case `Enter` or `G0` continues to the desktop. With a guest in flash or a file seen on the last scan, the window lasts two seconds and all three keys open the menu. The system drains boot events before passing control to the shell. A locked device opens the menu only after the owner unlocks it.
 
 [page.c](page.c) does the work behind the page that [the shell draws](../../../components/shell/src/guest.c): the folder, both readings of the file, the move to slot A, the removal and the start. It works in the part of the app page that holds the shell's pictures, so it has no memory of its own. Nothing is erased before the owner's last yes. The settings say what goes on, so the next start can tell of a copy that was cut, or go on after the move.
 
@@ -68,5 +70,7 @@ With a PIN set, the window comes first and the PIN after it. It has nothing in i
 `make build/host/test_s3_guest && build/host/test_s3_guest` makes its own images. It breaks their fields one by one and at random, cuts the power at every change of flash during the write and the removal, and goes through the decision at the start. `make test-s3-guest` starts a small guest ([qemu](qemu/)) in the emulator, through the real loader and with the product's flash code. The guest checks what it finds: its memory, its mapped pages and the unmapped ones, both caches, interrupts, the watchdogs and the second core. Then it restarts three times and SumiOS removes it. The emulator has neither deep sleep nor the flash's real modes.
 
 `make build/host/test_s3_start` has the decision and the window on a clock of its own. `make build/host/test_s3_guest_page` goes from the keys through the shell to the flash: every refusal, `Esc` at every step, and a power cut at every write of a whole copy.
+
+`make test-s3-apps` runs [the menu in QEMU](qemu/flow.c). After removing the guest it restarts, presses `Esc` at the first frame with the shortcut, checks for the file still on the card and presses `Esc` again to return home.
 
 `make test-s3-ota` has the copy from B to A with the real loader.

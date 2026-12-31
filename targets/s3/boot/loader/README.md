@@ -30,10 +30,26 @@ fixed entry address, the data's address and the startup literals, the loader
 copies code into IRAM and moves data down. The application sets up its own
 stack and clears BSS.
 
+## Boot screen
+
+The package loader (`--ota`) draws the [SumiOS logo and bar](screen.c) at
+40 MHz before checking the images. The first frame uses 81,000 bytes of the
+staging area before the first read. Later draws use only stack buffers for
+rows 93–96. The bar advances with the bytes checked in a signed slot and
+the mapped payload. Trying a fallback keeps the furthest point reached.
+
+The word at `0x5000002C` in RTC slow RAM holds progress until a primary
+image passes the checks. A successful draw then leaves a single-use hint.
+The [panel driver](../../panel.c) consumes it and checks MADCTL before
+reusing the lit panel. If the check fails or an older loader left no hint,
+the system resets the display and draws the logo before scanning the app
+catalogue. The system fills the last part of the bar during the
+[boot menu shortcut](../../guest/README.md#the-choice).
+
 ## Memory while loading
 
-All addresses on the data bus. The loader writes nothing outside the staging
-area before every check has passed.
+All addresses on the data bus. Image data stays in the staging area until
+every check has passed.
 
 | Memory | What is there |
 | --- | --- |

@@ -4,8 +4,8 @@ GPIO8/9 use the board pull-ups for SDA/SCL. The output latch stays low and the d
 releases each pin for logic one. The minimum half period is 5 µs at each supported CPU frequency.
 Each clock rise waits up to 100 µs for SCL. Setup checks ACKs and reads back both matrix
 masks and CFG from address 0x34, drains at most ten events and clears pending status.
-It keeps one fact of them for the window at the start: whether the queue ended with a press
-of Enter and had not run over.
+For the boot menu it remembers a final press of Esc or Enter only if the
+queue had room for a release and the controller reported no overflow.
 
 The [I²C driver](bus.c) also serves the BMI270 in the flash build. Each
 register operation ends with a stop before another task runs. Reads

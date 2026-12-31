@@ -308,9 +308,13 @@ static void tracks(void)
                      "Copy only what you trust.", {"Cancel", "Copy"}, 0});
     show("track-warning", (gfx_scene_t){0});
     s = blank();
-    ui_boot(&s, UI_FRAC(0.45));
-    ui_boot_key(&s, "Enter", "boot menu");
+    ui_boot(&s, UI_FRAC(0.92));
+    ui_boot_key(&s, "Esc", "boot menu");
     show("boot-key", (gfx_scene_t){0});
+    s = blank();
+    ui_boot(&s, UI_FRAC(0.92));
+    ui_boot_key(&s, "Esc", "wybór systemu");
+    show("boot-key-pl", (gfx_scene_t){0});
 
     track("track-file", (ui_track_t){UI_TRACK_FILE, 0, NULL, "takes 2.3 MB", "Tools.bin",
           {"3 apps make room"}, {"Copy"}, 0});
