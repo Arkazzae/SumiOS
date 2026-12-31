@@ -1,0 +1,22 @@
+{
+  "language": "Polski",
+  "models": "Modele",
+  "switch": "Tab  Język",
+  "download": "Enter  Pobierz",
+  "use": "Enter  Wybierz",
+  "check": "Enter  Sprawdź",
+  "active": "Aktywny",
+  "stored": "Na karcie",
+  "checking": "Sprawdzam plik",
+  "fetching": "Pobieram plik",
+  "stop": "Esc  Przerwij",
+  "back": "Esc  Wróć",
+  "retry": "Enter  Ponów",
+  "ready": "Model jest gotowy",
+  "card": "Błąd karty microSD",
+  "space": "Za mało miejsca",
+  "offline": "Brak sieci Wi-Fi",
+  "denied": "Zezwól na internet",
+  "network": "Nie udało się pobrać",
+  "invalid": "Niepełny lub błędny plik"
+}

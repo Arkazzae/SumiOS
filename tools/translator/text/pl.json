@@ -1,0 +1,21 @@
+{
+  "language": "Polski",
+  "swap": "Tab  Zamień",
+  "prompt": "Wpisz krótkie zdanie",
+  "go": "Enter  Tłumacz",
+  "clear": "Esc  Wyczyść",
+  "exit": "Esc  Wyjdź",
+  "edit": "Esc  Edytuj",
+  "stop": "Esc  Przerwij",
+  "scroll": "↑ ↓  Przewiń",
+  "reading": "Czytam zdanie…",
+  "generating": "Tłumaczę…",
+  "missing": "Brak modelu na karcie",
+  "failure": "Błąd odczytu modelu",
+  "shorter": "Skróć zdanie",
+  "unknown": "Nieznany znak",
+  "limit": "Niepełny wynik",
+  "empty": "Brak tłumaczenia",
+  "models": "↓  Modele",
+  "no_manager": "Nie otwarto modeli"
+}

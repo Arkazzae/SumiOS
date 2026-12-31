@@ -1,0 +1,22 @@
+{
+  "language": "English",
+  "models": "Models",
+  "switch": "Tab  Language",
+  "download": "Enter  Download",
+  "use": "Enter  Use",
+  "check": "Enter  Verify",
+  "active": "Active",
+  "stored": "On card",
+  "checking": "Checking file",
+  "fetching": "Downloading file",
+  "stop": "Esc  Cancel",
+  "back": "Esc  Back",
+  "retry": "Enter  Retry",
+  "ready": "Model ready",
+  "card": "Cannot access card",
+  "space": "Not enough space",
+  "offline": "Wi-Fi offline",
+  "denied": "Allow internet access",
+  "network": "Download failed",
+  "invalid": "File incomplete or corrupt"
+}

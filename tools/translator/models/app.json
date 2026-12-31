@@ -1,0 +1,10 @@
+{
+  "id": "mtmodels",
+  "name": "Translation models",
+  "names": {"pl": "Modele tłumacza"},
+  "version": "0.2.0",
+  "summary": "Choose and download Polish or English offline translation models to microSD",
+  "icon": "icon.svg",
+  "opens": ["smt"],
+  "network": {"hosts": ["arkazzae.github.io"]}
+}

@@ -1,0 +1,8 @@
+{
+  "id": "translator",
+  "name": "Translator",
+  "names": {"pl": "Tłumacz"},
+  "version": "0.2.0",
+  "summary": "Translate short Polish and English sentences offline with models on microSD",
+  "icon": "icon.svg"
+}

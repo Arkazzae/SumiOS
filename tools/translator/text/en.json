@@ -1,0 +1,21 @@
+{
+  "language": "English",
+  "swap": "Tab  Swap",
+  "prompt": "Type a short sentence",
+  "go": "Enter  Translate",
+  "clear": "Esc  Clear",
+  "exit": "Esc  Exit",
+  "edit": "Esc  Edit",
+  "stop": "Esc  Cancel",
+  "scroll": "↑ ↓  Scroll",
+  "reading": "Reading sentence…",
+  "generating": "Translating…",
+  "missing": "Model missing on card",
+  "failure": "Cannot read model",
+  "shorter": "Shorten the sentence",
+  "unknown": "Unknown character",
+  "limit": "Partial result",
+  "empty": "No translation",
+  "models": "↓  Models",
+  "no_manager": "Cannot open models"
+}
