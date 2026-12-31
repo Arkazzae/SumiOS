@@ -12,10 +12,15 @@ void wordmark(gfx_surface_t *s)
     }
 }
 
+void ui_boot_bar(gfx_surface_t *s, int y, ui_frac_t progress)
+{
+    int64_t done = (int64_t)GFX_FX(129) * min(max(progress, 0), UI_ONE) >> 16;
+    box(s, GFX_FX(55.5), GFX_FX(y), GFX_FX(129), GFX_FX(UI_BOOT_ROWS), GFX_FX(2), UI_SHEET);
+    box(s, GFX_FX(55.5), GFX_FX(y), (gfx_fx_t)done, GFX_FX(UI_BOOT_ROWS), GFX_FX(2), UI_FOCUS);
+}
+
 void ui_boot(gfx_surface_t *s, ui_frac_t progress)
 {
     wordmark(s);
-    int64_t done = (int64_t)GFX_FX(129) * min(max(progress, 0), UI_ONE) >> 16;
-    box(s, GFX_FX(55.5), GFX_FX(93), GFX_FX(129), GFX_FX(4), GFX_FX(2), UI_SHEET);
-    box(s, GFX_FX(55.5), GFX_FX(93), (gfx_fx_t)done, GFX_FX(4), GFX_FX(2), UI_FOCUS);
+    ui_boot_bar(s, UI_BOOT_Y, progress);
 }

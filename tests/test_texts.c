@@ -39,7 +39,7 @@ typedef enum {
     TEXT,   /* Not shown on its own: a dialog's title or body, checked in test_dialogs. */
 } place_t;
 
-enum { NONE = -1, SWITCH = -2, TIME = -3, NOT_SET_OR_TIME = -4, PERCENT = -5, CHOSEN = -6 };
+enum { NONE = -1, SWITCH = -2, TIME = -3, NOT_SET_OR_TIME = -4, PERCENT = -5, CHOSEN = -6, AMOUNT = -7 };
 
 /* Values: a text_t, or one of the kinds above. */
 static const struct {
@@ -168,6 +168,39 @@ static const struct {
     {TEXT_FORGET_ONE, LINE, NONE},
     {TEXT_BATTERY, ROW, PERCENT},
     {TEXT_FREE_MEMORY, ROW, CHOSEN},
+    {TEXT_MEMORY, FOUND, NONE},
+    {TEXT_MEMORY_FLASH, ROW, AMOUNT},
+    {TEXT_MEMORY_SD, ROW, CHOSEN},
+    {TEXT_MEMORY_RAM, ROW, AMOUNT},
+    {TEXT_MEMORY_APPS, ROW, AMOUNT},
+    {TEXT_MEMORY_FREE, ROW, AMOUNT},
+    {TEXT_MEMORY_ROOM, ROW, AMOUNT},
+    {TEXT_MEMORY_USED, ROW, AMOUNT},
+    {TEXT_MEMORY_TOTAL, ROW, AMOUNT},
+    {TEXT_MEMORY_SLOT_A, ROW, AMOUNT},
+    {TEXT_MEMORY_SLOT_B, ROW, AMOUNT},
+    {TEXT_MEMORY_GUEST, ROW, AMOUNT},
+    {TEXT_MEMORY_BOOT, ROW, AMOUNT},
+    {TEXT_MEMORY_CRASH, ROW, AMOUNT},
+    {TEXT_MEMORY_INDEX, ROW, AMOUNT},
+    {TEXT_MEMORY_DATA, ROW, AMOUNT},
+    {TEXT_MEMORY_PAGE, ROW, AMOUNT},
+    {TEXT_MEMORY_ARENA, ROW, AMOUNT},
+    {TEXT_MEMORY_STACK, ROW, AMOUNT},
+    {TEXT_MEMORY_REFRESH, ROW, NONE},
+    {TEXT_MEMORY_TYPE, ROW, CHOSEN},
+    {TEXT_MEMORY_COUNTING, ROW, NONE},
+    {TEXT_MEMORY_FOREIGN, ROW, NONE},
+    {TEXT_MEMORY_BUSY, ROW, NONE},
+    {TEXT_MEMORY_FORMAT, ROW, CHOSEN},
+    {TEXT_MEMORY_CONFIRM, TEXT, NONE},
+    {TEXT_MEMORY_WARNING, TEXT, NONE},
+    {TEXT_MEMORY_ERASE, CHOICE, NONE},
+    {TEXT_MEMORY_WRITING, ROW, PERCENT},
+    {TEXT_MEMORY_WAIT, ROW, NONE},
+    {TEXT_MEMORY_DONE, ROW, NONE},
+    {TEXT_MEMORY_CHANGED, ROW, NONE},
+    {TEXT_MEMORY_FAILED, ROW, NONE},
     {TEXT_MEMORY_CARD, ROW, CHOSEN},
     {TEXT_NO_CARD, VALUE, NONE},
     {TEXT_NOT_FAT32, VALUE, NONE},
@@ -484,6 +517,16 @@ static int chosen(const char *l, text_t id)
     case TEXT_FREE_MEMORY:
         return max(width(UI_FONT_VALUE, text_size_mb(l, a, sizeof a, 9, 9)),
                    width(UI_FONT_VALUE, text_size_mb_whole(l, a, sizeof a, 999)));
+    case TEXT_MEMORY_SD: {
+        int w = width(UI_FONT_VALUE, text_size_gb(l, a, sizeof a, 2048));
+        const text_t states[] = {TEXT_NO_CARD, TEXT_MEMORY_BUSY, TEXT_MEMORY_FAILED};
+        for (size_t i = 0; i < sizeof states / sizeof *states; i++)
+            w = max(w, width(UI_FONT_VALUE, text_in(l, states[i])));
+        return w;
+    }
+    case TEXT_MEMORY_FORMAT:
+    case TEXT_MEMORY_TYPE:
+        return width(UI_FONT_VALUE, "FAT32");
     case TEXT_MEMORY_CARD: {
         int w = max(width(UI_FONT_VALUE, text_in(l, TEXT_NO_CARD)),
                     width(UI_FONT_VALUE, text_in(l, TEXT_NOT_FAT32)));
@@ -542,6 +585,12 @@ static int used(const char *l, int i)
         return max(width(UI_FONT_VALUE, "23:59"), width(UI_FONT_VALUE, text_in(l, TEXT_NOT_SET)));
     case PERCENT:
         return width(UI_FONT_VALUE, "100%");
+    case AMOUNT: {
+        char a[24];
+        int w = width(UI_FONT_VALUE, text_size_gb(l, a, sizeof a, 2048));
+        w = max(w, width(UI_FONT_VALUE, text_size_kb(l, a, sizeof a, 4992)));
+        return max(w, chosen(l, TEXT_FREE_MEMORY));
+    }
     case CHOSEN:
         return chosen(l, places[i].id);
     default:
@@ -717,6 +766,8 @@ static void test_dialogs(const char *l)
     fits(l, text_in(l, TEXT_CARD_APP_WAIT), UI_FONT_APP, 210);
     CHECK(dialog_lines(text_in(l, TEXT_CARD_APP_WAIT),
                        text_card_app_wait_body(l, body, sizeof body, app)) <= 3);
+    fits(l, text_in(l, TEXT_MEMORY_CONFIRM), UI_FONT_APP, 210);
+    CHECK(dialog_lines(text_in(l, TEXT_MEMORY_CONFIRM), text_in(l, TEXT_MEMORY_WARNING)) <= 3);
     fits(l, text_in(l, TEXT_ERASE_TITLE), UI_FONT_APP, 210);
     CHECK(dialog_lines(text_in(l, TEXT_ERASE_TITLE), text_in(l, TEXT_ERASE_BODY)) <= 3);
     /* After an update, with a long version. */

@@ -30,6 +30,7 @@ enum {
     PAGE_ERROR,
     PAGE_LOCK,
     PAGE_NOTICES,
+    PAGE_MEMORY, PAGE_FLASH, PAGE_RAM, PAGE_SD,
 };
 
 /* What Enter, Left and Right do on a row. */
@@ -53,6 +54,7 @@ enum {
     ROW_PORTAL, /* Hides without a portal, as the first two do without their radio. */
     ROW_DRIVE,  /* Only where the card can be given away. */
     ROW_GUEST,  /* And where another firmware can start. */
+    ROW_MEMORY,
     ROWS_MAIN,
     ROW_WIFI_SWITCH = ROWS_MAIN,
     ROW_KNOWN,
@@ -76,6 +78,7 @@ enum {
     ROW_VERSION,
     ROW_TEST_VERSIONS,
     ROW_ERASE,
+    ROW_MEMORY_VALUE, ROW_MEMORY_REFRESH, ROW_MEMORY_FORMAT,
     ROW_LOOKING,
     ROW_NETWORK,
     ROW_OTHER,
@@ -121,7 +124,8 @@ enum {
 enum { STEP_LANGUAGE, STEP_NETWORKS, STEP_PASSWORD, STEP_CLOCK, STEP_ZONE, STEP_KEYS };
 
 /* The shell's own dialogs. */
-enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_DRIVE, ASK_MUTE, ASK_GUEST, ASK_REMOVE, ASK_STORE };
+enum { ASK_NONE, ASK_NETWORK, ASK_DEVICE, ASK_ERASE, ASK_DRIVE, ASK_MUTE, ASK_GUEST, ASK_REMOVE, ASK_STORE,
+       ASK_FORMAT };
 
 /* How the list of networks keeps its selection when it changes. */
 enum { KEEP_FIRST, KEEP_NETWORK, KEEP_LAST };

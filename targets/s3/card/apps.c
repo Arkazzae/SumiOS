@@ -278,6 +278,19 @@ int s3_apps_yield(unsigned pages, bool lose, uint8_t *work)
     return stuck;
 }
 
+bool s3_apps_pages(uint8_t *used, uint8_t *guest, uint8_t *index)
+{
+    if (!ready())
+        return false;
+    const catalog_t *c = &s->library.catalog;
+    *guest = (uint8_t)c->taken;
+    *index = s->library.waiting ? 0 : 1;
+    *used = 0;
+    for (int i = 0; i < c->count; ++i)
+        *used += catalog_pages(catalog_app(c, i));
+    return true;
+}
+
 int s3_apps_count(void)
 {
     return ready() ? library_count(&s->library) : 0;

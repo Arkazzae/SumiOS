@@ -1443,7 +1443,7 @@ bool s3_lock_waits(const desktop_t *d)
 {
     unsigned link = s3_transfer()->state;
 #ifdef S3_GUARD
-    if (s3_home_guest_works())
+    if (s3_home_storage_busy())
         return true;
 #endif
     return records() || (link != LINK_CLOSED && link != LINK_LISTEN) ||
@@ -1607,6 +1607,10 @@ static int system_key(desktop_t *d, const os_key_t *event)
 
 bool dispatch_event(desktop_t *d, const os_key_t *event)
 {
+#ifdef S3_GUARD
+    if (s3_home_formatting())
+        return false;
+#endif
 #ifdef S3_BOOT_APPS
     int system = system_key(d, event);
     if (system != OTHER)
@@ -1621,10 +1625,9 @@ bool dispatch_event(desktop_t *d, const os_key_t *event)
 
 static bool route(desktop_t *d, const os_key_t *event)
 {
-    /* Behind the shell the view is System only for what Settings opened over
-     * the cable. Once that has closed, the shell is back on its row, or on
-     * its first screen after G0. */
-    bool opened = d->shell && d->view == SYSTEM;
+    /* Esc reveals the launcher or Settings behind the view. G0 leaves
+     * that screen too, even if the app was still waiting for memory. */
+    bool opened = d->shell && (d->view == SYSTEM || d->view == APPS || d->view == OPENING);
     bool taken = take(d, event);
     if (d->shell && system_page(d))
         d->view = HOME;

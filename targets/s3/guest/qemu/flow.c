@@ -1,7 +1,7 @@
 /* QEMU only. The boot menu of the packaged board on one disposable disk, by
  * keys alone: the first setup, the test guest copied from a virtual card and
  * started, its three short runs, the page that says so, the removal, and the
- * start after it, which waits in the window because the card has the file. */
+ * start after it, with Esc while the shortcut is on screen. */
 #include "../page.h"
 #include "../start.h"
 #include "../system.h"
@@ -73,8 +73,19 @@ bool __wrap_model_sector(uint32_t lba, uint8_t out[512])
 
 /* ---- The keys ---- */
 
+/* The boot after removal offers the file on the card. Press Esc after
+ * the first frame with the shortcut, before the next keyboard poll. */
+static bool esc;
+void __real_s3_home_boot(ui_frac_t progress, bool choice);
+void __wrap_s3_home_boot(ui_frac_t progress, bool choice)
+{
+    __real_s3_home_boot(progress, choice);
+    if (choice)
+        esc = true;
+}
+
 bool s3_button(void) { return false; }
-bool s3_keys_waiting(void) { return false; }
+bool s3_keys_waiting(void) { return esc; }
 bool s3_keys_init(void)
 {
     s3_bus_init();
@@ -94,7 +105,7 @@ static const int back[] = {
     GO_HOME, 'b', 'o', 'o', 't', S3_KEY_ENTER, AWAIT | LINK_GUEST_LIST, S3_KEY_UP, S3_KEY_UP, S3_KEY_DOWN,
     S3_KEY_BACKSPACE, S3_KEY_RIGHT, S3_KEY_ENTER, AWAIT | LINK_GUEST_LIST, SAY | 2, RESTART,
 };
-static const int over[] = {SAY | 3};
+static const int over[] = {AWAIT | LINK_GUEST_LIST, SAY | 3, S3_KEY_ESC, SAY | 4};
 
 static const int *script;
 static unsigned step, steps;
@@ -127,6 +138,11 @@ static void say(int what)
         if (s3_guest_here() || view()->here || view()->count != 1)
             wrong("!flow-removed\n");
         emit("@flow-removed\n");
+        break;
+    case 3:
+        if (!s3_home_editing() || view()->here || view()->count != 1)
+            wrong("!flow-list\n");
+        emit("@flow-list\n");
         break;
     default:
         if (s3_guest_here() || s3_home_editing() || !s3_home_settings())
@@ -163,13 +179,13 @@ static void waits(unsigned want, int64_t now)
 /* The next key, or 0 while the page works or the flash has something to write. */
 static int next(int64_t time)
 {
-    if (!s3_guard_on() || s3_storage() == S3_PENDING || s3_home_guest_works())
+    if (!s3_guard_on() || s3_storage() == S3_PENDING || s3_home_storage_busy())
         return 0;
     if (!script) {
         /* The page after the return is one of Settings. */
         bool first = s3_home_editing() && !s3_home_settings(), here = s3_guest_here();
         script = first ? setup : here ? back : over;
-        steps = first ? sizeof setup / sizeof *setup : here ? sizeof back / sizeof *back : 1;
+        steps = first ? sizeof setup / sizeof *setup : here ? sizeof back / sizeof *back : sizeof over / sizeof *over;
     }
     if (step == steps)
         return 0;
@@ -197,7 +213,8 @@ static int next(int64_t time)
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)
 {
     (void)map;
-    int code = next(now);
+    int code = esc ? S3_KEY_ESC : next(now);
+    esc = false;
     *out = (os_key_t){.code = (uint16_t)code, .kind = OS_PRESS};
     return code != 0;
 }

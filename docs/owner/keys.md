@@ -7,7 +7,7 @@
 | Key | What it does |
 | --- | --- |
 | `G0` | Goes home from anywhere and closes the app. Press it once, there is no need to hold |
-| `Esc` | One step back |
+| `Esc` | One step back. At startup, opens the [boot menu](firmware.md#at-every-start) while the shortcut appears below the bar |
 | `Fn` + `-`, `Fn` + `=` | Quieter, louder. On the home screen, the launcher and Settings, not inside an app |
 | `Fn` + `M` | Sound off and on, in the same places |
 | `Fn` + `A` | The account of the app that is open, if it uses one |
@@ -52,6 +52,8 @@ With the **Agenda** clock face and nothing running, `↓` opens Calendar.
 
 ## Launcher and Games
 
+When you close an app with `Esc`, you return to its tile in the launcher, Games or Emulators. Press `G0` to go straight home.
+
 | Key | What it does |
 | --- | --- |
 | `←` `→` | Moves along the apps |
@@ -94,6 +96,23 @@ A game, an emulator and a recording are not disturbed: the notification only goe
 | `←` `→` | Changes a value, such as the brightness. In a question, picks the answer |
 | `Enter` | Opens, switches or confirms |
 | `Esc` | Back. In a question, closes it |
+
+## Memory
+
+In **Settings → Memory**, select a row with the arrows and press `Enter`.
+
+- **Flash** shows the space taken by apps, the room left for apps and the rest of the 8 MB layout. Another system can take slot B, the crash log and part of the app space.
+- **RAM** shows the limits for data, the app page, the shared area and the main stack. Some areas overlap. A large game can use memory that the player and Wi-Fi use at other times.
+- **microSD** shows used, free and total usable space and the file system. A little space on the card goes to the partition and file system structures. Choose **Refresh** after changing cards.
+
+<img src="../../tests/screens/settings-memory-en.png" width="240" alt="Memory in Settings">
+
+Formatting removes all files and partitions from the card. Back it up first.
+Stop playback, transfers and card sharing. Choose **microSD → Format card**.
+The row shows the new format, FAT16 or FAT32. The dialog starts on **Cancel**.
+Press `→` and then press `Enter` twice within three seconds. You can cancel with `Esc` until the second press.
+Keep the card in and leave the device on until you see **Card formatted**.
+This is a quick format. Old data may still be recoverable.
 
 ## Typing
 

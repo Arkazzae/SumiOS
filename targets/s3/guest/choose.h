@@ -1,6 +1,6 @@
 #pragma once
-/* What comes after the system's own start: the desktop, the window of two
- * seconds in which Enter asks for the choice of system, the choice itself, or
+/* What comes after the system's own start: the desktop, the window
+ * in which Esc asks for the choice of system, the choice itself, or
  * the page that says why another firmware ended. Only s3_start_next decides,
  * so a start of the guest without a question would be one more answer here. */
 #include "record.h"
@@ -12,7 +12,7 @@ typedef struct {
     bool guest;    /* One is in flash. */
     bool files;    /* The last look at the card found a file for one. */
     bool keyboard; /* It answered. */
-    bool enter;    /* Enter was pressed, before the window or in it. */
+    uint16_t key;  /* Esc or Enter before the window or in it. G0 counts as Enter. */
     bool trial;    /* The system has not confirmed itself after an update. */
     bool setup;    /* The owner has not finished the first start. */
     guest_back_t back;

@@ -131,6 +131,8 @@ int s3_apps_yield(unsigned pages, bool lose, uint8_t *work);
 /* The apps, ordered by id. Their strings and
  * icons point into flash and stay valid until the generation changes. */
 int s3_apps_count(void);
+/* Physical pages only. Packages on the card can also appear in s3_apps_count. */
+bool s3_apps_pages(uint8_t *used, uint8_t *guest, uint8_t *index);
 uint32_t s3_apps_generation(void);
 library_app_t s3_apps_app(int k, const char *language);
 const uint8_t *s3_apps_cover(int k);

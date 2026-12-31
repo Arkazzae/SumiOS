@@ -8,7 +8,7 @@ const char *shell_portal_title(const char *language, bool wifi)
     return text_in(language, wifi ? TEXT_PORTAL_WIFI : TEXT_PORTAL_USB);
 }
 
-/* The rows of the main page: 14 of 8 bytes. */
+/* The rows of the main page: 8 bytes each. */
 static const struct {
     uint16_t name; /* A text_t. */
     uint8_t kind, page;
@@ -29,6 +29,7 @@ static const struct {
     [ROW_UPDATE] = {TEXT_UPDATE, KIND_PAGE, PAGE_UPDATE, &gfx_icon_install},
     [ROW_PORTAL] = {TEXT_PORTAL, KIND_PAGE, PAGE_PORTAL, &gfx_icon_remote},
     [ROW_DRIVE] = {TEXT_DRIVE, KIND_ACTION, 0, &gfx_icon_card},
+    [ROW_MEMORY] = {TEXT_MEMORY, KIND_PAGE, PAGE_MEMORY, &gfx_icon_card},
     [ROW_GUEST] = {TEXT_GUEST, KIND_ACTION, 0, &gfx_icon_track},
 };
 
@@ -41,7 +42,9 @@ static const uint16_t TITLES[] = {
     [PAGE_UPDATE] = TEXT_UPDATE,           [PAGE_PORTAL] = TEXT_PORTAL,
     [PAGE_DISPLAY] = TEXT_DISPLAY,         [PAGE_MOTION] = TEXT_MOTION,
     [PAGE_ERROR] = TEXT_LAST_ERROR,        [PAGE_LOCK] = TEXT_LOCK,
-    [PAGE_NOTICES] = TEXT_NOTICES,
+    [PAGE_NOTICES] = TEXT_NOTICES,         [PAGE_MEMORY] = TEXT_MEMORY,
+    [PAGE_FLASH] = TEXT_MEMORY_FLASH,      [PAGE_RAM] = TEXT_MEMORY_RAM,
+    [PAGE_SD] = TEXT_MEMORY_SD,
 };
 
 text_t row_text(int what)
@@ -70,7 +73,7 @@ static const char *percent(char *out, unsigned v)
     return out;
 }
 
-static const char *size(const shell_t *sh, char *out, size_t room, int32_t kb)
+static const char *size(const shell_t *sh, char *out, size_t room, uint32_t kb)
 {
     const char *l = sh->settings.language;
     /* Never four digits, which do not fit next to a row. */
@@ -201,6 +204,7 @@ static void main_value(const shell_t *sh, int what, item_t *it, int64_t at)
     case ROW_ACCOUNTS:
     case ROW_DRIVE:
     case ROW_GUEST:
+    case ROW_MEMORY:
         value = NULL;
         break;
     }
@@ -311,6 +315,136 @@ static bool time_item(const shell_t *sh, int i, item_t *it, int64_t at)
 static bool shown(const shell_t *sh, int page)
 {
     return sh->screen == SHELL_SETTINGS && sh->depth && sh->pages[sh->depth - 1] == page;
+}
+
+bool shell_memory_shown(const shell_t *sh)
+{
+    return shown(sh, PAGE_MEMORY) || shown(sh, PAGE_FLASH) || shown(sh, PAGE_RAM) || shown(sh, PAGE_SD);
+}
+
+static bool measure(const shell_t *sh, item_t *it, text_t label, int page, uint32_t kb)
+{
+    fill(it, page ? KIND_PAGE : KIND_VALUE, ROW_MEMORY_VALUE, page, say(sh, label));
+    if (label == TEXT_MEMORY_APPS || label == TEXT_MEMORY_ROOM || label == TEXT_MEMORY_GUEST)
+        it->row.value = text_size_kb(sh->settings.language, it->value, sizeof it->value, kb);
+    else
+        it->row.value = size(sh, it->value, sizeof it->value, kb);
+    return true;
+}
+
+static bool refresh(const shell_t *sh, item_t *it)
+{
+    fill(it, KIND_ACTION, ROW_MEMORY_REFRESH, 0, say(sh, TEXT_MEMORY_REFRESH));
+    return true;
+}
+
+static const char *card_state(const shell_t *sh, int state)
+{
+    switch (state) {
+    case LINK_SD_ABSENT: return say(sh, TEXT_NO_CARD);
+    case LINK_SD_COUNTING: return say(sh, TEXT_MEMORY_COUNTING);
+    case LINK_SD_OTHER: return say(sh, TEXT_MEMORY_FOREIGN);
+    case LINK_SD_BUSY: return say(sh, TEXT_MEMORY_BUSY);
+    case LINK_SD_DONE: return say(sh, TEXT_MEMORY_DONE);
+    case LINK_SD_CHANGED: return say(sh, TEXT_MEMORY_CHANGED);
+    default: return say(sh, TEXT_MEMORY_FAILED);
+    }
+}
+
+static bool sd_item(const shell_t *sh, int i, item_t *it)
+{
+    const link_memory_t *m = &sh->config->link->memory;
+    if (m->state == LINK_SD_FORMATTING) {
+        if (i > 1)
+            return false;
+        fill(it, KIND_VALUE, ROW_MEMORY_VALUE, 0, say(sh, i ? TEXT_MEMORY_WAIT : TEXT_MEMORY_WRITING));
+        if (!i)
+            it->row.value = percent(it->value, m->progress);
+        return true;
+    }
+    if (m->state != LINK_SD_READY && !i--) {
+        fill(it, KIND_VALUE, ROW_MEMORY_VALUE, 0, card_state(sh, m->state));
+        return true;
+    }
+    bool mounted = m->state == LINK_SD_READY || m->state == LINK_SD_DONE;
+    if (mounted) {
+        switch (i) {
+        case 0: return measure(sh, it, TEXT_MEMORY_USED, 0, m->total - m->free);
+        case 1: return measure(sh, it, TEXT_MEMORY_FREE, 0, m->free);
+        case 2: return measure(sh, it, TEXT_MEMORY_TOTAL, 0, m->total);
+        case 3:
+            fill(it, KIND_VALUE, ROW_MEMORY_VALUE, 0, say(sh, TEXT_MEMORY_TYPE));
+            it->row.value = m->fat == 32 ? "FAT32" : "FAT16";
+            return true;
+        }
+        i -= 4;
+    }
+    if (!i)
+        return refresh(sh, it);
+    if (i != 1 || !m->target || (!mounted && m->state != LINK_SD_OTHER))
+        return false;
+    fill(it, KIND_ACTION, ROW_MEMORY_FORMAT, 0, say(sh, TEXT_MEMORY_FORMAT));
+    it->row.value = m->target == 32 ? "FAT32" : "FAT16";
+    return true;
+}
+
+/* The 8 MiB board has 128 pages. Another system reserves slot B, the
+ * crash area and sometimes the first pages of the library as well. */
+static bool flash_item(const shell_t *sh, int i, item_t *it)
+{
+    const link_t *link = sh->config->link;
+    const link_memory_t *m = &link->memory;
+    bool guest = link->guest_here;
+    enum { PAGE_KB = 64 };
+    int left = m->library_pages - m->used_pages - m->index_pages - m->guest_pages;
+    if (left >= 0) {
+        if (!i--)
+            return measure(sh, it, TEXT_MEMORY_APPS, 0, m->used_pages * PAGE_KB);
+        if (!i--)
+            return measure(sh, it, TEXT_MEMORY_ROOM, 0, left * PAGE_KB);
+        if (m->index_pages && !i--)
+            return measure(sh, it, TEXT_MEMORY_INDEX, 0, m->index_pages * PAGE_KB);
+    }
+    switch (i) {
+    case 0: return measure(sh, it, TEXT_MEMORY_SLOT_A, 0, m->slot_pages * PAGE_KB);
+    case 1:
+        return measure(sh, it, guest ? TEXT_MEMORY_GUEST : TEXT_MEMORY_SLOT_B, 0,
+                       (m->slot_pages + (guest ? 1 + m->guest_pages : 0)) * PAGE_KB);
+    case 2: return measure(sh, it, TEXT_MEMORY_BOOT, 0, PAGE_KB);
+    case 3: return measure(sh, it, TEXT_SETTINGS, 0, PAGE_KB);
+    case 4: return !guest && measure(sh, it, TEXT_MEMORY_CRASH, 0, PAGE_KB);
+    default: return false;
+    }
+}
+
+static bool memory_item(const shell_t *sh, int page, int i, item_t *it)
+{
+    const link_memory_t *m = &sh->config->link->memory;
+    if (page == PAGE_SD)
+        return sd_item(sh, i, it);
+    if (page == PAGE_FLASH)
+        return flash_item(sh, i, it);
+    if (page == PAGE_RAM) {
+        switch (i) {
+        case 0: return measure(sh, it, TEXT_MEMORY_DATA, 0, m->ram);
+        case 1: return measure(sh, it, TEXT_MEMORY_PAGE, 0, m->page);
+        case 2: return measure(sh, it, TEXT_MEMORY_ARENA, 0, m->arena);
+        case 3: return measure(sh, it, TEXT_MEMORY_STACK, 0, m->stack);
+        default: return false;
+        }
+    }
+    switch (i) {
+    case 0: return measure(sh, it, TEXT_MEMORY_FLASH, PAGE_FLASH, m->flash_pages * 64u);
+    case 1:
+        measure(sh, it, TEXT_MEMORY_SD, PAGE_SD, m->capacity);
+        if (!m->capacity || m->state == LINK_SD_BUSY || m->state == LINK_SD_CHANGED ||
+            m->state == LINK_SD_FAILED)
+            it->row.value = card_state(sh, m->state == LINK_SD_CHANGED ? LINK_SD_FAILED : m->state);
+        return true;
+    case 2: return measure(sh, it, TEXT_MEMORY_RAM, PAGE_RAM, m->ram);
+    case 3: return refresh(sh, it);
+    default: return false;
+    }
 }
 
 bool shell_device_shown(const shell_t *sh)
@@ -592,6 +726,8 @@ static bool main_row(const shell_t *sh, int what)
         return link->lock.available;
     case ROW_GUEST:
         return link->guest_page;
+    case ROW_MEMORY:
+        return link->memory.ram != 0;
     }
     return true;
 }
@@ -657,6 +793,11 @@ bool item(const shell_t *sh, int page, int i, item_t *it, int64_t at)
         return false;
     case PAGE_LOCK:
         return lock_item(sh, i, it);
+    case PAGE_MEMORY:
+    case PAGE_FLASH:
+    case PAGE_RAM:
+    case PAGE_SD:
+        return memory_item(sh, page, i, it);
     case PAGE_NOTICES:
         return notices_item(sh, i, it);
     default: {
@@ -730,6 +871,8 @@ void open_page(shell_t *sh, int page, int row)
     sh->scroll.target = 0;
     if (page == PAGE_ZONES && sh->screen == SHELL_SETTINGS)
         sh->guess = sh->settings.city;
+    if (page == PAGE_MEMORY)
+        ask(sh, LINK_MEMORY_LOOK);
     /* Reading the card stops the music, so there Enter asks for it. */
     if (page == PAGE_UPDATE && sh->config->link->update.state == LINK_UPDATE_IDLE &&
         !sh->config->link->card_update)
@@ -817,6 +960,8 @@ void answer_dialog(shell_t *sh, int choice)
         ask(sh, choice ? LINK_JOIN : LINK_FORGET);
     } else if (sh->asking == ASK_DEVICE && choice == 1) {
         ask(sh, LINK_FORGET_DEVICE);
+    } else if (sh->asking == ASK_FORMAT && choice == 1 && shown(sh, PAGE_SD)) {
+        ask(sh, LINK_MEMORY_FORMAT);
     } else if (sh->asking == ASK_ERASE && choice == 1) {
         ask(sh, LINK_ERASE);
     } else if (sh->asking == ASK_DRIVE && choice == 1) {
@@ -972,6 +1117,14 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
         sh->device = it->arg;
         open_dialog(sh, ASK_DEVICE, NULL, 0, TEXT_KEEP, TEXT_FORGET, 0);
         break;
+    case ROW_MEMORY_REFRESH:
+        ask(sh, LINK_MEMORY_LOOK);
+        break;
+    case ROW_MEMORY_FORMAT:
+        open_dialog(sh, ASK_FORMAT, say(sh, TEXT_MEMORY_CONFIRM), TEXT_MEMORY_WARNING, TEXT_CANCEL,
+                    TEXT_MEMORY_ERASE, 0);
+        sh->dialog.twice = true;
+        break;
     case ROW_ERASE:
         open_dialog(sh, ASK_ERASE, say(sh, TEXT_ERASE_TITLE), TEXT_ERASE_BODY, TEXT_KEEP,
                     TEXT_ERASE_BUTTON, 0);
@@ -1026,6 +1179,8 @@ static void act(shell_t *sh, const item_t *it, int64_t now)
 void page_key(shell_t *sh, os_key_t key, int64_t now)
 {
     int page = sh->pages[sh->depth - 1];
+    if (page == PAGE_SD && sh->config->link->memory.state == LINK_SD_FORMATTING)
+        return;
     if (page == PAGE_UPDATE) {
         update_key(sh, key);
         return;
@@ -1096,6 +1251,8 @@ void page_link(shell_t *sh)
             keep(sh);
         return;
     }
+    if (shown(sh, PAGE_SD) && sh->config->link->memory.state == LINK_SD_FORMATTING)
+        *row = 0;
     /* Once the PIN is off the page is shorter, and its last row only a note. */
     if (sh->pages[sh->depth - 1] == PAGE_LOCK && *row >= items(sh, PAGE_LOCK))
         *row = 0;

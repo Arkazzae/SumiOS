@@ -16,8 +16,8 @@ enum {
 /* True after the TCA8418 matrix and configuration registers read back correctly. */
 bool s3_keys_init(void);
 
-/* The queue that s3_keys_init emptied ended with a press of Enter. */
-bool s3_keys_enter(void);
+/* Esc or Enter still held at setup, or zero. */
+uint16_t s3_keys_boot(void);
 
 /* Consume one FIFO event, or issue one due repeat when the FIFO is empty. */
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out);

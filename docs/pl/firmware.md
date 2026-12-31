@@ -27,9 +27,13 @@ Podczas wgrywania apki, Portal i pendrive muszą być zamknięte. Muzyka się za
 
 ## Przy każdym starcie
 
-Gdy w pamięci jest firmware albo w `/firmware` są pliki, SumiOS przed ekranem głównym pokazuje przez dwie sekundy pasek. Naciśnij `Enter` lub `G0`, żeby otworzyć wybór systemu. Bez klawisza startuje SumiOS, a wybór systemu sam przechodzi do niego po 10 sekundach.
+<img src="../../tests/screens/boot-key-pl.png" width="240" alt="Logo SumiOS, pasek postępu i klawisz Esc do wyboru systemu">
 
-Jeśli jest ustawiony [PIN](lock.md), po `Enter` najpierw go wpisz, a potem otworzy się wybór systemu.
+Gdy pod paskiem z logo SumiOS zobaczysz **wybór systemu**, naciśnij `Esc`. Otworzysz listę, nawet jeśli pierwszy plik `.bin` dopiero trafił do `/firmware`. Jeśli masz [PIN](lock.md), wpisz go, żeby zobaczyć listę. Samo otwarcie listy niczego nie wgrywa.
+
+Na naciśnięcie `Esc` masz 1,5 sekundy. Jeśli drugi system jest w pamięci lub SumiOS widział już plik na karcie, masz 2 sekundy i działają też `Enter` oraz `G0`. Bez naciśnięcia klawisza uruchomi się SumiOS. Z otwartej przy starcie listy wrócisz do niego po 10 sekundach bezczynności.
+
+Podczas pierwszej konfiguracji i próbnego startu po aktualizacji SumiOS pomija skrót. Po pełnej instalacji przez USB logo widać już podczas sprawdzania systemu. Aktualizacja z pliku `.s3u` zachowuje dotychczasowy program rozruchowy, więc na starszej instalacji logo pojawi się później.
 
 ## Powrót
 

@@ -421,6 +421,72 @@ static void settings(void)
     CHECK(sh.dialog_open);
 }
 
+static void memory_page(void)
+{
+    shell_t sh;
+    link_request_t r;
+    start(&sh, true);
+    shell_time(&sh, NOW_UTC, walk);
+    link.memory = (link_memory_t){.ram = 419, .page = 64, .arena = 256, .stack = 12,
+                                 .flash_pages = 128, .library_pages = 45, .slot_pages = 40,
+                                 .used_pages = 15, .index_pages = 1, .capacity = 32 * 1024 * 1024,
+                                 .total = 31 * 1024 * 1024, .free = 18 * 1024 * 1024,
+                                 .state = LINK_SD_READY, .fat = 32, .target = 32};
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_LEFT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    times(&sh, OS_KEY_DOWN, 20);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(shell_memory_shown(&sh));
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_MEMORY_LOOK);
+    moment("settings-memory", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("settings-flash", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    times(&sh, OS_KEY_DOWN, 2);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("settings-ram", &sh);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_UP, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("settings-sd", &sh);
+    times(&sh, OS_KEY_DOWN, 6);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open && sh.dialog.twice && !sh.dialog.selected);
+    moment("settings-format", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!sh.dialog_open && !shell_request(&sh, &r));
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    repeat(&sh, OS_KEY_ENTER, 500 * MS);
+    CHECK(sh.dialog_open && !shell_request(&sh, &r));
+    press(&sh, OS_KEY_ESC, 700 * MS);
+    CHECK(!sh.dialog_open && !shell_request(&sh, &r));
+    press(&sh, OS_KEY_ENTER, 800 * MS);
+    press(&sh, OS_KEY_RIGHT, 900 * MS);
+    press(&sh, OS_KEY_ENTER, 1000 * MS);
+    press(&sh, OS_KEY_ENTER, 5000 * MS); /* Too late, starts again. */
+    CHECK(sh.dialog_open && !shell_request(&sh, &r));
+    press(&sh, OS_KEY_ENTER, 5200 * MS);
+    CHECK(shell_request(&sh, &r) && r.ask == LINK_MEMORY_FORMAT);
+    CHECK(!sh.dialog_open && !shell_request(&sh, &r));
+    walk += 5300 * MS;
+    link.memory.state = LINK_SD_FORMATTING;
+    link.memory.progress = 43;
+    shell_link(&sh);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(sh.depth, 3);
+    moment("settings-formatting", &sh);
+    link.memory.state = LINK_SD_ABSENT;
+    shell_link(&sh);
+    times(&sh, OS_KEY_DOWN, 6);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(!sh.dialog_open && shell_request(&sh, &r) && r.ask == LINK_MEMORY_LOOK);
+    times(&sh, OS_KEY_ESC, 2);
+    CHECK(!shell_memory_shown(&sh) && sh.depth == 1);
+}
+
 /* The PIN: its row after Display, and its page without one and with one. */
 static void screen_lock(void)
 {
@@ -2028,6 +2094,7 @@ int main(void)
         language = i ? "pl" : "en";
         first_start();
         settings();
+        memory_page();
         update_page();
         own_device();
         wifi_alone();

@@ -1,6 +1,8 @@
 /* display.c, panel.c and show.c against the model board in display_model.h. */
 #include "test.h"
 #include "gfx/stream.h"
+#include "ui/boot.h"
+#include "../boot/loader/image.h"
 #include "../display.h"
 #include "../panel.h"
 #define pixels desktop_pixels /* The test has a frame of its own. */
@@ -115,7 +117,7 @@ static void scribble_panel(void)
 
 /* Today's way: gfx_stream in 8 columns, turned into `pixels`, then
  * s3_panel_draw. targets/s3/home.c. */
-static void today(const gfx_scene_t *scene)
+static void compose_pixels(const gfx_scene_t *scene)
 {
     static _Alignas(16) uint16_t columns[8 * GFX_ROWS];
     for (int x = 0; x < W; x += 8) {
@@ -124,7 +126,88 @@ static void today(const gfx_scene_t *scene)
             for (int i = 0; i < 8; ++i)
                 pixels[y * W + x + i] = columns[i * GFX_ROWS + y];
     }
+}
+
+static void today(const gfx_scene_t *scene)
+{
+    compose_pixels(scene);
     CHECK(s3_panel_draw(pixels));
+}
+
+/* Compare the pixels sent by the loader with the complete UI picture,
+ * including the rounded ends, even when only the bar is sent. */
+static void boot_picture(unsigned percent)
+{
+    gfx_surface_t layer;
+    gfx_surface_init(&layer, white, W, H, GFX_WHITE4);
+    gfx_clear(&layer, 0);
+    ui_boot(&layer, (ui_frac_t)(percent * UI_ONE / 100));
+    compose_pixels(&(gfx_scene_t){.white = white});
+    capture(reference);
+    CHECK(!memcmp(reference, pixels, sizeof pixels));
+    CHECK_EQ(loader_screen_percent(), percent);
+}
+
+static void boot_screen(void)
+{
+    static uint32_t scratch[IMAGE_LIMIT / 4];
+    model_reset();
+    model.budget = 2000000ull * s3_ticks_us;
+    S3_PANEL_HANDOFF = 123;
+    CHECK(!s3_panel_resume());
+    loader_screen_begin(scratch);
+    CHECK_EQ(S3_PANEL_HANDOFF, 0);
+    CHECK_EQ(route(M_LIGHT), 73); /* PWM */
+    boot_picture(0);
+    memset(scratch, 0x55, sizeof scratch);
+    for (unsigned percent = 1; percent <= S3_BOOT_MAPPED; ++percent) {
+        unsigned before = model.transfers;
+        loader_screen_set(percent);
+        CHECK(model.transfers - before < 50);
+        boot_picture(percent);
+    }
+    unsigned commands = model.commands;
+    loader_screen_set(4); /* Another image after a bad digest. */
+    CHECK_EQ(model.commands, commands);
+    CHECK_EQ(S3_PANEL_HANDOFF, S3_BOOT_MAPPED);
+    loader_screen_finish();
+    boot_picture(S3_BOOT_READY);
+    CHECK_EQ(S3_PANEL_HANDOFF, S3_PANEL_LIT);
+    CHECK(s3_panel_resume());
+    CHECK(!s3_panel_resume());
+    CHECK_EQ(differences(reference), 0);
+    CHECK_EQ(route(M_LIGHT), 73);
+    for (unsigned i = 0; i < IMAGE_LIMIT / 4; ++i)
+        CHECK_EQ(scratch[i], 0x55555555u);
+    healthy();
+
+    /* A stale hint or a timeout is never permission to skip panel init. */
+    model_reset();
+    S3_PANEL_HANDOFF = S3_PANEL_LIT;
+    CHECK(!s3_panel_resume());
+    CHECK_EQ(S3_PANEL_HANDOFF, 0);
+    model.cpu_stall = true;
+    loader_screen_begin(scratch);
+    commands = model.commands;
+    loader_screen_set(50);
+    loader_screen_finish();
+    CHECK_EQ(model.commands, commands);
+    CHECK_EQ(S3_PANEL_HANDOFF, 0);
+
+    /* A timeout after the logo also stops all subsequent transfers. */
+    model_reset();
+    model.budget = 2000000ull * s3_ticks_us;
+    loader_screen_begin(scratch);
+    CHECK_EQ(S3_PANEL_HANDOFF, 0);
+    model.cpu_stall = true;
+    loader_screen_set(10);
+    commands = model.commands;
+    model.cpu_stall = false;
+    loader_screen_set(20);
+    loader_screen_finish();
+    CHECK_EQ(model.commands, commands);
+    CHECK_EQ(S3_PANEL_HANDOFF, 0);
+    CHECK(!s3_panel_resume());
 }
 
 static void refer(const gfx_scene_t *scene)
@@ -1156,6 +1239,7 @@ static void shows_a_prepared_picture(void)
 
 int main(void)
 {
+    boot_screen();
     fill_layers();
     same_picture_as_today();
     part_of_a_picture();

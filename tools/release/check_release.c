@@ -140,8 +140,8 @@ bool svc_store_busy(void)
     return false;
 }
 
-/* The release checker runs the updater alone, with no guest installation. */
-bool s3_home_guest_works(void)
+/* The release checker runs the updater alone, without the boot menu or the card formatter. */
+bool s3_home_storage_busy(void)
 {
     return false;
 }

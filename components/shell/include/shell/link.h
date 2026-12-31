@@ -18,6 +18,21 @@ enum {
     LINK_CARD_FOREIGN = -2, /* It answers but is not FAT16 or FAT32. */
 };
 
+enum {
+    LINK_SD_ABSENT, LINK_SD_COUNTING, LINK_SD_READY, LINK_SD_OTHER, LINK_SD_BUSY,
+    LINK_SD_FORMATTING, LINK_SD_DONE, LINK_SD_CHANGED, LINK_SD_FAILED,
+};
+
+/* Sizes in KiB. Card capacity includes partition and filesystem overhead.
+ * The RAM used by a large app overlaps other buffers. */
+typedef struct {
+    uint32_t capacity, total, free;
+    uint16_t ram, arena;
+    uint8_t page, stack, used_pages, guest_pages, index_pages;
+    uint8_t state, fat, target, progress;
+    uint8_t flash_pages, library_pages, slot_pages; /* 64 KiB each. */
+} link_memory_t;
+
 /* A name as it came over the air: any bytes, a zero or broken UTF-8 among them, or none. */
 typedef struct {
     uint8_t len;
@@ -355,8 +370,9 @@ typedef struct {
                        * answered. */
     } bluetooth;
     int64_t synced;     /* When the network last set the clock, in seconds since 1970. 0: never. */
-    int32_t flash_free; /* KB left for apps. */
+    int32_t flash_free; /* KB left for app data. */
     int32_t card_free;  /* KB free on the memory card, or one of the two above. */
+    link_memory_t memory;
     link_update_t update;
     bool portal_usb_available; /* Offered only by builds with USB Ethernet. */
     link_portal_t portal;
@@ -423,6 +439,8 @@ typedef enum {
     LINK_GUEST_REMOVE,
     LINK_GUEST_AGAIN,  /* Back to LIST, with the card read again. */
     LINK_GUEST_CLOSE,
+    LINK_MEMORY_LOOK,   /* Refresh space and identify the card in the slot. */
+    LINK_MEMORY_FORMAT, /* Twice confirmed. Only the same card may be formatted. */
 } link_ask_t;
 
 typedef struct {

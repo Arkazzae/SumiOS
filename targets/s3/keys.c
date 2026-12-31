@@ -10,11 +10,11 @@ enum {
     KP_GPIO_1 = 0x1d,
     KP_GPIO_2 = 0x1e,
     OVERFLOW = 8,             /* Of INT_STAT. */
-    ENTER_PRESSED = 128 + 67, /* An event of KEY_EVENT_A. */
+    ESC_PRESSED = 128 + 1, ENTER_PRESSED = 128 + 67, /* Events of KEY_EVENT_A. */
 };
 
 static bool lost; /* The last read of the FIFO failed. */
-static bool entered;
+static uint16_t boot_key;
 
 static bool put(uint8_t reg, uint8_t value)
 {
@@ -29,14 +29,14 @@ static int get(uint8_t reg)
 
 bool s3_keys_init(void)
 {
+    boot_key = 0;
     s3_bus_init();
     if (!put(KP_GPIO_1, 0x7f) || !put(KP_GPIO_2, 0xff) || !put(CFG, 0x11) ||
         get(KP_GPIO_1) != 0x7f || get(KP_GPIO_2) != 0xff || get(CFG) != 0x11)
         return false;
 
-    /* After a reset that left the keyboard its power, these may be old. Only
-     * an Enter that nothing followed may still be meant: one that a full
-     * queue ends with has lost what came after it. */
+    /* A reset may have left old events behind. Count only the last press
+     * in a queue with room for its release. */
     int last = 0;
     unsigned i = 0;
     for (; i < S3_KEYS_MOST; i++) {
@@ -47,13 +47,14 @@ bool s3_keys_init(void)
             break;
         last = event;
     }
-    entered = last == ENTER_PRESSED && i < S3_KEYS_MOST && !(get(INT_STAT) & OVERFLOW);
+    if ((last == ESC_PRESSED || last == ENTER_PRESSED) && i < S3_KEYS_MOST && !(get(INT_STAT) & OVERFLOW))
+        boot_key = last == ESC_PRESSED ? S3_KEY_ESC : S3_KEY_ENTER;
     return put(INT_STAT, 0x1f);
 }
 
-bool s3_keys_enter(void)
+uint16_t s3_keys_boot(void)
 {
-    return entered;
+    return boot_key;
 }
 
 bool s3_key_event(keymap_t *map, int64_t now, os_key_t *out)

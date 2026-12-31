@@ -7,7 +7,7 @@
 | Klawisz | Co robi |
 | --- | --- |
 | `G0` | Wraca z każdego miejsca na ekran główny i zamyka apkę. Wystarczy nacisnąć, nie trzeba trzymać |
-| `Esc` | Krok wstecz |
+| `Esc` | Krok wstecz. Podczas startu, gdy pod paskiem widać skrót, otwiera [Wybór systemu](firmware.md#przy-każdym-starcie) |
 | `Fn` + `-`, `Fn` + `=` | Ciszej, głośniej. Na ekranie głównym, liście apek i w Ustawieniach, nie w apce |
 | `Fn` + `M` | Wyłącza i włącza dźwięk, w tych samych miejscach |
 | `Fn` + `A` | Konto otwartej apki, jeśli go używa |
@@ -52,6 +52,8 @@ Gdy nic nie działa, a zegar ma wygląd **Plan dnia**, `↓` otwiera Kalendarz.
 
 ## Lista apek i Gry
 
+Gdy zamkniesz apkę klawiszem `Esc`, wrócisz do jej kafelka na liście apek, w Grach lub w Emulatorach. Klawisz `G0` przenosi od razu na ekran główny.
+
 | Klawisz | Co robi |
 | --- | --- |
 | `←` `→` | Przesuwa po apkach |
@@ -94,6 +96,23 @@ Gra, emulator i nagrywanie mają spokój: powiadomienie trafia tylko na listę. 
 | `←` `→` | Zmienia wartość, na przykład jasność. W pytaniu wybiera odpowiedź |
 | `Enter` | Otwiera, przełącza albo potwierdza |
 | `Esc` | Wraca. W pytaniu zamyka okno |
+
+## Pamięć
+
+W **Ustawienia → Pamięć** wybierz pozycję strzałkami i naciśnij `Enter`.
+
+- **Flash** pokazuje, ile miejsca zajmują apki, ile jeszcze można na nie przeznaczyć i jak podzielono pozostałą część 8 MB. Drugi system może zająć miejsce systemu B, raportów o awarii i części apek.
+- **RAM** pokazuje limity pamięci na dane, stronę aplikacji, wspólną pulę i główny stos. Część obszarów się pokrywa. Duża gra może korzystać z pamięci, którą w innych chwilach zajmują odtwarzacz i Wi-Fi.
+- **microSD** pokazuje zajęte i wolne miejsce, ich sumę oraz system plików. Część pojemności karty zajmują struktury systemu plików i tablica partycji. Po zmianie karty wybierz **Odśwież**.
+
+<img src="../../tests/screens/settings-memory-pl.png" width="240" alt="Pamięć w Ustawieniach">
+
+Formatowanie usuwa wszystkie pliki i partycje z karty. Najpierw zrób kopię.
+Zakończ odtwarzanie, transfery i udostępnianie karty. Wybierz **microSD → Formatuj kartę**.
+Obok tej opcji zobaczysz przyszły format, FAT16 lub FAT32. Domyślnie zaznaczone jest **Anuluj**.
+Naciśnij `→`, a potem dwa razy `Enter` w ciągu trzech sekund. Do drugiego potwierdzenia możesz wrócić klawiszem `Esc`.
+Poczekaj na komunikat **Karta sformatowana**. W tym czasie nie wyjmuj karty ani nie wyłączaj urządzenia.
+To szybkie formatowanie. Dane mogą być nadal możliwe do odzyskania.
 
 ## Pisanie
 

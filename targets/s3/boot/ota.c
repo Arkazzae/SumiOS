@@ -44,13 +44,10 @@ int s3_key_typing(bool typing)
     (void)typing;
     static unsigned step;
     static const int card[] = {0, 0, 0, S3_KEY_ENTER, 'C', S3_KEY_ENTER};
-    /* Settings are the last tile, and Update is just above Portal, Drive and the boot menu.
-     * More steps down than there are rows end on the last one. */
+    /* Open Settings → Update by name. Other rows may appear below it.
+     * The second Enter reads the card. Approval still waits for the prompt. */
     static const int update[] = {
-        0, 0, 0, S3_KEY_RIGHT, S3_KEY_LEFT, S3_KEY_ENTER, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN,
-        S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN,
-        S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN, S3_KEY_DOWN,
-        S3_KEY_UP, S3_KEY_UP, S3_KEY_UP, S3_KEY_ENTER, S3_KEY_ENTER,
+        0, 0, 0, 'u', 'p', 'd', 'a', 't', 'e', S3_KEY_ENTER, S3_KEY_ENTER,
     };
     const int *keys = settings ? update : card;
     unsigned count = settings ? sizeof update / sizeof *update : sizeof card / sizeof *card;

@@ -162,7 +162,7 @@ if [ "$#" -eq 1 ]; then
     # The boot menu with a guest on the card. The keys and the card are its own.
     ram_plan=2048
     board_boot "$dir/flow" --apps --virtual-card guest/qemu/flow.c guest/qemu/flow.S \
-        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=model_sector
+        -DS3_I2S_TEST -DS3_ADC_TEST -Wl,--wrap=model_sector,--wrap=s3_home_boot
     board_objects=
     ram_plan=
     # Apps on an emulated card through the board's library, gate and flash.

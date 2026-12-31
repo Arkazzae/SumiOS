@@ -1,4 +1,5 @@
 #include "slots.h"
+#include "screen.h"
 #include <string.h>
 
 typedef struct {
@@ -40,6 +41,9 @@ static bool intact(const candidate_t *c, read_fn read_flash, uint32_t *scratch)
             return false;
         s3_sha256_add(&hash, scratch, n);
         pos += n;
+#ifdef S3_BOOT_SCREEN
+        loader_screen_set(S3_BOOT_HEADERS + (S3_BOOT_FILE - S3_BOOT_HEADERS) * pos / c->header.size);
+#endif
     }
     uint8_t digest[32];
     s3_sha256_end(&hash, digest);
@@ -53,6 +57,9 @@ bool s3_load_slot(ota_running_t *r, const ota_io_t *io, read_fn read_flash,
     candidate_t a, b;
     candidate_t *first = candidate(&a, OTA_A, io, r) ? &a : NULL;
     candidate_t *second = candidate(&b, OTA_B, io, r) ? &b : NULL;
+#ifdef S3_BOOT_SCREEN
+    loader_screen_set(S3_BOOT_HEADERS);
+#endif
     if (second && (!first || ota_newer(second->header.version, first->header.version))) {
         candidate_t *temp = first;
         first = second;

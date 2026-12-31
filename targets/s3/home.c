@@ -27,6 +27,8 @@
 #include "card/apps.h"
 #include "guest/choose.h"
 #ifdef S3_GUARD
+#include "card/storage.h"
+#include "shot.h"
 #include "guest/page.h"
 #include "guest/system.h"
 #endif
@@ -109,7 +111,7 @@ static void s3_home_guest_close(void)
 static bool s3_home_give(void)
 {
 #ifdef S3_GUARD
-    if (s3_home_guest_works())
+    if (s3_home_storage_busy())
         return false;
     s3_home_guest_close();
 #endif
@@ -235,6 +237,11 @@ void s3_home_start(desktop_t *d, bool requested)
 #ifdef S3_GUARD
     links.guest_page = true;
     links.guest_here = s3_guest_here();
+    storage_init(&links.memory);
+    _Static_assert(OS_APP_PAGE == 64 * 1024, "flash pages in Settings");
+    links.memory.flash_pages = S3_END / OS_APP_PAGE;
+    links.memory.library_pages = S3_LIBRARY_PAGES;
+    links.memory.slot_pages = (RESCUE - PRIMARY) / OS_APP_PAGE;
 #endif
     config.play = s3_play;
 #endif
@@ -475,7 +482,7 @@ void s3_home_changed(void)
     shell_redraw(&shell);
 }
 
-void s3_home_boot(ui_frac_t progress)
+void s3_home_boot(ui_frac_t progress, bool choice)
 {
     s3_home_frame_t *frame = s3_home_frame();
     s3_prepare_scene(NULL);
@@ -485,7 +492,8 @@ void s3_home_boot(ui_frac_t progress)
     gfx_surface_init(&layer, frame->white, GFX_W, GFX_H, GFX_WHITE4);
     gfx_clear(&layer, 0);
     ui_boot(&layer, progress);
-    ui_boot_key(&layer, "Enter", s3_text(TEXT_BOOT_CHOICE));
+    if (choice)
+        ui_boot_key(&layer, "Esc", s3_text(TEXT_BOOT_CHOICE));
     scene = (gfx_scene_t){.white = frame->white};
     s3_prepare_scene(&scene);
     shell_redraw(&shell);
@@ -702,16 +710,45 @@ bool s3_guest_locked(void)
 #endif
 }
 
-bool s3_home_guest_works(void)
+bool s3_home_storage_busy(void)
 {
-    return guest && guest_page_pending(guest);
+    return s3_home_formatting() || (guest && guest_page_pending(guest));
+}
+
+bool s3_home_formatting(void)
+{
+    return links.memory.state == LINK_SD_FORMATTING;
+}
+
+bool s3_home_storage_pending(void)
+{
+    return s3_home_storage_busy() || links.memory.state == LINK_SD_COUNTING;
+}
+
+static void memory_request(const desktop_t *d, bool format)
+{
+    link_memory_t *m = &links.memory;
+    if (!shell_memory_shown(&shell) || s3_home_formatting())
+        return;
+    storage_cancel_count(m);
+    if (!format && !s3_apps_pages(&m->used_pages, &m->guest_pages, &m->index_pages))
+        m->used_pages = UINT8_MAX;
+    if (s3_guest_locked() || d->card != CARD_CLOSED || !guest_page_free() || s3_shot_busy() ||
+        s3_play->count || s3_play_scanning() || !s3_home_give()) {
+        m->state = LINK_SD_BUSY;
+    } else if (format) {
+        storage_format(m, (uint32_t)(d->now / 1000));
+    } else {
+        storage_look(m);
+    }
+    shell_link(&shell);
 }
 
 static void s3_home_guest_open(desktop_t *d, unsigned why)
 {
     s3_home_frame_t *frame = s3_home_frame();
     bool net = s3_portal_on();
-    if (!s3_home_guest_works())
+    if (!s3_home_storage_busy())
         s3_home_guest_close();
     if (net || !frame || s3_guest_locked() || d->card != CARD_CLOSED || !guest_page_free() || !s3_home_give()) {
         shell_refuse_guest(&shell, &(ui_dialog_t){
@@ -749,8 +786,23 @@ static void s3_home_guest(desktop_t *d, const link_request_t *q)
 }
 
 static void s3_home_asked(desktop_t *d);
-bool s3_home_guest_step(desktop_t *d, uint32_t now)
+bool s3_home_storage_step(desktop_t *d, uint32_t now)
 {
+    link_memory_t *m = &links.memory;
+    if (m->state == LINK_SD_COUNTING && !shell_memory_shown(&shell))
+        storage_cancel_count(m);
+    if (m->state == LINK_SD_COUNTING || s3_home_formatting()) {
+        bool formatting = s3_home_formatting();
+        if (!storage_step(m, now))
+            return false;
+        if (formatting && !s3_home_formatting()) {
+            looked = 0; /* Rebuild the index from the card on the next visit. */
+            if (m->state == LINK_SD_DONE)
+                guest_note_set(GUEST_NOTE_FILES, false);
+        }
+        shell_link(&shell);
+        return true;
+    }
     if (!guest || !guest_page_step(guest, now))
         return false;
     links.guest_here = s3_guest_here();
@@ -977,6 +1029,8 @@ static void s3_home_asked(desktop_t *d)
 #ifdef S3_GUARD
         else if (request.ask >= LINK_GUEST_OPEN && request.ask <= LINK_GUEST_CLOSE)
             s3_home_guest(d, &request);
+        else if (request.ask == LINK_MEMORY_LOOK || request.ask == LINK_MEMORY_FORMAT)
+            memory_request(d, request.ask == LINK_MEMORY_FORMAT);
 #endif
 #ifdef HOME_STORE
         else if (request.ask >= LINK_STORE_LOOK && request.ask <= LINK_STORE_CLOSE)
@@ -1024,6 +1078,10 @@ bool s3_home_store(desktop_t *d)
  * device was open before it. */
 static void after(desktop_t *d, bool device)
 {
+#ifdef S3_GUARD
+    if (!shell_memory_shown(&shell))
+        storage_cancel_count(&links.memory);
+#endif
     dismissed();
     s3_home_asked(d);
     s3_home_store(d);
@@ -1077,7 +1135,9 @@ bool s3_home_key(desktop_t *d, os_key_t key)
     if (!s3_home_give())
         return false;
     s3_select(d, APPS + (unsigned)open);
-    shell_go_home(&shell);
+    /* The launcher holds the app's tile and its group for Esc. */
+    if (shell.screen != SHELL_LAUNCHER)
+        shell_go_home(&shell);
     resume = true;
     return true;
 }
