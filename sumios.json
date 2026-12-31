@@ -865,6 +865,34 @@
       ]
     },
     {
+      "id": "nightsky",
+      "name": "Night Sky",
+      "names": {
+        "pl": "Nocne niebo",
+        "ru": "Ночное небо",
+        "es": "Cielo nocturno",
+        "fr": "Ciel nocturne",
+        "de": "Nachthimmel"
+      },
+      "summary": "Explore the sky offline and point at the Moon or a bright star to follow your movements",
+      "group": "none",
+      "category": "knowledge",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "api": 4,
+          "needs": 129,
+          "size": 59084,
+          "sha256": "6aad73591e7efa1d3ea8f5890cb8ebff35463dd8de1356e04de11c7ad27e02ae",
+          "file": "store/nightsky/1.0.0.app",
+          "icon": [
+            "QWkeyCwpHWgQpj7Obvir387Q3qrhotell7hwi0tgbyZ0HGkeQawYybEYsyS4PM9B5EbPS7dQs2itfahoo1CLS3ZGi0GjPKgkqhisGEHTZYfZdel72YHTkc2BvXvNdQA="
+          ],
+          "sources": "79e91cd0e6444f76e2f16fbfc92116da454b6241f4e24d3979a341f20540dd8c"
+        }
+      ]
+    },
+    {
       "id": "notes",
       "name": "Notes",
       "names": {

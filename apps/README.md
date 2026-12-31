@@ -121,6 +121,7 @@ Each version is built once by `python3 tools/apps/publish.py`. A device takes th
 | `nes` | 1.1.6 | 4 | 0.1.0-alpha.10 |
 | `nes` | 1.1.2 | 4 | 0.1.0-alpha.7 |
 | `news` | 1.1.4 | 4 | 0.1.0-alpha.7 |
+| `nightsky` | 1.0.0 | 4 | 0.1.0-alpha.7 |
 | `notes` | 1.2.4 | 4 | 0.1.0-alpha.7 |
 | `notes` | 1.0.2 | 3 | 0.1.0-alpha.3 |
 | `p8` | 1.0.4 | 4 | 0.1.0-alpha.10 |
