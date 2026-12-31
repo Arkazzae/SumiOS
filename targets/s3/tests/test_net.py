@@ -492,7 +492,10 @@ class Portal(unittest.TestCase):
             self.assertEqual("wasm-unsafe-eval" in policy["script-src" if worker else "default-src"], worker)
             # The catalogue and its packages, and nowhere but there.
             source = "https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/"
-            self.assertEqual(policy.pop("connect-src"), "'self'" + ("" if worker else f" {source}sumios.json {source}store/"))
+            self.assertEqual(policy.pop("connect-src"), "'self'" + (
+                "" if worker else f" {source}sumios.json {source}apps/showcase.json {source}store/"))
+            if not worker:  # And the pictures of the apps.
+                self.assertEqual(policy.pop("img-src"), f"'self' blob: data: {source}apps/")
             self.assertNotIn("//", str(policy))
             tag = answer.getheader("ETag")
             self.assertEqual(tag, '"%s"' % hashlib.sha256(answer.data).hexdigest()[:16])
@@ -2278,8 +2281,8 @@ class Store(unittest.TestCase):
     def test_list(self):
         self.call("POST", "folder", path="/apps")
         self.assertEqual(self.list(), [
-            {"id": "news", "name": "News"}, {"id": "shop", "name": "Shop"},
-            {"id": "snake", "name": "Snake", "icon": base64.b64encode(ICON).decode()}])
+            {"id": "news", "name": "News", "version": "1.0.0"}, {"id": "shop", "name": "Shop", "version": "1.0.0"},
+            {"id": "snake", "name": "Snake", "version": "1.9.0", "icon": base64.b64encode(ICON).decode()}])
         for i in range(4):
             path = self.on_card(package(f"more{i}"))
         self.assertEqual(self.ids(), ["more0", "more1", "more2", "more3", "news", "shop", "snake"])

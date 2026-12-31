@@ -11,6 +11,7 @@
   "version": "1.1.5",
   "summary": "Read mail, write replies and send messages",
   "icon": "icon.svg",
+  "category": "knowledge",
   "portal": {
     "service": ["list", "read", "star", "send"],
     "account": "user password host smtp? send! from?",

@@ -11,5 +11,6 @@
   "version": "1.5.4",
   "summary": "Download city maps over Wi-Fi to microSD and browse them offline",
   "icon": "icon.svg",
+  "category": "knowledge",
   "network": {"hosts": ["geocoding-api.open-meteo.com", "photon.komoot.io", "tiles.openfreemap.org"]}
 }

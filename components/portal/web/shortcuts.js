@@ -42,7 +42,7 @@ const defaults = {
   music: { musicNew: 'Mod+Enter', upload: 'Alt+U', ...listKeys, menuDelete: 'Delete', prefsReload: 'Alt+R' },
   recorder: { ...listKeys, menuDelete: 'Delete', prefsReload: 'Alt+R' },
   sushi: { sushiSend: 'Mod+Enter' },
-  store: { shopSearch: 'Mod+F', shopRefresh: 'Alt+R', ...listKeys, keyPrev: 'PageUp', keyNext: 'PageDown' },
+  store: { shopSearch: 'Mod+F', shopRefresh: 'Alt+R', ...listKeys },
   settings: { save: 'Mod+S', prefsSearch: 'Mod+F' },
   terminal: {
     keyHistoryPrev: 'ArrowUp Ctrl+P', keyHistoryNext: 'ArrowDown Ctrl+N',

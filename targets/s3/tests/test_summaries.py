@@ -31,17 +31,20 @@ class Summaries(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for lang, text in languages.items():
                 (Path(folder) / f"{lang}.json").write_text(json.dumps({"shopSummary_level": text}), encoding="utf-8")
-            with mock.patch.object(summaries, "TEXTS", Path(folder)):
+            shelves = {"level": ("daily", 2, True)}
+            with mock.patch.object(summaries, "TEXTS", Path(folder)), \
+                    mock.patch.object(summaries, "shelves", lambda: shelves):
                 return summaries.header()
 
     def test_portal(self):
         row = f'{{"level", 0x{summaries.fnv1a("A level"):08x}, '
+        shelf = f", {summaries.publish.CATEGORIES.index('daily')}, 2, 1}}"
         for translations in ({}, {"pl": "Poziomica"}, {"pl": "Poziomica", "ru": "Uroven"},
                              {lang: lang.upper() for lang in summaries.LANGUAGES}):
             with self.subTest(translations=translations):
                 columns = [f'"{translations[lang]}"' if lang in translations else "0"
                            for lang in summaries.LANGUAGES]
-                self.assertIn(row + "{" + ", ".join(columns) + "}}", self.made(en="A level", **translations))
+                self.assertIn(row + "{" + ", ".join(columns) + "}" + shelf, self.made(en="A level", **translations))
         self.assertIn(summaries.c_string("Уровень"), self.made(en="A level", ru="Уровень"))
 
     def test_bounds(self):

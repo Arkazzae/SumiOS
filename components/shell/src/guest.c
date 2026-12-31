@@ -40,7 +40,7 @@ void open_guest(shell_t *sh, int why)
     sh->edit = EDIT_GUEST;
     memset(&sh->guest, 0, sizeof sh->guest);
     sh->guest.update = why == LINK_GUEST_FOR_UPDATE;
-    sh->store_app = (uint8_t)why;
+    sh->store.app = (uint8_t)why;
     ask(sh, LINK_GUEST_OPEN);
     redraw(sh);
 }
@@ -235,7 +235,7 @@ static void list_key(shell_t *sh, const link_guest_t *g, os_key_t key)
         leave(sh);
     } else if (press && key.code == OS_KEY_ENTER) {
         sh->guest.until = 0;
-        sh->store_app = (uint8_t)(file < 0 ? 0 : file);
+        sh->store.app = (uint8_t)(file < 0 ? 0 : file);
         ask(sh, file < 0 ? LINK_GUEST_START : LINK_GUEST_READ);
     } else if (press && key.code == OS_KEY_BACKSPACE && row && file < 0) {
         sh->guest.until = 0;
@@ -299,7 +299,7 @@ void guest_key(shell_t *sh, os_key_t key, int64_t now)
             leave(sh);
         break;
     case LINK_GUEST_CUT:
-        sh->store_app = LINK_GUEST_SAME;
+        sh->store.app = LINK_GUEST_SAME;
         ask(sh, enter ? LINK_GUEST_READ : LINK_GUEST_AGAIN);
         break;
     case LINK_GUEST_LOSE:

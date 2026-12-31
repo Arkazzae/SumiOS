@@ -11,5 +11,6 @@
   "version": "1.0.3",
   "summary": "Search the web over Wi-Fi and open a result on your phone",
   "icon": "icon.svg",
+  "category": "knowledge",
   "network": {"hosts": ["api.mwmbl.org", "en.wikipedia.org", "de.wikipedia.org", "es.wikipedia.org", "fr.wikipedia.org", "pl.wikipedia.org", "ru.wikipedia.org"]}
 }

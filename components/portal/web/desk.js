@@ -14,7 +14,6 @@ import { makeWidgets } from './widgets.js'
 import { makeFiles } from './win-files.js'
 import { makeNotes } from './win-notes.js'
 import { makePaint } from './win-paint.js'
-import { makeStore } from './win-store.js'
 import { makeExtension } from './win-ext.js'
 import { makeSettings } from './win-settings.js'
 import { makeScreen } from './win-screen.js'
@@ -32,7 +31,7 @@ const CORE = [
   { id: 'music', make: later(async () => (await import('./win-music.js')).makeMusic, 'win-music', 'sounds'), w: 900, h: 560, minW: 340, minH: 380 },
   { id: 'recorder', make: later(async () => (await import('./win-recorder.js')).makeRecorder, 'win-recorder', 'sounds'), w: 700, h: 560, minW: 340, minH: 360 },
   { id: 'sushi', make: later(async () => (await import('./win-sushi.js')).makeSushi, 'win-sushi'), w: 640, h: 440, minW: 340, minH: 320 },
-  { id: 'store', make: makeStore, w: 920, h: 560, minW: 330, minH: 310 },
+  { id: 'store', make: later(async () => (await import('./win-store.js')).makeStore, 'win-store'), w: 1056, h: 660, minW: 330, minH: 310 },
   { id: 'settings', make: makeSettings, w: 860, h: 540, minW: 348, minH: 348 },
   { id: 'terminal', make: later(async () => (await import('./win-terminal.js')).makeTerminal), w: 704, h: 418, minW: 340, minH: 212, apart: true },
 ]

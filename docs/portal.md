@@ -236,7 +236,13 @@ The default shortcuts include the following.
 
 ### Store
 
-**Store** shows the public catalogue and what is installed. The computer needs the internet for it, the Cardputer does not: the browser downloads the package and sends it over the cable. Keep the window open meanwhile. With a card in, the app is saved in `/apps` and copied to flash. Without one it goes straight to flash. If you stop it or pull the cable, the version you had stays. An app's page says who made it, or **Official** for the project's own. For an app that is only on the Cardputer it says neither.
+**Store** shows the public catalogue and what is installed. **Discover** has the featured apps, the emulators and what the latest release brought. The categories are those of the Store on the Cardputer, **All** lists every app and **Installed** what the Cardputer has. Search finds an app by its name, its ID, a word of its description or its category. An app's page has pictures of its screens and says who made it, or **Official** for the project's own. For an app that is only on the Cardputer it says neither.
+
+The computer needs the internet for it, the Cardputer does not: the browser downloads the package and sends it over the cable. **Install** and **Update** begin at once, and more apps wait for their turn. Keep the window open meanwhile. With a card in, the app is saved in `/apps` and copied to flash. Without one it goes straight to flash. If you stop it or pull the cable, the version you had stays.
+
+**Updates** lists the apps with a newer version. **Update all** installs them one after another. If one fails, the others go on, and its row says why and offers to try again. When an app lacks space, the row leads to the installed apps, the largest first.
+
+Without the internet the window shows what is installed, and you can still remove apps.
 
 The Cardputer installs only what its [signed list](versioning.md#the-list-of-official-apps) names, whatever the browser sends.
 

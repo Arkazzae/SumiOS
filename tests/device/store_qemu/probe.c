@@ -212,7 +212,7 @@ static bool network(void)
     return true;
 }
 
-/* The app's place on the page. */
+/* The app's place in the list. */
 static int offer(const link_store_t *f, const char *id)
 {
     for (unsigned i = 0; f->apps && i < f->count; ++i)
@@ -265,7 +265,7 @@ static bool store(void)
 {
     link_store_t f = {0};
     uint32_t start = now();
-    svc_store_look(room, "en", 0, true);
+    svc_store_look(room, "en");
     if (!until(svc_store_busy, true, WAIT))
         return fail("!store-look\n");
     svc_store_facts(&f);
@@ -273,7 +273,6 @@ static bool store(void)
     int clock = offer(&f, "clock"), later = offer(&f, "later");
     put(&l, "@store-ready");
     store_state(&l, &f);
-    number(&l, f.total);
     number(&l, f.count);
     number(&l, clock < 0 ? -1 : f.apps[clock].state);
     number(&l, later < 0 ? -1 : f.apps[later].state);

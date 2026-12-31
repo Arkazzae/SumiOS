@@ -32,6 +32,7 @@ done
 # and services_boot (sources.sh, from boot/build.sh) link them.
 mkdir -p "$out/svc"
 "$python" -B svc/summaries.py "$out/svc/store_summaries.h"
+"$python" -B ../../tools/apps/cover.py --store "$out/svc/store_covers.h"
 for src in fiber.c fiber_s3.S svc/*.c ../../components/system/src/weather.c \
            ../../components/system/src/forecast.c ../../components/system/src/city_api.c; do
     "$cc" $common $freestanding -I. -Isvc/compat -I../../components/system/src/direct \

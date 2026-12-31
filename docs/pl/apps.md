@@ -85,20 +85,35 @@ Podczas emulacji muzyka w tle i sieć są wyłączone.
 
 Na `dev` Sklep i Portal USB pobierają nowe apki i aktualizacje z GitHuba. Po odświeżeniu Sklepu wybierz apkę i naciśnij **Zaktualizuj**. Możesz zaktualizować ją osobno, bez wgrywania systemu. Jeśli nowa wersja potrzebuje funkcji, których brakuje w Twoim SumiOS, zobaczysz komunikat przy tej apce. Nadal możesz otworzyć zainstalowaną wersję i pobierać inne apki.
 
-Otwórz **Sklep** po połączeniu z [Wi-Fi](wifi.md). Strzałkami `←` `→` przeglądasz apki na półce, a `↑` `↓` zmieniasz strony. Nad ikonami widać opis wybranej apki i jej rozmiar lub informację o dostępnej aktualizacji.
+Otwórz **Sklep** po połączeniu z [Wi-Fi](wifi.md). Ma półkę **Wyróżnione**, półkę **Aktualizacje**, półkę **Nowe** i po jednej dla każdej kategorii: Gry, Emulatory, Muzyka i dźwięk, Na co dzień, Internet i wiedza, Książki i obraz, Sieć i serwery oraz Narzędzia. Puste półki się nie pokazują.
 
-Sklep zapisuje katalog na microSD, dzięki czemu zmiana strony nie wymaga kolejnego pobrania. Po otwarciu Sklep sprawdza aktualizacje przez Wi-Fi. Jeśli zabraknie miejsca na karcie lub ją wyjmiesz, Sklep pobierze katalog z sieci.
+- `←` i `→` wybierają apkę. Nad półką widać, do czego służy, oraz jej rozmiar albo aktualizację.
+- `↑` i `↓` przechodzą na poprzednią lub następną półkę. Nazwę następnej widać na dole ekranu.
+- `←` na pierwszej apce otwiera listę wszystkich półek. Wybierz półkę klawiszami `↑` i `↓`, a potem naciśnij `Enter`.
+- Zacznij pisać nazwę, żeby przeszukać wszystkie apki. Możesz pominąć polskie znaki lub wpisać identyfikator pakietu, np. `mail`, żeby znaleźć Pocztę. `Backspace` usuwa literę, a `Esc` czyści wyszukiwanie.
 
-<img src="../../tests/screens/store-catalogue-pl.png" width="240" alt="Półka aplikacji w Sklepie">
+<img src="../../tests/screens/store-featured-pl.png" width="240" alt="Wyróżnione apki w Sklepie">
+<img src="../../tests/screens/store-shelves-pl.png" width="240" alt="Lista półek">
 <img src="../../tests/screens/store-search-pl.png" width="240" alt="Wyniki wyszukiwania w Sklepie">
 
-Zacznij pisać nazwę, żeby przeszukać wszystkie strony naraz. Możesz pominąć polskie znaki lub wpisać identyfikator pakietu, np. `mail`, żeby znaleźć Pocztę. Strzałkami `↑` `↓` wybierasz wynik. `Backspace` usuwa literę, a `Esc` czyści wyszukiwanie i przywraca półkę.
+Sklep wczytuje całą listę przy otwarciu, więc półki i wyszukiwanie nie wymagają kolejnego pobrania. Zamknij i otwórz Sklep, żeby jeszcze raz sprawdzić aktualizacje.
 
-1. Wybierz apkę i naciśnij `Enter`, żeby zobaczyć szczegóły. **Oficjalna** pod nazwą oznacza apkę projektu, a przy każdej innej jest tam jej autor. Jeśli na stronie są co najmniej dwie aktualizacje, pierwszy kafelek **Aktualizacje** pozwala pobrać je razem.
+### Instalacja apki
+
+1. Wybierz apkę i naciśnij `Enter`, żeby zobaczyć szczegóły. **Oficjalna** pod nazwą oznacza apkę projektu, a przy każdej innej jest tam jej autor.
 2. Wybierz **Zainstaluj na microSD**, **Zaktualizuj**, **Otwórz** albo **Usuń**. Bez karty pierwszy przycisk to **Zainstaluj w pamięci flash**.
 3. Poczekaj na tym ekranie. `Esc` przerywa pobieranie, a dotychczasowa wersja zostaje.
 
 Gdy w urządzeniu jest karta, apka trafia na nią i kopiuje się do pamięci flash. Bez karty trafia prosto do pamięci flash. Bez twojej zgody nic się nie aktualizuje.
+
+### Aktualizacja wszystkich apek
+
+Pierwszy kafelek na półce **Aktualizacje** pokazuje ich liczbę. Wybierz **Zaktualizuj wszystkie**, a Sklep pobierze je po kolei. `Esc` przerywa, a apki zaktualizowane do tej chwili zostają w nowych wersjach.
+
+<img src="../../tests/screens/store-updates-pl.png" width="240" alt="Półka Aktualizacje">
+<img src="../../tests/screens/store-update-all-pl.png" width="240" alt="Aktualizacja wszystkich apek">
+
+Jeśli jednej apki nie da się zaktualizować, pozostałe i tak się zaktualizują, a ostatni ekran powie, której i dlaczego. Gdy brakuje miejsca, **Zwolnij miejsce** pokaże apki, które możesz usunąć, a potem Sklep dokończy resztę.
 
 Gdy działa [Portal USB](usb.md#pliki-z-przeglądarki), użyj Sklepu na jego stronie.
 

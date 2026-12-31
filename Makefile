@@ -561,7 +561,7 @@ $(BUILD)/test_s3_svc_update: targets/s3/tests/test_svc_update.c targets/s3/svc/s
 
 # The Store with the installer, the library, the signed list and the file
 # system as on the board. Its card and its flash are in memory.
-$(BUILD)/svc_store/store_summaries.h: targets/s3/svc/summaries.py \
+$(BUILD)/svc_store/store_summaries.h: targets/s3/svc/summaries.py tools/apps/publish.py apps/shelves.json $(wildcard apps/*/app.json) \
                                       $(wildcard components/portal/text/*.json)
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $@
@@ -1730,8 +1730,12 @@ COVERS  := $(patsubst apps/%/cover.png,$(BUILD)/covers/%,$(wildcard apps/*/cover
 $(BUILD)/covers/%: apps/%/cover.png tools/apps/cover.py
 	@mkdir -p $(@D)
 	$(PYTHON) tools/apps/cover.py $< $@
-$(BUILD)/test_shell_screens: $(COVERS)
-$(BUILD)/test_shell_screens: CFLAGS += -DCOVERS='"$(BUILD)/covers"'
+# And the ones that the system brings for its Store.
+$(BUILD)/store/store_covers.h: tools/apps/cover.py $(wildcard apps/*/cover.png)
+	@mkdir -p $(@D)
+	$(PYTHON) -B tools/apps/cover.py --store $@
+$(BUILD)/test_shell_screens: $(COVERS) $(BUILD)/store/store_covers.h tests/data/store_catalogue.h
+$(BUILD)/test_shell_screens: CFLAGS += -DCOVERS='"$(BUILD)/covers"' -I$(BUILD)/store
 $(filter $(BUILD)/components/shell/%,$(OBJECTS)) $(BUILD)/test_texts $(BUILD)/test_shell_screens $(BUILD)/test_shell_device: $(SHELL_TEXT)/text.h
 
 $(TEXT)/%/text.o: $(TEXT)/%/text.c

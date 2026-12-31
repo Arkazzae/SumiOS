@@ -10,7 +10,9 @@
 Publishing checks the actual Xtensa compiler and binutils release.
 The list, image and catalog checks run with Python alone.
 
-Only `version` in apps/<id>/app.json is written by hand. A package is built once and never again:
+Only `version` in apps/<id>/app.json is written by hand. The `category` there and the lists in
+apps/shelves.json say where the Store shows an app. They go into the index without a new version.
+A package is built once and never again:
 store/<id>/<version>.app. An app with a Portal window also gets store/<id>/<version>.portal, made
 once with the package by tools/apps/portal.py, and its size and SHA-256 under "portal". A version
 whose package declares hosts for os_http has them and the fields of its account under "network", read
@@ -50,6 +52,11 @@ SUMMARY_MAX = 127  # Bytes, so that a device reads an entry into a small buffer.
 ICON_MAX = 512
 ICON_PIECE = 189
 TEXT_MAX = 255  # Bytes of any string in the index, or a device refuses all of it.
+# The shelves of the Store, in its order. The device and the Portal have a name for each, see
+# LINK_CATEGORIES in components/shell/include/shell/link.h.
+CATEGORIES = ("games", "emulators", "sound", "daily", "knowledge", "media", "servers", "tools")
+SHELVES = "apps/shelves.json"  # What the Store shows first: "featured", and "new" with its release.
+FEATURED_MAX = 8
 # Number of entries in sdk/exports.h and the first release offering them, by interface.
 # Append a boundary when a release extends the table even if the interface stays the same.
 SINCE = {
@@ -117,9 +124,41 @@ def apps(root):
     return sorted(p.parent for p in (root / "apps").glob("*/app.json"))
 
 
+def category(info):
+    """The shelf of the Store the app is on, or None for one that app.json does not name. A game and
+    an emulator have theirs from their group."""
+    group = info.get("group", "none")
+    value = info.get("category", None if group == "none" else group)
+    if value is not None and value not in CATEGORIES:
+        raise Refused(f"the category is one of {', '.join(CATEGORIES)}")
+    return value
+
+
+def shelves(root, index):
+    """What apps/shelves.json says, for the root of the index, after checking that each app is there."""
+    path = root / SHELVES
+    if not path.exists():
+        return {}
+    said = read_json(path)
+    if set(said) != {"featured", "new"} or set(said["new"]) != {"version", "apps"}:
+        raise Refused(f'{SHELVES} has "featured", and "new" with "version" and "apps"')
+    known = {a["id"] for a in index["apps"]}
+    for name, ids in (("featured", said["featured"]), ("new", said["new"]["apps"])):
+        if len(set(ids)) != len(ids):
+            raise Refused(f"{SHELVES} names an app twice in {name}")
+        if set(ids) - known:
+            raise Refused(f"{SHELVES} names {', '.join(sorted(set(ids) - known))}, which is not published")
+    if len(said["featured"]) > FEATURED_MAX:
+        raise Refused(f"{SHELVES} features more than {FEATURED_MAX} apps")
+    if not VERSION.fullmatch(said["new"]["version"]):
+        raise Refused(f"{SHELVES} has no version such as 0.1.0 in new")
+    return {"featured": said["featured"], "new": {k: said["new"][k] for k in ("version", "apps")}}
+
+
 def sources(folder, root):
     """Hash of what goes into the package: C files, headers, playlists, cartridges, texts, app.json without
-    its version, the icon, the cover and the files of the Portal window. Not test.c or the pictures. Not the SDK, its libc.c and app.ld, or
+    its version and its category, which only the index has, the icon, the cover and the files of the
+    Portal window. Not test.c or the pictures. Not the SDK, its libc.c and app.ld, or
     the compiler: they are shared by every app, an old package keeps working without them, and an
     app that wants a change in them gets it with a higher version."""
     info = read_json(folder / "app.json")
@@ -146,6 +185,7 @@ def sources(folder, root):
         files.update((f"portal/{p.name}", p) for p in (folder / "portal").iterdir()
                      if p.is_file() and not p.name.startswith("."))
     del info["version"]
+    info.pop("category", None)
     h = hashlib.sha256(json.dumps(info, sort_keys=True, ensure_ascii=False).encode())
     for name in sorted(files):
         h.update(name.encode() + b"\0" + hashlib.sha256(files[name].read_bytes()).digest())
@@ -233,7 +273,8 @@ def load(root):
 
 def made(root, recorded):
     """The index as this tool writes it, from the packages in store/ and from what only the index
-    records: each app's summary and author, and the file and the sources of each version."""
+    records: the shelves, each app's summary, author and category, and the file and the sources of
+    each version."""
     if recorded.get("format") != FORMAT:
         raise Refused(f"{INDEX} is not of format {FORMAT}")
     out = []
@@ -272,10 +313,12 @@ def made(root, recorded):
         out.append({"id": app["id"], "name": newest["name"], "names": newest["names"],
                     "summary": app["summary"],
                     **({"author": app["author"]} if "author" in app else {}), "group": newest["group"],
+                    **({"category": app["category"]} if "category" in app else {}),
                     "versions": [{k: v[k] for k in ("version", "api", "needs", "size", "sha256", "file",
                                                      "icon", "sources", "network", "portal") if k in v}
                                  for v in kept]})
-    return {"format": FORMAT, "name": NAME, "apps": out}
+    return {"format": FORMAT, "name": NAME, **{k: recorded[k] for k in ("featured", "new") if k in recorded},
+            "apps": out}
 
 
 def window(root, ident, v):
@@ -327,8 +370,8 @@ def state(folder, root, index):
     if not VERSION.fullmatch(version):
         return info, f"{version!r} is not a version such as 1.2.0 or 1.2.0-beta.1"
     try:
-        author = build.author(info)
-    except build.Refused as why:
+        author, shelf = build.author(info), category(info)
+    except (build.Refused, Refused) as why:
         return info, str(why)
     entry = next((a for a in index["apps"] if a["id"] == info["id"]), None)
     if not entry:
@@ -345,6 +388,8 @@ def state(folder, root, index):
         return info, f"the summary in {INDEX} is not the one in app.json"
     if entry.get("author") != author:
         return info, f"the author in {INDEX} is not the one in app.json"
+    if entry.get("category") != shelf:
+        return info, f"the category in {INDEX} is not the one in app.json, run tools/apps/publish.py"
     return info, "published"
 
 
@@ -380,6 +425,8 @@ def check(root, tag):
         path, wanted = readme(root, index)
         if path.read_bytes() != wanted.encode():
             failed.append("the table in apps/README.md is not what tools/apps/publish.py writes")
+        if {k: index[k] for k in ("featured", "new") if k in index} != shelves(root, index):
+            failed.append(f"{INDEX} does not have the shelves of {SHELVES}, run tools/apps/publish.py")
     except Refused as why:
         return [str(why)]
     for folder in apps(root):
@@ -402,11 +449,29 @@ def check_toolchain():
             raise Refused(f"expected {program} from {TOOLCHAIN}, got {version!r}")
 
 
+def sort_out(root, index):
+    """Puts every app on the shelf that its app.json names. No package has it, so it changes without
+    a new version."""
+    for folder in apps(root):
+        info = read_json(folder / "app.json")
+        for entry in index["apps"]:
+            if entry["id"] == info["id"]:
+                entry.pop("category", None)
+                try:
+                    shelf = category(info)
+                except Refused as why:
+                    raise Refused(f"{info['id']}: {why}")
+                if shelf:
+                    entry["category"] = shelf
+
+
 def publish(root, make):
     """Builds every app whose version is new with `make(folder, out)`, which leaves out/<id>.app,
     and writes store/, sumios.json and the table. Returns a line for each app it published."""
-    index = current(root)
+    current(root)
     recorded = load(root)
+    sort_out(root, recorded)
+    index = made(root, recorded)
     waiting, refused = [], []
     for folder in apps(root):
         info, now = state(folder, root, index)
@@ -463,10 +528,16 @@ def publish(root, make):
         lines.append(f"{info['id']}: {before} -> {info['version']}, interface {head['api']}, "
                      f"{head['size']} bytes")
 
+    sort_out(root, recorded)
+    for key in ("featured", "new"):
+        recorded.pop(key, None)
+    recorded.update(shelves(root, recorded))
     index = made(root, recorded)
     for gone in sorted(files(root) - named_files(index)):
         (root / gone).unlink()
         lines.append(f"{gone} is left out: a newer version has its interface")
+    if not lines and (root / INDEX).exists() and (root / INDEX).read_bytes() != text(index).encode():
+        lines.append(f"{INDEX} has the categories and shelves of now")
     write(root / INDEX, text(index))
     write(*readme(root, index))
     return lines

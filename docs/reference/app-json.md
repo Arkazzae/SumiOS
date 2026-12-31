@@ -25,6 +25,7 @@ Describes an app to the package builder and the store. It lies next to `app.c`. 
 | `names` | no | The name in other languages by two-letter code, each 1 to 31 bytes. A language without one shows `name` |
 | `icon` | no | An SVG in the app's folder or in [`brand/icons`](../../brand/icons). The rules are in [Icon and cover](../guides/icon-and-cover.md) |
 | `group` | no | `none`, `games` for native games or `emulators` for console emulators |
+| `category` | for the store | The shelf of the Store the app is on: `games`, `emulators`, `sound`, `daily`, `knowledge`, `media`, `servers` or `tools`. A game or an emulator has it from its `group`. It changes without a new `version` |
 | `cover` | no | A PNG of 240 × 135 pixels for the Games or Emulators screen, see [Icon and cover](../guides/icon-and-cover.md#a-games-cover) |
 | `portal` | no | The app's [window in the Portal](../portal.md#write-a-window) |
 | `network` | no | The hosts the app asks with [`os_http`](http.md#os_http), see [below](#network) |

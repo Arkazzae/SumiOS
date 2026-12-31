@@ -56,7 +56,7 @@ def package(out):
     later[-1] ^= 1
     entry = {"version": version, "api": 4, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
              "file": f"store/{APP}/{version}.app", "icon": []}
-    newer = dict(entry, api=5, sha256=hashlib.sha256(later).hexdigest(), file="store/later/1.0.0.app")
+    newer = dict(entry, api=5, sha256=hashlib.sha256(later).hexdigest(), file=f"store/later/{version}.app")
     index = {"format": 1, "name": "QEMU test", "apps": [
         {"id": APP, "name": APP.title(), "versions": [entry]},
         {"id": "later", "name": "Later", "versions": [newer]},

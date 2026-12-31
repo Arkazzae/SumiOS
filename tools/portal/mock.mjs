@@ -54,12 +54,22 @@ const extension = name => /\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? ''
 
 const sha256 = s => createHash('sha256').update(s).digest('hex')
 
+// As app_icons in pack.py: the colour icon of each app.
+function appIcons() {
+  const icons = {}
+  for (const id of readdirSync(join(root, 'apps')).sort()) {
+    const icon = join(root, 'components/ui/icons', id + '.svg')
+    if (existsSync(join(root, 'apps', id, 'app.json')) && existsSync(icon)) icons[id] = readFileSync(icon, 'utf8').trim()
+  }
+  return icons
+}
+
 // What every answer carries, static or API, as section 7 of the contract says.
-// The page reads the Store's catalogue and packages itself.
+// The page reads the Store's catalogue, pictures and packages itself.
 const upstream = 'https://raw.githubusercontent.com/Arkazzae/SumiOS/HEAD/'
 export const SECURITY = {
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; " +
-    `connect-src 'self' ${upstream}sumios.json ${upstream}store/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data: " + upstream + "apps/; style-src 'self' 'unsafe-inline'; " +
+    `connect-src 'self' ${upstream}sumios.json ${upstream}apps/showcase.json ${upstream}store/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
 }
 const securityLines = Object.entries(SECURITY).map(([k, v]) => `${k}: ${v}\r\n`).join('')
@@ -300,6 +310,7 @@ export function createPortal(options = {}) {
       }
     }
     walk('')
+    files.set('/app-icons.json', 'app-icons.json')
     for (const lang of Object.keys(LANGUAGES)) if (lang !== 'en') files.set(`/text/${lang}.json`, textFile(lang))
     return files
   }
@@ -384,7 +395,7 @@ export function createPortal(options = {}) {
     if (!file || (req.method !== 'GET' && req.method !== 'HEAD'))
       return send(res, 404, '<!doctype html><meta charset="utf-8"><title>404</title><p>Not found.</p>\n',
         { 'Content-Type': 'text/html; charset=utf-8' })
-    let data = path.startsWith('/text/') ? small(file) : readFileSync(file)
+    let data = path === '/app-icons.json' ? JSON.stringify(appIcons()) : path.startsWith('/text/') ? small(file) : readFileSync(file)
     if (path === '/i18n.js') {
       data = data.toString().replace("import { EN, LANGUAGES } from '../text/load.mjs'",
         () => `const EN = ${small(textFile('en'))}\nconst LANGUAGES = ${small(textFile('languages'))}`)
@@ -793,7 +804,7 @@ export function createPortal(options = {}) {
         return fail(res, 400, 'bad_request')
       const apps = [...installed].slice(+offset, +offset + 5).map(id => {
         const a = catalogue.find(a => a.id === id)
-        return { id, name: a ? nameOf(a) : id, icon: a?.versions[0].icon?.join('') }
+        return { id, name: a ? nameOf(a) : id, version: packages.get(id) ?? '1.0.0', icon: a?.versions[0].icon?.join('') }
       })
       const next = +offset + apps.length
       return api(res, 200, { apps, next: next < installed.size ? next : 0 })

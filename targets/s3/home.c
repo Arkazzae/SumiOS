@@ -44,6 +44,7 @@
 #if defined S3_WIFI_SHOWN && defined S3_CARD
 #define HOME_STORE
 #include "svc/app_store.h"
+#include "svc/covers.h"
 #endif
 #include "gfx/assets.h"
 #include "gfx/text.h"
@@ -74,7 +75,7 @@ static shell_config_t config = {
     .portal = true,
 #endif
 #ifdef HOME_STORE
-    .store = true,
+    .store = true, .store_cover = svc_store_cover,
 #endif
 #ifdef S3_BLE_SHOWN
     .bluetooth = true,
@@ -864,13 +865,11 @@ static void s3_home_shop(const desktop_t *d, const link_request_t *q)
     bool busy = false;
     switch (q->ask) {
     case LINK_STORE_LOOK:
-    case LINK_STORE_PAGE:
         frame = s3_home_frame();
         if (!frame || shell.screen != SHELL_STORE)
             break;
         shell_lend(&shell, NULL, 0);
-        svc_store_look(frame->pictures, shell.settings.language, q->ask == LINK_STORE_PAGE ? q->store.page : 0,
-                       q->ask == LINK_STORE_LOOK);
+        svc_store_look(frame->pictures, shell.settings.language);
         break;
     case LINK_STORE_INSTALL:
     case LINK_STORE_REMOVE:
@@ -1076,7 +1075,7 @@ bool s3_home_store(desktop_t *d)
         if (s3_apps_generation() != listed)
             s3_home_list(true);
         shell_link(&shell);
-        /* The next of all updates, or the first page again. */
+        /* The next of all updates. */
         s3_home_asked(d);
         draw = true;
     }
@@ -1191,14 +1190,6 @@ void s3_home_notices(void)
 
 void s3_home_render(desktop_t *d)
 {
-#ifdef HOME_STORE
-    /* The display retains the last shelf until the local page is ready.
-     * A cache miss will request another draw with the network status. */
-    if (shell.screen == SHELL_STORE && links.store.state == LINK_STORE_READING) {
-        d->next_draw = INT64_MAX;
-        return;
-    }
-#endif
     s3_home_frame_t *frame = s3_home_frame();
     if (!frame)
         return;

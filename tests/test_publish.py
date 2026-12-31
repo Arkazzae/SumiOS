@@ -177,6 +177,92 @@ class Publish(unittest.TestCase):
                       (self.root / "apps" / "README.md").read_text())
         self.assertEqual(self.check(tag=True), [])
 
+    def shelves(self, featured, new, version="0.1.0-alpha.3"):
+        (self.root / publish.SHELVES).write_text(json.dumps(
+            {"featured": featured, "new": {"version": version, "apps": new}}))
+
+    def test_categories_and_shelves_need_no_new_version(self):
+        self.publish()
+        fish, snake = self.index()["apps"]
+        self.assertNotIn("category", fish)
+        self.assertEqual(snake["category"], "games")  # From its group.
+        self.assertNotIn("featured", self.index())
+
+        packages = {k: v for k, v in self.files().items() if k.startswith("store/")}
+        self.app("fish", "2.1.0", names={"pl": "Wędkowanie"}, category="daily")
+        self.shelves(["snake", "fish"], ["fish"])
+        self.assertEqual(len(self.check()), 2)  # The index has neither yet.
+        self.assertIn("the category in sumios.json is not", " ".join(self.check()))
+        self.assertIn("does not have the shelves", " ".join(self.check()))
+        self.assertEqual(self.publish(), ["sumios.json has the categories and shelves of now"])
+        self.assertEqual(self.built, [])
+        index = self.index()
+        self.assertEqual(list(index), ["format", "name", "featured", "new", "apps"])
+        self.assertEqual(index["featured"], ["snake", "fish"])
+        self.assertEqual(index["new"], {"version": "0.1.0-alpha.3", "apps": ["fish"]})
+        self.assertEqual(index["apps"][0]["category"], "daily")
+        self.assertEqual({k: v for k, v in self.files().items() if k.startswith("store/")}, packages)
+        self.assertEqual(self.check(tag=True), [])
+        self.assertEqual(self.publish(), [])
+
+        # An app may be on a shelf from its first version on, and leaves it as easily.
+        self.app("timer", "1.0.0", category="tools")
+        self.shelves(["timer"], [])
+        self.publish()
+        self.assertEqual((self.index()["featured"], self.index()["new"]["apps"]), (["timer"], []))
+        (self.root / publish.SHELVES).unlink()
+        self.app("timer", "1.0.0")
+        self.publish()
+        self.assertNotIn("featured", self.index())
+        self.assertNotIn("category", self.index()["apps"][2])
+        self.assertEqual(self.check(tag=True), [])
+
+    def test_bad_categories_and_shelves(self):
+        self.publish()
+        self.app("fish", "2.1.0", names={"pl": "Wędkowanie"}, category="fun")
+        self.assertIn("fish: the category is one of games, ", " ".join(self.check()))
+        with self.assertRaisesRegex(publish.Refused, "fish: the category is one of"):
+            self.publish()
+        self.app("fish", "2.1.0", names={"pl": "Wędkowanie"})
+        for said, why in (((["snake", "snake"], []), "names an app twice in featured"),
+                          (([], ["cow"]), "names cow, which is not published"),
+                          (([], [], "ten"), "no version such as")):
+            self.shelves(*said)
+            with self.assertRaisesRegex(publish.Refused, why):
+                self.publish()
+
+    def test_every_app_of_the_project_has_its_shelf(self):
+        of = {}
+        for folder in publish.apps(ROOT):
+            info = publish.read_json(folder / "app.json")
+            of[info["id"]] = publish.category(info)
+        self.assertEqual([i for i, shelf in of.items() if not shelf], [])
+        self.assertEqual(set(of.values()), set(publish.CATEGORIES))  # And no shelf is empty.
+
+    def test_the_backdrops_are_those_of_the_icons(self):
+        """components/ui/src/skies.h is what skies.py makes of the colour icons."""
+        run = subprocess.run([sys.executable, "-B", str(ROOT / "components/ui/icons/skies.py"), "--check"],
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_every_app_of_the_project_has_its_pictures(self):
+        """apps/showcase.json names the pictures of apps/<id> that the Portal's Store shows."""
+        shown = publish.read_json(ROOT / "apps/showcase.json")
+        languages = publish.read_json(ROOT / "components/portal/text/languages.json")
+        apps = {publish.read_json(f / "app.json")["id"]: f for f in publish.apps(ROOT)}
+        self.assertEqual(sorted(shown), sorted(apps))
+        for ident, lists in shown.items():
+            self.assertTrue(lists["en"], ident)
+            for language, names in lists.items():
+                if language == "game":  # What the pictures of an emulator show.
+                    self.assertIsInstance(names, str)
+                    continue
+                self.assertIn(language, languages, ident)
+                for name in names:
+                    self.assertRegex(name, r"^(pictures/)?[a-z0-9-]+\.png$")
+                    head = (apps[ident] / name).read_bytes()[:24]
+                    self.assertEqual(head[:8] + head[16:], b"\x89PNG\r\n\x1a\n" + struct.pack(">II", 240, 135), name)
+
     def test_a_second_run_changes_nothing(self):
         self.publish()
         before = self.files()

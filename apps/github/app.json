@@ -11,6 +11,7 @@
   "version": "1.1.5",
   "summary": "Follow repository activity, read issues and review changes",
   "icon": "icon.svg",
+  "category": "servers",
   "portal": {
     "service": ["hosts", "list", "read", "diff"],
     "account": "repo token? actions!",

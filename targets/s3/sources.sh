@@ -69,7 +69,10 @@ shell_objects() (
             */gfx/*) name=gfx ;;
             *) name=shell ;;
         esac
-        "$@" -I"$out/shell" $common -Dtext_codes=s3_shell_codes -Dtext_in=s3_shell_text \
+        # For ramcheck, as shot.c below: its long list of rows is one switch.
+        cases=
+        case "$src" in */shell/src/settings.c) cases="-fno-jump-tables" ;; esac
+        "$@" $cases -I"$out/shell" $common -Dtext_codes=s3_shell_codes -Dtext_in=s3_shell_text \
             -DSUMI_PORTABLE_WHITE -c "$src" -o "$dir/s3shell-$name-${src##*/}.o"
     done
     options=
@@ -315,7 +318,7 @@ cold_boot() {
             # The guest's file reader needs MD5, which is otherwise a service.
             set -- "$@" svc/md5.c ram_portal.c -Wl,--defsym=portal_room=0x4000 # memory.ld
         fi
-        set -- "$@" "@${board_objects:-$shared/objects}" "$out"/shell/board/s3shell-*.o -lm
+        set -- "$@" "@${board_objects:-$shared/objects}" "${board_shell:-$out/shell/board}"/s3shell-*.o -lm
     elif [ "$mode" = --apps ]; then
         mapped=--mapped
         "$python" -B boot/catalog/bind.py "$out/boot/apps" > "$dir/app_bind.h"
@@ -424,6 +427,7 @@ services_objects() (
     "$python" -B tls/roots.py tls/roots/names.txt tls/roots/mozilla.crt "$dir/roots.c"
     "$python" -B ../../tools/apps/accounts.py "$dir/account_fields.h"
     "$python" -B svc/summaries.py "$dir/store_summaries.h"
+    "$python" -B ../../tools/apps/cover.py --store "$dir/store_covers.h"
     if [ "$send_on" = 1 ]; then # For internal RAM, so not a name of the shell's.
         "$cc" $flags -c send.c -o "$dir/obj/send.o"
         "$cc" $flags -c send_s3.S -o "$dir/obj/send_s3.S.o"
@@ -462,7 +466,7 @@ services_objects() (
     for file in "$system/direct/direct.c" "$system/direct/feeds.c" "$system/direct/api.c" \
                 "$system/direct/mail.c" "$system/direct/ftp.c" svc/network.c svc/jobs.c \
                 svc/app_http.c svc/toolkit.c svc/access.c svc/accounts.c svc/settings.c svc/card.c svc/music.c svc/ssh.c \
-                svc/app_store.c account.c; do
+                svc/app_store.c svc/covers.c account.c; do
         n=$((n + 1))
         heap="-Dcalloc=svc_direct_calloc -Dmalloc=svc_direct_malloc -Dfree=svc_direct_free"
         case $file in *mail.c) heap="-Dmalloc=svc_lent_malloc -Dfree=svc_lent_free" ;; svc/*) heap= ;; esac

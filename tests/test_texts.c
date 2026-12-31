@@ -395,7 +395,18 @@ static const struct {
     {TEXT_STORE_EMPTY, ROW, NONE},
     {TEXT_STORE_DETAILS, ROW, NONE},
     {TEXT_STORE_UPDATES, ROW, NONE},
-    {TEXT_STORE_UPDATE_PAGE, MAIN, NONE},
+    {TEXT_STORE_FEATURED, TEXT, NONE},
+    {TEXT_STORE_NEW, TEXT, NONE},
+    {TEXT_STORE_SOUND, TEXT, NONE},
+    {TEXT_STORE_DAILY, TEXT, NONE},
+    {TEXT_STORE_KNOWLEDGE, TEXT, NONE},
+    {TEXT_STORE_MEDIA, TEXT, NONE},
+    {TEXT_STORE_SERVERS, TEXT, NONE},
+    {TEXT_STORE_TOOLS, TEXT, NONE},
+    {TEXT_STORE_ALL_NEW, TEXT, NONE},
+    {TEXT_STORE_MAKE_ROOM, TEXT, NONE},
+    {TEXT_STORE_LATER, TEXT, NONE},
+    {TEXT_STORE_FINISH, TEXT, NONE},
     {TEXT_UPDATE_ALL, MAIN, NONE},
     {TEXT_NEW_VERSION, VALUE, NONE},
     {TEXT_APP_INSTALLED, VALUE, NONE},
@@ -808,17 +819,35 @@ static void test_dialogs(const char *l)
 /* The store, in components/ui/src/store.c, with the longest name of an official app. */
 static void test_store(const char *l)
 {
-    /* The action and the install state share the bottom of the banner. */
-    int room = 164 - 22 - width(UI_FONT_STATUS, text_in(l, TEXT_STORE_DETAILS));
+    /* The action and the install state are beside each other, up to the artwork. */
+    char line[96], title[64], body[192];
+    int room = 160 - 22 - 8 - width(UI_FONT_STATUS, text_in(l, TEXT_STORE_DETAILS));
     fits(l, text_in(l, TEXT_APP_INSTALLED), UI_FONT_STATUS, room);
     fits(l, text_in(l, TEXT_NEW_VERSION), UI_FONT_STATUS, room);
     fits(l, text_in(l, TEXT_UPDATE_ALL), UI_FONT_STATUS, 144);
-    fits(l, text_in(l, TEXT_STORE_UPDATE_PAGE), UI_FONT_STATUS, 144);
-    /* In the middle below the last row, with a small arrow. */
-    char more[48];
-    static const uint16_t waiting[] = {1, 2, 5, 999};
-    for (size_t i = 0; i < sizeof waiting / sizeof *waiting; i++)
-        fits(l, text_store_more(l, more, sizeof more, waiting[i]), UI_FONT_STATUS, 216);
+    fits(l, text_store_update_count(l, line, sizeof line, 99), UI_FONT_VALUE_STRONG, 156);
+    /* A shelf at the top with the place on it, in the list with its count, and as the next one. */
+    static const text_t shelves[] = {TEXT_STORE_FEATURED, TEXT_STORE_UPDATES, TEXT_STORE_NEW, TEXT_GAMES,
+                                     TEXT_EMULATORS, TEXT_STORE_SOUND, TEXT_STORE_DAILY, TEXT_STORE_KNOWLEDGE,
+                                     TEXT_STORE_MEDIA, TEXT_STORE_SERVERS, TEXT_STORE_TOOLS};
+    int position = width(UI_FONT_STATUS, text_of_count(l, line, sizeof line, 88, 88));
+    for (size_t i = 0; i < sizeof shelves / sizeof *shelves; i++) {
+        fits(l, text_in(l, shelves[i]), UI_FONT_STATUS, 184 - 36 - position);
+        fits(l, text_in(l, shelves[i]), UI_FONT_VALUE_STRONG, 166 - 30 - width(UI_FONT_STATUS, "88"));
+    }
+    /* All updates in one go, what came of it, and making room for the one that lacked it. */
+    fits(l, text_downloading(l, line, sizeof line, 1888, 1888), UI_FONT_STATUS,
+         212 - width(UI_FONT_VALUE_STRONG, "88%"));
+    fits(l, text_in(l, TEXT_STORE_ALL_NEW), UI_FONT_TITLE, 216);
+    fits(l, text_store_updated(l, line, sizeof line, 88), UI_FONT_STATUS, 216);
+    fits(l, text_store_updated_of(l, line, sizeof line, 49, 49), UI_FONT_TITLE, 220);
+    fits(l, text_store_lacks(l, line, sizeof line, calculator(l), 256), UI_FONT_STATUS, 216);
+    fits(l, text_store_free_kb(l, line, sizeof line, 256), UI_FONT_ROW_FOCUS, 170);
+    fits(l, text_store_free_more(l, line, sizeof line, 256), UI_FONT_ROW_FOCUS, 170);
+    int first = max(width(UI_FONT_ROW_FOCUS, text_in(l, TEXT_STORE_MAKE_ROOM)),
+                    width(UI_FONT_ROW_FOCUS, text_in(l, TEXT_STORE_TRY_AGAIN)));
+    fits(l, text_in(l, TEXT_STORE_LATER), UI_FONT_ROW_FOCUS, 224 - max(140, first + 8) - 8);
+    fits(l, text_in(l, TEXT_STORE_FINISH), UI_FONT_ROW_FOCUS, 220);
     /* The featured app has two lines beside its artwork. */
     for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++) {
         const char *caption = text_in(l, (text_t)id);
@@ -831,7 +860,6 @@ static void test_store(const char *l)
         fits(l, caption + (k ? k + 1 : 0), &gfx_font_inter_12_500, 150);
     }
     static const char version[] = "10.12.10-alpha.10";
-    char line[96], title[64], body[192];
     /* Beside the icon, right of x 58. */
     fits(l, text_app_version_size(l, line, sizeof line, "10.12.10", 999), UI_FONT_STATUS, 170);
     fits(l, text_in(l, TEXT_APP_OFFICIAL), UI_FONT_STATUS, 170);

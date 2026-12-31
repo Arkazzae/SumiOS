@@ -1,5 +1,6 @@
 /* Moments of the system screens as the shell draws them, against the approved pictures. The first
  * start and settings use the facts of the design pictures, in English and in Polish. */
+#include <math.h>
 #include <string.h>
 
 #include "data/app_icons.h"
@@ -9,6 +10,8 @@
 #include "text.h"
 #include "ui/picture.h"
 #include "ui/store.h"
+#include "data/store_catalogue.h"
+#include "store_covers.h"
 
 #define MS     1000LL
 #define MINUTE (60 * 1000 * MS)
@@ -86,98 +89,87 @@ static bool text_row(const uint16_t px[GFX_H][GFX_W], int y, int x0, int x1)
     return false;
 }
 
-/* On the shelf, the lowest pixel of the title's tail must stay at least two rows above the
- * caption, and the "N more apps" band must stay at least four rows below the tile. Checked on
- * the shelf as it is drawn now. */
-static void check_spacing(shell_t *sh, bool banded)
+/* On the shelf, at least one clear row is between the title, its tail included, and the caption. */
+static void check_spacing(shell_t *sh)
 {
     static uint16_t px[GFX_H][GFX_W];
-    pixels(sh, walk + 3000 * MS, px); /* After any scroll has come to rest. */
-    /* The title and caption share the left column. Walk down from the title: its last text row
-     * is where a clear row first follows; the caption's first text row comes after that. */
+    pixels(sh, walk + 3000 * MS, px); /* After any move has come to rest. */
     int title_last = -1, caption_top = -1, y = 30;
-    while (y < 64 && text_row(px, y, 10, 164))
+    while (y < 64 && text_row(px, y, 11, 160))
         title_last = y++;
-    while (y < 64 && !text_row(px, y, 10, 164))
+    while (y < 64 && !text_row(px, y, 11, 160))
         y++;
-    if (y < 64 && text_row(px, y, 10, 164))
+    if (y < 64)
         caption_top = y;
-    /* At least two pixels between the lowest pixel of the title, its tail included, and the top
-     * of the caption. */
     CHECK(title_last >= 0);
     CHECK(caption_top < 0 || caption_top - title_last >= 2);
-    if (banded) {
-        /* The last tile is column 0 here; its box is centred on x=24, y=102, 32 px. The band
-         * text must keep four clear rows below it. */
-        int tile_bottom = 102 + 16;
-        for (int by = tile_bottom + 1; by <= tile_bottom + 4; by++)
-            CHECK(!text_row(px, by, 24 - 16, 24 + 16));
-    }
 }
 
-/* How lit each column of the bright row is, 0..255, read from the box's left edge where the icon
- * never reaches. The lit box glides, so between columns two neighbours each carry part of it. */
-static void lit_levels(const uint16_t px[GFX_H][GFX_W], int level[UI_STORE_TILES])
+/* The luminance of a pixel of the panel, 0 to 1. */
+static double luminance(uint16_t p)
 {
-    for (int k = 0; k < UI_STORE_TILES; k++) {
-        int x = 24 + 48 * k - 15, best = 0; /* The box reaches here; the icon does not. */
-        for (int y = 96; y <= 108; y += 4) {
-            uint16_t p = px[y][x];
-            int g = ((p >> 11) & 31) * 8; /* Grey, so any channel stands for the level. */
-            if (g > best)
-                best = g;
-        }
-        level[k] = best;
-    }
+    double c[3] = {(p >> 11) / 31.0, (p >> 5 & 63) / 63.0, (p & 31) / 31.0}, out = 0;
+    static const double weights[3] = {.2126, .7152, .0722};
+    for (int i = 0; i < 3; i++)
+        out += weights[i] * (c[i] <= .04045 ? c[i] / 12.92 : pow((c[i] + .055) / 1.055, 2.4));
+    return out;
 }
 
-/* The brightest column, and the brightness-weighted centre of the light across the row. */
-static float lit_centre(const int level[UI_STORE_TILES], int *peak)
+/* White letters stand at 7:1 or more on whatever the shelf has under them: a cover or a backdrop.
+ * One pixel in fifty of a cover may be lighter, as a picture has its details. */
+static void check_contrast(shell_t *sh, const char *what)
 {
-    float sum = 0, weight = 0;
-    *peak = 0;
-    for (int k = 0; k < UI_STORE_TILES; k++) {
-        sum += (float)level[k] * k;
-        weight += (float)level[k];
-        if (level[k] > *peak)
-            *peak = level[k];
+    static uint16_t with[GFX_H][GFX_W];
+    static _Alignas(16) uint16_t columns[GFX_W * GFX_ROWS];
+    gfx_surface_t s;
+    gfx_scene_t scene;
+    pixels(sh, walk + 3000 * MS, with);
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(sh, &s, &scene, walk + 3000 * MS);
+    scene.white = NULL;
+    for (int x = 0; x < GFX_W; x += GFX_STREAM_COLUMNS)
+        gfx_stream(&scene, x, GFX_STREAM_COLUMNS, columns + x * GFX_ROWS);
+    int all = 0, light = 0;
+    for (int y = 22; y < 80; y++) {
+        int end = 0; /* Where the letters of this row end. */
+        for (int x = 11; x < 168; x++)
+            if (luminance(with[y][x]) > .7)
+                end = x;
+        for (int x = 11; x <= end; x++, all++)
+            light += 1.05 / (luminance(columns[x * GFX_ROWS + y]) + .05) < 6.9;
     }
-    return weight > 0 ? sum / weight : -1;
+    if (light * 50 > all) {
+        printf("%s: %d of %d pixels under the words are too light\n", what, light, all);
+        test_failures++;
+    }
 }
 
-/* A move within a row glides the light: in every frame of it the light is present and its centre
- * lies between the column it left and the one it goes to; once at rest exactly the chosen column is
- * fully lit. */
+/* How lit each tile of the row is, 0 to 255, from the edge of its ground, where no artwork reaches. */
+static void lit_levels(shell_t *sh, int64_t at, int level[UI_STORE_PLACES])
+{
+    static uint16_t px[GFX_H][GFX_W];
+    pixels(sh, at, px);
+    for (int k = 0; k < UI_STORE_PLACES; k++) {
+        int x = 26 + UI_STORE_TILE_STEP * k - 15;
+        level[k] = x < GFX_W ? (px[103][x] >> 11 & 31) * 8 : 0;
+    }
+}
+
+/* The light glides from tile to tile: in every frame it is there and between the two, and at rest
+ * it is on the chosen one alone. */
 static void check_glide(shell_t *sh, int from, int to)
 {
-    static uint16_t px[GFX_H][GFX_W];
     static const int64_t when[] = {0, 20 * MS, 60 * MS, 150 * MS, 400 * MS};
-    int level[UI_STORE_TILES], peak;
-    float lo = (float)(from < to ? from : to) - 0.25f, hi = (float)(from > to ? from : to) + 0.25f;
+    int level[UI_STORE_PLACES];
     for (size_t i = 0; i < sizeof when / sizeof *when; i++) {
-        pixels(sh, walk + when[i], px);
-        lit_levels(px, level);
-        float centre = lit_centre(level, &peak);
-        CHECK(peak > 40);           /* The light is never gone. */
-        CHECK(centre >= lo && centre <= hi); /* And stays between the two columns. */
+        lit_levels(sh, walk + when[i], level);
+        CHECK(level[from] + level[to] > 180);
+        for (int k = 0; k < UI_STORE_PLACES; k++)
+            CHECK(k == from || k == to || level[k] < 40);
     }
-    /* At rest the chosen column is full white and its neighbours are dark. */
-    pixels(sh, walk + 3000 * MS, px);
-    lit_levels(px, level);
-    for (int k = 0; k < UI_STORE_TILES; k++)
+    lit_levels(sh, walk + 3000 * MS, level);
+    for (int k = 0; k < UI_STORE_PLACES; k++)
         CHECK(k == to ? level[k] > 230 : level[k] < 40);
-}
-
-/* A change of row rests the light at once: the very first frame already has the chosen column fully
- * lit, with nothing left glowing where the old row's selection was. */
-static void check_row_lit(shell_t *sh, int column)
-{
-    static uint16_t px[GFX_H][GFX_W];
-    int level[UI_STORE_TILES];
-    pixels(sh, walk, px); /* The first frame, with no time passed. */
-    lit_levels(px, level);
-    for (int k = 0; k < UI_STORE_TILES; k++)
-        CHECK(k == column ? level[k] > 230 : level[k] < 40);
 }
 
 typedef struct {
@@ -217,7 +209,16 @@ static void app(int i, const char *l, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 7, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL, NULL};
+static const ui_store_cover_t *store_cover(const char *id)
+{
+    for (size_t i = 0; i < sizeof store_covers / sizeof *store_covers; i++)
+        if (!strcmp(id, store_cover_ids[i]))
+            return &store_covers[i];
+    return NULL;
+}
+
+static shell_config_t config = {app,   7,        true, true, true, true, "0.1.0",
+                                &link, &playing, NULL, NULL, NULL, NULL, store_cover};
 static uint8_t face; /* The look of home for start. */
 
 static void press(shell_t *sh, uint16_t code, int64_t now)
@@ -1099,38 +1100,40 @@ static const app_t installed[] = {
 enum { CALCULATOR, CLOCK, FILES, FISHING, LEVEL, METRONOME, NOTES, PAINT, QR, SNAKE, OFFERED };
 static link_app_t shop[OFFERED];
 
-static void offer(int i, const char *id, const char *en, const char *pl, const uint8_t *icon,
-                  size_t icon_size, uint8_t state, int kb)
+static void offer(int i, const char *id, const char *en, const char *pl, const uint8_t *icon, int category,
+                  uint8_t state, int kb)
 {
     link_app_t *a = &shop[i];
-    *a = (link_app_t){.state = state, .api = 3, .size = (uint32_t)kb * 1024};
+    *a = (link_app_t){.state = state,
+                      .api = 3,
+                      .size = (uint32_t)kb * 1024,
+                      .category = (uint8_t)category,
+                      .icon = icon,
+                      .author = "",
+                      .summary = say("Draw with the arrows, keep every picture as a BMP",
+                                     "Rysuj strzałkami, każdy obrazek zostaje jako BMP")};
     strcpy(a->id, id);
     strcpy(a->name, say(en, pl));
     strcpy(a->version, "1.1.0");
     strcpy(a->have, state == LINK_APP_UPDATE      ? "1.0.1"
                     : state == LINK_APP_INSTALLED ? "1.1.0"
                                                   : "");
-    strcpy(a->summary, say("Draw with the arrows, keep every picture as a BMP",
-                           "Rysuj strzałkami, każdy obrazek zostaje jako BMP"));
-    memcpy(a->icon, icon, icon_size);
-    a->icon_size = (uint16_t)icon_size;
 }
 
-#define OFFER(i, id, en, pl, state, kb)                                                            \
-    offer(i, #id, en, pl, icon_##id, sizeof icon_##id, state, kb)
+#define OFFER(i, id, en, pl, category, state, kb) offer(i, #id, en, pl, icon_##id, category, state, kb)
 
 static void stock(void)
 {
-    OFFER(CALCULATOR, calculator, "Calculator", "Kalkulator", LINK_APP_INSTALLED, 8);
-    OFFER(CLOCK, clock, "Clock", "Zegar", LINK_APP_UPDATE, 30);
-    OFFER(FILES, files, "Files", "Pliki", LINK_APP_UPDATE, 40);
-    OFFER(FISHING, fishing, "Fishing", "Wędkowanie", LINK_APP_NEW, 41);
-    OFFER(LEVEL, level, "Level", "Poziomica", LINK_APP_NEW, 9);
-    OFFER(METRONOME, metronome, "Metronome", "Metronom", LINK_APP_NEW, 12);
-    OFFER(NOTES, notes, "Notes", "Notatki", LINK_APP_UPDATE, 20);
-    OFFER(PAINT, paint, "Paint", "Rysowanie", LINK_APP_NEW, 23);
-    OFFER(QR, qr, "QR codes", "Kody QR", LINK_APP_NEW, 18);
-    OFFER(SNAKE, snake, "Snake", "Snake", LINK_APP_INSTALLED, 16);
+    OFFER(CALCULATOR, calculator, "Calculator", "Kalkulator", LINK_DAILY, LINK_APP_INSTALLED, 8);
+    OFFER(CLOCK, clock, "Clock", "Zegar", LINK_DAILY, LINK_APP_UPDATE, 30);
+    OFFER(FILES, files, "Files", "Pliki", LINK_TOOLS, LINK_APP_UPDATE, 40);
+    OFFER(FISHING, fishing, "Fishing", "Wędkowanie", LINK_GAMES, LINK_APP_NEW, 41);
+    OFFER(LEVEL, level, "Level", "Poziomica", LINK_DAILY, LINK_APP_NEW, 9);
+    OFFER(METRONOME, metronome, "Metronome", "Metronom", LINK_SOUND, LINK_APP_NEW, 12);
+    OFFER(NOTES, notes, "Notes", "Notatki", LINK_DAILY, LINK_APP_UPDATE, 20);
+    OFFER(PAINT, paint, "Paint", "Rysowanie", LINK_MEDIA, LINK_APP_NEW, 23);
+    OFFER(QR, qr, "QR codes", "Kody QR", LINK_TOOLS, LINK_APP_NEW, 18);
+    OFFER(SNAKE, snake, "Snake", "Snake", LINK_GAMES, LINK_APP_INSTALLED, 16);
 }
 
 /* Paint as it is now. */
@@ -1151,59 +1154,38 @@ static int asks(shell_t *sh, link_request_t *r)
     return shell_request(sh, r) ? (int)r->ask : -1;
 }
 
-/* A catalogue without pending updates, plus a search spanning several pages. */
+enum { APPS = sizeof catalogue / sizeof *catalogue };
+static link_app_t offers[APPS];
+
+static link_app_t *offer_of(const char *id)
+{
+    for (int i = 0; i < APPS; i++)
+        if (!strcmp(offers[i].id, id))
+            return &offers[i];
+    CHECK(false);
+    return offers;
+}
+
+static void has(const char *id, const char *version)
+{
+    link_app_t *a = offer_of(id);
+    a->state = strcmp(version, a->version) ? LINK_APP_UPDATE : LINK_APP_INSTALLED;
+    strcpy(a->have, version);
+}
+
+/* Down to the shelf of this category, or up to the first one with -1. */
+static void to_shelf(shell_t *sh, int category)
+{
+    times(sh, OS_KEY_UP, SHELL_SHELVES);
+    if (category >= 0)
+        for (int i = 0; i < SHELL_SHELVES && sh->store.shelf != SHELL_SHELVES - LINK_CATEGORIES + category; i++)
+            press(sh, OS_KEY_DOWN, 0);
+}
+
+/* The whole catalogue of a release in each language: every shelf, a search, all updates in one go,
+ * and room for the one that does not fit. */
 static void store_catalogue(int locale)
 {
-    static const struct {
-        const char *id, *names[LOCALES];
-        int kb;
-    } catalog[] = {
-        {"chat", {"AI Chat", "Czat AI", "ИИ-чат", "Chat IA", "Chat IA", "KI-Chat"}, 14},
-        {"docker", {"Docker", "Docker", "Docker", "Docker", "Docker", "Docker"}, 10},
-        {"calendar", {"Calendar", "Kalendarz", "Календарь", "Calendario", "Calendrier", "Kalender"}, 58},
-        {"fishing", {"Fishing", "Wędkowanie", "Рыбалка", "Pesca", "Pêche", "Angeln"}, 53},
-        {"gameboy", {"Game Boy", "Game Boy", "Game Boy", "Game Boy", "Game Boy", "Game Boy"}, 81},
-        {"radio", {"Radio", "Radio", "Радио", "Radio", "Radio", "Radio"}, 204},
-        {"mail", {"Mail", "Poczta", "Почта", "Correo", "Mail", "Mail"}, 13},
-        {"keyboard", {"Keyboard and mouse", "Klawiatura i mysz", "Клавиатура, мышь", "Teclado y ratón", "Clavier et souris", "Tastatur und Maus"}, 10},
-        {"flashcards", {"Flashcards", "Fiszki", "Карточки", "Fichas", "Fiches", "Lernkarten"}, 9},
-        {"github", {"GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub"}, 10},
-        {"ftp", {"FTP", "FTP", "FTP", "FTP", "FTP", "FTP"}, 11},
-        {"level", {"Level", "Poziomica", "Уровень", "Nivel", "Niveau", "Wasserwaage"}, 3},
-        {"map", {"Map", "Mapa", "Карта", "Mapa", "Plans", "Karte"}, 6},
-        {"metronome", {"Metronome", "Metronom", "Метроном", "Metrónomo", "Métronome", "Metronom"}, 5},
-        {"nami", {"Nami", "Nami", "Nami", "Nami", "Nami", "Nami"}, 21},
-        {"nes", {"NES", "NES", "NES", "NES", "NES", "NES"}, 69},
-    };
-    /* The test offers carry no packed icon of their own, so stand a real icon from the test set
-     * in each place. The device's listing carries every app's own icon, so the shelf there shows
-     * them in full; here they let the dimmed next row read as real apps, not empty slots. */
-    static const struct {
-        const uint8_t *data;
-        size_t size;
-    } art[] = {
-        {icon_calculator, sizeof icon_calculator}, {icon_clock, sizeof icon_clock},
-        {icon_files, sizeof icon_files},           {icon_fishing, sizeof icon_fishing},
-        {icon_level, sizeof icon_level},           {icon_metronome, sizeof icon_metronome},
-        {icon_notes, sizeof icon_notes},           {icon_paint, sizeof icon_paint},
-        {icon_qr, sizeof icon_qr},                 {icon_snake, sizeof icon_snake},
-    };
-    static const char *const chat[] = {
-        "Ask your own AI provider and keep conversations on the card",
-        "Rozmawiaj z wybranym AI i zapisuj czaty na karcie.",
-        "Разговоры с выбранным ИИ, чаты хранятся на карте.",
-        "Pregunta a tu proveedor de IA y guarda los chats en la tarjeta",
-        "Interrogez le fournisseur d’IA de votre choix et gardez les chats sur la carte",
-        "Frage deinen KI-Anbieter und speichere Chats auf der Karte",
-    };
-    static const char *const docker[] = {
-        "Inspect containers and logs and control their state",
-        "Przeglądaj logi, uruchamiaj i zatrzymuj kontenery.",
-        "Просмотр журналов, запуск и остановка контейнеров.",
-        "Consulta contenedores y registros, y controla su estado",
-        "Consultez les conteneurs et leurs journaux, démarrez-les ou arrêtez-les",
-        "Container prüfen, starten, stoppen und Logs lesen",
-    };
     static const char *const description[] = {
         "Stations from the internet on a dial of covers",
         "Wybieraj stacje internetowe, przeglądając okładki.",
@@ -1212,117 +1194,74 @@ static void store_catalogue(int locale)
         "Des stations d’Internet sur un cadran de pochettes",
         "Internetradio mit Senderbildern",
     };
-    enum { COUNT = sizeof catalog / sizeof *catalog, ARTS = sizeof art / sizeof *art };
-    static link_app_t offers[COUNT];
+    static const struct {
+        const char *id;
+        const uint8_t *icon;
+    } icons[] = {{"calculator", icon_calculator}, {"clock", icon_clock}, {"files", icon_files},
+                 {"notes", icon_notes},           {"paint", icon_paint}, {"qr", icon_qr}};
+    static uint16_t px[GFX_H][GFX_W];
     shell_t sh;
+    link_request_t r;
     start(&sh, true);
     shell_status(&sh, 78, 3);
     press(&sh, OS_KEY_ENTER, 0);
     times(&sh, OS_KEY_LEFT, 2);
     press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(sh.screen, SHELL_STORE);
-    for (int i = 0; i < COUNT; i++) {
+    CHECK(sh.screen == SHELL_STORE && asks(&sh, &r) == LINK_STORE_LOOK);
+    for (int i = 0; i < APPS; i++) {
         link_app_t *a = &offers[i];
-        *a = (link_app_t){.size = (uint32_t)catalog[i].kb * 1024};
-        strcpy(a->name, catalog[i].names[locale]);
-        strcpy(a->id, catalog[i].id);
+        *a = (link_app_t){.size = catalogue[i].kb * 1024u,
+                          .category = catalogue[i].category,
+                          .featured = catalogue[i].featured,
+                          .fresh = catalogue[i].fresh,
+                          .author = "",
+                          .summary = description[locale]};
+        strcpy(a->id, catalogue[i].id);
+        strcpy(a->name, catalogue[i].names[locale]);
         strcpy(a->version, "1.3.0");
-        memcpy(a->icon, art[i % ARTS].data, art[i % ARTS].size);
-        a->icon_size = (uint16_t)art[i % ARTS].size;
-        if (i == 0)
-            strcpy(a->summary, chat[locale]);
-        if (i == 1)
-            strcpy(a->summary, docker[locale]);
-        if (i == 5)
-            strcpy(a->summary, description[locale]);
+        for (size_t k = 0; k < sizeof icons / sizeof *icons; k++)
+            if (!strcmp(a->id, icons[k].id))
+                a->icon = icons[k].icon;
     }
-    link.store = (link_store_t){.apps = offers, .total = 40, .count = COUNT, .token = 17};
+    link.store = (link_store_t){.apps = offers, .count = APPS, .token = 17};
     store_says(&sh, LINK_STORE_READY);
-    /* Every name and caption of the catalogue, in this language, keeps clear of the lines above
-     * and below it. The last row of the page also keeps its "N more apps" band off the tile. */
-    for (int i = 0; i < COUNT; i++) {
-        check_spacing(&sh, false);
-        press(&sh, OS_KEY_RIGHT, 0);
+    moment("store-featured", &sh);
+
+    /* Every app is on a shelf. Its name and caption keep clear of each other, and white letters can
+     * be read on its cover or on the colours of its artwork. */
+    int met = 0;
+    for (int category = 0; category < LINK_CATEGORIES; category++) {
+        to_shelf(&sh, category);
+        for (int place = -1; place != sh.store.chosen[sh.store.shelf];) {
+            place = sh.store.chosen[sh.store.shelf];
+            check_spacing(&sh);
+            check_contrast(&sh, language);
+            press(&sh, OS_KEY_RIGHT, 0);
+            met++;
+        }
+        times(&sh, OS_KEY_LEFT, sh.store.chosen[sh.store.shelf]);
     }
-    times(&sh, OS_KEY_LEFT, COUNT); /* Back to the first app. */
-    times(&sh, OS_KEY_DOWN, COUNT / UI_STORE_TILES); /* The page's last row, which shows the band. */
-    check_spacing(&sh, true);
-    times(&sh, OS_KEY_UP, COUNT / UI_STORE_TILES);
-    moment("store-catalogue", &sh);
+    CHECK_EQ(met, APPS);
+    to_shelf(&sh, LINK_KNOWLEDGE);
+    moment("store-knowledge", &sh);
     if (locale == 1) {
-        /* Walking the first row glides the light from column to column: in every frame it is present
-         * and sits between the two columns, and it rests exactly on the chosen one. */
-        for (int k = 0; k + 1 < UI_STORE_TILES; k++) {
+        for (int k = 0; k < 3; k++) {
             press(&sh, OS_KEY_RIGHT, 0);
             check_glide(&sh, k, k + 1);
-            walk += 2000 * MS; /* Let the light settle before the next step. */
+            walk += 2000 * MS;
         }
-        /* Down to the next row keeps the column; the row changes, so the light is on the chosen tile
-         * in the very first frame rather than gliding in from the old row. */
-        press(&sh, OS_KEY_DOWN, 0);
-        check_row_lit(&sh, UI_STORE_TILES - 1);
-        walk += 2000 * MS;
-        press(&sh, OS_KEY_LEFT, 0); /* Within the new row: a glide again. */
-        check_glide(&sh, UI_STORE_TILES - 1, UI_STORE_TILES - 2);
-        walk += 2000 * MS;
-        press(&sh, OS_KEY_UP, 0); /* Back up a row: rests at once on the chosen tile. */
-        check_row_lit(&sh, UI_STORE_TILES - 2);
-        walk += 2000 * MS;
-        times(&sh, OS_KEY_LEFT, UI_STORE_TILES); /* Back to the first app, first column. */
-        /* A held key keeps moving the selection: repeats walk the rows and the columns of a page.
-         * Only turning a page waits for a fresh press, so a held key never flips past the edge. */
-        link_request_t r;
-        while (asks(&sh, &r) >= 0) /* Drain anything left from setting the list up. */
-            ;
-        press(&sh, OS_KEY_DOWN, 0);
-        CHECK_EQ(sh.store_row, UI_STORE_TILES);
-        repeat(&sh, OS_KEY_DOWN, 0);
-        CHECK_EQ(sh.store_row, 2 * UI_STORE_TILES);
-        repeat(&sh, OS_KEY_RIGHT, 0);
-        CHECK_EQ(sh.store_row, 2 * UI_STORE_TILES + 1);
-        repeat(&sh, OS_KEY_LEFT, 0);
-        CHECK_EQ(sh.store_row, 2 * UI_STORE_TILES);
-        repeat(&sh, OS_KEY_DOWN, 0);
-        CHECK_EQ(sh.store_row, COUNT - 1); /* The shorter last row, no updates waiting yet. */
-        repeat(&sh, OS_KEY_DOWN, 0); /* Held at the edge: no page turn. */
-        CHECK_EQ(asks(&sh, &r), -1);
-        press(&sh, OS_KEY_DOWN, 0); /* A fresh press at the edge turns the page. */
-        CHECK_EQ(asks(&sh, &r), LINK_STORE_PAGE);
-        shell_link(&sh); /* The page request stands down; the page-0 list is served again. */
-        times(&sh, OS_KEY_UP, 4);
-        times(&sh, OS_KEY_LEFT, UI_STORE_TILES);
+        moment("store-tiles", &sh);
         press(&sh, OS_KEY_RIGHT, 0);
-        moment("store-docker", &sh);
+        show("store-tiles-move-pl", &sh, walk + 90 * MS);
+        to_shelf(&sh, LINK_EMULATORS);
+        moment("store-emulators", &sh);
         times(&sh, OS_KEY_RIGHT, 3);
-        show("store-scroll-pl", &sh, walk + 120 * MS);
-        moment("store-gameboy", &sh);
+        moment("store-emulators-on", &sh);
         press(&sh, OS_KEY_DOWN, 0);
-        moment("store-second-row", &sh);
-        times(&sh, OS_KEY_DOWN, 2);
-        moment("store-page-more", &sh);
-        /* With updates waiting, the "update all" tile joins the grid as its own row, but it is not
-         * an app: the band on the page's last row still counts only the apps left for later pages,
-         * so the number stays "24" and does not slip to "25". */
-        times(&sh, OS_KEY_UP, 3);
-        offers[4].state = offers[9].state = LINK_APP_UPDATE;
-        strcpy(offers[4].have, "1.2.0");
-        strcpy(offers[9].have, "1.2.0");
-        shell_link(&sh);
-        times(&sh, OS_KEY_DOWN, 6); /* To the page's last row, past the extra update row. */
-        moment("store-updates-more", &sh);
-        offers[4].state = offers[9].state = LINK_APP_NEW;
-        offers[4].have[0] = offers[9].have[0] = 0;
-        shell_link(&sh);
-        times(&sh, OS_KEY_UP, 6);
-        /* The whole index on one page: the last row then has nothing behind it, so the band
-         * under it stays empty. */
-        link.store.total = COUNT;
-        shell_link(&sh);
-        times(&sh, OS_KEY_DOWN, 4);
-        moment("store-last-page", &sh);
-        link.store.total = 40;
-        shell_link(&sh);
-        times(&sh, OS_KEY_UP, 4);
+        show("store-shelf-move-pl", &sh, walk + 60 * MS);
+        moment("store-sound", &sh);
+        to_shelf(&sh, LINK_TOOLS);
+        moment("store-last-shelf", &sh);
         type(&sh, "xyz");
         moment("store-no-results", &sh);
         press(&sh, OS_KEY_ESC, 0);
@@ -1330,24 +1269,95 @@ static void store_catalogue(int locale)
     type(&sh, "ra");
     moment("store-search", &sh);
     press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(sh.store_app, 5);
+    CHECK(offer_of("radio") == &offers[sh.store.app]);
     moment("store-radio", &sh);
-    if (locale == 1) {
-        press(&sh, OS_KEY_ESC, 0);
-        press(&sh, OS_KEY_ESC, 0);
-        moment("store-feature-radio", &sh);
-    }
     if (locale == 2) {
         press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asks(&sh, &r), LINK_STORE_INSTALL);
         link.store.done = 102400;
         store_says(&sh, LINK_STORE_DOWNLOADING);
         moment("store-downloading", &sh);
-        offers[5].state = LINK_APP_INSTALLED;
-        strcpy(offers[5].have, offers[5].version);
+        has("radio", "1.3.0");
         store_says(&sh, LINK_STORE_DONE);
         press(&sh, OS_KEY_ESC, 0);
+    } else {
         press(&sh, OS_KEY_ESC, 0);
-        moment("store-on-device", &sh);
+    }
+    press(&sh, OS_KEY_ESC, 0);
+
+    /* Six updates, and one of them does not fit. */
+    static const char *const updates[] = {"files", "music", "notes", "qr", "remote", "weather"};
+    for (size_t i = 0; i < sizeof updates / sizeof *updates; i++)
+        has(updates[i], "1.2.0");
+    has("calculator", "1.3.0");
+    has("nes", "1.3.0");
+    has("snake", "1.3.0");
+    link.store.token++;
+    store_says(&sh, LINK_STORE_READY);
+    to_shelf(&sh, -1);
+    press(&sh, OS_KEY_DOWN, 0);
+    check_spacing(&sh);
+    check_contrast(&sh, "all updates");
+    moment("store-updates", &sh);
+    press(&sh, OS_KEY_LEFT, 0);
+    moment("store-shelves", &sh);
+    if (locale == 1) {
+        times(&sh, OS_KEY_DOWN, 5);
+        moment("store-shelves-on", &sh);
+        times(&sh, OS_KEY_UP, 5);
+    }
+    press(&sh, OS_KEY_ENTER, 0);
+    if (locale == 1) {
+        show("store-shelves-close-pl", &sh, walk + 80 * MS);
+        press(&sh, OS_KEY_RIGHT, 0);
+        moment("store-update-one", &sh);
+        press(&sh, OS_KEY_LEFT, 0);
+    }
+    press(&sh, OS_KEY_ENTER, 0);
+    for (int i = 0; asks(&sh, &r) == LINK_STORE_INSTALL; i++) {
+        link_app_t *a = &offers[r.app];
+        link.store.app = r.app;
+        link.store.done = a->size * 6 / 10;
+        store_says(&sh, LINK_STORE_DOWNLOADING);
+        if (i == 2)
+            moment("store-update-all", &sh);
+        store_says(&sh, LINK_STORE_WRITING);
+        if (i == 3 && locale == 1)
+            moment("store-update-all-writes", &sh);
+        if (a == offer_of("remote")) {
+            link.store.on_card = false;
+            link.store.need_kb = catalogue[a - offers].kb + 60;
+            link.store.most_kb = 64;
+            link.store.why = LINK_STORE_NO_ROOM;
+            store_says(&sh, LINK_STORE_FAILED);
+        } else {
+            has(a->id, a->version);
+            store_says(&sh, LINK_STORE_DONE);
+        }
+    }
+    pixels(&sh, walk, px); /* From here on the queue rises. */
+    if (locale == 1)
+        show("store-result-moves-pl", &sh, walk + 80 * MS);
+    moment("store-result", &sh);
+    press(&sh, OS_KEY_ENTER, 0);
+    moment("store-room", &sh);
+    if (locale == 1) {
+        press(&sh, OS_KEY_ENTER, 0);
+        moment("store-room-remove", &sh);
+        press(&sh, OS_KEY_RIGHT, 0);
+        press(&sh, OS_KEY_ENTER, 0);
+        CHECK_EQ(asks(&sh, &r), LINK_STORE_REMOVE);
+        offers[r.app].state = LINK_APP_NEW;
+        link.store.most_kb = 256;
+        store_says(&sh, LINK_STORE_DONE);
+        CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && &offers[r.app] == offer_of("remote"));
+        link.store.done = 0;
+        store_says(&sh, LINK_STORE_DOWNLOADING);
+        moment("store-update-last", &sh);
+        has("remote", "1.3.0");
+        store_says(&sh, LINK_STORE_DONE);
+        pixels(&sh, walk, px); /* From here on the queue rises. */
+        moment("store-all-new", &sh);
     }
     link.store = (link_store_t){0};
 }
@@ -1372,10 +1382,11 @@ static void store_author(int locale)
     times(&sh, OS_KEY_LEFT, 2);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(sh.screen, SHELL_STORE);
-    game = (link_app_t){.id = "2048", .name = "2048", .author = "KikyTokamuro",
+    static char author[32];
+    strcpy(author, "KikyTokamuro");
+    game = (link_app_t){.id = "2048", .name = "2048", .author = author, .summary = summary[locale],
                         .version = "1.0.0", .size = 12 * 1024};
-    strcpy(game.summary, summary[locale]);
-    link.store = (link_store_t){.apps = &game, .total = 1, .count = 1, .token = 23};
+    link.store = (link_store_t){.apps = &game, .count = 1, .token = 23};
     store_says(&sh, LINK_STORE_READY);
     press(&sh, OS_KEY_ENTER, 0);
     moment("store-author", &sh);
@@ -1384,7 +1395,7 @@ static void store_author(int locale)
     strcpy(game.version, "10.12.11");
     shell_link(&sh);
     moment("store-author-update", &sh);
-    memset(game.author, 'W', sizeof game.author - 1);
+    memset(author, 'W', sizeof author - 1);
     shell_link(&sh);
     moment("store-author-long", &sh);
     link.store = (link_store_t){0};
@@ -1427,22 +1438,19 @@ static void store(void)
     store_says(&sh, LINK_STORE_READY);
     moment("store-empty", &sh);
 
-    /* The list: updates, then what is not installed, then what is, each by name. */
+    /* Without featured or new apps the updates come first. */
     stock();
     st->apps = shop;
     st->count = OFFERED;
     shell_status(&sh, 78, 3);
     store_says(&sh, LINK_STORE_READY);
-    moment("store-updates", &sh);
-    for (int i = 0; i < OFFERED; i++)
-        if (i != PAINT)
-            shop[i].summary[0] = 0;
-    times(&sh, OS_KEY_RIGHT, 9);
+    to_shelf(&sh, LINK_DAILY);
     moment("store-on-device", &sh);
 
     /* Paint in each of its states. */
-    times(&sh, OS_KEY_LEFT, 2);
+    to_shelf(&sh, LINK_MEDIA);
     press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.store.app, PAINT);
     moment("store-install", &sh);
     shop[PAINT].card = true;
     shell_link(&sh);
@@ -1479,12 +1487,13 @@ static void store(void)
     CHECK_EQ(asks(&sh, &r), LINK_STORE_CLOSE);
     CHECK_EQ(sh.screen, SHELL_LAUNCHER);
 
-    /* What goes wrong shows over the list, on the app. */
+    /* What goes wrong shows over the page of the app. */
     paint(LINK_APP_NEW, "");
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(asks(&sh, &r), LINK_STORE_LOOK);
     store_says(&sh, LINK_STORE_READY);
-    times(&sh, OS_KEY_RIGHT, 7);
+    to_shelf(&sh, LINK_MEDIA);
+    press(&sh, OS_KEY_ENTER, 0);
     static const struct {
         uint8_t why;
         const char *name;
@@ -1498,7 +1507,6 @@ static void store(void)
     for (size_t i = 0; i < sizeof failures / sizeof *failures; i++) {
         shop[PAINT].card = failures[i].why >= LINK_STORE_CARD_ERROR;
         press(&sh, OS_KEY_ENTER, 0);
-        press(&sh, OS_KEY_ENTER, 0);
         CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == PAINT);
         store_says(&sh, LINK_STORE_DOWNLOADING);
         st->why = failures[i].why;
@@ -1510,22 +1518,18 @@ static void store(void)
     /* A package not managed by the store cannot be replaced. */
     shop[PAINT].card_foreign = true;
     press(&sh, OS_KEY_ENTER, 0);
-    press(&sh, OS_KEY_ENTER, 0);
     CHECK(sh.dialog_open && asks(&sh, &r) < 0);
     press(&sh, OS_KEY_ENTER, 0);
     shop[PAINT].card_foreign = false;
     shop[PAINT].card_error = true;
-    press(&sh, OS_KEY_ENTER, 0);
     paint(LINK_APP_INSTALLED, "");
     shell_link(&sh);
     press(&sh, OS_KEY_RIGHT, 0);
-    CHECK(sh.store_button == 0);
-    press(&sh, OS_KEY_ESC, 0);
+    CHECK(sh.store.button == 0);
     shop[PAINT].card_error = false;
     shop[PAINT].card = false;
 
     /* Removing asks first. */
-    press(&sh, OS_KEY_ENTER, 0);
     paint(LINK_APP_INSTALLED, "1.1.0");
     shell_link(&sh);
     press(&sh, OS_KEY_RIGHT, 0);
@@ -1536,20 +1540,19 @@ static void store(void)
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(!sh.dialog_open && asks(&sh, &r) < 0);
     press(&sh, OS_KEY_ENTER, 0);
-    press(&sh, OS_KEY_RIGHT, 0);
-    press(&sh, OS_KEY_ENTER, 0);
     CHECK(sh.dialog_open);
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(asks(&sh, &r) == LINK_STORE_REMOVE && r.app == PAINT);
     paint(LINK_APP_NEW, "");
     shell_status(&sh, 78, 3);
-    shell_link(&sh);
+    store_says(&sh, LINK_STORE_DONE);
+    press(&sh, OS_KEY_ENTER, 0); /* From its shelf to its page again. */
+    CHECK_EQ(sh.store.app, PAINT);
 
     /* Card removal has its own confirmation and waits for a result. */
     shop[PAINT].card = true;
     for (int i = 0; i < 2; i++) {
-        press(&sh, OS_KEY_ENTER, 0);
         paint(LINK_APP_INSTALLED, "1.1.0");
         shell_link(&sh);
         press(&sh, OS_KEY_RIGHT, 0);
@@ -1564,9 +1567,11 @@ static void store(void)
         press(&sh, OS_KEY_ENTER, 0);
         CHECK(asks(&sh, &r) < 0);
         if (!i) {
+            moment("store-removing-card", &sh);
             st->why = LINK_STORE_CARD_ERROR;
             store_says(&sh, LINK_STORE_FAILED);
             CHECK(sh.dialog_open);
+            press(&sh, OS_KEY_ENTER, 0);
             press(&sh, OS_KEY_ENTER, 0);
         } else {
             paint(LINK_APP_NEW, "");
@@ -1576,7 +1581,7 @@ static void store(void)
     }
 
     /* All updates, one after the other. */
-    times(&sh, OS_KEY_LEFT, 7);
+    to_shelf(&sh, -1);
     press(&sh, OS_KEY_ENTER, 0);
     int first = strcmp(language, "pl") ? CLOCK : NOTES;
     CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == first);
@@ -1586,9 +1591,7 @@ static void store(void)
     store_says(&sh, LINK_STORE_DONE);
     CHECK(asks(&sh, &r) == LINK_STORE_INSTALL && r.app == FILES);
     st->app = FILES;
-    st->done = shop[FILES].size * 30 / 100;
     store_says(&sh, LINK_STORE_DOWNLOADING);
-    moment("store-update-all", &sh);
 
     /* Going home stops it and lets the list go. */
     shell_go_home(&sh);

@@ -1,4 +1,5 @@
-// Optional. Run with Node and Playwright installed, or point NODE_PATH at Playwright.
+// Optional. Run with Node and Playwright installed, or point NODE_PATH at Playwright. Languages
+// may follow, such as `pl en`, to try only those.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } = require('node:fs')
@@ -310,12 +311,13 @@ async function test(browser, language, storeFlash) {
     index.apps.push({ ...real[index.apps.length % real.length], name: 'Example ' + n, names: { pl: 'Przykład ' + n },
       id: 'sample' + n, summary: 'Test catalogue entry', summaries: { pl: 'Pozycja testowa katalogu' } })
   }
-  const calls = [], errors = []
+  const calls = [], errors = [], text = TEXTS[language]
   page.on('pageerror', e => errors.push(e))
   page.on('request', r => {
     const { hostname, pathname } = new URL(r.url())
     if (hostname !== '127.0.0.1') assert(r.url().startsWith(upstream))
-    if (pathname.startsWith('/api/store') || hostname !== '127.0.0.1') calls.push(r.postData() ?? pathname)
+    // Pictures come as they are scrolled into view.
+    if (pathname.startsWith('/api/store') || (hostname !== '127.0.0.1' && !pathname.endsWith('.png'))) calls.push(r.postData() ?? pathname)
   })
   let online = true
   await page.route(upstream + '**', route => {
@@ -330,22 +332,27 @@ async function test(browser, language, storeFlash) {
   const one = selector => page.locator(selector).first()
   const click = selector => one(selector).click()
   const wait = selector => one(selector).waitFor({ timeout: 15000 }) // Radio comes in 83 pieces.
+  const count = selector => page.locator(selector).count()
   const shot = async name => {
     if (process.env.PORTAL_SHOTS)
       await page.screenshot({ path: join(process.env.PORTAL_SHOTS, language + '-' + name + '.png') })
   }
   const store = '.dt:has(img[src="/icons/store.svg"])'
   const settings = '.dt:has(img[src="/icons/settings.svg"])'
-  const search = text => one('.shop-search input').fill(text)
-  const confirm = '.shop-actions button:last-child'
-  const ready = '.shop-state > button.white'
+  const search = text => one('.shop-find input').fill(text)
+  const go = name => click(`[data-key="nav-${name}"]`)
+  const number = name => one(`[data-key="nav-${name}"] span`).innerText()
+  const said = async (key, values = {}) => {
+    const want = Object.entries(values).reduce((s, [k, v]) => s.replace(`{${k}}`, v), text[key])
+    await page.locator('.shop-toast:not([hidden])').getByText(want, { exact: true }).waitFor({ timeout: 15000 })
+  }
+  const nameOf = id => { const a = real.find(a => a.id === id); return a.names?.[language] || a.name }
   const checkRadio = async expected => {
     await click('.dt:has(img[src="/icons/launcher.svg"])')
     await wait('.app-icon svg')
     await one('.launcher-search input').fill('radio')
-    assert.equal(await page.locator('.app-tile[data-device]').count(), expected)
+    assert.equal(await count('.app-tile[data-device]'), expected)
     await page.keyboard.press('Escape')
-    await wait(ready)
   }
   try {
     await page.goto('http://127.0.0.1:' + portal.server.address().port)
@@ -359,102 +366,128 @@ async function test(browser, language, storeFlash) {
     await desktop(page, portal, language, shot)
     assert.deepEqual(calls, [])
     await click(store)
-    await wait('.shop-row')
+    await wait('.shop-lead')
+    // What is featured, what waits and what is new.
+    assert.equal(await one('.shop-lead h3').innerText(), nameOf(index.featured[0]))
+    await page.waitForFunction(() => document.querySelector('.shop-lead img[width]')?.naturalWidth === 240 &&
+      document.querySelector('.shop-lead').style.getPropertyValue('--g1'))
+    assert.equal(await count('.shop-lead + .shop-tiles .shop-tile'), 3)
+    assert.equal(await count('.shop-mini'), index.new.apps.length)
+    assert.equal(await number('updates'), '2')
+    for (const id of ['calculator', 'level']) assert((await one('.shop-notice').innerText()).includes(nameOf(id)))
     await shot('desktop')
-    assert.equal(await one('.shop-pager span').textContent(), '1 / 13')
     const opened = calls.length
-    await click('.shop-tabs button:nth-child(3)')
-    await search('calculator')
-    assert.equal(await page.locator('.shop-row').count(), 0)
-    await click('.shop-tabs button:nth-child(2)')
-    await wait(ready)
-    await shot('store-installed')
-    await search('')
-    await click('.shop-tabs button:first-child')
-    await click('.shop-pager button:last-child')
-    assert.equal(await one('.shop-pager span').textContent(), '2 / 13')
-    await one('.shop-search select').selectOption({ index: 2 })
+    // Every app is on the list, and each is in one category.
+    await go('all')
+    assert.equal(await count('.shop-row'), index.apps.length)
+    await one('.shop-check input').check()
+    assert.equal(await count('.shop-row'), index.apps.length - 3)
+    await one('.shop-check input').uncheck()
+    await one('.shop-top select').selectOption({ index: 2 })
+    const sizes = index.apps.map(a => a.versions[0].size)
+    assert.equal(await one('.shop-row strong').innerText(), nameOf(index.apps.slice(0, real.length).find(a => a.versions[0].size === Math.min(...sizes)).id))
+    let sum = 0
+    for (const id of new Set(index.apps.map(a => a.category))) {
+      const n = index.apps.filter(a => a.category === id).length
+      assert.equal(await number(id), String(n))
+      await go(id)
+      assert.equal(await count('.shop-tile'), n)
+      assert.equal(await one('.shop-top h2').innerText(), text['shopCat_' + id])
+      sum += n
+    }
+    assert.equal(sum, index.apps.length)
+    await shot('store-category')
     await search(index.apps.at(-1).id)
-    assert.equal(await page.locator('.shop-row').count(), 1)
-    await click('.shop-row')
+    assert.equal(await count('.shop-row'), 1)
+    await search('nosuchapp')
+    await wait('.shop-none')
     await search('radio')
+    await click('.shop-open')
+    await one('.shop-stage img[width]').waitFor()
+    assert.equal(await one('.shop-head h2').innerText(), nameOf('radio'))
     assert.equal(calls.length, opened)
-    console.log(language, opened, 'initial requests, 0 to page, sort, search and show details')
-    await click(ready)
-    await wait(confirm)
-    assert.match(await one('.shop-state').innerText(), storeFlash ? /Internal storage/ : /microSD/)
-    assert.doesNotMatch(await one('.shop-state').innerText(), /null/)
-    await click('.shop-actions button')
-    await wait(ready)
-    await click('.shop-tabs button:nth-child(3)')
-    await click(ready)
-    await wait(confirm)
-    await shot('confirm')
-    await click(confirm)
-    await wait('.shop-state progress')
+    console.log(language, opened, 'initial requests, 0 for shelves, sort, search and details')
+    await shot('store-app')
+    // One click begins, and the package goes on without this window in front.
+    await click('.shop-act.big')
+    await wait('.shop-act i')
     await click(settings)
     await wait('.pref-tabs')
     await click('.pref-tabs button:nth-child(2)')
-    await wait('.shop-state progress')
+    await wait('.shop-act i')
     await shot('windows')
     await click(store)
-    await wait(ready)
-    await shows(one('.shop-state'), TEXTS[language].shopDone)
+    await said('shopReady', { name: nameOf('radio') })
+    await wait('.shop-acts .shop-have')
     await checkRadio(1)
-    await click(ready)
-    await click('.shop-actions .danger')
-    await wait(ready)
-    assert.equal(await one('.shop-tabs button:nth-child(2) span').innerText(), '3')
+    await click('[data-key="rm"]')
+    await shot('confirm')
+    const where = await one('.shop-ask p').innerText()
+    if (storeFlash) assert.doesNotMatch(where, /microSD/)
+    else assert.match(where, /microSD/)
+    await click('.shop-ask button:not(.danger)')
+    await one('.shop-ask').waitFor({ state: 'detached' })
+    assert.equal(await number('mine'), '4')
+    await click('[data-key="rm"]')
+    await click('.shop-ask .danger')
+    await said('shopRemoved', { name: nameOf('radio') })
+    assert.equal(await number('mine'), '3')
     await checkRadio(0)
-    await click('.shop-tabs button:first-child')
-    await search('level')
-    await click(ready)
-    await wait(confirm)
-    await shows(one(confirm), TEXTS[language].shopUpdate)
-    await click(confirm)
-    await wait('.shop-state progress')
-    await click('.shop-state button')
-    await wait('.shop-state [role=alert]')
-    await shows(one('.shop-state'), TEXTS[language].shopUSBStopped)
-    await click('.shop-state button')
-    await wait(ready)
-    await search('level')
-    await click(ready)
-    await click(confirm)
-    await wait(ready)
-    await click(ready)
-    await wait('.shop-actions .danger')
-    await click('.shop-actions button')
-    await wait(ready)
+    // All updates at once. Stopping keeps what was there, and the same button goes on.
+    await go('updates')
+    assert.equal(await count('.shop-row'), 2)
+    await click('[data-key="all"]')
+    await wait('.shop-whole')
+    await shot('store-updating')
+    await click('[data-key="stop"]')
+    await page.locator('.shop-toast:not([hidden])').waitFor()
+    assert.equal(await count('.shop-whole'), 0)
+    assert.equal(await number('updates'), '2')
+    await click('[data-key="all"]')
+    await page.locator('.shop-rows .shop-have').nth(1).waitFor({ timeout: 15000 })
+    assert.equal(await count('[data-key="nav-updates"] span'), 0)
+    assert.equal(await count('.shop-rows .shop-have'), 2)
+    await shot('store-updated')
     // A catalogue without a version for this system.
     await search('qr')
-    await shows(one('.shop-state'), TEXTS[language].shopOlder)
-    await search('')
-    await one('.shop-search select').selectOption({ index: 0 })
+    await click('.shop-open')
+    await shows(one('.shop-note.bad'), text.shopOlder)
+    assert.equal(await count('.shop-act'), 0)
+    await page.keyboard.press('Escape')
+    await wait('.shop-rows')
+    await go('mine')
+    assert.equal(await count('.shop-row'), 3)
     await click(settings)
     await click('.win:has(.prefs) .wx')
     await page.setViewportSize({ width: 375, height: 812 })
     await page.locator('.win:has(.shop)').evaluate(e => e.scrollIntoView({ block: 'center' }))
-    await shot('mobile')
-    await search('level')
-    await click('.shop-row')
-    await click(ready)
-    await wait(confirm)
+    for (const name of ['discover', 'all', 'games', 'updates', 'mine']) {
+      await go(name)
+      assert(await one('.shop-main').evaluate(el => el.scrollWidth <= el.clientWidth), name)
+      await shot('mobile-' + name)
+    }
+    await go('games')
+    await click('.shop-tile')
+    await one('.shop-stage').waitFor()
     await shot('mobile-detail')
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-    await click('.shop-actions button')
     await click('.shop-back')
-    await wait('.shop-row')
+    await wait('.shop-tile')
     await click('.win:has(.shop) .wx')
-    // Without the internet the computer still shows what is on the device.
+    // Without the internet the computer still shows what is on the device, and takes it away.
     online = false
     await click(store)
     await wait('.shop-row')
-    assert.equal(await page.locator('.shop-row').count(), 3)
-    await shows(one('.shop-list'), TEXTS[language].shopOffline)
+    assert.equal(await count('.shop-row'), 3)
+    assert.equal(await count('.shop-nav button'), 1)
+    await shows(one('.shop-notice'), text.shopOffline)
     await shot('mobile-offline')
+    await click('[data-key^="rm-"]')
+    await click('.shop-ask .danger')
+    await page.locator('.shop-toast:not([hidden])').waitFor()
+    assert.equal(await count('.shop-row'), 2)
     assert.deepEqual(errors, [])
-    console.log(language, 'install, remove, stop, update, independent window, mobile and offline passed')
+    console.log(language, 'shelves, install, remove, stop, update all, independent window, mobile and offline passed')
   } finally {
     await page.close()
     await portal.close()
@@ -471,13 +504,16 @@ async function testInstall(browser, language, storeFlash) {
   const origin = 'http://sumi.local:' + portal.server.address().port
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(7000)
-  const index = published()
+  const index = published(), text = TEXTS[language]
   const version = id => index.apps.find(a => a.id === id).versions[0]
-  const files = new Map(['snake', 'level'].map(id => [upstream + version(id).file, readFileSync(join(__dirname, '../..', version(id).file))]))
+  const files = new Map(['snake', 'level', 'calculator', 'torch', 'slide2048'].map(id =>
+    [upstream + version(id).file, readFileSync(join(__dirname, '../..', version(id).file))]))
   const errors = [], external = [], writes = []
   page.on('pageerror', e => errors.push(e))
   const live = process.env.PORTAL_PUBLIC === '1' && language === 'pl'
   let scenario = 'valid', attempts = 0
+  const cut = new Set() // Packages that GitHub does not send.
+  let held = null // Until when it keeps them waiting first.
   const lost = new Set(['ask', 'answer']) // Once each, on the way there and on the way back.
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
   const shot = async name => {
@@ -491,7 +527,7 @@ async function testInstall(browser, language, storeFlash) {
         attempts++
         const offset = Number(url.searchParams.get('offset'))
         if (!offset && lost.delete('ask')) return route.fulfill({ status: 503, json: { error: 'busy' } })
-        await delay(scenario === 'stop' ? 350 : 90)
+        await delay(scenario === 'stop' ? 350 : scenario === 'valid' ? 90 : 20)
         writes.push({ offset, data: r.postDataBuffer() })
         if (offset === 4096 && lost.delete('answer')) {
           await route.fetch({ url: r.url().replace('sumi.local', '127.0.0.1'), headers: { ...await r.allHeaders(), host: url.host } })
@@ -509,6 +545,7 @@ async function testInstall(browser, language, storeFlash) {
       newer.apps.find(a => a.id === 'weather').versions[0].sha256 = 'f'.repeat(64)
       return fulfil(route, { json: newer })
     }
+    if (r.url().startsWith(upstream + 'apps/')) return fulfil(route, { body: readFileSync(join(__dirname, '../..', r.url().slice(upstream.length))) })
     const original = files.get(r.url())
     if (!original) {
       errors.push('unexpected external request')
@@ -518,6 +555,11 @@ async function testInstall(browser, language, storeFlash) {
       await delay(800)
       return route.abort()
     }
+    if (cut.has(r.url().slice(upstream.length).split('/')[1])) {
+      await held
+      await delay(200)
+      return route.abort()
+    }
     if (live && scenario === 'valid') return route.continue()
     const body = Buffer.from(original)
     if (scenario === 'bad') body[100] ^= 1
@@ -525,16 +567,16 @@ async function testInstall(browser, language, storeFlash) {
   })
   const one = selector => page.locator(selector).first()
   const click = selector => one(selector).click()
-  const ready = '.shop-state > button.white', confirm = '.shop-actions button:last-child'
-  const search = text => one('.shop-search input').fill(text)
-  const problem = async (key, app) => {
-    await one('.shop-state [role=alert]').waitFor()
-    await shows(one('.shop-state'), TEXTS[language][key])
-    await click('.shop-state button')
-    await one(ready).waitFor()
-    await search(app)
+  const search = text => one('.shop-find input').fill(text)
+  const go = name => click(`[data-key="nav-${name}"]`)
+  const act = id => click(`.shop-row [data-key="act-${id}"]`)
+  const said = async (key, values = {}) => {
+    const want = Object.entries(values).reduce((s, [k, v]) => s.replace(`{${k}}`, v), text[key])
+    await page.locator('.shop-toast:not([hidden])').getByText(want, { exact: true }).waitFor({ timeout: 15000 })
   }
-  const mine = () => one('.shop-tabs button:nth-child(2) span').innerText()
+  const nameOf = id => { const a = index.apps.find(a => a.id === id); return a.names?.[language] || a.name }
+  const label = id => one(`.shop-row [data-key="act-${id}"]`).innerText()
+  const mine = () => one('[data-key="nav-mine"] span').innerText()
   try {
     await page.goto(origin)
     assert.equal(await page.evaluate(() => window.isSecureContext || !!window.crypto.subtle), false)
@@ -543,66 +585,87 @@ async function testInstall(browser, language, storeFlash) {
     await one('.pill .pill-part:text-is("USB")').waitFor()
     assert.equal(await page.locator('.pill .pill-part').count(), 2) // USB and battery
     await search('snake')
-    await click(ready)
-    await one(confirm).waitFor()
-    const label = await one('.shop-state').innerText()
-    assert.match(label, storeFlash ? /Internal storage/ : /microSD/)
-    assert(label.includes(version('snake').version))
-    await shot('confirm')
+    await click('.shop-open')
+    await one('.shop-stage').waitFor()
+    assert((await one('.shop-facts').innerText()).includes(version('snake').version))
+    await shot('details')
     const response = page.waitForResponse(r => r.url() === upstream + version('snake').file, { timeout: 30000 })
-    await click(confirm)
+    await click('.shop-act.big')
     assert.equal((await response).status(), 200)
-    await one('progress[value]:not([value="0"])').waitFor()
-    await shows(one('.shop-state'), TEXTS[language].shopSend)
+    await page.waitForFunction(() => parseInt(document.querySelector('.shop-act i')?.style.width) > 0)
+    await shows(one('[data-sent]'), text.shopSend)
     await shot('transfer')
-    await one(ready).waitFor()
-    await shows(one('.shop-state'), TEXTS[language].shopDone)
+    await said('shopReady', { name: nameOf('snake') })
+    await one('.shop-acts .shop-have').waitFor()
     assert.equal(attempts, writes.length + 1)
     assert.equal(lost.size, 0)
     assert.deepEqual(Buffer.concat(writes.map(x => x.data)), files.get(upstream + version('snake').file))
     writes.forEach((v, i) => assert.equal(v.offset, i * 2048))
-    assert.equal(external.length, 2)
+    // The catalogue, its pictures and one package.
+    const asked = external.map(r => r.url().slice(upstream.length)).filter(path => !path.endsWith('.png'))
+    assert.deepEqual(asked.sort(), ['apps/showcase.json', version('snake').file, 'sumios.json'].sort())
     for (const r of external) {
       const h = await r.allHeaders()
       for (const k of ['authorization', 'cookie', 'referer']) assert(!(k in h))
     }
     console.log(language, live ? 'real GitHub' : 'repository', version('snake').file, writes.length, 'pieces verified')
-    await click(ready)
-    await click('.shop-actions .danger')
-    await one(ready).waitFor()
+    await click('[data-key="rm"]')
+    await click('.shop-ask .danger')
+    await said('shopRemoved', { name: nameOf('snake') })
     assert.equal(await mine(), '3')
     const before = attempts
     scenario = 'cancel'
-    await click(ready)
-    await click(confirm)
-    await click('.shop-state button')
-    await problem('shopUSBStopped', 'snake')
+    await click('.shop-act.big')
+    await click('[data-key="halt"]')
+    await said('shopEnded', { name: nameOf('snake') })
     scenario = 'bad'
-    await click(ready)
-    await click(confirm)
-    await problem('shopFetchError', 'snake')
+    await click('.shop-act.big')
+    await one('.shop-note[role=alert]').waitFor()
+    await shows(one('.shop-note[role=alert]'), text.shopFetchError)
     assert.equal(attempts, before)
     scenario = 'stop'
-    await click(ready)
-    await click(confirm)
-    await one('progress[value]:not([value="0"])').waitFor()
-    await click('.shop-state button')
-    await problem('shopUSBStopped', 'level')
+    await click('.shop-act.big')
+    await page.waitForFunction(() => parseInt(document.querySelector('.shop-act i')?.style.width) > 0)
+    await click('[data-key="halt"]')
+    await said('shopEnded', { name: nameOf('snake') })
     assert.equal(await mine(), '3')
     scenario = 'update'
-    await click(ready)
-    await one(confirm).waitFor()
-    assert((await one('.shop-state').innerText()).includes(version('level').version))
-    await click(confirm)
-    await one(ready).waitFor()
-    await shows(one('.shop-state'), TEXTS[language].shopDone)
     if (!live) {
+      await go('all')
+      await act('weather')
+      await one('.shop-toast.bad').waitFor()
       await search('weather')
-      await click(ready)
-      await problem('shopUnknown', 'weather')
+      await click('.shop-open')
+      await shows(one('.shop-note[role=alert]'), text.shopUnknown)
+      // Two downloads cut in a row say that the network is gone. The third is not tried.
+      await go('all')
+      for (const id of ['snake', 'torch']) cut.add(id)
+      const sent = attempts
+      let release
+      held = new Promise(done => { release = done })
+      for (const id of ['snake', 'torch', 'slide2048']) await act(id)
+      assert.equal(await label('slide2048'), text.shopQueued)
+      release()
+      await one('.shop-toast.bad').waitFor()
+      assert.deepEqual(await Promise.all(['snake', 'torch', 'slide2048'].map(label)), [text.shopRetry, text.shopRetry, text.shopInstall])
+      assert.equal(attempts, sent)
+      cut.clear()
+      // One that fails does not stop the others.
+      cut.add('calculator')
+      await go('updates')
+      await click('[data-key="all"]')
+      await said('shopSome', { n: 1, total: 2, name: nameOf('calculator') })
+      await shows(one('.shop-row .bad'), text.shopFetchError)
+      await shot('one-failed')
+      cut.clear()
+      await act('calculator')
+      await said('shopReady', { name: nameOf('calculator') })
     }
+    // The list on the device has a Level before the one of the catalogue, and that is what there is.
+    await go('mine')
+    assert((await page.locator('.shop-row').filter({ hasText: nameOf('level') }).innerText()).includes(live ? '' : version('level').version))
     assert.deepEqual(errors, [])
-    console.log(language, 'lost answers, removal, fetch cancellation, damaged package, transfer cancellation, update passed')
+    console.log(language, 'lost answers, removal, fetch cancellation, damaged package, transfer cancellation, failures in a run passed')
   } finally {
     await page.close()
     await portal.close()
@@ -1358,13 +1421,16 @@ async function shortcuts(browser, language) {
     assert((await picture).ok())
     await paintEditor(page, language, press, shot)
     await press('Alt+w', 'Alt+6')
-    await el('.shop-row').waitFor()
-    await press('PageDown')
-    assert.match(await el('.shop-pager span').innerText(), /^2 /)
+    await el('.shop-nav button').waitFor()
     await press('Control+f')
-    await focused('.shop-search input')
+    await focused('.shop-find input')
+    await page.keyboard.type('snake')
     await press('ArrowDown')
-    await focused('.shop-row')
+    await focused('.shop-open')
+    await press('Enter')
+    await el('.shop-head').waitFor()
+    await press('Escape')
+    await focused('.shop-open')
     await press('Alt+w', 'Alt+7')
     await el('.pref-tabs button').first().focus()
     await press('ArrowRight')
@@ -1396,7 +1462,7 @@ async function main() {
   ;({ TEXTS } = await import('../../components/portal/text/load.mjs'))
   const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_BIN, args: ['--mute-audio', '--host-resolver-rules=MAP sumi.local 127.0.0.1'] })
   try {
-    const languages = Object.keys(TEXTS)
+    const languages = process.argv[2] ? process.argv.slice(2) : Object.keys(TEXTS)
     for (const l of languages) await shortcuts(browser, l)
     for (const l of languages) await testInstall(browser, l, l === 'en')
     for (const l of languages) await test(browser, l, l === 'en')

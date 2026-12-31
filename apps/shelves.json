@@ -1,0 +1,23 @@
+{
+  "featured": [
+    "fishing",
+    "synth",
+    "gba",
+    "remote",
+    "nami"
+  ],
+  "new": {
+    "version": "0.1.0-alpha.10",
+    "apps": [
+      "gba",
+      "pce",
+      "search",
+      "slide2048",
+      "sms",
+      "snes",
+      "sushi",
+      "toolkit",
+      "torch"
+    ]
+  }
+}

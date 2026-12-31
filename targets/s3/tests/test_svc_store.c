@@ -291,16 +291,15 @@ static void device(bool card)
     memset(room, 0xa5, SVC_STORE_ROOM);
 }
 
-static link_store_t show(uint32_t page, bool fetch)
+static link_store_t show(const char *language)
 {
-    svc_store_look(room, "pl", page, fetch);
-    int state = now_().state;
-    CHECK(state == LINK_STORE_CONNECTING || (!fetch && state == LINK_STORE_READING));
+    svc_store_look(room, language);
+    CHECK_EQ(now_().state, LINK_STORE_CONNECTING);
     drive(NULL);
     return now_();
 }
 
-static link_store_t look(void) { return show(0, true); }
+static link_store_t look(void) { return show("pl"); }
 
 static const link_app_t *offer(const char *id)
 {
@@ -435,7 +434,6 @@ static void offers(void)
 
     link_store_t f = look();
     CHECK_EQ(f.state, LINK_STORE_READY);
-    CHECK_EQ(f.total, 3);
     CHECK_EQ(f.count, 3);
     CHECK(f.token && f.apps);
     const link_app_t *o = offer("clock");
@@ -444,7 +442,7 @@ static void offers(void)
     CHECK(!strcmp(o->version, "1.10.0") && !o->have[0] && !o->card && o->api == SUMIOS_API && o->size == PACKAGE);
     CHECK(o->newer_system && !o->incompatible);
     CHECK(!strcmp(o->name, "Zegar") && !strncmp(o->summary, "Czas w innych miastach", 22));
-    CHECK(o->icon_size == 9 && !memcmp(o->icon, a + sizeof(os_package_t), 9));
+    CHECK(o->icon && !memcmp(o->icon, a + sizeof(os_package_t), 9));
     o = offer("radio");
     REQUIRE(o);
     CHECK(o->state == LINK_APP_TOO_NEW && !strcmp(o->version, "3.0.0") && !strcmp(o->summary, "My own words"));
@@ -456,19 +454,16 @@ static void offers(void)
     FAILED(f, LINK_STORE_STOPPED);
     CHECK_EQ(shared->requests, before);
 
-    svc_store_look(room, "ru", 0, false);
-    drive(NULL);
+    show("ru");
     CHECK(!strcmp(offer("clock")->name, "The clock") &&
           !strcmp(offer("clock")->summary, "Мировое время, таймер, секундомер и Pomodoro."));
     CHECK(!strcmp(offer("radio")->summary, "My own words"));
 
     /* A name from the index and a translated summary. English keeps the source. */
-    svc_store_look(room, "de", 0, false);
-    drive(NULL);
+    show("de");
     CHECK(!strcmp(offer("clock")->name, "Uhr") &&
           !strcmp(offer("clock")->summary, "Weltuhr, Timer, Stoppuhr und Pomodoro"));
-    svc_store_look(room, "en", 0, false);
-    drive(NULL);
+    show("en");
     CHECK(!strcmp(offer("clock")->name, "The clock") && !strncmp(offer("clock")->summary, "The time", 8));
 }
 
@@ -478,6 +473,7 @@ static void disagreement(void)
     static const char *const bad_files[] = {
         "https://example.com/snake.app", "http://example.com/a", "/store/snake.app", "../other/HEAD/store/snake.app",
         "store/../../../x.app", "//example.com/a.app", "store/snake.app?x", "", "store/sn%61ke.app",
+        "store/snake/1.0.1.app", "store/snakes/1.0.0.app", "store/snake/1.0.0.app ",
     };
     enum { ID, VERSION, SIZE, SHA, FILES, KINDS = FILES + sizeof bad_files / sizeof *bad_files };
     for (unsigned kind = 0; kind < KINDS; ++kind) {
@@ -504,7 +500,6 @@ static void disagreement(void)
         publish();
         link_store_t f = look();
         CHECK_EQ(f.state, LINK_STORE_READY);
-        CHECK_EQ(f.total, 2);
         CHECK_EQ(f.count, 2);
         CHECK(!offer("snake") && !offer("snakes") && state_of("level") == LINK_APP_NEW && state_of("tuner") == LINK_APP_NEW);
         if (test_failures)
@@ -525,7 +520,7 @@ static void disagreement(void)
         publish();
         link_store_t f = look();
         CHECK_EQ(f.state, LINK_STORE_READY);
-        CHECK_EQ(f.total, 1);
+        CHECK_EQ(f.count, 1);
         CHECK(offer("level") && !offer("snake"));
     }
 
@@ -539,8 +534,8 @@ static void disagreement(void)
     memcpy(strstr(name, "QQoKgsgK"), "AAAAAAAA", 8);
     memcpy(strstr(strstr(index_apps, "\"id\":\"snake\""), "QQoKgsgK"), "AAAAAAAA", 8);
     publish();
-    CHECK_EQ(look().total, 1);
-    CHECK(offer("snake") && !offer("snake")->icon_size);
+    CHECK_EQ(look().count, 1);
+    CHECK(offer("snake") && !offer("snake")->icon);
 }
 
 /* An app without an author is official, so a broken one is no offer. */
@@ -567,7 +562,7 @@ static void authors(void)
         on_list("snake", "1.0.0", PACKAGE, a);
         in_index("snake", all[i].json, says("1.0.0", SUMIOS_API, PACKAGE, a, "store/snake/1.0.0.app"));
         publish();
-        CHECK_EQ(look().total, 1 + all[i].good);
+        CHECK_EQ(look().count, 1 + all[i].good);
         CHECK(offer("level") && !offer("level")->author[0]);
         const link_app_t *o = offer("snake");
         CHECK(!o == !all[i].good && (!o || strlen(o->author) == 31));
@@ -944,7 +939,7 @@ static void failures(bool card)
     drive(NULL);
     still(card);
 
-    /* A choice from a page that no longer shows, and one of nothing. */
+    /* A choice from a list that no longer shows, and one of nothing. */
     before_update(card);
     unsigned before = shared->requests;
     svc_store_install(0, now_().token + 1);
@@ -1139,7 +1134,7 @@ static void power_cuts(bool card)
         memcpy(part, flash_then, sizeof part);
         files_disk = card_then;
         s3_apps_start(&board, 200);
-        REQUIRE(show(0, false).state == LINK_STORE_READY && state_of("level") == LINK_APP_UPDATE);
+        REQUIRE(look().state == LINK_STORE_READY && state_of("level") == LINK_APP_UPDATE);
         power = k + 1;
         install("level", NULL);
         power = -1;
@@ -1182,7 +1177,7 @@ static void card_cuts(void)
         memcpy(part, flash_then, sizeof part);
         files_disk = card_then;
         s3_apps_start(&board, 200);
-        REQUIRE(show(0, false).state == LINK_STORE_READY && state_of("level") == LINK_APP_UPDATE);
+        REQUIRE(look().state == LINK_STORE_READY && state_of("level") == LINK_APP_UPDATE);
         last_write = model.fail_write = model.writes + k;
         install("level", stops);
         model.fail_write = 0;
@@ -1200,72 +1195,56 @@ static void card_cuts(void)
     printf("%u card cuts: %u before, %u after, %u with both\n", all, old, new, both);
 }
 
-/* ---- Pages ------------------------------------------------------------------- */
+/* ---- The whole source at once ------------------------------------------------- */
 
 static void put_in_flash(unsigned page, const uint8_t *data)
 {
     memcpy(part + page * OS_APP_PAGE, data, ((const os_package_t *)(const void *)data)->size);
 }
 
-static void pages(void)
+/* As many as the list has room for, each with a long summary. All of them come with one download. */
+static void everything(void)
 {
-    enum { APPS = 20 };
-    static uint8_t *data[APPS];
+    enum { APPS = 60 };
+    static const char lorem[] = "A summary of an ordinary length, as most of the apps have one";
     nothing();
     device(false);
     for (unsigned i = 0; i < APPS; ++i) {
-        char id[16];
+        char id[16], more[200];
         snprintf(id, sizeof id, "app-%02u", i);
-        data[i] = simple(id, "1.0.0");
+        uint8_t *data = make(id, "1.0.0", 1024, SUMIOS_API);
+        char file[64];
+        snprintf(file, sizeof file, "store/%s/1.0.0.app", id);
+        on_list(id, "1.0.0", 1024, data);
+        snprintf(more, sizeof more, "\"summary\":\"%s %u\",\"author\":\"Author %u\",", lorem, i, i);
+        in_index(id, more, says("1.0.0", SUMIOS_API, 1024, data, file));
     }
     publish();
-    link_store_t f = look();
-    CHECK(f.state == LINK_STORE_READY && f.total == APPS && f.count == 16 && !f.page);
-    REQUIRE(f.directory);
-    CHECK(!strcmp(f.directory[19].id, "app-19"));
-    CHECK(!strcmp(f.directory[19].name, "The app-19"));
-    CHECK(f.directory[19].page == 1 && f.directory[19].state == LINK_APP_NEW);
-    CHECK(offer("app-00") && offer("app-15") && !offer("app-16"));
-    uint32_t token = f.token;
     unsigned before = shared->requests;
-    f = show(1, false);
-    CHECK(f.state == LINK_STORE_READY && f.total == APPS && f.count == 4 && f.page == 1 && f.token != token);
-    CHECK_EQ(shared->requests, before + 1); /* The index alone. */
-    CHECK(offer("app-16") && offer("app-19") && !offer("app-15"));
-    f = show(2, false);
-    CHECK(f.state == LINK_STORE_READY && !f.count && f.total == APPS);
-
-    /* The updates come first, wherever they are on the list, and what is there
-     * last. The signed list alone tells the whole order here. */
-    nothing();
+    link_store_t f = look();
+    CHECK(f.state == LINK_STORE_READY && f.count == APPS);
+    CHECK_EQ(shared->requests, before + 3); /* The list, its signature and the index. */
     for (unsigned i = 0; i < APPS; ++i) {
-        char id[16];
+        char id[16], text[96];
         snprintf(id, sizeof id, "app-%02u", i);
-        simple(id, i >= 18 ? "1.1.0" : "1.0.0");
+        const link_app_t *a = offer(id);
+        REQUIRE(a);
+        snprintf(text, sizeof text, "%s %u", lorem, i);
+        CHECK(!strcmp(a->summary, text) && a->icon && a->state == LINK_APP_NEW);
+        snprintf(text, sizeof text, "Author %u", i);
+        CHECK(!strcmp(a->author, text));
     }
-    for (unsigned i = 0; i < 2; ++i)
-        put_in_flash(i, data[18 + i] = make(i ? "app-19" : "app-18", "1.0.0", 1024, SUMIOS_API));
-    put_in_flash(2, make("app-00", "1.0.0", 1024, SUMIOS_API));
-    s3_apps_start(&board, 200);
-    publish();
-    before = shared->requests;
-    f = look();
-    CHECK(f.total == APPS && f.count == 16 && state_of("app-18") == LINK_APP_UPDATE && state_of("app-19") == LINK_APP_UPDATE);
-    CHECK_EQ(shared->requests, before + 3);
-    CHECK(!offer("app-00") && offer("app-14") && !offer("app-15"));
-    f = show(1, false);
-    CHECK(f.count == 4 && state_of("app-00") == LINK_APP_INSTALLED && offer("app-15") && !offer("app-18"));
 
-    /* Two of the newer versions need a newer system, and one is hidden. So the
-     * page is another one than the list says, and no app is on none or both. */
+    /* What is here of each, two of them with a newer version, one that needs a newer system and
+     * one that the index leaves out. */
     nothing();
-    for (unsigned i = 0; i < APPS; ++i) {
+    for (unsigned i = 0; i < 20; ++i) {
         char id[16], file[64];
         snprintf(id, sizeof id, "app-%02u", i);
         if (i == 3) {
             on_list(id, "1.0.0", PACKAGE, make(id, "1.0.0", PACKAGE, SUMIOS_API));
-        } else if (i < 18) {
-            simple(id, "1.0.0");
+        } else if (i != 17) {
+            simple(id, i >= 18 ? "1.1.0" : "1.0.0");
         } else {
             uint8_t *newer = make(id, "1.1.0", PACKAGE, SUMIOS_API + 1);
             on_list(id, "1.1.0", PACKAGE, newer);
@@ -1273,34 +1252,125 @@ static void pages(void)
             in_index(id, "", says("1.1.0", SUMIOS_API + 1, PACKAGE, newer, file));
         }
     }
+    for (unsigned i = 0; i < 3; ++i) {
+        static const char *const here[] = {"app-00", "app-18", "app-19"};
+        put_in_flash(i, make(here[i], "1.0.0", 1024, SUMIOS_API));
+    }
+    s3_apps_start(&board, 200);
     publish();
-    before = shared->requests;
     f = look();
-    CHECK(f.total == APPS - 1 && f.count == 16);
-    REQUIRE(f.directory);
-    for (unsigned i = 0; i < f.total; ++i) {
-        const link_store_item_t *item = &f.directory[i];
-        CHECK(strcmp(item->id, "app-03"));
-        CHECK((item->page == 0) == (offer(item->id) != NULL));
+    CHECK_EQ(f.count, 19);
+    CHECK(!offer("app-03"));
+    CHECK(state_of("app-00") == LINK_APP_INSTALLED && state_of("app-01") == LINK_APP_NEW);
+    CHECK(state_of("app-17") == LINK_APP_TOO_NEW && offer("app-17")->incompatible);
+    CHECK(state_of("app-18") == LINK_APP_UPDATE && state_of("app-19") == LINK_APP_UPDATE);
+    /* One update after the other from the same list. */
+    package("app-18", "1.1.0", bytes_of[18]);
+    package("app-19", "1.1.0", bytes_of[19]);
+    CHECK_EQ(install("app-18", NULL).state, LINK_STORE_DONE);
+    CHECK(now_().token == f.token && state_of("app-19") == LINK_APP_UPDATE);
+    CHECK_EQ(install("app-19", NULL).state, LINK_STORE_DONE);
+    CHECK(now_().token == f.token && state_of("app-18") == LINK_APP_INSTALLED && state_of("app-19") == LINK_APP_INSTALLED);
+    CHECK(!strcmp(in_flash("app-18"), "1.1.0") && !strcmp(in_flash("app-19"), "1.1.0"));
+}
+
+/* More text than there is room for: icons go first, and no app is missing. */
+static void full_list(void)
+{
+    char id[16], more[200], long_text[LINK_APP_SUMMARY_MAX + 1];
+    memset(long_text, 'x', LINK_APP_SUMMARY_MAX);
+    long_text[LINK_APP_SUMMARY_MAX] = 0;
+    nothing();
+    device(false);
+    static char row[512];
+    unsigned apps = 0;
+    /* The lines are as short as they can be, so that the most of them fit. */
+    for (; apps < 94; ++apps) {
+        snprintf(id, sizeof id, "%c%c", 'a' + apps / 26, 'a' + apps % 26);
+        made = 0;
+        uint8_t *data = make(id, "1.0", 1024, SUMIOS_API);
+        char file[64];
+        snprintf(file, sizeof file, "store/%s/1.0.app", id);
+        on_list(id, "1.0", 1024, data);
+        snprintf(more, sizeof more, "\"summary\":\"%s\",", long_text);
+        snprintf(row, sizeof row, "%s", says("1.0", SUMIOS_API, 1024, data, file));
+        /* Without the hosts, so that the index fits the buffer of this test. */
+        char *hosts = strstr(row, ",\"network\"");
+        strcpy(hosts, "}");
+        in_index(id, more, row);
     }
-    CHECK_EQ(shared->requests, before + 4); /* The index twice. */
-    char all[2][16][16];
-    memset(all, 0, sizeof all);
-    unsigned n = 0;
-    for (unsigned page = 0; page < 2; ++page) {
-        f = show(page, false);
-        CHECK_EQ(f.count, page ? 3 : 16);
-        for (unsigned i = 0; i < f.count; ++i) {
-            CHECK(strcmp(f.apps[i].id, "app-03"));
-            for (unsigned p = 0; p <= page; ++p)
-                for (unsigned k = 0; k < 16; ++k)
-                    CHECK(strcmp(all[p][k], f.apps[i].id));
-            memcpy(all[page][i], f.apps[i].id, 16);
-            ++n;
-        }
+    publish();
+    REQUIRE(strlen(list_text) + 80 > OFFICIAL_MAX);
+    link_store_t f = look();
+    CHECK(f.state == LINK_STORE_READY && f.count == apps);
+    unsigned texts = 0, icons = 0;
+    for (unsigned i = 0; i < f.count; ++i) {
+        CHECK(f.apps[i].name[0] && f.apps[i].summary && f.apps[i].author);
+        texts += !strcmp(f.apps[i].summary, long_text);
+        icons += f.apps[i].icon != NULL;
     }
-    CHECK_EQ(n, APPS - 1);
-    CHECK(state_of("app-18") == LINK_APP_INSTALLED && state_of("app-00") == LINK_APP_INSTALLED);
+    printf("a full list: %u apps, %u whole summaries, %u icons\n", apps, texts, icons);
+    CHECK(texts > 60);
+}
+
+/* What the index says of the shelves, and what the system knows without it. */
+static void shelves(void)
+{
+    nothing();
+    device(false);
+    uint8_t *a = make("alpha", "1.0.0", PACKAGE, SUMIOS_API), *b = make("beta", "1.0.0", PACKAGE, SUMIOS_API);
+    on_list("alpha", "1.0.0", PACKAGE, a);
+    on_list("beta", "1.0.0", PACKAGE, b);
+    in_index("alpha", "\"category\":\"sound\",", says("1.0.0", SUMIOS_API, PACKAGE, a, "store/alpha/1.0.0.app"));
+    in_index("beta", "\"category\":\"cooking\",", says("1.0.0", SUMIOS_API, PACKAGE, b, "store/beta/1.0.0.app"));
+    simple("fishing", "1.0.0");
+    simple("radio", "1.0.0");
+    simple("sushi", "1.0.0");
+    publish();
+    REQUIRE(look().count == 5);
+    /* The project's own have theirs from this build, and a category it does not know is no reason to
+     * hide an app. */
+    CHECK(offer("alpha")->category == LINK_SOUND && offer("beta")->category == LINK_TOOLS);
+    CHECK(offer("fishing")->category == LINK_GAMES && offer("radio")->category == LINK_SOUND);
+    CHECK(offer("fishing")->featured == 1 && offer("sushi")->fresh && !offer("alpha")->featured && !offer("alpha")->fresh);
+
+    /* The lists of the index are the ones that count, before the apps or behind them. */
+    for (unsigned behind = 0; behind < 2; ++behind) {
+        publish();
+        static const char lists[] = "\"featured\":[\"beta\",\"nobody\",\"alpha\",\"beta\"],"
+                                    "\"new\":{\"version\":\"0.1.0\",\"apps\":[\"radio\"]}";
+        snprintf(index_text, sizeof index_text, "{\"format\":1%s%s,\"apps\":[%s]%s%s}", behind ? "" : ",",
+                 behind ? "" : lists, index_apps, behind ? "," : "", behind ? lists : "");
+        serve_clear();
+        serve(SOURCE "sumios.json", 200, index_text, strlen(index_text));
+        serve(SOURCE "updates/sumios-apps.list", 200, list_text, strlen(list_text));
+        serve(SOURCE "updates/sumios-apps.list.sig", 200, list_signature, sizeof list_signature);
+        REQUIRE(look().count == 5);
+        CHECK(offer("beta")->featured == 1 && offer("alpha")->featured == 2 && !offer("fishing")->featured);
+        CHECK(offer("radio")->fresh && !offer("sushi")->fresh && !offer("beta")->fresh);
+    }
+}
+
+/* A newer list comes in by another way while this one shows. The offer is not on it, so nothing
+ * installs. */
+static void replaced(void)
+{
+    nothing();
+    device(false);
+    uint8_t *a = simple("level", "1.1.0");
+    publish();
+    package("level", "1.1.0", a);
+    REQUIRE(look().state == LINK_STORE_READY);
+    nothing();
+    make("level", "1.1.0", PACKAGE, SUMIOS_API);
+    simple("level", "1.2.0");
+    ++number;
+    sign_list();
+    CHECK_EQ(s3_official_offer((const uint8_t *)list_text, strlen(list_text), list_signature, sizeof list_signature), OFFICIAL_OK);
+    unsigned before = shared->requests;
+    FAILED(install("level", NULL), LINK_STORE_DAMAGED);
+    CHECK_EQ(shared->requests, before);
+    CHECK(!in_flash("level")[0]);
 }
 
 /* Flash has a build from outside that the owner allowed, newer than the
@@ -1365,84 +1435,6 @@ static void outside(bool card, bool same, bool full)
     permitted = NULL;
 }
 
-/* A cache hit needs neither the network nor a write. Only an entire, parsed
- * index may replace the old one. A new list still changes the offers. */
-static void cached_pages(void)
-{
-    static const char path[] = "/SumiOS/store.idx";
-    nothing();
-    device(true);
-    for (unsigned i = 0; i < 21; ++i) {
-        char id[16];
-        snprintf(id, sizeof id, "app-%02u", i);
-        simple(id, "1.0.0");
-    }
-    publish();
-    REQUIRE(look().total == 21);
-    os_entry_t entry;
-    REQUIRE(os_look(path, &entry) && entry.size > strlen(index_text));
-    s3_files_release();
-    unsigned before = shared->requests, writes = model.writes;
-    link_online = false;
-    link_store_t f = show(1, false);
-    REQUIRE(f.state == LINK_STORE_READY && f.count == 5 && offer("app-20"));
-    CHECK(show(0, false).count == 16 && offer("app-00"));
-    CHECK_EQ(shared->requests, before);
-    CHECK_EQ(model.writes, writes);
-    link_online = true;
-    all_closed();
-
-    /* Even a valid JSON prefix and a changed checksum force a fresh download. */
-    os_file_t *cache = os_open(path, OS_APPEND);
-    REQUIRE(cache && os_write(cache, " ", 1) && os_close(cache));
-    s3_files_release();
-    REQUIRE(show(1, false).count == 5 && offer("app-20"));
-    CHECK_EQ(shared->requests, before + 1);
-    CHECK(show(0, false).count == 16);
-    CHECK_EQ(shared->requests, before + 1);
-
-    /* A failed refresh must leave the entire old file. */
-    nothing();
-    simple("radio", "1.0.0");
-    publish();
-    index_at->cut = index_at->size / 2;
-    CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
-    os_entry_t old;
-    REQUIRE(os_look(path, &old) && old.size == entry.size);
-    s3_files_release();
-    all_closed();
-    index_at->cut = 0;
-    REQUIRE(look().total == 1 && offer("radio"));
-    CHECK(os_look(path, &entry) && entry.size < old.size);
-    s3_files_release();
-
-    /* Missing media while turning a page falls back to the source. */
-    model.disconnected = true;
-    before = shared->requests;
-    REQUIRE(show(0, false).count == 1 && !offer("radio")->card);
-    CHECK_EQ(shared->requests, before + 1);
-    model.disconnected = false;
-    volume_release();
-    REQUIRE(os_remove(path));
-    static const char mine[] = "another file with the same name";
-    cache = os_open(path, OS_WRITE);
-    REQUIRE(cache && os_write(cache, mine, sizeof mine) && os_close(cache));
-    s3_files_release();
-    REQUIRE(look().count == 1);
-    char bytes[sizeof mine];
-    cache = os_open(path, OS_READ);
-    REQUIRE(cache && os_read(cache, bytes, sizeof bytes) == sizeof bytes && os_close(cache));
-    CHECK(!memcmp(bytes, mine, sizeof bytes));
-    s3_files_release();
-
-    /* Failure to allocate space for a cache is not a store error. */
-    device(true);
-    fill_card(0);
-    REQUIRE(look().count == 1 && offer("radio"));
-    CHECK(!os_look(path, &entry));
-    all_closed();
-}
-
 #ifdef S3_STORE_DEV
 /* Real signed files served over local TLS. No firmware package table. */
 #define REF_PATH "/repos/Arkazzae/SumiOS/git/ref/heads/dev"
@@ -1487,11 +1479,15 @@ static void from_dev(bool card)
         memset(room, 0xa5, SVC_STORE_ROOM);
         unsigned before = shared->requests;
         index->status = 404;
-        REQUIRE(look().total == list.total);
+        REQUIRE(look().count == list.count);
         CHECK_EQ(shared->requests, before + 3);
-        REQUIRE(show(1, false).state == LINK_STORE_READY);
-        CHECK_EQ(shared->requests, before + 3);
+        /* A byte more at its end, and the file counts for nothing. */
+        os_file_t *cache = os_open("/SumiOS/store-dev.idx", OS_APPEND);
+        REQUIRE(cache && os_write(cache, " ", 1) && os_close(cache));
+        s3_files_release();
+        CHECK_EQ(look().state, LINK_STORE_UNREACHABLE);
         index->status = 200;
+        REQUIRE(look().count == list.count);
         /* Same packages, new revision: do not keep old descriptions. */
         dev_revision = "1123456789abcdef0123456789abcdef01234567";
         shared->bodies[tip->at + (size_t)(strstr(ref, DEV_SHA) - ref)] = '1';
@@ -1521,23 +1517,19 @@ static void from_dev(bool card)
         REQUIRE(list.state == LINK_STORE_READY);
         CHECK_EQ(shared->refs, 2);
     }
-    REQUIRE(list.total >= sizeof names / sizeof *names);
+    REQUIRE(list.count >= sizeof names / sizeof *names);
     REQUIRE(s3_official_sequence() > 0);
     for (unsigned i = 0; i < sizeof names / sizeof *names; ++i) {
         const char *id = names[i];
         official_entry_t newest;
         REQUIRE(s3_apps_newest(id, &newest)); /* The Portal's offer. */
-        for (unsigned k = 0; k * LINK_APPS_MAX < list.total; ++k) {
-            list = show(k, false);
-            REQUIRE(list.state == LINK_STORE_READY);
-            if (offer(id))
-                break;
-        }
         const link_app_t *app = offer(id);
         REQUIRE(app && app->state == LINK_APP_NEW && app->card == card);
         CHECK(!strcmp(app->version, newest.version));
-        CHECK(!memcmp(app->sha256, newest.sha256, 32));
-        resource_t *file = serve_dev(app->file);
+        CHECK_EQ(app->size, newest.size);
+        char path[64];
+        snprintf(path, sizeof path, "store/%s/%s.app", id, newest.version);
+        resource_t *file = serve_dev(path);
         if (!i) {
             shared->bodies[file->at + file->size - 1] ^= 1;
             FAILED(install(id, NULL), LINK_STORE_DAMAGED);
@@ -1555,7 +1547,7 @@ static void from_dev(bool card)
         CHECK_EQ(opens(id), S3_APPS_READY);
         printf("dev Store: %s %s on %s\n", id, newest.version, card ? "SD" : "flash");
     }
-    CHECK_EQ(shared->refs, card ? 4 : 2);
+    CHECK_EQ(shared->refs, card ? 6 : 2);
     REQUIRE(svc_store_close());
 }
 #endif
@@ -1586,8 +1578,10 @@ int main(void)
     failures(true);
     cards();
     rooms();
-    pages();
-    cached_pages();
+    everything();
+    full_list();
+    shelves();
+    replaced();
     for (int i = 0; i < 8; ++i)
         outside(i & 1, i & 2, i & 4);
     power_cuts(false);

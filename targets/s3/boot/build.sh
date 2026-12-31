@@ -107,13 +107,21 @@ if [ "$#" -eq 1 ]; then
     "$python" -BS "$unit/ota_vectors.py" "$ota" --board "$out/cardputer/with-apps"
     # The installer and the entire signed update must fit in one system
     # slot. Like the card session, the installer works offline. Only the
-    # installer omits the Portal pages and the sensor program. The update carries the full board.
+    # installer omits the Portal pages, accelerometer program and the
+    # tiles of apps that it does not have. The update carries the full board.
     grep -v 'portal_web\.c\.o$' "$shared/objects" > "$ota/objects"
+    "$python" -BS boot/few_tiles.py "$ota/tiles"
+    rm -rf "$ota/shell"
+    mkdir "$ota/shell"
+    cp "$out"/shell/board/s3shell-*.o "$ota/shell"
+    rm "$ota/shell/s3shell-ui-launcher.c.o"
     board_objects="$ota/objects"
+    board_shell="$ota/shell"
     board_boot "$ota" --apps --virtual-card boot/input.c boot/ota.c boot/ota.S boot/no_pages.c \
-        -DS3_ADC_TEST -include "$ota/key.h" -Wl,--wrap=s3_home_render,--wrap=bmi270_step
+        "$ota/tiles/launcher.c" -I../../components/ui/src -DS3_ADC_TEST -include "$ota/key.h" -Wl,--wrap=s3_home_render,--wrap=bmi270_step
     sh boot/loader/build.sh "$ota/primary.bin" "$ota/rescue.bin" "$ota" --ota "$ota/key.h"
     board_objects="$out/services/objects"
+    board_shell=
     ram_plan=1536
     board_boot "$dir/transfer" --apps --virtual-card boot/input.c boot/transfer.c \
         -Wl,--wrap=s3_transfer_usb

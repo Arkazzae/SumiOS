@@ -44,6 +44,8 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
 {
   "format": 1,
   "name": "Example apps",
+  "featured": ["snake"],
+  "new": {"version": "0.1.0-alpha.12", "apps": ["snake"]},
   "apps": [
     {
       "id": "snake",
@@ -52,6 +54,7 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
       "summary": "Eat, grow, do not bite yourself",
       "author": "Ola",
       "group": "games",
+      "category": "games",
       "versions": [
         {
           "version": "1.3.0",
@@ -78,8 +81,10 @@ A store reads `https://raw.githubusercontent.com/owner/repository/HEAD/sumios.js
 - It is a plain file, not the GitHub API, whose limits are low for devices without an account.
 - `versions` come newest first. The Store selects the latest compatible version using `api` (the [app interface](versioning.md)) and `needs`.
 - `needs` is the minimum number of SDK service slots required by the app. The publisher reads it from the package header. A device checks both `api` and `needs` before downloading and again before installation. If an older index omits `needs`, the package header still decides.
-- `file` is relative to `sumios.json`, or a full `https` address for packages kept somewhere else.
+- `file` is relative to `sumios.json`, or a full `https` address for packages kept somewhere else. In the official source it is always `store/<id>/<version>.app`, and both Stores take nothing else.
 - `group` is `none`, `games` or `emulators`. `names` may be empty, and `summary` has at most 127 bytes.
+- `category` is the shelf of the Store the app is on: `games`, `emulators`, `sound`, `daily`, `knowledge`, `media`, `servers` or `tools`. `publish.py` copies it from [`app.json`](reference/app-json.md). An app without one that a store knows goes to its `group`, or else to the tools.
+- `featured` lists the ids the Store shows first, in this order and at most eight. `new` lists the apps that came with a release. Both come from [`apps/shelves.json`](../apps/shelves.json) and may be missing.
 - `author` says who made an app from outside the project, in 1 to 31 bytes. `publish.py` copies it from [`app.json`](reference/app-json.md). An app without it is the project's own, and the Store calls it official. A device does not offer an app whose `author` is empty, too long or not a text. Systems up to 0.1.0-alpha.9 ignore it.
 - `icon` is the package's packed icon, in the format of [`gfx/path.h`](../components/gfx/include/gfx/path.h), so that one download shows the whole list. It is base64 in strings of at most 252 characters, each of which a device decodes on its own, and at most 512 bytes in all. It is an empty list for an app without an icon.
 - `sources` is a hash of what the package was made from. Devices ignore it.
@@ -92,6 +97,7 @@ The packages of the official apps are in `store/`, one file for each version, an
 
 - A version is built once. Its package is never made again or replaced, even when the SDK or the compiler changes. A window in the Portal is made with it, as `store/<id>/<version>.portal`, and never made again either. An app that wants such a change gets it with a higher version. Publishing and `--check` refuse a file in `store/` whose checksum is not the one in the index.
 - The C files and headers, the texts, `app.json` without its version and the icon are the app's sources. If they differ from what the newest published version was made from, the version has to be higher. Tests and pictures do not count.
+- `category` in `app.json` and the lists in [`apps/shelves.json`](../apps/shelves.json) need no higher version. Change them and run `publish.py`: it writes them into the index and leaves the packages alone.
 - An older version leaves the index and `store/` when a newer version with the same `api` runs with the same or fewer SDK services. A package that still serves older firmware stays available.
 - `--list` shows what is published and what waits, and the table at the end of [`apps/README.md`](../apps/README.md) says the same.
 

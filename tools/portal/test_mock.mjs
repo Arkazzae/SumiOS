@@ -646,7 +646,7 @@ test('launcher lists installed apps only and accepts only a paired launch by id'
   const token = await pairNew()
   const { apps, next } = (await call('GET', path, { token })).json
   assert.deepEqual(apps.map(a => a.id), ['calculator', 'notes', 'level'])
-  assert(apps.every(a => a.name && a.icon))
+  assert(apps.every(a => a.name && a.icon && /^\d+\.\d+\.\d+/.test(a.version)))
   assert.equal(next, 0)
   assert.equal((await call('GET', path + '?offset=1', { token })).json.apps[0].id, 'notes')
   assert.equal((await call('GET', path + '?offset=4', { token })).status, 400)
@@ -699,9 +699,58 @@ test('Store takes the catalogue as it is published and only offers what this sys
   assert.deepEqual(offers(snake([]), 4), [])
   for (const wrong of [null, {}, { format: 2, apps: [] }, { format: 1, apps: {} }]) assert.throws(() => offers(wrong, 4))
   await setLanguage('pl', TEXTS.pl)
-  assert.equal(results(offers(index, 4), new Set(), false, 'waz', 0)[0]?.id, 'snake')
+  assert.equal(results(offers(index, 4), 'waz')[0]?.id, 'snake')
   await setLanguage('en')
-  assert.equal(results(apps, new Map([['qr', {}]]), true, '', 3)[0].id, 'qr')
+  assert.equal(results(apps, 'SNA')[0].id, 'snake')
+  assert.deepEqual(results(apps, 'nosuchapp'), [])
+  // A category finds its apps too, after those with the word in their name.
+  const servers = apps.filter(a => a.category === 'servers').map(a => a.id)
+  assert(servers.length)
+  assert.deepEqual(results(apps, 'servers').map(a => a.id).filter(id => servers.includes(id)).sort(), servers.sort())
+})
+
+test('Store puts every app on a shelf that has a name', async () => {
+  const { CATEGORIES, offers } = await import('../../components/portal/web/win-store.js')
+  const index = JSON.parse(readFileSync(new URL('../../sumios.json', import.meta.url)))
+  const apps = offers(index, 6)
+  assert.deepEqual([...new Set(apps.map(a => a.category))].sort(), [...CATEGORIES].sort())
+  for (const id of CATEGORIES) assert(TEXTS.en['shopCat_' + id], id)
+  const one = more => offers({ format: 1, apps: [{ id: 'a', name: 'A', versions: [{ version: '1', api: 1, size: 9 }], ...more }] }, 1)[0].category
+  assert.equal(one({ category: 'sound' }), 'sound')
+  assert.equal(one({ category: 'from-later' }), 'tools')
+  assert.equal(one({}), '') // An index from before the categories.
+})
+
+test('Store orders versions as the Cardputer does', async () => {
+  const { compareVersions } = await import('../../components/portal/web/win-store.js')
+  const order = ['1.0.0-alpha.9', '1.0.0-alpha.10', '1.0.0-beta.1', '1.0.0', '1.0.1', '1.2.0', '1.10.0', '2.0.0-rc.1', '2.0.0']
+  for (const [i, a] of order.entries()) {
+    for (const [j, b] of order.entries()) assert.equal(Math.sign(compareVersions(a, b)), Math.sign(i - j), `${a} ${b}`)
+  }
+})
+
+test('Store picks a ground from a picture that white text stays readable on', async () => {
+  const { ground } = await import('../../components/portal/web/win-store.js')
+  const picture = (...colours) => Uint8ClampedArray.from(Array(300).fill(colours).flat(2))
+  const light = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map(c => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4).reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i], 0)
+  assert.deepEqual(ground(picture([0, 0, 0, 255], [240, 240, 240, 255])), ['#262930', '#1d2026']) // No colour in it.
+  for (const colour of [[255, 230, 0], [30, 120, 255], [0, 255, 120], [255, 60, 160], [150, 90, 40], [255, 255, 90]]) {
+    const two = ground(picture([...colour, 255], [0, 0, 0, 255]))
+    assert.equal(two.length, 2)
+    for (const c of two) assert(1.05 / (light(c) + .05) >= 7, `${colour} gives ${c}`)
+  }
+})
+
+test('Every published app has its icon in colour for the Store', async () => {
+  const response = await call('GET', '/app-icons.json')
+  assert.equal(response.status, 200)
+  assert.match(response.headers['content-type'], /application\/json/)
+  const packed = execFileSync(process.env.PYTHON || 'python3', [fileURLToPath(new URL('./pack.py', import.meta.url)), '--show', 'app-icons.json'])
+  assert.deepEqual(gunzipSync(response.raw), packed)
+  const icons = JSON.parse(packed)
+  const index = JSON.parse(readFileSync(new URL('../../sumios.json', import.meta.url)))
+  for (const { id } of index.apps) assert.match(icons[id] ?? '', /^<svg [^]+<\/svg>$/, id)
 })
 
 test('Portal texts match in Node, the firmware and the mock', async () => {

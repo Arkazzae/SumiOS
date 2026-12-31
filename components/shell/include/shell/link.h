@@ -238,10 +238,10 @@ enum { LINK_GUEST_CHOICE, LINK_GUEST_CAME_BACK, LINK_GUEST_FOR_UPDATE };
 enum { LINK_GUEST_SAME = 255 };
 
 enum {
-    LINK_APPS_MAX = 16,      /* One page of the store. */
+    LINK_APPS_MAX = 103,     /* As many as the signed list has room for. */
     LINK_APP_ICON_MAX = 512, /* Bytes of a packed icon, as tools/apps/publish.py allows. */
-    LINK_APP_FILE_MAX = 63, /* tools/apps/publish.py makes at most 41 bytes. */
     LINK_APP_SUMMARY_MAX = 127,
+    LINK_FEATURED_MAX = 8, /* As there. */
 };
 
 typedef enum {
@@ -251,34 +251,40 @@ typedef enum {
     LINK_APP_TOO_NEW,   /* Not installed, and every version needs a newer system. */
 } link_app_state_t;
 
+/* What an app is for, in the order of the shelves and of CATEGORIES in tools/apps/publish.py. An
+ * app whose category this system does not know is a tool, so that none is missing. */
+typedef enum {
+    LINK_GAMES,
+    LINK_EMULATORS,
+    LINK_SOUND,
+    LINK_DAILY,
+    LINK_KNOWLEDGE,
+    LINK_MEDIA,
+    LINK_SERVERS,
+    LINK_TOOLS,
+    LINK_CATEGORIES,
+} link_category_t;
+
 /* An app of the store: the version offered to this system, or the newest one if none is. */
 typedef struct {
     char id[16];
     char name[32]; /* In the language of the device. */
-    char author[32]; /* Empty for the project's own apps. */
-    char summary[LINK_APP_SUMMARY_MAX + 1];
     char version[16], have[16]; /* Offered, and installed or "". */
-    uint8_t state;              /* link_app_state_t */
-    bool card;                  /* Installed on microSD, or the target of a new install. */
-    bool card_error;            /* Cannot check the card. */
-    bool card_foreign;          /* The file is not managed by the store. */
-    bool incompatible;         /* The offered package needs unavailable SDK services or API. */
-    bool newer_system;         /* A more recent version needs a newer system. */
-    uint16_t api;               /* The interface of the version offered. */
+    const char *summary;        /* At most LINK_APP_SUMMARY_MAX bytes, or "". */
+    const char *author;         /* At most 31 bytes, or "" for the project's own apps. */
+    const uint8_t *icon;        /* A path, see gfx/path.h, or NULL. */
     uint32_t size;              /* Bytes of the package. */
-    uint16_t icon_size;         /* 0 for none. */
-    uint8_t icon[LINK_APP_ICON_MAX];
-    /* For the system: the package, relative to the index or a full address, and its hash. */
-    char file[LINK_APP_FILE_MAX + 1];
-    uint8_t sha256[32];
+    uint16_t api;               /* The interface of the version offered. */
+    uint8_t state;              /* link_app_state_t */
+    uint8_t category;           /* link_category_t */
+    uint8_t featured;           /* Its place among the featured apps from 1 on, or 0. */
+    bool fresh : 1;             /* New in the Store. */
+    bool card : 1;              /* Installed on microSD, or the target of a new install. */
+    bool card_error : 1;        /* Cannot check the card. */
+    bool card_foreign : 1;      /* The file is not managed by the store. */
+    bool incompatible : 1;      /* The offered package needs unavailable SDK services or API. */
+    bool newer_system : 1;      /* A more recent version needs a newer system. */
 } link_app_t;
-
-/* Names from the entire index for local search. Only the full offers on the loaded page
- * can be acted on. */
-typedef struct {
-    char id[16], name[32];
-    uint8_t state, page;
-} link_store_item_t;
 
 /* The store, from opening it until it is closed. */
 typedef enum {
@@ -287,7 +293,6 @@ typedef enum {
     LINK_STORE_CHECKING,   /* Reading the list. */
     LINK_STORE_OFFLINE,    /* Wi-Fi is off, or no network answered. */
     LINK_STORE_UNREACHABLE,
-    LINK_STORE_READING,    /* A local page turn, leave the last frame on the panel. */
     LINK_STORE_READY,
     LINK_STORE_DOWNLOADING, /* App `app`. */
     LINK_STORE_WRITING,     /* Its last bytes are checked and the first word is written. */
@@ -310,14 +315,13 @@ typedef enum {
 typedef struct {
     uint8_t state, why; /* link_store_state_t, and link_store_why_t while LINK_STORE_FAILED. */
     uint8_t app;        /* What an install is about, a place in `apps`. */
-    uint8_t count;
-    uint16_t page, total;   /* Zero-based page, valid offers in the entire source. */
-    uint32_t token;         /* Identifies the offer list an action was chosen from. */
-    uint32_t done;          /* Bytes downloaded of it. */
-    uint32_t need_kb;       /* Room it needs, */
-    uint32_t most_kb;       /* and the most there is in one piece. */
-    const link_app_t *apps; /* Until the next look, page change or close. */
-    const link_store_item_t *directory; /* total items, same lifetime as apps, or NULL. */
+    uint8_t count;      /* Every app of the source that has an offer. */
+    bool on_card;       /* Whose room the two below are about: the card's, or that of flash. */
+    uint32_t token;     /* Identifies the offer list an action was chosen from. */
+    uint32_t done;      /* Bytes downloaded of it. */
+    uint32_t need_kb;   /* Room it needs, */
+    uint32_t most_kb;   /* and the most there is in one piece, also after a removal. */
+    const link_app_t *apps; /* Until the next look or close. */
 } link_store_t;
 
 /* The motion sensor, which runs only while its page is open. */
@@ -414,7 +418,6 @@ typedef enum {
     LINK_PORTAL,        /* The switch of the web portal, to `on`. */
     LINK_PORTAL_USB,    /* The USB switch of the same portal. */
     LINK_STORE_LOOK,    /* Opens the store, or reads the list again. */
-    LINK_STORE_PAGE,    /* Read the requested page. */
     LINK_STORE_INSTALL, /* App `app` of the list, or its update. */
     LINK_STORE_STOP,
     LINK_STORE_REMOVE, /* App `app`. Its saved values stay. */
@@ -444,7 +447,7 @@ typedef enum {
 } link_ask_t;
 
 typedef struct {
-    uint32_t token, page;
+    uint32_t token;
 } link_store_request_t;
 
 typedef struct {

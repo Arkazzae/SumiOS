@@ -5,5 +5,6 @@
   "version": "1.2.1",
   "summary": "Books in EPUB and TXT from the card",
   "opens": ["epub", "txt"],
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "media"
 }

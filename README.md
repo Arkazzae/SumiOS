@@ -24,7 +24,7 @@ It starts with six apps: Clock, Calculator, QR codes, Level, Keyboard and Mouse,
     <td width="33%" align="center"><img src="brand/screens/launcher.png" alt="A row of app tiles with Games selected"><br>Launcher</td>
   </tr>
   <tr>
-    <td width="33%" align="center"><img src="brand/screens/store.png" alt="The Store with AI Chat selected and four more apps below"><br>Store</td>
+    <td width="33%" align="center"><img src="brand/screens/store.png" alt="The Store with Fishing among the featured apps"><br>Store</td>
     <td width="33%" align="center"><img src="brand/screens/emulators.png" alt="Emulators with NES selected"><br>Emulators</td>
     <td width="33%" align="center"><img src="brand/screens/settings.png" alt="Settings with Wi-Fi selected"><br>Settings</td>
   </tr>

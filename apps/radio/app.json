@@ -4,5 +4,6 @@
   "names": {"pl": "Radio", "ru": "Радио", "es": "Radio", "fr": "Radio", "de": "Radio"},
   "version": "1.3.3",
   "summary": "Stations from the internet on a dial of covers",
-  "icon": "radio.svg"
+  "icon": "radio.svg",
+  "category": "sound"
 }

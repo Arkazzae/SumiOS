@@ -226,19 +226,21 @@ library_app_t library_app(const library_t *l, int i, const char *language)
     if (v & FLASH) {
         const os_package_t *p = catalog_app(&l->catalog, v & ~FLASH);
         const entry_t *e = twin(l, v & ~FLASH);
+        bool flash = !e || !wins(e, p);
         a = (library_app_t){p->id,
                             p->name,
                             p->name,
+                            flash ? p->version : e->version,
                             p->icon ? (const uint8_t *)p + p->icon : NULL,
                             os_package_group(p),
-                            !e || !wins(e, p),
+                            flash,
                             true};
         if (os_package_names(p))
             names = (const char *)p + os_package_names(p);
     } else {
         const entry_t *e = entry(l, v);
         a = (library_app_t){
-            e->id,    e->name, e->name, e->icon ? (const uint8_t *)e + e->icon : NULL,
+            e->id,    e->name, e->name, e->version, e->icon ? (const uint8_t *)e + e->icon : NULL,
             e->group, false,   false};
         if (e->names)
             names = (const char *)e + e->names;

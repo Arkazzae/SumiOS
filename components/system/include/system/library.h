@@ -136,6 +136,7 @@ typedef struct {
     const char *id;
     const char *name; /* In the language asked for if the app has it, otherwise in English. */
     const char *english;
+    const char *version; /* Of the one that opens. */
     const uint8_t *icon; /* NULL for none. See gfx/path.h. */
     uint8_t group;       /* os_group_t */
     bool flash;          /* Opens without the card. */

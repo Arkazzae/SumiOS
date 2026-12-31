@@ -4,5 +4,6 @@
   "names": {"pl": "Poziomica", "ru": "Уровень", "es": "Nivel", "fr": "Niveau", "de": "Wasserwaage"},
   "version": "1.2.3",
   "summary": "A spirit level, on an edge or lying down",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "tools"
 }

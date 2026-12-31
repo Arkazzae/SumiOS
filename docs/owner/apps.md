@@ -85,20 +85,35 @@ Background music and networking stop during emulation.
 
 On `dev`, the Store and USB Portal download new apps and updates from GitHub. Refresh the Store, select an app and choose **Update**. Each compatible app updates independently of the system. If the latest version needs a newer SumiOS, the app's page tells you. You can still open the installed version and download other apps.
 
-Connect to [Wi-Fi](wifi.md) and open **Store**. Use `←` and `→` to browse the shelf and `↑` and `↓` to switch pages. The selected app's description and size or update status appear above the icons.
+Connect to [Wi-Fi](wifi.md) and open **Store**. It has a shelf for **Featured** apps, one for **Updates**, one for **New** apps and one for each category: Games, Emulators, Music & sound, Every day, Web & info, Books & pictures, Servers and Tools. A shelf without an app is left out.
 
-The Store saves the catalogue on microSD so it can turn pages without another download. It still checks for updates over Wi-Fi when you open it. If the card is full or missing, the Store fetches the catalogue over Wi-Fi.
+- `←` and `→` choose an app. What it does, and its size or its update, show above the shelf.
+- `↑` and `↓` go to the shelf before or after. The line at the bottom names the next one.
+- `←` on the first app opens the list of all shelves. Choose one with `↑` and `↓`, then `Enter`.
+- Type a name or a package ID such as `mail` to search all apps. `Backspace` deletes a character and `Esc` clears the search.
 
-<img src="../../tests/screens/store-catalogue-en.png" width="240" alt="App shelf in the Store">
+<img src="../../tests/screens/store-featured-en.png" width="240" alt="Featured apps in the Store">
+<img src="../../tests/screens/store-shelves-en.png" width="240" alt="The list of shelves">
 <img src="../../tests/screens/store-search-en.png" width="240" alt="Search results in the Store">
 
-Type an app name or package ID such as `mail` to search all pages. Use `↑` and `↓` to select a result. Press `Backspace` to delete a character or `Esc` to clear the search and return to the shelf.
+The Store loads the whole list when you open it, so shelves and search need no further download. Close and open the Store to check for updates again.
 
-1. Pick an app and press `Enter` to see its details. **Official** under the name means an app of the project. Any other app shows its author there. When a page has at least two updates, its first tile, **Updates**, lets you download them together.
+### Install an app
+
+1. Pick an app and press `Enter` to see its details. **Official** under the name means an app of the project. Any other app shows its author there.
 2. Choose **Install on microSD**, **Update**, **Open** or **Remove**. Without a card the first is **Install to flash**.
 3. Wait on that screen. `Esc` stops the download, and the version you had stays.
 
 With a card in, the app goes to the card and is copied to flash. Without one it goes straight to flash. Nothing is updated until you ask for it.
+
+### Update all apps
+
+The first tile of **Updates** shows how many there are. Choose **Update all** and the Store downloads them one after another. `Esc` stops it, and the apps updated by then stay updated.
+
+<img src="../../tests/screens/store-updates-en.png" width="240" alt="The Updates shelf">
+<img src="../../tests/screens/store-update-all-en.png" width="240" alt="Updating all apps">
+
+If one app cannot be updated, the others still are, and the last screen says which one and why. When it lacks space, **Free up space** lists apps you can remove, and then the Store goes on with what is left.
 
 While the [USB Portal](usb.md#files-from-a-browser) runs, use the Store on its page instead.
 

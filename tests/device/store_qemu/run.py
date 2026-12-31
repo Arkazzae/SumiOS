@@ -244,7 +244,7 @@ def main():
         # 1. Store and a good update, then the loader's view of them.
         disk, found, net = online("good", "good")
         ready, done = fields(found[4]), fields(found[5])
-        if ready[:5] != ["ready", "2", "2", "0", "3"]:
+        if ready[:4] != ["ready", "2", "0", "3"]:
             raise RuntimeError(f"Unexpected store list {found[4]}")
         for line in (found[5], found[7]):
             if fields(line)[:4] != ["done", "0", str(len(package)), "1"]:
@@ -268,11 +268,11 @@ def main():
         if net.https.notified < len(net.https.asked):
             raise RuntimeError("A request ended without close_notify")
         written_disk = flash
-        print(f"store_qemu Clock {len(package)} bytes into flash in {ready[5]} + {done[4]} guest ms; "
+        print(f"store_qemu Clock {len(package)} bytes into flash in {ready[4]} + {done[4]} guest ms; "
               f"requests {', '.join(net.https.asked)}")
         print(f"store_qemu update {running} -> {next_version}: {len(good)} bytes into B in {written[3]} guest ms, "
               f"header P-256 check {fields(found[10])[1]} guest ms without a park")
-        print(f"store_qemu fiber peaks: store look {ready[6]}, install {done[5]}, update look {offered[3]}, "
+        print(f"store_qemu fiber peaks: store look {ready[5]}, install {done[5]}, update look {offered[3]}, "
               f"install {written[4]} of {written[5]} bytes")
 
         trial = disk.with_name("good-rollback.raw")

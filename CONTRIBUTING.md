@@ -11,7 +11,7 @@ SumiOS is young, so a good question or a measurement is worth as much as code.
 
 For anything larger than a fix, open an issue first. It is no fun to finish something and then hear that it does not fit.
 
-**Your own app does not have to be here.** It belongs in your repository, and people copy the package to their card: [Your first app](docs/first-app.md). Official apps are a short list on purpose. If yours is going to join the Store, put your name or nickname in [`author`](docs/reference/app-json.md) in its `app.json`. The Store shows it on the app's page.
+**Your own app does not have to be here.** It belongs in your repository, and people copy the package to their card: [Your first app](docs/first-app.md). Official apps are a short list on purpose. If yours is going to join the Store, put your name or nickname in [`author`](docs/reference/app-json.md) in its `app.json`, and the shelf it belongs on in `category`. The Store shows the author on the app's page.
 
 ## Building
 

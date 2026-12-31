@@ -4,5 +4,6 @@
   "names": {"pl": "Metronom", "ru": "Метроном", "es": "Metrónomo", "fr": "Métronome", "de": "Metronom"},
   "version": "1.1.2",
   "summary": "Keeps the beat, with a tempo you type or tap",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "sound"
 }

@@ -11,6 +11,7 @@
   "version": "1.1.3",
   "summary": "Browse and stream your music from Subsonic servers",
   "icon": "icon.svg",
+  "category": "sound",
   "portal": {
     "service": ["servers", "albums", "tracks", "cover", "play", "state", "pause", "resume", "stop", "prev", "next"],
     "binary": ["cover"],

@@ -8,7 +8,8 @@ fixed level), so the source changes only when a file does. The table holds the p
 asks for, the content type, the gzipped bytes, their size and their ETag: the first 16 hex digits of
 the SHA-256 of the gzipped bytes, quoted, as section 7 of the contract says.
 
-The English texts are inside i18n.js. The other languages of components/portal/text/languages.json
+/app-icons.json is the colour icon of every app from components/ui/icons, for the Store. The English
+texts are inside i18n.js. The other languages of components/portal/text/languages.json
 are files of their own, /text/<language>.json, and a browser loads the one it shows. Fails when what
 one browser loads at the start, or the parts it fetches later with import(), pass their budgets.
 
@@ -152,12 +153,29 @@ def services(template):
     return template.replace(marker, "const SERVICES = " + small(table)).encode()
 
 
+ICONS = "app-icons.json"
+
+
+def app_icons():
+    """The icon of each app in colour, for the Store, as components/ui draws it on the device."""
+    icons = {}
+    for ident in sorted(os.listdir(os.path.join(ROOT, "apps"))):
+        path = os.path.join(ROOT, "components", "ui", "icons", ident + ".svg")
+        if os.path.exists(os.path.join(ROOT, "apps", ident, "app.json")) and os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                icons[ident] = f.read().strip()
+    return small(icons).encode()
+
+
 def served():
-    """What the browser can ask for: the files of WEB and the languages but English."""
-    return files() + [f"text/{lang}.json" for lang in sorted(read("languages")) if lang != "en"]
+    """What the browser can ask for: the files of WEB, the icons of the apps and the languages but
+    English."""
+    return files() + [ICONS] + [f"text/{lang}.json" for lang in sorted(read("languages")) if lang != "en"]
 
 
 def content(rel):
+    if rel == ICONS:
+        return app_icons()
     if rel.startswith("text/"):
         return small(dictionaries()[rel[5:-5]]).encode()
     with open(os.path.join(WEB, rel), "rb") as f:
@@ -172,7 +190,8 @@ def content(rel):
 
 
 def later():
-    """Scripts, and styles of the same name, that no browser fetches before a window asks for them."""
+    """Scripts, and styles of the same name, that no browser fetches before a window asks for them,
+    and the icons that only the Store shows."""
     static, dynamic = {}, set()
     for rel in files():
         if rel.endswith(".js"):
@@ -192,7 +211,7 @@ def later():
     # A worker starts from an address and not from an import, so it counts with the start.
     apart = reach(dynamic) - reach(static.keys() - reach(dynamic))
     index = content("index.html").decode()
-    return apart | {rel for rel in files() if rel.endswith(".css") and
+    return apart | {ICONS} | {rel for rel in files() if rel.endswith(".css") and
                     rel[:-4] + ".js" in apart and "/" + rel not in index}
 
 

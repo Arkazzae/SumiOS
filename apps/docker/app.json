@@ -11,6 +11,7 @@
   "version": "1.1.3",
   "summary": "Inspect containers and logs and control their state",
   "icon": "icon.svg",
+  "category": "servers",
   "portal": {
     "service": ["hosts", "list", "logs", "start", "stop", "restart"],
     "account": "host port? control!",

@@ -226,7 +226,8 @@ void store_key(shell_t *sh, os_key_t key, int64_t now);
 void store_link(shell_t *sh);
 void store_remove_app(shell_t *sh);
 unsigned store_text(const shell_t *sh);
-void draw_store(const shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
+void draw_store(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at);
+bool store_settled(const shell_t *sh, int64_t at);
 /* The title and the body of the store's own dialogs, into `out` of 192 bytes. */
 void store_dialog(const shell_t *sh, ui_dialog_t *d, char *out);
 

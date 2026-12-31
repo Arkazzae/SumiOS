@@ -4,5 +4,6 @@
   "names": {"pl": "VPN", "ru": "VPN", "es": "VPN", "fr": "VPN", "de": "VPN"},
   "version": "1.2.3",
   "summary": "Try WireGuard and check an OpenVPN profile",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "servers"
 }

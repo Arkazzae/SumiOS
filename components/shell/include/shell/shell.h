@@ -19,6 +19,7 @@
 #include "ui/home.h"
 #include "ui/launcher.h"
 #include "ui/spring.h"
+#include "ui/store.h"
 
 enum {
     SHELL_WEATHER = 7, SHELL_AGENDA, SHELL_LOOKS,
@@ -93,6 +94,8 @@ typedef struct {
     /* The notifications, which the shell shows, marks as read, takes away and mutes. Or NULL,
      * and there are none. */
     inbox_t *inbox;
+    /* The cover that the Store shows for an app by its id, or NULL. Or NULL, and none has one. */
+    const ui_store_cover_t *(*store_cover)(const char *id);
 } shell_config_t;
 
 /* The tags of the system's own notifications, which decide about the icon and where Enter leads. */
@@ -168,6 +171,33 @@ typedef enum {
     SHELL_NOTICES,
 } shell_screen_t;
 
+/* The shelves of the Store: featured apps, updates and new apps, then one for each category. */
+enum { SHELL_SHELVES = 3 + LINK_CATEGORIES };
+
+/* The Store, see store.c. */
+typedef struct {
+    link_store_request_t request;
+    uint8_t view, app, button;              /* What shows, the app it is about, its button. */
+    uint8_t order[LINK_APPS_MAX], count;    /* Every app, by name. */
+    uint8_t shelf, chosen[SHELL_SHELVES];   /* The shelf that shows, and the place kept on each. */
+    uint8_t row;                            /* Of a list: what search found, or what can go. */
+    uint8_t queue[(LINK_APPS_MAX + 7) / 8]; /* The updates of a run, as places in `order`. */
+    uint8_t turn, cut;   /* The one of them installed now, and downloads cut in a row before it. */
+    uint8_t why, lacks;  /* Why one was not updated, and which. */
+    bool menu : 1;       /* The list of shelves is open. */
+    bool failed : 1;     /* One of a run was not updated. */
+    bool lacks_card : 1; /* The room it needs is on the card. */
+    bool removing : 1, room : 1; /* An app goes, and it goes to make room. */
+    bool freed : 1;              /* One has gone, and more has to. */
+    bool lift : 1;               /* The result of a run has not been drawn yet. */
+    uint8_t menu_from;           /* The shelf that showed when it opened. */
+    int8_t rise, slide; /* Where the row and the artwork began, in pixels, to come with the sky. */
+    uint32_t need_kb, most_kb;
+    /* Places on the shelf, pixels, 0 to 1, 0 to 1. */
+    ui_spring_t focus, along, sky, menu_in;
+    const gfx_backdrop_t *to; /* The backdrop goes there from store_sky.from. */
+} shell_store_t;
+
 typedef struct {
     const shell_config_t *config;
     shell_settings_t settings;
@@ -193,7 +223,11 @@ typedef struct {
     int16_t cover_of;
     const uint8_t *cover;
     uint32_t played;
-    ui_games_layers_t games_layers;
+    union { /* Home and Games fill theirs for every frame. The Store clears its own as it opens. */
+        ui_home_layers_t layers;
+        ui_games_layers_t games_layers;
+        ui_store_layers_t store_layers;
+    };
     ui_spring_t scroll; /* Of the page on top, or the side of the card on the screen of the drive. */
 
     /* Settings and the first start: pages, the row selected on each, and an editor over them. */
@@ -218,7 +252,7 @@ typedef struct {
     /* A password or a name of a network, or the date and time being set. */
     union {
         char field[LINK_PASSWORD_MAX + 1];
-        char store_wanted[16]; /* App to open when the list, or another page of it, arrives. */
+        char store_wanted[16]; /* App to open when the list arrives. */
         char muting[LIVE_ID];  /* The app the dialog about it is about. */
     };
     uint8_t field_len, cursor; /* In bytes. */
@@ -242,14 +276,7 @@ typedef struct {
     uint8_t trying;            /* The look of home being chosen. */
     bool touched;
 
-    /* The store: what it shows, the app it is about, the button chosen there, the row of the
-     * list, and the list as it is shown. While all updates are installed, how many there are and
-     * how many are done. */
-    uint8_t store_view, store_app, store_button, store_row;
-    uint8_t store_order[LINK_APPS_MAX], store_rows;
-    uint8_t store_all, store_done;
-    link_store_request_t store;
-    bool store_back;
+    shell_store_t store;
 
     uint8_t notice;       /* The row selected in Notifications, */
     uint16_t notice_held; /* and the one there, 0 for the last row, that clears all. */
@@ -302,8 +329,12 @@ typedef struct {
     size_t lent_size;
     shell_shown_t shown[3];
     uint8_t shown_thing[3];
-    gfx_backdrop_t backdrops[2];
-    ui_home_layers_t layers;
+    union { /* The Store has its own there, and home makes both again after it. */
+        gfx_backdrop_t backdrops[2];
+        struct {
+            gfx_backdrop_t from, now; /* What it goes from, and what shows. */
+        } store_sky;
+    };
     gfx_round_t sheet;
     gfx_picture_t above;
     bool coloured; /* The last frame had a background or pictures. */

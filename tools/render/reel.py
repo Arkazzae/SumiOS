@@ -295,7 +295,7 @@ def webp(folder, drawn, out):
 
 # --- The pictures in the README ---
 
-SCREENS = {"home": "home-music", "weather": "home-weather-en", "launcher": "launcher-color", "store": "store-catalogue-en",
+SCREENS = {"home": "home-music", "weather": "home-weather-en", "launcher": "launcher-color", "store": "store-featured-en",
            "emulators": "emulators-nes-en", "settings": "settings-en"}
 APPS = {"weather": "en-winter", "clock": "world", "notes": "weekend", "calculator": "tape", "snake": "glance",
         "calendar": "month-en", "reader": "en-page", "paint": "draw", "spectrum": "bars", "gameboy": "flux-run",

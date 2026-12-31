@@ -4,5 +4,6 @@
   "names": {"pl": "Latarka", "ru": "Фонарик", "es": "Linterna", "fr": "Lampe", "de": "Taschenlampe"},
   "version": "1.0.0",
   "summary": "White, warm or red light with ten brightness levels",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "tools"
 }

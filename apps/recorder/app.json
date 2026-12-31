@@ -10,5 +10,6 @@
   },
   "version": "1.1.4",
   "summary": "Record voice notes to the card and listen to them",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "sound"
 }

@@ -211,7 +211,8 @@ shop_t shop_apps(uint8_t room[SHOP_ROOM], uint32_t offset)
                 continue;
         }
         const uint8_t *end = a.icon ? catalog_icon_end(a.icon, a.icon + PORTAL_APP_ICON_MAX) : NULL;
-        apps[n++] = (portal_app_t){.id = a.id, .name = a.name, .icon = a.icon, .icon_size = end ? end - a.icon : 0};
+        apps[n++] = (portal_app_t){.id = a.id, .name = a.name, .version = a.version,
+                                   .icon = a.icon, .icon_size = end ? end - a.icon : 0};
     }
     s3_apps_lend(NULL);
     r->length = portal_apps_json(r->text, sizeof r->text, apps, n, k < count ? k : 0);

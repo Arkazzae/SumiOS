@@ -11,6 +11,7 @@
   "version": "1.1.4",
   "summary": "Run commands on a configured SSH host",
   "icon": "icon.svg",
+  "category": "servers",
   "portal": {
     "service": ["hosts", "exec"],
     "account": "host port? user password? pin key?",

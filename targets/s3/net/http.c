@@ -36,16 +36,22 @@ enum {
 
 #include "../store_source.h"
 #define COMMON "frame-ancestors 'none'; base-uri 'none'; form-action "
-/* As the release's Portal over USB sends it. */
+/* As the release's Portal over USB sends it. The Store shows pictures of the apps from their source. */
 static const char DESKTOP[] =
-    "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self' "
+    "default-src 'self'; img-src 'self' blob: data: "
+#ifdef SVC_STORE_REF
+    SVC_STORE_REPO
+#else
+    SVC_STORE_SOURCE "apps/"
+#endif
+    "; style-src 'self' 'unsafe-inline'; connect-src 'self' "
 #ifdef SVC_STORE_REF
     SVC_STORE_REF " " SVC_STORE_REPO
 #else
 #ifdef S3_STORE_DEV
     SVC_STORE_SOURCE SVC_STORE_LIST " " SVC_STORE_SOURCE SVC_STORE_LIST ".sig "
 #endif
-    SVC_STORE_SOURCE "sumios.json " SVC_STORE_SOURCE "store/"
+    SVC_STORE_SOURCE "sumios.json " SVC_STORE_SOURCE "apps/showcase.json " SVC_STORE_SOURCE "store/"
 #endif
     "; " COMMON "'self'";
 /* Only the Terminal's worker compiles WebAssembly. */

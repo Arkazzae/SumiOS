@@ -278,12 +278,12 @@ path in the product's code. The update's are peaks in the
 
 | Job | Deepest part | Peak |
 |---|---|---:|
-| Store look and install | `work` 464, `download` and the handshake | about 4,600 |
-| Store removal | `work` 464, `take_away` 144, then the access file on the card | about 4,500 |
+| Store look and install | `work` 384, `store_file` 160, `download` and the handshake | about 4,600 |
+| Store removal | `work` 384, `take_away` 160, then the access file on the card | about 4,400 |
 | Update look | description and signature on the stack (`look` 3,168), then `update_trust` | 6,672 |
 | Update install | the slot writer on the stack (`install` 1,216), `download` and `ota_feed` | 4,720 |
 
-`app_store.c` keeps the facts and the place of its room, 57 bytes.
+`app_store.c` keeps the facts and the place of its room, 50 bytes.
 Everything else is in the [room](#store) that it borrows. `system_update.c`
 keeps what was found (324: version, size, SHA-256, address) and the
 `link_update_t` facts (359). Everything else lives on the task's stack
@@ -600,7 +600,7 @@ for the shell. Only a build with Wi-Fi has the tile.
   the same or an older one the Store goes on with the list in flash. With no
   list, or a check that failed, it says that the source cannot be reached.
 * **The index**, `sumios.json`, adds the name, the summary, the author, the
-  icon, the interface and the file. An author that is empty, too long or not
+  icon, the category, the interface and the file. An author that is empty, too long or not
   a text leaves no offer, as the shell calls an app without one official. A
   version is an offer only if a line of the list has the same id, version,
   size and SHA-256. Otherwise that app is not shown and
@@ -609,18 +609,19 @@ for the shell. Only a build with Wi-Fi has the tile.
   most the SDK slots available on this system. An app that has none is `TOO_NEW`, and nothing installs. An app that
   is there is `INSTALLED`, or `UPDATE` if the offer is newer, whether the list
   still names the version that is there or not. Nothing goes back.
-* **Addresses** are the source and a relative path. A `file` with a scheme,
-  a leading `/`, `..` or other characters than `A-Z a-z 0-9 . _ / -` is no offer.
-* **Pages** have 16 apps, updates first. The Store streams the index into a
-  temporary file as it parses it. Only a complete response can replace
-  `/SumiOS/store.idx` (`/SumiOS/store-dev.idx` on dev). Local page turns
-  reuse the scan of installed apps until an install, removal or library
-  change. They parse the raw JSON again, including all the offer checks,
-  and check the file digest before displaying the page. A changed signed
-  list, bad cache or missing card sends the request back to the source.
-  Opening the Store still fetches and verifies the signed list. Only a
-  matching pinned dev commit and list number let it reuse an index across
-  openings. Without a pinned commit each opening fetches a fresh index.
+* **Addresses** are the source and `store/<id>/<version>.app`. A version whose
+  `file` says anything else is no offer, so the Store keeps no paths.
+* **All apps** are there at once, at most as many as the signed list has room
+  for (103). Behind a record for each lie the summaries, the authors and the
+  icons, without the space they do not need. A summary always fits, and an icon
+  only while a summary of any length still fits for each app that follows.
+* **Shelves** come from `category`, `featured` and `new` in the index. An index
+  from before them leaves them as they were when this system was built.
+* **The card** keeps the index only on a dev build with a pinned commit, as
+  `/SumiOS/store-dev.idx`. The same commit and list number let it serve the
+  next opening. The raw JSON is parsed again with all the offer checks, and a
+  digest finds a damaged file. Without a pinned commit each opening fetches a
+  fresh index.
 * **Installing and removing** is the Portal's [installer](../card/install.h).
   The app goes to the card if there is one, then into flash. A removal takes
   the account first, and saved values stay. home.c refuses both while the
@@ -630,17 +631,19 @@ for the shell. Only a build with Wi-Fi has the tile.
   memory back. A download that ends early leaves no app and the version before.
 
 The Store borrows the 38,400 bytes of picture memory in the shell's frame.
-App artwork comes from the launcher atlas in flash. Alongside the 16 full
-offers the Store keeps a small directory of every valid app's ID, local name,
-state and page. Typing searches this directory without network traffic.
-Selecting a result on another page loads its full offers and checks the ID
-again before showing details. Installation uses the new page's token.
+App artwork comes from the launcher atlas in flash, and the covers of featured
+apps, games and emulators from [`covers.c`](covers.c), 157 KB. An app that the
+system does not know shows its icon from the index. Installation takes the size
+and the SHA-256 from the signed list again, and the request carries the token of
+the list it was made from.
 
 [`summaries.py`](summaries.py) puts the summaries in the other languages into
 the build. Both stores use the [Portal dictionaries](../../../components/portal/text),
 looking up each summary by its app and the checksum of
 the English text. An app whose text has changed since shows it in English, and
-so does one without a translation.
+so does one without a translation. The same table has the categories and the
+shelves from [`app.json`](../../../docs/reference/app-json.md) and
+[`shelves.json`](../../../apps/shelves.json).
 
 ### System updates
 

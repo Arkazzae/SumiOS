@@ -43,11 +43,11 @@ void ask(shell_t *sh, link_ask_t what)
                          .on = sh->ask_on,
                          .name = sh->network,
                          .device = sh->device,
-                         .app = sh->store_app};
+                         .app = sh->store.app};
     if (what == LINK_CLOCK)
         q->utc = sh->ask_utc;
     else
-        q->store = sh->store;
+        q->store = sh->store.request;
 }
 
 void change(shell_t *sh)
@@ -621,7 +621,9 @@ void shell_draw(shell_t *sh, gfx_surface_t *s, gfx_scene_t *scene, int64_t at)
             ? &sh->scroll
             : NULL;
     bool games = sh->over < 0 && sh->screen == SHELL_LAUNCHER && sh->group;
-    if ((moves && !ui_spring_settled(moves, at)) || (games && !games_settled(sh, at)))
+    bool store = sh->over < 0 && sh->screen == SHELL_STORE;
+    if ((moves && !ui_spring_settled(moves, at)) || (games && !games_settled(sh, at)) ||
+        (store && !store_settled(sh, at)))
         sh->due = INT64_MIN;
     else if (sh->over < 0 && sh->clock_known && clock_shown(sh))
         sh->due = (floor_div(at + sh->utc, MINUTE_US) + 1) * MINUTE_US - sh->utc;

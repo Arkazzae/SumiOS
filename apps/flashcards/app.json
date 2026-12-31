@@ -11,5 +11,6 @@
   "version": "1.0.4",
   "summary": "Practice a sample deck or your own TSV cards and review mistakes",
   "opens": ["tsv"],
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "daily"
 }

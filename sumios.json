@@ -1,6 +1,27 @@
 {
   "format": 1,
   "name": "SumiOS",
+  "featured": [
+    "fishing",
+    "synth",
+    "gba",
+    "remote",
+    "nami"
+  ],
+  "new": {
+    "version": "0.1.0-alpha.10",
+    "apps": [
+      "gba",
+      "pce",
+      "search",
+      "slide2048",
+      "sms",
+      "snes",
+      "sushi",
+      "toolkit",
+      "torch"
+    ]
+  },
   "apps": [
     {
       "id": "calculator",
@@ -14,6 +35,7 @@
       },
       "summary": "A calculator that works like a paper tape",
       "group": "none",
+      "category": "daily",
       "versions": [
         {
           "version": "1.2.2",
@@ -53,6 +75,7 @@
       },
       "summary": "Events typed in one line, kept as iCalendar files on the card",
       "group": "none",
+      "category": "daily",
       "versions": [
         {
           "version": "1.2.3",
@@ -104,6 +127,7 @@
       },
       "summary": "Ask your own AI provider and keep conversations on the card",
       "group": "none",
+      "category": "knowledge",
       "versions": [
         {
           "version": "1.1.3",
@@ -131,6 +155,7 @@
       },
       "summary": "The time in other cities, a timer, a stopwatch and Pomodoro",
       "group": "none",
+      "category": "daily",
       "versions": [
         {
           "version": "1.3.2",
@@ -170,6 +195,7 @@
       },
       "summary": "Inspect containers and logs and control their state",
       "group": "none",
+      "category": "servers",
       "versions": [
         {
           "version": "1.1.3",
@@ -202,6 +228,7 @@
       },
       "summary": "What is on the microSD card, what fills it, and an editor for text files",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.5.2",
@@ -265,6 +292,7 @@
       },
       "summary": "Cast by swinging the device, strike at the bite, wind in by leaning",
       "group": "games",
+      "category": "games",
       "versions": [
         {
           "version": "1.2.4",
@@ -304,6 +332,7 @@
       },
       "summary": "Practice a sample deck or your own TSV cards and review mistakes",
       "group": "none",
+      "category": "daily",
       "versions": [
         {
           "version": "1.0.4",
@@ -343,6 +372,7 @@
       },
       "summary": "Browse a remote folder and transfer files to and from the card",
       "group": "none",
+      "category": "servers",
       "versions": [
         {
           "version": "1.1.3",
@@ -375,6 +405,7 @@
       },
       "summary": "Play Flux Flip or open Game Boy and Game Boy Color files in /gb on the card",
       "group": "emulators",
+      "category": "emulators",
       "versions": [
         {
           "version": "1.2.4",
@@ -414,6 +445,7 @@
       },
       "summary": "Sun Run and GBA games in /gba. No audio.",
       "group": "emulators",
+      "category": "emulators",
       "versions": [
         {
           "version": "0.1.21",
@@ -477,6 +509,7 @@
       },
       "summary": "Follow repository activity, read issues and review changes",
       "group": "none",
+      "category": "servers",
       "versions": [
         {
           "version": "1.1.5",
@@ -509,6 +542,7 @@
       },
       "summary": "Type, move the pointer and change slides",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.1.4",
@@ -536,6 +570,7 @@
       },
       "summary": "A spirit level, on an edge or lying down",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.2.3",
@@ -575,6 +610,7 @@
       },
       "summary": "Read mail, write replies and send messages",
       "group": "none",
+      "category": "knowledge",
       "versions": [
         {
           "version": "1.1.5",
@@ -607,6 +643,7 @@
       },
       "summary": "Download city maps over Wi-Fi to microSD and browse them offline",
       "group": "none",
+      "category": "knowledge",
       "versions": [
         {
           "version": "1.5.4",
@@ -653,6 +690,7 @@
       },
       "summary": "Keeps the beat, with a tempo you type or tap",
       "group": "none",
+      "category": "sound",
       "versions": [
         {
           "version": "1.1.2",
@@ -692,6 +730,7 @@
       },
       "summary": "Browse albums and play MP3 files on your card",
       "group": "none",
+      "category": "sound",
       "versions": [
         {
           "version": "1.1.4",
@@ -731,6 +770,7 @@
       },
       "summary": "Browse and stream your music from Subsonic servers",
       "group": "none",
+      "category": "sound",
       "versions": [
         {
           "version": "1.1.3",
@@ -763,6 +803,7 @@
       },
       "summary": "Play Orbit Rush right away or load your own NES .nes files from /nes on the card",
       "group": "emulators",
+      "category": "emulators",
       "versions": [
         {
           "version": "1.1.6",
@@ -802,6 +843,7 @@
       },
       "summary": "Read RSS and Atom feeds offline",
       "group": "none",
+      "category": "knowledge",
       "versions": [
         {
           "version": "1.1.4",
@@ -834,6 +876,7 @@
       },
       "summary": "Notes and lists to tick off, saved as plain text files",
       "group": "none",
+      "category": "daily",
       "versions": [
         {
           "version": "1.2.4",
@@ -873,6 +916,7 @@
       },
       "summary": "Play Glow Tide or open small PICO-8 cartridges from /p8 on the card",
       "group": "emulators",
+      "category": "emulators",
       "versions": [
         {
           "version": "1.0.4",
@@ -912,6 +956,7 @@
       },
       "summary": "Draw with the arrows, keep every picture as a BMP",
       "group": "none",
+      "category": "media",
       "versions": [
         {
           "version": "1.1.5",
@@ -966,6 +1011,7 @@
       },
       "summary": "Unlock an encrypted vault and read one-time codes",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.1.4",
@@ -993,6 +1039,7 @@
       },
       "summary": "Firefly and PC Engine HuCards in /pce",
       "group": "emulators",
+      "category": "emulators",
       "versions": [
         {
           "version": "0.1.4",
@@ -1032,6 +1079,7 @@
       },
       "summary": "Count steps and estimate distance, optionally in the background",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.0.4",
@@ -1059,6 +1107,7 @@
       },
       "summary": "Type a link, a Wi-Fi network or a contact and show it to a phone",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.1.2",
@@ -1100,6 +1149,7 @@
       },
       "summary": "Stations from the internet on a dial of covers",
       "group": "none",
+      "category": "sound",
       "versions": [
         {
           "version": "1.3.3",
@@ -1139,6 +1189,7 @@
       },
       "summary": "Books in EPUB and TXT from the card",
       "group": "none",
+      "category": "media",
       "versions": [
         {
           "version": "1.2.1",
@@ -1190,6 +1241,7 @@
       },
       "summary": "Record voice notes to the card and listen to them",
       "group": "none",
+      "category": "sound",
       "versions": [
         {
           "version": "1.1.4",
@@ -1217,6 +1269,7 @@
       },
       "summary": "Control appliances with the infrared LED",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.1.3",
@@ -1244,6 +1297,7 @@
       },
       "summary": "Search the web over Wi-Fi and open a result on your phone",
       "group": "none",
+      "category": "knowledge",
       "versions": [
         {
           "version": "1.0.3",
@@ -1283,6 +1337,7 @@
       "summary": "Slide and merge the tiles to reach 2048",
       "author": "KikyTokamuro",
       "group": "games",
+      "category": "games",
       "versions": [
         {
           "version": "1.0.2",
@@ -1311,6 +1366,7 @@
       },
       "summary": "Star Tide, Master System and Game Gear in /sms",
       "group": "emulators",
+      "category": "emulators",
       "versions": [
         {
           "version": "0.1.5",
@@ -1350,6 +1406,7 @@
       },
       "summary": "The classic, with a snake that glides",
       "group": "games",
+      "category": "games",
       "versions": [
         {
           "version": "1.3.2",
@@ -1391,6 +1448,7 @@
       },
       "summary": "Play Sky Post or try SNES cartridges in /snes on the card. No audio yet.",
       "group": "emulators",
+      "category": "emulators",
       "versions": [
         {
           "version": "0.1.6",
@@ -1430,6 +1488,7 @@
       },
       "summary": "See the sound around you as bars, a wave or a waterfall",
       "group": "none",
+      "category": "sound",
       "versions": [
         {
           "version": "1.1.3",
@@ -1458,6 +1517,7 @@
       },
       "summary": "Run commands on a configured SSH host",
       "group": "none",
+      "category": "servers",
       "versions": [
         {
           "version": "1.1.4",
@@ -1490,6 +1550,7 @@
       },
       "summary": "Decode, unpack, hash and convert text one bite at a time",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.0.3",
@@ -1518,6 +1579,7 @@
       },
       "summary": "Two octaves on the keyboard, with the names of chords",
       "group": "none",
+      "category": "sound",
       "versions": [
         {
           "version": "1.1.4",
@@ -1545,6 +1607,7 @@
       },
       "summary": "A local shell to browse the card and filter text with pipes",
       "group": "none",
+      "category": "servers",
       "versions": [
         {
           "version": "1.1.3",
@@ -1572,6 +1635,7 @@
       },
       "summary": "Watch Wi-Fi channels and signal, ping, check ports, wake a computer and see who is on your network",
       "group": "none",
+      "category": "servers",
       "versions": [
         {
           "version": "1.1.3",
@@ -1599,6 +1663,7 @@
       },
       "summary": "White, warm or red light with ten brightness levels",
       "group": "none",
+      "category": "tools",
       "versions": [
         {
           "version": "1.0.0",
@@ -1626,6 +1691,7 @@
       },
       "summary": "Tune a guitar using the microphone",
       "group": "none",
+      "category": "sound",
       "versions": [
         {
           "version": "1.1.3",
@@ -1653,6 +1719,7 @@
       },
       "summary": "Full-screen video with sound, subtitles and an FPS counter",
       "group": "none",
+      "category": "media",
       "versions": [
         {
           "version": "2.0.3",
@@ -1692,6 +1759,7 @@
       },
       "summary": "Try WireGuard and check an OpenVPN profile",
       "group": "none",
+      "category": "servers",
       "versions": [
         {
           "version": "1.2.3",
@@ -1719,6 +1787,7 @@
       },
       "summary": "Hours, seven days and the air of up to 8 places, saved for offline use",
       "group": "none",
+      "category": "knowledge",
       "versions": [
         {
           "version": "2.1.3",
@@ -1753,6 +1822,7 @@
       },
       "summary": "Search Wikipedia over Wi-Fi and keep articles on microSD",
       "group": "none",
+      "category": "knowledge",
       "versions": [
         {
           "version": "2.0.4",

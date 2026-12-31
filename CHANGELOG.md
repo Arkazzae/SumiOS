@@ -4,6 +4,10 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 
 ## Unreleased
 
+- The [Store](docs/owner/apps.md#the-store) has shelves: featured apps, updates, new apps and eight categories. Move between them with `↑` and `↓`, or press `←` on the first app for the list of all shelves.
+- Update all apps at once in the Store. If one fails, the others still update. If space runs out, the Store shows which apps to remove and then goes on.
+- The [Store in the USB Portal](docs/portal.md#store) has the same categories, featured apps, pictures of each app and **Update all**.
+
 ## 0.1.0-alpha.11 (2026-12-31)
 
 - See flash, RAM and microSD space in [Settings → Memory](docs/owner/keys.md#memory).

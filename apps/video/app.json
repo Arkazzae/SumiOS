@@ -11,5 +11,6 @@
   "version": "2.0.3",
   "summary": "Full-screen video with sound, subtitles and an FPS counter",
   "opens": ["svi"],
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "media"
 }

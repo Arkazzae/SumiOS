@@ -35,7 +35,7 @@ static void app(int i, const char *language, shell_app_t *out)
 
 static link_t link;
 static live_play_t playing;
-static shell_config_t config = {app, 11, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL, NULL};
+static shell_config_t config = {app, 11, true, true, true, true, "0.1.0", &link, &playing, NULL, NULL, NULL, NULL, NULL};
 static const shell_settings_t set_up = {
     "en", 7, 5, 1, 0, true, true, true, true, true, 0, false, SHELL_ICONS_CLASSIC};
 static const ui_dialog_t missing = {"Not here yet", "Later.", {"Close", "OK"}, 1, false};
@@ -301,30 +301,43 @@ static void icon_style(int style)
     CHECK_EQ(s.dirty_x1, GFX_W);
 }
 
-/* Lookup uses local names and IDs, but only the freshly loaded full offer can install. */
+static void open_shop(shell_t *sh, const link_app_t *shop, int count)
+{
+    start(sh);
+    press(sh, OS_KEY_ENTER, 0);
+    press(sh, OS_KEY_LEFT, 0);
+    press(sh, OS_KEY_LEFT, 0);
+    drain(sh);
+    press(sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(asked(sh, NULL), LINK_STORE_LOOK);
+    link.store = (link_store_t){.state = LINK_STORE_READY, .token = 10, .count = (uint8_t)count, .apps = shop};
+    shell_link(sh);
+}
+
+static void store_says(shell_t *sh, link_store_state_t state, link_store_why_t why)
+{
+    link.store.state = (uint8_t)state;
+    link.store.why = (uint8_t)why;
+    shell_link(sh);
+    draw(sh, 0);
+}
+
+/* What store.c shows, in its order there. */
+enum { VIEW_SHELF, VIEW_APP, VIEW_PROGRESS, VIEW_REMOVING, VIEW_DONE, VIEW_RUN, VIEW_RESULT, VIEW_ROOM };
+enum { FEATURED, UPDATES, FRESH, FIRST_CATEGORY };
+
+/* Search uses local names, IDs and the names of the shelves, over every app at once. */
 static void store_search(void)
 {
     shell_t sh;
     link_request_t r;
-    static const link_store_item_t names[] = {
-        {"fishing", "Wędkowanie", LINK_APP_NEW, 0},
-        {"notes", "Заметки", LINK_APP_INSTALLED, 0},
-        {"mail", "Poczta", LINK_APP_NEW, 1},
-    };
-    static const link_app_t here[] = {
-        {.id = "fishing", .name = "Wędkowanie"}, {.id = "notes", .name = "Заметки"}};
-    static const link_app_t there[] = {
-        {.id = "other", .name = "Other"}, {.id = "mail", .name = "Poczta"}};
-    start(&sh);
-    press(&sh, OS_KEY_ENTER, 0);
-    press(&sh, OS_KEY_LEFT, 0);
-    press(&sh, OS_KEY_LEFT, 0);
-    drain(&sh);
-    press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(asked(&sh, NULL), LINK_STORE_LOOK);
-    link.store = (link_store_t){.state = LINK_STORE_READY, .token = 10, .count = 2,
-                                .total = 3, .apps = here, .directory = names};
-    shell_link(&sh);
+    static const link_app_t shop[] = {
+        {.id = "fishing", .name = "Wędkowanie", .summary = "", .author = "", .category = LINK_GAMES},
+        {.id = "notes", .name = "Заметки", .summary = "", .author = "", .category = LINK_DAILY},
+        {.id = "mail", .name = "Poczta", .summary = "", .author = "", .category = LINK_KNOWLEDGE},
+        {.id = "snake", .name = "Snake", .summary = "", .author = "", .category = LINK_GAMES},
+        {.id = "gamepad", .name = "Pad", .summary = "", .author = "", .category = LINK_TOOLS}};
+    open_shop(&sh, shop, 5);
     CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
     type(&sh, "WED", 0);
     CHECK_EQ(shell_text(&sh), SHELL_TEXT_SEARCH);
@@ -339,28 +352,40 @@ static void store_search(void)
     CHECK(!sh.typed_len && sh.screen == SHELL_STORE);
     type(&sh, "nosuch", 0);
     CHECK(!sh.found_count);
+    draw(&sh, 0);
     press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.store.view, VIEW_SHELF);
     press(&sh, OS_KEY_ESC, 0);
-    type(&sh, "mai", 0); /* ID, on the other page. */
-    CHECK(sh.found_count == 1 && sh.found[0] == 2);
-    CHECK(asked(&sh, NULL) < 0);
+    /* The app with such an ID, then the ones on such a shelf. */
+    type(&sh, "game", 0);
+    CHECK(sh.found_count == 3 && sh.found[0] == 4 && sh.found[1] == 3 && sh.found[2] == 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_DOWN, 0);
+    CHECK_EQ(sh.store.row, 2);
     press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
-    CHECK(r.store.page == 1 && r.store.token == 10);
-    link.store = (link_store_t){.state = LINK_STORE_CHECKING, .page = 1};
-    shell_link(&sh);
-    CHECK_EQ(shell_text(&sh), SHELL_TEXT_NONE);
-    link.store = (link_store_t){.state = LINK_STORE_READY, .token = 11, .count = 2, .page = 1,
-                                .total = 3, .apps = there, .directory = names};
-    shell_link(&sh);
-    CHECK(sh.store_app == 1 && shell_text(&sh) == SHELL_TEXT_NONE);
+    CHECK(sh.store.app == 0 && sh.store.view == VIEW_APP && shell_text(&sh) == SHELL_TEXT_NONE);
     CHECK(asked(&sh, NULL) < 0);
     press(&sh, OS_KEY_ESC, 0);
-    CHECK(!strcmp(sh.typed, "mai") && sh.found_count == 1);
+    CHECK(!strcmp(sh.typed, "game") && sh.found_count == 3 && sh.store.row == 2);
     press(&sh, OS_KEY_ENTER, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK_EQ(asked(&sh, &r), LINK_STORE_INSTALL);
-    CHECK(r.app == 1 && r.store.token == 11);
+    CHECK(r.app == 0 && r.store.token == 10);
+    /* Esc on the results clears them, and once more leaves. */
+    store_says(&sh, LINK_STORE_FAILED, LINK_STORE_STOPPED);
+    CHECK(sh.store.view == VIEW_APP && !sh.dialog_open);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK(!sh.typed_len && sh.screen == SHELL_STORE);
+    /* Typing also closes the list of shelves. */
+    press(&sh, OS_KEY_LEFT, 0);
+    CHECK(sh.store.menu);
+    type(&sh, "m", 0);
+    CHECK(!sh.store.menu && sh.typed_len == 1);
+    press(&sh, OS_KEY_ESC, 0);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(sh.screen, SHELL_LAUNCHER);
     link.store = (link_store_t){0};
 }
 
@@ -369,157 +394,312 @@ static void store_wanted(void)
 {
     shell_t sh;
     link_request_t r;
-    static const link_store_item_t names[] = {
-        {"fishing", "Fishing", LINK_APP_NEW, 0}, {"notes", "Notes", LINK_APP_INSTALLED, 0},
-        {"mail", "Mail", LINK_APP_NEW, 1}, {"liar", "Liar", LINK_APP_NEW, 0}};
-    static const link_app_t here[] = {{.id = "fishing", .name = "Fishing"}, {.id = "notes", .name = "Notes"}};
-    static const link_app_t there[] = {{.id = "mail", .name = "Mail"}, {.id = "other", .name = "Other"}};
-    const link_store_t first = {.state = LINK_STORE_READY, .token = 10, .count = 2, .total = 4, .apps = here,
-                                .directory = names};
-    link_store_t second = first;
-    second.apps = there, second.page = 1, second.token = 11;
+    static const link_app_t shop[] = {
+        {.id = "fishing", .name = "Fishing", .summary = "", .author = "", .category = LINK_GAMES, .featured = 1},
+        {.id = "notes", .name = "Notes", .summary = "", .author = "", .category = LINK_DAILY},
+        {.id = "clock", .name = "Clock", .summary = "", .author = "", .category = LINK_DAILY}};
+    const link_store_t list = {.state = LINK_STORE_READY, .token = 10, .count = 3, .apps = shop};
 
-    /* On the first page: nothing until the list is there, then the app, and Enter installs it. */
+    /* Nothing until the list is there, then the app, and Enter installs it. */
     start(&sh);
     link.store = (link_store_t){.state = LINK_STORE_CHECKING};
     shell_open_store(&sh, "notes");
     CHECK(sh.screen == SHELL_STORE && asked(&sh, NULL) == LINK_STORE_LOOK);
     shell_link(&sh);
     CHECK(asked(&sh, NULL) < 0);
-    link.store = first;
+    link.store = list;
     shell_link(&sh);
-    CHECK_EQ(sh.store_app, 1);
-    CHECK(shell_text(&sh) == SHELL_TEXT_NONE && asked(&sh, NULL) < 0); /* Its page, not the list. */
+    CHECK(sh.store.app == 1 && sh.store.view == VIEW_APP);
+    CHECK(shell_text(&sh) == SHELL_TEXT_NONE && asked(&sh, NULL) < 0);
+    /* Behind its page is its own shelf, at its place there. */
     press(&sh, OS_KEY_ESC, 0);
     CHECK(shell_text(&sh) == SHELL_TEXT_BEGINS && sh.screen == SHELL_STORE);
+    CHECK(sh.store.shelf == FIRST_CATEGORY + LINK_DAILY && sh.store.chosen[sh.store.shelf] == 1);
     shell_link(&sh); /* Only once. */
     CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(asked(&sh, &r) == LINK_STORE_INSTALL && r.app == 1 && r.store.token == 10);
 
-    /* On another page, which the names of the whole list tell, or by turning them all. */
-    for (int all = 1; all >= 0; all--) {
-        start(&sh);
-        shell_open_store(&sh, "mail");
-        drain(&sh);
-        link.store = first;
-        link.store.directory = all ? names : NULL;
-        link.store.total = all ? 4 : 257;
-        shell_link(&sh);
-        CHECK(asked(&sh, &r) == LINK_STORE_PAGE && r.store.page == 1 && r.store.token == 10);
-        link.store = (link_store_t){.state = LINK_STORE_READING, .page = 1};
-        shell_link(&sh);
-        link.store = second;
-        shell_link(&sh);
-        CHECK(sh.store_app == 0 && shell_text(&sh) == SHELL_TEXT_NONE && asked(&sh, NULL) < 0);
-        press(&sh, OS_KEY_ENTER, 0);
-        CHECK(asked(&sh, &r) == LINK_STORE_INSTALL && r.app == 0 && r.store.token == 11);
-    }
-
-    /* Not in the source, or not where its name says: the list, without an end of requests. */
-    static const char *const none[] = {"nosuch", "liar"};
-    for (int i = 0; i < 2; i++) {
-        start(&sh);
-        shell_open_store(&sh, none[i]);
-        drain(&sh);
-        link.store = first;
-        shell_link(&sh);
-        CHECK(shell_text(&sh) == SHELL_TEXT_BEGINS && asked(&sh, NULL) < 0);
-    }
+    /* Not in the source: the shelves. */
+    start(&sh);
+    shell_open_store(&sh, "nosuch");
+    drain(&sh);
+    link.store = list;
+    shell_link(&sh);
+    CHECK(shell_text(&sh) == SHELL_TEXT_BEGINS && asked(&sh, NULL) < 0 && sh.store.shelf == FEATURED);
 
     /* A name left from before does not come back with the next visit. */
     start(&sh);
     shell_open_store(&sh, "notes");
     drain(&sh);
     shell_go_home(&sh);
-    press(&sh, OS_KEY_ENTER, 0);
-    press(&sh, OS_KEY_LEFT, 0);
-    press(&sh, OS_KEY_LEFT, 0);
-    drain(&sh);
-    press(&sh, OS_KEY_ENTER, 0);
-    drain(&sh);
-    link.store = first;
-    shell_link(&sh);
+    open_shop(&sh, shop, 3);
     CHECK_EQ(shell_text(&sh), SHELL_TEXT_BEGINS);
     link.store = (link_store_t){0};
 }
 
-static void store_pages(void)
+/* Moving between shelves and along them, and the list of shelves. */
+static void store_shelves(void)
 {
     shell_t sh;
-    link_request_t r;
-    static link_app_t page[LINK_APPS_MAX];
-    for (int i = 0; i < LINK_APPS_MAX; i++) {
-        snprintf(page[i].id, sizeof page[i].id, "app%02d", i);
-        snprintf(page[i].name, sizeof page[i].name, "App %02d", i);
-    }
-    start(&sh);
+    static link_app_t shop[] = {
+        {.id = "a", .name = "Alpha", .summary = "", .author = "", .category = LINK_GAMES, .featured = 2},
+        {.id = "b", .name = "Beta", .summary = "", .author = "", .category = LINK_GAMES, .featured = 1},
+        {.id = "c", .name = "Gamma", .summary = "", .author = "", .category = LINK_TOOLS, .state = LINK_APP_UPDATE},
+        {.id = "d", .name = "Delta", .summary = "", .author = "", .category = LINK_TOOLS, .state = LINK_APP_UPDATE,
+         .card = true, .card_error = true},
+        {.id = "e", .name = "Echo", .summary = "", .author = "", .category = LINK_SOUND, .fresh = true}};
+    open_shop(&sh, shop, 5);
+    draw(&sh, 0);
+    /* Featured apps are in their own order. */
+    CHECK_EQ(sh.store.shelf, FEATURED);
     press(&sh, OS_KEY_ENTER, 0);
-    press(&sh, OS_KEY_LEFT, 0);
-    press(&sh, OS_KEY_LEFT, 0);
-    drain(&sh);
-    press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(asked(&sh, NULL), LINK_STORE_LOOK);
-    link.store = (link_store_t){.state = LINK_STORE_READY,
-                                .apps = page,
-                                .token = 41,
-                                .count = LINK_APPS_MAX,
-                                .total = 257};
-    shell_link(&sh);
-    press(&sh, OS_KEY_LEFT, 0);
-    CHECK(asked(&sh, NULL) < 0);
-    press(&sh, OS_KEY_RIGHT, 0);
-    CHECK_EQ(sh.store_row, 1);
-    /* Down goes row by row, also to the short last one, and only from there to the next page. */
-    static const uint8_t down[] = {6, 11, LINK_APPS_MAX - 1};
-    for (int i = 0; i < 3; i++) {
-        press(&sh, OS_KEY_DOWN, 0);
-        CHECK_EQ(sh.store_row, down[i]);
-        CHECK(asked(&sh, NULL) < 0);
-    }
-    press(&sh, OS_KEY_DOWN, 0);
-    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
-    CHECK_EQ(r.store.page, 1);
-    CHECK_EQ(r.store.token, 41);
-    link.store.page = 1;
-    link.store.token++;
-    shell_link(&sh);
-    CHECK_EQ(sh.store_row, 0);
-    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.store.app, 1);
     press(&sh, OS_KEY_ESC, 0);
-    CHECK_EQ(sh.store_row, 0);
-    press(&sh, OS_KEY_UP, 0);
-    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
-    CHECK_EQ(r.store.page, 0);
-    link.store.page = 0;
-    link.store.token++;
-    shell_link(&sh);
-    CHECK_EQ(sh.store_row, LINK_APPS_MAX - 1);
-    press(&sh, OS_KEY_DOWN, 0);
-    CHECK_EQ(asked(&sh, &r), LINK_STORE_PAGE);
-    CHECK_EQ(r.store.page, 1);
-    link.store.page = 16;
-    link.store.count = 1;
-    link.store.token++;
-    shell_link(&sh);
-    CHECK_EQ(sh.store_row, 0);
     press(&sh, OS_KEY_RIGHT, 0);
-    CHECK(asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    CHECK_EQ(sh.store.chosen[FEATURED], 1);
+    /* A shelf without an app is passed over. An update that cannot be made is not on theirs. */
+    static const uint8_t down[] = {UPDATES, FRESH, FIRST_CATEGORY + LINK_GAMES, FIRST_CATEGORY + LINK_SOUND,
+                                   FIRST_CATEGORY + LINK_TOOLS, FIRST_CATEGORY + LINK_TOOLS};
+    int64_t now = 0;
+    for (size_t i = 0; i < sizeof down; i++) {
+        key(&sh, OS_KEY_DOWN, i % 2 ? OS_REPEAT : OS_PRESS, now += 50 * MS);
+        draw(&sh, now);
+        CHECK_EQ(sh.store.shelf, down[i]);
+    }
+    press(&sh, OS_KEY_RIGHT, now); /* Delta, Gamma. */
+    CHECK_EQ(sh.store.chosen[sh.store.shelf], 1);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_UP, now);
+    CHECK_EQ(sh.store.shelf, UPDATES);
+    press(&sh, OS_KEY_RIGHT, now); /* One app alone has no tile that updates all. */
+    CHECK_EQ(sh.store.chosen[UPDATES], 0);
+    press(&sh, OS_KEY_UP, now);
+    press(&sh, OS_KEY_UP, now);
+    /* Each kept its place. */
+    CHECK(sh.store.shelf == FEATURED && sh.store.chosen[FEATURED] == 1 &&
+          sh.store.chosen[FIRST_CATEGORY + LINK_TOOLS] == 1);
+
+    /* A held key stops at the first app, and one more press opens the list. */
+    key(&sh, OS_KEY_LEFT, OS_REPEAT, now);
+    key(&sh, OS_KEY_LEFT, OS_REPEAT, now);
+    CHECK(!sh.store.chosen[FEATURED] && !sh.store.menu);
+    press(&sh, OS_KEY_LEFT, now);
+    CHECK(sh.store.menu);
+    for (int i = 0; i < 9; i++) {
+        press(&sh, OS_KEY_DOWN, now += 30 * MS);
+        draw(&sh, now);
+    }
+    CHECK(sh.store.menu && sh.store.shelf == FIRST_CATEGORY + LINK_TOOLS);
+    press(&sh, OS_KEY_LEFT, now);
+    CHECK(sh.store.menu);
+    press(&sh, OS_KEY_ESC, now); /* As it was. */
+    CHECK(!sh.store.menu && sh.store.shelf == FEATURED && sh.screen == SHELL_STORE);
+    press(&sh, OS_KEY_LEFT, now);
+    press(&sh, OS_KEY_DOWN, now);
+    press(&sh, OS_KEY_ENTER, now);
+    CHECK(!sh.store.menu && sh.store.shelf == UPDATES && sh.store.view == VIEW_SHELF);
+
+    /* The shelf that lost its last app gives way to the first one. */
+    press(&sh, OS_KEY_ENTER, now);
+    press(&sh, OS_KEY_ENTER, now);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_INSTALL);
+    shop[2].state = LINK_APP_INSTALLED;
+    store_says(&sh, LINK_STORE_DONE, 0);
+    CHECK_EQ(sh.store.view, VIEW_DONE);
+    press(&sh, OS_KEY_ESC, now);
+    CHECK(sh.store.view == VIEW_SHELF && sh.store.shelf == FEATURED);
+
+    /* Even a same-sized replacement cancels the old confirmation. */
+    open_shop(&sh, shop, 5);
+    sh.store.shelf = FIRST_CATEGORY + LINK_TOOLS;
+    press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);
-    press(&sh, OS_KEY_ENTER, 0);
-    CHECK_EQ(asked(&sh, &r), LINK_STORE_INSTALL);
-    CHECK_EQ(r.app, 0);
-    CHECK_EQ(r.store.token, 44);
-    /* Even a same-sized replacement must cancel the old confirmation. */
-    page[0].state = LINK_APP_INSTALLED;
-    link.store.token++;
-    shell_link(&sh);
-    press(&sh, OS_KEY_ENTER, 0);
+    CHECK_EQ(sh.store.app, 2);
     press(&sh, OS_KEY_RIGHT, 0);
     press(&sh, OS_KEY_ENTER, 0);
     CHECK(sh.dialog_open);
     link.store.token++;
     shell_link(&sh);
-    CHECK(!sh.dialog_open);
+    CHECK(!sh.dialog_open && sh.store.view == VIEW_SHELF && asked(&sh, NULL) < 0);
+    link.store = (link_store_t){0};
+}
+
+/* With as many apps as the signed list can have, each is on a shelf and opens from there. */
+static void store_full(void)
+{
+    static link_app_t shop[LINK_APPS_MAX];
+    static uint8_t met[LINK_APPS_MAX];
+    memset(met, 0, sizeof met);
+    for (int i = 0; i < LINK_APPS_MAX; i++) {
+        shop[i] = (link_app_t){.summary = "", .author = "", .category = (uint8_t)(i % 9 == 8 ? 200 : i % 9)};
+        snprintf(shop[i].id, sizeof shop[i].id, "app%02d", i);
+        snprintf(shop[i].name, sizeof shop[i].name, "App %02d", i);
+    }
+    shell_t sh;
+    open_shop(&sh, shop, LINK_APPS_MAX);
+    int64_t now = 0;
+    for (int shelf = 0; shelf < LINK_CATEGORIES; shelf++) {
+        CHECK_EQ(sh.store.shelf, FIRST_CATEGORY + shelf);
+        for (int place = -1; place != sh.store.chosen[sh.store.shelf];) {
+            place = sh.store.chosen[sh.store.shelf];
+            press(&sh, OS_KEY_ENTER, now);
+            CHECK_EQ(sh.store.view, VIEW_APP);
+            met[sh.store.app]++;
+            press(&sh, OS_KEY_ESC, now);
+            press(&sh, OS_KEY_RIGHT, now += 40 * MS);
+            draw(&sh, now);
+        }
+        press(&sh, OS_KEY_DOWN, now);
+    }
+    for (int i = 0; i < LINK_APPS_MAX; i++)
+        CHECK_EQ(met[i], 1);
+    link.store = (link_store_t){0};
+}
+
+static bool takes(shell_t *sh, link_ask_t what, int place)
+{
+    link_request_t r;
+    return asked(sh, &r) == (int)what && r.app == place && r.store.token == link.store.token &&
+           asked(sh, NULL) < 0;
+}
+
+/* All updates in one go. What fails does not stop the rest, and what lacks room gets it here. */
+static void store_updates(void)
+{
+    enum { A, B, C, D, BIG, SMALL, CARD, NEW };
+    static const link_app_t shelf[] = {
+        [A] = {.id = "a", .name = "A", .summary = "", .author = "", .size = 40000, .state = LINK_APP_UPDATE},
+        [B] = {.id = "b", .name = "B", .summary = "", .author = "", .size = 90000, .state = LINK_APP_UPDATE},
+        [C] = {.id = "c", .name = "C", .summary = "", .author = "", .size = 30000, .state = LINK_APP_UPDATE},
+        [D] = {.id = "d", .name = "D", .summary = "", .author = "", .size = 20000, .state = LINK_APP_UPDATE},
+        [BIG] = {.id = "big", .name = "Z", .summary = "", .author = "", .size = 99000, .state = LINK_APP_INSTALLED},
+        [SMALL] = {.id = "small", .name = "Y", .summary = "", .author = "", .size = 9000, .state = LINK_APP_INSTALLED},
+        [CARD] = {.id = "card", .name = "X", .summary = "", .author = "", .size = 500000, .state = LINK_APP_INSTALLED,
+                  .card = true},
+        [NEW] = {.id = "new", .name = "W", .summary = "", .author = "", .size = 500000}};
+    enum { COUNT = sizeof shelf / sizeof *shelf };
+    static link_app_t shop[COUNT];
+    shell_t sh;
+
+    memcpy(shop, shelf, sizeof shop);
+    open_shop(&sh, shop, COUNT);
+    CHECK_EQ(sh.store.shelf, UPDATES); /* The first with an app. */
+    draw(&sh, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.store.view == VIEW_RUN && takes(&sh, LINK_STORE_INSTALL, A));
+    draw(&sh, 0); /* Before the system has begun. */
+    store_says(&sh, LINK_STORE_DOWNLOADING, 0);
+    store_says(&sh, LINK_STORE_WRITING, 0);
+    press(&sh, OS_KEY_ESC, 0); /* Not in the middle of the last step. */
     CHECK(asked(&sh, NULL) < 0);
+    shop[A].state = LINK_APP_INSTALLED;
+    store_says(&sh, LINK_STORE_DONE, 0);
+    CHECK(takes(&sh, LINK_STORE_INSTALL, B));
+    link.store.need_kb = 88;
+    link.store.most_kb = 64;
+    store_says(&sh, LINK_STORE_FAILED, LINK_STORE_NO_ROOM);
+    CHECK(!sh.dialog_open && takes(&sh, LINK_STORE_INSTALL, C));
+    store_says(&sh, LINK_STORE_FAILED, LINK_STORE_CUT);
+    CHECK(takes(&sh, LINK_STORE_INSTALL, D));
+    shop[D].state = LINK_APP_INSTALLED;
+    store_says(&sh, LINK_STORE_DONE, 0);
+    CHECK(sh.store.view == VIEW_RESULT && sh.store.failed && asked(&sh, NULL) < 0);
+    CHECK(sh.store.why == LINK_STORE_NO_ROOM && sh.store.lacks == B);
+
+    /* What can go is on the same storage, the largest first, and never what waits for the room. */
+    press(&sh, OS_KEY_ENTER, 0);
+    draw(&sh, 0);
+    CHECK(sh.store.view == VIEW_ROOM && sh.found_count == 5);
+    CHECK(sh.found[0] == BIG && sh.found[1] == A && sh.found[2] == C && sh.found[3] == D && sh.found[4] == SMALL);
+    for (int i = 0; i < 4; i++)
+        press(&sh, OS_KEY_DOWN, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.dialog_open && asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ENTER, 0); /* Enter at once keeps it. */
+    CHECK(!sh.dialog_open && sh.store.view == VIEW_ROOM && asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(takes(&sh, LINK_STORE_REMOVE, SMALL));
+    store_says(&sh, LINK_STORE_FAILED, LINK_STORE_CARD_ERROR);
+    CHECK(sh.dialog_open && sh.store.view == VIEW_ROOM && sh.found_count == 5);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(takes(&sh, LINK_STORE_REMOVE, SMALL));
+    shop[SMALL].state = LINK_APP_NEW;
+    link.store.most_kb = 64; /* Its place is not beside the free one. */
+    store_says(&sh, LINK_STORE_DONE, 0);
+    CHECK(sh.store.view == VIEW_ROOM && sh.found_count == 4 && sh.store.row == 3);
+    /* Back to the result and here again, where there was one more try to make. */
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(sh.store.view, VIEW_RESULT);
+    draw(&sh, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.store.view == VIEW_ROOM && !sh.store.row);
+    press(&sh, OS_KEY_ENTER, 0);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(takes(&sh, LINK_STORE_REMOVE, BIG));
+    shop[BIG].state = LINK_APP_NEW;
+    link.store.most_kb = 192;
+    store_says(&sh, LINK_STORE_DONE, 0);
+    /* Enough: what was left goes on by itself. */
+    CHECK(sh.store.view == VIEW_RUN && takes(&sh, LINK_STORE_INSTALL, B));
+    shop[B].state = LINK_APP_INSTALLED;
+    store_says(&sh, LINK_STORE_DONE, 0);
+    CHECK(takes(&sh, LINK_STORE_INSTALL, C));
+    shop[C].state = LINK_APP_INSTALLED;
+    store_says(&sh, LINK_STORE_DONE, 0);
+    CHECK(sh.store.view == VIEW_RESULT && !sh.store.failed);
+    press(&sh, OS_KEY_RIGHT, 0); /* One button. */
+    CHECK_EQ(sh.store.button, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.store.view == VIEW_SHELF && sh.store.shelf == FIRST_CATEGORY && asked(&sh, NULL) < 0);
+
+    /* Two downloads cut in a row end it, and the first button tries the rest again. */
+    memcpy(shop, shelf, sizeof shop);
+    open_shop(&sh, shop, COUNT);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(takes(&sh, LINK_STORE_INSTALL, A));
+    shop[A].state = LINK_APP_INSTALLED;
+    store_says(&sh, LINK_STORE_DONE, 0);
+    drain(&sh);
+    store_says(&sh, LINK_STORE_FAILED, LINK_STORE_CUT);
+    CHECK(takes(&sh, LINK_STORE_INSTALL, C));
+    store_says(&sh, LINK_STORE_FAILED, LINK_STORE_CUT);
+    CHECK(sh.store.view == VIEW_RESULT && sh.store.why == LINK_STORE_CUT && asked(&sh, NULL) < 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.store.view == VIEW_RUN && takes(&sh, LINK_STORE_INSTALL, B));
+
+    /* Esc ends it too. What is done stays done, and the rest waits on its shelf. */
+    store_says(&sh, LINK_STORE_DOWNLOADING, 0);
+    press(&sh, OS_KEY_ESC, 0);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_STOP);
+    store_says(&sh, LINK_STORE_FAILED, LINK_STORE_STOPPED);
+    CHECK(sh.store.view == VIEW_SHELF && sh.store.shelf == UPDATES && !sh.dialog_open && asked(&sh, NULL) < 0);
+    CHECK_EQ(shop[A].state, LINK_APP_INSTALLED);
+    /* The second button leaves the rest for later. */
+    press(&sh, OS_KEY_ENTER, 0);
+    drain(&sh);
+    for (int i = 0; i < 2; i++)
+        store_says(&sh, LINK_STORE_FAILED, LINK_STORE_CUT);
+    drain(&sh);
+    press(&sh, OS_KEY_RIGHT, 0);
+    press(&sh, OS_KEY_ENTER, 0);
+    CHECK(sh.store.view == VIEW_SHELF && asked(&sh, NULL) < 0);
+
+    /* Going home stops what runs. */
+    press(&sh, OS_KEY_ENTER, 0);
+    drain(&sh);
+    store_says(&sh, LINK_STORE_DOWNLOADING, 0);
+    shell_go_home(&sh);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_STOP);
+    CHECK_EQ(asked(&sh, NULL), LINK_STORE_CLOSE);
     link.store = (link_store_t){0};
 }
 
@@ -589,7 +769,6 @@ static void empty_store(void)
     for (int i = 0; i < 4; i++) {
         press(&sh, keys[i], 0);
         draw(&sh, (i + 1) * 100 * MS);
-        CHECK_EQ(sh.store_row, 0);
         CHECK_EQ(sh.screen, SHELL_STORE);
         CHECK_EQ(asked(&sh, NULL), -1);
     }
@@ -1914,6 +2093,8 @@ static link_app_t offered[LINK_APPS_MAX];
 
 static void shake_store(void)
 {
+    static char wide_text[LINK_APP_SUMMARY_MAX + 1];
+    memset(wide_text, 'W', LINK_APP_SUMMARY_MAX);
     link_store_t *st = &link.store;
     st->state = (uint8_t)rnd(LINK_STORE_FAILED + 1);
     st->why = (uint8_t)rnd(LINK_STORE_CARD_FOREIGN + 1);
@@ -1928,18 +2109,20 @@ static void shake_store(void)
         link_name_t n = broken();
         memcpy(a->name, n.bytes, n.len < 31 ? n.len : 31);
         a->name[n.len < 31 ? n.len : 31] = 0;
-        memcpy(a->author, a->name, sizeof a->author);
+        a->author = a->name;
         a->state = (uint8_t)rnd(LINK_APP_TOO_NEW + 1);
         a->card = rnd(2);
         a->card_error = a->card && !rnd(8);
         a->card_foreign = a->card && !a->card_error && !rnd(8);
         static const uint8_t icon[] = {65, 10, 10, 130, 200, 10, 100, 200, 0};
         a->size = 1 + rnd(256 * 1024);
-        a->icon_size = rnd(2) ? sizeof icon : 0;
-        memcpy(a->icon, icon, sizeof icon);
+        a->icon = rnd(2) ? icon : NULL;
+        a->category = (uint8_t)rnd(LINK_CATEGORIES + 1);
+        a->featured = (uint8_t)(rnd(8) ? 0 : 1 + rnd(LINK_FEATURED_MAX + 1));
+        a->fresh = !rnd(8);
         strcpy(a->version, rnd(2) ? "1.10.100-beta.1" : "2");
         strcpy(a->have, "1.0.0");
-        memset(a->summary, 'W', rnd(LINK_APP_SUMMARY_MAX + 1));
+        a->summary = wide_text + rnd(LINK_APP_SUMMARY_MAX + 1);
     }
     st->done = st->count ? rnd(offered[st->app].size + 1) : 0;
 }
@@ -2352,6 +2535,40 @@ static void forgets(void)
         CHECK(sh.shown[i].source != pixels || sh.shown_thing[i] >= SHELL_CARDS ||
               strcmp(sh.cards[sh.shown_thing[i]].id, id_of(0)));
     draw(&sh, 0);
+    shell_lend(&sh, NULL, 0);
+}
+
+/* The Store keeps its backdrops where home has those of its cards, so home makes them again. */
+static void store_gives_back(void)
+{
+    static uint16_t pixels[96 * 96];
+    for (size_t i = 0; i < sizeof pixels / sizeof *pixels; i++)
+        pixels[i] = 0x2318;
+    static link_app_t shop[] = {{.id = "sushi", .name = "Sushi", .summary = "", .author = "", .featured = 1}};
+    shell_t sh;
+    open_shop(&sh, shop, 1);
+    shell_go_home(&sh);
+    CHECK_EQ(sh.screen, SHELL_HOME);
+    shell_time(&sh, NOON_UTC, 0);
+    shell_lend(&sh, lent, sizeof lent / sizeof *lent);
+    shell_card(&sh, id_of(0), &(os_card_t){"T", "", pixels, 0, 0, 0, NULL}, 0);
+    gfx_surface_t s;
+    gfx_scene_t scene = {0};
+    gfx_surface_init(&s, layer, GFX_W, GFX_H, GFX_WHITE4);
+    shell_draw(&sh, &s, &scene, 0);
+    CHECK(scene.backdrop);
+    gfx_backdrop_t before = *scene.backdrop;
+    shell_open_store(&sh, "");
+    drain(&sh);
+    shell_link(&sh); /* Its list is there. */
+    scene = (gfx_scene_t){0};
+    shell_draw(&sh, &s, &scene, 0);
+    CHECK(scene.backdrop && memcmp(&before, scene.backdrop, sizeof before));
+    shell_go_home(&sh);
+    CHECK_EQ(sh.screen, SHELL_HOME);
+    scene = (gfx_scene_t){0};
+    shell_draw(&sh, &s, &scene, 0);
+    CHECK(scene.backdrop && !memcmp(&before, scene.backdrop, sizeof before));
     shell_lend(&sh, NULL, 0);
 }
 
@@ -3403,7 +3620,9 @@ int main(void)
     opens();
     store_search();
     store_wanted();
-    store_pages();
+    store_shelves();
+    store_full();
+    store_updates();
     empty_store();
     searches();
     finds_cyrillic();
@@ -3431,6 +3650,7 @@ int main(void)
     cards();
     card_letters();
     forgets();
+    store_gives_back();
     list_plays();
     strip();
     guest_rows();

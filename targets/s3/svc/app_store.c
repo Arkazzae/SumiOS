@@ -24,24 +24,15 @@ int network_ready(void); /* jobs.c */
 enum {
     INDEX_MAX = 4 * 1024 * 1024, INDEX_SECONDS = 120, LIST_SECONDS = 30, PACKAGE_SECONDS = 5 * 60,
     LINES = OFFICIAL_MAX / 75 + 1, /* A line of the list has 75 bytes or more. */
+    FILE_MAX = 63,
     SHOWN = 60, /* ms for a picture before the last step. */
 };
 /* Older indexes omit needs. The installer always checks the header. */
 enum { VERSION = 1, API = 2, SIZE = 4, SHA256 = 8, FILE_ = 16, REQUIRED = 31 };
-enum { UPDATES, NEW, REST, GROUPS };
 enum { WELL = -1 }; /* Or a link_store_why_t. */
 
-/* An app on the list, and what is here of it. */
 typedef struct {
-    char id[16], have[16];
-    char newest[16];               /* On the list, whatever its interface. */
-    bool there, card, error, foreign, outside; /* As in s3_installed_t. */
-    bool seen, valid;              /* In the index, and as an offer. */
-    uint8_t group, rank;           /* The rank is among all that show. */
-} known_t;
-
-typedef struct {
-    char version[16], file[LINK_APP_FILE_MAX + 1];
+    char version[16], file[FILE_MAX + 1];
     uint32_t api, size, needs;
     uint8_t sha256[32];
     uint8_t fields;
@@ -50,29 +41,43 @@ typedef struct {
     uint8_t icon[LINK_APP_ICON_MAX];
 } version_t;
 
+/* The app being read, with its best version so far. */
+typedef struct {
+    char id[16], name[32], author[32], summary[LINK_APP_SUMMARY_MAX + 1];
+    char version[16];
+    char requires[16]; /* Newest version for a newer system. */
+    enum { NONE, OTHER, RUNS } best;
+    bool ok, named, localized;
+    uint8_t category;
+    uint16_t api, icon_size;
+    uint32_t size;
+    uint8_t icon[LINK_APP_ICON_MAX];
+} offer_t;
+
 typedef struct {
     json_t json;
+#ifdef SVC_STORE_REF
     os_file_t *file;
     s3_sha256_t hash;
     uint8_t block[2048];
+#endif
     bool format, active;
-    /* The app being read, with its best version so far. */
-    bool ok, named, localized;
-    enum { NONE, OTHER, RUNS } best;
-    char requires[16]; /* Newest version for a newer system. */
-    link_app_t app;
+    bool featured, fresh; /* The index has these shelves. */
+    uint8_t shelved;      /* Apps on the first of them so far. */
+    offer_t app;
     version_t now;
 } reader_t;
 
-/* The offers stay, the rest is one job's at a time. */
+enum { THERE = 1, OUTSIDE = 2, SEEN = 4, VALID = 8 };
+
+/* One job at a time works in the union. What follows it stays: a record for each app on the signed
+ * list, then their texts and icons. */
 typedef struct {
-    link_app_t apps[LINK_APPS_MAX];
-    link_store_item_t directory[LINES];
     char language[4];
-    bool cached, indexed;
-    uint32_t library_generation, list_sequence;
+    uint8_t count;
+    uint32_t used; /* Of `rest`. */
 #ifdef SVC_STORE_REF
-    char commit[41]; /* Shared by the signed list, all pages and their packages. */
+    char commit[41]; /* Shared by the signed list, the index and their packages. */
 #endif
     union {
         struct {
@@ -84,9 +89,8 @@ typedef struct {
         } look;
         struct {
             official_entry_t lines[LINES];
-            known_t known[LINES];
-            uint8_t line_count, count;
-            uint16_t filled; /* Bit i: apps[i] has its offer. */
+            uint8_t line_count;
+            uint8_t known[LINES]; /* THERE and so on, of each record. */
             union {
                 s3_install_room_t find;
                 reader_t reader;
@@ -100,15 +104,23 @@ typedef struct {
             s3_install_why_t why;
         } install;
     };
+    _Alignas(link_app_t) uint8_t rest[];
 } room_t;
-_Static_assert(sizeof(room_t) <= SVC_STORE_ROOM, "the Store works in the room");
-_Static_assert((int)LINES <= UINT8_MAX && LINK_APPS_MAX <= 16, "a rank, and a bit for each offer");
+enum { REST = SVC_STORE_ROOM - (int)sizeof(room_t) };
+_Static_assert((int)LINES <= LINK_APPS_MAX && LINK_APPS_MAX <= UINT8_MAX, "a record for each app on the list");
+_Static_assert(REST >= LINES * (sizeof(link_app_t) + 64), "with 64 bytes of text for each of them");
 
 static room_t *r;
 static link_store_t facts;
-static uint32_t version, copied, generation, page;
+static uint32_t version, copied, generation;
 static TaskHandle_t worker;
 static uint8_t selected;
+static bool short_on_card; /* What the last install had no room on. */
+
+static link_app_t *record(unsigned i)
+{
+    return (link_app_t *)(void *)r->rest + i;
+}
 
 /* ---- Facts ---- */
 
@@ -186,11 +198,11 @@ static download_result_t store_file(const char *file, uint32_t limit, uint32_t s
                                     download_piece_t *piece, void *context)
 {
 #ifdef SVC_STORE_REF
-    char url[sizeof SVC_STORE_REPO + 41 + LINK_APP_FILE_MAX];
+    char url[sizeof SVC_STORE_REPO + 41 + FILE_MAX];
     int n = r->commit[0] ? snprintf(url, sizeof url, SVC_STORE_REPO "%s/%s", r->commit, file)
                          : snprintf(url, sizeof url, SVC_STORE_SOURCE "%s", file);
 #else
-    char url[sizeof SVC_STORE_SOURCE + LINK_APP_FILE_MAX];
+    char url[sizeof SVC_STORE_SOURCE + FILE_MAX];
     int n = snprintf(url, sizeof url, "%s%s", SVC_STORE_SOURCE, file);
 #endif
     if (n < 0 || (size_t)n >= sizeof url)
@@ -229,28 +241,25 @@ static bool get_list(void)
     return result == OFFICIAL_OK || result == OFFICIAL_SAME || result == OFFICIAL_OLDER;
 }
 
+static link_app_t *find(const char *id)
+{
+    for (unsigned i = 0; i < r->count; ++i)
+        if (!strcmp(record(i)->id, id))
+            return record(i);
+    return NULL;
+}
+
 static void line(void *context, const official_entry_t *e)
 {
     (void)context;
     if (e->kind != OFFICIAL_APP || r->index.line_count == LINES)
         return;
     r->index.lines[r->index.line_count++] = *e;
-    known_t *k = r->index.known;
-    unsigned i = 0;
-    while (i < r->index.count && strcmp(k[i].id, e->id))
-        ++i;
-    if (i == r->index.count) {
-        k[r->index.count++] = (known_t){0};
-        memcpy(k[i].id, e->id, sizeof k[i].id);
+    if (!find(e->id)) {
+        link_app_t *a = record(r->count++);
+        *a = (link_app_t){.summary = "", .author = ""};
+        memcpy(a->id, e->id, sizeof a->id);
     }
-    if (!k[i].newest[0] || catalog_compare(e->version, k[i].newest) > 0)
-        memcpy(k[i].newest, e->version, sizeof k[i].newest);
-}
-
-static uint8_t group(const known_t *k, const char *offered)
-{
-    return !k->there ? NEW :
-           k->outside || (k->have[0] && catalog_compare(offered, k->have) > 0) ? UPDATES : REST;
 }
 
 /* The launcher's list with what is on the card now. */
@@ -261,29 +270,47 @@ static void look_again(void)
     s3_apps_lend(NULL);
 }
 
-/* What is here of each app on the list, also after a change in its folder on
- * the card. The version tells its group unless sumios.json says otherwise. */
-static bool get_known(bool look)
+/* A record for each app on the list with what is here of it, also after a change in its folder on
+ * the card. */
+static bool get_known(void)
 {
-    if (look && s3_card_here())
-        look_again();
     const bool card = s3_card_here();
-    r->index.line_count = r->index.count = 0;
+    if (card)
+        look_again();
+    r->index.line_count = r->count = 0;
     if (!s3_apps_offers(line, NULL))
         return false;
-    for (known_t *k = r->index.known; k < r->index.known + r->index.count; ++k) {
+    r->used = r->count * sizeof(link_app_t);
+    for (unsigned i = 0; i < r->count; ++i) {
+        link_app_t *a = record(i);
         s3_installed_t it;
-        k->there = s3_install_find(&r->index.find, k->id, &it);
-        k->card = k->there ? it.file.name[0] != 0 : card;
-        k->error = it.error;
-        k->foreign = it.foreign;
-        k->outside = it.outside;
-        memcpy(k->have, it.version, sizeof k->have);
-        k->group = group(k, k->newest);
+        const bool there = s3_install_find(&r->index.find, a->id, &it);
+        r->index.known[i] = (uint8_t)(there * THERE | it.outside * OUTSIDE);
+        a->card = there ? it.file.name[0] != 0 : card;
+        a->card_error = it.error;
+        a->card_foreign = it.foreign;
+        memcpy(a->have, it.version, sizeof a->have);
         if (!s3_fiber_yield())
             return false;
     }
     return true;
+}
+
+/* Keeps bytes behind the records, or gives NULL when they do not fit with `spare` more. */
+static const void *keep(const void *bytes, size_t n, size_t spare)
+{
+    if (r->used + n + spare > REST)
+        return NULL;
+    uint8_t *to = r->rest + r->used;
+    memcpy(to, bytes, n);
+    r->used += (uint32_t)n;
+    return to;
+}
+
+static const char *keep_text(const char *text)
+{
+    const char *kept = *text ? keep(text, strlen(text) + 1, 0) : NULL;
+    return kept ? kept : "";
 }
 
 /* ---- The index ---- */
@@ -346,16 +373,10 @@ static bool base64(version_t *v, const char *text, size_t n)
     return true;
 }
 
-/* Only a path below the source: no other host, and no way up. */
-static bool file_ok(const char *file)
+/* The one name that a package has below the source: no other host, and no way up. */
+static void file_of(char out[FILE_MAX + 1], const char *id, const char *v)
 {
-    if (*file == '/')
-        return false;
-    for (const char *p = file; *p; ++p)
-        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') ||
-              *p == '-' || *p == '_' || *p == '/' || (*p == '.' && p[1] != '.')))
-            return false;
-    return *file != 0;
+    snprintf(out, FILE_MAX + 1, "store/%s/%s.app", id, v);
 }
 
 /* The version is exactly one on the list. */
@@ -372,20 +393,20 @@ static bool listed(const char *id, const version_t *v)
 static void version_end(reader_t *in)
 {
     version_t *v = &in->now;
-    link_app_t *a = &in->app;
-    if (!v->good || (v->fields & REQUIRED) != REQUIRED || !listed(a->id, v))
+    offer_t *a = &in->app;
+    char file[FILE_MAX + 1];
+    file_of(file, a->id, v->version);
+    if (!v->good || (v->fields & REQUIRED) != REQUIRED || strcmp(v->file, file) || !listed(a->id, v))
         return;
     bool runs = v->api == SUMIOS_API && v->needs <= s3_apps_services();
     if (!runs && v->api >= SUMIOS_API &&
-        (!in->requires[0] || catalog_compare(v->version, in->requires) > 0))
-        memcpy(in->requires, v->version, sizeof in->requires);
-    if (in->best > (runs ? RUNS : OTHER) ||
-        (in->best == (runs ? RUNS : OTHER) && catalog_compare(v->version, a->version) <= 0))
+        (!a->requires[0] || catalog_compare(v->version, a->requires) > 0))
+        memcpy(a->requires, v->version, sizeof a->requires);
+    if (a->best > (runs ? RUNS : OTHER) ||
+        (a->best == (runs ? RUNS : OTHER) && catalog_compare(v->version, a->version) <= 0))
         return;
-    in->best = runs ? RUNS : OTHER;
+    a->best = runs ? RUNS : OTHER;
     memcpy(a->version, v->version, sizeof a->version);
-    memcpy(a->file, v->file, sizeof a->file);
-    memcpy(a->sha256, v->sha256, sizeof a->sha256);
     a->size = v->size;
     a->api = (uint16_t)v->api;
     a->icon_size = 0;
@@ -405,61 +426,69 @@ static uint32_t hash_of(const char *text)
     return h;
 }
 
-static void translate(reader_t *in)
+static void translate(offer_t *a, const char *const text[STORE_LANGUAGES], uint32_t english)
 {
     unsigned l = 0;
     while (l < STORE_LANGUAGES && strcmp(r->language, store_languages[l]))
         ++l;
-    if (in->localized || l == STORE_LANGUAGES)
-        return;
-    uint32_t h = hash_of(in->app.summary);
-    for (unsigned i = 0; i < sizeof store_summaries / sizeof *store_summaries; ++i) {
-        const char *text = store_summaries[i].text[l];
-        if (text && store_summaries[i].english == h && !strcmp(store_summaries[i].id, in->app.id)) {
-            copy(in->app.summary, sizeof in->app.summary, text, strlen(text));
-            return;
-        }
-    }
+    if (!a->localized && l < STORE_LANGUAGES && text[l] && english == hash_of(a->summary))
+        copy(a->summary, sizeof a->summary, text[l], strlen(text[l]));
+}
+
+/* The place in the built-in table, or -1. */
+static int builtin(const char *id)
+{
+    for (unsigned i = 0; i < sizeof store_summaries / sizeof *store_summaries; ++i)
+        if (!strcmp(store_summaries[i].id, id))
+            return (int)i;
+    return -1;
 }
 
 static void app_end(reader_t *in)
 {
-    link_app_t *a = &in->app;
-    known_t *k = r->index.known, *end = k + r->index.count;
-    while (k < end && strcmp(k->id, a->id))
-        ++k;
-    if (k == end)
+    offer_t *o = &in->app;
+    link_app_t *a = find(o->id);
+    if (!a)
         return;
-    unsigned slot = k->rank % LINK_APPS_MAX;
-    bool here = k->rank / LINK_APPS_MAX == page;
-    if (k->seen) { /* Twice, so which one counts is not known. */
-        k->valid = false;
-        if (here)
-            r->index.filled &= (uint16_t)~(1u << slot);
+    const unsigned i = (unsigned)(a - record(0));
+    uint8_t *known = &r->index.known[i];
+    if (*known & SEEN) { /* Twice, so which one counts is not known. */
+        *known &= (uint8_t)~VALID;
         return;
     }
-    k->seen = true;
-    if (!in->ok || !a->name[0] || in->best == NONE)
+    *known |= SEEN;
+    if (!o->ok || !o->name[0] || o->best == NONE)
         return;
-    k->valid = true;
-    k->group = in->best == RUNS ? group(k, a->version) : k->there ? REST : NEW;
-    a->state = k->group == UPDATES ? LINK_APP_UPDATE : k->there ? LINK_APP_INSTALLED :
-               in->best == RUNS ? LINK_APP_NEW : LINK_APP_TOO_NEW;
-    link_store_item_t *item = &r->directory[k - r->index.known];
-    memcpy(item->id, a->id, sizeof item->id);
-    memcpy(item->name, a->name, sizeof item->name);
-    item->state = a->state;
-    if (!here)
-        return;
-    translate(in);
-    memcpy(a->have, k->have, sizeof a->have);
-    a->incompatible = in->best != RUNS;
-    a->newer_system = in->requires[0] && catalog_compare(in->requires, a->version) > 0;
-    a->card = k->card;
-    a->card_error = k->error;
-    a->card_foreign = k->foreign;
-    r->apps[slot] = *a;
-    r->index.filled |= (uint16_t)(1u << slot);
+    *known |= VALID;
+    const int row = builtin(o->id);
+    if (row >= 0)
+        translate(o, store_summaries[row].text, store_summaries[row].english);
+    if (o->category == LINK_CATEGORIES)
+        o->category = row >= 0 ? store_summaries[row].category : LINK_TOOLS;
+    memcpy(a->name, o->name, sizeof a->name);
+    memcpy(a->version, o->version, sizeof a->version);
+    a->size = o->size;
+    a->api = o->api;
+    a->category = o->category;
+    a->summary = keep_text(o->summary);
+    a->author = keep_text(o->author);
+    /* An icon only while a summary of any length still fits for each of the others. */
+    a->icon = o->icon_size ? keep(o->icon, o->icon_size, (r->count - 1u - i) * (LINK_APP_SUMMARY_MAX + 1u)) : NULL;
+    const bool there = *known & THERE, runs = o->best == RUNS;
+    a->state = !there ? (runs ? LINK_APP_NEW : LINK_APP_TOO_NEW) :
+               runs && (*known & OUTSIDE || (a->have[0] && catalog_compare(a->version, a->have) > 0)) ?
+               LINK_APP_UPDATE : LINK_APP_INSTALLED;
+    a->incompatible = !runs;
+    a->newer_system = o->requires[0] && catalog_compare(o->requires, a->version) > 0;
+}
+
+/* The category by its name in the index, or LINK_CATEGORIES for one that is not known. */
+static uint8_t category(const char *name)
+{
+    unsigned c = 0;
+    while (c < LINK_CATEGORIES && strcmp(name, store_categories[c]))
+        ++c;
+    return (uint8_t)c;
 }
 
 static void version_field(version_t *v, const char *key, json_kind_t kind, const char *text, size_t n)
@@ -482,29 +511,52 @@ static void version_field(version_t *v, const char *key, json_kind_t kind, const
     else if (ok && f == 5)
         ok = json_whole(text, UINT16_MAX, &v->needs);
     else if (ok)
-        ok = copy(v->file, sizeof v->file, text, n) && file_ok(v->file);
+        ok = copy(v->file, sizeof v->file, text, n);
     v->good &= ok;
     v->fields |= (uint8_t)(1u << f);
+}
+
+/* The shelves at the root of the index: "featured", a list, and "new" with "apps". */
+static void shelf(reader_t *in, const json_t *j, json_kind_t kind, const char *text)
+{
+    const bool first = !strcmp(j->key[1], "featured");
+    if (!first && strcmp(j->key[1], "new"))
+        return;
+    if (j->depth == 1) {
+        in->featured |= first && kind == JSON_ARRAY;
+        in->fresh |= !first && kind == JSON_OBJECT;
+    } else if (kind == JSON_STRING && j->depth == (first ? 2 : 3) && (first || !strcmp(j->key[2], "apps"))) {
+        link_app_t *a = find(text);
+        if (a && !first)
+            a->fresh = true;
+        else if (a && !a->featured && in->shelved < LINK_FEATURED_MAX)
+            a->featured = ++in->shelved;
+    }
 }
 
 static bool event(void *context, const json_t *j, json_kind_t kind, const char *text, size_t n)
 {
     reader_t *in = context;
-    link_app_t *a = &in->app;
+    offer_t *a = &in->app;
     uint32_t format;
+    if (!j->depth)
+        return true;
     if (j->depth == 1 && !strcmp(json_key(j), "format"))
         in->format = kind == JSON_NUMBER && json_whole(text, 255, &format) && format == 1;
-    if (j->depth < 2 || strcmp(j->key[1], "apps") || (j->depth > 2 && !in->active))
+    if (strcmp(j->key[1], "apps")) {
+        shelf(in, j, kind, text);
+        return true;
+    }
+    if (j->depth < 2 || (j->depth > 2 && !in->active))
         return true;
     const char *key = json_key(j), *above = j->key[j->depth - 1];
     switch (j->depth) {
     case 2:
         if (kind == JSON_OBJECT) {
-            in->active = in->ok = true;
-            in->named = in->localized = false;
-            in->best = NONE;
-            in->requires[0] = 0;
+            in->active = true;
             memset(a, 0, sizeof *a);
+            a->ok = true;
+            a->category = LINK_CATEGORIES;
         } else if (kind == JSON_CLOSE && in->active) {
             in->active = false;
             app_end(in);
@@ -514,22 +566,24 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
         /* The shell calls an app without an author official, so one that is there and cannot be
          * shown leaves no offer. */
         if (!strcmp(key, "author"))
-            in->ok &= kind == JSON_STRING && n && !a->author[0] && copy(a->author, sizeof a->author, text, n);
+            a->ok &= kind == JSON_STRING && n && !a->author[0] && copy(a->author, sizeof a->author, text, n);
         if (kind != JSON_STRING)
             break;
         if (!strcmp(key, "id"))
-            in->ok &= !a->id[0] && copy(a->id, sizeof a->id, text, n);
-        else if (!strcmp(key, "summary") && !in->localized)
-            in->ok &= copy(a->summary, sizeof a->summary, text, n);
-        else if (!strcmp(key, "name") && !in->named)
-            in->ok &= copy(a->name, sizeof a->name, text, n);
+            a->ok &= !a->id[0] && copy(a->id, sizeof a->id, text, n);
+        else if (!strcmp(key, "summary") && !a->localized)
+            a->ok &= copy(a->summary, sizeof a->summary, text, n);
+        else if (!strcmp(key, "name") && !a->named)
+            a->ok &= copy(a->name, sizeof a->name, text, n);
+        else if (!strcmp(key, "category") || (!strcmp(key, "group") && a->category == LINK_CATEGORIES))
+            a->category = category(text);
         break;
     case 4:
         if (!strcmp(above, "names") && kind == JSON_STRING && !strcmp(key, r->language)) {
-            in->named = true;
-            in->ok &= copy(a->name, sizeof a->name, text, n);
+            a->named = true;
+            a->ok &= copy(a->name, sizeof a->name, text, n);
         } else if (!strcmp(above, "summaries") && kind == JSON_STRING && !strcmp(key, r->language)) {
-            in->localized |= copy(a->summary, sizeof a->summary, text, n);
+            a->localized |= copy(a->summary, sizeof a->summary, text, n);
         } else if (!strcmp(above, "versions") && kind == JSON_OBJECT) {
             memset(&in->now, 0, sizeof in->now);
             in->now.good = in->now.icon_ok = true;
@@ -549,42 +603,44 @@ static bool event(void *context, const json_t *j, json_kind_t kind, const char *
     return true;
 }
 
-/* Gives every app its place: by group, then as on the list. With `sure` only
- * the offers that the index has. Returns how many there are. */
-static uint32_t place(bool sure)
+/* What the index leaves out of the shelves is as it was when this system was built, so that they
+ * are there with an index from before them too. */
+static void shelves(const reader_t *in)
 {
-    uint32_t rank = 0;
-    for (unsigned g = 0; g < GROUPS; ++g)
-        for (known_t *k = r->index.known; k < r->index.known + r->index.count; ++k)
-            if (k->group == g && (k->valid || !sure))
-                k->rank = (uint8_t)rank++;
-    return rank;
+    for (unsigned i = 0; i < r->count; ++i) {
+        const int row = builtin(record(i)->id);
+        if (row >= 0 && !in->featured)
+            record(i)->featured = store_summaries[row].featured;
+        if (row >= 0 && !in->fresh)
+            record(i)->fresh = store_summaries[row].fresh;
+    }
 }
 
-/* Cache the unmodified index, never an install decision. The card supplies no
- * authority: both paths run the same parser and listed() checks every offer
- * against the signed list. A digest catches interrupted or damaged reads. */
+static void start_index(reader_t *in)
+{
+    memset(in, 0, sizeof *in);
+    json_start(&in->json, event, in);
+    r->used = r->count * sizeof(link_app_t);
+    for (unsigned i = 0; i < r->count; ++i) {
+        r->index.known[i] &= THERE | OUTSIDE;
+        record(i)->fresh = false;
+        record(i)->featured = 0;
+    }
+}
+
+#ifdef SVC_STORE_REF
+/* A pinned commit names one index for good, so the one read last is kept on the card, unmodified,
+ * never an install decision. The card supplies no authority: both paths run the same parser and
+ * listed() checks every offer against the signed list. A digest catches interrupted or damaged
+ * reads. */
 #define CACHE_DIR "/SumiOS"
-#ifdef S3_STORE_DEV
 #define CACHE_FILE CACHE_DIR "/store-dev.idx"
-#else
-#define CACHE_FILE CACHE_DIR "/store.idx"
-#endif
 
 typedef struct {
     char magic[16];
     uint32_t sequence;
     char commit[40];
 } cache_key_t;
-
-static void start_index(reader_t *in)
-{
-    memset(in, 0, sizeof *in);
-    json_start(&in->json, event, in);
-    r->index.filled = 0;
-    for (known_t *k = r->index.known; k < r->index.known + r->index.count; ++k)
-        k->seen = k->valid = false;
-}
 
 static bool replay(reader_t *in, os_file_t *file, uint32_t size)
 {
@@ -606,12 +662,14 @@ static bool replay(reader_t *in, os_file_t *file, uint32_t size)
     return os_read(file, expected, sizeof expected) == sizeof expected &&
            !memcmp(expected, digest, sizeof digest) && in->format && json_end(&in->json);
 }
+#endif
 
 static bool index_piece(void *context, const uint8_t *bytes, size_t n)
 {
     reader_t *in = context;
     if (!json_feed(&in->json, bytes, n))
         return false;
+#ifdef SVC_STORE_REF
     if (in->file) {
         if (os_write(in->file, bytes, n))
             s3_sha256_add(&in->hash, bytes, n);
@@ -620,20 +678,23 @@ static bool index_piece(void *context, const uint8_t *bytes, size_t n)
             in->file = NULL;
         }
     }
+#endif
     return true;
 }
 
-/* Without a resolved revision, refresh the index once each time the Store
- * opens. A pinned commit can also reuse the previous session's complete file. */
-static bool read_index(bool local_only)
+static bool download_index(reader_t *in)
+{
+    return store_file("sumios.json", INDEX_MAX, INDEX_SECONDS, index_piece, in) == DOWNLOAD_DONE &&
+           in->format && json_end(&in->json) && !s3_fiber_cancelled();
+}
+
+static bool read_index(void)
 {
     reader_t *in = &r->index.reader;
-    cache_key_t key = {.magic = "SumiOS Store 1", .sequence = s3_official_sequence()};
-#ifdef SVC_STORE_REF
-    if (r->commit[0])
-        memcpy(key.commit, r->commit, sizeof key.commit);
-#endif
     start_index(in);
+#ifdef SVC_STORE_REF
+    cache_key_t key = {.magic = "SumiOS Store 1", .sequence = s3_official_sequence()};
+    memcpy(key.commit, r->commit, sizeof key.commit);
     bool write = false, replace = false;
     os_entry_t entry;
     if (key.sequence && os_look(CACHE_FILE, &entry)) {
@@ -642,24 +703,21 @@ static bool read_index(bool local_only)
             cache_key_t old;
             replace = os_read(file, &old, sizeof old) == sizeof old &&
                       !memcmp(old.magic, key.magic, sizeof key.magic);
-            bool match = replace && (r->cached || key.commit[0]) && !memcmp(&old, &key, sizeof key);
+            bool match = replace && key.commit[0] && !memcmp(&old, &key, sizeof key);
             bool ok = match && replay(in, file, entry.size - sizeof old);
             os_close(file);
-            if (ok) {
-                r->cached = true;
+            if (ok)
                 return true;
-            }
             if (match)
                 start_index(in);
             write = replace;
         }
     } else if (key.sequence && os_error() == OS_NOT_FOUND)
         write = true;
-    if (local_only || s3_fiber_cancelled())
+    if (s3_fiber_cancelled())
         return false;
 
     /* Only publish a whole response. SD errors must not break an online look. */
-    r->cached = false;
     if (write && (replace || os_look(CACHE_DIR, &entry) || os_make_folder(CACHE_DIR))) {
         in->file = s3_temp_open();
         if (in->file) {
@@ -670,62 +728,38 @@ static bool read_index(bool local_only)
             }
         }
     }
-    bool ok = store_file("sumios.json", INDEX_MAX, INDEX_SECONDS, index_piece, in) == DOWNLOAD_DONE &&
-              in->format && json_end(&in->json) && !s3_fiber_cancelled();
+    bool ok = download_index(in);
     if (in->file) {
         uint8_t digest[32];
         s3_sha256_end(&in->hash, digest);
         if (!ok || !os_write(in->file, digest, sizeof digest))
             os_close(in->file);
+        else if (replace)
+            s3_temp_replace(in->file, CACHE_FILE);
         else
-            r->cached = replace ? s3_temp_replace(in->file, CACHE_FILE) : s3_temp_finish(in->file, CACHE_FILE);
+            s3_temp_finish(in->file, CACHE_FILE);
         in->file = NULL;
     }
     return ok;
+#else
+    return download_index(in);
+#endif
 }
 
-/* What belongs on the page is known for sure only after the index. Up to then
- * the versions on the list say it, and they are nearly always right. */
-static bool get_page(uint32_t *total, bool local_only)
+/* Every offer of the index, in the order of the list. An app without one has no record after this. */
+static bool get_offers(void)
 {
-    place(false);
-    if (!read_index(local_only))
+    if (!read_index())
         return false;
-    bool same = true;
-    known_t *k = r->index.known, *end = k + r->index.count;
-    for (; k < end; ++k)
-        k->seen = k->valid && k->rank / LINK_APPS_MAX == page; /* It has its place. */
-    *total = place(true);
-    for (k = r->index.known; k < end; ++k)
-        if (k->valid)
-            same &= k->seen == (k->rank / LINK_APPS_MAX == page);
-    if (!same) {
-        /* Those that are hidden have no place on any page. */
-        for (k = r->index.known; k < end; ++k)
-            if (!k->valid)
-                k->rank = UINT8_MAX;
-        if (!read_index(local_only))
-            return false;
-        for (*total = 0, k = r->index.known; k < end; ++k)
-            *total += k->valid;
-    }
+    shelves(&r->index.reader);
     unsigned n = 0;
-    for (unsigned i = 0; i < LINK_APPS_MAX; ++i)
-        if (r->index.filled >> i & 1) {
+    for (unsigned i = 0; i < r->count; ++i)
+        if (r->index.known[i] & VALID) {
             if (n != i)
-                r->apps[n] = r->apps[i];
+                *record(n) = *record(i);
             ++n;
         }
-    facts.count = (uint8_t)n;
-    /* Compact in list order after resolving hidden, duplicate and incompatible versions. */
-    n = 0;
-    for (unsigned i = 0; i < r->index.count; ++i) {
-        const known_t *entry = &r->index.known[i];
-        if (!entry->valid)
-            continue;
-        r->directory[n] = r->directory[i];
-        r->directory[n++].page = entry->rank / LINK_APPS_MAX;
-    }
+    r->count = (uint8_t)n;
     return true;
 }
 
@@ -736,34 +770,20 @@ static bool online(void)
     return !network_ready() && !s3_fiber_cancelled();
 }
 
-static void look(bool fetch)
+static void look(void)
 {
-    uint32_t total = 0;
-    bool ok = false;
-    if (!fetch && r->cached) {
-        /* Keeping the last scan avoids opening every installed package again.
-         * Installs/removals reuse its storage and invalidate it in chosen(). */
-        bool reuse = r->indexed && r->library_generation == s3_apps_generation() &&
-                     r->list_sequence == s3_official_sequence();
-        r->indexed = false;
-        ok = (reuse || get_known(false)) && get_page(&total, true);
-    }
-    if (!ok && !s3_fiber_cancelled()) {
-        r->cached = false;
-        if (!fetch)
-            set(LINK_STORE_CONNECTING);
-        wifi_hold();
-        if (!online()) {
-            wifi_release();
-            s3_files_release();
-            if (!s3_fiber_cancelled())
-                set(LINK_STORE_OFFLINE);
-            return;
-        }
-        set(LINK_STORE_CHECKING);
-        ok = (!fetch || get_list()) && get_known(fetch) && get_page(&total, false);
+    set(LINK_STORE_CONNECTING);
+    wifi_hold();
+    if (!online()) {
         wifi_release();
+        s3_files_release();
+        if (!s3_fiber_cancelled())
+            set(LINK_STORE_OFFLINE);
+        return;
     }
+    set(LINK_STORE_CHECKING);
+    bool ok = get_list() && get_known() && get_offers();
+    wifi_release();
     s3_files_release();
     if (s3_fiber_cancelled())
         return;
@@ -771,16 +791,11 @@ static void look(bool fetch)
         set(LINK_STORE_UNREACHABLE);
         return;
     }
-    r->indexed = true;
-    r->library_generation = s3_apps_generation();
-    r->list_sequence = s3_official_sequence();
     if (!++generation)
         ++generation;
     facts.token = generation;
-    facts.page = page;
-    facts.total = total;
-    facts.apps = r->apps;
-    facts.directory = r->directory;
+    facts.count = r->count;
+    facts.apps = record(0);
     set(LINK_STORE_READY);
 }
 
@@ -827,28 +842,37 @@ static void copy_to_flash(const char *path, uint32_t size)
     os_close(file);
 }
 
-static void no_room(uint32_t need, uint32_t most)
+/* The most KB that a package can have now, on the card or in flash. */
+static uint32_t most_room(s3_install_room_t *room, bool card)
 {
+    uint32_t most = 0, all;
+    if (card) {
+        volume_space(&most, &all);
+        return most;
+    }
+    s3_apps_lend(room->library);
+    most = s3_apps_room() / 1024;
+    s3_apps_lend(NULL);
+    return most;
+}
+
+static link_store_why_t no_room(uint32_t need, bool card)
+{
+    facts.on_card = short_on_card = card;
     facts.need_kb = (need + 1023) / 1024;
-    facts.most_kb = most;
+    facts.most_kb = most_room(&r->install.room, card);
+    return LINK_STORE_NO_ROOM;
 }
 
 /* Why the installer failed, in the shell's words. Flash that does not take a
  * write leaves everything as it was, which "damaged" says as well. */
 static link_store_why_t reason(link_app_t *a, s3_install_why_t why)
 {
-    uint32_t most = 0, all;
     switch (why) {
     case S3_INSTALL_NO_ROOM:
-        s3_apps_lend(r->install.room.library);
-        most = s3_apps_room() / 1024;
-        s3_apps_lend(NULL);
-        no_room(a->size, most);
-        return LINK_STORE_NO_ROOM;
+        return no_room(a->size, false);
     case S3_INSTALL_CARD_FULL:
-        volume_space(&most, &all);
-        no_room(a->size, most);
-        return LINK_STORE_NO_ROOM;
+        return no_room(a->size, true);
     case S3_INSTALL_CARD_ERROR:
         return LINK_STORE_CARD_ERROR;
     case S3_INSTALL_TOO_NEW:
@@ -861,17 +885,35 @@ static link_store_why_t reason(link_app_t *a, s3_install_why_t why)
     }
 }
 
+/* The line of the signed list that an offer came from, for its SHA-256. */
+typedef struct {
+    const link_app_t *app;
+    bool found;
+    official_entry_t entry;
+} pick_t;
+
+static void pick(void *context, const official_entry_t *e)
+{
+    pick_t *p = context;
+    if (e->kind != OFFICIAL_APP || e->size != p->app->size || strcmp(e->id, p->app->id) ||
+        strcmp(e->version, p->app->version))
+        return;
+    p->entry = *e;
+    p->found = true;
+}
+
 static int fetch_package(link_app_t *a, const s3_installed_t *it, char path[LIBRARY_NAME_MAX + 7])
 {
-    official_entry_t e = {.kind = OFFICIAL_APP, .size = a->size};
-    memcpy(e.id, a->id, sizeof e.id);
-    memcpy(e.version, a->version, sizeof e.version);
-    memcpy(e.sha256, a->sha256, sizeof e.sha256);
+    pick_t p = {.app = a};
+    if (!s3_apps_offers(pick, &p) || !p.found)
+        return LINK_STORE_DAMAGED; /* Another list has come since this one was shown. */
     r->install.have = 0;
-    r->install.why = s3_install_begin(&r->install.room, &r->install.in, &r->install.file, &e, it, s3_card_here());
+    r->install.why = s3_install_begin(&r->install.room, &r->install.in, &r->install.file, &p.entry, it, s3_card_here());
     if (r->install.why)
         return reason(a, r->install.why);
-    download_result_t d = store_file(a->file, a->size, PACKAGE_SECONDS, package_piece, NULL);
+    char file[FILE_MAX + 1];
+    file_of(file, a->id, a->version);
+    download_result_t d = store_file(file, a->size, PACKAGE_SECONDS, package_piece, NULL);
     if (s3_fiber_cancelled())
         return LINK_STORE_STOPPED;
     if (r->install.why)
@@ -927,7 +969,7 @@ static int install_app(link_app_t *a)
 
 static void install(void)
 {
-    link_app_t *a = &r->apps[selected];
+    link_app_t *a = record(selected);
     wifi_hold();
     int why = s3_fiber_cancelled() ? LINK_STORE_STOPPED : install_app(a);
     wifi_release();
@@ -963,7 +1005,9 @@ static int remove_app(link_app_t *a)
 
 static void take_away(void)
 {
-    int why = remove_app(&r->apps[selected]);
+    int why = remove_app(record(selected));
+    if (why == WELL)
+        facts.most_kb = most_room(&r->install.room, short_on_card);
     s3_files_release();
     if (why == WELL)
         set(LINK_STORE_DONE);
@@ -973,7 +1017,7 @@ static void take_away(void)
 
 /* ---- Tasks ---- */
 
-enum { JOB_FETCH, JOB_PAGE, JOB_INSTALL, JOB_REMOVE };
+enum { JOB_LOOK, JOB_INSTALL, JOB_REMOVE };
 
 static void work(void *arg)
 {
@@ -985,7 +1029,7 @@ static void work(void *arg)
     else if (job == JOB_REMOVE)
         failed(LINK_STORE_STOPPED);
     else
-        look(job == JOB_FETCH);
+        look();
     worker = NULL;
 }
 
@@ -1017,36 +1061,27 @@ bool svc_store_facts(link_store_t *out)
     return fresh;
 }
 
-void svc_store_look(void *room, const char *language, uint32_t at, bool fetch)
+void svc_store_look(void *room, const char *language)
 {
     if (!finish())
         return;
-    bool fresh = fetch || r != room;
     r = room;
-    if (fresh) {
-        r->cached = r->indexed = false;
-#ifdef SVC_STORE_REF
-        r->commit[0] = 0;
-#endif
-    }
-    page = at;
     memset(r->language, 0, sizeof r->language);
     memcpy(r->language, language, strnlen(language, sizeof r->language - 1));
-    facts = (link_store_t){.state = r->cached ? LINK_STORE_READING : LINK_STORE_CONNECTING, .page = at};
+    facts = (link_store_t){.state = LINK_STORE_CONNECTING};
     publish();
-    if (!begin(fetch ? JOB_FETCH : JOB_PAGE))
+    if (!begin(JOB_LOOK))
         set(LINK_STORE_UNREACHABLE);
 }
 
-/* The app of a request, if that was chosen from the page that shows. */
+/* The app of a request, if that was chosen from the list that shows. */
 static link_app_t *chosen(unsigned i, uint32_t token)
 {
     if (!r || worker || !facts.apps || token != facts.token || i >= facts.count)
         return NULL;
-    r->indexed = false;
     selected = facts.app = (uint8_t)i;
     facts.done = facts.need_kb = facts.most_kb = 0;
-    return &r->apps[i];
+    return record(i);
 }
 
 void svc_store_install(unsigned i, uint32_t token)

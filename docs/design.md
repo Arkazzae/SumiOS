@@ -86,13 +86,21 @@ The selected tile sits in the middle. In both colour styles, tiles grow smoothly
 
 ## Store
 
-| Catalogue | Search | App |
+| Featured | Category | Shelves |
 | --- | --- | --- |
-| ![Catalogue](../tests/screens/store-catalogue-en.png) | ![Store search](../tests/screens/store-search-en.png) | ![Radio](../tests/screens/store-radio-en.png) |
+| ![Featured](../tests/screens/store-featured-en.png) | ![Web & info](../tests/screens/store-knowledge-en.png) | ![Shelves](../tests/screens/store-shelves-en.png) |
 
-The native Store features the selected app above a horizontal shelf of five icons. The artwork, short caption and size or installation status follow the selection. Left and Right move along the shelf. Up and Down switch catalogue pages. When a page has several updates, its first tile names the apps and offers to update them together.
+| Updates | All updates | App |
+| --- | --- | --- |
+| ![Updates](../tests/screens/store-updates-en.png) | ![All updates](../tests/screens/store-update-all-en.png) | ![Radio](../tests/screens/store-radio-en.png) |
 
-Typing searches the entire catalogue. Results use a vertical list with three names at a time. Enter opens an app's details and Esc returns to the results. Press Esc again to clear the search and show that app on the shelf. Downloads show the amount transferred and a percentage. For a batch, the percentage covers all selected updates.
+The Store is a stack of shelves: featured apps, updates, new apps, then one for each category. Left and Right move along a shelf, and Up and Down go to the shelf before or after, which the bottom line names. Left on the first app opens the list of shelves over the one that shows. An empty shelf is left out.
+
+The app chosen fills the top: its name, a caption of at most two lines, a button and its size or update. Behind them is a backdrop in the colours of its icon, and the icon itself in large. Featured apps, games and emulators have wide tiles, and their artwork covers the whole width. The backdrop goes from one to the next with the selection, and nothing waits for it.
+
+The first tile of the updates shelf stands for all of them and says how many there are. While they download, the row shows what is done, what is on and what waits. A failure does not stop the rest, so the last screen counts the updates made and offers what helps with the others.
+
+Typing searches every shelf. Results use a vertical list with three names at a time. Enter opens an app's details and Esc returns to the results. Press Esc again to clear the search. Downloads show the amount transferred and a percentage.
 
 ## First start
 
@@ -184,6 +192,6 @@ The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a han
 
 Both colour styles use [separate artwork](../components/ui/icons/) for launcher tiles. The system matches it by app ID so changing the language keeps the same icon. Apps still provide their usual outline.
 
-To rebuild the colour artwork after editing an SVG, run `python3 components/ui/icons/pack.py` with Pillow 11.3.0 and resvg-py 0.3.2. The generated images are in the repository, so regular builds need neither package.
+To rebuild the colour artwork after editing an SVG, run `python3 components/ui/icons/pack.py` with Pillow 11.3.0 and resvg-py 0.3.2. The generated images are in the repository, so regular builds need neither package. Then run `python3 components/ui/icons/skies.py`, which takes the backdrops of the Store from the colours of the icons.
 
 `make build/host/test_launcher && build/host/test_launcher` compares the three styles with the [approved tiles](../tests/screens/launcher-icons.png). The test packs the classic SVG from each app's manifest. When the images differ, inspect `build/pictures/tests/screens/launcher-icons.png` before updating the approved picture. Check small gaps and holes, especially in the classic artwork.

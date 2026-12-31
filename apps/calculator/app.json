@@ -4,5 +4,6 @@
   "names": {"pl": "Kalkulator", "ru": "Калькулятор", "es": "Calculadora", "fr": "Calculette", "de": "Rechner"},
   "version": "1.2.2",
   "summary": "A calculator that works like a paper tape",
-  "icon": "calculator.svg"
+  "icon": "calculator.svg",
+  "category": "daily"
 }

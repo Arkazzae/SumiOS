@@ -32,7 +32,7 @@ bool portal_store_piece(portal_store_request_t *r, const char *query, size_t n, 
 
 enum { PORTAL_APPS_PER_PAGE = 5, PORTAL_APP_ICON_MAX = 512 };
 typedef struct {
-    const char *id, *name;
+    const char *id, *name, *version;
     const uint8_t *icon;
     size_t icon_size;
 } portal_app_t;

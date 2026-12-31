@@ -4,5 +4,6 @@
   "names": {"pl": "Sushi", "ru": "Sushi", "es": "Sushi", "fr": "Sushi", "de": "Sushi"},
   "version": "1.0.3",
   "summary": "Decode, unpack, hash and convert text one bite at a time",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "tools"
 }

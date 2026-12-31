@@ -94,7 +94,7 @@ int main(int argc, char **argv)
 
     static link_t link;
     static live_play_t playing;
-    static shell_config_t config = {app, APPS, true, true, true, true, "", &link, &playing, cover, played, NULL};
+    static shell_config_t config = {app, APPS, true, true, true, true, "", &link, &playing, cover, played, NULL, NULL};
     link.wifi.on = true;
     link.wifi.connected = link.bluetooth.connected = -1;
     shell_settings_t settings = {"en", 7, 5, 1, 0, true, true, true, true, false, 0, false, SHELL_ICONS_DARK};

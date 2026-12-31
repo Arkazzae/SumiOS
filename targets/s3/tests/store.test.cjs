@@ -3,7 +3,7 @@
 // cable (net_proxy.py). Everything stays on loopback, the catalogue too. Needs Playwright:
 //
 //     make build/host/net_bridge
-//     node targets/s3/tests/store.test.cjs [folder for pictures]
+//     node targets/s3/tests/store.test.cjs [folder for pictures] [languages]
 //
 // BROWSER=webkit runs it in WebKit.
 const playwright = require('playwright')
@@ -44,6 +44,7 @@ async function test(browser, language, width, pictures) {
     }
     await page.route(url => url.origin !== base, route => {
       const url = route.request().url(), answer = url.startsWith(upstream) && published.get(url.slice(upstream.length))
+      if (url === upstream + 'apps/showcase.json') return route.fulfill({ status: 404 }) // There are no pictures then.
       if (!url.startsWith(upstream) || (published.size && !answer)) errors.push(url)
       return answer ? route.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, ...answer }) : route.abort()
     })
@@ -56,34 +57,41 @@ async function test(browser, language, width, pictures) {
     }, [method, path, body])
     const put = async (path, name) => ask('PUT', 'file?path=' + path, { base64: await control('package', name) })
     const win = page.locator('.win:has(.shop)'), files = page.locator('.win:has(.files-pane)')
-    const press = name => win.locator('.shop-content').getByRole('button', { name, exact: true }).click()
-    const state = text => win.locator('.shop-content', { hasText: text }).waitFor()
-    const alert = text => win.locator('.shop-state [role=alert]', { hasText: text }).waitFor()
+    // A text of the page, with something in the place of each placeholder.
+    const like = text => RegExp(text.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{\w+\}/g, '.+'))
+    const press = name => win.locator('.shop-main').getByRole('button', { name, exact: true }).click()
+    const state = text => win.locator('.shop-main', { hasText: like(text) }).waitFor()
+    const alert = text => win.locator('.shop-note[role=alert]', { hasText: like(text) }).waitFor()
+    const said = (text, name = '') => win.locator('.shop-toast:not([hidden])', { hasText: like(text.replace('{name}', name)) }).waitFor()
     const rows = () => win.locator('.shop-row strong').allInnerTexts()
+    const go = page => win.locator(`[data-key="nav-${page}"]`).click()
+    const dialog = win.locator('.shop-ask')
+    // Asks to take the app away, from the list of what is installed.
+    const take = async id => {
+      await go('mine')
+      await win.locator(`[data-key="rm-${id}"]:enabled`).click()
+    }
+    const agree = () => dialog.locator('.danger').click()
+    const refuse = async () => {
+      await dialog.getByRole('button', { name: w.cancel, exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+    }
     const dock = async icon => {
       await page.locator(`.dock img[src="/icons/${icon}.svg"]`).click()
     }
     let shots = 0
     async function fits(name) {
       if (pictures) await page.screenshot({ path: join(pictures, `store-${engine}-${language}-${width}-${++shots}-${name}.png`) })
-      const wide = await win.evaluate(win => [...win.querySelectorAll('.shop *:not(.sr, .shop-row .quiet)')].filter(e => e.getClientRects().length &&
+      const wide = await win.evaluate(win => [...win.querySelectorAll('.shop *:not(.shop-nav, .shop-nav *, .shop-notice span)')].filter(e => e.getClientRects().length &&
         (e.getBoundingClientRect().right > win.getBoundingClientRect().right + 0.5 ||
           (!['INPUT', 'SELECT', 'OPTION'].includes(e.tagName) && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline')))
         .map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 40)))
       assert.deepEqual(wide, [], `${language} ${width} ${name}`)
     }
-    // Back to the list, which a phone shows in place of the app.
-    const list = async () => {
-      const back = win.locator('.shop-back')
-      if (await back.isVisible()) await back.click()
-    }
-    const open = async name => {
-      await list()
-      await win.locator('.shop-row', { hasText: name }).click()
-    }
-    const manage = async name => {
-      await open(name)
-      await press(w.shopManage + '…')
+    const open = async (page, name) => {
+      await go(page)
+      await win.locator('.shop-open', { hasText: name }).click()
+      await win.locator('.shop-head h2', { hasText: name }).waitFor()
     }
     // The menu of a file in Files. The search leaves its row alone, as a menu closes when the list scrolls.
     const item = name => page.getByRole('menuitem', { name, exact: true })
@@ -110,25 +118,25 @@ async function test(browser, language, width, pictures) {
     await dock('store')
     await win.locator('.shop-row').first().waitFor()
     assert.deepEqual(await rows(), ['Mail', 'Nami', 'News', 'Shop', 'Weather'])
-    assert.deepEqual(await win.locator('.shop-tabs [aria-pressed]:visible').allInnerTexts().then(all => all.length), 1)
-    await win.locator('.shop-list', { hasText: w.shopOffline }).waitFor()
+    assert.equal(await win.locator('.shop-nav button').count(), 1)
+    await win.locator('.shop-notice[role=alert]', { hasText: w.shopOffline }).waitFor()
     await fits('list')
-    await open('Weather')
-    assert.equal(await win.getByRole('button', { name: w.shopRun, exact: true }).count(), 0)
+    await open('mine', 'Weather')
+    await state(w.shopVersion + '1.0.0')
+    assert.equal(await win.locator('.shop-act').count(), 0) // No app opens from here.
     await fits('app')
 
     // An app without an account. Cancelling leaves it.
-    await press(w.shopManage + '…')
-    await state(w.shopDelete)
-    await state(w.shopHave + ' · 1.0.0')
-    assert.equal(await win.getByText(w.shopAccount).count(), 0)
+    await take('weather-of-15ch')
+    await dialog.getByText(like(w.shopDelete)).waitFor()
+    assert(!(await dialog.innerText()).includes(w.shopAccount))
     await fits('question')
-    await press(w.cancel)
-    await manage('Weather')
-    await press(w.shopRemove)
-    await state(w.shopDone)
+    await refuse()
+    assert.equal((await rows()).length, 5)
+    await take('weather-of-15ch')
+    await agree()
+    await said(w.shopRemoved, 'Weather')
     await fits('removed')
-    await list()
     assert.deepEqual(await rows(), ['Mail', 'Nami', 'News', 'Shop'])
 
     // Adding from a file: checked first, then written, then only recognised.
@@ -139,14 +147,15 @@ async function test(browser, language, width, pictures) {
     await ask('PUT', 'file?path=/notes.txt', 'no app')
     await install('large.app')
     await state(w.shopLocal)
-    await state(w.shopVersion + ' 1.0.0 · large')
+    await state(w.shopVersion + ' 1.0.0, large')
     await fits('new')
     await press(w.cancel)
     assert.deepEqual((await ask('GET', 'apps?offset=0')).apps.length, 4)
     await install('large.app')
     await press(w.shopInstall)
-    await state(w.shopDone)
-    await list()
+    await said(w.shopReady, 'Large')
+    await win.locator('.shop-have').waitFor()
+    await go('mine')
     assert.deepEqual(await rows(), ['Large', 'Mail', 'Nami', 'News', 'Shop'])
     await install('large.app')
     await state(w.shopInstalled)
@@ -167,100 +176,101 @@ async function test(browser, language, width, pictures) {
     const agreed = async () => (await ask('GET', 'apps?accounts=1')).apps.find(a => a.id === 'shop').agreed
     assert.equal(await agreed(), true)
     await install('shop.app')
-    await state(w.shopHave + ' · 1.0.0')
+    await state(w.shopHave + '1.0.0')
     await fits('update')
     await press(w.shopUpdate)
-    await state(w.shopDone)
+    await said(w.shopReady, 'Shop')
     assert.equal(await agreed(), false)
     assert.equal((await ask('POST', 'service', 'shop\naccess')).state, 'changed')
 
     // Without the card an account would stay behind. With it, both go.
     await control('card')
-    for (const name of ['News', 'Shop']) {
-      await manage(name)
-      await alert(w.shopNoCard)
-      assert.equal(await win.getByRole('button', { name: w.shopRemove, exact: true }).count(), 0)
+    for (const id of ['news', 'shop']) {
+      await take(id)
+      await said(w.shopNoCard)
+      assert.equal(await dialog.count(), 0)
     }
     await fits('no-card')
     await control('card')
-    await manage('Shop')
-    await state(w.shopAccount)
+    await take('shop')
+    await dialog.getByText(w.shopAccount).waitFor()
     await fits('account')
-    await press(w.shopRemove)
-    await state(w.shopDone)
+    await agree()
+    await said(w.shopRemoved, 'Shop')
     assert.equal((await ask('GET', 'apps?accounts=1')).apps.some(a => a.id === 'shop'), false)
-    await list()
     assert.deepEqual(await rows(), ['Large', 'Mail', 'Nami', 'News'])
 
     // The owner's own certificates stay, and are only mentioned when there are any.
     await put('/docker.app', 'docker')
     await install('docker.app')
     await press(w.shopInstall)
-    await state(w.shopDone)
-    await press(w.shopManage + '…')
-    await state(w.shopDelete)
-    assert.equal(await win.getByText(w.shopLeft).count(), 0)
-    await press(w.cancel)
+    await said(w.shopReady, 'Docker')
+    await take('docker')
+    await dialog.waitFor()
+    assert(!(await dialog.innerText()).includes(w.shopLeft))
+    await refuse()
     await control('docker')
-    await press(w.shopManage + '…')
-    await state(w.shopLeft)
+    await take('docker')
+    await dialog.getByText(w.shopLeft).waitFor()
     await fits('certificates')
-    await press(w.shopRemove)
-    await state(w.shopDone)
+    await agree()
+    await said(w.shopRemoved, 'Docker')
 
-    // From the catalogue, onto the card and into flash.
+    // From the catalogue, onto the card and into flash. It has no categories and nothing featured, as
+    // one from before them.
     await publish('shop', 'Shop', '1.1.0', 'W'.repeat(31))
     await publish('large', 'Large', '1.0.0')
     await control('list')
-    await list()
-    await win.getByRole('button', { name: w.shopRefresh, exact: true }).first().click()
-    await win.locator('.shop-row', { hasText: 'Shop' }).waitFor()
+    await win.locator('.shop-find .ib').click()
+    await win.locator('[data-key="nav-all"]').waitFor()
+    assert.equal(await win.locator('.shop-nav button').count(), 3)
+    await go('all')
     assert.deepEqual(await rows(), ['Large', 'Mail', 'Nami', 'News', 'Shop'])
-    await open('Large')
-    await state(w.shopOfficial + ' · ' + w.shopVersion + ' 1.0.0 · large')
+    await fits('all')
+    await open('all', 'Large')
+    await state(w.shopOfficial)
+    await state(w.shopVersion + '1.0.0')
     // The device alone knows Mail, and not who made it.
-    await open('Mail')
+    await open('all', 'Mail')
     assert.equal(await win.getByText(w.shopOfficial).count(), 0)
-    await open('Shop')
-    await state('W'.repeat(31) + ' · ' + w.shopVersion + ' 1.1.0 · shop')
+    await open('all', 'Shop')
+    await state(w.shopBy.replace('{name}', 'W'.repeat(31)))
     await fits('catalogue')
-    await press(w.shopInstall + '…')
-    await state(w.shopSD)
-    await fits('offer')
-    await press(w.shopInstall)
-    await state(w.shopDone)
+    await win.locator('.shop-act.big').click()
+    await said(w.shopReady, 'Shop')
     await fits('installed')
     assert.match((await ask('GET', 'files?path=/apps')).entries.map(e => e.name).join(' '), /^sumi-shop-[0-9a-f]{8}\.app$/)
     assert.equal((await ask('POST', 'service', 'shop\naccess')).state, 'new')
     // Stopped in the middle, there is nothing.
-    await manage('Large')
-    await press(w.shopRemove)
-    await state(w.shopDone)
-    await press(w.shopInstall + '…')
-    await press(w.shopInstall)
-    await win.locator('progress[value]:not([value="0"])').waitFor()
+    await take('large')
+    await agree()
+    await said(w.shopRemoved, 'Large')
+    await open('all', 'Large')
+    const travels = () => page.waitForFunction(() => parseInt(document.querySelector('.shop-act i')?.style.width) > 0)
+    await win.locator('.shop-act.big').click()
+    await travels()
     await fits('transfer')
-    await press(w.shopStop)
-    await alert(w.shopUSBStopped)
+    await win.locator('[data-key="halt"]').click()
+    await said(w.shopEnded, 'Large')
     const { state: end, why } = await ask('GET', 'store')
     assert.deepEqual([end, why], ['failed', 'stopped'])
     assert.equal((await ask('GET', 'apps?offset=0')).apps.some(a => a.id === 'large'), false)
 
     // While an app is open on the device nothing is written, and the page says why. An app that opens
     // meanwhile ends the transfer.
-    await manage('News')
-    await state(w.shopDelete)
+    await take('news')
+    await dialog.waitFor()
     await control('open')
-    await press(w.shopRemove)
-    await alert(w.e_app)
+    await agree()
+    await said(w.e_app)
     await fits('app-open')
     await control('close')
-    await open('Large')
-    await press(w.shopInstall + '…')
-    await press(w.shopInstall)
-    await win.locator('progress[value]:not([value="0"])').waitFor()
+    await open('all', 'Large')
+    await win.locator('.shop-act.big').click()
+    await travels()
     await control('open')
     await alert(w.e_app)
+    await fits('failed')
     assert.deepEqual(await ask('GET', 'store').then(s => [s.state, s.why]), ['failed', 'app'])
     await control('close')
     assert.equal((await ask('GET', 'apps?offset=0')).apps.some(a => a.id === 'large'), false)
@@ -283,7 +293,8 @@ async function test(browser, language, width, pictures) {
 async function main() {
   const browser = await playwright[engine].launch({ executablePath: process.env.CHROME_BIN })
   try {
-    for (const language of ['en', 'pl', 'ru', 'es', 'fr', 'de']) for (const width of [1280, 360]) await test(browser, language, width, process.argv[2])
+    const languages = process.argv[3] ? process.argv.slice(3) : ['en', 'pl', 'ru', 'es', 'fr', 'de']
+    for (const language of languages) for (const width of [1280, 360]) await test(browser, language, width, process.argv[2])
   } finally {
     await browser.close()
   }

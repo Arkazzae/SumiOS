@@ -57,6 +57,8 @@ size_t portal_apps_json(void *out, size_t size, const portal_app_t *apps, size_t
         portal_json_string(&w, a->id);
         portal_json_key(&w, "name");
         portal_json_string(&w, a->name);
+        portal_json_key(&w, "version");
+        portal_json_string(&w, a->version ? a->version : "");
         if (a->icon && a->icon_size && a->icon_size <= PORTAL_APP_ICON_MAX) {
             size_t n = 0;
             for (size_t j = 0; j < a->icon_size; j += 3) {

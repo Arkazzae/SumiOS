@@ -89,10 +89,10 @@ bool s3_wall_set_automatic(bool on) { (void)on; return true; }
 
 static link_store_t facts;
 static link_app_t offers[LINK_APPS_MAX];
-static bool fresh, fetched;
+static bool fresh;
 static unsigned stubborn; /* Closes that find a job still at work. */
 static unsigned asked_look, asked_install, asked_remove, asked_refuse, asked_stop;
-static uint32_t page, token;
+static uint32_t token;
 static unsigned app;
 
 static void says(link_store_state_t state, link_store_why_t why)
@@ -109,16 +109,15 @@ bool svc_store_facts(link_store_t *out)
     fresh = false;
     return f;
 }
-void svc_store_look(void *room, const char *language, uint32_t at, bool fetch)
+const ui_store_cover_t *svc_store_cover(const char *id) { (void)id; return NULL; }
+void svc_store_look(void *room, const char *language)
 {
     CHECK(room == frame.pictures && !((uintptr_t)room % 16) && !strcmp(language, s3_preferences()->language));
     CHECK(!shell.lent);
     room_lent = true;
-    page = at;
-    fetched = fetch;
     ++asked_look;
-    facts = (link_store_t){.page = at};
-    says(fetch ? LINK_STORE_CONNECTING : LINK_STORE_READING, 0);
+    facts = (link_store_t){0};
+    says(LINK_STORE_CONNECTING, 0);
 }
 void svc_store_install(unsigned i, uint32_t t) { app = i, token = t; ++asked_install; says(LINK_STORE_DOWNLOADING, 0); }
 void svc_store_remove(unsigned i, uint32_t t) { app = i, token = t; ++asked_remove; says(LINK_STORE_DONE, 0); }
@@ -152,7 +151,7 @@ static bool key(int code)
     return open;
 }
 
-/* The page with two updates and one that is new. */
+/* The list with two updates and one app that is not here. */
 static void ready(void)
 {
     static const char *const names[] = {"level", "alpha", "beta"};
@@ -163,9 +162,11 @@ static void ready(void)
         strcpy(offers[i].version, "1.1.0");
         strcpy(offers[i].have, i ? "1.0.0" : "");
         offers[i].size = 20000;
+        offers[i].summary = offers[i].author = "";
+        offers[i].category = LINK_TOOLS;
         offers[i].state = i ? LINK_APP_UPDATE : LINK_APP_NEW;
     }
-    facts = (link_store_t){.count = 3, .total = 20, .token = ++token, .apps = offers};
+    facts = (link_store_t){.count = 3, .token = ++token, .apps = offers};
     says(LINK_STORE_READY, 0);
     CHECK(s3_home_store(&d) && !s3_home_store(&d));
     s3_home_render(&d);
@@ -195,14 +196,6 @@ static void enter(void)
     key(OS_KEY_ENTER);
     CHECK_EQ(shell.screen, SHELL_STORE);
     CHECK(room_lent);
-}
-
-/* On the page of ready(): all updates, alpha, beta, level, the next page. */
-static void row(int place)
-{
-    for (int i = 0; i < 20 && shell.store_row != place; ++i)
-        key(shell.store_row < place ? OS_KEY_RIGHT : OS_KEY_LEFT);
-    CHECK_EQ(shell.store_row, place);
 }
 
 /* The switch of the Portal over Wi-Fi, what the shell knows of it, and what the
@@ -334,31 +327,19 @@ int main(void)
     keyboard();
     card();
 
-    /* Opening it lends the room and gets the first page with a new list. */
+    /* Opening it lends the room and gets a new list. */
     enter();
-    CHECK(asked_look == 1 && fetched && page == 0);
+    CHECK_EQ(asked_look, 1);
     CHECK_EQ(links.store.state, LINK_STORE_CONNECTING);
     CHECK(!s3_home_store(&d)); /* Nothing new, nothing to draw. */
     ready();
     CHECK_EQ(links.store.count, 3);
-    /* The panel keeps the last shelf during a local page change. */
-    uint8_t shelf_white[sizeof frame.white];
-    memcpy(shelf_white, frame.white, sizeof shelf_white);
-    d.next_draw = 0;
-    key(OS_KEY_DOWN);
-    CHECK(asked_look == 2 && !fetched && page == 1);
-    CHECK(links.store.state == LINK_STORE_READING && d.next_draw == INT64_MAX);
-    CHECK(!memcmp(shelf_white, frame.white, sizeof shelf_white));
-    /* It is not there any more: the first one again, with no key. */
-    facts = (link_store_t){.page = 1, .token = ++token};
-    says(LINK_STORE_READY, 0);
-    CHECK(s3_home_store(&d));
-    CHECK(asked_look == 3 && fetched && page == 0);
-    CHECK_EQ(links.store.state, LINK_STORE_CONNECTING);
 
-    /* All updates of a page, one after the other. */
-    ready();
-    row(0);
+    /* Moving along the shelves asks for nothing. */
+    key(OS_KEY_DOWN);
+    key(OS_KEY_UP);
+    CHECK_EQ(asked_look, 1);
+    /* All updates, one after the other, from the first tile of the first shelf. */
     key(OS_KEY_ENTER);
     CHECK(asked_install == 1 && app == 1 && links.store.state == LINK_STORE_DOWNLOADING);
     offers[1].state = LINK_APP_INSTALLED;
@@ -433,26 +414,24 @@ int main(void)
     home();
     unsigned looked_at = asked_look;
     s3_home_open_store(&d, "beta");
-    CHECK(shell.screen == SHELL_STORE && room_lent && asked_look == looked_at + 1 && fetched && page == 0);
+    CHECK(shell.screen == SHELL_STORE && room_lent && asked_look == looked_at + 1);
     ready();
-    CHECK(shell.store_app == 2 && shell.store_view && asked_look == looked_at + 1);
+    CHECK(shell.store.app == 2 && shell.store.view && asked_look == looked_at + 1);
     key(OS_KEY_ESC);
-    CHECK(shell.screen == SHELL_STORE && !shell.store_view);
-    /* On the second page. */
+    CHECK(shell.screen == SHELL_STORE && !shell.store.view);
+    /* One that the list does not have. */
     home();
     s3_home_open_store(&d, "gone");
     ready();
-    CHECK(page == 1 && !fetched && links.store.state == LINK_STORE_READING);
-    looked_at = asked_look;
-    facts = (link_store_t){.count = 3, .total = 19, .page = 1, .token = ++token, .apps = offers};
-    says(LINK_STORE_READY, 0);
-    CHECK(s3_home_store(&d) && !s3_home_store(&d) && asked_look == looked_at && !shell.store_view);
+    CHECK(!shell.store.view && asked_look == looked_at + 2);
     home();
 
     /* What was installed is in the launcher before Open is pressed. */
     enter();
     ready();
-    row(3);
+    key(OS_KEY_DOWN); /* Alpha, beta, level. */
+    key(OS_KEY_RIGHT);
+    key(OS_KEY_RIGHT);
     key(OS_KEY_ENTER); /* The app, */
     key(OS_KEY_ENTER); /* and Install. */
     CHECK(asked_install == installs + 1 && app == 0);

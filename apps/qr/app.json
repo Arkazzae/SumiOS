@@ -4,5 +4,6 @@
   "names": {"pl": "Kody QR", "ru": "QR-коды", "es": "Códigos QR", "fr": "Codes QR", "de": "QR-Codes"},
   "version": "1.1.2",
   "summary": "Type a link, a Wi-Fi network or a contact and show it to a phone",
-  "icon": "icon.svg"
+  "icon": "icon.svg",
+  "category": "tools"
 }
