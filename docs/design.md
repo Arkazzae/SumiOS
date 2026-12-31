@@ -192,6 +192,20 @@ The set is drawn by [`tools/icons/draw.py`](../tools/icons/draw.py), where a han
 
 Both colour styles use [separate artwork](../components/ui/icons/) for launcher tiles. The system matches it by app ID so changing the language keeps the same icon. Apps still provide their usual outline.
 
+The Portal shows the same colour artwork for its windows. Only the live screen has an icon of its own, [`screen.svg`](../components/portal/web/icons/screen.svg), in that style.
+
 To rebuild the colour artwork after editing an SVG, run `python3 components/ui/icons/pack.py` with Pillow 11.3.0 and resvg-py 0.3.2. The generated images are in the repository, so regular builds need neither package. Then run `python3 components/ui/icons/skies.py`, which takes the backdrops of the Store from the colours of the icons.
 
 `make build/host/test_launcher && build/host/test_launcher` compares the three styles with the [approved tiles](../tests/screens/launcher-icons.png). The test packs the classic SVG from each app's manifest. When the images differ, inspect `build/pictures/tests/screens/launcher-icons.png` before updating the approved picture. Check small gaps and holes, especially in the classic artwork.
+
+## The desktop of the Portal
+
+The Portal is a desktop in the browser, with a top bar, tiles and a dock. Its tokens are at the top of [`style.css`](../components/portal/web/style.css), once for the dark mode and once for the light one.
+
+- Windows, their side columns and their frames are neutral greys of one family. A frame is a shade lighter than its window, and the active window has the lightest.
+- The accent fills: the main button of the active window, a switch that is on, the chosen day, the mark of the active app in the dock. It is never an outline. The focus ring and the frame of a chosen item are grey.
+- By default the accent takes its hue from the wallpaper. The mode sets its lightness, so that text on it has a contrast of at least 4.5 to 1 with every hue.
+- An inactive window has a grey main button and quieter titles, so one window at a time asks for attention.
+- The top row of an app is its title bar. The buttons of the window stand at the end of that row, and a side column goes up to the top edge.
+- The wallpapers are drawn by [`walls.js`](../components/portal/web/walls.js) in the browser, so they are sharp on every screen and take no space on the device.
+- Terminal and the windows that apps bring are dark in both modes.

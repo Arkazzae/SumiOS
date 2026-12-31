@@ -33,6 +33,12 @@ All are under the SIL Open Font License 1.1. The licences are in [`LICENSES/`](.
 python3 tools/font/digits.py Inter.ttf
 ```
 
+`web.py` cuts the same Inter file down to the two fonts of the Portal in `components/portal/web/fonts/`, one for Latin and one for Cyrillic. It needs fontTools with brotli. A character that a new text of the Portal uses may have to be added to its lists:
+
+```sh
+python3 tools/font/web.py Inter.ttf
+```
+
 Latin is printable ASCII, Latin-1, Latin Extended-A, the Romanian letters with a comma below, dashes, typographic quotes, bullet, ellipsis, euro, minus and four arrows: 341 characters. Cyrillic is U+0400 to U+045F, Ґ, ґ and №: 99 characters. A replacement box comes on top. The tool checks that Polish, Czech, Hungarian, Turkish, Romanian, Russian, Ukrainian and Belarusian are complete. Characters a font does not have, and all others, are drawn as the box.
 
 Glyphs are rendered the way the design kit renders text: whole-pixel positions, hinted whole-pixel advances and no kerning. Weight and optical size are set as in the kit, optical size equal to the size below 30 px and 32 from there. The format is described in `components/gfx/include/gfx/font.h`.

@@ -6,10 +6,14 @@ const mac = () => /Mac|iPhone|iPad/.test(navigator.platform)
 const listKeys = { keyUp: 'ArrowUp', keyDown: 'ArrowDown' }
 const defaults = {
   desk: {
-    shortcuts: 'Mod+/ ?', launcher: 'Mod+K', widgets: 'Alt+G', full: 'Alt+Shift+F',
+    search: 'Alt+Space Mod+K', shortcuts: 'Mod+/ ?', widgets: 'Alt+G', full: 'Alt+Shift+F',
     keyDesktop: 'Alt+0', keyCycle: 'Alt+`', keyReverse: 'Alt+Shift+`',
     minimize: 'Alt+M', keyMax: 'Alt+Enter', close: 'Alt+W', prefsReload: 'Alt+R',
-    keyLeftHalf: 'Ctrl+Alt+ArrowLeft', keyRightHalf: 'Ctrl+Alt+ArrowRight',
+    keyLeftHalf: 'Ctrl+Alt+ArrowLeft', keyRightHalf: 'Ctrl+Alt+ArrowRight', tiles: 'Alt+Y',
+    goLeft: 'Alt+Shift+ArrowLeft', goRight: 'Alt+Shift+ArrowRight', goUp: 'Alt+Shift+ArrowUp', goDown: 'Alt+Shift+ArrowDown',
+    swapLeft: 'Ctrl+Alt+Shift+ArrowLeft', swapRight: 'Ctrl+Alt+Shift+ArrowRight',
+    swapUp: 'Ctrl+Alt+Shift+ArrowUp', swapDown: 'Ctrl+Alt+Shift+ArrowDown',
+    overview: 'Alt+O', roomPrev: 'Alt+[', roomNext: 'Alt+]', moveRoomPrev: 'Alt+Shift+[', moveRoomNext: 'Alt+Shift+]',
   },
   dock: {
     launcher: 'Alt+1', screen: 'Alt+2', files: 'Alt+3', notes: 'Alt+4', paint: 'Alt+5',
@@ -89,9 +93,9 @@ export function conflict(slot, chord) {
   return allSlots.find(other => {
     if (slot === other || (other.section !== slot.section && !globalKey(slot) && !globalKey(other))) return false
     const used = bindingKey(other)
-    // Terminal's Ctrl+K has always taken precedence over the launcher in its input.
+    // Terminal's Ctrl+K has always taken precedence over the desktop's in its input.
     if (chord === slot.initial && used === other.initial &&
-        [slot.name, other.name].every(name => name === 'desk.launcher' || name === 'terminal.keyCutEnd')) return false
+        [slot.name, other.name].every(name => name === 'desk.search.1' || name === 'terminal.keyCutEnd')) return false
     return aliases(used).some(key => keys.includes(key))
   })
 }
@@ -117,7 +121,7 @@ if (typeof window !== 'undefined') {
   try {
     const saved = JSON.parse(localStorage.getItem(storage) || '{}')
     for (const slot of allSlots) {
-      const chord = saved?.[slot.name]
+      const chord = saved?.[slot.name] ?? (slot.name === 'desk.search.1' ? saved?.['desk.launcher'] : undefined)
       if (valid(slot, chord) && chord !== slot.initial) overrides[slot.name] = chord
     }
     // A new default in a later release must not erase a user's existing shortcuts.
@@ -148,6 +152,7 @@ const symbols = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight
 function display(key) {
   if (key === 'Mod') return mac() ? '⌘' : 'Ctrl'
   if (key === 'Meta' && mac()) return '⌘'
+  if (key === 'Space') return t('keySpace')
   if (key === 'Alt' && mac()) return '⌥'
   return symbols[key] || key
 }
@@ -157,9 +162,7 @@ export function keyLabel(chord) {
 export const keyCaps = chord => chord.split('+').map(key => h('kbd', { text: display(key) }))
 function combos(id, scope) {
   const slots = groups[scope]?.[id] || groups.desk[id] || groups.dock[id] || []
-  const keys = slots.map(bindingKey).filter(Boolean)
-  if (!scope && id === 'launcher' && !keys.length) return combos(id, 'dock')
-  return keys
+  return slots.map(bindingKey).filter(Boolean)
 }
 export function shortcutLabel(id, scope) {
   return keyLabel(combos(id, scope)[0] || '')
@@ -189,7 +192,8 @@ export function hint(el, id, scope, label = t(id)) {
 // Normalize the recorder and the dispatcher identically, including Option on a Mac.
 const punctuation = { Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
   Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\' }
-const typingAccent = e => e.altKey && (e.key === 'Dead' || (e.key.length === 1 && /[^\x20-\x7e]/.test(e.key)))
+// On a Mac Option types letters. Option+Space is only another space, so a shortcut may have it.
+const typingAccent = e => e.altKey && e.code !== 'Space' && (e.key === 'Dead' || (e.key.length === 1 && /[^\x20-\x7e]/.test(e.key)))
 function chordOf(e) {
   if (e.isComposing || e.getModifierState('AltGraph') || (e.ctrlKey && e.metaKey)) return ''
   let key = e.key.length === 1 ? e.key.toUpperCase() : e.key
@@ -225,6 +229,7 @@ export function handleShortcut(e, scope, commands, desktop) {
   if (editing && !mod && !e.altKey && !functionKey(e.key)) return
   if (editing && mod && !e.altKey && ['a', 'c', 'v', 'x', 'z', 'y'].includes(e.key.toLowerCase())) return
   if (editing && typingAccent(e)) return
+  if (editing && mac() && e.altKey && !e.ctrlKey && e.key.startsWith('Arrow')) return // It selects words there.
   if (scope === 'terminal' && match('terminal', key)) return
   for (const [section, actions] of [[scope, commands], ['desk', desktop], ['dock', desktop]]) {
     if (!actions) continue
@@ -236,15 +241,15 @@ export function handleShortcut(e, scope, commands, desktop) {
   }
 }
 
+const WIDE = /^(keyMax|key(Left|Right)Half|tiles|overview|(go|swap)[A-Z].*|(moveR|r)oom.*)$/ // A phone shows one window.
 const normalize = s => fold(s).replace(/\s*\+\s*/g, '+')
 export function* shortcutRows(section, search, editing = false) {
   const query = normalize(search.trim())
   const group = groups[section]
   for (const id of Object.keys(editing ? group : { ...group, ...guide[section] })) {
     if (id === 'full' && !document.fullscreenEnabled) continue
-    if (['keyMax', 'keyLeftHalf', 'keyRightHalf'].includes(id) && matchMedia('(max-width: 760px)').matches) continue
+    if (section === 'desk' && WIDE.test(id) && matchMedia('(max-width: 760px)').matches) continue
     const keys = group[id] ? combos(id, section) : guide[section][id].split(' ')
-    if (!editing && section === 'desk' && id === 'launcher') keys.push(...combos(id, 'dock'))
     if (!editing && !keys.length) continue
     const searchable = editing ? [...keys, ...group[id].map(slot => slot.initial)] : keys
     const terms = [t(section), t(id), ...searchable.flatMap(key => [key.replace('Mod', 'Ctrl'), key.replace(/Mod|Meta/, 'Cmd'),

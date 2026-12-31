@@ -220,7 +220,8 @@ async function test(browser, language, pictures) {
     assert.equal(await onCard('/Zdjęcia/large.bin'), sha(large))
     await smooth('the card')
 
-    await page.locator('.tb').getByRole('button', { name: w.logout, exact: true }).click()
+    await page.locator('.tb-status').click()
+    await page.locator('.panel-state').getByRole('button', { name: w.logout, exact: true }).click()
     await page.locator('.pair-form').waitFor()
 
     // Without a clock the device takes the computer's, once, and the page shows it.

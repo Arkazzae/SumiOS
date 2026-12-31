@@ -161,14 +161,14 @@ Open the printed address, type the printed code and choose **Applications → We
 
 The desktop has **Files**, **Notes**, **Paint**, **Terminal**, **Store**, **Settings** and windows of single apps. Live screen and opening an app on the device are not available.
 
-Open **Widgets** from the top bar or by right-clicking the desktop. Choose which of the clock, latest note and latest drawing to display. The browser remembers these choices for this address.
+Open **Widgets** from the **View** menu or by right-clicking the desktop. Choose which of the clock, latest note and latest drawing to display. The browser remembers these choices for this address.
 
 - **Files** lets you browse the card, preview or download files, upload, create folders, rename and delete items. The system protects folders such as `/sumios` from changes.
 - **Notes**: the text files in `/notes`, the same ones the Notes app opens.
 - **Paint**: drawings in `/drawings`, 240 × 135 in the device's 16 colours, saved in the same format as the Paint app.
 - **Terminal** runs the SumiOS shell against the same card as Files. It has read-only access. Click the path in the toolbar to open that folder in Files. Type `help` for commands, Tab for completion or Ctrl+C to cancel. **History** puts a previous command back at the prompt for editing. Reading a file transfers it to the browser, even for `head` and `tail`. Closing the window clears command history.
 
-The windows of single apps open from **Applications → Web desktop** and have an icon in the dock while they are open. They work on the files of the app of the same name, which need not be installed:
+The windows of single apps open from **Applications**, the first button of the dock. Music and Calendar stay in the dock, the others have an icon there while they are open. They work on the files of the app of the same name, which need not be installed:
 
 - **Calendar** shows a month, the chosen day and what comes next from the `.ics` files in `/calendar`. You add, change and delete events in `calendar.ics`, as on the device. The other files are only shown. A change replaces the lines of what you changed and leaves the rest of the file as another program wrote it. When a repeat rule or moved days would stop agreeing with a new date, the date cannot be changed.
 - **Flashcards** edits the decks in `/flashcards`. A deck is a `.tsv` file with a question, a tab and an answer on every line. Tab goes to the answer and Enter to the next card, and you can paste rows from a spreadsheet. The window shows how much of the app's limits a deck takes, which are 256 cards and 30 KB, and does not save a deck that the app would refuse.
@@ -182,13 +182,29 @@ Right-click the desktop, a widget, a dock icon, a window title bar, a note in th
 
 ### Using the desktop
 
-Click **SumiOS** for system actions, the current app name for commands and open windows, or the clock in the top bar for device details. With a menu open, move the pointer between the titles or press the left and right arrow keys. You can also hold the mouse button on a title and release over a command.
+**The top bar** starts with **SumiOS**, for Applications, Settings, the shortcuts and disconnecting. Then come the name of the active app and its menus, with the shortcut beside each command. **Cardputer** opens the device's settings. With a menu open, move the pointer between the titles or press the left and right arrow keys. You can also hold the mouse button on a title and release over a command.
 
-On a desktop, click the wallpaper to reveal your widgets. Click it again or press Esc to bring back just the windows you were using. Drag a window by its title bar to the left or right edge to use half the screen, or to the top to maximize. Press Esc during a drag to cancel. Double-click the title bar to restore the window.
+On the right are the workspaces, the switch for tiles, the battery and connection, the search and the clock. Click the battery for the brightness and the volume of the Cardputer, the dark mode and full screen. Click the clock for the month and your next three events.
 
-Click an active app in the dock to minimize it and click again to bring it back. Hold an icon to open its menu. Drag icons with the mouse or focus one and press **Shift+Left** or **Shift+Right** to reorder. The browser remembers the order locally. Shortcuts stay with their apps. Right-click any icon and choose **Restore dock layout** to undo a rearrangement.
+**Search** opens with **Alt+Space** or **Ctrl+K**. It finds apps, notes and their text, drawings, books, decks and albums. Choose with the arrow keys and press Enter. When your system keeps Alt+Space for itself, as Windows and KDE do, use Ctrl+K.
 
-The dock magnifies near the mouse. Minimizing and restoring a window moves it toward or away from its icon. The desktop skips these effects on narrow screens and when the system's reduced motion preference is on.
+**Tiles.** Windows share the space without overlapping. The first one fills it and each new one takes half of the active one. When a tile would become too small, the window opens as a tab instead.
+
+- Drag a window by its top row to the side of another to put it there, or to the middle to join them as tabs. Press Esc during a drag to cancel.
+- Drag the space between two windows to resize both. Double-click it to make them equal.
+- **Alt+Shift** with an arrow key goes to the next window in that direction. Add **Ctrl** to swap the two.
+- Double-click the top row of a window to give it the whole space, and again to put it back.
+- **Take out of the tiles** in the **Window** menu lets one window lie above the others. **Alt+Y** turns the tiles off for all of them. Then you move and resize windows freely, and the edges of the screen take a half, a corner or everything.
+
+**Workspaces.** Each number in the top bar is a desktop of its own, and **+** opens an empty one. **Alt+[** and **Alt+]** go to the previous and the next. Add **Shift** to take the active window along. **Alt+O** or a click on the current number shows all windows and workspaces at once, where you can drag a window to another workspace.
+
+**Alt+0** clears the desktop, down to the wallpaper with your widgets, and brings the windows back. With the tiles off a click on the wallpaper does the same.
+
+**The dock.** The black tile is the Cardputer. Click an active app to minimize it and click again to bring it back. Hold an icon to open its menu. Drag icons with the mouse or focus one and press **Shift+Left** or **Shift+Right** to reorder. The browser remembers the order locally. Shortcuts stay with their apps. Right-click any icon and choose **Restore dock layout** to undo a rearrangement.
+
+**Appearance.** **Settings → Appearance** has the dark and the light mode, the accent colour, the wallpapers and a dock that hides itself. **From the wallpaper** takes the accent from the picture. Your drawings from Paint can be the wallpaper too. The browser keeps these choices for this address, and the Cardputer keeps its own look. Terminal and the windows that apps bring stay dark.
+
+On a phone one window has the whole screen, without tiles and workspaces. The desktop skips its animations there and when the system's reduced motion preference is on.
 
 ### Browsing Files
 
@@ -220,7 +236,7 @@ Zoom with the mouse wheel or the **−** and **+** controls. Move around with th
 
 ### Keyboard shortcuts
 
-Press **?** outside a text field, **Ctrl+/** or **⌘+/** to open the searchable shortcut guide for the current app. The keyboard button in the top bar and the desktop context menu also open it. **Esc** closes the guide. On a Mac, **⌥** means Option (Alt) and **⌘** means Command.
+Press **?** outside a text field, **Ctrl+/** or **⌘+/** to open the searchable shortcut guide for the current app. The **SumiOS** menu also opens it. **Esc** closes the guide. On a Mac, **⌥** means Option (Alt) and **⌘** means Command.
 
 Open **Settings → Shortcuts** or click the pencil in the guide. Search by action or key, click the combination you want to change, press the new keys and choose **Save**. If the combination is taken, the editor shows which action uses it. Separate apps can use the same combination. You can disable one shortcut, return it to its default or use **Restore defaults** for all apps.
 
@@ -228,8 +244,10 @@ The browser saves changes locally for this Portal address. The guide, tooltips a
 
 The default shortcuts include the following.
 
-- **Alt+1** opens Applications. **Alt+2** through **Alt+8** open the other dock apps in their original order. **Ctrl+K** or **⌘+K** also opens Applications. In Terminal, Ctrl+K cuts text after the cursor.
-- **Ctrl+Alt+Left** and **Ctrl+Alt+Right** tile the current window when there is enough room. On Mac, use Control and Option with the arrow keys.
+- **Alt+Space**, **Ctrl+K** or **⌘+K** opens the search. In Terminal, Ctrl+K cuts text after the cursor.
+- **Alt+1** opens Applications. **Alt+3** to **Alt+8** open Files, Notes, Paint, Store, Settings and Terminal, and **Alt+2** the live screen.
+- **Ctrl+Alt+Left** and **Ctrl+Alt+Right** put the current window in one half of the screen when there is enough room. On Mac, use Control and Option with the arrow keys.
+- **Alt+Y** turns the tiles on or off, and **Alt+O** shows all windows. [Using the desktop](#using-the-desktop) has the keys for tiles and workspaces.
 - **Alt+0** hides or restores visible windows. **Alt+M** minimizes the current window, **Alt+Enter** toggles its size and **Alt+W** closes it. Use **Alt+G** for Widgets and **Alt+Shift+F** for full screen.
 - Use **Ctrl+F** to search Files, Notes, Settings or Store, **Ctrl+Enter** to create a folder, note or drawing and **Ctrl+S** to save. On Mac these also work with Command. In Files, focus a row with the arrow keys, then use **F2** to rename, **Delete** to request deletion or **Alt+T** to open the folder in Terminal.
 - Browser and system shortcuts may take priority.
@@ -314,6 +332,6 @@ Run `make test-portal` to check the texts and to compare what the firmware and t
 
 ### Testing against the mock
 
-Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_radio.mjs tools/portal/test_sounds.mjs` for the station list, the tags and the recordings, and `node tools/portal/sound.test.cjs [radio|music|recorder]` with Playwright for their windows. Run `node --test tools/portal/test_app_files.mjs` for the files that the windows of single apps write, and `node tools/portal/app-windows.test.cjs [calendar] [flashcards] [reader] [sushi]` with Playwright for those windows. Run `node tools/portal/accounts.test.cjs` for the accounts of apps, Docker's files and the Wi-Fi networks in Settings, in every language and at 1280, 390 and 360 px; `BROWSER=webkit` uses WebKit. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
+Run `node --test tools/portal/test_extensions.mjs` for the checks of the bridge and the serving of window files. Run `node tools/portal/services.test.cjs` with Playwright and Chromium for the seven application windows on a simulated device. It also checks that GitHub's window cannot read cookies or storage, fetch from the device or make a call it did not declare. Set `SUMI_SHOTS` for screenshots and optionally `CHROME_BIN` for a local Chromium executable. Run `node --test tools/portal/test_tiles.mjs` for the places of the windows. Run `node --test tools/portal/test_radio.mjs tools/portal/test_sounds.mjs` for the station list, the tags and the recordings, and `node tools/portal/sound.test.cjs [radio|music|recorder]` with Playwright for their windows. Run `node --test tools/portal/test_app_files.mjs` for the files that the windows of single apps write, and `node tools/portal/app-windows.test.cjs [calendar] [flashcards] [reader] [sushi]` with Playwright for those windows. Run `node tools/portal/accounts.test.cjs` for the accounts of apps, Docker's files and the Wi-Fi networks in Settings, in every language and at 1280, 390 and 360 px; `BROWSER=webkit` uses WebKit. Run `node --test tools/portal/test_mock.mjs` for the HTTP tests. With Playwright and Chromium available, run `node tools/portal/browser.test.cjs` for paired desktop and mobile checks in every language. `NODE_PATH` may point to a separate Playwright installation, and `CHROME_BIN` to a Chromium. Set `PORTAL_SHOTS` to an output folder to save screenshots and optionally set `PORTAL_TEST_APP=apps/calculator` to start the live app simulator.
 
 By default the Chromium tests intercept GitHub requests and serve the index and packages from the checkout. Set `PORTAL_PUBLIC=1` for a live public index and Snake package download. Uploads still go only to the loopback mock.

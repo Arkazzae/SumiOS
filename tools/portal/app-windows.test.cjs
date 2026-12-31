@@ -34,7 +34,7 @@ async function visit(browser, language, id, run, { width = 1280, height = 800, c
   page.on('pageerror', e => errors.push(e))
   const strings = TEXTS[language]
   const open = async (which = id) => {
-    await page.locator('.dt:has(img[src="/icons/launcher.svg"])').click()
+    await page.locator('.dt[data-shortcut=launcher]').click()
     await page.locator(`.app-tile:has(img[src="/icons/${which}.svg"])`).click()
   }
   const shot = async name => {

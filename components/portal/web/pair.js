@@ -2,6 +2,7 @@
 import { ApiError, post } from './api.js'
 import { h } from './dom.js'
 import { t } from './i18n.js'
+import { showLook, wallpaper } from './look.js'
 
 export function showPairing(root, paired, usb) {
   const digits = Array.from({ length: 6 }, (_, i) => h('input', {
@@ -85,7 +86,7 @@ export function showPairing(root, paired, usb) {
       h('div', { class: 'digits' }, digits.slice(0, 3), h('span', { class: 'gap', 'aria-hidden': 'true' }), digits.slice(3))),
     h('div', { class: 'pair-go' }, go, message))
 
-  root.replaceChildren(h('div', { class: 'pair wallpaper' },
+  root.replaceChildren(h('div', { class: 'pair' }, wallpaper,
     h('header', { class: 'pair-head' },
       h('img', { src: '/wordmark.svg', alt: 'SumiOS', width: 96, height: 21 }),
       h('span', { class: 'quiet', text: location.host })),
@@ -99,5 +100,6 @@ export function showPairing(root, paired, usb) {
       h('section', { class: 'panel' }, h('h2', { text: t(usb ? 'homeTitle' : 'airTitle') }),
         h('p', { text: t(usb ? 'homeText' : 'airText') })))))
   document.title = `SumiOS · ${t('pairing')}`
+  showLook()
   digits[0].focus()
 }

@@ -56,11 +56,14 @@ export function makeSettings(body, ctx, first) {
   ]
   const keys = h('div', { class: 'key-prefs', hidden: true })
   const dev = h('div', { hidden: true, 'aria-label': t('dev') })
-  const accounts = h('div', { class: 'account-panel', hidden: true, tabindex: '-1', 'aria-label': t('netAccounts') })
+  // The look belongs to this browser, so its panel saves at once and apart from the device.
+  const looks = h('div', { class: 'look-panel', hidden: true })
+  const accounts = h('div', { class: 'account-panel', hidden: true })
   // Panels that keep their own state. Their code comes when they are first needed.
   const makers = {
     accounts: async () => (await import('./accounts.js')).makeAccounts(accounts),
     networks: async () => (await import('./networks.js')).makeNetworks(nets),
+    look: async () => (await import('./look-settings.js')).makeLook(looks),
   }
   const making = {}, made = {}
   async function load(name) {
@@ -69,8 +72,8 @@ export function makeSettings(body, ctx, first) {
       if (!disposed) made[name].load()
     } catch { delete making[name] }
   }
-  const KEYS = panels.length, ACCOUNTS = KEYS + 1, DEV = KEYS + 2
-  const titles = [...t('prefsTabs'), t('keyTab'), t('netAccounts'), t('dev')]
+  const LOOK = panels.length, KEYS = LOOK + 1, ACCOUNTS = LOOK + 2, DEV = LOOK + 3
+  const titles = [...t('prefsTabs'), t('look'), t('keyTab'), t('netAccounts'), t('dev')]
   const heading = h('h2', { tabindex: '-1' })
   let developer, editor, visible = true, shown = 0
   // What depends on the device's settings too, which come after the window.
@@ -85,11 +88,12 @@ export function makeSettings(body, ctx, first) {
     search.value = ''
     filter()
     heading.textContent = titles[index]
-    heading.hidden = index === ACCOUNTS
+    looks.hidden = index !== LOOK
     keys.hidden = index !== KEYS
     accounts.hidden = index !== ACCOUNTS
     dev.hidden = index !== DEV
     arrange()
+    if (!looks.hidden) load('look')
     if (!keys.hidden) editor ??= makeShortcutSettings(keys)
     if (!accounts.hidden) load('accounts')
     if (!dev.hidden) developer ??= makeDev(dev)
@@ -105,14 +109,14 @@ export function makeSettings(body, ctx, first) {
     show(index)
     if (getComputedStyle(layout).flexDirection !== 'column') return false
     main.scrollIntoView({ block: 'start' })
-    const title = index === ACCOUNTS ? accounts : heading
-    title.focus({ preventScroll: true })
+    heading.focus({ preventScroll: true })
     return true
   }
   const symbols = [
     'M1 2.5h14v9H1zM8 12v2M5 14h6',
     'M14.5 8a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M8 4v4l3 2',
     'M1 5a11 11 0 0 1 14 0M3.5 8a7 7 0 0 1 9 0M6 11a3 3 0 0 1 4 0M8 14h.1',
+    'M13.5 9.5c0-4-2.5-7.5-6-7.5a6 6 0 1 0 0 12c1.5 0 1.5-1 1-1.7-.6-1 .2-1.8 1.2-1.8h2c1 0 1.8-.4 1.8-1zM5 6.5h.1M8.2 4.8h.1M4.5 9.6h.1',
     'M6 6V4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2z',
     'M9.5 6.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M8.5 9l5 5M11.5 12l1.5-1.5',
     'M4.5 4L1 8l3.5 4M11.5 4L15 8l-3.5 4M9 2L7 14',
@@ -197,9 +201,11 @@ export function makeSettings(body, ctx, first) {
   const reload = h('button', { class: 'btn', text: t('prefsReload'), onClick: () => sync(conflict || !base ? 'load' : 'retry') })
   body.classList.add('prefs')
   const actions = h('div', { class: 'pref-actions' }, status, reload, cancel, save)
-  const main = h('div', { class: 'pref-main' }, heading, content, actions, keys, accounts, dev)
+  const top = h('div', { class: 'pref-head' }, heading)
+  const main = h('div', { class: 'pref-main' }, top, content, actions, looks, keys, accounts, dev)
   const layout = h('div', { class: 'pref-layout' }, sidebar, main)
   body.append(layout)
+  ctx.frame({ bar: top, side: sidebar })
 
   function apply(data) {
     base = data
@@ -244,7 +250,10 @@ export function makeSettings(body, ctx, first) {
     limit.hidden = !never || controls.always_on.closest('.pref-row').hidden
     controls.always_on.disabled = never
     controls.screen_off.options[4].disabled = controls.always_on.checked
-    for (const el of [controls.brightness, controls.volume]) el.nextSibling.textContent = el.value
+    for (const el of [controls.brightness, controls.volume]) {
+      el.nextSibling.textContent = el.value
+      el.style.setProperty('--part', (el.value - el.min) / (el.max - el.min) * 100 + '%')
+    }
     content.disabled = busy || !base
     content.hidden = shown >= panels.length || !base
     save.disabled = busy || !dirty || conflict || offline
@@ -298,7 +307,7 @@ export function makeSettings(body, ctx, first) {
   }
 
   function open(tab) {
-    show(tab === 'dev' ? DEV : tab?.section ? KEYS : tab?.panel ?? 0)
+    show(tab === 'dev' ? DEV : tab?.section ? KEYS : tab?.panel === 'look' ? LOOK : tab?.panel ?? 0)
     if (tab?.section) editor.filter(tab.section, tab.search)
   }
   open(first)
@@ -306,7 +315,7 @@ export function makeSettings(body, ctx, first) {
   const timer = setInterval(() => sync('poll'), 15000)
   return {
     open,
-    dirty: () => (base && Object.keys(changes()).length > 0) || Object.values(made).some(panel => panel.dirty()),
+    dirty: () => (base && Object.keys(changes()).length > 0) || Object.values(made).some(panel => panel.dirty?.()),
     commands: {
       save: () => { if (!actions.hidden) save.click() },
       prefsSearch: () => { search.focus(); search.select() },
@@ -320,6 +329,7 @@ export function makeSettings(body, ctx, first) {
       unsubscribe()
       clearInterval(timer)
       developer?.visible(false)
+      made.look?.dispose()
     },
   }
 }

@@ -75,6 +75,7 @@ export function size(bytes) {
 // shown with the UTC zone, and "today" is the device's today.
 const fmt = (options, s) => new Intl.DateTimeFormat(locale(), { timeZone: 'UTC', ...options }).format(new Date(s * 1000))
 export const clock = s => fmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, s)
+export const shortDate = s => fmt({ weekday: 'short', day: 'numeric', month: 'short' }, s)
 export const longDate = s => fmt({ weekday: 'long', day: 'numeric', month: 'long' }, s)
 
 export function when(s, today) {

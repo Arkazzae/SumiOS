@@ -2,7 +2,7 @@
 import { fileUrl, list, put, q, request } from './api.js'
 import { cardChanged, localNow, onCardChange } from './device.js'
 import { h, icon, PATHS } from './dom.js'
-import { editorFor, fileIcon, join, makeInspector, ordered } from './file-view.js'
+import { editorFor, fileIcon, folderIcon, join, makeInspector, ordered, PLACES } from './file-view.js'
 import { errorText, fold, size, t, when } from './i18n.js'
 import { hint, moveInList } from './shortcuts.js'
 
@@ -10,10 +10,10 @@ const badName = n => !n || n === '.' || n === '..' || /[\x00-\x1f\x7f\\/:*?"<>|]
 const columns = { name: 'colName', size: 'colSize', time: 'colTime' }
 const viewKey = 'sumios.files.view'
 
-export function makeFiles(body, { menu, openApp }, first) {
+export function makeFiles(body, { menu, openApp, frame }, first) {
   let path = '/', entries = [], busy = false, disposed = false, loading = false, kept = false
   let selected, total = 0, free = 0, sort = 'name', reverse = false, grid = false
-  let history = [], index = -1
+  let history = [], index = -1, known = false
   try { grid = localStorage.getItem(viewKey) === 'grid' } catch {}
   const crumbs = h('nav', { class: 'crumbs', 'aria-label': t('path') })
   const rows = h('tbody')
@@ -72,11 +72,29 @@ export function makeFiles(body, { menu, openApp }, first) {
   const main = h('div', { class: 'file-main' }, toolbar, box)
   const content = h('div', { class: 'file-content' }, main, inspector.panel)
   body.classList.add('files-pane')
-  body.append(controls, content, ask, progress, message, h('div', { class: 'file-foot' }, count,
-    h('span', { class: 'file-drop-hint', text: t('dropHint') }), space))
+  // The folders the apps keep their files in, as far as the card has them, and the room on it.
+  const placeOf = (to, name, symbol) => h('button', { type: 'button', onClick: () => load(to) }, symbol, h('span', { text: name }))
+  const shortcuts = [['/', placeOf('/', t('card'), icon('M4 1.5h5.5l3 3v10H4zM6 4v2M8.2 4v2M10.3 5v1.5', { size: 20, stroke: 1.3 }))],
+    ...PLACES.map((name, i) => ['/' + name, placeOf('/' + name, t('filePlaces')[i], folderIcon(22, name))])]
+  for (const [to, el] of shortcuts) el.hidden = to !== '/'
+  const meter = h('progress', { max: 1, 'aria-label': t('fileUsed') })
+  const room = h('div', { class: 'file-room', hidden: true }, meter, space)
+  const places = h('aside', { class: 'file-places' }, h('nav', { 'aria-label': t('fileCard') }, shortcuts.map(([, el]) => el)), room)
+  body.append(h('div', { class: 'file-frame' }, places, h('div', { class: 'file-side' }, controls, content, ask, progress, message,
+    h('div', { class: 'file-foot' }, count, h('span', { class: 'file-drop-hint', text: t('dropHint') })))))
+  frame({ bar: controls, side: places })
+
+  function showPlaces(root) {
+    for (const [to, el] of shortcuts) {
+      if (root) el.hidden = to !== '/' && !root.some(e => e.dir && '/' + e.name === to)
+      if (to === '/' ? path === '/' : (path + '/').startsWith(to + '/'))
+        el.setAttribute('aria-current', 'true')
+      else el.removeAttribute('aria-current')
+    }
+  }
 
   function lock() {
-    controls.inert = toolbar.inert = loading || !available()
+    controls.inert = toolbar.inert = places.inert = loading || !available()
     box.inert = loading || busy || !ask.hidden
     inspector.panel.inert = !available()
   }
@@ -98,7 +116,7 @@ export function makeFiles(body, { menu, openApp }, first) {
     const old = selected
     selected = entry
     content.classList.toggle('inspecting', !!entry)
-    if (!entry) inspector.folder(path, total, free)
+    if (!entry) inspector.clear()
     for (const row of rows.rows) {
       const current = entry && row.entry === entry
       row.classList.toggle('selected', !!current)
@@ -166,7 +184,14 @@ export function makeFiles(body, { menu, openApp }, first) {
       forward.disabled = index === history.length - 1
       up.disabled = path === '/'
       ;({ entries, total, free } = r)
-      space.textContent = total ? t('space', { free: size(free), total: size(total) }) : ''
+      room.hidden = !total
+      if (total) {
+        meter.value = (total - free) / total
+        space.textContent = t('space', { free: size(free), total: size(total) })
+      }
+      showPlaces(path === '/' ? entries : null)
+      if (path !== '/' && !known) list('/', true).then(r => { if (!disposed) showPlaces(r.entries) }, () => { known = false })
+      known = true
       if (!keepMessage) say('')
       const parts = path === '/' ? [] : path.slice(1).split('/')
       const crumb = (name, value) => h('button', { type: 'button', class: 'crumb', text: name, title: value,
@@ -224,7 +249,7 @@ export function makeFiles(body, { menu, openApp }, first) {
         { text: t('menuDelete'), key: 'menuDelete', scope: 'files', danger: true, run: () => remove(entry) }])
     }
     const link = h('button', { type: 'button', class: dir ? 'name dir' : 'name', title: name,
-      'aria-label': dir ? t('openFolder', { name }) : name, onClick: open }, fileIcon(entry), h('span', { text: name }))
+      'aria-label': dir ? t('openFolder', { name }) : name, onClick: open }, fileIcon(entry, path), h('span', { text: name }))
     const more = h('button', { type: 'button', class: 'ib', 'aria-label': t('fileActions', { name }), 'aria-haspopup': 'menu',
       onClick: options }, icon('M3 8h.1M8 8h.1M13 8h.1', { stroke: 2.4 }))
     row.append(h('th', { scope: 'row' }, link),
@@ -431,6 +456,7 @@ export function makeFiles(body, { menu, openApp }, first) {
     },
   }
   const off = onCardChange(folder => {
+    known = false
     if (available() && (!folder || folder === path || path === '/')) load()
   })
   view(grid, false)

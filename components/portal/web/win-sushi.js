@@ -12,7 +12,7 @@ const MOST = 8192 // apps/sushi/ops.h, DATA_MAX
 const SHOWN = 16 * MOST // A longer file is not worth showing for its first lines.
 const EVERY = 15000 // As the status of the device.
 
-export function makeSushi(body) {
+export function makeSushi(body, { frame }) {
   // `state` is what became of the last text. `problem` stays until the next change, or until a look
   // at the card that failed with it works again: then it is in `lost` too.
   let state = '', problem = '', lost = '', known = false, busy = false, visible = false, fresh = true, disposed = false
@@ -27,8 +27,9 @@ export function makeSushi(body) {
   const status = h('p', { class: 'msg', role: 'status' })
   const { bar: question, ask, close: closeQuestion } = makeAsk()
   body.classList.add('notes-pane', 'sushi-pane')
-  body.append(h('div', { class: 'note-bar' }, room, h('span', { class: 'grow' }), button), wifi,
-    h('div', { class: 'note-sheet' }, field), question, status)
+  const bar = h('div', { class: 'note-bar' }, h('span', { class: 'grow' }), room, button)
+  body.append(bar, wifi, h('div', { class: 'note-sheet' }, field), question, status)
+  frame({ bar })
 
   const number = n => new Intl.NumberFormat(locale()).format(n)
   const bytes = () => file && field.value === file.shown ? file.bytes : new TextEncoder().encode(field.value)

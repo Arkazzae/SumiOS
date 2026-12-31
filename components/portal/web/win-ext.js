@@ -5,6 +5,7 @@ import { h, icon } from './dom.js'
 import { makeBridge } from './ext-bridge.js'
 import { makeFolder } from './ext-folder.js'
 import { EN, errorText, language, t } from './i18n.js'
+import { style } from './later.js'
 import { el, call } from './service.js'
 
 export function makeExtension(id, declared) {
@@ -71,7 +72,7 @@ export function makeExtension(id, declared) {
         } finally { view.inert = false }
       }
       run(async () => {
-        forms = await import('./account-form.js')
+        ;[forms] = await Promise.all([import('./account-form.js'), style('win-settings')])
         const { account, examples } = declared, own = 'accHelp_' + id
         const fields = await forms.serviceForm({ id, account, examples, help: t(own in EN ? own : 'net_' + id) }, send, { run, done: showFrame,
           cancel(sure) {

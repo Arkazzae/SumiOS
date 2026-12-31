@@ -103,7 +103,7 @@ async function test(browser, language, mobile) {
   const idle = () => inside('.svc:not([aria-busy])').waitFor()
   const enter = async id => {
     await get('.dock [data-shortcut="launcher"]').click()
-    await get('.app-tile:not([data-device]):has(img[src="/x/' + id + '/icon.svg"])').click()
+    await get('.app-tile:not([data-device]):has(img[src="/icons/' + id + '.svg"])').click()
   }
   const leave = () => get('.win:has(.ext) .wx').click()
   const picture = async name => {
@@ -362,7 +362,7 @@ async function test(browser, language, mobile) {
   try {
     await page.goto(base)
     await get('.digit').first().fill(portal.code)
-    await get('.pill .pill-part').first().waitFor()
+    await get('.tb-status').waitFor()
     await mailbox()
     await github()
     await enter('nami')
@@ -457,7 +457,7 @@ async function test(browser, language, mobile) {
     await leave()
     // The same account inside Settings, which stays there.
     await get('.dock [data-shortcut=settings]').click()
-    await get('.pref-tabs button').nth(4).click()
+    await get('.pref-tabs button').nth(5).click()
     await get('.account-list [data-app=mail]').click()
     const own = name => get('.prefs .acc-profile [name=' + name + ']')
     await own('password').waitFor()

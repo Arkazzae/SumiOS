@@ -10,6 +10,7 @@ const VALUE = 255, EXDATES = 16
 const FREQS = ['', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']
 const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
 const COLOURS = ['blue', 'red', 'green', 'gold', 'purple']
+export const INKS = ['#5B9BF3', '#F0665B', '#3FB465', '#F5BF2B', '#BC78E0'] // How the Portal shows them.
 const OTHERS = [2, 4, 1, 3, 0] // The colour of each further file whose events name none.
 
 export function toBinary(bytes) {

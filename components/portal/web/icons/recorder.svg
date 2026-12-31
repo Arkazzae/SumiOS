@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-<defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#f2594a"/><stop offset="1" stop-color="#b51d14"/></linearGradient></defs>
-<rect width="128" height="128" rx="35" fill="url(#bg)"/>
-<path transform="translate(20 20) scale(0.344)" fill="white" d="M90 58Q90 37 98 28Q107 19 128 19L128 19Q149 19 158 28Q166 37 166 58L166 109Q166 130 158 138Q149 147 128 147L128 147Q107 147 98 138Q90 130 90 109ZM214 109Q214 145 189 170Q164 195 128 195Q92 195 67 170Q42 145 42 109L67 109Q67 134 85 152Q103 170 128 170Q153 170 171 152Q189 134 189 109ZM114 184L142 184L142 237L114 237Z"/>
-</svg>

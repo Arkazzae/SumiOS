@@ -31,7 +31,7 @@ const words = {
     clear: 'Eliminar del dispositivo: Clave API', city: 'Tokio' },
   fr: { hosts: 'Se connecte à api.example.com et à un serveur de votre choix.', secret: 'Les mots de passe et les jetons ne sont envoyés qu’à votre serveur.', there: 'Se connecte à a.example.com.',
     changed: ['Cette app a changé. Vérifiez-la et donnez de nouveau votre accord.', /^Nouveaux serveurs : very-long-name.*:8443\.$/, 'Serveurs abandonnés : api.example.com.', 'Nouveaux champs : region.', /^Champs supprimés : .*, all\.$/, 'Son mode de connexion a changé.'],
-    clear: 'Supprimer de l’appareil : Clé d’API', city: 'Tokyo' },
+    clear: 'Supprimer de l’appareil : Clé API', city: 'Tokyo' },
 }
 
 async function test(browser, language, width, pictures) {
@@ -83,7 +83,7 @@ async function test(browser, language, width, pictures) {
     assert.deepEqual(await visible(), ['brightness', 'volume', 'face', 'icon_style', 'screen_off', 'always_on'])
     assert.deepEqual(await field('face').locator('option').allTextContents(), t.prefsFaces.filter((_, i) => i !== 7))
     assert.deepEqual(await win.locator('.pref-tabs button:visible').allInnerTexts(),
-      [...t.prefsTabs, t.keyTab, t.netAccounts, t.dev])
+      [...t.prefsTabs, t.look, t.keyTab, t.netAccounts, t.dev])
     assert.deepEqual([await field('brightness').inputValue(), await field('volume').inputValue(), await field('screen_off').inputValue()], ['7', '5', '1'])
     await fits('display')
     await tab(t.prefsTabs[2]).focus()

@@ -28,7 +28,7 @@ const rgb = c => [c >> 16, c >> 8 & 255, c & 255]
 const blank = () => new Uint8Array(W * H).fill(WHITE)
 const different = (a, b) => a.some((c, i) => c !== b[i])
 
-export function makePaint(body, { menu }, first) {
+export function makePaint(body, { menu, frame }, first) {
   let pixels = blank(), savedPixels = pixels.slice(), savedName = ''
   let tool = 'brush', previous = 'brush', colour = 2, secondary = WHITE, sz = 2, pencilSize = 1, solid = false
   let file = null, busy = false, drawing, note = ''
@@ -374,13 +374,14 @@ export function makePaint(body, { menu }, first) {
     } }, icon('M4 6l4 4 4-4'))
 
   body.classList.add('paint-pane')
-  body.append(h('div', { class: 'paint-top' }, undoButton, redoButton,
+  const top = h('div', { class: 'paint-top' }, undoButton, redoButton,
     h('label', { class: 'paint-title' }, changed, nameInput), h('span', { class: 'grow' }),
-    newButton, openButton, importButton, photo, h('div', { class: 'paint-save' }, saveButton, more)),
-    h('div', { class: 'paint-main' }, toolbar, view.stage,
+    newButton, openButton, importButton, photo, h('div', { class: 'paint-save' }, saveButton, more))
+  body.append(top, h('div', { class: 'paint-main' }, toolbar, view.stage,
       h('div', { class: 'paint-side' }, colours, h('div', { class: 'paint-options' }, sizes, mode), view.overview, tip)), alert,
     h('div', { class: 'paint-bottom' }, h('span', { class: 'paint-resolution', text: W + ' × ' + H + ' px' }),
       view.coords, status, view.controls))
+  frame({ bar: top })
 
   function resize(step) {
     const n = SIZES[SIZES.indexOf(size()) + step]

@@ -5,7 +5,7 @@ import { h, icon, PATHS } from './dom.js'
 import { language, t } from './i18n.js'
 import { hint, shortcutLabel, terminalShortcut } from './shortcuts.js'
 
-export function makeTerminal(body, { close, openApp, menu }, first = '/') {
+export function makeTerminal(body, { close, openApp, menu, frame }, first = '/') {
   const history = []
   let cwd = first, previous = '', status = 0, draft = '', recalled = 0
   let worker, busy = false, focused = false, timer
@@ -31,7 +31,9 @@ export function makeTerminal(body, { close, openApp, menu }, first = '/') {
     icon('M13 3v7H2M6 6l-4 4 4 4'))
   const form = h('form', { class: 'term-line', onSubmit: e => { e.preventDefault(); input.focus(); run(false) } }, prompt, input, submit)
   body.classList.add('terminal')
-  body.append(h('div', { class: 'term-bar' }, folder, recent, clear), output, reading, form)
+  const bar = h('div', { class: 'term-bar' }, folder, h('span', { class: 'grow' }), recent, clear)
+  body.append(bar, output, reading, form)
+  frame({ bar })
 
   function scroll() { output.scrollTop = output.scrollHeight }
   function append(line) {

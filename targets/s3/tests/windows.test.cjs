@@ -75,7 +75,7 @@ async function test(browser, language, pictures) {
       }
     }
     const open = async id => {
-      await page.locator('.dt:has(img[src="/icons/launcher.svg"])').click()
+      await page.locator('.dt[data-shortcut=launcher]').click()
       await page.locator(`.app-tile:has(img[src="/icons/${id}.svg"])`).click()
       return page.locator('.win')
     }

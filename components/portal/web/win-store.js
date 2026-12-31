@@ -143,7 +143,7 @@ const line = (text, cls) => h('small', { class: cls, text })
 const LOUPE = 'M11 10l4 4M12 6.5a5 5 0 1 1-10 0 5 5 0 0 1 10 0', BACK = 'M10 3L5 8l5 5', ON = 'M6 3l5 5-5 5', TICK = 'M3 8.5l3.2 3.2L13 5'
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function makeStore(body, _, first) {
+export function makeStore(body, { frame }, first) {
   // The device and the catalogue.
   let api, sha, listed = null, shown = {}, icons = {}, featured = [], fresh = null
   let apps = new Map(), installed = new Map(), picks = [], ready = false, disposed = false
@@ -164,8 +164,10 @@ export function makeStore(body, _, first) {
   const sending = h('div', { class: 'shop-send', hidden: true })
   const main = h('div', { class: 'shop-main', tabindex: '-1' })
   const toast = h('div', { class: 'shop-toast', role: 'status', hidden: true })
-  root.append(h('div', { class: 'shop-frame' }, h('div', { class: 'shop-side' },
-    h('div', { class: 'shop-find' }, h('label', {}, icon(LOUPE), search), refresh), nav, sending), main), toast)
+  const side = h('div', { class: 'shop-side' }, nav, sending)
+  const find = h('div', { class: 'shop-find' }, h('label', {}, icon(LOUPE), search), refresh)
+  root.append(h('div', { class: 'shop-frame' }, side, h('div', { class: 'shop-page' }, find, main)), toast)
+  frame({ bar: find, side })
 
   const order = new Intl.Collator(locale(), { numeric: true }), byName = (a, b) => order.compare(a.name, b.name)
   const sizeOf = a => a.sizes?.get(installed.get(a.id)?.version) ?? a.size ?? 0
@@ -475,7 +477,7 @@ export function makeStore(body, _, first) {
       btn(t('shopSee'), () => go('updates'), 'btn plain', { 'data-key': 'see' }),
       batch && list.some(a => busy(a.id)) ? h('button', { type: 'button', class: 'btn', disabled: true }, t('shopUpdating'), h('span', { 'data-percent': '', text: percent() + '%' })) : updateAll(list)))
     if (lead) {
-      const box = h('div', { class: 'shop-lead' })
+      const box = h('div', { class: 'shop-lead night' })
       box.append(h('div', {}, ico(lead), h('h3', { text: lead.name }), h('p', { text: lead.summary }),
         h('div', { class: 'shop-foot' }, act(lead, false, true), h('span', { text: amount(lead.size) }))),
       opener(lead, 'shop-shot', pic(lead, 0, t('shopScreen', { name: lead.name }), box)))

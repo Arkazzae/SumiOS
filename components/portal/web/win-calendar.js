@@ -2,15 +2,14 @@
 // calendar.ics. Other .ics files there are shown and never written, as on the device.
 import { bytes, put, q, request } from './api.js'
 import { files, makeAsk, makeFolder, moreButton, showFiles } from './app-parts.js'
-import { addEvent, byteLength, changeEvent, changes, DAY, dayOf, FILES_MAX, fromDay, locks, occurrences, parseCalendar,
-  refind, removeEvent, TITLE_BYTES, toBinary, toBytes, toDay, touches, weekday } from './calendar-ics.js'
-import { cardChanged, device, localNow, onCardChange } from './device.js'
+import { addEvent, byteLength, changeEvent, changes, DAY, dayOf, FILES_MAX, fromDay, INKS, locks, occurrences,
+  parseCalendar, refind, removeEvent, TITLE_BYTES, toBinary, toBytes, toDay, touches, weekday } from './calendar-ics.js'
+import { cardChanged, device, localNow, onCardChange, zoneAt } from './device.js'
 import { h, icon, PATHS } from './dom.js'
 import { errorText, locale, t } from './i18n.js'
 import { hint } from './shortcuts.js'
 
 const FOLDER = '/calendar', OWN = 'calendar.ics'
-const INK = ['#5B9BF3', '#F0665B', '#3FB465', '#F5BF2B', '#BC78E0'] // The app's five, lighter for a dark window.
 const AHEAD = 366 // Days the app looks ahead for what comes next.
 const units = ['', 'day', 'week', 'month', 'year']
 
@@ -19,14 +18,7 @@ const clock = minute => { const m = minute - dayOf(minute) * DAY; return Math.fl
 const iso = day => new Date(day * 864e5).toISOString().slice(0, 10)
 const two = n => String(n).padStart(2, '0')
 
-// The device says how far its zone is from UTC today. When the computer is in the same place it
-// also knows the summer time of other days.
-function zone(minute) {
-  const here = -new Date().getTimezoneOffset(), set = device.status?.zone ?? here
-  return set === here ? -new Date(minute * 6e4).getTimezoneOffset() : set
-}
-
-export function makeCalendar(body, { menu, openApp }) {
+export function makeCalendar(body, { menu, openApp, frame }) {
   let events = [], known = [], broken = 0, tooMany = false
   let today = dayOf(localNow() / 60), chosen = today, [year, month] = fromDay(today)
   let editing = null, start = '', busy = false, saving = false, disposed = false, first = 0, last = 0, lines = 2
@@ -52,9 +44,11 @@ export function makeCalendar(body, { menu, openApp }) {
     h('span', { role: 'columnheader', text: text({ weekday: 'short' }, 4 + i), 'aria-label': text({ weekday: 'long' }, 4 + i) })))
   const monthBox = h('div', { class: 'cal-month' }, grid)
   body.classList.add('cal-pane')
-  body.append(h('div', { class: 'cal-bar' }, arrow('calPrev', 'M10 3L5 8l5 5', -1), arrow('calNext', 'M6 3l5 5-5 5', 1), heading,
+  const bar = h('div', { class: 'cal-bar' }, arrow('calPrev', 'M10 3L5 8l5 5', -1), arrow('calNext', 'M6 3l5 5-5 5', 1), heading,
     hint(h('button', { type: 'button', class: 'btn', text: t('calToday'), onClick: goToday }), 'calToday', 'calendar'),
-    h('span', { class: 'grow' }), more, add), h('div', { class: 'cal-main' }, monthBox, panel), question, status)
+    h('span', { class: 'grow' }), more, add)
+  body.append(bar, h('div', { class: 'cal-main' }, monthBox, panel), question, status)
+  frame({ bar })
 
   const inMonth = day => { const [y, m] = fromDay(day); return y === year && m === month }
   // The next or previous month, on the same date or the last one there is.
@@ -65,7 +59,7 @@ export function makeCalendar(body, { menu, openApp }) {
   }
   function goToday() { choose(today) }
 
-  const mark = e => h('i', { style: { background: INK[e.colour] }, 'aria-hidden': 'true' })
+  const mark = e => h('i', { style: { background: INKS[e.colour] }, 'aria-hidden': 'true' })
   function cell(day, found) {
     const mine = found.filter(o => touches(o, day)), shown = mine.length > lines ? mine.slice(0, lines - 1) : mine
     return h('button', { type: 'button', role: 'gridcell', class: 'cal-day' + (inMonth(day) ? '' : ' other') + (day === today ? ' today' : ''),
@@ -205,7 +199,7 @@ export function makeCalendar(body, { menu, openApp }) {
     for (const [freq, interval] of choices) repeat.append(h('option', { value: freq + ' ' + interval,
       text: freq ? repeats({ freq, interval, until: Infinity }) : t('calRepeats')[0] }))
     repeat.value = own ? 'own' : e.freq + ' ' + e.interval
-    const colours = h('fieldset', { class: 'cal-colours' }, h('legend', { text: t('calColour') }), INK.map((ink, i) =>
+    const colours = h('fieldset', { class: 'cal-colours' }, h('legend', { text: t('calColour') }), INKS.map((ink, i) =>
       h('label', { title: t('calColours')[i], style: { color: ink } }, h('input', { type: 'radio', name: 'cal-colour', value: String(i),
         checked: i === e.colour, 'aria-label': t('calColours')[i] }))))
     const problem = h('p', { class: 'cal-note', role: 'status', hidden: true })
@@ -294,7 +288,7 @@ export function makeCalendar(body, { menu, openApp }) {
     broken = 0
     for (const [i, file] of known.entries()) {
       if (!file.data) continue
-      const got = parseCalendar(file.data, i, zone)
+      const got = parseCalendar(file.data, i, zoneAt)
       events.push(...got.events)
       broken += got.broken
     }
@@ -338,10 +332,10 @@ export function makeCalendar(body, { menu, openApp }) {
         const { own, missing } = await listing()
         if (missing) await makeFolder(FOLDER)
         const file = own ? await read(own) : { name: OWN, time: 0, data: '' }
-        const before = parseCalendar(file.data, 0, zone)
+        const before = parseCalendar(file.data, 0, zoneAt)
         const [data, count] = change(file.data, before)
         // Never put a file on the card that does not read back as expected.
-        if (parseCalendar(data, 0, zone).events.length !== before.events.length + count) throw Error('check')
+        if (parseCalendar(data, 0, zoneAt).events.length !== before.events.length + count) throw Error('check')
         try {
           const entry = await put(FOLDER + '/' + file.name, new Blob([toBytes(data)]), file.time)
           known[0] = { ...entry, data }

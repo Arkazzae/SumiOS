@@ -13,7 +13,7 @@ const path = name => FOLDER + '/' + name
 const blank = () => ({ name: null, title: '', time: 0, bom: '', cards: [], tail: '', eol: '\n' })
 const kb = size => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(size / 1024)
 
-export function makeFlashcards(body, { menu, openApp }, first) {
+export function makeFlashcards(body, { menu, openApp, frame }, first) {
   let decks = [], deck = blank(), saved = '', busy = false, disposed = false, scan = 0
   let compact = body.clientWidth < 650, browsing = false, collapsed = false
 
@@ -62,8 +62,9 @@ export function makeFlashcards(body, { menu, openApp }, first) {
     h('div', { class: 'note-meta' }, count, h('span', { class: 'note-progress' }, meter, room)), table, locked),
   question, h('div', { class: 'note-foot' }, status))
   body.classList.add('notes-pane', 'cards-pane')
-  body.append(h('div', { class: 'note-bar' }, h('div', { class: 'note-nav' }, sideButton, add), actions),
-    h('div', { class: 'note-layout' }, side, main))
+  const nav = h('div', { class: 'note-nav' }, sideButton, add), bar = h('div', { class: 'note-bar' }, nav, actions)
+  body.append(bar, h('div', { class: 'note-layout' }, side, main))
+  frame({ bar, side: nav })
 
   function layout() {
     side.hidden = compact ? !browsing : collapsed

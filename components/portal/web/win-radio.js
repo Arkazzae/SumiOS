@@ -3,12 +3,13 @@ import { bytes, fileUrl, list as folder, put, request } from './api.js'
 import { cardChanged } from './device.js'
 import { h, icon, PATHS } from './dom.js'
 import { errorText, t } from './i18n.js'
+import { brightness } from './look.js'
 import * as radio from './radio-list.js'
 import { hint, moveInList } from './shortcuts.js'
 
 const { shown, title } = radio, FILE = '/radio/stations.m3u'
 
-export function makeRadio(body, { menu, openApp }) {
+export function makeRadio(body, { menu, openApp, frame }) {
   let list = radio.parse(''), base = '', ready = false, busy = false, gone = false, checked = false
   let chosen, all = [], past = [], typing
   const rows = new Map()
@@ -41,8 +42,10 @@ export function makeRadio(body, { menu, openApp }) {
       { text: t('prefsReload'), key: 'prefsReload', scope: 'radio', run: reload }]) }, icon('M3 8h.1M8 8h.1M13 8h.1', { stroke: 2.4 }))
   const banner = h('div', { class: 'note-banner', role: 'alert', hidden: true }), count = h('span'), status = h('span', { role: 'status' })
   body.classList.add('files-pane', 'radio-pane')
-  body.append(h('div', { class: 'file-toolbar' }, button('keyBack', 'M10 3L5 8l5 5', () => choose()), create, undo,
-    h('span', { class: 'grow' }), more, saver), banner, h('div', { class: 'radio-body' }, box, side), h('div', { class: 'file-foot' }, count, status))
+  const bar = h('div', { class: 'file-toolbar' }, button('keyBack', 'M10 3L5 8l5 5', () => choose()), create, undo,
+    h('span', { class: 'grow' }), more, saver)
+  body.append(bar, banner, h('div', { class: 'radio-body' }, box, side), h('div', { class: 'file-foot' }, count, status))
+  frame({ bar })
 
   const dirty = () => ready && radio.write(list) !== base
   const at = () => all.findIndex(s => s.id === chosen)
@@ -56,7 +59,10 @@ export function makeRadio(body, { menu, openApp }) {
     say('')
     draw()
   }
-  const tile = name => h('i', { style: { background: radio.colour(name) } }, [...name][0])
+  const tile = name => {
+    const background = radio.colour(name)
+    return h('i', { style: { background, color: brightness(background) > .25 ? '#15181C' : '#fff' } }, [...name][0])
+  }
   const row = id => h('li', { onContextmenu: e => {
     choose(id)
     const item = (key, run) => ({ text: t(key), key, scope: 'radio', run })

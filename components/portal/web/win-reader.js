@@ -14,7 +14,7 @@ const SMALL = 2 << 20 // A larger book is not worth sending over for its cover.
 const path = name => FOLDER + '/' + name
 const none = e => { if (e.word !== 'missing') throw e; return null }
 
-export function makeReader(body, { menu, openApp }) {
+export function makeReader(body, { menu, openApp, frame }, first) {
   let books = [], kept = new Set(), chosen = null, room = null, busy = false, disposed = false, looking = false, telling = false
   const waiting = new Set(), urls = new Set(), stop = new AbortController()
 
@@ -41,8 +41,9 @@ export function makeReader(body, { menu, openApp }) {
   const progress = h('progress', { max: 1, hidden: true, 'aria-label': t('bookAdd') })
   const { bar: question, ask, close: closeQuestion } = makeAsk()
   body.classList.add('reader-pane')
-  body.append(h('div', { class: 'book-bar' }, search, count, h('span', { class: 'grow' }), more, add, picker),
-    h('div', { class: 'book-main' }, shelf, panel), question, progress, status)
+  const top = h('div', { class: 'book-bar' }, search, count, h('span', { class: 'grow' }), more, add, picker)
+  body.append(top, h('div', { class: 'book-main' }, shelf, panel), question, progress, status)
+  frame({ bar: top })
 
   // --- A book ---
 
@@ -325,8 +326,10 @@ export function makeReader(body, { menu, openApp }) {
   })
 
   const off = onCardChange(folder => { if (!telling && (!folder || folder === FOLDER)) load() })
-  load()
+  const pick = to => String(to).split('/').at(-1)
+  load(first && pick(first))
   return {
+    open: to => load(pick(to)).then(() => chosen?.el.scrollIntoView({ block: 'nearest' })),
     commands: { bookSearch: () => { search.focus(); search.select() }, bookAdd: () => picker.click(), prefsReload: () => load() },
     dispose() {
       disposed = true

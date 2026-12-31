@@ -12,6 +12,13 @@ export const localNow = () => device.status
   ? Date.now() / 1000 + device.skew + device.status.zone * 60
   : Date.now() / 1000 - new Date().getTimezoneOffset() * 60
 
+// The device says how far its zone is from UTC today. When the computer is in the same place it
+// also knows the summer time of other days.
+export function zoneAt(minute) {
+  const here = -new Date().getTimezoneOffset(), set = device.status?.zone ?? here
+  return set === here ? -new Date(minute * 6e4).getTimezoneOffset() : set
+}
+
 // Over Wi-Fi others in the network can read along. The device then refuses passwords and keys, but
 // only once they have travelled, so the page keeps them back itself. It asks anew each time: the
 // name sumi.local may have led to the cable when the page was opened.

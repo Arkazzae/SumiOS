@@ -1,17 +1,15 @@
-/* Sushi. The sheet of Notes with the salmon of the app, and what is typed keeps its columns. */
-.sushi-pane { --note: #FF8F6B; position: relative; font-size: 14px; }
-.sushi-pane .note-bar { padding: 8px 14px 8px 20px; gap: 12px; }
-.sushi-pane .btn { font-size: 13px; min-height: 36px; border-radius: 9px; }
-.sushi-pane .over { color: #FF9A9D; --note: #FF9A9D; }
+/* Sushi. The sheet of Notes, where what is typed keeps its columns. */
+.sushi-pane { position: relative; font-size: 14px; }
+.sushi-pane .note-bar { align-items: center; padding-left: 18px; gap: 12px; }
+.sushi-pane .over { color: var(--bad); --note: var(--bad); }
 .sushi-pane .note-sheet { width: 100%; padding: 16px 20px 0; }
 .sushi-pane .note-text { font: 15px/1.6 ui-monospace, "SF Mono", Menlo, monospace; }
 .sushi-pane .note-text:focus-visible { box-shadow: none; }
 .sushi-pane .note-banner { padding: 11px 20px; }
 .sushi-pane .msg { padding: 11px 20px; border-top: 1px solid var(--line); line-height: 1.45; color: var(--soft); }
-.sushi-pane .msg.error { color: #FF9A9D; }
-.sushi-pane.drop::after { content: ''; pointer-events: none; position: absolute; inset: 0; background: #ffffff0d; border: 2px dashed var(--soft); z-index: 3; }
+.sushi-pane .msg.error { color: var(--bad); }
+.sushi-pane.drop::after { content: ''; pointer-events: none; position: absolute; inset: 0; background: var(--hov); border: 2px dashed var(--edge2); z-index: 3; }
 @container (max-width: 649px) {
-  .sushi-pane .note-bar { padding: 8px 12px; }
   .sushi-pane .note-sheet { padding: 12px 12px 0; }
   .sushi-pane .note-text { font-size: 16px; }
   .sushi-pane .ask p { flex-basis: 120px; }

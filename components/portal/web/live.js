@@ -3,12 +3,12 @@ import { marked } from './api.js'
 import { apply, rgba, W, H } from './codec.js'
 
 export const live = { state: 'off', pixels: new Uint16Array(W * H), frames: 0 }
-const users = new Set()
+const users = new Set(), others = new Set()
 let socket = null, retry = null
 const image = typeof ImageData === 'undefined' ? null : new ImageData(W, H)
 const shown = image ? new Uint32Array(image.data.buffer) : null
 
-function tell() { for (const u of users) u(live) }
+function tell() { for (const u of [...users, ...others]) u(live) }
 
 function frame() {
   const table = rgba()
@@ -50,6 +50,12 @@ function close() {
   ws?.close()
   live.state = 'off'
   live.frames = 0
+}
+
+// Follows the picture while a window watches it, without asking for it.
+export function peek(f) {
+  others.add(f)
+  return () => others.delete(f)
 }
 
 export function watch(f) {

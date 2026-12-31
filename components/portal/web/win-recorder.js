@@ -7,7 +7,7 @@ import { byDay, MOST, recordings } from './recordings.js'
 import { hint, moveInList } from './shortcuts.js'
 import { duration, makeAsk, makePlayer, playIcon, removeFile } from './sound-player.js'
 
-export function makeRecorder(body, { menu, openApp }) {
+export function makeRecorder(body, { menu, openApp, frame }) {
   let all = [], busy = false, gone = false, loads = 0
   const say = (text, error) => {
     message.textContent = text
@@ -23,6 +23,7 @@ export function makeRecorder(body, { menu, openApp }) {
   const player = makePlayer(marks), { box, ask } = makeAsk(on => { tools.inert = main.inert = on })
   body.classList.add('files-pane', 'recorder-pane')
   body.append(tools, main, box, message, player.bar, h('div', { class: 'file-foot' }, space))
+  frame({ bar: tools })
 
   function heading(day) {
     if (day === null) return t('recorderUndated')

@@ -19,7 +19,7 @@ export function keyOf(e) {
   return { code, held: e.shiftKey | e.ctrlKey << 1 | e.altKey << 2 }
 }
 
-export function makeScreen(body) {
+export function makeScreen(body, { frame: join }) {
   const canvas = h('canvas', { width: 240, height: 135, class: 'live', role: 'img', 'aria-label': t('liveAlt') })
   const app = h('strong')
   const status = h('span', { role: 'status' })
@@ -154,6 +154,7 @@ export function makeScreen(body) {
   body.classList.add('screen-pane')
   body.append(state, h('div', { class: 'live-box' }, canvas), pad,
     h('div', { class: 'live-actions' }, pause, toggle, padButton, shot))
+  join({ bar: state })
 
   return {
     open(action) { if (action === 'resume' && paused) togglePause() },

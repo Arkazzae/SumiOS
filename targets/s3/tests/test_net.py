@@ -817,15 +817,15 @@ class Connections(unittest.TestCase):
 
     def test_eight(self):
         """Six from the browser and two that are closing, with no SYN lost."""
-        streams = [Stream(self.w).ask("/wallpaper.jpg") for _ in range(8)]
+        streams = [Stream(self.w).ask("/fonts/inter.woff2") for _ in range(8)]
         self.assertEqual(self.w.unanswered, 0)
         for s in streams[:-1]:
             self.assertFalse(s.ended)
         together(streams)
         picture = self.w.unanswered, {s.response().data for s in streams}
-        self.assertEqual(picture, (0, {gzip.compress(pack.content("wallpaper.jpg"), pack.LEVEL, mtime=0)}))
+        self.assertEqual(picture, (0, {gzip.compress(pack.content("fonts/inter.woff2"), pack.LEVEL, mtime=0)}))
         # A ninth waits for its next SYN, and nothing is reset for it.
-        streams = [Stream(self.w).ask("/wallpaper.jpg") for _ in range(8)]
+        streams = [Stream(self.w).ask("/fonts/inter.woff2") for _ in range(8)]
         with self.assertRaises(TimeoutError):
             Stream(self.w, tries=1)
         together(streams)
@@ -1162,7 +1162,7 @@ class Files(unittest.TestCase):
             work()
             self.assertLess(self.w.now - began, len(data) / 200)
         streams = [Stream(self.w).ask("/api/file?path=/pace.bin", headers=self.auth) for _ in range(3)]
-        streams += [Stream(self.w).ask("/wallpaper.jpg") for _ in range(4)]
+        streams += [Stream(self.w).ask("/fonts/inter.woff2") for _ in range(4)]
         while not all(s.ended for s in streams):
             self.w.together([s.packet() for s in streams])
             sizes = [len(s.data) for s in streams[:3]]
@@ -3530,7 +3530,7 @@ class OverWifi(unittest.TestCase):
     def test_slow_link(self):
         """The largest file of the page at two segments a second, and pairing with a byte each second."""
         self.on()
-        page = Stream(self.w).ask("/wallpaper.jpg")
+        page = Stream(self.w).ask("/fonts/inter.woff2")
         while not page.ended:
             self.assertFalse(page.reset)
             page.step()

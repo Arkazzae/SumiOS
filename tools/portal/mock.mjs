@@ -42,7 +42,7 @@ export const TYPES = {
   wasm: 'application/wasm',
   html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8',
   mjs: 'text/javascript; charset=utf-8', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-  png: 'image/png', json: 'application/json', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8',
+  woff2: 'font/woff2', png: 'image/png', json: 'application/json', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8',
 }
 const FILE_TYPES = {
   txt: 'text/plain; charset=utf-8', json: 'application/json', bmp: 'image/bmp', png: 'image/png',
@@ -311,6 +311,8 @@ export function createPortal(options = {}) {
     }
     walk('')
     files.set('/app-icons.json', 'app-icons.json')
+    // As window_icons in pack.py: the colour icon of each app with a window.
+    for (const id of [...WINDOWS, ...builtin]) files.set(`/icons/${id}.svg`, join(root, 'components/ui/icons', id + '.svg'))
     for (const lang of Object.keys(LANGUAGES)) if (lang !== 'en') files.set(`/text/${lang}.json`, textFile(lang))
     return files
   }
@@ -330,6 +332,8 @@ export function createPortal(options = {}) {
   // The ones the firmware carries, made from apps/<id>/portal by tools/apps/portal.py each time the
   // desktop asks for the list, then those in /apps on the card, as the device looks for them: only
   // an installed app's, and never under an id of the Portal's own, as portal_extension_card_id.
+  const WINDOWS = ['files', 'notes', 'paint', 'store', 'settings', 'terminal', 'calendar', 'flashcards', 'reader',
+    'radio', 'music', 'recorder', 'sushi']
   const RESERVED = new Set(['screen', 'files', 'notes', 'paint', 'store', 'settings', 'terminal', 'launcher',
     'calendar', 'flashcards', 'reader',
     'radio', 'music', 'recorder', 'sushi', 'mail', 'nami', 'news', 'docker', 'ftp', 'ssh', 'poll', 'cancel'])

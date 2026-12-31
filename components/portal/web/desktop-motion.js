@@ -6,6 +6,7 @@ export function desktopMotion(dock) {
   const listeners = new AbortController()
   const options = { signal: listeners.signal }
   const moving = new Map()
+  const gone = new WeakSet() // Windows that are hidden once their way to the dock ends.
   const enabled = () => wide.matches && !reduce.matches && !!Element.prototype.animate
 
   function settle(el) {
@@ -13,7 +14,7 @@ export function desktopMotion(dock) {
     if (!animation) return
     moving.delete(el)
     animation.cancel()
-    el.hidden = el.inert
+    el.hidden = gone.has(el)
   }
 
   function box(el) {
@@ -42,7 +43,8 @@ export function desktopMotion(dock) {
     const animate = why !== 'page' && enabled() && !dock.hidden
     const current = animate && moving.has(el) && box(el)
     settle(el)
-    el.inert = !visible
+    if (visible) gone.delete(el)
+    else gone.add(el)
     el.hidden = !visible && !animate
     if (!animate) return
     const frame = box(el)
@@ -64,20 +66,10 @@ export function desktopMotion(dock) {
     play(el, current || (visible ? away : frame), visible ? frame : away, frame, duration, !visible)
   }
 
-  function reframe(el, layout) {
-    const start = enabled() && !el.hidden && box(el)
-    settle(el)
-    layout()
-    if (start && !el.hidden) {
-      const frame = box(el)
-      if (frame.width && frame.height) play(el, start, frame, frame, 195)
-    }
-  }
-
   function finish() {
     for (const el of moving.keys()) settle(el)
   }
   window.addEventListener('resize', finish, options)
   reduce.addEventListener('change', finish, options)
-  return { show, reframe, settle, dispose() { listeners.abort(); finish() } }
+  return { show, settle, dispose() { listeners.abort(); finish() } }
 }

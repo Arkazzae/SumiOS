@@ -11,7 +11,7 @@ const NOTE = 'M6 12.5V3.5l7-1.5v9M6 12.5a2 1.6 0 1 1-4 0 2 1.6 0 1 1 4 0M13 11a2
 // A tag with a large picture may hide where the sound starts. Beyond this the length stays unknown.
 const START = 524288
 
-export function makeMusic(body, { menu, openApp }) {
+export function makeMusic(body, { menu, openApp, frame }, first) {
   let all = [], open, now = [], busy = false, gone = false, missing = false, total = 0, free = 0
   let reading, working = false, line = [], ticket = 0, loads = 0
   const info = new Map(), tags = new Map(), waiting = new Map()
@@ -38,6 +38,7 @@ export function makeMusic(body, { menu, openApp }) {
   const { box, ask } = makeAsk(on => { tools.inert = main.inert = on })
   body.classList.add('files-pane', 'music-pane')
   body.append(tools, main, box, progress, message, player.bar, h('div', { class: 'file-foot' }, count, space))
+  frame({ bar: tools })
 
   // What a row shows of its file is read when the row comes into view, one file at a time.
   const seen = new IntersectionObserver(list => {
@@ -118,7 +119,7 @@ export function makeMusic(body, { menu, openApp }) {
     nothing.textContent = now.length ? '' : t('musicNone')
     sum()
     marks()
-    if (focus && !shelf.offsetWidth) (rows.querySelector('button') ?? tools.firstChild).focus()
+    if (focus && !shelf.offsetWidth) (rows.querySelector('button') ?? tools.querySelector('button')).focus()
   }
   const sum = () => {
     const known = now.every(s => tags.get(key(s))?.seconds)
@@ -326,8 +327,12 @@ export function makeMusic(body, { menu, openApp }) {
     menuDelete: () => { const s = now.find(s => s.row.contains(document.activeElement)); if (s) remove(s) },
   }
   const off = onCardChange(path => { if (!busy && box.hidden && (!path || path.startsWith('/music') || path === '/')) load() })
-  load()
+  // From the search: the folder of an album.
+  const pick = to => { body.classList.add('inside'); return load(String(to).split('/')[2] ?? '') }
+  if (first) pick(first)
+  else load()
   return {
+    open: pick,
     get commands() { return busy || !box.hidden ? null : commands },
     dispose() { gone = true; off(); seen.disconnect(); reading?.abort(); player.stop() },
   }

@@ -77,13 +77,13 @@ async function test(browser, language, width, pictures) {
       await dialog.waitFor({ state: 'detached' })
     }
     const dock = async icon => {
-      await page.locator(`.dock img[src="/icons/${icon}.svg"]`).click()
+      await page.locator(`.dock [data-shortcut=${icon}]`).click()
     }
     let shots = 0
     async function fits(name) {
       if (pictures) await page.screenshot({ path: join(pictures, `store-${engine}-${language}-${width}-${++shots}-${name}.png`) })
       const wide = await win.evaluate(win => [...win.querySelectorAll('.shop *:not(.shop-nav, .shop-nav *, .shop-notice span)')].filter(e => e.getClientRects().length &&
-        (e.getBoundingClientRect().right > win.getBoundingClientRect().right + 0.5 ||
+        (e.getBoundingClientRect().right > (e.closest('.shop-ask') ? innerWidth : win.getBoundingClientRect().right) + 0.5 ||
           (!['INPUT', 'SELECT', 'OPTION'].includes(e.tagName) && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline')))
         .map(e => e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 40)))
       assert.deepEqual(wide, [], `${language} ${width} ${name}`)
@@ -277,6 +277,7 @@ async function test(browser, language, width, pictures) {
 
     // The launcher has the same list, and no app opens from here.
     await dock('launcher')
+    await page.locator('.launcher').getByRole('button', { name: w.launcherDevice, exact: true }).click()
     await page.locator('.launcher .app-tile[data-device=news]').click()
     await page.locator('.launcher-status', { hasText: w.launcherPortal }).waitFor()
     if (pictures) await page.screenshot({ path: join(pictures, `store-${engine}-${language}-${width}-${++shots}-launcher.png`) })

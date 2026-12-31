@@ -145,7 +145,7 @@ static void session_number(char *out, uint32_t value)
 static void session_download(uint32_t now)
 {
     enum { WIRE_US = 52 };
-    static const char get[] = "GET /wallpaper.jpg HTTP/1.1\r\nHost: 192.168.77.1\r\n\r\n";
+    static const char get[] = "GET /fonts/inter.woff2 HTTP/1.1\r\nHost: 192.168.77.1\r\n\r\n";
     uint32_t t = ticks();
     if (t - load.wire < WIRE_US * s3_ticks_us)
         return;

@@ -437,7 +437,7 @@ $(BUILD)/s3_version.h: targets/s3/version.sh version.txt
 # The desktop of the Portal, as the release firmware carries it.
 $(BUILD)/portal_web.c: tools/portal/pack.py components/portal/extensions.json \
                        $(shell find components/portal/web components/portal/text apps/*/portal -type f ! -name '.*') \
-                       $(wildcard apps/*/app.json)
+                       $(wildcard apps/*/app.json components/ui/icons/*.svg)
 	@mkdir -p $(@D)
 	$(PYTHON) -BS $< $@
 
@@ -1882,7 +1882,7 @@ test-portal: $(BUILD)/test_portal_cross
 	$(BUILD)/test_portal_cross
 	node --test tools/portal/test_api.mjs tools/portal/test_mock.mjs tools/portal/test_codec.mjs tools/portal/test_cross.mjs \
 	    tools/portal/test_extensions.mjs tools/portal/test_radio.mjs tools/portal/test_sounds.mjs \
-	    tools/portal/test_app_files.mjs
+	    tools/portal/test_app_files.mjs tools/portal/test_tiles.mjs
 	$(PYTHON) tools/portal/pack.py
 
 # The portal's command line, tried against the mock. Needs Node 20 and python3.

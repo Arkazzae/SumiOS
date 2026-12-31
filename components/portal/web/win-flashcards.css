@@ -1,11 +1,7 @@
-/* Flashcards. The frame is that of Notes without its yellow, and a deck is a sheet of two columns. */
-.cards-pane { --note: #F1F3F7; }
-.cards-pane .note-item.on, .cards-pane .note-item.on .ni-title, .cards-pane .note-item.on .ni-line { color: #14161B; }
-.cards-pane .note-item.on .ni-day { color: #4A4F5A; }
+/* Flashcards. The frame is that of Notes, and a deck is a sheet of two columns. */
 .cards-pane .note-sheet { width: min(100%, 980px); }
-.cards-pane .note-results { padding-top: 10px; }
 .cards-pane .note-meta { margin-bottom: 14px; font-variant-numeric: tabular-nums; }
-.cards-pane .over { color: #FF9A9D; --note: #FF9A9D; }
+.cards-pane .over { color: var(--bad); --note: var(--bad); }
 .cards-pane .note-foot { min-height: 34px; }
 .card-table { flex: 1; min-height: 0; overflow: auto; margin: 0 -12px; padding: 0 12px 16px; }
 .card-heads, .card-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr) 34px; }
@@ -13,20 +9,20 @@
 .card-heads span { padding: 7px 13px; }
 .card-heads span:first-child { grid-column: 2; }
 .card-row { border-bottom: 1px solid var(--line); align-items: stretch; }
-.card-row:focus-within { background: #ffffff08; }
+.card-row:focus-within { background: var(--hov); }
 .card-no { padding: 12px 8px 0 0; font-size: 12px; line-height: 21px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 .card-row textarea {
   width: 100%; border: 0; border-left: 1px solid var(--line); background: none; color: var(--ink); padding: 11px 12px; margin: 0;
   font-size: 15px; line-height: 22px; min-height: 44px; resize: none; overflow: hidden auto; overflow-wrap: anywhere; field-sizing: content;
 }
-.card-row textarea:focus-visible { outline: 2px solid var(--note); outline-offset: -2px; border-radius: 4px; }
+.card-row textarea:focus-visible { outline: 2px solid var(--edge2); outline-offset: -2px; border-radius: 4px; }
 .card-row textarea::placeholder { color: transparent; }
-.card-row.half:not(:focus-within) textarea::placeholder, .card-row.half:not(:focus-within) .card-no { color: #FF9A9D; }
+.card-row.half:not(:focus-within) textarea::placeholder, .card-row.half:not(:focus-within) .card-no { color: var(--bad); }
 .cards-pane .card-row .ib { width: 34px; height: 44px; opacity: 0; }
 .card-row:hover .ib, .card-row:focus-within .ib, .card-row .ib:focus-visible { opacity: 1; }
 .card-tip { margin: 18px 34px; font-size: 13px; line-height: 1.5; color: var(--quiet); }
 .card-undo { border: 0; background: none; padding: 4px 8px; margin-left: 4px; font-weight: 650; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
-.cards-pane .note-status.pending { color: #FF9A9D; }
+.cards-pane .note-status.pending { color: var(--bad); }
 
 @container (max-width: 650px) {
   .cards-pane .note-sheet { padding-inline: 12px; }

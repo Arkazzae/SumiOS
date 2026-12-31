@@ -1,33 +1,43 @@
-// Installed applications come from the Cardputer's launcher, even when the Store is offline.
+// The applications: the windows of this desktop, and what the Cardputer's launcher lists, which
+// comes from the device even when the Store is offline.
 import { onCardChange } from './device.js'
-import { h, icon, PATHS } from './dom.js'
+import { h } from './dom.js'
 import { fold, locale, t } from './i18n.js'
 import { deviceApps, deviceIcon, hasWebApp, launchDeviceApp } from './device-app.js'
 import { iconOf } from './extensions.js'
 
 const appIcon = app => app.web
-  ? h('img', { src: iconOf(app.id), width: 76, height: 76, alt: '' })
+  ? h('img', { src: iconOf(app.id), width: 52, height: 52, alt: '' })
   : deviceIcon(app, 'app-icon')
 
-export function makeLauncher({ apps, openApp, close, menu }) {
-  const web = apps.map(({ id }) => ({ id, name: t(id), web: true }))
+export function makeLauncher({ apps, openApp, popups, menu }) {
+  const web = apps().map(({ id }) => ({ id, name: t(id), web: true }))
   const order = new Intl.Collator(locale(), { numeric: true })
-  let installed = [], generation = 0, pending = false, loading = false
+  let installed = [], generation = 0, pending = false, loading = false, device = false, open = false
   const input = h('input', { type: 'search', 'aria-label': t('launcherSearch'), placeholder: t('launcherSearch'),
     autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onInput: draw })
-  const search = h('label', { class: 'launcher-search' }, icon('M11 10l4 4M12 6.5a5 5 0 1 1-10 0 5 5 0 0 1 10 0'), input)
-  const exit = h('button', { type: 'button', class: 'ib big', 'aria-label': t('close'), onClick: close },
-    icon(PATHS.close, { box: 14, size: 18 }))
+  const tabs = [['launcherWeb', false], ['launcherDevice', true]].map(([key, there]) =>
+    h('button', { type: 'button', text: t(key), 'aria-pressed': String(there === device), onClick: () => turn(there) }))
   const status = h('div', { class: 'launcher-status', role: 'status' })
   const retry = h('button', { type: 'button', class: 'btn', text: t('prefsReload'), hidden: true, onClick: load })
+  const message = h('div', { class: 'launcher-message', hidden: true }, status, retry)
   const list = h('div', { class: 'launcher-list' })
-  const root = h('section', { class: 'launcher', 'aria-label': t('launcher'), hidden: true },
-    h('div', { class: 'launcher-bar' }, search, exit), h('div', { class: 'launcher-message' }, status, retry), list)
+  const root = h('section', { class: 'launcher', role: 'dialog', 'aria-label': t('launcher') },
+    h('div', { class: 'launcher-bar' }, h('div', { class: 'segments', role: 'group', 'aria-label': t('launcher') }, tabs), input), message, list)
+
+  function turn(there) {
+    device = there
+    tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(!!i === there)))
+    draw()
+    input.focus({ preventScroll: true })
+  }
 
   function draw() {
     const query = fold(input.value.trim())
     list.replaceChildren()
-    for (const [title, group] of [['launcherDevice', installed], ['launcherWeb', web]]) {
+    // What was typed is looked for in both places, and each then says where it is.
+    for (const [title, group, there] of [['launcherWeb', web, false], ['launcherDevice', installed, true]]) {
+      if (!query && there !== device) continue
       const matches = group.filter(a => fold(a.name + ' ' + a.id).includes(query))
       if (!matches.length) continue
       const grid = h('div', { class: 'launcher-grid' })
@@ -45,18 +55,21 @@ export function makeLauncher({ apps, openApp, close, menu }) {
           } },
         appIcon(app), h('span', { class: 'app-name', text: app.name })))
       }
-      list.append(h('section', { 'aria-label': t(title) }, h('h2', { text: t(title) }), grid))
+      list.append(h('section', { 'aria-label': t(title) }, query ? h('h2', { text: t(title) }) : null, grid))
     }
     if (!loading && !pending && retry.hidden)
-      status.textContent = !list.childElementCount ? t('launcherNone') : !installed.length ? t('launcherEmpty') : ''
+      status.textContent = list.childElementCount ? '' : t(!query && device ? 'launcherEmpty' : 'launcherNone')
+    // What the device says matters only where its apps are.
+    message.hidden = !status.textContent || !pending && !device && !!list.childElementCount
   }
 
-  function problem(message) {
-    status.textContent = t(message)
-    retry.hidden = message === 'launcherPortal'
+  function problem(key) {
+    status.textContent = t(key)
+    retry.hidden = key === 'launcherPortal'
+    draw()
   }
   async function load() {
-    if (pending || root.hidden) return
+    if (pending || !open) return
     const ticket = ++generation
     retry.hidden = true
     loading = true
@@ -78,6 +91,7 @@ export function makeLauncher({ apps, openApp, close, menu }) {
       loading = false
       retry.hidden = true
       status.textContent = t('launcherOpening', { name: app.name })
+      message.hidden = false
       try {
         await launchDeviceApp(app.id)
       } catch (e) {
@@ -87,7 +101,7 @@ export function makeLauncher({ apps, openApp, close, menu }) {
       } finally { if (ticket === generation) pending = false }
       if (ticket !== generation) return
     }
-    close()
+    popups.close(false)
     if (app.web) openApp(app.id)
     else openApp('screen', 'resume')
   }
@@ -110,25 +124,21 @@ export function makeLauncher({ apps, openApp, close, menu }) {
     else if (i + step < 0) input.focus()
     else tiles[Math.min(tiles.length - 1, i + step)].focus()
   })
-  root.addEventListener('click', e => {
-    if (e.target === root || e.target === list) close()
-  })
   const off = onCardChange(folder => { if (!folder || folder.startsWith('/apps')) load() })
   return {
-    root,
-    show(on) {
-      root.hidden = !on
-      generation++
-      pending = false
-      if (!on) {
+    toggle(button) {
+      open = popups.toggle(root, { button, closed: () => {
+        open = false
+        generation++
+        pending = false
         list.replaceChildren()
-        return
-      }
+      } })
+      if (!open) return
       input.value = ''
+      status.textContent = ''
       installed = []
+      turn(false)
       load()
-      draw()
-      input.focus({ preventScroll: true })
     },
     dispose() { generation++; off() },
   }

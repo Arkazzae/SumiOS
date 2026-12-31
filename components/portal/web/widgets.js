@@ -1,12 +1,12 @@
 // The desktop and the widget picker share the same previews and card reads.
 import { bytes, fileUrl, list, text } from './api.js'
-import { decode, PALETTE, W, H } from './bmp.js'
 import { device, localNow, onCardChange, onStatus } from './device.js'
 import { h } from './dom.js'
 import { clock, longDate, t, when, zoneName } from './i18n.js'
+import { drawingCanvas } from './look.js'
 import { notePreview } from './win-notes.js'
 
-export function makeWidgets({ openApp, menu, showGallery, renderPill }) {
+export function makeWidgets({ openApp, menu, showGallery, tick }) {
   const done = h('button', { type: 'button', class: 'btn white', text: t('widgetDone'), onClick: () => showGallery(false) })
   const heading = h('div', { class: 'widget-heading', hidden: true },
     h('div', {}, h('h1', { text: t('widgets') }), h('p', { text: t('widgetHint') })), done)
@@ -68,7 +68,7 @@ export function makeWidgets({ openApp, menu, showGallery, renderPill }) {
     dateLine.textContent = longDate(now)
     time.textContent = clock(now)
     zone.textContent = device.status ? t('deviceTime', { zone: zoneName(device.status.zone) }) : ''
-    renderPill(device.status)
+    tick(device.status)
   }
 
   async function newest(folder, ending, timer) {
@@ -100,23 +100,17 @@ export function makeWidgets({ openApp, menu, showGallery, renderPill }) {
   async function renderPaint(timer) {
     if (!paint.visible()) return
     const e = await newest('/drawings', '.bmp', timer)
-    let pixels = null
-    if (e) try { pixels = decode(await bytes(`/drawings/${e.name}`, timer)) } catch {}
-    if (pixels) {
-      const canvas = h('canvas', { width: W, height: H, class: 'thumb' })
-      const ctx = canvas.getContext('2d'), img = ctx.createImageData(W, H)
-      pixels.forEach((p, i) => {
-        const c = PALETTE[p]
-        img.data.set([c >> 16, c >> 8 & 255, c & 255, 255], i * 4)
-      })
-      ctx.putImageData(img, 0, 0)
+    let canvas = null
+    if (e) try { canvas = drawingCanvas(await bytes(`/drawings/${e.name}`, timer)) } catch {}
+    if (canvas) {
+      canvas.className = 'thumb'
       const name = e.name.slice(0, -4)
       paintTile.replaceChildren(h('span', { class: 'tile-crop' }, canvas),
         h('span', { class: 'tile-foot' }, h('span', { class: 'tile-name', text: name }), h('span', { class: 'quiet', text: when(e.time, localNow()) })))
       paintTile.setAttribute('aria-label', `${t('open', { name: t('paint') })}: ${name}`)
       paint.bind('/drawings', e.name)
     }
-    paintTile.hidden = !pixels
+    paintTile.hidden = !canvas
     paint.update()
   }
 

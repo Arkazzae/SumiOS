@@ -29,7 +29,7 @@ const sidebar = 'M1.5 2.5h13v11h-13zM6 3v10'
 const moreIcon = 'M3 8h.1M8 8h.1M13 8h.1'
 const disk = 'M2 2h9l3 3v9H2zM5 2v4h5V2M5 14V9h6v5'
 
-export function makeNotes(body, { menu, openApp }, first) {
+export function makeNotes(body, { menu, openApp, frame }, first) {
   let notes = [], note = blank(), saving = false, opening = false, disposed = false
   let compact = body.clientWidth < 650, browsing = false, collapsed = false
   const editor = makeNoteEditor(changed)
@@ -252,8 +252,9 @@ export function makeNotes(body, { menu, openApp }, first) {
   }
 
   body.classList.add('notes-pane')
-  body.append(h('div', { class: 'note-bar' }, h('div', { class: 'note-nav' }, sideButton, newButton), actions),
-    h('div', { class: 'note-layout' }, library.side, main))
+  const nav = h('div', { class: 'note-nav' }, sideButton, newButton), bar = h('div', { class: 'note-bar' }, nav, actions)
+  body.append(bar, h('div', { class: 'note-layout' }, library.side, main))
+  frame({ bar, side: nav })
   resize.observe(body)
   layout()
   open(first, true)

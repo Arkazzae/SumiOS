@@ -8,8 +8,8 @@ fixed level), so the source changes only when a file does. The table holds the p
 asks for, the content type, the gzipped bytes, their size and their ETag: the first 16 hex digits of
 the SHA-256 of the gzipped bytes, quoted, as section 7 of the contract says.
 
-/app-icons.json is the colour icon of every app from components/ui/icons, for the Store. The English
-texts are inside i18n.js. The other languages of components/portal/text/languages.json
+/icons/<id>.svg is the colour icon of each app with a window, and /app-icons.json that of every app,
+for the Store. Both come from components/ui/icons, but for the live screen. The English texts are inside i18n.js. The other languages of components/portal/text/languages.json
 are files of their own, /text/<language>.json, and a browser loads the one it shows. Fails when what
 one browser loads at the start, or the parts it fetches later with import(), pass their budgets.
 
@@ -46,6 +46,7 @@ TYPES = {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
     ".jpg": "image/jpeg",
     ".png": "image/png",
     ".json": "application/json",
@@ -154,23 +155,31 @@ def services(template):
 
 
 ICONS = "app-icons.json"
+ART = os.path.join(ROOT, "components", "ui", "icons")
 
 
 def app_icons():
     """The icon of each app in colour, for the Store, as components/ui draws it on the device."""
     icons = {}
     for ident in sorted(os.listdir(os.path.join(ROOT, "apps"))):
-        path = os.path.join(ROOT, "components", "ui", "icons", ident + ".svg")
+        path = os.path.join(ART, ident + ".svg")
         if os.path.exists(os.path.join(ROOT, "apps", ident, "app.json")) and os.path.exists(path):
             with open(path, encoding="utf-8") as f:
                 icons[ident] = f.read().strip()
     return small(icons).encode()
 
 
+def window_icons():
+    """The icons of the Portal's own windows and of the ones it carries. The live screen has its own in WEB."""
+    with open(CARRIED, encoding="utf-8") as f:
+        windows = CORE - {"screen", "launcher", "poll", "cancel"} | set(json.load(f))
+    return [f"icons/{ident}.svg" for ident in sorted(windows)]
+
+
 def served():
-    """What the browser can ask for: the files of WEB, the icons of the apps and the languages but
-    English."""
-    return files() + [ICONS] + [f"text/{lang}.json" for lang in sorted(read("languages")) if lang != "en"]
+    """What the browser can ask for: the files of WEB, the icons of the windows and the apps, and the
+    languages but English."""
+    return files() + window_icons() + [ICONS] + [f"text/{lang}.json" for lang in sorted(read("languages")) if lang != "en"]
 
 
 def content(rel):
@@ -178,6 +187,9 @@ def content(rel):
         return app_icons()
     if rel.startswith("text/"):
         return small(dictionaries()[rel[5:-5]]).encode()
+    if rel in window_icons():
+        with open(os.path.join(ART, rel[6:]), encoding="utf-8") as f:
+            return f.read().strip().encode()
     with open(os.path.join(WEB, rel), "rb") as f:
         data = f.read()
     if rel == "store-package.js" and os.environ.get("S3_STORE_CHANNEL") == "dev":

@@ -3,7 +3,7 @@ import { h } from './dom.js'
 import { t } from './i18n.js'
 
 const styles = new Map()
-function style(name) {
+export function style(name) {
   if (!styles.has(name)) styles.set(name, new Promise((done, fail) => {
     const link = h('link', { rel: 'stylesheet', href: `/${name}.css`, onLoad: done, onError: () => {
       styles.delete(name)

@@ -1,8 +1,8 @@
 /* Rows of sounds and the bar that plays one, for Music and Recorder. */
 .sounds { list-style: none; margin: 0; padding: 0; }
 .sounds li { display: flex; align-items: center; border-radius: 10px; padding-right: 6px; }
-.sounds li:hover { background: #ffffff0a; }
-.sounds li:has(> [aria-current=true]) { background: #2b2f39; }
+.sounds li:hover { background: var(--hov); }
+.sounds li:has(> [aria-current=true]) { background: var(--sel); }
 .sounds li > button:first-child { flex: 1; min-width: 0; min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 5px 8px 5px 4px; border: 0; background: none; text-align: left; border-radius: 10px; outline-offset: -2px; }
 .sounds li > button > div, .sound-bar > div { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .sounds div > *, .sound-bar div > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -18,12 +18,12 @@
 .sound-bar { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 11px 16px 10px; background: var(--deep); }
 .sound-bar[hidden] { display: none; }
 .sound-bar .btn { width: 36px; padding: 0; justify-content: center; border-radius: 50%; }
-.sound-bar input { position: absolute; inset: -2px 0 auto; width: 100%; height: 4px; margin: 0; appearance: none; background: linear-gradient(90deg, var(--ink) var(--done), var(--line2) var(--done)); cursor: pointer; }
+.sound-bar input { position: absolute; inset: -2px 0 auto; width: 100%; height: 4px; margin: 0; appearance: none; background: linear-gradient(90deg, var(--main) var(--done), var(--ctlh) var(--done)); cursor: pointer; }
 .sound-bar input:disabled { opacity: 1; cursor: default; }
 .sound-bar input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); }
 .sound-bar input:disabled::-webkit-slider-thumb { visibility: hidden; }
 .sound-bar input::-moz-range-thumb { width: 12px; height: 12px; border: 0; background: var(--ink); }
 .sound-bar input:disabled::-moz-range-thumb { visibility: hidden; }
-.sound-bar .error { color: #FF9A9D; white-space: normal; }
+.sound-bar .error { color: var(--bad); white-space: normal; }
 .ask .field { flex: 0 1 320px; min-width: 0; }
 @container (max-width: 700px) { .ask .field { flex: 1; font-size: 16px; } }

@@ -4,6 +4,7 @@ import { language, setLanguage } from './i18n.js'
 import { showPairing } from './pair.js'
 import { showDesk, hideDesk } from './desk.js'
 import { loadExtensions } from './extensions.js'
+import { showLook } from './look.js'
 
 const root = document.getElementById('root')
 let usb = true
@@ -33,5 +34,6 @@ function logout() {
   pair()
 }
 
+showLook()
 onSessionLost(() => { if (!document.querySelector('.pair')) pair() })
 start()

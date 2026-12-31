@@ -1,4 +1,4 @@
-import { h } from './dom.js'
+import { h, icon } from './dom.js'
 import { shortcutLabel } from './shortcuts.js'
 
 // One menu per desktop. Only the element that supplies actions handles the right click.
@@ -31,6 +31,7 @@ export function makeMenu(desk) {
       if (current?.anchor === button) return dismiss(true)
       menu(e, items(), button)
     }
+    for (const el of bar.keys()) if (!el.isConnected && el !== button) bar.delete(el)
     bar.set(button, show)
     button.setAttribute('aria-haspopup', 'menu')
     button.setAttribute('aria-expanded', 'false')
@@ -55,7 +56,7 @@ export function makeMenu(desk) {
   }
 
   function menu(event, items, anchor = null) {
-    if (event.defaultPrevented || event.target.closest('input, textarea, select, [contenteditable]')) return
+    if (event.defaultPrevented || event.target?.closest('input, textarea, select, [contenteditable]')) return
     event.preventDefault()
     event.stopPropagation()
     dismiss()
@@ -64,7 +65,7 @@ export function makeMenu(desk) {
     const box = h('div', { class: 'context-menu', role: 'menu', onContextmenu: e => e.preventDefault() })
     current = { box, origin, listeners, anchor }
     anchor?.setAttribute('aria-expanded', 'true')
-    const buttons = []
+    const buttons = [], marks = items.some(item => item && 'on' in item)
     for (const item of items) {
       if (!item) {
         box.append(h('hr', { role: 'separator' }))
@@ -72,11 +73,13 @@ export function makeMenu(desk) {
       }
       const keys = item.key && shortcutLabel(item.key, item.scope)
       const el = h(item.href ? 'a' : 'button', {
-        type: item.href ? null : 'button', role: 'menuitem', tabindex: -1,
+        type: item.href ? null : 'button', role: 'on' in item ? 'menuitemcheckbox' : 'menuitem', tabindex: -1,
+        'aria-checked': 'on' in item ? String(!!item.on) : null, disabled: !!item.off,
         href: item.href, download: item.download, class: item.danger ? 'danger' : '',
         onClick: () => { dismiss(true); item.run?.() },
-      }, item.icon, item.text, keys ? h('span', { class: 'menu-keys', 'aria-hidden': 'true', text: keys }) : null)
-      buttons.push(el)
+      }, marks ? h('span', { class: 'menu-mark' }, item.on ? icon('M3.2 8.4l3.2 3.2 6.4-7', { size: 14 }) : null) : null,
+      item.icon, item.text, keys ? h('span', { class: 'menu-keys', 'aria-hidden': 'true', text: keys }) : null)
+      if (!item.off) buttons.push(el)
       box.append(el)
     }
     desk.append(box)
@@ -85,14 +88,14 @@ export function makeMenu(desk) {
     const keyboard = !event.button && !event.clientX && !event.clientY
     const width = box.offsetWidth, height = box.offsetHeight
     const x = anchor?.closest('.tb-left') ? target.left : dropdown ? target.right - width : keyboard ? target.left : event.clientX
-    const y = dropdown ? target.bottom + 5 : keyboard ? target.bottom : event.clientY
+    const y = dropdown ? target.bottom + (anchor ? 3 : 5) : keyboard ? target.bottom : event.clientY
     box.style.left = Math.max(6, Math.min(x, innerWidth - width - 6)) + 'px'
     box.style.top = Math.max(6, y + height + 6 <= innerHeight ? y : (dropdown ? target.top - 5 : y) - height) + 'px'
 
     box.addEventListener('keydown', e => {
       const i = buttons.indexOf(document.activeElement)
       if (anchor && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        const titles = [...bar.keys()].filter(el => el.offsetWidth)
+        const titles = [...bar.keys()].filter(el => el.isConnected && el.offsetWidth)
         const next = titles.indexOf(anchor) + (e.key === 'ArrowRight' ? 1 : -1)
         return bar.get(titles[(next + titles.length) % titles.length])(e)
       }
@@ -113,20 +116,28 @@ export function makeMenu(desk) {
     const outside = e => { if (!box.contains(e.target) && !anchor?.contains(e.target)) dismiss() }
     const options = { capture: true, signal: listeners.signal }
     for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, outside, options)
+    // The scroll that brought the element into sight for the keyboard may be told only now.
+    const place = () => { const r = origin.getBoundingClientRect(); return r.x + r.y }, before = place()
     document.addEventListener('scroll', e => {
-      if (e.target.contains(origin)) dismiss()
+      if (e.target.contains(origin) && Math.abs(place() - before) > 1) dismiss()
     }, options)
     for (const type of ['blur', 'resize']) window.addEventListener(type, () => dismiss(), { signal: listeners.signal })
     box.addEventListener('pointermove', e => {
-      const el = e.target.closest('[role=menuitem]')
+      const el = e.target.closest('[role^=menuitem]:not(:disabled)')
       if (e.pointerType === 'mouse' && el && el !== document.activeElement) el.focus({ preventScroll: true })
     })
     if (anchor) box.addEventListener('pointerup', e => {
       if (!pressed || e.pointerType !== 'mouse' || e.button !== 0) return
       pressed = null
-      e.target.closest('[role=menuitem]')?.click()
+      e.target.closest('[role^=menuitem]:not(:disabled)')?.click()
     })
-    buttons[0].focus({ preventScroll: true })
+    buttons[0]?.focus({ preventScroll: true })
   }
-  return { menu, dismiss, bindMenu }
+  return { menu, dismiss, bindMenu,
+    // Shows an open menu again, for one whose items were still on their way.
+    refresh(button) {
+      if (current?.anchor !== button) return
+      dismiss()
+      bar.get(button)?.(new Event('click', { cancelable: true }))
+    } }
 }

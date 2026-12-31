@@ -55,11 +55,10 @@ const picture = (app, size, cls) => extensions.has(app.id)
 
 export function makeAccounts(panel) {
   const status = h('p', { class: 'account-status', role: 'status' })
-  const heading = h('h2', { text: t('netAccounts') })
   const list = h('div', { class: 'account-list pref-group' }), form = h('div', { class: 'account-form', hidden: true })
   const cable = h('p', { class: 'needs-cable', text: t('e_cable'), hidden: true })
   let busy = false, edited = false
-  panel.replaceChildren(status, cable, heading, list, form)
+  panel.replaceChildren(status, cable, list, form)
   form.addEventListener('input', () => { edited = true })
 
   async function run(action) {
@@ -84,7 +83,7 @@ export function makeAccounts(panel) {
     list.replaceChildren(...apps.map(app => h('button', { type: 'button', 'data-app': app.id, onClick: () => run(() => open(app)) },
       picture(app, 36, 'shop-icon'), h('strong', { text: app.name }), stateOf(app), icon('M6 3l5 5-5 5'))))
     if (!apps.length) list.append(h('p', { class: 'quiet', text: t('accNone') }))
-    heading.hidden = list.hidden = false
+    list.hidden = false
     cable.hidden = !overWifi()
     form.hidden = true
     form.replaceChildren()
@@ -108,7 +107,7 @@ export function makeAccounts(panel) {
       h('button', { type: 'button', class: 'ib', 'aria-label': t('accBack'), title: t('accBack'), onClick: back }, icon('M10 3L5 8l5 5', { size: 18 })),
       picture(app, 32, 'shop-icon'), h('h2', { text: app.name, tabindex: '-1' })), ...parts)
     form.hidden = false
-    heading.hidden = list.hidden = true
+    list.hidden = true
     edited = false
     form.querySelector('h2').focus()
   }
