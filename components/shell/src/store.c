@@ -962,7 +962,6 @@ static const struct {
     {"reader", TEXT_SHELF_READER},
     {"recorder", TEXT_SHELF_RECORDER},
     {"remote", TEXT_SHELF_REMOTE},
-    {"search", TEXT_SHELF_SEARCH},
     {"slide2048", TEXT_SHELF_SLIDE2048},
     {"sms", TEXT_SHELF_SMS},
     {"snake", TEXT_SHELF_SNAKE},

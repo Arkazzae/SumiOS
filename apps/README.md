@@ -39,7 +39,6 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 | [`reader`](reader) | A bookshelf and a reader for text and EPUB files |
 | [`recorder`](recorder) | Record voice notes to the card and listen to them |
 | [`remote`](remote) | Control appliances with the infrared LED |
-| [`search`](search) | Search the web over Wi-Fi and open a result on your phone with a code |
 | [`slide2048`](slide2048) | Slide and merge the tiles to reach 2048, by [KikyTokamuro](https://github.com/KikyTokamuro) |
 | [`sms`](sms) | Play Star Tide or open Master System and Game Gear games from /sms |
 | [`snake`](snake) | The classic, with a snake that glides |
@@ -142,7 +141,6 @@ Each version is built once by `python3 tools/apps/publish.py`. A device takes th
 | `reader` | 1.0.0 | 3 | 0.1.0-alpha.3 |
 | `recorder` | 1.1.4 | 4 | 0.1.0-alpha.7 |
 | `remote` | 1.1.3 | 4 | 0.1.0-alpha.7 |
-| `search` | 1.0.3 | 4 | 0.1.0-alpha.9 |
 | `slide2048` | 1.0.2 | 4 | 0.1.0-alpha.7 |
 | `sms` | 0.1.5 | 4 | 0.1.0-alpha.10 |
 | `sms` | 0.1.0 | 4 | 0.1.0-alpha.7 |

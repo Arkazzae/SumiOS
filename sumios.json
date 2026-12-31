@@ -13,7 +13,6 @@
     "apps": [
       "gba",
       "pce",
-      "search",
       "slide2048",
       "sms",
       "snes",
@@ -1310,45 +1309,6 @@
             "QTpEwjoqRR5QE2sTgZUTwrATux7GKsZEgca8wsbWu+Kw7ZXtgWvtwlDtReI61jq8QYAxyHYxcDhpPmlIaVJwWHZfgF+KX5BYl1KXSJc+kDiKMYAxQVqVg3OVc3tae0FaxoNzxnOtWq1BjZWDppWme417QY3Gg6bGpq2NrQA="
           ],
           "sources": "511cb0a3ba06605350a839d2418475be75601fe452ad83161ce9a9e87d672fee"
-        }
-      ]
-    },
-    {
-      "id": "search",
-      "name": "Web Search",
-      "names": {
-        "pl": "Wyszukiwarka",
-        "ru": "Поиск",
-        "es": "Buscar en la web",
-        "fr": "Recherche web",
-        "de": "Websuche"
-      },
-      "summary": "Search the web over Wi-Fi and open a result on your phone",
-      "group": "none",
-      "category": "knowledge",
-      "versions": [
-        {
-          "version": "1.0.3",
-          "api": 4,
-          "needs": 142,
-          "size": 27860,
-          "sha256": "b6475e73630634cc970dab368555bbd91f26f9e5f669e444d7ef612e127ff40c",
-          "file": "store/search/1.0.3.app",
-          "icon": [
-            "QS5ChEYkXkJeaC5oQSRyg2hyaIAkgEEvioNdimjiJOJBbEiD8CLwhmxiAA=="
-          ],
-          "sources": "50491af518171dd54865db02af718d82fae3e7257facd7273db88e5715b63623",
-          "network": {
-            "hosts": [
-              "api.mwmbl.org",
-              "en.wikipedia.org",
-              "de.wikipedia.org",
-              "es.wikipedia.org",
-              "fr.wikipedia.org",
-              "pl.wikipedia.org",
-              "ru.wikipedia.org"
-            ]
-          }
         }
       ]
     },

@@ -32,7 +32,6 @@
   "reader": {"en": ["pictures/en-book.png", "pictures/en-page.png", "pictures/en-shelf.png"], "pl": ["pictures/pl-book.png", "pictures/pl-page.png", "pictures/pl-shelf-read.png"]},
   "recorder": {"en": ["pictures/record.png", "pictures/list.png"]},
   "remote": {"en": ["pictures/tv.png", "pictures/list.png", "pictures/find.png"]},
-  "search": {"en": ["pictures/recent.png", "pictures/results-chosen.png", "pictures/result.png"], "ru": ["pictures/recent-ru.png", "pictures/results-chosen-ru.png", "pictures/result-ru.png"]},
   "slide2048": {"en": ["cover.png", "pictures/board.png", "pictures/won.png"], "pl": ["cover.png", "pictures/board.png", "pictures/won-pl.png"], "de": ["cover.png", "pictures/board.png", "pictures/won-de.png"], "es": ["cover.png", "pictures/board.png", "pictures/won-es.png"], "fr": ["cover.png", "pictures/board.png", "pictures/won-fr.png"], "ru": ["cover.png", "pictures/board.png", "pictures/won-ru.png"]},
   "sms": {"en": ["cover.png", "pictures/tide.png", "pictures/gear.png", "pictures/list.png"], "game": "Star Tide"},
   "snake": {"en": ["cover.png", "pictures/ready.png", "pictures/glide.png"], "pl": ["cover.png", "pictures/pl-ready.png", "pictures/glide.png"]},

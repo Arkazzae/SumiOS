@@ -9,6 +9,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - The [Store](docs/owner/apps.md#the-store) has shelves: featured apps, updates, new apps and eight categories. Move between them with `↑` and `↓`, or press `←` on the first app for the list of all shelves.
 - Update all apps at once in the Store. If one fails, the others still update. If space runs out, the Store shows which apps to remove and then goes on.
 - The [Store in the USB Portal](docs/portal.md#store) has the same categories, featured apps, pictures of each app and **Update all**. In a large window it shows four apps in a row and a larger featured picture.
+- Web Search is no longer in the Store. A copy you already have still opens, and you can remove it like any other app.
 
 ## 0.1.0-alpha.11 (2026-12-31)
 
@@ -34,7 +35,7 @@ Choose from 49 apps, including nine new ones. Six come preinstalled. This update
 - [Game Boy](apps/gameboy) now plays Game Boy Color games. Put `.gb` and `.gbc` files in `/gb`.
 - Try [SNES](apps/snes) with the built-in Sky Post or open `.sfc` and `.smc` files from `/snes`. This prototype runs without audio and supports cartridges without extra chips.
 - [Wikipedia](apps/wikipedia) now searches the real Wikipedia over Wi-Fi, in eight languages. Type a topic and pick an article, or press `Enter` for a random one. Long articles have contents and sections. With a card in, what you read stays there for reading without a network.
-- [Web Search](apps/search), a new app. Type a question and get up to ten results from [Mwmbl](https://mwmbl.org), with the beginning of a Wikipedia article on top when one fits. Each result has a QR code that opens the page on your phone.
+- [Web Search](https://github.com/Arkazzae/SumiOS/tree/v0.1.0-alpha.10/apps/search), a new app. Type a question and get up to ten results from [Mwmbl](https://mwmbl.org), with the beginning of a Wikipedia article on top when one fits. Each result has a QR code that opens the page on your phone.
 - [Sushi](apps/sushi), a new app that takes unreadable text apart one bite at a time. Paste or type Base64, gzip, JSON, a token or a shifted alphabet, and it suggests the next step. There are 44 operations, and it also makes passwords, PINs, keys and UUIDs. Scan the result as a QR code, save it on the card, or let Sushi type it into a computer over USB or Bluetooth. It works the other way too: send a text from the computer in the new Sushi window of the [Portal](docs/portal.md#in-the-browser).
 - Notifications. Calendar reminds you of an event, also from inside another app, and every reminder, finished timer and low battery is listed under `Fn` + `N`. Mute single apps or turn on **Do not disturb** in Settings → Notifications. Apps from others can [use them too](docs/reference/system.md#os_notify).
 - [Lock the screen with a PIN](docs/owner/lock.md) under Settings → Screen lock. It locks at every start, when the screen goes dark if you like, and at once with `Fn` + `L`. Music plays on, timers still ring, and the lock says only how many notifications wait.

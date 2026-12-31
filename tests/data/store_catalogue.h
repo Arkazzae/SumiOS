@@ -37,7 +37,6 @@ static const struct {
     {"reader", {"Reader", "Czytnik", "Читалка", "Lector", "Liseuse", "Lesen"}, 52, LINK_MEDIA, 0, 0},
     {"recorder", {"Recorder", "Dyktafon", "Диктофон", "Grabadora", "Dictaphone", "Rekorder"}, 11, LINK_SOUND, 0, 0},
     {"remote", {"IR Remote", "Pilot IR", "ИК-пульт", "Control remoto IR", "Télécommande", "IR-Fernbedienung"}, 13, LINK_TOOLS, 4, 0},
-    {"search", {"Web Search", "Wyszukiwarka", "Поиск", "Buscar en la web", "Recherche web", "Websuche"}, 28, LINK_KNOWLEDGE, 0, 1},
     {"slide2048", {"2048", "2048", "2048", "2048", "2048", "2048"}, 25, LINK_GAMES, 0, 1},
     {"sms", {"Sega 8-bit", "Sega 8-bit", "Sega 8-bit", "Sega 8-bit", "Sega 8 bits", "Sega 8-Bit"}, 90, LINK_EMULATORS, 0, 1},
     {"snake", {"Snake", "Wąż", "Змейка", "Serpiente", "Snake", "Snake"}, 30, LINK_GAMES, 0, 0},
