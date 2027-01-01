@@ -1075,6 +1075,7 @@ static void tagged(maker_t *c, uint32_t n)
         }
         at++;
     }
+    c->info->more |= INFO_KEEPS;
     if (!js_define(c->vm, array, NAME(A_raw), raw, KEY_HIDDEN)) {
         c->trouble = NO_ROOM;
         return;
@@ -2083,6 +2084,17 @@ static void declaration(maker_t *c, uint32_t n)
     }
 }
 
+/* if (a) function b() {} is old, and the same as with {} around it. */
+static void branch(maker_t *c, uint32_t n)
+{
+    if (kind(c, n) == N_DECL && c->node[n].op == JS_FUNCTION) {
+        uint32_t id = id_of(c, first(c, n));
+        wait(c, DO_PUT_NAME, id);
+        wait_named_value(c, n - 1, id);
+    } else
+        wait(c, DO_STATEMENT, n);
+}
+
 static void statement(maker_t *c, uint32_t n)
 {
     const js_node_t *node = &c->node[n];
@@ -2112,11 +2124,11 @@ static void statement(maker_t *c, uint32_t n)
         kids(c, n, kid);
         wait(c, WAIT_LAND, 0);
         if (node->kids > 2) {
-            wait(c, DO_STATEMENT, kid[2]);
+            branch(c, kid[2]);
             wait(c, WAIT_LAND, 0);
             wait_jump(c, OP_JUMP, 1);
         }
-        wait(c, DO_STATEMENT, kid[1]);
+        branch(c, kid[1]);
         wait(c, DO_TEST, kid[0]);
         break;
     case N_DO:
@@ -2483,7 +2495,8 @@ static uint32_t prologue(maker_t *c, uint32_t n)
         const js_node_t *node = &c->node[i];
         if (node->kind == N_VAR && node->op == 'v')
             declare_all(c, i, flags, 0);
-        else if (!c->strict && (node->kind == N_BLOCK || node->kind == N_CASE))
+        else if (!c->strict &&
+                 (node->kind == N_BLOCK || node->kind == N_CASE || node->kind == N_IF))
             for (uint32_t j = node->kids, k = i - 1; j--; k = before(c, k))
                 if (kind(c, k) == N_DECL && c->node[k].op == JS_FUNCTION)
                     declare_names(c, first(c, k), flags, 0);

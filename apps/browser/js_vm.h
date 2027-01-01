@@ -118,7 +118,8 @@ enum {
     INFO_DERIVED = 4, /* of one that extends another */
     INFO_NAMED = 8, /* it knows itself by its name */
     INFO_SCRIPT = 16, /* a whole source */
-    INFO_MODULE = 32
+    INFO_MODULE = 32,
+    INFO_KEEPS = 64 /* Its code stays, as it holds the texts of a tagged template. */
 };
 enum { INFO_RAW_WORDS = 4, INFO_WORDS = 6 };
 
@@ -343,6 +344,10 @@ bool js_check(const js_vm_t *vm); /* for tests: whether every cell is well forme
 uint32_t js_cell_bytes(uint32_t head);
 void js_set_limit(js_vm_t *vm);
 bool js_names_start(js_vm_t *vm);
+#ifdef JS_STRESS /* A test collects between any two steps, and says now and then that there is no room. */
+void js_stress(js_vm_t *vm);
+bool js_stress_room(const js_vm_t *vm, uint32_t bytes);
+#endif
 
 /* A name for the text: a fixed one, one that is there, or a new one. V_NONE with STEP_ROOM. `at`
  * is where the text stands in a source, with the script << 24, or ~0u for a copy. */

@@ -189,7 +189,7 @@ bool js_same(js_vm_t *vm, val_t *a, val_t *b, bool *same)
             if (!js_flat(vm, a) || !js_flat(vm, b))
                 return false;
             *same = js_same_text(vm, *a, *b);
-        } else if (is_kind(vm, x, C_NUMBER) && is_kind(vm, y, C_NUMBER))
+        } else if (is_number(vm, x) && is_number(vm, y)) /* 0 is the same as -0. */
             *same = js_double(vm, x) == js_double(vm, y);
     }
     return true;
@@ -357,6 +357,12 @@ static bool caught(js_vm_t *vm)
     return true;
 }
 
+#ifdef JS_STRESS
+enum { MOST_TRIES = 50 };
+#else
+enum { MOST_TRIES = 2 };
+#endif
+
 /* Makes room for the step that found none. False when there is no use in it. */
 static bool make_room(js_vm_t *vm)
 {
@@ -373,7 +379,7 @@ static bool make_room(js_vm_t *vm)
     }
     /* A collection goes over everything that lives, so it counts as so many steps. */
     vm->steps -= 1 + (int32_t)((vm->size - room) / 256);
-    if (room < wanted || room < vm->size / 64 || vm->failed > 2)
+    if (room < wanted || room < vm->size / 64 || vm->failed > MOST_TRIES)
         return js_dead(vm, "out of memory");
     vm->failed_pc = pc;
     vm->failed_sp = sp;

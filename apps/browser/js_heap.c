@@ -18,6 +18,10 @@ static bool no_room(js_vm_t *vm, uint32_t bytes)
 
 bool js_room(js_vm_t *vm, uint32_t bytes)
 {
+#ifdef JS_STRESS
+    if (js_stress_room(vm, bytes))
+        return no_room(vm, bytes);
+#endif
     return bytes <= (size_t)(vm->limit - vm->free) || no_room(vm, bytes);
 }
 
@@ -125,7 +129,7 @@ static void mark_inside(js_vm_t *vm, marks_t *s, uint32_t *p, bool drop)
         if (kind == C_INFO) {
             js_info_t *info = (js_info_t *)(void *)p;
             mark(vm, s, NAME(info->name));
-            if (drop && !(*p & HEAD_BIT))
+            if (drop && !(*p & HEAD_BIT) && !(info->more & INFO_KEEPS))
                 info->code = info->constants = V_NONE;
             i = INFO_RAW_WORDS;
         }

@@ -448,6 +448,7 @@ static val_t n_function_text(js_vm_t *vm, val_t *args, int count)
 {
     val_t f = args[2], name = NAME(NAME_EMPTY), behind = V_NONE;
     js_found_t found;
+    bool method = false;
     (void)count;
     if (!js_callable(vm, f))
         return type_error(vm, "%s is not a function", f);
@@ -455,6 +456,7 @@ static val_t n_function_text(js_vm_t *vm, val_t *args, int count)
         const js_info_t *info = (const void *)cell(vm, cell(vm, f)[FUNCTION_INFO]);
         uint32_t at = info->at & 0xffffff, end = info->behind & 0xffffff;
         name = NAME(info->name);
+        method = info->behind >> 24 & F_METHOD;
         if (end > at) { /* The text stays where it is. */
             behind = js_intern(vm, vm->source[info->at >> 24].src + at, end - at, info->at, 0);
             if (!behind || info->behind >> 24 & F_ARROW)
@@ -464,7 +466,7 @@ static val_t n_function_text(js_vm_t *vm, val_t *args, int count)
         name = found.value;
     if (vm->step)
         return V_NONE;
-    val_t text[] = {js_string(vm, "function ", 9), name,
+    val_t text[] = {method ? NAME(NAME_EMPTY) : js_string(vm, "function ", 9), name,
                     behind ? behind : js_string(vm, "() { [native code] }", 20)};
     return joined(vm, text, 3);
 }
