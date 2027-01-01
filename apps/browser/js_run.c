@@ -545,6 +545,10 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
                 well = js_throw(vm, B_TYPE_ERROR, "%s needs new", NAME(js_natives[id].name));
             else if (id <= FN_invoke) {
                 well = unwrap(vm, (unsigned)id, &count);
+                if (well && action == DO_PUSH && !target && call_closure(vm, count, size)) {
+                    vm->in_call = 0;
+                    return true;
+                }
                 if (well)
                     continue;
             } else {
@@ -1527,22 +1531,77 @@ static inline uint32_t *scope_at(const js_vm_t *vm, const val_t *fp, uint32_t up
     return scope + SCOPE_SLOTS;
 }
 
-/* The place of an ordinary own property, when it is where it was the last time. */
+/* The place of an own property without a getter, when it is where it was the last time. */
 static inline val_t *at_hint(const js_vm_t *vm, val_t of, val_t key, uint32_t hint)
 {
     const uint32_t *p;
     if (!is_cell(of) || kind_of(p = cell(vm, of)) < C_OBJECT || hint >= props_of(p))
         return NULL;
     val_t *at = cell(vm, p[O_PROPS]) + 1 + 2 * hint;
-    return *at == key && at[1] ? at : NULL;
+    return is_key(*at, key) && !(*at & KEY_PAIR) && at[1] ? at : NULL;
 }
 
-/* Where a property was found, for the next time. */
-static void remember(const js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
+/* What a property holds, for the most frequent cases, and where it was for the next time. V_NONE when
+ * get() has to look: for a getter, for what is not there and for what only some objects have. */
+static val_t quick(js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
 {
-    const val_t *at = is_object(vm, of) ? js_find_own(vm, cell(vm, of), key) : NULL;
-    size_t i = at ? (size_t)(at - cell(vm, cell(vm, of)[O_PROPS]) - 1) / 2 : 255;
-    *hint = (uint8_t)(i < 255 ? i : 255);
+    if (!is_object(vm, of)) {
+        if (!is_string(vm, of) || key == NAME(A_length))
+            return V_NONE;
+        of = vm->root[ROOT_BUILTIN + B_STRING_PROTO];
+    }
+    for (; of; of = cell(vm, of)[O_PROTO]) {
+        const uint32_t *p = cell(vm, of);
+        const val_t *at = at_hint(vm, of, key, *hint);
+        if (at)
+            return at[1];
+        if (props_of(p) && (at = js_find_own(vm, p, key))) {
+            size_t i = (size_t)(at - cell(vm, p[O_PROPS]) - 1) / 2;
+            *hint = (uint8_t)(i < 255 ? i : 255);
+            return *at & KEY_PAIR ? V_NONE : at[1];
+        }
+        switch (kind_of(p)) {
+        case C_OBJECT:
+            break;
+        case C_ARRAY:
+            if (key == NAME(A_length))
+                return p[ARRAY_LENGTH];
+            break;
+        case C_BUILTIN: {
+            uint32_t n;
+            const js_fixed_t *table = js_fixed((unsigned)to_int(p[BUILTIN_ID]), &n), *f;
+            f = *hint < n ? &table[*hint] : NULL;
+            if (!f || NAME(f->name) != key) {
+                if (!(f = js_find_fixed((unsigned)to_int(p[BUILTIN_ID]), key)))
+                    break;
+                *hint = (uint8_t)(f - table < 255 ? f - table : 255);
+            }
+            return f->flags & KEY_PAIR ? V_NONE : js_fixed_value(vm, f);
+        }
+        default:
+            return V_NONE;
+        }
+    }
+    return V_NONE;
+}
+
+/* The most frequent call of a function in C: without new, and it needs no room. False when it did
+ * not work out, and then call() does all of it. */
+static inline bool call_native(js_vm_t *vm, uint32_t count)
+{
+    val_t *sp = vm->sp, f = sp[count], v;
+    if ((f & 0xff) != V_NATIVE || f >> 8 <= FN_invoke || js_natives[f >> 8].flags & NATIVE_ONLY_NEW)
+        return false;
+    vm->in_call = (int32_t)(1 | DO_PUSH << 2 | 2 << 5 | count << 8);
+    vm->root[ROOT_TARGET] = V_UNDEFINED;
+    v = js_natives[f >> 8].call(vm, sp + count - 1, (int)count);
+    if (!v)
+        return false;
+    vm->in_call = 0;
+    vm->sp = sp + count + 1;
+    *vm->sp = v;
+    vm->pc += 2;
+    return true;
 }
 
 typedef enum { RUN_MORE, RUN_DONE, RUN_TROUBLE } end_t;
@@ -1866,8 +1925,11 @@ next:
             NEXT(4);
         }
         SAVE();
-        remember(vm, *sp, v, (uint8_t *)(uintptr_t)(pc + 3));
-        STEP(get(vm, *sp, v, 1, 4));
+        if ((key = quick(vm, *sp, v, (uint8_t *)(uintptr_t)(pc + 3)))) {
+            *sp = key;
+            NEXT(4);
+        }
+        STEP(!vm->step && get(vm, *sp, v, 1, 4));
     CASE(GET_METHOD):
         v = NAME(two(pc + 1));
         at = at_hint(vm, *sp, v, pc[3]);
@@ -1876,14 +1938,17 @@ next:
             NEXT(4);
         }
         SAVE();
-        remember(vm, *sp, v, (uint8_t *)(uintptr_t)(pc + 3));
-        STEP(get(vm, *sp, v, 0, 4));
+        if ((key = quick(vm, *sp, v, (uint8_t *)(uintptr_t)(pc + 3)))) {
+            *--sp = key;
+            NEXT(4);
+        }
+        STEP(!vm->step && get(vm, *sp, v, 0, 4));
     CASE(SET):
     CASE(PUT): {
         bool keep = *pc == OP_SET;
         v = NAME(two(pc + 1));
         at = at_hint(vm, sp[1], v, pc[3]);
-        if (at && !(*cell(vm, sp[1]) & HEAD_BIT)) {
+        if (at && !(*at & KEY_CONST) && !(*cell(vm, sp[1]) & HEAD_BIT)) {
             at[1] = v = *sp;
             sp += 2;
             if (keep)
@@ -1891,7 +1956,10 @@ next:
             NEXT(4);
         }
         SAVE();
-        remember(vm, sp[1], v, (uint8_t *)(uintptr_t)(pc + 3));
+        if (is_object(vm, sp[1]) && (at = js_find_own(vm, cell(vm, sp[1]), v))) {
+            size_t i = (size_t)(at - cell(vm, cell(vm, sp[1])[O_PROPS]) - 1) / 2;
+            *(uint8_t *)(uintptr_t)(pc + 3) = (uint8_t)(i < 255 ? i : 255);
+        }
         STEP(set(vm, sp[1], v, sp[0], 2, keep ? sp[0] : V_NONE, 4));
     }
     CASE(DELETE):
@@ -1929,6 +1997,19 @@ next:
     CASE(SET_AT):
     CASE(PUT_AT): {
         bool keep = *pc == OP_SET_AT;
+        if (is_int(sp[1]) && is_kind(vm, sp[2], C_ARRAY)) {
+            uint32_t *p = cell(vm, sp[2]);
+            if ((uint32_t)to_int(sp[1]) <= (uint32_t)to_int(p[ARRAY_LENGTH]) && !(*p & HEAD_BIT) &&
+                (at = js_item_place(vm, p, (uint32_t)to_int(sp[1])))) {
+                *at = v = *sp;
+                if (sp[1] == p[ARRAY_LENGTH])
+                    p[ARRAY_LENGTH] = from_int(to_int(sp[1]) + 1);
+                sp += 3;
+                if (keep)
+                    *--sp = v;
+                NEXT(1);
+            }
+        }
         SAVE();
         if (is_nullish(sp[2]))
             STEP(js_throw(vm, B_TYPE_ERROR, "Cannot set properties of %s", sp[2]));
@@ -2035,6 +2116,12 @@ next:
     CASE(MORE_EQUAL):
         COMPARE(>=);
     CASE(IN):
+        if (is_int(sp[1]) && to_int(sp[1]) >= 0 && is_array(vm, sp[0]) &&
+            js_item(vm, cell(vm, sp[0]), (uint32_t)to_int(sp[1]))) {
+            sp++;
+            yes = true;
+            goto answer;
+        }
         STEP(in(vm));
     CASE(INSTANCEOF):
         STEP(instance_of(vm));
@@ -2213,8 +2300,10 @@ next:
             return RUN_MORE;
         switch (*pc) {
         case OP_CALL:
-            if (call_closure(vm, pc[1], 2))
+            if (call_closure(vm, pc[1], 2) || call_native(vm, pc[1]))
                 goto load;
+            if (vm->step && (vm->step != STEP_ROOM || !make_room(vm)))
+                return RUN_TROUBLE;
             STEP(call(vm, pc[1], DO_PUSH, 0, 2));
         case OP_NEW:
             STEP(call(vm, pc[1], DO_NEW, 0, 2));
@@ -2285,6 +2374,16 @@ next:
     CASE(ITERATOR):
         STEP(iterator(vm));
     CASE(NEXT):
+        if (!sp[1] && is_array(vm, sp[2])) {
+            const uint32_t *p = cell(vm, sp[2]);
+            n = to_int(sp[0]);
+            if (n < to_int(p[ARRAY_LENGTH])) {
+                v = js_item(vm, p, (uint32_t)n);
+                sp[0] = from_int(n + 1);
+                *--sp = v ? v : V_UNDEFINED;
+                NEXT(6); /* without OP_RESULT */
+            }
+        }
         STEP(next_value(vm, false));
     CASE(RESULT):
         STEP(next_result(vm, false));

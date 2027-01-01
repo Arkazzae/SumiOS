@@ -877,11 +877,27 @@ enum { INT_MOST = (1 << 30) - 1 };
 
 val_t js_number(js_vm_t *vm, double x)
 {
-    if (x >= -INT_MOST - 1 && x <= INT_MOST) {
-        int32_t n = (int32_t)x;
-        if (n == x && (n || !signbit(x)))
-            return from_int(n);
+    /* The chip has no doubles, so whether this is a whole number is told from its bits. */
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof x);
+    uint32_t high = (uint32_t)(bits >> 32), low = (uint32_t)bits;
+    int power = (int)(high >> 20 & 0x7ff) - 1023;
+    if (!bits)
+        return from_int(0);
+    if (power >= 0 && power < 30) {
+        uint32_t top = (high & 0xfffff) | 1 << 20, n, rest;
+        if (power <= 20) {
+            n = top >> (20 - power);
+            rest = (top & ((1u << (20 - power)) - 1)) | low;
+        } else {
+            n = top << (power - 20) | low >> (52 - power);
+            rest = low << (power - 20);
+        }
+        if (!rest)
+            return from_int(high >> 31 ? -(int32_t)n : (int32_t)n);
     }
+    if (x == -INT_MOST - 1)
+        return from_int(-INT_MOST - 1);
     uint32_t *p = js_bytes(vm, C_NUMBER, sizeof x);
     if (!p)
         return V_NONE;

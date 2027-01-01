@@ -263,6 +263,11 @@ struct js_vm {
     val_t root[ROOTS];
 };
 
+static inline bool is_key(val_t at, val_t key)
+{
+    return !((at ^ key) & ~KEY_FLAGS);
+}
+
 /* Aligned for everything that a cell can hold. */
 static inline char *js_first_cell(const js_vm_t *vm)
 {
@@ -410,6 +415,7 @@ bool js_array_set(js_vm_t *vm, val_t array, uint32_t at, val_t value);
 val_t js_builtin(js_vm_t *vm, unsigned id); /* makes it when it is not there yet */
 bool js_expect(js_vm_t *vm, val_t object, uint32_t room); /* so many properties will come */
 val_t js_item(const js_vm_t *vm, const uint32_t *array, uint32_t at); /* V_NONE for a hole */
+val_t *js_item_place(const js_vm_t *vm, const uint32_t *array, uint32_t at); /* or NULL */
 bool js_set_length(js_vm_t *vm, val_t array, uint32_t length);
 val_t js_key_string(js_vm_t *vm, val_t key);
 bool js_makes(const js_info_t *info);
@@ -500,6 +506,7 @@ typedef struct {
 enum { FIXED_NATIVE, FIXED_LIBRARY, FIXED_BUILTIN, FIXED_INT, FIXED_DOUBLE, FIXED_NAME,
        FIXED_SYMBOL };
 const js_fixed_t *js_fixed(unsigned builtin, uint32_t *count);
+const js_fixed_t *js_find_fixed(unsigned builtin, val_t key); /* or NULL */
 int js_builtin_proto(unsigned builtin); /* -1: none */
 int js_builtin_call(unsigned builtin);  /* the number of its function, or -1 */
 val_t js_fixed_value(js_vm_t *vm, const js_fixed_t *f);

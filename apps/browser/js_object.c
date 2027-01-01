@@ -19,11 +19,6 @@ static uint32_t index_size(uint32_t room)
     return size;
 }
 
-static bool is_key(val_t at, val_t key)
-{
-    return !((at ^ key) & ~KEY_FLAGS);
-}
-
 val_t *js_find_own(const js_vm_t *vm, const uint32_t *object, val_t key)
 {
     uint32_t n = props_of(object);
@@ -190,6 +185,11 @@ bool js_append(js_vm_t *vm, val_t array, val_t value)
     return js_array_set(vm, array, (uint32_t)to_int(cell(vm, array)[ARRAY_LENGTH]), value);
 }
 
+val_t *js_item_place(const js_vm_t *vm, const uint32_t *array, uint32_t at)
+{
+    return at < room_of(vm, array) ? &cell(vm, array[ARRAY_ITEMS])[1 + at] : NULL;
+}
+
 val_t js_item(const js_vm_t *vm, const uint32_t *array, uint32_t at)
 {
     return at < (uint32_t)to_int(array[ARRAY_LENGTH]) && at < room_of(vm, array)
@@ -264,7 +264,7 @@ val_t js_proto_of(js_vm_t *vm, val_t v)
     return id == JS_BUILTINS ? V_NONE : js_builtin(vm, id);
 }
 
-static const js_fixed_t *find_fixed(unsigned builtin, val_t key)
+const js_fixed_t *js_find_fixed(unsigned builtin, val_t key)
 {
     uint32_t low = 0, high, name = name_id(key);
     if (!is_name(key))
@@ -338,7 +338,7 @@ static bool own_special(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
                set_found(found, v, KEY_HIDDEN | KEY_FIXED);
     }
     case C_BUILTIN:
-        f = find_fixed((unsigned)to_int(p[BUILTIN_ID]), key);
+        f = js_find_fixed((unsigned)to_int(p[BUILTIN_ID]), key);
         if (!f)
             return false;
         v = js_fixed_value(vm, f);
@@ -435,7 +435,7 @@ bool js_delete(js_vm_t *vm, val_t object, val_t key)
     if (at) {
         if (*at & KEY_FIXED)
             return false;
-        if (kind_of(p) == C_BUILTIN && find_fixed((unsigned)to_int(p[BUILTIN_ID]), key)) {
+        if (kind_of(p) == C_BUILTIN && js_find_fixed((unsigned)to_int(p[BUILTIN_ID]), key)) {
             at[1] = V_NONE; /* Or the one from the start would be back. */
             return true;
         }
