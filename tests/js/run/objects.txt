@@ -1,0 +1,55 @@
+1 deep 2 five one 1,5,a,b,e-f true false true false undefined
+1 4 1,2,[object Object],4
+1 3 dflt 1,5,e-f,new
+2 1 1 2 x y,z
+5 v1 z
+0,1,a,b 3 9 i
+6 undefined 3,1,2,,,9 false true
+3,1 2
+3,1,7
+1 true 1,7 7 3,1,7,1,2,3 3-1-7 5,6,1 3 7 3 5,6,1
+2,3    5  1,x,y,4 0
+2,4,6 1,3 6 i12
+1 0 2
+2 1 2
+x
+y
+0 string
+1 string
+0
+1
+own,inh
+a
+c
+4950 50 100
+k90,k91,k92,k93,k94,k95,k96,k97,k98,k99,n 95 undefined
+a,1,b,2 1,2 3
+1 undefined 1 true false
+TypeError
+1 2 g false true undefined
+function undefined true 1 true false
+1 2 false true null
+[object Object]  () => {} function f(a) { return a } [object Array] [object Null] [object Number]
+1 t Symbol(s) s true 1
+2 0,a 3 1,2 2 true false
+3
+cg
+5 4 2
+5 6 5 true undefined
+4 true
+2 5 3 bc ab a,b,,c a,b,c abc a true ół
+4
+9
+1,3
+10,9,1 ,,NaN,0 ;;1,2 true1.5x żłó
+3 3 0 1 2,3,5,10,a
+2 two
+3 2
+5 3
+10 ten
+a 3
+60414 300 257
+5,6 0,a;1,b 0,1 2,3 y
+-------1- -1 true 18 7 false
+1,2,,[object Object], 1-2,-[object Object]- 1,2,,[object Object], 1,2,,[object Object],;1,2,,[object Object],
+1 1,2,,[object Object],

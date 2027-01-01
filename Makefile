@@ -1725,9 +1725,15 @@ $(BUILD)/test_sushi_ops: tests/test_sushi_ops.c $(SUSHI_OPS) apps/sushi/ops.h ap
 	$(CC) $(CFLAGS) $(SAN) -DSUSHI_VECTORS='"$(BUILD)/sushi.vectors"' -o $@ $(filter %.c,$^) $(LDLIBS)
 
 # The browser's JavaScript parser alone, without the system.
-$(BUILD)/test_js: tests/test_js.c $(wildcard apps/browser/js*.[ch] tests/data/js/*.js) tests/js/print.h tests/test.h
+$(BUILD)/test_js: tests/test_js.c apps/browser/js.c apps/browser/js_scan.c apps/browser/js.h apps/browser/js_scan.h \
+                  $(wildcard tests/data/js/*.js) tests/js/print.h tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Iapps/browser -o $@ $(filter %.c,$^)
+
+# The machine that runs what the parser reads, with the cases that Node has answered before.
+$(BUILD)/test_js_run: tests/test_js_run.c $(wildcard apps/browser/js*.[ch] tests/js/run/*) tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Iapps/browser -o $@ $(filter-out tests/js/run/%,$(filter %.c,$^)) $(LDLIBS)
 
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)

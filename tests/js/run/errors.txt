@@ -1,0 +1,60 @@
+ReferenceError: missing is not defined TypeError: Cannot read properties of null (reading 'x') TypeError: Cannot read properties of undefined (reading 'x') TypeError: Cannot read properties of null (reading 'f') TypeError: Cannot read properties of undefined (reading '0') TypeError: Assignment to constant variable.
+ReferenceError
+Error: mine RangeError: r RangeError: Invalid array length TypeError: Cannot convert a Symbol value to a number TypeError: Cannot use 'in' ope
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+ReferenceError
+TypeError
+try,end,fin,after try,fin,ret try,catch thr,fin,fromcatch
+2 3 4
+24
+inner
+outer 1
+nobinding 3
+1 f
+two
+ab
+bottom 50
+true
+Error: m TypeError no new 5  true false
+Custom: x 5 true
+leave 1
+leave 2
+last
+r2
+closed
+0
+1
+2
+3
+4
+closed
+0 1
+0,1,2,3,4
+0,1,2,3,4 4
+returning
+closed
+closed
+closed
+closed
+n
+TypeError
+x null 3
+closed
+2
+a ñ 😀,b 2
+a 1
+0 x
+1 y
+1 2
+2
+3 z
+1 2 true true 0,1 5,6
+a|\n|c1,23 1 x1
+false true

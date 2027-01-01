@@ -1,0 +1,23 @@
+1 2 st stu 5 A.m5 10 40 3 7 41 8 priv5 true false ranst 1 42
+x,y1,a true A 1 function 9
+2 2 2z B.A.m2 11 A.m2 true true 8 st true
+6 4 B.A.m6 true D 3
+true Class constructor A cannot be invoked without 'new'
+ReferenceError
+ReferenceError
+Inner Inner  
+true true bad Err: bad Err
+3 6 true true
+mixed6
+2
+46 _v,v
+1
+TypeError
+hi
+1 null
+[object Object]
+proto hi! true
+true false
+P! P! P!,1
+43 84 true true [object Object]
+default string NaN
