@@ -135,9 +135,10 @@ static bool has_items(unsigned kind)
 
 val_t js_array(js_vm_t *vm, uint32_t room)
 {
-    if (!js_room(vm, 4 * ARRAY_WORDS + 4 + 4 * room))
+    val_t proto = js_builtin(vm, B_ARRAY_PROTO);
+    if (!proto || !js_room(vm, 4 * ARRAY_WORDS + 4 + 4 * room))
         return V_NONE;
-    val_t array = js_object(vm, C_ARRAY, ARRAY_WORDS, vm->root[ROOT_BUILTIN + B_ARRAY_PROTO]);
+    val_t array = js_object(vm, C_ARRAY, ARRAY_WORDS, proto);
     uint32_t *p = cell(vm, array);
     p[ARRAY_LENGTH] = from_int(0);
     if (room)
@@ -359,12 +360,14 @@ bool js_own(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
         return own_special(vm, of, key, found);
     }
     if (is_string(vm, of)) {
-        if (key == NAME(A_length))
-            return set_found(found, from_int((int32_t)js_length(vm, of)),
-                             KEY_HIDDEN | KEY_CONST | KEY_FIXED);
-        if ((key & 0xff) != V_INDEX)
-            return false;
         val_t flat = of;
+        if (key != NAME(A_length) && (key & 0xff) != V_INDEX)
+            return false;
+        if (js_text(vm, of).wide && !js_flat(vm, &flat)) /* ASCII needs no counting. */
+            return false;
+        if (key == NAME(A_length))
+            return set_found(found, from_int((int32_t)js_length(vm, flat)),
+                             KEY_HIDDEN | KEY_CONST | KEY_FIXED);
         if (!js_flat(vm, &flat) || key >> 8 >= js_length(vm, flat))
             return false;
         val_t v = js_slice(vm, flat, key >> 8, (key >> 8) + 1);
@@ -373,8 +376,8 @@ bool js_own(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
     if ((of & 0xff) == V_NATIVE || (of & 0xff) == V_LIBRARY) {
         bool library = (of & 0xff) == V_LIBRARY;
         if (key == NAME(A_name))
-            return set_found(found, NAME(library ? js_library_info(vm, of >> 8)->name
-                                                 : js_natives[of >> 8].name),
+            return set_found(found,
+                             NAME(library ? js_library_name(of >> 8) : js_natives[of >> 8].name),
                              KEY_HIDDEN | KEY_CONST);
         if (key == NAME(A_length))
             return set_found(found, from_int(library ? 1 : js_natives[of >> 8].length),
@@ -521,7 +524,8 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
             uint32_t count;
             const js_fixed_t *f = js_fixed((unsigned)to_int(p[BUILTIN_ID]), &count);
             for (; count--; f++)
-                if (!js_find_own(vm, p, NAME(f->name)) && !add_key(vm, array, NAME(f->name)))
+                if (f->name < NAMES_WORDS && !js_find_own(vm, p, NAME(f->name)) &&
+                    !add_key(vm, array, NAME(f->name)))
                     return V_NONE;
         }
     }

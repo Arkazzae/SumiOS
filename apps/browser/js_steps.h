@@ -159,7 +159,7 @@ OP(PULL, 1, 0, 1)        /* the same without a jump: undefined when that was all
 OP(PULLED, 1, 0, 0)
 OP(GATHER, 1, 0, 1)      /* the rest as an array */
 OP(CLOSE, 2, 0, 0)        /* tells the iterator with so many values above that no more is needed */
-OP(SPREAD, 3, 0, 0)       /* a i n d -> a with all, and a jump, when that takes no function */
+OP(SPREAD, 3, 0, 0)       /* a v -> a with all of v, and a jump, when that takes no function */
 OP(APPEND_BELOW, 1, 0, -1) /* a i n d v -> a i n d */
 OP(KEYS, 1, 0, 2)         /* v -> i n d, for the keys of an object */
 OP(NEXT_KEY, 3, 0, 1)
@@ -169,4 +169,3 @@ OP(CLASS, 3, 0, 1)        /* v -> f o, the class of a constructor. v is what it 
 OP(CLASS_METHOD, 2, 0, -2) /* f o k m -> f o. 128: static */
 OP(FIELD, 1, 0, -2)        /* f o k m -> f o */
 OP(STATIC_FIELD, 1, 0, -2) /* f o k v -> f o */
-OP(TEMPLATE, 3, 0, 1)     /* the texts of a tagged template */

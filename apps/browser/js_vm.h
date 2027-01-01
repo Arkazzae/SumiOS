@@ -94,6 +94,7 @@ enum {
     O_PROTO = 1, O_PROPS, O_WORDS, /* every object. What more one has comes behind these. */
     ARRAY_ITEMS = O_WORDS, ARRAY_LENGTH, ARRAY_WORDS,
     FUNCTION_INFO = O_WORDS, FUNCTION_SCOPE, FUNCTION_HOME, FUNCTION_WORDS,
+    FUNCTION_THIS = FUNCTION_WORDS, ARROW_WORDS, /* An arrow keeps the `this` from where it was made. */
     BUILTIN_ID = O_WORDS, BUILTIN_WORDS, /* whose table of fixed properties it has */
     WRAPPER_VALUE = O_WORDS, WRAPPER_WORDS,
     CURSOR_OF = O_WORDS, CURSOR_AT, CURSOR_WHAT, CURSOR_WORDS,
@@ -156,11 +157,13 @@ enum {
     NAME_LAST_LETTER = 127, /* clang-format off */
     NAME_EMPTY,
 #define A(text) A_##text,
+#define W(name, text) A_##name,
 #define S(name, text) A_##name,
 #include "js_names.h"
 #undef A
+#undef W
 #undef S
-    NAMES_FIXED, NAMES_WORDS = A_iterator_of /* clang-format on */
+    NAMES_FIXED, NAMES_WORDS = A_symbol_fields /* clang-format on */
 };
 
 typedef struct {
@@ -191,6 +194,8 @@ enum {
     F_COUNT, /* how many arguments, and for DO_REPLACE the distance << 16 */
     F_ARGS   /* the last argument, up to the first. Then the function and `this`. */
 };
+/* F_COUNT: the word above `this` is new.target, as super() has one that is not the function. */
+enum { F_TARGET = 1 << 16 };
 enum { /* What happens with what a function returns. */
     DO_PUSH, DO_DROP, DO_NEW, /* DO_NEW: `this`, when it returns no object */
     DO_REPLACE, /* goes to a place on the stack, and the step begins again */
@@ -226,16 +231,23 @@ struct js_vm {
     uint32_t size;
     char *free, *limit; /* behind the last cell, and where the stack can come to */
     val_t *sp, *fp, *top;
-    const uint8_t *pc, *again; /* again: the step that runs */
+    const uint8_t *pc; /* While a step runs it stands at its start. */
     uint32_t handler; /* the last try, counted from `top`. 0: none */
     uint32_t wanted;
     int32_t steps;
+    int32_t in_call; /* What call() in js_run.c needs to go on, when a function in C runs. Or 0. */
+    bool jump; /* The step before the next ends with a jump. */
     js_step_t step;
     const char *dead;
     const js_host_t *host;
     void *of_host;
     uint32_t collections, collected_at, made; /* made: functions that were compiled */
     uint32_t most; /* bytes that lived behind a collection, at most */
+    uint32_t failed_pc, failed_sp; /* The step that last found no room, and when that was. */
+    int32_t failed_steps;
+    uint32_t failed; /* how often in a row */
+    uint32_t random;
+    uint8_t next; /* the source to run next, or 0 */
     /* The last string with more than ASCII that was indexed, and a place in it in both counts. And
      * the last one whose length was asked for. Only of use until something moves. */
     val_t near_of, length_of;
@@ -330,6 +342,7 @@ void js_collect(js_vm_t *vm, bool drop);
 bool js_check(const js_vm_t *vm); /* for tests: whether every cell is well formed */
 uint32_t js_cell_bytes(uint32_t head);
 void js_set_limit(js_vm_t *vm);
+bool js_names_start(js_vm_t *vm);
 
 /* A name for the text: a fixed one, one that is there, or a new one. V_NONE with STEP_ROOM. `at`
  * is where the text stands in a source, with the script << 24, or ~0u for a copy. */
@@ -423,21 +436,28 @@ val_t js_default_constructor(js_vm_t *vm, bool derived, uint32_t name, unsigned 
 /* Throws an error of a kind with a text, in which %s stands for `what`. Always false. */
 bool js_throw(js_vm_t *vm, unsigned builtin, const char *text, val_t what);
 bool js_dead(js_vm_t *vm, const char *why);
-/* Makes the value at a place of the stack a simple one, or a string, or a key. False with a step,
- * as an object can have its own idea of that. */
-bool js_simple(js_vm_t *vm, val_t *at, unsigned hint);
-bool js_to_string(js_vm_t *vm, val_t *at);
+typedef enum { HINT_DEFAULT, HINT_NUMBER, HINT_STRING } js_hint_t;
+/* Makes the value at a place of the stack a simple one, a string, a key. False with a step, as an
+ * object can have its own idea of that: then its function runs first, and what was asked for begins
+ * again with the value in its place. */
+bool js_simple(js_vm_t *vm, val_t *at, js_hint_t hint);
+bool js_to_string(js_vm_t *vm, val_t *at); /* in one piece */
 bool js_to_number(js_vm_t *vm, val_t *at, double *x);
+bool js_to_key(js_vm_t *vm, val_t *at, val_t *key);
+/* The same with a function of the library, by its number. */
+bool js_replace(js_vm_t *vm, val_t *at, unsigned library, val_t with);
 bool js_truth(const js_vm_t *vm, val_t v);
-bool js_same(const js_vm_t *vm, val_t a, val_t b); /* === */
+bool js_same(js_vm_t *vm, val_t *a, val_t *b, bool *same); /* ===. False with a step. */
 val_t js_type(const js_vm_t *vm, val_t v);
-val_t js_native_result(js_vm_t *vm, val_t v);
+bool js_callable(const js_vm_t *vm, val_t v);
+int32_t js_bits(double x);
 
 /* --- js_lib.c --- */
 
 /* A function in C gets its arguments on the stack, the first at args[0], the second at args[-1],
- * and `this` at args[2]. V_NONE: see vm->step. It can be called again with the same arguments, so
- * it changes nothing before it is sure to end well. */
+ * itself at args[1] and `this` at args[2]. V_NONE: see vm->step. It can be called again with the same
+ * arguments, so it changes nothing before it is sure to end well. With new, ROOT_TARGET is what
+ * stands behind it, and otherwise V_UNDEFINED. */
 typedef val_t (*js_native_t)(js_vm_t *vm, val_t *args, int count);
 typedef struct {
     js_native_t call;
@@ -446,6 +466,20 @@ typedef struct {
 } js_native_info_t;
 extern const js_native_info_t js_natives[];
 enum { NATIVE_NEW = 1, NATIVE_ONLY_NEW = 2 }; /* can be used with new, and only so */
+/* clang-format off */
+enum {
+#define F(id, name, length, flags) FN_##id,
+#include "js_natives.h"
+#undef F
+    FNS
+};
+enum {
+#define L(id, name, length, text) LIB_##id,
+#include "js_library.h"
+#undef L
+    LIBS
+};
+/* clang-format on */
 
 /* What a builtin has from the start, by rising names. */
 typedef struct {
@@ -454,10 +488,13 @@ typedef struct {
     int32_t value;
 } js_fixed_t;
 enum { FIXED_NATIVE, FIXED_LIBRARY, FIXED_BUILTIN, FIXED_INT, FIXED_DOUBLE, FIXED_NAME,
-       FIXED_VALUE, FIXED_GET };
+       FIXED_SYMBOL };
 const js_fixed_t *js_fixed(unsigned builtin, uint32_t *count);
 int js_builtin_proto(unsigned builtin); /* -1: none */
+int js_builtin_call(unsigned builtin);  /* the number of its function, or -1 */
 val_t js_fixed_value(js_vm_t *vm, const js_fixed_t *f);
-bool js_library_start(js_vm_t *vm);
-js_info_t *js_library_info(const js_vm_t *vm, uint32_t id);
-extern const char js_library[];
+js_source_t js_library(void); /* the texts, which are the first source */
+val_t js_library_info(js_vm_t *vm, uint32_t id);
+uint32_t js_library_name(uint32_t id);
+/* The next value of a C_CURSOR. V_NONE behind the last one, or with a step. */
+val_t js_cursor_next(js_vm_t *vm, uint32_t *cursor);

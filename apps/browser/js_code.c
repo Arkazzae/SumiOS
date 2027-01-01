@@ -170,7 +170,7 @@ static uint32_t escape(const char **p, char *out)
         *p += c == '\r' && *q == '\n';
         return 0;
     }
-    if (c == '\xe2' && *q == '\x80' && (q[1] & 0xfe) == (char)0xa8) { /* U+2028 and U+2029 */
+    if (c == '\xe2' && *q == '\x80' && (q[1] & 0xfe) == 0xa8) { /* U+2028 and U+2029 */
         *p = q + 2;
         return 0;
     }
@@ -557,13 +557,8 @@ static void get_name(maker_t *c, uint32_t name, int global)
         step(c, OP_SELF);
     else if (v)
         step1(c, OP_GET_LOCAL, v->slot);
-    else if (name == A_arguments && !c->arrow && !c->global) {
-        if (!c->arguments_slot) {
-            c->arguments_slot = ++c->locals;
-            if (c->locals > c->locals_most)
-                c->locals_most = c->locals;
-        }
-        step1(c, OP_ARGUMENTS, c->arguments_slot - 1u);
+    else if (name == A_arguments && !c->arrow && !c->global && !(c->info->more & INFO_MODULE)) {
+        step1(c, OP_ARGUMENTS, c->arguments_slot);
     } else if (outer(c, name, &up, &slot, &flags))
         scope_step(c, OP_GET_SCOPE, up, slot);
     else if (name == A_undefined)
@@ -596,6 +591,10 @@ static void set_name(maker_t *c, uint32_t name, bool keep, bool new)
         }
         if (!keep)
             step(c, OP_POP);
+        return;
+    }
+    if (!there && new) {
+        step_named(c, OP_FIRST_GLOBAL, name);
         return;
     }
     if (!there) {
@@ -789,6 +788,12 @@ static bool fixed_key(maker_t *c, uint32_t n, uint32_t *id)
     return !t.n || t.p[0] < '0' || t.p[0] > '9';
 }
 
+/* The same for an N_MEMBER or N_INDEX, whose kids are in `kid`: a[b] says nothing fixed. */
+static bool fixed_member(maker_t *c, uint32_t n, const uint32_t *kid, uint32_t *id)
+{
+    return (kind(c, n) == N_MEMBER || kind(c, kid[1]) == N_STRING) && fixed_key(c, kid[1], id);
+}
+
 static bool is_super(const maker_t *c, uint32_t n)
 {
     return kind(c, n) == N_WORD && c->node[n].op == JS_SUPER;
@@ -831,7 +836,7 @@ static void assign(maker_t *c, uint32_t n, bool keep)
     case N_MEMBER:
     case N_INDEX: {
         kids(c, to, kid);
-        bool fixed = fixed_key(c, kid[1], &id);
+        bool fixed = fixed_member(c, to, kid, &id);
         if (logical) { /* The object and the key go away on both ways. */
             if (!keep)
                 wait_step(c, OP_POP);
@@ -896,7 +901,7 @@ static void update(maker_t *c, uint32_t n, bool keep)
     case N_NAME: {
         id = id_of(c, to);
         const variable_t *v = variable(c, id);
-        if (v && !v->flags && !keep) {
+        if (v && !(v->flags & ~VARIABLE_LATE) && !keep) {
             step2(c, OP_ADD_LOCAL, v->slot | (op == OP_INCREASE ? 1u : 255u) << 8);
             return;
         }
@@ -912,7 +917,7 @@ static void update(maker_t *c, uint32_t n, bool keep)
     case N_MEMBER:
     case N_INDEX: {
         kids(c, to, kid);
-        bool fixed = fixed_key(c, kid[1], &id), stays = keep && !old;
+        bool fixed = fixed_member(c, to, kid, &id), stays = keep && !old;
         if (fixed)
             wait_named(c, stays ? OP_SET : OP_PUT, id);
         else
@@ -984,7 +989,7 @@ static void unary(maker_t *c, uint32_t n)
             if (in_chain(c, to))
                 wait(c, WAIT_LAND, 0);
             kids(c, to, kid);
-            if (fixed_key(c, kid[1], &id))
+            if (fixed_member(c, to, kid, &id))
                 wait_named(c, OP_DELETE, id);
             else {
                 wait_step(c, OP_DELETE_AT);
@@ -1157,8 +1162,8 @@ static void spread(maker_t *c, uint32_t n)
     wait_jump(c, OP_NEXT, 0);
     wait(c, DO_MARK, 0);
     wait_step(c, OP_ITERATOR);
-    wait_jump(c, OP_SPREAD, 1);
     wait_step(c, OP_ITERATE);
+    wait_jump(c, OP_SPREAD, 1);
     wait(c, DO_VALUE, n - 1);
 }
 
@@ -1290,7 +1295,7 @@ static void value(maker_t *c, uint32_t n, bool linked)
     case N_INDEX:
         kids(c, n, kid);
         if (is_super(c, kid[0])) {
-            if (fixed_key(c, kid[1], &id))
+            if (fixed_member(c, n, kid, &id))
                 step_named(c, OP_GET_SUPER, id);
             else {
                 step1(c, OP_FAIL, FAIL_SUPER);
@@ -1298,7 +1303,7 @@ static void value(maker_t *c, uint32_t n, bool linked)
             }
             break;
         }
-        if (fixed_key(c, kid[1], &id))
+        if (fixed_member(c, n, kid, &id))
             wait_named(c, OP_GET, id);
         else {
             wait_step(c, OP_GET_AT);
@@ -1339,7 +1344,7 @@ static void callee(maker_t *c, uint32_t n)
             wait_step(c, OP_THIS);
             return;
         }
-        if (fixed_key(c, kid[1], &id))
+        if (fixed_member(c, n, kid, &id))
             wait_named(c, OP_GET_METHOD, id);
         else {
             wait_step(c, OP_GET_METHOD_AT);
@@ -1451,7 +1456,7 @@ static void store(maker_t *c, uint32_t n, bool new)
     case N_MEMBER:
     case N_INDEX:
         kids(c, n, kid);
-        if (fixed_key(c, kid[1], &id)) {
+        if (fixed_member(c, n, kid, &id)) {
             wait_named(c, OP_PUT, id);
             wait_step(c, OP_SWAP);
         } else {
@@ -1994,11 +1999,8 @@ static void class(maker_t *c, uint32_t n)
     count -= 1u + derived;
     if (named)
         hint = id_of(c, kid[0]);
-    if (named) {
+    if (named)
         wait(c, WAIT_LEAVE, c->variables);
-        wait(c, DO_FIRST_NAME, hint);
-        wait_step(c, OP_DUP);
-    }
     wait_step(c, OP_POP);
     for (uint32_t i = count; i--; k = before(c, k)) {
         const js_node_t *m = &c->node[k];
@@ -2042,6 +2044,10 @@ static void class(maker_t *c, uint32_t n)
     if (!info) {
         c->trouble = NO_ROOM;
         return;
+    }
+    if (named) { /* What is static can already use the name. */
+        wait(c, DO_FIRST_NAME, hint);
+        wait_step1(c, OP_PICK, 1);
     }
     wait(c, DO_STEP, OP_CLASS | constant(c, info) << 8);
     kids(c, n, kid);
@@ -2486,9 +2492,9 @@ static uint32_t prologue(maker_t *c, uint32_t n)
     c->inner = false;
     lexicals(c, low, n, DECLARE, flags, 0);
     uint32_t late = c->variables - from;
-    bool keeps_arguments = flags && c->uses_arguments && !c->arrow && !variable(c, A_arguments) &&
-                           !(more & INFO_MODULE);
-    if (keeps_arguments)
+    bool has_arguments = c->uses_arguments && !c->arrow && !variable(c, A_arguments) &&
+                         !(more & (INFO_SCRIPT | INFO_MODULE));
+    if (has_arguments && flags)
         declare(c, A_arguments, flags);
     bool named = more & INFO_NAMED && !variable(c, c->info->name);
     if (named)
@@ -2506,12 +2512,17 @@ static uint32_t prologue(maker_t *c, uint32_t n)
         step(c, OP_SELF);
         set_name(c, c->info->name, false, true);
     }
-    if (keeps_arguments) {
-        c->arguments_slot = ++c->locals;
+    if (has_arguments) { /* Made when it is first needed, or at once for the functions inside. */
+        c->arguments_slot = c->locals++;
         if (c->locals > c->locals_most)
             c->locals_most = c->locals;
-        step1(c, OP_ARGUMENTS, c->arguments_slot - 1u);
-        set_name(c, A_arguments, false, true);
+        step1(c, OP_CLEAR, c->arguments_slot);
+        if (!c->trouble)
+            *c->out++ = 1;
+        if (flags) {
+            step1(c, OP_ARGUMENTS, c->arguments_slot);
+            set_name(c, A_arguments, false, true);
+        }
     }
     if ((more & (INFO_CLASS | INFO_DERIVED)) == INFO_CLASS)
         step(c, OP_FIELDS);
@@ -2562,7 +2573,7 @@ static void keep(maker_t *c)
     *code = (js_code_t){.head = HEAD(C_CODE, size + offsetof(js_code_t, byte) - 4),
                         .parameters = c->parameters,
                         .locals = c->locals_most,
-                        .stack = (uint16_t)(c->most + 2),
+                        .stack = (uint16_t)(c->most + 4), /* A step can call something. */
                         .length = c->length};
     while (size & 3)
         code->byte[size++] = 0;
@@ -2583,6 +2594,7 @@ bool js_compile(js_vm_t *vm, val_t info_cell, val_t scope_cell)
     const js_source_t *source = &vm->source[info->at >> 24];
     char *const limit = vm->limit;
     uint32_t gap = (uint32_t)(limit - vm->free), slack_more = 1;
+    const uint32_t whole_gap = gap;
     unsigned more = info->more;
     bool heap = false;
     /* In front of the nodes there has to be room for the cells that the function needs: names,
@@ -2602,7 +2614,7 @@ bool js_compile(js_vm_t *vm, val_t info_cell, val_t scope_cell)
             return js_throw(vm, B_SYNTAX_ERROR, j.error, V_NONE);
         }
         /* The steps begin before the nodes, as the first ones can take more than they give. */
-        uint32_t ahead = 256 + j.count * 2 * slack_more;
+        uint32_t ahead = (256 + j.count * 2 * slack_more + 3) & ~3u;
         if (!ok || (room - j.count) * sizeof *nodes < ahead + 512 + j.count)
             break;
         memmove((char *)nodes + ahead, nodes, j.count * sizeof *nodes);
@@ -2648,7 +2660,7 @@ bool js_compile(js_vm_t *vm, val_t info_cell, val_t scope_cell)
         else
             reserve *= 2;
     }
-    return js_room(vm, gap + gap / 4 + 4096);
+    return js_room(vm, whole_gap + 64); /* Any more than there was is worth a try. */
 }
 
 val_t js_info(js_vm_t *vm, uint32_t at, uint32_t behind, unsigned flags, uint32_t name,

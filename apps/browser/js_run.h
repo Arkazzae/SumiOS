@@ -15,6 +15,7 @@ enum { JS_SOURCES = 64 }; /* with the library, which is the first */
 
 typedef struct {
     void (*print)(void *of_host, const char *text, size_t size); /* print() of a script */
+    uint32_t (*random)(void *of_host);                           /* to begin Math.random() with */
 } js_host_t;
 
 /* Makes a machine in `block`, which starts at a multiple of 8. NULL when it is too small. */
@@ -25,9 +26,9 @@ js_vm_t *js_start(void *block, size_t size, const js_host_t *host, void *of_host
 bool js_load(js_vm_t *vm, const char *src, size_t size, bool module);
 
 typedef enum {
-    JS_DONE,  /* the script came to its end */
-    JS_MORE,  /* the steps are used up. Call js_run again to go on. */
-    JS_FAILED /* it threw something that nobody caught, or has to stop */
+    JS_RAN,    /* the script came to its end */
+    JS_PAUSED, /* the steps are used up. Call js_run again to go on. */
+    JS_FAILED  /* it threw something that nobody caught, or has to stop */
 } js_state_t;
 /* Runs at most about `steps` calls and turns of loops. */
 js_state_t js_run(js_vm_t *vm, uint32_t steps);

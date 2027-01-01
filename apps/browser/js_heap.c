@@ -288,7 +288,6 @@ void js_collect(js_vm_t *vm, bool drop)
 {
     const js_code_t *code = running(vm, vm->fp);
     size_t pc = code && vm->pc ? (size_t)(vm->pc - code->byte) : 0;
-    size_t again = code && vm->again ? (size_t)(vm->again - code->byte) : 0;
     js_set_limit(vm);
     if (drop)
         mark_running(vm, true);
@@ -300,9 +299,8 @@ void js_collect(js_vm_t *vm, bool drop)
     if (code) {
         code = running(vm, vm->fp);
         vm->pc = code->byte + pc;
-        vm->again = code->byte + again;
     }
-    vm->near_of = V_NONE;
+    vm->near_of = vm->length_of = V_NONE;
     vm->collections++;
     uint32_t live = (uint32_t)(vm->free - (char *)vm) + (uint32_t)((char *)vm->top - (char *)vm->sp);
     if (live > vm->most)
@@ -356,12 +354,14 @@ bool js_check(const js_vm_t *vm)
 /* clang-format off */
 static const struct { const char *p; uint32_t n; } fixed[] = {
 #define A(text) {#text, sizeof #text - 1},
+#define W(name, text) {text, sizeof text - 1},
 #define S(name, text) {text, sizeof text - 1},
 #include "js_names.h"
 #undef A
+#undef W
 #undef S
 };
-static const char letters[128] =
+static const char letters[] =
     "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"
     "\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f"
     " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_"
@@ -423,7 +423,7 @@ bool js_is_private(const js_vm_t *vm, val_t key)
 {
     uint32_t id = name_id(key);
     if ((key & 7) != V_NAME || id < NAMES_FIXED)
-        return false;
+        return (key & ~KEY_FLAGS) == (NAME(A_symbol_fields) | V_SYMBOL);
     const js_names_t *names = (const js_names_t *)(const void *)cell(vm, vm->root[ROOT_NAMES]);
     return names->name[id - NAMES_FIXED].size & NAME_PRIVATE;
 }
@@ -469,6 +469,11 @@ static bool more_names(js_vm_t *vm)
         *bucket = (uint16_t)(i + 1);
     }
     return true;
+}
+
+bool js_names_start(js_vm_t *vm)
+{
+    return more_names(vm);
 }
 
 static bool is_wide(const char *p, uint32_t n)
@@ -913,14 +918,18 @@ static uint32_t print_int(uint32_t n, char *out)
 uint32_t js_print_number(double x, char *out)
 {
     char text[32], *p = out;
-    if (isnan(x))
-        return (uint32_t)(stpcpy(out, "NaN") - out);
+    if (isnan(x)) {
+        memcpy(out, "NaN", 3);
+        return 3;
+    }
     if (x < 0) {
         *p++ = '-';
         x = -x;
     }
-    if (isinf(x))
-        return (uint32_t)(stpcpy(p, "Infinity") - out);
+    if (isinf(x)) {
+        memcpy(p, "Infinity", 8);
+        return (uint32_t)(p - out) + 8;
+    }
     if (x < 4294967296.0 && x == (uint32_t)x)
         return (uint32_t)(p - out) + print_int((uint32_t)x, p);
     /* As few digits as read back as the same number. 15 always hold what they say, except for
