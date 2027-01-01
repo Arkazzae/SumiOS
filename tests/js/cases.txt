@@ -1,0 +1,805 @@
+a=b
+/c/.test(d)
+if(a)/x{/.test(b)
+a=b/c/d
+x=a++/2;y=a--/2/1
+var r=/[/{]/g,s=/\/{/
+({}/1/2)
+f(function(){}/1)
+x=>({a:1})
+async x=>await x
+async(a,{b=1},[c,...d])=>{await a}
+({a=1}={})
+[{a=1}]=[{}]
+for(let [a,b] of c);
+for(const x in y){}
+for(var i=0,n=a.length;i<n;i++);
+for(let in {});
+for(async of=>1;;)break
+let
+x=1
+let a=1,b
+let=5
+var yield_=1,async=2,of=3,get=4,set=5,static_=6
+({get:1,set:2,async:3,get a(){return 1},set a(v){},async b(){},*c(){yield},async*d(){yield* e},[f]:1,'g':2,3:4,h,i(){}})
+class A extends (B,C){static #x=1;#y;static{this.z=1}get w(){return this.#y}static async*[q](){};constructor(){super()}static=1;get;set;async
+m(){}}
+a?.b?.[c]?.(d)
+a?.5:1
+a??b
+a**b**c
+a||b&&c|d^e&f==g<h<<i+j*k
+new a.b(c).d
+new (f())(1)
+new new A
+new.target_
+function f(){return new.target}
+function*g(){const x=yield;yield*x;yield
+1}
+`a${b+`c${{d:1}.d}`}e`
+tag`x${1}`.y
+'\u{41}\
+b'
+a={"b":1}["b"]
+label:for(;;){continue label}
+do x();while(y)z()
+if(a);else b
+try{}catch{}finally{}
+try{}catch({message:m}){}
+switch(a){case 1:case 2:b();break;default:c()}
+var {a,b:{c=1},...d}=e,[f,,g=2]=h
+function f(a,{b},c=function(){return"}"},...d){"use strict"}
+<!-- html
+a
+--> html
+0x1F+0b11+0o17+1_000+10n+.5+5.+1e3+1.e-2
+5..toString()
+1.0.toFixed()
+a=function(){}
+/re/g
+var a={}
+/re/
+x={valueOf:function(){return 1}}/2
+return_=1/2/1
+a.return/2/b
+a.if(b)/c/d
+while(1)/a"/.exec(b)
+(a,b)=>c,d
+(a)
+=>1
+()=>{}
+()
+(a,)
+(...a)
+a=>{}()
+import("x")
+import.meta
+import a from "b"
+await 1
+yield=1
+var a=1 var b
+a b
+{a:1,b:2}
+({a:1,b:2)
+if(a){b
+"abc
+/abc
+`abc
+'\
+function(){}
+class{}
+a+=b=c?d:e=>f
+!function(){}()
++function(){}/1
+typeof/a/
+void 0/1
+x=a?/b/:/c/
+({a}/1)
+a\u0062=1
+ünï=1;日本=2
+a = b /* } */ / c /* { */ / d
+return 1
+for(a of b,c);
+for(var a=1 in b);
+(async)=>1
+async()
+async(1)
+async
+function f(){}
+#x in a
+class A{#x;m(a){return #x in a}}
+a.#x
+delete a[b],c
+i
+++j
+a=[,]
+a=[,,1,]
+f(a,)
+f(,)
+[...a,...b]
+{}/a/g
+x={a}/b/g
+case_:1
+01+08
+"use strict";01
+x=y=>y/2
+x=(a,b)=>{}/1
+while(0){}/x{/.test(1)
+function f(){}/x{/.test(1)
+if(1){}else{}/x{/.test(1)
+a=`${function(){return '`}'}}`
+a={b(){}}/1
+a=class{}/1
+class A{static async*[Symbol.x](){}static get [a](){}static set b(c){}get=1;set=2;static static=3;async;static async=4;'x'=5;6=7;[a+b]=8;#p(){}get #q(){}static #r=9}
+class A{get⏎x(){}⏎static⏎y=1⏎get⏎*z(){}}
+class A{get x(){}set⏎y(z){}async⏎q(){}}
+class A{a=b in c;d=()=>{}/* */⏎e}
+class A extends f(){static{}}
+var A=class B extends(a,b){constructor(){super();super.x()}}
+a={async(){},get(){},set(){},await(){},static(){},of(){},new(){},typeof:1,if:2}
+a={async get(){},async*set(){},get async(){},set get(v){}}
+a={__proto__:null,"b":c,1:2,[d]:e,f,...g,h(){},}
+({a,b:{c,d:[e]},...f}=g)
+({a:b.c,d:e[f],g:(h),i:(j.k)}=l)
+[a.b,c[d],(e),...f]=g
+[a,[b,{c}]]=[[],[]]
+(({a})=>a)({a:1})
+({a,b})=>{}
+({a}={},[b]=[],...c)=>1
+([a.b])=>1
+({a:1})=>1
+((a))=>1
+(a,(b))=>1
+async({a=1})
+async({a=1})=>1
+async(a,b=1,...c)=>{}
+async a
+async()=>{}
+async(x)⏎=>1
+f({a=1})
+({a=1})
+(({a=1}))
+(({a=1}))=1
+({a=1}).b
+[{a=1}]
+[{a=1}].b
+!{a=1}
+!({a:1}={})
+({a:{b=1}})
+({a:{b=1}}={a:{}})
+({a=1}=b)=>1
+(a={b=1})=>1
+(a=({b=1}={}))=>1
+x={a=1}={}
+for({a=1}of b);
+for({a=1}in b);
+for({a=1};;);
+for([a,b]of c);
+for(a.b of c);
+for(f()of c);
+for(let{a}of b);
+for(const[a]=b;;);
+for(let of of c);
+for(let of c);
+for(of of of);
+for(async of=>1;;)break
+for(async of c);
+for(let;;)break
+for(let=1;;)break
+for(let.a in b);
+for(var a=1,b in c);
+for(a=b in c;;);
+for(a=(b in c);;)break
+for(a=[b in c];;)break
+for(a=x=>{b in c};;)break
+for(a=x=>b in c;;)break
+for(var a=x?b in c:d;;)break
+for(var a=function(){b in c};;)break
+for(const a;;);
+for(const a in b);
+f()=1
+f()++
+++f()
+(f())=1
+[f()]=1
+f()+=1
+for(f() in a);
+a?.b=1
+a?.b++
+delete a?.b
+new a?.b
+a?.b`c`
+new a`b`
+new a`b`()
+new a.b.c
+new a.b.c()
+new a[b](c)[d](e)
+new(a())(b)
+new(a().b)
+new function(){}
+new class{}
+new async
+new async(1)
+-a**b
+(-a)**b
+a**-b
+a**b**c
+typeof a**b
+++a**b
+a++**b
+a??b||c
+a||b??c
+(a||b)??c
+a??b&&c
+a??(b&&c)
+a??b??c
+a&&b||c&&d
+a?b:c?d:e
+a?b?c:d:e
+a?b,c:d
+a?(b,c):d
+a?b=c:d=e
+a?b=>c:d=>e
+a?(b)=>(c):d
+a?(b):c=>d
+a=b=c=d
+a=>b=>c=>d
+a=>({}).b
+a=>{}.b
+a=>{},b
+a=>{}+b
+a=>{}||b
+a||b=>c
+a=>{}?b:c
+a=>b,c
+a=>b+c
+a+b=>c
+a=b=>c
+(a)=b
+((a))=b
+({a})=b
+([a])=b
+(a,b)=c
+a+b=c
+!a=b
+a=!b
+a=yield
+a=await
+yield
+await
+let yield=1,await=2
+function*f(){yield a;yield*b;yield;yield⏎c;[yield];(yield);f(yield,yield a);a?yield:yield b;yield yield a;a=yield b}
+function*f(){1+yield}
+function*f(a=yield){}
+function*f(){void yield}
+function*f(){yield/a/g}
+function*f(){yield⏎/a/g}
+function*f(){yield in a}
+function*f(){yield⏎*a}
+function f(){yield:1}
+async function f(){await a;await b.c();for await(const x of y);await(a);-await a;await a}
+async function f(){await a**2}
+async function f(){(await a)**2;a**await b}
+async function f(){a=>await b}
+async function f(){async a=>await b}
+async function f(){await/a/g}
+async function f(){for await(a of b);for await(async of c);}
+async function f(){function await(){}}
+function f(){await/a/g}
+await/a/g
+yield/a/g
+of/a/g
+let/a/g
+async/a/g
+a/b/c/d
+a/b/(c/d)
+a++/b/c
+a--/b/c
+a=b⏎++c
+a⏎++⏎b
+a=b⏎(c)
+a=b⏎[c]
+a=b⏎/c/d
+if(a)/b/.c
+if(a){}/b/.c
+if(a){}else/b/.c
+while(a)/b/.c
+for(;;)/b/.c
+with(a)/b/.c
+do/b/.c⏎while(d)
+(a)/b/c
+a[b]/c/d
+a[if_]/c/d
+{a}/b/.c
+{}/b/.c
+;{}/b/.c
+({})/b/c
+x={}/b/c
+return_={}/b/c
+switch(a){case/b/:;case{}/c/d:}
+case_={}/b/c
+a=>{}⏎/b/.c
+function f(){return/a/}
+function f(){return{}/a/b}
+function f(){return⏎{}/a/}
+function f(){return a/b/c}
+function f(){a.return/b/c}
+function f(){throw/a/}
+function f(){throw⏎a}
+function f(){return 1./2/1}
+function f(){return[.../a/g.exec(b)]}
+function f(){return/[/]/.test(a)/2}
+function f(){return/a/ /2/1}
+function f(){return/a/g/2/1}
+function f(){return a/*b*//c/d}
+function f(){return/*b*//c/}
+function f(){return//b⏎/c/}
+function f(){if/*(*/(a)/*)*//}/.test(b)}
+function f(){x=/[}]/;y=/\}/;z=/}/}
+function f(){x="}";y='}';z=`}`;w=`${"}"}`;v=`\${`;u=`${`}`}}`}
+function f(){x=a/b;y="/}"}
+function f(){x=(a)/b;y="/}"}
+function f(){x=a[0]/b;y="/}"}
+function f(){x=a++/b;y="/}"}
+function f(){x={}/b;y="/}"}
+function f(){x={a:{}/b};y="/}"}
+function f(){if(a){}/}/.b}
+function f(){while(a)/}/.b}
+function f(){label:/}/.b}
+function f(){a=>/}/}
+function f(){a=b=>{}⏎/}/.c}
+function f(){a?/}/:/{/}
+function f(){a=!/}/}
+function f(){typeof/}/}
+function f(){"a"/b;"/}"}
+function f(){`a`/b;"/}"}
+function f(){`a${b}`/b;"/}"}
+function f(){class A{}/}/}
+function f(){x=class{}/2;"/}"}
+function f(){x=function(){}/2;"/}"}
+function f(){// }⏎}
+function f(){/* } */}
+function f(){/* // } */}
+function f(){// /* }⏎}
+function f(){/**/}
+function f(){/***/}
+function f(){/*/}*/}
+function f(){'\'}'}
+function f(){'\\'}
+function f(){"\"}"}
+function f(){"\⏎}"}
+function f(){"\\";'\\'}
+function f(){`\`}`}
+function f(){`\\`}
+function f(){`$`}
+function f(){`$$`}
+function f(){`{`}
+function f(){`}`}
+function f(){`{}${a}{`}
+function f(){`$${a}$`}
+function f(){`$\{`}
+function f(){`${{a:{}}}`}
+function f(){`${`${`${a}`}`}`}
+function f(){`${function(){return`}`}}`}
+function f(){`${/}/}`}
+function f(){`${a}/`/b}
+function f(){x=`a`.b/c/d}
+function f(a,a){}
+function f({a},{a}){}
+function f(a){let b;{let b}}
+throw a
+``
+`a`
+`${a}`
+`${a}${b}`
+`${`${`${a}`}`}`
+`${{}}`
+`${{a:{}}}`
+`${function(){}}`
+`${/}/}`
+`${"}"}`
+`\``
+`\${`
+`$`
+`$$${a}$`
+`{}`
+`}`
+`${a⏎}`
+`⏎`
+a`b``c`
+a`${b}`.c[d]`e`
+a`\u`
+/[/]/
+/[\]/]/
+/\//
+/\\/
+/a\⏎
+/
+/[⏎]/
+/(?<a>b)\k<a>/u
+/a/gimsuy
+/a/v
+/=/
+/=a/g
+a/=b
+a/=/b/
+a=/=/
+"\⏎"
+'\x41\u0041\u{41}\101\⏎b'
+"\u{}"
+'a⏎b'
+"«2028»"
+//«2028»a b
+//«2029»a=b
+/*«2028»*/--> a
+/*⏎*/--> a
+/**/--> a
+a--> b
+a⏎--> b
+--> a
+ --> a
+<!-- a
+a<!--b
+a<! --b
+#!/usr/bin/js
+#!/usr/bin/js⏎a
+ #!/usr/bin/js
+0
+0.
+.0
+0.0
+00
+08
+09.5
+0_1
+1_
+1__1
+1_1
+0b2
+0b
+0xg
+0xFn
+1n
+1.n
+1e1n
+01n
+1e+1
+1e
+1a
+1.a
+1..a
+1.0.a
+1 .a
+1.e1.a
+0..a
+a.\u0062
+\u0061
+\u{61}
+\u{110000}
+\u
+\u00
+\x61
+a\u0020b
+v\u0061r a
+({v\u0061r:1})
+({\u0061sync a(){}})
+\u0061sync()=>1
+ą=1
+a«a0»=«a0»b
+a«3000»=«2003»b
+«feff»a
+a«feff»=1
+a«200c»=1
+«20000»=1
+a.b.c.d.e
+a.if.else.while
+a.#b
+a[b][c]
+a(b)(c)
+a()()()
+a().b().c()
+a,b,c
+(a,b,c)
+a[b,c]
+a(b,c)
+a(b,)
+a(b,,c)
+a(...b,c)
+a(...b,...c)
+(...a,b)=>1
+(a,...b)=>1
+(a,...b,)=>1
+(a,)=>1
+(,a)=>1
+()
+()=>1
+()=>{}
+()⏎=>1
+(a⏎,b)=>1
+a⏎=>1
+var a
+var a,b=c
+var a=b,c
+var a b
+var
+var 1
+var a.b
+var[a]=b
+var[a]
+var{a}=b
+var{a}
+var{a:b}=c
+var{a:b.c}=d
+var{a:1}=b
+var[a.b]=c
+var[,a]=b
+var[...a]=b
+var[...a,b]=c
+var{a=1}=b
+var{a:{b=1}}=c
+let a
+let a;let a
+let⏎a
+let[a]=b
+const a
+const a=1
+const{a}=b
+const[a]
+if(a)b;else c
+if(a)b⏎else c
+if(a)b else c
+if(a){b}else{c}
+if(a);else if(b);else if(c);else;
+if(a);else if(b);else if(c);
+if(a)if(b);else;else;
+if(a)if(b);else if(c);else;else;
+if(a);else{if(b);}
+if a
+if(a)
+if()a
+else
+while(a)b
+while()a
+do a;while(b)
+do a⏎while(b)
+do a while(b)
+do{a}while(b)c
+do;while(a)b
+for(;;)a
+for(;;)
+for(a;b;c)d
+for(a;b)c
+for(a)b
+for(a,b;c,d;e,f)g
+for(var a;b;)c
+for(a in b)c
+for(a of b)c
+for(a of b,c)d
+for(a in b,c)d
+for(1 in b)c
+for(var a of b)c
+for(var a=1 of b)c
+for(let a=1 in b)c
+for(var[a]=1 in b)c
+a:b
+a:b:c
+a:
+a:{}
+a:function f(){}
+a:while(b){continue a;break a}
+(a):b
+break
+continue
+a:{break a}
+switch(a){}
+switch(a){case b:}
+switch(a){case b:c;d;case e:default:f;case g:}
+switch(a){b}
+switch(a){default:default:}
+switch a{}
+try{}
+try{}catch{}
+try{}catch(a){}
+try{}catch({a}){}
+try{}catch([a]){}
+try{}catch({a=1}){}
+try{}catch(a.b){}
+try{}catch(){}
+try{}finally{}
+try{}catch(a){}finally{}
+try a;catch(b){}
+debugger
+debugger;
+debugger a
+with(a)b
+function f(){}
+function(){}
+function*f(){}
+function f(){}f()
+function f(){}()
+(function(){})()
+(function(){}())
+!function(){}()
+function f(a){}
+function f(a,){}
+function f(,){}
+function f(a,b){}
+function f(a b){}
+function f(a=1,{b,c:[d]},...e){}
+function f({a=1}){}
+function f([{a=1}]){}
+function f(a={b=1}){}
+function f(...a,b){}
+function f(...[a,b]){}
+function f(a.b){}
+function f((a)){}
+function f(1){}
+function f{}
+function f()a
+function f(){
+function f(){}}
+async function f(){}
+async function*f(){}
+async function(){}
+async⏎function f(){}
+(async function(){})()
+(async()=>{})()
+class A{}
+class A{a(){}}
+class A{a(){}b(){}}
+class A{a(){},b(){}}
+class A{a:1}
+class A{a}
+class A{a b}
+class A{a;b}
+class A{a=1}
+class A{a=1,b}
+class A{constructor(){}constructor(){}}
+class A extends B{}
+class A extends B,C{}
+class A extends(B,C){}
+class A extends B.C{}
+class A extends{}{}
+class A extends function(){}{}
+class A extends a=>b{}
+class A extends!a{}
+class A extends a+b{}
+class A extends new B{}
+class{}
+class A{static}
+class A{static a}
+class A{static a(){}}
+class A{static{a}}
+class A{static{return}}
+class A{static(){}}
+class A{get(){}}
+class A{get a(){}}
+class A{get a}
+class A{get a(){}set a(b){}}
+class A{async a(){}}
+class A{async⏎a(){}}
+class A{*a(){}}
+class A{#a;b(){this.#a;#a in this}}
+class A{#a=1;static b(c){return c?.#a}}
+class A{'a'(){}1(){}[a](){}}
+class A{a=function(){}.b}
+class A{a=class{b=1}}
+({a:1}).a
+({a(){}})
+({a(){},b(){}})
+({a(){}b(){}})
+({get a(){}})
+({get a})
+({get:1})
+({get})
+({get(){}})
+({a:1,a:2})
+({1:1,'a':2})
+({1})
+({'a'})
+({[a]})
+({[a]:1})
+({[a](){}})
+({get[a](){}})
+({async*[a](){}})
+({a b})
+({,})
+({a,})
+({a,,b})
+({...a})
+({...a,...b})
+({if})
+({if:1})
+({if(){}})
+({a:function(){}.b})
+({a:function b(){}})
+({a:class{}})
+super.a
+super()
+function f(){super.a}
+({a(){super.b}})
+this
+this=1
+null.a
+true?false:null
+a in b
+a in b in c
+a instanceof b
+a instanceof b in c
+!a in b
+!(a in b)
+typeof a
+typeof typeof a
+typeof(a)
+void 0
+delete a.b
+- -a
+--a
+---a
+- --a
+a- -b
+a--b
+a+ +b
+a+++b
+a++ +b
+a+ ++b
+a++b
+~a
+!!a
++!a
+import(a)
+import(a,b)
+import()
+new import(a)
+import a from"b"
+export default a
+export{a}
+enum
+a@b
+a#b
+a\
+\
+«0»
+"«0»"
+]
+)
+}
+{
+(
+[
+,
+;
+;;
+.
+...
+..
+a.
+a..b
+a...b
+?
+a?
+a?b
+a?b:
+a?b c
+:
+=
+==
+a==b!=c===d!==e
+a<b>c<=d>=e
+a<<b>>c>>>d
+a<<=b
+a>>=b
+a>>>=b
+a**=b
+a&&=b
+a||=b
+a??=b
+a&=b|c^d
+a|=b
+a^=b
+a%=b%c
+a-=b
+a*=b*c
+a*b%c/d
+a|b||c
+a&b&&c

@@ -2,9 +2,11 @@
 #include "js_scan.h"
 #include <string.h>
 
+/* clang-format off */
 #define A KIND_NAME
 #define D KIND_DIGIT
 #define H KIND_HIGH
+#define H8 H, H, H, H, H, H, H, H
 const uint8_t js_kinds[256] = {
     [0] = KIND_ZERO, ['\t'] = KIND_SPACE, ['\n'] = KIND_LINE, ['\v'] = KIND_SPACE,
     ['\f'] = KIND_SPACE, ['\r'] = KIND_LINE, [' '] = KIND_SPACE, ['!'] = KIND_NOT,
@@ -19,13 +21,12 @@ const uint8_t js_kinds[256] = {
     ['`'] = KIND_TEMPLATE,
     ['a'] = A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A, A,
     ['{'] = KIND_LBRACE, ['|'] = KIND_OR, ['}'] = KIND_RBRACE, ['~'] = KIND_TILDE,
-    [128] = H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H,
-    [160] = H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H,
-    [192] = H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H,
-    [224] = H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H, H};
+    [128] = H8, H8, H8, H8, H8, H8, H8, H8, H8, H8, H8, H8, H8, H8, H8, H8};
 #undef A
 #undef D
 #undef H
+#undef H8
+/* clang-format on */
 
 void js_index_plain(const char *from, uint16_t *masks, unsigned blocks)
 {
@@ -119,14 +120,14 @@ const char *js_brackets_plain(js_walk_t *w)
 
 #ifdef __XTENSA__
 /* A comparison leaves 0 or -1 in each byte. Its products with these weights add up to the mask. */
-#define NONE 0, 0, 0, 0, 0, 0, 0, 0
+#define NONE    0, 0, 0, 0, 0, 0, 0, 0
 #define WEIGHTS -1, -2, -4, -8, -16, -32, -64, -128
-__attribute__((used, aligned(16))) static const signed char js_weights[] = {WEIGHTS, NONE,
-                                                                            NONE, WEIGHTS};
+__attribute__((used, aligned(16))) static const signed char js_weights[] = {WEIGHTS, NONE, NONE,
+                                                                            WEIGHTS};
 /* What js_index compares with, in the order its loop needs it. */
 __attribute__((used, aligned(16))) static const signed char js_marks[][16] = {
-    JS_X16('"'), JS_X16('/'), JS_X16('`'), JS_X16('z'), JS_X16('\\'), JS_X16('&'), JS_X16('*'),
-    {WEIGHTS, NONE}, {NONE, WEIGHTS}};
+    JS_X16('"'), JS_X16('/'), JS_X16('`'),     JS_X16('z'),    JS_X16('\\'),
+    JS_X16('&'), JS_X16('*'), {WEIGHTS, NONE}, {NONE, WEIGHTS}};
 
 __asm__("    .text\n"
         "    .align 4\n"
@@ -143,26 +144,26 @@ __asm__("    .text\n"
         "    movi a8, 0\n"
         "    loopnez a4, .Lindexed\n"
         "    ee.vld.128.ip q0, a2, 16\n"
-        "    ee.vld.128.ip q3, a5, 16\n"     /* \ */
+        "    ee.vld.128.ip q3, a5, 16\n" /* \ */
         "    ee.vcmp.eq.s8 q1, q0, q4\n"
         "    ee.vcmp.eq.s8 q2, q0, q5\n"
         "    ee.vcmp.eq.s8 q3, q0, q3\n"
         "    ee.orq q1, q1, q2\n"
         "    ee.vcmp.eq.s8 q2, q0, q6\n"
         "    ee.orq q1, q1, q3\n"
-        "    ee.vld.128.ip q3, a5, 16\n"     /* & */
+        "    ee.vld.128.ip q3, a5, 16\n" /* & */
         "    ee.orq q1, q1, q2\n"
         "    ee.vcmp.gt.s8 q2, q0, q7\n"
         "    ee.vcmp.gt.s8 q3, q0, q3\n"
         "    ee.orq q1, q1, q2\n"
-        "    ee.vld.128.ip q2, a5, 16\n"     /* * */
+        "    ee.vld.128.ip q2, a5, 16\n" /* * */
         "    ee.vcmp.lt.s8 q2, q0, q2\n"
-        "    ee.vld.128.ip q0, a5, 16\n"     /* the weights of the first half */
+        "    ee.vld.128.ip q0, a5, 16\n" /* the weights of the first half */
         "    ee.andq q2, q2, q3\n"
         "    ee.orq q1, q1, q2\n"
         "    ee.zero.accx\n"
         "    ee.vmulas.s8.accx q1, q0\n"
-        "    ee.vld.128.ip q0, a5, -64\n"    /* and of the second */
+        "    ee.vld.128.ip q0, a5, -64\n" /* and of the second */
         "    ee.srs.accx a6, a8, 0\n"
         "    ee.zero.accx\n"
         "    ee.vmulas.s8.accx q1, q0\n"
@@ -223,7 +224,7 @@ __asm__("    .text\n"
         "    ee.orq q1, q1, q2\n"
         "    ee.orq q1, q1, q0\n"
         "    ee.zero.accx\n"
-        "    ee.vmulas.s8.accx q1, q1\n"     /* how many of the 16 */
+        "    ee.vmulas.s8.accx q1, q1\n" /* how many of the 16 */
         "    ee.srs.accx a9, a8, 0\n"
         "    bnez a9, .Lblock\n"
         ".Lnowhere:\n"
@@ -242,7 +243,7 @@ __asm__("    .text\n"
         "    neg a10, a9\n"
         "    and a9, a9, a10\n"
         "    nsau a9, a9\n"
-        "    movi a10, 15\n"                 /* 31 - 16: a2 is behind the block */
+        "    movi a10, 15\n" /* 31 - 16: a2 is behind the block */
         "    sub a9, a10, a9\n"
         "    add a2, a2, a9\n"
         "    minu a2, a2, a3\n"
@@ -263,8 +264,8 @@ __asm__("    .text\n"
         "    l32i a6, a2, 16\n"
         "    l32i a7, a2, 20\n"
         "    l32i a15, a2, 28\n"
-        "    movi a13, 41\n"                 /* ) */
-        "    movi a14, 46\n"                 /* / */
+        "    movi a13, 41\n" /* ) */
+        "    movi a14, 46\n" /* / */
         ".Lon:\n"
         "    beqz a3, .Lempty\n"
         ".Lmark:\n"
@@ -277,15 +278,15 @@ __asm__("    .text\n"
         "    addi a9, a9, -40\n"
         "    beqz a9, .Lopen\n"
         "    beqi a9, 1, .Lclose\n"
-        "    beqi a9, -1, .Lquote\n"         /* ' */
+        "    beqi a9, -1, .Lquote\n" /* ' */
         "    addi a11, a9, 6\n"
-        "    beqz a11, .Lquote\n"            /* \" */
+        "    beqz a11, .Lquote\n" /* \" */
         "    addi a11, a9, -83\n"
-        "    beqz a11, .Lbrace\n"            /* { */
-        "    beqi a11, 2, .Lunbrace\n"       /* } */
-        "    beqi a9, 7, .Lleave\n"          /* / */
+        "    beqz a11, .Lbrace\n"      /* { */
+        "    beqi a11, 2, .Lunbrace\n" /* } */
+        "    beqi a9, 7, .Lleave\n"    /* / */
         "    addi a11, a9, -56\n"
-        "    bnez a11, .Lon\n"               /* anything but ` */
+        "    bnez a11, .Lon\n" /* anything but ` */
         ".Lleave:\n"
         "    s32i a3, a2, 0\n"
         "    s32i a4, a2, 4\n"
@@ -298,8 +299,8 @@ __asm__("    .text\n"
         "    l8ui a10, a11, 0\n"
         "    sub a11, a8, a15\n"
         "    addi a10, a10, -1\n"
-        "    bltui a10, 32, .Lleave\n"       /* a space or the end of a line */
-        "    beq a10, a14, .Lleave\n"        /* maybe a comment */
+        "    bltui a10, 32, .Lleave\n" /* a space or the end of a line */
+        "    beq a10, a14, .Lleave\n"  /* maybe a comment */
         "    beq a6, a7, .Lleave\n"
         "    addi a6, a6, -8\n"
         "    s32i a13, a6, 0\n"
@@ -332,11 +333,11 @@ __asm__("    .text\n"
         "    addi a6, a6, -8\n"
         "    addi a10, a10, -40\n"
         "    beqz a10, .Lround\n"
-        "    movi a10, 125\n"                /* } */
+        "    movi a10, 125\n" /* } */
         "    s32i a10, a6, 0\n"
         "    s32i a11, a6, 4\n"
         "    j .Lon\n"
-        ".Lround:\n"                         /* The node of the ( is still here, with its `at`. */
+        ".Lround:\n" /* The node of the ( is still here, with its `at`. */
         "    movi a10, 125 + 256\n"
         "    s32i a10, a6, 0\n"
         "    j .Lon\n"
@@ -350,7 +351,7 @@ __asm__("    .text\n"
         "    addi a8, a8, 1\n"
         "    j .Lleave\n"
 
-        ".Lquote:\n"                         /* If this fails, the walk stays behind the quote. */
+        ".Lquote:\n" /* If this fails, the walk stays behind the quote. */
         "    s32i a3, a2, 0\n"
         "    s32i a4, a2, 4\n"
         "    s32i a5, a2, 8\n"
@@ -368,7 +369,7 @@ __asm__("    .text\n"
         "    beq a11, a9, .Lon\n"
         "    addi a11, a11, -52\n"
         "    bnez a11, .Linside\n"
-        "    bbsi a10, 15, .Lstuck\n"        /* \\, which makes the next byte mean nothing */
+        "    bbsi a10, 15, .Lstuck\n" /* \\, which makes the next byte mean nothing */
         "    slli a10, a10, 1\n"
         "    or a3, a3, a10\n"
         "    xor a3, a3, a10\n"
@@ -494,7 +495,8 @@ static bool keyword(const js_t *j, uint32_t at, const char *words)
     return false;
 }
 
-/* The words before a value, each behind its length, and those before the brackets of a statement. */
+/* The words before a value, each behind its length, and those before the brackets of a statement.
+ */
 static const char leads[] = "\6return\6typeof\4case\2do\4else\2in\12instanceof\3new\4void"
                             "\6delete\5throw\2of\5yield\5await";
 static const char ends[] = ";{})]\"'`"; /* A value or statement ends with these. */
@@ -632,13 +634,14 @@ const char *js_skip(js_t *j, const char *p)
                 /* When a bracket closed right before, its node is still below the open ones. */
                 last = before(j, p, &note);
                 c = last ? j->src[last - 1] : ';';
-                bool divides = c == ')'   ? !keyword(j, w.open[-1].at, heads)
-                               : c == '}' ? object(j, &w.open[-1])
-                               : js_kinds[(uint8_t)c] & KIND_NAME ? !keyword(j, last, leads)
-                                          : strchr("]\"'`", c) || j->src + last == value ||
-                                                (c == '.' && last > 1 && digit(j->src[last - 2])) ||
-                                                (last > 1 && (c == '+' || c == '-') &&
-                                                 j->src[last - 2] == c);
+                bool divides =
+                    c == ')'   ? !keyword(j, w.open[-1].at, heads)
+                    : c == '}' ? object(j, &w.open[-1])
+                    : js_kinds[(uint8_t)c] & KIND_NAME
+                        ? !keyword(j, last, leads)
+                        : strchr("]\"'`", c) || j->src + last == value ||
+                              (c == '.' && last > 1 && digit(j->src[last - 2])) ||
+                              (last > 1 && (c == '+' || c == '-') && j->src[last - 2] == c);
                 p = divides ? NULL : regex(p, end);
                 if (p) {
                     value = p;

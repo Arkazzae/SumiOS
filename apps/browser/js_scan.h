@@ -4,6 +4,7 @@
 #include "js.h"
 
 /* What a byte is to js.c: a token of its own below KIND_SPACE, or how to go on. */
+/* clang-format off */
 enum {
     KIND_BAD, KIND_LBRACE, KIND_RBRACE, KIND_LPAREN, KIND_RPAREN, KIND_LBRACK, KIND_RBRACK,
     KIND_SEMI, KIND_COMMA, KIND_COLON, KIND_TILDE, KIND_TEMPLATE, KIND_SPACE, KIND_LINE, KIND_QUOTE,
@@ -11,13 +12,14 @@ enum {
     KIND_AND, KIND_OR, KIND_XOR, KIND_LESS, KIND_MORE, KIND_QUESTION, KIND_HASH, KIND_BACKSLASH,
     KIND_HIGH, KIND_ZERO, KIND_NAME = 128, KIND_DIGIT = 192
 };
+/* clang-format on */
 extern const uint8_t js_kinds[256];
 
 /* Three bytes to look for, each 16 times. */
 typedef struct {
     _Alignas(16) char a[16], b[16], c[16];
 } js_set_t;
-#define JS_X16(c) {c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c}
+#define JS_X16(c)       {c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c}
 #define JS_SET(a, b, c) {JS_X16(a), JS_X16(b), JS_X16(c)}
 
 /* The first byte from `p` on that is in the set, or `end`. Whole blocks of 16 that hold a byte of
@@ -40,8 +42,8 @@ typedef struct {
 } js_walk_t;
 
 /* Go on over brackets and plain strings. Each bracket that opens leaves a node with the sign that
- * closes it as `kind`, and in `at` how much of the source stands before it. For a { right behind ( )
- * that is what stands before these, and op is 1.
+ * closes it as `kind`, and in `at` how much of the source stands before it. For a { right behind (
+ * ) that is what stands before these, and op is 1.
  *
  * Ends at a mark that takes more thought, with the walk behind it, or with NULL when the masks are
  * used up, or behind the } that brings `open` back to `base`. */
@@ -65,7 +67,7 @@ static inline const char *js_name(const char *p)
 #ifdef __XTENSA__
     unsigned a, b;
     const uint8_t *table = js_kinds;
-    /* Two bytes a turn. Each is looked up while the next one loads. */
+    /* Two bytes a turn. Each is looked up while the next one loads, so nothing waits for a load. */
     __asm__("    l8ui %1, %0, 0\n"
             "1:  add %1, %1, %3\n"
             "    l8ui %2, %0, 1\n"
@@ -74,10 +76,9 @@ static inline const char *js_name(const char *p)
             "    bbci %1, 7, 2f\n"
             "    l8ui %1, %0, 2\n"
             "    l8ui %2, %2, 0\n"
-            "    addi %0, %0, 1\n"
-            "    bbci %2, 7, 2f\n"
-            "    addi %0, %0, 1\n"
-            "    j 1b\n"
+            "    addi %0, %0, 2\n"
+            "    bbsi %2, 7, 1b\n"
+            "    addi %0, %0, -1\n"
             "2:\n"
             : "+&a"(p), "=&a"(a), "=&a"(b)
             : "a"(table)

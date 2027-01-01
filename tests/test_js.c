@@ -24,8 +24,12 @@ static char *printed(const char *text, size_t size, bool module)
     FILE *out = open_memstream(&made, &length);
     js_t j;
     if (js_parse(&j, src, size, nodes, ROOM, module)) {
-        js_print_t w = {.out = out, .src = src, .size = size, .room = nodes + j.count,
-                        .left = ROOM - j.count, .module = module};
+        js_print_t w = {.out = out,
+                        .src = src,
+                        .size = size,
+                        .room = nodes + j.count,
+                        .left = ROOM - j.count,
+                        .module = module};
         js_print(&w, &nodes[j.count - 1]);
         j.error = w.error;
         j.error_at = w.error_at;
@@ -88,7 +92,9 @@ static void test_values(void)
         {"a=b\n/c/g", "(a=(b / c / g));"},
         {"1..a+.5.b+0x1f.c+1e3.d+2n", "(1. .a + .5 .b + 0x1f .c + 1e3 .d + 2n);"},
         {"\\u0061b.\\u{62}+\xc4\x87", "(\\u0061b.\\u{62} + \xc4\x87);"},
-        {"a\xc2\xa0=\xe2\x80\xa8" "b\xef\xbb\xbf", "(a=b);"},
+        {"a\xc2\xa0=\xe2\x80\xa8"
+         "b\xef\xbb\xbf",
+         "(a=b);"},
         {"new.target", "new.target;"},
         {"import(a).b", "import(a).b;"},
         {"let=let+of+get", "(let=(let + of + get));"},
@@ -114,7 +120,8 @@ static void test_statements(void)
         {"while(a)with(b)c", "while(a)with(b)c;"},
         {"switch(a){case b:case c:d;break;default:e}",
          "switch(a){case b:case c:d;break ;default:e;}"},
-        {"try{a}catch{b}try{}catch({c}){}finally{d}", "try{a;}catch{b;}\ntry{}catch({c}){}finally{d;}"},
+        {"try{a}catch{b}try{}catch({c}){}finally{d}",
+         "try{a;}catch{b;}\ntry{}catch({c}){}finally{d;}"},
         {"function a(b,...[c]){return\nb}async function*d(){for await(e of f);}",
          "function a(b,...[c]){return ;\nb;}\nasync function* d(){for await(e of f);}"},
         {"class a{b(){return super.b/1}}/}/.c", "class a{b(){return (super.b / 1);}}\n/}/.c;"},
@@ -229,7 +236,8 @@ static void few_nodes(const char *src, size_t size, bool module)
         js_node_t *few = malloc((room + !room) * sizeof *few);
         bool same = js_parse(&j, src, size, few, room, module);
         CHECK(same ? ok && j.count == whole.count && !memcmp(few, nodes, j.count * sizeof *few)
-                   : j.full || (!ok && !strcmp(j.error, whole.error) && j.error_at == whole.error_at));
+                   : j.full ||
+                         (!ok && !strcmp(j.error, whole.error) && j.error_at == whole.error_at));
         free(few);
     }
 }

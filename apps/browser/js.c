@@ -7,6 +7,7 @@
 #include "js_scan.h"
 #include <string.h>
 
+/* clang-format off */
 enum {
     T_EOF, T_LBRACE, T_RBRACE, T_LPAREN, T_RPAREN, T_LBRACK, T_RBRACK, T_SEMI, T_COMMA, T_COLON,
     T_TILDE, T_TEMPLATE, /* so far as in js_kinds */
@@ -19,12 +20,18 @@ enum {
     T_INSTANCEOF, T_NEW, T_NULL, T_RETURN, T_SUPER, T_SWITCH, T_THIS, T_THROW, T_TRUE, T_TRY,
     T_TYPEOF, T_VAR, T_VOID, T_WHILE, T_WITH
 };
+/* clang-format on */
 _Static_assert(T_TEMPLATE == (int)KIND_TEMPLATE && T_COMMA == (int)KIND_COMMA, "js_kinds");
 
 /* Statements inside each other, each with 80 bytes of stack: less than 7 KB for all. */
 enum { DEEPEST = 80 };
-enum { ASSIGNING, NULLISH, OR, AND, BIT_OR, XOR, BIT_AND, EQUAL, COMPARE, SHIFT, SUM, PRODUCT, POWER,
-       PREFIX, NEWEST }; /* How strongly a sign binds. */
+/* How strongly a sign binds. */
+/* clang-format off */
+enum {
+    ASSIGNING, NULLISH, OR, AND, BIT_OR, XOR, BIT_AND, EQUAL, COMPARE, SHIFT, SUM, PRODUCT, POWER,
+    PREFIX, NEWEST
+};
+/* clang-format on */
 enum { IN_ASYNC = 1, IN_GENERATOR = 2, IN_FUNCTION = 4, FLAGS_AT = 5 };
 
 static bool failed(js_t *j, const char *why)
@@ -100,14 +107,17 @@ static inline uint32_t here(const js_t *j)
 
 /* The words from T_AS on. Two letters and the length say which one a name could be: no two of these
  * share a place. */
+/* clang-format off */
 static const char texts[][11] = {
     "as", "async", "await", "from", "get", "let", "of", "set", "static", "yield", "break", "case",
     "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "export",
     "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new",
     "null", "return", "super", "switch", "this", "throw", "true", "try", "typeof", "var", "void",
     "while", "with"};
+/* clang-format on */
 #define PLACE(a, b, n) (((a) + 13 * (b) + 11 * (n)) & 127)
 #define AT(a, b, n)    [PLACE(a, b, n)]
+/* clang-format off */
 static const uint8_t places[128] = {
     AT('a', 's', 2) = T_AS, AT('a', 's', 5) = T_ASYNC, AT('a', 'w', 5) = T_AWAIT,
     AT('f', 'r', 4) = T_FROM, AT('g', 'e', 3) = T_GET, AT('l', 'e', 3) = T_LET,
@@ -124,6 +134,7 @@ static const uint8_t places[128] = {
     AT('t', 'h', 4) = T_THIS, AT('t', 'h', 5) = T_THROW, AT('t', 'r', 4) = T_TRUE,
     AT('t', 'r', 3) = T_TRY, AT('t', 'y', 6) = T_TYPEOF, AT('v', 'a', 3) = T_VAR,
     AT('v', 'o', 4) = T_VOID, AT('w', 'h', 5) = T_WHILE, AT('w', 'i', 4) = T_WITH};
+/* clang-format on */
 
 /* T_NAME or one of the words. */
 static inline int word(const char *p, size_t n)
@@ -759,6 +770,7 @@ enum { LIST = 1, NO_IN = 2, ALONE = 4 };
  * nothing more sticks to it, where the last open node says what the value was for. */
 static void value(js_t *j, int how)
 {
+    static const js_set_t in_template = JS_SET('`', '$', '\\');
     js_node_t *const bottom = j->open, *e;
     const char *p;
     uint32_t at;
@@ -767,12 +779,12 @@ static void value(js_t *j, int how)
     bool async = false, last;
     push(j, N_EMPTY, how, 0, 0);
 #define OPEN(kind, op, kids, at) push(j, kind, op, kids, at)
-#define ROOT (&j->out[-1])
-#define SIGN(node) ((unsigned)(node)->kind - N_UNARY <= N_NEW - N_UNARY)
-#define WRONG(why)      \
-    do {                \
-        failed(j, why); \
-        goto out;       \
+#define ROOT                     (&j->out[-1])
+#define SIGN(node)               ((unsigned)(node)->kind - N_UNARY <= N_NEW - N_UNARY)
+#define WRONG(why)                                                                                 \
+    do {                                                                                           \
+        failed(j, why);                                                                            \
+        goto out;                                                                                  \
     } while (0)
 start:
     at = here(j);
@@ -896,7 +908,7 @@ start:
         next(j);
         goto start;
     case T_TEMPLATE:
-        goto template;
+        goto template_value;
     case T_LPAREN:
         OPEN(N_PAREN, 0, 0, at);
         next(j);
@@ -920,7 +932,7 @@ start:
         flags = 0;
         goto function;
     case T_CLASS:
-        goto class;
+        goto class_value;
     case T_NEW:
         next(j);
         if (j->t == T_DOT) {
@@ -1011,7 +1023,7 @@ suffix:
         if (chain)
             WRONG("?. before a template");
         OPEN(N_TAGGED, 0, 2, here(j));
-        goto template;
+        goto template_value;
     case T_STEP:
         if (j->line)
             break;
@@ -1054,8 +1066,9 @@ suffix:
                 WRONG("this cannot be counted");
             done(j, e->kind, e->op, e->kind == N_BINARY ? 2 : 1);
         }
-        if (flags <= AND && (kind == JS_NULLISH ? ROOT->kind == N_BINARY && (ROOT->op == JS_OR || ROOT->op == JS_AND)
-                                                : e->kind == N_BINARY && e->op == JS_NULLISH))
+        if (flags <= AND && (kind != JS_NULLISH ? e->kind == N_BINARY && e->op == JS_NULLISH
+                                                : ROOT->kind == N_BINARY &&
+                                                      (ROOT->op == JS_OR || ROOT->op == JS_AND)))
             WRONG("?? with || or && needs brackets");
         OPEN(N_BINARY, kind, flags, here(j));
         next(j);
@@ -1296,15 +1309,14 @@ element: /* Of a list in brackets that can end here. */
     }
     goto start;
 
-template:
+template_value:
     OPEN(N_TEMPLATE, 0, 0, here(j));
     inside++;
-text: {
-    static const js_set_t ends = JS_SET('`', '$', '\\');
+text:
     p = j->tok + 1;
     emit(j, N_TEXT, 0, 0, (uint32_t)(p - j->src));
     for (;; p += *p == '\\' ? 2 : 1) {
-        p = js_find(p, j->end, &ends);
+        p = js_find(p, j->end, &in_template);
         if (p >= j->end)
             WRONG("a template without an end");
         if (*p == '`' || (*p == '$' && p[1] == '{'))
@@ -1326,7 +1338,6 @@ text: {
     if (j->open->kind == N_TAGGED)
         done(j, N_TAGGED, 0, 2);
     goto suffix;
-}
 
 function: /* At the word, with F_ASYNC in flags when that came before. */
     next(j);
@@ -1369,7 +1380,7 @@ parameter:
     chain = 0;
     goto suffix;
 
-class:
+class_value:
     OPEN(N_CLASS, 0, 1, at);
     next(j);
     if (name_like(j->t)) {
@@ -1444,9 +1455,11 @@ property: /* Of an object, or of a class. */
     }
     if (j->t < T_NAME && j->t != T_STRING && j->t != T_NUMBER && j->t != T_PRIVATE)
         WRONG("no name of a property");
-    emit(j, j->t >= T_NAME ? N_NAME : j->t == T_STRING ? N_STRING : j->t == T_NUMBER ? N_NUMBER
-                                                                                     : N_PRIVATE,
-         0, 0, here(j));
+    kind = j->t >= T_NAME     ? N_NAME
+           : j->t == T_STRING ? N_STRING
+           : j->t == T_NUMBER ? N_NUMBER
+                              : N_PRIVATE;
+    emit(j, kind, 0, 0, here(j));
     next(j);
 named: /* Behind the name. The open node has the kind and flags. */
     e = j->open;
@@ -1582,7 +1595,7 @@ static uint32_t statements(js_t *j)
     return n;
 }
 
-/* As a statement of its own, so that nothing but statement() is on the stack between two of them. */
+/* As a statement of its own, so that between two of them only statement() takes stack. */
 static void block(js_t *j)
 {
     if (j->t != T_LBRACE)
@@ -1900,8 +1913,13 @@ static void statement(js_t *j)
 static void begin(js_t *j, const char *src, size_t size, js_node_t *nodes, uint32_t room,
                   bool module)
 {
-    *j = (js_t){.src = src, .end = src + size, .p = src, .node = nodes, .out = nodes,
-                .open = nodes + room, .module = module};
+    *j = (js_t){.src = src,
+                .end = src + size,
+                .p = src,
+                .node = nodes,
+                .out = nodes,
+                .open = nodes + room,
+                .module = module};
 }
 
 static bool finished(js_t *j, uint32_t n, uint32_t at)

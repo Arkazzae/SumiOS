@@ -20,16 +20,43 @@ typedef struct {
 
 static void js_print(js_print_t *w, const js_node_t *n);
 
-static const char *const js_signs[] = {
-    [JS_NULLISH] = "??", [JS_OR] = "||", [JS_AND] = "&&", [JS_BIT_OR] = "|", [JS_XOR] = "^",
-    [JS_BIT_AND] = "&", [JS_SAME] = "===", [JS_DIFFERENT] = "!==", [JS_EQUAL] = "==",
-    [JS_UNEQUAL] = "!=", [JS_LESS] = "<", [JS_MORE] = ">", [JS_LESS_EQUAL] = "<=",
-    [JS_MORE_EQUAL] = ">=", [JS_IN] = "in", [JS_INSTANCEOF] = "instanceof", [JS_LEFT] = "<<",
-    [JS_RIGHT] = ">>", [JS_RIGHT_ZERO] = ">>>", [JS_ADD] = "+", [JS_SUB] = "-", [JS_MUL] = "*",
-    [JS_DIV] = "/", [JS_MOD] = "%", [JS_POWER] = "**", [JS_NOT] = "!", [JS_INVERT] = "~",
-    [JS_TYPEOF] = "typeof", [JS_VOID] = "void", [JS_DELETE] = "delete", [JS_THIS] = "this",
-    [JS_NULL] = "null", [JS_TRUE] = "true", [JS_FALSE] = "false", [JS_SUPER] = "super",
-    [JS_NEW_TARGET] = "new.target", [JS_IMPORT_META] = "import.meta"};
+static const char *const js_signs[] = {[JS_NULLISH] = "??",
+                                       [JS_OR] = "||",
+                                       [JS_AND] = "&&",
+                                       [JS_BIT_OR] = "|",
+                                       [JS_XOR] = "^",
+                                       [JS_BIT_AND] = "&",
+                                       [JS_SAME] = "===",
+                                       [JS_DIFFERENT] = "!==",
+                                       [JS_EQUAL] = "==",
+                                       [JS_UNEQUAL] = "!=",
+                                       [JS_LESS] = "<",
+                                       [JS_MORE] = ">",
+                                       [JS_LESS_EQUAL] = "<=",
+                                       [JS_MORE_EQUAL] = ">=",
+                                       [JS_IN] = "in",
+                                       [JS_INSTANCEOF] = "instanceof",
+                                       [JS_LEFT] = "<<",
+                                       [JS_RIGHT] = ">>",
+                                       [JS_RIGHT_ZERO] = ">>>",
+                                       [JS_ADD] = "+",
+                                       [JS_SUB] = "-",
+                                       [JS_MUL] = "*",
+                                       [JS_DIV] = "/",
+                                       [JS_MOD] = "%",
+                                       [JS_POWER] = "**",
+                                       [JS_NOT] = "!",
+                                       [JS_INVERT] = "~",
+                                       [JS_TYPEOF] = "typeof",
+                                       [JS_VOID] = "void",
+                                       [JS_DELETE] = "delete",
+                                       [JS_THIS] = "this",
+                                       [JS_NULL] = "null",
+                                       [JS_TRUE] = "true",
+                                       [JS_FALSE] = "false",
+                                       [JS_SUPER] = "super",
+                                       [JS_NEW_TARGET] = "new.target",
+                                       [JS_IMPORT_META] = "import.meta"};
 
 /* The first node of everything that belongs to `n`. */
 static const js_node_t *js_first(const js_node_t *n)
@@ -53,9 +80,9 @@ static const js_node_t **js_kids(const js_node_t *n)
 /* Whether a byte that is not ASCII begins a space, which ends a name. */
 static bool js_space(const char *p)
 {
-    static const char *const spaces[] = {"\xc2\xa0", "\xef\xbb\xbf", "\xe1\x9a\x80", "\xe2\x80\xa8",
-                                         "\xe2\x80\xa9", "\xe2\x80\xaf", "\xe2\x81\x9f",
-                                         "\xe3\x80\x80"};
+    static const char *const spaces[] = {"\xc2\xa0",     "\xef\xbb\xbf", "\xe1\x9a\x80",
+                                         "\xe2\x80\xa8", "\xe2\x80\xa9", "\xe2\x80\xaf",
+                                         "\xe2\x81\x9f", "\xe3\x80\x80"};
     for (size_t i = 0; i < sizeof spaces / sizeof *spaces; i++)
         if (!strncmp(p, spaces[i], strlen(spaces[i])))
             return true;
@@ -96,8 +123,7 @@ static const char *js_leaf_end(const js_print_t *w, const js_node_t *n)
         for (p += *p == '#'; p < end; p++)
             if (*p == '\\')
                 p = p[2] == '{' ? strchr(p, '}') : p + 1;
-            else if (!(js_kinds[(uint8_t)*p] & KIND_NAME) &&
-                     ((signed char)*p >= 0 || js_space(p)))
+            else if (!(js_kinds[(uint8_t)*p] & KIND_NAME) && ((signed char)*p >= 0 || js_space(p)))
                 break;
         return p;
     }
@@ -475,8 +501,11 @@ static void js_print_kids(js_print_t *w, const js_node_t *n, const js_node_t *co
     case N_THROW:
     case N_BREAK:
     case N_CONTINUE:
-        fputs(n->kind == N_RETURN ? "return " : n->kind == N_THROW ? "throw " :
-              n->kind == N_BREAK ? "break " : "continue ", out);
+        fputs(n->kind == N_RETURN  ? "return "
+              : n->kind == N_THROW ? "throw "
+              : n->kind == N_BREAK ? "break "
+                                   : "continue ",
+              out);
         js_print_all(w, kids, count, "");
         fputc(';', out);
         break;
@@ -525,7 +554,10 @@ static void js_print_kids(js_print_t *w, const js_node_t *n, const js_node_t *co
         js_print_all(w, kids, count, "");
         /* A function or class ends without one. */
         fputs(n->op == 2 && first->kind != N_CLASS && first->kind != N_DECL &&
-                      (first->kind != N_FUNC || first->op & F_ARROW) ? ";" : "", out);
+                      (first->kind != N_FUNC || first->op & F_ARROW)
+                  ? ";"
+                  : "",
+              out);
         break;
     case N_SCRIPT:
         js_print_all(w, kids, count, "\n");

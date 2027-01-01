@@ -12,6 +12,7 @@
 /* A source starts at a multiple of 16, and JS_PAD zero bytes follow it. */
 enum { JS_PAD = 32, JS_SIZE_MAX = (1 << 24) - 1 };
 
+/* clang-format off */
 /* What the kids are, from the first to the last, and `op`. A * stands for any number of them. */
 typedef enum {
     N_NAME, N_PRIVATE, N_NUMBER, N_STRING, /* No kids, read the source at `at`. */
@@ -45,11 +46,13 @@ typedef enum {
     N_SWITCH, N_CASE, /* N_CASE: a value and statements, op 1: default and no value */
     N_EXPORT, N_SCRIPT
 } js_kind_t;
+/* clang-format on */
 
 enum { F_ASYNC = 1, F_GENERATOR = 2, F_ARROW = 4, F_METHOD = 8 };
 enum { JS_CHAINED = 16, JS_AFTER = 128, JS_STATIC = 128 };
 enum { JS_SHORT = ',', JS_GET = 'g', JS_SET = 's', JS_BLOCK = 'b' | JS_STATIC, JS_FUNCTION = 'f' };
 
+/* clang-format off */
 typedef enum {
     JS_NULLISH = 1, JS_OR, JS_AND, JS_BIT_OR, JS_XOR, JS_BIT_AND, JS_SAME, JS_DIFFERENT, JS_EQUAL,
     JS_UNEQUAL, JS_LESS, JS_MORE, JS_LESS_EQUAL, JS_MORE_EQUAL, JS_IN, JS_INSTANCEOF, JS_LEFT,
@@ -57,6 +60,7 @@ typedef enum {
     JS_TYPEOF, JS_VOID, JS_DELETE, JS_THIS, JS_NULL, JS_TRUE, JS_FALSE, JS_SUPER, JS_NEW_TARGET,
     JS_IMPORT_META
 } js_op_t;
+/* clang-format on */
 
 typedef struct {
     union {
@@ -79,9 +83,9 @@ typedef struct {
     uint32_t error_at, count, functions;
     uint16_t depth, deepest;
     uint8_t t, op, prec, flags, blocks; /* blocks: in the masks below */
-    bool line; /* a line ended before the token */
+    bool line;                          /* a line ended before the token */
     bool module;
-    bool full; /* The error is that there were not enough nodes. */
+    bool full;        /* The error is that there were not enough nodes. */
     const char *seen; /* The first byte that the masks are about. */
     uint16_t mask[JS_WINDOW];
 } js_t;
