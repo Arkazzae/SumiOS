@@ -298,7 +298,8 @@ void js_collect(js_vm_t *vm, bool drop)
     }
     vm->near_of = vm->length_of = V_NONE;
     vm->collections++;
-    uint32_t live = (uint32_t)(vm->free - (char *)vm) + (uint32_t)((char *)vm->top - (char *)vm->sp);
+    uint32_t live =
+        (uint32_t)(vm->free - (char *)vm) + (uint32_t)((char *)vm->top - (char *)vm->sp);
     if (live > vm->most)
         vm->most = live;
 }
@@ -334,8 +335,7 @@ bool js_check(const js_vm_t *vm)
                 if (!right(vm, p[i]))
                     return false;
         if (kind >= C_OBJECT && props_of(p) &&
-            (!is_kind(vm, p[O_PROPS], C_PROPS) ||
-             props_of(p) > *cell(vm, p[O_PROPS]) >> 9))
+            (!is_kind(vm, p[O_PROPS], C_PROPS) || props_of(p) > *cell(vm, p[O_PROPS]) >> 9))
             return false;
     }
     for (const val_t *v = vm->sp; v < vm->top; v++)
@@ -432,9 +432,8 @@ static uint32_t names_bytes(uint32_t room, uint32_t count)
 
 static bool more_names(js_vm_t *vm)
 {
-    js_names_t *old = vm->root[ROOT_NAMES]
-                          ? (js_names_t *)(void *)cell(vm, vm->root[ROOT_NAMES])
-                          : NULL;
+    js_names_t *old =
+        vm->root[ROOT_NAMES] ? (js_names_t *)(void *)cell(vm, vm->root[ROOT_NAMES]) : NULL;
     uint32_t room = old ? old->room + old->room / 2 : FIRST_NAMES, count = 64;
     if (old && old->room == MOST_NAMES)
         return js_dead(vm, "too many names");
@@ -712,7 +711,7 @@ uint32_t js_utf8(uint32_t code, char *out)
     return 4;
 }
 
-/* Bytes of the letter that begins with c. A page can have any bytes, so a stray one counts alone. */
+/* Bytes of the letter that begins with c. A page can have any bytes: a stray one counts alone. */
 static uint32_t letter_bytes(uint8_t c)
 {
     return c < 0xc0 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4;
@@ -995,8 +994,9 @@ uint32_t js_print_number(double x, char *out)
 
 static int digit_of(char c)
 {
-    return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'z' ? (c | 32) - 'a' + 10
-                                                                              : 99;
+    return c >= '0' && c <= '9'                 ? c - '0'
+           : (c | 32) >= 'a' && (c | 32) <= 'z' ? (c | 32) - 'a' + 10
+                                                : 99;
 }
 
 /* Digits with a point and an exponent from p on. Behind them, or NULL when there are none. */
@@ -1084,7 +1084,9 @@ double js_read_number(js_text_t t)
 const char *js_skip_space(const char *p, const char *end)
 {
     for (int n; p < end; p += n) {
-        n = *p == ' ' || (*p >= '\t' && *p <= '\r') ? 1 : (signed char)*p < 0 ? js_wide_space(p) : 0;
+        n = *p == ' ' || (*p >= '\t' && *p <= '\r') ? 1
+            : (signed char)*p < 0                   ? js_wide_space(p)
+                                                    : 0;
         if (!n)
             break;
     }

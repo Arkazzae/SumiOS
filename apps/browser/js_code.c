@@ -456,8 +456,8 @@ static void declare(maker_t *c, uint32_t name, unsigned flags)
     }
     variable_t *v = &c->variable[c->variables++];
     uint16_t *place = &c->place[name % PLACES];
-    *v = (variable_t){.name = (uint16_t)name, .next = *place, .level = c->level,
-                      .flags = (uint8_t)flags};
+    *v = (variable_t){
+        .name = (uint16_t)name, .next = *place, .level = c->level, .flags = (uint8_t)flags};
     *place = (uint16_t)c->variables;
     if (flags & IN_SCOPE)
         v->slot = c->variables - 1 && (v - 1)->flags & IN_SCOPE && (v - 1)->level == c->level
@@ -496,8 +496,7 @@ static void enter(maker_t *c, uint32_t from)
     }
     js_variable_t *v = (js_variable_t *)(void *)(names + 1);
     for (uint32_t i = 0; i < n; i++)
-        v[i] = (js_variable_t){c->variable[from + i].name,
-                               c->variable[from + i].flags & ~IN_SCOPE};
+        v[i] = (js_variable_t){c->variable[from + i].name, c->variable[from + i].flags & ~IN_SCOPE};
     step2(c, OP_ENTER, constant(c, from_cell(c->vm, names)));
 }
 
@@ -591,11 +590,11 @@ static void set_name(maker_t *c, uint32_t name, bool keep, bool new)
         flags |= IN_SCOPE;
     else
         there = false;
-    if (!new && flags & (VARIABLE_CONST | VARIABLE_SELF)) {
+    if (!new && (flags & (VARIABLE_CONST | VARIABLE_SELF))) {
         if (!(flags & VARIABLE_SELF)) {
             if (flags & VARIABLE_LATE)
-                flags & IN_SCOPE ? scope_step(c, OP_LATE_SCOPE, up, slot)
-                                 : step1(c, OP_LATE_LOCAL, slot);
+                (flags & IN_SCOPE) ? scope_step(c, OP_LATE_SCOPE, up, slot)
+                                   : step1(c, OP_LATE_LOCAL, slot);
             step_named(c, OP_CONSTANT_SET, name);
         }
         if (!keep)
@@ -1668,7 +1667,9 @@ static uint32_t scope_start(const maker_t *c, uint32_t n)
 {
     uint32_t kid[4];
     kids(c, n, kid);
-    return kind(c, n) == N_TRY ? first(c, kid[1]) : kind(c, n) == N_SWITCH ? kid[0] + 1 : first(c, n);
+    return kind(c, n) == N_TRY      ? first(c, kid[1])
+           : kind(c, n) == N_SWITCH ? kid[0] + 1
+                                    : first(c, n);
 }
 
 static bool scope_has_function(const maker_t *c, uint32_t n)
@@ -1807,7 +1808,6 @@ static void go_out(maker_t *c, uint32_t n)
     jump(c, OP_JUMP, to);
     c->depth = depth;
 }
-
 
 /* Something that loops: what runs first of all, the jump to the test, the statement, what comes
  * behind each turn, the test. So a turn takes one jump and not two. */
@@ -2047,8 +2047,8 @@ static void class(maker_t *c, uint32_t n)
     val_t info = V_NONE;
     if (constructor != ~0u) {
         const js_node_t *f = &c->node[constructor];
-        info = js_info(c->vm, c->script | f->at, f[-1].at + js_body_size(&f[-1]), f->op, hint,
-                       more);
+        info =
+            js_info(c->vm, c->script | f->at, f[-1].at + js_body_size(&f[-1]), f->op, hint, more);
     } else
         info = js_default_constructor(c->vm, derived, hint, more);
     if (!info) {
@@ -2320,8 +2320,7 @@ static void run_tasks(maker_t *c)
             switch_end(c);
             break;
         case DO_SWITCH_STATE:
-            *(with >> 16 == 0 ? &c->fail : with >> 16 == 1 ? &c->fall : &c->other) =
-                (uint16_t)with;
+            *(with >> 16 == 0 ? &c->fail : with >> 16 == 1 ? &c->fall : &c->other) = (uint16_t)with;
             break;
         case WAIT_LOOP:
         case WAIT_LOOP_TRUE:

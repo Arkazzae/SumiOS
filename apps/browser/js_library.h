@@ -1,5 +1,6 @@
 /* The functions of the library that are themselves in JavaScript, as they call what a script gives
- * them: L(what it is called here, its name in a script, `length`, the function from its bracket on).
+ * them: L(what it is called here, its name in a script, `length`, the function from its bracket
+ * on).
  *
  * A page can change everything that it reaches, so these use only what begins with $, and the
  * values that they are given. */

@@ -1,6 +1,6 @@
 /* What a script finds there from the start: functions in C, those in JavaScript from js_library.h,
- * and the tables that say where they are. The tables stay in flash. An object of a script only takes
- * memory for what the script changes in it. */
+ * and the tables that say where they are. The tables stay in flash. An object of a script only
+ * takes memory for what the script changes in it. */
 #include "js_scan.h"
 #include "js_vm.h"
 #include <float.h>
@@ -82,7 +82,8 @@ static val_t n_parse_int(js_vm_t *vm, val_t *args, int count)
     radix = radix ? radix : 10;
     if (radix < 2 || radix > 36)
         return js_number(vm, (double)NAN);
-    for (stop = p; stop < end && *stop != '_' && *stop != '.'; stop++) /* These do not count here. */
+    for (stop = p; stop < end && *stop != '_' && *stop != '.';
+         stop++) /* These do not count here. */
         ;
     end = stop;
     if (radix == 10) {
@@ -159,10 +160,10 @@ static val_t n_object(js_vm_t *vm, val_t *args, int count)
     if (is_thing(vm, v))
         return v;
     return wrapped(vm,
-                   is_symbol(v)          ? B_SYMBOL_PROTO
-                   : is_string(vm, v)    ? B_STRING_PROTO
-                   : is_number(vm, v)    ? B_NUMBER_PROTO
-                                         : B_BOOLEAN_PROTO,
+                   is_symbol(v)       ? B_SYMBOL_PROTO
+                   : is_string(vm, v) ? B_STRING_PROTO
+                   : is_number(vm, v) ? B_NUMBER_PROTO
+                                      : B_BOOLEAN_PROTO,
                    v);
 }
 
@@ -246,8 +247,7 @@ static val_t n_proto(js_vm_t *vm, val_t *args, int count)
 static val_t n_set_own(js_vm_t *vm, val_t *args, int count)
 {
     val_t key;
-    return count == 3 && js_to_key(vm, &args[-1], &key) &&
-                   js_define(vm, args[0], key, args[-2], 0)
+    return count == 3 && js_to_key(vm, &args[-1], &key) && js_define(vm, args[0], key, args[-2], 0)
                ? V_UNDEFINED
                : V_NONE;
 }
@@ -271,8 +271,8 @@ static val_t n_define(js_vm_t *vm, val_t *args, int count)
     bool given[2];
     for (unsigned i = 0; i < 3 && !vm->step; i++)
         if (js_lookup(vm, how, NAME(bits[i].name), &found))
-            flags = js_truth(vm, found.value) ? flags & ~(unsigned)bits[i].flag
-                                              : flags | bits[i].flag;
+            flags =
+                js_truth(vm, found.value) ? flags & ~(unsigned)bits[i].flag : flags | bits[i].flag;
     if (!vm->step && js_lookup(vm, how, NAME(A_value), &found)) {
         value = found.value;
         flags &= ~(unsigned)KEY_PAIR;
@@ -961,8 +961,8 @@ static val_t n_from_char_code(js_vm_t *vm, val_t *args, int count)
 {
     double x;
     for (int i = 0; i < count; i++)
-        if (!is_int(args[-i]) && (!js_to_number(vm, &args[-i], &x) ||
-                                  !(args[-i] = from_int(js_bits(x) & 0xffff))))
+        if (!is_int(args[-i]) &&
+            (!js_to_number(vm, &args[-i], &x) || !(args[-i] = from_int(js_bits(x) & 0xffff))))
             return V_NONE;
     uint32_t *all = js_bytes(vm, C_STRING, 3 * (uint32_t)count), n = 0;
     if (!all)
@@ -1003,8 +1003,8 @@ static val_t n_char_code_at(js_vm_t *vm, val_t *args, int count)
     return unit < 0 ? js_number(vm, (double)NAN) : from_int(unit);
 }
 
-/* The same for something long, where trying each place by itself could take seconds: the sums of all
- * pieces of that length, each from the one before. */
+/* The same for something long, where trying each place by itself could take seconds: the sums of
+ * all pieces of that length, each from the one before. */
 static const char *find_long(const char *p, const char *end, js_text_t what, uint32_t factor)
 {
     uint32_t sum = 0, want = 0, first = 1;
@@ -1030,7 +1030,8 @@ static const char *find_text(const js_vm_t *vm, const char *p, const char *end, 
         return p;
     if ((size_t)(end - p) >= what.n && what.n > LONG) /* A script cannot know the factor. */
         return find_long(p, end, what, (vm->random | 5) & ~2u);
-    while ((size_t)(end - p) >= what.n && (p = memchr(p, *what.p, (size_t)(end - p) - what.n + 1))) {
+    while ((size_t)(end - p) >= what.n &&
+           (p = memchr(p, *what.p, (size_t)(end - p) - what.n + 1))) {
         if (!memcmp(p, what.p, what.n))
             return p;
         p++;
@@ -1152,8 +1153,8 @@ static val_t n_number(js_vm_t *vm, val_t *args, int count)
     return !v || vm->root[ROOT_TARGET] == V_UNDEFINED ? v : wrapped(vm, B_NUMBER_PROTO, v);
 }
 
-/* With another base than 10. As many digits behind the point as tell the number from its neighbours,
- * as V8 does it. */
+/* With another base than 10. As many digits behind the point as tell the number from its
+ * neighbours, as V8 does it. */
 static val_t in_base(js_vm_t *vm, double x, unsigned base)
 {
     enum { WHOLE = 1100, ALL = 2 * WHOLE };
@@ -1329,8 +1330,8 @@ static val_t n_error_text(js_vm_t *vm, val_t *args, int count)
         if (vm->step)
             return V_NONE;
         if (!is_string(vm, found[i].value))
-            found[i].value = is_thing(vm, found[i].value) ? js_type(vm, found[i].value)
-                                                          : found[i].value;
+            found[i].value =
+                is_thing(vm, found[i].value) ? js_type(vm, found[i].value) : found[i].value;
         if (!js_to_string(vm, &found[i].value))
             return V_NONE;
     }
@@ -1736,7 +1737,8 @@ static const struct {
     int8_t proto, call; /* -1: none */
 } builtins[JS_BUILTINS] = {
 #define T(table) table##_table, sizeof table##_table / sizeof *table##_table
-#define PAIR(id, name, proto, call) [id] = {T(name), proto, call}, [id + 1] = {T(name##_proto), B_OBJECT_PROTO, -1}
+#define PAIR(id, name, proto, call) \
+    [id] = {T(name), proto, call}, [id + 1] = {T(name##_proto), B_OBJECT_PROTO, -1}
     [B_GLOBAL] = {T(global), B_OBJECT_PROTO, -1},
     [B_INTERNAL] = {T(internal), -1, -1},
     [B_MATH] = {T(math), B_OBJECT_PROTO, -1},
@@ -1752,7 +1754,8 @@ static const struct {
     PAIR(B_BOOLEAN, boolean, B_FUNCTION_PROTO, FN_boolean),
     PAIR(B_SYMBOL, symbol, B_FUNCTION_PROTO, FN_symbol),
     PAIR(B_ERROR, error, B_FUNCTION_PROTO, FN_error),
-#define KIND(id, name) [id] = {T(name), B_ERROR, FN_error}, [id + 1] = {T(name##_proto), B_ERROR_PROTO, -1}
+#define KIND(id, name) \
+    [id] = {T(name), B_ERROR, FN_error}, [id + 1] = {T(name##_proto), B_ERROR_PROTO, -1}
     KIND(B_TYPE_ERROR, type_error),
     KIND(B_RANGE_ERROR, range_error),
     KIND(B_REFERENCE_ERROR, reference_error),

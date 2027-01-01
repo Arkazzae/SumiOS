@@ -262,12 +262,12 @@ val_t js_proto_of(js_vm_t *vm, val_t v)
 {
     if (is_object(vm, v))
         return cell(vm, v)[O_PROTO];
-    unsigned id = is_symbol(v)          ? B_SYMBOL_PROTO
-                  : is_string(vm, v)    ? B_STRING_PROTO
-                  : is_number(vm, v)    ? B_NUMBER_PROTO
-                  : is_thing(vm, v)     ? B_FUNCTION_PROTO
+    unsigned id = is_symbol(v)                  ? B_SYMBOL_PROTO
+                  : is_string(vm, v)            ? B_STRING_PROTO
+                  : is_number(vm, v)            ? B_NUMBER_PROTO
+                  : is_thing(vm, v)             ? B_FUNCTION_PROTO
                   : v == V_TRUE || v == V_FALSE ? B_BOOLEAN_PROTO
-                                        : JS_BUILTINS;
+                                                : JS_BUILTINS;
     return id == JS_BUILTINS ? V_NONE : js_builtin(vm, id);
 }
 
@@ -486,8 +486,8 @@ static bool add_numbers(js_vm_t *vm, val_t array, val_t of, val_t o, const val_t
     uint32_t from = (uint32_t)to_int(cell(vm, array)[ARRAY_LENGTH]), gap = 1;
     for (uint32_t i = 0; i < n; i++) {
         val_t key = props[2 * i] & ~KEY_FLAGS;
-        if ((key & 0xff) == V_INDEX && props[2 * i + 1] && !(props[2 * i] & skip) && !hides(vm, of, o, key) &&
-            !js_append(vm, array, from_int((int32_t)(key >> 8))))
+        if ((key & 0xff) == V_INDEX && props[2 * i + 1] && !(props[2 * i] & skip) &&
+            !hides(vm, of, o, key) && !js_append(vm, array, from_int((int32_t)(key >> 8))))
             return false;
     }
     n = (uint32_t)to_int(cell(vm, array)[ARRAY_LENGTH]) - from;
@@ -544,8 +544,8 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
             return V_NONE;
         for (uint32_t i = 0; i < n; i++) {
             val_t key = props[2 * i];
-            if ((key & 7) != V_NAME || !props[2 * i + 1] || key & skip ||
-                js_is_private(vm, key) || is_symbol(key) == strings)
+            if ((key & 7) != V_NAME || !props[2 * i + 1] || key & skip || js_is_private(vm, key) ||
+                is_symbol(key) == strings)
                 continue;
             if (!hides(vm, of, o, key & ~KEY_FLAGS) && !add_key(vm, array, key))
                 return V_NONE;

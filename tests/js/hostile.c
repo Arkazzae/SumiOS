@@ -1,7 +1,7 @@
-/* hostile SECONDS SEED FILE...: runs the files and single lines of them with random changes, in machines
- * of random sizes, and looks at the whole block after each. Build it with the sanitizers and with
- * apps/browser/js*.c, see js_engine.md. What a script does wrong is no failure here. A read or write
- * outside, a broken block or a js_run that takes more than a second is one. */
+/* hostile SECONDS SEED FILE...: runs the files and single lines of them with random changes, in
+ * machines of random sizes, and looks at the whole block after each. Build it with the sanitizers
+ * and with apps/browser/js*.c, see js_engine.md. What a script does wrong is no failure here. A
+ * read or write outside, a broken block or a js_run that takes more than a second is one. */
 #define _GNU_SOURCE
 #include "js_vm.h"
 #include "stress.h"
@@ -22,20 +22,23 @@ static uint32_t rnd(uint32_t n)
     return n ? state % n : 0;
 }
 
+/* clang-format off */
 static const char *const piece[] = {
-    "0", "-1", "1e9", "1073741823", "4294967295", "1e300", "NaN", "undefined", "null", "''", "[]", "{}",
-    "({})", "a", "this", "arguments", "function(){}", "x=>x", "class{}", "...", "?.", "??", "**", "`${",
-    "}`", "new ", "super", "yield ", "await ", "async ", "#p", "=>", "\\u{1f600}", "\xf0\x9f\x98\x80",
-    "\xc5\xbc", "\xed\xa0\x80", "\xff", "\xf0", "\xe2\x80\xa8", ".length=1e9", ".length=0", ".push(1)",
-    ".sort()", ".join('')", ".concat(a)", ".reverse()", ".splice(1,1e9)", ".slice(-1)", ".split('')",
-    ".split('a')", ".indexOf('a')", ".includes()", ".shift()", ".unshift(1,2)", ".map(x=>x)",
-    ".toString(2)", ".constructor", ".__proto__", ".prototype", ".call(1)", ".apply(1,a)", ".bind(1)",
-    "for(;;);", "while(1);", "for(const x of a)", "for(var k in a)", "try{", "}catch(e){", "}finally{",
-    "throw 1;", "return;", "break;", "continue;", "switch(a){case 1:", "label:", "delete a[0]",
-    "Object.freeze(a)", "Object.defineProperty(a,1,{get(){return a}})", "Object.setPrototypeOf(a,b)",
+    "0", "-1", "1e9", "1073741823", "4294967295", "1e300", "NaN", "undefined", "null", "''", "[]",
+    "{}", "({})", "a", "this", "arguments", "function(){}", "x=>x", "class{}", "...", "?.", "??",
+    "**", "`${", "}`", "new ", "super", "yield ", "await ", "async ", "#p", "=>", "\\u{1f600}",
+    "\xf0\x9f\x98\x80", "\xc5\xbc", "\xed\xa0\x80", "\xff", "\xf0", "\xe2\x80\xa8", ".length=1e9",
+    ".length=0", ".push(1)", ".sort()", ".join('')", ".concat(a)", ".reverse()", ".splice(1,1e9)",
+    ".slice(-1)", ".split('')", ".split('a')", ".indexOf('a')", ".includes()", ".shift()",
+    ".unshift(1,2)", ".map(x=>x)", ".toString(2)", ".constructor", ".__proto__", ".prototype",
+    ".call(1)", ".apply(1,a)", ".bind(1)", "for(;;);", "while(1);", "for(const x of a)",
+    "for(var k in a)", "try{", "}catch(e){", "}finally{", "throw 1;", "return;", "break;",
+    "continue;", "switch(a){case 1:", "label:", "delete a[0]", "Object.freeze(a)",
+    "Object.defineProperty(a,1,{get(){return a}})", "Object.setPrototypeOf(a,b)",
     "{get a(){return this.a}}", "{toString(){return this}}", "{valueOf(){return{}}}",
     "{[Symbol.iterator](){return this},next(){return{value:1}}}", "a+=a;", "s+=s;", "f();",
     "function f(){return f()}", "a=[a,a];", "String(a)", "Symbol()", "Math.max(...a)", "print(a);"};
+/* clang-format on */
 
 static char *mutant(size_t *size)
 {
@@ -200,7 +203,7 @@ int main(int argc, char **argv)
         }
         free(mem);
     }
-    printf("%u ran, %u failed (%u out of memory), %u endless, slowest js_run %.0f ms\n", ran, failed,
-           dead, paused, slowest * 1000);
+    printf("%u ran, %u failed (%u out of memory), %u endless, slowest js_run %.0f ms\n", ran,
+           failed, dead, paused, slowest * 1000);
     return 0;
 }

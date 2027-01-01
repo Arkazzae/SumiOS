@@ -124,7 +124,9 @@ int main(int argc, char **argv)
         fflush(stdout);
         if (usage) {
             js_usage_t u = js_usage(vm);
-            fprintf(stderr, "%s: %u turns, %u bytes used, at most %u, %u collections, %u functions compiled, %u names\n",
+            fprintf(stderr,
+                    "%s: %u turns, %u bytes used, at most %u, %u collections, %u functions "
+                    "compiled, %u names\n",
                     argv[i], turn, u.used, u.most, u.collections, u.compiled, u.names);
         }
     }

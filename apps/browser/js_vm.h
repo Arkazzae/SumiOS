@@ -26,9 +26,9 @@ enum {
     V_NULL = 0x0e,
     V_FALSE = 0x16,
     V_TRUE = 0x1e,
-    V_NATIVE = 0x26, /* a function in C, by its number */
+    V_NATIVE = 0x26,  /* a function in C, by its number */
     V_LIBRARY = 0x2e, /* a function of the library in JavaScript, by its number */
-    V_INDEX = 0x86,  /* as a key: a whole number of 24 bits. The bits of KEY_FLAGS are 0. */
+    V_INDEX = 0x86,   /* as a key: a whole number of 24 bits. The bits of KEY_FLAGS are 0. */
     V_SYMBOL = 1 << 24
 };
 enum { KEY_FIXED = 1 << 3, KEY_HIDDEN = 2 << 3, KEY_CONST = 4 << 3, KEY_PAIR = 8 << 3 };
@@ -75,6 +75,7 @@ static inline uint32_t name_id(val_t v)
 /* A cell begins with a word: 1, whether the collector saw it, a bit of its own, 5 bits for the
  * kind, and 24 for the size: bytes of what holds no values, words of the others. An object has 8
  * bits for its words and 16 for how many properties it has. */
+/* clang-format off */
 typedef enum {
     C_CODE, C_NAMES, C_INDEX, C_TABLE, C_STRING, C_NUMBER, /* no values in these */
     C_INFO,   /* js_info_t */
@@ -86,15 +87,17 @@ typedef enum {
     C_OBJECT, C_ARRAY, C_FUNCTION, C_BUILTIN, C_ERROR, C_WRAPPER, C_ARGUMENTS, C_CURSOR,
     C_KINDS
 } js_cell_t;
+/* clang-format on */
 enum { HEAD_SEEN = 2, HEAD_BIT = 4 };
 #define HEAD(kind, size) ((uint32_t)(size) << 8 | (uint32_t)(kind) << 3 | 1)
 
 /* Where the fields of a cell are, in words. */
+/* clang-format off */
 enum {
     O_PROTO = 1, O_PROPS, O_WORDS, /* every object. What more one has comes behind these. */
     ARRAY_ITEMS = O_WORDS, ARRAY_LENGTH, ARRAY_WORDS,
     FUNCTION_INFO = O_WORDS, FUNCTION_SCOPE, FUNCTION_HOME, FUNCTION_WORDS,
-    FUNCTION_THIS = FUNCTION_WORDS, ARROW_WORDS, /* An arrow keeps the `this` from where it was made. */
+    FUNCTION_THIS = FUNCTION_WORDS, ARROW_WORDS, /* An arrow keeps `this` from where it was made. */
     BUILTIN_ID = O_WORDS, BUILTIN_WORDS, /* whose table of fixed properties it has */
     WRAPPER_VALUE = O_WORDS, WRAPPER_WORDS,
     CURSOR_OF = O_WORDS, CURSOR_AT, CURSOR_WHAT, CURSOR_WORDS,
@@ -102,21 +105,22 @@ enum {
     PAIR_GET = 1, PAIR_SET, PAIR_WORDS,
     SCOPE_OUTER = 1, SCOPE_NAMES, SCOPE_SLOTS
 };
+/* clang-format on */
 
 /* A function as it stands in the source. Every closure of it points here. */
 typedef struct {
     uint32_t head;
-    uint32_t at;     /* where js_function begins, and the script << 24 */
-    uint32_t behind; /* the end of the body, and F_ flags << 24 */
+    uint32_t at;         /* where js_function begins, and the script << 24 */
+    uint32_t behind;     /* the end of the body, and F_ flags << 24 */
     uint16_t name, more; /* its name, INFO_ */
-    val_t code;      /* V_NONE until it is called, or when the collector dropped it */
+    val_t code;          /* V_NONE until it is called, or when the collector dropped it */
     val_t constants;
 } js_info_t;
 enum {
     INFO_STRICT = 1,
-    INFO_CLASS = 2, /* the constructor of a class */
+    INFO_CLASS = 2,   /* the constructor of a class */
     INFO_DERIVED = 4, /* of one that extends another */
-    INFO_NAMED = 8, /* it knows itself by its name */
+    INFO_NAMED = 8,   /* it knows itself by its name */
     INFO_SCRIPT = 16, /* a whole source */
     INFO_MODULE = 32,
     INFO_KEEPS = 64 /* Its code stays, as it holds the texts of a tagged template. */
@@ -127,8 +131,8 @@ enum { INFO_RAW_WORDS = 4, INFO_WORDS = 6 };
 typedef struct {
     uint16_t name, flags;
 } js_variable_t;
-/* Late: it can be used before it has a value. Self: the name of the function itself, which keeps its
- * value whatever a script does. */
+/* Late: it can be used before it has a value. Self: the name of the function itself, which keeps
+ * its value whatever a script does. */
 enum { VARIABLE_CONST = 1, VARIABLE_LATE = 2, VARIABLE_SELF = 32 };
 
 typedef struct {
@@ -144,8 +148,14 @@ typedef struct {
     uint32_t at;   /* C_STRING, or a place in a source and the script << 24 */
     uint32_t size; /* bytes << 8 | NAME_ */
 } js_name_t;
-enum { NAME_USED = 1, NAME_SEEN = 2, NAME_CELL = 4, NAME_WIDE = 8, NAME_PRIVATE = 16,
-       NAME_IS_SYMBOL = 32 };
+enum {
+    NAME_USED = 1,
+    NAME_SEEN = 2,
+    NAME_CELL = 4,
+    NAME_WIDE = 8,
+    NAME_PRIVATE = 16,
+    NAME_IS_SYMBOL = 32
+};
 
 typedef struct {
     uint32_t head;
@@ -200,17 +210,21 @@ enum {
 /* F_COUNT: the word above `this` is new.target, as super() has one that is not the function. */
 enum { F_TARGET = 1 << 16 };
 enum { /* What happens with what a function returns. */
-    DO_PUSH, DO_DROP, DO_NEW, /* DO_NEW: `this`, when it returns no object */
-    DO_REPLACE, /* goes to a place on the stack, and the step begins again */
-    DO_STOP /* ends js_run */
+       DO_PUSH,
+       DO_DROP,
+       DO_NEW,     /* DO_NEW: `this`, when it returns no object */
+       DO_REPLACE, /* goes to a place on the stack, and the step begins again */
+       DO_STOP     /* ends js_run */
 };
 
+/* clang-format off */
 enum { /* What the machine always holds on to. */
     ROOT_NAMES, ROOT_GLOBAL, ROOT_LEXICAL, ROOT_LIBRARY, ROOT_THROWN, ROOT_RESULT, ROOT_TARGET,
     ROOT_JOINS, /* the arrays that join() is in the middle of */
     ROOT_KEEP, /* for a step that asks for a collection halfway */
     ROOT_BUILTIN, ROOTS = ROOT_BUILTIN + JS_BUILTINS
 };
+/* clang-format on */
 
 typedef enum {
     STEP_ON,     /* all is well */
@@ -220,10 +234,12 @@ typedef enum {
     STEP_DEAD    /* no more of this script */
 } js_step_t;
 
+/* clang-format off */
 enum { /* What OP_FAIL says. */
     FAIL_ASSIGN, FAIL_BIG, FAIL_REGEX, FAIL_WITH, FAIL_MODULE, FAIL_SUPER, FAIL_LATER,
     FAIL_JUMP
 };
+/* clang-format on */
 
 typedef struct {
     const char *src;
@@ -239,17 +255,17 @@ struct js_vm {
     val_t *local;      /* the variables of the call at fp */
     const uint8_t *pc; /* While a step runs it stands at its start. */
     js_code_t *code;   /* of the call at fp */
-    uint32_t handler; /* the last try, counted from `top`. 0: none */
+    uint32_t handler;  /* the last try, counted from `top`. 0: none */
     uint32_t wanted;
     int32_t steps;
     int32_t in_call; /* What call() in js_run.c needs to go on, when a function in C runs. Or 0. */
-    bool jump; /* The step before the next ends with a jump. */
+    bool jump;       /* The step before the next ends with a jump. */
     js_step_t step;
     const char *dead;
     const js_host_t *host;
     void *of_host;
     uint32_t collections, collected_at, made; /* made: functions that were compiled */
-    uint32_t most; /* bytes that lived behind a collection, at most */
+    uint32_t most;                            /* bytes that lived behind a collection, at most */
     uint32_t failed_pc, failed_sp; /* The step that last found no room, and when that was. */
     int32_t failed_steps;
     uint32_t failed; /* how often in a row */
@@ -355,7 +371,8 @@ bool js_check(const js_vm_t *vm); /* for tests: whether every cell is well forme
 uint32_t js_cell_bytes(uint32_t head);
 void js_set_limit(js_vm_t *vm);
 bool js_names_start(js_vm_t *vm);
-#ifdef JS_STRESS /* A test collects between any two steps, and says now and then that there is no room. */
+#ifdef JS_STRESS /* A test collects between any two steps, and says now and then that there is no  \
+                    room. */
 void js_stress(js_vm_t *vm);
 bool js_stress_room(const js_vm_t *vm, uint32_t bytes);
 #endif
@@ -414,7 +431,7 @@ val_t js_object(js_vm_t *vm, unsigned kind, unsigned words, val_t proto);
 val_t js_array(js_vm_t *vm, uint32_t room);
 bool js_append(js_vm_t *vm, val_t array, val_t value);
 bool js_array_set(js_vm_t *vm, val_t array, uint32_t at, val_t value);
-val_t js_builtin(js_vm_t *vm, unsigned id); /* makes it when it is not there yet */
+val_t js_builtin(js_vm_t *vm, unsigned id);               /* makes it when it is not there yet */
 bool js_expect(js_vm_t *vm, val_t object, uint32_t room); /* so many properties will come */
 val_t js_item(const js_vm_t *vm, const uint32_t *array, uint32_t at); /* V_NONE for a hole */
 uint32_t js_used(const js_vm_t *vm, const uint32_t *array);
@@ -474,9 +491,9 @@ int32_t js_bits(double x);
 /* --- js_lib.c --- */
 
 /* A function in C gets its arguments on the stack, the first at args[0], the second at args[-1],
- * itself at args[1] and `this` at args[2]. V_NONE: see vm->step. It can be called again with the same
- * arguments, so it changes nothing before it is sure to end well. With new, ROOT_TARGET is what
- * stands behind it, and otherwise V_UNDEFINED. */
+ * itself at args[1] and `this` at args[2]. V_NONE: see vm->step. It can be called again with the
+ * same arguments, so it changes nothing before it is sure to end well. With new, ROOT_TARGET is
+ * what stands behind it, and otherwise V_UNDEFINED. */
 typedef val_t (*js_native_t)(js_vm_t *vm, val_t *args, int count);
 typedef struct {
     js_native_t call;
@@ -506,12 +523,19 @@ typedef struct {
     uint8_t what, flags;
     int32_t value;
 } js_fixed_t;
-enum { FIXED_NATIVE, FIXED_LIBRARY, FIXED_BUILTIN, FIXED_INT, FIXED_DOUBLE, FIXED_NAME,
-       FIXED_SYMBOL };
+enum {
+    FIXED_NATIVE,
+    FIXED_LIBRARY,
+    FIXED_BUILTIN,
+    FIXED_INT,
+    FIXED_DOUBLE,
+    FIXED_NAME,
+    FIXED_SYMBOL
+};
 const js_fixed_t *js_fixed(unsigned builtin, uint32_t *count);
 const js_fixed_t *js_find_fixed(unsigned builtin, val_t key); /* or NULL */
-int js_builtin_proto(unsigned builtin); /* -1: none */
-int js_builtin_call(unsigned builtin);  /* the number of its function, or -1 */
+int js_builtin_proto(unsigned builtin);                       /* -1: none */
+int js_builtin_call(unsigned builtin); /* the number of its function, or -1 */
 val_t js_fixed_value(js_vm_t *vm, const js_fixed_t *f);
 js_source_t js_library(void); /* the texts, which are the first source */
 val_t js_library_info(js_vm_t *vm, uint32_t id);

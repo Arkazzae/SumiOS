@@ -539,8 +539,7 @@ static bool keyword(const js_t *j, uint32_t at, const char *words)
     return false;
 }
 
-/* The words before a value, each behind its length, and those before the brackets of a statement.
- */
+/* The words before a value, each behind its length, and those before the brackets of an if. */
 static const char leads[] = "\6return\6typeof\4case\2do\4else\2in\12instanceof\3new\4void"
                             "\6delete\5throw\2of\5yield\5await";
 static const char ends[] = ";{})]\"'`"; /* A value or statement ends with these. */

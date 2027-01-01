@@ -1,8 +1,9 @@
 /* The steps of the machine: OP(name, bytes, whether the two bytes behind it are a name, how many
  * words the stack grows when it does not jump. What depends on a number in the step is not in it).
  *
- * The comments show the stack before and behind a step, its top on the right. A jump
- * has 2 bytes for how far it goes from its own start, `s` is a variable in the call, and a scope is so many scopes up. */
+ * The comments show the stack before and behind a step, its top on the right. A jump has 2 bytes for
+ * how far it goes from its own start, `s` is a variable in the call, and a scope is so many scopes
+ * up. */
 
 /* --- Values --- */
 OP(NONE, 1, 0, 1) /* -> V_NONE */
@@ -165,7 +166,7 @@ OP(KEYS, 1, 0, 2)         /* v -> i n d, for the keys of an object */
 OP(NEXT_KEY, 3, 0, 1)
 
 /* --- Classes --- */
-OP(CLASS, 3, 0, 1)        /* v -> f o, the class of a constructor. v is what it extends, or V_NONE. */
+OP(CLASS, 3, 0, 1)        /* v -> f o, the class. v is what it extends, or V_NONE. */
 OP(CLASS_METHOD, 2, 0, -2) /* f o k m -> f o. 128: static */
 OP(FIELD, 1, 0, -2)        /* f o k m -> f o */
 OP(STATIC_FIELD, 1, 0, -2) /* f o k v -> f o */

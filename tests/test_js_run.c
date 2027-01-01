@@ -119,7 +119,8 @@ static void test_hostile(void)
         /* depth */
         {"function f() { return f() } f()", "! " DEEP "\n"},
         {"const f = () => [1].map(f); f()", "! " DEEP "\n"},
-        {"const o = {toString() { return `${this}` }}; try { o + 1 } catch (e) { print(e.message) }",
+        {"const o = {toString() { return `${this}` }}; try { o + 1 } catch (e) { print(e.message) "
+         "}",
          "Maximum call stack size exceeded\n"},
         {"class A { constructor() { new A() } } new A()", "! " DEEP "\n"},
         {"const o = {get a() { return this.a }}; o.a", "! " DEEP "\n"},

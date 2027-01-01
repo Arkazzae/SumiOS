@@ -95,13 +95,13 @@ bool js_callable(const js_vm_t *vm, val_t v)
 
 val_t js_type(const js_vm_t *vm, val_t v)
 {
-    unsigned name = is_number(vm, v)                ? A_number
-                    : is_symbol(v)                  ? A_symbol
-                    : is_string(vm, v)              ? A_string
-                    : v == V_TRUE || v == V_FALSE   ? A_boolean
-                    : js_callable(vm, v)            ? A_function
+    unsigned name = is_number(vm, v)                  ? A_number
+                    : is_symbol(v)                    ? A_symbol
+                    : is_string(vm, v)                ? A_string
+                    : v == V_TRUE || v == V_FALSE     ? A_boolean
+                    : js_callable(vm, v)              ? A_function
                     : v == V_UNDEFINED || v == V_NONE ? A_undefined
-                                                    : A_object;
+                                                      : A_object;
     return NAME(name);
 }
 
@@ -471,9 +471,8 @@ static bool unwrap(js_vm_t *vm, unsigned id, uint32_t *count)
     if (id == FN_apply) { /* f apply o all -> o f all* */
         val_t f = sp[n + 1], o = n ? sp[n - 1] : V_UNDEFINED, all = n > 1 ? sp[n - 2] : V_UNDEFINED;
         if (!is_nullish(all) && !is_array(vm, all))
-            return is_thing(vm, all)
-                       ? js_replace(vm, &sp[n - 2], LIB_list, V_UNDEFINED)
-                       : js_throw(vm, B_TYPE_ERROR, "apply was called with %s", all);
+            return is_thing(vm, all) ? js_replace(vm, &sp[n - 2], LIB_list, V_UNDEFINED)
+                                     : js_throw(vm, B_TYPE_ERROR, "apply was called with %s", all);
         val_t *at = &sp[n + 1];
         if (is_nullish(all)) {
             at[0] = o;
@@ -525,8 +524,8 @@ static bool not_callable(js_vm_t *vm, val_t f, bool new)
 }
 
 /* Calls the function above the `count` arguments on the stack. This is the one thing that collects
- * in the middle of a step, as the arguments may not be what stands in the code any more. `target`: 1
- * when new.target is above `this`. */
+ * in the middle of a step, as the arguments may not be what stands in the code any more. `target`:
+ * 1 when new.target is above `this`. */
 static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, uint32_t size)
 {
     for (;;) {
@@ -541,7 +540,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
         if (id >= 0) {
             if (new && !(js_natives[id].flags & NATIVE_NEW))
                 well = not_callable(vm, f, new);
-            else if (!new && js_natives[id].flags & NATIVE_ONLY_NEW)
+            else if (!new && js_natives[id].flags &NATIVE_ONLY_NEW)
                 well = js_throw(vm, B_TYPE_ERROR, "%s needs new", NAME(js_natives[id].name));
             else if (id <= FN_invoke) {
                 well = unwrap(vm, (unsigned)id, &count);
@@ -560,7 +559,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
                 if (!v)
                     vm->steps = steps; /* It costs only once, and make_room() sees no progress. */
                 if (v) {
-                    if (new && to != f && is_object(vm, v))
+                    if (new && to != f &&is_object(vm, v))
                         cell(vm, v)[O_PROTO] = proto;
                     vm->sp = sp + count + 2 + target;
                     if (action != DO_DROP)
@@ -580,11 +579,11 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
                 info = (const js_info_t *)(const void *)cell(vm, cell(vm, f)[FUNCTION_INFO]);
             if (new && (!info || !js_makes(info)))
                 well = not_callable(vm, f, new);
-            else if (!new && info && info->more & INFO_CLASS)
+            else if (!new && info && info->more &INFO_CLASS)
                 well = js_throw(vm, B_TYPE_ERROR,
                                 "Class constructor %s cannot be invoked without 'new'",
                                 NAME(info->name));
-            else if (new && info->more & INFO_DERIVED)
+            else if (new && info->more &INFO_DERIVED)
                 sp[count + 1] = V_NONE; /* until super() */
             else if (new) {
                 well = proto_for_new(vm, to, &proto);
@@ -604,8 +603,8 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
     }
 }
 
-/* Calls a function of the library with what stands on the stack from `sp` on: undefined, a place for
- * the function, then `count` arguments. */
+/* Calls a function of the library with what stands on the stack from `sp` on: undefined, a place
+ * for the function, then `count` arguments. */
 static bool call_library(js_vm_t *vm, unsigned id, uint32_t count, unsigned action, uint32_t size)
 {
     vm->sp[count] = (val_t)id << 8 | V_LIBRARY;
@@ -1270,7 +1269,8 @@ static val_t closure(js_vm_t *vm, val_t info_cell)
     const js_info_t *info = (const js_info_t *)(const void *)cell(vm, info_cell);
     bool arrow = info->behind >> 24 & F_ARROW;
     val_t proto = js_builtin(vm, B_FUNCTION_PROTO), *fp = vm->fp, running = *frame_function(fp);
-    val_t v = proto ? js_object(vm, C_FUNCTION, arrow ? ARROW_WORDS : FUNCTION_WORDS, proto) : proto;
+    val_t v =
+        proto ? js_object(vm, C_FUNCTION, arrow ? ARROW_WORDS : FUNCTION_WORDS, proto) : proto;
     if (!v)
         return V_NONE;
     uint32_t *p = cell(vm, v);
@@ -1380,7 +1380,8 @@ static bool instance_of(js_vm_t *vm)
     val_t *sp = vm->sp, v = sp[1], f = sp[0];
     js_found_t found = {V_NONE, 0};
     if (!is_thing(vm, f))
-        return js_throw(vm, B_TYPE_ERROR, "Right-hand side of 'instanceof' is not callable", V_NONE);
+        return js_throw(vm, B_TYPE_ERROR, "Right-hand side of 'instanceof' is not callable",
+                        V_NONE);
     if (js_lookup(vm, f, NAME(A_symbol_has_instance) | V_SYMBOL, &found)) {
         sp[1] = V_UNDEFINED;
         vm->sp -= 2;
@@ -1391,7 +1392,8 @@ static bool instance_of(js_vm_t *vm)
     if (vm->step)
         return false;
     if (!js_callable(vm, f))
-        return js_throw(vm, B_TYPE_ERROR, "Right-hand side of 'instanceof' is not callable", V_NONE);
+        return js_throw(vm, B_TYPE_ERROR, "Right-hand side of 'instanceof' is not callable",
+                        V_NONE);
     js_lookup(vm, f, NAME(A_prototype), &found);
     if (vm->step)
         return false;
@@ -1544,8 +1546,8 @@ static inline val_t *at_hint(const js_vm_t *vm, val_t of, val_t key, uint32_t hi
     return is_key(*at, key) && !(*at & KEY_PAIR) && at[1] ? at : NULL;
 }
 
-/* What a property holds, for the most frequent cases, and where it was for the next time. V_NONE when
- * get() has to look: for a getter, for what is not there and for what only some objects have. */
+/* What a property holds, for the most frequent cases, and where it was for the next time. V_NONE
+ * when get() has to look: for a getter, for what is not there, for what only some objects have. */
 static val_t quick(js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
 {
     if (!is_object(vm, of)) {
@@ -1643,7 +1645,6 @@ static end_t run(js_vm_t *vm)
         pc += (size);                                                                              \
         GO();                                                                                      \
     } while (0)
-#define CASE(name) do_##name
 /* A step in a function of its own, which moves pc and sp in `vm`. */
 #define STEP(call)                                                                                 \
     do {                                                                                           \
@@ -1693,215 +1694,216 @@ next:
     goto *steps[*pc];
 
     /* Values */
-    CASE(NONE):
-        *--sp = V_NONE;
-        NEXT(1);
-    CASE(UNDEFINED):
-        *--sp = V_UNDEFINED;
-        NEXT(1);
-    CASE(NULL):
-        *--sp = V_NULL;
-        NEXT(1);
-    CASE(FALSE):
-        *--sp = V_FALSE;
-        NEXT(1);
-    CASE(TRUE):
-        *--sp = V_TRUE;
-        NEXT(1);
-    CASE(THIS):
-        v = *this_place(fp);
-        if (!v)
-            STEP(js_throw(vm, B_REFERENCE_ERROR, "super() has to be called before this is there",
-                          V_NONE));
-        *--sp = v;
-        NEXT(1);
-    CASE(SELF):
-        *--sp = *frame_function(fp);
-        NEXT(1);
-    CASE(TARGET):
-        *--sp = new_target(fp);
-        NEXT(1);
-    CASE(GLOBAL):
-        *--sp = vm->root[ROOT_GLOBAL];
-        NEXT(1);
-    CASE(BYTE):
-        *--sp = from_int((int8_t)pc[1]);
-        NEXT(2);
-    CASE(SHORT):
-        *--sp = from_int((int16_t)two(pc + 1));
-        NEXT(3);
-    CASE(NAME):
-        *--sp = NAME(two(pc + 1));
-        NEXT(3);
-    CASE(CONSTANT):
-        *--sp = constant(vm, two(pc + 1));
-        NEXT(3);
-    CASE(FUNCTION):
-        SAVE();
-        v = closure(vm, constant(vm, two(pc + 1)));
-        if (!v)
-            return RUN_TROUBLE;
-        *--sp = v;
-        NEXT(3);
-    CASE(ARGUMENTS):
-        STEP(make_arguments(vm, pc[1]));
-    CASE(REST):
-        STEP(rest(vm, pc[1]));
+do_NONE:
+    *--sp = V_NONE;
+    NEXT(1);
+do_UNDEFINED:
+    *--sp = V_UNDEFINED;
+    NEXT(1);
+do_NULL:
+    *--sp = V_NULL;
+    NEXT(1);
+do_FALSE:
+    *--sp = V_FALSE;
+    NEXT(1);
+do_TRUE:
+    *--sp = V_TRUE;
+    NEXT(1);
+do_THIS:
+    v = *this_place(fp);
+    if (!v)
+        STEP(js_throw(vm, B_REFERENCE_ERROR, "super() has to be called before this is there",
+                      V_NONE));
+    *--sp = v;
+    NEXT(1);
+do_SELF:
+    *--sp = *frame_function(fp);
+    NEXT(1);
+do_TARGET:
+    *--sp = new_target(fp);
+    NEXT(1);
+do_GLOBAL:
+    *--sp = vm->root[ROOT_GLOBAL];
+    NEXT(1);
+do_BYTE:
+    *--sp = from_int((int8_t)pc[1]);
+    NEXT(2);
+do_SHORT:
+    *--sp = from_int((int16_t)two(pc + 1));
+    NEXT(3);
+do_NAME:
+    *--sp = NAME(two(pc + 1));
+    NEXT(3);
+do_CONSTANT:
+    *--sp = constant(vm, two(pc + 1));
+    NEXT(3);
+do_FUNCTION:
+    SAVE();
+    v = closure(vm, constant(vm, two(pc + 1)));
+    if (!v)
+        return RUN_TROUBLE;
+    *--sp = v;
+    NEXT(3);
+do_ARGUMENTS:
+    STEP(make_arguments(vm, pc[1]));
+do_REST:
+    STEP(rest(vm, pc[1]));
 
     /* The stack */
-    CASE(POP):
-        sp++;
-        NEXT(1);
-    CASE(DROP):
-        sp += pc[1];
-        NEXT(2);
-    CASE(DUP):
-        v = *sp;
-        *--sp = v;
-        NEXT(1);
-    CASE(DUP2):
-        sp -= 2;
-        sp[1] = sp[3];
-        sp[0] = sp[2];
-        NEXT(1);
-    CASE(PICK):
-        v = sp[pc[1]];
-        *--sp = v;
-        NEXT(2);
-    CASE(NIP):
-        v = *sp++;
-        *sp = v;
-        NEXT(1);
-    CASE(SWAP):
-        v = sp[0];
-        sp[0] = sp[1];
-        sp[1] = v;
-        NEXT(1);
-    CASE(ROLL):
-        v = sp[2];
-        sp[2] = sp[1];
-        sp[1] = sp[0];
-        sp[0] = v;
-        NEXT(1);
-    CASE(TUCK):
-        v = *sp--;
-        sp[0] = v;
-        sp[1] = sp[2];
-        sp[2] = v;
-        NEXT(1);
-    CASE(TUCK2):
-        v = *sp--;
-        sp[0] = v;
-        sp[1] = sp[2];
-        sp[2] = sp[3];
-        sp[3] = v;
-        NEXT(1);
-    CASE(LEAVE):
-        v = *sp;
-        sp += pc[1];
-        *sp = v;
-        NEXT(2);
+do_POP:
+    sp++;
+    NEXT(1);
+do_DROP:
+    sp += pc[1];
+    NEXT(2);
+do_DUP:
+    v = *sp;
+    *--sp = v;
+    NEXT(1);
+do_DUP2:
+    sp -= 2;
+    sp[1] = sp[3];
+    sp[0] = sp[2];
+    NEXT(1);
+do_PICK:
+    v = sp[pc[1]];
+    *--sp = v;
+    NEXT(2);
+do_NIP:
+    v = *sp++;
+    *sp = v;
+    NEXT(1);
+do_SWAP:
+    v = sp[0];
+    sp[0] = sp[1];
+    sp[1] = v;
+    NEXT(1);
+do_ROLL:
+    v = sp[2];
+    sp[2] = sp[1];
+    sp[1] = sp[0];
+    sp[0] = v;
+    NEXT(1);
+do_TUCK:
+    v = *sp--;
+    sp[0] = v;
+    sp[1] = sp[2];
+    sp[2] = v;
+    NEXT(1);
+do_TUCK2:
+    v = *sp--;
+    sp[0] = v;
+    sp[1] = sp[2];
+    sp[2] = sp[3];
+    sp[3] = v;
+    NEXT(1);
+do_LEAVE:
+    v = *sp;
+    sp += pc[1];
+    *sp = v;
+    NEXT(2);
 
     /* Variables */
-    CASE(GET_LOCAL):
-        v = local[pc[1]];
-        if (!v)
-            STEP(too_early(vm, V_NONE));
-        *--sp = v;
-        NEXT(2);
-    CASE(SET_LOCAL):
-        local[pc[1]] = *sp;
-        NEXT(2);
-    CASE(PUT_LOCAL):
-        local[pc[1]] = *sp++;
-        NEXT(2);
-    CASE(LATE_LOCAL):
-        if (!local[pc[1]])
-            STEP(too_early(vm, V_NONE));
-        NEXT(2);
-    CASE(CLEAR):
-        for (n = 0; n < pc[2]; n++)
-            local[pc[1] + n] = V_NONE;
-        NEXT(3);
-    CASE(ADD_LOCAL):
-        at = &local[pc[1]];
-        n = to_int(*at) + (int8_t)pc[2];
-        if (*at & 1 && to_int(from_int(n)) == n)
-            *at = from_int(n);
-        else {
-            double x;
-            SAVE();
-            if (!*at)
-                STEP(too_early(vm, V_NONE));
-            if (!js_to_number(vm, at, &x) || !(v = js_number(vm, x + (int8_t)pc[2])))
-                return RUN_TROUBLE;
-            *at = v;
-        }
-        NEXT(3);
-    CASE(GET_SCOPE0):
-        v = scope_at(vm, fp, 0)[pc[1]];
-        if (!v)
-            STEP(too_early(vm, V_NONE));
-        *--sp = v;
-        NEXT(2);
-    CASE(PUT_SCOPE0):
-        scope_at(vm, fp, 0)[pc[1]] = *sp++;
-        NEXT(2);
-    CASE(GET_SCOPE1):
-        v = scope_at(vm, fp, 1)[pc[1]];
-        if (!v)
-            STEP(too_early(vm, V_NONE));
-        *--sp = v;
-        NEXT(2);
-    CASE(GET_SCOPE):
-        v = scope_at(vm, fp, pc[1])[two(pc + 2)];
-        if (!v)
-            STEP(too_early(vm, V_NONE));
-        *--sp = v;
-        NEXT(4);
-    CASE(SET_SCOPE):
-        scope_at(vm, fp, pc[1])[two(pc + 2)] = *sp;
-        NEXT(4);
-    CASE(PUT_SCOPE):
-        scope_at(vm, fp, pc[1])[two(pc + 2)] = *sp++;
-        NEXT(4);
-    CASE(LATE_SCOPE):
-        if (!scope_at(vm, fp, pc[1])[two(pc + 2)])
-            STEP(too_early(vm, V_NONE));
-        NEXT(4);
-    CASE(ENTER):
-        STEP(enter_scope(vm, constant(vm, two(pc + 1))));
-    CASE(EXIT):
-        fp[F_SCOPE] = cell(vm, fp[F_SCOPE])[SCOPE_OUTER];
-        NEXT(1);
-    CASE(AGAIN):
-        STEP(copy_scope(vm));
-    CASE(GET_GLOBAL):
-    CASE(ASK_GLOBAL):
-        v = NAME(two(pc + 1));
-        n = (int32_t)two(pc + 3);
-        at = at_hint(vm, vm->root[n & 1 ? ROOT_LEXICAL : ROOT_GLOBAL], v, (uint32_t)n >> 1);
-        if (at) {
-            *--sp = at[1];
-            NEXT(5);
-        }
+do_GET_LOCAL:
+    v = local[pc[1]];
+    if (!v)
+        STEP(too_early(vm, V_NONE));
+    *--sp = v;
+    NEXT(2);
+do_SET_LOCAL:
+    local[pc[1]] = *sp;
+    NEXT(2);
+do_PUT_LOCAL:
+    local[pc[1]] = *sp++;
+    NEXT(2);
+do_LATE_LOCAL:
+    if (!local[pc[1]])
+        STEP(too_early(vm, V_NONE));
+    NEXT(2);
+do_CLEAR:
+    for (n = 0; n < pc[2]; n++)
+        local[pc[1] + n] = V_NONE;
+    NEXT(3);
+do_ADD_LOCAL:
+    at = &local[pc[1]];
+    n = to_int(*at) + (int8_t)pc[2];
+    if (*at & 1 && to_int(from_int(n)) == n)
+        *at = from_int(n);
+    else {
+        double x;
         SAVE();
-        for (n = 1; n >= 0; n--) {
-            val_t of = vm->root[n ? ROOT_LEXICAL : ROOT_GLOBAL];
-            if ((at = js_find_own(vm, cell(vm, of), v))) {
-                size_t i = (size_t)(at - cell(vm, cell(vm, of)[O_PROPS]) - 1) / 2;
-                uint8_t *hint = (uint8_t *)(uintptr_t)(pc + 3);
-                i = i < 0x7fff ? i << 1 | (size_t)n : 0xffff;
-                hint[0] = (uint8_t)i;
-                hint[1] = (uint8_t)(i >> 8);
-                break;
-            }
+        if (!*at)
+            STEP(too_early(vm, V_NONE));
+        if (!js_to_number(vm, at, &x) || !(v = js_number(vm, x + (int8_t)pc[2])))
+            return RUN_TROUBLE;
+        *at = v;
+    }
+    NEXT(3);
+do_GET_SCOPE0:
+    v = scope_at(vm, fp, 0)[pc[1]];
+    if (!v)
+        STEP(too_early(vm, V_NONE));
+    *--sp = v;
+    NEXT(2);
+do_PUT_SCOPE0:
+    scope_at(vm, fp, 0)[pc[1]] = *sp++;
+    NEXT(2);
+do_GET_SCOPE1:
+    v = scope_at(vm, fp, 1)[pc[1]];
+    if (!v)
+        STEP(too_early(vm, V_NONE));
+    *--sp = v;
+    NEXT(2);
+do_GET_SCOPE:
+    v = scope_at(vm, fp, pc[1])[two(pc + 2)];
+    if (!v)
+        STEP(too_early(vm, V_NONE));
+    *--sp = v;
+    NEXT(4);
+do_SET_SCOPE:
+    scope_at(vm, fp, pc[1])[two(pc + 2)] = *sp;
+    NEXT(4);
+do_PUT_SCOPE:
+    scope_at(vm, fp, pc[1])[two(pc + 2)] = *sp++;
+    NEXT(4);
+do_LATE_SCOPE:
+    if (!scope_at(vm, fp, pc[1])[two(pc + 2)])
+        STEP(too_early(vm, V_NONE));
+    NEXT(4);
+do_ENTER:
+    STEP(enter_scope(vm, constant(vm, two(pc + 1))));
+do_EXIT:
+    fp[F_SCOPE] = cell(vm, fp[F_SCOPE])[SCOPE_OUTER];
+    NEXT(1);
+do_AGAIN:
+    STEP(copy_scope(vm));
+do_GET_GLOBAL:
+do_ASK_GLOBAL:
+    v = NAME(two(pc + 1));
+    n = (int32_t)two(pc + 3);
+    at = at_hint(vm, vm->root[n & 1 ? ROOT_LEXICAL : ROOT_GLOBAL], v, (uint32_t)n >> 1);
+    if (at) {
+        *--sp = at[1];
+        NEXT(5);
+    }
+    SAVE();
+    for (n = 1; n >= 0; n--) {
+        val_t of = vm->root[n ? ROOT_LEXICAL : ROOT_GLOBAL];
+        if ((at = js_find_own(vm, cell(vm, of), v))) {
+            size_t i = (size_t)(at - cell(vm, cell(vm, of)[O_PROPS]) - 1) / 2;
+            uint8_t *hint = (uint8_t *)(uintptr_t)(pc + 3);
+            i = i < 0x7fff ? i << 1 | (size_t)n : 0xffff;
+            hint[0] = (uint8_t)i;
+            hint[1] = (uint8_t)(i >> 8);
+            break;
         }
-        STEP(get_global(vm, v, *pc == OP_ASK_GLOBAL));
-    CASE(SET_GLOBAL):
-    CASE(SET_STRICT):
-        STEP(set_global(vm, NAME(two(pc + 1)), *pc == OP_SET_STRICT));
-    CASE(MAKE_GLOBAL): {
+    }
+    STEP(get_global(vm, v, *pc == OP_ASK_GLOBAL));
+do_SET_GLOBAL:
+do_SET_STRICT:
+    STEP(set_global(vm, NAME(two(pc + 1)), *pc == OP_SET_STRICT));
+do_MAKE_GLOBAL:
+    {
         js_found_t found;
         val_t global = vm->root[ROOT_GLOBAL];
         key = NAME(two(pc + 1));
@@ -1911,49 +1913,50 @@ next:
             return RUN_TROUBLE;
         NEXT(3);
     }
-    CASE(MAKE_LEXICAL):
-        SAVE();
-        if (!make_lexical(vm, NAME(two(pc + 1)), pc[3]))
-            return RUN_TROUBLE;
-        NEXT(4);
-    CASE(FIRST_GLOBAL):
-        v = NAME(two(pc + 1));
-        if (!(at = lexical(vm, v)))
-            STEP(too_early(vm, v));
-        at[1] = *sp++;
-        NEXT(3);
-    CASE(CONSTANT_SET):
-        STEP(js_throw(vm, B_TYPE_ERROR, "Assignment to constant variable.", V_NONE));
+do_MAKE_LEXICAL:
+    SAVE();
+    if (!make_lexical(vm, NAME(two(pc + 1)), pc[3]))
+        return RUN_TROUBLE;
+    NEXT(4);
+do_FIRST_GLOBAL:
+    v = NAME(two(pc + 1));
+    if (!(at = lexical(vm, v)))
+        STEP(too_early(vm, v));
+    at[1] = *sp++;
+    NEXT(3);
+do_CONSTANT_SET:
+    STEP(js_throw(vm, B_TYPE_ERROR, "Assignment to constant variable.", V_NONE));
 
     /* Properties */
-    CASE(GET):
-        v = NAME(two(pc + 1));
-        at = at_hint(vm, *sp, v, pc[3]);
-        if (at) {
-            *sp = at[1];
-            NEXT(4);
-        }
-        SAVE();
-        if ((key = quick(vm, *sp, v, (uint8_t *)(uintptr_t)(pc + 3)))) {
-            *sp = key;
-            NEXT(4);
-        }
-        STEP(!vm->step && get(vm, *sp, v, 1, 4));
-    CASE(GET_METHOD):
-        v = NAME(two(pc + 1));
-        at = at_hint(vm, *sp, v, pc[3]);
-        if (at) {
-            *--sp = at[1];
-            NEXT(4);
-        }
-        SAVE();
-        if ((key = quick(vm, *sp, v, (uint8_t *)(uintptr_t)(pc + 3)))) {
-            *--sp = key;
-            NEXT(4);
-        }
-        STEP(!vm->step && get(vm, *sp, v, 0, 4));
-    CASE(SET):
-    CASE(PUT): {
+do_GET:
+    v = NAME(two(pc + 1));
+    at = at_hint(vm, *sp, v, pc[3]);
+    if (at) {
+        *sp = at[1];
+        NEXT(4);
+    }
+    SAVE();
+    if ((key = quick(vm, *sp, v, (uint8_t *)(uintptr_t)(pc + 3)))) {
+        *sp = key;
+        NEXT(4);
+    }
+    STEP(!vm->step && get(vm, *sp, v, 1, 4));
+do_GET_METHOD:
+    v = NAME(two(pc + 1));
+    at = at_hint(vm, *sp, v, pc[3]);
+    if (at) {
+        *--sp = at[1];
+        NEXT(4);
+    }
+    SAVE();
+    if ((key = quick(vm, *sp, v, (uint8_t *)(uintptr_t)(pc + 3)))) {
+        *--sp = key;
+        NEXT(4);
+    }
+    STEP(!vm->step && get(vm, *sp, v, 0, 4));
+do_SET:
+do_PUT:
+    {
         bool keep = *pc == OP_SET;
         v = NAME(two(pc + 1));
         at = at_hint(vm, sp[1], v, pc[3]);
@@ -1971,9 +1974,10 @@ next:
         }
         STEP(set(vm, sp[1], v, sp[0], 2, keep ? sp[0] : V_NONE, 4));
     }
-    CASE(DELETE):
-        STEP(remove_property(vm, *sp, NAME(two(pc + 1)), 1, 3));
-    CASE(GET_SUPER): {
+do_DELETE:
+    STEP(remove_property(vm, *sp, NAME(two(pc + 1)), 1, 3));
+do_GET_SUPER:
+    {
         js_found_t found = {V_NONE, 0};
         val_t f = *frame_function(fp), home;
         SAVE();
@@ -1985,8 +1989,9 @@ next:
             return RUN_TROUBLE;
         STEP(give(vm, &found, *this_place(fp), 0, 3));
     }
-    CASE(GET_AT):
-    CASE(GET_METHOD_AT): {
+do_GET_AT:
+do_GET_METHOD_AT:
+    {
         bool keep = *pc == OP_GET_METHOD_AT;
         if (is_int(sp[0]) && is_kind(vm, sp[1], C_ARRAY) && to_int(sp[0]) >= 0) {
             v = js_item(vm, cell(vm, sp[1]), (uint32_t)to_int(sp[0]));
@@ -2003,8 +2008,9 @@ next:
             return RUN_TROUBLE;
         STEP(get(vm, sp[1], key, keep ? 1 : 2, 1));
     }
-    CASE(SET_AT):
-    CASE(PUT_AT): {
+do_SET_AT:
+do_PUT_AT:
+    {
         bool keep = *pc == OP_SET_AT;
         if (is_int(sp[1]) && is_kind(vm, sp[2], C_ARRAY)) {
             uint32_t *p = cell(vm, sp[2]);
@@ -2026,82 +2032,83 @@ next:
             return RUN_TROUBLE;
         STEP(set(vm, sp[2], key, sp[0], 3, keep ? sp[0] : V_NONE, 1));
     }
-    CASE(DELETE_AT):
-        SAVE();
-        if (!js_to_key(vm, &sp[0], &key))
-            return RUN_TROUBLE;
-        STEP(remove_property(vm, sp[1], key, 2, 1));
-    CASE(OBJECT):
-        SAVE();
-        if (!(v = js_builtin(vm, B_OBJECT_PROTO)) ||
-            !(v = js_object(vm, C_OBJECT, O_WORDS, v)) || !js_expect(vm, v, pc[1]))
-            return RUN_TROUBLE;
-        *--sp = v;
-        NEXT(2);
-    CASE(DEFINE):
-        SAVE();
-        if (!js_define(vm, sp[1], NAME(two(pc + 1)), sp[0], 0))
-            return RUN_TROUBLE;
-        sp++;
-        NEXT(3);
-    CASE(DEFINE_AT):
-        SAVE();
-        if (!js_to_key(vm, &sp[1], &key) || !js_define(vm, sp[2], key, sp[0], 0))
-            return RUN_TROUBLE;
-        sp += 2;
-        NEXT(1);
-    CASE(DEFINE_METHOD):
-        SAVE();
-        if (!js_to_key(vm, &sp[1], &key))
-            return RUN_TROUBLE;
-        settle(vm, sp[0], sp[2], key);
-        if (!define_method(vm, sp[2], key, sp[0], pc[1], 0))
-            return RUN_TROUBLE;
-        sp += 2;
-        NEXT(2);
-    CASE(DEFINE_PROTO):
-        v = *sp++;
-        if (v == V_NULL || is_object(vm, v))
-            cell(vm, *sp)[O_PROTO] = v == V_NULL ? V_NONE : v;
-        NEXT(1);
-    CASE(COPY):
-        STEP(copy(vm));
-    CASE(KEY):
-        SAVE();
-        if (!is_symbol(*sp) && !is_int(*sp) && !js_to_string(vm, sp))
-            return RUN_TROUBLE;
-        NEXT(1);
-    CASE(ARRAY):
-        SAVE();
-        if (!(v = js_array(vm, two(pc + 1))))
-            return RUN_TROUBLE;
-        *--sp = v;
-        NEXT(3);
-    CASE(APPEND):
-        SAVE();
-        if (!js_append(vm, sp[1], sp[0]))
-            return RUN_TROUBLE;
-        sp++;
-        NEXT(1);
-    CASE(HOLE):
-        js_set_length(vm, *sp, (uint32_t)to_int(cell(vm, *sp)[ARRAY_LENGTH]) + 1);
-        NEXT(1);
-    CASE(OTHERS):
-        STEP(others(vm, pc[1]));
-    CASE(THING):
-        if (is_nullish(*sp))
-            STEP(js_throw(vm, B_TYPE_ERROR, "Cannot destructure '%s'", *sp));
-        NEXT(1);
+do_DELETE_AT:
+    SAVE();
+    if (!js_to_key(vm, &sp[0], &key))
+        return RUN_TROUBLE;
+    STEP(remove_property(vm, sp[1], key, 2, 1));
+do_OBJECT:
+    SAVE();
+    if (!(v = js_builtin(vm, B_OBJECT_PROTO)) || !(v = js_object(vm, C_OBJECT, O_WORDS, v)) ||
+        !js_expect(vm, v, pc[1]))
+        return RUN_TROUBLE;
+    *--sp = v;
+    NEXT(2);
+do_DEFINE:
+    SAVE();
+    if (!js_define(vm, sp[1], NAME(two(pc + 1)), sp[0], 0))
+        return RUN_TROUBLE;
+    sp++;
+    NEXT(3);
+do_DEFINE_AT:
+    SAVE();
+    if (!js_to_key(vm, &sp[1], &key) || !js_define(vm, sp[2], key, sp[0], 0))
+        return RUN_TROUBLE;
+    sp += 2;
+    NEXT(1);
+do_DEFINE_METHOD:
+    SAVE();
+    if (!js_to_key(vm, &sp[1], &key))
+        return RUN_TROUBLE;
+    settle(vm, sp[0], sp[2], key);
+    if (!define_method(vm, sp[2], key, sp[0], pc[1], 0))
+        return RUN_TROUBLE;
+    sp += 2;
+    NEXT(2);
+do_DEFINE_PROTO:
+    v = *sp++;
+    if (v == V_NULL || is_object(vm, v))
+        cell(vm, *sp)[O_PROTO] = v == V_NULL ? V_NONE : v;
+    NEXT(1);
+do_COPY:
+    STEP(copy(vm));
+do_KEY:
+    SAVE();
+    if (!is_symbol(*sp) && !is_int(*sp) && !js_to_string(vm, sp))
+        return RUN_TROUBLE;
+    NEXT(1);
+do_ARRAY:
+    SAVE();
+    if (!(v = js_array(vm, two(pc + 1))))
+        return RUN_TROUBLE;
+    *--sp = v;
+    NEXT(3);
+do_APPEND:
+    SAVE();
+    if (!js_append(vm, sp[1], sp[0]))
+        return RUN_TROUBLE;
+    sp++;
+    NEXT(1);
+do_HOLE:
+    js_set_length(vm, *sp, (uint32_t)to_int(cell(vm, *sp)[ARRAY_LENGTH]) + 1);
+    NEXT(1);
+do_OTHERS:
+    STEP(others(vm, pc[1]));
+do_THING:
+    if (is_nullish(*sp))
+        STEP(js_throw(vm, B_TYPE_ERROR, "Cannot destructure '%s'", *sp));
+    NEXT(1);
 
     /* Sums */
-    CASE(BIT_OR):
-        BITS(|);
-    CASE(XOR):
-        BITS(^);
-    CASE(BIT_AND):
-        BITS(&);
-    CASE(SAME):
-    CASE(DIFFERENT): {
+do_BIT_OR:
+    BITS(|);
+do_XOR:
+    BITS(^);
+do_BIT_AND:
+    BITS(&);
+do_SAME:
+do_DIFFERENT:
+    {
         bool same = sp[0] == sp[1];
         if (!BOTH_INT(sp[0], sp[1])) {
             SAVE();
@@ -2112,51 +2119,52 @@ next:
         yes = same == (*pc == OP_SAME);
         goto answer;
     }
-    CASE(EQUAL):
-        STEP(equal(vm, true));
-    CASE(UNEQUAL):
-        STEP(equal(vm, false));
-    CASE(LESS):
-        COMPARE(<);
-    CASE(MORE):
-        COMPARE(>);
-    CASE(LESS_EQUAL):
-        COMPARE(<=);
-    CASE(MORE_EQUAL):
-        COMPARE(>=);
-    CASE(IN):
-        if (is_int(sp[1]) && to_int(sp[1]) >= 0 && is_array(vm, sp[0]) &&
-            js_item(vm, cell(vm, sp[0]), (uint32_t)to_int(sp[1]))) {
-            sp++;
-            yes = true;
-            goto answer;
-        }
-        STEP(in(vm));
-    CASE(INSTANCEOF):
-        STEP(instance_of(vm));
-    CASE(LEFT):
-    CASE(RIGHT_ZERO):
-    CASE(POWER):
-        STEP(sum(vm, *pc));
-    CASE(RIGHT):
-        if (!BOTH_INT(sp[0], sp[1]))
-            STEP(sum(vm, *pc));
-        sp[1] = from_int(to_int(sp[1]) >> (to_int(sp[0]) & 31));
+do_EQUAL:
+    STEP(equal(vm, true));
+do_UNEQUAL:
+    STEP(equal(vm, false));
+do_LESS:
+    COMPARE(<);
+do_MORE:
+    COMPARE(>);
+do_LESS_EQUAL:
+    COMPARE(<=);
+do_MORE_EQUAL:
+    COMPARE(>=);
+do_IN:
+    if (is_int(sp[1]) && to_int(sp[1]) >= 0 && is_array(vm, sp[0]) &&
+        js_item(vm, cell(vm, sp[0]), (uint32_t)to_int(sp[1]))) {
         sp++;
-        NEXT(1);
-    CASE(ADD):
-        n = to_int(sp[1]) + to_int(sp[0]);
-        if (!BOTH_INT(sp[0], sp[1]) || to_int(from_int(n)) != n)
-            STEP(add(vm));
-        *++sp = from_int(n);
-        NEXT(1);
-    CASE(SUB):
-        n = to_int(sp[1]) - to_int(sp[0]);
-        if (!BOTH_INT(sp[0], sp[1]) || to_int(from_int(n)) != n)
-            STEP(sum(vm, *pc));
-        *++sp = from_int(n);
-        NEXT(1);
-    CASE(MUL): {
+        yes = true;
+        goto answer;
+    }
+    STEP(in(vm));
+do_INSTANCEOF:
+    STEP(instance_of(vm));
+do_LEFT:
+do_RIGHT_ZERO:
+do_POWER:
+    STEP(sum(vm, *pc));
+do_RIGHT:
+    if (!BOTH_INT(sp[0], sp[1]))
+        STEP(sum(vm, *pc));
+    sp[1] = from_int(to_int(sp[1]) >> (to_int(sp[0]) & 31));
+    sp++;
+    NEXT(1);
+do_ADD:
+    n = to_int(sp[1]) + to_int(sp[0]);
+    if (!BOTH_INT(sp[0], sp[1]) || to_int(from_int(n)) != n)
+        STEP(add(vm));
+    *++sp = from_int(n);
+    NEXT(1);
+do_SUB:
+    n = to_int(sp[1]) - to_int(sp[0]);
+    if (!BOTH_INT(sp[0], sp[1]) || to_int(from_int(n)) != n)
+        STEP(sum(vm, *pc));
+    *++sp = from_int(n);
+    NEXT(1);
+do_MUL:
+    {
         int64_t all = (int64_t)to_int(sp[1]) * to_int(sp[0]);
         n = (int32_t)all;
         if (!BOTH_INT(sp[0], sp[1]) || !n || n != all || to_int(from_int(n)) != n) /* -0 */
@@ -2164,35 +2172,36 @@ next:
         *++sp = from_int(n);
         NEXT(1);
     }
-    CASE(DIV):
-        if (!BOTH_INT(sp[0], sp[1]) || to_int(sp[0]) <= 0 || sp[1] == from_int(0) ||
-            to_int(sp[1]) % to_int(sp[0]))
-            STEP(sum(vm, *pc));
-        sp[1] = from_int(to_int(sp[1]) / to_int(sp[0]));
-        sp++;
-        NEXT(1);
-    CASE(MOD):
-        if (!BOTH_INT(sp[0], sp[1]) || to_int(sp[0]) <= 0 || to_int(sp[1]) < 0)
-            STEP(sum(vm, *pc));
-        sp[1] = from_int(to_int(sp[1]) % to_int(sp[0]));
-        sp++;
-        NEXT(1);
-    CASE(NOT):
-        yes = !truth(vm, *sp);
-        goto answer;
-    CASE(TYPEOF):
-        *sp = js_type(vm, *sp);
-        NEXT(1);
-    CASE(STRING):
-        SAVE();
-        if (!js_to_string(vm, sp))
-            return RUN_TROUBLE;
-        NEXT(1);
-    CASE(INVERT):
-    CASE(NEGATE):
-    CASE(NUMBER):
-    CASE(INCREASE):
-    CASE(DECREASE): {
+do_DIV:
+    if (!BOTH_INT(sp[0], sp[1]) || to_int(sp[0]) <= 0 || sp[1] == from_int(0) ||
+        to_int(sp[1]) % to_int(sp[0]))
+        STEP(sum(vm, *pc));
+    sp[1] = from_int(to_int(sp[1]) / to_int(sp[0]));
+    sp++;
+    NEXT(1);
+do_MOD:
+    if (!BOTH_INT(sp[0], sp[1]) || to_int(sp[0]) <= 0 || to_int(sp[1]) < 0)
+        STEP(sum(vm, *pc));
+    sp[1] = from_int(to_int(sp[1]) % to_int(sp[0]));
+    sp++;
+    NEXT(1);
+do_NOT:
+    yes = !truth(vm, *sp);
+    goto answer;
+do_TYPEOF:
+    *sp = js_type(vm, *sp);
+    NEXT(1);
+do_STRING:
+    SAVE();
+    if (!js_to_string(vm, sp))
+        return RUN_TROUBLE;
+    NEXT(1);
+do_INVERT:
+do_NEGATE:
+do_NUMBER:
+do_INCREASE:
+do_DECREASE:
+    {
         double x;
         int op = *pc;
         n = to_int(*sp);
@@ -2221,209 +2230,210 @@ next:
         NEXT(1);
     }
 
-    /* What a comparison says, in place of *sp. Most often a jump asks for it, which can be done at
-     * once. */
-    answer:
-        pc++;
-        if (*pc == OP_JUMP_FALSE || *pc == OP_JUMP_TRUE) {
-            sp++;
-            if (yes == (*pc == OP_JUMP_TRUE))
-                JUMP();
-            NEXT(3);
-        }
-        *sp = BOOL(yes);
-        if (*pc == OP_LOOP_TRUE && vm->steps > 0) {
-            vm->steps--;
-            sp++;
-            if (yes)
-                JUMP();
-            NEXT(3);
-        }
-        GO();
+/* What a comparison says, in place of *sp. Most often a jump asks for it, which can be done at
+ * once. */
+answer:
+    pc++;
+    if (*pc == OP_JUMP_FALSE || *pc == OP_JUMP_TRUE) {
+        sp++;
+        if (yes == (*pc == OP_JUMP_TRUE))
+            JUMP();
+        NEXT(3);
+    }
+    *sp = BOOL(yes);
+    if (*pc == OP_LOOP_TRUE && vm->steps > 0) {
+        vm->steps--;
+        sp++;
+        if (yes)
+            JUMP();
+        NEXT(3);
+    }
+    GO();
 
     /* Jumps */
-    CASE(JUMP):
+do_JUMP:
+    JUMP();
+do_JUMP_TRUE:
+    if (truth(vm, *sp++))
         JUMP();
-    CASE(JUMP_TRUE):
-        if (truth(vm, *sp++))
-            JUMP();
-        NEXT(3);
-    CASE(JUMP_FALSE):
-        if (!truth(vm, *sp++))
-            JUMP();
-        NEXT(3);
-    CASE(LOOP):
-        if (--vm->steps < 0) {
-            SAVE();
-            return RUN_MORE;
-        }
+    NEXT(3);
+do_JUMP_FALSE:
+    if (!truth(vm, *sp++))
         JUMP();
-    CASE(LOOP_TRUE):
-        if (--vm->steps < 0) {
-            SAVE();
-            return RUN_MORE;
-        }
-        if (truth(vm, *sp++))
-            JUMP();
-        NEXT(3);
-    CASE(AND):
-        if (!truth(vm, *sp))
-            JUMP();
-        sp++;
-        NEXT(3);
-    CASE(OR):
-        if (truth(vm, *sp))
-            JUMP();
-        sp++;
-        NEXT(3);
-    CASE(NULLISH):
-        if (!is_nullish(*sp))
-            JUMP();
-        sp++;
-        NEXT(3);
-    CASE(GIVEN):
-        if (*sp != V_UNDEFINED)
-            JUMP();
-        sp++;
-        NEXT(3);
-    CASE(CHAIN):
-        if (!is_nullish(*sp))
-            NEXT(3);
-        *sp = V_UNDEFINED;
+    NEXT(3);
+do_LOOP:
+    if (--vm->steps < 0) {
+        SAVE();
+        return RUN_MORE;
+    }
+    JUMP();
+do_LOOP_TRUE:
+    if (--vm->steps < 0) {
+        SAVE();
+        return RUN_MORE;
+    }
+    if (truth(vm, *sp++))
         JUMP();
-    CASE(CHAIN_METHOD):
-        if (!is_nullish(*sp))
-            NEXT(3);
-        *++sp = V_UNDEFINED;
+    NEXT(3);
+do_AND:
+    if (!truth(vm, *sp))
         JUMP();
+    sp++;
+    NEXT(3);
+do_OR:
+    if (truth(vm, *sp))
+        JUMP();
+    sp++;
+    NEXT(3);
+do_NULLISH:
+    if (!is_nullish(*sp))
+        JUMP();
+    sp++;
+    NEXT(3);
+do_GIVEN:
+    if (*sp != V_UNDEFINED)
+        JUMP();
+    sp++;
+    NEXT(3);
+do_CHAIN:
+    if (!is_nullish(*sp))
+        NEXT(3);
+    *sp = V_UNDEFINED;
+    JUMP();
+do_CHAIN_METHOD:
+    if (!is_nullish(*sp))
+        NEXT(3);
+    *++sp = V_UNDEFINED;
+    JUMP();
 
     /* Calls */
-    CASE(CALL):
-    CASE(NEW):
-    CASE(CALL_ARRAY):
-    CASE(NEW_ARRAY):
-    CASE(SUPER):
-    CASE(SUPER_ARRAY):
-        SAVE();
-        if (--vm->steps < 0)
-            return RUN_MORE;
-        switch (*pc) {
-        case OP_CALL:
-            n = pc[1];
-            if (call_closure(vm, (uint32_t)n, 2) || call_native(vm, (uint32_t)n))
-                goto load;
-            /* A collection moves the code, so pc is not what it was. */
-            if ((vm->step && (vm->step != STEP_ROOM || !make_room(vm))) ||
-                !call(vm, (uint32_t)n, DO_PUSH, 0, 2))
-                return RUN_TROUBLE;
+do_CALL:
+do_NEW:
+do_CALL_ARRAY:
+do_NEW_ARRAY:
+do_SUPER:
+do_SUPER_ARRAY:
+    SAVE();
+    if (--vm->steps < 0)
+        return RUN_MORE;
+    switch (*pc) {
+    case OP_CALL:
+        n = pc[1];
+        if (call_closure(vm, (uint32_t)n, 2) || call_native(vm, (uint32_t)n))
             goto load;
-        case OP_NEW:
-            STEP(call(vm, pc[1], DO_NEW, 0, 2));
-        case OP_CALL_ARRAY:
-            STEP(call_with(vm, DO_PUSH, 0));
-        case OP_NEW_ARRAY:
-            STEP(call_with(vm, DO_NEW, 0));
-        case OP_SUPER:
-            STEP(call_super(vm, pc[1], false));
-        default:
-            STEP(call_super(vm, 1, true));
-        }
-    CASE(FIELDS):
-        STEP(make_fields(vm));
-    CASE(RETURN):
-        v = *sp;
-        goto returned;
-    CASE(END):
-        v = V_UNDEFINED;
-    returned:
-        SAVE();
-        switch (leave(vm, v)) {
-        case ALL_DONE:
-            return RUN_DONE;
-        case CALL_AGAIN:
-            goto call_again;
-        default:
-            if (vm->step)
-                return RUN_TROUBLE;
-            goto load;
-        }
-    call_again:
-        n = vm->in_call;
-        if (!call(vm, (uint32_t)n >> 8, n >> 2 & 7, n >> 1 & 1, n >> 5 & 7))
+        /* A collection moves the code, so pc is not what it was. */
+        if ((vm->step && (vm->step != STEP_ROOM || !make_room(vm))) ||
+            !call(vm, (uint32_t)n, DO_PUSH, 0, 2))
             return RUN_TROUBLE;
         goto load;
+    case OP_NEW:
+        STEP(call(vm, pc[1], DO_NEW, 0, 2));
+    case OP_CALL_ARRAY:
+        STEP(call_with(vm, DO_PUSH, 0));
+    case OP_NEW_ARRAY:
+        STEP(call_with(vm, DO_NEW, 0));
+    case OP_SUPER:
+        STEP(call_super(vm, pc[1], false));
+    default:
+        STEP(call_super(vm, 1, true));
+    }
+do_FIELDS:
+    STEP(make_fields(vm));
+do_RETURN:
+    v = *sp;
+    goto returned;
+do_END:
+    v = V_UNDEFINED;
+returned:
+    SAVE();
+    switch (leave(vm, v)) {
+    case ALL_DONE:
+        return RUN_DONE;
+    case CALL_AGAIN:
+        goto call_again;
+    default:
+        if (vm->step)
+            return RUN_TROUBLE;
+        goto load;
+    }
+call_again:
+    n = vm->in_call;
+    if (!call(vm, (uint32_t)n >> 8, n >> 2 & 7, n >> 1 & 1, n >> 5 & 7))
+        return RUN_TROUBLE;
+    goto load;
 
     /* Errors */
-    CASE(THROW):
-        SAVE();
-        vm->root[ROOT_THROWN] = *sp;
-        vm->step = STEP_THROW;
-        return RUN_TROUBLE;
-    CASE(TRY):
-        sp -= 3;
-        sp[2] = from_int((int32_t)(pc - vm->code->byte) + (int16_t)two(pc + 1));
-        sp[1] = from_int((int32_t)vm->handler);
-        sp[0] = fp[F_SCOPE];
-        vm->handler = (uint32_t)(vm->top - sp);
-        NEXT(3);
-    CASE(UNTRY):
-        vm->handler = (uint32_t)to_int((vm->top - vm->handler)[1]);
-        NEXT(1);
-    CASE(FINALLY):
-        SAVE();
-        *--sp = from_int((int32_t)place(vm) + 3);
-        JUMP();
-    CASE(BACK):
-        n = to_int(*sp++);
-        pc = vm->code->byte + n;
-        GO();
-    CASE(FAIL):
-        STEP(fail(vm, pc[1]));
+do_THROW:
+    SAVE();
+    vm->root[ROOT_THROWN] = *sp;
+    vm->step = STEP_THROW;
+    return RUN_TROUBLE;
+do_TRY:
+    sp -= 3;
+    sp[2] = from_int((int32_t)(pc - vm->code->byte) + (int16_t)two(pc + 1));
+    sp[1] = from_int((int32_t)vm->handler);
+    sp[0] = fp[F_SCOPE];
+    vm->handler = (uint32_t)(vm->top - sp);
+    NEXT(3);
+do_UNTRY:
+    vm->handler = (uint32_t)to_int((vm->top - vm->handler)[1]);
+    NEXT(1);
+do_FINALLY:
+    SAVE();
+    *--sp = from_int((int32_t)place(vm) + 3);
+    JUMP();
+do_BACK:
+    n = to_int(*sp++);
+    pc = vm->code->byte + n;
+    GO();
+do_FAIL:
+    STEP(fail(vm, pc[1]));
 
     /* Loops over values */
-    CASE(ITERATE):
-        STEP(iterate(vm));
-    CASE(ITERATOR):
-        STEP(iterator(vm));
-    CASE(NEXT):
-        if (!sp[1] && is_array(vm, sp[2])) {
-            const uint32_t *p = cell(vm, sp[2]);
-            n = to_int(sp[0]);
-            if (n < to_int(p[ARRAY_LENGTH])) {
-                v = js_item(vm, p, (uint32_t)n);
-                sp[0] = from_int(n + 1);
-                *--sp = v ? v : V_UNDEFINED;
-                NEXT(6); /* without OP_RESULT */
-            }
+do_ITERATE:
+    STEP(iterate(vm));
+do_ITERATOR:
+    STEP(iterator(vm));
+do_NEXT:
+    if (!sp[1] && is_array(vm, sp[2])) {
+        const uint32_t *p = cell(vm, sp[2]);
+        n = to_int(sp[0]);
+        if (n < to_int(p[ARRAY_LENGTH])) {
+            v = js_item(vm, p, (uint32_t)n);
+            sp[0] = from_int(n + 1);
+            *--sp = v ? v : V_UNDEFINED;
+            NEXT(6); /* without OP_RESULT */
         }
-        STEP(next_value(vm, false));
-    CASE(RESULT):
-        STEP(next_result(vm, false));
-    CASE(PULL):
-        STEP(next_value(vm, true));
-    CASE(PULLED):
-        STEP(next_result(vm, true));
-    CASE(GATHER):
-        STEP(gather(vm));
-    CASE(CLOSE):
-        STEP(close_iterator(vm, pc[1]));
-    CASE(SPREAD):
-        STEP(spread(vm));
-    CASE(APPEND_BELOW):
-        SAVE();
-        if (!js_append(vm, sp[4], sp[0]))
-            return RUN_TROUBLE;
-        sp++;
-        NEXT(1);
-    CASE(KEYS):
-        STEP(begin_keys(vm));
-    CASE(NEXT_KEY):
-        STEP(next_key(vm));
+    }
+    STEP(next_value(vm, false));
+do_RESULT:
+    STEP(next_result(vm, false));
+do_PULL:
+    STEP(next_value(vm, true));
+do_PULLED:
+    STEP(next_result(vm, true));
+do_GATHER:
+    STEP(gather(vm));
+do_CLOSE:
+    STEP(close_iterator(vm, pc[1]));
+do_SPREAD:
+    STEP(spread(vm));
+do_APPEND_BELOW:
+    SAVE();
+    if (!js_append(vm, sp[4], sp[0]))
+        return RUN_TROUBLE;
+    sp++;
+    NEXT(1);
+do_KEYS:
+    STEP(begin_keys(vm));
+do_NEXT_KEY:
+    STEP(next_key(vm));
 
     /* Classes */
-    CASE(CLASS):
-        STEP(make_class(vm, constant(vm, two(pc + 1))));
-    CASE(CLASS_METHOD): {
+do_CLASS:
+    STEP(make_class(vm, constant(vm, two(pc + 1))));
+do_CLASS_METHOD:
+    {
         val_t of = sp[pc[1] & JS_STATIC ? 3 : 2];
         SAVE();
         if (!js_to_key(vm, &sp[1], &key))
@@ -2434,14 +2444,14 @@ next:
         sp += 2;
         NEXT(2);
     }
-    CASE(FIELD):
-        STEP(add_field(vm));
-    CASE(STATIC_FIELD):
-        SAVE();
-        if (!js_to_key(vm, &sp[1], &key) || !js_define(vm, sp[3], key, sp[0], 0))
-            return RUN_TROUBLE;
-        sp += 2;
-        NEXT(1);
+do_FIELD:
+    STEP(add_field(vm));
+do_STATIC_FIELD:
+    SAVE();
+    if (!js_to_key(vm, &sp[1], &key) || !js_define(vm, sp[3], key, sp[0], 0))
+        return RUN_TROUBLE;
+    sp += 2;
+    NEXT(1);
 }
 
 /* --- What the caller uses --- */
@@ -2553,7 +2563,8 @@ void js_why(js_vm_t *vm, char *out, size_t size)
     uint32_t n = 0, room = (uint32_t)size - 1;
     val_t v = vm->root[ROOT_THROWN];
     if (vm->step != STEP_THROW)
-        n = copy_text(out, room, vm->dead ? vm->dead : "", vm->dead ? (uint32_t)strlen(vm->dead) : 0);
+        n = copy_text(out, room, vm->dead ? vm->dead : "",
+                      vm->dead ? (uint32_t)strlen(vm->dead) : 0);
     else {
         vm->step = STEP_ON;
         if (is_object(vm, v) && js_lookup(vm, v, NAME(A_name), &found)) {

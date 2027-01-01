@@ -1,5 +1,6 @@
-/* What a build with JS_STRESS needs: everything moves at every step, free memory gets filled, and now
- * and then there is no room. A place that a step kept in a variable over a collection shows at once. */
+/* What a build with JS_STRESS needs: everything moves at every step, free memory gets filled, and
+ * now and then there is no room. A place that a step kept in a variable over a collection shows at
+ * once. */
 #pragma once
 #ifdef JS_STRESS
 #include "js_vm.h"

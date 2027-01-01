@@ -1,6 +1,7 @@
-/* The names that are there from the start: their ids are numbers in the code, and they take no memory.
- * In the order of their bytes, as js_heap.c looks for a name by halves. W is for what is no word
- * of C. Behind them come symbols, which no text leads to. tests/test_js_run.c checks the order. */
+/* The names that are there from the start: their ids are numbers in the code, and they take no
+ * memory. In the order of their bytes, as js_heap.c looks for a name by halves. W is for what is no
+ * word of C. Behind them come symbols, which no text leads to. tests/test_js_run.c checks the
+ * order. */
 /* clang-format off */
 W(d_TypeError, "$TypeError") W(d_apply, "$apply") W(d_array, "$array") W(d_call, "$call")
 W(d_copy, "$copy") W(d_define, "$define") W(d_defineProperty, "$defineProperty")
