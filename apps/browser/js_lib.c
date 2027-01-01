@@ -1446,9 +1446,11 @@ static char json_next(const char **p, const char *end)
  */
 static val_t json_string(js_vm_t *vm, const char **p, const char *end)
 {
-    const char *q = *p + 1;
+    const char *q = *p + 1, *stop = q;
     char *const all = vm->free + 4, *to = all;
-    if (!js_room(vm, (uint32_t)(end - q) + 16))
+    while (stop < end && *stop != '"') /* The text can be larger than the block. */
+        stop += 1 + (*stop == '\\');
+    if (!js_room(vm, (uint32_t)(stop - q) + 16))
         return V_NONE;
     while (q < end && *q != '"' && (uint8_t)*q >= ' ') {
         if (*q != '\\')
@@ -1501,8 +1503,12 @@ FUNCTION(json_parse)
     while (open && !vm->step) {
         char c = json_next(&p, end);
         if (is_kind(vm, in, C_OBJECT)) {
+            char *const before = vm->free;
             v = c == '"' ? json_string(vm, &p, end) : V_NONE;
+            const char *const behind = vm->free;
             key = v ? js_key(vm, v) : v;
+            if (vm->free == behind) /* There was a name for it, which most objects share. */
+                vm->free = before;
             if (!key || json_next(&p, end) != ':')
                 break;
             p++;
