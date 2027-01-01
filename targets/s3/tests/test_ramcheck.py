@@ -289,6 +289,28 @@ class Check(unittest.TestCase):
                 code = {inside: l32r_bytes(inside, TEXT)}
                 self.assertEqual(ramcheck.check(image([DISABLE_I, IROM], code=code), disassemble), [])
 
+    def test_bytes_inside_a_case(self):
+        """A switch jumps through a table, and the instructions behind it count
+        as any other. What is not read for certain is still taken for a switch."""
+        start, says = AT["helper"], "helper: jumps through a register"
+        case, hidden = start + 0x10, start + 0x11
+        plain, switch = [("add", "a2, a2, a3"), ("retw.n", "")], [l32r("a8", 0), ("retw.n", "")]
+        for name, table, between, what in (
+                ("inside an instruction", [case], {case: plain}, None),
+                ("no table", [IROM], {case: plain}, says),
+                ("a table that ends before", [IROM, case], {case: plain}, says),
+                ("a case of its own", [case, hidden], {case: plain, hidden: switch}, says),
+                ("the case is the switch", [hidden], {hidden: switch}, says),
+                ("a case that cannot be read", [case, case + 8], {case: plain, case + 8: [(".byte", "0xff")]}, says)):
+            with self.subTest(name=name):
+                disassemble, code = objdump(between, {"helper": [l32r("a9", 1), ("jx", "a8")]})
+                code = {**code, hidden: l32r_bytes(hidden, TEXT)}
+                found = ramcheck.check(image([DISABLE_I, DROM], code=code, data=table), disassemble)
+                if what is None:
+                    self.assertEqual(found, [])
+                else:
+                    self.assertTrue(any(what in line for line in found), found)
+
     def test_pointer_in_a_used_register(self):
         """A register does not keep a constant that something else wrote over
         or that a call took: what is called then is a pointer."""

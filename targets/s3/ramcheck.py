@@ -153,6 +153,30 @@ def resident(at, size=1):
     return any(within(at, span) and within(at + max(size, 1) - 1, span) for span in (WINDOW, SRAM0))
 
 
+def whole(f, disassemble, data):
+    """The instructions of a function with the cases of its switches. Such a
+    jump takes its way from a table among the constants, which is read from its
+    start as long as its words lie in the function. A way that does not fit to
+    the rest of the reading leaves the cases out."""
+    start, end = f.value, f.value + f.size
+    body, known = follow(start, end, disassemble)[0], set()
+    while any(mnemonic == "jx" for _, mnemonic, _ in body):
+        ways = set()
+        for _, mnemonic, operands in body:
+            at = data(int(operands[1], 16), True) if mnemonic == "l32r" else None
+            while at is not None and at % 4 == 0 and within(data(at) or 0, (start, end)):
+                ways.add(data(at))
+                at += 4
+        if ways <= known:
+            break
+        known |= ways
+        more, unread = follow(start, end, disassemble, sorted(known))
+        if unread:
+            break
+        body = more
+    return body
+
+
 def switching(program, functions, objects, word, disassemble):
     """The functions that turn a cache off, and what is wrong. Its address is
     too far for a call, so code gets it with l32r. The bytes are searched, not
@@ -183,6 +207,12 @@ def switching(program, functions, objects, word, disassemble):
                 name = OFF.get(word(at))
                 if name:
                     wrong.append(f"{o.name} holds the address of {name}, a way that cannot be followed")
+
+    def data(at, anywhere=False):
+        """The word there, unless it is code."""
+        code_there = any(s.flags & 4 and s.address <= at < s.address + s.size for s in program.sections)
+        return None if code_there and not anywhere else word(at)
+
     def constant(address, content, i):
         """Whether the three bytes lie in one word of a pool of constants."""
         first = i - (address + i) % 4
@@ -205,7 +235,7 @@ def switching(program, functions, objects, word, disassemble):
                         wrong.append(f"0x{at:08X} turns a cache off ({name}) outside any function")
                     continue
                 if f.value not in read:
-                    read[f.value] = follow(f.value, f.value + f.size, disassemble)[0]
+                    read[f.value] = whole(f, disassemble, data)
                 # The instructions are three bytes long, or two with .n.
                 if not any(a < at < a + (2 if mnemonic.endswith(".n") else 3) for a, mnemonic, _ in read[f.value]):
                     found[f.value] = f
