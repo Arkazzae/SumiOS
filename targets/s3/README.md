@@ -409,6 +409,19 @@ reads it once the take has begun. Until the app is open the last picture stays,
 after 300 ms with "Opening…" in its place, and no key goes anywhere but Esc and
 `G0`, which cancel. If the USB drive gets the card meanwhile, the launch ends.
 
+An open app can go on as another table of its package with
+[`os_become`](../../docs/reference/app.md#os_become), to have the network and the
+arena in turns. The call checks the table as the launch checks the first one
+(`s3_map_table` in [map.c](boot/catalog/map.c)): its address is one of the
+package's constants, and its functions lie in the package's code. Then it only
+notes the wish. `s3_launch_step`, which the loop calls once a turn when no call
+of the app runs, closes the open table as if the app were left and goes on with
+`s3_app_opening`. In between the package stays the open app's, so nobody asks
+the owner again, the drive does not get the card, and a picture of Passwords
+stays private. A table that gets no memory gives way to the one before it, in
+the next turn. Nobody starts Wi-Fi after that by itself: the next request does,
+on the channel of last time.
+
 ### Pictures from the second core
 
 A picture takes 13.4 ms on the wire, and an emulator has 16.7 ms for a frame.

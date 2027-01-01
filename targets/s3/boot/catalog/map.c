@@ -3,9 +3,19 @@
 #include "map.h"
 #include "system/catalog.h"
 
+enum { TABLE = 24 }; /* Bytes of an os_app_t in a package. */
+
 static bool in_code(const os_package_t *p, uint32_t address)
 {
     return address >= OS_APP_CODE + p->code && address < OS_APP_CODE + p->code_end;
+}
+
+/* An os_app_t as the package's 32-bit words: api, memory, open, close, key
+ * and draw. */
+static bool callable(const os_package_t *p, const uint32_t *app)
+{
+    return app[0] == SUMIOS_API && in_code(p, app[2]) && in_code(p, app[3]) && in_code(p, app[4]) &&
+           in_code(p, app[5]);
 }
 
 const os_app_t *s3_map_package(const image_t *pin, uint32_t offset, uint32_t services,
@@ -28,13 +38,20 @@ const os_app_t *s3_map_package(const image_t *pin, uint32_t offset, uint32_t ser
         window(0, 0);
         return NULL;
     }
-    /* The descriptor as the package's 32-bit words: api, memory, open,
-     * close, key and draw. catalog_check placed it in the constants. */
+    /* catalog_check placed it in the constants. */
     const uint32_t *app = (const uint32_t *)(base + (p->app - OS_APP_DATA));
-    if (app[0] != SUMIOS_API || !in_code(p, app[2]) || !in_code(p, app[3]) ||
-        !in_code(p, app[4]) || !in_code(p, app[5])) {
+    if (!callable(p, app)) {
         window(0, 0);
         return NULL;
     }
     return (const os_app_t *)app;
+}
+
+bool s3_map_table(const uint8_t *base, uint32_t address)
+{
+    const os_package_t *p = (const os_package_t *)base;
+    uint32_t at = address - OS_APP_DATA;
+    /* Where it lies comes first: nothing else of the address is known. */
+    return address >= OS_APP_DATA && at % 4 == 0 && at >= p->header && at < p->code &&
+           p->code - at >= TABLE && callable(p, (const uint32_t *)(base + at));
 }

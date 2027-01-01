@@ -61,6 +61,11 @@ static const os_app_t *map(const image_t *pin, uint32_t address)
     return app;
 }
 
+bool s3_library_table(const os_app_t *app)
+{
+    return s3_map_table((const uint8_t *)OS_APP_DATA, (uint32_t)(uintptr_t)app);
+}
+
 #define USED_KEY "apps"
 static bool load(uint8_t *used)
 {

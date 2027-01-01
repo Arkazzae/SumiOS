@@ -63,7 +63,8 @@ SINCE = {
     1: ((91, "0.1.0-alpha.1"),),
     2: ((100, "0.1.0-alpha.2"),),
     3: ((103, "0.1.0-alpha.3"),),
-    4: ((140, "0.1.0-alpha.7"), (142, "0.1.0-alpha.9"), (150, "0.1.0-alpha.10")),
+    4: ((140, "0.1.0-alpha.7"), (142, "0.1.0-alpha.9"), (150, "0.1.0-alpha.10"),
+        (152, "0.1.0-alpha.12")),
 }
 TABLE = ("<!-- versions: made by tools/apps/publish.py -->", "<!-- end of versions -->")
 

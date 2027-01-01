@@ -27,6 +27,18 @@ static struct {
     _Alignas(16) uint8_t block[OS_BLOCK_MAX + ARENA_GUARD], state[S3_ARENA_STATE + ARENA_GUARD];
 } arena = {.clock = -1};
 
+/* The other tables of the open app's package, for os_become. xip.c looks for
+ * them among the constants that it has mapped. */
+static const os_app_t *arena_tables[4];
+
+bool s3_library_table(const os_app_t *app)
+{
+    for (unsigned i = 0; i < sizeof arena_tables / sizeof *arena_tables; ++i)
+        if (app && app == arena_tables[i])
+            return true;
+    return false;
+}
+
 static void arena_must(bool ok, const char *what)
 {
     if (ok)

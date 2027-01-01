@@ -20,8 +20,8 @@ void stage_changed(void);
 /* Forgets every notification. */
 void stage_notices_forget(void);
 
-/* The app that is open, NULL when none is. */
-const os_app_t *stage_app(void);
+/* The table that stage_open was given. It stands for the app while os_become changes the open one. */
+const os_app_t *stage_package(void);
 
 /* True while a large app is open. It has no music and no network, as on a device. */
 bool stage_large(void);

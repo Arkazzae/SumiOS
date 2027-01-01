@@ -62,7 +62,10 @@ static struct {
 #define SMALL (&gfx_font_inter_12_600)
 #define BODY (&gfx_font_inter_15_600)
 enum { WHITE = 0xffff, DIM = 0xbdf7 };
-enum { SILENT = 300000 }; /* The last picture stays this long before "Opening". */
+/* The last picture stays this long before "Opening". A change to another table
+ * of the same app is no opening to its owner, and it gets its memory or not
+ * within the second that arena.c waits. So words come only when it is stuck. */
+enum { SILENT = 300000, SILENT_CHANGE = 1500000 };
 
 static void label(int x, int y, const char *s, const gfx_font_t *font, int align, int color)
 {
@@ -858,10 +861,11 @@ static void prepare(desktop_t *d, int offset)
     }
 #ifdef S3_LIBRARY
     if (d->view == OPENING) {
+        int64_t words = d->since + (s3_app_changing() ? SILENT_CHANGE : SILENT);
         prepared.name = s3_app_waiting();
-        if (!prepared.name || d->now < d->since + SILENT) {
+        if (!prepared.name || d->now < words) {
             prepared.kind = SHOWS_NOTHING;
-            d->next_draw = d->since + SILENT;
+            d->next_draw = words;
         }
         return;
     }
@@ -1144,6 +1148,7 @@ bool s3_launched(desktop_t *d, int answer)
         return true;
     }
     d->view = HOME;
+    d->lost |= s3_app_lost(); /* By the table before a change that failed. */
     d->refused = answer;
     if (d->shell)
         s3_home_refuse(d);
@@ -1156,6 +1161,16 @@ bool s3_launched(desktop_t *d, int answer)
 
 bool s3_launch_step(desktop_t *d)
 {
+    if (d->view == APPS && s3_app_changes()) {
+        /* os_become. No call of the app is running here, and a picture that
+         * it drew in the same call is on the panel. */
+        if (d->motion != MOTION_OFF)
+            d->motion = MOTION_IDLE;
+        s3_launched(d, s3_app_change(d->now));
+        if (d->view == HOME)
+            s3_open_forget();
+        return true; /* Also for a wait, which has its time to say so. */
+    }
     if (d->view != OPENING)
         return false;
     int answer = s3_app_opening(d->now);
@@ -1218,7 +1233,10 @@ static bool take(desktop_t *d, const os_key_t *event)
     if (d->view == OPENING) {
         if (event->kind != OS_PRESS || (key != S3_KEY_ESC && key != GO_HOME))
             return false;
+        if (key == S3_KEY_ESC && s3_app_change_back())
+            return true; /* To the table that the owner was in. */
         s3_app_close();
+        d->lost |= s3_app_lost();
         s3_reselect(d);
         d->view = HOME;
         return true;
@@ -1757,6 +1775,7 @@ static void note(const char *line)
 #include "tests/shot_preview.h"
 #include "tests/lock_preview.h"
 #include "tests/open_preview.h"
+#include "tests/become_preview.h"
 #endif
 
 static bool preview_language(desktop_t *d, const char *code)
@@ -1876,8 +1895,8 @@ int main(int argc, char **argv)
         !recovery_preview(&d) || !consent_preview(&d) || !account_preview(&d) || !large_preview(&d) ||
         !portal_preview(&d) || !settings_preview(&d) || !drive_preview(&d) ||
         !shortcut_preview(&d) || !shot_preview(&d) || !lock_preview(&d) ||
-        !open_preview(&d) || !preview_language(NULL, "pl") || !lock_preview(&d) ||
-        !open_preview(&d) || !preview_language(NULL, "en"))
+        !open_preview(&d) || !become_preview(&d) || !preview_language(NULL, "pl") || !lock_preview(&d) ||
+        !open_preview(&d) || !become_preview(&d) || !preview_language(NULL, "en"))
         return 1;
 #else
     if (argc > 3) {

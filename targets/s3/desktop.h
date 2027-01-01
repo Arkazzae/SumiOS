@@ -114,8 +114,9 @@ void s3_lock_moved(desktop_t *d);
  * the app, a page before it, the wait, or home with the reason. False for
  * a refusal. */
 bool s3_launched(desktop_t *d, int answer);
-/* Once a turn: goes on with an app that waits. True if there is something
- * new to draw. */
+/* Once a turn: starts the change that the app has asked for with os_become,
+ * and goes on with an app that waits. True if there is something new to draw.
+ * The change lets go of the sensor. */
 bool s3_launch_step(desktop_t *d);
 /* Selects a view or an app. Then, whenever the library may have changed,
  * finds the selected app again by its id, or System if it is gone. */

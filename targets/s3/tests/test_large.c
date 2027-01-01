@@ -1,8 +1,9 @@
 /* The start and the end of a large app in app_host.c, over a model of the
  * arena (arena_model.h): it opens in the turn that gets the memory, nobody
  * gets the page before that, and every way out gives the memory back. The
- * library, the services and the devices are stand-ins. tests/large_preview.h
- * has the desktop around it. */
+ * library, the services and the devices are stand-ins. Then the same for
+ * os_become, which closes one table of a package and opens another.
+ * tests/large_preview.h has the desktop around it. */
 #include "../app_host.c"
 #include "arena_model.h"
 #include "test.h"
@@ -18,14 +19,27 @@ static uint32_t lent_room;
 static const char *crash_id;
 static bool portal;     /* The Portal over USB runs. */
 static unsigned yields; /* The times it ended an install. */
+static bool full;       /* The flash takes no value. */
+static const char *focus;
+static unsigned focused; /* How often the notifications heard of the app. */
 static s3_preferences_t preferences = {.language = "en"};
+
+enum { SMALL, LARGE, LARGEST, OVER_STATE, OVER_BLOCK, LIBRARY };
+static const os_app_t apps[LIBRARY];
 
 /* The open app's view of its memory. */
 static struct {
     unsigned opens, closes, keys, draws;
     void *state, *block;
     size_t size;
+    os_became_t became;
 } seen;
+
+/* What the open app asks os_become for, in its next key() or draw(). */
+static struct {
+    const os_app_t *to;
+    bool says; /* The answer. */
+} wish;
 
 static bool same(void *app)
 {
@@ -41,16 +55,27 @@ static void app_open(void *app, int64_t now)
     CHECK(!strcmp(s3_app_id(), crash_id ? crash_id : "?"));
     seen.state = app;
     seen.block = os_memory(&seen.size);
+    seen.became = os_became();
     ++seen.opens;
     os_typing(true);
+    CHECK(!os_become(&apps[SMALL])); /* Neither here nor in close(). */
 }
 
 static void app_close(void *app)
 {
     CHECK(same(app));
     CHECK(arena.in_call == arena.emulator);
+    CHECK(os_became() == seen.became && !os_become(&apps[SMALL]));
+    CHECK_EQ(os_save("last", "1", 1), !full);
     ++seen.closes;
     released = 0;
+}
+
+static void wishes(void)
+{
+    if (wish.to)
+        wish.says = os_become(wish.to);
+    wish.to = NULL;
 }
 
 static bool app_key(void *app, const os_key_t *key, int64_t now)
@@ -59,6 +84,7 @@ static bool app_key(void *app, const os_key_t *key, int64_t now)
     CHECK(same(app));
     CHECK(arena.in_call == arena.emulator);
     ++seen.keys;
+    wishes();
     return key->code != S3_KEY_ESC;
 }
 
@@ -72,10 +98,10 @@ static int64_t app_draw(void *app, gfx_surface_t *s, int64_t now)
         CHECK(arena.in_call);
     }
     ++seen.draws;
+    wishes();
     return now;
 }
 
-enum { SMALL, LARGE, LARGEST, OVER_STATE, OVER_BLOCK, LIBRARY };
 #define APP(asks) {SUMIOS_API, asks, app_open, app_close, app_key, app_draw}
 static const os_app_t apps[LIBRARY] = {
     [SMALL] = APP(3000),
@@ -196,7 +222,11 @@ void s3_pcm_close(void)
 void s3_notes_close(void) { ends(); }
 void s3_play_forget(void) { ends(); }
 void s3_files_release(void) { ends(); }
-void s3_notice_focus(const char *id) { (void)id; }
+void s3_notice_focus(const char *id)
+{
+    focus = id;
+    ++focused;
+}
 
 void s3_crash_app(const char *id, const char *version)
 {
@@ -226,7 +256,7 @@ bool s3_app_save(const char *id, const char *name, const void *data, size_t size
 {
     (void)id, (void)name, (void)data, (void)size;
     CHECK(!arena.in_call);
-    return true;
+    return !full;
 }
 bool s3_save(unsigned key, const void *data, size_t size)
 {
@@ -267,6 +297,8 @@ static void idle(void)
     CHECK(network(false) && !official); /* The next app starts without this one's verdict. */
     CHECK(!arena.taking && !arena.taken && arena.gives == arena.takes);
     CHECK_EQ(s3_app_opening(turn()), S3_APPS_GONE);
+    CHECK(!s3_app_changes() && !s3_app_changing() && !s3_app_change_back() && !focus && !opening);
+    CHECK_EQ(s3_app_change(turn()), S3_APPS_GONE);
     size_t size = 1;
     CHECK(!os_memory(&size) && !size);
     CHECK_EQ(seen.closes, seen.opens);
@@ -299,7 +331,7 @@ static void runs(int k)
     CHECK_EQ(arena.asked, own);
     CHECK(!arena.in_call && arena.emulator == (k == LARGEST));
     CHECK_EQ(lent_room, 0); /* No part of the page for a service. */
-    CHECK(network(true));
+    CHECK(network(true) && seen.became == OS_BECAME_NOTHING && focus);
     memset(seen.state, 0x5A, own);
     memset(seen.block, 0xA5, seen.size);
     CHECK(s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == clock_us);
@@ -503,6 +535,313 @@ static void portal_runs(void)
     large(LARGE, 2);
 }
 
+/* ---- os_become ---- */
+
+/* Package `k` goes on with the table apps[t], which has clean memory and all
+ * that an app has after a launch. Then it uses its memory. */
+static void goes_on(int k, int t, os_became_t how)
+{
+    os_asks_t asks;
+    os_asks(apps[t].memory, &asks);
+    CHECK(!strcmp(s3_app_id(), packages[k].id) && crash_id && !s3_app_waiting() && !opening);
+    CHECK(seen.became == how && os_became() == how);
+    CHECK(seen.state == (asks.block ? (void *)arena.state : page.bytes) && arena.taken == (asks.block != 0));
+    CHECK(seen.block == (asks.block ? arena.block : NULL) && seen.size >= asks.block);
+    CHECK(zeros(seen.state, asks.state) && zeros(seen.block, seen.size));
+    CHECK_EQ(lent_room, asks.block ? 0 : OS_APP_PAGE - ((asks.state + 15) & ~15u));
+    CHECK(network(true) && lends(false) && s3_app_typing());
+    memset(seen.state, 0x5A, asks.state);
+    if (seen.block)
+        memset(seen.block, 0xA5, seen.size);
+    unsigned keys = seen.keys, draws = seen.draws;
+    CHECK(s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == clock_us);
+    CHECK(seen.keys == keys + 1 && seen.draws == draws + 1);
+}
+
+/* The open table asks for apps[t]. Nothing happens to it in that call, and
+ * after that no other one reaches it. */
+static void asks_for(int t, bool draws)
+{
+    unsigned opens = seen.opens, closes = seen.closes;
+    wish.to = &apps[t];
+    wish.says = false;
+    if (draws)
+        s3_app_draw(NULL, clock_us, NULL);
+    else
+        CHECK(s3_app_key(S3_KEY_ESC, clock_us)); /* This Esc is not for the system. */
+    CHECK(wish.says && s3_app_changes() && !s3_app_changing() && !s3_app_waiting());
+    unsigned keys = seen.keys, drawn = seen.draws;
+    CHECK(s3_app_key(S3_KEY_ESC, clock_us) && s3_app_draw(NULL, clock_us, NULL) == OS_NEVER);
+    CHECK(seen.keys == keys && seen.draws == drawn && seen.opens == opens && seen.closes == closes);
+    CHECK(*s3_app_id());
+}
+
+/* One more turn without a table. To the rest of the system the app is open. */
+static void between(int answer, int k)
+{
+    unsigned looks = lookups, keys = seen.keys, draws = seen.draws;
+    CHECK_EQ(answer, S3_APPS_WAIT);
+    CHECK_EQ(seen.opens, seen.closes);
+    CHECK(s3_app_waiting() && s3_app_changing() && !s3_app_changes() && !strcmp(s3_app_id(), packages[k].id));
+    CHECK(!strcmp(s3_app_name(), packages[k].name) && s3_app_playing() == (k == LARGEST));
+    CHECK(!crash_id && !s3_app_typing() && !s3_app_tilted() && lends(false) && network(false) && !os_memory(NULL));
+    CHECK(!s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == OS_NEVER);
+    CHECK(seen.keys == keys && seen.draws == draws && !os_become(&apps[SMALL]));
+    CHECK(s3_app_open(SMALL, clock_us) == S3_APPS_GONE && lookups == looks);
+}
+
+/* From the open table to apps[t], which waits `turns` if it is large. */
+static void becomes(int k, int t, int turns, bool draws)
+{
+    unsigned closes = seen.closes, told = focused, looks = lookups;
+    arena.turns = turns;
+    asks_for(t, draws);
+    int answer = s3_app_change(turn());
+    CHECK(seen.closes == closes + 1 && released == 10);
+    for (int i = 0; i < turns && t != SMALL; ++i) {
+        between(answer, k);
+        answer = s3_app_opening(turn());
+    }
+    CHECK_EQ(answer, S3_APPS_READY);
+    goes_on(k, t, OS_BECAME_THIS);
+    /* No look into the library, and so no question. */
+    CHECK(seen.closes == closes + 1 && focused == told && lookups == looks);
+}
+
+static void starts(int k)
+{
+    arena.turns = 0;
+    ask = false;
+    CHECK_EQ(s3_app_open(k, turn()), S3_APPS_READY);
+    goes_on(k, k, OS_BECAME_NOTHING);
+    ask = true; /* Whoever asks now gets a question. */
+}
+
+static void leaves(void)
+{
+    s3_app_close();
+    ask = false;
+    idle();
+}
+
+static void to_and_fro(void)
+{
+    static const int pairs[][2] = {{SMALL, LARGE}, {LARGE, SMALL}, {LARGEST, SMALL}, {LARGEST, LARGE}, {SMALL, SMALL}};
+    for (unsigned p = 0; p < sizeof pairs / sizeof *pairs; ++p) {
+        int k = pairs[p][0], other_one = pairs[p][1];
+        starts(k);
+        for (int i = 0; i < 25; ++i) {
+            becomes(k, other_one, i % 5, i & 1);
+            becomes(k, k, i % 3, i & 2);
+        }
+        leaves();
+        small();
+    }
+}
+
+/* The large table gets no memory: the one before it is back in the next turn
+ * and knows why. Twice, as the second time must be like the first. */
+static void gets_nothing(void)
+{
+    for (int turns = 0; turns < 3; ++turns) {
+        starts(SMALL);
+        for (int i = 0; i < 2; ++i) {
+            unsigned opens = seen.opens;
+            arena.turns = turns;
+            arena.refuse = true;
+            asks_for(LARGE, i);
+            int answer = s3_app_change(turn());
+            for (int n = 0; n < turns; ++n) {
+                between(answer, SMALL);
+                answer = s3_app_opening(turn());
+            }
+            between(answer, SMALL);
+            CHECK_EQ(++arena.gives, arena.takes); /* arena.c lets go by itself. */
+            arena.refuse = false;
+            CHECK_EQ(s3_app_opening(turn()), S3_APPS_READY);
+            CHECK_EQ(seen.opens, opens + 1);
+            goes_on(SMALL, SMALL, OS_BECAME_BACK);
+        }
+        becomes(SMALL, LARGE, turns, false);
+        leaves();
+    }
+    /* Between two large tables, where there is none for the way back either. */
+    starts(LARGE);
+    arena.turns = 0;
+    arena.refuse = true;
+    asks_for(LARGEST, false);
+    between(s3_app_change(turn()), LARGE);
+    CHECK_EQ(s3_app_opening(turn()), S3_APPS_BUSY);
+    arena.gives += 2;
+    arena.refuse = false;
+    leaves();
+}
+
+/* The Portal has the memory of a large table, and the app stays as it is. It
+ * can also begin after the app has asked, up to the last turn of the wait. */
+static void beside_portal(void)
+{
+    enum { TURNS = 3 };
+    starts(SMALL);
+    portal = true;
+    for (int i = 0; i < 2; ++i) {
+        wish.to = &apps[LARGE];
+        wish.says = true;
+        s3_app_key('b', clock_us);
+        CHECK(!wish.says && !s3_app_changes() && s3_app_denied() && !s3_app_denied());
+    }
+    becomes(SMALL, SMALL, 0, false);
+    for (int at = 0; at <= TURNS; ++at) {
+        portal = false;
+        arena.turns = TURNS;
+        asks_for(LARGE, false);
+        portal = !at;
+        int answer = s3_app_change(turn());
+        for (int i = 0; i < at; ++i) {
+            between(answer, SMALL);
+            portal = i + 1 == at;
+            answer = s3_app_opening(turn());
+        }
+        between(answer, SMALL);
+        CHECK_EQ(s3_app_opening(turn()), S3_APPS_READY);
+        goes_on(SMALL, SMALL, OS_BECAME_BACK);
+    }
+    leaves();
+    /* A large table cannot come back to it. */
+    portal = false;
+    starts(LARGE);
+    asks_for(LARGEST, false);
+    portal = true;
+    between(s3_app_change(turn()), LARGE);
+    CHECK_EQ(s3_app_opening(turn()), S3_APPS_PORTAL);
+    leaves();
+    portal = false;
+}
+
+static void no_table(void)
+{
+    static const os_app_t elsewhere = APP(3000), old = {SUMIOS_API + 1, 3000, app_open, app_close, app_key, app_draw};
+    const os_app_t *bad[] = {NULL, &elsewhere, &old, &apps[OVER_STATE], &apps[OVER_BLOCK],
+                             (const os_app_t *)(const void *)page.bytes};
+    arena_tables[3] = &old;
+    starts(SMALL);
+    CHECK(!os_become(&apps[LARGE])); /* In no call of the app. */
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i)
+        for (int draws = 0; draws < 2; ++draws) {
+            unsigned closes = seen.closes;
+            wish.to = bad[i];
+            wish.says = true;
+            if (draws)
+                s3_app_draw(NULL, clock_us, NULL);
+            else
+                CHECK(!s3_app_key(S3_KEY_ESC, clock_us));
+            CHECK((!bad[i] || !wish.says) && !s3_app_changes() && !s3_app_denied() && seen.closes == closes);
+        }
+    becomes(SMALL, LARGE, 1, false);
+    leaves();
+}
+
+/* The first one counts. */
+static bool twice_key(void *app, const os_key_t *key, int64_t now)
+{
+    (void)key, (void)now;
+    CHECK(same(app));
+    CHECK(!os_become(NULL) && os_become(&apps[LARGE]));
+    CHECK(!os_become(&apps[LARGE]) && !os_become(&apps[SMALL]) && !os_become(NULL));
+    return false;
+}
+
+static void twice(void)
+{
+    static const os_app_t two = {SUMIOS_API, 2000, app_open, app_close, twice_key, app_draw};
+    arena_tables[3] = &two;
+    starts(SMALL);
+    arena.turns = 1;
+    wish.to = &two;
+    s3_app_key('b', clock_us);
+    CHECK_EQ(s3_app_change(turn()), S3_APPS_READY);
+    CHECK(wish.says && lent_room == OS_APP_PAGE - 2000);
+    CHECK(s3_app_key(S3_KEY_ESC, clock_us));
+    between(s3_app_change(turn()), SMALL);
+    CHECK_EQ(s3_app_opening(turn()), S3_APPS_READY);
+    goes_on(SMALL, LARGE, OS_BECAME_THIS);
+    leaves();
+}
+
+/* The app ends with the button or for another reason: after it has asked, in
+ * every turn of the wait, and on the way back. The flash was full when the
+ * first table closed, and that is known at the end. */
+static void ends_between(void)
+{
+    enum { TURNS = 4 };
+    starts(SMALL);
+    asks_for(LARGE, false);
+    leaves();
+    CHECK(!s3_app_lost());
+    for (int at = 0; at < TURNS; ++at)
+        for (int back = 0; back < 4; ++back) {
+            starts(SMALL);
+            arena.turns = TURNS;
+            full = true;
+            asks_for(LARGE, false);
+            int answer = s3_app_change(turn());
+            full = false;
+            for (int i = 0; i < at; ++i) {
+                between(answer, SMALL);
+                answer = s3_app_opening(turn());
+            }
+            between(answer, SMALL);
+            if (back == 3) {
+                /* The drive waits for an app that has an id, so this is only
+                 * for the case that it ever does not. */
+                drive = true;
+                CHECK_EQ(s3_app_opening(turn()), S3_APPS_NO_CARD);
+                drive = false;
+            } else if (back) {
+                CHECK(s3_app_change_back() && !s3_app_change_back());
+                between(S3_APPS_WAIT, SMALL);
+            }
+            if (back == 2) {
+                CHECK_EQ(s3_app_opening(turn()), S3_APPS_READY);
+                goes_on(SMALL, SMALL, OS_BECAME_BACK);
+                becomes(SMALL, LARGE, at, true);
+            }
+            leaves();
+            CHECK(s3_app_lost() && !s3_app_lost());
+        }
+}
+
+/* A service of the table before keeps its part of the page for a while. */
+static void page_stuck(void)
+{
+    starts(SMALL);
+    stuck = true;
+    asks_for(SMALL, false);
+    int answer = s3_app_change(turn());
+    for (int i = 0; i < 300; ++i) {
+        between(answer, SMALL);
+        answer = s3_app_opening(turn());
+    }
+    stuck = false;
+    between(answer, SMALL);
+    CHECK_EQ(s3_app_opening(turn()), S3_APPS_READY);
+    goes_on(SMALL, SMALL, OS_BECAME_THIS);
+    leaves();
+}
+
+static void other_table(void)
+{
+    for (int i = SMALL; i <= LARGEST; ++i)
+        arena_tables[i] = &apps[i];
+    to_and_fro();
+    gets_nothing();
+    beside_portal();
+    no_table();
+    twice();
+    ends_between();
+    page_stuck();
+}
+
 static void all(void)
 {
     small();
@@ -515,6 +854,7 @@ static void all(void)
     drive_first();
     nothing_free();
     portal_runs();
+    other_table();
     for (int i = 0; i < 20; ++i)
         large(LARGE, 2);
     CHECK_EQ(arena.gives, arena.takes);

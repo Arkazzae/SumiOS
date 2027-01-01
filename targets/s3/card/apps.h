@@ -254,3 +254,6 @@ bool s3_library_erase(uint32_t at);
 /* Maps the app window like map_app_window, and the view again when the
  * window showed or shows the library's pages. */
 void s3_library_window(unsigned page, uint32_t offset, unsigned pages);
+/* Whether the package in the app window has this table, which it names itself
+ * while it runs: s3_map_table in boot/catalog/map.h, from the board. */
+bool s3_library_table(const os_app_t *app);

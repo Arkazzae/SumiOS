@@ -18,6 +18,17 @@ void stage_vpn(const os_vpn_status_t *status);
 void stage_vpn_mode(os_vpn_mode_t mode, const os_vpn_status_t *status);
 void stage_weather(const os_forecast_t *forecast, os_weather_state_t state);
 bool stage_is_open(void); /* Esc closes an app that has no use for it. */
+/* The table that is open, NULL when none is. os_become in key() changes it at once, in draw() before
+ * the next picture or key. */
+const os_app_t *stage_app(void);
+
+/* What os_become finds for a table with OS_LARGE. */
+typedef enum {
+    STAGE_ROOM,    /* The memory is free, as at first. */
+    STAGE_NO_ROOM, /* It turns out not to be, and the table before opens again with OS_BECAME_BACK. */
+    STAGE_PORTAL,  /* The Portal has it: os_become gives false. */
+} stage_room_t;
+void stage_room(stage_room_t is);
 
 /* Lets time pass. The app draws when it has asked to, at most once per refresh of the panel. */
 void stage_wait(int ms);

@@ -70,6 +70,21 @@ static const os_package_t *package; /* The open app, in the library's view. */
 static const os_app_t *active;
 static void *state; /* Its state: the page, or in the arena for a large app. */
 #ifdef S3_LIBRARY
+/* With no app open, a large one between the library's work and its first call,
+ * while the arena is taken for it. The page is in the arena, and the library
+ * keeps its state in the page. So every function here that lends either of
+ * them gives nothing meanwhile: the shell and an install have no memory, and
+ * the library lists nothing and moves no package. That keeps what `opening`
+ * and `package` point to where it is.
+ *
+ * With an app open, the other table of its package that it has asked for with
+ * os_become. Then that one is closed and this one waits, large or not, and
+ * `state` has the closed one to go back to. Internal RAM is so full that a
+ * pointer of its own for it would not fit. Meanwhile the package is still the
+ * app's, and so are its id and the verdict on it. */
+static const os_app_t *opening;
+#endif
+#ifdef S3_LIBRARY
 /* The gate's verdict on the open app's package, for os_http, Toolkit and
  * Sushi and Torch. Set only as an app is started, also for a large one that waits for
  * its memory first, and false again after every refusal, cancelled wait and
@@ -81,11 +96,13 @@ static void *state; /* Its state: the page, or in the arena for a large app. */
 static bool official;
 #endif
 static const os_tilt_t *reading;
-static bool typing, tilted, keyed;
+static bool typing, tilted;
+static enum __attribute__((packed)) { NO_CALL, IN_KEY, IN_DRAW } call; /* What the app is in. */
 #ifdef S3_BOOT_APPS
 static struct {
     bool closing : 1, lost : 1, denied : 1, torch : 1;
     uint8_t account : 2; /* An S3_APP_ACCOUNT. */
+    uint8_t became : 2;  /* What os_became says to the open table. */
 } flags;
 #endif
 const os_tilt_t *(*s3_tilt_now)(void);
@@ -104,14 +121,6 @@ static bool page_back(void)
 }
 
 #ifdef S3_LIBRARY
-/* A large app between the library's work and its first call, while the arena
- * is taken for it. The page is in the arena, and the library keeps its state
- * in the page. So every function here that lends either of them gives
- * nothing meanwhile: the shell and an install have no memory,
- * and the library lists nothing and moves no package. That keeps what
- * `opening` and `package` point to where it is. */
-static const os_app_t *opening;
-
 /* Whether nobody has the page. Asks a service for its part of it. */
 static bool page_free(void)
 {
@@ -150,14 +159,26 @@ void s3_app_spare_back(void *spare)
 #endif
 }
 
+/* Whether an app is open, also while it changes its table. Whoever takes what
+ * an open app keeps from others, such as the drive the card, asks for its id,
+ * and must not find it gone for the moment of a change. */
+static bool inside(void)
+{
+#ifdef S3_LIBRARY
+    return active || flags.became != OS_BECAME_NOTHING;
+#else
+    return active;
+#endif
+}
+
 const char *s3_app_id(void)
 {
-    return active ? package->id : "";
+    return inside() ? package->id : "";
 }
 
 const char *s3_app_name(void)
 {
-    return active ? catalog_name(package, s3_preferences()->language) : "";
+    return inside() ? catalog_name(package, s3_preferences()->language) : "";
 }
 
 void s3_app_account(int says)
@@ -185,7 +206,7 @@ bool s3_app_account_has(void)
  * that the form never comes by itself. */
 bool s3_app_account_ask(void)
 {
-    if (!keyed || !s3_app_account_has())
+    if (call != IN_KEY || !s3_app_account_has())
         return false;
     flags.account = S3_APP_ACCOUNT_ASKED;
     return true;
@@ -193,17 +214,17 @@ bool s3_app_account_ask(void)
 
 bool s3_app_keyed(void)
 {
-    return active && keyed;
+    return active && call == IN_KEY;
 }
 
 bool s3_app_game(void)
 {
-    return active && os_package_group(package) == OS_GROUP_GAMES;
+    return inside() && os_package_group(package) == OS_GROUP_GAMES;
 }
 
 bool s3_app_playing(void)
 {
-    return s3_app_game() || (active && os_package_group(package) == OS_GROUP_EMULATORS);
+    return s3_app_game() || (inside() && os_package_group(package) == OS_GROUP_EMULATORS);
 }
 
 bool s3_app_sushi(void)
@@ -308,7 +329,7 @@ bool os_tilt(os_tilt_t *out)
     if (!active || !out)
         return false;
     tilted = true;
-    if (!reading && keyed && s3_tilt_now)
+    if (!reading && call == IN_KEY && s3_tilt_now)
         reading = s3_tilt_now();
     if (reading)
         *out = *reading;
@@ -445,6 +466,57 @@ static void start(const os_app_t *app, void *memory, int64_t now)
 #endif
 }
 
+/* Closes the open table: what it opened ends with it, and its memory goes back.
+ * The package stays. */
+static void end(void)
+{
+#ifdef S3_BOOT_APPS
+    flags.closing = true;
+    s3_g0_enter();
+    active->close(state);
+    s3_g0_leave();
+    flags.closing = false;
+#else
+    active->close(state);
+#endif
+#ifdef S3_SERVICES
+    /* The open app's job and chat end with it, and give back their
+     * part of the page before the recall below. */
+    connect_end_app();
+    chat_end_app();
+    play_end_app();
+#endif
+#ifdef S3_BOOT_APPS
+    s3_ir_close();
+    s3_hid_close();
+    s3_vault_close();
+    s3_pcm_close();
+    s3_notes_close();
+    s3_play_forget();
+    s3_files_release();
+#endif
+    if (state == page.bytes) {
+        memset(page.bytes, 0, active->memory);
+        page_back();
+    }
+#ifdef S3_LIBRARY
+    else {
+        s3_send_close();
+        s3_arena_give();
+    }
+#endif
+#ifdef S3_GUARD
+    s3_crash_app(NULL, NULL);
+#endif
+    active = NULL;
+    typing = tilted = false;
+#ifdef S3_BOOT_APPS
+    flags.torch = false;
+    flags.denied = false;
+    flags.account = S3_APP_ACCOUNT_FINE;
+#endif
+}
+
 #ifdef S3_LIBRARY
 /* The arena of a large app lies over the Portal's memory. */
 static bool portal_has_it(const os_app_t *app)
@@ -512,7 +584,68 @@ int s3_app_run(const os_app_t *app, const os_package_t *p, bool genuine, int64_t
     opening = app;
     package = p;
     official = genuine;
+    flags.became = OS_BECAME_NOTHING;
     return s3_app_opening(now);
+}
+
+bool os_become(const os_app_t *next)
+{
+    /* The library's check comes before anything reads the table. */
+    if (call == NO_CALL || opening || !next || !s3_library_table(next) || !usable(next))
+        return false;
+    if (portal_has_it(next)) {
+        s3_app_deny(); /* The owner can end it. */
+        return false;
+    }
+    opening = next;
+    return true;
+}
+
+os_became_t os_became(void)
+{
+    return (os_became_t)flags.became;
+}
+
+bool s3_app_changes(void)
+{
+    return active && opening;
+}
+
+bool s3_app_changing(void)
+{
+    return !active && flags.became != OS_BECAME_NOTHING;
+}
+
+int s3_app_change(int64_t now)
+{
+    if (!s3_app_changes())
+        return S3_APPS_GONE;
+    const os_app_t *before = active;
+    end();
+    state = (void *)before;
+    flags.became = OS_BECAME_THIS;
+    return s3_app_opening(now);
+}
+
+/* `opening` does not get its memory. A launch ends with the reason. A change
+ * goes back to the table that it has closed, and only when that one does not
+ * get its memory either does the app end. */
+static int refuse(int why)
+{
+    if (s3_app_change_back())
+        return S3_APPS_WAIT;
+    s3_app_close();
+    return why;
+}
+
+bool s3_app_change_back(void)
+{
+    if (!s3_app_changing() || flags.became == OS_BECAME_BACK)
+        return false;
+    s3_arena_give();
+    opening = state;
+    flags.became = OS_BECAME_BACK;
+    return true;
 }
 
 /* The one place where an app of the library starts: a small one at the first
@@ -531,12 +664,17 @@ int s3_app_opening(int64_t now)
         s3_app_close();
         return S3_APPS_NO_CARD;
     }
-    if (portal_has_it(app)) {
-        s3_app_close();
-        return S3_APPS_PORTAL;
-    }
+    if (portal_has_it(app))
+        return refuse(S3_APPS_PORTAL);
     opening = NULL; /* Also as the take asks for the page itself. */
     os_asks(app->memory, &asks);
+    if (!asks.block && flags.became != OS_BECAME_NOTHING && !page_free()) {
+        /* A launch has found the page free. In a change a service of the
+         * table before may still hold a part of it, and either table needs
+         * it, so this waits for as long as that takes. */
+        opening = app;
+        return S3_APPS_WAIT;
+    }
     if (asks.block) {
         s3_arena_t arena = s3_arena_take((uint32_t)(now / 1000), asks.state);
         if (arena == S3_ARENA_WAIT) {
@@ -548,22 +686,20 @@ int s3_app_opening(int64_t now)
             s3_arena_give(); /* A session's plan may have a smaller one. */
             arena = S3_ARENA_REFUSED;
         }
-        if (arena == S3_ARENA_REFUSED) {
-            package = NULL;
-            official = false;
-            return S3_APPS_BUSY;
-        }
+        if (arena == S3_ARENA_REFUSED)
+            return refuse(S3_APPS_BUSY);
         s3_send_open(os_package_group(package) == OS_GROUP_EMULATORS);
         memory = s3_arena_state();
     }
-    s3_notice_focus(package->id);
+    if (flags.became == OS_BECAME_NOTHING) /* A change leaves it, also when the lock has taken it. */
+        s3_notice_focus(package->id);
     start(app, memory, now);
     return S3_APPS_READY;
 }
 
 const char *s3_app_waiting(void)
 {
-    return opening ? catalog_name(package, s3_preferences()->language) : NULL;
+    return opening && !active ? catalog_name(package, s3_preferences()->language) : NULL;
 }
 #else
 int s3_app_open(int k, int64_t now)
@@ -577,63 +713,20 @@ int s3_app_open(int k, int64_t now)
 
 void s3_app_close(void)
 {
+    if (active)
+        end();
 #ifdef S3_LIBRARY
-    if (opening) {
+    else if (opening) {
         opening = NULL;
         s3_arena_give();
     }
-#endif
-    if (active) {
-#ifdef S3_BOOT_APPS
-        flags.closing = true;
-        s3_g0_enter();
-        active->close(state);
-        s3_g0_leave();
-        flags.closing = false;
-#else
-        active->close(state);
-#endif
-#ifdef S3_SERVICES
-        /* The open app's job and chat end with it, and give back their
-         * part of the page before the recall below. */
-        connect_end_app();
-        chat_end_app();
-        play_end_app();
+    opening = NULL;
+    flags.became = OS_BECAME_NOTHING;
 #endif
 #ifdef S3_BOOT_APPS
-        s3_ir_close();
-        s3_hid_close();
-        s3_vault_close();
-        s3_pcm_close();
-        s3_notes_close();
-        s3_play_forget();
-        s3_files_release();
-        s3_notice_focus(NULL);
-#endif
-        if (state == page.bytes) {
-            memset(page.bytes, 0, active->memory);
-            page_back();
-        }
-#ifdef S3_LIBRARY
-        else {
-            s3_send_close();
-            s3_arena_give();
-        }
-#endif
-#ifdef S3_GUARD
-        s3_crash_app(NULL, NULL);
-#endif
-    }
-#ifdef S3_BOOT_APPS
+    s3_notice_focus(NULL);
     package = NULL;
     official = false;
-#endif
-    active = NULL;
-    typing = tilted = false;
-#ifdef S3_BOOT_APPS
-    flags.torch = false;
-    flags.denied = false;
-    flags.account = S3_APP_ACCOUNT_FINE;
 #endif
 }
 
@@ -645,13 +738,20 @@ bool s3_app_event(const os_key_t *key, int64_t now, const os_tilt_t *sample)
         return true;
     }
 #endif
+#ifdef S3_LIBRARY
+    if (s3_app_changes())
+        return true; /* This table gets nothing any more. */
+#endif
     reading = sample;
-    keyed = true;
+    call = IN_KEY;
     s3_g0_enter();
     bool handled = active && active->key(state, key, now);
     s3_g0_leave();
-    keyed = false;
+    call = NO_CALL;
     reading = NULL;
+#ifdef S3_LIBRARY
+    handled |= s3_app_changes(); /* An Esc that leads to the other table ends nothing. */
+#endif
     return handled;
 }
 
@@ -665,10 +765,16 @@ int64_t s3_app_draw(gfx_surface_t *surface, int64_t now, const os_tilt_t *sample
 {
     if (!active)
         return OS_NEVER;
+#ifdef S3_LIBRARY
+    if (s3_app_changes())
+        return OS_NEVER; /* The picture stays as it is. */
+#endif
     reading = sample;
+    call = IN_DRAW;
     s3_g0_enter();
     int64_t next = active->draw(state, surface, now);
     s3_g0_leave();
+    call = NO_CALL;
     reading = NULL;
 #ifdef S3_LIBRARY
     s3_account_cover(surface);

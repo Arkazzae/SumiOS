@@ -6,7 +6,8 @@
  * memory under the arena; a small loop here stands for the runtime's.
  *
  * At the end a large app (tests/device/large_app) is opened and closed with
- * keys alone, so the product's own loop does all of it. */
+ * keys alone, so the product's own loop does all of it. Then it stays open and
+ * goes on as its other table and back, with os_become. */
 #include <stdlib.h>
 #include <string.h>
 #include "app.h"
@@ -55,6 +56,7 @@ enum {
     PAGE_LENT = 32768, /* of the app page, for a second task and its leases */
     LEASE_BYTES = 4096,
     SLOW_STEPS = 3,    /* turns one holder takes to let go */
+    SLOW_CHANGE = 150, /* and in a change, where a key has to come meanwhile */
     STUBBORN_MS = 1200,
     PAGE_HELD = 5,     /* calls of a take that find the page not back */
     GAP_BYTES = 4096,
@@ -66,6 +68,7 @@ enum {
     REFUSE_SLACK_MS = 100,
     LARGE_ROUNDS = 20,
     LARGE_SELECT_MS = 10000,
+    CHANGE_ROUNDS = 24, /* There and back. */
 };
 
 /* ---- A card with three tracks, four packages and seven test programs -------- */
@@ -472,6 +475,8 @@ static void idle_until_cancelled(void)
         vTaskDelay(50);
 }
 
+static unsigned slow_steps = SLOW_STEPS;
+
 /* A lease and a heap block. The second takes some turns to let go. */
 static void holder(void *arg)
 {
@@ -483,7 +488,7 @@ static void holder(void *arg)
         block[0] = 1;
         ready |= slow ? 2 : 1;
         idle_until_cancelled();
-        for (unsigned i = 0; slow && i < SLOW_STEPS; ++i) {
+        for (unsigned i = 0; slow && i < slow_steps; ++i) {
             s3_fiber_self()->cancelled = false;
             vTaskDelay(1);
         }
@@ -691,7 +696,9 @@ static uint32_t *gap(void)
 enum {
     SETTLE, BASE, BASE_NEWS, MUSIC, MUSIC_WAIT, PREPARE, TAKE, REDRAW, HELD_PREPARE, HELD_TAKE,
     MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS,
-    LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED, CARD_APPS,
+    LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED,
+    CHANGE_OPEN, CHANGE_LARGE, CHANGE_TO_SMALL, CHANGE_SMALL, CHANGE_NOT, CHANGE_DRAIN, CHANGE_TO_LARGE,
+    CHANGE_CLOSED, CARD_APPS,
     GAMEBOY, NES, P8,
     SNES, SMS, PCE, DONE,
 };
@@ -857,6 +864,7 @@ static bool prepare(unsigned kind)
 /* ---- The large app, by keys ---------------------------------------------- */
 
 static unsigned large_waits, large_most;
+static const uint8_t *page_at; /* The app page, which no open app gives away. */
 
 /* No new frame for a while. */
 static bool settled(void)
@@ -896,8 +904,8 @@ static int large(void)
                 fail("large-select", desktop->selection);
             return S3_KEY_RIGHT;
         }
-        want[0] = large_sum(0);
-        want[1] = large_sum(1);
+        want[0] = large_sum(0, OS_BECAME_NOTHING);
+        want[1] = large_sum(1, OS_BECAME_NOTHING);
         round_of = 1;
         still = 0;
         go(LARGE_HOME);
@@ -916,9 +924,12 @@ static int large(void)
             emit("\n@arena-large ");
             number(LARGE_ROUNDS, 10);
             emit("\n");
-            after_music = CARD_APPS;
-            go(AGAIN);
-            return 0;
+            page_at = s3_app_buffer(OS_APP_PAGE);
+            if (!page_at)
+                return fail("change-page", 0);
+            round_of = 1;
+            go(CHANGE_OPEN);
+            return S3_KEY_ENTER;
         }
         if (round_of == 1)
             start_music();
@@ -969,6 +980,168 @@ static int large(void)
         ++round_of;
         still = 0;
         go(LARGE_HOME);
+        return 0;
+    }
+    return 0;
+}
+
+/* ---- The two tables of the large app ------------------------------------- */
+
+/* What stands in the way of the large table in this round. */
+enum { FREE, HELD, TOO_LONG, GIVEN_UP, WAYS };
+
+static unsigned change_most;
+
+/* True once the app shows `sum`. Until then it is the open app for everybody,
+ * never home or a question, and a wait leaves its last picture as it is. */
+static bool changed(uint32_t sum, uint32_t old, int *key)
+{
+    if (strcmp(s3_app_id(), "large") || (desktop->view != APPS && desktop->view != OPENING))
+        return fail("change-left", desktop->view);
+    if (s3_app_waiting()) {
+        ++large_waits;
+        if (bars() != old)
+            return fail("change-picture", bars());
+        if (now_ms() - since > S3_ARENA_WAIT_MS + REFUSE_SLACK_MS)
+            return fail("change-slow", large_waits);
+        *key = large_waits % 2 ? S3_KEY_RIGHT : 0; /* For nobody. */
+        return false;
+    }
+    if (bars() == sum && !s3_app_changes())
+        return true;
+    if (now_ms() - since > S3_ARENA_WAIT_MS + SETUP_MS)
+        return fail("change-sum", bars());
+    return false;
+}
+
+/* The small table is open and nothing of the large one is left. */
+static bool small_clean(bool after_large)
+{
+    enum { OWN = (4 * (LARGE_HEAD + SMALL_STATE) + 15) & ~15 };
+    static unsigned heap;
+    svc_room_stats_t room = svc_room_stats();
+    size_t size;
+    if (s3_arena(&size) || size || s3_arena_state() || svc_tasks_held())
+        return fail("change-arena", size);
+    if (room.leases || room.used || room.waiting || room.lent != OS_APP_PAGE - OWN)
+        return fail("change-room", room.lent);
+    if (round_of == 1 && after_large)
+        heap = svc_heap_used();
+    if (svc_heap_used() != heap)
+        return fail("change-heap", svc_heap_used());
+    for (unsigned i = OWN; after_large && i < OS_APP_PAGE; ++i)
+        if (page_at[i])
+            return fail("change-dirty", i);
+    return true;
+}
+
+/* Both tasks of a service, with leases of the page under the small table. */
+static bool holders(void)
+{
+    ready = 0;
+    slow_steps = SLOW_CHANGE;
+    if (!task(holder, NULL) || !task(holder, (void *)1))
+        return fail("tasks", 0);
+    for (uint32_t from = now_ms(); ready != 3; turn())
+        if (now_ms() - from > SETUP_MS)
+            return fail("setup", ready);
+    return true;
+}
+
+/* One poll of the changes. The key to deliver, or 0. */
+static int change(void)
+{
+    static uint32_t first, large_again, small_again, small_back, old;
+    unsigned way = round_of % WAYS;
+    int ask = round_of / WAYS & 1 ? 'd' : 'b', key = 0; /* With a key, or as it draws. */
+    size_t size;
+    switch (step) {
+    case CHANGE_OPEN:
+        first = large_sum(0, OS_BECAME_NOTHING);
+        large_again = large_sum(0, OS_BECAME_THIS);
+        small_again = small_sum(0, OS_BECAME_THIS);
+        small_back = small_sum(0, OS_BECAME_BACK);
+        go(CHANGE_LARGE);
+        return 0;
+    case CHANGE_LARGE:
+        /* Opened as always the first time, which has its own tests above. */
+        if (round_of == 1 && (!*s3_app_id() || bars() != first)) {
+            if (now_ms() - since > S3_ARENA_WAIT_MS + SETUP_MS)
+                fail("change-open", bars());
+            return 0;
+        }
+        if (!s3_arena(&size) || size < 4 * LARGE_BLOCK || svc_room_stats().lent || !svc_tasks_held())
+            return fail("change-large", size);
+        old = round_of == 1 ? first : large_again;
+        large_waits = 0;
+        go(CHANGE_TO_SMALL);
+        return ask;
+    case CHANGE_TO_SMALL:
+        if (!changed(small_again, old, &key))
+            return key;
+        old = small_again;
+        go(CHANGE_SMALL);
+        return 0;
+    case CHANGE_SMALL:
+        if (!small_clean(old == small_again))
+            return 0;
+        if (round_of > CHANGE_ROUNDS) {
+            go(CHANGE_CLOSED);
+            return S3_KEY_ESC;
+        }
+        large_waits = 0;
+        if ((way == HELD && !holders()) || (way >= TOO_LONG && old == small_again && !task(stubborn, NULL)))
+            return fail("change-tasks", way);
+        go(way >= TOO_LONG && old == small_again ? CHANGE_NOT : CHANGE_TO_LARGE);
+        return ask;
+    case CHANGE_NOT:
+        /* The memory does not come, or the owner does not want to wait. */
+        if (way == GIVEN_UP && s3_app_waiting() && large_waits < 3) {
+            ++large_waits;
+            return large_waits == 3 ? S3_KEY_ESC : 0;
+        }
+        if (!changed(small_back, old, &key))
+            return way == GIVEN_UP ? 0 : key;
+        if (way == TOO_LONG ? now_ms() - since < S3_ARENA_WAIT_MS : now_ms() - since > S3_ARENA_WAIT_MS / 2)
+            return fail("change-time", now_ms() - since);
+        old = small_back;
+        go(CHANGE_DRAIN);
+        return 0;
+    case CHANGE_DRAIN:
+        if (alive()) {
+            if (now_ms() - since > SETUP_MS)
+                fail("change-drain", 0);
+            return 0;
+        }
+        go(CHANGE_SMALL); /* And then it works. */
+        return 0;
+    case CHANGE_TO_LARGE:
+        if (!changed(large_again, old, &key))
+            return key;
+        if (way == HELD && !large_waits)
+            return fail("change-held", 0); /* It was to wait, and was not seen to. */
+        if (large_waits > change_most)
+            change_most = large_waits;
+        ++round_of;
+        go(CHANGE_LARGE);
+        return 0;
+    case CHANGE_CLOSED:
+        if (*s3_app_id()) {
+            if (now_ms() - since > SETUP_MS)
+                fail("change-closed", 0);
+            return 0;
+        }
+        if (!settled())
+            return 0;
+        if (frame != home || desktop->view != HOME || s3_arena(&size) || size)
+            return fail("change-home", frame);
+        emit("arena: two tables, turns of a wait ");
+        number(change_most, 10);
+        emit("\n@arena-change ");
+        number(CHANGE_ROUNDS, 10);
+        emit("\n");
+        after_music = CARD_APPS;
+        go(AGAIN);
         return 0;
     }
     return 0;
@@ -1291,6 +1464,15 @@ static int session(void)
     case LARGE_SHOWN:
     case LARGE_CLOSED:
         return large();
+    case CHANGE_OPEN:
+    case CHANGE_LARGE:
+    case CHANGE_TO_SMALL:
+    case CHANGE_SMALL:
+    case CHANGE_NOT:
+    case CHANGE_DRAIN:
+    case CHANGE_TO_LARGE:
+    case CHANGE_CLOSED:
+        return change();
     case CARD_APPS: {
         if (!s3_apps_look(s3_app_buffer(S3_APPS_WORK), false))
             return fail("console-scan", 0);

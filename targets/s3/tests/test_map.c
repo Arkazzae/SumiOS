@@ -1,6 +1,7 @@
 /* App launch checks over a flash image in memory: packages of one to four
  * pages, a changed byte on each page, pins that do not match the mapping,
- * bounds at the partition's end and relaunches. The window copies pages
+ * bounds at the partition's end and relaunches. Then the other tables that an
+ * app names itself, at every address. The window copies pages
  * where the board writes MMU entries, and poisons the entries it unmaps. */
 #include "test.h"
 #include "../boot/catalog/map.h"
@@ -208,12 +209,76 @@ static void relaunch(void)
     CHECK(maps(&a, S3_APPS));
 }
 
+/* A second table that an app names with os_become. Only the places where one
+ * lies pass, whatever else the bytes there and around them look like. */
+static void tables(void)
+{
+    enum { TABLE = 24 };
+    shape_t s = shape(PAGE + 3000);
+    const uint32_t words[6] = {SUMIOS_API, 16, s.calls[0], s.calls[1], s.calls[2], s.calls[3]};
+    const uint32_t good[] = {s.app, s.app + TABLE + 8, PAGE - 12, s.code - TABLE};
+    memset(flash, 0xff, sizeof flash);
+    put(S3_APPS, &s);
+    uint8_t *raw = flash;
+    for (unsigned i = 0; i < sizeof good / sizeof *good; ++i)
+        memcpy(raw + good[i], words, sizeof words);
+    uint32_t crc = catalog_crc(0, raw + 16, s.size - 16);
+    memcpy(raw + offsetof(os_package_t, crc), &crc, 4);
+    image_t pin = pin_of(raw, s.size);
+    CHECK(s3_map_package(&pin, S3_APPS, 200, window));
+
+    /* Every address of the window, and some before and behind it. */
+    unsigned found = 0;
+    for (uint32_t at = 0; at < WINDOW * PAGE; ++at) {
+        bool is = false;
+        for (unsigned i = 0; i < sizeof good / sizeof *good; ++i)
+            is |= at == good[i];
+        found += is;
+        if (s3_map_table(mapped, OS_APP_DATA + at) != is)
+            CHECK_EQ(at, UINT32_MAX);
+    }
+    CHECK_EQ(found, sizeof good / sizeof *good);
+    static const uint32_t outside[] = {0, 1, 4, OS_APP_DATA - 4, OS_APP_DATA - TABLE, OS_APP_DATA + WINDOW * PAGE,
+                                       OS_APP_CODE, 0x3fcb0000, 0x40380000, 0x60000000, UINT32_MAX, UINT32_MAX - 3,
+                                       OS_APP_DATA + 0x80000000u};
+    for (unsigned i = 0; i < sizeof outside / sizeof *outside; ++i)
+        CHECK(!s3_map_table(mapped, outside[i]));
+    CHECK(!s3_map_table(mapped, OS_APP_CODE + good[1]));
+
+    /* A whole table in the code, across its start, and in the header. */
+    for (uint32_t at = s.code - TABLE + 4; at <= s.code + 8; at += 4) {
+        memcpy(mapped + at, words, sizeof words);
+        CHECK(!s3_map_table(mapped, OS_APP_DATA + at));
+    }
+    memcpy(mapped + s.code - TABLE, words, sizeof words);
+    CHECK(s3_map_table(mapped, OS_APP_DATA + s.code - TABLE));
+    const uint32_t header = ((const os_package_t *)mapped)->header;
+    memcpy(mapped + header - 4, words, sizeof words);
+    CHECK(!s3_map_table(mapped, OS_APP_DATA + header - 4));
+
+    /* Each word that the system goes by, one step outside. */
+    uint8_t *table = mapped + good[1];
+    const uint32_t first = OS_APP_CODE + s.code, end = OS_APP_CODE + s.size;
+    for (unsigned k = 0; k < 6; ++k) {
+        const uint32_t bad[] = {k ? first - 4 : SUMIOS_API + 1, k ? end : 0, k ? 0 : UINT32_MAX};
+        for (unsigned i = 0; i < 3; ++i) {
+            memcpy(table + k * 4, &bad[i], 4);
+            /* How much memory it wants is for the app host to judge. */
+            CHECK_EQ(s3_map_table(mapped, OS_APP_DATA + good[1]), k == 1);
+        }
+        memcpy(table + k * 4, &words[k], 4);
+        CHECK(s3_map_table(mapped, OS_APP_DATA + good[1]));
+    }
+}
+
 int main(void)
 {
     sizes();
     bounds();
     relaunch();
+    tables();
     if (!test_failures)
-        printf("Mapped packages of 1 to 4 pages; refused changed pages, short pins and bounds\n");
+        printf("Mapped packages of 1 to 4 pages; refused changed pages, short pins and bounds\n"
+               "Found the other tables of a package at their own addresses only\n");
     TEST_END();
 }

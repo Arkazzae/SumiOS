@@ -31,7 +31,8 @@ enum { OS_STATE_MAX = 8 * 1024, OS_BLOCK_MIN = 32 * 1024, OS_BLOCK_MAX = 200 * 1
  * so movement is a function of `now`, not of the number of frames.
  *
  * The table is a constant called app_ and the app's id, with _ for -. All four functions are
- * required: one that has nothing to do is empty, not NULL. */
+ * required: one that has nothing to do is empty, not NULL. An app can have more tables, for
+ * os_become, with any names. */
 typedef struct {
     uint32_t api;    /* SUMIOS_API. */
     uint32_t memory; /* Bytes, usually the size of one structure, or OS_LARGE. */
@@ -50,6 +51,24 @@ typedef struct {
 /* The block of a large app, the same from open() to close(), full of zeros when it opens. `size`
  * gets its bytes, at least as many as the app asked for. NULL and 0 in an app that is not large. */
 void *os_memory(size_t *size);
+
+/* Goes on as another table of the same package, such as from an ordinary one that loads something from
+ * the network to one with OS_LARGE that works on it, and back. The app stays open for its user.
+ *
+ * Only in key() and draw(). True: no function of this table is called again but close(), which comes
+ * once this one has returned. Then `next` opens with new memory, as any app does. The last picture
+ * stays until it draws. False, and nothing happens: `next` is no table among the constants of the
+ * package, the other one is asked for already, or it is large and the Portal has the memory. */
+bool os_become(const os_app_t *next);
+
+typedef enum {
+    OS_BECAME_NOTHING, /* It was opened as always. */
+    OS_BECAME_THIS,    /* os_become opened it. */
+    OS_BECAME_BACK,    /* os_become closed it, the other one got no memory, and so it is open again. */
+} os_became_t;
+
+/* How the open table was opened. The same from open() to close(). */
+os_became_t os_became(void);
 
 /* Optional for apps that do work before drawing. Once called, the system may
  * read the last picture in parallel with that work. Call this before the

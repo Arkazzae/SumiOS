@@ -95,7 +95,7 @@ static void close(void *app)
 The block is memory that the system uses for other things. While the game is open:
 
 - Music stops, and does not come back by itself. [`os_notes`](../reference/devices.md#os_notes) and [`os_tone`](../reference/system.md#os_tone) still sound
-- There is no network. A request answers `OS_OFFLINE`
+- There is no network. A request answers `OS_OFFLINE`. An app that needs it can have [two tables](../reference/app.md#os_become) and change between them
 
 Opening it can take a second, until the memory is free. The reference has [every answer](../reference/app.md#os_memory).
 

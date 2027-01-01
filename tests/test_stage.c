@@ -837,6 +837,188 @@ static void test_open_with(void)
     stage_forget();
 }
 
+/* --- Two tables of one package --- */
+
+static struct {
+    int opens, closes, keys, others;
+    os_became_t became;
+    bool says, in_draw, drawn;
+    const os_app_t *ask; /* For the next key or, with in_draw, the next picture. */
+} change;
+
+static void change_ask(void)
+{
+    if (change.ask)
+        change.says = os_become(change.ask);
+    change.ask = NULL;
+}
+
+static void change_open(void *app, int64_t now)
+{
+    (void)now;
+    uint8_t *own = app;
+    CHECK(!own[0] && !own[999]);
+    own[0] = own[999] = 1;
+    change.became = os_became();
+    change.opens++;
+    change.drawn = false;
+    os_typing(true);
+    CHECK(!os_become(stage_app()));
+}
+
+static void change_close(void *app)
+{
+    (void)app;
+    change.closes++;
+    CHECK(os_became() == change.became && !os_become(stage_app()));
+}
+
+static bool change_key(void *app, const os_key_t *key, int64_t now)
+{
+    (void)app, (void)now;
+    ++*(key->kind == OS_PRESS ? &change.keys : &change.others);
+    if (!change.in_draw)
+        change_ask();
+    return key->code == 'x';
+}
+
+static int64_t change_draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    (void)app;
+    CHECK(change.drawn || !((const uint16_t *)s->pixels)[0]); /* Black, as for any app that opens. */
+    change.drawn = true;
+    gfx_clear(s, 0xFFFF);
+    if (change.in_draw)
+        change_ask();
+    change.in_draw = false;
+    return now + 1000000;
+}
+
+/* True when the open table is `t`, as the one that `became` says. */
+static bool change_is(const os_app_t *t, os_became_t became)
+{
+    size_t size;
+    bool large = t->memory > OS_MEMORY_MAX;
+    return stage_app() == t && change.became == became && change.opens == change.closes + 1 &&
+           !!os_memory(&size) == large && !!size == large && stage_typing();
+}
+
+static void test_become(void)
+{
+    static const os_app_t small = {SUMIOS_API, 1000, change_open, change_close, change_key, change_draw};
+    static const os_app_t large = {SUMIOS_API, OS_LARGE(1000, 64 * 1024), change_open, change_close, change_key,
+                                   change_draw};
+    static const os_app_t larger = {SUMIOS_API, OS_LARGE(1000, 200 * 1024), change_open, change_close, change_key,
+                                    change_draw};
+    static const os_app_t old = {SUMIOS_API + 1, 1000, change_open, change_close, change_key, change_draw};
+    static const os_app_t holes = {SUMIOS_API, 1000, change_open, NULL, change_key, change_draw};
+    static const os_app_t greedy = {SUMIOS_API, OS_MEMORY_MAX + 1, change_open, change_close, change_key, change_draw};
+
+    /* In a key, so at once, and the release of that key is for nobody. In a picture, and that one is
+     * shown before the table ends. */
+    stage_open(&small);
+    CHECK(change_is(&small, OS_BECAME_NOTHING) && !os_become(&large));
+    for (int i = 0; i < 25; i++) {
+        const os_app_t *to = i % 2 ? &small : &large;
+        int others = change.others, keys = change.keys;
+        change.ask = to;
+        stage_press(OS_KEY_ESC, 0); /* Not used, but the app is not done. */
+        CHECK(change.says && change_is(to, OS_BECAME_THIS));
+        CHECK(change.keys == keys + 1 && change.others == others);
+        stage_press('x', 0);
+        CHECK(change.keys == keys + 2 && change.others == others + 1);
+    }
+    int64_t now = stage_now();
+    change.ask = &small;
+    change.in_draw = true;
+    stage_wait(1000);
+    CHECK(change.says && stage_app() == &large && stage_pixels()[0] == 0xFFFF);
+    stage_wait(20);
+    CHECK(change_is(&small, OS_BECAME_THIS) && stage_now() == now + 1020000 && stage_drawn() == 1);
+    /* A key finds the other table there. */
+    change.ask = &large;
+    change.in_draw = true;
+    stage_wait(1000);
+    int keys = change.keys;
+    CHECK(stage_app() == &small);
+    stage_press('x', 0);
+    CHECK(change_is(&large, OS_BECAME_THIS) && change.keys == keys + 1);
+
+    /* No room: back, and it knows. Between two large tables there is none for the first either. */
+    change.ask = &small;
+    stage_press('x', 0);
+    stage_room(STAGE_NO_ROOM);
+    change.ask = &large;
+    stage_press('x', 0);
+    CHECK(change.says && change_is(&small, OS_BECAME_BACK));
+    stage_room(STAGE_ROOM);
+    change.ask = &large;
+    stage_press('x', 0);
+    CHECK(change_is(&large, OS_BECAME_THIS));
+    stage_room(STAGE_NO_ROOM);
+    change.ask = &larger;
+    stage_press('x', 0);
+    CHECK(change.says && !stage_is_open() && change.opens == change.closes);
+
+    /* The Portal: refused, and nothing happened. An ordinary table does not mind. */
+    stage_room(STAGE_PORTAL);
+    stage_open(&small);
+    change.ask = &large;
+    stage_press('x', 0);
+    CHECK(!change.says && change_is(&small, OS_BECAME_NOTHING));
+    change.ask = &small;
+    stage_press('x', 0);
+    CHECK(change.says && change_is(&small, OS_BECAME_THIS));
+    stage_room(STAGE_ROOM);
+
+    /* What is no table of the package. */
+    _Alignas(os_app_t) char odd[sizeof small + 1];
+    memcpy(odd + 1, &small, sizeof small);
+    const os_app_t *bad[] = {&old, &holes, &greedy, (const os_app_t *)(const void *)(odd + 1)};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        change.ask = bad[i];
+        stage_press('x', 0);
+        CHECK(!change.says && change_is(&small, OS_BECAME_THIS));
+    }
+
+    /* Closed between the two, and opened as always after that. */
+    change.ask = &large;
+    change.in_draw = true;
+    stage_wait(1000);
+    CHECK(change.says && stage_app() == &small);
+    stage_close();
+    CHECK(!stage_is_open() && change.opens == change.closes);
+    stage_open(&large);
+    CHECK(change_is(&large, OS_BECAME_NOTHING));
+    stage_press(OS_KEY_ESC, 0);
+    CHECK(!stage_is_open());
+}
+
+/* A table in the memory of the app, and a second wish. */
+static void no_open(void *app, int64_t now)
+{
+    (void)app, (void)now;
+}
+
+static bool twice_key(void *app, const os_key_t *key, int64_t now)
+{
+    (void)key, (void)now;
+    os_app_t *own = app;
+    *own = *stage_app();
+    CHECK(!os_become(own) && !os_become(NULL));
+    CHECK(os_become(stage_app()) && !os_become(stage_app()));
+    return true;
+}
+
+static void test_become_twice(void)
+{
+    static const os_app_t t = {SUMIOS_API, 1000, no_open, no_close, twice_key, change_draw};
+    stage_open(&t);
+    stage_press('x', 0);
+    CHECK(stage_app() == &t && os_became() == OS_BECAME_THIS);
+    stage_close();
+}
+
 int main(void)
 {
     test_http();
@@ -857,5 +1039,7 @@ int main(void)
     test_zone();
     test_notices();
     test_open_with();
+    test_become();
+    test_become_twice();
     TEST_END();
 }

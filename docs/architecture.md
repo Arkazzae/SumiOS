@@ -60,7 +60,7 @@ Before an app starts, its pages are hashed and checked against the [list of offi
 
 RAM is the scarcest thing on this device: 512 KB, with no way to add more. There is no general heap. Every large buffer has a place in the [RAM plan](../tools/ram/README.md), and two buffers share memory only if no mode has both alive. The build stops when the linked image differs from the plan.
 
-System screens are black and white, so they keep 4 bits per pixel. Pictures go to the panel in strips of 16 columns while the next strip is composed, see [rendering.md](rendering.md). Only an open app uses a whole frame of 65,280 bytes. A large game can ask for [one block of about 257 KB](../targets/s3/README.md#the-arena), and music and the network are off while it has it.
+System screens are black and white, so they keep 4 bits per pixel. Pictures go to the panel in strips of 16 columns while the next strip is composed, see [rendering.md](rendering.md). Only an open app uses a whole frame of 65,280 bytes. A large game can ask for [one block of about 257 KB](../targets/s3/README.md#the-arena), and music and the network are off while it has it. An app that needs both in turns has [two tables](reference/app.md#os_become) and goes on as the other one without being left.
 
 ## Sound
 

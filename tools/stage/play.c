@@ -91,7 +91,7 @@ static void catch_up(int64_t t)
 static bool mine(void)
 {
     catch_up(stage_now());
-    return owner && owner == stage_app();
+    return owner && owner == stage_package();
 }
 
 bool os_play(const os_track_t *list, int count, int first)
@@ -101,7 +101,7 @@ bool os_play(const os_track_t *list, int count, int first)
     if (first < 0 || first >= count || stage_large() || !player_tracks_copy(&tracks, list, count))
         return false;
     compact = false;
-    owner = stage_app();
+    owner = stage_package();
     pending_at = INT64_MAX;
     carry(player_start(&machine, count, tracks.live, first, stage_now()), stage_now());
     return true;

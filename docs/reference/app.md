@@ -21,6 +21,8 @@ typedef struct {
 
 The table is a constant called `app_` and the id of the app, with `_` for each `-`: `my-app` has `app_my_app`. All four functions are required. A `NULL` crashes the app.
 
+An app can have more tables, with any names. It starts with this one and goes on as another with [`os_become`](#os_become).
+
 - `api`: `SUMIOS_API` (4), the interface you build for. The package builder refuses any other number, and the device starts no other.
 - `memory`: how many bytes the app needs for everything that changes, usually `sizeof` one structure. At most `OS_MEMORY_MAX` (49152). The system clears it before `open`, passes it as `app` to every function, and takes it back after `close`. A large app writes `OS_LARGE` here, see [os_memory](#os_memory).
 
@@ -124,7 +126,134 @@ The block is the memory that the player, the network and the services use in oth
 
 [`os_notes`](devices.md#os_notes), [`os_tone`](system.md#os_tone), files and saved values work as always.
 
-[A large game](../guides/save-data.md#a-large-game) shows one, and what to save.
+[A large game](../guides/save-data.md#a-large-game) shows one, and what to save. An app that needs the network first and the block after that has [two tables](#os_become).
+
+## os_become
+
+```c
+bool os_become(const os_app_t *next);
+```
+
+Goes on as another table of the same app, without the home screen in between. An app cannot have the network and a [block](#os_memory) at once, but it can have one after the other. An ordinary table loads a page to the microSD card. A large one takes the block and works on the page. Then the ordinary one is back, and online.
+
+```c
+#include <string.h>
+
+#include "sumios.h"
+
+typedef struct {
+    const char *says;
+} load_t;
+
+typedef struct {
+    int step;
+} work_t;
+
+static const char FILE_NAME[] = "/viewer/page.tmp";
+const os_app_t app_viewer;
+static const os_app_t large;
+
+static void load_open(void *app, int64_t now)
+{
+    load_t *l = app;
+    (void)now;
+    os_became_t how = os_became();
+    if (how == OS_BECAME_NOTHING)
+        os_remove(FILE_NAME); /* G0 or a restart can have left it. */
+    l->says = how == OS_BECAME_THIS ? "Done" : how == OS_BECAME_BACK ? "No memory for it" : "Enter: load";
+}
+
+static bool load_key(void *app, const os_key_t *key, int64_t now)
+{
+    load_t *l = app;
+    (void)now;
+    if (key->code != OS_KEY_ENTER || key->kind != OS_PRESS)
+        return false;
+    /* Here the page comes with os_http, piece by piece, and its file is closed. */
+    l->says = os_become(&large) ? "One moment" : "Not now";
+    return true;
+}
+
+static int64_t load_draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    const load_t *l = app;
+    (void)now;
+    const gfx_style_t style = {os_font(OS_FONT_15), GFX_LEFT, 0, {0xFFFF, 255}};
+    gfx_clear(s, 0);
+    gfx_text(s, 12, 72, l->says, strlen(l->says), &style);
+    return OS_NEVER;
+}
+
+static void work_open(void *app, int64_t now)
+{
+    (void)app, (void)now;
+}
+
+static bool work_key(void *app, const os_key_t *key, int64_t now)
+{
+    (void)app, (void)key, (void)now;
+    return false;
+}
+
+static int64_t work_draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    work_t *w = app;
+    (void)s; /* What the other table drew stays on the screen. */
+    /* Here a piece of the work in every picture, with os_memory() and the file. */
+    if (++w->step == 10)
+        os_become(&app_viewer);
+    return now;
+}
+
+static void none(void *app)
+{
+    (void)app;
+}
+
+const os_app_t app_viewer = {SUMIOS_API, sizeof(load_t), load_open, none, load_key, load_draw};
+static const os_app_t large = {SUMIOS_API, OS_LARGE(sizeof(work_t), 160 * 1024), work_open, none, work_key, work_draw};
+```
+
+Call it in `key` or `draw`. It only notes the wish, and your function goes on to its end. What `draw` puts on the screen in the same call is still shown.
+
+**Returns** `true` when the app changes. Then nothing of this table is called any more but `close`, and after that `next` opens as any app does: its memory is full of zeros, the surface is black, typing is off. What the app opened has been closed, as after every `close`. The last picture stays until `next` draws, so draw first what you would like to be there.
+
+It returns `false`, and nothing happens, when
+
+- `next` is not a table among the constants of this app, or asks for too much memory. A table that the app puts together in its own memory is none
+- the app has asked already. The first call counts
+- the call comes from `open` or `close`
+- `next` is large and the [Portal](../portal.md) is on. The system says so to the user, as for music
+
+A change to an ordinary table takes no time. A large one can wait for its memory for up to a second. Meanwhile no key reaches the app. Esc gives the change up, and the table that asked opens again. G0 goes home, as always. When the memory does not come, the table that asked opens again too, and [`os_became`](#os_became) tells it. If that one is large itself and gets none either, the app ends.
+
+For everything else the app stays open. It is not asked again about its [hosts](app-json.md#network) or the account, and its notifications go on.
+
+**What to take along.** Memory does not go over, so write to the card what the other table needs, in an ordinary file with a name of your own, and close it before you ask. An unfinished [`os_write`](files.md#os_write) is dropped, and a [temporary file](files.md#os_open) is gone with the table that opened it. Delete a file that you no longer need, and look for an old one when the app starts. A few bytes can go into [`os_save`](system.md#os_save), but not at every change: that wears the flash.
+
+**The network.** It stops for the block and does not start again by itself. The next [`os_http`](http.md#os_http) starts it and is `OS_PENDING` until there is an answer, which takes a second or two longer than one that finds the network there. So load everything you need before you change, not one file at a time.
+
+## os_became
+
+```c
+os_became_t os_became(void);
+```
+
+**Returns** how the open table was opened. It is the same from `open` to `close`.
+
+```c type
+typedef enum {
+    OS_BECAME_NOTHING,
+    OS_BECAME_THIS,
+    OS_BECAME_BACK,
+} os_became_t;
+```
+
+| Value | The table |
+| --- | --- |
+| `OS_BECAME_NOTHING` | was opened as always, from the home screen or from another app |
+| `OS_BECAME_THIS` | was asked for with `os_become` |
+| `OS_BECAME_BACK` | asked for the other one, which got no memory or which the user did not wait for. It started anew, so do not ask again at once |
 
 ## Time and stack
 

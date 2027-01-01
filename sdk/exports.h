@@ -187,3 +187,7 @@ EXPORT(os_opened)
 EXPORT(os_frame_acquire)
 EXPORT(os_frame_bgr555)
 EXPORT(os_frame_ready)
+
+/* The other table of an app. */
+EXPORT(os_become)
+EXPORT(os_became)

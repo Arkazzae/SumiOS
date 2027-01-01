@@ -93,14 +93,18 @@ bool stage_is(const char *id)
     return !strcmp(app_id ? app_id : folder ? folder + 1 : APP_FOLDER, id);
 }
 
-static const os_app_t *app;
+static const os_app_t *app, *package; /* The open table, and the one that stage_open was given. */
 static void *memory, *block; /* The block of a large app, NULL in any other. */
 static uint32_t block_size;
 static uint16_t *pixels;
 static gfx_surface_t screen;
 static int64_t now = 5000000, drawn_at, next_at;
 static unsigned drawn, tone, tone_ms, changes;
-static bool typing, in_key;
+static bool typing, in_key, in_draw;
+static bool stale; /* A key that is down since before a change is not for the new table. */
+static const os_app_t *wanted; /* The table that the open one has asked for with os_become. */
+static os_became_t became;
+static stage_room_t room;
 static steps_t walker;
 static void sample_steps(void);
 
@@ -113,25 +117,12 @@ bool os_steps(int action, os_steps_t *out)
     return true;
 }
 
-static void draw(void)
+static void start(const os_app_t *which)
 {
-    if (now < drawn_at + REFRESH)
-        now = drawn_at + REFRESH;
-    sample_steps();
-    gfx_surface_clip(&screen, NULL);
-    next_at = app->draw(memory, &screen, now);
-    stage_require(next_at >= now, "draw() asked for a time in the past");
-    drawn_at = now;
-    drawn++;
-}
-
-void stage_open(const os_app_t *which)
-{
-    stage_close();
-    app = which;
-    stage_require(app->api == SUMIOS_API, "built for another interface");
     os_asks_t asks;
-    stage_require(os_asks(app->memory, &asks), "asks for too much memory");
+    os_asks(which->memory, &asks);
+    stale = became != OS_BECAME_NOTHING;
+    app = which;
     memory = calloc(1, asks.state);
     if (asks.block) {
         block = calloc(1, block_size = asks.block);
@@ -144,15 +135,11 @@ void stage_open(const os_app_t *which)
     gfx_surface_init(&screen, pixels, GFX_W, GFX_ROWS, GFX_RGB565);
     typing = false;
     drawn = 0;
-    stage_handed_start();
     app->open(memory, now);
-    draw();
 }
 
-void stage_close(void)
+static void end(void)
 {
-    if (!app)
-        return;
     app->close(memory);
     stage_card_release();
     os_cancel();
@@ -165,8 +152,103 @@ void stage_close(void)
     free(pixels);
     memory = block = pixels = NULL;
     block_size = 0;
-    app = NULL;
+    app = wanted = NULL;
+}
+
+/* A device waits up to a second for the memory of a large table. Here it is there at once, or not. */
+static bool gets(const os_app_t *which)
+{
+    os_asks_t asks;
+    os_asks(which->memory, &asks);
+    return !asks.block || room == STAGE_ROOM;
+}
+
+static void change(void)
+{
+    const os_app_t *to = wanted, *from = app;
+    end();
+    became = OS_BECAME_THIS;
+    if (!gets(to)) {
+        became = OS_BECAME_BACK;
+        to = from;
+    }
+    if (gets(to))
+        start(to);
+    else
+        stage_handed_end(); /* Neither of them has room, and the app is closed. */
+}
+
+/* The next picture. A table that asked for another one while it drew the last has shown that one. */
+static void draw(void)
+{
+    if (wanted)
+        change();
+    if (!app)
+        return;
+    if (now < drawn_at + REFRESH)
+        now = drawn_at + REFRESH;
+    sample_steps();
+    gfx_surface_clip(&screen, NULL);
+    in_draw = true;
+    next_at = app->draw(memory, &screen, now);
+    in_draw = false;
+    stage_require(next_at >= now, "draw() asked for a time in the past");
+    if (wanted)
+        next_at = now;
+    drawn_at = now;
+    drawn++;
+}
+
+void stage_open(const os_app_t *which)
+{
+    os_asks_t asks;
+    stage_close();
+    stage_require(which->api == SUMIOS_API, "built for another interface");
+    stage_require(os_asks(which->memory, &asks), "asks for too much memory");
+    package = which;
+    became = OS_BECAME_NOTHING;
+    stage_handed_start();
+    start(which);
+    draw();
+}
+
+void stage_close(void)
+{
+    if (!app)
+        return;
+    end();
     stage_handed_end();
+}
+
+void stage_room(stage_room_t is)
+{
+    room = is;
+}
+
+/* A device looks for the table among the constants of the package. Here the memory that the app got is
+ * where it must not be. */
+static bool constant(const os_app_t *which)
+{
+    os_asks_t asks;
+    uintptr_t at = (uintptr_t)which, state = (uintptr_t)memory, all = (uintptr_t)block;
+    os_asks(app->memory, &asks);
+    return at % _Alignof(os_app_t) == 0 && at - state >= asks.state && (!block || at - all >= block_size);
+}
+
+bool os_become(const os_app_t *next)
+{
+    os_asks_t asks;
+    if ((!in_key && !in_draw) || wanted || !next || !constant(next) || next->api != SUMIOS_API ||
+        !os_asks(next->memory, &asks) || !next->open || !next->close || !next->key || !next->draw ||
+        (asks.block && room == STAGE_PORTAL))
+        return false;
+    wanted = next;
+    return true;
+}
+
+os_became_t os_became(void)
+{
+    return became;
 }
 
 bool os_frame_bgr555(unsigned y, const uint16_t *line)
@@ -208,6 +290,11 @@ const os_app_t *stage_app(void)
     return app;
 }
 
+const os_app_t *stage_package(void)
+{
+    return app ? package : NULL;
+}
+
 int64_t stage_run(int64_t until)
 {
     int64_t at = OS_NEVER;
@@ -241,7 +328,10 @@ bool stage_in_key(void)
 
 void stage_key(unsigned code, unsigned held, os_key_kind_t kind)
 {
-    if (!app)
+    if (wanted)
+        draw(); /* The other table gets the key. */
+    stale = stale && kind != OS_PRESS;
+    if (!app || stale)
         return;
     if (typing && code >= OS_KEY_UP)
         held |= OS_FN;
@@ -251,7 +341,7 @@ void stage_key(unsigned code, unsigned held, os_key_kind_t kind)
     in_key = true;
     bool used = app->key(memory, &event, now);
     in_key = false;
-    if (stage_hands() || (!used && code == OS_KEY_ESC && kind == OS_PRESS))
+    if (stage_hands() || (!used && !wanted && code == OS_KEY_ESC && kind == OS_PRESS))
         stage_close();
     else
         draw();

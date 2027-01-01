@@ -25,7 +25,7 @@ int s3_app_open_flash(int k, int64_t now);
  * before, and here that is S3_APPS_FULL. */
 int s3_app_open_only(int k, const uint8_t sha256[32], int64_t now);
 #endif
-/* Closes the open app, or gives up on the one that waits. */
+/* Closes the open app, or gives up on the one that waits, also in a change. */
 void s3_app_close(void);
 #ifdef S3_BOOT_APPS
 /* An app could not save a value as it closed, and had no screen left to say
@@ -57,6 +57,17 @@ void s3_qr_reset(void); /* Discard the diagnostic session and all RAM records. *
 int s3_app_opening(int64_t now);
 /* The name of the app that waits, in the owner's language, or NULL. */
 const char *s3_app_waiting(void);
+/* os_become. The open app has asked for its other table. From then on it is
+ * only closed, by s3_app_change once the call of the app has returned. The
+ * answer is that of s3_app_opening, which goes on from there: a table that
+ * gets no memory gives way to the one before it, and that is a wait too. */
+bool s3_app_changes(void);
+int s3_app_change(int64_t now);
+/* The owner does not want to wait for the change: the table before it opens
+ * again. False without a change, or when it is on its way back already. */
+bool s3_app_change_back(void);
+/* Whether the app that waits was open before, and is in a change. */
+bool s3_app_changing(void);
 /* The end of the page for the library's state while no app has the
  * page, otherwise NULL, and a count of the times it went elsewhere. */
 void *s3_app_library_memory(void);

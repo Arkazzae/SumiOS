@@ -394,6 +394,23 @@ static void motion(void *context, uint32_t now)
 }
 #endif
 
+#ifdef S3_COLD_BOOT
+/* The view has asked for the sensor since `before`, or is done with it. */
+static void motion_follow(session_t *s, enum motion_view before, uint32_t now)
+{
+    enum motion_view wants = s->desktop->motion;
+    if (before == wants)
+        return;
+    if (wants == MOTION_LOADING) {
+        s3_arm(&s->tasks[SENSOR], now, 0, 0);
+    } else if (wants <= MOTION_IDLE && !counting) {
+        s->ready = false;
+        s3_cancel(&s->tasks[SENSOR]);
+        bmi270_stop(&s->sensor, &bus);
+    }
+}
+#endif
+
 #if defined(S3_COLD_BOOT) && defined(S3_BOOT_APPS)
 /* The whole start of the sensor at once, about a quarter of a second. */
 static const os_tilt_t *tilt_now(void)
@@ -919,15 +936,7 @@ static void take_input(session_t *s, uint32_t now)
         s3_cancel(&s->tasks[TRANSFER]);
 #endif
 #ifdef S3_COLD_BOOT
-    if (before != d->motion) {
-        if (d->motion == MOTION_LOADING)
-            s3_arm(&s->tasks[SENSOR], now, 0, 0);
-        else if (d->motion <= MOTION_IDLE && !counting) {
-            s->ready = false;
-            s3_cancel(&s->tasks[SENSOR]);
-            bmi270_stop(&s->sensor, &bus);
-        }
-    }
+    motion_follow(s, before, now);
 #endif
     if (selected != d->selection && d->view == HOME)
         s->offset = event.code == S3_KEY_LEFT || event.code == S3_KEY_UP ? -38 : 38;
@@ -1234,8 +1243,14 @@ static void interact(desktop_t *d)
         if (!wait) {
 #ifdef S3_BOOT_APPS
             /* Before the tasks, which then draw what came of it. */
+#ifdef S3_COLD_BOOT
+            enum motion_view before = d->motion;
+#endif
             if (!s3_shot_busy() && s3_launch_step(d))
                 redraw(&s, now);
+#ifdef S3_COLD_BOOT
+            motion_follow(&s, before, now);
+#endif
 #endif
             s3_run(s.tasks, TASKS, &s, now);
 #if defined(S3_COLD_BOOT) && defined(S3_BOOT_APPS)
