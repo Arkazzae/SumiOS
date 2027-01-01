@@ -9,7 +9,6 @@
 #include "uart.h"
 #include "vault.h"
 #include "clock.h"
-#include "decimal.h"
 #include "format.h"
 
 /* What starts with session_ stays in flash, see mapped.ld. */
@@ -50,10 +49,14 @@ static unsigned session_sum(const uint8_t *p, unsigned len, unsigned initial)
     return initial ^ 65535;
 }
 
-/* One segment from the browser, in a block of its own. */
+/* One segment from the browser, in a block of its own. A SYN names segments of
+ * 1460 bytes, as a browser's does. Without it an answer comes in pieces of 536,
+ * and the cookie of the pairing is in the first one or not depending on the
+ * Store's addresses, which stand before it and differ between the channels. */
 static void session_prepare(unsigned port, unsigned flags, uint32_t seq, uint32_t ack, const char *text)
 {
-    unsigned size = strlen(text);
+    bool syn = flags & 2;
+    unsigned size = syn ? 4 : strlen(text);
     static const uint8_t ntb[30] = {
         'N','C','M','H',12,0,0,0,0,0,12,0,'N','C','M','0',16,0,0,0,30,
     };
@@ -84,10 +87,10 @@ static void session_prepare(unsigned port, unsigned flags, uint32_t seq, uint32_
     put16(tcp + 2, 80);
     put32(tcp + 4, seq);
     put32(tcp + 8, ack);
-    tcp[12] = 0x50;
+    tcp[12] = syn ? 0x60 : 0x50;
     tcp[13] = flags;
     put16(tcp + 14, 4096);
-    memcpy(tcp + 20, text, size);
+    memcpy(tcp + 20, syn ? "\2\4\5\264" : text, size);
     if (!strncmp(text, "POST", 4))
         memcpy(tcp + segment - 8, code, 6);
     put16(tcp + 16, session_sum(tcp, segment, 65535 - session_sum(ip + 12, 8, 6 + segment)));
@@ -373,13 +376,12 @@ int s3_key_typing(bool typing)
         if (be16(received + 46) < 55 || memcmp(tcp + 20, "HTTP/1.1 200 OK", 15) ||
             view->paired != 1 || !strcmp(view->code, code) || !usb_model_valid())
             return session_fail("!portal-pair\n");
-        for (const char *p = (char *)tcp + 20; !token[0] && p < (char *)received + sizeof received - 40; ++p)
-            if (!memcmp(p, "sumi=", 5)) {
-                /* The segment may end in it. __wrap_vault_random counts, so the first byte tells all. */
-                unsigned first = (unsigned)s3_strtoul((char[]){p[5], p[6], 0}, NULL, 16);
-                for (unsigned i = 0; i < 16; ++i)
-                    s3_snprintf(token + 2 * i, 3, "%02x", first + i);
-            }
+        for (const char *p = (char *)tcp + 20, *end = p + be16(received + 46) - 40;
+             !token[0] && p + 5 + sizeof token - 1 <= end; ++p)
+            if (!memcmp(p, "sumi=", 5))
+                memcpy(token, p + 5, sizeof token - 1);
+        if (!token[0])
+            return session_fail("!portal-cookie\n");
         emit("@portal-paired\n");
         load.port = 39002;
         load.state = SYN;
