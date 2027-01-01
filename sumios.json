@@ -23,6 +23,31 @@
   },
   "apps": [
     {
+      "id": "browser",
+      "name": "Sumi Browser",
+      "names": {},
+      "summary": "Read HTTPS pages, follow links and save bookmarks on your Cardputer",
+      "group": "none",
+      "category": "knowledge",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "api": 4,
+          "needs": 142,
+          "size": 65368,
+          "sha256": "ebd558e8bf80b267b66584178b40417e2334094c137ae382a7743031a8d1d3b6",
+          "file": "store/browser/0.1.0.app",
+          "icon": [
+            "QYAQyK4QzzHwUvCA8K7Pz67wgPBS8DHPEK4QgBBSMTFSEIAQQYssgot1q3XBqUaLLEF1LMFXRlV1gXV1QauLgouLi9TBqbqri0F1i4FVi8FXunXUQVsvwS5CJ3WBP3XBQkxbL0GlL8G+TMF1gdl1wdJCpS9BJ4vCLr5b0UK0P4tBwYvCvrSl0dK+2YsA"
+          ],
+          "sources": "23659d32817929d1fda53aebafd461ff63fa39c9ec354139afb9cc554be7f1f4",
+          "network": {
+            "web": true
+          }
+        }
+      ]
+    },
+    {
       "id": "calculator",
       "name": "Calculator",
       "names": {
@@ -1219,16 +1244,16 @@
       "category": "media",
       "versions": [
         {
-          "version": "1.2.1",
+          "version": "1.2.2",
           "api": 4,
           "needs": 147,
-          "size": 52668,
-          "sha256": "b2801c441ebd6bfee8c48df4cb71e34c3506706814a97def253febdc6577141e",
-          "file": "store/reader/1.2.1.app",
+          "size": 52684,
+          "sha256": "4534f37e0688f5170e1bde71f2f5616a067f62e0f596d561f8d8c0f07af1e933",
+          "file": "store/reader/1.2.2.app",
           "icon": [
             "QRg9wRgwJTCBVjDBYzBsOIFsOMF0QHRNgXTOwXTba9SBa9TBYs1VzYElzcEYzRjAQejAwejN282Bq83Bns2V1IGV1MGM24zOgYxNwYxAlDiBlDjBnTCqMIHbMMHoMOg9QaNwg8twy1ijWEGjoIPLoMuIo4gA"
           ],
-          "sources": "cd20f4d83f64b5ea91838c2ec44ca6ec049b6a07ab2d9552077388550092fe7b"
+          "sources": "a694276caafb4e2546589fcce0df6987f04074d3b3196510a3117e32e7c4d0ba"
         },
         {
           "version": "1.1.2",
