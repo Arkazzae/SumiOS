@@ -84,7 +84,7 @@ typedef enum {
     C_PAIR,   /* what reads and what sets a property */
     C_SCOPE,  /* the scope around it, the names in it, then the variables */
     C_PROPS,  /* a key and a value for each property, and the C_INDEX of many */
-    C_OBJECT, C_ARRAY, C_FUNCTION, C_BUILTIN, C_ERROR, C_WRAPPER, C_ARGUMENTS, C_CURSOR,
+    C_OBJECT, C_ARRAY, C_FUNCTION, C_BUILTIN, C_ERROR, C_WRAPPER, C_ARGUMENTS, C_CURSOR, C_REGEX,
     C_KINDS
 } js_cell_t;
 /* clang-format on */
@@ -101,6 +101,7 @@ enum {
     BUILTIN_ID = O_WORDS, BUILTIN_WORDS, /* whose table of fixed properties it has */
     WRAPPER_VALUE = O_WORDS, WRAPPER_WORDS,
     CURSOR_OF = O_WORDS, CURSOR_AT, CURSOR_WHAT, CURSOR_WORDS,
+    REGEX_PATTERN = O_WORDS, REGEX_FLAGS, REGEX_WORDS,
     ROPE_LEFT = 1, ROPE_RIGHT, ROPE_SIZE, ROPE_WORDS,
     PAIR_GET = 1, PAIR_SET, PAIR_WORDS,
     SCOPE_OUTER = 1, SCOPE_NAMES, SCOPE_SLOTS
@@ -192,7 +193,7 @@ enum {
     B_GLOBAL, B_INTERNAL, B_MATH, B_ITERATOR_PROTO, B_CURSOR_PROTO, B_GENERATOR_PROTO,
     B_OBJECT, B_OBJECT_PROTO, B_FUNCTION, B_FUNCTION_PROTO, B_ARRAY, B_ARRAY_PROTO,
     B_STRING, B_STRING_PROTO, B_NUMBER, B_NUMBER_PROTO, B_BOOLEAN, B_BOOLEAN_PROTO,
-    B_SYMBOL, B_SYMBOL_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
+    B_SYMBOL, B_SYMBOL_PROTO, B_REGEXP, B_REGEXP_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
     B_RANGE_ERROR, B_RANGE_ERROR_PROTO, B_REFERENCE_ERROR, B_REFERENCE_ERROR_PROTO,
     B_SYNTAX_ERROR, B_SYNTAX_ERROR_PROTO, JS_BUILTINS
 };
@@ -391,6 +392,8 @@ js_text_t js_name_text(const js_vm_t *vm, uint32_t id);
 js_text_t js_text(const js_vm_t *vm, val_t v);
 /* A string with these bytes. */
 val_t js_string(js_vm_t *vm, const char *p, uint32_t n);
+/* The same when they lie in the last cell, of which only they stay. */
+val_t js_cut(js_vm_t *vm, uint32_t *last, const char *p, uint32_t n);
 /* Makes one piece of the string in `*at`. False with STEP_ROOM. */
 bool js_flat(js_vm_t *vm, val_t *at);
 val_t js_concat(js_vm_t *vm, val_t a, val_t b);
@@ -415,6 +418,7 @@ const char *js_skip_space(const char *p, const char *end);
 const char *js_space_before(const char *p, const char *end);
 uint32_t js_utf8(uint32_t code, char *out);
 uint32_t js_letter_at(const char **p); /* the code point at *p, which goes on behind it */
+uint32_t js_case(uint32_t letter, bool up);
 
 /* --- js_object.c --- */
 
@@ -448,7 +452,35 @@ enum { KEYS_ALL = 1, KEYS_HIDDEN = 2, KEYS_SYMBOLS = 4 };
 val_t js_keys(js_vm_t *vm, val_t of, unsigned what);
 val_t js_proto_of(js_vm_t *vm, val_t v);
 
+/* --- js_regex.c --- */
+
+/* The flags of a regular expression, by the alphabet. */
+#define JS_RE_LETTERS "dgimsuvy"
+enum {
+    JS_RE_ALL_OF_TEXT = 2, /* g */
+    JS_RE_FOLD = 4,
+    JS_RE_LINES = 8,
+    JS_RE_ALL = 16,
+    JS_RE_UNICODE = 32 | 64,
+    JS_RE_HERE = 128 /* y */
+};
+/* V_NONE with a step. */
+val_t js_regex(js_vm_t *vm, val_t pattern, js_text_t flags);
+val_t js_copy_regex(js_vm_t *vm, val_t regex);
+/* Its flags, and how many groups it has << 8. The first is the whole match. */
+static inline uint32_t js_regex_flags(const js_vm_t *vm, val_t regex)
+{
+    return (uint32_t)to_int(cell(vm, regex)[REGEX_FLAGS]);
+}
+/* Looks for a match from a byte of the text on. Gives where it and its groups begin and end, in
+ * bytes, or ~0u. They lie in the free memory, and vm->limit keeps them until js_set_limit(). NULL
+ * when there is none, or with a step. */
+const uint32_t *js_search(js_vm_t *vm, val_t regex, val_t text, uint32_t at);
+
 /* --- js_code.c --- */
+
+/* One letter that begins with a backslash, at *p. Returns its bytes in `out`, at most 4. */
+uint32_t js_escape(const char **p, char *out);
 
 /* The steps of the machine, in js_steps.h. Each has a fixed size. */
 /* clang-format off */
@@ -504,18 +536,18 @@ double js_power(double x, double y);
  * what stands behind it, and otherwise V_UNDEFINED. */
 typedef val_t (*js_native_t)(js_vm_t *vm, val_t *args, int count);
 typedef struct {
-    js_native_t call;
-    uint16_t name;
-    uint8_t length, flags;
+    uint32_t name : 10, length : 3, flags : 11, call : 8; /* call: its place in js_calls */
 } js_native_info_t;
 extern const js_native_info_t js_natives[];
+extern const js_native_t js_calls[];
 enum {
     NATIVE_NEW = 1,
     NATIVE_ONLY_NEW = 2, /* can be used with new, and only so */
     /* What `this` is. js_native() sees to it. */
     THIS_TEXT = 4, /* anything, but it becomes a string */
     THIS_ARRAY = 8,
-    THIS_CHANGES = 16 /* an array that is not frozen */
+    THIS_CHANGES = 16, /* an array that is not frozen */
+    THIS_KIND = 32     /* times a js_cell_t */
 };
 /* Calls a function in C with the arguments at `args`. Three more places below them have to be
  * free. */
@@ -523,8 +555,10 @@ val_t js_native(js_vm_t *vm, unsigned id, val_t *args, int count);
 /* clang-format off */
 enum {
 #define F(id, name, length, flags) FN_##id,
+#define G F
 #include "js_natives.h"
 #undef F
+#undef G
     FNS
 };
 enum {

@@ -19,6 +19,7 @@ OP(BYTE, 2, 0, 1)    /* a whole number */
 OP(SHORT, 3, 0, 1)
 OP(NAME, 3, 1, 1)    /* a string */
 OP(CONSTANT, 3, 0, 1)
+OP(REGEX, 3, 0, 1)   /* a new object for the one among the constants */
 OP(FUNCTION, 3, 0, 1) /* a new closure of the function among the constants */
 OP(ARGUMENTS, 2, 0, 1) /* kept in s */
 OP(REST, 2, 0, 1)    /* an array of the arguments from that one on */

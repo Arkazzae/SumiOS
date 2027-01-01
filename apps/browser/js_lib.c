@@ -22,6 +22,13 @@ static val_t throw(js_vm_t * vm, int error, val_t what)
     return V_NONE;
 }
 
+/* A function of the library goes on in the place of the one in C, with the same arguments. */
+static val_t become(val_t *args, unsigned library)
+{
+    args[1] = (val_t)library << 8 | V_LIBRARY;
+    return V_NONE;
+}
+
 /* A place counted from the start or, when it is negative, from the end. */
 static bool place_argument(js_vm_t *vm, val_t *args, int i, uint32_t length, uint32_t otherwise,
                            uint32_t *to)
@@ -129,10 +136,6 @@ FUNCTION(is_nan)
                 : id == FN_is_integer                     ? isfinite(x) && x == floor(x)
                                                           : isfinite(x));
 }
-#define n_is_finite        n_is_nan
-#define n_number_is_nan    n_is_nan
-#define n_number_is_finite n_is_nan
-#define n_is_integer       n_is_nan
 
 /* $throw(number of an error, value) */
 FUNCTION(throw)
@@ -365,8 +368,6 @@ FUNCTION(has_own)
     bool there = js_own(vm, of, key, &own);
     return vm->step ? V_NONE : BOOL(there && !(id == FN_is_enumerable && own.flags & KEY_HIDDEN));
 }
-#define n_has_own_property n_has_own
-#define n_is_enumerable    n_has_own
 
 FUNCTION(is_proto_of)
 {
@@ -414,6 +415,7 @@ FUNCTION(object_text)
         unsigned kind = kind_of(cell(vm, v));
         name = kind == C_ARRAY       ? "Array"
                : kind == C_ERROR     ? "Error"
+               : kind == C_REGEX     ? "RegExp"
                : kind == C_ARGUMENTS ? "Arguments"
                                      : name;
     }
@@ -564,8 +566,7 @@ FUNCTION(slice)
 {
     uint32_t from, to;
     uint32_t n = length_of(vm, args[2]);
-    if (!place_argument(vm, args, 0, n, 0, &from) ||
-        !place_argument(vm, args, 1, n, n, &to))
+    if (!place_argument(vm, args, 0, n, 0, &from) || !place_argument(vm, args, 1, n, n, &to))
         return V_NONE;
     val_t array = array_with(vm, to > from ? to - from : 0);
     for (uint32_t i = from; i < to && array; i++)
@@ -719,7 +720,6 @@ FUNCTION(join)
         args[0] = NAME(',');
     return js_to_string(vm, &args[0]) ? join(vm, args, args[0]) : V_NONE;
 }
-#define n_array_text n_join
 
 FUNCTION(reverse)
 {
@@ -770,8 +770,6 @@ FUNCTION(index_of)
     return includes ? BOOL(i < n) : from_int(i < n ? (int32_t)i : -1);
 }
 
-#define n_includes n_index_of
-
 /* --- What goes over values --- */
 
 enum { OF_KEYS, OF_VALUES, OF_ENTRIES };
@@ -793,8 +791,6 @@ FUNCTION(array_keys)
 {
     return cursor(vm, args[2], (int)(args[1] >> 8) - FN_array_keys);
 }
-#define n_array_values n_array_keys
-#define n_array_entries n_array_keys
 
 val_t js_cursor_next(js_vm_t *vm, uint32_t *p)
 {
@@ -891,9 +887,7 @@ FUNCTION(from_char_code)
         }
         n += js_utf8(code, to + n);
     }
-    vm->free = (char *)all; /* The final string is at most as long and comes to the same place. */
-    memmove(to + 4, to, n);
-    return js_string(vm, to + 4, n);
+    return js_cut(vm, all, to, n);
 }
 
 FUNCTION(char_at)
@@ -969,14 +963,16 @@ FUNCTION(string_index_of)
     return from_int(at ? (int32_t)js_units(vm, args[2], (uint32_t)(at - t.p)) : -1);
 }
 
-FUNCTION(string_slice)
+FUNCTION(string_slice) /* and $slice(s, from, to) */
 {
     uint32_t from, to;
-    uint32_t n = js_length(vm, args[2]);
-    if (!place_argument(vm, args, 0, n, 0, &from) ||
-        !place_argument(vm, args, 1, n, n, &to))
+    const bool given = args[1] == NATIVE(FN_cut);
+    val_t text = args[given ? 0 : 2];
+    uint32_t n = js_length(vm, text);
+    if (!place_argument(vm, args - given, 0, n, 0, &from) ||
+        !place_argument(vm, args - given, 1, n, n, &to))
         return V_NONE;
-    return js_slice(vm, args[2], from, to);
+    return js_slice(vm, text, from, to);
 }
 
 FUNCTION(substring)
@@ -1003,6 +999,8 @@ FUNCTION(split)
         return array;
     if (args[0] == V_UNDEFINED)
         return js_append(vm, array, args[2]) ? array : V_NONE;
+    if (is_kind(vm, args[0], C_REGEX))
+        return become(args, LIB_split);
     if (!js_to_string(vm, &args[0]))
         return V_NONE;
     js_text_t t = js_text(vm, args[2]), by = js_text(vm, args[0]);
@@ -1056,63 +1054,31 @@ FUNCTION(number)
     return !v || vm->root[ROOT_TARGET] == V_UNDEFINED ? v : wrapped(vm, B_NUMBER_PROTO, v);
 }
 
-/* With another base than 10. As many digits behind the point as tell the number from its
- * neighbours, as V8 does it. */
+/* With another base than 10. Behind the point come as many digits as the number has bits for. */
 static val_t in_base(js_vm_t *vm, double x, unsigned base)
 {
-    enum { WHOLE = 1100, ALL = 2 * WHOLE };
+    enum { WHOLE = 1100, ALL = WHOLE + 80 };
     static const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
     uint32_t *cell_at = js_bytes(vm, C_STRING, ALL), from = WHOLE, to = WHOLE;
     if (!cell_at)
         return V_NONE;
     char *p = (char *)(cell_at + 1);
-    bool minus = x < 0;
-    x = fabs(x);
-    double whole_part = floor(x), part = x - whole_part, next;
-    uint64_t bits;
-    memcpy(&bits, &x, sizeof bits);
-    bits++;
-    memcpy(&next, &bits, sizeof bits);
-    double delta = 0.5 * (next - x);
-    delta = delta > DBL_TRUE_MIN ? delta : DBL_TRUE_MIN;
-    if (part >= delta) {
+    double whole_part = floor(fabs(x)), part = fabs(x) - whole_part;
+    if (part > 0)
         p[to++] = '.';
-        do {
-            part *= base;
-            delta *= base;
-            unsigned digit = (unsigned)part;
-            p[to++] = digits[digit];
-            part -= digit;
-            if ((part > 0.5 || (part == 0.5 && digit & 1)) && part + delta > 1) {
-                for (;;) { /* The digits before may all have to go up. */
-                    if (--to == WHOLE) {
-                        whole_part++;
-                        break;
-                    }
-                    digit = (unsigned)(p[to] > '9' ? p[to] - 'a' + 10 : p[to] - '0') + 1;
-                    if (digit < base) {
-                        p[to++] = digits[digit];
-                        break;
-                    }
-                }
-                break;
-            }
-        } while (part >= delta && to < ALL);
-    }
-    while (whole_part >= 9007199254740992.0) {
-        whole_part /= base;
-        p[--from] = '0';
+    for (double rest = part / 0x1p53; part > rest && to < ALL; rest *= base) {
+        part *= base;
+        p[to++] = digits[(unsigned)part];
+        part -= floor(part);
     }
     do {
         double digit = fmod(whole_part, base);
         p[--from] = digits[(unsigned)digit];
         whole_part = (whole_part - digit) / base;
     } while (whole_part > 0);
-    if (minus)
+    if (x < 0)
         p[--from] = '-';
-    vm->free = (char *)cell_at; /* The string is shorter and comes to the same place. */
-    uint32_t n = to - from;
-    return js_string(vm, p + from, n);
+    return js_cut(vm, cell_at, p + from, to - from);
 }
 
 FUNCTION(number_text)
@@ -1176,6 +1142,160 @@ FUNCTION(description)
         return throw(vm, E_NOT_THIS, v);
     js_text_t t = js_text(vm, v);
     return js_string(vm, t.p, t.n);
+}
+
+/* --- Regular expressions --- */
+
+FUNCTION(regexp)
+{
+    val_t from = args[0];
+    js_text_t flags = {"", 0, false};
+    if (is_kind(vm, from, C_REGEX)) {
+        if (args[-1] == V_UNDEFINED)
+            return js_copy_regex(vm, from);
+        args[0] = cell(vm, from)[REGEX_PATTERN];
+    } else if (from == V_UNDEFINED)
+        args[0] = NAME(NAME_EMPTY);
+    if (!js_to_string(vm, &args[0]))
+        return V_NONE;
+    if (args[-1] != V_UNDEFINED) {
+        if (!js_to_string(vm, &args[-1]))
+            return V_NONE;
+        flags = js_text(vm, args[-1]);
+    }
+    return js_regex(vm, args[0], flags);
+}
+
+/* What exec() gives: an array with the text of each group, and where it was. */
+static val_t match_array(js_vm_t *vm, val_t text, const uint32_t *slot, uint32_t groups)
+{
+    val_t all = js_array(vm, groups);
+    for (uint32_t i = 0; i < groups && all; i++, slot += 2) {
+        val_t v = V_UNDEFINED;
+        if (slot[0] != ~0u && slot[1] != ~0u)
+            v = js_string(vm, js_text(vm, text).p + slot[0], slot[1] - slot[0]);
+        if (!v || !js_append(vm, all, v))
+            return V_NONE;
+    }
+    slot -= 2 * groups;
+    return all && js_expect(vm, all, 2) &&
+                   js_define(vm, all, NAME(A_index), from_int((int32_t)js_units(vm, text, *slot)),
+                             0) &&
+                   js_define(vm, all, NAME(A_input), text, 0)
+               ? all
+               : V_NONE;
+}
+
+/* What exec() gives from the unit `from` of a text on, or whether there is a match. Then `behind`
+ * is where that ends. `what` can be a string as well. */
+static val_t find_match(js_vm_t *vm, val_t what, val_t text, uint32_t from, bool test,
+                        val_t *behind)
+{
+    uint32_t pair[2], groups = 1;
+    const uint32_t *slot = NULL;
+    val_t v = test ? V_FALSE : V_NULL;
+    if (from <= js_length(vm, text)) {
+        js_text_t t = js_text(vm, text);
+        from = js_byte_of(vm, text, from);
+        if (is_kind(vm, what, C_REGEX)) {
+            slot = js_search(vm, what, text, from);
+            groups = js_regex_flags(vm, what) >> 8;
+            if (vm->step)
+                return V_NONE;
+        } else {
+            const char *p = find_text(vm, t.p + from, t.p + t.n, js_text(vm, what));
+            vm->charge += (int32_t)(t.n - from) / 64;
+            pair[0] = (uint32_t)(p - t.p);
+            pair[1] = pair[0] + js_text(vm, what).n;
+            slot = p ? pair : NULL;
+        }
+    }
+    *behind = from_int(slot ? (int32_t)js_units(vm, text, slot[1]) : 0);
+    if (slot)
+        v = test ? V_TRUE : match_array(vm, text, slot, groups);
+    js_set_limit(vm);
+    return v;
+}
+
+FUNCTION(exec) /* and test() */
+{
+    val_t regex = args[2], behind;
+    js_found_t last = {from_int(0), 0};
+    if (!js_to_string(vm, &args[0]))
+        return V_NONE;
+    const bool goes_on = js_regex_flags(vm, regex) & (JS_RE_ALL_OF_TEXT | JS_RE_HERE);
+    if (goes_on)
+        js_lookup(vm, regex, NAME(A_lastIndex), &last);
+    val_t v = find_match(vm, regex, args[0], (uint32_t)to_int(last.value),
+                         args[1] == NATIVE(FN_test), &behind);
+    return v && (!goes_on || js_define(vm, regex, NAME(A_lastIndex), behind, KEY_HIDDEN)) ? v
+                                                                                          : V_NONE;
+}
+
+/* $exec(what, text, from) */
+FUNCTION(exec_from)
+{
+    val_t behind;
+    return find_match(vm, args[0], args[-1], (uint32_t)to_int(args[-2]), false, &behind);
+}
+
+/* Whether a regular expression goes over all of a text. undefined when it is none. */
+FUNCTION(goes_over)
+{
+    return is_kind(vm, args[0], C_REGEX) ? BOOL(js_regex_flags(vm, args[0]) & JS_RE_ALL_OF_TEXT)
+                                         : V_UNDEFINED;
+}
+
+/* source, flags, and the flags by their names */
+FUNCTION(source)
+{
+    static const char letters[] = JS_RE_LETTERS;
+    const unsigned id = args[1] >> 8, bits = js_regex_flags(vm, args[2]);
+    val_t source = cell(vm, args[2])[REGEX_PATTERN];
+    char text[sizeof letters];
+    uint32_t n = 0;
+    if (id == FN_source)
+        return source == NAME(NAME_EMPTY) ? js_string(vm, "(?:)", 4) : source;
+    if (id != FN_flags)
+        return BOOL(bits & (id == FN_global        ? JS_RE_ALL_OF_TEXT
+                            : id == FN_ignore_case ? JS_RE_FOLD
+                                                   : JS_RE_LINES));
+    for (unsigned i = 0; i < sizeof letters - 1; i++)
+        if (bits >> i & 1)
+            text[n++] = letters[i];
+    return js_string(vm, text, n);
+}
+
+/* $fill(to, match): what the second argument of replace() stands for, with $& and $1 to $9 */
+FUNCTION(fill)
+{
+    val_t *first = js_item_place(vm, cell(vm, args[-1]), 0);
+    if (!js_to_string(vm, &args[0]) || !js_to_string(vm, first) || !js_room(vm, 16))
+        return V_NONE;
+    js_text_t to = js_text(vm, args[0]), part;
+    const uint32_t *match = cell(vm, args[-1]);
+    char *out = vm->free + 4;
+    for (uint32_t i = 0; i < to.n; i++) {
+        part = (js_text_t){to.p + i, 1, false};
+        if (*part.p == '$' && i + 1 < to.n) {
+            uint8_t c = (uint8_t)to.p[i + 1];
+            val_t v = c == '$'                ? NAME('$')
+                      : c == '&'              ? js_item(vm, match, 0)
+                      : c - (unsigned)'1' < 9 ? js_item(vm, match, c - '0')
+                                              : V_NONE;
+            if (v) {
+                part = js_text(vm, v == V_UNDEFINED ? NAME(NAME_EMPTY) : v);
+                i++;
+            }
+        }
+        if (part.n >= (size_t)(vm->limit - out)) {
+            js_room(vm, (uint32_t)(vm->limit - vm->free) + part.n + 1024);
+            return V_NONE;
+        }
+        memcpy(out, part.p, part.n);
+        out += part.n;
+    }
+    return js_cut(vm, (uint32_t *)(void *)vm->free, vm->free + 4, (uint32_t)(out - vm->free - 4));
 }
 
 /* --- Errors --- */
@@ -1243,12 +1363,6 @@ FUNCTION(abs)
     double x;
     return js_to_number(vm, &args[0], &x) ? js_number(vm, of[(args[1] >> 8) - FN_abs](x)) : V_NONE;
 }
-#define n_ceil  n_abs
-#define n_floor n_abs
-#define n_round n_abs
-#define n_trunc n_abs
-#define n_sign  n_abs
-#define n_sqrt  n_abs
 
 FUNCTION(pow)
 {
@@ -1272,8 +1386,6 @@ FUNCTION(max)
     return js_number(vm, all * sign);
 }
 
-#define n_min n_max
-
 FUNCTION(random)
 {
     uint32_t part[2];
@@ -1294,14 +1406,30 @@ FUNCTION(call)
 {
     return throw(vm, E_TEXT_CODE, V_NONE);
 }
-#define n_apply  n_call
-#define n_invoke n_call
 
 /* clang-format off */
-const js_native_info_t js_natives[] = {
-#define F(id, name, length, flags) {n_##id, name, length, flags},
+enum {
+#define F(id, name, length, flags) CALL_##id,
+#define G(id, name, length, flags) CALL_BEHIND_##id, CALL_##id = CALL_BEHIND_##id - 1,
 #include "js_natives.h"
 #undef F
+#undef G
+    CALLS
+};
+_Static_assert(CALLS <= 1 << 8, "a js_native_info_t has 8 bits for a function");
+const js_native_t js_calls[] = {
+#define F(id, name, length, flags) n_##id,
+#define G(id, name, length, flags)
+#include "js_natives.h"
+#undef F
+#undef G
+};
+const js_native_info_t js_natives[] = {
+#define F(id, name, length, flags) {name, length, flags, CALL_##id},
+#define G F
+#include "js_natives.h"
+#undef F
+#undef G
 };
 
 static const struct {
@@ -1347,6 +1475,7 @@ static const js_fixed_t global_table[] = {
     {A_Object, FIXED_BUILTIN, KEY_HIDDEN, B_OBJECT},
     {A_RangeError, FIXED_BUILTIN, KEY_HIDDEN, B_RANGE_ERROR},
     {A_ReferenceError, FIXED_BUILTIN, KEY_HIDDEN, B_REFERENCE_ERROR},
+    {A_RegExp, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
     {A_String, FIXED_BUILTIN, KEY_HIDDEN, B_STRING},
     {A_Symbol, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
     {A_SyntaxError, FIXED_BUILTIN, KEY_HIDDEN, B_SYNTAX_ERROR},
@@ -1359,18 +1488,26 @@ static const js_fixed_t global_table[] = {
     {A_print, FIXED_NATIVE, KEY_HIDDEN, FN_print},
 };
 static const js_fixed_t internal_table[] = {
+    {A_d_RegExp, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
     {A_d_apply, FIXED_NATIVE, KEY_HIDDEN, FN_apply},
     {A_d_call, FIXED_NATIVE, KEY_HIDDEN, FN_invoke},
     {A_d_define, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
     {A_d_defineAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_define_all},
     {A_d_defineProperty, FIXED_NATIVE, KEY_HIDDEN, FN_define},
+    {A_d_exec, FIXED_NATIVE, KEY_HIDDEN, FN_exec_from},
+    {A_d_fill, FIXED_NATIVE, KEY_HIDDEN, FN_fill},
+    {A_d_findAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_find_all},
+    {A_d_global, FIXED_NATIVE, KEY_HIDDEN, FN_goes_over},
     {A_d_hasInstance, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_has_instance},
     {A_d_join, FIXED_NATIVE, KEY_HIDDEN, FN_joining},
     {A_d_keys, FIXED_NATIVE, KEY_HIDDEN, FN_all_keys},
     {A_d_make, FIXED_NATIVE, KEY_HIDDEN, FN_create},
     {A_d_object, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
+    {A_d_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
+    {A_d_slice, FIXED_NATIVE, KEY_HIDDEN, FN_cut},
     {A_d_throw, FIXED_NATIVE, KEY_HIDDEN, FN_throw},
     {A_d_toPrimitive, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_to_primitive},
+    {A_d_values, FIXED_NATIVE, KEY_HIDDEN, FN_array_values},
 };
 static const js_fixed_t math_table[] = {
     {'E', FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_E},
@@ -1480,6 +1617,11 @@ static const js_fixed_t string_proto_table[] = {
     {A_charCodeAt, FIXED_NATIVE, KEY_HIDDEN, FN_char_code_at},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_STRING},
     {A_indexOf, FIXED_NATIVE, KEY_HIDDEN, FN_string_index_of},
+    {A_match, FIXED_LIBRARY, KEY_HIDDEN, LIB_match},
+    {A_matchAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_match_all},
+    {A_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_replace},
+    {A_replaceAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_replace_all},
+    {A_search, FIXED_LIBRARY, KEY_HIDDEN, LIB_search},
     {A_slice, FIXED_NATIVE, KEY_HIDDEN, FN_string_slice},
     {A_split, FIXED_NATIVE, KEY_HIDDEN, FN_split},
     {A_substring, FIXED_NATIVE, KEY_HIDDEN, FN_substring},
@@ -1528,6 +1670,23 @@ static const js_fixed_t symbol_table[] = {
     {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_SYMBOL_PROTO},
     {A_toPrimitive, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_to_primitive},
     {A_toStringTag, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_tag},
+};
+static const js_fixed_t regexp_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 2},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_RegExp},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_REGEXP_PROTO},
+};
+static const js_fixed_t regexp_proto_table[] = {
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
+    {A_exec, FIXED_NATIVE, KEY_HIDDEN, FN_exec},
+    {A_flags, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_flags},
+    {A_global, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_global},
+    {A_ignoreCase, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_ignore_case},
+    {A_lastIndex, FIXED_INT, KEY_HIDDEN, 0},
+    {A_multiline, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_multiline},
+    {A_source, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_source},
+    {A_test, FIXED_NATIVE, KEY_HIDDEN, FN_test},
+    {A_toString, FIXED_LIBRARY, KEY_HIDDEN, LIB_regex_text},
 };
 static const js_fixed_t symbol_proto_table[] = {
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
@@ -1613,6 +1772,7 @@ static const struct {
     PAIR(B_NUMBER, number, B_FUNCTION_PROTO, FN_number),
     PAIR(B_BOOLEAN, boolean, B_FUNCTION_PROTO, FN_boolean),
     PAIR(B_SYMBOL, symbol, B_FUNCTION_PROTO, FN_symbol),
+    PAIR(B_REGEXP, regexp, B_FUNCTION_PROTO, FN_regexp),
     PAIR(B_ERROR, error, B_FUNCTION_PROTO, FN_error),
 #define KIND(id, name) \
     [id] = {T(name), B_ERROR, FN_error}, [id + 1] = {T(name##_proto), B_ERROR_PROTO, -1}

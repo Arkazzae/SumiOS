@@ -4,7 +4,7 @@
 L(primitive, A_d_primitive, 2,
   "(v,a){let f=v[$toPrimitive];if(f!=null){let r=$call(f,v,a);if(!$object(r))return r}else fo"
   "r(let i=0;i<2;i++){let f=(a==='string')===!i?v.toString:v.valueOf;if(typeof f==='function'"
-  "){let r=$call(f,v);if(!$object(r))return r}}$throw(27)}")
+  "){let r=$call(f,v);if(!$object(r))return r}}$throw(28)}")
 L(fields, A_d_fields, 2,
   "(o,a){for(let i=0;i<a.length;i+=2){let f=a[i+1];$define(o,a[i],f&&$call(f,o))}}")
 L(base, NAME_EMPTY, 0,
@@ -28,7 +28,7 @@ L(instance, A_d_instance, 2,
 L(list, A_d_array, 1,
   "(v){let a=[],n=v.length;for(let i=0;i<n;i++)a[i]=v[i];return a}")
 L(bind, A_bind, 1,
-  "(o,...a){let f=this;if(typeof f!=='function')$throw(10,f);return function(...b){if(new.tar"
+  "(o,...a){let f=this;if(typeof f!=='function')$throw(11,f);return function(...b){if(new.tar"
   "get)return new f(...a,...b);return $call($apply,f,o,a.length?[...a,...b]:b)}}")
 L(create, A_create, 2,
   "(a,b){let o=$make(a);return b===undefined?o:$defineAll(o,b)}")
@@ -51,6 +51,32 @@ L(filter, A_filter, 1,
   "this))a[a.length]=v}return a}")
 L(reduce, A_reduce, 1,
   "(f,v){let i=0;if(arguments.length<2){while(i<this.length&&!(i in this))i++;if(i>=this.leng"
-  "th)$throw(28);v=this[i++]}for(;i<this.length;i++)if(i in this)v=$call(f,undefined,v,this[i"
+  "th)$throw(29);v=this[i++]}for(;i<this.length;i++)if(i in this)v=$call(f,undefined,v,this[i"
   "],i,this);return v}")
+L(swap, A_d_replace, 4,
+  "(a,b,c,d){let s=`${a}`,e=$global(b),f=typeof c==='function';if(e==null)b=`${b}`;else d=e;i"
+  "f(!f)c=`${c}`;let g='',h=0,j=0;for(let m;m=$exec(b,s,j);){let i=m.index;j=i+m[0].length;g+"
+  "=$slice(s,h,i)+(f?`${c(...m,i,s)}`:$fill(c,m));h=j;if(h===i)j++;if(!d)break}return g+$slic"
+  "e(s,h)}")
+L(replace, A_replace, 2,
+  "(a,b){return $replace(this,a,b)}")
+L(replace_all, A_replaceAll, 2,
+  "(a,b){return $replace(this,a,b,true)}")
+L(find_all, A_d_findAll, 3,
+  "(a,s,b){let c=[];for(let m,d=0;m=$exec(a,s,d);){c[c.length]=b?m[0]:m;d=m.index+(m[0].lengt"
+  "h||1)}return c}")
+L(match, A_match, 1,
+  "(a){let s=`${this}`;if($global(a)==null)a=new $RegExp(a);if(!$global(a))return $exec(a,s,0"
+  ");let b=$findAll(a,s,true);return b.length?b:null}")
+L(match_all, A_matchAll, 1,
+  "(a){if($global(a)==null)a=new $RegExp(a,'g');return $call($values,$findAll(a,`${this}`))}")
+L(search, A_search, 1,
+  "(a){let m=$exec($global(a)==null?new $RegExp(a):a,`${this}`,0);return m?m.index:-1}")
+L(split, A_split, 2,
+  "(a,b){let s=`${this}`,c=[];let d=0,e=0;for(let m;m=$exec(a,s,e);){let i=m.index,f=i+m[0].l"
+  "ength;if(i>=s.length&&d<i)break;if(f===d){if(!s)return c;e=i+1;continue}m[0]=$slice(s,d,i)"
+  ";for(let i=0;i<m.length;i++)c[c.length]=m[i];d=e=f}c[c.length]=$slice(s,d);if(b<c.length)c"
+  ".length=b;return c}")
+L(regex_text, A_toString, 0,
+  "(){return`/${this.source}/${this.flags}`}")
 /* clang-format on */

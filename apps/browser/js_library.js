@@ -171,3 +171,80 @@ function (f, v) {
     for (; i < this.length; i++) if (i in this) v = $call(f, undefined, v, this[i], i, this);
     return v
 }
+
+// What replace() and replaceAll() do.
+//: swap A_d_replace 4
+function (text, what, to, all) {
+    const s = `${text}`, over = $global(what), call = typeof to === 'function';
+    if (over == null) what = `${what}`;
+    else all = over;
+    if (!call) to = `${to}`;
+    let out = '', at = 0, from = 0;
+    for (let m; m = $exec(what, s, from);) {
+        const i = m.index;
+        from = i + m[0].length;
+        out += $slice(s, at, i) + (call ? `${to(...m, i, s)}` : $fill(to, m));
+        at = from;
+        if (at === i) from++;
+        if (!all) break
+    }
+    return out + $slice(s, at)
+}
+//: replace A_replace 2
+function (what, to) {return $replace(this, what, to)}
+//: replace_all A_replaceAll 2
+function (what, to) {return $replace(this, what, to, true)}
+
+// Every match, or only its text
+//: find_all A_d_findAll 3
+function (what, s, text) {
+    const all = [];
+    for (let m, at = 0; m = $exec(what, s, at);) {
+        all[all.length] = text ? m[0] : m;
+        at = m.index + (m[0].length || 1)
+    }
+    return all
+}
+//: match A_match 1
+function (what) {
+    const s = `${this}`;
+    if ($global(what) == null) what = new $RegExp(what);
+    if (!$global(what)) return $exec(what, s, 0);
+    const all = $findAll(what, s, true);
+    return all.length ? all : null
+}
+//: match_all A_matchAll 1
+function (what) {
+    if ($global(what) == null) what = new $RegExp(what, 'g');
+    return $call($values, $findAll(what, `${this}`))
+}
+//: search A_search 1
+function (what) {
+    const m = $exec($global(what) == null ? new $RegExp(what) : what, `${this}`, 0);
+    return m ? m.index : -1
+}
+
+// split() with a regular expression. The function in C calls it.
+//: split A_split 2
+function (by, most) {
+    const s = `${this}`, all = [];
+    let at = 0, from = 0;
+    for (let m; m = $exec(by, s, from);) {
+        const i = m.index, end = i + m[0].length;
+        if (i >= s.length && at < i) break;
+        if (end === at) {
+            if (!s) return all;
+            from = i + 1;
+            continue
+        }
+        m[0] = $slice(s, at, i);
+        for (let i = 0; i < m.length; i++) all[all.length] = m[i];
+        at = from = end
+    }
+    all[all.length] = $slice(s, at);
+    if (most < all.length) all.length = most;
+    return all
+}
+
+//: regex_text A_toString 0
+function () {return `/${this.source}/${this.flags}`}

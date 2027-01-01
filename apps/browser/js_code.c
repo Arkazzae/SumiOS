@@ -140,8 +140,7 @@ static uint32_t hex(const char **p, int n)
     return code;
 }
 
-/* One letter that begins with a backslash, at *p. Returns its bytes in `out`, at most 4. */
-static uint32_t escape(const char **p, char *out)
+uint32_t js_escape(const char **p, char *out)
 {
     static const char plain[] = "n\nt\tr\rb\bf\fv\v";
     const char *q = *p + 1;
@@ -197,7 +196,7 @@ static val_t decoded(maker_t *c, const char *p, const char *end, unsigned flags)
     while (p < end) {
         if (*p == '\\') {
             char letter[4];
-            uint32_t size = escape(&p, letter);
+            uint32_t size = js_escape(&p, letter);
             /* Two escapes can be the halves of one letter. */
             if (size == 3 && n >= 3 && (uint8_t)letter[0] == 0xed && (uint8_t)letter[1] >= 0xb0 &&
                 (uint8_t)out[n - 3] == 0xed && (uint8_t)out[n - 2] >= 0xa0 &&
@@ -1181,6 +1180,20 @@ static void spread(maker_t *c, uint32_t n)
 }
 
 /* a ? b : c, with what its two sides are wanted for. */
+/* A regular expression, whose text begins at p. The machine makes an object of the first constant
+ * when it comes here for the first time. */
+static void regex(maker_t *c, const char *p)
+{
+    const char *end = p;
+    for (bool set = false; *end != '/' || set; end++)
+        if (*end == '\\')
+            end++;
+        else if (*end == '[' || *end == ']')
+            set = *end == '[';
+    step2(c, OP_REGEX, constant(c, interned(c, p, end, 0)));
+    constant(c, interned(c, end + 1, js_name_plain(end + 1), 0));
+}
+
 static void either(maker_t *c, uint32_t n, int what)
 {
     uint32_t kid[4];
@@ -1234,8 +1247,7 @@ static void value(maker_t *c, uint32_t n, bool linked)
             number(c, number_of(c, n));
         break;
     case N_REGEX:
-        step1(c, OP_FAIL, E_REGEX);
-        step(c, OP_UNDEFINED);
+        regex(c, c->src + c->node[n].at + 1);
         break;
     case N_WORD:
         if (op == JS_SUPER || op == JS_IMPORT_META)
@@ -2391,7 +2403,7 @@ static void link_nodes(maker_t *c)
             most += c->library;
         }
         if (is_leaf(n)) {
-            most += n->kind == N_BODY;
+            most += n->kind == N_BODY ? 1 : n->kind == N_REGEX ? 2 : 0;
             c->heap = c->heap || n->kind == N_BODY;
             continue;
         }

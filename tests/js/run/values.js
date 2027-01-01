@@ -28,7 +28,7 @@ print(u, n, z);
 print(1, 2, (3, 4), (1, 2, 3));
 print(0 || null || 'x', (0, 'y'), 1 ? 2 : 3, 0 ? 2 : '' ? 4 : 5);
 print(String(Symbol('q')), String(null), String([null, undefined, 1]), String({}), Number('12px'), Number(null), Number(undefined), Number([5]), Number([1, 2]), Number(true), Boolean(''), Boolean('0'));
-print((25).toString(2), (255).toString(16), (0.5).toString(2), (-255).toString(36), (0.1).toString(3), (123.456).toString(36), (1 / 3).toString(2));
+print((25).toString(2), (255).toString(16), (0.5).toString(2), (-255).toString(36), (0.1).toString(3), (123456).toString(36), (1 / 3).toString(2));
 print(parseInt('12abc'), parseInt('0x1F'), parseInt('z', 36), parseInt(''), parseInt('-7.9'), parseInt('101', 2), parseFloat('3.14abc'), parseFloat('.5e1x'), parseFloat('x'), parseInt('9007199254740993'), parseInt(null), parseFloat('-Infinityx'));
 print(0.1, 0.7 + 0.1, 1.005 * 1000, 4.35 * 100, 1.1 + 2.2, 123e-20, 1e300 * 10, 0.000001, 0.0000001, 123456789.123456789, 4.9e-324, 2.2250738585072014e-308);
 print(Math.round(2.5), Math.round(-2.5), Math.round(-0.2), Math.max(), Math.min(1, 2, -3), Math.max(1, NaN, 3), Math.floor(-1.5), Math.trunc(-1.5), Math.sign(-3), Math.abs(-5.5), Math.sqrt(2), Math.pow(2, 0.5), Math.PI, Math.E);

@@ -618,6 +618,20 @@ val_t js_string(js_vm_t *vm, const char *p, uint32_t n)
     return from_cell(vm, copy);
 }
 
+/* The last cell becomes a string of the `n` bytes at p, which lie in it. */
+val_t js_cut(js_vm_t *vm, uint32_t *last, const char *p, uint32_t n)
+{
+    vm->free = (char *)last;
+    if (n <= 1 && (!n || (signed char)*p >= 0))
+        return js_string(vm, p, n);
+    char *to = (char *)(last + 1);
+    memmove(to, p, n);
+    *last = HEAD(C_STRING, n) | (is_wide(to, n) ? HEAD_BIT : 0);
+    for (vm->free = to + n; (uintptr_t)vm->free & 3; vm->free++)
+        *vm->free = 0;
+    return from_cell(vm, last);
+}
+
 /* Whether the halves of a pair would meet. */
 static bool halves(const js_text_t *a, const js_text_t *b)
 {
@@ -765,6 +779,31 @@ uint32_t js_letter_at(const char **p)
     default:
         return (c[0] & 7u) << 18 | (c[1] & 63u) << 12 | (c[2] & 63u) << 6 | (c[3] & 63u);
     }
+}
+
+/* A letter as a small or a capital one: what Latin, Greek and Cyrillic have, where both take the
+ * same number of bytes. */
+uint32_t js_case(uint32_t c, bool up)
+{
+    enum { PAIRS = 1 }; /* A capital letter, and behind it the small one. */
+    static const struct {
+        uint16_t first, last, to;
+    } capitals[] = {{'A', 'Z', 32},          {0xc0, 0xd6, 32},       {0xd8, 0xde, 32},
+                    {0x100, 0x12f, PAIRS},   {0x132, 0x137, PAIRS},  {0x139, 0x148, PAIRS},
+                    {0x14a, 0x177, PAIRS},   {0x179, 0x17e, PAIRS},  {0x386, 0x386, 38},
+                    {0x388, 0x38a, 37},      {0x38c, 0x38c, 64},     {0x38e, 0x38f, 63},
+                    {0x391, 0x3ab, 32},      {0x400, 0x40f, 80},     {0x410, 0x42f, 32},
+                    {0x460, 0x481, PAIRS},   {0x48a, 0x4bf, PAIRS},  {0x4d0, 0x52f, PAIRS},
+                    {0x1e00, 0x1e95, PAIRS}, {0x1ea0, 0x1eff, PAIRS}};
+    for (unsigned i = 0; i < sizeof capitals / sizeof *capitals; i++) {
+        uint32_t first = capitals[i].first, to = capitals[i].to, n = capitals[i].last - first;
+        if (to == PAIRS) {
+            if (c - first <= n)
+                return first + ((c - first) | 1) - up;
+        } else if (c - first - (up ? to : 0) <= n)
+            return up ? c - to : c + to;
+    }
+    return c;
 }
 
 /* The byte where the unit `at` is, or where a pair begins whose second half it is, with *half. */

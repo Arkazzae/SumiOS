@@ -28,11 +28,12 @@ propertyIsEnumerable prototype push random raw reduce replace return reverse rou
 setPrototypeOf shift sign slice some sort splice split sqrt string substring symbol test toFixed
 toLocaleString toPrimitive toString toStringTag trunc true undefined unshift value valueOf values
 window writable size add delete clear then document
+RegExp exec source flags global ignoreCase multiline lastIndex input match matchAll replaceAll search
 """.split()
 words = [w for w in words if len(w) > 1]
 internal = """
 apply array call copy define defineAll defineProperty fields gather hasInstance instance join keys make object
-others primitive throw toPrimitive
+others primitive throw toPrimitive exec global fill replace findAll RegExp values slice
 """.split()
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
@@ -41,12 +42,13 @@ symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
 # What each builtin has: the kind, the name, and what it is.
 #   F a function in C    L one of js_library.h   C a builtin       P the prototype, which stays
 #   V a constant number  D the same, one letter  I a small number  N a name
+#   W a small number that can be set
 #   S a symbol           G a getter in C         E the empty text
 TABLES = {
     "global": """
         C Array B_ARRAY; C Boolean B_BOOLEAN; C Error B_ERROR; C Function B_FUNCTION
         V Infinity D_INFINITY; V NaN D_NAN; C Math B_MATH; C Number B_NUMBER; C Object B_OBJECT
-        C RangeError B_RANGE_ERROR; C ReferenceError B_REFERENCE_ERROR; C String B_STRING
+        C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR; C String B_STRING
         C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR; C TypeError B_TYPE_ERROR
         C globalThis B_GLOBAL; F isFinite is_finite; F isNaN is_nan; F parseFloat parse_float
         F parseInt parse_int; F print print""",
@@ -55,7 +57,8 @@ TABLES = {
         L d_defineAll define_all
         S d_hasInstance symbol_has_instance; F d_join joining; F d_keys all_keys; F d_make create
         F d_object is_object; S d_toPrimitive symbol_to_primitive
-        F d_throw throw""",
+        F d_throw throw; F d_exec exec_from; F d_global goes_over; F d_fill fill; L d_replace swap
+        L d_findAll find_all; C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut""",
     "math": """
         D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V LOG10E D_LOG10E; V LOG2E D_LOG2E; V PI D_PI
         V SQRT1_2 D_SQRT1_2; V SQRT2 D_SQRT2; F abs abs; F ceil ceil; F floor floor; F max max
@@ -87,6 +90,8 @@ TABLES = {
     "string_proto": """
         F charAt char_at; F charCodeAt char_code_at; C constructor B_STRING; F indexOf string_index_of
         F slice string_slice; F split split; F substring substring; F toString string_text
+        L replace replace; L replaceAll replace_all; L match match; L matchAll match_all
+        L search search
         F valueOf string_text; F symbol_iterator string_values""",
     "number": """
         V EPSILON D_EPSILON; V MAX_SAFE_INTEGER D_MAX_SAFE; V MAX_VALUE D_MAX
@@ -102,6 +107,11 @@ TABLES = {
     "symbol": """
         S hasInstance symbol_has_instance; S iterator symbol_iterator; I length 0; N name Symbol
         P prototype B_SYMBOL_PROTO; S toPrimitive symbol_to_primitive; S toStringTag symbol_tag""",
+    "regexp": "I length 2; N name RegExp; P prototype B_REGEXP_PROTO",
+    "regexp_proto": """
+        C constructor B_REGEXP; F exec exec; G flags flags; G global global; W lastIndex 0
+        G ignoreCase ignore_case; G multiline multiline; G source source; F test test
+        L toString regex_text""",
     "symbol_proto": """
         C constructor B_SYMBOL; G description description; F toString symbol_text; F valueOf itself""",
 }
@@ -153,6 +163,7 @@ def row(kind, name, value):
         "V": ("FIXED_DOUBLE", FIXED, value),
         "D": ("FIXED_DOUBLE", FIXED, value),
         "I": ("FIXED_INT", "KEY_HIDDEN | KEY_CONST", value),
+        "W": ("FIXED_INT", HIDDEN, value),
         "N": ("FIXED_NAME", HIDDEN, "A_" + value),
         "S": ("FIXED_SYMBOL", FIXED, "A_" + value),
         # Only __proto__ can be set as well.

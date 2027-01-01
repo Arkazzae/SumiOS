@@ -3,7 +3,8 @@
 /* clang-format off */
 E(ASSIGN, SYNTAX, "Invalid left-hand side in assignment")
 E(BIG, SYNTAX, "BigInt is not supported")
-E(REGEX, SYNTAX, "Regular expressions are not supported")
+E(PATTERN, SYNTAX, "Invalid or unknown regular expression: /%s/")
+E(FLAGS, SYNTAX, "Invalid regular expression flags")
 E(WITH, SYNTAX, "with is not supported")
 E(MODULE, SYNTAX, "import is not supported")
 E(SUPER, SYNTAX, "super is not supported here")

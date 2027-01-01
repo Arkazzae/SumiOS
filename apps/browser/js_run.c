@@ -546,6 +546,8 @@ static bool unwrap(js_vm_t *vm, unsigned id, uint32_t *count)
 /* Whether `this` is what a function in C works on, or can become that. */
 static bool fits(js_vm_t *vm, unsigned flags, val_t *this)
 {
+    if (flags >= THIS_KIND)
+        return is_kind(vm, *this, flags / THIS_KIND) || js_throw(vm, E_NOT_THIS, *this);
     if (!(flags & THIS_ARRAY))
         return is_nullish(*this) ? js_throw(vm, E_NOT_THIS, *this) : js_to_string(vm, this);
     if (flags & THIS_TEXT && is_string(vm, *this)) /* js_replace put the result there. */
@@ -633,7 +635,8 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
                 return true;
             }
         }
-        if (vm->step != STEP_ROOM || !make_room(vm))
+        /* A function in C can leave it to one of the library: see become() in js_lib.c. */
+        if (!(vm->step == STEP_ON && sp[count] != f) && (vm->step != STEP_ROOM || !make_room(vm)))
             return false;
     }
 }
@@ -1279,6 +1282,22 @@ static val_t constant(const js_vm_t *vm, uint32_t i)
     return cell(vm, js_frame_info(vm, vm->fp)->constants)[1 + i];
 }
 
+/* A regular expression in the code. Its program is made once. */
+static bool make_regex(js_vm_t *vm, uint32_t i)
+{
+    val_t v = constant(vm, i);
+    if (is_string(vm, v)) {
+        if (!(v = js_regex(vm, v, js_text(vm, constant(vm, i + 1)))))
+            return false;
+        cell(vm, js_frame_info(vm, vm->fp)->constants)[1 + i] = v;
+    }
+    if (!(v = js_copy_regex(vm, v)))
+        return false;
+    *--vm->sp = v;
+    vm->pc += 3;
+    return true;
+}
+
 static val_t *this_place(val_t *fp)
 {
     return frame_function(fp) + 1;
@@ -1611,7 +1630,7 @@ val_t js_native(js_vm_t *vm, unsigned id, val_t *args, int count)
     args[-count] = args[-count - 1] = args[-count - 2] = V_UNDEFINED;
     if (native->flags >= THIS_TEXT && !fits(vm, native->flags, &args[2]))
         return V_NONE;
-    return native->call(vm, args, count);
+    return js_calls[native->call](vm, args, count);
 }
 
 /* The most frequent call of a function in C: without new, and it needs no room. False when it did
@@ -1757,6 +1776,8 @@ do_NAME:
 do_CONSTANT:
     *--sp = constant(vm, two(pc + 1));
     NEXT(3);
+do_REGEX:
+    STEP(make_regex(vm, two(pc + 1)));
 do_FUNCTION:
     SAVE();
     v = closure(vm, constant(vm, two(pc + 1)));
