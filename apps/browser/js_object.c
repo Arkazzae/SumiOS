@@ -318,7 +318,8 @@ static bool set_found(js_found_t *found, val_t value, unsigned flags)
 }
 
 /* The names of classes that say what they are: HTMLInputElement is the class of `input`, as a
- * function that knows the name of the element, and every ...Event is Event. */
+ * function that knows the name of the element, and every ...Event is Event. Not attachEvent:
+ * old scripts look for it to see what they run in. */
 static bool class_of(js_vm_t *vm, val_t key, js_found_t *found)
 {
     static const char html[] = "HTML", element[] = "Element", event[] = "Event";
@@ -327,7 +328,7 @@ static bool class_of(js_vm_t *vm, val_t key, js_found_t *found)
         return false;
     js_text_t t = js_text(vm, key);
     const char *const end = t.p + t.n;
-    if (t.n > EVENT && !memcmp(end - EVENT, event, EVENT))
+    if (t.n > EVENT && *t.p >= 'A' && *t.p <= 'Z' && !memcmp(end - EVENT, event, EVENT))
         return set_found(found, js_builtin(vm, B_EVENT), KEY_HIDDEN) && !vm->step;
     if (t.n <= HTML + ELEMENT || memcmp(t.p, html, HTML) || memcmp(end - ELEMENT, element, ELEMENT))
         return false;

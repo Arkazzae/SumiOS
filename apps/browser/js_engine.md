@@ -151,14 +151,14 @@ The address is a whole one with `http` or `https` and without its fragment, but 
 **The text of an answer stays where it is**, as that of a script does, and takes one of the 47 sources as long as something uses it. `text()` and `responseText` are strings whose letters lie outside the block. `json()` and `responseType = 'json'` read them from there, so an answer may be larger than the block when it means little. Usual lists take a bit more than their text: 300 entries in 75 KB take 93 KB, and need a block of 140 KB to be read. Broken UTF-8 is not repaired, and a mark at the beginning is left out.
 
 - **`fetch`** takes an address or an object with `url`, such as a `URL`, and `method`, `body` and `signal`. Anything but `GET`, or a body, fails with a `TypeError` before the host hears of it. Headers go nowhere. The answer has `ok`, `status`, `statusText` (always empty), `url`, `redirected` (always `false`), `type` (always `basic`), `bodyUsed` (always `false`, so it can be read twice), `headers.get` and `headers.has`, `text()`, `json()` and `clone()`. Of the headers only `content-type` is known.
-- **`XMLHttpRequest`** has `open`, `send`, `abort`, `responseType` with `text` and `json`, and tells `readystatechange`, `load`, `error`, `abort` and `loadend`. `readyState` goes from 1 to 4. A request that is not asynchronous fails in `send()` with a `NetworkError`, and another method than `GET` gets `error`. `timeout` and headers do nothing. `$.ajax`, `$.get`, `$.getJSON` and `.load` of jQuery 1.11 and 3.7 work with it, and so does an adapter in the way of axios, which is one of our cases.
+- **`XMLHttpRequest`** has `open`, `send`, `abort`, `responseType` with `text` and `json`, and tells `readystatechange`, `load`, `error`, `abort` and `loadend`. `readyState` goes from 1 to 4. A request that is not asynchronous fails in `send()` with a `NetworkError`, and another method than `GET` gets `error`. `timeout` and headers do nothing. The requests of jQuery from 1.9 to 4.0, Zepto, axios from 0.21 to 1.7 and AngularJS 1.8 work with it.
 - **`AbortController`** stops a request that the host was not asked for yet. Its signal has listeners, but as an option of `addEventListener` it does nothing.
 
 `on...` attributes and properties run behind the listeners of the same element, and a document tells nobody of `readystatechange`.
 
 ### What a page cannot do
 
-`fetch` and `XMLHttpRequest` ask only the host, and only to get something. There is no `WebSocket` or `sendBeacon`, and a picture or a frame that a script makes loads nothing. `document.cookie` is not there. `localStorage` and `sessionStorage` are one object, empty when the page begins and gone when it ends. A script that wants to go to another address or send a form only tells the host, through `host.go`. The address is a whole one, but it can be anything, `javascript:` as well, so **whoever follows it has to look at it first**. `history.pushState` changes what `location` says and nothing else.
+`fetch` and `XMLHttpRequest` ask only the host, and only to get something. There is no `WebSocket` or `sendBeacon`, and a picture or a frame that a script makes loads nothing. `document.cookie` is empty and keeps what a script last wrote to it, which has nothing to do with the cookies of the host. `localStorage` and `sessionStorage` are one object, empty when the page begins and gone when it ends. A script that wants to go to another address or send a form only tells the host, through `host.go`. The address is a whole one, but it can be anything, `javascript:` as well, so **whoever follows it has to look at it first**. `history.pushState` changes what `location` says and nothing else.
 
 `navigator.userAgent` is `SumiBrowser`.
 
@@ -170,7 +170,7 @@ The address is a whole one with `http` or `https` and without its fragment, but 
 - `querySelectorAll`, `children` and the like are arrays made at that moment, so they do not change later.
 - Custom elements can be defined but never come to life, and there is no shadow tree.
 - A document that `DOMParser` or `createHTMLDocument` makes runs no scripts, and the second one has no title.
-- No `Request`, `Headers` and `Response` to make, `blob()` and `arrayBuffer()` of an answer, `FormData`, `MessageChannel`, `requestIdleCallback`, `createRange`, `createTreeWalker`, `getSelection`, `CSS.supports`, `crypto`, `TextEncoder`, `document.forms`, and no names of elements as variables. A canvas and sound have no methods.
+- No `Request`, `Headers` and `Response` to make, `blob()` and `arrayBuffer()` of an answer, `MessageChannel`, `requestIdleCallback`, `createRange`, `createTreeWalker`, `getSelection`, `CSS.supports`, `crypto`, `TextEncoder`, `document.forms`, and no names of elements as variables. `FormData` only says that nothing is one. A canvas and sound have no methods.
 
 ## Size
 
@@ -195,7 +195,8 @@ A package has at most 256 KB, so the engine is built for size. Bytes that it add
 | Events, timers, `window`, addresses, scripts that scripts add, `new Function` | +10,528 |
 | `async` functions and generators | +1,248 |
 | `fetch`, `XMLHttpRequest`, `AbortController` and reading JSON with less memory | +2,624 |
-| **Now** | **129,740** |
+| `document.cookie`, `FormData`, `getNamedItem` | +132 |
+| **Now** | **129,872** |
 
 [js_small.h](js_small.h) holds the options for every file of the engine. What is behind it in a file is built for size. The steps themselves, further down in `js_run.c`, are not. A file without it works, but takes more bytes. The builder leaves out the padding in front of what gets jumped to, in all files of the engine but `js_run.c`. There it would save another 500 bytes, but the chip may need one more cycle for a jump to where no word begins, and the machine jumps at every step.
 

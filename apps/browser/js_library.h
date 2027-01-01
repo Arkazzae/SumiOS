@@ -325,7 +325,8 @@ L(params_text, A_toString, 0,
   "(){return this.#$p.map(e=>e.map(s=>$J(s).replaceAll('%20','+')).join('=')).join('&')}")
 L(attributes, A_attributes, 0,
   "(){let a=this.getAttributeNames().map(k=>({name:k,nodeName:k,value:this.getAttribute(k),sp"
-  "ecified:true}));for(let v of[...a])a[v.name]=a[v.name]||v;return a}")
+  "ecified:true}));for(let v of[...a])a[v.name]=a[v.name]||v;a.getNamedItem=k=>a.find(v=>v.na"
+  "me===k)||null;return a}")
 L(form, A_form, 0,
   "(){return this.closest('form')}")
 L(options, A_options, 0,

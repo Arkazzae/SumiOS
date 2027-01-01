@@ -842,6 +842,7 @@ function () {return this.#$p.map(e => e.map(s => $encode(s).replaceAll('%20', '+
 function () {
     const all = this.getAttributeNames().map(k => ({name: k, nodeName: k, value: this.getAttribute(k), specified: true}));
     for (const v of [...all]) all[v.name] = all[v.name] || v;
+    all.getNamedItem = k => all.find(v => v.name === k) || null;
     return all
 }
 //: form A_form 0

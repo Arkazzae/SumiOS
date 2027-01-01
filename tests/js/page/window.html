@@ -26,17 +26,17 @@ w.searchParams.delete('n'); p(w.href);
 const s = new URLSearchParams('?a=b=c&d&a=2&e=%C5%BC+f'); p(s + '', s.getAll('a'), s.get('d'), s.get('no'), [...s.keys()], [...s.values()]); s.set('a', 3); s.forEach((v, k) => p(k, v));
 p(new URLSearchParams({a: 1, b: 'c d'}).toString(), new URLSearchParams([['x', 'y=']]) + '', new URLSearchParams() + '');
 const l = $('l'); p(l.href, l.pathname, l.hash, l.search, l.host, l.getAttribute('href')); l.hash = '#q'; p(l.getAttribute('href')); l.href = 'k'; p(l.href, l.getAttribute('href'));
-p(document.baseURI, document.URL, document.domain);
+p(document.baseURI, document.URL, document.domain, document.cookie === ''); document.cookie = 'a=1'; p(document.cookie);
 // classes
 p(l instanceof HTMLAnchorElement, l instanceof HTMLElement, l instanceof HTMLInputElement, $('i') instanceof HTMLInputElement, l.firstChild instanceof Text, $('s') instanceof SVGElement, l instanceof HTMLVideoElement, document instanceof Document);
-p(typeof HTMLInputElement, HTMLInputElement.prototype === Element.prototype, Text.prototype === Node.prototype, typeof PointerEvent, typeof window.NoSuch, 'NoSuch' in window, new InputEvent('x').type);
+p(typeof HTMLInputElement, HTMLInputElement.prototype === Element.prototype, Text.prototype === Node.prototype, typeof PointerEvent, typeof window.NoSuch, 'NoSuch' in window, new InputEvent('x').type, typeof window.attachEvent, 'detachEvent' in window, {} instanceof FormData);
 // other documents
 const d = document.implementation.createHTMLDocument(''); d.body.innerHTML = '<form></form><form></form>'; p(d.body.childNodes.length, d.documentElement.outerHTML);
 const e = new DOMParser().parseFromString('<title>T</title><p class=a>x<script>print("!")<\/script>', 'text/html'); p(e.title, e.body.innerHTML, e.querySelector('.a').tagName, document.title);
 document.title = 'B'; p(document.title);
 // where nodes are
 const f = (x, y) => x.compareDocumentPosition(y), b_ = document.body; p(f(l, l), f(b_, l), f(l, b_), f(l, $('s')), f($('i'), l), f(l.firstChild, $('s')), f(l, d.body));
-p(l.getRootNode() === document, document.createElement('p').getRootNode().tagName, $('i').defaultValue, l.getAttributeNames(), l.attributes.name.value, l.attributes[0].name);
+p(l.getRootNode() === document, document.createElement('p').getRootNode().tagName, $('i').defaultValue, l.getAttributeNames(), l.attributes.name.value, l.attributes[0].name, l.attributes.getNamedItem('href').value, l.attributes.getNamedItem('map'));
 p(document.querySelector('.md\\:flex').id, document.querySelector('.w-1\\/2.md\\:flex').id, document.querySelector('.md'));
 // what calls back later, and what never does
 new IntersectionObserver((all, o) => p('seen', all[0].target === l, all[0].isIntersecting, typeof o.observe)).observe(l);

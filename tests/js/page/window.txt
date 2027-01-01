@@ -1,7 +1,7 @@
 true true true true true function
 1 2 true undefined
 240 135 1 0 240
-SumiBrowser en false undefined function function undefined undefined
+SumiBrowser en false  function function undefined undefined
 number [] undefined /a/page.html
 5 5 2 other null
 1 x
@@ -32,14 +32,15 @@ a=1&b=c+d x=y%3D
 https://example.org/x/y?q=1#z /x/y #z ?q=1 example.org ../x/./y?q=1#z
 https://example.org/x/y?q=1#q
 https://example.org/a/k k
-https://example.org/a/page.html?q=1#top https://example.org/a/page.html?q=1#top example.org
+https://example.org/a/page.html?q=1#top https://example.org/a/page.html?q=1#top example.org true
+a=1
 true true false true true true false true
-function true true function undefined false x
+function true true function undefined false x undefined false false
 2 <html><head></head><body><form></form><form></form></body></html>
 T <p class="a">x<script>print("!")</script></p> P A  title
 B
 0 20 10 4 2 4 35
-true P 7 ["id","href","class","name"] n id
+true P 7 ["id","href","class","name"] n id k null
 l l null
 false 0 240 
 YWJj YWI= Yf+A ab true abc

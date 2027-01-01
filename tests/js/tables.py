@@ -71,7 +71,7 @@ scrollingElement baseURI domain getEntriesByName btoa atob DOMTokenList Performa
 tan asin acos toPrecision text dir lang action method media getClientRects ShadowRoot options
 elements selectedIndex throw fetch XMLHttpRequest send abort setRequestHeader getResponseHeader
 getAllResponseHeaders overrideMimeType status statusText response responseText responseType
-responseURL timeout withCredentials DONE AbortController
+responseURL timeout withCredentials DONE AbortController FormData cookie
 """.split()
 words = [w for w in words if len(w) > 1]
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
@@ -128,7 +128,8 @@ TABLES = {
         L dispatchEvent dispatch; C Event B_EVENT; C URL B_URL; C URLSearchParams B_PARAMS
         C NodeList B_ARRAY; C HTMLCollection B_ARRAY; C DOMTokenList B_ARRAY; W onhashchange 0
         F btoa btoa; F atob atob; C PerformanceObserver B_OBSERVER; T Text n_text; T Comment n_comment
-        T DocumentFragment n_fragment; T SVGElement svg; T ShadowRoot ShadowRoot; F DOMParser parser
+        T DocumentFragment n_fragment; T SVGElement svg; T ShadowRoot ShadowRoot; T FormData FormData
+        F DOMParser parser
         C customElements B_BROWSER; F setTimeout set_timeout; F setInterval set_interval
         F requestAnimationFrame frame; F clearTimeout clear_timeout; F clearInterval clear_timeout
         F cancelAnimationFrame clear_timeout; C IntersectionObserver B_OBSERVER
@@ -333,7 +334,7 @@ TABLES = {
         F createDocumentFragment create_fragment; G readyState ready_state
         G currentScript current_script; L createEvent create_event; B title title; L write write_all
         L writeln write_all; F open nothing; F close nothing; A location location
-        C defaultView B_GLOBAL; E referrer; G implementation owner
+        C defaultView B_GLOBAL; E referrer; E cookie; G implementation owner
         F createHTMLDocument new_document; F parseFromString parse_document; L importNode import_node
         N visibilityState visible""",
     "style_proto": """
