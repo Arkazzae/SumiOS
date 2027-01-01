@@ -990,6 +990,8 @@ static void nonsense(void)
     }
 }
 
+#include "test_css.h"
+
 /* The pictures of the Store in English. */
 static void showcase(void)
 {
@@ -1041,6 +1043,7 @@ int main(void)
     icons();
     frames();
     nonsense();
+    site_colours();
     showcase();
     release(&laid.file);
     stage_close();

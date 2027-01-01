@@ -1,12 +1,16 @@
 #pragma once
+#include "css.h"
 #include "json.h"
 #include "picture_size.h"
-#include "url.h"
 
 /* A page is a temporary file: rows of a fixed width, the addresses they lead to and a table of the
  * pictures that have room among the rows. The pictures themselves follow while somebody reads. Back
  * needs no new request, even on a large page. */
-enum { VISIBLE = 6, MAX_ROWS = 8192, BATCH = 16, SPANS = 4, PARTS = 8 };
+enum { VISIBLE = 6, MAX_ROWS = 8192, BATCH = 16, SPANS = 5, PARTS = 8 };
+/* Without colours of its own a page is white paper. */
+enum { PAPER = 0xf7f7f8 };
+/* Style sheets of a page, and the widest number that stands beside a text, in pixels. */
+enum { SHEETS = 4, FLOAT_WIDE = 64 };
 /* Addresses of pictures and the icon may use what the links leave. */
 enum { LINK_SPACE = 28672, ADDRESS_SPACE = LINK_SPACE + 1536 };
 enum { INDENT = 11, IMAGE_INDENT = 18 }; /* Pixels. */
@@ -25,19 +29,28 @@ typedef struct {
 
 /* A picture takes several rows. The first span of each has its link and no text. */
 typedef struct {
+    uint32_t source; /* Where it begins in the HTML, to find the place again in another look. */
     web_span_t span[SPANS];
+    uint8_t tone[SPANS], look; /* Of each span and of the rest, in a page with its own colours. */
+    uint16_t ground;
     uint8_t style, spans;
     bool start : 1, item : 1, bullet : 1; /* start: a block begins, so it gets room above */
+    bool ruled : 1;                       /* A line goes between this row and the one above. */
+    uint8_t align : 2;
     uint8_t picture, part, left; /* Its number plus one, which of its rows, where text starts. */
-    char text[106];
+    char text[90];
 } web_row_t;
 _Static_assert(sizeof(web_row_t) == 128, "four rows in a sector of the card");
 
-enum { WAITING, LEFT_OUT, PHOTO, DRAWING };
+/* STALE: a drawing that is there, but was made for a background of another colour. */
+enum { WAITING, LEFT_OUT, STALE, PHOTO, DRAWING };
 typedef struct {
-    uint32_t pixels, file, size; /* Places in the file of the page, once it is there. */
-    uint16_t address, row;       /* address: offset plus one. row: the first of its rows. */
-    uint8_t w, h, rows, state;
+    uint32_t name; /* Of its address, to know it again in another look of the page. */
+    uint32_t file; /* Its place in the file of the page, once it is there. The pixels follow. */
+    uint32_t size : 20, rows : 4, state : 3;
+    uint16_t address, row; /* address: offset plus one. row: the first of its rows. */
+    uint16_t paper;
+    uint8_t w, h;
 } web_picture_t;
 
 typedef struct {
@@ -45,15 +58,27 @@ typedef struct {
 } web_part_t;
 
 typedef struct {
+    /* One look of the page, up to `pictures`. Its file has room for that of the other one. */
+    uint32_t rows, links, table; /* Where its rows begin, its addresses and its pictures. */
+    web_part_t part[PARTS];      /* The rows as they are read, from top to bottom. */
+    int count, body;             /* body: where the text starts, after the menus of a site */
+    uint16_t icon;               /* Where the one of the site is. */
+    uint8_t pictures;
+    uint8_t w, h;  /* Of a picture that is open alone. */
+    uint16_t link; /* The selected one, or 0. */
+    int top;
     os_file_t *file;
     char url[ADDRESS], title[80];
-    int count, top, body;       /* body: where the text starts, after the menus of a site */
-    uint32_t links, table, end; /* Where the rows end, the addresses end and the next byte goes. */
-    uint32_t spent;             /* Bytes of pictures that came. */
-    web_part_t part[PARTS];     /* The rows as they are read, from top to bottom. */
-    uint16_t link, icon;    /* link: the selected one, or 0. icon: where the one of the site is. */
-    uint8_t pictures, w, h; /* w, h: of a picture that is open alone. */
-    bool image, clipped, search, scripts, still; /* still: no more pictures are asked for. */
+    uint32_t source, end; /* Bytes of HTML at the start of the file, and where the next one goes. */
+    uint32_t spent;       /* Bytes of pictures that came. */
+    bool image, clipped, search, scripts;
+    bool still; /* Nothing more is asked for, no pictures and no sheets. */
+    /* worn: in its own colours now. vain: they make no difference so far. */
+    bool styled : 1, worn : 1, vain : 1;
+    uint8_t known
+        : 2; /* The looks that the file has, a bit for the plain one and one for the other. */
+    /* Style sheets it names, those asked for, those that came and how many of them its look has. */
+    uint8_t sheets : 4, got : 4, arrived : 4, with : 4;
 } web_page_t;
 
 /* How the next words look. */
@@ -68,8 +93,9 @@ typedef enum { NOTHING, UNDER_PICTURE, AS_NOTE, AS_WORDS } hold_t;
 
 typedef struct {
     web_page_t *page;
-    char base[ADDRESS], links[ADDRESS_SPACE];
-    int saved, pending; /* Bytes of `links`, and rows that wait for the card. */
+    char base[ADDRESS];
+    int saved, pending,
+        written; /* Bytes of `links`, rows that wait for the card and those there. */
     web_row_t rows[BATCH], line;
     bool error, closing, plain; /* plain: text/plain, without tags. */
     /* The words being read. */
@@ -117,6 +143,32 @@ typedef struct {
     bool scripted, data, telling, headline_done, is_article;
     manner_t before, outside; /* As it was before the article and outside of a caption. */
     web_part_t article;
+    /* For a page in its own colours. position: in the source, word_at: where the word began. */
+    css_t *css;
+    uint32_t position, word_at;
+    uint32_t placed, row_at;        /* Words so far, and when a row of a table began. */
+    uint32_t shown;                 /* Letters that are not hidden. */
+    int wide, float_from;           /* Pixels of the line, and the row where something floats. */
+    uint8_t look, sheets;           /* look: of the word. */
+    bool survey;                    /* Only look for names and sheets. */
+    bool fitting;                   /* Only find out which rules the page needs. */
+    bool sheet;                     /* In a <style> that counts. */
+    bool dressed;                   /* The page says something about its look. */
+    bool glue;                      /* After a number that floats beside the text that follows. */
+    bool apart, ruled, near, roomy; /* What the next word brings with it. */
+    css_box_t held;                 /* Around the picture whose description waits. */
+    bool lent;                      /* It is laid out now. */
+    /* Last, because the style sheets are read here before the first link needs the room. */
+    union {
+        char links[ADDRESS_SPACE];
+        struct {
+            uint8_t map[CSS_MAP];
+            union {
+                char sheet[SHEETS][ADDRESS];
+                uint32_t pool[(ADDRESS_SPACE - CSS_MAP) / sizeof(uint32_t)];
+            };
+        } desk;
+    };
 } html_t;
 
 static os_font_t face(int style)
@@ -177,10 +229,55 @@ static unsigned entity(const char *s)
 
 static void drain(html_t *p)
 {
+    uint32_t at = p->page->rows + (uint32_t)p->written * sizeof(web_row_t);
     if (p->pending && !p->error &&
-        !os_write(p->page->file, p->rows, p->pending * sizeof(web_row_t)))
+        (!os_seek(p->page->file, at) ||
+         !os_write(p->page->file, p->rows, p->pending * sizeof(web_row_t))))
         p->error = true;
+    p->written += p->pending;
     p->pending = 0;
+}
+
+/* The tag around the words, or the bare page for those that are not from its text. */
+static const css_box_t *around(const html_t *p)
+{
+    return p->telling || p->closing ? p->css->box : p->lent ? &p->held : css_top(p->css);
+}
+
+/* Whether the words and breaks of the page do not count now. */
+static bool muted(const html_t *p)
+{
+    return p->css && p->css->mute && !p->telling && !p->closing && !p->lent;
+}
+
+static os_font_t look_face(int face)
+{
+    static const uint8_t faces[] = {Small, SmallB, Caption, CaptionB, Medium};
+    return faces[face];
+}
+
+/* How the next word looks. What the browser adds to a picture is small, as in a plain page. */
+static void dip(html_t *p)
+{
+    if (!p->css)
+        return;
+    css_box_t b = *around(p);
+    p->look = p->telling || p->closing ? 0 : b.look;
+    if (p->as.style == NOTE_TEXT && !(b.value & CSS_SIZE)) {
+        b.value |= CSS_SMALL;
+        p->look = css_look(p->css, &b, p->css->looks[b.look].flags & CSS_LINK);
+    }
+}
+
+static os_font_t word_face(const html_t *p)
+{
+    return p->css ? look_face(p->css->looks[p->look].face) : face(p->as.style);
+}
+
+/* Pixels for text in the line that is next. */
+static int line_room(const html_t *p)
+{
+    return LINE_W - (p->left ? p->left : inset(p->as.style, p->as.item));
 }
 
 static void begin_line(html_t *p)
@@ -190,7 +287,18 @@ static void begin_line(html_t *p)
     r->item = p->as.item;
     r->bullet = p->as.bullet;
     r->start = p->as.start && !p->part;
+    r->source = p->letters ? p->word_at : p->position;
     p->as.start = p->as.bullet = false;
+    if (p->css) {
+        const css_box_t *b = around(p);
+        r->ground = b->ground;
+        r->align = b->value / CSS_CENTER & 3;
+        if (!p->part) {
+            r->start = r->start || p->roomy;
+            r->ruled = p->ruled && p->page->count;
+            p->roomy = p->ruled = false;
+        }
+    }
     if (p->open) {
         r->picture = p->open;
         r->part = p->part;
@@ -201,15 +309,19 @@ static void begin_line(html_t *p)
 
 static void push_line(html_t *p)
 {
+    web_row_t *r = &p->line;
+    for (int i = 0; i < r->spans && !r->look; i++)
+        r->look = r->tone[i];
     if (p->page->count >= MAX_ROWS && !p->closing)
         p->page->clipped = true;
     else if (!p->error) {
-        p->rows[p->pending++] = p->line;
+        p->rows[p->pending++] = *r;
         p->page->count++;
         if (p->pending == BATCH)
             drain(p);
     }
-    p->line = (web_row_t){0};
+    *r = (web_row_t){0};
+    p->wide = 0;
     if (p->open && ++p->part == p->table[p->open - 1].rows)
         p->open = p->part = p->left = 0;
 }
@@ -230,18 +342,48 @@ static void new_line(html_t *p)
         push_line(p);
 }
 
-/* Put bytes at the end of the line and stretch the link they belong to. */
-static void place(html_t *p, const char *bytes, int n, bool space)
+/* The colours of a word that was just placed. A row has those of its first words, and others take
+ * a span. Without a free one they stay as the rest of the row. */
+static void colour(html_t *p, int at, int spaces, int n)
 {
     web_row_t *r = &p->line;
-    int at = (int)strlen(r->text);
+    uint16_t link = p->as.link;
+    if (at && r->align != (around(p)->value / CSS_CENTER & 3))
+        r->align = 0; /* Cells of a table side by side. */
+    p->wide += gfx_text_width(os_font(word_face(p)), r->text + at, n + spaces, 0);
+    p->glue = p->roomy = false;
+    p->placed++;
+    if (!link && !r->look)
+        r->look = p->look;
+    int last = r->spans - 1;
+    bool same =
+        last >= 0 && r->span[last].to && r->span[last].link == link && r->tone[last] == p->look;
+    bool on = same && r->span[last].to == at;
+    if (link ? !same && r->spans < SPANS : r->look != p->look && !on && r->spans < SPANS) {
+        last = r->spans++;
+        r->span[last] = (web_span_t){.link = link, .from = (uint8_t)(at + spaces)};
+        r->tone[last] = p->look;
+    } else if (last < 0 || !r->span[last].to || (!link && !on))
+        return;
+    r->span[last].to = (uint8_t)(at + spaces + n);
+}
+
+/* Put bytes at the end of the line and stretch the link they belong to. */
+static void place(html_t *p, const char *bytes, int n, int spaces)
+{
+    web_row_t *r = &p->line;
+    int at = (int)strlen(r->text), before = at;
     p->cell = false;
     if (!at)
         begin_line(p);
-    if (space)
+    for (int i = 0; i < spaces; i++)
         r->text[at++] = ' ';
     memcpy(r->text + at, bytes, n);
     r->text[at + n] = 0;
+    if (p->css) {
+        colour(p, before, spaces, n);
+        return;
+    }
     if (!p->as.link)
         return;
     if (!r->spans || r->span[r->spans - 1].link != p->as.link || !r->span[r->spans - 1].to)
@@ -249,56 +391,153 @@ static void place(html_t *p, const char *bytes, int n, bool space)
     r->span[r->spans - 1].to = (uint8_t)(at + n);
 }
 
+/* Pixels of text from byte `from` of the line on. */
+static int line_width(const html_t *p, int from)
+{
+    const web_row_t *r = &p->line;
+    if (!p->css)
+        return width(r->text + from, face(p->as.style));
+    int w = 0, size = (int)strlen(r->text);
+    for (int i = 0; i <= r->spans && from < size; i++) {
+        int edge = i < r->spans ? r->span[i].from : size, to = i < r->spans ? r->span[i].to : size;
+        if (edge > from) {
+            os_font_t font = look_face(p->css->looks[r->look].face);
+            w += gfx_text_width(os_font(font), r->text + from, edge - from, 0);
+            from = edge;
+        }
+        if (to > from) {
+            os_font_t font = look_face(p->css->looks[r->tone[i]].face);
+            w += gfx_text_width(os_font(font), r->text + from, to - from, 0);
+            from = to;
+        }
+    }
+    return w;
+}
+
+/* A new line before a word that follows without a space. What it holds on to, such as the bracket
+ * before a link, goes along. */
+static void carry(html_t *p, int wide)
+{
+    web_row_t *r = &p->line, was = *r;
+    const char *space = strrchr(r->text, ' ');
+    int cut = space ? (int)(space - r->text) + 1 : 0, tail = (int)strlen(r->text) - cut;
+    int moved = cut ? line_width(p, cut) : 0;
+    if (!cut || moved + wide > line_room(p) || tail + p->letters + 2 >= (int)sizeof r->text) {
+        new_line(p);
+        return;
+    }
+    while (cut && r->text[cut - 1] == ' ')
+        cut--;
+    r->text[cut] = 0;
+    r->spans = 0;
+    for (int i = 0; i < was.spans; i++)
+        if (!was.span[i].to || was.span[i].from < cut) {
+            r->span[r->spans] = was.span[i];
+            r->tone[r->spans++] = was.tone[i];
+            if (was.span[i].to > cut)
+                r->span[i].to = (uint8_t)cut;
+        }
+    new_line(p);
+    begin_line(p);
+    r->style = was.style;
+    r->look = was.look;
+    cut = (int)(space - r->text) + 1;
+    memcpy(r->text, was.text + cut, (size_t)tail + 1);
+    for (int i = 0; i < was.spans && r->spans < SPANS; i++) {
+        web_span_t s = was.span[i];
+        if (s.to <= cut)
+            continue;
+        s.from = (uint8_t)(s.from > cut ? s.from - cut : 0);
+        s.to = (uint8_t)(s.to - cut);
+        r->tone[r->spans] = was.tone[i];
+        r->span[r->spans++] = s;
+    }
+    p->wide = moved;
+}
+
+static bool letter(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c & 128;
+}
+
 static void word_end(html_t *p)
 {
     if (!p->letters)
         return;
+    dip(p);
     web_row_t *r = &p->line;
-    os_font_t font = face(p->as.style);
-    int wide = width(p->word, font);
+    os_font_t font = word_face(p);
+    int wide = width(p->word, font), room = line_room(p);
     size_t n = strlen(r->text);
     /* Links that touch in the source are often set apart by the style of the site. */
-    bool touch = p->as.link && r->spans && r->span[r->spans - 1].link != p->as.link &&
-                 r->span[r->spans - 1].to == n;
-    bool space = n && (p->gap || touch);
-    int room = LINE_W - (p->left ? p->left : inset(p->as.style, p->as.item));
+    const web_span_t *before = r->spans ? &r->span[r->spans - 1] : NULL;
+    bool touch =
+        p->as.link && before && before->link && before->link != p->as.link && before->to == n;
+    int spaces = !n || !(p->gap || touch) ? 0 : p->apart ? 2 : 1;
+    int used = p->css ? p->wide : width(r->text, font);
+    /* The margin between two words is all that parts them in some menus. */
+    if (p->near && n && !spaces && letter(r->text[n - 1]) && letter(*p->word))
+        spaces = 1;
+    p->near = false;
     /* A comma after a link may stand in the margin, so that it does not start a line. */
-    int most = n && !space && p->letters == 1 ? room + 5 : room;
-    bool crowded = p->as.link && r->spans == SPANS && r->span[SPANS - 1].link != p->as.link;
-    if (n && (crowded || n + 1 + p->letters >= sizeof r->text ||
-              width(r->text, font) + (space ? width(" ", font) : 0) + wide > most)) {
-        new_line(p);
-        space = false;
-        /* The line under a picture is a longer one. */
-        room = LINE_W - (p->left ? p->left : inset(p->as.style, p->as.item));
+    int most = n && !spaces && p->letters == 1 ? room + 5 : room;
+    bool crowded = p->as.link && r->spans == SPANS && before->link != p->as.link;
+    if (n && (crowded || n + 2 + p->letters >= sizeof r->text ||
+              used + spaces * width(" ", font) + wide > most)) {
+        if (spaces)
+            new_line(p);
+        else
+            carry(p, wide);
+        spaces = 0;
+        room = line_room(p); /* The line under a picture is a longer one. */
     }
     if (wide <= room)
-        place(p, p->word, p->letters, space);
+        place(p, p->word, p->letters, spaces);
     else
         for (const char *q = p->word; *q;) {
             const char *end = next_char(q);
-            size_t used = strlen(r->text), k = end - q;
+            size_t k = end - q;
             char more[8] = "";
             memcpy(more, q, k);
-            if (used && width(r->text, font) + width(more, font) > room)
+            used = p->css ? p->wide : width(r->text, font);
+            if (*r->text && used + width(more, font) > line_room(p))
                 new_line(p);
-            place(p, q, (int)k, false);
+            place(p, q, (int)k, 0);
             q = end;
         }
     p->letters = 0;
-    p->gap = false;
+    p->gap = p->apart = false;
+}
+
+/* Whether the line goes on after a tag that would end it: behind a number that floats beside the
+ * text that follows. */
+static bool goes_on(html_t *p)
+{
+    word_end(p);
+    p->gap = p->gap || p->glue;
+    return p->glue;
 }
 
 static void end_line(html_t *p)
 {
-    word_end(p);
-    new_line(p);
+    if (!goes_on(p))
+        new_line(p);
 }
 
 static void end_block(html_t *p)
 {
-    end_line(p);
+    if (goes_on(p))
+        return;
+    new_line(p);
     p->as.start = true;
+}
+
+/* Nothing floats beside a picture of the page. */
+static void break_line(html_t *p)
+{
+    word_end(p);
+    p->glue = false;
+    new_line(p);
 }
 
 static void phrase(html_t *p, const char *s);
@@ -308,7 +547,7 @@ static void end_picture(html_t *p)
 {
     if (!p->framing)
         return;
-    end_line(p);
+    break_line(p);
     while (p->open)
         picture_row(p);
     p->framing = false;
@@ -344,6 +583,8 @@ static void settle(html_t *p)
     bool spaced = p->spaced;
     p->hold = NOTHING;
     p->same = 0;
+    bool lent = p->lent;
+    p->lent = p->css;
     if (hold) {
         memcpy(text, p->alt, sizeof text);
         if (hold == AS_WORDS) {
@@ -371,6 +612,7 @@ static void settle(html_t *p)
         }
     }
     end_picture(p);
+    p->lent = lent;
     if (same) {
         text[same] = 0;
         phrase(p, text);
@@ -383,6 +625,13 @@ static void settle(html_t *p)
 
 static void wait_with(html_t *p, hold_t hold, const char *text)
 {
+    if (p->css) {
+        /* A note that leads nowhere does not look like the link around its picture. */
+        const css_box_t *b = css_top(p->css);
+        while (hold != AS_WORDS && b > p->css->box && p->css->looks[b->look].flags & CSS_LINK)
+            b--;
+        p->held = *b;
+    }
     p->hold = hold;
     p->same = 0;
     p->weak = false;
@@ -419,6 +668,13 @@ static bool repeats(html_t *p, const char *bytes, int n)
 
 static void character(html_t *p, const char *bytes, int n)
 {
+    if (p->survey)
+        return;
+    if (p->fitting) {
+        if (!p->title && (unsigned char)*bytes > ' ')
+            ++*(p->css->mute ? &p->css->hidden : &p->shown);
+        return;
+    }
     if (p->title) {
         size_t used = strlen(p->page->title);
         if (used + n + 1 < sizeof p->page->title) {
@@ -434,6 +690,8 @@ static void character(html_t *p, const char *bytes, int n)
         }
         return;
     }
+    if (muted(p))
+        return;
     if ((unsigned char)*bytes <= ' ') {
         p->spaced = p->same > 0;
         if (p->spaced)
@@ -453,6 +711,8 @@ static void character(html_t *p, const char *bytes, int n)
         p->read++;
     if (p->letters + n >= (int)sizeof p->word)
         word_end(p);
+    if (!p->letters)
+        p->word_at = p->position;
     memcpy(p->word + p->letters, bytes, n);
     p->letters += n;
     p->word[p->letters] = 0;

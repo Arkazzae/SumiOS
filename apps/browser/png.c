@@ -13,7 +13,6 @@ enum { BYTES_PER_STEP = 8192, RUN = 32 };
 enum { GREY = 0, RGB = 2, PALETTE = 3, GREY_ALPHA = 4, RGB_ALPHA = 6 };
 
 static const uint8_t signature[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
-static const uint8_t paper[3] = {0xf7, 0xf7, 0xf8};
 
 static uint32_t be32(const uint8_t *p)
 {
@@ -25,9 +24,11 @@ static bool is(const drawing_take_t *t, const char *type)
     return !memcmp(t->type, type, 4);
 }
 
-static uint8_t over(int c, int alpha, int channel)
+static uint8_t over(int c, int alpha, int channel, uint16_t paper)
 {
-    return (uint8_t)((c * alpha + paper[channel] * (255 - alpha) + 127) / 255);
+    int under = channel == 1 ? ((paper >> 5 & 63) * 255 + 31) / 63
+                             : ((paper >> (channel ? 0 : 11) & 31) * 255 + 15) / 31;
+    return (uint8_t)((c * alpha + under * (255 - alpha) + 127) / 255);
 }
 
 static int channels(int colour)
@@ -69,12 +70,9 @@ static bool begin(drawing_take_t *t, os_file_t *out)
     drawing_head_t *h = &t->head;
     if (!h->width || (h->colour == PALETTE && !h->colours))
         return false;
-    for (int i = 0; i < h->colours; i++)
-        for (int c = 0; c < 3; c++)
-            h->palette[i][c] = over(h->palette[i][c], 255 - t->clear[i], c);
     t->started = true;
-    t->card = !os_write(out, h, sizeof *h);
-    t->size = sizeof *h;
+    t->card = !os_write(out, h, sizeof *h) || !os_write(out, t->clear, sizeof t->clear);
+    t->size = sizeof *h + sizeof t->clear;
     return !t->card;
 }
 
@@ -149,17 +147,23 @@ bool drawing_take(drawing_take_t *t, const uint8_t *data, size_t n, os_file_t *o
 
 bool drawing_start(drawing_t *p, picture_job_t *job)
 {
-    uint8_t zlib[2];
+    uint8_t zlib[2], *clear = p->row; /* The row is free until the first pixels. */
+    enum { CLEAR = sizeof p->head.palette / 3 };
+    const uint32_t skip = sizeof p->head + CLEAR + sizeof zlib;
     memset(p, 0, offsetof(drawing_t, z));
     p->job = job;
-    if (job->size < sizeof p->head + sizeof zlib || !os_seek(job->in, job->from) ||
+    if (job->size < skip || !os_seek(job->in, job->from) ||
         os_read(job->in, &p->head, sizeof p->head) != sizeof p->head || !usable(&p->head) ||
+        os_read(job->in, clear, CLEAR) != CLEAR ||
         os_read(job->in, zlib, sizeof zlib) != sizeof zlib)
         return false;
+    for (int i = 0; i < CLEAR; i++)
+        for (int c = 0; c < 3; c++)
+            p->head.palette[i][c] = over(p->head.palette[i][c], 255 - clear[i], c, job->paper);
+    memset(clear, 0, CLEAR);
     /* Deflate with a window of at most 32 KB, a correct check, no dictionary. */
     if ((zlib[0] & 15) != 8 || zlib[0] >> 4 > 7 || (zlib[0] << 8 | zlib[1]) % 31 || zlib[1] & 0x20)
         return false;
-    uint32_t skip = sizeof p->head + sizeof zlib;
     inflate_start(&p->z, job->in, job->from + skip, job->size - skip, 8);
     /* The pixels are written to the same file, so each read has to find its place again. */
     input_shared(&p->z.in, job->in, job->from + skip, job->size - skip);
@@ -204,8 +208,10 @@ static void colour_at(const drawing_t *p, int x, uint8_t *out)
         return;
     }
     int alpha = count % 2 ? 255 : s[(count - 1) * wide];
-    for (int c = 0; c < 3; c++)
-        out[c] = over(s[count > 2 ? c * wide : 0], alpha, c);
+    for (int c = 0; c < 3; c++) {
+        uint8_t v = s[count > 2 ? c * wide : 0];
+        out[c] = alpha == 255 ? v : over(v, alpha, c, p->job->paper);
+    }
 }
 
 static void add_row(drawing_t *p)

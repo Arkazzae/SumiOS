@@ -17,10 +17,17 @@ Type a domain such as `example.org` or an HTTPS URL, then press Enter. Plain HTT
 | Tab on a page | Go to the next link, also on the next screen. Shift+Tab goes backwards. The bar at the top shows the destination |
 | L / N | Select the current URL or start with an empty address bar. Right moves to the end of a selection |
 | B | Save or remove a bookmark. A page that is saved has a star at the top, and its title goes on a tile |
+| C | Change between the colours of the site and the plain look. The choice is kept. The key shows at the top of a page that has a style |
 | R | Reload the page |
 | Esc | Cancel loading, return to the last page or leave an empty start screen |
 
 A page may redirect up to five times. Each destination passes through the system's HTTPS checks. The browser requests one resource at a time.
+
+## Colours
+
+A page with a style is shown in the colours of its site: text, background, bold and small words, alignment, lists in one line and what the site hides. The page opens first and its style sheets follow while you read, up to four of them with 192 KB each. They come from the addresses the page names, over HTTPS like the page itself. Then the page changes its look at the place where you are, and pictures that are there stay. Colours that would be hard to read are made darker or lighter.
+
+Rules that depend on the width of a screen, a dark mode or print are left out, and so are fonts, columns and pictures in the background. A page that is built by its scripts stays plain. In the plain look no style sheet is requested.
 
 ## Pictures
 
@@ -38,6 +45,6 @@ A bookmark shows the icon of its site when the page names one in PNG. The browse
 
 ## Limits
 
-The browser reads UTF-8 HTML and plain text. It skips scripting, styles and embedded frames. It has no forms, cookies or sign-in. To sites it introduces itself as `SumiBrowser`. Some pages are built by their scripts and have almost no text of their own. For these the browser shows the title, the description or the article that the page gives to search engines, with a note that it needs JavaScript. A site may still return an empty page or refuse this browser. Each response can be up to 2 MiB. The reader keeps up to 8,192 text lines and 28 KiB of link addresses per page. Long pages may be shortened.
+The browser reads UTF-8 HTML and plain text. It skips scripting and embedded frames. It has no forms, cookies or sign-in. To sites it introduces itself as `SumiBrowser`. Some pages are built by their scripts and have almost no text of their own. For these the browser shows the title, the description or the article that the page gives to search engines, with a note that it needs JavaScript. A site may still return an empty page or refuse this browser. Each response can be up to 2 MiB. The reader keeps up to 8,192 text lines and 28 KiB of link addresses per page. Long pages may be shortened.
 
 Up to three pages, including the current one, stay in temporary files on microSD. Back works offline, with the pictures that have loaded. Closing the app releases those files. Six bookmarks can persist in device storage, including query strings in saved addresses. Remove a bookmark with B on the page. Revoke HTTPS permission in Settings or in the USB Portal.

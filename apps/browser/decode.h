@@ -2,7 +2,7 @@
  *
  * Both lie in files of pages: a picture is read from one place of a file and its pixels go to
  * another, often of the same file. The Reader has decoders for its covers. These go further for the
- * web: a progressive JPEG in detail, a PNG with few colours or a clear background on white paper.
+ * web: a progressive JPEG in detail, a PNG with few colours or a clear background on any paper.
  */
 #pragma once
 
@@ -14,6 +14,7 @@ typedef struct {
     os_file_t *in, *out;
     uint32_t from, size, to;
     uint8_t w, h; /* The room there is. The decoder puts the size of the picture here. */
+    uint16_t paper; /* Shows where a PNG is clear. */
 } picture_job_t;
 
 /* --- Making it smaller --- */
@@ -98,12 +99,13 @@ bool photo_watch(photo_watch_t *w, const uint8_t *data, size_t n);
 
 enum { PNG_ROW_MAX = 4864, DRAWING_ROWS = 2 }; /* 1,200 pixels with 4 bytes each fit. */
 
-/* Written in front of the compressed pixels, which stay in one piece that way. */
+/* Written in front of the compressed pixels, which stay in one piece that way. How clear each of
+ * the 256 colours is comes between them, one byte each. */
 typedef struct {
     uint16_t width, height;
     uint8_t depth, colour;
     uint16_t colours;
-    uint8_t palette[256][3]; /* Already over the paper. */
+    uint8_t palette[256][3];
 } drawing_head_t;
 
 typedef struct {

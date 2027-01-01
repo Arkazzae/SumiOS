@@ -232,17 +232,22 @@ static void paragraph_tag(html_t *p, bool close)
     p->paragraph = close ? 0 : row;
 }
 
-static void link_tag(html_t *p, const char *at, bool close)
+/* Before the link changes: the name of a picture is for one without words. */
+static void link_ends(html_t *p)
 {
     const web_row_t *r = &p->line;
-    if (p->hold == AS_WORDS) {
-        /* The name of a picture is for a link without words. */
-        word_end(p);
-        if (p->weak && r->spans && r->span[r->spans - 1].link == p->as.link)
-            p->hold = NOTHING;
-        settle(p);
-    }
+    if (p->hold != AS_WORDS)
+        return;
+    word_end(p);
+    if (p->weak && r->spans && r->span[r->spans - 1].link == p->as.link)
+        p->hold = NOTHING;
+    settle(p);
+}
+
+static void link_tag(html_t *p, const char *at, bool close)
+{
     char value[ADDRESS], url[ADDRESS];
+    link_ends(p);
     if (close)
         set_link(p, NULL);
     else if (attr(at, "href", value, sizeof value) == GIVEN && address(url, p->base, value))
@@ -263,6 +268,108 @@ static void caption_tag(html_t *p, bool close)
     p->caption = !close;
 }
 
+/* --- The look of a page, see css.h --- */
+
+static bool sheet_counts(const char *at)
+{
+    char media[160];
+    int given = attr(at, "media", media, sizeof media);
+    return given < GIVEN || (given == GIVEN && css_media(media));
+}
+
+/* A style sheet that the page links to. */
+static void sheet_link(html_t *p, const char *at)
+{
+    char rel[80], value[ADDRESS];
+    if (p->sheets < SHEETS && attr(at, "rel", rel, sizeof rel) == GIVEN &&
+        css_says(rel, "stylesheet") && !css_says(rel, "alternate") && sheet_counts(at) &&
+        attr(at, "href", value, sizeof value) == GIVEN &&
+        address(p->desk.sheet[p->sheets], p->base, value))
+        p->sheets++;
+}
+
+/* A tag while the page is only looked through. */
+static void noted_tag(html_t *p, int tag, const char *name, const char *at, bool close)
+{
+    if (tag == TAG_TITLE)
+        p->title = !close;
+    else if (tag == TAG_BODY)
+        p->title = false;
+    if (!p->survey && close)
+        css_close(p->css, name);
+    else if (!p->survey)
+        css_open(p->css, name, at);
+    else if (!close) {
+        p->dressed = css_survey(p->desk.map, name, at) || p->dressed;
+        if (tag == TAG_LINK)
+            sheet_link(p, at);
+    }
+}
+
+/* What the style of the page makes of a tag. True when nothing is left to do for it. */
+static bool styled_tag(html_t *p, int tag, const char *name, const char *at, bool close)
+{
+    css_t *c = p->css;
+    if (tag == TAG_A)
+        link_ends(p);
+    word_end(p);
+    if (close)
+        css_close(c, name);
+    else
+        css_open(c, name, at);
+    const css_box_t *b = &c->tagged;
+    if (c->mute) {
+        /* What it says about the page counts, but it has no place on it. */
+        if (tag == TAG_A && close)
+            p->as.link = 0;
+        if (tag != TAG_IMG)
+            return tag < TAG_TITLE || tag > TAG_BASE;
+        p->best = 0;
+        p->unreadable = p->sources = false;
+        return true;
+    }
+    bool in_line = b->is & (CSS_IN_LINE | CSS_FLOWS);
+    if (b->is & CSS_STANDS)
+        end_line(p);
+    else if (b->is & CSS_IN_LINE && b->value & CSS_APART)
+        p->near = true;
+    if (!in_line && b->value & (close ? CSS_BELOW : CSS_ABOVE))
+        p->ruled = true;
+    if (!in_line && b->value & CSS_ROOMY && !(b->group & (CSS_TABLE | CSS_ROW | CSS_CELL)) &&
+        !(close && b->value & CSS_LEFT))
+        p->roomy = true;
+    if (b->group == CSS_ROW) {
+        /* An empty row of a table is there for the room it takes. */
+        if (close && p->placed == p->row_at && !p->line.text[0])
+            p->as.start = true;
+        p->row_at = p->placed;
+    }
+    if (b->is & CSS_FLOWS) {
+        p->gap = true;
+        if (b->group == CSS_ITEM) {
+            p->apart = true;
+            p->as.item = p->as.bullet = false;
+        }
+        return true;
+    }
+    if (b->value & CSS_LEFT && tag != TAG_IMG) {
+        /* A number of votes, or an arrow, stands beside what comes next. */
+        if (!close && !in_line)
+            end_line(p);
+        if (!close && !p->glue)
+            p->float_from = p->line.text[0] ? -1 : p->page->count;
+        if (close && p->line.text[0] && !p->framing && p->float_from == p->page->count &&
+            p->wide <= FLOAT_WIDE)
+            p->glue = true;
+    }
+    if (b->group == CSS_ITEM && b->value & CSS_BARE) {
+        end_line(p);
+        p->as.item = p->as.bullet = false;
+        return true;
+    }
+    return false;
+}
+
 static void tag_end(html_t *p)
 {
     p->tag[p->tag_size] = 0;
@@ -276,6 +383,9 @@ static void tag_end(html_t *p)
         if (close && tag + 1 == p->hidden) {
             p->hidden = 0;
             p->data = false;
+            if (p->sheet)
+                css_sheet(p->css);
+            p->sheet = false;
             if (p->telling)
                 article_end(p);
         }
@@ -283,6 +393,21 @@ static void tag_end(html_t *p)
     }
     if (p->same)
         settle(p);
+    if ((p->survey || p->css) && tag > TAG_IFRAME) {
+        char name[12] = "";
+        if (!n || n >= sizeof name)
+            return;
+        for (size_t i = 0; i < n; i++)
+            name[i] = (char)lower(at[i]);
+        if (tag == TAG_NAV)
+            p->nav = !close;
+        if (p->survey || p->fitting) {
+            noted_tag(p, tag, name, at + n, close);
+            if (tag != TAG_BASE)
+                return;
+        } else if (styled_tag(p, tag, name, at + n, close))
+            return;
+    }
     if (level) {
         heading_tag(p, at[1] - '0', close);
         return;
@@ -292,7 +417,10 @@ static void tag_end(html_t *p)
         if (close || p->tag[p->tag_size - 1] == '/')
             return;
         p->hidden = (uint8_t)(tag + 1);
-        if (tag == TAG_SCRIPT) {
+        if (tag == TAG_STYLE) {
+            p->dressed = true;
+            p->sheet = p->fitting && sheet_counts(at);
+        } else if (tag == TAG_SCRIPT && !p->survey && !p->fitting) {
             p->scripted = true;
             p->data = says(at, "type", "application/ld+json");
             json_start(&p->json, article_event, p);
@@ -387,6 +515,8 @@ static void value_start(html_t *p)
         "href",          "src",           "alt",       "width",       "height", "content",
         "name",          "property",      "rel",       "type",        "sizes",  "data-src",
         "data-lazy-src", "data-original", "data-lazy", "aria-hidden", "role"};
+    static const char *const dress[] = {"class", "id",    "style", "bgcolor", "color",
+                                        "align", "media", "text",  "link"};
     static const char *const lists[] = {"srcset", "data-srcset", "data-lazy-srcset"};
     int end = p->tag_size;
     while (end && strchr(BLANK, p->tag[end - 1]))
@@ -404,6 +534,9 @@ static void value_start(html_t *p)
     p->worth = DROP;
     for (unsigned i = 0; i < sizeof kept / sizeof *kept; i++)
         if (is(name, kept[i]))
+            p->worth = KEEP;
+    for (unsigned i = 0; i < sizeof dress / sizeof *dress && (p->survey || p->css); i++)
+        if (is(name, dress[i]))
             p->worth = KEEP;
     for (unsigned i = 0; i < sizeof lists / sizeof *lists; i++)
         if (is(name, lists[i]))
@@ -512,8 +645,10 @@ static void text_byte(html_t *p, char byte)
 
 static void html_feed(html_t *p, const char *data, int count)
 {
-    for (int i = 0; i < count && !p->error && p->page->count < MAX_ROWS; i++) {
+    for (int i = 0; i < count && !p->error && p->page->count < MAX_ROWS; i++, p->position++) {
         unsigned char c = (unsigned char)data[i];
+        if (p->sheet && p->inside && !p->tag_size && c != '/')
+            p->inside = false; /* Old pages put a sheet in an HTML comment. */
         if (p->data)
             json_feed(&p->json, data + i, 1);
         if (p->inside && !p->tag_size && !p->hidden && c != '/' && c != '!' && c != '?' &&
@@ -531,6 +666,10 @@ static void html_feed(html_t *p, const char *data, int count)
             }
             if (!p->quote && c == '>') {
                 tag_end(p);
+                if (p->css) {
+                    css_settle(p->css);
+                    p->pre = css_top(p->css)->value & CSS_PRE;
+                }
                 p->inside = false;
                 continue;
             }
@@ -551,6 +690,8 @@ static void html_feed(html_t *p, const char *data, int count)
             p->tag_size = 0;
         } else if (!p->hidden)
             text_byte(p, (char)c);
+        else if (p->sheet)
+            css_feed(p->css, data + i, 1);
     }
     if (p->page->count == MAX_ROWS)
         p->page->clipped = true;
@@ -593,6 +734,18 @@ static void search_event(void *context, const json_t *j, moment_t what, uint32_t
         } else if (url)
             p->too_long = true;
     }
+}
+
+/* Before the first byte. The rows go to the file from `page->rows` on. */
+static void html_start(html_t *p, web_page_t *page)
+{
+    memset(p, 0, offsetof(html_t, links));
+    p->page = page;
+    strcpy(p->base, page->url);
+    memset(page->part, 0, sizeof page->part);
+    page->count = page->body = page->icon = page->pictures = 0;
+    page->title[0] = 0;
+    page->clipped = false;
 }
 
 static void add_part(web_page_t *page, int from, int to)
@@ -641,18 +794,21 @@ static void cover_picture(html_t *p)
     end_picture(p);
 }
 
-static bool html_finish(html_t *p)
+/* What ends the work on a page. BUILT: its scripts make it, so its own style is of no use. */
+typedef enum { HTML_FAILED, HTML_DONE, HTML_BUILT } finish_t;
+
+static finish_t html_finish(html_t *p)
 {
     web_page_t *page = p->page;
     if (page->search && (!p->list || !json_whole(&p->json)))
-        return false;
+        return HTML_FAILED;
     if (p->entity_size)
         literal_entity(p);
     if (p->telling)
         article_end(p);
     p->caption = false;
     settle(p);
-    end_block(p);
+    break_line(p);
     p->closing = true;
     p->as = (manner_t){.style = NOTE_TEXT, .start = true};
     if (page->clipped) {
@@ -663,6 +819,8 @@ static bool html_finish(html_t *p)
     bool more = p->article.rows || *p->about || *p->headline;
     page->scripts = p->scripted;
     if (p->scripted && p->read < (more ? BARE : EMPTY_FRAME) && (more || rest)) {
+        if (p->css)
+            return HTML_BUILT;
         /* The page is built by its scripts. What it says about itself has to do. */
         p->as = (manner_t){.style = TITLE_TEXT, .start = true};
         told(p, *p->headline ? p->headline : page->title);
@@ -681,7 +839,6 @@ static bool html_finish(html_t *p)
         add_part(page, p->article.from, p->article.from + p->article.rows);
         show_part(p, 0, rest);
         drain(p);
-        page->links = (uint32_t)all * sizeof(web_row_t);
     } else {
         /* An article without a picture of its own gets the one it has for links to it. */
         if (rest - page->body < page->body / 8) {
@@ -714,14 +871,21 @@ static bool html_finish(html_t *p)
             page->body = body < rest ? shown_row(page, body) : 0;
         }
         drain(p);
-        page->links = (uint32_t)all * sizeof(web_row_t);
     }
     for (int i = 0; i < page->pictures; i++)
         p->table[i].row = (uint16_t)shown_row(page, p->table[i].row);
     if (*p->icon)
         page->icon = keep_address(p, p->icon, ADDRESS_SPACE);
+    /* Behind the rows come the looks of its words, the addresses and the pictures. */
+    uint32_t at = page->rows + (uint32_t)p->written * sizeof(web_row_t);
+    page->worn = p->css;
+    page->links = at + (p->css ? sizeof p->css->looks : 0);
     page->table = page->links + (uint32_t)p->saved;
     page->end = page->table + page->pictures * (uint32_t)sizeof *p->table;
-    return !p->error && (!p->saved || os_write(page->file, p->links, p->saved)) &&
-           (!page->pictures || os_write(page->file, p->table, page->pictures * sizeof *p->table));
+    bool fine =
+        !p->error && os_seek(page->file, at) &&
+        (!p->css || os_write(page->file, p->css->looks, sizeof p->css->looks)) &&
+        (!p->saved || os_write(page->file, p->links, p->saved)) &&
+        (!page->pictures || os_write(page->file, p->table, page->pictures * sizeof *p->table));
+    return fine ? HTML_DONE : HTML_FAILED;
 }

@@ -5,7 +5,7 @@
 #include "decode.h"
 #include "html.h"
 
-enum { HISTORY = 3, STARS = 6, PIECE_SIZE = 4096, PAGE_LIMIT = 2 << 20 };
+enum { HISTORY = 3, STARS = 6, PIECE_SIZE = 4096, LAY_SIZE = 1024, PAGE_LIMIT = 2 << 20 };
 /* Bytes that one picture, all of a page and an icon may take, and what is too little to try. */
 enum {
     PICTURE_LIMIT = 400 << 10,
@@ -17,17 +17,16 @@ enum {
 enum { AHEAD = 4 * VISIBLE, BEHIND = VISIBLE, CALM = 250000, FRAME = 16000 };
 /* A server that stays silent for so long keeps the other pictures waiting for nothing. */
 enum { PATIENCE = 15000000 };
-enum { HOME_VIEW, REQUEST_VIEW, READ_VIEW, NOTICE_VIEW, IMAGE_VIEW };
+enum { HOME_VIEW, REQUEST_VIEW, LAYOUT_VIEW, READ_VIEW, NOTICE_VIEW, IMAGE_VIEW };
 enum { UNKNOWN_DATA, HTML_DATA, PLAIN_DATA, SEARCH_DATA, PNG_DATA, JPEG_DATA };
 /* What goes on while somebody reads. */
-enum { IDLE, COMING, MAKING };
+enum { IDLE, COMING, MAKING, SHEET, LAYING };
 enum { NONE = -1, ICON = PICTURES };
 /* The frame is black like the system and a page is white paper. Blue means one thing, a link. */
 enum {
     BLACK = 0x000000,
     CARD = 0x222222,
     MUTED = 0x999999,
-    PAPER = 0xf7f7f8,
     INK = 0x17191c,
     QUIET = 0x62676e,
     LINK = 0x0b57d0,
@@ -50,6 +49,17 @@ typedef struct {
     uint16_t pixels[ICON_SIZE * ICON_SIZE];
 } icon_file_t;
 
+/* The HTML of a page becomes its rows, see dress.h. */
+typedef struct {
+    char piece[LAY_SIZE];
+    uint32_t at, left;        /* Of the source that is read now. */
+    uint32_t tape, tape_from; /* In the file, see css.h. */
+    int8_t round, sheet;
+    bool worn, begun; /* worn: in the colours of the site. */
+    css_t css;
+    html_t html;
+} lay_t;
+
 typedef struct {
     web_page_t trail[HISTORY], loading;
     int depth, mode, choice, kind, hops, status;
@@ -60,25 +70,28 @@ typedef struct {
     int sites;
     os_file_t *converted;
     bool select_all, reload, was_home, saved;
+    bool plain; /* Somebody wants no colours of sites. */
     /* The screen: its rows, the pictures of the page and whether it has to be drawn again. */
     web_row_t row[VISIBLE];
     int visible;
     web_picture_t picture[PICTURES];
     bool changed, enough;     /* enough: the rest of a picture is not needed. */
     int8_t job, which, slot;  /* slot: the bookmark that wants its icon. */
-    int64_t calm, due, heard; /* heard: when the last piece of a picture came. */
+    int64_t calm, due, heard; /* heard: when the last piece of a file came. */
     picture_job_t made;
     union {
         struct {
             char piece[PIECE_SIZE + 1];
             union {
                 html_t html;
+                css_t css; /* A sheet, for the others that it names. */
                 struct {
                     drawing_take_t take;
                     photo_watch_t watch;
                 } file;
             } to;
         } in;
+        lay_t lay;
         photo_t photo;
         drawing_t drawing;
         uint16_t icon[STARS][ICON_SIZE * ICON_SIZE];
@@ -194,8 +207,10 @@ static void load_sites(browser_t *b)
 /* Ends what goes on behind the page. What a picture had got so far is lost. */
 static void stop_job(browser_t *b)
 {
-    if (b->job == COMING)
+    if (b->job == COMING || b->job == SHEET)
         os_cancel();
+    if (b->job == LAYING)
+        b->loading.file = NULL; /* It is the one of the page. */
     b->job = IDLE;
 }
 
@@ -217,6 +232,7 @@ static void home(browser_t *b, bool edit_address)
 static void open_app(void *app, int64_t now)
 {
     (void)now;
+    ((browser_t *)app)->plain = os_load("plain", &(char){0}, 1);
     home(app, false);
 }
 
@@ -332,7 +348,7 @@ static bool read_rows(const web_page_t *page, int row, int n, web_row_t *out)
         }
         int k = part->rows - row < n ? part->rows - row : n;
         size_t bytes = (size_t)k * sizeof *out;
-        if (!os_seek(page->file, (uint32_t)(part->from + row) * sizeof *out) ||
+        if (!os_seek(page->file, page->rows + (uint32_t)(part->from + row) * sizeof *out) ||
             os_read(page->file, out, bytes) != bytes)
             return false;
         out += k;
@@ -350,9 +366,27 @@ static bool good_row(const browser_t *b, web_row_t *r)
     if (r->spans > SPANS || r->left >= LINE_W || r->picture > b->trail[b->depth - 1].pictures ||
         (r->picture && r->part >= b->picture[r->picture - 1].rows))
         return false;
-    for (int k = 0; k < r->spans; k++)
-        if (r->span[k].from > r->span[k].to || r->span[k].to > size)
+    if (r->look >= CSS_LOOKS)
+        return false;
+    for (int k = 0, at = 0; k < r->spans; at = r->span[k++].to)
+        if (r->span[k].from > r->span[k].to || r->span[k].to > size || r->span[k].from < at ||
+            r->tone[k] >= CSS_LOOKS)
             return false;
+    return true;
+}
+
+/* The pictures of a page, with what it has of them. */
+static bool pictures_read(const web_page_t *page, web_picture_t *out)
+{
+    size_t bytes = page->pictures * sizeof *out;
+    if (bytes && (!os_seek(page->file, page->table) || os_read(page->file, out, bytes) != bytes))
+        return false;
+    for (int i = 0; i < page->pictures; i++) {
+        const web_picture_t *v = &out[i];
+        if (!v->w || v->w > LINE_W || !v->h || v->h > SHOWN_H || v->rows > SHOWN_ROWS ||
+            v->row + v->rows > page->count || !v->address)
+            return false;
+    }
     return true;
 }
 
@@ -389,7 +423,6 @@ static void show_rows(browser_t *b)
 static void show_page(browser_t *b)
 {
     web_page_t *page = current(b);
-    size_t bytes = page->pictures * sizeof *b->picture;
     b->calm = 0;
     b->slot = NONE;
     page->still = false;
@@ -397,20 +430,10 @@ static void show_page(browser_t *b)
     b->saved = slot >= 0;
     if (b->saved && page->icon && !load_icon(slot, page->url, NULL))
         b->slot = (int8_t)slot;
-    if (bytes &&
-        (!os_seek(page->file, page->table) || os_read(page->file, b->picture, bytes) != bytes)) {
+    if (pictures_read(page, b->picture))
+        show_rows(b);
+    else
         cache_lost(b);
-        return;
-    }
-    for (int i = 0; i < page->pictures; i++) {
-        const web_picture_t *v = &b->picture[i];
-        if (!v->w || v->w > LINE_W || !v->h || v->h > SHOWN_H || v->rows > SHOWN_ROWS ||
-            v->row + v->rows > page->count || !v->address) {
-            cache_lost(b);
-            return;
-        }
-    }
-    show_rows(b);
 }
 
 static void restore(browser_t *b)
@@ -532,11 +555,15 @@ static uint16_t link_beside(browser_t *b, int first, int delta, bool other_row)
         const web_row_t *r = &b->row[row];
         if (row < first || at % SPANS < start || at % SPANS >= r->spans)
             continue;
-        uint16_t link = r->span[at % SPANS].link;
+        uint16_t link = r->span[at % SPANS].link, first_link = link;
+        if (!link)
+            continue; /* Words in a colour of their own. */
+        for (int k = at % SPANS - 1; k >= start; k--)
+            first_link = r->span[k].link ? r->span[k].link : first_link;
         if (link == selected)
             from = row;
         else if (!selected || (from >= 0 && (!other_row || row != from)))
-            return other_row && r->span[start].link != selected ? r->span[start].link : link;
+            return other_row && first_link != selected ? first_link : link;
     }
     return 0;
 }
@@ -635,6 +662,7 @@ static void image_start(browser_t *b, os_file_t *in, uint32_t from, uint32_t siz
     b->mode = IMAGE_VIEW;
     b->made = (picture_job_t){
         .in = in, .out = b->converted, .from = from, .size = size, .w = LARGE_W, .h = LARGE_H};
+    b->made.paper = rgb(PAPER);
     if (!make_start(b))
         alert(b, T(UNSUPPORTED));
 }
@@ -675,6 +703,8 @@ static bool follow(browser_t *b, int n, int most)
     return true;
 }
 
+#include "dress.h"
+
 static bool on_screen(const browser_t *b, const web_picture_t *v)
 {
     int top = b->trail[b->depth - 1].top;
@@ -686,11 +716,11 @@ static int wanted(browser_t *b)
 {
     const web_page_t *page = current(b);
     int best = NONE, least = AHEAD + 1;
-    if (page->image || page->still)
+    if (page->image)
         return NONE;
     for (int i = 0; i < page->pictures; i++) {
         const web_picture_t *v = &b->picture[i];
-        if (v->state != WAITING)
+        if (v->state != STALE && (v->state != WAITING || page->still))
             continue;
         int below = v->row - page->top - VISIBLE + 1, above = page->top - v->row - v->rows + 1;
         int far = on_screen(b, v) ? 0 : below > 0 ? below : above <= BEHIND ? above * 2 : AHEAD + 1;
@@ -699,7 +729,7 @@ static int wanted(browser_t *b)
             best = i;
         }
     }
-    return b->slot >= 0 && least ? ICON : best;
+    return b->slot >= 0 && least && !page->still ? ICON : best;
 }
 
 static void save_picture(browser_t *b, int i)
@@ -793,7 +823,27 @@ static void picture_comes(browser_t *b, int64_t now)
                               .size = b->packed,
                               .to = page->end + b->packed,
                               .w = icon ? ICON_SIZE : v->w,
-                              .h = icon ? ICON_SIZE : v->h};
+                              .h = icon ? ICON_SIZE : v->h,
+                              .paper = icon ? rgb(PAPER) : v->paper};
+    b->job = MAKING;
+    if (!make_start(b))
+        leave_out(b);
+}
+
+/* The page has another colour behind a drawing now. Its pixels take the place of the old ones. */
+static void mix_again(browser_t *b)
+{
+    web_page_t *page = current(b);
+    const web_picture_t *v = &b->picture[b->which];
+    b->kind = PNG_DATA;
+    b->made = (picture_job_t){.in = page->file,
+                              .out = page->file,
+                              .from = v->file,
+                              .size = v->size,
+                              .to = v->file + v->size,
+                              .w = v->w,
+                              .h = v->h,
+                              .paper = v->paper};
     b->job = MAKING;
     if (!make_start(b))
         leave_out(b);
@@ -844,9 +894,9 @@ static void picture_step(browser_t *b)
     v->w = m->w;
     v->h = m->h;
     v->file = m->from;
-    v->size = m->size;
-    v->pixels = m->to;
-    page->end = m->to + m->w * m->h * 2u;
+    v->size = m->size & 0xfffff;
+    uint32_t end = m->to + m->w * m->h * 2u;
+    page->end = end > page->end ? end : page->end;
     save_picture(b, b->which);
 }
 
@@ -857,12 +907,22 @@ static void work_on(browser_t *b, int64_t now)
         picture_comes(b, now);
     else if (b->job == MAKING)
         picture_step(b);
+    else if (b->job == SHEET)
+        sheet_comes(b, now);
+    else if (b->job == LAYING)
+        lay_on(b);
+    else if (undressed(b))
+        dress(b, now);
     else {
         b->which = (int8_t)wanted(b);
         b->hops = 0;
         b->heard = now;
         if (b->which == NONE)
             return;
+        if (b->which != ICON && b->picture[b->which].state == STALE) {
+            mix_again(b);
+            return;
+        }
         const web_page_t *page = current(b);
         uint16_t at = b->which == ICON ? page->icon : b->picture[b->which].address;
         if (read_address(page, at, b->loading.url))
@@ -878,13 +938,13 @@ static bool open_large(browser_t *b)
     const web_page_t *page = current(b);
     for (int i = 0; i < page->pictures; i++) {
         const web_picture_t *v = &b->picture[i];
-        if (v->address != page->link || v->state < PHOTO)
+        if (v->address != page->link || v->state < STALE)
             continue;
         stop_job(b);
         b->loading = (web_page_t){0};
         copy_text(b->loading.url, sizeof b->loading.url, b->target);
         b->reload = b->was_home = false;
-        b->kind = v->state == DRAWING ? PNG_DATA : JPEG_DATA;
+        b->kind = v->state == PHOTO ? JPEG_DATA : PNG_DATA;
         image_start(b, page->file, v->file, v->size);
         return true;
     }
@@ -905,15 +965,26 @@ static bool begin_body(browser_t *b, const char *type, const char *data)
         return b->kind != UNKNOWN_DATA;
     }
     html_t *h = &b->work.in.to.html;
-    memset(h, 0, sizeof *h);
-    h->page = &b->loading;
+    if (b->kind == HTML_DATA) {
+        survey_start(h, &b->loading);
+        return true;
+    }
+    html_start(h, &b->loading);
     h->plain = b->kind == PLAIN_DATA;
-    strcpy(h->base, b->loading.url);
     if (b->kind == SEARCH_DATA) {
         asked(h->page->title, sizeof h->page->title, h->page->url);
         json_start(&h->json, search_event, h);
     }
     return true;
+}
+
+static void finished(browser_t *b)
+{
+    const web_page_t *p = &b->loading;
+    if (p->count)
+        commit_page(b);
+    else
+        alert(b, p->search ? T(NO_RESULTS) : p->scripts ? T(SCRIPTS) : T(EMPTY));
 }
 
 static void receive(browser_t *b)
@@ -967,7 +1038,8 @@ static void receive(browser_t *b)
                 json_feed(&h->json, b->work.in.piece, (size_t)n);
             else
                 html_feed(h, b->work.in.piece, n);
-            if (h->error)
+            if (h->error ||
+                (b->kind == HTML_DATA && !os_write(p->file, b->work.in.piece, (size_t)n)))
                 alert(b, T(CARD));
             return;
         }
@@ -976,12 +1048,26 @@ static void receive(browser_t *b)
         if (b->depth == HISTORY)
             drop_oldest(b);
         image_start(b, p->file, 0, b->packed);
-    } else if (!html_finish(h))
+    } else if (b->kind == HTML_DATA) {
+        bool fine = survey_end(h, p, b->received);
+        if (fine && lay_start(b, !p->vain && !b->plain))
+            b->mode = LAYOUT_VIEW;
+        else
+            alert(b, T(CARD));
+    } else if (html_finish(h) == HTML_FAILED)
         alert(b, h->error ? T(CARD) : T(FAILED));
-    else if (!p->count)
-        alert(b, p->search ? T(NO_RESULTS) : p->scripts ? T(SCRIPTS) : T(EMPTY));
     else
-        commit_page(b);
+        finished(b);
+}
+
+/* The rows of a new page, as far as one draw gets. */
+static void lay_new(browser_t *b)
+{
+    flow_t flow = lay_step(b);
+    if (flow == FAILED)
+        alert(b, T(CARD));
+    else if (flow == ENDED)
+        finished(b);
 }
 
 static void choose(browser_t *b, int delta)
@@ -1037,6 +1123,19 @@ static void next_link(browser_t *b, int delta)
         pick(b, link_beside(b, first, delta, false));
 }
 
+static void toggle_colours(browser_t *b)
+{
+    stop_job(b);
+    b->plain = !b->plain;
+    if (b->plain)
+        os_save("plain", "1", 1);
+    else
+        os_forget("plain");
+    current(b)->still = false;
+    b->calm = 0; /* This key asks for work. */
+    b->changed = true;
+}
+
 static bool key(void *app, const os_key_t *k, int64_t now)
 {
     browser_t *b = app;
@@ -1089,7 +1188,10 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         visit(b, p->url, p->search, true);
     else if (code == 'b' && k->kind == OS_PRESS)
         toggle_bookmark(b);
-    else if (!p->image) {
+    else if (code == 'c' && p->styled) {
+        if (k->kind == OS_PRESS)
+            toggle_colours(b);
+    } else if (!p->image) {
         if (k->code == OS_KEY_ENTER && *b->target && k->kind == OS_PRESS) {
             if (!open_large(b))
                 visit(b, b->target, false, false);
@@ -1208,8 +1310,9 @@ static void front(browser_t *b, gfx_surface_t *s)
         label(s, 228, 126, T(GO), Caption, MUTED, GFX_RIGHT, 110);
 }
 
-/* Where the page is from. A selected link shows its destination here, before Enter goes there. */
-static void bar(gfx_surface_t *s, const char *url, bool search, const char *target, int room)
+/* Where the page is from. A selected link shows its destination here, before Enter goes there.
+ * Returns where the text ends. */
+static int bar(gfx_surface_t *s, const char *url, bool search, const char *target, int room)
 {
     char host[ADDRESS];
     int x = LEFT;
@@ -1223,10 +1326,8 @@ static void bar(gfx_surface_t *s, const char *url, bool search, const char *targ
         if (starts(url, "https://"))
             host[strcspn(host, "/?#")] = 0;
     }
-    if (!target || !*target) {
-        fit(x, 14, host, CaptionB, 0xdddddd, room);
-        return;
-    }
+    if (!target || !*target)
+        return x + fit(x, 14, host, CaptionB, 0xdddddd, room);
     const char *to = site(target);
     size_t same = strlen(host);
     /* On the same site only the path is news. */
@@ -1237,7 +1338,7 @@ static void bar(gfx_surface_t *s, const char *url, bool search, const char *targ
     line(s, x, 6.5, x + 3, 10, 1.3, MUTED);
     line(s, x + 3, 10, x, 13.5, 1.3, MUTED);
     x += 8;
-    fit(x, 14, to, CaptionB, WHITE, 212 - x);
+    return x + fit(x, 14, to, CaptionB, WHITE, 212 - x);
 }
 
 /* A small landscape, 13 by 11: a frame, a hill and the sun. */
@@ -1249,25 +1350,38 @@ static void landscape(gfx_surface_t *s, double x, double y, unsigned c, unsigned
     circle(s, x + 9.3, y + 3.8, 1.2, c);
 }
 
-/* A picture in its rows, the first of which is at `y`. Until it is there, a box keeps its place. */
+#include "paint.h"
+
+/* A picture in its rows, the first of which is at `y`. Until it is there, a box keeps its place.
+ * `ground` is the colour of the page around it. */
 static void draw_picture(const browser_t *b, gfx_surface_t *s, const web_picture_t *v, int y,
-                         bool on)
+                         bool on, uint16_t ground)
 {
     int w = v->w, h = v->h;
     y += SHOWN_PAD;
+    if (on && css_contrast(rgb(LINK), ground) < 2)
+        box(s, LEFT - 4, y - 4, w + 8, h + 8, 5, WHITE);
     if (on)
         box(s, LEFT - 3, y - 3, w + 6, h + 6, 4, LINK);
     int from = y < BAR ? BAR - y : 0, to = y + h > GFX_H ? GFX_H - y : h;
     os_file_t *f = b->trail[b->depth - 1].file;
-    bool fine = v->state >= PHOTO && os_seek(f, v->pixels + (uint32_t)(from * w * 2));
+    bool fine = v->state >= STALE && os_seek(f, v->file + v->size + (uint32_t)(from * w * 2));
     for (int i = from; i < to && fine; i++)
         fine = os_read(f, (uint16_t *)s->pixels + (y + i) * GFX_W + LEFT, w * 2u) == w * 2u;
     if (fine)
         return;
-    fill(s, LEFT, y, w, h, EMPTY_BOX);
+    unsigned back = EMPTY_BOX, sign = v->state == LEFT_OUT ? LINK : FAINT;
+    if (ground != rgb(PAPER)) {
+        uint16_t pen = clear_on(ground), tone = css_blend(ground, pen, 1, 10);
+        back = in_full(tone);
+        if (v->state != LEFT_OUT)
+            sign = in_full(css_blend(ground, pen, 2, 5));
+        else if (css_contrast(rgb(LINK), tone) < 3)
+            sign = in_full(pen);
+    }
+    fill(s, LEFT, y, w, h, back);
     if (w >= 20 && h >= 16)
-        landscape(s, LEFT + (w - 13) / 2, y + (h - 11) / 2, v->state == LEFT_OUT ? LINK : FAINT,
-                  EMPTY_BOX);
+        landscape(s, LEFT + (w - 13) / 2, y + (h - 11) / 2, sign, back);
 }
 
 static void draw_row(gfx_surface_t *s, const web_row_t *r, int y, uint16_t selected)
@@ -1331,36 +1445,50 @@ static void read_view(browser_t *b, gfx_surface_t *s)
         image_view(b, s);
         return;
     }
-    clear(s, PAPER);
-    /* What is left of the height goes between the blocks. */
-    int blocks = 0, y = BAR + 3;
-    for (int i = 1; i < b->visible; i++)
-        blocks += b->row[i].start;
-    int gap = blocks > 2 ? 9 / blocks : 4;
-    for (int i = 0; i < b->visible; i++, y += ROW_H) {
-        const web_row_t *r = &b->row[i];
-        if (i && r->start)
-            y += gap;
-        if (r->picture && !first_span(b, i))
-            draw_picture(b, s, &b->picture[r->picture - 1], y - r->part * ROW_H,
-                         p->link && r->span[0].link == p->link);
-        draw_row(s, r, y, p->link);
+    css_look_t look[CSS_LOOKS];
+    bool own = p->worn;
+    if (own && !looks_read(p, look)) {
+        cache_lost(b);
+        return;
     }
+    int at[VISIBLE], gap = place_rows(b, at);
+    if (own)
+        draw_grounds(b, s, look, at, gap);
+    else
+        clear(s, PAPER);
+    for (int i = 0; i < b->visible; i++) {
+        const web_row_t *r = &b->row[i];
+        if (r->picture && !first_span(b, i))
+            draw_picture(b, s, &b->picture[r->picture - 1], at[i] - r->part * ROW_H,
+                         p->link && r->span[0].link == p->link, own ? r->ground : rgb(PAPER));
+    }
+    for (int i = 0; i < b->visible; i++)
+        if (own)
+            styled_row(s, &b->row[i], look, at[i], p->link);
+        else
+            draw_row(s, &b->row[i], at[i], p->link);
     if (p->count > VISIBLE) {
         int room = GFX_H - BAR - 6, size = room * VISIBLE / p->count;
         if (size < 8)
             size = 8;
-        box(s, 235, BAR + 3 + p->top * (room - size) / (p->count - VISIBLE), 2, size, 1, 0xa6abb1);
+        unsigned tone =
+            own ? in_full(css_blend(look->paper, clear_on(look->paper), 2, 5)) : 0xa6abb1;
+        box(s, 235, BAR + 3 + p->top * (room - size) / (p->count - VISIBLE), 2, size, 1, tone);
     }
     fill(s, 0, 0, GFX_W, BAR, BLACK);
     /* The keys show until somebody starts reading. */
-    bool keys = !p->link && (!p->top || p->top == p->body);
+    bool keys = !p->link && (!p->top || p->top == p->body), colours = keys && p->styled;
     int w = width(T(ADDRESS), Caption);
-    bar(s, p->url, p->search, b->target, keys ? 200 - w - 20 - LEFT : 220);
-    if (keys) {
+    int end = bar(s, p->url, p->search, b->target,
+                  colours ? COLOURS_X - 10 - LEFT
+                  : keys  ? 200 - w - 20 - LEFT
+                          : 220);
+    if (colours)
+        look_keys(s, end, !b->plain);
+    else if (keys)
         words(s, 200 - w, 14, T(ADDRESS), (int)strlen(T(ADDRESS)), Caption, MUTED);
+    if (keys)
         words(s, 209, 14, "B", 1, Caption, MUTED);
-    }
     if (keys || b->saved)
         star(s, 226, 10.5, b->saved, b->saved ? WHITE : MUTED);
 }
@@ -1395,15 +1523,25 @@ static void busy_line(gfx_surface_t *s, int64_t now)
 static int64_t reading(browser_t *b, gfx_surface_t *s, int64_t now)
 {
     /* Sooner than asked means a key, or something that covered the screen. */
-    bool all = b->changed || now < b->due;
+    bool all = b->changed || now < b->due, busy = b->job == SHEET || b->job == LAYING;
     if (!all && now >= b->calm)
         work_on(b, now);
-    if (all || b->changed)
+    if (b->mode != READ_VIEW)
+        return OS_NEVER;
+    bool still_busy = b->job == SHEET || b->job == LAYING;
+    if (all || b->changed || (busy && !still_busy))
         read_view(b, s);
     b->changed = false;
     b->due = OS_NEVER;
-    if (b->mode == READ_VIEW && (b->job != IDLE || wanted(b) != NONE))
-        b->due = now + FRAME > b->calm ? now + FRAME : b->calm;
+    if (b->mode != READ_VIEW)
+        return b->due;
+    if (still_busy)
+        busy_line(s, now);
+    if (b->job != IDLE || undressed(b) || wanted(b) != NONE) {
+        b->due = b->job == LAYING ? now + 1 : now + FRAME;
+        if (b->due < b->calm)
+            b->due = b->calm;
+    }
     return b->due;
 }
 
@@ -1414,6 +1552,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         receive(b);
     else if (b->mode == IMAGE_VIEW)
         image_step(b);
+    if (b->mode == LAYOUT_VIEW)
+        lay_new(b);
     if (b->mode == HOME_VIEW)
         front(b, s);
     else if (b->mode == READ_VIEW) {
@@ -1434,9 +1574,9 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         if (b->received >= 1024)
             snprintf(detail, sizeof detail, "%d KB", (int)(b->received / 1024));
         message_page(s, b->loading.url, b->loading.search,
-                     b->mode == REQUEST_VIEW ? T(LOADING) : T(PICTURE), detail, T(CANCEL));
+                     b->mode == IMAGE_VIEW ? T(PICTURE) : T(LOADING), detail, T(CANCEL));
         busy_line(s, now);
-        return now + FRAME;
+        return b->mode == LAYOUT_VIEW ? now + 1 : now + FRAME;
     }
     return OS_NEVER;
 }

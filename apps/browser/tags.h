@@ -242,17 +242,22 @@ static void open_picture(html_t *p, uint16_t address_at, uint16_t link, int w, i
     else
         w = LINE_W, h = SHOWN_H;
     int rows = (h + 2 * SHOWN_PAD + LINE_H - 1) / LINE_H;
+    const char *url = p->links + address_at - 1;
     /* Rather a slightly smaller picture than a row that it hardly touches. */
     if (rows > 1 && h + 2 * SHOWN_PAD - (rows - 1) * LINE_H < LINE_H / 2) {
         int lower_h = --rows * LINE_H - 2 * SHOWN_PAD;
         w = (w * lower_h + h / 2) / h;
         h = lower_h;
     }
-    p->table[page->pictures++] = (web_picture_t){.address = address_at,
+    if (p->css)
+        p->held = *css_top(p->css);
+    p->table[page->pictures++] = (web_picture_t){.name = hash(url, strlen(url), HASH_START),
+                                                 .address = address_at,
                                                  .row = (uint16_t)page->count,
+                                                 .paper = p->css ? around(p)->paper : rgb(PAPER),
                                                  .w = (uint8_t)(w ? w : 1),
                                                  .h = (uint8_t)h,
-                                                 .rows = (uint8_t)rows};
+                                                 .rows = (unsigned)rows & 15};
     p->open = page->pictures;
     p->open_link = link;
     p->part = 0;
@@ -318,7 +323,7 @@ static void picture_tag(html_t *p, const char *at)
         p->page->count + SHOWN_ROWS < MAX_ROWS) {
         uint16_t own = keep_address(p, url, ADDRESS_SPACE);
         if (own) {
-            end_line(p);
+            break_line(p);
             /* A page about the picture is no better than the picture. */
             const char *to = link ? p->links + link - 1 : "";
             size_t path = path_end(to);
@@ -335,16 +340,16 @@ static void picture_tag(html_t *p, const char *at)
         wait_with(p, AS_WORDS, *alt ? alt : T(PICTURE));
         p->weak = !*alt;
     } else if (!fine) {
-        end_line(p);
+        break_line(p);
         if (*alt)
             wait_with(p, AS_NOTE, alt);
     } else {
         manner_t was = p->as;
-        end_line(p);
+        break_line(p);
         p->as = (manner_t){.style = IMAGE_TEXT, .start = was.start, .bullet = true};
         set_link(p, url);
         phrase(p, *alt ? alt : T(PICTURE));
-        end_line(p);
+        break_line(p);
         p->as = was;
         p->as.start = false;
     }
