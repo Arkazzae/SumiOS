@@ -736,11 +736,16 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
         /* The card's version is copied only if an official app
          * has its id and size. */
         library_cover_file_t f;
-        uint32_t size = library_cover_file(&s->library, k, &f) ? f.size : 0;
-        if (!named(id, size)) {
-            int installed = a.installed ? catalog_find(&s->library.catalog, id) : -1;
-            return installed < 0 ? answer : launch(installed, false, work, app, package);
-        }
+        uint32_t size = library_card_file(&s->library, k, &f) ? f.size : 0;
+        int installed = a.installed ? catalog_find(&s->library.catalog, id) : -1;
+        bool copy = named(id, size);
+        if (!copy && installed < 0)
+            return answer;
+        /* The version in flash goes only for one that may start. */
+        if (installed >= 0 && (!copy || inspect(k, id, work)))
+            return launch(installed, false, work, app, package);
+        if (installed >= 0)
+            before = s->library.catalog.first[installed];
     }
     int f = -1;
     card_start(work);

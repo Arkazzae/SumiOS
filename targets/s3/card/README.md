@@ -157,7 +157,8 @@ hostile app.
   the copy the bytes in flash are hashed again.
 - **With the switch off or a reserved id** only a file whose id and size the
   official list names is copied. Any other is not read, and the version in
-  flash opens if that one may start.
+  flash opens if that one may start. When one is in flash, the library first
+  hashes the card's file, so only an official build takes its place.
 - **The word stays only if the build got to flash.** Without room or without
   the card, `permit_undo` puts the list back, so the build it was to replace
   still opens.

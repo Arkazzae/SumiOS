@@ -775,6 +775,41 @@ static void superseded(void)
     s3_apps_start(&board, 50);
 }
 
+/* A newer build of an official app on the card while flash has the one before.
+ * Nobody is asked: the list, or the table of a new system, has the answer. */
+static void updated(void)
+{
+    static _Alignas(4) uint8_t old[SMALL], next[SMALL], same[SMALL], foreign[SMALL];
+    const os_app_t *app;
+    version(old, "alpha", "1.1.0", 0x11);
+    version(same, "alpha", "1.1.0", 0x12);
+    version(next, "alpha", "1.2.0", 0x13);
+    version(foreign, "alpha", "1.3.0", 0x14);
+    for (int i = 0; i < 4; ++i) {
+        const uint8_t *file = i % 2 ? same : next;
+        list[0] = (listed_t){old, SMALL, "alpha"};
+        list_count = 1;
+        only_alpha(old);
+        CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+        /* The old one may still be on the list or not any more. */
+        list[i / 2] = (listed_t){file, SMALL, "alpha"};
+        list_count = i / 2 + 1;
+        files[0].data = file;
+        files[0].changed++;
+        CHECK(s3_apps_look(work, false));
+        CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+        CHECK(pin_of(file, SMALL) && s3_apps_app(find("alpha"), "en").flash);
+    }
+    /* Bytes of nobody's with a size that is named do not cost the owner the
+     * version that runs. */
+    files[0].data = foreign;
+    files[0].changed++;
+    CHECK(s3_apps_look(work, false));
+    long before = programs + erases;
+    CHECK_EQ(open_app("alpha", &app), S3_APPS_READY);
+    CHECK(pin_of(same, SMALL) && programs + erases == before);
+}
+
 /* Bytes that came over USB, with no card. */
 static void installing(void)
 {
@@ -1726,6 +1761,7 @@ int main(void)
     opening();
     replaced();
     superseded();
+    updated();
     installing();
     newest();
     portal();
