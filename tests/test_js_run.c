@@ -170,6 +170,15 @@ static void test_hostile(void)
         {"Array(1.5)", "! RangeError: Invalid array length\n"},
         {"Object.setPrototypeOf(Object.prototype, {})", "! TypeError: Cyclic object value\n"},
         {"'x'.repeat(1e9)", "! RangeError: Number out of range\n"},
+    /* A call that needs much of the stack only when the one inside of it has filled the rest. */
+#define TEN "0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
+        {"const kept = [], h = (...a) => a.length; function big(i) { kept.push([i, i]); return "
+         "h(" TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN TEN
+         "1) } for (let i = 0;; i++) if (big(i) != 121) print('wrong')",
+         "! out of memory\n"},
+        {"const kept = [], s = 'some text'; for (let i = 0;; i++) kept.push(s.replace(/t/g, '<$&>' "
+         "+ i))",
+         "! out of memory\n"},
         /* patterns, and what promises and the library do for ever */
         {"/(x+x+)+y/.test('x'.repeat(32))", "! RangeError: This takes too long\n"},
         {"/(?:a|b)*c/.test('ab'.repeat(20000))", "! out of memory\n"},

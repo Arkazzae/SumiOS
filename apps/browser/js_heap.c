@@ -297,6 +297,7 @@ void js_collect(js_vm_t *vm, bool drop)
         vm->code = (js_code_t *)(void *)cell(vm, vm->fp[F_CODE]);
         vm->pc = vm->code->byte + pc;
     }
+    js_set_limit(vm);
     vm->near_of = vm->length_of = V_NONE;
     vm->collections++;
     uint32_t live =
@@ -342,7 +343,7 @@ bool js_check(const js_vm_t *vm)
     for (const val_t *v = vm->sp; v < vm->top; v++)
         if (!right(vm, *v))
             return false;
-    return at == vm->free;
+    return at == vm->free && vm->free <= vm->limit;
 }
 
 /* --- Names --- */

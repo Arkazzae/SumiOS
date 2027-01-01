@@ -328,7 +328,8 @@ static inline bool call_closure(js_vm_t *vm, uint32_t count, uint32_t size)
     return true;
 }
 
-/* The machine is in the call at fp again. */
+/* The machine is in the call at fp again. What ran in between may have needed less of the stack
+ * than this call can, and then there can be cells now where its stack would go. */
 static inline void back_in(js_vm_t *vm, val_t *fp, uint32_t at)
 {
     js_code_t *code = (js_code_t *)(void *)cell(vm, fp[F_CODE]);
@@ -337,6 +338,10 @@ static inline void back_in(js_vm_t *vm, val_t *fp, uint32_t at)
     vm->pc = code->byte + at;
     vm->local = fp - code->locals;
     vm->limit = (char *)(vm->local - code->stack);
+    if (vm->limit < vm->free) {
+        vm->step = STEP_ROOM;
+        vm->wanted = 0;
+    }
 }
 
 bool js_replace(js_vm_t *vm, val_t *at, unsigned library, val_t with)
@@ -404,13 +409,13 @@ static bool caught(js_vm_t *vm)
         fp = js_caller(vm, fp);
     fp[F_SCOPE] = h[0];
     vm->handler = (uint32_t)to_int(h[1]);
+    vm->step = STEP_ON;
     back_in(vm, fp, (uint32_t)to_int(h[2]));
     h += 2;
     *h = vm->root[ROOT_THROWN];
     vm->root[ROOT_THROWN] = V_UNDEFINED;
     vm->sp = h;
     vm->in_call = 0;
-    vm->step = STEP_ON;
     return true;
 }
 
@@ -2390,6 +2395,8 @@ returned:
     case ALL_DONE:
         return RUN_DONE;
     case CALL_AGAIN:
+        if (vm->step && !make_room(vm))
+            return RUN_TROUBLE;
         goto call_again;
     default:
         if (vm->step)
@@ -2607,8 +2614,9 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
         }
         js_step_t step = vm->step;
         vm->step = STEP_ON;
-        if (step == STEP_CALLED || (step == STEP_ROOM && make_room(vm)) ||
-            (step == STEP_THROW && caught(vm)))
+        if (step == STEP_THROW && caught(vm))
+            step = vm->step == STEP_ROOM ? STEP_ROOM : STEP_CALLED;
+        if (step == STEP_CALLED || (step == STEP_ROOM && make_room(vm)))
             continue;
         vm->step = step == STEP_THROW ? STEP_THROW : STEP_DEAD;
         forget_calls(vm);
