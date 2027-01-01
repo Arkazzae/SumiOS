@@ -171,6 +171,10 @@ static void test_refused(void)
         {"#", "a stray # at 0"},
         {"a}", "a } without its { at 1"},
         {"try{}", "try without catch or finally at 5"},
+        {"if(a)let b", "a declaration needs { around it here at 5"},
+        {"if(a);else class b{}", "a declaration needs { around it here at 10"},
+        {"while(a)function b(){}", "a declaration needs { around it here at 8"},
+        {"a:const b=1", "a declaration needs { around it here at 2"},
     };
     for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++)
         expect(pairs[i][0], pairs[i][1], false);

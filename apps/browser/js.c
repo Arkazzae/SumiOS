@@ -1599,6 +1599,16 @@ static uint32_t statements(js_t *j)
     return n;
 }
 
+/* What is the whole body of an if, a loop or a label declares nothing, or nobody could use it. Only
+ * an old function can stand there, and not in a loop. */
+static void single(js_t *j, bool loop)
+{
+    bool line;
+    if (j->t == T_CONST || j->t == T_CLASS || lets(j) || (loop && j->t == T_FUNCTION) ||
+        (j->t == T_ASYNC && ahead(j, 1, &line) == T_FUNCTION && !line))
+        failed(j, "a declaration needs { around it here");
+}
+
 /* As a statement of its own, so that between two of them only statement() takes stack. */
 static void block(js_t *j)
 {
@@ -1801,14 +1811,17 @@ static void statement(js_t *j)
             push(j, N_IF, 0, 2, here(j));
             next(j);
             condition(j);
+            single(j, false);
             statement(j);
             again = false;
             if (j->t == T_ELSE && !j->error) {
                 j->open->kids = 3;
                 next(j);
                 again = j->t == T_IF;
-                if (!again)
+                if (!again) {
+                    single(j, false);
                     statement(j);
+                }
             }
         }
         while (j->open != open) {
@@ -1818,6 +1831,7 @@ static void statement(js_t *j)
         break;
     case T_FOR:
         t = head(j, &op);
+        single(j, true);
         statement(j);
         emit(j, t, op, t == N_FOR ? 4 : 3, at);
         break;
@@ -1825,11 +1839,13 @@ static void statement(js_t *j)
     case T_WITH:
         next(j);
         condition(j);
+        single(j, true);
         statement(j);
         emit(j, t == T_WHILE ? N_WHILE : N_WITH, 0, 2, at);
         break;
     case T_DO:
         next(j);
+        single(j, true);
         statement(j);
         want(j, T_WHILE, "do without while");
         condition(j);
@@ -1903,6 +1919,7 @@ static void statement(js_t *j)
         value(j, LIST);
         if (j->t == T_COLON && j->out == j->node + before + 1 && j->out[-1].kind == N_NAME) {
             next(j);
+            single(j, false);
             statement(j);
             emit(j, N_LABEL, 0, 2, at);
             break;

@@ -1917,7 +1917,10 @@ next:
             return RUN_TROUBLE;
         NEXT(4);
     CASE(FIRST_GLOBAL):
-        lexical(vm, NAME(two(pc + 1)))[1] = *sp++;
+        v = NAME(two(pc + 1));
+        if (!(at = lexical(vm, v)))
+            STEP(too_early(vm, v));
+        at[1] = *sp++;
         NEXT(3);
     CASE(CONSTANT_SET):
         STEP(js_throw(vm, B_TYPE_ERROR, "Assignment to constant variable.", V_NONE));
@@ -2306,11 +2309,14 @@ next:
             return RUN_MORE;
         switch (*pc) {
         case OP_CALL:
-            if (call_closure(vm, pc[1], 2) || call_native(vm, pc[1]))
+            n = pc[1];
+            if (call_closure(vm, (uint32_t)n, 2) || call_native(vm, (uint32_t)n))
                 goto load;
-            if (vm->step && (vm->step != STEP_ROOM || !make_room(vm)))
+            /* A collection moves the code, so pc is not what it was. */
+            if ((vm->step && (vm->step != STEP_ROOM || !make_room(vm))) ||
+                !call(vm, (uint32_t)n, DO_PUSH, 0, 2))
                 return RUN_TROUBLE;
-            STEP(call(vm, pc[1], DO_PUSH, 0, 2));
+            goto load;
         case OP_NEW:
             STEP(call(vm, pc[1], DO_NEW, 0, 2));
         case OP_CALL_ARRAY:
