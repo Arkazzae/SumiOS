@@ -1,0 +1,107 @@
+function function function
+now
+TypeError: Failed to fetch true
+TypeError: Failed to fetch true
+TypeError: Failed to fetch true
+TypeError: Failed to fetch true
+TypeError
+own
+false
+heard abort true
+on
+true
+0 0 [] true 4 4 null []
+x readystatechange
+x on readystatechange true 1 0
+1
+z readystatechange
+z on readystatechange true 1 0
+NetworkError: NetworkError true
+a readystatechange
+a on readystatechange true 1 0
+a abort
+a on abort true 0 0
+a loadend
+a on loadend true 0 0
+0
+InvalidStateError: InvalidStateError true
+InvalidStateError: InvalidStateError true
+TypeError: Class constructor XMLHttpRequest cannot be invoked without 'new' true
+mine data.json?m
+stop canceled
+load
+< https://example.org/a/data.json?a=1
+true 200 [] https://example.org/a/data.json?a=1 basic false application/json; charset=utf-8 false false
+number complete
+Zażółć 3 null 3
+< https://example.org/a/data.json
+76 {"name": "Zażółć", "list": [1, 2.5, {"a": null}], "text": "\ud83d\ude00\n"}
+< https://example.org/a/none
+false 404 [] https://example.org/a/none basic false null false false
+SyntaxError: This is not valid JSON true
+< https://other.example/x
+TypeError: Failed to fetch true
+TypeError: Failed to fetch true
+TypeError: Failed to fetch true
+< https://other.example/?q
+TypeError: Failed to fetch true
+< https://example.org/a/later
+< https://example.org/a/data.json?r
+true 200 [] https://example.org/a/data.json?r basic false application/json; charset=utf-8 false false
+< https://example.org/a/data.json?u
+https://example.org/a/data.json?u
+< https://example.org/a/data.json?0
+0 Zażółć
+AbortError true
+< https://example.org/a/data.json?c
+200
+why
+< https://example.org/a/data.json?x
+x readystatechange
+x on readystatechange true 4 200
+x load
+true 76 https://example.org/a/data.json?x application/json; charset=utf-8 null "content-type: application/json; charset=utf-8\r\n"
+x on load true 4 200
+x loadend
+x on loadend true 4 200
+< https://example.org/a/data.json?y
+Zażółć true
+< https://other.example/z
+z readystatechange
+z on readystatechange true 4 0
+z error
+z on error true 4 0
+z loadend
+z on loadend true 4 0
+post 0
+< https://example.org/a/none
+none 404 null
+< https://example.org/a/later
+< https://example.org/a/data.json?m
+mine 76 true
+< https://example.org/a/data.json?g
+again https://example.org/a/data.json?g
+< https://example.org/a/data.json
+< https://example.org/a/data.json
+< https://example.org/a/none
+< https://other.example/
+other Network Error
+post Network Error
+< https://example.org/a/later
+< https://example.org/a/data.json?1
+1 Zażółć
+end
+< https://example.org/a/data.json?2
+again https://example.org/a/data.json?2
+< https://example.org/a/data.json?1
+again https://example.org/a/data.json?1
+over 0
+get 200 application/json; charset=utf-8 76
+json 200 application/json; charset=utf-8 76
+none 404
+later 1 0
+<!DOCTYPE html><html><head><title>t</title></head><body>
+
+
+
+</body></html>

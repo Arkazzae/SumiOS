@@ -542,6 +542,12 @@ static uint32_t new_name(js_names_t *names, uint32_t at, uint32_t size)
     return i;
 }
 
+bool js_names_room(js_vm_t *vm)
+{
+    const js_names_t *names = (const js_names_t *)(const void *)cell(vm, vm->root[ROOT_NAMES]);
+    return names->used < names->room || names->free || more_names(vm);
+}
+
 val_t js_intern(js_vm_t *vm, const char *p, uint32_t n, uint32_t at, unsigned flags)
 {
     if (!(flags & (NAME_PRIVATE | NAME_SHARED))) {
@@ -561,11 +567,9 @@ val_t js_intern(js_vm_t *vm, const char *p, uint32_t n, uint32_t at, unsigned fl
                 return NAME(id - 1 + NAMES_FIXED);
         }
     }
-    if (names->used == names->room && !names->free) {
-        if (!more_names(vm))
-            return V_NONE;
-        names = (js_names_t *)(void *)cell(vm, vm->root[ROOT_NAMES]);
-    }
+    if (!js_names_room(vm))
+        return V_NONE;
+    names = (js_names_t *)(void *)cell(vm, vm->root[ROOT_NAMES]);
     if (at == ~0u) {
         char *copy = js_bytes(vm, C_STRING, n);
         if (!copy)
@@ -588,12 +592,9 @@ val_t js_intern(js_vm_t *vm, const char *p, uint32_t n, uint32_t at, unsigned fl
 
 val_t js_symbol(js_vm_t *vm, val_t description)
 {
+    if (!js_names_room(vm))
+        return V_NONE;
     js_names_t *names = (js_names_t *)(void *)cell(vm, vm->root[ROOT_NAMES]);
-    if (names->used == names->room && !names->free) {
-        if (!more_names(vm))
-            return V_NONE;
-        names = (js_names_t *)(void *)cell(vm, vm->root[ROOT_NAMES]);
-    }
     js_text_t t = js_text(vm, description);
     char *copy = js_bytes(vm, C_STRING, t.n);
     if (!copy)

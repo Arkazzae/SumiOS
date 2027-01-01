@@ -1597,6 +1597,7 @@ FUNCTION(map) /* and what else is made by a function of the library */
                                   : id == B_EVENT    ? LIB_event
                                   : id == B_OBSERVER ? LIB_observer
                                   : id == B_PARAMS   ? LIB_params
+                                  : id == B_REQUEST  ? LIB_base
                                                      : LIB_collection)
                    : V_NONE;
 }
@@ -2216,19 +2217,21 @@ static const js_fixed_t internal_table[] = {
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_exec_from},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_goes_over},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_send},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_settle},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_wait},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_resolved},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_ask},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_seek},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_keys},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
-    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_settle},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_find},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_walk},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_is_array},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_listen_to},
-    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_wait},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_changed},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_joining},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
@@ -2238,9 +2241,15 @@ static const js_fixed_t internal_table[] = {
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_quote},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_fire},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_EVENT},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_NODE},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_PAGE},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_begin},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_behind},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_soon},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_json_parse},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_header},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_response},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_named},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_apply},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_define},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_define_all},
@@ -2252,9 +2261,7 @@ static const js_fixed_t internal_table[] = {
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_list},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_min},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_parse_html},
-    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_send},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_has_own},
-    {0, FIXED_BUILTIN, KEY_HIDDEN, B_NODE},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_copy},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_write},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_FUNCTION},
@@ -2268,8 +2275,11 @@ static const js_fixed_t internal_table[] = {
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_describe},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_go_on},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_ITERATOR_PROTO},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_lower},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_ERROR},
 };
 static const js_fixed_t global_table[] = {
+    {A_AbortController, FIXED_LIBRARY, KEY_HIDDEN | KEY_PAIR | KEY_CONST, LIB_aborters},
     {A_Array, FIXED_BUILTIN, KEY_HIDDEN, B_ARRAY},
     {A_Boolean, FIXED_BUILTIN, KEY_HIDDEN, B_BOOLEAN},
     {A_Comment, FIXED_ATTRIBUTE, KEY_HIDDEN, FIXED_CLASS + A_n_comment},
@@ -2314,6 +2324,7 @@ static const js_fixed_t global_table[] = {
     {A_URLSearchParams, FIXED_BUILTIN, KEY_HIDDEN, B_PARAMS},
     {A_WeakMap, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_MAP},
     {A_WeakSet, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_SET},
+    {A_XMLHttpRequest, FIXED_BUILTIN, KEY_HIDDEN, B_REQUEST},
     {A_addEventListener, FIXED_LIBRARY, KEY_HIDDEN, LIB_listen},
     {A_alert, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
     {A_atob, FIXED_NATIVE, KEY_HIDDEN, FN_atob},
@@ -2332,6 +2343,7 @@ static const js_fixed_t global_table[] = {
     {A_encodeURI, FIXED_NATIVE, KEY_HIDDEN, FN_encode_uri},
     {A_encodeURIComponent, FIXED_NATIVE, KEY_HIDDEN, FN_encode},
     {A_escape, FIXED_NATIVE, KEY_HIDDEN, FN_escape},
+    {A_fetch, FIXED_LIBRARY, KEY_HIDDEN, LIB_fetch},
     {A_focus, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
     {A_frames, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
     {A_getComputedStyle, FIXED_NATIVE, KEY_HIDDEN, FN_computed_style},
@@ -2479,6 +2491,34 @@ static const js_fixed_t params_proto_table[] = {
     {A_toString, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_text},
     {A_values, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_values},
     {A_symbol_iterator, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_pairs},
+};
+static const js_fixed_t request_table[] = {
+    {A_DONE, FIXED_INT, KEY_HIDDEN | KEY_CONST, 4},
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_XMLHttpRequest},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_REQUEST_PROTO},
+};
+static const js_fixed_t request_proto_table[] = {
+    {A_DONE, FIXED_INT, KEY_HIDDEN | KEY_CONST, 4},
+    {A_abort, FIXED_LIBRARY, KEY_HIDDEN, LIB_abort},
+    {A_addEventListener, FIXED_LIBRARY, KEY_HIDDEN, LIB_listen},
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_REQUEST},
+    {A_getAllResponseHeaders, FIXED_LIBRARY, KEY_HIDDEN, LIB_headers_of},
+    {A_getResponseHeader, FIXED_LIBRARY, KEY_HIDDEN, LIB_header_of},
+    {A_open, FIXED_LIBRARY, KEY_HIDDEN, LIB_open},
+    {A_overrideMimeType, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_readyState, FIXED_INT, KEY_HIDDEN, 0},
+    {A_removeEventListener, FIXED_LIBRARY, KEY_HIDDEN, LIB_unlisten},
+    {A_response, FIXED_NAME, KEY_HIDDEN, NAME_EMPTY},
+    {A_responseText, FIXED_NAME, KEY_HIDDEN, NAME_EMPTY},
+    {A_responseType, FIXED_NAME, KEY_HIDDEN, NAME_EMPTY},
+    {A_responseURL, FIXED_NAME, KEY_HIDDEN, NAME_EMPTY},
+    {A_send, FIXED_LIBRARY, KEY_HIDDEN, LIB_send_out},
+    {A_setRequestHeader, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_status, FIXED_INT, KEY_HIDDEN, 0},
+    {A_statusText, FIXED_NAME, KEY_HIDDEN, NAME_EMPTY},
+    {A_timeout, FIXED_INT, KEY_HIDDEN, 0},
+    {A_withCredentials, FIXED_INT, KEY_HIDDEN, 0},
 };
 static const js_fixed_t math_table[] = {
     {'E', FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_E},
@@ -2894,8 +2934,7 @@ static const js_fixed_t node_proto_table[] = {
     {A_parentElement, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_parent_element},
     {A_parentNode, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_parent},
     {A_prepend, FIXED_NATIVE, KEY_HIDDEN, FN_prepend},
-    {A_previousElementSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST,
-     FN_previous_element},
+    {A_previousElementSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_previous_element},
     {A_previousSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_previous_sibling},
     {A_querySelector, FIXED_NATIVE, KEY_HIDDEN, FN_query},
     {A_querySelectorAll, FIXED_NATIVE, KEY_HIDDEN, FN_query_all},
@@ -3146,6 +3185,7 @@ static const struct {
     [B_STORAGE] = {T(storage), B_OBJECT_PROTO, -1},
     PAIR(B_URL, url, B_FUNCTION_PROTO, FN_url),
     PAIR(B_PARAMS, params, B_FUNCTION_PROTO, FN_params),
+    PAIR(B_REQUEST, request, B_FUNCTION_PROTO, FN_request),
     [B_LOCATION] = {T(location), B_URL_PROTO, -1},
     [B_PAGE] = {nothing_table, 0, B_OBJECT_PROTO, -1}, /* or the document of a page */
 };

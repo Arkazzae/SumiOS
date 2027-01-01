@@ -14,9 +14,12 @@ typedef struct {
     const char *html;
     size_t size;
     FILE *out;
-    char *source[8]; /* of its scripts that come from files */
+    char *source[100]; /* of its scripts that come from files, and what its requests get */
     int sources;
-    int32_t clock; /* what it waited for its timers */
+    int32_t clock;          /* what it waited for its timers */
+    const js_got_t *answer; /* to every request, or NULL */
+    js_gets_t went;         /* with that */
+    int asked;
 } page_t;
 
 static void print(void *of, const char *text, size_t size)
@@ -55,17 +58,44 @@ static double now(void *of)
 static const char *script(void *of, const char *address, size_t n, size_t *size)
 {
     page_t *page = of;
-    char path[200];
+    char path[1000];
     snprintf(path, sizeof path, "tests/js/page/%.*s", (int)n, address);
     FILE *f = memchr(address, '/', n) ? NULL : fopen(path, "rb");
     if (!f)
         return NULL;
-    CHECK(page->sources < 8);
+    CHECK(page->sources < 100);
     char *text = aligned_alloc(16, 4096);
     memset(text, 0, 4096);
     *size = fread(text, 1, 4000, f);
     fclose(f);
     return page->source[page->sources++] = text;
+}
+
+/* As in page.c: a file for an address in the folder of the page, and 404 when there is none. What
+ * has `later` in its address comes the next time, and another computer cannot be reached. */
+static js_gets_t get(void *of, const char *address, size_t n, js_got_t *got)
+{
+    static const char near[] = "https://example.org/a/";
+    const size_t skip = sizeof near - 1;
+    page_t *page = of;
+    page->asked++;
+    if (page->answer) {
+        *got = *page->answer;
+        return page->went;
+    }
+    fprintf(page->out, "< %.*s\n", (int)n, address);
+    for (size_t i = 0; i + 5 <= n; i++)
+        if (!memcmp(address + i, "later", 5))
+            return JS_LATER;
+    if (n <= skip || memcmp(address, near, skip))
+        return JS_BROKEN;
+    const char *query = memchr(address, '?', n);
+    n = query ? (size_t)(query - address) : n;
+    got->text = script(of, address + skip, n - skip, &got->size);
+    got->status = got->text ? 200 : 404;
+    got->type =
+        n > 5 && !memcmp(address + n - 5, ".json", 5) ? "application/json; charset=utf-8" : "";
+    return JS_GIVEN;
 }
 
 static void go(void *of, const char *address, size_t n, uint32_t form)
@@ -77,7 +107,9 @@ static void go(void *of, const char *address, size_t n, uint32_t form)
         fprintf(page->out, "> form %u\n", form);
 }
 
-#define CALLS .print = print, .now = now, .write = put, .entity = entity, .script = script, .go = go
+#define CALLS                                                                                      \
+    .print = print, .now = now, .write = put, .entity = entity, .script = script, .go = go,        \
+    .get = get
 static const js_host_t host = {CALLS}, saving = {CALLS, .copy = copy};
 
 /* Everything that there is to do, with the timers of three seconds when the page is there. False
@@ -251,7 +283,8 @@ static char *file(const char *name, const char *end, size_t *size)
  * as in the file beside it. */
 static void test_pages(void)
 {
-    static const char *const names[] = {"nodes", "attributes", "selectors", "events", "window"};
+    static const char *const names[] = {"nodes",  "attributes", "selectors",
+                                        "events", "window",     "requests"};
     static const size_t pieces[] = {1, 50, 4096};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
         size_t size, length;
@@ -272,7 +305,7 @@ static void test_pages(void)
  * page that can be written. */
 static void test_halfway(void)
 {
-    static const char *const names[] = {"nodes", "attributes", "events", "window"};
+    static const char *const names[] = {"nodes", "attributes", "events", "window", "requests"};
     char *made;
     size_t length, size;
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
@@ -340,11 +373,146 @@ static void test_clicks(void)
     free(made);
 }
 
+/* What the web sends can be anything, and is asked for once. */
+static void test_requests(void)
+{
+#define FETCH(what)                                                                                \
+    "<script>fetch('x').then(r => r." what ").then(print, e => print(e.name))</script>"
+#define LETTERS "text().then(t => [t.length, ...[...t].map(c => c.charCodeAt(0))].join())"
+#define BODY(letters)                                                                              \
+    .text = letters "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0",            \
+    .size = sizeof letters - 1
+    static const struct {
+        const char *html;
+        js_got_t answer;
+        const char *prints;
+    } cases[] = {
+        {FETCH(LETTERS), {BODY("ab")}, "2,97,98\n"},
+        {FETCH(LETTERS), {BODY("")}, "0\n"},
+        {FETCH(LETTERS), {BODY("a")}, "1,97\n"},
+        {FETCH(LETTERS), {BODY("a\0b")}, "3,97,0,98\n"},
+        {FETCH(LETTERS), {BODY("\xef\xbb\xbf\xc5\xbc")}, "1,380\n"},
+        {FETCH(LETTERS), {BODY("\xef\xbb\xbf")}, "0\n"},
+        /* What broken letters mean is open, but it ends. The last one reads zeros. */
+        {FETCH(LETTERS), {BODY("\xff a")}, "2,57154\n"},
+        {FETCH(LETTERS), {BODY("a\xc5")}, "2,97,320\n"},
+        {FETCH("json()"), {BODY("\xef\xbb\xbf 7 ")}, "7\n"},
+        {FETCH("json()"), {BODY("")}, "SyntaxError\n"},
+        {FETCH("json()"), {BODY("7\0")}, "SyntaxError\n"},
+        {FETCH("json().then(v => v.a[1].length)"), {BODY("{\"a\": [1, \"\xc5\"]}")}, "1\n"},
+        {FETCH("status"), {BODY("a"), .status = -1}, "-1\n"},
+        {FETCH("headers.get('content-type')"), {BODY("a"), .type = "a/b"}, "a/b\n"},
+        {FETCH("headers.get('content-type')"), {BODY("a"), .type = "x"}, "x\n"},
+        {FETCH("headers.get('content-type').length"),
+         {BODY("a"),
+          .type =
+              "a type that is longer than what the machine keeps of it, as nobody needs to know "
+              "more than that about what comes"},
+         "100\n"},
+        {FETCH("status"), {.text = NULL, .size = (size_t)1 << 24}, "TypeError\n"},
+    };
+    char *made;
+    size_t length;
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++)
+        for (uint32_t bytes = 16384; bytes < BLOCK; bytes *= 3) {
+            js_got_t answer = cases[i].answer;
+            page_t page = {.html = cases[i].html, .size = strlen(cases[i].html), .answer = &answer};
+            answer.type = answer.type ? answer.type : "";
+            page.out = open_memstream(&made, &length);
+            js_vm_t *vm = begin(&page, 4096, bytes, &host);
+            CHECK(vm && !page.asked); /* only when all of the page is there */
+            CHECK(run(vm, &page, true) && js_wait(vm) == -1);
+            CHECK(page.asked == 1);
+            end(&page);
+            CHECK(!strcmp(made, cases[i].prints));
+            if (strcmp(made, cases[i].prints))
+                printf("request %zu gives %s", i, made);
+            free(made);
+        }
+}
+
+/* Without a host for them, and with more than there is room for. */
+static void test_many_requests(void)
+{
+    static const js_host_t none = {.print = print};
+    static const js_got_t answer = {BODY("[1, 2]"), .type = ""};
+    static const struct {
+        const char *html, *prints;
+        const js_host_t *how;
+        js_gets_t went;
+        int asked;
+    } cases[] = {
+        {"<script>fetch('x').catch(e => print(e.message)); const x = new XMLHttpRequest(); "
+         "x.open('GET', 'x'); x.onerror = () => print(x.status); x.send()</script>",
+         "Failed to fetch\n0\n", &none, JS_GIVEN, 0},
+        /* What is never heard of takes no memory. */
+        {"<script>let n = 0; const f = () => {for (let i = 0; i < 99; i++) fetch(n).then(print); "
+         "if (++n < 30) setTimeout(f); else print('end')}; f()</script>",
+         "end\n", &host, JS_LATER, 99 * 30},
+        {"<script>(async () => {let n = 0; for (let i = 0; i < 500; i++) n += (await (await "
+         "fetch(i)).json()).length; print(n)})()</script>",
+         "1000\n", &host, JS_GIVEN, 500},
+        /* More than can wait at once */
+        {"<script>let n = 0; setTimeout(() => print(n), 9); "
+         "for (let i = 0; i < 300; i++) fetch(i).catch(e => {n++})</script>",
+         "101\n", &host, JS_LATER, 199},
+        {"<script>for (let i = 0; i < 1e9; i++) fetch(i).catch(e => {})</script>",
+         "! out of memory\n", &host, JS_LATER, 200},
+    };
+    char *made;
+    size_t length;
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        page_t page = {.html = cases[i].html, .size = strlen(cases[i].html)};
+        page.answer = &answer;
+        page.went = cases[i].went;
+        page.out = open_memstream(&made, &length);
+        js_vm_t *vm = begin(&page, 4096, BLOCK, cases[i].how);
+        CHECK(vm && run(vm, &page, true) && js_wait(vm) == -1);
+        CHECK(page.asked == cases[i].asked);
+        end(&page);
+        CHECK(!strcmp(made, cases[i].prints));
+        if (strcmp(made, cases[i].prints))
+            printf("requests %zu: %d asked, gives %s", i, page.asked, made);
+        free(made);
+    }
+}
+
+/* The text of an answer stays outside, so it can be larger than the block. */
+static void test_large_answer(void)
+{
+    static const char html[] =
+        "<script>fetch('x').then(async r => {const t = await r.clone().text(), v = await r.json(); "
+        "print(t.length, t.at(-1), v.length, v[0].a, v[999].a)})</script>";
+    enum { SIZE = 200000, EACH = SIZE / 1000 };
+    char *text = calloc(1, SIZE + JS_PAD), *made;
+    size_t length;
+    memset(text, ' ', SIZE);
+    for (int i = 0; i < 1000; i++)
+        memcpy(text + i * EACH, i ? ",{\"a\":\"b\"" : "[{\"a\":\"c\"", 9);
+    for (int i = 1; i < 1000; i++)
+        text[i * EACH - 1] = '}';
+    memcpy(text + SIZE - 2, "}]", 2);
+    const js_got_t answer = {.text = text, .size = SIZE, .type = ""};
+    page_t page = {.html = html, .size = sizeof html - 1, .answer = &answer};
+    page.out = open_memstream(&made, &length);
+    js_vm_t *vm = begin(&page, 4096, 65536, &host);
+    CHECK(vm && run(vm, &page, true));
+    end(&page);
+    CHECK(!strcmp(made, "200000 ] 1000 c b\n"));
+    if (strcmp(made, "200000 ] 1000 c b\n"))
+        printf("the large answer gives %s", made);
+    free(made);
+    free(text);
+}
+
 int main(void)
 {
     test_reading();
     test_pages();
     test_halfway();
     test_clicks();
+    test_requests();
+    test_many_requests();
+    test_large_answer();
     TEST_END();
 }

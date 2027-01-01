@@ -113,6 +113,27 @@ static bool put(void *of, const char *text, size_t size)
     return true;
 }
 
+/* A file beside the page for an address in its folder, and 404 when there is none. What has `later`
+ * in its address comes the next time, and another computer cannot be reached. */
+static js_gets_t get(void *of, const char *address, size_t n, js_got_t *got)
+{
+    static const char near[] = "https://example.org/a/";
+    const files_t *files = of;
+    const size_t skip = sizeof near - 1;
+    char path[1000];
+    printf("< %.*s\n", (int)n, address);
+    if (files->list || memmem(address, n, "later", 5))
+        return JS_LATER;
+    if (n <= skip || n > 200 || memcmp(address, near, skip))
+        return JS_BROKEN;
+    snprintf(path, sizeof path, "%s/%.*s", files->folder, (int)(n - skip), address + skip);
+    path[strcspn(path, "?")] = 0;
+    got->text = source(path, &got->size);
+    got->status = got->text ? 200 : 404;
+    got->type = strstr(path, ".json") ? "application/json; charset=utf-8" : "";
+    return JS_GIVEN;
+}
+
 static uint32_t turns = 20000;
 static int32_t clock_; /* what the page waited for its timers */
 static bool over;      /* All of it was read. */
@@ -159,8 +180,13 @@ static bool run(js_vm_t *vm)
 
 int main(int argc, char **argv)
 {
-    js_host_t host = {
-        .print = print, .now = now, .script = script, .write = put, .copy = copy, .go = go};
+    js_host_t host = {.print = print,
+                      .now = now,
+                      .script = script,
+                      .write = put,
+                      .copy = copy,
+                      .go = go,
+                      .get = get};
     uint32_t block = 200 * 1024, piece = 4096;
     bool quiet = false, scripts = false, usage = false;
     static files_t files; /* static, as it stays until the end, and so does `mem` */

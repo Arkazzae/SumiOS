@@ -1,0 +1,77 @@
+<!DOCTYPE html><title>t</title><body><script>
+// What the host says to each address is in `get` of page.c and of test_js_page.c. It prints what it is asked.
+const show = r => print(r.ok, r.status, `[${r.statusText}]`, r.url, r.type, r.redirected, r.headers.get('Content-Type'), r.headers.has('x'), r.bodyUsed);
+const name = e => print(`${e}`, e instanceof Error);
+print(typeof fetch, typeof XMLHttpRequest, typeof AbortController);
+fetch('data.json?a=1#b').then(r => {show(r); print(typeof after, document.readyState); return r.json()}).then(d => print(d.name, d.list.length, d.list[2].a, d.text.length));
+fetch('data.json').then(r => r.clone().text()).then(t => print(t.length, t.trim()));
+fetch('./b/../none').then(r => {show(r); return r.json()}).catch(name);
+for (const a of ['https://other.example/x', 'ftp://other.example/x', 'data:,x', '//other.example?q#f']) fetch(a).catch(name);
+fetch('later').then(print, print).finally(print);
+for (const o of [{method: 'POST'}, {method: 'HEAD'}, {body: 'x'}, {method: 'get', body: ''}]) fetch('data.json', o).catch(name);
+fetch(null).catch(e => print(e.name)); fetch({toString() {throw 'own'}}).catch(print);
+fetch({url: 'data.json?r', method: 'GET'}, {method: 'get', body: null, headers: {a: 1}}).then(show);
+fetch(new URL('data.json?u', location)).then(r => print(r.url));
+(async () => {try {for (let i = 0; i < 2; i++) print(i, (await (await fetch('data.json?' + i)).json()).name)} finally {print('end')}})();
+print('now');
+</script><script>var after = 1; addEventListener('load', () => print('load'))</script>
+<script>
+// One that is stopped is not asked for.
+const c = new AbortController(); print(c.signal.aborted);
+c.signal.addEventListener('abort', e => print('heard', e.type, e.target === c.signal)); c.signal.onabort = () => print('on');
+fetch('data.json?never', {signal: c.signal}).catch(e => print(e.name, e === c.signal.reason)); c.abort(); c.abort(); print(c.signal.aborted);
+fetch('data.json?c', {signal: new AbortController().signal}).then(r => print(r.status));
+const d = new AbortController(); d.abort('why'); fetch('data.json?never', d).catch(print);
+</script>
+<script>
+const all = ['readystatechange', 'load', 'error', 'loadend', 'abort'];
+const on = (name, x = new XMLHttpRequest()) => {all.forEach(t => {x['on' + t] = function (e) {print(name, 'on', t, this === x, this.readyState, this.status)}; x.addEventListener(t, e => print(name, e.type))}); return x};
+const x = on('x'); print(x.readyState, x.status, `[${x.responseText}]`, 'withCredentials' in x, x.DONE, XMLHttpRequest.DONE, x.getResponseHeader('a'), `[${x.getAllResponseHeaders()}]`);
+x.open('GET', 'data.json?x'); x.setRequestHeader('a', 'b'); x.overrideMimeType('a/b'); x.send(); print(x.readyState);
+x.addEventListener('load', () => print(x.responseText === x.response, x.response.length, x.responseURL, x.getResponseHeader('CONTENT-type'), x.getResponseHeader('b'), JSON.stringify(x.getAllResponseHeaders())));
+const y = new XMLHttpRequest(); y.open('get', 'data.json?y'); y.responseType = 'json'; y.send(null); y.onload = () => print(y.response.name, y.responseText === '');
+const z = on('z'); z.open('GET', 'https://other.example/z'); z.send();
+const p = new XMLHttpRequest(); p.open('POST', 'data.json?never'); p.send('a=1'); p.onerror = () => print('post', p.status);
+const n = new XMLHttpRequest(); n.open('GET', 'none'); n.responseType = 'json'; n.send(); n.onload = () => print('none', n.status, n.response);
+const s = new XMLHttpRequest(); s.open('GET', 'data.json?never', false); try {s.send()} catch (e) {name(e)}
+const a = on('a'); a.open('GET', 'data.json?never'); a.send(); a.abort(); print(a.readyState);
+const l = new XMLHttpRequest(); l.open('GET', 'later'); l.send(); for (let i = 0; i < 99; i++) clearTimeout(i); setTimeout(() => print('later', l.readyState, l.status), 9);
+for (const f of [() => l.send(), () => new XMLHttpRequest().send(), () => XMLHttpRequest()]) try {f()} catch (e) {name(e)}
+class Mine extends XMLHttpRequest {open(...a) {print('mine', a[1]); super.open(...a)}}
+const m = new Mine; m.open('GET', 'data.json?m'); m.send(); m.onload = () => print('mine', m.response.length, m instanceof XMLHttpRequest);
+// The same one again, from what the one before tells.
+const g = new XMLHttpRequest(); let left = 3; g.onload = () => {print('again', g.responseURL); if (--left) g.open('GET', 'data.json?' + left), g.send()}; g.open('GET', 'data.json?g'); g.send();
+g.onloadend = () => print('over', left);
+</script>
+<script>
+// The steps of an adapter as axios has it.
+const ask = c => new Promise((resolve, reject) => {
+    let request = new XMLHttpRequest(), stop;
+    const type = c.responseType;
+    request.open((c.method || 'get').toUpperCase(), c.url, true);
+    request.timeout = c.timeout;
+    const end = () => {
+        if (!request) return;
+        const head = {};
+        request.getAllResponseHeaders().split('\n').forEach(line => {const i = line.indexOf(':'); if (i > 0) head[line.slice(0, i).trim()] = line.slice(i + 1).trim()});
+        const data = !type || type === 'text' || type === 'json' ? request.responseText : request.response;
+        if (c.signal) c.signal.removeEventListener('abort', stop);
+        (request.status >= 200 && request.status < 300 ? resolve : reject)({data, status: request.status, head});
+        request = null
+    };
+    if ('onloadend' in request) request.onloadend = end;
+    else request.onreadystatechange = () => {if (request && request.readyState === 4 && request.status) setTimeout(end)};
+    request.onerror = () => {reject(new Error('Network Error')); request = null};
+    if ('setRequestHeader' in request) request.setRequestHeader('Accept', 'application/json');
+    if (type && type !== 'json') request.responseType = type;
+    if (c.signal) {
+        stop = () => {reject(new Error('canceled')); request.abort(); request = null};
+        c.signal.aborted ? stop() : c.signal.addEventListener('abort', stop)
+    }
+    request.send(c.data || null)
+});
+const tell = (what, c) => ask(c).then(r => print(what, r.status, r.head['content-type'], r.data.length), e => print(what, e.message || e.status));
+tell('get', {url: 'data.json'}); tell('json', {url: 'data.json', responseType: 'json', signal: new AbortController().signal}); tell('none', {url: 'none'});
+tell('other', {url: 'https://other.example/'}); tell('post', {url: 'data.json?never', method: 'post', data: 'x'}); tell('later', {url: 'later'});
+const stop = new AbortController(); tell('stop', {url: 'data.json?never', signal: stop.signal}); stop.abort();
+</script>

@@ -14,6 +14,19 @@ typedef struct js_vm js_vm_t;
 /* So many sources can be there at once, with the library. One that nothing uses any more goes. */
 enum { JS_SOURCES = 48 };
 
+typedef enum {
+    JS_GIVEN,  /* text, size, type and status are filled in */
+    JS_BROKEN, /* it cannot be had: the request fails as without a network */
+    JS_LATER   /* It comes before the next run of the page. Nothing is heard of it in this one. */
+} js_gets_t;
+typedef struct {
+    const char *text; /* stays as long as the machine, such as in flash. Behind it come JS_PAD zero
+                         bytes. */
+    size_t size;
+    const char *type; /* of the content, "" when not known. Only good during the call. */
+    int status;       /* of HTTP, such as 200 or 404 */
+} js_got_t;
+
 typedef struct {
     void (*print)(void *of_host, const char *text, size_t size); /* print() of a script, or NULL */
     uint32_t (*random)(void *of_host);                           /* to begin Math.random() with */
@@ -35,6 +48,10 @@ typedef struct {
     /* A script wants the page to go to an address, which is a whole one, or with NULL to send the
      * form with a number, as js_event() has it. Nothing of that happens by itself. */
     void (*go)(void *of_host, const char *address, size_t n, uint32_t form);
+    /* What fetch() and XMLHttpRequest ask for, once for each request: a whole address with http or
+     * https and without its fragment, but otherwise as the script wrote it. It is not asked while
+     * the page is still read. NULL: every request fails. */
+    js_gets_t (*get)(void *of_host, const char *address, size_t n, js_got_t *got);
 } js_host_t;
 
 /* Makes a machine in `block`, which starts at a multiple of 8. NULL when it is too small. */

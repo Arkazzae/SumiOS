@@ -213,7 +213,7 @@ enum {
     B_SYNTAX_ERROR, B_SYNTAX_ERROR_PROTO, B_NODE, B_NODE_PROTO, B_ELEMENT, B_ELEMENT_PROTO,
     B_DOCUMENT, B_DOCUMENT_PROTO, B_STYLE_PROTO, B_CLASSES_PROTO,
     B_EVENT, B_EVENT_PROTO, B_OBSERVER, B_OBSERVER_PROTO, B_BROWSER, B_STORAGE, B_URL,
-    B_URL_PROTO, B_PARAMS, B_PARAMS_PROTO, B_LOCATION, B_PAGE, JS_BUILTINS
+    B_URL_PROTO, B_PARAMS, B_PARAMS_PROTO, B_REQUEST, B_REQUEST_PROTO, B_LOCATION, B_PAGE, JS_BUILTINS
 };
 /* clang-format on */
 
@@ -411,6 +411,8 @@ bool js_check(const js_vm_t *vm); /* for tests: whether every cell is well forme
 uint32_t js_cell_bytes(uint32_t head);
 void js_set_limit(js_vm_t *vm);
 bool js_names_start(js_vm_t *vm);
+/* Room for one more name. False with a step. */
+bool js_names_room(js_vm_t *vm);
 #ifdef JS_STRESS /* A test collects between any two steps, and says now and then that there is no  \
                     room. */
 void js_stress(js_vm_t *vm);

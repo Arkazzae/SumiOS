@@ -69,7 +69,9 @@ DocumentFragment SVGElement define whenDefined visibilityState visible form butt
 getOwnPropertyDescriptors platform onhashchange getRootNode defaultValue time timeEnd reduceRight
 scrollingElement baseURI domain getEntriesByName btoa atob DOMTokenList PerformanceObserver
 tan asin acos toPrecision text dir lang action method media getClientRects ShadowRoot options
-elements selectedIndex throw
+elements selectedIndex throw fetch XMLHttpRequest send abort setRequestHeader getResponseHeader
+getAllResponseHeaders overrideMimeType status statusText response responseText responseType
+responseURL timeout withCredentials DONE AbortController
 """.split()
 words = [w for w in words if len(w) > 1]
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
@@ -96,6 +98,8 @@ INTERNAL = """
         L put put; L clear clear; L walk walk; C URLSearchParams B_PARAMS
         F decode decode; F encode encode; L changed params_changed; L entries entries;
         F names names; F describe describe; L behind behind; F goOn go_on; C Iterator B_ITERATOR_PROTO
+        F soon soon; F ask ask; F lower lower; F json json_parse; C Error B_ERROR
+        L header header; L response response; L named named
 """
 
 # What each builtin has: the kind, the name, and what it is.
@@ -133,7 +137,8 @@ TABLES = {
         C navigator B_BROWSER; C screen B_BROWSER; C history B_BROWSER; C performance B_BROWSER
         C console B_BROWSER; I innerWidth 240; I innerHeight 135; I pageXOffset 0
         I pageYOffset 0; I scrollX 0; I scrollY 0; I devicePixelRatio 1; F scrollTo nothing
-        F scrollBy nothing; F focus nothing; F open nothing; F close nothing; F alert nothing""",
+        F scrollBy nothing; F focus nothing; F open nothing; F close nothing; F alert nothing
+        L fetch fetch; C XMLHttpRequest B_REQUEST; H AbortController aborters""",
     "event": "I length 1; N name Event; P prototype B_EVENT_PROTO",
     "event_proto": """
         C constructor B_EVENT; W bubbles 0; W cancelable 0; W defaultPrevented 0; W detail 0
@@ -164,6 +169,13 @@ TABLES = {
         L append params_append; L delete params_remove; L has params_has; L forEach params_each
         L entries params_pairs; L keys params_keys; L values params_values
         L toString params_text; L symbol_iterator params_pairs""",
+    "request": "I length 0; N name XMLHttpRequest; P prototype B_REQUEST_PROTO; I DONE 4",
+    "request_proto": """
+        C constructor B_REQUEST; L open open; L send send_out; L abort abort; I DONE 4
+        L addEventListener listen; L removeEventListener unlisten; W readyState 0; W status 0
+        L getResponseHeader header_of; L getAllResponseHeaders headers_of; W timeout 0
+        F setRequestHeader nothing; F overrideMimeType nothing; W withCredentials 0
+        E statusText; E response; E responseText; E responseType; E responseURL""",
     "math": """
         D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V PI D_PI; F abs abs; F ceil ceil; F floor floor
         F max max; F min min; F pow pow; F random random; F round round; F sign sign

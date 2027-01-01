@@ -685,6 +685,103 @@ function (i) {return $ownKeys(this)[i]}
 //: items A_length 0
 function () {return $ownKeys(this).length}
 
+// What a page gets from the network. $ask() has the host's answer: null when it cannot be had, and
+// undefined when it comes before the next run, so that nothing is heard of it in this one.
+//: fetch A_fetch 1
+function (a, o) {
+    return (async () => {
+        const url = $ask(a.url || a), p = $wait();
+        o = o || {};
+        const how = o.method || a.method, signal = o.signal || a.signal;
+        if ((how && how !== 'GET' && how !== 'get') || (o.body ?? a.body) != null) $throw(E_FETCH);
+        $soon(() => $settle(p, 1));
+        await p;
+        if (signal && signal.aborted) throw signal.reason;
+        const all = $ask(url, [0, 0, 0]);
+        if (!all) all === null ? $throw(E_FETCH) : await $wait();
+        return $response(url, all)
+    })()
+}
+//: response A_d_response 2
+function (url, all) {
+    const text = all[0], code = all[1], get = k => $header(all[2], k);
+    return {
+        url: url, status: code, ok: code > 199 && code < 300, statusText: '', redirected: false, type: 'basic', bodyUsed: false,
+        headers: {get: get, has: k => !!get(k)},
+        text: async () => text,
+        json: async () => $json(text),
+        clone: () => $response(url, all)
+    }
+}
+// Only the type of the content is known.
+//: header A_d_header 2
+function (type, k) {return $call($lower, k) === 'content-type' && type || null}
+//: named A_d_named 1
+function (name) {
+    const e = new $Error(name);
+    e.name = name;
+    return e
+}
+// Each time it is another class, which does as well and takes no table.
+//: aborters A_AbortController 0
+function () {
+    return class {
+        signal = {__proto__: $Node.prototype, parentNode: null, aborted: false};
+        abort(why) {
+            const s = this.signal;
+            if (s.aborted) return;
+            s.aborted = true;
+            s.reason = why || $named('AbortError');
+            $send(s, 'abort')
+        }
+    }
+}
+// A request has in #$q what open() was told. Another one there, or none: the one before is over.
+//: open A_open 2
+function (how, url, soon) {
+    this.#$q = {url: $ask(url), get: how === 'GET' || how === 'get', waits: soon !== void 0 && !soon, sent: false};
+    this.status = 0;
+    this.response = this.responseText = this.responseURL = '';
+    this.readyState = 1;
+    $send(this, 'readystatechange')
+}
+//: send_out A_send 1
+function () {
+    const q = this.#$q;
+    if (!q || q.sent || q.waits) throw $named(q && q.waits ? 'NetworkError' : 'InvalidStateError');
+    q.sent = true;
+    $soon(() => {
+        if (this.#$q !== q) return;
+        const all = q.get ? $ask(q.url, [0, 0, 0]) : null, type = this.responseType;
+        if (all === void 0) return;
+        if (all) {
+            let v = all[0];
+            this.status = all[1];
+            this.#$t = all[2];
+            this.responseURL = q.url;
+            if (!type || type === 'text') this.responseText = v;
+            else try {
+                v = type === 'json' ? $json(v) : null
+            } catch (e) {
+                v = null
+            }
+            this.response = v
+        }
+        this.readyState = 4;
+        for (const e of ['readystatechange', all ? 'load' : 'error', 'loadend']) if (this.#$q === q) $send(this, e)
+    })
+}
+//: abort A_abort 0
+function () {
+    const runs = this.#$q && this.#$q.sent && this.readyState < 4;
+    this.#$q = this.readyState = this.status = 0;
+    if (runs) for (const e of ['abort', 'loadend']) $send(this, e)
+}
+//: header_of A_getResponseHeader 1
+function (k) {return $header(this.#$t, k)}
+//: headers_of A_getAllResponseHeaders 0
+function () {return this.#$t ? 'content-type: ' + this.#$t + '\r\n' : ''}
+
 // URLSearchParams has a list of pairs, and the URL that it belongs to, if there is one.
 //: params A_URLSearchParams 0
 function (v) {

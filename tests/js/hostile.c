@@ -75,7 +75,13 @@ static const char *const piece[] = {
     "history.pushState(0,0,s);", "new URLSearchParams(s)", ".searchParams.set(s,s);", ".hash=s;",
     ".compareDocumentPosition(a)", "new DOMParser().parseFromString(s)", "localStorage.a=s;",
     "Function(s)()", "btoa(s)", "atob(s)", "document.title=s;", "instanceof HTMLInputElement",
-    "new IntersectionObserver(f).observe(a);", "document.currentScript", "window[s]"};
+    "new IntersectionObserver(f).observe(a);", "document.currentScript", "window[s]",
+    "fetch(s).then(r=>r.json()).then(print);", "fetch(s)", "fetch(a,{signal:a.signal});",
+    "a=await fetch(s);", ".clone()", ".then(r=>r.text()).then(t=>{a=t;print(t.length,t)});",
+    ".headers.get(a)", "a=new XMLHttpRequest;", ".open('GET',s);", ".send();", ".abort();",
+    ".responseType='json';", ".responseText", ".response", ".getAllResponseHeaders()",
+    ".onreadystatechange=f;", ".addEventListener('load',function(){s+=this.response});",
+    "new AbortController", ".signal"};
 
 /* The same for HTML. */
 static const char *const tag[] = {
@@ -234,6 +240,50 @@ static const char *put_aside(void *of, const char *text, size_t size)
     return give(copy);
 }
 
+/* What a request gets: an answer with a few other bytes, and sometimes only its beginning. */
+static js_gets_t get(void *of, const char *address, size_t n, js_got_t *got)
+{
+    static const struct {
+        const char *text;
+        size_t size;
+    } whole[] = {
+#define TEXT(text) {text, sizeof text - 1}
+        TEXT(""),
+        TEXT("1"),
+        TEXT("\xc5"),
+        TEXT("\xef\xbb\xbf"),
+        TEXT("\xef\xbb\xbf{\"a\": [1, 2.5e3, -0, true, null]}"),
+        TEXT("{\"a\": {\"b\": {\"c\": [[[[{}, {\"d\": \"\\ud83d\\ude00 \\n\"}]]]]}}, \"length\": "
+             "9}"),
+        TEXT("[\"za\xc5\xbc\xc3\xb3\xc5\x82\xc4\x87\", \"\xf0\x9f\x98\x80\", "
+             "\"\xed\xa0\x80\xed\xb0\x80\", \"\xff\0\xf0\"]"),
+        TEXT("<p>za\xc5\xbc\0\xe2\x80\xa8 <b>x</b></p>\r\n\xf0\x9f"),
+        TEXT("[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[["),
+#undef TEXT
+    };
+    static const char *const types[] = {
+        "", "application/json", "text/html; charset=\xff", "x",
+        "a type that is longer than what the machine keeps of it, as "
+        "nobody needs to know more than that about what comes"};
+    const uint32_t which = rnd(sizeof whole / sizeof *whole), some = rnd(5);
+    print(of, address, n);
+    if (n < 9 || memcmp(address, "http", 4) || memchr(address, '#', n))
+        abort();
+    if (!rnd(4) || open_page.sources == 200)
+        return rnd(2) ? JS_BROKEN : JS_LATER;
+    got->size = whole[which].size;
+    if (!rnd(3))
+        got->size = rnd((uint32_t)got->size + 1);
+    char *text = calloc(1, got->size + JS_PAD);
+    memcpy(text, whole[which].text, got->size);
+    for (uint32_t i = 0; i < some && got->size; i++)
+        text[rnd((uint32_t)got->size)] = (char)rnd(256);
+    got->text = give(text);
+    got->type = types[rnd(sizeof types / sizeof *types)];
+    got->status = rnd(3) ? 200 : (int)rnd(0);
+    return JS_GIVEN;
+}
+
 static bool put(void *of, const char *text, size_t size)
 {
     print(of, text, size);
@@ -326,14 +376,16 @@ int main(int argc, char **argv)
                                       .keep = put_aside,
                                       .write = put,
                                       .entity = entity,
-                                      .go = go},
+                                      .go = go,
+                                      .get = get},
                                      {.print = print,
                                       .now = date,
                                       .script = script,
                                       .write = put,
                                       .copy = copy,
                                       .entity = entity,
-                                      .go = go}};
+                                      .go = go,
+                                      .get = get}};
     if (argc < 4)
         return 2;
     const double end = now() + atof(argv[1]);

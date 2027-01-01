@@ -140,10 +140,13 @@ static void drop_timer(js_vm_t *vm, val_t *at)
     js_set_length(vm, all, n - TIMER_WORDS);
 }
 
-FUNCTION(set_timeout) /* setInterval() and requestAnimationFrame() */
+/* setInterval() and requestAnimationFrame(), and for the library what comes as soon as the page is
+ * read, without any time. */
+FUNCTION(set_timeout)
 {
     const bool again = args[1] == NATIVE(FN_set_interval), frame = args[1] == NATIVE(FN_frame);
-    const int32_t least = again ? 4 : 1;
+    const bool soon = args[1] == NATIVE(FN_soon);
+    const int32_t least = again ? 4 : !soon;
     val_t all = vm->root[ROOT_TIMERS];
     double x = 16;
     if (!js_callable(vm, args[0]))
@@ -160,7 +163,8 @@ FUNCTION(set_timeout) /* setInterval() and requestAnimationFrame() */
     at[TIMER_DUE] = from_int(vm->clock + wait);
     at[TIMER_EVERY] = from_int(again ? wait : 0);
     at[TIMER_CALL] = args[0];
-    return at[TIMER_ID] = from_int(++vm->timers);
+    /* No script can guess the number of what the library waits for. */
+    return at[TIMER_ID] = from_int(soon ? -(1 << 29) : ++vm->timers);
 }
 
 FUNCTION(clear_timeout)
@@ -391,6 +395,46 @@ FUNCTION(go)
     return js_to_string(vm, &args[0]) ? go(vm, args[0]) : V_NONE;
 }
 
+/* Of fetch() and XMLHttpRequest. With an address alone: the whole one, without its fragment. With
+ * an array as well: it asks the host, and the array gets the text, the status and the type. The
+ * text stays where the host has it, as that of a name. Null: it cannot be had. Undefined: nothing
+ * is heard of it. */
+FUNCTION(ask)
+{
+    enum { TYPE = 100 };
+    js_got_t got = {0};
+    js_gets_t went = JS_BROKEN;
+    if (count < 2) {
+        val_t all =
+            js_to_string(vm, &args[0]) ? resolve(vm, vm->root[ROOT_ADDRESS], args[0]) : V_NONE;
+        js_text_t t = js_text(vm, all ? all : NAME(NAME_EMPTY));
+        return all ? js_string(vm, t.p, up_to(t, 0, "#")) : V_NONE;
+    }
+    /* All the room first, as the host is asked only once. */
+    js_source_t *s = js_free_source(vm);
+    uint32_t *type = js_names_room(vm) ? js_bytes(vm, C_STRING, TYPE) : NULL, n = 0;
+    if (!type)
+        return V_NONE;
+    js_text_t t = js_text(vm, args[0]);
+    if (s && vm->host->get && t.n > 8 &&
+        (!memcmp(t.p, "https://", 8) || !memcmp(t.p, "http://", 7)))
+        went = vm->host->get(vm->of_host, t.p, t.n, &got);
+    if (went != JS_GIVEN || got.size > JS_SIZE_MAX)
+        return went == JS_LATER ? V_UNDEFINED : V_NULL;
+    vm->charge += (int32_t)(got.size / 64);
+    *s = (js_source_t){.src = got.text, .size = (uint32_t)got.size};
+    const uint32_t mark = got.size > 2 && !memcmp(got.text, "\xef\xbb\xbf", 3) ? 3 : 0;
+    val_t *to = js_item_place(vm, cell(vm, args[-1]), 0);
+    to[0] = js_intern(vm, got.text + mark, (uint32_t)got.size - mark,
+                      (uint32_t)(s - vm->source) << 24 | mark, 0);
+    to[1] = from_int(got.status);
+    while (n < TYPE && got.type[n])
+        n++;
+    memcpy(type + 1, got.type, n);
+    to[2] = js_cut(vm, type, (const char *)(type + 1), n);
+    return args[-1];
+}
+
 FUNCTION(push_state) /* and replaceState(). Only what the page knows of its address changes. */
 {
     if (is_nullish(args[-2]))
@@ -475,7 +519,7 @@ bool js_turn(js_vm_t *vm)
         return false;
     }
     val_t *at = next_timer(vm);
-    if (!at || to_int(at[TIMER_DUE]) > vm->clock)
+    if (!at || vm->page == PAGE_READING || to_int(at[TIMER_DUE]) > vm->clock)
         return false;
     const bool well = js_begin(vm, at[TIMER_CALL], at[TIMER_WITH], V_UNDEFINED);
     if (vm->step == STEP_ROOM)
