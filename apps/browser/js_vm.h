@@ -257,7 +257,9 @@ struct js_vm {
     js_code_t *code;   /* of the call at fp */
     uint32_t handler;  /* the last try, counted from `top`. 0: none */
     uint32_t wanted;
-    int32_t steps;
+    int32_t steps;   /* what is left. It counts only what really went on, so that make_room() sees
+                        a step that comes to nothing again and again. */
+    int32_t charge;  /* what long work costs besides. The machine stops when steps are below it. */
     int32_t in_call; /* What call() in js_run.c needs to go on, when a function in C runs. Or 0. */
     bool jump;       /* The step before the next ends with a jump. */
     js_step_t step;

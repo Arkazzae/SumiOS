@@ -400,7 +400,8 @@ bool js_lookup(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
             return true;
         of = vm->step ? V_NONE : js_proto_of(vm, of);
     }
-    for (; of; of = cell(vm, of)[O_PROTO]) {
+    for (uint32_t n = 1; of; of = cell(vm, of)[O_PROTO], n++) {
+        vm->charge += !(n & 15); /* A script can make thousands of these in a row. */
         const uint32_t *p = cell(vm, of);
         const val_t *at = js_find_own(vm, p, key);
         if (at && at[1])
@@ -473,9 +474,11 @@ static bool add_key(js_vm_t *vm, val_t array, val_t key)
 static bool hides(js_vm_t *vm, val_t of, val_t end, val_t key)
 {
     js_found_t found;
-    for (; of != end; of = cell(vm, of)[O_PROTO])
+    for (uint32_t n = 1; of != end; of = cell(vm, of)[O_PROTO], n++) {
+        vm->charge += !(n & 15);
         if (js_own(vm, of, key, &found))
             return true;
+    }
     return false;
 }
 
@@ -519,6 +522,7 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
         return V_NONE;
     unsigned skip = what & KEYS_HIDDEN ? 0 : KEY_HIDDEN;
     const bool strings = !(what & KEYS_SYMBOLS);
+    const int32_t most = vm->charge + (1 << 16);
     for (val_t o = of; o; o = what & KEYS_ALL ? js_proto_of(vm, o) : V_NONE) {
         if (strings && (is_string(vm, o) || is_kind(vm, o, C_WRAPPER))) {
             val_t s = is_string(vm, o) ? o : cell(vm, o)[WRAPPER_VALUE];
@@ -528,6 +532,10 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
         }
         if (!is_object(vm, o))
             continue;
+        if (vm->charge > most) {
+            js_throw(vm, B_RANGE_ERROR, "Too many prototypes in a row", V_NONE);
+            return V_NONE;
+        }
         const uint32_t *p = cell(vm, o);
         unsigned kind = kind_of(p);
         if (strings && has_items(kind)) {
@@ -559,6 +567,6 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
                     return V_NONE;
         }
     }
-    vm->steps -= to_int(cell(vm, array)[ARRAY_LENGTH]) / 16;
+    vm->charge += to_int(cell(vm, array)[ARRAY_LENGTH]) / 16;
     return array;
 }

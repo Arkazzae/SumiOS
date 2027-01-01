@@ -571,7 +571,7 @@ static val_t n_shift(js_vm_t *vm, val_t *args, int count)
     memmove(p, p + 1, 4 * (n - 1));
     p[n - 1] = V_NONE;
     cell(vm, args[2])[ARRAY_LENGTH] = from_int((int32_t)n - 1);
-    vm->steps -= (int32_t)(n / 64);
+    vm->charge += (int32_t)(n / 64);
     return v ? v : V_UNDEFINED;
 }
 
@@ -590,7 +590,7 @@ static val_t n_unshift(js_vm_t *vm, val_t *args, int count)
     memmove(p + more, p, 4 * n);
     for (uint32_t i = 0; i < more; i++)
         p[i] = args[-(int)i];
-    vm->steps -= (int32_t)(n / 64);
+    vm->charge += (int32_t)(n / 64);
     return from_int((int32_t)(n + more));
 }
 
@@ -606,7 +606,7 @@ static val_t n_slice(js_vm_t *vm, val_t *args, int count)
     val_t array = array_with(vm, to > from ? to - from : 0);
     for (uint32_t i = from; i < to && array; i++)
         items(vm, array)[i - from] = js_item(vm, cell(vm, args[2]), i);
-    vm->steps -= to > from ? (int32_t)((to - from) / 32) : 0;
+    vm->charge += to > from ? (int32_t)((to - from) / 32) : 0;
     return array;
 }
 
@@ -639,7 +639,7 @@ static val_t n_splice(js_vm_t *vm, val_t *args, int count)
     for (uint32_t i = 0; i < new; i++)
         p[from + i] = args[-2 - (int)i];
     js_set_length(vm, args[2], left);
-    vm->steps -= (int32_t)(n / 64);
+    vm->charge += (int32_t)(n / 64);
     return array;
 }
 
@@ -664,7 +664,7 @@ static val_t n_concat(js_vm_t *vm, val_t *args, int count)
             for (uint32_t j = 0; j < length_of(vm, v); j++)
                 to[at++] = js_item(vm, cell(vm, v), j);
     }
-    vm->steps -= (int32_t)(n / 32);
+    vm->charge += (int32_t)(n / 32);
     return array;
 }
 
@@ -733,7 +733,7 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
             return V_NONE;
         if (wide)
             *all |= HEAD_BIT;
-        vm->steps -= (int32_t)(n / 8);
+        vm->charge += (int32_t)(n / 8);
     }
     return from_cell(vm, all);
 }
@@ -785,7 +785,7 @@ static val_t n_reverse(js_vm_t *vm, val_t *args, int count)
         p[i] = p[n - 1 - i];
         p[n - 1 - i] = v;
     }
-    vm->steps -= (int32_t)(n / 32);
+    vm->charge += (int32_t)(n / 32);
     return args[2];
 }
 
@@ -823,7 +823,7 @@ static val_t search(js_vm_t *vm, val_t *args, int count, bool includes)
     }
     if (i >= n && includes && what == V_UNDEFINED && from < length && n < length)
         return V_TRUE;
-    vm->steps -= i > from ? (int32_t)((i - from) / 16 + work / 64) : 0;
+    vm->charge += i > from ? (int32_t)((i - from) / 16 + work / 64) : 0;
     return includes ? BOOL(i < n) : from_int(i < n ? (int32_t)i : -1);
 }
 
@@ -1054,7 +1054,7 @@ static val_t n_string_index_of(js_vm_t *vm, val_t *args, int count)
     if (!place_argument(vm, args, count, 1, n, 0, &from))
         return V_NONE;
     js_text_t t = js_text(vm, args[2]), what = js_text(vm, args[0]);
-    vm->steps -= (int32_t)(t.n / 64);
+    vm->charge += (int32_t)(t.n / 64);
     const char *at = find_text(vm, t.p + js_byte_of(vm, args[2], from), t.p + t.n, what);
     return from_int(at ? (int32_t)js_units(vm, args[2], (uint32_t)(at - t.p)) : -1);
 }
@@ -1101,7 +1101,7 @@ static val_t n_split(js_vm_t *vm, val_t *args, int count)
     if (!js_to_string(vm, &args[0]))
         return V_NONE;
     js_text_t t = js_text(vm, args[2]), by = js_text(vm, args[0]);
-    vm->steps -= (int32_t)(t.n / 16);
+    vm->charge += (int32_t)(t.n / 16);
     if (!by.n) {
         uint32_t n = js_length(vm, args[2]);
         for (uint32_t i = 0; i < n && i < limit; i++) {
@@ -1347,7 +1347,7 @@ static double rounded(double x)
 {
     double whole_part = floor(x);
     whole_part += x - whole_part >= 0.5;
-    return whole_part || x >= 0 ? whole_part : -0.0;
+    return whole_part ? whole_part : x * 0; /* with the sign of x */
 }
 
 static double sign_of(double x)

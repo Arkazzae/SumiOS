@@ -116,6 +116,12 @@ static void test_hostile(void)
         {"let s = 'a'; while (s.length < 20000) s += s; const a = [], t = s + 1; "
          "for (let i = 0; i < 9000; i++) a[i] = t; print(a.indexOf(t), a.indexOf(s + 2))",
          "! RangeError: This search takes too long\n"},
+        {"let o = {}; for (let i = 0; i < 2000; i++) { o = Object.create(o); o['k' + i % 50] = i } "
+         "let n = 0; for (const k in o) n++; print(n, o.missing)",
+         "50 undefined\n"},
+        {"let o = {}; for (let i = 0; i < 2200; i++) { o = Object.create(o); o['k' + i] = i } "
+         "for (const k in o);",
+         "! RangeError: Too many prototypes in a row\n"},
         /* depth */
         {"function f() { return f() } f()", "! " DEEP "\n"},
         {"const f = () => [1].map(f); f()", "! " DEEP "\n"},

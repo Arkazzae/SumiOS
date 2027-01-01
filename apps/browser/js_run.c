@@ -232,7 +232,7 @@ static bool ready(js_vm_t *vm, val_t f, uint32_t more)
     if (!info->code) {
         if (!js_compile(vm, at, is_kind(vm, f, C_FUNCTION) ? cell(vm, f)[FUNCTION_SCOPE] : V_NONE))
             return false;
-        vm->steps -= 1 + (int32_t)((info->behind & 0xffffff) - (info->at & 0xffffff)) / 64;
+        vm->charge += 1 + (int32_t)((info->behind & 0xffffff) - (info->at & 0xffffff)) / 64;
     }
     const js_code_t *code = code_of(vm, info);
     uint32_t bytes = 4 * (F_ARGS + code->locals + code->stack + more);
@@ -416,7 +416,7 @@ static bool make_room(js_vm_t *vm)
         room = (uint32_t)(vm->limit - vm->free);
     }
     /* A collection goes over everything that lives, so it counts as so many steps. */
-    vm->steps -= 1 + (int32_t)((vm->size - room) / 256);
+    vm->charge += 1 + (int32_t)((vm->size - room) / 256);
     if (room < wanted || room < vm->size / 64 || vm->failed > MOST_TRIES)
         return js_dead(vm, "out of memory");
     vm->failed_pc = pc;
@@ -554,10 +554,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
                 if (new)
                     well = proto_for_new(vm, to, &proto);
                 vm->root[ROOT_TARGET] = new ? to : V_UNDEFINED;
-                int32_t steps = vm->steps;
                 val_t v = well ? js_natives[id].call(vm, sp + count - 1, (int)count) : V_NONE;
-                if (!v)
-                    vm->steps = steps; /* It costs only once, and make_room() sees no progress. */
                 if (v) {
                     if (new && to != f &&is_object(vm, v))
                         cell(vm, v)[O_PROTO] = proto;
@@ -1205,7 +1202,7 @@ static bool spread(js_vm_t *vm)
         js_set_length(vm, sp[1], old);
         return false;
     }
-    vm->steps -= to_int(at) / 16;
+    vm->charge += to_int(at) / 16;
     vm->jump = true;
     return done(vm, 1, V_NONE, 3);
 }
@@ -1555,7 +1552,8 @@ static val_t quick(js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
             return V_NONE;
         of = vm->root[ROOT_BUILTIN + B_STRING_PROTO];
     }
-    for (; of; of = cell(vm, of)[O_PROTO]) {
+    for (uint32_t n = 1; of; of = cell(vm, of)[O_PROTO], n++) {
+        vm->charge += !(n & 15);
         const uint32_t *p = cell(vm, of);
         const val_t *at = at_hint(vm, of, key, *hint);
         if (at)
@@ -1573,9 +1571,9 @@ static val_t quick(js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
                 return p[ARRAY_LENGTH];
             break;
         case C_BUILTIN: {
-            uint32_t n;
-            const js_fixed_t *table = js_fixed((unsigned)to_int(p[BUILTIN_ID]), &n), *f;
-            f = *hint < n ? &table[*hint] : NULL;
+            uint32_t count;
+            const js_fixed_t *table = js_fixed((unsigned)to_int(p[BUILTIN_ID]), &count), *f;
+            f = *hint < count ? &table[*hint] : NULL;
             if (!f || NAME(f->name) != key) {
                 if (!(f = js_find_fixed((unsigned)to_int(p[BUILTIN_ID]), key)))
                     break;
@@ -1599,12 +1597,9 @@ static inline bool call_native(js_vm_t *vm, uint32_t count)
         return false;
     vm->in_call = (int32_t)(1 | DO_PUSH << 2 | 2 << 5 | count << 8);
     vm->root[ROOT_TARGET] = V_UNDEFINED;
-    int32_t steps = vm->steps;
     v = js_natives[f >> 8].call(vm, sp + count - 1, (int)count);
-    if (!v) {
-        vm->steps = steps; /* It costs only once, and make_room() sees that nothing went on. */
+    if (!v)
         return false;
-    }
     vm->in_call = 0;
     vm->sp = sp + count + 1;
     *vm->sp = v;
@@ -2241,7 +2236,7 @@ answer:
         NEXT(3);
     }
     *sp = BOOL(yes);
-    if (*pc == OP_LOOP_TRUE && vm->steps > 0) {
+    if (*pc == OP_LOOP_TRUE && vm->steps > vm->charge) {
         vm->steps--;
         sp++;
         if (yes)
@@ -2262,13 +2257,13 @@ do_JUMP_FALSE:
         JUMP();
     NEXT(3);
 do_LOOP:
-    if (--vm->steps < 0) {
+    if (--vm->steps < vm->charge) {
         SAVE();
         return RUN_MORE;
     }
     JUMP();
 do_LOOP_TRUE:
-    if (--vm->steps < 0) {
+    if (--vm->steps < vm->charge) {
         SAVE();
         return RUN_MORE;
     }
@@ -2314,7 +2309,7 @@ do_NEW_ARRAY:
 do_SUPER:
 do_SUPER_ARRAY:
     SAVE();
-    if (--vm->steps < 0)
+    if (--vm->steps < vm->charge)
         return RUN_MORE;
     switch (*pc) {
     case OP_CALL:
@@ -2531,6 +2526,7 @@ static bool begin(js_vm_t *vm)
 js_state_t js_run(js_vm_t *vm, uint32_t steps)
 {
     vm->steps = steps < 1 << 30 ? (int32_t)steps : 1 << 30;
+    vm->charge = 0;
     vm->step = STEP_ON;
     vm->root[ROOT_THROWN] = V_UNDEFINED;
     for (;;) {
@@ -2540,7 +2536,7 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
             return JS_RAN;
         }
         if (end == RUN_MORE) {
-            if (vm->steps < 0)
+            if (vm->steps < vm->charge)
                 return JS_PAUSED;
             continue;
         }

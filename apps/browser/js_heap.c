@@ -630,7 +630,7 @@ bool js_flat(js_vm_t *vm, val_t *at)
         v = *--next;
     }
     *flat |= *rope & HEAD_BIT;
-    vm->steps -= (int32_t)(n / 64);
+    vm->charge += (int32_t)(n / 64);
     *at = rope[ROPE_LEFT] = from_cell(vm, flat);
     rope[ROPE_RIGHT] = V_NONE;
     return true;
