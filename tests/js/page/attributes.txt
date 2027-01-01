@@ -30,6 +30,10 @@ a= does not fit here
 <meta content="c" name="n"> <img>
 <label for="i"></label>
 a undefined 9
+0 3 two true 2 /s post
+three 2
+1
+-1
 <html><head></head><body>
 <a id="a" href="x.html" data-long-name="5" title="null" data-x="7" target="_blank" class="q" data-new-one="made" @click="f" zaŻ="1">link</a>
 <input id="i" value="9" disabled="" type="text"><textarea id="x">&lt;&amp;</textarea>

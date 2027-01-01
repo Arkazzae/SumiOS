@@ -38,4 +38,8 @@ print(a.outerHTML);
 const m = document.createElement('meta'); m.content = 'c'; m.name = 'n'; print(m.outerHTML, new Image().outerHTML);
 const l = document.createElement('label'); l.htmlFor = 'i'; l.hidden = true; l.hidden = 0; print(l.outerHTML);
 print(Object.getOwnPropertyDescriptor(Element.prototype, 'id').get.call(a), Object.getOwnPropertyDescriptor(Element.prototype, 'value').set.call(i, 9), i.value);
+// lists and forms
+const f = document.createElement('form'), o = s.cloneNode(true); f.method = 'post'; f.action = '/s'; f.append(o, document.createElement('input'));
+print(o.selectedIndex, o.options.length, o.options[1].text, o.form === f, f.elements.length, f.getAttribute('action'), f.method);
+o.selectedIndex = 2; print(o.value, o.selectedIndex); o.value = 'two'; print(o.selectedIndex); o.textContent = ''; print(o.selectedIndex);
 </script>

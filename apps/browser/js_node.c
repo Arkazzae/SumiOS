@@ -556,7 +556,8 @@ static bool tag_done(read_t *r)
     unsigned id = node_tag(vm, v), kind = tag_kind(js_text(vm, NAME(id)));
     if (kind & IS_RAW && !(id == A_svg && end[-1] == '/')) {
         const val_t *type = js_attribute(vm, v, NAME(A_type));
-        if (id == A_script && !js_queue(vm, v, s->top == vm->root[ROOT_DOCUMENT] ? QUEUE_PAGE : QUEUE_NEVER))
+        if (id == A_script &&
+            !js_queue(vm, v, s->top == vm->root[ROOT_DOCUMENT] ? QUEUE_PAGE : QUEUE_NEVER))
             return false;
         r->from = vm->host->copy && id != A_title && id != A_textarea &&
                           (id != A_script || (type && *type == NAME(A_ld_json)))
@@ -951,9 +952,10 @@ val_t js_content(js_vm_t *vm, val_t node)
     sink_t s = {.vm = vm};
     if (!js_has_children(vm, node))
         return js_piece(vm, *js_text_place(vm, node));
-    for (uint32_t *p = NULL;;) {
+    for (uint32_t *p = NULL, n = 0;;) {
         for (val_t v = node; v;) {
             unsigned tag = node_tag(vm, v);
+            vm->charge += !(++n & 15);
             if (tag == A_n_text)
                 say_text(&s, js_piece(vm, *js_text_place(vm, v)), false, true);
             v = js_following(vm, node, v, tag != A_svg && (v == node || tag != A_n_fragment));

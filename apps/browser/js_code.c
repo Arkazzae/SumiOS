@@ -539,7 +539,8 @@ static void get_internal(maker_t *c, uint32_t name)
     uint32_t n;
     const js_fixed_t *f = js_fixed(B_INTERNAL, &n);
     const char *p = js_name_text(c->vm, name).p;
-    val_t v = js_fixed_value(c->vm, f + (*p == '$' ? (p[1] & 31) + (p[1] < 'a' ? 51 : 25) : *p - 'A'));
+    val_t v =
+        js_fixed_value(c->vm, f + (*p == '$' ? (p[1] & 31) + (p[1] < 'a' ? 51 : 25) : *p - 'A'));
     if (!v)
         c->trouble = NO_ROOM;
     else

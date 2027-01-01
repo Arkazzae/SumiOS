@@ -73,15 +73,22 @@ FUNCTION(first_child)
     val_t v = args[2];
     if (!go)
         v = what & 1 ? js_last(vm, v) : js_first(vm, v);
-    for (; v && (go || (what & 4 && !is_element(vm, v))); go = false)
+    for (uint32_t n = 1; v && (go || (what & 4 && !is_element(vm, v))); go = false, n++) {
         v = what & 1 ? js_before(vm, v) : js_next(vm, v);
+        vm->charge += !(n & 15);
+    }
     return or_null(vm, v);
 }
 
-FUNCTION(parent) /* and parentElement */
+FUNCTION(parent) /* parentElement and getRootNode() */
 {
-    val_t v = id_of(args) == FN_parent ? above(vm, args[2]) : element_above(vm, args[2]);
-    return v ? v : V_NULL;
+    const unsigned id = id_of(args);
+    val_t v = args[2], up = id == FN_parent_element ? element_above(vm, v) : above(vm, v);
+    if (id != FN_root)
+        return up ? up : V_NULL;
+    for (; up; up = above(vm, v))
+        v = up;
+    return v;
 }
 
 FUNCTION(children) /* and childNodes. A page that changes does not change them. */
@@ -91,6 +98,8 @@ FUNCTION(children) /* and childNodes. A page that changes does not change them. 
         if ((is_element(vm, v) || (id_of(args) != FN_children && or_null(vm, v) == v)) &&
             !js_append(vm, all, v))
             return V_NONE;
+        else
+            vm->charge++;
     return all;
 }
 
@@ -114,7 +123,7 @@ FUNCTION(compare_position)
         return from_int(10);
     if (is_inside(vm, other, v, false))
         return from_int(20);
-    for (val_t up; (up = above(vm, v)); v = up)
+    for (val_t up; (up = above(vm, v)) && !too_long(vm); v = up)
         if (is_inside(vm, other, up, false)) {
             while ((v = js_next(vm, v)) && !is_inside(vm, other, v, false))
                 vm->charge++;
@@ -199,7 +208,7 @@ FUNCTION(append_child)
                 return V_NONE;
             *at = v;
         }
-        if (!js_has_children(vm, to) || is_inside(vm, to, *at, true))
+        if (!js_has_children(vm, to) || too_long(vm) || is_inside(vm, to, *at, true))
             return js_refuse(vm, E_NODE, *at);
     }
     for (int i = is_inside(vm, to, vm->root[ROOT_DOCUMENT], false) ? 0 : count; i < count; i++)
@@ -527,13 +536,21 @@ static const char *over_space(const char *p, const char *end)
     return p;
 }
 
+/* A name, which loses its \\ on the spot: a text with one is a copy. */
 static js_text_t word_at(const char **p, const char *end)
 {
     const char *from = *p;
-    while (*p < end && (is_digit(**p) || (**p | 32) >= 'a' || **p == '-' || (signed char)**p < 0) &&
-           !strchr("[\\]^`{|}~", **p))
-        ++*p;
-    return (js_text_t){from, (uint32_t)(*p - from), false};
+    uint32_t n = 0;
+    for (;; ++*p, n++) {
+        const char c = *p < end ? **p : ' ';
+        if (c == '\\' && *p + 1 < end)
+            ((char *)from)[n] = *++*p;
+        else if (!(is_digit(c) || (c | 32) >= 'a' || c == '-' || (signed char)c < 0) ||
+                 strchr("[\\]^`{|}~", c))
+            return (js_text_t){from, n, false};
+        else if (from + n != *p)
+            ((char *)from)[n] = c;
+    }
 }
 
 /* The parts of a selector, in the order in which they stand there. How many, or 0 when it throws.
@@ -541,6 +558,12 @@ static js_text_t word_at(const char **p, const char *end)
 static int parse_selector(js_vm_t *vm, val_t selector, part_t *part)
 {
     js_text_t t = js_text(vm, selector);
+    if (memchr(t.p, '\\', t.n)) {
+        char *copy = js_bytes(vm, C_STRING, t.n);
+        if (!copy)
+            return 0;
+        t.p = memcpy(copy + 4, t.p, t.n);
+    }
     const char *p = t.p, *const end = p + t.n;
     int n = 0;
     bool other = false, open = true; /* open: it cannot end here. */
@@ -604,11 +627,13 @@ static int parse_selector(js_vm_t *vm, val_t selector, part_t *part)
                     goto wrong;
                 p = over_space(p, end);
                 const char quote = p < end && (*p == '"' || *p == '\'') ? *p++ : 0;
-                s->is = word_at(&p, end);
-                while (quote && p < end && *p != quote)
-                    p++;
-                s->is.n = (uint32_t)(p - s->is.p);
-                p += quote && p < end;
+                if (quote) {
+                    for (s->is.p = p; p < end && *p != quote; p++)
+                        ;
+                    s->is.n = (uint32_t)(p - s->is.p);
+                    p += p < end;
+                } else
+                    s->is = word_at(&p, end);
                 p = over_space(p, end);
                 p += p < end && *p == 'i';
             }
@@ -861,6 +886,7 @@ FUNCTION(view)
     }
     old = attribute(vm, node, A_style);
     js_text_t t = js_text(vm, old ? old : NAME(NAME_EMPTY));
+    vm->charge += (int32_t)(t.n / 32);
     const bool there = find_css(t, name, &whole, &value);
     if (!new)
         return js_string(vm, value.p, value.n);
@@ -894,6 +920,9 @@ FUNCTION(class_add) /* remove(), toggle() and contains() */
             return V_NONE;
         val_t old = attribute(vm, node, A_class);
         js_text_t t = js_text(vm, old ? old : NAME(NAME_EMPTY)), word = js_text(vm, args[-i]);
+        vm->charge += (int32_t)(t.n / 64);
+        if (too_long(vm))
+            return js_refuse(vm, E_LONG, V_NONE);
         const char *at = word.n ? find(t, word, '~') : NULL;
         there = at;
         if (id == FN_class_contains || !word.n)
@@ -945,7 +974,7 @@ FUNCTION(document_element) /* head and body, and ownerDocument of any node */
 
 FUNCTION(ready_state)
 {
-    return NAME(vm->page < PAGE_READY  ? A_loading
+    return NAME(vm->page < PAGE_READ   ? A_loading
                 : vm->page < PAGE_DONE ? A_interactive
                                        : A_complete);
 }

@@ -1,0 +1,50 @@
+<!DOCTYPE html><html><head><title>A  title</title><base href="x"></head><body onclick="print('body', event.target.tagName)">
+<a id=l href="../x/./y?q=1#z" class="md:flex w-1/2" name=n>link</a><form id=f action=/s><input id=i value=7></form><svg id=s></svg>
+<script>
+const p = (...a) => print(...a.map(v => typeof v === 'string' ? v : JSON.stringify(v))), $ = id => document.getElementById(id);
+// the global object
+p(window === self, window === globalThis, window === this, top === parent, document.defaultView === window, typeof setTimeout);
+var a = 1; window.b = 2; p(window.a, b, 'a' in window, typeof c);
+p(innerWidth, innerHeight, devicePixelRatio, scrollX, screen.width);
+p(navigator.userAgent, navigator.language, /Chrome|Firefox|Safari/.test(navigator.userAgent), document.cookie, typeof fetch, typeof XMLHttpRequest, typeof WebSocket, navigator.sendBeacon);
+p(typeof performance.now(), performance.getEntriesByType('x'), history.pushState({}, ''), location.pathname);
+// storage
+localStorage.setItem('k', 5); localStorage.other = 'x'; p(localStorage.getItem('k'), localStorage.k, localStorage.length, localStorage.key(1), localStorage.getItem('no'));
+localStorage.removeItem('k'); p(localStorage.length, sessionStorage.getItem('other')); localStorage.clear(); p(localStorage.length);
+// where the page is, which a script can only ask the host to change
+p(location.href, location + '', location.protocol, location.host, location.search, location.hash, location.origin);
+location.hash = 'new'; location.search = ''; location = '/away'; location.href = 'b.html'; location.assign('?c'); location.reload(); $('f').submit(); document.location = '//else.where';
+p(location.href); history.replaceState(null, '', '?r'); p(location.href); history.pushState(null, '', '/a/page.html?q=1#top');
+// addresses
+const u = (to, from) => {try {return new URL(to, from).href} catch (e) {return `${e}`}}, at = 'https://a.b/c/d?q#h';
+p(u('https://a.b'), u('/p/../q?x#y', at), u('e/f', at), u('?z', at), u('#z', at), u('', at), u('//c.d/e', at), u('..', 'https://a.b/c/d/e'), u('e', 'https://a.b'), u('./../../e/.', at), u(' mailto:x@y ', at), u('abc'));
+let w = new URL('https://user.example.org:81/a/b.html?x=1&y=a%20b+c#frag');
+p(w.protocol, w.host, w.hostname, w.port, w.pathname, w.search, w.hash, w.origin, '' + w, w, w instanceof URL);
+w.search = 'n=2'; w.hash = ''; w.pathname = 'z'; w.port = ''; p(w.href); w.hash = '#k'; w.host = 'c.d'; p(w.href); w.href = '/r'; p(w.href);
+w.searchParams.set('n', 'ż ó&'); w.searchParams.append('m', 1); p(w.href, w.searchParams.get('n'), [...w.searchParams], w.searchParams.has('zz'));
+w.searchParams.delete('n'); p(w.href);
+const s = new URLSearchParams('?a=b=c&d&a=2&e=%C5%BC+f'); p(s + '', s.getAll('a'), s.get('d'), s.get('no'), [...s.keys()], [...s.values()]); s.set('a', 3); s.forEach((v, k) => p(k, v));
+p(new URLSearchParams({a: 1, b: 'c d'}).toString(), new URLSearchParams([['x', 'y=']]) + '', new URLSearchParams() + '');
+const l = $('l'); p(l.href, l.pathname, l.hash, l.search, l.host, l.getAttribute('href')); l.hash = '#q'; p(l.getAttribute('href')); l.href = 'k'; p(l.href, l.getAttribute('href'));
+p(document.baseURI, document.URL, document.domain);
+// classes
+p(l instanceof HTMLAnchorElement, l instanceof HTMLElement, l instanceof HTMLInputElement, $('i') instanceof HTMLInputElement, l.firstChild instanceof Text, $('s') instanceof SVGElement, l instanceof HTMLVideoElement, document instanceof Document);
+p(typeof HTMLInputElement, HTMLInputElement.prototype === Element.prototype, Text.prototype === Node.prototype, typeof PointerEvent, typeof window.NoSuch, 'NoSuch' in window, new InputEvent('x').type);
+// other documents
+const d = document.implementation.createHTMLDocument(''); d.body.innerHTML = '<form></form><form></form>'; p(d.body.childNodes.length, d.documentElement.outerHTML);
+const e = new DOMParser().parseFromString('<title>T</title><p class=a>x<script>print("!")<\/script>', 'text/html'); p(e.title, e.body.innerHTML, e.querySelector('.a').tagName, document.title);
+document.title = 'B'; p(document.title);
+// where nodes are
+const f = (x, y) => x.compareDocumentPosition(y), b_ = document.body; p(f(l, l), f(b_, l), f(l, b_), f(l, $('s')), f($('i'), l), f(l.firstChild, $('s')), f(l, d.body));
+p(l.getRootNode() === document, document.createElement('p').getRootNode().tagName, $('i').defaultValue, l.getAttributeNames(), l.attributes.name.value, l.attributes[0].name);
+p(document.querySelector('.md\\:flex').id, document.querySelector('.w-1\\/2.md\\:flex').id, document.querySelector('.md'));
+// what calls back later, and what never does
+new IntersectionObserver((all, o) => p('seen', all[0].target === l, all[0].isIntersecting, typeof o.observe)).observe(l);
+new MutationObserver(() => p('!')).observe(l, {childList: true}); l.append('!');
+p(matchMedia('(min-width: 1px)').matches, l.getBoundingClientRect().width, l.offsetWidth, getComputedStyle(l).display);
+customElements.define('x-y', class extends HTMLElement {}); customElements.whenDefined('x-y').then(() => p('!'));
+p(btoa('abc'), btoa('ab'), btoa('a\xff\x80'), atob('YWI='), atob('Yf+A') === 'a\xff\x80', atob(' Y W J j '));
+for (const f of [() => btoa('ż'), () => atob('*'), () => new Node, () => document.createElement('<p>'), () => l.appendChild(b_), () => document.querySelector('a:b')]) try {f(); p('!')} catch (e) {p(`${e}`)}
+document.writeln('<i>1</i>'); $('i').click(); p([].push.apply({length: 1}, [1, 2]));
+</script>
+<p onclick="print('p', this.tagName); event.preventDefault()"><b>1</b></p><p onclick="return true">2</p></body></html>

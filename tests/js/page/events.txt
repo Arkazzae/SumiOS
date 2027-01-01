@@ -1,0 +1,89 @@
+missing error
+down click window b
+down click #document b
+down click DIV b
+down click P b
+down click B b
+up click B b
+-> true
+down click window b
+down click #document b
+down click DIV b
+down click P b
+down click B b
+up click B b
+up click P b
+up click DIV b
+attribute click a b
+up click #document b
+up click window b
+-> false
+down click window p
+down click #document p
+down click DIV p
+down click P p
+up click P p
+up click DIV p
+attribute click a p
+up click #document p
+up click window p
+-> true
+down click window b
+down click #document b
+down click DIV b
+down click P b
+down click B b
+up click B b
+up click P b
+up click DIV b
+attribute click a b
+up click #document b
+up click window b
+f x P p
+object true
+once x P p
+object true
+beside
+stop
+goes on undefined true true
+true 0
+true 0
+end number
+! Error: of a listener
+promise
+written
+written
+behind it
+3 true undefined
+SyntaxError
+SyntaxError
+added true
+later interactive
+module undefined
+DOMContentLoaded interactive null
+soon interactive
+soon loaded
+added interactive
+added file
+load complete
+onload complete
+first
+timer complete
+tick
+frame number
+tick
+a with
+b
+tick
+! thrown
+<html><head></head><body onload="print('body attribute', event.type, this === window)">
+<div id="a" onclick="print('attribute', event.type, this.id, event.target.id); return false"><p id="p"><b id="b">x</b></p></div>
+
+
+
+
+
+<i>written</i>1<b>2</b>
+
+<div></div>
+</body></html>

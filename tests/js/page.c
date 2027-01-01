@@ -35,9 +35,12 @@ static char *source(const char *path, size_t *size)
     fseek(f, 0, SEEK_END);
     *size = (size_t)ftell(f);
     rewind(f);
-    size_t whole = (*size + 32 + 15) & ~(size_t)15;
+    size_t whole = (sizeof(char *) + *size + 32 + 15 + 15) & ~(size_t)15;
+    static char *last; /* Each one knows the one before, as they stay until the end. */
     char *src = aligned_alloc(16, whole);
     memset(src, 0, whole);
+    *(char **)(void *)(src + whole - 16) = last;
+    last = src;
     if (fread(src, 1, *size, f) != *size)
         exit(2);
     fclose(f);
@@ -207,8 +210,8 @@ int main(int argc, char **argv)
     if (i >= argc)
         return 2;
     files.address = files.list ? argv[i] : "https://example.org/a/page.html?q=1#top";
-    files.page = files.list ? listed(files.list, argv[i], "", 0, &files.size)
-                            : source(argv[i], &files.size);
+    files.page =
+        files.list ? listed(files.list, argv[i], "", 0, &files.size) : source(argv[i], &files.size);
     if (!files.page)
         return 2;
     static char folder[500];

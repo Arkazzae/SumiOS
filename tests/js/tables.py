@@ -65,7 +65,11 @@ defaultView referrer offsetWidth offsetHeight offsetTop offsetLeft clientWidth c
 scrollWidth scrollHeight scrollTop scrollLeft customElements timeStamp maxTouchPoints URL
 URLSearchParams searchParams getAll DOMParser parseFromString implementation createHTMLDocument
 compareDocumentPosition getAttributeNames attributes importNode NodeList HTMLCollection Text Comment
-DocumentFragment SVGElement define whenDefined visibilityState visible form button iframe
+DocumentFragment SVGElement define whenDefined visibilityState visible form button iframe is
+getOwnPropertyDescriptors platform onhashchange getRootNode defaultValue time timeEnd reduceRight
+scrollingElement baseURI domain getEntriesByName btoa atob DOMTokenList PerformanceObserver
+tan asin acos toPrecision text dir lang action method media getClientRects ShadowRoot options
+elements selectedIndex
 """.split()
 words = [w for w in words if len(w) > 1]
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
@@ -90,7 +94,8 @@ INTERNAL = """
         C Node B_NODE; C document B_PAGE; L copy copy; F write write; C Function B_FUNCTION; F later later; C Promise B_PROMISE
         L begin begin; L settle settle; L wait wait; L resolve resolved; F find find
         L put put; L clear clear; L walk walk; C URLSearchParams B_PARAMS
-        F decode decode; F encode encode; L changed params_changed; L entries entries; C Iterator B_ITERATOR_PROTO
+        F decode decode; F encode encode; L changed params_changed; L entries entries;
+        F names names; F describe describe; C Iterator B_ITERATOR_PROTO
 """
 
 # What each builtin has: the kind, the name, and what it is.
@@ -117,8 +122,9 @@ TABLES = {
         F getComputedStyle computed_style; C self B_GLOBAL; C top B_GLOBAL; C parent B_GLOBAL
         C frames B_GLOBAL; L addEventListener listen; L removeEventListener unlisten
         L dispatchEvent dispatch; C Event B_EVENT; C URL B_URL; C URLSearchParams B_PARAMS
-        C NodeList B_ARRAY; C HTMLCollection B_ARRAY; T Text n_text; T Comment n_comment
-        T DocumentFragment n_fragment; T SVGElement svg; F DOMParser parser
+        C NodeList B_ARRAY; C HTMLCollection B_ARRAY; C DOMTokenList B_ARRAY; W onhashchange 0
+        F btoa btoa; F atob atob; C PerformanceObserver B_OBSERVER; T Text n_text; T Comment n_comment
+        T DocumentFragment n_fragment; T SVGElement svg; T ShadowRoot ShadowRoot; F DOMParser parser
         C customElements B_BROWSER; F setTimeout set_timeout; F setInterval set_interval
         F requestAnimationFrame frame; F clearTimeout clear_timeout; F clearInterval clear_timeout
         F cancelAnimationFrame clear_timeout; C IntersectionObserver B_OBSERVER
@@ -138,10 +144,11 @@ TABLES = {
         C constructor B_OBSERVER; L observe observe; F unobserve nothing; F disconnect nothing""",
     "browser": """
         N userAgent SumiBrowser; N language en; I maxTouchPoints 0; I width 240; I height 135
-        I availWidth 240; I availHeight 135; I length 1; F pushState nothing
-        F replaceState nothing; F log print; F warn print; F error print; F info print
+        I availWidth 240; I availHeight 135; I length 1; F pushState push_state
+        F replaceState push_state; F log print; F warn print; F error print; F info print
         F debug print; F now elapsed; F mark nothing; F measure nothing
-        L getEntriesByType none; F define nothing; F get nothing; L whenDefined wait""",
+        L getEntriesByType none; L getEntriesByName none; F time nothing; F timeEnd nothing
+        N platform SumiBrowser; F define nothing; F get nothing; L whenDefined wait""",
     "storage": """
         L getItem get_item; L setItem set_item; L removeItem remove_item; L clear clear_items
         L key key_at; H length items""",
@@ -161,7 +168,7 @@ TABLES = {
         D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V PI D_PI; F abs abs; F ceil ceil; F floor floor
         F max max; F min min; F pow pow; F random random; F round round; F sign sign
         F sqrt sqrt; F trunc trunc; F exp exp; F log log; F log2 log2; F log10 log10; F sin sin
-        F cos cos; F atan atan; F atan2 atan2; F hypot hypot; F imul imul""",
+        F cos cos; F atan atan; F tan tan; F asin asin; F acos acos; F atan2 atan2; F hypot hypot; F imul imul""",
     "iterator_proto": "F symbol_iterator itself",
     "json": "F parse json_parse; L stringify stringify",
     "cursor_proto": "F next next",
@@ -172,7 +179,8 @@ TABLES = {
         F isFrozen is_frozen; F keys keys; I length 1; N name Object; P prototype B_OBJECT_PROTO
         F setPrototypeOf set_proto; L values values; F getOwnPropertySymbols symbols
         F isExtensible is_extensible; F isSealed is_frozen; F seal first
-        F preventExtensions first; L fromEntries from_entries""",
+        F preventExtensions first; L fromEntries from_entries; L is same
+        L getOwnPropertyDescriptors describe_all""",
     "object_proto": """
         G __proto__ proto; C constructor B_OBJECT; F hasOwnProperty has_own_property
         F isPrototypeOf is_proto_of; F propertyIsEnumerable is_enumerable
@@ -187,7 +195,7 @@ TABLES = {
         L forEach for_each; F includes includes; F indexOf index_of; F join join
         F keys array_keys; L map map; F pop pop; L some some; L every every; L find find
         L findIndex find_index; L lastIndexOf last_index_of; L sort sort; L fill fill
-        L flat flat; L flatMap flat_map; L at at; F push push; L reduce reduce
+        L flat flat; L flatMap flat_map; L at at; F push push; L reduce reduce; L reduceRight reduce_right
         F reverse reverse; F shift shift; F slice slice; F splice splice; F toString array_text
         F unshift unshift; F values array_values; F symbol_iterator array_values""",
     "string": """
@@ -212,7 +220,7 @@ TABLES = {
         N name Number; F parseFloat parse_float; F parseInt parse_int
         P prototype B_NUMBER_PROTO""",
     "number_proto": """
-        C constructor B_NUMBER; F toString number_text; F toFixed to_fixed
+        C constructor B_NUMBER; F toString number_text; F toFixed to_fixed; F toPrecision to_precision
         F toLocaleString number_text; F valueOf number_value""",
     "boolean": "I length 1; N name Boolean; P prototype B_BOOLEAN_PROTO",
     "boolean_proto": """
@@ -273,8 +281,8 @@ TABLES = {
         G nextSibling next_sibling; G previousSibling previous_sibling
         G firstElementChild first_element; G lastElementChild last_element
         G nextElementSibling next_element; G previousElementSibling previous_element
-        G parentNode parent; G parentElement parent_element; G children children
-        G childNodes child_nodes; F contains contains; G isConnected is_connected
+        G parentNode parent; G parentElement parent_element; F getRootNode root; G children children
+        G childNodes child_nodes; F contains contains; F normalize nothing; G isConnected is_connected
         F compareDocumentPosition compare_position
         G nodeType node_type; G nodeName node_name; G tagName node_name; G localName local_name
         F appendChild append_child; F insertBefore insert_before; F replaceChild replace_child
@@ -293,8 +301,10 @@ TABLES = {
         H attributes attributes; F matches matches; F closest closest; A value value
         A style style; G dataset dataset; G classList classes; R id id; R className class
         A href href; G protocol protocol; A host host; A hostname hostname; A port port
-        A pathname pathname; A search search_part; A hash hash; R src src; R name name; R type type; R title title; R rel rel; R alt alt
-        R target target; R htmlFor for; R content content; R placeholder placeholder
+        A pathname pathname; A search search_part; A hash hash; R src src; R name name; R type type; R title title; R defaultValue value; R rel rel; R alt alt
+        R target target; R htmlFor for; R content content; R placeholder placeholder; R dir dir
+        R lang lang; R action action; R method method; R media media; A text text; H form form
+        H options options; H elements options; B selectedIndex chosen; L getClientRects none
         Y checked checked; Y selected selected; Y disabled disabled; Y hidden hidden
         Y async async; Y defer defer; L click click; L insertAdjacentHTML adjacent
         L insertAdjacentElement adjacent; L getBoundingClientRect box; F submit submit
@@ -304,7 +314,8 @@ TABLES = {
     "document": "I length 0; N name Document; P prototype B_DOCUMENT_PROTO",
     "document_proto": """
         C constructor B_DOCUMENT; G documentElement document_element; G head head; G body body
-        G activeElement body; F createElement create_element; F createElementNS create_in_space
+        G activeElement body; G scrollingElement document_element; G baseURI href_text
+        G URL href_text; G domain hostname; F createElement create_element; F createElementNS create_in_space
         F createTextNode create_text; F createComment create_comment
         F createDocumentFragment create_fragment; G readyState ready_state
         G currentScript current_script; L createEvent create_event; B title title; L write write_all

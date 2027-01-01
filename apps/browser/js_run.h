@@ -32,8 +32,8 @@ typedef struct {
     bool (*copy)(void *of_host, uint32_t at, uint32_t size);
     /* The letter of an &entity; other than amp, lt, gt, quot, apos and nbsp, or 0. */
     uint32_t (*entity)(void *of_host, const char *name);
-    /* A script wants the page to go to an address, which is as it wrote it, or with NULL to send
-     * the form with a number, as js_event() has it. Nothing of that happens by itself. */
+    /* A script wants the page to go to an address, which is a whole one, or with NULL to send the
+     * form with a number, as js_event() has it. Nothing of that happens by itself. */
     void (*go)(void *of_host, const char *address, size_t n, uint32_t form);
 } js_host_t;
 
@@ -47,10 +47,10 @@ bool js_load(js_vm_t *vm, const char *src, size_t size, bool module);
 typedef enum {
     JS_RAN,    /* the script came to its end */
     JS_PAUSED, /* the steps are used up. Call js_run again to go on. */
-    JS_FAILED, /* it threw something that nobody caught. js_run goes on behind it. */
-    JS_DEAD    /* It had to stop, as there is no memory for it. What is in the block is still whole,
-                  and js_write works, but the script may have done half of its work. js_run can go
-                  on with the next one, or find at once that it cannot: so this is the end. */
+    JS_FAILED, /* It threw something that nobody caught, or there was no memory left for it. What it
+                  did until then stays, and js_run goes on behind it. */
+    JS_DEAD    /* There is not even enough memory to begin with what comes next, so this is the end.
+                  The page is whole, and js_write works. */
 } js_state_t;
 /* Runs at most about `steps` calls and turns of loops. Behind the script comes what its promises
  * left to do, each as a small script of its own, and then what the page does next: when one of them

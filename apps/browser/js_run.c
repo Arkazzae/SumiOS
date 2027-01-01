@@ -2562,6 +2562,8 @@ js_vm_t *js_start(void *block, size_t size, const js_host_t *host, void *of_host
     vm->root[ROOT_LIBRARY] = from_cell(vm, js_cell(vm, C_VALUES, LIBS));
     vm->root[ROOT_LEXICAL] = js_object(vm, C_OBJECT, O_WORDS, V_NONE);
     vm->root[ROOT_GLOBAL] = js_builtin(vm, B_GLOBAL);
+    vm->root[ROOT_SCRIPTS] = js_array(vm, 0);
+    vm->root[ROOT_TIMERS] = js_array(vm, 0);
     return vm->step ? NULL : vm;
 }
 

@@ -1,0 +1,59 @@
+true true true true true function
+1 2 true undefined
+240 135 1 0 240
+SumiBrowser en false undefined undefined undefined undefined undefined
+number [] undefined /a/page.html
+5 5 2 other null
+1 x
+0
+https://example.org/a/page.html?q=1#top https://example.org/a/page.html?q=1#top https: example.org ?q=1 #top https://example.org
+> https://example.org/a/page.html?q=1#new
+> https://example.org/a/page.html#top
+> https://example.org/away
+> https://example.org/a/b.html
+> https://example.org/a/page.html?c
+> https://example.org/a/page.html?q=1#top
+> form 6
+> https://else.where/
+https://example.org/a/page.html?q=1#top
+https://example.org/a/page.html?r
+https://a.b/ https://a.b/q?x#y https://a.b/c/e/f https://a.b/c/d?z https://a.b/c/d?q#z https://a.b/c/d?q https://c.d/e https://a.b/c/ https://a.b/e https://a.b/e/ mailto:x@y TypeError: Invalid URL: abc
+https: user.example.org:81 user.example.org 81 /a/b.html ?x=1&y=a%20b+c #frag https://user.example.org:81 https://user.example.org:81/a/b.html?x=1&y=a%20b+c#frag "https://user.example.org:81/a/b.html?x=1&y=a%20b+c#frag" true
+https://user.example.org/z?n=2
+https://c.d/z?n=2#k
+https://c.d/r
+https://c.d/r?n=%C5%BC+%C3%B3%26&m=1 ż ó& [["n","ż ó&"],["m","1"]] false
+https://c.d/r?m=1
+a=b%3Dc&d=&a=2&e=%C5%BC+f ["b=c","2"]  null ["a","d","a","e"] ["b=c","","2","ż f"]
+a 3
+d 
+e ż f
+a=1&b=c+d x=y%3D 
+https://example.org/x/y?q=1#z /x/y #z ?q=1 example.org ../x/./y?q=1#z
+https://example.org/x/y?q=1#q
+https://example.org/a/k k
+https://example.org/a/page.html?q=1#top https://example.org/a/page.html?q=1#top example.org
+true true false true true true false true
+function true true function undefined false x
+2 <html><head></head><body><form></form><form></form></body></html>
+T <p class="a">x<script>print("!")</script></p> P A  title
+B
+0 20 10 4 2 4 35
+true P 7 ["id","href","class","name"] n id
+l l null
+false 0 240 
+YWJj YWI= Yf+A ab true abc
+TypeError: URI malformed
+TypeError: URI malformed
+TypeError: Node is not a constructor
+TypeError: <p> does not fit here
+TypeError: object does not fit here
+SyntaxError: 'a:b' is not a valid selector
+body INPUT
+3
+seen true true function
+<!DOCTYPE html><html><head><title>B</title><base href="x"></head><body onclick="print('body', event.target.tagName)">
+<a id="l" href="k" class="md:flex w-1/2" name="n">link!</a><form id="f" action="/s"><input id="i" value="7"></form><svg id="s"></svg>
+<i>1</i>
+<p onclick="print('p', this.tagName); event.preventDefault()"><b>1</b></p><p onclick="return true">2</p>
+</body></html>

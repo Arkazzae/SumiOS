@@ -14,6 +14,9 @@ typedef struct {
     const char *html;
     size_t size;
     FILE *out;
+    char *source[8]; /* of its scripts that come from files */
+    int sources;
+    int32_t clock; /* what it waited for its timers */
 } page_t;
 
 static void print(void *of, const char *text, size_t size)
@@ -44,32 +47,86 @@ static uint32_t entity(void *of, const char *name)
 
 static double now(void *of)
 {
-    (void)of;
-    return 1798797600123;
+    const page_t *page = of;
+    return 1798797600123 + page->clock;
 }
 
-static const js_host_t host = {.print = print, .now = now, .write = put, .entity = entity},
-                       saving = {.print = print,
-                                 .now = now,
-                                 .write = put,
-                                 .entity = entity,
-                                 .copy = copy};
-
-/* Everything that there is to do. */
-static void run(js_vm_t *vm, FILE *out)
+/* The file with that name among those of the tests. */
+static const char *script(void *of, const char *address, size_t n, size_t *size)
 {
-    char why[200] = "endless";
-    js_state_t went = JS_PAUSED;
-    for (uint32_t turns = 500; turns-- && went != JS_RAN;) {
-        went = js_run(vm, 1000);
+    page_t *page = of;
+    char path[200];
+    snprintf(path, sizeof path, "tests/js/page/%.*s", (int)n, address);
+    FILE *f = memchr(address, '/', n) ? NULL : fopen(path, "rb");
+    if (!f)
+        return NULL;
+    CHECK(page->sources < 8);
+    char *text = aligned_alloc(16, 4096);
+    memset(text, 0, 4096);
+    *size = fread(text, 1, 4000, f);
+    fclose(f);
+    return page->source[page->sources++] = text;
+}
+
+static void go(void *of, const char *address, size_t n, uint32_t form)
+{
+    const page_t *page = of;
+    if (address)
+        fprintf(page->out, "> %.*s\n", (int)n, address);
+    else
+        fprintf(page->out, "> form %u\n", form);
+}
+
+#define CALLS .print = print, .now = now, .write = put, .entity = entity, .script = script, .go = go
+static const js_host_t host = {CALLS}, saving = {CALLS, .copy = copy};
+
+/* Everything that there is to do, with the timers of three seconds when the page is there. False
+ * when it cannot go on. */
+static bool run(js_vm_t *vm, page_t *page, bool whole)
+{
+    char why[200];
+    for (uint32_t turns = 1000; turns--;) {
+        js_state_t went = js_run(vm, 1000);
         CHECK(js_check(vm));
-        if (went == JS_FAILED) {
+        if (went == JS_RAN) {
+            const int32_t wait = whole ? js_wait(vm) : -1;
+            if (wait < 0 || page->clock + wait > 3000)
+                return true;
+            page->clock += wait;
+            js_forward(vm, wait);
+        } else if (went != JS_PAUSED) {
             js_why(vm, why, sizeof why);
-            fprintf(out, "! %s\n", why);
+            fprintf(page->out, "! %s\n", why);
+            if (went == JS_DEAD)
+                return false;
         }
     }
-    if (went == JS_PAUSED)
-        fprintf(out, "! endless\n");
+    fprintf(page->out, "! endless\n");
+    return true;
+}
+
+/* Reads a page and runs its scripts. NULL when it does not fit. */
+static js_vm_t *begin(page_t *page, size_t piece, uint32_t bytes, const js_host_t *how)
+{
+    memset(block, 0xaa, sizeof block);
+    js_vm_t *vm = js_start(block, bytes, how, page);
+    if (!vm || !js_page(vm, "https://example.org/a/page.html?q=1#top"))
+        return NULL;
+    const char *at = page->html, *const end = at + page->size;
+    while (at < end) {
+        js_state_t went = js_read(vm, &at, (size_t)(end - at) < piece ? end : at + piece);
+        CHECK(js_check(vm));
+        if (went == JS_DEAD || (went == JS_PAUSED && !run(vm, page, false)))
+            return NULL;
+    }
+    return js_read_end(vm) ? vm : NULL;
+}
+
+static void end(page_t *page)
+{
+    fclose(page->out);
+    while (page->sources)
+        free(page->source[--page->sources]);
 }
 
 /* What the page prints, then with ! what failed, and the page itself. For the caller. */
@@ -78,26 +135,14 @@ static char *shown(const char *html, size_t size, size_t piece, uint32_t bytes,
 {
     char *made;
     size_t length;
-    page_t page = {html, size, open_memstream(&made, &length)};
-    memset(block, 0xaa, sizeof block);
-    js_vm_t *vm = js_start(block, bytes, how, &page);
-    CHECK(vm && js_page(vm, "https://example.org/a/page.html?q=1#top"));
-    const char *at = html, *const end = html + size;
-    while (at < end) {
-        js_state_t went = js_read(vm, &at, (size_t)(end - at) < piece ? end : at + piece);
-        CHECK(js_check(vm));
-        if (went == JS_PAUSED)
-            run(vm, page.out);
-        if (went == JS_FAILED) {
-            fputs("! no room\n", page.out);
-            fclose(page.out);
-            return made;
-        }
-    }
-    CHECK(js_read_end(vm));
-    run(vm, page.out);
-    CHECK(js_write(vm, scripts));
-    fclose(page.out);
+    page_t page = {.html = html, .size = size, .out = open_memstream(&made, &length)};
+    js_vm_t *vm = begin(&page, piece, bytes, how);
+    if (vm) {
+        run(vm, &page, true);
+        CHECK(js_write(vm, scripts));
+    } else
+        fputs("! no room\n", page.out);
+    end(&page);
     return made;
 }
 
@@ -206,7 +251,7 @@ static char *file(const char *name, const char *end, size_t *size)
  * as in the file beside it. */
 static void test_pages(void)
 {
-    static const char *const names[] = {"nodes", "attributes", "selectors"};
+    static const char *const names[] = {"nodes", "attributes", "selectors", "events", "window"};
     static const size_t pieces[] = {1, 50, 4096};
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
         size_t size, length;
@@ -223,9 +268,83 @@ static void test_pages(void)
     }
 }
 
+/* What a script does that the browser stops at any moment, or that has too little memory, leaves a
+ * page that can be written. */
+static void test_halfway(void)
+{
+    static const char *const names[] = {"nodes", "attributes", "events", "window"};
+    char *made;
+    size_t length, size;
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        char *html = file(names[i], "html", &size);
+        for (uint32_t bytes = 8192; bytes < 80000; bytes += 1032) {
+            page_t page = {.html = html, .size = size, .out = open_memstream(&made, &length)};
+            js_vm_t *vm = begin(&page, 4096, bytes, &saving);
+            for (int turns = 0; vm && turns < 300; turns++) {
+                const js_state_t went = js_run(vm, 7);
+                CHECK(js_check(vm));
+                CHECK(turns % 8 || js_write(vm, turns & 8));
+                CHECK(js_check(vm));
+                if (went == JS_DEAD)
+                    break;
+                if (went == JS_RAN)
+                    js_forward(vm, js_wait(vm) < 0 ? 0 : js_wait(vm));
+            }
+            end(&page);
+            free(made);
+        }
+        free(html);
+    }
+}
+
+/* What the reader of a page clicks on. */
+static void test_clicks(void)
+{
+    static const char html[] =
+        "<title>t</title><a href=1 onclick='print(1); return false'><b>1</b></a><p id=p>2</p>"
+        "<script>const p = document.querySelector('p'); "
+        "p.addEventListener('click', e => {print(e.type, e.target === p); "
+        "setTimeout(() => print('later'), 5)})</script><a onclick='throw 3'>3</a>";
+    static const struct {
+        uint32_t element;
+        const char *type, *prints;
+        bool is, prevented;
+    } clicks[] = {
+        {4, "click", "1\n", true, true},
+        {5, "click", "1\n", true, true},
+        {6, "click", "click true\nlater\n", true, false},
+        {6, "none", "", true, false},
+        {7, "click", "! 3\n", true, false},
+        {0, "click", "", true, false},
+        {8, "click", "", false, false},
+        {5, "click", "1\n", true, true},
+    };
+    char *made;
+    size_t length;
+    page_t page = {.html = html, .size = sizeof html - 1, .out = open_memstream(&made, &length)};
+    js_vm_t *vm = begin(&page, 4096, 32768, &host);
+    CHECK(vm);
+    run(vm, &page, true);
+    for (size_t i = 0; i < sizeof clicks / sizeof *clicks; i++) {
+        fflush(page.out);
+        const size_t before = length;
+        CHECK(js_event(vm, clicks[i].element, clicks[i].type) == clicks[i].is);
+        run(vm, &page, true);
+        fflush(page.out);
+        CHECK(!strcmp(made + before, clicks[i].prints));
+        if (strcmp(made + before, clicks[i].prints))
+            printf("click %zu gives %s\n", i, made + before);
+        CHECK(!clicks[i].is || js_prevented(vm) == clicks[i].prevented);
+    }
+    end(&page);
+    free(made);
+}
+
 int main(void)
 {
     test_reading();
     test_pages();
+    test_halfway();
+    test_clicks();
     TEST_END();
 }

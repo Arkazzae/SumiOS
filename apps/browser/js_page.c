@@ -12,8 +12,6 @@ bool js_page(js_vm_t *vm, const char *address)
             return false;
     root[ROOT_ADDRESS] = js_string(vm, address, (uint32_t)strlen(address));
     root[ROOT_DOCUMENT] = js_node(vm, NAME(A_n_document));
-    root[ROOT_SCRIPTS] = js_array(vm, 4);
-    root[ROOT_TIMERS] = js_array(vm, 0);
     root[ROOT_EVENT] = V_NONE;
     vm->began = vm->host->now ? vm->host->now(vm->of_host) : 0;
     if (vm->step || !(reader = js_reader(vm, root[ROOT_DOCUMENT])))
@@ -310,8 +308,7 @@ val_t js_address(js_vm_t *vm, val_t node, val_t name)
 FUNCTION(url) /* new URL(), which is a text with the functions below */
 {
     val_t proto = js_builtin(vm, B_URL_PROTO), v;
-    if (!js_to_string(vm, &args[0]) ||
-        (args[-1] != V_UNDEFINED && !js_to_string(vm, &args[-1])) ||
+    if (!js_to_string(vm, &args[0]) || (args[-1] != V_UNDEFINED && !js_to_string(vm, &args[-1])) ||
         !(v = proto ? js_object(vm, C_WRAPPER, WRAPPER_WORDS, proto) : V_NONE))
         return V_NONE;
     val_t all = resolve(vm, args[-1] == V_UNDEFINED ? NAME(NAME_EMPTY) : args[-1], args[0]);
@@ -332,14 +329,14 @@ static val_t go(js_vm_t *vm, val_t to)
  * page only tells the host. */
 FUNCTION(href)
 {
-    static const uint8_t parts[] = {SCHEME << 4 | END,  SCHEME << 4 | SLASHES, HOST << 4 | PATH,
-                                    HOST << 4 | PORT,   PORT << 4 | PATH,      PATH << 4 | QUERY,
-                                    QUERY << 4 | HASH,  HASH << 4 | END,       SCHEME << 4 | PATH,
+    static const uint8_t parts[] = {SCHEME << 4 | END, SCHEME << 4 | SLASHES, HOST << 4 | PATH,
+                                    HOST << 4 | PORT,  PORT << 4 | PATH,      PATH << 4 | QUERY,
+                                    QUERY << 4 | HASH, HASH << 4 | END,       SCHEME << 4 | PATH,
                                     SCHEME << 4 | END};
     static const char signs[] = "\0\0\0\0:/?#\0";
     const unsigned what = (args[1] >> 8) - FN_href;
     const bool set = count && what + FN_href != FN_href_text;
-    const bool node = is_kind(vm, args[2], C_NODE), own = is_kind(vm, args[2], C_WRAPPER);
+    const bool node = is_element(vm, args[2]), own = is_kind(vm, args[2], C_WRAPPER);
     val_t all = node  ? js_address(vm, args[2], NAME(A_href))
                 : own ? cell(vm, args[2])[WRAPPER_VALUE]
                       : vm->root[ROOT_ADDRESS];
@@ -394,6 +391,17 @@ FUNCTION(go)
     return js_to_string(vm, &args[0]) ? go(vm, args[0]) : V_NONE;
 }
 
+FUNCTION(push_state) /* and replaceState(). Only what the page knows of its address changes. */
+{
+    if (is_nullish(args[-2]))
+        return V_UNDEFINED;
+    if (!js_to_string(vm, &args[-2]))
+        return V_NONE;
+    val_t all = resolve(vm, vm->root[ROOT_ADDRESS], args[-2]);
+    vm->root[ROOT_ADDRESS] = all ? all : vm->root[ROOT_ADDRESS];
+    return all ? V_UNDEFINED : V_NONE;
+}
+
 FUNCTION(location)
 {
     return count ? js_n_go(vm, args, count) : js_builtin(vm, B_LOCATION);
@@ -403,6 +411,8 @@ FUNCTION(location)
  * `this`, as it may take more than one collection. */
 FUNCTION(write)
 {
+    if (!js_to_string(vm, &args[0]))
+        return V_NONE;
     js_text_t t = js_text(vm, args[0]);
     uint32_t at = is_int(args[2]) ? (uint32_t)to_int(args[2]) : 0;
     if (vm->page == PAGE_READING)

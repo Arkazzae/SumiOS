@@ -147,6 +147,15 @@ function (...a) {
     for (let i = 0; i < a.length; i++) this[n++] = a[i];
     return this.length = n
 }
+//: same A_is 2
+function (a, b) {return a === b ? a !== 0 || 1 / a === 1 / b : a !== a && b !== b}
+//: describe_all A_getOwnPropertyDescriptors 1
+function (o) {
+    const k = $names(o), all = {};
+    for (let i = 0; i < k.length; i++) $define(all, k[i], $describe(o, k[i]));
+    return all
+}
+
 //: for_each A_forEach 1
 function (f, o) {
     for (let i = 0; i < this.length; i++) if (i in this) $call(f, o, this[i], i, this)
@@ -177,6 +186,12 @@ function (f, v) {
     }
     for (; i < this.length; i++) if (i in this) v = $call(f, undefined, v, this[i], i, this);
     return v
+}
+
+//: reduce_right A_reduceRight 1
+function (f, ...v) {
+    const n = this.length - 1;
+    return this.slice().reverse().reduce((v, x, i) => f(v, x, n - i, this), ...v)
 }
 
 // What replace() and replaceAll() do.
@@ -249,7 +264,7 @@ function (by, most) {
         at = from = end
     }
     all[all.length] = $slice(s, at);
-    if (most < all.length) all.length = most;
+    if (most >= 0 && most < all.length) all.length = most;
     return all
 }
 
@@ -586,15 +601,15 @@ function (t, e) {
     for (let n = t; n; n = n.parentNode || (n === $document && $window)) path[path.length] = n;
     e.target = t;
     e.#$s = 0;
-    for (let i = 1 - path.length; i < (e.bubbles ? path.length : 1) && !e.#$s; i++) {
-        const n = path[i < 0 ? -i : i], all = [...n.#$e || []], has = i ? n : path[1] ? n : n === $window ? $document.body : n;
+    for (let i = -path.length; i < (e.bubbles ? path.length : 1) && !e.#$s; i++) {
+        const n = path[i < 0 ? ~i : i], all = [...n.#$e || []], has = t === $window ? $document.body : n;
         let own = n[on];
         if (i >= 0) {
             if (!$callable(own)) own = has && has.getAttribute && (own = has.getAttribute(on)) ? $Function('event', own) : 0;
             if (own) all.push(e.type, own, false)
         }
         e.currentTarget = n;
-        for (let j = 0; j < all.length && e.#$s < 2; j += 4) if (all[j] === e.type && (!i || all[j + 2] === i < 0)) {
+        for (let j = 0; j < all.length && e.#$s < 2; j += 4) if (all[j] === e.type && all[j + 2] === i < 0) {
             const f = all[j + 1];
             if (all[j + 3]) $listen(n, e.type, f, all[j + 2]);
             try {
@@ -642,7 +657,7 @@ function () {this.#$s = 2}
 //: observer A_IntersectionObserver 1
 function (f) {this.#$f = f}
 //: observe A_observe 1
-function (t, o) {if (!o) $later(() => this.#$f([{target: t, isIntersecting: true, intersectionRatio: 1}], this))}
+function (t, o) {if (!o && t.nodeType) $later(() => this.#$f([{target: t, isIntersecting: true, intersectionRatio: 1}], this))}
 
 // localStorage and sessionStorage are one object, for as long as the page is there.
 //: get_item A_getItem 1
@@ -715,7 +730,22 @@ function () {return this.#$p.map(e => e[1]).values()}
 function () {return this.#$p.map(e => e.map(s => $encode(s).replaceAll('%20', '+')).join('=')).join('&')}
 
 //: attributes A_attributes 0
-function () {return this.getAttributeNames().map(k => ({name: k, nodeName: k, value: this.getAttribute(k), specified: true}))}
+function () {
+    const all = this.getAttributeNames().map(k => ({name: k, nodeName: k, value: this.getAttribute(k), specified: true}));
+    for (const v of [...all]) all[v.name] = all[v.name] || v;
+    return all
+}
+//: form A_form 0
+function () {return this.closest('form')}
+// The options of a list, and what a form sends
+//: options A_options 0
+function () {return this.querySelectorAll(this.localName === 'form' ? 'input,select,textarea,button' : 'option')}
+//: chosen A_selectedIndex 0
+function (to) {
+    const all = this.options, i = all.findIndex(o => o.selected);
+    if (!arguments.length) return i < 0 && all.length ? 0 : i;
+    for (let i = 0; i < all.length; i++) all[i].selected = i === to
+}
 //: import_node A_importNode 2
 function (n, deep) {return n.cloneNode(deep)}
 //: adjacent A_insertAdjacentHTML 2
