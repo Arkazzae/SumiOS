@@ -1,7 +1,23 @@
 /* Compile the callbacks here too, to inspect the open page and its links. */
+#include "sumios.h"
+
+static bool older; /* A system from before OS_HTTP_GZIP. */
+static int crumbs; /* Bytes of an answer that come at once, or 0 for as many as fit. */
+static int asked_stream(const os_http_t *request, size_t most)
+{
+    os_http_t r = *request;
+    if (older && r.flags)
+        return OS_DENIED;
+    if (crumbs)
+        r.limit = (size_t)crumbs;
+    return os_http_stream(&r, most);
+}
+
 #define app_browser observed
+#define os_http_stream asked_stream
 #include "app.c"
 #undef app_browser
+#undef os_http_stream
 #include "../reader/test_pictures.h"
 #include "stage/stage.h"
 #include "test.h"
@@ -991,6 +1007,7 @@ static void nonsense(void)
 }
 
 #include "test_css.h"
+#include "test_gzip.h"
 
 /* The pictures of the Store in English. */
 static void showcase(void)
@@ -1044,6 +1061,7 @@ int main(void)
     frames();
     nonsense();
     site_colours();
+    packed_sites();
     showcase();
     release(&laid.file);
     stage_close();

@@ -1,7 +1,7 @@
-/* A page in its own colours. The HTML stays at the start of the file of the page, so that the page
- * can be laid out again when its style sheets have arrived, or when the reader wants the plain
- * look back. In the file follow the map of names, what there is to know about the sheets and about
- * both looks, and then rows, sheets and pictures in the order they came.
+/* A page in its own colours. The HTML stays in the file of the page, so that the page can be laid
+ * out again when its style sheets have arrived, or when the reader wants the plain look back. In
+ * the file follow the map of names, what there is to know about the sheets and about both looks,
+ * and then rows, sheets and pictures in the order they came.
  *
  * The first look needs no waiting: it has what the page itself says. Sheets come after it, one at
  * a time, while somebody reads, and the pictures after them. */
@@ -27,7 +27,7 @@ typedef struct {
 
 static uint32_t sheet_place(const web_page_t *p, int i)
 {
-    return p->source + CSS_MAP + (uint32_t)i * sizeof(sheet_t);
+    return p->map + CSS_MAP + (uint32_t)i * sizeof(sheet_t);
 }
 
 static bool sheet_read(const web_page_t *p, int i, sheet_t *sheet)
@@ -103,7 +103,7 @@ static bool lay_start(browser_t *b, bool worn)
     l->css.map = l->html.desk.map;
     l->css.words = (int)(sizeof l->html.desk.pool / sizeof *l->html.desk.pool);
     return !worn ||
-           (os_seek(p->file, p->source) && os_read(p->file, l->html.desk.map, CSS_MAP) == CSS_MAP);
+           (os_seek(p->file, p->map) && os_read(p->file, l->html.desk.map, CSS_MAP) == CSS_MAP);
 }
 
 /* The HTML from its start. */
@@ -114,8 +114,8 @@ static void lay_page(browser_t *b)
     html_start(&l->html, p);
     p->rows = (p->end + 511) & ~511u;
     l->begun = true;
-    l->at = 0;
-    l->left = p->source;
+    l->at = p->source;
+    l->left = p->map - p->source;
     if (!l->worn)
         return;
     l->html.css = &l->css;
@@ -165,7 +165,7 @@ static flow_t lay_next(browser_t *b)
         if (l->begun)
             return lay_end(b);
         lay_page(b);
-        return p->source ? GOES_ON : lay_end(b);
+        return l->left ? GOES_ON : lay_end(b);
     }
     css_sheet(&l->css);
     if (++l->sheet == p->got) {
@@ -225,14 +225,13 @@ static void survey_start(html_t *h, web_page_t *p)
     h->survey = true;
 }
 
-static bool survey_end(html_t *h, web_page_t *p, uint32_t size)
+static bool survey_end(html_t *h, web_page_t *p)
 {
-    p->source = size;
     p->sheets = h->sheets;
     p->styled = h->dressed || h->sheets;
     p->vain = !h->dressed; /* Only a sheet can make a difference. */
     p->end = look_place(p, 2);
-    bool ok = os_seek(p->file, p->source) && os_write(p->file, h->desk.map, CSS_MAP);
+    bool ok = os_seek(p->file, p->map) && os_write(p->file, h->desk.map, CSS_MAP);
     for (int i = 0; i < SHEETS && ok; i++) {
         sheet_t sheet = {0};
         if (i < h->sheets)
@@ -244,21 +243,27 @@ static bool survey_end(html_t *h, web_page_t *p, uint32_t size)
 
 /* --- Fetching the sheets of the page that is open --- */
 
-/* What came of it counts. Rules stand on their own, so the start of a sheet is a shorter one. */
-static void sheet_end(browser_t *b)
+/* The rules are in the file at `from`, or there are none. */
+static void sheet_end(browser_t *b, uint32_t from, uint32_t size)
 {
     web_page_t *p = current(b);
     sheet_t sheet;
     stop_job(b);
-    if (b->packed && sheet_read(p, p->got, &sheet)) {
-        sheet.from = p->end;
-        sheet.size = b->packed;
+    if (size && sheet_read(p, p->got, &sheet)) {
+        sheet.from = from;
+        sheet.size = size;
         if (sheet_write(p, p->got, &sheet)) {
-            p->end += b->packed;
+            p->end = from + size;
             p->arrived++;
         }
     }
     p->got++;
+}
+
+/* No more of it comes. Rules stand on their own, so the start of a sheet is a shorter one. */
+static void sheet_cut(browser_t *b)
+{
+    sheet_end(b, current(b)->end, b->zipped ? 0 : b->packed);
 }
 
 /* A sheet can name another one. It waits for its turn behind those of the page. */
@@ -272,23 +277,53 @@ static void sheet_import(void *context, const char *name)
         p->sheets++;
 }
 
-static void sheet_ask(browser_t *b)
+/* Only to find the others that it names. */
+static void sheet_scan(browser_t *b, css_t *c)
 {
-    web_page_t *p = current(b);
-    css_t *c = &b->work.in.to.css;
-    os_http_t req = {.url = b->loading.url, .method = "GET", .limit = PIECE_SIZE};
-    int e = os_http_stream(&req, PAGE_LIMIT);
-    b->packed = 0;
     memset(c, 0, sizeof *c);
     c->import = sheet_import;
     c->context = b;
     css_sheet(c);
+}
+
+static void sheet_ask(browser_t *b)
+{
+    web_page_t *p = current(b);
+    int e = text_ask(b->loading.url);
+    b->packed = 0;
+    b->zipped = false;
+    sheet_scan(b, &b->work.in.to.css);
     if (e == OS_PENDING)
         b->job = SHEET;
     else if (e == OS_OFFLINE)
         p->still = true;
     else
         p->got++; /* The page reads well without it, so this is no alarm. */
+}
+
+/* All of it is there, or as much as a sheet may have. */
+static void sheet_whole(browser_t *b)
+{
+    const web_page_t *p = current(b);
+    unpack_t *u = &b->work.unpack;
+    if (b->zipped && unpack_start(u, p->file, p->end, b->packed, SHEET_LIMIT)) {
+        stop_job(b);
+        u->sheet = true;
+        sheet_scan(b, &u->css);
+        b->job = UNPACKING;
+    } else
+        sheet_cut(b);
+}
+
+static void sheet_unpack(browser_t *b)
+{
+    unpack_t *u = &b->work.unpack;
+    flow_t flow = unpack_step(u);
+    uint32_t from = current(b)->end + b->packed;
+    if (flow == ENDED)
+        sheet_end(b, from, u->to - from);
+    else if (flow == FAILED)
+        sheet_cut(b);
 }
 
 static void sheet_comes(browser_t *b, int64_t now)
@@ -298,7 +333,7 @@ static void sheet_comes(browser_t *b, int64_t now)
     int n = os_http_read(b->work.in.piece, PIECE_SIZE, &meta);
     if (n == OS_PENDING) {
         if (now - b->heard > PATIENCE)
-            sheet_end(b);
+            sheet_cut(b);
         return;
     }
     b->heard = now;
@@ -311,20 +346,23 @@ static void sheet_comes(browser_t *b, int64_t now)
             sheet_ask(b);
         else {
             os_cancel();
-            b->packed = 0;
-            sheet_end(b);
+            sheet_end(b, 0, 0);
         }
-    } else if (n <= 0 || meta.status < 200 || meta.status >= 300 ||
-               (*meta.type && !starts(meta.type, "text/css")) ||
-               b->packed + (uint32_t)n > SHEET_LIMIT)
-        sheet_end(b);
+    } else if (n < 0 || meta.status < 200 || meta.status >= 300 ||
+               (*meta.type && !starts(meta.type, "text/css")))
+        sheet_cut(b);
+    else if (!n || b->packed + (uint32_t)n > SHEET_LIMIT)
+        sheet_whole(b);
     else if (!os_seek(p->file, p->end + b->packed) ||
              !os_write(p->file, b->work.in.piece, (size_t)n)) {
         stop_job(b);
         p->got = p->sheets;
     } else {
+        if (!b->packed)
+            b->zipped = is_gzip(b->work.in.piece, n);
         b->packed += (uint32_t)n;
-        css_feed(&b->work.in.to.css, b->work.in.piece, n);
+        if (!b->zipped)
+            css_feed(&b->work.in.to.css, b->work.in.piece, n);
     }
 }
 

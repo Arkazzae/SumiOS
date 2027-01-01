@@ -69,12 +69,15 @@ typedef struct {
     int top;
     os_file_t *file;
     char url[ADDRESS], title[80];
-    uint32_t source, end; /* Bytes of HTML at the start of the file, and where the next one goes. */
-    uint32_t spent;       /* Bytes of pictures that came. */
+    /* Where its HTML begins in the file, where that ends and the map of its names follows, and
+     * where the next thing goes. */
+    uint32_t source, map, end;
+    uint32_t spent; /* Bytes of pictures that came. */
     bool image, clipped, search, scripts;
     bool still; /* Nothing more is asked for, no pictures and no sheets. */
-    /* worn: in its own colours now. vain: they make no difference so far. */
-    bool styled : 1, worn : 1, vain : 1;
+    /* worn: in its own colours now. vain: they make no difference so far. cut: too long to have all
+     * of its HTML. */
+    bool styled : 1, worn : 1, vain : 1, cut : 1;
     uint8_t known
         : 2; /* The looks that the file has, a bit for the plain one and one for the other. */
     /* Style sheets it names, those asked for, those that came and how many of them its look has. */

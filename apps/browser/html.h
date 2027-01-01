@@ -745,7 +745,7 @@ static void html_start(html_t *p, web_page_t *page)
     memset(page->part, 0, sizeof page->part);
     page->count = page->body = page->icon = page->pictures = 0;
     page->title[0] = 0;
-    page->clipped = false;
+    page->clipped = page->cut;
 }
 
 static void add_part(web_page_t *page, int from, int to)

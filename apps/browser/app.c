@@ -4,8 +4,10 @@
 #include "../common/ui.h"
 #include "decode.h"
 #include "html.h"
+#include "unpack.h"
 
 enum { HISTORY = 3, STARS = 6, PIECE_SIZE = 4096, LAY_SIZE = 1024, PAGE_LIMIT = 2 << 20 };
+enum { SURVEY_PIECES = 8 }; /* In one draw. */
 /* Bytes that one picture, all of a page and an icon may take, and what is too little to try. */
 enum {
     PICTURE_LIMIT = 400 << 10,
@@ -17,10 +19,20 @@ enum {
 enum { AHEAD = 4 * VISIBLE, BEHIND = VISIBLE, CALM = 250000, FRAME = 16000 };
 /* A server that stays silent for so long keeps the other pictures waiting for nothing. */
 enum { PATIENCE = 15000000 };
-enum { HOME_VIEW, REQUEST_VIEW, LAYOUT_VIEW, READ_VIEW, NOTICE_VIEW, IMAGE_VIEW };
-enum { UNKNOWN_DATA, HTML_DATA, PLAIN_DATA, SEARCH_DATA, PNG_DATA, JPEG_DATA };
-/* What goes on while somebody reads. */
-enum { IDLE, COMING, MAKING, SHEET, LAYING };
+/* A page is asked for, unpacked and looked through when it came compressed, and laid out. */
+enum {
+    HOME_VIEW,
+    REQUEST_VIEW,
+    UNPACK_VIEW,
+    SURVEY_VIEW,
+    LAYOUT_VIEW,
+    READ_VIEW,
+    NOTICE_VIEW,
+    IMAGE_VIEW
+};
+enum { UNKNOWN_DATA, HTML_DATA, PLAIN_DATA, SEARCH_DATA, PICTURE_DATA, PNG_DATA, JPEG_DATA };
+/* What goes on while somebody reads, pictures and then what changes the look of the page. */
+enum { IDLE, COMING, MAKING, SHEET, UNPACKING, LAYING };
 enum { NONE = -1, ICON = PICTURES };
 /* The frame is black like the system and a page is white paper. Blue means one thing, a link. */
 enum {
@@ -64,12 +76,14 @@ typedef struct {
     web_page_t trail[HISTORY], loading;
     int depth, mode, choice, kind, hops, status;
     uint32_t received, packed;
+    uint32_t at; /* In the HTML that is looked through. */
     char field[ADDRESS], target[ADDRESS];
     const char *notice, *about; /* What went wrong, and the address it went wrong with. */
     site_t site[STARS + 2];
     int sites;
     os_file_t *converted;
     bool select_all, reload, was_home, saved;
+    bool zipped; /* What comes is compressed. */
     bool plain; /* Somebody wants no colours of sites. */
     /* The screen: its rows, the pictures of the page and whether it has to be drawn again. */
     web_row_t row[VISIBLE];
@@ -91,6 +105,7 @@ typedef struct {
                 } file;
             } to;
         } in;
+        unpack_t unpack;
         lay_t lay;
         photo_t photo;
         drawing_t drawing;
@@ -447,10 +462,21 @@ static void restore(browser_t *b)
         show_page(b);
 }
 
+/* A page or a sheet, which may come compressed. An older system does not know that flag and refuses
+ * the request with it. */
+static int text_ask(const char *url)
+{
+    os_http_t req = {.url = url, .method = "GET", .limit = PIECE_SIZE, .flags = OS_HTTP_GZIP};
+    int e = os_http_stream(&req, PAGE_LIMIT);
+    if (e != OS_DENIED)
+        return e;
+    req.flags = 0;
+    return os_http_stream(&req, PAGE_LIMIT);
+}
+
 static void request_page(browser_t *b)
 {
-    os_http_t req = {.url = b->loading.url, .method = "GET", .limit = PIECE_SIZE};
-    int e = os_http_stream(&req, PAGE_LIMIT);
+    int e = text_ask(b->loading.url);
     if (e != OS_PENDING) {
         failure(b, e);
         b->about = b->loading.url;
@@ -459,6 +485,7 @@ static void request_page(browser_t *b)
     b->mode = REQUEST_VIEW;
     b->kind = UNKNOWN_DATA;
     b->received = 0;
+    b->zipped = false;
 }
 
 static void visit(browser_t *b, const char *url, bool search, bool reload)
@@ -909,6 +936,8 @@ static void work_on(browser_t *b, int64_t now)
         picture_step(b);
     else if (b->job == SHEET)
         sheet_comes(b, now);
+    else if (b->job == UNPACKING)
+        sheet_unpack(b);
     else if (b->job == LAYING)
         lay_on(b);
     else if (undressed(b))
@@ -951,28 +980,35 @@ static bool open_large(browser_t *b)
     return false;
 }
 
-/* `data` are the first bytes. */
-static bool begin_body(browser_t *b, const char *type, const char *data)
+static int kind_of(const browser_t *b, const char *type)
 {
     if (b->loading.search)
-        b->kind = SEARCH_DATA;
-    else if (starts(type, "text/plain"))
-        b->kind = PLAIN_DATA;
-    else if (!*type || starts(type, "text/html") || starts(type, "application/xhtml+xml"))
-        b->kind = HTML_DATA;
-    else {
-        take_start(b, starts(type, "image/") ? picture_kind(data) : UNKNOWN_DATA);
+        return SEARCH_DATA;
+    if (starts(type, "text/plain"))
+        return PLAIN_DATA;
+    if (!*type || starts(type, "text/html") || starts(type, "application/xhtml+xml"))
+        return HTML_DATA;
+    return starts(type, "image/") ? PICTURE_DATA : UNKNOWN_DATA;
+}
+
+/* The first `n` bytes are there. False for a file that nothing here can show. */
+static bool body_start(browser_t *b, int n)
+{
+    html_t *h = &b->work.in.to.html;
+    web_page_t *p = &b->loading;
+    if (b->kind == PICTURE_DATA) {
+        take_start(b, n ? picture_kind(b->work.in.piece) : UNKNOWN_DATA);
         return b->kind != UNKNOWN_DATA;
     }
-    html_t *h = &b->work.in.to.html;
     if (b->kind == HTML_DATA) {
-        survey_start(h, &b->loading);
+        survey_start(h, p);
         return true;
     }
-    html_start(h, &b->loading);
+    html_start(h, p);
+    p->rows = (p->map + 511) & ~511u;
     h->plain = b->kind == PLAIN_DATA;
     if (b->kind == SEARCH_DATA) {
-        asked(h->page->title, sizeof h->page->title, h->page->url);
+        asked(p->title, sizeof p->title, p->url);
         json_start(&h->json, search_event, h);
     }
     return true;
@@ -985,6 +1021,41 @@ static void finished(browser_t *b)
         commit_page(b);
     else
         alert(b, p->search ? T(NO_RESULTS) : p->scripts ? T(SCRIPTS) : T(EMPTY));
+}
+
+/* The next bytes of a page or a picture, and 0 after the last. */
+static void body(browser_t *b, int n)
+{
+    html_t *h = &b->work.in.to.html;
+    web_page_t *p = &b->loading;
+    if (b->kind == PNG_DATA || b->kind == JPEG_DATA) {
+        if (n && !take(b, p->file, p->map, n)) {
+            alert(b,
+                  b->kind == JPEG_DATA || b->work.in.to.file.take.card ? T(CARD) : T(UNSUPPORTED));
+            return;
+        }
+        if (n && !b->enough)
+            return;
+        os_cancel();
+        if (b->depth == HISTORY)
+            drop_oldest(b);
+        image_start(b, p->file, p->map, b->packed);
+    } else if (n) {
+        if (b->kind == SEARCH_DATA)
+            json_feed(&h->json, b->work.in.piece, (size_t)n);
+        else
+            html_feed(h, b->work.in.piece, n);
+        if (h->error)
+            alert(b, T(CARD));
+    } else if (b->kind == HTML_DATA) {
+        if (survey_end(h, p) && lay_start(b, !p->vain && !b->plain))
+            b->mode = LAYOUT_VIEW;
+        else
+            alert(b, T(CARD));
+    } else if (html_finish(h) == HTML_FAILED)
+        alert(b, h->error ? T(CARD) : T(FAILED));
+    else
+        finished(b);
 }
 
 static void receive(browser_t *b)
@@ -1011,7 +1082,9 @@ static void receive(browser_t *b)
         return;
     }
     if (!b->received) {
-        if (!begin_body(b, meta.type, b->work.in.piece)) {
+        b->kind = kind_of(b, meta.type);
+        b->zipped = is_gzip(b->work.in.piece, n);
+        if (b->kind == UNKNOWN_DATA || (!b->zipped && !body_start(b, n))) {
             alert(b, T(UNSUPPORTED));
             return;
         }
@@ -1022,42 +1095,58 @@ static void receive(browser_t *b)
             return;
         }
     }
-    html_t *h = &b->work.in.to.html;
-    bool image = b->kind == PNG_DATA || b->kind == JPEG_DATA;
-    if (n) {
-        b->received += (uint32_t)n;
-        if (image) {
-            if (!take(b, p->file, 0, n))
-                alert(b, b->kind == JPEG_DATA || b->work.in.to.file.take.card ? T(CARD)
-                                                                              : T(UNSUPPORTED));
-            if (!b->enough || b->mode != REQUEST_VIEW)
-                return;
-            os_cancel();
-        } else {
-            if (b->kind == SEARCH_DATA)
-                json_feed(&h->json, b->work.in.piece, (size_t)n);
-            else
-                html_feed(h, b->work.in.piece, n);
-            if (h->error ||
-                (b->kind == HTML_DATA && !os_write(p->file, b->work.in.piece, (size_t)n)))
-                alert(b, T(CARD));
+    b->received += (uint32_t)n;
+    if (n && (b->zipped || b->kind == HTML_DATA)) {
+        if (!os_write(p->file, b->work.in.piece, (size_t)n)) {
+            alert(b, T(CARD));
             return;
         }
+        p->map += (uint32_t)n;
     }
-    if (image) {
-        if (b->depth == HISTORY)
-            drop_oldest(b);
-        image_start(b, p->file, 0, b->packed);
-    } else if (b->kind == HTML_DATA) {
-        bool fine = survey_end(h, p, b->received);
-        if (fine && lay_start(b, !p->vain && !b->plain))
-            b->mode = LAYOUT_VIEW;
+    if (!b->zipped)
+        body(b, n);
+    else if (!n) {
+        if (unpack_start(&b->work.unpack, p->file, 0, b->received, PAGE_LIMIT))
+            b->mode = UNPACK_VIEW;
         else
+            alert(b, T(FAILED));
+    }
+}
+
+static void unpack(browser_t *b)
+{
+    unpack_t *u = &b->work.unpack;
+    web_page_t *p = &b->loading;
+    flow_t flow = unpack_step(u);
+    if (flow == FAILED)
+        alert(b, u->card ? T(CARD) : T(FAILED));
+    else if (flow == ENDED) {
+        p->source = b->at = b->received;
+        p->map = u->to;
+        p->cut = u->cut;
+        b->mode = SURVEY_VIEW;
+    }
+}
+
+/* What was unpacked, as if it came now. */
+static void look_through(browser_t *b)
+{
+    web_page_t *p = &b->loading;
+    for (int i = 0; i < SURVEY_PIECES && b->mode == SURVEY_VIEW; i++) {
+        uint32_t left = p->map - b->at;
+        int n = left < PIECE_SIZE ? (int)left : PIECE_SIZE;
+        if (n && (!os_seek(p->file, b->at) ||
+                  os_read(p->file, b->work.in.piece, (size_t)n) != (size_t)n)) {
             alert(b, T(CARD));
-    } else if (html_finish(h) == HTML_FAILED)
-        alert(b, h->error ? T(CARD) : T(FAILED));
-    else
-        finished(b);
+            return;
+        }
+        if (b->at == p->source && !body_start(b, n)) {
+            alert(b, T(UNSUPPORTED));
+            return;
+        }
+        b->at += (uint32_t)n;
+        body(b, n);
+    }
 }
 
 /* The rows of a new page, as far as one draw gets. */
@@ -1523,12 +1612,12 @@ static void busy_line(gfx_surface_t *s, int64_t now)
 static int64_t reading(browser_t *b, gfx_surface_t *s, int64_t now)
 {
     /* Sooner than asked means a key, or something that covered the screen. */
-    bool all = b->changed || now < b->due, busy = b->job == SHEET || b->job == LAYING;
+    bool all = b->changed || now < b->due, busy = b->job >= SHEET;
     if (!all && now >= b->calm)
         work_on(b, now);
     if (b->mode != READ_VIEW)
         return OS_NEVER;
-    bool still_busy = b->job == SHEET || b->job == LAYING;
+    bool still_busy = b->job >= SHEET;
     if (all || b->changed || (busy && !still_busy))
         read_view(b, s);
     b->changed = false;
@@ -1538,7 +1627,7 @@ static int64_t reading(browser_t *b, gfx_surface_t *s, int64_t now)
     if (still_busy)
         busy_line(s, now);
     if (b->job != IDLE || undressed(b) || wanted(b) != NONE) {
-        b->due = b->job == LAYING ? now + 1 : now + FRAME;
+        b->due = b->job >= UNPACKING ? now + 1 : now + FRAME;
         if (b->due < b->calm)
             b->due = b->calm;
     }
@@ -1550,6 +1639,10 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
     browser_t *b = app;
     if (b->mode == REQUEST_VIEW)
         receive(b);
+    else if (b->mode == UNPACK_VIEW)
+        unpack(b);
+    else if (b->mode == SURVEY_VIEW)
+        look_through(b);
     else if (b->mode == IMAGE_VIEW)
         image_step(b);
     if (b->mode == LAYOUT_VIEW)
@@ -1576,7 +1669,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
         message_page(s, b->loading.url, b->loading.search,
                      b->mode == IMAGE_VIEW ? T(PICTURE) : T(LOADING), detail, T(CANCEL));
         busy_line(s, now);
-        return b->mode == LAYOUT_VIEW ? now + 1 : now + FRAME;
+        /* Only the network and a picture take their time. */
+        return b->mode == REQUEST_VIEW || b->mode == IMAGE_VIEW ? now + FRAME : now + 1;
     }
     return OS_NEVER;
 }
