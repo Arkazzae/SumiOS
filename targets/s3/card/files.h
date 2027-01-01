@@ -6,6 +6,9 @@
  * the caller's own files are closed, and the volume stays mounted while the
  * Portal or the rest of the system has any open. */
 void s3_files_release(void);
+/* The same, but the files from s3_temp_open stay open, for an app that goes on
+ * as its other table. */
+void s3_files_release_named(void);
 /* Clears the buffers that no open file needs, after a file with a secret. */
 void s3_files_wipe(void);
 

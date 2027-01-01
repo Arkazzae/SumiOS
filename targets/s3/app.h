@@ -68,6 +68,9 @@ int s3_app_change(int64_t now);
 bool s3_app_change_back(void);
 /* Whether the app that waits was open before, and is in a change. */
 bool s3_app_changing(void);
+/* Clears what one table of an app has kept for the other (os_become_with). At
+ * the start of the system that memory holds anything. */
+void s3_app_forget_kept(void);
 /* The end of the page for the library's state while no app has the
  * page, otherwise NULL, and a count of the times it went elsewhere. */
 void *s3_app_library_memory(void);

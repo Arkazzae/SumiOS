@@ -113,29 +113,46 @@ bool s3_stream_open(const char *path, uint32_t *size)
 
 /* Only its app knows whether an OS_WRITE file is whole, so one left open is
  * dropped and the old content stays. OS_APPEND keeps what was written. */
-void s3_files_release(void)
+static void release_files(bool all)
 {
+    unsigned stays = 0;
     for (unsigned i = 0; i < ALL; ++i) {
         if (!(used & mine() & (1u << i)) || slot_at(i)->directory)
             continue;
         os_file_t *f = &slot_at(i)->file;
+        if (!all && f->temporary) {
+            stays |= 1u << i;
+            continue;
+        }
         if (f->writer && !f->append && !f->failed)
             f->failed = OS_FAILED;
         os_close(f);
     }
-    used &= ~mine();
+    used &= ~mine() | stays;
     volume_sync();
 #ifdef S3_BOOT_APPS
     if (!live_stream() && !used) /* The other one's files need it. */
+#else
+    if (!stays)
 #endif
         volume_release();
     file_error = OS_OK;
-    if (owner)
+    if (owner || stays)
         return;
     if (guest)
         memset(guests, 0, sizeof guests);
     else if (!lent)
         memset(slots, 0, sizeof slots);
+}
+
+void s3_files_release(void)
+{
+    release_files(true);
+}
+
+void s3_files_release_named(void)
+{
+    release_files(false);
 }
 
 void s3_files_wipe(void)

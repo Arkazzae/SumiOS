@@ -196,3 +196,7 @@ EXPORT(os_became)
 EXPORT(os_flash_room)
 EXPORT(os_flash_start)
 EXPORT(os_flash_add)
+
+/* What one table of an app keeps for the other. */
+EXPORT(os_become_with)
+EXPORT(os_kept)

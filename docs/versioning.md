@@ -41,7 +41,7 @@ The interface is one whole number. The system supports a range, from `api_min` t
 | 4 | 0.1.0-alpha.7 | 140 | `os_weather_request`, `os_weather_read`, `os_play_album`, `os_play_compact`, `os_chat_settings` through `os_chat_select`, `os_vpn_status` through `os_vpn_mode`, and everything from `os_request` to `os_memory` |
 | 4 | 0.1.0-alpha.9 | 142 | `os_steps`, `os_http_stream` |
 | 4 | 0.1.0-alpha.10 | 150 | `os_notify`, `os_notify_cancel`, `os_opener`, `os_open_with`, `os_opened`, `os_frame_acquire`, `os_frame_bgr555`, `os_frame_ready` |
-| 4 | 0.1.0-alpha.12 | 155 | `os_become`, `os_became`, `os_flash_room`, `os_flash_start`, `os_flash_add` |
+| 4 | 0.1.0-alpha.12 | 157 | `os_become`, `os_became`, `os_flash_room`, `os_flash_start`, `os_flash_add`, `os_become_with`, `os_kept` |
 
 ## Settings
 

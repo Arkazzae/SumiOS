@@ -495,6 +495,28 @@ static void start(const os_app_t *app, void *memory, int64_t now)
 #endif
 }
 
+#ifdef S3_LIBRARY
+/* What a table keeps for the next one. Only between the two, as it may hold
+ * somebody's cookies: whoever reads it clears it, and so does the end of the
+ * app and the start of the system. */
+typedef struct {
+    uint32_t size;
+    uint32_t words[OS_KEPT_MAX / 4];
+} kept_t;
+#ifdef __XTENSA__
+/* In RTC slow memory, as neither the page nor the arena outlives the change. */
+#define KEPT ((kept_t *)0x50000440)
+#else
+static kept_t kept_bytes;
+#define KEPT (&kept_bytes)
+#endif
+
+void s3_app_forget_kept(void)
+{
+    memset(KEPT, 0, sizeof *KEPT);
+}
+#endif
+
 /* Closes the open table: what it opened ends with it, and its memory goes back.
  * The package stays. */
 static void end(void)
@@ -522,7 +544,12 @@ static void end(void)
     s3_pcm_close();
     s3_notes_close();
     s3_play_forget();
-    s3_files_release();
+#ifdef S3_LIBRARY
+    if (opening && KEPT->size)
+        s3_files_release_named();
+    else
+#endif
+        s3_files_release();
 #endif
 #ifdef S3_LIBRARY
     s3_apps_data_end();
@@ -630,7 +657,28 @@ bool os_become(const os_app_t *next)
         return false;
     }
     opening = next;
+    if (KEPT->size) /* Nobody has read it. */
+        s3_app_forget_kept();
     return true;
+}
+
+bool os_become_with(const os_app_t *next, const void *kept, size_t size)
+{
+    if (!kept || !size || size > OS_KEPT_MAX || !os_become(next))
+        return false;
+    memcpy(KEPT->words, kept, size);
+    KEPT->size = (uint32_t)size;
+    return true;
+}
+
+size_t os_kept(void *out, size_t room)
+{
+    size_t size = active && !opening ? KEPT->size : 0;
+    if (!size || size > OS_KEPT_MAX || size > room || !out)
+        return 0;
+    memcpy(out, KEPT->words, size);
+    s3_app_forget_kept();
+    return size;
 }
 
 os_became_t os_became(void)
@@ -745,14 +793,21 @@ int s3_app_open(int k, int64_t now)
 
 void s3_app_close(void)
 {
+#ifdef S3_LIBRARY
+    bool changes = opening && !active;
+    opening = NULL; /* Before the end, so that no file stays open for the next table. */
+#endif
     if (active)
         end();
 #ifdef S3_LIBRARY
-    else if (opening) {
-        opening = NULL;
+    else if (changes) {
         s3_arena_give();
+#ifdef S3_BOOT_APPS
+        s3_files_release(); /* Those that stayed open for it. */
+#endif
     }
-    opening = NULL;
+    if (KEPT->size)
+        s3_app_forget_kept();
     flags.became = OS_BECAME_NOTHING;
 #endif
 #ifdef S3_BOOT_APPS

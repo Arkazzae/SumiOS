@@ -697,6 +697,7 @@ that the system uses is stored as 0, as it may be a piece of data.
 | 0x50000100, 188 bytes | The last crash and the current run |
 | 0x500001C0, 40 bytes | [The clock](#the-clock-over-a-restart) |
 | 0x50000200, 552 bytes | [A file on its way to another app](#a-file-for-another-app), cleared at every start |
+| 0x50000440, 4,100 bytes | What an app keeps for its other table ([`os_become_with`](../../docs/reference/app.md#os_become_with)), cleared at every start |
 
 The confirmed system's restarts are not failed trials: the pending flag is
 already clear. An app that crashes is never opened by itself. For a system

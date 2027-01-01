@@ -13,6 +13,7 @@
 
 static int64_t clock_us = 5000000;
 static unsigned lookups, released;
+static unsigned files_gone, files_stay; /* Ends of a table after which no file is open, or a temporary one may be. */
 static bool ask, stuck; /* The consent page is due. A service keeps its lease. */
 static bool genuine; /* What the gate says of the next app's package. */
 static bool drive; /* The card is lent to a computer. */
@@ -39,6 +40,8 @@ static struct {
 /* What the open app asks os_become for, in its next key() or draw(). */
 static struct {
     const os_app_t *to;
+    const void *keeps; /* With os_become_with. */
+    size_t size;
     bool says; /* The answer. */
 } wish;
 
@@ -110,8 +113,9 @@ static void app_close(void *app)
 static void wishes(void)
 {
     if (wish.to)
-        wish.says = os_become(wish.to);
+        wish.says = wish.size ? os_become_with(wish.to, wish.keeps, wish.size) : os_become(wish.to);
     wish.to = NULL;
+    wish.size = 0;
 }
 
 static bool app_key(void *app, const os_key_t *key, int64_t now)
@@ -258,7 +262,19 @@ void s3_pcm_close(void)
 }
 void s3_notes_close(void) { ends(); }
 void s3_play_forget(void) { ends(); }
-void s3_files_release(void) { ends(); }
+void s3_files_release(void)
+{
+    ++files_gone;
+    if (active)
+        ends();
+    else
+        CHECK(!arena.taken); /* The app ends between two tables. */
+}
+void s3_files_release_named(void)
+{
+    ++files_stay;
+    ends();
+}
 
 uint32_t s3_apps_data_room(uint32_t *longest)
 {
@@ -906,6 +922,90 @@ static void page_stuck(void)
     leaves();
 }
 
+/* ---- os_become_with ---- */
+
+static uint8_t keeps[OS_KEPT_MAX + 1], gets[OS_KEPT_MAX];
+
+static bool nothing_kept(void)
+{
+    static const kept_t none;
+    return !memcmp(&kept_bytes, &none, sizeof none) && !os_kept(gets, sizeof gets);
+}
+
+/* The next change takes `size` bytes along. */
+static void with(size_t size)
+{
+    for (size_t i = 0; i < size; ++i)
+        keeps[i] = (uint8_t)(i * 7 + size);
+    wish.keeps = keeps;
+    wish.size = size;
+}
+
+static bool got(size_t size)
+{
+    memset(gets, 0, sizeof gets);
+    return !os_kept(gets, size - 1) && !os_kept(NULL, size) && os_kept(gets, size) == size && !memcmp(gets, keeps, size);
+}
+
+static void keeps_over(void)
+{
+    static const size_t sizes[] = {1, 3, 1000, OS_KEPT_MAX};
+    starts(SMALL);
+    CHECK(nothing_kept() && !os_become_with(&apps[LARGE], keeps, 4)); /* In no call of the app. */
+    for (unsigned i = 0; i < 12; ++i) {
+        /* To a large table, which waits, and back. It is read once, also by itself when nobody reads it. */
+        size_t size = sizes[i % 4];
+        unsigned gone = files_gone, stay = files_stay;
+        with(size);
+        becomes(SMALL, LARGE, (int)i % 3, i & 1);
+        CHECK(files_gone == gone && files_stay == stay + 1);
+        if (i % 3)
+            CHECK(got(size) && nothing_kept());
+        becomes(SMALL, SMALL, 0, i & 2);
+        CHECK(nothing_kept() && files_gone == gone + 1 && files_stay == stay + 1);
+    }
+    /* What it cannot keep: then the table stays. */
+    for (int i = 0; i < 3; ++i) {
+        with(i == 2 ? OS_KEPT_MAX + 1 : 8);
+        wish.keeps = i == 1 ? NULL : keeps;
+        wish.to = i ? &apps[LARGE] : &apps[OVER_BLOCK];
+        wish.says = true;
+        s3_app_key('b', clock_us);
+        CHECK(!wish.says && !s3_app_changes() && nothing_kept());
+    }
+    /* No memory for the large one: the table gets its own back, with its files. */
+    unsigned gone = files_gone;
+    arena.turns = 1;
+    arena.refuse = true;
+    with(900);
+    asks_for(LARGE, false);
+    between(s3_app_change(turn()), SMALL);
+    CHECK(!os_kept(gets, sizeof gets)); /* Nobody is open who could have it. */
+    between(s3_app_opening(turn()), SMALL);
+    ++arena.gives;
+    arena.refuse = false;
+    CHECK_EQ(s3_app_opening(turn()), S3_APPS_READY);
+    goes_on(SMALL, SMALL, OS_BECAME_BACK);
+    CHECK(files_gone == gone && got(900) && nothing_kept());
+    /* Home before the change, between the tables and after it: no file and no byte is left. */
+    for (int at = 0; at < 3; ++at) {
+        arena.turns = at == 1 ? 9 : 0;
+        with(700);
+        asks_for(LARGE, false);
+        CHECK(!os_kept(gets, sizeof gets));
+        if (at)
+            s3_app_change(turn());
+        gone = files_gone;
+        leaves();
+        CHECK(files_gone == gone + 1 && nothing_kept());
+        starts(SMALL);
+    }
+    leaves();
+    memset(&kept_bytes, 0xA5, sizeof kept_bytes); /* As after power-up. */
+    s3_app_forget_kept();
+    CHECK(nothing_kept());
+}
+
 static void other_table(void)
 {
     for (int i = SMALL; i <= LARGEST; ++i)
@@ -917,6 +1017,7 @@ static void other_table(void)
     twice();
     ends_between();
     page_stuck();
+    keeps_over();
 }
 
 static void all(void)

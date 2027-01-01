@@ -699,7 +699,7 @@ enum {
     MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS,
     LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED,
     CHANGE_OPEN, CHANGE_LARGE, CHANGE_TO_SMALL, CHANGE_SMALL, CHANGE_NOT, CHANGE_DRAIN, CHANGE_TO_LARGE,
-    FLASH_SMALL, FLASH_CHANGE, FLASH_LARGE, CHANGE_CLOSED, CARD_APPS,
+    FLASH_SMALL, FLASH_CHANGE, FLASH_LARGE, KEPT_SMALL, KEPT_LARGE, CHANGE_CLOSED, CARD_APPS,
     GAMEBOY, NES, P8,
     SNES, SMS, PCE, DONE,
 };
@@ -1141,6 +1141,18 @@ static int change(void)
     case FLASH_LARGE:
         if (!changed(large_sum(FLASH_KEYS, OS_BECAME_THIS), old, &key))
             return key;
+        old = large_sum(FLASH_KEYS, OS_BECAME_THIS);
+        go(KEPT_SMALL);
+        return 'k';
+    case KEPT_SMALL:
+        if (!changed(small_sum(KEPT_KEYS, OS_BECAME_THIS), old, &key))
+            return key;
+        old = small_sum(KEPT_KEYS, OS_BECAME_THIS);
+        go(KEPT_LARGE);
+        return 'k';
+    case KEPT_LARGE:
+        if (!changed(large_sum(KEPT_KEYS, OS_BECAME_THIS), old, &key))
+            return key;
         go(CHANGE_CLOSED);
         return S3_KEY_ESC;
     case CHANGE_CLOSED:
@@ -1157,7 +1169,7 @@ static int change(void)
         number(change_most, 10);
         emit("\n@arena-change ");
         number(CHANGE_ROUNDS, 10);
-        emit("\n@arena-flash\n");
+        emit("\n@arena-flash\n@arena-kept\n");
         after_music = CARD_APPS;
         go(AGAIN);
         return 0;
@@ -1492,6 +1504,8 @@ static int session(void)
     case FLASH_SMALL:
     case FLASH_CHANGE:
     case FLASH_LARGE:
+    case KEPT_SMALL:
+    case KEPT_LARGE:
     case CHANGE_CLOSED:
         return change();
     case CARD_APPS: {

@@ -326,15 +326,25 @@ bool os_close(os_file_t *file)
     return result(failed);
 }
 
-void stage_card_release(void)
+void stage_card_release_named(void)
 {
-    while (files) {
-        if (files->writes && !files->append && !files->failed)
-            files->failed = OS_FAILED;
-        os_close(files);
+    for (os_file_t *f = files, *next; f; f = next) {
+        next = f->next;
+        if (f->writes && !f->node)
+            continue;
+        if (f->writes && !f->append && !f->failed)
+            f->failed = OS_FAILED;
+        os_close(f);
     }
     while (folders)
         os_folder_close(folders);
+}
+
+void stage_card_release(void)
+{
+    stage_card_release_named();
+    while (files)
+        os_close(files);
     open_now = 0;
 }
 

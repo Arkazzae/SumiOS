@@ -231,9 +231,44 @@ A change to an ordinary table takes no time. A large one can wait for its memory
 
 For everything else the app stays open. It is not asked again about its [hosts](app-json.md#network) or the account, and its notifications go on.
 
-**What to take along.** Memory does not go over, so write to the card what the other table needs, in an ordinary file with a name of your own, and close it before you ask. An unfinished [`os_write`](files.md#os_write) is dropped, and a [temporary file](files.md#os_open) is gone with the table that opened it. So is [data in flash](flash.md), but the same data is there again quickly. Delete a file that you no longer need, and look for an old one when the app starts. A few bytes can go into [`os_save`](system.md#os_save), but not at every change: that wears the flash.
+**What to take along.** Memory does not go over, but [`os_become_with`](#os_become_with) takes up to 4 KB and the open temporary files along. What has to outlive the app as well goes to the card, in an ordinary file with a name of your own, closed before you ask. An unfinished [`os_write`](files.md#os_write) is dropped, and with plain `os_become` a [temporary file](files.md#os_open) is gone with the table that opened it. So is, always, [data in flash](flash.md), but the same data is there again quickly. Delete a file that you no longer need, and look for an old one when the app starts. A few bytes can go into [`os_save`](system.md#os_save), but not at every change: that wears the flash.
 
 **The network.** It stops for the block and does not start again by itself. The next [`os_http`](http.md#os_http) starts it and is `OS_PENDING` until there is an answer, which takes a second or two longer than one that finds the network there. So load everything you need before you change, not one file at a time.
+
+## os_become_with
+
+```c
+bool os_become_with(const os_app_t *next, const void *kept, size_t size);
+```
+
+As [`os_become`](#os_become), and `next` can read the `size` bytes at `kept` with [`os_kept`](#os_kept), up to `OS_KEPT_MAX`, 4,096. Files from `os_open("", OS_TEMP)` stay open and the pointers to them stay good, so put them into what you keep. All other files and folders are closed. An open file counts against the four of the app until somebody closes it.
+
+```c
+typedef struct {
+    os_file_t *page;
+    int row;
+} kept_t;
+
+static bool work_on(os_file_t *page, int row, const os_app_t *next)
+{
+    kept_t k = {.page = page, .row = row};
+    return os_become_with(next, &k, sizeof k);
+}
+```
+
+**Returns** `false` also when `size` is 0 or too large. Then the table goes on as it was.
+
+The bytes are in memory only, never in flash or on the card. A restart, G0 and the end of the app clear them, and so does the one who reads them. So a password or a cookie can be among them.
+
+## os_kept
+
+```c
+size_t os_kept(void *out, size_t room);
+```
+
+Copies what the table before has kept to `out`. Ask in `open`: it works once, and the next change clears what nobody has read.
+
+**Returns** how many bytes that are, or 0 when there is nothing or `room` is too small. A table that is back with `OS_BECAME_BACK` gets what it kept itself, with its files, so it can go on as if nothing had happened.
 
 ## os_became
 

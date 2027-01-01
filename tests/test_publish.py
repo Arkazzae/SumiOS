@@ -547,7 +547,7 @@ class Publish(unittest.TestCase):
         self.assertEqual(self.check(tag=True), [])
 
     def test_since_tracks_the_service_table_within_one_interface(self):
-        for slots, release in ((0, 7), (140, 7), (141, 9), (142, 9), (143, 10), (150, 10), (151, 12), (155, 12)):
+        for slots, release in ((0, 7), (140, 7), (141, 9), (142, 9), (143, 10), (150, 10), (151, 12), (157, 12)):
             with self.subTest(slots=slots):
                 self.assertEqual(publish.since(4, slots), f"0.1.0-alpha.{release}")
         self.assertEqual(publish.SINCE[build.API][-1][0], len(build.EXPORTS))

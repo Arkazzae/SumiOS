@@ -47,6 +47,10 @@ static void both_tables(void)
     stage_press('b', 0);
     stage_press('f', 0);
     CHECK_EQ(bars(stage_pixels()), small_sum(2 * FLASH_KEYS, OS_BECAME_THIS));
+    stage_press('k', 0);
+    CHECK_EQ(bars(stage_pixels()), large_sum(KEPT_KEYS, OS_BECAME_THIS));
+    stage_press('k', 0);
+    CHECK_EQ(bars(stage_pixels()), small_sum(KEPT_KEYS, OS_BECAME_THIS));
     stage_press('b', 0);
     stage_press('b', 0);
     stage_room(STAGE_NO_ROOM);

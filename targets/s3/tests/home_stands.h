@@ -22,6 +22,7 @@ bool s3_app_save(const char *id, const char *key, const void *data, size_t size)
 }
 void guest_note_card(void) {}
 void s3_files_release(void) {}
+void s3_files_release_named(void) {}
 #endif
 enum s3_storage s3_storage(void) { return S3_RAM; }
 size_t s3_store_free(void) { return 0; }

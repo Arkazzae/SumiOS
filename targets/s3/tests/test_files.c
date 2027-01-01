@@ -1391,6 +1391,35 @@ static void left_open(bool wide)
 }
 
 /* After a failed write os_close says so, and the old file stays. */
+/* An app goes on as its other table: its temporary files stay, all else ends. */
+static void other_table(bool wide)
+{
+    uint8_t bytes[1500], is[1500];
+    os_entry_t e;
+    clean_fixture(wide);
+    unsigned before = clusters_used();
+    for (unsigned i = 0; i < sizeof bytes; ++i)
+        bytes[i] = (uint8_t)(i * 31 + i / 256);
+    os_file_t *a = os_open("", OS_TEMP), *b = os_open("", OS_TEMP), *writer = os_open("/info.txt", OS_WRITE);
+    os_folder_t *folder = os_folder_open("/");
+    CHECK(a && b && folder && writer && os_write(writer, bytes, 700));
+    CHECK(os_write(a, bytes, sizeof bytes) && os_write(b, bytes + 1, 600) && os_seek(a, 3));
+    for (int i = 0; i < 2; ++i) {
+        s3_files_release_named();
+        CHECK(holds("/info.txt", old, OLD, 0, 0));
+        CHECK(!os_folder_next(folder, &e) && !os_write(writer, bytes, 1));
+        CHECK(os_read(a, is, sizeof is) == sizeof is - 3 && !memcmp(is, bytes + 3, sizeof is - 3) && os_seek(a, 3));
+    }
+    /* The two other places are free again, and only those. */
+    os_file_t *c = os_open("", OS_TEMP), *d = os_open("/info.txt", OS_READ);
+    CHECK(c && d && !os_open("", OS_TEMP) && os_error() == OS_FULL && os_close(c) && os_close(d));
+    CHECK(os_write(b, bytes + 601, 400) && os_seek(b, 0) && os_read(b, is, 1000) == 1000);
+    CHECK(!memcmp(is, bytes + 1, 1000) && os_close(b));
+    s3_files_release();
+    CHECK(!os_read(a, is, 1));
+    CHECK_EQ(clusters_used(), before);
+}
+
 static void failed_write(bool wide)
 {
     char bytes[1300];
@@ -1932,6 +1961,8 @@ int main(void)
     }
     left_open(false);
     left_open(true);
+    other_table(false);
+    other_table(true);
     failed_write(false);
     failed_write(true);
     lent(false);

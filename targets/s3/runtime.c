@@ -1448,6 +1448,7 @@ void probe(unsigned entry)
 #endif
 #ifdef S3_LIBRARY
     s3_open_start(); /* RTC memory outlived the restart. */
+    s3_app_forget_kept();
     s3_library_start(send);
 #endif
     report('P', id, madctl, d.keyboard);

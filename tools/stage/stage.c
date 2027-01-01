@@ -104,6 +104,8 @@ static bool typing, in_key, in_draw;
 static bool stale; /* A key that is down since before a change is not for the new table. */
 static const os_app_t *wanted; /* The table that the open one has asked for with os_become. */
 static os_became_t became;
+static char kept[OS_KEPT_MAX]; /* What the table before has kept for the open one. */
+static size_t kept_size;
 static stage_room_t room;
 static steps_t walker;
 static void sample_steps(void);
@@ -138,10 +140,19 @@ static void start(const os_app_t *which)
     app->open(memory, now);
 }
 
+static void forget_kept(void)
+{
+    memset(kept, 0, sizeof kept);
+    kept_size = 0;
+}
+
 static void end(void)
 {
     app->close(memory);
-    stage_card_release();
+    if (wanted && kept_size)
+        stage_card_release_named();
+    else
+        stage_card_release();
     os_cancel();
     os_notes(NULL, 0, OS_SINE);
     os_voice(OS_VOICE_OFF);
@@ -175,8 +186,11 @@ static void change(void)
     }
     if (gets(to))
         start(to);
-    else
+    else {
+        stage_card_release(); /* What stayed open for it. */
+        forget_kept();
         stage_handed_end(); /* Neither of them has room, and the app is closed. */
+    }
 }
 
 /* The next picture. A table that asked for another one while it drew the last has shown that one. */
@@ -217,7 +231,9 @@ void stage_close(void)
 {
     if (!app)
         return;
+    wanted = NULL;
     end();
+    forget_kept();
     stage_handed_end();
 }
 
@@ -244,7 +260,27 @@ bool os_become(const os_app_t *next)
         (asks.block && room == STAGE_PORTAL))
         return false;
     wanted = next;
+    forget_kept();
     return true;
+}
+
+bool os_become_with(const os_app_t *next, const void *data, size_t size)
+{
+    if (!data || !size || size > sizeof kept || !os_become(next))
+        return false;
+    memcpy(kept, data, size);
+    kept_size = size;
+    return true;
+}
+
+size_t os_kept(void *out, size_t space)
+{
+    size_t size = app && !wanted && out && kept_size <= space ? kept_size : 0;
+    if (size) {
+        memcpy(out, kept, size);
+        forget_kept();
+    }
+    return size;
 }
 
 os_became_t os_became(void)

@@ -70,6 +70,16 @@ typedef enum {
 /* How the open table was opened. The same from open() to close(). */
 os_became_t os_became(void);
 
+enum { OS_KEPT_MAX = 4096 };
+/* As os_become, and `next` gets these bytes from os_kept. Files from os_open("", OS_TEMP) stay open for
+ * it as well, so what it gets can have the pointers to them. Only memory has the bytes, never flash or
+ * the card, so a password or a cookie can be among them. They end with the app. */
+bool os_become_with(const os_app_t *next, const void *kept, size_t size);
+
+/* Copies what the table before has kept and returns how many bytes that are, 0 when there is nothing
+ * or `room` is too small. It can be read once. After OS_BECAME_BACK a table gets its own. */
+size_t os_kept(void *out, size_t room);
+
 /* Optional for apps that do work before drawing. Once called, the system may
  * read the last picture in parallel with that work. Call this before the
  * first access to the pixels in EVERY subsequent draw, including menus and

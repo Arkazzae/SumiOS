@@ -14,6 +14,9 @@ uint32_t stage_seconds(void);
 /* Closes the files and folders that an app left open, as a device does. */
 void stage_card_release(void);
 
+/* The same, but files from os_open("", OS_TEMP) stay open, for the other table of an app. */
+void stage_card_release_named(void);
+
 /* Frees what an app put into flash. */
 void stage_flash_end(void);
 

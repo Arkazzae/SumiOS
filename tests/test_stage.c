@@ -1101,6 +1101,75 @@ static bool twice_key(void *app, const os_key_t *key, int64_t now)
     return true;
 }
 
+/* --- What one table keeps for the other --- */
+
+static struct {
+    os_file_t *scratch, *named;
+    char text[OS_KEPT_MAX];
+    size_t size, got;
+    const os_app_t *ask;
+    bool says;
+} keep;
+
+static void keep_open(void *app, int64_t now)
+{
+    (void)app, (void)now;
+    memset(keep.text, 0, sizeof keep.text);
+    CHECK(!keep.size || (!os_kept(keep.text, keep.size - 1) && !os_kept(NULL, sizeof keep.text)));
+    keep.got = os_kept(keep.text, sizeof keep.text);
+    CHECK(!os_kept(keep.text, sizeof keep.text)); /* Once. */
+}
+
+static bool keep_key(void *app, const os_key_t *key, int64_t now)
+{
+    (void)app, (void)key, (void)now;
+    static const char bytes[OS_KEPT_MAX + 1] = "session=1";
+    keep.says = os_become_with(keep.ask, bytes, keep.size);
+    CHECK(!os_kept(keep.text, sizeof keep.text)); /* It is for the next table. */
+    return true;
+}
+
+static void test_become_with(void)
+{
+    static const os_app_t small = {SUMIOS_API, 1000, keep_open, no_close, keep_key, change_draw};
+    static const os_app_t large = {SUMIOS_API, OS_LARGE(1000, 64 * 1024), keep_open, no_close, keep_key, change_draw};
+    char is[6];
+    stage_open(&small);
+    CHECK(!keep.got && !os_become_with(&large, "x", 1));
+    keep.scratch = os_open("", OS_TEMP);
+    keep.named = os_open("/half.txt", OS_WRITE);
+    CHECK(keep.scratch && keep.named && os_write(keep.scratch, "a page", 6) && os_write(keep.named, "x", 1));
+    for (int i = 0; i < 6; i++) {
+        keep.ask = i % 2 ? &small : &large;
+        keep.size = i < 5 ? 10 : OS_KEPT_MAX;
+        stage_press('x', 0);
+        CHECK(keep.says && stage_app() == keep.ask && keep.got == keep.size && !strcmp(keep.text, "session=1"));
+        CHECK(os_seek(keep.scratch, 0) && os_read(keep.scratch, is, 6) == 6 && !memcmp(is, "a page", 6));
+        CHECK(!*stage_file_text("/half.txt")); /* It was not finished. */
+    }
+    /* Too much, or nothing: refused, and the table stays. */
+    for (int i = 0; i < 2; i++) {
+        keep.ask = &large;
+        keep.size = i ? OS_KEPT_MAX + 1 : 0;
+        stage_press('x', 0);
+        CHECK(!keep.says && stage_app() == &small);
+    }
+    /* No room: the table that asked gets its own bytes, and its file is there. */
+    keep.size = 10;
+    stage_room(STAGE_NO_ROOM);
+    stage_press('x', 0);
+    CHECK(keep.says && stage_app() == &small && os_became() == OS_BECAME_BACK && keep.got == 10);
+    CHECK(os_seek(keep.scratch, 0) && os_read(keep.scratch, is, 6) == 6);
+    stage_room(STAGE_ROOM);
+    stage_close();
+    keep.size = 0;
+    stage_open(&small);
+    CHECK(!keep.got);
+    for (int i = 0; i < 4; i++)
+        CHECK(os_open("", OS_TEMP)); /* All four places are free. */
+    stage_close();
+}
+
 static void test_become_twice(void)
 {
     static const os_app_t t = {SUMIOS_API, 1000, no_open, no_close, twice_key, change_draw};
@@ -1132,6 +1201,7 @@ int main(void)
     test_notices();
     test_open_with();
     test_become();
+    test_become_with();
     test_become_twice();
     TEST_END();
 }

@@ -6,7 +6,10 @@
  * It has a second table, which is not large and does the same with its state
  * alone. B goes on as the other one, D does so at the end of the next
  * picture. F puts a part of the pattern into flash and counts as FLASH_KEYS
- * keys if all of it can be read there. */
+ * keys if all of it can be read there. K is B with something to keep: a file
+ * on the card and bytes that say where it is. The next table counts them as
+ * KEPT_KEYS keys if it finds both whole. Without a card that can be written
+ * only the bytes go over. */
 #include <string.h>
 
 #include "sumios.h"
@@ -34,6 +37,36 @@ static uint32_t in_state(void)
     return in_block() ? LARGE_STATE : SMALL_STATE;
 }
 
+typedef struct {
+    os_file_t *file;
+    uint32_t words[KEPT_WORDS];
+} kept_t;
+
+static bool keep(void)
+{
+    kept_t k = {os_open("", OS_TEMP), {0}};
+    for (uint32_t i = 0; i < KEPT_WORDS; ++i)
+        k.words[i] = large_word(i);
+    if (k.file && !os_write(k.file, k.words, sizeof k.words)) {
+        os_close(k.file);
+        k.file = NULL;
+    }
+    return os_become_with(in_block() ? &small : &app_large, &k, sizeof k);
+}
+
+static bool finds(void)
+{
+    kept_t k;
+    uint32_t words[KEPT_WORDS];
+    if (os_kept(&k, sizeof k) != sizeof k || os_kept(&k, sizeof k))
+        return false;
+    for (uint32_t i = 0; i < KEPT_WORDS; ++i)
+        if (k.words[i] != large_word(i))
+            return false;
+    return !k.file || (os_seek(k.file, 0) && os_read(k.file, words, sizeof words) == sizeof words &&
+                       !memcmp(words, k.words, sizeof words) && os_close(k.file));
+}
+
 static void open(void *app, int64_t now)
 {
     state_t *a = app;
@@ -47,6 +80,8 @@ static void open(void *app, int64_t now)
         a->before |= a->words[i];
         a->words[i] = large_word(from + i);
     }
+    if (finds())
+        a->keys = KEPT_KEYS;
 }
 
 static void close(void *app)
@@ -85,7 +120,7 @@ static bool key(void *app, const os_key_t *key, int64_t now)
     (void)now;
     if (key->code == OS_KEY_ESC)
         return false;
-    if (key->code == 'b' && become())
+    if ((key->code == 'b' && become()) || (key->code == 'k' && keep()))
         return true;
     if (key->code == 'd')
         a->asks = 1;
