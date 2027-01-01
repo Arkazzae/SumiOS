@@ -30,7 +30,9 @@ typedef enum {
     JS_PAUSED, /* the steps are used up. Call js_run again to go on. */
     JS_FAILED  /* it threw something that nobody caught, or has to stop */
 } js_state_t;
-/* Runs at most about `steps` calls and turns of loops. */
+/* Runs at most about `steps` calls and turns of loops. Behind the script comes what its promises
+ * left to do, each as a small script of its own: when one of them fails, call it again for the
+ * others. With nothing to do it says JS_RAN. */
 js_state_t js_run(js_vm_t *vm, uint32_t steps);
 
 /* Why the last script failed, as text that ends with 0. */

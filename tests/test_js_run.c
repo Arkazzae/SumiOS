@@ -219,6 +219,7 @@ int main(void)
     test_cases("library");
     test_cases("json");
     test_cases("collections");
+    test_cases("promise");
     test_hostile();
     test_nested();
     TEST_END();

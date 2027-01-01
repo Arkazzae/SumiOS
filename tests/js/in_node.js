@@ -6,4 +6,5 @@ globalThis.print = (...a) => { out += a.map(text).join(' ') + '\n' };
 for (const f of process.argv.slice(2))
     try { vm.runInThisContext(fs.readFileSync(f, 'utf8'), {filename: f}) }
     catch (e) { out += '! ' + (e && e.name ? e.name + ': ' + e.message : e) + '\n' }
-fs.writeSync(1, out);
+process.on('unhandledRejection', () => {});
+setImmediate(() => fs.writeSync(1, out)); // behind what promises left to do

@@ -1564,7 +1564,18 @@ FUNCTION(quote)
 FUNCTION(map)
 {
     args[2] = new_object(vm, B_OBJECT_PROTO);
-    return args[2] ? become(args, LIB_collection) : V_NONE;
+    bool promise = args[1] == vm->root[ROOT_BUILTIN + B_PROMISE];
+    return args[2] ? become(args, promise ? LIB_promise : LIB_collection) : V_NONE;
+}
+
+/* Puts a function behind the others that js_run() calls when the script is over. */
+FUNCTION(later)
+{
+    val_t jobs = vm->root[ROOT_JOBS];
+    if (jobs == V_UNDEFINED && !(jobs = js_array(vm, 0)))
+        return V_NONE;
+    vm->root[ROOT_JOBS] = jobs;
+    return js_append(vm, jobs, args[0]) ? V_UNDEFINED : V_NONE;
 }
 
 /* --- Errors --- */
@@ -1749,6 +1760,7 @@ static const js_fixed_t global_table[] = {
     {A_NaN, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_NAN},
     {A_Number, FIXED_BUILTIN, KEY_HIDDEN, B_NUMBER},
     {A_Object, FIXED_BUILTIN, KEY_HIDDEN, B_OBJECT},
+    {A_Promise, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
     {A_RangeError, FIXED_BUILTIN, KEY_HIDDEN, B_RANGE_ERROR},
     {A_ReferenceError, FIXED_BUILTIN, KEY_HIDDEN, B_REFERENCE_ERROR},
     {A_RegExp, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
@@ -1765,11 +1777,14 @@ static const js_fixed_t global_table[] = {
     {A_parseFloat, FIXED_NATIVE, KEY_HIDDEN, FN_parse_float},
     {A_parseInt, FIXED_NATIVE, KEY_HIDDEN, FN_parse_int},
     {A_print, FIXED_NATIVE, KEY_HIDDEN, FN_print},
+    {A_queueMicrotask, FIXED_LIBRARY, KEY_HIDDEN, LIB_soon},
 };
 static const js_fixed_t internal_table[] = {
     {A_d_Iterator, FIXED_BUILTIN, KEY_HIDDEN, B_ITERATOR_PROTO},
+    {A_d_Promise, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
     {A_d_RegExp, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
     {A_d_apply, FIXED_NATIVE, KEY_HIDDEN, FN_apply},
+    {A_d_begin, FIXED_LIBRARY, KEY_HIDDEN, LIB_begin},
     {A_d_call, FIXED_NATIVE, KEY_HIDDEN, FN_invoke},
     {A_d_clear, FIXED_LIBRARY, KEY_HIDDEN, LIB_clear},
     {A_d_define, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
@@ -1785,6 +1800,7 @@ static const js_fixed_t internal_table[] = {
     {A_d_iterator, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_iterator},
     {A_d_join, FIXED_NATIVE, KEY_HIDDEN, FN_joining},
     {A_d_keys, FIXED_NATIVE, KEY_HIDDEN, FN_all_keys},
+    {A_d_later, FIXED_NATIVE, KEY_HIDDEN, FN_later},
     {A_d_list, FIXED_LIBRARY, KEY_HIDDEN, LIB_list},
     {A_d_make, FIXED_NATIVE, KEY_HIDDEN, FN_create},
     {A_d_min, FIXED_NATIVE, KEY_HIDDEN, FN_min},
@@ -1794,11 +1810,14 @@ static const js_fixed_t internal_table[] = {
     {A_d_put, FIXED_LIBRARY, KEY_HIDDEN, LIB_put},
     {A_d_quote, FIXED_NATIVE, KEY_HIDDEN, FN_quote},
     {A_d_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
+    {A_d_resolve, FIXED_LIBRARY, KEY_HIDDEN, LIB_resolved},
     {A_d_seek, FIXED_LIBRARY, KEY_HIDDEN, LIB_seek},
+    {A_d_settle, FIXED_LIBRARY, KEY_HIDDEN, LIB_settle},
     {A_d_slice, FIXED_NATIVE, KEY_HIDDEN, FN_cut},
     {A_d_throw, FIXED_NATIVE, KEY_HIDDEN, FN_throw},
     {A_d_toPrimitive, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_to_primitive},
     {A_d_values, FIXED_NATIVE, KEY_HIDDEN, FN_array_values},
+    {A_d_wait, FIXED_LIBRARY, KEY_HIDDEN, LIB_wait},
     {A_d_walk, FIXED_LIBRARY, KEY_HIDDEN, LIB_walk},
 };
 static const js_fixed_t math_table[] = {
@@ -2103,6 +2122,22 @@ static const js_fixed_t weak_set_proto_table[] = {
     {A_has, FIXED_LIBRARY, KEY_HIDDEN, LIB_has},
     {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_WeakSet},
 };
+static const js_fixed_t promise_table[] = {
+    {A_all, FIXED_LIBRARY, KEY_HIDDEN, LIB_all},
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_Promise},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_PROMISE_PROTO},
+    {A_race, FIXED_LIBRARY, KEY_HIDDEN, LIB_race},
+    {A_reject, FIXED_LIBRARY, KEY_HIDDEN, LIB_rejected},
+    {A_resolve, FIXED_LIBRARY, KEY_HIDDEN, LIB_resolved},
+};
+static const js_fixed_t promise_proto_table[] = {
+    {A_catch, FIXED_LIBRARY, KEY_HIDDEN, LIB_catch},
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
+    {A_finally, FIXED_LIBRARY, KEY_HIDDEN, LIB_finally},
+    {A_then, FIXED_LIBRARY, KEY_HIDDEN, LIB_then},
+    {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_Promise},
+};
 static const js_fixed_t symbol_proto_table[] = {
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
     {A_description, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_description},
@@ -2193,6 +2228,7 @@ static const struct {
     PAIR(B_SET, set, B_FUNCTION_PROTO, FN_set),
     PAIR(B_WEAK_MAP, weak_map, B_FUNCTION_PROTO, FN_weak_map),
     PAIR(B_WEAK_SET, weak_set, B_FUNCTION_PROTO, FN_weak_set),
+    PAIR(B_PROMISE, promise, B_FUNCTION_PROTO, FN_promise),
     PAIR(B_ERROR, error, B_FUNCTION_PROTO, FN_error),
 #define KIND(id, name) \
     [id] = {T(name), B_ERROR, FN_error}, [id + 1] = {T(name##_proto), B_ERROR_PROTO, -1}

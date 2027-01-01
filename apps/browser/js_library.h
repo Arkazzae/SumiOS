@@ -161,4 +161,34 @@ L(pairs, A_entries, 0,
   "(){return $walk(this,2)}")
 L(each, A_forEach, 1,
   "(f,o){for(let e of $walk(this,2))$call(f,o,e[1],e[0],this)}")
+L(promise, A_Promise, 1,
+  "(f){if(typeof f!=='function')$throw(12,f);this.#$w=[];$begin(this,f)}")
+L(begin, A_d_begin, 3,
+  "(p,f,o){let a=true;let b=state=>v=>{if(a)a=false,$settle(p,state,v)};try{$call(f,o,b(1),b("
+  "2))}catch(e){b(2)(e)}}")
+L(settle, A_d_settle, 3,
+  "(p,a,v){if(a<2&&v!==null&&(typeof v==='object'||typeof v==='function'))try{let f=v===p?$th"
+  "row(33):v.then;if(typeof f==='function')return $later(()=>$begin(p,f,v))}catch(e){a=2;v=e}"
+  "let b=p.#$w;p.#$s=a;p.#$v=v;for(let i=0;i<b.length;i++)$later(b[i]);p.#$w=[]}")
+L(wait, A_d_wait, 0,
+  "(){let p={__proto__:$Promise.prototype};p.#$w=[];return p}")
+L(then, A_then, 2,
+  "(a,b){let p=$wait(),c=this.#$w,d=()=>{let g=this.#$s,v=this.#$v;let f=g<2?a:b;if(typeof f="
+  "=='function')try{v=f(v);g=1}catch(e){v=e;g=2}$settle(p,g,v)};if(this.#$s)$later(d);else c["
+  "c.length]=d;return p}")
+L(catch, A_catch, 1,
+  "(f){return this.then(void 0,f)}")
+L(finally, A_finally, 1,
+  "(f){return this.then(v=>$resolve(f()).then(()=>v),e=>$resolve(f()).then(()=>{throw e}))}")
+L(resolved, A_resolve, 1,
+  "(v){if(v instanceof $Promise)return v;let p=$wait();$settle(p,1,v);return p}")
+L(rejected, A_reject, 1,
+  "(v){let p=$wait();$settle(p,2,v);return p}")
+L(all, A_all, 1,
+  "(a){return new $Promise((ok,no)=>{let b=[];let c=1;let d=()=>{if(!--c)ok(b)};for(let p of "
+  "a){let i=b.length;b[i]=void c++;$resolve(p).then(v=>{b[i]=v;d()},no)}d()})}")
+L(race, A_race, 1,
+  "(a){return new $Promise((ok,no)=>{for(let p of a)$resolve(p).then(ok,no)})}")
+L(soon, A_queueMicrotask, 1,
+  "(f){$later(()=>f())}")
 /* clang-format on */

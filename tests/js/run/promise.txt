@@ -1,0 +1,45 @@
+start
+now
+end
+true [object Promise] object true Promise 1 0
+TypeError
+TypeError
+TypeError
+TypeError
+more true true
+last line
+then 1
+second Error: no
+RangeError: thrown
+asked
+getter
+none []
+TypeError
+turn 1 0
+turn 2 0
+turn 3 0
+micro
+later 1
+mine 1
+next 2
+instead 9
+from thenable
+one failed
+[1,2]
+race fast
+turn 1 1
+turn 2 1
+turn 3 1
+TypeError
+through 1
+caught TypeError: bad 5
+inner
+all [1,2,3,4]
+turn 1 2
+turn 2 2
+turn 3 2
+fine
+kept 7
+finally
+undefined
+deep 200

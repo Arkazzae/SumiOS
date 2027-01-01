@@ -2579,6 +2579,19 @@ static bool begin(js_vm_t *vm)
     return true;
 }
 
+/* Begins the next of the functions that wait for the script to end. */
+static bool begin_job(js_vm_t *vm, val_t jobs, uint32_t n)
+{
+    val_t *first = js_item_place(vm, cell(vm, jobs), 0);
+    vm->sp -= 2;
+    vm->sp[1] = V_UNDEFINED;
+    vm->sp[0] = *first;
+    vm->limit = (char *)vm->sp;
+    memmove(first, first + 1, 4 * (n - 1));
+    js_set_length(vm, jobs, n - 1);
+    return call(vm, 0, DO_STOP, 0, 0);
+}
+
 js_state_t js_run(js_vm_t *vm, uint32_t steps)
 {
     vm->steps = steps < 1 << 30 ? (int32_t)steps : 1 << 30;
@@ -2587,12 +2600,16 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
     vm->step = STEP_ON;
     vm->root[ROOT_THROWN] = V_UNDEFINED;
     for (;;) {
-        end_t end = vm->fp ? run(vm) : vm->next && begin(vm) ? RUN_MORE : RUN_TROUBLE;
-        if (end == RUN_DONE) {
-            forget_calls(vm);
+        val_t jobs = vm->root[ROOT_JOBS];
+        uint32_t left = jobs == V_UNDEFINED ? 0 : (uint32_t)to_int(cell(vm, jobs)[ARRAY_LENGTH]);
+        if (!vm->fp && !vm->next && !left)
             return JS_RAN;
-        }
-        if (end == RUN_MORE) {
+        end_t end = vm->fp                                               ? run(vm)
+                    : (vm->next ? begin(vm) : begin_job(vm, jobs, left)) ? RUN_MORE
+                                                                         : RUN_TROUBLE;
+        if (end == RUN_DONE)
+            forget_calls(vm);
+        if (end != RUN_TROUBLE) {
             if (vm->steps < vm->charge)
                 return JS_PAUSED;
             continue;
@@ -2603,8 +2620,6 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
             (step == STEP_THROW && caught(vm)))
             continue;
         vm->step = step == STEP_THROW ? STEP_THROW : STEP_DEAD;
-        if (step == STEP_ON)
-            vm->dead = "nothing to run";
         forget_calls(vm);
         return JS_FAILED;
     }

@@ -435,3 +435,109 @@ function () {return $walk(this, 1)}
 function () {return $walk(this, 2)}
 //: each A_forEach 1
 function (f, o) {for (const e of $walk(this, 2)) $call(f, o, e[1], e[0], this)}
+
+// A promise waits with what is to run then, and has a state: 1 for a value, 2 for an error.
+//: promise A_Promise 1
+function (f) {
+    if (typeof f !== 'function') $throw(E_NOT_FUNCTION, f);
+    this.#$w = [];
+    $begin(this, f)
+}
+// Calls f with the two functions that end p. Only the first call of them counts.
+//: begin A_d_begin 3
+function (p, f, o) {
+    let open = true;
+    const end = state => v => {
+        if (open) open = false, $settle(p, state, v)
+    };
+    try {
+        $call(f, o, end(1), end(2))
+    } catch (e) {
+        end(2)(e)
+    }
+}
+//: settle A_d_settle 3
+function (p, state, v) {
+    if (state < 2 && v !== null && (typeof v === 'object' || typeof v === 'function'))
+        try {
+            const f = v === p ? $throw(E_CYCLIC) : v.then;
+            if (typeof f === 'function') return $later(() => $begin(p, f, v))
+        } catch (e) {
+            state = 2;
+            v = e
+        }
+    const all = p.#$w;
+    p.#$s = state;
+    p.#$v = v;
+    for (let i = 0; i < all.length; i++) $later(all[i]);
+    p.#$w = []
+}
+//: wait A_d_wait 0
+function () {
+    const p = {__proto__: $Promise.prototype};
+    p.#$w = [];
+    return p
+}
+//: then A_then 2
+function (ok, no) {
+    const p = $wait(), all = this.#$w, job = () => {
+        let state = this.#$s, v = this.#$v;
+        const f = state < 2 ? ok : no;
+        if (typeof f === 'function')
+            try {
+                v = f(v);
+                state = 1
+            } catch (e) {
+                v = e;
+                state = 2
+            }
+        $settle(p, state, v)
+    };
+    if (this.#$s) $later(job);
+    else all[all.length] = job;
+    return p
+}
+//: catch A_catch 1
+function (f) {return this.then(void 0, f)}
+//: finally A_finally 1
+function (f) {
+    return this.then(v => $resolve(f()).then(() => v), e => $resolve(f()).then(() => {throw e}))
+}
+//: resolved A_resolve 1
+function (v) {
+    if (v instanceof $Promise) return v;
+    const p = $wait();
+    $settle(p, 1, v);
+    return p
+}
+//: rejected A_reject 1
+function (v) {
+    const p = $wait();
+    $settle(p, 2, v);
+    return p
+}
+//: all A_all 1
+function (all) {
+    return new $Promise((ok, no) => {
+        const out = [];
+        let left = 1;
+        const end = () => {if (!--left) ok(out)};
+        for (const p of all) {
+            const i = out.length;
+            out[i] = void left++;
+            $resolve(p).then(v => {
+                out[i] = v;
+                end()
+            }, no)
+        }
+        end()
+    })
+}
+//: race A_race 1
+function (all) {
+    return new $Promise((ok, no) => {
+        for (const p of all) $resolve(p).then(ok, no)
+    })
+}
+//: soon A_queueMicrotask 1
+function (f) {$later(() => f())}
