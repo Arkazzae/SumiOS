@@ -38,6 +38,8 @@ getUTCFullYear getMonth getUTCMonth getDate getUTCDate getHours getUTCHours getM
 getUTCMinutes getSeconds getUTCSeconds getMilliseconds getUTCMilliseconds getDay getUTCDay
 setFullYear setMonth setDate setHours setMinutes setSeconds setMilliseconds Promise resolve reject
 all race catch finally queueMicrotask Map Set WeakMap WeakSet JSON parse stringify toJSON
+Node Element Document html head body title textarea script style noscript template svg pre table
+class type src async defer nomodule
 """.split()
 words = [w for w in words if len(w) > 1]
 internal = """
@@ -49,6 +51,10 @@ Iterator quote ownKeys
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
            "symbol_tag": "Symbol.toStringTag"}
+
+# What the nodes of a document that are no elements are called.
+marks = {"n_comment": "#comment", "n_document": "#document", "n_fragment": "#document-fragment",
+         "n_text": "#text", "ld_json": "application/ld+json"}
 
 # What each builtin has: the kind, the name, and what it is.
 #   F a function in C    L one of js_library.h   C a builtin       P the prototype, which stays
@@ -189,6 +195,12 @@ TABLES = {
         F toDateString date_text_date; F toLocaleString date_local
         F toLocaleDateString date_local_date; F toLocaleTimeString date_local_time
         L symbol_to_primitive date_primitive; N symbol_tag Date""",
+    "node": "I length 0; N name Node; P prototype B_NODE_PROTO",
+    "node_proto": "C constructor B_NODE",
+    "element": "I length 0; N name Element; P prototype B_ELEMENT_PROTO",
+    "element_proto": "C constructor B_ELEMENT",
+    "document": "I length 0; N name Document; P prototype B_DOCUMENT_PROTO",
+    "document_proto": "C constructor B_DOCUMENT",
     "symbol_proto": """
         C constructor B_SYMBOL; G description description; F toString symbol_text
         F valueOf itself""",
@@ -208,6 +220,7 @@ FIXED = "KEY_HIDDEN | KEY_CONST | KEY_FIXED"
 def write_names():
     entries = [(w, f"A({w})") for w in set(words)]
     entries += [("$" + w, f'W(d_{w}, "${w}")') for w in internal]
+    entries += [(text, f'W({key}, "{text}")') for key, text in marks.items()]
     entries.sort(key=lambda e: e[0].encode())
     lines, line = [], ""
     for _, entry in entries:

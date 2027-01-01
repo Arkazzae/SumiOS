@@ -66,7 +66,8 @@ static char *source(const char *path, size_t *size)
 
 int main(int argc, char **argv)
 {
-    static const js_host_t host = {print, begin_random, now, zone};
+    static const js_host_t host = {
+        .print = print, .random = begin_random, .now = now, .zone = zone};
     bool module = false, usage = false, fresh = false;
     uint32_t block = 160 * 1024, steps = 1000, turns = 100000;
     js_vm_t *vm = NULL;

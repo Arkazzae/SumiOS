@@ -57,7 +57,7 @@ static int zone(void *out, int64_t utc)
     return -180;
 }
 
-static const js_host_t host = {print, begin_random, now, zone};
+static const js_host_t host = {.print = print, .random = begin_random, .now = now, .zone = zone};
 
 /* What a script prints, and then with ! how it failed. For the caller. */
 static char *ran(const char *src, size_t size, uint32_t bytes, uint32_t turns)

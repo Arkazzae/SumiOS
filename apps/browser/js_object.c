@@ -84,10 +84,23 @@ static bool make_room(js_vm_t *vm, uint32_t *object, uint32_t room)
 static bool add(js_vm_t *vm, uint32_t *object, val_t key, val_t value, unsigned flags)
 {
     uint32_t n = props_of(object), room = n ? *cell(vm, object[O_PROPS]) >> 9 : 0;
-    if (!n && object[O_PROPS]) /* An empty object that waits for its properties. */
+    if (!n && object[O_PROPS]) {
+        val_t text = object[O_PROPS];
+        if (!is_kind(vm, text, C_PROPS)) { /* A text gets a property, and becomes one itself. */
+            if (!make_room(vm, object, 2))
+                return false;
+            uint32_t *first = cell(vm, object[O_PROPS]) + 1;
+            first[0] = JS_TEXT_KEY | KEY_HIDDEN;
+            first[1] = text;
+            *object += 1 << 16;
+            n = 1;
+        } /* Otherwise an empty object that waits for its properties. */
         room = *cell(vm, object[O_PROPS]) >> 9;
+    }
     if (n == room) {
-        if (!make_room(vm, object, room < 4 ? room + 2 : room + room / 2))
+        /* An element has few attributes, and there are many elements. */
+        uint32_t more = room >= 4 ? room / 2 : kind_of(object) == C_NODE ? 1 : 2;
+        if (!make_room(vm, object, room + more))
             return false;
         n = props_of(object);
     }
@@ -262,7 +275,7 @@ val_t js_builtin(js_vm_t *vm, unsigned id)
 val_t js_proto_of(js_vm_t *vm, val_t v)
 {
     if (is_object(vm, v))
-        return cell(vm, v)[O_PROTO];
+        return js_above(vm, cell(vm, v));
     unsigned id = is_symbol(v)                  ? B_SYMBOL_PROTO
                   : is_string(vm, v)            ? B_STRING_PROTO
                   : is_number(vm, v)            ? B_NUMBER_PROTO
@@ -401,7 +414,7 @@ bool js_lookup(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
             return true;
         of = vm->step ? V_NONE : js_proto_of(vm, of);
     }
-    for (uint32_t n = 1; of; of = cell(vm, of)[O_PROTO], n++) {
+    for (uint32_t n = 1; of; of = js_above(vm, cell(vm, of)), n++) {
         vm->charge += !(n & 15); /* A script can make thousands of these in a row. */
         const uint32_t *p = cell(vm, of);
         const val_t *at = js_find_own(vm, p, key);
@@ -475,7 +488,7 @@ static bool add_key(js_vm_t *vm, val_t array, val_t key)
 static bool hides(js_vm_t *vm, val_t of, val_t end, val_t key)
 {
     js_found_t found;
-    for (uint32_t n = 1; of != end; of = cell(vm, of)[O_PROTO], n++) {
+    for (uint32_t n = 1; of != end; of = js_above(vm, cell(vm, of)), n++) {
         vm->charge += !(n & 15);
         if (js_own(vm, of, key, &found))
             return true;
@@ -553,8 +566,8 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
             return V_NONE;
         for (uint32_t i = 0; i < n; i++) {
             val_t key = props[2 * i];
-            if ((key & 7) != V_NAME || !props[2 * i + 1] || key & skip || js_is_private(vm, key) ||
-                is_symbol(key) == strings)
+            if ((key & 7) != V_NAME || key >= V_ATTRIBUTE || !props[2 * i + 1] || key & skip ||
+                js_is_private(vm, key) || is_symbol(key) == strings)
                 continue;
             if (!hides(vm, of, o, key & ~KEY_FLAGS) && !add_key(vm, array, key))
                 return V_NONE;

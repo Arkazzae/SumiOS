@@ -11,13 +11,26 @@
 typedef uint32_t js_value_t;
 typedef struct js_vm js_vm_t;
 
-enum { JS_SOURCES = 64 }; /* with the library, which is the first */
+/* So many sources can be there at once, with the library. One that nothing uses any more goes. */
+enum { JS_SOURCES = 48 };
 
 typedef struct {
     void (*print)(void *of_host, const char *text, size_t size); /* print() of a script */
     uint32_t (*random)(void *of_host);                           /* to begin Math.random() with */
     double (*now)(void *of_host);            /* milliseconds since 1970, or NaN */
     int (*zone)(void *of_host, int64_t utc); /* minutes ahead of UTC at so many seconds */
+    /* The rest is for pages. The source of the script at an address, which is as the page has it,
+     * in memory as js_load wants it, or NULL when there is none. */
+    const char *(*script)(void *of_host, const char *address, size_t n, size_t *size);
+    /* Puts the text of a script of the page where js_load can use it, such as in flash. NULL: it
+     * stays in the block. */
+    const char *(*keep)(void *of_host, const char *text, size_t size);
+    /* What js_write writes: text, and `size` bytes of the page from `at` on, as js_read got them.
+     * Without `copy` the block holds the whole page. */
+    bool (*write)(void *of_host, const char *text, size_t size);
+    bool (*copy)(void *of_host, uint32_t at, uint32_t size);
+    /* The letter of an &entity; other than amp, lt, gt, quot, apos and nbsp, or 0. */
+    uint32_t (*entity)(void *of_host, const char *name);
 } js_host_t;
 
 /* Makes a machine in `block`, which starts at a multiple of 8. NULL when it is too small. */
@@ -36,6 +49,19 @@ typedef enum {
  * left to do, each as a small script of its own: when one of them fails, call it again for the
  * others. With nothing to do it says JS_RAN. */
 js_state_t js_run(js_vm_t *vm, uint32_t steps);
+
+/* --- A page --- */
+
+/* Begins an empty page. False when there is no room. */
+bool js_page(js_vm_t *vm, const char *address);
+/* Reads HTML up to `end` and moves *html on. JS_PAUSED: a script comes before the rest, so call
+ * js_run until it says JS_RAN, and then this again. JS_FAILED: the page does not fit. */
+js_state_t js_read(js_vm_t *vm, const char **html, const char *end);
+/* The HTML is over. js_run then goes on with what waited for that. False when there is no room. */
+bool js_read_end(js_vm_t *vm);
+/* Writes the page as HTML. Without `scripts` it leaves them out with what is in `noscript`, as both
+ * are of no use behind them. */
+bool js_write(js_vm_t *vm, bool scripts);
 
 /* Why the last script failed, as text that ends with 0. */
 void js_why(js_vm_t *vm, char *out, size_t size);

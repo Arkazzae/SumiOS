@@ -226,9 +226,9 @@ FUNCTION(get_proto)
 
 static bool set_proto(js_vm_t *vm, val_t of, val_t proto)
 {
-    if (!is_object(vm, of))
+    if (!is_object(vm, of) || is_kind(vm, of, C_NODE))
         return true;
-    for (val_t p = is_object(vm, proto) ? proto : V_NONE; p; p = cell(vm, p)[O_PROTO])
+    for (val_t p = is_object(vm, proto) ? proto : V_NONE; p; p = js_above(vm, cell(vm, p)))
         if (p == of) {
             throw(vm, E_CYCLIC, V_NONE);
             return false;
@@ -379,7 +379,7 @@ FUNCTION(has_own)
 FUNCTION(is_proto_of)
 {
     val_t v = args[0];
-    for (v = is_thing(vm, v) ? js_proto_of(vm, v) : V_NONE; v; v = cell(vm, v)[O_PROTO])
+    for (v = is_thing(vm, v) ? js_proto_of(vm, v) : V_NONE; v; v = js_above(vm, cell(vm, v)))
         if (v == args[2])
             return V_TRUE;
     return vm->step ? V_NONE : V_FALSE;
@@ -2523,6 +2523,30 @@ static const js_fixed_t date_proto_table[] = {
     {A_symbol_to_primitive, FIXED_LIBRARY, KEY_HIDDEN, LIB_date_primitive},
     {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_Date},
 };
+static const js_fixed_t node_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_Node},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_NODE_PROTO},
+};
+static const js_fixed_t node_proto_table[] = {
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_NODE},
+};
+static const js_fixed_t element_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_Element},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_ELEMENT_PROTO},
+};
+static const js_fixed_t element_proto_table[] = {
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_ELEMENT},
+};
+static const js_fixed_t document_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_Document},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_DOCUMENT_PROTO},
+};
+static const js_fixed_t document_proto_table[] = {
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_DOCUMENT},
+};
 static const js_fixed_t symbol_proto_table[] = {
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
     {A_description, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_description},
@@ -2623,6 +2647,10 @@ static const struct {
     KIND(B_RANGE_ERROR, range_error),
     KIND(B_REFERENCE_ERROR, reference_error),
     KIND(B_SYNTAX_ERROR, syntax_error),
+    PAIR(B_NODE, node, B_FUNCTION_PROTO, -1),
+    [B_ELEMENT] = {T(element), B_NODE, -1}, [B_ELEMENT_PROTO] = {T(element_proto), B_NODE_PROTO, -1},
+    [B_DOCUMENT] = {T(document), B_NODE, -1},
+    [B_DOCUMENT_PROTO] = {T(document_proto), B_NODE_PROTO, -1},
 };
 /* clang-format on */
 
@@ -2666,7 +2694,7 @@ val_t js_fixed_value(js_vm_t *vm, const js_fixed_t *f)
 
 js_source_t js_library(void)
 {
-    return (js_source_t){(const char *)&library, offsetof(__typeof__(library), end), false};
+    return (js_source_t){.src = (const char *)&library, .size = offsetof(__typeof__(library), end)};
 }
 
 uint32_t js_library_name(uint32_t id)

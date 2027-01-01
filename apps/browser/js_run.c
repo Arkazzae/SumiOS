@@ -425,8 +425,7 @@ enum { MOST_TRIES = 50 };
 enum { MOST_TRIES = 2 };
 #endif
 
-/* Makes room for the step that found none. False when there is no use in it. */
-static bool make_room(js_vm_t *vm)
+bool js_make_room(js_vm_t *vm)
 {
     uint32_t pc = place(vm), sp = (uint32_t)(vm->top - vm->sp), wanted = vm->wanted;
     bool same = vm->failed_pc == pc && vm->failed_sp == sp && vm->failed_steps == vm->steps &&
@@ -599,7 +598,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
                 vm->root[ROOT_TARGET] = new ? to : V_UNDEFINED;
                 val_t v = well ? js_native(vm, (unsigned)id, sp + count - 1, (int)count) : V_NONE;
                 if (v) {
-                    if (new && to != f &&is_object(vm, v))
+                    if (new && to != f &&is_object(vm, v) && !is_kind(vm, v, C_NODE))
                         cell(vm, v)[O_PROTO] = proto;
                     vm->sp = sp + count + 2 + target;
                     if (action != DO_DROP)
@@ -642,7 +641,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
         if (vm->step == STEP_ON && sp[count] != f) {
             if (new)
                 cell(vm, sp[count + 1])[O_PROTO] = proto;
-        } else if (vm->step != STEP_ROOM || !make_room(vm))
+        } else if (vm->step != STEP_ROOM || !js_make_room(vm))
             return false;
     }
 }
@@ -1407,7 +1406,7 @@ static bool call_with(js_vm_t *vm, unsigned action, uint32_t target)
 {
     uint32_t count = 0;
     while (!expand(vm, &count))
-        if (vm->step != STEP_ROOM || !make_room(vm))
+        if (vm->step != STEP_ROOM || !js_make_room(vm))
             return false;
     return call(vm, count, action, target, 1);
 }
@@ -1449,7 +1448,7 @@ static bool instance_of(js_vm_t *vm)
         return false;
     bool is = false;
     for (val_t o = is_thing(vm, v) ? js_proto_of(vm, v) : V_NONE; o && !is;
-         o = cell(vm, o)[O_PROTO])
+         o = js_above(vm, cell(vm, o)))
         is = o == found.value;
     return !vm->step && done(vm, 2, BOOL(is), 1);
 }
@@ -1592,7 +1591,7 @@ static val_t quick(js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
             return V_NONE;
         of = vm->root[ROOT_BUILTIN + B_STRING_PROTO];
     }
-    for (uint32_t n = 1; of; of = cell(vm, of)[O_PROTO], n++) {
+    for (uint32_t n = 1; of; of = js_above(vm, cell(vm, of)), n++) {
         vm->charge += !(n & 15);
         const uint32_t *p = cell(vm, of);
         const val_t *at = at_hint(vm, of, key, *hint);
@@ -1605,6 +1604,7 @@ static val_t quick(js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
         }
         switch (kind_of(p)) {
         case C_OBJECT:
+        case C_NODE:
             break;
         case C_ARRAY:
             if (key == NAME(A_length))
@@ -2367,7 +2367,7 @@ do_SUPER_ARRAY:
         if (call_closure(vm, (uint32_t)n, 2) || call_native(vm, (uint32_t)n))
             goto load;
         /* A collection moves the code, so pc is not what it was. */
-        if ((vm->step && (vm->step != STEP_ROOM || !make_room(vm))) ||
+        if ((vm->step && (vm->step != STEP_ROOM || !js_make_room(vm))) ||
             !call(vm, (uint32_t)n, DO_PUSH, 0, 2))
             return RUN_TROUBLE;
         goto load;
@@ -2395,7 +2395,7 @@ returned:
     case ALL_DONE:
         return RUN_DONE;
     case CALL_AGAIN:
-        if (vm->step && !make_room(vm))
+        if (vm->step && !js_make_room(vm))
             return RUN_TROUBLE;
         goto call_again;
     default:
@@ -2534,7 +2534,6 @@ js_vm_t *js_start(void *block, size_t size, const js_host_t *host, void *of_host
     vm->of_host = of_host;
     vm->random = host->random ? host->random(of_host) : 0;
     vm->source[0] = js_library();
-    vm->sources = 1;
     forget_calls(vm);
     for (unsigned i = 0; i < ROOT_BUILTIN; i++)
         vm->root[i] = V_UNDEFINED;
@@ -2547,13 +2546,23 @@ js_vm_t *js_start(void *block, size_t size, const js_host_t *host, void *of_host
     return vm->step ? NULL : vm;
 }
 
+js_source_t *js_free_source(js_vm_t *vm)
+{
+    for (int again = 2; again--; js_collect(vm, false)) /* That can set some of them free. */
+        for (unsigned i = 1; i < JS_SOURCES; i++)
+            if (!vm->source[i].src)
+                return &vm->source[i];
+    return NULL;
+}
+
 bool js_load(js_vm_t *vm, const char *src, size_t size, bool module)
 {
     forget_calls(vm);
-    if (vm->sources == JS_SOURCES || size > JS_SIZE_MAX)
+    js_source_t *source = size <= JS_SIZE_MAX ? js_free_source(vm) : NULL;
+    if (!source)
         return false;
-    vm->source[vm->sources] = (js_source_t){src, (uint32_t)size, module};
-    vm->next = vm->sources++;
+    *source = (js_source_t){.src = src, .size = (uint32_t)size, .module = module};
+    vm->next = (uint8_t)(source - vm->source);
     return true;
 }
 
@@ -2577,17 +2586,30 @@ static bool begin(js_vm_t *vm)
     return true;
 }
 
+enum { CALL_ROOM = 64 };
+
+bool js_begin(js_vm_t *vm, val_t f, val_t a, val_t b)
+{
+    if (!js_room(vm, CALL_ROOM))
+        return false;
+    vm->sp -= 4;
+    vm->sp[3] = V_UNDEFINED;
+    vm->sp[2] = f;
+    vm->sp[1] = a;
+    vm->sp[0] = b;
+    vm->limit = (char *)vm->sp;
+    return call(vm, 2, DO_STOP, 0, 0);
+}
+
 /* Begins the next of the functions that wait for the script to end. */
 static bool begin_job(js_vm_t *vm, val_t jobs, uint32_t n)
 {
-    val_t *first = js_item_place(vm, cell(vm, jobs), 0);
-    vm->sp -= 2;
-    vm->sp[1] = V_UNDEFINED;
-    vm->sp[0] = *first;
-    vm->limit = (char *)vm->sp;
+    if (!js_room(vm, CALL_ROOM))
+        return false;
+    val_t *first = js_item_place(vm, cell(vm, jobs), 0), f = *first;
     memmove(first, first + 1, 4 * (n - 1));
     js_set_length(vm, jobs, n - 1);
-    return call(vm, 0, DO_STOP, 0, 0);
+    return js_begin(vm, f, V_UNDEFINED, V_UNDEFINED);
 }
 
 js_state_t js_run(js_vm_t *vm, uint32_t steps)
@@ -2600,11 +2622,14 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
     for (;;) {
         val_t jobs = vm->root[ROOT_JOBS];
         uint32_t left = jobs == V_UNDEFINED ? 0 : (uint32_t)to_int(cell(vm, jobs)[ARRAY_LENGTH]);
-        if (!vm->fp && !vm->next && !left)
-            return JS_RAN;
-        end_t end = vm->fp                                               ? run(vm)
-                    : (vm->next ? begin(vm) : begin_job(vm, jobs, left)) ? RUN_MORE
-                                                                         : RUN_TROUBLE;
+        end_t end = RUN_MORE;
+        if (vm->fp)
+            end = run(vm);
+        else if (!(vm->next ? begin(vm) : left ? begin_job(vm, jobs, left) : js_turn(vm))) {
+            if (vm->step == STEP_ON) /* There is nothing left to do. */
+                return JS_RAN;
+            end = RUN_TROUBLE;
+        }
         if (end == RUN_DONE)
             forget_calls(vm);
         if (end != RUN_TROUBLE) {
@@ -2616,7 +2641,7 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
         vm->step = STEP_ON;
         if (step == STEP_THROW && caught(vm))
             step = vm->step == STEP_ROOM ? STEP_ROOM : STEP_CALLED;
-        if (step == STEP_CALLED || (step == STEP_ROOM && make_room(vm)))
+        if (step == STEP_CALLED || (step == STEP_ROOM && js_make_room(vm)))
             continue;
         vm->step = step == STEP_THROW ? STEP_THROW : STEP_DEAD;
         forget_calls(vm);

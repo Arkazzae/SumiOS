@@ -157,7 +157,8 @@ static void keep(const char *src, size_t size, size_t block)
 
 int main(int argc, char **argv)
 {
-    static const js_host_t host = {print, begin_random, date, zone};
+    static const js_host_t host = {
+        .print = print, .random = begin_random, .now = date, .zone = zone};
     if (argc < 4)
         return 2;
     const double end = now() + atof(argv[1]);

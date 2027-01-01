@@ -1730,8 +1730,9 @@ $(BUILD)/test_js: tests/test_js.c apps/browser/js.c apps/browser/js_scan.c apps/
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Iapps/browser -o $@ $(filter %.c,$^)
 
-# The machine that runs what the parser reads, with the cases that Node has answered before.
-$(BUILD)/test_js_run: tests/test_js_run.c $(wildcard apps/browser/js*.[ch] tests/js/run/*) tests/test.h
+# The machine that runs what the parser reads, with the cases that Node has answered before, and the
+# document that it has.
+$(BUILD)/test_js_run $(BUILD)/test_js_page: $(BUILD)/%: tests/%.c $(wildcard apps/browser/js*.[ch] tests/js/run/*) tests/test.h
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(SAN) -Iapps/browser -o $@ $(filter-out tests/js/run/%,$(filter %.c,$^)) $(LDLIBS)
 

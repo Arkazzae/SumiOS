@@ -29,7 +29,8 @@ enum {
     V_NATIVE = 0x26,  /* a function in C, by its number */
     V_LIBRARY = 0x2e, /* a function of the library in JavaScript, by its number */
     V_INDEX = 0x86,   /* as a key: a whole number of 24 bits. The bits of KEY_FLAGS are 0. */
-    V_SYMBOL = 1 << 24
+    V_SYMBOL = 1 << 24,
+    V_ATTRIBUTE = 1 << 25 /* in the key of an attribute, which no script can name */
 };
 enum { KEY_FIXED = 1 << 3, KEY_HIDDEN = 2 << 3, KEY_CONST = 4 << 3, KEY_PAIR = 8 << 3 };
 #define KEY_FLAGS  0x78u
@@ -85,6 +86,7 @@ typedef enum {
     C_SCOPE,  /* the scope around it, the names in it, then the variables */
     C_PROPS,  /* a key and a value for each property, and the C_INDEX of many */
     C_OBJECT, C_ARRAY, C_FUNCTION, C_BUILTIN, C_ERROR, C_WRAPPER, C_ARGUMENTS, C_CURSOR, C_REGEX,
+    C_NODE,   /* of the document: an element, a text and so on */
     C_KINDS
 } js_cell_t;
 /* clang-format on */
@@ -104,7 +106,10 @@ enum {
     REGEX_PATTERN = O_WORDS, REGEX_FLAGS, REGEX_WORDS,
     ROPE_LEFT = 1, ROPE_RIGHT, ROPE_SIZE, ROPE_WORDS,
     PAIR_GET = 1, PAIR_SET, PAIR_WORDS,
-    SCOPE_OUTER = 1, SCOPE_NAMES, SCOPE_SLOTS
+    SCOPE_OUTER = 1, SCOPE_NAMES, SCOPE_SLOTS,
+    NODE_TAG = O_PROTO,  /* See node_tag(). What it inherits from follows from it: js_above(). */
+    NODE_TEXT = O_PROPS, /* of a text, as long as it has no properties */
+    NODE_PARENT = O_WORDS, NODE_NEXT, TEXT_WORDS, NODE_LAST = TEXT_WORDS, NODE_WORDS
 };
 /* clang-format on */
 
@@ -196,7 +201,8 @@ enum {
     B_STRING, B_STRING_PROTO, B_NUMBER, B_NUMBER_PROTO, B_BOOLEAN, B_BOOLEAN_PROTO,
     B_SYMBOL, B_SYMBOL_PROTO, B_REGEXP, B_REGEXP_PROTO, B_MAP, B_MAP_PROTO, B_SET, B_SET_PROTO, B_WEAK_MAP, B_WEAK_MAP_PROTO, B_WEAK_SET, B_WEAK_SET_PROTO, B_PROMISE, B_PROMISE_PROTO, B_DATE, B_DATE_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
     B_RANGE_ERROR, B_RANGE_ERROR_PROTO, B_REFERENCE_ERROR, B_REFERENCE_ERROR_PROTO,
-    B_SYNTAX_ERROR, B_SYNTAX_ERROR_PROTO, JS_BUILTINS
+    B_SYNTAX_ERROR, B_SYNTAX_ERROR_PROTO, B_NODE, B_NODE_PROTO, B_ELEMENT, B_ELEMENT_PROTO,
+    B_DOCUMENT, B_DOCUMENT_PROTO, JS_BUILTINS
 };
 /* clang-format on */
 
@@ -226,6 +232,11 @@ enum { /* What the machine always holds on to. */
     ROOT_JOINS, /* the arrays that join() is in the middle of */
     ROOT_JOBS, /* functions for when the script is over */
     ROOT_KEEP, /* for a step that asks for a collection halfway */
+    ROOT_DOCUMENT,
+    ROOT_READER,  /* of its HTML */
+    ROOT_ADDRESS, /* a string */
+    ROOT_SCRIPTS, /* those that wait for their turn */
+    ROOT_SCRIPT,  /* the one that runs */
     ROOT_BUILTIN, ROOTS = ROOT_BUILTIN + JS_BUILTINS
 };
 /* clang-format on */
@@ -246,10 +257,14 @@ enum { /* clang-format off */
 };
 
 typedef struct {
-    const char *src;
+    const char *src; /* NULL: free */
     uint32_t size;
-    bool module;
+    val_t cell;        /* the string that holds it, when it lies in the block */
+    bool module, used; /* used: the collector came by something that points into it */
 } js_source_t;
+
+/* How far the page is. */
+enum { PAGE_NONE, PAGE_READING, PAGE_READ, PAGE_READY, PAGE_DONE };
 
 struct js_vm {
     uint32_t size;
@@ -279,11 +294,11 @@ struct js_vm {
     uint32_t failed; /* how often in a row */
     uint32_t random;
     uint8_t next; /* the source to run next, or 0 */
+    uint8_t page; /* PAGE_ */
     /* The last string with more than ASCII that was indexed, and a place in it in both counts. And
      * the last one whose length was asked for. Only of use until something moves. */
     val_t near_of, length_of;
     uint32_t near_unit, near_byte, length;
-    uint8_t sources;
     js_source_t source[JS_SOURCES];
     val_t root[ROOTS];
 };
@@ -461,6 +476,92 @@ enum { KEYS_ALL = 1, KEYS_HIDDEN = 2, KEYS_SYMBOLS = 4 };
 val_t js_keys(js_vm_t *vm, val_t of, unsigned what);
 val_t js_proto_of(js_vm_t *vm, val_t v);
 
+/* What an object inherits from, or V_NONE. */
+val_t js_node_proto(const js_vm_t *vm, val_t tag);
+static inline val_t js_above(const js_vm_t *vm, const uint32_t *object)
+{
+    val_t v = object[O_PROTO];
+    return v & 2 ? js_node_proto(vm, v) : v;
+}
+
+/* --- js_node.c --- */
+
+/* The word with the tag of a node is the name of it, `#text` or `#comment`, with what the reader
+ * wants to know about open elements from bit 24 on, and these. */
+enum {
+    NODE_STARTED = 1 << 3, /* a script that ran, waits for its turn or is not to run */
+    NODE_LATER = 2 << 3,   /* a script that waits until the page was read */
+    NODE_SOON = 4 << 3     /* one that comes whenever there is time */
+};
+static inline unsigned node_tag(const js_vm_t *vm, val_t node)
+{
+    return name_id(cell(vm, node)[NODE_TAG]);
+}
+static inline bool is_element_tag(unsigned tag)
+{
+    return tag < A_n_comment || tag > A_n_text;
+}
+static inline bool is_element(const js_vm_t *vm, val_t v)
+{
+    return is_kind(vm, v, C_NODE) && is_element_tag(node_tag(vm, v));
+}
+#define JS_TEXT_KEY (NAME(A_n_text) | V_ATTRIBUTE)
+/* A node without a parent. `tag` is a name. */
+val_t js_node(js_vm_t *vm, val_t tag);
+val_t js_text_node(js_vm_t *vm, unsigned tag, val_t text);
+val_t js_first(const js_vm_t *vm, val_t node); /* its first child, or V_NONE, as the others */
+val_t js_last(const js_vm_t *vm, val_t node);
+val_t js_next(const js_vm_t *vm, val_t node);
+val_t js_before(js_vm_t *vm, val_t node);
+/* The node behind `v` in the order of the page, in the tree below `top`. With `deep` its children
+ * come first. */
+val_t js_following(const js_vm_t *vm, val_t top, val_t v, bool deep);
+/* Puts a node that has no parent in front of a child of `parent`, or behind all with V_NONE. */
+void js_link(js_vm_t *vm, val_t parent, val_t node, val_t before);
+void js_unlink(js_vm_t *vm, val_t node);
+static inline bool js_has_children(const js_vm_t *vm, val_t node) /* or could have some */
+{
+    return (*cell(vm, node) >> 8 & 0xff) == NODE_WORDS - 1;
+}
+/* The first child with this tag. */
+val_t js_child(const js_vm_t *vm, val_t node, unsigned tag);
+/* Where the value of an attribute is, or NULL. It can be a C_PAIR: see js_piece(). */
+val_t *js_attribute(const js_vm_t *vm, val_t node, val_t name);
+bool js_set_attribute(js_vm_t *vm, val_t node, val_t name, val_t value);
+/* The place of the text of a text or a comment. */
+val_t *js_text_place(const js_vm_t *vm, val_t node);
+/* A string, and the empty one for what is not in the block. */
+static inline val_t js_piece(const js_vm_t *vm, val_t v)
+{
+    return is_kind(vm, v, C_PAIR) ? NAME(NAME_EMPTY) : v;
+}
+
+/* A name from text, in small letters, as tags and attributes have. V_NONE with STEP_ROOM. */
+val_t js_lower_name(js_vm_t *vm, const char *p, uint32_t n);
+/* A reader that puts what it reads into an open node, or V_NONE. The one in ROOT_READER is that of
+ * the page. */
+val_t js_reader(js_vm_t *vm, val_t open);
+/* Reads text that is not of the page, and returns how much: less than `n` only with a step. */
+uint32_t js_read_text(js_vm_t *vm, val_t reader, const char *p, uint32_t n);
+/* There is no more. False with a step, and then it has to come again. */
+bool js_read_over(js_vm_t *vm, val_t reader);
+/* What is in a node as HTML, or with `whole` the node itself, and its text. V_NONE with a step. */
+val_t js_html(js_vm_t *vm, val_t node, bool whole);
+val_t js_content(js_vm_t *vm, val_t node);
+/* The element with a number in what js_write() writes, and the number, or ~0u. */
+val_t js_element(const js_vm_t *vm, uint32_t n);
+uint32_t js_number_of(const js_vm_t *vm, val_t node);
+
+/* --- js_page.c --- */
+
+/* Where a script comes from: the page, a script, or innerHTML, from where none runs. */
+enum { QUEUE_PAGE, QUEUE_ADDED, QUEUE_NEVER };
+/* Lets a script wait for its turn, if it is one. False with a step. */
+bool js_queue(js_vm_t *vm, val_t script, unsigned from);
+bool js_holds_up(const js_vm_t *vm, val_t script); /* The page waits for it. */
+/* Begins what the page does next. False with a step, or when there is nothing. */
+bool js_turn(js_vm_t *vm);
+
 /* --- js_regex.c --- */
 
 /* The flags of a regular expression, by the alphabet. */
@@ -520,6 +621,12 @@ val_t js_default_constructor(js_vm_t *vm, bool derived, uint32_t name, unsigned 
 bool js_throw(js_vm_t *vm, int error, val_t what);
 bool js_throw_text(js_vm_t *vm, unsigned builtin, const char *text, val_t what);
 bool js_dead(js_vm_t *vm, const char *why);
+/* Collects for the step that found no room. False when there is no use in it. */
+bool js_make_room(js_vm_t *vm);
+/* Begins a call with two arguments when nothing runs. */
+bool js_begin(js_vm_t *vm, val_t f, val_t a, val_t b);
+/* A place for a source, or NULL. Collects when all are taken. vm->next is the one to run then. */
+js_source_t *js_free_source(js_vm_t *vm);
 typedef enum { HINT_DEFAULT, HINT_NUMBER, HINT_STRING } js_hint_t;
 /* Makes the value at a place of the stack a simple one, a string, a key. False with a step, as an
  * object can have its own idea of that: then its function runs first, and what was asked for begins

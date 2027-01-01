@@ -129,6 +129,7 @@ static void mark_inside(js_vm_t *vm, marks_t *s, uint32_t *p, bool drop)
     } else if (kind >= C_INFO) {
         if (kind == C_INFO) {
             js_info_t *info = (js_info_t *)(void *)p;
+            vm->source[info->at >> 24].used = true;
             mark(vm, s, NAME(info->name));
             if (drop && !(*p & HEAD_BIT) && !(info->more & INFO_KEEPS))
                 info->code = info->constants = V_NONE;
@@ -197,8 +198,22 @@ static void sweep_names(js_vm_t *vm)
         if ((name->size & (NAME_USED | NAME_SEEN)) == NAME_USED) {
             *name = (js_name_t){.size = names->free << 8};
             names->free = i + 1;
-        }
+        } else if (!(name->size & NAME_CELL) && name->size & NAME_USED)
+            vm->source[name->at >> 24].used = true;
         name->size &= ~(uint32_t)NAME_SEEN;
+    }
+}
+
+/* A source that nothing points into can go. */
+static void sweep_sources(js_vm_t *vm)
+{
+    for (unsigned i = 1; i < JS_SOURCES; i++) {
+        js_source_t *s = &vm->source[i];
+        if (!s->used && i != vm->next)
+            *s = (js_source_t){0};
+        if (s->cell)
+            *cell(vm, s->cell) |= HEAD_SEEN;
+        s->used = false;
     }
 }
 
@@ -242,6 +257,8 @@ static void slide(js_vm_t *vm)
     uint32_t bytes;
     for (unsigned i = 0; i < ROOTS; i++)
         thread(vm, &vm->root[i]);
+    for (unsigned i = 1; i < JS_SOURCES; i++)
+        thread(vm, &vm->source[i].cell);
     for (val_t *v = vm->sp; v < vm->top; v++)
         thread(vm, v);
     for (char *at = from; at < vm->free; at += bytes) {
@@ -292,7 +309,11 @@ void js_collect(js_vm_t *vm, bool drop)
     if (drop)
         mark_running(vm, false);
     sweep_names(vm);
+    sweep_sources(vm);
     slide(vm);
+    for (unsigned i = 1; i < JS_SOURCES; i++)
+        if (vm->source[i].cell)
+            vm->source[i].src = (const char *)(cell(vm, vm->source[i].cell) + 1);
     if (vm->fp) {
         vm->code = (js_code_t *)(void *)cell(vm, vm->fp[F_CODE]);
         vm->pc = vm->code->byte + pc;
