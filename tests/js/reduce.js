@@ -25,14 +25,15 @@ function tooEarly(src) {
                 if ('([{'.includes(src[j])) { body = body || !deep && src[j] === '{'; deep++ }
                 if (')]}'.includes(src[j]) && !--deep && body) break;
             }
-            if (tooEarly(src.slice(src.indexOf('{', i) + 1, j))) return true;
+            const from = src.indexOf('{', i) + 1;
+            if (!from || from > j || tooEarly(src.slice(from, j))) return true;
             i = j;
         } else top.first = false;
     }
     return open.length > 1;
 }
 function differs(src) {
-    if (tooEarly(src)) return false;
+    if (!early && tooEarly(src)) return false;
     let out = '';
     try { new vm.Script(src) } catch (e) { return false }
     const context = vm.createContext({print: (...a) => { out += a.map(String).join(' ') + '\n' }});
@@ -41,9 +42,15 @@ function differs(src) {
     fs.writeFileSync(at, src);
     const r = spawnSync(engine, ['-t', '200', ...more, at], {encoding: 'utf8', timeout: 10000, env: {...process.env, ASAN_OPTIONS: 'detect_leaks=0'}});
     const plain = s => s.replace(/(\w*Error): .*/g, '$1');
-    return plain(r.stdout) !== plain(out);
+    const a = plain(out).split('\n'), b = plain(r.stdout).split('\n'), i = a.findIndex((l, i) => l !== b[i]);
+    if (i < 0) return a.length != b.length;
+    // The first line that differs has to stay the same, or this ends at some other difference.
+    const now = a[i] + '\n' + b[i];
+    return (first ??= now) === now;
 }
 let src = fs.readFileSync(file, 'utf8');
+const early = tooEarly(src);
+let first;
 const end = Date.now() + 90000;
 if (!differs(src)) { console.log('the same'); process.exit(1) }
 for (let again = true; again && Date.now() < end;) {

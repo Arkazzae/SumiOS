@@ -185,6 +185,13 @@ bool js_append(js_vm_t *vm, val_t array, val_t value)
     return js_array_set(vm, array, (uint32_t)to_int(cell(vm, array)[ARRAY_LENGTH]), value);
 }
 
+/* How many of its places an array can have values in. The length may be far more. */
+uint32_t js_used(const js_vm_t *vm, const uint32_t *array)
+{
+    uint32_t n = (uint32_t)to_int(array[ARRAY_LENGTH]), room = room_of(vm, array);
+    return n < room ? n : room;
+}
+
 val_t *js_item_place(const js_vm_t *vm, const uint32_t *array, uint32_t at)
 {
     return at < room_of(vm, array) ? &cell(vm, array[ARRAY_ITEMS])[1 + at] : NULL;
@@ -472,6 +479,37 @@ static bool hides(js_vm_t *vm, val_t of, val_t end, val_t key)
     return false;
 }
 
+/* The keys among `props` that are whole numbers, by size. */
+static bool add_numbers(js_vm_t *vm, val_t array, val_t of, val_t o, const val_t *props, uint32_t n,
+                        unsigned skip)
+{
+    uint32_t from = (uint32_t)to_int(cell(vm, array)[ARRAY_LENGTH]), gap = 1;
+    for (uint32_t i = 0; i < n; i++) {
+        val_t key = props[2 * i] & ~KEY_FLAGS;
+        if ((key & 0xff) == V_INDEX && props[2 * i + 1] && !(props[2 * i] & skip) && !hides(vm, of, o, key) &&
+            !js_append(vm, array, from_int((int32_t)(key >> 8))))
+            return false;
+    }
+    n = (uint32_t)to_int(cell(vm, array)[ARRAY_LENGTH]) - from;
+    if (!n)
+        return true;
+    val_t *at = js_item_place(vm, cell(vm, array), from);
+    while (gap < n / 3)
+        gap = 3 * gap + 1;
+    for (; gap; gap /= 3) /* Shell's way to sort, which needs no memory. */
+        for (uint32_t i = gap; i < n; i++) {
+            val_t v = at[i];
+            uint32_t j = i;
+            for (; j >= gap && at[j - gap] > v; j -= gap)
+                at[j] = at[j - gap];
+            at[j] = v;
+        }
+    for (uint32_t i = 0; i < n; i++)
+        if (!(at[i] = js_key_string(vm, (val_t)to_int(at[i]) << 8 | V_INDEX)))
+            return false;
+    return true;
+}
+
 /* The keys of its own, or with `all` of everything that for-in goes over. First the whole numbers,
  * by size, then the others in the order in which they came. */
 val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
@@ -480,8 +518,9 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
     if (!array)
         return V_NONE;
     unsigned skip = what & KEYS_HIDDEN ? 0 : KEY_HIDDEN;
+    const bool strings = !(what & KEYS_SYMBOLS);
     for (val_t o = of; o; o = what & KEYS_ALL ? js_proto_of(vm, o) : V_NONE) {
-        if (is_string(vm, o) || is_kind(vm, o, C_WRAPPER)) {
+        if (strings && (is_string(vm, o) || is_kind(vm, o, C_WRAPPER))) {
             val_t s = is_string(vm, o) ? o : cell(vm, o)[WRAPPER_VALUE];
             for (uint32_t i = 0, n = is_string(vm, s) ? js_length(vm, s) : 0; i < n; i++)
                 if (!add_key(vm, array, i << 8 | V_INDEX))
@@ -491,36 +530,27 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
             continue;
         const uint32_t *p = cell(vm, o);
         unsigned kind = kind_of(p);
-        if (has_items(kind)) {
-            for (uint32_t i = 0, n = (uint32_t)to_int(p[ARRAY_LENGTH]); i < n; i++)
+        if (strings && has_items(kind)) {
+            for (uint32_t i = 0, n = js_used(vm, p); i < n; i++)
                 if (js_item(vm, p, i) && !hides(vm, of, o, i << 8 | V_INDEX) &&
                     !add_key(vm, array, i << 8 | V_INDEX))
                     return V_NONE;
             if (what & KEYS_HIDDEN && !add_key(vm, array, NAME(A_length)))
                 return V_NONE;
         }
-        uint32_t n = props_of(p), numbers = 0;
+        uint32_t n = props_of(p);
         const val_t *props = n ? cell(vm, p[O_PROPS]) + 1 : NULL;
-        for (uint32_t i = 0; i < n; i++)
-            numbers += (props[2 * i] & 0xff) == V_INDEX;
-        for (uint32_t last = 0; numbers; numbers--) { /* The smallest that is left, each time. */
-            uint32_t least = ~0u;
-            for (uint32_t i = 0; i < n; i++)
-                if ((props[2 * i] & 0xff) == V_INDEX && props[2 * i] < least && props[2 * i] > last)
-                    least = props[2 * i];
-            last = least;
-            if (!hides(vm, of, o, least) && !add_key(vm, array, least))
-                return V_NONE;
-        }
+        if (n && strings && !add_numbers(vm, array, of, o, props, n, skip))
+            return V_NONE;
         for (uint32_t i = 0; i < n; i++) {
             val_t key = props[2 * i];
             if ((key & 7) != V_NAME || !props[2 * i + 1] || key & skip ||
-                js_is_private(vm, key) || !is_symbol(key) == !!(what & KEYS_SYMBOLS))
+                js_is_private(vm, key) || is_symbol(key) == strings)
                 continue;
             if (!hides(vm, of, o, key & ~KEY_FLAGS) && !add_key(vm, array, key))
                 return V_NONE;
         }
-        if (what & KEYS_HIDDEN && kind == C_BUILTIN) {
+        if (strings && what & KEYS_HIDDEN && kind == C_BUILTIN) {
             uint32_t count;
             const js_fixed_t *f = js_fixed((unsigned)to_int(p[BUILTIN_ID]), &count);
             for (; count--; f++)
@@ -529,5 +559,6 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
                     return V_NONE;
         }
     }
+    vm->steps -= to_int(cell(vm, array)[ARRAY_LENGTH]) / 16;
     return array;
 }

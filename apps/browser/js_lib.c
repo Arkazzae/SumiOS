@@ -675,8 +675,14 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
         return args[2];
     if (!needs_array(vm, args, false))
         return V_NONE;
-    uint32_t n = length_of(vm, args[2]), size = 0;
     js_text_t gap = js_text(vm, between);
+    /* Behind the places that there are only the gaps come. */
+    uint32_t length = length_of(vm, args[2]), n = js_used(vm, cell(vm, args[2])), size = 0;
+    uint64_t gaps = (uint64_t)(length - n) * gap.n;
+    if (gaps >= vm->size) {
+        js_dead(vm, "out of memory");
+        return V_NONE;
+    }
     bool wide = gap.wide;
     uint32_t *all = NULL;
     /* First how long it gets, then the text itself. */
@@ -713,8 +719,14 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
                 }
             }
         }
-        if (all)
+        if (all) {
+            for (uint32_t i = n ? n : 1; gap.n && i < length; i++, to += gap.n)
+                memcpy(to, gap.p, gap.n);
             break;
+        }
+        if (!n && length)
+            gaps -= gap.n;
+        size += (uint32_t)gaps;
         if (!size)
             return NAME(NAME_EMPTY);
         if (!(all = js_bytes(vm, C_STRING, size)))
@@ -724,6 +736,24 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
         vm->steps -= (int32_t)(n / 8);
     }
     return from_cell(vm, all);
+}
+
+/* $join(array) says whether the array is not in the middle of its join() already, as one that holds
+ * itself would be. $join() ends the last one. */
+static val_t n_joining(js_vm_t *vm, val_t *args, int count)
+{
+    val_t *root = &vm->root[ROOT_JOINS];
+    if (*root == V_UNDEFINED && !(*root = js_array(vm, 0))) {
+        *root = V_UNDEFINED;
+        return V_NONE;
+    }
+    uint32_t n = length_of(vm, *root);
+    if (!count)
+        return js_set_length(vm, *root, n ? n - 1 : 0) ? V_TRUE : V_NONE;
+    for (uint32_t i = 0; i < n; i++)
+        if (js_item(vm, cell(vm, *root), i) == args[0])
+            return V_FALSE;
+    return js_append(vm, *root, args[0]) ? V_TRUE : V_NONE;
 }
 
 static val_t n_join(js_vm_t *vm, val_t *args, int count)
@@ -759,18 +789,29 @@ static val_t n_reverse(js_vm_t *vm, val_t *args, int count)
     return args[2];
 }
 
+enum { MOST_WORK = 1 << 23 }; /* bytes that one search compares */
+
 static val_t search(js_vm_t *vm, val_t *args, int count, bool includes)
 {
     uint32_t i;
     if (!needs_array(vm, args, false))
         return V_NONE;
-    uint32_t n = length_of(vm, args[2]), from;
+    uint32_t length = length_of(vm, args[2]), n = js_used(vm, cell(vm, args[2])), from, work = 0;
     val_t what = argument(args, count, 0);
-    if (!place_argument(vm, args, count, 1, n, 0, &from))
+    if (!place_argument(vm, args, count, 1, length, 0, &from))
         return V_NONE;
     for (i = from; i < n; i++) {
         val_t v = js_item(vm, cell(vm, args[2]), i);
         bool same = false;
+        /* Long strings that differ at the end only could take seconds. */
+        if (v && v != what && is_string(vm, v) && is_string(vm, what)) {
+            uint32_t size = js_text(vm, v).n;
+            work += size == js_text(vm, what).n ? size : 0;
+            if (work > MOST_WORK) {
+                js_throw(vm, B_RANGE_ERROR, "This search takes too long", V_NONE);
+                return V_NONE;
+            }
+        }
         if (!v)
             same = includes && what == V_UNDEFINED;
         else if (!js_same(vm, &items(vm, args[2])[i], &what, &same))
@@ -780,7 +821,9 @@ static val_t search(js_vm_t *vm, val_t *args, int count, bool includes)
         if (same)
             break;
     }
-    vm->steps -= (int32_t)((i - from) / 16);
+    if (i >= n && includes && what == V_UNDEFINED && from < length && n < length)
+        return V_TRUE;
+    vm->steps -= i > from ? (int32_t)((i - from) / 16 + work / 64) : 0;
     return includes ? BOOL(i < n) : from_int(i < n ? (int32_t)i : -1);
 }
 
@@ -960,11 +1003,33 @@ static val_t n_char_code_at(js_vm_t *vm, val_t *args, int count)
     return unit < 0 ? js_number(vm, (double)NAN) : from_int(unit);
 }
 
-/* Where `what` is in a text from p on, or NULL. */
-static const char *find_text(const char *p, const char *end, js_text_t what)
+/* The same for something long, where trying each place by itself could take seconds: the sums of all
+ * pieces of that length, each from the one before. */
+static const char *find_long(const char *p, const char *end, js_text_t what, uint32_t factor)
 {
+    uint32_t sum = 0, want = 0, first = 1;
+    for (uint32_t i = 0; i < what.n; i++) {
+        want = want * factor + (uint8_t)what.p[i];
+        sum = sum * factor + (uint8_t)p[i];
+        first = i ? first * factor : first;
+    }
+    for (;; p++) {
+        if (sum == want && !memcmp(p, what.p, what.n))
+            return p;
+        if ((size_t)(end - p) <= what.n)
+            return NULL;
+        sum = (sum - (uint8_t)*p * first) * factor + (uint8_t)p[what.n];
+    }
+}
+
+/* Where `what` is in a text from p on, or NULL. */
+static const char *find_text(const js_vm_t *vm, const char *p, const char *end, js_text_t what)
+{
+    enum { LONG = 32 };
     if (!what.n)
         return p;
+    if ((size_t)(end - p) >= what.n && what.n > LONG) /* A script cannot know the factor. */
+        return find_long(p, end, what, (vm->random | 5) & ~2u);
     while ((size_t)(end - p) >= what.n && (p = memchr(p, *what.p, (size_t)(end - p) - what.n + 1))) {
         if (!memcmp(p, what.p, what.n))
             return p;
@@ -989,15 +1054,8 @@ static val_t n_string_index_of(js_vm_t *vm, val_t *args, int count)
         return V_NONE;
     js_text_t t = js_text(vm, args[2]), what = js_text(vm, args[0]);
     vm->steps -= (int32_t)(t.n / 64);
-    for (const char *p = t.p + (t.wide ? 0 : from);
-         (p = find_text(p, t.p + t.n, what)); p++) {
-        uint32_t at = js_units(vm, args[2], (uint32_t)(p - t.p));
-        if (at >= from)
-            return from_int((int32_t)at);
-        if (p == t.p + t.n)
-            break;
-    }
-    return from_int(-1);
+    const char *at = find_text(vm, t.p + js_byte_of(vm, args[2], from), t.p + t.n, what);
+    return from_int(at ? (int32_t)js_units(vm, args[2], (uint32_t)(at - t.p)) : -1);
 }
 
 static val_t n_string_slice(js_vm_t *vm, val_t *args, int count)
@@ -1054,7 +1112,7 @@ static val_t n_split(js_vm_t *vm, val_t *args, int count)
     }
     const char *p = t.p, *end = t.p + t.n, *at;
     for (; limit; limit--, p = at + by.n) {
-        at = find_text(p, end, by);
+        at = find_text(vm, p, end, by);
         val_t v = js_string(vm, p, (uint32_t)((at ? at : end) - p));
         if (!v || !js_append(vm, array, v))
             return V_NONE;
@@ -1447,6 +1505,7 @@ static const js_fixed_t internal_table[] = {
     {A_d_define, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
     {A_d_defineProperty, FIXED_NATIVE, KEY_HIDDEN, FN_define},
     {A_d_hasInstance, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_has_instance},
+    {A_d_join, FIXED_NATIVE, KEY_HIDDEN, FN_joining},
     {A_d_keys, FIXED_NATIVE, KEY_HIDDEN, FN_all_keys},
     {A_d_make, FIXED_NATIVE, KEY_HIDDEN, FN_create},
     {A_d_object, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},

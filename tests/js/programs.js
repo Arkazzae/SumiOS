@@ -36,11 +36,15 @@ function expression() {
         () => { const v = settable(); return v ? `(${v} ${pick(['=', '+=', '-=', '*=', '||=', '&&=', '??=', '|='])} ${e()})` : e() },
         () => { const v = settable(); return v ? pick([`${v}++`, `++${v}`, `${v}--`, `--${v}`]).replace(/^.*$/, '($&)') : e() },
         () => { const o = known(); return `(O(${o}).${pick('abc')} ${pick(['=', '+=', '||='])} ${e()})` },
+        () => `(O(${known()})[${pick([random(6), random(300), "'a' + " + random(3), e()])}] ${pick(['=', '=', '+=', '??='])} ${e()})`, () => `O(${known()})[${random(6)}]${pick(['++', '--', ''])}`,
         () => functions.length ? call() : e(), () => functions.length ? call() : e(),
         () => '`' + some(3, () => pick(['x', ' ', '${' + e() + '}'])).join('') + '`',
         () => `${arrow()}(${some(3, e).join()})`, () => `(${e()}, ${e()})`,
-        () => `T(() => ${e()})`, () => `A(${e()}).${pick(['length', 'slice(1)', "join('-')", 'concat(' + e() + ')', 'map(x => x + 1)', 'indexOf(1)', 'reverse()'])}`,
-        () => `String(${e()}).${pick(['length', 'slice(1)', 'charAt(1)', 'indexOf("a")', "split('')", 'charCodeAt(0)', 'substring(2, 0)'])}`,
+        () => `T(() => ${e()})`, () => `A(${e()}).${pick(['length', 'slice(1)', "join('-')", 'concat(' + e() + ')', 'map(x => x + 1)', 'indexOf(1)', 'reverse()', `indexOf(${e()}, ${random(4)})`, `includes(${e()})`, `splice(${random(3)}, ${random(3)}, ${e()})`, 'shift()', `unshift(${e()})`, `push(${e()})`, 'pop()', `slice(${e()}, ${e()})`, 'filter(x => x)', 'reduce((a, b) => a + b, 0)', 'join()'])}`,
+        () => `(a => { a.length = ${random(9)}; a[${random(12)}] = ${e()}; return ${pick(['a', "a.join('-')", 'a.indexOf(undefined)', 'a.includes(undefined)', 'a.concat(a)', 'Object.keys(a)', 'a.reverse()', 'a.shift()', 'a.slice(2)', '[...a]'])} })([${e()}])`,
+        () => `Object.${pick(['keys', 'values', 'entries', 'getOwnPropertyNames'])}(O(${e()}))`, () => `Object.defineProperty({...O(${e()})}, ${pick(["'a'", '3', "'b'"])}, {${some(4, () => pick(['value: ' + e(), 'enumerable: true', 'writable: true', 'configurable: true'])).join()}})`,
+        () => `Math.${pick(['floor', 'round', 'abs', 'trunc', 'max', 'min', 'sign'])}(${some(3, e).join()})`, () => `Number(${e()})`, () => `parseInt(${e()}, ${pick([10, 16, 2, 0])})`, () => `(+${atom()}).toString(${pick(['', 2, 16, 36])})`,
+        () => `String(${e()}).${pick(['length', 'slice(1)', 'charAt(1)', 'indexOf("a")', "split('')", 'charCodeAt(0)', 'substring(2, 0)', `slice(${random(9) - 4}, ${random(9) - 4})`, `indexOf(${e()}, ${random(5)})`, `split(${e()})`, `charCodeAt(${random(5)})`, `substring(${e()})`, 'concat'].filter(x => x != 'concat'))}`,
         () => `(${JSON.stringify(key())} in O(${e()}))`, () => `delete O(${known()}).${pick('abc')}`,
     ])();
     depth++;

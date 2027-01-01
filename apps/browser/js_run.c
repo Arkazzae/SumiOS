@@ -555,7 +555,10 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
                 if (new)
                     well = proto_for_new(vm, to, &proto);
                 vm->root[ROOT_TARGET] = new ? to : V_UNDEFINED;
+                int32_t steps = vm->steps;
                 val_t v = well ? js_natives[id].call(vm, sp + count - 1, (int)count) : V_NONE;
+                if (!v)
+                    vm->steps = steps; /* It costs only once, and make_room() sees no progress. */
                 if (v) {
                     if (new && to != f && is_object(vm, v))
                         cell(vm, v)[O_PROTO] = proto;
@@ -1594,9 +1597,12 @@ static inline bool call_native(js_vm_t *vm, uint32_t count)
         return false;
     vm->in_call = (int32_t)(1 | DO_PUSH << 2 | 2 << 5 | count << 8);
     vm->root[ROOT_TARGET] = V_UNDEFINED;
+    int32_t steps = vm->steps;
     v = js_natives[f >> 8].call(vm, sp + count - 1, (int)count);
-    if (!v)
+    if (!v) {
+        vm->steps = steps; /* It costs only once, and make_room() sees that nothing went on. */
         return false;
+    }
     vm->in_call = 0;
     vm->sp = sp + count + 1;
     *vm->sp = v;
@@ -2443,6 +2449,7 @@ static void forget_calls(js_vm_t *vm)
     vm->in_call = 0;
     vm->jump = false;
     vm->next = 0;
+    vm->root[ROOT_JOINS] = V_UNDEFINED;
     vm->limit = (char *)vm->top;
 }
 

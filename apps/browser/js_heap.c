@@ -631,6 +631,7 @@ bool js_flat(js_vm_t *vm, val_t *at)
         v = *--next;
     }
     *flat |= *rope & HEAD_BIT;
+    vm->steps -= (int32_t)(n / 64);
     *at = rope[ROPE_LEFT] = from_cell(vm, flat);
     rope[ROPE_RIGHT] = V_NONE;
     return true;
@@ -754,10 +755,19 @@ static uint32_t byte_at(js_vm_t *vm, val_t v, const js_text_t *t, uint32_t at, b
         unit += units;
         byte += n;
     }
+    byte = byte < t->n ? byte : t->n; /* The last letter may be cut. */
     vm->near_of = v;
     vm->near_unit = unit;
     vm->near_byte = byte;
     return byte;
+}
+
+uint32_t js_byte_of(js_vm_t *vm, val_t v, uint32_t unit)
+{
+    js_text_t t = js_text(vm, v);
+    bool half;
+    uint32_t byte = byte_at(vm, v, &t, unit, &half) + (half ? 4 : 0);
+    return byte < t.n ? byte : t.n;
 }
 
 uint32_t js_units(js_vm_t *vm, val_t v, uint32_t to)
@@ -820,7 +830,7 @@ val_t js_slice(js_vm_t *vm, val_t v, uint32_t from, uint32_t to)
     uint32_t first = byte_at(vm, v, &t, from, &half), n[2] = {0};
     if (half) { /* The second half of a pair, by itself. */
         n[0] = js_utf8((uint32_t)js_unit(vm, v, from), ends[0]);
-        first += 4;
+        first = first + 4 < t.n ? first + 4 : t.n;
     }
     uint32_t last = byte_at(vm, v, &t, to, &half_end);
     if (half_end) {

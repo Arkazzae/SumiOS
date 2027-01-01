@@ -41,11 +41,13 @@ L(result, NAME_EMPTY, 1, "(r) {return {done: r.done, value: r.value}}")
 /* join() of an array with objects in it */
 L(join, NAME_EMPTY, 2, "(a, between) {"
     "let all = '';"
-    "for (let i = 0; i < a.length; i++) {"
-        "const v = a[i];"
-        "if (i) all += between;"
-        "if (v !== undefined && v !== null) all += `${v}`"
-    "}"
+    "if ($join(a)) try {"
+        "for (let i = 0; i < a.length; i++) {"
+            "const v = a[i];"
+            "if (i) all += between;"
+            "if (v !== undefined && v !== null) all += `${v}`"
+        "}"
+    "} finally {$join()}"
     "return all"
 "}")
 /* {...v}, when reading v calls functions. */

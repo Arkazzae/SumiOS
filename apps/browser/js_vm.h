@@ -28,7 +28,7 @@ enum {
     V_TRUE = 0x1e,
     V_NATIVE = 0x26, /* a function in C, by its number */
     V_LIBRARY = 0x2e, /* a function of the library in JavaScript, by its number */
-    V_INDEX = 0x36,  /* as a key: a whole number of 24 bits */
+    V_INDEX = 0x86,  /* as a key: a whole number of 24 bits. The bits of KEY_FLAGS are 0. */
     V_SYMBOL = 1 << 24
 };
 enum { KEY_FIXED = 1 << 3, KEY_HIDDEN = 2 << 3, KEY_CONST = 4 << 3, KEY_PAIR = 8 << 3 };
@@ -207,6 +207,7 @@ enum { /* What happens with what a function returns. */
 
 enum { /* What the machine always holds on to. */
     ROOT_NAMES, ROOT_GLOBAL, ROOT_LEXICAL, ROOT_LIBRARY, ROOT_THROWN, ROOT_RESULT, ROOT_TARGET,
+    ROOT_JOINS, /* the arrays that join() is in the middle of */
     ROOT_KEEP, /* for a step that asks for a collection halfway */
     ROOT_BUILTIN, ROOTS = ROOT_BUILTIN + JS_BUILTINS
 };
@@ -376,6 +377,7 @@ uint32_t js_length(js_vm_t *vm, val_t v); /* in units of UTF-16 */
 val_t js_slice(js_vm_t *vm, val_t v, uint32_t from, uint32_t to);
 int js_unit(js_vm_t *vm, val_t v, uint32_t at);
 /* Units in front of a byte, and the other way round. */
+uint32_t js_byte_of(js_vm_t *vm, val_t v, uint32_t unit); /* where it is in the text */
 uint32_t js_units(js_vm_t *vm, val_t v, uint32_t byte);
 int js_compare(const js_text_t *a, const js_text_t *b);
 bool js_same_text(const js_vm_t *vm, val_t a, val_t b);
@@ -415,6 +417,7 @@ bool js_array_set(js_vm_t *vm, val_t array, uint32_t at, val_t value);
 val_t js_builtin(js_vm_t *vm, unsigned id); /* makes it when it is not there yet */
 bool js_expect(js_vm_t *vm, val_t object, uint32_t room); /* so many properties will come */
 val_t js_item(const js_vm_t *vm, const uint32_t *array, uint32_t at); /* V_NONE for a hole */
+uint32_t js_used(const js_vm_t *vm, const uint32_t *array);
 val_t *js_item_place(const js_vm_t *vm, const uint32_t *array, uint32_t at); /* or NULL */
 bool js_set_length(js_vm_t *vm, val_t array, uint32_t length);
 val_t js_key_string(js_vm_t *vm, val_t key);
