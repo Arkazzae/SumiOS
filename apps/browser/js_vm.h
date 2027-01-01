@@ -270,6 +270,8 @@ struct js_vm {
     uint32_t most;                            /* bytes that lived behind a collection, at most */
     uint32_t failed_pc, failed_sp; /* The step that last found no room, and when that was. */
     int32_t failed_steps;
+    uint32_t failed_turn,
+        turn;        /* turn: how often js_run was called, as each begins with new steps */
     uint32_t failed; /* how often in a row */
     uint32_t random;
     uint8_t next; /* the source to run next, or 0 */

@@ -144,6 +144,9 @@ static void test_hostile(void)
         {"try { for (let a = [];;) a = [a] } catch (e) { print(1) } finally { print(2) }",
          "! out of memory\n"},
         {"for (;;) { let a = [1, 2, 3], s = `${a}`; if (s.length != 5) print(s) }", "! endless\n"},
+        {"const a = []; for (let i = 0; i < 8000; i++) a[i] = i; for (;;) a.slice(1)",
+         "! endless\n"},
+        {"const a = []; for (let i = 0; i < 8000; i++) a[i] = i; for (;;) a.join()", "! endless\n"},
         /* values that are not what they seem */
         {"throw null", "! null\n"},
         {"throw {}", "! object\n"},
@@ -159,7 +162,7 @@ static void test_hostile(void)
         char *src = aligned_alloc(16, whole);
         memset(src, 0, whole);
         memcpy(src, pairs[i][0], size);
-        char *got = ran(src, size, BLOCK, 2000);
+        char *got = ran(src, size, BLOCK, 500);
         CHECK(!strcmp(got, pairs[i][1]));
         if (strcmp(got, pairs[i][1]))
             printf("%s\n  gives %.200s  want  %s", pairs[i][0], got, pairs[i][1]);

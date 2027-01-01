@@ -405,7 +405,8 @@ enum { MOST_TRIES = 2 };
 static bool make_room(js_vm_t *vm)
 {
     uint32_t pc = place(vm), sp = (uint32_t)(vm->top - vm->sp), wanted = vm->wanted;
-    bool same = vm->failed_pc == pc && vm->failed_sp == sp && vm->failed_steps == vm->steps;
+    bool same = vm->failed_pc == pc && vm->failed_sp == sp && vm->failed_steps == vm->steps &&
+                vm->failed_turn == vm->turn;
     vm->failed = same ? vm->failed + 1 : 0;
     vm->step = STEP_ON;
     js_collect(vm, vm->failed);
@@ -422,6 +423,7 @@ static bool make_room(js_vm_t *vm)
     vm->failed_pc = pc;
     vm->failed_sp = sp;
     vm->failed_steps = vm->steps;
+    vm->failed_turn = vm->turn;
     return true;
 }
 
@@ -2527,6 +2529,7 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
 {
     vm->steps = steps < 1 << 30 ? (int32_t)steps : 1 << 30;
     vm->charge = 0;
+    vm->turn++;
     vm->step = STEP_ON;
     vm->root[ROOT_THROWN] = V_UNDEFINED;
     for (;;) {
