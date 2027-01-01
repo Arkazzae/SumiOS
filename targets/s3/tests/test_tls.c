@@ -1255,7 +1255,11 @@ static void remembered_chains(void)
     CHECK(forged(&f) && !chain_work && verify_work);
     f.signer = clients[0].key;
     verify_work = 0;
-    CHECK(!forged(&f) && !chain_work && verify_work);
+    /* A signature that is not below the modulus of the leaf is refused before any work, and another
+     * key can make such ones. The salt makes each different, so sign until one is below. */
+    for (unsigned i = 0; i < 1000 && !verify_work; ++i)
+        CHECK(!forged(&f) && !chain_work);
+    CHECK(verify_work);
 
     /* 1.2: the flight again for a client with another random, so only the
      * signature of the key exchange is wrong. */
