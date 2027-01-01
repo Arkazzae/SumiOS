@@ -632,12 +632,21 @@ val_t js_cut(js_vm_t *vm, uint32_t *last, const char *p, uint32_t n)
     return from_cell(vm, last);
 }
 
-/* Whether the halves of a pair would meet. */
-static bool halves(const js_text_t *a, const js_text_t *b)
+/* Whether a text that ends before `high + 3` and one that begins at `low` meet in a pair. */
+static bool halves(const char *high, const char *low)
 {
-    return a->wide && b->wide && a->n >= 3 && b->n >= 3 && (uint8_t)b->p[0] == 0xed &&
-           (uint8_t)b->p[1] >= 0xb0 && (uint8_t)a->p[a->n - 3] == 0xed &&
-           (uint8_t)a->p[a->n - 2] >= 0xa0 && (uint8_t)a->p[a->n - 2] < 0xb0;
+    return high[0] == '\xed' && (high[1] & 0xf0) == 0xa0 && low[0] == '\xed' &&
+           (low[1] & 0xf0) == 0xb0;
+}
+
+uint32_t js_join_halves(char *out, uint32_t n, uint32_t more)
+{
+    const char *high = out + n - 3, *low = out + n;
+    if (n < 3 || more != 3 || !halves(high, low))
+        return n + more;
+    uint32_t code = 0x10000 + ((js_letter_at(&high) & 0x3ff) << 10);
+    code += js_letter_at(&low) & 0x3ff;
+    return n - 3 + js_utf8(code, out + n - 3);
 }
 
 static bool is_rope(const js_vm_t *vm, val_t v)
@@ -691,7 +700,7 @@ val_t js_concat(js_vm_t *vm, val_t a, val_t b)
         return b;
     if (!y.n)
         return a;
-    bool pair = x.wide && y.wide && (!x.p || !y.p || halves(&x, &y));
+    bool pair = x.wide && y.wide && (!x.p || !y.p || (x.n >= 3 && halves(x.p + x.n - 3, y.p)));
     uint32_t n = x.n + y.n;
     if (pair || (n <= SHORT && x.p && y.p)) {
         /* In one piece. Where the halves of a pair could meet only that shows it. */
@@ -700,21 +709,16 @@ val_t js_concat(js_vm_t *vm, val_t a, val_t b)
                 return V_NONE;
             return js_concat(vm, a, b);
         }
-        uint32_t *flat = js_bytes(vm, C_STRING, pair ? n - 2 : n);
+        uint32_t *flat = js_bytes(vm, C_STRING, n);
         if (!flat)
             return V_NONE;
         char *out = (char *)(flat + 1);
         memcpy(out, x.p, x.n);
+        memcpy(out + x.n, y.p, y.n);
         if (pair) {
-            const char *from = x.p + x.n - 3;
-            uint32_t high = js_letter_at(&from);
-            from = y.p;
-            uint32_t low = js_letter_at(&from);
-            out += x.n - 3;
-            out += js_utf8(0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00), out);
-            memcpy(out, from, y.n - 3);
-        } else
-            memcpy(out + x.n, y.p, y.n);
+            memmove(out + js_join_halves(out, x.n, 3), y.p + 3, y.n - 3);
+            return js_cut(vm, flat, out, n - 2);
+        }
         if (x.wide || y.wide)
             *flat |= HEAD_BIT;
         return from_cell(vm, flat);

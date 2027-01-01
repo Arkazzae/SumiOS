@@ -1,0 +1,102 @@
+{"a":1,"b":"x","c":[1,2,{"d":null}],"e":true,"h":null,"i":0,"j":1e+21}
+[null,null,null,1]
+"a\"b\\c\n\t\u0001\u001f/ż😀"
+null
+5
+undefined
+undefined
+[]
+{}
+[[]]
+[{}]
+null
+""
+{"x":1}
+{"a":"a!"}
+{"1":"a","2":"b"}
+{}
+[null,1]
+{"":1,"a b":2,"\"":3}
+{
+  "a": 1,
+  "b": [
+    1,
+    2
+  ],
+  "c": {},
+  "d": []
+}
+[
+--{
+----"a": 1
+--}
+]
+{"a":1}
+{
+          "a": [
+                    1
+          ]
+}
+{"a":1,"b":{"a":2}}
+{"a":2,"b":"x","c":[2]}
+TypeError
+[{"z":1},{"z":1}]
+object {"a":1,"b":[true,false,null],"c":{"d":"e"}}
+object [1,2,3]
+string "a\nA\"\\/"
+number -1500
+number 0
+number 0
+boolean true
+object null
+string ""
+object []
+object {}
+object [[],{}]
+object {"__proto__":1}
+object {"a":2}
+string "ż😀😀"
+object {"0":0,"1":1}
+object [null]
+number 100000
+number 1.2345678901234568e+29
+SyntaxError 
+SyntaxError  
+SyntaxError {
+SyntaxError [
+SyntaxError [1
+SyntaxError [1,
+SyntaxError [1,]
+SyntaxError {"a"}
+SyntaxError {"a":}
+SyntaxError {"a":1,}
+SyntaxError {a:1}
+SyntaxError 'a'
+SyntaxError undefined
+SyntaxError abc
+SyntaxError tru
+SyntaxError truex
+SyntaxError 01
+SyntaxError 1.
+SyntaxError .5
+SyntaxError +1
+SyntaxError -
+SyntaxError 0x10
+SyntaxError [1 2]
+SyntaxError 1 2
+SyntaxError "a
+SyntaxError "a
+b"
+SyntaxError "\x41"
+SyntaxError "\"
+SyntaxError NaN
+SyntaxError {"a":1}}
+SyntaxError ]
+SyntaxError [}
+SyntaxError {]
+SyntaxError <html>
+SyntaxError ﻿1x
+object {"deep":[[[[[[[[1]]]]]]]],"text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+object [[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]
+2 true 5 3
+9881 true

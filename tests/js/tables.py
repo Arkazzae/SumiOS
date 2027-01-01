@@ -32,11 +32,12 @@ RegExp exec source flags global ignoreCase multiline lastIndex input match match
 startsWith endsWith trim trimStart trimEnd toLowerCase toUpperCase toLocaleLowerCase
 toLocaleUpperCase repeat substr fromCodePoint getOwnPropertySymbols isSafeInteger exp log2 log10 sin
 cos tan asin acos atan atan2 hypot imul padStart padEnd localeCompare normalize fromEntries flatMap for
+JSON parse stringify toJSON
 """.split()
 words = [w for w in words if len(w) > 1]
 internal = """
 apply array call copy define defineAll defineProperty fields gather hasInstance instance join keys make object
-others primitive throw toPrimitive exec global fill replace findAll RegExp values slice seek list iterator isArray min pad
+others primitive throw toPrimitive exec global fill replace findAll RegExp values slice seek list iterator isArray min pad quote ownKeys
 """.split()
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
@@ -53,7 +54,7 @@ TABLES = {
         V Infinity D_INFINITY; V NaN D_NAN; C Math B_MATH; C Number B_NUMBER; C Object B_OBJECT
         C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR; C String B_STRING
         C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR; C TypeError B_TYPE_ERROR
-        C globalThis B_GLOBAL; F isFinite is_finite; F isNaN is_nan; F parseFloat parse_float
+        C globalThis B_GLOBAL; C JSON B_JSON; F isFinite is_finite; F isNaN is_nan; F parseFloat parse_float
         F parseInt parse_int; F print print""",
     "internal": """
         F d_apply apply; F d_call invoke; F d_define set_own; F d_defineProperty define
@@ -62,7 +63,7 @@ TABLES = {
         F d_object is_object; S d_toPrimitive symbol_to_primitive
         F d_throw throw; F d_exec exec_from; F d_global goes_over; F d_fill fill; L d_replace swap
         L d_findAll find_all; C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut; L d_seek seek
-        L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min; L d_pad pad""",
+        L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min; L d_pad pad; F d_quote quote; F d_ownKeys keys""",
     "math": """
         D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V LOG10E D_LOG10E; V LOG2E D_LOG2E; V PI D_PI
         V SQRT1_2 D_SQRT1_2; V SQRT2 D_SQRT2; F abs abs; F ceil ceil; F floor floor; F max max
@@ -70,6 +71,7 @@ TABLES = {
         F exp exp; F log log; F log2 log2; F log10 log10; F sin sin; F cos cos; F tan tan; F asin asin
         F acos acos; F atan atan; F atan2 atan2; F hypot hypot; F imul imul""",
     "iterator_proto": "F symbol_iterator itself",
+    "json": "F parse json_parse; L stringify stringify",
     "cursor_proto": "F next next",
     "object": """
         L assign assign; L create create; L defineProperties define_all; F defineProperty define

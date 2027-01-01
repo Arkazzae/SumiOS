@@ -1,0 +1,11 @@
+// JSON in both directions.
+const s = v => print(JSON.stringify(v));
+s({a: 1, b: 'x', c: [1, 2, {d: null}], e: true, f: undefined, g: () => 1, h: NaN, i: -0, j: 1e21}); s([undefined, () => 1, Symbol(), 1]); s('a"b\\c\n\t\u0001\u001f/ż😀'); s(null); s(5); s(undefined); s(() => 1); s([]); s({}); s([[]]); s([{}]); s(Infinity); s('');
+s({toJSON() { return {x: 1} }}); s({a: {toJSON(k) { return k + '!' }}}); s({2: 'b', 1: 'a', [Symbol('q')]: 3}); s(Object.create({inherited: 1})); s([,1]); s({'': 1, 'a b': 2, '"': 3});
+print(JSON.stringify({a: 1, b: [1, 2], c: {}, d: []}, null, 2)); print(JSON.stringify([{a: 1}], null, '--')); print(JSON.stringify({a: 1}, null, 0)); print(JSON.stringify({a: [1]}, null, 20)); print(JSON.stringify({a: 1, b: {a: 2, c: 3}}, ['a', 'b'])); print(JSON.stringify({a: 1, b: 'x', c: [1]}, (k, v) => typeof v === 'number' ? v + 1 : v));
+const cycle = {a: {}}; cycle.a.b = cycle; try { s(cycle) } catch (e) { print(e.name) } const same = {z: 1}; s([same, same]);
+const p = t => { try { const v = JSON.parse(t); print(typeof v, JSON.stringify(v)) } catch (e) { print(e.name, t) } };
+p('{"a": 1, "b": [true, false, null], "c": {"d": "e"}}'); p(' [1 , 2,3 ] '); p('"a\\n\\u0041\\"\\\\\\/"'); p('-1.5e3'); p('0'); p('-0'); p('true'); p('null'); p('""'); p('[]'); p('{}'); p('[[],{}]'); p('{"__proto__": 1}'); p('{"a":1,"a":2}'); p('"ż😀\\ud83d\\ude00"'); p('{"1":1,"0":0}'); p('[1e400]'); p('1E5'); p('123456789012345678901234567890');
+for (const t of ['', ' ', '{', '[', '[1', '[1,', '[1,]', '{"a"}', '{"a":}', '{"a":1,}', '{a:1}', "'a'", 'undefined', 'abc', 'tru', 'truex', '01', '1.', '.5', '+1', '-', '0x10', '[1 2]', '1 2', '"a', '"a\nb"', '"\\x41"', '"\\"', 'NaN', '{"a":1}}', ']', '[}', '{]', '<html>', '\ufeff1x']) p(t);
+p(JSON.stringify({deep: [[[[[[[[1]]]]]]]], text: 'x'.repeat(300)})); let d = '1'; for (let i = 0; i < 20; i++) d = '[' + d + ']'; p(d); print(JSON.parse('{"a":{"b":[1,{"c":2}]}}').a.b[1].c, JSON.parse('[1,2]') instanceof Array, JSON.parse(5), JSON.parse('{"length":3}').length);
+const big = []; for (let i = 0; i < 200; i++) big.push({id: i, name: 'n' + i, tags: ['a', i % 3], on: i % 2 === 0}); const text = JSON.stringify(big); print(text.length, JSON.stringify(JSON.parse(text)) === text);

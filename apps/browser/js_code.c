@@ -195,20 +195,7 @@ static val_t decoded(maker_t *c, const char *p, const char *end, unsigned flags)
     char *out = (char *)(copy + 1);
     while (p < end) {
         if (*p == '\\') {
-            char letter[4];
-            uint32_t size = js_escape(&p, letter);
-            /* Two escapes can be the halves of one letter. */
-            if (size == 3 && n >= 3 && (uint8_t)letter[0] == 0xed && (uint8_t)letter[1] >= 0xb0 &&
-                (uint8_t)out[n - 3] == 0xed && (uint8_t)out[n - 2] >= 0xa0 &&
-                (uint8_t)out[n - 2] < 0xb0) {
-                const char *high = out + n - 3, *low = letter;
-                uint32_t code = (js_letter_at(&high) - 0xd800) << 10;
-                code += js_letter_at(&low) - 0xdc00 + 0x10000;
-                size = js_utf8(code, letter);
-                n -= 3;
-            }
-            memcpy(out + n, letter, size);
-            n += size;
+            n = js_join_halves(out, n, js_escape(&p, out + n));
         } else if (*p == '\r') { /* A line of a template ends with \n. */
             out[n++] = '\n';
             p += p[1] == '\n' ? 2 : 1;

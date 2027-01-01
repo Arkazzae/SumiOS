@@ -191,7 +191,7 @@ typedef struct {
 /* What is there from the start. Behind each constructor comes its prototype. */
 /* clang-format off */
 enum {
-    B_GLOBAL, B_INTERNAL, B_MATH, B_ITERATOR_PROTO, B_CURSOR_PROTO, B_GENERATOR_PROTO,
+    B_GLOBAL, B_INTERNAL, B_MATH, B_JSON, B_ITERATOR_PROTO, B_CURSOR_PROTO, B_GENERATOR_PROTO,
     B_OBJECT, B_OBJECT_PROTO, B_FUNCTION, B_FUNCTION_PROTO, B_ARRAY, B_ARRAY_PROTO,
     B_STRING, B_STRING_PROTO, B_NUMBER, B_NUMBER_PROTO, B_BOOLEAN, B_BOOLEAN_PROTO,
     B_SYMBOL, B_SYMBOL_PROTO, B_REGEXP, B_REGEXP_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
@@ -418,6 +418,9 @@ const char *js_read_base(const char *p, const char *end, int base, double *x);
 const char *js_skip_space(const char *p, const char *end);
 const char *js_space_before(const char *p, const char *end);
 uint32_t js_utf8(uint32_t code, char *out);
+/* `more` bytes stand behind n at `out`. The halves of a pair become one letter there. Returns how
+ * many bytes there are now. */
+uint32_t js_join_halves(char *out, uint32_t n, uint32_t more);
 uint32_t js_letter_at(const char **p); /* the code point at *p, which goes on behind it */
 uint32_t js_case(uint32_t letter, bool up);
 

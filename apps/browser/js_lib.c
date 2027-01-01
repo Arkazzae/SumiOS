@@ -889,13 +889,8 @@ FUNCTION(from_char_code) /* and fromCodePoint() */
         return V_NONE;
     char *to = (char *)(all + 1);
     for (int i = 0; i < count; i++) {
-        uint32_t code = (uint32_t)to_int(args[-i]) & most;
-        uint32_t low = i + 1 < count ? (uint32_t)to_int(args[-i - 1]) & 0xffff : 0;
-        if (code >= 0xd800 && code < 0xdc00 && low >= 0xdc00 && low < 0xe000) {
-            code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
-            i++;
-        }
-        n += js_utf8(code, to + n);
+        uint32_t more = js_utf8((uint32_t)to_int(args[-i]) & most, to + n);
+        n = js_join_halves(to, n, more);
     }
     return js_cut(vm, all, to, n);
 }
@@ -1412,6 +1407,152 @@ FUNCTION(fill)
     return js_cut(vm, (uint32_t *)(void *)vm->free, vm->free + 4, (uint32_t)(out - vm->free - 4));
 }
 
+/* --- JSON --- */
+
+/* The next letter that is no space, or 0 at the end. */
+static char json_next(const char **p, const char *end)
+{
+    *p = js_skip_space(*p, end);
+    return *p < end ? **p : 0;
+}
+
+/* A string between quotes at *p, which goes on behind it. V_NONE for a wrong one, without a step.
+ */
+static val_t json_string(js_vm_t *vm, const char **p, const char *end)
+{
+    const char *q = *p + 1;
+    char *const all = vm->free + 4, *to = all;
+    if (!js_room(vm, (uint32_t)(end - q) + 16))
+        return V_NONE;
+    while (q < end && *q != '"' && (uint8_t)*q >= ' ') {
+        if (*q != '\\')
+            *to++ = *q++;
+        else if (end - q < 2 || !memchr("\"\\/bfnrtu", q[1], 9))
+            return V_NONE;
+        else
+            to = all + js_join_halves(all, (uint32_t)(to - all), js_escape(&q, to));
+    }
+    if (q >= end || *q != '"')
+        return V_NONE;
+    *p = q + 1;
+    return js_cut(vm, (uint32_t *)(void *)vm->free, all, (uint32_t)(to - all));
+}
+
+/* A string, a number or a word, in the same way. */
+static val_t json_simple(js_vm_t *vm, const char **p, const char *end)
+{
+    static const struct {
+        char text[6];
+        uint8_t size, value;
+    } word[] = {{"true", 4, V_TRUE}, {"false", 5, V_FALSE}, {"null", 4, V_NULL}};
+    const char *from = *p, *stop;
+    double x;
+    if (from < end && *from == '"')
+        return json_string(vm, p, end);
+    for (int i = 0; i < 3; i++)
+        if (end - from >= word[i].size && !memcmp(from, word[i].text, word[i].size)) {
+            *p += word[i].size;
+            return word[i].value;
+        }
+    from += from < end && *from == '-';
+    if (from == end || (unsigned)(*from - '0') > 9 || !(stop = js_read_digits(from, end, &x)) ||
+        (*from == '0' && stop - from > 1 && from[1] >= '0') || stop[-1] == '.')
+        return V_NONE;
+    x = from == *p ? x : -x;
+    *p = stop;
+    return js_number(vm, x);
+}
+
+/* JSON.parse() without its second argument. What is open around a value waits in an array. */
+FUNCTION(json_parse)
+{
+    if (!js_to_string(vm, &args[0]))
+        return V_NONE;
+    js_text_t t = js_text(vm, args[0]);
+    const char *p = t.p, *const end = p + t.n;
+    val_t open = js_array(vm, 0), in = V_NULL, key = V_NULL, v;
+    vm->charge += (int32_t)t.n / 8;
+    while (open && !vm->step) {
+        char c = json_next(&p, end);
+        if (is_kind(vm, in, C_OBJECT)) {
+            v = c == '"' ? json_string(vm, &p, end) : V_NONE;
+            key = v ? js_key(vm, v) : v;
+            if (!key || json_next(&p, end) != ':')
+                break;
+            p++;
+            c = json_next(&p, end);
+        }
+        if (c == '[' || c == '{') {
+            v = c == '[' ? js_array(vm, 0) : new_object(vm, B_OBJECT_PROTO);
+            p++;
+            if (json_next(&p, end) != c + 2) { /* Its first value comes. */
+                if (!v || !js_append(vm, open, in) || !js_append(vm, open, key))
+                    break;
+                in = v;
+                continue;
+            }
+            p++;
+        } else
+            v = json_simple(vm, &p, end);
+        for (;;) {
+            if (!v || (is_kind(vm, in, C_ARRAY)    ? !js_append(vm, in, v)
+                       : is_kind(vm, in, C_OBJECT) ? !js_define(vm, in, key, v, 0)
+                                                   : false))
+                goto wrong;
+            c = json_next(&p, end);
+            if (in == V_NULL) {
+                if (c || p < end)
+                    goto wrong;
+                return v;
+            }
+            p++;
+            if (c == ',')
+                break;
+            if (c != (is_kind(vm, in, C_ARRAY) ? ']' : '}'))
+                goto wrong;
+            uint32_t n = length_of(vm, open) - 2;
+            v = in;
+            key = items(vm, open)[n + 1];
+            in = items(vm, open)[n];
+            js_set_length(vm, open, n);
+        }
+    }
+wrong:
+    return vm->step ? V_NONE : throw(vm, E_JSON, V_NONE);
+}
+
+/* A string as it stands in JSON. */
+FUNCTION(quote)
+{
+    static const char letters[] = "btn\0fr";
+    if (!js_to_string(vm, &args[0])) /* in one piece */
+        return V_NONE;
+    js_text_t t = js_text(vm, args[0]);
+    uint32_t n = t.n + 16;
+    for (uint32_t i = 0; i < t.n; i++)
+        n += (uint8_t)t.p[i] < ' ' || t.p[i] == '"' || t.p[i] == '\\' ? 5 : 0;
+    if (!js_room(vm, n))
+        return V_NONE;
+    char *to = vm->free + 4;
+    *to++ = '"';
+    for (uint32_t i = 0; i < t.n; i++) {
+        uint8_t c = (uint8_t)t.p[i];
+        if (c < ' ' || c == '"' || c == '\\') {
+            *to++ = '\\';
+            if (c >= ' ')
+                *to++ = (char)c;
+            else if (c - 8u < 6 && letters[c - 8])
+                *to++ = letters[c - 8];
+            else
+                to += snprintf(to, 8, "u%04x", c);
+        } else
+            *to++ = (char)c;
+    }
+    *to++ = '"';
+    vm->charge += (int32_t)t.n / 16;
+    return js_cut(vm, (uint32_t *)(void *)vm->free, vm->free + 4, (uint32_t)(to - vm->free - 4));
+}
+
 /* --- Errors --- */
 
 FUNCTION(error)
@@ -1588,6 +1729,7 @@ static const js_fixed_t global_table[] = {
     {A_Error, FIXED_BUILTIN, KEY_HIDDEN, B_ERROR},
     {A_Function, FIXED_BUILTIN, KEY_HIDDEN, B_FUNCTION},
     {A_Infinity, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_INFINITY},
+    {A_JSON, FIXED_BUILTIN, KEY_HIDDEN, B_JSON},
     {A_Math, FIXED_BUILTIN, KEY_HIDDEN, B_MATH},
     {A_NaN, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_NAN},
     {A_Number, FIXED_BUILTIN, KEY_HIDDEN, B_NUMBER},
@@ -1626,7 +1768,9 @@ static const js_fixed_t internal_table[] = {
     {A_d_make, FIXED_NATIVE, KEY_HIDDEN, FN_create},
     {A_d_min, FIXED_NATIVE, KEY_HIDDEN, FN_min},
     {A_d_object, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
+    {A_d_ownKeys, FIXED_NATIVE, KEY_HIDDEN, FN_keys},
     {A_d_pad, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad},
+    {A_d_quote, FIXED_NATIVE, KEY_HIDDEN, FN_quote},
     {A_d_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
     {A_d_seek, FIXED_LIBRARY, KEY_HIDDEN, LIB_seek},
     {A_d_slice, FIXED_NATIVE, KEY_HIDDEN, FN_cut},
@@ -1670,6 +1814,10 @@ static const js_fixed_t math_table[] = {
 };
 static const js_fixed_t iterator_proto_table[] = {
     {A_symbol_iterator, FIXED_NATIVE, KEY_HIDDEN, FN_itself},
+};
+static const js_fixed_t json_table[] = {
+    {A_parse, FIXED_NATIVE, KEY_HIDDEN, FN_json_parse},
+    {A_stringify, FIXED_LIBRARY, KEY_HIDDEN, LIB_stringify},
 };
 static const js_fixed_t cursor_proto_table[] = {
     {A_next, FIXED_NATIVE, KEY_HIDDEN, FN_next},
@@ -1941,6 +2089,7 @@ static const struct {
     [B_GLOBAL] = {T(global), B_OBJECT_PROTO, -1},
     [B_INTERNAL] = {T(internal), -1, -1},
     [B_MATH] = {T(math), B_OBJECT_PROTO, -1},
+    [B_JSON] = {T(json), B_OBJECT_PROTO, -1},
     [B_ITERATOR_PROTO] = {T(iterator_proto), B_OBJECT_PROTO, -1},
     [B_CURSOR_PROTO] = {T(cursor_proto), B_ITERATOR_PROTO, -1},
     [B_GENERATOR_PROTO] = {nothing_table, 0, B_ITERATOR_PROTO, -1},

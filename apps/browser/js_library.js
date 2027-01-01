@@ -336,3 +336,31 @@ function (s, n, by) {
 }
 //: compare A_localeCompare 1
 function (to) {return this < `${to}` ? -1 : +(this > `${to}`)}
+
+// A replacer can be a function or a list of keys.
+//: stringify A_stringify 3
+function (v, f, gap) {
+    const around = [], call = typeof f === 'function';
+    gap = typeof gap === 'number' ? $slice('          ', 0, gap) : gap ? $slice(gap, 0, 10) : '';
+    const one = (o, k, before) => {
+        let v = o[k];
+        if (v != null && typeof v.toJSON === 'function') v = v.toJSON(k);
+        if (call) v = $call(f, o, k, v);
+        if (typeof v === 'string') return $quote(v);
+        if (typeof v === 'number') return v - v === 0 ? `${v}` : 'null';
+        if (v === null || typeof v === 'boolean') return `${v}`;
+        if (typeof v !== 'object') return;
+        if (around.includes(v)) $throw(E_CYCLIC);
+        around.push(v);
+        const list = $isArray(v), keys = list ? v : $isArray(f) ? f : $ownKeys(v), inside = before + gap, all = [];
+        for (let i = 0; i < keys.length; i++) {
+            const k = list ? i : keys[i], text = one(v, `${k}`, inside);
+            if (list) all.push(text || 'null');
+            else if (text) all.push($quote(`${k}`) + (gap ? ': ' : ':') + text)
+        }
+        around.pop();
+        const text = gap && all.length ? inside + all.join(`,${inside}`) + before : all.join();
+        return list ? `[${text}]` : `{${text}}`
+    };
+    return one({'': v}, '', '\n')
+}

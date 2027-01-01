@@ -154,7 +154,7 @@ static void test_hostile(void)
         {"const e = new Error('a'); e.name = e; throw e", "! object: a\n"},
         {"[].length = -1", "! RangeError: Invalid array length\n"},
         {"Array(1.5)", "! RangeError: Invalid array length\n"},
-        {"Object.setPrototypeOf(Object.prototype, {})", "! TypeError: Cyclic __proto__ value\n"},
+        {"Object.setPrototypeOf(Object.prototype, {})", "! TypeError: Cyclic object value\n"},
         {"label: let n = 0", "! SyntaxError: no { here\n"},
     };
     for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++) {
@@ -217,6 +217,7 @@ int main(void)
     test_cases("errors");
     test_cases("regex");
     test_cases("library");
+    test_cases("json");
     test_hostile();
     test_nested();
     TEST_END();
