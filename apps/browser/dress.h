@@ -1,7 +1,7 @@
 /* A page in its own colours. The HTML stays in the file of the page, so that the page can be laid
  * out again when its style sheets have arrived, or when the reader wants the plain look back. In
- * the file follow the map of names, what there is to know about the sheets and about both looks,
- * and then rows, sheets and pictures in the order they came.
+ * the file follow the map of names, what there is to know about the sheets, about both looks and
+ * about the scripts, and then rows, sheets, scripts and pictures in the order they came.
  *
  * The first look needs no waiting: it has what the page itself says. Sheets come after it, one at
  * a time, while somebody reads, and the pictures after them. */
@@ -9,6 +9,8 @@
 
 enum {
     SHEET_LIMIT = 192 << 10,
+    SCRIPT_LIMIT = 768 << 10, /* One of them, and all of a page. */
+    SCRIPTS_LIMIT = 2 << 20,
     LAY_PIECES = 32, /* Of LAY_SIZE in one draw, so that keys do not wait. */
     LAY_SLICE = 256,
     LAY_WORK = 200000, /* Names compared in one draw. */
@@ -19,15 +21,16 @@ enum { VARIABLES, VARIABLES_AGAIN, RULES, FITTING, ROWS };
 enum { PLAIN_LOOK = 1, OWN_LOOK = 2 }; /* In web_page_t.known. */
 enum { LOOK_SIZE = offsetof(web_page_t, pictures) + 1 };
 
-/* What the file says about one sheet. */
+/* What the file says about one sheet or script. */
 typedef struct {
     uint32_t from, size;
     char url[ADDRESS];
 } sheet_t;
 
+/* The scripts are those from SHEETS on, behind both looks. */
 static uint32_t sheet_place(const web_page_t *p, int i)
 {
-    return p->map + CSS_MAP + (uint32_t)i * sizeof(sheet_t);
+    return p->map + CSS_MAP + (uint32_t)i * sizeof(sheet_t) + (i < SHEETS ? 0 : 2 * LOOK_SIZE);
 }
 
 static bool sheet_read(const web_page_t *p, int i, sheet_t *sheet)
@@ -44,7 +47,13 @@ static bool sheet_write(const web_page_t *p, int i, const sheet_t *sheet)
 
 static uint32_t look_place(const web_page_t *p, int i)
 {
-    return sheet_place(p, SHEETS) + (uint32_t)i * LOOK_SIZE;
+    return p->map + CSS_MAP + SHEETS * sizeof(sheet_t) + (uint32_t)i * LOOK_SIZE;
+}
+
+/* Where the first thing goes that does not have its place. */
+static uint32_t free_place(const web_page_t *p)
+{
+    return sheet_place(p, SHEETS + SCRIPTS);
 }
 
 /* Where the rows, addresses and pictures of its look are. */
@@ -115,8 +124,7 @@ static bool lay_start(browser_t *b, bool worn)
 static void lay_survey(browser_t *b)
 {
     lay_t *l = &b->work.lay;
-    enum { SHEET_WORDS = (sizeof l->html.desk.sheet + 3) / sizeof(uint32_t), RULE_WORDS = 2048 };
-    b->loading.end = look_place(&b->loading, 2);
+    b->loading.end = free_place(&b->loading);
     lay_start(b, false);
     l->survey = true;
     if (b->plain)
@@ -126,8 +134,6 @@ static void lay_survey(browser_t *b)
     l->css.map = NULL;
     l->css.pool += SHEET_WORDS;
     l->css.words = RULE_WORDS;
-    _Static_assert((SHEET_WORDS + RULE_WORDS) * sizeof(uint32_t) <= sizeof l->html.desk.pool,
-                   "room");
 }
 
 /* The HTML from its start. */
@@ -264,40 +270,63 @@ static bool survey_end(html_t *h, web_page_t *p)
     p->sheets = h->sheets;
     p->styled = h->dressed || h->sheets;
     p->vain = !h->dressed; /* Only a sheet can make a difference. */
-    p->end = look_place(p, 2);
+    p->end = free_place(p);
+    p->named = h->named;
     bool ok = os_seek(p->file, p->map) && os_write(p->file, h->desk.map, CSS_MAP);
-    for (int i = 0; i < SHEETS && ok; i++) {
+    for (int i = 0; i < SHEETS + h->named && ok; i++) {
         sheet_t sheet = {0};
-        if (i < h->sheets)
+        if (i >= SHEETS)
+            strcpy(sheet.url, h->desk.script[i - SHEETS]);
+        else if (i < h->sheets)
             strcpy(sheet.url, h->desk.sheet[i]);
         ok = sheet_write(p, i, &sheet);
     }
     return ok;
 }
 
-/* --- Fetching the sheets of the page that is open --- */
+/* --- Fetching the sheets and scripts of the page that is open --- */
 
-/* The rules are in the file at `from`, or there are none. */
+/* Which of them comes now. */
+static int coming(const browser_t *b)
+{
+    return b->script ? SHEETS + b->now.asked : b->now.got;
+}
+
+/* Takes no more of them. */
+static void coming_ends(browser_t *b)
+{
+    if (b->script)
+        b->now.asked = b->now.named;
+    else
+        b->now.got = b->now.sheets;
+}
+
+/* It is in the file at `from`, or there is nothing of it. */
 static void sheet_end(browser_t *b, uint32_t from, uint32_t size)
 {
     web_page_t *p = current(b);
     sheet_t sheet;
     stop_job(b);
-    if (size && sheet_read(p, p->got, &sheet)) {
+    if (size && sheet_read(p, coming(b), &sheet)) {
         sheet.from = from;
         sheet.size = size;
-        if (sheet_write(p, p->got, &sheet)) {
+        if (sheet_write(p, coming(b), &sheet)) {
             p->end = from + size;
-            p->arrived++;
+            p->arrived += !b->script;
         }
     }
-    p->got++;
+    if (b->script) {
+        p->asked++;
+        p->code += size;
+    } else
+        p->got++;
 }
 
-/* No more of it comes. Rules stand on their own, so the start of a sheet is a shorter one. */
+/* No more of it comes. Rules stand on their own, so the start of a sheet is a shorter one. That of
+ * a script is none. */
 static void sheet_cut(browser_t *b)
 {
-    sheet_end(b, current(b)->end, b->zipped ? 0 : b->packed);
+    sheet_end(b, current(b)->end, b->zipped || b->script ? 0 : b->packed);
 }
 
 /* A sheet can name another one. It waits for its turn behind those of the page. */
@@ -330,13 +359,14 @@ static void sheet_ask(browser_t *b)
     form_wipe(b);
     b->packed = 0;
     b->zipped = false;
-    sheet_scan(b, &b->work.in.to.css);
+    if (!b->script)
+        sheet_scan(b, &b->work.in.to.css);
     if (e == OS_PENDING)
         b->job = SHEET;
     else if (e == OS_OFFLINE)
         p->still = true;
     else
-        p->got++; /* The page reads well without it, so this is no alarm. */
+        sheet_end(b, 0, 0); /* The page reads well without it, so this is no alarm. */
 }
 
 /* All of it is there, or as much as a sheet may have. */
@@ -344,10 +374,13 @@ static void sheet_whole(browser_t *b)
 {
     const web_page_t *p = current(b);
     unpack_t *u = &b->work.unpack;
-    if (b->zipped && unpack_start(u, p->file, p->end, b->packed, SHEET_LIMIT)) {
+    if (!b->zipped)
+        sheet_end(b, p->end, b->packed);
+    else if (unpack_start(u, p->file, p->end, b->packed, b->script ? SCRIPT_LIMIT : SHEET_LIMIT)) {
         stop_job(b);
-        u->sheet = true;
-        sheet_scan(b, &u->css);
+        u->sheet = !b->script;
+        if (u->sheet)
+            sheet_scan(b, &u->css);
         b->job = UNPACKING;
     } else
         sheet_cut(b);
@@ -359,7 +392,7 @@ static void sheet_unpack(browser_t *b)
     flow_t flow = unpack_step(u);
     uint32_t from = current(b)->end + b->packed;
     if (flow == ENDED)
-        sheet_end(b, from, u->to - from);
+        sheet_end(b, from, b->script && u->cut ? 0 : u->to - from);
     else if (flow == FAILED)
         sheet_cut(b);
 }
@@ -387,19 +420,22 @@ static void sheet_comes(browser_t *b, int64_t now)
             sheet_end(b, 0, 0);
         }
     } else if (n < 0 || meta.status < 200 || meta.status >= 300 ||
-               (*meta.type && !starts(meta.type, "text/css")))
+               (b->script ? starts(meta.type, "text/html")
+                          : *meta.type && !starts(meta.type, "text/css")))
         sheet_cut(b);
-    else if (!n || b->packed + (uint32_t)n > SHEET_LIMIT)
+    else if (b->packed + (uint32_t)n > (b->script ? SCRIPT_LIMIT : SHEET_LIMIT))
+        b->script ? sheet_cut(b) : sheet_whole(b);
+    else if (!n)
         sheet_whole(b);
     else if (!os_seek(p->file, p->end + b->packed) ||
              !os_write(p->file, b->work.in.piece, (size_t)n)) {
         stop_job(b);
-        p->got = p->sheets;
+        coming_ends(b);
     } else {
         if (!b->packed)
             b->zipped = is_gzip(b->work.in.piece, n);
         b->packed += (uint32_t)n;
-        if (!b->zipped)
+        if (!b->zipped && !b->script)
             css_feed(&b->work.in.to.css, b->work.in.piece, n);
     }
 }
@@ -522,20 +558,27 @@ static bool undressed(const browser_t *b)
     return (p->got < p->sheets && !p->still) || p->with != p->arrived || !(p->worn || p->vain);
 }
 
+/* Asks for the next sheet or script. */
+static void sheet_next(browser_t *b, bool script, int64_t now)
+{
+    sheet_t sheet;
+    b->script = script;
+    b->hops = 0;
+    b->heard = now;
+    if (sheet_read(current(b), coming(b), &sheet)) {
+        strcpy(b->loading.url, sheet.url);
+        sheet_ask(b);
+    } else
+        coming_ends(b);
+}
+
 /* Starts the next thing that takes the page into the look that is wanted. */
 static void dress(browser_t *b, int64_t now)
 {
     web_page_t *p = current(b), *made = &b->loading;
     bool own = p->styled && !b->plain;
     if (own && p->got < p->sheets && !p->still) {
-        sheet_t sheet;
-        b->hops = 0;
-        b->heard = now;
-        if (sheet_read(p, p->got, &sheet)) {
-            strcpy(made->url, sheet.url);
-            sheet_ask(b);
-        } else
-            p->got = p->sheets;
+        sheet_next(b, false, now);
         return;
     }
     bool there = own ? p->known & OWN_LOOK && p->with == p->arrived : p->known & PLAIN_LOOK;

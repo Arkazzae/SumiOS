@@ -322,6 +322,11 @@ bool stage_is_open(void)
     return app;
 }
 
+void *stage_state(void)
+{
+    return memory;
+}
+
 const os_app_t *stage_app(void)
 {
     return app;

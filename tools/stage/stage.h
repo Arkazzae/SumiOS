@@ -21,6 +21,7 @@ bool stage_is_open(void); /* Esc closes an app that has no use for it. */
 /* The table that is open, NULL when none is. os_become in key() changes it at once, in draw() before
  * the next picture or key. */
 const os_app_t *stage_app(void);
+void *stage_state(void); /* Its memory, NULL when none is open. */
 
 /* What os_become finds for a table with OS_LARGE. */
 typedef enum {

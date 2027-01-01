@@ -5,6 +5,8 @@
 #include "decode.h"
 #include "html.h"
 #include "unpack.h"
+/* Nothing behind this runs for each byte of a page. */
+#include "js_small.h"
 
 enum { HISTORY = 3, STARS = 6, PIECE_SIZE = 4096, LAY_SIZE = 1024, PAGE_LIMIT = 2 << 20 };
 enum { SURVEY_PIECES = 8 }; /* In one draw. */
@@ -80,6 +82,19 @@ typedef struct {
     html_t html;
 } lay_t;
 
+/* What goes to the table that runs scripts and comes back from it, see scripts.h. */
+typedef struct {
+    web_page_t now;
+    past_t past[HISTORY - 1];
+    jar_t jar;
+    typed_t typed;
+    int depth;
+    uint32_t made; /* Bytes of the page that the scripts made. They begin at `now.end`. */
+    uint8_t serial;
+    bool left; /* Somebody pressed Esc. */
+} kept_t;
+_Static_assert(sizeof(kept_t) <= OS_KEPT_MAX, "what the browser takes along");
+
 typedef struct {
     web_page_t now, loading;
     past_t past[HISTORY - 1]; /* Oldest first. */
@@ -93,6 +108,7 @@ typedef struct {
     };
     const char *notice, *about; /* What went wrong, and the address it went wrong with. */
     os_file_t *converted;
+    bool script; /* What comes is a script and no style sheet. */
     bool select_all, reload, was_home, saved;
     bool zipped; /* What comes is compressed. */
     bool plain; /* Somebody wants no colours of sites. */
@@ -132,6 +148,7 @@ typedef struct {
             int sites;
         } start;
         icon_file_t icon_file;
+        kept_t kept;
         struct {
             char out[SENT_SIZE];
             char window[RECORD_ROOM + 1], text[TYPED], says[sizeof((web_row_t *)0)->text];
@@ -304,10 +321,14 @@ static void home(browser_t *b, bool edit_address)
     os_typing(true);
 }
 
+static bool scripts_back(browser_t *b);
+
 static void open_app(void *app, int64_t now)
 {
     (void)now;
     ((browser_t *)app)->plain = os_load("plain", &(char){0}, 1);
+    if (scripts_back(app))
+        return;
     cookies_load(app);
     home(app, false);
 }
@@ -320,6 +341,8 @@ static void cancel_request(browser_t *b)
     /* A password was for one try. */
     if ((b->mode >= REQUEST_VIEW && b->mode <= LAYOUT_VIEW) || (b->mode == ASK_VIEW && b->hops))
         typed_secrets(&b->typed);
+    if (b->loading.file == b->now.file)
+        b->loading.file = NULL; /* The same page after its scripts. */
     release(&b->loading.file);
     release(&b->converted);
 }
@@ -1006,6 +1029,8 @@ static void picture_step(browser_t *b)
     save_picture(b, b->which);
 }
 
+#include "scripts.h"
+
 /* One step of what goes on behind the page. */
 static void work_on(browser_t *b, int64_t now)
 {
@@ -1019,6 +1044,8 @@ static void work_on(browser_t *b, int64_t now)
         sheet_unpack(b);
     else if (b->job == LAYING)
         lay_on(b);
+    else if (scripts_wanted(b))
+        scripts_step(b, now);
     else if (undressed(b))
         dress(b, now);
     else {
@@ -1096,11 +1123,18 @@ static bool body_start(browser_t *b, int n)
 
 static void finished(browser_t *b)
 {
-    const web_page_t *p = &b->loading;
-    if (p->count)
+    web_page_t *p = &b->loading;
+    if (p->file == b->now.file) {
+        if (scripts_done(b))
+            commit_page(b);
+        else
+            scripts_failed(b);
+    } else if (p->count) {
+        if (p->frame && p->scripted)
+            p->run = WITH_SCRIPTS;
         commit_page(b);
-    else
-        alert(b, p->search ? T(NO_RESULTS) : p->scripts ? T(SCRIPTS) : T(EMPTY));
+    } else
+        alert(b, p->search ? T(NO_RESULTS) : T(EMPTY));
 }
 
 /* The next bytes of a page or a picture, and 0 after the last. */
@@ -1383,6 +1417,9 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     else if (code == 'c' && p->styled) {
         if (k->kind == OS_PRESS)
             toggle_colours(b);
+    } else if (code == 'j' && p->scripted) {
+        if (k->kind == OS_PRESS)
+            scripts_ask(b);
     } else if (!p->image) {
         if (k->code == OS_KEY_ENTER && *b->target && k->kind == OS_PRESS) {
             if (!form_enter(b) && !open_large(b))
@@ -1729,6 +1766,18 @@ static void busy_line(gfx_surface_t *s, int64_t now)
     fill(s, (int)(now / 4000 % 300) - 60, BAR - 2, 60, 2, 0x5b9bff);
 }
 
+/* How many scripts of the page are there, at its lower edge. */
+static void scripts_count(const browser_t *b, gfx_surface_t *s)
+{
+    enum { H = 18 };
+    char text[32];
+    int n = b->now.named
+                ? snprintf(text, sizeof text, "JavaScript %d/%d", b->now.asked, b->now.named)
+                : snprintf(text, sizeof text, "JavaScript");
+    fill(s, 0, GFX_H - H, width(text, Caption) + 2 * LEFT, H, BLACK);
+    words(s, LEFT, GFX_H - 5, text, n, Caption, WHITE);
+}
+
 /* Draws the page when it has changed and lets its pictures load in between. */
 static int64_t reading(browser_t *b, gfx_surface_t *s, int64_t now)
 {
@@ -1736,7 +1785,7 @@ static int64_t reading(browser_t *b, gfx_surface_t *s, int64_t now)
     bool all = b->changed || now < b->due, busy = b->job >= SHEET;
     if (!all && now >= b->calm)
         work_on(b, now);
-    if (b->mode != READ_VIEW)
+    if (b->mode != READ_VIEW || !b->depth) /* Its scripts run elsewhere. */
         return OS_NEVER;
     bool still_busy = b->job >= SHEET;
     if (all || b->changed || (busy && !still_busy))
@@ -1747,7 +1796,9 @@ static int64_t reading(browser_t *b, gfx_surface_t *s, int64_t now)
         return b->due;
     if (still_busy)
         busy_line(s, now);
-    if (b->job != IDLE || undressed(b) || wanted(b) != NONE) {
+    if (scripts_wanted(b))
+        scripts_count(b, s);
+    if (b->job != IDLE || scripts_wanted(b) || undressed(b) || wanted(b) != NONE) {
         b->due = b->job >= UNPACKING ? now + 1 : now + FRAME;
         if (b->due < b->calm)
             b->due = b->calm;
@@ -1799,3 +1850,5 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
 }
 
 const os_app_t app_browser = {SUMIOS_API, sizeof(browser_t), open_app, close_app, key, draw};
+
+#include "running.h"

@@ -16,6 +16,8 @@
   "failed": "Seite lässt sich nicht öffnen",
   "empty": "Kein lesbarer Text",
   "scripts": "Diese Seite braucht JavaScript",
+  "running": "Skripte laufen",
+  "no_scripts": "Die Skripte laufen hier nicht",
   "unsupported": "Format nicht unterstützt",
   "no_results": "Keine Treffer",
   "clipped": "Seite gekürzt",

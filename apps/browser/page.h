@@ -12,6 +12,8 @@ enum { VISIBLE = 6, MAX_ROWS = 8192, BATCH = 16, SPANS = 5, PARTS = 8 };
 enum { PAPER = 0xf7f7f8 };
 /* Style sheets of a page, and the widest number that stands beside a text, in pixels. */
 enum { SHEETS = 4, FLOAT_WIDE = 64 };
+/* Scripts of a page that have an address of their own. */
+enum { SCRIPTS = 24 };
 /* Addresses of pictures and the icon may use what the links leave. */
 enum { LINK_SPACE = 28032, ADDRESS_SPACE = LINK_SPACE + 1536 };
 enum { INDENT = 11, IMAGE_INDENT = 18 }; /* Pixels. */
@@ -24,6 +26,9 @@ enum { BOX_W = 15, BUTTON_PAD = 7 };
 enum { PICTURES = 24, BESIDE = 90, BESIDE_GAP = 8 };
 /* A page with fewer letters than `BARE` and with scripts is taken for an empty frame. */
 enum { BARE = 200, EMPTY_FRAME = 40, ARTICLE_ROWS = MAX_ROWS / 2 };
+/* Words for sheets and rules of a page that is looked through, see lay_survey(). */
+enum { SHEET_WORDS = (SHEETS * ADDRESS + 3) / 4, RULE_WORDS = 2048 };
+enum { SURVEY_WORDS = SHEET_WORDS + RULE_WORDS };
 enum { DESCRIBED = 124, ABOUT = 480, VALUE_MAX = 1100, TAG_MAX = 2560 };
 
 typedef struct {
@@ -76,7 +81,8 @@ typedef struct {
      * where the next thing goes. */
     uint32_t source, map, end;
     uint32_t spent; /* Bytes of pictures that came. */
-    bool image, clipped, search, scripts;
+    bool image, clipped, search;
+    bool scripted;    /* It has scripts that did not run. */
     bool still;       /* Nothing more is asked for, no pictures and no sheets. */
     uint8_t serial;   /* Tells pages apart for what was typed, and is the same in both looks. */
     uint16_t sent_by; /* The button that sent a form to get this page, or 0. */
@@ -87,6 +93,11 @@ typedef struct {
         : 2; /* The looks that the file has, a bit for the plain one and one for the other. */
     /* Style sheets it names, those asked for, those that came and how many of them its look has. */
     uint8_t sheets : 4, got : 4, arrived : 4, with : 4;
+    /* See scripts.h. frame: too few letters for a page. rounds: how often the scripts ran. named
+     * and asked: scripts with an address, and how many of those were asked for. */
+    uint8_t frame : 1, run : 2, rounds : 2;
+    uint8_t letters, named, asked; /* letters: 255 for more. */
+    uint32_t code;                 /* Bytes of scripts that came. */
     char url[ADDRESS], title[80]; /* Last, see past_t. */
 } web_page_t;
 
@@ -178,7 +189,7 @@ typedef struct {
     uint32_t placed, row_at;        /* Words so far, and when a row of a table began. */
     uint32_t shown;                 /* Letters that are not hidden. */
     int wide, float_from;           /* Pixels of the line, and the row where something floats. */
-    uint8_t look, sheets;           /* look: of the word. */
+    uint8_t look, sheets, named;    /* look: of the word. named: scripts with an address. */
     bool survey;                    /* Only look for names and sheets. */
     bool fitting;                   /* Only find out which rules the page needs. */
     bool sheet;                     /* In a <style> that counts. */
@@ -196,6 +207,10 @@ typedef struct {
             union {
                 char sheet[SHEETS][ADDRESS];
                 uint32_t pool[(ADDRESS_SPACE - CSS_MAP) / sizeof(uint32_t)];
+                struct { /* Behind what lay_survey() uses of the pool. */
+                    uint32_t used[SURVEY_WORDS];
+                    char script[SCRIPTS][ADDRESS];
+                };
             };
         } desk;
     };

@@ -860,7 +860,8 @@ static void words_fit(void)
                  {TEXT_COOKIE_KEY, Caption, 110},      {TEXT_KEEP_SITE, Small, 180},
                  {TEXT_FORGET_SITE, Small, 180},       {TEXT_FORGET_ALL, Small, 180}};
     static const text_t titles[] = {TEXT_NO_FORM,     TEXT_FORM_FILES, TEXT_FORM_LONG,
-                                    TEXT_FORM_SECRET, TEXT_FORM_LOST,  TEXT_KEEP_FAIL};
+                                    TEXT_FORM_SECRET, TEXT_FORM_LOST,  TEXT_KEEP_FAIL,
+                                    TEXT_RUNNING,     TEXT_NO_SCRIPTS};
     for (int l = 0; l < TEXT_LANGUAGES; l++) {
         for (unsigned i = 0; i < sizeof place / sizeof *place; i++) {
             const char *t = text_in(text_codes[l], place[i].id);

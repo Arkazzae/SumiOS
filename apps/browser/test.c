@@ -2,9 +2,11 @@
 #include "sumios.h"
 
 static int crumbs; /* Bytes of an answer that come at once, or 0 for as many as fit. */
+static int streams; /* How often something was asked for. */
 static int asked_stream(const os_http_t *request, size_t most)
 {
     os_http_t r = *request;
+    streams++;
     if (crumbs)
         r.limit = (size_t)crumbs;
     return os_http_stream(&r, most);
@@ -959,11 +961,8 @@ static void frames(void)
     CHECK(!strcmp(laid_row(0).text, "Zima") && laid_row(1).picture == 1);
     CHECK_EQ(laid_row(6).style, IMAGE_TEXT);
     /* A page with nothing at all says why. */
-    press(OS_KEY_ESC);
-    stage_type("szlaki.example/pusta");
-    stage_http_text(200, "text/html", "<div id=root></div><script src=app.js></script>");
-    press(OS_KEY_ENTER);
-    CHECK(mind->mode == NOTICE_VIEW && !strcmp(mind->notice, T(SCRIPTS)));
+    lay_out("<div id=root></div><script src=app.js></script>");
+    CHECK(laid.count == 1 && !strcmp(laid_row(0).text, T(SCRIPTS)) && laid.frame);
     lay_out("<script type='application/ld+json'>{\"articleBody\":\"Urwane");
     CHECK(laid.count == 2);
     lay_out("<script type='application/ld+json'>{\"articleBody\":\"Urwane</script>Dalej");
@@ -1019,6 +1018,7 @@ static void nonsense(void)
 #include "test_forms.h"
 #include "test_gzip.h"
 #include "test_looks.h"
+#include "test_scripts.h"
 
 /* The pictures of the Store in English. */
 static void showcase(void)
@@ -1112,6 +1112,10 @@ int main(void)
     packed_sites();
     forms();
     form_looks();
+    scripts_alone();
+    scripts_asked();
+    scripts_more();
+    scripts_fail();
     showcase();
     other_text();
     release(&laid.file);

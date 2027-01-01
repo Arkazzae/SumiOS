@@ -298,6 +298,29 @@ static void sheet_link(html_t *p, const char *at)
         p->sheets++;
 }
 
+/* Scripts that count visitors or show ads. Without a network they do nothing but take time. */
+static bool idle_script(const char *url)
+{
+    static const char *const hosts[] = {"googletagmanager.com/",   "google-analytics.com/",
+                                        "doubleclick.net/",        "googlesyndication.com/",
+                                        "cloudflareinsights.com/", "facebook.net/",
+                                        "cookielaw.org/",          "hotjar.com/"};
+    for (size_t i = 0; i < sizeof hosts / sizeof *hosts; i++)
+        if (strstr(url, hosts[i]))
+            return true;
+    return false;
+}
+
+/* A script with an address of its own. The machine runs no `nomodule`, so that one is not noted. */
+static void script_link(html_t *p, const char *at)
+{
+    char value[ADDRESS];
+    if (p->named < SCRIPTS && !attr(at, "nomodule", value, sizeof value) &&
+        attr(at, "src", value, sizeof value) == GIVEN &&
+        address(p->desk.script[p->named], p->base, value) && !idle_script(p->desk.script[p->named]))
+        p->named++;
+}
+
 /* A tag while the page is only looked through. */
 static void noted_tag(html_t *p, int tag, const char *name, const char *at, bool close)
 {
@@ -453,7 +476,9 @@ static void tag_end(html_t *p)
         if (tag == TAG_STYLE) {
             p->dressed = true;
             p->sheet = p->fitting && sheet_counts(at);
-        } else if (tag == TAG_SCRIPT && !p->survey && !p->fitting) {
+        } else if (tag == TAG_SCRIPT && p->survey)
+            script_link(p, at);
+        else if (tag == TAG_SCRIPT && !p->fitting) {
             p->scripted = true;
             p->data = says(at, "type", "application/ld+json");
             json_start(&p->json, article_event, p);
@@ -980,8 +1005,10 @@ static finish_t html_finish(html_t *p)
     }
     int rest = page->count;
     bool more = p->article.rows || *p->about || *p->headline;
-    page->scripts = p->scripted;
-    if (p->scripted && p->read < (more ? BARE : EMPTY_FRAME) && (more || rest)) {
+    page->scripted = p->scripted;
+    page->letters = (uint8_t)(p->read < 255 ? p->read : 255);
+    page->frame = p->read < (more ? BARE : EMPTY_FRAME) && !p->article.rows;
+    if (p->scripted && p->read < (more ? BARE : EMPTY_FRAME)) {
         if (p->css)
             return HTML_BUILT;
         /* The page is built by its scripts. What it says about itself has to do. */

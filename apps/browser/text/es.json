@@ -16,6 +16,8 @@
   "failed": "No se pudo abrir la página",
   "empty": "Sin texto legible",
   "scripts": "Esta página necesita JavaScript",
+  "running": "Ejecutando scripts",
+  "no_scripts": "Los scripts no funcionan aquí",
   "unsupported": "Formato no compatible",
   "no_results": "Sin resultados",
   "clipped": "Página recortada",

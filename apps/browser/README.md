@@ -23,6 +23,7 @@ Type a domain such as `example.org` or an HTTPS URL, then press Enter. Plain HTT
 | B | Save or remove a bookmark. A page that is saved has a star at the top, and its title goes on a tile |
 | C | Change between the colours of the site and the plain look. The choice is kept. The key shows at the top of a page that has a style |
 | K, or Ctrl+K on the start screen | Keep or forget cookies |
+| J | Run the scripts of the page, see [Scripts](#scripts). Pressed again while they load, it stops |
 | R | Reload the page. After a form it asks before it sends the form again |
 | Esc | Cancel loading, return to the last page or leave an empty start screen |
 
@@ -32,7 +33,20 @@ A page may redirect up to five times. Each destination passes through the system
 
 A page with a style is shown in the colours of its site: text, background, bold and small words, alignment, lists in one line and what the site hides. The page opens first and its style sheets follow while you read, up to four of them with 192 KB each. They come from the addresses the page names, over HTTPS like the page itself. Then the page changes its look at the place where you are, and pictures that are there stay. Colours that would be hard to read are made darker or lighter.
 
-Rules that depend on the width of a screen, a dark mode or print are left out, and so are fonts, columns and pictures in the background. A page that is built by its scripts stays plain. In the plain look no style sheet is requested.
+Rules that depend on the width of a screen, a dark mode or print are left out, and so are fonts, columns and pictures in the background. In the plain look no style sheet is requested.
+
+## Scripts
+
+A page that is empty without its scripts runs them by itself. On any other page press J. The lower edge shows how many of them are there. When all have come, Wi-Fi goes off, because the scripts need its memory. They run for up to half a minute, and then the page is there as they left it. Esc stops them and shows the page as it came. A page that does not fit in that memory, such as a long article, also stays as it came, and the browser says that the scripts do not work here. A script that fails ends only itself, and the others go on.
+
+Scripts run once, when the page opens. After that the page is like any other: links and forms work, and a button that only a script knows does nothing.
+
+- **What they can do.** Change the text and the form of the page. They get the clock, the zone and the address of the page. Timers work, without waiting for them.
+- **What they cannot do.** Scripts have no network. They cannot read or set cookies, save anything, open another page or send a form.
+- **What they do not know.** Async functions, generators, `import`, `Proxy` and typed arrays. Pages made with React, Preact, jQuery or Backbone can start, and those with Vue 3 or Svelte 5 cannot.
+- **What comes.** Up to 24 scripts with 768 KB each and about 2 MB together. They come over HTTPS like the page, and only those from its own site get its cookies. Scripts of the large services for statistics and ads stay away, as they would do nothing here but take time. While the browser is open they are in free flash and in a temporary file on the card.
+
+[How the machine works](js_engine.md), with what it knows of the language.
 
 ## Forms
 
@@ -44,7 +58,7 @@ Fields are part of the page. Go to one with the keys that find links and press E
 | Ctrl+S | Show or hide the password |
 | Esc | Leave the field as it was. In a field of several lines what you typed stays |
 
-Text, search, e-mail, number, address, password and hidden fields work, and so do boxes, choices, lists, comments and buttons, with the values that the page gives them. Forms go out as GET or POST in the plain encoding of the web. A form that sends files says so and is not sent. JavaScript does not run, so a form that depends on it may not work. The browser does not check what a page demands of a field: the site answers that.
+Text, search, e-mail, number, address, password and hidden fields work, and so do boxes, choices, lists, comments and buttons, with the values that the page gives them. Forms go out as GET or POST in the plain encoding of the web. A form that sends files says so and is not sent. A form that only works together with the scripts of its page does not work here, as they are over when you fill it in. The browser does not check what a page demands of a field: the site answers that.
 
 - **Where it goes.** When the form leads to another host than the page, the browser shows that host and waits for Enter. It asks the same way before it sends a form again, after R or when the site passes it on with status 307 or 308. Esc never sends anything.
 - **Passwords.** They are drawn as dots and stay in memory until the site has answered, or until you leave the page. They are never saved, and a password that a page fills in by itself is dropped. After a sign-in R asks you to fill in the form again. A form that would put a password into the address is refused, because addresses stay in the history and in the logs of servers.
@@ -79,6 +93,6 @@ A bookmark shows the icon of its site when the page names one in PNG. The browse
 
 ## Limits
 
-The browser reads UTF-8 HTML and shows plain text and JSON as they are. It skips scripting and embedded frames. To sites it introduces itself as `SumiBrowser`. Some pages are built by their scripts and have almost no text of their own. For these the browser shows the title, the description or the article that the page gives to search engines, with a note that it needs JavaScript. A site may still return an empty page or refuse this browser. Each response can be up to 2 MiB. Pages and style sheets come compressed when the site offers it. The browser unpacks at most 2 MiB of a page and leaves out the rest. The reader keeps up to 8,192 text lines and 28 KiB of link addresses per page. Long pages may be shortened.
+The browser reads UTF-8 HTML and shows plain text and JSON as they are. It skips embedded frames. To sites it introduces itself as `SumiBrowser`. Some pages are built by their scripts and have almost no text of their own. Until their [scripts](#scripts) have run, and when they do not work here, the browser shows the title, the description or the article that the page gives to search engines, with a note that it needs JavaScript. A site may still return an empty page or refuse this browser. Each response can be up to 2 MiB. Pages and style sheets come compressed when the site offers it. The browser unpacks at most 2 MiB of a page and leaves out the rest. The reader keeps up to 8,192 text lines and 28 KiB of link addresses per page. Long pages may be shortened.
 
 Up to three pages, including the current one, stay in temporary files on microSD. Back works offline, with the pictures that have loaded. Closing the app releases those files. Six bookmarks can persist in device storage, including query strings in saved addresses. Remove a bookmark with B on the page. Revoke HTTPS permission in Settings or in the USB Portal.
