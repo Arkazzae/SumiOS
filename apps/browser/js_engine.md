@@ -73,18 +73,18 @@ Instructions counted in the emulator, for one turn of a loop less an empty one:
 
 | | |
 | --- | ---: |
-| An empty turn, `i < n` and `i++` | 87 |
+| An empty turn, `i < n` and `i++` | 88 |
 | `c = a + b`, whole numbers | 66 |
 | `d = a * b + c`, other numbers | 694 |
 | `v = o.x` | 74 |
 | `v = a[i]` | 93 |
-| `f(a, b)` | 285 |
-| `o.m(1)` from a class | 349 |
-| `new A()` | 1,056 |
+| `f(a, b)` | 286 |
+| `o.m(1)` from a class | 366 |
+| `new A()` | 1,092 |
 | `{a: 1, b: 2}` | 383 |
 | `s + 'x'` | 359 |
-| `a.push(i)` | 304 |
-| `a.map(f)` for 3 values | 3,703 |
+| `a.push(i)` | 318 |
+| `a.map(f)` for 3 values | 3,745 |
 
 There is no assembly in the machine. A step takes about 15 instructions, 4 of them to get to the next one, and the compiler does that as we would. Flash, caches and stalls are not in these numbers.
 
