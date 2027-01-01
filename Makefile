@@ -1724,6 +1724,11 @@ $(BUILD)/test_sushi_ops: tests/test_sushi_ops.c $(SUSHI_OPS) apps/sushi/ops.h ap
                          $(BUILD)/sushi.vectors
 	$(CC) $(CFLAGS) $(SAN) -DSUSHI_VECTORS='"$(BUILD)/sushi.vectors"' -o $@ $(filter %.c,$^) $(LDLIBS)
 
+# The browser's JavaScript parser alone, without the system.
+$(BUILD)/test_js: tests/test_js.c $(wildcard apps/browser/js*.[ch] tests/data/js/*.js) tests/js/print.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Iapps/browser -o $@ $(filter %.c,$^)
+
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)
 
