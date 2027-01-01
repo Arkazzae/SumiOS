@@ -1608,9 +1608,7 @@ static bool tell(js_vm_t *vm, unsigned how)
  * behind, as what needs them comes before. */
 static bool suspend(js_vm_t *vm)
 {
-    val_t *fp = vm->fp, *from = vm->sp + 1, *
-    try
-        = vm->local + KEPT_TRY;
+    val_t *fp = vm->fp, *from = vm->sp + 1, *around = vm->local + KEPT_TRY;
     const uint32_t n = (uint32_t)(fp + F_ARGS - from);
     uint32_t *to = js_cell(vm, C_VALUES, n + 2);
     if (!to)
@@ -1622,7 +1620,7 @@ static bool suspend(js_vm_t *vm)
     to[F_PC] = from_int((int32_t)place(vm));
     to[F_PREV] = from_int((int32_t)vm->handler - (int32_t)(vm->top - fp));
     cell(vm, vm->local[KEPT_OF])[STATE_KEPT] = from_cell(vm, to - 1 - n + F_ARGS);
-    vm->handler = (uint32_t)(vm->top - try - to_int(try[1]));
+    vm->handler = (uint32_t)(vm->top - around - to_int(around[1]));
     return true;
 }
 
@@ -1646,9 +1644,7 @@ FUNCTION(resume)
         js_code_t *code = code_of(vm, (js_info_t *)(void *)cell(vm, info_of(vm, from[n - 1])));
         const uint32_t pc = place(vm) + (in >> 5 & 7),
                        prev = vm->fp ? (uint32_t)(vm->top - vm->fp) : 0;
-        val_t *fp = args + 3 - 2 - F_ARGS, *
-        try
-            = fp - code->locals + KEPT_TRY;
+        val_t *fp = args + 3 - 2 - F_ARGS, *around = fp - code->locals + KEPT_TRY;
         memcpy(args + 3 - n, from + 1, 4 * n);
         cell(vm, of)[STATE_KEPT] = V_NONE;
         const uint32_t at = (uint32_t)to_int(fp[F_PC]), tries = (uint32_t)to_int(fp[F_PREV]);
@@ -1656,8 +1652,7 @@ FUNCTION(resume)
         fp[F_PC] = from_int((int32_t)pc);
         fp[F_PREV] = from_int((int32_t)(prev << 4 | (in >> 2 & 7)));
         fp[F_COUNT] = from_int(0);
-        try
-            [1] = from_int((int32_t)(vm->top - try) - (int32_t)vm->handler);
+        around[1] = from_int((int32_t)(vm->top - around) - (int32_t)vm->handler);
         vm->handler = (uint32_t)(vm->top - fp) + tries;
         vm->sp = args + 3 - n;
         *--vm->sp = v;
