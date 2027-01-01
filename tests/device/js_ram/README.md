@@ -34,5 +34,5 @@ python3 tests/device/js_ram/run.py PORT --expect-native
 | --- | ---: | ---: |
 | `index` | 4,550 | 31,837 |
 | `find` | 1,651 | 23,338 |
-| `brackets` | 7,572 | 12,803 |
-| `name` | 17,107 | 17,119 |
+| `brackets` | 7,652 | 12,961 |
+| `name` | 17,106 | 17,119 |

@@ -1,6 +1,6 @@
 # The JavaScript parser
 
-Our own parser for the scripts of a page, ES2022, in [js.c](js.c) and [js_scan.c](js_scan.c). It is only the first half of an engine: **nothing calls it yet and nothing runs a script.** No code comes from elsewhere.
+Our own parser for the scripts of a page, ES2022, in [js.c](js.c) and [js_scan.c](js_scan.c). It is only the first half of an engine: **nothing calls it yet and nothing runs a script.** Once something does, the package grows by about 25 KB. No code comes from elsewhere.
 
 ```c
 js_t j;
@@ -10,7 +10,7 @@ if (!js_parse(&j, src, size, nodes, room, false)) /* true for a module */
 js_body(&j, src, size, &nodes[i], nodes[i + 1].op, nodes + j.count, room - j.count, false);
 ```
 
-`src` starts at a multiple of 16 and has `JS_PAD` zero bytes behind it. It has to stay, because the nodes point into it. The parser allocates nothing and has no globals. `js_t` takes 124 bytes and is of no use once the nodes are there.
+`src` starts at a multiple of 16 and has `JS_PAD` zero bytes behind it. It has to stay, because the nodes point into it. The parser allocates nothing and has no globals. `js_t` takes 132 bytes and is of no use once the nodes are there.
 
 ## Nodes
 
@@ -42,7 +42,7 @@ So a mistake inside a function is an error when the function is called, not when
 
 - **16 MB** of source and **65,534 kids** of one node. Past these it says `the script is too large`.
 - **Nodes.** When they run out, `j.full` is set and more of them help. In 146 scripts of real pages, half of the 19,398 functions take up to 27 nodes, 99% up to 499, and the largest takes 22,639, which is 177 KB. The code outside all functions takes up to 9,924.
-- **80 statements** inside each other, where `try` and its block are two. Past that it says `too deep`. The real scripts reach 17. Only statements take stack, 80 bytes each. Values of any depth take nodes instead. The worst case measured is 6,752 bytes, out of the 12 KB that an app shares with the system.
+- **80 statements** inside each other, where an `if` and its block are two. Past that it says `too deep`. The real scripts reach 17. Only statements take stack, 80 bytes each. Values of any depth take nodes instead. The worst case measured is 6,784 bytes, out of the 12 KB that an app shares with the system.
 
 It reads sloppy code and does not look for everything that the standard calls an early error. Names declared twice, `break` without a loop, `super` outside a method, private names nobody declared, rules of strict mode, bad escapes in strings and bad regular expressions pass. `tests/js/fuzz.js` prints the whole list. What `import` and `export` name is not in the nodes: whoever loads modules has to read it in the source. `debugger` is an empty statement.
 
@@ -52,10 +52,10 @@ Instructions for a byte of source, counted in QEMU over the same 146 scripts, 5.
 
 | | with assembly | C only |
 | --- | ---: | ---: |
-| A script, its functions waiting | 5.7 | 19.0 |
-| And then every function, each level skipped again | 39.1 | 75.1 |
+| A script, its functions waiting | 5.7 | 19.1 |
+| And then every function, each level skipped again | 39.2 | 75.2 |
 
-The loops alone, on [page.js](../../tests/data/js/page.js): marks 1.8 and 12.3, the search for the end of a string or comment 0.6 and 9.0, the walk over brackets 2.9 and 4.9. In names both take the same number of instructions. There the assembly is ordered so that nothing waits for a load.
+The loops alone, on [page.js](../../tests/data/js/page.js): marks 1.8 and 12.3, the search for the end of a string or comment 0.6 and 9.0, the walk over brackets 3.0 and 5.0. In names both take the same number of instructions. There the assembly is ordered so that nothing waits for a load.
 
 These are instructions and not time. QEMU knows nothing of flash, caches or stalls. `tests/device/js_ram` counts cycles on the chip, and nobody has run it there yet.
 

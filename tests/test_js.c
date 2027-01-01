@@ -175,6 +175,7 @@ static void test_refused(void)
     for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++)
         expect(pairs[i][0], pairs[i][1], false);
     expect("{export{a}}", "import and export are for the top of a module at 1", true);
+    expect("function a(){export{b}}", "import and export are for the top of a module at 13", true);
     char *made = printed("a\0b", 3, false);
     CHECK(!strcmp(made, "a zero byte at 1"));
     free(made);

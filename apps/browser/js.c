@@ -1689,7 +1689,7 @@ static void exchange(js_t *j)
 {
     uint32_t at = here(j);
     bool out = j->t == T_EXPORT, line;
-    if (!j->module || j->depth > 1) {
+    if (!j->module || j->depth > 1 || j->flags & IN_FUNCTION) {
         failed(j, "import and export are for the top of a module");
         return;
     }
