@@ -31,16 +31,16 @@
       "category": "knowledge",
       "versions": [
         {
-          "version": "0.1.4",
+          "version": "0.1.5",
           "api": 4,
           "needs": 157,
-          "size": 249848,
-          "sha256": "a9104dd278a0224e0b5bc42d231b07db0e26ab6587d2655ca5ac1ffd47a6691e",
-          "file": "store/browser/0.1.4.app",
+          "size": 255040,
+          "sha256": "686697952122980fee03474d389739e4070310382533a094becad1629f40af8d",
+          "file": "store/browser/0.1.5.app",
           "icon": [
             "QYAQyK4QzzHwUvCA8K7Pz67wgPBS8DHPEK4QgBBSMTFSEIAQQYssgot1q3XBqUaLLEF1LMFXRlV1gXV1QauLgouLi9TBqbqri0F1i4FVi8FXunXUQVsvwS5CJ3WBP3XBQkxbL0GlL8G+TMF1gdl1wdJCpS9BJ4vCLr5b0UK0P4tBwYvCvrSl0dK+2YsA"
           ],
-          "sources": "64731dc74d7a58640c368d54c902f3cce5794401b95e027a10ad14628a9bb052",
+          "sources": "097ba127568b1e7c0d1cb95fb0bb96b35bb233cf2f52a819213f0dfedb2c9940",
           "network": {
             "web": true,
             "send": true
