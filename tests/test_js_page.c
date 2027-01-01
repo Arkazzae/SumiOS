@@ -265,6 +265,37 @@ static void test_reading(void)
             }
 }
 
+/* A script takes away what is open while the rest of the page is still to come. */
+static void test_taken(void)
+{
+    static const char *const pairs[][2] = {
+        {"<title>a</title><script>document.head.remove()</script><meta x><p>b",
+         PAGE("", "<p>b</p>")},
+        {"<script>document.head.remove()</script> b", PAGE("", " b")},
+        {"<script>document.head.remove()</script>", PAGE("", "")},
+        {"<script>document.body || document.documentElement.remove()</script><title>a</title><p>b",
+         PAGE("", "<p>b</p>")},
+        {"<script>const d = document; "
+         "d.createElement('div').append(d.head)</script><style></style>b",
+         PAGE("", "b")},
+        {"<script>document.documentElement.innerHTML = ''</script><link><p>b",
+         PAGE("", "<p>b</p>")},
+        {"<body>a<script>document.body.remove()</script><p>b</p><body x>c",
+         "<html><head></head></html>"},
+        {"<body><div>a<script>document.documentElement.remove()</script><p>b</div>c", ""},
+        {"<div><p>a<script>document.querySelector('div').remove()</script>b</p>c</div>d",
+         PAGE("", "d")},
+    };
+    for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++)
+        for (size_t piece = 1; piece < 200; piece = piece * 3 + 1) {
+            char *got = shown(pairs[i][0], strlen(pairs[i][0]), piece, 65536, &host, false);
+            CHECK(!strcmp(got, pairs[i][1]));
+            if (strcmp(got, pairs[i][1]) && piece == 1)
+                printf("%s\n  gives %s\n  want  %s\n", pairs[i][0], got, pairs[i][1]);
+            free(got);
+        }
+}
+
 static char *file(const char *name, const char *end, size_t *size)
 {
     char path[200];
@@ -508,6 +539,7 @@ static void test_large_answer(void)
 int main(void)
 {
     test_reading();
+    test_taken();
     test_pages();
     test_halfway();
     test_clicks();

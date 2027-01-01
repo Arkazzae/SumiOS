@@ -339,21 +339,22 @@ val_t js_lower_name(js_vm_t *vm, const char *p, uint32_t n)
     return js_intern(vm, name, n, ~0u, 0);
 }
 
-/* Finds `html`, `head` or `body`, and makes and opens it when nothing in the page did. */
+/* Finds `html`, `head` or `body`, and makes and opens it when nothing in the page did. A script can
+ * have taken the open head out of the page. What belongs in it goes there all the same. */
 static val_t part(read_t *r, unsigned what)
 {
     js_vm_t *vm = r->vm;
     for (;;) {
-        val_t open = r->r->open, v;
+        val_t open = r->r->open, html = js_child(vm, r->r->top, A_html), v;
         unsigned tag = node_tag(vm, open), child = tag == A_html ? what : A_html;
-        if (tag == A_head && what == A_body && js_parent(vm, open)) {
-            r->r->open = js_parent(vm, open);
+        if (tag == A_head && what == A_head)
+            return open;
+        if (tag == A_head && what == A_body) {
+            r->r->open = html ? html : r->r->top;
             continue;
         }
-        if (tag != A_n_document && (tag != A_html || what == A_html)) {
-            v = js_child(vm, r->r->top, A_html);
-            return what == A_html ? v : js_child(vm, v, what);
-        }
+        if (tag != A_n_document && (tag != A_html || what == A_html))
+            return what == A_html || !html ? html : js_child(vm, html, what);
         if (child == A_body && !js_child(vm, open, A_head))
             child = A_head;
         if (!(v = js_child(vm, open, child))) {
@@ -407,10 +408,13 @@ static bool end_text(read_t *r)
     return node;
 }
 
-/* A script can have taken an open element out of the page. Then it stays open. */
+/* A script can have taken an open element out of the page. What comes behind it goes in the body
+ * then, or there is no page left for it. */
 static void close_to(read_t *r, val_t node)
 {
     val_t up = js_parent(r->vm, node);
+    if (!up && (up = js_child(r->vm, r->r->top, A_html)))
+        up = js_child(r->vm, up, A_body);
     if (up)
         r->r->open = up;
 }

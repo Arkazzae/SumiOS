@@ -3,7 +3,7 @@
  * is a page: it is read in pieces, its scripts run, and it gets clicks and is written at any
  * moment. Build it with the sanitizers and with apps/browser/js*.c, see js_engine.md. What a script
  * does wrong is no failure here. A read or write outside, a broken block or a js_run that takes
- * more than a second is one. */
+ * more than a second is one. A call that never ends gets an alarm. */
 #define _GNU_SOURCE
 #include "js_vm.h"
 #include "stress.h"
@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 enum { MOST_LINES = 20000, MOST_SIZE = 20000 };
 /* Seconds of one js_run. The stress build collects at every step. */
@@ -314,6 +315,7 @@ static bool well(js_vm_t *vm, double from)
 {
     const double took = now() - from;
     slowest = took > slowest ? took : slowest;
+    alarm(10 * LONGEST);
     if (js_check(vm) && took < LONGEST)
         return true;
     printf(took < LONGEST ? "a broken block\n" : "%.2f s in one call\n", took);
