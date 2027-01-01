@@ -1061,6 +1061,19 @@ static void showcase(void)
     CHECK(stage_picture("cookies-en"));
 }
 
+/* What a program would read is shown as it is, and so is text of any other kind. */
+static void other_text(void)
+{
+    static const char *const types[] = {"application/json", "application/problem+json", "text/csv"};
+    for (int i = 0; i < 3; i++) {
+        fresh();
+        stage_type("site.example/data");
+        stage_http_text(200, types[i], "{\"a\": 1,\n\"b\": \"<i>\"}");
+        press(OS_KEY_ENTER);
+        CHECK(mind->mode == READ_VIEW && !strcmp(mind->row[1].text, "\"b\": \"<i>\"}"));
+    }
+}
+
 int main(void)
 {
     static const char section[] = "h*\0h+\0";
@@ -1090,6 +1103,7 @@ int main(void)
     forms();
     form_looks();
     showcase();
+    other_text();
     release(&laid.file);
     stage_close();
     TEST_END();

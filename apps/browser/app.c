@@ -1062,10 +1062,11 @@ static int kind_of(const browser_t *b, const char *type)
 {
     if (b->loading.search)
         return SEARCH_DATA;
-    if (starts(type, "text/plain"))
-        return PLAIN_DATA;
     if (!*type || starts(type, "text/html") || starts(type, "application/xhtml+xml"))
         return HTML_DATA;
+    /* Whatever else is text, and what servers of programs answer with. */
+    if (starts(type, "text/") || starts(type, "application/json") || strstr(type, "+json"))
+        return PLAIN_DATA;
     return starts(type, "image/") ? PICTURE_DATA : UNKNOWN_DATA;
 }
 
