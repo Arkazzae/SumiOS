@@ -480,9 +480,10 @@ static val_t value(js_vm_t *vm, val_t name, const char *p, uint32_t n)
         memcpy(place, p + 1, sizeof place);
         return piece(vm, place[0], place[1]);
     }
-    char *copy = js_bytes(vm, C_STRING, n), *text = copy + 4, *const end = vm->free;
+    char *copy = js_bytes(vm, C_STRING, n), *const end = vm->free;
     if (!copy)
         return V_NONE;
+    char *text = copy + 4;
     memcpy(text, p, n);
     n = unescape(vm, text, n);
     if (name != NAME(A_class) && name != NAME(A_type))

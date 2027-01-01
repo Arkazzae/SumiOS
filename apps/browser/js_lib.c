@@ -444,10 +444,11 @@ FUNCTION(function) /* Function(names..., body). Its text becomes a source of its
         return V_NONE;
     }
     val_t proto = js_builtin(vm, B_FUNCTION_PROTO), f, info;
-    char *copy = js_bytes(vm, C_STRING, n + JS_PAD), *to = copy + 4;
+    char *copy = js_bytes(vm, C_STRING, n + JS_PAD);
     if (!proto || !copy || !(f = js_object(vm, C_FUNCTION, FUNCTION_WORDS, proto)) ||
         !(info = js_info(vm, i << 24, n - 1, F_METHOD, NAME_EMPTY, 0)))
         return V_NONE;
+    char *to = copy + 4;
     memset(to, 0, n + JS_PAD);
     *to++ = '(';
     for (int k = 0; k < count; k++) {
@@ -673,7 +674,7 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
     uint32_t *all = NULL;
     /* First how long it gets, then the text itself. */
     for (;;) {
-        char *to = (char *)(all + 1);
+        char *to = all ? (char *)(all + 1) : NULL;
         for (uint32_t i = 0; i < n; i++) {
             val_t v = js_item(vm, cell(vm, args[2]), i);
             js_text_t t = {"", 0, false};
