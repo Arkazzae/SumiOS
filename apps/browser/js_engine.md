@@ -63,6 +63,63 @@ A function that only works with values is in C and has a line in `js_natives.h`.
 - **In JavaScript** use only what begins with `$`, as a page can change everything else. Names like `this.#$list` are private.
 - **Regular expressions** become steps when they run for the first time. The matcher keeps the places to go back to in the free part of the block and not on the stack of the chip. It counts its steps, and too many throw `This takes too long`.
 
+## The document
+
+*This is the plan that the code follows. What is not there yet is at the end of this section.*
+
+The machine reads HTML, runs the scripts in it and gives HTML back. So whoever shows pages needs to know nothing about scripts: the page goes in, and the same page as the scripts left it comes out.
+
+```c
+js_page(vm, address);                       /* an empty document */
+while ((n = read(file, text, sizeof text))) /* pieces of any size */
+    for (const char *p = text; js_read(vm, &p, text + n) == JS_PAUSED;)
+        run(vm);                            /* js_run until nothing is left: a script comes first */
+js_read_end(vm);
+run(vm);                                    /* deferred scripts, DOMContentLoaded, load */
+for (int32_t ms; (ms = js_wait(vm)) >= 0 && (time += ms) < 2000; run(vm))
+    js_forward(vm, ms);                     /* to the next timer, without waiting for it */
+js_write(vm);                               /* through host.write and host.copy */
+```
+
+### A node
+
+A node is an object like any other, so a script can keep it, compare it and put its own properties on it, and the collector needs to know nothing about it. Where others have what they inherit from, a node has its tag: what it inherits from follows from that.
+
+| word | an element | a text or a comment |
+| --- | --- | --- |
+| 0 | the head, with how many properties it has | the same |
+| 1 | its tag as a name, and bits such as "this script ran" | `#text`, `#comment` |
+| 2 | its properties: attributes, and what scripts put there | its text, until a script puts something there |
+| 3 | its parent | the same |
+| 4 | the next sibling, and behind the last one the first | the same |
+| 5 | its last child | |
+
+That makes 24 bytes for an element and 20 for a text. Attributes stand in the table of properties under keys that no script can name, 8 bytes each with one word for the table. The last child leads to the first one, so the reader adds a child at once and every walk works with parent and next alone. Walks use no stack, whatever the depth.
+
+Texts of white space between two tags become one space or one line, which takes no bytes, and values of `class` that come again are there once.
+
+### What does not have to be in the block
+
+Most of a page is not what its scripts work on. The contents of `style`, `svg`, `noscript` and of data for search engines, and values longer than 1 KB, such as pictures in an address, stay where the page is: the node has only their place and size, `host.copy` writes them out again, and a script finds them empty. Without `host.copy` all of it is in the block.
+
+The text of a script is moved to `host.keep`, such as to flash, or becomes a source inside the block. The node then points into that source, so it is there once.
+
+### Reader and collector
+
+The reader takes one byte after the other, so it does not matter where a piece ends. All that it knows is in one cell: the element that is open, whose parents are the others that are open, the name that waits for its value, and the text so far, which is the last cell and grows. When a byte finds no room, the reader stops in front of it, the collector runs, and the reader goes on with the same byte. `innerHTML` has a reader of its own in the same way, and `document.write` gives its text to the reader of the page, which goes on behind it.
+
+Tags that may be left out are added (`html`, `head`, `body`, the end of `p`, `li`, `td` and so on), an end without a start is dropped, and elements that would be more than 256 deep become siblings.
+
+### Scripts, events and time
+
+`js_run` takes what comes next when nothing runs: a script of the page that the reader met, then those with `defer`, `DOMContentLoaded`, those with `async` and those that scripts added, and `load`. Each of them fails on its own, as in any browser, and what it changed until then stays. When `js_run` ends for want of memory or the page takes too many steps, the caller should show the page as it came.
+
+Time only moves with `js_forward`, so a page that waits two seconds for its text does not make anybody wait. `js_event` sends an event to an element, which it knows by its number in what `js_write` wrote, and `js_prevented` says whether a script wants nothing else to happen.
+
+### What a page cannot do
+
+There is no `fetch`, `XMLHttpRequest`, `WebSocket` or `sendBeacon`, and a picture or a frame that a script makes loads nothing. `document.cookie` is not there. A script that wants to go to another address, open a window or send a form only tells the host, through `host.wish`.
+
 ## Size
 
 A package has at most 256 KB, so the engine is built for size. Bytes that it adds to the package of the browser:
