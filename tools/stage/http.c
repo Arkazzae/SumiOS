@@ -5,6 +5,8 @@
 
 #include "../../targets/s3/svc/rules.h" /* The device's own checks, so the refusals are the same. */
 
+enum { COOKIE_ROOM = 2048 }; /* Of one answer. */
+
 static struct {
     const char *section; /* NULL while the app declares nothing. */
     char account[RULES_ACCOUNT];
@@ -16,7 +18,8 @@ static struct {
     bool pending;
     size_t stream, at;
     /* The answer for the next read. */
-    char data[OS_RESPONSE_MAX + 1];
+    char data[OS_RESPONSE_MAX + 1], cookies[COOKIE_ROOM];
+    bool cookies_due;
     os_http_meta_t meta;
     int result;
     bool ready;
@@ -59,6 +62,14 @@ void stage_http_text(int status, const char *type, const char *body)
     stage_http(status, type, body, (int)strlen(body));
 }
 
+void stage_http_cookies(const char *lines)
+{
+    size_t n = strlen(lines);
+    stage_require(n + 1 < sizeof http.cookies && (!n || lines[n - 1] == '\n'),
+                  "cookies are lines that end with \\n, at most 2046 bytes");
+    strcpy(http.cookies, lines);
+}
+
 const os_http_t *stage_http_sent(const char **auth)
 {
     if (auth)
@@ -79,7 +90,7 @@ void stage_http_drop(void)
 }
 
 /* In the order of the device, targets/s3/svc/app_http.c. */
-int os_http(const os_http_t *r)
+static int ask(const os_http_t *r)
 {
     if (!http.section)
         return OS_DENIED;
@@ -112,18 +123,44 @@ int os_http(const os_http_t *r)
     http.sent.headers = http.lines;
     http.sent.body = http.body;
     http.stream = http.at = 0;
+    http.cookies_due = false;
     http.pending = true;
     return OS_PENDING;
+}
+
+int os_http(const os_http_t *r)
+{
+    return r && r->flags & OS_HTTP_COOKIES ? OS_DENIED : ask(r);
 }
 
 int os_http_stream(const os_http_t *r, size_t max_bytes)
 {
     if (!max_bytes || max_bytes > INT32_MAX)
         return OS_TOO_LARGE;
-    int result = os_http(r);
-    if (result == OS_PENDING)
+    int result = ask(r);
+    if (result == OS_PENDING) {
         http.stream = max_bytes;
+        http.cookies_due = r->flags & OS_HTTP_COOKIES;
+    }
     return result;
+}
+
+/* The first piece, in the form that targets/s3/svc/http.c gives it. */
+static int cookies(char *out, size_t capacity)
+{
+    size_t n = 0, size;
+    size_t room = http.sent.limit < capacity ? http.sent.limit : capacity;
+    for (const char *p = http.cookies; *p; p += size) {
+        size = strcspn(p, "\n") + 1;
+        if (n + size + 1 <= room) {
+            memcpy(out + n, p, size);
+            n += size;
+        }
+    }
+    http.cookies[0] = 0;
+    http.cookies_due = false;
+    out[n++] = '\n';
+    return (int)n;
 }
 
 int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
@@ -135,6 +172,11 @@ int os_http_read(void *out, size_t capacity, os_http_meta_t *meta)
     int r = http.ready ? http.result : OS_OFFLINE;
     if (r > 0 && !strcmp(http.method, "HEAD"))
         r = 0;
+    if (r >= 0 && http.cookies_due) {
+        if (meta)
+            *meta = http.meta;
+        return cookies(out, capacity);
+    }
     if (http.stream && r >= 0) {
         size_t n = (size_t)r - http.at;
         if (n > http.sent.limit)

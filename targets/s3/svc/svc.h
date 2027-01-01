@@ -104,6 +104,8 @@ typedef struct {
     const char *const *fields;     /* extra "Name: value" lines, NULL ended */
     const char *lines;             /* more, each ended by CR LF and checked (rules.h), or NULL */
     char *type;                    /* gets the answer's media type, SVC_TYPE bytes, or NULL */
+    char *cookies;                 /* gets each Set-Cookie value and an LF, then one more LF, or NULL */
+    size_t cookies_room;           /* at least 1. A value that does not fit is left out. */
     const void *body;
     size_t body_size;
     uint32_t timeout;              /* longest single wait, ms */
@@ -120,6 +122,7 @@ typedef struct {
     svc_request_t request;
     int status;
     int64_t length;                /* Content-Length, -1 when absent */
+    size_t cookies_size;           /* with the last LF, 0 without request.cookies */
     bool chunked, complete, until_close;
     uint64_t left;                 /* bytes left in this chunk or body */
     unsigned chunk_state;

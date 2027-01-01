@@ -558,6 +558,39 @@ static void test_sushi(void)
 }
 
 /* The answers are canned. The refusals are the device's own, from targets/s3/svc/rules.c. */
+/* An app that sends: the cookies come first, whole, and only when they are asked for. */
+static void test_http_cookies(void)
+{
+    static const char section[] = "h*\0h+\0";
+    char out[64];
+    os_http_meta_t meta;
+    os_http_t r = {.method = "GET", .url = "https://a.example/", .limit = 9, .flags = OS_HTTP_COOKIES | OS_HTTP_GZIP};
+    stage_open(&probe);
+    stage_declares(section, sizeof section);
+    CHECK_EQ(os_http(&r), OS_DENIED);
+    stage_http_cookies("a=1\nlong=12345\nb=2\n");
+    stage_http(200, "text/html", "\x1f\x8b\0\n", 4);
+    CHECK_EQ(os_http_stream(&r, 100), OS_PENDING);
+    CHECK_EQ(stage_http_sent(NULL)->flags, OS_HTTP_COOKIES | OS_HTTP_GZIP);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), 9);
+    CHECK(meta.status == 200 && !memcmp(out, "a=1\nb=2\n\n", 9));
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), 4);
+    CHECK(!memcmp(out, "\x1f\x8b\0\n", 4));
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), 0);
+    stage_http_text(200, "text/html", "ab");
+    CHECK_EQ(os_http_stream(&r, 100), OS_PENDING);
+    CHECK(os_http_read(out, sizeof out, &meta) == 1 && *out == '\n');
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), 2);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), 0);
+    r.flags = 0;
+    stage_http_cookies("a=1\n");
+    stage_http_text(200, "text/html", "ab");
+    CHECK_EQ(os_http_stream(&r, 100), OS_PENDING);
+    CHECK_EQ(os_http_read(out, sizeof out, &meta), 2);
+    stage_close();
+    stage_declares(NULL, 0);
+}
+
 static void test_http(void)
 {
     static const char section[] = "fserver?\0fuser?\0ftoken*\0Ha.example\0hb.example\0H{server}\0"
@@ -807,6 +840,7 @@ static void test_open_with(void)
 int main(void)
 {
     test_http();
+    test_http_cookies();
     test_exports();
     test_chat();
     test_notes();

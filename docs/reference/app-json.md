@@ -37,7 +37,9 @@ The names, the icon and `opens` together take less than 4 KB. A key the builder 
 
 Choose one form of [network access](http.md) for the app.
 
-A browser can declare `"network": {"web": true}`. Even an official app must ask the owner before it can read any HTTPS site. This form allows only GET and HEAD with no account, body or extra headers. It takes no other keys. See [redirects](http.md#redirects) for how a browser learns the destination.
+A browser can declare `"network": {"web": true}`. Even an official app must ask the owner before it can read any HTTPS site. This form allows only GET and HEAD with no account, body or extra headers. See [redirects](http.md#redirects) for how a browser learns the destination.
+
+`"network": {"web": true, "send": true}` also lets it [send forms and cookies](http.md#sending). The owner reads that as a line of its own in the question. Agreeing to `web` never covers `send`: an app that adds the word has to ask again. There are no other keys beside these two, and both can only be `true`. A system that does not know `send` refuses every request of the app.
 
 For a service with known hosts, list each host below. The system checks the name and port on every request. Wildcards are invalid in this list.
 

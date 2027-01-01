@@ -122,6 +122,7 @@
   "card_ask": "просит доступ к серверам:",
   "card_ask_again": "после изменений просит доступ к:",
   "card_ask_web": "любые сайты HTTPS",
+  "card_ask_send": "отправка форм и cookie",
   "card_ask_server": "ваш сервер",
   "card_ask_new": "новый",
   "card_ask_login": "аккаунт",

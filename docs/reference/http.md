@@ -6,12 +6,12 @@
 
 **The owner's consent.** An official app whose `network` has only fixed hosts, so no `{field}`, `account` or `auth`, may connect without a question. For every other app the owner has to agree to the declared hosts first. Until then every request gives `OS_DENIED`, and also after an update that changes anything under `network`. The device asks when the owner opens the app: Enter allows the hosts, Esc opens the app without them, and it asks again at the next open. The owner can take the permission back from any app, under **Internet access** in Settings or under **App accounts** in the [USB Portal](../../targets/s3/net/README.md), and give it again there.
 
-**Web access.** With `"network": {"web": true}` even an official app needs consent. It may read any HTTPS domain with a dotted DNS name. IP literals and credentials in the URL are invalid. Use GET or HEAD, with no body, no application headers and no flag but `OS_HTTP_GZIP`. The system signs these requests `Mozilla/5.0 (compatible; SumiBrowser; SumiOS)`, other ones `SumiOS`. The URL can include a query, so grant this access only to apps you trust.
+**Web access.** With `"network": {"web": true}` even an official app needs consent. It may read any HTTPS domain with a dotted DNS name. IP literals and credentials in the URL are invalid. Use GET or HEAD, with no body, no application headers and no flag but `OS_HTTP_GZIP`. The system signs these requests `Mozilla/5.0 (compatible; SumiBrowser; SumiOS)`, other ones `SumiOS`. The URL can include a query, so grant this access only to apps you trust. An app that should also send forms and cookies needs [one word more](#sending).
 
 An app stays within its declared permission as long as it uses these calls. The memory of apps is not isolated from the system, so this does not hold back a hostile app.
 
 <!-- frame
-typedef struct { int status; char answer[2048]; os_http_meta_t meta; char server[64]; } state_t;
+typedef struct { int status; char answer[2048]; os_http_meta_t meta; char server[64], form[256]; } state_t;
 -->
 
 ## os_http
@@ -63,10 +63,10 @@ typedef struct {
 
 - `method`: `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`.
 - `url`: `https://host[:port]/path?query`, at most 512 bytes, with no spaces or letters beyond ASCII. Write those as `%20` and so on. For a host list, the host and port have to be declared. Host names are case insensitive.
-- `headers`: more lines, each `Name: value\r\n`, or `NULL`. Not `Host`, `Authorization`, `Cookie`, `Connection`, `Keep-Alive`, `Content-Length`, `Transfer-Encoding`, `Accept-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect` or a name that starts with `Proxy-`: the system sets these or leaves them out. Without a `User-Agent` it sends `SumiOS`.
+- `headers`: more lines, each `Name: value\r\n`, or `NULL`. Not `Host`, `Authorization`, `Cookie`, `Connection`, `Keep-Alive`, `Content-Length`, `Transfer-Encoding`, `Accept-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect` or a name that starts with `Proxy-`: the system sets these or leaves them out. Web access has [lines of its own](#sending). Without a `User-Agent` it sends `SumiOS`.
 - `body`, `length`: any bytes. `GET` and `HEAD` have none. The URL, the headers and the body together have at most `OS_REQUEST_MAX` (9216) bytes.
 - `limit`: the longest body you can take, 1 to `OS_RESPONSE_MAX` (20480). A longer one gives `OS_TOO_LARGE` and none of it. With `os_http_stream`, this field limits the size of one piece.
-- `flags`: `OS_HTTP_ACCOUNT` (1) adds the header of `auth` in `app.json`, with what the owner typed. The host has to be one that `auth` names. If all fields in the header are optional and empty, it is left out. `OS_HTTP_GZIP` (4) lets the server compress the body, which makes a web page about five times smaller. You get the body as the server sent it, and one that is compressed starts with the bytes `1f 8b`. `limit` counts the bytes that arrive.
+- `flags`: `OS_HTTP_ACCOUNT` (1) adds the header of `auth` in `app.json`, with what the owner typed. The host has to be one that `auth` names. If all fields in the header are optional and empty, it is left out. `OS_HTTP_COOKIES` (2) gives the cookies of the answer, only with [`send`](#sending). `OS_HTTP_GZIP` (4) lets the server compress the body, which makes a web page about five times smaller. You get the body as the server sent it, and one that is compressed starts with the bytes `1f 8b`. `limit` counts the bytes that arrive.
 
 The answer needs memory that your app does not use. See [Memory](#memory).
 
@@ -161,3 +161,31 @@ The buffer you read the answer into is part of the app's memory. Music that play
 ## What there is not
 
 No sockets, no server, no UDP, no request in the background after the app has closed, and no second request next to the first. Cookies are not kept. Compressed answers are not asked for. An answer with more than 2 KB of headers gives `OS_FAILED_REQUEST`.
+
+## Sending
+
+`"network": {"web": true, "send": true}` in [`app.json`](app-json.md#network) is web access that may also send what the owner types. It is a permission of its own, with its own line in the question. An app with `web` alone keeps the limits above exactly. With `send` the system also allows:
+
+- `POST`, with the header line `Content-Type: application/x-www-form-urlencoded` and a body of that type. `PUT`, `PATCH`, `DELETE` and other types stay refused.
+- The line `Cookie`, with any of these requests.
+- The line `Origin` with a `POST`: the scheme and host of the page that has the form. Many servers take no form without it.
+
+Each line can be there once, and no other line can. A value with a control character is refused, so nothing that a page or the owner writes can add a line. The system adds no cookies and remembers none. It hands them over and sends what the app says, so the rules of [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265) are the app's work.
+
+**Cookies of an answer.** With the flag `OS_HTTP_COOKIES`, `os_http_stream` gives one more piece before the others. It holds the value of every `Set-Cookie` line, each ended by `\n`, and then an empty line. So it is never empty, and an answer without cookies gives just `\n`. Redirects have it too. A value that does not fit whole is left out, never cut: a line of more than 2,048 bytes, or one for which `limit` has no room left. `os_http` refuses the flag. It goes together with `OS_HTTP_GZIP`, which compresses only the body: the piece with the cookies is always plain text.
+
+```c
+a->status = os_http_stream(&(os_http_t){
+    .method = "POST",
+    .url = "https://example.com/login",
+    .headers = "Cookie: id=7f3a\r\n"
+               "Content-Type: application/x-www-form-urlencoded\r\n"
+               "Origin: https://example.com\r\n",
+    .body = a->form,
+    .length = strlen(a->form),
+    .limit = sizeof a->answer,
+    .flags = OS_HTTP_COOKIES,
+}, 1 << 20);
+```
+
+The system follows no redirect of web access, so it never sends a form again by itself. After 301, 302 and 303 go on with `GET`. Ask the owner before you repeat a body after 307 or 308. Wipe a password from your memory as soon as the call returns. The system wipes its copy before it gives you the answer.

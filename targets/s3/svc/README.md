@@ -301,7 +301,7 @@ handshake and serves Open-Meteo-shaped JSON.
 Covered: success with a length, chunked and close-delimited bodies, a
 100 Continue, a reply with a value out of range or broken JSON, a slow server, a stalled server and its
 15-second timeout, redirects to another host and to a relative path,
-refused redirects to HTTP, a redirect loop, a 2,100-byte header field, a
+refused redirects to HTTP, a redirect loop, over 32,768 bytes of header fields, a
 server that closes early with and without close_notify, bad and
 chunk sizes that overflow 64 bits, chunk data longer than its size, 404, limits,
 offline Wi-Fi and the saved forecast after a restart. Timeouts run on
@@ -924,6 +924,13 @@ which has no I/O, so the simulator refuses with the same code.
   at least 3,200 bytes. Until the last head has come that room holds the
   account file and the auth header, and both are cleared before the body
   is read. Nothing is in BSS.
+* **Web access that sends** (`h*` and `h+`) is one more word of the
+  section, so it is in the digest the owner agreed to. It allows POST
+  with a form and the lines Cookie, Content-Type and Origin, each once.
+  The cookies of an answer are collected where the account file would be,
+  which web access does not have, and go to the app as the first piece of
+  the stream. A cut line is dropped, because half a `Set-Cookie` can be a
+  cookie with other limits. The system keeps none.
 
 [`test_svc_http.c`](../tests/test_svc_http.c) runs this on the real job
 layer, room, client and TLS against a local server, stops a request at

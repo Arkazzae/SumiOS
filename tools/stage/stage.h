@@ -112,6 +112,9 @@ void stage_agrees(bool yes);            /* The owner to the hosts. At first they
 /* A negative length simulates an error such as OS_FAILED_REQUEST. */
 void stage_http(int status, const char *type, const void *body, int length);
 void stage_http_text(int status, const char *type, const char *body);
+/* The Set-Cookie values of the next answer, each ended by \n. Only a request with OS_HTTP_COOKIES
+ * gets them. */
+void stage_http_cookies(const char *lines);
 /* The last request that passed, NULL when there was none, and the header line the system added. */
 const os_http_t *stage_http_sent(const char **auth);
 

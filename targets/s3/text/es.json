@@ -122,6 +122,7 @@
   "card_ask": "pide conectarse a estos servidores:",
   "card_ask_again": "ha cambiado y pide conectarse a:",
   "card_ask_web": "cualquier web HTTPS",
+  "card_ask_send": "enviar formularios y cookies",
   "card_ask_server": "tu servidor",
   "card_ask_new": "nuevo",
   "card_ask_login": "cuenta",

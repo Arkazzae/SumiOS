@@ -653,6 +653,7 @@
   "accMoved": "Zmieniła się aplikacja lub jej serwer. Otwórz formularz ponownie i wpisz hasło jeszcze raz.",
   "accAnd": [" i serwer, który podasz", "serwer, który podasz"],
   "accAnyWeb": "dowolnymi stronami HTTPS",
+  "accSends": "Może wysyłać to, co tam wpiszesz, i cookies, dzięki którym pozostajesz zalogowany.",
   "accAndTo": [" oraz z serwerem, który podasz", "serwerem, który podasz"],
   "accAndOnly": [" i serwera, który podasz", "serwera, który podasz"],
   "accMoreHosts": "Nowe serwery: {list}.",

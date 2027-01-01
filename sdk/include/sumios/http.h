@@ -5,6 +5,10 @@
  * 307 and 308 the body is the validated absolute Location. Finish or cancel the stream before
  * requesting it and limit redirects in the app.
  *
+ * {"web": true, "send": true} asks the owner for one thing more: to send forms and cookies. It adds
+ * POST with a body of the type application/x-www-form-urlencoded, the lines Cookie, Content-Type
+ * and Origin, and the flag OS_HTTP_COOKIES.
+ *
  * Without permission os_http gives OS_DENIED. The errors are those of sumios/connect.h, and so is
  * os_cancel, which drops this request as well. */
 #pragma once
@@ -14,9 +18,12 @@
 #include "sumios/connect.h"
 
 /* OS_HTTP_ACCOUNT: add the header of `auth` in app.json. The URL's host must be one of those that it
- * names. OS_HTTP_GZIP: the server may compress the body, which makes a web page about five times
- * smaller. You get the body as it was sent. A compressed one starts with the bytes 1f 8b. */
-enum { OS_HTTP_ACCOUNT = 1, OS_HTTP_GZIP = 4 };
+ * names. OS_HTTP_COOKIES: os_http_stream gives the cookies of the answer as a piece of its own, the
+ * first. It has the value of every Set-Cookie line that fits in `limit`, each ended by \n, and then
+ * an empty line, so it is never empty itself. Needs "send". OS_HTTP_GZIP: the server may compress the
+ * body, which makes a web page about five times smaller. You get the body as it was sent. A
+ * compressed one starts with the bytes 1f 8b. */
+enum { OS_HTTP_ACCOUNT = 1, OS_HTTP_COOKIES = 2, OS_HTTP_GZIP = 4 };
 
 typedef struct {
     const char *method;  /* GET, HEAD, POST, PUT, PATCH or DELETE. */

@@ -517,9 +517,93 @@ static void web(void)
         CHECK_EQ(rules_url(section, "", bad[i]), RULES_NO);
 }
 
+/* The second word, and that nothing of it is there without it. */
+static void sends(void)
+{
+    static const char reads[] = "h*\0", section[] = "h*\0h+\0";
+#define FORM "Content-Type: application/x-www-form-urlencoded\r\n"
+    CHECK_EQ(rules_section(section, sizeof section), sizeof section);
+    CHECK(rules_web(section) && rules_sends(section) && !rules_fixed(section));
+    CHECK(rules_web(reads) && !rules_sends(reads));
+    CHECK(!rules_section(SECTION("h+\0")) && !rules_section(SECTION("h+\0h*\0")));
+    CHECK(!rules_section(SECTION("h*\0h+\0h+\0")) && !rules_section(SECTION("h*\0h+\0ha.example\0")));
+    CHECK(!rules_section(SECTION("h*\0H+\0")) && !rules_section(SECTION("ha.example\0h+\0")));
+    CHECK(!rules_section(SECTION("fserver\0h*\0h+\0")) && !rules_section(SECTION("h*+\0")));
+    CHECK(!rules_web("h*\0h-\0") && !rules_web("ha.example\0h+\0") && !rules_web("\0"));
+    /* Cut short it is not the smaller permission. */
+    for (size_t n = 0; n < sizeof section; ++n)
+        CHECK_EQ(rules_section(section, n), 0);
+
+    rules_sizes_t s;
+#define ASK(want, old, ...)                                                                     \
+    do {                                                                                        \
+        os_http_t q = {.url = "https://two.example/a?b", .limit = 512, __VA_ARGS__};            \
+        CHECK_EQ(rules_request(section, "", &q, &s), want);                                     \
+        CHECK_EQ(rules_request(reads, "", &q, &s), old);                                        \
+    } while (0)
+    ASK(0, 0, .method = "GET");
+    ASK(0, 0, .method = "HEAD");
+    ASK(0, OS_DENIED, .method = "GET", .flags = OS_HTTP_COOKIES);
+    ASK(0, OS_DENIED, .method = "GET", .headers = "Cookie: a=b; c=d\r\n", .flags = OS_HTTP_COOKIES);
+    ASK(0, OS_DENIED, .method = "POST", .headers = FORM, .body = "a=b", .length = 3);
+    ASK(0, OS_DENIED, .method = "POST", .headers = FORM);
+    ASK(0, OS_DENIED, .method = "POST", .headers = "cookie: a=b\r\nORIGIN: https://a.example:8443\r\n" FORM,
+        .body = "a=b", .length = 3, .flags = OS_HTTP_COOKIES);
+    /* An app with hosts of its own has neither. */
+    os_http_t own = {.method = "GET", .url = "https://two.example/", .limit = 9};
+    CHECK_EQ(rules_request("htwo.example\0", "", &own, &s), 0);
+    own.flags = OS_HTTP_COOKIES;
+    CHECK_EQ(rules_request("htwo.example\0", "", &own, &s), OS_DENIED);
+    own.flags = OS_HTTP_COOKIES | OS_HTTP_GZIP;
+    CHECK_EQ(rules_request("htwo.example\0", "", &own, &s), OS_DENIED);
+    own.flags = 0;
+    own.headers = "Cookie: a=b\r\n";
+    CHECK_EQ(rules_request("htwo.example\0", "", &own, &s), OS_DENIED);
+    /* Another method, another type or none, and every other header. */
+    static const char *const methods[] = {"PUT", "PATCH", "DELETE"};
+    for (size_t i = 0; i < sizeof methods / sizeof *methods; ++i)
+        ASK(OS_DENIED, OS_DENIED, .method = methods[i], .headers = FORM, .body = "a", .length = 1);
+    ASK(OS_DENIED, OS_DENIED, .method = "POST", .body = "a", .length = 1);
+    static const char *const never[] = {
+        FORM FORM, FORM "Cookie: a\r\nCookie: b\r\n", FORM "Referer: https://a.example/\r\n", FORM "X: y\r\n",
+        "Content-Type: application/json\r\n", "Content-Type: multipart/form-data; boundary=x\r\n",
+        FORM "User-Agent: Mozilla/5.0\r\n", FORM "Authorization: Basic x\r\n", FORM "Host: b.example\r\n",
+        FORM "Content-Length: 1\r\n", FORM "Cookie: a\rb\r\n", FORM "Cookie: a\nb\r\n", FORM "Cookie: a\r\n\r\n",
+        FORM "Cookie: a", FORM "Cookie: \r\n", FORM "Cookie:a\r\n", FORM "Cookie : a\r\n", FORM " Cookie: a\r\n",
+        FORM "Origin: http://a.example\r\n", FORM "Origin: https://\r\n", FORM "Origin: https://a.example/x\r\n",
+        FORM "Origin: https://127.0.0.1\r\n", FORM "Origin: null\r\n",
+    };
+    for (size_t i = 0; i < sizeof never / sizeof *never; ++i) {
+        os_http_t q = {.method = "POST", .url = "https://two.example/", .limit = 9, .headers = never[i],
+                       .body = "a=b", .length = 3};
+        CHECK_EQ(rules_request(section, "", &q, &s), OS_DENIED);
+        CHECK_EQ(rules_request(reads, "", &q, &s), OS_DENIED);
+    }
+    /* A page is asked for with a cookie and nothing else. */
+    ASK(OS_DENIED, OS_DENIED, .method = "GET", .headers = FORM);
+    ASK(OS_DENIED, OS_DENIED, .method = "GET", .headers = "Origin: https://a.example\r\n");
+    ASK(OS_DENIED, OS_DENIED, .method = "GET", .body = "a", .length = 1);
+    ASK(OS_DENIED, OS_DENIED, .method = "GET", .flags = OS_HTTP_ACCOUNT);
+    ASK(OS_DENIED, OS_DENIED, .method = "GET", .flags = OS_HTTP_ACCOUNT | OS_HTTP_COOKIES);
+    /* Compressed pages come with either permission, and with or without the cookies. */
+    for (uint32_t flag = 1; flag; flag <<= 1) {
+        bool gzip = flag == OS_HTTP_GZIP;
+        ASK(gzip || flag == OS_HTTP_COOKIES ? 0 : OS_DENIED, gzip ? 0 : OS_DENIED, .method = "GET", .flags = flag);
+    }
+    ASK(0, OS_DENIED, .method = "GET", .headers = "Cookie: a=b\r\n", .flags = OS_HTTP_COOKIES | OS_HTTP_GZIP);
+    ASK(0, OS_DENIED, .method = "POST", .headers = FORM, .body = "a=b", .length = 3,
+        .flags = OS_HTTP_COOKIES | OS_HTTP_GZIP);
+    ASK(OS_DENIED, OS_DENIED, .method = "GET", .flags = OS_HTTP_ACCOUNT | OS_HTTP_COOKIES | OS_HTTP_GZIP);
+    os_http_t q = {.method = "POST", .url = "http://two.example/", .limit = 9, .headers = FORM};
+    CHECK_EQ(rules_request(section, "", &q, &s), OS_DENIED);
+    q.url = "https://127.0.0.1/";
+    CHECK_EQ(rules_request(section, "", &q, &s), OS_DENIED);
+}
+
 int main(void)
 {
     web();
+    sends();
     sections();
     fixed();
     urls();

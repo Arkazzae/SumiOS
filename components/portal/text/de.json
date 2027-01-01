@@ -608,6 +608,7 @@
   "accMoved": "Die App oder ihr Server hat sich geändert. Öffne das Formular erneut und gib das Passwort noch einmal ein.",
   "accAnd": [" und ein von dir festgelegter Server", "ein von dir festgelegter Server"],
   "accAnyWeb": "beliebigen HTTPS-Websites",
+  "accSends": "Sie darf senden, was dort eingegeben wird, und Cookies, mit denen man angemeldet bleibt.",
   "accAndTo": [" und einem von dir festgelegten Server", "einem von dir festgelegten Server"],
   "accAndOnly": [" und den von dir festgelegten Server", "den von dir festgelegten Server"],
   "accMoreHosts": "Neue Server · {list}",

@@ -29,7 +29,7 @@ typedef struct {
     job_t job;
     const char *section;
     char method[7];
-    bool account, gzip;
+    bool account, cookies, gzip;
     size_t length, limit, stream;
     os_http_meta_t meta;
     char *lines, *body, *area; /* in data, after the URL */
@@ -72,6 +72,9 @@ static int ask(request_t *q, svc_http_t *h)
         /* Sites look for the first word, which every browser sends. The rest says who it is. */
         .agent = rules_web(q->section) ? "Mozilla/5.0 (compatible; SumiBrowser; SumiOS)" : NULL,
         .gzip = q->gzip,
+        /* Web access has no account, so the answer's part is free during the head. */
+        .cookies = q->cookies ? q->area : NULL,
+        .cookies_room = q->limit,
         .type = q->meta.type,
         .body = q->body,
         .body_size = q->length,
@@ -140,6 +143,11 @@ static int fetch(job_t *job)
         r = ask(q, &h);
     q->meta.status = (uint16_t)h.status;
     /* The request with the account and the header, before any of the body. */
+    if (!r && q->cookies) {
+        vault_wipe(q->data, (size_t)(q->area - q->data));
+        if (!svc_job_part(job, (int)h.cookies_size))
+            r = OS_FAILED_REQUEST;
+    }
     vault_wipe(q->data, (size_t)(q->area - q->data) + RULES_AREA);
     if (!r && moved(h.status) && rules_web(q->section)) {
         size_t n = strlen(h.location);
@@ -193,6 +201,8 @@ static int begin(const os_http_t *r, size_t stream)
         e = OS_DENIED;
     else
         e = rules_request(section, q->area, r, &s);
+    if (!e && r->flags & OS_HTTP_COOKIES && !stream)
+        e = OS_DENIED; /* They are a piece of their own. */
     if (e) {
         svc_job_finish();
         if (e == OS_UNCONFIGURED)
@@ -210,6 +220,7 @@ static int begin(const os_http_t *r, size_t stream)
     q->limit = r->limit;
     q->stream = stream;
     q->account = r->flags & OS_HTTP_ACCOUNT;
+    q->cookies = r->flags & OS_HTTP_COOKIES;
     q->gzip = r->flags & OS_HTTP_GZIP;
     return OS_PENDING;
 }

@@ -122,6 +122,7 @@
   "card_ask": "asks to contact these servers:",
   "card_ask_again": "changed and asks to contact:",
   "card_ask_web": "any HTTPS website",
+  "card_ask_send": "send forms and cookies",
   "card_ask_server": "a server you set",
   "card_ask_new": "new",
   "card_ask_login": "account",

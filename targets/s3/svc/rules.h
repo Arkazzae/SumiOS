@@ -12,6 +12,9 @@
  *   H...            the same, and the auth header may go there
  *   a<Name>: <text> the auth header, with {field} and {user,password:basic}
  *
+ * Web access is h* instead of all these, and h+ behind it for an app that
+ * may also send.
+ *
  * The account file is text, and part of it is secret:
  *
  *   agreed <SHA-256 of the section, 64 digits>
@@ -64,9 +67,14 @@ bool svc_url_split(const char *url, bool *tls, char *host, uint16_t *port, const
  * rule. Everything below takes a section that passed. */
 size_t rules_section(const char *section, size_t room);
 
-/* h* and the final terminator, alone. Always requires explicit consent.
- * Never accompanied by an account or app-supplied headers. */
+/* h* alone, or h* and h+. Always requires explicit consent. Never
+ * accompanied by an account. */
 bool rules_web(const char *section);
+/* h* and h+: the app may also send forms and cookies. The word is part of
+ * the section, so it is part of the digest that the owner agreed to: a yes
+ * to reading is never a yes to this, and an app that says only h* keeps
+ * its limits. */
+bool rules_sends(const char *section);
 
 /* Only hosts by name that get nothing of the owner's: no field, no host
  * that the owner sets and no auth header. */

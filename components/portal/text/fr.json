@@ -608,6 +608,7 @@
   "accMoved": "L’app ou son serveur a changé. Rouvrez son formulaire et tapez de nouveau le mot de passe.",
   "accAnd": [" et un serveur de votre choix", "un serveur de votre choix"],
   "accAnyWeb": "n’importe quel site HTTPS",
+  "accSends": "Elle peut envoyer ce que vous y saisissez et les cookies qui gardent votre session.",
   "accAndTo": [" et à un serveur de votre choix", "un serveur de votre choix"],
   "accAndOnly": [" et à votre serveur", "votre serveur"],
   "accMoreHosts": "Nouveaux serveurs : {list}.",

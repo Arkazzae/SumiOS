@@ -9,6 +9,9 @@ fields of its account and the header the system adds.
                 "auth": {"header": "Authorization", "value": "Bearer {token}",
                          "hosts": ["api.example.com"]}}
 
+    "network": {"web": true}                    read any HTTPS site
+    "network": {"web": true, "send": true}      and send forms and cookies
+
 build.py puts the section into the package. The simulator and the tests take the C array.
 targets/s3/svc/rules.h describes the section and reads it on the device.
 """
@@ -121,8 +124,11 @@ def pack(info):
         return b""
     network = info["network"]
     # A separate, consent-only permission, never a wildcard inside a host list.
-    if isinstance(network, dict) and set(network) == {"web"} and network["web"] is True:
-        return b"h*\0\0"
+    # "send" is a word of its own: the owner reads it, and agreeing to "web" alone never covers it.
+    if isinstance(network, dict) and "web" in network:
+        if set(network) - {"web", "send"} or any(word is not True for word in network.values()):
+            raise Refused('"web" goes alone or with "send", and both can only be true')
+        return b"h*\0h+\0\0" if "send" in network else b"h*\0\0"
     known('"network"', network, KEYS)
     fields = fields_of(network["account"]) if "account" in network else {}
     hosts = host_list('"hosts"', network.get("hosts"))
@@ -146,8 +152,9 @@ def pack(info):
 def unpack(section):
     """What app.json says for a section that starts `section`, the other way round. Refuses bytes
     that pack() would not have made."""
-    if section.startswith(b"h*\0\0"):
-        return {"web": True}
+    for network in ({"web": True}, {"web": True, "send": True}):
+        if section.startswith(pack({"network": network})):
+            return network
     end = section.find(b"\0\0")
     parts = [part.decode("ascii", "replace") for part in section[:max(end, 0)].split(b"\0")]
     of = {letter: [part[1:] for part in parts if part[:1] == letter] for letter in "fhHa"}

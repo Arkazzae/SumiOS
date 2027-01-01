@@ -651,6 +651,7 @@
   "accMoved": "The app or its server changed. Open its form again and type the password again.",
   "accAnd": [" and a server you set", "a server you set"],
   "accAnyWeb": "any HTTPS website",
+  "accSends": "It may send what you fill in there, and cookies that keep you signed in.",
   "accAndTo": [" and to a server you set", "a server you set"],
   "accAndOnly": [" and the server you set", "the server you set"],
   "accMoreHosts": "New servers: {list}.",

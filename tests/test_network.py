@@ -48,6 +48,8 @@ GOOD = [
      "auth": {"header": "X", "value": "{key}" + "x" * (network.AUTH_TEXT - 8)}},
 ]
 
+WEB = [{"web": True}, {"web": True, "send": True}]
+
 
 def auth(**change):
     return dict(FULL, auth=dict(FULL["auth"], **change))
@@ -101,9 +103,22 @@ class Network(unittest.TestCase):
         self.assertEqual(network.pack({"network": manifest}), b"h*\0\0")
         self.assertEqual(network.unpack(b"h*\0\0"), manifest)
         for obj in ({"web": False}, {"web": 1}, {"hosts": ["*"]},
-                    {"web": True, "account": "token"}, {"web": True, "hosts": ["a.example"]}):
+                    {"web": True, "account": "token"}, {"web": True, "hosts": ["a.example"]},
+                    {"send": True}, {"web": True, "send": False}, {"web": True, "send": 1},
+                    {"web": False, "send": True}, {"hosts": ["a.example"], "send": True},
+                    {"web": True, "send": True, "hosts": ["a.example"]}):
             with self.assertRaises(network.Refused):
                 network.pack({"network": obj})
+
+    def test_send_is_a_word_of_its_own(self):
+        manifest = {"web": True, "send": True}
+        self.assertEqual(network.pack({"network": manifest}), b"h*\0h+\0\0")
+        self.assertEqual(network.unpack(b"h*\0h+\0\0code"), manifest)
+        # The device asks again when the section changes, so the two are never the same.
+        self.assertNotEqual(network.pack({"network": manifest}), network.pack({"network": {"web": True}}))
+        for section in (b"h+\0\0", b"h*\0h+", b"h*\0h+\0", b"h*\0h+\0ha\0\0", b"h*\0H+\0\0"):
+            with self.subTest(section), self.assertRaises(network.Refused):
+                network.unpack(section)
 
     def test_the_section(self):
         self.assertEqual(network.pack({"id": "x"}), b"")
@@ -130,7 +145,7 @@ class Network(unittest.TestCase):
             subprocess.run([os.environ.get("CC", "cc"), "-std=c17", "-D_DEFAULT_SOURCE",
                             f"-I{ROOT / 'sdk' / 'include'}", "-o", str(work / "reader"),
                             str(work / "reader.c")], check=True)
-            sections = [network.pack({"network": value}) for value in GOOD]
+            sections = [network.pack({"network": value}) for value in GOOD + WEB]
             # The same hosts by hand, past the builder: the device refuses them by itself.
             sections += [b"fserver\0h" + host.encode() + b"\0\0" for host in HOSTS if host != "A.example"]
             files = []
@@ -140,7 +155,7 @@ class Network(unittest.TestCase):
             sizes = subprocess.run([str(work / "reader"), *map(str, files)], check=True, text=True,
                                    stdout=subprocess.PIPE).stdout.split()
             for i, section in enumerate(sections):
-                self.assertEqual(int(sizes[i]), len(section) if i < len(GOOD) else 0, section)
+                self.assertEqual(int(sizes[i]), len(section) if i < len(GOOD + WEB) else 0, section)
 
     def test_the_c_array(self):
         self.assertEqual(network.c_array(b"ha\0\0"),

@@ -273,6 +273,8 @@ static const char *name(const char *host)
 {
     if (host[1] == '*')
         return s3_text(TEXT_CARD_ASK_WEB);
+    if (host[1] == '+')
+        return s3_text(TEXT_CARD_ASK_SEND);
     return host[1] == '{' ? s3_text(TEXT_CARD_ASK_SERVER) : host + 1;
 }
 

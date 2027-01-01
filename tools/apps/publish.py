@@ -238,7 +238,7 @@ def hosts_and_account(data, header, where):
     if not network:
         raise Refused(f"{where} has its network section outside its place")
     if network.get("web"):
-        return {"web": True}
+        return network
     long = [host for host in network["hosts"] if len(host) > TEXT_MAX]
     if long:
         raise Refused(f"{where} has a host of {len(long[0])} bytes with its port, and the index "

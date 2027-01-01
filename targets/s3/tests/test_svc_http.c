@@ -875,6 +875,134 @@ static void web_redirects(void)
     type_account(ACCOUNT);
 }
 
+/* Cookies and forms, for an app that declares them. */
+static void sends(void)
+{
+    static const char web[] = "h*\0h+\0", reads[] = "h*\0";
+    char work[RULES_ACCOUNT];
+#define FORM "Content-Type: application/x-www-form-urlencoded\r\n"
+    os_http_t form = {.method = "POST", .url = A "/in", .headers = "Cookie: id=7\r\nOrigin: " A "\r\n" FORM,
+                      .body = "user=ala&pass=" TOKEN, .length = 14 + sizeof TOKEN - 1, .limit = 2048,
+                      .flags = OS_HTTP_COOKIES};
+    /* A yes to reading, and then the app declares more: it sends nothing until the owner says yes again. */
+    missing = true;
+    REQUIRE(access_agree("shop", reads, sizeof reads, work));
+    declares = web;
+    declares_size = sizeof web;
+    CHECK_EQ(os_http_stream(&form, 1 << 20), OS_DENIED);
+    CHECK_EQ(get(A "/0", 0), OS_DENIED);
+    /* The other way round: what it no longer declares it no longer may. */
+    REQUIRE(access_agree("shop", web, sizeof web, work));
+    declares = reads;
+    declares_size = sizeof reads;
+    CHECK_EQ(os_http_stream(&form, 1 << 20), OS_DENIED);
+    REQUIRE(access_agree("shop", reads, sizeof reads, work));
+    CHECK_EQ(os_http_stream(&form, 1 << 20), OS_DENIED);
+    form.method = "GET";
+    form.headers = form.body = NULL;
+    form.length = 0;
+    CHECK_EQ(os_http_stream(&form, 1 << 20), OS_DENIED); /* Nor see cookies. */
+    CHECK_EQ(shared->connections, 0);
+    declares = web;
+    declares_size = sizeof web;
+    REQUIRE(access_agree("shop", web, sizeof web, work));
+
+    /* A form, its cookies on a redirect, and where that leads. The request is gone from the page
+     * before the app gets anything, and no piece of it is in the answer. */
+    form.method = "POST";
+    form.headers = "Cookie: id=7\r\nOrigin: " A "\r\n" FORM;
+    form.body = "user=ala&pass=" TOKEN;
+    form.length = 14 + sizeof TOKEN - 1;
+    raw(0, "POST a.example.test/in", SEND, "HTTP/1.1 303 See Other\r\nSet-Cookie:  sid=abc; Path=/; HttpOnly \r\n"
+        "Location: /home\r\nset-cookie: b=2\r\nSet-Cookie:\r\nContent-Length: 0\r\n\r\n", NULL, 0);
+    fresh();
+    CHECK_EQ(os_http_stream(&form, 1 << 20), OS_PENDING);
+    CHECK_EQ(finish_read(), 31);
+    CHECK_EQ(meta.status, 303);
+    CHECK(!memcmp(out, "sid=abc; Path=/; HttpOnly\nb=2\n\n", 31));
+    CHECK(!traces());
+    CHECK_EQ(finish_read(), strlen(A "/home"));
+    CHECK(!memcmp(out, A "/home", strlen(A "/home")));
+    CHECK_EQ(finish_read(), 0);
+    CHECK(strstr(shared->request, "\r\nCookie: id=7\r\nOrigin: " A "\r\n" FORM "\r\nuser=ala&pass=" TOKEN));
+    CHECK(strstr(shared->request, "\r\nContent-Length: 26\r\n"));
+    CHECK(strstr(shared->request, "\r\nAccept-Encoding: identity\r\n"));
+    CHECK(strstr(shared->request, "\r\nUser-Agent: Mozilla/5.0 (compatible; SumiBrowser; SumiOS)\r\n"));
+    settled();
+
+    /* The same for a compressed page: the cookies are text before it, and every byte of it arrives as it
+     * was sent, those that look like an end of the cookies too. */
+    static unsigned char packed[5000];
+    for (size_t i = 0; i < sizeof packed; ++i)
+        packed[i] = (unsigned char)(i % 7 ? i * 31 >> 3 : '\n');
+    memcpy(packed, "\x1f\x8b\x08\0\n\n", 6);
+    form.flags = OS_HTTP_COOKIES | OS_HTTP_GZIP;
+    raw(0, "POST a.example.test/in", SEND, "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nSet-Cookie: sid=new\r\n"
+        "Content-Type: text/html\r\nContent-Length: 5000\r\n\r\n", packed, sizeof packed);
+    fresh();
+    CHECK_EQ(os_http_stream(&form, 1 << 20), OS_PENDING);
+    CHECK(finish_read() == 9 && !memcmp(out, "sid=new\n\n", 9));
+    CHECK(meta.status == 200 && !strcmp(meta.type, "text/html") && !traces());
+    size_t got = 0;
+    for (int n; (n = finish_read()) != 0; got += (size_t)n) {
+        REQUIRE(n > 0 && n <= 2048 && got + (size_t)n <= sizeof packed);
+        CHECK(!memcmp(out, packed + got, (size_t)n));
+    }
+    CHECK_EQ(got, sizeof packed);
+    CHECK(strstr(shared->request, "\r\nAccept-Encoding: gzip\r\n"));
+    CHECK(strstr(shared->request, "\r\nCookie: id=7\r\nOrigin: " A "\r\n" FORM "\r\nuser=ala&pass=" TOKEN));
+    settled();
+    redirect(0, "POST a.example.test/in", "303 See Other", "/home");
+    fresh();
+    CHECK_EQ(os_http_stream(&form, 1 << 20), OS_PENDING);
+    CHECK(finish_read() == 1 && out[0] == '\n');
+    CHECK(finish_read() == strlen(A "/home") && !memcmp(out, A "/home", strlen(A "/home")));
+    CHECK_EQ(finish_read(), 0);
+    settled();
+
+    /* Without cookies there is still the empty line, and then the body. */
+    os_http_t plain = {.method = "GET", .url = A "/", .limit = 2048, .flags = OS_HTTP_COOKIES};
+    answer(0, "GET a.example.test/", "200 OK", "text");
+    fresh();
+    CHECK_EQ(os_http_stream(&plain, 1 << 20), OS_PENDING);
+    CHECK(finish_read() == 1 && out[0] == '\n');
+    CHECK(finish_read() == 4 && !memcmp(out, "text", 4));
+    CHECK_EQ(finish_read(), 0);
+    settled();
+    CHECK_EQ(os_http(&plain), OS_DENIED); /* They need a piece of their own. */
+
+    /* Lines longer than the buffer are passed over, and a cookie that does not fit is left out
+     * whole. The head is longer than 2 KB in all. */
+    static char head[REPLY_MAX];
+    size_t n = (size_t)sprintf(head, "HTTP/1.1 200 OK\r\nContent-Security-Policy: %04500d\r\nSet-Cookie: big=%01900d\r\n"
+                               "Set-Cookie: last=%0200d\r\nSet-Cookie: tiny=1\r\nSet-Cookie: wide=%03000d\r\n"
+                               "Content-Length: 2\r\n\r\nok", 0, 0, 0, 0);
+    raw(0, "GET a.example.test/", SEND, head, NULL, 0);
+    fresh();
+    CHECK_EQ(os_http_stream(&plain, 1 << 20), OS_PENDING);
+    CHECK_EQ(finish_read(), 1905 + 7 + 1);
+    CHECK(!memcmp(out, "big=0", 5) && !memcmp((char *)out + 1905, "tiny=1\n\n", 8));
+    CHECK(finish_read() == 2 && !memcmp(out, "ok", 2));
+    CHECK_EQ(finish_read(), 0);
+    settled();
+
+    /* What hides where the body ends. */
+    static const char *const bad[] = {
+        "Content-Length: %03000d\r\n", "Transfer-Encoding: %03000d\r\n", "%03000d: x\r\n", "%03000d\r\n",
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        n = (size_t)sprintf(head, "HTTP/1.1 200 OK\r\n");
+        n += (size_t)snprintf(head + n, sizeof head - n, bad[i], 0);
+        strcpy(head + n, "\r\nok");
+        raw(0, "GET a.example.test/", SEND, head, NULL, 0);
+        CHECK_EQ(get(A "/", 0), OS_FAILED_REQUEST);
+        settled();
+    }
+    declares = section;
+    declares_size = sizeof section;
+    type_account(ACCOUNT);
+}
+
 static void redirects(void)
 {
 #define WITH " [Bearer " TOKEN "]\n"
@@ -1306,6 +1434,7 @@ int main(void)
     redirects();
     heads();
     web_redirects();
+    sends();
     failures();
     one_job();
     stops();

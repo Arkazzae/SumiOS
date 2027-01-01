@@ -379,7 +379,16 @@ static void words(void)
         DECLARE("h*\0");
         CHECK(!opened() && shown()->hosts == 1 && !shown()->account);
         CHECK(!strcmp(name(shown()->host[0]), s3_text(TEXT_CARD_ASK_WEB)));
+        CHECK(press(S3_KEY_ENTER) && agreed());
+        /* The app reads and now wants to send too: the yes from before does not count, and the
+         * page says what is new. */
+        DECLARE("h*\0h+\0");
+        CHECK(!opened() && shown()->state == CHANGED && shown()->hosts == 2);
+        CHECK(host(0, "h+", NEW_HOST) && host(1, "h*", 0) && !begin(shown(), 0));
+        CHECK(!strcmp(name(shown()->host[0]), s3_text(TEXT_CARD_ASK_SEND)));
+        draw(0);
         CHECK(press(S3_KEY_ESC) && !agreed());
+        CHECK(!opened() && press(S3_KEY_ENTER) && agreed());
         DECLARE("fserver\0hcdn.example.com\0");
         CHECK(!opened() && press(S3_KEY_ENTER) && formed());
         DECLARE("fserver\0ftoken*\0H{server}\0hcdn.example.com\0aX-Key: {token}\0");

@@ -712,6 +712,13 @@ static void ordinary(void)
     CHECK(everyone(0, false, "new"));
     CHECK(agree_file(0) && everyone(0, true, "agreed"));
     CHECK(portal_does("browser", "withdraw") && everyone(0, false, "new"));
+    /* Agreeing to read is not agreeing to send. */
+    CHECK(agree_file(0) && everyone(0, true, "agreed"));
+    PACK(0, "browser", "h*\0h+\0")->genuine = true;
+    CHECK(everyone(0, false, "changed"));
+    CHECK(agree_file(0) && everyone(0, true, "agreed"));
+    PACK(0, "browser", "h*\0")->genuine = true;
+    CHECK(everyone(0, false, "changed"));
 
     static const char typed[] = "server=nas.example.org\ntoken*=t0psecret\n";
     fresh();

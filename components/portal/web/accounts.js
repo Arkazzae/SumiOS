@@ -13,7 +13,8 @@ import { SERVICES } from './services.js'
 // The strings of a section, as targets/s3/svc/rules.h describes them.
 function readSection(parts) {
   const of = letter => parts.filter(p => p[0] === letter).map(p => p.slice(1))
-  return { fields: of('f'), allowed: of('H'), others: of('h'), auth: of('a')[0] }
+  return { fields: of('f'), allowed: of('H'), others: of('h').filter(host => host !== '+'), auth: of('a')[0],
+    sends: parts.includes('h+') }
 }
 const setBy = host => host[0] === '{'
 const plain = field => field.replace(/[?!*]/g, '')
@@ -33,6 +34,7 @@ function changes(now, before) {
   const without = (a, b) => a.filter(x => !b.includes(x))
   const add = (key, list, show) => { if (list.length) lines.push(t(key, { list: show(list) })) }
   const labels = list => list.map(fieldName).join(', ')
+  if (now.sends && !before.sends) lines.push(t('accSends'))
   add('accMoreHosts', without(hosts(now), hosts(before)), words)
   add('accLessHosts', without(hosts(before), hosts(now)), words)
   add('accMoreFields', without(names(now), names(before)), labels)
@@ -126,6 +128,7 @@ export function makeAccounts(panel) {
     if (a.state === 'changed')
       out.push(p(t('accChanged')), ...(a.before ? changes(s, readSection(a.before)).map(p) : []))
     out.push(p(t('accConnects', { list: hostWords(hosts, t('accAndTo')) })))
+    if (s.sends && a.state !== 'changed') out.push(p(t('accSends')))
     if (official) out.push(p(t('accOfficial')))
     if (s.auth && s.fields.some(f => f.includes('*')))
       out.push(p(s.others.length ? t('accSecrets', { list: hostWords(s.allowed, t('accAndOnly')) }) : t('accSecretsThere')))

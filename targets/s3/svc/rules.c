@@ -246,8 +246,8 @@ size_t rules_section(const char *section, size_t room)
         if (end == section + at)
             break;
     }
-    if (size == 4 && rules_web(section))
-        return size;
+    if (rules_web(section))
+        return size == (rules_sends(section) ? 7 : 4) ? size : 0;
     const char *p = section;
     unsigned fields = 0, hosts = 0, allowed = 0;
     for (; *p == 'f'; p = next(p)) {
@@ -273,9 +273,19 @@ size_t rules_section(const char *section, size_t room)
     return !*p && hosts && auth == !!allowed ? size : 0;
 }
 
+static bool reads(const char *section)
+{
+    return section[0] == 'h' && section[1] == '*' && !section[2];
+}
+
+bool rules_sends(const char *section)
+{
+    return reads(section) && section[3] == 'h' && section[4] == '+' && !section[5] && !section[6];
+}
+
 bool rules_web(const char *section)
 {
-    return section[0] == 'h' && section[1] == '*' && !section[2] && !section[3];
+    return reads(section) && (!section[3] || rules_sends(section));
 }
 
 bool rules_fixed(const char *section)
@@ -507,6 +517,35 @@ static bool good_lines(const char *p, const char *auth, size_t auth_size)
     return true;
 }
 
+/* What an app that sends may say beside the URL: a cookie, and with a POST the type of a form and
+ * the page that the form is on, which servers check against forged forms. Each once, and nothing
+ * else, so the permission stays what its name says. */
+static bool sent_lines(const char *p, bool post)
+{
+    static const char form[] = "application/x-www-form-urlencoded", tls[] = "https://";
+    enum { COOKIE = 1, TYPE = 2, ORIGIN = 4 };
+    int seen = 0;
+    while (*p) {
+        size_t n = token_size(p), size = 0, name;
+        uint16_t port;
+        int line = same(p, n, "cookie") ? COOKIE : same(p, n, "content-type") ? TYPE
+                 : same(p, n, "origin") ? ORIGIN : 0;
+        if (!line || seen & line || p[n] != ':' || p[n + 1] != ' ')
+            return false;
+        seen |= line;
+        p += n + 2;
+        while (visible(p[size]))
+            ++size;
+        if (!size || p[size] != '\r' || p[size + 1] != '\n' ||
+            (line == TYPE && !same(p, size, form)) ||
+            (line == ORIGIN && (size < sizeof tls || memcmp(p, tls, sizeof tls - 1) ||
+                                !rules_host(p + sizeof tls - 1, size - sizeof tls + 1, &name, &port))))
+            return false;
+        p += size + 2;
+    }
+    return post ? seen & TYPE : !(seen & ~COOKIE);
+}
+
 bool rules_has(const char *lines, const char *name)
 {
     while (*lines) {
@@ -548,13 +587,17 @@ int rules_request(const char *section, const char *account, const os_http_t *r, 
     size_t m = 0;
     while (m < 6 && strcmp(methods[m], r->method))
         ++m;
-    if (m == 6 || (m < 2 && r->length) || r->flags & ~(uint32_t)(OS_HTTP_ACCOUNT | OS_HTTP_GZIP))
+    bool web = rules_web(section), sends = rules_sends(section);
+    uint32_t flags = OS_HTTP_GZIP | (sends ? OS_HTTP_COOKIES : web ? 0 : OS_HTTP_ACCOUNT);
+    if (m == 6 || (m < 2 && r->length) || r->flags & ~flags)
         return OS_DENIED;
-    if (rules_web(section) && (m > 1 || r->flags & OS_HTTP_ACCOUNT || sizes->lines))
+    if (web && (sends ? m > 2 || !sent_lines(r->headers ? r->headers : "", m == 2) : m > 1 || sizes->lines))
         return OS_DENIED;
     int found = rules_url(section, account, r->url);
     if (found == RULES_NO)
         return OS_DENIED;
+    if (web)
+        return 0;
     const char *auth = "";
     if (r->flags & OS_HTTP_ACCOUNT) {
         auth = section;

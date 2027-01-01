@@ -151,7 +151,9 @@ static bool printable(const char *p, const char *end)
     return true;
 }
 
-static bool field(svc_http_t *h, const char *name, const char *colon, const char *v, const char *end)
+/* `part`: the line goes on past `end`. */
+static bool field(svc_http_t *h, const char *name, const char *colon, const char *v, const char *end,
+                  bool part)
 {
     svc_conn_t *c = h->conn;
     trim(&v, &end);
@@ -191,6 +193,15 @@ static bool field(svc_http_t *h, const char *name, const char *colon, const char
         for (size_t i = 0; i < n; ++i)
             h->request.type[i] = svc_lower(v[i]);
         h->request.type[n] = 0;
+    } else if (h->request.cookies && same(name, colon, "set-cookie")) {
+        /* All of it or nothing: half a cookie could be a wrong one. It goes before the last LF. */
+        char *at = h->request.cookies + h->cookies_size - 1;
+        size_t n = (size_t)(end - v);
+        if (!part && n && n < h->request.cookies_room - h->cookies_size) {
+            memcpy(at, v, n);
+            at[n] = at[n + 1] = '\n';
+            h->cookies_size += n + 1;
+        }
     }
     return true;
 }
@@ -203,6 +214,9 @@ static void forget_head(svc_http_t *h)
     h->conn->location[0] = 0;
     if (h->request.type)
         h->request.type[0] = 0;
+    h->cookies_size = 0;
+    if (h->request.cookies)
+        h->request.cookies[h->cookies_size++] = '\n';
 }
 
 /* HTTP-version SP 3DIGIT SP [reason] (RFC 9112 section 4). */
@@ -269,7 +283,7 @@ static int read_head(svc_http_t *h)
             const char *colon = p;
             while (colon < end && svc_token_char(*colon))
                 ++colon;
-            if (colon == p || colon == end || *colon != ':' || !field(h, p, colon, colon + 1, end))
+            if (colon == p || colon == end || *colon != ':' || !field(h, p, colon, colon + 1, end, !eol))
                 return SVC_FAILED;
         }
         rest = !eol;
