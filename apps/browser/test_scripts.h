@@ -16,11 +16,17 @@ static void runs(void)
     CHECK_EQ(mind->mode, READ_VIEW);
 }
 
+static void waits_for(const char *start)
+{
+    for (int i = 0; i < 50 && !starts(sent(), start); i++)
+        stage_wait(10);
+    CHECK(starts(sent(), start));
+}
+
 /* Answers what is asked for, which has to be `url`. */
 static void gives(const char *url, const char *type, const char *text)
 {
-    for (int i = 0; i < 50 && strcmp(sent(), url); i++)
-        stage_wait(10);
+    waits_for(url);
     CHECK(!strcmp(sent(), url));
     stage_http_text(200, type, text);
 }
@@ -155,6 +161,62 @@ static void scripts_more(void)
     CHECK(mind->mode == READ_VIEW && mind->now.run == SCRIPTS_RAN && mind->now.rounds == ROUNDS);
     CHECK(mind->now.named == 4 && mind->now.asked == 3);
     CHECK(!strcmp(mind->row[0].text, T(SCRIPTS)));
+}
+
+/* What a script asks for comes before the page runs again, with the same chance and the same time.
+ * Only the site of the page gets its cookies, and a script hears of a status such as 404. */
+static void scripts_data(void)
+{
+    open_camp();
+    press('j');
+    gives("https://camp.example/camp.js", "text/javascript",
+          "let says = t => { var p = document.createElement('p'); p.textContent = t; "
+          "document.body.appendChild(p) };"
+          "async function camp() { let r = await fetch('/dane?t=' + Date.now() + '&r=' + "
+          "Math.random()), d = await r.json(); says(d.wolne + ' wolne miejsca, ' + r.status);"
+          "r = await fetch('https://pogoda.example/dzis'); says(r.status + ' ' + r.ok + ' ' + "
+          "await r.text());"
+          "try { await fetch('https://www.google-analytics.com/g') } catch (e) { says(e.name) } }"
+          "camp();");
+    runs();
+    CHECK(mind->now.run == WITH_SCRIPTS && mind->now.rounds == 1 && mind->now.named == 2);
+    waits_for("https://camp.example/dane?t=");
+    CHECK(strstr(sent(), "&r=0.") && strstr(stage_http_sent(NULL)->headers, "id=7"));
+    stage_http_text(200, "application/json; charset=utf-8", "{\"wolne\": 2}");
+    runs();
+    CHECK(mind->now.run == WITH_SCRIPTS && mind->now.rounds == 2 && mind->now.named == 3);
+    waits_for("https://pogoda.example/dzis");
+    CHECK(!*stage_http_sent(NULL)->headers);
+    int before = streams;
+    stage_http_text(404, "text/html", "nie ma");
+    runs();
+    stage_wait(600);
+    CHECK_EQ(streams, before);
+    CHECK(mind->now.run == SCRIPTS_RAN && mind->now.rounds == 3 && mind->now.worn);
+    static const char *const says[] = {"2 wolne miejsca, 200", "404 false nie ma", "TypeError"};
+    for (int i = 0; i < 3; i++) {
+        web_row_t row = {0};
+        CHECK(read_rows(&mind->now, mind->now.count - 3 + i, 1, &row));
+        CHECK(!strcmp(row.text, says[i]));
+    }
+
+    /* The third time is the last one, and then a request fails. So does one without an answer. */
+    open_camp();
+    press('j');
+    gives("https://camp.example/camp.js", "text/javascript",
+          "(async () => { let i = 1; try { for (;; i++) await fetch('/' + i) } catch (e) { "
+          "var p = document.createElement('p'); p.textContent = 'Koniec na ' + i; "
+          "document.body.appendChild(p) } })()");
+    runs();
+    gives("https://camp.example/1", "", "");
+    runs();
+    gives("https://camp.example/2", "", "x");
+    runs();
+    stage_wait(600);
+    web_row_t last = {0};
+    CHECK(mind->now.run == SCRIPTS_RAN && mind->now.rounds == ROUNDS);
+    CHECK(read_rows(&mind->now, mind->now.count - 1, 1, &last));
+    CHECK(!strcmp(last.text, "Koniec na 3"));
 }
 
 /* Opens the camp and asks for its scripts, which come as `text`. */

@@ -5,8 +5,8 @@
  * here it is laid out like one that has just come.
  *
  * A page that is empty without its scripts gets them on its own, any other when somebody asks. What
- * scripts ask for while they run is not there. It is noted in the file, and a page that is still
- * empty runs once more from its start with that as well. */
+ * scripts ask for while they run is not there. It is noted in the file, and the page runs once more
+ * from its start with that as well: one that is still empty for a script, and any for data. */
 #pragma once
 
 enum {
@@ -80,7 +80,7 @@ static bool scripts_back(browser_t *b)
     if (os_kept(k, sizeof *k) != sizeof *k)
         return false;
     uint32_t made = k->made;
-    bool left = k->left;
+    bool left = k->left, again = k->again;
     b->now = k->now;
     memcpy(b->past, k->past, sizeof b->past);
     b->jar = k->jar;
@@ -90,7 +90,10 @@ static bool scripts_back(browser_t *b)
     erase(k, sizeof *k);
     if (left)
         show_page(b);
-    else if (!made || !pictures_read(&b->now, b->picture))
+    else if (again) {
+        b->now.run = WITH_SCRIPTS;
+        restore(b);
+    } else if (!made || !pictures_read(&b->now, b->picture))
         scripts_failed(b);
     else {
         web_page_t *p = &b->loading;

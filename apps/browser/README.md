@@ -42,9 +42,10 @@ A page that is empty without its scripts runs them by itself. On any other page 
 Scripts run once, when the page opens. After that the page is like any other: links and forms work, and a button that only a script knows does nothing.
 
 - **What they can do.** Change the text and the form of the page. They get the clock, the zone and the address of the page. Timers work, without waiting for them.
-- **What they cannot do.** Scripts have no network. They cannot read or set cookies, save anything, open another page or send a form.
-- **What they do not know.** Async functions, generators, `import`, `Proxy` and typed arrays. Pages made with React, Preact, jQuery or Backbone can start, and those with Vue 3 or Svelte 5 cannot.
-- **What comes.** Up to 24 scripts with 768 KB each and about 2 MB together. They come over HTTPS like the page, and only those from its own site get its cookies. Scripts of the large services for statistics and ads stay away, as they would do nothing here but take time. While the browser is open they are in free flash and in a temporary file on the card.
+- **Data.** A script can load data with `fetch` or `XMLHttpRequest`, up to 768 KB at a time. There is no network while scripts run, so the browser notes what they ask for, fetches it and runs the scripts again from their start. They can do that twice, and what they ask for after that fails. An address counts as one of the 24 scripts. Only the site of the page gets its cookies with such a request. Any other site is asked without them, and the script may read the answer even if that site would forbid it in a browser on a computer.
+- **What they cannot do.** Send data, other than in an address. They cannot read or set cookies, save anything, open another page or send a form.
+- **What they do not know.** `import`, `with`, `Proxy` and typed arrays. Pages made with React, Preact, jQuery, AngularJS or Backbone can start, and those with Vue 3 or Svelte 5 cannot.
+- **What comes.** Up to 24 scripts with 768 KB each and about 2 MB together. They come over HTTPS like the page, and only those from its own site get its cookies. Scripts of the large services for statistics and ads stay away, as they would do nothing here but take time. While the browser is open they are in a temporary file on the card and in flash, as far as it is free. One that finds no room there is left out, and the page runs without it. So with fewer apps on the device larger pages work.
 
 [How the machine works](js_engine.md), with what it knows of the language.
 

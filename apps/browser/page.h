@@ -97,7 +97,8 @@ typedef struct {
      * and asked: scripts with an address, and how many of those were asked for. */
     uint8_t frame : 1, run : 2, rounds : 2;
     uint8_t letters, named, asked; /* letters: 255 for more. */
-    uint32_t code;                 /* Bytes of scripts that came. */
+    uint32_t code;                 /* Bytes of scripts and data that came. */
+    uint32_t seed, born; /* What the scripts take for chance and for the time when they began. */
     char url[ADDRESS], title[80]; /* Last, see past_t. */
 } web_page_t;
 

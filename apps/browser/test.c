@@ -1115,6 +1115,7 @@ int main(void)
     scripts_alone();
     scripts_asked();
     scripts_more();
+    scripts_data();
     scripts_fail();
     showcase();
     other_text();

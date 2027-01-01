@@ -23,6 +23,7 @@ typedef struct {
     struct {
         const char *text; /* NULL: it did not come. */
         uint32_t size, name;
+        uint16_t status; /* Of data, see sheet_t. */
     } code[SCRIPTS];
     int64_t began, before;  /* When the page began, and the last draw. */
     uint32_t at, left;      /* In the file, of the script or the page that is read. */
@@ -31,23 +32,30 @@ typedef struct {
     int stage, which, held; /* held: bytes in `out`. */
     bool drawn, over, full; /* over: all of the page was read. full: the card takes no more. */
     char piece[RUN_PIECE], out[RUN_OUT];
+    sheet_t sheet; /* What was looked up last. */
 } run_t;
 _Static_assert(sizeof(run_t) <= OS_STATE_MAX, "state beside the block");
 
 /* --- What the machine asks for --- */
 
+/* Chance and the clock are the same each time that the scripts of a page run. Else one that puts
+ * them into an address would ask for another one each time. */
 static uint32_t run_random(void *of_host)
 {
-    (void)of_host;
-    return os_random();
+    web_page_t *p = &((run_t *)of_host)->kept.now;
+    while (!p->seed)
+        p->seed = os_random();
+    return p->seed;
 }
 
 /* The clock goes on with the timers, which do not wait. */
 static double run_now(void *of_host)
 {
-    const run_t *r = of_host;
-    uint32_t since = utc();
-    return since ? since * 1000.0 + r->waited : (double)NAN;
+    run_t *r = of_host;
+    web_page_t *p = &r->kept.now;
+    if (!p->born)
+        p->born = utc();
+    return p->born ? p->born * 1000.0 + r->waited : (double)NAN;
 }
 
 static int run_zone(void *of_host, int64_t utc)
@@ -62,29 +70,65 @@ static uint32_t run_entity(void *of_host, const char *name)
     return entity(name);
 }
 
-/* One that is not there may come before the next time, see scripts_done(). */
+/* The same address can be a script and data. */
+static uint32_t run_name(const sheet_t *sheet)
+{
+    return hash(sheet->url, strlen(sheet->url), HASH_START) ^ sheet->data;
+}
+
+/* Which one of `code` has an address, or NONE. One that is not there is noted in the file and may
+ * come before the next time. */
+static int run_find(run_t *r, const char *src, size_t n, bool data)
+{
+    web_page_t *p = &r->kept.now;
+    sheet_t *sheet = &r->sheet;
+    char href[ADDRESS];
+    if (n >= sizeof href)
+        return NONE;
+    memcpy(href, src, n);
+    href[n] = 0;
+    memset(sheet, 0, sizeof *sheet);
+    sheet->data = data;
+    if (!address(sheet->url, p->url, href) || idle_script(sheet->url))
+        return NONE;
+    uint32_t name = run_name(sheet);
+    for (int i = 0; i < p->named; i++)
+        if (r->code[i].name == name)
+            return i;
+    if (p->named == SCRIPTS || !sheet_write(p, SHEETS + p->named, sheet))
+        return NONE;
+    r->code[p->named].name = name;
+    return p->named++;
+}
+
 static const char *run_script(void *of_host, const char *src, size_t n, size_t *size)
 {
     run_t *r = of_host;
+    int i = run_find(r, src, n, false);
+    *size = i == NONE ? 0 : r->code[i].size;
+    return i == NONE ? NULL : r->code[i].text;
+}
+
+static js_gets_t run_get(void *of_host, const char *src, size_t n, js_got_t *got)
+{
+    static const _Alignas(16) char nothing[JS_PAD];
+    run_t *r = of_host;
     web_page_t *p = &r->kept.now;
-    sheet_t sheet = {0};
-    char href[ADDRESS];
-    *size = 0;
-    if (n >= sizeof href)
-        return NULL;
-    memcpy(href, src, n);
-    href[n] = 0;
-    if (!address(sheet.url, p->url, href) || idle_script(sheet.url))
-        return NULL;
-    uint32_t name = hash(sheet.url, strlen(sheet.url), HASH_START);
-    for (int i = 0; i < p->named; i++)
-        if (r->code[i].name == name) {
-            *size = r->code[i].size;
-            return r->code[i].text;
-        }
-    if (p->named < SCRIPTS && sheet_write(p, SHEETS + p->named, &sheet))
-        r->code[p->named++].name = name;
-    return NULL;
+    int i = run_find(r, src, n, true);
+    if (i == NONE)
+        return JS_BROKEN;
+    if (i >= p->asked && p->rounds < ROUNDS && p->code < SCRIPTS_LIMIT) {
+        r->kept.again = true;
+        return JS_LATER;
+    }
+    bool empty = !r->code[i].size;
+    if (!r->code[i].status || (!empty && !r->code[i].text) || !sheet_read(p, SHEETS + i, &r->sheet))
+        return JS_BROKEN;
+    *got = (js_got_t){.text = empty ? nothing : r->code[i].text,
+                      .size = r->code[i].size,
+                      .type = r->sheet.type,
+                      .status = r->code[i].status};
+    return JS_GIVEN;
 }
 
 /* With the zeros behind it, which are more than flash adds. */
@@ -153,6 +197,7 @@ static const js_host_t run_host = {.random = run_random,
                                    .now = run_now,
                                    .zone = run_zone,
                                    .script = run_script,
+                                   .get = run_get,
                                    .keep = run_keep,
                                    .write = run_write,
                                    .copy = run_copy,
@@ -175,8 +220,9 @@ static void run_fetch(run_t *r)
             r->stage = LEAVING;
             return;
         }
-        r->code[r->which].name = hash(sheet.url, strlen(sheet.url), HASH_START);
+        r->code[r->which].name = run_name(&sheet);
         r->code[r->which].size = sheet.size;
+        r->code[r->which].status = sheet.status;
         r->at = sheet.from;
         r->left = sheet.size ? sheet.size + JS_PAD : 0;
         if (r->left && os_flash_start(r->left))
@@ -243,13 +289,16 @@ static void run_on(run_t *r, int64_t now)
     else if (took > LONG && r->steps > RUN_STEPS / 4)
         r->steps /= 2;
     if (now - r->began > RUN_TIME) {
+        r->kept.again = false;
         r->stage = WRITING;
         return;
     }
     /* A script that fails ends only itself. */
     js_state_t state = js_run(r->vm, r->steps);
-    if (state == JS_DEAD)
+    if (state == JS_DEAD) {
+        r->kept.again = false;
         r->stage = WRITING;
+    }
     if (state != JS_RAN)
         return;
     if (!r->over) {
@@ -282,7 +331,8 @@ static void run_step(run_t *r, int64_t now)
         run_on(r, now);
         break;
     case WRITING:
-        if (!js_write(r->vm, false) || !run_flush(r))
+        /* Nobody would see what is going to be made again. */
+        if (r->kept.again || !js_write(r->vm, false) || !run_flush(r))
             r->kept.made = 0;
         r->stage = LEAVING;
         break;
@@ -298,6 +348,7 @@ static void run_open(void *app, int64_t now)
     (void)now;
     os_kept(&r->kept, sizeof r->kept);
     r->kept.made = 0;
+    r->kept.again = false;
 }
 
 static void run_close(void *app)

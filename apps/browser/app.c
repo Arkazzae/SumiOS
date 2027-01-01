@@ -91,7 +91,8 @@ typedef struct {
     int depth;
     uint32_t made; /* Bytes of the page that the scripts made. They begin at `now.end`. */
     uint8_t serial;
-    bool left; /* Somebody pressed Esc. */
+    bool left;  /* Somebody pressed Esc. */
+    bool again; /* The scripts wait for data. Once it is there they run from their start. */
 } kept_t;
 _Static_assert(sizeof(kept_t) <= OS_KEPT_MAX, "what the browser takes along");
 
@@ -108,7 +109,8 @@ typedef struct {
     };
     const char *notice, *about; /* What went wrong, and the address it went wrong with. */
     os_file_t *converted;
-    bool script; /* What comes is a script and no style sheet. */
+    bool script; /* What comes is for the scripts and no style sheet. */
+    bool data;   /* It is no script either but what one asked for. */
     bool select_all, reload, was_home, saved;
     bool zipped; /* What comes is compressed. */
     bool plain; /* Somebody wants no colours of sites. */

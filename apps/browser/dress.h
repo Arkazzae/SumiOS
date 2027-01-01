@@ -21,9 +21,12 @@ enum { VARIABLES, VARIABLES_AGAIN, RULES, FITTING, ROWS };
 enum { PLAIN_LOOK = 1, OWN_LOOK = 2 }; /* In web_page_t.known. */
 enum { LOOK_SIZE = offsetof(web_page_t, pictures) + 1 };
 
-/* What the file says about one sheet or script. */
+/* What the file says about one sheet, one script or the data that a script asked for. */
 typedef struct {
     uint32_t from, size;
+    uint16_t status; /* Of data that came, or 0. */
+    bool data;
+    char type[29];
     char url[ADDRESS];
 } sheet_t;
 
@@ -322,10 +325,23 @@ static void sheet_end(browser_t *b, uint32_t from, uint32_t size)
         p->got++;
 }
 
+/* A script that asks for data hears how the server answered. */
+static void data_answer(browser_t *b, const os_http_meta_t *meta)
+{
+    web_page_t *p = current(b);
+    sheet_t sheet;
+    if (!b->data || !sheet_read(p, coming(b), &sheet))
+        return;
+    sheet.status = meta->status;
+    copy_text(sheet.type, sizeof sheet.type, meta->type);
+    sheet_write(p, coming(b), &sheet);
+}
+
 /* No more of it comes. Rules stand on their own, so the start of a sheet is a shorter one. That of
- * a script is none. */
+ * a script or of data is none. */
 static void sheet_cut(browser_t *b)
 {
+    data_answer(b, &(os_http_meta_t){0});
     sheet_end(b, current(b)->end, b->zipped || b->script ? 0 : b->packed);
 }
 
@@ -391,10 +407,20 @@ static void sheet_unpack(browser_t *b)
     unpack_t *u = &b->work.unpack;
     flow_t flow = unpack_step(u);
     uint32_t from = current(b)->end + b->packed;
-    if (flow == ENDED)
-        sheet_end(b, from, b->script && u->cut ? 0 : u->to - from);
-    else if (flow == FAILED)
+    if (flow == ENDED && !(b->script && u->cut))
+        sheet_end(b, from, u->to - from);
+    else if (flow != GOES_ON)
         sheet_cut(b);
+}
+
+/* Whether that is what was asked for. Data can be anything. */
+static bool good_answer(const browser_t *b, const os_http_meta_t *meta)
+{
+    if (b->data)
+        return meta->status >= 200;
+    return meta->status >= 200 && meta->status < 300 &&
+           (b->script ? !starts(meta->type, "text/html")
+                      : !*meta->type || starts(meta->type, "text/css"));
 }
 
 static void sheet_comes(browser_t *b, int64_t now)
@@ -419,16 +445,15 @@ static void sheet_comes(browser_t *b, int64_t now)
             os_cancel();
             sheet_end(b, 0, 0);
         }
-    } else if (n < 0 || meta.status < 200 || meta.status >= 300 ||
-               (b->script ? starts(meta.type, "text/html")
-                          : *meta.type && !starts(meta.type, "text/css")))
+    } else if (n < 0 || !good_answer(b, &meta))
         sheet_cut(b);
     else if (b->packed + (uint32_t)n > (b->script ? SCRIPT_LIMIT : SHEET_LIMIT))
         b->script ? sheet_cut(b) : sheet_whole(b);
-    else if (!n)
+    else if (!n) {
+        data_answer(b, &meta);
         sheet_whole(b);
-    else if (!os_seek(p->file, p->end + b->packed) ||
-             !os_write(p->file, b->work.in.piece, (size_t)n)) {
+    } else if (!os_seek(p->file, p->end + b->packed) ||
+               !os_write(p->file, b->work.in.piece, (size_t)n)) {
         stop_job(b);
         coming_ends(b);
     } else {
@@ -566,6 +591,7 @@ static void sheet_next(browser_t *b, bool script, int64_t now)
     b->hops = 0;
     b->heard = now;
     if (sheet_read(current(b), coming(b), &sheet)) {
+        b->data = sheet.data;
         strcpy(b->loading.url, sheet.url);
         sheet_ask(b);
     } else
