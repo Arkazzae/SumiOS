@@ -1731,10 +1731,18 @@ $(BUILD)/test_js: tests/test_js.c apps/browser/js.c apps/browser/js_scan.c apps/
 	$(CC) $(CFLAGS) $(SAN) -Iapps/browser -o $@ $(filter %.c,$^)
 
 # The machine that runs what the parser reads, with the cases that Node has answered before, and the
-# document that it has.
-$(BUILD)/test_js_run $(BUILD)/test_js_page: $(BUILD)/%: tests/%.c $(wildcard apps/browser/js*.[ch] tests/js/run/*) tests/test.h
+# document that it has. Numbers and dates go through what the device has for them, which knows less
+# than the computer's library.
+JS_ON_DEVICE = -include targets/s3/format.h -include targets/s3/decimal.h -Dsnprintf=s3_snprintf \
+               -Dstrtod=s3_strtod -Dstrtol=s3_strtol -Dstrtoul=s3_strtoul
+JS_ENGINE = $(patsubst apps/browser/%.c,$(BUILD)/js/%.o,$(wildcard apps/browser/js*.c))
+$(JS_ENGINE): $(BUILD)/js/%.o: apps/browser/%.c $(wildcard apps/browser/js*.h) targets/s3/format.h targets/s3/decimal.h
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(SAN) -Iapps/browser -o $@ $(filter-out tests/js/run/%,$(filter %.c,$^)) $(LDLIBS)
+	$(CC) $(CFLAGS) $(SAN) $(JS_ON_DEVICE) -c $< -o $@
+
+$(BUILD)/test_js_run $(BUILD)/test_js_page: $(BUILD)/%: tests/%.c $(JS_ENGINE) targets/s3/format.c targets/s3/decimal.c \
+                                                       $(wildcard tests/js/run/* tests/js/page/*) tests/test.h
+	$(CC) $(CFLAGS) $(SAN) -Iapps/browser -o $@ $< $(JS_ENGINE) targets/s3/format.c targets/s3/decimal.c $(LDLIBS)
 
 $(BUILD)/test_%: tests/test_%.c $(OBJECTS) $(HEADERS)
 	$(CC) $(CFLAGS) $(SAN) -o $@ $< $(OBJECTS) $(LDLIBS)

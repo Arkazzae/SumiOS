@@ -196,7 +196,8 @@ A package has at most 256 KB, so the engine is built for size. Bytes that it add
 | `async` functions and generators | +1,248 |
 | `fetch`, `XMLHttpRequest`, `AbortController` and reading JSON with less memory | +2,624 |
 | `document.cookie`, `FormData`, `getNamedItem` | +132 |
-| **Now** | **129,872** |
+| Digits for `toFixed` and `toPrecision`, as `snprintf` of the device has no `%f` | +488 |
+| **Now** | **130,360** |
 
 [js_small.h](js_small.h) holds the options for every file of the engine. What is behind it in a file is built for size. The steps themselves, further down in `js_run.c`, are not. A file without it works, but takes more bytes. The builder leaves out the padding in front of what gets jumped to, in all files of the engine but `js_run.c`. There it would save another 500 bytes, but the chip may need one more cycle for a jump to where no word begins, and the machine jumps at every step.
 
@@ -265,6 +266,7 @@ There is no assembly in the machine. A step takes about 15 instructions, 4 of th
 
 - `make test` runs [test_js_run.c](../../tests/test_js_run.c): the cases in `tests/js/run` against what Node printed for them, in blocks from 8 KB on, and scripts that try to use up time, depth or memory. After a change to a case, write its `.txt` again with `node tests/js/in_node.js tests/js/run/NAME.js > tests/js/run/NAME.txt`. It takes only files from there, as they run with your rights, and a case that throws in Node gets no answer.
 - [test_js_page.c](../../tests/test_js_page.c) does the same for the document: HTML of all kinds read in pieces of any size and written twice, the pages in `tests/js/page` against what they have to print and leave, a page written while its scripts are halfway in blocks from 8 KB on, clicks, and answers of the web with all kinds of bytes. Node has no document, so those answers were checked by hand.
+- Both are built with the `snprintf` and `strtod` of the device. Those know less than the ones of a computer, where a format that the device lacks would go unnoticed.
 - The rest needs a build of [machine.c](../../tests/js/machine.c), which runs files:
 
 ```sh

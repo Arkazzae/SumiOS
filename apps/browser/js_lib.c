@@ -1193,9 +1193,71 @@ FUNCTION(number_text)
     return in_base(vm, x, (unsigned)base);
 }
 
+/* The digits of x in `out`, without zeros in front and rounded, of two that are as near to the
+ * larger one: `count` digits, or with `behind` as many as stand up to that place behind the point.
+ * `point`: how many of them are in front of it, less than 0 for zeros behind it. snprintf of the
+ * device has no %f and ends at 17 digits. */
+enum { EXACT = 320 };
+static int exact(double x, char out[EXACT], int count, bool behind, int *point)
+{
+    /* x with all its bits. The point is in front of w[WHOLE], and the last bit is 2^-1088. */
+    enum { WHOLE = 32, WORDS = WHOLE + 34 };
+    uint32_t w[WORDS] = {0};
+    uint64_t bits, rest;
+    memcpy(&bits, &x, sizeof bits);
+    const int power = (int)(bits >> 52 & 0x7ff), shift = power ? power + 13 : 14, by = shift % 32;
+    int n = 0, at = WORDS - 1 - shift / 32, from = at > 1 ? at - 2 : 0;
+    bits = (bits & 0xfffffffffffff) | (uint64_t)(power != 0) << 52;
+    rest = (bits & 0xffffffff) << by;
+    w[at] = (uint32_t)rest;
+    rest = (rest >> 32) + (bits >> 32 << by);
+    w[at - 1] = (uint32_t)rest;
+    if (rest >> 32)
+        w[at - 2] = (uint32_t)(rest >> 32);
+    for (; from < WHOLE; from += !w[from]) {
+        if (!w[from])
+            continue;
+        rest = 0;
+        for (int i = from; i < WHOLE; i++) {
+            rest = rest << 32 | w[i];
+            w[i] = (uint32_t)(rest / 10);
+            rest %= 10;
+        }
+        out[EXACT - ++n] = (char)('0' + rest);
+    }
+    memmove(out, out + EXACT - n, (size_t)n);
+    *point = n;
+    for (int i = 0; behind ? i <= count : n <= count; i++) {
+        rest = 0;
+        for (int k = WORDS; k-- > WHOLE; rest >>= 32) {
+            rest += (uint64_t)w[k] * 10;
+            w[k] = (uint32_t)rest;
+        }
+        if (n || rest || !x)
+            out[n++] = (char)('0' + rest);
+        else
+            --*point;
+    }
+    *point += !x && !behind;
+    count += behind ? *point : 0;
+    if (count < 0 || out[count] < '5')
+        return count > 0 ? count : 0;
+    for (n = count; n && out[n - 1] == '9'; n--)
+        ;
+    if (n)
+        out[n - 1]++;
+    else {
+        out[n++] = '1';
+        ++*point;
+        count += behind;
+    }
+    memset(out + n, '0', (size_t)(count - n));
+    return count;
+}
+
 FUNCTION(to_fixed) /* and toPrecision() */
 {
-    char text[128];
+    char text[EXACT], out[128], *to = out;
     const bool all = args[1] == NATIVE(FN_to_precision); /* The digits before the point count. */
     val_t v = inside(vm, args[2]);
     double digits = 0;
@@ -1203,25 +1265,26 @@ FUNCTION(to_fixed) /* and toPrecision() */
         return V_NONE;
     if (!is_number(vm, v) || !(digits >= 0 && digits <= 100))
         return js_refuse(vm, E_RANGE, V_NONE);
-    double x = js_double(vm, v), half = x;
-    if (!(fabs(x) < 1e21) || (all && digits < 1))
-        return js_string(vm, text, js_print_number(x, text));
-    if (all) {
-        snprintf(text, sizeof text, "%.*e", (int)digits - 1, x);
-        char *const sign = strchr(text, 'e') + 1;
-        const int power = (int)strtol(sign, NULL, 10);
-        if (power < -6 || power >= digits) {
-            const int n = snprintf(sign + 1, 8, "%d", power < 0 ? -power : power);
-            return js_string(vm, text, (uint32_t)(sign + 1 - text + n));
-        }
-        digits -= 1 + power;
+    const double x = js_double(vm, v);
+    if (!(fabs(x) < (all ? INFINITY : 1e21)) || (all && digits < 1))
+        return js_string(vm, out, js_print_number(x, out));
+    int point, least = (int)digits;
+    const int n = exact(fabs(x), text, least, !all, &point), power = point - 1;
+    const bool far = all && (power < -6 || power >= least);
+    if (far)
+        point = 1;
+    least = all ? least - point : least;
+    if (x < 0)
+        *to++ = '-';
+    for (int i = point > 1 ? point - 1 : 0; i >= -least; i--) {
+        const int at = point - 1 - i;
+        if (i == -1)
+            *to++ = '.';
+        *to++ = at >= 0 && at < n ? text[at] : '0';
     }
-    for (int i = (int)digits; i >= 0; i--)
-        half *= 2;
-    /* Just in the middle between two, where C goes to the even one. */
-    if (half == floor(half) && fmod(half, 2) != 0)
-        x *= 1 + DBL_EPSILON;
-    return js_string(vm, text, (uint32_t)snprintf(text, sizeof text, "%.*f", (int)digits, x + 0));
+    if (far)
+        to += snprintf(to, 8, power < 0 ? "e%d" : "e+%d", power);
+    return js_string(vm, out, (uint32_t)(to - out));
 }
 
 FUNCTION(number_value)
@@ -1924,11 +1987,11 @@ static val_t date_text(js_vm_t *vm, double t, unsigned id)
             to +=
                 snprintf(to, 8, "%c%02d%02d", zone < 0 ? '-' : '+', abs(zone) / 60, abs(zone) % 60);
         else
-            to += snprintf(to, 12, "%0*d",
-                           *p > 15 || i == HOUR_OF_12 ? 1
-                           : i == YEAR                ? 4
-                           : i == MILLI               ? 3
-                                                      : 2,
+            to += snprintf(to, 12, /* of the device, which has no %0*d */
+                           *p > 15 || i == HOUR_OF_12 ? "%d"
+                           : i == YEAR                ? "%04d"
+                           : i == MILLI               ? "%03d"
+                                                      : "%02d",
                            (int)part[i] + (i == MONTH));
     }
     return js_string(vm, text, (uint32_t)(to - text));

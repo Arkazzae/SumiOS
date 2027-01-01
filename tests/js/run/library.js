@@ -21,3 +21,4 @@ q(Symbol.for('a') === Symbol.for('a'), Symbol.for('a') === Symbol('a'), Symbol.f
 for (const x of [123.456, 0.000123, 1234567, 0, -1.5, NaN, Infinity, 1e-7, 99.99, 5e-324, 0.5, 2.5]) q(x.toPrecision(3), x.toPrecision(1), x.toPrecision(), x.toPrecision(21));
 q(Math.tan(1).toFixed(9), Math.asin(1), Math.acos(-1), Math.asin(2), Math.acos(0.5).toFixed(9), Math.asin(-0.3).toFixed(9));
 for (const f of [() => 'a'.repeat(-1), () => (1).toFixed(101), () => Array.from(null), () => 'a'.repeat(Infinity), () => ''.trim.call(null)]) try { q(f()) } catch (e) { q(e.name) }
+print((0.1).toFixed(20), (1e20).toFixed(3), (9.995).toFixed(2), (-0.05).toFixed(1), (0).toFixed(3), (2 ** 69).toFixed(1), (999.5).toPrecision(3), (5e-324).toPrecision(30), (1.7976931348623157e308).toPrecision(100), (0).toPrecision(4), (-123456).toPrecision(2));
