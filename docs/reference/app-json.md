@@ -35,7 +35,11 @@ The names, the icon and `opens` together take less than 4 KB. A key the builder 
 
 ## network
 
-An app may ask only the hosts it names here, and only [while the owner allows it](http.md).
+Choose one form of [network access](http.md) for the app.
+
+A browser can declare `"network": {"web": true}`. Even an official app must ask the owner before it can read any HTTPS site. This form allows only GET and HEAD with no account, body or extra headers. It takes no other keys. See [redirects](http.md#redirects) for how a browser learns the destination.
+
+For a service with known hosts, list each host below. The system checks the name and port on every request. Wildcards are invalid in this list.
 
 ```json
 {

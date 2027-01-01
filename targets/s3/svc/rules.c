@@ -246,6 +246,8 @@ size_t rules_section(const char *section, size_t room)
         if (end == section + at)
             break;
     }
+    if (size == 4 && rules_web(section))
+        return size;
     const char *p = section;
     unsigned fields = 0, hosts = 0, allowed = 0;
     for (; *p == 'f'; p = next(p)) {
@@ -271,8 +273,15 @@ size_t rules_section(const char *section, size_t room)
     return !*p && hosts && auth == !!allowed ? size : 0;
 }
 
+bool rules_web(const char *section)
+{
+    return section[0] == 'h' && section[1] == '*' && !section[2] && !section[3];
+}
+
 bool rules_fixed(const char *section)
 {
+    if (rules_web(section))
+        return false;
     const char *p = section;
     while (*p == 'h' && p[1] && p[1] != '{')
         p = next(p);
@@ -357,6 +366,14 @@ int rules_url(const char *section, const char *account, const char *url)
     for (; *path; ++path)
         if (*path <= 32 || *path > 126)
             return RULES_NO;
+    if (rules_web(section)) {
+        size_t name;
+        uint16_t ignored;
+        return strchr(host, '.') && !strchr(url, '\\') &&
+                       rules_host(host, strlen(host), &name, &ignored)
+                   ? RULES_HOST
+                   : RULES_NO;
+    }
     return declared(section, account, host, port);
 }
 
@@ -532,6 +549,8 @@ int rules_request(const char *section, const char *account, const os_http_t *r, 
     while (m < 6 && strcmp(methods[m], r->method))
         ++m;
     if (m == 6 || (m < 2 && r->length) || r->flags & ~(uint32_t)OS_HTTP_ACCOUNT)
+        return OS_DENIED;
+    if (rules_web(section) && (m > 1 || r->flags || sizes->lines))
         return OS_DENIED;
     int found = rules_url(section, account, r->url);
     if (found == RULES_NO)

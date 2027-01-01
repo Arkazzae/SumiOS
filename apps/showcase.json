@@ -1,4 +1,5 @@
 {
+  "browser": {"en": ["pictures/results-en.png", "pictures/page-en.png", "pictures/home-en.png"], "pl": ["pictures/results.png", "pictures/page.png", "pictures/home.png"]},
   "calculator": {"en": ["pictures/tape.png", "pictures/feet-inches.png", "pictures/percent.png"], "pl": ["pictures/tape.png", "pictures/volume-pl.png", "pictures/percent.png"]},
   "calendar": {"en": ["pictures/month-en.png", "pictures/days-en.png", "pictures/add-en.png"], "pl": ["pictures/month-pl.png", "pictures/days-pl.png", "pictures/add-pl.png"], "de": ["pictures/month-de.png", "pictures/days-de.png", "pictures/add-de.png"], "es": ["pictures/month-es.png", "pictures/days-es.png", "pictures/add-es.png"], "fr": ["pictures/month-fr.png", "pictures/days-fr.png", "pictures/add-fr.png"], "ru": ["pictures/month-ru.png", "pictures/days-ru.png", "pictures/add-ru.png"]},
   "chat": {"en": ["pictures/light.png", "pictures/talk.png", "pictures/list.png"]},

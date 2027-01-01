@@ -1,0 +1,23 @@
+{
+  "language": "Français",
+  "place": "Adresse ou recherche",
+  "picture": "Image",
+  "sites": "Tab  Sites",
+  "go": "Enter  Ouvrir",
+  "back": "Esc  Retour",
+  "address": "L  Adresse",
+  "cancel": "Esc  Annuler",
+  "loading": "Ouverture de la page",
+  "offline": "Vérifiez le Wi-Fi",
+  "denied": "Vérifiez l’adresse ou l’accès",
+  "card": "Vérifiez la carte microSD",
+  "invalid": "Vérifiez l’adresse HTTPS",
+  "large": "Page de plus de 2 Mo",
+  "failed": "Impossible d’ouvrir la page",
+  "empty": "Aucun texte lisible",
+  "unsupported": "Format non pris en charge",
+  "no_results": "Aucun résultat",
+  "clipped": "Page raccourcie",
+  "save_fail": "Favori non enregistré",
+  "full": "Déjà six favoris"
+}

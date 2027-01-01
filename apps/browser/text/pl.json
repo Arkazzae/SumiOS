@@ -1,0 +1,23 @@
+{
+  "language": "Polski",
+  "place": "Adres lub wyszukiwanie",
+  "picture": "Obraz",
+  "sites": "Tab  Strony",
+  "go": "Enter  Otwórz",
+  "back": "Esc  Wróć",
+  "address": "L  Adres",
+  "cancel": "Esc  Anuluj",
+  "loading": "Otwieram stronę",
+  "offline": "Sprawdź Wi-Fi",
+  "denied": "Sprawdź adres i zgodę na WWW",
+  "card": "Sprawdź kartę microSD",
+  "invalid": "Sprawdź adres HTTPS",
+  "large": "Strona przekracza 2 MB",
+  "failed": "Nie udało się otworzyć strony",
+  "empty": "Brak tekstu do wyświetlenia",
+  "unsupported": "Nieobsługiwany format",
+  "no_results": "Brak wyników",
+  "clipped": "Skrócona strona",
+  "save_fail": "Błąd zapisu zakładki",
+  "full": "Masz już sześć zakładek"
+}

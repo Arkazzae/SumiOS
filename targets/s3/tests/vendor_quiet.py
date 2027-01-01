@@ -77,7 +77,10 @@ MAY_SAY = {"Makefile": ("\t$(CC) $(CFLAGS) $(SAN) -DS3_VENDOR_ON=1 -I$(BUILD)/ve
            "targets/s3/vendor/on.h": ("#define S3_VENDOR_ON 0\n", "#define S3_VENDOR_BLE 0\n"),
            "targets/s3/sources.sh": ('    ble_flags="-DS3_VENDOR_BLE=1 -include ble/on.h"\n',),
            "targets/s3/boot/build.sh": ("export S3_VENDOR_ON=0\n",),
-           "targets/s3/boot/loader/boot.c": ("#define S3_VENDOR_ON 0 ",)}
+           "targets/s3/boot/loader/boot.c": ("#define S3_VENDOR_ON 0 ",),
+           # The prototype's programs have a screen and keys, and neither driver.
+           "tools/firmware-catalog/board/build.sh": ("export S3_VENDOR_ON=0 S3_VENDOR_BLE=0\n",),
+           "tools/firmware-catalog/board/standalone.sh": ("export S3_VENDOR_ON=0 S3_VENDOR_BLE=0\n",)}
 # A release has both drivers.
 PRODUCT = ("#define S3_VENDOR_PRODUCT 1\n", "#define S3_VENDOR_BLE_PRODUCT 1\n")
 TAKEN = ("vendor_on=${S3_VENDOR_ON:-$(sed -n 's/^#define S3_VENDOR_PRODUCT //p' vendor/on.h)}\n",

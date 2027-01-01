@@ -377,6 +377,7 @@
   "store_finish": "Done",
   "store_free_kb": "Free up {{kb, number}} KB",
   "store_free_more": "Free up {{kb, number}} KB more",
+  "shelf_browser": "Open HTTPS pages and save bookmarks",
   "shelf_calculator": "Check each step on a paper tape",
   "shelf_calendar": "Save events to your microSD card",
   "shelf_chat": "Chat with your AI and save it on the card",

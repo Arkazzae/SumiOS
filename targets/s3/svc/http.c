@@ -141,13 +141,20 @@ static bool same(const char *a, const char *end, const char *word)
     return true;
 }
 
+static bool printable(const char *p, const char *end)
+{
+    for (; p < end; ++p)
+        if (((unsigned char)*p < 32 && *p != '\t') || *p == 127)
+            return false;
+    return true;
+}
+
 static bool field(svc_http_t *h, const char *name, const char *colon, const char *v, const char *end)
 {
     svc_conn_t *c = h->conn;
     trim(&v, &end);
-    for (const char *p = v; p < end; ++p)
-        if (((unsigned char)*p < 32 && *p != '\t') || *p == 127)
-            return false;
+    if (!printable(v, end))
+        return false;
     if (same(name, colon, "content-length")) {
         if (v == end || end - v > 18)
             return false;
@@ -186,94 +193,84 @@ static bool field(svc_http_t *h, const char *name, const char *colon, const char
     return true;
 }
 
-/* Find the empty line that ends the head. Accepts LF alone (RFC 9112 2.2). */
-static size_t head_end(const uint8_t *p, size_t n)
+static void forget_head(svc_http_t *h)
 {
-    for (size_t i = 0; i < n; ++i) {
-        if (p[i] != '\n')
-            continue;
-        if (i + 1 < n && p[i + 1] == '\n')
-            return i + 2;
-        if (i + 2 < n && p[i + 1] == '\r' && p[i + 2] == '\n')
-            return i + 3;
-    }
-    return 0;
-}
-
-static int parse_head(svc_http_t *h, size_t size)
-{
-    svc_conn_t *c = h->conn;
-    const char *p = (const char *)c->head, *stop = p + size;
     h->status = 0;
     h->length = -1;
     h->chunked = false;
-    c->location[0] = 0;
+    h->conn->location[0] = 0;
     if (h->request.type)
         h->request.type[0] = 0;
-    bool first = true;
-    while (p < stop) {
-        const char *eol = memchr(p, '\n', (size_t)(stop - p));
-        if (!eol)
-            return SVC_FAILED;
-        const char *end = eol > p && eol[-1] == '\r' ? eol - 1 : eol;
-        if (memchr(p, '\r', (size_t)(end - p)) || memchr(p, 0, (size_t)(end - p)))
-            return SVC_FAILED;
-        if (first) {
-            /* HTTP-version SP 3DIGIT SP [reason] (RFC 9112 section 4). */
-            if (end - p < 12 || memcmp(p, "HTTP/1.", 7) || (p[7] != '0' && p[7] != '1') ||
-                p[8] != ' ' || (end - p > 12 && p[12] != ' '))
-                return SVC_FAILED;
-            for (int i = 9; i < 12; ++i) {
-                if (p[i] < '0' || p[i] > '9')
-                    return SVC_FAILED;
-                h->status = h->status * 10 + (p[i] - '0');
-            }
-            if (h->status < 100)
-                return SVC_FAILED;
-            first = false;
-        } else if (end == p) {
-            break;
-        } else {
-            /* No line folding and no space before the colon (RFC 9112 5.1, 5.2). */
-            const char *colon = p;
-            while (colon < end && svc_token_char(*colon))
-                ++colon;
-            if (colon == p || colon == end || *colon != ':' ||
-                !field(h, p, colon, colon + 1, end))
-                return SVC_FAILED;
-        }
-        p = eol + 1;
-    }
-    return first ? SVC_FAILED : 0;
 }
 
-/* Read heads until a final one, skipping 1xx interim responses. */
+/* HTTP-version SP 3DIGIT SP [reason] (RFC 9112 section 4). */
+static bool status_line(svc_http_t *h, const char *p, const char *end)
+{
+    if (end - p < 12 || memcmp(p, "HTTP/1.", 7) || (p[7] != '0' && p[7] != '1') || p[8] != ' ' ||
+        (end - p > 12 && p[12] != ' '))
+        return false;
+    for (int i = 9; i < 12; ++i) {
+        if (p[i] < '0' || p[i] > '9')
+            return false;
+        h->status = h->status * 10 + (p[i] - '0');
+    }
+    return h->status >= 100;
+}
+
+/* Read heads until a final one, skipping 1xx interim responses. A line at a time, as the heads of
+ * big sites are longer than the buffer. They also hold single fields that are, such as a content
+ * policy: of those the start goes to field(), which has no use for so long a value, and the rest
+ * is only checked. Lines may end with LF alone (RFC 9112 2.2). */
 static int read_head(svc_http_t *h)
 {
     svc_conn_t *c = h->conn;
+    size_t total = 0;
+    bool first = true, rest = false;
+    forget_head(h);
     c->head_at = c->head_size = 0;
     for (;;) {
-        size_t end = head_end(c->head, c->head_size);
-        if (!end) {
-            if (c->head_size == sizeof c->head)
-                return SVC_FAILED;
-            int got = svc_conn_read(c, c->head + c->head_size, sizeof c->head - c->head_size);
+        const char *p = (const char *)c->head + c->head_at;
+        size_t n = c->head_size - c->head_at;
+        const char *eol = memchr(p, '\n', n);
+        /* A CR may belong to an LF that is still on its way. */
+        size_t size = eol ? (size_t)(eol - p) : n - (n && p[n - 1] == '\r');
+        if (!eol && (rest ? !size : n < sizeof c->head)) {
+            memmove(c->head, p, n);
+            c->head_at = 0;
+            c->head_size = n;
+            int got = svc_conn_read(c, c->head + n, sizeof c->head - n);
             if (got <= 0)
                 return got ? got : SVC_FAILED;
             c->head_size += (size_t)got;
             continue;
         }
-        int e = parse_head(h, end);
-        if (e)
-            return e;
-        if (h->status == 101 || h->status > 999)
+        const char *end = eol && eol > p && eol[-1] == '\r' ? eol - 1 : p + size;
+        c->head_at += size + (eol != NULL);
+        if ((total += size + 1) > SVC_HEADS_MAX)
             return SVC_FAILED;
-        if (h->status >= 200) {
-            c->head_at = end;
-            return 0;
+        if (rest) {
+            if (!printable(p, end))
+                return SVC_FAILED;
+        } else if (first) {
+            if (!eol || !status_line(h, p, end) || !printable(p, end))
+                return SVC_FAILED;
+            first = false;
+        } else if (end == p) {
+            if (h->status == 101 || h->status > 999)
+                return SVC_FAILED;
+            if (h->status >= 200)
+                return 0;
+            forget_head(h);
+            first = true;
+        } else {
+            /* No line folding and no space before the colon (RFC 9112 5.1, 5.2). */
+            const char *colon = p;
+            while (colon < end && svc_token_char(*colon))
+                ++colon;
+            if (colon == p || colon == end || *colon != ':' || !field(h, p, colon, colon + 1, end))
+                return SVC_FAILED;
         }
-        memmove(c->head, c->head + end, c->head_size - end);
-        c->head_size -= end;
+        rest = !eol;
     }
 }
 

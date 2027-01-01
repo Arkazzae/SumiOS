@@ -1,0 +1,23 @@
+{
+  "language": "English",
+  "place": "Address or search",
+  "picture": "Image",
+  "sites": "Tab  Sites",
+  "go": "Enter  Open",
+  "back": "Esc  Back",
+  "address": "L  Address",
+  "cancel": "Esc  Cancel",
+  "loading": "Opening page",
+  "offline": "Check Wi-Fi",
+  "denied": "Check address or web access",
+  "card": "Check the microSD card",
+  "invalid": "Check the HTTPS address",
+  "large": "Page larger than 2 MB",
+  "failed": "Cannot open page",
+  "empty": "No readable text",
+  "unsupported": "Unsupported format",
+  "no_results": "No results",
+  "clipped": "Page shortened",
+  "save_fail": "Could not save bookmark",
+  "full": "Six bookmarks saved"
+}

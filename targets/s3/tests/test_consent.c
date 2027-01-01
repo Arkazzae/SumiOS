@@ -376,6 +376,10 @@ static void words(void)
 {
     for (int i = 0; i < TEXT_LANGUAGES; ++i) {
         files_fixture(true);
+        DECLARE("h*\0");
+        CHECK(!opened() && shown()->hosts == 1 && !shown()->account);
+        CHECK(!strcmp(name(shown()->host[0]), s3_text(TEXT_CARD_ASK_WEB)));
+        CHECK(press(S3_KEY_ESC) && !agreed());
         DECLARE("fserver\0hcdn.example.com\0");
         CHECK(!opened() && press(S3_KEY_ENTER) && formed());
         DECLARE("fserver\0ftoken*\0H{server}\0hcdn.example.com\0aX-Key: {token}\0");

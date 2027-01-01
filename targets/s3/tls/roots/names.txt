@@ -41,3 +41,17 @@ Sectigo Public Server Authentication Root E46
 Sectigo Public Server Authentication Root R46
 USERTrust ECC Certification Authority
 USERTrust RSA Certification Authority
+
+# Not in that bundle. Sumi Browser opens any site, and these sign gov.pl, banks
+# and railways in Poland (Certum), universities (HARICA) and a part of the sites
+# behind Cloudflare (SSL.com).
+SSL.com TLS ECC Root CA 2022
+SSL.com TLS RSA Root CA 2022
+Certum EC-384 CA
+Certum Trusted Network CA
+Certum Trusted Network CA 2
+Certum Trusted Root CA
+HARICA TLS ECC Root CA 2021
+HARICA TLS RSA Root CA 2021
+Hellenic Academic and Research Institutions ECC RootCA 2015
+Hellenic Academic and Research Institutions RootCA 2015

@@ -1,12 +1,14 @@
 # HTTPS requests
 
-[`sumios/http.h`](../../sdk/include/sumios/http.h). One request at a time to a host that the app declares in [`app.json`](app-json.md#network). The system makes the request and adds the password or token. The app never sees it. The [guide](../guides/internet.md) has a whole app.
+[`sumios/http.h`](../../sdk/include/sumios/http.h). One request at a time under the permission declared in [`app.json`](app-json.md#network). The system makes the request and adds the password or token. The app never sees it. The [guide](../guides/internet.md) has a whole app.
 
 **Where it works.** The device makes these requests over [Wi-Fi](../owner/wifi.md), which it turns on for them. The simulator checks a request as the device does and then gives `OS_OFFLINE`, because it sends nothing. A [test](../guides/internet.md#test-it) can queue answers.
 
 **The owner's consent.** An official app whose `network` has only fixed hosts, so no `{field}`, `account` or `auth`, may connect without a question. For every other app the owner has to agree to the declared hosts first. Until then every request gives `OS_DENIED`, and also after an update that changes anything under `network`. The device asks when the owner opens the app: Enter allows the hosts, Esc opens the app without them, and it asks again at the next open. The owner can take the permission back from any app, under **Internet access** in Settings or under **App accounts** in the [USB Portal](../../targets/s3/net/README.md), and give it again there.
 
-An app stays within the hosts that it declared and the owner agreed to as long as it uses these calls. The memory of apps is not isolated from the system, so this does not hold back a hostile app.
+**Web access.** With `"network": {"web": true}` even an official app needs consent. It may read any HTTPS domain with a dotted DNS name. IP literals and credentials in the URL are invalid. Use GET or HEAD, with zero flags, no body and no application headers. The system signs these requests `Mozilla/5.0 (compatible; SumiBrowser; SumiOS)`, other ones `SumiOS`. The URL can include a query, so grant this access only to apps you trust.
+
+An app stays within its declared permission as long as it uses these calls. The memory of apps is not isolated from the system, so this does not hold back a hostile app.
 
 <!-- frame
 typedef struct { int status; char answer[2048]; os_http_meta_t meta; char server[64]; } state_t;
@@ -60,7 +62,7 @@ typedef struct {
 ```
 
 - `method`: `GET`, `HEAD`, `POST`, `PUT`, `PATCH` or `DELETE`.
-- `url`: `https://host[:port]/path?query`, at most 512 bytes, with no spaces or letters beyond ASCII. Write those as `%20` and so on. The host and the port have to be declared, an upper case letter does not matter.
+- `url`: `https://host[:port]/path?query`, at most 512 bytes, with no spaces or letters beyond ASCII. Write those as `%20` and so on. For a host list, the host and port have to be declared. Host names are case insensitive.
 - `headers`: more lines, each `Name: value\r\n`, or `NULL`. Not `Host`, `Authorization`, `Cookie`, `Connection`, `Keep-Alive`, `Content-Length`, `Transfer-Encoding`, `Accept-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect` or a name that starts with `Proxy-`: the system sets these or leaves them out. Without a `User-Agent` it sends `SumiOS`.
 - `body`, `length`: any bytes. `GET` and `HEAD` have none. The URL, the headers and the body together have at most `OS_REQUEST_MAX` (9216) bytes.
 - `limit`: the longest body you can take, 1 to `OS_RESPONSE_MAX` (20480). A longer one gives `OS_TOO_LARGE` and none of it. With `os_http_stream`, this field limits the size of one piece.
@@ -134,7 +136,9 @@ The owner types the account in a form of the system. The system offers it after 
 
 ## Redirects
 
-The system follows up to three, only to `https` and to declared hosts. The header of `auth` goes along only while the host and the port stay the same. Once dropped it does not come back, even if a later redirect returns to the first host. After a 303, and after a 301 or 302 to a `POST`, the next request is a `GET` without the body.
+For web access, the system returns status 301, 302, 303, 307 or 308 and the checked absolute HTTPS destination as the entire response body, without a terminator. A missing or forbidden destination gives `OS_DENIED`. Allow at least 512 bytes per piece. Finish or cancel the stream before requesting the destination. Limit the number of hops and resolve links against the final URL.
+
+For a host list, the system follows up to three, only to `https` and to declared hosts. The header of `auth` goes along only while the host and the port stay the same. Once dropped it does not come back, even if a later redirect returns to the first host. After a 303, and after a 301 or 302 to a `POST`, the next request is a `GET` without the body.
 
 ## Memory
 

@@ -377,6 +377,7 @@
   "store_finish": "Fertig",
   "store_free_kb": "{{kb, number}} KB freigeben",
   "store_free_more": "Noch {{kb, number}} KB freigeben",
+  "shelf_browser": "HTTPS-Seiten öffnen und Lesezeichen setzen",
   "shelf_calculator": "Rechenschritte auf dem Papierstreifen",
   "shelf_calendar": "Termine auf der microSD speichern",
   "shelf_chat": "KI-Chats auf der Karte speichern",

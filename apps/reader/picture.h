@@ -7,9 +7,16 @@
 
 /* reader.h includes this after the input and the inflate that it uses. */
 
+/* The Browser asks for a wider picture that is never cut, and shows small ones as they are. */
+#ifndef PICTURE_W
+#define PICTURE_W     76
+#define PICTURE_H     107
+#define PICTURE_WHOLE 0
+#endif
+
 enum {
-    COVER_W = 76,
-    COVER_H = 107,
+    COVER_W = PICTURE_W,
+    COVER_H = PICTURE_H,
     SINK_ROWS = 18,     /* Rows of the cover that one row of JPEG blocks can touch, and one more. */
     PNG_ROW = 2560,     /* Bytes of a PNG row: 853 pixels of RGB, 640 of RGBA. */
     PICTURE_MAX = 4096, /* Pixels across and down. */

@@ -17,7 +17,7 @@ static uint16_t rgb565(unsigned r, unsigned g, unsigned b)
 /* The background of the app, under a picture that is fitted rather than cut. */
 static uint16_t paper(void)
 {
-    return rgb565(0x14, 0x12, 0x10);
+    return PICTURE_WHOLE ? 0 : rgb565(0x14, 0x12, 0x10);
 }
 
 const char *cover_name(int width)
@@ -42,9 +42,14 @@ bool sink_start(sink_t *k, uint32_t *sum, uint16_t *hits, int rows, int sw, int 
     /* Cut to the shape of the cover when that loses at most a fifth of the picture, otherwise
      * fit it whole between bars. */
     uint32_t wide = (uint32_t)sw * (uint32_t)dh, tall = (uint32_t)sh * (uint32_t)dw;
-    if (wide > tall) {
+    if (PICTURE_WHOLE && sw <= dw && sh <= dh) {
+        k->fw = (uint8_t)sw;
+        k->fh = (uint8_t)sh;
+        k->ox = (uint8_t)((dw - sw) / 2);
+        k->oy = (uint8_t)((dh - sh) / 2);
+    } else if (wide > tall) {
         uint32_t cw = (uint32_t)sh * (uint32_t)dw / (uint32_t)dh;
-        if (cw * 5 >= (uint32_t)sw * 4) {
+        if (!PICTURE_WHOLE && cw * 5 >= (uint32_t)sw * 4) {
             k->cw = (uint16_t)cw;
             k->x0 = (uint16_t)((uint32_t)sw - cw) / 2;
         } else {
@@ -54,7 +59,7 @@ bool sink_start(sink_t *k, uint32_t *sum, uint16_t *hits, int rows, int sw, int 
         }
     } else if (wide < tall) {
         uint32_t ch = (uint32_t)sw * (uint32_t)dh / (uint32_t)dw;
-        if (ch * 5 >= (uint32_t)sh * 4) {
+        if (!PICTURE_WHOLE && ch * 5 >= (uint32_t)sh * 4) {
             k->ch = (uint16_t)ch;
             k->y0 = (uint16_t)((uint32_t)sh - ch) / 2;
         } else {

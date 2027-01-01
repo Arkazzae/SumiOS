@@ -169,6 +169,10 @@ def sources(folder, root):
         files["../common/console.h"] = folder.parent / "common/console.h"
     files.update((p.name, p) for p in folder.glob("*.m3u"))
     files.update((p.name, p) for p in folder.glob("*.p8"))
+    if folder == root / "apps/browser":
+        for src in ("common/ui.h", "reader/reader.h", "reader/picture.h",
+                    "reader/files.c", "reader/zip.c", "reader/scale.c", "reader/jpeg.c", "reader/png.c"):
+            files["../" + src] = folder.parent / src
     if folder == root / "apps/map":
         for src in ("components/update/src/json.c", "components/update/include/update/json.h"):
             files[src] = root / src
@@ -233,6 +237,8 @@ def hosts_and_account(data, header, where):
         raise Refused(f"{where}: {why}")
     if not network:
         raise Refused(f"{where} has its network section outside its place")
+    if network.get("web"):
+        return {"web": True}
     long = [host for host in network["hosts"] if len(host) > TEXT_MAX]
     if long:
         raise Refused(f"{where} has a host of {len(long[0])} bytes with its port, and the index "

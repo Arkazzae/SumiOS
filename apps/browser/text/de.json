@@ -1,0 +1,23 @@
+{
+  "language": "Deutsch",
+  "place": "Adresse oder Suche",
+  "picture": "Bild",
+  "sites": "Tab  Seiten",
+  "go": "Enter  Öffnen",
+  "back": "Esc  Zurück",
+  "address": "L  Adresse",
+  "cancel": "Esc  Abbrechen",
+  "loading": "Seite wird geöffnet",
+  "offline": "WLAN prüfen",
+  "denied": "Adresse oder Webzugriff prüfen",
+  "card": "microSD-Karte prüfen",
+  "invalid": "HTTPS-Adresse prüfen",
+  "large": "Seite größer als 2 MB",
+  "failed": "Seite lässt sich nicht öffnen",
+  "empty": "Kein lesbarer Text",
+  "unsupported": "Format nicht unterstützt",
+  "no_results": "Keine Treffer",
+  "clipped": "Seite gekürzt",
+  "save_fail": "Lesezeichen nicht gespeichert",
+  "full": "Schon sechs Lesezeichen"
+}

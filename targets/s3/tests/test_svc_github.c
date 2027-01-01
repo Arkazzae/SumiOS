@@ -793,7 +793,7 @@ static void github(void)
 
     /* A head like the API's with a token, an ETag, a Link and the rate
      * fields (api.github.com sends about 1,500 bytes without a token)
-     * fits. One over 2,048 bytes does not. */
+     * fits, and so does a longer one. */
     static char head[3072];
     int h = snprintf(head, sizeof head,
                      "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n"
@@ -828,10 +828,11 @@ static void github(void)
     memcpy(head + sizeof line - 1, "X-Pad: ", 7);
     memset(head + sizeof line - 1 + 7, 'p', 600);
     memcpy(head + sizeof line - 1 + 607, "\r\n", 2);
-    REQUIRE(strlen(head) == (size_t)h + 609);
+    REQUIRE(strlen(head) == (size_t)h + 609 && strlen(head) > 2048);
     fresh();
     reply(0, "/issues?", SEND, head, issues, strlen(issues));
-    CHECK_EQ(request("github", "list", "0", 6143), OS_FAILED_REQUEST);
+    respond(1, "/actions/runs?", "200 OK", runs);
+    CHECK_EQ(request("github", "list", "0", 6143), (int)(strlen(list_out) + strlen(runs_out)));
 
     /* A server that stops answering: 8.5 s per wait on virtual time.
      * Cancelled in the stall, it ends at once. */

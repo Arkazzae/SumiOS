@@ -1,0 +1,23 @@
+{
+  "language": "Español",
+  "place": "Dirección o búsqueda",
+  "picture": "Imagen",
+  "sites": "Tab  Sitios",
+  "go": "Enter  Abrir",
+  "back": "Esc  Volver",
+  "address": "L  Dirección",
+  "cancel": "Esc  Cancelar",
+  "loading": "Abriendo página",
+  "offline": "Revisa el Wi-Fi",
+  "denied": "Revisa la dirección o el permiso",
+  "card": "Revisa la microSD",
+  "invalid": "Revisa la dirección HTTPS",
+  "large": "La página supera 2 MB",
+  "failed": "No se pudo abrir la página",
+  "empty": "Sin texto legible",
+  "unsupported": "Formato no compatible",
+  "no_results": "Sin resultados",
+  "clipped": "Página recortada",
+  "save_fail": "No se guardó el marcador",
+  "full": "Ya hay seis marcadores"
+}

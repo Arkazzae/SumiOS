@@ -9,6 +9,7 @@ What changed, for people who use SumiOS. Version numbers are explained in [docs/
 - The [Store](docs/owner/apps.md#the-store) has shelves: featured apps, updates, new apps and eight categories. Move between them with `↑` and `↓`, or press `←` on the first app for the list of all shelves.
 - Update all apps at once in the Store. If one fails, the others still update. If space runs out, the Store shows which apps to remove and then goes on.
 - The [Store in the USB Portal](docs/portal.md#store) has the same categories, featured apps, pictures of each app and **Update all**. In a large window it shows four apps in a row and a larger featured picture.
+- [Sumi Browser](apps/browser), a new app in the Store. Type an address or a question, read the page and follow its links, all on the Cardputer. Save up to six bookmarks and open JPEG and PNG pictures. It needs a microSD card and Wi-Fi, and asks once before it may open any HTTPS site. Pages that need JavaScript or a sign-in may stay empty.
 - Web Search is no longer in the Store. A copy you already have still opens, and you can remove it like any other app.
 
 ## 0.1.0-alpha.11 (2026-12-31)

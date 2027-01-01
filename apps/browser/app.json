@@ -1,0 +1,9 @@
+{
+  "id": "browser",
+  "name": "Sumi Browser",
+  "version": "0.1.0",
+  "summary": "Read HTTPS pages, follow links and save bookmarks on your Cardputer",
+  "icon": "icon.svg",
+  "category": "knowledge",
+  "network": {"web": true}
+}

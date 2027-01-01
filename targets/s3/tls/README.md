@@ -54,10 +54,10 @@ and what to trust: the built-in roots, one extra CA certificate, SHA-256
 pins of CA certificates, or any mix of these. The extra CA may come as
 PEM through `tls_pem`.
 
-The built-in roots are 33, listed in
+The built-in roots are 43, listed in
 [names.txt](roots/names.txt). [roots.py](roots.py) turns
 [mozilla.crt](roots/mozilla.crt) into a table of subject names and
-public keys, 12,840 bytes of flash. The input is checked in with its
+public keys, 17,428 bytes of flash. The input is checked in with its
 source, date and the MPL-2.0 notice
 ([licence](../../../LICENSES/Mozilla-CA-MPL-2.0.txt)). The build never
 fetches it. Run `roots.py` on a newer curl `cacert.pem` to refresh it.
@@ -229,7 +229,7 @@ Built with the native flags (`-Os`, Xtensa GCC 15.2):
 | `curve.c` | 1,487 | 34 | 0 | 0 |
 | `hash.c` | 1,294 | 71 | 0 | 0 |
 | `rsa.c` | 3,004 | 577 | 0 | 0 |
-| roots table | 0 | 12,840 | 0 | 0 |
+| roots table | 0 | 17,428 | 0 | 0 |
 | `crypto/` (AES, GCM, bn, EC, SHA-512) | 9,615 | 2,072 | 0 | 0 |
 
 SHA-384 costs 1,407 bytes of code, 768 bytes of constants and a second

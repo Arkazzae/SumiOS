@@ -377,6 +377,7 @@
   "store_finish": "Listo",
   "store_free_kb": "Libera {{kb, number}} KB",
   "store_free_more": "Libera {{kb, number}} KB más",
+  "shelf_browser": "Abre páginas HTTPS y guarda marcadores",
   "shelf_calculator": "Revisa cada paso en una cinta de papel",
   "shelf_calendar": "Guarda eventos en la tarjeta microSD",
   "shelf_chat": "Habla con tu IA y guarda los chats en la tarjeta",

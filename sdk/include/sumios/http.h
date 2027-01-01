@@ -1,8 +1,11 @@
-/* One HTTPS request at a time, to the hosts the app declares under `network` in its app.json. The
- * system makes the request and adds the account's credentials. The app never sees a secret.
+/* One HTTPS request at a time, under the permission declared in app.json. For a list of hosts, the
+ * system can add the account's credentials. The app never sees a secret.
+ * With "network": {"web": true} the owner must consent even for official apps. Only GET and
+ * HEAD to HTTPS domains are allowed, with no body, custom headers or flags. For 301, 302, 303,
+ * 307 and 308 the body is the validated absolute Location. Finish or cancel the stream before
+ * requesting it and limit redirects in the app.
  *
- * Native build only: the release system gives OS_DENIED. The owner first agrees to the hosts, and
- * until then os_http gives OS_DENIED too. The errors are those of sumios/connect.h, and so is
+ * Without permission os_http gives OS_DENIED. The errors are those of sumios/connect.h, and so is
  * os_cancel, which drops this request as well. */
 #pragma once
 #include <stdbool.h>
@@ -15,7 +18,7 @@ enum { OS_HTTP_ACCOUNT = 1 };
 
 typedef struct {
     const char *method;  /* GET, HEAD, POST, PUT, PATCH or DELETE. */
-    const char *url;     /* https://host[:port]/path?query, at most 512 bytes, the host declared. */
+    const char *url;     /* https://host[:port]/path?query, at most 512 bytes, within the permission. */
     const char *headers; /* More lines, each "Name: value\r\n", or NULL. */
     const void *body;    /* Any bytes. None with GET and HEAD. */
     size_t length;       /* Of the body. With the URL and the headers at most OS_REQUEST_MAX. */

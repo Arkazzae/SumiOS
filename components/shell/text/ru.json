@@ -383,6 +383,7 @@
   "store_finish": "Готово",
   "store_free_kb": "Освободите {{kb, number}} КБ",
   "store_free_more": "Ещё {{kb, number}} КБ",
+  "shelf_browser": "Открывайте сайты и сохраняйте закладки",
   "shelf_calculator": "Вычисления с историей на ленте",
   "shelf_calendar": "События в файлах iCalendar на карте",
   "shelf_chat": "Общайтесь с ИИ и храните чаты на карте",

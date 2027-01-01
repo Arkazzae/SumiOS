@@ -383,6 +383,7 @@
   "store_finish": "Gotowe",
   "store_free_kb": "Zwolnij {{kb, number}} KB",
   "store_free_more": "Zwolnij jeszcze {{kb, number}} KB",
+  "shelf_browser": "Otwieraj strony HTTPS i zapisuj zakładki",
   "shelf_calculator": "Działania z historią jak na taśmie",
   "shelf_calendar": "Zapisuj wydarzenia na karcie microSD",
   "shelf_chat": "Rozmawiaj z AI i zapisuj czaty na karcie",

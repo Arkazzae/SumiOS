@@ -849,7 +849,7 @@ static void test_store(const char *l)
     fits(l, text_in(l, TEXT_STORE_LATER), UI_FONT_ROW_FOCUS, 224 - max(140, first + 8) - 8);
     fits(l, text_in(l, TEXT_STORE_FINISH), UI_FONT_ROW_FOCUS, 220);
     /* The featured app has two lines beside its artwork. */
-    for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++) {
+    for (int id = TEXT_SHELF_BROWSER; id <= TEXT_SHELF_WIKIPEDIA; id++) {
         const char *caption = text_in(l, (text_t)id);
         size_t n = strlen(caption);
         size_t k = gfx_text_fit(&gfx_font_inter_12_500, caption, n, 0, 150);
@@ -1025,7 +1025,7 @@ static void test_fit(void)
     /* The cities, as rows of the list of time zones with the time at the right. */
     for (int id = TEXT_CITY_WARSAW; id <= TEXT_CITY_SAMOA; id++)
         placed[id] = true;
-    for (int id = TEXT_SHELF_CALCULATOR; id <= TEXT_SHELF_WIKIPEDIA; id++)
+    for (int id = TEXT_SHELF_BROWSER; id <= TEXT_SHELF_WIKIPEDIA; id++)
         placed[id] = true;
     /* The hours in words. test_words.c checks whole lines. */
     for (int id = TEXT_WORDS_HOUR_1; id <= TEXT_WORDS_HOUR_OF_12; id++)

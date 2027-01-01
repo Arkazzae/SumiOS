@@ -22,7 +22,8 @@ enum {
     SVC_REFUSED = -4,    /* a URL, scheme or redirect this client will not follow */
     SVC_STOPPED = -5,    /* the fiber was cancelled or the caller gave up */
     SVC_TYPE = 64,       /* the longest media type with its end */
-    SVC_HEAD_MAX = 2048, /* status line and header fields of one response */
+    SVC_HEAD_MAX = 2048,   /* the longest line of a head that is read whole */
+    SVC_HEADS_MAX = 32768, /* status line and header fields before one response's body */
 };
 
 /* Platform hooks. svc_random must come from a strong source. svc_utc is

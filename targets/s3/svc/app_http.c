@@ -69,6 +69,8 @@ static int ask(request_t *q, svc_http_t *h)
         .url = q->data,
         .fields = fields,
         .lines = q->lines,
+        /* Sites look for the first word, which every browser sends. The rest says who it is. */
+        .agent = rules_web(q->section) ? "Mozilla/5.0 (compatible; SumiBrowser; SumiOS)" : NULL,
         .type = q->meta.type,
         .body = q->body,
         .body_size = q->length,
@@ -83,6 +85,10 @@ static int ask(request_t *q, svc_http_t *h)
         int where = rules_redirect(q->section, account, h->conn->url, h->location);
         if (where == RULES_NO)
             return OS_DENIED;
+        /* The browser must know the new document URL for relative links.
+         * Give it the checked absolute Location and let it request that page. */
+        if (rules_web(q->section))
+            break;
         if (where != RULES_AUTH_HOST) {
             /* Gone for the rest of the chain, wherever that leads. */
             h->request.fields = NULL;
@@ -134,7 +140,15 @@ static int fetch(job_t *job)
     q->meta.status = (uint16_t)h.status;
     /* The request with the account and the header, before any of the body. */
     vault_wipe(q->data, (size_t)(q->area - q->data) + RULES_AREA);
-    if (!r)
+    if (!r && moved(h.status) && rules_web(q->section)) {
+        size_t n = strlen(h.location);
+        if (!n || n > q->limit || (q->stream && n > q->stream))
+            r = OS_TOO_LARGE;
+        else {
+            memcpy(q->area, h.location, n);
+            r = q->stream ? (svc_job_part(job, (int)n) ? 0 : OS_FAILED_REQUEST) : (int)n;
+        }
+    } else if (!r)
         r = body(q, &h);
     svc_http_close(&h);
     return r;

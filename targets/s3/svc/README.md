@@ -174,7 +174,7 @@ restart. SNTP takes the clock over whenever it answers.
   POST with Host, User-Agent, `Accept-Encoding: identity` and
   `Connection: close`. It reads Content-Length, chunked and
   close-delimited bodies, skips 1xx responses and drops trailers. The
-  status line and fields must fit in 2,048 bytes. Line folding,
+  status line and fields have at most 32,768 bytes together. Line folding,
   conflicting lengths and codings other than chunked are refused.
 * Redirects keep the scheme. Absolute, scheme-relative, absolute-path
   and relative Location values are resolved. A 303, and a 301 or 302
@@ -1369,9 +1369,9 @@ block they ask for is a lease.
 * The release reads each Docker file into 3,072 bytes. An RSA-4096 key
   in PEM is about 3,270 bytes, so it is unconfigured there and here.
   RSA-2048 and RSA-3072 keys fit.
-* A response head must fit the connection's 2,048 bytes
-  ([The seam](#the-seam)). api.github.com sends about 1,500 bytes
-  without a token. The release had no such limit.
+* A response head is read line by line through the connection's 2,048
+  bytes ([The seam](#the-seam)) and has at most 32,768 bytes. Of a longer
+  line only the start is kept. The release had no such limit.
 
 What one job takes of the page the app lends, with `sizeof` on Xtensa:
 

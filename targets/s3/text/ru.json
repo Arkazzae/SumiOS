@@ -121,6 +121,7 @@
   "card_error_note": "Перепишите в отчёт об ошибке",
   "card_ask": "просит доступ к серверам:",
   "card_ask_again": "после изменений просит доступ к:",
+  "card_ask_web": "любые сайты HTTPS",
   "card_ask_server": "ваш сервер",
   "card_ask_new": "новый",
   "card_ask_login": "аккаунт",

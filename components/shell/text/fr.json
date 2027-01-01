@@ -377,6 +377,7 @@
   "store_finish": "Terminé",
   "store_free_kb": "Libérez {{kb, number}} Ko",
   "store_free_more": "Il manque {{kb, number}} Ko",
+  "shelf_browser": "Ouvrez des pages HTTPS et gardez des favoris",
   "shelf_calculator": "Vérifiez chaque calcul sur un ruban de papier",
   "shelf_calendar": "Notez vos rendez-vous sur la carte microSD",
   "shelf_chat": "Parlez à votre IA et gardez tout sur la carte",

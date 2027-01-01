@@ -528,15 +528,20 @@ static bool ready(jpeg_t *p)
             return false;
     os_file_t *out = p->sink.out;
     int across = (p->width + 7) / 8, down = (p->height + 7) / 8;
-    p->dc_only =
-        sink_start(&p->sink, p->sum_, p->hits_, SINK_ROWS, across, down, COVER_W, COVER_H, out);
+    bool enough = !PICTURE_WHOLE || across >= COVER_W || down >= COVER_H;
+    p->dc_only = enough && sink_start(&p->sink, p->sum_, p->hits_, SINK_ROWS, across, down,
+                                      COVER_W, COVER_H, out);
     if (!p->dc_only) {
         /* Too small for 1/8: every sample, which needs one scan with all of the components. */
         if (p->progressive || p->scans != 1 || p->scan[0].comps != p->comps ||
             !sink_start(&p->sink, p->sum_, p->hits_, SINK_ROWS, p->width, p->height, COVER_W,
-                        COVER_H, out))
-            return false;
-        if (p->comps == 1)
+                        COVER_H, out)) {
+            /* A small picture is better than none. */
+            p->dc_only = PICTURE_WHOLE && sink_start(&p->sink, p->sum_, p->hits_, SINK_ROWS, across,
+                                                     down, COVER_W, COVER_H, out);
+            if (!p->dc_only)
+                return false;
+        } else if (p->comps == 1)
             p->mcus_x = p->comp[0].bw, p->mcus_y = p->comp[0].bh;
     }
     for (int c = 0; c < p->comps; c++)

@@ -930,6 +930,7 @@ static const struct {
     const char *id;
     text_t caption;
 } captions[] = {
+    {"browser", TEXT_SHELF_BROWSER},
     {"calculator", TEXT_SHELF_CALCULATOR},
     {"calendar", TEXT_SHELF_CALENDAR},
     {"chat", TEXT_SHELF_CHAT},

@@ -44,7 +44,7 @@
 #include "asker_network.h"
 #undef app_network
 
-enum { DAY = 86400, REPLIES = 5, REPLY_MAX = 24576, HANG_MS = 60000 };
+enum { DAY = 86400, REPLIES = 5, REPLY_MAX = 40960, HANG_MS = 60000 };
 
 #define REQUIRE(cond)                                                \
     do {                                                             \
@@ -779,6 +779,100 @@ static void chain(const char *want, int result)
     settled();
 }
 
+/* Big sites send heads of 6 to 10 KB, and a content policy alone may take half of that. */
+static void heads(void)
+{
+    static const char start[] = "HTTP/1.1 200 OK\r\nContent-Security-Policy: ";
+    static const char end[] = "\r\nContent-Type: Text/HTML; charset=UTF-8\r\nContent-Length: 2\r\n\r\n";
+    static char head[REPLY_MAX];
+    /* The line ends around where the buffer does, in every way. */
+    for (size_t pad = 2048 - sizeof start - 6; pad < 2048 + 30; pad += pad < 2048 ? 3 : 7) {
+        size_t n = sizeof start - 1;
+        memcpy(head, start, n);
+        memset(head + n, 'p', pad);
+        strcpy(head + n + pad, end);
+        raw(0, "GET a.example.test/0", SEND, head, "ok", 2);
+        CHECK_EQ(get(A "/0", 0), 2);
+        CHECK(!memcmp(out, "ok", 2) && !strcmp(meta.type, "text/html"));
+        settled();
+    }
+    size_t n = sizeof start - 1;
+    memset(head + n, 'p', 4500);
+    for (size_t at = n += 4500; at < 9500; at = n)
+        n += (size_t)sprintf(head + at, "\r\nX-Field-%zu: %0200d", at, 7);
+    strcpy(head + n, end);
+    raw(0, "GET a.example.test/0", SEND, head, "ok", 2);
+    CHECK_EQ(get(A "/0", 0), 2);
+    settled();
+    /* What is skipped is still checked. */
+    static const char bad[] = {1, 0, '\r', 127};
+    for (size_t i = 0; i < sizeof bad; ++i) {
+        size_t size = strlen(head);
+        if (bad[i]) {
+            head[3000] = bad[i];
+            raw(0, "GET a.example.test/0", SEND, head, "ok", 2);
+            CHECK_EQ(get(A "/0", 0), OS_FAILED_REQUEST);
+            settled();
+        }
+        head[3000] = 'p';
+        REQUIRE(strlen(head) == size);
+    }
+    /* An interim head of that size before the real one. */
+    static char two[REPLY_MAX];
+    snprintf(two, sizeof two, "HTTP/1.1 103 Early%s%s", strchr(head, '\r'),
+             "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n");
+    raw(0, "GET a.example.test/0", SEND, two, "ok", 2);
+    CHECK_EQ(get(A "/0", 0), 2);
+    CHECK(!meta.type[0]);
+    settled();
+    /* A field that matters is not cut to a wrong value, and the whole has an end. */
+    n = (size_t)sprintf(head, "HTTP/1.1 302 Found\r\nLocation: /");
+    memset(head + n, 'x', 4000);
+    strcpy(head + n + 4000, "\r\nContent-Length: 0\r\n\r\n");
+    raw(0, "GET a.example.test/0", SEND, head, NULL, 0);
+    CHECK_EQ(get(A "/0", 0), OS_DENIED);
+    settled();
+    n = sizeof start - 1;
+    memcpy(head, start, n);
+    memset(head + n, 'p', 33000);
+    strcpy(head + n + 33000, end);
+    raw(0, "GET a.example.test/0", SEND, head, "ok", 2);
+    CHECK_EQ(get(A "/0", 0), OS_FAILED_REQUEST);
+    settled();
+}
+
+static void web_redirects(void)
+{
+    static const char web[] = "h*\0";
+    declares = web;
+    declares_size = sizeof web;
+    missing = true;
+    char work[RULES_ACCOUNT];
+    REQUIRE(access_agree("shop", web, sizeof web, work));
+    redirect(0, "GET a.example.test/0", "302 Found", "/read/1");
+    CHECK_EQ(get(A "/0", 0), strlen(A "/read/1"));
+    CHECK_EQ(meta.status, 302);
+    CHECK(!memcmp(out, A "/read/1", strlen(A "/read/1")));
+    CHECK(!strcmp(shared->log, "GET a.example.test/0 []\n"));
+    CHECK(strstr(shared->request, "\r\nUser-Agent: Mozilla/5.0 (compatible; SumiBrowser; SumiOS)\r\n"));
+    settled();
+    fresh();
+    redirect(0, "GET a.example.test/0", "307 Temporary", B "/next");
+    os_http_t stream = {.method = "GET", .url = A "/0", .limit = 2048};
+    CHECK_EQ(os_http_stream(&stream, 2 << 20), OS_PENDING);
+    CHECK_EQ(finish_read(), strlen(B "/next"));
+    CHECK_EQ(meta.status, 307);
+    CHECK(!memcmp(out, B "/next", strlen(B "/next")));
+    os_cancel();
+    settled();
+    redirect(0, "GET a.example.test/0", "301 Moved", "http://b.example.test/");
+    CHECK_EQ(get(A "/0", 0), OS_DENIED);
+    settled();
+    declares = section;
+    declares_size = sizeof section;
+    type_account(ACCOUNT);
+}
+
 static void redirects(void)
 {
 #define WITH " [Bearer " TOKEN "]\n"
@@ -1208,6 +1302,8 @@ int main(void)
     answers();
     refusals();
     redirects();
+    heads();
+    web_redirects();
     failures();
     one_job();
     stops();
