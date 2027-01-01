@@ -522,7 +522,7 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
         return V_NONE;
     unsigned skip = what & KEYS_HIDDEN ? 0 : KEY_HIDDEN;
     const bool strings = !(what & KEYS_SYMBOLS);
-    const int32_t most = vm->charge + (1 << 16);
+    const int32_t most = vm->charge + (1 << 14);
     for (val_t o = of; o; o = what & KEYS_ALL ? js_proto_of(vm, o) : V_NONE) {
         if (strings && (is_string(vm, o) || is_kind(vm, o, C_WRAPPER))) {
             val_t s = is_string(vm, o) ? o : cell(vm, o)[WRAPPER_VALUE];

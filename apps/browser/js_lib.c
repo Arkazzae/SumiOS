@@ -789,7 +789,7 @@ static val_t n_reverse(js_vm_t *vm, val_t *args, int count)
     return args[2];
 }
 
-enum { MOST_WORK = 1 << 23 }; /* bytes that one search compares */
+enum { MOST_WORK = 1 << 21 }; /* bytes that one search compares */
 
 static val_t search(js_vm_t *vm, val_t *args, int count, bool includes)
 {
