@@ -11,6 +11,12 @@
 #include <time.h>
 
 enum { MOST_LINES = 20000, MOST_SIZE = 20000 };
+/* Seconds of one js_run. The stress build collects at every step. */
+#ifdef JS_STRESS
+enum { LONGEST = 10 };
+#else
+enum { LONGEST = 1 };
+#endif
 static char *line[MOST_LINES], *file[MOST_LINES];
 static uint32_t lines, files, state;
 
@@ -37,7 +43,17 @@ static const char *const piece[] = {
     "Object.defineProperty(a,1,{get(){return a}})", "Object.setPrototypeOf(a,b)",
     "{get a(){return this.a}}", "{toString(){return this}}", "{valueOf(){return{}}}",
     "{[Symbol.iterator](){return this},next(){return{value:1}}}", "a+=a;", "s+=s;", "f();",
-    "function f(){return f()}", "a=[a,a];", "String(a)", "Symbol()", "Math.max(...a)", "print(a);"};
+    "function f(){return f()}", "a=[a,a];", "String(a)", "Symbol()", "Math.max(...a)", "print(a);",
+    ".replace(/(a|b)*/g,x=>a)", ".match(/./gu)", ".split(/(?=.)/)", "/(?:a*)*b/", "/(.)\\1+?$/im",
+    "/[^]/y", "(?:", "{2,}", "*?", "|", "\\b", "[^", "new RegExp(a,'g')", ".exec(a)", ".test(s)",
+    ".lastIndex=1e9", ".flat(1/0)", ".sort(()=>a.length=0)", ".fill(a)", ".repeat(99)",
+    ".padEnd(1e4,a)", "JSON.parse(a)", "JSON.stringify(a)", "JSON.stringify(a,a,a)", "'[[1,{\"a\":'",
+    "{toJSON(){return a}}", "new Map([[a,a]])", "new Set(a)", "new WeakMap", ".add(a)", ".set(a,a)",
+    ".delete(a)", ".clear()", ".entries()", ".next()", "for(const x of a){a.delete(x);a.add(x)}",
+    "new Promise((a,b)=>{a(a);b(b)})", "Promise.resolve(a).then(f,f)", "Promise.all(a)",
+    ".then(x=>f())", "{then(a){a(this)}}", "queueMicrotask(f);", "new Date(a)", "Date.parse(a)",
+    ".setMonth(a)", ".toISOString()", "encodeURIComponent(a)", "decodeURI(a)", "unescape('%u'+a)",
+    "'%E2%82%'", "class M extends Map{}", "new ", ".size"};
 /* clang-format on */
 
 static char *mutant(size_t *size)
@@ -109,6 +125,19 @@ static uint32_t begin_random(void *of)
     return state;
 }
 
+/* Dates, from NaN to what is too large for one. */
+static double date(void *of)
+{
+    (void)of;
+    return rnd(9) ? rnd(0) * 1e3 : rnd(2) ? 1e300 : -1e17 / rnd(3);
+}
+
+static int zone(void *of, int64_t utc)
+{
+    (void)of;
+    return utc & 1 ? -720 : (int)rnd(900);
+}
+
 static double now(void)
 {
     struct timespec t;
@@ -128,7 +157,7 @@ static void keep(const char *src, size_t size, size_t block)
 
 int main(int argc, char **argv)
 {
-    static const js_host_t host = {print, begin_random};
+    static const js_host_t host = {print, begin_random, date, zone};
     if (argc < 4)
         return 2;
     const double end = now() + atof(argv[1]);
@@ -174,13 +203,13 @@ int main(int argc, char **argv)
                 went = js_run(vm, 1000);
                 double took = now() - from;
                 slowest = took > slowest ? took : slowest;
-                if (!js_check(vm) || took > 1) {
-                    printf(took > 1 ? "%.2f s in one js_run\n" : "a broken block\n", took);
+                if (!js_check(vm) || took > LONGEST) {
+                    printf(took > LONGEST ? "%.2f s in one js_run\n" : "a broken block\n", took);
                     keep(src, size, block);
                     return 1;
                 }
-                if (went != JS_PAUSED)
-                    break;
+                if (went == JS_RAN || (went == JS_FAILED && rnd(2)))
+                    break; /* or else what promises left to do comes */
             }
             if (went == JS_FAILED) {
                 js_why(vm, why, sizeof why);

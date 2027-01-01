@@ -90,6 +90,8 @@ static void test_cases(const char *name)
     char *src = read_file(path, &size);
     snprintf(path, sizeof path, "tests/js/run/%s.txt", name);
     char *want = read_file(path, &want_size), *got = ran(src, size, BLOCK, 1000);
+    /* An error instead of an answer would fit an engine that fails as well. */
+    CHECK(*want && *want != '!' && !strstr(want, "\n! "));
     size_t at = 0;
     while (want[at] && want[at] == got[at])
         at++;

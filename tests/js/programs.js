@@ -1,5 +1,6 @@
 // node programs.js ENGINE [--seed N] [--count N] [-- args of the engine]: writes random programs, runs
 // them in Node and in the engine, and keeps the first one that does not print the same.
+process.env.TZ = 'Etc/GMT+3'; // the zone of machine.c
 const fs = require('fs'), path = require('path'), vm = require('vm'), {spawnSync} = require('child_process');
 let args = process.argv.slice(2), more = [];
 if (args.includes('--')) { more = args.slice(args.indexOf('--') + 1); args = args.slice(0, args.indexOf('--')) }
@@ -45,10 +46,22 @@ function expression() {
         () => `Object.${pick(['keys', 'values', 'entries', 'getOwnPropertyNames'])}(O(${e()}))`, () => `Object.defineProperty({...O(${e()})}, ${pick(["'a'", '3', "'b'"])}, {${some(4, () => pick(['value: ' + e(), 'enumerable: true', 'writable: true', 'configurable: true'])).join()}})`,
         () => `Math.${pick(['floor', 'round', 'abs', 'trunc', 'max', 'min', 'sign'])}(${some(3, e).join()})`, () => `Number(${e()})`, () => `parseInt(${e()}, ${pick([10, 16, 2, 0])})`, () => `(+${atom()}).toString(${pick(['', 2, 16, 36])})`,
         () => `String(${e()}).${pick(['length', 'slice(1)', 'charAt(1)', 'indexOf("a")', "split('')", 'charCodeAt(0)', 'substring(2, 0)', `slice(${random(9) - 4}, ${random(9) - 4})`, `indexOf(${e()}, ${random(5)})`, `split(${e()})`, `charCodeAt(${random(5)})`, `substring(${e()})`, 'concat'].filter(x => x != 'concat'))}`,
+        () => `String(${e()}).${pick([`includes(${atom()})`, `startsWith(${atom()})`, `endsWith(${atom()}, ${random(5)})`, `lastIndexOf(${atom()})`, 'trim()', 'toLowerCase()', 'toUpperCase()', `repeat(${random(40)})`, `concat(${e()})`, `substr(${random(9) - 4}, ${random(4)})`, `at(${random(9) - 4})`, `padStart(${random(9)}, ${atom()})`, `padEnd(${random(30)})`, `replace(${atom()}, ${e()})`, `replaceAll('a', ${atom()})`, `match(${regex()})?.slice()`, `search(${regex()})`, `replace(${regex()}, ${pick(["'<$1$&>'", "''", '(...a) => a.length', e()])})`, `split(${regex()})`, `matchAll(${regex('g')}).next().value?.slice()`])}`,
+        () => `A(${e()}).${pick([`find(x => x > ${atom()})`, 'findIndex(x => !x)', 'some(x => x)', 'every(x => x)', `lastIndexOf(${atom()})`, `fill(${e()}, ${random(3)})`, 'flat()', 'flat(2)', 'flatMap(x => [x, x])', `at(${random(5) - 2})`, "map(String).sort().join()", 'map(x => +x || 0).sort((a, b) => a - b)'])}`,
+        () => `JSON.stringify(${pick([e(), e(), `O(${e()})`, `${e()}, null, 2`, `O(${e()}), ['a', 'c']`, `O(${e()}), (k, v) => typeof v == 'number' ? v + 1 : v`])})`, () => `JSON.parse(JSON.stringify(A(${e()})))`, () => `JSON.parse(String(${e()}))`,
+        () => `[...new Set(A(${e()}))]`, () => `new Map(Object.entries(O(${e()}))).${pick(['size', "get('a')", "has('b')", "delete('a')"])}`, () => `(s => { s.add(${e()}).delete(${e()}); return [...s, s.size] })(new Set(A(${e()})))`,
+        () => `${pick(['encodeURIComponent', 'encodeURI', 'escape', 'unescape', 'decodeURIComponent'])}(String(${e()}))`, () => `new Date(${pick([`Number(${e()})`, `2020, ${random(30)}, ${random(90)}`, `'2027-0${random(9) + 1}-1${random(9)}T10:${10 + random(49)}'`, `${random(1e9)} * 1000`])})${pick(['.getTime()', '.toISOString()', '.getDay()', '.getHours()', '.toUTCString()', ' - 1'])}`,
+        () => `(Promise.${pick(['resolve', 'resolve', 'reject'])}(${e()}).${pick(['then', 'finally', 'catch'])}(${arrow()}).then(L, x => L(E(x))), 0)`, () => `(Promise.all(A(${e()})).then(L), 0)`, () => `${regex()}.${pick([`test(${e()})`, `exec(${e()})?.slice()`])}`,
         () => `(${JSON.stringify(key())} in O(${e()}))`, () => `delete O(${known()}).${pick('abc')}`,
     ])();
     depth++;
     return r;
+}
+// Patterns of a few letters, as only then something fits.
+function regex(more = '') {
+    const part = d => pick([() => pick('ab15ż.'), () => pick('ab.'), () => pick(['\\d', '\\w', '\\s', '\\W', '[a-c]', '[^a]', '[\\d.]', '\\b', '^', '$', '\\1', '[ż-ż]', '\\u0061']),
+        () => d ? `${pick(['(', '(?:', '(?=', '(?!'])}${some(3, () => part(d - 1)).join(chance(30) ? '|' : '')})` : 'a', () => d ? part(d - 1).replace(/^(\\b|\^|\$|\(\?[=!].*)$/, 'a') + pick(['*', '+', '?', '{2}', '{1,2}', '*?', '+?', '??', '{0,}']) : 'b'])();
+    return `/${some(4, () => part(2)).join('') || 'a'}/${more}${more ? '' : pick(['', '', 'g'])}${pick(['', 'i', 'm', 's'])}`;
 }
 function call() {
     const f = pick(functions), list = some(4, () => chance(10) ? '...A(' + expression() + ')' : expression()).join();
@@ -140,7 +153,7 @@ while (files.length < count) {
     const src = program();
     try { new vm.Script(src) } catch (e) { continue } // Some names are declared twice.
     let out = '';
-    const context = vm.createContext({print: (...a) => { out += a.map(String).join(' ') + '\n' }});
+    const context = vm.createContext({print: (...a) => { out += a.map(String).join(' ') + '\n' }}, {microtaskMode: 'afterEvaluate'});
     try { vm.runInContext(src, context, {timeout: 1000}) } catch (e) { continue }
     const f = path.join(dir, files.length + '.js');
     fs.writeFileSync(f, src);

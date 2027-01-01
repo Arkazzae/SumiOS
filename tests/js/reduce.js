@@ -36,7 +36,7 @@ function differs(src) {
     if (!early && tooEarly(src)) return false;
     let out = '';
     try { new vm.Script(src) } catch (e) { return false }
-    const context = vm.createContext({print: (...a) => { out += a.map(String).join(' ') + '\n' }});
+    const context = vm.createContext({print: (...a) => { out += a.map(String).join(' ') + '\n' }}, {microtaskMode: 'afterEvaluate'});
     try { vm.runInContext(src, context, {timeout: 500}) } catch (e) { return false }
     if (/=>|function|class /.test(out)) return false; // The text of a function is not always the same.
     fs.writeFileSync(at, src);
