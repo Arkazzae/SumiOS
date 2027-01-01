@@ -111,6 +111,20 @@ bool blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
     return result == SD_READY && blocks_read(lba, check) && !memcmp(bytes, check, SD_BYTES);
 }
 
+bool blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count)
+{
+    unsigned start = elapsed();
+    enum sd_result result;
+    do {
+        result = sd_write_run(&card, milliseconds(start), lba, bytes, count);
+    } while (waits(result));
+    uint8_t check[SD_BYTES];
+    bool same = result == SD_READY;
+    for (unsigned i = 0; i < count && same; ++i)
+        same = blocks_read(lba + i, check) && !memcmp(bytes + i * SD_BYTES, check, SD_BYTES);
+    return same;
+}
+
 void blocks_stop(void)
 {
     sd_stop(&card);

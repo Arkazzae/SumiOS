@@ -7,6 +7,8 @@ uint64_t blocks_start(void);
 bool blocks_identity(uint8_t cid[16]);
 bool blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES]);
 bool blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES]);
+/* Up to SD_RUN blocks that follow each other. All of them are read back as well. */
+bool blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count);
 void blocks_stop(void);
 
 /* The card has one owner at a time. While it is lent to the USB drive,

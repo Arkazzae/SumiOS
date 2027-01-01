@@ -154,9 +154,102 @@ static void split_crc(void)
     }
 }
 
+enum { LONG = SD_RUN };
+static uint8_t many[LONG * SD_BYTES];
+static unsigned landed, pace = 1; /* pace: ms between two steps */
+
+static bool land(uint32_t lba, const uint8_t bytes[512])
+{
+    CHECK_EQ(lba, 40 + landed);
+    CHECK(!memcmp(bytes, many + landed * SD_BYTES, SD_BYTES));
+    ++landed;
+    return true;
+}
+
+static bool write_many(uint32_t lba, unsigned count)
+{
+    for (unsigned i = 0; i < 12000; ++i) {
+        enum sd_result result = sd_write_run(&card, now, lba, many, count);
+        now += pace;
+        if (result != SD_WAIT)
+            return result == SD_READY;
+    }
+    CHECK(0);
+    return false;
+}
+
+static void runs(void)
+{
+    for (unsigned i = 0; i < sizeof many; ++i)
+        many[i] = (uint8_t)(i * 7 + i / 512);
+    for (unsigned n = 0; n < 2; ++n)
+        for (unsigned count = 1; count <= LONG; count = count < 3 ? count + 1 : count + 29) {
+            landed = 0;
+            CHECK(start((card_model_t){.standard = n, .program = land}));
+            now = UINT32_MAX - 1;
+            CHECK(write_many(40, count));
+            CHECK(landed == count && model.writes == count && model.runs == 1 && !model.selected);
+            /* The card takes the next order as after any other. */
+            CHECK(read_block(1));
+            landed = 0;
+            CHECK(write_many(40, 2) && landed == 2);
+            sd_stop(&card);
+            stopped();
+        }
+    /* Nothing goes out for a run that does not fit. */
+    for (unsigned i = 0; i < 4; ++i) {
+        CHECK(start((card_model_t){.program = land}));
+        uint32_t last = (uint32_t)card.sectors - 1;
+        CHECK(!write_many(i < 2 ? last + i : 40, i < 2 ? 2 : i == 2 ? 0 : LONG + 1) && !model.writes);
+        stopped();
+    }
+    /* A block that is refused ends it, and so does a card that stays busy or reports an error. */
+    for (unsigned i = 0; i < 5; ++i) {
+        landed = 0;
+        CHECK(start((card_model_t){.program = land, .fail_write = i < 3 ? i + 1 : 0,
+                                   .program_busy = i == 3, .bad_status = i == 4}));
+        uint32_t before = now;
+        CHECK(!write_many(40, 3));
+        CHECK_EQ(landed, i < 3 ? i : i == 3 ? 1 : 3);
+        CHECK(now - before < 1300);
+        stopped();
+    }
+    /* A slow card gets its time for each block, a run as a whole has an end. */
+    for (pace = 7; pace <= 13; pace += 6) {
+        landed = 0;
+        CHECK(start((card_model_t){.program = land, .slow = 500})); /* over 30 steps a block */
+        CHECK(write_many(40, LONG) == (pace == 7) && (pace == 7 ? landed == LONG : landed > 4 && landed < 10));
+        sd_stop(&card);
+        stopped();
+    }
+    pace = 1;
+    /* Another order in between is a mistake of the caller. */
+    for (unsigned i = 0; i < 3; ++i) {
+        landed = 0;
+        CHECK(start((card_model_t){.program = land}));
+        CHECK_EQ(sd_write_run(&card, now, 40, many, 3), SD_WAIT);
+        CHECK_EQ(i == 0 ? sd_read(&card, now, 40, out) : i == 1 ? sd_write(&card, now, 40, many)
+                                                                : sd_write_run(&card, now, 41, many, 3),
+                 SD_ERROR);
+        stopped();
+    }
+    landed = 0;
+    CHECK(start((card_model_t){.program = land}));
+    unsigned before = model.transfers;
+    CHECK(write_many(40, 3));
+    unsigned total = model.transfers;
+    sd_stop(&card);
+    for (unsigned i = before + 1; i <= total; ++i) {
+        landed = 0;
+        CHECK(start((card_model_t){.program = land, .fail_at = i}) && !write_many(40, 3));
+        stopped();
+    }
+}
+
 int main(void)
 {
     split_crc();
+    runs();
     for (unsigned n = 0; n < 2; ++n) {
         CHECK(start((card_model_t){.standard = n, .program = program}));
         CHECK_EQ(card.sectors, n ? 16384 : 67108864);

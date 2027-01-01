@@ -217,7 +217,10 @@ both their names and their aliases.
 
 The [block driver](blocks.c) sends CMD24, checks the data response,
 waits up to a second for programming, checks CMD13 status and reads back
-the sector. The [allocator](volume.c) respects the active FAT32 table or
+the sector. Whole sectors of a scratch file that lie side by side go out
+together, up to 32 with one CMD25, and are read back as well. Unpacking a web
+page of 351 KB took 1.0 s instead of 1.6 s that way on a Cardputer. A file
+with a name, folders and tables of links keep to one sector at a time. The [allocator](volume.c) respects the active FAT32 table or
 compares mirrored sectors before writing the secondary copy and then the
 primary. It invalidates the FSInfo count before allocation. On app exit
 one write saves the count, if it is known, and the place where the next

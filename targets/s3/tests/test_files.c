@@ -714,6 +714,82 @@ static void portal(bool wide)
     s3_files_release();
 }
 
+/* Many sectors at once, on clusters that lie in one piece and on scattered ones. */
+static void scratch_runs(bool wide, bool scattered)
+{
+    enum { LARGE = 20000 };
+    static uint8_t is[LARGE], want[LARGE], from[LARGE];
+    files_fixture(wide);
+    uint8_t before[sizeof files_disk.fat];
+    if (scattered)
+        for (unsigned i = 9; i < 40; i += 1 + i % 5)
+            for (unsigned copy = 0; copy < 2; ++copy)
+                memset(files_disk.fat[copy] + i * (wide ? 4 : 2), 0xff, wide ? 4 : 2);
+    memcpy(before, files_disk.fat, sizeof before);
+    for (unsigned i = 0; i < LARGE; ++i)
+        from[i] = (uint8_t)(i * 13 + i / 512);
+    os_file_t *f = s3_temp_open();
+    CHECK(f && os_write(f, from, LARGE));
+    CHECK(scattered ? model.runs > 4 : model.runs == 2); /* 39 sectors */
+    memcpy(want, from, LARGE);
+    CHECK(s3_temp_read(f, 0, is, LARGE) && !memcmp(is, want, LARGE));
+    uint32_t seed = 7;
+    unsigned size = LARGE;
+    for (unsigned i = 0; i < 400; ++i) {
+        seed = seed * 1103515245 + 12345;
+        unsigned at = seed / 65536 % size, n = seed / 256 % 5000;
+        if (i % 3 == 0)
+            at &= ~511u;
+        if (n > LARGE - at)
+            n = LARGE - at;
+        CHECK(os_seek(f, at));
+        if (i % 4 == 3) {
+            CHECK(os_read(f, is, n) == n && !memcmp(is, want + at, n));
+            continue;
+        }
+        const uint8_t *source = from + seed / 1024 % (LARGE - n + 1);
+        CHECK(os_write(f, source, n));
+        memcpy(want + at, source, n);
+    }
+    CHECK(s3_temp_read(f, 0, is, LARGE) && !memcmp(is, want, LARGE));
+    CHECK(os_close(f) && !memcmp(before, files_disk.fat, sizeof before));
+    /* It gets its name with everything in it, and a file that has one is written as before. */
+    f = s3_temp_open();
+    CHECK(f && os_write(f, from, 7000) && s3_temp_finish(f, "/run.bin"));
+    f = os_open("/run.bin", OS_READ);
+    CHECK(f && os_read(f, is, LARGE) == 7000 && !memcmp(is, from, 7000) && os_close(f));
+    unsigned runs = model.runs;
+    f = os_open("/run.bin", OS_WRITE);
+    CHECK(f && os_write(f, from, 3000) && os_close(f) && model.runs == runs);
+    CHECK(os_remove("/run.bin") && !memcmp(before, files_disk.fat, sizeof before));
+    /* No room for all of it: none of it stays taken. Only the large FAT32 one has an end. */
+    if (TEST_FAT > 1 && wide) {
+        f = s3_temp_open();
+        for (unsigned i = 0; i < TEST_CLUSTERS * 512 / LARGE + 1 && f && os_write(f, from, LARGE); ++i)
+            ;
+        CHECK(os_error() == OS_FULL && !os_write(f, from, 1) && !os_close(f));
+        CHECK(!memcmp(before, files_disk.fat, sizeof before));
+    }
+    s3_files_release();
+    CHECK(!model.fault && !model.started);
+    /* The card goes at any of its sectors. */
+    unsigned all = 0;
+    for (unsigned cut = 0; cut <= all; ++cut) {
+        files_fixture(wide);
+        model.fail_write = cut;
+        f = s3_temp_open();
+        bool wrote = f && os_write(f, from, 6000);
+        CHECK(wrote || os_error() == OS_NO_CARD);
+        bool closed = f && os_close(f);
+        if (!cut)
+            all = model.writes;
+        CHECK((wrote && closed) == !cut);
+        s3_files_release();
+        CHECK(!model.fault && !model.started);
+    }
+    CHECK(all > 12);
+}
+
 static void temporary(bool wide)
 {
     files_fixture(wide);
@@ -1843,6 +1919,8 @@ static void packages_change(bool wide)
 int main(void)
 {
     if (TEST_FAT > 1) { /* The large disk is for what needs more than one sector of links. */
+        for (int i = 0; i < 4; ++i)
+            scratch_runs(i & 1, i & 2);
         elsewhere();
 #ifdef S3_LARGE_DISK
         begins();
@@ -1889,6 +1967,8 @@ int main(void)
     write_volume(true);
     temporary(false);
     temporary(true);
+    for (int i = 0; i < 4; ++i)
+        scratch_runs(i & 1, i & 2);
     interrupted();
     for (int what = 0; what < WORKS; ++what) {
         power(false, what);

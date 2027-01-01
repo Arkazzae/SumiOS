@@ -34,6 +34,12 @@ bool blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
     return true;
 }
 
+bool blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count)
+{
+    memcpy(disk.bytes[lba], bytes, count * SD_BYTES);
+    return true;
+}
+
 void blocks_stop(void) {}
 
 bool blocks_lent(void)

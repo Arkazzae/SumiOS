@@ -149,7 +149,7 @@ case ${S3_FLASH_SPEED:-2} in
     *) echo "S3_FLASH_SPEED is 0, 1 or 2, not \"$S3_FLASH_SPEED\"" >&2; exit 1 ;;
 esac
 interactive="$store_flag $speed_flag -DDEMO=1 -DS3_FLASH_STORE -DS3_BOOT_APPS -DS3_CARD -DS3_GUARD
-             -Wl,--wrap=blocks_read,--wrap=blocks_write -DS3_VENDOR_ON=$vendor_on"
+             -Wl,--wrap=blocks_read,--wrap=blocks_write,--wrap=blocks_write_run -DS3_VENDOR_ON=$vendor_on"
 shared="$out/interactive"
 
 # Compile the exact same interactive code once for the board and all

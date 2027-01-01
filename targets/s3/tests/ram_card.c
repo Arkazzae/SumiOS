@@ -104,4 +104,12 @@ bool blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
     return true;
 }
 
+bool blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count)
+{
+    for (unsigned i = 0; i < count; ++i)
+        if (!blocks_write(lba + i, bytes + i * SD_BYTES))
+            return false;
+    return true;
+}
+
 void blocks_stop(void) {}

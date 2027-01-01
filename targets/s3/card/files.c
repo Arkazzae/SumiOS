@@ -273,6 +273,14 @@ static bool flush(os_file_t *f)
     return true;
 }
 
+/* The sector of a page that is written, behind the last one with a new cluster. */
+static bool place(os_file_t *f, uint32_t page, uint32_t *lba)
+{
+    if (f->chain.first && volume_sector(&f->chain, page, lba))
+        return true;
+    return file_error == OS_OK && volume_grow(&f->chain, false) && volume_sector(&f->chain, page, lba);
+}
+
 /* The writer builds an independent chain. Never expose old cluster
  * contents, even when seeking forward across multiple pages. */
 static bool write_page(os_file_t *f, size_t count)
@@ -282,11 +290,8 @@ static bool write_page(os_file_t *f, size_t count)
         return true;
     if (!flush(f))
         return false;
-    if (!f->chain.first || !volume_sector(&f->chain, page, &f->lba)) {
-        if (file_error != OS_OK || !volume_grow(&f->chain, false) ||
-            !volume_sector(&f->chain, page, &f->lba))
-            return false;
-    }
+    if (!place(f, page, &f->lba))
+        return false;
     /* The caller immediately replaces all 512 bytes on a full sector
      * write to a scratch file. Keep the existing flush and verification. */
     if (!f->temporary || count < 512) {
@@ -304,6 +309,27 @@ static bool write_page(os_file_t *f, size_t count)
     return true;
 }
 
+/* Whole sectors of a scratch file go to the card with one command, as far as
+ * they lie side by side there. Returns how many, 0 when it failed. */
+static unsigned write_run(os_file_t *f, const uint8_t *source, size_t size)
+{
+    uint32_t page = f->position / 512, first = 0, lba;
+    unsigned count = 0, most = size / 512 < SD_RUN ? size / 512 : SD_RUN;
+    if (f->dirty && f->page - page < most)
+        f->dirty = false; /* All of it is replaced. */
+    if (!flush(f))
+        return 0;
+    for (; count < most; ++count) {
+        if (!place(f, page + count, &lba))
+            return 0;
+        if (!count)
+            first = lba;
+        else if (lba != first + count)
+            break;
+    }
+    return volume_commit_run(first, source, count) ? count : 0;
+}
+
 static bool write_bytes(os_file_t *f, const uint8_t *source, size_t size)
 {
     if (f->failed)
@@ -318,11 +344,16 @@ static bool write_bytes(os_file_t *f, const uint8_t *source, size_t size)
         size_t n = 512 - offset;
         if (n > size)
             n = size;
-        if (!write_page(f, n)) {
+        bool run = f->temporary && source && !offset && size >= 1024;
+        if (run)
+            n = write_run(f, source, size) * 512;
+        if (run ? !n : !write_page(f, n)) {
             f->failed = file_error == OS_OK ? OS_FAILED : file_error;
             return file_fail(f->failed);
         }
-        if (source) {
+        if (run) {
+            source += n;
+        } else if (source) {
             memcpy(f->bytes + offset, source, n);
             source += n;
         } else {

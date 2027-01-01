@@ -65,8 +65,17 @@ bool __real_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
     busy(4);
     return lba != 0;
 }
+bool __real_blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count);
+bool __real_blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count)
+{
+    (void)bytes;
+    (void)count;
+    busy(1000 + SD_RUN * 250); /* No run lasts longer (sd.c). */
+    return lba != 0;
+}
 bool __wrap_blocks_read(uint32_t lba, uint8_t bytes[SD_BYTES]);
 bool __wrap_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES]);
+bool __wrap_blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count);
 
 static void quick(void *context, uint32_t now)
 {
@@ -99,6 +108,14 @@ static void copy(void *context, uint32_t now)
         __wrap_blocks_read(i, sector);
         __wrap_blocks_write(i, sector);
     }
+}
+
+/* On the slowest card that still passes as a good one. */
+static void copy_runs(void *context, uint32_t now)
+{
+    (void)now;
+    for (uint32_t i = *(uint32_t *)context; i; --i)
+        __wrap_blocks_write_run(i, NULL, SD_RUN);
 }
 
 /* The runtime's loop: a pass, then the word to the guard. */
@@ -162,6 +179,7 @@ static void guard(void)
         CHECK(!trips(slow, 5000 + 15 * 400, 60000));
         /* What takes longer and reports: 90 s of the card in one pass. */
         CHECK(!trips(copy, 15000, 200000));
+        CHECK(!trips(copy_runs, 10, 200000));
         /* Reading for ever is a hang too. */
         start = cycle;
         CHECK(trips(copy, 1000000, 1000000));

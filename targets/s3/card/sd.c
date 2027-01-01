@@ -1,10 +1,10 @@
-/* SD version 2 and later in SPI mode. Single-block I/O only. */
+/* SD version 2 and later in SPI mode. */
 #include "sd.h"
 #include "spi.h"
 #include <stddef.h>
 
 enum { OFF, POWER, IDLE, INTERFACE, ACTIVATE, OCR, LENGTH, CSD, CAPACITY, READY, READ, PROGRAM,
-       IDENTITY };
+       IDENTITY, RUN, LAST };
 
 static uint8_t crc7(const uint8_t *p, unsigned n)
 {
@@ -212,25 +212,53 @@ enum sd_result sd_read(sd_t *card, uint32_t now, uint32_t lba, uint8_t out[SD_BY
     return data(card, now, out, SD_BYTES);
 }
 
+/* One block behind its token. The card has to be ready for it. */
+static bool send(uint8_t start, const uint8_t in[SD_BYTES])
+{
+    uint16_t crc = card_crc16(0, in, SD_BYTES);
+    const uint8_t token[] = {0xff, start}, check[] = {crc >> 8, crc};
+    uint8_t reply = 0xff;
+    if (!card_spi_transfer(token, NULL, 2) || !card_spi_transfer(in, NULL, SD_BYTES) ||
+        !card_spi_transfer(check, NULL, 2))
+        return false;
+    for (unsigned i = 0; i < 9 && reply == 0xff; ++i)
+        if (!card_spi_transfer(NULL, &reply, 1))
+            return false;
+    /* Eight post-response clocks start programming. */
+    return card_spi_transfer(NULL, NULL, 1) && (reply & 31) == 5;
+}
+
+/* SD_READY once the card has programmed what it got. Keep CS asserted until
+ * then. */
+static enum sd_result programmed(sd_t *card, uint32_t now, uint32_t limit)
+{
+    for (unsigned i = 0; i < 16; ++i) {
+        uint8_t status;
+        if (!card_spi_transfer(NULL, &status, 1))
+            return error(card);
+        if (status == 0xff)
+            return SD_READY;
+    }
+    return now - card->since > limit ? error(card) : SD_WAIT;
+}
+
+/* Both bytes of the card status. */
+static enum sd_result written(sd_t *card)
+{
+    uint8_t status;
+    if (!deselect() || command(13, 0) || !card_spi_transfer(NULL, &status, 1) || status ||
+        !deselect())
+        return error(card);
+    card->phase = READY;
+    return SD_READY;
+}
+
 enum sd_result sd_write(sd_t *card, uint32_t now, uint32_t lba, const uint8_t in[SD_BYTES])
 {
     if (!in || lba >= card->sectors)
         return error(card);
     if (card->phase == READY) {
-        uint16_t crc = card_crc16(0, in, SD_BYTES);
-        const uint8_t token[] = {0xff, 0xfe}, check[] = {crc >> 8, crc};
-        uint8_t reply = 0xff;
-        if (command(24, card->block ? lba : lba * SD_BYTES) ||
-            !card_spi_transfer(token, NULL, 2) ||
-            !card_spi_transfer(in, NULL, SD_BYTES) ||
-            !card_spi_transfer(check, NULL, 2))
-            return error(card);
-        for (unsigned i = 0; i < 9 && reply == 0xff; ++i)
-            if (!card_spi_transfer(NULL, &reply, 1))
-                return error(card);
-        /* Eight post-response clocks start programming. Keep CS asserted
-         * until ready, then inspect both bytes of the card status. */
-        if (!card_spi_transfer(NULL, NULL, 1) || (reply & 31) != 5)
+        if (command(24, card->block ? lba : lba * SD_BYTES) || !send(0xfe, in))
             return error(card);
         card->phase = PROGRAM;
         card->since = now;
@@ -238,17 +266,42 @@ enum sd_result sd_write(sd_t *card, uint32_t now, uint32_t lba, const uint8_t in
     } else if (card->phase != PROGRAM || card->sector != lba) {
         return error(card);
     }
-    for (unsigned i = 0; i < 16; ++i) {
-        uint8_t status;
-        if (!card_spi_transfer(NULL, &status, 1))
+    enum sd_result result = programmed(card, now, 1000);
+    return result == SD_READY ? written(card) : result;
+}
+
+/* CMD25 with the tokens of 7.3.3.2: every block has its own and its own answer,
+ * and one more ends the run. */
+enum sd_result sd_write_run(sd_t *card, uint32_t now, uint32_t lba, const uint8_t *in, unsigned count)
+{
+    static const uint8_t stop[] = {0xfd, 0xff};
+    if (!in || !count || count > SD_RUN || lba >= card->sectors || count > card->sectors - lba)
+        return error(card);
+    if (card->phase == READY) {
+        if (command(25, card->block ? lba : lba * SD_BYTES))
             return error(card);
-        if (status != 0xff)
-            continue;
-        if (!deselect() || command(13, 0) || !card_spi_transfer(NULL, &status, 1) ||
-            status || !deselect())
-            return error(card);
-        card->phase = READY;
-        return SD_READY;
+        card->phase = RUN;
+        card->sent = 0;
+        card->since = now;
+        card->sector = lba;
+    } else if ((card->phase != RUN && card->phase != LAST) || card->sector != lba) {
+        return error(card);
+    } else {
+        enum sd_result result = programmed(card, now, 1000 + 250 * card->sent);
+        if (result != SD_READY)
+            return result;
+        if (card->phase == LAST)
+            return written(card);
     }
-    return now - card->since > 1000 ? error(card) : SD_WAIT;
+    if (card->sent < count) {
+        if (!send(0xfc, in + card->sent * SD_BYTES))
+            return error(card);
+        ++card->sent;
+    } else {
+        /* It is busy only from the second byte on. */
+        if (!card_spi_transfer(stop, NULL, sizeof stop))
+            return error(card);
+        card->phase = LAST;
+    }
+    return SD_WAIT;
 }

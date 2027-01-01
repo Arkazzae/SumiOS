@@ -42,6 +42,8 @@ bool volume_child(uint32_t parent, const char *part, size_t length, item_t *out)
 bool volume_parent(const char *path, uint32_t avoid, uint32_t *parent, const char **leaf);
 uint8_t *volume_edit(uint32_t lba);
 bool volume_commit(uint32_t lba, const uint8_t bytes[512]);
+/* Sectors of files that follow each other, up to SD_RUN. */
+bool volume_commit_run(uint32_t lba, const uint8_t *bytes, unsigned count);
 bool volume_grow(chain_t *chain, bool directory);
 bool volume_check(uint32_t first, uint32_t parent, uint32_t size);
 bool volume_free(uint32_t first);

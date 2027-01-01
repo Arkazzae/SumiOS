@@ -390,6 +390,19 @@ bool volume_commit(uint32_t lba, const uint8_t bytes[512])
     return program(lba, bytes);
 }
 
+bool volume_commit_run(uint32_t lba, const uint8_t *bytes, unsigned count)
+{
+    if (!count || !writable(lba) || !writable(lba + count - 1))
+        return file_fail(OS_FAILED);
+    if (!blocks_write_run(lba, bytes, count)) {
+        volume_release();
+        return file_fail(OS_NO_CARD);
+    }
+    if (data.lba - lba < count)
+        data.valid = false;
+    return true;
+}
+
 /* FSInfo is advisory. Invalidate its count before the first allocation
  * change. A later mount can always count the actual allocation table. The
  * place to look for a free cluster may be old, since every link is looked

@@ -206,3 +206,15 @@ bool __wrap_blocks_write(uint32_t lba, const uint8_t bytes[SD_BYTES])
         s3_g0_enter();
     return ok;
 }
+
+bool __real_blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count);
+bool __wrap_blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count);
+bool __wrap_blocks_write_run(uint32_t lba, const uint8_t *bytes, unsigned count)
+{
+    s3_guard_working();
+    bool resume = s3_g0_leave();
+    bool ok = __real_blocks_write_run(lba, bytes, count);
+    if (resume)
+        s3_g0_enter();
+    return ok;
+}

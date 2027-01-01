@@ -7,6 +7,7 @@ card_model_t model;
 static uint8_t response[540];
 static unsigned cursor, end;
 static unsigned writing;
+static bool run; /* CMD25: blocks follow until the stop token. */
 static uint8_t payload[512];
 
 /* Bit serial reference remainders for CRC7 and CRC16. */
@@ -40,7 +41,19 @@ static void block(const uint8_t *p, unsigned n)
 static bool program(const uint8_t *p, unsigned n)
 {
     switch (writing++) {
-    case 1: return n == 2 && p[0] == 0xff && p[1] == 0xfe;
+    case 1:
+        if (run && cursor < end)
+            return false; /* still busy with the last one */
+        if (run && n == 2 && p[0] == 0xfd) {
+            run = false;
+            writing = 0;
+            ++model.runs;
+            cursor = 0;
+            end = 20 + model.slow;
+            memset(response, 0, end);
+            return p[1] == 0xff;
+        }
+        return n == 2 && p[0] == 0xff && p[1] == (run ? 0xfc : 0xfe);
     case 2:
         if (n != 512)
             return false;
@@ -59,6 +72,10 @@ static bool program(const uint8_t *p, unsigned n)
         response[0] = 0xff;
         response[1] = ok ? 0xe5 : 0xed;
         memset(response + 2, 0, end - 2);
+        if (run) {
+            writing = 1;
+            model.last += model.standard ? 512 : 1;
+        }
         return true;
     }
     default: return false;
@@ -93,8 +110,10 @@ static bool request(const uint8_t *p, unsigned n)
         response[end++] = model.bad_status ? 0x20 : 0;
         return !arg && model.fast;
     case 24:
+    case 25:
         model.last = arg;
         writing = 1;
+        run = cmd == 25;
         return model.fast && (!model.standard || (arg % 512 == 0 && model.length == 512));
     case 41:
         response[1] = ++model.activate < 3 || model.idle;
@@ -183,6 +202,7 @@ void card_spi_select(bool active)
     model.fault |= !model.started || (active && model.selected);
     model.selected = active;
     writing = 0;
+    run = false;
     cursor = end = 0;
 }
 

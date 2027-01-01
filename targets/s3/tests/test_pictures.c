@@ -97,6 +97,14 @@ bool blocks_write(uint32_t lba, const uint8_t from[SD_BYTES])
     return false;
 }
 
+bool blocks_write_run(uint32_t lba, const uint8_t *from, unsigned count)
+{
+    (void)lba;
+    (void)from;
+    (void)count;
+    return false;
+}
+
 bool os_time(os_time_t *now)
 {
     *now = (os_time_t){0};
