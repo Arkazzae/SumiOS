@@ -1,299 +1,266 @@
+/* HTML that arrives in pieces cut anywhere becomes the rows of a page. */
 #pragma once
-#include "json.h"
-#include "url.h"
+#include "tags.h"
 
-/* A page is a temporary file of fixed-width rows followed by the resolved
- * link addresses. Back needs no new request, even on a large page. */
-enum { VISIBLE = 6, MAX_ROWS = 8192, LINK_SPACE = 28672, BATCH = 16, SPANS = 4 };
-enum { ROOM = 218, INDENT = 11, IMAGE_INDENT = 18 }; /* Pixels of a line of text. */
-enum { BODY_TEXT, NOTE_TEXT, HEADING_TEXT, TITLE_TEXT, IMAGE_TEXT };
-typedef struct {
-    uint16_t link;    /* offset plus one */
-    uint8_t from, to; /* bytes of the text */
-} web_span_t;
+/* --- What a page says about itself --- */
 
-typedef struct {
-    web_span_t span[SPANS];
-    uint8_t style, spans;
-    bool start, item, bullet; /* start: a block begins, so it gets room above */
-    char text[107];
-} web_row_t;
-
-typedef struct {
-    os_file_t *file;
-    char url[ADDRESS], title[80];
-    int count, top, body; /* body: where the text starts, after the menus of a site */
-    uint16_t link;        /* the selected one, or 0 */
-    bool image, clipped, search;
-} web_page_t;
-
-typedef struct {
-    web_page_t *page;
-    char base[ADDRESS], links[LINK_SPACE];
-    int saved, pending;
-    web_row_t rows[BATCH], line;
-    char word[93], tag[1024], entity[18], hidden[12];
-    int letters, tag_size, entity_size;
-    char quote;
-    uint8_t style;
-    uint16_t link; /* of the words being read, or 0 */
-    bool gap, start, item, bullet, closing;
-    bool cell, pre; /* cell: a cell without a word so far */
-    bool main, found_body;
-    int paragraph, heading; /* The row each last started in. */
-    bool inside, overflow, comment, title, space, error, plain;
-    char partial[5];
-    int used, need;
-    json_t json;
-    char found[ADDRESS], label[160];
-    bool list, too_long;
-} html_t;
-
-static os_font_t face(int style)
+static void meta_tag(html_t *p, const char *at)
 {
-    return style == TITLE_TEXT     ? Medium
-           : style == HEADING_TEXT ? SmallB
-           : style == NOTE_TEXT    ? Caption
-                                   : Small;
-}
-
-static int inset(int style, bool item)
-{
-    return style == IMAGE_TEXT ? IMAGE_INDENT : item ? INDENT : 0;
-}
-
-static int encode_utf8(char *out, unsigned c)
-{
-    if (!c || (c >= 0xd800 && c <= 0xdfff) || c > 0x10ffff)
-        c = '?';
-    if (c < 128) {
-        out[0] = (char)c;
-        return 1;
-    }
-    int n = c < 2048 ? 2 : c < 65536 ? 3 : 4;
-    for (int i = n - 1; i; i--) {
-        out[i] = (char)(128 | (c & 63));
-        c >>= 6;
-    }
-    out[0] = (char)((n == 2 ? 192 : n == 3 ? 224 : 240) | c);
-    return n;
-}
-
-static unsigned entity(const char *s)
-{
-    static const struct {
-        const char *name;
-        unsigned c;
-    } names[] = {{"amp", '&'},     {"quot", '"'},   {"lt", '<'},     {"gt", '>'},
-                 {"apos", '\''},   {"nbsp", ' '},   {"ndash", 8211}, {"mdash", 8212},
-                 {"hellip", 8230}, {"rsquo", '\''}, {"lsquo", '\''}, {"rdquo", '"'},
-                 {"ldquo", '"'}};
-    if (*s == '#') {
-        s++;
-        int radix = lower(*s) == 'x' ? 16 : 10;
-        if (radix == 16)
-            s++;
-        char *end;
-        unsigned long c = strtoul(s, &end, radix);
-        return !*end && c >= 32 && c <= 0x10ffff ? (unsigned)c : 0;
-    }
-    for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
-        if (!strcmp(names[i].name, s))
-            return names[i].c;
-    return 0;
-}
-
-static void drain(html_t *p)
-{
-    if (p->pending && !p->error &&
-        !os_write(p->page->file, p->rows, p->pending * sizeof(web_row_t)))
-        p->error = true;
-    p->pending = 0;
-}
-
-static void new_line(html_t *p)
-{
-    if (!p->line.text[0])
+    char name[24], value[ABOUT];
+    if (attr(at, "property", name, sizeof name) != GIVEN &&
+        attr(at, "name", name, sizeof name) != GIVEN)
         return;
-    if (p->page->count >= MAX_ROWS && !p->closing)
-        p->page->clipped = true;
-    else if (!p->error) {
-        p->rows[p->pending++] = p->line;
-        p->page->count++;
-        if (p->pending == BATCH)
-            drain(p);
-    }
-    p->line = (web_row_t){0};
+    int given = attr(at, "content", value, sizeof value - 3);
+    if (given < GIVEN)
+        return;
+    if (is(name, "description") || is(name, "og:description")) {
+        if (given == LONG_VALUE)
+            strcat(value, "…");
+        if (strlen(value) > strlen(p->about))
+            strcpy(p->about, value);
+    } else if (is(name, "og:title") && !p->headline_done)
+        copy_text(p->headline, sizeof p->headline, value);
+    else if (is(name, "og:type"))
+        p->is_article = is(value, "article");
+    else if (is(name, "og:image") && given == GIVEN && !*p->cover && readable(value)) {
+        if (!address(p->cover, p->base, value))
+            *p->cover = 0;
+    } else if (is(name, "og:image:width"))
+        p->cover_w = (uint16_t)strtoul(value, NULL, 10);
+    else if (is(name, "og:image:height"))
+        p->cover_h = (uint16_t)strtoul(value, NULL, 10);
 }
 
-/* Put bytes at the end of the line and stretch the link they belong to. */
-static void place(html_t *p, const char *bytes, int n, bool space)
+/* The smallest icon from 48 pixels on is the best: it gets smaller anyway. */
+static void icon_tag(html_t *p, const char *at)
 {
-    web_row_t *r = &p->line;
-    int at = (int)strlen(r->text);
-    p->cell = false;
-    if (!at) {
-        r->style = p->style;
-        r->start = p->start;
-        r->item = p->item;
-        r->bullet = p->bullet;
-        p->start = p->bullet = false;
-    }
-    if (space)
-        r->text[at++] = ' ';
-    memcpy(r->text + at, bytes, n);
-    r->text[at + n] = 0;
-    if (!p->link)
+    char rel[40], type[16], size[8], value[ADDRESS];
+    if (attr(at, "rel", rel, sizeof rel) != GIVEN || !strstr(rel, "icon") || strstr(rel, "mask"))
         return;
-    if (!r->spans || r->span[r->spans - 1].link != p->link)
-        r->span[r->spans++] = (web_span_t){p->link, (uint8_t)at, 0};
-    r->span[r->spans - 1].to = (uint8_t)(at + n);
+    bool apple = starts(rel, "apple");
+    int given = attr(at, "type", type, sizeof type);
+    if ((given && !is(type, "image/png")) || attr(at, "href", value, sizeof value) != GIVEN)
+        return;
+    bool png = ends(value, path_end(value), ".png");
+    if (!readable(value) || (!png && !given && !apple))
+        return;
+    int wide = attr(at, "sizes", size, sizeof size) == GIVEN ? (int)strtoul(size, NULL, 10)
+               : apple                                       ? 180
+                                                             : 0;
+    int price = !wide ? 900 : wide < 48 ? 1000 - wide : wide;
+    char url[ADDRESS];
+    if ((p->icon_cost && price >= p->icon_cost) || !address(url, p->base, value))
+        return;
+    p->icon_cost = price;
+    strcpy(p->icon, url);
 }
 
-static void word_end(html_t *p)
+static void text_byte(html_t *p, char c);
+
+static void literal_entity(html_t *p)
 {
-    if (!p->letters)
+    p->entity[p->entity_size] = 0;
+    p->entity_size = 0;
+    phrase(p, p->entity);
+}
+
+/* Words that may have the marks of HTML. */
+static void told(html_t *p, const char *s)
+{
+    while (*s)
+        text_byte(p, *s++);
+    if (p->entity_size)
+        literal_entity(p);
+}
+
+/* The text of an article in the data for search engines. Its rows go where they come and stay out
+ * of sight unless the page turns out to have nothing else. */
+static void article_start(html_t *p)
+{
+    settle(p);
+    end_block(p);
+    p->before = p->as;
+    p->as = (manner_t){.start = true};
+    p->title = false;
+    p->telling = true;
+    p->markup_size = 0;
+    p->article.from = (uint16_t)p->page->count;
+}
+
+static void article_end(html_t *p)
+{
+    if (p->entity_size)
+        literal_entity(p);
+    end_block(p);
+    int rows = p->page->count - p->article.from;
+    p->article.rows = (uint16_t)rows;
+    p->between += rows;
+    if (p->paragraph)
+        p->paragraph += rows;
+    p->as = p->before;
+    p->as.start = true;
+    p->telling = false;
+}
+
+static void article_character(html_t *p, uint32_t c)
+{
+    if (p->page->count - p->article.from >= ARTICLE_ROWS)
         return;
-    web_row_t *r = &p->line;
-    os_font_t font = face(p->style);
-    int room = ROOM - inset(p->style, p->item), wide = width(p->word, font);
-    size_t n = strlen(r->text);
-    /* Links that touch in the source are often set apart by the style of the site. */
-    bool touch = p->link && r->spans && r->span[r->spans - 1].link != p->link &&
-                 r->span[r->spans - 1].to == n;
-    bool space = n && (p->gap || touch);
-    /* A comma after a link may stand in the margin, so that it does not start a line. */
-    int most = n && !space && p->letters == 1 ? room + 5 : room;
-    bool crowded = p->link && r->spans == SPANS && r->span[SPANS - 1].link != p->link;
-    if (n && (crowded || n + 1 + p->letters >= sizeof r->text ||
-              width(r->text, font) + (space ? width(" ", font) : 0) + wide > most)) {
-        new_line(p);
-        space = false;
+    bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    bool line = c == '\n';
+    if (p->markup_size == 1 && !letter && c != '/') {
+        p->markup_size = 0;
+        text_byte(p, '<');
     }
-    if (wide <= room)
-        place(p, p->word, p->letters, space);
-    else
-        for (const char *q = p->word; *q;) {
-            const char *end = next_char(q);
-            size_t used = strlen(r->text), k = end - q;
-            char more[8] = "";
-            memcpy(more, q, k);
-            if (used && width(r->text, font) + width(more, font) > room)
-                new_line(p);
-            place(p, q, (int)k, false);
-            q = end;
+    if (p->markup_size) {
+        /* Some put the tags of their page here. Paragraphs are all that matters. */
+        if (c != '>') {
+            if (p->markup_size < (int)sizeof p->markup && c != '/')
+                p->markup[p->markup_size++ - 1] = (char)lower((int)c);
+            return;
         }
-    p->letters = 0;
-    p->gap = false;
+        const char *t = p->markup;
+        int n = p->markup_size - 1;
+        p->markup_size = 0;
+        line = n && (*t == 'p' || *t == 'd' || *t == 'l' || *t == 'h' || *t == 'u' || *t == 'o' ||
+                     *t == 't' || (*t == 'b' && n > 1 && (t[1] == 'r' || t[1] == 'l')));
+        if (!line)
+            return;
+    }
+    if (line) {
+        if (p->entity_size)
+            literal_entity(p);
+        end_block(p);
+    } else if (c == '<')
+        p->markup_size = 1;
+    else {
+        char bytes[4];
+        int n = encode_utf8(bytes, c);
+        for (int i = 0; i < n; i++)
+            text_byte(p, bytes[i]);
+    }
 }
 
-static void end_line(html_t *p)
+static void article_event(void *context, const json_t *j, moment_t what, uint32_t c)
 {
-    word_end(p);
-    new_line(p);
+    html_t *p = context;
+    if (!j->depth || j->depth > LEVELS || json_list(j) || what == OPENS || what == CLOSES)
+        return;
+    int name = j->at[j->depth];
+    if (name == HEADLINE && !p->headline_done) {
+        size_t n = strlen(p->headline);
+        char bytes[4];
+        int k = what == CHARACTER ? encode_utf8(bytes, c) : 0;
+        if (what == BEGINS)
+            p->headline[0] = 0;
+        else if (what == ENDS)
+            p->headline_done = *p->headline;
+        else if (n + k < sizeof p->headline) {
+            memcpy(p->headline + n, bytes, k);
+            p->headline[n + k] = 0;
+        }
+    } else if (name == ARTICLE_BODY && (p->telling || !p->article.rows)) {
+        if (what == BEGINS)
+            article_start(p);
+        else if (what == ENDS)
+            article_end(p);
+        else
+            article_character(p, c);
+    }
 }
 
-static void end_block(html_t *p)
+/* --- Tags --- */
+
+/* Three groups need their order: what is inside the first is no text, the second end a line and the
+ * third begins a block. */
+enum { TAG_SCRIPT, TAG_STYLE, TAG_SVG, TAG_TEMPLATE, TAG_IFRAME, TAG_BR };
+enum { TAG_DIV = TAG_BR + 1, TAG_TR, TAG_DT, TAG_DD, TAG_NAV, TAG_FORM, TAG_OPTION, TAG_P };
+enum { TAG_UL = TAG_P + 1, TAG_OL, TAG_DL, TAG_TABLE, TAG_HR, TAG_MAIN, TAG_PRE, TAG_BLOCKQUOTE };
+enum { TAG_SECTION = TAG_BLOCKQUOTE + 1, TAG_ASIDE, TAG_HEADER, TAG_FOOTER, TAG_ARTICLE };
+enum { TAG_FIGURE = TAG_ARTICLE + 1, TAG_TITLE, TAG_BODY, TAG_NOSCRIPT, TAG_META, TAG_LINK };
+enum { TAG_PICTURE = TAG_LINK + 1, TAG_SOURCE, TAG_IMG, TAG_BASE, TAG_A, TAG_LI, TAG_FIGCAPTION };
+enum { TAG_TD = TAG_FIGCAPTION + 1, TAG_TH, TAG_BUTTON, TAGS };
+
+static int tag_number(const char *s, size_t n)
+{
+    static const char names[TAGS][11] = {
+        "script", "style", "svg",  "template",   "iframe",  "br",    "div",     "tr",     "dt",
+        "dd",     "nav",   "form", "option",     "p",       "ul",    "ol",      "dl",     "table",
+        "hr",     "main",  "pre",  "blockquote", "section", "aside", "header",  "footer", "article",
+        "figure", "title", "body", "noscript",   "meta",    "link",  "picture", "source", "img",
+        "base",   "a",     "li",   "figcaption", "td",      "th",    "button"};
+    for (int i = 0; i < TAGS; i++)
+        if (strlen(names[i]) == n && starts(s, names[i]))
+            return i;
+    return TAGS;
+}
+
+static void heading_tag(html_t *p, int level, bool close)
+{
+    if (level == 1)
+        settle(p);
+    end_block(p);
+    int row = p->page->count;
+    if (level == 1 && !close && !p->found_body) {
+        p->heading = row;
+        p->between = 0;
+    } else if (level == 1 && close) {
+        if (!p->headed)
+            p->headed = row;
+        if (!p->found_body) {
+            p->heading_end = row;
+            p->lead.rows = 0;
+        }
+    }
+    p->as.style = close ? BODY_TEXT : level < 3 ? TITLE_TEXT : HEADING_TEXT;
+    /* A heading holds on to its text. */
+    p->as.start = !close;
+}
+
+/* Lists of languages and facts can come first even in the main part. The page opens at the first
+ * paragraph of some length. A title that is far above comes along, with the first picture on the
+ * way. */
+static void paragraph_tag(html_t *p, bool close)
+{
+    int row = p->page->count;
+    if (p->main && !p->found_body && row - p->paragraph > 1 && p->paragraph) {
+        bool near = p->paragraph - p->heading - p->between < VISIBLE;
+        p->found_body = true;
+        p->lifted = !near && p->heading_end > p->heading && p->heading_end <= p->paragraph;
+        p->page->body = near ? p->heading : p->paragraph;
+    }
+    p->paragraph = close ? 0 : row;
+}
+
+static void link_tag(html_t *p, const char *at, bool close)
+{
+    const web_row_t *r = &p->line;
+    if (p->hold == AS_WORDS) {
+        /* The name of a picture is for a link without words. */
+        word_end(p);
+        if (p->weak && r->spans && r->span[r->spans - 1].link == p->as.link)
+            p->hold = NOTHING;
+        settle(p);
+    }
+    char value[ADDRESS], url[ADDRESS];
+    if (close)
+        set_link(p, NULL);
+    else if (attr(at, "href", value, sizeof value) == GIVEN && address(url, p->base, value))
+        set_link(p, url);
+}
+
+static void caption_tag(html_t *p, bool close)
 {
     end_line(p);
-    p->start = true;
-}
-
-static void character(html_t *p, const char *bytes, int n)
-{
-    if (p->title) {
-        size_t used = strlen(p->page->title);
-        if (used + n + 1 < sizeof p->page->title) {
-            if ((unsigned char)*bytes <= ' ')
-                p->space = used > 0;
-            else {
-                if (p->space)
-                    p->page->title[used++] = ' ';
-                p->space = false;
-                memcpy(p->page->title + used, bytes, n);
-                p->page->title[used + n] = 0;
-            }
-        }
-        return;
+    if (!close && !p->caption) {
+        p->outside = p->as;
+        p->as.style = NOTE_TEXT;
+    } else if (close && p->caption) {
+        settle(p);
+        p->as = p->outside;
+        p->as.start = true;
     }
-    if ((unsigned char)*bytes <= ' ') {
-        word_end(p);
-        p->gap = true;
-        if (*bytes == '\n' && (p->plain || p->pre)) {
-            if (!p->line.text[0])
-                p->start = true;
-            new_line(p);
-        }
-        return;
-    }
-    if (p->letters + n >= (int)sizeof p->word)
-        word_end(p);
-    memcpy(p->word + p->letters, bytes, n);
-    p->letters += n;
-    p->word[p->letters] = 0;
-}
-
-static void phrase(html_t *p, const char *s)
-{
-    while (*s) {
-        const char *end = next_char(s);
-        if (end - s <= 4 && valid_utf8(s, end - s))
-            character(p, s, (int)(end - s));
-        s = end;
-    }
-}
-
-/* The words from here on lead to `target`, or nowhere. */
-static void set_link(html_t *p, const char *target)
-{
-    word_end(p);
-    p->link = 0;
-    if (!target)
-        return;
-    int len = (int)strlen(target) + 1;
-    if (p->saved + len <= LINK_SPACE) {
-        p->link = (uint16_t)(p->saved + 1);
-        memcpy(p->links + p->saved, target, len);
-        p->saved += len;
-    } else
-        p->page->clipped = true;
-}
-
-static bool attr(const char *s, const char *name, char *out, size_t cap)
-{
-    while (*s) {
-        s += strspn(s, " \t\r\n/");
-        size_t n = strcspn(s, "= \t\r\n/");
-        bool match = n == strlen(name) && starts(s, name);
-        s += n;
-        s += strspn(s, " \t\r\n");
-        if (*s != '=')
-            continue;
-        s++;
-        s += strspn(s, " \t\r\n");
-        char quote = (*s == '\'' || *s == '"') ? *s++ : 0;
-        size_t written = 0;
-        while (*s && (quote ? *s != quote : (unsigned char)*s > 32)) {
-            if (match) {
-                if (written + 1 >= cap)
-                    return false;
-                if (starts(s, "&amp;")) {
-                    out[written++] = '&';
-                    s += 5;
-                    continue;
-                }
-                out[written++] = *s;
-            }
-            s++;
-        }
-        if (match) {
-            out[written] = 0;
-            return written && (!quote || *s == quote);
-        }
-        if (*s)
-            s++;
-    }
-    return false;
+    p->caption = !close;
 }
 
 static void tag_end(html_t *p)
@@ -301,140 +268,255 @@ static void tag_end(html_t *p)
     p->tag[p->tag_size] = 0;
     const char *at = p->tag;
     bool close = *at == '/';
-    if (close)
-        at++;
+    at += close;
     size_t n = strcspn(at, " \t\r\n/");
-    char tag[12];
-    if (!n || n >= sizeof tag)
-        return;
-    for (size_t i = 0; i < n; i++)
-        tag[i] = (char)lower(at[i]);
-    tag[n] = 0;
-    if (*p->hidden) {
-        if (close && !strcmp(tag, p->hidden))
-            p->hidden[0] = 0;
-        return;
-    }
-    if (!strcmp(tag, "script") || !strcmp(tag, "style") || !strcmp(tag, "svg") ||
-        !strcmp(tag, "template") || !strcmp(tag, "iframe")) {
-        if (!close && p->tag[p->tag_size - 1] != '/')
-            strcpy(p->hidden, tag);
-        return;
-    }
-    if (!strcmp(tag, "title")) {
-        p->title = !close;
-        return;
-    }
-    if (!strcmp(tag, "body"))
-        p->title = false;
-    bool pic = !strcmp(tag, "img");
-    if (!strcmp(tag, "a") || !strcmp(tag, "base") || pic) {
-        char value[ADDRESS], url[ADDRESS], alt[ADDRESS];
-        if (pic) {
-            /* An empty description marks an image that only decorates. */
-            *alt = 1;
-            if (!attr(at + n, "alt", alt, sizeof alt)) {
-                if (!*alt)
-                    return;
-                strcpy(alt, T(PICTURE));
-            }
-            if (p->link) {
-                phrase(p, alt);
-                return;
-            }
+    int tag = tag_number(at, n);
+    bool level = n == 2 && lower(*at) == 'h' && at[1] >= '1' && at[1] <= '6';
+    if (p->hidden) {
+        if (close && tag + 1 == p->hidden) {
+            p->hidden = 0;
+            p->data = false;
+            if (p->telling)
+                article_end(p);
         }
-        if (close) {
-            if (!strcmp(tag, "a"))
-                set_link(p, NULL);
+        return;
+    }
+    if (p->same)
+        settle(p);
+    if (level) {
+        heading_tag(p, at[1] - '0', close);
+        return;
+    }
+    at += n;
+    if (tag <= TAG_IFRAME) {
+        if (close || p->tag[p->tag_size - 1] == '/')
             return;
+        p->hidden = (uint8_t)(tag + 1);
+        if (tag == TAG_SCRIPT) {
+            p->scripted = true;
+            p->data = says(at, "type", "application/ld+json");
+            json_start(&p->json, article_event, p);
         }
-        if (p->overflow || !attr(at + n, pic ? "src" : "href", value, sizeof value) ||
-            !address(url, p->base, value))
+    } else if (tag <= TAG_OPTION) {
+        /* An empty box in a table does not part a number from its title. */
+        if (p->cell && !p->letters && tag == TAG_DIV)
             return;
-        if (!strcmp(tag, "base"))
-            strcpy(p->base, url);
-        else if (pic) {
-            uint8_t style = p->style;
-            end_line(p);
-            p->style = IMAGE_TEXT;
-            set_link(p, url);
-            phrase(p, alt);
-            set_link(p, NULL);
-            end_line(p);
-            p->style = style;
-        } else
-            set_link(p, url);
-        return;
-    }
-    if (n == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6') {
-        end_block(p);
-        if (!close && tag[1] == '1')
-            p->heading = p->page->count;
-        p->style = close ? BODY_TEXT : tag[1] < '3' ? TITLE_TEXT : HEADING_TEXT;
-        /* A heading holds on to its text. */
-        p->start = !close;
-        return;
-    }
-    if (!strcmp(tag, "li")) {
         end_line(p);
-        p->item = p->bullet = !close;
-        return;
-    }
-    static const char *const lines[] = {"br", "div", "tr", "dt",   "dd",
-                                        "nav", "form", "option", "figcaption"};
-    for (unsigned i = 0; i < sizeof lines / sizeof *lines; i++)
-        if (!strcmp(tag, lines[i])) {
-            /* An empty box in a table does not part a number from its title. */
-            if (p->cell && !p->letters && !strcmp(tag, "div"))
-                return;
+        if (tag == TAG_NAV)
+            p->nav = !close;
+    } else if (tag <= TAG_FIGURE) {
+        if (tag == TAG_FIGURE && close && p->caption)
+            caption_tag(p, true);
+        /* The place of these on the page counts, so a picture in front of them gets its rows. */
+        if (tag == TAG_P || tag == TAG_PRE || tag == TAG_MAIN)
+            settle(p);
+        end_block(p);
+        if (tag == TAG_UL || tag == TAG_OL || tag == TAG_DL)
+            p->as.item = p->as.bullet = false;
+        else if (tag == TAG_PRE)
+            p->pre = !close;
+        else if (tag == TAG_P)
+            paragraph_tag(p, close);
+        else if (tag == TAG_MAIN && !close && !p->main) {
+            p->main = true;
+            p->page->body = p->heading = p->main_from = p->page->count;
+            p->between = p->heading_end = 0;
+        }
+    } else
+        switch (tag) {
+        case TAG_TITLE:
+            p->title = !close;
+            break;
+        case TAG_BODY:
+            p->title = false;
+            break;
+        case TAG_NOSCRIPT:
+            p->noscript = !close;
+            break;
+        case TAG_META:
+            meta_tag(p, at);
+            break;
+        case TAG_LINK:
+            icon_tag(p, at);
+            break;
+        case TAG_PICTURE:
+            p->sources = !close;
+            p->best = 0;
+            p->unreadable = false;
+            break;
+        case TAG_SOURCE:
+            source_tag(p, at);
+            break;
+        case TAG_IMG:
+            picture_tag(p, at);
+            break;
+        case TAG_BASE: {
+            char value[ADDRESS], url[ADDRESS];
+            if (attr(at, "href", value, sizeof value) == GIVEN && address(url, p->base, value))
+                strcpy(p->base, url);
+            break;
+        }
+        case TAG_A:
+            link_tag(p, at, close);
+            break;
+        case TAG_LI:
             end_line(p);
-            return;
+            p->as.item = p->as.bullet = !close;
+            break;
+        case TAG_FIGCAPTION:
+            caption_tag(p, close);
+            break;
+        case TAG_TD:
+        case TAG_TH:
+        case TAG_BUTTON:
+            /* Cells and choices stand apart even without a space in the source. */
+            word_end(p);
+            p->gap = true;
+            p->cell = tag != TAG_BUTTON;
+            break;
+        default:
+            break;
         }
-    static const char *const blocks[] = {"p",    "ul",     "ol",    "dl",         "table",
-                                         "hr",   "main",   "pre",   "blockquote", "section",
-                                         "aside", "header", "footer", "article",   "figure"};
-    for (unsigned i = 0; i < sizeof blocks / sizeof *blocks; i++)
-        if (!strcmp(tag, blocks[i])) {
-            end_block(p);
-            if (tag[1] == 'l')
-                p->item = p->bullet = false;
-            else if (!strcmp(tag, "pre"))
-                p->pre = !close;
-            else if (!strcmp(tag, "main") && !close && !p->main) {
-                p->main = true;
-                p->page->body = p->heading = p->page->count;
-            } else if (tag[0] == 'p' && !tag[1]) {
-                /* Lists of languages and sections can come first even in the main part. The page
-                 * opens at the first paragraph of some length, with its heading if that is near. */
-                int row = p->page->count;
-                if (p->main && !p->found_body && row - p->paragraph > 1 && p->paragraph) {
-                    p->found_body = true;
-                    p->page->body = p->paragraph - p->heading < VISIBLE ? p->heading : p->paragraph;
-                }
-                p->paragraph = close ? 0 : row;
-            }
-            return;
-        }
-    /* Cells and choices stand apart even without a space in the source. */
-    if (!strcmp(tag, "td") || !strcmp(tag, "th") || !strcmp(tag, "button")) {
-        word_end(p);
-        p->gap = true;
-        p->cell = tag[0] == 't';
-    }
 }
 
-static void literal_entity(html_t *p)
+/* The name in front of the value that begins says whether to keep it. Some sites put more into the
+ * tag of a picture than the whole page has text. */
+static void value_start(html_t *p)
 {
-    p->entity[p->entity_size] = 0;
-    phrase(p, p->entity);
-    p->entity_size = 0;
+    static const char *const kept[] = {
+        "href",          "src",           "alt",       "width",       "height", "content",
+        "name",          "property",      "rel",       "type",        "sizes",  "data-src",
+        "data-lazy-src", "data-original", "data-lazy", "aria-hidden", "role"};
+    static const char *const lists[] = {"srcset", "data-srcset", "data-lazy-srcset"};
+    int end = p->tag_size;
+    while (end && strchr(BLANK, p->tag[end - 1]))
+        end--;
+    if (end && p->tag[end - 1] == '=')
+        end--;
+    while (end && strchr(BLANK, p->tag[end - 1]))
+        end--;
+    int from = end;
+    while (from && !strchr(BLANK "/\"'", p->tag[from - 1]))
+        from--;
+    char name[20] = "";
+    if (end - from < (int)sizeof name)
+        memcpy(name, p->tag + from, (size_t)(end - from));
+    p->worth = DROP;
+    for (unsigned i = 0; i < sizeof kept / sizeof *kept; i++)
+        if (is(name, kept[i]))
+            p->worth = KEEP;
+    for (unsigned i = 0; i < sizeof lists / sizeof *lists; i++)
+        if (is(name, lists[i]))
+            p->worth = CHOOSE;
+    if (p->tag_size >= TAG_MAX - 1)
+        p->worth = DROP;
+    p->value = p->kept = p->tag_size + 1;
+    p->cheapest = 0;
+    p->cut = false;
+}
+
+/* One address of a list is complete. Only the best of them stays. */
+static void choice_end(html_t *p)
+{
+    char *s = p->tag + p->kept;
+    p->tag[p->tag_size] = 0;
+    size_t n = strlen(s), skip = strspn(s, BLANK ",");
+    while (n > skip && strchr(BLANK ",", s[n - 1]))
+        s[--n] = 0;
+    int c = n > skip && !p->cut && !starts(s + skip, "data:") ? cost(s + skip) : 0;
+    if (c && (!p->cheapest || c < p->cheapest)) {
+        p->cheapest = c;
+        memmove(p->tag + p->value, s + skip, n - skip);
+        p->kept = p->value + (int)(n - skip);
+    }
+    p->tag_size = p->kept;
+    p->cut = false;
+}
+
+static void tag_byte(html_t *p, char c)
+{
+    if (p->quote && c != p->quote) {
+        int size = p->tag_size - (p->worth == CHOOSE ? p->kept : p->value);
+        if (p->worth == KEEP && size == 5 && starts(p->tag + p->value, "data:"))
+            p->worth = DROP;
+        if (p->worth == CHOOSE && (c == ',' || strchr(BLANK, c)) && size) {
+            /* An address may have commas inside. One at its end or after its width parts two. */
+            const char *s = p->tag + p->kept;
+            p->tag[p->tag_size] = 0;
+            s += strspn(s, BLANK ",");
+            bool blank = s[strcspn(s, BLANK)];
+            if (c == ',' ? blank : *s && !blank && s[strlen(s) - 1] == ',') {
+                choice_end(p);
+                return;
+            }
+        }
+        if (p->worth == DROP || size >= VALUE_MAX) {
+            p->cut = true;
+            return;
+        }
+    } else if (p->quote) {
+        if (p->worth == CHOOSE)
+            choice_end(p);
+        p->quote = 0;
+    } else if ((c == '\'' || c == '"') && !p->hidden) {
+        value_start(p);
+        p->quote = c;
+    }
+    if (p->tag_size < TAG_MAX - 1)
+        p->tag[p->tag_size++] = c;
+    else
+        p->cut = true;
+}
+
+static void text_byte(html_t *p, char byte)
+{
+    unsigned char c = (unsigned char)byte;
+    if (p->used) {
+        if ((c & 192) == 128) {
+            p->partial[p->used++] = byte;
+            if (p->used == p->need) {
+                if (valid_utf8(p->partial, p->used))
+                    character(p, p->partial, p->used);
+                p->used = 0;
+            }
+            return;
+        }
+        p->used = 0;
+    }
+    if (p->entity_size) {
+        if (c == ';') {
+            p->entity[p->entity_size] = 0;
+            unsigned v = entity(p->entity + 1);
+            if (v) {
+                char encoded[4];
+                p->entity_size = 0;
+                character(p, encoded, encode_utf8(encoded, v));
+                return;
+            }
+        } else if (c > 32 && c < 127 && c != '<' && c != '&' &&
+                   p->entity_size < (int)sizeof p->entity - 1) {
+            p->entity[p->entity_size++] = byte;
+            return;
+        }
+        literal_entity(p);
+    }
+    if (c == '&' && !p->plain)
+        p->entity[p->entity_size++] = '&';
+    else if (c < 128)
+        character(p, &byte, 1);
+    else if (c >= 194 && c <= 244) {
+        p->partial[p->used++] = byte;
+        p->need = c < 224 ? 2 : c < 240 ? 3 : 4;
+    }
 }
 
 static void html_feed(html_t *p, const char *data, int count)
 {
     for (int i = 0; i < count && !p->error && p->page->count < MAX_ROWS; i++) {
         unsigned char c = (unsigned char)data[i];
-        if (p->inside && !p->tag_size && !*p->hidden && c != '/' && c != '!' && c != '?' &&
+        if (p->data)
+            json_feed(&p->json, data + i, 1);
+        if (p->inside && !p->tag_size && !p->hidden && c != '/' && c != '!' && c != '?' &&
             !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z')) {
             p->inside = false;
             character(p, "<", 1);
@@ -447,70 +529,28 @@ static void html_feed(html_t *p, const char *data, int count)
                 p->tag[1] = (char)c;
                 continue;
             }
-            if (p->quote) {
-                if (c == p->quote)
-                    p->quote = 0;
-            } else if (c == '>') {
+            if (!p->quote && c == '>') {
                 tag_end(p);
                 p->inside = false;
                 continue;
-            } else if ((c == '\'' || c == '"') && !*p->hidden)
-                p->quote = (char)c;
-            else if (c == '<' && *p->hidden) {
+            }
+            if (c == '<' && p->hidden) {
                 p->tag_size = 0;
                 continue;
             }
-            if (p->tag_size < (int)sizeof p->tag - 1)
-                p->tag[p->tag_size++] = (char)c;
-            else
-                p->overflow = true;
-            if (p->tag_size == 3 && !memcmp(p->tag, "!--", 3) && !*p->hidden)
+            tag_byte(p, (char)c);
+            if (p->tag_size == 3 && !memcmp(p->tag, "!--", 3) && !p->hidden)
                 p->comment = true;
             continue;
         }
-        if (p->used) {
-            if ((c & 192) == 128) {
-                p->partial[p->used++] = (char)c;
-                if (p->used == p->need) {
-                    if (valid_utf8(p->partial, p->used))
-                        character(p, p->partial, p->used);
-                    p->used = 0;
-                }
-                continue;
-            }
-            p->used = 0;
-        }
-        if (p->entity_size) {
-            if (c == ';') {
-                p->entity[p->entity_size] = 0;
-                unsigned v = entity(p->entity + 1);
-                if (v) {
-                    char encoded[4];
-                    character(p, encoded, encode_utf8(encoded, v));
-                    p->entity_size = 0;
-                    continue;
-                }
-            } else if (c > 32 && c < 127 && c != '<' && c != '&' &&
-                       p->entity_size < (int)sizeof p->entity - 1) {
-                p->entity[p->entity_size++] = (char)c;
-                continue;
-            }
-            literal_entity(p);
-        }
         if (c == '<' && !p->plain) {
+            if (p->entity_size)
+                literal_entity(p);
+            p->used = 0;
             p->inside = true;
             p->tag_size = 0;
-            p->overflow = false;
-        } else if (!*p->hidden) {
-            if (c == '&' && !p->plain)
-                p->entity[p->entity_size++] = '&';
-            else if (c < 128)
-                character(p, data + i, 1);
-            else if (c >= 194 && c <= 244) {
-                p->partial[p->used++] = (char)c;
-                p->need = c < 224 ? 2 : c < 240 ? 3 : 4;
-            }
-        }
+        } else if (!p->hidden)
+            text_byte(p, (char)c);
     }
     if (p->page->count == MAX_ROWS)
         p->page->clipped = true;
@@ -529,12 +569,12 @@ static void search_event(void *context, const json_t *j, moment_t what, uint32_t
     } else if (j->depth == 2 && what == CLOSES && !p->too_long) {
         char url[ADDRESS];
         if (*p->found && address(url, NULL, p->found)) {
-            p->style = HEADING_TEXT;
+            p->as.style = HEADING_TEXT;
             set_link(p, url);
             phrase(p, *p->label ? p->label : site(url));
             set_link(p, NULL);
             end_line(p);
-            p->style = NOTE_TEXT;
+            p->as.style = NOTE_TEXT;
             url[8 + strcspn(url + 8, "/?")] = 0;
             phrase(p, site(url));
             end_block(p);
@@ -555,20 +595,133 @@ static void search_event(void *context, const json_t *j, moment_t what, uint32_t
     }
 }
 
+static void add_part(web_page_t *page, int from, int to)
+{
+    for (int i = 0; i < PARTS && from < to; i++)
+        if (!page->part[i].rows) {
+            page->part[i] = (web_part_t){(uint16_t)from, (uint16_t)(to - from)};
+            page->count += to - from;
+            return;
+        }
+}
+
+/* Rows that follow on the page, without an article that stays out of sight among them. */
+static void show_part(html_t *p, int from, int to)
+{
+    int hidden = p->article.from, after = hidden + p->article.rows;
+    if (after > hidden && from <= hidden && to >= after) {
+        add_part(p->page, from, hidden);
+        from = after;
+    }
+    add_part(p->page, from, to);
+}
+
+/* Where a row of the file is on the page. */
+static int shown_row(const web_page_t *page, int row)
+{
+    int at = 0;
+    for (int i = 0; i < PARTS; i++) {
+        const web_part_t *part = &page->part[i];
+        if (row >= part->from && row < part->from + part->rows)
+            return at + row - part->from;
+        at += part->rows;
+    }
+    return 0;
+}
+
+static void cover_picture(html_t *p)
+{
+    uint16_t at =
+        *p->cover && p->page->pictures < PICTURES ? keep_address(p, p->cover, ADDRESS_SPACE) : 0;
+    if (!at)
+        return;
+    bool known =
+        p->cover_w >= SMALLEST && p->cover_h >= SMALLEST && p->cover_w < 9999 && p->cover_h < 9999;
+    open_picture(p, at, at, known ? p->cover_w : 0, known ? p->cover_h : 0);
+    end_picture(p);
+}
+
 static bool html_finish(html_t *p)
 {
-    if (p->page->search && (!p->list || !json_whole(&p->json)))
+    web_page_t *page = p->page;
+    if (page->search && (!p->list || !json_whole(&p->json)))
         return false;
     if (p->entity_size)
         literal_entity(p);
+    if (p->telling)
+        article_end(p);
+    p->caption = false;
+    settle(p);
     end_block(p);
-    if (p->page->clipped) {
-        p->closing = true;
-        p->link = 0;
-        p->style = NOTE_TEXT;
+    p->closing = true;
+    p->as = (manner_t){.style = NOTE_TEXT, .start = true};
+    if (page->clipped) {
         phrase(p, T(CLIPPED));
         end_line(p);
     }
-    drain(p);
-    return !p->error && (!p->saved || os_write(p->page->file, p->links, p->saved));
+    int rest = page->count;
+    bool more = p->article.rows || *p->about || *p->headline;
+    page->scripts = p->scripted;
+    if (p->scripted && p->read < (more ? BARE : EMPTY_FRAME) && (more || rest)) {
+        /* The page is built by its scripts. What it says about itself has to do. */
+        p->as = (manner_t){.style = TITLE_TEXT, .start = true};
+        told(p, *p->headline ? p->headline : page->title);
+        end_line(p);
+        p->as = (manner_t){.style = NOTE_TEXT};
+        phrase(p, T(SCRIPTS));
+        end_block(p);
+        cover_picture(p);
+        p->as = (manner_t){.start = true};
+        if (!p->article.rows)
+            told(p, p->about);
+        end_line(p);
+        int all = page->count;
+        page->count = page->body = 0;
+        show_part(p, rest, all);
+        add_part(page, p->article.from, p->article.from + p->article.rows);
+        show_part(p, 0, rest);
+        drain(p);
+        page->links = (uint32_t)all * sizeof(web_row_t);
+    } else {
+        /* An article without a picture of its own gets the one it has for links to it. */
+        if (rest - page->body < page->body / 8) {
+            /* A front page, with its first paragraph at the very end. */
+            page->body = p->main_from;
+            p->lifted = false;
+        }
+        int body = page->body, from = p->lead.from, to = from + p->lead.rows;
+        bool cover = p->is_article && !page->pictures && p->headed;
+        if (cover)
+            cover_picture(p);
+        int all = page->count;
+        page->count = 0;
+        if (!p->lead.rows || to > body)
+            from = to = body;
+        if (p->lifted) {
+            show_part(p, 0, p->heading);
+            show_part(p, p->heading_end, from);
+            show_part(p, to, body);
+            page->body = page->count;
+            show_part(p, p->heading, p->heading_end);
+            show_part(p, from, to);
+            show_part(p, rest, all);
+            show_part(p, body, rest);
+        } else {
+            int cut = cover ? p->headed : rest;
+            show_part(p, 0, cut);
+            show_part(p, rest, all);
+            show_part(p, cut, rest);
+            page->body = body < rest ? shown_row(page, body) : 0;
+        }
+        drain(p);
+        page->links = (uint32_t)all * sizeof(web_row_t);
+    }
+    for (int i = 0; i < page->pictures; i++)
+        p->table[i].row = (uint16_t)shown_row(page, p->table[i].row);
+    if (*p->icon)
+        page->icon = keep_address(p, p->icon, ADDRESS_SPACE);
+    page->table = page->links + (uint32_t)p->saved;
+    page->end = page->table + page->pictures * (uint32_t)sizeof *p->table;
+    return !p->error && (!p->saved || os_write(page->file, p->links, p->saved)) &&
+           (!page->pictures || os_write(page->file, p->table, page->pictures * sizeof *p->table));
 }

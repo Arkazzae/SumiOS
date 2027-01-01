@@ -8,7 +8,19 @@
 #include <string.h>
 
 /* The names that the sources need. */
-typedef enum { OTHER, URL, TITLE, EXTRACT, VALUE, QUERY, PAGES, PAGEPROPS, DISAMBIGUATION } name_t;
+typedef enum {
+    OTHER,
+    URL,
+    TITLE,
+    EXTRACT,
+    VALUE,
+    QUERY,
+    PAGES,
+    PAGEPROPS,
+    DISAMBIGUATION,
+    HEADLINE,
+    ARTICLE_BODY,
+} name_t;
 /* An object or a list opens and closes, a string that is a value begins and ends. */
 typedef enum { OPENS, CLOSES, BEGINS, CHARACTER, ENDS } moment_t;
 
@@ -41,8 +53,8 @@ struct json {
     uint8_t size; /* Of `word`, more when it did not fit. */
     char word[16];
     uint32_t code, least, high;
-    uint64_t lists;            /* A bit for each depth: a list, not an object. */
-    uint8_t at[LEVELS + 1];    /* The last name on each depth from 1. */
+    uint64_t lists;         /* A bit for each depth: a list, not an object. */
+    uint8_t at[LEVELS + 1]; /* The last name on each depth from 1. */
 };
 
 static void json_start(json_t *j, json_event_t *event, void *context)
@@ -99,8 +111,16 @@ static name_t json_name(const json_t *j)
         char text[16];
         uint8_t name;
     } names[] = {
-        {"url", URL},     {"title", TITLE}, {"extract", EXTRACT},     {"value", VALUE},
-        {"query", QUERY}, {"pages", PAGES}, {"pageprops", PAGEPROPS}, {"disambiguation", DISAMBIGUATION},
+        {"url", URL},
+        {"title", TITLE},
+        {"extract", EXTRACT},
+        {"value", VALUE},
+        {"query", QUERY},
+        {"pages", PAGES},
+        {"pageprops", PAGEPROPS},
+        {"disambiguation", DISAMBIGUATION},
+        {"headline", HEADLINE},
+        {"articleBody", ARTICLE_BODY},
     };
     for (size_t i = 0; i < sizeof names / sizeof *names; i++)
         if (strlen(names[i].text) == j->size && !memcmp(names[i].text, j->word, j->size))

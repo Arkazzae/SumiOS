@@ -15,6 +15,7 @@
   "large": "Seite größer als 2 MB",
   "failed": "Seite lässt sich nicht öffnen",
   "empty": "Kein lesbarer Text",
+  "scripts": "Diese Seite braucht JavaScript",
   "unsupported": "Format nicht unterstützt",
   "no_results": "Keine Treffer",
   "clipped": "Seite gekürzt",
