@@ -1,6 +1,6 @@
 # The machine that runs scripts
 
-Runs JavaScript in one block of memory that the caller gives, in [js_run.c](js_run.c), [js_code.c](js_code.c), [js_heap.c](js_heap.c), [js_object.c](js_object.c), [js_lib.c](js_lib.c) and [js_regex.c](js_regex.c), on top of [our own parser](js.md). **The app does not call it yet.** It has the language and the part of the library that pages use, with regular expressions, dates, JSON, `Map`, `Set` and promises, and [the document](#the-document) in [js_node.c](js_node.c), [js_dom.c](js_dom.c) and [js_page.c](js_page.c). With the parser it makes the package 125,868 bytes larger.
+Runs JavaScript in one block of memory that the caller gives, in [js_run.c](js_run.c), [js_code.c](js_code.c), [js_heap.c](js_heap.c), [js_object.c](js_object.c), [js_lib.c](js_lib.c) and [js_regex.c](js_regex.c), on top of [our own parser](js.md). [running.h](running.h) runs the scripts of a page with it. It has the language and the part of the library that pages use, with async functions, generators, regular expressions, dates, JSON, `Map`, `Set` and promises, and [the document](#the-document) in [js_node.c](js_node.c), [js_dom.c](js_dom.c) and [js_page.c](js_page.c). With the parser it makes the package 129,740 bytes larger.
 
 ```c
 static const js_host_t host = {print, random, now, zone}; /* each can be NULL */
@@ -36,9 +36,12 @@ A value has 32 bits: a whole number of 31 bits, a cell, or a name. A cell is an 
 | An object of a class | 12, and 4 and 8 for each property |
 | `new Date` | 16 |
 | `/ab+c/g`, once it ran | 20, and its steps |
-| A promise | 60 |
+| A promise | 12 as long as it waits, then 52 |
+| A call that waits behind `await` | about 125 with its promise, and 8 for each variable more |
+| A generator | 70, in the same way |
+| A request that waits, by `fetch` or `XMLHttpRequest` | 360, 240 |
 | A `Map` or a `Set` | 88, and 8 or 4 for each entry |
-| A machine with nothing in it | 2,660 |
+| A machine with nothing in it | 2,716 |
 
 When there is no room, the step that needs it ends without a trace, `js_collect` marks what is still used and moves it together, and the step starts again. So no function in C ever holds on to a cell that moved. That is the rule to keep when you add one: **change nothing before the last thing that can fail.** A build with `JS_STRESS` collects at every step and fills what is free, which finds most mistakes at once.
 
@@ -54,6 +57,15 @@ The nodes of the parser do not stay. When a function is called for the first tim
 When memory gets short, the steps of every function that is not running go as well, and are made again from the source at the next call. That takes 150 to 190 instructions for a byte of source: 9,000 for a function of 57 bytes, 36,000 for one of 194. To keep steps in flash would hardly pay. Writing 4 KB there, with its share of erasing, takes 11 ms, and making as much takes about 7.
 
 `js_steps.h` lists the steps.
+
+## Calls that stand still
+
+An `async` function and a generator can stop in the middle and go on later. Nothing in C waits for that. The step `SUSPEND` copies the part of the value stack that belongs to the call into a cell, with the function and `this`, and the call is over. `next()`, or the job behind an `await`, puts it back where it then is. So a call that stands still is an object like any other: the collector sees it, it takes no stack, `js_write` may come in between, and one that nobody can wake any more goes. Thousands of them end in `out of memory`.
+
+- The cell belongs to an object of the kind `C_STATE`. For a generator that is the iterator, for an `async` function its promise.
+- What the call keeps in places that move, such as where its `try` goes on, is counted from the place before it and not from the start of the stack.
+- The steps of such a function stand in a `try` of their own, which turns what it throws into a promise that fails.
+- `await` takes one job, and returning a promise takes three, as in the standard. Our cases compare the order of the jobs with Node.
 
 ## The library
 
@@ -122,11 +134,31 @@ Each script fails on its own, as in any browser, and what it changed until then 
 
 Time only moves with `js_forward`, so a page that waits two seconds for its text does not make anybody wait. `Date.now()` and `performance.now()` move with it. `js_event` sends an event to an element, which it knows by its number in what `js_write` wrote, and `js_prevented` says whether a script wants nothing else to happen.
 
-`on...` attributes and properties run behind the listeners of the same element, and nobody hears `readystatechange`.
+### Requests
+
+Scripts run without a network, so `fetch` and `XMLHttpRequest` only note what they want. When the page is read, its scripts ran and `load` is over, `js_run` asks `host.get` for each of them, once and in their order:
+
+| the host says | what the script gets |
+| --- | --- |
+| `JS_GIVEN` | the answer, with any status |
+| `JS_BROKEN` | an error, as without a network |
+| `JS_LATER` | nothing. The promise stays open, `readyState` stays 1, and `js_wait` does not count it. |
+
+So the host can note an address, say `JS_LATER`, get it when the scripts have ended, and begin the page again from its start. That works because the same page does the same each time: what a script sees depends on nothing but the page, the scripts, the answers, the block, and what `host.random` and `host.now` say. Give it the same of those two in each round, as many addresses have a time or a random number in them.
+
+The address is a whole one with `http` or `https` and without its fragment, but it can have any other letter, also spaces and line ends, so **look at it before it goes into a request**.
+
+**The text of an answer stays where it is**, as that of a script does, and takes one of the 47 sources as long as something uses it. `text()` and `responseText` are strings whose letters lie outside the block. `json()` and `responseType = 'json'` read them from there, so an answer may be larger than the block when it means little. Usual lists take a bit more than their text: 300 entries in 75 KB take 93 KB, and need a block of 140 KB to be read. Broken UTF-8 is not repaired, and a mark at the beginning is left out.
+
+- **`fetch`** takes an address or an object with `url`, such as a `URL`, and `method`, `body` and `signal`. Anything but `GET`, or a body, fails with a `TypeError` before the host hears of it. Headers go nowhere. The answer has `ok`, `status`, `statusText` (always empty), `url`, `redirected` (always `false`), `type` (always `basic`), `bodyUsed` (always `false`, so it can be read twice), `headers.get` and `headers.has`, `text()`, `json()` and `clone()`. Of the headers only `content-type` is known.
+- **`XMLHttpRequest`** has `open`, `send`, `abort`, `responseType` with `text` and `json`, and tells `readystatechange`, `load`, `error`, `abort` and `loadend`. `readyState` goes from 1 to 4. A request that is not asynchronous fails in `send()` with a `NetworkError`, and another method than `GET` gets `error`. `timeout` and headers do nothing. `$.ajax`, `$.get`, `$.getJSON` and `.load` of jQuery 1.11 and 3.7 work with it, and so does an adapter in the way of axios, which is one of our cases.
+- **`AbortController`** stops a request that the host was not asked for yet. Its signal has listeners, but as an option of `addEventListener` it does nothing.
+
+`on...` attributes and properties run behind the listeners of the same element, and a document tells nobody of `readystatechange`.
 
 ### What a page cannot do
 
-There is no `fetch`, `XMLHttpRequest`, `WebSocket` or `sendBeacon`, and a picture or a frame that a script makes loads nothing. `document.cookie` is not there. `localStorage` and `sessionStorage` are one object, empty when the page begins and gone when it ends. A script that wants to go to another address or send a form only tells the host, through `host.go`. The address is a whole one, but it can be anything, `javascript:` as well, so **whoever follows it has to look at it first**. `history.pushState` changes what `location` says and nothing else.
+`fetch` and `XMLHttpRequest` ask only the host, and only to get something. There is no `WebSocket` or `sendBeacon`, and a picture or a frame that a script makes loads nothing. `document.cookie` is not there. `localStorage` and `sessionStorage` are one object, empty when the page begins and gone when it ends. A script that wants to go to another address or send a form only tells the host, through `host.go`. The address is a whole one, but it can be anything, `javascript:` as well, so **whoever follows it has to look at it first**. `history.pushState` changes what `location` says and nothing else.
 
 `navigator.userAgent` is `SumiBrowser`.
 
@@ -138,7 +170,7 @@ There is no `fetch`, `XMLHttpRequest`, `WebSocket` or `sendBeacon`, and a pictur
 - `querySelectorAll`, `children` and the like are arrays made at that moment, so they do not change later.
 - Custom elements can be defined but never come to life, and there is no shadow tree.
 - A document that `DOMParser` or `createHTMLDocument` makes runs no scripts, and the second one has no title.
-- No `FormData`, `AbortController`, `MessageChannel`, `requestIdleCallback`, `createRange`, `createTreeWalker`, `getSelection`, `CSS.supports`, `crypto`, `TextEncoder`, `document.forms`, and no names of elements as variables. A canvas and sound have no methods.
+- No `Request`, `Headers` and `Response` to make, `blob()` and `arrayBuffer()` of an answer, `FormData`, `MessageChannel`, `requestIdleCallback`, `createRange`, `createTreeWalker`, `getSelection`, `CSS.supports`, `crypto`, `TextEncoder`, `document.forms`, and no names of elements as variables. A canvas and sound have no methods.
 
 ## Size
 
@@ -161,7 +193,9 @@ A package has at most 256 KB, so the engine is built for size. Bytes that it add
 | Reading a page and writing it | +7,904 |
 | Elements, attributes, selectors, `innerHTML` | +9,296 |
 | Events, timers, `window`, addresses, scripts that scripts add, `new Function` | +10,528 |
-| **Now** | **125,868** |
+| `async` functions and generators | +1,248 |
+| `fetch`, `XMLHttpRequest`, `AbortController` and reading JSON with less memory | +2,624 |
+| **Now** | **129,740** |
 
 [js_small.h](js_small.h) holds the options for every file of the engine. What is behind it in a file is built for size. The steps themselves, further down in `js_run.c`, are not. A file without it works, but takes more bytes. The builder leaves out the padding in front of what gets jumped to, in all files of the engine but `js_run.c`. There it would save another 500 bytes, but the chip may need one more cycle for a jump to where no word begins, and the machine jumps at every step.
 
@@ -172,12 +206,13 @@ A package has at most 256 KB, so the engine is built for size. Bytes that it add
 - **Memory.** Out of memory ends the script that runs, and no `catch` sees it. What it changed until then stays, so whoever wants the old page back keeps a copy.
 - **One function at a time has to fit** as nodes, 8 bytes each, with its steps. In 160 KB that is about 13,000 nodes, or some 25 KB of source that is not in functions inside it. 4 of the 23,579 functions are larger.
 - **Work left by promises** is a list in the block, so a page that makes more and more of it runs out of memory or is endless like any other.
-- 200 timers at once, 47 sources that something still uses, 16 MB for one of them, 65,000 different names, 128 bytes for the name of a tag or an attribute, and 24 bits for an index.
+- 200 timers and requests that were not asked for yet at once, 47 sources and answers that something still uses, 16 MB for one of them, 65,000 different names, 128 bytes for the name of a tag or an attribute, and 24 bits for an index.
 
 ## What is missing or different
 
 - `with`, `eval`, `BigInt`, `import` and `super[...]` throw when the script comes to them. `Proxy` is not there.
-- An `async` function or a generator throws at the call, also when there is no `await` or `yield` in it, as it could only return something else than the page expects.
+- `for await` and `async function*` throw when the script comes to them, and so does `await` outside a function.
+- `yield*` gives the values of another iterator one after the other, but what `next(v)` and `throw(e)` bring does not get there. `return()` ends it. A generator that is asked while it runs says that it is over.
 - A mistake in the syntax of a function appears when it is called.
 - A function declared in a block of sloppy code is there for the whole function around it from the start of the block on. Browsers put it there when they come to it.
 - An arrow made before `super()` does not see `this` later, and `super()` cannot stand in one.
@@ -218,6 +253,8 @@ Instructions counted in the emulator, for one turn of a loop less an empty one:
 | `/^\d+$/.test(s)`, 5 digits | 3,128 |
 | `s.replace(/^\s+\|\s+$/g, '')`, 24 letters | 34,630 |
 | `s.split(' ')`, 5 parts | 1,589 |
+| `await 0` | 9,500 |
+| `g.next()` of a generator | 1,480 |
 
 Everything is built with `-Os` except the loop over the steps, where that would cost 14 to 61%. The rest is up to 28% slower than with `-O2`, for a quarter less of bytes.
 
@@ -226,7 +263,7 @@ There is no assembly in the machine. A step takes about 15 instructions, 4 of th
 ## Tests
 
 - `make test` runs [test_js_run.c](../../tests/test_js_run.c): the cases in `tests/js/run` against what Node printed for them, in blocks from 8 KB on, and scripts that try to use up time, depth or memory. After a change to a case, write its `.txt` again with `node tests/js/in_node.js tests/js/run/NAME.js > tests/js/run/NAME.txt`. It takes only files from there, as they run with your rights, and a case that throws in Node gets no answer.
-- [test_js_page.c](../../tests/test_js_page.c) does the same for the document: HTML of all kinds read in pieces of any size and written twice, the pages in `tests/js/page` against what they have to print and leave, a page written while its scripts are halfway in blocks from 8 KB on, and clicks. Node has no document, so those answers were checked by hand.
+- [test_js_page.c](../../tests/test_js_page.c) does the same for the document: HTML of all kinds read in pieces of any size and written twice, the pages in `tests/js/page` against what they have to print and leave, a page written while its scripts are halfway in blocks from 8 KB on, clicks, and answers of the web with all kinds of bytes. Node has no document, so those answers were checked by hand.
 - The rest needs a build of [machine.c](../../tests/js/machine.c), which runs files:
 
 ```sh
@@ -237,4 +274,4 @@ node tests/js/programs.js build/machine --count 300 --seed 1
 node tests/js/reduce.js build/machine build/programs/17.js
 ```
 
-`programs.js` writes programs at random and compares what they print with Node. `reduce.js` makes one that differs short. Add `-DJS_STRESS` for the build that collects at every step. [hostile.c](../../tests/js/hostile.c), built in the same way, damages scripts and pages and runs them in machines of all sizes: `build/hostile 60 1 tests/js/run/*.js tests/js/page/*.html`. [page.c](../../tests/js/page.c) reads one page, runs its scripts and writes what they leave. With `-l LIST` the page and its scripts come from files that the list names, so a stored page of the web runs without the network.
+`programs.js` writes programs at random and compares what they print with Node. `reduce.js` makes one that differs short. Add `-DJS_STRESS` for the build that collects at every step. [hostile.c](../../tests/js/hostile.c), built in the same way, damages scripts and pages and runs them in machines of all sizes: `build/hostile 60 1 tests/js/run/*.js tests/js/page/*.html`. [page.c](../../tests/js/page.c) reads one page, runs its scripts and writes what they leave. With `-l LIST` the page and its scripts come from files that the list names, so a stored page of the web runs without the network, and its requests are only printed. Build it with `-m32` to see how much memory a page takes on the chip, where addresses are half as long.
