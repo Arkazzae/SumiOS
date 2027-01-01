@@ -751,10 +751,11 @@ static __attribute__((noinline)) int modifiers(js_t *j, bool of_class, int *flag
     return kind;
 }
 
-enum { LIST = 1, NO_IN = 2, ALONE = 4 };
+enum { LIST = 1, NO_IN = 2, ALONE = 4, PARAMETERS = 8, BEFORE_ARROW = 16 };
 
 /* A value, which leaves one node on top of its parts. LIST takes commas too, NO_IN leaves `in` to a
- * for, and ALONE takes just one function, class or pattern.
+ * for, and ALONE takes just one function, class or pattern. PARAMETERS and BEFORE_ARROW take what
+ * stands before the body of a function, and leave N_PAREN or what the arrow had before it.
  *
  * It goes round between three places: `start` of a value, `suffix` behind one, and `complete` when
  * nothing more sticks to it, where the last open node says what the value was for. */
@@ -768,6 +769,10 @@ static void value(js_t *j, int how)
     int flags, kind, chain;
     bool async = false, last;
     push(j, N_EMPTY, how, 0, 0);
+    if (how & PARAMETERS) {
+        flags = j->flags & (F_ASYNC | F_GENERATOR);
+        goto parameters;
+    }
 #define OPEN(kind, op, kids, at) push(j, kind, op, kids, at)
 #define ROOT                     (&j->out[-1])
 #define SIGN(node)               ((unsigned)(node)->kind - N_UNARY <= N_NEW - N_UNARY)
@@ -1086,6 +1091,8 @@ suffix:
         if (j->line)
             WRONG("a line ends before =>");
         next(j);
+        if (j->open->kind == N_EMPTY && how & BEFORE_ARROW)
+            goto out;
         if (j->t == T_LBRACE) {
             body(j);
             emit(j, N_FUNC, flags | F_ARROW, 2, at);
@@ -1253,6 +1260,7 @@ complete:
         goto next_property;
     case N_FIELD:
         j->flags = (uint8_t)e->kids;
+        emit(j, N_FUNC, F_VALUE, 1, e->at);
         done(j, N_FIELD, e->op, 2);
         semicolon(j);
         goto next_property;
@@ -1341,7 +1349,7 @@ function: /* At the word, with F_ASYNC in flags when that came before. */
         OPEN(N_DECL, JS_FUNCTION, 2, at);
     }
 parameters:
-    OPEN(N_FUNC, flags | j->flags << FLAGS_AT, 0, at);
+    OPEN(N_FUNC, flags | j->flags << FLAGS_AT, 0, here(j));
     /* await and yield among the parameters are those of the function. */
     j->flags = (uint8_t)(IN_FUNCTION | (flags & (F_ASYNC | F_GENERATOR)));
     if (j->t != T_LPAREN)
@@ -1353,6 +1361,11 @@ parameter:
         goto element;
     next(j);
     inside--;
+    e = j->open;
+    if (how & PARAMETERS && e + 2 == bottom) {
+        done(j, N_PAREN, 0, e->kids);
+        goto out;
+    }
     body(j);
     e = j->open;
     flags = e->op & ~(~0u << FLAGS_AT);
@@ -1465,6 +1478,7 @@ named: /* Behind the name. The open node has the kind and flags. */
             e->kids = j->flags;
             j->flags = IN_FUNCTION;
             next(j);
+            e->at = here(j);
             goto start;
         }
         done(j, N_FIELD, e->op, 1);
@@ -1888,10 +1902,9 @@ static void statement(js_t *j)
         before = (uint32_t)(j->out - j->node);
         value(j, LIST);
         if (j->t == T_COLON && j->out == j->node + before + 1 && j->out[-1].kind == N_NAME) {
-            j->out--;
             next(j);
             statement(j);
-            emit(j, N_LABEL, 0, 1, at);
+            emit(j, N_LABEL, 0, 2, at);
             break;
         }
         semicolon(j);
@@ -1950,4 +1963,31 @@ bool js_body(js_t *j, const char *src, size_t size, const js_node_t *body, int f
     if (j->t != T_RBRACE || here(j) + 1 != body->at + js_body_size(body))
         failed(j, "the function ends somewhere else");
     return finished(j, n, body->at);
+}
+
+bool js_function(js_t *j, const char *src, size_t size, uint32_t at, uint32_t behind, int flags,
+                 js_node_t *nodes, uint32_t room, bool module)
+{
+    begin(j, src, size, nodes, room, module);
+    j->flags = (uint8_t)(IN_FUNCTION | (flags & (F_ASYNC | F_GENERATOR)));
+    j->p = j->tok = src + at;
+    next(j);
+    if (flags & F_ARROW)
+        value(j, BEFORE_ARROW);
+    else if (j->t == T_LPAREN && !(flags & F_VALUE))
+        value(j, PARAMETERS);
+    else
+        emit(j, N_PAREN, 0, 0, at);
+    uint32_t n = 1, from = here(j);
+    if (j->t != T_LBRACE || flags & F_VALUE) {
+        value(j, 0);
+        emit(j, N_RETURN, 0, 1, from);
+        return finished(j, 2, at);
+    }
+    next(j);
+    n += statements(j);
+    /* js_skip reads less of the grammar than this does, so it could have been wrong. */
+    if (j->t != T_RBRACE || here(j) + 1 != behind)
+        failed(j, "the function ends somewhere else");
+    return finished(j, n, at);
 }

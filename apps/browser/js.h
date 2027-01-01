@@ -32,23 +32,24 @@ typedef enum {
     N_MEMBER, N_INDEX, N_CALL, N_CHAIN, /* op JS_CHAINED behind a ?. of the same chain, whose place
              * is at the N_CHAIN that wraps the value before it */
     N_IMPORT, /* arguments of import(). op 1: the statement, with no kids */
-    N_FUNC, /* parameters*, N_BODY, op F_. An arrow has one kid before its body or value: a name,
+    N_FUNC, /* parameters*, N_BODY, op F_, and `at` where js_function begins. An arrow has one kid before its body or value: a name,
              * N_PAREN or, for async (a) => b, the N_CALL of `async` that it looked like. */
     N_BODY, /* Not parsed yet. See js_body_size. */
     N_CLASS, /* a name or N_EMPTY, with op 1 what it extends, then N_PROP and N_FIELD */
-    N_FIELD, /* a name and maybe a value, op 0 or JS_STATIC. JS_BLOCK: an N_BODY */
+    N_FIELD, /* a name and maybe an N_FUNC that holds just a value, as it is made for each object.
+              * op 0 or JS_STATIC. JS_BLOCK: an N_BODY */
     N_DECL, /* a name or pattern and maybe a value. op 'v', 'l', 'c' or JS_FUNCTION */
     N_VAR, N_EXPR, N_BLOCK, N_EMPTY, N_IF, N_WHILE, N_DO, N_WITH,
     N_FOR, /* three values, where N_EMPTY stands for none, and the statement */
     N_FOR_IN, N_FOR_OF, /* N_VAR or a target, the values, the statement. op 1: for await */
-    N_RETURN, N_THROW, N_BREAK, N_CONTINUE, N_LABEL,
+    N_RETURN, N_THROW, N_BREAK, N_CONTINUE, N_LABEL, /* a name, a statement */
     N_TRY, /* the block, op & 1: catch and its block, op & 2: with a name before, op & 4: finally */
     N_SWITCH, N_CASE, /* N_CASE: a value and statements, op 1: default and no value */
     N_EXPORT, N_SCRIPT
 } js_kind_t;
 /* clang-format on */
 
-enum { F_ASYNC = 1, F_GENERATOR = 2, F_ARROW = 4, F_METHOD = 8 };
+enum { F_ASYNC = 1, F_GENERATOR = 2, F_ARROW = 4, F_METHOD = 8, F_VALUE = 16 };
 enum { JS_CHAINED = 16, JS_AFTER = 128, JS_STATIC = 128 };
 enum { JS_SHORT = ',', JS_GET = 'g', JS_SET = 's', JS_BLOCK = 'b' | JS_STATIC, JS_FUNCTION = 'f' };
 
@@ -97,6 +98,12 @@ bool js_parse(js_t *j, const char *src, size_t size, js_node_t *nodes, uint32_t 
 /* The same for one N_BODY of that source. `flags` is the op of its N_FUNC, 0 for a static block. */
 bool js_body(js_t *j, const char *src, size_t size, const js_node_t *body, int flags,
              js_node_t *nodes, uint32_t room, bool module);
+
+/* The same for a whole function, to run it: what stands before the body, then the statements, all
+ * kids of N_SCRIPT. An arrow with a value has an N_RETURN. `at` is that of N_FUNC, `behind` the end
+ * of its N_BODY, if it has one. */
+bool js_function(js_t *j, const char *src, size_t size, uint32_t at, uint32_t behind, int flags,
+                 js_node_t *nodes, uint32_t room, bool module);
 
 /* Bytes of the body at `at`, with both braces. */
 static inline uint32_t js_body_size(const js_node_t *body)

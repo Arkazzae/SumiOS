@@ -408,6 +408,10 @@ static void js_print_kids(js_print_t *w, const js_node_t *n, const js_node_t *co
             js_print_arrow(w, n);
             break;
         }
+        if (n->op & F_VALUE) {
+            js_print_item(w, first);
+            break;
+        }
         fputs(n->op & F_ASYNC ? "async function" : "function", out);
         fputs(n->op & F_GENERATOR ? "*" : "", out);
         js_print_function(w, n);
@@ -510,9 +514,9 @@ static void js_print_kids(js_print_t *w, const js_node_t *n, const js_node_t *co
         fputc(';', out);
         break;
     case N_LABEL:
-        js_print(w, &(js_node_t){.kind = N_NAME, .at = n->at});
-        fputc(':', out);
         js_print(w, first);
+        fputc(':', out);
+        js_print(w, kids[1]);
         break;
     case N_TRY:
         fputs("try", out);
