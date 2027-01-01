@@ -51,7 +51,7 @@ class Format(unittest.TestCase):
         windows = sum("portal" in version for version in every if version["api"] >= 4)
         self.assertLess(versions, len(every))
         self.assertEqual(len(self.entries), versions + windows)
-        self.assertTrue(self.data.startswith(b"sumios-apps 1 5\napp calculator "))
+        self.assertTrue(self.data.startswith(b"sumios-apps 1 5\napp " + min(self.entries)[1].encode() + b" "))
         self.assertEqual(self.data.count(b"\n"), versions + windows + 1)
 
     def test_same_bytes_every_time(self):
