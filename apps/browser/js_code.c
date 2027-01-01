@@ -125,7 +125,7 @@ static val_t no_name(maker_t *c)
     return NAME(NAME_EMPTY);
 }
 
-static uint32_t hex(const char **p, int n)
+uint32_t js_hex(const char **p, int n)
 {
     uint32_t code = 0;
     for (; n--; ++*p) {
@@ -146,15 +146,15 @@ uint32_t js_escape(const char **p, char *out)
     if (c == 'u') {
         if (*q == '{') {
             q++;
-            code = hex(&q, 8);
+            code = js_hex(&q, 8);
             q += *q == '}';
         } else
-            code = hex(&q, 4);
+            code = js_hex(&q, 4);
         *p = q;
         return js_utf8(code > 0x10ffff ? 0xfffd : code, out);
     }
     if (c == 'x') {
-        code = hex(&q, 2);
+        code = js_hex(&q, 2);
         *p = q;
         return js_utf8(code, out);
     }

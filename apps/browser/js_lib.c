@@ -1550,6 +1550,85 @@ FUNCTION(later)
     return js_append(vm, jobs, args[0]) ? V_UNDEFINED : V_NONE;
 }
 
+/* --- Texts for addresses --- */
+
+/* Behind a letter and a digit, what encodeURIComponent() leaves as it is, and then encodeURI(). */
+static const char uri_plain[] = "-_.!~*'();/?:@&=+$,#";
+
+FUNCTION(encode) /* encodeURIComponent(), encodeURI() and escape() */
+{
+    const bool escape = args[1] == NATIVE(FN_escape);
+    if (!js_to_string(vm, &args[0]))
+        return V_NONE;
+    js_text_t t = js_text(vm, args[0]);
+    if (!js_room(vm, 3 * t.n + 16))
+        return V_NONE;
+    char *const all = vm->free + 4, *to = all;
+    for (const char *p = t.p, *const end = p + t.n; p < end;) {
+        uint32_t c = (uint8_t)*p;
+        if (is_digit(*p) || (c | 32) - 'a' < 26 ||
+            (escape ? memchr("@*_+-./", *p, 7)
+                    : memchr(uri_plain, *p, args[1] == NATIVE(FN_encode) ? 9 : 20))) {
+            *to++ = *p++;
+            continue;
+        }
+        if (!escape) {
+            if (c == 0xed && (uint8_t)p[1] >= 0xa0) /* half a letter */
+                return throw(vm, E_URI, V_NONE);
+            p++;
+        } else
+            c = js_letter_at(&p);
+        if (c > 0xffff) {
+            to += snprintf(to, 8, "%%u%04X", (unsigned)(0xd7c0 + (c >> 10)));
+            c = 0xdc00 | (c & 0x3ff);
+        }
+        to += snprintf(to, 8, c > 255 ? "%%u%04X" : "%%%02X", (unsigned)c);
+    }
+    vm->charge += (int32_t)t.n / 8;
+    return js_cut(vm, (uint32_t *)(void *)vm->free, all, (uint32_t)(to - all));
+}
+
+FUNCTION(decode) /* decodeURIComponent(), decodeURI() and unescape() */
+{
+    const bool unescape = args[1] == NATIVE(FN_unescape);
+    if (!js_to_string(vm, &args[0]))
+        return V_NONE;
+    js_text_t t = js_text(vm, args[0]);
+    if (!js_room(vm, t.n + 16))
+        return V_NONE;
+    char *const all = vm->free + 4, *to = all;
+    for (const char *p = t.p, *const end = p + t.n; p < end;) {
+        const int digits = unescape && p[1] == 'u' ? 4 : 2;
+        const char *from = p + 1 + (digits == 4), *q = from;
+        uint32_t c = *p == '%' && end - from >= digits ? js_hex(&q, digits) : 0;
+        if (q - from != digits) {
+            if (*p == '%' && !unescape)
+                return throw(vm, E_URI, V_NONE);
+            *to++ = *p++;
+        } else {
+            if (unescape)
+                to = all + js_join_halves(all, (uint32_t)(to - all), js_utf8(c, to));
+            else if (args[1] == NATIVE(FN_decode_uri) && memchr(uri_plain + 9, (int)c, 11)) {
+                memcpy(to, p, 3);
+                to += 3;
+            } else
+                *to++ = (char)c;
+            p = q;
+        }
+    }
+    *to = 0;
+    for (const char *p = all; p < to && !unescape;) { /* Only what js_utf8() writes is a letter. */
+        const char *from = p;
+        char same[4];
+        uint32_t code = js_letter_at(&p);
+        if (code >> 11 == 27 || code > 0x10ffff || js_utf8(code, same) != (uint32_t)(p - from) ||
+            memcmp(from, same, (size_t)(p - from)))
+            return throw(vm, E_URI, V_NONE);
+    }
+    vm->charge += (int32_t)t.n / 8;
+    return js_cut(vm, (uint32_t *)(void *)vm->free, all, (uint32_t)(to - all));
+}
+
 /* --- Dates --- */
 
 enum { YEAR, MONTH, DAY, HOUR, MINUTE, SECOND, MILLI, WEEKDAY, PARTS };
@@ -2029,6 +2108,11 @@ static const js_fixed_t global_table[] = {
     {A_TypeError, FIXED_BUILTIN, KEY_HIDDEN, B_TYPE_ERROR},
     {A_WeakMap, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_MAP},
     {A_WeakSet, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_SET},
+    {A_decodeURI, FIXED_NATIVE, KEY_HIDDEN, FN_decode_uri},
+    {A_decodeURIComponent, FIXED_NATIVE, KEY_HIDDEN, FN_decode},
+    {A_encodeURI, FIXED_NATIVE, KEY_HIDDEN, FN_encode_uri},
+    {A_encodeURIComponent, FIXED_NATIVE, KEY_HIDDEN, FN_encode},
+    {A_escape, FIXED_NATIVE, KEY_HIDDEN, FN_escape},
     {A_globalThis, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
     {A_isFinite, FIXED_NATIVE, KEY_HIDDEN, FN_is_finite},
     {A_isNaN, FIXED_NATIVE, KEY_HIDDEN, FN_is_nan},
@@ -2036,6 +2120,7 @@ static const js_fixed_t global_table[] = {
     {A_parseInt, FIXED_NATIVE, KEY_HIDDEN, FN_parse_int},
     {A_print, FIXED_NATIVE, KEY_HIDDEN, FN_print},
     {A_queueMicrotask, FIXED_LIBRARY, KEY_HIDDEN, LIB_soon},
+    {A_unescape, FIXED_NATIVE, KEY_HIDDEN, FN_unescape},
 };
 static const js_fixed_t internal_table[] = {
     {A_d_Iterator, FIXED_BUILTIN, KEY_HIDDEN, B_ITERATOR_PROTO},

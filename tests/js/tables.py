@@ -31,7 +31,8 @@ window writable size add delete clear then document RegExp exec source flags glo
 multiline lastIndex input match matchAll replaceAll search startsWith endsWith trim trimStart
 trimEnd toLowerCase toUpperCase toLocaleLowerCase toLocaleUpperCase repeat substr fromCodePoint
 getOwnPropertySymbols isSafeInteger exp log2 log10 sin cos atan atan2 hypot imul padStart padEnd
-localeCompare normalize fromEntries flatMap for Date UTC now getTime setTime getTimezoneOffset toISOString
+localeCompare normalize fromEntries flatMap for encodeURIComponent encodeURI escape
+decodeURIComponent decodeURI unescape Date UTC now getTime setTime getTimezoneOffset toISOString
 toUTCString toGMTString toDateString toLocaleDateString toLocaleTimeString getFullYear
 getUTCFullYear getMonth getUTCMonth getDate getUTCDate getHours getUTCHours getMinutes
 getUTCMinutes getSeconds getUTCSeconds getMilliseconds getUTCMilliseconds getDay getUTCDay
@@ -62,7 +63,8 @@ TABLES = {
         C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR
         C String B_STRING; C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR
         C TypeError B_TYPE_ERROR; C globalThis B_GLOBAL; C JSON B_JSON
-        C Date B_DATE
+        F encodeURIComponent encode; F encodeURI encode_uri; F escape escape
+        F decodeURIComponent decode; F decodeURI decode_uri; F unescape unescape; C Date B_DATE
         C Promise B_PROMISE; L queueMicrotask soon; C Map B_MAP; C Set B_SET
         C WeakMap B_WEAK_MAP; C WeakSet B_WEAK_SET; F isFinite is_finite; F isNaN is_nan
         F parseFloat parse_float; F parseInt parse_int; F print print""",

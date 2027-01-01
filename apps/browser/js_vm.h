@@ -490,6 +490,7 @@ const uint32_t *js_search(js_vm_t *vm, val_t regex, val_t text, uint32_t at);
 
 /* One letter that begins with a backslash, at *p. Returns its bytes in `out`, at most 4. */
 uint32_t js_escape(const char **p, char *out);
+uint32_t js_hex(const char **p, int n); /* of at most n digits, over which *p goes */
 
 /* The steps of the machine, in js_steps.h. Each has a fixed size. */
 /* clang-format off */

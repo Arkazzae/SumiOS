@@ -270,6 +270,7 @@ int main(void)
     test_cases("collections");
     test_cases("promise");
     test_cases("date");
+    test_cases("uri");
     test_hostile();
     test_nested();
     TEST_END();
