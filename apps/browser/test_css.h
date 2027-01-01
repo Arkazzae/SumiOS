@@ -28,11 +28,10 @@ static void feed_page(const char *page, int step, bool fitting)
         html_feed(&lay.html, page + i, n - i < step ? n - i : step);
 }
 
-/* Lay out a page with an external sheet, in pieces of `step` bytes. Returns its rows. Like the
- * app it reads the sheet twice for the variables and then for the rules, and the page twice. */
-static const web_row_t *dress_up(const char *css, const char *page, int step)
+/* Lay out a page with an external sheet, in pieces of `step` bytes. Like the app it reads the
+ * sheet twice for the variables and then for the rules, and the page twice. */
+static finish_t wear(const char *css, const char *page, int step)
 {
-    static web_row_t rows[40];
     css_t *c = &lay.css;
     release(&dressed.file);
     dressed = (web_page_t){.file = os_open("", OS_TEMP), .url = "https://site.example/"};
@@ -53,12 +52,20 @@ static const web_row_t *dress_up(const char *css, const char *page, int step)
     feed_page(page, step, true);
     CHECK(c->used + 2 * c->vars <= c->words);
     c->show = c->hidden / 4 > lay.html.shown;
+    int tape = reels * CSS_TAPE + c->taped;
     css_rewind(c);
-    int all = reels;
     reels = 0;
     feed_page(page, step, false);
-    CHECK(reels == all && !c->broken);
-    CHECK_EQ(html_finish(&lay.html), HTML_DONE);
+    /* Both times the page had the same tags. */
+    CHECK((reels - 1) * CSS_TAPE + c->taped == tape && !c->broken);
+    return html_finish(&lay.html);
+}
+
+/* The same. Returns the rows. */
+static const web_row_t *dress_up(const char *css, const char *page, int step)
+{
+    static web_row_t rows[40];
+    CHECK_EQ(wear(css, page, step), HTML_DONE);
     memset(rows, 0, sizeof rows);
     for (int i = 0; i < dressed.count && i < 40; i++)
         CHECK(read_rows(&dressed, i, 1, &rows[i]));

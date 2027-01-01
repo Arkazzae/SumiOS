@@ -289,7 +289,11 @@ static void sheet_scan(browser_t *b, css_t *c)
 static void sheet_ask(browser_t *b)
 {
     web_page_t *p = current(b);
-    int e = text_ask(b->loading.url);
+    os_http_t req = {
+        .url = b->loading.url, .method = "GET", .limit = PIECE_SIZE, .flags = OS_HTTP_GZIP};
+    part_cookies(b, &req);
+    int e = os_http_stream(&req, PAGE_LIMIT);
+    form_wipe(b);
     b->packed = 0;
     b->zipped = false;
     sheet_scan(b, &b->work.in.to.css);
@@ -402,7 +406,7 @@ static int row_at(const web_page_t *p, uint32_t source)
 /* A picture that is there stays, whatever the page looks like now. */
 static void keep_pictures(const browser_t *b, web_picture_t *table, int count)
 {
-    int before = b->trail[b->depth - 1].pictures;
+    int before = b->now.pictures;
     for (int i = 0; i < count; i++)
         for (int k = 0; k < before; k++) {
             const web_picture_t *had = &b->picture[k];
@@ -416,6 +420,12 @@ static void keep_pictures(const browser_t *b, web_picture_t *table, int count)
             v->state = had->state == DRAWING && had->paper != v->paper ? STALE : had->state;
             break;
         }
+}
+
+/* Whether two addresses, or two controls of forms, are the same one in two looks of a page. */
+static bool same_target(const char *a, const char *b)
+{
+    return is_record(a) && is_record(b) ? record_number(a) == record_number(b) : !strcmp(a, b);
 }
 
 /* `b->loading` is the same page in the look that was wanted. Show it where somebody reads. */
@@ -458,8 +468,8 @@ static void look_take(browser_t *b)
     for (int i = 0; *target && b->mode == READ_VIEW && i < b->visible; i++) {
         r = &b->row[(held + i) % b->visible];
         for (int k = 0; k < r->spans; k++)
-            if (r->span[k].link && read_address(p, r->span[k].link, b->target) &&
-                !strcmp(b->target, target)) {
+            if (r->span[k].link && read_target(p, r->span[k].link, b->target) &&
+                same_target(b->target, target)) {
                 aim(b, r->span[k].link);
                 return;
             }
@@ -470,7 +480,7 @@ static void look_take(browser_t *b)
 /* Whether the page waits for a sheet or for another look. */
 static bool undressed(const browser_t *b)
 {
-    const web_page_t *p = &b->trail[b->depth - 1];
+    const web_page_t *p = &b->now;
     if (p->image)
         return false;
     if (!p->styled || b->plain)

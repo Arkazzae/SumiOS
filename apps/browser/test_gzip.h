@@ -137,7 +137,7 @@ static void gzip_pages(void)
     static opened_t plain, packed;
     for (int i = 0; i < 3; i++) {
         asks(given[i].url);
-        CHECK_EQ(stage_http_sent(NULL)->flags, OS_HTTP_GZIP);
+        CHECK_EQ(stage_http_sent(NULL)->flags, OS_HTTP_GZIP | OS_HTTP_COOKIES);
         stage_http_text(200, given[i].type, given[i].text);
         stage_wait(120);
         note(&plain);
@@ -244,29 +244,14 @@ static void gzip_sheets(void)
     CHECK(mind->mode == HOME_VIEW && mind->job == IDLE);
 }
 
-/* An older system knows no such flag. A denial by the owner is another matter. */
+/* Without the consent of the owner nothing goes out, compressed or not. */
 static void gzip_refused(void)
 {
     fresh();
-    older = true;
-    asks("harbour.example");
-    CHECK(!strcmp(sent(), "https://harbour.example") && !stage_http_sent(NULL)->flags);
-    CHECK_EQ(mind->mode, REQUEST_VIEW);
-    stage_http_text(200, "text/html", shop);
-    stage_wait(120);
-    CHECK(!strcmp(sent(), "https://harbour.example/main.css") && !stage_http_sent(NULL)->flags);
-    stage_http_text(200, "text/css", ".top{background:#1e6b52}");
-    get_dressed();
-    CHECK(current(mind)->worn);
-    for (int i = 0; i < 2; i++) {
-        older = !i;
-        fresh();
-        stage_agrees(false);
-        stage_type("harbour.example");
-        stage_press(OS_KEY_ENTER, 0);
-        CHECK(mind->mode == NOTICE_VIEW && mind->notice == T(DENIED));
-    }
-    older = false;
+    stage_agrees(false);
+    stage_type("harbour.example");
+    stage_press(OS_KEY_ENTER, 0);
+    CHECK(mind->mode == NOTICE_VIEW && mind->notice == T(DENIED));
 }
 
 static void breaks(int size, const char *notice)

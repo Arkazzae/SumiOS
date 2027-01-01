@@ -1,24 +1,29 @@
 # Sumi Browser
 
-A small browser for the Cardputer ADV. It shows the text of a page with its headings, lists and links, and its pictures in their places. Install it on microSD, connect Wi-Fi and allow access to HTTPS sites when SumiOS asks. It needs a system build that understands [web access](../../docs/reference/http.md). Older systems will deny requests.
+A small browser for the Cardputer ADV. It shows the text of a page with its headings, lists and links, and its pictures in their places. Install it on microSD, connect Wi-Fi and allow it to read HTTPS sites and to send forms and cookies when SumiOS asks. One question names both. It needs a system build that understands [web access](../../docs/reference/http.md). Older systems will deny requests.
 
 | Start | A page | Results |
 | --- | --- | --- |
 | ![The address field over tiles of sites](pictures/home-en.png) | ![A page with a picture and its caption](pictures/page-en.png) | ![Search results](pictures/results-en.png) |
+
+| A form | In the colours of a site | Before it goes to another site | Cookies |
+| --- | --- | --- | --- |
+| ![A form with a name, a list, a ticked box and a button](pictures/form-en.png) | ![A dark form to sign in, with a password as dots](pictures/form-night.png) | ![A question with the host that the form goes to](pictures/ask-en.png) | ![Keep or forget the cookies of a site](pictures/cookies-en.png) |
 
 Type a domain such as `example.org` or an HTTPS URL, then press Enter. Plain HTTP addresses and links get one HTTPS attempt. A phrase or a single word goes to [Mwmbl](https://mwmbl.org). The sign in the field says which of the two it is going to be: a globe opens the address, a magnifying glass searches. The browser sends the query when you press Enter. Choosing a result opens the destination directly.
 
 | Key | Action |
 | --- | --- |
 | Tab or the arrows on the start screen | Cycle through bookmarks and suggested sites. Shift+Tab goes backwards |
-| Enter | Open the address, search, follow the selected link, or show the selected picture on the whole screen |
+| Enter | Open the address, search, follow the selected link, fill in the selected field, press the selected button, or show the selected picture on the whole screen |
 | Up / Down | Go to the link above or below. Scroll by a line when the screen has none that way |
 | Left / Right | Move by a screen. Space advances too |
-| Tab on a page | Go to the next link, also on the next screen. Shift+Tab goes backwards. The bar at the top shows the destination |
+| Tab on a page | Go to the next link or field, also on the next screen. Shift+Tab goes backwards. The bar at the top shows the destination |
 | L / N | Select the current URL or start with an empty address bar. Right moves to the end of a selection |
 | B | Save or remove a bookmark. A page that is saved has a star at the top, and its title goes on a tile |
 | C | Change between the colours of the site and the plain look. The choice is kept. The key shows at the top of a page that has a style |
-| R | Reload the page |
+| K, or Ctrl+K on the start screen | Keep or forget cookies |
+| R | Reload the page. After a form it asks before it sends the form again |
 | Esc | Cancel loading, return to the last page or leave an empty start screen |
 
 A page may redirect up to five times. Each destination passes through the system's HTTPS checks. The browser requests one resource at a time.
@@ -28,6 +33,35 @@ A page may redirect up to five times. Each destination passes through the system
 A page with a style is shown in the colours of its site: text, background, bold and small words, alignment, lists in one line and what the site hides. The page opens first and its style sheets follow while you read, up to four of them with 192 KB each. They come from the addresses the page names, over HTTPS like the page itself. Then the page changes its look at the place where you are, and pictures that are there stay. Colours that would be hard to read are made darker or lighter.
 
 Rules that depend on the width of a screen, a dark mode or print are left out, and so are fonts, columns and pictures in the background. A page that is built by its scripts stays plain. In the plain look no style sheet is requested.
+
+## Forms
+
+Fields are part of the page. Go to one with the keys that find links and press Enter.
+
+| Key in a field | Action |
+| --- | --- |
+| Enter or Tab | Done, go to the next field. Shift+Tab goes back. In a field of several lines Enter starts a line, and Tab or Ctrl+Enter is done |
+| Ctrl+S | Show or hide the password |
+| Esc | Leave the field as it was. In a field of several lines what you typed stays |
+
+Text, search, e-mail, number, address, password and hidden fields work, and so do boxes, choices, lists, comments and buttons, with the values that the page gives them. Forms go out as GET or POST in the plain encoding of the web. A form that sends files says so and is not sent. JavaScript does not run, so a form that depends on it may not work. The browser does not check what a page demands of a field: the site answers that.
+
+- **Where it goes.** When the form leads to another host than the page, the browser shows that host and waits for Enter. It asks the same way before it sends a form again, after R or when the site passes it on with status 307 or 308. Esc never sends anything.
+- **Passwords.** They are drawn as dots and stay in memory until the site has answered, or until you leave the page. They are never saved, and a password that a page fills in by itself is dropped. After a sign-in R asks you to fill in the form again. A form that would put a password into the address is refused, because addresses stay in the history and in the logs of servers.
+- **Everything else you type** stays in memory too, for the last page that you filled in. It is not written to the card. A form sent as GET becomes part of the address, like a search.
+- **Colours.** Fields and buttons take those of the site and stay readable on any background. When a style sheet arrives late or you press C, what you typed stays. Fields that the style of a site hides go out as they came. C shows them.
+
+Limits: 96 fields in a form, about 500 bytes in a field, 256 lines in a list, 1,024 bytes of what you typed on a page, and about 3 KB for an encoded form together with its address and cookies. A longer form is not sent at all. Fields that stand outside their form and name it with `form=` are left out of it.
+
+## Cookies
+
+Cookies last until you close the browser. Press K on a page to keep those of its site, for example to stay signed in. Then they last as long as the site says, and at most 30 days when it does not say. The same screen forgets one site or all of them. Ctrl+K on the start screen forgets all.
+
+Kept cookies are in the storage of the device, never on the card, so the card in another computer does not show them. That storage is not encrypted: someone who takes the device apart or reads its flash over USB can find them. Do not keep a site that matters to you more than that.
+
+Pictures and style sheets from the same site as the page get the cookies that fit their address, those from any other site get none, also after a redirect, and only pages can set new ones.
+
+There is room for 1,536 bytes of cookies, 1,024 of them kept. When it is full, the oldest of sites that you do not keep go first. A cookie of more than 1,000 bytes is refused, and so is one for a suffix that strangers share, such as `co.uk` or `github.io`. The browser has no full list of such suffixes. When it cannot tell, a cookie goes only to the host that set it.
 
 ## Pictures
 
@@ -45,6 +79,6 @@ A bookmark shows the icon of its site when the page names one in PNG. The browse
 
 ## Limits
 
-The browser reads UTF-8 HTML and plain text. It skips scripting and embedded frames. It has no forms, cookies or sign-in. To sites it introduces itself as `SumiBrowser`. Some pages are built by their scripts and have almost no text of their own. For these the browser shows the title, the description or the article that the page gives to search engines, with a note that it needs JavaScript. A site may still return an empty page or refuse this browser. Each response can be up to 2 MiB. Pages and style sheets come compressed when the site offers it. The browser unpacks at most 2 MiB of a page and leaves out the rest. The reader keeps up to 8,192 text lines and 28 KiB of link addresses per page. Long pages may be shortened.
+The browser reads UTF-8 HTML and plain text. It skips scripting and embedded frames. To sites it introduces itself as `SumiBrowser`. Some pages are built by their scripts and have almost no text of their own. For these the browser shows the title, the description or the article that the page gives to search engines, with a note that it needs JavaScript. A site may still return an empty page or refuse this browser. Each response can be up to 2 MiB. Pages and style sheets come compressed when the site offers it. The browser unpacks at most 2 MiB of a page and leaves out the rest. The reader keeps up to 8,192 text lines and 28 KiB of link addresses per page. Long pages may be shortened.
 
 Up to three pages, including the current one, stay in temporary files on microSD. Back works offline, with the pictures that have loaded. Closing the app releases those files. Six bookmarks can persist in device storage, including query strings in saved addresses. Remove a bookmark with B on the page. Revoke HTTPS permission in Settings or in the USB Portal.

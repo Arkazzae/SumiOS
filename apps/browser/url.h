@@ -1,6 +1,7 @@
 /* Only the ASCII HTTPS form is passed to the OS. An HTTP link gets a
  * single HTTPS attempt, never a fallback to clear text. */
 #pragma once
+#include "scan.h"
 
 enum { ADDRESS = 513 };
 static bool starts(const char *s, const char *prefix)
@@ -111,15 +112,8 @@ static bool address(char out[ADDRESS], const char *base, const char *href)
 /* What was asked, from the address of a search. */
 static void asked(char *out, size_t cap, const char *url)
 {
-    size_t n = 0;
-    for (url += strlen(SEARCH_URL); *url && n + 1 < cap; url++) {
-        char hex[3] = "";
-        if (*url == '%' && url[1] && url[2]) {
-            memcpy(hex, url + 1, 2);
-            url += 2;
-        }
-        out[n++] = *hex ? (char)strtoul(hex, NULL, 16) : *url;
-    }
+    url += strlen(SEARCH_URL);
+    size_t n = (size_t)(url_decode(out, out + cap - 1, url, url + strlen(url)) - out);
     out[n] = 0;
     while (n && !valid_utf8(out, n))
         out[--n] = 0;

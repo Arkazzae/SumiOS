@@ -1,13 +1,10 @@
 /* Compile the callbacks here too, to inspect the open page and its links. */
 #include "sumios.h"
 
-static bool older; /* A system from before OS_HTTP_GZIP. */
 static int crumbs; /* Bytes of an answer that come at once, or 0 for as many as fit. */
 static int asked_stream(const os_http_t *request, size_t most)
 {
     os_http_t r = *request;
-    if (older && r.flags)
-        return OS_DENIED;
     if (crumbs)
         r.limit = (size_t)crumbs;
     return os_http_stream(&r, most);
@@ -169,7 +166,7 @@ static void navigation(void)
     CHECK(!*mind->field);
     press(OS_KEY_TAB);
     CHECK_EQ(mind->choice, 0);
-    CHECK(!strcmp(mind->site[0].name, "Miasto & las"));
+    CHECK(!strcmp(mind->work.start.site[0].name, "Miasto & las"));
     CHECK(stage_picture("bookmarks"));
     stage_close();
     begin();
@@ -470,8 +467,9 @@ static void layouts(void)
     /* A suggested site that gets a bookmark keeps one tile. */
     press('b');
     press('n');
-    CHECK_EQ(mind->sites, 2);
-    CHECK(!strcmp(mind->site[0].name, "Hacker News") && !strcmp(mind->site[1].name, "Example"));
+    CHECK_EQ(mind->work.start.sites, 2);
+    CHECK(!strcmp(mind->work.start.site[0].name, "Hacker News") &&
+          !strcmp(mind->work.start.site[1].name, "Example"));
     press(OS_KEY_TAB);
     press(OS_KEY_TAB);
     CHECK_EQ(mind->choice, STARS + 1);
@@ -889,7 +887,7 @@ static void icons(void)
     CHECK_EQ(mind->job, IDLE);
     press('n');
     press(OS_KEY_TAB);
-    CHECK(mind->site[0].icon && !mind->site[1].icon);
+    CHECK(mind->work.start.site[0].icon && !mind->work.start.site[1].icon);
     CHECK(stage_picture("icons"));
     /* It is there the next time as well, and nothing is asked for. */
     stage_http_text(200, "text/html", page);
@@ -907,7 +905,7 @@ static void icons(void)
     CHECK_EQ(mind->slot, NONE);
     stage_bytes("/browser/site0.icon", "ICO1....", 8);
     press('n');
-    CHECK(!mind->site[0].icon);
+    CHECK(!mind->work.start.site[0].icon);
 }
 
 /* Pages that are empty without their scripts. */
@@ -1008,7 +1006,9 @@ static void nonsense(void)
 }
 
 #include "test_css.h"
+#include "test_forms.h"
 #include "test_gzip.h"
+#include "test_looks.h"
 
 /* The pictures of the Store in English. */
 static void showcase(void)
@@ -1036,11 +1036,34 @@ static void showcase(void)
     give_moon();
     stage_wait(1000);
     CHECK(stage_picture("page-en"));
+    go_to("trails.example/join",
+          "<title>Join a hike</title><h1>Join a hike</h1><form action=https://forms.example/join "
+          "method=post><p>Your name</p><input name=who><select name=day><option>Friday night"
+          "<option>Saturday night</select><p><input type=checkbox name=lamp checked> I have a "
+          "lamp</p><button>Join</button></form>");
+    press(OS_KEY_TAB);
+    press(OS_KEY_ENTER);
+    stage_type("Alice");
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("form-en"));
+    press(OS_KEY_TAB);
+    press(OS_KEY_TAB);
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("ask-en"));
+    press(OS_KEY_ESC);
+    press('n');
+    stage_type("stars.example/");
+    stage_http_cookies("sid=1; Path=/\nlang=en; Path=/\n");
+    stage_http_text(200, "text/html", "<p>Hello</p>");
+    press(OS_KEY_ENTER);
+    press('k');
+    press(OS_KEY_ENTER);
+    CHECK(stage_picture("cookies-en"));
 }
 
 int main(void)
 {
-    static const char section[] = "h*\0";
+    static const char section[] = "h*\0h+\0";
     stage_declares(section, sizeof section);
     links();
     navigation();
@@ -1064,6 +1087,8 @@ int main(void)
     nonsense();
     site_colours();
     packed_sites();
+    forms();
+    form_looks();
     showcase();
     release(&laid.file);
     stage_close();

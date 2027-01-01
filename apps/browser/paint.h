@@ -9,7 +9,11 @@ typedef struct {
     int x, w;
 } piece_t;
 enum { PIECES = 4 * SPANS + 3 }; /* Each part before, between and after spans makes up to three. */
-enum { COLOURS_X = 178 };        /* The key for the colours of a site. */
+enum { COLOURS_X = 178, COOKIE_W = 30 }; /* The keys for the colours and the cookies of a site. */
+
+/* A control of a form, see form_draw.h. */
+static bool form_draw(gfx_surface_t *s, const char *text, int n, int x, int y, bool on,
+                      os_font_t font, uint16_t ground, const css_look_t *look);
 
 static bool looks_read(const web_page_t *p, css_look_t look[CSS_LOOKS])
 {
@@ -102,8 +106,7 @@ static int pieces(const web_row_t *r, const css_look_t *looks, piece_t piece[PIE
     for (int i = 0; i < n; i++) {
         piece_t *p = &piece[i];
         p->x = x;
-        p->w = gfx_text_width(os_font(look_face(looks[p->look].face % 5)), r->text + p->from,
-                              p->to - p->from, 0);
+        p->w = text_width(look_face(looks[p->look].face % 5), r->text + p->from, p->to - p->from);
         x += p->w;
     }
     int spare = start + LINE_W - before - x;
@@ -130,16 +133,18 @@ static void styled_row(gfx_surface_t *s, const web_row_t *r, const css_look_t *l
     /* First what lies under the words, and a link of several parts gets one frame. */
     for (int i = 0, k; i < n; i = k) {
         uint16_t link = piece[i].link, paper = looks[piece[i].look].paper;
-        bool on = link && link == selected;
+        bool on = link && link == selected, control = control_bytes(r->text + piece[i].from);
         int end = piece[i].x + piece[i].w;
         for (k = i + 1; k < n && !piece[i].blank && !piece[k].blank; k++) {
+            if (control || control_bytes(r->text + piece[k].from))
+                break;
             if (on ? piece[k].link != link
                    : (piece[k].link && piece[k].link == selected) ||
                          looks[piece[k].look].paper != paper)
                 break;
             end = piece[k].x + piece[k].w;
         }
-        if (piece[i].blank)
+        if (piece[i].blank || control)
             continue;
         int left = on && image ? LEFT - 1 : piece[i].x;
         if (on) {
@@ -160,10 +165,11 @@ static void styled_row(gfx_surface_t *s, const web_row_t *r, const css_look_t *l
         const piece_t *p = &piece[i];
         const css_look_t *look = &looks[p->look];
         bool on = p->link && p->link == selected;
-        if (p->blank)
+        os_font_t font = look_face(look->face % 5);
+        if (p->blank ||
+            form_draw(s, r->text + p->from, p->to - p->from, p->x, y, on, font, r->ground, look))
             continue;
-        const gfx_style_t style = {os_font(look_face(look->face % 5)), GFX_LEFT, 0,
-                                   shade(on ? 0xffff : look->ink)};
+        const gfx_style_t style = {os_font(font), GFX_LEFT, 0, shade(on ? 0xffff : look->ink)};
         gfx_text(s, p->x, y + 13, r->text + p->from, p->to - p->from, &style);
         if (look->flags & CSS_LINE && !on)
             gfx_rect(s, p->x, y + 15, p->w, 1, shade(look->ink));
@@ -174,7 +180,7 @@ static void styled_row(gfx_surface_t *s, const web_row_t *r, const css_look_t *l
 static void draw_grounds(const browser_t *b, gfx_surface_t *s, const css_look_t *looks,
                          const int at[VISIBLE], int gap)
 {
-    const web_page_t *p = &b->trail[b->depth - 1];
+    const web_page_t *p = &b->now;
     int edge = BAR, n = b->visible;
     for (int i = 0; i < n; i++) {
         const web_row_t *r = &b->row[i];
@@ -190,14 +196,10 @@ static void draw_grounds(const browser_t *b, gfx_surface_t *s, const css_look_t 
     gfx_rect(s, 0, edge, GFX_W, GFX_H - edge, shade(last ? looks->paper : b->row[n - 1].ground));
 }
 
-/* C changes between the look of the site and the plain one. The address key is left out where the
- * name of the site needs the room. */
-static void look_keys(gfx_surface_t *s, int end, bool on)
+/* C changes between the look of the site and the plain one. */
+static void look_key(gfx_surface_t *s, bool on)
 {
     static const unsigned colours[] = {0xff8a3d, 0x6cc070, 0x5b9bff};
-    int w = width(T(ADDRESS), Caption), x = COLOURS_X - 10 - w;
-    if (end + 10 <= x)
-        words(s, x, 14, T(ADDRESS), (int)strlen(T(ADDRESS)), Caption, MUTED);
     words(s, COLOURS_X, 14, "C", 1, Caption, MUTED);
     for (int i = 0; i < 3; i++)
         circle(s,

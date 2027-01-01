@@ -1,5 +1,6 @@
 #pragma once
 #include "css.h"
+#include "form.h"
 #include "json.h"
 #include "picture_size.h"
 
@@ -12,15 +13,18 @@ enum { PAPER = 0xf7f7f8 };
 /* Style sheets of a page, and the widest number that stands beside a text, in pixels. */
 enum { SHEETS = 4, FLOAT_WIDE = 64 };
 /* Addresses of pictures and the icon may use what the links leave. */
-enum { LINK_SPACE = 28672, ADDRESS_SPACE = LINK_SPACE + 1536 };
+enum { LINK_SPACE = 28032, ADDRESS_SPACE = LINK_SPACE + 1536 };
 enum { INDENT = 11, IMAGE_INDENT = 18 }; /* Pixels. */
-enum { BODY_TEXT, NOTE_TEXT, HEADING_TEXT, TITLE_TEXT, IMAGE_TEXT };
+/* FIELD_TEXT: a field of a form, as wide as the page. */
+enum { BODY_TEXT, NOTE_TEXT, HEADING_TEXT, TITLE_TEXT, IMAGE_TEXT, FIELD_TEXT };
+/* A box to tick with the room after it, and the room on both sides of the words of a button. */
+enum { BOX_W = 15, BUTTON_PAD = 7 };
 /* A page gets room for so many pictures, half of them before its text starts. The others are links.
  * With `BESIDE` pixels left next to a picture its description stands there. */
 enum { PICTURES = 24, BESIDE = 90, BESIDE_GAP = 8 };
 /* A page with fewer letters than `BARE` and with scripts is taken for an empty frame. */
 enum { BARE = 200, EMPTY_FRAME = 40, ARTICLE_ROWS = MAX_ROWS / 2 };
-enum { DESCRIBED = 124, ABOUT = 480, VALUE_MAX = 900, TAG_MAX = 2560 };
+enum { DESCRIBED = 124, ABOUT = 480, VALUE_MAX = 1100, TAG_MAX = 2560 };
 
 typedef struct {
     uint16_t link;    /* offset plus one */
@@ -68,13 +72,14 @@ typedef struct {
     uint16_t link; /* The selected one, or 0. */
     int top;
     os_file_t *file;
-    char url[ADDRESS], title[80];
     /* Where its HTML begins in the file, where that ends and the map of its names follows, and
      * where the next thing goes. */
     uint32_t source, map, end;
     uint32_t spent; /* Bytes of pictures that came. */
     bool image, clipped, search, scripts;
-    bool still; /* Nothing more is asked for, no pictures and no sheets. */
+    bool still;       /* Nothing more is asked for, no pictures and no sheets. */
+    uint8_t serial;   /* Tells pages apart for what was typed, and is the same in both looks. */
+    uint16_t sent_by; /* The button that sent a form to get this page, or 0. */
     /* worn: in its own colours now. vain: they make no difference so far. cut: too long to have all
      * of its HTML. */
     bool styled : 1, worn : 1, vain : 1, cut : 1;
@@ -82,7 +87,13 @@ typedef struct {
         : 2; /* The looks that the file has, a bit for the plain one and one for the other. */
     /* Style sheets it names, those asked for, those that came and how many of them its look has. */
     uint8_t sheets : 4, got : 4, arrived : 4, with : 4;
+    char url[ADDRESS], title[80]; /* Last, see past_t. */
 } web_page_t;
+
+/* A page behind the open one. Its address and title wait at the end of its file. */
+typedef struct {
+    _Alignas(web_page_t) char page[offsetof(web_page_t, url)];
+} past_t;
 
 /* How the next words look. */
 typedef struct {
@@ -90,6 +101,20 @@ typedef struct {
     uint8_t style;
     bool start, item, bullet;
 } manner_t;
+
+/* The form being read, see form_read.h. `link`, `select`, `begun`, `waits` and `spare` are places
+ * of records plus one. */
+typedef struct {
+    uint16_t link, select, begun;  /* begun: the last one. */
+    uint16_t waits, spare;         /* A button without words yet, and one that the page hides. */
+    uint16_t text, fields, number; /* number: of the last control on the page. */
+    char catches;                  /* The control whose words come now. */
+    uint8_t match, look;
+    bool button, seen, full, gap;
+    bool raw;   /* In a <textarea>, where only its own end is a tag. */
+    bool muted; /* The page hides the control. */
+    bool cut;   /* The tag being read is not whole. */
+} form_state_t;
 
 /* A description waits for the words after it, which often say the same. */
 typedef enum { NOTHING, UNDER_PICTURE, AS_NOTE, AS_WORDS } hold_t;
@@ -111,8 +136,9 @@ typedef struct {
     int tag_size;
     bool inside, comment;
     uint8_t hidden; /* Inside of this tag plus one, which has no text. */
-    /* Its value being read: where it starts, where the best of a list ends and what that costs. */
-    enum { DROP, KEEP, CHOOSE } worth;
+    /* Its value being read: where it starts, where the best of a list ends and what that costs.
+     * WHOLE: a form sends it, so a part of it is worth nothing. */
+    enum { DROP, KEEP, CHOOSE, WHOLE } worth;
     int value, kept, cheapest;
     bool cut;
     /* Where the page begins to be worth reading: the rows at which the last paragraph and title
@@ -161,6 +187,7 @@ typedef struct {
     bool apart, ruled, near, roomy; /* What the next word brings with it. */
     css_box_t held;                 /* Around the picture whose description waits. */
     bool lent;                      /* It is laid out now. */
+    form_state_t form;
     /* Last, because the style sheets are read here before the first link needs the room. */
     union {
         char links[ADDRESS_SPACE];
@@ -180,6 +207,40 @@ static os_font_t face(int style)
            : style == HEADING_TEXT ? SmallB
            : style == NOTE_TEXT    ? Caption
                                    : Small;
+}
+
+/* Bytes of the control of a form that starts at `s`, or 0 for words. */
+static int control_bytes(const char *s)
+{
+    int mark = (unsigned char)*s, n = 0;
+    if (!mark || mark > IS_BUTTON || (mark > IS_CHOSEN && mark < IS_BUTTON))
+        return 0;
+    if (mark == IS_BUTTON)
+        return (int)strcspn(s, (char[]){IS_ROOM, 0}) + (strchr(s, IS_ROOM) != NULL);
+    while (s[n] && (mark < IS_OFF || n < 1 + DIGITS))
+        n++;
+    return n;
+}
+
+/* Pixels of a part of a row. A control is drawn, so it has a width of its own. */
+static int text_width(os_font_t font, const char *s, int n)
+{
+    static const char marks[] = {HAS_TEXT, HAS_HINT,  HAS_LIST,  IS_OFF, IS_ON,
+                                 IS_RADIO, IS_CHOSEN, IS_BUTTON, 0};
+    int w = 0;
+    for (int k; n > 0; s += k, n -= k) {
+        k = control_bytes(s);
+        if (!k) {
+            k = (int)strcspn(s, marks);
+            k = k > n ? n : k;
+            w += gfx_text_width(os_font(font), s, k, 0);
+        } else
+            w += *s == IS_BUTTON && k > 2
+                     ? gfx_text_width(os_font(font), s + 1, k - 2, 0) + 2 * BUTTON_PAD
+                 : *s < IS_OFF ? LINE_W
+                               : BOX_W;
+    }
+    return w;
 }
 
 static int inset(int style, bool item)
@@ -353,7 +414,7 @@ static void colour(html_t *p, int at, int spaces, int n)
     uint16_t link = p->as.link;
     if (at && r->align != (around(p)->value / CSS_CENTER & 3))
         r->align = 0; /* Cells of a table side by side. */
-    p->wide += gfx_text_width(os_font(word_face(p)), r->text + at, n + spaces, 0);
+    p->wide += text_width(word_face(p), r->text + at, n + spaces);
     p->glue = p->roomy = false;
     p->placed++;
     if (!link && !r->look)
@@ -398,19 +459,17 @@ static void place(html_t *p, const char *bytes, int n, int spaces)
 static int line_width(const html_t *p, int from)
 {
     const web_row_t *r = &p->line;
-    if (!p->css)
-        return width(r->text + from, face(p->as.style));
     int w = 0, size = (int)strlen(r->text);
+    if (!p->css)
+        return text_width(face(p->as.style), r->text + from, size - from);
     for (int i = 0; i <= r->spans && from < size; i++) {
         int edge = i < r->spans ? r->span[i].from : size, to = i < r->spans ? r->span[i].to : size;
         if (edge > from) {
-            os_font_t font = look_face(p->css->looks[r->look].face);
-            w += gfx_text_width(os_font(font), r->text + from, edge - from, 0);
+            w += text_width(look_face(p->css->looks[r->look].face), r->text + from, edge - from);
             from = edge;
         }
         if (to > from) {
-            os_font_t font = look_face(p->css->looks[r->tone[i]].face);
-            w += gfx_text_width(os_font(font), r->text + from, to - from, 0);
+            w += text_width(look_face(p->css->looks[r->tone[i]].face), r->text + from, to - from);
             from = to;
         }
     }
@@ -477,7 +536,7 @@ static void word_end(html_t *p)
     bool touch =
         p->as.link && before && before->link && before->link != p->as.link && before->to == n;
     int spaces = !n || !(p->gap || touch) ? 0 : p->apart ? 2 : 1;
-    int used = p->css ? p->wide : width(r->text, font);
+    int used = p->css ? p->wide : line_width(p, 0);
     /* The margin between two words is all that parts them in some menus. */
     if (p->near && n && !spaces && letter(r->text[n - 1]) && letter(*p->word))
         spaces = 1;
@@ -502,7 +561,7 @@ static void word_end(html_t *p)
             size_t k = end - q;
             char more[8] = "";
             memcpy(more, q, k);
-            used = p->css ? p->wide : width(r->text, font);
+            used = p->css ? p->wide : line_width(p, 0);
             if (*r->text && used + width(more, font) > line_room(p))
                 new_line(p);
             place(p, q, (int)k, 0);
@@ -669,9 +728,11 @@ static bool repeats(html_t *p, const char *bytes, int n)
     return true;
 }
 
+static bool form_catches(html_t *p, const char *bytes, int n);
+
 static void character(html_t *p, const char *bytes, int n)
 {
-    if (p->survey)
+    if (p->survey || (p->form.catches && !p->telling && form_catches(p, bytes, n)))
         return;
     if (p->fitting) {
         if (!p->title && (unsigned char)*bytes > ' ')

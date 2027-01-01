@@ -1,6 +1,6 @@
 /* Sumi Browser. A page comes first and its pictures follow one at a time, those on the screen
  * before the others. The three most recent pages live on the SD card only while the app stays open.
- */
+ * What the reader types into a form never goes there, see form.h and cookie.h. */
 #include "../common/ui.h"
 #include "decode.h"
 #include "html.h"
@@ -8,6 +8,9 @@
 
 enum { HISTORY = 3, STARS = 6, PIECE_SIZE = 4096, LAY_SIZE = 1024, PAGE_LIMIT = 2 << 20 };
 enum { SURVEY_PIECES = 8 }; /* In one draw. */
+/* Headers and a form on their way out. The system makes its copy in the memory beside that of the
+ * app, and smaller pieces of the answer leave more of it. Even so 4 KB never fit. */
+enum { SENT_SIZE = 4096, SENT_PIECE = 3200 };
 /* Bytes that one picture, all of a page and an icon may take, and what is too little to try. */
 enum {
     PICTURE_LIMIT = 400 << 10,
@@ -28,7 +31,11 @@ enum {
     LAYOUT_VIEW,
     READ_VIEW,
     NOTICE_VIEW,
-    IMAGE_VIEW
+    IMAGE_VIEW,
+    EDIT_VIEW, /* This and the others are in form_view.h. */
+    PICK_VIEW,
+    ASK_VIEW,
+    COOKIE_VIEW,
 };
 enum { UNKNOWN_DATA, HTML_DATA, PLAIN_DATA, SEARCH_DATA, PICTURE_DATA, PNG_DATA, JPEG_DATA };
 /* What goes on while somebody reads, pictures and then what changes the look of the page. */
@@ -73,18 +80,27 @@ typedef struct {
 } lay_t;
 
 typedef struct {
-    web_page_t trail[HISTORY], loading;
-    int depth, mode, choice, kind, hops, status;
+    web_page_t now, loading;
+    past_t past[HISTORY - 1]; /* Oldest first. */
+    int depth;                /* Pages, with the open one. */
+    int mode, choice, kind, hops, status;
     uint32_t received, packed;
     uint32_t at; /* In the HTML that is looked through. */
-    char field[ADDRESS], target[ADDRESS];
+    union {
+        char field[ADDRESS];  /* On the start screen. */
+        char target[ADDRESS]; /* On a page. */
+    };
     const char *notice, *about; /* What went wrong, and the address it went wrong with. */
-    site_t site[STARS + 2];
-    int sites;
     os_file_t *converted;
     bool select_all, reload, was_home, saved;
     bool zipped; /* What comes is compressed. */
     bool plain; /* Somebody wants no colours of sites. */
+    jar_t jar;
+    typed_t typed;
+    uint8_t serial;
+    bool cookies_due;
+    bool foreign;   /* Another site led to what is asked for. */
+    bool elsewhere; /* The form goes to another host than that of its page. */
     /* The screen: its rows, the pictures of the page and whether it has to be drawn again. */
     web_row_t row[VISIBLE];
     int visible;
@@ -109,15 +125,26 @@ typedef struct {
         lay_t lay;
         photo_t photo;
         drawing_t drawing;
-        uint16_t icon[STARS][ICON_SIZE * ICON_SIZE];
+        struct {
+            uint16_t icon[STARS][ICON_SIZE * ICON_SIZE];
+            site_t site[STARS + 2];
+            int sites;
+        } start;
         icon_file_t icon_file;
+        struct {
+            char out[SENT_SIZE];
+            char window[RECORD_ROOM + 1], text[TYPED], says[sizeof((web_row_t *)0)->text];
+            uint16_t option[OPTIONS];
+            int options, chosen, room;
+            bool shows;
+        } form;
     } work;
 } browser_t;
 _Static_assert(sizeof(browser_t) <= OS_MEMORY_MAX, "browser state");
 
 static web_page_t *current(browser_t *b)
 {
-    return b->depth ? &b->trail[b->depth - 1] : NULL;
+    return b->depth ? &b->now : NULL;
 }
 
 static void release(os_file_t **f)
@@ -129,10 +156,42 @@ static void release(os_file_t **f)
 
 static void drop_oldest(browser_t *b)
 {
-    release(&b->trail[0].file);
-    --b->depth;
-    memmove(b->trail, b->trail + 1, b->depth * sizeof *b->trail);
+    os_file_t *file = b->now.file;
+    if (--b->depth) {
+        memcpy(&file, b->past->page + offsetof(web_page_t, file), sizeof file);
+        memmove(b->past, b->past + 1, (b->depth - 1) * sizeof *b->past);
+    } else
+        b->now.file = NULL;
+    release(&file);
 }
+
+enum { NAMES = sizeof(web_page_t) - offsetof(web_page_t, url) };
+
+/* Another page opens over this one. Without room on the card there is no way back to it. */
+static void put_behind(browser_t *b)
+{
+    web_page_t *p = &b->now;
+    if (b->depth == HISTORY)
+        drop_oldest(b);
+    if (os_seek(p->file, p->end) &&
+        os_write(p->file, (const char *)p + offsetof(web_page_t, url), NAMES))
+        memcpy(&b->past[b->depth - 1], p, sizeof *b->past);
+    else
+        while (b->depth)
+            drop_oldest(b);
+}
+
+/* One of the pages behind, 0 for the oldest. */
+static bool page_behind(const browser_t *b, int i, web_page_t *out)
+{
+    char *names = (char *)out + offsetof(web_page_t, url);
+    memcpy(out, &b->past[i], sizeof *b->past);
+    return os_seek(out->file, out->end) && os_read(out->file, names, NAMES) == NAMES &&
+           memchr(out->url, 0, sizeof out->url) && memchr(out->title, 0, sizeof out->title) &&
+           starts(out->url, "https://");
+}
+
+#include "form_view.h"
 
 static bool bookmark(int slot, char *out)
 {
@@ -198,16 +257,16 @@ static bool load_icon(int slot, const char *url, uint16_t *pixels)
 static void load_sites(browser_t *b)
 {
     char url[ADDRESS];
-    b->sites = 0;
+    b->work.start.sites = 0;
     for (int i = 0; i < STARS + 2; i++) {
         if (!choice_url(i, url))
             continue;
-        site_t *t = &b->site[b->sites++];
+        site_t *t = &b->work.start.site[b->work.start.sites++];
         *t = (site_t){.item = (uint8_t)i, .colour = site_colour(site(url))};
         if (i >= STARS)
             strcpy(t->name, i == STARS ? "Hacker News" : "Example");
         else {
-            t->icon = load_icon(i, url, b->work.icon[i]);
+            t->icon = load_icon(i, url, b->work.start.icon[i]);
             char name[] = "name0";
             name[4] += (char)i;
             size_t n = os_load(name, t->name, sizeof t->name);
@@ -248,6 +307,7 @@ static void open_app(void *app, int64_t now)
 {
     (void)now;
     ((browser_t *)app)->plain = os_load("plain", &(char){0}, 1);
+    cookies_load(app);
     home(app, false);
 }
 
@@ -256,6 +316,9 @@ static void cancel_request(browser_t *b)
     stop_job(b);
     if (b->mode == REQUEST_VIEW)
         os_cancel();
+    /* A password was for one try. */
+    if ((b->mode >= REQUEST_VIEW && b->mode <= LAYOUT_VIEW) || (b->mode == ASK_VIEW && b->hops))
+        typed_secrets(&b->typed);
     release(&b->loading.file);
     release(&b->converted);
 }
@@ -267,6 +330,8 @@ static void close_app(void *app)
     while (b->depth)
         drop_oldest(b);
     os_typing(false);
+    cookies_save(b);
+    erase(b, sizeof *b);
 }
 
 static void alert(browser_t *b, const char *text)
@@ -312,7 +377,7 @@ static void toggle_bookmark(browser_t *b)
                 alert(b, T(SAVE_FAIL));
                 return;
             }
-            char title[sizeof b->site->name];
+            char title[sizeof b->work.start.site->name];
             copy_text(title, sizeof title, page->title);
             /* Without a title the tile shows the site. */
             os_save(name, title, *title ? strlen(title) + 1 : 0);
@@ -325,6 +390,7 @@ static void toggle_bookmark(browser_t *b)
 
 static void cache_lost(browser_t *b)
 {
+    typed_secrets(&b->typed);
     while (b->depth)
         drop_oldest(b);
     /* No page is left to go back to. */
@@ -332,14 +398,20 @@ static void cache_lost(browser_t *b)
     alert(b, T(CARD));
 }
 
-/* An address of the page, by its place plus one. */
-static bool read_address(const web_page_t *page, uint16_t at, char out[ADDRESS])
+/* An address of the page or a control of a form on it, by its place plus one. */
+static bool read_target(const web_page_t *page, uint16_t at, char out[ADDRESS])
 {
     bool fine = os_seek(page->file, page->links + at - 1) &&
-                memchr(out, 0, os_read(page->file, out, ADDRESS)) && starts(out, "https://");
+                memchr(out, 0, os_read(page->file, out, ADDRESS)) &&
+                (starts(out, "https://") || is_record(out));
     if (!fine)
         *out = 0;
     return fine;
+}
+
+static bool read_address(const web_page_t *page, uint16_t at, char out[ADDRESS])
+{
+    return read_target(page, at, out) && !is_record(out);
 }
 
 /* Read where the selected link leads. */
@@ -349,7 +421,7 @@ static void aim(browser_t *b, uint16_t link)
     page->link = link;
     b->target[0] = 0;
     b->changed = true;
-    if (link && !read_address(page, link, b->target))
+    if (link && !read_target(page, link, b->target))
         cache_lost(b);
 }
 
@@ -378,7 +450,7 @@ static bool good_row(const browser_t *b, web_row_t *r)
 {
     r->text[sizeof r->text - 1] = 0;
     size_t size = strlen(r->text);
-    if (r->spans > SPANS || r->left >= LINE_W || r->picture > b->trail[b->depth - 1].pictures ||
+    if (r->spans > SPANS || r->left >= LINE_W || r->picture > b->now.pictures ||
         (r->picture && r->part >= b->picture[r->picture - 1].rows))
         return false;
     if (r->look >= CSS_LOOKS)
@@ -430,6 +502,7 @@ static void show_rows(browser_t *b)
         for (int k = 0; k < r->spans; k++)
             seen = seen || r->span[k].link == page->link;
     }
+    form_rows(b);
     /* A link that scrolled away is no longer selected. */
     aim(b, seen ? page->link : 0);
 }
@@ -462,21 +535,18 @@ static void restore(browser_t *b)
         show_page(b);
 }
 
-/* A page or a sheet, which may come compressed. An older system does not know that flag and refuses
- * the request with it. */
-static int text_ask(const char *url)
-{
-    os_http_t req = {.url = url, .method = "GET", .limit = PIECE_SIZE, .flags = OS_HTTP_GZIP};
-    int e = os_http_stream(&req, PAGE_LIMIT);
-    if (e != OS_DENIED)
-        return e;
-    req.flags = 0;
-    return os_http_stream(&req, PAGE_LIMIT);
-}
-
 static void request_page(browser_t *b)
 {
-    int e = text_ask(b->loading.url);
+    os_http_t req = {
+        .url = b->loading.url, .method = "GET", .limit = PIECE_SIZE, .flags = OS_HTTP_GZIP};
+    if (!form_request(b, &req))
+        return;
+    int e = os_http_stream(&req, PAGE_LIMIT);
+    form_wipe(b);
+    if (e == OS_TOO_LARGE && b->loading.sent_by) {
+        alert(b, T(FORM_LONG));
+        return;
+    }
     if (e != OS_PENDING) {
         failure(b, e);
         b->about = b->loading.url;
@@ -497,6 +567,7 @@ static void visit(browser_t *b, const char *url, bool search, bool reload)
     b->was_home = b->mode == HOME_VIEW;
     b->status = b->hops = 0;
     b->reload = reload;
+    form_visit(b);
     os_typing(false);
     request_page(b);
 }
@@ -612,13 +683,16 @@ static void pick(browser_t *b, uint16_t link)
 
 static void commit_page(browser_t *b)
 {
-    if (b->reload && b->depth)
-        release(&b->trail[--b->depth].file);
-    if (b->depth == HISTORY)
-        drop_oldest(b);
-    b->trail[b->depth++] = b->loading;
+    if (b->depth && b->reload) {
+        release(&b->now.file);
+        b->depth--;
+    } else if (b->depth)
+        put_behind(b);
+    b->now = b->loading;
+    b->depth++;
     b->loading.file = NULL;
     b->was_home = false;
+    typed_secrets(&b->typed);
     web_page_t *page = current(b);
     page->top = page->body;
     if (page->top > page->count - VISIBLE)
@@ -706,6 +780,7 @@ static void image_step(browser_t *b)
         b->loading.image = true;
         b->loading.w = b->made.w;
         b->loading.h = b->made.h;
+        b->loading.end = b->made.w * b->made.h * 2u;
         commit_page(b);
     }
 }
@@ -734,7 +809,7 @@ static bool follow(browser_t *b, int n, int most)
 
 static bool on_screen(const browser_t *b, const web_picture_t *v)
 {
-    int top = b->trail[b->depth - 1].top;
+    int top = b->now.top;
     return v->row < top + VISIBLE && v->row + v->rows > top;
 }
 
@@ -789,8 +864,11 @@ static void ask(browser_t *b)
     if (limit > PICTURES_LIMIT - page->spent)
         limit = PICTURES_LIMIT - page->spent;
     os_http_t req = {.url = b->loading.url, .method = "GET", .limit = PIECE_SIZE};
+    if (b->which != ICON)
+        part_cookies(b, &req);
     int e =
         page->spent < PICTURES_LIMIT && limit >= LEAST ? os_http_stream(&req, limit) : OS_TOO_LARGE;
+    form_wipe(b);
     b->received = 0;
     if (e == OS_PENDING)
         b->job = COMING;
@@ -1061,7 +1139,7 @@ static void body(browser_t *b, int n)
 static void receive(browser_t *b)
 {
     os_http_meta_t meta = {0};
-    int n = os_http_read(b->work.in.piece, PIECE_SIZE, &meta);
+    int n = form_read(b, &meta);
     if (n == OS_PENDING)
         return;
     if (n < 0) {
@@ -1070,13 +1148,13 @@ static void receive(browser_t *b)
     }
     web_page_t *p = &b->loading;
     if (moved(&meta)) {
-        if (follow(b, n, 5))
-            request_page(b);
-        else
+        if (!follow(b, n, 5))
             alert(b, T(INVALID));
+        else if (!form_moved(b, meta.status))
+            request_page(b);
         return;
     }
-    if (meta.status < 200 || meta.status >= 300) {
+    if ((meta.status < 200 || meta.status >= 300) && !form_refused(b, meta.status)) {
         b->status = meta.status;
         alert(b, T(FAILED));
         return;
@@ -1243,6 +1321,8 @@ static bool key(void *app, const os_key_t *k, int64_t now)
                 return false;
         } else if (k->code == OS_KEY_ENTER && k->kind == OS_PRESS)
             go(b);
+        else if (code == 'k' && k->held & OS_CTRL)
+            cookies_open(b);
         else if (k->code == OS_KEY_RIGHT && b->select_all) {
             b->select_all = false;
             b->choice = -1;
@@ -1258,6 +1338,10 @@ static bool key(void *app, const os_key_t *k, int64_t now)
         }
         return true;
     }
+    if (b->mode >= EDIT_VIEW) {
+        form_key(b, k);
+        return true;
+    }
     if (b->mode != READ_VIEW) {
         if (k->code == OS_KEY_ESC || (b->mode == NOTICE_VIEW && k->code == OS_KEY_ENTER))
             restore(b);
@@ -1266,15 +1350,22 @@ static bool key(void *app, const os_key_t *k, int64_t now)
     web_page_t *p = current(b);
     if (k->code == OS_KEY_ESC || k->code == OS_KEY_BACKSPACE) {
         stop_job(b);
+        typed_secrets(&b->typed);
         release(&p->file);
-        if (--b->depth)
+        if (!--b->depth)
+            home(b, false);
+        else if (page_behind(b, b->depth - 1, p))
             show_page(b);
         else
-            home(b, false);
+            cache_lost(b);
     } else if (code == 'l' || code == 'n')
         home(b, code == 'l');
+    else if (code == 'r' && k->kind == OS_PRESS && p->sent_by)
+        form_send(b, true);
     else if (code == 'r' && k->kind == OS_PRESS)
         visit(b, p->url, p->search, true);
+    else if (code == 'k' && k->kind == OS_PRESS)
+        cookies_open(b);
     else if (code == 'b' && k->kind == OS_PRESS)
         toggle_bookmark(b);
     else if (code == 'c' && p->styled) {
@@ -1282,7 +1373,7 @@ static bool key(void *app, const os_key_t *k, int64_t now)
             toggle_colours(b);
     } else if (!p->image) {
         if (k->code == OS_KEY_ENTER && *b->target && k->kind == OS_PRESS) {
-            if (!open_large(b))
+            if (!form_enter(b) && !open_large(b))
                 visit(b, b->target, false, false);
         } else if (k->code == OS_KEY_TAB)
             next_link(b, k->held & OS_SHIFT ? -1 : 1);
@@ -1368,13 +1459,14 @@ static void front(browser_t *b, gfx_surface_t *s)
     clear(s, BLACK);
     address_field(b, s);
     int chosen = -1;
-    for (int i = 0; i < b->sites; i++)
-        if (b->site[i].item == b->choice)
+    int sites = b->work.start.sites;
+    for (int i = 0; i < sites; i++)
+        if (b->work.start.site[i].item == b->choice)
             chosen = i;
-    int first = first_row(chosen < 0 ? 0 : chosen, b->sites, TILES);
+    int first = first_row(chosen < 0 ? 0 : chosen, sites, TILES);
     /* A tile more than fits whole, so that its edge says there are others. */
-    for (int i = first; i < b->sites && i <= first + TILES; i++) {
-        const site_t *t = &b->site[i];
+    for (int i = first; i < sites && i <= first + TILES; i++) {
+        const site_t *t = &b->work.start.site[i];
         int x = 12 + (i - first) * (TILE_W + 7), y = 54;
         if (i == chosen) {
             box(s, x - 4, y - 4, TILE_W + 8, TILE_H + 8, 13, WHITE);
@@ -1388,7 +1480,7 @@ static void front(browser_t *b, gfx_surface_t *s)
         if (*initial >= 'a' && *initial <= 'z')
             *initial -= 32;
         if (t->icon) {
-            const gfx_image_t icon = {b->work.icon[t->item], ICON_SIZE, ICON_SIZE, ICON_SIZE};
+            const gfx_image_t icon = {b->work.start.icon[t->item], ICON_SIZE, ICON_SIZE, ICON_SIZE};
             gfx_image(s, &icon, x + 8, y + 6, FX(5));
         } else
             fit(x + 8, y + 23, initial, Title, WHITE, TILE_W - 16);
@@ -1397,6 +1489,8 @@ static void front(browser_t *b, gfx_surface_t *s)
     fit(12, 126, T(SITES), Caption, MUTED, 110);
     if (*b->field)
         label(s, 228, 126, T(GO), Caption, MUTED, GFX_RIGHT, 110);
+    else if (b->jar.used)
+        label(s, 228, 126, T(COOKIE_KEY), Caption, MUTED, GFX_RIGHT, 110);
 }
 
 /* Where the page is from. A selected link shows its destination here, before Enter goes there.
@@ -1441,6 +1535,8 @@ static void landscape(gfx_surface_t *s, double x, double y, unsigned c, unsigned
 
 #include "paint.h"
 
+#include "form_draw.h"
+
 /* A picture in its rows, the first of which is at `y`. Until it is there, a box keeps its place.
  * `ground` is the colour of the page around it. */
 static void draw_picture(const browser_t *b, gfx_surface_t *s, const web_picture_t *v, int y,
@@ -1453,7 +1549,7 @@ static void draw_picture(const browser_t *b, gfx_surface_t *s, const web_picture
     if (on)
         box(s, LEFT - 3, y - 3, w + 6, h + 6, 4, LINK);
     int from = y < BAR ? BAR - y : 0, to = y + h > GFX_H ? GFX_H - y : h;
-    os_file_t *f = b->trail[b->depth - 1].file;
+    os_file_t *f = b->now.file;
     bool fine = v->state >= STALE && os_seek(f, v->file + v->size + (uint32_t)(from * w * 2));
     for (int i = from; i < to && fine; i++)
         fine = os_read(f, (uint16_t *)s->pixels + (y + i) * GFX_W + LEFT, w * 2u) == w * 2u;
@@ -1489,8 +1585,13 @@ static void draw_row(gfx_surface_t *s, const web_row_t *r, int y, uint16_t selec
             x += words(s, x, base, r->text + at, from - at, font, plain);
         if (i >= r->spans)
             break;
-        int to = r->span[i].to, w = gfx_text_width(os_font(font), r->text + from, to - from, 0);
+        int to = r->span[i].to, w = text_width(font, r->text + from, to - from);
         bool on = r->span[i].link == selected;
+        if (form_draw(s, r->text + from, to - from, x, y, on, font, rgb(PAPER), NULL)) {
+            x += w;
+            at = to;
+            continue;
+        }
         if (image) {
             int left = r->bullet ? LEFT : x;
             if (on)
@@ -1566,16 +1667,24 @@ static void read_view(browser_t *b, gfx_surface_t *s)
     }
     fill(s, 0, 0, GFX_W, BAR, BLACK);
     /* The keys show until somebody starts reading. */
-    bool keys = !p->link && (!p->top || p->top == p->body), colours = keys && p->styled;
-    int w = width(T(ADDRESS), Caption);
-    int end = bar(s, p->url, p->search, b->target,
-                  colours ? COLOURS_X - 10 - LEFT
-                  : keys  ? 200 - w - 20 - LEFT
-                          : 220);
-    if (colours)
-        look_keys(s, end, !b->plain);
-    else if (keys)
-        words(s, 200 - w, 14, T(ADDRESS), (int)strlen(T(ADDRESS)), Caption, MUTED);
+    bool keys = !p->link && (!p->top || p->top == p->body);
+    char leads[ADDRESS];
+    int edge = !keys ? 240 : p->styled ? COLOURS_X - 10 : 200, room = edge - LEFT, w = 0;
+    bool kept = keys && jar_count(&b->jar, site_of(host_of(p->url)));
+    if (kept)
+        room -= COOKIE_W;
+    else if (keys && !p->styled)
+        room -= 20 + (w = width(T(ADDRESS), Caption));
+    int end = bar(s, p->url, p->search, form_leads(b->target, leads), keys ? room : 220);
+    if (kept) {
+        cookie_sign(s, edge);
+        edge -= COOKIE_W;
+    }
+    if (keys && p->styled)
+        look_key(s, !b->plain);
+    w = width(T(ADDRESS), Caption);
+    if (keys && end + 10 <= edge - w)
+        words(s, edge - w, 14, T(ADDRESS), (int)strlen(T(ADDRESS)), Caption, MUTED);
     if (keys)
         words(s, 209, 14, "B", 1, Caption, MUTED);
     if (keys || b->saved)
@@ -1655,6 +1764,8 @@ static int64_t draw(void *app, gfx_surface_t *s, int64_t now)
             return next;
     }
     char detail[20] = "";
+    if (form_screen(b, s))
+        return OS_NEVER;
     if (b->mode == NOTICE_VIEW) {
         if (b->status)
             snprintf(detail, sizeof detail, "HTTP %d", b->status);

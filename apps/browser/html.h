@@ -171,29 +171,34 @@ static void article_event(void *context, const json_t *j, moment_t what, uint32_
 
 /* --- Tags --- */
 
-/* Three groups need their order: what is inside the first is no text, the second end a line and the
- * third begins a block. */
-enum { TAG_SCRIPT, TAG_STYLE, TAG_SVG, TAG_TEMPLATE, TAG_IFRAME, TAG_BR };
+/* Four groups need their order: what is inside the first is no text, the second end a line, the
+ * third begins a block and the last makes controls of forms. */
+enum { TAG_SCRIPT, TAG_STYLE, TAG_SVG, TAG_TEMPLATE, TAG_DATALIST, TAG_IFRAME, TAG_BR };
 enum { TAG_DIV = TAG_BR + 1, TAG_TR, TAG_DT, TAG_DD, TAG_NAV, TAG_FORM, TAG_OPTION, TAG_P };
 enum { TAG_UL = TAG_P + 1, TAG_OL, TAG_DL, TAG_TABLE, TAG_HR, TAG_MAIN, TAG_PRE, TAG_BLOCKQUOTE };
 enum { TAG_SECTION = TAG_BLOCKQUOTE + 1, TAG_ASIDE, TAG_HEADER, TAG_FOOTER, TAG_ARTICLE };
 enum { TAG_FIGURE = TAG_ARTICLE + 1, TAG_TITLE, TAG_BODY, TAG_NOSCRIPT, TAG_META, TAG_LINK };
 enum { TAG_PICTURE = TAG_LINK + 1, TAG_SOURCE, TAG_IMG, TAG_BASE, TAG_A, TAG_LI, TAG_FIGCAPTION };
-enum { TAG_TD = TAG_FIGCAPTION + 1, TAG_TH, TAG_BUTTON, TAGS };
+enum { TAG_TD = TAG_FIGCAPTION + 1, TAG_TH, TAG_BUTTON, TAG_INPUT, TAG_SELECT, TAG_TEXTAREA };
+enum { TAG_OPTGROUP = TAG_TEXTAREA + 1, TAGS };
 
 static int tag_number(const char *s, size_t n)
 {
     static const char names[TAGS][11] = {
-        "script", "style", "svg",  "template",   "iframe",  "br",    "div",     "tr",     "dt",
-        "dd",     "nav",   "form", "option",     "p",       "ul",    "ol",      "dl",     "table",
-        "hr",     "main",  "pre",  "blockquote", "section", "aside", "header",  "footer", "article",
-        "figure", "title", "body", "noscript",   "meta",    "link",  "picture", "source", "img",
-        "base",   "a",     "li",   "figcaption", "td",      "th",    "button"};
+        "script", "style",      "svg",     "template", "datalist", "iframe",     "br",
+        "div",    "tr",         "dt",      "dd",       "nav",      "form",       "option",
+        "p",      "ul",         "ol",      "dl",       "table",    "hr",         "main",
+        "pre",    "blockquote", "section", "aside",    "header",   "footer",     "article",
+        "figure", "title",      "body",    "noscript", "meta",     "link",       "picture",
+        "source", "img",        "base",    "a",        "li",       "figcaption", "td",
+        "th",     "button",     "input",   "select",   "textarea", "optgroup"};
     for (int i = 0; i < TAGS; i++)
         if (strlen(names[i]) == n && starts(s, names[i]))
             return i;
     return TAGS;
 }
+
+#include "form_read.h"
 
 static void heading_tag(html_t *p, int level, bool close)
 {
@@ -403,10 +408,29 @@ static void tag_end(html_t *p)
             p->nav = !close;
         if (p->survey || p->fitting) {
             noted_tag(p, tag, name, at + n, close);
+            form_noted(p, tag, close);
             if (tag != TAG_BASE)
                 return;
-        } else if (styled_tag(p, tag, name, at + n, close))
-            return;
+        } else if (form_around(p, tag)) {
+            /* What is inside a control has a style and no place on the page. */
+            if (close)
+                css_close(p->css, name);
+            else
+                css_open(p->css, name, at + n);
+        } else {
+            /* A button ends while it still has its style, a list after it. */
+            bool first = close && tag != TAG_SELECT;
+            bool done = first && form_tag(p, tag, at + n, close);
+            done = styled_tag(p, tag, name, at + n, close) || done;
+            if ((!first && form_tag(p, tag, at + n, close)) || done)
+                return;
+        }
+    } else if (tag > TAG_IFRAME && !form_around(p, tag) && form_tag(p, tag, at + n, close))
+        return;
+    if (tag > TAG_IFRAME && form_around(p, tag)) {
+        if (tag == TAG_IMG)
+            form_sign(p, at + n);
+        return;
     }
     if (level) {
         heading_tag(p, at[1] - '0', close);
@@ -515,6 +539,9 @@ static void value_start(html_t *p)
         "href",          "src",           "alt",       "width",       "height", "content",
         "name",          "property",      "rel",       "type",        "sizes",  "data-src",
         "data-lazy-src", "data-original", "data-lazy", "aria-hidden", "role"};
+    static const char *const sends[] = {"name", "value", "action", "formaction"};
+    static const char *const shows[] = {"method", "enctype", "formmethod", "placeholder",
+                                        "title",  "style",   "aria-label"};
     static const char *const dress[] = {"class", "id",    "style", "bgcolor", "color",
                                         "align", "media", "text",  "link"};
     static const char *const lists[] = {"srcset", "data-srcset", "data-lazy-srcset"};
@@ -541,8 +568,17 @@ static void value_start(html_t *p)
     for (unsigned i = 0; i < sizeof lists / sizeof *lists; i++)
         if (is(name, lists[i]))
             p->worth = CHOOSE;
-    if (p->tag_size >= TAG_MAX - 1)
+    bool control = form_begins(p);
+    for (unsigned i = 0; i < sizeof shows / sizeof *shows && control; i++)
+        if (is(name, shows[i]))
+            p->worth = KEEP;
+    for (unsigned i = 0; i < sizeof sends / sizeof *sends && control; i++)
+        if (is(name, sends[i]))
+            p->worth = WHOLE;
+    if (p->tag_size >= TAG_MAX - 1) {
         p->worth = DROP;
+        p->form.cut = true;
+    }
     p->value = p->kept = p->tag_size + 1;
     p->cheapest = 0;
     p->cut = false;
@@ -585,6 +621,7 @@ static void tag_byte(html_t *p, char c)
         }
         if (p->worth == DROP || size >= VALUE_MAX) {
             p->cut = true;
+            p->form.cut = p->form.cut || p->worth == WHOLE;
             return;
         }
     } else if (p->quote) {
@@ -598,7 +635,7 @@ static void tag_byte(html_t *p, char c)
     if (p->tag_size < TAG_MAX - 1)
         p->tag[p->tag_size++] = c;
     else
-        p->cut = true;
+        p->cut = p->form.cut = true;
 }
 
 static void text_byte(html_t *p, char byte)
@@ -646,7 +683,16 @@ static void text_byte(html_t *p, char byte)
 static void html_feed(html_t *p, const char *data, int count)
 {
     for (int i = 0; i < count && !p->error && p->page->count < MAX_ROWS; i++, p->position++) {
+        if (p->hidden || p->quote || p->comment || p->form.raw) {
+            int skipped = html_skip(p, data + i, count - i);
+            p->position += (uint32_t)skipped;
+            i += skipped;
+            if (i == count)
+                break;
+        }
         unsigned char c = (unsigned char)data[i];
+        if (p->form.raw && form_raw(p, (char)c))
+            continue;
         if (p->sheet && p->inside && !p->tag_size && c != '/')
             p->inside = false; /* Old pages put a sheet in an HTML comment. */
         if (p->data)
@@ -688,6 +734,7 @@ static void html_feed(html_t *p, const char *data, int count)
             p->used = 0;
             p->inside = true;
             p->tag_size = 0;
+            p->form.cut = false;
         } else if (!p->hidden)
             text_byte(p, (char)c);
         else if (p->sheet)
@@ -806,6 +853,7 @@ static finish_t html_finish(html_t *p)
         literal_entity(p);
     if (p->telling)
         article_end(p);
+    form_end(p);
     p->caption = false;
     settle(p);
     break_line(p);

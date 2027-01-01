@@ -160,7 +160,7 @@ The buffer you read the answer into is part of the app's memory. Music that play
 
 ## What there is not
 
-No sockets, no server, no UDP, no request in the background after the app has closed, and no second request next to the first. Cookies are not kept. Compressed answers are not asked for. An answer with more than 2 KB of headers gives `OS_FAILED_REQUEST`.
+No sockets, no server, no UDP, no request in the background after the app has closed, and no second request next to the first. Cookies are not kept. Compressed answers are asked for only with `OS_HTTP_GZIP`. An answer with more than 32,768 bytes of headers gives `OS_FAILED_REQUEST`.
 
 ## Sending
 
@@ -170,7 +170,7 @@ No sockets, no server, no UDP, no request in the background after the app has cl
 - The line `Cookie`, with any of these requests.
 - The line `Origin` with a `POST`: the scheme and host of the page that has the form. Many servers take no form without it.
 
-Each line can be there once, and no other line can. A value with a control character is refused, so nothing that a page or the owner writes can add a line. The system adds no cookies and remembers none. It hands them over and sends what the app says, so the rules of [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265) are the app's work.
+Each line can be there once, and no other line can. A value with a control character is refused, so nothing that a page or the owner writes can add a line. The system adds no cookies and remembers none. It hands them over and sends what the app says, so the rules of [RFC 6265](https://www.rfc-editor.org/rfc/rfc6265) are the app's work. [`cookie.h`](../../apps/browser/cookie.h) of Sumi Browser has them.
 
 **Cookies of an answer.** With the flag `OS_HTTP_COOKIES`, `os_http_stream` gives one more piece before the others. It holds the value of every `Set-Cookie` line, each ended by `\n`, and then an empty line. So it is never empty, and an answer without cookies gives just `\n`. Redirects have it too. A value that does not fit whole is left out, never cut: a line of more than 2,048 bytes, or one for which `limit` has no room left. `os_http` refuses the flag. It goes together with `OS_HTTP_GZIP`, which compresses only the body: the piece with the cookies is always plain text.
 

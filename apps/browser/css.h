@@ -1163,6 +1163,7 @@ static css_tag_t css_tag(const char *name)
         {"strike", 0, CSS_IN_LINE},
         {"strong", 0, CSS_IN_LINE | CSS_IS_HEAVY},
         {"acronym", 0, CSS_IN_LINE},
+        {"textarea", 0, CSS_IN_LINE},
         {"figcaption", 0, CSS_IS_NOTE},
     };
     for (unsigned i = 0; i < sizeof tags / sizeof *tags; i++)

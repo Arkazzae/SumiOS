@@ -6,7 +6,7 @@ They run in tests on a computer. `python3 tools/apps/build.py --out build/appset
 
 | App | |
 | --- | --- |
-| [`browser`](browser) | Sumi Browser reads HTTPS pages and stores bookmarks |
+| [`browser`](browser) | Sumi Browser reads HTTPS pages, fills in forms and stores bookmarks |
 | [`calculator`](calculator) | A calculator that works like a paper tape |
 | [`calendar`](calendar) | Events and reminders on the microSD card |
 | [`chat`](chat) | Ask your own AI provider and keep conversations on the card |
