@@ -22,6 +22,7 @@ static int asked_stream(const os_http_t *request, size_t most)
 #include "stage/stage.h"
 #include "test.h"
 #include "test_pictures.h"
+#include "test_drawing.h"
 
 static browser_t *mind;
 static web_page_t laid; /* A page that was laid out without the app. */
@@ -1054,6 +1055,7 @@ int main(void)
     choosing();
     arranging();
     photos();
+    drawings();
     leaving();
     refused();
     turning();

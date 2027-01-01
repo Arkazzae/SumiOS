@@ -99,14 +99,14 @@ bool photo_watch(photo_watch_t *w, const uint8_t *data, size_t n);
 
 enum { PNG_ROW_MAX = 4864, DRAWING_ROWS = 2 }; /* 1,200 pixels with 4 bytes each fit. */
 
-/* Written in front of the compressed pixels, which stay in one piece that way. How clear each of
- * the 256 colours is comes between them, one byte each. */
+/* Written in front of the compressed pixels, which stay in one piece that way. Between them come
+ * the palette and how clear each of its colours is, one byte each. */
 typedef struct {
     uint16_t width, height;
     uint8_t depth, colour;
     uint16_t colours;
-    uint8_t palette[256][3];
 } drawing_head_t;
+typedef uint8_t palette_t[256][3];
 
 typedef struct {
     uint8_t stage, count, type[4];
@@ -114,6 +114,7 @@ typedef struct {
     bool started, ended, card; /* card: writing failed. */
     uint8_t header[13], clear[256];
     drawing_head_t head;
+    palette_t palette;
 } drawing_take_t;
 
 /* Takes the file apart on its way and writes what decoding needs. False for a broken one. */
@@ -126,9 +127,17 @@ typedef struct {
     drawing_head_t head;
     uint32_t row_bytes, at, y, fed;
     uint8_t step, filter, keep[8]; /* step: bytes from a pixel to the next, at least 1. */
-    uint8_t row[PNG_ROW_MAX];
+    union {
+        uint8_t row[PNG_ROW_MAX];
+        /* A pixel with a palette takes a byte at most, so the end of the row is free for that. */
+        struct {
+            uint8_t numbers[PICTURE_MAX];
+            palette_t palette;
+        };
+    };
     inflate_t z;
 } drawing_t;
+_Static_assert(PICTURE_MAX + sizeof(palette_t) <= PNG_ROW_MAX, "the palette lies behind the row");
 
 bool drawing_start(drawing_t *p, picture_job_t *job);
 flow_t drawing_step(drawing_t *p);

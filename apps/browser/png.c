@@ -71,8 +71,9 @@ static bool begin(drawing_take_t *t, os_file_t *out)
     if (!h->width || (h->colour == PALETTE && !h->colours))
         return false;
     t->started = true;
-    t->card = !os_write(out, h, sizeof *h) || !os_write(out, t->clear, sizeof t->clear);
-    t->size = sizeof *h + sizeof t->clear;
+    t->card = !os_write(out, h, sizeof *h) || !os_write(out, t->palette, sizeof t->palette) ||
+              !os_write(out, t->clear, sizeof t->clear);
+    t->size = sizeof *h + sizeof t->palette + sizeof t->clear;
     return !t->card;
 }
 
@@ -111,8 +112,8 @@ bool drawing_take(drawing_take_t *t, const uint8_t *data, size_t n, os_file_t *o
             size_t m = n - i < t->left ? n - i : t->left;
             if (is(t, "IHDR")) {
                 memcpy(t->header + t->got, data + i, m);
-            } else if (is(t, "PLTE") && !t->started && t->got + m <= sizeof t->head.palette) {
-                memcpy((uint8_t *)t->head.palette + t->got, data + i, m);
+            } else if (is(t, "PLTE") && !t->started && t->got + m <= sizeof t->palette) {
+                memcpy((uint8_t *)t->palette + t->got, data + i, m);
                 t->head.colours = (uint16_t)((t->got + m) / 3);
             } else if (is(t, "tRNS") && t->head.colour == PALETTE &&
                        t->got + m <= sizeof t->clear) {
@@ -148,18 +149,23 @@ bool drawing_take(drawing_take_t *t, const uint8_t *data, size_t n, os_file_t *o
 bool drawing_start(drawing_t *p, picture_job_t *job)
 {
     uint8_t zlib[2], *clear = p->row; /* The row is free until the first pixels. */
-    enum { CLEAR = sizeof p->head.palette / 3 };
-    const uint32_t skip = sizeof p->head + CLEAR + sizeof zlib;
+    enum { CLEAR = sizeof p->palette / 3 };
+    const uint32_t skip = sizeof p->head + sizeof p->palette + CLEAR + sizeof zlib;
     memset(p, 0, offsetof(drawing_t, z));
     p->job = job;
     if (job->size < skip || !os_seek(job->in, job->from) ||
         os_read(job->in, &p->head, sizeof p->head) != sizeof p->head || !usable(&p->head) ||
+        os_read(job->in, p->palette, sizeof p->palette) != sizeof p->palette ||
         os_read(job->in, clear, CLEAR) != CLEAR ||
         os_read(job->in, zlib, sizeof zlib) != sizeof zlib)
         return false;
-    for (int i = 0; i < CLEAR; i++)
-        for (int c = 0; c < 3; c++)
-            p->head.palette[i][c] = over(p->head.palette[i][c], 255 - clear[i], c, job->paper);
+    /* The first row is unfiltered over an empty one, and without a palette it may be longer. */
+    if (p->head.colour != PALETTE)
+        memset(p->palette, 0, sizeof p->palette);
+    else
+        for (int i = 0; i < CLEAR; i++)
+            for (int c = 0; c < 3; c++)
+                p->palette[i][c] = over(p->palette[i][c], 255 - clear[i], c, job->paper);
     memset(clear, 0, CLEAR);
     /* Deflate with a window of at most 32 KB, a correct check, no dictionary. */
     if ((zlib[0] & 15) != 8 || zlib[0] >> 4 > 7 || (zlib[0] << 8 | zlib[1]) % 31 || zlib[1] & 0x20)
@@ -196,7 +202,7 @@ static void colour_at(const drawing_t *p, int x, uint8_t *out)
         int bit = x * h->depth, most = (1 << h->depth) - 1;
         int v = p->row[bit / 8] >> (8 - h->depth - bit % 8) & most;
         if (h->colour == PALETTE)
-            memcpy(out, h->palette[v], 3);
+            memcpy(out, p->palette[v], 3);
         else
             memset(out, v * 255 / most, 3);
         return;
@@ -204,7 +210,7 @@ static void colour_at(const drawing_t *p, int x, uint8_t *out)
     /* Of 16 bits the first 8 say enough. */
     const uint8_t *s = p->row + x * count * wide;
     if (h->colour == PALETTE) {
-        memcpy(out, h->palette[*s], 3);
+        memcpy(out, p->palette[*s], 3);
         return;
     }
     int alpha = count % 2 ? 255 : s[(count - 1) * wide];
