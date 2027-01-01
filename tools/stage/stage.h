@@ -53,6 +53,11 @@ void stage_card_space(uint32_t free_kb);
 void stage_forget(void); /* Saved values, the card on the home screen, notifications, what plays. */
 void stage_values_full(bool full); /* While it is, os_save says false and keeps nothing. */
 
+/* How many bytes os_flash_room gives when nothing has been added, and the most that one piece can have.
+ * At first both are what a device without apps has. 0 and 0: flash is full of apps. */
+void stage_flash(size_t room, size_t longest);
+void stage_flash_fails(bool fails); /* While it does, os_flash_add gives NULL. */
+
 /* The language os_language gives, such as "pl". At first "en". Not while an app is open. */
 void stage_language(const char *code);
 

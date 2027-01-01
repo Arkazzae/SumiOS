@@ -147,6 +147,7 @@ static void end(void)
     os_voice(OS_VOICE_OFF);
     os_hid(OS_HID_OFF);
     os_chat_select(OS_CHAT_CUSTOM);
+    stage_flash_end();
     free(memory);
     free(block);
     free(pixels);

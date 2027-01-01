@@ -7,7 +7,8 @@
  *
  * At the end a large app (tests/device/large_app) is opened and closed with
  * keys alone, so the product's own loop does all of it. Then it stays open and
- * goes on as its other table and back, with os_become. */
+ * goes on as its other table and back, with os_become. Both put data into
+ * vacant pages of flash, with and without the arena. */
 #include <stdlib.h>
 #include <string.h>
 #include "app.h"
@@ -698,7 +699,7 @@ enum {
     MID_PREPARE, MID_DRAIN, REFUSE_PREPARE, REFUSE_TAKE, REFUSE_DRAIN, AGAIN, AGAIN_NEWS,
     LARGE_SELECT, LARGE_HOME, LARGE_MUSIC, LARGE_OPEN, LARGE_SHOWN, LARGE_CLOSED,
     CHANGE_OPEN, CHANGE_LARGE, CHANGE_TO_SMALL, CHANGE_SMALL, CHANGE_NOT, CHANGE_DRAIN, CHANGE_TO_LARGE,
-    CHANGE_CLOSED, CARD_APPS,
+    FLASH_SMALL, FLASH_CHANGE, FLASH_LARGE, CHANGE_CLOSED, CARD_APPS,
     GAMEBOY, NES, P8,
     SNES, SMS, PCE, DONE,
 };
@@ -1086,8 +1087,8 @@ static int change(void)
         if (!small_clean(old == small_again))
             return 0;
         if (round_of > CHANGE_ROUNDS) {
-            go(CHANGE_CLOSED);
-            return S3_KEY_ESC;
+            go(FLASH_SMALL);
+            return 'f';
         }
         large_waits = 0;
         if ((way == HELD && !holders()) || (way >= TOO_LONG && old == small_again && !task(stubborn, NULL)))
@@ -1125,6 +1126,23 @@ static int change(void)
         ++round_of;
         go(CHANGE_LARGE);
         return 0;
+    case FLASH_SMALL:
+        if (!changed(small_sum(FLASH_KEYS, OS_BECAME_THIS), old, &key))
+            return key;
+        old = small_sum(FLASH_KEYS, OS_BECAME_THIS);
+        go(FLASH_CHANGE);
+        return 'b';
+    case FLASH_CHANGE:
+        if (!changed(large_again, old, &key))
+            return key;
+        old = large_again;
+        go(FLASH_LARGE);
+        return 'f';
+    case FLASH_LARGE:
+        if (!changed(large_sum(FLASH_KEYS, OS_BECAME_THIS), old, &key))
+            return key;
+        go(CHANGE_CLOSED);
+        return S3_KEY_ESC;
     case CHANGE_CLOSED:
         if (*s3_app_id()) {
             if (now_ms() - since > SETUP_MS)
@@ -1139,7 +1157,7 @@ static int change(void)
         number(change_most, 10);
         emit("\n@arena-change ");
         number(CHANGE_ROUNDS, 10);
-        emit("\n");
+        emit("\n@arena-flash\n");
         after_music = CARD_APPS;
         go(AGAIN);
         return 0;
@@ -1471,6 +1489,9 @@ static int session(void)
     case CHANGE_NOT:
     case CHANGE_DRAIN:
     case CHANGE_TO_LARGE:
+    case FLASH_SMALL:
+    case FLASH_CHANGE:
+    case FLASH_LARGE:
     case CHANGE_CLOSED:
         return change();
     case CARD_APPS: {

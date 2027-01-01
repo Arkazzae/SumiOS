@@ -11,6 +11,7 @@ Every function, type and constant an app can use. `#include "sumios.h"` brings i
 | [Text and numbers](gfx-text.md) | [`gfx_text`](gfx-text.md#gfx_text), measuring and cutting text, [`gfx_number`](gfx-text.md#gfx_number) |
 | [System](system.md) | [`os_font`](system.md#os_font), [`os_time`](system.md#os_time), [`os_save`](system.md#os_save), [`os_card`](system.md#os_card), [`os_notify`](system.md#os_notify), [`os_tone`](system.md#os_tone), [`os_tilt`](system.md#os_tilt), [`os_random`](system.md#os_random), cities, language |
 | [Files](files.md) | [`os_open`](files.md#os_open), folders, [`os_error`](files.md#os_error), a file in another app with [`os_open_with`](files.md#os_open_with) |
+| [Data in flash](flash.md) | [`os_flash_room`](flash.md#os_flash_room), [`os_flash_start`](flash.md#os_flash_start), [`os_flash_add`](flash.md#os_flash_add) for some hundred KB that an app only reads |
 | [Music and radio](play.md) | [`os_play`](play.md#os_play) and its controls |
 | [Weather](weather.md) | [`os_weather_request`](weather.md#os_weather_request), [`os_weather_read`](weather.md#os_weather_read) |
 | [Notes](devices.md#os_notes) | [`os_notes`](devices.md#os_notes), up to eight at once |

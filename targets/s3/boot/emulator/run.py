@@ -424,7 +424,7 @@ def card_apps(qemu, directory):
         before = disk.read_bytes()
         boot(qemu, disk.parent, disk.name, ["S3:primary", "@apps-start", "@apps-look",
                                             "@apps-foreign", "@apps-mismatch", "@apps-spare",
-                                            "@apps-probe", "@apps-wide", "@apps-evict", "@apps-without-card",
+                                            "@apps-probe", "@apps-data", "@apps-wide", "@apps-evict", "@apps-without-card",
                                             "@outside-asks", "@outside-allowed", "@apps-done"],
              persist=True)
         after = disk.read_bytes()
@@ -636,7 +636,7 @@ def main():
         # Arena swaps Radio and Files for Large and Search, keeping the same count.
         boot(qemu, directory, "arena.raw",
              [*startup, "@arena 12", "@arena 24", "@arena 36", "@arena 48", "@arena-large 20",
-              "@arena-change 24",
+              "@arena-change 24", "@arena-flash",
               "@arena-card-apps", "@arena-gbc", "@arena-gameboy", "@arena-nes", "@arena-p8",
               "@arena-snes", "@arena-sms-gg", "@arena-pce", "@arena-ok"])
         trace = boot(qemu, directory, "portal.raw",

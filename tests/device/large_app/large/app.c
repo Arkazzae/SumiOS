@@ -5,7 +5,10 @@
  *
  * It has a second table, which is not large and does the same with its state
  * alone. B goes on as the other one, D does so at the end of the next
- * picture. */
+ * picture. F puts a part of the pattern into flash and counts as FLASH_KEYS
+ * keys if all of it can be read there. */
+#include <string.h>
+
 #include "sumios.h"
 #include "../pattern.h"
 
@@ -56,9 +59,29 @@ static bool become(void)
     return os_become(in_block() ? &small : &app_large);
 }
 
+/* More than a page with a block. The end lies within a step. */
+static bool flash(const void *words, size_t size)
+{
+    const uint8_t *from = words, *piece = NULL;
+    size_t longest;
+    if (os_flash_room(&longest) < size || longest < size || !os_flash_start(size))
+        return false;
+    for (size_t at = 0; at < size; at += OS_FLASH_STEP) {
+        const void *now = os_flash_add(from + at, size - at < OS_FLASH_STEP ? size - at : OS_FLASH_STEP);
+        if (!now || (at && now != piece) || memcmp((const uint8_t *)now + at, from + at, 4))
+            return false;
+        piece = now;
+    }
+    for (unsigned i = 0; i < 16; ++i)
+        if (piece[size + i])
+            return false;
+    return !memcmp(piece, from, size);
+}
+
 static bool key(void *app, const os_key_t *key, int64_t now)
 {
     state_t *a = app;
+    const uint32_t *block = os_memory(NULL);
     (void)now;
     if (key->code == OS_KEY_ESC)
         return false;
@@ -66,6 +89,8 @@ static bool key(void *app, const os_key_t *key, int64_t now)
         return true;
     if (key->code == 'd')
         a->asks = 1;
+    else if (key->code == 'f' && flash(block ? block : a->words, block ? 18 * 4096 + 100 : 8 * 4096 + 100))
+        a->keys += FLASH_KEYS;
     else
         ++a->keys; /* Repeats and releases too. */
     return true;

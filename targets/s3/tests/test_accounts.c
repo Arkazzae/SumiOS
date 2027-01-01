@@ -139,6 +139,10 @@ void s3_vault_close(void) {}
 void s3_pcm_close(void) {}
 void s3_notes_close(void) {}
 void s3_play_forget(void) {}
+uint32_t s3_apps_data_room(uint32_t *longest) { return *longest = 0; }
+bool s3_apps_data_start(uint32_t size) { (void)size; return false; }
+const void *s3_apps_data_add(const void *bytes, uint32_t n) { (void)bytes, (void)n; return NULL; }
+void s3_apps_data_end(void) {}
 void connect_end_app(void) {}
 void chat_end_app(void) {}
 void play_end_app(void) {}

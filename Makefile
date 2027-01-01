@@ -62,7 +62,7 @@ TESTS   += $(BUILD)/test_s3_format $(BUILD)/test_s3_string $(BUILD)/test_s3_sd $
 TESTS   += $(BUILD)/test_s3_pictures
 TESTS   += $(BUILD)/test_s3_files_large
 TESTS   += $(BUILD)/test_s3_card $(BUILD)/test_s3_update $(BUILD)/test_s3_official
-TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps $(BUILD)/test_s3_permit $(BUILD)/test_s3_transfer_apps
+TESTS   += $(BUILD)/test_s3_map $(BUILD)/test_s3_apps $(BUILD)/test_s3_apps_data $(BUILD)/test_s3_permit $(BUILD)/test_s3_transfer_apps
 TESTS   += $(BUILD)/test_s3_tls_interop $(BUILD)/test_s3_tls_cert $(BUILD)/test_s3_tls
 TESTS   += $(BUILD)/test_s3_tls_server
 TESTS   += $(BUILD)/test_s3_wifi_crypto $(BUILD)/test_s3_wifi_sae
@@ -224,6 +224,16 @@ $(BUILD)/test_s3_apps: targets/s3/tests/test_apps.c targets/s3/card/apps.c targe
                        $(S3_UPDATE) $(S3_UPDATE_HEADERS) tests/test.h $(BUILD)/official/vectors.h
 	$(CC) $(CFLAGS) $(SAN) -Itargets/s3 -I$(BUILD)/official -include $(BUILD)/official/key.h \
 	    -o $@ $(filter %.c,$^)
+
+# Data of an app in the pages that no app uses, with a power cut in every change.
+$(BUILD)/test_s3_apps_data: targets/s3/tests/test_apps_data.c targets/s3/card/apps.c targets/s3/card/apps.h \
+                            targets/s3/boot/catalog/gate.c targets/s3/boot/catalog/gate.h targets/s3/boot/loader/sha256.c \
+                            components/system/src/library.c components/system/src/catalog.c \
+                            components/system/include/system/library.h components/system/include/system/catalog.h \
+                            components/system/src/opener.c components/system/include/system/opener.h \
+                            sdk/include/sumios/flash.h targets/s3/tests/nor.h targets/s3/flash.h tests/test.h
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(SAN) -Itargets/s3 -o $@ $(filter %.c,$^)
 
 comma := ,
 

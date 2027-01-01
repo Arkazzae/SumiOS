@@ -8,6 +8,7 @@
 #include "preferences.h"
 #include "gfx/assets.h"
 #include "sumios/app.h"
+#include "sumios/flash.h"
 #include "sumios/system.h"
 #ifdef S3_BOOT_APPS
 #include "arena.h"
@@ -425,6 +426,34 @@ void *os_memory(size_t *size)
         *size = room;
     return block;
 }
+
+/* Data of the open app in the library's vacant pages (card/apps.h). */
+size_t os_flash_room(size_t *longest)
+{
+    uint32_t most = 0, all = active ? s3_apps_data_room(&most) : 0;
+    if (longest)
+        *longest = most;
+    return all;
+}
+
+bool os_flash_start(size_t size)
+{
+    if (!active || size >= S3_LIBRARY_BYTES)
+        return false;
+#ifdef S3_CARD
+    s3_portal_yield(); /* An install that began before this app opened has such pages too. */
+#endif
+    return s3_apps_data_start((uint32_t)size);
+}
+
+const void *os_flash_add(const void *data, size_t size)
+{
+    bool resume = s3_g0_leave();
+    const void *piece = active ? s3_apps_data_add(data, size > OS_FLASH_STEP ? 0 : (uint32_t)size) : NULL;
+    if (resume)
+        s3_g0_enter();
+    return piece;
+}
 #else
 static bool usable(const os_app_t *app)
 {
@@ -494,6 +523,9 @@ static void end(void)
     s3_notes_close();
     s3_play_forget();
     s3_files_release();
+#endif
+#ifdef S3_LIBRARY
+    s3_apps_data_end();
 #endif
     if (state == page.bytes) {
         memset(page.bytes, 0, active->memory);

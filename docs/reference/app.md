@@ -126,6 +126,8 @@ The block is the memory that the player, the network and the services use in oth
 
 [`os_notes`](devices.md#os_notes), [`os_tone`](system.md#os_tone), files and saved values work as always.
 
+What an app only reads does not have to be in memory: [flash](flash.md) takes hundreds of KB, in any app.
+
 [A large game](../guides/save-data.md#a-large-game) shows one, and what to save. An app that needs the network first and the block after that has [two tables](#os_become).
 
 ## os_become
@@ -229,7 +231,7 @@ A change to an ordinary table takes no time. A large one can wait for its memory
 
 For everything else the app stays open. It is not asked again about its [hosts](app-json.md#network) or the account, and its notifications go on.
 
-**What to take along.** Memory does not go over, so write to the card what the other table needs, in an ordinary file with a name of your own, and close it before you ask. An unfinished [`os_write`](files.md#os_write) is dropped, and a [temporary file](files.md#os_open) is gone with the table that opened it. Delete a file that you no longer need, and look for an old one when the app starts. A few bytes can go into [`os_save`](system.md#os_save), but not at every change: that wears the flash.
+**What to take along.** Memory does not go over, so write to the card what the other table needs, in an ordinary file with a name of your own, and close it before you ask. An unfinished [`os_write`](files.md#os_write) is dropped, and a [temporary file](files.md#os_open) is gone with the table that opened it. So is [data in flash](flash.md), but the same data is there again quickly. Delete a file that you no longer need, and look for an old one when the app starts. A few bytes can go into [`os_save`](system.md#os_save), but not at every change: that wears the flash.
 
 **The network.** It stops for the block and does not start again by itself. The next [`os_http`](http.md#os_http) starts it and is `OS_PENDING` until there is an answer, which takes a second or two longer than one that finds the network there. So load everything you need before you change, not one file at a time.
 

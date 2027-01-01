@@ -54,6 +54,8 @@ The system contains the launcher, search, settings and a few built-in tools. Eve
 
 The [library](../components/system/src/library.c) owns the 45 pages of 64 KB for apps. An app in the folder `/apps` on the card is copied there when it first opens. The system verifies every write and the header goes last, so a power cut leaves no half app. When flash is full, the app opened longest ago whose exact file is still on the card makes room. The last page holds the shelf, the index of `/apps`, so the launcher can list the card without reading it. [From the slot to the launcher](../targets/s3/card/README.md#from-the-slot-to-the-launcher) has the steps.
 
+Pages that no app uses can hold [data of the open app](reference/flash.md) that is too large for its memory. They are lent until it closes, no app is installed meanwhile, and [nothing in them can pass for a package](../targets/s3/card/README.md#data-of-an-open-app).
+
 Before an app starts, its pages are hashed and checked against the [list of official apps](versioning.md#the-list-of-official-apps), the table built into the system and the builds that the [owner allowed](../targets/s3/card/README.md#apps-from-outside-sumios). A file that would need the owner's word is hashed on the card, so nothing is copied before the answer.
 
 ## Memory

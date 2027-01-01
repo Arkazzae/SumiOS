@@ -37,6 +37,17 @@ static void both_tables(void)
         CHECK(stage_app() == (large ? &app_large : &small));
         CHECK_EQ(bars(stage_pixels()), large ? large_sum(0, OS_BECAME_THIS) : small_sum(0, OS_BECAME_THIS));
     }
+    /* With the press and with the release. */
+    stage_press('f', 0);
+    CHECK_EQ(bars(stage_pixels()), large_sum(2 * FLASH_KEYS, OS_BECAME_THIS));
+    stage_flash_fails(true);
+    stage_press('f', 0);
+    CHECK_EQ(bars(stage_pixels()), large_sum(2 * FLASH_KEYS + 2, OS_BECAME_THIS));
+    stage_flash_fails(false);
+    stage_press('b', 0);
+    stage_press('f', 0);
+    CHECK_EQ(bars(stage_pixels()), small_sum(2 * FLASH_KEYS, OS_BECAME_THIS));
+    stage_press('b', 0);
     stage_press('b', 0);
     stage_room(STAGE_NO_ROOM);
     stage_press('b', 0);

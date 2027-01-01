@@ -191,3 +191,8 @@ EXPORT(os_frame_ready)
 /* The other table of an app. */
 EXPORT(os_become)
 EXPORT(os_became)
+
+/* Data of an app in flash. */
+EXPORT(os_flash_room)
+EXPORT(os_flash_start)
+EXPORT(os_flash_add)

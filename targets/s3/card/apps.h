@@ -9,7 +9,8 @@
  *
  * Writes happen only inside s3_apps_look, s3_apps_open, s3_apps_install,
  * s3_apps_remove and s3_apps_add, which run while no app is open: the
- * Portal, which goes on beside one, refuses them meanwhile. Every
+ * Portal, which goes on beside one, refuses them meanwhile. With an app open
+ * s3_apps_data_add writes its data to free pages, and nobody else. Every
  * write is read back. Nothing here knows the chip: the flash, the official
  * list and the app window are the board's, so a computer can test all of
  * it. */
@@ -107,6 +108,7 @@ typedef struct {
     void *(*memory)(void);
     /* A count that changes each time that memory goes to something else. */
     uint32_t (*lent)(void);
+    uint32_t (*random)(void); /* Where data goes, see s3_apps_data_start. Or NULL. */
 } s3_apps_board_t;
 
 /* Finds the apps in the library's pages and on the shelf. Reads flash
@@ -124,8 +126,9 @@ bool s3_apps_look(uint8_t *work, bool offer);
  * app. Told before s3_apps_start, and with 0 when it is gone. */
 void s3_apps_taken(unsigned pages);
 /* Gives them up, see library_yield: 0 when they are free now, how many apps
- * would be lost when that is not allowed, and -1 without the board's memory.
- * After s3_apps_look. `work` has S3_APPS_WORK bytes. */
+ * would be lost when that is not allowed, and -1 without the board's memory
+ * or when flash does not hold. After s3_apps_look. `work` has S3_APPS_WORK
+ * bytes. */
 int s3_apps_yield(unsigned pages, bool lose, uint8_t *work);
 
 /* The apps, ordered by id. Their strings and
@@ -240,6 +243,26 @@ uint32_t s3_apps_room(void);
 s3_apps_open_t s3_apps_runs(const os_package_t *head);
 bool s3_apps_add(s3_apps_add_t *a, const void *bytes, uint32_t n);
 s3_apps_open_t s3_apps_add_end(s3_apps_add_t *a);
+
+/* Data of the open app in pages that no app uses, for os_flash_room,
+ * os_flash_start and os_flash_add in sumios/flash.h, which say what each of
+ * these does. The pages are lent until s3_apps_data_end, and that is only a
+ * note in RAM: after a restart they are free like any others, whatever is in
+ * them. While there are any, adding a package is refused, as if flash were
+ * full. An install that began before must have been stopped.
+ *
+ * A package starts with a word of its own at the start of a page, so that is
+ * where data could pass for one. It never does:
+ *  - Data that has this word there is refused.
+ *  - Of a page, its first word is written first, alone, into an erased
+ *    sector. Cut off halfway it can be any word, but erased bytes follow,
+ *    which are no header.
+ *  - s3_apps_erase clears the header behind that word before it erases it.
+ *    An erase that is cut off can leave any word too. */
+uint32_t s3_apps_data_room(uint32_t *longest);
+bool s3_apps_data_start(uint32_t size);
+const void *s3_apps_data_add(const void *bytes, uint32_t n);
+void s3_apps_data_end(void);
 
 /* The catalog's erase and write, on the board's flash. Exposed for tests. */
 bool s3_apps_erase(uint32_t at, uint32_t size);

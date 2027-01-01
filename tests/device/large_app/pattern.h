@@ -7,6 +7,7 @@ enum {
     LARGE_BLOCK = 160 * 1024 / 4, LARGE_STATE = 1000, /* Words. */
     SMALL_STATE = 9000, /* Of its other table, which has no block. */
     LARGE_HEAD = 3,     /* Before the pattern in the state of both. */
+    FLASH_KEYS = 1000,  /* What a piece in flash that holds counts for. */
     LARGE_BAR = 7, LARGE_LEFT = 8, LARGE_ROW = 60, /* Bit 0 is the bar on the left. */
 };
 

@@ -83,6 +83,7 @@ Time stands still between the calls, so a test gives the same pictures on every 
 | Another language, clock or position | `stage_language("pl")`, `stage_time(NULL)`, `stage_tilt(&tilt)` |
 | The network going away | `stage_network(false)` |
 | No memory for the large table of [`os_become`](../reference/app.md#os_become), the Portal on | `stage_room(STAGE_NO_ROOM)`, `stage_room(STAGE_PORTAL)` |
+| Flash full of apps, or one that fails, for [`os_flash_add`](../reference/flash.md#os_flash_add) | `stage_flash(0, 0)`, `stage_flash_fails(true)` |
 | A file from another app, an app for `os_opener` | `stage_opened("/books/a.epub")` before `stage_open`, `stage_opener("epub", &reader)` |
 | An answer to `os_http` | `stage_http_text(200, "text/plain", "text")`, [more](internet.md#test-it) |
 

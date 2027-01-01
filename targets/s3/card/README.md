@@ -87,7 +87,7 @@ back from the card, over [USB](../transfer.md) or with an update.
   window is hashed again as it is mapped. Without the card, copied apps
   still open. When flash is full, an app whose exact file is still on the
   card makes room, the one opened longest ago first.
-- Writes happen only while no app is open. The library borrows the start
+- Apps are written and removed only while no app is open. The library borrows the start
   of the app page for its work and keeps its state, 1,392 bytes, at the
   end. When something else used the page, the state is made again from
   flash and the shelf, which writes nothing.
@@ -100,7 +100,7 @@ back from the card, over [USB](../transfer.md) or with an update.
   it is open, so the library lists nothing then. For its Store it lends the
   1,392 bytes for a moment (`s3_apps_lend`). It can take an app out of flash,
   which clears the first word of its header, and add one a sector at a time.
-  These calls take official packages only.
+  These calls take official packages only, and nothing while an app is open.
   Until the last byte is in flash and the SHA-256 is on the official list,
   the new pages are no app, whatever is in them, and the old version stays.
   `s3_apps_newest` gives the version that the stored list offers. Unlike opening, adding
@@ -125,6 +125,70 @@ official list and the settings change in flash. It also opens an app that
 imports the VPN calls and the album picture. At the end it allows an app
 from outside and starts again without the card: the app opens from flash,
 is refused while the switch is off, and asks again once it is off the list.
+
+## Data of an open app
+
+An app can put data that it only reads into pages that no app uses, with
+[`os_flash_start` and `os_flash_add`](../../../docs/reference/flash.md). It reads
+them through the view that maps the whole partition anyway. `s3_apps_data_start`
+and the calls around it in [apps.c](apps.c) are the whole of it. The loan is
+12 bytes of RAM: where the next piece goes, what is left of this one, and a bit
+for each page. Nothing in flash says that a page is lent. So after the app has
+closed, a fault or a restart the pages are free, whatever is in them, and nothing
+has to be repaired.
+
+- **Free pages only.** A page is vacant when no package, no guest and not the
+  shelf has it, which is read from flash before each piece. No app makes room
+  for data, also not one whose file is on the card. With flash full of apps the
+  answer is 0 bytes.
+- **One at a time.** The first lent page closes the library: adding a package
+  fails as if flash were full, and the calls that remove or open one do not run
+  beside an open app. The Portal refuses them before that with its own answer,
+  that an app is open. An install that is still going on when an app asks for
+  pages is stopped, as it is when an app opens, and its pages are free
+  again. So the app never waits, and the Portal's user tries again after it.
+- **Wear.** The first piece of an open app starts at a random page among those
+  that have the room, and the next ones behind it. Before that, the vacant pages
+  are searched for the same first 4 KB with 16 zeros at the right distance: a
+  page on the web often comes back with the same scripts. Nothing is noted
+  for this. Nearly every sector differs in its first word, so it takes at most
+  704 reads of flash and a few comparisons. From there on each sector is compared
+  before it is erased, and stays as it is when it has these bytes. A piece with
+  the same start that is different later is therefore written in the same place,
+  only where it differs.
+- **Time.** A sector of 4 KB takes 16 ms to erase and 8 ms to write on the
+  device. Every write is read back. A place that did not keep the bytes stays
+  lent until the app closes, so the next try goes elsewhere. The erase of a
+  whole block, 43 ms for 64 KB, would save half of the time. It stops everything
+  for that long, sound too, and needs code in RAM for which there is no room now.
+
+Such data can come from the web, chosen by a stranger. It must not become an app,
+and it must not pass for a newer version of one either, for which the library would
+take the real one away. A package is known by its first word at the start of a
+page, with a whole header behind it. None of these rules trusts the app, and
+each holds at any moment the power goes:
+
+1. Data with this word at the start of a page is refused, before that page is
+   touched.
+2. Of such a page the first word is written first, alone, when the rest of its
+   sector is erased. A write that is cut off can leave any word there, but no
+   header behind it.
+3. An erase that is cut off can leave any word too. So `s3_apps_erase` first
+   writes zeros over the bytes where a header would be, in every page that it
+   erases, for data and for packages.
+
+Behind these is the gate. What starts is hashed whole, and its SHA-256 is on the
+official list or the owner's. Data in flash changes neither list, asks the
+owner nothing and is never mapped as code by the system. An app from outside gets
+nothing that it did not have before: it runs only after the owner's word, and then it
+[reaches the whole device](../../../docs/architecture.md#apps) already.
+
+[`test_apps_data.c`](../tests/test_apps_data.c) checks all this on the NOR model,
+with a power cut at every write and erase, torn in several ways, and headers
+behind first words that are one bit away from a package's. In QEMU the card's
+test reads such data through the real view between two apps, and the
+[large test package](../../../tests/device/large_app/large/app.c) writes it with
+and without the arena.
 
 ## Apps from outside SumiOS
 

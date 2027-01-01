@@ -53,6 +53,14 @@ All apps and the system's settings share 12 KB for saved values.
 | `OS_PATH_MAX` | 511 | Bytes of a path |
 | `OS_NAME_MAX` | 255 | Bytes of a name |
 
+## Data in flash
+
+| Constant | Value | |
+| --- | --- | --- |
+| `OS_FLASH_STEP` | 4096 | Bytes of one [`os_flash_add`](flash.md#os_flash_add) |
+
+What fits depends on the installed apps, and [`os_flash_room`](flash.md#os_flash_room) says it.
+
 ## Music and radio
 
 | Constant | Value | |

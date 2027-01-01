@@ -10,6 +10,7 @@
 #endif
 #include "sumios/system.h"
 #include "sumios/files.h"
+#include "sumios/flash.h"
 #include "sumios/devices.h"
 #include "sumios/play.h"
 #include "sumios/vault.h"
@@ -111,7 +112,7 @@ static const s3_apps_board_t board = {
 #endif
     .says = permit_says, .allowed = permit_has,
     .load = load, .save = save, .working = progress,
-    .memory = s3_app_library_memory, .lent = s3_app_page_lent,
+    .memory = s3_app_library_memory, .lent = s3_app_page_lent, .random = os_random,
 };
 
 void s3_library_start(void (*send)(const char *))

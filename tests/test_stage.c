@@ -358,6 +358,97 @@ static void test_large(void)
     stage_id(NULL);
 }
 
+/* Data in flash: pieces of their own, which go with the table that made them. */
+static const os_app_t flash_next;
+static const uint8_t *flash_piece;
+
+static void flash_open(void *app, int64_t now)
+{
+    (void)app, (void)now;
+    size_t longest = 0;
+    CHECK(os_flash_room(&longest) == 44 * 65536 - 16 && longest == 44 * 65536 - 16);
+}
+
+static void flash_close(void *app)
+{
+    (void)app;
+    CHECK(!flash_piece || flash_piece[0] == 1); /* It is still there. */
+}
+
+static bool flash_key(void *app, const os_key_t *k, int64_t now)
+{
+    (void)app, (void)now;
+    return k->code == 'b' && os_become(&flash_next);
+}
+
+static int64_t flash_draw(void *app, gfx_surface_t *s, int64_t now)
+{
+    (void)app, (void)s, (void)now;
+    return OS_NEVER;
+}
+
+static const os_app_t flash_app = {SUMIOS_API, 100, flash_open, flash_close, flash_key, flash_draw};
+static const os_app_t flash_next = {SUMIOS_API, OS_LARGE(100, OS_BLOCK_MIN), flash_open, flash_close,
+                                    flash_key, flash_draw};
+
+static void test_flash(void)
+{
+    enum { STEP = OS_FLASH_STEP, SIZE = 2 * STEP + 5 };
+    static uint8_t bytes[65536 + STEP];
+    size_t longest = 1;
+    const uint8_t *p = NULL;
+    CHECK(!os_flash_room(&longest) && !longest && !os_flash_start(1) && !os_flash_add("x", 1));
+
+    stage_open(&flash_app);
+    size_t room = os_flash_room(NULL);
+    CHECK(!os_flash_add("x", 1)); /* Nothing has begun. */
+    memset(bytes, 1, SIZE);
+    for (int i = 0; i < 3; i++) {
+        CHECK(!os_flash_start(0) && os_flash_start(SIZE));
+        CHECK_EQ(os_flash_room(NULL), room - 3 * STEP * (size_t)(i + 1));
+        for (int at = 0; at < SIZE; at += STEP) {
+            const uint8_t *now = os_flash_add(bytes + at, at + STEP < SIZE ? STEP : SIZE - at);
+            CHECK(now && (!at || now == p) && (uintptr_t)now % STEP == 0);
+            p = now;
+        }
+        CHECK(p && !memcmp(p, bytes, SIZE) && zeros(p + SIZE, 16) && !os_flash_add("x", 1));
+        flash_piece = flash_piece ? flash_piece : p;
+    }
+    CHECK(flash_piece != p && !memcmp(flash_piece, bytes, SIZE));
+    /* The next one gives up what is not finished. */
+    CHECK(os_flash_start(SIZE) && os_flash_add(bytes, STEP));
+    CHECK(!os_flash_start(room) && os_flash_room(NULL) == room - 9 * STEP && !os_flash_add(bytes, STEP));
+    stage_press('b', 0);
+    CHECK(stage_app() == &flash_next);
+    flash_piece = NULL;
+    stage_close();
+
+    stage_open(&flash_app);
+    stage_flash(3 * 65536 - 16, 65536 - 16);
+    CHECK(os_flash_room(&longest) == 3 * 65536 - 16 && longest == 65536 - 16);
+    CHECK(!os_flash_start(65536 - 15) && os_flash_start(65536 - 16) && os_flash_room(&longest) == 2 * 65536 - 16);
+    stage_flash(0, 0);
+    CHECK(!os_flash_room(&longest) && !longest && !os_flash_start(1));
+    stage_flash(room, room);
+    stage_flash_fails(true);
+    CHECK(os_flash_start(SIZE) && !os_flash_add(bytes, STEP) && !os_flash_add(bytes, STEP));
+    CHECK_EQ(os_flash_room(NULL), room - 3 * STEP);
+    stage_flash_fails(false);
+    CHECK(os_flash_start(1) && os_flash_add(bytes, 1));
+    stage_close();
+
+    /* The word at the start of a package, where a page starts and elsewhere. */
+    stage_open(&flash_app);
+    memcpy(bytes + STEP, "CAPP", 4);
+    CHECK(os_flash_start(sizeof bytes) && os_flash_add(bytes, STEP) && os_flash_add(bytes + STEP, STEP));
+    CHECK(os_flash_start(STEP) && !os_flash_add(bytes + STEP, STEP) && os_flash_room(NULL) == room);
+    CHECK(os_flash_start(sizeof bytes));
+    for (int i = 0; i < 16; i++)
+        CHECK(os_flash_add(bytes, STEP));
+    CHECK(!os_flash_add(bytes + STEP, STEP) && os_flash_room(NULL) == room);
+    stage_close();
+}
+
 static void test_language(void)
 {
     CHECK(!strcmp(os_language(), "en"));
@@ -1033,6 +1124,7 @@ int main(void)
     test_folder_as_file();
     test_weather();
     test_large();
+    test_flash();
     test_life();
     test_language();
     test_values();

@@ -125,11 +125,18 @@ static uint32_t lent_count(void)
     return lent;
 }
 
+/* Each start of data takes the next place. */
+static uint32_t turn(void)
+{
+    static uint32_t n;
+    return n++;
+}
+
 static const s3_apps_board_t board = {
     .flash = {(const uint8_t *)S3_LIBRARY_VIEW, S3_LIBRARY_PAGES, s3_library_read, program, erase},
     .map = map, .listed = s3_official, .named = s3_official_named, .each = s3_official_each, .offer = offer,
     .load = load, .save = save, .working = s3_watchdog_progress, .memory = memory,
-    .lent = lent_count, .says = permit_says, .allowed = permit_has,
+    .lent = lent_count, .random = turn, .says = permit_says, .allowed = permit_has,
 };
 
 static bool installed(const char *id)
@@ -180,6 +187,63 @@ static unsigned fillers(void)
     for (char c = 'a'; c < 'a' + FILLERS; ++c)
         n += installed((char[]){'f', 'i', 'l', 'l', 'e', 'r', '-', c, 0});
     return n;
+}
+
+/* Data of an open app in the four pages that are free before wide comes, over
+ * a page's end. Each time it is read through the view that is mapped all along,
+ * so a line of the cache that stayed behind would show. */
+static uint32_t word(uint32_t i, uint32_t round)
+{
+    return (i + round) * 2654435761u;
+}
+
+static const uint32_t *piece(uint32_t round)
+{
+    enum { STEP = CATALOG_SECTOR, SIZE = 18 * STEP + 100 };
+    _Static_assert(STEP <= sizeof work, "a step in the library's work");
+    uint32_t *step = (uint32_t *)(void *)work;
+    const uint32_t *begin = NULL;
+    if (!s3_apps_data_start(SIZE))
+        return NULL;
+    for (uint32_t at = 0; at < SIZE; at += STEP) {
+        uint32_t n = SIZE - at < STEP ? SIZE - at : STEP;
+        for (uint32_t i = 0; i < n / 4; ++i)
+            step[i] = word(at / 4 + i, round);
+        const uint32_t *now = s3_apps_data_add(step, n);
+        if (!now || (at && now != begin) || now[at / 4] != word(at / 4, round))
+            return NULL;
+        begin = now;
+    }
+    for (uint32_t i = 0; i < SIZE / 4 + 4; ++i)
+        if (begin[i] != (i < SIZE / 4 ? word(i, round) : 0))
+            return NULL;
+    return begin;
+}
+
+static bool data(void)
+{
+    enum { ALL = 4 * OS_APP_PAGE - 16 };
+    uint32_t longest;
+    s3_apps_add_t other;
+    if (s3_apps_data_room(&longest) != ALL || longest != ALL)
+        return false;
+    const uint32_t *first = piece(1), *second = piece(2);
+    if (!first || !second || first == second || first[0] != word(0, 1) ||
+        s3_apps_add_begin(&other, "wide", WIDE_SIZE) != S3_APPS_FULL)
+        return false;
+    s3_apps_data_end();
+    /* The same again costs nothing, and other data takes the place of it. */
+    unsigned before = writes;
+    if (piece(1) != first || writes != before)
+        return false;
+    s3_apps_data_end();
+    for (uint32_t round = 3; round < 9; ++round) {
+        if (!piece(round))
+            return false;
+        if (round % 2 == 0) /* Two fit from wherever the first one starts. */
+            s3_apps_data_end();
+    }
+    return s3_apps_data_room(&longest) == ALL && longest == ALL && fillers() == FILLERS;
 }
 
 static const uint8_t foreign[32] = FOREIGN_SHA;
@@ -291,6 +355,11 @@ void probe(void)
         return;
     }
     emit("@apps-probe\n");
+    if (!data()) {
+        emit("!apps-data\n");
+        return;
+    }
+    emit("@apps-data\n");
     /* Four pages fit in the four still free. */
     if (opened("wide", WIDE_WORDS) != S3_APPS_READY || !installed("wide") ||
         fillers() != FILLERS) {

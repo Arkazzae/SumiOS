@@ -69,9 +69,9 @@ shell_objects() (
             */gfx/*) name=gfx ;;
             *) name=shell ;;
         esac
-        # For ramcheck, as shot.c below: its long list of rows is one switch.
+        # For ramcheck, as shot.c below: a long list of rows or keys is one switch.
         cases=
-        case "$src" in */shell/src/settings.c) cases="-fno-jump-tables" ;; esac
+        case "$src" in */shell/src/settings.c|*/shell/src/editors.c) cases="-fno-jump-tables" ;; esac
         "$@" $cases -I"$out/shell" $common -Dtext_codes=s3_shell_codes -Dtext_in=s3_shell_text \
             -DSUMI_PORTABLE_WHITE -c "$src" -o "$dir/s3shell-$name-${src##*/}.o"
     done

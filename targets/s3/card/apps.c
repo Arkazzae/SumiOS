@@ -3,43 +3,70 @@
 #include "../flash.h"
 #include "../boot/loader/sha256.h"
 #include "sumios/files.h"
+#include "sumios/flash.h"
 #include <string.h>
 
 static const s3_apps_board_t *board;
 static uint16_t table;
+static uint16_t changes;   /* For s3_apps_generation, which is asked every turn. */
 static s3_apps_state_t *s; /* In the board's memory, see `memory`. */
 static uint32_t lent;      /* The board's count when `s` was made. */
-static uint32_t changes;   /* For s3_apps_generation. */
-static bool writable;
 static void *portal;       /* Memory from s3_apps_lend. */
 
+/* The rest of what has to outlast that memory. The system has next to no RAM
+ * left for its own state, so this is packed. */
+static struct __attribute__((packed, aligned(4))) {
+    uint64_t data : S3_LIBRARY_PAGES; /* The pages lent to the open app for data, a bit for each. */
+    /* Its piece: the bytes of all of it, 0 when none has begun, the sectors that
+     * are there, and where it starts once there is one. Before that `sector`
+     * is the one behind the last piece, or 0 for none. */
+    uint64_t size : 22, done : 10, sector : 10;
+    uint64_t taken : 6;    /* Pages from s3_apps_taken. */
+    uint64_t writable : 1;
+} own;
+_Static_assert(sizeof own == 12 && S3_LIBRARY_PAGES < 1 << 6 && S3_LIBRARY_BYTES < 1 << 22 &&
+               S3_LIBRARY_BYTES / CATALOG_SECTOR < 1 << 10, "all of it in its bits");
+
+/* The open app answers for its own time, so what it writes does not put off
+ * the restart of one that never returns. */
 static void working(void)
 {
-    if (board && board->working)
+    if (board && board->working && !own.data)
         board->working();
 }
 
 /* --- The catalog's flash --- */
 
-static uint16_t taken; /* Pages from s3_apps_taken. */
-
 void s3_apps_writable(bool on)
 {
-    writable = on;
+    own.writable = on;
 }
 
 static bool inside(uint32_t at, uint32_t size)
 {
     uint32_t end = (uint32_t)board->flash.pages * OS_APP_PAGE;
-    return at >= (uint32_t)taken * OS_APP_PAGE && at <= end && size <= end - at;
+    return at >= (uint32_t)own.taken * OS_APP_PAGE && at <= end && size <= end - at;
 }
+
+/* Clears what follows the first word of a page, as far as a header goes. What
+ * is in a free page may have been data, and then somebody on the web has
+ * chosen it: a whole header behind a word that is one bit away from that of a
+ * package. An erase that is cut off could change just that bit. */
+static const uint8_t zeros[S3_PAGE - 4];
+static bool no_header(uint32_t page)
+{
+    return s3_apps_write(page + 4, zeros, sizeof zeros);
+}
+_Static_assert((int)CATALOG_HEADER_MIN <= (int)S3_PAGE, "the header in one page of flash");
 
 bool s3_apps_erase(uint32_t at, uint32_t size)
 {
-    if (!writable || !board || at % CATALOG_SECTOR || size % CATALOG_SECTOR || !inside(at, size))
+    if (!own.writable || !board || at % CATALOG_SECTOR || size % CATALOG_SECTOR || !inside(at, size))
         return false;
     _Alignas(4) uint8_t back[S3_PAGE];
     for (uint32_t sector = at; sector < at + size; sector += CATALOG_SECTOR) {
+        if (!(sector % OS_APP_PAGE) && !no_header(sector))
+            return false;
         if (!board->flash.erase(sector))
             return false;
         for (uint32_t k = 0; k < CATALOG_SECTOR; k += sizeof back) {
@@ -60,7 +87,7 @@ bool s3_apps_erase(uint32_t at, uint32_t size)
  * compared when read back. */
 bool s3_apps_write(uint32_t at, const void *data, uint32_t size)
 {
-    if (!writable || !board || !inside(at, size) || (!data && size))
+    if (!own.writable || !board || !inside(at, size) || (!data && size))
         return false;
     if (!size)
         return true;
@@ -185,7 +212,7 @@ static void keep_used(void)
 
 static catalog_t pages(void)
 {
-    return (catalog_t){.flash = board->flash.view, .pages = board->flash.pages, .taken = taken,
+    return (catalog_t){.flash = board->flash.view, .pages = board->flash.pages, .taken = own.taken,
                        .erase = s3_apps_erase, .write = s3_apps_write};
 }
 
@@ -240,7 +267,7 @@ bool s3_apps_look(uint8_t *work, bool offer)
     if (offer && board->offer)
         board->offer(work, S3_APPS_WORK);
     card_start(work);
-    writable = true;
+    own.writable = true;
     bool found = false;
     /* Each pass reads at most LIBRARY_NEW_MAX new files. */
     for (int pass = 0; pass < LIBRARY_SHELF_MAX / LIBRARY_NEW_MAX + 1; ++pass) {
@@ -248,7 +275,7 @@ bool s3_apps_look(uint8_t *work, bool offer)
         if (!found || !s->library.more)
             break;
     }
-    writable = false;
+    own.writable = false;
     card_done();
     keep_used();
     ++changes;
@@ -257,7 +284,7 @@ bool s3_apps_look(uint8_t *work, bool offer)
 
 void s3_apps_taken(unsigned pages)
 {
-    taken = (uint16_t)pages;
+    own.taken = pages < S3_LIBRARY_PAGES ? pages : S3_LIBRARY_PAGES;
     s = NULL;
     ++changes;
 }
@@ -267,13 +294,17 @@ int s3_apps_yield(unsigned pages, bool lose, uint8_t *work)
     if (!work || !ready())
         return -1;
     card_start(work);
-    writable = true;
+    own.writable = true;
     int stuck = library_yield(&s->library, pages, lose, work);
-    writable = false;
     card_done();
     keep_used();
+    /* The guest's installer erases them without s3_apps_erase. */
+    for (unsigned page = 0; !stuck && page < pages; ++page)
+        if (!no_header(page * OS_APP_PAGE))
+            stuck = -1;
+    own.writable = false;
     if (!stuck)
-        taken = (uint16_t)pages;
+        own.taken = pages;
     ++changes;
     return stuck;
 }
@@ -474,8 +505,8 @@ bool s3_apps_outside(const os_package_t *p)
 
 const os_package_t *s3_apps_next(unsigned *page)
 {
-    if (*page < taken)
-        *page = taken;
+    if (*page < own.taken)
+        *page = own.taken;
     while (board && *page < board->flash.pages) {
         const os_package_t *p =
             (const os_package_t *)(const void *)(board->flash.view + *page * OS_APP_PAGE);
@@ -619,9 +650,9 @@ static s3_apps_open_t launch(int f, bool copied, uint8_t *work, const os_app_t *
         }
         /* The copy goes, and the next open copies the card's file again. */
         if (bad || (!allowed(sha) && (copied || superseded(p)))) {
-            writable = true;
+            own.writable = true;
             catalog_forget(&s->library.catalog, f);
-            writable = false;
+            own.writable = false;
             restart(s);
             ++changes;
         }
@@ -749,9 +780,9 @@ s3_apps_open_t s3_apps_open(int k, uint8_t *work, const os_app_t **app,
     }
     int f = -1;
     card_start(work);
-    writable = true;
+    own.writable = true;
     library_open_t why = library_open(&s->library, k, work, &f);
-    writable = false;
+    own.writable = false;
     card_done();
     keep_used();
     ++changes;
@@ -782,9 +813,9 @@ s3_apps_open_t s3_apps_install(const uint8_t *bytes, uint32_t size)
     uint32_t most;
     const char *why;
     bool room = catalog_room(&s->library.catalog, catalog_pages(p), &most) >= 0;
-    writable = true;
+    own.writable = true;
     int f = catalog_install(&s->library.catalog, p, size, &why);
-    writable = false;
+    own.writable = false;
     restart(s);
     ++changes;
     return f >= 0 ? S3_APPS_READY : room ? S3_APPS_GONE : S3_APPS_FULL;
@@ -795,12 +826,12 @@ bool s3_apps_remove(const char *id)
     if (!board)
         return false;
     catalog_t c = pages();
-    writable = true;
+    own.writable = true;
     catalog_scan(&c);
     int i = catalog_find(&c, id);
     if (i >= 0)
         catalog_forget(&c, i);
-    writable = false;
+    own.writable = false;
     s = NULL;
     ++changes;
     catalog_scan(&c);
@@ -827,6 +858,8 @@ s3_apps_open_t s3_apps_add_begin(s3_apps_add_t *a, const char *id, uint32_t size
         return S3_APPS_GONE;
     if (!named(id, size))
         return S3_APPS_FOREIGN;
+    if (own.data)
+        return S3_APPS_FULL;
     uint32_t most;
     int page = catalog_room(&s->library.catalog, (size + OS_APP_PAGE - 1) / OS_APP_PAGE, &most);
     if (page < 0)
@@ -849,10 +882,12 @@ s3_apps_open_t s3_apps_add_start(s3_apps_add_t *a, const os_package_t *head, uin
 bool s3_apps_add(s3_apps_add_t *a, const void *bytes, uint32_t n)
 {
     catalog_t c = pages();
+    if (own.data)
+        return false;
     s3_sha256_add(&a->hash, bytes, n);
-    writable = true;
+    own.writable = true;
     bool ok = !catalog_write(&c, &a->writer, bytes, n);
-    writable = false;
+    own.writable = false;
     return ok;
 }
 
@@ -860,16 +895,203 @@ s3_apps_open_t s3_apps_add_end(s3_apps_add_t *a)
 {
     uint8_t sha[32];
     s3_sha256_end(&a->hash, sha);
-    if (!ready())
+    if (!ready() || own.data)
         return S3_APPS_GONE;
     const os_package_t *p = (const os_package_t *)(const void *)(board->flash.view + a->writer.at);
     if (!official(sha, a->writer.size, p->id))
         return S3_APPS_FOREIGN;
-    writable = true;
+    own.writable = true;
     bool ok = !catalog_write_end(&s->library.catalog, &a->writer) &&
               catalog_keep(&s->library.catalog, a->writer.at / OS_APP_PAGE) >= 0;
-    writable = false;
+    own.writable = false;
     restart(s);
     ++changes;
     return ok ? S3_APPS_READY : S3_APPS_GONE;
+}
+
+/* --- Data for the open app --- */
+
+enum {
+    SECTORS = OS_APP_PAGE / CATALOG_SECTOR, /* Of a page. */
+    ZEROS = 16,                             /* After each piece. */
+};
+_Static_assert((int)OS_FLASH_STEP == (int)CATALOG_SECTOR, "one call, one sector");
+
+static unsigned sectors(uint32_t size)
+{
+    return (size + ZEROS + CATALOG_SECTOR - 1) / CATALOG_SECTOR;
+}
+
+/* The pages that nobody has: no app, not the guest, not the shelf and no
+ * piece. Found in flash each time, as the list has no memory now. */
+static void find_vacant(bool vacant[LIBRARY_PAGES_MAX])
+{
+    const unsigned shelf = board->flash.pages - 1u;
+    unsigned page = own.taken, at = own.taken;
+    const os_package_t *p;
+    memset(vacant, 0, LIBRARY_PAGES_MAX);
+    do {
+        p = s3_apps_next(&page);
+        unsigned to = p ? (unsigned)(((const uint8_t *)p - board->flash.view) / OS_APP_PAGE) : shelf;
+        for (; at < to && at < shelf; ++at)
+            vacant[at] = !(own.data >> at & 1);
+        at = page;
+    } while (p);
+}
+
+/* The sectors in a row that a piece can have from this one on. It lies in a
+ * vacant page, or behind the last piece. */
+static unsigned reach(const bool vacant[LIBRARY_PAGES_MAX], unsigned sector)
+{
+    unsigned n = (SECTORS - sector % SECTORS) % SECTORS;
+    for (unsigned page = (sector + SECTORS - 1) / SECTORS; page < board->flash.pages && vacant[page]; ++page)
+        n += SECTORS;
+    return n;
+}
+
+static void lend(unsigned sector, unsigned count)
+{
+    for (unsigned page = sector / SECTORS; page * SECTORS < sector + count; ++page)
+        own.data |= UINT64_C(1) << page;
+}
+
+/* An unfinished piece goes, and the next one starts in its place. The first of
+ * its pages stays lent when the piece before ends in it. */
+static void give_up(void)
+{
+    unsigned end = own.done ? own.sector + sectors(own.size) : 0;
+    for (unsigned page = (own.sector + SECTORS - 1u) / SECTORS; page * SECTORS < end; ++page)
+        own.data &= ~(UINT64_C(1) << page);
+    own.size = own.done = 0;
+}
+
+uint32_t s3_apps_data_room(uint32_t *longest)
+{
+    bool vacant[LIBRARY_PAGES_MAX];
+    *longest = 0;
+    if (!board)
+        return 0;
+    find_vacant(vacant);
+    const unsigned behind = own.done ? own.sector + sectors(own.size) : own.sector;
+    unsigned most = behind ? reach(vacant, behind) : 0, all = (SECTORS - behind % SECTORS) % SECTORS;
+    for (unsigned page = 0; page < board->flash.pages; ++page) {
+        unsigned n = vacant[page] ? reach(vacant, page * SECTORS) : 0;
+        all += vacant[page] ? SECTORS : 0;
+        most = n > most ? n : most;
+    }
+    if (!most)
+        return 0;
+    *longest = most * CATALOG_SECTOR - ZEROS;
+    return all * CATALOG_SECTOR - ZEROS;
+}
+
+bool s3_apps_data_start(uint32_t size)
+{
+    uint32_t longest;
+    give_up();
+    s3_apps_data_room(&longest);
+    if (size > longest)
+        return false;
+    own.size = size;
+    return size;
+}
+
+static bool zeros_at(uint32_t at, uint32_t n)
+{
+    while (n--)
+        if (board->flash.view[at++])
+            return false;
+    return true;
+}
+
+/* Whether a piece of this size that begins with these bytes is there already. */
+static bool begins(unsigned sector, const void *bytes, uint32_t n)
+{
+    uint32_t at = sector * CATALOG_SECTOR;
+    return !memcmp(board->flash.view + at, bytes, n) && zeros_at(at + own.size, ZEROS);
+}
+
+/* The sector for a piece with these first bytes, or -1. A page on the web comes
+ * back with the same scripts, so they may still be there from the last
+ * time. That is looked up in the vacant pages themselves: nearly all of their
+ * sectors differ in the first word, and there are 704 at most. Otherwise the
+ * piece goes behind the last one. The first one goes to any place that has the
+ * room, so that all pages wear alike, and one that does not fit behind
+ * the last to the next place after that. */
+static int choose(const void *bytes, uint32_t n)
+{
+    bool vacant[LIBRARY_PAGES_MAX];
+    const unsigned need = sectors(own.size), behind = own.sector, pages = board->flash.pages;
+    find_vacant(vacant);
+    const bool fits = behind && reach(vacant, behind) >= need;
+    if (fits && begins(behind, bytes, n))
+        return (int)behind;
+    unsigned places = 0;
+    for (unsigned page = 0; page < pages; ++page) {
+        const unsigned room = vacant[page] ? reach(vacant, page * SECTORS) : 0;
+        places += room >= need;
+        for (unsigned k = 0; k < SECTORS && room >= need + k; ++k)
+            if (begins(page * SECTORS + k, bytes, n))
+                return (int)(page * SECTORS + k);
+    }
+    if (fits)
+        return (int)behind;
+    unsigned skip = places && !behind && board->random ? board->random() % places : 0;
+    for (unsigned k = 0; k < pages; ++k) {
+        const unsigned page = (behind / SECTORS + k) % pages;
+        if (vacant[page] && reach(vacant, page * SECTORS) >= need && !skip--)
+            return (int)(page * SECTORS);
+    }
+    return -1;
+}
+
+/* A sector with `n` bytes and `more` zeros after them. One that has them already
+ * stays as it is, which needs no note of what was written before. */
+static bool put(uint32_t at, const uint8_t *bytes, uint32_t n, uint32_t more)
+{
+    if (!memcmp(board->flash.view + at, bytes, n) && zeros_at(at + n, more))
+        return true;
+    const uint32_t first = at % OS_APP_PAGE ? 0 : n < 4 ? n : 4; /* See apps.h. */
+    own.writable = true;
+    bool ok = s3_apps_erase(at, CATALOG_SECTOR) && s3_apps_write(at, bytes, first) &&
+              s3_apps_write(at + first, bytes + first, n - first) && s3_apps_write(at + n, zeros, more);
+    own.writable = false;
+    return ok;
+}
+
+const void *s3_apps_data_add(const void *bytes, uint32_t n)
+{
+    static const uint32_t magic = OS_PACKAGE_MAGIC;
+    const uint32_t left = own.size - own.done * CATALOG_SECTOR;
+    int sector = own.sector;
+    bool ok = board && bytes && own.size && n == (left < CATALOG_SECTOR ? left : CATALOG_SECTOR);
+    if (ok && !own.done) {
+        sector = choose(bytes, n);
+        ok = sector >= 0;
+    }
+    const uint32_t start = (uint32_t)sector * CATALOG_SECTOR, at = start + own.done * CATALOG_SECTOR;
+    if (!ok || (!(at % OS_APP_PAGE) && n >= sizeof magic && !memcmp(bytes, &magic, sizeof magic))) {
+        give_up();
+        return NULL;
+    }
+    own.sector = (unsigned)sector & 1023;
+    lend(own.sector, sectors(own.size));
+    /* Zeros that do not fit behind the last byte start the next sector. */
+    const uint32_t more = n < left ? 0 : ZEROS, here = CATALOG_SECTOR - n < more ? CATALOG_SECTOR - n : more;
+    if (!put(at, bytes, n, here) || (here < more && !put(at + CATALOG_SECTOR, bytes, 0, more - here))) {
+        /* This place is no good, so its pages stay out of the way. */
+        own.size = own.sector = own.done = 0;
+        return NULL;
+    }
+    ++own.done;
+    if (n == left) {
+        own.sector += sectors(own.size);
+        own.size = own.done = 0;
+    }
+    return board->flash.view + start;
+}
+
+void s3_apps_data_end(void)
+{
+    own.data = own.size = own.done = own.sector = 0;
 }

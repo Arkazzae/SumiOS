@@ -2,7 +2,8 @@
  * arena (arena_model.h): it opens in the turn that gets the memory, nobody
  * gets the page before that, and every way out gives the memory back. The
  * library, the services and the devices are stand-ins. Then the same for
- * os_become, which closes one table of a package and opens another.
+ * os_become, which closes one table of a package and opens another, and for
+ * the pages of flash that a table can have for its data.
  * tests/large_preview.h has the desktop around it. */
 #include "../app_host.c"
 #include "arena_model.h"
@@ -41,6 +42,37 @@ static struct {
     bool says; /* The answer. */
 } wish;
 
+/* The library's pages for data of the open table. */
+static struct {
+    unsigned starts, adds, ends;
+    uint32_t size, last;
+    bool lent, fails;
+    bool stops; /* In os_flash_start, which ends an install too. */
+} flash;
+enum { FREE = 300000, IN_ONE = 200000 };
+
+/* What any table can do with them, in every one of its calls. */
+static void uses_flash(void)
+{
+    size_t longest = 1;
+    bool inside = arena.in_call;
+    CHECK(os_flash_room(&longest) == FREE && longest == IN_ONE && os_flash_room(NULL) == FREE);
+    unsigned starts = flash.starts, stopped = yields;
+    flash.stops = true;
+    CHECK(!os_flash_start(SIZE_MAX) && flash.starts == starts); /* No size that the library would cut short. */
+    CHECK(!os_flash_start(IN_ONE + 1) && os_flash_start(IN_ONE) && flash.size == IN_ONE);
+    flash.stops = false;
+    CHECK(flash.starts == starts + 2 && yields == stopped + 2);
+    yields = stopped;
+    CHECK(os_flash_add("x", OS_FLASH_STEP) == &flash && flash.last == OS_FLASH_STEP);
+    CHECK(os_flash_add("x", 1) == &flash && flash.last == 1);
+    CHECK(!os_flash_add("x", OS_FLASH_STEP + 1) && !flash.last && !os_flash_add("x", SIZE_MAX) && !flash.last);
+    flash.fails = true;
+    CHECK(!os_flash_add("x", 1));
+    flash.fails = false;
+    CHECK_EQ(arena.in_call, inside);
+}
+
 static bool same(void *app)
 {
     size_t size = 1;
@@ -59,6 +91,8 @@ static void app_open(void *app, int64_t now)
     ++seen.opens;
     os_typing(true);
     CHECK(!os_become(&apps[SMALL])); /* Neither here nor in close(). */
+    CHECK(!flash.lent); /* Nothing of the table before. */
+    uses_flash();
 }
 
 static void app_close(void *app)
@@ -67,6 +101,8 @@ static void app_close(void *app)
     CHECK(arena.in_call == arena.emulator);
     CHECK(os_became() == seen.became && !os_become(&apps[SMALL]));
     CHECK_EQ(os_save("last", "1", 1), !full);
+    CHECK(flash.lent);
+    uses_flash();
     ++seen.closes;
     released = 0;
 }
@@ -97,6 +133,7 @@ static int64_t app_draw(void *app, gfx_surface_t *s, int64_t now)
         CHECK(os_save("pause", "1", 1));
         CHECK(arena.in_call);
     }
+    uses_flash();
     ++seen.draws;
     wishes();
     return now;
@@ -222,6 +259,33 @@ void s3_pcm_close(void)
 void s3_notes_close(void) { ends(); }
 void s3_play_forget(void) { ends(); }
 void s3_files_release(void) { ends(); }
+
+uint32_t s3_apps_data_room(uint32_t *longest)
+{
+    *longest = IN_ONE;
+    return FREE;
+}
+bool s3_apps_data_start(uint32_t size)
+{
+    CHECK(seen.opens == seen.closes || *s3_app_id());
+    ++flash.starts;
+    flash.size = size;
+    return flash.lent = size <= IN_ONE;
+}
+const void *s3_apps_data_add(const void *bytes, uint32_t n)
+{
+    CHECK(bytes && !arena.in_call); /* Storage is no part of an emulator's time. */
+    ++flash.adds;
+    flash.last = n;
+    return n && !flash.fails ? &flash : NULL;
+}
+/* Last of all: nothing that the app began may still read there. */
+void s3_apps_data_end(void)
+{
+    CHECK(released == 10 && seen.closes == seen.opens);
+    flash.lent = false;
+    ++flash.ends;
+}
 void s3_notice_focus(const char *id)
 {
     focus = id;
@@ -238,7 +302,7 @@ const s3_preferences_t *s3_preferences(void) { return &preferences; }
 bool s3_portal_on(void) { return portal; }
 void s3_portal_yield(void)
 {
-    CHECK_EQ(seen.closes, seen.opens);
+    CHECK(flash.stops || seen.closes == seen.opens);
     ++yields;
 }
 enum s3_storage s3_storage(void) { return S3_FLASH; }
@@ -291,6 +355,16 @@ static bool lends(bool yes)
     return true;
 }
 
+/* Without an open table nobody gets pages for data. */
+static void no_flash(void)
+{
+    size_t longest = 1;
+    unsigned calls = flash.starts + flash.adds, stopped = yields;
+    CHECK(!flash.lent && !os_flash_room(&longest) && !longest && !os_flash_room(NULL));
+    CHECK(!os_flash_start(1) && !os_flash_add("x", 1) && flash.starts + flash.adds == calls);
+    CHECK_EQ(yields, stopped);
+}
+
 static void idle(void)
 {
     CHECK(!*s3_app_id() && !s3_app_waiting() && !crash_id && !s3_app_typing() && lends(true));
@@ -302,6 +376,8 @@ static void idle(void)
     size_t size = 1;
     CHECK(!os_memory(&size) && !size);
     CHECK_EQ(seen.closes, seen.opens);
+    no_flash();
+    CHECK_EQ(flash.ends, seen.closes);
 }
 
 /* One more turn in which app `k` still has to wait. */
@@ -587,6 +663,7 @@ static void between(int answer, int k)
     CHECK(!crash_id && !s3_app_typing() && !s3_app_tilted() && lends(false) && network(false) && !os_memory(NULL));
     CHECK(!s3_app_key('a', clock_us) && s3_app_draw(NULL, clock_us, NULL) == OS_NEVER);
     CHECK(seen.keys == keys && seen.draws == draws && !os_become(&apps[SMALL]));
+    no_flash();
     CHECK(s3_app_open(SMALL, clock_us) == S3_APPS_GONE && lookups == looks);
 }
 
