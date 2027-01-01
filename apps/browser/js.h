@@ -32,8 +32,9 @@ typedef enum {
     N_MEMBER, N_INDEX, N_CALL, N_CHAIN, /* op JS_CHAINED behind a ?. of the same chain, whose place
              * is at the N_CHAIN that wraps the value before it */
     N_IMPORT, /* arguments of import(). op 1: the statement, with no kids */
-    N_FUNC, /* parameters*, N_BODY, op F_, and `at` where js_function begins. An arrow has one kid before its body or value: a name,
-             * N_PAREN or, for async (a) => b, the N_CALL of `async` that it looked like. */
+    N_FUNC, /* parameters*, N_BODY, op F_, and `at` where js_function begins. An arrow has one kid
+             * before its body or value: a name, N_PAREN or, for async (a) => b, the N_CALL of
+             * `async` that it looked like. */
     N_BODY, /* Not parsed yet. See js_body_size. */
     N_CLASS, /* a name or N_EMPTY, with op 1 what it extends, then N_PROP and N_FIELD */
     N_FIELD, /* a name and maybe an N_FUNC that holds just a value, as it is made for each object.

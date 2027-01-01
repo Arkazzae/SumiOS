@@ -1,6 +1,6 @@
 # The JavaScript parser
 
-Our own parser for the scripts of a page, ES2022, in [js.c](js.c) and [js_scan.c](js_scan.c). It is only the first half of an engine: **nothing calls it yet and nothing runs a script.** Once something does, the package grows by about 25 KB. No code comes from elsewhere.
+Our own parser for the scripts of a page, ES2022, in [js.c](js.c) and [js_scan.c](js_scan.c). It is the first half of an engine. [js_engine.md](js_engine.md) describes the other, which runs what this one reads. **The app calls neither yet.** No code comes from elsewhere.
 
 ```c
 js_t j;
@@ -36,6 +36,8 @@ The body of a function is not parsed until somebody asks for it. `js_parse` leav
 
 To find where a body ends, `js_skip` needs only the brackets, quotes, comments and slashes. Vector instructions mark these, 16 bytes at a time, and a short loop in assembly walks from mark to mark. The hard part is whether a slash divides or begins a regular expression. What stands before it decides. That is right for all of the real scripts below, but it can be fooled: a regular expression right behind a labelled function, as in `a: function b() {} /}/`, is taken for a division. Then the end is missed and the parser gives an error, at once or when `js_body` finds that the body does not end where it should.
 
+`js_function` makes the nodes of a whole function again, its parameters as well, from nothing but its place in the source. The machine that runs scripts uses that and keeps no nodes.
+
 So a mistake inside a function is an error when the function is called, not when the page loads. Browsers refuse the whole script.
 
 ## Limits
@@ -44,7 +46,7 @@ So a mistake inside a function is an error when the function is called, not when
 - **Nodes.** When they run out, `j.full` is set and more of them help. In 146 scripts of real pages, half of the 19,398 functions take up to 27 nodes, 99% up to 499, and the largest takes 22,639, which is 177 KB. The code outside all functions takes up to 9,924.
 - **80 statements** inside each other, where an `if` and its block are two. Past that it says `too deep`. The real scripts reach 17. Only statements take stack, 80 bytes each. Values of any depth take nodes instead. The worst case measured is 6,784 bytes, out of the 12 KB that an app shares with the system.
 
-It reads sloppy code and does not look for everything that the standard calls an early error. Names declared twice, `break` without a loop, `super` outside a method, private names nobody declared, rules of strict mode, bad escapes in strings and bad regular expressions pass. `tests/js/fuzz.js` prints the whole list. What `import` and `export` name is not in the nodes: whoever loads modules has to read it in the source. `debugger` is an empty statement.
+It reads sloppy code and does not look for everything that the standard calls an early error. Names declared twice, `break` without a loop, `super` outside a method, private names nobody declared, rules of strict mode, bad escapes in strings and bad regular expressions pass. `tests/js/fuzz.js` prints the whole list. What `import` and `export` name is not in the nodes: whoever loads modules has to read it in the source. `debugger` is an empty statement. A `let`, `const` or `class` that is the whole body of an `if`, a loop or a label is refused, as nobody could reach what it declares.
 
 ## Speed
 
