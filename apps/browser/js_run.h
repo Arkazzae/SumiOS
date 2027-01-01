@@ -16,6 +16,8 @@ enum { JS_SOURCES = 64 }; /* with the library, which is the first */
 typedef struct {
     void (*print)(void *of_host, const char *text, size_t size); /* print() of a script */
     uint32_t (*random)(void *of_host);                           /* to begin Math.random() with */
+    double (*now)(void *of_host);            /* milliseconds since 1970, or NaN */
+    int (*zone)(void *of_host, int64_t utc); /* minutes ahead of UTC at so many seconds */
 } js_host_t;
 
 /* Makes a machine in `block`, which starts at a multiple of 8. NULL when it is too small. */

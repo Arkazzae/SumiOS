@@ -52,11 +52,6 @@ typedef struct {
     uint32_t known[4], yes[4];
 } match_t;
 
-static bool is_digit(char c)
-{
-    return c >= '0' && c <= '9';
-}
-
 static inline bool is_word(uint32_t c)
 {
     return c - '0' < 10 || (c | 32) - 'a' < 26 || c == '_';

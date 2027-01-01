@@ -6,6 +6,7 @@
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #ifdef __XTENSA__ /* see "Size" in js_engine.md */
 #pragma GCC optimize("Os")
@@ -1578,6 +1579,293 @@ FUNCTION(later)
     return js_append(vm, jobs, args[0]) ? V_UNDEFINED : V_NONE;
 }
 
+/* --- Dates --- */
+
+enum { YEAR, MONTH, DAY, HOUR, MINUTE, SECOND, MILLI, WEEKDAY, PARTS };
+enum { DAY_MS = 86400000, ERA_DAYS = 146097, ERAS = 700 }; /* An era has 400 years. */
+
+static const char date_names[] = "SunMonTueWedThuFriSatJanFebMarAprMayJunJulAugSepOctNovDecGmtUtc";
+
+/* A time that a date can have, or NaN. */
+static double clipped(double t)
+{
+    return fabs(t) <= 8.64e15 ? trunc(t) : (double)NAN;
+}
+
+/* How far the clock of the device is ahead of UTC then, in minutes. */
+static int zone_at(js_vm_t *vm, double t)
+{
+    return vm->host->zone && t - t == 0 ? vm->host->zone(vm->of_host, (int64_t)(t / 1000)) : 0;
+}
+
+/* What the calendar says at so many milliseconds since 1970. Years begin in March here, so that
+ * the day that not every year has is the last one. */
+static void parts_of(double t, int32_t *part)
+{
+    double whole = floor(t / DAY_MS);
+    uint32_t ms = (uint32_t)(t - whole * DAY_MS);
+    uint32_t days = (uint32_t)((int32_t)whole + 719468 + ERAS * ERA_DAYS), era = days / ERA_DAYS;
+    part[WEEKDAY] = (int32_t)((days + 3) % 7);
+    days %= ERA_DAYS;
+    uint32_t year = (days - days / 1460 + days / 36524 - days / 146096) / 365;
+    days -= 365 * year + year / 4 - year / 100;
+    uint32_t month = (5 * days + 2) / 153;
+    part[DAY] = (int32_t)(days - (153 * month + 2) / 5 + 1);
+    part[MONTH] = (int32_t)(month < 10 ? month + 2 : month - 10);
+    part[YEAR] = (int32_t)(year + era * 400) - ERAS * 400 + (month >= 10);
+    for (int i = MILLI, by = 1000; i >= HOUR; i--, by = 60) {
+        part[i] = (int32_t)(ms % (unsigned)by);
+        ms /= (unsigned)by;
+    }
+}
+
+/* The other way round, for a clock that is `zone` minutes ahead of UTC. The parts can be too large
+ * or negative. */
+static double time_of(const int32_t *part, int zone)
+{
+    static const uint16_t by[] = {24, 60, 60, 1000};
+    int32_t months = part[MONTH] + 10, over = (months < 0 ? months - 11 : months) / 12;
+    int32_t year = part[YEAR] + ERAS * 400 + over - 1;
+    if (year < 0 || year > 2 * ERAS * 400)
+        return (double)NAN;
+    double t = part[DAY] - 1 - 719468 - ERAS * ERA_DAYS + 365 * year + year / 4 - year / 100 +
+               year / 400 + (153 * (months - 12 * over) + 2) / 5;
+    for (int i = HOUR; i <= MILLI; i++)
+        t = t * by[i - HOUR] + part[i];
+    return clipped(t - 6e4 * zone);
+}
+
+static double local_time(js_vm_t *vm, const int32_t *part)
+{
+    double t = time_of(part, 0);
+    return time_of(part, zone_at(vm, t - 6e4 * zone_at(vm, t)));
+}
+
+/* Reads "2027-01-31T07:12:00.5+01:00", "Tue, 01 Jan 2027 07:12:00 GMT", "1/31/2027" and what is
+ * like them. NaN for anything else. */
+static double date_of(js_vm_t *vm, js_text_t text)
+{
+    enum { LOCAL = 9999 };
+    char copy[80], *p = copy;
+    int32_t part[PARTS] = {0, -1, 1}, number[3] = {0}, zone = LOCAL;
+    unsigned numbers = 0, clock = 0;
+    if (text.n >= sizeof copy)
+        return (double)NAN;
+    copy[text.n] = 0;
+    for (uint32_t i = 0; i < text.n; i++) { /* "Jan" and "Gmt", however they are written */
+        char c = text.p[i];
+        copy[i] = c < 'A' ? c : i && text.p[i - 1] >= 'A' ? c | 32 : c & ~32;
+    }
+    for (char *from; *p && *p != '('; p += p == from) {
+        from = p;
+        char before = p == copy ? 0 : p[-1];
+        if (is_digit(*p)) {
+            int32_t n = (int32_t)strtoul(p, &p, 10);
+            if (before == ':' ? clock - 1 < 2 : *p == ':' && !clock) {
+                part[HOUR + clock++] = n;
+                if (*p == '.')
+                    for (int by = 100; is_digit(*++p); by /= 10)
+                        part[MILLI] += by * (*p - '0');
+            } else if (clock && (before == '+' || before == '-')) { /* +0100, +01:00 or +1 */
+                n *= p - from < 3 ? 100 : 1;
+                n += *p == ':' ? (int32_t)strtoul(p + 1, &p, 10) : 0;
+                zone = (n / 100 * 60 + n % 100) * (before == '-' ? -1 : 1);
+            } else if (numbers < 3)
+                number[numbers++] = n;
+            else
+                return (double)NAN;
+        } else if (*p >= 'A') {
+            int n = 0;
+            while (*p >= 'A')
+                p++;
+            if (p - from == 2 && from[1] == 'm')
+                part[HOUR] = part[HOUR] % 12 + (*from == 'P' ? 12 : 0);
+            else if (p - from > 1) {
+                while (n < 21 && memcmp(from, date_names + 3 * n, 3))
+                    n++;
+                if (n == 21)
+                    return (double)NAN;
+                if (n > 18)
+                    zone = 0;
+                else if (n > 6)
+                    part[MONTH] = n - 7;
+            } else if (*from == 'Z')
+                zone = 0;
+        }
+    }
+    if (numbers < 2 && number[0] < 32) /* No year. */
+        return (double)NAN;
+    /* The year comes first or last, and the month before the day unless it has a name. */
+    const bool first = number[0] > 31 || numbers == 1, named = part[MONTH] >= 0;
+    const int32_t *next = number + first;
+    part[YEAR] = number[first ? 0 : numbers - 1];
+    if (!named)
+        part[MONTH] = numbers > 1 ? *next++ - 1 : 0;
+    if (next < number + numbers - !first)
+        part[DAY] = *next;
+    if (part[YEAR] < 100 && !first)
+        part[YEAR] += part[YEAR] < 50 ? 2000 : 1900;
+    if ((unsigned)part[MONTH] > 11 || part[DAY] - 1u > 30 || part[HOUR] > 24 || part[MINUTE] > 59 ||
+        part[SECOND] > 59)
+        return (double)NAN;
+    if (!clock && copy[text.n < 4 ? 0 : 4] == (numbers > 1 ? '-' : 0))
+        zone = 0; /* Only "2027-01-31" and "2027" are in UTC. */
+    return zone == LOCAL ? local_time(vm, part) : time_of(part, zone);
+}
+
+static double now(js_vm_t *vm)
+{
+    return vm->host->now ? clipped(vm->host->now(vm->of_host)) : (double)NAN;
+}
+
+FUNCTION(now)
+{
+    return js_number(vm, now(vm));
+}
+
+FUNCTION(date_parse)
+{
+    return js_to_string(vm, &args[0]) ? js_number(vm, date_of(vm, js_text(vm, args[0]))) : V_NONE;
+}
+
+static double time_in(const js_vm_t *vm, val_t date)
+{
+    return js_double(vm, cell(vm, date)[WRAPPER_VALUE]);
+}
+
+/* The part of the number is its place above, and what is not a part stands behind them. */
+enum { NAME_OF_DAY = PARTS, NAME_OF_MONTH, ZONE, HOUR_OF_12, HALF_OF_DAY };
+
+static val_t date_text(js_vm_t *vm, double t, unsigned id)
+{
+    static const char form[][28] = {
+        "\1-\2-\3T\4:\5:\6.\7Z",         /* toISOString() and toJSON() */
+        "\11, \3 \12 \1 \4:\5:\6 GMT",   /* toUTCString() */
+        "\11 \12 \3 \1 \4:\5:\6 GMT\13", /* toString() */
+        "\11 \12 \3 \1",                 /* toDateString() */
+        "\22/\23/\21, \14:\5:\6 \15M",   /* toLocaleString() */
+        "\22/\23/\21",                   /* toLocaleDateString() */
+        "\14:\5:\6 \15M"                 /* toLocaleTimeString() */
+    };
+    char text[64], *to = text;
+    int32_t part[PARTS + 5];
+    const unsigned what = id - FN_date_json;
+    const int zone = id >= FN_date_text ? zone_at(vm, t) : 0;
+    if (isnan(t))
+        return id == FN_date_iso ? throw(vm, E_DATE, V_NONE)
+               : !what           ? V_NULL
+                                 : js_string(vm, "Invalid Date", 12);
+    parts_of(t + 6e4 * zone, part);
+    part[HOUR_OF_12] = (part[HOUR] + 11) % 12 + 1;
+    for (const char *p = form[what < 7 ? what : 0]; *p; p++) {
+        const int i = (*p & 15) - 1;
+        if (*p >= ' ')
+            *to++ = *p;
+        else if (i == NAME_OF_DAY || i == NAME_OF_MONTH) {
+            memcpy(to, date_names + 3 * (i == NAME_OF_DAY ? part[WEEKDAY] : 7 + part[MONTH]), 3);
+            to += 3;
+        } else if (i == HALF_OF_DAY)
+            *to++ = part[HOUR] < 12 ? 'A' : 'P';
+        else if (i == ZONE)
+            to +=
+                snprintf(to, 8, "%c%02d%02d", zone < 0 ? '-' : '+', abs(zone) / 60, abs(zone) % 60);
+        else
+            to += snprintf(to, 12, "%0*d",
+                           *p > 15 || i == HOUR_OF_12 ? 1
+                           : i == YEAR                ? 4
+                           : i == MILLI               ? 3
+                                                      : 2,
+                           (int)part[i] + (i == MONTH));
+    }
+    return js_string(vm, text, (uint32_t)(to - text));
+}
+
+FUNCTION(date_iso) /* and the other texts of a date */
+{
+    return date_text(vm, time_in(vm, args[2]), args[1] >> 8);
+}
+
+/* The arguments are parts from `part` on. False when one of them has to become a number first. What
+ * no date can have makes the year impossible. */
+static bool date_arguments(js_vm_t *vm, val_t *args, int count, int32_t *all, int at, int most)
+{
+    double x;
+    for (int i = 0; i < count && i < most; i++) {
+        if (!js_to_number(vm, &args[-i], &x))
+            return false;
+        if (!(fabs(x) < 1e9)) {
+            all[YEAR] = INT32_MIN / 2;
+            at = PARTS; /* The others go nowhere. */
+        } else
+            all[at + i] = (int32_t)x;
+    }
+    return true;
+}
+
+FUNCTION(date) /* and Date.UTC() */
+{
+    const bool utc = args[1] == NATIVE(FN_date_utc), new = vm->root[ROOT_TARGET] != V_UNDEFINED;
+    int32_t part[PARTS * 2] = {0, 0, 1};
+    double t;
+    if (!count || !(utc || new))
+        t = now(vm);
+    else if (count > 1 || utc) {
+        if (!date_arguments(vm, args, count, part, YEAR, MILLI + 1))
+            return V_NONE;
+        part[YEAR] += (unsigned)part[YEAR] < 100 ? 1900 : 0;
+        t = utc ? time_of(part, 0) : local_time(vm, part);
+    } else {
+        if (is_kind(vm, args[0], C_WRAPPER))
+            args[0] = cell(vm, args[0])[WRAPPER_VALUE];
+        if (!js_simple(vm, &args[0], HINT_DEFAULT) ||
+            (is_string(vm, args[0]) && !js_flat(vm, &args[0])))
+            return V_NONE;
+        if (is_string(vm, args[0]))
+            t = date_of(vm, js_text(vm, args[0]));
+        else if (js_to_number(vm, &args[0], &t))
+            t = clipped(t);
+        else
+            return V_NONE;
+    }
+    if (!new && !utc)
+        return date_text(vm, t, FN_date_text);
+    val_t v = js_number(vm, t);
+    return !v || utc ? v : wrapped(vm, B_DATE_PROTO, v);
+}
+
+FUNCTION(get_year) /* and the other parts, by the clock of the device and then in UTC */
+{
+    const unsigned what = (args[1] >> 8) - FN_get_year;
+    double t = time_in(vm, args[2]);
+    int32_t part[PARTS];
+    if (isnan(t))
+        return js_number(vm, t);
+    int zone = what >> 3 == 1 ? 0 : zone_at(vm, t);
+    parts_of(t + 6e4 * zone, part);
+    return from_int(what == PARTS * 2 ? -zone : part[what & 7]);
+}
+
+FUNCTION(set_year) /* and the other parts */
+{
+    const int what = (int)(args[1] >> 8) - FN_set_year;
+    int32_t part[PARTS * 2];
+    double t = time_in(vm, args[2]);
+    bool none = isnan(t);
+    parts_of(none ? 0 : t + 6e4 * zone_at(vm, t), part);
+    if (!date_arguments(vm, args, count ? count : 1, part, what,
+                        (int)js_natives[args[1] >> 8].length))
+        return V_NONE;
+    val_t v = js_number(vm, none && what ? (double)NAN : local_time(vm, part));
+    return v ? cell(vm, args[2])[WRAPPER_VALUE] = v : v;
+}
+
+FUNCTION(set_time)
+{
+    double t;
+    val_t v = js_to_number(vm, &args[0], &t) ? js_number(vm, clipped(t)) : V_NONE;
+    return v ? cell(vm, args[2])[WRAPPER_VALUE] = v : v;
+}
+
 /* --- Errors --- */
 
 FUNCTION(error)
@@ -1751,6 +2039,7 @@ static const double doubles[] = {
 static const js_fixed_t global_table[] = {
     {A_Array, FIXED_BUILTIN, KEY_HIDDEN, B_ARRAY},
     {A_Boolean, FIXED_BUILTIN, KEY_HIDDEN, B_BOOLEAN},
+    {A_Date, FIXED_BUILTIN, KEY_HIDDEN, B_DATE},
     {A_Error, FIXED_BUILTIN, KEY_HIDDEN, B_ERROR},
     {A_Function, FIXED_BUILTIN, KEY_HIDDEN, B_FUNCTION},
     {A_Infinity, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_INFINITY},
@@ -2138,6 +2427,55 @@ static const js_fixed_t promise_proto_table[] = {
     {A_then, FIXED_LIBRARY, KEY_HIDDEN, LIB_then},
     {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_Promise},
 };
+static const js_fixed_t date_table[] = {
+    {A_UTC, FIXED_NATIVE, KEY_HIDDEN, FN_date_utc},
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 7},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_Date},
+    {A_now, FIXED_NATIVE, KEY_HIDDEN, FN_now},
+    {A_parse, FIXED_NATIVE, KEY_HIDDEN, FN_date_parse},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_DATE_PROTO},
+};
+static const js_fixed_t date_proto_table[] = {
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_DATE},
+    {A_getDate, FIXED_NATIVE, KEY_HIDDEN, FN_get_day},
+    {A_getDay, FIXED_NATIVE, KEY_HIDDEN, FN_get_weekday},
+    {A_getFullYear, FIXED_NATIVE, KEY_HIDDEN, FN_get_year},
+    {A_getHours, FIXED_NATIVE, KEY_HIDDEN, FN_get_hours},
+    {A_getMilliseconds, FIXED_NATIVE, KEY_HIDDEN, FN_get_milliseconds},
+    {A_getMinutes, FIXED_NATIVE, KEY_HIDDEN, FN_get_minutes},
+    {A_getMonth, FIXED_NATIVE, KEY_HIDDEN, FN_get_month},
+    {A_getSeconds, FIXED_NATIVE, KEY_HIDDEN, FN_get_seconds},
+    {A_getTime, FIXED_NATIVE, KEY_HIDDEN, FN_number_value},
+    {A_getTimezoneOffset, FIXED_NATIVE, KEY_HIDDEN, FN_date_zone},
+    {A_getUTCDate, FIXED_NATIVE, KEY_HIDDEN, FN_get_utc_day},
+    {A_getUTCDay, FIXED_NATIVE, KEY_HIDDEN, FN_get_utc_weekday},
+    {A_getUTCFullYear, FIXED_NATIVE, KEY_HIDDEN, FN_get_utc_year},
+    {A_getUTCHours, FIXED_NATIVE, KEY_HIDDEN, FN_get_utc_hours},
+    {A_getUTCMilliseconds, FIXED_NATIVE, KEY_HIDDEN, FN_get_utc_milliseconds},
+    {A_getUTCMinutes, FIXED_NATIVE, KEY_HIDDEN, FN_get_utc_minutes},
+    {A_getUTCMonth, FIXED_NATIVE, KEY_HIDDEN, FN_get_utc_month},
+    {A_getUTCSeconds, FIXED_NATIVE, KEY_HIDDEN, FN_get_utc_seconds},
+    {A_setDate, FIXED_NATIVE, KEY_HIDDEN, FN_set_day},
+    {A_setFullYear, FIXED_NATIVE, KEY_HIDDEN, FN_set_year},
+    {A_setHours, FIXED_NATIVE, KEY_HIDDEN, FN_set_hours},
+    {A_setMilliseconds, FIXED_NATIVE, KEY_HIDDEN, FN_set_milliseconds},
+    {A_setMinutes, FIXED_NATIVE, KEY_HIDDEN, FN_set_minutes},
+    {A_setMonth, FIXED_NATIVE, KEY_HIDDEN, FN_set_month},
+    {A_setSeconds, FIXED_NATIVE, KEY_HIDDEN, FN_set_seconds},
+    {A_setTime, FIXED_NATIVE, KEY_HIDDEN, FN_set_time},
+    {A_toDateString, FIXED_NATIVE, KEY_HIDDEN, FN_date_text_date},
+    {A_toGMTString, FIXED_NATIVE, KEY_HIDDEN, FN_date_utc_text},
+    {A_toISOString, FIXED_NATIVE, KEY_HIDDEN, FN_date_iso},
+    {A_toJSON, FIXED_NATIVE, KEY_HIDDEN, FN_date_json},
+    {A_toLocaleDateString, FIXED_NATIVE, KEY_HIDDEN, FN_date_local_date},
+    {A_toLocaleString, FIXED_NATIVE, KEY_HIDDEN, FN_date_local},
+    {A_toLocaleTimeString, FIXED_NATIVE, KEY_HIDDEN, FN_date_local_time},
+    {A_toString, FIXED_NATIVE, KEY_HIDDEN, FN_date_text},
+    {A_toUTCString, FIXED_NATIVE, KEY_HIDDEN, FN_date_utc_text},
+    {A_valueOf, FIXED_NATIVE, KEY_HIDDEN, FN_number_value},
+    {A_symbol_to_primitive, FIXED_LIBRARY, KEY_HIDDEN, LIB_date_primitive},
+    {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_Date},
+};
 static const js_fixed_t symbol_proto_table[] = {
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
     {A_description, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_description},
@@ -2203,7 +2541,8 @@ static const js_fixed_t nothing_table[1];
 static const struct {
     const js_fixed_t *table;
     uint8_t count;
-    int8_t proto, call; /* -1: none */
+    int8_t proto;
+    int16_t call; /* -1: none */
 } builtins[JS_BUILTINS] = {
 #define T(table) table##_table, sizeof table##_table / sizeof *table##_table
 #define PAIR(id, name, proto, call) \
@@ -2229,6 +2568,7 @@ static const struct {
     PAIR(B_WEAK_MAP, weak_map, B_FUNCTION_PROTO, FN_weak_map),
     PAIR(B_WEAK_SET, weak_set, B_FUNCTION_PROTO, FN_weak_set),
     PAIR(B_PROMISE, promise, B_FUNCTION_PROTO, FN_promise),
+    PAIR(B_DATE, date, B_FUNCTION_PROTO, FN_date),
     PAIR(B_ERROR, error, B_FUNCTION_PROTO, FN_error),
 #define KIND(id, name) \
     [id] = {T(name), B_ERROR, FN_error}, [id + 1] = {T(name##_proto), B_ERROR_PROTO, -1}

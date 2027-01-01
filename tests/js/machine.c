@@ -31,6 +31,20 @@ static uint32_t begin_random(void *of)
     return 12345;
 }
 
+/* A time that stays, in a zone without summer time, so that Node can say the same. */
+static double now(void *of)
+{
+    (void)of;
+    return 1798797600123;
+}
+
+static int zone(void *of, int64_t utc)
+{
+    (void)of;
+    (void)utc;
+    return -180;
+}
+
 static char *source(const char *path, size_t *size)
 {
     FILE *f = fopen(path, "rb");
@@ -52,7 +66,7 @@ static char *source(const char *path, size_t *size)
 
 int main(int argc, char **argv)
 {
-    static const js_host_t host = {print, begin_random};
+    static const js_host_t host = {print, begin_random, now, zone};
     bool module = false, usage = false, fresh = false;
     uint32_t block = 160 * 1024, steps = 1000, turns = 100000;
     js_vm_t *vm = NULL;

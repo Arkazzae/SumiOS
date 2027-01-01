@@ -32,6 +32,9 @@ RegExp exec source flags global ignoreCase multiline lastIndex input match match
 startsWith endsWith trim trimStart trimEnd toLowerCase toUpperCase toLocaleLowerCase
 toLocaleUpperCase repeat substr fromCodePoint getOwnPropertySymbols isSafeInteger exp log2 log10 sin
 cos tan asin acos atan atan2 hypot imul padStart padEnd localeCompare normalize fromEntries flatMap for
+Date UTC now getTime setTime getTimezoneOffset toISOString toUTCString toGMTString toDateString toLocaleDateString toLocaleTimeString
+getFullYear getUTCFullYear getMonth getUTCMonth getDate getUTCDate getHours getUTCHours getMinutes getUTCMinutes getSeconds getUTCSeconds getMilliseconds getUTCMilliseconds getDay getUTCDay
+setFullYear setMonth setDate setHours setMinutes setSeconds setMilliseconds
 Promise resolve reject all race catch finally queueMicrotask
 Map Set WeakMap WeakSet
 JSON parse stringify toJSON
@@ -58,7 +61,7 @@ TABLES = {
         V Infinity D_INFINITY; V NaN D_NAN; C Math B_MATH; C Number B_NUMBER; C Object B_OBJECT
         C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR; C String B_STRING
         C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR; C TypeError B_TYPE_ERROR
-        C globalThis B_GLOBAL; C JSON B_JSON; C Promise B_PROMISE; L queueMicrotask soon; C Map B_MAP; C Set B_SET; C WeakMap B_WEAK_MAP; C WeakSet B_WEAK_SET; F isFinite is_finite; F isNaN is_nan; F parseFloat parse_float
+        C globalThis B_GLOBAL; C JSON B_JSON; C Date B_DATE; C Promise B_PROMISE; L queueMicrotask soon; C Map B_MAP; C Set B_SET; C WeakMap B_WEAK_MAP; C WeakSet B_WEAK_SET; F isFinite is_finite; F isNaN is_nan; F parseFloat parse_float
         F parseInt parse_int; F print print""",
     "internal": """
         F d_apply apply; F d_call invoke; F d_define set_own; F d_defineProperty define
@@ -156,6 +159,17 @@ TABLES = {
     "promise_proto": """
         C constructor B_PROMISE; L then then; L catch catch; L finally finally
         N symbol_tag Promise""",
+    "date": """
+        I length 7; N name Date; P prototype B_DATE_PROTO; F UTC date_utc; F now now
+        F parse date_parse""",
+    "date_proto": """
+        C constructor B_DATE; F getFullYear get_year; F getMonth get_month; F getDate get_day; F getHours get_hours; F getMinutes get_minutes; F getSeconds get_seconds; F getMilliseconds get_milliseconds; F getDay get_weekday; F getUTCFullYear get_utc_year; F getUTCMonth get_utc_month; F getUTCDate get_utc_day; F getUTCHours get_utc_hours; F getUTCMinutes get_utc_minutes; F getUTCSeconds get_utc_seconds; F getUTCMilliseconds get_utc_milliseconds; F getUTCDay get_utc_weekday
+        F getTimezoneOffset date_zone; F setFullYear set_year; F setMonth set_month; F setDate set_day; F setHours set_hours; F setMinutes set_minutes; F setSeconds set_seconds; F setMilliseconds set_milliseconds
+        F getTime number_value; F valueOf number_value; F setTime set_time; F toISOString date_iso
+        F toJSON date_json; F toUTCString date_utc_text; F toGMTString date_utc_text
+        F toString date_text; F toDateString date_text_date; F toLocaleString date_local
+        F toLocaleDateString date_local_date; F toLocaleTimeString date_local_time
+        L symbol_to_primitive date_primitive; N symbol_tag Date""",
     "symbol_proto": """
         C constructor B_SYMBOL; G description description; F toString symbol_text; F valueOf itself""",
 }

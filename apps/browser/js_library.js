@@ -541,3 +541,6 @@ function (all) {
 }
 //: soon A_queueMicrotask 1
 function (f) {$later(() => f())}
+
+//: date_primitive A_toPrimitive 1
+function (hint) {return hint === 'number' ? this.getTime() : this.toString()}

@@ -1,4 +1,5 @@
 // Runs scripts as a page would, with the print() of the engine.
+process.env.TZ = 'Etc/GMT+3'; // the zone of machine.c
 const vm = require('vm'), fs = require('fs');
 const text = v => typeof v === 'symbol' ? (() => { throw new TypeError('Cannot convert a Symbol value to a string') })() : `${v}`;
 let out = '';

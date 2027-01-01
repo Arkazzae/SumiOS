@@ -4,7 +4,7 @@
 L(primitive, A_d_primitive, 2,
   "(v,a){let f=v[$toPrimitive];if(f!=null){let r=$call(f,v,a);if(!$object(r))return r}else fo"
   "r(let i=0;i<2;i++){let f=(a==='string')===!i?v.toString:v.valueOf;if(typeof f==='function'"
-  "){let r=$call(f,v);if(!$object(r))return r}}$throw(29)}")
+  "){let r=$call(f,v);if(!$object(r))return r}}$throw(30)}")
 L(fields, A_d_fields, 2,
   "(o,a){for(let i=0;i<a.length;i+=2){let f=a[i+1];$define(o,a[i],f&&$call(f,o))}}")
 L(base, NAME_EMPTY, 0,
@@ -28,7 +28,7 @@ L(instance, A_d_instance, 2,
 L(list, A_d_array, 1,
   "(v){let a=[],n=v.length;for(let i=0;i<n;i++)a[i]=v[i];return a}")
 L(bind, A_bind, 1,
-  "(o,...a){let f=this;if(typeof f!=='function')$throw(12,f);return function(...b){if(new.tar"
+  "(o,...a){let f=this;if(typeof f!=='function')$throw(13,f);return function(...b){if(new.tar"
   "get)return new f(...a,...b);return $call($apply,f,o,a.length?[...a,...b]:b)}}")
 L(create, A_create, 2,
   "(a,b){let o=$make(a);return b===undefined?o:$defineAll(o,b)}")
@@ -51,7 +51,7 @@ L(filter, A_filter, 1,
   "this))a[a.length]=v}return a}")
 L(reduce, A_reduce, 1,
   "(f,v){let i=0;if(arguments.length<2){while(i<this.length&&!(i in this))i++;if(i>=this.leng"
-  "th)$throw(30);v=this[i++]}for(;i<this.length;i++)if(i in this)v=$call(f,undefined,v,this[i"
+  "th)$throw(31);v=this[i++]}for(;i<this.length;i++)if(i in this)v=$call(f,undefined,v,this[i"
   "],i,this);return v}")
 L(swap, A_d_replace, 4,
   "(a,b,c,d){let s=`${a}`,e=$global(b),f=typeof c==='function';if(e==null)b=`${b}`;else d=e;i"
@@ -124,7 +124,7 @@ L(stringify, A_stringify, 3,
   "$slice(a,0,10):'';let d=(o,k,before)=>{let v=o[k];if(v!=null&&typeof v.toJSON==='function'"
   ")v=v.toJSON(k);if(c)v=$call(f,o,k,v);if(typeof v==='string')return $quote(v);if(typeof v=="
   "='number')return v-v===0?`${v}`:'null';if(v===null||typeof v==='boolean')return`${v}`;if(t"
-  "ypeof v!=='object')return;if(b.includes(v))$throw(33);b.push(v);let e=$isArray(v),g=e?v:$i"
+  "ypeof v!=='object')return;if(b.includes(v))$throw(34);b.push(v);let e=$isArray(v),g=e?v:$i"
   "sArray(f)?f:$ownKeys(v),h=before+a,j=[];for(let i=0;i<g.length;i++){let k=e?i:g[i],l=d(v,`"
   "${k}`,h);if(e)j.push(l||'null');else if(l)j.push($quote(`${k}`)+(a?': ':':')+l)}b.pop();le"
   "t l=a&&j.length?h+j.join(`,${h}`)+before:j.join();return e?`[${l}]`:`{${l}}`};return d({''"
@@ -162,13 +162,13 @@ L(pairs, A_entries, 0,
 L(each, A_forEach, 1,
   "(f,o){for(let e of $walk(this,2))$call(f,o,e[1],e[0],this)}")
 L(promise, A_Promise, 1,
-  "(f){if(typeof f!=='function')$throw(12,f);this.#$w=[];$begin(this,f)}")
+  "(f){if(typeof f!=='function')$throw(13,f);this.#$w=[];$begin(this,f)}")
 L(begin, A_d_begin, 3,
   "(p,f,o){let a=true;let b=state=>v=>{if(a)a=false,$settle(p,state,v)};try{$call(f,o,b(1),b("
   "2))}catch(e){b(2)(e)}}")
 L(settle, A_d_settle, 3,
   "(p,a,v){if(a<2&&v!==null&&(typeof v==='object'||typeof v==='function'))try{let f=v===p?$th"
-  "row(33):v.then;if(typeof f==='function')return $later(()=>$begin(p,f,v))}catch(e){a=2;v=e}"
+  "row(34):v.then;if(typeof f==='function')return $later(()=>$begin(p,f,v))}catch(e){a=2;v=e}"
   "let b=p.#$w;p.#$s=a;p.#$v=v;for(let i=0;i<b.length;i++)$later(b[i]);p.#$w=[]}")
 L(wait, A_d_wait, 0,
   "(){let p={__proto__:$Promise.prototype};p.#$w=[];return p}")
@@ -191,4 +191,6 @@ L(race, A_race, 1,
   "(a){return new $Promise((ok,no)=>{for(let p of a)$resolve(p).then(ok,no)})}")
 L(soon, A_queueMicrotask, 1,
   "(f){$later(()=>f())}")
+L(date_primitive, A_toPrimitive, 1,
+  "(a){return a==='number'?this.getTime():this.toString()}")
 /* clang-format on */

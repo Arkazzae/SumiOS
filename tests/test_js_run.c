@@ -43,7 +43,21 @@ static uint32_t begin_random(void *out)
     return 1;
 }
 
-static const js_host_t host = {print, begin_random};
+/* As in tests/js/machine.c, where Node says the same. */
+static double now(void *out)
+{
+    (void)out;
+    return 1798797600123;
+}
+
+static int zone(void *out, int64_t utc)
+{
+    (void)out;
+    (void)utc;
+    return -180;
+}
+
+static const js_host_t host = {print, begin_random, now, zone};
 
 /* What a script prints, and then with ! how it failed. For the caller. */
 static char *ran(const char *src, size_t size, uint32_t bytes, uint32_t turns)
@@ -220,6 +234,7 @@ int main(void)
     test_cases("json");
     test_cases("collections");
     test_cases("promise");
+    test_cases("date");
     test_hostile();
     test_nested();
     TEST_END();

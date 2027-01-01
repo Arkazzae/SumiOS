@@ -194,7 +194,7 @@ enum {
     B_GLOBAL, B_INTERNAL, B_MATH, B_JSON, B_ITERATOR_PROTO, B_CURSOR_PROTO, B_GENERATOR_PROTO,
     B_OBJECT, B_OBJECT_PROTO, B_FUNCTION, B_FUNCTION_PROTO, B_ARRAY, B_ARRAY_PROTO,
     B_STRING, B_STRING_PROTO, B_NUMBER, B_NUMBER_PROTO, B_BOOLEAN, B_BOOLEAN_PROTO,
-    B_SYMBOL, B_SYMBOL_PROTO, B_REGEXP, B_REGEXP_PROTO, B_MAP, B_MAP_PROTO, B_SET, B_SET_PROTO, B_WEAK_MAP, B_WEAK_MAP_PROTO, B_WEAK_SET, B_WEAK_SET_PROTO, B_PROMISE, B_PROMISE_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
+    B_SYMBOL, B_SYMBOL_PROTO, B_REGEXP, B_REGEXP_PROTO, B_MAP, B_MAP_PROTO, B_SET, B_SET_PROTO, B_WEAK_MAP, B_WEAK_MAP_PROTO, B_WEAK_SET, B_WEAK_SET_PROTO, B_PROMISE, B_PROMISE_PROTO, B_DATE, B_DATE_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
     B_RANGE_ERROR, B_RANGE_ERROR_PROTO, B_REFERENCE_ERROR, B_REFERENCE_ERROR_PROTO,
     B_SYNTAX_ERROR, B_SYNTAX_ERROR_PROTO, JS_BUILTINS
 };
@@ -416,6 +416,10 @@ uint32_t js_print_number(double x, char *out); /* at most 32 bytes */
 double js_read_number(js_text_t text);         /* as Number(text) */
 const char *js_read_digits(const char *p, const char *end, double *x);
 const char *js_read_base(const char *p, const char *end, int base, double *x);
+static inline bool is_digit(char c)
+{
+    return c >= '0' && c <= '9';
+}
 const char *js_skip_space(const char *p, const char *end);
 const char *js_space_before(const char *p, const char *end);
 uint32_t js_utf8(uint32_t code, char *out);
