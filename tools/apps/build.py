@@ -448,6 +448,9 @@ def build(folder, out):
     gated = folder == ROOT / "apps/browser"
     if fast:
         extra.append("-DGBA_IRAM")
+    # What runs scripts in the browser has to be small, so its jumps go to where nothing is padded.
+    # js_run.c keeps the padding, as the machine in it jumps at every step.
+    packed = [p for p in folder.glob("js*.c") if p.name != "js_run.c"] if gated else []
     objects = []
     for source in sources:
         prefix = core.name + "-" if core and source.parent == core / "src" else ""
@@ -456,6 +459,8 @@ def build(folder, out):
         hot = fast and prefix and source.name in ("cpu.c", "machine.c", "bus.c")
         obj = work / (prefix + source.name + ("-iram.o" if hot else ".o"))
         command = [CC, *CFLAGS, *([] if gated else ["-mlongcalls"]), *extra, f"-I{SDK}", f"-I{work}"]
+        if source in packed:
+            command.append("-Wa,--no-target-align")
         if hot and source.name == "cpu.c":
             assembly = work / "dispatch.s"
             run([*command, "-S", str(source), "-o", str(assembly)], "compiling cpu.c")

@@ -1,6 +1,6 @@
 # The machine that runs scripts
 
-Runs JavaScript in one block of memory that the caller gives, in [js_run.c](js_run.c), [js_code.c](js_code.c), [js_heap.c](js_heap.c), [js_object.c](js_object.c), [js_lib.c](js_lib.c) and [js_regex.c](js_regex.c), on top of [our own parser](js.md). **The app does not call it yet.** It has the language and the part of the library that pages use, with regular expressions, dates, JSON, `Map`, `Set` and promises. There is no `document` yet. With the parser it makes the package 99,728 bytes larger.
+Runs JavaScript in one block of memory that the caller gives, in [js_run.c](js_run.c), [js_code.c](js_code.c), [js_heap.c](js_heap.c), [js_object.c](js_object.c), [js_lib.c](js_lib.c) and [js_regex.c](js_regex.c), on top of [our own parser](js.md). **The app does not call it yet.** It has the language and the part of the library that pages use, with regular expressions, dates, JSON, `Map`, `Set` and promises. There is no `document` yet. With the parser it makes the package 98,140 bytes larger.
 
 ```c
 static const js_host_t host = {print, random, now, zone}; /* each can be NULL */
@@ -80,9 +80,10 @@ A package has at most 256 KB, so the engine is built for size. Bytes that it add
 | `Date` | +4,452 |
 | `encodeURIComponent` and its family | +1,036 |
 | Short calls of the builder, more options of the compiler and shorter texts | -9,524 |
-| **Now** | **99,728** |
+| No padding in front of what gets jumped to | -1,588 |
+| **Now** | **98,140** |
 
-[js_small.h](js_small.h) holds the options for every file of the engine. What is behind it in a file is built for size. The steps themselves, further down in `js_run.c`, are not. A file without it works, but takes more bytes.
+[js_small.h](js_small.h) holds the options for every file of the engine. What is behind it in a file is built for size. The steps themselves, further down in `js_run.c`, are not. A file without it works, but takes more bytes. The builder leaves out the padding in front of what gets jumped to, in all files of the engine but `js_run.c`. There it would save another 500 bytes, but the chip may need one more cycle for a jump to where no word begins, and the machine jumps at every step.
 
 ## Limits
 
