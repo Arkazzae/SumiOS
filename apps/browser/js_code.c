@@ -732,7 +732,7 @@ static double number_of(const maker_t *c, uint32_t n)
 static bool is_big(const maker_t *c, uint32_t n)
 {
     const char *p = c->src + c->node[n].at;
-    return js_name(p)[-1] == 'n';
+    return js_name(p + (*p == '.'))[-1] == 'n'; /* Not that of `return.5`. */
 }
 
 static void wait_values(maker_t *c, uint32_t n, uint32_t count, int what)

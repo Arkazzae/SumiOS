@@ -33,3 +33,4 @@ print(parseInt('12abc'), parseInt('0x1F'), parseInt('z', 36), parseInt(''), pars
 print(0.1, 0.7 + 0.1, 1.005 * 1000, 4.35 * 100, 1.1 + 2.2, 123e-20, 1e300 * 10, 0.000001, 0.0000001, 123456789.123456789, 4.9e-324, 2.2250738585072014e-308);
 print(Math.round(2.5), Math.round(-2.5), Math.round(-0.2), Math.max(), Math.min(1, 2, -3), Math.max(1, NaN, 3), Math.floor(-1.5), Math.trunc(-1.5), Math.sign(-3), Math.abs(-5.5), Math.sqrt(2), Math.pow(2, 0.5), Math.PI, Math.E);
 print([-0,0,-0.2,-0.5,-0.50001,0.49999999999999994,0.5,-1.5,2.5,1e300,NaN,4503599627370497,-4503599627370495.5].map(x => 1/Math.round(x)), [-0,-0.7,0.2].map(x => 1/Math.trunc(x)), [-0.2,-0].map(x=>1/Math.ceil(x)), 1/Math.sign(-0), 1/Math.max(-0,0), 1/Math.min(0,-0), 1/Math.abs(-0), 1/Math.floor(-0));
+print([2, 1].map(function (x) {return.5 * x}).join(), (() => {return-.5})(), typeof.5, (function () {return.5.toFixed(0)})());
