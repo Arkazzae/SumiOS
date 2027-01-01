@@ -519,6 +519,12 @@ static bool edge(const match_t *m, uint32_t at)
     return at < m->size && is_word((uint8_t)m->text[at]);
 }
 
+/* For ^ and $ with the flag m. The two line ends outside ASCII are none here. */
+static bool ends_line(const match_t *m, uint32_t at)
+{
+    return m->flags & JS_RE_LINES && (m->text[at] == '\n' || m->text[at] == '\r');
+}
+
 typedef enum { NOT_FOUND, FOUND, NO_ROOM } went_t;
 
 static went_t match(match_t *m, bool option)
@@ -565,11 +571,11 @@ static went_t match(match_t *m, bool option)
             break;
         case '^':
             m->q++;
-            well = !m->at || (m->flags & JS_RE_LINES && m->text[m->at - 1] == '\n');
+            well = !m->at || ends_line(m, m->at - 1);
             break;
         case '$':
             m->q++;
-            well = m->at == m->size || (m->flags & JS_RE_LINES && m->text[m->at] == '\n');
+            well = m->at == m->size || ends_line(m, m->at);
             break;
         case '\\':
             if ((m->q[1] | 32) == 'b') {
