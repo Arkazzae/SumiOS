@@ -29,11 +29,14 @@ setPrototypeOf shift sign slice some sort splice split sqrt string substring sym
 toLocaleString toPrimitive toString toStringTag trunc true undefined unshift value valueOf values
 window writable size add delete clear then document
 RegExp exec source flags global ignoreCase multiline lastIndex input match matchAll replaceAll search
+startsWith endsWith trim trimStart trimEnd toLowerCase toUpperCase toLocaleLowerCase
+toLocaleUpperCase repeat substr fromCodePoint getOwnPropertySymbols isSafeInteger exp log2 log10 sin
+cos tan asin acos atan atan2 hypot imul padStart padEnd localeCompare normalize fromEntries flatMap for
 """.split()
 words = [w for w in words if len(w) > 1]
 internal = """
 apply array call copy define defineAll defineProperty fields gather hasInstance instance join keys make object
-others primitive throw toPrimitive exec global fill replace findAll RegExp values slice
+others primitive throw toPrimitive exec global fill replace findAll RegExp values slice seek list iterator isArray min pad
 """.split()
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
@@ -58,11 +61,14 @@ TABLES = {
         S d_hasInstance symbol_has_instance; F d_join joining; F d_keys all_keys; F d_make create
         F d_object is_object; S d_toPrimitive symbol_to_primitive
         F d_throw throw; F d_exec exec_from; F d_global goes_over; F d_fill fill; L d_replace swap
-        L d_findAll find_all; C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut""",
+        L d_findAll find_all; C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut; L d_seek seek
+        L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min; L d_pad pad""",
     "math": """
         D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V LOG10E D_LOG10E; V LOG2E D_LOG2E; V PI D_PI
         V SQRT1_2 D_SQRT1_2; V SQRT2 D_SQRT2; F abs abs; F ceil ceil; F floor floor; F max max
-        F min min; F pow pow; F random random; F round round; F sign sign; F sqrt sqrt; F trunc trunc""",
+        F min min; F pow pow; F random random; F round round; F sign sign; F sqrt sqrt; F trunc trunc
+        F exp exp; F log log; F log2 log2; F log10 log10; F sin sin; F cos cos; F tan tan; F asin asin
+        F acos acos; F atan atan; F atan2 atan2; F hypot hypot; F imul imul""",
     "iterator_proto": "F symbol_iterator itself",
     "cursor_proto": "F next next",
     "object": """
@@ -70,7 +76,9 @@ TABLES = {
         L entries entries; F freeze freeze; F getOwnPropertyDescriptor describe
         F getOwnPropertyNames names; F getPrototypeOf get_proto; F hasOwn has_own
         F isFrozen is_frozen; F keys keys; I length 1; N name Object; P prototype B_OBJECT_PROTO
-        F setPrototypeOf set_proto; L values values""",
+        F setPrototypeOf set_proto; L values values
+        F getOwnPropertySymbols symbols; F isExtensible is_extensible; F isSealed is_frozen
+        F seal first; F preventExtensions first; L fromEntries from_entries""",
     "object_proto": """
         G __proto__ proto; C constructor B_OBJECT; F hasOwnProperty has_own_property
         F isPrototypeOf is_proto_of; F propertyIsEnumerable is_enumerable
@@ -78,34 +86,41 @@ TABLES = {
     "function": "I length 1; N name Function; P prototype B_FUNCTION_PROTO",
     "function_proto": """
         F apply apply; L bind bind; F call call; C constructor B_FUNCTION; F toString function_text""",
-    "array": "F isArray is_array; I length 1; N name Array; P prototype B_ARRAY_PROTO",
+    "array": "F isArray is_array; L from from; L of of; I length 1; N name Array; P prototype B_ARRAY_PROTO",
     "array_proto": """
         F concat concat; C constructor B_ARRAY; F entries array_entries; L filter filter
         L forEach for_each; F includes includes; F indexOf index_of; F join join; F keys array_keys
-        L map map; F pop pop; F push push; L reduce reduce; F reverse reverse; F shift shift
+        L map map; F pop pop; L some some; L every every; L find find; L findIndex find_index
+        L lastIndexOf last_index_of; L sort sort; L fill fill; L flat flat; L flatMap flat_map; L at at
+         F push push; L reduce reduce; F reverse reverse; F shift shift
         F slice slice; F splice splice; F toString array_text; F unshift unshift
         F values array_values; F symbol_iterator array_values""",
     "string": """
-        F fromCharCode from_char_code; I length 1; N name String; P prototype B_STRING_PROTO""",
+        F fromCharCode from_char_code; F fromCodePoint from_code_point; I length 1; N name String; P prototype B_STRING_PROTO""",
     "string_proto": """
         F charAt char_at; F charCodeAt char_code_at; C constructor B_STRING; F indexOf string_index_of
         F slice string_slice; F split split; F substring substring; F toString string_text
         L replace replace; L replaceAll replace_all; L match match; L matchAll match_all
         L search search
+        F includes string_includes; F startsWith starts_with; F endsWith ends_with
+        F lastIndexOf string_last_index_of; F trim trim; F trimStart trim_start; F trimEnd trim_end
+        F toLowerCase lower; F toUpperCase upper; F toLocaleLowerCase lower; F toLocaleUpperCase upper
+        F repeat repeat; F concat string_concat; F substr substr; L at at; L padStart pad_start
+        L padEnd pad_end; L localeCompare compare; F normalize string_text
         F valueOf string_text; F symbol_iterator string_values""",
     "number": """
         V EPSILON D_EPSILON; V MAX_SAFE_INTEGER D_MAX_SAFE; V MAX_VALUE D_MAX
         V MIN_SAFE_INTEGER D_MIN_SAFE; V MIN_VALUE D_MIN; V NEGATIVE_INFINITY D_NEGATIVE; V NaN D_NAN
         V POSITIVE_INFINITY D_INFINITY; F isFinite number_is_finite; F isInteger is_integer
-        F isNaN number_is_nan; I length 1; N name Number; F parseFloat parse_float
+        F isNaN number_is_nan; F isSafeInteger is_safe; I length 1; N name Number; F parseFloat parse_float
         F parseInt parse_int; P prototype B_NUMBER_PROTO""",
     "number_proto": """
-        C constructor B_NUMBER; F toString number_text; F valueOf number_value""",
+        C constructor B_NUMBER; F toString number_text; F toFixed to_fixed; F toLocaleString number_text; F valueOf number_value""",
     "boolean": "I length 1; N name Boolean; P prototype B_BOOLEAN_PROTO",
     "boolean_proto": """
         C constructor B_BOOLEAN; F toString boolean_text; F valueOf boolean_value""",
     "symbol": """
-        S hasInstance symbol_has_instance; S iterator symbol_iterator; I length 0; N name Symbol
+        S hasInstance symbol_has_instance; F for symbol_for; S iterator symbol_iterator; I length 0; N name Symbol
         P prototype B_SYMBOL_PROTO; S toPrimitive symbol_to_primitive; S toStringTag symbol_tag""",
     "regexp": "I length 2; N name RegExp; P prototype B_REGEXP_PROTO",
     "regexp_proto": """
@@ -192,7 +207,7 @@ def write_tables(ids):
         f.write(source[:begin] + "/* tables */\n" + "\n".join(out) + "\n" + source[end:])
 
 
-TOKEN = re.compile(r"""(?P<space>\s+|//[^\n]*)|(?P<word>[\w$]+)|(?P<text>'(?:[^'\\]|\\.)*')|
+TOKEN = re.compile(r"""(?P<space>\s+|//[^\n]*)|(?P<word>[\w$#]+)|(?P<text>'(?:[^'\\]|\\.)*')|
     (?P<sign>\.\.\.|=>|[=!]==?|[<>]=|&&|\|\||\?\?|\+\+|--|[-+*|&^/%]=|<<|>>>?|[`{}()\[\];,<>+\-*/%&|^!~?:=.])""", re.X)
 
 
@@ -222,7 +237,7 @@ def short(code):
         elif t in ("function", "catch") and tokens[i + 1] == "(":
             j = i + 2
             while tokens[j] != ")":
-                if word.match(tokens[j]):
+                if word.match(tokens[j]) and tokens[j] != "this" and tokens[j - 1] != ".":
                     own.append(tokens[j])
                 j += 1
     own = list(dict.fromkeys(own))

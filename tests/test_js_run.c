@@ -216,6 +216,7 @@ int main(void)
     test_cases("objects");
     test_cases("errors");
     test_cases("regex");
+    test_cases("library");
     test_hostile();
     test_nested();
     TEST_END();

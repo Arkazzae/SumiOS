@@ -5,6 +5,7 @@
 #include "js_vm.h"
 #include <float.h>
 #include <math.h>
+#include <stdio.h>
 
 #ifdef __XTENSA__ /* see "Size" in js_engine.md */
 #pragma GCC optimize("Os")
@@ -133,8 +134,9 @@ FUNCTION(is_nan)
     if (id > FN_is_finite)
         x = js_double(vm, args[0]);
     return BOOL(id == FN_is_nan || id == FN_number_is_nan ? isnan(x)
-                : id == FN_is_integer                     ? isfinite(x) && x == floor(x)
-                                                          : isfinite(x));
+                : id == FN_is_safe    ? x == floor(x) && fabs(x) <= 9007199254740991.0
+                : id == FN_is_integer ? isfinite(x) && x == floor(x)
+                                      : isfinite(x));
 }
 
 /* $throw(number of an error, value) */
@@ -189,9 +191,10 @@ FUNCTION(keys)
     return keys_of(vm, args[0], 0);
 }
 
-FUNCTION(names)
+FUNCTION(names) /* and getOwnPropertySymbols() */
 {
-    return keys_of(vm, args[0], KEYS_HIDDEN);
+    return keys_of(vm, args[0],
+                   args[1] == NATIVE(FN_symbols) ? KEYS_HIDDEN | KEYS_SYMBOLS : KEYS_HIDDEN);
 }
 
 /* With the symbols, for copies. */
@@ -349,10 +352,16 @@ FUNCTION(freeze)
     return v;
 }
 
-FUNCTION(is_frozen)
+FUNCTION(is_frozen) /* and isExtensible() */
 {
     val_t v = args[0];
-    return BOOL(!is_object(vm, v) || *cell(vm, v) & HEAD_BIT);
+    bool frozen = !is_object(vm, v) || *cell(vm, v) & HEAD_BIT;
+    return BOOL(frozen == (args[1] == NATIVE(FN_is_frozen)));
+}
+
+FUNCTION(first) /* What seal() and preventExtensions() do here. */
+{
+    return args[0];
 }
 
 /* Object.hasOwn(o, k), o.hasOwnProperty(k) and o.propertyIsEnumerable(k) */
@@ -867,19 +876,20 @@ FUNCTION(string)
     return new ? wrapped(vm, B_STRING_PROTO, v) : v;
 }
 
-FUNCTION(from_char_code)
+FUNCTION(from_char_code) /* and fromCodePoint() */
 {
+    const uint32_t most = args[1] == NATIVE(FN_from_char_code) ? 0xffff : 0x1fffff;
     double x;
     for (int i = 0; i < count; i++)
-        if (!is_int(args[-i]) &&
-            (!js_to_number(vm, &args[-i], &x) || !(args[-i] = from_int(js_bits(x) & 0xffff))))
+        if (!is_int(args[-i]) && (!js_to_number(vm, &args[-i], &x) ||
+                                  !(args[-i] = from_int(js_bits(x) & (int32_t)most))))
             return V_NONE;
-    uint32_t *all = js_bytes(vm, C_STRING, 3 * (uint32_t)count), n = 0;
+    uint32_t *all = js_bytes(vm, C_STRING, 4 * (uint32_t)count), n = 0;
     if (!all)
         return V_NONE;
     char *to = (char *)(all + 1);
     for (int i = 0; i < count; i++) {
-        uint32_t code = (uint32_t)to_int(args[-i]) & 0xffff;
+        uint32_t code = (uint32_t)to_int(args[-i]) & most;
         uint32_t low = i + 1 < count ? (uint32_t)to_int(args[-i - 1]) & 0xffff : 0;
         if (code >= 0xd800 && code < 0xdc00 && low >= 0xdc00 && low < 0xe000) {
             code = 0x10000 + ((code - 0xd800) << 10) + (low - 0xdc00);
@@ -947,32 +957,107 @@ static const char *find_text(const js_vm_t *vm, const char *p, const char *end, 
     return NULL;
 }
 
-FUNCTION(string_index_of)
+FUNCTION(string_index_of) /* includes(), startsWith(), endsWith() and lastIndexOf() */
 {
+    const unsigned id = args[1] >> 8;
     uint32_t from;
     if (!js_to_string(vm, &args[0]))
         return V_NONE;
     uint32_t n = js_length(vm, args[2]);
     if (is_int(args[-1]) && to_int(args[-1]) < 0)
         args[-1] = from_int(0);
-    if (!place_argument(vm, args, 1, n, 0, &from))
+    if (!place_argument(vm, args, 1, n, id >= FN_ends_with ? n : 0, &from))
         return V_NONE;
     js_text_t t = js_text(vm, args[2]), what = js_text(vm, args[0]);
     vm->charge += (int32_t)(t.n / 64);
-    const char *at = find_text(vm, t.p + js_byte_of(vm, args[2], from), t.p + t.n, what);
-    return from_int(at ? (int32_t)js_units(vm, args[2], (uint32_t)(at - t.p)) : -1);
+    const char *p = t.p + js_byte_of(vm, args[2], from), *const end = t.p + t.n, *at = NULL;
+    if (id == FN_starts_with || id == FN_ends_with) {
+        uint32_t room = (uint32_t)(id == FN_ends_with ? p - t.p : end - p);
+        p -= id == FN_ends_with ? what.n : 0;
+        return BOOL(room >= what.n && !memcmp(p, what.p, what.n));
+    }
+    if (id == FN_string_last_index_of)
+        for (const char *next = t.p; (next = find_text(vm, next, end, what)) && next <= p; next++)
+            at = next;
+    else
+        at = find_text(vm, p, end, what);
+    return id == FN_string_includes
+               ? BOOL(at)
+               : from_int(at ? (int32_t)js_units(vm, args[2], (uint32_t)(at - t.p)) : -1);
 }
 
-FUNCTION(string_slice) /* and $slice(s, from, to) */
+FUNCTION(string_slice) /* substr(), and $slice(s, from, to) */
 {
     uint32_t from, to;
+    double x;
     const bool given = args[1] == NATIVE(FN_cut);
     val_t text = args[given ? 0 : 2];
     uint32_t n = js_length(vm, text);
-    if (!place_argument(vm, args - given, 0, n, 0, &from) ||
-        !place_argument(vm, args - given, 1, n, n, &to))
+    if (!place_argument(vm, args - given, 0, n, 0, &from))
+        return V_NONE;
+    if (args[1] == NATIVE(FN_substr) && args[-1] != V_UNDEFINED) {
+        if (!js_to_number(vm, &args[-1], &x))
+            return V_NONE;
+        to = x > 0 ? x < n - from ? from + (uint32_t)x : n : from;
+    } else if (!place_argument(vm, args - given, 1, n, n, &to))
         return V_NONE;
     return js_slice(vm, text, from, to);
+}
+
+FUNCTION(trim) /* trimStart() and trimEnd() */
+{
+    js_text_t t = js_text(vm, args[2]);
+    const char *p = t.p, *end = p + t.n, *before;
+    if (args[1] != NATIVE(FN_trim_end))
+        p = js_skip_space(p, end);
+    if (args[1] != NATIVE(FN_trim_start))
+        while (end > p && (before = js_space_before(p, end)) != end)
+            end = before;
+    return js_string(vm, p, (uint32_t)(end - p));
+}
+
+FUNCTION(lower) /* and toUpperCase() */
+{
+    js_text_t t = js_text(vm, args[2]);
+    const char *p = t.p, *const end = p + t.n;
+    uint32_t *all = js_bytes(vm, C_STRING, t.n);
+    if (!all)
+        return V_NONE;
+    for (char *to = (char *)(all + 1), text[4]; p < end;) {
+        const char *from = p;
+        uint32_t size = js_utf8(js_case(js_letter_at(&p), args[1] == NATIVE(FN_upper)), text);
+        p = p < end ? p : end;
+        /* A page can have any bytes, and what is no letter stays. */
+        memcpy(to, size == (uint32_t)(p - from) ? text : from, (size_t)(p - from));
+        to += p - from;
+    }
+    vm->charge += (int32_t)t.n / 4;
+    return js_cut(vm, all, (char *)(all + 1), t.n);
+}
+
+FUNCTION(repeat)
+{
+    double x;
+    js_text_t t = js_text(vm, args[2]);
+    if (!js_to_number(vm, &args[0], &x))
+        return V_NONE;
+    if (x < 0 || x * t.n > vm->size)
+        return throw(vm, E_RANGE, V_NONE);
+    uint32_t n = (uint32_t)(x > 0 && t.n ? x : 0), *all = js_bytes(vm, C_STRING, n * t.n);
+    for (uint32_t i = 0; i < n && all; i++)
+        memcpy((char *)(all + 1) + i * t.n, t.p, t.n);
+    return all ? js_cut(vm, all, (char *)(all + 1), n * t.n) : V_NONE;
+}
+
+FUNCTION(string_concat)
+{
+    val_t all = args[2];
+    for (int i = 0; i < count; i++)
+        if (!js_to_string(vm, &args[-i]))
+            return V_NONE;
+    for (int i = 0; i < count && all; i++)
+        all = js_concat(vm, all, args[-i]);
+    return all;
 }
 
 FUNCTION(substring)
@@ -1098,6 +1183,26 @@ FUNCTION(number_text)
     return in_base(vm, x, (unsigned)base);
 }
 
+FUNCTION(to_fixed)
+{
+    char text[128];
+    val_t v = inside(vm, args[2]);
+    double digits = 0;
+    if (args[0] != V_UNDEFINED && !js_to_number(vm, &args[0], &digits))
+        return V_NONE;
+    if (!is_number(vm, v) || !(digits >= 0 && digits <= 100))
+        return throw(vm, E_RANGE, V_NONE);
+    double x = js_double(vm, v), half = x;
+    if (!(fabs(x) < 1e21))
+        return js_string(vm, text, js_print_number(x, text));
+    for (int i = (int)digits; i >= 0; i--)
+        half *= 2;
+    /* Just in the middle between two, where C goes to the even one. */
+    if (half == floor(half) && fmod(half, 2) != 0)
+        x *= 1 + DBL_EPSILON;
+    return js_string(vm, text, (uint32_t)snprintf(text, sizeof text, "%.*f", (int)digits, x + 0));
+}
+
 FUNCTION(number_value)
 {
     val_t v = inside(vm, args[2]);
@@ -1127,6 +1232,15 @@ FUNCTION(symbol)
     if (args[0] == V_UNDEFINED)
         return js_symbol(vm, NAME(NAME_EMPTY));
     return js_to_string(vm, &args[0]) ? js_symbol(vm, args[0]) : V_NONE;
+}
+
+FUNCTION(symbol_for)
+{
+    if (!js_to_string(vm, &args[0]))
+        return V_NONE;
+    js_text_t t = js_text(vm, args[0]);
+    val_t v = js_intern(vm, t.p, t.n, ~0u, NAME_SHARED | NAME_IS_SYMBOL);
+    return v ? v | V_SYMBOL : v;
 }
 
 FUNCTION(symbol_text)
@@ -1359,17 +1473,22 @@ static double absolute(double x)
 
 FUNCTION(abs)
 {
-    static double (*const of[])(double) = {absolute, ceil, floor, rounded, trunc, sign_of, sqrt};
+    static double (*const of[])(double) = {absolute, ceil, floor, rounded, trunc, sign_of,
+                                           sqrt,     exp,  log,   log2,    log10, sin,
+                                           cos,      tan,  asin,  acos,    atan};
     double x;
     return js_to_number(vm, &args[0], &x) ? js_number(vm, of[(args[1] >> 8) - FN_abs](x)) : V_NONE;
 }
 
 FUNCTION(pow)
 {
+    static double (*const of[])(double, double) = {js_power, atan2, hypot};
     double x, y;
     if (!js_to_number(vm, &args[0], &x) || !js_to_number(vm, &args[-1], &y))
         return V_NONE;
-    return js_number(vm, js_power(x, y));
+    return js_number(vm, args[1] == NATIVE(FN_imul)
+                             ? (int32_t)((uint32_t)js_bits(x) * (uint32_t)js_bits(y))
+                             : of[(args[1] >> 8) - FN_pow](x, y));
 }
 
 FUNCTION(max)
@@ -1499,11 +1618,17 @@ static const js_fixed_t internal_table[] = {
     {A_d_findAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_find_all},
     {A_d_global, FIXED_NATIVE, KEY_HIDDEN, FN_goes_over},
     {A_d_hasInstance, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_has_instance},
+    {A_d_isArray, FIXED_NATIVE, KEY_HIDDEN, FN_is_array},
+    {A_d_iterator, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_iterator},
     {A_d_join, FIXED_NATIVE, KEY_HIDDEN, FN_joining},
     {A_d_keys, FIXED_NATIVE, KEY_HIDDEN, FN_all_keys},
+    {A_d_list, FIXED_LIBRARY, KEY_HIDDEN, LIB_list},
     {A_d_make, FIXED_NATIVE, KEY_HIDDEN, FN_create},
+    {A_d_min, FIXED_NATIVE, KEY_HIDDEN, FN_min},
     {A_d_object, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
+    {A_d_pad, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad},
     {A_d_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
+    {A_d_seek, FIXED_LIBRARY, KEY_HIDDEN, LIB_seek},
     {A_d_slice, FIXED_NATIVE, KEY_HIDDEN, FN_cut},
     {A_d_throw, FIXED_NATIVE, KEY_HIDDEN, FN_throw},
     {A_d_toPrimitive, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_to_primitive},
@@ -1519,15 +1644,28 @@ static const js_fixed_t math_table[] = {
     {A_SQRT1_2, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_SQRT1_2},
     {A_SQRT2, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_SQRT2},
     {A_abs, FIXED_NATIVE, KEY_HIDDEN, FN_abs},
+    {A_acos, FIXED_NATIVE, KEY_HIDDEN, FN_acos},
+    {A_asin, FIXED_NATIVE, KEY_HIDDEN, FN_asin},
+    {A_atan, FIXED_NATIVE, KEY_HIDDEN, FN_atan},
+    {A_atan2, FIXED_NATIVE, KEY_HIDDEN, FN_atan2},
     {A_ceil, FIXED_NATIVE, KEY_HIDDEN, FN_ceil},
+    {A_cos, FIXED_NATIVE, KEY_HIDDEN, FN_cos},
+    {A_exp, FIXED_NATIVE, KEY_HIDDEN, FN_exp},
     {A_floor, FIXED_NATIVE, KEY_HIDDEN, FN_floor},
+    {A_hypot, FIXED_NATIVE, KEY_HIDDEN, FN_hypot},
+    {A_imul, FIXED_NATIVE, KEY_HIDDEN, FN_imul},
+    {A_log, FIXED_NATIVE, KEY_HIDDEN, FN_log},
+    {A_log10, FIXED_NATIVE, KEY_HIDDEN, FN_log10},
+    {A_log2, FIXED_NATIVE, KEY_HIDDEN, FN_log2},
     {A_max, FIXED_NATIVE, KEY_HIDDEN, FN_max},
     {A_min, FIXED_NATIVE, KEY_HIDDEN, FN_min},
     {A_pow, FIXED_NATIVE, KEY_HIDDEN, FN_pow},
     {A_random, FIXED_NATIVE, KEY_HIDDEN, FN_random},
     {A_round, FIXED_NATIVE, KEY_HIDDEN, FN_round},
     {A_sign, FIXED_NATIVE, KEY_HIDDEN, FN_sign},
+    {A_sin, FIXED_NATIVE, KEY_HIDDEN, FN_sin},
     {A_sqrt, FIXED_NATIVE, KEY_HIDDEN, FN_sqrt},
+    {A_tan, FIXED_NATIVE, KEY_HIDDEN, FN_tan},
     {A_trunc, FIXED_NATIVE, KEY_HIDDEN, FN_trunc},
 };
 static const js_fixed_t iterator_proto_table[] = {
@@ -1543,15 +1681,21 @@ static const js_fixed_t object_table[] = {
     {A_defineProperty, FIXED_NATIVE, KEY_HIDDEN, FN_define},
     {A_entries, FIXED_LIBRARY, KEY_HIDDEN, LIB_entries},
     {A_freeze, FIXED_NATIVE, KEY_HIDDEN, FN_freeze},
+    {A_fromEntries, FIXED_LIBRARY, KEY_HIDDEN, LIB_from_entries},
     {A_getOwnPropertyDescriptor, FIXED_NATIVE, KEY_HIDDEN, FN_describe},
     {A_getOwnPropertyNames, FIXED_NATIVE, KEY_HIDDEN, FN_names},
+    {A_getOwnPropertySymbols, FIXED_NATIVE, KEY_HIDDEN, FN_symbols},
     {A_getPrototypeOf, FIXED_NATIVE, KEY_HIDDEN, FN_get_proto},
     {A_hasOwn, FIXED_NATIVE, KEY_HIDDEN, FN_has_own},
+    {A_isExtensible, FIXED_NATIVE, KEY_HIDDEN, FN_is_extensible},
     {A_isFrozen, FIXED_NATIVE, KEY_HIDDEN, FN_is_frozen},
+    {A_isSealed, FIXED_NATIVE, KEY_HIDDEN, FN_is_frozen},
     {A_keys, FIXED_NATIVE, KEY_HIDDEN, FN_keys},
     {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
     {A_name, FIXED_NAME, KEY_HIDDEN, A_Object},
+    {A_preventExtensions, FIXED_NATIVE, KEY_HIDDEN, FN_first},
     {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_OBJECT_PROTO},
+    {A_seal, FIXED_NATIVE, KEY_HIDDEN, FN_first},
     {A_setPrototypeOf, FIXED_NATIVE, KEY_HIDDEN, FN_set_proto},
     {A_values, FIXED_LIBRARY, KEY_HIDDEN, LIB_values},
 };
@@ -1578,21 +1722,31 @@ static const js_fixed_t function_proto_table[] = {
     {A_toString, FIXED_NATIVE, KEY_HIDDEN, FN_function_text},
 };
 static const js_fixed_t array_table[] = {
+    {A_from, FIXED_LIBRARY, KEY_HIDDEN, LIB_from},
     {A_isArray, FIXED_NATIVE, KEY_HIDDEN, FN_is_array},
     {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
     {A_name, FIXED_NAME, KEY_HIDDEN, A_Array},
+    {A_of, FIXED_LIBRARY, KEY_HIDDEN, LIB_of},
     {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_ARRAY_PROTO},
 };
 static const js_fixed_t array_proto_table[] = {
+    {A_at, FIXED_LIBRARY, KEY_HIDDEN, LIB_at},
     {A_concat, FIXED_NATIVE, KEY_HIDDEN, FN_concat},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_ARRAY},
     {A_entries, FIXED_NATIVE, KEY_HIDDEN, FN_array_entries},
+    {A_every, FIXED_LIBRARY, KEY_HIDDEN, LIB_every},
+    {A_fill, FIXED_LIBRARY, KEY_HIDDEN, LIB_fill},
     {A_filter, FIXED_LIBRARY, KEY_HIDDEN, LIB_filter},
+    {A_find, FIXED_LIBRARY, KEY_HIDDEN, LIB_find},
+    {A_findIndex, FIXED_LIBRARY, KEY_HIDDEN, LIB_find_index},
+    {A_flat, FIXED_LIBRARY, KEY_HIDDEN, LIB_flat},
+    {A_flatMap, FIXED_LIBRARY, KEY_HIDDEN, LIB_flat_map},
     {A_forEach, FIXED_LIBRARY, KEY_HIDDEN, LIB_for_each},
     {A_includes, FIXED_NATIVE, KEY_HIDDEN, FN_includes},
     {A_indexOf, FIXED_NATIVE, KEY_HIDDEN, FN_index_of},
     {A_join, FIXED_NATIVE, KEY_HIDDEN, FN_join},
     {A_keys, FIXED_NATIVE, KEY_HIDDEN, FN_array_keys},
+    {A_lastIndexOf, FIXED_LIBRARY, KEY_HIDDEN, LIB_last_index_of},
     {A_map, FIXED_LIBRARY, KEY_HIDDEN, LIB_map},
     {A_pop, FIXED_NATIVE, KEY_HIDDEN, FN_pop},
     {A_push, FIXED_NATIVE, KEY_HIDDEN, FN_push},
@@ -1600,6 +1754,8 @@ static const js_fixed_t array_proto_table[] = {
     {A_reverse, FIXED_NATIVE, KEY_HIDDEN, FN_reverse},
     {A_shift, FIXED_NATIVE, KEY_HIDDEN, FN_shift},
     {A_slice, FIXED_NATIVE, KEY_HIDDEN, FN_slice},
+    {A_some, FIXED_LIBRARY, KEY_HIDDEN, LIB_some},
+    {A_sort, FIXED_LIBRARY, KEY_HIDDEN, LIB_sort},
     {A_splice, FIXED_NATIVE, KEY_HIDDEN, FN_splice},
     {A_toString, FIXED_NATIVE, KEY_HIDDEN, FN_array_text},
     {A_unshift, FIXED_NATIVE, KEY_HIDDEN, FN_unshift},
@@ -1608,24 +1764,44 @@ static const js_fixed_t array_proto_table[] = {
 };
 static const js_fixed_t string_table[] = {
     {A_fromCharCode, FIXED_NATIVE, KEY_HIDDEN, FN_from_char_code},
+    {A_fromCodePoint, FIXED_NATIVE, KEY_HIDDEN, FN_from_code_point},
     {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
     {A_name, FIXED_NAME, KEY_HIDDEN, A_String},
     {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_STRING_PROTO},
 };
 static const js_fixed_t string_proto_table[] = {
+    {A_at, FIXED_LIBRARY, KEY_HIDDEN, LIB_at},
     {A_charAt, FIXED_NATIVE, KEY_HIDDEN, FN_char_at},
     {A_charCodeAt, FIXED_NATIVE, KEY_HIDDEN, FN_char_code_at},
+    {A_concat, FIXED_NATIVE, KEY_HIDDEN, FN_string_concat},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_STRING},
+    {A_endsWith, FIXED_NATIVE, KEY_HIDDEN, FN_ends_with},
+    {A_includes, FIXED_NATIVE, KEY_HIDDEN, FN_string_includes},
     {A_indexOf, FIXED_NATIVE, KEY_HIDDEN, FN_string_index_of},
+    {A_lastIndexOf, FIXED_NATIVE, KEY_HIDDEN, FN_string_last_index_of},
+    {A_localeCompare, FIXED_LIBRARY, KEY_HIDDEN, LIB_compare},
     {A_match, FIXED_LIBRARY, KEY_HIDDEN, LIB_match},
     {A_matchAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_match_all},
+    {A_normalize, FIXED_NATIVE, KEY_HIDDEN, FN_string_text},
+    {A_padEnd, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad_end},
+    {A_padStart, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad_start},
+    {A_repeat, FIXED_NATIVE, KEY_HIDDEN, FN_repeat},
     {A_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_replace},
     {A_replaceAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_replace_all},
     {A_search, FIXED_LIBRARY, KEY_HIDDEN, LIB_search},
     {A_slice, FIXED_NATIVE, KEY_HIDDEN, FN_string_slice},
     {A_split, FIXED_NATIVE, KEY_HIDDEN, FN_split},
+    {A_startsWith, FIXED_NATIVE, KEY_HIDDEN, FN_starts_with},
+    {A_substr, FIXED_NATIVE, KEY_HIDDEN, FN_substr},
     {A_substring, FIXED_NATIVE, KEY_HIDDEN, FN_substring},
+    {A_toLocaleLowerCase, FIXED_NATIVE, KEY_HIDDEN, FN_lower},
+    {A_toLocaleUpperCase, FIXED_NATIVE, KEY_HIDDEN, FN_upper},
+    {A_toLowerCase, FIXED_NATIVE, KEY_HIDDEN, FN_lower},
     {A_toString, FIXED_NATIVE, KEY_HIDDEN, FN_string_text},
+    {A_toUpperCase, FIXED_NATIVE, KEY_HIDDEN, FN_upper},
+    {A_trim, FIXED_NATIVE, KEY_HIDDEN, FN_trim},
+    {A_trimEnd, FIXED_NATIVE, KEY_HIDDEN, FN_trim_end},
+    {A_trimStart, FIXED_NATIVE, KEY_HIDDEN, FN_trim_start},
     {A_valueOf, FIXED_NATIVE, KEY_HIDDEN, FN_string_text},
     {A_symbol_iterator, FIXED_NATIVE, KEY_HIDDEN, FN_string_values},
 };
@@ -1641,6 +1817,7 @@ static const js_fixed_t number_table[] = {
     {A_isFinite, FIXED_NATIVE, KEY_HIDDEN, FN_number_is_finite},
     {A_isInteger, FIXED_NATIVE, KEY_HIDDEN, FN_is_integer},
     {A_isNaN, FIXED_NATIVE, KEY_HIDDEN, FN_number_is_nan},
+    {A_isSafeInteger, FIXED_NATIVE, KEY_HIDDEN, FN_is_safe},
     {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
     {A_name, FIXED_NAME, KEY_HIDDEN, A_Number},
     {A_parseFloat, FIXED_NATIVE, KEY_HIDDEN, FN_parse_float},
@@ -1649,6 +1826,8 @@ static const js_fixed_t number_table[] = {
 };
 static const js_fixed_t number_proto_table[] = {
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_NUMBER},
+    {A_toFixed, FIXED_NATIVE, KEY_HIDDEN, FN_to_fixed},
+    {A_toLocaleString, FIXED_NATIVE, KEY_HIDDEN, FN_number_text},
     {A_toString, FIXED_NATIVE, KEY_HIDDEN, FN_number_text},
     {A_valueOf, FIXED_NATIVE, KEY_HIDDEN, FN_number_value},
 };
@@ -1663,6 +1842,7 @@ static const js_fixed_t boolean_proto_table[] = {
     {A_valueOf, FIXED_NATIVE, KEY_HIDDEN, FN_boolean_value},
 };
 static const js_fixed_t symbol_table[] = {
+    {A_for, FIXED_NATIVE, KEY_HIDDEN, FN_symbol_for},
     {A_hasInstance, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_has_instance},
     {A_iterator, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_iterator},
     {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},

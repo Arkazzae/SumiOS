@@ -525,7 +525,7 @@ static uint32_t new_name(js_names_t *names, uint32_t at, uint32_t size)
 
 val_t js_intern(js_vm_t *vm, const char *p, uint32_t n, uint32_t at, unsigned flags)
 {
-    if (!(flags & NAME_PRIVATE)) {
+    if (!(flags & (NAME_PRIVATE | NAME_SHARED))) {
         if (n <= 1 && (!n || (signed char)*p >= 0))
             return NAME(n ? (uint8_t)*p : NAME_EMPTY);
         val_t v = find_fixed(p, n);
@@ -536,7 +536,7 @@ val_t js_intern(js_vm_t *vm, const char *p, uint32_t n, uint32_t at, unsigned fl
     uint32_t h = hash(p, n);
     for (uint32_t id = buckets(names)[h & (names->buckets - 1)]; id; id = nexts(names)[id - 1]) {
         const js_name_t *name = &names->name[id - 1];
-        if (name->size >> 8 == n && !((name->size ^ flags) & NAME_PRIVATE)) {
+        if (name->size >> 8 == n && !((name->size ^ flags) & (NAME_PRIVATE | NAME_SHARED))) {
             js_text_t t = text_of(vm, name);
             if (t.p == p || !memcmp(t.p, p, n))
                 return NAME(id - 1 + NAMES_FIXED);

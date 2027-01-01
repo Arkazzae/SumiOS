@@ -248,3 +248,91 @@ function (by, most) {
 
 //: regex_text A_toString 0
 function () {return `/${this.source}/${this.flags}`}
+
+// Where in an array a function says yes, or no for the first time
+//: seek A_d_seek 4
+function (a, f, o, no) {
+    for (let i = 0; i < a.length; i++) if (!$call(f, o, a[i], i, a) === !!no) return i;
+    return -1
+}
+//: find A_find 1
+function (f, o) {return this[$seek(this, f, o)]}
+//: find_index A_findIndex 1
+function (f, o) {return $seek(this, f, o)}
+//: some A_some 1
+function (f, o) {return $seek(this, f, o) >= 0}
+//: every A_every 1
+function (f, o) {return $seek(this, f, o, true) < 0}
+//: last_index_of A_lastIndexOf 1
+function (v) {
+    let i = this.length;
+    while (i-- && this[i] !== v);
+    return i
+}
+//: fill A_fill 1
+function (v, from = 0, to = this.length) {
+    for (; from < to; from++) this[from] = v;
+    return this
+}
+//: flat A_flat 0
+function (deep = 1) {
+    let all = [];
+    for (let i = 0; i < this.length; i++) if (i in this) {
+        const v = this[i];
+        all = all.concat(deep > 0 && $isArray(v) ? v.flat(deep - 1) : [v])
+    }
+    return all
+}
+//: flat_map A_flatMap 1
+function (f, o) {return this.map(f, o).flat()}
+//: at A_at 1
+function (i) {
+    i = i | 0;
+    return this[i < 0 ? i + this.length : i]
+}
+//: from A_from 1
+function (v, f, o) {
+    const all = v[$iterator] != null ? [...v] : $list(v);
+    return f ? all.map(f, o) : all
+}
+//: of A_of 0
+function (...a) {return a}
+// A merge sort from pairs up, as it leaves alone what is the same and needs few comparisons.
+//: sort A_sort 1
+function (f) {
+    const n = this.length;
+    let a = [], b = [], most = 0;
+    for (let i = 0; i < n; i++) if (this[i] !== undefined) a[most++] = this[i];
+    for (let size = 1; size < most; size *= 2) {
+        for (let at = 0; at < most; at += 2 * size) {
+            let i = at, j = at + size, k = at;
+            const middle = j, end = $min(j + size, most);
+            while (k < end) {
+                const x = a[i], y = a[j];
+                b[k++] = j >= end || (i < middle && !(f ? f(x, y) > 0 : `${x}` > `${y}`)) ? (i++, x) : (j++, y)
+            }
+        }
+        [a, b] = [b, a]
+    }
+    for (let i = 0; i < n; i++) this[i] = a[i];
+    return this
+}
+//: from_entries A_fromEntries 1
+function (all) {
+    const o = {};
+    for (const e of all) $define(o, e[0], e[1]);
+    return o
+}
+//: pad_start A_padStart 2
+function (n, by = ' ') {return $pad(`${this}`, n, `${by}`) + this}
+//: pad_end A_padEnd 2
+function (n, by = ' ') {return this + $pad(`${this}`, n, `${by}`)}
+//: pad A_d_pad 3
+function (s, n, by) {
+    let all = '';
+    n -= s.length;
+    while (by && all.length < n) all += by;
+    return $slice(all, 0, n > 0 ? n : 0)
+}
+//: compare A_localeCompare 1
+function (to) {return this < `${to}` ? -1 : +(this > `${to}`)}

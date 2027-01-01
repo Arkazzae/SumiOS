@@ -155,7 +155,8 @@ enum {
     NAME_CELL = 4,
     NAME_WIDE = 8,
     NAME_PRIVATE = 16,
-    NAME_IS_SYMBOL = 32
+    NAME_IS_SYMBOL = 32,
+    NAME_SHARED = 64 /* of Symbol.for() */
 };
 
 typedef struct {

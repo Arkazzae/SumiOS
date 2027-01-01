@@ -79,4 +79,44 @@ L(split, A_split, 2,
   ".length=b;return c}")
 L(regex_text, A_toString, 0,
   "(){return`/${this.source}/${this.flags}`}")
+L(seek, A_d_seek, 4,
+  "(a,f,o,b){for(let i=0;i<a.length;i++)if(!$call(f,o,a[i],i,a)===!!b)return i;return-1}")
+L(find, A_find, 1,
+  "(f,o){return this[$seek(this,f,o)]}")
+L(find_index, A_findIndex, 1,
+  "(f,o){return $seek(this,f,o)}")
+L(some, A_some, 1,
+  "(f,o){return $seek(this,f,o)>=0}")
+L(every, A_every, 1,
+  "(f,o){return $seek(this,f,o,true)<0}")
+L(last_index_of, A_lastIndexOf, 1,
+  "(v){let i=this.length;while(i--&&this[i]!==v);return i}")
+L(fill, A_fill, 1,
+  "(v,a=0,b=this.length){for(;a<b;a++)this[a]=v;return this}")
+L(flat, A_flat, 0,
+  "(a=1){let b=[];for(let i=0;i<this.length;i++)if(i in this){let v=this[i];b=b.concat(a>0&&$"
+  "isArray(v)?v.flat(a-1):[v])}return b}")
+L(flat_map, A_flatMap, 1,
+  "(f,o){return this.map(f,o).flat()}")
+L(at, A_at, 1,
+  "(i){i=i|0;return this[i<0?i+this.length:i]}")
+L(from, A_from, 1,
+  "(v,f,o){let a=v[$iterator]!=null?[...v]:$list(v);return f?a.map(f,o):a}")
+L(of, A_of, 0,
+  "(...a){return a}")
+L(sort, A_sort, 1,
+  "(f){let n=this.length;let a=[],b=[],c=0;for(let i=0;i<n;i++)if(this[i]!==undefined)a[c++]="
+  "this[i];for(let d=1;d<c;d*=2){for(let e=0;e<c;e+=2*d){let i=e,j=e+d,k=e;let g=j,h=$min(j+d"
+  ",c);while(k<h){let x=a[i],y=a[j];b[k++]=j>=h||(i<g&&!(f?f(x,y)>0:`${x}`>`${y}`))?(i++,x):("
+  "j++,y)}}[a,b]=[b,a]}for(let i=0;i<n;i++)this[i]=a[i];return this}")
+L(from_entries, A_fromEntries, 1,
+  "(a){let o={};for(let e of a)$define(o,e[0],e[1]);return o}")
+L(pad_start, A_padStart, 2,
+  "(n,a=' '){return $pad(`${this}`,n,`${a}`)+this}")
+L(pad_end, A_padEnd, 2,
+  "(n,a=' '){return this+$pad(`${this}`,n,`${a}`)}")
+L(pad, A_d_pad, 3,
+  "(s,n,a){let b='';n-=s.length;while(a&&b.length<n)b+=a;return $slice(b,0,n>0?n:0)}")
+L(compare, A_localeCompare, 1,
+  "(a){return this<`${a}`?-1:+(this>`${a}`)}")
 /* clang-format on */
