@@ -112,6 +112,7 @@ typedef struct {
     bool (*stop)(void);
     const svc_identity_t *identity; /* mutual TLS, NULL for the built-in roots */
     const char *agent;             /* User-Agent, "SumiOS" when NULL */
+    bool gzip;                     /* the body may come as gzip, and is passed on that way */
 } svc_request_t;
 
 typedef struct {

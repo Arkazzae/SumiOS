@@ -855,12 +855,14 @@ static void web_redirects(void)
     CHECK(!memcmp(out, A "/read/1", strlen(A "/read/1")));
     CHECK(!strcmp(shared->log, "GET a.example.test/0 []\n"));
     CHECK(strstr(shared->request, "\r\nUser-Agent: Mozilla/5.0 (compatible; SumiBrowser; SumiOS)\r\n"));
+    CHECK(strstr(shared->request, "\r\nAccept-Encoding: identity\r\n"));
     settled();
     fresh();
     redirect(0, "GET a.example.test/0", "307 Temporary", B "/next");
-    os_http_t stream = {.method = "GET", .url = A "/0", .limit = 2048};
+    os_http_t stream = {.method = "GET", .url = A "/0", .limit = 2048, .flags = OS_HTTP_GZIP};
     CHECK_EQ(os_http_stream(&stream, 2 << 20), OS_PENDING);
     CHECK_EQ(finish_read(), strlen(B "/next"));
+    CHECK(strstr(shared->request, "\r\nAccept-Encoding: gzip\r\n"));
     CHECK_EQ(meta.status, 307);
     CHECK(!memcmp(out, B "/next", strlen(B "/next")));
     os_cancel();

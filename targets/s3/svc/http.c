@@ -94,7 +94,9 @@ static int send_head(svc_http_t *h, const char *host, uint16_t port, bool tls, c
         put(&t, "\r\nUser-Agent: ");
         put(&t, r->agent ? r->agent : "SumiOS");
     }
-    put(&t, "\r\nAccept-Encoding: identity\r\nConnection: close\r\n");
+    put(&t, "\r\nAccept-Encoding: ");
+    put(&t, r->gzip ? "gzip" : "identity");
+    put(&t, "\r\nConnection: close\r\n");
     for (const char *const *f = r->fields; f && *f; ++f) {
         if (!clean(*f) || !strchr(*f, ':'))
             return SVC_REFUSED;

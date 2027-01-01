@@ -29,7 +29,7 @@ typedef struct {
     job_t job;
     const char *section;
     char method[7];
-    bool account;
+    bool account, gzip;
     size_t length, limit, stream;
     os_http_meta_t meta;
     char *lines, *body, *area; /* in data, after the URL */
@@ -71,6 +71,7 @@ static int ask(request_t *q, svc_http_t *h)
         .lines = q->lines,
         /* Sites look for the first word, which every browser sends. The rest says who it is. */
         .agent = rules_web(q->section) ? "Mozilla/5.0 (compatible; SumiBrowser; SumiOS)" : NULL,
+        .gzip = q->gzip,
         .type = q->meta.type,
         .body = q->body,
         .body_size = q->length,
@@ -209,6 +210,7 @@ static int begin(const os_http_t *r, size_t stream)
     q->limit = r->limit;
     q->stream = stream;
     q->account = r->flags & OS_HTTP_ACCOUNT;
+    q->gzip = r->flags & OS_HTTP_GZIP;
     return OS_PENDING;
 }
 

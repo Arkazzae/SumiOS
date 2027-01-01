@@ -171,8 +171,8 @@ restart. SNTP takes the clock over whenever it answers.
 * [`http.c`](http.c) is an HTTP/1.1 client from
   [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) and
   [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112.html). It sends GET or
-  POST with Host, User-Agent, `Accept-Encoding: identity` and
-  `Connection: close`. It reads Content-Length, chunked and
+  POST with Host, User-Agent, `Connection: close` and
+  `Accept-Encoding: identity`, or `gzip` for an app that unpacks it itself. It reads Content-Length, chunked and
   close-delimited bodies, skips 1xx responses and drops trailers. The
   status line and fields have at most 32,768 bytes together. Line folding,
   conflicting lengths and codings other than chunked are refused.

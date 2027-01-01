@@ -548,9 +548,9 @@ int rules_request(const char *section, const char *account, const os_http_t *r, 
     size_t m = 0;
     while (m < 6 && strcmp(methods[m], r->method))
         ++m;
-    if (m == 6 || (m < 2 && r->length) || r->flags & ~(uint32_t)OS_HTTP_ACCOUNT)
+    if (m == 6 || (m < 2 && r->length) || r->flags & ~(uint32_t)(OS_HTTP_ACCOUNT | OS_HTTP_GZIP))
         return OS_DENIED;
-    if (rules_web(section) && (m > 1 || r->flags || sizes->lines))
+    if (rules_web(section) && (m > 1 || r->flags & OS_HTTP_ACCOUNT || sizes->lines))
         return OS_DENIED;
     int found = rules_url(section, account, r->url);
     if (found == RULES_NO)

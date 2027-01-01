@@ -319,8 +319,10 @@ static void requests(void)
     r.url = NULL;
     CHECK_EQ(ask(&r), OS_DENIED);
     r = good;
-    r.flags = 2;
-    CHECK_EQ(ask(&r), OS_DENIED);
+    for (uint32_t flag = 1; flag; flag <<= 1) { /* The account is for another host. */
+        r.flags = flag;
+        CHECK_EQ(ask(&r), flag == OS_HTTP_GZIP ? 0 : OS_DENIED);
+    }
     r = good;
     r.limit = 0;
     CHECK_EQ(ask(&r), OS_TOO_LARGE);

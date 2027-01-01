@@ -1,7 +1,7 @@
 /* One HTTPS request at a time, under the permission declared in app.json. For a list of hosts, the
  * system can add the account's credentials. The app never sees a secret.
  * With "network": {"web": true} the owner must consent even for official apps. Only GET and
- * HEAD to HTTPS domains are allowed, with no body, custom headers or flags. For 301, 302, 303,
+ * HEAD to HTTPS domains are allowed, with no body, custom headers or OS_HTTP_ACCOUNT. For 301, 302, 303,
  * 307 and 308 the body is the validated absolute Location. Finish or cancel the stream before
  * requesting it and limit redirects in the app.
  *
@@ -13,8 +13,10 @@
 #include <stdint.h>
 #include "sumios/connect.h"
 
-/* Add the header of `auth` in app.json. The URL's host must be one of those that it names. */
-enum { OS_HTTP_ACCOUNT = 1 };
+/* OS_HTTP_ACCOUNT: add the header of `auth` in app.json. The URL's host must be one of those that it
+ * names. OS_HTTP_GZIP: the server may compress the body, which makes a web page about five times
+ * smaller. You get the body as it was sent. A compressed one starts with the bytes 1f 8b. */
+enum { OS_HTTP_ACCOUNT = 1, OS_HTTP_GZIP = 4 };
 
 typedef struct {
     const char *method;  /* GET, HEAD, POST, PUT, PATCH or DELETE. */
@@ -23,7 +25,7 @@ typedef struct {
     const void *body;    /* Any bytes. None with GET and HEAD. */
     size_t length;       /* Of the body. With the URL and the headers at most OS_REQUEST_MAX. */
     size_t limit;        /* The longest body to accept, 1 to OS_RESPONSE_MAX. */
-    uint32_t flags;      /* 0 or OS_HTTP_ACCOUNT. */
+    uint32_t flags;      /* 0, or any of the flags above together. */
 } os_http_t;
 
 typedef struct {

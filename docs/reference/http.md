@@ -6,7 +6,7 @@
 
 **The owner's consent.** An official app whose `network` has only fixed hosts, so no `{field}`, `account` or `auth`, may connect without a question. For every other app the owner has to agree to the declared hosts first. Until then every request gives `OS_DENIED`, and also after an update that changes anything under `network`. The device asks when the owner opens the app: Enter allows the hosts, Esc opens the app without them, and it asks again at the next open. The owner can take the permission back from any app, under **Internet access** in Settings or under **App accounts** in the [USB Portal](../../targets/s3/net/README.md), and give it again there.
 
-**Web access.** With `"network": {"web": true}` even an official app needs consent. It may read any HTTPS domain with a dotted DNS name. IP literals and credentials in the URL are invalid. Use GET or HEAD, with zero flags, no body and no application headers. The system signs these requests `Mozilla/5.0 (compatible; SumiBrowser; SumiOS)`, other ones `SumiOS`. The URL can include a query, so grant this access only to apps you trust.
+**Web access.** With `"network": {"web": true}` even an official app needs consent. It may read any HTTPS domain with a dotted DNS name. IP literals and credentials in the URL are invalid. Use GET or HEAD, with no body, no application headers and no flag but `OS_HTTP_GZIP`. The system signs these requests `Mozilla/5.0 (compatible; SumiBrowser; SumiOS)`, other ones `SumiOS`. The URL can include a query, so grant this access only to apps you trust.
 
 An app stays within its declared permission as long as it uses these calls. The memory of apps is not isolated from the system, so this does not hold back a hostile app.
 
@@ -66,7 +66,7 @@ typedef struct {
 - `headers`: more lines, each `Name: value\r\n`, or `NULL`. Not `Host`, `Authorization`, `Cookie`, `Connection`, `Keep-Alive`, `Content-Length`, `Transfer-Encoding`, `Accept-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect` or a name that starts with `Proxy-`: the system sets these or leaves them out. Without a `User-Agent` it sends `SumiOS`.
 - `body`, `length`: any bytes. `GET` and `HEAD` have none. The URL, the headers and the body together have at most `OS_REQUEST_MAX` (9216) bytes.
 - `limit`: the longest body you can take, 1 to `OS_RESPONSE_MAX` (20480). A longer one gives `OS_TOO_LARGE` and none of it. With `os_http_stream`, this field limits the size of one piece.
-- `flags`: `OS_HTTP_ACCOUNT` (1) adds the header of `auth` in `app.json`, with what the owner typed. The host has to be one that `auth` names. If all fields in the header are optional and empty, it is left out.
+- `flags`: `OS_HTTP_ACCOUNT` (1) adds the header of `auth` in `app.json`, with what the owner typed. The host has to be one that `auth` names. If all fields in the header are optional and empty, it is left out. `OS_HTTP_GZIP` (4) lets the server compress the body, which makes a web page about five times smaller. You get the body as the server sent it, and one that is compressed starts with the bytes `1f 8b`. `limit` counts the bytes that arrive.
 
 The answer needs memory that your app does not use. See [Memory](#memory).
 
