@@ -272,13 +272,6 @@ static void slide(js_vm_t *vm)
     vm->free = new;
 }
 
-/* The code that the machine is in, or NULL. */
-static js_code_t *running(const js_vm_t *vm, val_t *fp)
-{
-    js_info_t *info = fp ? js_frame_info(vm, fp) : NULL;
-    return info && info->code ? (js_code_t *)(void *)cell(vm, info->code) : NULL;
-}
-
 /* HEAD_BIT for the functions that run, or none of them. */
 static void mark_running(js_vm_t *vm, bool on)
 {
@@ -290,8 +283,7 @@ static void mark_running(js_vm_t *vm, bool on)
 
 void js_collect(js_vm_t *vm, bool drop)
 {
-    const js_code_t *code = running(vm, vm->fp);
-    size_t pc = code && vm->pc ? (size_t)(vm->pc - code->byte) : 0;
+    size_t pc = vm->fp ? (size_t)(vm->pc - vm->code->byte) : 0;
     js_set_limit(vm);
     if (drop)
         mark_running(vm, true);
@@ -300,9 +292,9 @@ void js_collect(js_vm_t *vm, bool drop)
         mark_running(vm, false);
     sweep_names(vm);
     slide(vm);
-    if (code) {
-        code = running(vm, vm->fp);
-        vm->pc = code->byte + pc;
+    if (vm->fp) {
+        vm->code = (js_code_t *)(void *)cell(vm, vm->fp[F_CODE]);
+        vm->pc = vm->code->byte + pc;
     }
     vm->near_of = vm->length_of = V_NONE;
     vm->collections++;
@@ -314,8 +306,7 @@ void js_collect(js_vm_t *vm, bool drop)
 /* The stack of what runs can come so far down. Behind that the cells end. */
 void js_set_limit(js_vm_t *vm)
 {
-    const js_code_t *code = running(vm, vm->fp);
-    val_t *low = code ? vm->fp - code->locals - code->stack : vm->top;
+    val_t *low = vm->fp ? vm->local - vm->code->stack : vm->top;
     vm->limit = (char *)(low < vm->sp ? low : vm->sp);
     if (vm->limit < vm->free)
         vm->limit = vm->free;

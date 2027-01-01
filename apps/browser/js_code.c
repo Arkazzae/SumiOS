@@ -355,14 +355,23 @@ static void jump(maker_t *c, int op, uint32_t *task)
     *task = (*task & 0xff0000ff) | at << 8;
 }
 
+/* How far it is from a step to a place, in the 16 bits that a jump has for it. */
+static uint32_t distance(maker_t *c, uint32_t from, uint32_t to)
+{
+    int32_t by = (int32_t)to - (int32_t)from;
+    if (by != (int16_t)by && !c->trouble)
+        c->trouble = TOO_LARGE;
+    return (uint32_t)by & 0xffff;
+}
+
 static void patch(maker_t *c, uint32_t chain)
 {
-    uint32_t to = here(c);
     while (chain && !c->trouble) {
         uint8_t *p = c->start + chain;
+        uint32_t by = distance(c, chain - 1, here(c));
         chain = p[0] | (uint32_t)p[1] << 8;
-        p[0] = (uint8_t)to;
-        p[1] = (uint8_t)(to >> 8);
+        p[0] = (uint8_t)by;
+        p[1] = (uint8_t)(by >> 8);
     }
     c->last = NULL;
 }
@@ -1986,7 +1995,7 @@ static void switch_end(maker_t *c)
 {
     patch(c, c->fail);
     if (c->other)
-        step2(c, OP_JUMP, c->other);
+        step2(c, OP_JUMP, distance(c, here(c), c->other));
     patch(c, c->fall);
 }
 
@@ -2316,7 +2325,7 @@ static void run_tasks(maker_t *c)
             break;
         case WAIT_LOOP:
         case WAIT_LOOP_TRUE:
-            step2(c, task == WAIT_LOOP ? OP_LOOP : OP_LOOP_TRUE, with);
+            step2(c, task == WAIT_LOOP ? OP_LOOP : OP_LOOP_TRUE, distance(c, here(c), with));
             break;
         case WAIT_LAND:
         case WAIT_BREAKS:

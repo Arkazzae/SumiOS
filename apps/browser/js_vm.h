@@ -187,9 +187,11 @@ enum {
 };
 /* clang-format on */
 
-/* A call on the stack, in words from `fp`. Below come its variables and then what it works on. */
+/* A call on the stack, in words from `fp`. Below come its variables, the first one lowest, and then
+ * what it works on. */
 enum {
     F_SCOPE,
+    F_CODE,  /* C_CODE of the function that runs */
     F_PC,    /* where the caller goes on, in bytes from the start of its code */
     F_PREV,  /* fp of the caller, counted from `top`, << 4, and DO_ */
     F_COUNT, /* how many arguments, and for DO_REPLACE the distance << 16 */
@@ -231,8 +233,11 @@ typedef struct {
 struct js_vm {
     uint32_t size;
     char *free, *limit; /* behind the last cell, and where the stack can come to */
+    const val_t *floor; /* A call that needs the stack below this is one too deep. */
     val_t *sp, *fp, *top;
+    val_t *local;      /* the variables of the call at fp */
     const uint8_t *pc; /* While a step runs it stands at its start. */
+    js_code_t *code;   /* of the call at fp */
     uint32_t handler; /* the last try, counted from `top`. 0: none */
     uint32_t wanted;
     int32_t steps;
