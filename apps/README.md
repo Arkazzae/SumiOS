@@ -82,7 +82,7 @@ Each version is built once by `python3 tools/apps/publish.py`. A device takes th
 <!-- versions: made by tools/apps/publish.py -->
 | App | Version | Interface | SumiOS since |
 | --- | --- | --- | --- |
-| `browser` | 0.1.2 | 4 | 0.1.0-alpha.9 |
+| `browser` | 0.1.3 | 4 | 0.1.0-alpha.9 |
 | `calculator` | 1.2.2 | 4 | 0.1.0-alpha.7 |
 | `calculator` | 1.1.0 | 3 | 0.1.0-alpha.3 |
 | `calendar` | 1.2.3 | 4 | 0.1.0-alpha.10 |
