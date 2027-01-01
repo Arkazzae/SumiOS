@@ -2552,6 +2552,8 @@ bool js_compile(js_vm_t *vm, val_t info_cell, val_t scope_cell)
         char *const begin = vm->free;
         js_node_t *nodes = (js_node_t *)(void *)(begin + ((reserve + 7) & ~7u));
         uint32_t room = (uint32_t)((js_node_t *)(void *)limit - nodes), at = info->at & 0xffffff;
+        if (info->behind >> 24 & (F_ASYNC | F_GENERATOR))
+            return js_throw(vm, E_LATER, V_NONE);
         js_t j;
         bool ok = more & (INFO_SCRIPT | INFO_MODULE)
                       ? js_parse(&j, source->src, source->size, nodes, room, source->module)

@@ -185,6 +185,11 @@ static void test_hostile(void)
         {"for (;;) /a*b/.test('aaaaaaaaaaaaaaaaaaaa')", "! endless\n"},
         {"const f = () => { Promise.resolve().then(f) }; f(); print(1)", "1\n! endless\n"},
         {"const p = Promise.resolve(); for (;;) p.then(() => 1)", "! out of memory\n"},
+        /* These would return something else than a page expects, so they say so at the call. */
+        {"async function f() {} print(typeof f); f()",
+         "function\n! SyntaxError: async and generators are not supported\n"},
+        {"(async () => 1)()", "! SyntaxError: async and generators are not supported\n"},
+        {"const o = {*f() {}}; o.f()", "! SyntaxError: async and generators are not supported\n"},
         {"queueMicrotask(() => null.x); print(1)",
          "1\n! TypeError: Cannot read properties of null (reading 'x')\n"},
         {"const m = new Map; for (let i = 0;; i++) m.set(i, 'x'.repeat(999) + i)",
