@@ -2598,7 +2598,7 @@ static void keep(maker_t *c)
     *code = (js_code_t){.head = HEAD(C_CODE, size + offsetof(js_code_t, byte) - 4),
                         .parameters = c->parameters,
                         .locals = c->locals_most,
-                        .stack = (uint16_t)(c->most + 4), /* A step can call something. */
+                        .stack = (uint16_t)(c->most + 8), /* A step can call something. */
                         .length = c->length};
     while (size & 3)
         code->byte[size++] = 0;

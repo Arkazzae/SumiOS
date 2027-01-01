@@ -10,10 +10,11 @@
 #pragma GCC optimize("Os")
 #endif
 
-static val_t argument(const val_t *args, int count, int i)
-{
-    return i < count ? args[-i] : V_UNDEFINED;
-}
+/* A function of js_natives.h. What `this` has to be is checked before, see js_native(), and up to
+ * three arguments that are not given are undefined. */
+#define FUNCTION(name)                                                                             \
+    static val_t n_##name(__attribute__((unused)) js_vm_t *vm,                                     \
+                          __attribute__((unused)) val_t *args, __attribute__((unused)) int count)
 
 static val_t throw(js_vm_t * vm, int error, val_t what)
 {
@@ -22,12 +23,12 @@ static val_t throw(js_vm_t * vm, int error, val_t what)
 }
 
 /* A place counted from the start or, when it is negative, from the end. */
-static bool place_argument(js_vm_t *vm, val_t *args, int count, int i, uint32_t length,
-                           uint32_t otherwise, uint32_t *to)
+static bool place_argument(js_vm_t *vm, val_t *args, int i, uint32_t length, uint32_t otherwise,
+                           uint32_t *to)
 {
     double x;
     *to = otherwise;
-    if (i >= count || args[-i] == V_UNDEFINED)
+    if (args[-i] == V_UNDEFINED)
         return true;
     if (!js_to_number(vm, &args[-i], &x))
         return false;
@@ -38,11 +39,6 @@ static bool place_argument(js_vm_t *vm, val_t *args, int count, int i, uint32_t 
     return true;
 }
 
-static bool is_array(const js_vm_t *vm, val_t v)
-{
-    return is_kind(vm, v, C_ARRAY) || is_kind(vm, v, C_ARGUMENTS);
-}
-
 static uint32_t length_of(const js_vm_t *vm, val_t array)
 {
     return (uint32_t)to_int(cell(vm, array)[ARRAY_LENGTH]);
@@ -50,7 +46,7 @@ static uint32_t length_of(const js_vm_t *vm, val_t array)
 
 /* --- For everything --- */
 
-static val_t n_print(js_vm_t *vm, val_t *args, int count)
+FUNCTION(print)
 {
     for (int i = 0; i < count; i++)
         if (!js_to_string(vm, &args[-i]))
@@ -65,14 +61,12 @@ static val_t n_print(js_vm_t *vm, val_t *args, int count)
     return V_UNDEFINED;
 }
 
-static val_t n_parse_int(js_vm_t *vm, val_t *args, int count)
+FUNCTION(parse_int)
 {
     double x = 0, base = 0;
-    if (!count)
-        return js_number(vm, (double)NAN);
-    if (is_int(args[0]) && count < 2)
+    if (is_int(args[0]) && args[-1] == V_UNDEFINED)
         return args[0];
-    if (!js_to_string(vm, &args[0]) || (count > 1 && !js_to_number(vm, &args[-1], &base)))
+    if (!js_to_string(vm, &args[0]) || !js_to_number(vm, &args[-1], &base))
         return V_NONE;
     js_text_t t = js_text(vm, args[0]);
     const char *end = t.p + t.n, *p = js_skip_space(t.p, end), *stop;
@@ -101,11 +95,9 @@ static val_t n_parse_int(js_vm_t *vm, val_t *args, int count)
     return js_number(vm, !stop ? (double)NAN : minus ? -x : x);
 }
 
-static val_t n_parse_float(js_vm_t *vm, val_t *args, int count)
+FUNCTION(parse_float)
 {
     double x = 0;
-    if (!count)
-        return js_number(vm, (double)NAN);
     if (!js_to_string(vm, &args[0]))
         return V_NONE;
     js_text_t t = js_text(vm, args[0]);
@@ -123,27 +115,34 @@ static val_t n_parse_float(js_vm_t *vm, val_t *args, int count)
     return js_number(vm, minus ? -x : x);
 }
 
-static val_t n_is_nan(js_vm_t *vm, val_t *args, int count)
+/* A function can stand there under several names, which are told apart by their number in args[1]:
+ * here isNaN and isFinite, and those of Number, which turn nothing into a number. */
+FUNCTION(is_nan)
 {
+    unsigned id = args[1] >> 8;
     double x = NAN;
-    return !count || js_to_number(vm, &args[0], &x) ? BOOL(isnan(x)) : V_NONE;
+    if (id <= FN_is_finite ? !js_to_number(vm, &args[0], &x) : !is_number(vm, args[0]))
+        return id <= FN_is_finite ? V_NONE : V_FALSE;
+    if (id > FN_is_finite)
+        x = js_double(vm, args[0]);
+    return BOOL(id == FN_is_nan || id == FN_number_is_nan ? isnan(x)
+                : id == FN_is_integer                     ? isfinite(x) && x == floor(x)
+                                                          : isfinite(x));
 }
-
-static val_t n_is_finite(js_vm_t *vm, val_t *args, int count)
-{
-    double x = NAN;
-    return !count || js_to_number(vm, &args[0], &x) ? BOOL(isfinite(x)) : V_NONE;
-}
+#define n_is_finite        n_is_nan
+#define n_number_is_nan    n_is_nan
+#define n_number_is_finite n_is_nan
+#define n_is_integer       n_is_nan
 
 /* $throw(number of an error, value) */
-static val_t n_throw(js_vm_t *vm, val_t *args, int count)
+FUNCTION(throw)
 {
-    return throw(vm, to_int(args[0]), argument(args, count, 1));
+    return throw(vm, to_int(args[0]), args[-1]);
 }
 
-static val_t n_is_object(js_vm_t *vm, val_t *args, int count)
+FUNCTION(is_object)
 {
-    return BOOL(is_thing(vm, argument(args, count, 0)));
+    return BOOL(is_thing(vm, args[0]));
 }
 
 /* --- Objects --- */
@@ -162,9 +161,9 @@ static val_t wrapped(js_vm_t *vm, unsigned proto, val_t v)
     return w;
 }
 
-static val_t n_object(js_vm_t *vm, val_t *args, int count)
+FUNCTION(object)
 {
-    val_t v = argument(args, count, 0), target = vm->root[ROOT_TARGET];
+    val_t v = args[0], target = vm->root[ROOT_TARGET];
     if (is_nullish(v) || (target != V_UNDEFINED && target != args[1]))
         return new_object(vm, B_OBJECT_PROTO);
     if (is_thing(vm, v))
@@ -182,20 +181,20 @@ static val_t keys_of(js_vm_t *vm, val_t v, unsigned what)
     return is_nullish(v) ? throw(vm, E_NO_OBJECT, v) : js_keys(vm, v, what);
 }
 
-static val_t n_keys(js_vm_t *vm, val_t *args, int count)
+FUNCTION(keys)
 {
-    return keys_of(vm, argument(args, count, 0), 0);
+    return keys_of(vm, args[0], 0);
 }
 
-static val_t n_names(js_vm_t *vm, val_t *args, int count)
+FUNCTION(names)
 {
-    return keys_of(vm, argument(args, count, 0), KEYS_HIDDEN);
+    return keys_of(vm, args[0], KEYS_HIDDEN);
 }
 
 /* With the symbols, for copies. */
-static val_t n_all_keys(js_vm_t *vm, val_t *args, int count)
+FUNCTION(all_keys)
 {
-    val_t v = argument(args, count, 0), keys = keys_of(vm, v, 0), more;
+    val_t v = args[0], keys = keys_of(vm, v, 0), more;
     if (!keys || !is_object(vm, v) || !(more = js_keys(vm, v, KEYS_SYMBOLS)))
         return keys;
     for (uint32_t i = 0; i < length_of(vm, more); i++)
@@ -204,17 +203,17 @@ static val_t n_all_keys(js_vm_t *vm, val_t *args, int count)
     return keys;
 }
 
-static val_t n_create(js_vm_t *vm, val_t *args, int count)
+FUNCTION(create)
 {
-    val_t proto = argument(args, count, 0);
+    val_t proto = args[0];
     if (proto != V_NULL && !is_object(vm, proto))
         return throw(vm, E_NOT_OBJECT, proto);
     return js_object(vm, C_OBJECT, O_WORDS, proto == V_NULL ? V_NONE : proto);
 }
 
-static val_t n_get_proto(js_vm_t *vm, val_t *args, int count)
+FUNCTION(get_proto)
 {
-    val_t v = argument(args, count, 0);
+    val_t v = args[0];
     if (is_nullish(v))
         return throw(vm, E_NO_OBJECT, v);
     v = js_proto_of(vm, v);
@@ -234,15 +233,15 @@ static bool set_proto(js_vm_t *vm, val_t of, val_t proto)
     return true;
 }
 
-static val_t n_set_proto(js_vm_t *vm, val_t *args, int count)
+FUNCTION(set_proto)
 {
-    val_t of = argument(args, count, 0), proto = argument(args, count, 1);
+    val_t of = args[0], proto = args[-1];
     if (is_nullish(of) || (proto != V_NULL && !is_thing(vm, proto)))
         return throw(vm, E_NOT_OBJECT, proto);
     return set_proto(vm, of, proto) ? of : V_NONE;
 }
 
-static val_t n_proto(js_vm_t *vm, val_t *args, int count)
+FUNCTION(proto)
 {
     if (!count) {
         args[0] = args[2];
@@ -254,21 +253,20 @@ static val_t n_proto(js_vm_t *vm, val_t *args, int count)
 }
 
 /* An own property as it is, for $define(o, k, v). */
-static val_t n_set_own(js_vm_t *vm, val_t *args, int count)
+FUNCTION(set_own)
 {
     val_t key;
-    return count == 3 && js_to_key(vm, &args[-1], &key) && js_define(vm, args[0], key, args[-2], 0)
-               ? V_UNDEFINED
-               : V_NONE;
+    return js_to_key(vm, &args[-1], &key) && js_define(vm, args[0], key, args[-2], 0) ? V_UNDEFINED
+                                                                                      : V_NONE;
 }
 
-static val_t n_define(js_vm_t *vm, val_t *args, int count)
+FUNCTION(define)
 {
     static const struct {
         uint16_t name, flag;
     } bits[] = {{A_writable, KEY_CONST}, {A_enumerable, KEY_HIDDEN}, {A_configurable, KEY_FIXED}};
     js_found_t own = {V_UNDEFINED, KEY_CONST | KEY_HIDDEN | KEY_FIXED}, found;
-    val_t key, of = argument(args, count, 0), how = argument(args, count, 2);
+    val_t key, of = args[0], how = args[-2];
     if (!is_object(vm, of))
         return is_thing(vm, of) ? of : throw(vm, E_NOT_OBJECT, of);
     if (!is_thing(vm, how))
@@ -313,14 +311,12 @@ static val_t n_define(js_vm_t *vm, val_t *args, int count)
     return js_define(vm, of, key, value, flags) ? of : V_NONE;
 }
 
-static val_t n_describe(js_vm_t *vm, val_t *args, int count)
+FUNCTION(describe)
 {
-    val_t key, of = argument(args, count, 0), o;
+    val_t key, of = args[0], o;
     js_found_t own;
     if (is_nullish(of))
         return throw(vm, E_NO_OBJECT, of);
-    if (count < 2)
-        return V_UNDEFINED;
     if (!js_to_key(vm, &args[-1], &key))
         return V_NONE;
     if (!js_own(vm, of, key, &own))
@@ -342,50 +338,39 @@ static val_t n_describe(js_vm_t *vm, val_t *args, int count)
     return o;
 }
 
-static val_t n_freeze(js_vm_t *vm, val_t *args, int count)
+FUNCTION(freeze)
 {
-    val_t v = argument(args, count, 0);
+    val_t v = args[0];
     if (is_object(vm, v))
         *cell(vm, v) |= HEAD_BIT;
     return v;
 }
 
-static val_t n_is_frozen(js_vm_t *vm, val_t *args, int count)
+FUNCTION(is_frozen)
 {
-    val_t v = argument(args, count, 0);
+    val_t v = args[0];
     return BOOL(!is_object(vm, v) || *cell(vm, v) & HEAD_BIT);
 }
 
-static val_t has_own(js_vm_t *vm, val_t of, val_t *at, unsigned not)
+/* Object.hasOwn(o, k), o.hasOwnProperty(k) and o.propertyIsEnumerable(k) */
+FUNCTION(has_own)
 {
+    unsigned id = args[1] >> 8;
+    val_t key, of = id == FN_has_own ? args[0] : args[2];
     js_found_t own;
-    val_t key;
     if (is_nullish(of))
         return throw(vm, E_NO_OBJECT, of);
-    if (!js_to_key(vm, at, &key))
+    if (!js_to_key(vm, id == FN_has_own ? &args[-1] : &args[0], &key))
         return V_NONE;
     bool there = js_own(vm, of, key, &own);
-    return vm->step ? V_NONE : BOOL(there && !(own.flags & not));
+    return vm->step ? V_NONE : BOOL(there && !(id == FN_is_enumerable && own.flags & KEY_HIDDEN));
 }
+#define n_has_own_property n_has_own
+#define n_is_enumerable    n_has_own
 
-static val_t n_has_own(js_vm_t *vm, val_t *args, int count)
+FUNCTION(is_proto_of)
 {
-    return count < 2 ? V_FALSE : has_own(vm, args[0], &args[-1], 0);
-}
-
-static val_t n_has_own_property(js_vm_t *vm, val_t *args, int count)
-{
-    return !count ? V_FALSE : has_own(vm, args[2], &args[0], 0);
-}
-
-static val_t n_is_enumerable(js_vm_t *vm, val_t *args, int count)
-{
-    return !count ? V_FALSE : has_own(vm, args[2], &args[0], KEY_HIDDEN);
-}
-
-static val_t n_is_proto_of(js_vm_t *vm, val_t *args, int count)
-{
-    val_t v = argument(args, count, 0);
+    val_t v = args[0];
     for (v = is_thing(vm, v) ? js_proto_of(vm, v) : V_NONE; v; v = cell(vm, v)[O_PROTO])
         if (v == args[2])
             return V_TRUE;
@@ -401,12 +386,11 @@ static val_t joined(js_vm_t *vm, const val_t *text, unsigned n)
     return all;
 }
 
-static val_t n_object_text(js_vm_t *vm, val_t *args, int count)
+FUNCTION(object_text)
 {
     val_t v = args[2];
     js_found_t found;
     const char *name = "Object";
-    (void)count;
     if (!is_nullish(v) && js_lookup(vm, v, NAME(A_symbol_tag) | V_SYMBOL, &found) &&
         is_string(vm, found.value)) {
         val_t text[] = {js_string(vm, "[object ", 8), found.value, NAME(']')};
@@ -440,26 +424,23 @@ static val_t n_object_text(js_vm_t *vm, val_t *args, int count)
     return js_string(vm, text, n);
 }
 
-static val_t n_itself(js_vm_t *vm, val_t *args, int count)
+FUNCTION(itself)
 {
-    (void)vm, (void)count;
     return args[2];
 }
 
 /* --- Functions --- */
 
-static val_t n_function(js_vm_t *vm, val_t *args, int count)
+FUNCTION(function)
 {
-    (void)args, (void)count;
     return throw(vm, E_TEXT_CODE, V_NONE);
 }
 
-static val_t n_function_text(js_vm_t *vm, val_t *args, int count)
+FUNCTION(function_text)
 {
     val_t f = args[2], name = NAME(NAME_EMPTY), behind = V_NONE;
     js_found_t found;
     bool method = false;
-    (void)count;
     if (!js_callable(vm, f))
         return throw(vm, E_NOT_FUNCTION, f);
     if (is_kind(vm, f, C_FUNCTION)) {
@@ -483,19 +464,6 @@ static val_t n_function_text(js_vm_t *vm, val_t *args, int count)
 
 /* --- Arrays --- */
 
-static bool needs_array(js_vm_t *vm, const val_t *args, bool change)
-{
-    if (!is_array(vm, args[2])) {
-        throw(vm, E_NOT_THIS, args[2]);
-        return false;
-    }
-    if (change && *cell(vm, args[2]) & HEAD_BIT) {
-        throw(vm, E_NOT_EXTENSIBLE, V_NONE);
-        return false;
-    }
-    return true;
-}
-
 static val_t *items(const js_vm_t *vm, val_t array)
 {
     return cell(vm, cell(vm, array)[ARRAY_ITEMS]) + 1;
@@ -510,7 +478,7 @@ static val_t array_with(js_vm_t *vm, uint32_t n)
     return array;
 }
 
-static val_t n_array(js_vm_t *vm, val_t *args, int count)
+FUNCTION(array)
 {
     val_t array;
     if (count == 1 && is_number(vm, args[0])) {
@@ -528,15 +496,13 @@ static val_t n_array(js_vm_t *vm, val_t *args, int count)
     return array;
 }
 
-static val_t n_is_array(js_vm_t *vm, val_t *args, int count)
+FUNCTION(is_array)
 {
-    return BOOL(is_kind(vm, argument(args, count, 0), C_ARRAY));
+    return BOOL(is_kind(vm, args[0], C_ARRAY));
 }
 
-static val_t n_push(js_vm_t *vm, val_t *args, int count)
+FUNCTION(push)
 {
-    if (!needs_array(vm, args, true))
-        return V_NONE;
     uint32_t n = length_of(vm, args[2]);
     for (int i = 0; i < count; i++)
         if (!js_append(vm, args[2], args[-i])) {
@@ -546,11 +512,8 @@ static val_t n_push(js_vm_t *vm, val_t *args, int count)
     return from_int((int32_t)length_of(vm, args[2]));
 }
 
-static val_t n_pop(js_vm_t *vm, val_t *args, int count)
+FUNCTION(pop)
 {
-    (void)count;
-    if (!needs_array(vm, args, true))
-        return V_NONE;
     uint32_t n = length_of(vm, args[2]);
     val_t v = n ? js_item(vm, cell(vm, args[2]), n - 1) : V_NONE;
     if (n)
@@ -565,11 +528,8 @@ static bool whole(js_vm_t *vm, val_t array, uint32_t length)
            js_array_set(vm, array, length - 1, V_NONE);
 }
 
-static val_t n_shift(js_vm_t *vm, val_t *args, int count)
+FUNCTION(shift)
 {
-    (void)count;
-    if (!needs_array(vm, args, true))
-        return V_NONE;
     uint32_t n = length_of(vm, args[2]);
     if (!n)
         return V_UNDEFINED;
@@ -583,10 +543,8 @@ static val_t n_shift(js_vm_t *vm, val_t *args, int count)
     return v ? v : V_UNDEFINED;
 }
 
-static val_t n_unshift(js_vm_t *vm, val_t *args, int count)
+FUNCTION(unshift)
 {
-    if (!needs_array(vm, args, true))
-        return V_NONE;
     uint32_t n = length_of(vm, args[2]), more = (uint32_t)count;
     if (!more)
         return from_int((int32_t)n);
@@ -602,14 +560,12 @@ static val_t n_unshift(js_vm_t *vm, val_t *args, int count)
     return from_int((int32_t)(n + more));
 }
 
-static val_t n_slice(js_vm_t *vm, val_t *args, int count)
+FUNCTION(slice)
 {
     uint32_t from, to;
-    if (!needs_array(vm, args, false))
-        return V_NONE;
     uint32_t n = length_of(vm, args[2]);
-    if (!place_argument(vm, args, count, 0, n, 0, &from) ||
-        !place_argument(vm, args, count, 1, n, n, &to))
+    if (!place_argument(vm, args, 0, n, 0, &from) ||
+        !place_argument(vm, args, 1, n, n, &to))
         return V_NONE;
     val_t array = array_with(vm, to > from ? to - from : 0);
     for (uint32_t i = from; i < to && array; i++)
@@ -618,15 +574,12 @@ static val_t n_slice(js_vm_t *vm, val_t *args, int count)
     return array;
 }
 
-static val_t n_splice(js_vm_t *vm, val_t *args, int count)
+FUNCTION(splice)
 {
     uint32_t from, gone;
     double x = 0;
-    if (!needs_array(vm, args, true))
-        return V_NONE;
     uint32_t n = length_of(vm, args[2]), new = count > 2 ? (uint32_t)count - 2 : 0;
-    if (!place_argument(vm, args, count, 0, n, 0, &from) ||
-        (count > 1 && !js_to_number(vm, &args[-1], &x)))
+    if (!place_argument(vm, args, 0, n, 0, &from) || !js_to_number(vm, &args[-1], &x))
         return V_NONE;
     gone = !count ? 0 : count < 2 || x > n - from ? n - from : x > 0 ? (uint32_t)x : 0;
     uint32_t left = n - gone + new;
@@ -651,11 +604,9 @@ static val_t n_splice(js_vm_t *vm, val_t *args, int count)
     return array;
 }
 
-static val_t n_concat(js_vm_t *vm, val_t *args, int count)
+FUNCTION(concat)
 {
     uint32_t n = 0, at = 0;
-    if (!needs_array(vm, args, false))
-        return V_NONE;
     for (int i = -1; i < count; i++) {
         val_t v = i < 0 ? args[2] : args[-i];
         n += is_kind(vm, v, C_ARRAY) || i < 0 ? length_of(vm, v) : 1;
@@ -681,8 +632,6 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
     char number[32];
     if (is_string(vm, args[2])) /* js_replace put the result there. */
         return args[2];
-    if (!needs_array(vm, args, false))
-        return V_NONE;
     js_text_t gap = js_text(vm, between);
     /* Behind the places that there are only the gaps come. */
     uint32_t length = length_of(vm, args[2]), n = js_used(vm, cell(vm, args[2])), size = 0;
@@ -748,7 +697,7 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
 
 /* $join(array) says whether the array is not in the middle of its join() already, as one that holds
  * itself would be. $join() ends the last one. */
-static val_t n_joining(js_vm_t *vm, val_t *args, int count)
+FUNCTION(joining)
 {
     val_t *root = &vm->root[ROOT_JOINS];
     if (*root == V_UNDEFINED && !(*root = js_array(vm, 0))) {
@@ -764,27 +713,16 @@ static val_t n_joining(js_vm_t *vm, val_t *args, int count)
     return js_append(vm, *root, args[0]) ? V_TRUE : V_NONE;
 }
 
-static val_t n_join(js_vm_t *vm, val_t *args, int count)
+FUNCTION(join)
 {
-    if (count && args[0] != V_UNDEFINED) {
-        if (!js_to_string(vm, &args[0]))
-            return V_NONE;
-        return join(vm, args, args[0]);
-    }
-    return join(vm, args, NAME(','));
+    if (args[1] == NATIVE(FN_array_text) || args[0] == V_UNDEFINED)
+        args[0] = NAME(',');
+    return js_to_string(vm, &args[0]) ? join(vm, args, args[0]) : V_NONE;
 }
+#define n_array_text n_join
 
-static val_t n_array_text(js_vm_t *vm, val_t *args, int count)
+FUNCTION(reverse)
 {
-    (void)count;
-    return join(vm, args, NAME(','));
-}
-
-static val_t n_reverse(js_vm_t *vm, val_t *args, int count)
-{
-    (void)count;
-    if (!needs_array(vm, args, true))
-        return V_NONE;
     uint32_t n = length_of(vm, args[2]);
     if (!whole(vm, args[2], n))
         return V_NONE;
@@ -799,14 +737,13 @@ static val_t n_reverse(js_vm_t *vm, val_t *args, int count)
 
 enum { MOST_WORK = 1 << 21 }; /* bytes that one search compares */
 
-static val_t search(js_vm_t *vm, val_t *args, int count, bool includes)
+FUNCTION(index_of)
 {
+    const bool includes = args[1] == NATIVE(FN_includes);
     uint32_t i;
-    if (!needs_array(vm, args, false))
-        return V_NONE;
     uint32_t length = length_of(vm, args[2]), n = js_used(vm, cell(vm, args[2])), from, work = 0;
-    val_t what = argument(args, count, 0);
-    if (!place_argument(vm, args, count, 1, length, 0, &from))
+    val_t what = args[0];
+    if (!place_argument(vm, args, 1, length, 0, &from))
         return V_NONE;
     for (i = from; i < n; i++) {
         val_t v = js_item(vm, cell(vm, args[2]), i);
@@ -833,15 +770,7 @@ static val_t search(js_vm_t *vm, val_t *args, int count, bool includes)
     return includes ? BOOL(i < n) : from_int(i < n ? (int32_t)i : -1);
 }
 
-static val_t n_index_of(js_vm_t *vm, val_t *args, int count)
-{
-    return search(vm, args, count, false);
-}
-
-static val_t n_includes(js_vm_t *vm, val_t *args, int count)
-{
-    return search(vm, args, count, true);
-}
+#define n_includes n_index_of
 
 /* --- What goes over values --- */
 
@@ -860,23 +789,12 @@ static val_t cursor(js_vm_t *vm, val_t of, int what)
     return v;
 }
 
-static val_t n_array_keys(js_vm_t *vm, val_t *args, int count)
+FUNCTION(array_keys)
 {
-    (void)count;
-    return needs_array(vm, args, false) ? cursor(vm, args[2], OF_KEYS) : V_NONE;
+    return cursor(vm, args[2], (int)(args[1] >> 8) - FN_array_keys);
 }
-
-static val_t n_array_values(js_vm_t *vm, val_t *args, int count)
-{
-    (void)count;
-    return needs_array(vm, args, false) ? cursor(vm, args[2], OF_VALUES) : V_NONE;
-}
-
-static val_t n_array_entries(js_vm_t *vm, val_t *args, int count)
-{
-    (void)count;
-    return needs_array(vm, args, false) ? cursor(vm, args[2], OF_ENTRIES) : V_NONE;
-}
+#define n_array_values n_array_keys
+#define n_array_entries n_array_keys
 
 val_t js_cursor_next(js_vm_t *vm, uint32_t *p)
 {
@@ -915,9 +833,8 @@ val_t js_cursor_next(js_vm_t *vm, uint32_t *p)
     return v;
 }
 
-static val_t n_next(js_vm_t *vm, val_t *args, int count)
+FUNCTION(next)
 {
-    (void)count;
     if (!is_kind(vm, args[2], C_CURSOR))
         return throw(vm, E_NOT_THIS, args[2]);
     val_t o = new_object(vm, B_OBJECT_PROTO);
@@ -933,15 +850,6 @@ static val_t n_next(js_vm_t *vm, val_t *args, int count)
 
 /* --- Strings --- */
 
-static bool needs_string(js_vm_t *vm, val_t *args)
-{
-    if (is_nullish(args[2])) {
-        throw(vm, E_NOT_THIS, args[2]);
-        return false;
-    }
-    return js_to_string(vm, &args[2]);
-}
-
 static val_t symbol_text(js_vm_t *vm, val_t symbol)
 {
     js_text_t t = js_text(vm, symbol);
@@ -949,7 +857,7 @@ static val_t symbol_text(js_vm_t *vm, val_t symbol)
     return text[0] ? joined(vm, text, 3) : V_NONE;
 }
 
-static val_t n_string(js_vm_t *vm, val_t *args, int count)
+FUNCTION(string)
 {
     val_t v = NAME(NAME_EMPTY);
     bool new = vm->root[ROOT_TARGET] != V_UNDEFINED;
@@ -963,7 +871,7 @@ static val_t n_string(js_vm_t *vm, val_t *args, int count)
     return new ? wrapped(vm, B_STRING_PROTO, v) : v;
 }
 
-static val_t n_from_char_code(js_vm_t *vm, val_t *args, int count)
+FUNCTION(from_char_code)
 {
     double x;
     for (int i = 0; i < count; i++)
@@ -988,10 +896,10 @@ static val_t n_from_char_code(js_vm_t *vm, val_t *args, int count)
     return js_string(vm, to + 4, n);
 }
 
-static val_t n_char_at(js_vm_t *vm, val_t *args, int count)
+FUNCTION(char_at)
 {
     double x = 0;
-    if (!needs_string(vm, args) || (count && !js_to_number(vm, &args[0], &x)))
+    if (!js_to_number(vm, &args[0], &x))
         return V_NONE;
     x = isnan(x) ? 0 : trunc(x);
     if (x < 0 || x >= js_length(vm, args[2]))
@@ -999,10 +907,10 @@ static val_t n_char_at(js_vm_t *vm, val_t *args, int count)
     return js_slice(vm, args[2], (uint32_t)x, (uint32_t)x + 1);
 }
 
-static val_t n_char_code_at(js_vm_t *vm, val_t *args, int count)
+FUNCTION(char_code_at)
 {
     double x = 0;
-    if (!needs_string(vm, args) || (count && !js_to_number(vm, &args[0], &x)))
+    if (!js_to_number(vm, &args[0], &x))
         return V_NONE;
     x = isnan(x) ? 0 : trunc(x);
     int unit = x < 0 || x >= 1 << 30 ? -1 : js_unit(vm, args[2], (uint32_t)x);
@@ -1045,19 +953,15 @@ static const char *find_text(const js_vm_t *vm, const char *p, const char *end, 
     return NULL;
 }
 
-static val_t n_string_index_of(js_vm_t *vm, val_t *args, int count)
+FUNCTION(string_index_of)
 {
     uint32_t from;
-    if (!needs_string(vm, args))
-        return V_NONE;
-    if (!count)
-        args[0] = NAME(A_undefined), count = 1;
     if (!js_to_string(vm, &args[0]))
         return V_NONE;
     uint32_t n = js_length(vm, args[2]);
-    if (count > 1 && is_int(args[-1]) && to_int(args[-1]) < 0)
+    if (is_int(args[-1]) && to_int(args[-1]) < 0)
         args[-1] = from_int(0);
-    if (!place_argument(vm, args, count, 1, n, 0, &from))
+    if (!place_argument(vm, args, 1, n, 0, &from))
         return V_NONE;
     js_text_t t = js_text(vm, args[2]), what = js_text(vm, args[0]);
     vm->charge += (int32_t)(t.n / 64);
@@ -1065,44 +969,39 @@ static val_t n_string_index_of(js_vm_t *vm, val_t *args, int count)
     return from_int(at ? (int32_t)js_units(vm, args[2], (uint32_t)(at - t.p)) : -1);
 }
 
-static val_t n_string_slice(js_vm_t *vm, val_t *args, int count)
+FUNCTION(string_slice)
 {
     uint32_t from, to;
-    if (!needs_string(vm, args))
-        return V_NONE;
     uint32_t n = js_length(vm, args[2]);
-    if (!place_argument(vm, args, count, 0, n, 0, &from) ||
-        !place_argument(vm, args, count, 1, n, n, &to))
+    if (!place_argument(vm, args, 0, n, 0, &from) ||
+        !place_argument(vm, args, 1, n, n, &to))
         return V_NONE;
     return js_slice(vm, args[2], from, to);
 }
 
-static val_t n_substring(js_vm_t *vm, val_t *args, int count)
+FUNCTION(substring)
 {
     uint32_t at[2];
-    if (!needs_string(vm, args))
-        return V_NONE;
     uint32_t n = js_length(vm, args[2]);
     for (int i = 0; i < 2; i++) {
         double x = i ? n : 0;
-        if (argument(args, count, i) != V_UNDEFINED && !js_to_number(vm, &args[-i], &x))
+        if (args[-i] != V_UNDEFINED && !js_to_number(vm, &args[-i], &x))
             return V_NONE;
         at[i] = !(x > 0) ? 0 : x > n ? n : (uint32_t)x;
     }
     return js_slice(vm, args[2], at[0] < at[1] ? at[0] : at[1], at[0] < at[1] ? at[1] : at[0]);
 }
 
-static val_t n_split(js_vm_t *vm, val_t *args, int count)
+FUNCTION(split)
 {
     double x = 4294967295.0;
-    if (!needs_string(vm, args) ||
-        (argument(args, count, 1) != V_UNDEFINED && !js_to_number(vm, &args[-1], &x)))
+    if (args[-1] != V_UNDEFINED && !js_to_number(vm, &args[-1], &x))
         return V_NONE;
     uint32_t limit = (uint32_t)js_bits(x);
     val_t array = js_array(vm, 1);
     if (!array || !limit)
         return array;
-    if (argument(args, count, 0) == V_UNDEFINED)
+    if (args[0] == V_UNDEFINED)
         return js_append(vm, array, args[2]) ? array : V_NONE;
     if (!js_to_string(vm, &args[0]))
         return V_NONE;
@@ -1135,22 +1034,20 @@ static val_t inside(const js_vm_t *vm, val_t v)
     return is_kind(vm, v, C_WRAPPER) ? cell(vm, v)[WRAPPER_VALUE] : v;
 }
 
-static val_t n_string_text(js_vm_t *vm, val_t *args, int count)
+FUNCTION(string_text)
 {
     val_t v = inside(vm, args[2]);
-    (void)count;
     return is_string(vm, v) ? v : throw(vm, E_NOT_THIS, v);
 }
 
-static val_t n_string_values(js_vm_t *vm, val_t *args, int count)
+FUNCTION(string_values)
 {
-    (void)count;
-    return needs_string(vm, args) ? cursor(vm, args[2], OF_VALUES) : V_NONE;
+    return cursor(vm, args[2], OF_VALUES);
 }
 
 /* --- Numbers, truths and symbols --- */
 
-static val_t n_number(js_vm_t *vm, val_t *args, int count)
+FUNCTION(number)
 {
     double x = 0;
     if (count && !js_to_number(vm, &args[0], &x))
@@ -1218,14 +1115,14 @@ static val_t in_base(js_vm_t *vm, double x, unsigned base)
     return js_string(vm, p + from, n);
 }
 
-static val_t n_number_text(js_vm_t *vm, val_t *args, int count)
+FUNCTION(number_text)
 {
     char text[32];
     val_t v = inside(vm, args[2]);
     double base = 10;
     if (!is_number(vm, v))
         return throw(vm, E_NOT_THIS, v);
-    if (argument(args, count, 0) != V_UNDEFINED && !js_to_number(vm, &args[0], &base))
+    if (args[0] != V_UNDEFINED && !js_to_number(vm, &args[0], &base))
         return V_NONE;
     if (!(base >= 2 && base < 37))
         return throw(vm, E_RANGE, V_NONE);
@@ -1235,69 +1132,46 @@ static val_t n_number_text(js_vm_t *vm, val_t *args, int count)
     return in_base(vm, x, (unsigned)base);
 }
 
-static val_t n_number_value(js_vm_t *vm, val_t *args, int count)
+FUNCTION(number_value)
 {
     val_t v = inside(vm, args[2]);
-    (void)count;
     return is_number(vm, v) ? v : throw(vm, E_NOT_THIS, v);
 }
 
-static val_t n_is_integer(js_vm_t *vm, val_t *args, int count)
+FUNCTION(boolean)
 {
-    val_t v = argument(args, count, 0);
-    double x = is_number(vm, v) ? js_double(vm, v) : (double)NAN;
-    return BOOL(isfinite(x) && x == floor(x));
-}
-
-static val_t n_number_is_nan(js_vm_t *vm, val_t *args, int count)
-{
-    val_t v = argument(args, count, 0);
-    return BOOL(is_number(vm, v) && isnan(js_double(vm, v)));
-}
-
-static val_t n_number_is_finite(js_vm_t *vm, val_t *args, int count)
-{
-    val_t v = argument(args, count, 0);
-    return BOOL(is_number(vm, v) && isfinite(js_double(vm, v)));
-}
-
-static val_t n_boolean(js_vm_t *vm, val_t *args, int count)
-{
-    val_t v = BOOL(js_truth(vm, argument(args, count, 0)));
+    val_t v = BOOL(js_truth(vm, args[0]));
     return vm->root[ROOT_TARGET] == V_UNDEFINED ? v : wrapped(vm, B_BOOLEAN_PROTO, v);
 }
 
-static val_t n_boolean_value(js_vm_t *vm, val_t *args, int count)
+FUNCTION(boolean_value)
 {
     val_t v = inside(vm, args[2]);
-    (void)count;
     return v == V_TRUE || v == V_FALSE ? v : throw(vm, E_NOT_THIS, v);
 }
 
-static val_t n_boolean_text(js_vm_t *vm, val_t *args, int count)
+FUNCTION(boolean_text)
 {
-    val_t v = n_boolean_value(vm, args, count);
+    val_t v = n_boolean_value(vm, args, 0);
     return v ? NAME(v == V_TRUE ? A_true : A_false) : v;
 }
 
-static val_t n_symbol(js_vm_t *vm, val_t *args, int count)
+FUNCTION(symbol)
 {
-    if (argument(args, count, 0) == V_UNDEFINED)
+    if (args[0] == V_UNDEFINED)
         return js_symbol(vm, NAME(NAME_EMPTY));
     return js_to_string(vm, &args[0]) ? js_symbol(vm, args[0]) : V_NONE;
 }
 
-static val_t n_symbol_text(js_vm_t *vm, val_t *args, int count)
+FUNCTION(symbol_text)
 {
     val_t v = inside(vm, args[2]);
-    (void)count;
     return is_symbol(v) ? symbol_text(vm, v) : throw(vm, E_NOT_THIS, v);
 }
 
-static val_t n_description(js_vm_t *vm, val_t *args, int count)
+FUNCTION(description)
 {
     val_t v = inside(vm, args[2]);
-    (void)count;
     if (!is_symbol(v))
         return throw(vm, E_NOT_THIS, v);
     js_text_t t = js_text(vm, v);
@@ -1306,27 +1180,26 @@ static val_t n_description(js_vm_t *vm, val_t *args, int count)
 
 /* --- Errors --- */
 
-static val_t n_error(js_vm_t *vm, val_t *args, int count)
+FUNCTION(error)
 {
     unsigned id = (unsigned)to_int(cell(vm, args[1])[BUILTIN_ID]);
-    val_t proto, error, how = argument(args, count, 1);
+    val_t proto, error, how = args[-1];
     js_found_t found;
-    if (argument(args, count, 0) != V_UNDEFINED && !js_to_string(vm, &args[0]))
+    if (args[0] != V_UNDEFINED && !js_to_string(vm, &args[0]))
         return V_NONE;
     if (!(proto = js_builtin(vm, id + 1)) || !(error = js_object(vm, C_ERROR, O_WORDS, proto)) ||
         !js_expect(vm, error, 2))
         return V_NONE;
-    if (argument(args, count, 0) != V_UNDEFINED)
+    if (args[0] != V_UNDEFINED)
         js_define(vm, error, NAME(A_message), args[0], KEY_HIDDEN);
     if (is_object(vm, how) && js_lookup(vm, how, NAME(A_cause), &found))
         js_define(vm, error, NAME(A_cause), found.value, KEY_HIDDEN);
     return vm->step ? V_NONE : error;
 }
 
-static val_t n_error_text(js_vm_t *vm, val_t *args, int count)
+FUNCTION(error_text)
 {
     js_found_t found[2] = {{NAME(A_Error), 0}, {NAME(NAME_EMPTY), 0}};
-    (void)count;
     if (!is_thing(vm, args[2]))
         return throw(vm, E_NOT_OBJECT, args[2]);
     for (int i = 0; i < 2; i++) {
@@ -1364,37 +1237,30 @@ static double absolute(double x)
     return fabs(x);
 }
 
-static val_t math(js_vm_t *vm, val_t *args, int count, double (*f)(double))
+FUNCTION(abs)
 {
-    double x = NAN;
-    return !count || js_to_number(vm, &args[0], &x) ? js_number(vm, f(x)) : V_NONE;
+    static double (*const of[])(double) = {absolute, ceil, floor, rounded, trunc, sign_of, sqrt};
+    double x;
+    return js_to_number(vm, &args[0], &x) ? js_number(vm, of[(args[1] >> 8) - FN_abs](x)) : V_NONE;
 }
+#define n_ceil  n_abs
+#define n_floor n_abs
+#define n_round n_abs
+#define n_trunc n_abs
+#define n_sign  n_abs
+#define n_sqrt  n_abs
 
-#define MATH(name, f)                                                                              \
-    static val_t n_##name(js_vm_t *vm, val_t *args, int count)                                     \
-    {                                                                                              \
-        return math(vm, args, count, f);                                                           \
-    }
-MATH(abs, absolute)
-MATH(ceil, ceil)
-MATH(floor, floor)
-MATH(round, rounded)
-MATH(trunc, trunc)
-MATH(sign, sign_of)
-MATH(sqrt, sqrt)
-#undef MATH
-
-static val_t n_pow(js_vm_t *vm, val_t *args, int count)
+FUNCTION(pow)
 {
-    double x = NAN, y = NAN;
-    if ((count && !js_to_number(vm, &args[0], &x)) ||
-        (count > 1 && !js_to_number(vm, &args[-1], &y)))
+    double x, y;
+    if (!js_to_number(vm, &args[0], &x) || !js_to_number(vm, &args[-1], &y))
         return V_NONE;
-    return js_number(vm, isnan(y) || (fabs(x) == 1 && isinf(y)) ? (double)NAN : pow(x, y));
+    return js_number(vm, js_power(x, y));
 }
 
-static val_t most_of(js_vm_t *vm, val_t *args, int count, double sign)
+FUNCTION(max)
 {
+    const double sign = args[1] == NATIVE(FN_max) ? 1 : -1;
     double all = -INFINITY, x;
     for (int i = 0; i < count; i++) {
         if (!js_to_number(vm, &args[-i], &x))
@@ -1406,20 +1272,11 @@ static val_t most_of(js_vm_t *vm, val_t *args, int count, double sign)
     return js_number(vm, all * sign);
 }
 
-static val_t n_max(js_vm_t *vm, val_t *args, int count)
-{
-    return most_of(vm, args, count, 1);
-}
+#define n_min n_max
 
-static val_t n_min(js_vm_t *vm, val_t *args, int count)
-{
-    return most_of(vm, args, count, -1);
-}
-
-static val_t n_random(js_vm_t *vm, val_t *args, int count)
+FUNCTION(random)
 {
     uint32_t part[2];
-    (void)args, (void)count;
     for (int i = 0; i < 2; i++) { /* xorshift */
         uint32_t x = vm->random ? vm->random : 0x9e3779b9u;
         x ^= x << 13;
@@ -1433,14 +1290,12 @@ static val_t n_random(js_vm_t *vm, val_t *args, int count)
 /* --- The tables --- */
 
 /* call, apply and $call are part of the machine: see unwrap() in js_run.c. */
-static val_t never(js_vm_t *vm, val_t *args, int count)
+FUNCTION(call)
 {
-    (void)args, (void)count;
     return throw(vm, E_TEXT_CODE, V_NONE);
 }
-#define n_call   never
-#define n_apply  never
-#define n_invoke never
+#define n_apply  n_call
+#define n_invoke n_call
 
 /* clang-format off */
 const js_native_info_t js_natives[] = {

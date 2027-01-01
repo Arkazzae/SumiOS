@@ -543,6 +543,21 @@ static bool unwrap(js_vm_t *vm, unsigned id, uint32_t *count)
     return true;
 }
 
+/* Whether `this` is what a function in C works on, or can become that. */
+static bool fits(js_vm_t *vm, unsigned flags, val_t *this)
+{
+    if (!(flags & THIS_ARRAY))
+        return is_nullish(*this) ? js_throw(vm, E_NOT_THIS, *this) : js_to_string(vm, this);
+    if (flags & THIS_TEXT && is_string(vm, *this)) /* js_replace put the result there. */
+        return true;
+    if (!is_array(vm, *this)) /* What is only like an array is copied first. */
+        return is_thing(vm, *this) && !(flags & THIS_CHANGES)
+                   ? js_replace(vm, this, LIB_list, V_UNDEFINED)
+                   : js_throw(vm, E_NOT_THIS, *this);
+    return !(flags & THIS_CHANGES && *cell(vm, *this) & HEAD_BIT) ||
+           js_throw(vm, E_NOT_EXTENSIBLE, V_UNDEFINED);
+}
+
 static bool not_callable(js_vm_t *vm, val_t f, bool new)
 {
     return js_throw(vm, new ? E_NOT_CONSTRUCTOR : E_NOT_FUNCTION, f);
@@ -579,7 +594,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
                 if (new)
                     well = proto_for_new(vm, to, &proto);
                 vm->root[ROOT_TARGET] = new ? to : V_UNDEFINED;
-                val_t v = well ? js_natives[id].call(vm, sp + count - 1, (int)count) : V_NONE;
+                val_t v = well ? js_native(vm, (unsigned)id, sp + count - 1, (int)count) : V_NONE;
                 if (v) {
                     if (new && to != f &&is_object(vm, v))
                         cell(vm, v)[O_PROTO] = proto;
@@ -660,7 +675,7 @@ static bool give(js_vm_t *vm, const js_found_t *found, val_t this, uint32_t n, u
         vm->sp -= 2;
         vm->sp[1] = this;
         vm->sp[0] = f;
-        val_t v = js_natives[f >> 8].call(vm, vm->sp - 1, 0);
+        val_t v = js_native(vm, f >> 8, vm->sp - 1, 0);
         vm->sp += 2;
         return v && done(vm, n, v, size);
     }
@@ -746,7 +761,7 @@ static bool set(js_vm_t *vm, val_t of, val_t key, val_t v, uint32_t n, val_t lef
             vm->sp[2] = of;
             vm->sp[1] = f;
             vm->sp[0] = v;
-            val_t well = js_natives[f >> 8].call(vm, vm->sp, 1);
+            val_t well = js_native(vm, f >> 8, vm->sp, 1);
             vm->sp += 3;
             return well && done(vm, n, left, size);
         }
@@ -916,7 +931,7 @@ static bool add(js_vm_t *vm)
     return v && done(vm, 2, v, 1);
 }
 
-static double power(double x, double y)
+double js_power(double x, double y)
 {
     return isnan(y) || (fabs(x) == 1 && isinf(y)) ? (double)NAN : pow(x, y);
 }
@@ -960,7 +975,7 @@ static bool sum(js_vm_t *vm, unsigned op)
         v = js_number(vm, isinf(y) && isfinite(x) ? x : fmod(x, y));
         break;
     default:
-        v = js_number(vm, power(x, y));
+        v = js_number(vm, js_power(x, y));
     }
     return v && done(vm, 2, v, 1);
 }
@@ -1590,6 +1605,15 @@ static val_t quick(js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
     return V_NONE;
 }
 
+val_t js_native(js_vm_t *vm, unsigned id, val_t *args, int count)
+{
+    const js_native_info_t *native = &js_natives[id];
+    args[-count] = args[-count - 1] = args[-count - 2] = V_UNDEFINED;
+    if (native->flags >= THIS_TEXT && !fits(vm, native->flags, &args[2]))
+        return V_NONE;
+    return native->call(vm, args, count);
+}
+
 /* The most frequent call of a function in C: without new, and it needs no room. False when it did
  * not work out, and then call() does all of it. */
 static inline bool call_native(js_vm_t *vm, uint32_t count)
@@ -1599,7 +1623,7 @@ static inline bool call_native(js_vm_t *vm, uint32_t count)
         return false;
     vm->in_call = (int32_t)(1 | DO_PUSH << 2 | 2 << 5 | count << 8);
     vm->root[ROOT_TARGET] = V_UNDEFINED;
-    v = js_natives[f >> 8].call(vm, sp + count - 1, (int)count);
+    v = js_native(vm, f >> 8, sp + count - 1, (int)count);
     if (!v)
         return false;
     vm->in_call = 0;

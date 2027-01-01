@@ -493,11 +493,13 @@ bool js_same(js_vm_t *vm, val_t *a, val_t *b, bool *same); /* ===. False with a 
 val_t js_type(const js_vm_t *vm, val_t v);
 bool js_callable(const js_vm_t *vm, val_t v);
 int32_t js_bits(double x);
+double js_power(double x, double y);
 
 /* --- js_lib.c --- */
 
 /* A function in C gets its arguments on the stack, the first at args[0], the second at args[-1],
- * itself at args[1] and `this` at args[2]. V_NONE: see vm->step. It can be called again with the
+ * itself at args[1] and `this` at args[2]. Three are always there, undefined when the script gave
+ * less. V_NONE: see vm->step. It can be called again with the
  * same arguments, so it changes nothing before it is sure to end well. With new, ROOT_TARGET is
  * what stands behind it, and otherwise V_UNDEFINED. */
 typedef val_t (*js_native_t)(js_vm_t *vm, val_t *args, int count);
@@ -507,7 +509,17 @@ typedef struct {
     uint8_t length, flags;
 } js_native_info_t;
 extern const js_native_info_t js_natives[];
-enum { NATIVE_NEW = 1, NATIVE_ONLY_NEW = 2 }; /* can be used with new, and only so */
+enum {
+    NATIVE_NEW = 1,
+    NATIVE_ONLY_NEW = 2, /* can be used with new, and only so */
+    /* What `this` is. js_native() sees to it. */
+    THIS_TEXT = 4, /* anything, but it becomes a string */
+    THIS_ARRAY = 8,
+    THIS_CHANGES = 16 /* an array that is not frozen */
+};
+/* Calls a function in C with the arguments at `args`. Three more places below them have to be
+ * free. */
+val_t js_native(js_vm_t *vm, unsigned id, val_t *args, int count);
 /* clang-format off */
 enum {
 #define F(id, name, length, flags) FN_##id,
