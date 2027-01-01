@@ -61,7 +61,7 @@ HEAD = 4096  # The header, the names, the icon and `opens` lie in this much, whi
 # _DEFAULT_SOURCE declares the functions of rom.LIBC that are not in C17, such as strlcpy. The
 # Makefile builds the tests with it too.
 CFLAGS = ["-std=c17", "-D_DEFAULT_SOURCE", "-O2", "-g", "-Wall", "-Wextra", "-Werror",
-          "-mlongcalls", "-ffunction-sections", "-fdata-sections", "-fno-common",
+          "-ffunction-sections", "-fdata-sections", "-fno-common",
           "--specs=picolibc.specs", f"-ffile-prefix-map={ROOT}=.", f"-I{SDK / 'include'}",
           f"-I{ROOT / 'components' / 'gfx' / 'include'}"]
 
@@ -323,6 +323,23 @@ def direct_dispatch(assembly):
     return ''.join(lines)
 
 
+def gates(rom):
+    """Assembly with a jump to each function in ROM, which is too far away for call8. So an app calls
+    everything with call8 alone, in 3 bytes and not in 6 or more. As in sdk/stubs.S only a9 is free,
+    and an app keeps the gates that it uses. Where it has a function with the same name, that one
+    counts."""
+    return "".join(f"""
+    .section .text.{name}, "ax"
+    .weak {name}
+    .type {name}, @function
+    .align 4
+{name}:
+    movi a9, {address:#x}
+    jx a9
+    .size {name}, . - {name}
+""" for functions in (rom.LIBGCC, rom.LIBC) for name, address in functions.items())
+
+
 def check_iram(audit, elf, names, decoded, image):
     """Prove that the two address ranges adjusted in the GBA app contain
     only genuine pointers at the locations the runtime will rewrite."""
@@ -426,6 +443,9 @@ def build(folder, out):
         sources.append(work / "text.c")
     sources += [SDK / "libc.c", SDK / "stubs.S"]
     fast = folder == ROOT / "apps/gba"
+    # The browser is close to the most that a package can have. The others keep their bytes, so that
+    # nobody has to load them again.
+    gated = folder == ROOT / "apps/browser"
     if fast:
         extra.append("-DGBA_IRAM")
     objects = []
@@ -435,7 +455,7 @@ def build(folder, out):
         # of its kernels, and the cartridge cache can use the space.
         hot = fast and prefix and source.name in ("cpu.c", "machine.c", "bus.c")
         obj = work / (prefix + source.name + ("-iram.o" if hot else ".o"))
-        command = [CC, *CFLAGS, *extra, f"-I{SDK}", f"-I{work}"]
+        command = [CC, *CFLAGS, *([] if gated else ["-mlongcalls"]), *extra, f"-I{SDK}", f"-I{work}"]
         if hot and source.name == "cpu.c":
             assembly = work / "dispatch.s"
             run([*command, "-S", str(source), "-o", str(assembly)], "compiling cpu.c")
@@ -452,14 +472,21 @@ def build(folder, out):
     has_table(table, ident, objects[:-2])
     rom = tool(Path(__file__).with_name("rom.py"))
     elf_path = work / f"{ident}.elf"
+    far = [f"-Wl,--defsym={name}={address:#x}"
+           for symbols in (rom.LIBGCC, rom.LIBC) for name, address in symbols.items()]
+    if gated:
+        (work / "gates.S").write_text(gates(rom), encoding="utf-8")
+        objects.append(work / "gates.o")
+        run([CC, "-mlongcalls", "-c", str(work / "gates.S"), "-o", str(objects[-1])],
+            "assembling the gates to the ROM")
+        far = []
     # Keep long calls through the literal pool in the movable routines.
     link = [CC, "-nostdlib", "-nostartfiles", *map(str, objects),
             *(["-Wl,--no-relax"] if fast else []),
             f"-Wl,-T,{SDK / 'app.ld'}",
             f"-Wl,--defsym=os_app_data={DATA:#x}", f"-Wl,--defsym=os_app_code={CODE:#x}",
             f"-Wl,--defsym=os_app_size={PAGES_MAX * PAGE:#x}", f"-Wl,--defsym=start={start:#x}",
-            *(f"-Wl,--defsym={name}={address:#x}"
-              for symbols in (rom.LIBGCC, rom.LIBC) for name, address in symbols.items()),
+            *far,
             "-Wl,--gc-sections", f"-Wl,-u,{table}", f"-Wl,-Map={work / 'map.txt'}"]
     run([*link, "-o", str(elf_path)], "linking")
 
