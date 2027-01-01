@@ -15,35 +15,35 @@ FIRST = 129  # the id of the first word. Before it come the letters and the empt
 
 words = """
 Array Boolean Error Function Infinity Iterator Math NaN Number Object RangeError ReferenceError
-String Symbol SyntaxError TypeError E LN10 LN2 LOG10E LOG2E PI SQRT1_2 SQRT2 EPSILON
-MAX_SAFE_INTEGER MAX_VALUE MIN_SAFE_INTEGER MIN_VALUE NEGATIVE_INFINITY POSITIVE_INFINITY __proto__
-abs apply arguments assign at bind boolean bigint call callee cause caller charAt charCodeAt ceil
-concat configurable constructor create defineProperties defineProperty default description done
-entries enumerable every false filter find findIndex flat floor fill forEach freeze from
-fromCharCode function get getOwnPropertyDescriptor getOwnPropertyNames getPrototypeOf globalThis has
-hasInstance hasOwnProperty hasOwn includes index indexOf isArray isFinite isFrozen isInteger isNaN
+String Symbol SyntaxError TypeError E LN10 LN2 PI EPSILON MAX_SAFE_INTEGER MAX_VALUE
+MIN_SAFE_INTEGER MIN_VALUE NEGATIVE_INFINITY POSITIVE_INFINITY __proto__ abs apply arguments assign
+at bind boolean bigint call callee cause caller charAt charCodeAt ceil concat configurable
+constructor create defineProperties defineProperty default description done entries enumerable
+every false filter find findIndex flat floor fill forEach freeze from fromCharCode function get
+getOwnPropertyDescriptor getOwnPropertyNames getPrototypeOf globalThis has hasInstance
+hasOwnProperty hasOwn includes index indexOf isArray isFinite isFrozen isInteger isNaN
 isPrototypeOf isSealed isExtensible iterator join keys lastIndexOf length log map max message min
 name next null number of object parseFloat parseInt pop pow preventExtensions print
 propertyIsEnumerable prototype push random raw reduce replace return reverse round seal set
 setPrototypeOf shift sign slice some sort splice split sqrt string substring symbol test toFixed
 toLocaleString toPrimitive toString toStringTag trunc true undefined unshift value valueOf values
-window writable size add delete clear then document
-RegExp exec source flags global ignoreCase multiline lastIndex input match matchAll replaceAll search
-startsWith endsWith trim trimStart trimEnd toLowerCase toUpperCase toLocaleLowerCase
-toLocaleUpperCase repeat substr fromCodePoint getOwnPropertySymbols isSafeInteger exp log2 log10 sin
-cos tan asin acos atan atan2 hypot imul padStart padEnd localeCompare normalize fromEntries flatMap for
-Date UTC now getTime setTime getTimezoneOffset toISOString toUTCString toGMTString toDateString toLocaleDateString toLocaleTimeString
-getFullYear getUTCFullYear getMonth getUTCMonth getDate getUTCDate getHours getUTCHours getMinutes getUTCMinutes getSeconds getUTCSeconds getMilliseconds getUTCMilliseconds getDay getUTCDay
-setFullYear setMonth setDate setHours setMinutes setSeconds setMilliseconds
-Promise resolve reject all race catch finally queueMicrotask
-Map Set WeakMap WeakSet
-JSON parse stringify toJSON
+window writable size add delete clear then document RegExp exec source flags global ignoreCase
+multiline lastIndex input match matchAll replaceAll search startsWith endsWith trim trimStart
+trimEnd toLowerCase toUpperCase toLocaleLowerCase toLocaleUpperCase repeat substr fromCodePoint
+getOwnPropertySymbols isSafeInteger exp log2 log10 sin cos atan atan2 hypot imul padStart padEnd
+localeCompare normalize fromEntries flatMap for Date UTC now getTime setTime getTimezoneOffset toISOString
+toUTCString toGMTString toDateString toLocaleDateString toLocaleTimeString getFullYear
+getUTCFullYear getMonth getUTCMonth getDate getUTCDate getHours getUTCHours getMinutes
+getUTCMinutes getSeconds getUTCSeconds getMilliseconds getUTCMilliseconds getDay getUTCDay
+setFullYear setMonth setDate setHours setMinutes setSeconds setMilliseconds Promise resolve reject
+all race catch finally queueMicrotask Map Set WeakMap WeakSet JSON parse stringify toJSON
 """.split()
 words = [w for w in words if len(w) > 1]
 internal = """
-find
-apply array call copy define defineAll defineProperty fields gather hasInstance instance join keys make object
-others primitive throw toPrimitive exec global fill replace findAll RegExp values slice seek list iterator isArray min pad later Promise begin settle wait resolve put clear walk Iterator quote ownKeys
+find apply array call copy define defineAll defineProperty fields gather hasInstance instance join
+keys make object others primitive throw toPrimitive exec global fill replace findAll RegExp values
+slice seek list iterator isArray min pad later Promise begin settle wait resolve put clear walk
+Iterator quote ownKeys
 """.split()
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
@@ -59,24 +59,29 @@ TABLES = {
     "global": """
         C Array B_ARRAY; C Boolean B_BOOLEAN; C Error B_ERROR; C Function B_FUNCTION
         V Infinity D_INFINITY; V NaN D_NAN; C Math B_MATH; C Number B_NUMBER; C Object B_OBJECT
-        C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR; C String B_STRING
-        C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR; C TypeError B_TYPE_ERROR
-        C globalThis B_GLOBAL; C JSON B_JSON; C Date B_DATE; C Promise B_PROMISE; L queueMicrotask soon; C Map B_MAP; C Set B_SET; C WeakMap B_WEAK_MAP; C WeakSet B_WEAK_SET; F isFinite is_finite; F isNaN is_nan; F parseFloat parse_float
-        F parseInt parse_int; F print print""",
+        C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR
+        C String B_STRING; C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR
+        C TypeError B_TYPE_ERROR; C globalThis B_GLOBAL; C JSON B_JSON
+        C Date B_DATE
+        C Promise B_PROMISE; L queueMicrotask soon; C Map B_MAP; C Set B_SET
+        C WeakMap B_WEAK_MAP; C WeakSet B_WEAK_SET; F isFinite is_finite; F isNaN is_nan
+        F parseFloat parse_float; F parseInt parse_int; F print print""",
     "internal": """
         F d_apply apply; F d_call invoke; F d_define set_own; F d_defineProperty define
-        L d_defineAll define_all
-        S d_hasInstance symbol_has_instance; F d_join joining; F d_keys all_keys; F d_make create
-        F d_object is_object; S d_toPrimitive symbol_to_primitive
-        F d_throw throw; F d_exec exec_from; F d_global goes_over; F d_fill fill; L d_replace swap
-        L d_findAll find_all; C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut; L d_seek seek
-        L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min; L d_pad pad; F d_quote quote; F d_ownKeys keys; F d_later later; C d_Promise B_PROMISE; L d_begin begin; L d_settle settle; L d_wait wait; L d_resolve resolved; F d_find find; L d_put put; L d_clear clear; L d_walk walk; C d_Iterator B_ITERATOR_PROTO""",
+        L d_defineAll define_all; S d_hasInstance symbol_has_instance; F d_join joining
+        F d_keys all_keys; F d_make create; F d_object is_object
+        S d_toPrimitive symbol_to_primitive; F d_throw throw; F d_exec exec_from
+        F d_global goes_over; F d_fill fill; L d_replace swap; L d_findAll find_all
+        C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut; L d_seek seek
+        L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min
+        L d_pad pad; F d_quote quote; F d_ownKeys keys; F d_later later; C d_Promise B_PROMISE
+        L d_begin begin; L d_settle settle; L d_wait wait; L d_resolve resolved; F d_find find
+        L d_put put; L d_clear clear; L d_walk walk; C d_Iterator B_ITERATOR_PROTO""",
     "math": """
-        D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V LOG10E D_LOG10E; V LOG2E D_LOG2E; V PI D_PI
-        V SQRT1_2 D_SQRT1_2; V SQRT2 D_SQRT2; F abs abs; F ceil ceil; F floor floor; F max max
-        F min min; F pow pow; F random random; F round round; F sign sign; F sqrt sqrt; F trunc trunc
-        F exp exp; F log log; F log2 log2; F log10 log10; F sin sin; F cos cos; F tan tan; F asin asin
-        F acos acos; F atan atan; F atan2 atan2; F hypot hypot; F imul imul""",
+        D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V PI D_PI; F abs abs; F ceil ceil; F floor floor
+        F max max; F min min; F pow pow; F random random; F round round; F sign sign
+        F sqrt sqrt; F trunc trunc; F exp exp; F log log; F log2 log2; F log10 log10; F sin sin
+        F cos cos; F atan atan; F atan2 atan2; F hypot hypot; F imul imul""",
     "iterator_proto": "F symbol_iterator itself",
     "json": "F parse json_parse; L stringify stringify",
     "cursor_proto": "F next next",
@@ -85,52 +90,57 @@ TABLES = {
         L entries entries; F freeze freeze; F getOwnPropertyDescriptor describe
         F getOwnPropertyNames names; F getPrototypeOf get_proto; F hasOwn has_own
         F isFrozen is_frozen; F keys keys; I length 1; N name Object; P prototype B_OBJECT_PROTO
-        F setPrototypeOf set_proto; L values values
-        F getOwnPropertySymbols symbols; F isExtensible is_extensible; F isSealed is_frozen
-        F seal first; F preventExtensions first; L fromEntries from_entries""",
+        F setPrototypeOf set_proto; L values values; F getOwnPropertySymbols symbols
+        F isExtensible is_extensible; F isSealed is_frozen; F seal first
+        F preventExtensions first; L fromEntries from_entries""",
     "object_proto": """
         G __proto__ proto; C constructor B_OBJECT; F hasOwnProperty has_own_property
         F isPrototypeOf is_proto_of; F propertyIsEnumerable is_enumerable
         F toLocaleString object_text; F toString object_text; F valueOf itself""",
     "function": "I length 1; N name Function; P prototype B_FUNCTION_PROTO",
     "function_proto": """
-        F apply apply; L bind bind; F call call; C constructor B_FUNCTION; F toString function_text""",
+        F apply apply; L bind bind; F call call; C constructor B_FUNCTION
+        F toString function_text""",
     "array": "F isArray is_array; L from from; L of of; I length 1; N name Array; P prototype B_ARRAY_PROTO",
     "array_proto": """
         F concat concat; C constructor B_ARRAY; F entries array_entries; L filter filter
-        L forEach for_each; F includes includes; F indexOf index_of; F join join; F keys array_keys
-        L map map; F pop pop; L some some; L every every; L find find; L findIndex find_index
-        L lastIndexOf last_index_of; L sort sort; L fill fill; L flat flat; L flatMap flat_map; L at at
-         F push push; L reduce reduce; F reverse reverse; F shift shift
-        F slice slice; F splice splice; F toString array_text; F unshift unshift
-        F values array_values; F symbol_iterator array_values""",
+        L forEach for_each; F includes includes; F indexOf index_of; F join join
+        F keys array_keys; L map map; F pop pop; L some some; L every every; L find find
+        L findIndex find_index; L lastIndexOf last_index_of; L sort sort; L fill fill
+        L flat flat; L flatMap flat_map; L at at; F push push; L reduce reduce
+        F reverse reverse; F shift shift; F slice slice; F splice splice; F toString array_text
+        F unshift unshift; F values array_values; F symbol_iterator array_values""",
     "string": """
-        F fromCharCode from_char_code; F fromCodePoint from_code_point; I length 1; N name String; P prototype B_STRING_PROTO""",
+        F fromCharCode from_char_code; F fromCodePoint from_code_point; I length 1
+        N name String; P prototype B_STRING_PROTO""",
     "string_proto": """
-        F charAt char_at; F charCodeAt char_code_at; C constructor B_STRING; F indexOf string_index_of
-        F slice string_slice; F split split; F substring substring; F toString string_text
-        L replace replace; L replaceAll replace_all; L match match; L matchAll match_all
-        L search search
-        F includes string_includes; F startsWith starts_with; F endsWith ends_with
-        F lastIndexOf string_last_index_of; F trim trim; F trimStart trim_start; F trimEnd trim_end
-        F toLowerCase lower; F toUpperCase upper; F toLocaleLowerCase lower; F toLocaleUpperCase upper
-        F repeat repeat; F concat string_concat; F substr substr; L at at; L padStart pad_start
+        F charAt char_at; F charCodeAt char_code_at; C constructor B_STRING
+        F indexOf string_index_of; F slice string_slice; F split split; F substring substring
+        F toString string_text; L replace replace; L replaceAll replace_all; L match match
+        L matchAll match_all; L search search; F includes string_includes
+        F startsWith starts_with; F endsWith ends_with; F lastIndexOf string_last_index_of
+        F trim trim; F trimStart trim_start; F trimEnd trim_end; F toLowerCase lower
+        F toUpperCase upper; F toLocaleLowerCase lower; F toLocaleUpperCase upper
+        L repeat repeat; F concat string_concat; F substr substr; L at at; L padStart pad_start
         L padEnd pad_end; L localeCompare compare; F normalize string_text
         F valueOf string_text; F symbol_iterator string_values""",
     "number": """
         V EPSILON D_EPSILON; V MAX_SAFE_INTEGER D_MAX_SAFE; V MAX_VALUE D_MAX
-        V MIN_SAFE_INTEGER D_MIN_SAFE; V MIN_VALUE D_MIN; V NEGATIVE_INFINITY D_NEGATIVE; V NaN D_NAN
-        V POSITIVE_INFINITY D_INFINITY; F isFinite number_is_finite; F isInteger is_integer
-        F isNaN number_is_nan; F isSafeInteger is_safe; I length 1; N name Number; F parseFloat parse_float
-        F parseInt parse_int; P prototype B_NUMBER_PROTO""",
+        V MIN_SAFE_INTEGER D_MIN_SAFE; V MIN_VALUE D_MIN; V NEGATIVE_INFINITY D_NEGATIVE
+        V NaN D_NAN; V POSITIVE_INFINITY D_INFINITY; F isFinite number_is_finite
+        F isInteger is_integer; F isNaN number_is_nan; F isSafeInteger is_safe; I length 1
+        N name Number; F parseFloat parse_float; F parseInt parse_int
+        P prototype B_NUMBER_PROTO""",
     "number_proto": """
-        C constructor B_NUMBER; F toString number_text; F toFixed to_fixed; F toLocaleString number_text; F valueOf number_value""",
+        C constructor B_NUMBER; F toString number_text; F toFixed to_fixed
+        F toLocaleString number_text; F valueOf number_value""",
     "boolean": "I length 1; N name Boolean; P prototype B_BOOLEAN_PROTO",
     "boolean_proto": """
         C constructor B_BOOLEAN; F toString boolean_text; F valueOf boolean_value""",
     "symbol": """
-        S hasInstance symbol_has_instance; F for symbol_for; S iterator symbol_iterator; I length 0; N name Symbol
-        P prototype B_SYMBOL_PROTO; S toPrimitive symbol_to_primitive; S toStringTag symbol_tag""",
+        S hasInstance symbol_has_instance; F for symbol_for; S iterator symbol_iterator
+        I length 0; N name Symbol; P prototype B_SYMBOL_PROTO; S toPrimitive symbol_to_primitive
+        S toStringTag symbol_tag""",
     "regexp": "I length 2; N name RegExp; P prototype B_REGEXP_PROTO",
     "regexp_proto": """
         C constructor B_REGEXP; F exec exec; G flags flags; G global global; W lastIndex 0
@@ -138,9 +148,9 @@ TABLES = {
         L toString regex_text""",
     "map": "I length 0; N name Map; P prototype B_MAP_PROTO",
     "map_proto": """
-        C constructor B_MAP; L get get; L set put; L has has; L delete remove; L clear clear; H size size
-        L forEach each; L entries pairs; L keys keys_of; L values values_of; L symbol_iterator pairs
-        N symbol_tag Map""",
+        C constructor B_MAP; L get get; L set put; L has has; L delete remove; L clear clear
+        H size size; L forEach each; L entries pairs; L keys keys_of; L values values_of
+        L symbol_iterator pairs; N symbol_tag Map""",
     "set": "I length 0; N name Set; P prototype B_SET_PROTO",
     "set_proto": """
         C constructor B_SET; L add add; L has has; L delete remove; L clear clear; H size size
@@ -154,8 +164,8 @@ TABLES = {
     "weak_set_proto": """
         C constructor B_WEAK_SET; L add add; L has has; L delete remove; N symbol_tag WeakSet""",
     "promise": """
-        I length 1; N name Promise; P prototype B_PROMISE_PROTO; L resolve resolved; L reject rejected
-        L all all; L race race""",
+        I length 1; N name Promise; P prototype B_PROMISE_PROTO; L resolve resolved
+        L reject rejected; L all all; L race race""",
     "promise_proto": """
         C constructor B_PROMISE; L then then; L catch catch; L finally finally
         N symbol_tag Promise""",
@@ -163,15 +173,23 @@ TABLES = {
         I length 7; N name Date; P prototype B_DATE_PROTO; F UTC date_utc; F now now
         F parse date_parse""",
     "date_proto": """
-        C constructor B_DATE; F getFullYear get_year; F getMonth get_month; F getDate get_day; F getHours get_hours; F getMinutes get_minutes; F getSeconds get_seconds; F getMilliseconds get_milliseconds; F getDay get_weekday; F getUTCFullYear get_utc_year; F getUTCMonth get_utc_month; F getUTCDate get_utc_day; F getUTCHours get_utc_hours; F getUTCMinutes get_utc_minutes; F getUTCSeconds get_utc_seconds; F getUTCMilliseconds get_utc_milliseconds; F getUTCDay get_utc_weekday
-        F getTimezoneOffset date_zone; F setFullYear set_year; F setMonth set_month; F setDate set_day; F setHours set_hours; F setMinutes set_minutes; F setSeconds set_seconds; F setMilliseconds set_milliseconds
-        F getTime number_value; F valueOf number_value; F setTime set_time; F toISOString date_iso
-        F toJSON date_json; F toUTCString date_utc_text; F toGMTString date_utc_text
-        F toString date_text; F toDateString date_text_date; F toLocaleString date_local
+        C constructor B_DATE; F getFullYear get_year; F getMonth get_month; F getDate get_day
+        F getHours get_hours; F getMinutes get_minutes; F getSeconds get_seconds
+        F getMilliseconds get_milliseconds; F getDay get_weekday; F getUTCFullYear get_utc_year
+        F getUTCMonth get_utc_month; F getUTCDate get_utc_day; F getUTCHours get_utc_hours
+        F getUTCMinutes get_utc_minutes; F getUTCSeconds get_utc_seconds
+        F getUTCMilliseconds get_utc_milliseconds; F getUTCDay get_utc_weekday
+        F getTimezoneOffset date_zone; F setFullYear set_year; F setMonth set_month
+        F setDate set_day; F setHours set_hours; F setMinutes set_minutes
+        F setSeconds set_seconds; F setMilliseconds set_milliseconds; F getTime number_value
+        F valueOf number_value; F setTime set_time; F toISOString date_iso; F toJSON date_json
+        F toUTCString date_utc_text; F toGMTString date_utc_text; F toString date_text
+        F toDateString date_text_date; F toLocaleString date_local
         F toLocaleDateString date_local_date; F toLocaleTimeString date_local_time
         L symbol_to_primitive date_primitive; N symbol_tag Date""",
     "symbol_proto": """
-        C constructor B_SYMBOL; G description description; F toString symbol_text; F valueOf itself""",
+        C constructor B_SYMBOL; G description description; F toString symbol_text
+        F valueOf itself""",
 }
 for kind in ["", "Type", "Range", "Reference", "Syntax"]:
     name = (kind.lower() + "_error").lstrip("_")

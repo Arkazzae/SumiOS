@@ -2,15 +2,12 @@
  * and the tables that say where they are. The tables stay in flash. An object of a script only
  * takes memory for what the script changes in it. */
 #include "js_scan.h"
+#include "js_small.h"
 #include "js_vm.h"
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-#ifdef __XTENSA__ /* see "Size" in js_engine.md */
-#pragma GCC optimize("Os")
-#endif
 
 /* A function of js_natives.h. What `this` has to be is checked before, see js_native(), and up to
  * three arguments that are not given are undefined. */
@@ -399,41 +396,29 @@ static val_t joined(js_vm_t *vm, const val_t *text, unsigned n)
 
 FUNCTION(object_text)
 {
-    val_t v = args[2];
+    val_t v = args[2], name = NAME(A_Object);
     js_found_t found;
-    const char *name = "Object";
     if (!is_nullish(v) && js_lookup(vm, v, NAME(A_symbol_tag) | V_SYMBOL, &found) &&
-        is_string(vm, found.value)) {
-        val_t text[] = {js_string(vm, "[object ", 8), found.value, NAME(']')};
-        return joined(vm, text, 3);
+        is_string(vm, found.value))
+        name = found.value;
+    else {
+        unsigned kind = is_cell(v) ? kind_of(cell(vm, v)) : 0;
+        if (kind == C_WRAPPER)
+            v = cell(vm, v)[WRAPPER_VALUE];
+        name = is_nullish(v)
+                   ? js_string(vm, v == V_NULL ? "Null" : "Undefined", v == V_NULL ? 4 : 9)
+               : js_callable(vm, v)                ? NAME(A_Function)
+               : is_number(vm, v)                  ? NAME(A_Number)
+               : is_string(vm, v) && !is_symbol(v) ? NAME(A_String)
+               : v == V_TRUE || v == V_FALSE       ? NAME(A_Boolean)
+               : kind == C_ARRAY                   ? NAME(A_Array)
+               : kind == C_ERROR                   ? NAME(A_Error)
+               : kind == C_REGEX                   ? NAME(A_RegExp)
+               : kind == C_ARGUMENTS               ? js_string(vm, "Arguments", 9)
+                                                   : name;
     }
-    if (vm->step)
-        return V_NONE;
-    if (is_kind(vm, v, C_WRAPPER))
-        v = cell(vm, v)[WRAPPER_VALUE];
-    if (is_nullish(v))
-        name = v == V_NULL ? "Null" : "Undefined";
-    else if (js_callable(vm, v))
-        name = "Function";
-    else if (is_number(vm, v))
-        name = "Number";
-    else if (is_string(vm, v) && !is_symbol(v))
-        name = "String";
-    else if (v == V_TRUE || v == V_FALSE)
-        name = "Boolean";
-    else if (is_cell(v)) {
-        unsigned kind = kind_of(cell(vm, v));
-        name = kind == C_ARRAY       ? "Array"
-               : kind == C_ERROR     ? "Error"
-               : kind == C_REGEX     ? "RegExp"
-               : kind == C_ARGUMENTS ? "Arguments"
-                                     : name;
-    }
-    char text[32] = "[object ";
-    uint32_t n = 8 + (uint32_t)strlen(name);
-    memcpy(text + 8, name, n - 8);
-    text[n++] = ']';
-    return js_string(vm, text, n);
+    val_t text[] = {js_string(vm, "[object ", 8), name, NAME(']')};
+    return vm->step ? V_NONE : joined(vm, text, 3);
 }
 
 FUNCTION(itself)
@@ -1033,20 +1018,6 @@ FUNCTION(lower) /* and toUpperCase() */
     }
     vm->charge += (int32_t)t.n / 4;
     return js_cut(vm, all, (char *)(all + 1), t.n);
-}
-
-FUNCTION(repeat)
-{
-    double x;
-    js_text_t t = js_text(vm, args[2]);
-    if (!js_to_number(vm, &args[0], &x))
-        return V_NONE;
-    if (x < 0 || x * t.n > vm->size)
-        return throw(vm, E_RANGE, V_NONE);
-    uint32_t n = (uint32_t)(x > 0 && t.n ? x : 0), *all = js_bytes(vm, C_STRING, n * t.n);
-    for (uint32_t i = 0; i < n && all; i++)
-        memcpy((char *)(all + 1) + i * t.n, t.p, t.n);
-    return all ? js_cut(vm, all, (char *)(all + 1), n * t.n) : V_NONE;
 }
 
 FUNCTION(string_concat)
@@ -1927,9 +1898,8 @@ static double absolute(double x)
 
 FUNCTION(abs)
 {
-    static double (*const of[])(double) = {absolute, ceil, floor, rounded, trunc, sign_of,
-                                           sqrt,     exp,  log,   log2,    log10, sin,
-                                           cos,      tan,  asin,  acos,    atan};
+    static double (*const of[])(double) = {absolute, ceil, floor, rounded, trunc, sign_of, sqrt,
+                                           exp,      log,  log2,  log10,   sin,   cos,     atan};
     double x;
     return js_to_number(vm, &args[0], &x) ? js_number(vm, of[(args[1] >> 8) - FN_abs](x)) : V_NONE;
 }
@@ -2023,13 +1993,12 @@ static const struct { uint16_t at, size, name; } functions[] = {
 };
 
 enum {
-    D_INFINITY, D_NEGATIVE, D_NAN, D_E, D_LN10, D_LN2, D_LOG10E, D_LOG2E, D_PI, D_SQRT1_2, D_SQRT2,
+    D_INFINITY, D_NEGATIVE, D_NAN, D_E, D_LN10, D_LN2, D_PI,
     D_EPSILON, D_MAX_SAFE, D_MIN_SAFE, D_MAX, D_MIN
 };
 static const double doubles[] = {
     INFINITY, -INFINITY, NAN, 2.718281828459045, 2.302585092994046, 0.6931471805599453,
-    0.4342944819032518, 1.4426950408889634, 3.141592653589793, 0.7071067811865476,
-    1.4142135623730951, 2.220446049250313e-16, 9007199254740991, -9007199254740991, DBL_MAX,
+    3.141592653589793, 2.220446049250313e-16, 9007199254740991, -9007199254740991, DBL_MAX,
     DBL_TRUE_MIN
 };
 /* clang-format on */
@@ -2113,14 +2082,8 @@ static const js_fixed_t math_table[] = {
     {'E', FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_E},
     {A_LN10, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_LN10},
     {A_LN2, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_LN2},
-    {A_LOG10E, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_LOG10E},
-    {A_LOG2E, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_LOG2E},
     {A_PI, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_PI},
-    {A_SQRT1_2, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_SQRT1_2},
-    {A_SQRT2, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_SQRT2},
     {A_abs, FIXED_NATIVE, KEY_HIDDEN, FN_abs},
-    {A_acos, FIXED_NATIVE, KEY_HIDDEN, FN_acos},
-    {A_asin, FIXED_NATIVE, KEY_HIDDEN, FN_asin},
     {A_atan, FIXED_NATIVE, KEY_HIDDEN, FN_atan},
     {A_atan2, FIXED_NATIVE, KEY_HIDDEN, FN_atan2},
     {A_ceil, FIXED_NATIVE, KEY_HIDDEN, FN_ceil},
@@ -2140,7 +2103,6 @@ static const js_fixed_t math_table[] = {
     {A_sign, FIXED_NATIVE, KEY_HIDDEN, FN_sign},
     {A_sin, FIXED_NATIVE, KEY_HIDDEN, FN_sin},
     {A_sqrt, FIXED_NATIVE, KEY_HIDDEN, FN_sqrt},
-    {A_tan, FIXED_NATIVE, KEY_HIDDEN, FN_tan},
     {A_trunc, FIXED_NATIVE, KEY_HIDDEN, FN_trunc},
 };
 static const js_fixed_t iterator_proto_table[] = {
@@ -2264,7 +2226,7 @@ static const js_fixed_t string_proto_table[] = {
     {A_normalize, FIXED_NATIVE, KEY_HIDDEN, FN_string_text},
     {A_padEnd, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad_end},
     {A_padStart, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad_start},
-    {A_repeat, FIXED_NATIVE, KEY_HIDDEN, FN_repeat},
+    {A_repeat, FIXED_LIBRARY, KEY_HIDDEN, LIB_repeat},
     {A_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_replace},
     {A_replaceAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_replace_all},
     {A_search, FIXED_LIBRARY, KEY_HIDDEN, LIB_search},

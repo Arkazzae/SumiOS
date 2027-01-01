@@ -1,13 +1,10 @@
 /* The memory of the machine: cells, the collector, names, strings and numbers. */
 #include "js_scan.h"
+#include "js_small.h"
 #include "js_vm.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-#ifdef __XTENSA__ /* see "Size" in js_engine.md */
-#pragma GCC optimize("Os")
-#endif
 
 /* --- Cells --- */
 

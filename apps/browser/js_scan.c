@@ -1,10 +1,7 @@
 /* Looking at 16 bytes of a script at once, and skipping what nobody has asked for yet. */
 #include "js_scan.h"
+#include "js_small.h"
 #include <string.h>
-
-#ifdef __XTENSA__ /* see "Size" in js_engine.md */
-#pragma GCC optimize("Os")
-#endif
 
 /* clang-format off */
 #define A KIND_NAME

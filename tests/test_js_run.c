@@ -169,6 +169,27 @@ static void test_hostile(void)
         {"[].length = -1", "! RangeError: Invalid array length\n"},
         {"Array(1.5)", "! RangeError: Invalid array length\n"},
         {"Object.setPrototypeOf(Object.prototype, {})", "! TypeError: Cyclic object value\n"},
+        {"'x'.repeat(1e9)", "! RangeError: Number out of range\n"},
+        /* patterns, and what promises and the library do for ever */
+        {"/(x+x+)+y/.test('x'.repeat(32))", "! RangeError: This takes too long\n"},
+        {"/(?:a|b)*c/.test('ab'.repeat(20000))", "! out of memory\n"},
+        {"for (;;) /a*b/.test('aaaaaaaaaaaaaaaaaaaa')", "! endless\n"},
+        {"const f = () => { Promise.resolve().then(f) }; f(); print(1)", "1\n! endless\n"},
+        {"const p = Promise.resolve(); for (;;) p.then(() => 1)", "! out of memory\n"},
+        {"queueMicrotask(() => null.x); print(1)",
+         "1\n! TypeError: Cannot read properties of null (reading 'x')\n"},
+        {"const m = new Map; for (let i = 0;; i++) m.set(i, 'x'.repeat(999) + i)",
+         "! out of memory\n"},
+        {"const s = new Set([1]); for (const x of s) { s.delete(x); s.add(x) }", "! endless\n"},
+        {"let d = '['; while (d.length < 2000) d += d; JSON.parse(d)",
+         "! SyntaxError: This is not valid JSON\n"},
+        {"let d = '1'; for (let i = 0; i < 200; i++) d = '[' + d + ']'; "
+         "print(JSON.stringify(JSON.parse(d)) == d)",
+         "true\n"},
+        {"let d = []; for (let i = 0; i < 3000; i++) d = [d]; JSON.stringify(d)", "! " DEEP "\n"},
+        {"const o = {toJSON() { return o }}; JSON.stringify({o}); const a = []; a[0] = a; "
+         "JSON.stringify(a)",
+         "! TypeError: Cyclic object value\n"},
         {"label: let n = 0", "! SyntaxError: no { here\n"},
     };
     for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++) {
@@ -229,8 +250,8 @@ int main(void)
     test_cases("classes");
     test_cases("objects");
     test_cases("errors");
-    test_cases("regex");
     test_cases("library");
+    test_cases("regex");
     test_cases("json");
     test_cases("collections");
     test_cases("promise");

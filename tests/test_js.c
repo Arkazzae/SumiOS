@@ -306,11 +306,11 @@ static void test_limits(void)
     CHECK(!parsed("", "if(a);else ", 20000, ";").error);
     CHECK(!parsed("", "a.", 20000, "b").error);
     CHECK(!parsed("x", "[{a:`${b", 1, "}`}]").error);
-    js_t j = parsed("", "{", 79, "");
-    CHECK(!strcmp(j.error, "no } here") && j.deepest == 79);
-    CHECK(!parsed("", "while(a)", 79, ";").error);
-    CHECK(!strcmp(parsed("", "while(a)", 80, ";").error, "too deep"));
-    CHECK(!strcmp(parsed("", "try{", 80, "").error, "too deep"));
+    js_t j = parsed("", "{", 63, "");
+    CHECK(!strcmp(j.error, "no } here") && j.deepest == 63);
+    CHECK(!parsed("", "while(a)", 63, ";").error);
+    CHECK(!strcmp(parsed("", "while(a)", 64, ";").error, "too deep"));
+    CHECK(!strcmp(parsed("", "try{", 64, "").error, "too deep"));
     CHECK(!strcmp(parsed("", "if(a){", 90000 / 6, "").error, "too deep"));
     /* A node has at most 65534 kids. The nodes would last. */
     CHECK(!parsed("[", "0,", 65534, "]").error);

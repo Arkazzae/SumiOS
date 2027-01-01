@@ -44,7 +44,7 @@ So a mistake inside a function is an error when the function is called, not when
 
 - **16 MB** of source and **65,534 kids** of one node. Past these it says `the script is too large`.
 - **Nodes.** When they run out, `j.full` is set and more of them help. In 146 scripts of real pages, half of the 19,398 functions take up to 27 nodes, 99% up to 499, and the largest takes 22,639, which is 177 KB. The code outside all functions takes up to 9,924.
-- **80 statements** inside each other, where an `if` and its block are two. Past that it says `too deep`. The real scripts reach 17. Only statements take stack, 80 bytes each. Values of any depth take nodes instead. The worst case measured is 6,784 bytes, out of the 12 KB that an app shares with the system.
+- **64 statements** inside each other, where an `if` and its block are two. Past that it says `too deep`. The real scripts reach 17. Only statements take stack, 96 bytes each. Values of any depth take nodes instead. The worst case measured is 6,624 bytes, with the engine around it, out of the 12 KB that an app shares with the system.
 
 It reads sloppy code and does not look for everything that the standard calls an early error. Names declared twice, `break` without a loop, `super` outside a method, private names nobody declared, rules of strict mode, bad escapes in strings and bad regular expressions pass. `tests/js/fuzz.js` prints the whole list. What `import` and `export` name is not in the nodes: whoever loads modules has to read it in the source. `debugger` is an empty statement. A `let`, `const` or `class` that is the whole body of an `if`, a loop or a label is refused, as nobody could reach what it declares.
 

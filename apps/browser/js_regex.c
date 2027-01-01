@@ -2,11 +2,8 @@
  * nothing to make first and nothing to keep. What it can still try lies in the free part of the
  * block, as it never calls itself, and it takes a limited number of steps, so a script can make it
  * neither deep nor endless. See js_engine.md for what is missing. */
+#include "js_small.h"
 #include "js_vm.h"
-
-#ifdef __XTENSA__ /* see "Size" in js_engine.md */
-#pragma GCC optimize("Os")
-#endif
 
 enum { MOST_TIMES = 0x1ffe, CLASS = 1 << 24 };
 #define ENDLESS ~0u

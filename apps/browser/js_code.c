@@ -4,12 +4,9 @@
  * word each at the far end of the free memory, the next on top. The steps are written over the
  * nodes that are done with, which are about five times larger. */
 #include "js_scan.h"
+#include "js_small.h"
 #include "js_vm.h"
 #include <math.h>
-
-#ifdef __XTENSA__ /* see "Size" in js_engine.md */
-#pragma GCC optimize("Os")
-#endif
 
 /* clang-format off */
 const uint8_t js_op_sizes[OPS] = {
@@ -388,7 +385,15 @@ static uint32_t *find(maker_t *c, int what, uint32_t pass)
     return t;
 }
 
-static void wait_step(maker_t *c, int op)
+/* Two at once, the second of which runs first. Most come in pairs, and a call takes more bytes
+ * than what it does. So the next one is a function of its own as well. */
+static void wait2(maker_t *c, int what, uint32_t with, int second, uint32_t with_it)
+{
+    wait(c, what, with);
+    wait(c, second, with_it);
+}
+
+static __attribute__((noinline)) void wait_step(maker_t *c, int op)
 {
     wait(c, DO_STEP, (uint32_t)op);
 }
@@ -818,8 +823,7 @@ static void assign(maker_t *c, uint32_t n, bool keep)
         if (logical) {
             if (!keep)
                 wait_step(c, OP_POP);
-            wait(c, WAIT_LAND, 0);
-            wait(c, DO_SET_NAME, id);
+            wait2(c, WAIT_LAND, 0, DO_SET_NAME, id);
             wait_named_value(c, value, id);
             wait_jump(c, short_jump, 0);
         } else {
@@ -841,10 +845,8 @@ static void assign(maker_t *c, uint32_t n, bool keep)
             wait(c, WAIT_LAND, 0);
             if (!fixed)
                 wait_step(c, OP_NIP);
-            wait_step(c, OP_NIP);
-            wait(c, DO_DEPTH, (uint32_t)c->depth + (fixed ? 2 : 3));
-            wait(c, WAIT_LAND, 0);
-            wait_jump(c, OP_JUMP, 1);
+            wait2(c, DO_STEP, OP_NIP, DO_DEPTH, (uint32_t)c->depth + (fixed ? 2 : 3));
+            wait2(c, WAIT_LAND, 0, DO_JUMP, OP_JUMP | 1u << 8);
         }
         if (fixed)
             wait_named(c, keep || logical ? OP_SET : OP_PUT, id);
@@ -884,8 +886,7 @@ static void assign(maker_t *c, uint32_t n, bool keep)
     default: /* What a call gives back. */
         if (!keep)
             wait_step(c, OP_POP);
-        wait_step1(c, OP_FAIL, E_ASSIGN);
-        wait(c, DO_VALUE, to);
+        wait2(c, DO_STEP, OP_FAIL | E_ASSIGN << 8, DO_VALUE, to);
     }
 }
 
@@ -903,11 +904,9 @@ static void update(maker_t *c, uint32_t n, bool keep)
             step2(c, OP_ADD_LOCAL, v->slot | (op == OP_INCREASE ? 1u : 255u) << 8);
             return;
         }
-        wait(c, keep && !old ? DO_SET_NAME : DO_PUT_NAME, id);
-        wait_step(c, op);
+        wait2(c, keep && !old ? DO_SET_NAME : DO_PUT_NAME, id, DO_STEP, op);
         if (old) {
-            wait_step(c, OP_DUP);
-            wait_step(c, OP_NUMBER);
+            wait2(c, DO_STEP, OP_DUP, DO_STEP, OP_NUMBER);
         }
         wait(c, DO_VALUE, to);
         break;
@@ -922,8 +921,7 @@ static void update(maker_t *c, uint32_t n, bool keep)
             wait_step(c, stays ? OP_SET_AT : OP_PUT_AT);
         wait_step(c, op);
         if (old) {
-            wait_step(c, fixed ? OP_TUCK : OP_TUCK2);
-            wait_step(c, OP_NUMBER);
+            wait2(c, DO_STEP, (uint32_t)(fixed ? OP_TUCK : OP_TUCK2), DO_STEP, OP_NUMBER);
         }
         if (fixed)
             wait_named(c, OP_GET, id);
@@ -931,8 +929,7 @@ static void update(maker_t *c, uint32_t n, bool keep)
             wait_step(c, OP_GET_AT);
         wait_step(c, fixed ? OP_DUP : OP_DUP2);
         if (!fixed) {
-            wait_step(c, OP_KEY);
-            wait(c, DO_VALUE, kid[1]);
+            wait2(c, DO_STEP, OP_KEY, DO_VALUE, kid[1]);
         }
         if (is_super(c, kid[0]))
             wait_step(c, OP_THIS);
@@ -943,8 +940,7 @@ static void update(maker_t *c, uint32_t n, bool keep)
     default:
         if (!keep)
             wait_step(c, OP_POP);
-        wait_step1(c, OP_FAIL, E_ASSIGN);
-        wait(c, DO_VALUE, to);
+        wait2(c, DO_STEP, OP_FAIL | E_ASSIGN << 8, DO_VALUE, to);
     }
 }
 
@@ -971,8 +967,7 @@ static void unary(maker_t *c, uint32_t n)
         sign = OP_NUMBER;
         break;
     case JS_VOID:
-        wait_step(c, OP_UNDEFINED);
-        wait(c, DO_WITHOUT, to);
+        wait2(c, DO_STEP, OP_UNDEFINED, DO_WITHOUT, to);
         return;
     case JS_TYPEOF:
         if (kind(c, to) == N_NAME) {
@@ -990,8 +985,7 @@ static void unary(maker_t *c, uint32_t n)
             if (fixed_member(c, to, kid, &id))
                 wait_named(c, OP_DELETE, id);
             else {
-                wait_step(c, OP_DELETE_AT);
-                wait(c, DO_VALUE, kid[1]);
+                wait2(c, DO_STEP, OP_DELETE_AT, DO_VALUE, kid[1]);
             }
             wait(c, in_chain(c, to) ? DO_LINK : DO_VALUE, kid[0]);
             return;
@@ -1000,14 +994,12 @@ static void unary(maker_t *c, uint32_t n)
             step(c, OP_FALSE);
             return;
         }
-        wait_step(c, OP_TRUE);
-        wait(c, DO_WITHOUT, to);
+        wait2(c, DO_STEP, OP_TRUE, DO_WITHOUT, to);
         return;
     default:
         break;
     }
-    wait_step(c, sign);
-    wait(c, DO_VALUE, to);
+    wait2(c, DO_STEP, sign, DO_VALUE, to);
 }
 
 static void template(maker_t *c, uint32_t n)
@@ -1032,8 +1024,7 @@ static void template(maker_t *c, uint32_t n)
         begun = i > 1 || !(*p == '`' || (*p == '$' && p[1] == '{'));
         if (begun)
             wait_step(c, OP_ADD);
-        wait_step(c, OP_STRING);
-        wait(c, DO_VALUE, k);
+        wait2(c, DO_STEP, OP_STRING, DO_VALUE, k);
     }
 }
 
@@ -1078,8 +1069,7 @@ static void tagged(maker_t *c, uint32_t n)
         c->trouble = NO_ROOM;
         return;
     }
-    wait(c, DO_STEP, OP_CONSTANT | constant(c, array) << 8);
-    wait(c, DO_CALLEE, kid[0]);
+    wait2(c, DO_STEP, OP_CONSTANT | constant(c, array) << 8, DO_CALLEE, kid[0]);
 }
 
 /* A key of an object or class, as a value. */
@@ -1087,8 +1077,7 @@ static void key(maker_t *c, uint32_t n)
 {
     switch (kind(c, n)) {
     case N_COMPUTED:
-        wait_step(c, OP_KEY);
-        wait(c, DO_VALUE, n - 1);
+        wait2(c, DO_STEP, OP_KEY, DO_VALUE, n - 1);
         break;
     case N_NUMBER:
         number(c, number_of(c, n));
@@ -1107,18 +1096,15 @@ static void object(maker_t *c, uint32_t n)
     step1(c, OP_OBJECT, count < 255 ? count : 255);
     for (uint32_t i = count; i--; k = before(c, k)) {
         if (kind(c, k) == N_SPREAD) {
-            wait_step(c, OP_COPY);
-            wait(c, DO_VALUE, k - 1);
+            wait2(c, DO_STEP, OP_COPY, DO_VALUE, k - 1);
             continue;
         }
         int op = c->node[k].op;
         kids(c, k, kid);
         if (op == JS_SHORT) {
-            wait_named(c, OP_DEFINE, id = id_of(c, kid[0]));
-            wait(c, DO_VALUE, kid[0]);
+            wait2(c, DO_NAMED, OP_DEFINE | (id = id_of(c, kid[0])) << 8, DO_VALUE, kid[0]);
         } else if (op != ':') {
-            wait_step1(c, OP_DEFINE_METHOD, (uint32_t)op);
-            wait(c, DO_FUNCTION, kid[1]);
+            wait2(c, DO_STEP, OP_DEFINE_METHOD | ((uint32_t)op) << 8, DO_FUNCTION, kid[1]);
             wait(c, DO_KEY, kid[0]);
         } else if (fixed_key(c, kid[0], &id)) {
             if (id == A___proto__)
@@ -1127,8 +1113,7 @@ static void object(maker_t *c, uint32_t n)
                 wait_named(c, OP_DEFINE, id);
             wait_named_value(c, kid[1], id);
         } else {
-            wait_step(c, OP_DEFINE_AT);
-            wait(c, DO_VALUE, kid[1]);
+            wait2(c, DO_STEP, OP_DEFINE_AT, DO_VALUE, kid[1]);
             wait(c, DO_KEY, kid[0]);
         }
     }
@@ -1151,18 +1136,12 @@ static void array(maker_t *c, uint32_t n)
 /* ...a for the array below it. */
 static void spread(maker_t *c, uint32_t n)
 {
-    wait(c, WAIT_LAND, 0);
-    wait(c, DO_DEPTH, (uint32_t)c->depth);
-    wait_step1(c, OP_DROP, 3);
-    wait(c, WAIT_LAND, 0);
-    wait(c, WAIT_LOOP, 0);
-    wait_step(c, OP_APPEND_BELOW);
-    wait_jump(c, OP_RESULT, 0);
-    wait_jump(c, OP_NEXT, 0);
-    wait(c, DO_MARK, 0);
-    wait_step(c, OP_ITERATOR);
-    wait_step(c, OP_ITERATE);
-    wait_jump(c, OP_SPREAD, 1);
+    wait2(c, WAIT_LAND, 0, DO_DEPTH, (uint32_t)c->depth);
+    wait2(c, DO_STEP, OP_DROP | 3u << 8, WAIT_LAND, 0);
+    wait2(c, WAIT_LOOP, 0, DO_STEP, OP_APPEND_BELOW);
+    wait2(c, DO_JUMP, OP_RESULT, DO_JUMP, OP_NEXT);
+    wait2(c, DO_MARK, 0, DO_STEP, OP_ITERATOR);
+    wait2(c, DO_STEP, OP_ITERATE, DO_JUMP, OP_SPREAD | 1u << 8);
     wait(c, DO_VALUE, n - 1);
 }
 
@@ -1185,12 +1164,9 @@ static void either(maker_t *c, uint32_t n, int what)
 {
     uint32_t kid[4];
     kids(c, n, kid);
-    wait(c, WAIT_LAND, 0);
-    wait(c, what, kid[2]);
-    wait(c, DO_DEPTH, (uint32_t)c->depth);
-    wait(c, WAIT_LAND, 0);
-    wait_jump(c, OP_JUMP, 1);
-    wait(c, what, kid[1]);
+    wait2(c, WAIT_LAND, 0, what, kid[2]);
+    wait2(c, DO_DEPTH, (uint32_t)c->depth, WAIT_LAND, 0);
+    wait2(c, DO_JUMP, OP_JUMP | 1u << 8, what, kid[1]);
     wait(c, DO_TEST, kid[0]);
 }
 
@@ -1280,28 +1256,24 @@ static void value(maker_t *c, uint32_t n, bool linked)
     case N_BINARY:
         kids(c, n, kid);
         if (op <= JS_AND) {
-            wait(c, WAIT_LAND, 0);
-            wait(c, DO_VALUE, kid[1]);
+            wait2(c, WAIT_LAND, 0, DO_VALUE, kid[1]);
             wait_jump(c, op == JS_AND ? OP_AND : op == JS_OR ? OP_OR : OP_NULLISH, 0);
         } else {
-            wait_step(c, OP_BIT_OR + op - JS_BIT_OR);
-            wait(c, DO_VALUE, kid[1]);
+            wait2(c, DO_STEP, (uint32_t)(OP_BIT_OR + op - JS_BIT_OR), DO_VALUE, kid[1]);
         }
         wait(c, DO_VALUE, kid[0]);
         break;
     case N_NEW:
         kids(c, n, kid);
         arguments(c, n - 1, node->kids - 1u, OP_NEW, OP_NEW_ARRAY);
-        wait(c, DO_VALUE, kid[0]);
-        wait_step(c, OP_UNDEFINED);
+        wait2(c, DO_VALUE, kid[0], DO_STEP, OP_UNDEFINED);
         break;
     case N_CALL:
         kids(c, n, kid);
         call(c, n, kid[0]);
         break;
     case N_CHAIN:
-        wait_jump(c, OP_CHAIN, 0);
-        wait(c, DO_LINK, n - 1);
+        wait2(c, DO_JUMP, OP_CHAIN, DO_LINK, n - 1);
         break;
     case N_MEMBER:
     case N_INDEX:
@@ -1318,8 +1290,7 @@ static void value(maker_t *c, uint32_t n, bool linked)
         if (fixed_member(c, n, kid, &id))
             wait_named(c, OP_GET, id);
         else {
-            wait_step(c, OP_GET_AT);
-            wait(c, DO_VALUE, kid[1]);
+            wait2(c, DO_STEP, OP_GET_AT, DO_VALUE, kid[1]);
         }
         wait(c, chained ? DO_LINK : DO_VALUE, kid[0]);
         break;
@@ -1352,21 +1323,18 @@ static void callee(maker_t *c, uint32_t n)
     case N_INDEX:
         kids(c, n, kid);
         if (is_super(c, kid[0])) {
-            wait(c, DO_VALUE, n);
-            wait_step(c, OP_THIS);
+            wait2(c, DO_VALUE, n, DO_STEP, OP_THIS);
             return;
         }
         if (fixed_member(c, n, kid, &id))
             wait_named(c, OP_GET_METHOD, id);
         else {
-            wait_step(c, OP_GET_METHOD_AT);
-            wait(c, DO_VALUE, kid[1]);
+            wait2(c, DO_STEP, OP_GET_METHOD_AT, DO_VALUE, kid[1]);
         }
         wait(c, in_chain(c, n) ? DO_LINK : DO_VALUE, kid[0]);
         return;
     case N_CHAIN:
-        wait_jump(c, OP_CHAIN_METHOD, 0);
-        wait(c, DO_CALLEE, n - 1);
+        wait2(c, DO_JUMP, OP_CHAIN_METHOD, DO_CALLEE, n - 1);
         return;
     case N_PAREN:
         if (c->node[n].kids == 1 && !in_chain(c, unwrapped(c, n))) {
@@ -1377,8 +1345,7 @@ static void callee(maker_t *c, uint32_t n)
     default:
         break;
     }
-    wait(c, in_chain(c, n) ? DO_LINK : DO_VALUE, n);
-    wait_step(c, OP_UNDEFINED);
+    wait2(c, in_chain(c, n) ? DO_LINK : DO_VALUE, n, DO_STEP, OP_UNDEFINED);
 }
 
 static void without(maker_t *c, uint32_t n)
@@ -1402,8 +1369,7 @@ static void without(maker_t *c, uint32_t n)
     case N_BINARY:
         if (node->op == JS_AND || node->op == JS_OR) {
             kids(c, n, kid);
-            wait(c, WAIT_LAND, 0);
-            wait(c, DO_WITHOUT, kid[1]);
+            wait2(c, WAIT_LAND, 0, DO_WITHOUT, kid[1]);
             wait(c, DO_TEST, kid[0] | (node->op == JS_OR) << 17);
             return;
         }
@@ -1423,8 +1389,7 @@ static void without(maker_t *c, uint32_t n)
     default:
         break;
     }
-    wait_step(c, OP_POP);
-    wait(c, DO_VALUE, n);
+    wait2(c, DO_STEP, OP_POP, DO_VALUE, n);
 }
 
 static void test(maker_t *c, uint32_t what)
@@ -1451,8 +1416,7 @@ static void test(maker_t *c, uint32_t what)
         return;
     }
 #undef TEST
-    wait_jump(c, when ? OP_JUMP_TRUE : OP_JUMP_FALSE, pass);
-    wait(c, DO_VALUE, n);
+    wait2(c, DO_JUMP, (uint32_t)(when ? OP_JUMP_TRUE : OP_JUMP_FALSE) | pass << 8, DO_VALUE, n);
 }
 
 /* Takes the value on the stack into a name, property or pattern. */
@@ -1469,11 +1433,9 @@ static void store(maker_t *c, uint32_t n, bool new)
     case N_INDEX:
         kids(c, n, kid);
         if (fixed_member(c, n, kid, &id)) {
-            wait_named(c, OP_PUT, id);
-            wait_step(c, OP_SWAP);
+            wait2(c, DO_NAMED, OP_PUT | id << 8, DO_STEP, OP_SWAP);
         } else {
-            wait_step(c, OP_PUT_AT);
-            wait_step(c, OP_ROLL);
+            wait2(c, DO_STEP, OP_PUT_AT, DO_STEP, OP_ROLL);
             wait(c, DO_VALUE, kid[1]);
         }
         if (is_super(c, kid[0]))
@@ -1483,8 +1445,7 @@ static void store(maker_t *c, uint32_t n, bool new)
         break;
     case N_ASSIGN:
         kids(c, n, kid);
-        wait(c, what, kid[0]);
-        wait(c, WAIT_LAND, 0);
+        wait2(c, what, kid[0], WAIT_LAND, 0);
         if (kind(c, kid[0]) == N_NAME)
             wait_named_value(c, kid[1], id_of(c, kid[0]));
         else
@@ -1492,23 +1453,19 @@ static void store(maker_t *c, uint32_t n, bool new)
         wait_jump(c, OP_GIVEN, 0);
         break;
     case N_ARRAY:
-        wait_step1(c, OP_DROP, 3);
-        wait_step1(c, OP_CLOSE, 0);
+        wait2(c, DO_STEP, OP_DROP | 3u << 8, DO_STEP, OP_CLOSE);
         for (; count--; k = before(c, k)) {
             if (kind(c, k) == N_SPREAD) {
-                wait(c, what, k - 1);
-                wait_step(c, OP_GATHER);
+                wait2(c, what, k - 1, DO_STEP, OP_GATHER);
                 continue;
             }
             if (kind(c, k) == N_HOLE)
                 wait_step(c, OP_POP);
             else
                 wait(c, what, k);
-            wait_step(c, OP_PULLED);
-            wait_step(c, OP_PULL);
+            wait2(c, DO_STEP, OP_PULLED, DO_STEP, OP_PULL);
         }
-        wait_step(c, OP_ITERATOR);
-        wait_step(c, OP_ITERATE);
+        wait2(c, DO_STEP, OP_ITERATOR, DO_STEP, OP_ITERATE);
         break;
     case N_OBJECT:
         wait_step(c, OP_POP);
@@ -1544,16 +1501,14 @@ static void store(maker_t *c, uint32_t n, bool new)
             if (fixed_key(c, kid[0], &id))
                 wait_named(c, OP_GET, id);
             else {
-                wait_step(c, OP_GET_AT);
-                wait(c, DO_KEY, kid[0]);
+                wait2(c, DO_STEP, OP_GET_AT, DO_KEY, kid[0]);
             }
             wait_step(c, OP_DUP);
         }
         wait_step(c, OP_THING);
         break;
     default:
-        wait_step(c, OP_POP);
-        wait_step1(c, OP_FAIL, E_ASSIGN);
+        wait2(c, DO_STEP, OP_POP, DO_STEP, OP_FAIL | E_ASSIGN << 8);
     }
 }
 
@@ -1831,19 +1786,16 @@ static void loop(maker_t *c, uint32_t n)
     bool endless = kind(c, condition) == N_EMPTY;
     if (scoped)
         wait(c, WAIT_LEAVE, c->variables);
-    wait(c, WAIT_BREAKS, waits_here(c));
-    wait(c, endless ? WAIT_LOOP : WAIT_LOOP_TRUE, 0);
+    wait2(c, WAIT_BREAKS, waits_here(c), endless ? WAIT_LOOP : WAIT_LOOP_TRUE, 0);
     hold(c, first(c, condition)); /* It comes behind the statement. */
     if (!endless) {
-        wait(c, DO_VALUE, condition);
-        wait(c, WAIT_LAND, 0);
+        wait2(c, DO_VALUE, condition, WAIT_LAND, 0);
     }
     if (turn != ~0u)
         wait(c, DO_WITHOUT, turn);
     if (scoped && scope_has_function(c, n))
         wait_step(c, OP_AGAIN);
-    wait(c, WAIT_CONTINUES, waits_here(c));
-    wait(c, DO_STATEMENT, body);
+    wait2(c, WAIT_CONTINUES, waits_here(c), DO_STATEMENT, body);
     wait(c, DO_MARK, 0);
     if (!endless)
         wait_jump(c, OP_JUMP, 0);
@@ -1868,10 +1820,8 @@ static void loop_over(maker_t *c, uint32_t n)
         kids(c, to - 1, of); /* Of its only N_DECL. */
         to = of[0];
     }
-    wait(c, WAIT_BREAKS, waits_here(c));
-    wait(c, keys ? WAIT_KEYS : WAIT_ITERATOR, (uint32_t)c->depth + 3);
-    wait(c, WAIT_LAND, 0);
-    wait(c, WAIT_LOOP, 0);
+    wait2(c, WAIT_BREAKS, waits_here(c), keys ? WAIT_KEYS : WAIT_ITERATOR, (uint32_t)c->depth + 3);
+    wait2(c, WAIT_LAND, 0, WAIT_LOOP, 0);
     wait(c, WAIT_CONTINUES, at_depth(c, c->depth + 3));
     if (scoped)
         wait(c, WAIT_LEAVE, c->variables);
@@ -1882,53 +1832,40 @@ static void loop_over(maker_t *c, uint32_t n)
         wait(c, DO_SCOPE, n);
     if (!keys)
         wait_jump(c, OP_RESULT, 0);
-    wait_jump(c, keys ? OP_NEXT_KEY : OP_NEXT, 0);
-    wait(c, DO_MARK, 0);
+    wait2(c, DO_JUMP, (uint32_t)(keys ? OP_NEXT_KEY : OP_NEXT), DO_MARK, 0);
     if (!keys)
         wait_step(c, OP_ITERATOR);
-    wait_step(c, keys ? OP_KEYS : OP_ITERATE);
-    wait(c, DO_VALUE, kid[1]);
+    wait2(c, DO_STEP, (uint32_t)(keys ? OP_KEYS : OP_ITERATE), DO_VALUE, kid[1]);
 }
 
 static void trying(maker_t *c, uint32_t n)
 {
     uint32_t kid[4], depth = (uint32_t)c->depth, op = c->node[n].op;
     kids(c, n, kid);
-    wait(c, DO_DEPTH, depth);
-    wait(c, WAIT_LAND, 0);
+    wait2(c, DO_DEPTH, depth, WAIT_LAND, 0);
     if (op & 4) {
-        wait_step(c, OP_BACK);
-        wait(c, DO_STATEMENT, n - 1);
-        wait(c, WAIT_FINALLY, at_depth(c, c->depth));
-        wait_step(c, OP_THROW);
-        wait(c, DO_FINALLY, 0);
-        wait(c, DO_DEPTH, depth + 1);
-        wait(c, WAIT_LAND, 0);
-        wait_jump(c, OP_JUMP, 1);
-        wait_step(c, OP_POP);
-        wait(c, DO_FINALLY, 0);
-        wait_step(c, OP_UNDEFINED);
-        wait(c, WAIT_TRY, depth + 3);
+        wait2(c, DO_STEP, OP_BACK, DO_STATEMENT, n - 1);
+        wait2(c, WAIT_FINALLY, at_depth(c, c->depth), DO_STEP, OP_THROW);
+        wait2(c, DO_FINALLY, 0, DO_DEPTH, depth + 1);
+        wait2(c, WAIT_LAND, 0, DO_JUMP, OP_JUMP | 1u << 8);
+        wait2(c, DO_STEP, OP_POP, DO_FINALLY, 0);
+        wait2(c, DO_STEP, OP_UNDEFINED, WAIT_TRY, depth + 3);
     }
     if (op & 1) {
         bool scoped = has_scope(c, n);
         if (op & 4) { /* Otherwise the WAIT_LAND from above is this one. */
-            wait(c, DO_DEPTH, depth + 3);
-            wait(c, WAIT_LAND, 0);
+            wait2(c, DO_DEPTH, depth + 3, WAIT_LAND, 0);
         }
         if (scoped)
             wait(c, WAIT_LEAVE, c->variables);
         wait(c, DO_STATEMENT, op & 2 ? kid[2] : kid[1]);
         if (op & 2) {
             hold(c, first(c, kid[1]));
-            wait(c, DO_FIRST, kid[1]);
-            wait(c, DO_SCOPE, n);
+            wait2(c, DO_FIRST, kid[1], DO_SCOPE, n);
         } else
             wait_step(c, OP_POP);
-        wait(c, DO_DEPTH, depth + (op & 4 ? 4 : 1));
-        wait(c, WAIT_LAND, 0);
-        wait_jump(c, OP_JUMP, 1);
-        wait(c, WAIT_TRY, depth + (op & 4 ? 6 : 3));
+        wait2(c, DO_DEPTH, depth + (op & 4 ? 4 : 1), WAIT_LAND, 0);
+        wait2(c, DO_JUMP, OP_JUMP | 1u << 8, WAIT_TRY, depth + (op & 4 ? 6 : 3));
     }
     wait(c, DO_STATEMENT, kid[0]);
     if (op & 1)
@@ -1940,8 +1877,7 @@ static void trying(maker_t *c, uint32_t n)
 static void switching(maker_t *c, uint32_t n)
 {
     uint32_t count = c->node[n].kids - 1u, k = n - 1;
-    wait(c, DO_SWITCH_STATE, c->fail);
-    wait(c, DO_SWITCH_STATE, c->fall | 1u << 16);
+    wait2(c, DO_SWITCH_STATE, c->fail, DO_SWITCH_STATE, c->fall | 1u << 16);
     wait(c, DO_SWITCH_STATE, c->other | 2u << 16);
     c->fail = c->fall = c->other = 0;
     wait_step(c, OP_POP);
@@ -1973,10 +1909,8 @@ static void one_case(maker_t *c, uint32_t n, bool tested)
         patch(c, c->fail);
         c->fail = 0;
         kids(c, n, kid);
-        wait(c, DO_CASE_BODY, n);
-        wait_step(c, OP_SAME);
-        wait(c, DO_VALUE, kid[0]);
-        wait_step(c, OP_DUP);
+        wait2(c, DO_CASE_BODY, n, DO_STEP, OP_SAME);
+        wait2(c, DO_VALUE, kid[0], DO_STEP, OP_DUP);
         return;
     }
     if (tested) {
@@ -2019,10 +1953,8 @@ static void class(maker_t *c, uint32_t n)
         const js_node_t *m = &c->node[k];
         bool is_static = m->op & JS_STATIC;
         if (m->kind == N_FIELD && m->op == JS_BLOCK) {
-            wait_step(c, OP_POP);
-            wait_step1(c, OP_CALL, 0);
-            wait(c, DO_FUNCTION, k - 1);
-            wait_step1(c, OP_PICK, 1);
+            wait2(c, DO_STEP, OP_POP, DO_STEP, OP_CALL);
+            wait2(c, DO_FUNCTION, k - 1, DO_STEP, OP_PICK | 1u << 8);
             continue;
         }
         kids(c, k, kid);
@@ -2040,8 +1972,7 @@ static void class(maker_t *c, uint32_t n)
             constructor = kid[1];
             continue;
         } else {
-            wait_step1(c, OP_CLASS_METHOD, m->op);
-            wait(c, DO_FUNCTION, kid[1]);
+            wait2(c, DO_STEP, OP_CLASS_METHOD | m->op << 8, DO_FUNCTION, kid[1]);
         }
         wait(c, DO_KEY, kid[0]);
     }
@@ -2059,8 +1990,7 @@ static void class(maker_t *c, uint32_t n)
         return;
     }
     if (named) { /* What is static can already use the name. */
-        wait(c, DO_FIRST_NAME, hint);
-        wait_step1(c, OP_PICK, 1);
+        wait2(c, DO_FIRST_NAME, hint, DO_STEP, OP_PICK | 1u << 8);
     }
     wait(c, DO_STEP, OP_CLASS | constant(c, info) << 8);
     kids(c, n, kid);
@@ -2119,8 +2049,7 @@ static void statement(maker_t *c, uint32_t n)
         declaration(c, n);
         break;
     case N_CLASS:
-        wait(c, DO_FIRST_NAME, id_of(c, first(c, n)));
-        wait(c, DO_VALUE, n);
+        wait2(c, DO_FIRST_NAME, id_of(c, first(c, n)), DO_VALUE, n);
         break;
     case N_BLOCK: {
         bool scoped = has_scope(c, n);
@@ -2137,19 +2066,16 @@ static void statement(maker_t *c, uint32_t n)
         wait(c, WAIT_LAND, 0);
         if (node->kids > 2) {
             branch(c, kid[2]);
-            wait(c, WAIT_LAND, 0);
-            wait_jump(c, OP_JUMP, 1);
+            wait2(c, WAIT_LAND, 0, DO_JUMP, OP_JUMP | 1u << 8);
         }
         branch(c, kid[1]);
         wait(c, DO_TEST, kid[0]);
         break;
     case N_DO:
         kids(c, n, kid);
-        wait(c, WAIT_BREAKS, waits_here(c));
-        wait(c, WAIT_LOOP_TRUE, 0);
+        wait2(c, WAIT_BREAKS, waits_here(c), WAIT_LOOP_TRUE, 0);
         wait(c, DO_VALUE, kid[1]);
-        wait(c, WAIT_CONTINUES, waits_here(c));
-        wait(c, DO_STATEMENT, kid[0]);
+        wait2(c, WAIT_CONTINUES, waits_here(c), DO_STATEMENT, kid[0]);
         wait(c, DO_MARK, 0);
         break;
     case N_WHILE:
@@ -2166,8 +2092,7 @@ static void statement(maker_t *c, uint32_t n)
             wait(c, DO_VALUE, n - 1);
         break;
     case N_THROW:
-        wait_step(c, OP_THROW);
-        wait(c, DO_VALUE, n - 1);
+        wait2(c, DO_STEP, OP_THROW, DO_VALUE, n - 1);
         break;
     case N_BREAK:
     case N_CONTINUE:
@@ -2176,8 +2101,7 @@ static void statement(maker_t *c, uint32_t n)
     case N_LABEL:
         kids(c, n, kid);
         wait(c, WAIT_LABEL, id_of(c, kid[0]));
-        wait(c, WAIT_OUT, waits_here(c));
-        wait(c, DO_STATEMENT, kid[1]);
+        wait2(c, WAIT_OUT, waits_here(c), DO_STATEMENT, kid[1]);
         break;
     case N_TRY:
         trying(c, n);
@@ -2555,14 +2479,13 @@ static uint32_t prologue(maker_t *c, uint32_t n)
     for (uint32_t i = count, k = last; i--; k = before(c, k)) {
         if (kind(c, k) == N_NAME) {
             if (flags) {
-                wait(c, DO_FIRST_NAME, id_of(c, k));
-                wait_step1(c, OP_GET_LOCAL, i);
+                wait2(c, DO_FIRST_NAME, id_of(c, k), DO_STEP, OP_GET_LOCAL | i << 8);
             }
             continue;
         }
         bool rest = kind(c, k) == N_SPREAD;
-        wait(c, DO_FIRST, rest ? k - 1 : k);
-        wait_step1(c, rest ? OP_REST : OP_GET_LOCAL, i);
+        wait2(c, DO_FIRST, rest ? k - 1 : k, DO_STEP,
+              (uint32_t)(rest ? OP_REST : OP_GET_LOCAL) | i << 8);
     }
     run_tasks(c);
     c->parameters = (uint16_t)count;

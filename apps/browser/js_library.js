@@ -544,3 +544,15 @@ function (f) {$later(() => f())}
 
 //: date_primitive A_toPrimitive 1
 function (hint) {return hint === 'number' ? this.getTime() : this.toString()}
+
+//: repeat A_repeat 1
+function (n) {
+    let s = `${this}`, all = '';
+    n = +n || 0;
+    if (n < 0 || n * s.length > 1e5) $throw(E_RANGE);
+    for (;;) {
+        if (n & 1) all += s;
+        if (!(n >>= 1)) return all;
+        s += s
+    }
+}

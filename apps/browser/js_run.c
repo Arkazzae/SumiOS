@@ -2,12 +2,8 @@
  * turned into are here as well. */
 #include "js_vm.h"
 #include <math.h>
-
-/* For size, but for the steps themselves further down: see "Size" in js_engine.md. */
-#ifdef __XTENSA__
-#pragma GCC push_options
-#pragma GCC optimize("Os")
-#endif
+#pragma GCC push_options /* The steps themselves further down are not built for size. */
+#include "js_small.h"
 
 /* A step that cannot end leaves the stack as it was and says why in vm->step. So a collection, or a
  * function that it needs, can run before it begins again. */
@@ -1557,9 +1553,7 @@ static bool in(js_vm_t *vm)
 
 /* --- The machine --- */
 
-#ifdef __XTENSA__
 #pragma GCC pop_options
-#endif
 
 static inline uint32_t two(const uint8_t *p)
 {
@@ -2500,10 +2494,7 @@ do_STATIC_FIELD:
     NEXT(1);
 }
 
-#ifdef __XTENSA__
-#pragma GCC push_options
-#pragma GCC optimize("Os")
-#endif
+JS_SMALL
 
 /* --- What the caller uses --- */
 

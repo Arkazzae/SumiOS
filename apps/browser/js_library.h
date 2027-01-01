@@ -193,4 +193,7 @@ L(soon, A_queueMicrotask, 1,
   "(f){$later(()=>f())}")
 L(date_primitive, A_toPrimitive, 1,
   "(a){return a==='number'?this.getTime():this.toString()}")
+L(repeat, A_repeat, 1,
+  "(n){let s=`${this}`,a='';n=+n||0;if(n<0||n*s.length>1e5)$throw(39);for(;;){if(n&1)a+=s;if("
+  "!(n>>=1))return a;s+=s}}")
 /* clang-format on */

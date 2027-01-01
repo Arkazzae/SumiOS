@@ -5,11 +5,8 @@
  * memory and moves to the front when it is complete. Only statements inside each other take stack,
  * at most DEEPEST times. */
 #include "js_scan.h"
+#include "js_small.h"
 #include <string.h>
-
-#ifdef __XTENSA__ /* see "Size" in js_engine.md */
-#pragma GCC optimize("Os")
-#endif
 
 /* clang-format off */
 enum {
@@ -27,8 +24,8 @@ enum {
 /* clang-format on */
 _Static_assert(T_TEMPLATE == (int)KIND_TEMPLATE && T_COMMA == (int)KIND_COMMA, "js_kinds");
 
-/* Statements inside each other, each with 80 bytes of stack: less than 7 KB in all. */
-enum { DEEPEST = 80 };
+/* Statements inside each other, each with 96 bytes of stack: with the engine less than 7 KB. */
+enum { DEEPEST = 64 };
 /* How strongly a sign binds. */
 /* clang-format off */
 enum {
