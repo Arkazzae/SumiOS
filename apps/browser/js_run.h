@@ -15,7 +15,7 @@ typedef struct js_vm js_vm_t;
 enum { JS_SOURCES = 48 };
 
 typedef struct {
-    void (*print)(void *of_host, const char *text, size_t size); /* print() of a script */
+    void (*print)(void *of_host, const char *text, size_t size); /* print() of a script, or NULL */
     uint32_t (*random)(void *of_host);                           /* to begin Math.random() with */
     double (*now)(void *of_host);            /* milliseconds since 1970, or NaN. For a page this
                                                 goes on with js_forward() as well. */

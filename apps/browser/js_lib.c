@@ -45,6 +45,8 @@ FUNCTION(print)
     for (int i = 0; i < count; i++)
         if (!js_to_string(vm, &args[-i]))
             return V_NONE;
+    if (!vm->host->print)
+        return V_UNDEFINED;
     for (int i = 0; i < count; i++) {
         js_text_t t = js_text(vm, args[-i]);
         if (i)
