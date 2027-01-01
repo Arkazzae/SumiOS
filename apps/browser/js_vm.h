@@ -1,0 +1,463 @@
+/* What the parts of the JavaScript machine share. js_run.h is what a caller needs.
+ *
+ * Everything lies in the one block that the caller gives: this structure, then cells one behind the
+ * other up to `free`, then nothing, and from the end down the stack. js_collect slides the cells
+ * together, so a cell has no fixed place: it runs only between two steps of the machine, and a
+ * step that finds no room gives up, so that it can begin again behind a collection. */
+#pragma once
+#include "js.h"
+#include "js_run.h"
+#include <string.h>
+
+/* --- Values --- */
+
+/* 32 bits. ...1 is a whole number of 31 bits. ..00 is a cell, by its address on the chip and by its
+ * distance from the block on a computer. ..10 is one of these:
+ *
+ *   id << 8 | 2       a name: a string or, with V_SYMBOL, a symbol that the table of names holds
+ *   n << 8 | what     what is one of V_UNDEFINED up to V_INDEX
+ *
+ * A name is also the key of a property. Then the bits from 3 to 7 say what is special about it. */
+typedef js_value_t val_t;
+enum {
+    V_NONE = 0, /* a hole in an array, or a variable before its declaration ran */
+    V_NAME = 2,
+    V_UNDEFINED = 0x06,
+    V_NULL = 0x0e,
+    V_FALSE = 0x16,
+    V_TRUE = 0x1e,
+    V_NATIVE = 0x26, /* a function in C, by its number */
+    V_LIBRARY = 0x2e, /* a function of the library in JavaScript, by its number */
+    V_INDEX = 0x36,  /* as a key: a whole number of 24 bits */
+    V_SYMBOL = 1 << 24
+};
+enum { KEY_FIXED = 1 << 3, KEY_HIDDEN = 2 << 3, KEY_CONST = 4 << 3, KEY_PAIR = 8 << 3 };
+#define KEY_FLAGS  0x78u
+#define NAME(id)   ((val_t)(id) << 8 | V_NAME)
+#define NATIVE(id) ((val_t)(id) << 8 | V_NATIVE)
+#define BOOL(x)    ((val_t)((x) ? V_TRUE : V_FALSE))
+
+static inline bool is_int(val_t v)
+{
+    return v & 1;
+}
+static inline val_t from_int(int32_t n)
+{
+    return (val_t)n << 1 | 1;
+}
+static inline int32_t to_int(val_t v)
+{
+    return (int32_t)v >> 1;
+}
+static inline bool is_cell(val_t v)
+{
+    return v && !(v & 3);
+}
+static inline bool is_name(val_t v)
+{
+    return (v & 0xff) == V_NAME;
+}
+static inline bool is_symbol(val_t v)
+{
+    return is_name(v) && v >= V_SYMBOL;
+}
+static inline bool is_nullish(val_t v)
+{
+    return (v & ~8u) == V_UNDEFINED;
+}
+static inline uint32_t name_id(val_t v)
+{
+    return v >> 8 & 0xffff;
+}
+
+/* --- Cells --- */
+
+/* A cell begins with a word: 1, whether the collector saw it, a bit of its own, 5 bits for the
+ * kind, and 24 for the size: bytes of what holds no values, words of the others. An object has 8
+ * bits for its words and 16 for how many properties it has. */
+typedef enum {
+    C_CODE, C_NAMES, C_INDEX, C_TABLE, C_STRING, C_NUMBER, /* no values in these */
+    C_INFO,   /* js_info_t */
+    C_VALUES, /* just a row of values, as an array or the constants of a function have them */
+    C_ROPE,   /* two strings that are still to be put together, and how long they are */
+    C_PAIR,   /* what reads and what sets a property */
+    C_SCOPE,  /* the scope around it, the names in it, then the variables */
+    C_PROPS,  /* a key and a value for each property, and the C_INDEX of many */
+    C_OBJECT, C_ARRAY, C_FUNCTION, C_BUILTIN, C_ERROR, C_WRAPPER, C_ARGUMENTS, C_CURSOR,
+    C_KINDS
+} js_cell_t;
+enum { HEAD_SEEN = 2, HEAD_BIT = 4 };
+#define HEAD(kind, size) ((uint32_t)(size) << 8 | (uint32_t)(kind) << 3 | 1)
+
+/* Where the fields of a cell are, in words. */
+enum {
+    O_PROTO = 1, O_PROPS, O_WORDS, /* every object. What more one has comes behind these. */
+    ARRAY_ITEMS = O_WORDS, ARRAY_LENGTH, ARRAY_WORDS,
+    FUNCTION_INFO = O_WORDS, FUNCTION_SCOPE, FUNCTION_HOME, FUNCTION_WORDS,
+    BUILTIN_ID = O_WORDS, BUILTIN_WORDS, /* whose table of fixed properties it has */
+    WRAPPER_VALUE = O_WORDS, WRAPPER_WORDS,
+    CURSOR_OF = O_WORDS, CURSOR_AT, CURSOR_WHAT, CURSOR_WORDS,
+    ROPE_LEFT = 1, ROPE_RIGHT, ROPE_SIZE, ROPE_WORDS,
+    PAIR_GET = 1, PAIR_SET, PAIR_WORDS,
+    SCOPE_OUTER = 1, SCOPE_NAMES, SCOPE_SLOTS
+};
+
+/* A function as it stands in the source. Every closure of it points here. */
+typedef struct {
+    uint32_t head;
+    uint32_t at;     /* where js_function begins, and the script << 24 */
+    uint32_t behind; /* the end of the body, and F_ flags << 24 */
+    uint16_t name, more; /* its name, INFO_ */
+    val_t code;      /* V_NONE until it is called, or when the collector dropped it */
+    val_t constants;
+} js_info_t;
+enum {
+    INFO_STRICT = 1,
+    INFO_CLASS = 2, /* the constructor of a class */
+    INFO_DERIVED = 4, /* of one that extends another */
+    INFO_NAMED = 8, /* it knows itself by its name */
+    INFO_SCRIPT = 16, /* a whole source */
+    INFO_MODULE = 32
+};
+enum { INFO_RAW_WORDS = 4, INFO_WORDS = 6 };
+
+/* A variable of a C_SCOPE, for the functions that are parsed later. */
+typedef struct {
+    uint16_t name, flags;
+} js_variable_t;
+/* Late: it can be used before it has a value. Self: the name of the function itself, which keeps its
+ * value whatever a script does. */
+enum { VARIABLE_CONST = 1, VARIABLE_LATE = 2, VARIABLE_SELF = 32 };
+
+typedef struct {
+    uint32_t head;
+    uint16_t parameters, locals, stack, length; /* length: as the script sees it */
+    uint8_t byte[];
+} js_code_t;
+
+/* --- Names --- */
+
+/* A name that is not in js_names.h. Its text stays in the source, or lies in a cell. */
+typedef struct {
+    uint32_t at;   /* C_STRING, or a place in a source and the script << 24 */
+    uint32_t size; /* bytes << 8 | NAME_ */
+} js_name_t;
+enum { NAME_USED = 1, NAME_SEEN = 2, NAME_CELL = 4, NAME_WIDE = 8, NAME_PRIVATE = 16,
+       NAME_IS_SYMBOL = 32 };
+
+typedef struct {
+    uint32_t head;
+    uint32_t room, used, free, buckets; /* free: the first id to use again, by js_name_t.size */
+    js_name_t name[]; /* then the next in the same bucket for each, and the buckets, 2 bytes each */
+} js_names_t;
+
+/* The ids below NAMES_FIXED never change: 0 to 127 are the strings of one letter. */
+enum {
+    NAME_LAST_LETTER = 127, /* clang-format off */
+    NAME_EMPTY,
+#define A(text) A_##text,
+#define S(name, text) A_##name,
+#include "js_names.h"
+#undef A
+#undef S
+    NAMES_FIXED, NAMES_WORDS = A_iterator_of /* clang-format on */
+};
+
+typedef struct {
+    const char *p;
+    uint32_t n;
+    bool wide; /* not only ASCII */
+} js_text_t;
+
+/* --- The machine --- */
+
+/* What is there from the start. Behind each constructor comes its prototype. */
+/* clang-format off */
+enum {
+    B_GLOBAL, B_INTERNAL, B_MATH, B_ITERATOR_PROTO, B_CURSOR_PROTO, B_GENERATOR_PROTO,
+    B_OBJECT, B_OBJECT_PROTO, B_FUNCTION, B_FUNCTION_PROTO, B_ARRAY, B_ARRAY_PROTO,
+    B_STRING, B_STRING_PROTO, B_NUMBER, B_NUMBER_PROTO, B_BOOLEAN, B_BOOLEAN_PROTO,
+    B_SYMBOL, B_SYMBOL_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
+    B_RANGE_ERROR, B_RANGE_ERROR_PROTO, B_REFERENCE_ERROR, B_REFERENCE_ERROR_PROTO,
+    B_SYNTAX_ERROR, B_SYNTAX_ERROR_PROTO, JS_BUILTINS
+};
+/* clang-format on */
+
+/* A call on the stack, in words from `fp`. Below come its variables and then what it works on. */
+enum {
+    F_SCOPE,
+    F_PC,    /* where the caller goes on, in bytes from the start of its code */
+    F_PREV,  /* fp of the caller, counted from `top`, << 4, and DO_ */
+    F_COUNT, /* how many arguments, and for DO_REPLACE the distance << 16 */
+    F_ARGS   /* the last argument, up to the first. Then the function and `this`. */
+};
+enum { /* What happens with what a function returns. */
+    DO_PUSH, DO_DROP, DO_NEW, /* DO_NEW: `this`, when it returns no object */
+    DO_REPLACE, /* goes to a place on the stack, and the step begins again */
+    DO_STOP /* ends js_run */
+};
+
+enum { /* What the machine always holds on to. */
+    ROOT_NAMES, ROOT_GLOBAL, ROOT_LEXICAL, ROOT_LIBRARY, ROOT_THROWN, ROOT_RESULT, ROOT_TARGET,
+    ROOT_KEEP, /* for a step that asks for a collection halfway */
+    ROOT_BUILTIN, ROOTS = ROOT_BUILTIN + JS_BUILTINS
+};
+
+typedef enum {
+    STEP_ON,     /* all is well */
+    STEP_THROW,  /* ROOT_THROWN holds what was thrown */
+    STEP_ROOM,   /* begin again when there are `wanted` bytes */
+    STEP_CALLED, /* a function runs first, and then this again */
+    STEP_DEAD    /* no more of this script */
+} js_step_t;
+
+enum { /* What OP_FAIL says. */
+    FAIL_ASSIGN, FAIL_BIG, FAIL_REGEX, FAIL_WITH, FAIL_MODULE, FAIL_SUPER, FAIL_LATER,
+    FAIL_JUMP
+};
+
+typedef struct {
+    const char *src;
+    uint32_t size;
+    bool module;
+} js_source_t;
+
+struct js_vm {
+    uint32_t size;
+    char *free, *limit; /* behind the last cell, and where the stack can come to */
+    val_t *sp, *fp, *top;
+    const uint8_t *pc, *again; /* again: the step that runs */
+    uint32_t handler; /* the last try, counted from `top`. 0: none */
+    uint32_t wanted;
+    int32_t steps;
+    js_step_t step;
+    const char *dead;
+    const js_host_t *host;
+    void *of_host;
+    uint32_t collections, collected_at, made; /* made: functions that were compiled */
+    uint32_t most; /* bytes that lived behind a collection, at most */
+    /* The last string with more than ASCII that was indexed, and a place in it in both counts. And
+     * the last one whose length was asked for. Only of use until something moves. */
+    val_t near_of, length_of;
+    uint32_t near_unit, near_byte, length;
+    uint8_t sources;
+    js_source_t source[JS_SOURCES];
+    val_t root[ROOTS];
+};
+
+/* Aligned for everything that a cell can hold. */
+static inline char *js_first_cell(const js_vm_t *vm)
+{
+    return (char *)(uintptr_t)vm + sizeof *vm;
+}
+static inline uint32_t *cell(const js_vm_t *vm, val_t v)
+{
+#if UINTPTR_MAX == UINT32_MAX
+    (void)vm;
+    return (uint32_t *)v;
+#else
+    return (uint32_t *)(void *)((char *)(uintptr_t)vm + v);
+#endif
+}
+static inline val_t from_cell(const js_vm_t *vm, const void *p)
+{
+#if UINTPTR_MAX == UINT32_MAX
+    (void)vm;
+    return (val_t)p;
+#else
+    return (val_t)((const char *)p - (const char *)vm);
+#endif
+}
+static inline unsigned kind_of(const uint32_t *p)
+{
+    return *p >> 3 & 31;
+}
+static inline bool is_kind(const js_vm_t *vm, val_t v, unsigned kind)
+{
+    return is_cell(v) && kind_of(cell(vm, v)) == kind;
+}
+static inline bool is_object(const js_vm_t *vm, val_t v)
+{
+    return is_cell(v) && kind_of(cell(vm, v)) >= C_OBJECT;
+}
+/* An object, or a function that is no cell. */
+static inline bool is_thing(const js_vm_t *vm, val_t v)
+{
+    return is_object(vm, v) || (v & 0xf7) == (V_NATIVE & 0xf7);
+}
+static inline bool is_string(const js_vm_t *vm, val_t v)
+{
+    if (!is_cell(v))
+        return is_name(v) && v < V_SYMBOL;
+    unsigned kind = kind_of(cell(vm, v));
+    return kind == C_STRING || kind == C_ROPE;
+}
+static inline bool is_number(const js_vm_t *vm, val_t v)
+{
+    return is_int(v) || is_kind(vm, v, C_NUMBER);
+}
+static inline uint32_t props_of(const uint32_t *object)
+{
+    return *object >> 16;
+}
+
+/* The function that runs in a call, and the call it came from. */
+static inline js_info_t *js_frame_info(const js_vm_t *vm, const val_t *fp)
+{
+    val_t f = fp[F_ARGS + (to_int(fp[F_COUNT]) & 0xffff)];
+    if (!is_cell(f))
+        f = cell(vm, vm->root[ROOT_LIBRARY])[1 + (f >> 8)];
+    else if (kind_of(cell(vm, f)) == C_FUNCTION)
+        f = cell(vm, f)[FUNCTION_INFO];
+    return (js_info_t *)(void *)cell(vm, f);
+}
+static inline val_t *js_caller(const js_vm_t *vm, const val_t *fp)
+{
+    uint32_t back = (uint32_t)to_int(fp[F_PREV]) >> 4;
+    return back ? vm->top - back : NULL;
+}
+
+/* --- js_heap.c --- */
+
+/* A cell of `words` values after its first word, all V_NONE, or NULL with STEP_ROOM. */
+uint32_t *js_cell(js_vm_t *vm, unsigned kind, uint32_t words);
+/* A cell of bytes, which are not cleared but for the last word. */
+void *js_bytes(js_vm_t *vm, unsigned kind, uint32_t bytes);
+/* Whether so many bytes are free. Otherwise STEP_ROOM. */
+bool js_room(js_vm_t *vm, uint32_t bytes);
+/* Slides together what lives. `drop` forgets the code of functions that do not run. */
+void js_collect(js_vm_t *vm, bool drop);
+bool js_check(const js_vm_t *vm); /* for tests: whether every cell is well formed */
+uint32_t js_cell_bytes(uint32_t head);
+void js_set_limit(js_vm_t *vm);
+
+/* A name for the text: a fixed one, one that is there, or a new one. V_NONE with STEP_ROOM. `at`
+ * is where the text stands in a source, with the script << 24, or ~0u for a copy. */
+val_t js_intern(js_vm_t *vm, const char *p, uint32_t n, uint32_t at, unsigned flags);
+val_t js_symbol(js_vm_t *vm, val_t description);
+js_text_t js_name_text(const js_vm_t *vm, uint32_t id);
+/* The text of a string. Of a rope only its size is right: js_flat first. */
+js_text_t js_text(const js_vm_t *vm, val_t v);
+/* A string with these bytes. */
+val_t js_string(js_vm_t *vm, const char *p, uint32_t n);
+/* Makes one piece of the string in `*at`. False with STEP_ROOM. */
+bool js_flat(js_vm_t *vm, val_t *at);
+val_t js_concat(js_vm_t *vm, val_t a, val_t b);
+uint32_t js_length(js_vm_t *vm, val_t v); /* in units of UTF-16 */
+/* The units from `from` to `to` of a string in one piece. */
+val_t js_slice(js_vm_t *vm, val_t v, uint32_t from, uint32_t to);
+int js_unit(js_vm_t *vm, val_t v, uint32_t at);
+/* Units in front of a byte, and the other way round. */
+uint32_t js_units(js_vm_t *vm, val_t v, uint32_t byte);
+int js_compare(const js_text_t *a, const js_text_t *b);
+bool js_same_text(const js_vm_t *vm, val_t a, val_t b);
+bool js_is_private(const js_vm_t *vm, val_t key);
+
+val_t js_number(js_vm_t *vm, double x);
+double js_double(const js_vm_t *vm, val_t v);
+uint32_t js_print_number(double x, char *out); /* at most 32 bytes */
+double js_read_number(js_text_t text);         /* as Number(text) */
+const char *js_read_digits(const char *p, const char *end, double *x);
+const char *js_read_base(const char *p, const char *end, int base, double *x);
+const char *js_skip_space(const char *p, const char *end);
+const char *js_space_before(const char *p, const char *end);
+uint32_t js_utf8(uint32_t code, char *out);
+uint32_t js_letter_at(const char **p); /* the code point at *p, which goes on behind it */
+
+/* --- js_object.c --- */
+
+/* What a key is in a table of properties: a name or V_INDEX. V_NONE with STEP_ROOM. */
+val_t js_key(js_vm_t *vm, val_t string);
+/* The place of an own property, or NULL. What a builtin always has is not among these. */
+val_t *js_find_own(const js_vm_t *vm, const uint32_t *object, val_t key);
+typedef struct {
+    val_t value; /* or a C_PAIR, with KEY_PAIR in `flags` */
+    unsigned flags;
+} js_found_t;
+/* Looks for a property in a value and all that it inherits from. */
+bool js_lookup(js_vm_t *vm, val_t of, val_t key, js_found_t *found);
+bool js_own(js_vm_t *vm, val_t of, val_t key, js_found_t *found);
+/* Sets an own property, new or not. False with a step. */
+bool js_define(js_vm_t *vm, val_t object, val_t key, val_t value, unsigned flags);
+bool js_delete(js_vm_t *vm, val_t object, val_t key);
+val_t js_object(js_vm_t *vm, unsigned kind, unsigned words, val_t proto);
+val_t js_array(js_vm_t *vm, uint32_t room);
+bool js_append(js_vm_t *vm, val_t array, val_t value);
+bool js_array_set(js_vm_t *vm, val_t array, uint32_t at, val_t value);
+val_t js_builtin(js_vm_t *vm, unsigned id); /* makes it when it is not there yet */
+bool js_expect(js_vm_t *vm, val_t object, uint32_t room); /* so many properties will come */
+val_t js_item(const js_vm_t *vm, const uint32_t *array, uint32_t at); /* V_NONE for a hole */
+bool js_set_length(js_vm_t *vm, val_t array, uint32_t length);
+val_t js_key_string(js_vm_t *vm, val_t key);
+bool js_makes(const js_info_t *info);
+enum { KEYS_ALL = 1, KEYS_HIDDEN = 2, KEYS_SYMBOLS = 4 };
+val_t js_keys(js_vm_t *vm, val_t of, unsigned what);
+val_t js_proto_of(js_vm_t *vm, val_t v);
+
+/* --- js_code.c --- */
+
+/* The steps of the machine, in js_steps.h. Each has a fixed size. */
+/* clang-format off */
+typedef enum {
+#define OP(name, size, named, grows) OP_##name,
+#include "js_steps.h"
+#undef OP
+    OPS
+} js_op_code_t;
+/* clang-format on */
+enum { OP_SIZE = 15, OP_NAMED = 128 }; /* The two bytes behind such a step are a name. */
+extern const uint8_t js_op_sizes[OPS];
+static inline uint32_t js_code_size(const js_code_t *code)
+{
+    return (code->head >> 8) + 4 - (uint32_t)offsetof(js_code_t, byte);
+}
+
+/* Makes the code of a function. False with a step. */
+bool js_compile(js_vm_t *vm, val_t info, val_t scope);
+val_t js_info(js_vm_t *vm, uint32_t at, uint32_t behind, unsigned flags, uint32_t name,
+              unsigned more);
+val_t js_default_constructor(js_vm_t *vm, bool derived, uint32_t name, unsigned more);
+
+/* --- js_run.c --- */
+
+/* Throws an error of a kind with a text, in which %s stands for `what`. Always false. */
+bool js_throw(js_vm_t *vm, unsigned builtin, const char *text, val_t what);
+bool js_dead(js_vm_t *vm, const char *why);
+/* Makes the value at a place of the stack a simple one, or a string, or a key. False with a step,
+ * as an object can have its own idea of that. */
+bool js_simple(js_vm_t *vm, val_t *at, unsigned hint);
+bool js_to_string(js_vm_t *vm, val_t *at);
+bool js_to_number(js_vm_t *vm, val_t *at, double *x);
+bool js_truth(const js_vm_t *vm, val_t v);
+bool js_same(const js_vm_t *vm, val_t a, val_t b); /* === */
+val_t js_type(const js_vm_t *vm, val_t v);
+val_t js_native_result(js_vm_t *vm, val_t v);
+
+/* --- js_lib.c --- */
+
+/* A function in C gets its arguments on the stack, the first at args[0], the second at args[-1],
+ * and `this` at args[2]. V_NONE: see vm->step. It can be called again with the same arguments, so
+ * it changes nothing before it is sure to end well. */
+typedef val_t (*js_native_t)(js_vm_t *vm, val_t *args, int count);
+typedef struct {
+    js_native_t call;
+    uint16_t name;
+    uint8_t length, flags;
+} js_native_info_t;
+extern const js_native_info_t js_natives[];
+enum { NATIVE_NEW = 1, NATIVE_ONLY_NEW = 2 }; /* can be used with new, and only so */
+
+/* What a builtin has from the start, by rising names. */
+typedef struct {
+    uint16_t name;
+    uint8_t what, flags;
+    int32_t value;
+} js_fixed_t;
+enum { FIXED_NATIVE, FIXED_LIBRARY, FIXED_BUILTIN, FIXED_INT, FIXED_DOUBLE, FIXED_NAME,
+       FIXED_VALUE, FIXED_GET };
+const js_fixed_t *js_fixed(unsigned builtin, uint32_t *count);
+int js_builtin_proto(unsigned builtin); /* -1: none */
+val_t js_fixed_value(js_vm_t *vm, const js_fixed_t *f);
+bool js_library_start(js_vm_t *vm);
+js_info_t *js_library_info(const js_vm_t *vm, uint32_t id);
+extern const char js_library[];
