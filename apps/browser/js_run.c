@@ -3,6 +3,12 @@
 #include "js_vm.h"
 #include <math.h>
 
+/* For size, but for the steps themselves further down: see "Size" in js_engine.md. */
+#ifdef __XTENSA__
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+#endif
+
 /* A step that cannot end leaves the stack as it was and says why in vm->step. So a collection, or a
  * function that it needs, can run before it begins again. */
 
@@ -41,7 +47,7 @@ static uint32_t describe(js_vm_t *vm, val_t v, char *out, uint32_t n)
     return copy_text(out, n, t.p, t.n);
 }
 
-bool js_throw(js_vm_t *vm, unsigned builtin, const char *text, val_t what)
+bool js_throw_text(js_vm_t *vm, unsigned builtin, const char *text, val_t what)
 {
     char out[160];
     uint32_t n = 0;
@@ -62,6 +68,24 @@ bool js_throw(js_vm_t *vm, unsigned builtin, const char *text, val_t what)
     vm->root[ROOT_THROWN] = error;
     vm->step = STEP_THROW;
     return false;
+}
+
+bool js_throw(js_vm_t *vm, int error, val_t what)
+{
+/* The kind stands in front of each text. */
+#define KIND_TYPE      "0"
+#define KIND_RANGE     "1"
+#define KIND_REFERENCE "2"
+#define KIND_SYNTAX    "3"
+    static const char texts[] =
+#define E(name, kind, text) KIND_##kind text "\0"
+#include "js_errors.h"
+#undef E
+        ;
+    const char *text = texts;
+    while (error--)
+        text += strlen(text) + 1;
+    return js_throw_text(vm, B_TYPE_ERROR + 2 * (unsigned)(*text - '0'), text + 1, what);
 }
 
 static bool is_strict(const js_vm_t *vm)
@@ -130,7 +154,7 @@ bool js_to_string(js_vm_t *vm, val_t *at)
     if (is_string(vm, v))
         return js_flat(vm, at);
     if (is_symbol(v))
-        return js_throw(vm, B_TYPE_ERROR, "Cannot convert a Symbol value to a string", V_NONE);
+        return js_throw(vm, E_SYMBOL, NAME(A_string));
     if (is_thing(vm, v))
         return js_simple(vm, at, HINT_STRING);
     if (is_number(vm, v))
@@ -151,7 +175,7 @@ bool js_to_number(js_vm_t *vm, val_t *at, double *x)
     if (is_number(vm, v))
         *x = js_double(vm, v);
     else if (is_symbol(v))
-        return js_throw(vm, B_TYPE_ERROR, "Cannot convert a Symbol value to a number", V_NONE);
+        return js_throw(vm, E_SYMBOL, NAME(A_number));
     else if (is_string(vm, v)) {
         if (!js_flat(vm, at))
             return false;
@@ -237,7 +261,7 @@ static bool ready(js_vm_t *vm, val_t f, uint32_t more)
     const js_code_t *code = code_of(vm, info);
     uint32_t bytes = 4 * (F_ARGS + code->locals + code->stack + more);
     if (vm->sp - bytes / 4 < vm->floor)
-        return js_throw(vm, B_RANGE_ERROR, "Maximum call stack size exceeded", V_NONE);
+        return js_throw(vm, E_STACK, V_NONE);
     if (bytes <= (size_t)((char *)vm->sp - vm->free))
         return true;
     vm->step = STEP_ROOM;
@@ -353,8 +377,7 @@ static went_t leave(js_vm_t *vm, val_t v)
         v = is_thing(vm, v) ? v : sp[-1];
         sp += word >> 16;
         if (!v) {
-            js_throw(vm, B_REFERENCE_ERROR, "super() has to be called before the constructor ends",
-                     V_NONE);
+            js_throw(vm, E_NO_THIS, V_NONE);
             return WENT_ON;
         }
     }
@@ -442,7 +465,7 @@ static bool expand(js_vm_t *vm, uint32_t *count)
     const uint32_t *array = cell(vm, *vm->sp);
     uint32_t n = (uint32_t)to_int(array[ARRAY_LENGTH]);
     if (n > 0x7fff || 4 * n > vm->size / 4)
-        return js_throw(vm, B_RANGE_ERROR, "Too many arguments", V_NONE);
+        return js_throw(vm, E_ARGUMENTS, V_NONE);
     /* What a native does with them may need some words below. */
     if ((size_t)((char *)vm->sp - vm->free) < 4 * n + 64) {
         vm->step = STEP_ROOM;
@@ -474,7 +497,7 @@ static bool unwrap(js_vm_t *vm, unsigned id, uint32_t *count)
         val_t f = sp[n + 1], o = n ? sp[n - 1] : V_UNDEFINED, all = n > 1 ? sp[n - 2] : V_UNDEFINED;
         if (!is_nullish(all) && !is_array(vm, all))
             return is_thing(vm, all) ? js_replace(vm, &sp[n - 2], LIB_list, V_UNDEFINED)
-                                     : js_throw(vm, B_TYPE_ERROR, "apply was called with %s", all);
+                                     : js_throw(vm, E_NOT_OBJECT, all);
         val_t *at = &sp[n + 1];
         if (is_nullish(all)) {
             at[0] = o;
@@ -522,7 +545,7 @@ static bool unwrap(js_vm_t *vm, unsigned id, uint32_t *count)
 
 static bool not_callable(js_vm_t *vm, val_t f, bool new)
 {
-    return js_throw(vm, B_TYPE_ERROR, new ? "%s is not a constructor" : "%s is not a function", f);
+    return js_throw(vm, new ? E_NOT_CONSTRUCTOR : E_NOT_FUNCTION, f);
 }
 
 /* Calls the function above the `count` arguments on the stack. This is the one thing that collects
@@ -543,7 +566,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
             if (new && !(js_natives[id].flags & NATIVE_NEW))
                 well = not_callable(vm, f, new);
             else if (!new && js_natives[id].flags &NATIVE_ONLY_NEW)
-                well = js_throw(vm, B_TYPE_ERROR, "%s needs new", NAME(js_natives[id].name));
+                well = js_throw(vm, E_NEEDS_NEW, NAME(js_natives[id].name));
             else if (id <= FN_invoke) {
                 well = unwrap(vm, (unsigned)id, &count);
                 if (well && action == DO_PUSH && !target && call_closure(vm, count, size)) {
@@ -579,9 +602,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
             if (new && (!info || !js_makes(info)))
                 well = not_callable(vm, f, new);
             else if (!new && info && info->more &INFO_CLASS)
-                well = js_throw(vm, B_TYPE_ERROR,
-                                "Class constructor %s cannot be invoked without 'new'",
-                                NAME(info->name));
+                well = js_throw(vm, E_NEEDS_NEW, NAME(info->name));
             else if (new && info->more &INFO_DERIVED)
                 sp[count + 1] = V_NONE; /* until super() */
             else if (new) {
@@ -656,10 +677,7 @@ static bool give(js_vm_t *vm, const js_found_t *found, val_t this, uint32_t n, u
 
 static bool no_properties(js_vm_t *vm, val_t of, val_t key)
 {
-    return js_throw(vm, B_TYPE_ERROR,
-                    of == V_NULL ? "Cannot read properties of null (reading '%s')"
-                                 : "Cannot read properties of undefined (reading '%s')",
-                    key);
+    return js_throw(vm, of == V_NULL ? E_READ_NULL : E_READ_UNDEFINED, key);
 }
 
 static bool get(js_vm_t *vm, val_t of, val_t key, uint32_t n, uint32_t size)
@@ -676,7 +694,7 @@ static bool get(js_vm_t *vm, val_t of, val_t key, uint32_t n, uint32_t size)
 static bool refused(js_vm_t *vm, val_t key, uint32_t n, val_t left, uint32_t size)
 {
     if (is_strict(vm))
-        return js_throw(vm, B_TYPE_ERROR, "Cannot assign to read only property '%s'",
+        return js_throw(vm, E_READ_ONLY,
                         (key & 7) == V_NAME ? key & ~KEY_FLAGS : from_int((int32_t)(key >> 8)));
     return done(vm, n, left, size);
 }
@@ -691,7 +709,7 @@ static bool set_length(js_vm_t *vm, val_t of, val_t v)
     else
         x = -1;
     if (x < 0 || x != floor(x) || x >= 1 << 30)
-        return js_throw(vm, B_RANGE_ERROR, "Invalid array length", V_NONE);
+        return js_throw(vm, E_LENGTH, V_NONE);
     return js_set_length(vm, of, (uint32_t)x);
 }
 
@@ -700,7 +718,7 @@ static bool set(js_vm_t *vm, val_t of, val_t key, val_t v, uint32_t n, val_t lef
 {
     js_found_t found = {V_NONE, 0};
     if (is_nullish(of) || !of)
-        return js_throw(vm, B_TYPE_ERROR, "Cannot set properties of %s", of);
+        return js_throw(vm, E_SET_OF, of);
     uint32_t *p = is_object(vm, of) ? cell(vm, of) : NULL;
     if (p) {
         val_t *at = js_find_own(vm, p, key);
@@ -759,14 +777,13 @@ static bool remove_property(js_vm_t *vm, val_t of, val_t key, uint32_t n, uint32
 {
     bool gone = true;
     if (is_nullish(of))
-        return js_throw(vm, B_TYPE_ERROR, "Cannot convert %s to object", of);
+        return js_throw(vm, E_NO_OBJECT, of);
     if (is_object(vm, of))
         gone = !(*cell(vm, of) & HEAD_BIT) && js_delete(vm, of, key);
     if (vm->step)
         return false;
     if (!gone && is_strict(vm))
-        return js_throw(vm, B_TYPE_ERROR, "Cannot delete property '%s'",
-                        (key & 7) == V_NAME ? key : from_int((int32_t)(key >> 8)));
+        return js_throw(vm, E_DELETE, (key & 7) == V_NAME ? key : from_int((int32_t)(key >> 8)));
     return done(vm, n, BOOL(gone), size);
 }
 
@@ -827,9 +844,7 @@ static val_t *lexical(const js_vm_t *vm, val_t name)
 
 static bool too_early(js_vm_t *vm, val_t name)
 {
-    return name ? js_throw(vm, B_REFERENCE_ERROR, "Cannot access '%s' before initialization", name)
-                : js_throw(vm, B_REFERENCE_ERROR, "Cannot access a variable before initialization",
-                           V_NONE);
+    return js_throw(vm, E_EARLY, name ? name : NAME('?'));
 }
 
 static bool get_global(js_vm_t *vm, val_t name, bool ask)
@@ -843,8 +858,7 @@ static bool get_global(js_vm_t *vm, val_t name, bool ask)
         return give(vm, &found, vm->root[ROOT_GLOBAL], 0, size);
     if (vm->step)
         return false;
-    return ask ? done(vm, 0, V_UNDEFINED, size)
-               : js_throw(vm, B_REFERENCE_ERROR, "%s is not defined", name);
+    return ask ? done(vm, 0, V_UNDEFINED, size) : js_throw(vm, E_NOT_DEFINED, name);
 }
 
 static bool set_global(js_vm_t *vm, val_t name, bool strict)
@@ -855,21 +869,21 @@ static bool set_global(js_vm_t *vm, val_t name, bool strict)
         if (!at[1])
             return too_early(vm, name);
         if (*at & KEY_CONST)
-            return js_throw(vm, B_TYPE_ERROR, "Assignment to constant variable.", V_NONE);
+            return js_throw(vm, E_CONSTANT, V_NONE);
         at[1] = v;
         vm->pc += size;
         return true;
     }
     js_found_t found;
     if (strict && !js_lookup(vm, global, name, &found))
-        return js_throw(vm, B_REFERENCE_ERROR, "%s is not defined", name);
+        return js_throw(vm, E_NOT_DEFINED, name);
     return set(vm, global, name, v, 1, v, size);
 }
 
 static bool make_lexical(js_vm_t *vm, val_t name, bool constant)
 {
     if (lexical(vm, name))
-        return js_throw(vm, B_SYNTAX_ERROR, "Identifier '%s' has already been declared", name);
+        return js_throw(vm, E_DECLARED, name);
     return js_define(vm, vm->root[ROOT_LEXICAL], name, V_NONE, constant ? KEY_CONST : 0);
 }
 
@@ -1012,7 +1026,7 @@ static bool equal(js_vm_t *vm, bool want)
 
 static bool no_iterator(js_vm_t *vm, val_t v)
 {
-    return js_throw(vm, B_TYPE_ERROR, "%s is not iterable", v);
+    return js_throw(vm, E_NOT_ITERABLE, v);
 }
 
 /* What makes the iterator of a value. */
@@ -1124,7 +1138,7 @@ static bool next_result(js_vm_t *vm, bool pull)
     js_found_t all = {V_NONE, 0}, value = {V_NONE, 0};
     val_t *sp = vm->sp;
     if (!is_thing(vm, *sp))
-        return js_throw(vm, B_TYPE_ERROR, "Iterator result %s is not an object", *sp);
+        return js_throw(vm, E_NOT_OBJECT, *sp);
     js_lookup(vm, *sp, NAME(A_done), &all);
     if (!vm->step)
         js_lookup(vm, *sp, NAME(A_value), &value);
@@ -1293,13 +1307,13 @@ static bool make_class(js_vm_t *vm, val_t info)
     else if (from) {
         js_found_t found = {V_NONE, 0};
         if (!js_callable(vm, from))
-            return js_throw(vm, B_TYPE_ERROR, "Class extends value %s is not a constructor", from);
+            return js_throw(vm, E_EXTENDS, from);
         js_lookup(vm, from, NAME(A_prototype), &found);
         if (vm->step)
             return false;
         up = found.value == V_NULL ? V_NONE : found.value;
         if (up && !is_object(vm, up))
-            return js_throw(vm, B_TYPE_ERROR, "Class extends value %s has no prototype", from);
+            return js_throw(vm, E_EXTENDS, from);
         cell(vm, f)[O_PROTO] = from;
     }
     val_t proto = js_object(vm, C_OBJECT, O_WORDS, up);
@@ -1335,7 +1349,7 @@ static bool make_fields(js_vm_t *vm)
     const js_info_t *info = js_frame_info(vm, vm->fp);
     if (info->more & INFO_DERIVED) { /* super() just returned this. */
         if (*this && *this != *vm->sp)
-            return js_throw(vm, B_REFERENCE_ERROR, "super() was called twice", V_NONE);
+            return js_throw(vm, E_NO_THIS, V_NONE);
         *this = *vm->sp;
     }
     const val_t *list = js_find_own(vm, cell(vm, f), NAME(A_symbol_fields) | V_SYMBOL);
@@ -1363,8 +1377,7 @@ static bool call_super(js_vm_t *vm, uint32_t count, bool array)
     val_t f = *frame_function(vm->fp), target = new_target(vm->fp);
     if (!is_kind(vm, f, C_FUNCTION) || target == V_UNDEFINED ||
         !(js_frame_info(vm, vm->fp)->more & INFO_DERIVED))
-        return js_throw(vm, B_SYNTAX_ERROR, "super() inside of an arrow function is not supported",
-                        V_NONE);
+        return js_throw(vm, E_SUPER, V_NONE);
     val_t up = cell(vm, f)[O_PROTO];
     vm->sp -= 3;
     memmove(vm->sp, vm->sp + 3, 4 * count);
@@ -1379,8 +1392,7 @@ static bool instance_of(js_vm_t *vm)
     val_t *sp = vm->sp, v = sp[1], f = sp[0];
     js_found_t found = {V_NONE, 0};
     if (!is_thing(vm, f))
-        return js_throw(vm, B_TYPE_ERROR, "Right-hand side of 'instanceof' is not callable",
-                        V_NONE);
+        return js_throw(vm, E_INSTANCEOF, V_NONE);
     if (js_lookup(vm, f, NAME(A_symbol_has_instance) | V_SYMBOL, &found)) {
         sp[1] = V_UNDEFINED;
         vm->sp -= 2;
@@ -1391,8 +1403,7 @@ static bool instance_of(js_vm_t *vm)
     if (vm->step)
         return false;
     if (!js_callable(vm, f))
-        return js_throw(vm, B_TYPE_ERROR, "Right-hand side of 'instanceof' is not callable",
-                        V_NONE);
+        return js_throw(vm, E_INSTANCEOF, V_NONE);
     js_lookup(vm, f, NAME(A_prototype), &found);
     if (vm->step)
         return false;
@@ -1498,29 +1509,18 @@ static bool in(js_vm_t *vm)
     val_t *sp = vm->sp, key;
     js_found_t found;
     if (!is_thing(vm, sp[0]))
-        return js_throw(vm, B_TYPE_ERROR, "Cannot use 'in' operator on %s", sp[0]);
+        return js_throw(vm, E_IN, sp[0]);
     if (!js_to_key(vm, &sp[1], &key))
         return false;
     bool there = js_lookup(vm, sp[0], key, &found);
     return !vm->step && done(vm, 2, BOOL(there), 1);
 }
 
-static bool fail(js_vm_t *vm, unsigned what)
-{
-    static const char *const text[] = {
-        [FAIL_ASSIGN] = "Invalid left-hand side in assignment",
-        [FAIL_BIG] = "BigInt is not supported",
-        [FAIL_REGEX] = "Regular expressions are not supported",
-        [FAIL_WITH] = "with is not supported",
-        [FAIL_MODULE] = "import is not supported",
-        [FAIL_SUPER] = "super[...] is not supported",
-        [FAIL_LATER] = "await and yield are not supported",
-        [FAIL_JUMP] = "There is nothing that break or continue could leave",
-    };
-    return js_throw(vm, B_SYNTAX_ERROR, text[what], V_NONE);
-}
-
 /* --- The machine --- */
+
+#ifdef __XTENSA__
+#pragma GCC pop_options
+#endif
 
 static inline uint32_t two(const uint8_t *p)
 {
@@ -1709,8 +1709,7 @@ do_TRUE:
 do_THIS:
     v = *this_place(fp);
     if (!v)
-        STEP(js_throw(vm, B_REFERENCE_ERROR, "super() has to be called before this is there",
-                      V_NONE));
+        STEP(js_throw(vm, E_NO_THIS, V_NONE));
     *--sp = v;
     NEXT(1);
 do_SELF:
@@ -1922,7 +1921,7 @@ do_FIRST_GLOBAL:
     at[1] = *sp++;
     NEXT(3);
 do_CONSTANT_SET:
-    STEP(js_throw(vm, B_TYPE_ERROR, "Assignment to constant variable.", V_NONE));
+    STEP(js_throw(vm, E_CONSTANT, V_NONE));
 
     /* Properties */
 do_GET:
@@ -2024,7 +2023,7 @@ do_PUT_AT:
         }
         SAVE();
         if (is_nullish(sp[2]))
-            STEP(js_throw(vm, B_TYPE_ERROR, "Cannot set properties of %s", sp[2]));
+            STEP(js_throw(vm, E_SET_OF, sp[2]));
         if (!js_to_key(vm, &sp[1], &key))
             return RUN_TROUBLE;
         STEP(set(vm, sp[2], key, sp[0], 3, keep ? sp[0] : V_NONE, 1));
@@ -2093,7 +2092,7 @@ do_OTHERS:
     STEP(others(vm, pc[1]));
 do_THING:
     if (is_nullish(*sp))
-        STEP(js_throw(vm, B_TYPE_ERROR, "Cannot destructure '%s'", *sp));
+        STEP(js_throw(vm, E_NO_OBJECT, *sp));
     NEXT(1);
 
     /* Sums */
@@ -2384,7 +2383,7 @@ do_BACK:
     pc = vm->code->byte + n;
     GO();
 do_FAIL:
-    STEP(fail(vm, pc[1]));
+    STEP(js_throw(vm, pc[1], V_NONE));
 
     /* Loops over values */
 do_ITERATE:
@@ -2450,6 +2449,11 @@ do_STATIC_FIELD:
     sp += 2;
     NEXT(1);
 }
+
+#ifdef __XTENSA__
+#pragma GCC push_options
+#pragma GCC optimize("Os")
+#endif
 
 /* --- What the caller uses --- */
 
@@ -2550,7 +2554,7 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
             continue;
         vm->step = step == STEP_THROW ? STEP_THROW : STEP_DEAD;
         if (step == STEP_ON)
-            vm->dead = "there is nothing to run";
+            vm->dead = "nothing to run";
         forget_calls(vm);
         return JS_FAILED;
     }

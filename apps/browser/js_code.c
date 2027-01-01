@@ -7,6 +7,10 @@
 #include "js_vm.h"
 #include <math.h>
 
+#ifdef __XTENSA__ /* see "Size" in js_engine.md */
+#pragma GCC optimize("Os")
+#endif
+
 /* clang-format off */
 const uint8_t js_op_sizes[OPS] = {
 #define OP(name, size, named, grows) [OP_##name] = (size) | (named) * OP_NAMED,
@@ -894,7 +898,7 @@ static void assign(maker_t *c, uint32_t n, bool keep)
     default: /* What a call gives back. */
         if (!keep)
             wait_step(c, OP_POP);
-        wait_step1(c, OP_FAIL, FAIL_ASSIGN);
+        wait_step1(c, OP_FAIL, E_ASSIGN);
         wait(c, DO_VALUE, to);
     }
 }
@@ -953,7 +957,7 @@ static void update(maker_t *c, uint32_t n, bool keep)
     default:
         if (!keep)
             wait_step(c, OP_POP);
-        wait_step1(c, OP_FAIL, FAIL_ASSIGN);
+        wait_step1(c, OP_FAIL, E_ASSIGN);
         wait(c, DO_VALUE, to);
     }
 }
@@ -1224,18 +1228,18 @@ static void value(maker_t *c, uint32_t n, bool linked)
         break;
     case N_NUMBER:
         if (is_big(c, n)) {
-            step1(c, OP_FAIL, FAIL_BIG);
+            step1(c, OP_FAIL, E_BIG);
             step(c, OP_UNDEFINED);
         } else
             number(c, number_of(c, n));
         break;
     case N_REGEX:
-        step1(c, OP_FAIL, FAIL_REGEX);
+        step1(c, OP_FAIL, E_REGEX);
         step(c, OP_UNDEFINED);
         break;
     case N_WORD:
         if (op == JS_SUPER || op == JS_IMPORT_META)
-            step1(c, OP_FAIL, op == JS_SUPER ? FAIL_SUPER : FAIL_MODULE);
+            step1(c, OP_FAIL, op == JS_SUPER ? E_SUPER : E_MODULE);
         step(c, op == JS_THIS         ? OP_THIS
                 : op == JS_NULL       ? OP_NULL
                 : op == JS_TRUE       ? OP_TRUE
@@ -1307,7 +1311,7 @@ static void value(maker_t *c, uint32_t n, bool linked)
             if (fixed_member(c, n, kid, &id))
                 step_named(c, OP_GET_SUPER, id);
             else {
-                step1(c, OP_FAIL, FAIL_SUPER);
+                step1(c, OP_FAIL, E_SUPER);
                 step(c, OP_UNDEFINED);
             }
             break;
@@ -1332,11 +1336,11 @@ static void value(maker_t *c, uint32_t n, bool linked)
         break;
     case N_AWAIT:
     case N_YIELD:
-        step1(c, OP_FAIL, FAIL_LATER);
+        step1(c, OP_FAIL, E_LATER);
         step(c, OP_UNDEFINED);
         break;
     default: /* import() */
-        step1(c, OP_FAIL, FAIL_MODULE);
+        step1(c, OP_FAIL, E_MODULE);
         step(c, OP_UNDEFINED);
     }
 }
@@ -1550,7 +1554,7 @@ static void store(maker_t *c, uint32_t n, bool new)
         break;
     default:
         wait_step(c, OP_POP);
-        wait_step1(c, OP_FAIL, FAIL_ASSIGN);
+        wait_step1(c, OP_FAIL, E_ASSIGN);
     }
 }
 
@@ -1800,7 +1804,7 @@ static void go_out(maker_t *c, uint32_t n)
             break;
     }
     if (t == c->bottom || !to) {
-        step1(c, OP_FAIL, FAIL_JUMP);
+        step1(c, OP_FAIL, E_JUMP);
         return;
     }
     leave_up_to(c, to, false);
@@ -1858,7 +1862,7 @@ static void loop_over(maker_t *c, uint32_t n)
     uint32_t to = kid[0];
     bool keys = kind(c, n) == N_FOR_IN, scoped = has_scope(c, n), new = kind(c, to) == N_VAR;
     if (c->node[n].op)
-        step1(c, OP_FAIL, FAIL_LATER);
+        step1(c, OP_FAIL, E_LATER);
     if (new) {
         uint32_t of[4];
         new = c->node[to].op != 'v';
@@ -2183,10 +2187,10 @@ static void statement(maker_t *c, uint32_t n)
         switching(c, n);
         break;
     case N_WITH:
-        step1(c, OP_FAIL, FAIL_WITH);
+        step1(c, OP_FAIL, E_WITH);
         break;
     case N_IMPORT:
-        step1(c, OP_FAIL, FAIL_MODULE);
+        step1(c, OP_FAIL, E_MODULE);
         break;
     case N_EXPORT:
         if (node->op == 2 && kind(c, n - 1) != N_DECL && kind(c, n - 1) != N_CLASS)
@@ -2632,7 +2636,7 @@ bool js_compile(js_vm_t *vm, val_t info_cell, val_t scope_cell)
                       : js_function(&j, source->src, source->size, at, info->behind & 0xffffff,
                                     (int)(info->behind >> 24), nodes, room, source->module);
         if (!ok && !j.full) {
-            return js_throw(vm, B_SYNTAX_ERROR, j.error, V_NONE);
+            return js_throw_text(vm, B_SYNTAX_ERROR, j.error, V_NONE);
         }
         /* The steps begin before the nodes, as the first ones can take more than they give. */
         uint32_t ahead = (256 + j.count * 2 * slack_more + 3) & ~3u;
@@ -2673,7 +2677,7 @@ bool js_compile(js_vm_t *vm, val_t info_cell, val_t scope_cell)
         if (vm->step != STEP_ON)
             return false;
         if (c.trouble == TOO_LARGE)
-            return js_throw(vm, B_SYNTAX_ERROR, "this function is too large", V_NONE);
+            return js_throw(vm, E_LARGE, V_NONE);
         if (c.many)
             heap = true;
         else if (c.trouble == NO_SLACK)

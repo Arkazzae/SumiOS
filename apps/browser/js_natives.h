@@ -45,5 +45,5 @@ F(trunc, A_trunc, 1, 0) F(sign, A_sign, 1, 0) F(sqrt, A_sqrt, 1, 0) F(pow, A_pow
 F(max, A_max, 2, 0) F(min, A_min, 2, 0) F(random, A_random, 0, 0)
 
 F(is_object, A_d_object, 1, 0) F(all_keys, A_d_keys, 2, 0) F(set_own, A_d_define, 3, 0)
-F(joining, A_d_join, 1, 0)
+F(joining, A_d_join, 1, 0) F(throw, A_d_throw, 2, 0)
 /* clang-format on */

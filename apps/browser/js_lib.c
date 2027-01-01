@@ -6,14 +6,18 @@
 #include <float.h>
 #include <math.h>
 
+#ifdef __XTENSA__ /* see "Size" in js_engine.md */
+#pragma GCC optimize("Os")
+#endif
+
 static val_t argument(const val_t *args, int count, int i)
 {
     return i < count ? args[-i] : V_UNDEFINED;
 }
 
-static val_t type_error(js_vm_t *vm, const char *text, val_t what)
+static val_t throw(js_vm_t * vm, int error, val_t what)
 {
-    js_throw(vm, B_TYPE_ERROR, text, what);
+    js_throw(vm, error, what);
     return V_NONE;
 }
 
@@ -131,6 +135,12 @@ static val_t n_is_finite(js_vm_t *vm, val_t *args, int count)
     return !count || js_to_number(vm, &args[0], &x) ? BOOL(isfinite(x)) : V_NONE;
 }
 
+/* $throw(number of an error, value) */
+static val_t n_throw(js_vm_t *vm, val_t *args, int count)
+{
+    return throw(vm, to_int(args[0]), argument(args, count, 1));
+}
+
 static val_t n_is_object(js_vm_t *vm, val_t *args, int count)
 {
     return BOOL(is_thing(vm, argument(args, count, 0)));
@@ -169,7 +179,7 @@ static val_t n_object(js_vm_t *vm, val_t *args, int count)
 
 static val_t keys_of(js_vm_t *vm, val_t v, unsigned what)
 {
-    return is_nullish(v) ? type_error(vm, "Cannot convert %s to object", v) : js_keys(vm, v, what);
+    return is_nullish(v) ? throw(vm, E_NO_OBJECT, v) : js_keys(vm, v, what);
 }
 
 static val_t n_keys(js_vm_t *vm, val_t *args, int count)
@@ -198,7 +208,7 @@ static val_t n_create(js_vm_t *vm, val_t *args, int count)
 {
     val_t proto = argument(args, count, 0);
     if (proto != V_NULL && !is_object(vm, proto))
-        return type_error(vm, "Object prototype may only be an Object or null: %s", proto);
+        return throw(vm, E_NOT_OBJECT, proto);
     return js_object(vm, C_OBJECT, O_WORDS, proto == V_NULL ? V_NONE : proto);
 }
 
@@ -206,7 +216,7 @@ static val_t n_get_proto(js_vm_t *vm, val_t *args, int count)
 {
     val_t v = argument(args, count, 0);
     if (is_nullish(v))
-        return type_error(vm, "Cannot convert %s to object", v);
+        return throw(vm, E_NO_OBJECT, v);
     v = js_proto_of(vm, v);
     return v ? v : vm->step ? V_NONE : V_NULL;
 }
@@ -217,7 +227,7 @@ static bool set_proto(js_vm_t *vm, val_t of, val_t proto)
         return true;
     for (val_t p = is_object(vm, proto) ? proto : V_NONE; p; p = cell(vm, p)[O_PROTO])
         if (p == of) {
-            type_error(vm, "Cyclic __proto__ value", V_NONE);
+            throw(vm, E_CYCLIC, V_NONE);
             return false;
         }
     cell(vm, of)[O_PROTO] = is_object(vm, proto) ? proto : V_NONE;
@@ -228,7 +238,7 @@ static val_t n_set_proto(js_vm_t *vm, val_t *args, int count)
 {
     val_t of = argument(args, count, 0), proto = argument(args, count, 1);
     if (is_nullish(of) || (proto != V_NULL && !is_thing(vm, proto)))
-        return type_error(vm, "Object prototype may only be an Object or null: %s", proto);
+        return throw(vm, E_NOT_OBJECT, proto);
     return set_proto(vm, of, proto) ? of : V_NONE;
 }
 
@@ -260,9 +270,9 @@ static val_t n_define(js_vm_t *vm, val_t *args, int count)
     js_found_t own = {V_UNDEFINED, KEY_CONST | KEY_HIDDEN | KEY_FIXED}, found;
     val_t key, of = argument(args, count, 0), how = argument(args, count, 2);
     if (!is_object(vm, of))
-        return is_thing(vm, of) ? of : type_error(vm, "%s is not an object", of);
+        return is_thing(vm, of) ? of : throw(vm, E_NOT_OBJECT, of);
     if (!is_thing(vm, how))
-        return type_error(vm, "Property description must be an object: %s", how);
+        return throw(vm, E_NOT_OBJECT, how);
     if (!js_to_key(vm, &args[-1], &key))
         return V_NONE;
     bool there = js_own(vm, of, key, &own);
@@ -297,9 +307,9 @@ static val_t n_define(js_vm_t *vm, val_t *args, int count)
     if (there && own.flags & KEY_FIXED &&
         (flags != (own.flags & KEY_FLAGS) || (own.flags & KEY_CONST && value != own.value)) &&
         !(flags == (own.flags | KEY_CONST)))
-        return type_error(vm, "Cannot redefine property: %s", args[-1]);
+        return throw(vm, E_REDEFINE, args[-1]);
     if ((!there && *cell(vm, of) & HEAD_BIT))
-        return type_error(vm, "Cannot define property %s, object is not extensible", args[-1]);
+        return throw(vm, E_NOT_EXTENSIBLE, args[-1]);
     return js_define(vm, of, key, value, flags) ? of : V_NONE;
 }
 
@@ -308,7 +318,7 @@ static val_t n_describe(js_vm_t *vm, val_t *args, int count)
     val_t key, of = argument(args, count, 0), o;
     js_found_t own;
     if (is_nullish(of))
-        return type_error(vm, "Cannot convert %s to object", of);
+        return throw(vm, E_NO_OBJECT, of);
     if (count < 2)
         return V_UNDEFINED;
     if (!js_to_key(vm, &args[-1], &key))
@@ -351,7 +361,7 @@ static val_t has_own(js_vm_t *vm, val_t of, val_t *at, unsigned not)
     js_found_t own;
     val_t key;
     if (is_nullish(of))
-        return type_error(vm, "Cannot convert %s to object", of);
+        return throw(vm, E_NO_OBJECT, of);
     if (!js_to_key(vm, at, &key))
         return V_NONE;
     bool there = js_own(vm, of, key, &own);
@@ -441,7 +451,7 @@ static val_t n_itself(js_vm_t *vm, val_t *args, int count)
 static val_t n_function(js_vm_t *vm, val_t *args, int count)
 {
     (void)args, (void)count;
-    return type_error(vm, "Code from text is not supported", V_NONE);
+    return throw(vm, E_TEXT_CODE, V_NONE);
 }
 
 static val_t n_function_text(js_vm_t *vm, val_t *args, int count)
@@ -451,7 +461,7 @@ static val_t n_function_text(js_vm_t *vm, val_t *args, int count)
     bool method = false;
     (void)count;
     if (!js_callable(vm, f))
-        return type_error(vm, "%s is not a function", f);
+        return throw(vm, E_NOT_FUNCTION, f);
     if (is_kind(vm, f, C_FUNCTION)) {
         const js_info_t *info = (const void *)cell(vm, cell(vm, f)[FUNCTION_INFO]);
         uint32_t at = info->at & 0xffffff, end = info->behind & 0xffffff;
@@ -476,11 +486,11 @@ static val_t n_function_text(js_vm_t *vm, val_t *args, int count)
 static bool needs_array(js_vm_t *vm, const val_t *args, bool change)
 {
     if (!is_array(vm, args[2])) {
-        type_error(vm, "%s is not an array", args[2]);
+        throw(vm, E_NOT_THIS, args[2]);
         return false;
     }
     if (change && *cell(vm, args[2]) & HEAD_BIT) {
-        type_error(vm, "This array is frozen", V_NONE);
+        throw(vm, E_NOT_EXTENSIBLE, V_NONE);
         return false;
     }
     return true;
@@ -505,10 +515,8 @@ static val_t n_array(js_vm_t *vm, val_t *args, int count)
     val_t array;
     if (count == 1 && is_number(vm, args[0])) {
         double n = js_double(vm, args[0]);
-        if (n < 0 || n != floor(n) || n >= 1 << 30) {
-            js_throw(vm, B_RANGE_ERROR, "Invalid array length", V_NONE);
-            return V_NONE;
-        }
+        if (n < 0 || n != floor(n) || n >= 1 << 30)
+            return throw(vm, E_LENGTH, V_NONE);
         array = js_array(vm, 0);
         if (array)
             js_set_length(vm, array, (uint32_t)n);
@@ -694,7 +702,7 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
             if (is_thing(vm, v))
                 return js_replace(vm, &args[2], LIB_join, between), V_NONE;
             if (is_symbol(v))
-                return type_error(vm, "Cannot convert a Symbol value to a string", V_NONE);
+                return throw(vm, E_SYMBOL, NAME(A_string));
             if (is_string(vm, v)) {
                 if (!js_flat(vm, &items(vm, args[2])[i]))
                     return V_NONE;
@@ -807,10 +815,8 @@ static val_t search(js_vm_t *vm, val_t *args, int count, bool includes)
         if (v && v != what && is_string(vm, v) && is_string(vm, what)) {
             uint32_t size = js_text(vm, v).n;
             work += size == js_text(vm, what).n ? size : 0;
-            if (work > MOST_WORK) {
-                js_throw(vm, B_RANGE_ERROR, "This search takes too long", V_NONE);
-                return V_NONE;
-            }
+            if (work > MOST_WORK)
+                return throw(vm, E_LONG, V_NONE);
         }
         if (!v)
             same = includes && what == V_UNDEFINED;
@@ -913,7 +919,7 @@ static val_t n_next(js_vm_t *vm, val_t *args, int count)
 {
     (void)count;
     if (!is_kind(vm, args[2], C_CURSOR))
-        return type_error(vm, "next was called on %s", args[2]);
+        return throw(vm, E_NOT_THIS, args[2]);
     val_t o = new_object(vm, B_OBJECT_PROTO);
     if (!o || !js_expect(vm, o, 2))
         return V_NONE;
@@ -930,7 +936,7 @@ static val_t n_next(js_vm_t *vm, val_t *args, int count)
 static bool needs_string(js_vm_t *vm, val_t *args)
 {
     if (is_nullish(args[2])) {
-        type_error(vm, "This method was called on %s", args[2]);
+        throw(vm, E_NOT_THIS, args[2]);
         return false;
     }
     return js_to_string(vm, &args[2]);
@@ -1133,7 +1139,7 @@ static val_t n_string_text(js_vm_t *vm, val_t *args, int count)
 {
     val_t v = inside(vm, args[2]);
     (void)count;
-    return is_string(vm, v) ? v : type_error(vm, "%s is not a string", v);
+    return is_string(vm, v) ? v : throw(vm, E_NOT_THIS, v);
 }
 
 static val_t n_string_values(js_vm_t *vm, val_t *args, int count)
@@ -1218,13 +1224,11 @@ static val_t n_number_text(js_vm_t *vm, val_t *args, int count)
     val_t v = inside(vm, args[2]);
     double base = 10;
     if (!is_number(vm, v))
-        return type_error(vm, "%s is not a number", v);
+        return throw(vm, E_NOT_THIS, v);
     if (argument(args, count, 0) != V_UNDEFINED && !js_to_number(vm, &args[0], &base))
         return V_NONE;
-    if (!(base >= 2 && base < 37)) {
-        js_throw(vm, B_RANGE_ERROR, "toString() radix must be between 2 and 36", V_NONE);
-        return V_NONE;
-    }
+    if (!(base >= 2 && base < 37))
+        return throw(vm, E_RANGE, V_NONE);
     double x = js_double(vm, v);
     if ((unsigned)base == 10 || !isfinite(x))
         return js_string(vm, text, js_print_number(x, text));
@@ -1235,7 +1239,7 @@ static val_t n_number_value(js_vm_t *vm, val_t *args, int count)
 {
     val_t v = inside(vm, args[2]);
     (void)count;
-    return is_number(vm, v) ? v : type_error(vm, "%s is not a number", v);
+    return is_number(vm, v) ? v : throw(vm, E_NOT_THIS, v);
 }
 
 static val_t n_is_integer(js_vm_t *vm, val_t *args, int count)
@@ -1267,7 +1271,7 @@ static val_t n_boolean_value(js_vm_t *vm, val_t *args, int count)
 {
     val_t v = inside(vm, args[2]);
     (void)count;
-    return v == V_TRUE || v == V_FALSE ? v : type_error(vm, "%s is not a boolean", v);
+    return v == V_TRUE || v == V_FALSE ? v : throw(vm, E_NOT_THIS, v);
 }
 
 static val_t n_boolean_text(js_vm_t *vm, val_t *args, int count)
@@ -1287,7 +1291,7 @@ static val_t n_symbol_text(js_vm_t *vm, val_t *args, int count)
 {
     val_t v = inside(vm, args[2]);
     (void)count;
-    return is_symbol(v) ? symbol_text(vm, v) : type_error(vm, "%s is not a symbol", v);
+    return is_symbol(v) ? symbol_text(vm, v) : throw(vm, E_NOT_THIS, v);
 }
 
 static val_t n_description(js_vm_t *vm, val_t *args, int count)
@@ -1295,7 +1299,7 @@ static val_t n_description(js_vm_t *vm, val_t *args, int count)
     val_t v = inside(vm, args[2]);
     (void)count;
     if (!is_symbol(v))
-        return type_error(vm, "%s is not a symbol", v);
+        return throw(vm, E_NOT_THIS, v);
     js_text_t t = js_text(vm, v);
     return js_string(vm, t.p, t.n);
 }
@@ -1324,7 +1328,7 @@ static val_t n_error_text(js_vm_t *vm, val_t *args, int count)
     js_found_t found[2] = {{NAME(A_Error), 0}, {NAME(NAME_EMPTY), 0}};
     (void)count;
     if (!is_thing(vm, args[2]))
-        return type_error(vm, "%s is not an object", args[2]);
+        return throw(vm, E_NOT_OBJECT, args[2]);
     for (int i = 0; i < 2; i++) {
         js_lookup(vm, args[2], NAME(i ? A_message : A_name), &found[i]);
         if (vm->step)
@@ -1432,7 +1436,7 @@ static val_t n_random(js_vm_t *vm, val_t *args, int count)
 static val_t never(js_vm_t *vm, val_t *args, int count)
 {
     (void)args, (void)count;
-    return type_error(vm, "This function cannot be used here", V_NONE);
+    return throw(vm, E_TEXT_CODE, V_NONE);
 }
 #define n_call   never
 #define n_apply  never
@@ -1500,16 +1504,17 @@ static const js_fixed_t global_table[] = {
     {A_print, FIXED_NATIVE, KEY_HIDDEN, FN_print},
 };
 static const js_fixed_t internal_table[] = {
-    {A_d_TypeError, FIXED_BUILTIN, KEY_HIDDEN, B_TYPE_ERROR},
     {A_d_apply, FIXED_NATIVE, KEY_HIDDEN, FN_apply},
     {A_d_call, FIXED_NATIVE, KEY_HIDDEN, FN_invoke},
     {A_d_define, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
+    {A_d_defineAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_define_all},
     {A_d_defineProperty, FIXED_NATIVE, KEY_HIDDEN, FN_define},
     {A_d_hasInstance, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_has_instance},
     {A_d_join, FIXED_NATIVE, KEY_HIDDEN, FN_joining},
     {A_d_keys, FIXED_NATIVE, KEY_HIDDEN, FN_all_keys},
     {A_d_make, FIXED_NATIVE, KEY_HIDDEN, FN_create},
     {A_d_object, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
+    {A_d_throw, FIXED_NATIVE, KEY_HIDDEN, FN_throw},
     {A_d_toPrimitive, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_to_primitive},
 };
 static const js_fixed_t math_table[] = {

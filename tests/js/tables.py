@@ -1,5 +1,6 @@
 """Writes apps/browser/js_names.h and the tables in apps/browser/js_lib.c, which have to stand in the
-order of the names. Run it from the root of the repository after a change to the lists below:
+order of the names, and apps/browser/js_library.h from js_library.js. Run it from the root of the
+repository after a change to that file or to the lists below:
 
     python3 -B tests/js/tables.py
 
@@ -8,6 +9,8 @@ import re
 
 NAMES = "apps/browser/js_names.h"
 LIBRARY = "apps/browser/js_lib.c"
+SCRIPTS = "apps/browser/js_library"
+ERRORS = "apps/browser/js_errors.h"
 FIRST = 129  # the id of the first word. Before it come the letters and the empty name.
 
 words = """
@@ -28,8 +31,8 @@ window writable size add delete clear then document
 """.split()
 words = [w for w in words if len(w) > 1]
 internal = """
-apply array call copy define defineProperty fields gather hasInstance instance join keys make object
-others primitive toPrimitive TypeError
+apply array call copy define defineAll defineProperty fields gather hasInstance instance join keys make object
+others primitive throw toPrimitive
 """.split()
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
@@ -49,8 +52,10 @@ TABLES = {
         F parseInt parse_int; F print print""",
     "internal": """
         F d_apply apply; F d_call invoke; F d_define set_own; F d_defineProperty define
+        L d_defineAll define_all
         S d_hasInstance symbol_has_instance; F d_join joining; F d_keys all_keys; F d_make create
-        F d_object is_object; S d_toPrimitive symbol_to_primitive; C d_TypeError B_TYPE_ERROR""",
+        F d_object is_object; S d_toPrimitive symbol_to_primitive
+        F d_throw throw""",
     "math": """
         D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V LOG10E D_LOG10E; V LOG2E D_LOG2E; V PI D_PI
         V SQRT1_2 D_SQRT1_2; V SQRT2 D_SQRT2; F abs abs; F ceil ceil; F floor floor; F max max
@@ -176,4 +181,75 @@ def write_tables(ids):
         f.write(source[:begin] + "/* tables */\n" + "\n".join(out) + "\n" + source[end:])
 
 
+TOKEN = re.compile(r"""(?P<space>\s+|//[^\n]*)|(?P<word>[\w$]+)|(?P<text>'(?:[^'\\]|\\.)*')|
+    (?P<sign>\.\.\.|=>|[=!]==?|[<>]=|&&|\|\||\?\?|\+\+|--|[-+*|&^/%]=|<<|>>>?|[`{}()\[\];,<>+\-*/%&|^!~?:=.])""", re.X)
+
+
+def short(code):
+    """The same function in fewer bytes: its variables get names of one letter."""
+    tokens, at = [], 0
+    while at < len(code):
+        m = TOKEN.match(code, at)
+        assert m, code[at:at + 40]
+        at = m.end()
+        if m.lastgroup != "space":
+            tokens.append(m.group())
+    word = re.compile(r"[A-Za-z_]\w*$")
+    own, depth = [], 0
+    for i, t in enumerate(tokens):
+        # What stands behind let, const, catch and function, and between commas at the same depth.
+        if t in ("let", "const"):
+            depth, j = 0, i + 1
+            names = True
+            while depth or tokens[j] not in (";", "of", "in"):
+                if names and word.match(tokens[j]):
+                    own.append(tokens[j])
+                    names = False
+                depth += (tokens[j] in "([{") - (tokens[j] in ")]}")
+                names = names or (not depth and tokens[j] == ",")
+                j += 1
+        elif t in ("function", "catch") and tokens[i + 1] == "(":
+            j = i + 2
+            while tokens[j] != ")":
+                if word.match(tokens[j]):
+                    own.append(tokens[j])
+                j += 1
+    own = list(dict.fromkeys(own))
+    others = {t for i, t in enumerate(tokens) if word.match(t) and t not in own}
+    free = [c for c in "abcdefghijklmnopqrstuvwxyzABCDEFGH" if c not in others]
+    to = {name: name for name in own if len(name) == 1}
+    for name in own:
+        if name not in to:
+            to[name] = next(c for c in free if c not in to.values())
+    out = ""
+    for i, t in enumerate(tokens):
+        before, behind = tokens[i - 1] if i else "", tokens[i + 1] if i + 1 < len(tokens) else ""
+        key = before == "." or (behind == ":" and before in ("{", ","))
+        t = "let" if t == "const" else to.get(t, t) if not key else t
+        if out and re.match(r"[\w$]", t[0]) and re.match(r"[\w$]", out[-1]):
+            out += " "
+        out += t
+    return out.replace(";}", "}")
+
+
+def write_library():
+    source = open(SCRIPTS + ".js").read()
+    errors = re.findall(r"^E\((\w+)", open(ERRORS).read(), re.M)  # $throw(E_X) gets its number.
+    out = []
+    for m in re.finditer(r"^//: (\w+) (\w+) (\d+)\nfunction (.*?)(?=^//|\Z)", source, re.M | re.S):
+        text = short("function " + m[4].strip())[len("function"):]
+        text = re.sub(r"\bE_(\w+)", lambda e: str(errors.index(e[1])), text)
+        text = text.replace("\\", "\\\\").replace('"', '\\"')
+        lines = [text[i:i + 90] for i in range(0, len(text), 90)]
+        while len(lines) > 1 and any(line.endswith("\\") for line in lines[:-1]):
+            i = next(i for i, line in enumerate(lines[:-1]) if line.endswith("\\"))
+            lines[i], lines[i + 1] = lines[i][:-1], "\\" + lines[i + 1]
+        out.append(f"L({m[1]}, {m[2]}, {m[3]},\n" + "\n".join(f'  "{line}"' for line in lines) + ")")
+    with open(SCRIPTS + ".h", "w") as f:
+        f.write("/* L(what it is called in C, its name, `length`, its text from the bracket on). Made from\n"
+                " * js_library.js by tests/js/tables.py. */\n/* clang-format off */\n" +
+                "\n".join(out) + "\n/* clang-format on */\n")
+
+
+write_library()
 write_tables(write_names())

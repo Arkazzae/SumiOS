@@ -2,6 +2,10 @@
 #include "js_scan.h"
 #include <string.h>
 
+#ifdef __XTENSA__ /* see "Size" in js_engine.md */
+#pragma GCC optimize("Os")
+#endif
+
 /* clang-format off */
 #define A KIND_NAME
 #define D KIND_DIGIT

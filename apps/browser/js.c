@@ -7,6 +7,10 @@
 #include "js_scan.h"
 #include <string.h>
 
+#ifdef __XTENSA__ /* see "Size" in js_engine.md */
+#pragma GCC optimize("Os")
+#endif
+
 /* clang-format off */
 enum {
     T_EOF, T_LBRACE, T_RBRACE, T_LPAREN, T_RPAREN, T_LBRACK, T_RBRACK, T_SEMI, T_COMMA, T_COLON,
@@ -34,10 +38,38 @@ enum {
 /* clang-format on */
 enum { IN_ASYNC = 1, IN_GENERATOR = 2, IN_FUNCTION = 4, FLAGS_AT = 5 };
 
-static bool failed(js_t *j, const char *why)
+/* What can be wrong. The first ones are about the token with the same number. */
+/* clang-format off */
+#define ERRORS \
+    E(LBRACE, "no { here") E(RBRACE, "no } here") E(LPAREN, "no ( here") E(RPAREN, "no ) here") \
+    E(LBRACK, "no [ here") E(RBRACK, "no ] here") E(SEMI, "no ; here") E(COMMA, "no , here") \
+    E(COLON, "no : here") E(NAME, "no name here") E(VALUE, "no value here") \
+    E(SIGN, "a sign that means nothing here") E(NUMBER, "a wrong number") \
+    E(END, "something without an end") E(SET, "this cannot be set") \
+    E(BRACKETS, "this needs brackets") E(LINK, "?. cannot be here") E(ARROW, "=> cannot be here") \
+    E(SHORT, "{a = 1} is not a value") E(MODULE, "this belongs in a module") \
+    E(RETURN, "return belongs in a function") E(TRY, "try without catch or finally") \
+    E(DEEP, "too deep") E(ELSEWHERE, "the function ends somewhere else") \
+    E(LARGE, "the script is too large") E(ROOM, "no room for more nodes")
+enum {
+    E_NONE,
+#define E(name, text) E_##name,
+    ERRORS
+#undef E
+};
+static const char errors[] =
+#define E(name, text) text "\0"
+    ERRORS
+#undef E
+;
+/* clang-format on */
+_Static_assert(E_LBRACE == (int)T_LBRACE && E_COLON == (int)T_COLON, "want()");
+
+static bool failed(js_t *j, int why)
 {
     if (!j->error) {
-        j->error = why;
+        for (j->error = errors; --why;)
+            j->error += strlen(j->error) + 1;
         j->error_at = (uint32_t)(j->tok - j->src);
     }
     j->t = T_EOF;
@@ -47,7 +79,7 @@ static bool failed(js_t *j, const char *why)
 
 static void full(js_t *j)
 {
-    failed(j, "the script is too large");
+    failed(j, E_LARGE);
 }
 
 /* More nodes would help, which whoever called can find. */
@@ -55,7 +87,7 @@ static void no_room(js_t *j)
 {
     if (!j->error)
         j->full = true;
-    failed(j, "no room for more nodes");
+    failed(j, E_ROOM);
 }
 
 static inline void emit(js_t *j, int kind, int op, uint32_t kids, uint32_t at)
@@ -206,7 +238,7 @@ static const char *odd_name(js_t *j, const char *p)
                     continue;
                 }
             }
-            failed(j, "a stray backslash");
+            failed(j, E_SIGN);
             return NULL;
         }
         int skip;
@@ -227,7 +259,7 @@ static const char *number(js_t *j, const char *p)
     if (base != 10) {
         p = digits(p + 2, base);
         if (p == from + 2)
-            failed(j, "a number without digits");
+            failed(j, E_NUMBER);
     } else {
         p = digits(p, 10);
         if (*p != 'n') {
@@ -238,14 +270,14 @@ static const char *number(js_t *j, const char *p)
                 const char *e = p;
                 p = digits(p, 10);
                 if (p == e)
-                    failed(j, "a number without an exponent");
+                    failed(j, E_NUMBER);
             }
         }
     }
     if (*p == 'n')
         p++;
     if (js_kinds[(uint8_t)*p] & KIND_NAME)
-        failed(j, "a name right after a number");
+        failed(j, E_NUMBER);
     return p;
 }
 
@@ -275,7 +307,7 @@ static const char *comment_end(js_t *j, const char *p)
             j->line = true;
     }
     j->tok = from;
-    failed(j, "a comment without an end");
+    failed(j, E_END);
     return NULL;
 }
 
@@ -371,7 +403,7 @@ static void next(js_t *j)
         case KIND_ZERO:
             j->tok = p;
             if (p < j->end) {
-                failed(j, "a zero byte");
+                failed(j, E_SIGN);
                 return;
             }
             j->p = j->tok = j->end;
@@ -384,7 +416,7 @@ static void next(js_t *j)
             while (q < j->end && *q == '\\')
                 q = js_find(q + (q[1] == '\r' && q[2] == '\n' ? 3 : 2), j->end, ends);
             if (q >= j->end || *q == '\n') {
-                failed(j, "a string without an end");
+                failed(j, E_END);
                 return;
             }
             j->p = q + 1;
@@ -526,7 +558,7 @@ static void next(js_t *j)
             j->tok = p;
             p = js_kinds[(uint8_t)p[1]] == KIND_DIGIT ? NULL : odd_name(j, js_name(p + 1));
             if (!p || p == j->tok + 1) {
-                failed(j, "a stray #");
+                failed(j, E_SIGN);
                 return;
             }
             j->p = p;
@@ -534,7 +566,7 @@ static void next(js_t *j)
             return;
         default:
             j->tok = p;
-            failed(j, "a sign that means nothing here");
+            failed(j, E_SIGN);
             return;
         }
         /* a += b and the like. */
@@ -577,12 +609,12 @@ static bool eat(js_t *j, int t)
     return true;
 }
 
-static void want(js_t *j, int t, const char *why)
+static void want(js_t *j, int t)
 {
     if (j->t == t)
         next(j);
     else
-        failed(j, why);
+        failed(j, t <= T_COLON ? t : E_NAME);
 }
 
 static void semicolon(js_t *j)
@@ -590,7 +622,7 @@ static void semicolon(js_t *j)
     if (j->t == T_SEMI)
         next(j);
     else if (j->t != T_RBRACE && j->t != T_EOF && !j->line)
-        failed(j, "no ; here");
+        failed(j, E_SEMI);
 }
 
 /* The token after this one, or the `far`th, without going there. */
@@ -674,12 +706,12 @@ static void body(js_t *j)
 {
     const char *from = j->tok;
     if (j->t != T_LBRACE) {
-        failed(j, "no { for a function");
+        failed(j, E_LBRACE);
         return;
     }
     const char *behind = js_skip(j, from);
     if (!behind) {
-        failed(j, j->full ? "no room for more nodes" : "a function without an end");
+        failed(j, j->full ? E_ROOM : E_END);
         return;
     }
     uint32_t size = (uint32_t)(behind - from);
@@ -701,7 +733,7 @@ static void regular(js_t *j)
         else if (*p == ']')
             set = false;
         if (*p == '\n' || *p == '\r' || p >= j->stop) {
-            failed(j, "a regular expression without an end");
+            failed(j, E_END);
             return;
         }
     }
@@ -789,7 +821,7 @@ start:
     case T_YIELD:
         if (j->flags & IN_GENERATOR) {
             if (SIGN(j->open))
-                WRONG("yield inside a sum");
+                WRONG(E_BRACKETS);
             next(j);
             flags = !j->line && j->t == T_BINARY && j->op == JS_MUL;
             if (flags)
@@ -850,7 +882,7 @@ start:
         emit(j, N_PRIVATE, 0, 0, at);
         next(j);
         if (j->t != T_IN)
-            WRONG("no value here");
+            WRONG(E_VALUE);
         goto suffix;
     case T_THIS:
         kind = JS_THIS;
@@ -896,7 +928,7 @@ start:
             goto suffix;
         }
         if (j->t == T_ASSIGN || (j->op != JS_ADD && j->op != JS_SUB))
-            WRONG("no value here");
+            WRONG(E_VALUE);
         kind = j->op;
     prefix:
         OPEN(N_UNARY, kind, PREFIX, at);
@@ -934,7 +966,7 @@ start:
             emit(j, N_WORD, JS_NEW_TARGET, 0, at);
             next(j);
             if (!spells(j, "target"))
-                WRONG("new. without target");
+                WRONG(E_NAME);
             next(j);
             goto suffix;
         }
@@ -946,18 +978,18 @@ start:
             emit(j, N_WORD, JS_IMPORT_META, 0, at);
             next(j);
             if (!j->module || !spells(j, "meta"))
-                WRONG("import. without meta");
+                WRONG(E_NAME);
             next(j);
             goto suffix;
         }
         if (j->t != T_LPAREN)
-            WRONG("import is not a value");
+            WRONG(E_VALUE);
         OPEN(N_IMPORT, 0, 0, at);
         next(j);
         inside++;
         goto element;
     default:
-        WRONG("no value here");
+        WRONG(E_VALUE);
     }
 
 suffix:
@@ -979,20 +1011,20 @@ suffix:
         next(j);
     member:
         if (j->t < T_NAME && j->t != T_PRIVATE)
-            WRONG("no name behind a dot");
+            WRONG(E_NAME);
         emit(j, j->t == T_PRIVATE ? N_PRIVATE : N_NAME, 0, 0, here(j));
         next(j);
         emit(j, N_MEMBER, chain, 2, at);
         goto suffix;
     case T_CHAIN:
         if (j->open->kind == N_NEW)
-            WRONG("new does not take ?.");
+            WRONG(E_LINK);
         at = here(j);
         emit(j, N_CHAIN, chain, 1, at);
         chain = JS_CHAINED;
         next(j);
         if (j->t == T_TEMPLATE)
-            WRONG("?. before a template");
+            WRONG(E_LINK);
         if (j->t != T_LPAREN && j->t != T_LBRACK)
             goto member;
         goto suffix;
@@ -1016,14 +1048,14 @@ suffix:
         goto element;
     case T_TEMPLATE:
         if (chain)
-            WRONG("?. before a template");
+            WRONG(E_LINK);
         OPEN(N_TAGGED, 0, 2, here(j));
         goto template_value;
     case T_STEP:
         if (j->line)
             break;
         if (j->open->kind == N_NEW || !settable(ROOT, 1))
-            WRONG("this cannot be counted");
+            WRONG(E_SET);
         emit(j, N_UPDATE, j->op | JS_AFTER, 1, here(j));
         next(j);
         /* Nothing sticks to this any more. */
@@ -1055,22 +1087,22 @@ suffix:
         flags = COMPARE;
     wait:
         if (flags == POWER && (j->open->kind == N_UNARY || j->open->kind == N_AWAIT))
-            WRONG("-a ** b needs brackets");
+            WRONG(E_BRACKETS);
         for (e = j->open; SIGN(e) && e->kids >= flags + (flags == POWER); e = j->open) {
             if (e->kind == N_UPDATE && !settable(ROOT, 1))
-                WRONG("this cannot be counted");
+                WRONG(E_SET);
             done(j, e->kind, e->op, e->kind == N_BINARY ? 2 : 1);
         }
         if (flags <= AND && (kind != JS_NULLISH ? e->kind == N_BINARY && e->op == JS_NULLISH
                                                 : ROOT->kind == N_BINARY &&
                                                       (ROOT->op == JS_OR || ROOT->op == JS_AND)))
-            WRONG("?? with || or && needs brackets");
+            WRONG(E_BRACKETS);
         OPEN(N_BINARY, kind, flags, here(j));
         next(j);
         goto start;
     case T_ASSIGN:
         if (!settable(ROOT, j->op) || SIGN(j->open))
-            WRONG("this cannot be set");
+            WRONG(E_SET);
         OPEN(N_ASSIGN, j->op, 0, here(j));
         next(j);
         goto start;
@@ -1081,15 +1113,15 @@ suffix:
         if (e->kind == N_CALL && e->op & OF_ASYNC)
             flags = F_ASYNC;
         else if (e->kind != N_NAME && e->kind != N_PAREN)
-            WRONG("no parameters before =>");
+            WRONG(E_ARROW);
         if (SIGN(j->open))
-            WRONG("no parameters before =>");
+            WRONG(E_ARROW);
         if (e->kind != N_NAME && e->op & NO_NAME)
-            WRONG("this cannot be a parameter");
+            WRONG(E_SET);
         e->op = 0;
     arrow:
         if (j->line)
-            WRONG("a line ends before =>");
+            WRONG(E_ARROW);
         next(j);
         if (j->open->kind == N_EMPTY && how & BEFORE_ARROW)
             goto out;
@@ -1112,7 +1144,7 @@ suffix:
 question:
     for (e = j->open; SIGN(e); e = j->open) {
         if (e->kind == N_UPDATE && !settable(ROOT, 1))
-            WRONG("this cannot be counted");
+            WRONG(E_SET);
         done(j, e->kind, e->op, e->kind == N_BINARY ? 2 : 1);
     }
     if (j->t == T_QUESTION) {
@@ -1134,7 +1166,7 @@ complete:
     case N_COND:
         if (e->op) {
             if (j->t != T_COLON)
-                WRONG("no : after ?");
+                WRONG(E_COLON);
             e->op = 0;
             inside--;
             next(j);
@@ -1165,15 +1197,15 @@ complete:
         }
     close_paren:
         if (j->t != T_RPAREN)
-            WRONG("no ) here");
+            WRONG(E_RPAREN);
         next(j);
         inside--;
         e = j->open;
         flags = e->op;
         if (j->t != T_ARROW && flags & ONLY_ARROW)
-            WRONG("nothing between ( and )");
+            WRONG(E_VALUE);
         if (j->t != T_ARROW && flags & HOLDS)
-            WRONG("{a = 1} is not a value");
+            WRONG(E_SHORT);
         flags &= HOLDS | NO_NAME;
         if (e->kids != 1 || !settable(ROOT, 1))
             flags |= NO_PLACE;
@@ -1187,7 +1219,7 @@ complete:
         if (j->t == T_COMMA)
             next(j);
         else if (j->t != T_RBRACK)
-            WRONG("no ] after a list");
+            WRONG(E_RBRACK);
     hole:
         e = j->open;
         for (; j->t == T_COMMA; next(j)) {
@@ -1212,7 +1244,7 @@ complete:
         if (eat(j, T_COMMA))
             goto element;
         if (j->t != T_RPAREN)
-            WRONG("no ) after what a function gets");
+            WRONG(E_RPAREN);
     close_call:
         next(j);
         inside--;
@@ -1225,14 +1257,14 @@ complete:
         else if (e->op & OF_ASYNC && j->t == T_ARROW && !j->line)
             flags = e->op;
         else if (e->op & OF_ASYNC && e->op & HOLDS)
-            WRONG("{a = 1} is not a value");
+            WRONG(E_SHORT);
         done(j, kind, flags, e->kids);
         goto suffix;
     case N_INDEX:
         if (j->t == T_COMMA)
             goto list;
         if (j->t != T_RBRACK)
-            WRONG("no ] here");
+            WRONG(E_RBRACK);
         next(j);
         inside--;
         chain = e->op;
@@ -1242,12 +1274,12 @@ complete:
         if (j->t == T_COMMA)
             goto list;
         if (j->t != T_RBRACE)
-            WRONG("no } in a template");
+            WRONG(E_RBRACE);
         e->kids++;
         goto text;
     case N_COMPUTED:
         if (j->t != T_RBRACK)
-            WRONG("no ] after a name");
+            WRONG(E_RBRACK);
         next(j);
         inside--;
         done(j, N_COMPUTED, 0, 1);
@@ -1269,7 +1301,7 @@ complete:
         goto next_property;
     case N_CLASS: /* what it extends */
         if (ROOT->kind >= N_UNARY && ROOT->kind <= N_YIELD && ROOT->kind != N_NEW)
-            WRONG("this cannot be extended");
+            WRONG(E_SET);
         goto members;
     case N_FUNC:
         if (e->op & F_ARROW) {
@@ -1279,13 +1311,13 @@ complete:
         }
         last = ROOT->kind == N_SPREAD;
         if (shape(ROOT) & NO_NAME)
-            WRONG("this cannot be a parameter");
+            WRONG(E_SET);
         if (++e->kids == UINT16_MAX)
             full(j);
         if (j->t == T_COMMA && !last)
             next(j);
         else if (j->t != T_RPAREN)
-            WRONG("no ) after the parameters");
+            WRONG(E_RPAREN);
         goto parameter;
     default: /* N_EMPTY, at the bottom */
         if (j->t == T_COMMA && how & LIST)
@@ -1316,7 +1348,7 @@ text:
     for (;; p += *p == '\\' ? 2 : 1) {
         p = js_find(p, j->end, &in_template);
         if (p >= j->end)
-            WRONG("a template without an end");
+            WRONG(E_END);
         if (*p == '`' || (*p == '$' && p[1] == '{'))
             break;
     }
@@ -1353,7 +1385,7 @@ parameters:
     /* await and yield among the parameters are those of the function. */
     j->flags = (uint8_t)(IN_FUNCTION | (flags & (F_ASYNC | F_GENERATOR)));
     if (j->t != T_LPAREN)
-        WRONG("no ( for a function");
+        WRONG(E_LPAREN);
     next(j);
     inside++;
 parameter:
@@ -1399,7 +1431,7 @@ class_value:
     }
 members:
     if (j->t != T_LBRACE)
-        WRONG("no { for a class");
+        WRONG(E_LBRACE);
     next(j);
     inside++;
     goto property;
@@ -1410,7 +1442,7 @@ next_property: /* Behind one. */
         full(j);
     if (e->kind == N_OBJECT && j->t != T_RBRACE) {
         if (j->t != T_COMMA)
-            WRONG("no } after an object");
+            WRONG(E_RBRACE);
         next(j);
     }
 property: /* Of an object, or of a class. */
@@ -1457,7 +1489,7 @@ property: /* Of an object, or of a class. */
         goto start;
     }
     if (j->t < T_NAME && j->t != T_STRING && j->t != T_NUMBER && j->t != T_PRIVATE)
-        WRONG("no name of a property");
+        WRONG(E_NAME);
     kind = j->t >= T_NAME     ? N_NAME
            : j->t == T_STRING ? N_STRING
            : j->t == T_NUMBER ? N_NUMBER
@@ -1471,7 +1503,7 @@ named: /* Behind the name. The open node has the kind and flags. */
     if (j->t == T_LPAREN)
         goto parameters;
     if (flags != F_METHOD || e->op & ~JS_STATIC)
-        WRONG("no ( for a function");
+        WRONG(E_LPAREN);
     if (e[1].kind == N_CLASS) {
         if (j->t == T_ASSIGN && !j->op) {
             e->kind = N_FIELD;
@@ -1491,7 +1523,7 @@ named: /* Behind the name. The open node has the kind and flags. */
         goto start;
     }
     if (!last)
-        WRONG("no : in an object");
+        WRONG(E_COLON);
     if (j->t == T_ASSIGN && !j->op) {
         e->op = '=';
         e[1].op |= HOLDS;
@@ -1519,7 +1551,7 @@ pattern: /* Behind an object or list, with its op in flags. */
                 (e->kind == N_CALL && e->op & OF_ASYNC))
                 goto suffix;
         }
-        WRONG("{a = 1} is not a value");
+        WRONG(E_SHORT);
     }
     goto suffix;
 
@@ -1535,9 +1567,9 @@ out:
 
 static void condition(js_t *j)
 {
-    want(j, T_LPAREN, "no ( here");
+    want(j, T_LPAREN);
     value(j, LIST);
-    want(j, T_RPAREN, "no ) here");
+    want(j, T_RPAREN);
 }
 
 /* A name or pattern to declare. */
@@ -1549,12 +1581,12 @@ static void binding(js_t *j)
         return;
     }
     if (j->t != T_LBRACE && j->t != T_LBRACK) {
-        failed(j, "no name to declare");
+        failed(j, E_NAME);
         return;
     }
     value(j, ALONE);
     if (!j->error && shape(&j->out[-1]) & NO_NAME)
-        failed(j, "this cannot be declared");
+        failed(j, E_SET);
 }
 
 /* var, let or const up to where ; would be. `loop` is for the head of a for. */
@@ -1572,7 +1604,7 @@ static void declaration(js_t *j, bool loop)
             next(j);
             value(j, loop ? NO_IN : 0);
         } else if (!loop && (op == 'c' || !name))
-            failed(j, "no value to declare");
+            failed(j, E_VALUE);
         emit(j, N_DECL, op, set ? 2 : 1, from);
         n++;
     } while (eat(j, T_COMMA));
@@ -1606,14 +1638,14 @@ static void single(js_t *j, bool loop)
     bool line;
     if (j->t == T_CONST || j->t == T_CLASS || lets(j) || (loop && j->t == T_FUNCTION) ||
         (j->t == T_ASYNC && ahead(j, 1, &line) == T_FUNCTION && !line))
-        failed(j, "a declaration needs { around it here");
+        failed(j, E_LBRACE);
 }
 
 /* As a statement of its own, so that between two of them only statement() takes stack. */
 static void block(js_t *j)
 {
     if (j->t != T_LBRACE)
-        failed(j, "no { here");
+        failed(j, E_LBRACE);
     statement(j);
 }
 
@@ -1623,7 +1655,7 @@ static int head(js_t *j, int *op)
     uint32_t at = here(j);
     next(j);
     *op = eat(j, T_AWAIT);
-    want(j, T_LPAREN, "no ( after for");
+    want(j, T_LPAREN);
     if (j->t == T_VAR || j->t == T_CONST || lets(j))
         declaration(j, true);
     else if (j->t == T_SEMI)
@@ -1634,20 +1666,20 @@ static int head(js_t *j, int *op)
         int kind = j->t == T_OF ? N_FOR_OF : N_FOR_IN;
         const js_node_t *root = &j->out[-1];
         if (root->kind != N_VAR && !settable(root, 0))
-            failed(j, "this cannot be set");
+            failed(j, E_SET);
         next(j);
         value(j, kind == N_FOR_OF ? 0 : LIST);
-        want(j, T_RPAREN, "no ) after for");
+        want(j, T_RPAREN);
         return kind;
     }
-    want(j, T_SEMI, "no ; in for");
+    want(j, T_SEMI);
     for (int i = 0; i < 2; i++) {
         int close = i ? T_RPAREN : T_SEMI;
         if (j->t == close)
             emit(j, N_EMPTY, 0, 0, at);
         else
             value(j, LIST);
-        want(j, close, "for needs two ; and a )");
+        want(j, close);
     }
     return N_FOR;
 }
@@ -1657,19 +1689,19 @@ static void switching(js_t *j)
     uint32_t at = here(j), cases = 0;
     next(j);
     condition(j);
-    want(j, T_LBRACE, "no { after switch");
+    want(j, T_LBRACE);
     for (; j->t == T_CASE || j->t == T_DEFAULT; cases++) {
         uint32_t from = here(j), n = 0;
         bool other = j->t == T_DEFAULT;
         next(j);
         if (!other)
             value(j, LIST);
-        want(j, T_COLON, "no : after a case");
+        want(j, T_COLON);
         for (; j->t != T_CASE && j->t != T_DEFAULT && j->t != T_RBRACE && j->t != T_EOF; n++)
             statement(j);
         emit(j, N_CASE, other, n + !other, from);
     }
-    want(j, T_RBRACE, "no } after switch");
+    want(j, T_RBRACE);
     emit(j, N_SWITCH, 0, cases + 1, at);
 }
 
@@ -1683,7 +1715,7 @@ static void trying(js_t *j)
         op = 1;
         if (eat(j, T_LPAREN)) {
             binding(j);
-            want(j, T_RPAREN, "no ) after catch");
+            want(j, T_RPAREN);
             op |= 2;
             n++;
         }
@@ -1696,7 +1728,7 @@ static void trying(js_t *j)
         n++;
     }
     if (!op)
-        failed(j, "try without catch or finally");
+        failed(j, E_TRY);
     emit(j, N_TRY, op, n, at);
 }
 
@@ -1705,7 +1737,7 @@ static void names(js_t *j)
 {
     while (j->t != T_RBRACE && j->t != T_EOF)
         next(j);
-    want(j, T_RBRACE, "no } after the names");
+    want(j, T_RBRACE);
 }
 
 /* import and export. What they name is left to who loads modules. */
@@ -1714,7 +1746,7 @@ static void exchange(js_t *j)
     uint32_t at = here(j);
     bool out = j->t == T_EXPORT, line;
     if (!j->module || j->depth > 1 || j->flags & IN_FUNCTION) {
-        failed(j, "import and export are for the top of a module");
+        failed(j, E_MODULE);
         return;
     }
     next(j);
@@ -1746,19 +1778,19 @@ static void exchange(js_t *j)
                 } else if (!out && name_like(j->t))
                     next(j);
                 else
-                    failed(j, "no names to import");
+                    failed(j, E_NAME);
             }
         if (from || j->t == T_FROM)
-            want(j, T_FROM, "no from");
+            want(j, T_FROM);
         else {
             semicolon(j);
             emit(j, N_EXPORT, 0, 0, at);
             return;
         }
     }
-    want(j, T_STRING, "no name of a module");
+    want(j, T_STRING);
     if (eat(j, T_WITH)) {
-        want(j, T_LBRACE, "no { after with");
+        want(j, T_LBRACE);
         names(j);
     }
     semicolon(j);
@@ -1772,7 +1804,7 @@ static void statement(js_t *j)
     int t = j->t, op;
     bool line;
     if (++j->depth > DEEPEST) {
-        failed(j, "too deep");
+        failed(j, E_DEEP);
         return;
     }
     if (j->depth > j->deepest)
@@ -1781,7 +1813,7 @@ static void statement(js_t *j)
     case T_LBRACE:
         next(j);
         n = statements(j);
-        want(j, T_RBRACE, "no } here");
+        want(j, T_RBRACE);
         emit(j, N_BLOCK, 0, n, at);
         break;
     case T_SEMI:
@@ -1798,11 +1830,11 @@ static void statement(js_t *j)
     function:
         value(j, ALONE);
         if (!j->error && j->out[-1].kind != N_DECL)
-            failed(j, "a function without a name");
+            failed(j, E_NAME);
         break;
     case T_CLASS:
         if (!name_like(ahead(j, 1, &line)))
-            failed(j, "a class without a name");
+            failed(j, E_NAME);
         value(j, ALONE);
         break;
     case T_IF:
@@ -1847,14 +1879,14 @@ static void statement(js_t *j)
         next(j);
         single(j, true);
         statement(j);
-        want(j, T_WHILE, "do without while");
+        want(j, T_WHILE);
         condition(j);
         eat(j, T_SEMI);
         emit(j, N_DO, 0, 2, at);
         break;
     case T_RETURN:
         if (!(j->flags & IN_FUNCTION)) {
-            failed(j, "return outside a function");
+            failed(j, E_RETURN);
             return;
         }
         next(j);
@@ -1868,7 +1900,7 @@ static void statement(js_t *j)
     case T_THROW:
         next(j);
         if (j->line)
-            failed(j, "throw without a value");
+            failed(j, E_VALUE);
         value(j, LIST);
         semicolon(j);
         emit(j, N_THROW, 0, 1, at);
@@ -1962,7 +1994,7 @@ bool js_parse(js_t *j, const char *src, size_t size, js_node_t *nodes, uint32_t 
     next(j);
     uint32_t n = statements(j);
     if (j->t != T_EOF)
-        failed(j, "a } without its {");
+        failed(j, E_SIGN);
     return finished(j, n, 0);
 }
 
@@ -1974,11 +2006,11 @@ bool js_body(js_t *j, const char *src, size_t size, const js_node_t *body, int f
     j->p = j->tok = src + body->at;
     j->stop = j->p + js_body_size(body);
     next(j);
-    want(j, T_LBRACE, "no { for a function");
+    want(j, T_LBRACE);
     uint32_t n = statements(j);
     /* js_skip reads less of the grammar than this does, so it could have been wrong. */
     if (j->t != T_RBRACE || here(j) + 1 != body->at + js_body_size(body))
-        failed(j, "the function ends somewhere else");
+        failed(j, E_ELSEWHERE);
     return finished(j, n, body->at);
 }
 
@@ -2005,6 +2037,6 @@ bool js_function(js_t *j, const char *src, size_t size, uint32_t at, uint32_t be
     n += statements(j);
     /* js_skip reads less of the grammar than this does, so it could have been wrong. */
     if (j->t != T_RBRACE || here(j) + 1 != behind)
-        failed(j, "the function ends somewhere else");
+        failed(j, E_ELSEWHERE);
     return finished(j, n, at);
 }

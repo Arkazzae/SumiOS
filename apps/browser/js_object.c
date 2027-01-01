@@ -1,6 +1,10 @@
 /* Objects and arrays: their properties, and what they inherit. */
 #include "js_vm.h"
 
+#ifdef __XTENSA__ /* see "Size" in js_engine.md */
+#pragma GCC optimize("Os")
+#endif
+
 /* A table has a key and a value for each property, in the order in which they came. A property that
  * is gone leaves an empty place until the table grows. Many properties get an index: for each
  * place in it the number of a property and 1, or 0. */
@@ -533,7 +537,7 @@ val_t js_keys(js_vm_t *vm, val_t of, unsigned what)
         if (!is_object(vm, o))
             continue;
         if (vm->charge > most) {
-            js_throw(vm, B_RANGE_ERROR, "Too many prototypes in a row", V_NONE);
+            js_throw(vm, E_LONG, V_NONE);
             return V_NONE;
         }
         const uint32_t *p = cell(vm, o);

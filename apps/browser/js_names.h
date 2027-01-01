@@ -3,11 +3,11 @@
  * word of C. Behind them come symbols, which no text leads to. tests/test_js_run.c checks the
  * order. */
 /* clang-format off */
-W(d_TypeError, "$TypeError") W(d_apply, "$apply") W(d_array, "$array") W(d_call, "$call")
-W(d_copy, "$copy") W(d_define, "$define") W(d_defineProperty, "$defineProperty")
+W(d_apply, "$apply") W(d_array, "$array") W(d_call, "$call") W(d_copy, "$copy")
+W(d_define, "$define") W(d_defineAll, "$defineAll") W(d_defineProperty, "$defineProperty")
 W(d_fields, "$fields") W(d_gather, "$gather") W(d_hasInstance, "$hasInstance")
 W(d_instance, "$instance") W(d_join, "$join") W(d_keys, "$keys") W(d_make, "$make")
-W(d_object, "$object") W(d_others, "$others") W(d_primitive, "$primitive")
+W(d_object, "$object") W(d_others, "$others") W(d_primitive, "$primitive") W(d_throw, "$throw")
 W(d_toPrimitive, "$toPrimitive") A(Array) A(Boolean) A(EPSILON) A(Error) A(Function) A(Infinity)
 A(Iterator) A(LN10) A(LN2) A(LOG10E) A(LOG2E) A(MAX_SAFE_INTEGER) A(MAX_VALUE) A(MIN_SAFE_INTEGER)
 A(MIN_VALUE) A(Math) A(NEGATIVE_INFINITY) A(NaN) A(Number) A(Object) A(PI) A(POSITIVE_INFINITY)

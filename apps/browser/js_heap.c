@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#ifdef __XTENSA__ /* see "Size" in js_engine.md */
+#pragma GCC optimize("Os")
+#endif
+
 /* --- Cells --- */
 
 static bool no_room(js_vm_t *vm, uint32_t bytes)
@@ -346,15 +350,36 @@ bool js_check(const js_vm_t *vm)
 
 /* --- Names --- */
 
+/* The texts one behind the other, and where each begins. */
 /* clang-format off */
-static const struct { const char *p; uint32_t n; } fixed[] = {
-#define A(text) {#text, sizeof #text - 1},
-#define W(name, text) {text, sizeof text - 1},
-#define S(name, text) {text, sizeof text - 1},
+static const char texts[] =
+#define A(text) #text
+#define W(name, text) text
+#define S(name, text) text
 #include "js_names.h"
 #undef A
 #undef W
 #undef S
+    ;
+struct texts {
+#define A(text) char A_##text[sizeof #text - 1];
+#define W(name, text) char A_##name[sizeof text - 1];
+#define S(name, text) W(name, text)
+#include "js_names.h"
+#undef A
+#undef W
+#undef S
+    char end;
+};
+static const uint16_t places[] = {
+#define A(text) offsetof(struct texts, A_##text),
+#define W(name, text) A(name)
+#define S(name, text) A(name)
+#include "js_names.h"
+#undef A
+#undef W
+#undef S
+    offsetof(struct texts, end)
 };
 static const char letters[] =
     "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f"
@@ -363,12 +388,20 @@ static const char letters[] =
     "`abcdefghijklmnopqrstuvwxyz{|}~\x7f";
 /* clang-format on */
 
+static js_text_t fixed_text(uint32_t id)
+{
+    const uint16_t *at = &places[id - NAME_EMPTY - 1];
+    return (js_text_t){texts + at[0], (uint32_t)(at[1] - at[0]), false};
+}
+
 static val_t find_fixed(const char *p, uint32_t n)
 {
     uint32_t low = NAME_EMPTY + 1, high = NAMES_WORDS;
     while (low < high) {
-        uint32_t middle = (low + high) / 2, size = fixed[middle - NAME_EMPTY - 1].n;
-        int order = memcmp(p, fixed[middle - NAME_EMPTY - 1].p, n < size ? n : size);
+        uint32_t middle = (low + high) / 2;
+        js_text_t t = fixed_text(middle);
+        uint32_t size = t.n;
+        int order = memcmp(p, t.p, n < size ? n : size);
         if (!order && n == size)
             return NAME(middle);
         if (order < 0 || (!order && n < size))
@@ -409,7 +442,7 @@ js_text_t js_name_text(const js_vm_t *vm, uint32_t id)
     if (id == NAME_EMPTY)
         return (js_text_t){"", 0, false};
     if (id < NAMES_FIXED)
-        return (js_text_t){fixed[id - NAME_EMPTY - 1].p, fixed[id - NAME_EMPTY - 1].n, false};
+        return fixed_text(id);
     const js_names_t *names = (const js_names_t *)(const void *)cell(vm, vm->root[ROOT_NAMES]);
     return text_of(vm, &names->name[id - NAMES_FIXED]);
 }
@@ -436,7 +469,7 @@ static bool more_names(js_vm_t *vm)
         vm->root[ROOT_NAMES] ? (js_names_t *)(void *)cell(vm, vm->root[ROOT_NAMES]) : NULL;
     uint32_t room = old ? old->room + old->room / 2 : FIRST_NAMES, count = 64;
     if (old && old->room == MOST_NAMES)
-        return js_dead(vm, "too many names");
+        return js_dead(vm, "out of memory");
     if (room > MOST_NAMES)
         room = MOST_NAMES;
     while (count * 2 <= room)

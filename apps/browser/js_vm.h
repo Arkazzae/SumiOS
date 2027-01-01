@@ -176,6 +176,7 @@ enum {
 #undef S
     NAMES_FIXED, NAMES_WORDS = A_symbol_fields /* clang-format on */
 };
+_Static_assert(NAMES_FIXED < 1 << 10, "a js_fixed_t has 10 bits for a name");
 
 typedef struct {
     const char *p;
@@ -234,12 +235,12 @@ typedef enum {
     STEP_DEAD    /* no more of this script */
 } js_step_t;
 
-/* clang-format off */
-enum { /* What OP_FAIL says. */
-    FAIL_ASSIGN, FAIL_BIG, FAIL_REGEX, FAIL_WITH, FAIL_MODULE, FAIL_SUPER, FAIL_LATER,
-    FAIL_JUMP
+enum { /* clang-format off */
+#define E(name, kind, text) E_##name,
+#include "js_errors.h"
+#undef E
+    ERRORS /* clang-format on */
 };
-/* clang-format on */
 
 typedef struct {
     const char *src;
@@ -473,8 +474,9 @@ val_t js_default_constructor(js_vm_t *vm, bool derived, uint32_t name, unsigned 
 
 /* --- js_run.c --- */
 
-/* Throws an error of a kind with a text, in which %s stands for `what`. Always false. */
-bool js_throw(js_vm_t *vm, unsigned builtin, const char *text, val_t what);
+/* Throws an error of js_errors.h about `what`, or of any kind with any text. Always false. */
+bool js_throw(js_vm_t *vm, int error, val_t what);
+bool js_throw_text(js_vm_t *vm, unsigned builtin, const char *text, val_t what);
 bool js_dead(js_vm_t *vm, const char *why);
 typedef enum { HINT_DEFAULT, HINT_NUMBER, HINT_STRING } js_hint_t;
 /* Makes the value at a place of the stack a simple one, a string, a key. False with a step, as an
@@ -523,9 +525,7 @@ enum {
 
 /* What a builtin has from the start, by rising names. */
 typedef struct {
-    uint16_t name;
-    uint8_t what, flags;
-    int32_t value;
+    uint32_t name : 10, what : 3, flags : 7, value : 12;
 } js_fixed_t;
 enum {
     FIXED_NATIVE,

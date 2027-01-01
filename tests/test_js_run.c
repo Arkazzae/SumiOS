@@ -115,13 +115,13 @@ static void test_hostile(void)
          "-1 9\n"},
         {"let s = 'a'; while (s.length < 20000) s += s; const a = [], t = s + 1; "
          "for (let i = 0; i < 9000; i++) a[i] = t; print(a.indexOf(t), a.indexOf(s + 2))",
-         "! RangeError: This search takes too long\n"},
+         "! RangeError: This takes too long\n"},
         {"let o = {}; for (let i = 0; i < 2000; i++) { o = Object.create(o); o['k' + i % 50] = i } "
          "let n = 0; for (const k in o) n++; print(n, o.missing)",
          "50 undefined\n"},
         {"let o = {}; for (let i = 0; i < 2200; i++) { o = Object.create(o); o['k' + i] = i } "
          "for (const k in o);",
-         "! RangeError: Too many prototypes in a row\n"},
+         "! RangeError: This takes too long\n"},
         /* depth */
         {"function f() { return f() } f()", "! " DEEP "\n"},
         {"const f = () => [1].map(f); f()", "! " DEEP "\n"},
@@ -155,7 +155,7 @@ static void test_hostile(void)
         {"[].length = -1", "! RangeError: Invalid array length\n"},
         {"Array(1.5)", "! RangeError: Invalid array length\n"},
         {"Object.setPrototypeOf(Object.prototype, {})", "! TypeError: Cyclic __proto__ value\n"},
-        {"label: let n = 0", "! SyntaxError: a declaration needs { around it here\n"},
+        {"label: let n = 0", "! SyntaxError: no { here\n"},
     };
     for (size_t i = 0; i < sizeof pairs / sizeof *pairs; i++) {
         size_t size = strlen(pairs[i][0]), whole = (size + 16 + 15) & ~(size_t)15;
