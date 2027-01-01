@@ -27,12 +27,12 @@ static const char items[] =
     "\5li\11dt\11dd\15option\16optgroup\21td\21th\22tr\23tbody\23thead\23tfoot";
 enum { IN_TABLE = 16 };
 
-static unsigned look_up(const char *list, js_text_t t)
+unsigned js_look_up(const char *list, js_text_t t)
 {
     while (*list) {
         unsigned what = (uint8_t)*list++;
         const char *name = list;
-        while (*list >= 'a')
+        while (*list >= '-')
             list++;
         if ((uint32_t)(list - name) == t.n && !memcmp(name, t.p, t.n))
             return what;
@@ -42,7 +42,7 @@ static unsigned look_up(const char *list, js_text_t t)
 
 static unsigned tag_kind(js_text_t t)
 {
-    return t.n == 2 && t.p[0] == 'h' && is_digit(t.p[1]) ? ENDS_P : look_up(tags, t);
+    return t.n == 2 && t.p[0] == 'h' && is_digit(t.p[1]) ? ENDS_P : js_look_up(tags, t);
 }
 
 /* What an open element has to say when others begin and end is in the word with its tag. */
@@ -64,9 +64,22 @@ val_t js_node(js_vm_t *vm, val_t tag)
     bool text = id == A_n_text || id == A_n_comment;
     js_text_t t = js_text(vm, tag);
     unsigned kind = text ? 0 : tag_kind(t);
-    return js_object(vm, C_NODE, text ? TEXT_WORDS : NODE_WORDS,
-                     tag | (kind & IS_WALL ? TAG_WALL : 0) | (kind & IS_LIST ? TAG_LIST : 0) |
-                         (kind & IS_VOID ? TAG_VOID : 0) | look_up(items, t) << TAG_ITEM);
+    val_t node = js_object(vm, C_NODE, text ? TEXT_WORDS : NODE_WORDS,
+                           tag | (kind & IS_WALL ? TAG_WALL : 0) | (kind & IS_LIST ? TAG_LIST : 0) |
+                               (kind & IS_VOID ? TAG_VOID : 0) | js_look_up(items, t) << TAG_ITEM);
+    if (id == A_template && node) { /* What is inside is not a part of the page. */
+        val_t inside = js_object(vm, C_NODE, NODE_WORDS, NAME(A_n_fragment) | TAG_WALL);
+        if (!inside)
+            return V_NONE;
+        js_link(vm, node, inside, V_NONE);
+    }
+    return node;
+}
+
+bool js_is_raw(const js_vm_t *vm, val_t node)
+{
+    unsigned tag = node_tag(vm, node);
+    return is_element_tag(tag) && tag_kind(js_text(vm, NAME(tag))) & IS_RAW;
 }
 
 val_t js_text_node(js_vm_t *vm, unsigned tag, val_t text)
@@ -192,7 +205,6 @@ enum {
     MOST_DEPTH = 256,
     LONG_TEXT = 32,    /* More of a text that no script wants stays in the page, */
     LONG_VALUE = 1024, /* and more of the value of an attribute, such as a picture. */
-    LONG_NAME = 128,
     LONG_LETTER = 32,
     LONG_REMARK = 80,
     TAIL = 16,     /* So much of a text that stays there is known, to see its end. */
@@ -212,11 +224,6 @@ typedef struct {
     bool page;  /* It reads the page and not what a script gives to innerHTML. */
     bool stops; /* A script comes first. */
 } read_t;
-
-static val_t parent_of(const js_vm_t *vm, val_t node)
-{
-    return cell(vm, node)[NODE_PARENT];
-}
 
 static void drop(read_t *r)
 {
@@ -267,11 +274,6 @@ static bool open_text(read_t *r)
 static bool is_letter(char c)
 {
     return (c | 32) >= 'a' && (c | 32) <= 'z';
-}
-
-static bool is_space(char c)
-{
-    return (uint8_t)c <= ' ';
 }
 
 /* The letter that stands between & and ; or 0. */
@@ -343,8 +345,8 @@ static val_t part(read_t *r, unsigned what)
     for (;;) {
         val_t open = r->r->open, v;
         unsigned tag = node_tag(vm, open), child = tag == A_html ? what : A_html;
-        if (tag == A_head && what == A_body && parent_of(vm, open)) {
-            r->r->open = parent_of(vm, open);
+        if (tag == A_head && what == A_body && js_parent(vm, open)) {
+            r->r->open = js_parent(vm, open);
             continue;
         }
         if (tag != A_n_document && (tag != A_html || what == A_html)) {
@@ -381,11 +383,11 @@ static bool end_text(read_t *r)
     if (r->text) {
         uint32_t i = 0;
         bool line = false;
-        for (; i < r->size && is_space(r->text[i]); i++)
+        for (; i < r->size && js_is_space(r->text[i]); i++)
             line |= r->text[i] == '\n';
         val_t v = i == r->size && (line || is_outside(r)) ? s->open : V_NONE;
         while (v && node_tag(vm, v) != A_pre)
-            v = parent_of(vm, v);
+            v = js_parent(vm, v);
         if (i < r->size || v || !(line || is_outside(r)))
             s->wait = take(r, 0, 0, true);
         else if (!is_outside(r)) /* Between two tags it is only there for the eye. */
@@ -407,7 +409,7 @@ static bool end_text(read_t *r)
 /* A script can have taken an open element out of the page. Then it stays open. */
 static void close_to(read_t *r, val_t node)
 {
-    val_t up = parent_of(r->vm, node);
+    val_t up = js_parent(r->vm, node);
     if (up)
         r->r->open = up;
 }
@@ -428,7 +430,7 @@ static bool start_tag(read_t *r, val_t name)
     if (!node)
         return false;
     uint32_t item = cell(vm, node)[NODE_TAG] >> TAG_ITEM;
-    for (val_t v = s->open; v; v = parent_of(vm, v)) {
+    for (val_t v = s->open; v; v = js_parent(vm, v)) {
         uint32_t word = cell(vm, v)[NODE_TAG], other = word >> TAG_ITEM;
         unsigned tag = name_id(word);
         if ((kind & ENDS_P && tag == 'p') || (tag == 'a' && id == 'a') ||
@@ -447,8 +449,8 @@ static void end_tag(read_t *r, val_t name)
     js_vm_t *vm = r->vm;
     unsigned id = name_id(name);
     js_text_t t = js_text(vm, name);
-    bool through = tag_kind(t) & IS_WALL || look_up(items, t) > IN_TABLE;
-    for (val_t v = id == A_html || id == A_body ? V_NONE : r->r->open; v; v = parent_of(vm, v)) {
+    bool through = tag_kind(t) & IS_WALL || js_look_up(items, t) > IN_TABLE;
+    for (val_t v = id == A_html || id == A_body ? V_NONE : r->r->open; v; v = js_parent(vm, v)) {
         uint32_t word = cell(vm, v)[NODE_TAG];
         if (name_id(word) == id) {
             close_to(r, v);
@@ -502,7 +504,7 @@ static bool tag_done(read_t *r)
     if (!s->element) {
         bool close = *p == '/';
         name += close;
-        while (++p < end && !is_space(*p) && *p != '/')
+        while (++p < end && !js_is_space(*p) && *p != '/')
             ;
         val_t tag = js_lower_name(vm, name, (uint32_t)(p - name));
         if (!tag)
@@ -514,31 +516,31 @@ static bool tag_done(read_t *r)
         if (!s->element)
             goto over;
     } else
-        while (!is_space(*p) && *p != '/' && p < end)
+        while (!js_is_space(*p) && *p != '/' && p < end)
             p++;
     for (;;) {
         const char *from = "";
         uint32_t n = 0;
-        while (p < end && (is_space(*p) || *p == '/'))
+        while (p < end && (js_is_space(*p) || *p == '/'))
             p++;
         if (p == end)
             break;
         name = p;
-        while (++p < end && !is_space(*p) && *p != '/' && *p != '=')
+        while (++p < end && !js_is_space(*p) && *p != '/' && *p != '=')
             ;
         val_t key = js_lower_name(vm, name, (uint32_t)(p - name));
         if (!key)
             return false;
-        while (p < end && is_space(*p))
+        while (p < end && js_is_space(*p))
             p++;
         if (p < end && *p == '=') {
-            while (++p < end && is_space(*p))
+            while (++p < end && js_is_space(*p))
                 ;
             char quote = p < end && (*p == '"' || *p == '\'') ? *p++ : 0;
             from = p;
             if (quote && p < end && *p == LEFT_VALUE)
                 p += 9;
-            while (p < end && (quote ? *p != quote : !is_space(*p)))
+            while (p < end && (quote ? *p != quote : !js_is_space(*p)))
                 p++;
             n = (uint32_t)(p - from);
             p += quote && p < end;
@@ -564,19 +566,11 @@ static bool tag_done(read_t *r)
         return true;
     }
     uint32_t depth = 0;
-    for (val_t up = s->open; up; up = parent_of(vm, up))
+    for (val_t up = s->open; up; up = js_parent(vm, up))
         depth++;
     if (!(kind & (IS_VOID | IS_RAW)) && id != A_html && id != A_head && id != A_body &&
         depth < MOST_DEPTH) {
-        if (id == A_template) {
-            /* What is inside is not a part of the page. */
-            val_t inside = js_node(vm, NAME(A_n_fragment) | TAG_WALL);
-            if (!inside)
-                return false;
-            js_link(vm, v, inside, V_NONE);
-            v = inside;
-        }
-        s->open = v;
+        s->open = id == A_template ? js_first(vm, v) : v;
     }
 over:
     s->element = s->text = V_NONE;
@@ -649,7 +643,7 @@ static bool take_byte(read_t *r, char c)
                 return tag_done(r);
             if (!quote && (c == '"' || c == '\'')) {
                 uint32_t i = r->size;
-                while (i && is_space(r->text[i - 1]))
+                while (i && js_is_space(r->text[i - 1]))
                     i--;
                 if (i && r->text[i - 1] == '=') {
                     r->how = TAG | (uint32_t)c << 8;
@@ -676,7 +670,7 @@ static bool take_byte(read_t *r, char c)
         case RAW: {
             unsigned id = node_tag(vm, s->element);
             js_text_t t = js_text(vm, NAME(id));
-            if (is_space(c) || c == '/' || c == '>') {
+            if (js_is_space(c) || c == '/' || c == '>') {
                 if (ends_with(r, "</", t)) {
                     if (r->how < R_INSIDE) {
                         raw_done(r, t.n + 2);
@@ -886,10 +880,10 @@ static void write_tree(sink_t *s, val_t top, bool whole, bool scripts)
         unsigned tag = node_tag(vm, v);
         next = V_NONE;
         if (tag == A_n_text) {
-            unsigned in = p[NODE_PARENT] ? node_tag(vm, p[NODE_PARENT]) : 'p';
+            val_t in = p[NODE_PARENT];
+            unsigned name = in ? node_tag(vm, in) : 0;
             say_text(s, *js_text_place(vm, v), false,
-                     in != A_title && in != A_textarea && is_element_tag(in) &&
-                         tag_kind(js_text(vm, NAME(in))) & IS_RAW);
+                     in && name != A_title && name != A_textarea && js_is_raw(vm, in));
         } else if (tag == A_n_comment) {
             say(s, "<!--", 4);
             say_text(s, *js_text_place(vm, v), false, true);
@@ -915,7 +909,7 @@ static void write_tree(sink_t *s, val_t top, bool whole, bool scripts)
             if (v == top)
                 return;
             next = js_next(vm, v);
-            v = parent_of(vm, v);
+            v = js_parent(vm, v);
         }
     }
 }

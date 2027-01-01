@@ -367,6 +367,12 @@ static bool own_special(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
     case C_WRAPPER:
         v = p[WRAPPER_VALUE];
         return is_string(vm, v) && js_own(vm, v, key, found);
+    case C_VIEW:
+        if ((key & 7) != V_NAME || is_symbol(key) || p[VIEW_WHAT] == from_int(B_CLASSES_PROTO) ||
+            js_find_fixed((unsigned)to_int(p[VIEW_WHAT]), key))
+            return false;
+        p[VIEW_KEY] = key & ~KEY_FLAGS;
+        return set_found(found, NATIVE(FN_view), KEY_HIDDEN | KEY_PAIR);
     default:
         return false;
     }
@@ -396,13 +402,12 @@ bool js_own(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
     }
     if ((of & 0xff) == V_NATIVE || (of & 0xff) == V_LIBRARY) {
         bool library = (of & 0xff) == V_LIBRARY;
+        const js_native_info_t *native = &js_natives[library ? 0 : of >> 8 & NATIVE_ID];
         if (key == NAME(A_name))
-            return set_found(found,
-                             NAME(library ? js_library_name(of >> 8) : js_natives[of >> 8].name),
+            return set_found(found, NAME(library ? js_library_name(of >> 8) : native->name),
                              KEY_HIDDEN | KEY_CONST);
         if (key == NAME(A_length))
-            return set_found(found, from_int(library ? 1 : js_natives[of >> 8].length),
-                             KEY_HIDDEN | KEY_CONST);
+            return set_found(found, from_int(library ? 1 : native->length), KEY_HIDDEN | KEY_CONST);
     }
     return false;
 }

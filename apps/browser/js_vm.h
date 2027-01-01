@@ -36,7 +36,9 @@ enum { KEY_FIXED = 1 << 3, KEY_HIDDEN = 2 << 3, KEY_CONST = 4 << 3, KEY_PAIR = 8
 #define KEY_FLAGS  0x78u
 #define NAME(id)   ((val_t)(id) << 8 | V_NAME)
 #define NATIVE(id) ((val_t)(id) << 8 | V_NATIVE)
-#define BOOL(x)    ((val_t)((x) ? V_TRUE : V_FALSE))
+/* A function that stands for many has more in its value: reflect() the name of an attribute. */
+enum { NATIVE_ID = 0x3ff, REFLECT_SHIFT = 18 };
+#define BOOL(x) ((val_t)((x) ? V_TRUE : V_FALSE))
 
 static inline bool is_int(val_t v)
 {
@@ -87,6 +89,7 @@ typedef enum {
     C_PROPS,  /* a key and a value for each property, and the C_INDEX of many */
     C_OBJECT, C_ARRAY, C_FUNCTION, C_BUILTIN, C_ERROR, C_WRAPPER, C_ARGUMENTS, C_CURSOR, C_REGEX,
     C_NODE,   /* of the document: an element, a text and so on */
+    C_VIEW,   /* `style` and the like of an element */
     C_KINDS
 } js_cell_t;
 /* clang-format on */
@@ -109,7 +112,9 @@ enum {
     SCOPE_OUTER = 1, SCOPE_NAMES, SCOPE_SLOTS,
     NODE_TAG = O_PROTO,  /* See node_tag(). What it inherits from follows from it: js_above(). */
     NODE_TEXT = O_PROPS, /* of a text, as long as it has no properties */
-    NODE_PARENT = O_WORDS, NODE_NEXT, TEXT_WORDS, NODE_LAST = TEXT_WORDS, NODE_WORDS
+    NODE_PARENT = O_WORDS, NODE_NEXT, TEXT_WORDS, NODE_LAST = TEXT_WORDS, NODE_WORDS,
+    /* The element, whose table it has, and the key that own_special() last saw. */
+    VIEW_OF = O_WORDS, VIEW_WHAT, VIEW_KEY, VIEW_WORDS
 };
 /* clang-format on */
 
@@ -202,7 +207,7 @@ enum {
     B_SYMBOL, B_SYMBOL_PROTO, B_REGEXP, B_REGEXP_PROTO, B_MAP, B_MAP_PROTO, B_SET, B_SET_PROTO, B_WEAK_MAP, B_WEAK_MAP_PROTO, B_WEAK_SET, B_WEAK_SET_PROTO, B_PROMISE, B_PROMISE_PROTO, B_DATE, B_DATE_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
     B_RANGE_ERROR, B_RANGE_ERROR_PROTO, B_REFERENCE_ERROR, B_REFERENCE_ERROR_PROTO,
     B_SYNTAX_ERROR, B_SYNTAX_ERROR_PROTO, B_NODE, B_NODE_PROTO, B_ELEMENT, B_ELEMENT_PROTO,
-    B_DOCUMENT, B_DOCUMENT_PROTO, JS_BUILTINS
+    B_DOCUMENT, B_DOCUMENT_PROTO, B_STYLE_PROTO, B_CLASSES_PROTO, JS_BUILTINS
 };
 /* clang-format on */
 
@@ -506,7 +511,19 @@ static inline bool is_element(const js_vm_t *vm, val_t v)
     return is_kind(vm, v, C_NODE) && is_element_tag(node_tag(vm, v));
 }
 #define JS_TEXT_KEY (NAME(A_n_text) | V_ATTRIBUTE)
-/* A node without a parent. `tag` is a name. */
+static inline val_t js_parent(const js_vm_t *vm, val_t node)
+{
+    return cell(vm, node)[NODE_PARENT];
+}
+static inline bool js_is_space(char c)
+{
+    return (uint8_t)c <= ' ';
+}
+enum { LONG_NAME = 128 }; /* of a tag or an attribute. The rest is cut off. */
+/* The number in front of a word in a list, or 0. */
+unsigned js_look_up(const char *list, js_text_t t);
+bool js_is_raw(const js_vm_t *vm, val_t node); /* It has text and no elements. */
+/* A node without a parent. `tag` is a name. A template comes with the fragment that it holds. */
 val_t js_node(js_vm_t *vm, val_t tag);
 val_t js_text_node(js_vm_t *vm, unsigned tag, val_t text);
 val_t js_first(const js_vm_t *vm, val_t node); /* its first child, or V_NONE, as the others */
@@ -657,6 +674,11 @@ typedef struct {
 } js_native_info_t;
 extern const js_native_info_t js_natives[];
 extern const js_native_t js_calls[];
+#define F(id, name, length, flags) val_t js_n_##id(js_vm_t *vm, val_t *args, int count);
+#define G(id, name, length, flags)
+#include "js_natives.h"
+#undef F
+#undef G
 enum {
     NATIVE_NEW = 1,
     NATIVE_ONLY_NEW = 2, /* can be used with new, and only so */
@@ -697,7 +719,8 @@ enum {
     FIXED_INT,
     FIXED_DOUBLE,
     FIXED_NAME,
-    FIXED_SYMBOL
+    FIXED_SYMBOL,
+    FIXED_ATTRIBUTE /* a property that stands for it: see reflect() in js_dom.c */
 };
 const js_fixed_t *js_fixed(unsigned builtin, uint32_t *count);
 const js_fixed_t *js_find_fixed(unsigned builtin, val_t key); /* or NULL */

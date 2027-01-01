@@ -12,8 +12,8 @@
 /* A function of js_natives.h. What `this` has to be is checked before, see js_native(), and up to
  * three arguments that are not given are undefined. */
 #define FUNCTION(name)                                                                             \
-    static val_t n_##name(__attribute__((unused)) js_vm_t *vm,                                     \
-                          __attribute__((unused)) val_t *args, __attribute__((unused)) int count)
+    val_t js_n_##name(__attribute__((unused)) js_vm_t *vm, __attribute__((unused)) val_t *args,    \
+                      __attribute__((unused)) int count)
 
 static val_t throw(js_vm_t * vm, int error, val_t what)
 {
@@ -249,7 +249,7 @@ FUNCTION(proto)
 {
     if (!count) {
         args[0] = args[2];
-        return n_get_proto(vm, args, 1);
+        return js_n_get_proto(vm, args, 1);
     }
     if (args[0] != V_NULL && !is_thing(vm, args[0]))
         return V_UNDEFINED;
@@ -330,7 +330,9 @@ FUNCTION(describe)
     bool frozen = is_object(vm, of) && *cell(vm, of) & HEAD_BIT;
     if (own.flags & KEY_PAIR) {
         const uint32_t *pair = is_cell(own.value) ? cell(vm, own.value) : NULL;
-        val_t get = pair ? pair[PAIR_GET] : own.value, set = pair ? pair[PAIR_SET] : V_NONE;
+        val_t get = pair ? pair[PAIR_GET] : own.value, set = pair ? pair[PAIR_SET] : own.value;
+        if (!pair && own.flags & KEY_CONST)
+            set = V_NONE;
         js_define(vm, o, NAME(A_get), get ? get : V_UNDEFINED, 0);
         js_define(vm, o, NAME(A_set), set ? set : V_UNDEFINED, 0);
     } else {
@@ -1194,7 +1196,7 @@ FUNCTION(boolean_value)
 
 FUNCTION(boolean_text)
 {
-    val_t v = n_boolean_value(vm, args, 0);
+    val_t v = js_n_boolean_value(vm, args, 0);
     return v ? NAME(v == V_TRUE ? A_true : A_false) : v;
 }
 
@@ -2040,12 +2042,13 @@ enum {
 };
 _Static_assert(CALLS <= 1 << 8, "a js_native_info_t has 8 bits for a function");
 const js_native_t js_calls[] = {
-#define F(id, name, length, flags) n_##id,
+#define F(id, name, length, flags) js_n_##id,
 #define G(id, name, length, flags)
 #include "js_natives.h"
 #undef F
 #undef G
 };
+enum { NODE = C_NODE * THIS_KIND, VIEW = C_VIEW * THIS_KIND };
 const js_native_info_t js_natives[] = {
 #define F(id, name, length, flags) {name, length, flags, CALL_##id},
 #define G F
@@ -2088,13 +2091,18 @@ static const js_fixed_t global_table[] = {
     {A_Array, FIXED_BUILTIN, KEY_HIDDEN, B_ARRAY},
     {A_Boolean, FIXED_BUILTIN, KEY_HIDDEN, B_BOOLEAN},
     {A_Date, FIXED_BUILTIN, KEY_HIDDEN, B_DATE},
+    {A_Document, FIXED_BUILTIN, KEY_HIDDEN, B_DOCUMENT},
+    {A_Element, FIXED_BUILTIN, KEY_HIDDEN, B_ELEMENT},
     {A_Error, FIXED_BUILTIN, KEY_HIDDEN, B_ERROR},
     {A_Function, FIXED_BUILTIN, KEY_HIDDEN, B_FUNCTION},
+    {A_HTMLElement, FIXED_BUILTIN, KEY_HIDDEN, B_ELEMENT},
+    {A_Image, FIXED_NATIVE, KEY_HIDDEN, FN_image},
     {A_Infinity, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_INFINITY},
     {A_JSON, FIXED_BUILTIN, KEY_HIDDEN, B_JSON},
     {A_Map, FIXED_BUILTIN, KEY_HIDDEN, B_MAP},
     {A_Math, FIXED_BUILTIN, KEY_HIDDEN, B_MATH},
     {A_NaN, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_NAN},
+    {A_Node, FIXED_BUILTIN, KEY_HIDDEN, B_NODE},
     {A_Number, FIXED_BUILTIN, KEY_HIDDEN, B_NUMBER},
     {A_Object, FIXED_BUILTIN, KEY_HIDDEN, B_OBJECT},
     {A_Promise, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
@@ -2113,6 +2121,7 @@ static const js_fixed_t global_table[] = {
     {A_encodeURI, FIXED_NATIVE, KEY_HIDDEN, FN_encode_uri},
     {A_encodeURIComponent, FIXED_NATIVE, KEY_HIDDEN, FN_encode},
     {A_escape, FIXED_NATIVE, KEY_HIDDEN, FN_escape},
+    {A_getComputedStyle, FIXED_NATIVE, KEY_HIDDEN, FN_computed_style},
     {A_globalThis, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
     {A_isFinite, FIXED_NATIVE, KEY_HIDDEN, FN_is_finite},
     {A_isNaN, FIXED_NATIVE, KEY_HIDDEN, FN_is_nan},
@@ -2121,6 +2130,7 @@ static const js_fixed_t global_table[] = {
     {A_print, FIXED_NATIVE, KEY_HIDDEN, FN_print},
     {A_queueMicrotask, FIXED_LIBRARY, KEY_HIDDEN, LIB_soon},
     {A_unescape, FIXED_NATIVE, KEY_HIDDEN, FN_unescape},
+    {A_window, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
 };
 static const js_fixed_t internal_table[] = {
     {A_d_Iterator, FIXED_BUILTIN, KEY_HIDDEN, B_ITERATOR_PROTO},
@@ -2150,6 +2160,7 @@ static const js_fixed_t internal_table[] = {
     {A_d_object, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
     {A_d_ownKeys, FIXED_NATIVE, KEY_HIDDEN, FN_keys},
     {A_d_pad, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad},
+    {A_d_parse, FIXED_NATIVE, KEY_HIDDEN, FN_parse_html},
     {A_d_put, FIXED_LIBRARY, KEY_HIDDEN, LIB_put},
     {A_d_quote, FIXED_NATIVE, KEY_HIDDEN, FN_quote},
     {A_d_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
@@ -2162,6 +2173,7 @@ static const js_fixed_t internal_table[] = {
     {A_d_values, FIXED_NATIVE, KEY_HIDDEN, FN_array_values},
     {A_d_wait, FIXED_LIBRARY, KEY_HIDDEN, LIB_wait},
     {A_d_walk, FIXED_LIBRARY, KEY_HIDDEN, LIB_walk},
+    {A_d_window, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
 };
 static const js_fixed_t math_table[] = {
     {'E', FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_E},
@@ -2529,7 +2541,48 @@ static const js_fixed_t node_table[] = {
     {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_NODE_PROTO},
 };
 static const js_fixed_t node_proto_table[] = {
+    {A_after, FIXED_NATIVE, KEY_HIDDEN, FN_after},
+    {A_append, FIXED_NATIVE, KEY_HIDDEN, FN_append},
+    {A_appendChild, FIXED_NATIVE, KEY_HIDDEN, FN_append_child},
+    {A_before, FIXED_NATIVE, KEY_HIDDEN, FN_before},
+    {A_childNodes, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_child_nodes},
+    {A_children, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_children},
+    {A_cloneNode, FIXED_NATIVE, KEY_HIDDEN, FN_clone_node},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_NODE},
+    {A_contains, FIXED_NATIVE, KEY_HIDDEN, FN_contains},
+    {A_data, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_text},
+    {A_firstChild, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_first_child},
+    {A_firstElementChild, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_first_element},
+    {A_getElementById, FIXED_NATIVE, KEY_HIDDEN, FN_by_id},
+    {A_getElementsByClassName, FIXED_NATIVE, KEY_HIDDEN, FN_by_class},
+    {A_getElementsByName, FIXED_NATIVE, KEY_HIDDEN, FN_by_name},
+    {A_getElementsByTagName, FIXED_NATIVE, KEY_HIDDEN, FN_by_tag},
+    {A_innerText, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_text},
+    {A_insertBefore, FIXED_NATIVE, KEY_HIDDEN, FN_insert_before},
+    {A_isConnected, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_is_connected},
+    {A_lastChild, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_last_child},
+    {A_lastElementChild, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_last_element},
+    {A_localName, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_local_name},
+    {A_nextElementSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_next_element},
+    {A_nextSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_next_sibling},
+    {A_nodeName, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_node_name},
+    {A_nodeType, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_node_type},
+    {A_nodeValue, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_text},
+    {A_parentElement, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_parent_element},
+    {A_parentNode, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_parent},
+    {A_prepend, FIXED_NATIVE, KEY_HIDDEN, FN_prepend},
+    {A_previousElementSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST,
+     FN_previous_element},
+    {A_previousSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_previous_sibling},
+    {A_querySelector, FIXED_NATIVE, KEY_HIDDEN, FN_query},
+    {A_querySelectorAll, FIXED_NATIVE, KEY_HIDDEN, FN_query_all},
+    {A_remove, FIXED_NATIVE, KEY_HIDDEN, FN_remove_node},
+    {A_removeChild, FIXED_NATIVE, KEY_HIDDEN, FN_remove_child},
+    {A_replaceChild, FIXED_NATIVE, KEY_HIDDEN, FN_replace_child},
+    {A_replaceChildren, FIXED_NATIVE, KEY_HIDDEN, FN_replace_children},
+    {A_replaceWith, FIXED_NATIVE, KEY_HIDDEN, FN_replace_with},
+    {A_tagName, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_node_name},
+    {A_textContent, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_text},
 };
 static const js_fixed_t element_table[] = {
     {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
@@ -2537,7 +2590,38 @@ static const js_fixed_t element_table[] = {
     {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_ELEMENT_PROTO},
 };
 static const js_fixed_t element_proto_table[] = {
+    {A_alt, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_alt},
+    {A_async, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_async},
+    {A_checked, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_checked},
+    {A_classList, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_classes},
+    {A_className, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_class},
+    {A_closest, FIXED_NATIVE, KEY_HIDDEN, FN_closest},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_ELEMENT},
+    {A_content, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_content},
+    {A_dataset, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_dataset},
+    {A_defer, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_defer},
+    {A_disabled, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_disabled},
+    {A_getAttribute, FIXED_NATIVE, KEY_HIDDEN, FN_get_attribute},
+    {A_hasAttribute, FIXED_NATIVE, KEY_HIDDEN, FN_has_attribute},
+    {A_hidden, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_hidden},
+    {A_href, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_href},
+    {A_htmlFor, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_for},
+    {A_id, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_id},
+    {A_innerHTML, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_html},
+    {A_matches, FIXED_NATIVE, KEY_HIDDEN, FN_matches},
+    {A_name, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_name},
+    {A_outerHTML, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_outer_html},
+    {A_placeholder, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_placeholder},
+    {A_rel, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_rel},
+    {A_removeAttribute, FIXED_NATIVE, KEY_HIDDEN, FN_remove_attribute},
+    {A_selected, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_selected},
+    {A_setAttribute, FIXED_NATIVE, KEY_HIDDEN, FN_set_attribute},
+    {A_src, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_src},
+    {A_style, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_style},
+    {A_target, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_target},
+    {A_title, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_title},
+    {A_type, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_type},
+    {A_value, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_value},
 };
 static const js_fixed_t document_table[] = {
     {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
@@ -2545,7 +2629,29 @@ static const js_fixed_t document_table[] = {
     {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_DOCUMENT_PROTO},
 };
 static const js_fixed_t document_proto_table[] = {
+    {A_activeElement, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_body},
+    {A_body, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_body},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_DOCUMENT},
+    {A_createComment, FIXED_NATIVE, KEY_HIDDEN, FN_create_comment},
+    {A_createDocumentFragment, FIXED_NATIVE, KEY_HIDDEN, FN_create_fragment},
+    {A_createElement, FIXED_NATIVE, KEY_HIDDEN, FN_create_element},
+    {A_createElementNS, FIXED_NATIVE, KEY_HIDDEN, FN_create_in_space},
+    {A_createTextNode, FIXED_NATIVE, KEY_HIDDEN, FN_create_text},
+    {A_currentScript, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_current_script},
+    {A_documentElement, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_document_element},
+    {A_head, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_head},
+    {A_readyState, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_ready_state},
+};
+static const js_fixed_t style_proto_table[] = {
+    {A_getPropertyValue, FIXED_NATIVE, KEY_HIDDEN, FN_get_property},
+    {A_removeProperty, FIXED_NATIVE, KEY_HIDDEN, FN_remove_property},
+    {A_setProperty, FIXED_NATIVE, KEY_HIDDEN, FN_set_property},
+};
+static const js_fixed_t classes_proto_table[] = {
+    {A_add, FIXED_NATIVE, KEY_HIDDEN, FN_class_add},
+    {A_contains, FIXED_NATIVE, KEY_HIDDEN, FN_class_contains},
+    {A_remove, FIXED_NATIVE, KEY_HIDDEN, FN_class_remove},
+    {A_toggle, FIXED_NATIVE, KEY_HIDDEN, FN_class_toggle},
 };
 static const js_fixed_t symbol_proto_table[] = {
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
@@ -2647,10 +2753,12 @@ static const struct {
     KIND(B_RANGE_ERROR, range_error),
     KIND(B_REFERENCE_ERROR, reference_error),
     KIND(B_SYNTAX_ERROR, syntax_error),
-    PAIR(B_NODE, node, B_FUNCTION_PROTO, -1),
-    [B_ELEMENT] = {T(element), B_NODE, -1}, [B_ELEMENT_PROTO] = {T(element_proto), B_NODE_PROTO, -1},
-    [B_DOCUMENT] = {T(document), B_NODE, -1},
+    PAIR(B_NODE, node, B_FUNCTION_PROTO, FN_node),
+    [B_ELEMENT] = {T(element), B_NODE, FN_node}, [B_ELEMENT_PROTO] = {T(element_proto), B_NODE_PROTO, -1},
+    [B_DOCUMENT] = {T(document), B_NODE, FN_node},
     [B_DOCUMENT_PROTO] = {T(document_proto), B_NODE_PROTO, -1},
+    [B_STYLE_PROTO] = {T(style_proto), B_OBJECT_PROTO, -1},
+    [B_CLASSES_PROTO] = {T(classes_proto), B_OBJECT_PROTO, -1},
 };
 /* clang-format on */
 
@@ -2685,6 +2793,8 @@ val_t js_fixed_value(js_vm_t *vm, const js_fixed_t *f)
         return js_number(vm, doubles[f->value]);
     case FIXED_NAME:
         return NAME(f->value);
+    case FIXED_ATTRIBUTE:
+        return NATIVE(FN_reflect) | (val_t)f->value << REFLECT_SHIFT;
     default:
         return NAME(f->value) | V_SYMBOL;
     }

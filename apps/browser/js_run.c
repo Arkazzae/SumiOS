@@ -573,7 +573,7 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
     for (;;) {
         val_t *sp = vm->sp, f = sp[count], to = target ? sp[count + 2] : f, proto;
         const bool new = action == DO_NEW;
-        int id = (f & 0xff) == V_NATIVE ? (int)(f >> 8)
+        int id = (f & 0xff) == V_NATIVE ? (int)(f >> 8 & NATIVE_ID)
                  : is_kind(vm, f, C_BUILTIN)
                      ? js_builtin_call((unsigned)to_int(cell(vm, f)[BUILTIN_ID]))
                      : -1;
@@ -765,6 +765,10 @@ static bool set(js_vm_t *vm, val_t of, val_t key, val_t v, uint32_t n, val_t lef
         if (!f || (!is_cell(f) && found.flags & KEY_CONST)) /* one of a builtin */
             return refused(vm, key, n, left, size);
         if ((f & 0xff) == V_NATIVE) {
+            /* What a node gets is text, and making that can take a function of the script. */
+            if (is_object(vm, v) && !is_kind(vm, of, C_OBJECT) && f != NATIVE(FN_proto) &&
+                !js_to_string(vm, vm->sp))
+                return false;
             vm->sp -= 3;
             vm->sp[2] = of;
             vm->sp[1] = f;
@@ -1630,7 +1634,7 @@ static val_t quick(js_vm_t *vm, val_t of, val_t key, uint8_t *hint)
 
 val_t js_native(js_vm_t *vm, unsigned id, val_t *args, int count)
 {
-    const js_native_info_t *native = &js_natives[id];
+    const js_native_info_t *native = &js_natives[id & NATIVE_ID];
     args[-count] = args[-count - 1] = args[-count - 2] = V_UNDEFINED;
     if (native->flags >= THIS_TEXT && !fits(vm, native->flags, &args[2]))
         return V_NONE;
@@ -1642,7 +1646,8 @@ val_t js_native(js_vm_t *vm, unsigned id, val_t *args, int count)
 static inline bool call_native(js_vm_t *vm, uint32_t count)
 {
     val_t *sp = vm->sp, f = sp[count], v;
-    if ((f & 0xff) != V_NATIVE || f >> 8 <= FN_invoke || js_natives[f >> 8].flags & NATIVE_ONLY_NEW)
+    if ((f & 0xff) != V_NATIVE || f >> 8 <= FN_invoke ||
+        js_natives[f >> 8 & NATIVE_ID].flags & NATIVE_ONLY_NEW)
         return false;
     vm->in_call = (int32_t)(1 | DO_PUSH << 2 | 2 << 5 | count << 8);
     vm->root[ROOT_TARGET] = V_UNDEFINED;

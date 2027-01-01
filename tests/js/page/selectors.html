@@ -1,0 +1,25 @@
+<body class=top>
+<div id=one class="box big"><p class=a>1<p class="a b" lang=en-GB>2<span>3</span><p data-k="v w">4</p></div>
+<div id=two class=box><section><p class=a>5<b>6</b><i>7</i><u>8</u></section><ul><li>9<li class=sel>10<li>11</ul></div>
+<input name=q type=text disabled><input name=r type=checkbox checked><a href="http://x/y.png">12</a><a href="#z">13</a>
+<template><p class=a>no</template>
+<script>
+const all = (s, of = document) => print(s, '->', of.querySelectorAll(s).map(e => e.firstChild && e.firstChild.nodeType === 3 ? e.firstChild.data.trim() : e.tagName).join('|'));
+all('*', document.getElementById('two'));
+all('p'); all('P.a'); all('.a.b'); all('#one'); all('div#one.box'); all('#one .a'); all('#one > p');
+all('div p b'); all('body > div p'); all('section p > i'); all('b + i'); all('b ~ u'); all('b + u'); all('li ~ .sel ~ li');
+all('p, li'); all(' p ,li '); all('div > section>p+p,a'); all('[data-k]'); all('[data-k=v]'); all('[data-k~=v]');
+all('[data-k="v w"]'); all("[ lang |= 'en' ]"); all('a[href^="http"]'); all('a[href$=".png"]'); all('a[href*=x]'); all('a[href^=""]');
+all('[type="text" i]'); all('input:checked'); all('input:disabled'); all('input:enabled'); all('p:first-child'); all('li:last-child');
+all('li:not(.sel)'); all('p:not(.a, [data-k])'); all('p:not([data-k]):not(.b)'); all('.box:not(#two) p'); all(':root'); all('b:empty'); all('input:empty');
+all('li:hover'); all('div div p'); all('section ~ ul > li + li'); all('#one ~ #two .sel'); all('.top .big p.b > span');
+all('div ~ div p ~ b'); all('body .box > ul'); all('body section p'); all('html p'); all('head + body a');
+const b = document.querySelector('b');
+print(b.matches('p b'), b.matches('p > i, b'), b.closest('div').id, b.closest('b') === b, b.closest('ol'), b.closest('section p').className);
+print(document.querySelector('nope'), document.getElementById('two').querySelector('.box p'), document.getElementById('two').querySelector('#one p'));
+print(document.getElementsByTagName('LI').length, document.getElementsByTagName('*').length > 20, document.getElementsByClassName(' box  big ').length,
+      document.getElementsByClassName('').length, document.getElementsByName('q')[0].type, document.getElementById('#one'));
+for (const s of ['', ' ', ',', 'a,', ',a', 'a >', '> a', 'a > > b', 'a[', 'a[b', 'a[b=', 'a[b="c', 'a[b!=c]', '[]', '.', '#', 'a..b', ':x', 'a:x', '*,:x', 'a::before', ':not(', ':not()', ':not(a', ':not(a b)', ':not(:not(a))', 'a)', 'a\\', 'a{b', '1%'])
+    try { document.querySelectorAll(s); print('no error', s) } catch (e) { if (e.name !== 'SyntaxError') print(s, e.name) }
+try { document.querySelector(Array(40).fill('a').join(' ')) } catch (e) { print(e.name) }
+</script>

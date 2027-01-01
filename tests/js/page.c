@@ -55,8 +55,10 @@ static const char *script(void *of, const char *address, size_t n, size_t *size)
     char path[1000];
     if (files->script && n == 9 && !memcmp(address, "script.js", 9))
         return source(files->script, size);
+    if (!n || n > 200 || memchr(address, '/', n))
+        return NULL;
     snprintf(path, sizeof path, "%s/%.*s", files->folder, (int)n, address);
-    return memchr(address, '/', n) ? NULL : source(path, size);
+    return source(path, size);
 }
 
 static bool copy(void *of, uint32_t at, uint32_t size)
@@ -99,7 +101,7 @@ int main(int argc, char **argv)
     js_host_t host = {.print = print, .now = now, .script = script, .write = put, .copy = copy};
     uint32_t block = 200 * 1024, piece = 4096;
     bool quiet = false, scripts = false, usage = false;
-    files_t files = {.script = NULL};
+    static files_t files; /* static, as it stays until the end, and so does `mem` */
     int i = 1;
     for (; i < argc && argv[i][0] == '-'; i++) {
         uint32_t *number = NULL;
@@ -142,9 +144,12 @@ int main(int argc, char **argv)
     }
     if (i == argc || !(files.page = source(argv[i], &files.size)))
         return 2;
-    files.folder = dirname(strdup(argv[i]));
+    static char folder[500];
+    snprintf(folder, sizeof folder, "%s", argv[i]);
+    files.folder = dirname(folder);
     files.script = argv[i + 1];
-    void *mem = aligned_alloc(16, (block + 15) & ~(size_t)15);
+    static void *mem;
+    mem = aligned_alloc(16, (block + 15) & ~(size_t)15);
     memset(mem, 0xaa, block);
     js_vm_t *vm = js_start(mem, block, &host, &files);
     if (!vm || !js_page(vm, "https://example.org/a/page.html?q=1#top")) {

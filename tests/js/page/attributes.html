@@ -1,0 +1,41 @@
+<body>
+<a id=a href="x.html" class="one two  three" data-long-name="5" title='"q"'>link</a>
+<input id=i value=v checked><textarea id=x>a&lt;b</textarea>
+<select id=s><option value=1>one<option selected>two<option>three</select>
+<div id=d style="color: red; background-image:url('a;b.png') ; WIDTH:5px"></div>
+<script>
+const $ = id => document.getElementById(id), a = $('a'), i = $('i'), s = $('s'), d = $('d');
+print(a.id, a.className, a.title, a.getAttribute('CLASS'), a.getAttribute('no'), a.hasAttribute('href'));
+a.setAttribute('Data-X', 7); a.title = null; a.target = '_blank'; a.removeAttribute('class');
+print(a.outerHTML, a.className === '', a.getAttribute('class'));
+a.id = 'b'; print($('a'), $('b') === a); a.id = 'a';
+print(i.value, i.checked, i.disabled, i.type === '', $('x').value, s.value);
+i.value = 'w'; i.checked = false; i.disabled = 'yes'; i.type = 'text'; $('x').value = '<&'; s.value = 'three';
+print(i.outerHTML, $('x').outerHTML, s.value, s.outerHTML);
+s.value = '1'; print(s.value, s.querySelector('option').value, s.querySelectorAll('option')[1].value);
+i.value = null; print(i.value === '', i.getAttribute('value'));
+// classes
+const c = a.classList;
+c.add('one', 'two', 'three', 'two'); print(a.className, c.contains('two'), c.contains('tw'), c.contains(''));
+c.remove('two'); print(a.className); c.remove('three', 'no'); print(a.className); c.remove('one'); print(a.className === '');
+print(c.toggle('x'), c.toggle('x'), c.toggle('y', true), c.toggle('y', 1), c.toggle('z', false), a.className);
+a.className = 'one-two one'; c.remove('one'); print(a.className); c.toggle('one-two'); c.add('q'); print(a.className);
+// data
+print(a.dataset.longName, a.dataset.x, a.dataset.no, typeof a.dataset.toString);
+a.dataset.newOne = {toString: () => 'made'}; print(a.getAttribute('data-new-one'));
+// styles
+print(d.style.color, d.style.backgroundImage, d.style.width === '', d.style.cssText);
+d.style.color = 'blue'; d.style.fontSize = '12px'; d.style.backgroundImage = ''; print(d.getAttribute('style'));
+d.style.setProperty('--My-x', 1); d.style.removeProperty('color');
+print(d.style.getPropertyValue('--My-x'), d.style.cssText, d.style.nothing === '');
+d.style.cssText = 'top:1px'; d.style.top = null; print(d.outerHTML);
+d.style = 'left:0'; d.style.display = 'none'; print(d.outerHTML, getComputedStyle(d).display, getComputedStyle(d).getPropertyValue('left'));
+try { getComputedStyle(null) } catch (e) { print(e.name) }
+// names that are no names
+for (const n of ['', ' ', 'a b', 'a"', '<', 'a=']) try { a.setAttribute(n, 1); print('!') } catch (e) { print(e.message) }
+a.setAttribute('@click', 'f'); a.setAttribute('ZAŻ', 1);
+print(a.outerHTML);
+const m = document.createElement('meta'); m.content = 'c'; m.name = 'n'; print(m.outerHTML, new Image().outerHTML);
+const l = document.createElement('label'); l.htmlFor = 'i'; l.hidden = true; l.hidden = 0; print(l.outerHTML);
+print(Object.getOwnPropertyDescriptor(Element.prototype, 'id').get.call(a), Object.getOwnPropertyDescriptor(Element.prototype, 'value').set.call(i, 9), i.value);
+</script>

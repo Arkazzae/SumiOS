@@ -40,13 +40,24 @@ setFullYear setMonth setDate setHours setMinutes setSeconds setMilliseconds Prom
 all race catch finally queueMicrotask Map Set WeakMap WeakSet JSON parse stringify toJSON
 Node Element Document html head body title textarea script style noscript template svg pre table
 class type src async defer nomodule
+firstChild lastChild nextSibling previousSibling firstElementChild lastElementChild
+nextElementSibling previousElementSibling parentNode parentElement children childNodes contains
+isConnected nodeType nodeName localName tagName appendChild insertBefore replaceChild append prepend
+replaceChildren before after replaceWith removeChild remove cloneNode createElement createElementNS
+createTextNode createComment createDocumentFragment Image img textContent innerText data nodeValue
+innerHTML outerHTML getAttribute hasAttribute setAttribute removeAttribute querySelector
+getElementById matches closest querySelectorAll getElementsByTagName getElementsByClassName
+getElementsByName dataset classList getComputedStyle setProperty getPropertyValue removeProperty
+toggle cssText documentElement readyState currentScript loading interactive complete select option
+selected checked disabled hidden content id className href target HTMLElement activeElement rel
+htmlFor placeholder alt
 """.split()
 words = [w for w in words if len(w) > 1]
 internal = """
 find apply array call copy define defineAll defineProperty fields gather hasInstance instance join
 keys make object others primitive throw toPrimitive exec global fill replace findAll RegExp values
 slice seek list iterator isArray min pad later Promise begin settle wait resolve put clear walk
-Iterator quote ownKeys
+Iterator quote ownKeys parse document window
 """.split()
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
@@ -61,19 +72,22 @@ marks = {"n_comment": "#comment", "n_document": "#document", "n_fragment": "#doc
 #   V a constant number  D the same, one letter  I a small number  N a name
 #   W a small number that can be set
 #   S a symbol           G a getter in C         H a getter of js_library.h
-#   E the empty text
+#   E the empty text     A a getter and setter in C             R what stands for an attribute, and
+#   B both of js_library.h                                     Y whether there is such an attribute
 TABLES = {
     "global": """
         C Array B_ARRAY; C Boolean B_BOOLEAN; C Error B_ERROR; C Function B_FUNCTION
         V Infinity D_INFINITY; V NaN D_NAN; C Math B_MATH; C Number B_NUMBER; C Object B_OBJECT
         C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR
         C String B_STRING; C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR
-        C TypeError B_TYPE_ERROR; C globalThis B_GLOBAL; C JSON B_JSON
+        C TypeError B_TYPE_ERROR; C globalThis B_GLOBAL; C window B_GLOBAL; C JSON B_JSON
         F encodeURIComponent encode; F encodeURI encode_uri; F escape escape
         F decodeURIComponent decode; F decodeURI decode_uri; F unescape unescape; C Date B_DATE
         C Promise B_PROMISE; L queueMicrotask soon; C Map B_MAP; C Set B_SET
         C WeakMap B_WEAK_MAP; C WeakSet B_WEAK_SET; F isFinite is_finite; F isNaN is_nan
-        F parseFloat parse_float; F parseInt parse_int; F print print""",
+        F parseFloat parse_float; F parseInt parse_int; F print print; C Node B_NODE
+        C Element B_ELEMENT; C HTMLElement B_ELEMENT; C Document B_DOCUMENT; F Image image
+        F getComputedStyle computed_style""",
     "internal": """
         F d_apply apply; F d_call invoke; F d_define set_own; F d_defineProperty define
         L d_defineAll define_all; S d_hasInstance symbol_has_instance; F d_join joining
@@ -82,7 +96,7 @@ TABLES = {
         F d_global goes_over; F d_fill fill; L d_replace swap; L d_findAll find_all
         C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut; L d_seek seek
         L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min
-        L d_pad pad; F d_quote quote; F d_ownKeys keys; F d_later later; C d_Promise B_PROMISE
+        L d_pad pad; F d_quote quote; F d_ownKeys keys; F d_parse parse_html; C d_window B_GLOBAL; F d_later later; C d_Promise B_PROMISE
         L d_begin begin; L d_settle settle; L d_wait wait; L d_resolve resolved; F d_find find
         L d_put put; L d_clear clear; L d_walk walk; C d_Iterator B_ITERATOR_PROTO""",
     "math": """
@@ -196,11 +210,44 @@ TABLES = {
         F toLocaleDateString date_local_date; F toLocaleTimeString date_local_time
         L symbol_to_primitive date_primitive; N symbol_tag Date""",
     "node": "I length 0; N name Node; P prototype B_NODE_PROTO",
-    "node_proto": "C constructor B_NODE",
+    "node_proto": """
+        C constructor B_NODE; G firstChild first_child; G lastChild last_child
+        G nextSibling next_sibling; G previousSibling previous_sibling
+        G firstElementChild first_element; G lastElementChild last_element
+        G nextElementSibling next_element; G previousElementSibling previous_element
+        G parentNode parent; G parentElement parent_element; G children children
+        G childNodes child_nodes; F contains contains; G isConnected is_connected
+        G nodeType node_type; G nodeName node_name; G tagName node_name; G localName local_name
+        F appendChild append_child; F insertBefore insert_before; F replaceChild replace_child
+        F append append; F prepend prepend; F replaceChildren replace_children; F before before
+        F after after; F replaceWith replace_with; F remove remove_node
+        F removeChild remove_child; F cloneNode clone_node; A textContent text
+        A innerText text; A data text; A nodeValue text; F querySelector query
+        F getElementById by_id; F querySelectorAll query_all; F getElementsByTagName by_tag
+        F getElementsByClassName by_class; F getElementsByName by_name""",
     "element": "I length 0; N name Element; P prototype B_ELEMENT_PROTO",
-    "element_proto": "C constructor B_ELEMENT",
+    "element_proto": """
+        C constructor B_ELEMENT; A innerHTML html; A outerHTML outer_html
+        F getAttribute get_attribute; F hasAttribute has_attribute; F setAttribute set_attribute
+        F removeAttribute remove_attribute; F matches matches; F closest closest; A value value
+        A style style; G dataset dataset; G classList classes; R id id; R className class
+        R href href; R src src; R name name; R type type; R title title; R rel rel; R alt alt
+        R target target; R htmlFor for; R content content; R placeholder placeholder
+        Y checked checked; Y selected selected; Y disabled disabled; Y hidden hidden
+        Y async async; Y defer defer""",
     "document": "I length 0; N name Document; P prototype B_DOCUMENT_PROTO",
-    "document_proto": "C constructor B_DOCUMENT",
+    "document_proto": """
+        C constructor B_DOCUMENT; G documentElement document_element; G head head; G body body
+        G activeElement body; F createElement create_element; F createElementNS create_in_space
+        F createTextNode create_text; F createComment create_comment
+        F createDocumentFragment create_fragment; G readyState ready_state
+        G currentScript current_script""",
+    "style_proto": """
+        F setProperty set_property; F getPropertyValue get_property
+        F removeProperty remove_property""",
+    "classes_proto": """
+        F add class_add; F remove class_remove; F toggle class_toggle
+        F contains class_contains""",
     "symbol_proto": """
         C constructor B_SYMBOL; G description description; F toString symbol_text
         F valueOf itself""",
@@ -262,6 +309,10 @@ def row(kind, name, value):
         "G": ("FIXED_NATIVE", "KEY_HIDDEN | KEY_PAIR" + ("" if value == "proto" else " | KEY_CONST"),
               "FN_" + value),
         "E": ("FIXED_NAME", HIDDEN, "NAME_EMPTY"),
+        "A": ("FIXED_NATIVE", "KEY_HIDDEN | KEY_PAIR", "FN_" + value),
+        "B": ("FIXED_LIBRARY", "KEY_HIDDEN | KEY_PAIR", "LIB_" + value),
+        "R": ("FIXED_ATTRIBUTE", "KEY_HIDDEN | KEY_PAIR", "A_" + value),
+        "Y": ("FIXED_ATTRIBUTE", "KEY_HIDDEN | KEY_PAIR", "NATIVE_ID + 1 + A_" + value),
     }[kind]
     return f"    {{{name}, {what}, {flags}, {text}}},"
 

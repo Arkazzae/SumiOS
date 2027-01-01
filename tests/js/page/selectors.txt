@@ -1,0 +1,61 @@
+* -> SECTION|5|6|7|8|UL|9|10|11
+p -> 1|2|4|5
+P.a -> 1|2|5
+.a.b -> 2
+#one -> DIV
+div#one.box -> DIV
+#one .a -> 1|2
+#one > p -> 1|2|4
+div p b -> 6
+body > div p -> 1|2|4|5
+section p > i -> 7
+b + i -> 7
+b ~ u -> 8
+b + u -> 
+li ~ .sel ~ li -> 11
+p, li -> 1|2|4|5|9|10|11
+ p ,li  -> 1|2|4|5|9|10|11
+div > section>p+p,a -> 12|13
+[data-k] -> 4
+[data-k=v] -> 
+[data-k~=v] -> 4
+[data-k="v w"] -> 4
+[ lang |= 'en' ] -> 2
+a[href^="http"] -> 12
+a[href$=".png"] -> 12
+a[href*=x] -> 12
+a[href^=""] -> 
+[type="text" i] -> INPUT
+input:checked -> INPUT
+input:disabled -> INPUT
+input:enabled -> INPUT
+p:first-child -> 1|5
+li:last-child -> 11
+li:not(.sel) -> 9|11
+p:not(.a, [data-k]) -> 
+p:not([data-k]):not(.b) -> 1|5
+.box:not(#two) p -> 1|2|4
+:root -> HTML
+b:empty -> 
+input:empty -> INPUT|INPUT
+li:hover -> 
+div div p -> 
+section ~ ul > li + li -> 10|11
+#one ~ #two .sel -> 10
+.top .big p.b > span -> 3
+div ~ div p ~ b -> 
+body .box > ul -> UL
+body section p -> 5
+html p -> 1|2|4|5
+head + body a -> 12|13
+true true two true null a
+null [object Object] null
+3 true 1 0 text null
+SyntaxError
+<html><head></head><body class="top">
+<div id="one" class="box big"><p class="a">1</p><p class="a b" lang="en-GB">2<span>3</span></p><p data-k="v w">4</p></div>
+<div id="two" class="box"><section><p class="a">5<b>6</b><i>7</i><u>8</u></p></section><ul><li>9</li><li class="sel">10</li><li>11</li></ul></div>
+<input name="q" type="text" disabled=""><input name="r" type="checkbox" checked=""><a href="http://x/y.png">12</a><a href="#z">13</a>
+<template><p class="a">no</p></template>
+
+</body></html>

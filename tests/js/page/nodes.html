@@ -1,0 +1,62 @@
+<!DOCTYPE html><html lang=pl><head><title>T</title></head><body class="x  y">
+<div id=a>one<b>two</b><!--c--><i>three</i>four</div><ul id=list><li>1<li>2</ul>
+<template id=t><p>in</p></template>
+<script>
+const a = document.getElementById('a'), show = v => print(v === null ? 'null' : v.nodeName + ':' + v.textContent);
+show(a); show(a.firstChild); show(a.lastChild); show(a.firstElementChild); show(a.lastElementChild);
+show(a.firstElementChild.nextSibling); show(a.firstElementChild.nextElementSibling);
+show(a.lastChild.previousSibling); show(a.lastElementChild.previousElementSibling);
+show(a.firstElementChild.previousElementSibling); show(a.nextElementSibling);
+print(a.childNodes.length, a.children.length, a.parentNode === document.body, a.parentElement.tagName);
+print(document.parentNode, document.nodeType, document.nodeName, document.documentElement.parentElement);
+print(a.nodeType, a.firstChild.nodeType, a.childNodes[2].nodeType, a.localName, a instanceof Element,
+      a instanceof HTMLElement, a.firstChild instanceof Element, a.firstChild instanceof Node);
+print(document.head.tagName, document.readyState, document.currentScript.tagName, typeof a, `${a}`);
+// What is in a template is not in the page.
+const t = document.getElementById('t');
+print(t.firstChild, t.childNodes.length, t.content.nodeType, t.content.firstChild.outerHTML, t.innerHTML,
+      t.content.parentNode, document.querySelector('p'), t.content.querySelector('p').isConnected);
+// Changes
+const list = document.getElementById('list'), li = document.createElement('LI');
+li.textContent = '3 & <4>';
+print(list.appendChild(li) === li, list.innerHTML);
+list.insertBefore(li, list.firstChild);
+list.insertBefore(document.createTextNode('t'), null);
+print(list.innerHTML, li.nextSibling.textContent, list.contains(li), list.contains(list), li.contains(list));
+list.append('x', document.createElement('br'), 5);
+list.prepend('p');
+li.before('b', 'c'); li.after('d');
+print(list.innerHTML);
+li.replaceWith('e', li.cloneNode(true));
+print(list.innerHTML, li.parentNode, li.isConnected, list.isConnected);
+list.removeChild(list.lastChild); list.lastChild.remove();
+print(list.replaceChild(li, list.firstChild).textContent, list.innerHTML);
+// A node that stands where it is to go, and one before which others go
+list.insertBefore(li, li); list.insertBefore(li, li.nextSibling);
+li.before(li); li.before(li.nextSibling, li); li.after(li.nextSibling);
+print(list.innerHTML);
+list.replaceChildren(li, 'end');
+print(list.innerHTML);
+const f = document.createDocumentFragment();
+f.append('1', document.createElement('hr'), document.createComment('2'));
+print(f.childNodes.length, f.textContent, f.firstElementChild.tagName);
+list.insertBefore(f, li);
+print(f.childNodes.length, list.innerHTML);
+for (const bad of [() => li.appendChild(list), () => li.append(li), () => list.appendChild('x'), () => list.removeChild(a),
+                   () => list.insertBefore(li, a), () => li.firstChild.appendChild(a), () => document.createElement('a b'),
+                   () => document.createElement(''), () => a.setAttribute('a=b', 1), () => t.content.append(t),
+                   () => document.querySelector.call({}, 'a'), () => new Node, () => t.removeChild(t.content)])
+    try { bad(); print('!') } catch (e) { print(e.name) }
+t.content.append('more'); t.append('and');
+print(t.innerHTML, t.cloneNode(false).innerHTML, t.cloneNode(true).content.childNodes.length);
+t.innerHTML = '<td>a<td>b'; print(t.outerHTML); t.textContent = ''; t.append('z'); print(t.innerHTML);
+// Texts
+a.firstChild.data = 'ONE'; a.childNodes[2].nodeValue = 'C'; a.lastChild.note = 1; a.lastChild.data += '!';
+print(a.innerHTML, a.lastChild.note, a.innerText);
+a.textContent = null; print(a.childNodes.length, a.outerHTML);
+a.innerHTML = '<p>x<p>y<script>print("never")<\/script>'; print(a.innerHTML, a.children.length);
+a.firstChild.outerHTML = '<u>1</u><u>2</u>'; print(a.innerHTML);
+a.textContent = {toString() {return 'made'}}; print(a.innerHTML);
+a.prop = {x: 1}; print(document.getElementById('a').prop.x, Object.keys(a).join());
+</script>
+<p>after

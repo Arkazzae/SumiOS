@@ -3,6 +3,7 @@
  * should. The answers are written by hand, as Node has no document. */
 #include "js_vm.h"
 #include "test.h"
+#include <stdlib.h>
 #include <string.h>
 
 enum { BLOCK = 200 * 1024 };
@@ -73,7 +74,7 @@ static void run(js_vm_t *vm, FILE *out)
 
 /* What the page prints, then with ! what failed, and the page itself. For the caller. */
 static char *shown(const char *html, size_t size, size_t piece, uint32_t bytes,
-                   const js_host_t *how)
+                   const js_host_t *how, bool scripts)
 {
     char *made;
     size_t length;
@@ -95,7 +96,7 @@ static char *shown(const char *html, size_t size, size_t piece, uint32_t bytes,
     }
     CHECK(js_read_end(vm));
     run(vm, page.out);
-    CHECK(js_write(vm, true));
+    CHECK(js_write(vm, scripts));
     fclose(page.out);
     return made;
 }
@@ -173,12 +174,12 @@ static void test_reading(void)
         for (size_t piece = 1; piece < 200; piece = piece * 3 + 1)
             for (int kept = 0; kept < 2; kept++) {
                 const char *html = pairs[i][0];
-                char *got = shown(html, strlen(html), piece, 32768, kept ? &host : &saving);
+                char *got = shown(html, strlen(html), piece, 32768, kept ? &host : &saving, true);
                 CHECK(!strcmp(got, pairs[i][1]));
                 if (strcmp(got, pairs[i][1]) && told++ < 5)
                     printf("%s\n  gives %s\n  want  %s\n", html, got, pairs[i][1]);
                 /* What was written means the same. */
-                char *again = shown(got, strlen(got), 99, 32768, &host);
+                char *again = shown(got, strlen(got), 99, 32768, &host, true);
                 CHECK(!strcmp(again, got));
                 if (strcmp(again, got) && told++ < 5)
                     printf("%s\n  gives the second time %s\n", got, again);
@@ -187,8 +188,44 @@ static void test_reading(void)
             }
 }
 
+static char *file(const char *name, const char *end, size_t *size)
+{
+    char path[200];
+    snprintf(path, sizeof path, "tests/js/page/%s.%s", name, end);
+    FILE *f = fopen(path, "rb");
+    CHECK(f);
+    if (!f)
+        exit(1);
+    char *text = calloc(1, 65536);
+    *size = fread(text, 1, 65535, f);
+    fclose(f);
+    return text;
+}
+
+/* Each page of tests/js/page prints what its script finds, and then comes the page that it leaves,
+ * as in the file beside it. */
+static void test_pages(void)
+{
+    static const char *const names[] = {"nodes", "attributes", "selectors"};
+    static const size_t pieces[] = {1, 50, 4096};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+        size_t size, length;
+        char *html = file(names[i], "html", &size), *want = file(names[i], "txt", &length);
+        for (size_t j = 0; j < sizeof pieces / sizeof *pieces; j++) {
+            char *got = shown(html, size, pieces[j], j ? BLOCK : 65536, j ? &saving : &host, false);
+            CHECK(!strcmp(got, want));
+            if (strcmp(got, want))
+                printf("%s by %zu bytes gives\n%s\n", names[i], pieces[j], got);
+            free(got);
+        }
+        free(html);
+        free(want);
+    }
+}
+
 int main(void)
 {
     test_reading();
+    test_pages();
     TEST_END();
 }

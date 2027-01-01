@@ -1,0 +1,53 @@
+DIV:onetwothreefour
+#text:one
+#text:four
+B:two
+I:three
+#comment:c
+I:three
+I:three
+B:two
+null
+UL:12
+5 2 true BODY
+null 9 #document null
+1 3 8 div true true false true
+HEAD loading SCRIPT object [object Object]
+null 0 11 <p>in</p> <p>in</p> null null false
+true <li>1</li><li>2</li><li>3 &amp; &lt;4&gt;</li>
+<li>3 &amp; &lt;4&gt;</li><li>1</li><li>2</li>t 1 true true false
+pbc<li>3 &amp; &lt;4&gt;</li>d<li>1</li><li>2</li>tx<br>5
+pbce<li>3 &amp; &lt;4&gt;</li>d<li>1</li><li>2</li>tx<br>5 null false true
+p <li>3 &amp; &lt;4&gt;</li>bce<li>3 &amp; &lt;4&gt;</li>d<li>1</li><li>2</li>tx
+b<li>3 &amp; &lt;4&gt;</li>ce<li>3 &amp; &lt;4&gt;</li>d<li>1</li><li>2</li>tx
+<li>3 &amp; &lt;4&gt;</li>end
+3 1 HR
+0 1<hr><!--2--><li>3 &amp; &lt;4&gt;</li>end
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+<p>in</p>moreand  3
+<template id="t"><td>a</td><td>b</td></template>
+z
+ONE<b>two</b><!--C--><i>three</i>four! 1 ONEtwothreefour!
+0 <div id="a"></div>
+<p>x</p><p>y<script>print("never")</script></p> 2
+<u>1</u><u>2</u><p>y<script>print("never")</script></p>
+made
+1 prop
+<!DOCTYPE html><html lang="pl"><head><title>T</title></head><body class="x  y">
+<div id="a">made</div><ul id="list">1<hr><!--2--><li>3 &amp; &lt;4&gt;</li>end</ul>
+<template id="t">z</template>
+
+<p>after
+</p></body></html>

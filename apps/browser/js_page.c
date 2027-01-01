@@ -13,7 +13,10 @@ bool js_page(js_vm_t *vm, const char *address)
     root[ROOT_ADDRESS] = js_string(vm, address, (uint32_t)strlen(address));
     root[ROOT_DOCUMENT] = js_node(vm, NAME(A_n_document));
     root[ROOT_SCRIPTS] = js_array(vm, 4);
-    if (vm->step || !(reader = js_reader(vm, root[ROOT_DOCUMENT])))
+    if (vm->step || !(reader = js_reader(vm, root[ROOT_DOCUMENT])) ||
+        !js_builtin(vm, B_INTERNAL) ||
+        !js_define(vm, root[ROOT_GLOBAL], NAME(A_document), root[ROOT_DOCUMENT], KEY_HIDDEN) ||
+        !js_define(vm, root[ROOT_BUILTIN + B_INTERNAL], NAME(A_d_document), root[ROOT_DOCUMENT], 0))
         return false;
     root[ROOT_READER] = reader;
     vm->page = PAGE_READING;
