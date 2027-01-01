@@ -73,6 +73,9 @@ static bool pictures_write(const web_page_t *p, const web_picture_t *table)
 
 /* --- Laying a page out --- */
 
+static void survey_start(html_t *h, web_page_t *p);
+static bool survey_end(html_t *h, web_page_t *p);
+
 /* The tape begins behind everything else in the file, and then the rows follow. */
 static bool tape_turn(void *context)
 {
@@ -93,7 +96,7 @@ static bool lay_start(browser_t *b, bool worn)
     l->worn = worn;
     l->round = !worn ? ROWS : p->arrived ? VARIABLES : FITTING;
     l->sheet = -1;
-    l->begun = false;
+    l->begun = l->survey = false;
     l->at = l->left = 0;
     l->tape = l->tape_from = p->end;
     memset(&l->css, 0, sizeof l->css);
@@ -106,12 +109,36 @@ static bool lay_start(browser_t *b, bool worn)
            (os_seek(p->file, p->map) && os_read(p->file, l->html.desk.map, CSS_MAP) == CSS_MAP);
 }
 
+/* The HTML is there and nobody looked at it. Finding its names and sheets and fitting it is then
+ * one reading. Which rules it needs is not known yet, so each tag meets all that the page brings.
+ * With more than a few hundred of them it is faster to read the page again. */
+static void lay_survey(browser_t *b)
+{
+    lay_t *l = &b->work.lay;
+    enum { SHEET_WORDS = (sizeof l->html.desk.sheet + 3) / sizeof(uint32_t), RULE_WORDS = 2048 };
+    b->loading.end = look_place(&b->loading, 2);
+    lay_start(b, false);
+    l->survey = true;
+    if (b->plain)
+        return;
+    l->worn = true;
+    l->round = FITTING;
+    l->css.map = NULL;
+    l->css.pool += SHEET_WORDS;
+    l->css.words = RULE_WORDS;
+    _Static_assert((SHEET_WORDS + RULE_WORDS) * sizeof(uint32_t) <= sizeof l->html.desk.pool,
+                   "room");
+}
+
 /* The HTML from its start. */
 static void lay_page(browser_t *b)
 {
     lay_t *l = &b->work.lay;
     web_page_t *p = &b->loading;
-    html_start(&l->html, p);
+    if (l->survey)
+        survey_start(&l->html, p);
+    else
+        html_start(&l->html, p);
     p->rows = (p->end + 511) & ~511u;
     l->begun = true;
     l->at = p->source;
@@ -128,6 +155,13 @@ static flow_t lay_end(browser_t *b)
     lay_t *l = &b->work.lay;
     css_t *c = &l->css;
     web_page_t *p = &b->loading;
+    if (l->survey) {
+        if (!survey_end(&l->html, p))
+            return FAILED;
+        if (!l->worn || p->vain || c->crowded)
+            return lay_start(b, l->worn && !p->vain) ? GOES_ON : FAILED;
+        l->survey = false;
+    }
     if (l->round == FITTING) {
         /* A page that hides most of what it has waits for a script. Show everything then. */
         enum { MOST = 4 };

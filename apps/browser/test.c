@@ -1003,6 +1003,16 @@ static void nonsense(void)
         for (int k = 0; k < laid.pictures; k++)
             CHECK(laid_row(parser.table[k].row).picture == k + 1);
     }
+    /* A tag that is full before, inside or after a value. The rest of it does not count. */
+    static char full[TAG_MAX + 64];
+    for (int i = TAG_MAX - 40; i < TAG_MAX + 4; i++) {
+        memset(full, 'x', (size_t)i);
+        memcpy(full, "<p ", 3);
+        strcpy(full + i, " src=\"abcdefghij\" srcset=\"k 1w, l 2w\" id=m>Text");
+        lay_out(full);
+        CHECK(parser.tag_size < TAG_MAX && laid.count == 1);
+        CHECK(!strcmp(laid_row(0).text, "Text"));
+    }
 }
 
 #include "test_css.h"

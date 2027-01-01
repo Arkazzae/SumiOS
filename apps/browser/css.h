@@ -135,6 +135,7 @@ typedef struct {
     bool matters;   /* The style has an effect here. */
     bool replay;    /* Styles come from the tape and not from rules. */
     bool broken;    /* The card has no room for the tape. */
+    bool crowded;   /* Something was left out because the pool is full. */
 } css_t;
 
 /* --- Names --- */
@@ -173,7 +174,7 @@ static void css_mark(uint8_t *map, uint32_t hash)
 
 static bool css_marked(const css_t *c, uint32_t hash)
 {
-    return c->map[hash / 8 % CSS_MAP] >> hash % 8 & 1;
+    return !c->map || c->map[hash / 8 % CSS_MAP] >> hash % 8 & 1;
 }
 
 static bool css_space(int ch)
@@ -476,8 +477,10 @@ static void css_define(css_t *c, const char *name, const char *s)
     uint32_t hash = css_literal('-', name), *known = css_variable(c, hash);
     if (!known) {
         int spare = c->words - 2 * c->vars - c->used;
-        if (2 * c->vars >= c->words / 3 || spare < CSS_TOKENS + CSS_STYLE_WORDS + 2)
+        if (2 * c->vars >= c->words / 3 || spare < CSS_TOKENS + CSS_STYLE_WORDS + 2) {
+            c->crowded = true;
             return;
+        }
         c->vars++;
         known = &c->pool[c->words + 1 - 2 * c->vars];
         known[-1] = hash;
@@ -707,6 +710,7 @@ static void css_token(css_t *c, uint32_t hash, unsigned weight)
     c->join = 0;
     int at = c->selector + 1 + c->tokens;
     if (c->full || c->tokens == CSS_TOKENS || at >= c->words - 2 * c->vars - CSS_STYLE_WORDS) {
+        c->crowded = c->crowded || c->tokens < CSS_TOKENS;
         c->bad = true;
         return;
     }
@@ -932,9 +936,43 @@ static void css_sign(css_t *c, int ch)
     }
 }
 
+/* Most signs of a sheet only go on with a name or a value, or stand in a rule that the page does
+ * not need. Takes those at once and gives their number. */
+static int css_run(css_t *c, const char *s, int n)
+{
+    /* Quotes, brackets, both slashes and both braces. */
+    static const uint32_t special[8] = {0, 0x8384, 1u << 28, 5u << 27};
+    int k = 0;
+    if (c->comment || c->slash || c->quote || c->escape || c->state == CSS_IN_AT)
+        return 0;
+    if (c->state == CSS_IN_SELECTOR) {
+        for (; c->kind && !c->nested && k < n; k++) {
+            int ch = lower(s[k]);
+            if (!(ch >= 'a' && ch <= 'z') && !(ch >= '0' && ch <= '9') && ch != '-' && ch != '_')
+                break;
+            css_letter(c, ch);
+        }
+        return k;
+    }
+    bool wanted = c->state == CSS_IN_RULE && (c->count || c->root);
+    if (wanted && c->nested)
+        return 0;
+    for (; k < n; k++) {
+        unsigned char ch = (unsigned char)s[k];
+        if (special[ch / 32] >> ch % 32 & 1 || (wanted && ch == ';'))
+            break;
+        if (wanted)
+            css_write(c, ch);
+    }
+    return k;
+}
+
 static void css_feed(css_t *c, const char *data, int count)
 {
     for (int i = 0; i < count; i++) {
+        i += css_run(c, data + i, count - i);
+        if (i == count)
+            break;
         unsigned char ch = (unsigned char)data[i];
         if (c->comment) {
             c->comment = !(c->last == '*' && ch == '/');
@@ -960,7 +998,7 @@ static void css_feed(css_t *c, const char *data, int count)
 /* Ready for the next sheet, also after one that broke off. */
 static void css_sheet(css_t *c)
 {
-    c->comment = c->slash = c->escape = false;
+    c->comment = c->slash = c->escape = c->flood = false;
     c->quote = 0;
     c->length = 0;
     css_rule_start(c);
@@ -1195,13 +1233,15 @@ static const char *css_attribute(const char *s, char name[12], const char **valu
     s = css_skip(sign + 1);
     char quote = *s == '"' || *s == '\'' ? *s++ : 0;
     *value = s;
-    while (*s && (quote ? *s != quote : !css_space(*s)))
+    while (quote && *s && *s != quote)
+        s++;
+    while (!quote && *s && !css_space(*s))
         s++;
     *size = (size_t)(s - *value);
     return *s && quote ? s + 1 : s;
 }
 
-/* The names of one attribute, one by one. */
+/* The names of one attribute, one by one. Without a kind it only tells that there is one. */
 static uint32_t css_next_name(int kind, const char **s, size_t *n)
 {
     while (*n && css_space(**s)) {
@@ -1211,7 +1251,7 @@ static uint32_t css_next_name(int kind, const char **s, size_t *n)
     size_t size = 0;
     while (size < *n && !css_space((*s)[size]))
         size++;
-    uint32_t hash = size ? css_hash(kind, *s, size) : 0;
+    uint32_t hash = !size ? 0 : kind ? css_hash(kind, *s, size) : 1;
     *s += size;
     *n -= size;
     return hash;
@@ -1303,8 +1343,8 @@ static void css_rewind(css_t *c)
 static uint32_t css_mask(unsigned set)
 {
     uint32_t mask = 0;
-    for (int i = 0; i < CSS_PROPERTIES; i++)
-        mask |= set >> i & 1 ? css_bits[i] : 0;
+    for (; set; set &= set - 1)
+        mask |= css_bits[__builtin_ctz(set)];
     return mask;
 }
 
@@ -1371,9 +1411,10 @@ static bool css_matches(css_t *c, const uint32_t *name, int count)
 static void css_apply(css_style_t *got, uint16_t rank[CSS_PROPERTIES], const css_style_t *s,
                       unsigned weight)
 {
-    for (int i = 0; i < CSS_PROPERTIES; i++) {
+    for (unsigned set = s->set; set; set &= set - 1) {
+        int i = __builtin_ctz(set);
         unsigned r = weight + (s->strong >> i & 1 ? 512 : 0);
-        if (!(s->set >> i & 1) || r < rank[i])
+        if (r < rank[i])
             continue;
         rank[i] = (uint16_t)r;
         got->set |= (uint16_t)(1 << i);
@@ -1440,20 +1481,32 @@ static css_style_t css_match(css_t *c, const char *own, size_t own_size)
     css_style_t got = {0};
     uint16_t rank[CSS_PROPERTIES] = {0};
     css_apply(&got, rank, &c->style, 0);
-    if (c->work > CSS_WORK)
+    if (c->work > CSS_WORK) {
         c->rule = 0;
-    for (int at = 0, next; at < c->rule; at = next) {
-        next = at + (int)(c->pool[at] & 0xffff);
-        int best = -1, words = (int)(c->pool[at] >> 16), end = next - words;
-        for (int i = at + 1; i < end; i += 1 + (int)(c->pool[i] & 255)) {
-            int weight = (int)(c->pool[i] >> 8);
-            if (weight > best && css_matches(c, &c->pool[i + 1], (int)(c->pool[i] & 255)))
+        c->crowded = true;
+    }
+    /* A bit for each name of the tag, and one for CSS_ANY. Most selectors end in a name that it
+     * does not have, and need no closer look. */
+    uint32_t mine = 1u << CSS_ANY;
+    for (int i = css_top(c)->names; i < c->named; i++)
+        mine |= 1u << c->name[i] % 32;
+    c->work += (uint32_t)c->rule / 4;
+    const uint32_t *pool = c->pool;
+    for (int at = 0, next, rules = c->rule; at < rules; at = next) {
+        next = at + (int)(pool[at] & 0xffff);
+        int best = -1, words = (int)(pool[at] >> 16), end = next - words;
+        for (int i = at + 1, count; i < end; i += 1 + count) {
+            count = (int)(pool[i] & 255);
+            if (!(mine >> pool[i + count] % 32 & 1))
+                continue;
+            int weight = (int)(pool[i] >> 8);
+            if (weight > best && css_matches(c, &pool[i + 1], count))
                 best = weight;
         }
         if (best < 0)
             continue;
         css_style_t style = {0};
-        memcpy(&style, &c->pool[end], (size_t)words * sizeof(uint32_t));
+        memcpy(&style, &pool[end], (size_t)words * sizeof(uint32_t));
         css_apply(&got, rank, &style, (unsigned)best);
     }
     if (own) {
@@ -1462,6 +1515,11 @@ static css_style_t css_match(css_t *c, const char *own, size_t own_size)
     }
     return got;
 }
+
+/* Small rather than fast: this runs for a tag. All that one tag and its words need has to fit into
+ * the 16 KB of the instruction cache, or the next tag waits for the flash again. */
+#pragma GCC push_options
+#pragma GCC optimize("Os")
 
 static void css_open(css_t *c, const char *name, const char *s)
 {
@@ -1520,7 +1578,8 @@ static void css_open(css_t *c, const char *name, const char *s)
         bool id = !strcmp(word, "id");
         if (id || !strcmp(word, "class")) {
             uint32_t hash;
-            while (c->named < CSS_NAMES && (hash = css_next_name(id ? '#' : '.', &value, &n)))
+            int kind = c->replay ? 0 : id ? '#' : '.';
+            while (c->named < CSS_NAMES && (hash = css_next_name(kind, &value, &n)))
                 c->name[c->named++] = hash;
         } else if (!strcmp(word, "style")) {
             own = value;
@@ -1623,6 +1682,8 @@ static void css_open(css_t *c, const char *name, const char *s)
     c->tagged = *b;
     c->mute = b->value & (CSS_GONE | CSS_GHOST);
 }
+
+#pragma GCC pop_options
 
 /* `tagged` is what closed, or empty when no such tag is open. */
 static void css_close(css_t *c, const char *name)

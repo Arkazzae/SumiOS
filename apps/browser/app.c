@@ -75,6 +75,7 @@ typedef struct {
     uint32_t tape, tape_from; /* In the file, see css.h. */
     int8_t round, sheet;
     bool worn, begun; /* worn: in the colours of the site. */
+    bool survey;      /* Nothing is known about the page yet. */
     css_t css;
     html_t html;
 } lay_t;
@@ -1204,13 +1205,23 @@ static void unpack(browser_t *b)
         p->map = u->to;
         p->cut = u->cut;
         b->mode = SURVEY_VIEW;
+        if (b->kind == HTML_DATA)
+            lay_survey(b);
     }
 }
+
+static void lay_new(browser_t *b);
 
 /* What was unpacked, as if it came now. */
 static void look_through(browser_t *b)
 {
     web_page_t *p = &b->loading;
+    if (b->kind == HTML_DATA) {
+        lay_new(b);
+        if (b->mode == SURVEY_VIEW && !b->work.lay.survey)
+            b->mode = LAYOUT_VIEW;
+        return;
+    }
     for (int i = 0; i < SURVEY_PIECES && b->mode == SURVEY_VIEW; i++) {
         uint32_t left = p->map - b->at;
         int n = left < PIECE_SIZE ? (int)left : PIECE_SIZE;

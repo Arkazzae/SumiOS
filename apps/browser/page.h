@@ -225,14 +225,12 @@ static int control_bytes(const char *s)
 /* Pixels of a part of a row. A control is drawn, so it has a width of its own. */
 static int text_width(os_font_t font, const char *s, int n)
 {
-    static const char marks[] = {HAS_TEXT, HAS_HINT,  HAS_LIST,  IS_OFF, IS_ON,
-                                 IS_RADIO, IS_CHOSEN, IS_BUTTON, 0};
     int w = 0;
     for (int k; n > 0; s += k, n -= k) {
         k = control_bytes(s);
         if (!k) {
-            k = (int)strcspn(s, marks);
-            k = k > n ? n : k;
+            for (k = 1; k < n && ((unsigned char)s[k] > IS_BUTTON || !control_bytes(s + k));)
+                k++;
             w += gfx_text_width(os_font(font), s, k, 0);
         } else
             w += *s == IS_BUTTON && k > 2
@@ -732,7 +730,7 @@ static bool form_catches(html_t *p, const char *bytes, int n);
 
 static void character(html_t *p, const char *bytes, int n)
 {
-    if (p->survey || (p->form.catches && !p->telling && form_catches(p, bytes, n)))
+    if ((p->survey && !p->fitting) || (p->form.catches && !p->telling && form_catches(p, bytes, n)))
         return;
     if (p->fitting) {
         if (!p->title && (unsigned char)*bytes > ' ')

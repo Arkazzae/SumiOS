@@ -172,6 +172,47 @@ static void gzip_pages(void)
     CHECK(mind->mode == NOTICE_VIEW && mind->notice == T(UNSUPPORTED));
 }
 
+/* A compressed page is read once for its names and its styles, and any other twice. That gives the
+ * same looks, also when the page has more rules than there is room for. */
+static void gzip_styles(void)
+{
+    static char page[20000];
+    static opened_t way[2];
+    static uint16_t screen[2][GFX_W * GFX_H];
+    for (int kind = 0; kind < 4; kind++) {
+        size_t n = (size_t)sprintf(page, "<head><style>:root{--t:#b00}.no,.no i{display:none}");
+        for (int i = 0; i < (kind == 1 ? 5000 : 20); i++)
+            n += (size_t)sprintf(page + n, kind == 1 ? "q," : ":root{--v%d:#%06x}", i, i);
+        sprintf(page + n,
+                "q{color:#123}.box a{color:#0a5}.late{background:#fd6;color:var(--t)}</style>"
+                "%s<body><p class=no>Hidden<p class=box>One <a href=/a>two</a>"
+                "<p class=late>Three<style>p{text-align:center}</style><p>Four",
+                kind == 3 ? "<link rel=stylesheet href=/s.css>" : "");
+        for (int i = 0; i < 2; i++) {
+            asks("styl.example");
+            mind->plain = kind == 2;
+            if (i)
+                give_zipped("text/html", page);
+            else
+                stage_http_text(200, "text/html", page);
+            for (int k = 0; k < 2000 && mind->mode != READ_VIEW; k++)
+                stage_wait(10);
+            stage_wait(100);
+            if (kind == 3)
+                stage_http_text(200, "text/css", ".late{background:var(--v9)}.box{color:#a30}");
+            get_dressed();
+            note(&way[i]);
+            memcpy(screen[i], stage_pixels(), sizeof screen[i]);
+            mind->plain = false;
+        }
+        CHECK_EQ(way[1].page.worn, kind != 2);
+        CHECK_EQ(way[1].page.count, kind == 2 ? 4 : 3);
+        CHECK_EQ(way[1].page.arrived, kind == 3);
+        same(&way[0], &way[1]);
+        CHECK(!memcmp(screen[0], screen[1], sizeof screen[0]));
+    }
+}
+
 static void gzip_sheets(void)
 {
     static opened_t plain, packed;
@@ -354,6 +395,7 @@ static void gzip_bomb(void)
 static void packed_sites(void)
 {
     gzip_pages();
+    gzip_styles();
     gzip_sheets();
     gzip_refused();
     gzip_broken();

@@ -192,13 +192,18 @@ static int tag_number(const char *s, size_t n)
         "figure", "title",      "body",    "noscript", "meta",     "link",       "picture",
         "source", "img",        "base",    "a",        "li",       "figcaption", "td",
         "th",     "button",     "input",   "select",   "textarea", "optgroup"};
-    for (int i = 0; i < TAGS; i++)
-        if (strlen(names[i]) == n && starts(s, names[i]))
+    int first = lower(*s);
+    for (int i = TAGS; n && n < sizeof *names && i--;)
+        if (*names[i] == first && !names[i][n] && names[i][n - 1] && starts(s, names[i]))
             return i;
     return TAGS;
 }
 
 #include "form_read.h"
+
+/* Small for the cache, like css_open(). */
+#pragma GCC push_options
+#pragma GCC optimize("Os")
 
 static void heading_tag(html_t *p, int level, bool close)
 {
@@ -300,11 +305,13 @@ static void noted_tag(html_t *p, int tag, const char *name, const char *at, bool
         p->title = !close;
     else if (tag == TAG_BODY)
         p->title = false;
-    if (!p->survey && close)
+    /* A page whose rules found no room is fitted again later. */
+    bool fits = p->fitting && !(p->survey && p->css->crowded);
+    if (fits && close)
         css_close(p->css, name);
-    else if (!p->survey)
+    else if (fits)
         css_open(p->css, name, at);
-    else if (!close) {
+    if (p->survey && !close) {
         p->dressed = css_survey(p->desk.map, name, at) || p->dressed;
         if (tag == TAG_LINK)
             sheet_link(p, at);
@@ -381,7 +388,9 @@ static void tag_end(html_t *p)
     const char *at = p->tag;
     bool close = *at == '/';
     at += close;
-    size_t n = strcspn(at, " \t\r\n/");
+    size_t n = 0;
+    while (at[n] && at[n] != '/' && !white(at[n]))
+        n++;
     int tag = tag_number(at, n);
     bool level = n == 2 && lower(*at) == 'h' && at[1] >= '1' && at[1] <= '6';
     if (p->hidden) {
@@ -531,6 +540,17 @@ static void tag_end(html_t *p)
         }
 }
 
+#pragma GCC pop_options
+
+static bool among(const char *name, const char *const *list, size_t n)
+{
+    int first = lower(*name);
+    for (size_t i = 0; i < n; i++)
+        if (*list[i] == first && is(name, list[i]))
+            return true;
+    return false;
+}
+
 /* The name in front of the value that begins says whether to keep it. Some sites put more into the
  * tag of a picture than the whole page has text. */
 static void value_start(html_t *p)
@@ -546,35 +566,25 @@ static void value_start(html_t *p)
                                         "align", "media", "text",  "link"};
     static const char *const lists[] = {"srcset", "data-srcset", "data-lazy-srcset"};
     int end = p->tag_size;
-    while (end && strchr(BLANK, p->tag[end - 1]))
+    while (end && white(p->tag[end - 1]))
         end--;
     if (end && p->tag[end - 1] == '=')
         end--;
-    while (end && strchr(BLANK, p->tag[end - 1]))
+    while (end && white(p->tag[end - 1]))
         end--;
     int from = end;
-    while (from && !strchr(BLANK "/\"'", p->tag[from - 1]))
+    for (char c; from && !white(c = p->tag[from - 1]) && c != '/' && c != '"' && c != '\'';)
         from--;
     char name[20] = "";
     if (end - from < (int)sizeof name)
         memcpy(name, p->tag + from, (size_t)(end - from));
-    p->worth = DROP;
-    for (unsigned i = 0; i < sizeof kept / sizeof *kept; i++)
-        if (is(name, kept[i]))
-            p->worth = KEEP;
-    for (unsigned i = 0; i < sizeof dress / sizeof *dress && (p->survey || p->css); i++)
-        if (is(name, dress[i]))
-            p->worth = KEEP;
-    for (unsigned i = 0; i < sizeof lists / sizeof *lists; i++)
-        if (is(name, lists[i]))
-            p->worth = CHOOSE;
     bool control = form_begins(p);
-    for (unsigned i = 0; i < sizeof shows / sizeof *shows && control; i++)
-        if (is(name, shows[i]))
-            p->worth = KEEP;
-    for (unsigned i = 0; i < sizeof sends / sizeof *sends && control; i++)
-        if (is(name, sends[i]))
-            p->worth = WHOLE;
+    p->worth = control && among(name, sends, sizeof sends / sizeof *sends)                 ? WHOLE
+               : control && among(name, shows, sizeof shows / sizeof *shows)               ? KEEP
+               : (p->survey || p->css) && among(name, dress, sizeof dress / sizeof *dress) ? KEEP
+               : among(name, kept, sizeof kept / sizeof *kept)                             ? KEEP
+               : among(name, lists, sizeof lists / sizeof *lists)                          ? CHOOSE
+                                                                                           : DROP;
     if (p->tag_size >= TAG_MAX - 1) {
         p->worth = DROP;
         p->form.cut = true;
@@ -612,8 +622,9 @@ static void tag_byte(html_t *p, char c)
             /* An address may have commas inside. One at its end or after its width parts two. */
             const char *s = p->tag + p->kept;
             p->tag[p->tag_size] = 0;
-            s += strspn(s, BLANK ",");
-            bool blank = s[strcspn(s, BLANK)];
+            while (white(*s) || *s == ',')
+                s++;
+            bool blank = s[first_blank(s)];
             if (c == ',' ? blank : *s && !blank && s[strlen(s) - 1] == ',') {
                 choice_end(p);
                 return;
@@ -680,15 +691,119 @@ static void text_byte(html_t *p, char byte)
     }
 }
 
+/* The same as tag_byte for the bytes up to the end of the tag, or to one that needs more care. */
+static int tag_run(html_t *p, const char *s, int n)
+{
+    char *tag = p->tag;
+    int k = 0, size = p->tag_size;
+    while (k < n && size < TAG_MAX - 1) {
+        if (!p->quote) {
+            for (char c; k < n && size < TAG_MAX - 1; k++) {
+                if ((c = s[k]) == '>' || c == '"' || c == '\'')
+                    break;
+                tag[size++] = c;
+            }
+            if (k == n || size == TAG_MAX - 1 || s[k] == '>')
+                break;
+            p->tag_size = size;
+            value_start(p);
+            p->quote = s[k];
+        } else if (s[k] != p->quote) {
+            if (p->worth == DROP) {
+                p->cut = true;
+                k = (int)(scan_byte(s + k, s + n, p->quote) - s);
+                continue;
+            }
+            bool list = p->worth == CHOOSE, kept = p->worth == KEEP;
+            int from = list ? p->kept : p->value, most = from + VALUE_MAX, start = k;
+            if (size >= most || (kept && size - from == 5 && starts(tag + from, "data:")))
+                break;
+            /* The first five bytes say whether it is an address or a whole picture. */
+            if (kept && size - from < 5)
+                most = from + 5;
+            if (most > TAG_MAX - 1)
+                most = TAG_MAX - 1;
+            for (char quote = p->quote, c; k < n && size < most && (c = s[k]) != quote; k++) {
+                if (list && (c == ',' || white(c)))
+                    break;
+                tag[size++] = c;
+            }
+            if (k == start)
+                break;
+            continue;
+        } else if (p->worth == CHOOSE)
+            break;
+        else
+            p->quote = 0;
+        tag[size++] = s[k++];
+    }
+    p->tag_size = size;
+    return k;
+}
+
+/* Most bytes of a page mean the same as the one before them: a value that nobody needs, a script,
+ * the letters of a word. Takes those at once and gives their number, or 0 when the next byte has to
+ * go the long way through html_feed. */
+static int html_run(html_t *p, const char *s, int n)
+{
+    int k = 0;
+    if (p->data || p->comment || p->form.raw)
+        return 0;
+    if (p->inside)
+        /* The first bytes can begin a comment. */
+        return p->hidden || !p->tag_size || (p->tag_size < 3 && *p->tag == '!') ? 0
+                                                                                : tag_run(p, s, n);
+    /* What is inside a control of a form has its own way in the rows, and counts for nothing before
+     * them. */
+    bool control = p->form.catches;
+    bool deaf = p->fitting ? control : p->survey || (!control && !p->title && muted(p));
+    if (p->hidden ? p->sheet : deaf) {
+        n = (int)(scan_byte(s, s + n, '<') - s);
+        if (p->hidden)
+            css_feed(p->css, s, n);
+        else
+            p->used = p->entity_size = 0;
+        return n;
+    }
+    if (p->hidden || control || p->used || p->entity_size || p->plain || p->title)
+        return 0;
+    if (p->fitting) {
+        uint32_t letters = 0;
+        for (unsigned char c; k < n && (c = (unsigned char)s[k]) < 128 && c != '<' && c != '&'; k++)
+            letters += c > ' ';
+        *(p->css->mute ? &p->css->hidden : &p->shown) += letters;
+        return k;
+    }
+    if (p->hold || p->framing)
+        return 0;
+    char *to = p->word + p->letters;
+    int room = (int)sizeof p->word - 1 - p->letters;
+    for (unsigned char c; k < n && k < room; k++) {
+        if ((c = (unsigned char)s[k]) <= ' ' || c > 127 || c == '<' || c == '&')
+            break;
+        to[k] = (char)c;
+    }
+    if (!k)
+        return 0;
+    if (!p->letters)
+        p->word_at = p->position;
+    p->letters += k;
+    p->word[p->letters] = 0;
+    if (!p->nav && !p->noscript)
+        p->read += (unsigned)k;
+    return k;
+}
+
 static void html_feed(html_t *p, const char *data, int count)
 {
     for (int i = 0; i < count && !p->error && p->page->count < MAX_ROWS; i++, p->position++) {
-        if (p->hidden || p->quote || p->comment || p->form.raw) {
-            int skipped = html_skip(p, data + i, count - i);
-            p->position += (uint32_t)skipped;
-            i += skipped;
-            if (i == count)
-                break;
+        int run = html_run(p, data + i, count - i);
+        if (!run && (p->hidden || p->quote || p->comment || p->form.raw))
+            run = html_skip(p, data + i, count - i);
+        if (run) {
+            i += run - 1;
+            p->position += (uint32_t)run - 1;
+            continue;
         }
         unsigned char c = (unsigned char)data[i];
         if (p->form.raw && form_raw(p, (char)c))

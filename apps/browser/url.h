@@ -19,6 +19,14 @@ static const char *site(const char *url)
     return starts(url, "www.") ? url + 4 : url;
 }
 
+static size_t until(const char *s, char a, char b)
+{
+    size_t n = 0;
+    while (s[n] && s[n] != a && s[n] != b)
+        n++;
+    return n;
+}
+
 static bool append_url(char *out, const char *source, bool query)
 {
     static const char hex[] = "0123456789ABCDEF";
@@ -61,7 +69,7 @@ static bool address(char out[ADDRESS], const char *base, const char *href)
         size_t host = 8 + strcspn(base + 8, "/?#");
         size_t keep = host;
         if (*href != '/') {
-            keep += strcspn(base + host, "?#");
+            keep += until(base + host, '?', '#');
             if (*href != '?')
                 while (keep > host && base[keep - 1] != '/')
                     keep--;
@@ -76,7 +84,7 @@ static bool address(char out[ADDRESS], const char *base, const char *href)
     }
     if (!append_url(out, href, false))
         return false;
-    char *host = out + 8, *path = host + strcspn(host, "/?");
+    char *host = out + 8, *path = host + until(host, '/', '?');
     if (host == path || !memchr(host, '.', (size_t)(path - host)))
         return false;
     for (char *p = host; p < path; p++) {
@@ -92,7 +100,7 @@ static bool address(char out[ADDRESS], const char *base, const char *href)
             memmove(dst, p, strlen(p) + 1);
             return true;
         }
-        size_t n = strcspn(p + 1, "/?") + 1;
+        size_t n = until(p + 1, '/', '?') + 1;
         bool dot = n == 2 && p[1] == '.';
         bool parent = n == 3 && p[1] == '.' && p[2] == '.';
         if (parent) {

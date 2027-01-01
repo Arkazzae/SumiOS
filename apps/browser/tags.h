@@ -5,30 +5,58 @@
 /* --- Attributes --- */
 
 enum { MISSING, EMPTY_VALUE, GIVEN, LONG_VALUE };
+#define BLANK " \t\r\n"
+
+static bool white(char c)
+{
+    return (unsigned char)c <= ' ' && (c == ' ' || c == '\n' || c == '\t' || c == '\r');
+}
+
+static size_t first_blank(const char *s)
+{
+    size_t n = 0;
+    while (s[n] && !white(s[n]))
+        n++;
+    return n;
+}
 
 /* One that is too long gives what fits. */
 static int attr(const char *s, const char *name, char *out, size_t cap)
 {
     *out = 0;
+    size_t size = strlen(name);
     while (*s) {
-        s += strspn(s, " \t\r\n/");
-        size_t n = strcspn(s, "= \t\r\n/");
-        bool match = n == strlen(name) && starts(s, name);
-        s += n;
-        s += strspn(s, " \t\r\n");
+        while (white(*s) || *s == '/')
+            s++;
+        const char *from = s;
+        while (*s && *s != '=' && *s != '/' && !white(*s))
+            s++;
+        bool match = (size_t)(s - from) == size && starts(from, name);
+        while (white(*s))
+            s++;
         if (*s != '=') {
             if (match)
                 return EMPTY_VALUE;
             continue;
         }
         s++;
-        s += strspn(s, " \t\r\n");
+        while (white(*s))
+            s++;
         char quote = (*s == '\'' || *s == '"') ? *s++ : 0;
         size_t written = 0;
         bool word = false;
+        if (!match && quote) {
+            const char *end = strchr(s, quote);
+            s = end ? end : s + strlen(s);
+        }
         while (*s && (quote ? *s != quote : (unsigned char)*s > 32)) {
             if (!match) {
                 s++;
+                continue;
+            }
+            if (*s != '&' && written + 1 < cap) {
+                word = word || (unsigned char)*s > ' ';
+                out[written++] = *s++;
                 continue;
             }
             char bytes[4] = {*s};
@@ -54,8 +82,8 @@ static int attr(const char *s, const char *name, char *out, size_t cap)
                 out[written] = 0;
                 return LONG_VALUE;
             }
-            memcpy(out + written, bytes, k);
-            written += k;
+            for (int i = 0; i < k; i++)
+                out[written++] = bytes[i];
             word = word || (unsigned char)*bytes > ' ';
             s += used;
         }
@@ -93,7 +121,6 @@ static int pixels(const char *at, const char *name)
 /* --- Choosing a picture --- */
 
 enum { UNKNOWN_WIDTH = 10000, UNREADABLE = 30000 };
-#define BLANK " \t\r\n"
 
 static bool ends(const char *url, size_t n, const char *ending)
 {
@@ -108,7 +135,10 @@ static bool ends(const char *url, size_t n, const char *ending)
 
 static size_t path_end(const char *url)
 {
-    return strcspn(url, "?#" BLANK);
+    size_t n = 0;
+    while (url[n] && url[n] != '?' && url[n] != '#' && !white(url[n]))
+        n++;
+    return n;
 }
 
 static bool names_photo(const char *url, size_t n)
@@ -129,7 +159,7 @@ static bool names_other(const char *url, size_t n)
 /* By its address, which goes up to a blank. One that does not tell gets a chance. */
 static bool readable(const char *url)
 {
-    size_t n = path_end(url), all = strcspn(url, BLANK);
+    size_t n = path_end(url), all = n + first_blank(url + n);
     /* Made from a photo that is there as well. */
     if (ends(url, n, ".webp") && names_photo(url, n - 5))
         return true;
@@ -144,7 +174,7 @@ static bool readable(const char *url)
 /* A size like 300x200 in an address, as most servers of pictures write it. */
 static bool size_in(const char *url, int *w, int *h)
 {
-    for (const char *s = url; *s && !strchr(BLANK, *s);) {
+    for (const char *s = url; *s && !white(*s);) {
         int side[2] = {0}, digits[2] = {0};
         const char *q = s;
         for (int i = 0; i < 2; i++) {
@@ -175,7 +205,7 @@ static int cost(const char *s)
     if (!readable(s))
         return UNREADABLE;
     int w = 0, h = 0;
-    const char *more = s + strcspn(s, BLANK);
+    const char *more = s + first_blank(s);
     char *end;
     unsigned long n = strtoul(more, &end, 10);
     if (*end == 'x' || *end == '.')
@@ -191,7 +221,7 @@ static int cost(const char *s)
 static bool consider(html_t *p, const char *s)
 {
     s += strspn(s, BLANK);
-    size_t n = strcspn(s, BLANK);
+    size_t n = first_blank(s);
     if (!n || n >= sizeof p->found || starts(s, "data:"))
         return false;
     for (size_t i = 0; i < n; i++)
