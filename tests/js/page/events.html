@@ -1,0 +1,46 @@
+<html><body onload="print('body attribute', event.type, this === window)">
+<div id=a onclick="print('attribute', event.type, this.id, event.target.id); return false"><p id=p><b id=b>x</b></p></div>
+<script async src=soon.js onload="print('soon loaded')"></script>
+<script defer src=later.js></script>
+<script src=missing.js onload="print('!')" onerror="print('missing', event.type)"></script>
+<script>
+const $ = id => document.getElementById(id), log = x => e => print(x, e.type, e.currentTarget === window ? 'window' : e.currentTarget.nodeName, e.target.id || e.target.nodeName || 'window');
+for (const n of [window, document, $('a'), $('p'), $('b')]) {
+  n.addEventListener('click', log('up'));
+  n.addEventListener('click', log('down'), true);
+}
+const click = (id, o) => print('->', $(id).dispatchEvent(new Event('click', o)));
+click('b'); click('b', {bubbles: true, cancelable: true}); click('p', {bubbles: true});
+$('b').click();
+// the same twice, once, and what goes away
+const f = log('f'), o = {handleEvent(e) {print('object', this === o)}};
+$('p').addEventListener('x', f); $('p').addEventListener('x', f); $('p').addEventListener('x', o); $('p').addEventListener('x', log('once'), {once: true});
+$('p').dispatchEvent(new Event('x')); $('p').removeEventListener('x', f); $('p').removeEventListener('x', f, true); $('p').dispatchEvent(new CustomEvent('x', {detail: 5}));
+// stops
+$('b').onx = e => {print('stop'); e.stopPropagation()}; $('b').addEventListener('x', e => print('beside'));
+$('b').dispatchEvent(new Event('x', {bubbles: true}));
+$('b').addEventListener('y', e => e.stopImmediatePropagation()); $('b').addEventListener('y', () => print('!')); $('b').dispatchEvent(new Event('y'));
+// an error ends only what has it
+addEventListener('z', () => {throw new Error('of a listener')}); addEventListener('z', e => print('goes on', e.detail, e instanceof Event, this === e.currentTarget));
+const e = document.createEvent('Event'); e.initEvent('z', true, true); print(dispatchEvent(e), e.defaultPrevented);
+e.preventDefault(); print(e.defaultPrevented, new Event('q').bubbles ? 1 : 0);
+document.addEventListener('DOMContentLoaded', () => print('DOMContentLoaded', document.readyState, document.currentScript));
+document.addEventListener('DOMContentLoaded', () => setTimeout(() => print('timer', document.readyState)));
+window.onload = () => print('onload', document.readyState);
+addEventListener('load', () => print('load', document.readyState));
+// timers
+const t = setInterval(() => {print('tick'); if (++n == 3) clearInterval(t)}, 10); let n = 0;
+clearTimeout(setTimeout(() => print('!'), 1)); setTimeout((a) => print('a', a), 25, 'with'); setTimeout(() => print('b'), 25);
+setTimeout(() => print('first'), 0); requestAnimationFrame(t => print('frame', typeof t)); setTimeout(() => {throw 'thrown'}, 30);
+Promise.resolve().then(() => print('promise')); print('end', typeof t);
+</script>
+<script type=module>print('module', this)</script>
+<script>document.write('<i>written', '</i><script>print("written")<\/script>', 1, '<b>'); document.write('2</b>'); print(document.querySelector('i').textContent)</script>
+<script nomodule>print('!')</script><script type="text/template">print('!')</script>
+<script>
+const s = document.createElement('script'); s.textContent = 'print("added", document.currentScript === s)'; document.body.append(s); print('behind it');
+const q = document.createElement('script'); q.src = 'added.js'; q.onload = () => print('added file'); document.head.appendChild(q); document.head.appendChild(q);
+const d = document.createElement('div'); d.innerHTML = '<script>print("!")<\/script>'; document.body.appendChild(d);
+print(new Function('a', 'b', 'return a + b')(1, 2), Function('return this')() === window, Function()());
+try { Function('}')() ; print('no error') } catch (e) { print(e.name) } try { Function('a b')() } catch (e) { print(e.name) }
+</script>

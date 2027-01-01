@@ -9,18 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/* A function of js_natives.h. What `this` has to be is checked before, see js_native(), and up to
- * three arguments that are not given are undefined. */
-#define FUNCTION(name)                                                                             \
-    val_t js_n_##name(__attribute__((unused)) js_vm_t *vm, __attribute__((unused)) val_t *args,    \
-                      __attribute__((unused)) int count)
-
-static val_t throw(js_vm_t * vm, int error, val_t what)
-{
-    js_throw(vm, error, what);
-    return V_NONE;
-}
-
 /* A function of the library goes on in the place of the one in C, with the same arguments. */
 static val_t become(val_t *args, unsigned library)
 {
@@ -140,7 +128,7 @@ FUNCTION(is_nan)
 /* $throw(number of an error, value) */
 FUNCTION(throw)
 {
-    return throw(vm, to_int(args[0]), args[-1]);
+    return js_refuse(vm, to_int(args[0]), args[-1]);
 }
 
 FUNCTION(is_object)
@@ -149,6 +137,11 @@ FUNCTION(is_object)
 }
 
 /* --- Objects --- */
+
+FUNCTION(callable)
+{
+    return BOOL(js_callable(vm, args[0]));
+}
 
 static val_t new_object(js_vm_t *vm, unsigned proto)
 {
@@ -181,7 +174,7 @@ FUNCTION(object)
 
 static val_t keys_of(js_vm_t *vm, val_t v, unsigned what)
 {
-    return is_nullish(v) ? throw(vm, E_NO_OBJECT, v) : js_keys(vm, v, what);
+    return is_nullish(v) ? js_refuse(vm, E_NO_OBJECT, v) : js_keys(vm, v, what);
 }
 
 FUNCTION(keys)
@@ -211,7 +204,7 @@ FUNCTION(create)
 {
     val_t proto = args[0];
     if (proto != V_NULL && !is_object(vm, proto))
-        return throw(vm, E_NOT_OBJECT, proto);
+        return js_refuse(vm, E_NOT_OBJECT, proto);
     return js_object(vm, C_OBJECT, O_WORDS, proto == V_NULL ? V_NONE : proto);
 }
 
@@ -219,7 +212,7 @@ FUNCTION(get_proto)
 {
     val_t v = args[0];
     if (is_nullish(v))
-        return throw(vm, E_NO_OBJECT, v);
+        return js_refuse(vm, E_NO_OBJECT, v);
     v = js_proto_of(vm, v);
     return v ? v : vm->step ? V_NONE : V_NULL;
 }
@@ -230,7 +223,7 @@ static bool set_proto(js_vm_t *vm, val_t of, val_t proto)
         return true;
     for (val_t p = is_object(vm, proto) ? proto : V_NONE; p; p = js_above(vm, cell(vm, p)))
         if (p == of) {
-            throw(vm, E_CYCLIC, V_NONE);
+            js_refuse(vm, E_CYCLIC, V_NONE);
             return false;
         }
     cell(vm, of)[O_PROTO] = is_object(vm, proto) ? proto : V_NONE;
@@ -241,7 +234,7 @@ FUNCTION(set_proto)
 {
     val_t of = args[0], proto = args[-1];
     if (is_nullish(of) || (proto != V_NULL && !is_thing(vm, proto)))
-        return throw(vm, E_NOT_OBJECT, proto);
+        return js_refuse(vm, E_NOT_OBJECT, proto);
     return set_proto(vm, of, proto) ? of : V_NONE;
 }
 
@@ -272,9 +265,9 @@ FUNCTION(define)
     js_found_t own = {V_UNDEFINED, KEY_CONST | KEY_HIDDEN | KEY_FIXED}, found;
     val_t key, of = args[0], how = args[-2];
     if (!is_object(vm, of))
-        return is_thing(vm, of) ? of : throw(vm, E_NOT_OBJECT, of);
+        return is_thing(vm, of) ? of : js_refuse(vm, E_NOT_OBJECT, of);
     if (!is_thing(vm, how))
-        return throw(vm, E_NOT_OBJECT, how);
+        return js_refuse(vm, E_NOT_OBJECT, how);
     if (!js_to_key(vm, &args[-1], &key))
         return V_NONE;
     bool there = js_own(vm, of, key, &own);
@@ -309,9 +302,9 @@ FUNCTION(define)
     if (there && own.flags & KEY_FIXED &&
         (flags != (own.flags & KEY_FLAGS) || (own.flags & KEY_CONST && value != own.value)) &&
         !(flags == (own.flags | KEY_CONST)))
-        return throw(vm, E_REDEFINE, args[-1]);
+        return js_refuse(vm, E_REDEFINE, args[-1]);
     if ((!there && *cell(vm, of) & HEAD_BIT))
-        return throw(vm, E_NOT_EXTENSIBLE, args[-1]);
+        return js_refuse(vm, E_NOT_EXTENSIBLE, args[-1]);
     return js_define(vm, of, key, value, flags) ? of : V_NONE;
 }
 
@@ -320,7 +313,7 @@ FUNCTION(describe)
     val_t key, of = args[0], o;
     js_found_t own;
     if (is_nullish(of))
-        return throw(vm, E_NO_OBJECT, of);
+        return js_refuse(vm, E_NO_OBJECT, of);
     if (!js_to_key(vm, &args[-1], &key))
         return V_NONE;
     if (!js_own(vm, of, key, &own))
@@ -371,7 +364,7 @@ FUNCTION(has_own)
     val_t key, of = id == FN_has_own ? args[0] : args[2];
     js_found_t own;
     if (is_nullish(of))
-        return throw(vm, E_NO_OBJECT, of);
+        return js_refuse(vm, E_NO_OBJECT, of);
     if (!js_to_key(vm, id == FN_has_own ? &args[-1] : &args[0], &key))
         return V_NONE;
     bool there = js_own(vm, of, key, &own);
@@ -430,9 +423,45 @@ FUNCTION(itself)
 
 /* --- Functions --- */
 
-FUNCTION(function)
+FUNCTION(function) /* Function(names..., body). Its text becomes a source of its own. */
 {
-    return throw(vm, E_TEXT_CODE, V_NONE);
+    uint32_t n = 5, i = 1;
+    if (!count)
+        args[0] = NAME(NAME_EMPTY);
+    count += !count;
+    for (int k = 0; k < count; k++) {
+        if (!js_to_string(vm, &args[-k]))
+            return V_NONE;
+        n += js_text(vm, args[-k]).n + 1;
+    }
+    while (i < JS_SOURCES && vm->source[i].src)
+        i++;
+    if (i == JS_SOURCES) { /* A collection frees those that nobody uses. */
+        vm->step = STEP_ROOM;
+        vm->wanted = 0;
+        return V_NONE;
+    }
+    val_t proto = js_builtin(vm, B_FUNCTION_PROTO), f, info;
+    char *copy = js_bytes(vm, C_STRING, n + JS_PAD), *to = copy + 4;
+    if (!proto || !copy || !(f = js_object(vm, C_FUNCTION, FUNCTION_WORDS, proto)) ||
+        !(info = js_info(vm, i << 24, n - 1, F_METHOD, NAME_EMPTY, 0)))
+        return V_NONE;
+    memset(to, 0, n + JS_PAD);
+    *to++ = '(';
+    for (int k = 0; k < count; k++) {
+        js_text_t t = js_text(vm, args[-k]);
+        if (k == count - 1) {
+            *to++ = ')';
+            *to++ = '{';
+        }
+        memcpy(to, t.p, t.n);
+        to += t.n;
+        *to++ = k == count - 1 ? '\n' : ',';
+    }
+    *to = '}';
+    cell(vm, f)[FUNCTION_INFO] = info;
+    vm->source[i] = (js_source_t){.src = copy + 4, .size = n - 1, .cell = from_cell(vm, copy)};
+    return f;
 }
 
 FUNCTION(function_text)
@@ -441,7 +470,7 @@ FUNCTION(function_text)
     js_found_t found;
     bool method = false;
     if (!js_callable(vm, f))
-        return throw(vm, E_NOT_FUNCTION, f);
+        return js_refuse(vm, E_NOT_FUNCTION, f);
     if (is_kind(vm, f, C_FUNCTION)) {
         const js_info_t *info = (const void *)cell(vm, cell(vm, f)[FUNCTION_INFO]);
         uint32_t at = info->at & 0xffffff, end = info->behind & 0xffffff;
@@ -483,7 +512,7 @@ FUNCTION(array)
     if (count == 1 && is_number(vm, args[0])) {
         double n = js_double(vm, args[0]);
         if (n < 0 || n != floor(n) || n >= 1 << 30)
-            return throw(vm, E_LENGTH, V_NONE);
+            return js_refuse(vm, E_LENGTH, V_NONE);
         array = js_array(vm, 0);
         if (array)
             js_set_length(vm, array, (uint32_t)n);
@@ -649,7 +678,7 @@ static val_t join(js_vm_t *vm, val_t *args, val_t between)
             if (is_thing(vm, v))
                 return js_replace(vm, &args[2], LIB_join, between), V_NONE;
             if (is_symbol(v))
-                return throw(vm, E_SYMBOL, NAME(A_string));
+                return js_refuse(vm, E_SYMBOL, NAME(A_string));
             if (is_string(vm, v)) {
                 if (!js_flat(vm, &items(vm, args[2])[i]))
                     return V_NONE;
@@ -740,7 +769,7 @@ FUNCTION(index_of)
     const bool finds = args[1] == NATIVE(FN_find), includes = args[1] != NATIVE(FN_index_of);
     val_t what = args[0], *const at = &args[finds ? -2 : 2];
     if (!is_kind(vm, *at, C_ARRAY) && finds)
-        return throw(vm, E_NOT_THIS, *at);
+        return js_refuse(vm, E_NOT_THIS, *at);
     uint32_t i, length = length_of(vm, *at), n = js_used(vm, cell(vm, *at)), from, work = 0;
     if (!place_argument(vm, args, 1, length, 0, &from))
         return V_NONE;
@@ -754,7 +783,7 @@ FUNCTION(index_of)
             uint32_t size = js_text(vm, v).n;
             work += size == js_text(vm, what).n ? size : 0;
             if (work > MOST_WORK)
-                return throw(vm, E_LONG, V_NONE);
+                return js_refuse(vm, E_LONG, V_NONE);
         }
         if (!v)
             same = includes && !finds && what == V_UNDEFINED;
@@ -833,7 +862,7 @@ val_t js_cursor_next(js_vm_t *vm, uint32_t *p)
 FUNCTION(next)
 {
     if (!is_kind(vm, args[2], C_CURSOR))
-        return throw(vm, E_NOT_THIS, args[2]);
+        return js_refuse(vm, E_NOT_THIS, args[2]);
     val_t o = new_object(vm, B_OBJECT_PROTO);
     if (!o || !js_expect(vm, o, 2))
         return V_NONE;
@@ -1093,7 +1122,7 @@ static val_t inside(const js_vm_t *vm, val_t v)
 FUNCTION(string_text)
 {
     val_t v = inside(vm, args[2]);
-    return is_string(vm, v) ? v : throw(vm, E_NOT_THIS, v);
+    return is_string(vm, v) ? v : js_refuse(vm, E_NOT_THIS, v);
 }
 
 FUNCTION(string_values)
@@ -1145,11 +1174,11 @@ FUNCTION(number_text)
     val_t v = inside(vm, args[2]);
     double base = 10;
     if (!is_number(vm, v))
-        return throw(vm, E_NOT_THIS, v);
+        return js_refuse(vm, E_NOT_THIS, v);
     if (args[0] != V_UNDEFINED && !js_to_number(vm, &args[0], &base))
         return V_NONE;
     if (!(base >= 2 && base < 37))
-        return throw(vm, E_RANGE, V_NONE);
+        return js_refuse(vm, E_RANGE, V_NONE);
     double x = js_double(vm, v);
     if ((unsigned)base == 10 || !isfinite(x))
         return js_string(vm, text, js_print_number(x, text));
@@ -1164,7 +1193,7 @@ FUNCTION(to_fixed)
     if (args[0] != V_UNDEFINED && !js_to_number(vm, &args[0], &digits))
         return V_NONE;
     if (!is_number(vm, v) || !(digits >= 0 && digits <= 100))
-        return throw(vm, E_RANGE, V_NONE);
+        return js_refuse(vm, E_RANGE, V_NONE);
     double x = js_double(vm, v), half = x;
     if (!(fabs(x) < 1e21))
         return js_string(vm, text, js_print_number(x, text));
@@ -1179,7 +1208,7 @@ FUNCTION(to_fixed)
 FUNCTION(number_value)
 {
     val_t v = inside(vm, args[2]);
-    return is_number(vm, v) ? v : throw(vm, E_NOT_THIS, v);
+    return is_number(vm, v) ? v : js_refuse(vm, E_NOT_THIS, v);
 }
 
 FUNCTION(boolean)
@@ -1191,7 +1220,7 @@ FUNCTION(boolean)
 FUNCTION(boolean_value)
 {
     val_t v = inside(vm, args[2]);
-    return v == V_TRUE || v == V_FALSE ? v : throw(vm, E_NOT_THIS, v);
+    return v == V_TRUE || v == V_FALSE ? v : js_refuse(vm, E_NOT_THIS, v);
 }
 
 FUNCTION(boolean_text)
@@ -1219,14 +1248,14 @@ FUNCTION(symbol_for)
 FUNCTION(symbol_text)
 {
     val_t v = inside(vm, args[2]);
-    return is_symbol(v) ? symbol_text(vm, v) : throw(vm, E_NOT_THIS, v);
+    return is_symbol(v) ? symbol_text(vm, v) : js_refuse(vm, E_NOT_THIS, v);
 }
 
 FUNCTION(description)
 {
     val_t v = inside(vm, args[2]);
     if (!is_symbol(v))
-        return throw(vm, E_NOT_THIS, v);
+        return js_refuse(vm, E_NOT_THIS, v);
     js_text_t t = js_text(vm, v);
     return js_string(vm, t.p, t.n);
 }
@@ -1496,7 +1525,7 @@ FUNCTION(json_parse)
         }
     }
 wrong:
-    return vm->step ? V_NONE : throw(vm, E_JSON, V_NONE);
+    return vm->step ? V_NONE : js_refuse(vm, E_JSON, V_NONE);
 }
 
 /* A string as it stands in JSON. */
@@ -1535,11 +1564,16 @@ FUNCTION(quote)
 
 /* new Map() and the others like it: a function of the library fills the object. What a class that
  * extends one of them gives to it comes in call(). */
-FUNCTION(map)
+FUNCTION(map) /* and what else is made by a function of the library */
 {
+    const int32_t id = to_int(cell(vm, args[1])[BUILTIN_ID]);
     args[2] = new_object(vm, B_OBJECT_PROTO);
-    bool promise = args[1] == vm->root[ROOT_BUILTIN + B_PROMISE];
-    return args[2] ? become(args, promise ? LIB_promise : LIB_collection) : V_NONE;
+    return args[2] ? become(args, id == B_PROMISE    ? LIB_promise
+                                  : id == B_EVENT    ? LIB_event
+                                  : id == B_OBSERVER ? LIB_observer
+                                  : id == B_PARAMS   ? LIB_params
+                                                     : LIB_collection)
+                   : V_NONE;
 }
 
 /* Puts a function behind the others that js_run() calls when the script is over. */
@@ -1576,7 +1610,7 @@ FUNCTION(encode) /* encodeURIComponent(), encodeURI() and escape() */
         }
         if (!escape) {
             if (c == 0xed && (uint8_t)p[1] >= 0xa0) /* half a letter */
-                return throw(vm, E_URI, V_NONE);
+                return js_refuse(vm, E_URI, V_NONE);
             p++;
         } else
             c = js_letter_at(&p);
@@ -1605,7 +1639,7 @@ FUNCTION(decode) /* decodeURIComponent(), decodeURI() and unescape() */
         uint32_t c = *p == '%' && end - from >= digits ? js_hex(&q, digits) : 0;
         if (q - from != digits) {
             if (*p == '%' && !unescape)
-                return throw(vm, E_URI, V_NONE);
+                return js_refuse(vm, E_URI, V_NONE);
             *to++ = *p++;
         } else {
             if (unescape)
@@ -1625,7 +1659,7 @@ FUNCTION(decode) /* decodeURIComponent(), decodeURI() and unescape() */
         uint32_t code = js_letter_at(&p);
         if (code >> 11 == 27 || code > 0x10ffff || js_utf8(code, same) != (uint32_t)(p - from) ||
             memcmp(from, same, (size_t)(p - from)))
-            return throw(vm, E_URI, V_NONE);
+            return js_refuse(vm, E_URI, V_NONE);
     }
     vm->charge += (int32_t)t.n / 8;
     return js_cut(vm, (uint32_t *)(void *)vm->free, all, (uint32_t)(to - all));
@@ -1770,9 +1804,10 @@ static double now(js_vm_t *vm)
     return vm->host->now ? clipped(vm->host->now(vm->of_host)) : (double)NAN;
 }
 
-FUNCTION(now)
+FUNCTION(now) /* Date.now(), and performance.now() since the page began */
 {
-    return js_number(vm, now(vm));
+    const double t = now(vm) - (args[1] == NATIVE(FN_elapsed) ? vm->began : 0);
+    return js_number(vm, t);
 }
 
 FUNCTION(date_parse)
@@ -1804,7 +1839,7 @@ static val_t date_text(js_vm_t *vm, double t, unsigned id)
     const unsigned what = id - FN_date_json;
     const int zone = id >= FN_date_text ? zone_at(vm, t) : 0;
     if (isnan(t))
-        return id == FN_date_iso ? throw(vm, E_DATE, V_NONE)
+        return id == FN_date_iso ? js_refuse(vm, E_DATE, V_NONE)
                : !what           ? V_NULL
                                  : js_string(vm, "Invalid Date", 12);
     parts_of(t + 6e4 * zone, part);
@@ -1941,7 +1976,7 @@ FUNCTION(error_text)
 {
     js_found_t found[2] = {{NAME(A_Error), 0}, {NAME(NAME_EMPTY), 0}};
     if (!is_thing(vm, args[2]))
-        return throw(vm, E_NOT_OBJECT, args[2]);
+        return js_refuse(vm, E_NOT_OBJECT, args[2]);
     for (int i = 0; i < 2; i++) {
         js_lookup(vm, args[2], NAME(i ? A_message : A_name), &found[i]);
         if (vm->step)
@@ -2028,7 +2063,7 @@ FUNCTION(random)
 /* call, apply and $call are part of the machine: see unwrap() in js_run.c. */
 FUNCTION(call)
 {
-    return throw(vm, E_TEXT_CODE, V_NONE);
+    return js_refuse(vm, E_NOT_FUNCTION, args[2]);
 }
 
 /* clang-format off */
@@ -2068,10 +2103,11 @@ static const struct {
 #undef L
     ""
 };
-static const struct { uint16_t at, size, name; } functions[] = {
-#define L(id, name, length, text) {offsetof(__typeof__(library), id), sizeof text - 1, name},
+static const uint16_t functions[] = {
+#define L(id, name, length, text) offsetof(__typeof__(library), id),
 #include "js_library.h"
 #undef L
+    offsetof(__typeof__(library), end)
 };
 
 enum {
@@ -2087,93 +2123,265 @@ static const double doubles[] = {
 
 /* By rising names, as js_object.c looks for one by halves. tests/test_js_run.c checks it. */
 /* tables */
+static const js_fixed_t internal_table[] = {
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_invoke},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_callable},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_cut},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_throw},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_all_keys},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_later},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_exec_from},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_goes_over},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_seek},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_keys},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_settle},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_resolved},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_find},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_walk},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_is_array},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_listen_to},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_wait},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_changed},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_joining},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_find_all},
+    {0, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_iterator},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_quote},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_fire},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_EVENT},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_PAGE},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_begin},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_apply},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_define},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_define_all},
+    {0, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_has_instance},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_create},
+    {0, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_to_primitive},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_fill},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_array_values},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_list},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_min},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_parse_html},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_send},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_has_own},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_NODE},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_copy},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_write},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_FUNCTION},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_put},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_clear},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_PARAMS},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_decode},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_encode},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_entries},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_ITERATOR_PROTO},
+};
 static const js_fixed_t global_table[] = {
     {A_Array, FIXED_BUILTIN, KEY_HIDDEN, B_ARRAY},
     {A_Boolean, FIXED_BUILTIN, KEY_HIDDEN, B_BOOLEAN},
+    {A_Comment, FIXED_ATTRIBUTE, KEY_HIDDEN, FIXED_CLASS + A_n_comment},
+    {A_DOMParser, FIXED_NATIVE, KEY_HIDDEN, FN_parser},
     {A_Date, FIXED_BUILTIN, KEY_HIDDEN, B_DATE},
     {A_Document, FIXED_BUILTIN, KEY_HIDDEN, B_DOCUMENT},
+    {A_DocumentFragment, FIXED_ATTRIBUTE, KEY_HIDDEN, FIXED_CLASS + A_n_fragment},
     {A_Element, FIXED_BUILTIN, KEY_HIDDEN, B_ELEMENT},
     {A_Error, FIXED_BUILTIN, KEY_HIDDEN, B_ERROR},
+    {A_Event, FIXED_BUILTIN, KEY_HIDDEN, B_EVENT},
     {A_Function, FIXED_BUILTIN, KEY_HIDDEN, B_FUNCTION},
+    {A_HTMLCollection, FIXED_BUILTIN, KEY_HIDDEN, B_ARRAY},
     {A_HTMLElement, FIXED_BUILTIN, KEY_HIDDEN, B_ELEMENT},
     {A_Image, FIXED_NATIVE, KEY_HIDDEN, FN_image},
     {A_Infinity, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_INFINITY},
+    {A_IntersectionObserver, FIXED_BUILTIN, KEY_HIDDEN, B_OBSERVER},
     {A_JSON, FIXED_BUILTIN, KEY_HIDDEN, B_JSON},
     {A_Map, FIXED_BUILTIN, KEY_HIDDEN, B_MAP},
     {A_Math, FIXED_BUILTIN, KEY_HIDDEN, B_MATH},
+    {A_MutationObserver, FIXED_BUILTIN, KEY_HIDDEN, B_OBSERVER},
     {A_NaN, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_NAN},
     {A_Node, FIXED_BUILTIN, KEY_HIDDEN, B_NODE},
+    {A_NodeList, FIXED_BUILTIN, KEY_HIDDEN, B_ARRAY},
     {A_Number, FIXED_BUILTIN, KEY_HIDDEN, B_NUMBER},
     {A_Object, FIXED_BUILTIN, KEY_HIDDEN, B_OBJECT},
     {A_Promise, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
     {A_RangeError, FIXED_BUILTIN, KEY_HIDDEN, B_RANGE_ERROR},
     {A_ReferenceError, FIXED_BUILTIN, KEY_HIDDEN, B_REFERENCE_ERROR},
     {A_RegExp, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
+    {A_ResizeObserver, FIXED_BUILTIN, KEY_HIDDEN, B_OBSERVER},
+    {A_SVGElement, FIXED_ATTRIBUTE, KEY_HIDDEN, FIXED_CLASS + A_svg},
     {A_Set, FIXED_BUILTIN, KEY_HIDDEN, B_SET},
     {A_String, FIXED_BUILTIN, KEY_HIDDEN, B_STRING},
     {A_Symbol, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
     {A_SyntaxError, FIXED_BUILTIN, KEY_HIDDEN, B_SYNTAX_ERROR},
+    {A_Text, FIXED_ATTRIBUTE, KEY_HIDDEN, FIXED_CLASS + A_n_text},
     {A_TypeError, FIXED_BUILTIN, KEY_HIDDEN, B_TYPE_ERROR},
+    {A_URL, FIXED_BUILTIN, KEY_HIDDEN, B_URL},
+    {A_URLSearchParams, FIXED_BUILTIN, KEY_HIDDEN, B_PARAMS},
     {A_WeakMap, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_MAP},
     {A_WeakSet, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_SET},
+    {A_addEventListener, FIXED_LIBRARY, KEY_HIDDEN, LIB_listen},
+    {A_alert, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_cancelAnimationFrame, FIXED_NATIVE, KEY_HIDDEN, FN_clear_timeout},
+    {A_clearInterval, FIXED_NATIVE, KEY_HIDDEN, FN_clear_timeout},
+    {A_clearTimeout, FIXED_NATIVE, KEY_HIDDEN, FN_clear_timeout},
+    {A_close, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_console, FIXED_BUILTIN, KEY_HIDDEN, B_BROWSER},
+    {A_customElements, FIXED_BUILTIN, KEY_HIDDEN, B_BROWSER},
     {A_decodeURI, FIXED_NATIVE, KEY_HIDDEN, FN_decode_uri},
     {A_decodeURIComponent, FIXED_NATIVE, KEY_HIDDEN, FN_decode},
+    {A_devicePixelRatio, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
+    {A_dispatchEvent, FIXED_LIBRARY, KEY_HIDDEN, LIB_dispatch},
+    {A_document, FIXED_BUILTIN, KEY_HIDDEN, B_PAGE},
     {A_encodeURI, FIXED_NATIVE, KEY_HIDDEN, FN_encode_uri},
     {A_encodeURIComponent, FIXED_NATIVE, KEY_HIDDEN, FN_encode},
     {A_escape, FIXED_NATIVE, KEY_HIDDEN, FN_escape},
+    {A_focus, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_frames, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
     {A_getComputedStyle, FIXED_NATIVE, KEY_HIDDEN, FN_computed_style},
     {A_globalThis, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
+    {A_history, FIXED_BUILTIN, KEY_HIDDEN, B_BROWSER},
+    {A_innerHeight, FIXED_INT, KEY_HIDDEN | KEY_CONST, 135},
+    {A_innerWidth, FIXED_INT, KEY_HIDDEN | KEY_CONST, 240},
     {A_isFinite, FIXED_NATIVE, KEY_HIDDEN, FN_is_finite},
     {A_isNaN, FIXED_NATIVE, KEY_HIDDEN, FN_is_nan},
+    {A_localStorage, FIXED_BUILTIN, KEY_HIDDEN, B_STORAGE},
+    {A_location, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_location},
+    {A_matchMedia, FIXED_LIBRARY, KEY_HIDDEN, LIB_media},
+    {A_navigator, FIXED_BUILTIN, KEY_HIDDEN, B_BROWSER},
+    {A_open, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_pageXOffset, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_pageYOffset, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_parent, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
     {A_parseFloat, FIXED_NATIVE, KEY_HIDDEN, FN_parse_float},
     {A_parseInt, FIXED_NATIVE, KEY_HIDDEN, FN_parse_int},
+    {A_performance, FIXED_BUILTIN, KEY_HIDDEN, B_BROWSER},
     {A_print, FIXED_NATIVE, KEY_HIDDEN, FN_print},
     {A_queueMicrotask, FIXED_LIBRARY, KEY_HIDDEN, LIB_soon},
+    {A_removeEventListener, FIXED_LIBRARY, KEY_HIDDEN, LIB_unlisten},
+    {A_requestAnimationFrame, FIXED_NATIVE, KEY_HIDDEN, FN_frame},
+    {A_screen, FIXED_BUILTIN, KEY_HIDDEN, B_BROWSER},
+    {A_scrollBy, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_scrollTo, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_scrollX, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_scrollY, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_self, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
+    {A_sessionStorage, FIXED_BUILTIN, KEY_HIDDEN, B_STORAGE},
+    {A_setInterval, FIXED_NATIVE, KEY_HIDDEN, FN_set_interval},
+    {A_setTimeout, FIXED_NATIVE, KEY_HIDDEN, FN_set_timeout},
+    {A_top, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
     {A_unescape, FIXED_NATIVE, KEY_HIDDEN, FN_unescape},
     {A_window, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
 };
-static const js_fixed_t internal_table[] = {
-    {A_d_Iterator, FIXED_BUILTIN, KEY_HIDDEN, B_ITERATOR_PROTO},
-    {A_d_Promise, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
-    {A_d_RegExp, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
-    {A_d_apply, FIXED_NATIVE, KEY_HIDDEN, FN_apply},
-    {A_d_begin, FIXED_LIBRARY, KEY_HIDDEN, LIB_begin},
-    {A_d_call, FIXED_NATIVE, KEY_HIDDEN, FN_invoke},
-    {A_d_clear, FIXED_LIBRARY, KEY_HIDDEN, LIB_clear},
-    {A_d_define, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
-    {A_d_defineAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_define_all},
-    {A_d_defineProperty, FIXED_NATIVE, KEY_HIDDEN, FN_define},
-    {A_d_exec, FIXED_NATIVE, KEY_HIDDEN, FN_exec_from},
-    {A_d_fill, FIXED_NATIVE, KEY_HIDDEN, FN_fill},
-    {A_d_find, FIXED_NATIVE, KEY_HIDDEN, FN_find},
-    {A_d_findAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_find_all},
-    {A_d_global, FIXED_NATIVE, KEY_HIDDEN, FN_goes_over},
-    {A_d_hasInstance, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_has_instance},
-    {A_d_isArray, FIXED_NATIVE, KEY_HIDDEN, FN_is_array},
-    {A_d_iterator, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_iterator},
-    {A_d_join, FIXED_NATIVE, KEY_HIDDEN, FN_joining},
-    {A_d_keys, FIXED_NATIVE, KEY_HIDDEN, FN_all_keys},
-    {A_d_later, FIXED_NATIVE, KEY_HIDDEN, FN_later},
-    {A_d_list, FIXED_LIBRARY, KEY_HIDDEN, LIB_list},
-    {A_d_make, FIXED_NATIVE, KEY_HIDDEN, FN_create},
-    {A_d_min, FIXED_NATIVE, KEY_HIDDEN, FN_min},
-    {A_d_object, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
-    {A_d_ownKeys, FIXED_NATIVE, KEY_HIDDEN, FN_keys},
-    {A_d_pad, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad},
-    {A_d_parse, FIXED_NATIVE, KEY_HIDDEN, FN_parse_html},
-    {A_d_put, FIXED_LIBRARY, KEY_HIDDEN, LIB_put},
-    {A_d_quote, FIXED_NATIVE, KEY_HIDDEN, FN_quote},
-    {A_d_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
-    {A_d_resolve, FIXED_LIBRARY, KEY_HIDDEN, LIB_resolved},
-    {A_d_seek, FIXED_LIBRARY, KEY_HIDDEN, LIB_seek},
-    {A_d_settle, FIXED_LIBRARY, KEY_HIDDEN, LIB_settle},
-    {A_d_slice, FIXED_NATIVE, KEY_HIDDEN, FN_cut},
-    {A_d_throw, FIXED_NATIVE, KEY_HIDDEN, FN_throw},
-    {A_d_toPrimitive, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_to_primitive},
-    {A_d_values, FIXED_NATIVE, KEY_HIDDEN, FN_array_values},
-    {A_d_wait, FIXED_LIBRARY, KEY_HIDDEN, LIB_wait},
-    {A_d_walk, FIXED_LIBRARY, KEY_HIDDEN, LIB_walk},
-    {A_d_window, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
+static const js_fixed_t event_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_Event},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_EVENT_PROTO},
+};
+static const js_fixed_t event_proto_table[] = {
+    {A_bubbles, FIXED_INT, KEY_HIDDEN, 0},
+    {A_cancelable, FIXED_INT, KEY_HIDDEN, 0},
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_EVENT},
+    {A_defaultPrevented, FIXED_INT, KEY_HIDDEN, 0},
+    {A_detail, FIXED_INT, KEY_HIDDEN, 0},
+    {A_initCustomEvent, FIXED_LIBRARY, KEY_HIDDEN, LIB_init_event},
+    {A_initEvent, FIXED_LIBRARY, KEY_HIDDEN, LIB_init_event},
+    {A_preventDefault, FIXED_LIBRARY, KEY_HIDDEN, LIB_prevent},
+    {A_stopImmediatePropagation, FIXED_LIBRARY, KEY_HIDDEN, LIB_stop_all},
+    {A_stopPropagation, FIXED_LIBRARY, KEY_HIDDEN, LIB_stop},
+    {A_timeStamp, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+};
+static const js_fixed_t observer_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_IntersectionObserver},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_OBSERVER_PROTO},
+};
+static const js_fixed_t observer_proto_table[] = {
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_OBSERVER},
+    {A_disconnect, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_observe, FIXED_LIBRARY, KEY_HIDDEN, LIB_observe},
+    {A_unobserve, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+};
+static const js_fixed_t browser_table[] = {
+    {A_availHeight, FIXED_INT, KEY_HIDDEN | KEY_CONST, 135},
+    {A_availWidth, FIXED_INT, KEY_HIDDEN | KEY_CONST, 240},
+    {A_debug, FIXED_NATIVE, KEY_HIDDEN, FN_print},
+    {A_define, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_error, FIXED_NATIVE, KEY_HIDDEN, FN_print},
+    {A_get, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_getEntriesByType, FIXED_LIBRARY, KEY_HIDDEN, LIB_none},
+    {A_height, FIXED_INT, KEY_HIDDEN | KEY_CONST, 135},
+    {A_info, FIXED_NATIVE, KEY_HIDDEN, FN_print},
+    {A_language, FIXED_NAME, KEY_HIDDEN, A_en},
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
+    {A_log, FIXED_NATIVE, KEY_HIDDEN, FN_print},
+    {A_mark, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_maxTouchPoints, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_measure, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_now, FIXED_NATIVE, KEY_HIDDEN, FN_elapsed},
+    {A_pushState, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_replaceState, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_userAgent, FIXED_NAME, KEY_HIDDEN, A_SumiBrowser},
+    {A_warn, FIXED_NATIVE, KEY_HIDDEN, FN_print},
+    {A_whenDefined, FIXED_LIBRARY, KEY_HIDDEN, LIB_wait},
+    {A_width, FIXED_INT, KEY_HIDDEN | KEY_CONST, 240},
+};
+static const js_fixed_t storage_table[] = {
+    {A_clear, FIXED_LIBRARY, KEY_HIDDEN, LIB_clear_items},
+    {A_getItem, FIXED_LIBRARY, KEY_HIDDEN, LIB_get_item},
+    {A_key, FIXED_LIBRARY, KEY_HIDDEN, LIB_key_at},
+    {A_length, FIXED_LIBRARY, KEY_HIDDEN | KEY_PAIR | KEY_CONST, LIB_items},
+    {A_removeItem, FIXED_LIBRARY, KEY_HIDDEN, LIB_remove_item},
+    {A_setItem, FIXED_LIBRARY, KEY_HIDDEN, LIB_set_item},
+};
+static const js_fixed_t location_table[] = {
+    {A_assign, FIXED_NATIVE, KEY_HIDDEN, FN_go},
+    {A_reload, FIXED_NATIVE, KEY_HIDDEN, FN_reload},
+    {A_replace, FIXED_NATIVE, KEY_HIDDEN, FN_go},
+};
+static const js_fixed_t url_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 1},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_URL},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_URL_PROTO},
+};
+static const js_fixed_t url_proto_table[] = {
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_URL},
+    {A_hash, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_hash},
+    {A_host, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_host},
+    {A_hostname, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_hostname},
+    {A_href, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_href},
+    {A_origin, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_origin},
+    {A_pathname, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_pathname},
+    {A_port, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_port},
+    {A_protocol, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_protocol},
+    {A_search, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_search_part},
+    {A_searchParams, FIXED_LIBRARY, KEY_HIDDEN | KEY_PAIR | KEY_CONST, LIB_params_of},
+    {A_toJSON, FIXED_NATIVE, KEY_HIDDEN, FN_href_text},
+    {A_toString, FIXED_NATIVE, KEY_HIDDEN, FN_href_text},
+};
+static const js_fixed_t params_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_URLSearchParams},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_PARAMS_PROTO},
+};
+static const js_fixed_t params_proto_table[] = {
+    {A_append, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_append},
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_PARAMS},
+    {A_delete, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_remove},
+    {A_entries, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_pairs},
+    {A_forEach, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_each},
+    {A_get, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_get},
+    {A_getAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_get_all},
+    {A_has, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_has},
+    {A_keys, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_keys},
+    {A_set, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_set},
+    {A_toString, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_text},
+    {A_values, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_values},
+    {A_symbol_iterator, FIXED_LIBRARY, KEY_HIDDEN, LIB_params_pairs},
 };
 static const js_fixed_t math_table[] = {
     {'E', FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_E},
@@ -2541,6 +2749,7 @@ static const js_fixed_t node_table[] = {
     {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_NODE_PROTO},
 };
 static const js_fixed_t node_proto_table[] = {
+    {A_addEventListener, FIXED_LIBRARY, KEY_HIDDEN, LIB_listen},
     {A_after, FIXED_NATIVE, KEY_HIDDEN, FN_after},
     {A_append, FIXED_NATIVE, KEY_HIDDEN, FN_append},
     {A_appendChild, FIXED_NATIVE, KEY_HIDDEN, FN_append_child},
@@ -2548,9 +2757,11 @@ static const js_fixed_t node_proto_table[] = {
     {A_childNodes, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_child_nodes},
     {A_children, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_children},
     {A_cloneNode, FIXED_NATIVE, KEY_HIDDEN, FN_clone_node},
+    {A_compareDocumentPosition, FIXED_NATIVE, KEY_HIDDEN, FN_compare_position},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_NODE},
     {A_contains, FIXED_NATIVE, KEY_HIDDEN, FN_contains},
     {A_data, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_text},
+    {A_dispatchEvent, FIXED_LIBRARY, KEY_HIDDEN, LIB_dispatch},
     {A_firstChild, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_first_child},
     {A_firstElementChild, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_first_element},
     {A_getElementById, FIXED_NATIVE, KEY_HIDDEN, FN_by_id},
@@ -2568,16 +2779,17 @@ static const js_fixed_t node_proto_table[] = {
     {A_nodeName, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_node_name},
     {A_nodeType, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_node_type},
     {A_nodeValue, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_text},
+    {A_ownerDocument, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_owner},
     {A_parentElement, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_parent_element},
     {A_parentNode, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_parent},
     {A_prepend, FIXED_NATIVE, KEY_HIDDEN, FN_prepend},
-    {A_previousElementSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST,
-     FN_previous_element},
+    {A_previousElementSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_previous_element},
     {A_previousSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_previous_sibling},
     {A_querySelector, FIXED_NATIVE, KEY_HIDDEN, FN_query},
     {A_querySelectorAll, FIXED_NATIVE, KEY_HIDDEN, FN_query_all},
     {A_remove, FIXED_NATIVE, KEY_HIDDEN, FN_remove_node},
     {A_removeChild, FIXED_NATIVE, KEY_HIDDEN, FN_remove_child},
+    {A_removeEventListener, FIXED_LIBRARY, KEY_HIDDEN, LIB_unlisten},
     {A_replaceChild, FIXED_NATIVE, KEY_HIDDEN, FN_replace_child},
     {A_replaceChildren, FIXED_NATIVE, KEY_HIDDEN, FN_replace_children},
     {A_replaceWith, FIXED_NATIVE, KEY_HIDDEN, FN_replace_with},
@@ -2592,32 +2804,59 @@ static const js_fixed_t element_table[] = {
 static const js_fixed_t element_proto_table[] = {
     {A_alt, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_alt},
     {A_async, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_async},
+    {A_attributes, FIXED_LIBRARY, KEY_HIDDEN | KEY_PAIR | KEY_CONST, LIB_attributes},
+    {A_blur, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
     {A_checked, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_checked},
     {A_classList, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_classes},
     {A_className, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_class},
+    {A_click, FIXED_LIBRARY, KEY_HIDDEN, LIB_click},
+    {A_clientHeight, FIXED_INT, KEY_HIDDEN | KEY_CONST, 135},
+    {A_clientWidth, FIXED_INT, KEY_HIDDEN | KEY_CONST, 240},
     {A_closest, FIXED_NATIVE, KEY_HIDDEN, FN_closest},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_ELEMENT},
     {A_content, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_content},
     {A_dataset, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_dataset},
     {A_defer, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_defer},
     {A_disabled, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_disabled},
+    {A_focus, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
     {A_getAttribute, FIXED_NATIVE, KEY_HIDDEN, FN_get_attribute},
+    {A_getAttributeNames, FIXED_NATIVE, KEY_HIDDEN, FN_attribute_names},
+    {A_getBoundingClientRect, FIXED_LIBRARY, KEY_HIDDEN, LIB_box},
     {A_hasAttribute, FIXED_NATIVE, KEY_HIDDEN, FN_has_attribute},
+    {A_hash, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_hash},
     {A_hidden, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_hidden},
-    {A_href, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_href},
+    {A_host, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_host},
+    {A_hostname, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_hostname},
+    {A_href, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_href},
     {A_htmlFor, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_for},
     {A_id, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_id},
     {A_innerHTML, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_html},
+    {A_insertAdjacentElement, FIXED_LIBRARY, KEY_HIDDEN, LIB_adjacent},
+    {A_insertAdjacentHTML, FIXED_LIBRARY, KEY_HIDDEN, LIB_adjacent},
     {A_matches, FIXED_NATIVE, KEY_HIDDEN, FN_matches},
     {A_name, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_name},
+    {A_offsetHeight, FIXED_INT, KEY_HIDDEN | KEY_CONST, 135},
+    {A_offsetLeft, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_offsetTop, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_offsetWidth, FIXED_INT, KEY_HIDDEN | KEY_CONST, 240},
     {A_outerHTML, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_outer_html},
+    {A_pathname, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_pathname},
     {A_placeholder, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_placeholder},
+    {A_port, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_port},
+    {A_protocol, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_protocol},
     {A_rel, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_rel},
     {A_removeAttribute, FIXED_NATIVE, KEY_HIDDEN, FN_remove_attribute},
+    {A_scrollHeight, FIXED_INT, KEY_HIDDEN | KEY_CONST, 135},
+    {A_scrollIntoView, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_scrollLeft, FIXED_INT, KEY_HIDDEN, 0},
+    {A_scrollTop, FIXED_INT, KEY_HIDDEN, 0},
+    {A_scrollWidth, FIXED_INT, KEY_HIDDEN | KEY_CONST, 240},
+    {A_search, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_search_part},
     {A_selected, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, NATIVE_ID + 1 + A_selected},
     {A_setAttribute, FIXED_NATIVE, KEY_HIDDEN, FN_set_attribute},
     {A_src, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_src},
     {A_style, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_style},
+    {A_submit, FIXED_NATIVE, KEY_HIDDEN, FN_submit},
     {A_target, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_target},
     {A_title, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_title},
     {A_type, FIXED_ATTRIBUTE, KEY_HIDDEN | KEY_PAIR, A_type},
@@ -2631,16 +2870,30 @@ static const js_fixed_t document_table[] = {
 static const js_fixed_t document_proto_table[] = {
     {A_activeElement, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_body},
     {A_body, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_body},
+    {A_close, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_DOCUMENT},
     {A_createComment, FIXED_NATIVE, KEY_HIDDEN, FN_create_comment},
     {A_createDocumentFragment, FIXED_NATIVE, KEY_HIDDEN, FN_create_fragment},
     {A_createElement, FIXED_NATIVE, KEY_HIDDEN, FN_create_element},
     {A_createElementNS, FIXED_NATIVE, KEY_HIDDEN, FN_create_in_space},
+    {A_createEvent, FIXED_LIBRARY, KEY_HIDDEN, LIB_create_event},
+    {A_createHTMLDocument, FIXED_NATIVE, KEY_HIDDEN, FN_new_document},
     {A_createTextNode, FIXED_NATIVE, KEY_HIDDEN, FN_create_text},
     {A_currentScript, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_current_script},
+    {A_defaultView, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
     {A_documentElement, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_document_element},
     {A_head, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_head},
+    {A_implementation, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_owner},
+    {A_importNode, FIXED_LIBRARY, KEY_HIDDEN, LIB_import_node},
+    {A_location, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR, FN_location},
+    {A_open, FIXED_NATIVE, KEY_HIDDEN, FN_nothing},
+    {A_parseFromString, FIXED_NATIVE, KEY_HIDDEN, FN_parse_document},
     {A_readyState, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_ready_state},
+    {A_referrer, FIXED_NAME, KEY_HIDDEN, NAME_EMPTY},
+    {A_title, FIXED_LIBRARY, KEY_HIDDEN | KEY_PAIR, LIB_title},
+    {A_visibilityState, FIXED_NAME, KEY_HIDDEN, A_visible},
+    {A_write, FIXED_LIBRARY, KEY_HIDDEN, LIB_write_all},
+    {A_writeln, FIXED_LIBRARY, KEY_HIDDEN, LIB_write_all},
 };
 static const js_fixed_t style_proto_table[] = {
     {A_getPropertyValue, FIXED_NATIVE, KEY_HIDDEN, FN_get_property},
@@ -2759,6 +3012,14 @@ static const struct {
     [B_DOCUMENT_PROTO] = {T(document_proto), B_NODE_PROTO, -1},
     [B_STYLE_PROTO] = {T(style_proto), B_OBJECT_PROTO, -1},
     [B_CLASSES_PROTO] = {T(classes_proto), B_OBJECT_PROTO, -1},
+    PAIR(B_EVENT, event, B_FUNCTION_PROTO, FN_event),
+    PAIR(B_OBSERVER, observer, B_FUNCTION_PROTO, FN_observer),
+    [B_BROWSER] = {T(browser), B_OBJECT_PROTO, -1},
+    [B_STORAGE] = {T(storage), B_OBJECT_PROTO, -1},
+    PAIR(B_URL, url, B_FUNCTION_PROTO, FN_url),
+    PAIR(B_PARAMS, params, B_FUNCTION_PROTO, FN_params),
+    [B_LOCATION] = {T(location), B_URL_PROTO, -1},
+    [B_PAGE] = {nothing_table, 0, B_OBJECT_PROTO, -1}, /* or the document of a page */
 };
 /* clang-format on */
 
@@ -2794,7 +3055,8 @@ val_t js_fixed_value(js_vm_t *vm, const js_fixed_t *f)
     case FIXED_NAME:
         return NAME(f->value);
     case FIXED_ATTRIBUTE:
-        return NATIVE(FN_reflect) | (val_t)f->value << REFLECT_SHIFT;
+        return NATIVE(f->value >= FIXED_CLASS ? FN_node : FN_reflect) |
+               (val_t)(f->value % FIXED_CLASS) << REFLECT_SHIFT;
     default:
         return NAME(f->value) | V_SYMBOL;
     }
@@ -2807,22 +3069,28 @@ js_source_t js_library(void)
     return (js_source_t){.src = (const char *)&library, .size = offsetof(__typeof__(library), end)};
 }
 
+/* As a table has it, where the name of an internal one is 0. */
 uint32_t js_library_name(uint32_t id)
 {
-    return functions[id].name;
+    for (unsigned i = 0; i < JS_BUILTINS; i++) {
+        uint32_t n;
+        for (const js_fixed_t *f = js_fixed(i, &n); n--; f++)
+            if (f->what == FIXED_LIBRARY && f->value == id && f->name)
+                return f->name;
+    }
+    return NAME_EMPTY;
 }
 
-static val_t library_info(js_vm_t *vm, uint32_t id, uint32_t name, unsigned more)
+static val_t library_info(js_vm_t *vm, uint32_t id, unsigned name, unsigned more)
 {
-    uint32_t at = functions[id].at;
-    return js_info(vm, at, at + functions[id].size, F_METHOD, name, more | INFO_STRICT);
+    return js_info(vm, functions[id], functions[id + 1] - 1u, F_METHOD, name, more | INFO_STRICT);
 }
 
 val_t js_library_info(js_vm_t *vm, uint32_t id)
 {
     val_t *at = &cell(vm, vm->root[ROOT_LIBRARY])[1 + id];
     if (!*at)
-        *at = library_info(vm, id, functions[id].name, 0);
+        *at = library_info(vm, id, js_library_name(id), 0);
     return *at;
 }
 

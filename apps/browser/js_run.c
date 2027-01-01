@@ -19,9 +19,9 @@ bool js_dead(js_vm_t *vm, const char *why)
 
 static uint32_t copy_text(char *out, uint32_t n, const char *from, uint32_t size)
 {
-    size = size < n ? size : n;
-    while (size && size < n && (from[size] & 0xc0) == 0x80) /* not in the middle of a letter */
-        size--;
+    if (size > n)
+        for (size = n; size && (from[size] & 0xc0) == 0x80; size--)
+            ; /* not in the middle of a letter */
     memcpy(out, from, size);
     return size;
 }
@@ -82,6 +82,12 @@ bool js_throw(js_vm_t *vm, int error, val_t what)
     while (error--)
         text += strlen(text) + 1;
     return js_throw_text(vm, B_TYPE_ERROR + 2 * (unsigned)(*text - '0'), text + 1, what);
+}
+
+val_t js_refuse(js_vm_t *vm, int error, val_t what)
+{
+    js_throw(vm, error, what);
+    return V_NONE;
 }
 
 static bool is_strict(const js_vm_t *vm)
@@ -552,10 +558,14 @@ static bool fits(js_vm_t *vm, unsigned flags, val_t *this)
         return is_nullish(*this) ? js_throw(vm, E_NOT_THIS, *this) : js_to_string(vm, this);
     if (flags & THIS_TEXT && is_string(vm, *this)) /* js_replace put the result there. */
         return true;
-    if (!is_array(vm, *this)) /* What is only like an array is copied first. */
-        return is_thing(vm, *this) && !(flags & THIS_CHANGES)
-                   ? js_replace(vm, this, LIB_list, V_UNDEFINED)
-                   : js_throw(vm, E_NOT_THIS, *this);
+    if (!is_array(vm, *this)) { /* What is only like an array is copied first. */
+        if (is_thing(vm, *this) && !(flags & THIS_CHANGES))
+            return js_replace(vm, this, LIB_list, V_UNDEFINED);
+        if (!is_thing(vm, *this) || this[-1] != NATIVE(FN_push))
+            return js_throw(vm, E_NOT_THIS, *this);
+        this[-1] = (val_t)LIB_push_on << 8 | V_LIBRARY; /* as jQuery does, see become() */
+        return false;
+    }
     return !(flags & THIS_CHANGES && *cell(vm, *this) & HEAD_BIT) ||
            js_throw(vm, E_NOT_EXTENSIBLE, V_UNDEFINED);
 }
@@ -1436,6 +1446,9 @@ static bool instance_of(js_vm_t *vm)
     js_found_t found = {V_NONE, 0};
     if (!is_thing(vm, f))
         return js_throw(vm, E_INSTANCEOF, V_NONE);
+    if ((f & ((1 << REFLECT_SHIFT) - 1)) == NATIVE(FN_node)) /* HTMLInputElement and the like */
+        return done(vm, 2, BOOL(is_kind(vm, v, C_NODE) && node_tag(vm, v) == f >> REFLECT_SHIFT),
+                    1);
     if (js_lookup(vm, f, NAME(A_symbol_has_instance) | V_SYMBOL, &found)) {
         sp[1] = V_UNDEFINED;
         vm->sp -= 2;
@@ -2543,6 +2556,7 @@ js_vm_t *js_start(void *block, size_t size, const js_host_t *host, void *of_host
     for (unsigned i = 0; i < ROOT_BUILTIN; i++)
         vm->root[i] = V_UNDEFINED;
     vm->root[ROOT_NAMES] = V_NONE;
+    vm->root[ROOT_ADDRESS] = NAME(NAME_EMPTY);
     if (!js_names_start(vm))
         return NULL;
     vm->root[ROOT_LIBRARY] = from_cell(vm, js_cell(vm, C_VALUES, LIBS));
@@ -2571,13 +2585,17 @@ bool js_load(js_vm_t *vm, const char *src, size_t size, bool module)
     return true;
 }
 
+enum { CALL_ROOM = 64 }; /* for what begins on an empty stack */
+
 /* The first call, of a whole script. */
 static bool begin(js_vm_t *vm)
 {
     if (vm->sp == vm->top) {
         const js_source_t *s = &vm->source[vm->next];
-        val_t info = js_info(vm, (uint32_t)vm->next << 24, s->size, 0, NAME_EMPTY,
-                             s->module ? INFO_MODULE | INFO_STRICT : INFO_SCRIPT);
+        val_t info = !js_room(vm, CALL_ROOM)
+                         ? V_NONE
+                         : js_info(vm, (uint32_t)vm->next << 24, s->size, 0, NAME_EMPTY,
+                                   s->module ? INFO_MODULE | INFO_STRICT : INFO_SCRIPT);
         if (!info)
             return false;
         vm->sp -= 2;
@@ -2591,13 +2609,11 @@ static bool begin(js_vm_t *vm)
     return true;
 }
 
-enum { CALL_ROOM = 64 };
-
 bool js_begin(js_vm_t *vm, val_t f, val_t a, val_t b)
 {
     if (!js_room(vm, CALL_ROOM))
         return false;
-    vm->sp -= 4;
+    vm->sp = vm->top - 4;
     vm->sp[3] = V_UNDEFINED;
     vm->sp[2] = f;
     vm->sp[1] = a;
@@ -2635,8 +2651,12 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
                 return JS_RAN;
             end = RUN_TROUBLE;
         }
-        if (end == RUN_DONE)
+        if (end == RUN_DONE) {
             forget_calls(vm);
+            if (vm->asked)
+                vm->prevented = vm->root[ROOT_RESULT] == V_FALSE;
+            vm->asked = false;
+        }
         if (end != RUN_TROUBLE) {
             if (vm->steps < vm->charge)
                 return JS_PAUSED;
@@ -2648,9 +2668,12 @@ js_state_t js_run(js_vm_t *vm, uint32_t steps)
             step = vm->step == STEP_ROOM ? STEP_ROOM : STEP_CALLED;
         if (step == STEP_CALLED || (step == STEP_ROOM && js_make_room(vm)))
             continue;
+        /* Without memory only this one script or function ends. What did not even begin would be
+         * the first thing again the next time. */
+        const bool stuck = step != STEP_THROW && !vm->fp && !vm->next;
         vm->step = step == STEP_THROW ? STEP_THROW : STEP_DEAD;
         forget_calls(vm);
-        return JS_FAILED;
+        return stuck ? JS_DEAD : JS_FAILED;
     }
 }
 

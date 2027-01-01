@@ -16,7 +16,7 @@ function (v, hint) {
         if (!$object(r)) return r
     } else for (let i = 0; i < 2; i++) {
         const f = (hint === 'string') === !i ? v.toString : v.valueOf;
-        if (typeof f === 'function') {
+        if ($callable(f)) {
             const r = $call(f, v);
             if (!$object(r)) return r
         }
@@ -99,7 +99,7 @@ function (v) {
 //: bind A_bind 1
 function (o, ...a) {
     const f = this;
-    if (typeof f !== 'function') $throw(E_NOT_FUNCTION, f);
+    if (!$callable(f)) $throw(E_NOT_FUNCTION, f);
     return function (...b) {
         if (new.target) return new f(...a, ...b);
         return $call($apply, f, o, a.length ? [...a, ...b] : b)
@@ -140,6 +140,13 @@ function (o, ...from) {
     return o
 }
 
+// push() on what is only like an array
+//: push_on A_push 1
+function (...a) {
+    let n = this.length >>> 0;
+    for (let i = 0; i < a.length; i++) this[n++] = a[i];
+    return this.length = n
+}
 //: for_each A_forEach 1
 function (f, o) {
     for (let i = 0; i < this.length; i++) if (i in this) $call(f, o, this[i], i, this)
@@ -175,7 +182,7 @@ function (f, v) {
 // What replace() and replaceAll() do.
 //: swap A_d_replace 4
 function (text, what, to, all) {
-    const s = `${text}`, over = $global(what), call = typeof to === 'function';
+    const s = `${text}`, over = $global(what), call = $callable(to);
     if (over == null) what = `${what}`;
     else all = over;
     if (!call) to = `${to}`;
@@ -340,11 +347,11 @@ function (to) {return this < `${to}` ? -1 : +(this > `${to}`)}
 // A replacer can be a function or a list of keys.
 //: stringify A_stringify 3
 function (v, f, gap) {
-    const around = [], call = typeof f === 'function';
+    const around = [], call = $callable(f);
     gap = typeof gap === 'number' ? $slice('          ', 0, gap) : gap ? $slice(gap, 0, 10) : '';
     const one = (o, k, before) => {
         let v = o[k];
-        if (v != null && typeof v.toJSON === 'function') v = v.toJSON(k);
+        if (v != null && $callable(v.toJSON)) v = v.toJSON(k);
         if (call) v = $call(f, o, k, v);
         if (typeof v === 'string') return $quote(v);
         if (typeof v === 'number') return v - v === 0 ? `${v}` : 'null';
@@ -439,7 +446,7 @@ function (f, o) {for (const e of $walk(this, 2)) $call(f, o, e[1], e[0], this)}
 // A promise waits with what is to run then, and has a state: 1 for a value, 2 for an error.
 //: promise A_Promise 1
 function (f) {
-    if (typeof f !== 'function') $throw(E_NOT_FUNCTION, f);
+    if (!$callable(f)) $throw(E_NOT_FUNCTION, f);
     this.#$w = [];
     $begin(this, f)
 }
@@ -458,10 +465,10 @@ function (p, f, o) {
 }
 //: settle A_d_settle 3
 function (p, state, v) {
-    if (state < 2 && v !== null && (typeof v === 'object' || typeof v === 'function'))
+    if (state < 2 && $object(v))
         try {
             const f = v === p ? $throw(E_CYCLIC) : v.then;
-            if (typeof f === 'function') return $later(() => $begin(p, f, v))
+            if ($callable(f)) return $later(() => $begin(p, f, v))
         } catch (e) {
             state = 2;
             v = e
@@ -483,7 +490,7 @@ function (ok, no) {
     const p = $wait(), all = this.#$w, job = () => {
         let state = this.#$s, v = this.#$v;
         const f = state < 2 ? ok : no;
-        if (typeof f === 'function')
+        if ($callable(f))
             try {
                 v = f(v);
                 state = 1
@@ -556,3 +563,178 @@ function (n) {
         s += s
     }
 }
+
+// Events. What listens to something is in a list of it: type, function, whether on the way down,
+// whether once.
+//: listen_to A_d_listen 5
+function (t, type, f, o, add) {
+    const down = !!o && (o === true || !!o.capture);
+    t = t || $window;
+    const all = (t.#$e || []).filter((v, i, a) => (i -= i % 4, a[i] !== type || a[i + 1] !== f || a[i + 2] !== down));
+    if (add && f) all.push(type, f, down, !!o && o.once);
+    t.#$e = all
+}
+//: listen A_addEventListener 2
+function (type, f, o) {$listen(this, type, f, o, true)}
+//: unlisten A_removeEventListener 2
+function (type, f, o) {$listen(this, type, f, o)}
+
+// Tells `t` and all above it. What fails in one of them is an error of its own.
+//: fire A_d_fire 2
+function (t, e) {
+    const path = [], on = `on${e.type}`;
+    for (let n = t; n; n = n.parentNode || (n === $document && $window)) path[path.length] = n;
+    e.target = t;
+    e.#$s = 0;
+    for (let i = 1 - path.length; i < (e.bubbles ? path.length : 1) && !e.#$s; i++) {
+        const n = path[i < 0 ? -i : i], all = [...n.#$e || []], has = i ? n : path[1] ? n : n === $window ? $document.body : n;
+        let own = n[on];
+        if (i >= 0) {
+            if (!$callable(own)) own = has && has.getAttribute && (own = has.getAttribute(on)) ? $Function('event', own) : 0;
+            if (own) all.push(e.type, own, false)
+        }
+        e.currentTarget = n;
+        for (let j = 0; j < all.length && e.#$s < 2; j += 4) if (all[j] === e.type && (!i || all[j + 2] === i < 0)) {
+            const f = all[j + 1];
+            if (all[j + 3]) $listen(n, e.type, f, all[j + 2]);
+            try {
+                if (($callable(f) ? $call(f, n, e) : f.handleEvent(e)) === false && f === own) e.preventDefault()
+            } catch (x) {
+                $later(() => {throw x})
+            }
+        }
+    }
+    return !e.defaultPrevented
+}
+//: dispatch A_dispatchEvent 1
+function (e) {return $fire(this || $window, e)}
+// What the page itself and the browser tell
+//: send A_d_send 2
+function (t, type) {
+    const up = type !== 'load' && type !== 'error';
+    return $fire(t, new $Event(type, {bubbles: up, cancelable: up}))
+}
+//: click A_click 0
+function () {$send(this, 'click')}
+//: event A_Event 1
+function (type, o) {
+    this.type = type;
+    if (o) $copy(this, o)
+}
+//: init_event A_initEvent 1
+function (type, up, stops, detail) {
+    this.type = type;
+    this.bubbles = up;
+    this.cancelable = stops;
+    this.detail = detail
+}
+//: create_event A_createEvent 1
+function () {return new $Event('')}
+//: prevent A_preventDefault 0
+function () {if (this.cancelable) this.defaultPrevented = true}
+//: stop A_stopPropagation 0
+function () {this.#$s = 1}
+//: stop_all A_stopImmediatePropagation 0
+function () {this.#$s = 2}
+
+// What an element that comes into view does can be done at once. The observers of changes, which
+// give options, hear nothing.
+//: observer A_IntersectionObserver 1
+function (f) {this.#$f = f}
+//: observe A_observe 1
+function (t, o) {if (!o) $later(() => this.#$f([{target: t, isIntersecting: true, intersectionRatio: 1}], this))}
+
+// localStorage and sessionStorage are one object, for as long as the page is there.
+//: get_item A_getItem 1
+function (k) {return $own(this, k) ? this[k] : null}
+//: set_item A_setItem 2
+function (k, v) {this[k] = `${v}`}
+//: remove_item A_removeItem 1
+function (k) {delete this[k]}
+//: clear_items A_clear 0
+function () {for (const k of $ownKeys(this)) delete this[k]}
+//: key_at A_key 1
+function (i) {return $ownKeys(this)[i]}
+//: items A_length 0
+function () {return $ownKeys(this).length}
+
+// URLSearchParams has a list of pairs, and the URL that it belongs to, if there is one.
+//: params A_URLSearchParams 0
+function (v) {
+    let all = [];
+    if ($object(v)) all = [...v[$iterator] ? v : $entries(v)].map(e => [`${e[0]}`, `${e[1]}`]);
+    else if (v != null) for (const e of `${v}`.split('&')) {
+        const text = all.length || e[0] !== '?' ? e : $slice(e, 1), [k, ...v] = text.split('=').map(s => $decode(s.replaceAll('+', ' ')));
+        if (text) all.push([k, v.join('=')])
+    }
+    this.#$p = all
+}
+//: params_of A_searchParams 0
+function () {
+    const p = new $URLSearchParams(this.search);
+    p.#$u = this;
+    return p
+}
+//: params_set A_set 2
+function (k, v) {
+    const all = this.#$p, e = all.find(e => e[0] === k);
+    if (e) this.#$p = all.filter(x => x === e || x[0] !== k), e[1] = `${v}`;
+    else all.push([`${k}`, `${v}`]);
+    $changed(this)
+}
+//: params_append A_append 2
+function (k, v) {
+    this.#$p.push([`${k}`, `${v}`]);
+    $changed(this)
+}
+//: params_remove A_delete 1
+function (k) {
+    this.#$p = this.#$p.filter(e => e[0] !== k);
+    $changed(this)
+}
+//: params_changed A_d_changed 1
+function (p) {if (p.#$u) p.#$u.search = p}
+//: params_get A_get 1
+function (k) {
+    const e = this.#$p.find(e => e[0] === k);
+    return e ? e[1] : null
+}
+//: params_get_all A_getAll 1
+function (k) {return this.#$p.filter(e => e[0] === k).map(e => e[1])}
+//: params_has A_has 1
+function (k) {return this.#$p.some(e => e[0] === k)}
+//: params_each A_forEach 1
+function (f, o) {this.#$p.forEach(e => $call(f, o, e[1], e[0], this))}
+//: params_pairs A_entries 0
+function () {return this.#$p.values()}
+//: params_keys A_keys 0
+function () {return this.#$p.map(e => e[0]).values()}
+//: params_values A_values 0
+function () {return this.#$p.map(e => e[1]).values()}
+//: params_text A_toString 0
+function () {return this.#$p.map(e => e.map(s => $encode(s).replaceAll('%20', '+')).join('=')).join('&')}
+
+//: attributes A_attributes 0
+function () {return this.getAttributeNames().map(k => ({name: k, nodeName: k, value: this.getAttribute(k), specified: true}))}
+//: import_node A_importNode 2
+function (n, deep) {return n.cloneNode(deep)}
+//: adjacent A_insertAdjacentHTML 2
+function (where, v) {
+    if (typeof v !== 'object') v = $parse(v);
+    where = where.toLowerCase();
+    where === 'beforebegin' ? this.before(v) : where === 'afterbegin' ? this.prepend(v) : where === 'beforeend' ? this.append(v) : this.after(v)
+}
+//: box A_getBoundingClientRect 0
+function () {return {top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0}}
+//: media A_matchMedia 1
+function (q) {return {__proto__: $Node.prototype, matches: false, media: q, addListener() {}}}
+//: title A_title 0
+function (v) {
+    const t = this.querySelector('title');
+    if (!arguments.length) return t ? t.textContent : '';
+    if (t) t.textContent = v
+}
+//: write_all A_write 1
+function (...a) {$write(a.join(''))}
+//: none A_getEntriesByType 1
+function () {return []}

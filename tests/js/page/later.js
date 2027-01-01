@@ -1,0 +1,1 @@
+print('later', document.readyState)

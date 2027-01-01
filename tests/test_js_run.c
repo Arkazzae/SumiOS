@@ -249,6 +249,8 @@ static void test_tables(void)
         CHECK(js_intern(vm, b.p, b.n, ~0u, 0) == NAME(i));
     }
     for (unsigned id = 0; id < JS_BUILTINS; id++) {
+        if (id == B_INTERNAL) /* in the order of js_library.h */
+            continue;
         uint32_t n;
         const js_fixed_t *f = js_fixed(id, &n);
         for (uint32_t i = 0; i < n; i++) {

@@ -188,6 +188,7 @@ val_t *js_text_place(const js_vm_t *vm, val_t node)
 /* All that it knows between two bytes. It lies in the block, so a collection can come there. */
 typedef struct {
     uint32_t head;
+    val_t top;     /* the document or the fragment */
     val_t open;    /* the innermost open element. The others are its parents. */
     val_t element; /* the one whose tag is not over yet, or whose text comes */
     val_t wait;    /* a text that has no node yet */
@@ -221,7 +222,7 @@ typedef struct {
     char *text; /* or NULL */
     uint32_t size, how;
     int32_t at, from;
-    bool page;  /* It reads the page and not what a script gives to innerHTML. */
+    bool page;  /* It reads a document and not what a script gives to innerHTML. */
     bool stops; /* A script comes first. */
 } read_t;
 
@@ -350,7 +351,7 @@ static val_t part(read_t *r, unsigned what)
             continue;
         }
         if (tag != A_n_document && (tag != A_html || what == A_html)) {
-            v = js_child(vm, vm->root[ROOT_DOCUMENT], A_html);
+            v = js_child(vm, r->r->top, A_html);
             return what == A_html ? v : js_child(vm, v, what);
         }
         if (child == A_body && !js_child(vm, open, A_head))
@@ -555,7 +556,7 @@ static bool tag_done(read_t *r)
     unsigned id = node_tag(vm, v), kind = tag_kind(js_text(vm, NAME(id)));
     if (kind & IS_RAW && !(id == A_svg && end[-1] == '/')) {
         const val_t *type = js_attribute(vm, v, NAME(A_type));
-        if (id == A_script && !js_queue(vm, v, r->page ? QUEUE_PAGE : QUEUE_NEVER))
+        if (id == A_script && !js_queue(vm, v, s->top == vm->root[ROOT_DOCUMENT] ? QUEUE_PAGE : QUEUE_NEVER))
             return false;
         r->from = vm->host->copy && id != A_title && id != A_textarea &&
                           (id != A_script || (type && *type == NAME(A_ld_json)))
@@ -720,7 +721,7 @@ static read_t begin_read(js_vm_t *vm, val_t reader)
                     .how = (uint32_t)to_int(s->how),
                     .from = to_int(s->from),
                     .at = to_int(s->at),
-                    .page = reader == vm->root[ROOT_READER]};
+                    .page = node_tag(vm, s->top) == A_n_document};
 }
 
 /* Reads some bytes and returns how many, less than there are with STEP_ROOM or when a script comes
@@ -751,7 +752,7 @@ val_t js_reader(js_vm_t *vm, val_t open)
     if (!p)
         return V_NONE;
     reader_t *s = (reader_t *)(void *)p;
-    s->open = open;
+    s->top = s->open = open;
     s->how = s->at = s->from = from_int(0);
     return from_cell(vm, p);
 }
@@ -792,7 +793,7 @@ js_state_t js_read(js_vm_t *vm, const char **html, const char *end)
         *html += n;
         vm->turn += n != 0; /* As js_make_room() counts how often the same does not work. */
         if (vm->step && (vm->step != STEP_ROOM || !js_make_room(vm)))
-            return JS_FAILED;
+            return JS_DEAD;
     }
     return stops ? JS_PAUSED : JS_RAN;
 }

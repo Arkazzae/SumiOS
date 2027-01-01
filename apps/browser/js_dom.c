@@ -3,17 +3,6 @@
 #include "js_small.h"
 #include "js_vm.h"
 
-/* The same as in js_lib.c. */
-#define FUNCTION(name)                                                                             \
-    val_t js_n_##name(__attribute__((unused)) js_vm_t *vm, __attribute__((unused)) val_t *args,    \
-                      __attribute__((unused)) int count)
-
-static val_t throw(js_vm_t * vm, int error, val_t what)
-{
-    js_throw(vm, error, what);
-    return V_NONE;
-}
-
 static unsigned id_of(const val_t *args)
 {
     return args[1] >> 8 & NATIVE_ID;
@@ -112,6 +101,28 @@ FUNCTION(contains) /* and isConnected */
     return BOOL(is_kind(vm, args[0], C_NODE) && is_inside(vm, args[0], args[2], false));
 }
 
+/* 2: the other one comes before, 4: behind, and with that 8: this one is in it, 16: it is in here.
+ * 1: one of them is somewhere else. */
+FUNCTION(compare_position)
+{
+    val_t v = args[2], other = args[0];
+    if (!is_kind(vm, other, C_NODE))
+        return js_refuse(vm, E_NODE, other);
+    if (v == other)
+        return from_int(0);
+    if (is_inside(vm, v, other, false))
+        return from_int(10);
+    if (is_inside(vm, other, v, false))
+        return from_int(20);
+    for (val_t up; (up = above(vm, v)); v = up)
+        if (is_inside(vm, other, up, false)) {
+            while ((v = js_next(vm, v)) && !is_inside(vm, other, v, false))
+                vm->charge++;
+            return from_int(v ? 4 : 2);
+        }
+    return from_int(1 | 2 | 32);
+}
+
 FUNCTION(node_type)
 {
     unsigned tag = node_tag(vm, args[2]);
@@ -161,12 +172,12 @@ FUNCTION(append_child)
     val_t to = holder(vm, args[2]), before = V_NONE, old = V_NONE, v;
     if (single) {
         if (!is_kind(vm, args[0], C_NODE))
-            return throw(vm, E_NODE, args[0]);
+            return js_refuse(vm, E_NODE, args[0]);
         count = 1;
         if (id != FN_append_child && !is_nullish(args[-1])) {
             before = args[-1];
             if (!is_kind(vm, before, C_NODE) || js_parent(vm, before) != to)
-                return throw(vm, E_NODE, before);
+                return js_refuse(vm, E_NODE, before);
         }
         if (id == FN_replace_child)
             old = before;
@@ -189,7 +200,7 @@ FUNCTION(append_child)
             *at = v;
         }
         if (!js_has_children(vm, to) || is_inside(vm, to, *at, true))
-            return throw(vm, E_NODE, *at);
+            return js_refuse(vm, E_NODE, *at);
     }
     for (int i = is_inside(vm, to, vm->root[ROOT_DOCUMENT], false) ? 0 : count; i < count; i++)
         for (v = args[-i]; v; v = js_following(vm, args[-i], v, node_tag(vm, v) != A_template)) {
@@ -217,7 +228,7 @@ FUNCTION(remove_node) /* and removeChild() */
     const bool child = id_of(args) == FN_remove_child;
     val_t v = args[child ? 0 : 2];
     if (child && (!is_kind(vm, v, C_NODE) || above(vm, v) != holder(vm, args[2])))
-        return throw(vm, E_NODE, v);
+        return js_refuse(vm, E_NODE, v);
     if (above(vm, v))
         js_unlink(vm, v);
     return child ? v : V_UNDEFINED;
@@ -276,7 +287,7 @@ FUNCTION(clone_node)
 
 FUNCTION(node) /* new Node() and the like, which no script can use */
 {
-    return throw(vm, E_NOT_CONSTRUCTOR, NAME(A_Node));
+    return js_refuse(vm, E_NOT_CONSTRUCTOR, NAME(A_Node));
 }
 
 /* The name of an element or an attribute. What would not be one in HTML is refused. */
@@ -288,7 +299,7 @@ static val_t to_name(js_vm_t *vm, val_t *at)
     bool well = t.n;
     for (uint32_t i = 0; i < t.n; i++)
         well = well && !js_is_space(t.p[i]) && !strchr("\"'<>/=", t.p[i]);
-    return well ? js_lower_name(vm, t.p, t.n) : throw(vm, E_NODE, *at);
+    return well ? js_lower_name(vm, t.p, t.n) : js_refuse(vm, E_NODE, *at);
 }
 
 /* createElement(), then with the space of its name first, and the others. */
@@ -305,7 +316,7 @@ FUNCTION(create_element)
     if (id != FN_image && !(name = to_name(vm, at)))
         return V_NONE;
     const char first = js_text(vm, name).p[0];
-    return first >= 'a' && first <= 'z' ? js_node(vm, name) : throw(vm, E_NODE, name);
+    return first > '9' ? js_node(vm, name) : js_refuse(vm, E_NODE, name);
 }
 
 /* --- Texts --- */
@@ -329,16 +340,29 @@ FUNCTION(text) /* textContent, innerText, data and nodeValue */
     return V_UNDEFINED;
 }
 
-/* A fragment with what HTML says. */
-FUNCTION(parse_html)
+/* A fragment or a document with what HTML says. */
+static val_t parsed(js_vm_t *vm, val_t *args, unsigned tag)
 {
     val_t v, reader;
-    if (!to_text(vm, &args[0]) || !(v = js_node(vm, NAME(A_n_fragment))) ||
-        !(reader = js_reader(vm, v)))
+    if (!to_text(vm, &args[0]) || !(v = js_node(vm, NAME(tag))) || !(reader = js_reader(vm, v)))
         return V_NONE;
     js_text_t t = js_text(vm, args[0]);
     vm->charge += (int32_t)(t.n / 16);
     return js_read_text(vm, reader, t.p, t.n) == t.n && js_read_over(vm, reader) ? v : V_NONE;
+}
+
+FUNCTION(parse_html)
+{
+    return parsed(vm, args, A_n_fragment);
+}
+
+/* document.implementation.createHTMLDocument(), and parseFromString() of a DOMParser. Both are the
+ * document itself, which saves two objects. */
+FUNCTION(new_document)
+{
+    if (id_of(args) == FN_new_document)
+        args[0] = NAME(NAME_EMPTY); /* No script misses the title. */
+    return parsed(vm, args, A_n_document);
 }
 
 FUNCTION(html) /* innerHTML and outerHTML */
@@ -387,7 +411,7 @@ FUNCTION(get_attribute)
     if (!name)
         return V_NONE;
     if (!is_element(vm, args[2]))
-        return throw(vm, E_NOT_THIS, args[2]);
+        return js_refuse(vm, E_NOT_THIS, args[2]);
     if (id == FN_set_attribute)
         return js_to_string(vm, &args[-1]) ? set_attribute(vm, args[2], name_id(name), args[-1])
                                            : V_NONE;
@@ -395,6 +419,17 @@ FUNCTION(get_attribute)
         return remove_attribute(vm, args[2], name_id(name));
     v = attribute(vm, args[2], name_id(name));
     return id == FN_has_attribute ? BOOL(v) : v ? v : V_NULL;
+}
+
+FUNCTION(attribute_names)
+{
+    val_t all = js_array(vm, 0);
+    const uint32_t *p = cell(vm, args[2]), n = props_of(p);
+    const val_t *at = n ? cell(vm, p[O_PROPS]) + 1 : NULL;
+    for (uint32_t i = 0; all && i < n; i++, at += 2)
+        if (*at & V_ATTRIBUTE && at[1] && !js_append(vm, all, *at & ~(KEY_FLAGS | V_ATTRIBUTE)))
+            return V_NONE;
+    return all;
 }
 
 /* A property that stands for an attribute, whose name is in the number of the function. */
@@ -406,6 +441,8 @@ FUNCTION(reflect)
     if (!count) {
         if (name == A_content && node_tag(vm, node) == A_template)
             return js_first(vm, node);
+        if (name == A_src)
+            return js_address(vm, node, NAME(A_src));
         return yes ? BOOL(v) : v ? v : NAME(NAME_EMPTY);
     }
     if (yes) {
@@ -712,7 +749,7 @@ FUNCTION(query)
             return list;
         vm->charge += !(seen & 15);
         if (too_long(vm))
-            return throw(vm, E_LONG, V_NONE);
+            return js_refuse(vm, E_LONG, V_NONE);
         if (!is_element(vm, v) || !matches(vm, part, n, v))
             continue;
         if (!all)
@@ -730,7 +767,7 @@ static val_t new_view(js_vm_t *vm, val_t node, unsigned what)
 {
     val_t proto = js_builtin(vm, what), v;
     if (!is_kind(vm, node, C_NODE))
-        return throw(vm, E_NODE, node);
+        return js_refuse(vm, E_NODE, node);
     if (!proto || !(v = js_object(vm, C_VIEW, VIEW_WORDS, proto)))
         return V_NONE;
     cell(vm, v)[VIEW_OF] = node;
@@ -890,9 +927,16 @@ FUNCTION(class_add) /* remove(), toggle() and contains() */
 
 /* --- The document --- */
 
-FUNCTION(document_element) /* head and body */
+FUNCTION(nothing)
+{
+    return V_UNDEFINED;
+}
+
+FUNCTION(document_element) /* head and body, and ownerDocument of any node */
 {
     const unsigned id = id_of(args);
+    if (id == FN_owner || id == FN_parser)
+        return vm->root[ROOT_DOCUMENT];
     val_t v = js_child(vm, args[2], A_html);
     if (v && id != FN_document_element)
         v = js_child(vm, v, id == FN_head ? A_head : A_body);

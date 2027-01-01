@@ -5,7 +5,8 @@
  *   -b BYTES  the size of the block     -c BYTES  how much of the page comes at once
  *   -q        without the page          -a        with its scripts
  *   -k        all of the page in the block          -u        how much memory it took
- *   -t TURNS  so many js_run(1000), and then a script is endless */
+ *   -t TURNS  so many js_run(1000), and then a script is endless
+ *   -l LIST   PAGE is an address, and LIST says in which file each address is: "ADDRESS FILE" */
 #define _GNU_SOURCE
 #include "js_run.h"
 #include "stress.h"
@@ -15,7 +16,7 @@
 #include <string.h>
 
 typedef struct {
-    const char *script, *folder;
+    const char *script, *folder, *list, *address;
     char *page;
     size_t size;
 } files_t;
@@ -24,12 +25,6 @@ static void print(void *of, const char *text, size_t size)
 {
     (void)of;
     fwrite(text, 1, size, stdout);
-}
-
-static double now(void *of)
-{
-    (void)of;
-    return 1798797600123;
 }
 
 static char *source(const char *path, size_t *size)
@@ -49,10 +44,49 @@ static char *source(const char *path, size_t *size)
     return src;
 }
 
+/* The file of an address that stands on the page `base`, as the list says it. */
+static char *listed(const char *list, const char *base, const char *href, size_t n, size_t *size)
+{
+    char address[2000], line[3000];
+    const char *host = strstr(base, "//") + 2;
+    size_t keep = n && *href == '/' ? strcspn(host, "/?#") : strcspn(host, "?#");
+    while (n && *href != '/' && keep && host[keep - 1] != '/' && memchr(host, '/', keep))
+        keep--;
+    const bool whole = n > 8 && !memcmp(href, "https://", 8);
+    keep = whole ? 0 : n > 2 && !memcmp(href, "//", 2) ? 6 : keep + (size_t)(host - base);
+    const char *slash = n && !strchr(host, '/') && *href != '/' ? "/" : "";
+    snprintf(address, sizeof address, "%.*s%s%.*s", (int)keep, base, slash, (int)n, href);
+    address[strcspn(address, "#")] = 0;
+    for (char *dots; !whole && (dots = strstr(address + 8, "/./"));)
+        memmove(dots, dots + 2, strlen(dots + 2) + 1);
+    for (char *dots; !whole && (dots = strstr(address + 8, "/../"));) {
+        char *up = dots;
+        while (up > address + 8 && *--up != '/')
+            ;
+        memmove(up, dots + 3, strlen(dots + 3) + 1);
+    }
+    FILE *f = fopen(list, "r");
+    while (f && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\n")] = 0;
+        char *path = strchr(line, ' ');
+        if (path && (size_t)(path - line) == strlen(address) &&
+            !memcmp(line, address, strlen(address))) {
+            fclose(f);
+            return source(path + 1, size);
+        }
+    }
+    if (f)
+        fclose(f);
+    printf("? %s\n", address);
+    return NULL;
+}
+
 static const char *script(void *of, const char *address, size_t n, size_t *size)
 {
     const files_t *files = of;
     char path[1000];
+    if (files->list)
+        return listed(files->list, files->address, address, n, size);
     if (files->script && n == 9 && !memcmp(address, "script.js", 9))
         return source(files->script, size);
     if (!n || n > 200 || memchr(address, '/', n))
@@ -77,6 +111,23 @@ static bool put(void *of, const char *text, size_t size)
 }
 
 static uint32_t turns = 20000;
+static int32_t clock_; /* what the page waited for its timers */
+static bool over;      /* All of it was read. */
+
+static double now(void *of)
+{
+    (void)of;
+    return 1798797600123 + clock_;
+}
+
+static void go(void *of, const char *address, size_t n, uint32_t form)
+{
+    (void)of;
+    if (address)
+        printf("> %.*s\n", (int)n, address);
+    else
+        printf("> form %u\n", form);
+}
 
 static bool run(js_vm_t *vm)
 {
@@ -84,12 +135,19 @@ static bool run(js_vm_t *vm)
     for (uint32_t left = turns; left--;) {
         js_state_t went = js_run(vm, 1000);
         char why[200];
-        if (went == JS_RAN)
-            return well;
+        if (went == JS_RAN) {
+            const int32_t wait = over ? js_wait(vm) : -1;
+            if (wait < 0 || (clock_ += wait) > 3000)
+                return well;
+            js_forward(vm, wait);
+            continue;
+        }
         if (went == JS_PAUSED)
             continue;
         js_why(vm, why, sizeof why);
         printf("! %s\n", why);
+        if (went == JS_DEAD)
+            return false;
         well = false;
     }
     puts("! endless");
@@ -98,7 +156,8 @@ static bool run(js_vm_t *vm)
 
 int main(int argc, char **argv)
 {
-    js_host_t host = {.print = print, .now = now, .script = script, .write = put, .copy = copy};
+    js_host_t host = {
+        .print = print, .now = now, .script = script, .write = put, .copy = copy, .go = go};
     uint32_t block = 200 * 1024, piece = 4096;
     bool quiet = false, scripts = false, usage = false;
     static files_t files; /* static, as it stays until the end, and so does `mem` */
@@ -127,6 +186,9 @@ int main(int argc, char **argv)
         case 't':
             number = &turns;
             break;
+        case 'l':
+            files.list = argv[++i];
+            break;
 #ifdef JS_STRESS
         case 'e':
             number = &stress_every;
@@ -142,7 +204,12 @@ int main(int argc, char **argv)
         if (number && i + 1 < argc)
             *number = (uint32_t)strtoul(argv[++i], NULL, 10);
     }
-    if (i == argc || !(files.page = source(argv[i], &files.size)))
+    if (i >= argc)
+        return 2;
+    files.address = files.list ? argv[i] : "https://example.org/a/page.html?q=1#top";
+    files.page = files.list ? listed(files.list, argv[i], "", 0, &files.size)
+                            : source(argv[i], &files.size);
+    if (!files.page)
         return 2;
     static char folder[500];
     snprintf(folder, sizeof folder, "%s", argv[i]);
@@ -152,7 +219,7 @@ int main(int argc, char **argv)
     mem = aligned_alloc(16, (block + 15) & ~(size_t)15);
     memset(mem, 0xaa, block);
     js_vm_t *vm = js_start(mem, block, &host, &files);
-    if (!vm || !js_page(vm, "https://example.org/a/page.html?q=1#top")) {
+    if (!vm || !js_page(vm, files.address)) {
         puts("! no room");
         return 1;
     }
@@ -160,7 +227,7 @@ int main(int argc, char **argv)
     while (at < end) {
         const char *stop = (size_t)(end - at) < piece ? end : at + piece;
         js_state_t went = js_read(vm, &at, stop);
-        if (went == JS_FAILED) {
+        if (went == JS_DEAD) {
             printf("! the page does not fit: %zu of %zu bytes\n", (size_t)(at - files.page),
                    files.size);
             return 1;
@@ -177,6 +244,7 @@ int main(int argc, char **argv)
         puts("! the page does not fit");
         return 1;
     }
+    over = true;
     run(vm);
     if (!quiet && !js_write(vm, scripts))
         return 1;

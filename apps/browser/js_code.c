@@ -532,21 +532,18 @@ static void scope_step(maker_t *c, int op, uint32_t up, uint32_t slot)
     }
 }
 
-/* In the library $name is something that only the library has. */
-static bool get_internal(maker_t *c, uint32_t name)
+/* In the library a name that is not one of its variables says where it is in the table of what only
+ * the library has: see internals() in tests/js/tables.py. */
+static void get_internal(maker_t *c, uint32_t name)
 {
     uint32_t n;
     const js_fixed_t *f = js_fixed(B_INTERNAL, &n);
-    while (n && f->name != name)
-        f++, n--;
-    if (!n)
-        return false;
-    val_t v = js_fixed_value(c->vm, f);
+    const char *p = js_name_text(c->vm, name).p;
+    val_t v = js_fixed_value(c->vm, f + (*p == '$' ? (p[1] & 31) + (p[1] < 'a' ? 51 : 25) : *p - 'A'));
     if (!v)
         c->trouble = NO_ROOM;
     else
         step2(c, OP_CONSTANT, constant(c, v));
-    return true;
 }
 
 static void get_name(maker_t *c, uint32_t name, int global)
@@ -566,7 +563,9 @@ static void get_name(maker_t *c, uint32_t name, int global)
         scope_step(c, OP_GET_SCOPE, up, slot);
     else if (name == A_undefined)
         step(c, OP_UNDEFINED);
-    else if (!c->library || !get_internal(c, name))
+    else if (c->library)
+        get_internal(c, name);
+    else
         step_named(c, global, name);
 }
 

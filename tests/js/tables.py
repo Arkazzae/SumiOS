@@ -50,15 +50,24 @@ getElementById matches closest querySelectorAll getElementsByTagName getElements
 getElementsByName dataset classList getComputedStyle setProperty getPropertyValue removeProperty
 toggle cssText documentElement readyState currentScript loading interactive complete select option
 selected checked disabled hidden content id className href target HTMLElement activeElement rel
-htmlFor placeholder alt
+htmlFor placeholder alt ownerDocument addEventListener removeEventListener dispatchEvent Event
+CustomEvent MouseEvent KeyboardEvent createEvent initEvent initCustomEvent preventDefault bubbles
+stopPropagation stopImmediatePropagation cancelable defaultPrevented detail click load error
+DOMContentLoaded setTimeout setInterval requestAnimationFrame clearTimeout clearInterval
+cancelAnimationFrame IntersectionObserver MutationObserver ResizeObserver observe unobserve
+disconnect localStorage sessionStorage getItem setItem removeItem key insertAdjacentHTML
+insertAdjacentElement getBoundingClientRect matchMedia write writeln location protocol host hostname
+port pathname hash origin reload submit navigator screen history performance console userAgent
+SumiBrowser language en width height availWidth availHeight pushState replaceState warn info debug
+mark measure getEntriesByType innerWidth innerHeight pageXOffset pageYOffset scrollX scrollY
+devicePixelRatio scrollTo scrollBy focus blur scrollIntoView open close alert self top parent frames
+defaultView referrer offsetWidth offsetHeight offsetTop offsetLeft clientWidth clientHeight
+scrollWidth scrollHeight scrollTop scrollLeft customElements timeStamp maxTouchPoints URL
+URLSearchParams searchParams getAll DOMParser parseFromString implementation createHTMLDocument
+compareDocumentPosition getAttributeNames attributes importNode NodeList HTMLCollection Text Comment
+DocumentFragment SVGElement define whenDefined visibilityState visible form button iframe
 """.split()
 words = [w for w in words if len(w) > 1]
-internal = """
-find apply array call copy define defineAll defineProperty fields gather hasInstance instance join
-keys make object others primitive throw toPrimitive exec global fill replace findAll RegExp values
-slice seek list iterator isArray min pad later Promise begin settle wait resolve put clear walk
-Iterator quote ownKeys parse document window
-""".split()
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
            "symbol_tag": "Symbol.toStringTag"}
@@ -67,6 +76,23 @@ symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
 marks = {"n_comment": "#comment", "n_document": "#document", "n_fragment": "#document-fragment",
          "n_text": "#text", "ld_json": "application/ld+json"}
 
+# What only the library has, where $ stands before the names. The kinds are those of TABLES.
+INTERNAL = """
+        F apply apply; F call invoke; F define set_own; F defineProperty define
+        L defineAll define_all; S hasInstance symbol_has_instance; F join joining
+        F keys all_keys; F make create; F object is_object; F callable callable
+        S toPrimitive symbol_to_primitive; F throw throw; F exec exec_from
+        F global goes_over; F fill fill; L replace swap; L findAll find_all
+        C RegExp B_REGEXP; F values array_values; F slice cut; L seek seek
+        L list list; S iterator symbol_iterator; F isArray is_array; F min min
+        L pad pad; F quote quote; F ownKeys keys; F parse parse_html; C window B_GLOBAL
+        L listen listen_to; L fire fire; L send send; C Event B_EVENT; F own has_own
+        C Node B_NODE; C document B_PAGE; L copy copy; F write write; C Function B_FUNCTION; F later later; C Promise B_PROMISE
+        L begin begin; L settle settle; L wait wait; L resolve resolved; F find find
+        L put put; L clear clear; L walk walk; C URLSearchParams B_PARAMS
+        F decode decode; F encode encode; L changed params_changed; L entries entries; C Iterator B_ITERATOR_PROTO
+"""
+
 # What each builtin has: the kind, the name, and what it is.
 #   F a function in C    L one of js_library.h   C a builtin       P the prototype, which stays
 #   V a constant number  D the same, one letter  I a small number  N a name
@@ -74,31 +100,63 @@ marks = {"n_comment": "#comment", "n_document": "#document", "n_fragment": "#doc
 #   S a symbol           G a getter in C         H a getter of js_library.h
 #   E the empty text     A a getter and setter in C             R what stands for an attribute, and
 #   B both of js_library.h                                     Y whether there is such an attribute
+#   T the class of the nodes with that name
 TABLES = {
     "global": """
         C Array B_ARRAY; C Boolean B_BOOLEAN; C Error B_ERROR; C Function B_FUNCTION
         V Infinity D_INFINITY; V NaN D_NAN; C Math B_MATH; C Number B_NUMBER; C Object B_OBJECT
         C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR
         C String B_STRING; C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR
-        C TypeError B_TYPE_ERROR; C globalThis B_GLOBAL; C window B_GLOBAL; C JSON B_JSON
+        C TypeError B_TYPE_ERROR; C globalThis B_GLOBAL; C window B_GLOBAL; C document B_PAGE; C JSON B_JSON
         F encodeURIComponent encode; F encodeURI encode_uri; F escape escape
         F decodeURIComponent decode; F decodeURI decode_uri; F unescape unescape; C Date B_DATE
         C Promise B_PROMISE; L queueMicrotask soon; C Map B_MAP; C Set B_SET
         C WeakMap B_WEAK_MAP; C WeakSet B_WEAK_SET; F isFinite is_finite; F isNaN is_nan
         F parseFloat parse_float; F parseInt parse_int; F print print; C Node B_NODE
         C Element B_ELEMENT; C HTMLElement B_ELEMENT; C Document B_DOCUMENT; F Image image
-        F getComputedStyle computed_style""",
-    "internal": """
-        F d_apply apply; F d_call invoke; F d_define set_own; F d_defineProperty define
-        L d_defineAll define_all; S d_hasInstance symbol_has_instance; F d_join joining
-        F d_keys all_keys; F d_make create; F d_object is_object
-        S d_toPrimitive symbol_to_primitive; F d_throw throw; F d_exec exec_from
-        F d_global goes_over; F d_fill fill; L d_replace swap; L d_findAll find_all
-        C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut; L d_seek seek
-        L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min
-        L d_pad pad; F d_quote quote; F d_ownKeys keys; F d_parse parse_html; C d_window B_GLOBAL; F d_later later; C d_Promise B_PROMISE
-        L d_begin begin; L d_settle settle; L d_wait wait; L d_resolve resolved; F d_find find
-        L d_put put; L d_clear clear; L d_walk walk; C d_Iterator B_ITERATOR_PROTO""",
+        F getComputedStyle computed_style; C self B_GLOBAL; C top B_GLOBAL; C parent B_GLOBAL
+        C frames B_GLOBAL; L addEventListener listen; L removeEventListener unlisten
+        L dispatchEvent dispatch; C Event B_EVENT; C URL B_URL; C URLSearchParams B_PARAMS
+        C NodeList B_ARRAY; C HTMLCollection B_ARRAY; T Text n_text; T Comment n_comment
+        T DocumentFragment n_fragment; T SVGElement svg; F DOMParser parser
+        C customElements B_BROWSER; F setTimeout set_timeout; F setInterval set_interval
+        F requestAnimationFrame frame; F clearTimeout clear_timeout; F clearInterval clear_timeout
+        F cancelAnimationFrame clear_timeout; C IntersectionObserver B_OBSERVER
+        C MutationObserver B_OBSERVER; C ResizeObserver B_OBSERVER; C localStorage B_STORAGE
+        C sessionStorage B_STORAGE; L matchMedia media; A location location
+        C navigator B_BROWSER; C screen B_BROWSER; C history B_BROWSER; C performance B_BROWSER
+        C console B_BROWSER; I innerWidth 240; I innerHeight 135; I pageXOffset 0
+        I pageYOffset 0; I scrollX 0; I scrollY 0; I devicePixelRatio 1; F scrollTo nothing
+        F scrollBy nothing; F focus nothing; F open nothing; F close nothing; F alert nothing""",
+    "event": "I length 1; N name Event; P prototype B_EVENT_PROTO",
+    "event_proto": """
+        C constructor B_EVENT; W bubbles 0; W cancelable 0; W defaultPrevented 0; W detail 0
+        I timeStamp 0; L preventDefault prevent; L stopPropagation stop
+        L stopImmediatePropagation stop_all; L initEvent init_event; L initCustomEvent init_event""",
+    "observer": "I length 1; N name IntersectionObserver; P prototype B_OBSERVER_PROTO",
+    "observer_proto": """
+        C constructor B_OBSERVER; L observe observe; F unobserve nothing; F disconnect nothing""",
+    "browser": """
+        N userAgent SumiBrowser; N language en; I maxTouchPoints 0; I width 240; I height 135
+        I availWidth 240; I availHeight 135; I length 1; F pushState nothing
+        F replaceState nothing; F log print; F warn print; F error print; F info print
+        F debug print; F now elapsed; F mark nothing; F measure nothing
+        L getEntriesByType none; F define nothing; F get nothing; L whenDefined wait""",
+    "storage": """
+        L getItem get_item; L setItem set_item; L removeItem remove_item; L clear clear_items
+        L key key_at; H length items""",
+    "location": "F assign go; F replace go; F reload reload",
+    "url": "I length 1; N name URL; P prototype B_URL_PROTO",
+    "url_proto": """
+        C constructor B_URL; A href href; G protocol protocol; A host host; A hostname hostname
+        A port port; A pathname pathname; A search search_part; A hash hash; G origin origin
+        F toString href_text; F toJSON href_text; H searchParams params_of""",
+    "params": "I length 0; N name URLSearchParams; P prototype B_PARAMS_PROTO",
+    "params_proto": """
+        C constructor B_PARAMS; L get params_get; L getAll params_get_all; L set params_set
+        L append params_append; L delete params_remove; L has params_has; L forEach params_each
+        L entries params_pairs; L keys params_keys; L values params_values
+        L toString params_text; L symbol_iterator params_pairs""",
     "math": """
         D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V PI D_PI; F abs abs; F ceil ceil; F floor floor
         F max max; F min min; F pow pow; F random random; F round round; F sign sign
@@ -217,6 +275,7 @@ TABLES = {
         G nextElementSibling next_element; G previousElementSibling previous_element
         G parentNode parent; G parentElement parent_element; G children children
         G childNodes child_nodes; F contains contains; G isConnected is_connected
+        F compareDocumentPosition compare_position
         G nodeType node_type; G nodeName node_name; G tagName node_name; G localName local_name
         F appendChild append_child; F insertBefore insert_before; F replaceChild replace_child
         F append append; F prepend prepend; F replaceChildren replace_children; F before before
@@ -224,24 +283,35 @@ TABLES = {
         F removeChild remove_child; F cloneNode clone_node; A textContent text
         A innerText text; A data text; A nodeValue text; F querySelector query
         F getElementById by_id; F querySelectorAll query_all; F getElementsByTagName by_tag
-        F getElementsByClassName by_class; F getElementsByName by_name""",
+        F getElementsByClassName by_class; F getElementsByName by_name; G ownerDocument owner
+        L addEventListener listen; L removeEventListener unlisten; L dispatchEvent dispatch""",
     "element": "I length 0; N name Element; P prototype B_ELEMENT_PROTO",
     "element_proto": """
         C constructor B_ELEMENT; A innerHTML html; A outerHTML outer_html
         F getAttribute get_attribute; F hasAttribute has_attribute; F setAttribute set_attribute
-        F removeAttribute remove_attribute; F matches matches; F closest closest; A value value
+        F removeAttribute remove_attribute; F getAttributeNames attribute_names
+        H attributes attributes; F matches matches; F closest closest; A value value
         A style style; G dataset dataset; G classList classes; R id id; R className class
-        R href href; R src src; R name name; R type type; R title title; R rel rel; R alt alt
+        A href href; G protocol protocol; A host host; A hostname hostname; A port port
+        A pathname pathname; A search search_part; A hash hash; R src src; R name name; R type type; R title title; R rel rel; R alt alt
         R target target; R htmlFor for; R content content; R placeholder placeholder
         Y checked checked; Y selected selected; Y disabled disabled; Y hidden hidden
-        Y async async; Y defer defer""",
+        Y async async; Y defer defer; L click click; L insertAdjacentHTML adjacent
+        L insertAdjacentElement adjacent; L getBoundingClientRect box; F submit submit
+        F focus nothing; F blur nothing; F scrollIntoView nothing; I offsetWidth 240
+        I offsetHeight 135; I offsetTop 0; I offsetLeft 0; I clientWidth 240; I clientHeight 135
+        I scrollWidth 240; I scrollHeight 135; W scrollTop 0; W scrollLeft 0""",
     "document": "I length 0; N name Document; P prototype B_DOCUMENT_PROTO",
     "document_proto": """
         C constructor B_DOCUMENT; G documentElement document_element; G head head; G body body
         G activeElement body; F createElement create_element; F createElementNS create_in_space
         F createTextNode create_text; F createComment create_comment
         F createDocumentFragment create_fragment; G readyState ready_state
-        G currentScript current_script""",
+        G currentScript current_script; L createEvent create_event; B title title; L write write_all
+        L writeln write_all; F open nothing; F close nothing; A location location
+        C defaultView B_GLOBAL; E referrer; G implementation owner
+        F createHTMLDocument new_document; F parseFromString parse_document; L importNode import_node
+        N visibilityState visible""",
     "style_proto": """
         F setProperty set_property; F getPropertyValue get_property
         F removeProperty remove_property""",
@@ -266,7 +336,6 @@ FIXED = "KEY_HIDDEN | KEY_CONST | KEY_FIXED"
 
 def write_names():
     entries = [(w, f"A({w})") for w in set(words)]
-    entries += [("$" + w, f'W(d_{w}, "${w}")') for w in internal]
     entries += [(text, f'W({key}, "{text}")') for key, text in marks.items()]
     entries.sort(key=lambda e: e[0].encode())
     lines, line = [], ""
@@ -312,13 +381,29 @@ def row(kind, name, value):
         "A": ("FIXED_NATIVE", "KEY_HIDDEN | KEY_PAIR", "FN_" + value),
         "B": ("FIXED_LIBRARY", "KEY_HIDDEN | KEY_PAIR", "LIB_" + value),
         "R": ("FIXED_ATTRIBUTE", "KEY_HIDDEN | KEY_PAIR", "A_" + value),
+        "T": ("FIXED_ATTRIBUTE", HIDDEN, "FIXED_CLASS + A_" + value),
         "Y": ("FIXED_ATTRIBUTE", "KEY_HIDDEN | KEY_PAIR", "NATIVE_ID + 1 + A_" + value),
     }[kind]
     return f"    {{{name}, {what}, {flags}, {text}}},"
 
 
+def internals():
+    """What begins with $ in the library gets a shorter name, which says where it is in its table:
+    a capital letter, or $ and a small letter or then a capital one for those that come least often."""
+    source = open(SCRIPTS + ".js").read()
+    rows = {e.split()[1]: e.split() for e in re.split(r"[;\n]", INTERNAL) if e.strip()}
+    used = re.findall(r"(?<!#)\$(\w+)", source)
+    assert not set(used) - set(rows), set(used) - set(rows)
+    names = sorted((name for name in rows if name in used), key=lambda name: -used.count(name))
+    assert len(names) <= 78
+    shorter = {"$" + name: chr(65 + i) if i < 26 else "$" + chr(97 + i - 26 if i < 52 else 65 + i - 52)
+               for i, name in enumerate(names)}
+    return shorter, [row(rows[name][0], "0", rows[name][2]) for name in names]
+
+
 def write_tables(ids):
-    out = []
+    body = "\n".join(internals()[1])
+    out = [f"static const js_fixed_t internal_table[] = {{\n{body}\n}};"]
     for table, text in TABLES.items():
         rows = {}
         for entry in filter(None, (e.split() for e in re.split(r"[;\n]", text))):
@@ -339,7 +424,7 @@ TOKEN = re.compile(r"""(?P<space>\s+|//[^\n]*)|(?P<word>[\w$#]+)|(?P<text>'(?:[^
     (?P<sign>\.\.\.|=>|[=!]==?|[<>]=|&&|\|\||\?\?|\+\+|--|[-+*|&^/%]=|<<|>>>?|[`{}()\[\];,<>+\-*/%&|^!~?:=.])""", re.X)
 
 
-def short(code):
+def short(code, shorter):
     """The same function in fewer bytes: its variables get names of one letter."""
     tokens, at = [], 0
     while at < len(code):
@@ -370,7 +455,7 @@ def short(code):
                 j += 1
     own = list(dict.fromkeys(own))
     others = {t for i, t in enumerate(tokens) if word.match(t) and t not in own}
-    free = [c for c in "abcdefghijklmnopqrstuvwxyzABCDEFGH" if c not in others]
+    free = [c for c in "abcdefghijklmnopqrstuvwxyz" if c not in others]
     to = {name: name for name in own if len(name) == 1}
     for name in own:
         if name not in to:
@@ -380,6 +465,7 @@ def short(code):
         before, behind = tokens[i - 1] if i else "", tokens[i + 1] if i + 1 < len(tokens) else ""
         key = before == "." or (behind == ":" and before in ("{", ","))
         t = "let" if t == "const" else to.get(t, t) if not key else t
+        t = shorter.get(t, t)
         if out and re.match(r"[\w$]", t[0]) and re.match(r"[\w$]", out[-1]):
             out += " "
         out += t
@@ -389,16 +475,16 @@ def short(code):
 def write_library():
     source = open(SCRIPTS + ".js").read()
     errors = re.findall(r"^E\((\w+)", open(ERRORS).read(), re.M)  # $throw(E_X) gets its number.
-    out = []
+    out, shorter = [], internals()[0]
     for m in re.finditer(r"^//: (\w+) (\w+) (\d+)\nfunction (.*?)(?=^//|\Z)", source, re.M | re.S):
-        text = short("function " + m[4].strip())[len("function"):]
+        text = short("function " + m[4].strip(), shorter)[len("function"):]
         text = re.sub(r"\bE_(\w+)", lambda e: str(errors.index(e[1])), text)
         text = text.replace("\\", "\\\\").replace('"', '\\"')
         lines = [text[i:i + 90] for i in range(0, len(text), 90)]
         while len(lines) > 1 and any(line.endswith("\\") for line in lines[:-1]):
             i = next(i for i, line in enumerate(lines[:-1]) if line.endswith("\\"))
             lines[i], lines[i + 1] = lines[i][:-1], "\\" + lines[i + 1]
-        out.append(f"L({m[1]}, {m[2]}, {m[3]},\n" + "\n".join(f'  "{line}"' for line in lines) + ")")
+        out.append(f"L({m[1]}, {'NAME_EMPTY' if m[2].startswith('A_d_') else m[2]}, {m[3]},\n" + "\n".join(f'  "{line}"' for line in lines) + ")")
     with open(SCRIPTS + ".h", "w") as f:
         f.write("/* L(what it is called in C, its name, `length`, its text from the bracket on). Made from\n"
                 " * js_library.js by tests/js/tables.py. */\n/* clang-format off */\n" +

@@ -315,6 +315,30 @@ static bool set_found(js_found_t *found, val_t value, unsigned flags)
     return true;
 }
 
+/* The names of classes that say what they are: HTMLInputElement is the class of `input`, as a
+ * function that knows the name of the element, and every ...Event is Event. */
+static bool class_of(js_vm_t *vm, val_t key, js_found_t *found)
+{
+    static const char html[] = "HTML", element[] = "Element", event[] = "Event";
+    enum { HTML = sizeof html - 1, ELEMENT = sizeof element - 1, EVENT = sizeof event - 1 };
+    if (!is_name(key))
+        return false;
+    js_text_t t = js_text(vm, key);
+    const char *const end = t.p + t.n;
+    if (t.n > EVENT && !memcmp(end - EVENT, event, EVENT))
+        return set_found(found, js_builtin(vm, B_EVENT), KEY_HIDDEN) && !vm->step;
+    if (t.n <= HTML + ELEMENT || memcmp(t.p, html, HTML) || memcmp(end - ELEMENT, element, ELEMENT))
+        return false;
+    t.p += HTML;
+    t.n -= HTML + ELEMENT;
+    val_t tag = !memcmp(t.p, "An", 2)   ? NAME('a')
+                : !memcmp(t.p, "Im", 2) ? NAME(A_img)
+                                        : js_lower_name(vm, t.p, t.n);
+    /* Of others it only says that nothing is one. */
+    unsigned id = tag && name_id(tag) < NAMES_FIXED ? name_id(tag) : A_Element;
+    return tag && set_found(found, NATIVE(FN_node) | id << REFLECT_SHIFT, KEY_HIDDEN);
+}
+
 /* What only objects of some kinds have, and is in no table. */
 static bool own_special(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
 {
@@ -361,7 +385,7 @@ static bool own_special(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
     case C_BUILTIN:
         f = js_find_fixed((unsigned)to_int(p[BUILTIN_ID]), key);
         if (!f)
-            return false;
+            return p[BUILTIN_ID] == from_int(B_GLOBAL) && class_of(vm, key, found);
         v = js_fixed_value(vm, f);
         return v && set_found(found, v, f->flags);
     case C_WRAPPER:
@@ -401,6 +425,7 @@ bool js_own(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
         return v && set_found(found, v, KEY_CONST | KEY_FIXED);
     }
     if ((of & 0xff) == V_NATIVE || (of & 0xff) == V_LIBRARY) {
+        val_t v;
         bool library = (of & 0xff) == V_LIBRARY;
         const js_native_info_t *native = &js_natives[library ? 0 : of >> 8 & NATIVE_ID];
         if (key == NAME(A_name))
@@ -408,6 +433,9 @@ bool js_own(js_vm_t *vm, val_t of, val_t key, js_found_t *found)
                              KEY_HIDDEN | KEY_CONST);
         if (key == NAME(A_length))
             return set_found(found, from_int(library ? 1 : native->length), KEY_HIDDEN | KEY_CONST);
+        v = !library && native == &js_natives[FN_node] ? of >> REFLECT_SHIFT : 0;
+        if (key == NAME(A_prototype) && v)
+            return set_found(found, js_node_proto(vm, NAME(v)), KEY_HIDDEN | KEY_CONST);
     }
     return false;
 }

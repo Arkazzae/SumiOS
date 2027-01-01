@@ -207,7 +207,9 @@ enum {
     B_SYMBOL, B_SYMBOL_PROTO, B_REGEXP, B_REGEXP_PROTO, B_MAP, B_MAP_PROTO, B_SET, B_SET_PROTO, B_WEAK_MAP, B_WEAK_MAP_PROTO, B_WEAK_SET, B_WEAK_SET_PROTO, B_PROMISE, B_PROMISE_PROTO, B_DATE, B_DATE_PROTO, B_ERROR, B_ERROR_PROTO, B_TYPE_ERROR, B_TYPE_ERROR_PROTO,
     B_RANGE_ERROR, B_RANGE_ERROR_PROTO, B_REFERENCE_ERROR, B_REFERENCE_ERROR_PROTO,
     B_SYNTAX_ERROR, B_SYNTAX_ERROR_PROTO, B_NODE, B_NODE_PROTO, B_ELEMENT, B_ELEMENT_PROTO,
-    B_DOCUMENT, B_DOCUMENT_PROTO, B_STYLE_PROTO, B_CLASSES_PROTO, JS_BUILTINS
+    B_DOCUMENT, B_DOCUMENT_PROTO, B_STYLE_PROTO, B_CLASSES_PROTO,
+    B_EVENT, B_EVENT_PROTO, B_OBSERVER, B_OBSERVER_PROTO, B_BROWSER, B_STORAGE, B_URL,
+    B_URL_PROTO, B_PARAMS, B_PARAMS_PROTO, B_LOCATION, B_PAGE, JS_BUILTINS
 };
 /* clang-format on */
 
@@ -237,12 +239,14 @@ enum { /* What the machine always holds on to. */
     ROOT_JOINS, /* the arrays that join() is in the middle of */
     ROOT_JOBS, /* functions for when the script is over */
     ROOT_KEEP, /* for a step that asks for a collection halfway */
-    ROOT_DOCUMENT,
     ROOT_READER,  /* of its HTML */
     ROOT_ADDRESS, /* a string */
     ROOT_SCRIPTS, /* those that wait for their turn */
     ROOT_SCRIPT,  /* the one that runs */
-    ROOT_BUILTIN, ROOTS = ROOT_BUILTIN + JS_BUILTINS
+    ROOT_TIMERS,  /* TIMER_WORDS for each */
+    ROOT_EVENT, ROOT_TYPE, /* of js_event(): an element or V_NONE, and a name */
+    ROOT_BUILTIN, ROOTS = ROOT_BUILTIN + JS_BUILTINS,
+    ROOT_DOCUMENT = ROOT_BUILTIN + B_PAGE
 };
 /* clang-format on */
 
@@ -298,8 +302,12 @@ struct js_vm {
         turn;        /* turn: how often js_run was called, as each begins with new steps */
     uint32_t failed; /* how often in a row */
     uint32_t random;
-    uint8_t next; /* the source to run next, or 0 */
-    uint8_t page; /* PAGE_ */
+    uint8_t next;          /* the source to run next, or 0 */
+    uint8_t page;          /* PAGE_ */
+    bool missing;          /* There was no source for the script in ROOT_SCRIPT. */
+    bool asked, prevented; /* An event of js_event() is on its way, and how the last one ended. */
+    int32_t clock, timers; /* milliseconds of js_forward(), and how many timers there were */
+    double began;          /* when the page did */
     /* The last string with more than ASCII that was indexed, and a place in it in both counts. And
      * the last one whose length was asked for. Only of use until something moves. */
     val_t near_of, length_of;
@@ -544,6 +552,7 @@ static inline bool js_has_children(const js_vm_t *vm, val_t node) /* or could ha
 val_t js_child(const js_vm_t *vm, val_t node, unsigned tag);
 /* Where the value of an attribute is, or NULL. It can be a C_PAIR: see js_piece(). */
 val_t *js_attribute(const js_vm_t *vm, val_t node, val_t name);
+val_t js_address(js_vm_t *vm, val_t node, val_t name); /* of an attribute, whole */
 bool js_set_attribute(js_vm_t *vm, val_t node, val_t name, val_t value);
 /* The place of the text of a text or a comment. */
 val_t *js_text_place(const js_vm_t *vm, val_t node);
@@ -576,6 +585,7 @@ enum { QUEUE_PAGE, QUEUE_ADDED, QUEUE_NEVER };
 /* Lets a script wait for its turn, if it is one. False with a step. */
 bool js_queue(js_vm_t *vm, val_t script, unsigned from);
 bool js_holds_up(const js_vm_t *vm, val_t script); /* The page waits for it. */
+enum { TIMER_DUE, TIMER_ID, TIMER_EVERY, TIMER_CALL, TIMER_WITH, TIMER_WORDS, MOST_TIMERS = 200 };
 /* Begins what the page does next. False with a step, or when there is nothing. */
 bool js_turn(js_vm_t *vm);
 
@@ -636,6 +646,7 @@ val_t js_default_constructor(js_vm_t *vm, bool derived, uint32_t name, unsigned 
 
 /* Throws an error of js_errors.h about `what`, or of any kind with any text. Always false. */
 bool js_throw(js_vm_t *vm, int error, val_t what);
+val_t js_refuse(js_vm_t *vm, int error, val_t what); /* The same, but V_NONE. */
 bool js_throw_text(js_vm_t *vm, unsigned builtin, const char *text, val_t what);
 bool js_dead(js_vm_t *vm, const char *why);
 /* Collects for the step that found no room. False when there is no use in it. */
@@ -669,12 +680,15 @@ double js_power(double x, double y);
  * same arguments, so it changes nothing before it is sure to end well. With new, ROOT_TARGET is
  * what stands behind it, and otherwise V_UNDEFINED. */
 typedef val_t (*js_native_t)(js_vm_t *vm, val_t *args, int count);
+#define FUNCTION(name)                                                                             \
+    val_t js_n_##name(__attribute__((unused)) js_vm_t *vm, __attribute__((unused)) val_t *args,    \
+                      __attribute__((unused)) int count)
 typedef struct {
     uint32_t name : 10, length : 3, flags : 11, call : 8; /* call: its place in js_calls */
 } js_native_info_t;
 extern const js_native_info_t js_natives[];
 extern const js_native_t js_calls[];
-#define F(id, name, length, flags) val_t js_n_##id(js_vm_t *vm, val_t *args, int count);
+#define F(id, name, length, flags) FUNCTION(id);
 #define G(id, name, length, flags)
 #include "js_natives.h"
 #undef F
@@ -722,6 +736,7 @@ enum {
     FIXED_SYMBOL,
     FIXED_ATTRIBUTE /* a property that stands for it: see reflect() in js_dom.c */
 };
+enum { FIXED_CLASS = 1 << 11 }; /* More of FIXED_ATTRIBUTE: the class of the nodes with a name. */
 const js_fixed_t *js_fixed(unsigned builtin, uint32_t *count);
 const js_fixed_t *js_find_fixed(unsigned builtin, val_t key); /* or NULL */
 int js_builtin_proto(unsigned builtin);                       /* -1: none */
