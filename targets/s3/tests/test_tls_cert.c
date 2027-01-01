@@ -756,7 +756,7 @@ static void marks(void)
 
 static void store(void)
 {
-    CHECK_EQ(tls_root_count, 33);
+    CHECK_EQ(tls_root_count, 43);
     for (unsigned i = 0; i < tls_root_count; ++i) {
         const tls_root_t *r = &tls_roots[i];
         CHECK(r->subject_size > 2 && r->subject[0] == 0x30);

@@ -229,9 +229,13 @@ static void handle(SSL_CTX *ctx, int fd)
     case BIG_HEAD: {
         static char pad[2100];
         memset(pad, 'x', sizeof pad - 1);
-        say(ssl, "HTTP/1.1 200 OK\r\nX-Pad: ");
-        say(ssl, pad);
-        say(ssl, "\r\nContent-Length: 2\r\n\r\n{}");
+        say(ssl, "HTTP/1.1 200 OK\r\n");
+        for (int i = 0; i <= SVC_HEADS_MAX / (int)sizeof pad; ++i) { /* A single long line is fine. */
+            say(ssl, "X-Pad: ");
+            say(ssl, pad);
+            say(ssl, "\r\n");
+        }
+        say(ssl, "Content-Length: 2\r\n\r\n{}");
         break;
     }
     case EARLY:
