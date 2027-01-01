@@ -78,6 +78,7 @@ enum { JS_WINDOW = 32 }; /* Blocks of 16 bytes that one index covers. */
 typedef struct {
     const char *src, *end, *p; /* p: behind the current token */
     const char *tok;
+    const char *stop;             /* the end of this body, or `end` */
     js_node_t *node, *out, *open; /* Nodes grow from the start. What is open waits at the end. */
     const char *error;
     uint32_t error_at, count, functions;
@@ -88,6 +89,7 @@ typedef struct {
     bool full;        /* The error is that there were not enough nodes. */
     const char *seen; /* The first byte that the masks are about. */
     uint16_t mask[JS_WINDOW];
+    const char *unclosed; /* Up to here a line has no end of a regular expression. */
 } js_t;
 
 /* The nodes of a whole script, with N_SCRIPT last. False with `error` and `error_at`. */

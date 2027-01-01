@@ -54,6 +54,9 @@ const char *js_brackets_plain(js_walk_t *w);
  * are not enough nodes to find it. */
 const char *js_skip(js_t *j, const char *p);
 
+/* The length of the space at `p` when it is one of those that are not ASCII, or 0. */
+int js_wide_space(const char *p);
+
 static inline const char *js_name_plain(const char *p)
 {
     while (js_kinds[(uint8_t)*p] & KIND_NAME)

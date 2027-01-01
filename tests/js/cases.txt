@@ -803,3 +803,27 @@ a*=b*c
 a*b%c/d
 a|b||c
 a&b&&c
+x:{}/}/.y
+switch(a){case 1:{}/}/.y}
+switch(a){case b:{}/{/.y;default:{}/}/}
+switch(a){case b?c:d:{}/}/}
+a=b?{c:1}:{}/b/c
+a=b?c?d:e:{}/b/c
+a=b?{}:{}/b/c
+a={b:{c:{}/b/c}/d/e}
+a={b,'c':{}/b/c}
+if(a)b:{}/}/
+return{}/b/c
+return⏎{}/}/
+a⏎{}/}/
+a=`${{}/b/c}`
+ć/b/c
+ćreturn/b/c
+«A0»return/}/
+a«3000»/b/c
+class ć{}/}/
+a=function()«A0»{}/b/c
+a=«A0»{}/b/c
+if«A0»(a)/}/
+if(a)«A0»{}/}/
+(/[/[/]/]/])

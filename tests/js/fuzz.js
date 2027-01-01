@@ -259,9 +259,7 @@ function bytecode(sources) {
             if (mark) code = codes[mark[1]] ?? []
             else code?.push('function')
         } else if (/^(\s*(\d+ +\w> +)?0x|Bytecode|Param|Regis| +\d+:)/.test(line) && !/MARK_/.test(line))
-            /* Whether V8 sees that a variable never changes can depend on a pair of brackets. */
-            code?.push(line.replace(/0x[0-9a-f]+/g, '').replace(/^\s*(\d+ +\w>)?\s*@/, '@')
-                .replace(/: .*(Lda|Sta)\w*ContextSlot\w*/, ': $1 slot'))
+            code?.push(line.replace(/0x[0-9a-f]+/g, '').replace(/^\s*(\d+ +\w>)?\s*@/, '@'))
     }
     return codes.map(lines => {
         const text = lines.join('\n')
@@ -295,10 +293,19 @@ function compare(sources) {
         const codes = bytecode(part.flatMap(i => [sources[i], printed[i]]))
         part.forEach((i, k) => {
             functions += codes[2 * k].split('function').length - 1
-            if (!codes[2 * k] || codes[2 * k] !== codes[2 * k + 1]) wrong[i] = 'other bytecode'
+            if (!codes[2 * k] || !same(codes[2 * k], codes[2 * k + 1])) wrong[i] = 'other bytecode'
         })
     }
     return sources.map((_, i) => [wrong[i], printed[i]])
+}
+
+/* Whether V8 sees that a variable never changes can depend on a pair of brackets, and with that the
+ * registers. Where only this differs the code is the same. */
+function same(a, b) {
+    const slots = code => code.match(/\w+ContextSlot\w*/g)?.join()
+    const loose = code => code.replace(/^(@ +\d+ :) [0-9a-f ]+/gm, '$1 ').replace(/\w+ContextSlot\w*/g, 'slot')
+        .replace(/\b(r|Star)\d+/g, '$1')
+    return a === b || (slots(a) !== slots(b) && loose(a) === loose(b))
 }
 
 /* The least of a source that still goes wrong. */

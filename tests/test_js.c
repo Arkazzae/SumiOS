@@ -180,6 +180,94 @@ static void test_refused(void)
     free(made);
 }
 
+/* The body is skipped first, and then the slashes in it have to come out as in the whole grammar.
+ */
+static void test_slashes(void)
+{
+    static const char *const bodies[] = {"a/b/c",
+                                         "a++/b/c",
+                                         "a\n/b/c",
+                                         "(a)/b/c",
+                                         "if(a)/}/.b",
+                                         "while(a)/}/.b",
+                                         "a.if(b)/c/d",
+                                         "[a]/b/c",
+                                         "'a'/b/c",
+                                         "`a`/b/c",
+                                         "1/b/c",
+                                         "1./b/c",
+                                         "/a/g/b/c",
+                                         "return/}/",
+                                         "a.return/b/c",
+                                         "return{}/b/c",
+                                         "return\n{}/}/",
+                                         "typeof{}/b/c",
+                                         "a={}/b/c",
+                                         "(a,{}/b/c)",
+                                         "{}/}/",
+                                         ";{}/}/",
+                                         "a\n{}/}/",
+                                         "if(a){}/}/",
+                                         "if(a){}else{}/}/",
+                                         "do{}while(a)/}/",
+                                         "for(;;){}/}/",
+                                         "try{}catch{}/}/",
+                                         "x:{}/}/.y",
+                                         "case_:{}/}/",
+                                         "if(a)b:{}/}/",
+                                         "switch(a){case 1:{}/}/}",
+                                         "switch(a){case b:{}/{/.y}",
+                                         "switch(a){default:{}/{/.y}",
+                                         "switch(a){case b?c:d:{}/}/}",
+                                         "a=b?{c:1}:{}/b/c",
+                                         "a=b?c?d:e:{}/b/c",
+                                         "a=b?{}:{}/b/c",
+                                         "a=b?c:{}/b/c",
+                                         "a={b:{}/b/c}",
+                                         "a={b,'c':{}/b/c}",
+                                         "a={b:{c:{}/b/c}/d/e}",
+                                         "a=function(){}/b/c",
+                                         "(function(){})/b/c",
+                                         "!function(){}/b/c",
+                                         "function a(){}/}/",
+                                         "async function a(){}/}/",
+                                         "a=async function b(){}/b/c",
+                                         "a=b=>{}\n/}/",
+                                         "class a{}/}/",
+                                         "a=class{}/b/c",
+                                         "a=class b extends c{}/b/c",
+                                         "a=`${{}/b/c}`",
+                                         "a=[{}/b/c]",
+                                         "/*}*//}/",
+                                         "//}\n/}/",
+                                         "a/*}*//b/c",
+                                         "if(a)/*{*//}/",
+                                         "\xc4\x87/b/c",
+                                         "\xc4\x87return/b/c",
+                                         "\xc2\xa0return/}/",
+                                         "a\xe3\x80\x80/b/c",
+                                         "class \xc4\x87{}/}/",
+                                         "a=function()\xc2\xa0{}/b/c",
+                                         "a=\xc2\xa0{}/b/c",
+                                         "if\xc2\xa0(a)/}/",
+                                         "if(a)\xc2\xa0{}/}/",
+                                         "a\xe2\x80\xa8/b/c"};
+    for (size_t i = 0; i < sizeof bodies / sizeof *bodies; i++)
+        for (int turn = 0; turn < 3; turn++) {
+            char text[100];
+            sprintf(text,
+                    turn == 0   ? "function f(){%s}"
+                    : turn == 1 ? "({f(){ %s\n}})"
+                                : "function*f(){async()=>{g();%s}}",
+                    bodies[i]);
+            char *made = printed(text, strlen(text), false);
+            if (strstr(made, " at "))
+                printf("%s\n  gives %s\n", text, made);
+            CHECK(!strstr(made, " at "));
+            free(made);
+        }
+}
+
 /* --- Limits --- */
 
 static char *repeated(const char *head, const char *part, size_t n, const char *tail)
@@ -348,6 +436,7 @@ int main(void)
     test_values();
     test_statements();
     test_refused();
+    test_slashes();
     test_limits();
     test_sample("page", false, 9);
     test_sample("modern", false, 13);

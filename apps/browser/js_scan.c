@@ -88,7 +88,8 @@ const char *js_brackets_plain(js_walk_t *w)
         switch (*p) {
         case '(':
         case '{':
-            if ((unsigned char)(p[-1] - 1) < ' ' || p[-1] == '/' || w->open == w->limit)
+            if ((unsigned char)(p[-1] - 1) < ' ' || (signed char)p[-1] < 0 || p[-1] == '/' ||
+                w->open == w->limit)
                 return p;
             w->open--;
             if (*p == '{' && p[-1] == ')') {
@@ -298,6 +299,7 @@ __asm__("    .text\n"
         "    addi a11, a8, -1\n"
         "    l8ui a10, a11, 0\n"
         "    sub a11, a8, a15\n"
+        "    bbsi a10, 7, .Lleave\n" /* a letter or space that is not ASCII */
         "    addi a10, a10, -1\n"
         "    bltui a10, 32, .Lleave\n" /* a space or the end of a line */
         "    beq a10, a14, .Lleave\n"  /* maybe a comment */
@@ -326,6 +328,7 @@ __asm__("    .text\n"
         "    addi a11, a8, -1\n"
         "    l8ui a10, a11, 0\n"
         "    sub a11, a8, a15\n"
+        "    bbsi a10, 7, .Lleave\n" /* a letter or space that is not ASCII */
         "    addi a10, a10, -1\n"
         "    bltui a10, 32, .Lleave\n"
         "    beq a10, a14, .Lleave\n"
@@ -403,6 +406,27 @@ const char *js_brackets(js_walk_t *w)
 }
 #endif
 
+int js_wide_space(const char *p)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    switch (b[0]) {
+    case 0xc2: /* no-break space */
+        return b[1] == 0xa0 ? 2 : 0;
+    case 0xe1:
+        return b[1] == 0x9a && b[2] == 0x80 ? 3 : 0;
+    case 0xe2: /* The first of these are the two that end a line. */
+        if (b[1] == 0x80)
+            return (b[2] & 0xfe) == 0xa8 || (b[2] >= 0x80 && b[2] <= 0x8a) || b[2] == 0xaf ? 3 : 0;
+        return b[1] == 0x81 && b[2] == 0x9f ? 3 : 0;
+    case 0xe3:
+        return b[1] == 0x80 && b[2] == 0x80 ? 3 : 0;
+    case 0xef: /* byte order mark */
+        return b[1] == 0xbb && b[2] == 0xbf ? 3 : 0;
+    default:
+        return 0;
+    }
+}
+
 /* --- Skipping a function --- */
 
 static void fill(js_t *j, const char *p)
@@ -466,18 +490,38 @@ static bool digit(char c)
     return c >= '0' && c <= '9';
 }
 
+/* Whether a byte before which before() stopped ends a name. */
+static bool named(char c)
+{
+    return js_kinds[(uint8_t)c] & KIND_NAME || (signed char)c < 0;
+}
+
+/* The length of the space that is not ASCII and ends at p. */
+static int wide_space(const js_t *j, const char *p)
+{
+    for (int n = 2; n < 4; n++)
+        if ((signed char)p[-1] < 0 && p - j->src >= n && js_wide_space(p - n) == n)
+            return n;
+    return 0;
+}
+
 /* Behind the last byte before p that is neither space nor comment, counted from the source. */
 static uint32_t before(const js_t *j, const char *p, const note_t *note)
 {
-    while (p > j->src && (space(p[-1]) || p == note->end))
-        p = p == note->end ? note->from : p - 1;
+    for (int n; p > j->src; p -= n) {
+        n = space(p[-1]) ? 1 : wide_space(j, p);
+        if (p == note->end)
+            n = (int)(p - note->from);
+        if (!n)
+            break;
+    }
     return (uint32_t)(p - j->src);
 }
 
 /* Where the word that ends at `at` begins. */
 static uint32_t word_from(const js_t *j, uint32_t at)
 {
-    while (at && js_kinds[(uint8_t)j->src[at - 1]] & KIND_NAME)
+    while (at && named(j->src[at - 1]) && !wide_space(j, j->src + at))
         at--;
     return at;
 }
@@ -517,26 +561,80 @@ static bool made(const js_t *j, uint32_t at, const char *what)
         at = before(j, j->src + word_from(j, at), &none);
     if (!at || strchr(ends, j->src[at - 1]))
         return false;
-    return !(js_kinds[(uint8_t)j->src[at - 1]] & KIND_NAME) ||
-           (keyword(j, at, leads) && !keyword(j, at, "\4else\2do"));
+    return !named(j->src[at - 1]) || (keyword(j, at, leads) && !keyword(j, at, "\4else\2do"));
 }
 
-/* Whether what was between braces is a value, so that a slash behind it divides. */
-static bool object(const js_t *j, const js_node_t *brace)
+/* Whether the : that ends at `at` belongs to a ? or to a property, as far as what stands before it
+ * can tell. Otherwise it is that of a label or a case. After a long row it is taken for a case too:
+ * nobody divides an object. */
+static bool chosen(const js_t *j, uint32_t at)
 {
-    uint32_t at = brace->at;
-    char c = at ? j->src[at - 1] : ';';
-    if (brace->op)
-        return made(j, at, "\10function");
-    if (js_kinds[(uint8_t)c] & KIND_NAME)
-        return (keyword(j, at, leads) && !keyword(j, at, "\4else\2do")) || made(j, at, "\5class");
-    return !strchr(ends, c) && !(c == '>' && at > 1 && j->src[at - 2] == '=');
+    static const note_t none;
+    enum { FAR = 64 };
+    uint32_t word = before(j, j->src + --at, &none), from = word_from(j, word);
+    if (from < word) {
+        uint32_t lead = before(j, j->src + from, &none);
+        char c = lead ? j->src[lead - 1] : ';';
+        if (c == ',' || strchr(";{})", c))
+            return c == ',';
+    }
+    int inside = 0, others = 0; /* brackets, and : whose ? is still to come */
+    for (uint32_t end = at > FAR ? at - FAR : 0; at > end; at--) {
+        const char *p = j->src + at - 1;
+        if (strchr(")]}", *p))
+            inside++;
+        else if (strchr("([{", *p) && !inside--)
+            return false;
+        if (inside)
+            continue;
+        if (*p == ';' || (*p == 'e' && keyword(j, at, "\4case")))
+            return false;
+        if (*p == ':')
+            others++;
+        else if (*p == '?' && p[1] != '.' && p[1] != '?' && (at == 1 || p[-1] != '?') && !others--)
+            return true;
+    }
+    return false;
 }
 
-/* Behind the slash that ends the regular expression at p, or NULL. */
-static const char *regex(const char *p, const char *end)
+/* Whether what was between braces is a value, so that a slash behind it divides. What is around it
+ * lies behind it, up to `base`. */
+static bool object(const js_t *j, const js_node_t *brace, const js_node_t *base)
 {
-    bool set = false;
+    for (int i = 0; i < 4; i++, brace++) {
+        uint32_t at = brace->at;
+        char c = at ? j->src[at - 1] : ';';
+        if (brace->op)
+            return made(j, at, "\10function");
+        if (named(c)) {
+            if (keyword(j, at, "\6return")) {
+                const char *p = j->src + at; /* A line that ends here ends the statement. */
+                while (*p != '{' && *p != '\n' && *p != '\r')
+                    p++;
+                return *p == '{';
+            }
+            return (keyword(j, at, leads) && !keyword(j, at, "\4else\2do")) ||
+                   made(j, at, "\5class");
+        }
+        if (c != ':')
+            return !strchr(ends, c) && !(c == '>' && at > 1 && j->src[at - 2] == '=');
+        /* {a: {}} is a label in a block and a property in an object. */
+        if (chosen(j, at) || brace[1].kind != '}')
+            return true;
+        if (brace + 2 == base)
+            return false;
+    }
+    return true;
+}
+
+/* Behind the slash that ends the regular expression at p, or NULL. Where there was none up to the
+ * end of a line, the next ones in that line get only NEAR bytes, or a page could make each slash
+ * read the whole line again. */
+static const char *regex(js_t *j, const char *p)
+{
+    enum { NEAR = 256 };
+    bool set = false, again = p < j->unclosed;
+    const char *end = again && j->end - p > NEAR ? p + NEAR : j->end;
     for (p++; p < end && *p != '\n' && *p != '\r'; p++) {
         if (*p == '\\')
             p++;
@@ -547,6 +645,8 @@ static const char *regex(const char *p, const char *end)
         else if (*p == '/' && !set)
             return p + 1;
     }
+    if (!again)
+        j->unclosed = p;
     return NULL;
 }
 
@@ -636,13 +736,12 @@ const char *js_skip(js_t *j, const char *p)
                 c = last ? j->src[last - 1] : ';';
                 bool divides =
                     c == ')'   ? !keyword(j, w.open[-1].at, heads)
-                    : c == '}' ? object(j, &w.open[-1])
-                    : js_kinds[(uint8_t)c] & KIND_NAME
-                        ? !keyword(j, last, leads)
-                        : strchr("]\"'`", c) || j->src + last == value ||
-                              (c == '.' && last > 1 && digit(j->src[last - 2])) ||
-                              (last > 1 && (c == '+' || c == '-') && j->src[last - 2] == c);
-                p = divides ? NULL : regex(p, end);
+                    : c == '}' ? object(j, &w.open[-1], w.base)
+                    : named(c) ? !keyword(j, last, leads)
+                               : strchr("]\"'`", c) || j->src + last == value ||
+                                     (c == '.' && last > 1 && digit(j->src[last - 2])) ||
+                                     (last > 1 && (c == '+' || c == '-') && j->src[last - 2] == c);
+                p = divides ? NULL : regex(j, p);
                 if (p) {
                     value = p;
                     seek(j, &w, p);

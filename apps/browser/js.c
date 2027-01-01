@@ -23,7 +23,7 @@ enum {
 /* clang-format on */
 _Static_assert(T_TEMPLATE == (int)KIND_TEMPLATE && T_COMMA == (int)KIND_COMMA, "js_kinds");
 
-/* Statements inside each other, each with 80 bytes of stack: less than 7 KB for all. */
+/* Statements inside each other, each with 80 bytes of stack: less than 7 KB in all. */
 enum { DEEPEST = 80 };
 /* How strongly a sign binds. */
 /* clang-format off */
@@ -166,23 +166,13 @@ static bool separator(const char *p)
  * the length of the space it is, and *line whether it ends a line. */
 static int letter(const char *p, int *skip, bool *line)
 {
-    const uint8_t *b = (const uint8_t *)p;
-    *skip = 0;
-    if (b[0] == 0xc2 && b[1] == 0xa0) /* no-break space */
-        *skip = 2;
-    else if (separator(p)) {
-        *skip = 3;
+    *skip = js_wide_space(p);
+    if (separator(p))
         *line = true;
-    } else if ((b[0] == 0xef && b[1] == 0xbb && b[2] == 0xbf) || /* byte order mark */
-               (b[0] == 0xe2 && b[1] == 0x80 && (b[2] <= 0x8a || b[2] == 0xaf)) ||
-               (b[0] == 0xe2 && b[1] == 0x81 && b[2] == 0x9f) ||
-               (b[0] == 0xe1 && b[1] == 0x9a && b[2] == 0x80) ||
-               (b[0] == 0xe3 && b[1] == 0x80 && b[2] == 0x80))
-        *skip = 3;
     if (*skip)
         return 0;
     int n = 1;
-    while (n < 4 && (b[n] & 0xc0) == 0x80)
+    while (n < 4 && (p[n] & 0xc0) == 0x80)
         n++;
     return n;
 }
@@ -710,7 +700,7 @@ static void regular(js_t *j)
             set = true;
         else if (*p == ']')
             set = false;
-        if (*p == '\n' || *p == '\r' || p >= j->end) {
+        if (*p == '\n' || *p == '\r' || p >= j->stop) {
             failed(j, "a regular expression without an end");
             return;
         }
@@ -1915,6 +1905,7 @@ static void begin(js_t *j, const char *src, size_t size, js_node_t *nodes, uint3
 {
     *j = (js_t){.src = src,
                 .end = src + size,
+                .stop = src + size,
                 .p = src,
                 .node = nodes,
                 .out = nodes,
@@ -1951,6 +1942,7 @@ bool js_body(js_t *j, const char *src, size_t size, const js_node_t *body, int f
     begin(j, src, size, nodes, room, module);
     j->flags = (uint8_t)(IN_FUNCTION | (flags & (F_ASYNC | F_GENERATOR)));
     j->p = j->tok = src + body->at;
+    j->stop = j->p + js_body_size(body);
     next(j);
     want(j, T_LBRACE, "no { for a function");
     uint32_t n = statements(j);
