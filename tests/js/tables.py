@@ -32,12 +32,14 @@ RegExp exec source flags global ignoreCase multiline lastIndex input match match
 startsWith endsWith trim trimStart trimEnd toLowerCase toUpperCase toLocaleLowerCase
 toLocaleUpperCase repeat substr fromCodePoint getOwnPropertySymbols isSafeInteger exp log2 log10 sin
 cos tan asin acos atan atan2 hypot imul padStart padEnd localeCompare normalize fromEntries flatMap for
+Map Set WeakMap WeakSet
 JSON parse stringify toJSON
 """.split()
 words = [w for w in words if len(w) > 1]
 internal = """
+find
 apply array call copy define defineAll defineProperty fields gather hasInstance instance join keys make object
-others primitive throw toPrimitive exec global fill replace findAll RegExp values slice seek list iterator isArray min pad quote ownKeys
+others primitive throw toPrimitive exec global fill replace findAll RegExp values slice seek list iterator isArray min pad put clear walk Iterator quote ownKeys
 """.split()
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
            "symbol_to_primitive": "Symbol.toPrimitive", "symbol_has_instance": "Symbol.hasInstance",
@@ -47,14 +49,15 @@ symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
 #   F a function in C    L one of js_library.h   C a builtin       P the prototype, which stays
 #   V a constant number  D the same, one letter  I a small number  N a name
 #   W a small number that can be set
-#   S a symbol           G a getter in C         E the empty text
+#   S a symbol           G a getter in C         H a getter of js_library.h
+#   E the empty text
 TABLES = {
     "global": """
         C Array B_ARRAY; C Boolean B_BOOLEAN; C Error B_ERROR; C Function B_FUNCTION
         V Infinity D_INFINITY; V NaN D_NAN; C Math B_MATH; C Number B_NUMBER; C Object B_OBJECT
         C RangeError B_RANGE_ERROR; C RegExp B_REGEXP; C ReferenceError B_REFERENCE_ERROR; C String B_STRING
         C Symbol B_SYMBOL; C SyntaxError B_SYNTAX_ERROR; C TypeError B_TYPE_ERROR
-        C globalThis B_GLOBAL; C JSON B_JSON; F isFinite is_finite; F isNaN is_nan; F parseFloat parse_float
+        C globalThis B_GLOBAL; C JSON B_JSON; C Map B_MAP; C Set B_SET; C WeakMap B_WEAK_MAP; C WeakSet B_WEAK_SET; F isFinite is_finite; F isNaN is_nan; F parseFloat parse_float
         F parseInt parse_int; F print print""",
     "internal": """
         F d_apply apply; F d_call invoke; F d_define set_own; F d_defineProperty define
@@ -63,7 +66,7 @@ TABLES = {
         F d_object is_object; S d_toPrimitive symbol_to_primitive
         F d_throw throw; F d_exec exec_from; F d_global goes_over; F d_fill fill; L d_replace swap
         L d_findAll find_all; C d_RegExp B_REGEXP; F d_values array_values; F d_slice cut; L d_seek seek
-        L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min; L d_pad pad; F d_quote quote; F d_ownKeys keys""",
+        L d_list list; S d_iterator symbol_iterator; F d_isArray is_array; F d_min min; L d_pad pad; F d_quote quote; F d_ownKeys keys; F d_find find; L d_put put; L d_clear clear; L d_walk walk; C d_Iterator B_ITERATOR_PROTO""",
     "math": """
         D @E D_E; V LN10 D_LN10; V LN2 D_LN2; V LOG10E D_LOG10E; V LOG2E D_LOG2E; V PI D_PI
         V SQRT1_2 D_SQRT1_2; V SQRT2 D_SQRT2; F abs abs; F ceil ceil; F floor floor; F max max
@@ -129,6 +132,23 @@ TABLES = {
         C constructor B_REGEXP; F exec exec; G flags flags; G global global; W lastIndex 0
         G ignoreCase ignore_case; G multiline multiline; G source source; F test test
         L toString regex_text""",
+    "map": "I length 0; N name Map; P prototype B_MAP_PROTO",
+    "map_proto": """
+        C constructor B_MAP; L get get; L set put; L has has; L delete remove; L clear clear; H size size
+        L forEach each; L entries pairs; L keys keys_of; L values values_of; L symbol_iterator pairs
+        N symbol_tag Map""",
+    "set": "I length 0; N name Set; P prototype B_SET_PROTO",
+    "set_proto": """
+        C constructor B_SET; L add add; L has has; L delete remove; L clear clear; H size size
+        L forEach each; L entries pairs; L keys values_of; L values values_of
+        L symbol_iterator values_of; N symbol_tag Set""",
+    "weak_map": "I length 0; N name WeakMap; P prototype B_WEAK_MAP_PROTO",
+    "weak_map_proto": """
+        C constructor B_WEAK_MAP; L get get; L set put; L has has; L delete remove
+        N symbol_tag WeakMap""",
+    "weak_set": "I length 0; N name WeakSet; P prototype B_WEAK_SET_PROTO",
+    "weak_set_proto": """
+        C constructor B_WEAK_SET; L add add; L has has; L delete remove; N symbol_tag WeakSet""",
     "symbol_proto": """
         C constructor B_SYMBOL; G description description; F toString symbol_text; F valueOf itself""",
 }
@@ -184,6 +204,7 @@ def row(kind, name, value):
         "N": ("FIXED_NAME", HIDDEN, "A_" + value),
         "S": ("FIXED_SYMBOL", FIXED, "A_" + value),
         # Only __proto__ can be set as well.
+        "H": ("FIXED_LIBRARY", "KEY_HIDDEN | KEY_PAIR | KEY_CONST", "LIB_" + value),
         "G": ("FIXED_NATIVE", "KEY_HIDDEN | KEY_PAIR" + ("" if value == "proto" else " | KEY_CONST"),
               "FN_" + value),
         "E": ("FIXED_NAME", HIDDEN, "NAME_EMPTY"),

@@ -218,6 +218,7 @@ int main(void)
     test_cases("regex");
     test_cases("library");
     test_cases("json");
+    test_cases("collections");
     test_hostile();
     test_nested();
     TEST_END();

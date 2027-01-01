@@ -1,0 +1,52 @@
+6 "one" "text" "object" undefined "nan" "none" 0 undefined true false false
+true 6 6 [ONE,text,object,nan,none,0] true false 5 [ONE,object,nan,none,0]
+"[object Map]" "object" true "Map" 0 true 0 "{}"
+1 ONE
+[object Object] object
+NaN nan
+undefined none
+null 0
+ONE 1 true
+object [object Object] true
+nan NaN true
+none undefined true
+0 null true
+5
+5
+5
+5
+5
+0 [] undefined
+5 [3,1,2,a,NaN] true false true 6 true false [1,2,a,NaN,9] "1,1|2,2|a,a|NaN,NaN|9,9" [1,2,a,NaN,9] "[object Set]"
+1 1 true
+2 2 true
+a a true
+NaN NaN true
+9 9 true
+"helo" [1,2] [1,0] 0 0 0 2 2
+2
+[1,2,4,5,6]
+[k60,60] [k190,190] 12 [49,60,190,191,192,193,194,195,196,197,198,199] 195 60
+7 true
+true [7,8]
+6
+[1,2] false true true "[object WeakMap]" "[object WeakSet]"
+1 2 true false true false undefined true
+true false true false
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+TypeError
+ReferenceError
+5 "nothing" 2 1 true true 1
+2 [4,5] "[object Set]"
+"function" undefined false
+[m1,i4,s4,p2] [i,4]
+400 79800
+5 true false
+1
+1
+TypeError
+"function" undefined

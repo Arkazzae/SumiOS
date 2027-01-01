@@ -748,15 +748,19 @@ enum { MOST_WORK = 1 << 21 }; /* bytes that one search compares */
 
 FUNCTION(index_of)
 {
-    const bool includes = args[1] == NATIVE(FN_includes);
-    uint32_t i;
-    uint32_t length = length_of(vm, args[2]), n = js_used(vm, cell(vm, args[2])), from, work = 0;
-    val_t what = args[0];
+    /* $find(what, 0, array) is how Map and Set look, which find NaN as well. */
+    const bool finds = args[1] == NATIVE(FN_find), includes = args[1] != NATIVE(FN_index_of);
+    val_t what = args[0], *const at = &args[finds ? -2 : 2];
+    if (!is_kind(vm, *at, C_ARRAY) && finds)
+        return throw(vm, E_NOT_THIS, *at);
+    uint32_t i, length = length_of(vm, *at), n = js_used(vm, cell(vm, *at)), from, work = 0;
     if (!place_argument(vm, args, 1, length, 0, &from))
         return V_NONE;
     for (i = from; i < n; i++) {
-        val_t v = js_item(vm, cell(vm, args[2]), i);
+        val_t v = js_item(vm, cell(vm, *at), i);
         bool same = false;
+        if (v != what && v && !is_cell(v) && !is_cell(what))
+            continue;
         /* Long strings that differ at the end only could take seconds. */
         if (v && v != what && is_string(vm, v) && is_string(vm, what)) {
             uint32_t size = js_text(vm, v).n;
@@ -765,18 +769,18 @@ FUNCTION(index_of)
                 return throw(vm, E_LONG, V_NONE);
         }
         if (!v)
-            same = includes && what == V_UNDEFINED;
-        else if (!js_same(vm, &items(vm, args[2])[i], &what, &same))
+            same = includes && !finds && what == V_UNDEFINED;
+        else if (!js_same(vm, &items(vm, *at)[i], &what, &same))
             return V_NONE;
         if (!same && includes && v && is_number(vm, v) && is_number(vm, what))
             same = isnan(js_double(vm, v)) && isnan(js_double(vm, what));
         if (same)
             break;
     }
-    if (i >= n && includes && what == V_UNDEFINED && from < length && n < length)
+    if (i >= n && includes && !finds && what == V_UNDEFINED && from < length && n < length)
         return V_TRUE;
     vm->charge += i > from ? (int32_t)((i - from) / 16 + work / 64) : 0;
-    return includes ? BOOL(i < n) : from_int(i < n ? (int32_t)i : -1);
+    return includes && !finds ? BOOL(i < n) : from_int(i < n ? (int32_t)i : -1);
 }
 
 /* --- What goes over values --- */
@@ -1553,6 +1557,16 @@ FUNCTION(quote)
     return js_cut(vm, (uint32_t *)(void *)vm->free, vm->free + 4, (uint32_t)(to - vm->free - 4));
 }
 
+/* --- What the library makes --- */
+
+/* new Map() and the others like it: a function of the library fills the object. What a class that
+ * extends one of them gives to it comes in call(). */
+FUNCTION(map)
+{
+    args[2] = new_object(vm, B_OBJECT_PROTO);
+    return args[2] ? become(args, LIB_collection) : V_NONE;
+}
+
 /* --- Errors --- */
 
 FUNCTION(error)
@@ -1730,6 +1744,7 @@ static const js_fixed_t global_table[] = {
     {A_Function, FIXED_BUILTIN, KEY_HIDDEN, B_FUNCTION},
     {A_Infinity, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_INFINITY},
     {A_JSON, FIXED_BUILTIN, KEY_HIDDEN, B_JSON},
+    {A_Map, FIXED_BUILTIN, KEY_HIDDEN, B_MAP},
     {A_Math, FIXED_BUILTIN, KEY_HIDDEN, B_MATH},
     {A_NaN, FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_NAN},
     {A_Number, FIXED_BUILTIN, KEY_HIDDEN, B_NUMBER},
@@ -1737,10 +1752,13 @@ static const js_fixed_t global_table[] = {
     {A_RangeError, FIXED_BUILTIN, KEY_HIDDEN, B_RANGE_ERROR},
     {A_ReferenceError, FIXED_BUILTIN, KEY_HIDDEN, B_REFERENCE_ERROR},
     {A_RegExp, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
+    {A_Set, FIXED_BUILTIN, KEY_HIDDEN, B_SET},
     {A_String, FIXED_BUILTIN, KEY_HIDDEN, B_STRING},
     {A_Symbol, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
     {A_SyntaxError, FIXED_BUILTIN, KEY_HIDDEN, B_SYNTAX_ERROR},
     {A_TypeError, FIXED_BUILTIN, KEY_HIDDEN, B_TYPE_ERROR},
+    {A_WeakMap, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_MAP},
+    {A_WeakSet, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_SET},
     {A_globalThis, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
     {A_isFinite, FIXED_NATIVE, KEY_HIDDEN, FN_is_finite},
     {A_isNaN, FIXED_NATIVE, KEY_HIDDEN, FN_is_nan},
@@ -1749,14 +1767,17 @@ static const js_fixed_t global_table[] = {
     {A_print, FIXED_NATIVE, KEY_HIDDEN, FN_print},
 };
 static const js_fixed_t internal_table[] = {
+    {A_d_Iterator, FIXED_BUILTIN, KEY_HIDDEN, B_ITERATOR_PROTO},
     {A_d_RegExp, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
     {A_d_apply, FIXED_NATIVE, KEY_HIDDEN, FN_apply},
     {A_d_call, FIXED_NATIVE, KEY_HIDDEN, FN_invoke},
+    {A_d_clear, FIXED_LIBRARY, KEY_HIDDEN, LIB_clear},
     {A_d_define, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
     {A_d_defineAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_define_all},
     {A_d_defineProperty, FIXED_NATIVE, KEY_HIDDEN, FN_define},
     {A_d_exec, FIXED_NATIVE, KEY_HIDDEN, FN_exec_from},
     {A_d_fill, FIXED_NATIVE, KEY_HIDDEN, FN_fill},
+    {A_d_find, FIXED_NATIVE, KEY_HIDDEN, FN_find},
     {A_d_findAll, FIXED_LIBRARY, KEY_HIDDEN, LIB_find_all},
     {A_d_global, FIXED_NATIVE, KEY_HIDDEN, FN_goes_over},
     {A_d_hasInstance, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_has_instance},
@@ -1770,6 +1791,7 @@ static const js_fixed_t internal_table[] = {
     {A_d_object, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
     {A_d_ownKeys, FIXED_NATIVE, KEY_HIDDEN, FN_keys},
     {A_d_pad, FIXED_LIBRARY, KEY_HIDDEN, LIB_pad},
+    {A_d_put, FIXED_LIBRARY, KEY_HIDDEN, LIB_put},
     {A_d_quote, FIXED_NATIVE, KEY_HIDDEN, FN_quote},
     {A_d_replace, FIXED_LIBRARY, KEY_HIDDEN, LIB_swap},
     {A_d_seek, FIXED_LIBRARY, KEY_HIDDEN, LIB_seek},
@@ -1777,6 +1799,7 @@ static const js_fixed_t internal_table[] = {
     {A_d_throw, FIXED_NATIVE, KEY_HIDDEN, FN_throw},
     {A_d_toPrimitive, FIXED_SYMBOL, KEY_HIDDEN | KEY_CONST | KEY_FIXED, A_symbol_to_primitive},
     {A_d_values, FIXED_NATIVE, KEY_HIDDEN, FN_array_values},
+    {A_d_walk, FIXED_LIBRARY, KEY_HIDDEN, LIB_walk},
 };
 static const js_fixed_t math_table[] = {
     {'E', FIXED_DOUBLE, KEY_HIDDEN | KEY_CONST | KEY_FIXED, D_E},
@@ -2016,6 +2039,70 @@ static const js_fixed_t regexp_proto_table[] = {
     {A_test, FIXED_NATIVE, KEY_HIDDEN, FN_test},
     {A_toString, FIXED_LIBRARY, KEY_HIDDEN, LIB_regex_text},
 };
+static const js_fixed_t map_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_Map},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_MAP_PROTO},
+};
+static const js_fixed_t map_proto_table[] = {
+    {A_clear, FIXED_LIBRARY, KEY_HIDDEN, LIB_clear},
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_MAP},
+    {A_delete, FIXED_LIBRARY, KEY_HIDDEN, LIB_remove},
+    {A_entries, FIXED_LIBRARY, KEY_HIDDEN, LIB_pairs},
+    {A_forEach, FIXED_LIBRARY, KEY_HIDDEN, LIB_each},
+    {A_get, FIXED_LIBRARY, KEY_HIDDEN, LIB_get},
+    {A_has, FIXED_LIBRARY, KEY_HIDDEN, LIB_has},
+    {A_keys, FIXED_LIBRARY, KEY_HIDDEN, LIB_keys_of},
+    {A_set, FIXED_LIBRARY, KEY_HIDDEN, LIB_put},
+    {A_size, FIXED_LIBRARY, KEY_HIDDEN | KEY_PAIR | KEY_CONST, LIB_size},
+    {A_values, FIXED_LIBRARY, KEY_HIDDEN, LIB_values_of},
+    {A_symbol_iterator, FIXED_LIBRARY, KEY_HIDDEN, LIB_pairs},
+    {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_Map},
+};
+static const js_fixed_t set_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_Set},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_SET_PROTO},
+};
+static const js_fixed_t set_proto_table[] = {
+    {A_add, FIXED_LIBRARY, KEY_HIDDEN, LIB_add},
+    {A_clear, FIXED_LIBRARY, KEY_HIDDEN, LIB_clear},
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_SET},
+    {A_delete, FIXED_LIBRARY, KEY_HIDDEN, LIB_remove},
+    {A_entries, FIXED_LIBRARY, KEY_HIDDEN, LIB_pairs},
+    {A_forEach, FIXED_LIBRARY, KEY_HIDDEN, LIB_each},
+    {A_has, FIXED_LIBRARY, KEY_HIDDEN, LIB_has},
+    {A_keys, FIXED_LIBRARY, KEY_HIDDEN, LIB_values_of},
+    {A_size, FIXED_LIBRARY, KEY_HIDDEN | KEY_PAIR | KEY_CONST, LIB_size},
+    {A_values, FIXED_LIBRARY, KEY_HIDDEN, LIB_values_of},
+    {A_symbol_iterator, FIXED_LIBRARY, KEY_HIDDEN, LIB_values_of},
+    {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_Set},
+};
+static const js_fixed_t weak_map_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_WeakMap},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_WEAK_MAP_PROTO},
+};
+static const js_fixed_t weak_map_proto_table[] = {
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_MAP},
+    {A_delete, FIXED_LIBRARY, KEY_HIDDEN, LIB_remove},
+    {A_get, FIXED_LIBRARY, KEY_HIDDEN, LIB_get},
+    {A_has, FIXED_LIBRARY, KEY_HIDDEN, LIB_has},
+    {A_set, FIXED_LIBRARY, KEY_HIDDEN, LIB_put},
+    {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_WeakMap},
+};
+static const js_fixed_t weak_set_table[] = {
+    {A_length, FIXED_INT, KEY_HIDDEN | KEY_CONST, 0},
+    {A_name, FIXED_NAME, KEY_HIDDEN, A_WeakSet},
+    {A_prototype, FIXED_BUILTIN, KEY_HIDDEN | KEY_CONST | KEY_FIXED, B_WEAK_SET_PROTO},
+};
+static const js_fixed_t weak_set_proto_table[] = {
+    {A_add, FIXED_LIBRARY, KEY_HIDDEN, LIB_add},
+    {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_WEAK_SET},
+    {A_delete, FIXED_LIBRARY, KEY_HIDDEN, LIB_remove},
+    {A_has, FIXED_LIBRARY, KEY_HIDDEN, LIB_has},
+    {A_symbol_tag, FIXED_NAME, KEY_HIDDEN, A_WeakSet},
+};
 static const js_fixed_t symbol_proto_table[] = {
     {A_constructor, FIXED_BUILTIN, KEY_HIDDEN, B_SYMBOL},
     {A_description, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_description},
@@ -2102,6 +2189,10 @@ static const struct {
     PAIR(B_BOOLEAN, boolean, B_FUNCTION_PROTO, FN_boolean),
     PAIR(B_SYMBOL, symbol, B_FUNCTION_PROTO, FN_symbol),
     PAIR(B_REGEXP, regexp, B_FUNCTION_PROTO, FN_regexp),
+    PAIR(B_MAP, map, B_FUNCTION_PROTO, FN_map),
+    PAIR(B_SET, set, B_FUNCTION_PROTO, FN_set),
+    PAIR(B_WEAK_MAP, weak_map, B_FUNCTION_PROTO, FN_weak_map),
+    PAIR(B_WEAK_SET, weak_set, B_FUNCTION_PROTO, FN_weak_set),
     PAIR(B_ERROR, error, B_FUNCTION_PROTO, FN_error),
 #define KIND(id, name) \
     [id] = {T(name), B_ERROR, FN_error}, [id + 1] = {T(name##_proto), B_ERROR_PROTO, -1}

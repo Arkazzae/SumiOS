@@ -129,4 +129,36 @@ L(stringify, A_stringify, 3,
   "${k}`,h);if(e)j.push(l||'null');else if(l)j.push($quote(`${k}`)+(a?': ':':')+l)}b.pop();le"
   "t l=a&&j.length?h+j.join(`,${h}`)+before:j.join();return e?`[${l}]`:`{${l}}`};return d({''"
   ":v},'','\\n')}")
+L(collection, A_Map, 0,
+  "(a){$call($clear,this);if(a!=null)for(let e of a)this.add?this.add(e):this.set(e[0],e[1])}")
+L(clear, A_clear, 0,
+  "(){let a=this.#$k,k=[];if(a)a.length=0,a.next=k;this.#$k=k;this.#$v=this.add?k:[];this.#$n"
+  "=0}")
+L(get, A_get, 1,
+  "(k){return this.#$v[$find(k,0,this.#$k)]}")
+L(has, A_has, 1,
+  "(k){return $find(k,0,this.#$k)>=0}")
+L(put, A_set, 2,
+  "(a,v){let k=this.#$k;let i=$find(a,0,k);if(i<0)i=k.length,k[i]=a===0?0:a,this.#$n++;this.#"
+  "$v[i]=v;return this}")
+L(add, A_add, 1,
+  "(v){return $call($put,this,v,v===0?0:v)}")
+L(remove, A_delete, 1,
+  "(a){let k=this.#$k,v=this.#$v,i=$find(a,0,k);if(i<0)return false;delete k[i];delete v[i];i"
+  "f(k.length>2*--this.#$n+32){this.#$k=k.next=k.flat(0);this.#$v=k===v?k.next:v.flat(0)}retu"
+  "rn true}")
+L(size, A_size, 0,
+  "(){return this.#$n}")
+L(walk, A_d_walk, 2,
+  "(a,b){let k=a.#$k,i=0;return{__proto__:$Iterator,next:()=>{for(;k.next;k=k.next){let c=0;w"
+  "hile(i)if(--i in k)c++;i=c}while(i<k.length&&!(i in k))i++;if(i>=k.length)return{value:voi"
+  "d 0,done:!!(k=[])};let d=k[i],v=a.#$v[i++];return{value:b?b>1?[d,v]:v:d,done:false}}}}")
+L(keys_of, A_keys, 0,
+  "(){return $walk(this,0)}")
+L(values_of, A_values, 0,
+  "(){return $walk(this,1)}")
+L(pairs, A_entries, 0,
+  "(){return $walk(this,2)}")
+L(each, A_forEach, 1,
+  "(f,o){for(let e of $walk(this,2))$call(f,o,e[1],e[0],this)}")
 /* clang-format on */

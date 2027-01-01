@@ -616,7 +616,9 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
             const js_info_t *info = NULL;
             if (is_cell(f))
                 info = (const js_info_t *)(const void *)cell(vm, cell(vm, f)[FUNCTION_INFO]);
-            if (new && (!info || !js_makes(info)))
+            if (new && !info) /* `this` is there when a function in C left it to this one. */
+                well = is_object(vm, sp[count + 1]) || not_callable(vm, f, new);
+            else if (new && !js_makes(info))
                 well = not_callable(vm, f, new);
             else if (!new && info && info->more &INFO_CLASS)
                 well = js_throw(vm, E_NEEDS_NEW, NAME(info->name));
@@ -636,7 +638,10 @@ static bool call(js_vm_t *vm, uint32_t count, unsigned action, uint32_t target, 
             }
         }
         /* A function in C can leave it to one of the library: see become() in js_lib.c. */
-        if (!(vm->step == STEP_ON && sp[count] != f) && (vm->step != STEP_ROOM || !make_room(vm)))
+        if (vm->step == STEP_ON && sp[count] != f) {
+            if (new)
+                cell(vm, sp[count + 1])[O_PROTO] = proto;
+        } else if (vm->step != STEP_ROOM || !make_room(vm))
             return false;
     }
 }
@@ -757,7 +762,7 @@ static bool set(js_vm_t *vm, val_t of, val_t key, val_t v, uint32_t n, val_t lef
         return false;
     if (there && found.flags & KEY_PAIR) {
         val_t f = pair_part(vm, found.value, PAIR_SET);
-        if (!f || ((f & 0xff) == V_NATIVE && found.flags & KEY_CONST))
+        if (!f || (!is_cell(f) && found.flags & KEY_CONST)) /* one of a builtin */
             return refused(vm, key, n, left, size);
         if ((f & 0xff) == V_NATIVE) {
             vm->sp -= 3;

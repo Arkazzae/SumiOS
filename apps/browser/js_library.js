@@ -364,3 +364,74 @@ function (v, f, gap) {
     };
     return one({'': v}, '', '\n')
 }
+
+// Map, Set, WeakMap and WeakSet hold two arrays, which are one for a set. What is deleted leaves a
+// hole. The weak ones hold on to their keys as well.
+//: collection A_Map 0
+function (all) {
+    $call($clear, this);
+    if (all != null) for (const e of all) this.add ? this.add(e) : this.set(e[0], e[1])
+}
+// Iterators still have the old array, and find the one that came in its place in `next`.
+//: clear A_clear 0
+function () {
+    const old = this.#$k, k = [];
+    if (old) old.length = 0, old.next = k;
+    this.#$k = k;
+    this.#$v = this.add ? k : [];
+    this.#$n = 0
+}
+//: get A_get 1
+function (k) {return this.#$v[$find(k, 0, this.#$k)]}
+//: has A_has 1
+function (k) {return $find(k, 0, this.#$k) >= 0}
+//: put A_set 2
+function (key, v) {
+    const k = this.#$k;
+    let i = $find(key, 0, k);
+    if (i < 0) i = k.length, k[i] = key === 0 ? 0 : key, this.#$n++;
+    this.#$v[i] = v;
+    return this
+}
+//: add A_add 1
+function (v) {return $call($put, this, v, v === 0 ? 0 : v)}
+//: remove A_delete 1
+function (key) {
+    const k = this.#$k, v = this.#$v, i = $find(key, 0, k);
+    if (i < 0) return false;
+    delete k[i];
+    delete v[i];
+    if (k.length > 2 * --this.#$n + 32) {
+        this.#$k = k.next = k.flat(0);
+        this.#$v = k === v ? k.next : v.flat(0)
+    }
+    return true
+}
+//: size A_size 0
+function () {return this.#$n}
+//: walk A_d_walk 2
+function (of, what) {
+    let k = of.#$k, i = 0;
+    return {
+        __proto__: $Iterator,
+        next: () => {
+            for (; k.next; k = k.next) {
+                let at = 0;
+                while (i) if (--i in k) at++;
+                i = at
+            }
+            while (i < k.length && !(i in k)) i++;
+            if (i >= k.length) return {value: void 0, done: !!(k = [])};
+            const key = k[i], v = of.#$v[i++];
+            return {value: what ? what > 1 ? [key, v] : v : key, done: false}
+        }
+    }
+}
+//: keys_of A_keys 0
+function () {return $walk(this, 0)}
+//: values_of A_values 0
+function () {return $walk(this, 1)}
+//: pairs A_entries 0
+function () {return $walk(this, 2)}
+//: each A_forEach 1
+function (f, o) {for (const e of $walk(this, 2)) $call(f, o, e[1], e[0], this)}
