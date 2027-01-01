@@ -144,6 +144,13 @@ OP(FIELDS, 1, 0, 0)       /* the fields of a class for a new object */
 OP(RETURN, 1, 0, -1)
 OP(END, 1, 0, 0)          /* returns undefined */
 
+/* --- Functions that stand still: async and function* --- */
+OP(STATE, 1, 0, 1)        /* -> g, the promise or the generator, below all else on the stack */
+OP(TELL, 2, 0, 0)         /* v -> g. The promise waits for v (0), or v is its value (1) or error (2) */
+OP(ITEM, 2, 0, 0)         /* v -> {value: v, done} */
+OP(SUSPEND, 3, 0, 0)      /* v -> w. v goes to the caller, and w comes with next(), which jumps, or
+                           * with return(), which does not */
+
 /* --- Errors --- */
 OP(THROW, 1, 0, -1)
 OP(TRY, 3, 0, 3)          /* -> three words that say where to go on */

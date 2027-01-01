@@ -69,7 +69,7 @@ DocumentFragment SVGElement define whenDefined visibilityState visible form butt
 getOwnPropertyDescriptors platform onhashchange getRootNode defaultValue time timeEnd reduceRight
 scrollingElement baseURI domain getEntriesByName btoa atob DOMTokenList PerformanceObserver
 tan asin acos toPrecision text dir lang action method media getClientRects ShadowRoot options
-elements selectedIndex
+elements selectedIndex throw
 """.split()
 words = [w for w in words if len(w) > 1]
 symbols = {"symbol_fields": "fields", "symbol_iterator": "Symbol.iterator",
@@ -95,7 +95,7 @@ INTERNAL = """
         L begin begin; L settle settle; L wait wait; L resolve resolved; F find find
         L put put; L clear clear; L walk walk; C URLSearchParams B_PARAMS
         F decode decode; F encode encode; L changed params_changed; L entries entries;
-        F names names; F describe describe; C Iterator B_ITERATOR_PROTO
+        F names names; F describe describe; L behind behind; F goOn go_on; C Iterator B_ITERATOR_PROTO
 """
 
 # What each builtin has: the kind, the name, and what it is.
@@ -170,6 +170,7 @@ TABLES = {
         F sqrt sqrt; F trunc trunc; F exp exp; F log log; F log2 log2; F log10 log10; F sin sin
         F cos cos; F atan atan; F tan tan; F asin asin; F acos acos; F atan2 atan2; F hypot hypot; F imul imul""",
     "iterator_proto": "F symbol_iterator itself",
+    "generator_proto": "F next resume; F throw gen_throw; F return gen_return",
     "json": "F parse json_parse; L stringify stringify",
     "cursor_proto": "F next next",
     "object": """

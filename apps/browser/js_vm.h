@@ -90,6 +90,7 @@ typedef enum {
     C_OBJECT, C_ARRAY, C_FUNCTION, C_BUILTIN, C_ERROR, C_WRAPPER, C_ARGUMENTS, C_CURSOR, C_REGEX,
     C_NODE,   /* of the document: an element, a text and so on */
     C_VIEW,   /* `style` and the like of an element */
+    C_STATE,  /* a generator, or the promise of an async function */
     C_KINDS
 } js_cell_t;
 /* clang-format on */
@@ -110,6 +111,9 @@ enum {
     ROPE_LEFT = 1, ROPE_RIGHT, ROPE_SIZE, ROPE_WORDS,
     PAIR_GET = 1, PAIR_SET, PAIR_WORDS,
     SCOPE_OUTER = 1, SCOPE_NAMES, SCOPE_SLOTS,
+    /* The call that stands still: C_VALUES with its stack, the function and `this`. V_NONE while it
+     * runs and when it is over. */
+    STATE_KEPT = O_WORDS, STATE_WORDS,
     NODE_TAG = O_PROTO,  /* See node_tag(). What it inherits from follows from it: js_above(). */
     NODE_TEXT = O_PROPS, /* of a text, as long as it has no properties */
     NODE_PARENT = O_WORDS, NODE_NEXT, TEXT_WORDS, NODE_LAST = TEXT_WORDS, NODE_WORDS,
@@ -747,3 +751,4 @@ val_t js_library_info(js_vm_t *vm, uint32_t id);
 uint32_t js_library_name(uint32_t id);
 /* The next value of a C_CURSOR. V_NONE behind the last one, or with a step. */
 val_t js_cursor_next(js_vm_t *vm, uint32_t *cursor);
+val_t js_result(js_vm_t *vm, val_t v, bool end); /* {value: v, done: end} */

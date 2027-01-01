@@ -372,6 +372,11 @@ bool js_replace(js_vm_t *vm, val_t *at, unsigned library, val_t with)
 
 typedef enum { WENT_ON, CALL_AGAIN, ALL_DONE } went_t;
 
+static inline uint32_t two(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1] << 8;
+}
+
 /* Goes back to the caller with what the function returns. */
 static went_t leave(js_vm_t *vm, val_t v)
 {
@@ -414,7 +419,7 @@ static bool caught(js_vm_t *vm)
     while (fp < h)
         fp = js_caller(vm, fp);
     fp[F_SCOPE] = h[0];
-    vm->handler = (uint32_t)to_int(h[1]);
+    vm->handler -= (uint32_t)to_int(h[1]);
     vm->step = STEP_ON;
     back_in(vm, fp, (uint32_t)to_int(h[2]));
     h += 2;
@@ -1188,6 +1193,7 @@ static bool next_result(js_vm_t *vm, bool pull)
     if (end)
         sp[1] = V_TRUE;
     if (end && !pull) {
+        sp[3] = *sp; /* for yield* */
         vm->sp++;
         vm->jump = true;
     } else
@@ -1572,14 +1578,104 @@ static bool in(js_vm_t *vm)
     return !vm->step && done(vm, 2, BOOL(there), 1);
 }
 
+/* --- Functions that stand still --- */
+
+/* What is first on the stack of such a call, seen from its variables: the promise or the generator,
+ * and below it the three words of the try around everything. */
+enum { KEPT_OF = -1, KEPT_TRY = -4 };
+
+static bool make_state(js_vm_t *vm)
+{
+    val_t proto = js_builtin(vm, B_PROMISE_PROTO), v;
+    if (!proto || (js_frame_info(vm, vm->fp)->behind >> 24 & F_GENERATOR &&
+                   !proto_for_new(vm, *frame_function(vm->fp), &proto)))
+        return false;
+    return (v = js_object(vm, C_STATE, STATE_WORDS, proto)) && done(vm, 0, v, 1);
+}
+
+/* v -> g: the library gives the promise its end, or a place among those that wait for v. */
+static bool tell(js_vm_t *vm, unsigned how)
+{
+    val_t *sp = vm->sp -= 4;
+    sp[0] = sp[4];
+    sp[1] = from_int((int32_t)how);
+    sp[2] = vm->local[KEPT_OF];
+    sp[4] = V_UNDEFINED;
+    return call_library(vm, how ? LIB_settle : LIB_await, 3, DO_PUSH, 2);
+}
+
+/* Moves the stack of the call below its top value into the block, for resume(). The arguments stay
+ * behind, as what needs them comes before. */
+static bool suspend(js_vm_t *vm)
+{
+    val_t *fp = vm->fp, *from = vm->sp + 1, *
+    try
+        = vm->local + KEPT_TRY;
+    const uint32_t n = (uint32_t)(fp + F_ARGS - from);
+    uint32_t *to = js_cell(vm, C_VALUES, n + 2);
+    if (!to)
+        return false;
+    memcpy(to + 1, from, 4 * n);
+    memcpy(to + 1 + n, frame_function(fp), 8);
+    to += 1 + n - F_ARGS;
+    to[F_CODE] = V_NONE; /* The function has it, or makes it again. */
+    to[F_PC] = from_int((int32_t)place(vm));
+    to[F_PREV] = from_int((int32_t)vm->handler - (int32_t)(vm->top - fp));
+    cell(vm, vm->local[KEPT_OF])[STATE_KEPT] = from_cell(vm, to - 1 - n + F_ARGS);
+    vm->handler = (uint32_t)(vm->top - try - to_int(try[1]));
+    return true;
+}
+
+/* next(), throw() and return() of a generator, and what an await is over with. The call that stands
+ * still goes on in the place of this one. */
+FUNCTION(resume)
+{
+    unsigned how = (args[1] >> 8 & NATIVE_ID) - FN_resume;
+    val_t of = args[2], v = args[0];
+    if (how == FN_go_on - FN_resume) { /* the promise, its value, and 1 or 2 for an error */
+        of = args[-1];
+        how = (unsigned)to_int(args[-2]) - 1;
+    }
+    val_t kept = cell(vm, of)[STATE_KEPT];
+    if (!kept && how != 1)
+        return js_result(vm, how ? v : V_UNDEFINED, true);
+    if (kept) {
+        const uint32_t *from = cell(vm, kept), n = *from >> 8, in = (uint32_t)vm->in_call;
+        if (!ready(vm, from[n - 1], 0))
+            return V_NONE;
+        js_code_t *code = code_of(vm, (js_info_t *)(void *)cell(vm, info_of(vm, from[n - 1])));
+        const uint32_t pc = place(vm) + (in >> 5 & 7),
+                       prev = vm->fp ? (uint32_t)(vm->top - vm->fp) : 0;
+        val_t *fp = args + 3 - 2 - F_ARGS, *
+        try
+            = fp - code->locals + KEPT_TRY;
+        memcpy(args + 3 - n, from + 1, 4 * n);
+        cell(vm, of)[STATE_KEPT] = V_NONE;
+        const uint32_t at = (uint32_t)to_int(fp[F_PC]), tries = (uint32_t)to_int(fp[F_PREV]);
+        fp[F_CODE] = from_cell(vm, code);
+        fp[F_PC] = from_int((int32_t)pc);
+        fp[F_PREV] = from_int((int32_t)(prev << 4 | (in >> 2 & 7)));
+        fp[F_COUNT] = from_int(0);
+        try
+            [1] = from_int((int32_t)(vm->top - try) - (int32_t)vm->handler);
+        vm->handler = (uint32_t)(vm->top - fp) + tries;
+        vm->sp = args + 3 - n;
+        *--vm->sp = v;
+        vm->in_call = 0;
+        vm->step = STEP_CALLED;
+        back_in(vm, fp, at);
+        vm->pc += how ? 3 : two(vm->pc + 1);
+    }
+    if (how == 1) {
+        vm->root[ROOT_THROWN] = v;
+        vm->step = STEP_THROW;
+    }
+    return V_NONE;
+}
+
 /* --- The machine --- */
 
 #pragma GCC pop_options
-
-static inline uint32_t two(const uint8_t *p)
-{
-    return p[0] | (uint32_t)p[1] << 8;
-}
 
 static inline uint32_t *scope_at(const js_vm_t *vm, const val_t *fp, uint32_t up)
 {
@@ -2402,6 +2498,21 @@ do_SUPER_ARRAY:
     }
 do_FIELDS:
     STEP(make_fields(vm));
+do_STATE:
+    STEP(make_state(vm));
+do_TELL:
+    STEP(tell(vm, pc[1]));
+do_ITEM:
+    SAVE();
+    if (!(v = js_result(vm, *sp, pc[1])))
+        return RUN_TROUBLE;
+    *sp = v;
+    NEXT(2);
+do_SUSPEND:
+    SAVE();
+    if (!suspend(vm))
+        return RUN_TROUBLE;
+    /* fall through */
 do_RETURN:
     v = *sp;
     goto returned;
@@ -2436,12 +2547,13 @@ do_THROW:
 do_TRY:
     sp -= 3;
     sp[2] = from_int((int32_t)(pc - vm->code->byte) + (int16_t)two(pc + 1));
-    sp[1] = from_int((int32_t)vm->handler);
+    n = (int32_t)(vm->top - sp);
+    sp[1] = from_int(n - (int32_t)vm->handler);
     sp[0] = fp[F_SCOPE];
-    vm->handler = (uint32_t)(vm->top - sp);
+    vm->handler = (uint32_t)n;
     NEXT(3);
 do_UNTRY:
-    vm->handler = (uint32_t)to_int((vm->top - vm->handler)[1]);
+    vm->handler -= (uint32_t)to_int((vm->top - vm->handler)[1]);
     NEXT(1);
 do_FINALLY:
     SAVE();

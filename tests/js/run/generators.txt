@@ -1,0 +1,115 @@
+next | {"value":1,"done":false}
+next | {"value":[5,2],"done":false}
+next | {"value":11,"done":true}
+next | {"done":true}
+return | {"value":8,"done":true}
+throw threw | Error: over
+return | {"value":1,"done":true}
+next | {"done":true}
+throw threw | early
+next | {"done":true}
+[1,[null,2]] | [3,[null,4]] | null | true | function | false | true | false
+7 | [[null,8]]
+8
+next | {"value":1,"done":false}
+next | {"value":2,"done":false}
+finally
+next | {"value":4,"done":false}
+behind
+next | {"value":5,"done":false}
+next | {"done":true}
+next | {"done":true}
+next | {"value":1,"done":false}
+caught | throw
+throw | {"value":3,"done":false}
+finally
+next | {"value":4,"done":false}
+behind
+next | {"value":5,"done":false}
+next | {"done":true}
+next | {"done":true}
+next | {"value":1,"done":false}
+finally
+return | {"value":4,"done":false}
+behind
+next | {"value":"return","done":true}
+next | {"done":true}
+next | {"done":true}
+next | {"done":true}
+return | {"value":2,"done":false}
+next | {"value":3,"done":false}
+next | {"value":"r","done":true}
+next | {"done":true}
+throw | {"value":2,"done":false}
+throw | {"value":3,"done":false}
+next threw | b
+next | {"done":true}
+return | {"value":1,"done":false}
+next | {"value":1,"done":false}
+next threw | TypeError: Cannot read properties of null (reading 'x')
+next | {"done":true}
+0
+1
+told
+0
+1
+told
+0 | 0
+told
+told
+told
+told
+told
+told
+0 | 0 | 1 | 
+inner ends
+v | result
+
+inner ends
+[1,2,7,8,"ż","ó",3,4]
+inner ends
+return | {"value":"stop","done":true}
+next | {"done":true}
+[1,2,3,4,5]
+next | {"value":1,"done":false}
+return asked
+return | {"value":5,"done":true}
+{"value":1,"done":false}
+{"value":2,"done":false}
+{"value":3,"done":false}
+sum | 7
+{"done":false}
+{"value":"b","done":false}
+{"value":"c","done":false}
+{"value":"d","done":false}
+{"value":"e","done":false}
+{"value":"f","done":false}
+[4,5] | {"7":8,"a":6} | 9
+{"value":"default","done":false}
+{"value":1,"done":false}
+{"value":2,"done":false}
+{"done":false}
+{"done":false}
+10 | 12 | 14
+{"value":1,"done":false}
+16
+{"value":"from","done":false}
+{"value":"to","done":false}
+k | 16
+{"value":"to","done":false}
+{"value":"switch","done":false}
+{"value":"case","done":false}
+other
+{"value":"last","done":false}
+{"value":21,"done":false}
+{"value":22,"done":true}
+[2,4,6] | ["C"] | [[0,1],[1,2],[2,3]] | 3 | 3
+[1,2,6,2,3]
+[0,11,22] | [1,12,23]
+0 | 1 | 10 | 11
+13
+more
+[9,[null,10]]
+[0,1,4,9]
+1 | 2 | no
+run

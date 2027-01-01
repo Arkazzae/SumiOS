@@ -462,7 +462,6 @@ function (f, o) {for (const e of $walk(this, 2)) $call(f, o, e[1], e[0], this)}
 //: promise A_Promise 1
 function (f) {
     if (!$callable(f)) $throw(E_NOT_FUNCTION, f);
-    this.#$w = [];
     $begin(this, f)
 }
 // Calls f with the two functions that end p. Only the first call of them counts.
@@ -483,26 +482,41 @@ function (p, state, v) {
     if (state < 2 && $object(v))
         try {
             const f = v === p ? $throw(E_CYCLIC) : v.then;
-            if ($callable(f)) return $later(() => $begin(p, f, v))
+            if ($callable(f)) {
+                $later(() => $begin(p, f, v));
+                return p
+            }
         } catch (e) {
             state = 2;
             v = e
         }
-    const all = p.#$w;
+    const all = p.#$w || [];
     p.#$s = state;
     p.#$v = v;
     for (let i = 0; i < all.length; i++) $later(all[i]);
-    p.#$w = []
+    p.#$w = 0;
+    return p
 }
 //: wait A_d_wait 0
-function () {
-    const p = {__proto__: $Promise.prototype};
-    p.#$w = [];
-    return p
+function () {return {__proto__: $Promise.prototype}}
+//: behind A_d_behind 2
+function (p, f) {
+    if (p.#$s) return $later(f);
+    const all = p.#$w = p.#$w || [];
+    all[all.length] = f
+}
+// What a function does that waits for v. g is its own promise.
+//: await A_d_await 3
+function (g, how, v) {
+    v = $resolve(v);
+    $behind(v, () => $goOn(v.#$v, g, v.#$s));
+    return g
 }
 //: then A_then 2
 function (ok, no) {
-    const p = $wait(), all = this.#$w, job = () => {
+    if (!(this instanceof $Promise)) $throw(E_NOT_THIS, this);
+    const p = $wait();
+    $behind(this, () => {
         let state = this.#$s, v = this.#$v;
         const f = state < 2 ? ok : no;
         if ($callable(f))
@@ -514,9 +528,7 @@ function (ok, no) {
                 state = 2
             }
         $settle(p, state, v)
-    };
-    if (this.#$s) $later(job);
-    else all[all.length] = job;
+    });
     return p
 }
 //: catch A_catch 1

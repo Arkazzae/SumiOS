@@ -187,11 +187,25 @@ static void test_hostile(void)
         {"for (;;) /a*b/.test('aaaaaaaaaaaaaaaaaaaa')", "! endless\n"},
         {"const f = () => { Promise.resolve().then(f) }; f(); print(1)", "1\n! endless\n"},
         {"const p = Promise.resolve(); for (;;) p.then(() => 1)", "! out of memory\n"},
-        /* These would return something else than a page expects, so they say so at the call. */
-        {"async function f() {} print(typeof f); f()",
-         "function\n! SyntaxError: async and generators are not supported\n"},
-        {"(async () => 1)()", "! SyntaxError: async and generators are not supported\n"},
-        {"const o = {*f() {}}; o.f()", "! SyntaxError: async and generators are not supported\n"},
+        /* functions that stand still */
+        {"async function* f() {} print(typeof f); f()",
+         "function\n! SyntaxError: for await and async generators are not supported\n"},
+        {"const all = [], f = async () => { await new Promise(() => 1) }; for (;;) all.push(f())",
+         "! out of memory\n"},
+        {"const all = []; function* g() { yield 1 } for (;;) { const i = g(); i.next(); "
+         "all.push(i) }",
+         "! out of memory\n"},
+        {"(async () => { for (;;) await 0 })()", "! endless\n"},
+        {"(async function f() { await 0; f() })()", "! endless\n"},
+        {"(async function f() { await f() })()", "! out of memory\n"},
+        {"(async function f(n) { if (n) await f(n - 1); return n })(99).then(print)", "99\n"},
+        {"function* g() { yield* g() } for (const v of g());", "! " DEEP "\n"},
+        {"let i = (function* () { yield 1; print(i.next().done); yield 2 })(); for (const v of i) "
+         "print(v)",
+         "1\ntrue\n2\n"},
+        {"function* g() { yield 1 } const f = g().next; try { f() } catch (e) { print(e.name) } "
+         "try { f.call((async () => { await 1 })()) } catch (e) { print(e.name) }",
+         "TypeError\n"},
         {"queueMicrotask(() => null.x); print(1)",
          "1\n! TypeError: Cannot read properties of null (reading 'x')\n"},
         {"const m = new Map; for (let i = 0;; i++) m.set(i, 'x'.repeat(999) + i)",
@@ -273,6 +287,8 @@ int main(void)
     test_cases("json");
     test_cases("collections");
     test_cases("promise");
+    test_cases("generators");
+    test_cases("async");
     test_cases("date");
     test_cases("uri");
     test_hostile();

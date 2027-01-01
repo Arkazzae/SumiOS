@@ -40,7 +40,7 @@ typedef enum {
     DO_MARK,      /* the next WAIT_LOOP comes back here */
     DO_DEPTH,     /* the stack has so many values here */
     DO_HOLD,      /* nodes up to this one are done with, from now on */
-    DO_RETURN, DO_CASE, DO_CASE_BODY, DO_CASE_END, DO_SWITCH_END, DO_SWITCH_STATE,
+    DO_SUSPEND, DO_RETURN, DO_CASE, DO_CASE_BODY, DO_CASE_END, DO_SWITCH_END, DO_SWITCH_STATE,
     /* From here on they also say what is around something that leaves it. */
     WAIT_LAND,    /* the jumps that end here, as a chain through the places in them */
     WAIT_LOOP, WAIT_LOOP_TRUE,
@@ -78,6 +78,7 @@ typedef struct {
     uint16_t parameters, length, locals, locals_most, hint, arguments_slot, fail, fall, other;
     uint8_t level;
     bool heap, many, strict, arrow, global, globals, library, uses_arguments, inner;
+    uint8_t stands; /* F_ASYNC or F_GENERATOR */
     enum { WELL, NO_ROOM, NO_SLACK, TOO_LARGE } trouble;
 } maker_t;
 
@@ -1185,6 +1186,15 @@ static void call(maker_t *c, uint32_t n, uint32_t callee)
 static void class(maker_t *c, uint32_t n);
 
 /* `linked`: n is inside of a?.b.c and not the end of it. */
+/* The start of a loop over values, whose WAIT_LOOP is there: -> i n d v */
+static void over_values(maker_t *c, uint32_t of)
+{
+    wait_jump(c, OP_RESULT, 0);
+    wait2(c, DO_JUMP, OP_NEXT, DO_MARK, 0);
+    wait2(c, DO_STEP, OP_ITERATOR, DO_STEP, OP_ITERATE);
+    wait(c, DO_VALUE, of);
+}
+
 static void value(maker_t *c, uint32_t n, bool linked)
 {
     const js_node_t *node = &c->node[n];
@@ -1306,8 +1316,24 @@ static void value(maker_t *c, uint32_t n, bool linked)
         break;
     case N_AWAIT:
     case N_YIELD:
-        step1(c, OP_FAIL, E_LATER);
-        step(c, OP_UNDEFINED);
+        if (!c->stands) { /* await in a module */
+            step1(c, OP_FAIL, E_LATER);
+            step(c, OP_UNDEFINED);
+            break;
+        }
+        if (op) { /* yield* */
+            wait_named(c, OP_GET, A_value);
+            wait2(c, WAIT_ITERATOR, 1u << 23 | (uint32_t)(c->depth + 3), WAIT_LAND, 0);
+            wait2(c, WAIT_LOOP, 0, DO_STEP, OP_POP);
+            wait(c, DO_SUSPEND, 0);
+            over_values(c, n - 1);
+            break;
+        }
+        wait(c, DO_SUSPEND, 0);
+        if (node->kids)
+            wait(c, DO_VALUE, n - 1);
+        else
+            step(c, OP_UNDEFINED);
         break;
     default: /* import() */
         step1(c, OP_FAIL, E_MODULE);
@@ -1705,7 +1731,7 @@ static void leave_up_to(maker_t *c, const uint32_t *to, bool value)
 {
     for (uint32_t *t = c->task; t < to && !c->trouble; t++) {
         uint32_t with = *t >> 8;
-        int depth = (int)with;
+        int depth = (int)(with & 0xffff);
         switch (*t & 0xff) {
         case WAIT_LEAVE:
             if (with >> 23)
@@ -1830,12 +1856,12 @@ static void loop_over(maker_t *c, uint32_t n)
     wait(c, new ? DO_FIRST : DO_STORE, to);
     if (scoped)
         wait(c, DO_SCOPE, n);
-    if (!keys)
-        wait_jump(c, OP_RESULT, 0);
-    wait2(c, DO_JUMP, (uint32_t)(keys ? OP_NEXT_KEY : OP_NEXT), DO_MARK, 0);
-    if (!keys)
-        wait_step(c, OP_ITERATOR);
-    wait2(c, DO_STEP, (uint32_t)(keys ? OP_KEYS : OP_ITERATE), DO_VALUE, kid[1]);
+    if (!keys) {
+        over_values(c, kid[1]);
+        return;
+    }
+    wait2(c, DO_JUMP, OP_NEXT_KEY, DO_MARK, 0);
+    wait2(c, DO_STEP, OP_KEYS, DO_VALUE, kid[1]);
 }
 
 static void trying(maker_t *c, uint32_t n)
@@ -2140,8 +2166,22 @@ static void returning(maker_t *c, bool value)
     if (!value)
         step(c, OP_UNDEFINED);
     leave_up_to(c, c->bottom, true);
+    if (c->stands)
+        step1(c, c->stands & F_ASYNC ? OP_TELL : OP_ITEM, 1);
     step(c, OP_RETURN);
     c->depth = depth - value;
+}
+
+/* The call stands still with a value on the stack, and goes on with another one there. */
+static void suspend(maker_t *c)
+{
+    uint32_t land = 0;
+    jump(c, OP_SUSPEND, &land);
+    if (c->stands & F_GENERATOR) {
+        returning(c, true);
+        c->depth++;
+    }
+    patch(c, land >> 8);
 }
 
 /* --- Everything that waits, one after the other --- */
@@ -2235,6 +2275,10 @@ static void run_tasks(maker_t *c)
         case DO_RETURN:
             returning(c, with);
             break;
+        case DO_SUSPEND:
+            step1(c, c->stands & F_ASYNC ? OP_TELL : OP_ITEM, 0);
+            suspend(c);
+            break;
         case DO_CASE:
         case DO_CASE_BODY:
             one_case(c, with, task == DO_CASE_BODY);
@@ -2270,7 +2314,7 @@ static void run_tasks(maker_t *c)
             /* fall through */
         case WAIT_ITERATOR:
         case WAIT_KEYS:
-            step1(c, OP_DROP, 3);
+            step1(c, OP_DROP, 3 - (with >> 23)); /* yield* needs the first of them. */
             break;
         case WAIT_FINALLY:
             patch(c, with & 0xffff);
@@ -2467,9 +2511,12 @@ static uint32_t prologue(maker_t *c, uint32_t n)
         step1(c, OP_CLEAR, c->arguments_slot);
         if (!c->trouble)
             *c->out++ = 1;
-        if (flags) {
+        if (flags || c->stands) { /* Or before the arguments are gone. */
             step1(c, OP_ARGUMENTS, c->arguments_slot);
-            set_name(c, A_arguments, false, true);
+            if (flags)
+                set_name(c, A_arguments, false, true);
+            else
+                step(c, OP_POP);
         }
     }
     if ((more & (INFO_CLASS | INFO_DERIVED)) == INFO_CLASS)
@@ -2503,11 +2550,34 @@ static void whole(maker_t *c)
     if (c->trouble)
         return;
     c->strict = c->strict || is_strict(c, n);
+    uint32_t land = 0;
+    if (c->stands) {
+        step(c, OP_STATE);
+        jump(c, OP_TRY, &land);
+    }
     uint32_t low = prologue(c, n);
+    if (c->stands) {
+        wait2(c, WAIT_TRY, 4, DO_RETURN, 0);
+        if (c->stands & F_GENERATOR) { /* The generator itself is the first that the caller gets. */
+            step1(c, OP_PICK, 3);
+            suspend(c);
+            step(c, OP_POP);
+        }
+    }
     for (uint32_t k = n - 1; n > low && k >= low && k != ~0u; k = before(c, k))
         wait(c, DO_STATEMENT, k);
     run_tasks(c);
-    step(c, OP_END);
+    if (!c->stands) {
+        step(c, OP_END);
+        return;
+    }
+    patch(c, land >> 8);
+    c->depth = 2;
+    if (c->stands & F_ASYNC) {
+        step1(c, OP_TELL, 2);
+        step(c, OP_RETURN);
+    } else
+        step(c, OP_THROW);
 }
 
 /* The code goes to the end of the cells, and the constants lose the places that nobody took. */
@@ -2552,7 +2622,8 @@ bool js_compile(js_vm_t *vm, val_t info_cell, val_t scope_cell)
         char *const begin = vm->free;
         js_node_t *nodes = (js_node_t *)(void *)(begin + ((reserve + 7) & ~7u));
         uint32_t room = (uint32_t)((js_node_t *)(void *)limit - nodes), at = info->at & 0xffffff;
-        if (info->behind >> 24 & (F_ASYNC | F_GENERATOR))
+        const uint8_t stands = info->behind >> 24 & (F_ASYNC | F_GENERATOR);
+        if (stands == (F_ASYNC | F_GENERATOR))
             return js_throw(vm, E_LATER, V_NONE);
         js_t j;
         bool ok = more & (INFO_SCRIPT | INFO_MODULE)
@@ -2584,7 +2655,8 @@ bool js_compile(js_vm_t *vm, val_t info_cell, val_t scope_cell)
                      .strict = more & (INFO_STRICT | INFO_MODULE | INFO_CLASS),
                      .arrow = info->behind >> 24 & F_ARROW,
                      .global = more & INFO_SCRIPT,
-                     .library = !(info->at >> 24)};
+                     .library = !(info->at >> 24),
+                     .stands = stands};
         c.variable = (variable_t *)(void *)(c.node + c.count);
         vm->limit = (char *)nodes - 16;
         if (c.count > NODES_MOST)

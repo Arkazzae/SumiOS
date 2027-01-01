@@ -303,10 +303,12 @@ const js_fixed_t *js_find_fixed(unsigned builtin, val_t key)
     return NULL;
 }
 
-/* Whether a function can be used with new, and so has a prototype for what it makes. */
+/* Whether a function has a prototype for what it makes. With new or, as generators do, without. */
 bool js_makes(const js_info_t *info)
 {
-    return info->more & INFO_CLASS || !(info->behind >> 24 & (F_ARROW | F_METHOD | F_ASYNC));
+    const uint32_t flags = info->behind >> 24;
+    return info->more & INFO_CLASS || flags & F_GENERATOR ||
+           !(flags & (F_ARROW | F_METHOD | F_ASYNC));
 }
 
 static bool set_found(js_found_t *found, val_t value, unsigned flags)

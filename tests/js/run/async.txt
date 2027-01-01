@@ -1,0 +1,82 @@
+plain in
+plain in
+plain in
+plain in
+end of the script | true | function | 1 | plain | false
+a1
+plain out | 1
+empty | 
+gives | 2
+then is asked
+TypeError: no
+a promise as an error | true
+plain out | 7
+a2
+plain | 1
+gives a thenable | 5
+rejected
+a3
+gives a promise | 3
+refused
+a4
+gives three | 4
+a5
+a6
+a7
+a8
+a9
+sum | 6
+[1,2,3,4] | {"a":5,"b":6,"c":7}
+default | deep | text two | yes
+5 | 3 | 8
+2
+{"n":6,"k":"v"}
+nothing | or | 0 | string | true | 
+true | 0 | 3 | 9
+pair | 1 | 1
+pair | 1 | 2
+for | 0 | 0
+for | 2 | 2
+while | 2
+while | 1
+while | 0
+do | -1
+do | 0
+in | a | a
+in | b | b
+case b
+falls | c
+[0,2,4]
+done
+Error: first | in catch
+finally | in finally
+before | 1
+inner
+TypeError: Cannot read properties of null (reading 'x')
+on the way out | 1
+on the way out | 0
+value | thrown
+kept
+try 0
+try 1
+2
+Error: in a parameter
+RangeError: from a then
+getter
+leaves | 1 | 1
+leaves | 2 | 2
+thrown at the end
+2 | 1
+2 | 2 | 3 | this
+["B",1,4,2,1] | 1
+fib | 34
+count | 5
+true | 3 | 4 | 5
+[2,3] | 1
+function
+5
+fast | job
+TypeError
+TypeError
+7 | 4
+all done

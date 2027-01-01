@@ -55,6 +55,8 @@ static const char *const piece[] = {
     "new Promise((a,b)=>{a(a);b(b)})", "Promise.resolve(a).then(f,f)", "Promise.all(a)",
     ".then(x=>f())", "{then(a){a(this)}}", "queueMicrotask(f);", "new Date(a)", "Date.parse(a)",
     ".setMonth(a)", ".toISOString()", "encodeURIComponent(a)", "decodeURI(a)", "unescape('%u'+a)",
+    "function*g(){yield a;yield*g()}", "async()=>{await a;", "yield*", ".next(a)", ".return(a)",
+    ".throw(a)", "for(;;)await 0;", "g.next.call(f(),a)", "await f();", "async function f(){",
     "'%E2%82%'", "class M extends Map{}", "new ", ".size", "document", "document.body",
     "document.documentElement", ".innerHTML", ".innerHTML=s;", ".innerHTML+='<b><p>'+s;",
     ".outerHTML='<i>';", ".textContent", ".textContent=s;", ".remove();", ".append(a,a);",

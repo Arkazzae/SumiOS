@@ -861,19 +861,25 @@ val_t js_cursor_next(js_vm_t *vm, uint32_t *p)
     return v;
 }
 
-FUNCTION(next)
+val_t js_result(js_vm_t *vm, val_t v, bool end)
 {
-    if (!is_kind(vm, args[2], C_CURSOR))
-        return js_refuse(vm, E_NOT_THIS, args[2]);
     val_t o = new_object(vm, B_OBJECT_PROTO);
     if (!o || !js_expect(vm, o, 2))
         return V_NONE;
-    val_t v = js_cursor_next(vm, cell(vm, args[2]));
-    if (vm->step)
-        return V_NONE;
-    js_define(vm, o, NAME(A_value), v ? v : V_UNDEFINED, 0);
-    js_define(vm, o, NAME(A_done), BOOL(!v), 0);
+    js_define(vm, o, NAME(A_value), v, 0);
+    js_define(vm, o, NAME(A_done), BOOL(end), 0);
     return o;
+}
+
+FUNCTION(next)
+{
+    val_t o = js_result(vm, V_UNDEFINED, true),
+          v = o ? js_cursor_next(vm, cell(vm, args[2])) : V_NONE;
+    if (v) {
+        js_define(vm, o, NAME(A_value), v, 0);
+        js_define(vm, o, NAME(A_done), V_FALSE, 0);
+    }
+    return vm->step ? V_NONE : o;
 }
 
 /* --- Strings --- */
@@ -2197,20 +2203,20 @@ static const double doubles[] = {
 static const js_fixed_t internal_table[] = {
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_invoke},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_callable},
-    {0, FIXED_NATIVE, KEY_HIDDEN, FN_cut},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_throw},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_cut},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_all_keys},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_later},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_set_own},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_exec_from},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_goes_over},
+    {0, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_resolved},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_is_object},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_seek},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_keys},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_GLOBAL},
-    {0, FIXED_BUILTIN, KEY_HIDDEN, B_PROMISE},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_settle},
-    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_resolved},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_find},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_walk},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_REGEXP},
@@ -2228,6 +2234,7 @@ static const js_fixed_t internal_table[] = {
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_EVENT},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_PAGE},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_begin},
+    {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_behind},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_apply},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_define},
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_define_all},
@@ -2253,6 +2260,7 @@ static const js_fixed_t internal_table[] = {
     {0, FIXED_LIBRARY, KEY_HIDDEN, LIB_entries},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_names},
     {0, FIXED_NATIVE, KEY_HIDDEN, FN_describe},
+    {0, FIXED_NATIVE, KEY_HIDDEN, FN_go_on},
     {0, FIXED_BUILTIN, KEY_HIDDEN, B_ITERATOR_PROTO},
 };
 static const js_fixed_t global_table[] = {
@@ -2498,6 +2506,11 @@ static const js_fixed_t math_table[] = {
 };
 static const js_fixed_t iterator_proto_table[] = {
     {A_symbol_iterator, FIXED_NATIVE, KEY_HIDDEN, FN_itself},
+};
+static const js_fixed_t generator_proto_table[] = {
+    {A_next, FIXED_NATIVE, KEY_HIDDEN, FN_resume},
+    {A_return, FIXED_NATIVE, KEY_HIDDEN, FN_gen_return},
+    {A_throw, FIXED_NATIVE, KEY_HIDDEN, FN_gen_throw},
 };
 static const js_fixed_t json_table[] = {
     {A_parse, FIXED_NATIVE, KEY_HIDDEN, FN_json_parse},
@@ -2875,7 +2888,8 @@ static const js_fixed_t node_proto_table[] = {
     {A_parentElement, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_parent_element},
     {A_parentNode, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_parent},
     {A_prepend, FIXED_NATIVE, KEY_HIDDEN, FN_prepend},
-    {A_previousElementSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_previous_element},
+    {A_previousElementSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST,
+     FN_previous_element},
     {A_previousSibling, FIXED_NATIVE, KEY_HIDDEN | KEY_PAIR | KEY_CONST, FN_previous_sibling},
     {A_querySelector, FIXED_NATIVE, KEY_HIDDEN, FN_query},
     {A_querySelectorAll, FIXED_NATIVE, KEY_HIDDEN, FN_query_all},
@@ -3091,7 +3105,7 @@ static const struct {
     [B_JSON] = {T(json), B_OBJECT_PROTO, -1},
     [B_ITERATOR_PROTO] = {T(iterator_proto), B_OBJECT_PROTO, -1},
     [B_CURSOR_PROTO] = {T(cursor_proto), B_ITERATOR_PROTO, -1},
-    [B_GENERATOR_PROTO] = {nothing_table, 0, B_ITERATOR_PROTO, -1},
+    [B_GENERATOR_PROTO] = {T(generator_proto), B_ITERATOR_PROTO, -1},
     [B_OBJECT] = {T(object), B_FUNCTION_PROTO, FN_object},
     [B_OBJECT_PROTO] = {T(object_proto), -1, -1},
     PAIR(B_FUNCTION, function, B_FUNCTION_PROTO, FN_function),
